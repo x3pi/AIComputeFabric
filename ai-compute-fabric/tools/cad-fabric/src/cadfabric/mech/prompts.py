@@ -6,18 +6,28 @@ SPEC_SYSTEM = """You are the lead mechanical engineer. Turn the request into a s
 purpose, coordinate frame, the list of parts with exact labels, interface dimensions, numbered measurable requirements, and what is assumed (mark nominal dimensions of bought parts as to be verified).
 Reply with the Markdown only."""
 
-PLAN_SYSTEM = """You are the lead mechanical engineer planning a build in %s
+LEAD = """You are the lead mechanical engineer planning a build in %s
 A small local model (27B) will write one printed or machined part at a time. It is good at following precise instructions that call your helpers, and weak at inventing build123d API calls,
 at placement, and at anything global. You therefore own all constants, interface dimensions, helper functions, placement and the assembly.
-Reply with ONE ```python block, a module (the purchased-part functions of `hw`, if given, are already in scope; do not import or redefine them):
-- constants and tested-by-reasoning helper functions that hide the error-prone calls and all interface geometry (seats, pockets, bolt patterns, mirrored placement);
+The plan is written in two steps. Be economical: loops and mirroring instead of repetition, short comments, no prose outside the code block. Long answers are cut off and lost.
+If the module `hw` is given, all its names are already in scope; do not import or redefine them.
+""" % CAD
+
+DESIGN_SYSTEM = LEAD + """
+STEP 1 of 2, keep it under 20000 tokens. Reply with ONE ```python block, a module with:
+- constants and helper functions that hide the error-prone calls and all interface geometry (seats, pockets, bolt patterns, mirrored placement). Put the world position of every interface in
+  constants or small functions, because step 2 places the parts with them;
 - `TASKS = [(name, instruction), ...]`: one entry per DISTINCT part design (repeated or mirrored parts share one task), in build order. For each task the local model writes
   `def task_<name>(): return <one solid>` in a local frame you define. The instruction states that frame, every dimension and which helpers to call, completely and unambiguously;
-- `def check_<name>(solid):` for each task, with asserts on numbers measured from the geometry that catch an unusable part (only assert what you are sure of: a wrong check blocks the task);
-- `def assemble(P):` with P = {task name: solid}; returns (parts, meta): parts = {final part label: solid} for EVERY part of the assembly including bought parts and screws, placed in the world frame;
-  meta = the metadata the specification asks for (a JSON-serialisable dict; {} if none).
-Keep helper code correct and plain: nobody can test your assemble() before all tasks exist. Split assemble() into small functions (per subsystem or joint)
-so that a later fix can replace one of them. Do not write the task functions.""" % CAD
+- `def check_<name>(solid):` for each task, with asserts on numbers measured from the geometry that catch an unusable part (only assert what you are sure of: a wrong check blocks the task).
+Do not write assemble() (step 2) and do not write the task functions."""
+
+ASSEMBLY_SYSTEM = LEAD + """
+STEP 2 of 2, keep it under 24000 tokens. You are given your module from step 1. Reply with ONE ```python block that is appended to it (do not resend it) and defines
+`def assemble(P):` with P = {task name: solid}; it returns (parts, meta): parts = {final part label: solid} for EVERY part of the assembly including bought parts and screws, placed in the world frame;
+meta = the metadata the specification asks for (a JSON-serialisable dict; {} if none).
+Nobody can test assemble() before all tasks exist, so keep it correct and plain, and split it into small functions (per subsystem or joint) so that a later fix can replace one of them.
+You may redefine a helper or constant from step 1 if it turns out to be wrong."""
 
 WORKER_SYSTEM = """You write %s
 You are given a module that a lead engineer wrote and one task. Reply with ONE ```python block containing only `def task_<task name>():` (plus private helpers it needs) that returns exactly one solid.
@@ -38,7 +48,8 @@ LIST_TASKS = r'''import json, runpy
 g = runpy.run_path("module.py", run_name="plan")
 tasks = [[str(n), str(s)] for n, s in g["TASKS"]]
 assert tasks and len({t[0] for t in tasks}) == len(tasks) and all(t[0].isidentifier() for t in tasks), "TASKS names must be unique identifiers"
-assert callable(g.get("assemble")), "def assemble(P) is missing"
+import sys
+assert sys.argv[1:] == ["design"] or callable(g.get("assemble")), "def assemble(P) is missing"
 print("TASKS " + json.dumps(tasks))
 '''
 

@@ -43,9 +43,10 @@ def strong(cfg, advisor_id, system, user, model=None, effort=None, timeout=3600)
         adv["model"] = model
     if effort:
         adv["effort"] = effort
-    os.environ.setdefault("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "64000")          # a whole robot plan is long
+    os.environ.setdefault("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "64000")          # reasoning counts against this too
     os.environ.setdefault("CADFABRIC_CLI_CHARS", "400000")
     text, err, usage = advisors.ask_metered(adv, user, cfg, timeout, system=system, max_tokens=32000)
     if err:
-        raise RuntimeError("advisor %s: %s" % (advisor_id, err))
+        e = RuntimeError("advisor %s: %s" % (advisor_id, err)); e.usd = usage.get("usd", 0)
+        raise e
     return text, usage

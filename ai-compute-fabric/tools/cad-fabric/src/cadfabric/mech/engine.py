@@ -83,7 +83,14 @@ class Project:
     def ask(self, who, stage, system, user):
         if who == "strong" and self.state["usd"] >= self.opt["budget_usd"]:
             raise Budget("advisor budget of %.2f USD is used up (%.2f spent); raise --budget-usd to continue" % (self.opt["budget_usd"], self.state["usd"]))
-        t = time.time(); reply, usage = (self.worker if who == "worker" else self.strong)(system, user)
+        t = time.time()
+        try:
+            reply, usage = (self.worker if who == "worker" else self.strong)(system, user)
+        except RuntimeError as e:                                            # a failed advisor call may still have cost money: count what is reported
+            usd = float(getattr(e, "usd", 0) or 0)
+            self.state["calls"].append({"n": len(self.state["calls"]) + 1, "who": who, "stage": stage, "s": round(time.time() - t, 1), "usd": usd, "error": str(e)[:300]})
+            self.state["usd"] = round(self.state["usd"] + usd, 4); self.save()
+            raise
         n = len(self.state["calls"]) + 1; usd = float(usage.get("usd") or 0)
         self.state["calls"].append({"n": n, "who": who, "stage": stage, "s": round(time.time() - t, 1), "usd": usd, "input": usage.get("input"), "output": usage.get("output")})
         self.state["usd"] = round(self.state["usd"] + usd, 4); self.save()
@@ -102,9 +109,9 @@ class Project:
     def fingerprint(self):
         return hashlib.sha256((self.read("spec.md") + "\0" + self.read("hw.py", "") + "\0" + self.read("plan.py")).encode()).hexdigest()
 
-    def tasks_of(self, box, plan):
+    def tasks_of(self, box, plan, design_only=False):
         box.put("module.py", self.module(plan)); box.put("list_tasks.py", prompts.LIST_TASKS)
-        rc, out = box.run(["python", "list_tasks.py"], 300)
+        rc, out = box.run(["python", "list_tasks.py"] + (["design"] if design_only else []), 300)
         line = next((x for x in out.splitlines() if x.startswith("TASKS ")), None)
         if rc or not line:
             return None, out[-2000:]
@@ -112,6 +119,7 @@ class Project:
 
     # ---------- 0. plan
     def plan(self, request=None, tries=3):
+        """Two advisor steps, so that no single answer gets too long: the design (kept on disk and reused on a retry), then the assembly."""
         box = self.box("plan")
         try:
             if not os.path.isfile(self.path("spec.md")):
@@ -120,21 +128,39 @@ class Project:
                 self.write("spec.md", self.ask("strong", "spec", prompts.SPEC_SYSTEM, request).strip() + "\n")
             spec, hw = self.read("spec.md"), self.read("hw.py", "")
             user = spec + ("\n\nSOURCE OF MODULE `hw` (already in scope):\n```python\n%s\n```" % hw if hw else "")
-            plan, error = None, ""
-            for n in range(tries):
-                ask = user if plan is None else "%s\n\nYOUR PLAN:\n```python\n%s\n```\nIt cannot be used:\n%s\nSend the whole corrected module." % (user, plan, error)
-                plan = code_block(self.ask("strong", "plan", prompts.PLAN_SYSTEM, ask)) or ""
-                tasks, error = self.tasks_of(box, plan)
-                if tasks:
-                    self.write("plan.py", plan)
-                    self.write("plan.md", "# Build plan (review, then approve)\n\nAdvisor cost so far: %.2f USD\n\n" % self.state["usd"] + "".join("## %d. %s\n%s\n\n" % (i + 1, t, s) for i, (t, s) in enumerate(tasks)))
-                    self.state.update(tasks={}, assembly=[], approved=None); self.save()
-                    for f in os.listdir(os.path.join(self.work, "tasks")):
-                        os.remove(os.path.join(self.work, "tasks", f))
-                    return tasks
-            raise RuntimeError("no usable plan after %d tries: %s" % (tries, error[-600:]))
+            key = hashlib.sha256(user.encode()).hexdigest()
+            design = self.read("work/design-%s.py" % key[:12], "") or None
+            if design is None:
+                design = self.draft(box, "design", prompts.DESIGN_SYSTEM, user, "", True, tries)[0]
+                self.write("work/design-%s.py" % key[:12], design)
+            plan, tasks = self.draft(box, "assembly", prompts.ASSEMBLY_SYSTEM, user + "\n\nYOUR MODULE FROM STEP 1:\n```python\n%s\n```" % design, design, False, tries)
+            self.write("plan.py", plan)
+            self.write("plan.md", "# Build plan (review, then approve)\n\nAdvisor cost so far: %.2f USD\n\n" % self.state["usd"] + "".join("## %d. %s\n%s\n\n" % (i + 1, t, s) for i, (t, s) in enumerate(tasks)))
+            self.state.update(tasks={}, assembly=[], approved=None); self.save()
+            for f in os.listdir(os.path.join(self.work, "tasks")):
+                os.remove(os.path.join(self.work, "tasks", f))
+            if os.path.isfile(self.path("work/fixes.py")):
+                os.remove(self.path("work/fixes.py"))
+            return tasks
         finally:
             box.close()
+
+    def draft(self, box, stage, system, user, base, design_only, tries):
+        """Ask for a module (or the part appended to `base`) until it loads -> (whole module, tasks). A correction only sends the definitions that change."""
+        added, error = "", ""
+        for _ in range(tries):
+            ask = user if not added else ("%s\n\nYOUR ANSWER SO FAR:\n```python\n%s\n```\nIt cannot be used:\n%s\nReply with ONE ```python block containing only the corrected definitions; "
+                                          "it is appended, and a later definition replaces an earlier one." % (user, added, error))
+            new = code_block(self.ask("strong", "plan-" + stage, system, ask))
+            if not new:
+                error = "no complete ```python block (was the answer cut off?)"
+                continue
+            added = (added + "\n\n" + new).strip()
+            module = (base + "\n\n" + added).strip() + "\n"
+            tasks, error = self.tasks_of(box, module, design_only)
+            if tasks:
+                return module, tasks
+        raise RuntimeError("no usable %s after %d tries: %s" % (stage, tries, error[-600:]))
 
     def approve(self):
         self.state["approved"] = self.fingerprint(); self.save()

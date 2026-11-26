@@ -21,7 +21,7 @@ cố vấn lập kế hoạch -> BẠN DUYỆT
 | `spec.md` | bạn, hoặc cố vấn từ `--request` | yêu cầu đo được |
 | `hw.py` (không bắt buộc) | bạn | linh kiện mua sẵn, kích thước thật |
 | `check.py` (không bắt buộc) | bạn | máy kiểm; đọc `*.brep` và `meta.json`, in `GRADE {json}` |
-| `plan.py`, `plan.md` | cố vấn | hằng số, hàm trợ giúp, danh sách việc, phép lắp |
+| `plan.py`, `plan.md` | cố vấn | hằng số, hàm trợ giúp, danh sách việc, phép lắp (viết hai bước; bước thiết kế được giữ lại nếu bước lắp ráp lỗi) |
 | `work/` | máy | trạng thái, mọi câu trả lời của model |
 | `out/` | máy | `assembly.step`, `stl.tar`, `model.py`, `report.md` |
 

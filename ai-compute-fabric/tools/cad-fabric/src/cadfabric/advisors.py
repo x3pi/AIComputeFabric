@@ -777,7 +777,7 @@ def ask_metered(a, prompt, cfg=None, timeout=600, system=None, images=None, max_
             text = (d.get("result") or "").strip()
             if r.returncode != 0 or d.get("is_error") or not text:
                 err_msg = text or ((r.stderr or "").strip().splitlines() or ["no output"])[-1]
-                return "", "exit %d: %s" % (r.returncode, str(err_msg)[:200]), {}
+                return "", "exit %d: %s" % (r.returncode, str(err_msg)[:200]), {"usd": d.get("total_cost_usd", 0) or 0}     # a failed call can still be billed
             return text, "", {"input": u.get("input_tokens", 0), "cache_read": u.get("cache_read_input_tokens", 0), "cache_write": u.get("cache_creation_input_tokens", 0),
                               "output": u.get("output_tokens", 0), "usd": d.get("total_cost_usd", 0) or 0, "estimated": False}
         except Exception as e:                                                   # noqa: BLE001 - an advisor must never crash the agent
