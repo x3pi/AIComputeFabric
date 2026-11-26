@@ -39,6 +39,30 @@ Cùng đề, cùng bộ chấm, 3 lượt mỗi cách. Chi phí là `total_cost_
 - Mẫu nhỏ, chi phí cùng một cách dao động lớn (cache, độ dài suy nghĩ). Chỉ chênh lệch của Haiku nằm ngoài khoảng của mọi cách khác.
 - Chưa thử: chỉ dẫn ngắn hơn cho Qwen, Opus effort thấp làm người thiết kế, đề phải tự tính kích thước, việc có nhiều mã lặp.
 
+## Đợt 3: đề khó, hộp giảm tốc 2 cấp (`tasks/reducer2`, 129 mục) [ĐO]
+Bộ chấm: lời giải tay đạt 129/129, 15 lỗi cài cắm đều bị bắt (`tasks/reducer2/validate_grader.sh`).
+
+| Cách (1 lượt) | Điểm | USD cloud |
+|---|---|---|
+| Haiku + phản hồi kiểm | 129 | 0,079 |
+| Haiku một mình | 122 (tự báo xong) | 0,141 |
+| Opus low + phản hồi | 129 | 0,381 |
+| Sonnet một mình | 129 | 0,413 |
+| Sonnet + phản hồi | 129 | 0,494 |
+| Opus mặc định | 129 | 0,783 |
+| Opus low một mình | 129 | 0,977 |
+
+Các lượt "+ phản hồi" đều đạt ở file đầu tiên build được, nên phản hồi kiểm chưa hề được dùng.
+Qwen một mình (+ phản hồi): dừng ở vòng 7/10, chưa build được; câu trả lời bị cắt ở giới hạn 12000 token của bộ chạy.
+
+### Qwen + model mạnh
+- Opus viết lại lời giải thành file tham số (`tasks/reducer2/lib_opus.py`): 0,696 USD, một lần (cộng 0,629 USD lời giải gốc).
+- `configure.py` (Qwen chỉ chỉnh khối tham số), đề mới v1 (0,55 kW, 1400 v/ph, i=12,5): **129/129**, 7 vòng, 1164 s, 0 USD cloud.
+- v2: dừng giữa chừng sau vài vòng chưa build được; v3, cách "bản mẫu + cố vấn" (`advisor_runs.sh`): chưa chạy.
+- Mỗi con số là 1 lượt.
+
+Lỗi bộ chạy đã sửa: gọi Qwen không streaming bị gateway trả 502 sau 120 s rồi gọi lại, nên thời gian Qwen ở đợt 1 và 2 bị đội lên (điểm không đổi).
+
 ## Giới hạn
 - Một đề duy nhất, ghi đủ mọi kích thước. Chưa đo việc tự suy ra kích thước, đọc bản vẽ, hay đề mơ hồ.
 - Đề và bộ chấm do một model Claude (khác bản được đo) viết.
