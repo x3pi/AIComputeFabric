@@ -9,7 +9,7 @@ Câu hỏi: với build123d trong môi trường tách riêng, model nào dựng
 - Mỗi model 3 lượt, tối đa 8 vòng, cùng lời nhắc và công cụ (`cad run`, `inspect`, `interference` của text-to-cad 0.11.17).
 - Claude: `claude -p --tools ""` (chỉ văn bản), model claude-opus-5-5. Qwen: Qwen3.8-27B Q4_K_M qua gateway, tắt thinking.
 
-## Kết quả [ĐO]
+## Đợt 1: model nào dựng được [ĐO]
 | | Claude Opus 5.5 | Qwen3.8-27B |
 |---|---|---|
 | Điểm từng lượt | 47/47, 47/47, 47/47 | không build được, cả 3 lượt (8 vòng mỗi lượt) |
@@ -20,10 +20,29 @@ Câu hỏi: với build123d trong môi trường tách riêng, model nào dựng
 Chẩn đoán Qwen (`posthoc.py`, tắt assert do chính nó viết, KHÔNG tính là điểm): file tốt nhất lượt 1 đạt 28/47, lượt 3 đạt 30/47, lượt 2 không có file chạy được trong các file đã thử.
 Lỗi thấy trong log: gọi sai API build123d (`Cylinder(r=...)`, `bd.rad`, `Align.BOTTOM`, `ShapeList.volume`, `dist_to_shape`), hiểu sai `align=Align.MIN` (lệch trục), sai pha bánh răng.
 
+## Đợt 2: giảm chi phí model lớn mà không giảm điểm [ĐO]
+Cùng đề, cùng bộ chấm, 3 lượt mỗi cách. Chi phí là `total_cost_usd` do `claude` CLI báo.
+
+| Cách | Điểm 3 lượt | USD từng lượt | USD trung bình |
+|---|---|---|---|
+| Haiku 5.5 một mình | 47, 47, 47 | 0,052 / 0,039 / 0,047 | 0,046 |
+| Opus 5.5 `--effort low` một mình | 47, 47, 47 | 0,192 / 0,137 / 0,133 | 0,154 |
+| Sonnet 5.5 một mình | **46**, 47, 47 | 0,342 / 0,195 / 0,159 | 0,232 |
+| Opus thiết kế + Qwen viết (`split.py`) | 47, 47, 47 | 0,199 / 0,217 / 0,290 | 0,235 |
+| Opus mặc định một mình | 47, 47, 47 | 0,332 / 0,281 / 0,190 | 0,268 |
+
+- Các cách một mình có thêm một vòng xác nhận DONE; `split.py` không có. Riêng vòng 1 của Opus mặc định trung bình 0,199 USD, thấp hơn cách kết hợp.
+- Cách kết hợp: Opus viết mô-đun 4,7 đến 6,3 nghìn ký tự (hàm phụ, chỉ dẫn gần như từng lệnh, phép kiểm), nhiều hơn cả file khi tự làm (4,3 đến 5,2 nghìn). Qwen viết khoảng 1,5 đến 1,8 nghìn.
+- Mã Qwen đúng ngay lần đầu ở cả 14 việc. Lượt 3 bị chặn vì phép kiểm bánh răng do Opus viết sai; Opus được gọi 2 lần để sửa phép kiểm, mã của việc đó giữ nguyên.
+- Haiku không build được ở vòng 1 cả 3 lượt, đạt 47/47 sau 1 đến 2 vòng đọc lỗi từ công cụ.
+- Sonnet lượt 1 tự báo DONE khi còn sai 1 mục (hình thân khai của pinion).
+- Mẫu nhỏ, chi phí cùng một cách dao động lớn (cache, độ dài suy nghĩ). Chỉ chênh lệch của Haiku nằm ngoài khoảng của mọi cách khác.
+- Chưa thử: chỉ dẫn ngắn hơn cho Qwen, Opus effort thấp làm người thiết kế, đề phải tự tính kích thước, việc có nhiều mã lặp.
+
 ## Giới hạn
 - Một đề duy nhất, ghi đủ mọi kích thước. Chưa đo việc tự suy ra kích thước, đọc bản vẽ, hay đề mơ hồ.
 - Đề và bộ chấm do một model Claude (khác bản được đo) viết.
-- Claude đạt ngay vòng 1, trước khi thấy phản hồi công cụ: lượt thử này KHÔNG cho thấy text-to-cad có giúp ích hay không.
+- Opus đạt ngay vòng 1, trước khi thấy phản hồi công cụ; phản hồi lỗi chỉ thấy rõ tác dụng ở Haiku (đợt 2). Chưa tách riêng tác dụng của text-to-cad so với chạy Python thường.
 - Qwen không có công cụ tra API; vòng 1 của cả 3 lượt bị mất vì nó trả lời "tôi sẽ khám phá môi trường"; chưa thử CadQuery, chưa bật thinking. Kết quả là của tổ hợp Qwen + build123d + bộ chạy này.
 - Đạt đề chưa có nghĩa là chế tạo được: đề không yêu cầu then, định vị dọc trục, phớt, chốt định vị.
 - `cad step dfm` (CNC 3 trục, nhôm) trên file lượt 3: lỗi khe hẹp và góc sắc ở hai bánh răng (bánh răng thường không phay bằng dao ngón), vỏ nắp có cảnh báo lỗ sâu quá 4 lần đường kính.
@@ -32,7 +51,9 @@ Lỗi thấy trong log: gọi sai API build123d (`Cylinder(r=...)`, `bd.rad`, `A
 ```bash
 docker build -t cadfabric-mech-pilot - < Dockerfile      # cần mạng một lần
 sh validate_grader.sh
-python3 pilot.py --model claude --rep 1                  # hoặc --model qwen
+python3 pilot.py --model claude --rep 1                  # hoặc --model qwen; thêm --claude-model sonnet|haiku, --effort low
+sh baselines.sh                                          # ba mốc Claude rẻ hơn
+python3 split.py --rep 1                                 # Claude thiết kế, Qwen viết
 ```
 Mã do model sinh ra chỉ chạy trong container `--network none`. Kết quả nằm ở `runs/` (không đưa vào git).
 Xoá: `docker rmi cadfabric-mech-view cadfabric-mech-pilot`.

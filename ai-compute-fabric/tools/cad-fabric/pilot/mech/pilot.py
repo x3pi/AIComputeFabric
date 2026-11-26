@@ -70,10 +70,10 @@ def grade(work, judge, code):
     return json.loads(line[6:]) if line else {"error": "grader failed: " + out[-600:]}
 
 
-def ask_qwen(user):
+def ask_qwen(user, system=None, max_tokens=8000):
     cfg = json.load(open(os.path.expanduser("~/.config/cadfabric/config.json")))
     key = open(os.path.expanduser(cfg["key_file"])).read().strip()
-    body = {"messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}], "max_tokens": 8000, "temperature": 0.2, "chat_template_kwargs": {"enable_thinking": False}}
+    body = {"messages": [{"role": "system", "content": system or SYSTEM}, {"role": "user", "content": user}], "max_tokens": max_tokens, "temperature": 0.2, "chat_template_kwargs": {"enable_thinking": False}}
     if cfg.get("model"):
         body["model"] = cfg["model"]
     req = urllib.request.Request(cfg["url"], json.dumps(body).encode(), {"Content-Type": "application/json", "Authorization": "Bearer " + key})
@@ -88,10 +88,13 @@ def ask_qwen(user):
             time.sleep(10 + 10 * attempt)
 
 
-def ask_claude(user, model="opus"):
+CLAUDE = {"model": "opus", "effort": None}
+
+
+def ask_claude(user, system=None):
     with tempfile.TemporaryDirectory(prefix="cfm-claude-") as wd:                       # empty folder, no tools: text in, text out
-        rc, out, raw = sh_in(["claude", "-p", "--model", model, "--tools", "", "--no-session-persistence", "--disable-slash-commands", "--strict-mcp-config",
-                              "--setting-sources", "", "--output-format", "json", "--system-prompt", SYSTEM], user.encode(), wd)
+        rc, out, raw = sh_in(["claude", "-p", "--model", CLAUDE["model"], *(["--effort", CLAUDE["effort"]] if CLAUDE["effort"] else []), "--tools", "", "--no-session-persistence", "--disable-slash-commands", "--strict-mcp-config",
+                              "--setting-sources", "", "--output-format", "json", "--system-prompt", system or SYSTEM], user.encode(), wd)
     d = json.loads(raw)
     if rc or d.get("is_error"):
         raise RuntimeError("claude: " + str(d.get("result"))[:300])
@@ -105,9 +108,11 @@ def sh_in(args, inp, cwd):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--model", choices=("qwen", "claude"), required=True); ap.add_argument("--rep", type=int, default=1); ap.add_argument("--rounds", type=int, default=8)
-    a = ap.parse_args()
-    out_dir = os.path.join(HERE, "runs", "%s-r%d" % (a.model, a.rep)); os.makedirs(out_dir, exist_ok=True)
-    work, judge = Box("cfm_work_%s_%d" % (a.model, a.rep)), Box("cfm_judge_%s_%d" % (a.model, a.rep))
+    ap.add_argument("--claude-model", default="opus"); ap.add_argument("--effort", choices=("low", "medium", "high", "xhigh", "max"))
+    a = ap.parse_args(); CLAUDE.update(model=a.claude_model, effort=a.effort)
+    arm = a.model if a.model == "qwen" or (a.claude_model == "opus" and not a.effort) else "-".join(filter(None, ("claude", a.claude_model, a.effort)))
+    out_dir = os.path.join(HERE, "runs", "%s-r%d" % (arm, a.rep)); os.makedirs(out_dir, exist_ok=True)
+    work, judge = Box("cfm_work_%s_%d" % (arm, a.rep)), Box("cfm_judge_%s_%d" % (arm, a.rep))
     spec, log, t0 = read("spec.md"), [], time.time()
     try:
         work.put("/home/cad/work/export.py", read("export.py")); judge.put("/home/cad/work/check.py", read("check.py"))
@@ -143,7 +148,7 @@ def main():
             json.dump(log, open(os.path.join(out_dir, "log.json"), "w"), indent=1)
         graded = [r for r in log if r.get("grade", {}).get("total")]
         last = graded[-1] if graded else None
-        summary = {"model": a.model, "rep": a.rep, "rounds": len(log), "said_done": any(r.get("done") for r in log), "seconds": round(time.time() - t0),
+        summary = {"model": a.model, "arm": arm, "rep": a.rep, "rounds": len(log), "said_done": any(r.get("done") for r in log), "seconds": round(time.time() - t0),
                    "final_round": last and last["round"], "final": last and "%d/%d" % (last["grade"]["passed"], last["grade"]["total"]),
                    "failed": last and [x for x in last["grade"]["results"] if not x["ok"]], "usd": round(sum((r["meta"].get("usd") or 0) for r in log), 4),
                    "llm_models": sorted({str(r["meta"].get("model")) for r in log})}
