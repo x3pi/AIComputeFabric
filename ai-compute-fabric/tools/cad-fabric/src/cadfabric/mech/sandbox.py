@@ -1,0 +1,58 @@
+"""A throw-away Docker container without network. Files travel through `docker exec`, so no host folder is mounted."""
+import io, os, subprocess, tarfile, uuid
+
+IMAGE = os.environ.get("CADFABRIC_MECH_IMAGE", "cadfabric-mech")
+
+
+class Box:
+    def __init__(self, tag="work", image=None, cpus=None, memory="5g"):
+        self.name = "cfmech-%s-%s" % (tag, uuid.uuid4().hex[:8])
+        cpus = cpus or min(6, os.cpu_count() or 4)
+        rc, out, _ = self._sh(["docker", "run", "-d", "--rm", "--name", self.name, "--network", "none", "--memory", memory, "--cpus", str(cpus), "--pids-limit", "512",
+                               "--cap-drop", "ALL", image or IMAGE, "sleep", "86400"])
+        if rc:
+            raise RuntimeError("cannot start the sandbox (is Docker running and the image built? `cadfabric mech setup`): " + out[-400:])
+
+    @staticmethod
+    def _sh(argv, data=None, timeout=600):
+        try:
+            r = subprocess.run(argv, input=data, capture_output=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return 124, "timed out after %ds" % timeout, b""
+        return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace"), r.stdout
+
+    def put(self, name, text):
+        rc, out, _ = self._sh(["docker", "exec", "-i", self.name, "sh", "-c", 'cat > "/home/cad/work/$1"', "sh", name], text.encode("utf-8"))
+        if rc:
+            raise RuntimeError(out)
+
+    def run(self, args, timeout=600):
+        """args: argv list run in the work folder -> (returncode, combined output)."""
+        rc, out, _ = self._sh(["docker", "exec", "-w", "/home/cad/work", self.name, "timeout", "-k", "5", str(timeout)] + list(args), timeout=timeout + 30)
+        return rc, out
+
+    def pull_tar(self, folder):
+        rc, out, data = self._sh(["docker", "exec", self.name, "tar", "-C", "/home/cad/work", "-cf", "-", folder])
+        if rc:
+            raise RuntimeError(out[-400:])
+        return data
+
+    def push_tar(self, data):
+        rc, out, _ = self._sh(["docker", "exec", "-i", self.name, "tar", "-C", "/home/cad/work", "-xf", "-"], data)
+        if rc:
+            raise RuntimeError(out[-400:])
+
+    def save_folder(self, folder, dest):
+        """Copy the regular files of a sandbox folder into dest. Names are reduced to their base name: the sandbox is untrusted."""
+        os.makedirs(dest, exist_ok=True); saved = []
+        with tarfile.open(fileobj=io.BytesIO(self.pull_tar(folder))) as t:
+            for m in t.getmembers():
+                base = os.path.basename(m.name)
+                if m.isfile() and base and not base.startswith("."):
+                    with open(os.path.join(dest, base), "wb") as f:
+                        f.write(t.extractfile(m).read())
+                    saved.append(base)
+        return saved
+
+    def close(self):
+        self._sh(["docker", "rm", "-f", self.name])
