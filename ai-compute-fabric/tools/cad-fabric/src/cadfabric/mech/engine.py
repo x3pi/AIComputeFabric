@@ -80,6 +80,30 @@ def latest(source):
     return "\n".join(x for i, x in enumerate(lines) if i not in drop)
 
 
+def clean_spec_markdown(text):
+    """Strip outer ```markdown fences and pre-heading CLI agent chatter before the first Markdown heading."""
+    s = str(text or "").strip()
+    if not s:
+        return ""
+    m_fence = re.match(r"^```(?:markdown|md)[ \t]*\n(.*)\n```[ \t]*$", s, re.S | re.I)
+    if m_fence:
+        s = m_fence.group(1).strip()
+    if s.startswith("#"):
+        return s
+    lines = s.splitlines()
+    in_code = False
+    for idx, ln in enumerate(lines):
+        if ln.lstrip().startswith("```"):
+            in_code = not in_code
+            continue
+        if not in_code and re.match(r"^#{1,2}[ \t]+\S", ln):
+            prefix = "\n".join(lines[:idx]).strip()
+            if prefix and len(prefix) < 4000 and not reqcheck.numbered(prefix):
+                return "\n".join(lines[idx:]).strip()
+            break
+    return s
+
+
 class Budget(RuntimeError):
     pass
 
@@ -273,15 +297,39 @@ class Project:
         own_box = box is None
         if own_box:
             box = self.box("plan")
-        error = ""
+        added, prev_code, error, cut, bad, cont, max_cont = "", "", "", False, 0, 0, 2
         try:
-            for _ in range(tries):
-                prompt_u = user + ("\n\nYOUR PREVIOUS CHECKER FAILED:\n%s\nFix all issues and reply with ONE complete ```python block." % error if error else "")
+            while bad < tries:
+                if not prev_code and not added and not error:
+                    prompt_u = user
+                elif cut and added:
+                    prompt_u = ("%s\n\nYOUR ANSWER SO FAR (was cut off at the output limit):\n```python\n%s\n```\nDo NOT repeat the definitions above. "
+                                "Reply with ONE ```python block containing ONLY the remaining definitions and final `suite = checklib.Suite() ... suite.emit()` needed to finish (%s); it will be appended." % (user, latest(added), error))
+                else:
+                    shown_prev = prev_code if len(prev_code) <= 32000 else (prev_code[:16000] + "\n# ... [middle omitted] ...\n" + prev_code[-14000:])
+                    prompt_u = (user
+                                + ("\n\nYOUR PREVIOUS CODE:\n```python\n%s\n```" % shown_prev if shown_prev else "")
+                                + ("\n\nYOUR PREVIOUS CHECKER FAILED:\n%s\nFix all issues (keep code compact & table-driven) and reply with ONE complete ```python block." % error if error else ""))
                 reply = self.ask("strong", "spec-autocheck", prompts.AUTO_CHECK_SYSTEM, prompt_u)
-                code = code_block(reply) or (reply or "").strip()
+                new, is_cut = salvage_code(reply)
+                if is_cut:
+                    if new and cont < max_cont:
+                        added = latest((added + "\n\n" + new).strip())
+                        cont += 1; cut = True
+                        error = "finish any remaining check functions and end with suite.emit()"
+                        continue
+                    prev_code = (reply or "").strip()[:8000]
+                    added = ""; cut = False; bad += 1
+                    error = "answer was cut off before completing definitions — keep check_auto.py compact (< 350 lines) using loops and checklib helpers"
+                    continue
+                if cut and added and "AUTO_CHECKS" not in (new or ""):
+                    code = latest((added + "\n\n" + (new or "")).strip())
+                else:
+                    code = new if new is not None else (code_block(reply) or (reply or "").strip())
+                added = ""; cut = False; prev_code = code
                 info = checklib.inspect_auto_checker(code)
                 if not info["ok"]:
-                    error = "AST check rejected: " + info["error"]
+                    error = "AST check rejected: " + info["error"]; bad += 1
                     continue
                 with open(checklib.__file__, encoding="utf-8") as f:
                     box.put("checklib.py", f.read())
@@ -293,12 +341,12 @@ class Project:
                 box.put("dry_prep.py", prompts.DRYRUN_PREP)
                 rc0, out0 = box.run(["python", "dry_prep.py"], 120)
                 if rc0:
-                    error = "sandbox dry_prep failed:\n" + out0[-1000:]
+                    error = "sandbox dry_prep failed:\n" + out0[-1000:]; bad += 1
                     continue
                 rc, out = box.run(["python", "check_auto.py", "_dry_out"], 120)
                 line = next((x for x in reversed(out.splitlines()) if x.startswith("GRADE ")), None)
                 if rc or not line:
-                    error = "sandbox dry-run failed (exit %d):\n%s" % (rc, out[-1200:])
+                    error = "sandbox dry-run failed (exit %d):\n%s" % (rc, out[-1200:]); bad += 1
                     continue
                 try:
                     g = json.loads(line[6:])
@@ -308,22 +356,22 @@ class Project:
                     if not isinstance(results, list) or not all(isinstance(x, dict) for x in results):
                         raise ValueError('GRADE needs a "results" list')
                 except ValueError as e:
-                    error = "bad GRADE json: %s" % str(e)
+                    error = "bad GRADE json: %s" % str(e); bad += 1
                     continue
                 # the dry run has none of the product's parts (one dummy cube): a check that passes here measures nothing
                 empty = [str(x.get("id") or x.get("check")) for x in results if x.get("ok")]
                 if empty or g.get("passed") != 0:
                     error = ("these checks PASS although none of the product's parts exist (the dry run has only a dummy cube): %s. Every check must look up the parts it needs by label and FAIL when they are missing."
-                             % (", ".join(empty[:10]) or "passed = %r" % g.get("passed")))
+                             % (", ".join(empty[:10]) or "passed = %r" % g.get("passed"))); bad += 1
                     continue
                 ran = {str(x.get("id") or "").strip().upper() for x in results}
                 idle = [c["id"] for c in info["checks"] if c["id"].strip().upper() not in ran]
                 if idle:
-                    error = "declared in AUTO_CHECKS but never run through suite.check(): " + ", ".join(idle[:10])
+                    error = "declared in AUTO_CHECKS but never run through suite.check(): " + ", ".join(idle[:10]); bad += 1
                     continue
                 broken = self._code_errors(box, info["parts"])
                 if broken:
-                    error = "these checks call things that do not exist in the sandbox (build123d 0.13; use the checklib helpers): " + broken
+                    error = "these checks call things that do not exist in the sandbox (build123d 0.13; use the checklib helpers): " + broken; bad += 1
                     continue
                 self.write("check_auto.py", code.rstrip() + "\n")
                 self.state["auto_check"] = {"spec": self._spec_mark(), "reqs": _digest(self.read("requirements.json", "")), "file": _digest(self.read("check_auto.py"))}
@@ -453,7 +501,7 @@ class Project:
             if not os.path.isfile(self.path("spec.md")):
                 if not request:
                     raise RuntimeError("the project has no spec.md: give a request")
-                self.write("spec.md", self.ask("strong", "spec", prompts.SPEC_SYSTEM, request).strip() + "\n")
+                self.write("spec.md", clean_spec_markdown(self.ask("strong", "spec", prompts.SPEC_SYSTEM, request)) + "\n")
             have, made = self.read("requirements.json", ""), self.state.get("list")
             untouched = bool(have and made and made["file"] == _digest(have))     # nobody edited the generated list: safe to make it again
             if self.opt["requirements"] and not self.read("check.py", "") and (not have or (untouched and self._list_outdated())):

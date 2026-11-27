@@ -340,6 +340,52 @@ class NothingTurnsGreenByItself(unittest.TestCase):
         for word in ("ev.ai_checked", "byAi>0", "check_auto.py"):
             self.assertIn(word, html)
 
+    def test_cutoff_continuation_syntax_line_retry_and_clean_spec_markdown(self):
+        # 1) SyntaxError reports exact offending line and passes YOUR PREVIOUS CODE on retry
+        bad_syntax = "```python\nimport checklib\nAUTO_CHECKS = [{'id': 'R2', 'text': 'coax', 'how': 'h'}]\ndef _ validate(m):\n    return False, 'x'\ns = checklib.Suite()\ns.emit()\n```"
+        err_info = checklib.inspect_auto_checker(bad_syntax.strip("`python\n"))
+        self.assertIn("def _ validate(m):", err_info["error"])
+        good = "```python\nimport checklib\nAUTO_CHECKS = [{'id': 'R2', 'text': 'coax', 'how': 'h'}]\nREQUIRED_PARTS = ['p']\ns = checklib.Suite()\ns.check('R2', lambda: (False, 'miss') if 'p' not in s.parts else (True, 'ok'))\ns.emit()\n```"
+        DryBox.dry = [_grade(R2=False)]
+        p = self.project(bad_syntax, good)
+        info = p.make_auto_checks()
+        self.assertIsNotNone(info)
+        self.assertIn("YOUR PREVIOUS CODE:", self.prompts[1])
+        self.assertIn("def _ validate(m):", self.prompts[1])
+
+        # 2) Cut-off code block without closing ``` continues seamlessly via salvage_code + latest
+        cut_part1 = (
+            "```python\nimport checklib\n"
+            "AUTO_CHECKS = [{'id': 'R2', 'text': 'coax', 'how': 'h'}]\n"
+            "REQUIRED_PARTS = ['p']\n"
+            "def _helper(parts):\n    return 'p' in parts\n"
+            "def _cut_half("
+        )
+        cut_part2 = (
+            "```python\ns = checklib.Suite()\n"
+            "s.check('R2', lambda: (False, 'miss') if not _helper(s.parts) else (True, 'ok'))\n"
+            "s.emit()\n```"
+        )
+        DryBox.dry = [_grade(R2=False)]
+        p2 = self.project(cut_part1, cut_part2)
+        info2 = p2.make_auto_checks()
+        self.assertIsNotNone(info2)
+        saved = p2.read("check_auto.py")
+        self.assertIn("def _helper(parts):", saved)
+        self.assertIn("s.emit()", saved)
+
+        # 3) clean_spec_markdown strips CLI agent preamble before # heading but preserves headingless specs
+        noisy = (
+            "Let's first check if there are any files in `/tmp/x`.\n"
+            'Wait—the user says: "Turn into Markdown."\n\n'
+            "# Mechanical Engineering Specification\nR1 plate 80x50x6\n"
+        )
+        self.assertEqual(engine.clean_spec_markdown(noisy), "# Mechanical Engineering Specification\nR1 plate 80x50x6")
+        fenced = "```markdown\n# Spec Title\nR1 box\n```"
+        self.assertEqual(engine.clean_spec_markdown(fenced), "# Spec Title\nR1 box")
+        no_head = "R1 plate 80x50x6\n## Notes\nok"
+        self.assertEqual(engine.clean_spec_markdown(no_head), no_head)
+
 
 def _docker_ready():
     if not shutil.which("docker"):

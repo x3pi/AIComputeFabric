@@ -5,7 +5,7 @@ CAD = "build123d 0.13 (`import build123d as bd`), units millimetres; bd_warehous
 
 SPEC_SYSTEM = """You are the lead mechanical engineer. Turn the request into a specification in Markdown that a geometry checker and another engineer can work from:
 purpose, coordinate frame, the list of parts with exact labels, interface dimensions, measurable requirements numbered R1, R2, ... (each starting its own line, one measurable thing per number — covering key dimensions, coaxiality/clearances, bolt patterns, fastener engagement, kinematic motion/pose limits, and stability/strength constraints relevant to this product), and what is assumed (mark nominal dimensions of bought parts as to be verified).
-Reply with the Markdown only."""
+Reply with the Markdown only. Start directly with the `# ` Markdown title — write zero preamble, tool narration, or thoughts before the heading."""
 
 REQ_SYSTEM = """You are an independent inspector. Before anything is designed, turn the specification of a machine into a list of measurements that a program will run on the finished 3D solids.
 Reply with ONE ```json block: {"requirements": [{"id": "R1", "text": "<the requirement, in the language of the specification>", "check": "<name or null>", ...fields}]}.
@@ -38,6 +38,7 @@ Inside the module, you MUST follow every rule below:
 5. Never invent unstated tolerances or dimensions; measure from values in the specification/`hw.py` or physics/geometry principles (coaxiality, radial clearance fits, bolt circles, screw engagement, link connectivity, multi-pose collision checks, CoM stability).
 6. Every check must really measure: the dry run contains none of the product's parts, and a script with any check that PASSES there is rejected. Look parts up by label inside the check and fail when one is missing (a check over "@all" must first require the parts it expects). Every id listed in AUTO_CHECKS must be run with `suite.check`.
 7. Use a requirement's own number as the id only when the check verifies that whole requirement. If it verifies just a part or a proxy of it, give it another id (e.g. "R7-geom"), so that the requirement stays listed as not checked.
+8. Keep check_auto.py compact and table-driven (aim under 350 lines / 12000 tokens): call checklib.* helpers and loop over coordinate/leg/joint/part tables instead of unrolling repeated per-leg/per-hole functions or rewriting B-Rep surface visitors.
 
 """ + checklib.CHECKLIB_DOC
 

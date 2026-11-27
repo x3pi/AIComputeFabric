@@ -113,7 +113,10 @@ def inspect_auto_checker(source):
     try:
         tree = ast.parse(src)
     except SyntaxError as e:
-        return {"ok": False, "error": "SyntaxError at line %s: %s" % (e.lineno or 1, e.msg), "checks": [], "parts": [], "meta": {}}
+        lns = src.splitlines()
+        bad_ln = lns[e.lineno - 1].strip()[:120] if e.lineno and 1 <= e.lineno <= len(lns) else ""
+        detail = "SyntaxError at line %s: %s%s" % (e.lineno or 1, e.msg, (" — `%s`" % bad_ln) if bad_ln else "")
+        return {"ok": False, "error": detail, "checks": [], "parts": [], "meta": {}}
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
