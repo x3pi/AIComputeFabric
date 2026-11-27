@@ -95,6 +95,11 @@ powershell -ExecutionPolicy Bypass -File install.ps1 `
 - **Gỡ:** `powershell -ExecutionPolicy Bypass -File %LOCALAPPDATA%\CadFabric\uninstall.ps1`. Thêm `-Purge` để xoá cả cài đặt và file STEP.
 - **Tắt ứng dụng:** nút **Thoát** ở góc trên bên phải.
 
+## Chế độ Cảnh 3D (`scene`) & Cơ khí (`mech`) trong Cài đặt
+
+- Mở **Cài đặt → Chế độ thiết kế & Phân bổ vai trò Agent** để chuyển giữa **Cảnh 3D** và **Cơ khí chính xác (`mech`)**, phân bổ model/effort cho **Cố vấn** (`Claude`, `Antigravity CLI agy`, `Codex`) và **Thực thi** (`Qwen` local), cùng tuỳ chọn **Tự động hạ effort ở bước phụ** giúp tiết kiệm 50–70% token cố vấn.
+- Chế độ **Cơ khí (`mech`)** yêu cầu **Docker Desktop** bật chế độ Linux containers; lần đầu sử dụng ứng dụng sẽ tự build ảnh sandbox `cadfabric-mech` (cần internet ở lần đầu). Cần **Blender 4.x** và `ffmpeg` nếu xuất video animation `.mp4`.
+
 ## Dòng lệnh
 
 ```

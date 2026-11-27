@@ -13,7 +13,7 @@ echo "== cadfabric wheel"
 $PIP wheel --no-deps --quiet -w "$B/wheelhouse" "$ROOT"
 
 echo "== dependencies for Windows x64 / Python 3.12"
-if [ -n "${WHEELHOUSE:-}" ]; then cp -n "$WHEELHOUSE"/*.whl "$B/wheelhouse/"; fi
+if [ -n "${WHEELHOUSE:-}" ]; then cp -n "$WHEELHOUSE"/*.whl "$B/wheelhouse/"; rm -f "$B/wheelhouse"/cadfabric-*.whl; $PIP wheel --no-deps --quiet -w "$B/wheelhouse" "$ROOT"; fi
 $PIP download --quiet --only-binary=:all: --platform win_amd64 --python-version 3.12 --implementation cp --abi cp312 -d "$B/wheelhouse" --find-links "$B/wheelhouse" cadfabric pip
 
 echo "== desktop window (pywebview + its Windows dependencies; markers are evaluated on THIS host, so the list is explicit)"
@@ -22,7 +22,7 @@ $PIP download --quiet --only-binary=:all: --no-deps --platform win_amd64 --pytho
 $PIP wheel --quiet --no-deps -w "$B/wheelhouse" proxy_tools bottle          # source-only on PyPI, pure Python: built here into py3-none-any wheels
 
 echo "== embeddable Python $PY_VER and the Microsoft runtime"
-curl -fsSL -o "$B/python-$PY_VER-embed-amd64.zip" "https://www.python.org/ftp/python/$PY_VER/python-$PY_VER-embed-amd64.zip"
+if [ -f "${PY_EMBED:-}" ]; then cp "$PY_EMBED" "$B/python-$PY_VER-embed-amd64.zip"; else curl -fsSL -o "$B/python-$PY_VER-embed-amd64.zip" "https://www.python.org/ftp/python/$PY_VER/python-$PY_VER-embed-amd64.zip"; fi
 if [ -f "${VC_REDIST:-}" ]; then cp "$VC_REDIST" "$B/vc_redist.x64.exe"; else curl -fsSL -o "$B/vc_redist.x64.exe" https://aka.ms/vs/17/release/vc_redist.x64.exe; fi
 
 cp "$ROOT/assets/cadfabric.ico" "$B/cadfabric.ico"; cp "$HERE/windows/install.cmd" "$HERE/windows/install.ps1" "$HERE/windows/uninstall.ps1" "$B/"

@@ -1,15 +1,43 @@
 """A throw-away Docker container without network. Files travel through `docker exec`, so no host folder is mounted."""
-import io, os, subprocess, tarfile, uuid
+import io, os, shutil, subprocess, tarfile, uuid
 
 IMAGE = os.environ.get("CADFABRIC_MECH_IMAGE", "cadfabric-mech")
+_READY_IMAGES = set()
+
+
+def ensure_image(image=None, log=None):
+    """Ensure the sandbox Docker image exists locally; auto-build from bundled Dockerfile if missing."""
+    img = image or IMAGE
+    if img in _READY_IMAGES:
+        return img
+    if not shutil.which("docker"):
+        raise RuntimeError("Chưa cài Docker trên máy này. Chế độ Cơ khí (`mech`) cần Docker đang chạy (Ubuntu: cài docker.io; Windows: bật Docker Desktop Linux containers).")
+    rc, out, _ = Box._sh(["docker", "image", "inspect", img], timeout=30)
+    if rc == 0:
+        _READY_IMAGES.add(img)
+        return img
+    low = out.lower()
+    if any(k in low for k in ("cannot connect to the docker daemon", "is the docker daemon running", "permission denied", "error during connect")):
+        raise RuntimeError("Không kết nối được Docker daemon (hãy bật Docker hoặc kiểm tra quyền nhóm docker): " + out[-300:])
+    if log:
+        log("Đang khởi tạo ảnh sandbox Docker '%s' (chỉ chạy 1 lần đầu, mất ~1–2 phút)..." % img)
+    df_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Dockerfile")
+    with open(df_path, "rb") as f:
+        df_bytes = f.read()
+    rc, out, _ = Box._sh(["docker", "build", "-t", img, "-"], data=df_bytes, timeout=900)
+    if rc != 0:
+        raise RuntimeError("Không khởi tạo được ảnh sandbox Docker '%s' (cần mạng ở lần chạy đầu tiên): %s" % (img, out[-400:]))
+    _READY_IMAGES.add(img)
+    return img
 
 
 class Box:
-    def __init__(self, tag="work", image=None, cpus=None, memory="5g"):
+    def __init__(self, tag="work", image=None, cpus=None, memory="5g", log=None):
+        img = ensure_image(image, log=log)
         self.name = "cfmech-%s-%s" % (tag, uuid.uuid4().hex[:8])
         cpus = cpus or min(6, os.cpu_count() or 4)
         rc, out, _ = self._sh(["docker", "run", "-d", "--rm", "--name", self.name, "--network", "none", "--memory", memory, "--cpus", str(cpus), "--pids-limit", "512",
-                               "--cap-drop", "ALL", image or IMAGE, "sleep", "86400"])
+                               "--cap-drop", "ALL", img, "sleep", "86400"])
         if rc:
             raise RuntimeError("cannot start the sandbox (is Docker running and the image built? `cadfabric mech setup`): " + out[-400:])
 

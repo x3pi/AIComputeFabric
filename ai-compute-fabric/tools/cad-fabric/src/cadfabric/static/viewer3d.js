@@ -343,47 +343,84 @@ function _attachRenderPause(host, setPaused) {
   };
 }
 
-export async function showStep(host, mesh) {
-  if (!mesh || !mesh.faces || !mesh.faces.length) throw new Error("this STEP file has no solid shapes to draw");
-  const renderer = new THREE.WebGLRenderer({ antialias: true });            // throws before replacing host content if WebGL is unavailable
-  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-  renderer.setClearColor(dark ? 0x1b1d21 : 0xf3f4f6, 1);
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-  host.replaceChildren(renderer.domElement);
-  renderer.domElement.style.cssText = "display:block;width:100%;height:100%";
-  const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x666a73, 1.15));
-  const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(3, -4, 6); scene.add(key);
-  const fill = new THREE.DirectionalLight(0xffffff, 0.6); fill.position.set(-4, 3, 2); scene.add(fill);
-  const group = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: 0x8d9db0, metalness: 0.15, roughness: 0.55, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-  const lineMat = new THREE.LineBasicMaterial({ color: dark ? 0x0b0c0e : 0x20242a });
-  for (const f of mesh.faces) {                                              // one geometry per CAD face: smooth shading inside a face, crisp edges between faces
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(f.p, 3));
-    g.setIndex(f.i);
-    g.computeVertexNormals();
-    group.add(new THREE.Mesh(g, mat));
-    group.add(new THREE.LineSegments(new THREE.EdgesGeometry(g, 28), lineMat));
+export function parseStepMesh(mesh) {
+  const dark = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+  const edgeMat = new THREE.LineBasicMaterial({ color: dark ? 0x0b0c0e : 0x20242a, transparent: true, opacity: 0.34 });
+  const defaultMat = new THREE.MeshStandardMaterial({ color: 0x8d9db0, metalness: 0.22, roughness: 0.52, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const partDefs = Array.isArray(mesh.parts) && mesh.parts.length ? mesh.parts : [{ id: "part_1", color: "#8d9db0" }];
+  const grouped = partDefs.map(() => []);
+  for (const f of (mesh.faces || [])) {
+    const idx = (Number.isInteger(f.part) && f.part >= 0 && f.part < grouped.length) ? f.part : 0;
+    grouped[idx].push(f);
   }
-  scene.add(group);
-  const box = new THREE.Box3().setFromObject(group), size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
-  const radius = Math.max(size.x, size.y, size.z, 1e-6);
-  const camera = new THREE.PerspectiveCamera(35, 1, radius / 100, radius * 100);
-  camera.up.set(0, 0, 1);
-  camera.position.copy(center).add(new THREE.Vector3(1, -1.25, 0.9).normalize().multiplyScalar(radius * 2.6));
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.copy(center); controls.enableDamping = true; controls.update();
-  let alive = true, paused = false, raf = 0;
-  const fit = () => { const w = host.clientWidth || 300, h = host.clientHeight || 300; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
-  const ro = new ResizeObserver(fit); ro.observe(host); fit();
-  const loop = () => { raf = 0; if (!alive || paused) return; controls.update(); renderer.render(scene, camera); raf = requestAnimationFrame(loop); };
-  const detachVis = _attachRenderPause(host, (p) => { paused = p; if (!p && alive && !raf) loop(); });
-  loop();
-  return {
-    size: mesh.size || [size.x, size.y, size.z], parts: mesh.faces.length,
-    dispose() { alive = false; if (raf) cancelAnimationFrame(raf); detachVis(); ro.disconnect(); controls.dispose(); renderer.dispose(); group.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); mat.dispose(); lineMat.dispose(); renderer.domElement.remove(); },
-  };
+  const root = new THREE.Group();
+  const partsMap = new Map();
+  const materials = [];
+  const tmpGeom = new THREE.BufferGeometry();
+  for (let pIdx = 0; pIdx < partDefs.length; pIdx++) {
+    const faceList = grouped[pIdx];
+    if (!faceList || !faceList.length) continue;
+    const def = partDefs[pIdx] || {};
+    const pid = def.id || ("part_" + (pIdx + 1));
+    const posOut = [], nrmOut = [], idxOut = [];
+    let vOff = 0;
+    for (const f of faceList) {
+      const vp = f.p || [], fi = f.i || [];
+      if (!vp.length || !fi.length) continue;
+      tmpGeom.setAttribute("position", new THREE.Float32BufferAttribute(vp, 3));
+      tmpGeom.setIndex(fi);
+      tmpGeom.computeVertexNormals();
+      const na = tmpGeom.getAttribute("normal").array;
+      for (let k = 0; k < vp.length; k++) { posOut.push(vp[k]); nrmOut.push(na[k]); }
+      for (let k = 0; k < fi.length; k++) { idxOut.push(fi[k] + vOff); }
+      vOff += vp.length / 3;
+    }
+    if (!idxOut.length) continue;
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute("position", new THREE.Float32BufferAttribute(posOut, 3));
+    geom.setAttribute("normal", new THREE.Float32BufferAttribute(nrmOut, 3));
+    geom.setIndex(idxOut);
+    geom.computeBoundingBox();
+    geom.computeBoundingSphere();
+
+    const col = def.color ? new THREE.Color(def.color) : new THREE.Color(0x8d9db0);
+    const mat = new THREE.MeshStandardMaterial({ color: col, metalness: 0.22, roughness: 0.52, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    materials.push(mat);
+
+    const grp = new THREE.Group(); grp.name = pid;
+    const wrap = new THREE.Group(); wrap.name = pid + "__wrap";
+    grp.add(wrap);
+    const m = new THREE.Mesh(geom, mat);
+    m.name = pid;
+    m.userData.partId = pid;
+    m.userData.origEm = new THREE.Color(0x000000);
+    m.userData.origEmI = 0;
+    wrap.add(m);
+
+    const edges = [];
+    if (vOff <= 30000) {
+      const em = edgeMat.clone();
+      const ls = new THREE.LineSegments(new THREE.EdgesGeometry(geom, 30), em);
+      ls.userData.origColor = em.color.clone();
+      ls.userData.origOpacity = em.opacity;
+      wrap.add(ls);
+      edges.push(ls);
+    }
+    root.add(grp);
+    partsMap.set(pid, {
+      id: pid, node: grp, wrap, meshes: [m], edges, hidden: false,
+      localExplodeDir: new THREE.Vector3(), restCenterWorld: new THREE.Vector3(),
+      restSizeMm: Array.isArray(def.size) && def.size.length === 3 ? def.size : [0, 0, 0],
+    });
+  }
+  tmpGeom.dispose();
+  return { root, clip: null, partCount: partsMap.size, partsMap, materials, edgeMat, defaultMat };
+}
+
+export async function showStep(host, mesh, opts = {}) {
+  if (!mesh || !mesh.faces || !mesh.faces.length) throw new Error("this STEP file has no solid shapes to draw");
+  const parsed = parseStepMesh(mesh);
+  return _mountInteractiveScene(host, parsed, opts, { zUp: true, unitScale: 1, sizeOverride: mesh.size });
 }
 
 function _createStudioEnv(renderer) {
@@ -421,6 +458,12 @@ function _createStudioEnv(renderer) {
 
 export async function showGlb(host, buffer, opts = {}) {
   const parsed = parseGlb(buffer);
+  return _mountInteractiveScene(host, parsed, opts, { zUp: false, unitScale: 1000 });
+}
+
+function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
+  const zUp = !!cfg.zUp;
+  const unitScale = cfg.unitScale || 1000;
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   renderer.setClearColor(dark ? 0x1b1d21 : 0xf4f5f7, 1);
@@ -438,15 +481,15 @@ export async function showGlb(host, buffer, opts = {}) {
     if ("environmentIntensity" in scene) scene.environmentIntensity = 0.9;
   }
   scene.add(new THREE.HemisphereLight(0xffffff, 0x6f7580, 1.35));
-  const key = new THREE.DirectionalLight(0xffffff, 1.85); key.position.set(2.5, 4.0, 3.0); scene.add(key);
-  const fill = new THREE.DirectionalLight(0xffffff, 0.95); fill.position.set(-3.0, 2.0, -2.0); scene.add(fill);
-  const rim = new THREE.DirectionalLight(0xffffff, 0.75); rim.position.set(0.0, 1.5, -4.0); scene.add(rim);
+  const key = new THREE.DirectionalLight(0xffffff, 1.85); key.position.set(zUp ? 2.5 : 2.5, zUp ? -3.5 : 4.0, zUp ? 4.5 : 3.0); scene.add(key);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.95); fill.position.set(-3.0, 2.0, zUp ? 2.0 : -2.0); scene.add(fill);
+  const rim = new THREE.DirectionalLight(0xffffff, 0.75); rim.position.set(0.0, zUp ? 3.5 : 1.5, -4.0); scene.add(rim);
   scene.add(parsed.root);
   parsed.root.updateMatrixWorld(true);
 
   const box = new THREE.Box3().setFromObject(parsed.root);
   const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
-  const radius = Math.max(size.x, size.y, size.z, 0.1);
+  const radius = Math.max(size.x, size.y, size.z, zUp ? 1e-3 : 0.1);
   const invLinear = new THREE.Matrix4();
   const tmpBox = new THREE.Box3();
   const tmpSz = new THREE.Vector3();
@@ -454,21 +497,28 @@ export async function showGlb(host, buffer, opts = {}) {
     tmpBox.setFromObject(entry.wrap);
     tmpBox.getCenter(entry.restCenterWorld);
     tmpBox.getSize(tmpSz);
-    entry.restSizeMm = [
-      Math.round(tmpSz.x * 1000 * 10) / 10,
-      Math.round(tmpSz.z * 1000 * 10) / 10,
-      Math.round(tmpSz.y * 1000 * 10) / 10,
-    ];
+    if (!entry.restSizeMm || (entry.restSizeMm[0] === 0 && entry.restSizeMm[1] === 0 && entry.restSizeMm[2] === 0)) {
+      entry.restSizeMm = [
+        Math.round(tmpSz.x * unitScale * 10) / 10,
+        Math.round((zUp ? tmpSz.y : tmpSz.z) * unitScale * 10) / 10,
+        Math.round((zUp ? tmpSz.z : tmpSz.y) * unitScale * 10) / 10,
+      ];
+    }
     invLinear.copy(entry.node.matrixWorld).setPosition(0, 0, 0).invert();
     entry.localExplodeDir.copy(entry.restCenterWorld).sub(center).applyMatrix4(invLinear);
   }
   const grid = new THREE.GridHelper(radius * 2.2, 12, dark ? 0x3b4048 : 0xc5c9d0, dark ? 0x2a2d33 : 0xe0e3e8);
-  grid.position.set(center.x, isFinite(box.min.y) ? box.min.y - 0.001 : 0, center.z);
+  if (zUp) {
+    grid.rotation.x = Math.PI / 2;
+    grid.position.set(center.x, center.y, isFinite(box.min.z) ? box.min.z - radius * 0.001 : 0);
+  } else {
+    grid.position.set(center.x, isFinite(box.min.y) ? box.min.y - radius * 0.001 : 0, center.z);
+  }
   scene.add(grid);
 
   const camera = new THREE.PerspectiveCamera(35, 1, Math.max(radius / 200, 0.001), radius * 100);
-  camera.up.set(0, 1, 0);
-  const homeDir = new THREE.Vector3(1.15, 0.72, 1.35).normalize();
+  camera.up.set(0, zUp ? 0 : 1, zUp ? 1 : 0);
+  const homeDir = (zUp ? new THREE.Vector3(1.0, -1.25, 0.9) : new THREE.Vector3(1.15, 0.72, 1.35)).normalize();
   const resetView = () => {
     camera.position.copy(center).addScaledVector(homeDir, radius * 2.35);
     controls.target.copy(center);
@@ -622,7 +672,7 @@ export async function showGlb(host, buffer, opts = {}) {
     if (b.isEmpty()) return;
     const partCenter = b.getCenter(new THREE.Vector3());
     const partSize = b.getSize(new THREE.Vector3());
-    const partRad = Math.max(partSize.x, partSize.y, partSize.z, 0.02) * 0.5;
+    const partRad = Math.max(partSize.x, partSize.y, partSize.z, radius * 0.01) * 0.5;
     const dir = camera.position.clone().sub(controls.target);
     if (dir.lengthSq() < 1e-8) dir.copy(homeDir);
     else dir.normalize();
@@ -819,7 +869,7 @@ export async function showGlb(host, buffer, opts = {}) {
   loop(lastT);
 
   return {
-    size: [size.x * 1000, size.z * 1000, size.y * 1000],
+    size: cfg.sizeOverride || [size.x * unitScale, (zUp ? size.y : size.z) * unitScale, (zUp ? size.z : size.y) * unitScale],
     parts: parsed.partCount,
     partIds: [...parsed.partsMap.keys()],
     hasAnimation,

@@ -369,20 +369,24 @@ class Project:
                 raise RuntimeError(error)
             match = next(((n, instr) for n, instr in tasks if n == name), None)
             if not match:
-                raise RuntimeError("unknown part '%s'; available: %s" % (name, ", ".join(t[0] for t in tasks)))
+                pref = sorted([(n, instr) for n, instr in tasks if name.startswith(n + "_")], key=lambda x: len(x[0]), reverse=True)
+                match = pref[0] if pref else None
+            if not match:
+                raise RuntimeError("Bộ phận '%s' không có task thiết kế riêng (hoặc là linh kiện tiêu chuẩn); các bộ phận sửa được: %s" % (name, ", ".join("@" + t[0] for t in tasks)))
+            target = match[0]
             for tn, instr in tasks:
-                if tn != name and not os.path.isfile(self.path("work/tasks/%s.py" % tn)):
+                if tn != target and not os.path.isfile(self.path("work/tasks/%s.py" % tn)):
                     self.log("task %s" % tn)
                     if not self.build_task(work, plan, tn, instr):
                         return self.report("task %s did not pass, not even written by the advisor" % tn)
-            prev_code = self.read("work/tasks/%s.py" % name, "")
-            edit_instr = match[1] + "\n\nUSER EDIT REQUEST FOR @" + name + ":\n" + change_request.strip()
+            prev_code = self.read("work/tasks/%s.py" % target, "")
+            edit_instr = match[1] + "\n\nUSER EDIT REQUEST FOR @" + target + ((" (instance selected: %s)" % name) if target != name else "") + ":\n" + change_request.strip()
             if prev_code:
                 edit_instr += ("\n\nPREVIOUS WORKING IMPLEMENTATION OF task_%s:\n```python\n%s\n```\n"
-                               "Modify ONLY task_%s() to satisfy the edit request while preserving all parameter signatures and mating interfaces from plan.py." % (name, prev_code, name))
-            self.log("edit task %s" % name)
-            if not self.build_task(work, plan, name, edit_instr):
-                return self.report("edited task %s did not pass, not even written by the advisor" % name)
+                               "Modify ONLY task_%s() to satisfy the edit request while preserving all parameter signatures and mating interfaces from plan.py." % (target, prev_code, target))
+            self.log("edit task %s" % target)
+            if not self.build_task(work, plan, target, edit_instr):
+                return self.report("edited task %s did not pass, not even written by the advisor" % target)
             return self._assemble_and_deliver(work, plan, tasks, fresh=True)
         except Budget as e:
             return self.report(str(e))

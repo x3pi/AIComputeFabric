@@ -341,7 +341,7 @@ function md(text){const box=el("div","final");let list=null,para=null;
 function col(){return $("col")}
 function put(e){const log=$("log"),near=log.scrollHeight-log.scrollTop-log.clientHeight<140;if(workEl&&workEl.parentNode)col().insertBefore(e,workEl);else col().appendChild(e);if(near)log.scrollTop=1e9}
 let phase=null;
-const PH={plan:"Cố vấn đang lập kế hoạch",parts:"Qwen đang dựng chi tiết",build:"Blender đang dựng và kiểm tra cảnh",review:"Cố vấn đang duyệt kết quả",undo:"Hoàn tác chỉnh sửa chưa đạt","advisor-skills":"Đang hỏi kỹ năng cố vấn",llm:"Qwen đang suy nghĩ",cad:"Đang dựng bằng CadQuery","mech-plan":"Cố vấn đang lập kế hoạch cơ khí","mech-worker":"Qwen đang dựng chi tiết cơ khí","mech-strong":"Cố vấn đang hỗ trợ kỹ thuật","mech-assembly":"Đang kiểm tra lắp ghép sandbox","mech-blender":"Blender đang dựng & xuất video"};
+const PH={plan:"Cố vấn đang lập kế hoạch",parts:"Qwen đang dựng chi tiết",build:"Blender đang dựng và kiểm tra cảnh",review:"Cố vấn đang duyệt kết quả",undo:"Hoàn tác chỉnh sửa chưa đạt","advisor-skills":"Đang hỏi kỹ năng cố vấn",llm:"Qwen đang suy nghĩ",cad:"Đang dựng bằng CadQuery","mech-setup":"Đang khởi tạo Sandbox Docker lần đầu (1–2 phút)","mech-plan":"Cố vấn đang lập kế hoạch cơ khí","mech-worker":"Qwen đang dựng chi tiết cơ khí","mech-strong":"Cố vấn đang hỗ trợ kỹ thuật","mech-assembly":"Đang kiểm tra lắp ghép sandbox","mech-blender":"Blender đang dựng & xuất video"};
 async function mechAct(op,btn){if(busy)return;if(btn)btn.disabled=true;const r=await api("/api/mech",{op});if(!r.ok){if(btn)btn.disabled=false;toast("✗ "+(r.d.error||r.status));return}poll()}
 function tick(){if(!workEl)return;if(!phase){workEl.textContent="Đang làm";return}const s=Math.round((Date.now()-phase.t0)/1000);
  let t=(PH[phase.what]||"Đang xử lý")+(phase.what==="llm"&&phase.step>1?" (bước "+phase.step+")":"")+" · "+s+" s";if(phase.what!=="cad"&&phase.what!=="build"&&s>30)t+=" — đang chờ phản hồi";workEl.textContent=t}
@@ -381,7 +381,8 @@ function render(ev){if(ev.kind==="phase"){phase={what:ev.what,step:ev.step,t0:Da
   const go=el("button","btn small primary","✓ Duyệt kế hoạch & Cho Qwen dựng");go.type="button";go.onclick=()=>mechAct("approve_run",go);row.appendChild(go);
   const pm=el("button","btn small","📄 Xem plan.md");pm.type="button";pm.onclick=()=>sfView("plan.md","text");row.appendChild(pm);
   b.appendChild(row);d.appendChild(b);put(d)}
- else if(ev.kind==="mech_result"){const d=el("details","card");d.open=true;const s=el("summary"),ok=!ev.stopped&&(!ev.total||ev.passed===ev.total);
+ else if(ev.kind==="mech_result"){for(const t of tabs)if(t.rel&&t.rel.startsWith("out/")){delete t.mesh;delete t.glb;delete t.stl}
+  const d=el("details","card");d.open=true;const s=el("summary"),ok=!ev.stopped&&(!ev.total||ev.passed===ev.total);
   s.appendChild(el("span","ic "+(ok?"ok":"warnc"),ok?"✓":"!"));s.appendChild(el("span",0,"Kết quả Cơ khí"+(ev.total?" — "+ev.passed+"/"+ev.total+" kiểm tra đạt":"")+(ev.usd?" · "+ev.usd.toFixed(2)+" USD":"")));d.appendChild(s);
   const b=el("div","body");if(ev.worker_calls||ev.strong_calls)b.appendChild(el("div","chk ok","Qwen thực thi: "+(ev.worker_calls||0)+" lượt · Cố vấn: "+(ev.strong_calls||0)+" lượt"));
   const row=el("div","acts");row.style.marginTop="8px";
@@ -397,7 +398,28 @@ function hero(show){const h=$("hero");if(show&&!h){const isM=$("s_mode")&&$("s_m
   if(cfgd&&!cfgd.configured){const b=el("div","banner","Chưa cấu hình URL API. ");const bt=el("button","btn small","Mở cài đặt");bt.onclick=openSettings;b.appendChild(bt);x.appendChild(b)}
   const c=el("div","chips");(isM?["Khớp nối trục chữ thập Ø20 có rãnh then và chốt khoá, kiểm lắp ghép.","Hộp giảm tốc bánh răng trụ tỉ số 1:3, vỏ 2 nửa bắt vít M4.","Cơ cấu kẹp bàn mở 60 mm dùng vít me M10 và thanh dẫn hướng."]:["Tạo hộp 80×50×30 mm, khoan lỗ xuyên Ø10 ở tâm mặt trên, báo thể tích.","Đĩa tròn Ø100 dày 10, khoan 6 lỗ Ø8 đều trên vòng tròn Ø70.","Trục bậc: đoạn Ø30 dài 40 và đoạn Ø20 dài 30 cùng trục, vát 2 mm đầu trục."]).forEach(t=>{const k=el("div","chip",t);k.onclick=()=>{$("text").value=t;$("text").focus();grow()};c.appendChild(k)});x.appendChild(c);col().prepend(x)}
  else if(!show&&h)h.remove()}
-let curView="3d",lastScene=false,lastUsageKey="",preview3d=null,lastTargetPart=null,APP_VER="",sceneMeta={parts:[],map:{},joints:[]};
+let curView="3d",lastScene=false,lastUsageKey="",lastMech=null,preview3d=null,lastTargetPart=null,APP_VER="",sceneMeta={parts:[],map:{},joints:[]};
+function activeTab(){return curTab==="chat"?null:(tabs.find(x=>x.rel===curTab)||null)}
+function active3d(){const t=activeTab();return (t&&t.h3d&&t.h3d.partIds&&t.h3d.partIds.length)?t.h3d:preview3d}
+function activePartMeta(id){const t=activeTab();return (t&&t.pmeta&&t.pmeta[id])||sceneMeta.map[id]||{}}
+function syncTabPartsSidebar(t){
+ const h=t&&t.h3d;if(!h||!h.partIds||!h.partIds.length)return;
+ const pk=$("ppick");
+ if(pk){pk.replaceChildren(el("option","","— Bấm trên 3D để chọn ("+h.partIds.length+") —"));pk.firstChild.value="";
+  for(const pid of h.partIds){const o=document.createElement("option");o.value=pid;const dm=activePartMeta(pid).size_mm||h.getPartBoxMm(pid);o.textContent=pid+(dm&&dm.length===3?" ("+dm.map(x=>Math.round(x)).join("×")+")":"");pk.appendChild(o)}}
+ bindExplodeControl(h,$("pexpw"),$("pexp"),$("pexpp"));
+ renderSelectedPart(h.selected);
+ if(!lastVol){
+  const pv=$("preview"),ms=$("meas");
+  if(pv){pv.classList.remove("is3d");pv.textContent="Đang mở "+t.rel+" ("+h.partIds.length+" chi tiết) — bấm trực tiếp lên chi tiết hoặc chọn bên dưới để xem / sửa."}
+  if(ms){ms.replaceChildren();
+   const rows=[["Tệp",t.rel],["Bbox (mm)",(h.size||[]).map(fmt).join(" × ")],["Số chi tiết",String(h.partIds.length)]];
+   if(lastMech&&lastMech.tasks&&lastMech.tasks.length)rows.push(["Nhóm sửa (@task)",lastMech.tasks.map(x=>"@"+x).join(", ")]);
+   for(const [k,v] of rows){const tr=ms.insertRow();tr.insertCell().textContent=k;tr.insertCell().textContent=v}}
+  if($("dl")&&t.kind==="step"){$("dl").href="/api/raw?path="+encodeURIComponent(t.rel);$("dl").textContent="Tải STEP";$("dl").hidden=false}
+  if($("openbtn")&&t.kind==="step"){$("openbtn").textContent="Mở trong "+((cfgd&&cfgd.viewer_label)||"CAD");$("openbtn").hidden=!local}
+ }
+}
 const loadViewer3d=()=>import("/static/viewer3d.js"+(APP_VER?"?v="+encodeURIComponent(APP_VER):""));
 function syncSlider(inp,pctEl,v){if(!inp)return;const val=Math.max(0,Math.min(1000,Math.round(v)));inp.value=String(val);
  inp.style.setProperty("--attr-min",inp.min||0);inp.style.setProperty("--attr-max",inp.max||1000);inp.style.setProperty("--control-value",val);
@@ -420,14 +442,14 @@ function bindExplodeControl(h,wrap,rangeInp,pctEl){
  rangeInp.oninput=()=>{const v=Number(rangeInp.value)||0;syncSlider(rangeInp,pctEl,v);h.setExplode(v/1000)};
 }
 function renderSelectedPart(id){
- const h=preview3d,ps=$("psel"),card=$("psel_card"),pk=$("ppick"),sa=$("pshowall");
+ const h=active3d(),ps=$("psel"),card=$("psel_card"),pk=$("ppick"),sa=$("pshowall");
  if(!h||!ps){if(ps)ps.hidden=true;return}
  const pids=h.partIds||[];ps.hidden=!pids.length;if(!pids.length)return;
  if(pk&&pk.value!==(id||""))pk.value=id||"";
  if(sa)sa.hidden=!(h.isolated||pids.some(p=>h.isPartHidden(p)));
  if(!id||!pids.includes(id)){if(card)card.hidden=true;return}
  if(card)card.hidden=false;
- const meta=sceneMeta.map[id]||{},dim=meta.size_mm&&meta.size_mm.length===3?meta.size_mm:h.getPartBoxMm(id);
+ const meta=activePartMeta(id),dim=meta.size_mm&&meta.size_mm.length===3?meta.size_mm:h.getPartBoxMm(id);
  if($("psel_id"))$("psel_id").textContent=id;
  const colEl=$("psel_col");
  if(colEl){colEl.replaceChildren();if(meta.color&&/^#[0-9a-fA-F]{6}$/.test(meta.color)){const sw=document.createElement("span");sw.className="psel-swatch";sw.style.backgroundColor=meta.color;colEl.appendChild(sw);colEl.appendChild(document.createTextNode(meta.color.toUpperCase()+(meta.finish?" · "+meta.finish:"")))}}
@@ -436,17 +458,25 @@ function renderSelectedPart(id){
  if($("psel_spec"))$("psel_spec").textContent=info.join(" · ");
  if($("phide"))$("phide").setAttribute("aria-pressed",h.isPartHidden(id)?"true":"false");
  if($("piso"))$("piso").setAttribute("aria-pressed",h.isolated===id?"true":"false");
- if($("pdlstl"))$("pdlstl").href="/api/part.stl?part="+encodeURIComponent(id);
+ if($("pdlstl")){$("pdlstl").hidden=(h!==preview3d);if(h===preview3d)$("pdlstl").href="/api/part.stl?part="+encodeURIComponent(id)}
 }
-if($("ppick"))$("ppick").onchange=()=>{if(preview3d)preview3d.selectPart($("ppick").value||null)};
-if($("pshowall"))$("pshowall").onclick=()=>{if(preview3d){preview3d.showAllParts();renderSelectedPart(preview3d.selected)}};
-if($("pfoc"))$("pfoc").onclick=()=>{if(preview3d&&preview3d.selected)preview3d.focusPart(preview3d.selected)};
-if($("phide"))$("phide").onclick=()=>{const h=preview3d;if(!h||!h.selected)return;h.setPartHidden(h.selected,!h.isPartHidden(h.selected));renderSelectedPart(h.selected)};
-if($("piso"))$("piso").onclick=()=>{const h=preview3d;if(!h||!h.selected)return;h.setIsolated(h.isolated===h.selected?null:h.selected);renderSelectedPart(h.selected)};
+if($("ppick"))$("ppick").onchange=()=>{const h=active3d();if(h)h.selectPart($("ppick").value||null)};
+if($("pshowall"))$("pshowall").onclick=()=>{const h=active3d();if(h){h.showAllParts();renderSelectedPart(h.selected)}};
+if($("pfoc"))$("pfoc").onclick=()=>{const h=active3d();if(h&&h.selected)h.focusPart(h.selected)};
+if($("phide"))$("phide").onclick=()=>{const h=active3d();if(!h||!h.selected)return;h.setPartHidden(h.selected,!h.isPartHidden(h.selected));renderSelectedPart(h.selected)};
+if($("piso"))$("piso").onclick=()=>{const h=active3d();if(!h||!h.selected)return;h.setIsolated(h.isolated===h.selected?null:h.selected);renderSelectedPart(h.selected)};
 function editPartInChat(id){if(!id)return;if(curTab!=="chat")activate("chat");
- const tx=$("text"),tag="@"+id;if(!new RegExp("(?:^|\\s)@"+id+"\\b").test(tx.value)){tx.value=tx.value.trim()?tag+" "+tx.value.trim():tag+" ";grow()}
- tx.focus();toast("Đã chọn "+tag+" — gõ yêu cầu sửa rồi bấm Gửi")}
-if($("pedit"))$("pedit").onclick=()=>{const id=preview3d&&preview3d.selected;editPartInChat(id)};
+ let pick=id;
+ if(lastMech&&lastMech.has_plan&&Array.isArray(lastMech.tasks)&&lastMech.tasks.length){
+  if(!lastMech.tasks.includes(id)){
+   const pref=lastMech.tasks.filter(t=>id.startsWith(t+"_")).sort((a,b)=>b.length-a.length);
+   if(pref.length)pick=pref[0];
+  }
+  if($("s_mode")&&$("s_mode").value!=="mech"&&!lastScene){$("s_mode").value="mech";chip()}
+ }
+ const tx=$("text"),tag="@"+pick;if(!new RegExp("(?:^|\\s)@"+pick+"\\b").test(tx.value)){tx.value=tx.value.trim()?tag+" "+tx.value.trim():tag+" ";grow()}
+ tx.focus();toast("Đã chọn "+tag+(pick!==id?" (từ "+id+")":"")+" — gõ yêu cầu sửa rồi bấm Gửi")}
+if($("pedit"))$("pedit").onclick=()=>{const h=active3d();const id=h&&h.selected;editPartInChat(id)};
 function disposePreview3d(){if(preview3d){try{preview3d.dispose()}catch(e){}preview3d=null}if($("preview"))$("preview").classList.remove("is3d");if($("phint"))$("phint").textContent="Kéo xoay · Bấm chọn chi tiết";if($("pplay_top")){$("pplay_top").hidden=true;$("pplay_top").setAttribute("aria-pressed","false")}if($("pback3d"))$("pback3d").hidden=true;if($("panim"))$("panim").hidden=true;if($("pexpw"))$("pexpw").hidden=true;if($("psel"))$("psel").hidden=true;if($("psel_card"))$("psel_card").hidden=true}
 function showSceneView(view){disposePreview3d();curView=view||"iso";const pv=$("pviews");if(pv)[...pv.children].forEach(b=>b.classList.toggle("on",b.dataset.view===curView));
  if($("pback3d"))$("pback3d").hidden=false;
@@ -530,6 +560,7 @@ function happy(){if(fxRun)return;fxRun=true;const cv=$("fx"),ctx=cv.getContext("
 let polling=false;
 async function poll(){if(polling)return;polling=true;try{await poll1()}finally{polling=false}}
 async function poll1(){const mine=since;const {ok,d}=await api("/api/state?since="+since);if(!ok||mine!==since)return;
+ if(d.mech!==undefined)lastMech=d.mech;
  d.events.forEach(render);since=d.next;if(d.busy!==busy)setBusy(d.busy);if(!col().children.length||(col().children.length===1&&workEl))hero(true);
  $("hint").textContent=(d.design_mode==="mech"&&d.mech&&d.mech.has_plan)?"Cơ khí: gõ @tên_chi_tiết + yêu cầu để Qwen sửa 1 chi tiết, hoặc gửi yêu cầu thiết kế mới.":(d.follow_up?"Tin nhắn tiếp theo sẽ chỉnh sửa chi tiết này (phần chỉnh sửa không có kế hoạch kiểm tra riêng).":"Enter để gửi · Shift+Enter xuống dòng · /new chi tiết mới · /open mở trong CAD · /stop dừng");
  const key=d.measure?d.measure.volume+"|"+d.measure.faces+"|"+(d.scene_mtime||0):null;const svKey=d.usage&&d.usage.savings?d.usage.savings.saved_tok_pct+"|"+d.usage.director.calls:"";
@@ -941,7 +972,8 @@ $("tabbar").addEventListener("wheel",e=>{if(Math.abs(e.deltaY)>Math.abs(e.deltaX
 function dispose3d(){for(const t of tabs)if(t.h3d){try{t.h3d.dispose()}catch(e){}t.h3d=null}if($("v3ctrl"))$("v3ctrl").hidden=true}
 function closeTab(id){const t=tabs.find(x=>x.rel===id);if(t&&t.h3d){try{t.h3d.dispose()}catch(e){}}tabs=tabs.filter(t=>t.rel!==id);if(curTab===id)curTab=tabs.length?tabs[tabs.length-1].rel:"chat";activate(curTab)}
 function modesFor(t){const e=extOf(t.rel);if(t.kind==="step")return[["3d","3D"],["svg","Nét 2D"],["text","Văn bản"]];if(t.kind==="stl")return[["3d","3D"],["text","Văn bản"]];if(t.kind==="glb"||t.kind==="blend")return[["3d","3D"]];if(t.kind==="text"&&e==="md")return[["view","Xem"],["text","Mã nguồn"]];if(t.kind==="text"&&(e==="csv"||e==="tsv"))return[["view","Bảng"],["text","Văn bản"]];return[]}
-async function activate(id){curTab=id;const chat=id==="chat"||!tabs.some(t=>t.rel===id);if(chat)curTab="chat";document.querySelector(".chat").classList.toggle("viewing",!chat);drawTabs();dispose3d();if(chat)return;
+async function activate(id){curTab=id;const chat=id==="chat"||!tabs.some(t=>t.rel===id);if(chat)curTab="chat";document.querySelector(".chat").classList.toggle("viewing",!chat);drawTabs();dispose3d();
+ if(chat){if(preview3d){syncTabPartsSidebar({rel:"cảnh hiện tại",kind:"glb",h3d:preview3d})}else if(!lastVol){showPart(null,false,null)}return}
  const t=tabs.find(x=>x.rel===id);$("vname").textContent=t.rel;$("vatt").hidden=t.kind==="image"||t.kind==="video"||t.kind==="glb"||t.kind==="blend"||t.kind==="stl";$("vatt").textContent=att.includes(t.rel)?"Đã đính kèm":"Đính kèm vào chat";
  const ms=modesFor(t);if(!t.mode)t.mode=ms.length?ms[0][0]:"";const bar=$("vmodes");bar.replaceChildren();
  for(const [k,l] of ms){const b=el("button","btn small"+(t.mode===k?" on":""),l);b.type="button";b.onclick=()=>{t.mode=k;activate(id)};bar.appendChild(b)}
@@ -954,8 +986,8 @@ async function renderTab(t){const id=t.rel,live=()=>curTab===id&&t.mode!==undefi
  if(t.kind==="glb"||t.kind==="blend"){msg(t.kind==="blend"?"Đang chuyển .blend sang 3D…":"Đang tải mô hình 3D…");
   try{if(!t.glb){const r=await fetch("/api/blendglb?path="+encodeURIComponent(t.rel)+"&_="+Date.now());if(!r.ok)throw new Error("không chuyển được sang 3D");t.glb=await r.arrayBuffer()}
    if(!live())return;d3.hidden=false;const m=await loadViewer3d();if(!live()){d3.hidden=true;return}
-   const h=await m.showGlb(d3,t.glb,{onTick:p=>{if(!t.h3d||!t.h3d.playing)return;syncSlider($("vrange"),$("vpct"),p*1000)},onEdit:id=>editPartInChat(id)});
-   if(!live()){h.dispose();return}t.h3d=h;tx.hidden=true;bind3dControls(h,v3c,$("vplay"),$("vrange"),$("vpct"),$("vrst"));bindExplodeControl(h,$("vexpw"),$("vexp"),$("vexpp"));
+   const h=await m.showGlb(d3,t.glb,{onTick:p=>{if(!t.h3d||!t.h3d.playing)return;syncSlider($("vrange"),$("vpct"),p*1000)},onSelect:id=>renderSelectedPart(id),onEdit:id=>editPartInChat(id)});
+   if(!live()){h.dispose();return}t.h3d=h;tx.hidden=true;bind3dControls(h,v3c,$("vplay"),$("vrange"),$("vpct"),$("vrst"));bindExplodeControl(h,$("vexpw"),$("vexp"),$("vexpp"));syncTabPartsSidebar(t);
    const z=h.size.map(v=>Math.round(v));$("vinfo").textContent=z.join(" × ")+" mm ("+h.parts+" chi tiết) · kéo để xoay, cuộn để phóng"}
   catch(e){d3.hidden=true;if(v3c)v3c.hidden=true;msg("Không mở được xem trước 3D ("+(e.message||e)+"). Dùng chuột phải → Mở bằng Blender.")}
   return}
@@ -973,7 +1005,11 @@ async function renderTab(t){const id=t.rel,live=()=>curTab===id&&t.mode!==undefi
  if(t.kind==="step"&&t.mode==="3d"){msg("Đang dựng mô hình 3D…");
   try{if(!t.mesh){const r=await api("/api/stepmesh?path="+encodeURIComponent(t.rel));if(!r.ok)throw new Error(r.d.error||"không chuyển được sang 3D");t.mesh=r.d}
    if(!live())return;d3.hidden=false;const m=await loadViewer3d();if(!live()){d3.hidden=true;return}
-   const h=await m.showStep(d3,t.mesh);if(!live()){h.dispose();return}t.h3d=h;tx.hidden=true;const z=h.size.map(v=>Math.round(v*100)/100);$("vinfo").textContent=z.join(" × ")+" (đơn vị của tệp) · kéo để xoay, cuộn để phóng, chuột phải kéo để dịch"}
+   const labels={},colors={};t.pmeta={};
+   for(const p of (t.mesh.parts||[])){const dm=p.size;t.pmeta[p.id]={color:p.color,size_mm:dm};if(p.color)colors[p.id]=p.color;labels[p.id]=p.id+(dm&&dm.length===3?" ("+dm.map(x=>Math.round(x)).join("×")+" mm)":"")}
+   const h=await m.showStep(d3,t.mesh,{onSelect:id=>renderSelectedPart(id),onEdit:id=>editPartInChat(id),partColors:colors,partLabels:labels});
+   if(!live()){h.dispose();return}t.h3d=h;tx.hidden=true;bind3dControls(h,v3c,$("vplay"),$("vrange"),$("vpct"),$("vrst"));bindExplodeControl(h,$("vexpw"),$("vexp"),$("vexpp"));syncTabPartsSidebar(t);
+   const z=h.size.map(v=>Math.round(v*100)/100);$("vinfo").textContent=z.join(" × ")+" mm ("+(h.partIds&&h.partIds.length>1?h.partIds.length+" chi tiết":t.mesh.faces.length+" mặt")+") · bấm chi tiết để chọn / sửa, kéo để xoay"}
   catch(e){d3.hidden=true;t.mode="svg";const b=[...$("vmodes").children];b.forEach(x=>x.classList.toggle("on",x.textContent==="Nét 2D"));msg("Không dựng được 3D ("+(e.message||e)+"). Chuyển sang hình nét…");pic.onerror=()=>{if(live()){pic.hidden=true;msg("Không xem trước được tệp STEP này.")}};pic.onload=()=>{if(live())tx.hidden=true};pic.src="/api/preview?path="+encodeURIComponent(t.rel);pic.hidden=false}
   return}
  if(t.text===null){msg("Không đọc được tệp: "+t.err);return}

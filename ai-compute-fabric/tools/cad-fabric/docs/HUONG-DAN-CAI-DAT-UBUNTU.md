@@ -52,6 +52,11 @@ Có GTK và WebKit thì CadFabric mở **cửa sổ riêng** (đóng cửa sổ 
 - **Nâng cấp:** giải nén bản mới và chạy lại `./install.sh`. Nó tự tắt ứng dụng đang chạy, giữ nguyên cài đặt và lịch sử.
 - **Gỡ:** `~/.local/share/cadfabric-app/uninstall.sh` (thêm `--purge` để xoá cả cài đặt, lịch sử và file STEP).
 
+## Chế độ Cảnh 3D (`scene`) & Cơ khí (`mech`) trong Cài đặt
+
+- Mở **Cài đặt → Chế độ thiết kế & Phân bổ vai trò Agent** để chọn chế độ mặc định (`scene` hoặc `mech`), phân bổ **Cố vấn** (`Claude`, `Antigravity CLI agy`, `Codex`) và **Thực thi** (`Qwen` local), bật **Tự động hạ effort ở bước phụ** để tiết kiệm token.
+- Chế độ **Cơ khí (`mech`)** cần **Docker** đang chạy (`sudo apt install docker.io && sudo usermod -aG docker $USER`); lần chạy đầu tiên ứng dụng tự build ảnh sandbox `cadfabric-mech` (hoặc chạy tay `cadfabric mech setup`). Cần **Blender 4.x** và `ffmpeg` nếu xuất video chuyển động `.mp4`.
+
 ## Dòng lệnh
 
 ```

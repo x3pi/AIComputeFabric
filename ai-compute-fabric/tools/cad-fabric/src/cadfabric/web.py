@@ -292,7 +292,7 @@ class Session:
             ws,
             worker=lambda s, u: mech_models.worker(self.cfg, s, u, model=w_m, effort=w_e, worker_id=w_id),
             strong=lambda s, u, st=None: mech_models.strong(self.cfg, planner, s, u, model=p_m, effort=p_e, stage=st, followup_effort=fu_e),
-            box=mech_sandbox.Box,
+            box=lambda tag: mech_sandbox.Box(tag, log=lambda m: self.emit("phase", what="mech-setup")),
             log=lambda m: None,
             on_event=lambda kind, **kw: self.emit(kind, **kw),
             should_stop=lambda: self.stop,

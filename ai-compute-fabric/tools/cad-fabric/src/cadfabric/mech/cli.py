@@ -23,7 +23,8 @@ def main(argv=None):
     ap.add_argument("--browser", action="store_true", help="view: open in the web browser instead of the desktop window")
     a = ap.parse_args(argv)
     if a.action == "setup":
-        return subprocess.call(["docker", "build", "-t", sandbox.IMAGE, "-"], stdin=open(os.path.join(HERE, "Dockerfile"), "rb"))
+        with open(os.path.join(HERE, "Dockerfile"), "rb") as df:
+            return subprocess.call(["docker", "build", "-t", sandbox.IMAGE, "-"], stdin=df)
     if a.action == "view":
         target = ("out/assembly.step" if os.path.isfile(os.path.join(a.project, "out", "assembly.step"))
                   else ("plan.md" if os.path.isfile(os.path.join(a.project, "plan.md")) else ""))

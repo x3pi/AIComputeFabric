@@ -322,6 +322,11 @@ class MechPipeline(unittest.TestCase):
         self.assertIn("GOOD_EDITED", p.read("work/tasks/plate.py"))
         self.assertIn("GOOD_PIN", p.read("work/tasks/pin.py"))
         self.assertEqual(res["grade"]["passed"], 3)
+        # Prefix resolution: @plate_L1 resolves to task_plate
+        FakeBox.grades = [3]
+        res2 = p.edit_task("plate_L1", "chamfer corner")
+        self.assertIn("instance selected: plate_L1", worker_prompts[-1])
+        self.assertEqual(res2["grade"]["passed"], 3)
 
     def test_web_mech_settings_and_role_allocation(self):
         from cadfabric import config as cfg_mod, web
@@ -343,8 +348,60 @@ class MechPipeline(unittest.TestCase):
         self.assertIn('id="modebtn"', html)
         self.assertIn('.mpill[hidden]{display:none}', html)
         self.assertIn('id="s_fueffort"', html)
+        self.assertIn('mech-setup', html)
         self.assertIn('for="print_mode"', html)
         self.assertIn('id="p_trig"', html)
+
+    def test_sandbox_ensure_image_auto_builds_when_missing(self):
+        from cadfabric.mech import sandbox
+        calls, logs = [], []
+        old_which, old_sh, old_ready = sandbox.shutil.which, sandbox.Box._sh, set(sandbox._READY_IMAGES)
+        sandbox._READY_IMAGES.clear()
+        sandbox.shutil.which = lambda n: "/usr/bin/docker" if n == "docker" else None
+        def fake_sh(argv, data=None, timeout=600):
+            calls.append((list(argv), data is not None))
+            if argv[:3] == ["docker", "image", "inspect"]:
+                return (1, "Error: No such image", b"") if len(calls) == 1 else (0, "{}", b"")
+            if argv[:2] == ["docker", "build"]:
+                return 0, "Successfully built", b""
+            return 0, "", b""
+        sandbox.Box._sh = staticmethod(fake_sh)
+        try:
+            img = sandbox.ensure_image("test-mech-img", log=logs.append)
+            self.assertEqual(img, "test-mech-img")
+            self.assertEqual([c[0][:3] for c in calls], [["docker", "image", "inspect"], ["docker", "build", "-t"]])
+            self.assertTrue(calls[1][1])
+            self.assertEqual(len(logs), 1)
+            # Second call is cached and makes no docker calls
+            self.assertEqual(sandbox.ensure_image("test-mech-img"), "test-mech-img")
+            self.assertEqual(len(calls), 2)
+            # Daemon unreachable raises explicit error
+            sandbox._READY_IMAGES.clear()
+            sandbox.Box._sh = staticmethod(lambda argv, data=None, timeout=600: (1, "Cannot connect to the Docker daemon", b""))
+            with self.assertRaises(RuntimeError) as ctx:
+                sandbox.ensure_image("test-mech-img-2")
+            self.assertIn("Docker daemon", str(ctx.exception))
+        finally:
+            sandbox.shutil.which = old_which
+            sandbox.Box._sh = staticmethod(old_sh)
+            sandbox._READY_IMAGES.clear()
+            sandbox._READY_IMAGES.update(old_ready)
+
+    def test_stepmesh_extracts_named_xcaf_parts(self):
+        import cadquery as cq, subprocess, sys
+        assy = cq.Assembly(name="demo")
+        assy.add(cq.Workplane("XY").box(20, 10, 4), name="body", color=cq.Color(0.8, 0.2, 0.1, 1.0))
+        assy.add(cq.Workplane("XY").center(15, 0).box(10, 6, 4), name="arm_L1", color=cq.Color(0.1, 0.5, 0.9, 1.0))
+        step_p = os.path.join(self.dir, "multi.step")
+        assy.export(step_p, "STEP")
+        sm_py = os.path.join(os.path.dirname(engine.__file__), "..", "stepmesh.py")
+        r = subprocess.run([sys.executable, "-I", os.path.abspath(sm_py), step_p], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = json.loads(r.stdout)
+        self.assertEqual([p["id"] for p in d["parts"]], ["body", "arm_L1"])
+        self.assertTrue(all("part" in f for f in d["faces"]))
+        self.assertEqual({f["part"] for f in d["faces"]}, {0, 1})
+        self.assertTrue(d["parts"][0]["color"].startswith("#"))
 
 
 
