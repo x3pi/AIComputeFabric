@@ -75,12 +75,12 @@ class Budget(RuntimeError):
 
 
 class Project:
-    def __init__(self, folder, worker, strong, box, log=print, on_event=None, should_stop=None, **options):
+    def __init__(self, folder, worker, strong, box, log=print, on_event=None, should_stop=None, skills=None, **options):
         """worker/strong: f(system, user) -> (text, usage). box: f(tag) -> sandbox with put/run/pull_tar/push_tar/save_folder/close."""
         self.dir = os.path.abspath(folder); self.work = os.path.join(self.dir, "work"); self.out = os.path.join(self.dir, "out")
         os.makedirs(os.path.join(self.work, "tasks"), exist_ok=True)
         self.worker, self.strong, self.box, self.log = worker, strong, box, log
-        self.on_event, self.should_stop = on_event, should_stop
+        self.on_event, self.should_stop, self.skills = on_event, should_stop, (skills or {})
         self.opt = dict(DEFAULTS, **{k: v for k, v in options.items() if v is not None})
         try:
             self.state = json.loads(self.read("work/state.json"))
@@ -125,6 +125,8 @@ class Project:
         if who == "strong" and self.state["usd"] >= self.opt["budget_usd"]:
             raise Budget("advisor budget of %.2f USD is used up (%.2f spent); raise --budget-usd to continue" % (self.opt["budget_usd"], self.state["usd"]))
         self._ev("phase", what=("mech-plan" if stage.startswith(("spec", "plan")) else ("mech-worker" if who == "worker" else "mech-strong")), stage=stage)
+        extra = (self.skills.get("worker") if who == "worker" else self.skills.get("director")) or ""
+        user_full = (user + "\n\n" + extra) if extra else user
         t = time.time()
         fn = self.worker if who == "worker" else self.strong
         try:
@@ -133,11 +135,11 @@ class Project:
                 pos = [p for p in sig.parameters.values() if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)]
                 has_var = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in sig.parameters.values())
                 if has_var or len(pos) >= 3 or "stage" in sig.parameters:
-                    reply, usage = fn(system, user, stage)
+                    reply, usage = fn(system, user_full, stage)
                 else:
-                    reply, usage = fn(system, user)
+                    reply, usage = fn(system, user_full)
             else:
-                reply, usage = fn(system, user)
+                reply, usage = fn(system, user_full)
         except RuntimeError as e:                                            # a failed advisor call may still have cost money: count what is reported
             usd = float(getattr(e, "usd", 0) or 0)
             self.state["calls"].append({"n": len(self.state["calls"]) + 1, "who": who, "stage": stage, "s": round(time.time() - t, 1), "usd": usd, "error": str(e)[:300]})
@@ -322,6 +324,7 @@ class Project:
                 if n == self.opt["fix_rounds"]:
                     break
                 shown = best[2].get("error") or "%d of %d checks pass. Failing:\n%s" % (best[2]["passed"], best[2]["total"], _failures(best[2]))
+                self._ev("gate", text=shown[:400])
                 user = "SPECIFICATION:\n%s\n\nCURRENT MODULE:\n```python\n%s\n```\n\nCHECK RESULT:\n%s\n\n%s" % (self.read("spec.md"), latest(self.module(plan, codes + "\n\n" + fixes)), shown, last_error)
                 try:
                     new = code_block(self.ask("strong", "fix", prompts.FIX_SYSTEM, user))

@@ -280,7 +280,56 @@ class Session:
         self.emit("final", text=r["final"] or ("(stopped)" if r.get("stopped") else "(ended)"), warnings=r["warnings"], gates=0, steps=r["steps"], sec=r["sec"],
                   resume=bool(r.get("stuck") or r.get("ended_by_limit")), budget=None, peak_ctx=0, usage=r.get("usage"))
 
-    def _mech_project(self, ws, planner, planner_model="", planner_effort="", worker=None, worker_model="", worker_effort=""):
+    def _mech_skills(self, text, lessons_blocks=None):
+        """Approved skills ($skill + implicit fitted skills) & approved role-filtered lessons for Mechanical Mode."""
+        if not self.local:
+            return None
+        dd, root = config.data_dir(self.cfg), self.cfg.get("workspace") or ""
+        try:
+            lb = lessons_blocks
+            if lb is None:
+                lb = lessons_mod.scene_blocks(dd, root, request=text, exclude=self.lessons_given, follow_up=False)
+                if lb["used"]:
+                    self.lessons_given.update(lb["used"])
+                    lessons_mod.mark_used(dd, lb["used"])
+                    self.emit("lessons_used", n=len(lb["used"]), names=lb["names"][:6])
+            ap = [m for m in skills_mod.list_for(dd, root) if m["status"] == "approved"]
+            names, _blocked = skills_mod.mentions(dd, root, text)
+            by_name = {m["name"]: m for m in ap}
+            req_toks = lessons_mod.tokens(text)
+            imp = []
+            for m in ap:
+                if m["name"] in names or not m.get("implicit", True) or m["name"].endswith("-blender"):
+                    continue
+                sc = len(req_toks & lessons_mod.tokens((m.get("name") or "") + " " + (m.get("description") or "")))
+                if sc >= 2:
+                    imp.append((sc, m))
+            imp.sort(key=lambda x: x[0], reverse=True)
+            out = {}
+            for role, lkey in (("director", "director"), ("worker", "worker")):
+                parts = []
+                rnames = [n for n in names if n in by_name and skills_mod.for_role(by_name[n], role)] if names else []
+                if rnames:
+                    eb = skills_mod.explicit_block(dd, root, rnames)
+                    if eb:
+                        parts.append(eb)
+                for _sc, m in imp[:2]:
+                    if skills_mod.for_role(m, role):
+                        body = skills_mod.use(dd, root, m["name"])
+                        if body and not body.startswith("ERROR"):
+                            parts.append(skills_mod.fit(body, text, 3500))
+                            if role == "director":
+                                self.emit("skill", name=m["name"], ok=True, explicit=False)
+                lt = (lb or {}).get(lkey) or ""
+                if lt:
+                    parts.append(lt)
+                if parts:
+                    out[role] = "\n\n".join(parts)[:6000]
+            return out or None
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _mech_project(self, ws, planner, planner_model="", planner_effort="", worker=None, worker_model="", worker_effort="", skills=None):
         w_id = worker or self.cfg.get("worker") or "qwen"
         p_m = planner_model or self.cfg.get("planner_model") or None
         p_e = planner_effort or self.cfg.get("planner_effort") or None
@@ -296,6 +345,7 @@ class Session:
             log=lambda m: None,
             on_event=lambda kind, **kw: self.emit(kind, **kw),
             should_stop=lambda: self.stop,
+            skills=skills,
             budget_usd=budget,
         )
 
@@ -323,7 +373,8 @@ class Session:
         ws = self.cfg.get("workspace") or ""
         if not self.local or not ws or not os.path.isdir(ws):
             raise ValueError("Chế độ Cơ khí (`mech`) cần chọn một Thư mục làm việc (Dự án) trên máy trước.")
-        p = self._mech_project(ws, planner, planner_model, planner_effort, worker, worker_model, worker_effort)
+        p = self._mech_project(ws, planner, planner_model, planner_effort, worker, worker_model, worker_effort,
+                               skills=self._mech_skills(text, getattr(self, "_turn_lessons", None)))
         has_plan = os.path.isfile(p.path("plan.py"))
         m = re.search(r"(?:^|\s)@([A-Za-z_][A-Za-z0-9_]*)\b", text)
         if m and has_plan:
@@ -366,7 +417,13 @@ class Session:
             t0 = time.time()
             try:
                 if op == "approve_run":
-                    p = self._mech_project(ws, self.cfg["planner"])
+                    spec_q = ""
+                    try:
+                        with open(os.path.join(ws, "spec.md"), encoding="utf-8") as sf:
+                            spec_q = sf.read(4000)
+                    except OSError:
+                        spec_q = ""
+                    p = self._mech_project(ws, self.cfg["planner"], skills=self._mech_skills(spec_q))
                     p.approve()
                     res = p.run()
                     self._emit_mech_finish(ws, p, res, time.time() - t0)
@@ -392,6 +449,11 @@ class Session:
             finally:
                 with self.lock:
                     self.busy = False
+                    evs = list(self.events)
+                    upto = self.reflected_upto
+                if op == "approve_run" and self.cfg.get("lessons_auto", True) and self.local:
+                    if lessons_mod.auto_signals(evs[upto:]):
+                        threading.Thread(target=self.reflect, args=(True,), daemon=True).start()
 
         threading.Thread(target=_bg, daemon=True).start()
         return 200, {"ok": True}

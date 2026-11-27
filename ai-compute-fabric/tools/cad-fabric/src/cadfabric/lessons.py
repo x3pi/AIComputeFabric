@@ -18,16 +18,16 @@ SCOPES = ("project", "global")
 STATUSES = ("pending", "approved", "rejected")
 AUDIENCES = ("director", "worker", "both")
 
-REFLECT_PROMPT = """You review ONE finished 3D-modelling / CAD conversation (Blender 3D scene planning with joints/allowed_contacts/mirror_of/JSON recipe ops, worker bpy/bmesh code, or CadQuery cells with their errors, harness checks, and final outcome) and extract LESSONS for FUTURE, DIFFERENT requests.
+REFLECT_PROMPT = """You review ONE finished 3D-modelling / CAD conversation (Blender 3D scene planning with joints/allowed_contacts/mirror_of/JSON recipe ops, worker bpy/bmesh code, build123d mechanical assemblies, or CadQuery cells with their errors, harness checks, and final outcome) and extract LESSONS for FUTURE, DIFFERENT requests.
 
 Rules:
-- A lesson is a GENERAL practice: how to model a kind of feature, which Blender bmesh/recipe or CadQuery usage works or fails, how to plan joints/contacts/symmetry cleanly, or how to verify a result. It must be useful for other parts/scenes, not only this one.
+- A lesson is a GENERAL practice: how to model a kind of feature, which Blender bmesh/recipe, build123d, or CadQuery usage works or fails, how to plan joints/contacts/symmetry cleanly, or how to verify a result. It must be useful for other parts/scenes, not only this one.
 - Extract AT MOST 2 high-value, non-obvious lessons. Returning {"lessons":[]} is preferred when errors were trivial, unresolved, or already covered in ALREADY KNOWN LESSONS.
 - Extract ONLY from mistakes or pitfalls that were ACTUALLY RESOLVED in this conversation.
 - NEVER suggest bypassing, tricking, or evading harness/duplicate checks (e.g. never advise renaming variables or changing code structure just to avoid skips).
 - NEVER put concrete values from this task in a lesson: no dimensions, no counts, no units, no part names, no file names, no code assignments. Use placeholders such as "the hole diameter", "the wheel axis", "a symmetric pair".
 - Keep each "title" <=60 chars and each "rule" <=220 chars as a complete, grammatical sentence (do not cut off mid-sentence).
-- Set "audience" to "worker" (bpy/bmesh, JSON recipe, or CadQuery coding rules), "director" (scene planning, joints, contacts, mirror_of, requirement interpretation), or "both" (general verification/modelling rules).
+- Set "audience" to "worker" (bpy/bmesh, JSON recipe, build123d, or CadQuery coding rules), "director" (scene planning, joints, contacts, mirror_of, requirement interpretation), or "both" (general verification/modelling rules).
 - Write the lessons in the language the user wrote their request in.
 
 Answer with JSON only:

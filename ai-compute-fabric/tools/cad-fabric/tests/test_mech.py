@@ -403,6 +403,30 @@ class MechPipeline(unittest.TestCase):
         self.assertEqual({f["part"] for f in d["faces"]}, {0, 1})
         self.assertTrue(d["parts"][0]["color"].startswith("#"))
 
+    def test_mech_receives_approved_skills_and_lessons_and_emits_gate(self):
+        from cadfabric import lessons as lessons_mod
+        with open(os.path.join(self.dir, "plan.py"), "w") as f:
+            f.write(PLAN + "\n" + ASSEMBLE)
+        FakeBox.grades = [1, 3]
+        seen_w, seen_s, events = [], [], []
+        def wk(s, u):
+            seen_w.append(u)
+            return GOOD % ("plate" if "TASK `plate`:" in u else "pin"), {"usd": 0}
+        def st(s, u, stage=None):
+            seen_s.append(u)
+            return "```python\ndef fix(): pass\n```", {"usd": 0.01}
+        p = engine.Project(self.dir, wk, st, FakeBox, log=lambda m: None,
+                           on_event=lambda k, **kw: events.append(dict(kw, kind=k)),
+                           skills={"director": "DIR_SKILL_RULE", "worker": "WRK_SKILL_RULE"})
+        p.approve()
+        res = p.run()
+        self.assertEqual(res["grade"]["passed"], 3)
+        self.assertTrue(seen_w and all("WRK_SKILL_RULE" in u for u in seen_w))
+        self.assertTrue(seen_s and all("DIR_SKILL_RULE" in u for u in seen_s))
+        self.assertTrue(any(e.get("kind") == "gate" for e in events))
+        events.append({"kind": "final", "text": "ok", "warnings": 0})
+        self.assertTrue(lessons_mod.auto_signals(events))
+
 
 
 if __name__ == "__main__":
