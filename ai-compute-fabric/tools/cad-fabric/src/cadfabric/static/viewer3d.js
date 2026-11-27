@@ -317,6 +317,7 @@ export async function showStl(host, buffer) {
   return {
     size: [size.x, size.y, size.z],
     parts: triangles,
+    snapshotDataUrl() { controls.update(); renderer.render(scene, camera); try { return renderer.domElement.toDataURL("image/png"); } catch (_e) { return ""; } },
     dispose() { alive = false; if (raf) cancelAnimationFrame(raf); detachVis(); ro.disconnect(); controls.dispose(); renderer.dispose(); geometry.dispose(); mat.dispose(); lineMat.dispose(); renderer.domElement.remove(); },
   };
 }
@@ -938,6 +939,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       renderNow();
     },
     resetView,
+    snapshotDataUrl() { renderNow(); try { return renderer.domElement.toDataURL("image/png"); } catch (_e) { return ""; } },
     dispose() {
       alive = false;
       if (raf) cancelAnimationFrame(raf);
