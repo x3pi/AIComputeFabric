@@ -149,7 +149,7 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
 .tbl{padding:10px 14px;overflow:auto}.tbl th{position:sticky;top:0;background:var(--panel)}
 #ctx{position:fixed;z-index:100;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px #0004;padding:5px;min-width:230px;font-size:13px}#ctx[hidden]{display:none}
 #ctx div{padding:7px 12px;border-radius:6px;cursor:pointer}#ctx div:hover{background:var(--bg)}#ctx div.off{opacity:.4;pointer-events:none}#ctx hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
-#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:10px;font-size:13px;z-index:120;max-width:80vw}#toast[hidden]{display:none}
+#toast{position:fixed;inset:auto;left:50%;bottom:22px;margin:0;border:0;overflow:visible;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:10px;font-size:13px;z-index:120;max-width:80vw}#toast[hidden]{display:none}
 /* slim, quiet scrollbars everywhere */
 *{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--mute) 45%,transparent) transparent}
 ::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--mute) 40%,transparent);border-radius:8px;border:2px solid transparent;background-clip:content-box}::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--mute) 70%,transparent);background-clip:content-box}::-webkit-scrollbar-corner{background:transparent}
@@ -1382,7 +1382,10 @@ const LANG={py:"python",js:"javascript",ts:"typescript",json:"json",xml:"xml",ht
 const extOf=n=>{const i=n.lastIndexOf(".");return i>=0?n.slice(i+1).toLowerCase():""};
 const esc=t=>t.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 const loaded={};function loadScript(src){return loaded[src]||(loaded[src]=new Promise((ok,no)=>{const e=document.createElement("script");e.src=src;e.onload=ok;e.onerror=()=>{delete loaded[src];no(new Error("không tải được "+src))};document.head.appendChild(e)}))}
-function toast(t){const x=$("toast");x.textContent=t;x.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>x.hidden=true,2800)}
+// a modal <dialog> is drawn above everything on the page whatever its z-index: the notice goes to the same top layer, re-opened so that it is the newest there
+function toast(t){const x=$("toast");x.textContent=t;x.hidden=false;
+ if(x.showPopover){if(x.matches(":popover-open"))x.hidePopover();x.showPopover()}else([...document.querySelectorAll("dialog[open]")].pop()||document.body).appendChild(x);
+ clearTimeout(toast.h);toast.h=setTimeout(()=>{x.hidden=true;if(x.showPopover&&x.matches(":popover-open"))x.hidePopover()},2800)}
 function hlLines(html){const out=[],stack=[];let cur="";const re=/(<[^>]+>)|(\n)|([^<\n]+)/g;let m;
  while((m=re.exec(html))){if(m[1]){cur+=m[1];if(m[1][1]==="/")stack.pop();else stack.push(m[1])}else if(m[2]){cur+="</span>".repeat(stack.length);out.push(cur);cur=stack.join("")}else cur+=m[3]}
  out.push(cur+"</span>".repeat(stack.length));return out}
@@ -1586,7 +1589,7 @@ bindSplitter($("hsplit"),"y","--prev-h","cf_prev_h",260,180,()=>Math.max(190,Mat
 </script>
 <div id="sr_live" class="vh" aria-live="polite" aria-atomic="true"></div>
 <div id="dropov" hidden><div><b>Thả tệp vào đây</b><br><span class="small">PDF, Word (.docx), văn bản, CAD dạng chữ · Skill `.zip` (tự động nạp &amp; kích hoạt) · tối đa 30 MB · ảnh PNG/JPG/WebP</span></div></div>
-<div id="ctx" hidden></div><div id="toast" hidden></div>
+<div id="ctx" hidden></div><div id="toast" popover="manual" hidden></div>
 <canvas id="fx" hidden></canvas>
 </body>
 </html>

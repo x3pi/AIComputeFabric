@@ -6,7 +6,7 @@
   cadfabric app             the desktop app: starts the web chat on a free local port and opens your browser (reuses a running one)
   cadfabric serve           web chat on http://127.0.0.1:8765 (prints a one-time access URL); --open also opens the browser"""
 import sys, argparse, json, os, time
-from . import __version__, advisors, config
+from . import __version__, advisors, config, userpath
 
 
 def cmd_init(a):
@@ -333,6 +333,7 @@ def main(argv=None):
             st.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
+    userpath.extend()                                           # started from the menu: claude, codex, blender... in the user's own folders must be found
     ap = argparse.ArgumentParser(prog="cadfabric", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd", required=True)
