@@ -54,6 +54,7 @@ Có GTK và WebKit thì CadFabric mở **cửa sổ riêng** (đóng cửa sổ 
 
 ## Chế độ Cảnh 3D (`scene`) & Cơ khí (`mech`) trong Cài đặt
 
+- **Mặc định (từ 0.12.2) là Cơ khí (`mech`)**: trước khi gửi yêu cầu thiết kế cần chọn một **Thư mục làm việc (dự án)** và máy phải có Docker. Máy không có Docker thì đổi sang **Cảnh 3D**. Cấu hình đã lưu lựa chọn trước đó thì giữ nguyên.
 - Mở **Cài đặt → Chế độ thiết kế & Phân bổ vai trò Agent** để chọn chế độ mặc định (`scene` hoặc `mech`), phân bổ **Cố vấn** (`Claude`, `Antigravity CLI agy`, `Codex`) và **Thực thi** (`Qwen` local), bật **Tự động hạ effort ở bước phụ** để tiết kiệm token.
 - Chế độ **Cơ khí (`mech`)** cần **Docker** đang chạy (`sudo apt install docker.io && sudo usermod -aG docker $USER`); lần chạy đầu tiên ứng dụng tự build ảnh sandbox `cadfabric-mech` (hoặc chạy tay `cadfabric mech setup`). Cần **Blender 4.x** và `ffmpeg` nếu xuất video chuyển động `.mp4`.
 

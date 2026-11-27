@@ -7,7 +7,7 @@ Environment overrides: CADFABRIC_URL, CADFABRIC_MODEL, CADFABRIC_KEY (the key it
 import json, os, sys
 
 DEFAULTS = {"url": "http://127.0.0.1:18080/v1/chat/completions", "model": "", "key_file": None, "planner": "nothink", "worker": "qwen",
-            "design_mode": "scene", "planner_model": "", "planner_effort": "", "followup_effort": "auto",
+            "design_mode": "mech", "planner_model": "", "planner_effort": "", "followup_effort": "auto",
             "worker_model": "", "worker_effort": "", "mech_budget_usd": 10.0, "mech_auto_run": True,
             "relay": {"host": "", "workdir": "", "codex": "codex"}, "codex_bin": None, "data_dir": None, "advisors": [], "viewer": {"kind": "auto", "command": ""}, "workspace": "", "recent": [], "lessons_auto": True}
 PLANNERS = ("off", "nothink", "think", "codex", "codex-relay")
@@ -44,7 +44,7 @@ def load():
     if not cfg.get("worker"):
         cfg["worker"] = "qwen"
     if cfg.get("design_mode") not in ("scene", "mech"):
-        cfg["design_mode"] = "scene"
+        cfg["design_mode"] = DEFAULTS["design_mode"]
     cfg["_path"] = path
     from . import advisors
     if cfg["planner"] not in advisors.names(cfg):
@@ -125,7 +125,7 @@ def validate_settings(s):
     if worker not in known_workers:
         return None, "unknown worker"
     out["worker"] = worker
-    dm = str(s.get("design_mode") or "scene").strip().lower()
+    dm = str(s.get("design_mode") or DEFAULTS["design_mode"]).strip().lower()
     if dm not in ("scene", "mech"):
         return None, "unknown design_mode"
     out["design_mode"] = dm

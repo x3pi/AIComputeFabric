@@ -1,4 +1,4 @@
-import json, os, shutil, tempfile, unittest
+import contextlib, io, json, os, shutil, tempfile, unittest
 import time
 
 from cadfabric.mech import engine
@@ -556,6 +556,36 @@ class MechPipeline(unittest.TestCase):
             advisors.find_exe = old_find
             advisors._AGY_CACHE.update(old_cache)
 
+
+
+class CadIsTheDefault(unittest.TestCase):
+    def test_a_new_install_starts_in_cad_mode_and_a_saved_choice_is_kept(self):
+        from cadfabric import cli, config
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
+        old = {k: os.environ.pop(k, None) for k in ("CADFABRIC_CONFIG", "CADFABRIC_URL", "CADFABRIC_MODEL", "CADFABRIC_KEY_FILE", "CADFABRIC_PLANNER", "CADFABRIC_WORKER", "XDG_CONFIG_HOME", "APPDATA")}
+        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v) for k, v in old.items()])
+        os.environ["XDG_CONFIG_HOME"] = os.environ["APPDATA"] = d
+        self.assertTrue(config.user_config_path().startswith(d), config.user_config_path())
+        self.assertEqual(config.load()["design_mode"], "mech")
+        base = {"url": "http://127.0.0.1:18080/v1/chat/completions", "model": "q", "planner": "nothink", "worker": "qwen"}
+        self.assertEqual(config.validate_settings(dict(base))[0]["design_mode"], "mech")
+        clean, err = config.validate_settings(dict(base, design_mode="scene", mech_auto_run=False, mech_budget_usd=3, followup_effort="low"))
+        self.assertFalse(err); config.save_settings(clean)
+        self.assertEqual(config.load()["design_mode"], "scene")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["configure", "--model", "other"]), 0)          # what the installers run: it must not reset choices
+        got = config.load()
+        self.assertEqual([got[k] for k in ("model", "design_mode", "mech_auto_run", "mech_budget_usd", "followup_effort")], ["other", "scene", False, 3.0, "low"])
+
+
+class CadNeedsAnAdvisor(unittest.TestCase):
+    def test_turning_the_advisor_off_says_what_to_change(self):
+        from cadfabric import web, config
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
+        sess = web.Session(None, dict(config.DEFAULTS, workspace=d, data_dir=os.path.join(d, "data")), local=True); self.addCleanup(sess.close)
+        with self.assertRaises(ValueError) as e:
+            sess._mech_turn("thiết kế giá đỡ", "off")
+        self.assertIn("cần có cố vấn", str(e.exception)); self.assertFalse(os.path.exists(os.path.join(d, "spec.md")))
 
 
 class AutoBuild(unittest.TestCase):

@@ -243,6 +243,8 @@ class Settings(unittest.TestCase):
         cls.fake = http.server.HTTPServer(("127.0.0.1", 0), Fake); threading.Thread(target=cls.fake.serve_forever, daemon=True).start()
         cls.fake_url = "http://127.0.0.1:%d/v1/chat/completions" % cls.fake.server_address[1]
         cls.web = web
+        with open(os.environ["CADFABRIC_CONFIG"], "w") as f:
+            json.dump({"design_mode": "scene"}, f)                  # these tests drive the scene flow; the app default is mech
         cls.srv = web.serve(FakeLLM(["x"]), config.load(), port=0, token="tok", backend=CadQueryBackend(timeout=20), quiet=True)
         cls.port = cls.srv.port; cls.srv.hosts.add("127.0.0.1:%d" % cls.port)
         cls.AUTH = {"Cookie": _ck(cls.port, "tok"), "X-Requested-With": "cadfabric", "Content-Type": "application/json"}

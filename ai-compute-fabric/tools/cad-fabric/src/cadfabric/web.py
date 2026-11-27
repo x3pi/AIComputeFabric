@@ -643,6 +643,8 @@ class Session:
             res = p.run()
             self._emit_mech_finish(ws, p, res, time.time() - t0)
             return
+        if planner == "off":
+            raise ValueError("Thiết kế CAD Cơ khí cần có cố vấn: chọn Qwen hoặc cố vấn khác ở ô **Cố vấn**, hoặc đổi chế độ sang **Cảnh 3D**.")
         rctx = self._research_context(max_chars=12000)
         req = text + (("\n\n" + rctx) if rctx else "") + (("\n\nATTACHED FILES:\n" + block) if block else "")
         spec_before = (p.read("spec.md", ""), p.read("hw.py", "")) if has_plan else None
