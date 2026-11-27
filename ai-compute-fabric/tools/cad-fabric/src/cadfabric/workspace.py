@@ -14,6 +14,8 @@ STL_EXT = {".stl"}
 TMF_EXT = {".3mf"}
 GLB_EXT = {".glb"}
 BLEND_EXT = {".blend"}
+PDF_EXT = {".pdf"}
+ZIP_EXT = {".zip"}
 MAX_IMAGE = 8_000_000
 MAX_VIDEO = 40_000_000
 MAX_STEP = 20_000_000
@@ -21,11 +23,13 @@ MAX_STL = 60_000_000
 MAX_3MF = 60_000_000
 MAX_GLB = 40_000_000
 MAX_BLEND = 60_000_000
+MAX_PDF = 30_000_000
+MAX_ZIP = 80_000_000
 MAX_READ = 60_000
 MAX_LIST = 400
 MAX_ATTACH_TOTAL = 90_000
 DROP_DOC_EXT = {".pdf", ".docx"}                # dropped into the chat: arrive as the text already taken out of them
-MAX_DROP_BYTES = 30_000_000
+MAX_DROP_BYTES = 80_000_000
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,80}$")
 
 
@@ -74,28 +78,31 @@ def resolve(root, rel):
 
 
 def kind_of(name):
-    """How the file can be viewed: 'step' (drawn), 'stl', '3mf', 'glb', 'blend', 'image', 'video', 'text', or None."""
+    """How the file can be viewed: 'step' (drawn), 'stl', '3mf', 'glb', 'blend', 'pdf', 'zip', 'image', 'video', 'text', or None."""
     e = os.path.splitext(name)[1].lower()
-    return "step" if e in STEP_EXT else "stl" if e in STL_EXT else "3mf" if e in TMF_EXT else "glb" if e in GLB_EXT else "blend" if e in BLEND_EXT else "image" if e in IMAGE_EXT else "video" if e in VIDEO_EXT else "text" if e in TEXT_EXT else None
+    return "step" if e in STEP_EXT else "stl" if e in STL_EXT else "3mf" if e in TMF_EXT else "glb" if e in GLB_EXT else "blend" if e in BLEND_EXT else "pdf" if e in PDF_EXT else "zip" if e in ZIP_EXT else "image" if e in IMAGE_EXT else "video" if e in VIDEO_EXT else "text" if e in TEXT_EXT else None
 
 
 def binary_file(root, rel, kind):
-    """-> (absolute path, mime, error) for an image, video, stl, 3mf, glb, blend, or STEP file inside the folder, size-capped."""
+    """-> (absolute path, mime, error) for an image, video, pdf, zip, stl, 3mf, glb, blend, or STEP file inside the folder, size-capped."""
     full, err = resolve(root, rel)
     if err:
         return None, None, err
     e = os.path.splitext(full)[1].lower()
     ok_ext = ((kind == "image" and e in IMAGE_EXT) or (kind == "video" and e in VIDEO_EXT) or (kind == "step" and e in STEP_EXT)
+              or (kind == "pdf" and e in PDF_EXT) or (kind == "zip" and e in ZIP_EXT)
               or (kind == "stl" and e in STL_EXT) or (kind == "3mf" and e in TMF_EXT) or (kind == "glb" and e in GLB_EXT) or (kind == "blend" and e in BLEND_EXT))
     if not os.path.isfile(full) or not ok_ext:
         return None, None, "no such %s file: %s" % (kind, rel)
     try:
-        cap = {"video": MAX_VIDEO, "image": MAX_IMAGE, "stl": MAX_STL, "3mf": MAX_3MF, "glb": MAX_GLB, "blend": MAX_BLEND}.get(kind, MAX_STEP)
+        cap = {"video": MAX_VIDEO, "image": MAX_IMAGE, "pdf": MAX_PDF, "zip": MAX_ZIP, "stl": MAX_STL, "3mf": MAX_3MF, "glb": MAX_GLB, "blend": MAX_BLEND}.get(kind, MAX_STEP)
         if os.path.getsize(full) > cap:
             return None, None, "file is too large to preview"
     except OSError as ex:
         return None, None, str(ex)[:120]
-    mime = VIDEO_EXT.get(e) if kind == "video" else IMAGE_EXT.get(e) if kind == "image" else ("model/stl" if kind == "stl" else "model/3mf" if kind == "3mf" else "model/gltf-binary" if kind == "glb" else "application/octet-stream")
+    mime = (VIDEO_EXT.get(e) if kind == "video" else IMAGE_EXT.get(e) if kind == "image"
+            else "application/pdf" if kind == "pdf" else "application/zip" if kind == "zip"
+            else "model/stl" if kind == "stl" else "model/3mf" if kind == "3mf" else "model/gltf-binary" if kind == "glb" else "application/octet-stream")
     return full, mime, ""
 
 
@@ -148,14 +155,27 @@ def read_text(root, rel, limit=MAX_READ):
     return text + ("\n[... cut at %d bytes ...]" % limit if cut else ""), ""
 
 
-def attachments(root, rels):
-    """Turn selected files into one text block for the prompt. -> (block, files used, error)."""
+def attachments(root, rels, query=""):
+    """Turn selected files (text, PDF, Word .docx) into one text block for the prompt. -> (block, files used, error)."""
     out, used, left = [], [], MAX_ATTACH_TOTAL
     for rel in rels or []:
-        text, err = read_text(root, rel, limit=min(MAX_READ, left))
-        if err:
-            return "", [], "%s: %s" % (rel, err)
-        out.append("----- FILE: %s -----\n%s" % (str(rel).replace("\\", "/"), text))
+        ext = os.path.splitext(str(rel))[1].lower()
+        if ext in (".pdf", ".docx"):
+            from . import docqa
+            text, info, note = docqa.extract(root, rel)
+            if text is None:
+                return "", [], "%s: %s" % (rel, note or "cannot read document")
+            cap = min(MAX_READ, max(left, 0))
+            if len(text) > cap:
+                text = docqa.fit_document(text, query, cap) if query else (text[:cap] + "\n[... cut at %d chars ...]" % cap)
+            meta = ", ".join(x for x in (info, note) if x)
+            hdr = str(rel).replace("\\", "/") + ((" [" + meta + "]") if meta else "")
+            out.append("----- FILE: %s -----\n%s" % (hdr, text))
+        else:
+            text, err = read_text(root, rel, limit=min(MAX_READ, left))
+            if err:
+                return "", [], "%s: %s" % (rel, err)
+            out.append("----- FILE: %s -----\n%s" % (str(rel).replace("\\", "/"), text))
         used.append(str(rel).replace("\\", "/"))
         left -= len(text)
         if left <= 0:
@@ -195,7 +215,7 @@ def search(root, needle, rel="", max_hits=30):
     return hits, ""
 
 
-def uploads(items):
+def uploads(items, query=""):
     """Files dropped into the chat (name + text, no path on disk). -> (block, names, error). Same limits as attachments."""
     if not isinstance(items, list) or len(items) > 8:
         return "", [], "at most 8 dropped files"
@@ -213,7 +233,11 @@ def uploads(items):
             return "", [], "%s: this file is binary" % name
         limit = min(MAX_READ, max(left, 0))
         if len(text) > limit:
-            text = text[:limit] + "\n[... cut here: only the first %d characters of this file are included ...]" % limit
+            if query and os.path.splitext(name)[1].lower() in DROP_DOC_EXT:
+                from . import docqa
+                text = docqa.fit_document(text, query, limit)
+            else:
+                text = text[:limit] + "\n[... cut here: only the first %d characters of this file are included ...]" % limit
         out.append("----- FILE (dropped): %s -----\n%s" % (name, text)); names.append(name); left -= len(text)
     return "\n\n".join(out), names, ""
 

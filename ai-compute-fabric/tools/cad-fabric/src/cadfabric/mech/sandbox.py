@@ -1,6 +1,7 @@
 """A throw-away Docker container without network. Files travel through `docker exec`, so no host folder is mounted."""
 import io, os, shutil, subprocess, tarfile, uuid
 from .. import activity
+from ..cq_backend import NOWIN
 
 IMAGE = os.environ.get("CADFABRIC_MECH_IMAGE", "cadfabric-mech")
 _READY_IMAGES = set()
@@ -46,7 +47,7 @@ class Box:
     @staticmethod
     def _sh(argv, data=None, timeout=600):
         try:
-            r = subprocess.run(argv, input=data, capture_output=True, timeout=timeout)
+            r = subprocess.run(argv, input=data, capture_output=True, timeout=timeout, **NOWIN)
         except subprocess.TimeoutExpired:
             return 124, "timed out after %ds" % timeout, b""
         return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace"), r.stdout

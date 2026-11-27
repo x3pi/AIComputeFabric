@@ -43,6 +43,8 @@ def load():
             cfg[k] = os.environ[env]
     if not cfg.get("worker"):
         cfg["worker"] = "qwen"
+    if cfg.get("design_mode") not in ("scene", "mech"):
+        cfg["design_mode"] = "scene"
     cfg["_path"] = path
     from . import advisors
     if cfg["planner"] not in advisors.names(cfg):

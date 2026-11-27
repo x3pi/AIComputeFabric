@@ -900,9 +900,9 @@ class WorkspaceWeb(Settings):
             for _ in range(100):
                 if not self.srv.sess.busy: break
                 time.sleep(0.1)
-        ask("make a plate $cq-holes"); self.assertFalse(any("SKILL the user invoked" in x for x in llm.seen)); self.assertTrue(any(e["kind"] == "skill_blocked" for e in self.srv.sess.events))   # pending: blocked
-        self.req("POST", "/api/skills", {"op": "approve", "name": "cq-holes"}); self.req("POST", "/api/reset", {}); llm.seen.clear()
         ask("make a plate $cq-holes"); self.assertTrue(any("SKILL the user invoked with $cq-holes" in x and "longer than the part" in x for x in llm.seen)); self.assertTrue(any(e["kind"] == "skill" and e.get("explicit") for e in self.srv.sess.events))
+        self.req("POST", "/api/skills", {"op": "pending", "name": "cq-holes"}); self.req("POST", "/api/reset", {}); llm.seen.clear()
+        ask("make a plate $cq-holes"); self.assertFalse(any("SKILL the user invoked" in x for x in llm.seen)); self.assertTrue(any(e["kind"] == "skill_blocked" for e in self.srv.sess.events))   # manually paused -> blocked
         self.req("POST", "/api/skills", {"op": "delete", "name": "cq-holes"}); self.req("POST", "/api/history/clear", {"all": True}); self.req("POST", "/api/reset", {}); self.req("POST", "/api/project", {"path": ""})     # leave the shared test server as we found it
 
     def test_skill_questions_are_answered_by_the_harness_and_the_selected_advisor(self):
@@ -919,9 +919,10 @@ class WorkspaceWeb(Settings):
                 time.sleep(0.1)
             return [e for e in sess.events[n:] if e["kind"] in ("answer", "error", "final")]
         HD = os.path.join(self.web.config.data_dir(sess.cfg), "history"); H0 = sorted(os.listdir(HD)) if os.path.isdir(HD) else []
-        a = ask("bạn có skill gì?"); self.assertEqual((len(a), a[0]["kind"], a[0]["who"]), (1, "answer", "qwen")); self.assertIn("chờ bạn duyệt", a[0]["text"]); self.assertIn("cq-holes", a[0]["text"]); self.assertEqual(llm.seen, [])   # no model call
+        a = ask("bạn có skill gì?"); self.assertEqual((len(a), a[0]["kind"], a[0]["who"]), (1, "answer", "qwen")); self.assertIn("Qwen tự chọn", a[0]["text"]); self.assertIn("cq-holes", a[0]["text"]); self.assertEqual(llm.seen, [])   # auto-approved on prompt, no model call
         self.assertIsNone(sess.sid); self.assertEqual(sorted(os.listdir(HD)) if os.path.isdir(HD) else [], H0)   # a question leaves no saved conversation
-        self.req("POST", "/api/skills", {"op": "approve", "name": "cq-holes"}); a = ask("Liệt kê skill của Qwen"); self.assertIn("Qwen tự chọn", a[0]["text"]); self.assertEqual(llm.seen, [])
+        self.req("POST", "/api/skills", {"op": "pending", "name": "cq-holes"}); a = ask("Liệt kê skill của Qwen"); self.assertIn("chờ bạn duyệt", a[0]["text"]); self.assertEqual(llm.seen, [])
+        self.req("POST", "/api/skills", {"op": "approve", "name": "cq-holes"})
         a = ask("cố vấn có skill gì?", "nothink"); self.assertEqual(a[0]["who"], "advisor"); self.assertIn("chưa chọn cố vấn", a[0]["text"])                                           # Qwen is not an outside advisor
         cap = os.path.join(self.dir, "adv-prompt.txt"); script = os.path.join(self.dir, "fakecli.py")
         open(script, "w").write("import sys\nopen(%r, 'w').write(sys.stdin.read())\nprint('- demo-skill - a skill only the advisor has')\n" % cap)

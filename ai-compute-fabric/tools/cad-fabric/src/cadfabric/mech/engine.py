@@ -1,12 +1,13 @@
 """The pipeline:  plan (advisor) -> approve (user) -> per task: local model -> check -> advice -> local model -> advisor writes it -> assembly -> check -> advisor fixes.
 
 Project folder:  spec.md, [hw.py], [check.py]  |  plan.py, plan.md  |  work/ (state, accepted task code, every model reply)  |  out/ (STEP, parts, report)."""
-import ast, hashlib, inspect, json, os, re, subprocess, tempfile, time
-from . import prompts
+import ast, hashlib, inspect, json, os, re, subprocess, tempfile, time, tarfile
+from . import prompts, reqcheck
 from .. import activity
+from ..cq_backend import NOWIN
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULTS = {"worker_tries": 3, "worker_tries_after_advice": 2, "strong_tries": 2, "fix_rounds": 10, "budget_usd": 10.0}
+DEFAULTS = {"worker_tries": 3, "worker_tries_after_advice": 2, "strong_tries": 2, "fix_rounds": 10, "budget_usd": 10.0, "requirements": False}
 
 
 def code_block(reply):
@@ -126,7 +127,11 @@ class Project:
         if who == "strong" and self.state["usd"] >= self.opt["budget_usd"]:
             raise Budget("advisor budget of %.2f USD is used up (%.2f spent); raise --budget-usd to continue" % (self.opt["budget_usd"], self.state["usd"]))
         self._ev("phase", what=("mech-plan" if stage.startswith(("spec", "plan")) else ("mech-worker" if who == "worker" else "mech-strong")), stage=stage)
-        extra = (self.skills.get("worker") if who == "worker" else self.skills.get("director")) or ""
+        sel = self.skills.get("select") if isinstance(self.skills, dict) else None
+        if callable(sel):
+            extra = sel(who, stage, user) or ""
+        else:
+            extra = (self.skills.get("worker") if who == "worker" else self.skills.get("director")) or ""
         user_full = (user + "\n\n" + extra) if extra else user
         t = time.time()
         fn = self.worker if who == "worker" else self.strong
@@ -164,7 +169,89 @@ class Project:
         return self.prelude() + plan + "\n\n" + extra
 
     def fingerprint(self):
-        return hashlib.sha256((self.read("spec.md") + "\0" + self.read("hw.py", "") + "\0" + self.read("plan.py")).encode()).hexdigest()
+        text = self.read("spec.md") + "\0" + self.read("hw.py", "") + "\0" + self.read("plan.py")
+        reqs = self.read("requirements.json", "")                           # what will be measured is approved together with the plan
+        return hashlib.sha256((text + ("\0requirements\0" + reqs if reqs else "")).encode()).hexdigest()
+
+    # ---------- what will be checked
+    def requirements(self):
+        """-> (entries to measure, entries NOT checked) from requirements.json, or None when the project has none."""
+        text = self.read("requirements.json", "")
+        if not text:
+            return None
+        try:
+            return reqcheck.load(text, self.read("spec.md", ""))
+        except ValueError as e:
+            raise RuntimeError("requirements.json không đọc được (%s): sửa tệp hoặc xoá đi để lập lại" % str(e)[:150])
+
+    def make_requirements(self, tries=2):
+        """Ask the advisor to turn the specification into measurements, before and apart from the design -> requirements() or None."""
+        spec, hw = self.read("spec.md"), self.read("hw.py", "")
+        user = "SPECIFICATION:\n" + spec + ("\n\nPURCHASED PARTS (module `hw`):\n```python\n%s\n```" % hw if hw else "")
+        built = self.part_labels()
+        if built:                                       # a list made for a model that already exists: the names only, never its code
+            user += "\n\nPART LABELS the existing model uses (map the requirements onto these): " + ", ".join(built)
+        error = ""
+        for _ in range(tries):
+            reply = self.ask("strong", "spec-requirements", prompts.REQ_SYSTEM, user + ("\n\nYOUR PREVIOUS ANSWER COULD NOT BE USED: " + error if error else ""))
+            found = re.search(r"```(?:json)?[ \t]*\n(.*?)```", reply or "", re.S)
+            try:
+                data = json.loads(found.group(1) if found else (reply or "").strip())
+                items = data.get("requirements") if isinstance(data, dict) else data
+                if not isinstance(items, list) or not items:
+                    raise ValueError('no "requirements" list')
+            except ValueError as e:
+                error = str(e)[:200]
+                continue
+            self.write("requirements.json", json.dumps({"requirements": items}, ensure_ascii=False, indent=1) + "\n")
+            self.state["list"] = {"spec": self._spec_mark(), "file": _digest(self.read("requirements.json"))}; self.save()
+            return self.requirements()
+        self.log("could not make the list of checks: " + error)
+        return None
+
+    def part_labels(self):
+        """Part names of the last delivered model (out/stl.tar), [] when nothing was built."""
+        try:
+            with tarfile.open(self.path("out/stl.tar")) as t:
+                return sorted({os.path.basename(m.name)[:-4] for m in t.getmembers() if m.isfile() and m.name.endswith(".stl")})[:200]
+        except (OSError, tarfile.TarError):
+            return []
+
+    def _spec_mark(self):
+        return _digest(self.read("spec.md", "") + "\0" + self.read("hw.py", ""))
+
+    def _list_outdated(self):
+        """True when the specification changed after the list was made from it."""
+        made = self.state.get("list")
+        return bool(made and self.read("requirements.json", "") and made["spec"] != self._spec_mark())
+
+    def checks_summary(self):
+        """For the person who approves: what will be measured and what will not."""
+        found = self.requirements()
+        run, skipped = found or ([], [])
+        notes = []
+        if found is not None:
+            if self._list_outdated():
+                notes.append("spec.md đã đổi sau khi lập danh sách kiểm: hãy đối chiếu lại requirements.json (hoặc xoá tệp này rồi lập lại).")
+            if not reqcheck.numbered(self.read("spec.md", "")):
+                notes.append("spec.md không đánh số yêu cầu dạng R1, R2… đầu dòng, nên máy không tự phát hiện được yêu cầu bị bỏ sót khỏi danh sách.")
+        return {"list": found is not None, "custom": bool(self.read("check.py", "")), "notes": notes,
+                "checks": [{"id": r["id"], "text": r["text"], "how": reqcheck.describe(r)} for r in run], "unchecked": skipped}
+
+    def _checks_markdown(self):
+        s = self.checks_summary()
+        lines = ["## Kiểm tra", ""]
+        if s["custom"]:
+            lines.append("- Bộ kiểm riêng của dự án (`check.py`).")
+        if not s["list"]:
+            if not s["custom"]:
+                lines.append("- **Chỉ kiểm cơ bản** (mỗi chi tiết là một khối hợp lệ, không lấn nhau). Không yêu cầu nào trong spec.md được đo.")
+            return "\n".join(lines) + "\n"
+        lines += ["**Lưu ý:** " + n for n in s["notes"]] + ([""] if s["notes"] else [])
+        lines += ["- %s: %s → đo: %s" % (c["id"], c["text"], c["how"]) for c in s["checks"]]
+        if s["unchecked"]:
+            lines += ["", "### CHƯA KIỂM (%d)" % len(s["unchecked"])] + ["- %s: %s — %s" % (u["id"], u["text"], u["why"]) for u in s["unchecked"]]
+        return "\n".join(lines) + "\n"
 
     def tasks_of(self, box, plan, design_only=False):
         box.put("module.py", self.module(plan)); box.put("list_tasks.py", prompts.LIST_TASKS)
@@ -183,16 +270,22 @@ class Project:
                 if not request:
                     raise RuntimeError("the project has no spec.md: give a request")
                 self.write("spec.md", self.ask("strong", "spec", prompts.SPEC_SYSTEM, request).strip() + "\n")
+            have, made = self.read("requirements.json", ""), self.state.get("list")
+            untouched = bool(have and made and made["file"] == _digest(have))     # nobody edited the generated list: safe to make it again
+            if self.opt["requirements"] and not self.read("check.py", "") and (not have or (untouched and self._list_outdated())):
+                self.make_requirements()                                    # from the specification alone: the designer cannot shape its own test
             spec, hw = self.read("spec.md"), self.read("hw.py", "")
+            wanted = reqcheck.labels((self.requirements() or ([], []))[0])
             user = spec + ("\n\nSOURCE OF MODULE `hw` (already in scope):\n```python\n%s\n```" % hw if hw else "")
             key = hashlib.sha256(user.encode()).hexdigest()
             design = self.read("work/design-%s.py" % key[:12], "") or None
             if design is None:
                 design = self.draft(box, "design", prompts.DESIGN_SYSTEM, user, "", True, tries)[0]
                 self.write("work/design-%s.py" % key[:12], design)
-            plan, tasks = self.draft(box, "assembly", prompts.ASSEMBLY_SYSTEM, user + "\n\nYOUR MODULE FROM STEP 1:\n```python\n%s\n```" % design, design, False, tries)
+            names = ("\n\nPART LABELS an independent checker will look for (use exactly these as keys of `parts`; * stands for any text): " + ", ".join(wanted)) if wanted else ""
+            plan, tasks = self.draft(box, "assembly", prompts.ASSEMBLY_SYSTEM, user + names + "\n\nYOUR MODULE FROM STEP 1:\n```python\n%s\n```" % design, design, False, tries)
             self.write("plan.py", plan)
-            self.write("plan.md", "# Build plan (review, then approve)\n\nAdvisor cost so far: %.2f USD\n\n" % self.state["usd"] + "".join("## %d. %s\n%s\n\n" % (i + 1, t, s) for i, (t, s) in enumerate(tasks)))
+            self.write("plan.md", "# Build plan (review, then approve)\n\nAdvisor cost so far: %.2f USD\n\n" % self.state["usd"] + "".join("## %d. %s\n%s\n\n" % (i + 1, t, s) for i, (t, s) in enumerate(tasks)) + self._checks_markdown())
             self.state.update(tasks={}, assembly=[], approved=None); self.save()
             for f in os.listdir(os.path.join(self.work, "tasks")):
                 os.remove(os.path.join(self.work, "tasks", f))
@@ -236,6 +329,11 @@ class Project:
         raise RuntimeError("no usable %s after %d tries: %s" % (stage, tries, error[-600:]))
 
     def approve(self):
+        self.requirements()                                                  # an unreadable list must not be approved
+        reqs = self.read("requirements.json", "")
+        mark = _digest(reqs) if reqs else ""
+        if mark != self.state.get("checks", ""):                             # other measurements: the fix rounds start again
+            self.state["assembly"], self.state["checks"] = [], mark
         self.state["approved"] = self.fingerprint(); self.save()
 
     # ---------- 1-3. one task
@@ -286,9 +384,19 @@ class Project:
         if rc:
             return {"error": "the assembly does not build:\n" + out[-2500:]}
         judge.run(["rm", "-rf", "out"], 60); judge.push_tar(work.pull_tar("out"))
-        rc, out = judge.run(["python", "check.py", "out"], 3600)
-        line = next((x for x in reversed(out.splitlines()) if x.startswith("GRADE ")), None)
-        return json.loads(line[6:]) if line else {"error": "the checker failed:\n" + out[-2000:]}
+        result = None
+        for script in ["check.py"] + (["check_requirements.py"] if self.read("requirements.json", "") else []):
+            rc, out = judge.run(["python", script, "out"], 3600)
+            line = next((x for x in reversed(out.splitlines()) if x.startswith("GRADE ")), None)
+            if not line:
+                return {"error": "the checker %s failed:\n%s" % (script, out[-2000:])}
+            g = json.loads(line[6:])
+            if result is None:
+                result = g
+            else:
+                result.update(passed=result.get("passed", 0) + g["passed"], total=result.get("total", 0) + g["total"],
+                              results=result.get("results", []) + g["results"])
+        return result
 
     def _assemble_and_deliver(self, work, plan, tasks, fresh=False):
         judge = self.box("judge")
@@ -298,6 +406,11 @@ class Project:
                 with open(os.path.join(HERE, "check_generic.py"), encoding="utf-8") as f:
                     check = f.read()
             judge.put("check.py", check); judge.put("hw.py", self.read("hw.py", ""))
+            reqs = self.read("requirements.json", "")
+            if reqs:
+                with open(reqcheck.__file__, encoding="utf-8") as f:
+                    judge.put("check_requirements.py", f.read())
+                judge.put("requirements.json", reqs)
             codes = "\n\n".join(self.read("work/tasks/%s.py" % n) for n, _ in tasks)
             if fresh:
                 self.state["assembly"] = []; self.save()
@@ -308,7 +421,7 @@ class Project:
                 fixes = self.read("work/fixes.py", "")
             best = None                                               # (score, fixes, grade)
             last_error = ""
-            for n in range(len(self.state["assembly"]), self.opt["fix_rounds"] + 1):
+            for n in range(min(len(self.state["assembly"]), self.opt["fix_rounds"]), self.opt["fix_rounds"] + 1):    # always measures at least once
                 self._check_stop()
                 self._ev("phase", what="mech-assembly", round=n)
                 g = self.grade(work, judge, self.module(plan, codes + "\n\n" + fixes))
@@ -413,17 +526,48 @@ class Project:
         by = {}
         for c in calls:
             b = by.setdefault(c["who"], {"calls": 0, "output": 0, "s": 0.0}); b["calls"] += 1; b["output"] += c.get("output") or 0; b["s"] += c["s"]
-        lines = ["# Mechanical build report", "", "Status: %s" % (stopped or ("ALL %d CHECKS PASS" % grade["total"] if grade and grade.get("passed") == grade.get("total") and grade.get("total") else "checks NOT all passing")),
-                 "Advisor cost: %.2f USD (local model: 0 USD cloud)" % s["usd"], ""]
+        try:
+            found = self.requirements()
+        except RuntimeError as e:
+            found = ([], [{"id": "-", "text": "requirements.json", "why": str(e)}])
+        measured, unchecked = found or ([], [])
+        basic = not measured and not self.read("check.py", "")
+        status = stopped or ("ALL %d CHECKS PASS" % grade["total"] if grade and grade.get("passed") == grade.get("total") and grade.get("total") else "checks NOT all passing")
+        if basic:
+            status += " — BASIC CHECKS ONLY: no requirement of the specification was measured"
+        elif unchecked:
+            status += " — %d requirement(s) NOT checked" % len(unchecked)
+        lines = ["# Mechanical build report", "", "Status: %s" % status, "Advisor cost: %.2f USD (local model: 0 USD cloud)" % s["usd"], ""]
         if grade and grade.get("total"):
             lines += ["Checks: %d/%d%s" % (grade["passed"], grade["total"], "".join(", %s %s" % (k, grade[k]) for k in ("parts", "mass_g") if k in grade)), "", _failures(grade), ""]
+        try:
+            lines += ["**Lưu ý:** " + n for n in self.checks_summary()["notes"]]
+        except RuntimeError:
+            pass                                                             # unreadable list: already reported as not checked
+        if measured:
+            by_id = {}
+            for x in (grade or {}).get("results", []):
+                if x.get("id"):
+                    by_id.setdefault(x["check"], x)
+            lines += ["## Requirements measured", ""]
+            for r in measured:
+                x = by_id.get("%s %s" % (r["id"], reqcheck.describe(r)))
+                lines.append("- %s %s: %s%s" % (r["id"], "not run" if x is None else "PASS" if x["ok"] else "FAIL", reqcheck.describe(r), " — " + x["detail"] if x else ""))
+            lines.append("")
+        if unchecked:
+            lines += ["## NOT checked (%d): passing the checks says nothing about these" % len(unchecked), ""]
+            lines += ["- %s: %s — %s" % (u["id"], u["text"], u["why"]) for u in unchecked] + [""]
         lines += ["## Who built what", "", "| task | written by | attempts | needed advice |", "|---|---|---|---|"]
         lines += ["| %s | %s | %s | %s |" % (n, {"worker": "local model", "strong": "advisor", None: "not passed"}[t.get("by")], t.get("tries"), "yes" if t.get("advised") else "no") for n, t in s["tasks"].items()]
         lines += ["", "Assembly fixes by the advisor: %d rounds" % max(len(s["assembly"]) - 1, 0), "", "## Model calls", ""]
         lines += ["- %s: %d calls, %d output tokens, %.0f min" % (k, v["calls"], v["output"], v["s"] / 60) for k, v in by.items()]
         text = "\n".join(lines) + "\n"
         self.write("out/report.md", text)
-        return {"stopped": stopped, "grade": grade, "usd": s["usd"], "report": self.path("out/report.md")}
+        return {"stopped": stopped, "grade": grade, "usd": s["usd"], "report": self.path("out/report.md"), "unchecked": unchecked, "basic_only": basic, "measured": len(measured)}
+
+
+def _digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def _failures(grade):
@@ -473,14 +617,14 @@ def animate(project_dir, blender_exe, ffmpeg_exe, box_cls, frames=144, log=print
         with activity.track("Blender dựng %d khung hình" % frames, "tool", 900):
             r = subprocess.run([blender_exe, "-b", "--factory-startup", "--python", script, "--",
                                 stl_tar, meta_path, blend_path, glb_path, frames_dir, str(frames)],
-                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, **NOWIN)
         if r.returncode != 0 or not os.path.isfile(os.path.join(frames_dir, "frame_000.png")):
             raise RuntimeError("Blender animation failed (exit %d): %s" % (r.returncode, ((r.stderr or r.stdout or "")[-1000:]).strip()))
         log("encoding %s..." % mp4_path)
         r2 = subprocess.run([ffmpeg_exe, "-y", "-loglevel", "error", "-framerate", "24",
                              "-i", os.path.join(frames_dir, "frame_%03d.png"),
                              "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "19", "-movflags", "+faststart", mp4_tmp],
-                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, **NOWIN)
         if r2.returncode != 0 or not os.path.isfile(mp4_tmp):
             raise RuntimeError("ffmpeg encoding failed: " + (r2.stderr or "")[-400:])
         os.replace(mp4_tmp, mp4_path)

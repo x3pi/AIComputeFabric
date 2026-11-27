@@ -38,13 +38,16 @@ def qwen_answer(data_dir, project):
     ls = lessons_mod.list_for(data_dir, project)
     la = [x for x in ls if x["status"] == "approved"]
     lp = [x for x in ls if x["status"] == "pending"]
+    pms = skills_mod.list_pack_maps(data_dir, project, approved_only=True)
     out = ["**Skill của CadFabric (Qwen dùng):**"]
+    if pms:
+        out.append("🗺 **Bản đồ bộ Skill:** " + ", ".join("`%s` (%d skill)" % (p.get("pack") or p.get("slug"), len(p.get("skills") or [])) for p in pms[:4]))
     if auto:
         out.append("Dùng được, Qwen tự chọn khi hợp (hoặc bạn gõ `$tên`):")
-        out += ["- `%s` — %s" % (s["name"], s["description"][:140]) for s in auto]
+        out += ["- `%s`%s — %s" % (s["name"], (" `[%s]`" % s["stage"]) if s.get("stage") else "", s["description"][:140]) for s in auto]
     if only:
         out.append("Dùng được khi bạn gõ `$tên`:")
-        out += ["- `$%s` — %s" % (s["name"], s["description"][:140]) for s in only]
+        out += ["- `$%s`%s — %s" % (s["name"], (" `[%s]`" % s["stage"]) if s.get("stage") else "", s["description"][:140]) for s in only]
     if wait:
         out.append("Đang chờ bạn duyệt (chưa dùng được, xem ở tab Skill): " + ", ".join("`%s`" % s["name"] for s in wait))
     if not ss:

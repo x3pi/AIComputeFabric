@@ -362,6 +362,8 @@ class MechPipeline(unittest.TestCase):
         self.assertIn('mech-setup', html)
         self.assertIn('for="print_mode"', html)
         self.assertIn('id="p_trig"', html)
+        self.assertIn('id="w_trig" popovertarget="mpop_w" hidden', html)
+        self.assertNotIn('$("w_trig").hidden=!', html)
 
     def test_sandbox_ensure_image_auto_builds_when_missing(self):
         from cadfabric.mech import sandbox
