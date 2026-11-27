@@ -293,8 +293,19 @@ class MechPipeline(unittest.TestCase):
         finally:
             advisors.ask_metered = old_ask
         self.assertEqual(seen_efforts, ["high", "medium", "low", "medium"])
+        self.assertEqual(models.stage_effort("spec", "high", "auto"), "low")
         self.assertEqual(models.stage_effort("advice-leg", "high", "low"), "low")
         self.assertEqual(models.stage_effort("fix", "high", "high"), "high")
+        # Non-Qwen mech worker delegates cleanly via advisors.chat_model tuple
+        old_cm = advisors.chat_model
+        advisors.chat_model = lambda cfg_i, wid, llm_o, sys_m, usr_m, **kw: ("ok_code", {"input": 12, "cache_read": 340, "cache_write": 56, "output": 78, "usd": 0.012})
+        try:
+            txt, wu = models.worker(cfg, "S", "U", worker_id="claude", effort="low")
+            self.assertEqual(txt, "ok_code")
+            self.assertEqual(wu["cache_read"], 340)
+            self.assertEqual(wu["usd"], 0.012)
+        finally:
+            advisors.chat_model = old_cm
 
     def test_edit_task_rebuilds_only_target_part_with_worker(self):
         os.makedirs(os.path.join(self.dir, "work", "tasks"), exist_ok=True)

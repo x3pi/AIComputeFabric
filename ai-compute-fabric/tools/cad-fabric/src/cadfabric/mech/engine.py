@@ -146,7 +146,9 @@ class Project:
             self.state["usd"] = round(self.state["usd"] + usd, 4); self.save()
             raise
         n = len(self.state["calls"]) + 1; usd = float(usage.get("usd") or 0)
-        self.state["calls"].append({"n": n, "who": who, "stage": stage, "s": round(time.time() - t, 1), "usd": usd, "input": usage.get("input"), "output": usage.get("output")})
+        self.state["calls"].append({"n": n, "who": who, "stage": stage, "s": round(time.time() - t, 1), "usd": usd,
+                                    "input": usage.get("input"), "cache_read": usage.get("cache_read", 0),
+                                    "cache_write": usage.get("cache_write", 0), "output": usage.get("output")})
         self.state["usd"] = round(self.state["usd"] + usd, 4); self.save()
         self.write("work/replies/%03d-%s-%s.md" % (n, who, stage), reply)
         self.log("  [%03d] %s %s: %.0f s%s (total %.2f USD)" % (n, who, stage, time.time() - t, ", %.3f USD" % usd if usd else "", self.state["usd"]))

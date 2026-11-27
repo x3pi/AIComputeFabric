@@ -9,10 +9,12 @@ def worker(cfg, system, user, max_tokens=12000, temperature=0.2, model=None, eff
     eff_s = str(effort if effort is not None else (cfg.get("worker_effort") or "")).strip().lower()
     use_model = str((model if model is not None else (cfg.get("worker_model") or cfg.get("model"))) or "").strip()
     if wid not in ("qwen", "nothink", "think", ""):
-        res = advisors.chat_model(cfg, wid, None, system, user, timeout=900, max_tokens=max_tokens, temperature=temperature,
-                                  submodel=use_model or None, effort=eff_s or None)
-        u = res.get("usage") or {}
-        return res.get("text") or "", {"input": u.get("input", 0), "output": u.get("output", 0), "usd": u.get("usd", 0), "finish": "stop"}
+        txt, u = advisors.chat_model(cfg, wid, None, system, user, timeout=900, max_tokens=max_tokens, temperature=temperature,
+                                     submodel=use_model or None, effort=eff_s or None)
+        u = u or {}
+        return txt or "", {"input": u.get("input", 0), "cache_read": u.get("cache_read", 0),
+                           "cache_write": u.get("cache_write", 0), "output": u.get("output", 0),
+                           "usd": u.get("usd", 0), "finish": "stop"}
     think = (wid == "think" and not eff_s) or eff_s in ("think", "medium", "high", "xhigh", "max")
     body = {"messages": [{"role": "system", "content": system}, {"role": "user", "content": user}], "max_tokens": max_tokens, "temperature": temperature,
             "chat_template_kwargs": {"enable_thinking": think}, "stream": True, "stream_options": {"include_usage": True}}
@@ -56,7 +58,7 @@ def stage_effort(stage, primary_effort="", followup_effort="auto", preset=""):
         return prim
     if fu and fu != "auto":
         return fu
-    if st.startswith("advice"):
+    if st.startswith("advice") or st == "spec":
         return "low"
     if st in ("plan-assembly", "fix") or st.startswith("fix"):
         return "medium"
