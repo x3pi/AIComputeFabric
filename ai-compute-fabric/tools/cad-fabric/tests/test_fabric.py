@@ -621,6 +621,27 @@ class WorkspaceTests(unittest.TestCase):
         self.assertNotIn("web", A.validate({"id": "w", "type": "api", "url": "http://1.2.3.4/v1", "web": True})[0])
 
 
+class LongMessages(Settings):
+    def test_a_long_message_is_taken_whole_and_an_oversized_one_is_refused_with_the_numbers(self):
+        from cadfabric import web
+        got = []; sess = self.srv.sess; real = sess.send; sess.send = lambda text, *a, **k: got.append(text) or True
+        self.addCleanup(setattr, sess, "send", real)
+        long = ("giá đỡ động cơ — bốn lỗ M3 ✓ " * 3000)[:web.MAX_TEXT - 1] + "Z"                       # accented text: far more bytes than characters
+        s, d = self.req("POST", "/api/send", {"text": long, "planner": "nothink"}); self.assertEqual((s, got), (200, [long]), d)
+        self.assertEqual(self.req("POST", "/api/docs_check", {"text": long})[0], 200)
+        s, d = self.req("POST", "/api/send", {"text": long + "!", "planner": "nothink"}); self.assertEqual((s, len(got)), (400, 1))
+        self.assertIn(str(web.MAX_TEXT + 1), d["error"]); self.assertIn(str(web.MAX_TEXT), d["error"])
+        self.assertEqual(self.req("POST", "/api/settings", {"url": "x" * 50_000})[0], 413)           # other requests keep the small limit
+
+    def test_the_page_agrees_with_the_server_and_never_cuts_the_box(self):
+        from cadfabric import web
+        with open(web.PAGE, encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("const MAXT=%d," % web.MAX_TEXT, page)
+        box = page[page.index('<textarea id="text"'):]; self.assertNotIn("maxlength", box[:box.index(">")])
+        self.assertIn("if(text.length>MAXT){toast(tooLong(text.length))", page)
+
+
 class WorkspaceWeb(Settings):
     def test_folder_setting_files_endpoint_and_attachments(self):
         sess = self.srv.sess; root = os.path.join(self.dir, "proj"); os.makedirs(root); open(os.path.join(root, "a.txt"), "w").write("DIAMETER 42"); open(os.path.join(root, ".env"), "w").write("S")

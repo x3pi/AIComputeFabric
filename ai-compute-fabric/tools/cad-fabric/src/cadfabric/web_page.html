@@ -78,7 +78,7 @@ textarea{border:0;outline:0;background:transparent;resize:none;width:100%;max-he
 .mpop-ft{padding:7px 9px;border-top:1px solid var(--line);background:var(--bg);display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:none}
 .mpop-ft .mft-l{font-size:11px;color:var(--mute);flex:none}.meffs{display:flex;gap:4px;flex-wrap:wrap}
 .meff{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:2px 8px;font-size:11.5px;cursor:pointer}.meff:hover{border-color:var(--mute)}.meff.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
-.hint{max-width:780px;margin:5px auto 0;color:var(--mute);font-size:12.5px;text-align:center}
+.hint{max-width:780px;margin:5px auto 0;color:var(--mute);font-size:12.5px;text-align:center}#count.over{color:#d9534f;font-weight:600}#count[hidden]{display:none}
 aside{inline-size:var(--side-w,360px);min-inline-size:280px;max-inline-size:78%;flex:none;background:var(--panel);overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column}
 aside h3{margin:0;padding:11px 14px;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--mute);border-bottom:1px solid var(--line)}
 #vsplit{inline-size:6px;flex:none;cursor:col-resize;touch-action:none;user-select:none;-webkit-user-select:none;background:transparent;border-inline-start:1px solid var(--line);display:flex;align-items:center;justify-content:center;padding:0;transition:background .15s}
@@ -183,11 +183,12 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
    <div id="vbody"><img id="vimg" hidden alt=""><video id="vvid" controls width="960" height="720" hidden></video><iframe id="vpdf" title="Xem tài liệu PDF" hidden></iframe><div id="v3d" hidden></div><div id="v3ctrl" class="panim v3ctrl" hidden><button type="button" class="btn small" id="vplay" aria-label="Phát hoặc tạm dừng chuyển động" title="Phát / Tạm dừng chuyển động">⏸</button><label for="vrange" class="vh">Tiến độ chuyển động</label><input type="range" id="vrange" class="cfrange" min="0" max="1000" step="1" value="0" aria-valuetext="0%"><span class="small mute panim-p" id="vpct">0%</span><button type="button" class="btn small" id="vrst" aria-label="Đặt lại góc nhìn 3D" title="Đặt lại góc nhìn 3D">⟲</button><span id="vexpw" style="display:inline-flex;align-items:center;gap:5px;margin-left:6px"><label for="vexp" class="small mute">💥 Tách lớp</label><input type="range" id="vexp" class="cfrange" style="width:92px" min="0" max="1000" step="1" value="0" aria-valuetext="0%"><span class="small mute panim-p" id="vexpp">0%</span></span></div><div id="vmd" class="md" hidden></div><div id="vcode" hidden></div><pre id="vtext"></pre></div></div>
   <div class="composer">
    <div class="box">
-    <textarea id="text" rows="1" maxlength="8000" placeholder="Nhắn tin như Claude/Codex (hỏi đáp, đọc PDF, viết code, dùng Skill) hoặc mô tả chi tiết CAD cơ khí / 3D cần dựng…"></textarea>
+    <textarea id="text" rows="1" placeholder="Nhắn tin như Claude/Codex (hỏi đáp, đọc PDF, viết code, dùng Skill) hoặc mô tả chi tiết CAD cơ khí / 3D cần dựng…"></textarea>
     <div class="chipsrow" id="attached" hidden></div>
     <div class="tools"><button class="btn small" id="attbtn" title="Đính kèm tệp trong thư mục làm việc để Qwen và cố vấn đọc" hidden>📎 Tệp</button><select id="planner" hidden></select><select id="worker" hidden></select><button type="button" class="mpill" id="p_trig" popovertarget="mpop_p" hidden><span class="mrole">Cố vấn</span><b id="p_lbl">—</b><span class="mchev" aria-hidden="true">▾</span></button><div id="mpop_p" class="mpop" popover="auto"></div><button type="button" class="mpill" id="w_trig" popovertarget="mpop_w" hidden><span class="mrole">Thực thi</span><b id="w_lbl">—</b><span class="mchev" aria-hidden="true">▾</span></button><div id="mpop_w" class="mpop" popover="auto"></div><button type="button" class="mpill" id="modebtn" title="Chế độ thiết kế &amp; phân bổ vai trò AI trong Cài đặt"><span class="mrole" id="mode_lbl">Cảnh 3D</span><b id="role_sum">—</b></button><label for="print_mode" class="vh">Chế độ in 3D</label><select id="print_mode" name="print_mode" title="Kiểm tra khả năng in 3D &amp; xuất bàn in .3mf (tự bật khi đề cập tới in 3D hoặc chọn máy in)"><option value="auto">🖨 In 3D: Tự động</option><option value="bambu_a1">🖨 Bambu A1 (4 màu)</option><option value="bambu_a1_mini">🖨 Bambu A1 Mini</option><option value="fdm_04">🖨 FDM 0.4 mm</option><option value="fdm_06">🖨 FDM 0.6 mm</option><option value="sla">🖨 SLA (Resin)</option><option value="off">🖨 Tắt kiểm in</option></select><label class="autoc" title="Khi lượt làm việc dừng vì hết bước hoặc bị kẹt, tự gửi 'Tiếp tục' (tối đa 5 lần liên tiếp, bấm Dừng để ngừng)"><input type="checkbox" id="autocont"> Tự động tiếp tục</label><span class="sp"></span>
      <button class="btn primary" id="send">Gửi</button><button class="btn" id="stop" hidden>Dừng</button></div>
    </div>
+   <div class="hint" id="count" role="status" hidden></div>
    <div class="hint" id="hint">Enter để gửi · Shift+Enter xuống dòng · Ctrl+V dán ảnh chụp màn hình · /new chi tiết mới · /stop dừng</div>
   </div>
  </div>
@@ -878,6 +879,7 @@ async function submit1(){let text=$("text").value.trim();if(!text&&imgs.length&&
  if(text==="/open"){$("text").value="";grow();return openViewer()}
  if(text.toLowerCase()==="/skills"){$("text").value="";grow();return showTab("skills")}
  if(text.toLowerCase()==="/happy"){$("text").value="";grow();return happy()}
+ if(text.length>MAXT){toast(tooLong(text.length));forceDocs="";return}
  if(reading.length){toast("Đang đọc tệp, đợi một chút rồi gửi");forceDocs="";return}
  if(busy)return;const planner=$("planner").value,worker=$("worker").value||"qwen",dMode=($("s_mode")&&$("s_mode").value==="mech"?"mech":"scene");
  const dsel=forceDocs||"auto";forceDocs="";
@@ -922,7 +924,10 @@ async function submitDocs(text,dflag,useAdvisor,planner,found){
    if(!confirm("GỬI TÀI LIỆU RA NGOÀI\n\nNội dung "+total+" tài liệu sẽ được gửi cho dịch vụ bên ngoài ("+planner+"):\n- "+names.join("\n- ")+(total>names.length?"\n- … và "+(total-names.length)+" tệp khác":"")+"\n\nBấm Huỷ để giữ tài liệu ở Qwen nội bộ."))return;
    body.confirm_docs_external=true}}
  const r=await api("/api/send",body);if(r.ok){userStopped=false;$("text").value="";grow();imgs=[];drawAtt()}else put(el("div","err","Không gửi được: "+(r.d.error||r.status)));poll()}
-function grow(){const t=$("text");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,200)+"px"}
+// no maxlength on the box: a browser cuts a long paste there without saying so. The text stays whole; the count warns and sending is refused instead.
+const MAXT=60000,num=n=>n.toLocaleString("vi-VN"),tooLong=n=>"Tin nhắn dài "+num(n)+" ký tự, tối đa "+num(MAXT)+": rút ngắn, hoặc lưu thành tệp rồi kéo vào khung chat";
+function grow(){const t=$("text");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,200)+"px";
+ const n=t.value.length,c=$("count");c.hidden=n<MAXT*.8;c.classList.toggle("over",n>MAXT);c.textContent=c.hidden?"":n>MAXT?"✗ "+tooLong(n):num(n)+" / "+num(MAXT)+" ký tự"}
 $("text").oninput=grow;$("text").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&!e.repeat){e.preventDefault();submit()}};
 $("send").onclick=submit;$("stop").onclick=()=>{userStopped=true;api("/api/stop",{})};try{$("autocont").checked=localStorage.getItem("cf_autocont")==="1";const pm=localStorage.getItem("cf_print_mode");if(pm&&$("print_mode")&&$("print_mode").querySelector('option[value="'+pm+'"]'))$("print_mode").value=pm}catch(e){}$("autocont").onchange=()=>{try{localStorage.setItem("cf_autocont",$("autocont").checked?"1":"0")}catch(e){}autoN=0};if($("print_mode"))$("print_mode").onchange=()=>{try{localStorage.setItem("cf_print_mode",$("print_mode").value)}catch(e){}};$("newbtn").onclick=newPart;
 $("partbtn").onclick=()=>{if(innerWidth<=900){$("side").classList.toggle("open")}else{const ly=document.querySelector(".layout");if(ly)ly.classList.toggle("noside")}};
@@ -1550,9 +1555,20 @@ async function setProject(p){const r=await api("/api/project",{path:p});if(!r.ok
 $("sfpath").oncontextmenu=e=>{if(WS)fileMenu(e,sfdir,null,true)};$("projbtn").oncontextmenu=e=>{if(WS)showCtx(e,[{label:"Hiện thư mục dự án",fn:()=>post("/api/reveal","","Đã mở thư mục dự án")},{label:"Sao chép đường dẫn dự án",fn:()=>copyText(WS)},{label:"Đổi dự án…",fn:()=>$("projbtn").click()}])};$("projbtn").onclick=()=>{drawProj();$("pdlg").showModal()};$("pclose").onclick=()=>$("pdlg").close();$("pnone").onclick=()=>setProject("");
 $("popen").onclick=()=>chooseFolder(WS,setProject);
 let dragN=0;const isFiles=e=>e.dataTransfer&&[...(e.dataTransfer.types||[])].includes("Files");
-addEventListener("dragenter",e=>{if(isFiles(e)){dragN++;$("dropov").hidden=false}});addEventListener("dragleave",e=>{if(isFiles(e)&&--dragN<=0){dragN=0;$("dropov").hidden=true}});
-addEventListener("dragover",e=>{if(isFiles(e))e.preventDefault()});
-addEventListener("drop",e=>{if(!isFiles(e))return;e.preventDefault();dragN=0;$("dropov").hidden=true;addFiles([...e.dataTransfer.files])});
+// The Linux app window (WebKitGTK) offers only addresses for a file drag, and its own default would open the file in place of the app:
+// such drags are accepted too, and the files are collected from the app, which saw them arrive in its window.
+let ownDrag=false;addEventListener("dragstart",()=>{ownDrag=true},true);addEventListener("dragend",()=>{ownDrag=false},true);
+const isPaths=e=>!ownDrag&&!isFiles(e)&&!!e.dataTransfer&&[...(e.dataTransfer.types||[])].includes("text/uri-list");
+const takes=e=>isFiles(e)||isPaths(e);
+addEventListener("dragenter",e=>{if(takes(e)){e.preventDefault();dragN++;$("dropov").hidden=false}});addEventListener("dragleave",e=>{if(takes(e)&&--dragN<=0){dragN=0;$("dropov").hidden=true}});
+addEventListener("dragover",e=>{if(takes(e))e.preventDefault()});
+addEventListener("drop",e=>{if(!takes(e))return;e.preventDefault();dragN=0;$("dropov").hidden=true;
+ if(isFiles(e))addFiles([...e.dataTransfer.files]);else takeDrop(e.dataTransfer.getData("text/plain"))});
+async function takeDrop(text){const r=await api("/api/take_drop",{}),d=r.ok?r.d:{},got=[],sk=d.skipped||[],fs=d.files||[];
+ sk.forEach(x=>put(el("div","err",x.name+": "+x.why)));
+ for(const f of fs){try{const res=await fetch("/api/dropped?id="+encodeURIComponent(f.id));if(!res.ok)throw 0;got.push(new File([await res.blob()],f.name,{type:f.type}))}catch(x){put(el("div","err",f.name+": không đọc được"))}}
+ if(got.length)return addFiles(got);
+ if(!fs.length&&!sk.length&&text){const t=$("text");t.setRangeText(text,t.selectionStart,t.selectionEnd,"end");grow();t.focus()}}      // not a file: a dragged address or text
 const MAX_DROP=80000000,MAX_DROP_CHARS=900000;let reading=[];
 async function addFiles(files){if(!local){put(el("div","err","Chỉ kéo thả được tệp khi dùng app trên chính máy này."));return}
  for(const f of files){const bad=m=>put(el("div","err",f.name+": "+m));

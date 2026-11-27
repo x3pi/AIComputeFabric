@@ -6,7 +6,7 @@
   cadfabric app             the desktop app: starts the web chat on a free local port and opens your browser (reuses a running one)
   cadfabric serve           web chat on http://127.0.0.1:8765 (prints a one-time access URL); --open also opens the browser"""
 import sys, argparse, json, os, time
-from . import __version__, advisors, config, userpath
+from . import __version__, advisors, config, dropbridge, userpath
 
 
 def cmd_init(a):
@@ -199,7 +199,22 @@ def _wait_quit(srv):
     srv.shutdown(); srv.sess.close()
 
 
-def _desktop_window(url, srv, title="CadFabric"):
+def _drop_reporter(port, token, key):
+    """For a window of an app that already runs in another process: tell that app what is being dragged over this window."""
+    import json, threading, urllib.request
+    from . import web
+
+    def post(uris):
+        rq = urllib.request.Request("http://127.0.0.1:%d/api/native_drop" % port, data=json.dumps({"uris": uris}).encode(),
+                                    headers={"Cookie": web.cookie_name(port) + "=" + token, "X-Requested-With": "cadfabric", "X-CadFabric-Native": key, "Content-Type": "application/json"})
+        try:
+            urllib.request.urlopen(rq, timeout=5).read()
+        except OSError:
+            pass
+    return lambda uris: threading.Thread(target=post, args=(uris,), daemon=True).start()
+
+
+def _desktop_window(url, srv, title="CadFabric", report_drop=None):
     """Show the app in its own window (pywebview). Blocks until the window is closed. -> True if a window was shown, False if it is not available
     (pywebview or the system web view missing): the caller then uses the browser. Folder picking goes through a local endpoint (the page CSP forbids pywebview's js_api, which needs eval)."""
     import threading
@@ -214,6 +229,7 @@ def _desktop_window(url, srv, title="CadFabric"):
         except Exception:                                  # noqa: BLE001 - older pywebview without settings
             pass
         win = webview.create_window(title, url, width=1280, height=860, min_size=(900, 600))
+        dropbridge.watch(win, srv.sess.drops.noted if srv is not None else report_drop or (lambda uris: None))
         def pick():
             try:
                 r = win.create_file_dialog(webview.FOLDER_DIALOG)
@@ -279,7 +295,8 @@ def cmd_app(a):
                 urllib.request.urlopen(rq2, timeout=60).read()
             except OSError:
                 pass
-        if not a.no_browser and not getattr(a, "browser", False) and _desktop_window(old, None, title):
+        report = _drop_reporter(st["port"], st["token"], st.get("native_key") or "")
+        if not a.no_browser and not getattr(a, "browser", False) and _desktop_window(old, None, title, report):
             return 0                                         # a window for the running app (closing it leaves the app running)
         webbrowser.open(old)
         print("already running on port %d" % st["port"]); return 0
@@ -296,7 +313,7 @@ def cmd_app(a):
         print("no free port near %d" % a.port); return 2
     url = "http://127.0.0.1:%d/?t=%s%s" % (srv.port, srv.token, vq)
     with open(state, "w", encoding="utf-8") as f:
-        json.dump({"port": srv.port, "token": srv.token, "pid": os.getpid(), "project": project}, f)
+        json.dump({"port": srv.port, "token": srv.token, "pid": os.getpid(), "project": project, "native_key": srv.sess.native_key}, f)
     if getattr(a, "session", None):
         srv.sess.load_history(a.session)
     print("cadfabric app: " + url, flush=True)

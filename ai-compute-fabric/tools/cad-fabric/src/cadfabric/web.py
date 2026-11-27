@@ -3,6 +3,7 @@ Security: binds 127.0.0.1 unless told otherwise; every request needs the access 
 the Host header must be one we serve (blocks DNS rebinding); Origin, when present, must match; request bodies are capped."""
 import hmac, http.server, json, os, re, secrets, shutil, socket, socketserver, subprocess, sys, tempfile, threading, time, urllib.parse
 from http import cookies
+from . import dropbridge
 from . import activity, advisors, config, history as history_mod, llm as llm_mod, viewers, workspace as ws_mod
 from . import cq_backend, docqa, lessons as lessons_mod, skills as skills_mod, ledger as ledger_mod, skillq, scene3d, scene_export
 from .cq_backend import CadQueryBackend
@@ -13,6 +14,8 @@ BLENDER_VIDEO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blende
 BLENDER_GLB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blender", "blender_glb.py")
 SCENE_EXPORT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scene_export.py")
 MAX_BODY = 40_000
+MAX_TEXT = 60_000                   # characters of one chat message (the page shows the same number and never cuts what was typed or pasted)
+MAX_BODY_TEXT = 400_000             # bytes for a request that carries a whole message besides /api/send (worst case 6 bytes per character in JSON)
 MAX_BODY_SEND = 7_000_000                      # /api/send may carry up to 3 pictures (base64)
 _SKIP_BROWSE_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
 
@@ -103,6 +106,8 @@ class Session:
         self.lessons_given = set()              # lesson ids already in this conversation's prompt
         self.autofile = None                    # the STEP file this conversation keeps up to date in the project folder
         self.picker = None                      # set by the desktop window: () -> folder path or ''
+        self.drops = dropbridge.Drops()         # files dragged into the desktop window (Linux)
+        self.native_key = secrets.token_urlsafe(24)    # lets another window process of this app report its drags; never sent to the page
         self.backend = backend or CadQueryBackend()
         self.lock = threading.Lock()
         self.events, self.busy, self.stop, self.history, self.measure, self.last_usage = [], False, False, None, None, None
@@ -1523,6 +1528,9 @@ def make_handler(sess, token, hosts, data_dir):
             cookie = [("Set-Cookie", "%s=%s; HttpOnly; SameSite=Strict; Path=/" % (cookie_name(self.server.server_address[1]), token))] if fresh else []
             if u.path.startswith("/static/"):
                 return self._static(u.path[len("/static/"):])
+            if u.path == "/api/dropped":
+                data = sess.drops.get((q.get("id") or [""])[0]) if sess.local else None
+                return self._send(404, {"error": "no such dropped file"}) if data is None else self._send(200, data, "application/octet-stream")
             if u.path == "/":
                 with open(PAGE, "rb") as f:
                     self._send(200, f.read(), "text/html; charset=utf-8", cookie)
@@ -1998,7 +2006,7 @@ def make_handler(sess, token, hosts, data_dir):
             n = int(self.headers.get("Content-Length") or 0)
             if u.path == "/api/upload_doc":
                 return self._upload_doc(urllib.parse.parse_qs(u.query), n)
-            if n > (MAX_BODY_SEND if u.path == "/api/send" else MAX_BODY):
+            if n > {"/api/send": MAX_BODY_SEND, "/api/docs_check": MAX_BODY_TEXT}.get(u.path, MAX_BODY):
                 return self._send(413, {"error": "request too large"})
             try:
                 body = json.loads(self.rfile.read(n) or b"{}")
@@ -2010,7 +2018,7 @@ def make_handler(sess, token, hosts, data_dir):
                 d_mode = str(body.get("design_mode") or sess.cfg.get("design_mode") or "scene").strip().lower()
                 files = body.get("files") or []
                 has_docs = bool(body.get("n_uploads")) or (isinstance(files, list) and any(docqa.is_document(x) for x in files))
-                q_txt = str(body.get("text", "")).strip()[:8000]
+                q_txt = str(body.get("text", "")).strip()[:MAX_TEXT]
                 has_part = bool(sess.measure is not None or sess.history is not None)
                 kind, _q = docqa.route_research(q_txt, mode, has_docs, has_part=has_part)
                 pic_planner = None
@@ -2042,8 +2050,10 @@ def make_handler(sess, token, hosts, data_dir):
                 d_mode = str(body.get("design_mode") or sess.cfg.get("design_mode") or "scene").strip().lower()
                 if d_mode not in ("scene", "mech"):
                     return self._send(400, {"error": "unknown design_mode"})
-                if not text or len(text) > 8000:
+                if not text:
                     return self._send(400, {"error": "empty or too long"})
+                if len(text) > MAX_TEXT:
+                    return self._send(400, {"error": "Tin nhắn dài %d ký tự, tối đa %d: lưu nội dung thành tệp rồi kéo vào khung chat." % (len(text), MAX_TEXT)})
                 flag = str(body.get("docs") or "auto")
                 if flag not in ("auto", "on", "off", "search", "chat"):
                     return self._send(400, {"error": "unknown docs flag"})
@@ -2099,7 +2109,7 @@ def make_handler(sess, token, hosts, data_dir):
                                planner_model=p_model, planner_effort=p_effort, worker_model=w_model, worker_effort=w_effort,
                                print_mode=str(body.get("print_mode") or "auto").strip().lower(), design_mode=d_mode, docs_flag=flag)
                 self._send(200 if ok else 409, {"ok": True} if ok else {"error": "busy"})
-            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/select_model", "/api/pick_folder", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills", "/api/save_note"):
+            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/select_model", "/api/pick_folder", "/api/take_drop", "/api/native_drop", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills", "/api/save_note"):
                 if not sess.local:
                     return self._send(403, {"error": "settings and quit are only available when the chat is bound to this computer (no --allow-remote)"})
                 if u.path == "/api/save_note":
@@ -2232,6 +2242,14 @@ def make_handler(sess, token, hosts, data_dir):
                     return self._send(200 if x else 400, {"ok": bool(x), "lesson": x, "error": err})
                 if u.path == "/api/project":
                     return self._send(*sess.set_project(body.get("path") if isinstance(body, dict) else ""))
+                if u.path == "/api/take_drop":
+                    return self._send(200, sess.drops.take())
+                if u.path == "/api/native_drop":
+                    if not hmac.compare_digest(str(self.headers.get("X-CadFabric-Native") or "").encode(), sess.native_key.encode()):
+                        return self._send(403, {"error": "only the app window may report a drag"})
+                    uris = body.get("uris") if isinstance(body, dict) else None
+                    sess.drops.noted([x for x in uris if isinstance(x, str)] if isinstance(uris, list) else [])
+                    return self._send(200, {"ok": True})
                 if u.path == "/api/pick_folder":
                     if not sess.picker:
                         return self._send(404, {"error": "no native folder dialog in this mode"})
