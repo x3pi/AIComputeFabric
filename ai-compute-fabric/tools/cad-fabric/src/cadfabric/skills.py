@@ -378,7 +378,7 @@ def read_pack_map(data_dir, project, slug):
         return None
 
 
-def import_folder(data_dir, project, src, source, scope=None, pack="", stage="", allow_fallback_desc=False, disambiguate=False):
+def import_folder(data_dir, project, src, source, scope=None, pack="", stage="", allow_fallback_desc=False, disambiguate=False, fallback_name=""):
     """Copy one skill folder into the store as pending. -> (meta, error)."""
     sk_file = _skill_md_path(src)
     if not sk_file:
@@ -388,7 +388,7 @@ def import_folder(data_dir, project, src, source, scope=None, pack="", stage="",
             meta, body = parse_frontmatter(f.read())
     except OSError:
         return None, "no SKILL.md"
-    raw_name = str(meta.get("name") or os.path.basename(os.path.normpath(src))).strip().lower().replace("_", "-").replace(" ", "-")
+    raw_name = str(meta.get("name") or fallback_name or os.path.basename(os.path.normpath(src))).strip().lower().replace("_", "-").replace(" ", "-")
     name = raw_name if NAME.match(raw_name) else _slug_name(raw_name)
     if not NAME.match(name):
         return None, "skill name is not valid: %r" % raw_name[:40]
@@ -588,20 +588,22 @@ def install_zip_bytes(data_dir, project, data, source, scope=None, auto_approve=
             _safe_extract(data, tmp)
         except (zipfile.BadZipFile, ValueError) as e:
             return None, "not a usable archive: %s" % str(e)[:100]
+        has_root_skill = bool(_skill_md_path(tmp))
         tops = [x for x in os.listdir(tmp) if os.path.isdir(os.path.join(tmp, x)) and x != "__MACOSX"]
-        root = os.path.join(tmp, tops[0]) if len(tops) == 1 else tmp
+        root = tmp if has_root_skill else (os.path.join(tmp, tops[0]) if len(tops) == 1 else tmp)
         found = find_skills(root)
         if not found:
             return None, "no SKILL.md found in zip"
         _rname, rtext = _find_pack_readme(root)
-        raw_pack = (tops[0] if len(tops) == 1 else default_pack) or default_pack
+        raw_pack = (default_pack if has_root_skill else (tops[0] if len(tops) == 1 else default_pack)) or default_pack
         pack_name = raw_pack if (len(found) > 1 or bool(rtext) or any(_infer_stage(root, d) for d in found)) else ""
         prev_map = _remove_source_skills(data_dir, source) if refresh_same_source else {}
         added, auto_approved, pending, skipped, stages = [], [], [], [], []
         for d in found:
             st = _infer_stage(root, d)
+            fb_name = default_pack if os.path.realpath(d) == os.path.realpath(tmp) else ""
             m, e = import_folder(data_dir, project, d, source, scope, pack=pack_name, stage=st,
-                                 allow_fallback_desc=True, disambiguate=True)
+                                 allow_fallback_desc=True, disambiguate=True, fallback_name=fb_name)
             if not m:
                 skipped.append((os.path.basename(d), e))
                 continue

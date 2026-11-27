@@ -515,6 +515,14 @@ class Api(Folder):
         self.assertEqual((s_up, d_up["skill_installed"]), (200, True))
         self.assertEqual(d_up["auto_approved"], ["cam-profile"])
 
+        # 5) Flat-root SKILL.md alongside a single references/ subfolder in .zip falls back cleanly to zip filename stem
+        s_fl, d_fl = self.upload("ren-he-met.zip", mk_zip({
+            "SKILL.md": "# Quy chuẩn ren hệ mét\nLuôn vát mép lỗ ren 0.5x45 độ trước khi taro.",
+            "references/iso.md": "M6 pitch 1.0",
+        }))
+        self.assertEqual((s_fl, d_fl["skill_installed"]), (200, True))
+        self.assertEqual(d_fl["auto_approved"], ["ren-he-met"])
+
     def test_multistage_25_skill_pack_zip_and_unpacked_folder_with_readme_map(self):
         import io
         from cadfabric import docqa, skills as sk_mod
