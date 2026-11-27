@@ -20,7 +20,7 @@ header .sp{flex:1}.mute{color:var(--mute)}.small{font-size:13px}
 .layout{flex:1;display:flex;min-height:0}
 .layout.noside #side,.layout.noside #vsplit{display:none}
 .chat{flex:1;display:flex;flex-direction:column;min-width:0}
-#log{flex:1;overflow:auto;padding:22px 16px 8px}
+.chat.dropin{outline:2px dashed #d97757;outline-offset:-6px}#log{flex:1;overflow:auto;padding:22px 16px 8px}
 .col{max-width:780px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
 .hero{text-align:center;margin:9vh auto 0;max-width:620px}.hero h2{font-size:26px;margin:0 0 6px}.hero p{margin:0 0 16px;color:var(--mute)}
 .chips{display:flex;flex-direction:column;gap:8px;align-items:stretch;text-align:left}
@@ -1392,6 +1392,8 @@ async function sfOpen(rel){const L=$("sflist");L.replaceChildren();
   r.oncontextmenu=ev=>fileMenu(ev,full,e.kind,e.dir);
   if(e.dir){r.textContent="📁 "+e.name;r.onclick=()=>sfOpen(full)}
   else{r.textContent=({text:"📄 ",pdf:"📕 ",zip:"📦 ",image:"🖼 ",video:"🎬 ",step:"🧊 ",stl:"🧊 ",glb:"🧊 ",blend:"🧊 "}[e.kind]||"· ")+e.name+"  ("+e.size+" B)";if(e.kind)r.onclick=()=>sfView(full,e.kind);else r.classList.add("dim")}
+  if(!e.dir){r.draggable=true;r.title="Kéo vào khung chat để đính kèm · chuột phải: thêm lựa chọn";
+   r.ondragstart=ev=>{dragRel={rel:full,kind:e.kind};ev.dataTransfer.effectAllowed="copy";ev.dataTransfer.setData("text/plain",full)};r.ondragend=endRowDrag}
   L.appendChild(r)}
  if(!d.entries.length)L.appendChild(el("div","mute small","(thư mục trống)"));if(d.truncated)L.appendChild(el("div","mute small","(chỉ hiện 400 mục đầu)"))}
 let tabs=[],curTab="chat";
@@ -1498,6 +1500,19 @@ async function renderTab(t){const id=t.rel,live=()=>curTab===id&&t.mode!==undefi
 function sfView(rel,kind){if(!tabs.some(t=>t.rel===rel))tabs.push({rel,kind});activate(rel)}
 function closeAllTabs(){dispose3d();tabs=[];curTab="chat";activate("chat")}
 $("vatt").onclick=()=>{const f=curTab;if(f==="chat"||att.includes(f))return;if(att.length+ups.length>=8){alert("Tối đa 8 tệp đính kèm");return}att.push(f);drawAtt();$("vatt").textContent="Đã đính kèm"};
+// ---- a file of the project into the chat: right-click, or drag its row from the Files tab onto the chat ----
+let dragRel=null;
+const attachable=(rel,kind)=>kind==="text"||kind==="pdf"||kind==="step"||/\.(docx|svg)$/i.test(rel);
+function attachRel(rel){if(att.includes(rel)){toast("Đã đính kèm rồi: "+rel);return}if(att.length+ups.length>=8){toast("Tối đa 8 tệp đính kèm");return}att.push(rel);drawAtt();toast("Đã đính kèm "+rel)}
+async function installZip(rel){const r=await api("/api/skills",{op:"install_zip_project",path:rel});toast(r.ok&&r.d.added&&r.d.added.length?"✓ Đã nạp "+fmtSk(r.d.added):("✗ "+(r.d.error||"không có SKILL.md")));if(r.ok)loadSkills()}
+async function dropRow(rel,kind){
+ if(/\.(png|jpe?g|gif|webp)$/i.test(rel)){try{const res=await fetch("/api/raw?path="+encodeURIComponent(rel));if(!res.ok)throw 0;const b=await res.blob();await addFiles([new File([b],rel.split("/").pop(),{type:b.type})])}catch(x){toast("Không đọc được ảnh "+rel)}}
+ else if(attachable(rel,kind))attachRel(rel);else if(kind==="zip")installZip(rel);else toast("Loại tệp này không đính kèm vào chat được: "+rel)}
+const chatBox=document.querySelector(".chat");
+function endRowDrag(){dragRel=null;chatBox.classList.remove("dropin")}
+chatBox.addEventListener("dragover",e=>{if(!dragRel)return;e.preventDefault();e.dataTransfer.dropEffect="copy";chatBox.classList.add("dropin")});
+chatBox.addEventListener("dragleave",e=>{if(!chatBox.contains(e.relatedTarget))chatBox.classList.remove("dropin")});
+chatBox.addEventListener("drop",e=>{if(!dragRel)return;e.preventDefault();const f=dragRel;endRowDrag();dropRow(f.rel,f.kind)});      // preventDefault: the path is not typed into the box
 // ---- right-click menu ----
 function hideCtx(){$("ctx").hidden=true}
 function showCtx(e,items){e.preventDefault();const c=$("ctx");c.replaceChildren();for(const it of items){if(it==="-"){c.appendChild(document.createElement("hr"));continue}const r=el("div",it.off?"off":"",it.label);r.onclick=()=>{hideCtx();it.fn()};c.appendChild(r)}
@@ -1510,8 +1525,8 @@ const copyText=async t=>{try{await navigator.clipboard.writeText(t);toast("Đã 
 function fileMenu(e,rel,kind,isDir){const items=[];
  if(isDir){items.push({label:"Mở thư mục",fn:()=>{showTab("files");sfOpen(rel)}})}
  else{if(kind)items.push({label:"Mở trong tab mới",fn:()=>sfView(rel,kind)});
-  if(kind==="text"||kind==="pdf"||kind==="step")items.push({label:att.includes(rel)?"Đã đính kèm vào chat":"Đính kèm vào chat",off:att.includes(rel),fn:()=>{if(att.length+ups.length>=8){toast("Tối đa 8 tệp đính kèm");return}att.push(rel);drawAtt();toast("Đã đính kèm "+rel)}});
-  if(kind==="zip")items.push({label:"Nạp & kích hoạt Skill từ .zip này",fn:async()=>{const r=await api("/api/skills",{op:"install_zip_project",path:rel});toast(r.ok&&r.d.added&&r.d.added.length?"✓ Đã nạp "+fmtSk(r.d.added):("✗ "+(r.d.error||"không có SKILL.md")));if(r.ok)loadSkills()}});
+  if(attachable(rel,kind))items.push({label:att.includes(rel)?"Đã đính kèm vào chat":"Đính kèm vào chat",off:att.includes(rel),fn:()=>attachRel(rel)});
+  if(kind==="zip")items.push({label:"Nạp & kích hoạt Skill từ .zip này",fn:()=>installZip(rel)});
   if(kind==="step")items.push({label:"Mở trong chương trình CAD",fn:()=>post("/api/open_cad",rel)});
   if(/\.(step|stp|stl|obj|blend)$/i.test(rel))items.push({label:"Mở bằng Blender",fn:()=>post("/api/open_blender",rel)});
   items.push({label:"Mở bằng chương trình mặc định",fn:()=>post("/api/open_file",rel)})}

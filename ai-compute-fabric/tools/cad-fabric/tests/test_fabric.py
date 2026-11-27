@@ -633,6 +633,14 @@ class LongMessages(Settings):
         self.assertIn(str(web.MAX_TEXT + 1), d["error"]); self.assertIn(str(web.MAX_TEXT), d["error"])
         self.assertEqual(self.req("POST", "/api/settings", {"url": "x" * 50_000})[0], 413)           # other requests keep the small limit
 
+    def test_a_row_of_the_files_tab_can_be_dragged_onto_the_chat(self):
+        from cadfabric import web
+        with open(web.PAGE, encoding="utf-8") as f:
+            page = f.read()
+        rows = page[page.index("async function sfOpen(rel)"):page.index("let tabs=[]")]
+        self.assertIn("r.draggable=true", rows); self.assertIn("dragRel={rel:full,kind:e.kind}", rows)
+        self.assertIn('chatBox.addEventListener("drop",e=>{if(!dragRel)return;e.preventDefault();', page)
+
     def test_the_page_agrees_with_the_server_and_never_cuts_the_box(self):
         from cadfabric import web
         with open(web.PAGE, encoding="utf-8") as f:
