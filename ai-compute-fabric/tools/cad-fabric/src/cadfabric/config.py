@@ -7,6 +7,8 @@ Environment overrides: CADFABRIC_URL, CADFABRIC_MODEL, CADFABRIC_KEY (the key it
 import json, os, sys
 
 DEFAULTS = {"url": "http://127.0.0.1:18080/v1/chat/completions", "model": "", "key_file": None, "planner": "nothink", "worker": "qwen",
+            "design_mode": "scene", "planner_model": "", "planner_effort": "", "followup_effort": "auto",
+            "worker_model": "", "worker_effort": "", "mech_budget_usd": 10.0,
             "relay": {"host": "", "workdir": "", "codex": "codex"}, "codex_bin": None, "data_dir": None, "advisors": [], "viewer": {"kind": "auto", "command": ""}, "workspace": "", "recent": [], "lessons_auto": True}
 PLANNERS = ("off", "nothink", "think", "codex", "codex-relay")
 
@@ -121,6 +123,30 @@ def validate_settings(s):
     if worker not in known_workers:
         return None, "unknown worker"
     out["worker"] = worker
+    dm = str(s.get("design_mode") or "scene").strip().lower()
+    if dm not in ("scene", "mech"):
+        return None, "unknown design_mode"
+    out["design_mode"] = dm
+    eff_choices = ("", "auto", "low", "medium", "high", "xhigh", "max", "think", "nothink")
+    for k in ("planner_model", "worker_model"):
+        out[k] = str(s.get(k) or "").strip()
+    pe = str(s.get("planner_effort") or "").strip().lower()
+    if pe not in eff_choices or pe == "auto":
+        return None, "invalid planner_effort"
+    out["planner_effort"] = pe
+    we = str(s.get("worker_effort") or "").strip().lower()
+    if we not in eff_choices or we == "auto":
+        return None, "invalid worker_effort"
+    out["worker_effort"] = we
+    fe = str(s.get("followup_effort") or "auto").strip().lower()
+    if fe not in eff_choices:
+        return None, "invalid followup_effort"
+    out["followup_effort"] = fe or "auto"
+    try:
+        mb = float(s.get("mech_budget_usd") if s.get("mech_budget_usd") not in (None, "") else 10.0)
+    except (TypeError, ValueError):
+        return None, "invalid mech_budget_usd"
+    out["mech_budget_usd"] = max(0.5, min(200.0, round(mb, 2)))
     rel = s.get("relay") or {}
     host, workdir, codex = str(rel.get("host", "")).strip(), str(rel.get("workdir", "")).strip(), str(rel.get("codex", "") or "codex").strip()
     if host and (not _HOST.match(host) or host.startswith("-")):

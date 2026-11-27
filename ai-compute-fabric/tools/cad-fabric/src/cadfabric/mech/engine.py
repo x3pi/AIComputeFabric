@@ -1,7 +1,7 @@
 """The pipeline:  plan (advisor) -> approve (user) -> per task: local model -> check -> advice -> local model -> advisor writes it -> assembly -> check -> advisor fixes.
 
 Project folder:  spec.md, [hw.py], [check.py]  |  plan.py, plan.md  |  work/ (state, accepted task code, every model reply)  |  out/ (STEP, parts, report)."""
-import ast, hashlib, json, os, re, time
+import ast, hashlib, inspect, json, os, re, subprocess, tempfile, time
 from . import prompts
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -11,6 +11,34 @@ DEFAULTS = {"worker_tries": 3, "worker_tries_after_advice": 2, "strong_tries": 2
 def code_block(reply):
     found = re.findall(r"```(?:python|py)?[ \t]*\n(.*?)```", reply or "", re.S)
     return max(found, key=len) if found else None
+
+
+def salvage_code(reply):
+    """Extract a complete ```python block, or salvage complete top-level statements from a cut-off block -> (code_or_None, was_cut)."""
+    full = code_block(reply)
+    if full is not None:
+        return full, False
+    m = re.search(r"```(?:python|py)?[ \t]*\n(.+)", reply or "", re.S)
+    if not m:
+        return None, False
+    lines = m.group(1).splitlines()
+    for end in range(len(lines), 0, -1):
+        try:
+            tree = ast.parse("\n".join(lines[:end]))
+        except SyntaxError:
+            continue
+        if not tree.body:
+            return None, True
+        next_line = lines[end] if end < len(lines) else ""
+        # Keep the last parsed statement only when a new unindented top-level statement after it was what failed to parse;
+        # otherwise the cut happened inside that last statement, so drop it and stop at the previous complete one.
+        new_top = bool(end < len(lines) and next_line and not next_line[0].isspace()
+                       and not next_line.lstrip().startswith((")", "]", "}", "else:", "elif ", "except", "finally:")))
+        keep = tree.body[-1] if new_top else (tree.body[-2] if len(tree.body) >= 2 else None)
+        if keep is not None:
+            return "\n".join(lines[:keep.end_lineno]).strip(), True
+        return None, True
+    return None, True
 
 
 def without(source, names=(), prefixes=()):
@@ -47,16 +75,28 @@ class Budget(RuntimeError):
 
 
 class Project:
-    def __init__(self, folder, worker, strong, box, log=print, **options):
+    def __init__(self, folder, worker, strong, box, log=print, on_event=None, should_stop=None, **options):
         """worker/strong: f(system, user) -> (text, usage). box: f(tag) -> sandbox with put/run/pull_tar/push_tar/save_folder/close."""
         self.dir = os.path.abspath(folder); self.work = os.path.join(self.dir, "work"); self.out = os.path.join(self.dir, "out")
         os.makedirs(os.path.join(self.work, "tasks"), exist_ok=True)
         self.worker, self.strong, self.box, self.log = worker, strong, box, log
+        self.on_event, self.should_stop = on_event, should_stop
         self.opt = dict(DEFAULTS, **{k: v for k, v in options.items() if v is not None})
         try:
             self.state = json.loads(self.read("work/state.json"))
         except (OSError, ValueError):
             self.state = {"calls": [], "tasks": {}, "usd": 0.0, "assembly": []}
+
+    def _ev(self, kind, **kw):
+        if self.on_event:
+            try:
+                self.on_event(kind, **kw)
+            except Exception:
+                pass
+
+    def _check_stop(self):
+        if self.should_stop and self.should_stop():
+            raise RuntimeError("stopped by user")
 
     # ---------- files
     def path(self, name):
@@ -81,11 +121,23 @@ class Project:
         self.write("work/state.json", json.dumps(self.state, indent=1))
 
     def ask(self, who, stage, system, user):
+        self._check_stop()
         if who == "strong" and self.state["usd"] >= self.opt["budget_usd"]:
             raise Budget("advisor budget of %.2f USD is used up (%.2f spent); raise --budget-usd to continue" % (self.opt["budget_usd"], self.state["usd"]))
+        self._ev("phase", what=("mech-plan" if stage.startswith(("spec", "plan")) else ("mech-worker" if who == "worker" else "mech-strong")), stage=stage)
         t = time.time()
+        fn = self.worker if who == "worker" else self.strong
         try:
-            reply, usage = (self.worker if who == "worker" else self.strong)(system, user)
+            if who == "strong":
+                sig = inspect.signature(fn)
+                pos = [p for p in sig.parameters.values() if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)]
+                has_var = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in sig.parameters.values())
+                if has_var or len(pos) >= 3 or "stage" in sig.parameters:
+                    reply, usage = fn(system, user, stage)
+                else:
+                    reply, usage = fn(system, user)
+            else:
+                reply, usage = fn(system, user)
         except RuntimeError as e:                                            # a failed advisor call may still have cost money: count what is reported
             usd = float(getattr(e, "usd", 0) or 0)
             self.state["calls"].append({"n": len(self.state["calls"]) + 1, "who": who, "stage": stage, "s": round(time.time() - t, 1), "usd": usd, "error": str(e)[:300]})
@@ -146,20 +198,36 @@ class Project:
             box.close()
 
     def draft(self, box, stage, system, user, base, design_only, tries):
-        """Ask for a module (or the part appended to `base`) until it loads -> (whole module, tasks). A correction only sends the definitions that change."""
-        added, error = "", ""
-        for _ in range(tries):
-            ask = user if not added else ("%s\n\nYOUR ANSWER SO FAR:\n```python\n%s\n```\nIt cannot be used:\n%s\nReply with ONE ```python block containing only the corrected definitions; "
-                                          "it is appended, and a later definition replaces an earlier one." % (user, added, error))
-            new = code_block(self.ask("strong", "plan-" + stage, system, ask))
+        """Ask for a module (or the part appended to `base`) until it loads -> (whole module, tasks). Cut-off answers keep complete definitions and continue."""
+        added, error, cut, bad, cont, max_cont = "", "", False, 0, 0, 3
+        while bad < tries:
+            if not added and not error:
+                ask = user
+            elif not added:
+                ask = "%s\n\nPREVIOUS ATTEMPT FAILED:\n%s\nReply with ONE complete ```python block." % (user, error)
+            elif cut:
+                ask = ("%s\n\nYOUR ANSWER SO FAR (was cut off at the output limit):\n```python\n%s\n```\nDo NOT repeat the definitions above. "
+                       "Reply with ONE ```python block containing ONLY the remaining definitions needed to finish (%s); it will be appended." % (user, latest(added), error))
+            else:
+                ask = ("%s\n\nYOUR ANSWER SO FAR:\n```python\n%s\n```\nIt cannot be used:\n%s\nReply with ONE ```python block containing only the corrected or missing definitions; "
+                       "it is appended, and a later definition replaces an earlier one." % (user, latest(added), error))
+            new, is_cut = salvage_code(self.ask("strong", "plan-" + stage, system, ask))
             if not new:
-                error = "no complete ```python block (was the answer cut off?)"
+                error = "answer was cut off before completing definitions — keep helpers compact" if is_cut else "no complete ```python block"
+                cut = False; bad += 1
                 continue
-            added = (added + "\n\n" + new).strip()
+            added = latest((added + "\n\n" + new).strip())
             module = (base + "\n\n" + added).strip() + "\n"
             tasks, error = self.tasks_of(box, module, design_only)
+            if tasks and not is_cut:
+                return module, tasks
+            if is_cut and cont < max_cont:
+                cont += 1; cut = True
+                error = error or "finish any remaining definitions that were cut off"
+                continue
             if tasks:
                 return module, tasks
+            cut = False; bad += 1
         raise RuntimeError("no usable %s after %d tries: %s" % (stage, tries, error[-600:]))
 
     def approve(self):
@@ -194,6 +262,8 @@ class Project:
             output = out[-3000:]
             self.write("work/replies/%03d-%s-result.txt" % (len(self.state["calls"]), name), "exit %d\n%s" % (rc, out))
             self.log("    %s try %d by %s: %s" % (name, tries, step, "ok" if rc == 0 else (out.strip().splitlines() or ["?"])[-1][:160]))
+            self._ev("cell", n=len(self.state["calls"]), ok=(rc == 0), code="# task_%s (try %d, %s)\n%s" % (name, tries, step, code),
+                     output=out[-1500:] if rc == 0 else "", error="" if rc == 0 else (out.strip().splitlines() or ["?"])[-1][:300])
             if rc == 0:
                 self.write("work/tasks/%s.py" % name, code)
                 self.state["tasks"][name] = {"by": step, "tries": tries, "advised": bool(advice), "chars": len(code)}; self.save()
@@ -215,30 +285,27 @@ class Project:
         line = next((x for x in reversed(out.splitlines()) if x.startswith("GRADE ")), None)
         return json.loads(line[6:]) if line else {"error": "the checker failed:\n" + out[-2000:]}
 
-    def run(self):
-        if not os.path.isfile(self.path("plan.py")):
-            raise RuntimeError("no plan yet: cadfabric mech plan")
-        if self.state.get("approved") != self.fingerprint():
-            raise RuntimeError("the plan (or spec / hw) is not approved in its current form: read plan.md, then cadfabric mech approve")
-        plan = self.read("plan.py"); work = self.box("work"); judge = None
+    def _assemble_and_deliver(self, work, plan, tasks, fresh=False):
+        judge = self.box("judge")
         try:
-            tasks, error = self.tasks_of(work, plan)
-            if not tasks:
-                raise RuntimeError(error)
-            for name, instruction in tasks:
-                if self.state["tasks"].get(name, {}).get("by") and os.path.isfile(self.path("work/tasks/%s.py" % name)):
-                    continue
-                self.log("task %s" % name)
-                if not self.build_task(work, plan, name, instruction):
-                    return self.report("task %s did not pass, not even written by the advisor" % name)
-            judge = self.box("judge")
-            check = self.read("check.py", "") or open(os.path.join(HERE, "check_generic.py"), encoding="utf-8").read()
+            check = self.read("check.py", "")
+            if not check:
+                with open(os.path.join(HERE, "check_generic.py"), encoding="utf-8") as f:
+                    check = f.read()
             judge.put("check.py", check); judge.put("hw.py", self.read("hw.py", ""))
             codes = "\n\n".join(self.read("work/tasks/%s.py" % n) for n, _ in tasks)
-            fixes = self.read("work/fixes.py", "")
+            if fresh:
+                self.state["assembly"] = []; self.save()
+                if os.path.isfile(self.path("work/fixes.py")):
+                    os.remove(self.path("work/fixes.py"))
+                fixes = ""
+            else:
+                fixes = self.read("work/fixes.py", "")
             best = None                                               # (score, fixes, grade)
             last_error = ""
             for n in range(len(self.state["assembly"]), self.opt["fix_rounds"] + 1):
+                self._check_stop()
+                self._ev("phase", what="mech-assembly", round=n)
                 g = self.grade(work, judge, self.module(plan, codes + "\n\n" + fixes))
                 score = g.get("passed", -1)
                 self.state["assembly"].append({"round": n, "passed": g.get("passed"), "total": g.get("total"), "error": (g.get("error") or "")[:300]}); self.save()
@@ -265,12 +332,62 @@ class Project:
             final = self.module(plan, codes + "\n\n" + best[1])
             self.finish(work, final)
             return self.report(None, best[2])
+        finally:
+            if judge:
+                judge.close()
+
+    def run(self):
+        if not os.path.isfile(self.path("plan.py")):
+            raise RuntimeError("no plan yet: cadfabric mech plan")
+        if self.state.get("approved") != self.fingerprint():
+            raise RuntimeError("the plan (or spec / hw) is not approved in its current form: read plan.md, then cadfabric mech approve")
+        plan = self.read("plan.py"); work = self.box("work")
+        try:
+            tasks, error = self.tasks_of(work, plan)
+            if not tasks:
+                raise RuntimeError(error)
+            for name, instruction in tasks:
+                if self.state["tasks"].get(name, {}).get("by") and os.path.isfile(self.path("work/tasks/%s.py" % name)):
+                    continue
+                self.log("task %s" % name)
+                if not self.build_task(work, plan, name, instruction):
+                    return self.report("task %s did not pass, not even written by the advisor" % name)
+            return self._assemble_and_deliver(work, plan, tasks, fresh=False)
         except Budget as e:
             return self.report(str(e))
         finally:
             work.close()
-            if judge:
-                judge.close()
+
+    def edit_task(self, name, change_request):
+        """Rebuild one existing task (`@name`) with the local worker and re-assemble/re-deliver."""
+        if not os.path.isfile(self.path("plan.py")):
+            raise RuntimeError("no plan yet: cadfabric mech plan")
+        plan = self.read("plan.py"); work = self.box("work")
+        try:
+            tasks, error = self.tasks_of(work, plan)
+            if not tasks:
+                raise RuntimeError(error)
+            match = next(((n, instr) for n, instr in tasks if n == name), None)
+            if not match:
+                raise RuntimeError("unknown part '%s'; available: %s" % (name, ", ".join(t[0] for t in tasks)))
+            for tn, instr in tasks:
+                if tn != name and not os.path.isfile(self.path("work/tasks/%s.py" % tn)):
+                    self.log("task %s" % tn)
+                    if not self.build_task(work, plan, tn, instr):
+                        return self.report("task %s did not pass, not even written by the advisor" % tn)
+            prev_code = self.read("work/tasks/%s.py" % name, "")
+            edit_instr = match[1] + "\n\nUSER EDIT REQUEST FOR @" + name + ":\n" + change_request.strip()
+            if prev_code:
+                edit_instr += ("\n\nPREVIOUS WORKING IMPLEMENTATION OF task_%s:\n```python\n%s\n```\n"
+                               "Modify ONLY task_%s() to satisfy the edit request while preserving all parameter signatures and mating interfaces from plan.py." % (name, prev_code, name))
+            self.log("edit task %s" % name)
+            if not self.build_task(work, plan, name, edit_instr):
+                return self.report("edited task %s did not pass, not even written by the advisor" % name)
+            return self._assemble_and_deliver(work, plan, tasks, fresh=True)
+        except Budget as e:
+            return self.report(str(e))
+        finally:
+            work.close()
 
     def finish(self, work, module):
         self.write("out/model.py", module + "\n\n" + prompts.ASSEMBLY)
@@ -301,3 +418,59 @@ class Project:
 
 def _failures(grade):
     return "\n".join("- %s: %s" % (r["check"], r["detail"]) for r in grade.get("results", []) if not r["ok"])[:7000]
+
+
+def animate(project_dir, blender_exe, ffmpeg_exe, box_cls, frames=144, log=print):
+    """Build articulated Blender scene (.blend + animated .glb) and render HD MP4 animation from out/stl.tar + out/meta.json."""
+    out_dir = os.path.join(os.path.abspath(project_dir), "out")
+    stl_tar = os.path.join(out_dir, "stl.tar")
+    if not os.path.isfile(stl_tar):
+        raise RuntimeError("missing %s: run `cadfabric mech run` first" % stl_tar)
+    if not blender_exe or not os.path.isfile(blender_exe):
+        raise RuntimeError("Blender not found: install Blender 4.x or configure 'blender' in cadfabric settings")
+    if not ffmpeg_exe:
+        raise RuntimeError("ffmpeg not found: install ffmpeg to encode animation.mp4")
+
+    meta_path = os.path.join(out_dir, "meta.json")
+    if not os.path.isfile(meta_path):
+        model_path = os.path.join(out_dir, "model.py")
+        if not os.path.isfile(model_path):
+            raise RuntimeError("missing out/meta.json and out/model.py")
+        log("extracting meta.json from out/model.py...")
+        box = box_cls("meta")
+        try:
+            with open(model_path, encoding="utf-8") as f:
+                box.put("model.py", f.read())
+            box.put("dump_meta.py", "import json, os, runpy\nns = runpy.run_path('model.py', run_name='candidate')\n"
+                                    "ns['build']()\nos.makedirs('meta_out', exist_ok=True)\n"
+                                    "with open('meta_out/meta.json', 'w') as f:\n"
+                                    "    json.dump(ns.get('META') or {}, f, default=lambda v: list(v))\n")
+            rc, out = box.run(["python", "dump_meta.py"], 600)
+            if rc:
+                raise RuntimeError("cannot extract meta.json from out/model.py:\n" + out[-1200:])
+            box.save_folder("meta_out", out_dir)
+        finally:
+            box.close()
+
+    blend_path = os.path.join(out_dir, "scene.blend")
+    glb_path = os.path.join(out_dir, "scene.glb")
+    mp4_path = os.path.join(out_dir, "animation.mp4")
+    mp4_tmp = mp4_path + ".tmp.mp4"
+    script = os.path.join(HERE, "blender_anim.py")
+
+    with tempfile.TemporaryDirectory(prefix="cf-mech-anim-") as frames_dir:
+        log("rendering %d frames in Blender..." % frames)
+        r = subprocess.run([blender_exe, "-b", "--factory-startup", "--python", script, "--",
+                            stl_tar, meta_path, blend_path, glb_path, frames_dir, str(frames)],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+        if r.returncode != 0 or not os.path.isfile(os.path.join(frames_dir, "frame_000.png")):
+            raise RuntimeError("Blender animation failed (exit %d): %s" % (r.returncode, ((r.stderr or r.stdout or "")[-1000:]).strip()))
+        log("encoding %s..." % mp4_path)
+        r2 = subprocess.run([ffmpeg_exe, "-y", "-loglevel", "error", "-framerate", "24",
+                             "-i", os.path.join(frames_dir, "frame_%03d.png"),
+                             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "19", "-movflags", "+faststart", mp4_tmp],
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+        if r2.returncode != 0 or not os.path.isfile(mp4_tmp):
+            raise RuntimeError("ffmpeg encoding failed: " + (r2.stderr or "")[-400:])
+        os.replace(mp4_tmp, mp4_path)
+    return {"blend": blend_path, "glb": glb_path, "mp4": mp4_path, "meta": meta_path, "frames": frames}

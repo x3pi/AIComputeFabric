@@ -44,7 +44,7 @@ pre{margin:8px 0 0;background:var(--code);border-radius:8px;padding:9px 11px;ove
 .box{max-width:780px;margin:0 auto;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:8px 10px 8px 12px;display:flex;flex-direction:column;gap:6px}.box:focus-within{border-color:var(--accent)}
 textarea{border:0;outline:0;background:transparent;resize:none;width:100%;max-height:200px;min-height:26px}
 .tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.tools select{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:4px 8px;font-size:13px}.tools .sp{flex:1}
-.mpill{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:3px 10px;font-size:12.5px;cursor:pointer;max-width:255px;min-width:0}
+.mpill{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:3px 10px;font-size:12.5px;cursor:pointer;max-width:255px;min-width:0}.mpill[hidden]{display:none}
 .mpill:hover{border-color:var(--mute)}.mpill:has(+ .mpop:is(:popover-open, .\:popover-open)){border-color:var(--accent);background:var(--panel)}
 .mpill .mrole{color:var(--mute);font-size:11.5px;flex:none}.mpill b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mpill .mchev{color:var(--mute);font-size:10.5px;flex:none}
 .mpop{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:12px;box-shadow:0 12px 34px #0004;padding:0;width:min(380px,94vw);max-height:min(460px,78vh);overflow:hidden;z-index:90}
@@ -181,7 +181,7 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
    <div class="box">
     <textarea id="text" rows="1" maxlength="8000" placeholder="Mô tả chi tiết cần tạo, hoặc yêu cầu chỉnh sửa chi tiết hiện tại…"></textarea>
     <div class="chipsrow" id="attached" hidden></div>
-    <div class="tools"><button class="btn small" id="attbtn" title="Đính kèm tệp trong thư mục làm việc để Qwen và cố vấn đọc" hidden>📎 Tệp</button><select id="planner" hidden></select><select id="worker" hidden></select><button type="button" class="mpill" id="p_trig" popovertarget="mpop_p"><span class="mrole">Cố vấn</span><b id="p_lbl">—</b><span class="mchev" aria-hidden="true">▾</span></button><div id="mpop_p" class="mpop" popover="auto"></div><button type="button" class="mpill" id="w_trig" popovertarget="mpop_w"><span class="mrole">Thực thi</span><b id="w_lbl">—</b><span class="mchev" aria-hidden="true">▾</span></button><div id="mpop_w" class="mpop" popover="auto"></div><label for="print_mode" class="vh">Chế độ in 3D</label><select id="print_mode" name="print_mode" title="Kiểm tra khả năng in 3D &amp; xuất bàn in .3mf (tự bật khi đề cập tới in 3D hoặc chọn máy in)"><option value="auto">🖨 In 3D: Tự động</option><option value="bambu_a1">🖨 Bambu A1 (4 màu)</option><option value="bambu_a1_mini">🖨 Bambu A1 Mini</option><option value="fdm_04">🖨 FDM 0.4 mm</option><option value="fdm_06">🖨 FDM 0.6 mm</option><option value="sla">🖨 SLA (Resin)</option><option value="off">🖨 Tắt kiểm in</option></select><label class="autoc" title="Khi lượt làm việc dừng vì hết bước hoặc bị kẹt, tự gửi 'Tiếp tục' (tối đa 5 lần liên tiếp, bấm Dừng để ngừng)"><input type="checkbox" id="autocont"> Tự động tiếp tục</label><span class="sp"></span>
+    <div class="tools"><button class="btn small" id="attbtn" title="Đính kèm tệp trong thư mục làm việc để Qwen và cố vấn đọc" hidden>📎 Tệp</button><select id="planner" hidden></select><select id="worker" hidden></select><button type="button" class="mpill" id="p_trig" popovertarget="mpop_p" hidden><span class="mrole">Cố vấn</span><b id="p_lbl">—</b><span class="mchev" aria-hidden="true">▾</span></button><div id="mpop_p" class="mpop" popover="auto"></div><button type="button" class="mpill" id="w_trig" popovertarget="mpop_w" hidden><span class="mrole">Thực thi</span><b id="w_lbl">—</b><span class="mchev" aria-hidden="true">▾</span></button><div id="mpop_w" class="mpop" popover="auto"></div><button type="button" class="mpill" id="modebtn" title="Chế độ thiết kế &amp; phân bổ vai trò AI trong Cài đặt"><span class="mrole" id="mode_lbl">Cảnh 3D</span><b id="role_sum">—</b></button><label for="print_mode" class="vh">Chế độ in 3D</label><select id="print_mode" name="print_mode" title="Kiểm tra khả năng in 3D &amp; xuất bàn in .3mf (tự bật khi đề cập tới in 3D hoặc chọn máy in)"><option value="auto">🖨 In 3D: Tự động</option><option value="bambu_a1">🖨 Bambu A1 (4 màu)</option><option value="bambu_a1_mini">🖨 Bambu A1 Mini</option><option value="fdm_04">🖨 FDM 0.4 mm</option><option value="fdm_06">🖨 FDM 0.6 mm</option><option value="sla">🖨 SLA (Resin)</option><option value="off">🖨 Tắt kiểm in</option></select><label class="autoc" title="Khi lượt làm việc dừng vì hết bước hoặc bị kẹt, tự gửi 'Tiếp tục' (tối đa 5 lần liên tiếp, bấm Dừng để ngừng)"><input type="checkbox" id="autocont"> Tự động tiếp tục</label><span class="sp"></span>
      <button class="btn primary" id="send">Gửi</button><button class="btn" id="stop" hidden>Dừng</button></div>
    </div>
    <div class="hint" id="hint">Enter để gửi · Shift+Enter xuống dòng · /new chi tiết mới · /stop dừng</div>
@@ -293,8 +293,24 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
   <div class="row"><span id="a_tst" class="mute small" style="flex:1"></span><button type="button" class="btn small" id="a_test">Kiểm tra</button><button type="button" class="btn small" id="a_cancel">Huỷ</button><button type="button" class="btn small primary" id="a_ok">Thêm vào danh sách</button></div>
   <div class="mute small">Thay đổi chỉ có hiệu lực sau khi bấm <b>Lưu</b> ở cuối hộp Cài đặt.</div>
  </div>
- <label class="f">Vai trò Cố vấn mặc định (lập kế hoạch & duyệt)<select id="s_planner"></select></label>
- <label class="f">Vai trò Thực thi mặc định (viết từng chi tiết & tự sửa)<select id="s_worker"></select></label>
+ <div class="grp" id="rolebox">
+  <div class="mute small" style="font-weight:600;color:var(--ink)">Chế độ thiết kế &amp; Phân bổ vai trò Agent</div>
+  <label class="f">Chế độ thiết kế mặc định<select id="s_mode"><option value="scene">Cảnh &amp; Chi tiết Blender (tạo nhanh, trực quan)</option><option value="mech">Cơ khí chính xác (`mech` — CadQuery + Kiểm lắp ghép Sandbox)</option></select></label>
+  <label class="f">Vai trò Cố vấn (lập kế hoạch tổng thể &amp; kiểm duyệt)<select id="s_planner"></select></label>
+  <div class="row">
+   <label class="f" style="flex:1">Model cố vấn cụ thể (tuỳ chọn)<input id="s_pmodel" list="s_pmodels" autocomplete="off" placeholder="Mặc định của provider"><datalist id="s_pmodels"></datalist></label>
+   <label class="f" style="min-width:130px">Mức suy nghĩ<select id="s_peffort"><option value="">Mặc định</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option><option value="max">max</option><option value="think">think</option><option value="nothink">nothink</option></select></label>
+  </div>
+  <div class="row">
+   <label class="f" style="flex:1">Suy nghĩ các bước phụ / sửa lỗi (tiết kiệm token)<select id="s_fueffort"><option value="auto">Tự động hạ effort (Khuyên dùng · tiết kiệm 50–70%)</option><option value="low">low (nhanh &amp; rẻ nhất)</option><option value="medium">medium</option><option value="high">high (giữ nguyên mức cao)</option></select></label>
+   <label class="f" style="width:150px">Ngân sách Cơ khí (USD)<input id="s_mbudget" type="number" min="0.5" max="200" step="0.5" value="10"></label>
+  </div>
+  <label class="f">Vai trò Thực thi (viết từng chi tiết &amp; tự sửa)<select id="s_worker"></select></label>
+  <div class="row">
+   <label class="f" style="flex:1">Model thực thi cụ thể (tuỳ chọn)<input id="s_wmodel" list="s_wmodels" autocomplete="off" placeholder="Mặc định gateway"><datalist id="s_wmodels"></datalist></label>
+   <label class="f" style="min-width:130px">Suy nghĩ thực thi<select id="s_weffort"><option value="">Mặc định</option><option value="nothink">nothink</option><option value="think">think</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select></label>
+  </div>
+ </div>
  <div id="relay"><label class="f">Máy có Codex (ssh) — ví dụ user@192.168.1.33<input id="r_host" autocomplete="off"></label>
   <label class="f">Thư mục RỖNG trên máy đó (Codex không có gì để đọc)<input id="r_dir" autocomplete="off"></label>
   <label class="f">Lệnh codex trên máy đó<input id="r_codex" autocomplete="off" value="codex"></label></div>
@@ -325,7 +341,8 @@ function md(text){const box=el("div","final");let list=null,para=null;
 function col(){return $("col")}
 function put(e){const log=$("log"),near=log.scrollHeight-log.scrollTop-log.clientHeight<140;if(workEl&&workEl.parentNode)col().insertBefore(e,workEl);else col().appendChild(e);if(near)log.scrollTop=1e9}
 let phase=null;
-const PH={plan:"Cố vấn đang lập kế hoạch",parts:"Qwen đang dựng chi tiết",build:"Blender đang dựng và kiểm tra cảnh",review:"Cố vấn đang duyệt kết quả",undo:"Hoàn tác chỉnh sửa chưa đạt","advisor-skills":"Đang hỏi kỹ năng cố vấn",llm:"Qwen đang suy nghĩ",cad:"Đang dựng bằng CadQuery"};
+const PH={plan:"Cố vấn đang lập kế hoạch",parts:"Qwen đang dựng chi tiết",build:"Blender đang dựng và kiểm tra cảnh",review:"Cố vấn đang duyệt kết quả",undo:"Hoàn tác chỉnh sửa chưa đạt","advisor-skills":"Đang hỏi kỹ năng cố vấn",llm:"Qwen đang suy nghĩ",cad:"Đang dựng bằng CadQuery","mech-plan":"Cố vấn đang lập kế hoạch cơ khí","mech-worker":"Qwen đang dựng chi tiết cơ khí","mech-strong":"Cố vấn đang hỗ trợ kỹ thuật","mech-assembly":"Đang kiểm tra lắp ghép sandbox","mech-blender":"Blender đang dựng & xuất video"};
+async function mechAct(op,btn){if(busy)return;if(btn)btn.disabled=true;const r=await api("/api/mech",{op});if(!r.ok){if(btn)btn.disabled=false;toast("✗ "+(r.d.error||r.status));return}poll()}
 function tick(){if(!workEl)return;if(!phase){workEl.textContent="Đang làm";return}const s=Math.round((Date.now()-phase.t0)/1000);
  let t=(PH[phase.what]||"Đang xử lý")+(phase.what==="llm"&&phase.step>1?" (bước "+phase.step+")":"")+" · "+s+" s";if(phase.what!=="cad"&&phase.what!=="build"&&s>30)t+=" — đang chờ phản hồi";workEl.textContent=t}
 setInterval(tick,1000);
@@ -358,10 +375,27 @@ function render(ev){if(ev.kind==="phase"){phase={what:ev.what,step:ev.step,t0:Da
  else if(ev.kind==="lesson_blocked"){put(el("div","chk bad","Bài học #"+ev.name+" chưa được duyệt nên không dùng — duyệt ở tab Bài học"))}
  else if(ev.kind==="file"){if(ev.op==="saved"&&$("pane_files")&&!$("pane_files").hidden)setTimeout(()=>sfOpen(sfdir),300);put(el("div","chk ok",ev.op==="saved"?"✓ Đã lưu "+ev.path+" vào thư mục làm việc":"📄 Đã đọc "+ev.path))}
  else if(ev.kind==="open")put(el("div","chk"+(ev.ok?" ok":" bad"),(ev.ok?"✓ Đã gửi tới "+ev.viewer+(ev.path?" — "+ev.path:""):"✗ Không mở được: "+ev.detail)))
+ else if(ev.kind==="mech_plan"){const d=el("details","card");d.open=true;const s=el("summary");s.appendChild(el("span","ic ok","◆"));s.appendChild(el("span",0,"Kế hoạch Cơ khí — "+(ev.tasks||[]).length+" chi tiết"+(ev.usd?" ("+ev.usd.toFixed(2)+" USD)":"")));d.appendChild(s);
+  const b=el("div","body");const u=el("ul");(ev.tasks||[]).forEach(t=>{const li=el("li");li.appendChild(el("b",0,t.name+": "));li.appendChild(document.createTextNode(t.summary||""));u.appendChild(li)});b.appendChild(u);
+  const row=el("div","acts");row.style.marginTop="8px";
+  const go=el("button","btn small primary","✓ Duyệt kế hoạch & Cho Qwen dựng");go.type="button";go.onclick=()=>mechAct("approve_run",go);row.appendChild(go);
+  const pm=el("button","btn small","📄 Xem plan.md");pm.type="button";pm.onclick=()=>sfView("plan.md","text");row.appendChild(pm);
+  b.appendChild(row);d.appendChild(b);put(d)}
+ else if(ev.kind==="mech_result"){const d=el("details","card");d.open=true;const s=el("summary"),ok=!ev.stopped&&(!ev.total||ev.passed===ev.total);
+  s.appendChild(el("span","ic "+(ok?"ok":"warnc"),ok?"✓":"!"));s.appendChild(el("span",0,"Kết quả Cơ khí"+(ev.total?" — "+ev.passed+"/"+ev.total+" kiểm tra đạt":"")+(ev.usd?" · "+ev.usd.toFixed(2)+" USD":"")));d.appendChild(s);
+  const b=el("div","body");if(ev.worker_calls||ev.strong_calls)b.appendChild(el("div","chk ok","Qwen thực thi: "+(ev.worker_calls||0)+" lượt · Cố vấn: "+(ev.strong_calls||0)+" lượt"));
+  const row=el("div","acts");row.style.marginTop="8px";
+  if(ev.has_step){const b1=el("button","btn small primary","🧊 Mở mô hình 3D (STEP)");b1.type="button";b1.onclick=()=>sfView("out/assembly.step","step");row.appendChild(b1)}
+  if(ev.has_stl){const b2=el("button","btn small","🎬 Xuất & Xem Video Blender");b2.type="button";b2.onclick=()=>mechAct("animate",b2);row.appendChild(b2)}
+  if(ev.has_mp4){const b3=el("button","btn small","▶ Phát video Blender");b3.type="button";b3.onclick=()=>sfView("out/animation.mp4","video");row.appendChild(b3)}
+  b.appendChild(row);
+  if(ev.tasks&&ev.tasks.length){const er=el("div","acts");er.style.marginTop="6px";er.appendChild(el("small",0,"Sửa từng chi tiết: "));
+   ev.tasks.forEach(tn=>{const tb=el("button","btn small","@"+tn);tb.type="button";tb.onclick=()=>editPartInChat(tn);er.appendChild(tb)});b.appendChild(er)}
+  d.appendChild(b);put(d)}
  else if(ev.kind==="error")put(el("div","err","Lỗi: "+ev.text))}
-function hero(show){const h=$("hero");if(show&&!h){const x=el("div","hero");x.id="hero";x.appendChild(el("h2",0,"Bạn muốn thiết kế chi tiết gì?"));x.appendChild(el("p",0,"Mô tả bằng tiếng Việt, kèm kích thước. Hệ thống dựng bằng CadQuery và đối chiếu thể tích thật."));
+function hero(show){const h=$("hero");if(show&&!h){const isM=$("s_mode")&&$("s_mode").value==="mech";const x=el("div","hero");x.id="hero";x.appendChild(el("h2",0,isM?"Thiết kế Cơ khí Chính xác (`mech`)":"Bạn muốn thiết kế chi tiết gì?"));x.appendChild(el("p",0,isM?"Cố vấn lập kế hoạch dung sai/khớp nối, bạn duyệt 1 bấm, Qwen dựng từng chi tiết & kiểm tra trong sandbox Docker.":"Mô tả bằng tiếng Việt, kèm kích thước. Hệ thống dựng bằng CadQuery và đối chiếu thể tích thật."));
   if(cfgd&&!cfgd.configured){const b=el("div","banner","Chưa cấu hình URL API. ");const bt=el("button","btn small","Mở cài đặt");bt.onclick=openSettings;b.appendChild(bt);x.appendChild(b)}
-  const c=el("div","chips");["Tạo hộp 80×50×30 mm, khoan lỗ xuyên Ø10 ở tâm mặt trên, báo thể tích.","Đĩa tròn Ø100 dày 10, khoan 6 lỗ Ø8 đều trên vòng tròn Ø70.","Trục bậc: đoạn Ø30 dài 40 và đoạn Ø20 dài 30 cùng trục, vát 2 mm đầu trục."].forEach(t=>{const k=el("div","chip",t);k.onclick=()=>{$("text").value=t;$("text").focus();grow()};c.appendChild(k)});x.appendChild(c);col().prepend(x)}
+  const c=el("div","chips");(isM?["Khớp nối trục chữ thập Ø20 có rãnh then và chốt khoá, kiểm lắp ghép.","Hộp giảm tốc bánh răng trụ tỉ số 1:3, vỏ 2 nửa bắt vít M4.","Cơ cấu kẹp bàn mở 60 mm dùng vít me M10 và thanh dẫn hướng."]:["Tạo hộp 80×50×30 mm, khoan lỗ xuyên Ø10 ở tâm mặt trên, báo thể tích.","Đĩa tròn Ø100 dày 10, khoan 6 lỗ Ø8 đều trên vòng tròn Ø70.","Trục bậc: đoạn Ø30 dài 40 và đoạn Ø20 dài 30 cùng trục, vát 2 mm đầu trục."]).forEach(t=>{const k=el("div","chip",t);k.onclick=()=>{$("text").value=t;$("text").focus();grow()};c.appendChild(k)});x.appendChild(c);col().prepend(x)}
  else if(!show&&h)h.remove()}
 let curView="3d",lastScene=false,lastUsageKey="",preview3d=null,lastTargetPart=null,APP_VER="",sceneMeta={parts:[],map:{},joints:[]};
 const loadViewer3d=()=>import("/static/viewer3d.js"+(APP_VER?"?v="+encodeURIComponent(APP_VER):""));
@@ -497,7 +531,7 @@ let polling=false;
 async function poll(){if(polling)return;polling=true;try{await poll1()}finally{polling=false}}
 async function poll1(){const mine=since;const {ok,d}=await api("/api/state?since="+since);if(!ok||mine!==since)return;
  d.events.forEach(render);since=d.next;if(d.busy!==busy)setBusy(d.busy);if(!col().children.length||(col().children.length===1&&workEl))hero(true);
- $("hint").textContent=d.follow_up?"Tin nhắn tiếp theo sẽ chỉnh sửa chi tiết này (phần chỉnh sửa không có kế hoạch kiểm tra riêng).":"Enter để gửi · Shift+Enter xuống dòng · /new chi tiết mới · /open mở trong CAD · /stop dừng";
+ $("hint").textContent=(d.design_mode==="mech"&&d.mech&&d.mech.has_plan)?"Cơ khí: gõ @tên_chi_tiết + yêu cầu để Qwen sửa 1 chi tiết, hoặc gửi yêu cầu thiết kế mới.":(d.follow_up?"Tin nhắn tiếp theo sẽ chỉnh sửa chi tiết này (phần chỉnh sửa không có kế hoạch kiểm tra riêng).":"Enter để gửi · Shift+Enter xuống dòng · /new chi tiết mới · /open mở trong CAD · /stop dừng");
  const key=d.measure?d.measure.volume+"|"+d.measure.faces+"|"+(d.scene_mtime||0):null;const svKey=d.usage&&d.usage.savings?d.usage.savings.saved_tok_pct+"|"+d.usage.director.calls:"";
  if(key!==lastVol||!!d.is_scene!==lastScene||svKey!==lastUsageKey){lastVol=key;lastScene=!!d.is_scene;lastUsageKey=svKey;showPart(d.measure,!!d.is_scene,d.usage)}}
 let autoSend=false;let lastAsk="",autoN=0,userStopped=false,live=false;const CONT_TEXT="Tiếp tục: hoàn thành các tính năng còn thiếu. Đừng lặp lại cách đã thất bại, thử cách khác.";
@@ -513,10 +547,12 @@ async function submit1(){const text=$("text").value.trim();if(!text)return;
  const ps=providerStatus(planner),ws=providerStatus(worker);
  if(!ps.ok){toast("Không gửi được: Cố vấn '"+planner+"' "+ps.reason);return}
  if(!ws.ok){toast("Không gửi được: Thực thi '"+worker+"' "+ws.reason);return}
- const body={text,planner,worker,print_mode:($("print_mode")?$("print_mode").value:"auto")};
+ const body={text,planner,worker,design_mode:($("s_mode")?$("s_mode").value:"scene"),print_mode:($("print_mode")?$("print_mode").value:"auto")};
  const po=roleOver.p[planner]||{},wo=roleOver.w[worker]||{};
- if(po.model)body.planner_model=po.model;if(po.effort)body.planner_effort=po.effort;
- if(wo.model)body.worker_model=wo.model;if(wo.effort)body.worker_effort=wo.effort;
+ const pm=po.model||($("s_pmodel")?$("s_pmodel").value.trim():""),pe=po.effort||($("s_peffort")?$("s_peffort").value:"");
+ const wm=wo.model||($("s_wmodel")?$("s_wmodel").value.trim():""),we=wo.effort||($("s_weffort")?$("s_weffort").value:"");
+ if(pm)body.planner_model=pm;if(pe)body.planner_effort=pe;
+ if(wm)body.worker_model=wm;if(we)body.worker_effort=we;
  if(att.length)body.files=att.slice();if(ups.length)body.uploads=ups.map(u=>({name:u.name,text:u.text}));if(imgs.length)body.images=imgs.map(u=>({name:u.name,mime:u.mime,data:u.data}));
  const needExt=[planner,worker].filter((v,i,a)=>ext.includes(v)&&a.indexOf(v)===i&&!okExt.has(v));
  if(needExt.length){if(!confirm("Model '"+needExt.join(", ")+"' gửi nội dung yêu cầu ra dịch vụ bên ngoài. Tiếp tục? (chỉ hỏi một lần cho model này)"))return;needExt.forEach(v=>okExt.add(v))}
@@ -705,8 +741,15 @@ function buildAdv(pool){const a=$("adv");a.replaceChildren();a.appendChild(el("d
   if(!x.builtin){const e=el("button","btn small","Sửa");e.type="button";e.onclick=ev=>{ev.preventDefault();openAdvForm(x)};const r=el("button","btn small","Xoá");r.type="button";r.onclick=ev=>{ev.preventDefault();delAdv(x.id)};ac.append(e,r)}
   if(ac.children.length)l.appendChild(ac);
   a.appendChild(l)}}
-function pick(p){if($("s_planner").value!==p&&$("s_planner").querySelector('option[value="'+p+'"]'))$("s_planner").value=p;$("relay").classList.toggle("show",(p||$("s_planner").value)==="codex-relay")}
+function syncRoleInputs(){
+ const fp=$("s_pmodels"),fw=$("s_wmodels"),pId=$("s_planner")?$("s_planner").value:"",wId=$("s_worker")?$("s_worker").value:"";
+ if(fp){fp.replaceChildren();const sp=roleSpec(pId);(sp.models||[]).forEach(m=>{const o=el("option");o.value=m;fp.appendChild(o)})}
+ if(fw){fw.replaceChildren();const sw=roleSpec(wId);(sw.models||[]).forEach(m=>{const o=el("option");o.value=m;fw.appendChild(o)})}
+}
+function pick(p){if($("s_planner").value!==p&&$("s_planner").querySelector('option[value="'+p+'"]'))$("s_planner").value=p;$("relay").classList.toggle("show",(p||$("s_planner").value)==="codex-relay");syncRoleInputs()}
 $("s_planner").onchange=()=>pick($("s_planner").value);
+if($("s_worker"))$("s_worker").onchange=syncRoleInputs;
+if($("modebtn"))$("modebtn").onclick=openSettings;
 function delAdv(id){if(!confirm("Xoá model này khỏi danh sách? (có hiệu lực sau khi bấm Lưu)"))return;custom=custom.filter(a=>a.id!==id);delete advKeys[id];if($("s_planner").value===id)$("s_planner").value="nothink";if($("s_worker").value===id)$("s_worker").value="qwen";relist()}
 function modelSync(){const pr=$("a_preset").value,info=PRESETS[pr]||{efforts:[],models:[]},cur=$("a_effort").value;$("a_modelw").hidden=pr==="custom";$("a_webw").hidden=pr==="custom"||$("a_type").value!=="cli";
  if($("a_fbw"))$("a_fbw").hidden=!(pr==="claude"&&$("a_type").value==="cli");
@@ -748,10 +791,19 @@ function setViewerLabel(l){$("openbtn").textContent="Mở trong "+l}
 async function openViewer(){$("openst").textContent="đang mở…";const r=await api("/api/open",{});$("openst").textContent=r.ok?((r.d.ok?"✓ ":"✗ ")+r.d.detail+(r.d.path?" — "+r.d.path:"")):("✗ "+(r.d.error||r.status))}
 $("openbtn").onclick=openViewer;
 function loadSettings(s){$("s_lauto").checked=s.lessons_auto!==false;$("w_dir").value=s.workspace||"";setWs(s.workspace||"");const vw=s.viewer||{};$("v_kind").value=vw.kind||"auto";$("v_cmd").value=vw.command||"";VW=s.viewers_detected||VW;viewerSync();setViewerLabel(s.viewer_label||"CAD");cfgd=cfgd||{};cfgd.configured=s.configured;$("s_url").value=s.url;$("s_model").value=s.model;$("s_key").value="";$("keystate").textContent=s.has_key?"(đã lưu một khoá)":"(chưa có khoá)";
- const r=s.relay||{};$("r_host").value=r.host||"";$("r_dir").value=r.workdir||"";$("r_codex").value=r.codex||"codex";$("cfgpath").textContent="Lưu tại: "+s.config_path;advKeys={};$("advform").hidden=true;if(s.availability)AVAIL=s.availability;setAdvisors(s.advisors);pick(s.planner);if($("s_worker").querySelector('option[value="'+(s.worker||"qwen")+'"]'))$("s_worker").value=s.worker||"qwen";if($("worker").querySelector('option[value="'+(s.worker||"qwen")+'"]'))$("worker").value=s.worker||"qwen";ensureWorkingRoles(true);chip()}
+ if($("s_mode"))$("s_mode").value=s.design_mode||"scene";if($("s_pmodel"))$("s_pmodel").value=s.planner_model||"";if($("s_peffort"))$("s_peffort").value=s.planner_effort||"";
+ if($("s_fueffort"))$("s_fueffort").value=s.followup_effort||"auto";if($("s_wmodel"))$("s_wmodel").value=s.worker_model||"";if($("s_weffort"))$("s_weffort").value=s.worker_effort||"";
+ if($("s_mbudget"))$("s_mbudget").value=String(s.mech_budget_usd||10);
+ const r=s.relay||{};$("r_host").value=r.host||"";$("r_dir").value=r.workdir||"";$("r_codex").value=r.codex||"codex";$("cfgpath").textContent="Lưu tại: "+s.config_path;advKeys={};$("advform").hidden=true;if(s.availability)AVAIL=s.availability;setAdvisors(s.advisors);pick(s.planner);if($("s_worker").querySelector('option[value="'+(s.worker||"qwen")+'"]'))$("s_worker").value=s.worker||"qwen";if($("planner").querySelector('option[value="'+s.planner+'"]'))$("planner").value=s.planner;if($("worker").querySelector('option[value="'+(s.worker||"qwen")+'"]'))$("worker").value=s.worker||"qwen";
+ roleOver.p[s.planner]={model:s.planner_model||"",effort:s.planner_effort||""};roleOver.w[s.worker||"qwen"]={model:s.worker_model||"",effort:s.worker_effort||""};
+ ensureWorkingRoles(true);syncRoleInputs();chip()}
 function form(){const p=$("s_planner").value||"nothink",w=$("s_worker").value||"qwen";
  const strip=a=>{const o={};for(const k of["id","label","type","external","kind","url","model","effort","fallback_model","preset","command","web","think"])if(a[k]!==undefined&&a[k]!=="")o[k]=a[k];return o};
- return{url:$("s_url").value.trim(),model:$("s_model").value.trim(),key:$("s_key").value,planner:p,worker:w,relay:{host:$("r_host").value.trim(),workdir:$("r_dir").value.trim(),codex:$("r_codex").value.trim()||"codex"},lessons_auto:$("s_lauto").checked,advisors:custom.map(strip),advisor_keys:advKeys,viewer:{kind:$("v_kind").value,command:$("v_cmd").value.trim()}}}
+ return{url:$("s_url").value.trim(),model:$("s_model").value.trim(),key:$("s_key").value,planner:p,worker:w,
+  design_mode:$("s_mode")?$("s_mode").value:"scene",planner_model:$("s_pmodel")?$("s_pmodel").value.trim():"",planner_effort:$("s_peffort")?$("s_peffort").value:"",
+  followup_effort:$("s_fueffort")?$("s_fueffort").value:"auto",worker_model:$("s_wmodel")?$("s_wmodel").value.trim():"",worker_effort:$("s_weffort")?$("s_weffort").value:"",
+  mech_budget_usd:$("s_mbudget")?Number($("s_mbudget").value||10):10,
+  relay:{host:$("r_host").value.trim(),workdir:$("r_dir").value.trim(),codex:$("r_codex").value.trim()||"codex"},lessons_auto:$("s_lauto").checked,advisors:custom.map(strip),advisor_keys:advKeys,viewer:{kind:$("v_kind").value,command:$("v_cmd").value.trim()}}}
 function chip(){const roleText=(role,selId)=>{const id=$(selId).value,sp=roleSpec(id),ov=roleOver[role][id]||{},m=ov.model||sp.defModel,e=ov.effort||sp.defEffort,st=providerStatus(id,m);
   if(id==="off")return{txt:"Tắt",tip:"Không cố vấn",ok:true};
   let name=sp.provider||id;if(id==="claude"||/^Claude/i.test(name))name="Claude";else if(/^Antigravity/i.test(name))name="Antigravity";else if(/^Codex trên/i.test(name))name="Codex";
@@ -760,7 +812,12 @@ function chip(){const roleText=(role,selId)=>{const id=$(selId).value,sp=roleSpe
   return{txt:pre+parts.join(" · "),tip:[sp.provider,m,e,st.ok?st.badge:(st.badge+(st.reason?": "+st.reason:""))].filter(Boolean).join(" / "),ok:st.ok}};
  const pr=roleText("p","planner"),wr=roleText("w","worker");
  if($("p_lbl"))$("p_lbl").textContent=pr.txt;if($("p_trig")){$("p_trig").title="Cố vấn: "+pr.tip;$("p_trig").classList.toggle("bad",!pr.ok)}
- if($("w_lbl"))$("w_lbl").textContent=wr.txt;if($("w_trig")){$("w_trig").title="Thực thi: "+wr.tip;$("w_trig").classList.toggle("bad",!wr.ok)}}
+ if($("w_lbl"))$("w_lbl").textContent=wr.txt;if($("w_trig")){$("w_trig").title="Thực thi: "+wr.tip;$("w_trig").classList.toggle("bad",!wr.ok)}
+ const isM=$("s_mode")&&$("s_mode").value==="mech";
+ if($("mode_lbl"))$("mode_lbl").textContent="⚙ Chế độ";
+ if($("role_sum"))$("role_sum").textContent=isM?"Cơ khí":"Cảnh 3D";
+ if($("modebtn")){$("modebtn").title=(isM?"Chế độ Cơ khí (`mech`)":"Chế độ Cảnh 3D")+" · Cố vấn: "+pr.tip+" · Thực thi: "+wr.tip;$("modebtn").classList.toggle("bad",!pr.ok||!wr.ok)}
+ if($("print_mode"))$("print_mode").hidden=isM}
 function openSettings(){$("tst").textContent="";$("dlg").showModal()}
 let hall=false;
 async function openHistory(){const {d}=await api("/api/history"+(hall?"?all=1":""));const L=$("hlist");L.replaceChildren();const ss=d.sessions||[];$("hnone").hidden=ss.length>0;$("hclear").hidden=!ss.length;
@@ -893,7 +950,7 @@ async function renderTab(t){const id=t.rel,live=()=>curTab===id&&t.mode!==undefi
  for(const x of [pic,vid,d3,v3c,md,cd])if(x)x.hidden=true;pic.removeAttribute("src");vid.pause();vid.removeAttribute("src");tx.hidden=false;tx.textContent="";$("vinfo").textContent="";
  const msg=m=>{tx.hidden=false;tx.textContent=m};
  if(t.kind==="image"){pic.onerror=()=>{if(live()){pic.hidden=true;msg("Không xem trước được ảnh này (quá lớn hoặc hỏng).")}};pic.onload=()=>{if(live()){tx.hidden=true;$("vinfo").textContent=pic.naturalWidth+"×"+pic.naturalHeight+" px"}};pic.src="/api/raw?path="+encodeURIComponent(t.rel);pic.hidden=false;tx.hidden=true;return}
- if(t.kind==="video"){vid.onerror=()=>{if(live()){vid.hidden=true;msg("Không phát được video này.")}};vid.onloadedmetadata=()=>{if(live()){tx.hidden=true;$("vinfo").textContent=vid.videoWidth+"×"+vid.videoHeight+" px · "+vid.duration.toFixed(1)+" s"}};vid.src="/api/raw?path="+encodeURIComponent(t.rel);vid.hidden=false;tx.hidden=true;return}
+ if(t.kind==="video"){vid.loop=true;vid.autoplay=true;vid.onerror=()=>{if(live()){vid.hidden=true;msg("Không phát được video này.")}};vid.onloadedmetadata=()=>{if(live()){tx.hidden=true;$("vinfo").textContent=vid.videoWidth+"×"+vid.videoHeight+" px · "+vid.duration.toFixed(1)+" s";vid.play().catch(()=>{})}};vid.src="/api/raw?path="+encodeURIComponent(t.rel);vid.hidden=false;tx.hidden=true;return}
  if(t.kind==="glb"||t.kind==="blend"){msg(t.kind==="blend"?"Đang chuyển .blend sang 3D…":"Đang tải mô hình 3D…");
   try{if(!t.glb){const r=await fetch("/api/blendglb?path="+encodeURIComponent(t.rel)+"&_="+Date.now());if(!r.ok)throw new Error("không chuyển được sang 3D");t.glb=await r.arrayBuffer()}
    if(!live())return;d3.hidden=false;const m=await loadViewer3d();if(!live()){d3.hidden=true;return}
@@ -990,7 +1047,9 @@ $("quitbtn").onclick=async()=>{if(confirm("Tắt ứng dụng CadFabric?")){awai
 (async()=>{const {d}=await api("/api/config");APP_VER=String(d.version||"");ext=d.external||[];local=d.local;cfgd=d.settings;RECENT=d.recent||[];loadLessons();api("/api/skills").then(r=>{if(r.ok){SK=r.d.skills||[];drawSkills()}});$("ver").textContent="v"+d.version;$("quitbtn").hidden=!local||!!d.picker;window.PICKER=!!d.picker;setWs(d.settings.workspace||"");
  DET=d.cli_detected||{};PRESETS=d.cli_presets||{};AVAIL=d.availability||{};loadSettings(d.settings);if($("planner").querySelector('option[value="'+d.default+'"]'))$("planner").value=d.default;if($("worker").querySelector('option[value="'+(d.default_worker||"qwen")+'"]'))$("worker").value=d.default_worker||"qwen";ensureWorkingRoles(true);chip();if(local){discoverForId("qwen",false);if(d.default&&d.default!=="qwen")discoverForId(d.default,false);discoverForId("agy",false)}
  if(!local){$("localnote").textContent="Đang truy cập từ xa: không sửa được cài đặt (chỉ sửa được trên máy chạy ứng dụng).";document.querySelectorAll("#dlg input,#dlg select,#tbtn,#sbtn").forEach(x=>x.disabled=true)}
- hero(true);poll();setInterval(poll,800);if(!d.settings.configured&&local)setTimeout(openSettings,300)})();
+ const vrel=new URLSearchParams(location.search).get("view");
+ const u0=new URL(location.href);if(u0.searchParams.has("t")){u0.searchParams.delete("t");history.replaceState(null,"",u0.pathname+(u0.search||""))}
+ hero(true);poll();setInterval(poll,800);if(vrel&&d.settings.workspace){const ve=extOf(vrel);const vk=(ve==="step"||ve==="stp")?"step":(ve==="stl"||ve==="glb"||ve==="blend")?ve:(ve==="mp4"||ve==="webm")?"video":(ve==="png"||ve==="jpg"||ve==="jpeg"||ve==="webp"||ve==="gif")?"image":"text";sfView(vrel,vk)}else if(!d.settings.configured&&local)setTimeout(openSettings,300)})();
 if($("pmax"))$("pmax").onclick=()=>{const lay=document.querySelector(".layout");if(!lay)return;const wide=lay.classList.toggle("wide");$("pmax").setAttribute("aria-pressed",wide?"true":"false");const sr=$("sr_live");if(sr)sr.textContent=wide?"Đã mở rộng khung xem 3D":"Đã thu gọn khung xem 3D"};
 function bindSplitter(el,axis,cssVar,lsKey,defVal,minV,maxFn,initMaxFn){
  if(!el)return;

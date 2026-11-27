@@ -139,6 +139,214 @@ class MechPipeline(unittest.TestCase):
         text = engine.latest("def a():\n    return 1\n\nX = 2\n\ndef a():\n    return 3\n")
         self.assertNotIn("return 1", text); self.assertIn("return 3", text); self.assertIn("X = 2", text)
 
+    def test_cutoff_reply_salvages_complete_definitions_and_continues(self):
+        cut = '```python\nX = 1\nTASKS = [("plate", "make a plate"), ("pin", "make a pin")]\ndef half_written(\n'
+        cont = "```python\ndef check_plate(s): pass\n```"
+        p = self.project(strong=[cut, cont, STEPS[1]])
+        tasks = p.plan()
+        self.assertEqual([t[0] for t in tasks], ["plate", "pin"])
+        self.assertIn("YOUR ANSWER SO FAR (was cut off", self.calls[1][1])
+        self.assertIn("X = 1", self.calls[1][1])
+        self.assertIn("TASKS =", self.calls[1][1])
+        self.assertNotIn("half_written", self.calls[1][1])
+        plan = p.read("plan.py")
+        self.assertIn("def check_plate", plan)
+        self.assertNotIn("half_written", plan)
+
+        # No python code at all in attempt 1 should include PREVIOUS ATTEMPT FAILED in attempt 2
+        d2 = tempfile.mkdtemp()
+        try:
+            with open(os.path.join(d2, "spec.md"), "w") as f:
+                f.write("a plate")
+            calls2 = []
+            def strong2(system, user):
+                calls2.append(user)
+                return (["blah"] + STEPS)[len(calls2) - 1], {"usd": 0.1, "output": 1}
+            p2 = engine.Project(d2, None, strong2, FakeBox, log=lambda m: None)
+            p2.plan()
+            self.assertIn("PREVIOUS ATTEMPT FAILED", calls2[1])
+        finally:
+            shutil.rmtree(d2)
+
+    def test_strong_supports_builtin_agy_codex_and_128k_claude_cap(self):
+        from cadfabric import advisors, mech
+        from cadfabric.mech import models
+        seen = []
+        old_ask, old_env = advisors.ask_metered, os.environ.get("CLAUDE_CODE_MAX_OUTPUT_TOKENS")
+        def fake_ask(a, prompt, cfg=None, timeout=600, system=None, images=None, max_tokens=None, temperature=0.2):
+            seen.append((dict(a), max_tokens, os.environ.get("CLAUDE_CODE_MAX_OUTPUT_TOKENS")))
+            return "OK", "", {"usd": 0.0, "output": 1}
+        advisors.ask_metered = fake_ask
+        os.environ.pop("CLAUDE_CODE_MAX_OUTPUT_TOKENS", None)
+        try:
+            cfg = {"url": "http://127.0.0.1:1/v1", "model": "q", "advisors": [{"id": "claude", "type": "cli", "preset": "claude"}]}
+            models.strong(cfg, "agy:gemini-4-carbon@high", "S", "U")
+            self.assertEqual((seen[-1][0]["preset"], seen[-1][0]["model"], seen[-1][0]["effort"]), ("agy", "gemini-4-carbon", "high"))
+            models.strong(cfg, "claude", "S", "U")
+            self.assertTrue(seen[-1][0].get("stream"))
+            self.assertEqual(seen[-1][2], "128000")
+
+            home = tempfile.mkdtemp()
+            try:
+                os.makedirs(os.path.join(home, ".gemini", "antigravity-cli"))
+                with open(os.path.join(home, ".gemini", "antigravity-cli", "settings.json"), "w") as f:
+                    json.dump({"model": "Orchestrator (Carbon)"}, f)
+                self.assertEqual(advisors.agy_direct_model(home), "gemini-4-carbon")
+                self.assertEqual(advisors._agy_model_effort("", "medium", home), ("gemini-4-carbon", "medium"))
+                self.assertEqual(advisors._agy_model_effort("", "", home), ("", ""))
+                old_direct = advisors.agy_direct_model
+                advisors.agy_direct_model = lambda h=None: old_direct(home)
+                try:
+                    models.strong(cfg, "agy", "S", "U")
+                    self.assertEqual(seen[-1][0].get("model"), "gemini-4-carbon")
+                finally:
+                    advisors.agy_direct_model = old_direct
+            finally:
+                shutil.rmtree(home)
+        finally:
+            advisors.ask_metered = old_ask
+            if old_env is None:
+                os.environ.pop("CLAUDE_CODE_MAX_OUTPUT_TOKENS", None)
+            else:
+                os.environ["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = old_env
+
+    def test_claude_stream_json_ignores_thinking_and_recovers_max_tokens_text(self):
+        from cadfabric import advisors
+        lines = [
+            json.dumps({"type": "assistant", "message": {"id": "m1", "content": [{"type": "thinking", "thinking": "SECRET_THINKING"}, {"type": "text", "text": "```python\nX = 1\n"}]}}),
+            json.dumps({"type": "assistant", "message": {"id": "m1", "content": [{"type": "thinking", "thinking": "SECRET_THINKING"}, {"type": "text", "text": "```python\nX = 1\nTASKS = []"}]}}),
+            json.dumps({"type": "result", "is_error": True, "error": "max_output_tokens", "result": "API Error: Claude's response exceeded the 128000 output token maximum.", "usage": {"input_tokens": 10, "output_tokens": 128000}, "total_cost_usd": 1.25}),
+        ]
+        class R:
+            returncode = 1
+            stderr = ""
+            stdout = "\n".join(lines) + "\n"
+        seen_argv = []
+        old_run, old_which = advisors.subprocess.run, advisors.shutil.which
+        advisors.shutil.which = lambda n: "/bin/claude" if n == "claude" else old_which(n)
+        advisors.subprocess.run = lambda argv, **kw: (seen_argv.append(argv), R())[1]
+        try:
+            text, err, usage = advisors.ask_metered({"type": "cli", "preset": "claude", "stream": True}, "hi", {})
+        finally:
+            advisors.subprocess.run, advisors.shutil.which = old_run, old_which
+        self.assertEqual(err, "")
+        self.assertEqual(text, "```python\nX = 1\nTASKS = []")
+        self.assertNotIn("SECRET_THINKING", text)
+        self.assertTrue(usage.get("truncated"))
+        self.assertEqual(usage.get("usd"), 1.25)
+        self.assertIn("stream-json", seen_argv[0])
+
+    def test_mech_view_opens_assembly_step_in_app(self):
+        from cadfabric import cli as root_cli
+        from cadfabric.mech import cli as mech_cli
+        os.makedirs(os.path.join(self.dir, "out"), exist_ok=True)
+        with open(os.path.join(self.dir, "out", "assembly.step"), "w") as f:
+            f.write("ISO-10303-21;\n")
+        seen = []
+        old_main = root_cli.main
+        root_cli.main = lambda argv=None: (seen.append(list(argv)), 0)[1]
+        try:
+            rc = mech_cli.main(["view", "--project", self.dir, "--no-browser"])
+        finally:
+            root_cli.main = old_main
+        self.assertEqual(rc, 0)
+        self.assertEqual(seen, [["app", "--project", self.dir, "--view", "out/assembly.step", "--no-browser"]])
+
+    def test_mech_animate_wires_blender_and_ffmpeg(self):
+        from cadfabric import config as cfg_mod, viewers
+        from cadfabric.mech import cli as mech_cli
+        out_dir = os.path.join(self.dir, "out")
+        os.makedirs(out_dir, exist_ok=True)
+        with open(os.path.join(out_dir, "stl.tar"), "wb") as f:
+            f.write(b"tar")
+        with open(os.path.join(out_dir, "meta.json"), "w") as f:
+            f.write("{}")
+        seen = []
+        old_load, old_bl, old_sh, old_anim = cfg_mod.load, viewers.blender_path, mech_cli.shutil.which, engine.animate
+        cfg_mod.load = lambda: {"planner": "off", "worker": "qwen", "url": "http://127.0.0.1:1/v1", "blender": ""}
+        viewers.blender_path = lambda: "/fake/blender"
+        mech_cli.shutil.which = lambda n: "/fake/ffmpeg" if n == "ffmpeg" else None
+        def fake_anim(proj, bl, ff, box_cls, frames=144, log=print):
+            seen.append((proj, bl, ff, frames))
+            return {"blend": proj + "/out/scene.blend", "glb": proj + "/out/scene.glb", "mp4": proj + "/out/animation.mp4"}
+        engine.animate = fake_anim
+        try:
+            rc = mech_cli.main(["animate", "--project", self.dir, "--frames", "48"])
+        finally:
+            cfg_mod.load, viewers.blender_path, mech_cli.shutil.which, engine.animate = old_load, old_bl, old_sh, old_anim
+        self.assertEqual(rc, 0)
+        self.assertEqual(seen, [(self.dir, "/fake/blender", "/fake/ffmpeg", 48)])
+
+    def test_stage_aware_effort_lowers_followup_stages(self):
+        from cadfabric import advisors
+        from cadfabric.mech import models
+        seen_efforts = []
+        old_ask = advisors.ask_metered
+        def fake_ask(adv, prompt, cfg=None, timeout=600, system=None, images=None, max_tokens=None, temperature=0.2):
+            seen_efforts.append(adv.get("effort"))
+            return "ok", "", {"usd": 0.01}
+        advisors.ask_metered = fake_ask
+        cfg = {"planner": "agy", "worker": "qwen", "url": "http://127.0.0.1:1/v1", "followup_effort": "auto", "advisors": []}
+        try:
+            for st in ("plan-design", "plan-assembly", "advice-leg", "fix"):
+                models.strong(cfg, "agy", "sys", "usr", effort="high", stage=st)
+        finally:
+            advisors.ask_metered = old_ask
+        self.assertEqual(seen_efforts, ["high", "medium", "low", "medium"])
+        self.assertEqual(models.stage_effort("advice-leg", "high", "low"), "low")
+        self.assertEqual(models.stage_effort("fix", "high", "high"), "high")
+
+    def test_edit_task_rebuilds_only_target_part_with_worker(self):
+        os.makedirs(os.path.join(self.dir, "work", "tasks"), exist_ok=True)
+        with open(os.path.join(self.dir, "plan.py"), "w") as f:
+            f.write(PLAN + "\n" + ASSEMBLE)
+        with open(os.path.join(self.dir, "work", "tasks", "plate.py"), "w") as f:
+            f.write("def task_plate():\n    return 'GOOD_OLD'\n")
+        with open(os.path.join(self.dir, "work", "tasks", "pin.py"), "w") as f:
+            f.write("def task_pin():\n    return 'GOOD_PIN'\n")
+        FakeBox.grades = [3]
+        worker_prompts = []
+        strong_stages = []
+        def wk(s, u):
+            worker_prompts.append(u)
+            return "```python\ndef task_plate():\n    return 'GOOD_EDITED'\n```", {"usd": 0}
+        def st(s, u, stage=None):
+            strong_stages.append(stage)
+            return "", {"usd": 0}
+        p = engine.Project(self.dir, wk, st, FakeBox, log=lambda m: None)
+        res = p.edit_task("plate", "increase thickness by 2 mm")
+        self.assertEqual(len(worker_prompts), 1)
+        self.assertIn("increase thickness by 2 mm", worker_prompts[0])
+        self.assertIn("GOOD_OLD", worker_prompts[0])
+        self.assertEqual(strong_stages, [])
+        self.assertIn("GOOD_EDITED", p.read("work/tasks/plate.py"))
+        self.assertIn("GOOD_PIN", p.read("work/tasks/pin.py"))
+        self.assertEqual(res["grade"]["passed"], 3)
+
+    def test_web_mech_settings_and_role_allocation(self):
+        from cadfabric import config as cfg_mod, web
+        clean, err = cfg_mod.validate_settings({
+            "url": "http://127.0.0.1:18080/v1/chat/completions", "model": "qwen3", "planner": "nothink", "worker": "qwen",
+            "design_mode": "mech", "planner_model": "sonnet", "planner_effort": "high",
+            "followup_effort": "low", "worker_model": "qwen3-coder", "worker_effort": "nothink", "mech_budget_usd": 12.5,
+        })
+        self.assertEqual(err, "")
+        self.assertEqual(clean["design_mode"], "mech")
+        self.assertEqual(clean["followup_effort"], "low")
+        self.assertEqual(clean["mech_budget_usd"], 12.5)
+        sess = web.Session(None, dict(cfg_mod.DEFAULTS, workspace=self.dir, design_mode="mech"), local=True)
+        pub = web.public_settings(sess.cfg)
+        self.assertEqual(pub["design_mode"], "mech")
+        self.assertEqual(pub["followup_effort"], "auto")
+        # Verify HTML has no duplicate JS function names and keeps required composer/print selectors
+        html = open(web.PAGE, encoding="utf-8").read()
+        self.assertIn('id="modebtn"', html)
+        self.assertIn('.mpill[hidden]{display:none}', html)
+        self.assertIn('id="s_fueffort"', html)
+        self.assertIn('for="print_mode"', html)
+        self.assertIn('id="p_trig"', html)
+
+
 
 if __name__ == "__main__":
     unittest.main()

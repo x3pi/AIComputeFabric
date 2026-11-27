@@ -246,7 +246,7 @@ def _watch_quit(srv, win):
 
 
 def cmd_app(a):
-    import socket, threading, urllib.request, webbrowser
+    import socket, threading, urllib.parse, urllib.request, webbrowser
     from . import skills, web
     import hashlib
     from . import workspace as ws_mod
@@ -264,12 +264,13 @@ def cmd_app(a):
     key = hashlib.sha1(os.path.realpath(project).encode()).hexdigest()[:10] if project else "none"
     state = os.path.join(data, "app.json" if key == "none" else "app-%s.json" % key)
     title = "CadFabric" + (" — " + (os.path.basename(project.rstrip("/\\")) or project) if project else "")
+    vq = ("&view=" + urllib.parse.quote(a.view)) if getattr(a, "view", None) else ""
     try:                                                    # a running app: just open it again
         with open(state, encoding="utf-8") as f:
             st = json.load(f)
         rq = urllib.request.Request("http://127.0.0.1:%d/api/config" % st["port"], headers={"Cookie": "cft=" + st["token"]})
         urllib.request.urlopen(rq, timeout=3).read()
-        old = "http://127.0.0.1:%d/?t=%s" % (st["port"], st["token"])
+        old = "http://127.0.0.1:%d/?t=%s%s" % (st["port"], st["token"], vq)
         if getattr(a, "session", None):                      # open that saved conversation in the running window of this project
             try:
                 rq2 = urllib.request.Request(old.split("?")[0] + "api/history/load", data=json.dumps({"id": a.session}).encode(),
@@ -292,7 +293,7 @@ def cmd_app(a):
             continue
     if srv is None:
         print("no free port near %d" % a.port); return 2
-    url = "http://127.0.0.1:%d/?t=%s" % (srv.port, srv.token)
+    url = "http://127.0.0.1:%d/?t=%s%s" % (srv.port, srv.token, vq)
     with open(state, "w", encoding="utf-8") as f:
         json.dump({"port": srv.port, "token": srv.token, "pid": os.getpid(), "project": project}, f)
     if getattr(a, "session", None):
@@ -343,7 +344,7 @@ def main(argv=None):
     sub.add_parser("models").set_defaults(fn=cmd_models)
     p = sub.add_parser("run"); p.add_argument("request", nargs="+"); p.add_argument("--planner"); p.add_argument("--planner-model"); p.add_argument("--planner-effort"); p.add_argument("--advisor-model"); p.add_argument("--advisor-effort"); p.add_argument("--worker"); p.add_argument("--worker-model"); p.add_argument("--worker-effort"); p.add_argument("--step"); p.set_defaults(fn=cmd_run)
     p = sub.add_parser("serve"); p.add_argument("--host", default="127.0.0.1"); p.add_argument("--port", type=int, default=8765); p.add_argument("--allow-remote", action="store_true"); p.add_argument("--open", action="store_true"); p.set_defaults(fn=cmd_serve)
-    p = sub.add_parser("app"); p.add_argument("--port", type=int, default=8765); p.add_argument("--project", help="folder of the project this window is for (a different project = a different window)"); p.add_argument("--session", help="open this saved conversation");  p.add_argument("--no-browser", action="store_true"); p.add_argument("--browser", action="store_true", help="use the web browser instead of the app window"); p.set_defaults(fn=cmd_app)
+    p = sub.add_parser("app"); p.add_argument("--port", type=int, default=8765); p.add_argument("--project", help="folder of the project this window is for (a different project = a different window)"); p.add_argument("--session", help="open this saved conversation"); p.add_argument("--view", help="relative file inside --project to open immediately (e.g. out/assembly.step)"); p.add_argument("--no-browser", action="store_true"); p.add_argument("--browser", action="store_true", help="use the web browser instead of the app window"); p.set_defaults(fn=cmd_app)
     sub.add_parser("mech", add_help=False, help="mechanical mode: advisor plans, local model builds, checks decide (see: cadfabric mech --help)")
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] == ["mech"]:

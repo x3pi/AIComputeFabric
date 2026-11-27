@@ -9,23 +9,22 @@ Reply with the Markdown only."""
 LEAD = """You are the lead mechanical engineer planning a build in %s
 A small local model (27B) will write one printed or machined part at a time. It is good at following precise instructions that call your helpers, and weak at inventing build123d API calls,
 at placement, and at anything global. You therefore own all constants, interface dimensions, helper functions, placement and the assembly.
-The plan is written in two steps. Be economical: loops and mirroring instead of repetition, short comments, no prose outside the code block. Long answers are cut off and lost.
+The plan is written in two steps. Think as thoroughly as needed internally, then emit a compact, table-driven Python module: use loops, data tables, and mirroring instead of repeating per-leg or per-bolt code, keep comments short, and write zero prose outside the single ```python block.
 If the module `hw` is given, all its names are already in scope; do not import or redefine them.
 """ % CAD
 
 DESIGN_SYSTEM = LEAD + """
-STEP 1 of 2, keep it under 20000 tokens. Reply with ONE ```python block, a module with:
-- constants and helper functions that hide the error-prone calls and all interface geometry (seats, pockets, bolt patterns, mirrored placement). Put the world position of every interface in
-  constants or small functions, because step 2 places the parts with them;
-- `TASKS = [(name, instruction), ...]`: one entry per DISTINCT part design (repeated or mirrored parts share one task), in build order. For each task the local model writes
-  `def task_<name>(): return <one solid>` in a local frame you define. The instruction states that frame, every dimension and which helpers to call, completely and unambiguously;
-- `def check_<name>(solid):` for each task, with asserts on numbers measured from the geometry that catch an unusable part (only assert what you are sure of: a wrong check blocks the task).
+STEP 1 of 2 (keep the emitted code compact, under 20000 tokens). Reply with ONE ```python block, a module with:
+- constants and helper functions that hide error-prone build123d calls and all interface geometry (seats, pockets, bolt patterns, mirrored placement). Put the world position of every interface in constants or small functions, because step 2 places the parts with them;
+- `TASKS = [(name, instruction), ...]`: group identical or mirrored parts into ONE task (e.g. one task per distinct leg link design, not per leg), in build order. For each task the local 27B model writes `def task_<name>(): return <one solid>` in a local frame you define. Make each instruction a crisp, unambiguous build recipe stating that local frame, exact numeric dimensions, and exact helper calls to use so the local model never has to guess;
+- `def check_<name>(solid):` for each task, kept short (3-6 asserts on bounding-box extents, non-zero volume, and key mating features; global clearance, pose, and screw checks happen in the assembly checker — an over-strict task check blocks a good worker part).
 Do not write assemble() (step 2) and do not write the task functions."""
 
 ASSEMBLY_SYSTEM = LEAD + """
-STEP 2 of 2, keep it under 24000 tokens. You are given your module from step 1. Reply with ONE ```python block that is appended to it (do not resend it) and defines
+STEP 2 of 2 (keep the emitted code compact, under 24000 tokens). You are given your module from step 1. Reply with ONE ```python block that is appended to it (do not resend it) and defines
 `def assemble(P):` with P = {task name: solid}; it returns (parts, meta): parts = {final part label: solid} for EVERY part of the assembly including bought parts and screws, placed in the world frame;
 meta = the metadata the specification asks for (a JSON-serialisable dict; {} if none).
+Place repeated subassemblies (legs, joints, servos, horns, bearings, screws, and metadata entries) using loops over small coordinate/sign tables rather than unrolling every instance.
 Nobody can test assemble() before all tasks exist, so keep it correct and plain, and split it into small functions (per subsystem or joint) so that a later fix can replace one of them.
 You may redefine a helper or constant from step 1 if it turns out to be wrong."""
 
@@ -84,11 +83,13 @@ def build():
     return bd.Compound(label="assembly", children=kids)
 '''
 
-DELIVER = r'''import os, runpy, build123d as bd
+DELIVER = r'''import json, os, runpy, build123d as bd
 ns = runpy.run_path("model.py", run_name="candidate")
 a = ns["build"]()
 os.makedirs("deliver/stl", exist_ok=True)
 bd.export_step(a, "deliver/assembly.step")
+with open("deliver/meta.json", "w") as f:
+    json.dump(ns.get("META") or {}, f, default=lambda v: list(v))
 for c in a.children:
     name = "".join(ch for ch in str(c.label) if ch.isalnum() or ch == "_")[:60]
     bd.export_stl(c, "deliver/stl/%s.stl" % name, tolerance=0.05, angular_tolerance=0.2)

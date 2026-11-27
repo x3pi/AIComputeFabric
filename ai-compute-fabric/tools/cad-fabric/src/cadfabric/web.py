@@ -6,6 +6,7 @@ from http import cookies
 from . import advisors, config, history as history_mod, llm as llm_mod, viewers, workspace as ws_mod
 from . import cq_backend, lessons as lessons_mod, skills as skills_mod, ledger as ledger_mod, skillq, scene3d, scene_export
 from .cq_backend import CadQueryBackend
+from .mech import engine as mech_engine, models as mech_models, sandbox as mech_sandbox
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_page.html")
 BLENDER_VIDEO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blender", "blender_video.py")
@@ -66,9 +67,34 @@ class Session:
                         except OSError:
                             pass
             return {"busy": self.busy, "events": self.events[since:], "next": len(self.events), "measure": self.measure, "has_part": self.measure is not None,
-                    "follow_up": self.history is not None, "is_scene": is_sc, "scene_mtime": smtime, "usage": self.last_usage}
+                    "follow_up": self.history is not None, "is_scene": is_sc, "scene_mtime": smtime, "usage": self.last_usage,
+                    "design_mode": self.cfg.get("design_mode") or "scene", "mech": self.mech_status() if self.local else None}
 
-    def send(self, text, planner, files=(), uploads=None, images=None, worker=None, planner_model="", planner_effort="", worker_model="", worker_effort="", print_mode="auto"):
+    def mech_status(self, folder=None):
+        """Inspect mechanical project state in the current workspace without modifying anything."""
+        ws = folder or self.cfg.get("workspace") or ""
+        if not ws or not os.path.isdir(ws):
+            return {"has_project": False}
+        plan_py = os.path.join(ws, "plan.py")
+        step_p = os.path.join(ws, "out", "assembly.step")
+        stl_tar = os.path.join(ws, "out", "stl.tar")
+        mp4_p = os.path.join(ws, "out", "animation.mp4")
+        rep_p = os.path.join(ws, "out", "report.md")
+        st_p = os.path.join(ws, "work", "state.json")
+        st = {}
+        if os.path.isfile(st_p):
+            try:
+                with open(st_p, encoding="utf-8") as f:
+                    st = json.load(f)
+            except (OSError, ValueError):
+                st = {}
+        return {"has_project": os.path.isfile(plan_py), "has_plan": os.path.isfile(plan_py),
+                "has_step": os.path.isfile(step_p), "has_stl": os.path.isfile(stl_tar),
+                "has_mp4": os.path.isfile(mp4_p), "has_report": os.path.isfile(rep_p),
+                "approved": bool(st.get("approved")), "usd": float(st.get("usd") or 0.0),
+                "tasks": list((st.get("tasks") or {}).keys())}
+
+    def send(self, text, planner, files=(), uploads=None, images=None, worker=None, planner_model="", planner_effort="", worker_model="", worker_effort="", print_mode="auto", design_mode=""):
         with self.lock:
             if self.busy:
                 return False
@@ -77,6 +103,11 @@ class Session:
             self.sid, self.created, self.title = history_mod.new_id(), time.strftime("%Y-%m-%d %H:%M:%S"), " ".join(text.split())[:60]
             self.ledger = ledger_mod.Ledger(self._ledger_path(self.sid))
         w_id = worker or self.cfg.get("worker") or "qwen"
+        planner_model = planner_model or self.cfg.get("planner_model") or ""
+        planner_effort = planner_effort or self.cfg.get("planner_effort") or ""
+        worker_model = worker_model or self.cfg.get("worker_model") or ""
+        worker_effort = worker_effort or self.cfg.get("worker_effort") or ""
+        mode = design_mode or self.cfg.get("design_mode") or "scene"
         p_meta = " · ".join(x for x in (planner_model, planner_effort) if x)
         w_meta = " · ".join(x for x in (worker_model, worker_effort) if x)
         p_base = planner + (" [" + p_meta + "]" if p_meta else "")
@@ -86,11 +117,11 @@ class Session:
         self.emit("user", files=list(files) + [u["name"] for u in (uploads or [])] + [i["name"] for i in (images or [])], text=text,
                   planner=p_tag, worker=w_tag)
         self.thread = threading.Thread(target=self._work, args=(text, planner, tuple(files), uploads or [], images or [], w_id,
-                                                               planner_model, planner_effort, worker_model, worker_effort, print_mode), daemon=True)
+                                                               planner_model, planner_effort, worker_model, worker_effort, print_mode, mode), daemon=True)
         self.thread.start()
         return True
 
-    def _work(self, text, planner, files=(), uploads=(), images=(), worker=None, planner_model="", planner_effort="", worker_model="", worker_effort="", print_mode="auto"):
+    def _work(self, text, planner, files=(), uploads=(), images=(), worker=None, planner_model="", planner_effort="", worker_model="", worker_effort="", print_mode="auto", design_mode="scene"):
         try:
             root = self.cfg.get("workspace") or ""
             q = skillq.detect(text) if (self.local and not files and not uploads) else None       # "what skills do you have?" is answered by the harness
@@ -136,6 +167,9 @@ class Session:
             if print_mode and print_mode != "auto":
                 extra_kw["print_mode"] = print_mode
             self._turn_lessons = lblocks
+            if design_mode == "mech":
+                return self._mech_turn(text, planner, block, worker=worker, planner_model=planner_model,
+                                       planner_effort=planner_effort, worker_model=worker_model, worker_effort=worker_effort)
             return self._scene_turn(text, planner, block, images=list(images), worker=worker, **extra_kw)
         except Exception as e:                                                   # noqa: BLE001 - show the failure in the chat
             self.emit("error", text="%s: %s" % (type(e).__name__, str(e)[:300]))
@@ -207,9 +241,13 @@ class Session:
             if not eff_use and os.environ.get("BX_AUTO_EFFORT", "1") != "0" and not (adv and adv.get("effort")):
                 pr_name = adv.get("preset") if (adv and adv.get("type") == "cli") else (planner if planner in ("claude", "codex", "agy") else "")
                 sup = advisors.CLI_PRESETS.get(pr_name, {}).get("efforts", ())
-                want = "medium" if (phase == "plan" or images) else "low"
-                if want in sup:
-                    eff_use = want
+                fu = str(self.cfg.get("followup_effort") or "auto").strip().lower()
+                if phase != "plan" and not images and fu in sup:
+                    eff_use = fu
+                else:
+                    want = "medium" if (phase == "plan" or images) else "low"
+                    if want in sup:
+                        eff_use = want
             try:
                 return advisors.chat_model(self.cfg, planner, self.llm, system, prompt, timeout=900, max_tokens=8192, temperature=0.2,
                                            images=images, submodel=planner_model or None, effort=eff_use)
@@ -241,6 +279,122 @@ class Session:
                                 "print_report": rep.get("print")}
         self.emit("final", text=r["final"] or ("(stopped)" if r.get("stopped") else "(ended)"), warnings=r["warnings"], gates=0, steps=r["steps"], sec=r["sec"],
                   resume=bool(r.get("stuck") or r.get("ended_by_limit")), budget=None, peak_ctx=0, usage=r.get("usage"))
+
+    def _mech_project(self, ws, planner, planner_model="", planner_effort="", worker=None, worker_model="", worker_effort=""):
+        w_id = worker or self.cfg.get("worker") or "qwen"
+        p_m = planner_model or self.cfg.get("planner_model") or None
+        p_e = planner_effort or self.cfg.get("planner_effort") or None
+        w_m = worker_model or self.cfg.get("worker_model") or None
+        w_e = worker_effort or self.cfg.get("worker_effort") or None
+        fu_e = self.cfg.get("followup_effort") or "auto"
+        budget = float(self.cfg.get("mech_budget_usd") if self.cfg.get("mech_budget_usd") is not None else 10.0)
+        return mech_engine.Project(
+            ws,
+            worker=lambda s, u: mech_models.worker(self.cfg, s, u, model=w_m, effort=w_e, worker_id=w_id),
+            strong=lambda s, u, st=None: mech_models.strong(self.cfg, planner, s, u, model=p_m, effort=p_e, stage=st, followup_effort=fu_e),
+            box=mech_sandbox.Box,
+            log=lambda m: None,
+            on_event=lambda kind, **kw: self.emit(kind, **kw),
+            should_stop=lambda: self.stop,
+            budget_usd=budget,
+        )
+
+    def _emit_mech_finish(self, ws, p, res, sec, title_prefix="Hoàn tất dựng cơ khí"):
+        st = self.mech_status(ws)
+        g = (res or {}).get("grade") or {}
+        tot = g.get("total") or 0
+        pas = g.get("passed") or 0
+        rep = p.read("out/report.md", "")
+        calls = (p.state or {}).get("calls") or []
+        w_calls = sum(1 for c in calls if c.get("who") == "worker")
+        s_calls = sum(1 for c in calls if c.get("who") == "strong")
+        self.emit("mech_result", passed=pas, total=tot, usd=round(float(p.state.get("usd") or 0.0), 3),
+                  stopped=(res or {}).get("stopped"), tasks=st.get("tasks") or [],
+                  worker_calls=w_calls, strong_calls=s_calls,
+                  has_step=st.get("has_step"), has_stl=st.get("has_stl"), has_mp4=st.get("has_mp4"), report=rep)
+        msg = "**%s**: %s · chi phí cố vấn **%.2f USD** (Qwen làm %d lượt, cố vấn %d lượt)." % (
+            title_prefix, ("%d/%d kiểm tra đạt" % (pas, tot) if tot else ((res or {}).get("stopped") or "đã xử lý")),
+            float(p.state.get("usd") or 0.0), w_calls, s_calls)
+        self.emit("final", text=msg, warnings=max(0, tot - pas) if tot else 0, gates=0, steps=len(calls), sec=round(sec, 1),
+                  resume=False, budget=None, peak_ctx=0)
+
+    def _mech_turn(self, text, planner, block="", worker=None, planner_model="", planner_effort="", worker_model="", worker_effort=""):
+        t0 = time.time()
+        ws = self.cfg.get("workspace") or ""
+        if not self.local or not ws or not os.path.isdir(ws):
+            raise ValueError("Chế độ Cơ khí (`mech`) cần chọn một Thư mục làm việc (Dự án) trên máy trước.")
+        p = self._mech_project(ws, planner, planner_model, planner_effort, worker, worker_model, worker_effort)
+        has_plan = os.path.isfile(p.path("plan.py"))
+        m = re.search(r"(?:^|\s)@([A-Za-z_][A-Za-z0-9_]*)\b", text)
+        if m and has_plan:
+            task_name = m.group(1)
+            change_req = re.sub(r"(?:^|\s)@" + re.escape(task_name) + r"\b", "", text).strip() or text
+            res = p.edit_task(task_name, change_req)
+            self._emit_mech_finish(ws, p, res, time.time() - t0, "Đã sửa @" + task_name)
+            return
+        low = text.strip().lower()
+        if has_plan and low in ("duyệt", "approve", "chạy", "run", "dựng", "build", "duyệt và chạy", "duyệt & dựng"):
+            p.approve()
+            res = p.run()
+            self._emit_mech_finish(ws, p, res, time.time() - t0)
+            return
+        req = text + (("\n\nATTACHED FILES:\n" + block) if block else "")
+        tasks = p.plan(req)
+        self.emit("mech_plan", tasks=[{"name": n, "summary": s} for n, s in tasks],
+                  plan_md=p.read("plan.md", ""), usd=round(float(p.state.get("usd") or 0.0), 3),
+                  project=os.path.basename(ws.rstrip("/\\")))
+        self.emit("final", text="Đã lập kế hoạch cơ khí gồm **%d chi tiết** (`plan.md`). Kiểm tra rồi bấm **✓ Duyệt kế hoạch & Cho Qwen dựng**." % len(tasks),
+                  warnings=0, gates=0, steps=len(tasks), sec=round(time.time() - t0, 1))
+
+    def mech_action(self, op, body=None):
+        """Handle local interactive UI actions for Mechanical Mode (approve_run, animate, status)."""
+        if not self.local:
+            return 403, {"error": "local only"}
+        ws = self.cfg.get("workspace") or ""
+        if op == "status":
+            return 200, self.mech_status(ws)
+        if not ws or not os.path.isdir(ws):
+            return 400, {"error": "Chưa chọn thư mục dự án."}
+        if op not in ("approve_run", "animate"):
+            return 400, {"error": "unknown mech op"}
+        with self.lock:
+            if self.busy:
+                return 409, {"error": "busy"}
+            self.busy, self.stop = True, False
+
+        def _bg():
+            t0 = time.time()
+            try:
+                if op == "approve_run":
+                    p = self._mech_project(ws, self.cfg["planner"])
+                    p.approve()
+                    res = p.run()
+                    self._emit_mech_finish(ws, p, res, time.time() - t0)
+                else:
+                    blender = self.blender_exe()
+                    if not blender:
+                        raise RuntimeError("Không tìm thấy Blender 4.x để dựng video.")
+                    ffmpeg = shutil.which("ffmpeg")
+                    if not ffmpeg:
+                        raise RuntimeError("Không tìm thấy ffmpeg để nén video MP4.")
+                    self.emit("phase", what="mech-blender")
+                    frames = int((body or {}).get("frames") or 144)
+                    res = mech_engine.animate(ws, blender, ffmpeg, mech_sandbox.Box, frames=frames, log=lambda m: None)
+                    self.emit("file", op="saved", path="out/animation.mp4")
+                    st = self.mech_status(ws)
+                    self.emit("mech_result", passed=0, total=0, usd=st.get("usd", 0.0), tasks=st.get("tasks") or [],
+                              has_step=st.get("has_step"), has_stl=st.get("has_stl"), has_mp4=True,
+                              report="Đã xuất Blender `.blend`, `.glb` và `out/animation.mp4`.")
+                    self.emit("final", text="Đã xuất **Blender animation** (`out/animation.mp4`, `out/scene.blend`, `out/scene.glb`). Bấm **▶ Phát video Blender** bên trên để xem.",
+                              warnings=0, gates=0, steps=1, sec=round(time.time() - t0, 1))
+            except Exception as e:  # noqa: BLE001
+                self.emit("error", text="%s: %s" % (type(e).__name__, str(e)[:300]))
+            finally:
+                with self.lock:
+                    self.busy = False
+
+        threading.Thread(target=_bg, daemon=True).start()
+        return 200, {"ok": True}
 
     def _autosave_scene(self):
         """Keep the scene in the project folder: <name>.blend plus <name>.scene/ (plan.json, parts/*.py) that rebuilds it. A disk problem must never break the chat."""
@@ -694,6 +848,10 @@ def public_settings(cfg):
     except SystemExit:
         has_key = False
     return {"url": cfg["url"], "model": cfg["model"], "planner": cfg["planner"], "worker": cfg.get("worker") or "qwen",
+            "design_mode": cfg.get("design_mode") or "scene", "planner_model": cfg.get("planner_model") or "",
+            "planner_effort": cfg.get("planner_effort") or "", "followup_effort": cfg.get("followup_effort") or "auto",
+            "worker_model": cfg.get("worker_model") or "", "worker_effort": cfg.get("worker_effort") or "",
+            "mech_budget_usd": float(cfg.get("mech_budget_usd") if cfg.get("mech_budget_usd") is not None else 10.0),
             "relay": cfg.get("relay") or {}, "has_key": has_key, "advisors": advisors.meta(cfg), "models": advisors.models_meta(cfg), "availability": advisors.availability(cfg),
             "viewer": cfg.get("viewer") or {"kind": "auto", "command": ""}, "viewer_label": viewers.resolve(cfg)[1], "viewers_detected": viewers.detected(), "workspace": cfg.get("workspace") or "", "lessons_auto": bool(cfg.get("lessons_auto", True)),
             "configured": bool(cfg.get("_path")), "config_path": cfg.get("_path") or config.user_config_path()}
@@ -1027,10 +1185,13 @@ def make_handler(sess, token, hosts, data_dir):
                 text = str(body.get("text", "")).strip()
                 planner, pm0, pe0 = advisors.parse_model_spec(str(body.get("planner") or sess.cfg["planner"]).strip(), sess.cfg)
                 worker, wm0, we0 = advisors.parse_model_spec(str(body.get("worker") or sess.cfg.get("worker") or "qwen").strip(), sess.cfg)
-                p_model = str(body.get("planner_model") or pm0 or "").strip()
-                p_effort = str(body.get("planner_effort") or pe0 or "").strip()
-                w_model = str(body.get("worker_model") or wm0 or "").strip()
-                w_effort = str(body.get("worker_effort") or we0 or "").strip()
+                p_model = str(body.get("planner_model") or pm0 or sess.cfg.get("planner_model") or "").strip()
+                p_effort = str(body.get("planner_effort") or pe0 or sess.cfg.get("planner_effort") or "").strip()
+                w_model = str(body.get("worker_model") or wm0 or sess.cfg.get("worker_model") or "").strip()
+                w_effort = str(body.get("worker_effort") or we0 or sess.cfg.get("worker_effort") or "").strip()
+                d_mode = str(body.get("design_mode") or sess.cfg.get("design_mode") or "scene").strip().lower()
+                if d_mode not in ("scene", "mech"):
+                    return self._send(400, {"error": "unknown design_mode"})
                 if not text or len(text) > 8000:
                     return self._send(400, {"error": "empty or too long"})
                 if planner not in advisors.names(sess.cfg):
@@ -1073,9 +1234,9 @@ def make_handler(sess, token, hosts, data_dir):
                         return self._send(400, {"error": "pictures can only be sent to Claude or Antigravity CLI (choose one of them as the advisor)"})
                 ok = sess.send(text, planner, files, ups, imgs or None, worker=worker,
                                planner_model=p_model, planner_effort=p_effort, worker_model=w_model, worker_effort=w_effort,
-                               print_mode=str(body.get("print_mode") or "auto").strip().lower())
+                               print_mode=str(body.get("print_mode") or "auto").strip().lower(), design_mode=d_mode)
                 self._send(200 if ok else 409, {"ok": True} if ok else {"error": "busy"})
-            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/pick_folder", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills"):
+            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/pick_folder", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills"):
                 if not sess.local:
                     return self._send(403, {"error": "settings and quit are only available when the chat is bound to this computer (no --allow-remote)"})
                 if u.path == "/api/probe_model":
@@ -1085,6 +1246,9 @@ def make_handler(sess, token, hosts, data_dir):
                     return self._send(200, advisors.probe_id(sess.cfg, sess.llm, mid))
                 if u.path == "/api/scene_video":
                     return self._send(*sess.render_scene_video())
+                if u.path == "/api/mech":
+                    op = str(body.get("op") or "").strip() if isinstance(body, dict) else ""
+                    return self._send(*sess.mech_action(op, body if isinstance(body, dict) else None))
                 if u.path == "/api/quit":
                     sess.quit = True; self._send(200, {"ok": True}); return
                 if u.path in ("/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender"):
@@ -1269,7 +1433,15 @@ def make_handler(sess, token, hosts, data_dir):
                         a.pop("key_file", None)                                               # the browser never chooses which file is read as a key
                 adv_in = body.get("advisors", [{k: v for k, v in a.items() if k != "key_file"} for a in saved.values()])
                 clean, err = config.validate_settings({"url": body.get("url", cur["url"]), "model": body.get("model", cur["model"]), "advisors": adv_in, "viewer": body.get("viewer", cur.get("viewer") or {}), "workspace": body.get("workspace", cur.get("workspace") or ""),
-                                                       "planner": body.get("planner", cur["planner"]), "worker": body.get("worker", cur.get("worker") or "qwen"), "relay": body.get("relay", cur.get("relay") or {})})
+                                                       "planner": body.get("planner", cur["planner"]), "worker": body.get("worker", cur.get("worker") or "qwen"),
+                                                       "design_mode": body.get("design_mode", cur.get("design_mode") or "scene"),
+                                                       "planner_model": body.get("planner_model", cur.get("planner_model") or ""),
+                                                       "planner_effort": body.get("planner_effort", cur.get("planner_effort") or ""),
+                                                       "followup_effort": body.get("followup_effort", cur.get("followup_effort") or "auto"),
+                                                       "worker_model": body.get("worker_model", cur.get("worker_model") or ""),
+                                                       "worker_effort": body.get("worker_effort", cur.get("worker_effort") or ""),
+                                                       "mech_budget_usd": body.get("mech_budget_usd", cur.get("mech_budget_usd", 10.0)),
+                                                       "relay": body.get("relay", cur.get("relay") or {})})
                 if err:
                     return self._send(400, {"error": err})
                 key = str(body.get("key") or "").strip()

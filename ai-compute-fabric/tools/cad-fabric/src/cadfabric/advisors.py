@@ -271,12 +271,40 @@ def discover_api_models(url, kind="openai", key="", timeout=15):
     return {"ok": True, "models": [c["id"] for c in catalog], "catalog": catalog, "detail": "%d model" % len(catalog), "callable": True, "badge": "sẵn sàng"}
 
 
-def _agy_model_effort(model, effort):
+def agy_direct_model(home=None):
+    """Return a direct agy model when ~/.gemini/antigravity-cli/settings.json defaults to an Orchestrator."""
+    sp = os.path.join(home or os.path.expanduser("~"), ".gemini", "antigravity-cli", "settings.json")
+    try:
+        with open(sp, encoding="utf-8") as f:
+            sd = json.load(f)
+    except (OSError, ValueError, TypeError):
+        return ""
+    raw = str((sd or {}).get("model") or "").strip().lower() if isinstance(sd, dict) else ""
+    if "orchestrator" in raw:
+        if "neon" in raw:
+            return "gemini-4-neon"
+        if "argon" in raw:
+            return "gemini-4-argon"
+        return "gemini-4-carbon"
+    return ""
+
+
+def _agy_model_effort(model, effort, home=None):
     """Strip any baked effort suffix (-low/-medium/-high/-xhigh/-max) when an explicit --effort is also chosen so `agy` does not reject the pair."""
     m = str(model or "").strip()
     e = str(effort or "").strip()
     if m and e:
         m = _AGY_SUFFIX.sub(r"\1", m)
+    elif not m and e:
+        sp = os.path.join(home or os.path.expanduser("~"), ".gemini", "antigravity-cli", "settings.json")
+        try:
+            with open(sp, encoding="utf-8") as f:
+                sd = json.load(f)
+        except (OSError, ValueError, TypeError):
+            sd = None
+        raw = str(sd.get("model") or "").strip() if isinstance(sd, dict) else ""
+        if not raw or "orchestrator" in raw.lower():
+            m = agy_direct_model(home) or "gemini-4-carbon"
     return m, e
 
 
@@ -741,7 +769,8 @@ def ask_metered(a, prompt, cfg=None, timeout=600, system=None, images=None, max_
                     argv += ["--system-prompt", system]
                 clipped = clip_prompt(prompt, cli_lim)
                 stdin = clipped
-                if images and (os.name == "nt" or os.environ.get("CADFABRIC_IMAGES_AS_FILES")):
+                as_files = bool(images and (os.name == "nt" or os.environ.get("CADFABRIC_IMAGES_AS_FILES")))
+                if as_files:
                     # the CLI exits silently on Windows when given base64 image blocks: save them in the throw-away folder and let the model read them with the Read tool only
                     paths = []
                     for i, im in enumerate(images):
@@ -753,29 +782,44 @@ def ask_metered(a, prompt, cfg=None, timeout=600, system=None, images=None, max_
                     argv += ["--add-dir", wd]
                     stdin = "Look at these picture files with the Read tool first: " + ", ".join(paths) + "\n\n" + clipped
                     images = None
-                if images:                                                       # images go in as base64 content blocks over stream-json
+                elif images or a.get("stream"):                                 # stream-json keeps text separate from thinking and survives max_output_tokens
                     argv[argv.index("--output-format") + 1] = "stream-json"
-                    argv += ["--input-format", "stream-json", "--verbose"]
-                    blocks = [{"type": "image", "source": {"type": "base64", "media_type": im["mime"], "data": im["data"]}} for im in images]
-                    stdin = json.dumps({"type": "user", "message": {"role": "user", "content": blocks + [{"type": "text", "text": clipped}]}}) + "\n"
+                    if "--verbose" not in argv:
+                        argv += ["--verbose"]
+                    if images:                                                   # images go in as base64 content blocks over stream-json
+                        argv += ["--input-format", "stream-json"]
+                        blocks = [{"type": "image", "source": {"type": "base64", "media_type": im["mime"], "data": im["data"]}} for im in images]
+                        stdin = json.dumps({"type": "user", "message": {"role": "user", "content": blocks + [{"type": "text", "text": clipped}]}}) + "\n"
                 try:
                     r = subprocess.run(argv, input=stdin, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, cwd=wd, **NOWIN)
                 except subprocess.TimeoutExpired:
                     return "", "timed out after %ds" % timeout, {}
-            if images:
-                d = {}
-                for ln in (r.stdout or "").splitlines():
-                    try:
-                        x = json.loads(ln)
-                    except ValueError:
-                        continue
-                    if isinstance(x, dict) and x.get("type") == "result":
-                        d = x
-            else:
-                d = json.loads(r.stdout or "{}")
+            d, msg_order, msg_texts = {}, [], {}
+            for ln in (r.stdout or "").strip().splitlines():
+                try:
+                    x = json.loads(ln)
+                except ValueError:
+                    continue
+                if not isinstance(x, dict):
+                    continue
+                if x.get("type") == "assistant" and isinstance(x.get("message"), dict):
+                    mid = str(x["message"].get("id") or len(msg_order))
+                    parts = [b.get("text", "") for b in (x["message"].get("content") or []) if isinstance(b, dict) and b.get("type") == "text"]
+                    if parts:
+                        if mid not in msg_texts:
+                            msg_order.append(mid)
+                        msg_texts[mid] = "".join(parts)
+                elif x.get("type") == "result" or "result" in x or "is_error" in x:
+                    d = x
+            streamed = "".join(msg_texts[k] for k in msg_order).strip()
             u = d.get("usage") or {}
             text = (d.get("result") or "").strip()
+            hit_max = (d.get("error") == "max_output_tokens" or d.get("apiError") == "max_output_tokens" or "output token maximum" in text.lower())
             if r.returncode != 0 or d.get("is_error") or not text:
+                if hit_max and streamed:
+                    return streamed, "", {"input": u.get("input_tokens", 0), "cache_read": u.get("cache_read_input_tokens", 0),
+                                          "cache_write": u.get("cache_creation_input_tokens", 0), "output": u.get("output_tokens", 0),
+                                          "usd": d.get("total_cost_usd", 0) or 0, "estimated": False, "truncated": True}
                 err_msg = text or ((r.stderr or "").strip().splitlines() or ["no output"])[-1]
                 return "", "exit %d: %s" % (r.returncode, str(err_msg)[:200]), {"usd": d.get("total_cost_usd", 0) or 0}     # a failed call can still be billed
             return text, "", {"input": u.get("input_tokens", 0), "cache_read": u.get("cache_read_input_tokens", 0), "cache_write": u.get("cache_creation_input_tokens", 0),
@@ -904,12 +948,13 @@ def _ask_api_metered(a, prompt, timeout, key, system=None, max_tokens=None, temp
         u = (d or {}).get("usage")
         usage = {"input": u.get("input_tokens", 0), "output": u.get("output_tokens", 0),
                  "cache_read": u.get("cache_read_input_tokens", 0), "cache_write": u.get("cache_creation_input_tokens", 0),
-                 "usd": 0, "estimated": False} if isinstance(u, dict) else {"input": (len(user_text) + len(system or "")) // 4, "output": len(out) // 4, "cache_read": 0, "cache_write": 0, "usd": 0, "estimated": True}
+                 "usd": 0, "estimated": False, "truncated": (d or {}).get("stop_reason") == "max_tokens"} if isinstance(u, dict) else {"input": (len(user_text) + len(system or "")) // 4, "output": len(out) // 4, "cache_read": 0, "cache_write": 0, "usd": 0, "estimated": True}
     else:
         out = (((d or {}).get("choices") or [{}])[0].get("message") or {}).get("content") or ""
         u = (d or {}).get("usage")
         usage = {"input": u.get("prompt_tokens", 0), "output": u.get("completion_tokens", 0),
-                 "cache_read": 0, "cache_write": 0, "usd": 0, "estimated": False} if isinstance(u, dict) and ("prompt_tokens" in u or "completion_tokens" in u) else {"input": (len(user_text) + len(system or "")) // 4, "output": len(out) // 4, "cache_read": 0, "cache_write": 0, "usd": 0, "estimated": True}
+                 "cache_read": 0, "cache_write": 0, "usd": 0, "estimated": False,
+                 "truncated": (((d or {}).get("choices") or [{}])[0].get("finish_reason") == "length")} if isinstance(u, dict) and ("prompt_tokens" in u or "completion_tokens" in u) else {"input": (len(user_text) + len(system or "")) // 4, "output": len(out) // 4, "cache_read": 0, "cache_write": 0, "usd": 0, "estimated": True}
     return (out.strip(), "", usage) if out.strip() else ("", "the advisor returned no text", {})
 
 
