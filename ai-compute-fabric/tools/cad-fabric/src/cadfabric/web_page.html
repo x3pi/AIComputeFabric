@@ -224,6 +224,7 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
  <div class="row"><button type="button" class="btn" id="l_cancel">Huỷ</button><button type="button" class="btn primary" id="l_save">Lưu</button></div></div></dialog>
 
 <dialog id="skdlg"><div class="hbox"><h2 id="skt">Cài skill</h2>
+ <div class="row" id="sk_pickrow" style="justify-content:flex-start" hidden><button type="button" class="btn small primary" id="sk_pick_dir">📁 Chọn thư mục…</button><button type="button" class="btn small" id="sk_pick_zip">📦 Chọn tệp .zip…</button><input type="file" id="sk_zip_inp" accept=".zip,application/zip" hidden><span class="mute small">Mở để trỏ tới thư mục hoặc tệp .zip</span></div>
  <label class="f" id="sk_lbl">Link GitHub (repo hoặc thư mục: github.com/chủ/repo hoặc .../tree/nhánh/thư-mục)<input id="sk_src" autocomplete="off"></label>
  <label class="f">Phạm vi<select id="sk_scope"><option value="project">Chỉ dự án này</option><option value="global">Mọi dự án</option></select></label>
  <div class="small mute">Skill sạch sẽ tự động kích hoạt ngay khi bạn gửi prompt (giống Codex &amp; Claude); chỉ skill bị cảnh báo prompt-injection hoặc tự bấm Tạm dừng mới chờ duyệt. Mã trong scripts/ không bao giờ được chạy.</div>
@@ -239,7 +240,8 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
 </div></dialog>
 
 <dialog id="bdlg"><div class="hbox">
- <h2>Chọn thư mục làm việc</h2><div class="mute small" id="bpath"></div>
+ <h2 id="btitle">Chọn thư mục làm việc</h2><div class="mute small" id="bpath"></div>
+ <div class="chipsrow" id="bshort" style="padding:0" hidden></div><div class="small ok" id="bhint" hidden></div>
  <div class="adv" id="blist"></div>
  <div class="row"><span class="sp"></span><button type="button" class="btn" id="bcancel">Huỷ</button><button type="button" class="btn primary" id="bok">Chọn thư mục này</button></div>
 </div></dialog>
@@ -1330,8 +1332,18 @@ function drawSkills(){const L=$("sklist");L.replaceChildren();const n=SK.filter(
 async function skillOp(op,name,extra){const r=await api("/api/skills",Object.assign({op,name},extra||{}));if(!r.ok&&r.d.error)toast(r.d.error);loadSkills()}
 async function viewSkill(name){const {ok,d}=await api("/api/skills?name="+encodeURIComponent(name));if(!ok){toast(d.error||"Không đọc được");return}$("skvt").textContent=name;$("skvn").textContent=(d.files&&d.files.length?"Tệp kèm theo: "+d.files.join(", "):"Không có tệp kèm theo");$("skvb").textContent=d.text;$("skview").showModal()}
 async function viewPackMap(slug){const {ok,d}=await api("/api/skills?pack_map="+encodeURIComponent(slug));if(!ok||!d.pack_map){toast((d&&d.error)||"Không đọc được bản đồ skill");return}const pm=d.pack_map;$("skvt").textContent="🗺 "+(pm.pack||pm.slug)+" — README.md";$("skvn").textContent=(pm.skills||[]).length+" skill"+(pm.stages&&pm.stages.length?" · Giai đoạn: "+pm.stages.join(", "):"");$("skvb").textContent=pm.readme||"";$("skview").showModal()}
-function openSkillForm(mode){skMode=mode;$("skt").textContent=mode==="url"?"Cài skill từ GitHub":"Cài skill từ thư mục / tệp .zip";$("sk_lbl").firstChild.textContent=mode==="url"?"Link GitHub (repo hoặc thư mục: github.com/chủ/repo hoặc .../tree/nhánh/thư-mục)":"Đường dẫn thư mục hoặc tệp .zip chứa bộ Skill (hỗ trợ gói nhiều giai đoạn + README.md)";$("sk_src").value="";$("sk_err").textContent="";$("sk_scope").value=WS?"project":"global";$("sk_scope").querySelector("option[value=project]").disabled=!WS;$("skdlg").showModal()}
+function openSkillForm(mode){skMode=mode;$("skt").textContent=mode==="url"?"Cài skill từ GitHub":"Cài skill từ thư mục / tệp .zip";$("sk_pickrow").hidden=mode!=="path";$("sk_lbl").firstChild.textContent=mode==="url"?"Link GitHub (repo hoặc thư mục: github.com/chủ/repo hoặc .../tree/nhánh/thư-mục)":"Đường dẫn đã chọn (hoặc dán đường dẫn thư mục / tệp .zip)";$("sk_src").placeholder=mode==="url"?"https://github.com/chu-so-huu/ten-repo":"Bấm “Chọn thư mục…” / “Chọn tệp .zip…” ở trên, hoặc dán đường dẫn";$("sk_src").value="";$("sk_err").textContent="";$("sk_scope").value=WS?"project":"global";$("sk_scope").querySelector("option[value=project]").disabled=!WS;$("skdlg").showModal()}
 $("skadd").onclick=()=>openSkillForm("url");$("skloc").onclick=()=>openSkillForm("path");$("sk_cancel").onclick=()=>$("skdlg").close();$("skv_close").onclick=()=>$("skview").close();$("tabskills").onclick=()=>showTab("skills");if($("skfilter"))$("skfilter").oninput=()=>drawSkills();
+if($("sk_pick_dir"))$("sk_pick_dir").onclick=()=>chooseFolder($("sk_src").value.trim()||WS||"",p=>{$("sk_src").value=p;$("sk_err").textContent=""},{skills:true});
+if($("sk_pick_zip")&&$("sk_zip_inp")){$("sk_pick_zip").onclick=()=>{$("sk_zip_inp").value="";$("sk_zip_inp").click()};
+ $("sk_zip_inp").onchange=async()=>{const f=$("sk_zip_inp").files&&$("sk_zip_inp").files[0];if(!f)return;if(f.size>MAX_DROP){$("sk_err").textContent="Tệp .zip lớn hơn 80 MB";return}
+  $("sk_go").disabled=true;$("sk_pick_zip").disabled=true;$("sk_err").textContent="Đang nạp "+f.name+"…";
+  try{const res=await fetch("/api/upload_doc?name="+encodeURIComponent(f.name)+"&scope="+encodeURIComponent($("sk_scope").value),{method:"POST",headers:{"X-Requested-With":H["X-Requested-With"],"Content-Type":"application/octet-stream"},body:f});
+   let d={};try{d=await res.json()}catch(x){}
+   if(!res.ok){$("sk_err").textContent="Không cài được: "+(d.error||res.status);return}
+   if(d.skill_installed){$("skdlg").close();toast("✓ Đã cài "+fmtSk(d.added||[])+" — sẽ tự động kích hoạt khi bạn gửi prompt");loadSkills();poll()}
+   else{$("sk_err").textContent="Tệp .zip không phải gói Skill hợp lệ"}}
+  catch(x){$("sk_err").textContent="Không đọc được tệp .zip"}finally{$("sk_go").disabled=false;$("sk_pick_zip").disabled=false}}}
 $("sk_go").onclick=async()=>{const v=$("sk_src").value.trim();if(!v)return;$("sk_go").disabled=true;$("sk_err").textContent="Đang tải…";const r=await api("/api/skills",skMode==="url"?{op:"install",url:v,scope:$("sk_scope").value}:{op:"install_local",path:v,scope:$("sk_scope").value});$("sk_go").disabled=false;
  if(!r.ok){$("sk_err").textContent="Không cài được: "+(r.d.error||r.status);return}$("skdlg").close();toast("✓ Đã cài "+fmtSk(r.d.added||[])+" — sẽ tự động kích hoạt khi bạn gửi prompt"+(r.d.skipped&&r.d.skipped.length?" ("+r.d.skipped.length+" bị bỏ qua)":""));loadSkills()};
 /* ---- lessons: general practices rolled out of finished work, used only after approval ---- */
@@ -1503,13 +1515,30 @@ function fileMenu(e,rel,kind,isDir){const items=[];
 function tabMenu(e,id){const t=tabs.find(x=>x.rel===id);showCtx(e,[{label:"Đóng tab",fn:()=>closeTab(id)},{label:"Đóng các tab khác",off:tabs.length<2,fn:()=>{dispose3d();tabs=tabs.filter(x=>x.rel===id);activate(id)}},{label:"Đóng tất cả",fn:closeAllTabs},"-",
  {label:"Hiện trong thư mục",fn:()=>post("/api/reveal",id,"Đã mở thư mục chứa tệp")},{label:"Sao chép đường dẫn đầy đủ",fn:()=>copyText(fullPath(id))}])}
 $("attbtn").onclick=()=>openFiles("");$("fclose").onclick=()=>$("fdlg").close();
-let bcur="";
-async function browse(p){const {ok,d}=await api("/api/browse"+(p?"?path="+encodeURIComponent(p):""));if(!ok){alert(d.error||"không mở được thư mục");return}
- bcur=d.path;$("bpath").textContent=d.path;const l=$("blist");l.replaceChildren();
+let bcur="",bskills=false;
+const joinSep=(d,n)=>d.replace(/[\\\/]$/,"")+(d.includes("\\")?"\\":"/")+n;
+async function browse(p){const qs=[];if(p)qs.push("path="+encodeURIComponent(p));if(bskills)qs.push("skills=1");
+ const {ok,d}=await api("/api/browse"+(qs.length?"?"+qs.join("&"):""));if(!ok){alert(d.error||"không mở được thư mục");return}
+ bcur=d.path;$("bpath").textContent=d.path;
+ const bs=$("bshort");if(bs){bs.replaceChildren();const sc=bskills?(d.shortcuts||[]):[];bs.hidden=!sc.length;
+  for(const s of sc){const b=el("button","btn small"+(s.path===d.path?" primary":""),s.label);b.type="button";b.title=s.path;b.onclick=()=>browse(s.path);bs.appendChild(b)}}
+ const bh=$("bhint");if(bh){bh.hidden=!(bskills&&d.has_skill);if(!bh.hidden)bh.textContent="✓ Thư mục này có chứa SKILL.md — bấm “Chọn thư mục hiện tại” ở dưới để lấy"}
+ const l=$("blist");l.replaceChildren();
  if(d.parent){const r=el("div","opt","⬆ ..");r.style.cursor="pointer";r.onclick=()=>browse(d.parent);l.appendChild(r)}
- for(const n of d.dirs){const r=el("div","opt","📁 "+n);r.style.cursor="pointer";r.onclick=()=>browse(d.path.replace(/[\\\/]$/,"")+(d.path.includes("\\")?"\\":"/")+n);l.appendChild(r)}
- if(!d.dirs.length)l.appendChild(el("div","mute small","(không có thư mục con)"))}
-async function chooseFolder(start,done){if(window.PICKER){const {d}=await api("/api/pick_folder",{});if(d&&d.path)done(d.path);return}
+ const skDirs=new Set(bskills?(d.skill_dirs||[]):[]),zips=bskills?(d.zips||[]):[],skZips=new Set(bskills?(d.skill_zips||[]):[]);
+ for(const n of d.dirs){const fp=joinSep(d.path,n);const isSk=skDirs.has(n);const r=el("div","opt");r.style.cursor="pointer";r.style.alignItems="center";
+  r.appendChild(document.createTextNode((isSk?"🧩📁 ":"📁 ")+n));
+  if(isSk){r.appendChild(el("span","tag","SKILL.md"));const a=el("div","acts");const cbtn=el("button","btn small primary","Chọn");cbtn.type="button";cbtn.onclick=e=>{e.stopPropagation();$("bdlg").close();const fn=bmode;bmode=null;if(fn)fn(fp)};a.appendChild(cbtn);r.appendChild(a)}
+  r.onclick=()=>browse(fp);l.appendChild(r)}
+ for(const z of zips){const fp=joinSep(d.path,z);const isSkZ=skZips.has(z);const r=el("div","opt");r.style.cursor="pointer";r.style.alignItems="center";
+  r.appendChild(document.createTextNode((isSkZ?"🧩📦 ":"📦 ")+z));
+  if(isSkZ)r.appendChild(el("span","tag","gói Skill .zip"));
+  r.onclick=()=>{$("bdlg").close();const fn=bmode;bmode=null;if(fn)fn(fp)};l.appendChild(r)}
+ if(!d.dirs.length&&!zips.length)l.appendChild(el("div","mute small","(không có thư mục con)"))}
+async function chooseFolder(start,done,opts){bskills=!!(opts&&opts.skills);
+ if(window.PICKER){const {d}=await api("/api/pick_folder",{});if(d&&d.path)done(d.path);return}
+ if($("btitle"))$("btitle").textContent=bskills?"Chọn thư mục hoặc tệp .zip Skill":"Chọn thư mục làm việc";
+ if($("bok"))$("bok").textContent=bskills?"Chọn thư mục hiện tại":"Chọn thư mục này";
  bmode=done;await browse(start||"");$("bdlg").showModal()}
 $("w_pick").onclick=()=>{$("dlg").close();$("projbtn").click()};
 function drawProj(){$("pcur").textContent=WS?"Đang dùng: "+WS:"Chưa chọn dự án";const l=$("plist");l.replaceChildren();

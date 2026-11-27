@@ -523,6 +523,69 @@ class Api(Folder):
         self.assertEqual((s_fl, d_fl["skill_installed"]), (200, True))
         self.assertEqual(d_fl["auto_approved"], ["ren-he-met"])
 
+    def test_skill_browse_and_zip_picker_scope(self):
+        import io
+        from cadfabric import skills as sk_mod, web as web_pkg
+        os.makedirs(os.path.join(self.d, "my-skill"))
+        open(os.path.join(self.d, "my-skill", "SKILL.md"), "w", encoding="utf-8").write(
+            "---\nname: my-skill\ndescription: Single folder skill\n---\nAlways bevel sharp outer edges by 0.5 mm.\n"
+        )
+        os.makedirs(os.path.join(self.d, "nested-pack", "stage-1", "sub-skill"))
+        open(os.path.join(self.d, "nested-pack", "stage-1", "sub-skill", "SKILL.md"), "w", encoding="utf-8").write(
+            "---\nname: sub-skill\ndescription: Nested pack skill\n---\nVerify fastener thread engagement >= 1.5x diameter.\n"
+        )
+        os.makedirs(os.path.join(self.d, "plain-dir"))
+
+        def mk_zip(entries):
+            b = io.BytesIO()
+            with zipfile.ZipFile(b, "w") as z:
+                for n, t in entries.items():
+                    z.writestr(n, t)
+            return b.getvalue()
+
+        with open(os.path.join(self.d, "pack.zip"), "wb") as f:
+            f.write(mk_zip({"pack/SKILL.md": "---\nname: zip-pack-sk\ndescription: Pack from zip\n---\nUse M5 hex bolts.\n"}))
+        with open(os.path.join(self.d, "plain.zip"), "wb") as f:
+            f.write(mk_zip({"readme.txt": "plain archive without skill"}))
+
+        ck = "%s=t" % self.web.cookie_name(self.srv.port)
+        c = http.client.HTTPConnection("127.0.0.1", self.srv.port, timeout=20)
+        # 1) Default /api/browse stays unchanged (no zips/skill_dirs leaked)
+        c.request("GET", "/api/browse?path=" + urllib.parse.quote(self.d), headers={"Cookie": ck})
+        r1 = c.getresponse(); d1 = json.loads(r1.read())
+        self.assertEqual(r1.status, 200)
+        self.assertEqual(d1["dirs"], ["my-skill", "nested-pack", "plain-dir"])
+        self.assertNotIn("zips", d1)
+
+        # 2) /api/browse?skills=1 identifies skill folders (0..2 depth), skill .zips, and shortcuts
+        c.request("GET", "/api/browse?path=" + urllib.parse.quote(self.d) + "&skills=1", headers={"Cookie": ck})
+        r2 = c.getresponse(); d2 = json.loads(r2.read())
+        self.assertEqual(r2.status, 200)
+        self.assertEqual(d2["skill_dirs"], ["my-skill", "nested-pack"])
+        self.assertEqual(d2["zips"], ["pack.zip", "plain.zip"])
+        self.assertEqual(d2["skill_zips"], ["pack.zip"])
+        self.assertTrue(any(os.path.realpath(s["path"]) == os.path.realpath(self.d) for s in d2["shortcuts"]))
+
+        # 3) Passing a .zip file path to /api/browse?skills=1 resolves cleanly to its parent folder
+        c.request("GET", "/api/browse?path=" + urllib.parse.quote(os.path.join(self.d, "pack.zip")) + "&skills=1", headers={"Cookie": ck})
+        r3 = c.getresponse(); d3 = json.loads(r3.read())
+        self.assertEqual((r3.status, os.path.realpath(d3["path"])), (200, os.path.realpath(self.d)))
+
+        # 4) /api/upload_doc?scope=global respects explicit scope when picking .zip in Skill dialog
+        raw_gl = mk_zip({"global-sk/SKILL.md": "---\nname: global-sk\ndescription: Global skill test\n---\nApply ISO 2768-m general tolerance.\n"})
+        c.request("POST", "/api/upload_doc?name=global-sk.zip&scope=global", body=raw_gl,
+                  headers={"Cookie": ck, "X-Requested-With": "cadfabric", "Content-Type": "application/octet-stream", "Content-Length": str(len(raw_gl))})
+        r4 = c.getresponse(); d4 = json.loads(r4.read())
+        self.assertEqual((r4.status, d4["skill_installed"], d4["auto_approved"]), (200, True, ["global-sk"]))
+        dd = self.web.config.data_dir(self.srv.sess.cfg)
+        gl = [m for m in sk_mod.list_for(dd, self.d) if m["name"] == "global-sk"][0]
+        self.assertEqual((gl["scope"], gl["status"]), ("global", "approved"))
+
+        # 5) UI picker elements exist in web_page.html
+        html = open(os.path.join(os.path.dirname(web_pkg.__file__), "web_page.html"), encoding="utf-8").read()
+        for tok in ('id="sk_pick_dir"', 'id="sk_pick_zip"', 'id="sk_zip_inp"', 'id="bshort"'):
+            self.assertIn(tok, html)
+
     def test_multistage_25_skill_pack_zip_and_unpacked_folder_with_readme_map(self):
         import io
         from cadfabric import docqa, skills as sk_mod

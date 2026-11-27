@@ -14,6 +14,67 @@ BLENDER_GLB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blender"
 SCENE_EXPORT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scene_export.py")
 MAX_BODY = 40_000
 MAX_BODY_SEND = 7_000_000                      # /api/send may carry up to 3 pictures (base64)
+_SKIP_BROWSE_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
+
+
+def _dir_has_skill(folder):
+    """Fast bounded check (depth 0..2, <= 40 subdirs) for whether `folder` directly contains or wraps a SKILL.md."""
+    seen = 0
+
+    def scan(d, depth):
+        nonlocal seen
+        try:
+            with os.scandir(d) as it:
+                entries = list(it)
+        except OSError:
+            return False
+        subs = []
+        for ent in entries:
+            name = ent.name
+            if name.startswith("."):
+                continue
+            try:
+                if ent.is_file(follow_symlinks=False):
+                    if name.lower() == "skill.md":
+                        return True
+                elif depth < 2 and name not in _SKIP_BROWSE_DIRS and ent.is_dir(follow_symlinks=False):
+                    subs.append(ent.path)
+            except OSError:
+                continue
+        for sub in sorted(subs)[:40]:
+            if seen >= 40:
+                break
+            seen += 1
+            if scan(sub, depth + 1):
+                return True
+        return False
+
+    return scan(folder, 0)
+
+
+def _browse_shortcuts(workspace):
+    """Deduplicated quick-jump folders shown when browsing for a Skill folder or .zip pack."""
+    cands = [
+        ("Dự án", workspace or ""),
+        ("Tải xuống", os.path.expanduser("~/Downloads")),
+        ("Tài liệu", os.path.expanduser("~/Documents")),
+        ("Desktop", os.path.expanduser("~/Desktop")),
+        ("Thư mục chính", os.path.expanduser("~")),
+        (".agents/skills", os.path.expanduser("~/.agents/skills")),
+        (".claude/skills", os.path.expanduser("~/.claude/skills")),
+        (".codex/skills", os.path.expanduser("~/.codex/skills")),
+    ]
+    out, seen = [], set()
+    for lbl, p in cands:
+        if not p:
+            continue
+        ap = os.path.abspath(p)
+        rp = os.path.realpath(ap)
+        if rp in seen or not os.path.isdir(ap):
+            continue
+        seen.add(rp)
+        out.append({"label": lbl, "path": ap})
+    return out
 
 
 def spawn_window(project, session=None):
@@ -1593,14 +1654,26 @@ def make_handler(sess, token, hosts, data_dir):
             elif u.path == "/api/browse":
                 if not sess.local:
                     return self._send(403, {"error": "folder browsing is only available when the chat is bound to this computer"})
+                skills_mode = (q.get("skills") or [""])[0] == "1"
                 cur = os.path.abspath(os.path.expanduser((q.get("path") or [""])[0] or sess.cfg.get("workspace") or "~"))
+                if skills_mode and os.path.isfile(cur):
+                    cur = os.path.dirname(cur) or cur
                 if not os.path.isdir(cur):
                     return self._send(400, {"error": "not a folder"})
                 try:
-                    names = sorted((n for n in os.listdir(cur) if not n.startswith(".") and os.path.isdir(os.path.join(cur, n))), key=str.lower)
+                    raw_names = [n for n in os.listdir(cur) if not n.startswith(".")]
+                    names = sorted((n for n in raw_names if os.path.isdir(os.path.join(cur, n))), key=str.lower)
                 except OSError as e:
                     return self._send(400, {"error": str(e)[:120]})
-                self._send(200, {"path": cur, "parent": os.path.dirname(cur) if os.path.dirname(cur) != cur else "", "dirs": names[:500]})
+                res = {"path": cur, "parent": os.path.dirname(cur) if os.path.dirname(cur) != cur else "", "dirs": names[:500]}
+                if skills_mode:
+                    zips = sorted((n for n in raw_names if n.lower().endswith(".zip") and os.path.isfile(os.path.join(cur, n))), key=str.lower)[:100]
+                    res["has_skill"] = _dir_has_skill(cur)
+                    res["skill_dirs"] = [d for d in names[:200] if _dir_has_skill(os.path.join(cur, d))]
+                    res["zips"] = zips
+                    res["skill_zips"] = [z for z in zips[:25] if skills_mod.is_skill_zip(os.path.join(cur, z))]
+                    res["shortcuts"] = _browse_shortcuts(sess.cfg.get("workspace") or "")
+                self._send(200, res)
             elif u.path == "/api/scene_view":
                 view = (q.get("view") or ["iso"])[0]
                 if view not in ("iso", "side", "top", "iso_end_of_motion"):
@@ -1865,7 +1938,9 @@ def make_handler(sess, token, hosts, data_dir):
                 if not skills_mod.is_skill_zip(data):
                     return self._send(400, {"error": "Tệp .zip này không chứa SKILL.md (nếu là tài liệu nén, hãy giải nén .pdf/.docx/.md rồi thả vào)."})
                 ws = sess.cfg.get("workspace") or ""
-                res, err = skills_mod.install_zip_bytes(data_dir, ws, data, "dropped:" + name, scope=("project" if ws else "global"),
+                req_scope = (q.get("scope") or [""])[0]
+                use_scope = req_scope if req_scope in ("project", "global") and (req_scope != "project" or ws) else ("project" if ws else "global")
+                res, err = skills_mod.install_zip_bytes(data_dir, ws, data, "dropped:" + name, scope=use_scope,
                                                         auto_approve=True, default_pack=os.path.splitext(name)[0])
                 if not res or not res.get("added"):
                     return self._send(400, {"error": err or "; ".join("%s: %s" % x for x in (res or {}).get("skipped", []))[:250] or "không cài được skill từ tệp .zip"})
