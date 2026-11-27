@@ -46,6 +46,7 @@ class Session:
         self.lock = threading.Lock()
         self.events, self.busy, self.stop, self.history, self.measure, self.last_usage = [], False, False, None, None, None
         self.thread = None
+        self._selected_model_id = ""
         self.sid, self.created, self.title = None, "", ""          # the saved-session record this conversation is written to
 
     def emit(self, kind, **kw):
@@ -896,8 +897,147 @@ class Session:
             self.ledger = ledger_mod.Ledger()
             self.sid, self.created, self.title = None, "", ""
             self.autofile = None
+            self._selected_model_id = ""
         self.backend.reset()
         return True
+
+    def list_project_models(self):
+        """Scan the current workspace for editable 3D models (mech, scene3d) and standalone CAD/mesh files."""
+        ws = self.cfg.get("workspace") or ""
+        if not self.local or not ws or not os.path.isdir(ws):
+            return {"models": [], "active": ""}
+        real_ws = os.path.realpath(ws)
+        models, covered = [], set()
+        step_p = os.path.join(real_ws, "out", "assembly.step")
+        if os.path.isfile(os.path.join(real_ws, "plan.py")) and os.path.isfile(step_p):
+            models.append({"id": "mech:out/assembly.step", "label": "⚙ Cơ khí: out/assembly.step", "rel": "out/assembly.step",
+                           "kind": "step", "mode": "mech", "editable": True, "mtime": round(os.path.getmtime(step_p), 2)})
+            covered.update({"out/assembly.step", "out/scene.blend", "out/scene.glb"})
+        try:
+            top_names = sorted(os.listdir(real_ws))
+        except OSError:
+            top_names = []
+        for n in top_names:
+            if not n.endswith(".scene") or ws_mod._denied([n]):
+                continue
+            sdir = os.path.join(real_ws, n)
+            pj = os.path.join(sdir, "plan.json")
+            if os.path.isdir(sdir) and os.path.isfile(pj):
+                slug = n[:-6]
+                bl = os.path.join(real_ws, slug + ".blend")
+                glb = os.path.join(sdir, "scene.glb")
+                mt = os.path.getmtime(bl) if os.path.isfile(bl) else (os.path.getmtime(glb) if os.path.isfile(glb) else os.path.getmtime(pj))
+                models.append({"id": "scene:" + slug, "label": "🎨 Cảnh 3D: " + slug, "rel": n + "/scene.glb",
+                               "kind": "glb", "mode": "scene", "editable": True, "mtime": round(mt, 2)})
+                for ext in (".blend", ".step", ".stp", ".stl", ".3mf", ".glb"):
+                    covered.add(slug + ext)
+                covered.add(n + "/scene.glb"); covered.add(n + "/scene.step"); covered.add(n + "/scene.stl")
+        dirs_to_scan = [("", real_ws)]
+        for n in top_names:
+            if n.startswith(".") or n in ("work",) or n.endswith(".scene") or ws_mod._denied([n]):
+                continue
+            fp = os.path.realpath(os.path.join(real_ws, n))
+            if os.path.isdir(fp) and fp.startswith(real_ws + os.sep):
+                dirs_to_scan.append((n + "/", fp))
+        for prefix, dpath in dirs_to_scan:
+            try:
+                entries = sorted(os.listdir(dpath))
+            except OSError:
+                continue
+            for fn in entries:
+                if fn.startswith(".") or ws_mod._denied([fn]):
+                    continue
+                full = os.path.realpath(os.path.join(dpath, fn))
+                if not os.path.isfile(full) or not full.startswith(real_ws + os.sep):
+                    continue
+                rel = prefix + fn
+                if rel in covered:
+                    continue
+                k = ws_mod.kind_of(fn)
+                if k in ("step", "glb", "blend", "stl"):
+                    models.append({"id": "file:" + rel, "label": "🧊 " + rel, "rel": rel,
+                                   "kind": k, "mode": "file", "editable": False, "mtime": round(os.path.getmtime(full), 2)})
+        models.sort(key=lambda m: m["mtime"], reverse=True)
+        models = models[:40]
+        ids = {m["id"] for m in models}
+        active = self._selected_model_id if self._selected_model_id in ids else ""
+        if not active and self.autofile and self.autofile.endswith(".blend"):
+            cand = "scene:" + os.path.basename(self.autofile)[:-6]
+            if cand in ids:
+                active = cand
+        if not active and models and self.history is None:
+            active = models[0]["id"]
+        return {"models": models, "active": active}
+
+    def select_project_model(self, model_id):
+        """Switch the active 3D model in the workspace (load .scene/ for editing or select mech/standalone file)."""
+        if not self.local:
+            return 403, {"error": "local only"}
+        ws = self.cfg.get("workspace") or ""
+        if not ws or not os.path.isdir(ws):
+            return 400, {"error": "Chưa chọn thư mục dự án."}
+        with self.lock:
+            if self.busy:
+                return 409, {"error": "busy: wait for the current job"}
+        if model_id.startswith("scene:"):
+            slug = model_id[6:]
+            sdir, err = ws_mod.resolve(ws, slug + ".scene")
+            if err or not os.path.isdir(sdir) or not os.path.isfile(os.path.join(sdir, "plan.json")):
+                return 404, {"error": "Không tìm thấy thư mục cảnh " + slug + ".scene"}
+            bfull, _berr = ws_mod.resolve(ws, slug + ".blend")
+            new_sid = history_mod.new_id()
+            wd = os.path.join(config.data_dir(self.cfg), "scenes", new_sid)
+            os.makedirs(os.path.join(wd, "parts"), exist_ok=True)
+            for fn in ("plan.json", "usage.json", "scene.glb", "report.json"):
+                src = os.path.join(sdir, fn)
+                if os.path.isfile(src):
+                    shutil.copyfile(src, os.path.join(wd, fn))
+            pdir = os.path.join(sdir, "parts")
+            if os.path.isdir(pdir):
+                for fn in os.listdir(pdir):
+                    sp = os.path.join(pdir, fn)
+                    if os.path.isfile(sp):
+                        shutil.copyfile(sp, os.path.join(wd, "parts", fn))
+            if bfull and os.path.isfile(bfull):
+                shutil.copyfile(bfull, os.path.join(wd, "scene.blend"))
+            lo, hi, n_parts = [0.0, 0.0, 0.0], [100.0, 100.0, 100.0], 1
+            glb_p = os.path.join(wd, "scene.glb")
+            if os.path.isfile(glb_p):
+                try:
+                    gp = scene_export.glb_extract_parts(glb_p)
+                    if gp:
+                        n_parts = len(gp)
+                        lo = [min(float(v.min(axis=0)[i]) * 1000.0 for v, _ in gp.values() if len(v)) for i in range(3)]
+                        hi = [max(float(v.max(axis=0)[i]) * 1000.0 for v, _ in gp.values() if len(v)) for i in range(3)]
+                except Exception:  # noqa: BLE001
+                    pass
+            sz = [round(h - l, 2) for l, h in zip(lo, hi)]
+            com = [round((l + h) / 2.0, 2) for l, h in zip(lo, hi)]
+            meas = {"volume": 0.0, "bbox_size": sz, "bbox_min": [round(x, 2) for x in lo], "bbox_max": [round(x, 2) for x in hi],
+                    "com": com, "faces": 0, "edges": 0, "vertices": 0, "solids": n_parts, "valid": True, "links": ""}
+            with self.lock:
+                self.sid, self.created, self.title = new_sid, time.strftime("%Y-%m-%d %H:%M:%S"), slug
+                self.autofile = bfull if (bfull and os.path.isfile(bfull)) else os.path.join(os.path.realpath(ws), slug + ".blend")
+                self.history = {"scene3d": True, "workdir": wd}
+                self.measure = meas
+                self._selected_model_id = model_id
+                self.events.append({"kind": "file", "op": "read", "path": slug + ".scene/", "t": round(time.time(), 1)})
+            return 200, {"ok": True, "id": model_id, "mode": "scene"}
+        if model_id.startswith(("mech:", "file:")):
+            mode_t, rel = model_id.split(":", 1)
+            k = ws_mod.kind_of(rel)
+            if k not in ("step", "glb", "blend", "stl"):
+                return 400, {"error": "unsupported model type"}
+            full, _m, err = ws_mod.binary_file(ws, rel, k)
+            if err or not full:
+                return 400, {"error": err or "no such file"}
+            with self.lock:
+                self.history = None
+                self.measure = None
+                self.autofile = None
+                self._selected_model_id = model_id
+            return 200, {"ok": True, "id": model_id, "mode": mode_t, "rel": rel, "kind": k}
+        return 400, {"error": "invalid model id"}
 
     def close(self):
         self.backend.close()
@@ -1008,6 +1148,10 @@ def make_handler(sess, token, hosts, data_dir):
                     return self._send(403, {"error": "lessons are only available when the chat is bound to this computer"})
                 ws = sess.cfg.get("workspace") or ""
                 self._send(200, {"lessons": lessons_mod.list_for(data_dir, ws), "project": ws, "reflecting": sess.reflecting, "auto": bool(sess.cfg.get("lessons_auto", True))})
+            elif u.path == "/api/models":
+                if not sess.local:
+                    return self._send(403, {"error": "project models are only available when the chat is bound to this computer"})
+                self._send(200, sess.list_project_models())
             elif u.path == "/api/files":
                 if not sess.local:
                     return self._send(403, {"error": "the working folder is only available when the chat is bound to this computer"})
@@ -1298,7 +1442,7 @@ def make_handler(sess, token, hosts, data_dir):
                                planner_model=p_model, planner_effort=p_effort, worker_model=w_model, worker_effort=w_effort,
                                print_mode=str(body.get("print_mode") or "auto").strip().lower(), design_mode=d_mode)
                 self._send(200 if ok else 409, {"ok": True} if ok else {"error": "busy"})
-            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/pick_folder", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills"):
+            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/select_model", "/api/pick_folder", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills"):
                 if not sess.local:
                     return self._send(403, {"error": "settings and quit are only available when the chat is bound to this computer (no --allow-remote)"})
                 if u.path == "/api/probe_model":
@@ -1311,6 +1455,9 @@ def make_handler(sess, token, hosts, data_dir):
                 if u.path == "/api/mech":
                     op = str(body.get("op") or "").strip() if isinstance(body, dict) else ""
                     return self._send(*sess.mech_action(op, body if isinstance(body, dict) else None))
+                if u.path == "/api/select_model":
+                    mid = str(body.get("id") or "").strip() if isinstance(body, dict) else ""
+                    return self._send(*sess.select_project_model(mid))
                 if u.path == "/api/quit":
                     sess.quit = True; self._send(200, {"ok": True}); return
                 if u.path in ("/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender"):

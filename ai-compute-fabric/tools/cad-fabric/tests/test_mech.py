@@ -427,6 +427,41 @@ class MechPipeline(unittest.TestCase):
         events.append({"kind": "final", "text": "ok", "warnings": 0})
         self.assertTrue(lessons_mod.auto_signals(events))
 
+    def test_project_models_listing_and_switching(self):
+        from cadfabric import config as cfg_mod, web
+        # Set up workspace with a mech assembly, a .scene folder, and a standalone .stl
+        os.makedirs(os.path.join(self.dir, "out"), exist_ok=True)
+        with open(os.path.join(self.dir, "plan.py"), "w") as f:
+            f.write(PLAN)
+        with open(os.path.join(self.dir, "out", "assembly.step"), "w") as f:
+            f.write("ISO-10303-21;\n")
+        sdir = os.path.join(self.dir, "bot.scene")
+        os.makedirs(os.path.join(sdir, "parts"), exist_ok=True)
+        with open(os.path.join(sdir, "plan.json"), "w") as f:
+            json.dump({"parts": [{"id": "base"}]}, f)
+        with open(os.path.join(self.dir, "extra.stl"), "w") as f:
+            f.write("solid s\nendsolid s\n")
+        tmp_data = tempfile.mkdtemp()
+        old_dd = cfg_mod.data_dir
+        cfg_mod.data_dir = lambda c: tmp_data
+        try:
+            sess = web.Session(None, dict(cfg_mod.DEFAULTS, workspace=self.dir), local=True)
+            listed = sess.list_project_models()
+            ids = {m["id"] for m in listed["models"]}
+            self.assertEqual(ids, {"mech:out/assembly.step", "scene:bot", "file:extra.stl"})
+            st_sc, r_sc = sess.select_project_model("scene:bot")
+            self.assertEqual(st_sc, 200)
+            self.assertEqual(r_sc["mode"], "scene")
+            self.assertTrue(sess.history.get("scene3d"))
+            self.assertIsNotNone(sess.measure)
+            st_fl, r_fl = sess.select_project_model("file:extra.stl")
+            self.assertEqual(st_fl, 200)
+            self.assertEqual(r_fl["kind"], "stl")
+            self.assertIsNone(sess.history)
+        finally:
+            cfg_mod.data_dir = old_dd
+            shutil.rmtree(tmp_data)
+
 
 
 if __name__ == "__main__":

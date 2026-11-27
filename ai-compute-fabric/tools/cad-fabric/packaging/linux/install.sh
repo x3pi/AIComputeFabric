@@ -34,10 +34,47 @@ if [ $BUNDLED -eq 0 ] && [ $ONLINE -eq 0 ]; then die "this bundle carries wheels
 
 step "Stopping a running CadFabric (so the upgrade can replace its files)"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}/cadfabric"
-if [ -f "$DATA/app.json" ]; then
-  PID="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('pid',''))" "$DATA/app.json" 2>/dev/null || true)"
-  if [ -n "$PID" ] && [ -r "/proc/$PID/cmdline" ] && tr '\0' ' ' < "/proc/$PID/cmdline" | grep -q cadfabric; then kill "$PID" 2>/dev/null || true; sleep 2; echo "stopped pid $PID"; fi
-fi
+shopt -s nullglob
+for AF in "$DATA"/app*.json; do
+  PID="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('pid',''))" "$AF" 2>/dev/null || true)"
+  if [ -n "$PID" ] && [ -r "/proc/$PID/cmdline" ] && tr '\0' ' ' < "/proc/$PID/cmdline" | grep -q cadfabric; then kill "$PID" 2>/dev/null || true; echo "stopped pid $PID"; fi
+  rm -f "$AF" 2>/dev/null || true
+done
+shopt -u nullglob
+ANCESTORS=" "
+CUR=$$
+while [ -n "$CUR" ] && [ "$CUR" -gt 1 ] 2>/dev/null; do
+  ANCESTORS="$ANCESTORS$CUR "
+  CUR="$(awk '{print $4}' "/proc/$CUR/stat" 2>/dev/null || true)"
+done
+is_cadfabric_proc() {
+  local p="$1"
+  python3 - "$p" "$PREFIX" <<'PYEOF'
+import sys
+p, pref = sys.argv[1], sys.argv[2]
+try:
+    args = open(p + "/cmdline", "rb").read().decode("utf-8", "replace").split("\0")
+except OSError:
+    sys.exit(1)
+args = [a for a in args if a]
+if not args or args[0].endswith(("sh", "bash")):
+    sys.exit(1)
+line = " ".join(args[:3])
+hit = (pref + "/venv/bin/" in line) or ("cadfabric" in " ".join(args[:2]) and any(x in args for x in ("app", "serve", "mech")))
+sys.exit(0 if hit else 1)
+PYEOF
+}
+for P in /proc/[0-9]*; do
+  PID="${P##*/}"
+  case "$ANCESTORS" in *" $PID "*) continue;; esac
+  [ -O "$P" ] && is_cadfabric_proc "$P" && { kill "$PID" 2>/dev/null || true; echo "stopped old cadfabric pid $PID"; }
+done
+sleep 1
+for P in /proc/[0-9]*; do
+  PID="${P##*/}"
+  case "$ANCESTORS" in *" $PID "*) continue;; esac
+  [ -O "$P" ] && is_cadfabric_proc "$P" && kill -9 "$PID" 2>/dev/null || true
+done
 
 step "Virtual environment in $PREFIX"
 mkdir -p "$PREFIX"
