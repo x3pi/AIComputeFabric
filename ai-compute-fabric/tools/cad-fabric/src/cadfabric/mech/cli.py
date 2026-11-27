@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="cadfabric mech", description=__doc__)
-    ap.add_argument("action", choices=("setup", "plan", "approve", "run", "edit", "status", "view", "animate"))
+    ap.add_argument("action", choices=("setup", "plan", "requirements", "approve", "run", "edit", "status", "view", "animate"))
     ap.add_argument("--project", default=".", help="folder with spec.md (and optionally hw.py, check.py)")
     ap.add_argument("--request", help="plan: describe the machine when the folder has no spec.md")
     ap.add_argument("--task", help="edit: task/part name to rebuild (without task_ prefix)")
@@ -18,6 +18,8 @@ def main(argv=None):
     ap.add_argument("--followup-effort", help="effort override for follow-up stages: auto, low, medium, high (default from settings)")
     ap.add_argument("--budget-usd", type=float, help="stop calling the advisor beyond this total (default 10)")
     ap.add_argument("--fix-rounds", type=int)
+    ap.add_argument("--no-requirements", action="store_true", help="plan: do not ask the advisor for the list of checks (requirements.json)")
+    ap.add_argument("--no-auto-check", action="store_true", help="plan: do not generate product-specific sandbox checks (check_auto.py)")
     ap.add_argument("--frames", type=int, default=144, help="animate: number of frames at 24 fps (default 144 = 6s)")
     ap.add_argument("--no-browser", action="store_true", help="view: print the URL without opening a window/browser")
     ap.add_argument("--browser", action="store_true", help="view: open in the web browser instead of the desktop window")
@@ -52,11 +54,18 @@ def main(argv=None):
     p = engine.Project(a.project,
                        worker=lambda s, u: models.worker(cfg, s, u, model=w_model, effort=w_effort),
                        strong=lambda s, u, st=None: models.strong(cfg, advisor, s, u, model=adv_model, effort=adv_effort, stage=st, followup_effort=fu_effort),
-                       box=sandbox.Box, log=lambda m: print(m, flush=True), budget_usd=budget_usd, fix_rounds=a.fix_rounds)
+                       box=sandbox.Box, log=lambda m: print(m, flush=True), budget_usd=budget_usd, fix_rounds=a.fix_rounds,
+                       requirements=not a.no_requirements, auto_check=(not a.no_requirements and not a.no_auto_check))
     try:
         if a.action == "plan":
             tasks = p.plan(a.request)
-            print("\nplan with %d tasks: %s\nread %s, then: cadfabric mech approve --project %s" % (len(tasks), ", ".join(t[0] for t in tasks), p.path("plan.md"), p.dir))
+            print("\nplan with %d tasks: %s\n\n%s\nread %s, then: cadfabric mech approve --project %s" % (len(tasks), ", ".join(t[0] for t in tasks), p._checks_markdown(), p.path("plan.md"), p.dir))
+        elif a.action == "requirements":                                     # show the list; make it when the project has none
+            if p.requirements() is None and p.make_requirements() is None:
+                print("error: the advisor gave no usable list", file=sys.stderr); return 2
+            if p.opt.get("auto_check") and not p.read("check.py", "") and not p.read("check_auto.py", "") and p._needs_auto_checks():
+                p.make_auto_checks()
+            print(p._checks_markdown() + "\nedit %s if needed, then: cadfabric mech approve --project %s" % (p.path("requirements.json"), p.dir))
         elif a.action == "approve":
             p.approve(); print("approved")
         elif a.action == "run":

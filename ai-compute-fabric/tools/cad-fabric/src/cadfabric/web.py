@@ -575,6 +575,7 @@ class Session:
             skills=skills,
             budget_usd=budget,
             requirements=True,
+            auto_check=True,
         )
 
     def _emit_mech_finish(self, ws, p, res, sec, title_prefix="Hoàn tất dựng cơ khí"):
@@ -639,6 +640,8 @@ class Session:
         rctx = self._research_context(max_chars=12000)
         req = text + (("\n\n" + rctx) if rctx else "") + (("\n\nATTACHED FILES:\n" + block) if block else "")
         tasks = p.plan(req)
+        if os.path.isfile(p.path("check_auto.py")):
+            self.emit("file", op="saved", path="check_auto.py")
         self.emit("mech_plan", tasks=[{"name": n, "summary": s} for n, s in tasks],
                   plan_md=p.read("plan.md", ""), usd=round(float(p.state.get("usd") or 0.0), 3), checks=p.checks_summary(),
                   project=os.path.basename(ws.rstrip("/\\")))
@@ -679,6 +682,10 @@ class Session:
                     p = self._mech_project(ws, self.cfg["planner"])
                     if p.requirements() is None and p.make_requirements() is None:
                         raise RuntimeError("Cố vấn không đưa ra được danh sách kiểm dùng được; hãy thử lại.")
+                    if p.opt.get("auto_check") and not p.read("check.py", "") and not p.read("check_auto.py", "") and p._needs_auto_checks():
+                        p.make_auto_checks()
+                        if os.path.isfile(p.path("check_auto.py")):
+                            self.emit("file", op="saved", path="check_auto.py")
                     tasks = [{"name": n, "summary": ""} for n in (self.mech_status(ws).get("tasks") or [])]
                     self.emit("file", op="saved", path="requirements.json")
                     self.emit("mech_plan", tasks=tasks, usd=round(float(p.state.get("usd") or 0.0), 3), checks=p.checks_summary(),

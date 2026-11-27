@@ -377,7 +377,7 @@ function put(e){const log=$("log"),near=log.scrollHeight-log.scrollTop-log.clien
 let phase=null;
 const PH={plan:"Cố vấn đang lập kế hoạch",parts:"Qwen đang dựng chi tiết",build:"Blender đang dựng và kiểm tra cảnh",review:"Cố vấn đang duyệt kết quả",undo:"Hoàn tác chỉnh sửa chưa đạt","advisor-skills":"Đang hỏi kỹ năng cố vấn",llm:"Qwen đang suy nghĩ",cad:"Đang dựng bằng CadQuery","mech-setup":"Đang khởi tạo Sandbox Docker lần đầu (1–2 phút)","mech-plan":"Cố vấn đang lập kế hoạch cơ khí","mech-worker":"Qwen đang dựng chi tiết cơ khí","mech-strong":"Cố vấn đang hỗ trợ kỹ thuật","mech-assembly":"Đang kiểm tra lắp ghép sandbox","mech-blender":"Blender đang dựng & xuất video","docs-scan":"Đang mở tài liệu","docs-read":"Đang đọc tài liệu","docs-merge":"Đang gộp ghi chú","docs-sum":"Đang soạn câu trả lời","research-web":"Cố vấn đang tra cứu internet & phân tích","research-ask":"Đang phân tích phương án kỹ thuật"};
 async function mechAct(op,btn){if(busy)return;if(btn)btn.disabled=true;const r=await api("/api/mech",{op});if(!r.ok){if(btn)btn.disabled=false;toast("✗ "+(r.d.error||r.status));return}poll()}
-const STAGE={spec:"viết đặc tả","plan-design":"bước 1/2: thiết kế chi tiết","plan-assembly":"bước 2/2: lắp ghép"};
+const STAGE={spec:"viết đặc tả","spec-requirements":"lập danh sách đo kiểm","spec-autocheck":"nghiên cứu & viết bộ kiểm sandbox riêng","plan-design":"bước 1/2: thiết kế chi tiết","plan-assembly":"bước 2/2: lắp ghép"};
 let acts=[],actAt=0,stopping=false,lost=0;
 const dur=s=>s<60?s+" s":Math.floor(s/60)+" phút "+(s%60)+" s";
 function actLine(a,extra){const sec=a.sec+extra,quiet=a.quiet+extra,n=v=>Number(v).toLocaleString("vi-VN");let t=a.who+" · ",warn="";
@@ -455,6 +455,7 @@ function render(ev){if(ev.kind==="phase"){phase={what:ev.what,step:ev.step,total
   if(ev.checks)b.appendChild(checksBox(ev.checks));
   const row=el("div","acts");row.style.marginTop="8px";
   if(ev.checks&&ev.checks.list){const rq=el("button","btn small","📋 Xem / sửa requirements.json");rq.type="button";rq.onclick=()=>sfView("requirements.json","text");row.appendChild(rq)}
+  if(ev.checks&&ev.checks.auto_file){const ca=el("button","btn small","🧪 Xem / sửa check_auto.py");ca.type="button";ca.onclick=()=>sfView("check_auto.py","text");row.appendChild(ca)}
   const go=el("button","btn small primary","✓ Duyệt kế hoạch & Cho Qwen dựng");go.type="button";go.onclick=()=>mechAct("approve_run",go);row.appendChild(go);
   const pm=el("button","btn small","📄 Xem plan.md");pm.type="button";pm.onclick=()=>sfView("plan.md","text");row.appendChild(pm);
   b.appendChild(row);d.appendChild(b);put(d)}
@@ -478,11 +479,15 @@ function render(ev){if(ev.kind==="phase"){phase={what:ev.what,step:ev.step,total
  else if(ev.kind==="error")put(el("div","err","Lỗi: "+ev.text))}
 function checksBox(c){const box=el("div");box.style.marginTop="8px";
  if(c.custom)box.appendChild(el("div","chk ok","Có bộ kiểm riêng của dự án (check.py)."));
- if(!c.list){if(!c.custom)box.appendChild(el("div","chk bad","⚠ Chưa có danh sách kiểm: chỉ kiểm cơ bản, không đo yêu cầu nào trong spec.md."));return box}
- box.appendChild(el("b",0,"Sẽ đo "+c.checks.length+" mục"+(c.unchecked.length?" · "+c.unchecked.length+" mục KHÔNG kiểm được":"")+" — hãy đối chiếu với yêu cầu trước khi duyệt:"));
+ const ac=c.auto_checks||[];
+ if(!c.list&&!c.auto_file){if(!c.custom)box.appendChild(el("div","chk bad","⚠ Chưa có danh sách kiểm: chỉ kiểm cơ bản, không đo yêu cầu nào trong spec.md."));return box}
+ const tot=(c.checks?c.checks.length:0)+ac.length;
+ box.appendChild(el("b",0,"Sẽ đo "+tot+" mục"+(c.unchecked&&c.unchecked.length?" · "+c.unchecked.length+" mục KHÔNG kiểm được":"")+" — hãy đối chiếu với yêu cầu trước khi duyệt:"));
  (c.notes||[]).forEach(n=>box.appendChild(el("div","chk bad","⚠ "+n)));
- const l=el("ul");c.checks.forEach(x=>{const li=el("li");li.appendChild(el("b",0,x.id+": "));li.appendChild(document.createTextNode(x.text));li.appendChild(el("small",0," → đo: "+x.how));li.lastChild.style.display="block";l.appendChild(li)});box.appendChild(l);
- if(c.unchecked.length){const u=el("div","pit");u.appendChild(el("b",0,"Chưa kiểm:"));const m=el("ul");c.unchecked.forEach(x=>m.appendChild(el("li",0,x.id+": "+x.text+" — "+x.why)));u.appendChild(m);box.appendChild(u)}
+ if(c.checks&&c.checks.length){const l=el("ul");c.checks.forEach(x=>{const li=el("li");li.appendChild(el("b",0,x.id+": "));li.appendChild(document.createTextNode(x.text));li.appendChild(el("small",0," → đo: "+x.how));li.lastChild.style.display="block";l.appendChild(li)});box.appendChild(l)}
+ if(c.auto_file&&ac.length){box.appendChild(el("div","chk ok","🧪 Bộ kiểm sandbox tự sinh cho sản phẩm (check_auto.py — "+ac.length+" mục OpenCascade):"));
+  const l2=el("ul");ac.forEach(x=>{const li=el("li");li.appendChild(el("b",0,x.id+": "));li.appendChild(document.createTextNode(x.text));li.appendChild(el("small",0," → đo: "+x.how));li.lastChild.style.display="block";l2.appendChild(li)});box.appendChild(l2)}
+ if(c.unchecked&&c.unchecked.length){const u=el("div","pit");u.appendChild(el("b",0,"Chưa kiểm:"));const m=el("ul");c.unchecked.forEach(x=>m.appendChild(el("li",0,x.id+": "+x.text+" — "+x.why)));u.appendChild(m);box.appendChild(u)}
  return box}
 function hero(show){const h=$("hero");if(show&&!h){const dm=($("s_mode")&&$("s_mode").value==="mech")?"mech":"scene";const x=el("div","hero");x.id="hero";
   const titles={mech:"Thiết kế CAD Cơ khí & Trợ lý Kỹ thuật",scene:"Mô hình 3D Blender & Trợ lý Đa năng"};

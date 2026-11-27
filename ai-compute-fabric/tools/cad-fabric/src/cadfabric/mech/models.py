@@ -60,7 +60,7 @@ def stage_effort(stage, primary_effort="", followup_effort="auto", preset=""):
     st = str(stage or "").strip().lower()
     prim = str(primary_effort or "").strip().lower()
     fu = str(followup_effort or "auto").strip().lower()
-    if not st or st in ("plan-design", "plan"):
+    if not st or st in ("plan-design", "plan", "spec-requirements", "spec-autocheck"):
         return prim
     if fu and fu != "auto":
         return fu
