@@ -504,6 +504,45 @@ class MechPipeline(unittest.TestCase):
             cfg_mod.data_dir = old_dd
             shutil.rmtree(tmp_data)
 
+    def test_per_model_effort_discovery_and_normalization(self):
+        from cadfabric import advisors
+        self.assertEqual(advisors.normalize_effort_for({"type": "api", "kind": "openai"}, "high"), "think")
+        self.assertEqual(advisors.normalize_effort_for({"type": "api", "kind": "openai"}, "low"), "nothink")
+        self.assertEqual(advisors.normalize_effort_for({"type": "api", "kind": "anthropic"}, "high"), "")
+        # Mock agy models output with different supported efforts per model
+        old_run = advisors.subprocess.run
+        old_find = advisors.find_exe
+        old_cache = dict(advisors._AGY_CACHE)
+        advisors._AGY_CACHE.update({"models": [], "efforts": [], "catalog": []})
+        advisors.find_exe = lambda n, cfg=None: "/usr/bin/agy" if n == "agy" else None
+        fake_out = "\n".join([
+            "  gemini-4-neon-low\tGemini 4 Neon (Low)",
+            "  gemini-4-neon-medium\tGemini 4 Neon (Medium)",
+            "  gemini-4-neon-high\tGemini 4 Neon (High)",
+            "  gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)",
+            "  gemini-4-carbon-low\tGemini 4 Carbon (Low)",
+            "  gemini-4-carbon-medium\tGemini 4 Carbon (Medium)",
+            "  gemini-4-carbon-high\tGemini 4 Carbon (High)",
+            "  gemini-pro-orchestrator\tOrchestrator",
+        ])
+        advisors.subprocess.run = lambda *a, **kw: type("R", (), {"returncode": 0, "stdout": fake_out, "stderr": ""})()
+        try:
+            ag = advisors.discover_agy_models(probe_cli=True)
+            by_id = {c["id"]: c for c in ag["catalog"]}
+            self.assertEqual(by_id["gemini-4-neon"]["efforts"], ["low", "medium", "high", "xhigh"])
+            self.assertEqual(by_id["gemini-4-carbon"]["efforts"], ["low", "medium", "high"])
+            self.assertTrue(by_id["gemini-pro-orchestrator"]["no_effort"])
+            self.assertEqual(by_id["gemini-4-carbon-high"]["baked_effort"], "high")
+            # Normalization/clamping per model:
+            self.assertEqual(advisors.normalize_effort_for({"type": "cli", "preset": "agy", "model": "gemini-4-carbon"}, "max"), "high")
+            self.assertEqual(advisors.normalize_effort_for({"type": "cli", "preset": "agy", "model": "gemini-4-neon"}, "think"), "high")
+            self.assertEqual(advisors.normalize_effort_for({"type": "cli", "preset": "agy", "model": "gemini-4-neon"}, "xhigh"), "xhigh")
+            self.assertEqual(advisors.normalize_effort_for({"type": "cli", "preset": "agy", "model": "gemini-pro-orchestrator"}, "high"), "")
+        finally:
+            advisors.subprocess.run = old_run
+            advisors.find_exe = old_find
+            advisors._AGY_CACHE.update(old_cache)
+
 
 
 if __name__ == "__main__":

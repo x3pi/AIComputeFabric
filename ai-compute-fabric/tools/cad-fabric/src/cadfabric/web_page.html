@@ -301,16 +301,16 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
   <label class="f">Vai trò Cố vấn (lập kế hoạch tổng thể &amp; kiểm duyệt)<select id="s_planner"></select></label>
   <div class="row">
    <label class="f" style="flex:1">Model cố vấn cụ thể (tuỳ chọn)<input id="s_pmodel" list="s_pmodels" autocomplete="off" placeholder="Mặc định của provider"><datalist id="s_pmodels"></datalist></label>
-   <label class="f" style="min-width:130px">Mức suy nghĩ<select id="s_peffort"><option value="">Mặc định</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option><option value="max">max</option><option value="think">think</option><option value="nothink">nothink</option></select></label>
+   <label class="f" style="min-width:165px">Mức suy nghĩ<select id="s_peffort"><option value="">Mặc định</option></select></label>
   </div>
   <div class="row">
-   <label class="f" style="flex:1">Suy nghĩ các bước phụ / sửa lỗi (tiết kiệm token)<select id="s_fueffort"><option value="auto">Tự động hạ effort (Khuyên dùng · tiết kiệm 50–70%)</option><option value="low">low (nhanh &amp; rẻ nhất)</option><option value="medium">medium</option><option value="high">high (giữ nguyên mức cao)</option></select></label>
+   <label class="f" style="flex:1">Suy nghĩ các bước phụ / sửa lỗi (tiết kiệm token)<select id="s_fueffort"><option value="auto">Tự động hạ effort (Khuyên dùng · tiết kiệm 50–70%)</option></select></label>
    <label class="f" style="width:150px">Ngân sách Cơ khí (USD)<input id="s_mbudget" type="number" min="0.5" max="200" step="0.5" value="10"></label>
   </div>
   <label class="f">Vai trò Thực thi (viết từng chi tiết &amp; tự sửa)<select id="s_worker"></select></label>
   <div class="row">
    <label class="f" style="flex:1">Model thực thi cụ thể (tuỳ chọn)<input id="s_wmodel" list="s_wmodels" autocomplete="off" placeholder="Mặc định gateway"><datalist id="s_wmodels"></datalist></label>
-   <label class="f" style="min-width:130px">Suy nghĩ thực thi<select id="s_weffort"><option value="">Mặc định</option><option value="nothink">nothink</option><option value="think">think</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select></label>
+   <label class="f" style="min-width:165px">Suy nghĩ thực thi<select id="s_weffort"><option value="">Mặc định</option></select></label>
   </div>
  </div>
  <div id="relay"><label class="f">Máy có Codex (ssh) — ví dụ user@192.168.1.33<input id="r_host" autocomplete="off"></label>
@@ -828,7 +828,7 @@ function shortModelName(m){const s=String(m||"").trim();if(!s)return"";
  if(g)return(g[2][0].toUpperCase()+g[2].slice(1))+" "+g[1]+(g[3]?" ("+g[3]+")":"");
  return s.length>22?s.slice(0,20)+"…":s}
 function roleSpec(id){if(!id||id==="off"||id==="codex-relay")return{showModel:false,showEffort:false,models:[],catalog:[],efforts:[],defModel:"",defEffort:"",provider:id==="codex-relay"?"Codex SSH":"Tắt"};
- if(id==="qwen"||id==="nothink"||id==="think")return{showModel:true,showEffort:true,models:DISC.gateway||[],catalog:(DISC.gateway||[]).map(x=>({id:x,label:x,section:"main"})),efforts:["nothink","think"],defModel:($("s_model")?$("s_model").value.trim():""),defEffort:id==="think"?"think":"",provider:id==="think"?"Qwen (think)":id==="nothink"?"Qwen (nhanh)":"Qwen API"};
+ if(id==="qwen"||id==="nothink"||id==="think")return{showModel:true,showEffort:true,models:DISC.gateway||[],catalog:(DISC.gateway||[]).map(x=>({id:x,label:x,section:"main"})),efforts:["nothink","think"],defModel:($("s_model")?$("s_model").value.trim():""),defEffort:id==="think"?"think":"nothink",fixedEffort:(id==="think"?"think":(id==="nothink"?"nothink":"")),provider:id==="think"?"Qwen (think)":id==="nothink"?"Qwen (nhanh)":"Qwen API"};
  if(id==="codex"||id==="agy"){const pr=PRESETS[id]||{};return{showModel:true,showEffort:true,models:pr.models||[],catalog:pr.catalog||(pr.models||[]).map(x=>({id:x,label:x,section:"main"})),efforts:pr.efforts||[],defModel:"",defEffort:"",provider:id==="agy"?"Antigravity":"Codex"}}
  const a=ADVS.find(x=>x.id===id);if(!a)return{showModel:false,showEffort:false,models:[],catalog:[],efforts:[],defModel:"",defEffort:"",provider:id};
  if(a.type==="cli"){if(a.preset==="custom")return{showModel:false,showEffort:false,models:[],catalog:[],efforts:[],defModel:"",defEffort:"",provider:a.label};
@@ -927,7 +927,7 @@ async function discoverForId(id,noisy){if(!local||!id||id==="off"||id==="codex-r
  if(id==="agy"||ADVS.some(a=>a.id===id&&a.preset==="agy"))AGY_PROBED=true;
  const key=probeKey(id);if(r.d.models)DISC[key]=r.d.models;
  if(r.d.callable!==undefined){PROBE[key]={callable:!!r.d.callable,badge:r.d.badge||(r.d.callable?"sẵn sàng":"không gọi được"),reason:r.d.reason||r.d.detail||"",detail:r.d.detail||""}}
- ensureWorkingRoles(!noisy);chip();modelSync();["p","w"].forEach(rl=>{const p=rolePopEl(rl);if(p&&p.isConnected&&((p.matches&&p.matches(":popover-open"))||p.classList.contains(":popover-open")))renderRoleTree(rl)});
+ ensureWorkingRoles(!noisy);chip();modelSync();syncRoleInputs();["p","w"].forEach(rl=>{const p=rolePopEl(rl);if(p&&p.isConnected&&((p.matches&&p.matches(":popover-open"))||p.classList.contains(":popover-open")))renderRoleTree(rl)});
  if(noisy)toast(((r.d.callable!==false&&r.d.ok)?"✓ ":"✗ ")+(r.d.reason||r.d.detail||"Đã cập nhật model"))}
 async function refreshRoleModels(role){const cur=$(role==="p"?"planner":"worker").value;await discoverForId(cur,true);
  if(!AGY_PROBED&&cur!=="agy")await discoverForId("agy",false)}
@@ -951,20 +951,99 @@ function buildAdv(pool){const a=$("adv");a.replaceChildren();a.appendChild(el("d
   if(!x.builtin){const e=el("button","btn small","Sửa");e.type="button";e.onclick=ev=>{ev.preventDefault();openAdvForm(x)};const r=el("button","btn small","Xoá");r.type="button";r.onclick=ev=>{ev.preventDefault();delAdv(x.id)};ac.append(e,r)}
   if(ac.children.length)l.appendChild(ac);
   a.appendChild(l)}}
-function syncRoleInputs(){
- const fp=$("s_pmodels"),fw=$("s_wmodels"),pId=$("s_planner")?$("s_planner").value:"",wId=$("s_worker")?$("s_worker").value:"";
- if(fp){fp.replaceChildren();const sp=roleSpec(pId);(sp.models||[]).forEach(m=>{const o=el("option");o.value=m;fp.appendChild(o)})}
- if(fw){fw.replaceChildren();const sw=roleSpec(wId);(sw.models||[]).forEach(m=>{const o=el("option");o.value=m;fw.appendChild(o)})}
+const EFF_LABELS={
+ nothink:"nothink (tắt suy nghĩ · nhanh)",
+ think:"think (bật suy nghĩ sâu)",
+ minimal:"minimal (tối thiểu · cực nhanh)",
+ low:"low (nhanh · ít tốn token)",
+ medium:"medium (cân bằng)",
+ high:"high (sâu · kỹ thuật)",
+ xhigh:"xhigh (rất sâu)",
+ max:"max (tối đa · tốn nhiều quota)"
+};
+function effortsForModel(id,modelName){
+ const sp=roleSpec(id),m=String(modelName||"").trim();
+ if(!sp.showEffort)return{disabled:true,efforts:[],defEffort:"",fixedLabel:"(không hỗ trợ mức suy nghĩ)"};
+ if(sp.fixedEffort)return{disabled:true,efforts:[],defEffort:sp.fixedEffort,fixedLabel:"Cố định: "+(EFF_LABELS[sp.fixedEffort]||sp.fixedEffort)};
+ const adv=ADVS.find(x=>x.id===id)||{};
+ const isQ=(id==="qwen"||(adv.type==="api"&&adv.kind==="openai"));
+ if(isQ){
+  if(/:no_?think$/i.test(m))return{disabled:true,efforts:[],defEffort:"nothink",fixedLabel:"Cố định theo model: nothink"};
+  if(/:think$/i.test(m))return{disabled:true,efforts:[],defEffort:"think",fixedLabel:"Cố định theo model: think"};
+  return{disabled:false,efforts:["nothink","think"],defEffort:sp.defEffort||"nothink"};
+ }
+ const hit=m?(sp.catalog||[]).find(c=>c.id===m):null;
+ if(hit&&hit.baked_effort)return{disabled:true,efforts:[],defEffort:hit.baked_effort,fixedLabel:"Đã gắn sẵn trong tên: "+hit.baked_effort};
+ if(hit&&hit.no_effort)return{disabled:true,efforts:[],defEffort:"",fixedLabel:"Model này không có mức suy nghĩ"};
+ const effs=(hit&&Array.isArray(hit.efforts)&&hit.efforts.length)?hit.efforts:(sp.efforts||[]);
+ if(!effs.length)return{disabled:true,efforts:[],defEffort:"",fixedLabel:"(không có mức suy nghĩ)"};
+ return{disabled:false,efforts:effs,defEffort:(hit&&hit.default_effort)||sp.defEffort||""};
 }
-function pick(p){if($("s_planner").value!==p&&$("s_planner").querySelector('option[value="'+p+'"]'))$("s_planner").value=p;$("relay").classList.toggle("show",(p||$("s_planner").value)==="codex-relay");syncRoleInputs()}
+function fillEffortSelect(sel,info,preferred){
+ if(!sel)return;
+ const prev=preferred!==undefined?preferred:sel.value;
+ sel.replaceChildren();
+ if(info.disabled){
+  const o=el("option",0,info.fixedLabel||"(không áp dụng)");o.value="";sel.appendChild(o);sel.value="";sel.disabled=true;return;
+ }
+ sel.disabled=false;
+ const o0=el("option",0,info.defEffort?"Mặc định ("+info.defEffort+")":"Mặc định");o0.value="";sel.appendChild(o0);
+ for(const e of info.efforts){const o=el("option",0,EFF_LABELS[e]||e);o.value=e;sel.appendChild(o)}
+ let mapPrev=prev;
+ if(mapPrev&&!info.efforts.includes(mapPrev)){
+  if(mapPrev==="think"&&info.efforts.includes("high"))mapPrev="high";
+  else if(mapPrev==="nothink"&&info.efforts.includes("low"))mapPrev="low";
+  else if((mapPrev==="high"||mapPrev==="medium"||mapPrev==="xhigh"||mapPrev==="max")&&info.efforts.includes("think"))mapPrev="think";
+  else if((mapPrev==="low"||mapPrev==="minimal")&&info.efforts.includes("nothink"))mapPrev="nothink";
+  else mapPrev="";
+ }
+ sel.value=info.efforts.includes(mapPrev)?mapPrev:"";
+}
+function syncRoleInputs(pref){
+ const fp=$("s_pmodels"),fw=$("s_wmodels"),pId=$("s_planner")?$("s_planner").value:"",wId=$("s_worker")?$("s_worker").value:"";
+ const sp=roleSpec(pId),sw=roleSpec(wId),pmInp=$("s_pmodel"),wmInp=$("s_wmodel");
+ if(pmInp){pmInp.disabled=!sp.showModel;pmInp.placeholder=sp.showModel?(sp.defModel?"Mặc định: "+sp.defModel:"Mặc định của provider"):"(không chọn model con)";if(!sp.showModel)pmInp.value=""}
+ if(wmInp){wmInp.disabled=!sw.showModel;wmInp.placeholder=sw.showModel?(sw.defModel?"Mặc định: "+sw.defModel:"Mặc định gateway"):"(không chọn model con)";if(!sw.showModel)wmInp.value=""}
+ if(fp){fp.replaceChildren();(sp.models||[]).forEach(m=>{const o=el("option");o.value=m;fp.appendChild(o)})}
+ if(fw){fw.replaceChildren();(sw.models||[]).forEach(m=>{const o=el("option");o.value=m;fw.appendChild(o)})}
+ const pInfo=effortsForModel(pId,pmInp?pmInp.value:""),wInfo=effortsForModel(wId,wmInp?wmInp.value:"");
+ fillEffortSelect($("s_peffort"),pInfo,pref?pref.pe:undefined);
+ fillEffortSelect($("s_weffort"),wInfo,pref?pref.we:undefined);
+ const fuSel=$("s_fueffort");
+ if(fuSel){
+  const curFu=(pref&&pref.fu!==undefined)?pref.fu:(fuSel.value||"auto");
+  fuSel.replaceChildren();
+  if(pId==="off"||(pInfo.disabled&&!pInfo.defEffort)){
+   const o=el("option",0,"(không áp dụng)");o.value="auto";fuSel.appendChild(o);fuSel.value="auto";fuSel.disabled=true;
+  }else{
+   fuSel.disabled=false;
+   const oA=el("option",0,"Tự động hạ effort (Khuyên dùng · tiết kiệm 50–70%)");oA.value="auto";fuSel.appendChild(oA);
+   for(const e of pInfo.efforts){const o=el("option",0,EFF_LABELS[e]||e);o.value=e;fuSel.appendChild(o)}
+   fuSel.value=(curFu==="auto"||pInfo.efforts.includes(curFu))?curFu:"auto";
+  }
+ }
+}
+function pick(p){const pSel=$("s_planner");if(pSel.value!==p&&pSel.querySelector('option[value="'+p+'"]'))pSel.value=p;const cur=p||pSel.value;$("relay").classList.toggle("show",cur==="codex-relay");if(local&&cur==="agy"&&!AGY_PROBED)discoverForId("agy",false);syncRoleInputs()}
 $("s_planner").onchange=()=>pick($("s_planner").value);
-if($("s_worker"))$("s_worker").onchange=syncRoleInputs;
+if($("s_worker"))$("s_worker").onchange=()=>{if(local&&$("s_worker").value==="agy"&&!AGY_PROBED)discoverForId("agy",false);syncRoleInputs()};
+if($("s_pmodel")){$("s_pmodel").oninput=()=>syncRoleInputs();$("s_pmodel").onchange=()=>syncRoleInputs()}
+if($("s_wmodel")){$("s_wmodel").oninput=()=>syncRoleInputs();$("s_wmodel").onchange=()=>syncRoleInputs()}
 if($("modebtn"))$("modebtn").onclick=openSettings;
 function delAdv(id){if(!confirm("Xoá model này khỏi danh sách? (có hiệu lực sau khi bấm Lưu)"))return;custom=custom.filter(a=>a.id!==id);delete advKeys[id];if($("s_planner").value===id)$("s_planner").value="nothink";if($("s_worker").value===id)$("s_worker").value="qwen";relist()}
-function modelSync(){const pr=$("a_preset").value,info=PRESETS[pr]||{efforts:[],models:[]},cur=$("a_effort").value;$("a_modelw").hidden=pr==="custom";$("a_webw").hidden=pr==="custom"||$("a_type").value!=="cli";
+function modelSync(){const pr=$("a_preset").value,info=PRESETS[pr]||{efforts:[],models:[],catalog:[]},cur=$("a_effort").value,am=($("a_amodel")?$("a_amodel").value.trim():"");$("a_modelw").hidden=pr==="custom";$("a_webw").hidden=pr==="custom"||$("a_type").value!=="cli";
  if($("a_fbw"))$("a_fbw").hidden=!(pr==="claude"&&$("a_type").value==="cli");
- const sel=$("a_effort");sel.replaceChildren();const o0=el("option",0,"Mặc định");o0.value="";sel.appendChild(o0);for(const e of info.efforts){const o=el("option",0,e);o.value=e;sel.appendChild(o)}if(info.efforts.includes(cur))sel.value=cur;
+ const hit=am?(info.catalog||[]).find(c=>c.id===am):null;
+ const sel=$("a_effort");sel.replaceChildren();
+ if(hit&&hit.baked_effort){const o=el("option",0,"Đã gắn sẵn: "+hit.baked_effort);o.value="";sel.appendChild(o);sel.value="";sel.disabled=true}
+ else if(hit&&hit.no_effort){const o=el("option",0,"Model này không có mức suy nghĩ");o.value="";sel.appendChild(o);sel.value="";sel.disabled=true}
+ else{
+  sel.disabled=false;const effs=(hit&&Array.isArray(hit.efforts)&&hit.efforts.length)?hit.efforts:(info.efforts||[]);
+  const o0=el("option",0,"Mặc định");o0.value="";sel.appendChild(o0);
+  for(const e of effs){const o=el("option",0,EFF_LABELS[e]||e);o.value=e;sel.appendChild(o)}
+  if(effs.includes(cur))sel.value=cur;
+ }
  const dl=$("a_models");dl.replaceChildren();for(const m of info.models){const o=el("option");o.value=m;dl.appendChild(o)}}
+if($("a_amodel"))$("a_amodel").oninput=modelSync;
 function advFormSync(){modelSync();const t=$("a_type").value;$("g_api").hidden=t!=="api";$("g_cli").hidden=t!=="cli";const pr=$("a_preset").value;$("a_cmdw").hidden=!(t==="cli"&&pr==="custom");if($("a_thinkw"))$("a_thinkw").hidden=!(t==="api"&&$("a_kind").value==="openai");
  const d=$("a_det");if(pr==="custom"){d.className="small det no";d.textContent="Chương trình tự đặt chạy với quyền của bạn trên máy này."}else{const p=DET[pr];d.className="small det "+(p?"ok":"no");d.textContent=p?"✓ thấy tại "+p:"✗ chưa thấy trên máy này (cài và đăng nhập trước)"}}
 function openAdvForm(x){editId=x?x.id:null;$("a_tst").textContent="";const v=x||{type:"api",kind:"openai",preset:"claude",external:true};
@@ -1006,7 +1085,7 @@ function loadSettings(s){$("s_lauto").checked=s.lessons_auto!==false;$("w_dir").
  if($("s_mbudget"))$("s_mbudget").value=String(s.mech_budget_usd||10);
  const r=s.relay||{};$("r_host").value=r.host||"";$("r_dir").value=r.workdir||"";$("r_codex").value=r.codex||"codex";$("cfgpath").textContent="Lưu tại: "+s.config_path;advKeys={};$("advform").hidden=true;if(s.availability)AVAIL=s.availability;setAdvisors(s.advisors);pick(s.planner);if($("s_worker").querySelector('option[value="'+(s.worker||"qwen")+'"]'))$("s_worker").value=s.worker||"qwen";if($("planner").querySelector('option[value="'+s.planner+'"]'))$("planner").value=s.planner;if($("worker").querySelector('option[value="'+(s.worker||"qwen")+'"]'))$("worker").value=s.worker||"qwen";
  roleOver.p[s.planner]={model:s.planner_model||"",effort:s.planner_effort||""};roleOver.w[s.worker||"qwen"]={model:s.worker_model||"",effort:s.worker_effort||""};
- ensureWorkingRoles(true);syncRoleInputs();chip()}
+ ensureWorkingRoles(true);syncRoleInputs({pe:s.planner_effort||"",fu:s.followup_effort||"auto",we:s.worker_effort||""});chip()}
 function form(){const p=$("s_planner").value||"nothink",w=$("s_worker").value||"qwen";
  const strip=a=>{const o={};for(const k of["id","label","type","external","kind","url","model","effort","fallback_model","preset","command","web","think"])if(a[k]!==undefined&&a[k]!=="")o[k]=a[k];return o};
  return{url:$("s_url").value.trim(),model:$("s_model").value.trim(),key:$("s_key").value,planner:p,worker:w,

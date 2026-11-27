@@ -93,10 +93,14 @@ def strong(cfg, advisor_id, system, user, model=None, effort=None, timeout=3600,
         if dm:
             adv["model"] = dm
     if e_over:
+        e_clean = advisors.normalize_effort_for(adv, e_over, cfg)
         if adv.get("type") == "cli" and adv.get("preset") in advisors.CLI_PRESETS:
-            adv["effort"] = e_over
+            if e_clean:
+                adv["effort"] = e_clean
+            else:
+                adv.pop("effort", None)
         elif adv.get("type") == "api" and adv.get("kind") == "openai":
-            adv["think"] = e_over in ("medium", "high", "xhigh", "max", "think")
+            adv["think"] = (e_clean == "think")
     if adv.get("preset") == "claude":
         adv["stream"] = True
     os.environ.setdefault("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "128000")         # reasoning counts against this too

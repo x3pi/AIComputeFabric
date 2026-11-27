@@ -94,24 +94,34 @@ def discover_claude_models(home=None):
                 ms = ((d.get("catalog") or {}).get("config") or {}).get("models") or []
             except (OSError, ValueError, TypeError):
                 ms = []
+            family_meta = {}
             for m in ms:
                 if not isinstance(m, dict):
                     continue
                 mid = str(m.get("id") or "").strip()
                 if not mid or not _MODEL.match(mid) or mid in seen:
                     continue
-                rt = m.get("runtime") or {}
+                rt = m.get("runtime") if isinstance(m.get("runtime"), dict) else {}
+                th = m.get("thinking") if isinstance(m.get("thinking"), dict) else {}
                 short = str(m.get("short_name") or rt.get("family") or "").strip().lower()
                 if short and _MODEL.match(short) and short not in aliases:
                     aliases.append(short)
-                meffs = _valid_efforts(rt.get("effort_levels") or ((m.get("thinking") or {}).get("effort_options") or []), efforts)
+                no_think = str(th.get("type") or "").strip().lower() == "none"
+                meffs = [] if no_think else _valid_efforts(rt.get("effort_levels") or (th.get("effort_options") or []), efforts)
+                eff_list = [] if no_think else (meffs or list(efforts))
+                def_eff = "" if no_think else str(rt.get("default_effort") or th.get("effort") or "").strip().lower()
                 sec = "main" if m.get("section") == "main" else "overflow"
-                item = {"id": mid, "label": str(m.get("name") or mid).strip(), "efforts": meffs or list(efforts), "alias": False, "section": sec}
+                item = {"id": mid, "label": str(m.get("name") or mid).strip(), "efforts": eff_list,
+                        "no_effort": no_think, "default_effort": (def_eff if def_eff in eff_list else ""),
+                        "alias": False, "section": sec}
+                if short and short not in family_meta and sec == "main":
+                    family_meta[short] = item
                 seen.add(mid)
                 (main_items if sec == "main" else other_items).append(item)
             if main_items or other_items:
                 break
         if not (main_items or other_items):
+            family_meta = {}
             pfiles = sorted((os.path.join(mc_dir, f) for f in os.listdir(mc_dir) if f.startswith("published-") and f.endswith(".json") and f != "published-floor.json"),
                             key=os.path.getmtime, reverse=True)
             for fp in pfiles:
@@ -136,7 +146,16 @@ def discover_claude_models(home=None):
                         main_items.append({"id": mid, "label": mid, "efforts": list(efforts), "alias": False})
                 if main_items:
                     break
-    catalog = [{"id": a, "label": a + " (mới nhất)", "efforts": list(efforts), "alias": True} for a in aliases]
+    else:
+        family_meta = {}
+    catalog = []
+    for a in aliases:
+        fm = family_meta.get(a)
+        catalog.append({"id": a, "label": a + " (mới nhất)",
+                        "efforts": list(fm["efforts"]) if fm else list(efforts),
+                        "no_effort": bool(fm and fm.get("no_effort")),
+                        "default_effort": (fm.get("default_effort") or "") if fm else "",
+                        "alias": True})
     for it in main_items + other_items:
         if it["id"] not in aliases:
             catalog.append(it)
@@ -309,38 +328,48 @@ def _agy_model_effort(model, effort, home=None):
 
 
 def discover_agy_models(cfg=None, home=None, probe_cli=False):
-    """Discover Antigravity CLI (`agy`) models & efforts from settings/cache and live `agy models` output."""
+    """Discover Antigravity CLI (`agy`) models & per-model efforts from settings/cache and live `agy models` output."""
     efforts = list(CLI_PRESETS["agy"]["efforts"])
     for e in _AGY_CACHE.get("efforts") or ():
         if e not in efforts:
             efforts.append(e)
     catalog, seen = [], set()
+    _ord = ("minimal", "low", "medium", "high", "xhigh", "max")
 
-    def add(mid, label="", meffs=(), sec="main"):
+    def add(mid, label="", meffs=(), sec="main", no_effort=False, baked_effort=""):
         s = str(mid or "").strip()
         if not s or not _MODEL.match(s) or s in seen:
             return
         seen.add(s)
-        clean_e = _valid_efforts(meffs, efforts)
-        catalog.append({"id": s, "label": str(label or s).strip(), "efforts": clean_e or list(efforts), "alias": False, "section": sec})
+        if no_effort:
+            eff_list = []
+        else:
+            clean_e = _valid_efforts(meffs, efforts)
+            eff_list = clean_e or list(efforts)
+        catalog.append({"id": s, "label": str(label or s).strip(), "efforts": eff_list,
+                        "no_effort": bool(no_effort), "baked_effort": str(baked_effort or ""),
+                        "alias": False, "section": sec})
 
-    for base in CLI_PRESETS["agy"]["models"]:
-        add(base, base + " (base)", sec="main")
+    for c in _AGY_CACHE.get("catalog") or ():
+        if isinstance(c, dict):
+            add(c.get("id"), c.get("label") or "", c.get("efforts") or (),
+                sec=c.get("section") or "main", no_effort=bool(c.get("no_effort")), baked_effort=c.get("baked_effort") or "")
 
     sdir = os.path.join(home or os.path.expanduser("~"), ".gemini", "antigravity-cli")
     sp = os.path.join(sdir, "settings.json")
+    settings_model = ""
     if os.path.isfile(sp):
         try:
             with open(sp, encoding="utf-8") as f:
                 sd = json.load(f)
             if isinstance(sd, dict) and sd.get("model"):
-                add(sd["model"], str(sd["model"]) + " (settings.json)", sec="main")
+                settings_model = str(sd["model"]).strip()
+                add(settings_model, settings_model + " (settings.json)", sec="main", no_effort=("orchestrator" in settings_model.lower()))
         except (OSError, ValueError, TypeError):
             pass
 
-    for c in _AGY_CACHE.get("catalog") or ():
-        if isinstance(c, dict):
-            add(c.get("id"), c.get("label") or "", c.get("efforts") or (), sec=c.get("section") or "main")
+    for base in CLI_PRESETS["agy"]["models"]:
+        add(base, base + " (base)", sec="main")
 
     agy_err = ""
     agy_ok = None
@@ -353,7 +382,7 @@ def discover_agy_models(cfg=None, home=None, probe_cli=False):
             r = subprocess.run([exe, "models"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=12, **NOWIN)
             agy_ok = (r.returncode == 0)
             clean = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", r.stdout or "")
-            parsed_full = []
+            base_effs, base_labels, variants, plain_mains = {}, {}, [], []
             for ln in re.split(r"[\r\n]+", clean):
                 m = re.match(r"^\s*([A-Za-z0-9][A-Za-z0-9._:/@\-]{0,79})(?:\t|\s{2,})(.+?)\s*$", ln)
                 if not m:
@@ -364,13 +393,27 @@ def discover_agy_models(cfg=None, home=None, probe_cli=False):
                     base_slug, suf_eff = msuf.group(1), msuf.group(2)
                     if suf_eff not in efforts:
                         efforts.append(suf_eff)
-                    add(base_slug, re.sub(r"\s*\([^)]+\)\s*$", "", label), sec="main")
-                    parsed_full.append((slug, label, "variant"))
+                    es = base_effs.setdefault(base_slug, [])
+                    if suf_eff not in es:
+                        es.append(suf_eff)
+                    base_labels.setdefault(base_slug, re.sub(r"\s*\([^)]+\)\s*$", "", label))
+                    variants.append((slug, label, suf_eff))
                 else:
-                    parsed_full.append((slug, label, "main"))
-            for slug, label, sec in parsed_full:
-                add(slug, label, sec=sec)
-            if parsed_full:
+                    plain_mains.append((slug, label))
+            if base_effs or plain_mains:
+                catalog.clear()
+                seen.clear()
+                for b, raw_es in base_effs.items():
+                    ordered = [x for x in _ord if x in raw_es] + [x for x in raw_es if x not in _ord]
+                    add(b, base_labels.get(b, b), meffs=ordered, sec="main")
+                for slug, label in plain_mains:
+                    add(slug, label, sec="main", no_effort=True)
+                if settings_model:
+                    add(settings_model, settings_model + " (settings.json)", sec="main", no_effort=("orchestrator" in settings_model.lower()))
+                for base in CLI_PRESETS["agy"]["models"]:
+                    add(base, base + " (base)", sec="main")
+                for slug, label, suf_eff in variants:
+                    add(slug, label, sec="variant", no_effort=True, baked_effort=suf_eff)
                 _AGY_CACHE["models"] = [c["id"] for c in catalog]
                 _AGY_CACHE["efforts"] = list(efforts)
                 _AGY_CACHE["catalog"] = list(catalog)
@@ -848,6 +891,56 @@ def valid_effort_override(e, cfg=None):
     return s in allowed
 
 
+_EFF_RANK = ("minimal", "low", "medium", "high", "xhigh", "max")
+
+
+def normalize_effort_for(adv, effort, cfg=None):
+    """Normalize or clamp `effort` to a value supported by `adv` (and `adv.get('model')`). Returns '' when unsupported."""
+    e = str(effort or "").strip().lower()
+    if not e or not isinstance(adv, dict):
+        return ""
+    if adv.get("type") == "api":
+        if adv.get("kind") == "openai":
+            return "think" if e in ("think", "medium", "high", "xhigh", "max") else "nothink"
+        return ""
+    if adv.get("type") != "cli":
+        return ""
+    pr = str(adv.get("preset") or "").strip()
+    if pr not in CLI_PRESETS:
+        return ""
+    if e == "think":
+        e = "high"
+    elif e == "nothink":
+        e = "low"
+    info = presets_info(cfg).get(pr) or {}
+    cat = info.get("catalog") or []
+    mid = str(adv.get("model") or "").strip()
+    sup = None
+    if mid:
+        hit = next((c for c in cat if c.get("id") == mid), None)
+        if hit:
+            if hit.get("baked_effort"):
+                base_id = _AGY_SUFFIX.sub(r"\1", mid)
+                bhit = next((c for c in cat if c.get("id") == base_id), None)
+                sup = list((bhit or {}).get("efforts") or info.get("efforts") or CLI_PRESETS[pr]["efforts"])
+            elif hit.get("no_effort"):
+                return ""
+            elif hit.get("efforts"):
+                sup = list(hit["efforts"])
+    if sup is None:
+        sup = list(info.get("efforts") or CLI_PRESETS[pr]["efforts"])
+    if not sup:
+        return ""
+    if e in sup:
+        return e
+    if e in _EFF_RANK:
+        idx = _EFF_RANK.index(e)
+        ranked = [x for x in sup if x in _EFF_RANK]
+        if ranked:
+            return min(ranked, key=lambda x: (abs(_EFF_RANK.index(x) - idx), _EFF_RANK.index(x)))
+    return sup[0]
+
+
 def parse_model_spec(spec, cfg=None):
     """Parse 'base[:submodel][@effort]' -> (base_id, submodel, effort). Keeps plain IDs and Ollama tags like qwen:32b intact."""
     s = str(spec or "").strip()
@@ -889,10 +982,14 @@ def chat_model(cfg, model_id, llm, system, user, timeout=900, max_tokens=4000, t
     if m_over:
         adv["model"] = m_over
     if e_over:
+        e_clean = normalize_effort_for(adv, e_over, cfg)
         if adv.get("type") == "cli" and adv.get("preset") in CLI_PRESETS:
-            adv["effort"] = e_over
+            if e_clean:
+                adv["effort"] = e_clean
+            else:
+                adv.pop("effort", None)
         elif adv.get("type") == "api" and adv.get("kind") == "openai":
-            adv["think"] = e_over in ("medium", "high", "xhigh", "max", "think")
+            adv["think"] = (e_clean == "think")
     t, err, u = ask_metered(adv, user, cfg, timeout, system=system, images=images, max_tokens=max_tokens, temperature=temperature)
     if err:
         raise RuntimeError(err)
