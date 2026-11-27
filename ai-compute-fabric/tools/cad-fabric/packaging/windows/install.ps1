@@ -69,6 +69,8 @@ Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.
 Start-Sleep -Milliseconds 800
 Step 'Installing cadfabric and CadQuery (offline)'
 Run $py @('-m', 'pip', 'install', '--no-index', '--find-links', (Join-Path $here 'wheelhouse'), '--no-warn-script-location', '--upgrade', 'cadfabric[desktop]')
+$cfwhl = Get-ChildItem (Join-Path $here 'wheelhouse') -Filter 'cadfabric-*.whl' | Select-Object -First 1
+if ($cfwhl) { Run $py @('-m', 'pip', 'install', '--no-index', '--force-reinstall', '--no-deps', '--no-warn-script-location', $cfwhl.FullName) }
 
 if ($Url -or $Model -or $Planner -or $AdvisorCli -or $KeyFile -or $RelayHost -or $RelayWorkdir) {
     Step 'Writing settings for this user'

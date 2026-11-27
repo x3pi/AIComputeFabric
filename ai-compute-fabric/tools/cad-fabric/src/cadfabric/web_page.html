@@ -394,14 +394,37 @@ function render(ev){if(ev.kind==="phase"){phase={what:ev.what,step:ev.step,t0:Da
   if(ev.has_mp4){const b3=el("button","btn small","▶ Phát video Blender");b3.type="button";b3.onclick=()=>sfView("out/animation.mp4","video");row.appendChild(b3)}
   b.appendChild(row);
   if(ev.tasks&&ev.tasks.length){const er=el("div","acts");er.style.marginTop="6px";er.appendChild(el("small",0,"Sửa từng chi tiết: "));
-   ev.tasks.forEach(tn=>{const tb=el("button","btn small","@"+tn);tb.type="button";tb.onclick=()=>editPartInChat(tn);er.appendChild(tb)});b.appendChild(er)}
+   ev.tasks.forEach(tn=>{const tb=el("button","btn small","@"+tn);tb.type="button";tb.onclick=()=>editPartInChat(tn,"out/assembly.step");er.appendChild(tb)});b.appendChild(er)}
   d.appendChild(b);put(d)}
  else if(ev.kind==="error")put(el("div","err","Lỗi: "+ev.text))}
 function hero(show){const h=$("hero");if(show&&!h){const isM=$("s_mode")&&$("s_mode").value==="mech";const x=el("div","hero");x.id="hero";x.appendChild(el("h2",0,isM?"Thiết kế Cơ khí Chính xác (`mech`)":"Bạn muốn thiết kế chi tiết gì?"));x.appendChild(el("p",0,isM?"Cố vấn lập kế hoạch dung sai/khớp nối, bạn duyệt 1 bấm, Qwen dựng từng chi tiết & kiểm tra trong sandbox Docker.":"Mô tả bằng tiếng Việt, kèm kích thước. Hệ thống dựng bằng CadQuery và đối chiếu thể tích thật."));
   if(cfgd&&!cfgd.configured){const b=el("div","banner","Chưa cấu hình URL API. ");const bt=el("button","btn small","Mở cài đặt");bt.onclick=openSettings;b.appendChild(bt);x.appendChild(b)}
   const c=el("div","chips");(isM?["Khớp nối trục chữ thập Ø20 có rãnh then và chốt khoá, kiểm lắp ghép.","Hộp giảm tốc bánh răng trụ tỉ số 1:3, vỏ 2 nửa bắt vít M4.","Cơ cấu kẹp bàn mở 60 mm dùng vít me M10 và thanh dẫn hướng."]:["Tạo hộp 80×50×30 mm, khoan lỗ xuyên Ø10 ở tâm mặt trên, báo thể tích.","Đĩa tròn Ø100 dày 10, khoan 6 lỗ Ø8 đều trên vòng tròn Ø70.","Trục bậc: đoạn Ø30 dài 40 và đoạn Ø20 dài 30 cùng trục, vát 2 mm đầu trục."]).forEach(t=>{const k=el("div","chip",t);k.onclick=()=>{$("text").value=t;$("text").focus();grow()};c.appendChild(k)});x.appendChild(c);col().prepend(x)}
  else if(!show&&h)h.remove()}
-let curView="3d",lastScene=false,lastUsageKey="",lastMech=null,sidebarFile3d=null,sidebarFocusNext=false,preview3d=null,lastTargetPart=null,APP_VER="",sceneMeta={parts:[],map:{},joints:[]},PROJ_MODELS=[];
+let curView="3d",lastScene=false,lastUsageKey="",lastMech=null,sidebarFile3d=null,sidebarFocusNext=false,preview3d=null,lastTargetPart=null,APP_VER="",sceneMeta={parts:[],map:{},joints:[]},PROJ_MODELS=[],editTargetRel="",activeModelRel="",sidebarMounting=false;
+function ensureMpickOption(id,label){
+ const bar=$("mbar"),sel=$("mpick");if(!sel||!id)return;
+ if(![...sel.options].some(o=>o.value===id)){const o=document.createElement("option");o.value=id;o.textContent=label||id;sel.insertBefore(o,sel.firstChild)}
+ sel.value=id;if(bar)bar.hidden=false;
+}
+function syncMpickForRel(rel){
+ const sel=$("mpick");if(!sel||!rel)return;
+ const m=PROJ_MODELS.find(x=>x.rel===rel||(x.mode==="scene"&&rel===x.id.slice(6)+".blend"));
+ if(m)sel.value=m.id;
+}
+async function resetChatForFileSwitch(nextRel,opts){
+ $("text").value="";grow();att=[];ups=[];imgs=[];
+ editTargetRel=nextRel||"";drawAtt();
+ if(opts&&opts.syncBackend&&local&&WS&&!busy&&nextRel){
+  const r=await api("/api/select_model",{path:nextRel,reset_chat:!!col().querySelector(".user")});
+  if(r.ok){ensureMpickOption(r.d.id,(r.d.mode==="mech"?"⚙ ":r.d.mode==="scene"?"🎨 ":"🧊 ")+nextRel);if(r.d.reset_chat){col().replaceChildren();since=0;hero(false)}}
+ }
+ if(!(opts&&opts.silent)&&nextRel)toast("Đã chuyển sang tệp "+nextRel+" — ô chat đã làm mới");
+}
+function onPartSelectInFile(rel,id){
+ if(id&&rel&&editTargetRel&&editTargetRel!==rel)resetChatForFileSwitch(rel,{syncBackend:curTab!=="chat"});
+ renderSelectedPart(id);
+}
 async function loadProjectModels(autoPick){
  const bar=$("mbar"),sel=$("mpick");
  if(!local||!WS){if(bar)bar.hidden=true;return}
@@ -418,8 +441,15 @@ async function loadProjectModels(autoPick){
 }
 async function selectProjectModel(mid,silent){
  if(busy||!mid)return;
- const r=await api("/api/select_model",{id:mid});
+ const wantReset=!silent&&!!col().querySelector(".user")&&!!editTargetRel;
+ const r=await api("/api/select_model",{id:mid,reset_chat:wantReset});
  if(!r.ok){if(!silent)toast("✗ "+(r.d.error||r.status));return}
+ const nextRel=r.d.rel||(r.d.slug?r.d.slug+".scene/scene.glb":"");
+ if(!silent&&editTargetRel&&nextRel&&editTargetRel!==nextRel){
+  await resetChatForFileSwitch(nextRel,{syncBackend:false});
+  if(r.d.reset_chat){col().replaceChildren();since=0;hero(false)}
+ }
+ activeModelRel=nextRel;
  if($("mpick")&&$("mpick").value!==mid)$("mpick").value=mid;
  if(r.d.mode==="scene"){
   sidebarFile3d=null;lastVol=null;lastScene=false;
@@ -440,7 +470,7 @@ function activeTab(){return curTab==="chat"?null:(tabs.find(x=>x.rel===curTab)||
 function active3d(){const t=activeTab();return (t&&t.h3d&&t.h3d.partIds&&t.h3d.partIds.length)?t.h3d:preview3d}
 function activePartMeta(id){const t=activeTab();return (t&&t.pmeta&&t.pmeta[id])||(!lastVol&&sidebarFile3d&&sidebarFile3d.pmeta&&sidebarFile3d.pmeta[id])||sceneMeta.map[id]||{}}
 function renderSidebarSnap(h,rel,kind){
- if(curTab==="chat"||lastVol)return;
+ if(curTab==="chat")return;
  const pv=$("preview");if(!pv)return;
  const url=(h&&h.snapshotDataUrl)?h.snapshotDataUrl():"";
  const imgSrc=url||(kind==="step"&&rel?("/api/preview?path="+encodeURIComponent(rel)+"&_="+Date.now()):"");
@@ -468,14 +498,19 @@ function syncTabPartsSidebar(t){
   for(const pid of h.partIds){const o=document.createElement("option");o.value=pid;const dm=activePartMeta(pid).size_mm||h.getPartBoxMm(pid);o.textContent=pid+(dm&&dm.length===3?" ("+dm.map(x=>Math.round(x)).join("×")+")":"");pk.appendChild(o)}}
  bindExplodeControl(h,$("pexpw"),$("pexp"),$("pexpp"));
  renderSelectedPart(h.selected);
- if(!lastVol){
+ if(curTab!=="chat"){
   renderSidebarSnap(h,t.rel,t.kind);
   fillSidebarFileMeta(t.rel,t.kind,h);
+  syncMpickForRel(t.rel);
+ }else if(!lastVol){
+  fillSidebarFileMeta(t.rel,t.kind,h);
+  syncMpickForRel(t.rel);
  }
 }
 async function mountSidebarFile3d(focusSel){
  if(curTab!=="chat"||lastVol||!sidebarFile3d)return;
  const sf=sidebarFile3d;
+ sidebarMounting=true;
  disposePreview3d();
  const box=$("preview");if(box)box.textContent="Đang dựng mô hình 3D…";
  try{
@@ -488,12 +523,12 @@ async function mountSidebarFile3d(focusSel){
    const labels={},colors={};sf.pmeta={};
    for(const p of (sf.mesh.parts||[])){const dm=p.size;sf.pmeta[p.id]={color:p.color,size_mm:dm};if(p.color)colors[p.id]=p.color;labels[p.id]=p.id+(dm&&dm.length===3?" ("+dm.map(x=>Math.round(x)).join("×")+" mm)":"")}
    box.classList.add("is3d");
-   h=await m.showStep(box,sf.mesh,{onSelect:id=>renderSelectedPart(id),onEdit:id=>editPartInChat(id),onHover:id=>{const ph=$("phint");if(ph)ph.textContent=id?"Trỏ: "+id+" — bấm chọn":(preview3d&&preview3d.selected?"Đang chọn: "+preview3d.selected+" · Bấm lại nếu bị che":"Kéo xoay · Bấm chọn chi tiết")},partColors:colors,partLabels:labels});
+   h=await m.showStep(box,sf.mesh,{onSelect:id=>onPartSelectInFile(sf.rel,id),onEdit:id=>editPartInChat(id,sf.rel),onHover:id=>{const ph=$("phint");if(ph)ph.textContent=id?"Trỏ: "+id+" — bấm chọn":(preview3d&&preview3d.selected?"Đang chọn: "+preview3d.selected+" · Bấm lại nếu bị che":"Kéo xoay · Bấm chọn chi tiết")},partColors:colors,partLabels:labels});
   }else if(sf.kind==="glb"||sf.kind==="blend"){
    if(!sf.glb){const r=await fetch("/api/blendglb?path="+encodeURIComponent(sf.rel)+"&_="+Date.now());if(!r.ok)throw new Error("no glb");sf.glb=await r.arrayBuffer()}
    if(curTab!=="chat"||lastVol||sidebarFile3d!==sf)return;
    box.classList.add("is3d");
-   h=await m.showGlb(box,sf.glb,{onTick:p=>{if(!preview3d||!preview3d.playing)return;syncSlider($("prange"),$("ppct"),p*1000)},onSelect:id=>renderSelectedPart(id),onEdit:id=>editPartInChat(id)});
+   h=await m.showGlb(box,sf.glb,{onTick:p=>{if(!preview3d||!preview3d.playing)return;syncSlider($("prange"),$("ppct"),p*1000)},onSelect:id=>onPartSelectInFile(sf.rel,id),onEdit:id=>editPartInChat(id,sf.rel)});
   }else if(sf.kind==="stl"){
    if(!sf.stl){const r=await fetch("/api/rawstl?path="+encodeURIComponent(sf.rel)+"&_="+Date.now());if(!r.ok)throw new Error("no stl");sf.stl=await r.arrayBuffer()}
    if(curTab!=="chat"||lastVol||sidebarFile3d!==sf)return;
@@ -502,17 +537,18 @@ async function mountSidebarFile3d(focusSel){
   }
   if(!h)return;
   if(curTab!=="chat"||lastVol||sidebarFile3d!==sf){h.dispose();return}
-  preview3d=h;
+  h._rel=sf.rel;activeModelRel=sf.rel;preview3d=h;
   const pids=h.partIds||[],pk=$("ppick");
   if(pk&&pids.length){pk.replaceChildren(el("option","","— Bấm trên 3D để chọn ("+pids.length+") —"));pk.firstChild.value="";
    for(const pid of pids){const o=document.createElement("option");o.value=pid;const dm=activePartMeta(pid).size_mm||h.getPartBoxMm(pid);o.textContent=pid+(dm&&dm.length===3?" ("+dm.map(x=>Math.round(x)).join("×")+")":"");pk.appendChild(o)}}
   if(pids.length){bind3dControls(h,$("panim"),$("pplay"),$("prange"),$("ppct"),$("prst"),$("pplay_top"));bindExplodeControl(h,$("pexpw"),$("pexp"),$("pexpp"))}
   else{if($("psel"))$("psel").hidden=true;if($("pexpw"))$("pexpw").hidden=true;if($("panim"))$("panim").hidden=true}
-  fillSidebarFileMeta(sf.rel,sf.kind,h);
+  fillSidebarFileMeta(sf.rel,sf.kind,h);syncMpickForRel(sf.rel);
   if(sf.cam)h.setCameraState(sf.cam);
   if(sf.selected&&(h.partIds||[]).includes(sf.selected)){h.selectPart(sf.selected);if(focusSel)h.focusPart(sf.selected)}
   else renderSelectedPart(null);
  }catch(e){console.warn("sidebar file 3d fallback:",e);if(box){box.classList.remove("is3d");box.textContent="Không mở được 3D: "+(e&&e.message?e.message:e)}}
+ finally{sidebarMounting=false}
 }
 const loadViewer3d=()=>import("/static/viewer3d.js"+(APP_VER?"?v="+encodeURIComponent(APP_VER):""));
 function syncSlider(inp,pctEl,v){if(!inp)return;const val=Math.max(0,Math.min(1000,Math.round(v)));inp.value=String(val);
@@ -533,7 +569,7 @@ function bindExplodeControl(h,wrap,rangeInp,pctEl){
  if(!wrap||!rangeInp)return;
  const show=!!(h&&h.partIds&&h.partIds.length>1);wrap.hidden=!show;
  syncSlider(rangeInp,pctEl,0);if(!show)return;
- rangeInp.oninput=()=>{const v=Number(rangeInp.value)||0;syncSlider(rangeInp,pctEl,v);h.setExplode(v/1000);if(!lastVol&&curTab!=="chat"){const at=activeTab();if(at)renderSidebarSnap(h,at.rel,at.kind)}}}
+ rangeInp.oninput=()=>{const v=Number(rangeInp.value)||0;syncSlider(rangeInp,pctEl,v);h.setExplode(v/1000);if(curTab!=="chat"){const at=activeTab();if(at)renderSidebarSnap(h,at.rel,at.kind)}}}
 function renderSelectedPart(id){
  const h=active3d(),ps=$("psel"),card=$("psel_card"),pk=$("ppick"),sa=$("pshowall");
  if(!h||!ps){if(ps)ps.hidden=true;return}
@@ -541,7 +577,7 @@ function renderSelectedPart(id){
  const pids=h.partIds||[];ps.hidden=!pids.length;if(!pids.length)return;
  if(pk&&pk.value!==(id||""))pk.value=id||"";
  if(sa)sa.hidden=!(h.isolated||pids.some(p=>h.isPartHidden(p)));
- if(!lastVol&&curTab!=="chat"){const at=activeTab();if(at&&at.h3d===h)renderSidebarSnap(h,at.rel,at.kind)}
+ if(curTab!=="chat"){const at=activeTab();if(at&&at.h3d===h)renderSidebarSnap(h,at.rel,at.kind)}
  if(!id||!pids.includes(id)){if(card)card.hidden=true;return}
  if(card)card.hidden=false;
  const meta=activePartMeta(id),dim=meta.size_mm&&meta.size_mm.length===3?meta.size_mm:h.getPartBoxMm(id);
@@ -557,26 +593,66 @@ function renderSelectedPart(id){
 }
 if($("ppick"))$("ppick").onchange=()=>{const h=active3d();if(h)h.selectPart($("ppick").value||null)};
 if($("pshowall"))$("pshowall").onclick=()=>{const h=active3d();if(h){h.showAllParts();renderSelectedPart(h.selected)}};
-if($("pfoc"))$("pfoc").onclick=()=>{const h=active3d();if(h&&h.selected){h.focusPart(h.selected);if(!lastVol&&curTab!=="chat"){const at=activeTab();if(at)renderSidebarSnap(h,at.rel,at.kind)}}};
+if($("pfoc"))$("pfoc").onclick=()=>{const h=active3d();if(h&&h.selected){h.focusPart(h.selected);if(curTab!=="chat"){const at=activeTab();if(at)renderSidebarSnap(h,at.rel,at.kind)}}};
 if($("phide"))$("phide").onclick=()=>{const h=active3d();if(!h||!h.selected)return;h.setPartHidden(h.selected,!h.isPartHidden(h.selected));renderSelectedPart(h.selected)};
 if($("piso"))$("piso").onclick=()=>{const h=active3d();if(!h||!h.selected)return;h.setIsolated(h.isolated===h.selected?null:h.selected);renderSelectedPart(h.selected)};
-function editPartInChat(id){if(!id)return;
- const ah=active3d();if(sidebarFile3d){sidebarFile3d.selected=id;if(ah&&ah.getCameraState)sidebarFile3d.cam=ah.getCameraState();sidebarFocusNext=true}
- if(curTab!=="chat")activate("chat");
- else if(preview3d&&preview3d.selectPart){preview3d.selectPart(id);preview3d.focusPart(id)}
+async function editPartInChat(id,sourceRel){
+ if(!id)return;
+ const at=activeTab(),ah=active3d();
+ const rel=sourceRel||(at&&at.rel)||(ah&&ah._rel)||(sidebarFile3d&&sidebarFile3d.rel)||activeModelRel||"";
+ const prevCam=(ah&&ah.getCameraState)?ah.getCameraState():null;
+ const tabObj=rel?tabs.find(x=>x.rel===rel):null;
+ if($("side"))$("side").classList.add("open");
+ showTab("part");
+ const switched=!!(editTargetRel&&rel&&editTargetRel!==rel);
+ if(switched)await resetChatForFileSwitch(rel,{syncBackend:false,silent:true});
+ else if(rel){editTargetRel=rel;drawAtt()}
+ let compPy="",modeFromApi="",rmHasGlb=false;
+ if(rel&&local&&WS&&!busy){
+  const rm=await api("/api/select_model",{path:rel,reset_chat:switched&&!!col().querySelector(".user")});
+  if(rm.ok){
+   modeFromApi=rm.d.mode||"";compPy=rm.d.companion_py||"";rmHasGlb=!!rm.d.has_glb;
+   ensureMpickOption(rm.d.id,(modeFromApi==="mech"?"⚙ ":modeFromApi==="scene"?"🎨 ":"🧊 ")+rel);
+   if(rm.d.reset_chat){col().replaceChildren();since=0;hero(false)}
+  }
+ }
+ if(modeFromApi==="scene"&&rmHasGlb){
+  sidebarFile3d=null;activeModelRel=rel;lastVol=null;lastScene=false;lastTargetPart=id;curView="3d";
+  if($("s_mode")&&$("s_mode").value!=="scene"){$("s_mode").value="scene";chip()}
+  if(curTab!=="chat")await activate("chat");
+  await poll();
+ }else if(rel){
+  const prevSf=(sidebarFile3d&&sidebarFile3d.rel===rel)?sidebarFile3d:{};
+  const e=extOf(rel),k=(tabObj&&tabObj.kind)||prevSf.kind||((e==="step"||e==="stp")?"step":e);
+  lastVol=null;lastScene=false;lastUsageKey="";activeModelRel=rel;
+  sidebarFile3d={rel,kind:k,mesh:(tabObj&&tabObj.mesh)||prevSf.mesh||null,glb:(tabObj&&tabObj.glb)||prevSf.glb||null,stl:(tabObj&&tabObj.stl)||prevSf.stl||null,pmeta:(tabObj&&tabObj.pmeta)||prevSf.pmeta||{},selected:id,cam:prevCam||prevSf.cam||null};
+  if(modeFromApi==="mech"&&$("s_mode")&&$("s_mode").value!=="mech"){$("s_mode").value="mech";chip()}
+  if(curTab!=="chat"){sidebarFocusNext=true;await activate("chat")}
+  else if(preview3d&&preview3d._rel===rel&&(preview3d.partIds||[]).includes(id)){preview3d.selectPart(id);preview3d.focusPart(id);renderSelectedPart(id)}
+  else await mountSidebarFile3d(true);
+ }else if(curTab!=="chat"){
+  sidebarFocusNext=true;await activate("chat");
+ }else if(preview3d&&preview3d.selectPart){
+  preview3d.selectPart(id);preview3d.focusPart(id);
+ }
  let pick=id;
- if(lastMech&&lastMech.has_plan&&Array.isArray(lastMech.tasks)&&lastMech.tasks.length){
+ const useMech=modeFromApi==="mech"||(!lastScene&&lastMech&&lastMech.has_plan);
+ if(useMech&&lastMech&&Array.isArray(lastMech.tasks)&&lastMech.tasks.length){
   if(!lastMech.tasks.includes(id)){
    const pref=lastMech.tasks.filter(t=>id.startsWith(t+"_")).sort((a,b)=>b.length-a.length);
    if(pref.length)pick=pref[0];
   }
   if($("s_mode")&&$("s_mode").value!=="mech"&&!lastScene){$("s_mode").value="mech";chip()}
- }else if(sidebarFile3d&&sidebarFile3d.kind==="step"&&!lastScene&&att.length<8&&!att.includes(sidebarFile3d.rel)){
-  att.push(sidebarFile3d.rel);drawAtt();
+ }else if((modeFromApi==="file"||(!modeFromApi&&!lastScene&&!(lastMech&&lastMech.has_plan)))&&rel){
+  const af=compPy||((sidebarFile3d&&sidebarFile3d.kind==="step")?rel:"");
+  if(af&&att.length<8&&!att.includes(af))att.push(af);
  }
- const tx=$("text"),tag="@"+pick;if(!new RegExp("(?:^|\\s)@"+pick+"\\b").test(tx.value)){tx.value=tx.value.trim()?tag+" "+tx.value.trim():tag+" ";grow()}
- tx.focus();toast("Đã chọn "+tag+(pick!==id?" (từ "+id+")":"")+" — gõ yêu cầu sửa rồi bấm Gửi")}
-if($("pedit"))$("pedit").onclick=()=>{const h=active3d();const id=h&&h.selected;editPartInChat(id)};
+ const tx=$("text"),tag="@"+pick;
+ if(!new RegExp("(?:^|\\s)@"+pick+"\\b").test(tx.value)){tx.value=tx.value.trim()?tx.value.trim()+" "+tag+" ":tag+" ";grow()}
+ drawAtt();tx.focus();
+ toast((switched?"Đã làm mới ô chat cho "+rel+" · ":"")+"Đã chọn "+tag+(pick!==id?" (từ "+id+")":"")+" — gõ yêu cầu sửa rồi bấm Gửi");
+}
+if($("pedit"))$("pedit").onclick=()=>{const h=active3d();const id=h&&h.selected;const rel=(activeTab()&&activeTab().rel)||(h&&h._rel)||(sidebarFile3d&&sidebarFile3d.rel)||activeModelRel||"";editPartInChat(id,rel)};
 function disposePreview3d(){if(preview3d){try{preview3d.dispose()}catch(e){}preview3d=null}if($("preview"))$("preview").classList.remove("is3d");if($("phint"))$("phint").textContent="Kéo xoay · Bấm chọn chi tiết";if($("pplay_top")){$("pplay_top").hidden=true;$("pplay_top").setAttribute("aria-pressed","false")}if($("pback3d"))$("pback3d").hidden=true;if($("panim"))$("panim").hidden=true;if($("pexpw"))$("pexpw").hidden=true;if($("psel"))$("psel").hidden=true;if($("psel_card"))$("psel_card").hidden=true}
 function showSceneView(view){disposePreview3d();curView=view||"iso";const pv=$("pviews");if(pv)[...pv.children].forEach(b=>b.classList.toggle("on",b.dataset.view===curView));
  if($("pback3d"))$("pback3d").hidden=false;
@@ -596,10 +672,11 @@ async function showScene3D(){curView="3d";const pv=$("pviews");if(pv)[...pv.chil
   sceneMeta={parts:(rm.ok&&rm.d.parts)||[],map:{},joints:(rm.ok&&rm.d.joints)||[]};
   for(const p of sceneMeta.parts)sceneMeta.map[p.id]=p;
   const labels={},colors={};for(const p of sceneMeta.parts){const dm=p.size_mm;labels[p.id]=p.id+(dm&&dm.length===3?" ("+dm.map(x=>Math.round(x)).join("×")+" mm)":"")+(p.color?" "+p.color.toUpperCase():"");if(p.color)colors[p.id]=p.color}
+  const scRel=activeModelRel||(PROJ_MODELS.find(x=>x.id===($("mpick")&&$("mpick").value))||{}).rel||"scene.glb";
   box.classList.add("is3d");
-  const h=await m.showGlb(box,buf,{onTick:p=>{if(!preview3d||!preview3d.playing)return;syncSlider($("prange"),$("ppct"),p*1000)},onSelect:id=>renderSelectedPart(id),onEdit:id=>editPartInChat(id),onHover:id=>{const ph=$("phint");if(ph)ph.textContent=id?"Trỏ: "+id+" — bấm chọn":(preview3d&&preview3d.selected?"Đang chọn: "+preview3d.selected+" · Bấm lại nếu bị che":"Kéo xoay · Bấm chọn chi tiết")},partLabels:labels,partColors:colors});
+  const h=await m.showGlb(box,buf,{onTick:p=>{if(!preview3d||!preview3d.playing)return;syncSlider($("prange"),$("ppct"),p*1000)},onSelect:id=>onPartSelectInFile(scRel,id),onEdit:id=>editPartInChat(id,scRel),onHover:id=>{const ph=$("phint");if(ph)ph.textContent=id?"Trỏ: "+id+" — bấm chọn":(preview3d&&preview3d.selected?"Đang chọn: "+preview3d.selected+" · Bấm lại nếu bị che":"Kéo xoay · Bấm chọn chi tiết")},partLabels:labels,partColors:colors});
   if(curView!=="3d"){h.dispose();return}
-  preview3d=h;
+  h._rel=scRel;activeModelRel=scRel;preview3d=h;
   const pk=$("ppick");if(pk){pk.replaceChildren(el("option","","— Bấm trên 3D để chọn ("+(h.partIds||[]).length+") —"));pk.firstChild.value="";
    const ordered=[...sceneMeta.parts.map(p=>p.id).filter(id=>(h.partIds||[]).includes(id)),...(h.partIds||[]).filter(id=>!sceneMeta.map[id])];
    for(const pid of ordered){const o=document.createElement("option");o.value=pid;const dm=sceneMeta.map[pid]&&sceneMeta.map[pid].size_mm;o.textContent=pid+(dm&&dm.length===3?" ("+dm.map(x=>Math.round(x)).join("×")+")":"");pk.appendChild(o)}}
@@ -618,7 +695,7 @@ async function exportSceneVideo(){disposePreview3d();const vb=$("vidbtn");if(vb)
  $("preview").replaceChildren(v);toast(r.d.saved?"Đã lưu "+r.d.saved+" vào thư mục làm việc":"Đã xuất video MP4")}
 if($("vidbtn"))$("vidbtn").onclick=exportSceneVideo;
 async function showPart(m,isScene,usage){const t=$("meas"),pv=$("pviews"),vb=$("vidbtn"),dg=$("dlglb"),ds=$("dlstl"),dp=$("dlstep"),d3=$("dl3mf");t.replaceChildren();
- if(!m){if(sidebarFile3d&&curTab==="chat"){if(!preview3d)mountSidebarFile3d(false);return}
+ if(!m){if(sidebarFile3d&&curTab==="chat"){if(!preview3d&&!sidebarMounting)mountSidebarFile3d(false);return}
   disposePreview3d();$("preview").textContent="chưa có chi tiết";pv.hidden=true;pv.replaceChildren();$("dl").hidden=true;if(d3)d3.hidden=true;if(dg)dg.hidden=true;if(ds)ds.hidden=true;if(dp)dp.hidden=true;$("openbtn").hidden=true;vb.hidden=true;return}
  for(const [k,v] of [["Thể tích (mm³)",fmt(m.volume)],["Bbox (mm)",m.bbox_size.map(fmt).join(" × ")],["Tâm khối lượng",m.com.map(fmt).join(", ")],["Mặt / cạnh / đỉnh",m.faces+" / "+m.edges+" / "+m.vertices],["Số solid",m.solids],["Hợp lệ",m.valid?"có":"KHÔNG"]]){const tr=t.insertRow();tr.insertCell().textContent=k;tr.insertCell().textContent=v}
  if(m.print_report){const pr=m.print_report;const trp=t.insertRow();trp.insertCell().textContent="In 3D ("+(pr.profile||"FDM")+")";trp.insertCell().textContent=(m.valid&&pr.all_watertight?"đạt":"chưa đạt")+(pr.max_colors?" · "+pr.colors_used+"/"+pr.max_colors+" màu":"")}
@@ -668,8 +745,8 @@ async function poll1(){const mine=since;const {ok,d}=await api("/api/state?since
  if(key!==lastVol||!!d.is_scene!==lastScene||svKey!==lastUsageKey){lastVol=key;lastScene=!!d.is_scene;lastUsageKey=svKey;showPart(d.measure,!!d.is_scene,d.usage)}
  else if(!lastVol&&curTab==="chat"&&!preview3d&&!sidebarFile3d&&lastMech&&lastMech.has_step){sidebarFile3d={rel:"out/assembly.step",kind:"step",pmeta:{},selected:null,cam:null};mountSidebarFile3d(false)}}
 let autoSend=false;let lastAsk="",autoN=0,userStopped=false,live=false;const CONT_TEXT="Tiếp tục: hoàn thành các tính năng còn thiếu. Đừng lặp lại cách đã thất bại, thử cách khác.";
-async function redo(text,planner,send){if(busy)return;await api("/api/reset",{});col().replaceChildren();since=0;lastVol=null;lastScene=false;lastUsageKey="";sidebarFile3d=null;lastTargetPart=null;curView="3d";disposePreview3d();hero(true);poll();$("text").value=text;grow();if(planner){$("planner").value=planner;chip()}$("text").focus();if(send)submit()}
-async function newPart(){if(busy)return;if(lastVol&&!confirm("Bắt đầu chi tiết mới? Chi tiết hiện tại sẽ bị xóa khỏi phiên."))return;await api("/api/reset",{});col().replaceChildren();since=0;lastVol=null;lastScene=false;lastUsageKey="";sidebarFile3d=null;lastTargetPart=null;curView="3d";disposePreview3d();hero(true);poll()}
+async function redo(text,planner,send){if(busy)return;await api("/api/reset",{});col().replaceChildren();since=0;lastVol=null;lastScene=false;lastUsageKey="";sidebarFile3d=null;lastTargetPart=null;editTargetRel="";activeModelRel="";drawAtt();curView="3d";disposePreview3d();hero(true);poll();$("text").value=text;grow();if(planner){$("planner").value=planner;chip()}$("text").focus();if(send)submit()}
+async function newPart(){if(busy)return;if(lastVol&&!confirm("Bắt đầu chi tiết mới? Chi tiết hiện tại sẽ bị xóa khỏi phiên."))return;await api("/api/reset",{});col().replaceChildren();since=0;lastVol=null;lastScene=false;lastUsageKey="";sidebarFile3d=null;lastTargetPart=null;editTargetRel="";activeModelRel="";drawAtt();curView="3d";disposePreview3d();hero(true);poll()}
 async function submit(){if(sending)return;sending=true;try{await submit1()}finally{sending=false}}
 async function submit1(){const text=$("text").value.trim();if(!text)return;
  if(text==="/new"){$("text").value="";grow();return newPart()}if(text==="/stop"){$("text").value="";grow();return api("/api/stop",{})}
@@ -959,14 +1036,16 @@ async function openHistory(){const {d}=await api("/api/history"+(hall?"?all=1":"
   t.appendChild(el("div","mute small",x.updated+" · "+x.steps+" bước"+(x.volume!=null?" · "+Math.round(x.volume*1000)/1000+" mm³":"")+(x.id===d.current?" · đang mở":"")+(hall?" · 📁 "+(x.workspace?x.workspace.split(/[\\\/]/).filter(Boolean).pop():"không dự án"):"")));r.appendChild(t);
   const o=el("button","btn small primary",other&&x.workspace?"Mở (cửa sổ dự án)":"Mở");o.type="button";o.onclick=async()=>{if(busy)return;const q=await api("/api/history/load",{id:x.id});if(!q.ok){alert(q.d.error||"Không mở được");return}
    if(q.d.opened_window){$("hdlg").close();toast("Đã mở trong cửa sổ của dự án "+q.d.opened_window.split(/[\\\/]/).filter(Boolean).pop());return}
-   $("hdlg").close();col().replaceChildren();since=0;lastVol=null;lastScene=false;lastUsageKey="";curView="3d";disposePreview3d();poll();if(q.d.replay_failed)alert("Có "+q.d.replay_failed+" bước không dựng lại được; chi tiết có thể khác bản đã lưu.")};
+   $("hdlg").close();col().replaceChildren();since=0;lastVol=null;lastScene=false;lastUsageKey="";editTargetRel="";activeModelRel="";drawAtt();curView="3d";disposePreview3d();poll();if(q.d.replay_failed)alert("Có "+q.d.replay_failed+" bước không dựng lại được; chi tiết có thể khác bản đã lưu.")};
   const dl=el("button","btn small","Xoá");dl.type="button";dl.onclick=async()=>{if(!confirm("Xoá mục này khỏi lịch sử?"))return;await api("/api/history/delete",{id:x.id});openHistory()};
   r.appendChild(o);r.appendChild(dl);L.appendChild(r)}
  if(!$("hdlg").open)$("hdlg").showModal()}
 
 let WS="",att=[],ups=[],imgs=[],RECENT=[],fdir="",bmode=null;
-function setWs(w){if(w!==WS)sidebarFile3d=null;WS=w;document.title="CadFabric"+(w?" — "+(w.split(/[\\\/]/).filter(Boolean).pop()||w):"");if(typeof sfRefresh==="function")sfRefresh();$("projbtn").textContent=w?"📁 "+(w.split(/[\\\/]/).filter(Boolean).pop()||w):"📁 Chọn dự án";$("projbtn").title=w||"Dự án = thư mục làm việc";$("attbtn").hidden=!w||!local;if(!w){att=[];drawAtt()}}
-function drawAtt(){const a=$("attached");a.replaceChildren();a.hidden=!att.length&&!ups.length&&!imgs.length;for(const u of imgs){const c=el("span","fchip","🖼 "+u.name+"  ✕");c.title="Bỏ ảnh này";c.onclick=()=>{imgs=imgs.filter(x=>x!==u);drawAtt()};a.appendChild(c)}for(const u of ups){const c=el("span","fchip","📎 "+u.name+"  ✕");c.title="Bỏ tệp này";c.onclick=()=>{ups=ups.filter(x=>x!==u);drawAtt()};a.appendChild(c)}for(const f of att){const c=el("span","fchip","📄 "+f+"  ✕");c.title="Bỏ tệp này";c.onclick=()=>{att=att.filter(x=>x!==f);drawAtt()};a.appendChild(c)}}
+function setWs(w){if(w!==WS){sidebarFile3d=null;editTargetRel="";activeModelRel=""}WS=w;document.title="CadFabric"+(w?" — "+(w.split(/[\\\/]/).filter(Boolean).pop()||w):"");if(typeof sfRefresh==="function")sfRefresh();$("projbtn").textContent=w?"📁 "+(w.split(/[\\\/]/).filter(Boolean).pop()||w):"📁 Chọn dự án";$("projbtn").title=w||"Dự án = thư mục làm việc";$("attbtn").hidden=!w||!local;if(!w){att=[];editTargetRel="";drawAtt()}}
+function drawAtt(){const a=$("attached");a.replaceChildren();a.hidden=!editTargetRel&&!att.length&&!ups.length&&!imgs.length;
+ if(editTargetRel){const tc=el("span","fchip","🎯 Đang sửa tệp: "+editTargetRel+"  ✕");tc.title="Mỗi lần chỉ sửa chi tiết trong 1 tệp — chọn tệp khác sẽ làm mới ô chat. Bấm để bỏ khoá tệp này.";tc.onclick=()=>{editTargetRel="";$("text").value=$("text").value.replace(/(?:^|\s)@[A-Za-z_][A-Za-z0-9_]*\b/g," ").trimStart();grow();drawAtt()};a.appendChild(tc)}
+ for(const u of imgs){const c=el("span","fchip","🖼 "+u.name+"  ✕");c.title="Bỏ ảnh này";c.onclick=()=>{imgs=imgs.filter(x=>x!==u);drawAtt()};a.appendChild(c)}for(const u of ups){const c=el("span","fchip","📎 "+u.name+"  ✕");c.title="Bỏ tệp này";c.onclick=()=>{ups=ups.filter(x=>x!==u);drawAtt()};a.appendChild(c)}for(const f of att){const c=el("span","fchip","📄 "+f+"  ✕");c.title="Bỏ tệp này";c.onclick=()=>{att=att.filter(x=>x!==f);drawAtt()};a.appendChild(c)}}
 async function openFiles(rel){fdir=rel||"";const {ok,d}=await api("/api/files"+(fdir?"?path="+encodeURIComponent(fdir):""));if(!ok){alert(d.error||"Không đọc được thư mục");return}
  $("fpath").textContent=(d.root||"")+"/"+d.path;const L=$("flist");L.replaceChildren();
  if(d.path){const u=el("div","opt","⬆ ..");u.onclick=()=>openFiles(d.path.split("/").slice(0,-1).join("/"));L.appendChild(u)}
@@ -1075,7 +1154,7 @@ function dispose3d(){for(const t of tabs)if(t.h3d){try{t.h3d.dispose()}catch(e){
 function closeTab(id){const t=tabs.find(x=>x.rel===id);if(t&&t.h3d){try{t.h3d.dispose()}catch(e){}}tabs=tabs.filter(t=>t.rel!==id);if(curTab===id)curTab=tabs.length?tabs[tabs.length-1].rel:"chat";activate(curTab)}
 function modesFor(t){const e=extOf(t.rel);if(t.kind==="step")return[["3d","3D"],["svg","Nét 2D"],["text","Văn bản"]];if(t.kind==="stl")return[["3d","3D"],["text","Văn bản"]];if(t.kind==="glb"||t.kind==="blend")return[["3d","3D"]];if(t.kind==="text"&&e==="md")return[["view","Xem"],["text","Mã nguồn"]];if(t.kind==="text"&&(e==="csv"||e==="tsv"))return[["view","Bảng"],["text","Văn bản"]];return[]}
 async function activate(id){curTab=id;const chat=id==="chat"||!tabs.some(t=>t.rel===id);if(chat)curTab="chat";document.querySelector(".chat").classList.toggle("viewing",!chat);drawTabs();dispose3d();
- if(chat){const foc=sidebarFocusNext;sidebarFocusNext=false;if(!lastVol&&sidebarFile3d){mountSidebarFile3d(foc)}else if(preview3d){syncTabPartsSidebar({rel:"cảnh hiện tại",kind:"glb",h3d:preview3d})}else if(!lastVol){showPart(null,false,null)}return}
+ if(chat){const foc=sidebarFocusNext;sidebarFocusNext=false;if(!lastVol&&sidebarFile3d){await mountSidebarFile3d(foc)}else if(preview3d){syncTabPartsSidebar({rel:activeModelRel||"cảnh hiện tại",kind:"glb",h3d:preview3d})}else if(!lastVol){showPart(null,false,null)}return}
  const t=tabs.find(x=>x.rel===id);$("vname").textContent=t.rel;$("vatt").hidden=t.kind==="image"||t.kind==="video"||t.kind==="glb"||t.kind==="blend"||t.kind==="stl";$("vatt").textContent=att.includes(t.rel)?"Đã đính kèm":"Đính kèm vào chat";
  const ms=modesFor(t);if(!t.mode)t.mode=ms.length?ms[0][0]:"";const bar=$("vmodes");bar.replaceChildren();
  for(const [k,l] of ms){const b=el("button","btn small"+(t.mode===k?" on":""),l);b.type="button";b.onclick=()=>{t.mode=k;activate(id)};bar.appendChild(b)}
@@ -1088,8 +1167,8 @@ async function renderTab(t){const id=t.rel,live=()=>curTab===id&&t.mode!==undefi
  if(t.kind==="glb"||t.kind==="blend"){msg(t.kind==="blend"?"Đang chuyển .blend sang 3D…":"Đang tải mô hình 3D…");
   try{if(!t.glb){const r=await fetch("/api/blendglb?path="+encodeURIComponent(t.rel)+"&_="+Date.now());if(!r.ok)throw new Error("không chuyển được sang 3D");t.glb=await r.arrayBuffer()}
    if(!live())return;d3.hidden=false;const m=await loadViewer3d();if(!live()){d3.hidden=true;return}
-   const h=await m.showGlb(d3,t.glb,{onTick:p=>{if(!t.h3d||!t.h3d.playing)return;syncSlider($("vrange"),$("vpct"),p*1000)},onSelect:id=>renderSelectedPart(id),onEdit:id=>editPartInChat(id)});
-   if(!live()){h.dispose();return}t.h3d=h;tx.hidden=true;sidebarFile3d={rel:t.rel,kind:t.kind,mesh:t.mesh,glb:t.glb,pmeta:t.pmeta||{},selected:(sidebarFile3d&&sidebarFile3d.rel===t.rel?sidebarFile3d.selected:null),cam:null};
+   const h=await m.showGlb(d3,t.glb,{onTick:p=>{if(!t.h3d||!t.h3d.playing)return;syncSlider($("vrange"),$("vpct"),p*1000)},onSelect:id=>onPartSelectInFile(t.rel,id),onEdit:id=>editPartInChat(id,t.rel)});
+   if(!live()){h.dispose();return}h._rel=t.rel;t.h3d=h;tx.hidden=true;sidebarFile3d={rel:t.rel,kind:t.kind,mesh:t.mesh,glb:t.glb,pmeta:t.pmeta||{},selected:(sidebarFile3d&&sidebarFile3d.rel===t.rel?sidebarFile3d.selected:null),cam:null};
    if(sidebarFile3d.selected&&(h.partIds||[]).includes(sidebarFile3d.selected))h.selectPart(sidebarFile3d.selected);
    bind3dControls(h,v3c,$("vplay"),$("vrange"),$("vpct"),$("vrst"));bindExplodeControl(h,$("vexpw"),$("vexp"),$("vexpp"));syncTabPartsSidebar(t);
    const z=h.size.map(v=>Math.round(v));$("vinfo").textContent=z.join(" × ")+" mm ("+h.parts+" chi tiết) · kéo để xoay, cuộn để phóng"}
@@ -1098,7 +1177,7 @@ async function renderTab(t){const id=t.rel,live=()=>curTab===id&&t.mode!==undefi
  if(t.kind==="stl"&&t.mode==="3d"){msg("Đang tải STL 3D…");
   try{if(!t.stl){const r=await fetch("/api/rawstl?path="+encodeURIComponent(t.rel)+"&_="+Date.now());if(!r.ok)throw new Error("không đọc được STL");t.stl=await r.arrayBuffer()}
    if(!live())return;d3.hidden=false;const m=await loadViewer3d();if(!live()){d3.hidden=true;return}
-   const h=await m.showStl(d3,t.stl);if(!live()){h.dispose();return}t.h3d=h;tx.hidden=true;
+   const h=await m.showStl(d3,t.stl);if(!live()){h.dispose();return}h._rel=t.rel;t.h3d=h;tx.hidden=true;sidebarFile3d={rel:t.rel,kind:t.kind,stl:t.stl,pmeta:{},selected:null,cam:null};renderSidebarSnap(h,t.rel,"stl");fillSidebarFileMeta(t.rel,"stl",h);syncMpickForRel(t.rel);
    const z=h.size.map(v=>Math.round(v*10)/10);$("vinfo").textContent=z.join(" × ")+" ("+h.parts+" tam giác) · kéo để xoay, cuộn để phóng"}
   catch(e){d3.hidden=true;msg("Không mở được xem trước STL 3D ("+(e.message||e)+").")}
   return}
@@ -1111,8 +1190,8 @@ async function renderTab(t){const id=t.rel,live=()=>curTab===id&&t.mode!==undefi
    if(!live())return;d3.hidden=false;const m=await loadViewer3d();if(!live()){d3.hidden=true;return}
    const labels={},colors={};t.pmeta={};
    for(const p of (t.mesh.parts||[])){const dm=p.size;t.pmeta[p.id]={color:p.color,size_mm:dm};if(p.color)colors[p.id]=p.color;labels[p.id]=p.id+(dm&&dm.length===3?" ("+dm.map(x=>Math.round(x)).join("×")+" mm)":"")}
-   const h=await m.showStep(d3,t.mesh,{onSelect:id=>renderSelectedPart(id),onEdit:id=>editPartInChat(id),partColors:colors,partLabels:labels});
-   if(!live()){h.dispose();return}t.h3d=h;tx.hidden=true;sidebarFile3d={rel:t.rel,kind:t.kind,mesh:t.mesh,glb:t.glb,pmeta:t.pmeta||{},selected:(sidebarFile3d&&sidebarFile3d.rel===t.rel?sidebarFile3d.selected:null),cam:null};
+   const h=await m.showStep(d3,t.mesh,{onSelect:id=>onPartSelectInFile(t.rel,id),onEdit:id=>editPartInChat(id,t.rel),partColors:colors,partLabels:labels});
+   if(!live()){h.dispose();return}h._rel=t.rel;t.h3d=h;tx.hidden=true;sidebarFile3d={rel:t.rel,kind:t.kind,mesh:t.mesh,glb:t.glb,pmeta:t.pmeta||{},selected:(sidebarFile3d&&sidebarFile3d.rel===t.rel?sidebarFile3d.selected:null),cam:null};
    if(sidebarFile3d.selected&&(h.partIds||[]).includes(sidebarFile3d.selected))h.selectPart(sidebarFile3d.selected);
    bind3dControls(h,v3c,$("vplay"),$("vrange"),$("vpct"),$("vrst"));bindExplodeControl(h,$("vexpw"),$("vexp"),$("vexpp"));syncTabPartsSidebar(t);
    const z=h.size.map(v=>Math.round(v*100)/100);$("vinfo").textContent=z.join(" × ")+" mm ("+(h.partIds&&h.partIds.length>1?h.partIds.length+" chi tiết":t.mesh.faces.length+" mặt")+") · bấm chi tiết để chọn / sửa, kéo để xoay"}

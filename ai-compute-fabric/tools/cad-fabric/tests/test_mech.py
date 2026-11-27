@@ -429,16 +429,23 @@ class MechPipeline(unittest.TestCase):
 
     def test_project_models_listing_and_switching(self):
         from cadfabric import config as cfg_mod, web
-        # Set up workspace with a mech assembly, a .scene folder, and a standalone .stl
+        # Set up workspace with mech deliverables, a .scene folder, a sub/ .step, and a standalone .stl
         os.makedirs(os.path.join(self.dir, "out"), exist_ok=True)
+        os.makedirs(os.path.join(self.dir, "sub"), exist_ok=True)
         with open(os.path.join(self.dir, "plan.py"), "w") as f:
-            f.write(PLAN)
+            f.write(PLAN + "\n" + ASSEMBLE)
         with open(os.path.join(self.dir, "out", "assembly.step"), "w") as f:
             f.write("ISO-10303-21;\n")
+        with open(os.path.join(self.dir, "out", "scene.glb"), "wb") as f:
+            f.write(b"glTF")
         sdir = os.path.join(self.dir, "bot.scene")
         os.makedirs(os.path.join(sdir, "parts"), exist_ok=True)
         with open(os.path.join(sdir, "plan.json"), "w") as f:
             json.dump({"parts": [{"id": "base"}]}, f)
+        with open(os.path.join(self.dir, "bot.step"), "w") as f:
+            f.write("ISO-10303-21;\n")
+        with open(os.path.join(self.dir, "sub", "extra.step"), "w") as f:
+            f.write("ISO-10303-21;\n")
         with open(os.path.join(self.dir, "extra.stl"), "w") as f:
             f.write("solid s\nendsolid s\n")
         tmp_data = tempfile.mkdtemp()
@@ -448,16 +455,40 @@ class MechPipeline(unittest.TestCase):
             sess = web.Session(None, dict(cfg_mod.DEFAULTS, workspace=self.dir), local=True)
             listed = sess.list_project_models()
             ids = {m["id"] for m in listed["models"]}
-            self.assertEqual(ids, {"mech:out/assembly.step", "scene:bot", "file:extra.stl"})
-            st_sc, r_sc = sess.select_project_model("scene:bot")
+            self.assertEqual(ids, {"mech:out/assembly.step", "mech:out/scene.glb", "scene:bot", "file:sub/extra.step", "file:extra.stl"})
+            st_sc, r_sc = sess.select_project_model(path="bot.step")
             self.assertEqual(st_sc, 200)
+            self.assertEqual(r_sc["id"], "scene:bot")
             self.assertEqual(r_sc["mode"], "scene")
             self.assertTrue(sess.history.get("scene3d"))
             self.assertIsNotNone(sess.measure)
-            st_fl, r_fl = sess.select_project_model("file:extra.stl")
+            sess.events.append({"kind": "user", "text": "edit bot"})
+            st_fl, r_fl = sess.select_project_model(path="sub/extra.step", reset_chat=True)
             self.assertEqual(st_fl, 200)
-            self.assertEqual(r_fl["kind"], "stl")
+            self.assertEqual(r_fl["id"], "file:sub/extra.step")
+            self.assertEqual(r_fl["kind"], "step")
+            self.assertTrue(r_fl["reset_chat"])
             self.assertIsNone(sess.history)
+            self.assertIsNone(sess.measure)
+            self.assertEqual(sess.events, [])
+            # Multi-tag @plate @pin edit in _mech_turn
+            edited = []
+            fake_p = type("FP", (), {
+                "path": staticmethod(lambda rel: os.path.join(self.dir, rel)),
+                "edit_task": staticmethod(lambda tn, rq: edited.append((tn, rq)) or {"grade": {"passed": 2, "total": 2}}),
+                "read": staticmethod(lambda rel, d="": d),
+                "state": {"usd": 0.0, "calls": []},
+            })()
+            old_mp = sess._mech_project
+            old_st = sess.mech_status
+            sess._mech_project = lambda *a, **kw: fake_p
+            sess.mech_status = lambda _ws: {"tasks": ["plate", "pin"], "has_step": True, "has_stl": False, "has_mp4": False}
+            try:
+                sess._mech_turn("@plate @pin tăng độ dày thêm 2mm", "off")
+            finally:
+                sess._mech_project = old_mp
+                sess.mech_status = old_st
+            self.assertEqual(edited, [("plate", "tăng độ dày thêm 2mm"), ("pin", "tăng độ dày thêm 2mm")])
         finally:
             cfg_mod.data_dir = old_dd
             shutil.rmtree(tmp_data)

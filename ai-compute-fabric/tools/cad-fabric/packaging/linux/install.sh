@@ -86,6 +86,8 @@ step "Installing cadfabric and CadQuery"
 PIPARGS=(--find-links "$HERE/wheelhouse" --upgrade --disable-pip-version-check)
 [ $ONLINE -eq 1 ] || PIPARGS+=(--no-index)
 "$PYBIN" -m pip install "${PIPARGS[@]}" "cadfabric[desktop]" 2>&1 | tail -3
+CFWHL="$(ls -1 "$HERE/wheelhouse"/cadfabric-*.whl 2>/dev/null | head -n1 || true)"
+[ -z "$CFWHL" ] || "$PYBIN" -m pip install --no-index --force-reinstall --no-deps --disable-pip-version-check "$CFWHL" >/dev/null
 "$PYBIN" -c "import cadfabric; print('cadfabric', cadfabric.__version__)"
 
 step "Launchers"

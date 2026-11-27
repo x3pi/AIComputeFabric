@@ -377,12 +377,26 @@ class Session:
         p = self._mech_project(ws, planner, planner_model, planner_effort, worker, worker_model, worker_effort,
                                skills=self._mech_skills(text, getattr(self, "_turn_lessons", None)))
         has_plan = os.path.isfile(p.path("plan.py"))
-        m = re.search(r"(?:^|\s)@([A-Za-z_][A-Za-z0-9_]*)\b", text)
-        if m and has_plan:
-            task_name = m.group(1)
-            change_req = re.sub(r"(?:^|\s)@" + re.escape(task_name) + r"\b", "", text).strip() or text
-            res = p.edit_task(task_name, change_req)
-            self._emit_mech_finish(ws, p, res, time.time() - t0, "Đã sửa @" + task_name)
+        raw_tags = list(dict.fromkeys(re.findall(r"(?:^|\s)@([A-Za-z_][A-Za-z0-9_]*)\b", text)))
+        if raw_tags and has_plan:
+            change_req = re.sub(r"(?:^|\s)@[A-Za-z_][A-Za-z0-9_]*\b", " ", text)
+            change_req = " ".join(change_req.split()).strip() or text
+            st_tasks = self.mech_status(ws).get("tasks") or []
+            resolved_tags = []
+            for tn in raw_tags:
+                pick = tn
+                if st_tasks and tn not in st_tasks:
+                    pref = sorted([t for t in st_tasks if tn.startswith(t + "_")], key=len, reverse=True)
+                    if pref:
+                        pick = pref[0]
+                if pick not in resolved_tags:
+                    resolved_tags.append(pick)
+            res = None
+            for tn in resolved_tags:
+                if self.stop:
+                    break
+                res = p.edit_task(tn, change_req)
+            self._emit_mech_finish(ws, p, res, time.time() - t0, "Đã sửa " + ", ".join("@" + t for t in resolved_tags))
             return
         low = text.strip().lower()
         if has_plan and low in ("duyệt", "approve", "chạy", "run", "dựng", "build", "duyệt và chạy", "duyệt & dựng"):
@@ -908,11 +922,17 @@ class Session:
             return {"models": [], "active": ""}
         real_ws = os.path.realpath(ws)
         models, covered = [], set()
-        step_p = os.path.join(real_ws, "out", "assembly.step")
-        if os.path.isfile(os.path.join(real_ws, "plan.py")) and os.path.isfile(step_p):
-            models.append({"id": "mech:out/assembly.step", "label": "⚙ Cơ khí: out/assembly.step", "rel": "out/assembly.step",
-                           "kind": "step", "mode": "mech", "editable": True, "mtime": round(os.path.getmtime(step_p), 2)})
-            covered.update({"out/assembly.step", "out/scene.blend", "out/scene.glb"})
+        if os.path.isfile(os.path.join(real_ws, "plan.py")):
+            for m_rel, m_kind, m_lbl in (
+                ("out/assembly.step", "step", "⚙ Cơ khí (STEP): out/assembly.step"),
+                ("out/scene.glb", "glb", "⚙ Cơ khí (GLB): out/scene.glb"),
+                ("out/scene.blend", "blend", "⚙ Cơ khí (Blend): out/scene.blend"),
+            ):
+                mp = os.path.join(real_ws, *m_rel.split("/"))
+                if os.path.isfile(mp):
+                    models.append({"id": "mech:" + m_rel, "label": m_lbl, "rel": m_rel,
+                                   "kind": m_kind, "mode": "mech", "editable": True, "mtime": round(os.path.getmtime(mp), 2)})
+                    covered.add(m_rel)
         try:
             top_names = sorted(os.listdir(real_ws))
         except OSError:
@@ -969,7 +989,24 @@ class Session:
             active = models[0]["id"]
         return {"models": models, "active": active}
 
-    def select_project_model(self, model_id):
+    def resolve_model_for_path(self, rel):
+        """Resolve a workspace relative file path to its corresponding project model id (scene:, mech:, or file:)."""
+        rel = str(rel or "").replace("\\", "/").strip("/")
+        if not rel:
+            return ""
+        real_ws = os.path.realpath(self.cfg.get("workspace") or "")
+        seg = rel.split("/", 1)[0]
+        if seg.endswith(".scene") and os.path.isfile(os.path.join(real_ws, seg, "plan.json")):
+            return "scene:" + seg[:-6]
+        if "/" not in rel:
+            stem, ext = os.path.splitext(rel)
+            if ext.lower() in (".blend", ".glb", ".step", ".stp", ".stl", ".3mf") and os.path.isfile(os.path.join(real_ws, stem + ".scene", "plan.json")):
+                return "scene:" + stem
+        if rel in ("out/assembly.step", "out/scene.glb", "out/scene.blend") and os.path.isfile(os.path.join(real_ws, "plan.py")):
+            return "mech:" + rel
+        return "file:" + rel
+
+    def select_project_model(self, model_id="", path="", reset_chat=False):
         """Switch the active 3D model in the workspace (load .scene/ for editing or select mech/standalone file)."""
         if not self.local:
             return 403, {"error": "local only"}
@@ -979,12 +1016,16 @@ class Session:
         with self.lock:
             if self.busy:
                 return 409, {"error": "busy: wait for the current job"}
+        if not model_id and path:
+            model_id = self.resolve_model_for_path(path)
         if model_id.startswith("scene:"):
             slug = model_id[6:]
             sdir, err = ws_mod.resolve(ws, slug + ".scene")
             if err or not os.path.isdir(sdir) or not os.path.isfile(os.path.join(sdir, "plan.json")):
                 return 404, {"error": "Không tìm thấy thư mục cảnh " + slug + ".scene"}
             bfull, _berr = ws_mod.resolve(ws, slug + ".blend")
+            if reset_chat:
+                self.save_history()
             new_sid = history_mod.new_id()
             wd = os.path.join(config.data_dir(self.cfg), "scenes", new_sid)
             os.makedirs(os.path.join(wd, "parts"), exist_ok=True)
@@ -1016,13 +1057,20 @@ class Session:
             meas = {"volume": 0.0, "bbox_size": sz, "bbox_min": [round(x, 2) for x in lo], "bbox_max": [round(x, 2) for x in hi],
                     "com": com, "faces": 0, "edges": 0, "vertices": 0, "solids": n_parts, "valid": True, "links": ""}
             with self.lock:
+                if reset_chat:
+                    self.events = []
+                    self.lessons_given = set()
+                    self.reflected_upto = 0
+                    self.last_usage = None
+                    self.ledger = ledger_mod.Ledger()
                 self.sid, self.created, self.title = new_sid, time.strftime("%Y-%m-%d %H:%M:%S"), slug
                 self.autofile = bfull if (bfull and os.path.isfile(bfull)) else os.path.join(os.path.realpath(ws), slug + ".blend")
                 self.history = {"scene3d": True, "workdir": wd}
                 self.measure = meas
                 self._selected_model_id = model_id
                 self.events.append({"kind": "file", "op": "read", "path": slug + ".scene/", "t": round(time.time(), 1)})
-            return 200, {"ok": True, "id": model_id, "mode": "scene"}
+            return 200, {"ok": True, "id": model_id, "mode": "scene", "slug": slug,
+                         "rel": slug + ".scene/scene.glb", "has_glb": os.path.isfile(glb_p), "reset_chat": bool(reset_chat)}
         if model_id.startswith(("mech:", "file:")):
             mode_t, rel = model_id.split(":", 1)
             k = ws_mod.kind_of(rel)
@@ -1031,12 +1079,28 @@ class Session:
             full, _m, err = ws_mod.binary_file(ws, rel, k)
             if err or not full:
                 return 400, {"error": err or "no such file"}
+            comp_py = ""
+            if k == "step":
+                cand_py = os.path.splitext(rel)[0] + ".py"
+                py_full, py_err = ws_mod.resolve(ws, cand_py)
+                if not py_err and py_full and os.path.isfile(py_full):
+                    comp_py = cand_py
+            if reset_chat:
+                self.save_history()
             with self.lock:
                 self.history = None
                 self.measure = None
                 self.autofile = None
+                self.last_usage = None
                 self._selected_model_id = model_id
-            return 200, {"ok": True, "id": model_id, "mode": mode_t, "rel": rel, "kind": k}
+                if reset_chat:
+                    self.events = []
+                    self.lessons_given = set()
+                    self.reflected_upto = 0
+                    self.ledger = ledger_mod.Ledger()
+                    self.sid, self.created, self.title = None, "", ""
+            return 200, {"ok": True, "id": model_id, "mode": mode_t, "rel": rel, "kind": k,
+                         "companion_py": comp_py, "reset_chat": bool(reset_chat)}
         return 400, {"error": "invalid model id"}
 
     def close(self):
@@ -1457,7 +1521,9 @@ def make_handler(sess, token, hosts, data_dir):
                     return self._send(*sess.mech_action(op, body if isinstance(body, dict) else None))
                 if u.path == "/api/select_model":
                     mid = str(body.get("id") or "").strip() if isinstance(body, dict) else ""
-                    return self._send(*sess.select_project_model(mid))
+                    mpath = str(body.get("path") or "").strip() if isinstance(body, dict) else ""
+                    rchat = bool(body.get("reset_chat")) if isinstance(body, dict) else False
+                    return self._send(*sess.select_project_model(mid, path=mpath, reset_chat=rchat))
                 if u.path == "/api/quit":
                     sess.quit = True; self._send(200, {"ok": True}); return
                 if u.path in ("/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender"):
