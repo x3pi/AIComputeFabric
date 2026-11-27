@@ -3,6 +3,7 @@
 Project folder:  spec.md, [hw.py], [check.py]  |  plan.py, plan.md  |  work/ (state, accepted task code, every model reply)  |  out/ (STEP, parts, report)."""
 import ast, hashlib, inspect, json, os, re, subprocess, tempfile, time
 from . import prompts
+from .. import activity
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULTS = {"worker_tries": 3, "worker_tries_after_advice": 2, "strong_tries": 2, "fix_rounds": 10, "budget_usd": 10.0}
@@ -469,9 +470,10 @@ def animate(project_dir, blender_exe, ffmpeg_exe, box_cls, frames=144, log=print
 
     with tempfile.TemporaryDirectory(prefix="cf-mech-anim-") as frames_dir:
         log("rendering %d frames in Blender..." % frames)
-        r = subprocess.run([blender_exe, "-b", "--factory-startup", "--python", script, "--",
-                            stl_tar, meta_path, blend_path, glb_path, frames_dir, str(frames)],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+        with activity.track("Blender dựng %d khung hình" % frames, "tool", 900):
+            r = subprocess.run([blender_exe, "-b", "--factory-startup", "--python", script, "--",
+                                stl_tar, meta_path, blend_path, glb_path, frames_dir, str(frames)],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
         if r.returncode != 0 or not os.path.isfile(os.path.join(frames_dir, "frame_000.png")):
             raise RuntimeError("Blender animation failed (exit %d): %s" % (r.returncode, ((r.stderr or r.stdout or "")[-1000:]).strip()))
         log("encoding %s..." % mp4_path)

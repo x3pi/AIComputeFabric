@@ -3,7 +3,8 @@
   cli  a command line program on THIS machine. Presets: Codex CLI, Claude Code CLI (flags checked against the real CLIs), or a custom command.
        Run without a shell, in an EMPTY temporary directory, prompt on stdin (or in a {prompt} argument), with a timeout.
 An advisor flagged `external` sends the request text to a third party, so the UI asks for confirmation before every use."""
-import base64, json, os, re, shlex, shutil, subprocess, tempfile, time, urllib.error, urllib.parse, urllib.request
+import base64, json, os, re, shlex, shutil, subprocess, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
+from . import activity
 from .cq_backend import NOWIN
 
 BUILTIN = ("off", "qwen", "nothink", "think", "codex", "agy", "codex-relay")
@@ -716,11 +717,98 @@ def _read_key(a):
 def ask(a, prompt, cfg=None, timeout=300, key=None, raw=False, skills=False):
     """-> (text, error). Never raises."""
     try:
-        if a["type"] == "api":
-            return _ask_api(a, prompt, timeout, key if key is not None else _read_key(a))
-        return _ask_cli(a, prompt, cfg, timeout, raw, skills)
+        with _tracked(a, timeout):
+            if a["type"] == "api":
+                return _ask_api(a, prompt, timeout, key if key is not None else _read_key(a))
+            return _ask_cli(a, prompt, cfg, timeout, raw, skills)
     except Exception as e:                                                   # noqa: BLE001 - an advisor must never crash the agent
         return "", "%s: %s" % (type(e).__name__, str(e)[:160])
+
+
+_CODEX_ITEM = {"reasoning": "đang suy luận", "command_execution": "đang chạy lệnh trong thư mục tạm", "web_search": "đang tra cứu internet",
+               "agent_message": "đã viết câu trả lời", "todo_list": "đang lập danh sách việc", "mcp_tool_call": "đang gọi công cụ"}
+
+
+def _codex_event(x, act, seen):
+    """One line of `codex exec --json`: tell the user what Codex reports, remember the answer and the failure."""
+    kind = str(x.get("type") or "")
+    item = x.get("item") if isinstance(x.get("item"), dict) else {}
+    it, said = str(item.get("type") or ""), str(item.get("text") or item.get("query") or item.get("command") or "")
+    if kind == "thread.started":
+        act.step("Codex đã khởi động")
+    elif kind == "turn.started":
+        act.step("Codex đã nhận yêu cầu và đang suy luận")
+    elif kind.startswith("item.") and it in _CODEX_ITEM:
+        act.step("Codex " + _CODEX_ITEM[it], said)
+        if it == "agent_message" and kind == "item.completed":
+            seen["answer"] = said
+    elif kind == "turn.completed":
+        act.step("Codex đã xong")
+    elif kind in ("error", "turn.failed"):
+        err = x.get("error") if isinstance(x.get("error"), dict) else x
+        seen["error"] = str(err.get("message") or err)
+        act.step("Codex báo lỗi", seen["error"])
+    else:
+        act.step("")
+
+
+def _run_codex(argv, text, wd, timeout):
+    """`codex exec` with its progress events read as they come -> (answer, error). The answer is taken from the -o file."""
+    last = os.path.join(wd, "last-message.txt")
+    argv = argv[:-1] + ["--json", "-o", last, "-"]
+    seen, plain, errors = {"answer": "", "error": ""}, [], []
+    with activity.track("Cố vấn Codex", "cli", int(timeout or 0)) as act:
+        p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=wd, **NOWIN)
+
+        def feed():
+            try:
+                p.stdin.write(text); p.stdin.close()
+            except OSError:
+                pass
+
+        def out():
+            for ln in p.stdout:
+                try:
+                    x = json.loads(ln)
+                except ValueError:
+                    x = None
+                if isinstance(x, dict) and "type" in x:
+                    _codex_event(x, act, seen)
+                else:
+                    plain.append(ln)
+
+        def err():
+            for ln in p.stderr:
+                errors.append(ln.rstrip()); del errors[:-20]
+        threads = [threading.Thread(target=f, daemon=True) for f in (feed, out, err)]
+        for t in threads:
+            t.start()
+        try:
+            p.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            p.kill(); p.wait()
+            return "", "timed out after %ds" % timeout
+        finally:
+            for t, pipe in zip(threads, (None, p.stdout, p.stderr)):
+                t.join(5)
+                if pipe and not t.is_alive():
+                    pipe.close()
+    answer = ""
+    try:
+        with open(last, encoding="utf-8", errors="replace") as f:
+            answer = f.read().strip()
+    except OSError:
+        pass
+    answer = answer or seen["answer"].strip() or "".join(plain).strip()
+    if p.returncode != 0 or not answer:
+        why = seen["error"] or ([x for x in errors if x.strip()] or [x.strip() for x in plain if x.strip()] or ["no output"])[-1]
+        return "", "exit %d: %s" % (p.returncode, why[:200])
+    return answer, ""
+
+
+def _tracked(a, timeout):
+    who = "Cố vấn " + str(a.get("label") or a.get("preset") or a.get("id") or "")
+    return activity.track(who, "cli", int(timeout or 0))
 
 
 def can_see_images(a):
@@ -792,6 +880,11 @@ def _run_agy(a, text, cfg=None, timeout=600, skills=False, images=None):
 
 
 def ask_metered(a, prompt, cfg=None, timeout=600, system=None, images=None, max_tokens=None, temperature=0.2):
+    with _tracked(a, timeout):
+        return _ask_metered(a, prompt, cfg, timeout, system, images, max_tokens, temperature)
+
+
+def _ask_metered(a, prompt, cfg, timeout, system, images, max_tokens, temperature):
     """Like ask(raw=True) but also returns token usage. -> (text, error, usage). Claude CLI, Agy CLI & API models return real token counts when available."""
     cli_lim = int(os.environ.get("CADFABRIC_CLI_CHARS", "180000"))
     if a.get("type") == "api":
@@ -957,7 +1050,16 @@ def parse_model_spec(spec, cfg=None):
     return s, submodel, effort
 
 
-def chat_model(cfg, model_id, llm, system, user, timeout=900, max_tokens=4000, temperature=0.2, images=None, submodel=None, effort=None):
+def can_search_web(cfg, model_id):
+    """True when `model_id` supports built-in web search (Codex CLI, Claude CLI, Antigravity CLI)."""
+    base_id, _sp_m, _sp_e = parse_model_spec(model_id, cfg) if isinstance(model_id, str) else (model_id, "", "")
+    if base_id in ("codex", "agy"):
+        return True
+    adv = find(cfg, base_id)
+    return bool(adv and adv.get("type") == "cli" and adv.get("preset") in ("codex", "claude", "agy"))
+
+
+def chat_model(cfg, model_id, llm, system, user, timeout=900, max_tokens=4000, temperature=0.2, images=None, submodel=None, effort=None, web=None, vision=False):
     """Run any model from the unified pool (default Qwen gateway, custom API/CLI, Codex CLI) -> (text, usage)."""
     base_id, sp_model, sp_eff = parse_model_spec(model_id, cfg) if isinstance(model_id, str) else (model_id, "", "")
     m_over = str((sp_model if submodel is None else submodel) or "").strip()
@@ -971,7 +1073,10 @@ def chat_model(cfg, model_id, llm, system, user, timeout=900, max_tokens=4000, t
         kw = {"think": think, "max_tokens": max_tokens, "temperature": temperature}
         if m_over:
             kw["model"] = m_over
-        m = llm.chat([{"role": "system", "content": system}, {"role": "user", "content": user}], **kw)
+        content = user
+        if vision and images:                                       # the Qwen server reads pictures (OpenAI image_url parts); only callers that ask for it send them
+            content = [{"type": "image_url", "image_url": {"url": "data:%s;base64,%s" % (im["mime"], im["data"])}} for im in images] + [{"type": "text", "text": user}]
+        m = llm.chat([{"role": "system", "content": system}, {"role": "user", "content": content}], **kw)
         u = m.get("_usage") or {}
         return m.get("content") or "", {"input": u.get("prompt_tokens", 0), "output": u.get("completion_tokens", 0),
                                         "cache_read": 0, "cache_write": 0, "usd": 0, "estimated": False}
@@ -979,6 +1084,11 @@ def chat_model(cfg, model_id, llm, system, user, timeout=900, max_tokens=4000, t
     if base is None:
         raise ValueError("unknown model %r" % model_id)
     adv = dict(base)
+    if web is not None:
+        if web:
+            adv["web"] = True
+        else:
+            adv.pop("web", None)
     if m_over:
         adv["model"] = m_over
     if e_over:
@@ -1106,6 +1216,8 @@ def _ask_cli(a, prompt, cfg, timeout, raw=False, skills=False):
         return out, err
     with tempfile.TemporaryDirectory(prefix="cadfabric-adv-") as wd:
         argv, in_args = cli_argv(a, cfg, wd, skills)
+        if a.get("preset") == "codex" and not in_args and argv[-1] == "-":
+            return _run_codex(argv, text, wd, timeout)
         if in_args:
             argv = [x.replace("{prompt}", text) for x in argv]
         try:

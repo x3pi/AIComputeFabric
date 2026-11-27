@@ -7,6 +7,11 @@ from cadfabric import planners, config
 CYL = "result = cq.Workplane('XY').circle(20).extrude(50)"
 
 
+def _ck(port, token):
+    from cadfabric.web import cookie_name
+    return cookie_name(port) + "=" + token
+
+
 class Backend(unittest.TestCase):
     @classmethod
     def setUpClass(cls): cls.b = CadQueryBackend(timeout=20)
@@ -193,6 +198,7 @@ class Web(unittest.TestCase):
         import tempfile; cls.ddir = tempfile.mkdtemp()
         cls.srv = web.serve(cls.llm, {"planner": "off", "relay": {}, "data_dir": cls.ddir}, port=0, token="tok123", backend=CadQueryBackend(timeout=20), quiet=True)
         cls.port = cls.srv.port; cls.srv.hosts.add("127.0.0.1:%d" % cls.port); cls.srv.hosts.add("localhost:%d" % cls.port)
+        cls.AUTH = {"Cookie": _ck(cls.port, "tok123"), "X-Requested-With": "cadfabric", "Content-Type": "application/json"}
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
     @classmethod
     def tearDownClass(cls): cls.srv.shutdown(); cls.srv.sess.close()
@@ -202,15 +208,14 @@ class Web(unittest.TestCase):
         h = {"Host": host or "127.0.0.1:%d" % self.port}; h.update(headers or {})
         c.request(method, path, json.dumps(body) if body is not None else None, h); r = c.getresponse(); data = r.read(); return r.status, data, dict(r.getheaders())
 
-    AUTH = {"Cookie": "cft=tok123", "X-Requested-With": "cadfabric", "Content-Type": "application/json"}
 
 
     def test_auth_host_csrf_and_size(self):
         self.assertEqual(self.req("GET", "/api/state")[0], 401)
         self.assertEqual(self.req("GET", "/api/state?t=wrong")[0], 401)
-        self.assertEqual(self.req("GET", "/api/state", headers={"Cookie": "cft=tok123"}, host="evil.example:80")[0], 403)
-        s, _, h = self.req("GET", "/?t=tok123"); self.assertEqual(s, 200); self.assertIn("cft=tok123", h.get("Set-Cookie", ""))
-        self.assertEqual(self.req("POST", "/api/stop", {}, {"Cookie": "cft=tok123"})[0], 403)                       # no X-Requested-With
+        self.assertEqual(self.req("GET", "/api/state", headers={"Cookie": _ck(self.port, "tok123")}, host="evil.example:80")[0], 403)
+        s, _, h = self.req("GET", "/?t=tok123"); self.assertEqual(s, 200); self.assertIn(_ck(self.port, "tok123"), h.get("Set-Cookie", ""))
+        self.assertEqual(self.req("POST", "/api/stop", {}, {"Cookie": _ck(self.port, "tok123")})[0], 403)                       # no X-Requested-With
         self.assertEqual(self.req("POST", "/api/stop", {}, dict(self.AUTH, Origin="http://evil.example"))[0], 403)
         self.assertEqual(self.req("POST", "/api/send", {"text": "x" * 9000, "planner": "off"}, self.AUTH)[0], 400)
         self.assertEqual(self.req("POST", "/api/send", {"text": "a", "planner": "bogus"}, self.AUTH)[0], 400)
@@ -240,12 +245,12 @@ class Settings(unittest.TestCase):
         cls.web = web
         cls.srv = web.serve(FakeLLM(["x"]), config.load(), port=0, token="tok", backend=CadQueryBackend(timeout=20), quiet=True)
         cls.port = cls.srv.port; cls.srv.hosts.add("127.0.0.1:%d" % cls.port)
+        cls.AUTH = {"Cookie": _ck(cls.port, "tok"), "X-Requested-With": "cadfabric", "Content-Type": "application/json"}
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
     @classmethod
     def tearDownClass(cls):
         cls.srv.shutdown(); cls.srv.sess.close(); cls.fake.shutdown(); os.environ.pop("CADFABRIC_CONFIG", None); os.environ.pop("XDG_DATA_HOME", None)
 
-    AUTH = {"Cookie": "cft=tok", "X-Requested-With": "cadfabric", "Content-Type": "application/json"}
     def req(self, method, path, body=None, headers=None):
         c = self.http.HTTPConnection("127.0.0.1", self.port, timeout=30)
         c.request(method, path, json.dumps(body) if body is not None else None, headers or self.AUTH); r = c.getresponse(); return r.status, json.loads(r.read() or b"{}")
@@ -267,7 +272,7 @@ class Settings(unittest.TestCase):
             self.assertEqual(self.req("POST", "/api/settings", dict(base, relay=rel))[0], 400, rel)
         self.assertEqual(self.req("POST", "/api/settings", dict(base, url="file:///etc/passwd", relay={}))[0], 400)
         self.assertEqual(self.req("POST", "/api/settings", dict(base, planner="bogus", relay={}))[0], 400)
-        self.assertEqual(self.req("POST", "/api/settings", dict(base, planner="off"), {"Cookie": "cft=tok"})[0], 403)    # CSRF header missing
+        self.assertEqual(self.req("POST", "/api/settings", dict(base, planner="off"), {"Cookie": _ck(self.port, "tok")})[0], 403)    # CSRF header missing
 
     def test_connection_test(self):
         s, d = self.req("POST", "/api/test", {"url": self.fake_url, "model": "qwen-test", "key": "good", "planner": "off"})
@@ -300,6 +305,42 @@ class Settings(unittest.TestCase):
 
     def test_quit_sets_the_flag(self):
         self.assertEqual(self.req("POST", "/api/quit", {})[0], 200); self.assertTrue(self.srv.sess.quit); self.srv.sess.quit = False
+
+
+class TwoWindows(unittest.TestCase):
+    """Two app windows are two servers on 127.0.0.1. Neither may ever answer with "access token required" because of the other."""
+    def setUp(self):
+        import tempfile
+        from cadfabric import web
+        self.web, self.srvs = web, []
+        self.cfg = lambda: {"planner": "off", "relay": {}, "data_dir": tempfile.mkdtemp()}
+
+    def tearDown(self):
+        for s in self.srvs:
+            s.shutdown(); s.server_close(); s.sess.close()
+
+    def start(self, port, token):
+        import threading
+        s = self.web.serve(FakeLLM(["x"]), self.cfg(), "127.0.0.1", port, token=token, backend=CadQueryBackend(timeout=20), quiet=True)
+        s.hosts.add("127.0.0.1:%d" % s.port)
+        threading.Thread(target=s.serve_forever, daemon=True).start(); self.srvs.append(s)
+        return s
+
+    def test_second_window_cannot_share_a_port(self):
+        a = self.start(0, "tokA")
+        with self.assertRaises(OSError):                                    # the app then moves on to the next port
+            self.start(a.port, "tokB")
+
+    def test_cookie_of_one_window_survives_opening_another(self):
+        import http.cookiejar, urllib.request
+        a, b = self.start(0, "tokA"), self.start(0, "tokB")
+        browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))     # one jar, like one browser
+        get = lambda s, path: browser.open("http://127.0.0.1:%d%s" % (s.port, path), timeout=10).status
+        self.assertEqual(get(a, "/?t=tokA"), 200)
+        self.assertEqual(get(b, "/?t=tokB"), 200)
+        for s in (a, b):                                                    # reload and polling carry only the cookie
+            self.assertEqual(get(s, "/"), 200)
+            self.assertEqual(get(s, "/api/state"), 200)
 
 
 def _recording_server(handler_fn):
@@ -667,9 +708,9 @@ class WorkspaceWeb(Settings):
         open(os.path.join(root, "p.png"), "wb").write(png); open(os.path.join(root, "bad.step"), "w").write("not a step file")
         sess = self.srv.sess; sess.reset(); sess.backend.execute("import cadquery as cq\nresult = cq.Workplane('XY').box(10, 20, 30)"); sess.backend.export_step(os.path.join(root, "box.step"))
         self.assertEqual(self.req("POST", "/api/settings", {"url": self.fake_url, "model": "q", "planner": "nothink", "workspace": root})[0], 200)
-        conn = self.http.HTTPConnection("127.0.0.1", self.port); conn.request("GET", "/api/raw?path=p.png", headers={"Cookie": "cft=tok"}); r = conn.getresponse()
+        conn = self.http.HTTPConnection("127.0.0.1", self.port); conn.request("GET", "/api/raw?path=p.png", headers={"Cookie": _ck(self.port, "tok")}); r = conn.getresponse()
         self.assertEqual((r.status, r.getheader("Content-Type"), r.read()), (200, "image/png", png))
-        conn = self.http.HTTPConnection("127.0.0.1", self.port); conn.request("GET", "/api/preview?path=box.step", headers={"Cookie": "cft=tok"}); r = conn.getresponse(); body = r.read()
+        conn = self.http.HTTPConnection("127.0.0.1", self.port); conn.request("GET", "/api/preview?path=box.step", headers={"Cookie": _ck(self.port, "tok")}); r = conn.getresponse(); body = r.read()
         self.assertEqual(r.status, 200); self.assertIn(b"<svg", body[:300]); self.assertIn("image/svg+xml", r.getheader("Content-Type"))
         for url in ("/api/raw?path=../x.png", "/api/raw?path=box.step", "/api/preview?path=p.png", "/api/preview?path=nope.step"):
             self.assertEqual(self.req("GET", url)[0], 400, url)
@@ -689,12 +730,12 @@ class WorkspaceWeb(Settings):
         open(os.path.join(root, "views", "iso.png"), "wb").write(png)
         open(os.path.join(root, "preview.mp4"), "wb").write(b"\x00\x00\x00\x18ftypmp42")
         self.assertEqual(self.req("POST", "/api/settings", {"url": self.fake_url, "model": "q", "planner": "nothink", "workspace": root})[0], 200)
-        conn = self.http.HTTPConnection("127.0.0.1", self.port); conn.request("GET", "/api/raw?path=clip.mp4", headers={"Cookie": "cft=tok"}); r = conn.getresponse()
+        conn = self.http.HTTPConnection("127.0.0.1", self.port); conn.request("GET", "/api/raw?path=clip.mp4", headers={"Cookie": _ck(self.port, "tok")}); r = conn.getresponse()
         self.assertEqual((r.status, r.getheader("Content-Type")), (200, "video/mp4")); r.read()
         sess = self.srv.sess; sess.history = {"scene3d": True, "workdir": root}; sess.last_usage = {"director": {"calls": 1, "usd": 0.01}, "savings": {"saved_tok_pct": 80.0, "offload_calls_pct": 75.0}}
         st = self.req("GET", "/api/state?since=0")[1]; self.assertTrue(st["is_scene"]); self.assertEqual(st["usage"]["savings"]["saved_tok_pct"], 80.0)
         for path, ctype in (("/api/scene_view?view=iso&_=123", "image/png"), ("/api/scene_view?view=iso_end_of_motion", "image/png"), ("/api/part.blend", "application/octet-stream"), ("/api/scene_video?_=123", "video/mp4")):
-            conn = self.http.HTTPConnection("127.0.0.1", self.port); conn.request("GET", path, headers={"Cookie": "cft=tok"}); r = conn.getresponse(); body = r.read()
+            conn = self.http.HTTPConnection("127.0.0.1", self.port); conn.request("GET", path, headers={"Cookie": _ck(self.port, "tok")}); r = conn.getresponse(); body = r.read()
             self.assertEqual((r.status, r.getheader("Content-Type")), (200, ctype), path); self.assertTrue(body)
         self.assertEqual(self.req("GET", "/api/scene_view?view=bad")[0], 400)
         sess.reset(); self.req("POST", "/api/project", {"path": ""})
@@ -705,9 +746,9 @@ class WorkspaceWeb(Settings):
         self.assertEqual(self.req("POST", "/api/settings", {"url": self.fake_url, "model": "q", "planner": "nothink", "workspace": root})[0], 200)
         # bundled viewer libraries: served with the right type, nothing outside the folder
         for name, ctype in (("viewer3d.js", "text/javascript"), ("vendor/hljs.min.js", "text/javascript"), ("vendor/hljs-light.css", "text/css")):
-            c = self.http.HTTPConnection("127.0.0.1", self.port); c.request("GET", "/static/" + name, headers={"Cookie": "cft=tok"}); r = c.getresponse(); r.read(); self.assertEqual((r.status, r.getheader("Content-Type").split(";")[0]), (200, ctype), name)
+            c = self.http.HTTPConnection("127.0.0.1", self.port); c.request("GET", "/static/" + name, headers={"Cookie": _ck(self.port, "tok")}); r = c.getresponse(); r.read(); self.assertEqual((r.status, r.getheader("Content-Type").split(";")[0]), (200, ctype), name)
         for bad in ("../web.py", "%2e%2e/web.py", "vendor/../../web.py", "nope.js", "vendor"):
-            c = self.http.HTTPConnection("127.0.0.1", self.port); c.request("GET", "/static/" + bad, headers={"Cookie": "cft=tok"}); r = c.getresponse(); r.read(); self.assertEqual(r.status, 404, bad)
+            c = self.http.HTTPConnection("127.0.0.1", self.port); c.request("GET", "/static/" + bad, headers={"Cookie": _ck(self.port, "tok")}); r = c.getresponse(); r.read(); self.assertEqual(r.status, 404, bad)
         c = self.http.HTTPConnection("127.0.0.1", self.port); c.request("GET", "/static/viewer3d.js"); r = c.getresponse(); r.read(); self.assertEqual(r.status, 401 if r.status == 401 else 403)      # token still required
         seen = []; real = (viewers.reveal, viewers.open_default, viewers.open_file)
         viewers.reveal = lambda p: seen.append(("reveal", p)) or {"ok": True, "detail": "r"}; viewers.open_default = lambda p: seen.append(("open", p)) or {"ok": True, "detail": "o"}; viewers.open_file = lambda p, cfg: seen.append(("cad", p)) or {"ok": True, "detail": "c"}

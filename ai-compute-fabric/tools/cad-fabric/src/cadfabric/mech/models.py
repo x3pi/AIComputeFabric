@@ -1,6 +1,6 @@
 """The two model roles. worker(): the local model (streamed, so long answers do not hit a gateway header timeout). strong(): the configured advisor."""
 import json, os, time, urllib.error, urllib.request
-from .. import advisors, config
+from .. import activity, advisors, config
 
 
 def worker(cfg, system, user, max_tokens=12000, temperature=0.2, model=None, effort=None, worker_id=None):
@@ -25,23 +25,29 @@ def worker(cfg, system, user, max_tokens=12000, temperature=0.2, model=None, eff
     if key:
         headers["Authorization"] = "Bearer " + key
     req = urllib.request.Request(cfg["url"], json.dumps(body).encode(), headers)
-    for attempt in range(30):
-        try:
-            text, usage, finish = [], {}, None
-            with urllib.request.urlopen(req, timeout=900) as r:
-                for raw in r:
-                    if not raw.startswith(b"data:") or raw[5:].strip() == b"[DONE]":
-                        continue
-                    d = json.loads(raw[5:]); usage = d.get("usage") or usage
-                    for c in d.get("choices") or []:
-                        text.append((c.get("delta") or {}).get("content") or ""); finish = c.get("finish_reason") or finish
-            if not finish:
-                raise RuntimeError("the local model's answer stopped without a finish reason")
-            return "".join(text), {"input": usage.get("prompt_tokens", 0), "output": usage.get("completion_tokens", 0), "usd": 0, "finish": finish}
-        except urllib.error.HTTPError as e:                                  # 429 / 503: a shared server is busy
-            if e.code not in (429, 502, 503) or attempt == 29:
-                raise RuntimeError("local model HTTP %d" % e.code)
-            time.sleep(60)
+    with activity.track("Qwen", "model", 900) as act:
+        for attempt in range(30):
+            try:
+                text, usage, finish = [], {}, None
+                act.waiting()
+                with urllib.request.urlopen(req, timeout=900) as r:
+                    for raw in r:
+                        if not raw.startswith(b"data:") or raw[5:].strip() == b"[DONE]":
+                            act.data()
+                            continue
+                        d = json.loads(raw[5:]); usage = d.get("usage") or usage
+                        for c in d.get("choices") or []:
+                            delta = c.get("delta") or {}
+                            text.append(delta.get("content") or ""); finish = c.get("finish_reason") or finish
+                            act.data(delta.get("content") or "", delta.get("reasoning_content") or "")
+                if not finish:
+                    raise RuntimeError("the local model's answer stopped without a finish reason")
+                return "".join(text), {"input": usage.get("prompt_tokens", 0), "output": usage.get("completion_tokens", 0), "usd": 0, "finish": finish}
+            except urllib.error.HTTPError as e:                                  # 429 / 503: a shared server is busy
+                if e.code not in (429, 502, 503) or attempt == 29:
+                    raise RuntimeError("local model HTTP %d" % e.code)
+                act.retry("máy chủ bận (HTTP %d), tự thử lại sau 60 s (lần %d/30)" % (e.code, attempt + 2))
+                time.sleep(60)
 
 
 def stage_effort(stage, primary_effort="", followup_effort="auto", preset=""):

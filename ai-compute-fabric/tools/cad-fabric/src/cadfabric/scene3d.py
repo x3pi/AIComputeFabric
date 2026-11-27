@@ -20,6 +20,7 @@ import subprocess
 import threading
 import time
 
+from . import activity
 from .cq_backend import NOWIN
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -974,7 +975,8 @@ class Scene:
             os.unlink(rp)                                  # a crash must never be mistaken for the previous build's report
         except OSError:
             pass
-        r = subprocess.run([self.blender, "-b", "--python", BLENDER_BUILD, "--", self.dir], capture_output=True, text=True, timeout=900, **(dict(preexec_fn=_mem_cap) if os.name != "nt" else {}), **NOWIN)
+        with activity.track("Blender dựng cả cảnh", "tool", 900):
+            r = subprocess.run([self.blender, "-b", "--python", BLENDER_BUILD, "--", self.dir], capture_output=True, text=True, timeout=900, **(dict(preexec_fn=_mem_cap) if os.name != "nt" else {}), **NOWIN)
         try:
             with open(rp, encoding="utf-8") as f:
                 return json.load(f)
@@ -990,7 +992,8 @@ class Scene:
         if not os.path.isfile(blend):
             return []
         try:
-            subprocess.run([self.blender, "-b", blend, "--python", BLENDER_RENDER, "--", self.dir], capture_output=True, text=True, timeout=300, **NOWIN)
+            with activity.track("Blender chụp ảnh để duyệt", "tool", 300):
+                subprocess.run([self.blender, "-b", blend, "--python", BLENDER_RENDER, "--", self.dir], capture_output=True, text=True, timeout=300, **NOWIN)
         except (subprocess.TimeoutExpired, OSError):
             return []
         out = []
@@ -1118,8 +1121,9 @@ class Scene:
         except OSError:
             pass
         try:
-            r = subprocess.run([self.blender, "-b", "--python", BLENDER_BUILD, "--", self.dir, pid], capture_output=True, text=True, timeout=120,
-                               **(dict(preexec_fn=_part_cap) if os.name != "nt" else {}), **NOWIN)
+            with activity.track("Blender thử chi tiết " + str(pid), "tool", 120):
+                r = subprocess.run([self.blender, "-b", "--python", BLENDER_BUILD, "--", self.dir, pid], capture_output=True, text=True, timeout=120,
+                                   **(dict(preexec_fn=_part_cap) if os.name != "nt" else {}), **NOWIN)
         except subprocess.TimeoutExpired:
             return "build() took longer than 120 s: the geometry is far too heavy; use fewer segments and no whole-mesh bevel/subdivide in a loop"
         try:

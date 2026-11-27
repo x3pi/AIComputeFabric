@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cadfabric"
-version = "0.10.0"
+version = "0.11.0"
 description = "Backend-agnostic CAD agent: a local LLM writes CadQuery, the kernel measures every step, formulas from a planner verify the result"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["cadquery>=2.4"]
+dependencies = ["cadquery>=2.4", "pypdf>=4"]
 
 [project.optional-dependencies]
 desktop = ["pywebview>=5.3"]
@@ -20,7 +20,7 @@ cadfabric = "cadfabric.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-cadfabric = ["web_page.html", "blender/*.py", "builtin_skills/*/*.md", "static/*.js", "static/*.png", "static/*.ico", "static/*.svg", "static/vendor/*", "static/licenses/*", "mech/Dockerfile"]
+cadfabric = ["web_page.html", "blender/*.py", "builtin_skills/*/*.md", "static/*.js", "static/*.png", "static/*.ico", "static/*.svg", "static/vendor/*", "static/vendor/fonts/*", "static/licenses/*", "mech/Dockerfile"]
 
 [project.gui-scripts]
 cadfabric-app = "cadfabric.cli:app_main"

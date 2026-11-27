@@ -1,5 +1,6 @@
 """A throw-away Docker container without network. Files travel through `docker exec`, so no host folder is mounted."""
 import io, os, shutil, subprocess, tarfile, uuid
+from .. import activity
 
 IMAGE = os.environ.get("CADFABRIC_MECH_IMAGE", "cadfabric-mech")
 _READY_IMAGES = set()
@@ -24,7 +25,8 @@ def ensure_image(image=None, log=None):
     df_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Dockerfile")
     with open(df_path, "rb") as f:
         df_bytes = f.read()
-    rc, out, _ = Box._sh(["docker", "build", "-t", img, "-"], data=df_bytes, timeout=900)
+    with activity.track("Docker tạo sandbox (chỉ lần đầu, cần mạng)", "tool", 900):
+        rc, out, _ = Box._sh(["docker", "build", "-t", img, "-"], data=df_bytes, timeout=900)
     if rc != 0:
         raise RuntimeError("Không khởi tạo được ảnh sandbox Docker '%s' (cần mạng ở lần chạy đầu tiên): %s" % (img, out[-400:]))
     _READY_IMAGES.add(img)
@@ -56,7 +58,8 @@ class Box:
 
     def run(self, args, timeout=600):
         """args: argv list run in the work folder -> (returncode, combined output)."""
-        rc, out, _ = self._sh(["docker", "exec", "-w", "/home/cad/work", self.name, "timeout", "-k", "5", str(timeout)] + list(args), timeout=timeout + 30)
+        with activity.track("Sandbox đang dựng và kiểm tra", "tool", timeout):
+            rc, out, _ = self._sh(["docker", "exec", "-w", "/home/cad/work", self.name, "timeout", "-k", "5", str(timeout)] + list(args), timeout=timeout + 30)
         return rc, out
 
     def pull_tar(self, folder):

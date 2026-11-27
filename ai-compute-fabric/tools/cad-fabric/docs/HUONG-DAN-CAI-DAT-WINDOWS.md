@@ -50,9 +50,20 @@ Thêm cố vấn: **Cài đặt, + Thêm cố vấn**, chọn **API (URL)** ho�
 
 ## Thư mục làm việc, đính kèm tệp, tra cứu internet
 
-**Thư mục làm việc:** trong **Cài đặt** bấm **Chọn…** (hoặc gõ đường dẫn) để chọn thư mục dự án. Qwen và cố vấn được **đọc** tệp văn bản trong đó (txt, md, csv, json, dxf, step, py, ...), không ghi đè bất kỳ tệp nào. Tệp bí mật (`.env`, `key*.txt`, `*.pem`, thư mục `.git`, `.ssh`...) và đường dẫn trỏ ra ngoài thư mục luôn bị chặn.
-- Bạn có thể nói trong chat: "đọc tệp sub/hop.txt rồi dựng đúng chi tiết đó", "tìm chữ bu lông trong thư mục", "lưu chi tiết thành tệp hop-test" (tạo tệp `.step` mới, không bao giờ ghi đè).
+**Thư mục làm việc:** trong **Cài đặt** bấm **Chọn…** (hoặc gõ đường dẫn) để chọn thư mục dự án. Khi **thiết kế**, model không tự đọc thư mục: chỉ tệp bạn đính kèm mới được gửi đi. Tệp bí mật (`.env`, `key*.txt`, `*.pem`, thư mục `.git`, `.ssh`...) và đường dẫn trỏ ra ngoài thư mục luôn bị chặn.
+
+**Hỏi tài liệu:** để app đọc tài liệu trong dự án và trả lời, chọn **📚 Hỏi: Qwen** ở ô 📚 cạnh khung chat (hoặc gõ `/docs câu hỏi`). Ở chế độ **📚 Tự động**, câu yêu cầu đọc tài liệu rồi cho biết (ví dụ "đọc hết tài liệu và cho tôi biết phải thiết kế gì") cũng được nhận ra.
+- Đọc được: tệp văn bản (md, txt, csv, json, yaml, xml, html...), PDF có lớp chữ, Word `.docx`. **Chưa** đọc được: PDF ảnh quét (chưa có OCR), `.doc`, Excel, PowerPoint, hình vẽ bên trong tài liệu.
+- Dưới câu trả lời có danh sách tệp đã đọc, đọc một phần và bị bỏ qua kèm lý do. Hãy xem danh sách này trước khi tin câu trả lời.
+- Mỗi lượt tối đa 80 tài liệu, khoảng 900.000 ký tự. Tài liệu dài được đọc thành nhiều phần nên mất nhiều lượt gọi model; bấm **Dừng** để ngừng.
+- Mặc định chỉ dùng **Qwen** (máy chủ trong Cài đặt). Chọn **📚 Hỏi: cố vấn** với Claude/Codex thì tài liệu được gửi ra ngoài; app hỏi xác nhận mỗi lần. Tra cứu internet bị tắt trong chế độ này.
 - Nút **📎 Tệp** ở khung chat chọn tệp (tối đa 8) đính kèm vào tin nhắn: nội dung được đưa cho cả Qwen **và cố vấn**. Với cố vấn bên ngoài (Claude, Codex), ứng dụng hỏi thêm một lần vì nội dung tệp rời khỏi máy.
+
+**Theo dõi tiến trình:** khi app đang làm, dưới khung chat có dòng cho biết ai đang chạy (Qwen, cố vấn, Blender, Docker), đã bao lâu, Qwen đang chờ / suy nghĩ / viết được bao nhiêu ký tự và đoạn chữ mới nhất; Codex báo từng bước, Claude và Antigravity chỉ hiện thời gian. Dòng màu cam cảnh báo khi lâu không có tín hiệu.
+
+**Kéo tệp, dán ảnh để hỏi:** kéo PDF, Word (.docx) hoặc tệp văn bản vào cửa sổ (tối đa 30 MB mỗi tệp, 8 tệp), gõ câu hỏi rồi Enter; tệp được giữ để hỏi tiếp đến khi bấm ✕. Chụp một vùng màn hình bằng **Win+Shift+S** rồi bấm **Ctrl+V** trong app để hỏi về ảnh (tối đa 3 ảnh, ảnh lớn được thu nhỏ; ảnh bị bỏ khỏi ô chat sau khi gửi). Qwen xem được ảnh; nếu cố vấn đang chọn không xem được ảnh thì Qwen trả lời. PDF ảnh quét chưa đọc được (chưa có OCR).
+
+**Công thức:** công thức viết kiểu LaTeX (`$...$`, `$$...$$`) trong câu trả lời và tệp `.md` được hiển thị đúng dạng toán.
 
 **Tra cứu internet:** khi thêm cố vấn Claude Code hoặc Codex, tích **Cho phép tra cứu internet**. Cố vấn tìm kiếm và đọc trang web để kiểm tra tiêu chuẩn, kích thước chuẩn rồi nêu nguồn; vẫn không đọc được tệp trên máy bạn. Chỉ nên bật cho cố vấn bạn tin cậy, vì câu hỏi có thể được dùng để tìm kiếm.
 

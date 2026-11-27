@@ -24,6 +24,8 @@ MAX_BLEND = 60_000_000
 MAX_READ = 60_000
 MAX_LIST = 400
 MAX_ATTACH_TOTAL = 90_000
+DROP_DOC_EXT = {".pdf", ".docx"}                # dropped into the chat: arrive as the text already taken out of them
+MAX_DROP_BYTES = 30_000_000
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,80}$")
 
 
@@ -203,13 +205,15 @@ def uploads(items):
         text = it.get("text") if isinstance(it, dict) else None
         if not name or len(name) > 120 or re.search(r"[\x00\r\n]", name) or not isinstance(text, str):
             return "", [], "bad dropped file"
-        if os.path.splitext(name)[1].lower() not in TEXT_EXT:
-            return "", [], "%s: only text files can be dropped" % name
+        if os.path.splitext(name)[1].lower() not in TEXT_EXT | DROP_DOC_EXT:
+            return "", [], "%s: only text, PDF and Word files can be dropped" % name
         if _denied([name]):
             return "", [], "%s: that file is protected" % name
         if "\x00" in text[:4096]:
             return "", [], "%s: this file is binary" % name
-        text = text[:min(MAX_READ, max(left, 0))]
+        limit = min(MAX_READ, max(left, 0))
+        if len(text) > limit:
+            text = text[:limit] + "\n[... cut here: only the first %d characters of this file are included ...]" % limit
         out.append("----- FILE (dropped): %s -----\n%s" % (name, text)); names.append(name); left -= len(text)
     return "\n\n".join(out), names, ""
 

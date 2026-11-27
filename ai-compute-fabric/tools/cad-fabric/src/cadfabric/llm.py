@@ -1,6 +1,6 @@
 """OpenAI-compatible chat client (stdlib only)."""
 import json, socket, time, urllib.error, urllib.request
-from . import config
+from . import activity, config
 
 
 class LLM:
@@ -19,25 +19,61 @@ class LLM:
         headers = {"Content-Type": "application/json"}
         if self.key:
             headers["Authorization"] = "Bearer " + self.key
-        req = urllib.request.Request(self.url, json.dumps(body).encode(), headers)
-        for attempt in range(10):
-            try:
-                with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                    d = json.loads(r.read())
-                break
-            except urllib.error.HTTPError as e:
-                msg = e.read()[:300]
-                if e.code not in (429, 502, 503) or attempt == 9:
-                    raise RuntimeError("LLM HTTP %d: %r" % (e.code, msg))
-                time.sleep(int(e.headers.get("Retry-After") or 5) + 2 * attempt)
-            except urllib.error.URLError as e:
-                raise RuntimeError("cannot reach the LLM at %s: %s" % (self.url, e.reason))
-        m = d["choices"][0]["message"]
+        stream = not tools                                  # answers in pieces show that the model is alive; tool calls stay in one piece
+        with activity.track("Qwen", "model", self.timeout) as act:
+            for attempt in range(10):
+                if stream:
+                    body.update(stream=True, stream_options={"include_usage": True})
+                else:
+                    body.pop("stream", None); body.pop("stream_options", None)
+                req = urllib.request.Request(self.url, json.dumps(body).encode(), headers)
+                try:
+                    act.waiting()
+                    with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                        if stream and "text/event-stream" in (r.headers.get("Content-Type") or ""):
+                            m, usage = read_stream(r, act)
+                        else:
+                            d = json.loads(r.read())
+                            m, usage = d["choices"][0]["message"], d.get("usage", {})
+                    break
+                except urllib.error.HTTPError as e:
+                    msg = e.read()[:300]
+                    if e.code == 400 and stream and b"stream" in msg.lower():       # a server without streaming: ask again the plain way
+                        stream = False
+                        continue
+                    if e.code not in (429, 502, 503) or attempt == 9:
+                        raise RuntimeError("LLM HTTP %d: %r" % (e.code, msg))
+                    pause = int(e.headers.get("Retry-After") or 5) + 2 * attempt
+                    act.retry("máy chủ bận (HTTP %d), tự thử lại sau %d s (lần %d/10)" % (e.code, pause, attempt + 2))
+                    time.sleep(pause)
+                except urllib.error.URLError as e:
+                    raise RuntimeError("cannot reach the LLM at %s: %s" % (self.url, e.reason))
         out = {"role": "assistant", "content": m.get("content") or ""}
         if m.get("tool_calls"):
             out["tool_calls"] = m["tool_calls"]
-        out["_usage"] = d.get("usage", {})
+        out["_usage"] = usage or {}
         return out
+
+
+def read_stream(r, act):
+    """Server-sent events of a chat completion -> (message, usage). A stream that ends without a finish reason is an error, never a short answer."""
+    text, usage, finish = [], {}, None
+    for raw in r:
+        if not raw.startswith(b"data:") or raw[5:].strip() == b"[DONE]":
+            act.data()
+            continue
+        d = json.loads(raw[5:])
+        if d.get("error"):
+            raise RuntimeError("LLM stream error: %s" % str(d["error"])[:200])
+        usage = d.get("usage") or usage
+        for c in d.get("choices") or []:
+            delta = c.get("delta") or {}
+            text.append(delta.get("content") or "")
+            act.data(delta.get("content") or "", delta.get("reasoning_content") or "")
+            finish = c.get("finish_reason") or finish
+    if not finish:
+        raise RuntimeError("the model's answer stopped without a finish reason (connection cut?)")
+    return {"content": "".join(text)}, usage
 
 
 def probe(url, model="", key="", timeout=60):

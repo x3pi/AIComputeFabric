@@ -268,13 +268,13 @@ def cmd_app(a):
     try:                                                    # a running app: just open it again
         with open(state, encoding="utf-8") as f:
             st = json.load(f)
-        rq = urllib.request.Request("http://127.0.0.1:%d/api/config" % st["port"], headers={"Cookie": "cft=" + st["token"]})
+        rq = urllib.request.Request("http://127.0.0.1:%d/api/config" % st["port"], headers={"Cookie": web.cookie_name(st["port"]) + "=" + st["token"]})
         urllib.request.urlopen(rq, timeout=3).read()
         old = "http://127.0.0.1:%d/?t=%s%s" % (st["port"], st["token"], vq)
         if getattr(a, "session", None):                      # open that saved conversation in the running window of this project
             try:
                 rq2 = urllib.request.Request(old.split("?")[0] + "api/history/load", data=json.dumps({"id": a.session}).encode(),
-                                             headers={"Cookie": "cft=" + st["token"], "X-Requested-With": "cadfabric", "Content-Type": "application/json"})
+                                             headers={"Cookie": web.cookie_name(st["port"]) + "=" + st["token"], "X-Requested-With": "cadfabric", "Content-Type": "application/json"})
                 urllib.request.urlopen(rq2, timeout=60).read()
             except OSError:
                 pass

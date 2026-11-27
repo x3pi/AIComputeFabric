@@ -9,6 +9,11 @@ PLAN = {"action": "plan", "parts": [{"id": "base", "spec": "plate 100x100x10"}, 
 GOOD = "def build(bpy, bmesh):\n    me = bpy.data.meshes.new('%s')\n    bpy.data.objects.new('%s', me)\n"
 
 
+def _ck(port, token):
+    from cadfabric.web import cookie_name
+    return cookie_name(port) + "=" + token
+
+
 def good(pid): return "```python\n" + GOOD % (pid, pid) + "```"
 
 
@@ -783,7 +788,7 @@ class AdaptiveScaling(Loop):
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             try:
                 conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
-                hdr = {"Cookie": "cft=t1", "X-Requested-With": "cadfabric", "Content-Type": "application/json"}
+                hdr = {"Cookie": _ck(srv.port, "t1"), "X-Requested-With": "cadfabric", "Content-Type": "application/json"}
                 conn.request("POST", "/api/send", json.dumps({"text": "hi", "planner": "nothink", "worker": "m2"}), hdr)
                 self.assertEqual(conn.getresponse().status, 409)
             finally:
@@ -938,7 +943,7 @@ class AdaptiveScaling(Loop):
             srv.hosts.add("127.0.0.1:%d" % srv.port)
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             try:
-                hdr = {"Cookie": "cft=t2", "X-Requested-With": "cadfabric", "Content-Type": "application/json"}
+                hdr = {"Cookie": _ck(srv.port, "t2"), "X-Requested-With": "cadfabric", "Content-Type": "application/json"}
                 def call(path, body):
                     c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
                     c.request("POST", path, json.dumps(body), hdr)
@@ -976,7 +981,8 @@ class AdaptiveScaling(Loop):
                 "#!/usr/bin/env python3\n"
                 "import json, sys\n"
                 "if len(sys.argv) > 1 and sys.argv[1] == 'models':\n"
-                "    print('\\x1b[2Kgemini-4-neon-high             Gemini 4 Neon (High)')\n"
+                "    print('\\x1b[2Kgemini-4-neon-medium           Gemini 4 Neon (Medium)')\n"
+                "    print('gemini-4-neon-high             Gemini 4 Neon (High)')\n"
                 "    print('gemini-4-neon-xhigh            Gemini 4 Neon (XHigh)')\n"
                 "    print('gpt-oss-120b-medium            GPT-OSS 120B (Medium)')\n"
                 "    sys.exit(0)\n"
@@ -1040,7 +1046,7 @@ class AdaptiveScaling(Loop):
                 srv.hosts.add("127.0.0.1:%d" % srv.port)
                 threading.Thread(target=srv.serve_forever, daemon=True).start()
                 try:
-                    hdr = {"Cookie": "cft=t3", "X-Requested-With": "cadfabric", "Content-Type": "application/json"}
+                    hdr = {"Cookie": _ck(srv.port, "t3"), "X-Requested-With": "cadfabric", "Content-Type": "application/json"}
                     def wcall(path, body):
                         c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
                         c.request("POST", path, json.dumps(body), hdr)
@@ -1188,16 +1194,16 @@ class AdaptiveScaling(Loop):
         try:
             srv.sess.history = {"scene3d": True, "workdir": wd_dir}
             conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
-            conn.request("GET", "/api/scene.glb", headers={"Cookie": "cft=t4"})
+            conn.request("GET", "/api/scene.glb", headers={"Cookie": _ck(srv.port, "t4")})
             r1 = conn.getresponse(); body1 = r1.read()
             self.assertEqual((r1.status, r1.getheader("Content-Type"), body1), (200, "model/gltf-binary", fake_glb))
 
-            conn.request("GET", "/api/part.glb", headers={"Cookie": "cft=t4"})
+            conn.request("GET", "/api/part.glb", headers={"Cookie": _ck(srv.port, "t4")})
             r2 = conn.getresponse(); body2 = r2.read()
             self.assertEqual((r2.status, body2), (200, fake_glb))
             self.assertIn("attachment", r2.getheader("Content-Disposition") or "")
 
-            conn.request("GET", "/api/blendglb?path=demo.glb", headers={"Cookie": "cft=t4"})
+            conn.request("GET", "/api/blendglb?path=demo.glb", headers={"Cookie": _ck(srv.port, "t4")})
             r3 = conn.getresponse(); body3 = r3.read()
             self.assertEqual((r3.status, r3.getheader("Content-Type"), body3), (200, "model/gltf-binary", fake_glb))
         finally:
@@ -1282,10 +1288,10 @@ class AdaptiveScaling(Loop):
             wsrv.hosts.add("127.0.0.1:%d" % wsrv.port)
             threading.Thread(target=wsrv.serve_forever, daemon=True).start()
             try:
-                hdr = {"Cookie": "cft=t16", "X-Requested-With": "cadfabric", "Content-Type": "application/json"}
+                hdr = {"Cookie": _ck(wsrv.port, "t16"), "X-Requested-With": "cadfabric", "Content-Type": "application/json"}
                 def call_g(path):
                     c = http.client.HTTPConnection("127.0.0.1", wsrv.port, timeout=10)
-                    c.request("GET", path, headers={"Cookie": "cft=t16"})
+                    c.request("GET", path, headers={"Cookie": _ck(wsrv.port, "t16")})
                     r = c.getresponse(); return r.status, json.loads(r.read() or b"{}")
                 def call_p(path, body):
                     c = http.client.HTTPConnection("127.0.0.1", wsrv.port, timeout=10)
@@ -1476,38 +1482,38 @@ class AdaptiveScaling(Loop):
             try:
                 srv.sess.history = {"scene3d": True, "workdir": wd_d}
                 c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=15)
-                c.request("GET", "/api/scene_meta", headers={"Cookie": "cft=t17"})
+                c.request("GET", "/api/scene_meta", headers={"Cookie": _ck(srv.port, "t17")})
                 rm = c.getresponse(); dm = json.loads(rm.read())
                 self.assertEqual((rm.status, dm["ok"], [p["id"] for p in dm["parts"]]), (200, True, ["box_p", "raw_p"]))
 
-                c.request("GET", "/api/part.stl?part=raw_p", headers={"Cookie": "cft=t17"})
+                c.request("GET", "/api/part.stl?part=raw_p", headers={"Cookie": _ck(srv.port, "t17")})
                 rp = c.getresponse(); bp = rp.read()
                 self.assertEqual((rp.status, len(bp)), (200, 84 + 4 * 50))
 
-                c.request("GET", "/api/part.stl", headers={"Cookie": "cft=t17"})
+                c.request("GET", "/api/part.stl", headers={"Cookie": _ck(srv.port, "t17")})
                 ra = c.getresponse(); ba = ra.read()
                 self.assertEqual((ra.status, len(ba)), (200, 84 + 16 * 50))
 
-                c.request("GET", "/api/scene.step", headers={"Cookie": "cft=t17"})
+                c.request("GET", "/api/scene.step", headers={"Cookie": _ck(srv.port, "t17")})
                 rs = c.getresponse(); bs = rs.read()
                 self.assertEqual(rs.status, 200)
                 self.assertTrue(bs.startswith(b"ISO-10303-21;"))
 
-                c.request("GET", "/api/rawstl?path=full.stl", headers={"Cookie": "cft=t17"})
+                c.request("GET", "/api/rawstl?path=full.stl", headers={"Cookie": _ck(srv.port, "t17")})
                 rr = c.getresponse(); br = rr.read()
                 self.assertEqual((rr.status, len(br)), (200, 84 + 16 * 50))
 
-                c.request("GET", "/static/viewer3d.js", headers={"Cookie": "cft=t17"})
+                c.request("GET", "/static/viewer3d.js", headers={"Cookie": _ck(srv.port, "t17")})
                 rv = c.getresponse(); bv = rv.read().decode("utf-8")
                 self.assertEqual((rv.status, rv.getheader("Cache-Control")), (200, "no-cache"))
                 for tok in ("THREE.DoubleSide", "playing = hasAnimation && !!opts.autoplay", "PMREMGenerator", "Math.min(rawMetal, 0.58)", "selEdgeColor", "getCameraState", "setCameraState", "Box3Helper", "v3-sel", "partColors", "catch (_e) {"):
                     self.assertIn(tok, bv)
 
-                c.request("GET", "/static/vendor/three.module.js", headers={"Cookie": "cft=t17"})
+                c.request("GET", "/static/vendor/three.module.js", headers={"Cookie": _ck(srv.port, "t17")})
                 rt = c.getresponse(); _ = rt.read()
                 self.assertEqual((rt.status, rt.getheader("Cache-Control")), (200, "private, max-age=86400"))
 
-                c.request("GET", "/", headers={"Cookie": "cft=t17"})
+                c.request("GET", "/", headers={"Cookie": _ck(srv.port, "t17")})
                 rh = c.getresponse(); bh = rh.read().decode("utf-8")
                 self.assertEqual(rh.status, 200)
                 for tok in ('id="vsplit"', 'id="hsplit"', 'id="pmax"', 'aria-pressed="false"', 'id="psel_col"', 'psel-swatch', 'forced-color-adjust:none', 'd.scene_mtime', 'id="pplay_top"', 'id="pback3d"', 'calc(100dvh - 300px)', 'overscroll-behavior:contain'):
@@ -1666,11 +1672,11 @@ class PrintabilityAnd3MFTests(unittest.TestCase):
         try:
             srv.sess.history = {"scene3d": True, "workdir": wd}
             c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=15)
-            c.request("GET", "/api/scene.3mf", headers={"Cookie": "cft=t3mf"})
+            c.request("GET", "/api/scene.3mf", headers={"Cookie": _ck(srv.port, "t3mf")})
             r3 = c.getresponse(); b3 = r3.read()
             self.assertEqual((r3.status, r3.getheader("Content-Type")), (200, "model/3mf"))
             self.assertTrue(b3.startswith(b"PK"))
-            c.request("GET", "/", headers={"Cookie": "cft=t3mf"})
+            c.request("GET", "/", headers={"Cookie": _ck(srv.port, "t3mf")})
             rh = c.getresponse(); bh = rh.read().decode("utf-8")
             for tok in ('for="print_mode"', 'id="print_mode"', 'name="print_mode"', 'id="dl3mf"', 'Bambu A1 (4 màu)'):
                 self.assertIn(tok, bh)

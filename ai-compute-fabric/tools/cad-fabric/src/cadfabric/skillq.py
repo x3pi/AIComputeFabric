@@ -51,7 +51,7 @@ def qwen_answer(data_dir, project):
         out.append("Chưa cài skill nào. Tab **Skill** cài được từ link GitHub hoặc thư mục `.agents/skills`.")
     out.append("")
     out.append("**Bài học:** %d đã duyệt (đang dùng), %d chờ duyệt. Gõ `#` để chọn bài học cụ thể." % (len(la), len(lp)))
-    out.append("**Khả năng có sẵn:** dựng và đo chi tiết bằng CadQuery, đọc tệp trong thư mục dự án, lưu STEP, mở trong CAD hoặc Blender, đọc lại sổ làm việc (`recall`).")
+    out.append("**Khả năng có sẵn:** dựng và đo chi tiết bằng CadQuery, trả lời câu hỏi về tài liệu trong dự án (📚 Hỏi tài liệu), lưu STEP, mở trong CAD hoặc Blender, đọc lại sổ làm việc (`recall`).")
     out.append("_Cố vấn (Codex/Claude) có skill riêng của nó, hỏi bằng cách chọn cố vấn rồi hỏi \"cố vấn có skill gì\"._")
     return "\n".join(out)
 
