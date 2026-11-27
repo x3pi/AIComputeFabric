@@ -24,6 +24,7 @@ FORBIDDEN_CALLS = {"eval", "exec", "compile", "__import__", "system", "popen"}
 
 CHECKLIB_DOC = """`checklib` sandbox API (`import checklib`):
 - `suite = checklib.Suite()` (loads `out/*.brep` into `suite.parts` dict `{name: Solid}` and `out/meta.json` into `suite.meta` dict)
+- build123d 0.13 names are lower case and are NOT the CadQuery ones: `shape.volume`, `shape.faces()`, `shape.edges()`, `shape.solids()`, `shape.bounding_box()`; `face.geom_type == bd.GeomType.PLANE`, `face.normal_at()`, `face.center()`, `face.area`. There is no `.Volume`, `.Faces()`, `.common()` or `.BoundingBox()`; prefer the helpers below
 - `suite.select(pattern)` -> sorted matching part names (`"@all"` or glob like `"bearing_*"`)
 - `suite.check(check_id, fn_or_ok, text="", detail="")` -> calls `fn_or_ok()` safely; `fn` returns `(bool, str)`
 - `suite.emit()` -> prints required `GRADE {...}` JSON line

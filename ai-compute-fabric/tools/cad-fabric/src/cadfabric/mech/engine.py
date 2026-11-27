@@ -10,6 +10,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULTS = {"worker_tries": 3, "worker_tries_after_advice": 2, "strong_tries": 2, "fix_rounds": 10, "budget_usd": 10.0, "requirements": False, "auto_check": False}
 
 
+# wording of Python errors that mean the checker itself is wrong ("'NoneType' object ..." excluded: that is an expected lack of data)
+CODE_ERROR = re.compile(r"(?<!'NoneType' object )has no attribute|is not defined|unexpected keyword argument|required positional argument|positional arguments? but|is not callable|cannot import name|No module named|cannot access local variable")
+
+
+STEP_LABELS = {"spec": "viết đặc tả spec.md", "spec-requirements": "lập danh sách kiểm", "spec-autocheck": "viết bộ kiểm riêng",
+               "plan-design": "kế hoạch bước 1/2 (thiết kế)", "plan-assembly": "kế hoạch bước 2/2 (lắp ghép)", "fix": "đề xuất sửa lắp ghép"}
+
+
 def code_block(reply):
     found = re.findall(r"```(?:python|py)?[ \t]*\n(.*?)```", reply or "", re.S)
     return max(found, key=len) if found else None
@@ -158,6 +166,9 @@ class Project:
         self.state["usd"] = round(self.state["usd"] + usd, 4); self.save()
         self.write("work/replies/%03d-%s-%s.md" % (n, who, stage), reply)
         self.log("  [%03d] %s %s: %.0f s%s (total %.2f USD)" % (n, who, stage, time.time() - t, ", %.3f USD" % usd if usd else "", self.state["usd"]))
+        if stage.startswith(("spec", "plan", "advice-")) or stage == "fix":      # a milestone the user waits for (task code is reported when the task passes)
+            label = STEP_LABELS.get(stage) or "gợi ý cho chi tiết %s" % stage[len("advice-"):]
+            self._ev("mark", text="Xong: " + label, sec=round(time.time() - t, 1), ok=True)
         return reply
 
     # ---------- sources
@@ -199,20 +210,33 @@ class Project:
         made = self.state.get("auto_check")
         return bool(made and self.read("check_auto.py", "") and (made.get("spec") != self._spec_mark() or made.get("reqs") != _digest(self.read("requirements.json", ""))))
 
-    @staticmethod
-    def _covered_by_auto(req_id, auto_checks):
-        rid = str(req_id or "").strip().upper()
-        if not rid:
-            return False
-        m_r = re.match(r"^(R\d+)", rid)
-        for ac in auto_checks or ():
-            aid = str(ac.get("id") or "").strip().upper()
-            if aid == rid:
-                return True
-            m_a = re.match(r"^(R\d+)", aid)
-            if m_r and m_a and m_r.group(1) == m_a.group(1):
-                return True
-        return False
+    def coverage(self, strict=True):
+        """-> (measured through requirements.json, requirements that only AI-written code claims to check, NOT checked, checks of check_auto.py).
+        Only the very same number counts: a check called "R3a" says nothing about "R3b" or "R3". With strict=False an unreadable file is listed as not checked."""
+        broken = []
+
+        def read(name, fn):
+            try:
+                return fn()
+            except RuntimeError as e:
+                if strict:
+                    raise
+                broken.append({"id": "-", "text": name, "why": str(e)})
+        found = read("requirements.json", self.requirements)
+        auto = read("check_auto.py", self.auto_checker_info)
+        checks = auto["checks"] if auto else []
+        if found is None:                                  # no list: the numbers of the specification still have to be accounted for
+            found = reqcheck.load("", self.read("spec.md", "")) if checks else ([], [])
+        measured, rest = found
+        claims = {c["id"].strip().upper(): c for c in checks}
+        ai, unchecked = [], []
+        for u in rest:
+            claim = claims.get(str(u["id"]).strip().upper())
+            if claim:
+                ai.append(dict(u, how=claim["how"]))
+            else:
+                unchecked.append(u)
+        return measured, ai, unchecked + broken, checks
 
     def _needs_auto_checks(self):
         """True when a project needs custom OpenCascade checks beyond basic check_generic / JSON requirements."""
@@ -280,18 +304,57 @@ class Project:
                     g = json.loads(line[6:])
                     if not isinstance(g.get("total"), int) or g["total"] < 1:
                         raise ValueError("GRADE total must be >= 1")
+                    results = g.get("results")
+                    if not isinstance(results, list) or not all(isinstance(x, dict) for x in results):
+                        raise ValueError('GRADE needs a "results" list')
                 except ValueError as e:
                     error = "bad GRADE json: %s" % str(e)
                     continue
+                # the dry run has none of the product's parts (one dummy cube): a check that passes here measures nothing
+                empty = [str(x.get("id") or x.get("check")) for x in results if x.get("ok")]
+                if empty or g.get("passed") != 0:
+                    error = ("these checks PASS although none of the product's parts exist (the dry run has only a dummy cube): %s. Every check must look up the parts it needs by label and FAIL when they are missing."
+                             % (", ".join(empty[:10]) or "passed = %r" % g.get("passed")))
+                    continue
+                ran = {str(x.get("id") or "").strip().upper() for x in results}
+                idle = [c["id"] for c in info["checks"] if c["id"].strip().upper() not in ran]
+                if idle:
+                    error = "declared in AUTO_CHECKS but never run through suite.check(): " + ", ".join(idle[:10])
+                    continue
+                broken = self._code_errors(box, info["parts"])
+                if broken:
+                    error = "these checks call things that do not exist in the sandbox (build123d 0.13; use the checklib helpers): " + broken
+                    continue
                 self.write("check_auto.py", code.rstrip() + "\n")
                 self.state["auto_check"] = {"spec": self._spec_mark(), "reqs": _digest(self.read("requirements.json", "")), "file": _digest(self.read("check_auto.py"))}
+                self.state.pop("auto_rejected", None)
                 self.save()
                 return info
             self.log("could not make adaptive sandbox checker: " + error)
+            self.state["auto_rejected"] = error[:300]; self.save()
             return None
         finally:
             if own_box:
                 box.close()
+
+    def _code_errors(self, box, labels):
+        """Run the checker once more on stand-in cubes named like the required parts -> description of programming errors, "" when none."""
+        names = sorted({n for n in (re.sub(r"\[[^\]]*\]|[*?]", "1", x) for x in labels) if re.fullmatch(r"[\w.\-]{1,60}", n)})
+        if not names:
+            return ""
+        box.put("dry_names.json", json.dumps(names)); box.put("dry_parts.py", prompts.DRYRUN_PARTS)
+        rc, out = box.run(["python", "dry_parts.py"], 120)
+        if rc:
+            return "stand-in parts could not be made: " + out[-500:]
+        rc, out = box.run(["python", "check_auto.py", "_dry_parts"], 120)
+        line = next((x for x in reversed(out.splitlines()) if x.startswith("GRADE ")), None)
+        if rc or not line:
+            return "the script crashed (exit %d): %s" % (rc, out[-800:])
+        try:
+            results = json.loads(line[6:]).get("results") or []
+            return "; ".join("%s: %s" % (x.get("id"), str(x.get("detail"))[:160]) for x in results if CODE_ERROR.search(str(x.get("detail"))))[:700]
+        except (ValueError, AttributeError) as err:
+            return "bad GRADE json: %s" % err
 
     def make_requirements(self, tries=2):
         """Ask the advisor to turn the specification into measurements, before and apart from the design -> requirements() or None."""
@@ -338,41 +401,38 @@ class Project:
         return bool(made and self.read("requirements.json", "") and made["spec"] != self._spec_mark())
 
     def checks_summary(self):
-        """For the person who approves: what will be measured and what will not."""
-        found = self.requirements()
-        run, skipped = found or ([], [])
-        auto_info = self.auto_checker_info()
-        auto_checks = auto_info["checks"] if auto_info else []
-        if auto_checks:
-            skipped = [u for u in skipped if not self._covered_by_auto(u.get("id"), auto_checks)]
+        """For the person who approves: what will be measured, what rests on AI-written code and what will not be checked."""
+        measured, ai, unchecked, auto_checks = self.coverage()
+        has_list, has_auto = self.requirements() is not None, bool(self.read("check_auto.py", ""))
         notes = []
-        if found is not None:
+        if has_list:
             if self._list_outdated():
                 notes.append("spec.md đã đổi sau khi lập danh sách kiểm: hãy đối chiếu lại requirements.json (hoặc xoá tệp này rồi lập lại).")
             if not reqcheck.numbered(self.read("spec.md", "")):
                 notes.append("spec.md không đánh số yêu cầu dạng R1, R2… đầu dòng, nên máy không tự phát hiện được yêu cầu bị bỏ sót khỏi danh sách.")
-        if auto_info is not None and self._auto_outdated():
+        if has_auto and self._auto_outdated():
             notes.append("spec.md hoặc requirements.json đã đổi sau khi sinh check_auto.py: hãy đối chiếu hoặc xoá check_auto.py để sinh lại.")
-        return {"list": found is not None, "custom": bool(self.read("check.py", "")),
-                "auto_file": auto_info is not None, "auto_checks": auto_checks, "notes": notes,
-                "checks": [{"id": r["id"], "text": r["text"], "how": reqcheck.describe(r)} for r in run], "unchecked": skipped}
+        if not has_auto and self.state.get("auto_rejected"):
+            notes.append("Bộ kiểm do AI viết (check_auto.py) bị từ chối nên không dùng: " + self.state["auto_rejected"])
+        return {"list": has_list, "custom": bool(self.read("check.py", "")),
+                "auto_file": has_auto, "auto_checks": auto_checks, "ai_checked": ai, "notes": notes,
+                "checks": [{"id": r["id"], "text": r["text"], "how": reqcheck.describe(r)} for r in measured], "unchecked": unchecked}
 
     def _checks_markdown(self):
         s = self.checks_summary()
         lines = ["## Kiểm tra", ""]
         if s["custom"]:
             lines.append("- Bộ kiểm riêng của dự án (`check.py`).")
-        if s.get("auto_file"):
-            lines.append("- Bộ kiểm sandbox tự sinh cho sản phẩm (`check_auto.py`, %d phép đo OpenCascade):" % len(s.get("auto_checks") or []))
-            lines += ["  - %s: %s → đo: %s" % (c["id"], c["text"], c["how"]) for c in (s.get("auto_checks") or [])]
-        if not s["list"]:
-            if not s["custom"] and not s.get("auto_file"):
-                lines.append("- **Chỉ kiểm cơ bản** (mỗi chi tiết là một khối hợp lệ, không lấn nhau). Không yêu cầu nào trong spec.md được đo.")
-            elif s["notes"]:
-                lines += [""] + ["**Lưu ý:** " + n for n in s["notes"]]
-            return "\n".join(lines) + "\n"
-        lines += ["**Lưu ý:** " + n for n in s["notes"]] + ([""] if s["notes"] else [])
+        if s["auto_file"]:
+            lines.append("- Bộ kiểm do AI viết cho sản phẩm (`check_auto.py`, %d phép kiểm) — **chỉ để tham khảo, không tính đạt/trượt; hãy đọc tệp này trước khi tin**; mô tả dưới đây là lời của chính nó:" % len(s["auto_checks"]))
+            lines += ["  - %s: %s → %s" % (c["id"], c["text"], c["how"]) for c in s["auto_checks"]]
+        if not s["list"] and not s["custom"]:
+            lines.append("- **Chỉ kiểm cơ bản** (mỗi chi tiết là một khối hợp lệ, không lấn nhau). Không yêu cầu nào trong spec.md được đo.")
+        if s["notes"]:
+            lines += [""] + ["**Lưu ý:** " + n for n in s["notes"]] + [""]
         lines += ["- %s: %s → đo: %s" % (c["id"], c["text"], c["how"]) for c in s["checks"]]
+        if s["ai_checked"]:
+            lines += ["", "### CHỈ KIỂM BẰNG MÃ DO AI VIẾT (%d) — tham khảo, chưa được đo, cần người xem" % len(s["ai_checked"])] + ["- %s: %s — danh sách kiểm ghi: %s" % (u["id"], u["text"], u["why"]) for u in s["ai_checked"]]
         if s["unchecked"]:
             lines += ["", "### CHƯA KIỂM (%d)" % len(s["unchecked"])] + ["- %s: %s — %s" % (u["id"], u["text"], u["why"]) for u in s["unchecked"]]
         return "\n".join(lines) + "\n"
@@ -475,6 +535,7 @@ class Project:
         spec = self.read("spec.md")
         view = self.prelude() + without(plan, ("assemble",))
         code, output, advice = None, "", ""
+        started = time.time()
         o = self.opt
         steps = ["worker"] * o["worker_tries"] + ["advise"] + ["worker"] * o["worker_tries_after_advice"] + ["strong"] * o["strong_tries"]
         tries = 0
@@ -504,8 +565,10 @@ class Project:
             if rc == 0:
                 self.write("work/tasks/%s.py" % name, code)
                 self.state["tasks"][name] = {"by": step, "tries": tries, "advised": bool(advice), "chars": len(code)}; self.save()
+                self._ev("mark", text="Xong chi tiết %s (%s viết, %d lần thử)" % (name, "Qwen" if step == "worker" else "cố vấn", tries), sec=round(time.time() - started, 1), ok=True)
                 return True
         self.state["tasks"][name] = {"by": None, "tries": tries, "advised": bool(advice)}; self.save()
+        self._ev("mark", text="Chi tiết %s chưa đạt sau %d lần thử" % (name, tries), sec=round(time.time() - started, 1), ok=False)
         return False
 
     # ---------- 4. assembly
@@ -519,7 +582,7 @@ class Project:
             return {"error": "the assembly does not build:\n" + out[-2500:]}
         judge.run(["rm", "-rf", "out"], 60); judge.push_tar(work.pull_tar("out"))
         result = None
-        scripts = ["check.py"] + (["check_requirements.py"] if self.read("requirements.json", "") else []) + (["check_auto.py"] if self.read("check_auto.py", "") else [])
+        scripts = ["check.py"] + (["check_requirements.py"] if self.read("requirements.json", "") else [])    # check_auto.py never counts: see advisory()
         for script in scripts:
             rc, out = judge.run(["python", script, "out"], 3600)
             line = next((x for x in reversed(out.splitlines()) if x.startswith("GRADE ")), None)
@@ -532,6 +595,43 @@ class Project:
                 result.update(passed=result.get("passed", 0) + g["passed"], total=result.get("total", 0) + g["total"],
                               results=result.get("results", []) + g["results"])
         return result
+
+    def advisory(self, work, module):
+        """Run the AI-written check_auto.py on the delivered model -> {passed, total, results} or {error}, None when there is none.
+        For information only: it decides neither pass/fail nor a fix round, and it runs in a container of its own so that it cannot touch the real checkers."""
+        code = self.read("check_auto.py", "")
+        if not code:
+            return None
+        self._check_stop()
+        started, box = time.time(), None
+        try:
+            box = self.box("advisory")
+            for name, source in (("checklib.py", checklib.__file__), ("reqcheck.py", reqcheck.__file__), ("export_parts.py", os.path.join(HERE, "export_parts.py"))):
+                with open(source, encoding="utf-8") as f:
+                    (work if name == "export_parts.py" else box).put(name, f.read())
+            box.put("hw.py", self.read("hw.py", "")); box.put("check_auto.py", code)
+            work.put("model.py", module + "\n\n" + prompts.ASSEMBLY)
+            work.run(["rm", "-rf", "out"], 60)
+            rc, out = work.run(["python", "export_parts.py", "model.py", "out"], 1800)
+            if rc:
+                raise RuntimeError("the delivered model does not build: " + out[-400:])
+            box.push_tar(work.pull_tar("out"))
+            rc, out = box.run(["python", "check_auto.py", "out"], 900)
+            line = next((x for x in reversed(out.splitlines()) if x.startswith("GRADE ")), None)
+            if not line:
+                raise RuntimeError("check_auto.py failed (exit %d): %s" % (rc, out[-600:]))
+            data = json.loads(line[6:])
+            results = [x for x in data.get("results") or [] if isinstance(x, dict)]
+            found = {"passed": sum(bool(x.get("ok")) for x in results), "total": len(results), "results": results}
+        except (RuntimeError, ValueError, AttributeError, OSError) as err:
+            found = {"error": str(err)[:700]}
+        finally:
+            if box:
+                box.close()
+        self.write("work/advisory.json", json.dumps(found, indent=1))
+        self._ev("mark", text="Kiểm tham khảo bằng mã AI (không tính đạt/trượt): " + ("%d/%d đạt" % (found["passed"], found["total"]) if "total" in found else "mã kiểm không chạy được"),
+                 sec=round(time.time() - started, 1), ok="total" in found and found["passed"] == found["total"])
+        return found
 
     def _assemble_and_deliver(self, work, plan, tasks, fresh=False):
         judge = self.box("judge")
@@ -550,9 +650,6 @@ class Project:
                 with open(reqcheck.__file__, encoding="utf-8") as f:
                     judge.put("check_requirements.py", f.read())
                 judge.put("requirements.json", reqs)
-            auto_c = self.read("check_auto.py", "")
-            if auto_c:
-                judge.put("check_auto.py", auto_c)
             codes = "\n\n".join(self.read("work/tasks/%s.py" % n) for n, _ in tasks)
             if fresh:
                 self.state["assembly"] = []; self.save()
@@ -566,8 +663,11 @@ class Project:
             for n in range(min(len(self.state["assembly"]), self.opt["fix_rounds"]), self.opt["fix_rounds"] + 1):    # always measures at least once
                 self._check_stop()
                 self._ev("phase", what="mech-assembly", round=n)
+                started = time.time()
                 g = self.grade(work, judge, self.module(plan, codes + "\n\n" + fixes))
                 score = g.get("passed", -1)
+                self._ev("mark", text="Kiểm lắp ghép vòng %d: %s" % (n, "%d/%d đạt" % (g["passed"], g["total"]) if "total" in g else "không dựng hoặc không chấm được"),
+                         sec=round(time.time() - started, 1), ok=bool(g.get("total")) and g["passed"] == g["total"])
                 self.state["assembly"].append({"round": n, "passed": g.get("passed"), "total": g.get("total"), "error": (g.get("error") or "")[:300]}); self.save()
                 self.write("work/grade-%02d.json" % n, json.dumps(g, indent=1))
                 self.log("assembly round %d: %s" % (n, "%d/%d" % (g["passed"], g["total"]) if "total" in g else g["error"][-200:]))
@@ -591,8 +691,9 @@ class Project:
                 if new:
                     fixes = fixes + "\n\n# --- fix %d ---\n" % (n + 1) + new
             final = self.module(plan, codes + "\n\n" + best[1])
+            advice = self.advisory(work, final)                       # before finish(): it rewrites model.py in the work box
             self.finish(work, final)
-            return self.report(None, best[2])
+            return self.report(None, best[2], advice)
         finally:
             if judge:
                 judge.close()
@@ -663,29 +764,23 @@ class Project:
             self.log("could not write the STEP/STL files: " + out[-500:]); return
         work.save_folder("deliver", self.out)
 
-    def report(self, stopped=None, grade=None):
+    def report(self, stopped=None, grade=None, advisory=None):
         s = self.state; calls = s["calls"]
         by = {}
         for c in calls:
             b = by.setdefault(c["who"], {"calls": 0, "output": 0, "s": 0.0}); b["calls"] += 1; b["output"] += c.get("output") or 0; b["s"] += c["s"]
-        try:
-            found = self.requirements()
-        except RuntimeError as e:
-            found = ([], [{"id": "-", "text": "requirements.json", "why": str(e)}])
-        measured, unchecked = found or ([], [])
-        try:
-            auto_info = self.auto_checker_info()
-        except RuntimeError:
-            auto_info = None
-        auto_checks = auto_info["checks"] if auto_info else []
-        if auto_checks:
-            unchecked = [u for u in unchecked if not self._covered_by_auto(u.get("id"), auto_checks)]
-        basic = not measured and not auto_checks and not self.read("check.py", "")
+        measured, ai, unchecked, auto_checks = self.coverage(strict=False)
+        basic = not measured and not self.read("check.py", "")                  # AI-written checks never make a build "checked"
         status = stopped or ("ALL %d CHECKS PASS" % grade["total"] if grade and grade.get("passed") == grade.get("total") and grade.get("total") else "checks NOT all passing")
         if basic:
             status += " — BASIC CHECKS ONLY: no requirement of the specification was measured"
-        elif unchecked:
+        if ai:
+            status += " — %d requirement(s) looked at only by AI-written code (advisory, not counted: review check_auto.py)" % len(ai)
+        if unchecked and not basic:
             status += " — %d requirement(s) NOT checked" % len(unchecked)
+        failed = (advisory or {}).get("total", 0) - (advisory or {}).get("passed", 0)
+        if failed:
+            status += " — %d advisory AI check(s) failed (not counted)" % failed
         lines = ["# Mechanical build report", "", "Status: %s" % status, "Advisor cost: %.2f USD (local model: 0 USD cloud)" % s["usd"], ""]
         if grade and grade.get("total"):
             lines += ["Checks: %d/%d%s" % (grade["passed"], grade["total"], "".join(", %s %s" % (k, grade[k]) for k in ("parts", "mass_g") if k in grade)), "", _failures(grade), ""]
@@ -704,12 +799,17 @@ class Project:
                 lines.append("- %s %s: %s%s" % (r["id"], "not run" if x is None else "PASS" if x["ok"] else "FAIL", reqcheck.describe(r), " — " + x["detail"] if x else ""))
             lines.append("")
         if auto_checks:
-            by_auto = {str(x.get("id") or "").strip(): x for x in (grade or {}).get("results", []) if x.get("id")}
-            lines += ["## Product-specific sandbox checks (`check_auto.py`)", ""]
+            by_auto = {str(x.get("id") or "").strip(): x for x in (advisory or {}).get("results", []) if x.get("id")}
+            lines += ["## Product-specific sandbox checks (`check_auto.py`, AI-written, advisory: not counted in pass/fail)", ""]
+            if (advisory or {}).get("error"):
+                lines += ["The checker did not run: " + advisory["error"], ""]
             for c in auto_checks:
                 x = by_auto.get(c["id"])
                 lines.append("- %s %s: %s → %s%s" % (c["id"], "not run" if x is None else "PASS" if x["ok"] else "FAIL", c["text"], c["how"], (" — " + x["detail"] if x else "")))
             lines.append("")
+        if ai:
+            lines += ["## Checked only by AI-written code (%d): a person should read check_auto.py" % len(ai), ""]
+            lines += ["- %s: %s — requirement list: %s — the code says it measures: %s" % (u["id"], u["text"], u["why"], u["how"]) for u in ai] + [""]
         if unchecked:
             lines += ["## NOT checked (%d): passing the checks says nothing about these" % len(unchecked), ""]
             lines += ["- %s: %s — %s" % (u["id"], u["text"], u["why"]) for u in unchecked] + [""]
@@ -719,7 +819,7 @@ class Project:
         lines += ["- %s: %d calls, %d output tokens, %.0f min" % (k, v["calls"], v["output"], v["s"] / 60) for k, v in by.items()]
         text = "\n".join(lines) + "\n"
         self.write("out/report.md", text)
-        return {"stopped": stopped, "grade": grade, "usd": s["usd"], "report": self.path("out/report.md"), "unchecked": unchecked, "basic_only": basic, "measured": len(measured) + len(auto_checks)}
+        return {"stopped": stopped, "grade": grade, "usd": s["usd"], "report": self.path("out/report.md"), "unchecked": unchecked, "ai_checked": ai, "basic_only": basic, "measured": len(measured), "advisory": advisory}
 
 
 def _digest(text):

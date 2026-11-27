@@ -38,7 +38,7 @@ pre{margin:8px 0 0;background:var(--code);border-radius:8px;padding:9px 11px;ove
 .pit{background:var(--warn-bg);border:1px solid var(--warn);color:var(--ink);border-radius:8px;padding:8px 12px;margin-top:8px}.pit b{color:var(--warn)}.pit ul{margin:4px 0 0 18px;padding:0}
 .chk{color:var(--warn);font-size:13px;margin-top:6px}
 .chat,.final,.user,.card .body,.chk,.pit,pre,.md,#vcode,.foot{user-select:text;-webkit-user-select:text}summary,summary *{user-select:text}.cp{float:right;margin:-2px 0 0 8px;border:1px solid var(--line);background:var(--panel);color:var(--mute);border-radius:7px;padding:1px 8px;font:12px inherit;cursor:pointer;user-select:none}.cp:hover{color:var(--ink)}.card .cp{margin:4px 4px 0 0}.autoc{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--mute);margin-left:8px;cursor:pointer;user-select:none}.final{background:transparent;padding:2px 2px 0}.final p{margin:.4em 0}.final ul,.final ol{margin:.3em 0 .3em 20px;padding:0}.final code{background:var(--code);padding:1px 5px;border-radius:5px;font:13px ui-monospace,Consolas,monospace}.final h3,.final h4{margin:.7em 0 .25em;line-height:1.3}.final blockquote{margin:.4em 0;padding-left:12px;border-left:3px solid var(--line);color:var(--mute)}.final .tbl{padding:4px 0;margin:.4em 0}.final .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
-.foot{color:var(--mute);font-size:12.5px;margin-top:6px}
+.foot{color:var(--mute);font-size:12.5px;margin-top:6px}.tm{margin-left:8px;color:var(--mute);font-size:11.5px;font-weight:400;white-space:nowrap}
 .err{color:var(--bad);border:1px solid var(--bad);border-radius:10px;padding:8px 12px}
 .working{color:var(--mute);font-size:14px}.act{margin:4px 0 0 2px;font-size:13px}.act.warn{color:#b45309}.acttail{opacity:.7;font:12px ui-monospace,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.working .phead:after{content:"";display:inline-block;width:1.2em;animation:d 1.2s steps(4) infinite;overflow:hidden;vertical-align:bottom}@keyframes d{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
 .composer{padding:6px 16px 14px;position:relative}
@@ -310,6 +310,7 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
    <label class="f" style="flex:1">Suy nghĩ các bước phụ / sửa lỗi (tiết kiệm token)<select id="s_fueffort"><option value="auto">Tự động hạ effort (Khuyên dùng · tiết kiệm 50–70%)</option></select></label>
    <label class="f" style="width:150px">Ngân sách Cơ khí (USD)<input id="s_mbudget" type="number" min="0.5" max="200" step="0.5" value="10"></label>
   </div>
+  <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_mauto" type="checkbox" checked><span>Cơ khí: lập kế hoạch xong thì tự duyệt và cho Qwen dựng ngay (vẫn theo ngân sách ở trên; bấm Dừng để ngắt)</span></label>
   <label class="f">Vai trò Thực thi (viết từng chi tiết &amp; tự sửa)<select id="s_worker"></select></label>
   <div class="row">
    <label class="f" style="flex:1">Model thực thi cụ thể (tuỳ chọn)<input id="s_wmodel" list="s_wmodels" autocomplete="off" placeholder="Mặc định gateway"><datalist id="s_wmodels"></datalist></label>
@@ -373,13 +374,22 @@ function md(text){const m_=takeMath(text);mathFound=m_.found;const box=el("div",
   else{list=null;if(!para){para=el("p");box.appendChild(para)}else para.appendChild(el("br"));inline(para,l)}}
  return box}
 function col(){return $("col")}
-function put(e){const log=$("log"),near=log.scrollHeight-log.scrollTop-log.clientHeight<140;if(workEl&&workEl.parentNode)col().insertBefore(e,workEl);else col().appendChild(e);if(near)log.scrollTop=1e9}
+function put(e){stamp(e);const log=$("log"),near=log.scrollHeight-log.scrollTop-log.clientHeight<140;if(workEl&&workEl.parentNode)col().insertBefore(e,workEl);else col().appendChild(e);if(near)log.scrollTop=1e9}
 let phase=null;
 const PH={plan:"Cố vấn đang lập kế hoạch",parts:"Qwen đang dựng chi tiết",build:"Blender đang dựng và kiểm tra cảnh",review:"Cố vấn đang duyệt kết quả",undo:"Hoàn tác chỉnh sửa chưa đạt","advisor-skills":"Đang hỏi kỹ năng cố vấn",llm:"Qwen đang suy nghĩ",cad:"Đang dựng bằng CadQuery","mech-setup":"Đang khởi tạo Sandbox Docker lần đầu (1–2 phút)","mech-plan":"Cố vấn đang lập kế hoạch cơ khí","mech-worker":"Qwen đang dựng chi tiết cơ khí","mech-strong":"Cố vấn đang hỗ trợ kỹ thuật","mech-assembly":"Đang kiểm tra lắp ghép sandbox","mech-blender":"Blender đang dựng & xuất video","docs-scan":"Đang mở tài liệu","docs-read":"Đang đọc tài liệu","docs-merge":"Đang gộp ghi chú","docs-sum":"Đang soạn câu trả lời","research-web":"Cố vấn đang tra cứu internet & phân tích","research-ask":"Đang phân tích phương án kỹ thuật"};
 async function mechAct(op,btn){if(busy)return;if(btn)btn.disabled=true;const r=await api("/api/mech",{op});if(!r.ok){if(btn)btn.disabled=false;toast("✗ "+(r.d.error||r.status));return}poll()}
 const STAGE={spec:"viết đặc tả","spec-requirements":"lập danh sách đo kiểm","spec-autocheck":"nghiên cứu & viết bộ kiểm sandbox riêng","plan-design":"bước 1/2: thiết kế chi tiết","plan-assembly":"bước 2/2: lắp ghép"};
 let acts=[],actAt=0,stopping=false,lost=0;
-const dur=s=>s<60?s+" s":Math.floor(s/60)+" phút "+(s%60)+" s";
+const dur=s=>s<60?s+" s":s<3600?Math.floor(s/60)+" phút "+(s%60)+" s":Math.floor(s/3600)+" giờ "+Math.floor(s%3600/60)+" phút";
+const took=s=>dur(Math.max(0,Math.round(s)));
+const clock=t=>{const d=new Date(t*1000),h=d.toLocaleTimeString("vi-VN",{hour12:false});return d.toDateString()===new Date().toDateString()?h:d.toLocaleDateString("vi-VN",{day:"2-digit",month:"2-digit",year:"numeric"})+" "+h};
+let curEv=null,askT=0;
+/* every message gets the time it appeared and how long after the question that was (events carry t from the server, so old conversations keep their times) */
+function stamp(e){const ev=curEv;if(!ev||!ev.t)return;curEv=null;
+ if(ev.kind==="user"||ev.kind==="ask"){e.appendChild(el(ev.kind==="user"?"small":"span",ev.kind==="user"?0:"tm","🕒 "+clock(ev.t)));return}
+ const after=askT?ev.t-askT:null,foot=e.querySelector&&e.querySelector(":scope > .foot");
+ if(foot){foot.textContent+=" · "+(after!=null?"hỏi "+clock(askT)+" → ":"")+"xong "+clock(ev.t)+(after!=null&&ev.sec==null?" · mất "+took(after):"");return}
+ const sm=e.tagName==="DETAILS"?e.querySelector("summary"):e;sm.appendChild(el("span","tm",clock(ev.t)+(after!=null?" · +"+took(after):"")))}
 function actLine(a,extra){const sec=a.sec+extra,quiet=a.quiet+extra,n=v=>Number(v).toLocaleString("vi-VN");let t=a.who+" · ",warn="";
  if(a.state==="wait"){t+="đã gửi yêu cầu, đang chờ máy chủ trả lời";if(quiet>=90)warn="Chưa nhận được gì sau "+dur(quiet)+": máy chủ có thể đang xếp hàng sau yêu cầu khác, hoặc bị đứng."}
  else if(a.state==="think"){t+="đang suy nghĩ ("+n(a.thought)+" ký tự)"}
@@ -418,11 +428,12 @@ function appendResearchActions(f,ev){
   row.appendChild(planBtn)}
  if(row.children.length)f.appendChild(row)
 }
-function render(ev){if(ev.kind==="phase"){phase={what:ev.what,step:ev.step,total:ev.total,stage:ev.stage,t0:Date.now()};tick();return}hero(false);
+function render(ev){if(ev.kind==="user"||ev.kind==="ask")askT=ev.t||0;curEv=ev;try{render1(ev)}finally{curEv=null}}
+function render1(ev){if(ev.kind==="phase"){phase={what:ev.what,step:ev.step,total:ev.total,stage:ev.stage,t0:Date.now()};tick();return}hero(false);
  if(ev.kind==="user"){lastAsk=ev.text;const b=el("div","user",ev.text);if(ev.files&&ev.files.length)b.appendChild(el("small",0,"tệp: "+ev.files.join(", ")));if(ev.planner||ev.worker)b.appendChild(el("small",0,(ev.planner?"cố vấn: "+ev.planner:"")+(ev.planner&&ev.worker?" · ":"")+(ev.worker?"thực thi: "+ev.worker:"")));if(ev.docs)b.appendChild(el("small",0,"📚 hỏi tài liệu · "+ev.docs));if(ev.research)b.appendChild(el("small",0,"🔍 tra cứu & thảo luận · "+ev.research));put(b)}
  else if(ev.kind==="docs_answer"){const f=md(ev.text);f.insertBefore(cpBtn(ev.text+"\n\n"+ev.report),f.firstChild);const d=el("details","card");d.open=ev.skipped>0;const s=el("summary");s.appendChild(el("span","ic "+(ev.skipped||ev.stopped?"warnc":"ok"),ev.skipped||ev.stopped?"!":"✓"));s.appendChild(el("span",0,"Đã đọc "+ev.read+" tài liệu"+(ev.skipped?" · bỏ qua "+ev.skipped+" mục":"")));d.appendChild(s);const bd=el("div","body");bd.appendChild(md(ev.report));d.appendChild(bd);f.appendChild(d);
-  f.appendChild(el("div","foot","trả lời từ tài liệu bởi "+ev.who+" · "+ev.calls+" lượt gọi model · "+ev.sec+" s"));appendResearchActions(f,ev);put(f)}
- else if(ev.kind==="research_answer"){const f=md(ev.text);f.insertBefore(cpBtn(ev.text),f.firstChild);const rf=ev.read_files&&ev.read_files.length?" · 📄 tự đọc "+ev.read_files.join(", "):"";f.appendChild(el("div","foot",(ev.web?"🌐 tra cứu web & phân tích bởi ":"💬 phân tích bởi ")+ev.who+rf+" · "+ev.sec+" s"));appendResearchActions(f,ev);put(f)}
+  f.appendChild(el("div","foot","trả lời từ tài liệu bởi "+ev.who+" · "+ev.calls+" lượt gọi model · mất "+took(ev.sec)));appendResearchActions(f,ev);put(f)}
+ else if(ev.kind==="research_answer"){const f=md(ev.text);f.insertBefore(cpBtn(ev.text),f.firstChild);const rf=ev.read_files&&ev.read_files.length?" · 📄 tự đọc "+ev.read_files.join(", "):"";f.appendChild(el("div","foot",(ev.web?"🌐 tra cứu web & phân tích bởi ":"💬 phân tích bởi ")+ev.who+rf+" · mất "+took(ev.sec)));appendResearchActions(f,ev);put(f)}
  else if(ev.kind==="plan"){const d=el("details","card");const s=el("summary");s.appendChild(el("span","ic "+(ev.ok?"ok":"warnc"),ev.ok?"◆":"!"));
   s.appendChild(el("span",0,ev.mode==="Blender"?(ev.ok?"Kế hoạch dựng cảnh — "+ev.milestones+" chi tiết":"Không lập được kế hoạch"):(ev.ok?"Kế hoạch kiểm tra ("+ev.mode+") — "+ev.milestones+" mốc thể tích":"Không lập được kế hoạch ("+ev.mode+")")));d.appendChild(s);
   const b=el("div","body");if(ev.note)b.appendChild(el("div","chk",ev.note));if(ev.describe){b.appendChild(cpBtn(ev.describe));b.appendChild(el("pre",0,ev.describe))}d.appendChild(b);put(d);
@@ -432,12 +443,14 @@ function render(ev){if(ev.kind==="phase"){phase={what:ev.what,step:ev.step,total
   if(ev.error)b.appendChild(el("div","chk bad",ev.error));if(ev.output)b.appendChild(el("pre",0,ev.output));d.appendChild(b);put(d);
   if(ev.check)put(el("div","chk","⚠ "+ev.check))}
  else if(ev.kind==="gate")put(el("div","chk","⚠ Cổng kiểm cuối chặn: "+ev.text))
- else if(ev.kind==="final"){const f=md(ev.text);f.insertBefore(cpBtn(ev.text),f.firstChild);f.appendChild(el("div","foot",ev.steps+" bước · "+ev.sec+" s"+(ev.warnings?" · "+ev.warnings+" cảnh báo kiểm tra":"")+(ev.gates?" · "+ev.gates+" lần cổng kiểm cuối chặn":"")+(ev.peak_ctx?" · ngữ cảnh tối đa "+ev.peak_ctx+" token":"")));
+ else if(ev.kind==="ask")put(el("div","chk",ev.text))
+ else if(ev.kind==="mark")put(el("div","chk "+(ev.ok?"ok":"bad"),(ev.ok?"✓ ":"✗ ")+ev.text+(ev.sec!=null?" · mất "+took(ev.sec):"")))
+ else if(ev.kind==="final"){const f=md(ev.text);f.insertBefore(cpBtn(ev.text),f.firstChild);f.appendChild(el("div","foot",ev.steps+" bước · mất "+took(ev.sec)+(ev.warnings?" · "+ev.warnings+" cảnh báo kiểm tra":"")+(ev.gates?" · "+ev.gates+" lần cổng kiểm cuối chặn":"")+(ev.peak_ctx?" · ngữ cảnh tối đa "+ev.peak_ctx+" token":"")));
   if(ev.resume){const adv=(typeof ADVS!=="undefined"?ADVS:[]).filter(a=>a.id!=="nothink"&&a.id!=="think");if(adv.length&&ev.stuck!==false){const row=el("div");row.style.marginTop="8px";row.appendChild(el("small",0,"Qwen đang kẹt. Hỏi cố vấn lập kế hoạch lại rồi vẽ từ đầu: "));for(const a of adv){const q=el("button","btn small",a.label);q.type="button";q.style.marginLeft="6px";q.onclick=()=>{const t=lastAsk;if(t)redo(t,a.id,true)};row.appendChild(q)}f.appendChild(row)}
   const b=el("button","btn small primary","Tiếp tục");b.type="button";b.style.marginTop="8px";b.onclick=()=>{b.disabled=true;$("text").value=CONT_TEXT;submit1()};f.appendChild(b);
    if(live){live=false;if($("autocont").checked&&!userStopped&&autoN<5){autoN++;f.appendChild(el("div","foot","Tự động tiếp tục lần "+autoN+"/5…"));setTimeout(()=>{if(!busy&&!userStopped&&$("autocont").checked){b.disabled=true;$("text").value=CONT_TEXT;autoSend=true;submit1()}},1500)}else if($("autocont").checked&&autoN>=5)f.appendChild(el("div","foot","Đã tự động tiếp tục 5 lần; bấm Tiếp tục nếu muốn thêm."))}}put(f)}
- else if(ev.kind==="answer"){const f=md(ev.text);f.insertBefore(cpBtn(ev.text),f.firstChild);f.appendChild(el("div","foot",(ev.who==="advisor"?"trả lời của cố vấn":"trả lời của CadFabric (không qua Qwen)")+" · "+ev.sec+" s"));put(f)}
- else if(ev.kind==="consult"){if(ev.text){const f=md("**Cố vấn xem lại** (lần "+ev.n+", vì: "+ev.why+")\n\n"+ev.text);f.appendChild(el("div","foot","gợi ý của cố vấn, Qwen tự kiểm lại trên chi tiết thật · "+ev.sec+" s"));put(f)}else{put(el("div","chk bad","Hỏi cố vấn không được: "+(ev.error||"không có trả lời")))}}
+ else if(ev.kind==="answer"){const f=md(ev.text);f.insertBefore(cpBtn(ev.text),f.firstChild);f.appendChild(el("div","foot",(ev.who==="advisor"?"trả lời của cố vấn":"trả lời của CadFabric (không qua Qwen)")+" · mất "+took(ev.sec)));put(f)}
+ else if(ev.kind==="consult"){if(ev.text){const f=md("**Cố vấn xem lại** (lần "+ev.n+", vì: "+ev.why+")\n\n"+ev.text);f.appendChild(el("div","foot","gợi ý của cố vấn, Qwen tự kiểm lại trên chi tiết thật · mất "+took(ev.sec)));put(f)}else{put(el("div","chk bad","Hỏi cố vấn không được: "+(ev.error||"không có trả lời")))}}
  else if(ev.kind==="stuck"){put(el("div","chk bad","⏹ Dừng vì kẹt: "+ev.reason+" (sau "+ev.steps+" bước)"))}
  else if(ev.kind==="compact"){const c=el("div","chk ok","🗜 Nén ngữ cảnh: "+Math.round(ev.chars_before/1000)+"k → "+Math.round(ev.chars_after/1000)+"k ký tự, "+ev.steps_dropped+" lượt cũ chuyển vào sổ làm việc");c.style.opacity=".7";put(c)}
  else if(ev.kind==="recall"){put(el("div","chk "+(ev.ok?"ok":"bad"),"📒 Qwen đọc lại sổ làm việc: "+ev.query))}
@@ -452,20 +465,27 @@ function render(ev){if(ev.kind==="phase"){phase={what:ev.what,step:ev.step,total
  else if(ev.kind==="open")put(el("div","chk"+(ev.ok?" ok":" bad"),(ev.ok?"✓ Đã gửi tới "+ev.viewer+(ev.path?" — "+ev.path:""):"✗ Không mở được: "+ev.detail)))
  else if(ev.kind==="mech_plan"){const d=el("details","card");d.open=true;const s=el("summary");s.appendChild(el("span","ic ok","◆"));s.appendChild(el("span",0,"Kế hoạch Cơ khí — "+(ev.tasks||[]).length+" chi tiết"+(ev.usd?" ("+ev.usd.toFixed(2)+" USD)":"")));d.appendChild(s);
   const b=el("div","body");const u=el("ul");(ev.tasks||[]).forEach(t=>{const li=el("li");li.appendChild(el("b",0,t.name+": "));li.appendChild(document.createTextNode(t.summary||""));u.appendChild(li)});b.appendChild(u);
-  if(ev.checks)b.appendChild(checksBox(ev.checks));
+  if(ev.auto)b.appendChild(el("div","chk ok","▶ Tự duyệt và đang dựng ngay theo kế hoạch này. Bấm Dừng để ngắt; tắt tự dựng trong Cài đặt."));
+  if(ev.checks)b.appendChild(checksBox(ev.checks,ev.auto));
   const row=el("div","acts");row.style.marginTop="8px";
   if(ev.checks&&ev.checks.list){const rq=el("button","btn small","📋 Xem / sửa requirements.json");rq.type="button";rq.onclick=()=>sfView("requirements.json","text");row.appendChild(rq)}
   if(ev.checks&&ev.checks.auto_file){const ca=el("button","btn small","🧪 Xem / sửa check_auto.py");ca.type="button";ca.onclick=()=>sfView("check_auto.py","text");row.appendChild(ca)}
-  const go=el("button","btn small primary","✓ Duyệt kế hoạch & Cho Qwen dựng");go.type="button";go.onclick=()=>mechAct("approve_run",go);row.appendChild(go);
+  if(ev.checks&&ev.checks.auto_file){const ra=el("button","btn small","📄 Xem check_auto.py");ra.type="button";ra.onclick=()=>sfView("check_auto.py","text");row.appendChild(ra)}
+  const go=el("button","btn small"+(ev.auto?"":" primary"),ev.auto?"▶ Chạy tiếp (nếu đã dừng)":"✓ Duyệt kế hoạch & Cho Qwen dựng");go.type="button";go.onclick=()=>mechAct("approve_run",go);row.appendChild(go);
   const pm=el("button","btn small","📄 Xem plan.md");pm.type="button";pm.onclick=()=>sfView("plan.md","text");row.appendChild(pm);
   b.appendChild(row);d.appendChild(b);put(d)}
  else if(ev.kind==="mech_result"){loadProjectModels(false);for(const t of tabs)if(t.rel&&t.rel.startsWith("out/")){delete t.mesh;delete t.glb;delete t.stl}
   if(ev.has_step){sidebarFile3d={rel:"out/assembly.step",kind:"step",pmeta:{},selected:sidebarFile3d?sidebarFile3d.selected:null,cam:sidebarFile3d?sidebarFile3d.cam:null};if(curTab==="chat"&&!lastVol)mountSidebarFile3d(false)}
-  const left=(ev.unchecked||[]).length,partial=!!ev.basic_only||left>0;
+  const left=(ev.unchecked||[]).length,byAi=(ev.ai_checked||[]).length,adv=ev.advisory,partial=!!ev.basic_only||left>0||byAi>0||!!(adv&&(adv.error||adv.passed<adv.total));
   const d=el("details","card");d.open=true;const s=el("summary"),ok=!ev.stopped&&(!ev.total||ev.passed===ev.total)&&!partial;
-  s.appendChild(el("span","ic "+(ok?"ok":"warnc"),ok?"✓":"!"));s.appendChild(el("span",0,"Kết quả Cơ khí"+(ev.total?" — "+ev.passed+"/"+ev.total+(ev.basic_only?" kiểm tra cơ bản đạt":" kiểm tra đạt"):"")+(left?" · "+left+" yêu cầu CHƯA kiểm":"")+(ev.usd?" · "+ev.usd.toFixed(2)+" USD":"")));d.appendChild(s);
+  s.appendChild(el("span","ic "+(ok?"ok":"warnc"),ok?"✓":"!"));s.appendChild(el("span",0,"Kết quả Cơ khí"+(ev.total?" — "+ev.passed+"/"+ev.total+(ev.basic_only?" kiểm tra cơ bản đạt":" kiểm tra đạt"):"")+(byAi?" · "+byAi+" yêu cầu chỉ kiểm bằng mã AI":"")+(left?" · "+left+" yêu cầu CHƯA kiểm":"")+(ev.usd?" · "+ev.usd.toFixed(2)+" USD":"")));d.appendChild(s);
   const b=el("div","body");if(ev.worker_calls||ev.strong_calls)b.appendChild(el("div","chk ok","Qwen thực thi: "+(ev.worker_calls||0)+" lượt · Cố vấn: "+(ev.strong_calls||0)+" lượt"));
   if(ev.basic_only)b.appendChild(el("div","chk bad","⚠ Chỉ kiểm cơ bản (khối hợp lệ, không lấn nhau). Chưa đo yêu cầu nào trong spec.md."));
+  if(adv){const a=el("div","pit");a.appendChild(el("b",0,"Tham khảo — kiểm bằng mã do AI viết, KHÔNG tính vào đạt/trượt và không tự sửa: "+(adv.error?"mã kiểm không chạy được":adv.passed+"/"+adv.total+" đạt")));
+   const l=el("ul");(adv.results||[]).forEach(x=>l.appendChild(el("li",0,(x.ok?"✓ ":"✗ ")+(x.id||x.check)+": "+(x.detail||""))));if(adv.error)l.appendChild(el("li",0,adv.error));a.appendChild(l);
+   if(local){const va=el("button","btn small","📄 Xem check_auto.py");va.type="button";va.onclick=()=>sfView("check_auto.py","text");a.appendChild(va)}b.appendChild(a)}
+  if(byAi){const u=el("div","pit");u.appendChild(el("b",0,"Chỉ kiểm bằng mã do AI viết — cần người xem check_auto.py trước khi tin:"));const l=el("ul");ev.ai_checked.forEach(x=>l.appendChild(el("li",0,x.id+": "+x.text+" — danh sách kiểm ghi: "+x.why+" — mã tự mô tả: "+x.how)));u.appendChild(l);
+   if(local&&!adv){const va=el("button","btn small","📄 Xem check_auto.py");va.type="button";va.onclick=()=>sfView("check_auto.py","text");u.appendChild(va)}b.appendChild(u)}
   if(left){const u=el("div","pit");u.appendChild(el("b",0,"Chưa kiểm — kết quả đạt không nói gì về các mục này:"));const l=el("ul");ev.unchecked.forEach(x=>l.appendChild(el("li",0,x.id+": "+x.text+" — "+x.why)));u.appendChild(l);b.appendChild(u)}
   const row=el("div","acts");row.style.marginTop="8px";
   if(ev.basic_only&&local){const bq=el("button","btn small","📋 Lập danh sách kiểm từ spec.md");bq.type="button";bq.onclick=()=>mechAct("requirements",bq);row.appendChild(bq)}
@@ -477,16 +497,17 @@ function render(ev){if(ev.kind==="phase"){phase={what:ev.what,step:ev.step,total
    ev.tasks.forEach(tn=>{const tb=el("button","btn small","@"+tn);tb.type="button";tb.onclick=()=>editPartInChat(tn,"out/assembly.step");er.appendChild(tb)});b.appendChild(er)}
   d.appendChild(b);put(d)}
  else if(ev.kind==="error")put(el("div","err","Lỗi: "+ev.text))}
-function checksBox(c){const box=el("div");box.style.marginTop="8px";
+function checksBox(c,auto){const box=el("div");box.style.marginTop="8px";
  if(c.custom)box.appendChild(el("div","chk ok","Có bộ kiểm riêng của dự án (check.py)."));
  const ac=c.auto_checks||[];
- if(!c.list&&!c.auto_file){if(!c.custom)box.appendChild(el("div","chk bad","⚠ Chưa có danh sách kiểm: chỉ kiểm cơ bản, không đo yêu cầu nào trong spec.md."));return box}
- const tot=(c.checks?c.checks.length:0)+ac.length;
- box.appendChild(el("b",0,"Sẽ đo "+tot+" mục"+(c.unchecked&&c.unchecked.length?" · "+c.unchecked.length+" mục KHÔNG kiểm được":"")+" — hãy đối chiếu với yêu cầu trước khi duyệt:"));
  (c.notes||[]).forEach(n=>box.appendChild(el("div","chk bad","⚠ "+n)));
+ if(!c.list&&!c.custom)box.appendChild(el("div","chk bad","⚠ Chưa có danh sách kiểm: chỉ kiểm cơ bản, không đo yêu cầu nào trong spec.md."));
+ if(!c.list&&!c.auto_file)return box;
+ box.appendChild(el("b",0,"Sẽ đo "+(c.checks?c.checks.length:0)+" mục theo danh sách"+(ac.length?" (+ "+ac.length+" phép tham khảo do AI viết)":"")+(c.unchecked&&c.unchecked.length?" · "+c.unchecked.length+" mục KHÔNG kiểm được":"")+(auto?" — hãy đối chiếu với yêu cầu:":" — hãy đối chiếu với yêu cầu trước khi duyệt:")));
  if(c.checks&&c.checks.length){const l=el("ul");c.checks.forEach(x=>{const li=el("li");li.appendChild(el("b",0,x.id+": "));li.appendChild(document.createTextNode(x.text));li.appendChild(el("small",0," → đo: "+x.how));li.lastChild.style.display="block";l.appendChild(li)});box.appendChild(l)}
- if(c.auto_file&&ac.length){box.appendChild(el("div","chk ok","🧪 Bộ kiểm sandbox tự sinh cho sản phẩm (check_auto.py — "+ac.length+" mục OpenCascade):"));
-  const l2=el("ul");ac.forEach(x=>{const li=el("li");li.appendChild(el("b",0,x.id+": "));li.appendChild(document.createTextNode(x.text));li.appendChild(el("small",0," → đo: "+x.how));li.lastChild.style.display="block";l2.appendChild(li)});box.appendChild(l2)}
+ if(c.auto_file&&ac.length){box.appendChild(el("div","chk bad","🧪 Bộ kiểm do AI viết (check_auto.py — "+ac.length+" mục), chỉ để tham khảo, không tính đạt/trượt. Mô tả dưới đây là lời của chính nó:"));
+  const l2=el("ul");ac.forEach(x=>{const li=el("li");li.appendChild(el("b",0,x.id+": "));li.appendChild(document.createTextNode(x.text));li.appendChild(el("small",0," → "+x.how));li.lastChild.style.display="block";l2.appendChild(li)});box.appendChild(l2)}
+ if(c.ai_checked&&c.ai_checked.length){const a=el("div","pit");a.appendChild(el("b",0,"⚠ Yêu cầu chỉ dựa vào mã AI này, hãy tự đánh giá:"));const l3=el("ul");c.ai_checked.forEach(x=>l3.appendChild(el("li",0,x.id+": "+x.text+" — danh sách kiểm ghi: "+x.why)));a.appendChild(l3);box.appendChild(a)}
  if(c.unchecked&&c.unchecked.length){const u=el("div","pit");u.appendChild(el("b",0,"Chưa kiểm:"));const m=el("ul");c.unchecked.forEach(x=>m.appendChild(el("li",0,x.id+": "+x.text+" — "+x.why)));u.appendChild(m);box.appendChild(u)}
  return box}
 function hero(show){const h=$("hero");if(show&&!h){const dm=($("s_mode")&&$("s_mode").value==="mech")?"mech":"scene";const x=el("div","hero");x.id="hero";
@@ -838,7 +859,7 @@ function happy(){if(fxRun)return;fxRun=true;const cv=$("fx"),ctx=cv.getContext("
   requestAnimationFrame(frame)})(t0)}
 let polling=false;
 async function poll(){if(polling)return;polling=true;try{await poll1()}catch(e){lost++;tick();throw e}finally{polling=false}}
-async function poll1(){const mine=since;const {ok,d}=await api("/api/state?since="+since);if(!ok){lost++;tick();return}lost=0;if(mine!==since)return;
+async function poll1(){const mine=since;const {ok,d}=await api("/api/state?since="+since);if(!ok){lost++;tick();return}lost=0;if(mine!==since)return;if(!mine)askT=0;
  acts=d.activity||[];stopping=!!d.stopping;actAt=Date.now();
  if(d.mech!==undefined)lastMech=d.mech;
  d.events.forEach(render);since=d.next;if(d.busy!==busy)setBusy(d.busy);if(!col().children.length||(col().children.length===1&&workEl))hero(true);
@@ -1220,7 +1241,7 @@ $("openbtn").onclick=openViewer;
 function loadSettings(s){$("s_lauto").checked=s.lessons_auto!==false;$("w_dir").value=s.workspace||"";setWs(s.workspace||"");const vw=s.viewer||{};$("v_kind").value=vw.kind||"auto";$("v_cmd").value=vw.command||"";VW=s.viewers_detected||VW;viewerSync();setViewerLabel(s.viewer_label||"CAD");cfgd=cfgd||{};cfgd.configured=s.configured;$("s_url").value=s.url;$("s_model").value=s.model;$("s_key").value="";$("keystate").textContent=s.has_key?"(đã lưu một khoá)":"(chưa có khoá)";
  if($("s_mode"))$("s_mode").value=(s.design_mode==="mech"?"mech":"scene");if($("s_pmodel"))$("s_pmodel").value=s.planner_model||"";if($("s_peffort"))$("s_peffort").value=s.planner_effort||"";
  if($("s_fueffort"))$("s_fueffort").value=s.followup_effort||"auto";if($("s_wmodel"))$("s_wmodel").value=s.worker_model||"";if($("s_weffort"))$("s_weffort").value=s.worker_effort||"";
- if($("s_mbudget"))$("s_mbudget").value=String(s.mech_budget_usd||10);
+ if($("s_mbudget"))$("s_mbudget").value=String(s.mech_budget_usd||10);if($("s_mauto"))$("s_mauto").checked=s.mech_auto_run!==false;
  const r=s.relay||{};$("r_host").value=r.host||"";$("r_dir").value=r.workdir||"";$("r_codex").value=r.codex||"codex";$("cfgpath").textContent="Lưu tại: "+s.config_path;advKeys={};$("advform").hidden=true;if(s.availability)AVAIL=s.availability;setAdvisors(s.advisors);pick(s.planner);if($("s_worker").querySelector('option[value="'+(s.worker||"qwen")+'"]'))$("s_worker").value=s.worker||"qwen";if($("planner").querySelector('option[value="'+s.planner+'"]'))$("planner").value=s.planner;if($("worker").querySelector('option[value="'+(s.worker||"qwen")+'"]'))$("worker").value=s.worker||"qwen";
  roleOver.p[s.planner]={model:s.planner_model||"",effort:s.planner_effort||""};roleOver.w[s.worker||"qwen"]={model:s.worker_model||"",effort:s.worker_effort||""};
  ensureWorkingRoles(true);syncRoleInputs({pe:s.planner_effort||"",fu:s.followup_effort||"auto",we:s.worker_effort||""});chip()}
@@ -1229,7 +1250,7 @@ function form(){const p=$("s_planner").value||"nothink",w=$("s_worker").value||"
  return{url:$("s_url").value.trim(),model:$("s_model").value.trim(),key:$("s_key").value,planner:p,worker:w,
   design_mode:$("s_mode")?$("s_mode").value:"scene",planner_model:$("s_pmodel")?$("s_pmodel").value.trim():"",planner_effort:$("s_peffort")?$("s_peffort").value:"",
   followup_effort:$("s_fueffort")?$("s_fueffort").value:"auto",worker_model:$("s_wmodel")?$("s_wmodel").value.trim():"",worker_effort:$("s_weffort")?$("s_weffort").value:"",
-  mech_budget_usd:$("s_mbudget")?Number($("s_mbudget").value||10):10,
+  mech_budget_usd:$("s_mbudget")?Number($("s_mbudget").value||10):10,mech_auto_run:$("s_mauto")?$("s_mauto").checked:true,
   relay:{host:$("r_host").value.trim(),workdir:$("r_dir").value.trim(),codex:$("r_codex").value.trim()||"codex"},lessons_auto:$("s_lauto").checked,advisors:custom.map(strip),advisor_keys:advKeys,viewer:{kind:$("v_kind").value,command:$("v_cmd").value.trim()}}}
 function chip(){const roleText=(role,selId)=>{const id=$(selId).value,sp=roleSpec(id),ov=roleOver[role][id]||{},m=ov.model||sp.defModel,e=ov.effort||sp.defEffort,st=providerStatus(id,m);
   if(id==="off")return{txt:"Tắt",tip:"Không cố vấn",ok:true};

@@ -8,7 +8,7 @@ import json, os, sys
 
 DEFAULTS = {"url": "http://127.0.0.1:18080/v1/chat/completions", "model": "", "key_file": None, "planner": "nothink", "worker": "qwen",
             "design_mode": "scene", "planner_model": "", "planner_effort": "", "followup_effort": "auto",
-            "worker_model": "", "worker_effort": "", "mech_budget_usd": 10.0,
+            "worker_model": "", "worker_effort": "", "mech_budget_usd": 10.0, "mech_auto_run": True,
             "relay": {"host": "", "workdir": "", "codex": "codex"}, "codex_bin": None, "data_dir": None, "advisors": [], "viewer": {"kind": "auto", "command": ""}, "workspace": "", "recent": [], "lessons_auto": True}
 PLANNERS = ("off", "nothink", "think", "codex", "codex-relay")
 
@@ -149,6 +149,7 @@ def validate_settings(s):
     except (TypeError, ValueError):
         return None, "invalid mech_budget_usd"
     out["mech_budget_usd"] = max(0.5, min(200.0, round(mb, 2)))
+    out["mech_auto_run"] = bool(s.get("mech_auto_run", True))
     rel = s.get("relay") or {}
     host, workdir, codex = str(rel.get("host", "")).strip(), str(rel.get("workdir", "")).strip(), str(rel.get("codex", "") or "codex").strip()
     if host and (not _HOST.match(host) or host.startswith("-")):

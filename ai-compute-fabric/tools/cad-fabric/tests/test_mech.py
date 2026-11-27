@@ -1,4 +1,5 @@
 import json, os, shutil, tempfile, unittest
+import time
 
 from cadfabric.mech import engine
 
@@ -99,6 +100,16 @@ class MechPipeline(unittest.TestCase):
         self.assertIn("use a bigger plate", self.calls[5][1])
         self.assertEqual(p.state["tasks"]["plate"]["by"], "strong")
         self.assertEqual(p.state["tasks"]["pin"]["by"], "worker")
+
+    def test_every_finished_step_is_reported_with_how_long_it_took(self):
+        marks = []
+        FakeBox.grades = [3]
+        p = self.project(strong=STEPS + ["use a bigger plate", GOOD % "plate"], worker=[BAD % "plate"] * 3 + [GOOD % "pin"], worker_tries=2, worker_tries_after_advice=1)
+        p.on_event = lambda kind, **kw: marks.append(kw) if kind == "mark" else None
+        p.plan(); p.approve(); p.run()
+        self.assertEqual([m["text"] for m in marks], ["Xong: kế hoạch bước 1/2 (thiết kế)", "Xong: kế hoạch bước 2/2 (lắp ghép)", "Xong: gợi ý cho chi tiết plate",
+                                                     "Xong chi tiết plate (cố vấn viết, 4 lần thử)", "Xong chi tiết pin (Qwen viết, 1 lần thử)", "Kiểm lắp ghép vòng 0: 3/3 đạt"])
+        self.assertTrue(all(m["sec"] >= 0 and m["ok"] for m in marks))
 
     def test_advisor_budget_stops_the_run(self):
         p = self.planned(worker=[BAD % "plate"] * 3, budget_usd=2.0)
@@ -545,6 +556,97 @@ class MechPipeline(unittest.TestCase):
             advisors.find_exe = old_find
             advisors._AGY_CACHE.update(old_cache)
 
+
+
+class AutoBuild(unittest.TestCase):
+    """In the app a new plan is approved and built without a click, unless that would build something other than what was asked."""
+    def setUp(self):
+        from cadfabric import config as cfg_mod, web
+        self.cfg_mod, self.web = cfg_mod, web
+        self.dir = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, self.dir, True)
+        self.done = []
+
+    def turn(self, setting=True, spec_changes=False, stop_while_planning=False, run_error=None):
+        test = self
+        sess = self.web.Session(None, dict(self.cfg_mod.DEFAULTS, workspace=self.dir, design_mode="mech", mech_auto_run=setting, data_dir=os.path.join(self.dir, "data")), local=True)
+
+        class Proj(engine.Project):
+            def plan(self, request=None, tries=3):
+                if spec_changes or not os.path.isfile(self.path("spec.md")):
+                    self.write("spec.md", "R1 " + request + "\n")
+                self.write("plan.py", "# plan\n")
+                if stop_while_planning:
+                    sess.stop = True
+                return [("plate", "p")]
+
+            def approve(self):
+                test.done.append("approve")
+
+            def run(self):
+                test.done.append("run")
+                if run_error:
+                    raise RuntimeError(run_error)
+                return self.report(None, {"passed": 1, "total": 1, "results": []})
+
+        sess._mech_project = lambda ws, *a, **kw: Proj(ws, None, None, None, log=lambda m: None)
+        sess._mech_skills = lambda *a, **kw: None
+        self.done.clear()
+        try:
+            sess._mech_turn("tam de", "qwen")
+        except RuntimeError as e:
+            self.done.append(str(e))
+        finally:
+            sess.close()
+        ev = {k: [e for e in sess.events if e.get("kind") == k] for k in ("mech_plan", "mech_result", "final")}
+        return ev
+
+    def test_a_new_plan_is_built_at_once(self):
+        ev = self.turn()
+        self.assertEqual(self.done, ["approve", "run"]); self.assertTrue(ev["mech_plan"][0]["auto"])
+        self.assertEqual((len(ev["mech_result"]), len(ev["final"])), (1, 1)); self.assertIn("tự duyệt", ev["final"][0]["text"])
+
+    def test_the_setting_turns_it_off(self):
+        ev = self.turn(setting=False)
+        self.assertEqual(self.done, []); self.assertFalse(ev["mech_plan"][0]["auto"]); self.assertIn("Duyệt kế hoạch", ev["final"][0]["text"])
+        self.assertNotIn("chưa được đưa vào", ev["final"][0]["text"])
+
+    def test_an_unchanged_specification_waits_for_a_click_a_changed_one_does_not(self):
+        self.turn()
+        ev = self.turn()
+        self.assertEqual(self.done, []); self.assertFalse(ev["mech_plan"][0]["auto"]); self.assertIn("chưa được đưa vào", ev["final"][0]["text"])
+        self.turn(spec_changes=True); self.assertEqual(self.done, [])                       # same words, same specification
+        open(os.path.join(self.dir, "spec.md"), "w").write("R1 old\n")
+        self.turn(spec_changes=True); self.assertEqual(self.done, ["approve", "run"])
+
+    def test_stop_during_planning_or_building_is_respected(self):
+        ev = self.turn(stop_while_planning=True)
+        self.assertEqual(self.done, []); self.assertFalse(ev["mech_plan"][0]["auto"])
+        os.remove(os.path.join(self.dir, "plan.py"))
+        ev = self.turn(run_error="stopped by user")
+        self.assertEqual(self.done, ["approve", "run", "stopped by user"]); self.assertEqual(ev["mech_result"], [])
+
+    def test_a_button_starts_the_clock_like_a_question(self):
+        sess = self.web.Session(None, dict(self.cfg_mod.DEFAULTS, workspace=self.dir, design_mode="mech", data_dir=os.path.join(self.dir, "data")), local=True)
+        sess._mech_project = lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("no model in this test"))
+        self.assertEqual(sess.mech_action("approve_run")[0], 200)
+        for _ in range(200):
+            if not sess.busy:
+                break
+            time.sleep(0.02)
+        self.assertEqual([e["kind"] for e in sess.events][:2], ["ask", "error"]); self.assertTrue(all(e["t"] for e in sess.events)); sess.close()
+        html = open(self.web.PAGE, encoding="utf-8").read()
+        for word in ("function stamp(", 'ev.kind==="mark"', 'ev.kind==="ask"', "stamp(e);"):
+            self.assertIn(word, html)
+
+    def test_the_setting_is_kept_and_on_by_default(self):
+        base = {"url": "http://127.0.0.1:18080/v1/chat/completions", "model": "q", "planner": "nothink"}
+        self.assertTrue(self.cfg_mod.DEFAULTS["mech_auto_run"])
+        self.assertTrue(self.cfg_mod.validate_settings(dict(base))[0]["mech_auto_run"])
+        self.assertFalse(self.cfg_mod.validate_settings(dict(base, mech_auto_run=False))[0]["mech_auto_run"])
+        self.assertFalse(self.web.public_settings(dict(self.cfg_mod.DEFAULTS, mech_auto_run=False))["mech_auto_run"])
+        html = open(self.web.PAGE, encoding="utf-8").read()
+        for word in ('id="s_mauto"', "mech_auto_run:$(", "s.mech_auto_run!==false", "ev.auto"):
+            self.assertIn(word, html)
 
 
 if __name__ == "__main__":

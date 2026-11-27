@@ -36,8 +36,21 @@ Inside the module, you MUST follow every rule below:
    ```
 4. NEVER crash at import time or before `suite.emit()` when parts are missing (`_dry_out` test): always access `suite.parts[...]` and `suite.meta[...]` INSIDE the check functions passed to `suite.check(...)`, never at top level!
 5. Never invent unstated tolerances or dimensions; measure from values in the specification/`hw.py` or physics/geometry principles (coaxiality, radial clearance fits, bolt circles, screw engagement, link connectivity, multi-pose collision checks, CoM stability).
+6. Every check must really measure: the dry run contains none of the product's parts, and a script with any check that PASSES there is rejected. Look parts up by label inside the check and fail when one is missing (a check over "@all" must first require the parts it expects). Every id listed in AUTO_CHECKS must be run with `suite.check`.
+7. Use a requirement's own number as the id only when the check verifies that whole requirement. If it verifies just a part or a proxy of it, give it another id (e.g. "R7-geom"), so that the requirement stays listed as not checked.
 
 """ + checklib.CHECKLIB_DOC
+
+# second dry run: one cube under each required part label, so that the body of every check executes and calls to methods that do not exist show up
+DRYRUN_PARTS = r'''import json, os, build123d as bd
+from OCP.BRepTools import BRepTools
+os.makedirs("_dry_parts", exist_ok=True)
+for i, name in enumerate(json.load(open("dry_names.json"))):
+    s = (bd.Pos(25 * i, 0, 0) * bd.Box(10, 10, 10)).solids()[0]
+    BRepTools.Write_s(s.wrapped, "_dry_parts/%s.brep" % name)
+with open("_dry_parts/meta.json", "w") as f:
+    json.dump({}, f)
+'''
 
 DRYRUN_PREP = r'''import json, os, build123d as bd
 from OCP.BRepTools import BRepTools

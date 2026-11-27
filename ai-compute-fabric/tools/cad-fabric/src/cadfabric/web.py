@@ -589,16 +589,22 @@ class Session:
         s_calls = sum(1 for c in calls if c.get("who") == "strong")
         self.emit("mech_result", passed=pas, total=tot, usd=round(float(p.state.get("usd") or 0.0), 3),
                   stopped=(res or {}).get("stopped"), tasks=st.get("tasks") or [],
-                  unchecked=(res or {}).get("unchecked") or [], basic_only=bool((res or {}).get("basic_only")),
+                  unchecked=(res or {}).get("unchecked") or [], ai_checked=(res or {}).get("ai_checked") or [], advisory=(res or {}).get("advisory"), basic_only=bool((res or {}).get("basic_only")),
                   worker_calls=w_calls, strong_calls=s_calls,
                   has_step=st.get("has_step"), has_stl=st.get("has_stl"), has_mp4=st.get("has_mp4"), report=rep)
         msg = "**%s**: %s · chi phí cố vấn **%.2f USD** (Qwen làm %d lượt, cố vấn %d lượt)." % (
             title_prefix, ("%d/%d kiểm tra đạt" % (pas, tot) if tot else ((res or {}).get("stopped") or "đã xử lý")),
             float(p.state.get("usd") or 0.0), w_calls, s_calls)
-        if (res or {}).get("basic_only"):
+        basic = bool((res or {}).get("basic_only"))
+        if basic:
             msg += " ⚠ **Chỉ kiểm cơ bản**: chưa đo yêu cầu nào trong spec.md."
-        elif (res or {}).get("unchecked"):
+        if (res or {}).get("ai_checked"):
+            msg += " ⚠ **%d yêu cầu chỉ được kiểm bằng mã do AI viết** (tham khảo, hãy xem `check_auto.py`)." % len(res["ai_checked"])
+        if (res or {}).get("unchecked") and not basic:
             msg += " ⚠ **%d yêu cầu CHƯA KIỂM** (xem danh sách trong thẻ kết quả)." % len(res["unchecked"])
+        adv = (res or {}).get("advisory") or {}
+        if adv:
+            msg += " ℹ Kiểm tham khảo bằng mã AI: %s (không tính vào đạt/trượt)." % ("%d/%d đạt" % (adv["passed"], adv["total"]) if "total" in adv else "mã kiểm không chạy được")
         self.emit("final", text=msg, warnings=max(0, tot - pas) if tot else 0, gates=0, steps=len(calls), sec=round(sec, 1),
                   resume=False, budget=None, peak_ctx=0)
 
@@ -639,13 +645,25 @@ class Session:
             return
         rctx = self._research_context(max_chars=12000)
         req = text + (("\n\n" + rctx) if rctx else "") + (("\n\nATTACHED FILES:\n" + block) if block else "")
+        spec_before = (p.read("spec.md", ""), p.read("hw.py", "")) if has_plan else None
         tasks = p.plan(req)
+        # a plan made again from an unchanged spec.md does not contain what was just typed: never spend a build on that without a click
+        ignored = has_plan and (p.read("spec.md", ""), p.read("hw.py", "")) == spec_before
+        auto = self.cfg.get("mech_auto_run", True) is not False and not ignored and not self.stop
         if os.path.isfile(p.path("check_auto.py")):
             self.emit("file", op="saved", path="check_auto.py")
         self.emit("mech_plan", tasks=[{"name": n, "summary": s} for n, s in tasks],
                   plan_md=p.read("plan.md", ""), usd=round(float(p.state.get("usd") or 0.0), 3), checks=p.checks_summary(),
-                  project=os.path.basename(ws.rstrip("/\\")))
-        self.emit("final", text="Đã lập kế hoạch cơ khí gồm **%d chi tiết** (`plan.md`). Kiểm tra rồi bấm **✓ Duyệt kế hoạch & Cho Qwen dựng**." % len(tasks),
+                  auto=auto, project=os.path.basename(ws.rstrip("/\\")))
+        if auto:
+            p.approve()
+            res = p.run()
+            self._emit_mech_finish(ws, p, res, time.time() - t0, "Đã tự duyệt kế hoạch và dựng")
+            return
+        msg = "Đã lập kế hoạch cơ khí gồm **%d chi tiết** (`plan.md`)." % len(tasks)
+        if ignored:
+            msg += " `spec.md` không đổi nên **nội dung vừa nhắn chưa được đưa vào** (sửa một chi tiết: `@tên_chi_tiết yêu cầu`; đổi yêu cầu: sửa `spec.md`), vì vậy chưa tự dựng."
+        self.emit("final", text=msg + " Kiểm tra rồi bấm **✓ Duyệt kế hoạch & Cho Qwen dựng**.",
                   warnings=0, gates=0, steps=len(tasks), sec=round(time.time() - t0, 1))
 
     def mech_action(self, op, body=None):
@@ -663,6 +681,7 @@ class Session:
             if self.busy:
                 return 409, {"error": "busy"}
             self.busy, self.stop = True, False
+        self.emit("ask", text={"approve_run": "▶ Duyệt kế hoạch và dựng", "animate": "🎬 Xuất video Blender", "requirements": "📋 Lập danh sách kiểm"}[op])   # a button is a question too: times count from here
 
         def _bg():
             t0 = time.time()
@@ -1369,6 +1388,7 @@ def public_settings(cfg):
             "planner_effort": cfg.get("planner_effort") or "", "followup_effort": cfg.get("followup_effort") or "auto",
             "worker_model": cfg.get("worker_model") or "", "worker_effort": cfg.get("worker_effort") or "",
             "mech_budget_usd": float(cfg.get("mech_budget_usd") if cfg.get("mech_budget_usd") is not None else 10.0),
+            "mech_auto_run": cfg.get("mech_auto_run", True) is not False,
             "relay": cfg.get("relay") or {}, "has_key": has_key, "advisors": advisors.meta(cfg), "models": advisors.models_meta(cfg), "availability": advisors.availability(cfg),
             "viewer": cfg.get("viewer") or {"kind": "auto", "command": ""}, "viewer_label": viewers.resolve(cfg)[1], "viewers_detected": viewers.detected(), "workspace": cfg.get("workspace") or "", "lessons_auto": bool(cfg.get("lessons_auto", True)),
             "configured": bool(cfg.get("_path")), "config_path": cfg.get("_path") or config.user_config_path()}
@@ -2228,6 +2248,7 @@ def make_handler(sess, token, hosts, data_dir):
                                                        "worker_model": body.get("worker_model", cur.get("worker_model") or ""),
                                                        "worker_effort": body.get("worker_effort", cur.get("worker_effort") or ""),
                                                        "mech_budget_usd": body.get("mech_budget_usd", cur.get("mech_budget_usd", 10.0)),
+                                                       "mech_auto_run": body.get("mech_auto_run", cur.get("mech_auto_run", True)),
                                                        "relay": body.get("relay", cur.get("relay") or {})})
                 if err:
                     return self._send(400, {"error": err})

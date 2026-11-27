@@ -90,7 +90,7 @@ class AdaptiveBox(FakeBox):
             if "_dry_out" in args:
                 if AdaptiveBox.dry_rc != 0:
                     return AdaptiveBox.dry_rc, "NameError during dry run"
-                return 0, "GRADE " + json.dumps({"passed": 0, "total": 2, "results": [{"check": "R2", "id": "R2", "ok": False, "detail": "missing"}]})
+                return 0, "GRADE " + json.dumps({"passed": 0, "total": 2, "results": [{"check": i, "id": i, "ok": False, "detail": "missing"} for i in ("R2", "R3")]})
             g = AdaptiveBox.auto_grade if AdaptiveBox.auto_grade is not None else 2
             return 0, "GRADE " + json.dumps({
                 "passed": g,
@@ -177,34 +177,41 @@ class AdaptivePipelineTests(unittest.TestCase):
             p.run()
         p.approve()
 
-        # Run: round 0 fails R2 (0/2 auto checks -> total 4/6), round 1 passes all (6/6)
-        FakeBox.grades = [3, 3]
+        # Run: both AI checks fail, the counted checks pass -> no fix round, nothing sent to the advisor, the failures are only reported
+        FakeBox.grades = [3]
         AdaptiveBox.auto_grade = 0
-        # Pop 0 on first call, 2 on second call via custom run override
-        orig_run = AdaptiveBox.run
-        grades_seq = [0, 2]
+        marks, asked = [], len(self.calls)
+        p.on_event = lambda kind, **kw: marks.append(kw["text"]) if kind == "mark" else None
+        r = p.run()
+        self.assertEqual((r["grade"]["passed"], r["grade"]["total"], r["measured"]), (4, 4, 1))
+        self.assertEqual((r["advisory"]["passed"], r["advisory"]["total"]), (0, 2))
+        self.assertEqual([c[0] for c in self.calls[asked:]], ["worker", "worker"])
+        self.assertIn("check_auto.py", {k[1] for k in AdaptiveBox.seen_files if k[0] == "advisory"})
+        self.assertNotIn("check_auto.py", {k[1] for k in AdaptiveBox.seen_files if k[0] in ("judge", "work")})     # it cannot touch the counted checkers
+        self.assertIn("Kiểm tham khảo bằng mã AI (không tính đạt/trượt): 0/2 đạt", marks)
+        rep = p.read("out/report.md")
+        for word in ("ALL 4 CHECKS PASS — 2 requirement(s) looked at only by AI-written code", "2 advisory AI check(s) failed (not counted)",
+                     "advisory: not counted in pass/fail", "R2 FAIL", "0.42 mm", "NOT checked (1)"):
+            self.assertIn(word, rep)
 
-        def seq_run(box_self, args, timeout=600):
-            if "check_auto.py" in args and "_dry_out" not in args:
-                AdaptiveBox.auto_grade = grades_seq.pop(0)
-            return orig_run(box_self, args, timeout)
-
-        AdaptiveBox.run = seq_run
+    def test_a_broken_ai_checker_neither_fails_the_build_nor_starts_a_fix(self):
+        p = self.project(["```json\n%s\n```" % REQ_JSON, "```python\n%s\n```" % AUTO_CHECK_VALID] + STEPS, worker=[GOOD % "plate", GOOD % "pin"])
+        p.plan(); p.approve(); FakeBox.grades = [3]
+        orig = AdaptiveBox.run
+        AdaptiveBox.run = lambda box, args, timeout=600: (1, "Traceback: boom") if "check_auto.py" in args else orig(box, args, timeout)
         try:
             r = p.run()
         finally:
-            AdaptiveBox.run = orig_run
+            AdaptiveBox.run = orig
+        self.assertEqual((r["grade"]["passed"], r["grade"]["total"]), (4, 4)); self.assertIn("boom", r["advisory"]["error"])
+        self.assertIn("The checker did not run", p.read("out/report.md")); self.assertEqual(len(p.state["assembly"]), 1)
 
-        self.assertEqual((r["grade"]["passed"], r["grade"]["total"]), (6, 6))
-        self.assertIn("checklib.py", {k[1] for k in AdaptiveBox.seen_files if k[0] == "judge"})
-        self.assertIn("check_auto.py", {k[1] for k in AdaptiveBox.seen_files if k[0] == "judge"})
-        # Verify failing measurement from round 0 was sent to FIX_SYSTEM advisor
-        fix_prompts = [u for who, _s, u in self.calls if who == "strong" and "CHECK RESULT:" in u]
-        self.assertEqual(len(fix_prompts), 1)
-        self.assertIn("0.42 mm", fix_prompts[0])
-        rep = p.read("out/report.md")
-        self.assertIn("Product-specific sandbox checks", rep)
-        self.assertIn("NOT checked (1)", rep)
+    def test_with_only_ai_checks_the_build_is_still_basic_only(self):
+        open(os.path.join(self.dir, "check_auto.py"), "w", encoding="utf-8").write(AUTO_CHECK_VALID)
+        p = self.project([])
+        r = p.report(None, {"passed": 3, "total": 3, "results": []}, {"passed": 2, "total": 2, "results": []})
+        self.assertTrue(r["basic_only"]); self.assertEqual(r["measured"], 0)
+        self.assertIn("BASIC CHECKS ONLY", p.read("out/report.md")); self.assertIn("chỉ kiểm cơ bản", p._checks_markdown().lower())
 
     def test_skips_auto_check_when_simple_or_custom_checker_present(self):
         simple_spec = os.path.join(self.dir, "spec.md")
@@ -221,6 +228,117 @@ class AdaptivePipelineTests(unittest.TestCase):
         p2 = self.project([STEPS[1]])
         p2.plan()
         self.assertFalse(any("spec-autocheck" in str(c) for c in self.calls))
+
+
+def _grade(**ok):
+    """A dry-run answer of the fake sandbox: {id: passed}."""
+    return {"passed": sum(ok.values()), "total": len(ok), "results": [{"check": i, "id": i, "ok": v, "detail": "d"} for i, v in ok.items()]}
+
+
+class DryBox(AdaptiveBox):
+    dry = []                                  # answers of the dry runs, in order
+
+    def run(self, args, timeout=600):
+        if "_dry_out" in args:
+            return 0, "GRADE " + json.dumps(DryBox.dry.pop(0))
+        return super().run(args, timeout)
+
+
+class CodeErrorWording(unittest.TestCase):
+    def test_programming_errors_are_told_apart_from_missing_data(self):
+        for bad in ("cannot measure: AttributeError: 'Solid' object has no attribute 'Faces'", "Error: name 'x' is not defined", "f() got an unexpected keyword argument 'y'"):
+            self.assertTrue(engine.CODE_ERROR.search(bad), bad)
+        for fine in ("cannot measure: AttributeError: 'NoneType' object has no attribute 'items'", "cannot measure: KeyError: 'JOINTS'", "no hole of 4.2 mm", "list index out of range"):
+            self.assertFalse(engine.CODE_ERROR.search(fine), fine)
+
+
+class NothingTurnsGreenByItself(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.write("spec.md", "R2 holds 0.4 Nm\nR3a plate 6 mm\nR3b Ra 3.2\nR3 flat\n")
+        self.write("requirements.json", json.dumps({"requirements": [{"id": i, "text": "t " + i, "check": None, "why": "w"} for i in ("R2", "R3a", "R3b", "R3")]}))
+        self.prompts = []
+
+    def write(self, name, text):
+        with open(os.path.join(self.dir, name), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def project(self, *replies, box=DryBox):
+        queue = list(replies)
+
+        def strong(system, user):
+            self.prompts.append(user)
+            return queue.pop(0), {}
+        return engine.Project(self.dir, None, strong, box, log=lambda m: None, requirements=True, auto_check=True)
+
+    def checker(self, *ids):
+        return "import checklib\nAUTO_CHECKS = %r\ns = checklib.Suite()\ns.emit()\n" % [{"id": i, "text": i, "how": "claims " + i} for i in ids]
+
+    def test_a_check_that_passes_without_the_parts_or_never_runs_is_refused(self):
+        code = "```python\n%s```" % self.checker("R2", "R3a")
+        DryBox.dry = [_grade(R2=True, R3a=False), _grade(R2=False)]
+        p = self.project(code, code)
+        self.assertIsNone(p.make_auto_checks())
+        self.assertIn("PASS although none", self.prompts[1]); self.assertIn("R2", self.prompts[1].split("PASS although")[1])
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "check_auto.py")))
+        s = p.checks_summary()
+        self.assertEqual([u["id"] for u in s["unchecked"]], ["R2", "R3a", "R3b", "R3"]); self.assertEqual(s["ai_checked"], [])
+        self.assertIn("never run through suite.check(): R3a", s["notes"][-1]); self.assertIn("bị từ chối", p._checks_markdown())
+        DryBox.dry = [_grade(R2=False, R3a=False)]                                       # a good one later clears the note
+        self.assertTrue(self.project(code).make_auto_checks()); self.assertFalse(any("bị từ chối" in n for n in p.__class__(self.dir, None, None, DryBox).checks_summary()["notes"]))
+
+    def test_a_hand_printed_pass_count_is_refused_too(self):
+        code = "```python\n%s```" % self.checker("R2")
+        DryBox.dry = [{"passed": 1, "total": 1, "results": [{"id": "R2", "ok": False}]}, {"passed": 0, "total": 1}]
+        self.assertIsNone(self.project(code, code).make_auto_checks())
+
+    def test_only_the_same_number_counts_and_it_stays_visible(self):
+        self.write("check_auto.py", self.checker("R3a", "R2-geom"))
+        p = self.project()
+        s = p.checks_summary()
+        self.assertEqual([u["id"] for u in s["ai_checked"]], ["R3a"])
+        self.assertEqual([u["id"] for u in s["unchecked"]], ["R2", "R3b", "R3"])
+        md = p._checks_markdown()
+        for word in ("CHỈ KIỂM BẰNG MÃ DO AI VIẾT (1)", "CHƯA KIỂM (3)", "đọc tệp này"):
+            self.assertIn(word, md)
+        r = p.report(None, {"passed": 2, "total": 2, "results": []})
+        rep = p.read("out/report.md")
+        self.assertIn("ALL 2 CHECKS PASS — BASIC CHECKS ONLY", rep) if r["basic_only"] else self.fail("only AI checks: must be basic only")
+        self.assertIn("1 requirement(s) looked at only by AI-written code", rep)
+        self.assertIn("requirement list: w — the code says it measures: claims R3a", rep); self.assertIn("danh sách kiểm ghi: w", md); self.assertEqual([u["id"] for u in r["ai_checked"]], ["R3a"])
+
+    def test_without_a_list_the_numbers_of_the_specification_are_still_accounted_for(self):
+        os.remove(os.path.join(self.dir, "requirements.json")); self.write("check_auto.py", self.checker("R2"))
+        s = self.project().checks_summary()
+        self.assertEqual([u["id"] for u in s["ai_checked"]], ["R2"])
+        self.assertEqual(sorted(u["id"] for u in s["unchecked"]), ["R3"])
+
+    def test_an_unreadable_checker_is_reported_not_hidden(self):
+        self.write("check_auto.py", "def broken(:")
+        p = self.project()
+        with self.assertRaisesRegex(RuntimeError, "check_auto.py"):
+            p.approve()
+        p.report("stopped", None)
+        self.assertIn("check_auto.py không hợp lệ", p.read("out/report.md"))
+
+    def test_the_app_says_which_results_rest_on_ai_code(self):
+        from cadfabric import config as cfg_mod, web
+        self.write("check_auto.py", self.checker("R2"))
+        p = self.project(); res = p.report(None, {"passed": 1, "total": 1, "results": []})
+        sess = web.Session(None, dict(cfg_mod.DEFAULTS, workspace=self.dir, design_mode="mech", data_dir=os.path.join(self.dir, "data")), local=True)
+        sess._emit_mech_finish(self.dir, p, res, 1.0)
+        card = [e for e in sess.events if e.get("kind") == "mech_result"][0]
+        final = [e for e in sess.events if e.get("kind") == "final"][0]["text"]
+        self.assertEqual([u["id"] for u in card["ai_checked"]], ["R2"])
+        self.assertIn("1 yêu cầu chỉ được kiểm bằng mã do AI viết", final); self.assertIn("Chỉ kiểm cơ bản", final)
+        res = p.report(None, {"passed": 1, "total": 1, "results": []}, {"passed": 0, "total": 1, "results": [{"id": "R2", "ok": False, "detail": "x"}]})
+        sess.events.clear(); sess._emit_mech_finish(self.dir, p, res, 1.0)
+        self.assertEqual([e for e in sess.events if e["kind"] == "mech_result"][0]["advisory"]["total"], 1)
+        self.assertIn("0/1 đạt (không tính", sess.events[-1]["text"]); self.assertEqual(sess.events[-1]["warnings"], 0)
+        html = open(web.PAGE, encoding="utf-8").read()
+        for word in ("ev.ai_checked", "byAi>0", "check_auto.py"):
+            self.assertIn(word, html)
 
 
 def _docker_ready():
@@ -332,6 +450,28 @@ class RealDockerChecklibTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.box.close()
+
+    def test_the_gate_accepts_a_real_checker_and_refuses_empty_ones_in_the_sandbox(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
+        open(os.path.join(d, "spec.md"), "w").write("R2 coaxial\n")
+        empty = ('import checklib\ns = checklib.Suite()\ns.check("R2", lambda: (True, "ok"))\ns.emit()\n',
+                 'import checklib\ns = checklib.Suite()\ns.check("R2", lambda: (not [n for n in s.select("pin*") if s.parts[n].volume > 1], "no bad pin"))\ns.emit()\n')
+
+        def advisor(code):                        # a closure: the engine passes the stage as a third argument to functions that take one
+            return lambda system, user: ("```python\n%s```" % code, {})
+        for code in empty:
+            p = engine.Project(d, None, advisor(code), sandbox.Box, log=lambda m: None)
+            self.assertIsNone(p.make_auto_checks(tries=1), code)
+            self.assertIn("PASS although none", p.state["auto_rejected"])
+        wrong = ('import checklib\nREQUIRED_PARTS = ["plate", "pin_*"]\ns = checklib.Suite()\n'
+                 'def a():\n    try:\n        return s.parts["plate"].common(s.parts["pin_1"]).Volume < 1, "ok"\n    except Exception as e:\n        return False, "Error: %s" % e\n'
+                 's.check("R2", a)\ns.check("R3", lambda: (len(s.parts["plate"].Faces()) > 0, "ok"))\ns.emit()\n')
+        p = engine.Project(d, None, advisor(wrong), sandbox.Box, log=lambda m: None)
+        self.assertIsNone(p.make_auto_checks(tries=1))
+        for word in ("do not exist", "R2: Error: 'Solid' object has no attribute 'common'", "R3: cannot measure: AttributeError"):
+            self.assertIn(word, p.state["auto_rejected"])
+        p = engine.Project(d, None, advisor(REAL_CHECK_AUTO), sandbox.Box, log=lambda m: None)
+        self.assertEqual(len(p.make_auto_checks(tries=1)["checks"]), 6, p.state.get("auto_rejected"))
 
     def test_real_opencascade_good_and_bad_assemblies_and_dryrun(self):
         # 1) AST check passes on host
