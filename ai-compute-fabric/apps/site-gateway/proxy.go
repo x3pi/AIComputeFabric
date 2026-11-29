@@ -13,6 +13,11 @@ import (
 	"time"
 )
 
+// DefaultUpstreamHeaderTimeout is how long the gateway waits for an engine to START answering. A non-streaming answer
+// starts only when the whole text has been generated, and a streaming one only after the prompt has been read, so this
+// limits how long a request may take. A dead worker is the heartbeat's job.
+const DefaultUpstreamHeaderTimeout = 900 * time.Second
+
 // Inference is the OpenAI-compatible data-plane entry point: admission control
 // (rate limit, bounded queue, 429/503 + Retry-After), least-loaded routing and
 // a streaming reverse proxy to the chosen worker's llama-server.
@@ -35,8 +40,21 @@ func NewInference(r *Router, l *Limiter) *Inference {
 	// connections to its streaming endpoint go stale ("EOF" / "server closed idle
 	// connection": 24 of 88 requests failed at 8 concurrent clients, 0 of 72 with keep-alive
 	// disabled, same throughput). A fresh LAN connection costs well under a millisecond.
-	tr := &http.Transport{DisableKeepAlives: true, ResponseHeaderTimeout: 120 * time.Second}
+	tr := &http.Transport{DisableKeepAlives: true, ResponseHeaderTimeout: DefaultUpstreamHeaderTimeout}
 	return &Inference{R: r, L: l, Client: &http.Client{Transport: tr}, MaxBody: 32 << 20}
+}
+
+// SetUpstreamHeaderTimeout changes that limit; call it before serving.
+func (in *Inference) SetUpstreamHeaderTimeout(d time.Duration) {
+	if tr, ok := in.Client.Transport.(*http.Transport); ok {
+		tr.ResponseHeaderTimeout = d
+	}
+}
+
+// answeredTooLate reports that the engine took the request but did not start its answer in time (net/http has no
+// exported error for this).
+func answeredTooLate(err error) bool {
+	return strings.Contains(err.Error(), "timeout awaiting response headers")
 }
 
 func reject(w http.ResponseWriter, code int, retry time.Duration, msg string) {
@@ -231,6 +249,11 @@ func (in *Inference) forward(w http.ResponseWriter, r *http.Request, rt Route, b
 	if err != nil {
 		if r.Context().Err() != nil {
 			return true, false // client left
+		}
+		if answeredTooLate(err) {
+			// No retry: the same long generation would only run, and run out of time, a second time.
+			reject(w, http.StatusGatewayTimeout, 0, "the model did not start answering in time; ask for a shorter answer or use stream=true")
+			return false, false
 		}
 		return false, true
 	}

@@ -26,6 +26,7 @@ func main() {
 	offline := flag.Duration("offline-after", 0, "mark a worker offline after this long without heartbeat (0 = 3 x heartbeat-interval)")
 	maxQueue := flag.Int("max-queue", 64, "requests allowed to wait for a slot")
 	maxWait := flag.Duration("max-wait", 10*time.Second, "longest a request waits for a slot")
+	upstreamTimeout := flag.Duration("upstream-timeout", DefaultUpstreamHeaderTimeout, "longest an engine may take to start answering (a non-streaming answer starts when it is complete)")
 	defThink := flag.String("default-thinking", "model", "thinking when a request does not say: model (model's own default), off or on; only hybrid models are affected")
 	rate := flag.Float64("tenant-rate", 0, "requests/s per tenant (0 = unlimited)")
 	burst := flag.Int("tenant-burst", 20, "token bucket burst per tenant")
@@ -151,6 +152,7 @@ func main() {
 		log.Fatal(err)
 	}
 	inf := NewInference(router, NewLimiter(*rate, *burst))
+	inf.SetUpstreamHeaderTimeout(*upstreamTimeout)
 	StartEngineContextProbe(inf.Client, router.reg)
 	inf.Tenants, inf.AuthRequired = store, *tenantsFile != ""
 	if !inf.AuthRequired {

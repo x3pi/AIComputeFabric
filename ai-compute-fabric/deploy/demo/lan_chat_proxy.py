@@ -255,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
             headers["Content-Length"] = str(len(body))  # the body may have been rewritten by the news hook
         headers["Host"] = self.headers.get("Host") or f"{upstream[0]}:{upstream[1]}"
         headers["X-Forwarded-For"] = self.client_address[0]
-        conn = http.client.HTTPConnection(*upstream, timeout=600)
+        conn = http.client.HTTPConnection(*upstream, timeout=960)  # longer than the gateway's -upstream-timeout (900 s), so that its answer gets through
         try:
             conn.request(self.command, self.path, body=body or None, headers=headers)
             resp = conn.getresponse()

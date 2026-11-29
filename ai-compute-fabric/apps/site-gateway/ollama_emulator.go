@@ -87,7 +87,7 @@ type OllamaEmulator struct {
 
 // NewOllamaEmulator creates a new Ollama protocol & port 11434 emulator.
 func NewOllamaEmulator(f *Fleet, ts *TenantStore, auth *Auth, audit *AuditLog, rt *Router) *OllamaEmulator {
-	tr := &http.Transport{DisableKeepAlives: true, ResponseHeaderTimeout: 120 * time.Second}
+	tr := &http.Transport{DisableKeepAlives: true, ResponseHeaderTimeout: DefaultUpstreamHeaderTimeout}
 	return &OllamaEmulator{
 		fleet:          f,
 		ts:             ts,
