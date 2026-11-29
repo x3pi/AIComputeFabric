@@ -1,21 +1,26 @@
 """The pipeline:  plan (advisor) -> approve (user) -> per task: local model -> check -> advice -> local model -> advisor writes it -> assembly -> check -> advisor fixes.
 
 Project folder:  spec.md, [hw.py], [check.py]  |  plan.py, plan.md  |  work/ (state, accepted task code, every model reply)  |  out/ (STEP, parts, report)."""
-import ast, hashlib, inspect, json, os, re, subprocess, tempfile, time, tarfile
-from . import checklib, prompts, reqcheck
-from .. import activity
+import ast, fnmatch, hashlib, inspect, json, os, re, subprocess, tempfile, time, tarfile
+from . import cad_diag, cadlib, checklib, englib, prompts, reqcheck
+from .. import activity, advisors
 from ..cq_backend import NOWIN
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULTS = {"worker_tries": 3, "worker_tries_after_advice": 2, "strong_tries": 2, "fix_rounds": 10, "budget_usd": 10.0, "requirements": False, "auto_check": False}
+DEFAULTS = {"worker_tries": 3, "worker_tries_after_advice": 2, "strong_tries": 2, "fix_rounds": 10, "budget_usd": 10.0,
+            "requirements": False, "auto_check": False, "auto_eng": False, "web_search": False, "calc_tries": 3,
+            "self_repair_rounds": 3, "plan_redesign_rounds": 1}
 
 
 # wording of Python errors that mean the checker itself is wrong ("'NoneType' object ..." excluded: that is an expected lack of data)
 CODE_ERROR = re.compile(r"(?<!'NoneType' object )has no attribute|is not defined|unexpected keyword argument|required positional argument|positional arguments? but|is not callable|cannot import name|No module named|cannot access local variable")
 
 
-STEP_LABELS = {"spec": "viết đặc tả spec.md", "spec-requirements": "lập danh sách kiểm", "spec-autocheck": "viết bộ kiểm riêng",
-               "plan-design": "kế hoạch bước 1/2 (thiết kế)", "plan-assembly": "kế hoạch bước 2/2 (lắp ghép)", "fix": "đề xuất sửa lắp ghép"}
+STEP_LABELS = {"spec": "viết đặc tả spec.md", "spec-research": "tra cứu tiêu chuẩn & sáng chế", "spec-calc": "tính toán & kiểm bền sandbox",
+               "spec-revise": "cập nhật đặc tả spec.md", "spec-requirements": "lập danh sách kiểm", "spec-autocheck": "viết bộ kiểm riêng",
+               "plan-design": "kế hoạch bước 1/2 (thiết kế)", "plan-assembly": "kế hoạch bước 2/2 (lắp ghép)",
+               "plan-revise": "cập nhật kế hoạch thông minh", "plan-edit": "cập nhật thiết kế & lắp ghép bộ phận chọn",
+               "fix": "đề xuất sửa lắp ghép"}
 
 
 def code_block(reply):
@@ -80,6 +85,241 @@ def latest(source):
     return "\n".join(x for i, x in enumerate(lines) if i not in drop)
 
 
+def strip_private_blocks(text):
+    """Strip attached file blocks, image markers, emails, and local paths before public query/search generation."""
+    s = str(text or "")
+    s = re.split(r"\n\n(?:ATTACHED FILES:|ATTACHED PICTURES \()", s, maxsplit=1)[0]
+    s = re.sub(r"[A-Za-z]:\\[^\s'\"]+|/(?:home|mnt|Users|var|etc|tmp)/[^\s'\"]+", "", s)
+    s = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "", s)
+    return " ".join(s.split()).strip()
+
+
+def _extract_tasks_ast(source):
+    """Extract literal `TASKS = [(name, instruction), ...]` from plan.py source without executing it."""
+    try:
+        tree = ast.parse(source or "")
+    except SyntaxError:
+        return []
+    found = []
+    for n in tree.body:
+        if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "TASKS" for t in n.targets):
+            try:
+                val = ast.literal_eval(n.value)
+                if isinstance(val, (list, tuple)):
+                    found = [(str(x[0]), str(x[1])) for x in val if isinstance(x, (list, tuple)) and len(x) >= 2]
+            except (ValueError, TypeError):
+                pass
+    return found
+
+
+def _top_defs_ast(source):
+    """Map top-level symbol name -> (ast_dump, referenced_identifiers) using last definition of each symbol."""
+    defs = {}
+    try:
+        tree = ast.parse(source or "")
+    except SyntaxError:
+        return defs
+    for n in tree.body:
+        names = []
+        if isinstance(n, ast.FunctionDef):
+            names = [n.name]
+        elif isinstance(n, ast.Assign):
+            names = [t.id for t in n.targets if isinstance(t, ast.Name)]
+        elif isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name):
+            names = [n.target.id]
+        if not names:
+            continue
+        dump = ast.dump(n)
+        refs = {x.id for x in ast.walk(n) if isinstance(x, ast.Name)}
+        for sym in names:
+            defs[sym] = (dump, refs)
+    return defs
+
+
+def unchanged_tasks(old_plan, new_plan, task_sources=None):
+    """Return task names whose `work/tasks/<name>.py` solid remains valid under `new_plan`."""
+    old_tasks = dict(_extract_tasks_ast(old_plan))
+    new_tasks = _extract_tasks_ast(new_plan)
+    if not old_tasks or not new_tasks:
+        return set()
+    old_defs = _top_defs_ast(old_plan)
+    new_defs = _top_defs_ast(new_plan)
+    ignored = {"TASKS", "assemble", "build", "META"}
+    dirty_syms = set()
+    for sym in set(old_defs) | set(new_defs):
+        if sym in ignored or sym.startswith(("check_", "task_")):
+            continue
+        if (old_defs.get(sym) or (None,))[0] != (new_defs.get(sym) or (None,))[0]:
+            dirty_syms.add(sym)
+    # Propagate changes through helper call/reference graph
+    changed = True
+    while changed:
+        changed = False
+        for sym, (_, refs) in new_defs.items():
+            if sym in ignored or sym.startswith(("check_", "task_")) or sym in dirty_syms:
+                continue
+            if refs & dirty_syms:
+                dirty_syms.add(sym)
+                changed = True
+    kept = set()
+    srcs = task_sources or {}
+    for name, instr in new_tasks:
+        if old_tasks.get(name) != instr:
+            continue
+        chk = "check_" + name
+        if (old_defs.get(chk) or (None,))[0] != (new_defs.get(chk) or (None,))[0]:
+            continue
+        chk_refs = (new_defs.get(chk) or (None, set()))[1]
+        if chk_refs & dirty_syms:
+            continue
+        instr_tokens = set(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", instr))
+        if instr_tokens & dirty_syms:
+            continue
+        src = srcs.get(name, "")
+        if src:
+            src_tokens = set(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", src))
+            if src_tokens & dirty_syms:
+                continue
+        kept.add(name)
+    return kept
+
+
+def map_part_labels_to_tasks(plan_src, task_names=None, spec_src=""):
+    """Map exported 3D part labels (e.g. 'P04') back to `TASKS` names (e.g. 'spout') via AST & spec provenance."""
+    extracted = _extract_tasks_ast(plan_src)
+    task_list = list(task_names) if task_names else [n for n, _ in extracted]
+    task_set = set(task_list)
+    mapping = {}
+    if not task_set:
+        return mapping
+
+    def _direct_tasks(node):
+        found = set()
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Subscript) and isinstance(sub.slice, ast.Constant) and isinstance(sub.slice.value, str):
+                if sub.slice.value in task_set:
+                    found.add(sub.slice.value)
+            elif (isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute) and sub.func.attr == "get"
+                  and sub.args and isinstance(sub.args[0], ast.Constant) and isinstance(sub.args[0].value, str)):
+                if sub.args[0].value in task_set:
+                    found.add(sub.args[0].value)
+        return found
+
+    try:
+        tree = ast.parse(plan_src or "")
+    except SyntaxError:
+        tree = None
+
+    if tree is not None:
+        fn_nodes = {}
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef):
+                fn_nodes[node.name] = node  # later definitions override earlier ones
+        fn_deps = {fn: _direct_tasks(nd) for fn, nd in fn_nodes.items()}
+        fn_calls = {}
+        for fn, nd in fn_nodes.items():
+            fn_calls[fn] = {c.func.id for c in ast.walk(nd) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id in fn_nodes}
+        changed = True
+        while changed:
+            changed = False
+            for fn, calms in fn_calls.items():
+                for callee in calms:
+                    before = len(fn_deps[fn])
+                    fn_deps[fn] |= fn_deps.get(callee, set())
+                    if len(fn_deps[fn]) > before:
+                        changed = True
+
+        def _expr_tasks(expr, var_deps=None):
+            t = _direct_tasks(expr)
+            for sub in ast.walk(expr):
+                if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) and sub.func.id in fn_deps:
+                    t |= fn_deps[sub.func.id]
+                elif var_deps and isinstance(sub, ast.Name) and sub.id in var_deps:
+                    t |= var_deps[sub.id]
+            return t
+
+        def _record_pair(k_node, v_node, var_deps=None):
+            vt = _expr_tasks(v_node, var_deps)
+            if len(vt) != 1:
+                return
+            tname = next(iter(vt))
+            if isinstance(k_node, ast.Constant) and isinstance(k_node.value, str) and k_node.value.strip():
+                mapping[k_node.value.strip()] = tname
+            elif isinstance(k_node, ast.JoinedStr) and k_node.values and isinstance(k_node.values[0], ast.Constant) and isinstance(k_node.values[0].value, str):
+                pref = k_node.values[0].value.strip()
+                if pref:
+                    mapping[pref + "*"] = tname
+
+        scan_fns = ([fn_nodes["assemble"]] if "assemble" in fn_nodes else []) + [nd for fn, nd in fn_nodes.items() if fn != "assemble"]
+        for fn_nd in scan_fns:
+            var_deps = {}
+            for sub in ast.walk(fn_nd):
+                if isinstance(sub, ast.Assign):
+                    for tgt in sub.targets:
+                        if isinstance(tgt, ast.Name):
+                            var_deps[tgt.id] = var_deps.get(tgt.id, set()) | _expr_tasks(sub.value, var_deps)
+                        elif isinstance(tgt, ast.Subscript):
+                            _record_pair(tgt.slice, sub.value, var_deps)
+                elif isinstance(sub, ast.Dict):
+                    for k_nd, v_nd in zip(sub.keys, sub.values):
+                        if k_nd is not None:
+                            _record_pair(k_nd, v_nd, var_deps)
+
+    # Secondary provenance from task instructions and spec.md tables (when not covered by assemble AST)
+    token_tasks = {}
+    for tname, instr in extracted:
+        if tname not in task_set:
+            continue
+        for tok in re.findall(r"\b([A-Za-z]{1,4}\d{1,3})\b", instr or ""):
+            token_tasks.setdefault(tok, set()).add(tname)
+    for tok, ts in token_tasks.items():
+        if len(ts) == 1 and tok not in mapping:
+            mapping[tok] = next(iter(ts))
+
+    if spec_src:
+        low_tasks = {t.lower(): t for t in task_set}
+        for ln in spec_src.splitlines():
+            if "|" not in ln:
+                continue
+            codes = [c for c in re.findall(r"\b([A-Za-z]{1,4}\d{1,3})\b", ln) if c not in mapping]
+            words = {low_tasks[w] for w in re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\b", ln.lower()) if w in low_tasks}
+            if len(codes) == 1 and len(words) == 1:
+                mapping[codes[0]] = next(iter(words))
+
+    return mapping
+
+
+def resolve_task_target(name, tasks, plan_src="", spec_src="", fixes_src=""):
+    """Resolve `@part` selector (`@P04`, `@spout`, `@leg_1`, `@P04_spout`) to matching `(task_name, instr)` or `None`."""
+    raw = str(name or "").strip().lstrip("@")
+    if not raw or not tasks:
+        return None
+    by_name = {n: (n, instr) for n, instr in tasks}
+    by_low = {n.lower(): (n, instr) for n, instr in tasks}
+    if raw in by_name:
+        return by_name[raw]
+    if raw.lower() in by_low:
+        return by_low[raw.lower()]
+    # Prefix match (`leg_1` -> `leg`, longest task name wins)
+    pref = sorted([(n, instr) for n, instr in tasks if raw.lower().startswith(n.lower() + "_")], key=lambda x: len(x[0]), reverse=True)
+    if pref:
+        return pref[0]
+    stripped = re.sub(r"^[A-Za-z]{1,4}\d+[_-]+", "", raw)
+    if stripped and stripped.lower() in by_low:
+        return by_low[stripped.lower()]
+    # Provenance match (`P04` -> `spout` via assemble(P) / instructions / spec table)
+    merged = (plan_src or "") + ("\n\n" + fixes_src if fixes_src else "")
+    pmap = map_part_labels_to_tasks(merged, [n for n, _ in tasks], spec_src=spec_src)
+    pmap_low = {k.lower(): v for k, v in pmap.items()}
+    mapped = pmap.get(raw) or pmap_low.get(raw.lower())
+    if not mapped:
+        for pat, tn in pmap_low.items():
+            if any(ch in pat for ch in "*?[") and fnmatch.fnmatchcase(raw.lower(), pat):
+                mapped = tn
+                break
+    return by_name.get(mapped) if mapped else None
+
+
 def clean_spec_markdown(text):
     """Strip outer ```markdown fences and pre-heading CLI agent chatter before the first Markdown heading."""
     s = str(text or "").strip()
@@ -104,6 +344,32 @@ def clean_spec_markdown(text):
     return s
 
 
+_DIAGNOSTIC_RULES = (
+    (("line requires two pts",), "build123d `bd.Line(p1, p2)` requires TWO endpoints (never 1 point). Use `bd.Line((x0, y0), (x1, y1))` or `with bd.BuildLine(): bd.Polyline(...)`."),
+    (("has no attribute 'xmax'", "has no attribute 'xmin'", "has no attribute 'ymax'", "has no attribute 'ymin'", "has no attribute 'zmax'", "has no attribute 'zmin'", "has no attribute 'xlen'", "has no attribute 'ylen'", "has no attribute 'zlen'"),
+     "build123d `BoundBox` uses `bb.min.X`, `bb.max.X`, `bb.size.X` (likewise Y, Z) — NOT `.xmax`/`.xmin`/`.xlen`. If this comes from `check_<task>` or a shared helper in MODULE, redefine `check_<task>`/that helper in your code block."),
+    (("has no attribute 'translate'", "has no attribute 'rotate'"), "build123d Shape/Solid has NO `.translate()` or `.rotate()`. Use `bd.Pos(x, y, z) * shape` and `bd.Rot(X=deg, Y=deg, Z=deg) * shape`."),
+    (("unexpected keyword argument 'pos'", "unexpected keyword argument 'r'", "unexpected keyword argument 'h'"),
+     "build123d primitives use `radius=` and `height=` (not `r=`/`h=`) and `bd.Pos(x, y, z) * ...` (no `pos=` keyword)."),
+    (("has no attribute 'thicken'",), "Solid has NO `.thicken()` in build123d — shell with `bd.offset(solid, amount=-wall, openings=[...])` or subtract an inner solid (`outer - inner`)."),
+    (("brep_api: command not done", "stdFail_notdone", "stdfail_notdone", "brepoffset"),
+     "OCCT topology kernel rejected `fillet`/`offset`/`thicken` (`BRep_API: command not done`). Reduce fillet radius (< half wall thickness), replace shelling with `outer - inner` boolean subtraction or revolve, or fillet fewer edges."),
+)
+
+
+def diagnose_cad_error(output):
+    """Return targeted build123d/OCCT remediation hints matched from an execution failure traceback."""
+    text = str(output or "")
+    low = text.lower()
+    hints = []
+    for needles, hint in _DIAGNOSTIC_RULES:
+        if any(n in low for n in needles):
+            hints.append("- " + hint)
+    if ("check_" in low or "assertionerror" in low) and "boundbox" not in low:
+        hints.append("- A `check_<task>` assertion failed: check geometric dimensions/alignment AND verify `check_<task>` itself doesn't have an inverted check or bad helper.")
+    return ("DIAGNOSTIC HINTS:\n" + "\n".join(hints)) if hints else ""
+
+
 class Budget(RuntimeError):
     pass
 
@@ -114,6 +380,7 @@ class Project:
         self.dir = os.path.abspath(folder); self.work = os.path.join(self.dir, "work"); self.out = os.path.join(self.dir, "out")
         os.makedirs(os.path.join(self.work, "tasks"), exist_ok=True)
         self.worker, self.strong, self.box, self.log = worker, strong, box, log
+        self.picture_key = ""                       # stands for the pictures that go with the design request
         self.on_event, self.should_stop, self.skills = on_event, should_stop, (skills or {})
         self.opt = dict(DEFAULTS, **{k: v for k, v in options.items() if v is not None})
         try:
@@ -154,11 +421,15 @@ class Project:
     def save(self):
         self.write("work/state.json", json.dumps(self.state, indent=1))
 
-    def ask(self, who, stage, system, user):
+    def ask(self, who, stage, system, user, web=False):
         self._check_stop()
         if who == "strong" and self.state["usd"] >= self.opt["budget_usd"]:
             raise Budget("advisor budget of %.2f USD is used up (%.2f spent); raise --budget-usd to continue" % (self.opt["budget_usd"], self.state["usd"]))
-        self._ev("phase", what=("mech-plan" if stage.startswith(("spec", "plan")) else ("mech-worker" if who == "worker" else "mech-strong")), stage=stage)
+        what = ("mech-research" if stage == "spec-research"
+                else "mech-calc" if stage == "spec-calc"
+                else "mech-plan" if stage.startswith(("spec", "plan"))
+                else ("mech-worker" if who == "worker" else "mech-strong"))
+        self._ev("phase", what=what, stage=stage)
         sel = self.skills.get("select") if isinstance(self.skills, dict) else None
         if callable(sel):
             extra = sel(who, stage, user) or ""
@@ -172,16 +443,18 @@ class Project:
                 sig = inspect.signature(fn)
                 pos = [p for p in sig.parameters.values() if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)]
                 has_var = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in sig.parameters.values())
+                kw = {"web": True} if (web and ("web" in sig.parameters or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()))) else {}
                 if has_var or len(pos) >= 3 or "stage" in sig.parameters:
-                    reply, usage = fn(system, user_full, stage)
+                    reply, usage = fn(system, user_full, stage, **kw)
                 else:
-                    reply, usage = fn(system, user_full)
+                    reply, usage = fn(system, user_full, **kw)
             else:
                 reply, usage = fn(system, user_full)
         except RuntimeError as e:                                            # a failed advisor call may still have cost money: count what is reported
             usd = float(getattr(e, "usd", 0) or 0)
             self.state["calls"].append({"n": len(self.state["calls"]) + 1, "who": who, "stage": stage, "s": round(time.time() - t, 1), "usd": usd, "error": str(e)[:300]})
             self.state["usd"] = round(self.state["usd"] + usd, 4); self.save()
+            self._check_stop()                                                # ended by the Stop button: say that, not "the advisor failed"
             raise
         n = len(self.state["calls"]) + 1; usd = float(usage.get("usd") or 0)
         self.state["calls"].append({"n": n, "who": who, "stage": stage, "s": round(time.time() - t, 1), "usd": usd,
@@ -196,9 +469,14 @@ class Project:
         return reply
 
     # ---------- sources
+    def _put_runtime(self, box):
+        for mod in (cadlib, cad_diag):
+            with open(mod.__file__, encoding="utf-8") as f:
+                box.put(os.path.basename(mod.__file__), f.read())
+
     def prelude(self):
         hw = self.read("hw.py", "")
-        return "import build123d as bd\n" + hw + "\n"
+        return "import build123d as bd\nimport cadlib\n" + hw + "\n"
 
     def module(self, plan, extra=""):
         return self.prelude() + plan + "\n\n" + extra
@@ -485,15 +763,120 @@ class Project:
             lines += ["", "### CHƯA KIỂM (%d)" % len(s["unchecked"])] + ["- %s: %s — %s" % (u["id"], u["text"], u["why"]) for u in s["unchecked"]]
         return "\n".join(lines) + "\n"
 
-    def tasks_of(self, box, plan, design_only=False):
+    def tasks_of(self, box, plan, design_only=False, wanted_parts=None):
+        self._put_runtime(box)
         box.put("module.py", self.module(plan)); box.put("list_tasks.py", prompts.LIST_TASKS)
+        box.put("wanted_parts.json", json.dumps(list(wanted_parts)) if (wanted_parts and not design_only) else "[]")
         rc, out = box.run(["python", "list_tasks.py"] + (["design"] if design_only else []), 300)
         line = next((x for x in out.splitlines() if x.startswith("TASKS ")), None)
         if rc or not line:
-            return None, out[-2000:]
+            return None, out[-3000:]
         return json.loads(line[6:]), ""
 
-    # ---------- 0. plan
+    # ---------- 0. plan & engineering research
+    def research_and_verify(self, request, box=None, tries=None, prev_context=""):
+        """Autonomous engineering research (optional public web search) & Python calc verification loop (`calc.py`)."""
+        clean_req = strip_private_blocks(request or self.read("work/request.md", ""))
+        use_web = bool(self.opt.get("web_search"))
+        web_hits = []
+        if use_web:
+            queries = []
+            try:
+                q_reply = self.ask("strong", "spec-research", prompts.QUERY_EXTRACT_SYSTEM, clean_req)
+                m = re.search(r"\{.*\}", q_reply or "", re.S)
+                data = json.loads(m.group(0) if m else (q_reply or ""))
+                raw_qs = data.get("queries") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+                queries = [strip_private_blocks(x) for x in raw_qs if isinstance(x, str) and strip_private_blocks(x)][:4]
+            except (ValueError, TypeError, AttributeError):
+                queries = []
+            if not queries and clean_req:
+                queries = [clean_req[:160]]
+            web_hits = advisors.public_web_search(queries, max_results=4, timeout=8)
+        hits_md = ("\n".join("- [%s](%s): %s" % (h["title"], h["url"], h["snippet"]) for h in web_hits)
+                   if web_hits else "(no external search snippets used or network unavailable)")
+        r_user = ("ENGINEERING DESIGN REQUEST:\n%s\n\nPUBLIC WEB SEARCH FINDINGS:\n%s" % (clean_req, hits_md)
+                  + (("\n\nEXISTING SPECIFICATION:\n" + prev_context[:4000]) if prev_context else ""))
+        research_md = (self.ask("strong", "spec-research", prompts.WEB_RESEARCH_SYSTEM, r_user, web=use_web) or "").strip()
+        self.write("research.md", research_md + "\n")
+
+        calc_tries = max(1, int(tries or self.opt.get("calc_tries") or 3))
+        own_box = box is None
+        if own_box:
+            box = self.box("calc")
+        best = None  # (score_tuple, code, parsed_json)
+        error = ""
+        last_code = ""
+        try:
+            with open(englib.__file__, encoding="utf-8") as f:
+                box.put("englib.py", f.read())
+            for _ in range(calc_tries):
+                c_user = "DESIGN REQUEST:\n%s\n\nENGINEERING RESEARCH:\n%s" % (clean_req, research_md[:6000])
+                if prev_context:
+                    c_user += "\n\nCURRENT SPEC SUMMARY:\n" + prev_context[:2500]
+                if error:
+                    c_user += "\n\nYOUR PREVIOUS SCRIPT:\n```python\n%s\n```\n\nFAILURE / UNMET CHECKS (adjust sections, thickness, or geometry until ALL checks pass):\n%s" % (last_code[-4000:], error[-2500:])
+                reply = self.ask("strong", "spec-calc", prompts.CALC_SYSTEM, c_user)
+                code = (code_block(reply) or (reply or "")).strip()
+                last_code = code
+                ast_err = englib.inspect_calc_script(code)
+                if ast_err:
+                    error = "AST rejected: " + ast_err
+                    continue
+                box.put("calc.py", code)
+                rc, out = box.run(["python", "calc.py"], 120)
+                line = next((ln for ln in reversed((out or "").splitlines()) if ln.startswith("CALC ")), None)
+                if rc or not line:
+                    error = "calc.py crashed (exit %d):\n%s" % (rc, (out or "")[-1200:])
+                    continue
+                try:
+                    g = json.loads(line[5:])
+                    if not isinstance(g.get("total"), int) or g["total"] < 1:
+                        raise ValueError("CALC total must be >= 1")
+                except (ValueError, TypeError) as err:
+                    error = "bad CALC json: %s" % err
+                    continue
+                passed = int(g.get("passed") or 0)
+                total = int(g["total"])
+                score = (1 if passed == total else 0, passed, -total)
+                if best is None or score > best[0]:
+                    best = (score, code, g)
+                if passed == total:
+                    break
+                fails = [r for r in (g.get("results") or []) if not r.get("ok")]
+                error = "%d/%d passed. Failing checks:\n%s" % (
+                    passed, total, "\n".join("- %s (%s): %s" % (r.get("id"), r.get("text"), r.get("detail")) for r in fails)
+                )
+        finally:
+            if own_box:
+                box.close()
+
+        if best:
+            _, b_code, b_g = best
+            self.write("calc.py", b_code.rstrip() + "\n")
+            self.write("work/calc.json", json.dumps(b_g, indent=1, ensure_ascii=False))
+            p_items = b_g.get("params") or {}
+            lines = ["# Engineering Verification Report", "",
+                     "Result: **%d/%d checks passed**" % (b_g.get("passed", 0), b_g.get("total", 0)), ""]
+            if p_items:
+                lines += ["## Verified Design Parameters", ""] + ["- `%s`: `%r`" % (k, v) for k, v in p_items.items()] + [""]
+            lines += ["## Checks", ""] + [
+                "- **[%s] %s**: %s%s" % ("PASS" if r.get("ok") else "FAIL", r.get("id"), r.get("text"),
+                                         (" — " + str(r.get("detail"))) if r.get("detail") else "")
+                for r in (b_g.get("results") or [])
+            ]
+            calc_md = "\n".join(lines) + "\n"
+            self.write("calc_report.md", calc_md)
+            out_info = {"research": research_md, "calc": b_g, "passed": b_g.get("passed", 0),
+                        "total": b_g.get("total", 0), "calc_md": calc_md, "params": p_items, "web_hits": len(web_hits)}
+        else:
+            calc_md = "# Engineering Verification Report\n\nCalculation loop did not yield a valid script (%s).\n" % (error[:400] or "no output")
+            self.write("calc_report.md", calc_md)
+            out_info = {"research": research_md, "calc": None, "passed": 0, "total": 0,
+                        "calc_md": calc_md, "params": {}, "web_hits": len(web_hits)}
+        self._ev("mech_engineering", research_md=research_md, calc_report_md=calc_md,
+                 passed=out_info["passed"], total=out_info["total"], params=out_info["params"], web_hits=len(web_hits))
+        return out_info
+
     def plan(self, request=None, tries=3):
         """Two advisor steps, so that no single answer gets too long: the design (kept on disk and reused on a retry), then the assembly."""
         box = self.box("plan")
@@ -501,7 +884,13 @@ class Project:
             if not os.path.isfile(self.path("spec.md")):
                 if not request:
                     raise RuntimeError("the project has no spec.md: give a request")
-                self.write("spec.md", clean_spec_markdown(self.ask("strong", "spec", prompts.SPEC_SYSTEM, request)) + "\n")
+                self.write("work/request.md", request)                      # kept, so that an interrupted first step can be taken up again
+                spec_in = request
+                if self.opt.get("auto_eng") and not os.path.isfile(self.path("work/calc.json")):
+                    eng = self.research_and_verify(request, box=box)
+                    spec_in += ("\n\nVERIFIED ENGINEERING RESEARCH (`research.md`):\n" + eng["research"]
+                                + "\n\nVERIFIED CALCULATIONS & PARAMETERS (`calc_report.md`):\n" + eng["calc_md"])
+                self.write("spec.md", clean_spec_markdown(self.ask("strong", "spec", prompts.SPEC_SYSTEM, spec_in)) + "\n")
             have, made = self.read("requirements.json", ""), self.state.get("list")
             untouched = bool(have and made and made["file"] == _digest(have))     # nobody edited the generated list: safe to make it again
             if self.opt["requirements"] and not self.read("check.py", "") and (not have or (untouched and self._list_outdated())):
@@ -514,7 +903,7 @@ class Project:
             auto_info = self.auto_checker_info()
             wanted = sorted(set(reqcheck.labels((self.requirements() or ([], []))[0])) | set(auto_info["parts"] if auto_info else []))
             user = spec + ("\n\nSOURCE OF MODULE `hw` (already in scope):\n```python\n%s\n```" % hw if hw else "")
-            key = hashlib.sha256(user.encode()).hexdigest()
+            key = hashlib.sha256((user + self.picture_key).encode()).hexdigest()
             design = self.read("work/design-%s.py" % key[:12], "") or None
             if design is None:
                 design = self.draft(box, "design", prompts.DESIGN_SYSTEM, user, "", True, tries)[0]
@@ -523,7 +912,7 @@ class Project:
             meta_c = ""
             if auto_info and auto_info.get("meta"):
                 meta_c = "\n\nREQUIRED `META` DICTIONARY KEYS from `assemble(P)`:\n" + "\n".join("- %s: %s" % (k, v) for k, v in auto_info["meta"].items())
-            plan, tasks = self.draft(box, "assembly", prompts.ASSEMBLY_SYSTEM, user + names + meta_c + "\n\nYOUR MODULE FROM STEP 1:\n```python\n%s\n```" % design, design, False, tries)
+            plan, tasks = self.draft(box, "assembly", prompts.ASSEMBLY_SYSTEM, user + names + meta_c + "\n\nYOUR MODULE FROM STEP 1:\n```python\n%s\n```" % design, design, False, tries, wanted_parts=wanted)
             self.write("plan.py", plan)
             self.write("plan.md", "# Build plan (review, then approve)\n\nAdvisor cost so far: %.2f USD\n\n" % self.state["usd"] + "".join("## %d. %s\n%s\n\n" % (i + 1, t, s) for i, (t, s) in enumerate(tasks)) + self._checks_markdown())
             self.state.update(tasks={}, assembly=[], approved=None); self.save()
@@ -535,7 +924,65 @@ class Project:
         finally:
             box.close()
 
-    def draft(self, box, stage, system, user, base, design_only, tries):
+    def revise(self, request, auto_eng=None, tries=3):
+        """Incrementally revise research/calc/spec/plan while keeping unaffected `work/tasks/*.py` solids."""
+        if not os.path.isfile(self.path("spec.md")) or not os.path.isfile(self.path("plan.py")):
+            raise RuntimeError("project needs existing spec.md and plan.py before revise (run plan first)")
+        old_spec = self.read("spec.md")
+        old_plan = self.read("plan.py")
+        hw = self.read("hw.py", "")
+        box = self.box("plan")
+        try:
+            use_eng = self.opt.get("auto_eng") if auto_eng is None else bool(auto_eng)
+            eng = self.research_and_verify(request, box=box, prev_context=old_spec) if use_eng else None
+            spec_rev_user = ("CURRENT SPEC (`spec.md`):\n%s\n\nUSER REVISION REQUEST:\n%s" % (old_spec, request)
+                             + (("\n\nUPDATED VERIFIED RESEARCH & CALCULATIONS:\n%s\n\n%s" % (eng["research"], eng["calc_md"])) if eng else ""))
+            new_spec = clean_spec_markdown(self.ask("strong", "spec-revise", prompts.SPEC_REVISE_SYSTEM, spec_rev_user)) + "\n"
+            self.write("spec.md", new_spec)
+
+            if self.opt["requirements"] and not self.read("check.py", ""):
+                self.make_requirements()
+            if self.opt.get("auto_check") and not self.read("check.py", "") and self._needs_auto_checks():
+                self.make_auto_checks(box=box)
+
+            auto_info = self.auto_checker_info()
+            wanted = sorted(set(reqcheck.labels((self.requirements() or ([], []))[0])) | set(auto_info["parts"] if auto_info else []))
+            names = ("\n\nPART LABELS an independent checker will look for: " + ", ".join(wanted)) if wanted else ""
+            meta_c = ""
+            if auto_info and auto_info.get("meta"):
+                meta_c = "\n\nREQUIRED `META` DICTIONARY KEYS from `assemble(P)`:\n" + "\n".join("- %s: %s" % (k, v) for k, v in auto_info["meta"].items())
+            rev_plan_user = ("REVISED SPECIFICATION:\n%s" % new_spec
+                             + ("\n\nSOURCE OF MODULE `hw` (already in scope):\n```python\n%s\n```" % hw if hw else "")
+                             + names + meta_c
+                             + "\n\nREVISION REQUEST:\n%s\n\nPREVIOUS `plan.py`:\n```python\n%s\n```" % (request, latest(old_plan)))
+            new_plan_raw, tasks = self.draft(box, "revise", prompts.PLAN_REVISE_SYSTEM, rev_plan_user, old_plan, False, tries, wanted_parts=wanted)
+            new_plan = latest(new_plan_raw).strip() + "\n"
+            task_dir = os.path.join(self.work, "tasks")
+            task_srcs = {}
+            for fn in os.listdir(task_dir):
+                if fn.endswith(".py"):
+                    tn = fn[:-3]
+                    task_srcs[tn] = self.read("work/tasks/" + fn, "")
+            kept = unchanged_tasks(old_plan, new_plan, task_srcs) & {t[0] for t in tasks}
+            self.write("plan.py", new_plan)
+            self.write("plan.md", "# Build plan (revised — review, then approve)\n\nAdvisor cost so far: %.2f USD\nKept unchanged parts: %s\n\n"
+                       % (self.state["usd"], ", ".join(sorted(kept)) or "(none)")
+                       + "".join("## %d. %s\n%s\n\n" % (i + 1, t, s) for i, (t, s) in enumerate(tasks))
+                       + self._checks_markdown())
+            for fn in os.listdir(task_dir):
+                if fn.endswith(".py") and fn[:-3] not in kept:
+                    os.remove(os.path.join(task_dir, fn))
+            prev_tasks_state = self.state.get("tasks") or {}
+            self.state["tasks"] = {k: v for k, v in prev_tasks_state.items() if k in kept}
+            self.state.update(assembly=[], approved=None)
+            self.save()
+            if os.path.isfile(self.path("work/fixes.py")):
+                os.remove(self.path("work/fixes.py"))
+            return {"tasks": tasks, "kept": sorted(kept), "rebuilt": [n for n, _ in tasks if n not in kept], "eng": eng}
+        finally:
+            box.close()
+
+    def draft(self, box, stage, system, user, base, design_only, tries, wanted_parts=None):
         """Ask for a module (or the part appended to `base`) until it loads -> (whole module, tasks). Cut-off answers keep complete definitions and continue."""
         added, error, cut, bad, cont, max_cont = "", "", False, 0, 0, 3
         while bad < tries:
@@ -556,7 +1003,7 @@ class Project:
                 continue
             added = latest((added + "\n\n" + new).strip())
             module = (base + "\n\n" + added).strip() + "\n"
-            tasks, error = self.tasks_of(box, module, design_only)
+            tasks, error = self.tasks_of(box, module, design_only, wanted_parts=wanted_parts)
             if tasks and not is_cut:
                 return module, tasks
             if is_cut and cont < max_cont:
@@ -580,54 +1027,91 @@ class Project:
 
     # ---------- 1-3. one task
     def build_task(self, box, plan, name, instruction):
+        self._put_runtime(box)
         spec = self.read("spec.md")
         view = self.prelude() + without(plan, ("assemble",))
         code, output, advice = None, "", ""
+        failed_history = []
         started = time.time()
         o = self.opt
         steps = ["worker"] * o["worker_tries"] + ["advise"] + ["worker"] * o["worker_tries_after_advice"] + ["strong"] * o["strong_tries"]
         tries = 0
-        for step in steps:
+
+        def _prompt_head(include_advice=True):
             head = "SPECIFICATION:\n%s\n\nMODULE:\n```python\n%s\n```\n\nTASK `%s`:\n%s" % (spec, view, name, instruction)
             if code or output:
                 head += "\n\nLAST ATTEMPT:\n```python\n%s\n```\nITS RESULT:\n%s" % (code or "(none)", output)
-            if step == "advise":
-                advice = self.ask("strong", "advice-" + name, prompts.ADVICE_SYSTEM, head)
-                continue
-            if advice:
+                if "SANDBOX API DIAGNOSTIC:" not in output:
+                    diag = diagnose_cad_error(output)
+                    if diag:
+                        head += "\n\n" + diag
+            if len(failed_history) > 1:
+                hist = "\n".join("- [%s] failed with: %s" % (lbl, err) for lbl, err in failed_history[-4:])
+                head += "\n\nFAILED HISTORY (DO NOT REPEAT THESE FAILING CALLS):\n" + hist
+            if include_advice and advice:
                 head += "\n\nADVICE FROM A SENIOR ENGINEER:\n" + advice
+            return head
+
+        def _attempt(who, stage, system_prompt, head, repair=False):
+            nonlocal code, output, tries
             tries += 1
-            reply = self.ask(step, name, prompts.WORKER_SYSTEM if step == "worker" else prompts.WRITE_SYSTEM, head)
+            reply = self.ask(who, stage, system_prompt, head)
             new = code_block(reply)
             if not new or "def task_%s(" % name not in new:
                 output = "no ```python block defining task_%s()" % name
-                continue
+                failed_history.append(("%s try %d" % (who, tries), output))
+                return False
             code = new
             box.put("module.py", self.module(plan, code)); box.put("run_task.py", prompts.RUN_TASK)
             rc, out = box.run(["python", "run_task.py", name], 600)
-            output = out[-3000:]
+            output = out[-4000:]
+            tb_part = out.split("\nSANDBOX API DIAGNOSTIC:")[0].strip()
+            last_ln = (tb_part.splitlines() or ["?"])[-1]
             self.write("work/replies/%03d-%s-result.txt" % (len(self.state["calls"]), name), "exit %d\n%s" % (rc, out))
-            self.log("    %s try %d by %s: %s" % (name, tries, step, "ok" if rc == 0 else (out.strip().splitlines() or ["?"])[-1][:160]))
-            self._ev("cell", n=len(self.state["calls"]), ok=(rc == 0), code="# task_%s (try %d, %s)\n%s" % (name, tries, step, code),
-                     output=out[-1500:] if rc == 0 else "", error="" if rc == 0 else (out.strip().splitlines() or ["?"])[-1][:300])
+            self.log("    %s try %d by %s: %s" % (name, tries, stage if repair else who, "ok" if rc == 0 else last_ln[:160]))
+            self._ev("cell", n=len(self.state["calls"]), ok=(rc == 0), code="# task_%s (try %d, %s)\n%s" % (name, tries, stage if repair else who, code),
+                     output=out[-1500:] if rc == 0 else "", error="" if rc == 0 else last_ln[:300])
             if rc == 0:
                 self.write("work/tasks/%s.py" % name, code)
-                self.state["tasks"][name] = {"by": step, "tries": tries, "advised": bool(advice), "chars": len(code)}; self.save()
-                self._ev("mark", text="Xong chi tiết %s (%s viết, %d lần thử)" % (name, "Qwen" if step == "worker" else "cố vấn", tries), sec=round(time.time() - started, 1), ok=True)
+                rec = {"by": "strong" if repair else who, "tries": tries, "advised": bool(advice), "chars": len(code)}
+                if repair:
+                    rec["repaired"] = True
+                self.state["tasks"][name] = rec; self.save()
+                self._ev("mark", text="Xong chi tiết %s (%s viết, %d lần thử)" % (name, "Qwen" if (who == "worker" and not repair) else "cố vấn", tries), sec=round(time.time() - started, 1), ok=True)
                 return True
+            failed_history.append(("%s try %d" % (stage if repair else who, tries), last_ln[:200]))
+            return False
+
+        for step in steps:
+            if step == "advise":
+                advice = self.ask("strong", "advice-" + name, prompts.ADVICE_SYSTEM, _prompt_head(include_advice=False))
+                continue
+            sys_p = prompts.WORKER_SYSTEM if step == "worker" else prompts.WRITE_SYSTEM
+            if _attempt(step, name, sys_p, _prompt_head(include_advice=True), repair=False):
+                return True
+
+        repair_rounds = max(0, int(o.get("self_repair_rounds", 0) or 0))
+        if repair_rounds > 0:
+            self._ev("gate", text="Chi tiết %s kẹt sau %d lần thử — chuyển sang chế độ tự chẩn đoán & sửa sâu" % (name, tries))
+            for r in range(1, repair_rounds + 1):
+                head = _prompt_head(include_advice=True) + "\n\nREPAIR ROUND %d/%d: Switch strategy or fix broken check_/helper definitions in MODULE." % (r, repair_rounds)
+                if _attempt("strong", "repair-" + name, prompts.TASK_REPAIR_SYSTEM, head, repair=True):
+                    return True
+
         self.state["tasks"][name] = {"by": None, "tries": tries, "advised": bool(advice)}; self.save()
         self._ev("mark", text="Chi tiết %s chưa đạt sau %d lần thử" % (name, tries), sec=round(time.time() - started, 1), ok=False)
         return False
 
     # ---------- 4. assembly
     def grade(self, work, judge, module):
+        self._put_runtime(work)
         work.put("model.py", module + "\n\n" + prompts.ASSEMBLY)
         with open(os.path.join(HERE, "export_parts.py"), encoding="utf-8") as f:
             work.put("export_parts.py", f.read())
         work.run(["rm", "-rf", "out"], 60)
         rc, out = work.run(["python", "export_parts.py", "model.py", "out"], 1800)
         if rc:
-            return {"error": "the assembly does not build:\n" + out[-2500:]}
+            return {"error": "the assembly does not build:\n" + out[-3500:]}
         judge.run(["rm", "-rf", "out"], 60); judge.push_tar(work.pull_tar("out"))
         result = None
         scripts = ["check.py"] + (["check_requirements.py"] if self.read("requirements.json", "") else [])    # check_auto.py never counts: see advisory()
@@ -658,6 +1142,7 @@ class Project:
                 with open(source, encoding="utf-8") as f:
                     (work if name == "export_parts.py" else box).put(name, f.read())
             box.put("hw.py", self.read("hw.py", "")); box.put("check_auto.py", code)
+            self._put_runtime(work)
             work.put("model.py", module + "\n\n" + prompts.ASSEMBLY)
             work.run(["rm", "-rf", "out"], 60)
             rc, out = work.run(["python", "export_parts.py", "model.py", "out"], 1800)
@@ -731,13 +1216,45 @@ class Project:
                     break
                 shown = best[2].get("error") or "%d of %d checks pass. Failing:\n%s" % (best[2]["passed"], best[2]["total"], _failures(best[2]))
                 self._ev("gate", text=shown[:400])
-                user = "SPECIFICATION:\n%s\n\nCURRENT MODULE:\n```python\n%s\n```\n\nCHECK RESULT:\n%s\n\n%s" % (self.read("spec.md"), latest(self.module(plan, codes + "\n\n" + fixes)), shown, last_error)
+                diag = diagnose_cad_error(shown)
+                user = "SPECIFICATION:\n%s\n\nCURRENT MODULE:\n```python\n%s\n```\n\nCHECK RESULT:\n%s%s\n\n%s" % (
+                    self.read("spec.md"), latest(self.module(plan, codes + "\n\n" + fixes)), shown,
+                    ("\n\n" + diag) if diag else "", last_error)
+                stage = "fix-think" if (n >= 2 and (best[2].get("error") or best[0] <= 0)) else "fix"
                 try:
-                    new = code_block(self.ask("strong", "fix", prompts.FIX_SYSTEM, user))
+                    new = code_block(self.ask("strong", stage, prompts.FIX_SYSTEM, user))
                 except Budget as e:
                     self.log(str(e)); break
                 if new:
                     fixes = fixes + "\n\n# --- fix %d ---\n" % (n + 1) + new
+            if best and best[2].get("error"):
+                self._ev("gate", text="Lắp ghép gặp lỗi build123d — tự động giải cứu bằng chế độ suy luận sâu")
+                for r in range(1, 3):
+                    self._check_stop()
+                    shown = best[2].get("error") or ""
+                    diag = diagnose_cad_error(shown)
+                    user = "SPECIFICATION:\n%s\n\nCURRENT MODULE:\n```python\n%s\n```\n\nASSEMBLY/BUILD ERROR:\n%s%s\n\n%s" % (
+                        self.read("spec.md"), latest(self.module(plan, codes + "\n\n" + fixes)), shown,
+                        ("\n\n" + diag) if diag else "", last_error)
+                    try:
+                        new = code_block(self.ask("strong", "rescue-assembly", prompts.ASSEMBLY_RESCUE_SYSTEM, user))
+                    except Budget as e:
+                        self.log(str(e)); break
+                    if not new:
+                        continue
+                    cand = fixes + "\n\n# --- rescue %d ---\n" % r + new
+                    started = time.time()
+                    g = self.grade(work, judge, self.module(plan, codes + "\n\n" + cand))
+                    score = g.get("passed", -1)
+                    self._ev("mark", text="Giải cứu lắp ghép vòng %d: %s" % (r, "%d/%d đạt" % (g["passed"], g["total"]) if "total" in g else "vẫn lỗi dựng"),
+                             sec=round(time.time() - started, 1), ok=bool(g.get("total")) and g["passed"] == g["total"])
+                    self.state["assembly"].append({"round": "rescue-%d" % r, "passed": g.get("passed"), "total": g.get("total"), "error": (g.get("error") or "")[:300]}); self.save()
+                    if score >= best[0]:
+                        best = (score, cand, g); fixes = cand; self.write("work/fixes.py", fixes); last_error = ""
+                    else:
+                        last_error = "Previous rescue did not improve:\n%s" % (g.get("error") or _failures(g))[:2000]
+                    if g.get("total") and g["passed"] == g["total"]:
+                        break
             final = self.module(plan, codes + "\n\n" + best[1])
             advice = self.advisory(work, final)                       # before finish(): it rewrites model.py in the work box
             self.finish(work, final)
@@ -746,6 +1263,56 @@ class Project:
             if judge:
                 judge.close()
 
+    def _redesign_task_in_plan(self, work, plan, name, instruction):
+        """Ask the advisor to fix broken helpers/checks or simplify instructions for a stuck task in `plan.py`."""
+        self._ev("gate", text="Đang tự tái thiết kế công thức cho chi tiết %s" % name)
+        view = self.prelude() + without(plan, ("assemble",))
+        user = "SPECIFICATION:\n%s\n\nMODULE:\n```python\n%s\n```\n\nSTUCK TASK `%s`:\n%s" % (self.read("spec.md"), view, name, instruction)
+        reply = self.ask("strong", "repair-plan-" + name, prompts.PLAN_TASK_REDESIGN_SYSTEM % (name, name), user)
+        patch = code_block(reply)
+        m_instr = re.search(r"(?m)^#\s*TASK\s+%s\s*:\s*(.+)$" % re.escape(name), reply)
+        new_instr = m_instr.group(1).strip() if m_instr else instruction
+        if not patch or "def assemble(" in patch:
+            return plan, new_instr, False
+        marker = re.search(r"(?m)^def assemble\s*\(", plan)
+        block = "\n\n# --- auto-redesigned %s ---\n%s\n\n" % (name, patch)
+        candidate = (plan[:marker.start()] + block + plan[marker.start():]) if marker else (plan + block)
+        new_tasks, err = self.tasks_of(work, candidate)
+        if not new_tasks or err:
+            return plan, instruction, False
+        if not (set(self.built()) | {name}).issubset({n for n, _ in new_tasks}):
+            return plan, instruction, False
+        self.write("plan.py", candidate)
+        self.state["approved"] = self.fingerprint(); self.save()
+        self.log("    auto-redesigned plan helper/check for task %s" % name)
+        return candidate, new_instr, True
+
+    def _preflight_validate_or_repair_plan(self, work, plan):
+        """Dry-run `plan.py` (including check_* and assemble); heal broken API idioms automatically."""
+        tasks, error = self.tasks_of(work, plan)
+        if tasks:
+            return plan, tasks
+        cur_plan = plan
+        for r in range(1, 3):
+            self._check_stop()
+            self._ev("gate", text="Kiểm tra khô plan.py phát hiện lỗi build123d — tự sửa trước khi dựng (vòng %d)" % r)
+            user = "SPECIFICATION:\n%s\n\nCURRENT `plan.py`:\n```python\n%s\n```\n\nSANDBOX DRY-RUN FAILURE:\n%s" % (
+                self.read("spec.md", ""), latest(cur_plan), error[-3500:])
+            reply = self.ask("strong", "repair-plan-preflight", prompts.PLAN_PREFLIGHT_REPAIR_SYSTEM, user)
+            patch = code_block(reply)
+            if not patch:
+                continue
+            cand = latest((cur_plan + "\n\n# --- preflight repair %d ---\n" % r + patch).strip()) + "\n"
+            tasks, err2 = self.tasks_of(work, cand)
+            if tasks:
+                cur_plan = cand
+                self.write("plan.py", cur_plan)
+                self.state["approved"] = self.fingerprint(); self.save()
+                self.log("    preflight repaired plan.py (round %d)" % r)
+                return cur_plan, tasks
+            error = err2
+        raise RuntimeError(error)
+
     def run(self):
         if not os.path.isfile(self.path("plan.py")):
             raise RuntimeError("no plan yet: cadfabric mech plan")
@@ -753,14 +1320,20 @@ class Project:
             raise RuntimeError("the plan (or spec / hw) is not approved in its current form: read plan.md, then cadfabric mech approve")
         plan = self.read("plan.py"); work = self.box("work")
         try:
-            tasks, error = self.tasks_of(work, plan)
-            if not tasks:
-                raise RuntimeError(error)
+            plan, tasks = self._preflight_validate_or_repair_plan(work, plan)
+            redesign_rounds = max(0, int(self.opt.get("plan_redesign_rounds", 0) or 0))
             for name, instruction in tasks:
                 if self.state["tasks"].get(name, {}).get("by") and os.path.isfile(self.path("work/tasks/%s.py" % name)):
                     continue
                 self.log("task %s" % name)
-                if not self.build_task(work, plan, name, instruction):
+                ok = self.build_task(work, plan, name, instruction)
+                if not ok and redesign_rounds > 0:
+                    for _ in range(redesign_rounds):
+                        plan, cur_instr, changed = self._redesign_task_in_plan(work, plan, name, instruction)
+                        if changed and self.build_task(work, plan, name, cur_instr):
+                            ok = True
+                            break
+                if not ok:
                     return self.report("task %s did not pass, not even written by the advisor" % name)
             return self._assemble_and_deliver(work, plan, tasks, fresh=False)
         except Budget as e:
@@ -768,21 +1341,26 @@ class Project:
         finally:
             work.close()
 
+    def built(self):
+        """Names of the parts that are built and passed their checks: what a new plan would throw away."""
+        return [n for n, t in (self.state.get("tasks") or {}).items() if t.get("by") and os.path.isfile(self.path("work/tasks/%s.py" % n))]
+
     def edit_task(self, name, change_request):
-        """Rebuild one existing task (`@name`) with the local worker and re-assemble/re-deliver."""
+        """Rebuild one existing task (`@name` or exported `@part` label) with the local worker and re-assemble/re-deliver."""
         if not os.path.isfile(self.path("plan.py")):
             raise RuntimeError("no plan yet: cadfabric mech plan")
-        plan = self.read("plan.py"); work = self.box("work")
+        plan = self.read("plan.py"); spec_src = self.read("spec.md", ""); fixes_src = self.read("work/fixes.py", "")
+        work = self.box("work")
         try:
-            tasks, error = self.tasks_of(work, plan)
-            if not tasks:
-                raise RuntimeError(error)
-            match = next(((n, instr) for n, instr in tasks if n == name), None)
+            plan, tasks = self._preflight_validate_or_repair_plan(work, plan)
+            match = resolve_task_target(name, tasks, plan, spec_src, fixes_src)
             if not match:
-                pref = sorted([(n, instr) for n, instr in tasks if name.startswith(n + "_")], key=lambda x: len(x[0]), reverse=True)
-                match = pref[0] if pref else None
-            if not match:
-                raise RuntimeError("Bộ phận '%s' không có task thiết kế riêng (hoặc là linh kiện tiêu chuẩn); các bộ phận sửa được: %s" % (name, ", ".join("@" + t[0] for t in tasks)))
+                pmap = map_part_labels_to_tasks(plan + ("\n\n" + fixes_src if fixes_src else ""), [t[0] for t in tasks], spec_src=spec_src)
+                rev = {}
+                for lb, tn in pmap.items():
+                    rev.setdefault(tn, []).append(lb)
+                avail = ", ".join("@" + t[0] + (" (" + "/".join("@" + lb for lb in rev[t[0]][:2]) + ")" if t[0] in rev else "") for t in tasks)
+                raise RuntimeError("Bộ phận '%s' không có task thiết kế riêng (hoặc là linh kiện tiêu chuẩn); các bộ phận sửa được: %s" % (name, avail))
             target = match[0]
             for tn, instr in tasks:
                 if tn != target and not os.path.isfile(self.path("work/tasks/%s.py" % tn)):
@@ -793,7 +1371,7 @@ class Project:
             edit_instr = match[1] + "\n\nUSER EDIT REQUEST FOR @" + target + ((" (instance selected: %s)" % name) if target != name else "") + ":\n" + change_request.strip()
             if prev_code:
                 edit_instr += ("\n\nPREVIOUS WORKING IMPLEMENTATION OF task_%s:\n```python\n%s\n```\n"
-                               "Modify ONLY task_%s() to satisfy the edit request while preserving all parameter signatures and mating interfaces from plan.py." % (target, prev_code, target))
+                               "Modify `task_%s()` to satisfy the edit request while preserving mating interfaces from plan.py; if `check_%s` rejects the new dimensions requested by the user, redefine `check_%s` consistently in the same block." % (target, prev_code, target, target, target))
             self.log("edit task %s" % target)
             if not self.build_task(work, plan, target, edit_instr):
                 return self.report("edited task %s did not pass, not even written by the advisor" % target)
@@ -803,8 +1381,99 @@ class Project:
         finally:
             work.close()
 
+    def edit_parts(self, raw_tags, change_request):
+        """Scoped advisor plan/interface edit for selected `@part` / `@task` tags, keeping untouched parts cached."""
+        if not os.path.isfile(self.path("plan.py")):
+            raise RuntimeError("no plan yet: cadfabric mech plan")
+        plan = self.read("plan.py"); spec_src = self.read("spec.md", ""); fixes_src = self.read("work/fixes.py", "")
+        work = self.box("work")
+        try:
+            plan, tasks = self._preflight_validate_or_repair_plan(work, plan)
+            pmap = map_part_labels_to_tasks(plan + ("\n\n" + fixes_src if fixes_src else ""), [n for n, _ in tasks], spec_src=spec_src)
+            rev_labels = {}
+            for k, v in pmap.items():
+                rev_labels.setdefault(v, []).append(k)
+            known_low = {k.lower() for k in set(self.part_labels()) | set(pmap)}
+            resolved_items, target_tasks, bad_tags = [], [], []
+            for tag in raw_tags:
+                clean = str(tag or "").strip().lstrip("@")
+                m = resolve_task_target(clean, tasks, plan, spec_src, fixes_src)
+                if m:
+                    resolved_items.append("@%s -> task_%s" % (clean, m[0]))
+                    if m[0] not in target_tasks:
+                        target_tasks.append(m[0])
+                elif clean.lower() in known_low:
+                    resolved_items.append("@%s -> assemble/part layout" % clean)
+                else:
+                    bad_tags.append(clean)
+            if bad_tags:
+                opts = ", ".join("@" + n + (" (" + "/".join("@" + lb for lb in rev_labels[n][:2]) + ")" if n in rev_labels else "") for n, _ in tasks)
+                raise RuntimeError("Bộ phận '%s' không có trong kế hoạch; các bộ phận sửa được: %s" % (", ".join(bad_tags), opts))
+
+            cur_plan = latest((plan + ("\n\n" + fixes_src if fixes_src.strip() else "")).strip()) + "\n"
+            auto_info = self.auto_checker_info()
+            wanted = sorted(set(reqcheck.labels((self.requirements() or ([], []))[0])) | set(auto_info["parts"] if auto_info else []))
+            hw = self.read("hw.py", "")
+            user_prompt = (
+                "SPECIFICATION:\n%s\n" % spec_src
+                + ("\nSOURCE OF MODULE `hw` (already in scope):\n```python\n%s\n```\n" % hw if hw else "")
+                + ("\nSELECTED PARTS TO MODIFY:\n- " + "\n- ".join(resolved_items) + "\n" if resolved_items else "")
+                + "\nUSER EDIT REQUEST:\n%s\n" % change_request.strip()
+                + ("\nREQUIRED PART LABELS in `assemble(P)`: %s\n" % ", ".join(wanted) if wanted else "")
+                + "\nCURRENT `plan.py`:\n```python\n%s\n```\n" % cur_plan
+            )
+            new_plan_raw, new_tasks = self.draft(work, "edit", prompts.PLAN_SCOPED_EDIT_SYSTEM, user_prompt, cur_plan, False, 3, wanted_parts=wanted or None)
+            new_plan = latest(new_plan_raw).strip() + "\n"
+            task_dir = os.path.join(self.work, "tasks")
+            os.makedirs(task_dir, exist_ok=True)
+            task_srcs = {}
+            for fn in os.listdir(task_dir):
+                if fn.endswith(".py"):
+                    task_srcs[fn[:-3]] = self.read("work/tasks/" + fn, "")
+            kept = unchanged_tasks(cur_plan, new_plan, task_srcs) & {t[0] for t in new_tasks}
+            old_asm = _top_defs_ast(cur_plan).get("assemble", (None,))[0]
+            new_asm = _top_defs_ast(new_plan).get("assemble", (None,))[0]
+            if target_tasks and all(t in kept for t in target_tasks) and old_asm == new_asm:
+                kept -= set(target_tasks)
+            self.write("plan.py", new_plan)
+            self.write("plan.md", "# Build plan (scoped edit — auto-approved)\n\nAdvisor cost so far: %.2f USD\nKept unchanged parts: %s\n\n"
+                       % (self.state["usd"], ", ".join(sorted(kept)) or "(none)")
+                       + "".join("## %d. %s\n%s\n\n" % (i + 1, t, s) for i, (t, s) in enumerate(new_tasks))
+                       + self._checks_markdown())
+            for fn in os.listdir(task_dir):
+                if fn.endswith(".py") and fn[:-3] not in kept:
+                    os.remove(os.path.join(task_dir, fn))
+            prev_tasks_state = self.state.get("tasks") or {}
+            self.state["tasks"] = {k: v for k, v in prev_tasks_state.items() if k in kept}
+            self.state.update(assembly=[], approved=None)
+            if os.path.isfile(self.path("work/fixes.py")):
+                os.remove(self.path("work/fixes.py"))
+            self.approve()
+            redesign_rounds = max(0, int(self.opt.get("plan_redesign_rounds", 0) or 0))
+            for name, instruction in new_tasks:
+                if self.state["tasks"].get(name, {}).get("by") and os.path.isfile(self.path("work/tasks/%s.py" % name)):
+                    continue
+                self.log("task %s" % name)
+                ok = self.build_task(work, new_plan, name, instruction)
+                if not ok and redesign_rounds > 0:
+                    for _ in range(redesign_rounds):
+                        new_plan, cur_instr, changed = self._redesign_task_in_plan(work, new_plan, name, instruction)
+                        if changed and self.build_task(work, new_plan, name, cur_instr):
+                            ok = True
+                            break
+                if not ok:
+                    return self.report("edited task %s did not pass, not even written by the advisor" % name)
+            return self._assemble_and_deliver(work, new_plan, new_tasks, fresh=True)
+        except Budget as e:
+            return self.report(str(e))
+        finally:
+            work.close()
+
     def finish(self, work, module):
+        with open(cadlib.__file__, encoding="utf-8") as f:
+            self.write("out/cadlib.py", f.read())
         self.write("out/model.py", module + "\n\n" + prompts.ASSEMBLY)
+        self._put_runtime(work)
         work.put("model.py", module + "\n\n" + prompts.ASSEMBLY); work.put("deliver.py", prompts.DELIVER)
         work.run(["rm", "-rf", "deliver"], 60)
         rc, out = work.run(["python", "deliver.py"], 1800)
@@ -897,6 +1566,9 @@ def animate(project_dir, blender_exe, ffmpeg_exe, box_cls, frames=144, log=print
         log("extracting meta.json from out/model.py...")
         box = box_cls("meta")
         try:
+            for mod in (cadlib, cad_diag):
+                with open(mod.__file__, encoding="utf-8") as f:
+                    box.put(os.path.basename(mod.__file__), f.read())
             with open(model_path, encoding="utf-8") as f:
                 box.put("model.py", f.read())
             box.put("dump_meta.py", "import json, os, runpy\nns = runpy.run_path('model.py', run_name='candidate')\n"

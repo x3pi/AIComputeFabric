@@ -268,6 +268,30 @@ class Settings(unittest.TestCase):
         s, d = self.req("POST", "/api/settings", dict(body, key=""))                                    # empty key keeps the saved one
         self.assertEqual(self.srv.sess.llm.key, "good")
 
+    def test_the_advisor_time_limit_is_saved_and_shown(self):
+        base = {"url": self.fake_url, "model": "qwen-test", "planner": "nothink", "design_mode": "scene", "relay": {"host": "", "workdir": "", "codex": "codex"}}
+        s, d = self.req("POST", "/api/settings", dict(base, advisor_hours=3)); self.assertEqual((s, d["settings"]["advisor_hours"]), (200, 3), d)
+        s, d = self.req("POST", "/api/settings", base); self.assertEqual(d["settings"]["advisor_hours"], 3)                # not sent: kept
+        self.assertEqual(self.req("GET", "/api/config")[1]["settings"]["advisor_hours"], 3)
+
+    def test_the_stop_button_ends_a_running_advisor_program(self):
+        import subprocess, sys, threading, time
+        from cadfabric import proc
+        got = []
+
+        def run():
+            try:
+                proc.run([sys.executable, "-c", "import time; time.sleep(60)"], text=True, timeout=60)
+            except proc.Stopped:
+                got.append("stopped")
+        t = threading.Thread(target=run, daemon=True); t.start()
+        for _ in range(300):
+            if proc._running:
+                break
+            time.sleep(0.01)
+        self.assertEqual(self.req("POST", "/api/stop", {})[0], 200)
+        t.join(10); self.assertEqual(got, ["stopped"])
+
     def test_rejects_values_that_could_reach_a_command_line(self):
         base = {"url": self.fake_url, "model": "m", "planner": "codex-relay"}
         for rel in ({"host": "-oProxyCommand=evil"}, {"host": "u@h", "workdir": 'C:\\w" & calc'}, {"host": "u@h", "workdir": "ok", "codex": "codex; rm -rf /"}):

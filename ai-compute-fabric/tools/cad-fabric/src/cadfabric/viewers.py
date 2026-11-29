@@ -107,6 +107,30 @@ def resolve(cfg):
     return kind, LABELS[kind]
 
 
+_TEXT_EDITORS = ("texteditor", "gedit", "kate", "kwrite", "mousepad", "xed.", "pluma", "leafpad", "featherpad", "notepad", "code", "sublime", "vim", "emacs")
+
+
+def no_cad_program(path):
+    """Linux: why handing this STEP file to the desktop would not show a model ("" when it may). A desktop without CAD software opens it as text."""
+    if not sys.platform.startswith("linux") or os.path.splitext(path)[1].lower() not in (".step", ".stp") or not shutil.which("xdg-mime"):
+        return ""
+
+    from .cq_backend import NOWIN
+
+    def ask(*args):
+        try:
+            r = subprocess.run(["xdg-mime", *args], capture_output=True, text=True, timeout=5, **NOWIN)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return r.stdout.strip() if r.returncode == 0 else None
+    kind = ask("query", "filetype", path)
+    app = ask("query", "default", kind) if kind else None
+    if app is None or (app and not any(x in app.lower() for x in _TEXT_EDITORS)):
+        return ""                                                   # cannot tell, or a program that is not a text editor: let the desktop try
+    return ("Máy này chưa có chương trình CAD cho tệp STEP (%s). Xem ngay trong app ở tab 3D; muốn mở bằng phần mềm ngoài thì cài FreeCAD hoặc đặt lệnh mở trong Cài đặt."
+            % ("sẽ mở thành chữ trong trình soạn văn bản" if app else "không chương trình nào nhận tệp này"))
+
+
 def open_file(path, cfg):
     """Hand `path` to the chosen program. -> {ok, detail, viewer}. Never raises."""
     kind, label = resolve(cfg)
@@ -126,6 +150,8 @@ def open_file(path, cfg):
             _spawn(argv)
         elif os.name == "nt":
             os.startfile(path)                                                    # noqa: S606 - the file is one we just wrote
+        elif no_cad_program(path):
+            return {"ok": False, "viewer": label, "detail": no_cad_program(path)}
         else:
             _spawn(["open" if sys.platform == "darwin" else "xdg-open", path])
     except FileNotFoundError:
@@ -169,6 +195,9 @@ def open_default(path):
     """Open a file with the program the OS associates with it. Only types in SAFE_OPEN. -> {ok, detail}."""
     if os.path.splitext(path)[1].lower() not in SAFE_OPEN:
         return {"ok": False, "detail": "this type of file is not opened from here (use Show in folder)"}
+    why = no_cad_program(path)
+    if why:
+        return {"ok": False, "detail": why}
     try:
         if os.name == "nt":
             os.startfile(path)                                                    # noqa: S606 - extension checked above

@@ -79,8 +79,14 @@ def problem(r):
         given = [r[k] for k in AXES if r.get(k) is not None]
         if not given or not all(_vec(g, 2, True) and any(x is not None for x in g) for g in given):
             return "cần ít nhất một trục dạng [min, max]"
+        if any(g[0] is not None and g[1] is not None and g[1] <= g[0] for g in given):
+            return "extent [min, max] cần max > min (không dùng extent cho toạ độ tâm một điểm)"
     if kind in ("mass", "distance") and r.get("max") is None and not r.get("min"):
         return "cần max, hoặc min lớn hơn 0 (min 0 thì lúc nào cũng đạt)"
+    if kind == "distance" and (r.get("min") or 0) > 0:
+        txt = str(r.get("text") or "")
+        if re.search(r"\b(?:exclud\w*|except\b|outside\s+the)\b|ngoại\s+trừ|không\s+tính|trừ\s+(?:vị\s+trí|phần|chỗ|cổng|khớp)", txt, re.I):
+            return "distance đo toàn bộ hai khối (kể cả chỗ gắn kết = 0 mm), không loại trừ riêng cổng/khớp nối được — đặt check: null"
     return ""
 
 

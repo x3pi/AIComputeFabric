@@ -48,7 +48,7 @@ Trong **Cài đặt → + Thêm model** có hai loại, đều chỉ nhận văn
 
 Với cố vấn API, ô Model chọn model của dịch vụ đó. Đã đo thật với Claude CLI: `haiku` 3,6 s, `sonnet` 2,6 s, `opus` (effort low) 3,8 s, model sai cho lỗi đọc được.
 
-Mỗi cố vấn có nút **Kiểm tra** (hỏi một câu vô hại và báo kết quả + số giây), cờ "gửi ra ngoài" (hỏi xác nhận mỗi lần dùng) và nút Sửa/Xoá. Xoá một cố vấn cũng xoá file khoá của nó. Nếu cố vấn lỗi giữa chừng, ứng dụng rơi về `nothink` (chạy ở máy chủ của bạn) và **ghi rõ điều đó** trong thẻ kế hoạch. Từ dòng lệnh: `cadfabric configure --advisor-cli claude`, `cadfabric run --planner claude-cli "..."`; cài hàng loạt: `install.ps1 -AdvisorCli claude -Planner claude-cli`.
+Mỗi cố vấn có nút **Kiểm tra** (hỏi một câu vô hại và báo kết quả + số giây), cờ "gửi ra ngoài" (hỏi xác nhận trước khi gửi, tắt được trong Cài đặt) và nút Sửa/Xoá. Xoá một cố vấn cũng xoá file khoá của nó. Nếu cố vấn lỗi giữa chừng, ứng dụng rơi về `nothink` (chạy ở máy chủ của bạn) và **ghi rõ điều đó** trong thẻ kế hoạch. Từ dòng lệnh: `cadfabric configure --advisor-cli claude`, `cadfabric run --planner claude-cli "..."`; cài hàng loạt: `install.ps1 -AdvisorCli claude -Planner claude-cli`.
 
 Cố vấn được chọn ngay trên ô nhập từng lần gửi. Ứng dụng chỉ lắng nghe `127.0.0.1`, mỗi lần chạy có token riêng; chỉ máy chạy ứng dụng mới sửa được cài đặt.
 
@@ -265,6 +265,32 @@ Mỗi cuộc trò chuyện tự lưu vào `<data dir>/history/<id>.json` (0600, 
 **0.9.20 - nút animation luôn hiển thị trên thanh trên, khung bao chọn 3D `Box3Helper` + HUD trong viewport & chống kẹt kích thước cũ.** (1) Giới hạn chiều cao tối đa `#preview.is3d` theo viewport (`calc(100dvh - 300px)`) và tự kẹp giá trị `localStorage` (`cf_side_w`, `cf_prev_h`) khi tải trang để thanh điều khiển chuyển động `#panim` và `#psel_card` không bị đẩy khuất khỏi màn hình, kèm nút `#pplay_top` (`▶ Chuyển động`) ngay trên `.pbar` và nút `#pback3d` (`🧊 Bật 3D`) quay lại 3D tức thì. (2) `viewer3d.js` bọc `PMREMGenerator` trong `try/catch` an toàn, dựng khung bao `THREE.Box3Helper` quanh chi tiết đang chọn/rê, tăng tương phản sáng cho chi tiết tối màu, gắn thanh HUD `.v3-sel` ngay góc khung 3D (`🎯`, `✏ Sửa`, `✕`), nới ngưỡng dung sai bấm chuột (`9px`/`14px`) và thêm fallback `click` cho tương tác tổng hợp/AT.
 
 **0.9.21 - kiến trúc in 3D 3 lớp cho Bambu Lab A1 (AMS Lite 4 màu) & tổng quát đa máy in.** (1) **Nền CSG kín khối** trong `bxlib.py` & `scene_export.py`: thêm phép `"shell"` (vỏ rỗng định hướng mở `"open": "+z"|"-z"|...`) và `"mode": "cut"|"add"` dùng Boolean `EXACT` (kèm B-Rep CadQuery cho `.step`) để cắt lỗ vít, rãnh cổng và đúc thành kín 2-manifold. (2) **Lớp 1 — Skill chuẩn mở `printable-design-blender`** (`builtin_skills/` + `skills.ensure_builtin`) chứa bảng ngưỡng FDM/SLA/SLS, quy tắc AMS Lite tối đa 4 màu tách chi tiết không lãng phí purge, khe hở lắp ghép / bản lề in liền (`>= 0.30 mm`), và hướng đặt in `print_up`. (3) **Lớp 2 — Cổng kiểm in được `printability.py`**: tổng quát theo `print` profile (`bambu_a1` mặc định `256×256×256 mm`, `bambu_a1_mini`, `fdm_04`, `fdm_06`, `sla`, `sls`), kiểm lưới kín/normals đảo chiều (`non_manifold`, `inverted_normals`), độ dày thành bằng bắn tia đối diện (`wall_too_thin`, bỏ qua mặt vát 45°), chi tiết quá nhỏ (`feature_too_small`), vừa bàn in (`exceeds_build_volume`), cấm đè khối kể cả trong `allowed_contacts` (`print_overlap`) và khe hở khớp động (`clearance_too_tight`), kèm chặn giới hạn màu AMS ở `validate_plan`. (4) **Lớp 3 — Xuất bàn in `.3mf` đa màu & giao diện**: `export_3mf` tự xoay mỗi chi tiết theo `print_up` (mặt phẳng đặt xuống `Z=0`), xếp 2D lên bàn in 256×256 mm và gắn `basematerials` + `Metadata/model_settings.config` cho **Bambu Studio / OrcaSlicer** qua `/api/scene.3mf` (`🖨 Tải .3mf`), cùng bộ chọn `#print_mode` tự nhận diện ngữ cảnh in 3D hoặc ép profile cụ thể.
+
+**0.15.3 - khung xem 3D 60fps (Web Worker, BVH, chia lưới OCCT song song & nén gzip).**
+- Tách xử lý lưới STEP/STL, cạnh sắc 48-bit (`buildCreaseEdges`) và cây BVH (`buildMeshBvh`) sang Web Worker `static/mesh_worker.js` truyền `Transferable` zero-copy.
+- Loại bỏ quét đỉnh hộp bao mỗi khung hình khi xoay (`localBox`/`worldVersion` $O(1)$), tiết lưu raycast hover ~30Hz theo `requestAnimationFrame` + dừng raycast khi camera đang trôi quán tính, dùng chung vật liệu nền và dời tooltip qua `transform: translate3d(...)`.
+- Debounce chụp ảnh thu nhỏ thanh bên (`snapshotDataUrl(380)`), thêm `contain: layout style paint`, chuyển `stepmesh.py` sang `BRepMesh_IncrementalMesh(..., True)` song song và bật nén `gzip` trên phản hồi JSON/JS/SVG $\ge 4$ KB.
+
+**0.15.0–0.15.2 - độ tin cậy CAD Cơ khí tổng quát, sửa trực tiếp theo nhãn `@Pxx` & tự phục hồi cố vấn.**
+- Thêm thư viện dựng hình an toàn `cadlib.py` và bộ kiểm định tĩnh/chạy thử `cad_diag.py` trước khi dựng thật; tự phục hồi khi gặp lỗi `502`, cạn token suy nghĩ (`thinking`), hoặc bước kiểm chưa đạt (`self_repair_rounds`, `plan_redesign_rounds`, `rescue-assembly`).
+- Ánh xạ nhãn lắp ghép (`@P04` → `@task`) từ AST/spec và hỗ trợ sửa phối hợp nhiều chi tiết (`edit_parts`) giữ nguyên các chi tiết không liên quan; nút áp dụng chỉnh sửa trực tiếp lên mô hình 3D đang mở.
+
+**0.13.0–0.14.2 - nghiên cứu tiêu chuẩn tự động, kiểm bền sandbox `englib.py` & quản lý nhánh mô hình.**
+- Bổ sung thư viện kiểm bền/động học `englib.py`, quy trình dọn cây tiến trình sandbox (`proc.py`), cùng tính năng tạo nhánh thiết kế độc lập (`+ Mới`, `📌 Chốt & Bản mới`) và hỗ trợ nhiều phiên bản trong cùng dự án.
+
+**0.12.12 - tài liệu dài, ảnh khi thiết kế CAD, xác nhận gửi ngoài.**
+- Claude, Codex, Antigravity nhận tới 300.000 ký tự mỗi tệp và 450.000 ký tự tổng (trước: 60.000 và 90.000); Qwen nhận tới 150.000. Khi thiết kế, phần không vừa được Qwen nội bộ đọc từng đoạn và ghi tóm tắt (thử với khoảng 66.000 ký tự: vài phút).
+- Khung chat ghi mỗi tệp được gửi bao nhiêu, cho ai.
+- Ảnh đính kèm được đưa vào bước lập đặc tả và thiết kế CAD (Qwen, Claude, Antigravity); cố vấn không xem được ảnh thì báo lỗi.
+- Cài đặt **Hỏi xác nhận trước khi gửi … cho dịch vụ bên ngoài** (mặc định bật): bỏ chọn thì gửi ngay.
+
+**0.12.11 - video.** Video trong app phát được hết và lặp lại: máy chủ trả đúng đoạn tệp mà trình phát xin (HTTP Range), và app tự nạp lại video để lặp (chế độ lặp của trình phát đứng giữa chừng trên Linux).
+
+**0.12.10 - tệp STEP lớn.** Xem 3D tệp STEP tới 200 MB (mô hình nặng được vẽ thô hơn); nét 2D chỉ cho tệp tới 20 MB. Nút **Tải STEP** của tệp trong dự án đã tải được; nút **Mở trong CAD** mở đúng tệp đang xem và báo rõ khi máy Linux chưa có chương trình CAD (thay vì mở thành chữ).
+
+**0.12.9 - Dừng, giới hạn cố vấn, tiếp tục.** Nút **Dừng** ngắt ngay chương trình cố vấn đang chạy (Claude, Codex, Antigravity); cố vấn gọi qua API thì vẫn chờ trả lời. Một lần gọi cố vấn ở chế độ Cơ khí được chạy tối đa 2 giờ (đổi trong Cài đặt: 1–4 giờ), sau 45 phút app nhắc. Bị gián đoạn thì gõ `tiếp tục`: đang lập kế hoạch thì làm tiếp từ các bước đã lưu, đã có kế hoạch thì dựng tiếp. Khi đã có chi tiết dựng xong, tin nhắn khác không còn tự lập lại kế hoạch (gõ `lập lại kế hoạch` nếu muốn).
+
+**0.12.8 - hết giờ thì nói rõ.** Một bước trong sandbox bị ngắt vì quá giờ (hoặc hết bộ nhớ) giờ ghi lý do ở dòng cuối kết quả, để model sửa theo hướng làm hình học nhẹ hơn thay vì gửi lại mã cũ.
 
 **0.12.7 - kéo tệp từ tab Tệp vào khung chat.** Kéo một dòng tệp ở khung phải thả vào khung chat để đính kèm (văn bản, PDF, Word, STEP); ảnh được đính kèm như ảnh; `.zip` chứa skill được nạp.
 

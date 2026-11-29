@@ -9,6 +9,7 @@ import json, os, sys
 DEFAULTS = {"url": "http://127.0.0.1:18080/v1/chat/completions", "model": "", "key_file": None, "planner": "nothink", "worker": "qwen",
             "design_mode": "mech", "planner_model": "", "planner_effort": "", "followup_effort": "auto",
             "worker_model": "", "worker_effort": "", "mech_budget_usd": 10.0, "mech_auto_run": True,
+            "mech_auto_eng": False, "mech_web_search": False, "advisor_hours": 2, "ask_external": True,
             "relay": {"host": "", "workdir": "", "codex": "codex"}, "codex_bin": None, "data_dir": None, "advisors": [], "viewer": {"kind": "auto", "command": ""}, "workspace": "", "recent": [], "lessons_auto": True}
 PLANNERS = ("off", "nothink", "think", "codex", "codex-relay")
 
@@ -52,6 +53,14 @@ def load():
     if cfg["worker"] not in advisors.worker_names(cfg):
         raise SystemExit("config: worker must be one of %s (got %r)" % (", ".join(advisors.worker_names(cfg)), cfg["worker"]))
     return cfg
+
+
+def advisor_seconds(cfg):
+    """How long one call of the CAD-mode advisor may take (setting `advisor_hours`, 1 to 4)."""
+    try:
+        return int(max(1.0, min(4.0, float(cfg.get("advisor_hours") or DEFAULTS["advisor_hours"]))) * 3600)
+    except (TypeError, ValueError):
+        return DEFAULTS["advisor_hours"] * 3600
 
 
 def read_key(cfg):
@@ -150,6 +159,14 @@ def validate_settings(s):
         return None, "invalid mech_budget_usd"
     out["mech_budget_usd"] = max(0.5, min(200.0, round(mb, 2)))
     out["mech_auto_run"] = bool(s.get("mech_auto_run", True))
+    out["mech_auto_eng"] = bool(s.get("mech_auto_eng", False))
+    out["mech_web_search"] = bool(s.get("mech_web_search", False))
+    out["ask_external"] = s.get("ask_external", True) is not False
+    try:
+        ah = float(s.get("advisor_hours") if s.get("advisor_hours") not in (None, "") else DEFAULTS["advisor_hours"])
+        out["advisor_hours"] = max(1, min(4, int(round(ah))))
+    except (TypeError, ValueError, OverflowError):
+        return None, "invalid advisor_hours"
     rel = s.get("relay") or {}
     host, workdir, codex = str(rel.get("host", "")).strip(), str(rel.get("workdir", "")).strip(), str(rel.get("codex", "") or "codex").strip()
     if host and (not _HOST.match(host) or host.startswith("-")):

@@ -18,7 +18,8 @@ PDF_EXT = {".pdf"}
 ZIP_EXT = {".zip"}
 MAX_IMAGE = 8_000_000
 MAX_VIDEO = 40_000_000
-MAX_STEP = 20_000_000
+MAX_STEP = 200_000_000                      # 3D view; measured: a 201 MB assembly converts in about 30 s with 1.6 GB of memory
+MAX_STEP_DRAWING = 20_000_000              # the 2D line drawing is far bigger than the file it comes from (45 MB of STEP gave 55 MB of SVG)
 MAX_STL = 60_000_000
 MAX_3MF = 60_000_000
 MAX_GLB = 40_000_000
@@ -77,6 +78,9 @@ def resolve(root, rel):
     return full, ""
 
 
+DOWNLOAD_KINDS = ("step", "stl", "3mf", "glb", "blend")          # model files the page may hand to the browser as a download
+
+
 def kind_of(name):
     """How the file can be viewed: 'step' (drawn), 'stl', '3mf', 'glb', 'blend', 'pdf', 'zip', 'image', 'video', 'text', or None."""
     e = os.path.splitext(name)[1].lower()
@@ -96,8 +100,9 @@ def binary_file(root, rel, kind):
         return None, None, "no such %s file: %s" % (kind, rel)
     try:
         cap = {"video": MAX_VIDEO, "image": MAX_IMAGE, "pdf": MAX_PDF, "zip": MAX_ZIP, "stl": MAX_STL, "3mf": MAX_3MF, "glb": MAX_GLB, "blend": MAX_BLEND}.get(kind, MAX_STEP)
-        if os.path.getsize(full) > cap:
-            return None, None, "file is too large to preview"
+        size = os.path.getsize(full)
+        if size > cap:
+            return None, None, "tệp quá lớn để xem trước (%.1f MB, tối đa %.0f MB)" % (size / 1e6, cap / 1e6)
     except OSError as ex:
         return None, None, str(ex)[:120]
     mime = (VIDEO_EXT.get(e) if kind == "video" else IMAGE_EXT.get(e) if kind == "image"
@@ -155,31 +160,43 @@ def read_text(root, rel, limit=MAX_READ):
     return text + ("\n[... cut at %d bytes ...]" % limit if cut else ""), ""
 
 
-def attachments(root, rels, query=""):
+def _note_use(report, name, text, sent, rest=None):
+    """For the caller that tells the person what was sent: `rest` is the part that did not fit (empty when pieces were picked by relevance)."""
+    if report is not None:
+        report.append({"name": name, "chars": len(text), "sent": sent, "rest": text[sent:] if rest is None else rest})
+
+
+def attachments(root, rels, query="", per_file=MAX_READ, total=MAX_ATTACH_TOTAL, report=None):
     """Turn selected files (text, PDF, Word .docx) into one text block for the prompt. -> (block, files used, error)."""
-    out, used, left = [], [], MAX_ATTACH_TOTAL
+    out, used, left = [], [], total
     for rel in rels or []:
         ext = os.path.splitext(str(rel))[1].lower()
+        name = str(rel).replace("\\", "/")
+        cap = min(per_file, max(left, 0))
         if ext in (".pdf", ".docx"):
             from . import docqa
             text, info, note = docqa.extract(root, rel)
             if text is None:
                 return "", [], "%s: %s" % (rel, note or "cannot read document")
-            cap = min(MAX_READ, max(left, 0))
-            if len(text) > cap:
-                text = docqa.fit_document(text, query, cap) if query else (text[:cap] + "\n[... cut at %d chars ...]" % cap)
             meta = ", ".join(x for x in (info, note) if x)
-            hdr = str(rel).replace("\\", "/") + ((" [" + meta + "]") if meta else "")
-            out.append("----- FILE: %s -----\n%s" % (hdr, text))
+            hdr = name + ((" [" + meta + "]") if meta else "")
         else:
-            text, err = read_text(root, rel, limit=min(MAX_READ, left))
+            text, err = read_text(root, rel, limit=1_200_000)
             if err:
                 return "", [], "%s: %s" % (rel, err)
-            out.append("----- FILE: %s -----\n%s" % (str(rel).replace("\\", "/"), text))
-        used.append(str(rel).replace("\\", "/"))
-        left -= len(text)
-        if left <= 0:
-            break
+            hdr = name
+        take, rest = text, None
+        if len(text) > cap:
+            if query and ext in (".pdf", ".docx") and cap:
+                take, rest = docqa.fit_document(text, query, cap), ""
+            else:
+                take = text[:cap] + "\n[... cut here: only the first %d characters of this file are included ...]" % cap
+        _note_use(report, name, text, min(len(text), len(take) if rest == "" else cap), rest)
+        if not cap:
+            continue
+        out.append("----- FILE: %s -----\n%s" % (hdr, take))
+        used.append(name)
+        left -= min(len(take), cap)
     return ("\n\n".join(out) if out else ""), used, ""
 
 
@@ -215,11 +232,11 @@ def search(root, needle, rel="", max_hits=30):
     return hits, ""
 
 
-def uploads(items, query=""):
+def uploads(items, query="", per_file=MAX_READ, total=MAX_ATTACH_TOTAL, report=None):
     """Files dropped into the chat (name + text, no path on disk). -> (block, names, error). Same limits as attachments."""
     if not isinstance(items, list) or len(items) > 8:
         return "", [], "at most 8 dropped files"
-    out, names, left = [], [], MAX_ATTACH_TOTAL
+    out, names, left = [], [], total
     for it in items:
         name = os.path.basename(str((it or {}).get("name", "")).replace("\\", "/")) if isinstance(it, dict) else ""
         text = it.get("text") if isinstance(it, dict) else None
@@ -231,14 +248,16 @@ def uploads(items, query=""):
             return "", [], "%s: that file is protected" % name
         if "\x00" in text[:4096]:
             return "", [], "%s: this file is binary" % name
-        limit = min(MAX_READ, max(left, 0))
+        limit = min(per_file, max(left, 0))
+        whole, rest = text, None
         if len(text) > limit:
-            if query and os.path.splitext(name)[1].lower() in DROP_DOC_EXT:
+            if query and limit and os.path.splitext(name)[1].lower() in DROP_DOC_EXT:
                 from . import docqa
-                text = docqa.fit_document(text, query, limit)
+                text, rest = docqa.fit_document(text, query, limit), ""
             else:
                 text = text[:limit] + "\n[... cut here: only the first %d characters of this file are included ...]" % limit
-        out.append("----- FILE (dropped): %s -----\n%s" % (name, text)); names.append(name); left -= len(text)
+        _note_use(report, name, whole, min(len(whole), len(text) if rest == "" else limit), rest)
+        out.append("----- FILE (dropped): %s -----\n%s" % (name, text)); names.append(name); left -= min(len(text), limit)
     return "\n\n".join(out), names, ""
 
 

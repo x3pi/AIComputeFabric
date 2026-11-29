@@ -367,10 +367,10 @@ class Pictures(unittest.TestCase):
         seen = {}
         class R: returncode = 0; stderr = ""; stdout = json.dumps({"type": "system"}) + "\n" + json.dumps({"type": "result", "result": "Red", "usage": {"input_tokens": 2, "output_tokens": 1}, "total_cost_usd": 0.01}) + "\n"
         def fake(argv, **kw): seen["argv"], seen["input"] = argv, kw.get("input"); return R()
-        old = advisors.subprocess.run; advisors.subprocess.run = fake
+        old = advisors.proc.run; advisors.proc.run = fake
         try:
             t, err, u = advisors.ask_metered({"type": "cli", "preset": "claude"}, "colour?", {}, 30, "sys", images=[{"mime": "image/png", "data": self.PNG}])
-        finally: advisors.subprocess.run = old
+        finally: advisors.proc.run = old
         self.assertEqual((t, err, u["usd"]), ("Red", "", 0.01))
         self.assertIn("stream-json", seen["argv"]); msg = json.loads(seen["input"]); blocks = msg["message"]["content"]
         self.assertEqual([b["type"] for b in blocks], ["image", "text"]); self.assertEqual(blocks[0]["source"]["data"], self.PNG)
@@ -380,12 +380,12 @@ class Pictures(unittest.TestCase):
         seen = {}
         class R: returncode = 0; stderr = ""; stdout = json.dumps({"result": "Red", "usage": {}, "total_cost_usd": 0})
         def fake(argv, **kw): seen["argv"], seen["input"] = list(argv), kw.get("input"); return R()
-        old, env = advisors.subprocess.run, os.environ.get("CADFABRIC_IMAGES_AS_FILES")
-        advisors.subprocess.run = fake; os.environ["CADFABRIC_IMAGES_AS_FILES"] = "1"
+        old, env = advisors.proc.run, os.environ.get("CADFABRIC_IMAGES_AS_FILES")
+        advisors.proc.run = fake; os.environ["CADFABRIC_IMAGES_AS_FILES"] = "1"
         try:
             t, err, u = advisors.ask_metered({"type": "cli", "preset": "claude"}, "colour?", {}, 30, "sys", images=[{"mime": "image/png", "data": self.PNG}])
         finally:
-            advisors.subprocess.run = old
+            advisors.proc.run = old
             if env is None: os.environ.pop("CADFABRIC_IMAGES_AS_FILES")
         self.assertEqual(t, "Red"); self.assertIn("Read", seen["argv"]); self.assertNotIn("stream-json", seen["argv"]); self.assertIn("picture-1.png", seen["input"])
 

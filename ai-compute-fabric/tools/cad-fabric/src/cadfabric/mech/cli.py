@@ -8,11 +8,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="cadfabric mech", description=__doc__)
-    ap.add_argument("action", choices=("setup", "plan", "requirements", "approve", "run", "edit", "status", "view", "animate"))
+    ap.add_argument("action", choices=("setup", "plan", "requirements", "approve", "run", "edit", "revise", "status", "view", "animate"))
     ap.add_argument("--project", default=".", help="folder with spec.md (and optionally hw.py, check.py)")
-    ap.add_argument("--request", help="plan: describe the machine when the folder has no spec.md")
+    ap.add_argument("--request", help="plan/revise: describe the machine or requested design revision")
     ap.add_argument("--task", help="edit: task/part name to rebuild (without task_ prefix)")
-    ap.add_argument("--change", help="edit: requested modification for --task (or pass via --request)")
+    ap.add_argument("--change", help="edit/revise: requested modification")
     ap.add_argument("--advisor", help="advisor id from the settings (default: the configured planner)")
     ap.add_argument("--advisor-model"); ap.add_argument("--advisor-effort")
     ap.add_argument("--followup-effort", help="effort override for follow-up stages: auto, low, medium, high (default from settings)")
@@ -20,6 +20,10 @@ def main(argv=None):
     ap.add_argument("--fix-rounds", type=int)
     ap.add_argument("--no-requirements", action="store_true", help="plan: do not ask the advisor for the list of checks (requirements.json)")
     ap.add_argument("--no-auto-check", action="store_true", help="plan: do not generate product-specific sandbox checks (check_auto.py)")
+    ap.add_argument("--auto-eng", action="store_true", help="plan/revise: run autonomous engineering research & Python calculation verification before spec/plan (default on)")
+    ap.add_argument("--no-auto-eng", action="store_true", help="plan/revise: skip autonomous engineering research & calculation verification")
+    ap.add_argument("--web", action="store_true", help="auto-eng: allow public internet search for patents, standards, and catalogs (default on)")
+    ap.add_argument("--no-web", action="store_true", help="auto-eng: disable public internet search")
     ap.add_argument("--frames", type=int, default=144, help="animate: number of frames at 24 fps (default 144 = 6s)")
     ap.add_argument("--no-browser", action="store_true", help="view: print the URL without opening a window/browser")
     ap.add_argument("--browser", action="store_true", help="view: open in the web browser instead of the desktop window")
@@ -53,13 +57,21 @@ def main(argv=None):
     budget_usd = a.budget_usd if a.budget_usd is not None else cfg.get("mech_budget_usd", 10.0)
     p = engine.Project(a.project,
                        worker=lambda s, u: models.worker(cfg, s, u, model=w_model, effort=w_effort),
-                       strong=lambda s, u, st=None: models.strong(cfg, advisor, s, u, model=adv_model, effort=adv_effort, stage=st, followup_effort=fu_effort),
+                       strong=lambda s, u, st=None, web=False: models.strong(cfg, advisor, s, u, model=adv_model, effort=adv_effort, stage=st, followup_effort=fu_effort, web=web),
                        box=sandbox.Box, log=lambda m: print(m, flush=True), budget_usd=budget_usd, fix_rounds=a.fix_rounds,
-                       requirements=not a.no_requirements, auto_check=(not a.no_requirements and not a.no_auto_check))
+                       requirements=not a.no_requirements, auto_check=(not a.no_requirements and not a.no_auto_check),
+                       auto_eng=(not a.no_auto_eng), web_search=(not a.no_web))
     try:
         if a.action == "plan":
             tasks = p.plan(a.request)
             print("\nplan with %d tasks: %s\n\n%s\nread %s, then: cadfabric mech approve --project %s" % (len(tasks), ", ".join(t[0] for t in tasks), p._checks_markdown(), p.path("plan.md"), p.dir))
+        elif a.action == "revise":
+            req = a.change or a.request
+            if not req:
+                print("error: revise requires --request or --change", file=sys.stderr); return 2
+            res = p.revise(req)
+            print("\nrevised %d tasks (kept %d unchanged: %s; rebuild %d: %s), cost %.2f USD\nread %s, then: cadfabric mech approve --project %s && cadfabric mech run --project %s"
+                  % (len(res["tasks"]), len(res["kept"]), ", ".join(res["kept"]) or "-", len(res["rebuilt"]), ", ".join(res["rebuilt"]) or "-", p.state["usd"], p.path("plan.md"), p.dir, p.dir))
         elif a.action == "requirements":                                     # show the list; make it when the project has none
             if p.requirements() is None and p.make_requirements() is None:
                 print("error: the advisor gave no usable list", file=sys.stderr); return 2

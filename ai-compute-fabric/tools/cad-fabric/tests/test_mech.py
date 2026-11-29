@@ -233,13 +233,13 @@ class MechPipeline(unittest.TestCase):
             stderr = ""
             stdout = "\n".join(lines) + "\n"
         seen_argv = []
-        old_run, old_which = advisors.subprocess.run, advisors.shutil.which
+        old_run, old_which = advisors.proc.run, advisors.shutil.which
         advisors.shutil.which = lambda n: "/bin/claude" if n == "claude" else old_which(n)
-        advisors.subprocess.run = lambda argv, **kw: (seen_argv.append(argv), R())[1]
+        advisors.proc.run = lambda argv, **kw: (seen_argv.append(argv), R())[1]
         try:
             text, err, usage = advisors.ask_metered({"type": "cli", "preset": "claude", "stream": True}, "hi", {})
         finally:
-            advisors.subprocess.run, advisors.shutil.which = old_run, old_which
+            advisors.proc.run, advisors.shutil.which = old_run, old_which
         self.assertEqual(err, "")
         self.assertEqual(text, "```python\nX = 1\nTASKS = []")
         self.assertNotIn("SECRET_THINKING", text)
@@ -558,6 +558,35 @@ class MechPipeline(unittest.TestCase):
 
 
 
+class SandboxStops(unittest.TestCase):
+    def run_step(self, rc, took, limit=600, out="partial output\n"):
+        from unittest import mock
+        from cadfabric.mech import sandbox
+        box = object.__new__(sandbox.Box); box.name = "x"
+        clock = iter([100.0, 100.0 + took])
+        with mock.patch.object(sandbox.Box, "_sh", staticmethod(lambda argv, data=None, timeout=600: (rc, out, b""))), \
+             mock.patch.object(sandbox.time, "monotonic", lambda: next(clock)):
+            return box.run(["python", "run_task.py", "arm"], limit)
+
+    def test_a_step_stopped_by_the_clock_says_so_on_its_last_line(self):
+        for rc in (124, 137):
+            code, out = self.run_step(rc, 601.0)
+            self.assertEqual(code, rc)
+            self.assertTrue(out.startswith("partial output\n"))
+            last = out.strip().splitlines()[-1]
+            self.assertIn("TIME LIMIT 600 s", last); self.assertIn("Make it cheaper", last); self.assertLessEqual(len(last), 300)
+        self.assertIn("TIME LIMIT 60 s", self.run_step(124, 90.0, 60, out="")[1])
+        self.assertTrue(self.run_step(124, 601.0, out="cut off mid-li")[1].splitlines()[-1].startswith("QUÁ GIỜ"))
+
+    def test_a_step_killed_early_is_reported_as_memory_not_time(self):
+        code, out = self.run_step(137, 12.0)
+        self.assertIn("out of memory", out); self.assertNotIn("TIME LIMIT", out)
+
+    def test_ordinary_results_are_left_alone(self):
+        for rc, took in ((0, 3.0), (1, 700.0), (124, 2.0)):          # 124 early: the program itself returned it
+            self.assertEqual(self.run_step(rc, took)[1], "partial output\n")
+
+
 class CadIsTheDefault(unittest.TestCase):
     def test_a_new_install_starts_in_cad_mode_and_a_saved_choice_is_kept(self):
         from cadfabric import cli, config
@@ -677,6 +706,187 @@ class AutoBuild(unittest.TestCase):
         html = open(self.web.PAGE, encoding="utf-8").read()
         for word in ('id="s_mauto"', "mech_auto_run:$(", "s.mech_auto_run!==false", "ev.auto"):
             self.assertIn(word, html)
+
+
+class Resume(unittest.TestCase):
+    """An interrupted project is taken up again by typing "tiếp tục", and nothing that is built is thrown away by accident."""
+    def setUp(self):
+        from cadfabric import config as cfg_mod, web
+        self.cfg_mod, self.web = cfg_mod, web
+        self.dir = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, self.dir, True)
+        self.asked = []
+
+    def session(self, worker=(), strong=(), budget=None):
+        worker, strong = list(worker), list(strong)
+        sess = self.web.Session(None, dict(self.cfg_mod.DEFAULTS, workspace=self.dir, design_mode="mech", data_dir=os.path.join(self.dir, "data")), local=True)
+        self.addCleanup(sess.close)
+
+        def make(who, queue):
+            def f(system, user, *a):
+                self.asked.append((who, user))
+                if not queue:
+                    raise RuntimeError("no more %s answers in this test" % who)
+                x = queue.pop(0)
+                if isinstance(x, Exception):
+                    raise x
+                return x, {"usd": 0, "output": 1}
+            return f
+        sess._mech_project = lambda ws, *a, **kw: engine.Project(ws, make("worker", worker), make("strong", strong), FakeBox, log=lambda m: None,
+                                                                 on_event=lambda kind, **kw: sess.emit(kind, **kw))
+        sess._mech_skills = lambda *a, **kw: None
+        return sess
+
+    def path(self, *p):
+        return os.path.join(self.dir, *p)
+
+    def finals(self, sess):
+        return [e["text"] for e in sess.events if e.get("kind") == "final"]
+
+    def interrupted_build(self):
+        """spec -> plan -> the first part built, then the run is cut."""
+        open(self.path("spec.md"), "w").write("a plate and a pin")
+        sess = self.session(worker=[GOOD % "plate", RuntimeError("stopped by user")], strong=STEPS)
+        with self.assertRaises(RuntimeError):
+            sess._mech_turn("thiết kế tấm và chốt", "qwen")
+        self.assertTrue(os.path.isfile(self.path("plan.py")) and os.path.isfile(self.path("work/tasks/plate.py")))
+        self.asked.clear()
+
+    def test_continue_builds_only_what_is_left_and_asks_no_new_plan(self):
+        self.interrupted_build()
+        for word in ("tiếp tục", "Tiếp tục nhé.", "dựng."):
+            FakeBox.grades = [3]
+            sess = self.session(worker=[GOOD % "pin"])
+            sess._mech_turn(word, "qwen")
+            self.assertEqual([w for w, _ in self.asked if w == "strong"], [], word)
+            self.assertTrue(os.path.isfile(self.path("work/tasks/pin.py")), word)
+            self.assertEqual([e["kind"] for e in sess.events if e["kind"] in ("mech_plan", "mech_result")], ["mech_result"], word)
+        self.assertEqual(len([1 for w, _ in self.asked if w == "worker"]), 1)          # only the first of these had a part left to build
+
+    def test_another_message_leaves_the_built_parts_alone_and_says_what_to_type(self):
+        self.interrupted_build()
+        sess = self.session()
+        sess._mech_turn("làm cái tấm dày hơn", "qwen")
+        self.assertEqual(self.asked, [])
+        self.assertTrue(os.path.isfile(self.path("work/tasks/plate.py")))
+        text = self.finals(sess)[-1]
+        for needed in ("chưa được thực hiện", "1 chi tiết đã dựng", "`tiếp tục`", "`lập lại kế hoạch`"):
+            self.assertIn(needed, text)
+
+    def test_a_new_plan_is_made_when_asked_for_by_name_and_waits_for_a_click(self):
+        self.interrupted_build()
+        os.remove(self.path("work", [f for f in os.listdir(self.path("work")) if f.startswith("design-")][0]))
+        sess = self.session(strong=STEPS)
+        sess._mech_turn("Lập lại kế hoạch", "qwen")
+        self.assertTrue(self.asked and all(w == "strong" for w, _ in self.asked))
+        self.assertFalse(os.path.isfile(self.path("work/tasks/plate.py")))
+        self.assertNotIn("chưa được đưa vào", self.finals(sess)[-1]); self.assertIn("Duyệt", self.finals(sess)[-1])
+
+    def test_interrupted_while_writing_the_specification(self):
+        sess = self.session(strong=[RuntimeError("stopped by user")])
+        with self.assertRaises(RuntimeError):
+            sess._mech_turn("thiết kế giá đỡ rộng 80", "qwen")
+        self.assertFalse(os.path.isfile(self.path("spec.md")))
+        self.asked.clear()
+        sess = self.session(strong=["the spec"] + STEPS, worker=[GOOD % "plate", GOOD % "pin"])
+        FakeBox.grades = [3]
+        sess._mech_turn("tiếp tục", "qwen")
+        self.assertIn("giá đỡ rộng 80", self.asked[0][1]); self.assertNotIn("tiếp tục", self.asked[0][1])
+        self.assertTrue(os.path.isfile(self.path("work/tasks/pin.py")))
+
+    def test_continue_in_an_empty_project_asks_for_a_request(self):
+        sess = self.session()
+        for word in ("tiếp tục", "dựng"):
+            with self.assertRaisesRegex(ValueError, "Chưa có gì để tiếp tục"):
+                sess._mech_turn(word, "qwen")
+        self.assertEqual(self.asked, [])
+
+    def test_stopping_during_an_advisor_call_is_reported_as_stopped(self):
+        stop = []
+
+        def strong(system, user):
+            stop.append(1)
+            raise RuntimeError("advisor agy: stopped by user (or any other failure)")
+        p = engine.Project(self.dir, None, strong, FakeBox, log=lambda m: None, should_stop=lambda: bool(stop))
+        with self.assertRaises(RuntimeError) as c:
+            p.plan("a pin")
+        self.assertEqual(str(c.exception), "stopped by user")
+        self.assertIn("advisor agy", p.state["calls"][-1]["error"])
+
+    def test_which_messages_are_commands(self):
+        from cadfabric import docqa
+        from cadfabric.mech import commands
+        import unicodedata
+        for text, want in (("tiếp tục", "continue"), ("  TIẾP TỤC  đi nhé!", "continue"), (unicodedata.normalize("NFD", "tiếp tục"), "continue"), ("dựng tiếp giúp tôi", "continue"),
+                           ("dựng", "run"), ("Duyệt.", "run"), ("lập lại kế hoạch", "replan"), ("replan", "replan"),
+                           ("tiếp tục nhưng đổi cửa", ""), ("dựng thêm một cái cửa", ""), ("lập kế hoạch cho kho 18m", ""), ("", ""), ("đi", "")):
+            self.assertEqual(commands.command(text), want, text)
+            if want:                                                       # never sent to the question answering instead
+                kind = docqa.classify_turn(text, ask_fast=lambda s, u: '{"intent": "chat"}', has_part=False)[0]
+                self.assertEqual(kind, "", text)
+
+
+class AdvisorTimeLimit(unittest.TestCase):
+    def test_two_hours_by_default_and_between_one_and_four(self):
+        from cadfabric import config
+        self.assertEqual(config.advisor_seconds(dict(config.DEFAULTS)), 7200)
+        for raw, hours in ((None, 2), ("", 2), (1, 1), (3, 3), (9, 4), (0.2, 1), ("junk", 2)):
+            self.assertEqual(config.advisor_seconds({"advisor_hours": raw}), hours * 3600, raw)
+        base = {"url": "http://127.0.0.1:1/v1/chat/completions", "planner": "nothink"}
+        for raw, want in ((None, 2), (3, 3), (99, 4), (-1, 1)):
+            clean, err = config.validate_settings(dict(base, advisor_hours=raw))
+            self.assertEqual((err, clean["advisor_hours"]), ("", want), raw)
+        self.assertEqual(config.validate_settings(dict(base, advisor_hours="x"))[1], "invalid advisor_hours")
+
+    def test_the_cad_advisor_gets_the_configured_limit(self):
+        from unittest import mock
+        from cadfabric import advisors, config
+        from cadfabric.mech import models
+        seen = []
+        with mock.patch.object(advisors, "ask_metered", lambda adv, user, cfg, timeout, **kw: (seen.append(timeout), ("ok", "", {}))[1]):
+            for cfg in (dict(config.DEFAULTS), dict(config.DEFAULTS, advisor_hours=4)):
+                models.strong(cfg, "agy", "sys", "user", model="m")
+        self.assertEqual(seen, [7200, 14400])
+
+
+class MultiMaterialRenderingTests(unittest.TestCase):
+    def test_stepmesh_and_blender_anim_semantics(self):
+        from cadfabric import stepmesh
+        self.assertEqual(stepmesh._part_color("pier_rc_A1", None), "#b9bec4")
+        self.assertEqual(stepmesh._part_color("col_stage1_outer_A1", None), "#3b5d80")
+        self.assertEqual(stepmesh._part_color("roof_skylight_ridge", None), "#73b8e8")
+        self.assertEqual(stepmesh._part_color("floor_safety_curb_W", None), "#e27024")
+        self.assertEqual(stepmesh._part_color("wear_pad_set_12_A1_1", None), "#c78e38")
+        # Spider colors stay intact
+        self.assertEqual(stepmesh._part_color("servo_L1", None), "#2f3542")
+        self.assertEqual(stepmesh._part_color("pcb_main", None), "#216e4e")
+        # Blender animation script supports custom META colors & list-style LOCKED joints
+        src = open(os.path.join(os.path.dirname(stepmesh.__file__), "mech", "blender_anim.py"), encoding="utf-8").read()
+        self.assertIn("fnmatchcase", src)
+        self.assertIn('j.get("animate", True)', src)
+        self.assertIn('mat_col_slate', src)
+        self.assertIn('meta.get("ground_z")', src)
+        self.assertIn('cam_cfg.get("az_start"', src)
+
+    def test_studio_framing_ground_z_and_camera_overrides(self):
+        import importlib
+        import sys
+        import types
+        from unittest import mock
+        fake_bpy = types.ModuleType("bpy")
+        fake_mu = types.ModuleType("mathutils")
+        fake_mu.Quaternion = object
+        fake_mu.Vector = object
+        with mock.patch.dict(sys.modules, {"bpy": fake_bpy, "mathutils": fake_mu}):
+            ba_mod = importlib.import_module("cadfabric.mech.blender_anim")
+            st = ba_mod._compute_studio_framing((-12.5, -7.5, -1.0), (12.5, 7.5, 20.5), {
+                "ground_z": 0.0,
+                "camera": {"az_start": -52.0, "el_deg": 21.0, "distance_scale": 1.38, "plinth_color": [0.94, 0.95, 0.97]},
+            })
+            self.assertAlmostEqual(st["center"][2], 10.25, places=3)
+            self.assertAlmostEqual(st["plinth_z"], -0.041, places=4)
+            self.assertEqual(st["plinth_color"], (0.94, 0.95, 0.97, 1.0))
+            self.assertEqual(st["az_start"], -52.0)
+            self.assertEqual(st["distance_scale"], 1.38)
 
 
 if __name__ == "__main__":

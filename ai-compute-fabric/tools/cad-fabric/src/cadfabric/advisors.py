@@ -4,7 +4,7 @@
        Run without a shell, in an EMPTY temporary directory, prompt on stdin (or in a {prompt} argument), with a timeout.
 An advisor flagged `external` sends the request text to a third party, so the UI asks for confirmation before every use."""
 import base64, json, os, re, shlex, shutil, subprocess, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
-from . import activity
+from . import activity, proc
 from .cq_backend import NOWIN
 
 BUILTIN = ("off", "qwen", "nothink", "think", "codex", "agy", "codex-relay")
@@ -28,6 +28,12 @@ CLI_PRESETS = {
             "models": ("gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-3.8-flash", "claude-opus-5-5", "claude-sonnet-5-5")},
 }
 _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@\-]{0,79}$")
+_FOREIGN_GATEWAY_MODEL = re.compile(r"^(?:gemini-|claude-|gpt-(?!oss)|o[134]-|(?:sonnet|opus|haiku|fable)(?:-[\w.]+)?$)", re.I)
+
+
+def foreign_to_gateway(m):
+    """True if model id is clearly an external CLI/API model name that must not be forwarded to the local Qwen gateway."""
+    return bool(_FOREIGN_GATEWAY_MODEL.match(str(m or "").strip()))
 _EFFORT = re.compile(r"^[a-z][a-z0-9_-]{0,19}$")
 _AGY_SUFFIX = re.compile(r"^(.+?)-(minimal|low|medium|high|xhigh|max)$")
 ALL_EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max", "think", "nothink")
@@ -784,15 +790,18 @@ def _run_codex(argv, text, wd, timeout):
         for t in threads:
             t.start()
         try:
-            p.wait(timeout=timeout)
+            with proc.stoppable(p) as state:
+                p.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            p.kill(); p.wait()
+            proc.kill_tree(p); p.wait()
             return "", "timed out after %ds" % timeout
         finally:
             for t, pipe in zip(threads, (None, p.stdout, p.stderr)):
                 t.join(5)
                 if pipe and not t.is_alive():
                     pipe.close()
+        if state["stopped"]:
+            return "", "stopped by user"
     answer = ""
     try:
         with open(last, encoding="utf-8", errors="replace") as f:
@@ -814,6 +823,30 @@ def _tracked(a, timeout):
 def can_see_images(a):
     """Claude Code CLI, Antigravity CLI (agy), and Anthropic Messages API advisors accept image inputs."""
     return bool(a) and ((a.get("type") == "cli" and a.get("preset") in ("claude", "agy")) or (a.get("type") == "api" and a.get("kind") == "anthropic"))
+
+
+CLI_CHARS, CUSTOM_CLI_CHARS = 700_000, 180_000     # a custom command may take the prompt as an argument, which the system limits
+API_CHARS, ANTHROPIC_CHARS = 240_000, 700_000
+# characters of project documents in one request: (one file, all attached files, files read on their own, ceiling for both together)
+DOC_BUDGET = {"large": (300_000, 450_000, 150_000, 600_000),     # Claude, Codex, Antigravity, Anthropic API
+              "local": (150_000, 150_000, 48_000, 175_000),      # the internal Qwen (about 3.4 characters a token, 98k tokens of context) and OpenAI-style APIs
+              "command": (60_000, 90_000, 48_000, 138_000)}      # a custom command line
+
+
+def doc_budget(cfg, advisor_id):
+    base = parse_model_spec(advisor_id, cfg)[0] if advisor_id else ""
+    if base in ("qwen", "nothink", "think", "off"):
+        return DOC_BUDGET["local"]
+    if base in ("codex", "agy"):
+        return DOC_BUDGET["large"]
+    a = find(cfg, base) or {}
+    if (a.get("type") == "cli" and a.get("preset") in CLI_PRESETS) or (a.get("type") == "api" and a.get("kind") == "anthropic"):
+        return DOC_BUDGET["large"]
+    return DOC_BUDGET["local" if a.get("type") == "api" else "command"]
+
+
+def cli_chars(a):
+    return int(os.environ.get("CADFABRIC_CLI_CHARS") or (CLI_CHARS if a.get("preset") in CLI_PRESETS else CUSTOM_CLI_CHARS))
 
 
 def clip_prompt(prompt, limit):
@@ -845,14 +878,16 @@ def _run_agy(a, text, cfg=None, timeout=600, skills=False, images=None):
                 wd_norm = re.sub(r"^[A-Za-z]:", "", wd.replace("\\", "/"))
                 perms = {"allow": ["read_file(" + wd_norm + "/*)"], "deny": ["command(*)", "write_file(*)", "mcp(*)"]}
                 if a.get("web"):
-                    perms["allow"].append("read_url(*)")
+                    perms["allow"].extend(["read_url(*)", "search_web(*)"])
                 if "--settings" in argv:
                     argv[argv.index("--settings") + 1] = json.dumps({"permissions": perms})
                 argv += ["--add-dir", wd]
                 body = "Look at these picture files first (view_file / read_file): " + ", ".join(paths) + "\n\n" + text
             stdin = json.dumps({"event": "user", "message": {"content": body}}) + "\n"
             try:
-                r = subprocess.run(argv, input=stdin, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, cwd=wd, **NOWIN)
+                r = proc.run(argv, input=stdin, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, cwd=wd, **NOWIN)
+            except proc.Stopped:
+                return "", "stopped by user", {}
             except subprocess.TimeoutExpired:
                 return "", "timed out after %ds" % timeout, {}
         res = {}
@@ -880,15 +915,15 @@ def _run_agy(a, text, cfg=None, timeout=600, skills=False, images=None):
 
 
 def ask_metered(a, prompt, cfg=None, timeout=600, system=None, images=None, max_tokens=None, temperature=0.2):
-    with _tracked(a, timeout):
-        return _ask_metered(a, prompt, cfg, timeout, system, images, max_tokens, temperature)
+    with _tracked(a, timeout) as act:
+        return _ask_metered(a, prompt, cfg, timeout, system, images, max_tokens, temperature, act=act)
 
 
-def _ask_metered(a, prompt, cfg, timeout, system, images, max_tokens, temperature):
+def _ask_metered(a, prompt, cfg, timeout, system, images, max_tokens, temperature, act=None):
     """Like ask(raw=True) but also returns token usage. -> (text, error, usage). Claude CLI, Agy CLI & API models return real token counts when available."""
-    cli_lim = int(os.environ.get("CADFABRIC_CLI_CHARS", "180000"))
+    cli_lim = cli_chars(a)
     if a.get("type") == "api":
-        return _ask_api_metered(a, prompt, timeout, _read_key(a), system=system, max_tokens=max_tokens, temperature=temperature, images=images)
+        return _ask_api_metered(a, prompt, timeout, _read_key(a), system=system, max_tokens=max_tokens, temperature=temperature, images=images, act=act)
     if a.get("type") == "cli" and a.get("preset") == "agy":
         clipped = clip_prompt(prompt, cli_lim)
         full = ((system + "\n\n") if system else "") + clipped
@@ -927,7 +962,9 @@ def _ask_metered(a, prompt, cfg, timeout, system, images, max_tokens, temperatur
                         blocks = [{"type": "image", "source": {"type": "base64", "media_type": im["mime"], "data": im["data"]}} for im in images]
                         stdin = json.dumps({"type": "user", "message": {"role": "user", "content": blocks + [{"type": "text", "text": clipped}]}}) + "\n"
                 try:
-                    r = subprocess.run(argv, input=stdin, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, cwd=wd, **NOWIN)
+                    r = proc.run(argv, input=stdin, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, cwd=wd, **NOWIN)
+                except proc.Stopped:
+                    return "", "stopped by user", {}
                 except subprocess.TimeoutExpired:
                     return "", "timed out after %ds" % timeout, {}
             d, msg_order, msg_texts = {}, [], {}
@@ -1071,8 +1108,9 @@ def chat_model(cfg, model_id, llm, system, user, timeout=900, max_tokens=4000, t
     if base_id in ("off", "qwen", "nothink", "think", "", None):
         think = (e_over in ("medium", "high", "xhigh", "max", "think")) if e_over else (base_id == "think")
         kw = {"think": think, "max_tokens": max_tokens, "temperature": temperature}
-        if m_over:
-            kw["model"] = m_over
+        use_m = m_over if (m_over and not foreign_to_gateway(m_over)) else (cfg.get("model") or "")
+        if use_m:
+            kw["model"] = use_m
         content = user
         if vision and images:                                       # the Qwen server reads pictures (OpenAI image_url parts); only callers that ask for it send them
             content = [{"type": "image_url", "image_url": {"url": "data:%s;base64,%s" % (im["mime"], im["data"])}} for im in images] + [{"type": "text", "text": user}]
@@ -1111,11 +1149,12 @@ def _ask_api(a, prompt, timeout, key):
     return t, err
 
 
-def _ask_api_metered(a, prompt, timeout, key, system=None, max_tokens=None, temperature=0.2, images=None):
-    api_lim = int(os.environ.get("CADFABRIC_API_CHARS", "120000"))
+def _ask_api_metered(a, prompt, timeout, key, system=None, max_tokens=None, temperature=0.2, images=None, act=None):
+    api_lim = int(os.environ.get("CADFABRIC_API_CHARS") or (ANTHROPIC_CHARS if a.get("kind") == "anthropic" else API_CHARS))
     clipped = clip_prompt(prompt, api_lim)
     user_text = clipped if system is not None else (PREFIX + clipped)
     hdr = {"Content-Type": "application/json", "User-Agent": "cadfabric"}
+    use_stream = False
     if a["kind"] == "anthropic":
         if key:
             hdr["x-api-key"] = key
@@ -1126,30 +1165,96 @@ def _ask_api_metered(a, prompt, timeout, key, system=None, max_tokens=None, temp
                 "temperature": temperature, "messages": [{"role": "user", "content": content}]}
         if system:
             body["system"] = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
-        retry_codes = (429, 502, 503, 529)
+        retry_codes = (408, 429, 500, 502, 503, 504, 529)
     else:
         if key:
             hdr["Authorization"] = "Bearer " + key
-        msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": user_text}]
+        content = ([{"type": "text", "text": user_text}] + [{"type": "image_url", "image_url": {"url": "data:%s;base64,%s" % (im["mime"], im["data"])}} for im in images]
+                   ) if images and a.get("vision") else user_text                      # only a model marked as able to look (the internal Qwen) gets pictures this way
+        msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": content}]
         body = {"messages": msgs, "max_tokens": max_tokens or int(os.environ.get("CADFABRIC_OPENAI_MAX_TOKENS", "8192")), "temperature": temperature}
         if a.get("model"):
             body["model"] = a["model"]
-        if a.get("think"):
-            body["chat_template_kwargs"] = {"enable_thinking": True}
-        retry_codes = (429, 502, 503)
+        if "think" in a:
+            body["chat_template_kwargs"] = {"enable_thinking": bool(a["think"])}
+        use_stream = bool(a.get("stream"))
+        retry_codes = (408, 429, 500, 502, 503, 504, 529)
+    host = (urllib.parse.urlparse(a["url"]).hostname or "").lower()
+    is_loopback = host in ("127.0.0.1", "localhost", "::1")
+    max_tries = 5 if is_loopback else 10
+    fast_test = os.environ.get("CADFABRIC_FAST_AUTORESUME_TEST") == "1"
     d = None
-    for attempt in range(5):
+    for attempt in range(max_tries):
+        if a["kind"] != "anthropic":
+            if use_stream:
+                body["stream"] = True
+                body["stream_options"] = {"include_usage": True}
+            else:
+                body.pop("stream", None)
+                body.pop("stream_options", None)
+        if act:
+            act.waiting()
         try:
             with urllib.request.urlopen(urllib.request.Request(a["url"], json.dumps(body).encode(), hdr), timeout=timeout) as r:
-                d = json.loads(r.read())
+                hdr_ct = ((getattr(r, "headers", None) or {}).get("Content-Type") or "").lower()
+                if use_stream and "text/event-stream" in hdr_ct:
+                    chunks, sse_usage, finish = [], {}, None
+                    for raw in r:
+                        if not raw.startswith(b"data:") or raw[5:].strip() == b"[DONE]":
+                            if act:
+                                act.data()
+                            continue
+                        chunk = json.loads(raw[5:])
+                        if chunk.get("error"):
+                            raise RuntimeError("stream error: %s" % str(chunk["error"])[:200])
+                        sse_usage = chunk.get("usage") or sse_usage
+                        for c in chunk.get("choices") or []:
+                            delta = c.get("delta") or {}
+                            chunks.append(delta.get("content") or "")
+                            if act:
+                                act.data(delta.get("content") or "", delta.get("reasoning_content") or "")
+                            finish = c.get("finish_reason") or finish
+                    if not finish:
+                        raise ConnectionResetError("incomplete SSE stream (no finish_reason)")
+                    d = {"choices": [{"message": {"content": "".join(chunks)}, "finish_reason": finish}], "usage": sse_usage}
+                else:
+                    d = json.loads(r.read())
+            cand_txt = ("".join(b.get("text", "") for b in (d or {}).get("content", []) if b.get("type") == "text")
+                        if a["kind"] == "anthropic" else ((((d or {}).get("choices") or [{}])[0].get("message") or {}).get("content") or ""))
+            if not cand_txt.strip() and attempt < max_tries - 1:
+                if a["kind"] != "anthropic" and (body.get("chat_template_kwargs") or {}).get("enable_thinking"):
+                    body["chat_template_kwargs"] = {"enable_thinking": False}
+                    if act:
+                        act.retry("suy luận hết giới hạn token chưa kịp xuất mã, tự thử lại ở chế độ trực tiếp (lần %d/%d)" % (attempt + 2, max_tries))
+                    continue
+                if attempt < min(3, max_tries - 1):
+                    pause = 0.05 if fast_test else min(15, 2 * (attempt + 1))
+                    if act:
+                        act.retry("phản hồi rỗng tạm thời, tự thử lại sau %s s (lần %d/%d)" % (pause, attempt + 2, max_tries))
+                    time.sleep(pause)
+                    continue
             break
         except urllib.error.HTTPError as e:
             raw_err = e.read()[:160].decode("utf-8", "replace")
-            if e.code not in retry_codes or attempt == 4:
+            if e.code == 400 and use_stream and "stream" in raw_err.lower():
+                use_stream = False
+                continue
+            if e.code not in retry_codes or attempt == max_tries - 1:
                 return "", "HTTP %d from %s: %s" % (e.code, urllib.parse.urlparse(a["url"]).netloc, raw_err), {}
-            time.sleep(2 + 2 * attempt)
-        except urllib.error.URLError as e:
-            return "", "cannot reach %s (%s)" % (a["url"], e.reason), {}
+            if e.code in (500, 502, 504) and a["kind"] != "anthropic" and int(body.get("max_tokens") or 0) > 4096:
+                body["max_tokens"] = max(4096, int(body["max_tokens"]) // 2)
+            pause = 0.05 if fast_test else (1 if is_loopback else min(45, 4 * (attempt + 1)))
+            if act:
+                act.retry("máy chủ bận/lỗi tạm (HTTP %d), tự thử lại sau %s s (lần %d/%d)" % (e.code, pause, attempt + 2, max_tries))
+            time.sleep(pause)
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            if is_loopback or attempt == max_tries - 1:
+                reason = getattr(e, "reason", None) or str(e)
+                return "", "cannot reach %s (%s)" % (a["url"], reason), {}
+            pause = 0.05 if fast_test else min(45, 4 * (attempt + 1))
+            if act:
+                act.retry("mất kết nối tạm thời, tự thử lại sau %s s (lần %d/%d)" % (pause, attempt + 2, max_tries))
+            time.sleep(pause)
     if a["kind"] == "anthropic":
         out = "".join(b.get("text", "") for b in (d or {}).get("content", []) if b.get("type") == "text")
         u = (d or {}).get("usage")
@@ -1176,7 +1281,7 @@ def cli_argv(a, cfg, cwd, skills=False):
         if a["preset"] == "agy":
             perms = {"deny": ["command(*)", "read_file(*)", "write_file(*)", "mcp(*)"]}
             if a.get("web"):
-                perms["allow"] = ["read_url(*)"]
+                perms["allow"] = ["read_url(*)", "search_web(*)"]
             if skills:
                 base = [x for x in base if x != "--disable-slash-commands"]
             m_use, e_use = _agy_model_effort(a.get("model") or "", a.get("effort") or "")
@@ -1208,7 +1313,7 @@ def cli_argv(a, cfg, cwd, skills=False):
 
 
 def _ask_cli(a, prompt, cfg, timeout, raw=False, skills=False):
-    cli_lim = int(os.environ.get("CADFABRIC_CLI_CHARS", "180000"))
+    cli_lim = cli_chars(a)
     clipped = clip_prompt(prompt, cli_lim)
     text = clipped if raw else (WEB_PREFIX if a.get("web") else PREFIX) + clipped
     if a.get("preset") == "agy":
@@ -1221,8 +1326,10 @@ def _ask_cli(a, prompt, cfg, timeout, raw=False, skills=False):
         if in_args:
             argv = [x.replace("{prompt}", text) for x in argv]
         try:
-            r = subprocess.run(argv, input=None if in_args else text, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, cwd=wd,
-                               stdin=subprocess.DEVNULL if in_args else None, **NOWIN)
+            r = proc.run(argv, input=None if in_args else text, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, cwd=wd,
+                         **({"stdin": subprocess.DEVNULL} if in_args else {}), **NOWIN)
+        except proc.Stopped:
+            return "", "stopped by user"
         except subprocess.TimeoutExpired:
             return "", "timed out after %ds" % timeout
     out = (r.stdout or "").strip()
@@ -1237,3 +1344,64 @@ def self_test(a, cfg=None, key=None, timeout=90):
     t = time.time()
     text, err = ask(a, "Reply with the single word OK.", cfg, timeout, key)
     return {"ok": bool(text), "detail": ("answered: %r" % text[:40]) if text else err, "sec": round(time.time() - t, 1)}
+
+
+def _strip_html(s):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", urllib.parse.unquote(s or ""))).strip()
+
+
+def public_web_search(queries, max_results=4, timeout=8):
+    """Fetch public engineering/patent/standard search snippets via urllib (no files/PII).
+
+    Tries DuckDuckGo HTML results and falls back to English Wikipedia search API
+    so callers always get clean `{query, title, url, snippet}` records without failing.
+    """
+    if isinstance(queries, str):
+        queries = [queries]
+    out, seen_urls = [], set()
+    headers = {"User-Agent": "CadFabric-Engineering-Research/0.13 (+https://localhost)"}
+    for raw_q in (queries or []):
+        q = re.sub(r"\s+", " ", str(raw_q or "")).strip()[:220]
+        if not q:
+            continue
+        hits = []
+        # 1) DuckDuckGo lightweight HTML
+        try:
+            url = "https://html.duckduckgo.com/html/?" + urllib.parse.urlencode({"q": q})
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                html = resp.read().decode("utf-8", errors="replace")
+            links = re.findall(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html, re.S)
+            snips = re.findall(r'<(?:a|div)[^>]+class="result__snippet"[^>]*>(.*?)</(?:a|div)>', html, re.S)
+            for idx, (href, title_html) in enumerate(links):
+                m_ud = re.search(r"[?&]uddg=([^&]+)", href)
+                real_url = urllib.parse.unquote(m_ud.group(1)) if m_ud else href
+                title = _strip_html(title_html)
+                snip = _strip_html(snips[idx]) if idx < len(snips) else ""
+                if title and real_url.startswith("http") and real_url not in seen_urls:
+                    seen_urls.add(real_url)
+                    hits.append({"query": q, "title": title[:160], "url": real_url[:300], "snippet": snip[:320]})
+                    if len(hits) >= max_results:
+                        break
+        except Exception:  # noqa: BLE001 - network errors must degrade cleanly
+            hits = []
+        # 2) Wikipedia public search API fallback when DDG yields nothing
+        if not hits:
+            try:
+                api_url = "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode({
+                    "action": "query", "list": "search", "srsearch": q, "srlimit": str(max_results), "format": "json",
+                })
+                req = urllib.request.Request(api_url, headers=headers)
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                for item in ((data.get("query") or {}).get("search") or [])[:max_results]:
+                    title = str(item.get("title") or "").strip()
+                    wurl = "https://en.wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_"))
+                    if title and wurl not in seen_urls:
+                        seen_urls.add(wurl)
+                        hits.append({"query": q, "title": title[:160], "url": wurl[:300],
+                                     "snippet": _strip_html(item.get("snippet") or "")[:320]})
+            except Exception:  # noqa: BLE001
+                pass
+        out.extend(hits[:max_results])
+    return out

@@ -1,10 +1,10 @@
 """System prompts of the pipeline and the small scripts it runs inside the sandbox."""
-from . import checklib, reqcheck
+from . import cadlib, checklib, englib, reqcheck
 
-CAD = "build123d 0.13 (`import build123d as bd`), units millimetres; bd_warehouse 0.4.0 is installed. No file or network access is available to your code."
+CAD = "build123d 0.13 (`import build123d as bd`, `import cadlib`), units millimetres; bd_warehouse 0.4.0 is installed. No file or network access is available to your code."
 
 SPEC_SYSTEM = """You are the lead mechanical engineer. Turn the request into a specification in Markdown that a geometry checker and another engineer can work from:
-purpose, coordinate frame, the list of parts with exact labels, interface dimensions, measurable requirements numbered R1, R2, ... (each starting its own line, one measurable thing per number — covering key dimensions, coaxiality/clearances, bolt patterns, fastener engagement, kinematic motion/pose limits, and stability/strength constraints relevant to this product), and what is assumed (mark nominal dimensions of bought parts as to be verified).
+purpose, coordinate frame, the list of parts with exact labels, interface dimensions (separate solids must sit flush with 0.0–0.2 mm clearance or stepped sockets/recesses rather than occupying overlapping 3D solid volumes; represent press-fits/welds with nominal flush contact), measurable requirements numbered R1, R2, ... (each starting its own line, one measurable thing per number — covering key dimensions, coaxiality/clearances, bolt patterns, fastener engagement, kinematic motion/pose limits, and stability/strength constraints relevant to this product), and what is assumed (mark nominal dimensions of bought parts as to be verified).
 Reply with the Markdown only. Start directly with the `# ` Markdown title — write zero preamble, tool narration, or thoughts before the heading."""
 
 REQ_SYSTEM = """You are an independent inspector. Before anything is designed, turn the specification of a machine into a list of measurements that a program will run on the finished 3D solids.
@@ -14,6 +14,9 @@ Available checks (lengths in mm; "part" is a part label, may be a pattern such a
 Rules:
 - Cover EVERY requirement of the specification, using its own number as "id" (one requirement may need several entries: R3a, R3b).
 - If a requirement (or part of it) cannot be measured by these checks, keep it with "check": null and "why": what would be needed to verify it. Never replace it by a weaker check that merely looks related.
+- NEVER map a port/attachment center coordinate (a single point like `Z = 20 mm`) onto whole-part `"extent": {"z": [20, 20]}` (`extent` measures `[min, max]` of the entire solid bounding box and requires `max > min`). Use `"check": null` when only local port coordinates are constrained.
+- NEVER use `"distance"` with `"min" > 0` between two parts that attach, mate, weld, or touch at a joint/port (e.g. `"clearance >= 1 mm excluding the port"`): whole-solid minimum distance is `0` at any touching joint, so use `"check": null` for that requirement.
+- Set `"any_order": true` on `"bbox"` ONLY when all three `[x, y, z]` values are non-null numbers.
 - Take every number from the specification (or the purchased-parts module). Never invent a dimension, a position or a tolerance; omit "tol" unless the specification gives one.
 - Use the part labels exactly as the specification names them. If it names none, choose short lower_case labels.
 - Positions are in the world frame of the specification. Reply with the JSON only.""" % (reqcheck.DEFAULT_TOL, "\n".join(
@@ -62,12 +65,21 @@ with open("_dry_out/meta.json", "w") as f:
     json.dump({}, f)
 '''
 
+BUILD123D_RULES = """Critical build123d 0.13 & cadlib rules (prefer `cadlib.*` helpers over raw low-level calls; NEVER guess signatures):
+- Move / rotate any Shape: ALWAYS prefer `cadlib.place(shape, pos=(x, y, z), rot=(rx, ry, rz))` or `bd.Pos(x, y, z) * bd.Rot(X=rx, Y=ry, Z=rz) * shape` (degrees). NEVER pass a tuple or radians to `shape.rotate(...)` (`shape.rotate(bd.Axis(origin, dir), deg)` requires `bd.Axis` and degrees) and NEVER pass tuples to `bd.revolve(..., bd.Z, ...)` (`bd.Z` / `bd.Z_AXIS` / `bd.spline` do NOT exist!).
+- Axes & planes: ALWAYS `bd.Axis.X`, `bd.Axis.Y`, `bd.Axis.Z` and `bd.Plane.XY`, `bd.Plane.XZ`, `bd.Plane.YZ`.
+- BoundingBox attributes: prefer `b = cadlib.bbox_info(shape)` (`b.xmin, b.xmax, b.ymin, b.ymax, b.zmin, b.zmax, b.dx, b.dy, b.dz, b.center`) or `bb = shape.bounding_box()` with `bb.min.X`, `bb.max.X`, `bb.size.X`. NEVER use `bb.xmax`/`bb.xmin` on `build123d.BoundBox`!
+- Primitives: NO `pos=`, `r=`, `h=`, or `axis=` keywords on `bd.Cylinder`/`bd.Box`/`bd.Cone`. Use `cadlib.cyl(d, length, at=..., axis=...)`, `cadlib.tube(...)`, `cadlib.cone(...)`, `cadlib.box(...)`!
+- Revolves & curved/tapered sweeps: use `cadlib.revolve_profile`, `cadlib.revolve_shell`, `cadlib.sweep_profile`, `cadlib.sweep_tube`. If using wires directly: `wire @ t` is 3D position `Vector` (NOT `^`!), `wire % t` is tangent `Vector`, `bd.Line(p1, p2)` ALWAYS needs two endpoints, and `bd.fillet(edges, r)` vs `solid.fillet(r, edges)` differ in arg order (or use `cadlib.safe_fillet`).
+""" + cadlib.CADLIB_DOC
+
 LEAD = """You are the lead mechanical engineer planning a build in %s
 A small local model (27B) will write one printed or machined part at a time. It is good at following precise instructions that call your helpers, and weak at inventing build123d API calls,
 at placement, and at anything global. You therefore own all constants, interface dimensions, helper functions, placement and the assembly.
 The plan is written in two steps. Think as thoroughly as needed internally, then emit a compact, table-driven Python module: use loops, data tables, and mirroring instead of repeating per-leg or per-bolt code, keep comments short, and write zero prose outside the single ```python block.
+%s
 If the module `hw` is given, all its names are already in scope; do not import or redefine them.
-""" % CAD
+""" % (CAD, BUILD123D_RULES)
 
 DESIGN_SYSTEM = LEAD + """
 STEP 1 of 2 (keep the emitted code compact, under 20000 tokens). Reply with ONE ```python block, a module with:
@@ -86,41 +98,164 @@ You may redefine a helper or constant from step 1 if it turns out to be wrong.""
 
 WORKER_SYSTEM = """You write %s
 You are given a module that a lead engineer wrote and one task. Reply with ONE ```python block containing only `def task_<task name>():` (plus private helpers it needs) that returns exactly one solid.
-Use the module's constants and helpers instead of raw build123d calls wherever one fits. Do not redefine them. No prose after the block.""" % CAD
+Use the module's constants and helpers instead of raw build123d calls wherever one fits. If a `check_<task>` function or helper in the module uses broken build123d syntax (for example `bb.xmax` instead of `bb.max.X` or `.translate()`), you may also redefine that `check_<task>` or helper cleanly inside the same ```python block (a later definition overrides the earlier one). No prose after the block.
+%s""" % (CAD, BUILD123D_RULES)
 
 ADVICE_SYSTEM = """You are a senior mechanical CAD engineer advising a small local model that is stuck on a task (%s)
 Reply in at most 250 words: the root cause of the failure and the exact changes to make (lines, calls, values). Do not write the whole function. Be certain about what you state.
-If the module's check or a helper is itself wrong, say so plainly and give the corrected expression.""" % CAD
+NEVER repeat a failing API call or signature from FAILED HISTORY.
+If the module's check or a helper is itself wrong (e.g. `bb.xmax` instead of `bb.max.X`), say so plainly and give the exact corrected expression.
+%s""" % (CAD, BUILD123D_RULES)
 
 WRITE_SYSTEM = """You are a senior mechanical CAD engineer (%s) The local model could not do this task; write it yourself.
-Reply with ONE ```python block with the complete `def task_<task name>():`. If a helper or check_<task> in the module is itself wrong, redefine it in the same block (a later definition replaces the earlier one).""" % CAD
+Reply with ONE ```python block with the complete `def task_<task name>():`. If a helper or check_<task> in the module is itself wrong (e.g. `bb.xmax`), redefine it in the same block (a later definition replaces the earlier one).
+NEVER repeat an approach or failing build123d call shown in FAILED HISTORY — switch to a valid build123d idiom.
+%s""" % (CAD, BUILD123D_RULES)
 
 FIX_SYSTEM = """You are the lead mechanical engineer (%s) Every part builds; the assembled machine fails some checks.
 Reply with ONE ```python block containing only the definitions that must change (functions such as assemble or task_..., or constants); each later definition replaces the earlier one, so redefine whole functions.
-Do not resend what stays the same. Fix as many failing checks as you can in one go, starting with causes shared by many of them. Do not remove detail to make a check pass.""" % CAD
+Do not resend what stays the same. Fix as many failing checks as you can in one go, starting with causes shared by many of them. Do not remove detail to make a check pass.
+%s""" % (CAD, BUILD123D_RULES)
 
-LIST_TASKS = r'''import json, runpy
-g = runpy.run_path("module.py", run_name="plan")
-tasks = [[str(n), str(s)] for n, s in g["TASKS"]]
-assert tasks and len({t[0] for t in tasks}) == len(tasks) and all(t[0].isidentifier() for t in tasks), "TASKS names must be unique identifiers"
-import sys
-assert sys.argv[1:] == ["design"] or callable(g.get("assemble")), "def assemble(P) is missing"
-print("TASKS " + json.dumps(tasks))
+TASK_REPAIR_SYSTEM = """You are a principal build123d CAD specialist rescuing a stuck part task (%s).
+Earlier attempts failed repeatedly with the errors shown in FAILED HISTORY & DIAGNOSTIC.
+1. Change strategy completely instead of tweaking the broken call: build profiles with valid `bd.BuildPart`/`bd.BuildSketch`/`bd.BuildLine`/`bd.Polyline` or clean `bd.Pos(...) * bd.Rot(...)` solid primitives and boolean operations (`+`, `-`, `&`), and avoid fragile complex fillets/offsets if BRep fails.
+2. Check whether `check_<task name>` or a shared helper in MODULE is buggy (e.g., `bb.xmax`/`bb.xmin`/`bb.ymax`/`bb.zmax`, `.translate()`, `.rotate()`, wrong expected sign); if so, redefine the corrected helper/`check_<task name>` in the same ```python block (keeping true geometric intent, never trivialising the check).
+3. Reply with ONE ```python block containing the complete working `def task_<task name>():` (and any redefined helper/check). Zero prose outside the block.
+%s""" % (CAD, BUILD123D_RULES)
+
+PLAN_TASK_REDESIGN_SYSTEM = """You are the lead mechanical engineer redesigning a single unbuildable task (`%s` -> `task_%s`) without touching already-completed parts.
+Review MODULE, the task instruction, and why prior implementations failed.
+Reply with ONE ```python block redefining ONLY any broken shared helpers, `check_<task>`, and/or a simpler, cleaner `task_<task>` helper scaffold (NO `assemble`, and do NOT alter constants relied on by already-built tasks unless strictly additive), followed by a single `# TASK <name>: <updated instruction>` comment line if the task instruction should change. Zero prose outside the block."""
+
+ASSEMBLY_RESCUE_SYSTEM = """You are a principal build123d CAD specialist (%s) rescuing a broken `assemble(P)` or assembly-level check that failed normal fixing.
+Inspect every line of `assemble(P)` and all `check_*` functions in CURRENT MODULE:
+- Replace any CadQuery syntax (`part.translate(...)`, `part.rotate(...)`, `bb.xmax`, `bb.xmin`, `bb.ymax`, `bb.zmax`, `bd.Line(single_pt)`, `Cylinder(r=..., h=..., pos=...)`) with valid build123d 0.13 syntax (`bd.Pos(x, y, z) * bd.Rot(X=..., Y=..., Z=...) * part`, `bb.max.X`, etc.).
+- Fix positioning/clearance/interface bugs cleanly without removing part detail.
+Reply with ONE ```python block containing ONLY the redefined functions (`assemble` and/or fixed `check_*` / helper / `task_*`). Zero prose outside the block.
+%s""" % (CAD, BUILD123D_RULES)
+
+QUERY_EXTRACT_SYSTEM = """You extract 2 to 4 concise public engineering search queries for Google/web search (standards, patents, commercial catalog sections, failure modes, kinematics/statics) from a CAD design request.
+CRITICAL PRIVACY RULE: NEVER include private file paths, company/person names, emails, keys, or proprietary text—only generic technical terms, dimensions, load types, and ISO/EN/ASTM/ASCE/patent keywords.
+Reply with ONE ```json block: {"queries": ["...", "..."]}."""
+
+WEB_RESEARCH_SYSTEM = """You are a senior mechanical & structural engineering researcher.
+Given a design request and public web search snippets, synthesize concise, actionable engineering constraints BEFORE CAD modeling starts:
+1. Applicable standards & safety factors (e.g. EN 1993-1-1 / EC3, EN 1992-4 / EC2, EN 10219, ISO 898-1, EN 12385-4).
+2. Relevant patent principles / proven industrial mechanisms (articulated bases, telescoping latches, internal guying, etc.).
+3. Recommended standard commercial sections & fasteners with concrete numbers (mm, MPa, kN).
+4. Critical failure modes & formulas to check in Python (`calc.py`).
+Keep your Markdown response concise (under 700 words) and cite source URLs where useful."""
+
+CALC_SYSTEM = """You are a principal structural, mechanical & kinematic verification engineer.
+Write a self-contained Python verification script `calc.py` using `englib` to calculate and verify all critical loads, buckling, deflections, cable tensions, hydraulic thrusts, fasteners, and foundation/stability limits BEFORE generating `spec.md` or 3D CAD.
+Reply with ONE ```python block ONLY (no prose outside it).
+Rules:
+1. Allowed imports ONLY: `englib`, `math`, `json`, `os`, `sys`, `re`, `itertools`, `statistics`, `collections`, `functools`. Never use `open`, `subprocess`, `socket`, `urllib`, `eval`, or `exec`.
+2. Instantiate `suite = englib.CalcSuite()`, store verified key design dimensions/parameters via `suite.set_param(key, value)` (in mm, MPa, kN), and register every engineering check with `suite.check(id, fn, text="...")` where `fn()` returns `(ok_bool, detail_str)`.
+3. Pick standard commercial sizes so that EVERY engineering check passes (`passed == total >= 3`). If a previous run failed, adjust the section/thickness/actuator/anchor dimensions until all checks pass with healthy safety margins.
+4. Call `suite.emit()` at the end.
+
+""" + englib.ENGLIB_DOC
+
+SPEC_REVISE_SYSTEM = """You are the lead mechanical engineer revising an existing `spec.md` for a mechanical CAD project.
+You are given the current `spec.md`, any updated engineering verification results, and the user's change request.
+Output the COMPLETE updated `spec.md` in Markdown starting directly with the `# ` heading (no preamble or code fence).
+If the request includes reference code from another CAD library (such as CadQuery `cq.Workplane`) or prose Boolean rules, extract the full geometric intent (flush curved mating, opposite-side alignment, holes/filters, dimensions) cleanly without referencing another library as a dependency.
+Preserve all unchanged part labels, coordinate conventions, and unaffected R-numbers; update modified dimensions, materials, and R-requirements consistently."""
+
+PLAN_REVISE_SYSTEM = LEAD + """
+REVISION MODE: Update an existing `plan.py` to match the revised `spec.md`.
+Reply with ONE ```python block defining ONLY the updated constants, helpers, `TASKS`, `check_<name>`, or `assemble(P)` (appended onto the previous module, where later definitions replace earlier ones).
+If the user included reference snippets from another CAD library (e.g. CadQuery `cq.Workplane`) or Boolean advice, translate that exact geometric intent into valid `build123d 0.13` + `cadlib.*` (e.g. `cadlib.saddle_trim` for flush curved attachments, `cadlib.cyl` for filter holes) — NEVER import `cadquery`.
+IMPORTANT for incremental rebuilds: for any part in `TASKS` whose geometry and helper interface did NOT change, keep its exact task name and instruction string verbatim so CadFabric reuses its already-built `work/tasks/<name>.py` without rebuilding."""
+
+PLAN_SCOPED_EDIT_SYSTEM = LEAD + """
+SCOPED PART / INTERFACE EDIT MODE: The user selected specific part(s) in the 3D assembly and requested a targeted modification.
+You are given the specification context, the current `plan.py`, the selected `@part -> task` mapping, and the user's edit request.
+Reply with ONE ```python block defining ONLY the constants, helpers, `TASKS` entries, `check_<name>`, or `assemble(P)` placement functions that must change for the selected part(s) (appended onto the current module, where later definitions replace earlier ones).
+CRITICAL RULES:
+- Keep ALL unselected tasks in `TASKS` (exact same task name and exact instruction string verbatim) and their helpers untouched so their already-built solids are reused without rebuilding.
+- When two parts must attach/mate flush on a curved surface, extend the branch/spout/handle root 2–3 mm into the mating outer solid and trim with `cadlib.saddle_trim` (or cut a matching socket) so gap is 0 mm AND `shared_volume <= 0.5 mm^3` (no interpenetrating solid overlap).
+- Update `check_<target>` and `assemble(P)` placement (`cadlib.place`, angles in degrees) consistently with any new orientation, direction, or dimension so checks match the requested geometry."""
+
+PLAN_PREFLIGHT_REPAIR_SYSTEM = """You are the lead mechanical CAD engineer repairing a `plan.py` module whose dry-run validation failed in the build123d 0.13 sandbox (%s).
+Review the traceback and SANDBOX API DIAGNOSTIC carefully.
+Reply with ONE ```python block containing ONLY the corrected functions (`check_<task>`, shared helpers, `assemble(P)`, etc.) that replace broken definitions (do NOT alter working `TASKS` task names or working helpers). Zero prose outside the block.
+%s""" % (CAD, BUILD123D_RULES)
+
+LIST_TASKS = r'''import fnmatch, json, os, runpy, sys
+g = {}
+try:
+    g = runpy.run_path("module.py", run_name="plan")
+    tasks = [[str(n), str(s)] for n, s in g["TASKS"]]
+    assert tasks and len({t[0] for t in tasks}) == len(tasks) and all(t[0].isidentifier() for t in tasks), "TASKS names must be unique identifiers"
+    design_only = (sys.argv[1:] == ["design"])
+    assert design_only or callable(g.get("assemble")), "def assemble(P) is missing"
+    bd_mod = g.get("bd")
+    _probe = getattr(bd_mod, "Box", lambda *a: None)(20, 20, 20) if bd_mod is not None else None
+    if _probe is not None and hasattr(_probe, "bounding_box"):
+        try:
+            import cad_diag
+            _src = open("module.py", encoding="utf-8").read()
+            _audits = cad_diag.audit_module_calls(_src, g)
+            if _audits:
+                raise RuntimeError("plan module failed sandbox API audit:\n" + "\n".join("- " + a for a in _audits))
+        except ImportError:
+            pass
+        _standin = _probe.solids()[0] if hasattr(_probe, "solids") else _probe
+        for _n, _ in tasks:
+            _chk = g.get("check_" + _n)
+            if callable(_chk):
+                try:
+                    _chk(_standin)
+                except AssertionError:
+                    pass
+        if not design_only:
+            _res = g["assemble"]({_n: _standin for _n, _ in tasks})
+            assert isinstance(_res, tuple) and len(_res) == 2, "assemble(P) must return (parts_dict, meta_dict)"
+            _parts, _meta = _res
+            assert isinstance(_parts, dict) and _parts, "assemble(P) returned empty or non-dict parts"
+            for _k, _v in _parts.items():
+                assert hasattr(_v, "solids") and len(_v.solids()) >= 1, "part %r in assemble(P) has no solid" % _k
+            json.dumps(_meta, default=lambda v: list(v))
+            if os.path.isfile("wanted_parts.json"):
+                _wanted = json.load(open("wanted_parts.json", encoding="utf-8"))
+                _missing = [w for w in _wanted if w and w != "@all" and not any(fnmatch.fnmatchcase(pk, w) for pk in _parts)]
+                assert not _missing, "assemble(P) missing required check part labels: %s (returned: %s)" % (", ".join(_missing), ", ".join(sorted(_parts)))
+    print("TASKS " + json.dumps(tasks))
+except Exception as _exc:
+    try:
+        import cad_diag
+        print(cad_diag.format_sandbox_failure(_exc, g, "module.py"))
+    except Exception:
+        import traceback
+        traceback.print_exc()
+    sys.exit(1)
 '''
 
 RUN_TASK = r'''import sys
 g = {"__name__": "candidate"}
-exec(compile(open("module.py").read(), "module.py", "exec"), g)
-name = sys.argv[1]
-s = g["task_" + name]()
-solids = s.solids()
-assert len(solids) == 1, "task_%s must return exactly one solid, got %d" % (name, len(solids))
-assert solids[0].is_valid, "the solid is not valid"
-b = solids[0].bounding_box()
-print("bbox x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f volume %.1f" % (b.min.X, b.max.X, b.min.Y, b.max.Y, b.min.Z, b.max.Z, solids[0].volume))
-if "check_" + name in g:
-    g["check_" + name](solids[0])
-print("TASK OK")
+try:
+    exec(compile(open("module.py").read(), "module.py", "exec"), g)
+    name = sys.argv[1]
+    s = g["task_" + name]()
+    solids = s.solids()
+    assert len(solids) == 1, "task_%s must return exactly one solid, got %d" % (name, len(solids))
+    assert solids[0].is_valid, "the solid is not valid"
+    b = solids[0].bounding_box()
+    print("bbox x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f volume %.1f" % (b.min.X, b.max.X, b.min.Y, b.max.Y, b.min.Z, b.max.Z, solids[0].volume))
+    if "check_" + name in g:
+        g["check_" + name](solids[0])
+    print("TASK OK")
+except Exception as _exc:
+    try:
+        import cad_diag
+        print(cad_diag.format_sandbox_failure(_exc, g, "module.py"))
+    except Exception:
+        import traceback
+        traceback.print_exc()
+    sys.exit(1)
 '''
 
 ASSEMBLY = '''import copy as _copy

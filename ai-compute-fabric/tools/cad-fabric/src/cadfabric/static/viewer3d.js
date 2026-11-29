@@ -2,6 +2,13 @@
 // Everything is served from this app (/static), nothing is loaded from the internet.
 import * as THREE from "./vendor/three.module.js";
 import { OrbitControls } from "./vendor/OrbitControls.js";
+import {
+  buildStepPartsData,
+  buildStlData,
+  buildCreaseEdges,
+  buildMeshBvh,
+  raycastBvh,
+} from "./mesh_worker.js";
 
 const GLB_MAGIC = 0x46546C67;
 const CHUNK_JSON = 0x4E4F534A;
@@ -16,6 +23,56 @@ const COMP_INFO = {
   5126: [Float32Array, 4, "getFloat32", 1],
 };
 const TYPE_COUNT = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
+
+let _meshWorker = null;
+let _workerBroken = false;
+let _workerSeq = 0;
+const _workerPending = new Map();
+
+function _getMeshWorker() {
+  if (_workerBroken || typeof Worker === "undefined") return null;
+  if (!_meshWorker) {
+    try {
+      _meshWorker = new Worker(new URL("./mesh_worker.js", import.meta.url), { type: "module" });
+      _meshWorker.onmessage = (ev) => {
+        const msg = ev.data || {};
+        const job = _workerPending.get(msg.id);
+        if (!job) return;
+        _workerPending.delete(msg.id);
+        if (msg.ok) job.resolve(msg.result);
+        else job.reject(new Error(msg.error || "mesh worker error"));
+      };
+      _meshWorker.onerror = () => {
+        _workerBroken = true;
+        for (const job of _workerPending.values()) {
+          job.reject(new Error("mesh worker failed"));
+        }
+        _workerPending.clear();
+        try { _meshWorker.terminate(); } catch (_e) {}
+        _meshWorker = null;
+      };
+    } catch (_e) {
+      _workerBroken = true;
+      _meshWorker = null;
+    }
+  }
+  return _meshWorker;
+}
+
+async function _runMeshWorker(op, payload, syncFallback) {
+  const w = _getMeshWorker();
+  if (!w) return syncFallback(payload);
+  try {
+    return await new Promise((resolve, reject) => {
+      const id = ++_workerSeq;
+      _workerPending.set(id, { resolve, reject });
+      // Do not transfer caller-owned buffers (tabs may retain raw STL ArrayBuffers in memory).
+      w.postMessage({ id, op, payload });
+    });
+  } catch (_e) {
+    return syncFallback(payload);
+  }
+}
 
 function _readAccessor(gltf, binBuf, binOff, binLen, idx) {
   const acc = (gltf.accessors || [])[idx];
@@ -123,24 +180,45 @@ export function parseGlb(buffer) {
       if (attrs.POSITION === undefined) continue;
       const g = new THREE.BufferGeometry();
       const pos = _readAccessor(gltf, ab, binOff, binLen, attrs.POSITION);
+      let idxArr = null;
+      if (pr.indices !== undefined) {
+        idxArr = _readAccessor(gltf, ab, binOff, binLen, pr.indices);
+      }
       g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      const bvh = buildMeshBvh(pos, idxArr);
+      if (idxArr) {
+        g.setIndex(new THREE.BufferAttribute(idxArr, 1));
+      }
       if (attrs.NORMAL !== undefined) {
         g.setAttribute("normal", new THREE.BufferAttribute(_readAccessor(gltf, ab, binOff, binLen, attrs.NORMAL), 3));
       } else {
         g.computeVertexNormals();
       }
-      if (pr.indices !== undefined) {
-        g.setIndex(new THREE.BufferAttribute(_readAccessor(gltf, ab, binOff, binLen, pr.indices), 1));
-      }
       g.computeBoundingBox();
       g.computeBoundingSphere();
+      g.userData.bvh = bvh;
+
+      const vCount = (pos.length / 3) | 0;
+      const triCount = idxArr ? ((idxArr.length / 3) | 0) : ((vCount / 3) | 0);
+      let edgeGeom = null;
+      if (vCount > 0 && vCount <= 25000 && g.boundingBox) {
+        const b = g.boundingBox;
+        const edgeArr = buildCreaseEdges(pos, idxArr, [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z], 34);
+        if (edgeArr.length) {
+          edgeGeom = new THREE.BufferGeometry();
+          edgeGeom.setAttribute("position", new THREE.BufferAttribute(edgeArr, 3));
+          edgeGeom.boundingBox = b.clone();
+          edgeGeom.boundingSphere = g.boundingSphere ? g.boundingSphere.clone() : null;
+        }
+      }
       const mat = pr.material !== undefined && materials[pr.material] ? materials[pr.material] : defaultMat;
-      prims.push({ geometry: g, material: mat, vCount: pos.length / 3 });
+      prims.push({ geometry: g, edgeGeom, material: mat, vCount, triCount });
     }
     return prims;
   });
 
   const partsMap = new Map();
+  let totalTris = 0;
   const nodes = (gltf.nodes || []).map((nd, idx) => {
     const grp = new THREE.Group();
     grp.name = nd.name || ("node_" + idx);
@@ -172,21 +250,20 @@ export function parseGlb(buffer) {
         partsMap.set(grp.name, entry);
       }
       for (const pr of meshData[nd.mesh]) {
-        const mat = pr.material.clone();
-        const origEm = mat.emissive ? mat.emissive.clone() : new THREE.Color(0x000000);
-        const origEmI = mat.emissiveIntensity || 0;
-        const m = new THREE.Mesh(pr.geometry, mat);
+        totalTris += pr.triCount || 0;
+        const origEm = pr.material.emissive ? pr.material.emissive.clone() : new THREE.Color(0x000000);
+        const origEmI = pr.material.emissiveIntensity || 0;
+        const m = new THREE.Mesh(pr.geometry, pr.material);
         m.name = grp.name;
         m.userData.partId = grp.name;
+        m.userData.baseMat = pr.material;
         m.userData.origEm = origEm;
         m.userData.origEmI = origEmI;
         wrap.add(m);
         entry.meshes.push(m);
-        if (pr.vCount > 0 && pr.vCount <= 25000) {
-          const em = edgeMat.clone();
-          const ls = new THREE.LineSegments(new THREE.EdgesGeometry(pr.geometry, 34), em);
-          ls.userData.origColor = em.color.clone();
-          ls.userData.origOpacity = em.opacity;
+        if (pr.edgeGeom) {
+          const ls = new THREE.LineSegments(pr.edgeGeom, edgeMat);
+          ls.userData.baseMat = edgeMat;
           wrap.add(ls);
           entry.edges.push(ls);
         }
@@ -242,55 +319,41 @@ export function parseGlb(buffer) {
   }
   const clip = tracks.length ? new THREE.AnimationClip("motion", maxDuration || 1, tracks) : null;
   const partCount = partsMap.size || (gltf.meshes || []).length;
-  return { root, clip, partCount, partsMap, materials, edgeMat, defaultMat };
+  return { root, clip, partCount, partsMap, materials, edgeMat, defaultMat, totalTris };
+}
+
+function _geometryFromStlData(data) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(data.posArr, 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(data.nrmArr, 3));
+  g.boundingBox = new THREE.Box3(
+    new THREE.Vector3(data.bbox[0], data.bbox[1], data.bbox[2]),
+    new THREE.Vector3(data.bbox[3], data.bbox[4], data.bbox[5])
+  );
+  g.boundingSphere = new THREE.Sphere(
+    new THREE.Vector3(data.bsphere[0], data.bsphere[1], data.bsphere[2]),
+    data.bsphere[3]
+  );
+  g.userData.bvh = data.bvh || null;
+  return { geometry: g, triangles: data.triangles, edgeArr: data.edgeArr || null };
 }
 
 export function parseStl(buffer) {
-  const ab = buffer instanceof ArrayBuffer ? buffer : buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
-  if (ab.byteLength < 15) throw new Error("Invalid STL file");
-  const dv = new DataView(ab);
-  let pos = null;
-  if (ab.byteLength >= 84) {
-    const triCount = dv.getUint32(80, true);
-    if (84 + triCount * 50 === ab.byteLength) {
-      pos = new Float32Array(triCount * 9);
-      let k = 0;
-      for (let i = 0; i < triCount; i++) {
-        const base = 84 + i * 50;
-        for (let v = 0; v < 3; v++) {
-          const vo = base + 12 + v * 12;
-          pos[k++] = dv.getFloat32(vo, true);
-          pos[k++] = dv.getFloat32(vo + 4, true);
-          pos[k++] = dv.getFloat32(vo + 8, true);
-        }
-      }
-    }
-  }
-  if (!pos) {
-    const txt = new TextDecoder("utf-8").decode(new Uint8Array(ab));
-    const coords = [];
-    const re = /vertex\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)/g;
-    let m;
-    while ((m = re.exec(txt))) {
-      coords.push(parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3]));
-    }
-    if (coords.length < 9) throw new Error("Empty or unreadable STL file");
-    pos = new Float32Array(coords);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  g.computeVertexNormals();
-  return { geometry: g, triangles: pos.length / 9 };
+  return _geometryFromStlData(buildStlData(buffer));
 }
 
 export async function showStl(host, buffer) {
-  const { geometry, triangles } = parseStl(buffer);
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const stlData = await _runMeshWorker("stl", buffer, buildStlData);
+  const { geometry, triangles, edgeArr } = _geometryFromStlData(stlData);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   renderer.setClearColor(dark ? 0x1b1d21 : 0xf4f5f7, 1);
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  const baseDpr = Math.min(devicePixelRatio || 1, 2);
+  let curDpr = baseDpr;
+  renderer.setPixelRatio(baseDpr);
   host.replaceChildren(renderer.domElement);
   renderer.domElement.style.cssText = "display:block;width:100%;height:100%";
+
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xffffff, 0x6f7580, 1.3));
   const key = new THREE.DirectionalLight(0xffffff, 1.75); key.position.set(3, -4, 6); scene.add(key);
@@ -299,26 +362,127 @@ export async function showStl(host, buffer) {
   const mat = new THREE.MeshStandardMaterial({ color: 0x8d9db0, metalness: 0.2, roughness: 0.5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   const lineMat = new THREE.LineBasicMaterial({ color: dark ? 0x0b0c0e : 0x20242a, transparent: true, opacity: 0.35 });
   group.add(new THREE.Mesh(geometry, mat));
-  if (triangles <= 60000) group.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 32), lineMat));
+  let edgeGeom = null;
+  if (edgeArr && edgeArr.length) {
+    edgeGeom = new THREE.BufferGeometry();
+    edgeGeom.setAttribute("position", new THREE.BufferAttribute(edgeArr, 3));
+    edgeGeom.boundingBox = geometry.boundingBox.clone();
+    edgeGeom.boundingSphere = geometry.boundingSphere.clone();
+    group.add(new THREE.LineSegments(edgeGeom, lineMat));
+  }
   scene.add(group);
-  const box = new THREE.Box3().setFromObject(group), size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
+  scene.updateMatrixWorld(true);
+  scene.matrixWorldAutoUpdate = false;
+
+  const box = geometry.boundingBox.clone();
+  const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
   const radius = Math.max(size.x, size.y, size.z, 1e-3);
   const camera = new THREE.PerspectiveCamera(35, 1, Math.max(radius / 200, 1e-4), radius * 100);
   camera.up.set(0, 0, 1);
   camera.position.copy(center).add(new THREE.Vector3(1, -1.25, 0.9).normalize().multiplyScalar(radius * 2.5));
+
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.copy(center); controls.enableDamping = true; controls.update();
-  let alive = true, paused = false, raf = 0;
-  const fit = () => { const w = host.clientWidth || 300, h = host.clientHeight || 300; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
+
+  const hasOpenDialog = () => typeof document !== "undefined" && !!document.querySelector("dialog[open]");
+  let alive = true, paused = false, raf = 0, interacting = false, activeUntil = performance.now() + 200;
+  let inControlsUpdate = false;
+  let canvasW = 300, canvasH = 300;
+  const setDpr = (next) => {
+    if (Math.abs(next - curDpr) > 0.02) {
+      curDpr = next;
+      renderer.setPixelRatio(next);
+      renderer.setSize(canvasW, canvasH, false);
+    }
+  };
+  const fit = () => {
+    canvasW = host.clientWidth || 300;
+    canvasH = host.clientHeight || 300;
+    renderer.setSize(canvasW, canvasH, false);
+    camera.aspect = canvasW / canvasH;
+    camera.updateProjectionMatrix();
+    if (alive && !paused && !hasOpenDialog()) kickLoop(120);
+  };
   const ro = new ResizeObserver(fit); ro.observe(host); fit();
-  const loop = () => { raf = 0; if (!alive || paused) return; controls.update(); renderer.render(scene, camera); raf = requestAnimationFrame(loop); };
-  const detachVis = _attachRenderPause(host, (p) => { paused = p; if (!p && alive && !raf) loop(); });
-  loop();
+
+  const renderFrame = (forceFull = false) => {
+    inControlsUpdate = true;
+    const moved = controls.update();
+    inControlsUpdate = false;
+    const moving = !forceFull && (interacting || moved || performance.now() < activeUntil);
+    if (!forceFull && moving && triangles > 65000 && baseDpr > 1.25) {
+      setDpr(Math.min(baseDpr, 1.25));
+    } else if (curDpr !== baseDpr) {
+      setDpr(baseDpr);
+    }
+    renderer.render(scene, camera);
+    return moved;
+  };
+  const loop = () => {
+    raf = 0;
+    if (!alive || paused || hasOpenDialog()) return;
+    const moved = renderFrame(false);
+    if (moved || interacting || performance.now() < activeUntil) {
+      raf = requestAnimationFrame(loop);
+    } else if (curDpr !== baseDpr) {
+      setDpr(baseDpr);
+      renderer.render(scene, camera);
+    }
+  };
+  const kickLoop = (ms = 80) => {
+    if (ms > 0) activeUntil = Math.max(activeUntil, performance.now() + ms);
+    if (alive && !paused && !hasOpenDialog() && !raf) raf = requestAnimationFrame(loop);
+  };
+  const onStart = () => { interacting = true; kickLoop(80); };
+  const onEnd = () => { interacting = false; kickLoop(80); };
+  const onChange = () => { if (!inControlsUpdate) kickLoop(80); };
+  controls.addEventListener("start", onStart);
+  controls.addEventListener("end", onEnd);
+  controls.addEventListener("change", onChange);
+  const detachVis = _attachRenderPause(host, (p) => { paused = p; if (!p && alive && !hasOpenDialog() && !raf) kickLoop(120); });
+  renderFrame(true);
+
+  let thumbCanvas = null, thumbCtx = null;
   return {
     size: [size.x, size.y, size.z],
     parts: triangles,
-    snapshotDataUrl() { controls.update(); renderer.render(scene, camera); try { return renderer.domElement.toDataURL("image/png"); } catch (_e) { return ""; } },
-    dispose() { alive = false; if (raf) cancelAnimationFrame(raf); detachVis(); ro.disconnect(); controls.dispose(); renderer.dispose(); geometry.dispose(); mat.dispose(); lineMat.dispose(); renderer.domElement.remove(); },
+    snapshotDataUrl(maxWidth = 0) {
+      renderFrame(true);
+      const src = renderer.domElement;
+      if (maxWidth > 0 && src.width > maxWidth && typeof document !== "undefined") {
+        const s = maxWidth / src.width;
+        const w = Math.max(1, Math.round(src.width * s));
+        const h = Math.max(1, Math.round(src.height * s));
+        if (!thumbCanvas) {
+          thumbCanvas = document.createElement("canvas");
+          thumbCtx = thumbCanvas.getContext("2d");
+        }
+        if (thumbCanvas.width !== w) thumbCanvas.width = w;
+        if (thumbCanvas.height !== h) thumbCanvas.height = h;
+        if (thumbCtx) {
+          thumbCtx.clearRect(0, 0, w, h);
+          thumbCtx.drawImage(src, 0, 0, w, h);
+          try { return thumbCanvas.toDataURL("image/jpeg", 0.82); } catch (_e) {}
+        }
+      }
+      try { return src.toDataURL("image/png"); } catch (_e) { return ""; }
+    },
+    dispose() {
+      alive = false;
+      if (raf) cancelAnimationFrame(raf);
+      detachVis();
+      ro.disconnect();
+      controls.removeEventListener("start", onStart);
+      controls.removeEventListener("end", onEnd);
+      controls.removeEventListener("change", onChange);
+      controls.dispose();
+      renderer.dispose();
+      geometry.dispose();
+      if (edgeGeom) edgeGeom.dispose();
+      mat.dispose();
+      lineMat.dispose();
+      renderer.domElement.remove();
+    },
   };
 }
 
@@ -344,83 +508,105 @@ function _attachRenderPause(host, setPaused) {
   };
 }
 
-export function parseStepMesh(mesh) {
+function _assembleStepScene(data) {
   const dark = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
   const edgeMat = new THREE.LineBasicMaterial({ color: dark ? 0x0b0c0e : 0x20242a, transparent: true, opacity: 0.34 });
   const defaultMat = new THREE.MeshStandardMaterial({ color: 0x8d9db0, metalness: 0.22, roughness: 0.52, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-  const partDefs = Array.isArray(mesh.parts) && mesh.parts.length ? mesh.parts : [{ id: "part_1", color: "#8d9db0" }];
-  const grouped = partDefs.map(() => []);
-  for (const f of (mesh.faces || [])) {
-    const idx = (Number.isInteger(f.part) && f.part >= 0 && f.part < grouped.length) ? f.part : 0;
-    grouped[idx].push(f);
-  }
+  const matCache = new Map();
   const root = new THREE.Group();
   const partsMap = new Map();
-  const materials = [];
-  const tmpGeom = new THREE.BufferGeometry();
-  for (let pIdx = 0; pIdx < partDefs.length; pIdx++) {
-    const faceList = grouped[pIdx];
-    if (!faceList || !faceList.length) continue;
-    const def = partDefs[pIdx] || {};
-    const pid = def.id || ("part_" + (pIdx + 1));
-    const posOut = [], nrmOut = [], idxOut = [];
-    let vOff = 0;
-    for (const f of faceList) {
-      const vp = f.p || [], fi = f.i || [];
-      if (!vp.length || !fi.length) continue;
-      tmpGeom.setAttribute("position", new THREE.Float32BufferAttribute(vp, 3));
-      tmpGeom.setIndex(fi);
-      tmpGeom.computeVertexNormals();
-      const na = tmpGeom.getAttribute("normal").array;
-      for (let k = 0; k < vp.length; k++) { posOut.push(vp[k]); nrmOut.push(na[k]); }
-      for (let k = 0; k < fi.length; k++) { idxOut.push(fi[k] + vOff); }
-      vOff += vp.length / 3;
-    }
-    if (!idxOut.length) continue;
+
+  for (const pd of (data.partsData || [])) {
     const geom = new THREE.BufferGeometry();
-    geom.setAttribute("position", new THREE.Float32BufferAttribute(posOut, 3));
-    geom.setAttribute("normal", new THREE.Float32BufferAttribute(nrmOut, 3));
-    geom.setIndex(idxOut);
-    geom.computeBoundingBox();
-    geom.computeBoundingSphere();
+    geom.setAttribute("position", new THREE.BufferAttribute(pd.posArr, 3));
+    geom.setAttribute("normal", new THREE.BufferAttribute(pd.nrmArr, 3));
+    geom.setIndex(new THREE.BufferAttribute(pd.idxArr, 1));
+    geom.boundingBox = new THREE.Box3(
+      new THREE.Vector3(pd.bbox[0], pd.bbox[1], pd.bbox[2]),
+      new THREE.Vector3(pd.bbox[3], pd.bbox[4], pd.bbox[5])
+    );
+    geom.boundingSphere = new THREE.Sphere(
+      new THREE.Vector3(pd.bsphere[0], pd.bsphere[1], pd.bsphere[2]),
+      pd.bsphere[3]
+    );
+    geom.userData.bvh = pd.bvh || null;
 
-    const col = def.color ? new THREE.Color(def.color) : new THREE.Color(0x8d9db0);
-    const mat = new THREE.MeshStandardMaterial({ color: col, metalness: 0.22, roughness: 0.52, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-    materials.push(mat);
+    const colKey = String(pd.color || "#8d9db0").toLowerCase();
+    let mat = matCache.get(colKey);
+    if (!mat) {
+      mat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(colKey),
+        metalness: 0.22,
+        roughness: 0.52,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1,
+      });
+      matCache.set(colKey, mat);
+    }
 
-    const grp = new THREE.Group(); grp.name = pid;
-    const wrap = new THREE.Group(); wrap.name = pid + "__wrap";
+    const grp = new THREE.Group();
+    grp.name = pd.id;
+    const wrap = new THREE.Group();
+    wrap.name = pd.id + "__wrap";
     grp.add(wrap);
+
     const m = new THREE.Mesh(geom, mat);
-    m.name = pid;
-    m.userData.partId = pid;
+    m.name = pd.id;
+    m.userData.partId = pd.id;
+    m.userData.baseMat = mat;
     m.userData.origEm = new THREE.Color(0x000000);
     m.userData.origEmI = 0;
     wrap.add(m);
 
     const edges = [];
-    if (vOff <= 30000) {
-      const em = edgeMat.clone();
-      const ls = new THREE.LineSegments(new THREE.EdgesGeometry(geom, 30), em);
-      ls.userData.origColor = em.color.clone();
-      ls.userData.origOpacity = em.opacity;
+    if (pd.edgeArr && pd.edgeArr.length) {
+      const eg = new THREE.BufferGeometry();
+      eg.setAttribute("position", new THREE.BufferAttribute(pd.edgeArr, 3));
+      eg.boundingBox = geom.boundingBox.clone();
+      eg.boundingSphere = geom.boundingSphere.clone();
+      const ls = new THREE.LineSegments(eg, edgeMat);
+      ls.userData.baseMat = edgeMat;
       wrap.add(ls);
       edges.push(ls);
     }
+
     root.add(grp);
-    partsMap.set(pid, {
-      id: pid, node: grp, wrap, meshes: [m], edges, hidden: false,
-      localExplodeDir: new THREE.Vector3(), restCenterWorld: new THREE.Vector3(),
-      restSizeMm: Array.isArray(def.size) && def.size.length === 3 ? def.size : [0, 0, 0],
+    partsMap.set(pd.id, {
+      id: pd.id,
+      node: grp,
+      wrap,
+      meshes: [m],
+      edges,
+      hidden: false,
+      localBox: geom.boundingBox.clone(),
+      localExplodeDir: new THREE.Vector3(),
+      restCenterWorld: new THREE.Vector3(),
+      restSizeMm: pd.sizeMm || [0, 0, 0],
     });
   }
-  tmpGeom.dispose();
-  return { root, clip: null, partCount: partsMap.size, partsMap, materials, edgeMat, defaultMat };
+
+  return {
+    root,
+    clip: null,
+    partCount: partsMap.size,
+    partsMap,
+    materials: [...matCache.values()],
+    edgeMat,
+    defaultMat,
+    totalTris: data.totalTris || 0,
+  };
+}
+
+export function parseStepMesh(mesh) {
+  return _assembleStepScene(buildStepPartsData(mesh));
 }
 
 export async function showStep(host, mesh, opts = {}) {
   if (!mesh || !mesh.faces || !mesh.faces.length) throw new Error("this STEP file has no solid shapes to draw");
-  const parsed = parseStepMesh(mesh);
+  const built = await _runMeshWorker("step", mesh, buildStepPartsData);
+  const parsed = _assembleStepScene(built);
   return _mountInteractiveScene(host, parsed, opts, { zUp: true, unitScale: 1, sizeOverride: mesh.size });
 }
 
@@ -465,10 +651,12 @@ export async function showGlb(host, buffer, opts = {}) {
 function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   const zUp = !!cfg.zUp;
   const unitScale = cfg.unitScale || 1000;
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   renderer.setClearColor(dark ? 0x1b1d21 : 0xf4f5f7, 1);
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  const baseDpr = Math.min(devicePixelRatio || 1, 2);
+  let curDpr = baseDpr;
+  renderer.setPixelRatio(baseDpr);
   if ("outputColorSpace" in renderer && THREE.SRGBColorSpace) renderer.outputColorSpace = THREE.SRGBColorSpace;
   host.replaceChildren(renderer.domElement);
   renderer.domElement.style.cssText = "display:block;width:100%;height:100%";
@@ -486,18 +674,43 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   const fill = new THREE.DirectionalLight(0xffffff, 0.95); fill.position.set(-3.0, 2.0, zUp ? 2.0 : -2.0); scene.add(fill);
   const rim = new THREE.DirectionalLight(0xffffff, 0.75); rim.position.set(0.0, zUp ? 3.5 : 1.5, -4.0); scene.add(rim);
   scene.add(parsed.root);
-  parsed.root.updateMatrixWorld(true);
+  scene.updateMatrixWorld(true);
 
-  const box = new THREE.Box3().setFromObject(parsed.root);
-  const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
-  const radius = Math.max(size.x, size.y, size.z, zUp ? 1e-3 : 0.1);
-  const invLinear = new THREE.Matrix4();
+  let worldVersion = 1;
+  let helperBoxesDirty = true;
+  const sceneBox = new THREE.Box3();
   const tmpBox = new THREE.Box3();
+  const tmpSubBox = new THREE.Box3();
   const tmpSz = new THREE.Vector3();
+  const invWrap = new THREE.Matrix4();
+  const relMat = new THREE.Matrix4();
+  const invLinear = new THREE.Matrix4();
+
   for (const entry of parsed.partsMap.values()) {
-    tmpBox.setFromObject(entry.wrap);
-    tmpBox.getCenter(entry.restCenterWorld);
-    tmpBox.getSize(tmpSz);
+    if (!entry.localBox) {
+      entry.localBox = new THREE.Box3();
+      invWrap.copy(entry.wrap.matrixWorld).invert();
+      for (const m of entry.meshes) {
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+        if (m.geometry.boundingBox && !m.geometry.boundingBox.isEmpty()) {
+          relMat.multiplyMatrices(invWrap, m.matrixWorld);
+          tmpSubBox.copy(m.geometry.boundingBox).applyMatrix4(relMat);
+          entry.localBox.union(tmpSubBox);
+        }
+      }
+    }
+    entry.worldBox = entry.localBox.clone().applyMatrix4(entry.wrap.matrixWorld);
+    entry.worldBoxVer = worldVersion;
+    if (!entry.worldBox.isEmpty()) sceneBox.union(entry.worldBox);
+  }
+
+  const size = sceneBox.isEmpty() ? new THREE.Vector3(1, 1, 1) : sceneBox.getSize(new THREE.Vector3());
+  const center = sceneBox.isEmpty() ? new THREE.Vector3(0, 0, 0) : sceneBox.getCenter(new THREE.Vector3());
+  const radius = Math.max(size.x, size.y, size.z, zUp ? 1e-3 : 0.1);
+
+  for (const entry of parsed.partsMap.values()) {
+    entry.worldBox.getCenter(entry.restCenterWorld);
+    entry.worldBox.getSize(tmpSz);
     if (!entry.restSizeMm || (entry.restSizeMm[0] === 0 && entry.restSizeMm[1] === 0 && entry.restSizeMm[2] === 0)) {
       entry.restSizeMm = [
         Math.round(tmpSz.x * unitScale * 10) / 10,
@@ -508,25 +721,26 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     invLinear.copy(entry.node.matrixWorld).setPosition(0, 0, 0).invert();
     entry.localExplodeDir.copy(entry.restCenterWorld).sub(center).applyMatrix4(invLinear);
   }
+
   const grid = new THREE.GridHelper(radius * 2.2, 12, dark ? 0x3b4048 : 0xc5c9d0, dark ? 0x2a2d33 : 0xe0e3e8);
   if (zUp) {
     grid.rotation.x = Math.PI / 2;
-    grid.position.set(center.x, center.y, isFinite(box.min.z) ? box.min.z - radius * 0.001 : 0);
+    grid.position.set(center.x, center.y, isFinite(sceneBox.min.z) ? sceneBox.min.z - radius * 0.001 : 0);
   } else {
-    grid.position.set(center.x, isFinite(box.min.y) ? box.min.y - radius * 0.001 : 0, center.z);
+    grid.position.set(center.x, isFinite(sceneBox.min.y) ? sceneBox.min.y - radius * 0.001 : 0, center.z);
   }
   scene.add(grid);
 
   const camera = new THREE.PerspectiveCamera(35, 1, Math.max(radius / 200, 0.001), radius * 100);
   camera.up.set(0, zUp ? 0 : 1, zUp ? 1 : 0);
   const homeDir = (zUp ? new THREE.Vector3(1.0, -1.25, 0.9) : new THREE.Vector3(1.15, 0.72, 1.35)).normalize();
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
   const resetView = () => {
     camera.position.copy(center).addScaledVector(homeDir, radius * 2.35);
     controls.target.copy(center);
     controls.update();
   };
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
   resetView();
 
   const mixer = parsed.clip ? new THREE.AnimationMixer(parsed.root) : null;
@@ -543,8 +757,34 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   }
 
   let selectedId = null, hoveredId = null, isolatedId = null, explodeAmt = 0;
-  const selEdgeColor = new THREE.Color(0xff9f1c);
-  const hovEdgeColor = new THREE.Color(0x38bdf8);
+  const selEdgeMat = new THREE.LineBasicMaterial({ color: 0xff9f1c, transparent: true, opacity: 1.0 });
+  const hovEdgeMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 });
+  const hlMeshMats = new Map(); // cached highlight material clones keyed by baseMat.uuid + mode
+
+  const getHighlightMat = (m, isSel) => {
+    const baseMat = m.userData.baseMat || m.material;
+    const key = baseMat.uuid + (isSel ? ":s" : ":h");
+    let hm = hlMeshMats.get(key);
+    if (!hm) {
+      hm = baseMat.clone();
+      if (m.userData.origEmI > 0) {
+        hm.emissive.copy(m.userData.origEm);
+        hm.emissiveIntensity = m.userData.origEmI;
+      } else {
+        const lum = 0.2126 * hm.color.r + 0.7152 * hm.color.g + 0.0722 * hm.color.b;
+        if (lum < 0.06) {
+          hm.emissive.setHex(0x60a5fa);
+          hm.emissiveIntensity = isSel ? 0.20 : 0.09;
+        } else {
+          hm.emissive.copy(hm.color);
+          hm.emissiveIntensity = isSel ? 0.22 : 0.09;
+        }
+      }
+      hlMeshMats.set(key, hm);
+    }
+    return hm;
+  };
+
   const selBox = new THREE.Box3();
   const selHelper = new THREE.Box3Helper(selBox, 0xff9f1c);
   selHelper.visible = false;
@@ -561,98 +801,198 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   hovHelper.material.transparent = true;
   hovHelper.material.opacity = 0.65;
   scene.add(hovHelper);
+
+  // Sync static transforms once, then freeze automatic per-frame scene graph traversal during orbit.
+  scene.updateMatrixWorld(true);
+  parsed.root.updateMatrixWorld(true);
+  scene.matrixWorldAutoUpdate = false;
+
+  const updateSceneMatrices = () => {
+    parsed.root.updateMatrixWorld(true);
+    worldVersion++;
+    helperBoxesDirty = true;
+  };
+
+  const getEntryWorldBox = (entry) => {
+    if (entry.worldBoxVer !== worldVersion) {
+      entry.worldBox.copy(entry.localBox).applyMatrix4(entry.wrap.matrixWorld);
+      entry.worldBoxVer = worldVersion;
+    }
+    return entry.worldBox;
+  };
+
   const syncHelperBoxes = () => {
+    if (!helperBoxesDirty) return;
+    helperBoxesDirty = false;
     const selEntry = selectedId ? parsed.partsMap.get(selectedId) : null;
     const hovEntry = (hoveredId && hoveredId !== selectedId) ? parsed.partsMap.get(hoveredId) : null;
-    if ((selEntry && selEntry.wrap.visible) || (hovEntry && hovEntry.wrap.visible)) {
-      parsed.root.updateMatrixWorld(true);
-    }
     if (selEntry && selEntry.wrap.visible) {
-      selBox.setFromObject(selEntry.wrap);
+      selBox.copy(getEntryWorldBox(selEntry));
       if (!selBox.isEmpty()) { selBox.expandByScalar(radius * 0.003); selHelper.visible = true; }
       else selHelper.visible = false;
     } else {
       selHelper.visible = false;
     }
     if (hovEntry && hovEntry.wrap.visible) {
-      hovBox.setFromObject(hovEntry.wrap);
+      hovBox.copy(getEntryWorldBox(hovEntry));
       if (!hovBox.isEmpty()) { hovBox.expandByScalar(radius * 0.002); hovHelper.visible = true; }
       else hovHelper.visible = false;
     } else {
       hovHelper.visible = false;
     }
   };
-  const applyVisibilityAndHighlight = () => {
+
+  let highlightedIds = new Set();
+  const applyVisibility = () => {
     for (const entry of parsed.partsMap.values()) {
       entry.wrap.visible = isolatedId ? (entry.id === isolatedId) : !entry.hidden;
-      const isSel = entry.id === selectedId;
-      const isHov = !isSel && entry.id === hoveredId;
-      for (const m of entry.meshes) {
-        if (isSel || isHov) {
-          if (m.userData.origEmI > 0) {
-            m.material.emissive.copy(m.userData.origEm);
-            m.material.emissiveIntensity = m.userData.origEmI;
-          } else {
-            const lum = 0.2126 * m.material.color.r + 0.7152 * m.material.color.g + 0.0722 * m.material.color.b;
-            if (lum < 0.06) {
-              m.material.emissive.setHex(0x60a5fa);
-              m.material.emissiveIntensity = isSel ? 0.20 : 0.09;
-            } else {
-              m.material.emissive.copy(m.material.color);
-              m.material.emissiveIntensity = isSel ? 0.22 : 0.09;
-            }
-          }
-        } else {
-          m.material.emissive.copy(m.userData.origEm);
-          m.material.emissiveIntensity = m.userData.origEmI;
+    }
+    helperBoxesDirty = true;
+  };
+  const applyHighlight = () => {
+    const nextIds = new Set();
+    if (selectedId) nextIds.add(selectedId);
+    if (hoveredId) nextIds.add(hoveredId);
+
+    for (const pid of highlightedIds) {
+      if (!nextIds.has(pid)) {
+        const entry = parsed.partsMap.get(pid);
+        if (!entry) continue;
+        for (const m of entry.meshes) {
+          if (m.userData.baseMat) m.material = m.userData.baseMat;
+        }
+        for (const e of entry.edges) {
+          if (e.userData.baseMat) e.material = e.userData.baseMat;
         }
       }
-      for (const e of entry.edges) {
-        e.material.color.copy(isSel ? selEdgeColor : (isHov ? hovEdgeColor : e.userData.origColor));
-        e.material.opacity = isSel ? 1.0 : (isHov ? 0.85 : e.userData.origOpacity);
+    }
+    for (const pid of nextIds) {
+      const entry = parsed.partsMap.get(pid);
+      if (!entry) continue;
+      const isSel = pid === selectedId;
+      for (const m of entry.meshes) {
+        m.material = getHighlightMat(m, isSel);
       }
+      const em = isSel ? selEdgeMat : hovEdgeMat;
+      for (const e of entry.edges) {
+        e.material = em;
+      }
+    }
+    highlightedIds = nextIds;
+    helperBoxesDirty = true;
+  };
+
+  const hasOpenDialog = () => typeof document !== "undefined" && !!document.querySelector("dialog[open]");
+  let alive = true, visPaused = false, raf = 0, lastT = performance.now(), activeUntil = performance.now() + 200;
+  let interacting = false, camMoving = false, inControlsUpdate = false;
+  let avgRenderMs = 8;
+  const heavyScene = (parsed.totalTris || 0) > 65000 || (parsed.partCount || 0) > 90;
+  let canvasW = 320, canvasH = 240;
+  let cachedCanvasRect = null, cachedHostRect = null;
+  const invalidateRects = () => { cachedCanvasRect = null; cachedHostRect = null; };
+  const getCanvasRect = () => cachedCanvasRect || (cachedCanvasRect = renderer.domElement.getBoundingClientRect());
+  const getHostRect = () => cachedHostRect || (cachedHostRect = host.getBoundingClientRect());
+
+  const setDpr = (next) => {
+    if (Math.abs(next - curDpr) > 0.02) {
+      curDpr = next;
+      renderer.setPixelRatio(next);
+      renderer.setSize(canvasW, canvasH, false);
     }
   };
 
-  let alive = true, visPaused = false, raf = 0, lastT = performance.now();
   const fit = () => {
-    const w = host.clientWidth || 320, h = host.clientHeight || 240;
-    renderer.setSize(w, h, false);
-    camera.aspect = w / h;
+    canvasW = host.clientWidth || 320;
+    canvasH = host.clientHeight || 240;
+    renderer.setSize(canvasW, canvasH, false);
+    camera.aspect = canvasW / canvasH;
     camera.updateProjectionMatrix();
+    invalidateRects();
+    if (alive && !visPaused && !hasOpenDialog()) kickLoop(120);
   };
   const ro = new ResizeObserver(fit);
   ro.observe(host);
-  fit();
+  window.addEventListener("scroll", invalidateRects, { capture: true, passive: true });
 
   const emitTick = () => {
     if (typeof opts.onTick === "function" && action && duration > 0) {
       opts.onTick((action.time % duration) / duration);
     }
   };
-  const renderNow = () => { controls.update(); syncHelperBoxes(); renderer.render(scene, camera); };
+
+  let pendingHoverMove = false;
+  let lastPointerX = 0, lastPointerY = 0;
+  let scheduleHoverPick = null;
+
+  const renderNow = (forceFull = false) => {
+    inControlsUpdate = true;
+    const moved = controls.update();
+    inControlsUpdate = false;
+    const moving = !forceFull && (interacting || moved || performance.now() < activeUntil);
+    camMoving = moving;
+    if (!forceFull && moving && (heavyScene || avgRenderMs > 16) && baseDpr > 1.1) {
+      setDpr(avgRenderMs > 20 ? 1 : Math.min(baseDpr, 1.25));
+    } else if (curDpr !== baseDpr) {
+      setDpr(baseDpr);
+    }
+    syncHelperBoxes();
+    const t0 = performance.now();
+    renderer.render(scene, camera);
+    avgRenderMs = avgRenderMs * 0.8 + (performance.now() - t0) * 0.2;
+    return moved;
+  };
+
   const loop = (now) => {
     raf = 0;
-    if (!alive || visPaused) return;
-    const dt = Math.min(0.05, Math.max(0, ((now || performance.now()) - lastT) / 1000));
-    lastT = now || performance.now();
+    if (!alive || visPaused || hasOpenDialog()) return;
+    const curNow = now || performance.now();
+    const dt = Math.min(0.05, Math.max(0, (curNow - lastT) / 1000));
+    lastT = curNow;
     if (mixer && playing) {
       mixer.update(dt);
+      updateSceneMatrices();
       emitTick();
     }
-    renderNow();
-    raf = requestAnimationFrame(loop);
+    const moved = renderNow(false);
+    if ((mixer && playing) || moved || interacting || curNow < activeUntil) {
+      raf = requestAnimationFrame(loop);
+    } else {
+      camMoving = false;
+      if (curDpr !== baseDpr) {
+        setDpr(baseDpr);
+        syncHelperBoxes();
+        renderer.render(scene, camera);
+      }
+      if (pendingHoverMove && typeof scheduleHoverPick === "function") {
+        pendingHoverMove = false;
+        scheduleHoverPick();
+      }
+    }
   };
+  const kickLoop = (ms = 60) => {
+    if (ms > 0) activeUntil = Math.max(activeUntil, performance.now() + ms);
+    if (alive && !visPaused && !hasOpenDialog() && !raf) {
+      lastT = performance.now();
+      raf = requestAnimationFrame(loop);
+    }
+  };
+  const onStart = () => { interacting = true; camMoving = true; kickLoop(80); };
+  const onEnd = () => { interacting = false; kickLoop(80); };
+  const onCtrl = () => { if (!inControlsUpdate) kickLoop(80); };
+  controls.addEventListener("start", onStart);
+  controls.addEventListener("end", onEnd);
+  controls.addEventListener("change", onCtrl);
+  fit();
   const detachVis = _attachRenderPause(host, (p) => {
     visPaused = p;
-    if (!p && alive && !raf) { lastT = performance.now(); loop(lastT); }
+    if (!p && alive && !hasOpenDialog() && !raf) kickLoop(120);
   });
 
   if (getComputedStyle(host).position === "static") host.style.position = "relative";
   const tip = document.createElement("div");
   tip.className = "v3-tip";
   tip.hidden = true;
-  tip.style.cssText = "position:absolute;pointer-events:none;z-index:5;padding:3px 8px;border-radius:6px;background:rgba(24,25,28,.88);color:#fff;font:12px/1.35 ui-monospace,Consolas,monospace;white-space:nowrap;box-shadow:0 3px 10px #0004;transform:translate(10px,-115%)";
+  tip.style.cssText = "position:absolute;left:0;top:0;will-change:transform;pointer-events:none;z-index:5;padding:3px 8px;border-radius:6px;background:rgba(24,25,28,.88);color:#fff;font:12px/1.35 ui-monospace,Consolas,monospace;white-space:nowrap;box-shadow:0 3px 10px #0004";
   host.appendChild(tip);
 
   const selHud = document.createElement("div");
@@ -668,8 +1008,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   const focusPart = (id) => {
     const entry = parsed.partsMap.get(id);
     if (!entry) return;
-    parsed.root.updateMatrixWorld(true);
-    const b = new THREE.Box3().setFromObject(entry.wrap);
+    const b = getEntryWorldBox(entry);
     if (b.isEmpty()) return;
     const partCenter = b.getCenter(new THREE.Vector3());
     const partSize = b.getSize(new THREE.Vector3());
@@ -681,7 +1020,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     controls.target.copy(partCenter);
     camera.position.copy(partCenter).addScaledVector(dir, dist);
     controls.update();
-    renderNow();
+    renderNow(true);
   };
 
   let selectPart;
@@ -731,28 +1070,54 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
 
   selectPart = (id, silent = false) => {
     selectedId = (id && parsed.partsMap.has(id)) ? id : null;
-    applyVisibilityAndHighlight();
+    applyHighlight();
     updateSelHud();
-    renderNow();
+    renderNow(true);
     if (!silent && typeof opts.onSelect === "function") opts.onSelect(selectedId);
     return selectedId;
   };
 
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
+  const invWorld = new THREE.Matrix4();
+  const localOrigin = new THREE.Vector3();
+  const localDir = new THREE.Vector3();
+  const localEnd = new THREE.Vector3();
+  const hitWorld = new THREE.Vector3();
+
   const raycastParts = (clientX, clientY) => {
-    const rect = renderer.domElement.getBoundingClientRect();
+    const rect = getCanvasRect();
     if (!rect.width || !rect.height) return { hits: [], rect };
     ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     camera.updateMatrixWorld();
-    parsed.root.updateMatrixWorld(true);
     raycaster.setFromCamera(ndc, camera);
-    const targets = [];
+    const hits = [];
+
     for (const entry of parsed.partsMap.values()) {
-      if (entry.wrap.visible) targets.push(...entry.meshes);
+      if (!entry.wrap.visible) continue;
+      if (!raycaster.ray.intersectsBox(getEntryWorldBox(entry))) continue;
+      for (const m of entry.meshes) {
+        const bvh = m.geometry && m.geometry.userData && m.geometry.userData.bvh;
+        if (bvh) {
+          invWorld.copy(m.matrixWorld).invert();
+          localOrigin.copy(raycaster.ray.origin).applyMatrix4(invWorld);
+          localEnd.copy(raycaster.ray.origin).add(raycaster.ray.direction).applyMatrix4(invWorld);
+          localDir.subVectors(localEnd, localOrigin);
+          const posArr = m.geometry.attributes.position.array;
+          const idxArr = m.geometry.index ? m.geometry.index.array : null;
+          const tHit = raycastBvh(bvh, posArr, idxArr, localOrigin.x, localOrigin.y, localOrigin.z, localDir.x, localDir.y, localDir.z);
+          if (tHit < Infinity) {
+            hitWorld.copy(localOrigin).addScaledVector(localDir, tHit).applyMatrix4(m.matrixWorld);
+            hits.push({ object: m, distance: hitWorld.distanceTo(raycaster.ray.origin) });
+          }
+        } else {
+          m.raycast(raycaster, hits);
+        }
+      }
     }
-    return { hits: raycaster.intersectObjects(targets, false), rect };
+    hits.sort((a, b) => a.distance - b.distance);
+    return { hits, rect };
   };
   const uniqueHitIds = (hits) => {
     const ids = [];
@@ -762,20 +1127,25 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     }
     return ids;
   };
-  const showTip = (pid, clientX, clientY, rect, depthInfo = "") => {
+  let lastTipText = "";
+  const showTip = (pid, clientX, clientY, _rect, depthInfo = "") => {
     if (!pid) { tip.hidden = true; return; }
     const base = opts.partLabels?.[pid] || pid;
-    tip.textContent = depthInfo ? `${base} ${depthInfo}` : base;
+    const text = depthInfo ? `${base} ${depthInfo}` : base;
+    if (text !== lastTipText) {
+      tip.textContent = text;
+      lastTipText = text;
+    }
     tip.hidden = false;
-    const hr = host.getBoundingClientRect();
-    const x = Math.min(Math.max(8, clientX - hr.left), Math.max(8, hr.width - 150));
-    const y = Math.max(28, clientY - hr.top);
-    tip.style.left = `${x}px`;
-    tip.style.top = `${y}px`;
+    const hr = getHostRect();
+    const x = Math.round(Math.min(Math.max(8, clientX - hr.left), Math.max(8, hr.width - 150)));
+    const y = Math.round(Math.max(28, clientY - hr.top));
+    tip.style.transform = `translate3d(${x}px,${y}px,0) translate(10px,-115%)`;
   };
 
   let downX = 0, downY = 0, downBtn = -1, dragging = false, lastUpAt = 0;
   let lastClickX = 0, lastClickY = 0;
+  let hoverRaf = 0, lastHoverAt = 0;
   const moveTol = (ev) => (ev && ev.pointerType === "touch" ? 14 : 9);
   const pickAt = (clientX, clientY) => {
     const { hits, rect } = raycastParts(clientX, clientY);
@@ -800,11 +1170,48 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     const depthInfo = ids.length > 1 ? `[${idx + 1}/${ids.length}]` : "";
     showTip(pid, clientX, clientY, rect, depthInfo);
   };
+
+  const runHoverPick = () => {
+    hoverRaf = 0;
+    if (!alive || dragging || camMoving) return;
+    lastHoverAt = performance.now();
+    const { hits, rect } = raycastParts(lastPointerX, lastPointerY);
+    const ids = uniqueHitIds(hits);
+    const hid = ids.length ? ids[0] : null;
+    if (hid !== hoveredId) {
+      hoveredId = hid;
+      applyHighlight();
+      kickLoop(0);
+      if (typeof opts.onHover === "function") opts.onHover(hoveredId);
+    }
+    renderer.domElement.style.cursor = hid ? "pointer" : "grab";
+    const depthInfo = (hid && ids.length > 1) ? `[1/${ids.length}]` : "";
+    showTip(hid, lastPointerX, lastPointerY, rect, depthInfo);
+  };
+  scheduleHoverPick = () => {
+    if (hoverRaf || dragging || camMoving) return;
+    const due = Math.max(0, 32 - (performance.now() - lastHoverAt));
+    if (due > 0) {
+      hoverRaf = requestAnimationFrame(() => {
+        hoverRaf = 0;
+        if (!alive || dragging || camMoving) return;
+        if (performance.now() - lastHoverAt >= 28) runHoverPick();
+        else scheduleHoverPick();
+      });
+    } else {
+      hoverRaf = requestAnimationFrame(runHoverPick);
+    }
+  };
+
   const onDown = (ev) => {
     downX = ev.clientX; downY = ev.clientY; downBtn = ev.button;
     dragging = ev.button === 0 || ev.button === 2;
+    pendingHoverMove = false;
+    if (hoverRaf) { cancelAnimationFrame(hoverRaf); hoverRaf = 0; }
   };
   const onMove = (ev) => {
+    lastPointerX = ev.clientX;
+    lastPointerY = ev.clientY;
     if (dragging) {
       if (Math.hypot(ev.clientX - downX, ev.clientY - downY) >= moveTol(ev)) {
         renderer.domElement.style.cursor = "grabbing";
@@ -812,27 +1219,23 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       }
       return;
     }
-    const { hits, rect } = raycastParts(ev.clientX, ev.clientY);
-    const ids = uniqueHitIds(hits);
-    const hid = ids.length ? ids[0] : null;
-    if (hid !== hoveredId) {
-      hoveredId = hid;
-      applyVisibilityAndHighlight();
-      renderNow();
-      if (typeof opts.onHover === "function") opts.onHover(hoveredId);
+    if (camMoving) {
+      pendingHoverMove = true;
+      return;
     }
-    renderer.domElement.style.cursor = hid ? "pointer" : "grab";
-    const depthInfo = (hid && ids.length > 1) ? `[1/${ids.length}]` : "";
-    showTip(hid, ev.clientX, ev.clientY, rect, depthInfo);
+    pendingHoverMove = false;
+    scheduleHoverPick();
   };
   const onLeave = () => {
     dragging = false;
+    pendingHoverMove = false;
+    if (hoverRaf) { cancelAnimationFrame(hoverRaf); hoverRaf = 0; }
     tip.hidden = true;
     renderer.domElement.style.cursor = "grab";
     if (hoveredId !== null) {
       hoveredId = null;
-      applyVisibilityAndHighlight();
-      renderNow();
+      applyHighlight();
+      kickLoop(0);
       if (typeof opts.onHover === "function") opts.onHover(null);
     }
   };
@@ -861,13 +1264,36 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     focusPart(pid);
   };
   renderer.domElement.addEventListener("pointerdown", onDown, { capture: true });
-  renderer.domElement.addEventListener("pointermove", onMove);
+  renderer.domElement.addEventListener("pointermove", onMove, { passive: true });
   renderer.domElement.addEventListener("pointerleave", onLeave);
   renderer.domElement.addEventListener("pointerup", onUp, { capture: true });
   renderer.domElement.addEventListener("click", onClick);
   renderer.domElement.addEventListener("dblclick", onDblClick, { capture: true });
   window.addEventListener("pointerup", onWinUp);
-  loop(lastT);
+  renderNow(true);
+
+  let thumbCanvas = null, thumbCtx = null;
+  const makeSnapshot = (maxWidth = 0) => {
+    renderNow(true);
+    const src = renderer.domElement;
+    if (maxWidth > 0 && src.width > maxWidth && typeof document !== "undefined") {
+      const s = maxWidth / src.width;
+      const w = Math.max(1, Math.round(src.width * s));
+      const h = Math.max(1, Math.round(src.height * s));
+      if (!thumbCanvas) {
+        thumbCanvas = document.createElement("canvas");
+        thumbCtx = thumbCanvas.getContext("2d");
+      }
+      if (thumbCanvas.width !== w) thumbCanvas.width = w;
+      if (thumbCanvas.height !== h) thumbCanvas.height = h;
+      if (thumbCtx) {
+        thumbCtx.clearRect(0, 0, w, h);
+        thumbCtx.drawImage(src, 0, 0, w, h);
+        try { return thumbCanvas.toDataURL("image/jpeg", 0.82); } catch (_e) {}
+      }
+    }
+    try { return src.toDataURL("image/png"); } catch (_e) { return ""; }
+  };
 
   return {
     size: cfg.sizeOverride || [size.x * unitScale, (zUp ? size.y : size.z) * unitScale, (zUp ? size.z : size.y) * unitScale],
@@ -893,15 +1319,16 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       camera.position.fromArray(st.pos);
       controls.target.fromArray(st.target);
       controls.update();
-      renderNow();
+      renderNow(true);
     },
     setPartHidden(id, hidden) {
       const entry = parsed.partsMap.get(id);
       if (!entry) return;
       entry.hidden = !!hidden;
       if (isolatedId === id && entry.hidden) isolatedId = null;
-      applyVisibilityAndHighlight();
-      renderNow();
+      applyVisibility();
+      applyHighlight();
+      renderNow(true);
     },
     isPartHidden(id) {
       return !!parsed.partsMap.get(id)?.hidden;
@@ -909,44 +1336,57 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     setIsolated(id) {
       isolatedId = (id && parsed.partsMap.has(id)) ? id : null;
       if (isolatedId) parsed.partsMap.get(isolatedId).hidden = false;
-      applyVisibilityAndHighlight();
-      renderNow();
+      applyVisibility();
+      applyHighlight();
+      renderNow(true);
     },
     showAllParts() {
       isolatedId = null;
       for (const entry of parsed.partsMap.values()) entry.hidden = false;
-      applyVisibilityAndHighlight();
-      renderNow();
+      applyVisibility();
+      applyHighlight();
+      renderNow(true);
     },
     setExplode(norm) {
       explodeAmt = Math.max(0, Math.min(1, Number(norm) || 0));
       for (const entry of parsed.partsMap.values()) {
         entry.wrap.position.copy(entry.localExplodeDir).multiplyScalar(explodeAmt * 0.9);
       }
-      renderNow();
+      updateSceneMatrices();
+      kickLoop(0);
     },
     setPlaying(b) {
       if (!hasAnimation) return;
       playing = !!b;
       lastT = performance.now();
-      renderNow();
+      renderNow(false);
+      if (playing) kickLoop(60);
     },
     seek(norm) {
       if (!mixer || !duration) return;
       const clamped = Math.max(0, Math.min(1, Number(norm) || 0));
       mixer.setTime(clamped * duration);
+      updateSceneMatrices();
       emitTick();
-      renderNow();
+      renderNow(true);
     },
-    resetView,
-    snapshotDataUrl() { renderNow(); try { return renderer.domElement.toDataURL("image/png"); } catch (_e) { return ""; } },
+    resetView() {
+      resetView();
+      renderNow(true);
+    },
+    snapshotDataUrl: makeSnapshot,
     dispose() {
       alive = false;
       if (raf) cancelAnimationFrame(raf);
+      if (hoverRaf) cancelAnimationFrame(hoverRaf);
       detachVis();
       ro.disconnect();
+      window.removeEventListener("scroll", invalidateRects, { capture: true });
+      controls.removeEventListener("start", onStart);
+      controls.removeEventListener("end", onEnd);
+      controls.removeEventListener("change", onCtrl);
       renderer.domElement.removeEventListener("pointerdown", onDown, { capture: true });
-      renderer.domElement.removeEventListener("pointermove", onMove);
+      renderer.domElement.removeEventListener("pointermove", onMove, { passive: true });
       renderer.domElement.removeEventListener("pointerleave", onLeave);
       renderer.domElement.removeEventListener("pointerup", onUp, { capture: true });
       renderer.domElement.removeEventListener("click", onClick);
@@ -960,14 +1400,14 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       selHelper.material.dispose();
       hovHelper.geometry.dispose();
       hovHelper.material.dispose();
+      selEdgeMat.dispose();
+      hovEdgeMat.dispose();
+      for (const hm of hlMeshMats.values()) hm.dispose();
+      hlMeshMats.clear();
       renderer.dispose();
       parsed.root.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
       grid.geometry.dispose();
       grid.material.dispose();
-      for (const entry of parsed.partsMap.values()) {
-        entry.meshes.forEach((m) => m.material.dispose());
-        entry.edges.forEach((e) => e.material.dispose());
-      }
       parsed.materials.forEach((m) => m.dispose());
       parsed.edgeMat.dispose();
       parsed.defaultMat.dispose();

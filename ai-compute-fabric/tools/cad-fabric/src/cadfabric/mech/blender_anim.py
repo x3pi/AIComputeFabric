@@ -1,5 +1,6 @@
 """Runs inside Blender: blender -b --factory-startup --python blender_anim.py -- <stl_tar> <meta_json> <out_blend> <out_glb> <frames_dir> [n_frames]
 Imports an exported mechanical STL assembly, assigns PBR materials, rigs LINKS/JOINTS, animates gait/joints, saves .blend/.glb, and renders HD Workbench frames."""
+import fnmatch
 import json
 import math
 import os
@@ -28,7 +29,45 @@ def _material(name, rgba, metallic=0.2, roughness=0.45):
     return mat
 
 
-def _part_material(part_name):
+def _hex_rgba(s):
+    h = str(s or "").strip().lstrip("#")
+    if len(h) == 6:
+        try:
+            return (int(h[0:2], 16) / 255.0, int(h[2:4], 16) / 255.0, int(h[4:6], 16) / 255.0, 1.0)
+        except ValueError:
+            pass
+    return None
+
+
+def _lookup_custom_material(part_name, custom_colors):
+    if not isinstance(custom_colors, dict):
+        return None
+    spec = custom_colors.get(part_name)
+    if spec is None:
+        for pat, val in custom_colors.items():
+            if fnmatch.fnmatchcase(part_name, str(pat)):
+                spec = val
+                break
+    if spec is None:
+        return None
+    if isinstance(spec, str):
+        rgba = _hex_rgba(spec)
+        return _material("mat_custom_" + spec.lstrip("#")[:10], rgba, 0.45, 0.38) if rgba else None
+    if isinstance(spec, dict):
+        rgba = _hex_rgba(spec.get("hex") or spec.get("color"))
+        if not rgba:
+            return None
+        met = float(spec.get("metallic", 0.45))
+        rgh = float(spec.get("roughness", 0.38))
+        return _material("mat_custom_%s_%d_%d" % (str(spec.get("hex") or spec.get("color")).lstrip("#")[:8], round(met * 100), round(rgh * 100)), rgba, met, rgh)
+    return None
+
+
+def _part_material(part_name, custom_colors=None):
+    custom = _lookup_custom_material(part_name, custom_colors)
+    if custom is not None:
+        return custom
+    low = part_name.lower()
     if part_name in ("shell_head", "shell_abdomen"):
         return _material("mat_carapace", (0.14, 0.16, 0.20, 1.0), 0.35, 0.32)
     if part_name in ("body_bottom", "body_top"):
@@ -43,6 +82,30 @@ def _part_material(part_name):
         return _material("mat_servo", (0.11, 0.12, 0.14, 1.0), 0.05, 0.45)
     if part_name.startswith("horn_"):
         return _material("mat_horn", (0.75, 0.16, 0.16, 1.0), 0.80, 0.28)
+    if any(k in low for k in ("pier_rc", "floor_slab", "floor_perimeter", "access_ramp", "grout_pad")):
+        return _material("mat_concrete", (0.73, 0.75, 0.77, 1.0), 0.0, 0.88)
+    if "col_stage" in low:
+        return _material("mat_col_slate", (0.23, 0.36, 0.50, 1.0), 0.52, 0.38)
+    if any(k in low for k in ("roof_skylight", "skylight")):
+        return _material("mat_skylight", (0.46, 0.73, 0.91, 1.0), 0.05, 0.18)
+    if any(k in low for k in ("roof_deck", "gable_fascia", "eave_fascia", "cladding")):
+        return _material("mat_cladding", (0.87, 0.89, 0.92, 1.0), 0.28, 0.42)
+    if any(k in low for k in ("roof_space_truss", "roof_purlin")):
+        return _material("mat_galv_truss", (0.76, 0.80, 0.84, 1.0), 0.72, 0.30)
+    if any(k in low for k in ("pin_flag", "erection_", "gin_pole", "snub_strut", "safety_curb")):
+        return _material("mat_safety_orange", (0.89, 0.44, 0.14, 1.0), 0.25, 0.38)
+    if any(k in low for k in ("wear_pad", "antirot_key")):
+        return _material("mat_bronze_pad", (0.78, 0.56, 0.22, 1.0), 0.32, 0.40)
+    if any(k in low for k in ("hyd_cyl", "winch_unit")):
+        return _material("mat_hyd_teal", (0.15, 0.30, 0.40, 1.0), 0.58, 0.32)
+    if any(k in low for k in ("col_baseplate", "base_stiffener", "collar_upper", "col_top_cap", "guy_collar", "spreader_arm", "pier_stay_bracket", "shear_lug", "girt_")):
+        return _material("mat_gunmetal", (0.20, 0.23, 0.27, 1.0), 0.62, 0.36)
+    if any(k in low for k in ("cable_", "turnbuckle", "lock_pin", "anchor_bolt")):
+        return _material("mat_alloy_steel", (0.83, 0.86, 0.90, 1.0), 0.88, 0.24)
+    if "pallet_cargo" in low:
+        return _material("mat_cardboard", (0.76, 0.54, 0.34, 1.0), 0.0, 0.85)
+    if "forklift_body" in low:
+        return _material("mat_forklift_yellow", (0.91, 0.68, 0.09, 1.0), 0.20, 0.40)
     if part_name.startswith(("bearing_", "screw_")):
         return _material("mat_steel", (0.82, 0.85, 0.89, 1.0), 0.92, 0.22)
     if part_name.startswith("pcb_") or part_name == "regulator":
@@ -61,7 +124,7 @@ def _smoothstep(edge0, edge1, x):
     return t * t * (3.0 - 2.0 * t)
 
 
-def _import_stl(path, part_name):
+def _import_stl(path, part_name, custom_colors=None):
     before = set(bpy.data.objects)
     try:
         bpy.ops.wm.stl_import(filepath=path, global_scale=0.001)
@@ -75,7 +138,7 @@ def _import_stl(path, part_name):
     if obj.data:
         obj.data.name = part_name
         obj.data.materials.clear()
-        obj.data.materials.append(_part_material(part_name))
+        obj.data.materials.append(_part_material(part_name, custom_colors=custom_colors))
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
     try:
@@ -134,6 +197,39 @@ def _build_rig(joints, links, imported):
         obj.matrix_parent_inverse = par.matrix_world.inverted()
     bpy.context.view_layer.update()
     return root_emp, joint_emp
+
+
+def _compute_studio_framing(lo_xyz, hi_xyz, meta=None):
+    """Compute studio plinth height, bounding center/diag, and camera parameters from world bounds (meters)."""
+    meta = meta or {}
+    ground_z_mm = meta.get("ground_z")
+    if ground_z_mm is not None:
+        gz_m = float(ground_z_mm) * 0.001
+        eff_lo = (lo_xyz[0], lo_xyz[1], max(lo_xyz[2], gz_m))
+        plinth_depth = 0.08
+        plinth_z = gz_m - 0.041
+    else:
+        eff_lo = tuple(lo_xyz)
+        plinth_depth = 0.004
+        plinth_z = lo_xyz[2] - 0.0021
+    eff_hi = (hi_xyz[0], hi_xyz[1], max(hi_xyz[2], eff_lo[2] + 1e-4))
+    center = tuple(0.5 * (eff_lo[i] + eff_hi[i]) for i in range(3))
+    diag = math.sqrt(sum((eff_hi[i] - eff_lo[i]) ** 2 for i in range(3))) or 1.0
+    cam_cfg = meta.get("camera") or {}
+    return {
+        "center": center,
+        "diag": diag,
+        "plinth_z": plinth_z,
+        "plinth_depth": plinth_depth,
+        "az_start": float(cam_cfg.get("az_start", -42.0)),
+        "az_span": float(cam_cfg.get("az_span", 94.0)),
+        "el_deg": float(cam_cfg.get("el_deg", 23.0)),
+        "el_arc": float(cam_cfg.get("el_arc", 6.0)),
+        "distance_scale": float(cam_cfg.get("distance_scale", 1.95)),
+        "lens": float(cam_cfg.get("lens", 50.0)),
+        "world_color": tuple(float(c) for c in cam_cfg.get("world_color", (0.93, 0.94, 0.96)))[:3],
+        "plinth_color": (lambda c: c + (1.0,) if len(c) == 3 else c[:4])(tuple(float(v) for v in cam_cfg.get("plinth_color", (0.84, 0.86, 0.89, 1.0)))),
+    }
 
 
 def _animate_spider(root_emp, joint_emp, joints, n_frames):
@@ -224,8 +320,15 @@ def main():
 
     with open(meta_json, encoding="utf-8") as f:
         meta = json.load(f) or {}
-    links = meta.get("LINKS") or {}
-    joints = meta.get("JOINTS") or {}
+    links = meta.get("LINKS") or meta.get("links") or {}
+    raw_joints = meta.get("JOINTS") or meta.get("joints") or {}
+    if isinstance(raw_joints, list):
+        raw_joints = {str(j.get("name") or f"j_{idx}"): j for idx, j in enumerate(raw_joints) if isinstance(j, dict)}
+    joints = {
+        jn: j for jn, j in (raw_joints or {}).items()
+        if isinstance(j, dict) and j.get("animate", True) and j.get("range") and j.get("origin") and j.get("axis")
+    }
+    custom_colors = meta.get("COLORS") or meta.get("colors") or {}
 
     imported = {}
     with tempfile.TemporaryDirectory(prefix="cf-stl-") as tmp:
@@ -238,7 +341,7 @@ def main():
                     stl_files.append(os.path.join(root, fn))
         for fp in stl_files:
             part_name = os.path.splitext(os.path.basename(fp))[0]
-            obj = _import_stl(fp, part_name)
+            obj = _import_stl(fp, part_name, custom_colors=custom_colors)
             if obj is not None:
                 imported[part_name] = obj
 
@@ -265,13 +368,14 @@ def main():
                     lo_all[ax] = min(lo_all[ax], p[ax])
                     hi_all[ax] = max(hi_all[ax], p[ax])
 
-    center = (lo_all + hi_all) / 2
-    diag = (hi_all - lo_all).length or 1.0
+    studio = _compute_studio_framing((lo_all.x, lo_all.y, lo_all.z), (hi_all.x, hi_all.y, hi_all.z), meta)
+    center = Vector(studio["center"])
+    diag = studio["diag"]
 
-    bpy.ops.mesh.primitive_cylinder_add(vertices=64, radius=diag * 1.6, depth=0.004, location=(center.x, center.y, lo_all.z - 0.0021))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=64, radius=diag * 1.6, depth=studio["plinth_depth"], location=(center.x, center.y, studio["plinth_z"]))
     plinth = bpy.context.active_object
     plinth.name = "studio_plinth"
-    plinth.data.materials.append(_material("mat_plinth", (0.84, 0.86, 0.89, 1.0), 0.05, 0.90))
+    plinth.data.materials.append(_material("mat_plinth", studio["plinth_color"], 0.05, 0.90))
 
     sc.render.engine = "BLENDER_WORKBENCH"
     sc.render.resolution_x, sc.render.resolution_y = 1280, 720
@@ -294,22 +398,22 @@ def main():
         pass
 
     sc.world = sc.world or bpy.data.worlds.new("w")
-    sc.world.color = (0.93, 0.94, 0.96)
+    sc.world.color = studio["world_color"]
 
     cam = bpy.data.objects.new("anim_cam", bpy.data.cameras.new("anim_cam"))
     sc.collection.objects.link(cam)
     sc.camera = cam
     cam.data.type = "PERSP"
-    cam.data.lens = 50.0
+    cam.data.lens = studio["lens"]
     cam.data.clip_start, cam.data.clip_end = 0.005, diag * 20
 
     for i in range(n_frames):
         u = i / max(1, n_frames - 1)
         sc.frame_set(1 + i)
-        az = math.radians(-42.0 + 94.0 * u)
-        el = math.radians(23.0 + 6.0 * math.sin(u * math.pi))
+        az = math.radians(studio["az_start"] + studio["az_span"] * u)
+        el = math.radians(studio["el_deg"] + studio["el_arc"] * math.sin(u * math.pi))
         d = Vector((math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el))).normalized()
-        cam.location = center + d * (diag * 1.95)
+        cam.location = center + d * (diag * studio["distance_scale"])
         cam.rotation_euler = (center - cam.location).to_track_quat("-Z", "Y").to_euler()
         sc.render.filepath = os.path.join(frames_dir, f"frame_{i:03d}.png")
         bpy.ops.render.render(write_still=True)

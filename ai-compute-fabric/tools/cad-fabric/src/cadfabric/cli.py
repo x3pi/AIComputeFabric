@@ -37,7 +37,7 @@ def cmd_configure(a):
             ent["effort"] = a.advisor_effort
         if getattr(a, "advisor_fallback_model", None) and a.advisor_cli == "claude":
             ent["fallback_model"] = a.advisor_fallback_model
-    kept = {k: cur[k] for k in ("design_mode", "planner_model", "planner_effort", "worker_model", "worker_effort", "followup_effort", "mech_budget_usd", "mech_auto_run") if k in cur}
+    kept = {k: cur[k] for k in ("design_mode", "planner_model", "planner_effort", "worker_model", "worker_effort", "followup_effort", "mech_budget_usd", "mech_auto_run", "advisor_hours") if k in cur}
     clean, err = config.validate_settings({**kept, "advisors": [{k: v for k, v in x.items() if k != "key_file"} for x in advs], "url": a.url or cur["url"], "model": cur["model"] if a.model is None else a.model, "planner": a.planner or cur["planner"],
                                            "worker": getattr(a, "worker", None) or cur.get("worker") or "qwen",
                                            "relay": {"host": a.relay_host if a.relay_host is not None else cur["relay"].get("host", ""),

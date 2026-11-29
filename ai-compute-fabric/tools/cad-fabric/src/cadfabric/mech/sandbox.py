@@ -1,5 +1,5 @@
 """A throw-away Docker container without network. Files travel through `docker exec`, so no host folder is mounted."""
-import io, os, shutil, subprocess, tarfile, uuid
+import io, os, shutil, subprocess, tarfile, time, uuid
 from .. import activity
 from ..cq_backend import NOWIN
 
@@ -34,6 +34,17 @@ def ensure_image(image=None, log=None):
     return img
 
 
+def stop_note(rc, took, limit):
+    """What to add to the output of a step that was stopped from outside, which otherwise ends without a word: the model that reads it, and the user, must know
+    that it was the time or the memory and not an error in the code. One line, because the last line is what the chat shows."""
+    if rc in (124, 137) and took >= limit:
+        return ("\nQUÁ GIỜ (TIME LIMIT %d s): the step was stopped for taking too long; the same code will fail again. Make it cheaper: union the cutters and cut "
+                "once, fewer fillets/chamfers/sweeps, do not rebuild solids in loops." % limit)
+    if rc == 137:
+        return "\nBỊ NGẮT (KILLED after %d s), most likely out of memory: make the geometry lighter (fewer repeated solids, fillets and sweeps)." % took
+    return ""
+
+
 class Box:
     def __init__(self, tag="work", image=None, cpus=None, memory="5g", log=None):
         img = ensure_image(image, log=log)
@@ -60,8 +71,9 @@ class Box:
     def run(self, args, timeout=600):
         """args: argv list run in the work folder -> (returncode, combined output)."""
         with activity.track("Sandbox đang dựng và kiểm tra", "tool", timeout):
+            started = time.monotonic()
             rc, out, _ = self._sh(["docker", "exec", "-w", "/home/cad/work", self.name, "timeout", "-k", "5", str(timeout)] + list(args), timeout=timeout + 30)
-        return rc, out
+        return rc, out + stop_note(rc, time.monotonic() - started, timeout)
 
     def pull_tar(self, folder):
         rc, out, data = self._sh(["docker", "exec", self.name, "tar", "-C", "/home/cad/work", "-cf", "-", folder])

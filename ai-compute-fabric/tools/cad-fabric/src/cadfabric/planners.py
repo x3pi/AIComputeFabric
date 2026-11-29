@@ -6,7 +6,7 @@
   codex-relay  the Codex CLI on another machine over ssh (config relay.host / relay.codex); credentials only from the ssh agent/keys or $SSHPASS.
 A planner failure never loses the plan: it falls back to `nothink` and says so in the raw text."""
 import json, os, re, shutil, subprocess, tempfile
-from . import advisors
+from . import advisors, proc
 from .cq_backend import NOWIN
 
 PREFIX = ("You are an advisor for a CAD automation agent. Answer ONLY from the text below, in plain text, concisely. "
@@ -41,8 +41,10 @@ def ask_codex(prompt, cfg, timeout=300, raw=False):
         return "", "codex CLI not found (install it and log in, or set codex_bin)"
     try:
         with tempfile.TemporaryDirectory(prefix="cadfabric-codex-") as wd:
-            r = subprocess.run([exe, "exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "-C", wd, "-"], input=(prompt[:30000] if raw else PREFIX + prompt[:30000]),
+            r = proc.run([exe, "exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "-C", wd, "-"], input=(prompt[:30000] if raw else PREFIX + prompt[:30000]),
                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, cwd=wd, **NOWIN)
+    except proc.Stopped:
+        return "", "stopped by user"
     except subprocess.TimeoutExpired:
         return "", "codex timed out after %ds" % timeout
     except OSError as e:
@@ -59,7 +61,9 @@ def ask_relay(prompt, cfg, timeout=300):
     argv = (["sshpass", "-e"] if os.environ.get("SSHPASS") and shutil.which("sshpass") else []) + \
            ["ssh", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=15", rel["host"], cmd]
     try:
-        r = subprocess.run(argv, input=PREFIX + prompt[:30000], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, **NOWIN)
+        r = proc.run(argv, input=PREFIX + prompt[:30000], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, **NOWIN)
+    except proc.Stopped:
+        return "", "stopped by user"
     except subprocess.TimeoutExpired:
         return "", "codex relay timed out after %ds" % timeout
     except OSError as e:
