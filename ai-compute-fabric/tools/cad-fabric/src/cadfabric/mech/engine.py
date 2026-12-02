@@ -810,6 +810,10 @@ class Project:
         try:
             with open(englib.__file__, encoding="utf-8") as f:
                 box.put("englib.py", f.read())
+            _est_path = os.path.join(os.path.dirname(englib.__file__), "englib_structural.py")
+            if os.path.isfile(_est_path):
+                with open(_est_path, encoding="utf-8") as f:
+                    box.put("englib_structural.py", f.read())
             for _ in range(calc_tries):
                 c_user = "DESIGN REQUEST:\n%s\n\nENGINEERING RESEARCH:\n%s" % (clean_req, research_md[:6000])
                 if prev_context:

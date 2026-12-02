@@ -72,9 +72,9 @@ BUILD123D_RULES = """Critical build123d 0.13 & cadlib rules (prefer `cadlib.*` h
 - Primitives: NO `pos=`, `r=`, `h=`, or `axis=` keywords on `bd.Cylinder`/`bd.Box`/`bd.Cone`. Use `cadlib.cyl(d, length, at=..., axis=...)`, `cadlib.tube(...)`, `cadlib.cone(...)`, `cadlib.box(...)`!
 - Revolves & curved/tapered sweeps: use `cadlib.revolve_profile`, `cadlib.revolve_shell`, `cadlib.sweep_profile`, `cadlib.sweep_tube`. If using wires directly: `wire @ t` is 3D position `Vector` (NOT `^`!), `wire % t` is tangent `Vector`, `bd.Line(p1, p2)` ALWAYS needs two endpoints, and `bd.fillet(edges, r)` vs `solid.fillet(r, edges)` differ in arg order (or use `cadlib.safe_fillet`).
 - Physical Joinery & Zero-Ghost-Gap Rule (CRITICAL):
-  * NEVER insert fake `0.5–3.0 mm` air gaps between rigidly mounted/bolted parts to dodge `no_shared_volume`: nominal `0.00 mm` flush face contact has `0.0 mm³` common volume and passes! Use `cadlib.Port` + `cadlib.connect_ports(..., offset=0.0)` or shared boundary coordinates so mating faces are flush (`dist <= 0.05 mm`).
-  * Linear guide rails (`captive_rod`) MUST terminate inside machined end-clamp ears (`cadlib.guide_rail_stage`), never float in front of a block. Sliding carriages (`cylindrical_slide`) MUST have `360°` thru-bores wrapping around their rails (`0.1–0.25 mm` radial clearance), never float beside them.
-  * Fastened parts MUST use `cadlib.bolted_joint_pair(...)` so bolts span both parts with seated heads. Friction pads (`GRIP_PAD`) MUST seat in milled pockets via `cadlib.keyed_pad_pair(...)`.
+  * NEVER insert fake `0.5–3.0 mm` air gaps between attached parts (flanges, panels, lids, boards, brackets, inserts) to dodge `no_shared_volume`: nominal `0.00 mm` flush face contact has `0.0 mm³` common volume and passes! Use `cadlib.Port` + `cadlib.connect_ports(..., offset=0.0)` or shared boundary coordinates so mating faces meet cleanly (`dist <= 0.05 mm`).
+  * Sliding or rotating joints (`cylindrical_slide`, `revolute_bearing`, `captive_rod`) must properly enclose or guide their moving member (e.g., thru-bores or clamped ears with working radial clearance; optional helpers like `cadlib.guide_rail_stage` or `cadlib.bearing_seat_cut` can be used when applicable) rather than floating beside the mating body.
+  * When an assembly uses bolted joints or stepped/keyed pads, optional helpers such as `cadlib.bolted_joint_pair(...)` and `cadlib.keyed_pad_pair(...)` keep fasteners spanning both parts and inserts seated in milled pockets; for snap-fits, welds, adhesives, threaded mounts, or wood joinery, model direct nominal engagement matching the physical joint.
 """ + cadlib.CADLIB_DOC
 
 LEAD = """You are the lead mechanical engineer planning a build in %s
@@ -96,7 +96,7 @@ ASSEMBLY_SYSTEM = LEAD + """
 STEP 2 of 2 (keep the emitted code compact, under 24000 tokens). You are given your module from step 1. Reply with ONE ```python block that is appended to it (do not resend it) and defines
 `def assemble(P):` with P = {task name: solid}; it returns (parts, meta): parts = {final part label: solid} for EVERY part of the assembly including bought parts and screws, placed in the world frame;
 meta = the metadata the specification asks for (a JSON-serialisable dict; {} if none).
-ALWAYS populate `meta["GROUND"]` (e.g. `["BASE_PLATE"]` or `["BENCH_TOP"]`) and `meta["MATES"]` (`[{"a": ..., "b": ..., "kind": "rigid_flush"|"rigid_bolted"|"cylindrical_slide"|"revolute_bearing"|"captive_rod", ...}]`) so the OpenCASCADE B-Rep auditor verifies full physical connectivity, zero floating parts, and joint wrapping.
+ALWAYS populate `meta["GROUND"]` (fixed/reference parts, e.g. `["BASE"]` or `["HOUSING"]`) and `meta["MATES"]` (`[{"a": ..., "b": ..., "kind": "rigid_flush"|"rigid_bolted"|"press_fit"|"cylindrical_slide"|"revolute_bearing"|"captive_rod"|"weld"|"adhesive"|"snap_fit"|"threaded"|"belt_gear"|"wood_joint"|"spring"|"<custom_kind>", ...}]`) so the OpenCASCADE B-Rep auditor verifies connectivity, zero floating parts, and joint engagement; add optional rule overrides in `meta["MATE_RULES"]` or inline (`max_gap`, `min_contact_span_mm`, `min_engage_mm`, `max_overlap_mm3`, `require_wrap`) for custom kinds, and list off-the-shelf/bought part labels or globs in `meta["PURCHASED"]` (e.g. `["BOLT_*", "BEARING_*", "MOTOR_*"]`) for accurate BOM classification.
 Place repeated subassemblies (legs, joints, servos, horns, bearings, screws, and metadata entries) using loops over small coordinate/sign tables rather than unrolling every instance.
 Nobody can test assemble() before all tasks exist, so keep it correct and plain, and split it into small functions (per subsystem or joint) so that a later fix can replace one of them.
 You may redefine a helper or constant from step 1 if it turns out to be wrong."""
@@ -144,21 +144,21 @@ QUERY_EXTRACT_SYSTEM = """You extract 2 to 4 concise public engineering search q
 CRITICAL PRIVACY RULE: NEVER include private file paths, company/person names, emails, keys, or proprietary text—only generic technical terms, dimensions, load types, and ISO/EN/ASTM/ASCE/patent keywords.
 Reply with ONE ```json block: {"queries": ["...", "..."]}."""
 
-WEB_RESEARCH_SYSTEM = """You are a senior mechanical & structural engineering researcher.
-Given a design request and public web search snippets, synthesize concise, actionable engineering constraints BEFORE CAD modeling starts:
-1. Applicable standards & safety factors (e.g. EN 1993-1-1 / EC3, EN 1992-4 / EC2, EN 10219, ISO 898-1, EN 12385-4).
-2. Relevant patent principles / proven industrial mechanisms (articulated bases, telescoping latches, internal guying, etc.).
-3. Recommended standard commercial sections & fasteners with concrete numbers (mm, MPa, kN).
-4. Critical failure modes & formulas to check in Python (`calc.py`).
+WEB_RESEARCH_SYSTEM = """You are a senior multidisciplinary engineering researcher.
+Given a design request, optional domain skills, and public web search snippets, synthesize concise, actionable engineering constraints BEFORE CAD modeling starts:
+1. Applicable standards, safety factors, and design rules matching the product's domain (select the standards relevant to the brief—e.g. mechanical/ISO/DIN/ASME, plastics/DFM/draft/snap-fit, electronics/IEC/IPC, woodworking/joinery, fluid/thermal, or civil/structural when requested).
+2. Proven mechanisms, joinery methods, or architectural patterns appropriate to this product.
+3. Recommended standard commercial sizes, stock materials, or off-the-shelf components with concrete numbers (mm, MPa, N, W, °C, tolerances).
+4. Critical failure modes, fits/clearances, and analytical checks to verify in Python (`calc.py`).
 Keep your Markdown response concise (under 700 words) and cite source URLs where useful."""
 
-CALC_SYSTEM = """You are a principal structural, mechanical & kinematic verification engineer.
-Write a self-contained Python verification script `calc.py` using `englib` to calculate and verify all critical loads, buckling, deflections, cable tensions, hydraulic thrusts, fasteners, and foundation/stability limits BEFORE generating `spec.md` or 3D CAD.
+CALC_SYSTEM = """You are a principal multidisciplinary engineering verification specialist.
+Write a self-contained Python verification script `calc.py` using `englib` (and `math` or any domain helper library referenced by active skills) to calculate and verify the critical sizing, fits/clearances, strength/safety margins, kinematics, thermal/flow, or manufacturability constraints appropriate to THIS request BEFORE generating `spec.md` or 3D CAD.
 Reply with ONE ```python block ONLY (no prose outside it).
 Rules:
-1. Allowed imports ONLY: `englib`, `math`, `json`, `os`, `sys`, `re`, `itertools`, `statistics`, `collections`, `functools`. Never use `open`, `subprocess`, `socket`, `urllib`, `eval`, or `exec`.
-2. Instantiate `suite = englib.CalcSuite()`, store verified key design dimensions/parameters via `suite.set_param(key, value)` (in mm, MPa, kN), and register every engineering check with `suite.check(id, fn, text="...")` where `fn()` returns `(ok_bool, detail_str)`.
-3. Pick standard commercial sizes so that EVERY engineering check passes (`passed == total >= 3`). If a previous run failed, adjust the section/thickness/actuator/anchor dimensions until all checks pass with healthy safety margins.
+1. Allowed imports ONLY: `englib`, `englib_structural` (optional), `math`, `json`, `os`, `sys`, `re`, `itertools`, `statistics`, `collections`, `functools`. Never use `open`, `subprocess`, `socket`, `urllib`, `eval`, or `exec`.
+2. Instantiate `suite = englib.CalcSuite()`, store verified key design dimensions/parameters via `suite.set_param(key, value)` (use clear engineering units such as mm, MPa, N, deg), and register every engineering check with `suite.check(id, fn, text="...")` where `fn()` returns `(ok_bool, detail_str)`.
+3. Choose standard dimensions/materials/components appropriate to the domain so that EVERY engineering check passes (`passed == total >= 3`). If a previous run failed, adjust the design parameters until all checks pass with healthy margins.
 4. Call `suite.emit()` at the end.
 
 """ + englib.ENGLIB_DOC

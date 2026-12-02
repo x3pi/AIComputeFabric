@@ -55,6 +55,62 @@ def _occt():
 
 _NON_STRUCTURAL_HINTS = ("LED", "ACCENT", "GLASS", "BADGE", "DECAL", "TRIM")
 
+_RULE_KEYS = (
+    "max_gap", "min_contact_span_mm", "min_engage_mm", "max_overlap_mm3",
+    "require_wrap", "check_bolts", "wrap_mode", "min_wrap_sectors", "min_wrap_quads",
+)
+
+BUILTIN_MATE_RULES = {
+    "rigid_flush": {"max_gap": 0.05, "min_contact_span_mm": 1.5, "min_engage_mm": 0.0, "max_overlap_mm3": 0.5, "require_wrap": False, "check_bolts": False},
+    "rigid_bolted": {"max_gap": 0.05, "min_contact_span_mm": 1.5, "min_engage_mm": 0.0, "max_overlap_mm3": 0.5, "require_wrap": False, "check_bolts": True},
+    "rigid_bolted_pin": {"max_gap": 0.65, "min_contact_span_mm": 0.0, "min_engage_mm": 0.0, "max_overlap_mm3": 0.5, "require_wrap": False, "check_bolts": False},
+    "press_fit": {"max_gap": 0.05, "min_contact_span_mm": 1.5, "min_engage_mm": 0.0, "max_overlap_mm3": 15.0, "require_wrap": False, "check_bolts": False},
+    "weld": {"max_gap": 0.10, "min_contact_span_mm": 1.5, "min_engage_mm": 0.0, "max_overlap_mm3": 2.0, "require_wrap": False, "check_bolts": False},
+    "adhesive": {"max_gap": 0.15, "min_contact_span_mm": 2.0, "min_engage_mm": 0.0, "max_overlap_mm3": 0.5, "require_wrap": False, "check_bolts": False},
+    "wood_joint": {"max_gap": 0.15, "min_contact_span_mm": 2.0, "min_engage_mm": 0.0, "max_overlap_mm3": 1.0, "require_wrap": False, "check_bolts": False},
+    "snap_fit": {"max_gap": 0.35, "min_contact_span_mm": 1.0, "min_engage_mm": 0.0, "max_overlap_mm3": 2.0, "require_wrap": False, "check_bolts": False},
+    "threaded": {"max_gap": 0.40, "min_contact_span_mm": 1.0, "min_engage_mm": 0.0, "max_overlap_mm3": 5.0, "require_wrap": False, "check_bolts": False},
+    "spring": {"max_gap": 0.50, "min_contact_span_mm": 0.5, "min_engage_mm": 0.0, "max_overlap_mm3": 0.5, "require_wrap": False, "check_bolts": False},
+    "belt_gear": {"max_gap": 1.00, "min_contact_span_mm": 1.0, "min_engage_mm": 0.0, "max_overlap_mm3": 2.0, "require_wrap": False, "check_bolts": False},
+    "cylindrical_slide": {"max_gap": 0.65, "min_contact_span_mm": 0.0, "min_engage_mm": 4.0, "max_overlap_mm3": 0.5, "require_wrap": True, "wrap_mode": "slide", "min_wrap_sectors": 5, "min_wrap_quads": 3, "check_bolts": False},
+    "revolute_bearing": {"max_gap": 0.65, "min_contact_span_mm": 0.0, "min_engage_mm": 4.0, "max_overlap_mm3": 0.5, "require_wrap": True, "wrap_mode": "revolute", "min_wrap_sectors": 5, "min_wrap_quads": 3, "check_bolts": False},
+    "captive_rod": {"max_gap": 0.65, "min_contact_span_mm": 0.0, "min_engage_mm": 4.0, "max_overlap_mm3": 0.5, "require_wrap": True, "wrap_mode": "captive", "min_wrap_sectors": 4, "min_wrap_quads": 2, "check_bolts": False},
+}
+_DEFAULT_MATE_RULE = {"max_gap": 0.25, "min_contact_span_mm": 0.5, "min_engage_mm": 0.0, "max_overlap_mm3": 0.5, "require_wrap": False, "check_bolts": False}
+MATE_RULES = {}
+MATE_VALIDATORS = {}
+
+
+def register_mate_kind(kind, validator=None, rule=None):
+    """Register a custom mate `kind` rule dict and/or validator callable `validator(ctx) -> [err_str, ...]`."""
+    k = str(kind or "").strip()
+    if not k:
+        raise ValueError("mate kind must be non-empty")
+    if isinstance(rule, dict):
+        MATE_RULES[k] = dict(rule)
+    if callable(validator):
+        MATE_VALIDATORS[k] = validator
+
+
+def unregister_mate_kind(kind):
+    """Remove a previously registered custom mate `kind` rule/validator."""
+    k = str(kind or "").strip()
+    MATE_RULES.pop(k, None)
+    MATE_VALIDATORS.pop(k, None)
+
+
+def _resolve_mate_rule(kind, spec=None, meta_rules=None):
+    k = str(kind or "rigid_flush").strip()
+    out = dict(_DEFAULT_MATE_RULE)
+    for src in (BUILTIN_MATE_RULES.get(k), MATE_RULES.get(k), (meta_rules or {}).get(k) if isinstance(meta_rules, dict) else None):
+        if isinstance(src, dict):
+            out.update(src)
+    if isinstance(spec, dict):
+        for rk in _RULE_KEYS:
+            if rk in spec and spec[rk] is not None:
+                out[rk] = spec[rk]
+    return out
+
 
 def _axis_tuple(axis):
     if isinstance(axis, str):
@@ -252,6 +308,7 @@ def audit_brep_dir(out_dir, strict_unannotated=False):
             meta = {}
 
     raw_mates = meta.get("MATES") or []
+    meta_rules = meta.get("MATE_RULES") or {}
     ground_pats = meta.get("GROUND") or []
     has_annotations = bool(raw_mates or ground_pats)
     expanded_mates = _expand_mates(raw_mates, names)
@@ -304,7 +361,10 @@ def audit_brep_dir(out_dir, strict_unannotated=False):
             if v <= 0.5:
                 continue
             specs = pair_mates.get(tuple(sorted((a, b))), [])
-            allowed = max((float(s.get("max_overlap_mm3", 15.0)) for s in specs if s.get("kind") == "press_fit"), default=0.5)
+            allowed = max(
+                (float(_resolve_mate_rule(s.get("kind"), s, meta_rules).get("max_overlap_mm3", 0.5)) for s in specs),
+                default=0.5,
+            )
             if v > allowed:
                 overlap_hits.append("%s/%s %.1f" % (a, b, v))
     gate1 = {"check": "no_shared_volume", "ok": not overlap_hits, "detail": "; ".join(overlap_hits[:10]) or "ok"}
@@ -323,7 +383,10 @@ def audit_brep_dir(out_dir, strict_unannotated=False):
                 continue
             d = get_dist(a, b)
             specs = pair_mates.get(tuple(sorted((a, b))), [])
-            max_gap = max((float(s.get("max_gap", 0.05 if s.get("kind") in ("rigid_flush", "press_fit") else 0.65)) for s in specs), default=0.05)
+            max_gap = max(
+                (float(_resolve_mate_rule(s.get("kind"), s, meta_rules).get("max_gap", 0.05)) for s in specs),
+                default=0.05,
+            )
             if d <= max_gap:
                 adj_all[a].append((b, d))
                 adj_all[b].append((a, d))
@@ -371,7 +434,7 @@ def audit_brep_dir(out_dir, strict_unannotated=False):
         "detail": "; ".join(float_diag) if float_diag else ("ok (%d parts rooted at %s)" % (len(names), ",".join(ground_nodes[:3]))),
     }
 
-    # Gate 3: Mate contact, flush surface overlap, and bolt engagement
+    # Gate 3: Mate contact, flush surface overlap, bolt engagement, and custom/skill mate validators
     mate_errs = []
     checked_mates = 0
     for rec in expanded_mates:
@@ -380,49 +443,63 @@ def audit_brep_dir(out_dir, strict_unannotated=False):
             continue
         pa, pb, m = rec["a"], rec["b"], rec["spec"]
         kind = str(m.get("kind") or "rigid_flush")
+        rule = _resolve_mate_rule(kind, m, meta_rules)
         checked_mates += 1
         d = get_dist(pa, pb)
         ba, bb = boxes[pa], boxes[pb]
 
-        if kind in ("rigid_flush", "rigid_bolted", "press_fit"):
-            mg = float(m.get("max_gap", 0.05))
-            if d > mg:
-                mate_errs.append("%s(%s/%s):gap=%.2fmm>%.2f" % (kind, pa, pb, d, mg))
-            spans = sorted(_aabb_contact_spans(ba, bb, pad=0.25), reverse=True)
-            min_span = float(m.get("min_contact_span_mm", 1.5))
-            if d <= mg and spans[1] < min_span:
-                mate_errs.append("%s(%s/%s):point_or_edge_touch(span2=%.2fmm<%.1f)" % (kind, pa, pb, spans[1], min_span))
-            if kind == "rigid_bolted":
-                bolts = []
-                for bp in m.get("bolts") or []:
-                    bolts.extend(_match_labels(bp, names))
-                if m.get("bolts") and not bolts:
-                    mate_errs.append("rigid_bolted(%s/%s):no_bolts_found(%s)" % (pa, pb, m.get("bolts")))
-                for blt in bolts:
-                    da, db = get_dist(blt, pa), get_dist(blt, pb)
-                    if da > 0.65 or db > 0.65:
-                        mate_errs.append("bolt(%s@%s/%s):loose(da=%.2f,db=%.2f)" % (blt, pa, pb, da, db))
-                    bblt = boxes[blt]
-                    # Verify bolt spans into bounding interval of BOTH parts along at least one axis
-                    spans_both = any(
-                        min(bblt[k + 3], ba[k + 3]) > max(bblt[k], ba[k]) - 0.1
-                        and min(bblt[k + 3], bb[k + 3]) > max(bblt[k], bb[k]) - 0.1
-                        for k in range(3)
-                    )
-                    if not spans_both:
-                        mate_errs.append("bolt(%s):does_not_span_both(%s,%s)" % (blt, pa, pb))
+        mg = float(rule.get("max_gap", 0.25))
+        if d > mg:
+            mate_errs.append("%s(%s/%s):gap=%.2fmm>%.2f" % (kind, pa, pb, d, mg))
 
-        elif kind in ("cylindrical_slide", "revolute_bearing", "captive_rod"):
-            mg = float(m.get("max_gap", 0.65))
-            if d > mg:
-                mate_errs.append("%s(%s/%s):gap=%.2fmm>%.2f" % (kind, pa, pb, d, mg))
+        min_span = float(rule.get("min_contact_span_mm", 0.0))
+        if min_span > 0.0 and d <= mg:
+            spans = sorted(_aabb_contact_spans(ba, bb, pad=0.25), reverse=True)
+            if spans[1] < min_span:
+                mate_errs.append("%s(%s/%s):point_or_edge_touch(span2=%.2fmm<%.1f)" % (kind, pa, pb, spans[1], min_span))
+
+        min_eng = float(rule.get("min_engage_mm", 0.0))
+        if rule.get("require_wrap") or min_eng > 0.0:
             ax = _axis_tuple(m.get("axis", "z"))
             a0, a1 = _proj_range(ba, ax)
             b0, b1 = _proj_range(bb, ax)
             ov = min(a1, b1) - max(a0, b0)
-            min_eng = float(m.get("min_engage_mm", 4.0))
             if ov < min_eng:
                 mate_errs.append("%s(%s/%s):axial_engage=%.2fmm<%.1f" % (kind, pa, pb, ov, min_eng))
+
+        if rule.get("check_bolts") or m.get("bolts"):
+            bolts = []
+            for bp in m.get("bolts") or []:
+                bolts.extend(_match_labels(bp, names))
+            if m.get("bolts") and not bolts:
+                mate_errs.append("%s(%s/%s):no_bolts_found(%s)" % (kind, pa, pb, m.get("bolts")))
+            for blt in bolts:
+                da, db = get_dist(blt, pa), get_dist(blt, pb)
+                if da > 0.65 or db > 0.65:
+                    mate_errs.append("bolt(%s@%s/%s):loose(da=%.2f,db=%.2f)" % (blt, pa, pb, da, db))
+                bblt = boxes[blt]
+                spans_both = any(
+                    min(bblt[k + 3], ba[k + 3]) > max(bblt[k], ba[k]) - 0.1
+                    and min(bblt[k + 3], bb[k + 3]) > max(bblt[k], bb[k]) - 0.1
+                    for k in range(3)
+                )
+                if not spans_both:
+                    mate_errs.append("bolt(%s):does_not_span_both(%s,%s)" % (blt, pa, pb))
+
+        validator = MATE_VALIDATORS.get(kind)
+        if callable(validator):
+            try:
+                verrs = validator({
+                    "a": pa, "b": pb, "kind": kind, "spec": m, "rule": rule,
+                    "dist": d, "box_a": ba, "box_b": bb, "part_a": parts[pa], "part_b": parts[pb],
+                    "parts": parts, "boxes": boxes, "meta": meta,
+                    "get_dist": get_dist, "get_vol": get_vol,
+                })
+                for e in (verrs or ()):
+                    if e:
+                        mate_errs.append(str(e))
+            except Exception as exc:
+                mate_errs.append("%s(%s/%s):validator_error(%s)" % (kind, pa, pb, exc))
 
     gate3 = {
         "check": "mates_contact_and_clearance",
@@ -430,7 +507,7 @@ def audit_brep_dir(out_dir, strict_unannotated=False):
         "detail": "; ".join(mate_errs[:10]) if mate_errs else ("ok (%d mates)" % checked_mates),
     }
 
-    # Gate 4: True 3D geometric wrapping / enclosure check (catches floating slides, bearings & rods)
+    # Gate 4: True 3D geometric wrapping / enclosure check (for joints with `require_wrap=True`)
     eng_errs = []
     checked_eng = 0
     for rec in expanded_mates:
@@ -438,8 +515,10 @@ def audit_brep_dir(out_dir, strict_unannotated=False):
             continue
         pa, pb, m = rec["a"], rec["b"], rec["spec"]
         kind = str(m.get("kind") or "")
-        if kind not in ("cylindrical_slide", "revolute_bearing", "captive_rod"):
+        rule = _resolve_mate_rule(kind, m, meta_rules)
+        if not rule.get("require_wrap"):
             continue
+        wrap_mode = str(rule.get("wrap_mode") or ("captive" if kind == "captive_rod" else ("slide" if kind == "cylindrical_slide" else "revolute")))
         checked_eng += 1
         ax = _axis_tuple(m.get("axis", "z"))
         u, v = _ortho_basis(ax)
@@ -451,13 +530,12 @@ def audit_brep_dir(out_dir, strict_unannotated=False):
             eng_errs.append("no_overlap(%s/%s)" % (pa, pb))
             continue
 
-        # Identify inner (rod/bearing/pin) vs outer (enclosing jaw/housing/end-clamp)
-        if kind == "captive_rod":
+        # Identify inner vs outer member
+        if wrap_mode == "captive":
             holder_n, inner_n = pa, pb
-        elif kind == "cylindrical_slide":
+        elif wrap_mode == "slide":
             inner_n, holder_n = pa, pb
         else:
-            # Explicit override or pick smaller radial section in overlap region
             if m.get("outer") == pa or m.get("inner") == pb:
                 holder_n, inner_n = pa, pb
             elif m.get("outer") == pb or m.get("inner") == pa:
@@ -482,7 +560,7 @@ def audit_brep_dir(out_dir, strict_unannotated=False):
         r_end = r_inner + float(m.get("wall_probe_mm", 8.0))
 
         # Determine scalar stations along axis
-        if kind == "captive_rod":
+        if wrap_mode == "captive":
             r0, r1 = _proj_range(boxes[inner_n], ax)
             end_in = min(3.0, 0.2 * max(1.0, r1 - r0))
             stations = [r0 + end_in, r1 - end_in]
@@ -490,13 +568,13 @@ def audit_brep_dir(out_dir, strict_unannotated=False):
             stations = [0.5 * (ov0 + ov1)]
 
         ic_t = ic[0] * ax[0] + ic[1] * ax[1] + ic[2] * ax[2]
-        min_sectors = int(m.get("min_wrap_sectors", 4 if kind == "captive_rod" else 5))
-        min_quads = int(m.get("min_wrap_quads", 2 if kind == "captive_rod" else 3))
+        min_sectors = int(rule.get("min_wrap_sectors", 4 if wrap_mode == "captive" else 5))
+        min_quads = int(rule.get("min_wrap_quads", 2 if wrap_mode == "captive" else 3))
         for st in stations:
             dt = st - ic_t
             pt = (ic[0] + dt * ax[0], ic[1] + dt * ax[1], ic[2] + dt * ax[2])
             hits, nquads = _radial_enclosure_score(parts[holder_n], pt, u, v, r_start, r_end)
-            if (hits < min_sectors or nquads < min_quads) and kind == "revolute_bearing":
+            if (hits < min_sectors or nquads < min_quads) and wrap_mode == "revolute":
                 # Fallback when `inner_n` carries an asymmetric arm/bridge in overlap slab: test coaxiality around `holder_n` bore center
                 hb_slice = _slice_bbox_along_axis(parts[holder_n], boxes[holder_n], ax, ov0, ov1)
                 hc = (0.5 * (hb_slice[0] + hb_slice[3]), 0.5 * (hb_slice[1] + hb_slice[4]), 0.5 * (hb_slice[2] + hb_slice[5]))
@@ -537,7 +615,7 @@ def audit_brep_dir(out_dir, strict_unannotated=False):
                 break
         return False
 
-    ep_pats = meta.get("LOAD_ENDPOINTS") or ["GRIP_PAD_*"]
+    ep_pats = meta.get("LOAD_ENDPOINTS") or []
     endpoints = []
     for ep in ep_pats:
         endpoints.extend(_match_labels(ep, names))
@@ -568,17 +646,15 @@ def audit_brep_dir(out_dir, strict_unannotated=False):
         "detail": "; ".join(lp_errs[:10]) if lp_errs else ("ok (%d load endpoints)" % len(endpoints)),
     }
 
-    # Gate 6: Kinematic sweep clearance for linear slides with declared `stroke: [min_mm, max_mm]`
+    # Gate 6: Kinematic sweep clearance for linear slides/mates declaring `stroke: [min_mm, max_mm]`
     sweep_errs = []
     checked_sweeps = 0
     for rec in expanded_mates:
         if rec["missing"]:
             continue
         pa, pb, m = rec["a"], rec["b"], rec["spec"]
-        if str(m.get("kind") or "") != "cylindrical_slide":
-            continue
         stroke = m.get("stroke")
-        if not stroke or len(stroke) != 2:
+        if not stroke or not isinstance(stroke, (list, tuple)) or len(stroke) != 2:
             continue
         checked_sweeps += 1
         ax = _axis_tuple(m.get("axis", "y"))

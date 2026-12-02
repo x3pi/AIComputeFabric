@@ -67,7 +67,7 @@ def infer_material(label, materials_map=None):
         return "bronze", MATERIALS_DENSITY_G_CM3["bronze"]
     if "BRASS" in up:
         return "brass", MATERIALS_DENSITY_G_CM3["brass"]
-    if "GLASS" in up or up.startswith("PV_"):
+    if "GLASS" in up:
         return "glass", MATERIALS_DENSITY_G_CM3["glass"]
     if any(k in up for k in ("EXTRUSION", "ALU", "HEATSINK")):
         return "aluminum", MATERIALS_DENSITY_G_CM3["aluminum"]
@@ -79,12 +79,10 @@ def infer_material(label, materials_map=None):
 
 
 def _part_kind(label, meta=None):
-    up = str(label or "").upper()
+    """Classify part as 'purchased' or 'fabricated' strictly from `meta['PURCHASED']`."""
     if isinstance(meta, dict):
         if any(_match_glob(label, p) for p in (meta.get("PURCHASED") or ())):
             return "purchased"
-    if any(k in up for k in ("BOLT", "NUT", "SCREW", "BEARING", "PIN", "BUSH", "HYD", "WINCH", "MOTOR", "PV_BANK", "ROBOT", "AGV")):
-        return "purchased"
     return "fabricated"
 
 

@@ -26,9 +26,9 @@ def main(argv=None):
     ap.add_argument("--fix-rounds", type=int)
     ap.add_argument("--no-requirements", action="store_true", help="plan: do not ask the advisor for the list of checks (requirements.json)")
     ap.add_argument("--no-auto-check", action="store_true", help="plan: do not generate product-specific sandbox checks (check_auto.py)")
-    ap.add_argument("--auto-eng", action="store_true", help="plan/revise: run autonomous engineering research & Python calculation verification before spec/plan (default on)")
-    ap.add_argument("--no-auto-eng", action="store_true", help="plan/revise: skip autonomous engineering research & calculation verification")
-    ap.add_argument("--web", action="store_true", help="auto-eng: allow public internet search for patents, standards, and catalogs (default on)")
+    ap.add_argument("--auto-eng", action="store_true", help="plan/revise: run engineering research & Python calculation verification before spec/plan (default off)")
+    ap.add_argument("--no-auto-eng", action="store_true", help="plan/revise: skip engineering research & calculation verification")
+    ap.add_argument("--web", action="store_true", help="auto-eng: allow public internet search for standards and catalogs (default off)")
     ap.add_argument("--no-web", action="store_true", help="auto-eng: disable public internet search")
     ap.add_argument("--frames", type=int, default=144, help="animate: number of frames at 24 fps (default 144 = 6s)")
     ap.add_argument("--no-browser", action="store_true", help="view: print the URL without opening a window/browser")
@@ -128,12 +128,14 @@ def main(argv=None):
             return 0
         except (RuntimeError, OSError) as e:
             print("error: %s" % e, file=sys.stderr); return 2
+    use_auto_eng = bool(a.auto_eng or (cfg.get("mech_auto_eng", False) and not a.no_auto_eng))
+    use_web = bool(a.web or (cfg.get("mech_web_search", False) and not a.no_web))
     p = engine.Project(a.project,
                        worker=lambda s, u: models.worker(cfg, s, u, model=w_model, effort=w_effort),
                        strong=lambda s, u, st=None, web=False: models.strong(cfg, advisor, s, u, model=adv_model, effort=adv_effort, stage=st, followup_effort=fu_effort, web=web),
                        box=box_cls, log=lambda m: print(m, flush=True), budget_usd=budget_usd, fix_rounds=a.fix_rounds,
                        requirements=not a.no_requirements, auto_check=(not a.no_requirements and not a.no_auto_check),
-                       auto_eng=(not a.no_auto_eng), web_search=(not a.no_web))
+                       auto_eng=use_auto_eng, web_search=use_web)
     try:
         if a.action == "plan":
             tasks = p.plan(a.request)

@@ -624,9 +624,10 @@ class Session:
             eff_mode = docqa.infer_design_mode(text, design_mode, has_workspace=bool(self.local and root and os.path.isdir(root)), planner=planner)
             text_cmd = re.sub(r"^/(?:mech|scene|3d|autoeng)\b\s*", "", text, flags=re.I).strip() or text
             if eff_mode == "mech":
+                trig_ae = bool(re.match(r"^/autoeng\b", text.strip(), re.I) or re.search(r"(?:^|\s)\$structural-eurocode\b", text))
                 return self._mech_turn(text_cmd, planner, block, images=list(images), use=use, worker=worker, planner_model=planner_model,
                                        planner_effort=planner_effort, worker_model=worker_model, worker_effort=worker_effort,
-                                       auto_eng=(True if re.match(r"^/autoeng\b", text.strip(), re.I) else auto_eng), web_search=web_search)
+                                       auto_eng=(True if trig_ae else auto_eng), web_search=web_search)
             notes = self._read_the_rest(use)
             self._report_documents(planner, use, images)
             block = "\n\n".join(x for x in (block, notes) if x)
@@ -966,7 +967,7 @@ class Session:
             def _select(who, stage, user_prompt=""):
                 role = "worker" if who == "worker" else "director"
                 st = str(stage or "").lower()
-                sh = "spec" if st == "spec" else ("plan" if st.startswith("plan") else ("fix" if st == "fix" else "task"))
+                sh = "spec" if st in ("spec", "spec-research", "spec-calc") else ("plan" if st.startswith("plan") else ("fix" if st == "fix" else "task"))
                 q = str(text or "") + ("\n" + str(user_prompt)[:2500] if user_prompt else "")
                 return _combine(q, role, stage_hint=sh)
 

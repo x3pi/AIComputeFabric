@@ -318,7 +318,7 @@ class Tools:
 
     # ---------- finding, deciding, planning
     def find(self, term):
-        """Every line of the project that names a part or symbol, however it is spelled (C08-02, C0802, c08_02)."""
+        """Every line of the project that names a part or symbol, however it is spelled (P01-A, P01A, p01_a)."""
         key = re.sub(r"[-_ ]", "", str(term or ""))
         if len(key) < 2:
             raise ToolError("give a part id or name of at least two characters")
