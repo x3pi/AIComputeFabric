@@ -1,4 +1,4 @@
-"""assembly_audit.py — 6-gate OpenCASCADE B-Rep assembly verification for cadfabric v0.17.0.
+"""assembly_audit.py — 6-gate OpenCASCADE B-Rep assembly verification for cadfabric v0.18.0.
 
 Standalone CLI:
     python assembly_audit.py <out_dir> [--strict]

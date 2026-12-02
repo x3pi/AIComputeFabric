@@ -1,4 +1,4 @@
-"""Unit & B-Rep integration tests for cadfabric v0.17.0 assembly_audit & cadlib joinery helpers."""
+"""Unit & B-Rep integration tests for cadfabric v0.18.0 assembly_audit & cadlib joinery helpers."""
 import json
 import os
 import tempfile
