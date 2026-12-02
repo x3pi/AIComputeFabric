@@ -344,3 +344,53 @@ def test_anonymous_401s_do_not_lock_a_visitor_out_but_bad_credentials_do(tmp_pat
     finally:
         px.shutdown()
         gw.shutdown()
+
+
+def test_put_and_patch_reach_the_gateway_only_in_remote_admin_mode(tmp_path):
+    """The Tenants page saves with PATCH and PUT; without do_PATCH/do_PUT the proxy answered 501 and nothing was saved."""
+    import http.client
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    seen: list[tuple[str, str, bytes]] = []
+
+    class Gw(BaseHTTPRequestHandler):
+        def do_PUT(self):
+            seen.append((self.command, self.path, self.rfile.read(int(self.headers.get("Content-Length") or 0))))
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        do_PATCH = do_PUT
+
+        def log_message(self, *a):
+            pass
+
+    gw = ThreadingHTTPServer(("127.0.0.1", 0), Gw)
+    threading.Thread(target=gw.serve_forever, daemon=True).start()
+    m = _load()
+    m.Handler.upstream = ("127.0.0.1", gw.server_address[1])
+    m.Handler.secrets, m.Handler.admin_users = [], []
+    m.ADMIN_FLAG = tmp_path / "flag"
+    m.LIMITER = m.AuthFailLimiter()
+    px = ThreadingHTTPServer(("127.0.0.1", 0), m.Handler)
+    threading.Thread(target=px.serve_forever, daemon=True).start()
+    calls = [("PATCH", "/api/tenants/t_x"), ("PUT", "/api/serverless/v1/policies/t_x")]
+
+    def send(method, path):
+        c = http.client.HTTPConnection("127.0.0.1", px.server_address[1], timeout=5)
+        c.request(method, path, body=b'{"max_inflight":1}')
+        r = c.getresponse()
+        r.read()
+        c.close()
+        return r.status
+
+    try:
+        assert [send(*x) for x in calls] == [403, 403]  # remote admin off: refused, nothing relayed
+        assert seen == []
+        m.ADMIN_FLAG.write_text("")
+        assert [send(*x) for x in calls] == [200, 200]
+        assert seen == [(meth, path, b'{"max_inflight":1}') for meth, path in calls]
+    finally:
+        px.shutdown()
+        gw.shutdown()

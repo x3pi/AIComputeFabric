@@ -123,6 +123,13 @@ func main() {
 	router := NewRouter(RouterConfig{Policy: policy, MaxQueue: *maxQueue, MaxWait: *maxWait, Fair: *fair, MaxQueuePerTenant: *perTenantQueue,
 		MaxInflightTenant: *perTenantInflight, Weights: weights, AffinityPatience: *affinity}, reg)
 	go router.Run(nil)
+	if *tenantsFile != "" {
+		lastCallFile := *tenantsFile + ".lastcall"
+		if err := router.LoadLastCalls(lastCallFile); err != nil {
+			log.Printf("last-call file %s ignored: %v", lastCallFile, err) // display data only: never blocks startup
+		}
+		go router.RunLastCallSaver(lastCallFile, 15*time.Second, nil)
+	}
 	auth := NewAuth(*adminToken)
 	admUsername := strings.TrimSpace(*adminUser)
 	if admUsername == "" {

@@ -320,7 +320,8 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             conn.close()
 
-    do_GET = do_POST = do_DELETE = do_HEAD = _handle
+    # every verb goes through allowed(): PUT/PATCH are relayed only in remote-admin mode (a missing do_* answers 501)
+    do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = _handle
 
     def do_OPTIONS(self):  # no CORS preflight support: same-origin pages only
         self._deny(403, "CORS not available on this port")

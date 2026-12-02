@@ -45,15 +45,28 @@ async function patch(id, body) {
   load();
 }
 
+// "5 phút trước" plus the exact time; both clocks come from the gateway, so a wrong browser clock does not matter.
+function lastCallCell(unix, nowMs) {
+  if (!unix) return el("td", { class: "mut last-call" }, "Chưa ghi nhận");
+  const s = Math.max(0, Math.floor(nowMs / 1000 - unix));
+  const ago = s < 60 ? "vừa xong" : s < 3600 ? `${Math.floor(s / 60)} phút trước`
+    : s < 86400 ? `${Math.floor(s / 3600)} giờ trước` : `${Math.floor(s / 86400)} ngày trước`;
+  return el("td", { class: "last-call" },
+    el("div", {}, ago),
+    el("div", { class: "mut", style: "font-size:11px" }, new Date(unix * 1000).toLocaleString("vi-VN")));
+}
+
 async function load() {
   const [r, stRes] = await Promise.all([api("/api/tenants"), api("/api/stats")]);
   if (!r || !r.ok) return;
   const list = await r.json();
-  let servedMap = {}, routerStats = {};
+  let servedMap = {}, routerStats = {}, lastCallMap = {}, nowMs = Date.now();
   if (stRes && stRes.ok) {
     const st = await stRes.json();
     routerStats = st.router || {};
     servedMap = routerStats.served_by_tenant || {};
+    lastCallMap = routerStats.last_call_by_tenant || {};
+    nowMs = st.at || nowMs;
   }
 
   let activeCount = 0, weightSum = 0;
@@ -74,7 +87,7 @@ async function load() {
   const tb = document.getElementById("rows");
   tb.replaceChildren();
   if (!list.length) {
-    tb.append(el("tr", {}, el("td", { colspan: 8, class: "mut" }, "Chưa có tenant nào. Tạo tenant đầu tiên ở biểu mẫu phía trên.")));
+    tb.append(el("tr", {}, el("td", { colspan: 9, class: "mut" }, "Chưa có tenant nào. Tạo tenant đầu tiên ở biểu mẫu phía trên.")));
     return;
   }
 
@@ -160,6 +173,7 @@ async function load() {
         el("td", { class: "num" }, w),
         el("td", { class: "num" }, m),
         el("td", { class: "num" }, String(servedCount)),
+        lastCallCell(lastCallMap[t.id] || lastCallMap[t.name], nowMs),
         el("td", {}, el("span", { class: "pill " + statusPillClass }, statusPillText)),
         el("td", { class: "row" }, ...actionRow)
       )
@@ -171,7 +185,8 @@ async function load() {
 
 function applyReadonlyIfNotAdmin() {
   if (!window.AICF || window.AICF.can.tenants) return;
-  document.querySelectorAll("main button, main input, main select, .card button, .card input, .card select").forEach(e => { e.disabled = true; });
+  // Only the page content: a ".card" selector also matched the login popup and locked an anonymous visitor out of signing in.
+  document.querySelectorAll("main button, main input, main select").forEach(e => { e.disabled = true; });
 }
 
 async function loadServerlessTenants(gatewayList) {

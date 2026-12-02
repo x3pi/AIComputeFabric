@@ -404,14 +404,15 @@ type ClusterVRAMPool struct {
 
 // RouterStatsView exposes live data-plane metrics in JSON for the dashboard.
 type RouterStatsView struct {
-	Inflight       int               `json:"inflight"`
-	Queued         int               `json:"queued"`
-	RequestsTotal  uint64            `json:"requests_total"`
-	ServedTotal    uint64            `json:"served_total"`
-	FailoversTotal uint64            `json:"failovers_total"`
-	AvgQueueWaitMs float64           `json:"avg_queue_wait_ms"`
-	Rejected       map[string]uint64 `json:"rejected"`
-	ServedByTenant map[string]uint64 `json:"served_by_tenant"`
+	Inflight         int               `json:"inflight"`
+	Queued           int               `json:"queued"`
+	RequestsTotal    uint64            `json:"requests_total"`
+	ServedTotal      uint64            `json:"served_total"`
+	FailoversTotal   uint64            `json:"failovers_total"`
+	AvgQueueWaitMs   float64           `json:"avg_queue_wait_ms"`
+	Rejected         map[string]uint64 `json:"rejected"`
+	ServedByTenant   map[string]uint64 `json:"served_by_tenant"`
+	LastCallByTenant map[string]int64  `json:"last_call_by_tenant"` // Unix seconds
 }
 
 // ClusterStatsResponse is returned by GET /api/stats.
@@ -439,8 +440,9 @@ func buildClusterStats(f *Fleet, ts *TenantStore, rt *Router) ClusterStatsRespon
 		At:     time.Now().UnixMilli(),
 		Counts: map[string]int{},
 		Router: RouterStatsView{
-			Rejected:       map[string]uint64{},
-			ServedByTenant: map[string]uint64{},
+			Rejected:         map[string]uint64{},
+			ServedByTenant:   map[string]uint64{},
+			LastCallByTenant: map[string]int64{},
 		},
 	}
 	if f != nil {
@@ -535,6 +537,7 @@ func buildClusterStats(f *Fleet, ts *TenantStore, rt *Router) ClusterStatsRespon
 			"rate_limit":        s.RejectedRate,
 		}
 		res.Router.ServedByTenant = rt.ServedByTenant()
+		res.Router.LastCallByTenant = rt.LastCallByTenant()
 	}
 	return res
 }

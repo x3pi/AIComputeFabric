@@ -95,6 +95,9 @@ type Router struct {
 	lastWait  time.Duration     // estimate behind the most recent ErrWouldMiss
 	sessions  map[string]sessionEntry
 	recent    []activity // arrival times for the status page, bounded
+
+	lastCall      map[string]int64 // per tenant: Unix time of the latest request, bounded (lastcall.go)
+	lastCallDirty bool             // changed since the last save
 }
 
 type activity struct {
@@ -133,7 +136,7 @@ func NewRouter(cfg RouterConfig, reg *Registry) *Router {
 	}
 	r := &Router{cfg: cfg, reg: reg, now: time.Now, inflight: map[string]int{}, tInflight: map[string]int{},
 		tQueued: map[string]int{}, vtime: map[string]float64{}, bad: map[string]time.Time{}, fails: map[string]int{},
-		served: map[string]uint64{}, sessions: map[string]sessionEntry{}}
+		served: map[string]uint64{}, sessions: map[string]sessionEntry{}, lastCall: map[string]int64{}}
 	r.Refresh()
 	return r
 }
@@ -390,6 +393,7 @@ func (r *Router) Acquire(q Req, cancel <-chan struct{}) (Route, error) {
 	if q.Skip == "" {
 		r.stats.Requests++ // a retry is not a new request
 		r.noteActivityLocked(who)
+		r.noteLastCallLocked(who, r.now())
 	}
 	// Strict pinned-agent semantics (§2B.3 & Check Pass c): never fall back to another agent.
 	if q.Agent != "" {
