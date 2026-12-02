@@ -662,7 +662,7 @@ class LongMessages(Settings):
         with open(web.PAGE, encoding="utf-8") as f:
             page = f.read()
         rows = page[page.index("async function sfOpen(rel)"):page.index("let tabs=[]")]
-        self.assertIn("r.draggable=true", rows); self.assertIn("dragRel={rel:full,kind:e.kind}", rows)
+        self.assertIn("r.draggable=true", rows); self.assertIn("dragRel={rel:full,kind:e.kind,dir:!!e.dir}", rows)
         self.assertIn('chatBox.addEventListener("drop",e=>{if(!dragRel)return;e.preventDefault();', page)
 
     def test_the_page_agrees_with_the_server_and_never_cuts_the_box(self):

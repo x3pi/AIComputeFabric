@@ -5,9 +5,14 @@ import base64, gzip, hashlib, hmac, http.server, json, os, re, secrets, shutil, 
 from http import cookies
 from . import dropbridge
 from . import activity, advisors, config, history as history_mod, llm as llm_mod, proc, viewers, workspace as ws_mod
-from . import cq_backend, docqa, lessons as lessons_mod, skills as skills_mod, ledger as ledger_mod, skillq, scene3d, scene_export
+from . import cq_backend, docqa, lessons as lessons_mod, skills as skills_mod, ledger as ledger_mod, skillq, scene3d, scene_export, web_files, web_mech
 from .cq_backend import CadQueryBackend
-from .mech import commands as mech_commands, engine as mech_engine, models as mech_models, sandbox as mech_sandbox
+from .mech import agent as mech_agent, commands as mech_commands, engine as mech_engine, models as mech_models, params as mech_params, sandbox as mech_sandbox
+from .web_files import (
+    _browse_shortcuts, _DESIGN_STOP_WORDS, _dir_has_skill, _file_pins,
+    _is_pinned_dir, _set_file_pin, _SKIP_BROWSE_DIRS, _slugify_design,
+    _strip_ver_suffix, _write_pin_dir, spawn_window,
+)
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_page.html")
 BLENDER_VIDEO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blender", "blender_video.py")
@@ -17,150 +22,6 @@ MAX_BODY = 40_000
 MAX_TEXT = 60_000                   # characters of one chat message (the page shows the same number and never cuts what was typed or pasted)
 MAX_BODY_TEXT = 400_000             # bytes for a request that carries a whole message besides /api/send (worst case 6 bytes per character in JSON)
 MAX_BODY_SEND = 7_000_000                      # /api/send may carry up to 3 pictures (base64)
-_SKIP_BROWSE_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
-
-
-def _dir_has_skill(folder):
-    """Fast bounded check (depth 0..2, <= 40 subdirs) for whether `folder` directly contains or wraps a SKILL.md."""
-    seen = 0
-
-    def scan(d, depth):
-        nonlocal seen
-        try:
-            with os.scandir(d) as it:
-                entries = list(it)
-        except OSError:
-            return False
-        subs = []
-        for ent in entries:
-            name = ent.name
-            if name.startswith("."):
-                continue
-            try:
-                if ent.is_file(follow_symlinks=False):
-                    if name.lower() == "skill.md":
-                        return True
-                elif depth < 2 and name not in _SKIP_BROWSE_DIRS and ent.is_dir(follow_symlinks=False):
-                    subs.append(ent.path)
-            except OSError:
-                continue
-        for sub in sorted(subs)[:40]:
-            if seen >= 40:
-                break
-            seen += 1
-            if scan(sub, depth + 1):
-                return True
-        return False
-
-    return scan(folder, 0)
-
-
-def _browse_shortcuts(workspace):
-    """Deduplicated quick-jump folders shown when browsing for a Skill folder or .zip pack."""
-    cands = [
-        ("Dự án", workspace or ""),
-        ("Tải xuống", os.path.expanduser("~/Downloads")),
-        ("Tài liệu", os.path.expanduser("~/Documents")),
-        ("Desktop", os.path.expanduser("~/Desktop")),
-        ("Thư mục chính", os.path.expanduser("~")),
-        (".agents/skills", os.path.expanduser("~/.agents/skills")),
-        (".claude/skills", os.path.expanduser("~/.claude/skills")),
-        (".codex/skills", os.path.expanduser("~/.codex/skills")),
-    ]
-    out, seen = [], set()
-    for lbl, p in cands:
-        if not p:
-            continue
-        ap = os.path.abspath(p)
-        rp = os.path.realpath(ap)
-        if rp in seen or not os.path.isdir(ap):
-            continue
-        seen.add(rp)
-        out.append({"label": lbl, "path": ap})
-    return out
-
-
-_DESIGN_STOP_WORDS = {
-    "new", "mech", "scene", "3d", "autoeng", "fork", "chot", "hay", "giup", "toi", "minh",
-    "vui", "long", "thiet", "ke", "dung", "ve", "tao", "lam", "mot", "chiec", "cai", "bo",
-    "mo", "hinh", "file", "tep", "canh", "chi", "tiet", "moi", "cho", "cua", "va", "voi",
-}
-
-
-def _slugify_design(text, default="thiet-ke"):
-    """ASCII slug from a design prompt or title for per-design subfolders under `designs/`."""
-    import unicodedata
-    s = re.sub(r"^/(?:new|mech|scene|3d|autoeng|fork|chot)\b\s*", "", str(text or "").strip(), flags=re.I)
-    asc = unicodedata.normalize("NFKD", s.replace("đ", "d").replace("Đ", "D")).encode("ascii", "ignore").decode()
-    toks = re.findall(r"[a-z0-9]+", asc.lower())
-    filtered = [t for t in toks if t not in _DESIGN_STOP_WORDS]
-    pick = filtered or toks
-    slug = "-".join(pick)[:36].strip("-")
-    return slug or default
-
-
-def _strip_ver_suffix(slug):
-    """Strip `-vN` version suffix so forked names become `base-v2`, `base-v3`, etc."""
-    s = re.sub(r"-v\d+$", "", str(slug or "").strip(), flags=re.I).strip("-")
-    return s or (str(slug or "").strip() or "design")
-
-
-def _is_pinned_dir(folder):
-    """True when `folder/pinned.json` marks this design/scene folder as locked/pinned."""
-    if not folder or not os.path.isdir(folder):
-        return False
-    p = os.path.join(folder, "pinned.json")
-    if not os.path.isfile(p):
-        return False
-    try:
-        with open(p, encoding="utf-8") as f:
-            return bool((json.load(f) or {}).get("pinned"))
-    except (OSError, ValueError, TypeError):
-        return False
-
-
-def _write_pin_dir(folder, pinned=True, **meta):
-    """Atomically write `folder/pinned.json`."""
-    os.makedirs(folder, exist_ok=True)
-    p = os.path.join(folder, "pinned.json")
-    tmp = "%s.%d.tmp" % (p, threading.get_ident())
-    payload = {"pinned": bool(pinned), "updated": time.strftime("%Y-%m-%d %H:%M:%S")}
-    payload.update({k: v for k, v in meta.items() if v is not None})
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, p)
-
-
-def _file_pins(ws):
-    """Read `<ws>/.cadfabric-pins.json` mapping standalone rel paths -> pin metadata."""
-    if not ws or not os.path.isdir(ws):
-        return {}
-    p = os.path.join(ws, ".cadfabric-pins.json")
-    if not os.path.isfile(p):
-        return {}
-    try:
-        with open(p, encoding="utf-8") as f:
-            d = json.load(f)
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def _set_file_pin(ws, rel, pinned=True):
-    """Persist pinned state for a standalone workspace file inside `<ws>/.cadfabric-pins.json`."""
-    pins = _file_pins(ws)
-    norm_rel = str(rel or "").replace("\\", "/").strip("/")
-    if pinned:
-        pins[norm_rel] = {"pinned": True, "updated": time.strftime("%Y-%m-%d %H:%M:%S")}
-    else:
-        pins.pop(norm_rel, None)
-    p = os.path.join(ws, ".cadfabric-pins.json")
-    tmp = "%s.%d.tmp" % (p, threading.get_ident())
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(pins, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, p)
-
-
 _TRANSIENT_MECH_ERR = re.compile(
     r"(?:HTTP\s*(?:408|429|500|502|503|504|529)|workers failed the request|no worker serves|"
     r"no capacity|server busy|queue full|cannot reach|timed out|timeout|RemoteDisconnected|"
@@ -174,20 +35,6 @@ _SCOPED_PLAN_EDIT_RE = re.compile(
     r"\b(?:attach|mate|align|orient|angle|upward|downward|position)\b)",
     re.I,
 )
-
-
-def spawn_window(project, session=None):
-    """Start another CadFabric window for `project` (optionally with a saved conversation open). Detached: it outlives this one. -> {ok, detail}."""
-    exe = sys.executable
-    if os.name == "nt":
-        w = os.path.join(os.path.dirname(exe), "pythonw.exe")
-        exe = w if os.path.isfile(w) else exe
-    argv = [exe, "-m", "cadfabric", "app", "--project", project] + (["--session", session] if session else [])
-    try:
-        viewers._spawn(argv)
-    except OSError as e:
-        return {"ok": False, "detail": "could not open a new window: %s" % str(e)[:100]}
-    return {"ok": True, "detail": "opened a new window"}
 
 
 class Session:
@@ -204,13 +51,27 @@ class Session:
         self.picker = None                      # set by the desktop window: () -> folder path or ''
         self.drops = dropbridge.Drops()         # files dragged into the desktop window (Linux)
         self.native_key = secrets.token_urlsafe(24)    # lets another window process of this app report its drags; never sent to the page
-        self.backend = backend or CadQueryBackend()
+        self._backend = backend
         self.lock = threading.Lock()
         self.events, self.busy, self.stop, self.history, self.measure, self.last_usage = [], False, False, None, None, None
         self.thread = None
         self._selected_model_id = ""
         self._mech_unit = ""                     # "" = root workspace, "designs/<slug>" = subfolder, "__new__" = allocate new on next design
         self.sid, self.created, self.title = None, "", ""          # the saved-session record this conversation is written to
+
+    @property
+    def backend(self):
+        if self._backend is None:
+            self._backend = CadQueryBackend()
+        return self._backend
+
+    @backend.setter
+    def backend(self, val):
+        self._backend = val
+
+    @property
+    def has_backend(self):
+        return self._backend is not None
 
     def emit(self, kind, **kw):
         with self.lock:
@@ -451,7 +312,8 @@ class Session:
                 else:
                     self._mech_unit = "__new__" if self._has_any_project_design(ws) else ""
                     self._selected_model_id = ""
-            self.backend.reset()
+            if self.has_backend:
+                self.backend.reset()
             return 200, {"ok": True, "unit": self._mech_unit, "prefix": self.active_mech_prefix()}
         if op == "fork":
             return self._fork_active_version(ws, model_id=body.get("model_id") or "", note=str(body.get("note") or "").strip())
@@ -521,9 +383,12 @@ class Session:
                     part_map = mech_engine.map_part_labels_to_tasks(plan_src + ("\n\n" + fixes_src if fixes_src else ""), list((st.get("tasks") or {}).keys()), spec_src=spec_src)
                 except Exception:
                     part_map = {}
-        return {"has_project": os.path.isfile(plan_py), "has_plan": os.path.isfile(plan_py),
+        return {"has_project": os.path.isfile(plan_py) or os.path.isfile(os.path.join(ws, "part.py")),
+                "has_plan": os.path.isfile(plan_py), "has_quick": os.path.isfile(os.path.join(ws, "part.py")),
                 "has_step": os.path.isfile(step_p), "has_stl": os.path.isfile(stl_tar),
                 "has_mp4": os.path.isfile(mp4_p), "has_report": os.path.isfile(rep_p),
+                "has_bom": os.path.isfile(os.path.join(ws, "out", "bom.json")),
+                "has_params": bool(mech_params.resolve_params(ws)),
                 "approved": bool(st.get("approved")), "usd": float(st.get("usd") or 0.0),
                 "tasks": list((st.get("tasks") or {}).keys()), "part_map": part_map,
                 "unit": self._mech_unit, "prefix": self.active_mech_prefix(), "pinned": _is_pinned_dir(ws)}
@@ -689,7 +554,7 @@ class Session:
                 if err:
                     raise ValueError("cố vấn không trả lời: " + err)
                 self.emit("answer", text=ans, who=q[0], sec=round(time.time() - t0, 1))
-                if self.history is None and not self.backend.measure():                  # a question is not a design: the next real request starts the conversation (and names the files)
+                if self.history is None and not (self.has_backend and self.backend.measure()):                  # a question is not a design: the next real request starts the conversation (and names the files)
                     self.sid, self.created, self.title = None, "", ""
                     self.ledger = ledger_mod.Ledger()
                 return
@@ -703,6 +568,8 @@ class Session:
                 kind2, q2, llm_files = docqa.classify_turn(text, mode=docs_flag, attached=has_docs, has_part=has_part,
                                                            ask_fast=self._fast_classify_fn(), workspace_files=vis_files,
                                                            auto_eng=eff_auto_eng)
+                if kind2 == "search" and docs_flag == "auto" and eff_mode_pre == "mech" and self._agent_takes(text, planner, extra=has_docs):
+                    kind2 = ""
                 if kind2 == "docs":
                     d_model = "qwen" if planner in ("off", "qwen", "nothink", "think", "codex-relay") else planner
                     self._docs_turn({"model": d_model, "question": q2, "auto": docs_flag == "auto" and not text.startswith("/")},
@@ -1141,7 +1008,7 @@ class Session:
             web_search=use_web,
         )
 
-    def _emit_mech_finish(self, ws, p, res, sec, title_prefix="Hoàn tất dựng cơ khí"):
+    def _emit_mech_finish(self, ws, p, res, sec, title_prefix="Hoàn tất dựng cơ khí", message=None):
         st = self.mech_status(ws)
         pref = self.active_mech_prefix()
         if st.get("has_step"):
@@ -1172,7 +1039,7 @@ class Session:
         adv = (res or {}).get("advisory") or {}
         if adv:
             msg += " ℹ Kiểm tham khảo bằng mã AI: %s (không tính vào đạt/trượt)." % ("%d/%d đạt" % (adv["passed"], adv["total"]) if "total" in adv else "mã kiểm không chạy được")
-        self.emit("final", text=msg, warnings=max(0, tot - pas) if tot else 0, gates=0, steps=len(calls), sec=round(sec, 1),
+        self.emit("final", text=message or msg, warnings=max(0, tot - pas) if tot else 0, gates=0, steps=len(calls), sec=round(sec, 1),
                   resume=False, budget=None, peak_ctx=0)
 
     def _read_the_rest(self, use):
@@ -1251,12 +1118,34 @@ class Session:
         explicit_new = bool(re.match(r"^/new\b", text.strip(), re.I))
         if explicit_new:
             text = re.sub(r"^/new\b\s*", "", text.strip(), flags=re.I).strip() or text
+        explicit_edit = bool(re.match(r"^/(?:sua|sửa|edit)\b", text.strip(), re.I))
+        if explicit_edit:
+            text = re.sub(r"^/(?:sua|sửa|edit)\b\s*", "", text.strip(), flags=re.I).strip()
+            if not text:
+                raise ValueError("Viết yêu cầu sau `/sua`, ví dụ: `/sua hạ cữ bánh trước xuống 5 mm`.")
         cmd = mech_commands.command(text)
+        if cmd == "undo":
+            self._mech_undo(self.active_mech_dir(ws), t0)
+            return
+        if cmd == "video":                                      # no model is needed to render what is built
+            self._mech_video(self.active_mech_dir(ws), self.active_mech_prefix(), t0)
+            return
+        if cmd == "cancel":
+            cur = self.active_mech_dir(ws)
+            had = mech_agent.agent_tools.load_plan(cur)
+            if had:
+                os.remove(os.path.join(cur, mech_agent.agent_tools.PLAN_FILE))
+            self.emit("final", text="Đã bỏ kế hoạch đang chờ. Không tệp thiết kế nào bị đổi." if had else "Không có kế hoạch nào đang chờ.",
+                      warnings=0, gates=0, steps=0, sec=round(time.time() - t0, 1))
+            return
         raw_tags = list(dict.fromkeys(re.findall(r"(?:^|\s)@([A-Za-z_][A-Za-z0-9_]*)\b", text)))
         explicit_rev = bool(re.match(r"^/(?:revise|upgrade)\b", text.strip(), re.I))
         rev_txt = re.sub(r"^/(?:revise|upgrade)\b\s*", "", text.strip(), flags=re.I).strip() or text
         is_rev_msg = explicit_rev or mech_commands.is_revision_request(rev_txt)
-        is_new_msg = (not cmd and not raw_tags and not is_rev_msg and mech_commands.is_new_design_request(text))
+        agent_on = self.cfg.get("mech_agent_edit", True) is not False
+        free_edit = bool(agent_on and mech_agent.claude_advisor(self.cfg, planner) and self._mech_unit != "__new__" and mech_agent.built(self.active_mech_dir(ws)))
+        is_new_msg = (not cmd and not explicit_edit and not raw_tags and not is_rev_msg and not free_edit       # free editing: only /new starts another design
+                      and mech_commands.is_new_design_request(text))
         if self._mech_unit == "__new__" or (explicit_new and not cmd):
             self._mech_unit = self._alloc_mech_unit(ws, text)
             self.emit("notice", ok=True, text="📁 Đã tạo thư mục thiết kế riêng `%s/` trong dự án." % self._mech_unit)
@@ -1288,10 +1177,29 @@ class Session:
                                skills=self._mech_skills(about, getattr(self, "_turn_lessons", None)),
                                auto_eng=auto_eng, web_search=web_search)
         has_plan = os.path.isfile(p.path("plan.py"))
+        pending = mech_agent.agent_tools.load_plan(mech_dir) if agent_on else None       # a plan of the editing agent waiting for "duyệt"
+        if has_plan and pending and pending["status"] != "done" and cmd in ("run", "continue"):
+            if not mech_agent.claude_advisor(self.cfg, planner):
+                raise ValueError("Kế hoạch sửa đang chờ do Claude thực hiện: chọn **Cố vấn** là Claude Code CLI, hoặc gõ `huỷ kế hoạch`.")
+            if cmd == "continue" and pending["status"] == "proposed":
+                self.emit("final", text="Kế hoạch đang chờ bạn duyệt: gõ **`duyệt`** để thực hiện, hoặc `huỷ kế hoạch`.", warnings=0, gates=0, steps=0, sec=round(time.time() - t0, 1))
+                return
+            self._mech_agent_edit(mech_dir, text, planner, planner_model, planner_effort, block, images, t0, mode="execute",
+                                  worker=worker, worker_model=worker_model, worker_effort=worker_effort, web_search=web_search)
+            return
         if images and planner != "off" and not self._can_look(planner):
             raise ValueError("Cố vấn '%s' không xem được ảnh: chọn Qwen, Claude hoặc Antigravity (agy), hoặc bỏ ảnh đính kèm." % planner)
         if images and (cmd or (raw_tags and has_plan)):
             self.emit("notice", text="Ảnh đính kèm không được dùng cho lệnh này: ảnh chỉ được đọc khi lập đặc tả và thiết kế.")
+        if has_plan and not cmd and (explicit_edit or (not raw_tags and not explicit_rev and not explicit_new and agent_on)) and p.built():
+            if mech_agent.claude_advisor(self.cfg, planner):
+                self._mech_agent_edit(mech_dir, text, planner, planner_model, planner_effort, block, images, t0, mode="edit" if explicit_edit else "assess",
+                                      worker=worker, worker_model=worker_model, worker_effort=worker_effort, web_search=web_search)
+                return
+            if explicit_edit:
+                raise ValueError("`/sua` cần chọn **Cố vấn** là Claude Code CLI (cố vấn hiện tại: %s)." % planner)
+        if explicit_edit:
+            raise ValueError("`/sua` chỉ dùng cho dự án đã dựng xong ít nhất một chi tiết.")
         if raw_tags and has_plan:
             change_req = re.sub(r"(?:^|\s)@[A-Za-z_][A-Za-z0-9_]*\b", " ", text)
             change_req = " ".join(change_req.split()).strip() or text
@@ -1411,7 +1319,8 @@ class Session:
             if done:                                                             # a new plan deletes them, and from an unchanged spec.md it ignores the message
                 self.emit("final", text="Dự án đã có kế hoạch và **%d chi tiết đã dựng**, nên tin nhắn này **chưa được thực hiện** (để không xoá phần đã dựng). Chọn một:\n"
                           "- `tiếp tục`: dựng tiếp phần còn lại\n- `@tên_chi_tiết yêu cầu`: sửa một chi tiết\n"
-                          "- `lập lại kế hoạch`: làm lại từ `spec.md` hiện tại, **xoá các chi tiết đã dựng** (muốn đổi yêu cầu thì sửa `spec.md` trước)" % len(done),
+                          "- `lập lại kế hoạch`: làm lại từ `spec.md` hiện tại, **xoá các chi tiết đã dựng** (muốn đổi yêu cầu thì sửa `spec.md` trước)\n"
+                          "- Muốn **sửa tự do bằng lời**: chọn **Cố vấn** là Claude Code CLI rồi nhắn yêu cầu (hoặc `/sua yêu cầu`)" % len(done),
                           warnings=0, gates=0, steps=len(done), sec=round(time.time() - t0, 1), resume=False, blocked_prompt=text)
                 return
         if not has_plan and cmd and not os.path.isfile(p.path("spec.md")):
@@ -1482,6 +1391,140 @@ class Session:
             msg += " `spec.md` không đổi nên **nội dung vừa nhắn chưa được đưa vào** (sửa một chi tiết: `@tên_chi_tiết yêu cầu`; đổi yêu cầu: sửa `spec.md`), vì vậy chưa tự dựng."
         self.emit("final", text=msg + " Kiểm tra rồi bấm **✓ Duyệt kế hoạch & Cho Qwen dựng**.",
                   warnings=0, gates=0, steps=len(tasks), sec=round(time.time() - t0, 1))
+
+    def _agent_takes(self, text, planner, extra=False):
+        """True when a message that reads like a question or research wish belongs to the editing agent of the built CAD project, not to the chat."""
+        ws = self.cfg.get("workspace") or ""
+        t = str(text or "").strip()
+        if extra or not self.local or not ws or not os.path.isdir(ws) or self.cfg.get("mech_agent_edit", True) is False or not mech_agent.supported_advisor(self.cfg, planner):
+            return False
+        if (t.startswith("/") and not re.match(r"^/(?:sua|sửa|edit)\b", t, re.I)) or docqa.is_greeting(t):
+            return False
+        folder = self.active_mech_dir(ws)
+        waiting = mech_agent.agent_tools.load_plan(folder)
+        follow_up = bool(waiting and waiting["status"] != "done") and not mech_agent.live_news(t)       # talk about a waiting plan needs no keyword
+        return mech_agent.built(folder) and bool(follow_up or mech_agent.wants(t))
+
+    def _mech_agent_edit(self, mech_dir, text, planner, planner_model, planner_effort, block, images, t0, mode="assess", worker=None, worker_model="",
+                         worker_effort="", web_search=None):
+        """A message on a built project handled by Claude CLI MCP OR generic tool-loop for any advisor (`codex`, `agy`, `qwen`, API)."""
+        a_claude = mech_agent.claude_advisor(self.cfg, planner)
+        exe = advisors.find_exe("claude", self.cfg) if a_claude else None
+        if a_claude and not exe:
+            raise RuntimeError("Không tìm thấy lệnh `claude` trên máy này (cài Claude Code và đăng nhập).")
+        request = text + (("\n\nATTACHED FILES:\n" + block) if block else "")
+        saved = []
+        for i, pic in enumerate(images or ()):
+            ext = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}.get(pic.get("mime"), "png")
+            rel = "work/attachments/%s-%d.%s" % (time.strftime("%Y%m%d-%H%M%S"), i + 1, ext)
+            full = os.path.join(mech_dir, rel)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "wb") as f:
+                f.write(base64.b64decode(pic["data"]))
+            saved.append(rel)
+        if saved:
+            request += "\n\nPICTURES FROM THE USER (look at them with the read tool): " + ", ".join(saved)
+        a = a_claude or (advisors.find(self.cfg, planner) or {})
+        model = planner_model or a.get("model") or ("sonnet" if a_claude else "")
+        effort = planner_effort or a.get("effort") or ""
+        if a_claude and effort not in advisors.CLI_PRESETS["claude"]["efforts"]:
+            effort = ""
+        blender, ffmpeg = self.blender_exe() or "", shutil.which("ffmpeg") or ""
+        pref = self.active_mech_prefix()
+        web = bool(self.cfg.get("mech_web_search", False) if web_search is None else web_search)
+        w_id = worker or self.cfg.get("worker") or "qwen"
+        w = (w_id, worker_model or self.cfg.get("worker_model") or "", worker_effort or self.cfg.get("worker_effort") or "")
+        what = {"assess": "đánh giá yêu cầu", "execute": "thực hiện kế hoạch đã duyệt", "edit": "sửa trực tiếp"}[mode]
+        adv_label = f"Claude ({model})" if a_claude else f"{planner}" + (f" ({model})" if model else "")
+        self.emit("notice", ok=True, text="✏️ %s %s · tra cứu web: %s%s. Tệp CAD của dự án được gửi tới cố vấn%s." % (
+            adv_label, what, "bật" if web else "tắt", "" if mode == "assess" else " · viết chi tiết: %s trước" % w_id,
+            "; bản cũ được giữ để `hoàn tác`"))
+        self.emit("phase", what="mech-agent-plan" if mode == "assess" else "mech-agent")
+        box_cls = mech_sandbox.get_box_cls("auto")
+        with activity.track("%s đang làm việc với thiết kế" % adv_label, "tool", 3600):
+            if a_claude:
+                r = mech_agent.run(mech_dir, request, exe, config.data_dir(self.cfg), model=model, effort=effort, mode=mode, web=web, worker=w,
+                                   budget=float(self.cfg.get("mech_edit_budget_usd") or 5.0), blender=blender, ffmpeg=ffmpeg, box_cls=box_cls,
+                                   on_event=lambda kind, **kw: self.emit(kind, **kw), should_stop=lambda: self.stop)
+            else:
+                adv_fn = lambda s, u: mech_models.strong(self.cfg, planner, s, u, model=model or None, effort=effort or None, stage="plan-edit")
+                w_fn = (lambda s, u: mech_models.worker(self.cfg, s, u, model=w[1] or None, effort=w[2] or None, worker_id=w[0])) if w_id else None
+                r = mech_agent.run_generic_loop(mech_dir, request, adv_fn, config.data_dir(self.cfg), blender=blender, ffmpeg=ffmpeg, box_cls=box_cls,
+                                                on_event=lambda kind, **kw: self.emit(kind, **kw), should_stop=lambda: self.stop, mode=mode,
+                                                worker=w_fn, budget=float(self.cfg.get("mech_edit_budget_usd") or 5.0))
+        msg = mech_agent.summary(r)
+        if r["video"] and not self.stop and (not r["changed"] or (r["build"] and r["build"].get("res"))):      # a video alone changes no file
+            try:
+                self.emit("phase", what="mech-blender")
+                mech_engine.animate(mech_dir, blender, ffmpeg, mech_sandbox.Box, frames=144, log=lambda m: None)
+                self.emit("file", op="saved", path=pref + "out/animation.mp4")
+                msg += "\n\n🎬 Đã xuất `%sout/animation.mp4`." % pref
+            except Exception as e:  # noqa: BLE001 - the edit itself is done and must still be reported
+                msg += "\n\n⚠ Không xuất được video: %s" % str(e)[:300]
+        elif r["video"]:
+            msg += "\n\n⚠ **Chưa xuất video** vì lần sửa này chưa dựng được hoặc bị dừng. Gõ `xuất video` để xuất mô hình đang có."
+        elif r["changed"] and os.path.isfile(os.path.join(mech_dir, "out", "animation.mp4")):
+            msg += "\n\nVideo trong `out/` là bản **trước** lần sửa này; bấm **🎬 Xuất video Blender** để làm lại."
+        for rel, _, _ in r["changed"]:
+            self.emit("file", op="saved", path=pref + rel)
+        if r.get("submitted"):
+            for rel in (mech_agent.agent_tools.PLAN_FILE, mech_agent.agent_tools.ACCEPT_FILE):
+                self.emit("file", op="saved", path=pref + rel)
+        if r.get("research_usd") and os.path.isfile(os.path.join(mech_dir, mech_agent.agent_tools.RESEARCH_FILE)):
+            self.emit("file", op="saved", path=pref + mech_agent.agent_tools.RESEARCH_FILE)
+        res = (r["build"] or {}).get("res")
+        if res:
+            self._emit_mech_finish(mech_dir, r["build"]["project"], res, time.time() - t0, "Đã sửa theo yêu cầu", message=msg)
+        else:
+            self.emit("final", text=msg, warnings=0, gates=0, steps=1, sec=round(time.time() - t0, 1))
+
+    def _mech_video(self, mech_dir, pref, t0):
+        """The chat command "xuất video": render the delivered model with Blender, no model call."""
+        blender, ffmpeg = self.blender_exe(), shutil.which("ffmpeg")
+        if not blender or not ffmpeg:
+            raise RuntimeError("Cần Blender 4.x và ffmpeg để xuất video.")
+        self.emit("notice", ok=True, text="🎬 Đang xuất video từ mô hình đã dựng (không gọi model, mất vài phút).")
+        self.emit("phase", what="mech-blender")
+        mech_engine.animate(mech_dir, blender, ffmpeg, mech_sandbox.Box, frames=144, log=lambda m: None)
+        self.emit("file", op="saved", path=pref + "out/animation.mp4")
+        self.emit("final", text="🎬 Đã xuất `%sout/animation.mp4`." % pref, warnings=0, gates=0, steps=1, sec=round(time.time() - t0, 1))
+
+    def _mech_undo(self, mech_dir, t0):
+        """Give the project sources back as they were before the last free-form edit, then build again (no model is called)."""
+        found = mech_agent.snapshots(mech_agent.store_for(config.data_dir(self.cfg), mech_dir))
+        if not found:
+            self.emit("final", text="Không còn lần sửa tự do nào để hoàn tác trong thiết kế này.", warnings=0, gates=0, steps=0, sec=round(time.time() - t0, 1))
+            return
+        later = mech_agent.changed_since_edit(mech_dir, found[-1])
+        if _is_pinned_dir(mech_dir) or later:
+            why = "phiên bản này đã được chốt" if _is_pinned_dir(mech_dir) else "sau lần sửa đó, %s đã bị đổi tiếp" % ", ".join("`%s`" % n for n in later[:10])
+            self.emit("final", text="**Không hoàn tác** để tránh ghi đè: %s. Không tệp nào bị đổi; hãy nhắn yêu cầu sửa lại phần cần trả về." % why,
+                      warnings=0, gates=0, steps=0, sec=round(time.time() - t0, 1))
+            return
+        names = mech_agent.restore(mech_dir, found[-1])
+        waiting = mech_agent.agent_tools.load_plan(mech_dir)
+        if waiting and waiting.get("snapshot") == os.path.basename(found[-1]):          # the undone edit carried out this plan: it waits again
+            waiting.update(status="proposed", snapshot="", results={})
+            mech_agent.agent_tools.save_plan(mech_dir, waiting)
+        self.emit("phase", what="mech-assembly", round=0)
+        b = mech_agent.agent_tools.Tools(mech_dir, box_cls=mech_sandbox.Box).build_result()
+        shutil.rmtree(found[-1], ignore_errors=True)
+        log_path = os.path.join(mech_dir, "work", "agent_log.md")
+        if os.path.isfile(log_path):
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write("## %s\nĐã hoàn tác lần sửa gần nhất: %s\n" % (time.strftime("%Y-%m-%d %H:%M"), ", ".join(names[:14])))
+        older = mech_agent.snapshots(mech_agent.store_for(config.data_dir(self.cfg), mech_dir))
+        if older and names:                                          # the build just now may have rewritten files: that is the new "after" of the previous edit
+            mech_agent.seal(mech_dir, older[-1])
+        pref = self.active_mech_prefix()
+        for rel in names:
+            self.emit("file", op="saved", path=pref + rel)
+        msg = "Đã **hoàn tác**: trả lại %s. Dựng lại: %s. Video trong `out/` (nếu có) chưa làm lại." % (
+            ", ".join("`%s`" % n for n in names[:14]) or "không tệp nào", b["text"].split("\n")[0])
+        if b.get("res"):
+            self._emit_mech_finish(mech_dir, b["project"], b["res"], time.time() - t0, "Đã hoàn tác", message=msg)
+        else:
+            self.emit("final", text=msg, warnings=0, gates=0, steps=1, sec=round(time.time() - t0, 1))
 
     def mech_action(self, op, body=None):
         """Handle local interactive UI actions for Mechanical Mode (approve_run, animate, status)."""
@@ -1644,7 +1687,7 @@ class Session:
         if isinstance(self.history, dict) and self.history.get("scene3d"):
             return self._autosave_scene()
         root = self.cfg.get("workspace") or ""
-        if not root or not self.local or not self.measure or not getattr(self.backend, "history", None):
+        if not root or not self.local or not self.measure or not self.has_backend or not getattr(self.backend, "history", None):
             return
         try:
             real = os.path.realpath(root)
@@ -1678,7 +1721,7 @@ class Session:
             with self.lock:
                 evs = list(self.events)
             history_mod.save(config.data_dir(self.cfg), {"id": self.sid, "title": self.title, "created": self.created, "events": evs, "messages": self.history,
-                                                          "cells": list(getattr(self.backend, "history", [])), "measure": self.measure,
+                                                          "cells": list(getattr(self.backend, "history", []) if self.has_backend else ()), "measure": self.measure,
                                                           "workspace": history_mod.norm(self.cfg.get("workspace") or "")})
         except (OSError, TypeError, ValueError):
             pass
@@ -2023,7 +2066,8 @@ class Session:
             self.autofile = None
             self._selected_model_id = ""
             self._mech_unit = "__new__" if (self.local and self._has_any_project_design()) else ""
-        self.backend.reset()
+        if self.has_backend:
+            self.backend.reset()
         return True
 
     def list_project_models(self):
@@ -2300,7 +2344,8 @@ class Session:
         return 400, {"error": "invalid model id"}
 
     def close(self):
-        self.backend.close()
+        if self.has_backend:
+            self.backend.close()
 
 
 def public_settings(cfg):
@@ -2319,6 +2364,8 @@ def public_settings(cfg):
             "mech_web_search": bool(cfg.get("mech_web_search", False)),
             "ask_external": cfg.get("ask_external", True) is not False,
             "advisor_hours": config.advisor_seconds(cfg) // 3600,
+            "mech_agent_edit": cfg.get("mech_agent_edit", True) is not False,
+            "mech_edit_budget_usd": float(cfg.get("mech_edit_budget_usd") or 5.0),
             "relay": cfg.get("relay") or {}, "has_key": has_key, "advisors": advisors.meta(cfg), "models": advisors.models_meta(cfg), "availability": advisors.availability(cfg),
             "viewer": cfg.get("viewer") or {"kind": "auto", "command": ""}, "viewer_label": viewers.resolve(cfg)[1], "viewers_detected": viewers.detected(), "workspace": cfg.get("workspace") or "", "lessons_auto": bool(cfg.get("lessons_auto", True)),
             "configured": bool(cfg.get("_path")), "config_path": cfg.get("_path") or config.user_config_path()}
@@ -2503,6 +2550,11 @@ def make_handler(sess, token, hosts, data_dir):
                 sess.sync_skills(emit_events=False)
                 r, err = ws_mod.listing(sess.cfg.get("workspace") or "", (q.get("path") or [""])[0])
                 self._send(200 if r else 400, dict(r, root=os.path.basename((sess.cfg.get("workspace") or "").rstrip("/\\"))) if r else {"error": err})
+            elif u.path == "/api/folder":                                    # what attaching a whole folder of the project would attach
+                if not sess.local:
+                    return self._send(403, {"error": "the working folder is only available when the chat is bound to this computer"})
+                r, err = docqa.folder_docs(sess.cfg.get("workspace") or "", (q.get("path") or [""])[0])
+                self._send(200 if r else 400, r or {"error": err})
             elif u.path == "/api/file":
                 if not sess.local:
                     return self._send(403, {"error": "the working folder is only available when the chat is bound to this computer"})
@@ -2554,6 +2606,16 @@ def make_handler(sess, token, hosts, data_dir):
                 self._send(200, {"path": rel_p, "entries": entries, "is_skill_zip": is_sk,
                                  "skills": [{"name": m["name"], "status": m["status"], "stage": m.get("stage", "")} for m in sk_list],
                                  "pack_maps": pm_list})
+            elif u.path == "/api/mech/params":
+                if not sess.local:
+                    return self._send(403, {"error": "local only"})
+                unit_dir = sess.active_mech_dir(sess.cfg.get("workspace") or "")
+                return self._send(*web_mech.get_params(unit_dir))
+            elif u.path == "/api/mech/bom":
+                if not sess.local:
+                    return self._send(403, {"error": "local only"})
+                unit_dir = sess.active_mech_dir(sess.cfg.get("workspace") or "")
+                return self._send(*web_mech.get_bom(unit_dir))
             elif u.path == "/api/stepmesh":
                 if not sess.local:
                     return self._send(403, {"error": "the working folder is only available when the chat is bound to this computer"})
@@ -2804,8 +2866,8 @@ def make_handler(sess, token, hosts, data_dir):
             if not sess.local:
                 return self._send(403, {"error": "questions about documents are only available when the chat is bound to this computer"})
             files, ups = body.get("files") or [], body.get("uploads") or []
-            if not isinstance(files, list) or not isinstance(ups, list) or len(files) + len(ups) > 8 or not all(isinstance(x, str) and len(x) < 300 for x in files):
-                return self._send(400, {"error": "at most 8 attached or dropped files"})
+            if not isinstance(files, list) or not isinstance(ups, list) or len(files) + len(ups) > ws_mod.MAX_ATTACH or not all(isinstance(x, str) and len(x) < 300 for x in files):
+                return self._send(400, {"error": "at most %d attached or dropped files" % ws_mod.MAX_ATTACH})
             if body.get("images"):
                 return self._send(400, {"error": "Hỏi tài liệu chưa đọc được ảnh: bỏ ảnh đính kèm rồi gửi lại."})
             if not sess.cfg.get("workspace") and not ups:
@@ -2858,15 +2920,15 @@ def make_handler(sess, token, hosts, data_dir):
             if not advisors.valid_model_override(p_model) or not advisors.valid_effort_override(p_effort, sess.cfg):
                 return self._send(400, {"error": "invalid model or reasoning effort"})
             files = body.get("files") or []
-            if files and (not sess.local or not isinstance(files, list) or len(files) > 8 or not all(isinstance(x, str) and len(x) < 300 for x in files)):
-                return self._send(400, {"error": "attached files are only available locally (at most 8)"})
+            if files and (not sess.local or not isinstance(files, list) or len(files) > ws_mod.MAX_ATTACH or not all(isinstance(x, str) and len(x) < 300 for x in files)):
+                return self._send(400, {"error": "attached files are only available locally (at most %d)" % ws_mod.MAX_ATTACH})
             _b, _u, ferr = ws_mod.attachments(sess.cfg.get("workspace") or "", files) if files else ("", [], "")
             if ferr:
                 return self._send(400, {"error": ferr})
             ups = body.get("uploads") or []
             if ups:
-                if not sess.local or len(files) + len(ups) > 8:
-                    return self._send(400, {"error": "dropped files are only available locally (at most 8 files in total)"})
+                if not sess.local or len(files) + len(ups) > ws_mod.MAX_ATTACH:
+                    return self._send(400, {"error": "dropped files are only available locally (at most %d files in total)" % ws_mod.MAX_ATTACH})
                 _b, _u, uerr = ws_mod.uploads(ups)
                 if uerr:
                     return self._send(400, {"error": uerr})
@@ -2978,6 +3040,11 @@ def make_handler(sess, token, hosts, data_dir):
                 if mode == "auto" and not kind and not (has_docs or body.get("n_images")):
                     if is_greet or (len(q_txt.split()) < 2 and not has_part and not q_txt.startswith(("/", "@", "$")) and not mech_commands.command(q_txt)):
                         kind = "search"
+                if d_mode == "mech" and mech_commands.command(q_txt) == "video":
+                    kind = ""
+                if kind == "search" and mode == "auto" and d_mode == "mech" and sess._agent_takes(
+                        q_txt, advisors.parse_model_spec(str(body.get("planner") or sess.cfg["planner"]).strip(), sess.cfg)[0], extra=has_docs):
+                    kind = ""
                 is_casual = bool(mode == "auto" and kind == "search" and not (has_docs or body.get("n_images")) and docqa.is_casual_chat(q_txt))
                 pic_planner = None
                 if body.get("n_images"):
@@ -2989,7 +3056,7 @@ def make_handler(sess, token, hosts, data_dir):
                                                  planner=str(body.get("planner") or sess.cfg["planner"]).strip())
                 out = {"docs": kind == "docs", "research": kind == "search", "greeting": is_greet, "casual_chat": is_casual, "kind": kind, "inferred_design_mode": inf_dm, "n": 0, "names": [], "auto_files": []}
                 if kind == "docs" and sess.local and root and isinstance(files, list) and not (body.get("n_uploads") and not files):
-                    found = docqa.scan(root, [str(x) for x in files[:8]] or None)
+                    found = docqa.scan(root, [str(x) for x in files[:ws_mod.MAX_ATTACH]] or None)
                     out.update(n=len(found["docs"]), names=found["docs"][:15])
                 elif not (is_greet or is_casual) and sess.local and root and os.path.isdir(root):
                     matched, _ws_ref, _vis = docqa.preview_workspace_matches(root, q_txt, explicit_files=(files if isinstance(files, list) else ()), for_design=(kind == ""))
@@ -3025,6 +3092,9 @@ def make_handler(sess, token, hosts, data_dir):
                         kind = "search"
                 if body.get("images"):
                     kind, question = docqa.route_picture(text, flag, kind, question)
+                if d_mode == "mech" and mech_commands.command(text) == "video" or (kind == "search" and flag == "auto" and d_mode == "mech"
+                                                                                    and sess._agent_takes(text, planner, extra=has_docs)):
+                    kind = ""
                 if kind == "docs":
                     return self._send_docs(body, text, question, flag, planner, p_model, p_effort)
                 if kind == "search":
@@ -3045,15 +3115,15 @@ def make_handler(sess, token, hosts, data_dir):
                 if av.get(worker) and not av[worker]["ok"]:
                     return self._send(400, {"error": "Model thực thi '%s' hiện không dùng được: %s" % (worker, av[worker]["reason"])})
                 files = body.get("files") or []
-                if files and (not sess.local or not isinstance(files, list) or len(files) > 8 or not all(isinstance(x, str) and len(x) < 300 for x in files)):
-                    return self._send(400, {"error": "attached files are only available locally (at most 8)"})
+                if files and (not sess.local or not isinstance(files, list) or len(files) > ws_mod.MAX_ATTACH or not all(isinstance(x, str) and len(x) < 300 for x in files)):
+                    return self._send(400, {"error": "attached files are only available locally (at most %d)" % ws_mod.MAX_ATTACH})
                 _b, _u, ferr = ws_mod.attachments(sess.cfg.get("workspace") or "", files) if files else ("", [], "")
                 if ferr:
                     return self._send(400, {"error": ferr})
                 ups = body.get("uploads") or []
                 if ups:
-                    if not sess.local or len(files) + len(ups) > 8:
-                        return self._send(400, {"error": "dropped files are only available locally (at most 8 files in total)"})
+                    if not sess.local or len(files) + len(ups) > ws_mod.MAX_ATTACH:
+                        return self._send(400, {"error": "dropped files are only available locally (at most %d files in total)" % ws_mod.MAX_ATTACH})
                     _b, _u, uerr = ws_mod.uploads(ups)
                     if uerr:
                         return self._send(400, {"error": uerr})
@@ -3074,9 +3144,18 @@ def make_handler(sess, token, hosts, data_dir):
                                print_mode=str(body.get("print_mode") or "auto").strip().lower(), design_mode=d_mode, docs_flag=flag,
                                auto_eng=body.get("auto_eng"), web_search=body.get("web_search"))
                 self._send(200 if ok else 409, {"ok": True} if ok else {"error": "busy"})
-            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/design_unit", "/api/select_model", "/api/pick_folder", "/api/take_drop", "/api/native_drop", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills", "/api/save_note"):
+            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/mech/params", "/api/mech/export", "/api/mech/render", "/api/design_unit", "/api/select_model", "/api/pick_folder", "/api/take_drop", "/api/native_drop", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills", "/api/save_note"):
                 if not sess.local:
                     return self._send(403, {"error": "settings and quit are only available when the chat is bound to this computer (no --allow-remote)"})
+                if u.path == "/api/mech/params":
+                    unit_dir = sess.active_mech_dir(sess.cfg.get("workspace") or "")
+                    return self._send(*web_mech.set_params(sess, unit_dir, body if isinstance(body, dict) else {}))
+                if u.path == "/api/mech/export":
+                    unit_dir = sess.active_mech_dir(sess.cfg.get("workspace") or "")
+                    return self._send(*web_mech.export_action(sess, unit_dir, body if isinstance(body, dict) else {}))
+                if u.path == "/api/mech/render":
+                    unit_dir = sess.active_mech_dir(sess.cfg.get("workspace") or "")
+                    return self._send(*web_mech.render_action(sess, unit_dir, body if isinstance(body, dict) else {}))
                 if u.path == "/api/save_note":
                     return self._save_note(body if isinstance(body, dict) else {})
                 if u.path == "/api/probe_model":
@@ -3312,6 +3391,8 @@ def make_handler(sess, token, hosts, data_dir):
                                                        "worker_effort": body.get("worker_effort", cur.get("worker_effort") or ""),
                                                        "mech_budget_usd": body.get("mech_budget_usd", cur.get("mech_budget_usd", 10.0)),
                                                        "mech_auto_run": body.get("mech_auto_run", cur.get("mech_auto_run", True)),
+                                                       "mech_agent_edit": body.get("mech_agent_edit", cur.get("mech_agent_edit", True)),
+                                                       "mech_edit_budget_usd": body.get("mech_edit_budget_usd", cur.get("mech_edit_budget_usd", 5.0)),
                                                        "mech_auto_eng": body.get("mech_auto_eng", cur.get("mech_auto_eng", False)),
                                                        "mech_web_search": body.get("mech_web_search", cur.get("mech_web_search", False)),
                                                        "ask_external": body.get("ask_external", cur.get("ask_external", True)),

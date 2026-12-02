@@ -1,10 +1,60 @@
-"""A throw-away Docker container without network. Files travel through `docker exec`, so no host folder is mounted."""
-import io, os, shutil, subprocess, tarfile, time, uuid
+"""Throw-away Docker sandbox OR optional LocalBox Python runner for mechanical CAD mode."""
+import importlib.util, io, os, shutil, subprocess, sys, tarfile, tempfile, time, uuid
 from .. import activity
 from ..cq_backend import NOWIN
 
 IMAGE = os.environ.get("CADFABRIC_MECH_IMAGE", "cadfabric-mech")
 _READY_IMAGES = set()
+
+
+def docker_available():
+    """True when `docker` CLI exists and the daemon responds cleanly."""
+    if not shutil.which("docker"):
+        return False
+    try:
+        r = subprocess.run(["docker", "info"], capture_output=True, timeout=6, **NOWIN)
+        return r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def local_python_exe():
+    """Python interpreter for `LocalBox`: `CADFABRIC_MECH_PYTHON` or current interpreter."""
+    exe = os.environ.get("CADFABRIC_MECH_PYTHON") or sys.executable
+    if os.name == "nt" and os.path.basename(exe).lower() == "pythonw.exe":
+        exe = os.path.join(os.path.dirname(exe), "python.exe")
+    return exe
+
+
+def local_build123d_available(python_exe=None):
+    exe = python_exe or local_python_exe()
+    if exe == sys.executable:
+        return bool(importlib.util.find_spec("build123d"))
+    try:
+        r = subprocess.run([exe, "-c", "import build123d"], capture_output=True, timeout=10, **NOWIN)
+        return r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def get_box_cls(backend="auto", log=None):
+    """Select sandbox backend class: `'docker'` -> `Box`, `'local'` -> `LocalBox`, `'auto'` -> Docker if up else LocalBox."""
+    mode = str(backend or os.environ.get("CADFABRIC_MECH_BACKEND") or "auto").strip().lower()
+    if mode == "docker":
+        return Box
+    if mode == "local":
+        if not local_build123d_available():
+            raise RuntimeError("LocalBox requires `build123d` in %s (set CADFABRIC_MECH_PYTHON or use --backend docker)." % local_python_exe())
+        return LocalBox
+    if mode == "auto":
+        if docker_available():
+            return Box
+        if local_build123d_available():
+            if log:
+                log("Docker unavailable; using LocalBox (%s)" % local_python_exe())
+            return LocalBox
+        return Box
+    raise ValueError("unknown sandbox backend %r (expected auto, docker, or local)" % backend)
 
 
 def ensure_image(image=None, log=None):
@@ -100,3 +150,62 @@ class Box:
 
     def close(self):
         self._sh(["docker", "rm", "-f", self.name])
+
+
+class LocalBox:
+    """Host temp-directory sandbox implementing the exact `Box` interface (zero Docker overhead when build123d is local)."""
+
+    def __init__(self, tag="local", image=None, cpus=None, memory=None, log=None, python=None):
+        self.python = python or local_python_exe()
+        self.workdir = tempfile.mkdtemp(prefix=f"cfmech-{tag}-")
+        self.name = os.path.basename(self.workdir)
+
+    def put(self, name, text):
+        rel = os.path.normpath(str(name)).lstrip("/\\")
+        dest = os.path.join(self.workdir, rel)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def run(self, args, timeout=600):
+        argv = list(args)
+        if argv and argv[0] in ("python", "python3"):
+            argv[0] = self.python
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        started = time.monotonic()
+        with activity.track("Local CAD sandbox", "tool", timeout):
+            try:
+                r = subprocess.run(argv, cwd=self.workdir, env=env, capture_output=True, timeout=timeout, **NOWIN)
+                out = (r.stdout + r.stderr).decode("utf-8", "replace")
+                return r.returncode, out + stop_note(r.returncode, time.monotonic() - started, timeout)
+            except subprocess.TimeoutExpired:
+                return 124, "timed out after %ds" % timeout + stop_note(124, time.monotonic() - started, timeout)
+
+    def pull_tar(self, folder):
+        buf = io.BytesIO()
+        src = os.path.join(self.workdir, folder)
+        with tarfile.open(fileobj=buf, mode="w") as tf:
+            if os.path.exists(src):
+                tf.add(src, arcname=folder)
+        return buf.getvalue()
+
+    def push_tar(self, data):
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as tf:
+            tf.extractall(self.workdir, filter="data")
+
+    def save_folder(self, folder, dest):
+        os.makedirs(dest, exist_ok=True)
+        saved = []
+        src = os.path.join(self.workdir, folder)
+        if not os.path.isdir(src):
+            return saved
+        for root, _, files in os.walk(src):
+            for fn in sorted(files):
+                if fn.startswith("."):
+                    continue
+                shutil.copyfile(os.path.join(root, fn), os.path.join(dest, fn))
+                saved.append(fn)
+        return saved
+
+    def close(self):
+        shutil.rmtree(self.workdir, ignore_errors=True)

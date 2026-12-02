@@ -4,6 +4,10 @@ import re, unicodedata
 RUN = ("duyệt", "approve", "chạy", "run", "dựng", "build", "duyệt và chạy", "duyệt & dựng")
 CONTINUE = ("tiếp tục", "tiếp", "tiếp tục dựng", "dựng tiếp", "làm tiếp", "chạy tiếp", "continue", "resume")
 REPLAN = ("lập lại kế hoạch", "lập kế hoạch lại", "replan")
+UNDO = ("hoàn tác", "hoàn tác lần sửa", "hoàn tác sửa", "undo")
+CANCEL = ("huỷ kế hoạch", "hủy kế hoạch", "bỏ kế hoạch", "cancel plan")
+_VIDEO_RE = re.compile(r"(?:bạn )?(?:hãy |giúp (?:tôi|mình) )?(?:xuất|tạo|render) (?:lại )?(?:video|animation)"
+                       r"(?: (?:mới|blender|luôn|đi|nhé|nha|lại|giúp (?:tôi|mình)|cho (?:tôi|mình|bản mới)|của bản mới|bản mới))*")
 _POLITE = r"(?:\s+(?:nhé|nha|nhe|nhá|đi|ạ|giúp tôi|giúp mình|cho tôi))+$"
 _REVISION_RE = re.compile(
     r"(?:sửa\s+(?:thiết\s+kế|đi|luôn|lại|trực\s+tiếp|trên\s+file|file|mô\s+hình)|"
@@ -20,11 +24,13 @@ _REVISION_RE = re.compile(
 
 
 def command(text):
-    """-> "run", "continue", "replan" or "". Only a message that IS the command counts: "tiếp tục nhưng đổi cửa" is not one."""
+    """-> "run", "continue", "replan", "undo", "cancel", "video" or "". Only a message that IS the command counts: "tiếp tục nhưng đổi cửa" is not one."""
     s = " ".join(unicodedata.normalize("NFC", str(text or "")).lower().split())
     s = re.sub(_POLITE, "", re.sub(r"[\s.!…,;]+$", "", s))
     s = re.sub(r"[\s.!…,;]+$", "", s)
-    return "run" if s in RUN else "continue" if s in CONTINUE else "replan" if s in REPLAN else ""
+    if _VIDEO_RE.fullmatch(" ".join(unicodedata.normalize("NFC", str(text or "")).lower().split()).rstrip(" .!…,;")):
+        return "video"
+    return "run" if s in RUN else "continue" if s in CONTINUE else "replan" if s in REPLAN else "undo" if s in UNDO else "cancel" if s in CANCEL else ""
 
 
 _COMPARATIVE_EDIT_RE = re.compile(
@@ -32,6 +38,7 @@ _COMPARATIVE_EDIT_RE = re.compile(
     r"to\s+hơn|nhỏ\s+hơn|lớn\s+hơn|cũ|hiện\s+tại|vừa\s+dựng|đang\s+có)\b",
     re.I,
 )
+_NOT_NEW_RE = re.compile(r"\b(?:đừng|không|chớ|khỏi|ko)\b[^.,;?!]{0,30}\b(?:tạo|dựng|làm|thiết\s+kế|vẽ)\b[^.,;?!]{0,40}\bmới\b")
 _NEW_EXPLICIT_RE = re.compile(
     r"(?:\b(?:dựng|thiết\s+kế|vẽ|tạo|làm|thêm)\b[^.?!]{0,60}\bmới\b|"
     r"^\W*(?:hãy\s+|giúp\s+(?:tôi\s+|mình\s+)?|vui\s+lòng\s+)?(?:thiết\s+kế|dựng|vẽ|tạo)\s+"
@@ -56,6 +63,8 @@ def is_new_design_request(text):
     if re.match(r"^/new\b", s, re.I):
         return True
     low = s.lower()
+    if _NOT_NEW_RE.search(low):                                    # "đừng tạo bản mới": the opposite of asking for one
+        return False
     if _COMPARATIVE_EDIT_RE.search(low) and not re.search(r"\bmới\b", low):
         return False
     return bool(_NEW_EXPLICIT_RE.search(low))

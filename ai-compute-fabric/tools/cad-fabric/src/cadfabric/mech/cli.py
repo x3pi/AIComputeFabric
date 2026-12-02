@@ -1,18 +1,24 @@
 """cadfabric mech: the mechanical mode on the command line."""
 import argparse, os, shutil, subprocess, sys
 from .. import config, viewers
-from . import engine, models, sandbox
+from . import engine, models, params, quick, sandbox
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="cadfabric mech", description=__doc__)
-    ap.add_argument("action", choices=("setup", "plan", "requirements", "approve", "run", "edit", "revise", "status", "view", "animate"))
-    ap.add_argument("--project", default=".", help="folder with spec.md (and optionally hw.py, check.py)")
-    ap.add_argument("--request", help="plan/revise: describe the machine or requested design revision")
+    ap.add_argument("action", choices=("setup", "plan", "requirements", "approve", "run", "quick", "check", "audit", "export", "render", "inspect-joints", "edit", "revise", "status", "view", "animate"))
+    ap.add_argument("--project", default=".", help="folder with spec.md (or part.py for quick mode)")
+    ap.add_argument("--request", help="plan/revise/quick: describe the machine, part, or requested design revision")
     ap.add_argument("--task", help="edit: task/part name to rebuild (without task_ prefix)")
     ap.add_argument("--change", help="edit/revise: requested modification")
+    ap.add_argument("--set", dest="set_params", action="append", default=[], help="override PARAMS key=value (repeatable, 0 USD)")
+    ap.add_argument("--backend", choices=("auto", "docker", "local"), default="auto", help="CAD sandbox backend (default: auto)")
+    ap.add_argument("--format", dest="formats", default="bom,svg,dxf,3mf", help="export formats comma-separated: bom,svg,dxf,3mf")
+    ap.add_argument("--res", default="1920x1080", help="render: WxH resolution (default 1920x1080)")
+    ap.add_argument("--samples", type=int, default=96, help="render: Cycles sample count (default 96)")
+    ap.add_argument("--views", default="hero,wireframe", help="render: comma-separated views (hero,front,top,side,wireframe)")
     ap.add_argument("--advisor", help="advisor id from the settings (default: the configured planner)")
     ap.add_argument("--advisor-model"); ap.add_argument("--advisor-effort")
     ap.add_argument("--followup-effort", help="effort override for follow-up stages: auto, low, medium, high (default from settings)")
@@ -40,12 +46,67 @@ def main(argv=None):
                              + (["--no-browser"] if a.no_browser else [])
                              + (["--browser"] if a.browser else []))
     cfg = config.load()
+    box_cls = sandbox.get_box_cls(a.backend, log=lambda m: print(m, flush=True))
+    if a.set_params:
+        try:
+            ovs = params.parse_set_args(a.set_params)
+            cur = params.load_overrides(a.project)
+            cur.update(ovs)
+            params.save_overrides(a.project, cur)
+        except ValueError as e:
+            print("error: %s" % e, file=sys.stderr); return 2
+
     if a.action == "animate":
         blender = (cfg.get("blender") if os.path.isfile(str(cfg.get("blender") or "")) else None) or viewers.blender_path()
         try:
-            res = engine.animate(a.project, blender, shutil.which("ffmpeg"), sandbox.Box, frames=a.frames, log=lambda m: print(m, flush=True))
+            res = engine.animate(a.project, blender, shutil.which("ffmpeg"), box_cls, frames=a.frames, log=lambda m: print(m, flush=True))
             print("blend: %s\nglb:   %s\nmp4:   %s" % (res["blend"], res["glb"], res["mp4"]))
             return 0
+        except (RuntimeError, OSError) as e:
+            print("error: %s" % e, file=sys.stderr); return 2
+    if a.action == "render":
+        blender = (cfg.get("blender") if os.path.isfile(str(cfg.get("blender") or "")) else None) or viewers.blender_path()
+        try:
+            res = engine.render_studio(a.project, blender, views=a.views, res=a.res, samples=a.samples, log=lambda m: print(m, flush=True))
+            print("blend:   %s\nrenders:\n  %s" % (res["blend"], "\n  ".join(res["renders"])))
+            return 0
+        except (RuntimeError, OSError) as e:
+            print("error: %s" % e, file=sys.stderr); return 2
+    if a.action == "inspect-joints":
+        blender = (cfg.get("blender") if os.path.isfile(str(cfg.get("blender") or "")) else None) or viewers.blender_path()
+        try:
+            res_spec = a.res if a.res != "1920x1080" else "1280x960"
+            samp = a.samples if a.samples != 96 else 64
+            res = engine.inspect_joints(a.project, blender, res=res_spec, samples=samp, log=lambda m: print(m, flush=True))
+            print("joint_renders:\n  %s" % "\n  ".join(res["renders"]))
+            return 0
+        except (RuntimeError, OSError) as e:
+            print("error: %s" % e, file=sys.stderr); return 2
+    if a.action == "audit":
+        try:
+            r = engine.audit_project(a.project, box_cls, strict=True, log=lambda m: print(m, flush=True))
+            print("Assembly audit: %d/%d PASS -> %s" % (r["passed"], r["total"], r["audit_json"]))
+            for item in r["results"]:
+                print("  [%s] %s: %s" % ("PASS" if item["ok"] else "FAIL", item["check"], item["detail"]))
+            return 0 if r["passed"] == r["total"] else 1
+        except (RuntimeError, OSError) as e:
+            print("error: %s" % e, file=sys.stderr); return 2
+    if a.action == "export":
+        try:
+            res = engine.export_deliverables(a.project, a.formats, box_cls, log=lambda m: print(m, flush=True))
+            for k, v in sorted(res.items()):
+                print("%-4s -> %s" % (k, v))
+            return 0
+        except (RuntimeError, OSError) as e:
+            print("error: %s" % e, file=sys.stderr); return 2
+    if a.action == "check":
+        try:
+            r = engine.check_project(a.project, box_cls, log=lambda m: print(m, flush=True))
+            if "report" in r:
+                print("\n" + open(r["report"], encoding="utf-8").read())
+                g = r.get("grade") or {}
+                return 0 if g.get("passed") == g.get("total") else 1
+            return 0 if r.get("ok") else 1
         except (RuntimeError, OSError) as e:
             print("error: %s" % e, file=sys.stderr); return 2
     advisor = a.advisor or cfg["planner"]
@@ -55,10 +116,22 @@ def main(argv=None):
     w_model = cfg.get("worker_model") or None
     w_effort = cfg.get("worker_effort") or None
     budget_usd = a.budget_usd if a.budget_usd is not None else cfg.get("mech_budget_usd", 10.0)
+    if a.action == "quick":
+        try:
+            if a.request and not os.path.isfile(os.path.join(a.project, "part.py")):
+                quick.generate_quick_part(
+                    a.project, a.request,
+                    lambda s, u, st=None: models.strong(cfg, advisor, s, u, model=adv_model, effort=adv_effort, stage=st, followup_effort=fu_effort),
+                    log=lambda m: print(m, flush=True),
+                )
+            quick.run_quick_part(a.project, box_cls, log=lambda m: print(m, flush=True))
+            return 0
+        except (RuntimeError, OSError) as e:
+            print("error: %s" % e, file=sys.stderr); return 2
     p = engine.Project(a.project,
                        worker=lambda s, u: models.worker(cfg, s, u, model=w_model, effort=w_effort),
                        strong=lambda s, u, st=None, web=False: models.strong(cfg, advisor, s, u, model=adv_model, effort=adv_effort, stage=st, followup_effort=fu_effort, web=web),
-                       box=sandbox.Box, log=lambda m: print(m, flush=True), budget_usd=budget_usd, fix_rounds=a.fix_rounds,
+                       box=box_cls, log=lambda m: print(m, flush=True), budget_usd=budget_usd, fix_rounds=a.fix_rounds,
                        requirements=not a.no_requirements, auto_check=(not a.no_requirements and not a.no_auto_check),
                        auto_eng=(not a.no_auto_eng), web_search=(not a.no_web))
     try:

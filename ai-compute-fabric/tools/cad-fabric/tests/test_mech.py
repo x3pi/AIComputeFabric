@@ -1,7 +1,7 @@
-import contextlib, io, json, os, shutil, tempfile, unittest
+import contextlib, io, json, os, shutil, sys, tempfile, unittest
 import time
 
-from cadfabric.mech import engine
+from cadfabric.mech import commands, engine
 
 PLAN = '''TASKS = [("plate", "make a plate"), ("pin", "make a pin")]
 def check_plate(s): pass
@@ -887,6 +887,561 @@ class MultiMaterialRenderingTests(unittest.TestCase):
             self.assertEqual(st["plinth_color"], (0.94, 0.95, 0.97, 1.0))
             self.assertEqual(st["az_start"], -52.0)
             self.assertEqual(st["distance_scale"], 1.38)
+
+
+    def test_blender_anim_labels_and_holds(self):
+        import importlib
+        import sys
+        import tempfile
+        import types
+        from unittest import mock
+        fake_mu = types.ModuleType("mathutils")
+        fake_mu.Quaternion = fake_mu.Vector = object
+        with mock.patch.dict(sys.modules, {"bpy": types.ModuleType("bpy"), "mathutils": fake_mu}):
+            ba = importlib.import_module("cadfabric.mech.blender_anim")
+            text = ba._label_ass("Step {1}", [("Má kẹp trái", "#d03030", 200, 400), ("Pin", "#1f5fbf", 1100, 300)])
+            self.assertIn("Má kẹp trái", text)
+            self.assertIn("Step (1)", text)                                 # braces would start an ASS command
+            self.assertIn("\\an4\\pos(18,", text)                           # left target: left column
+            self.assertIn("\\an6\\pos(1262,", text)                         # right target: right column
+            self.assertIn("\\3c&H3030d0&", text)                            # ASS colours are blue-green-red
+            with tempfile.TemporaryDirectory() as d:
+                for i in range(4):
+                    with open(os.path.join(d, "frame_%03d.png" % i), "w") as f:
+                        f.write(str(i))
+                self.assertEqual(ba._expand_holds(d, 4, [[2, 2], [4, 1]]), 7)
+                got = "".join(open(os.path.join(d, "frame_%03d.png" % i)).read() for i in range(7))
+                self.assertEqual(got, "0111233")
+                self.assertEqual(sorted(os.listdir(d)), ["frame_%03d.png" % i for i in range(7)])
+
+
+
+class EditBox(FakeBox):
+    """Sandbox stand-in for the free-form editing tests: every task passes, the judge passes all checks, no solids overlap."""
+
+    def run(self, args, timeout=600):
+        if args[1:2] == ["accept.py"]:            # the fake measurement prints what the script's `# OUT: ` comments say
+            return 0, "\n".join(x[7:] for x in self.files["accept.py"].split("\n") if x.startswith("# OUT: "))
+        if "overlap.py" in args:
+            return 0, "OVERLAP_JSON " + json.dumps({"parts": 2, "tested": 1, "invalid": [], "count": 0, "worst": []})
+        if args[1:2] == ["check_auto.py"]:
+            return 0, "GRADE " + json.dumps({"passed": 1, "total": 1, "results": [{"id": "A1", "check": "A1", "ok": True, "detail": ""}]})
+        if "check.py" in args:
+            return 0, "GRADE " + json.dumps({"passed": 3, "total": 3, "results": []})
+        if args[1:2] == ["check_requirements.py"]:
+            return 0, "GRADE " + json.dumps({"passed": 0, "total": 0, "results": []})
+        return super().run(args, timeout)
+
+
+class AgentEdit(unittest.TestCase):
+    def setUp(self):
+        from unittest import mock
+        from cadfabric.mech import agent, agent_tools, models, sandbox
+        self.agent, self.at = agent, agent_tools
+        # whatever goes wrong (or is broken on purpose), these tests must never reach the real Claude command line, the local model or Docker
+        for target, name, stand_in in ((models, "strong", mock.Mock(side_effect=RuntimeError("a test reached the real advisor"))),
+                                       (models, "worker", mock.Mock(side_effect=RuntimeError("a test reached the real local model"))),
+                                       (sandbox, "Box", EditBox), (agent.advisors, "find_exe", mock.Mock(return_value=None))):
+            patcher = mock.patch.object(target, name, stand_in)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.root = tempfile.mkdtemp()
+        self.dir, self.data = os.path.join(self.root, "proj"), os.path.join(self.root, "data")
+        self.put("spec.md", "a plate and a pin\n")
+        self.put("plan.py", PLAN + ASSEMBLE)
+        self.put("check.py", "# the judge\n")
+        self.put("requirements.json", json.dumps([{"id": "R1", "max": 5}, {"id": "R2", "max": 9}]))
+        self.put("check_auto.py", "AUTO_CHECKS = [{'id': 'A1', 'text': 't', 'how': 'h'}, {'id': 'A2', 'text': 't', 'how': 'h'}]\nprint('GRADE {}')\n")
+        for n in ("plate", "pin"):
+            self.put("work/tasks/%s.py" % n, "def task_%s():\n    return 'GOOD'\n" % n)
+        self.put("work/state.json", json.dumps({"calls": [], "tasks": {"plate": {"by": "worker"}, "pin": {"by": "worker"}}, "usd": 0.0, "assembly": []}))
+        self.put("patent.pdf", "secret")
+
+    def tearDown(self):
+        shutil.rmtree(self.root)
+
+    def put(self, rel, text):
+        full = os.path.join(self.dir, rel)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def get(self, rel):
+        with open(os.path.join(self.dir, rel), encoding="utf-8") as f:
+            return f.read()
+
+    def test_the_tools_reach_only_the_cad_sources(self):
+        t = self.at.Tools(self.dir, box_cls=EditBox)
+        for path in ("../data/x", "/etc/passwd", "patent.pdf", "work/state.json", "work/tasks/../../patent.pdf", "work/tasks/sub/x.py", "C:/x"):
+            with self.assertRaises(self.at.ToolError, msg=path):
+                t.read(path)
+        for path in ("check.py", "out/report.md", "work/agent_log.md", "new_doc.md", "work/replies/x.py", "work/tasks/sub/x.py"):
+            with self.assertRaises(self.at.ToolError, msg=path):
+                t.write(path, "x = 1\n")
+        self.assertEqual(self.get("check.py"), "# the judge\n")
+        self.assertIn("the judge", t.read("check.py"))
+        secret = os.path.join(self.root, "secret.py")
+        with open(secret, "w") as f:
+            f.write("KEY = 1\n")
+        os.symlink(secret, os.path.join(self.dir, "work", "tasks", "link.py"))
+        with self.assertRaisesRegex(self.at.ToolError, "link"):
+            t.read("work/tasks/link.py")
+        with self.assertRaisesRegex(self.at.ToolError, "link"):
+            t.write("work/tasks/link.py", "KEY = 2\n")
+        self.assertNotIn("KEY", t.search("KEY"))
+        self.assertNotIn("secret", t.search("secret"))
+
+    def test_edits_are_exact_and_never_leave_broken_files(self):
+        t = self.at.Tools(self.dir, box_cls=EditBox)
+        before = self.get("work/tasks/pin.py")
+        with self.assertRaisesRegex(self.at.ToolError, "syntax"):
+            t.replace("work/tasks/pin.py", "return 'GOOD'", "return (")
+        with self.assertRaisesRegex(self.at.ToolError, "not found"):
+            t.replace("work/tasks/pin.py", "nothing like this", "x")
+        with self.assertRaisesRegex(self.at.ToolError, "invalid JSON"):
+            t.write("requirements.json", "[")
+        self.assertEqual(self.get("work/tasks/pin.py"), before)
+        self.put("hw.py", "A = 1\nB = 1\n")
+        with self.assertRaisesRegex(self.at.ToolError, "2 times"):
+            t.replace("hw.py", " = 1", " = 2")
+        t.replace("hw.py", " = 1", " = 2", replace_all=True)
+        self.assertEqual(self.get("hw.py"), "A = 2\nB = 2\n")
+
+    def test_protocol(self):
+        t = self.at.Tools(self.dir, box_cls=EditBox)
+        ask = lambda method, params=None, mid=1: self.at.handle(t, {"jsonrpc": "2.0", "id": mid, "method": method, "params": params or {}})
+        self.assertEqual(ask("initialize", {"protocolVersion": "2025-06-18"})["result"]["protocolVersion"], "2025-06-18")
+        self.assertIsNone(self.at.handle(t, {"jsonrpc": "2.0", "method": "notifications/initialized"}))
+        names = [x["name"] for x in ask("tools/list")["result"]["tools"]]
+        self.assertTrue(all(callable(getattr(t, n)) for n in names))
+        self.assertIn("plan.py", ask("tools/call", {"name": "overview"})["result"]["content"][0]["text"])
+        for call in ({"name": "_save", "arguments": {}}, {"name": "overlaps"}, {"name": "read", "arguments": {"path": "patent.pdf"}}):   # overlaps: a method, not a tool
+            self.assertTrue(ask("tools/call", call)["result"]["isError"], call)
+
+    def test_the_command_line_gets_no_tools_of_its_own(self):
+        argv = self.agent.argv_for("claude", "/tmp/mcp.json", "sonnet", "", 3)
+        self.assertEqual(argv[argv.index("--tools") + 1], "")
+        allowed = argv[argv.index("--allowedTools") + 1].split(",")
+        self.assertTrue(allowed and all(a.startswith("mcp__cad__") for a in allowed))
+        self.assertIn("--strict-mcp-config", argv)
+        self.assertEqual(argv[argv.index("--max-budget-usd") + 1], "3.00")
+        self.assertNotIn("--dangerously-skip-permissions", argv)
+
+    def session(self, edit, error=""):
+        def converse(argv, prompt, cwd, env, on_event, should_stop, timeout):
+            self.prompt = prompt
+            edit(self.at.Tools(self.dir, box_cls=EditBox))
+            return {"text": "done", "usd": 0.5, "error": error}
+        return self.agent.run(self.dir, "make the pin longer", "claude", self.data, box_cls=EditBox, converse=converse)
+
+    def test_a_session_is_checked_reported_and_can_be_undone(self):
+        original = {n: self.get(n) for n in ("work/tasks/pin.py", "requirements.json", "check_auto.py")}
+
+        def edit(t):
+            t.replace("work/tasks/pin.py", "return 'GOOD'", "return 'GOOD'  # longer")
+            t.write("requirements.json", json.dumps([{"id": "R1", "max": 50}]))
+            t.write("check_auto.py", "AUTO_CHECKS = [{'id': 'A1', 'text': 't', 'how': 'h'}]\nprint('GRADE {}')\n")
+            t.write("work/fixes.py", "Y = 1\n")
+            t.write("work/agent_notes.md", "the pin is longer now\n")
+        r = self.session(edit)
+        self.assertEqual([c[0] for c in r["changed"]], ["check_auto.py", "requirements.json", "work/fixes.py", "work/tasks/pin.py"])
+        notes = " | ".join(r["check_changes"])
+        for expected in ("xoá: R2", "sửa: R1", "bỏ phép kiểm: A2"):
+            self.assertIn(expected, notes)
+        self.assertTrue(r["build"]["ok"], r["build"]["text"])
+        text = self.agent.summary(r)
+        for expected in ("done", "checks 3/3", "R2", "A2", "hoàn tác", "0.50 USD"):
+            self.assertIn(expected, text)
+        self.assertIn("make the pin longer", self.get("work/agent_log.md"))
+        found = self.agent.snapshots(self.agent.store_for(self.data, self.dir))
+        self.assertEqual(len(found), 1)
+        self.agent.restore(self.dir, found[-1])
+        self.assertEqual({n: self.get(n) for n in original}, original)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "work", "fixes.py")))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "work", "agent_notes.md")))
+        self.assertEqual(self.get("patent.pdf"), "secret")
+
+    def test_a_question_changes_nothing_and_a_broken_off_run_says_so(self):
+        r = self.session(lambda t: t.overview())
+        self.assertEqual((r["changed"], r["build"]), ([], None))
+        self.assertEqual(self.agent.snapshots(self.agent.store_for(self.data, self.dir)), [])
+        r = self.session(lambda t: t.write("hw.py", "A = 1\n"), error="error_max_budget_usd")
+        self.assertIn("hết ngân sách", self.agent.summary(r))
+        self.assertFalse(r["video"])
+
+    @unittest.skipIf(os.name == "nt", "needs a POSIX script")
+    def test_event_stream_becomes_chat_lines_and_stop_ends_it(self):
+        events = [{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "mcp__cad__read", "input": {"path": "plan.py"}}]}},
+                  {"type": "user", "message": {"content": [{"type": "tool_result", "content": [{"type": "text", "text": "checks 2/3 passed"}]}]}},
+                  {"type": "result", "subtype": "success", "result": "all done", "total_cost_usd": 0.25}]
+        self.put("fake.py", "import sys\nsys.stdin.read()\nfor line in %r:\n    print(line)\n" % [json.dumps(e) for e in events])
+        seen = []
+        got = self.agent.talk([sys.executable, os.path.join(self.dir, "fake.py")], "hi", self.dir, dict(os.environ), lambda k, **kw: seen.append(kw), lambda: False, 60)
+        self.assertEqual((got["text"], got["usd"], got["error"]), ("all done", 0.25, ""))
+        self.assertEqual([(x["text"], x["ok"]) for x in seen], [("Đọc plan.py", True), ("checks 2/3 passed", False)])
+        started = time.time()
+        got = self.agent.talk([sys.executable, "-c", "import time; time.sleep(60)"], "hi", self.dir, dict(os.environ), lambda k, **kw: None, lambda: True, 60)
+        self.assertEqual(got["error"], "stopped by user")
+        self.assertLess(time.time() - started, 20)
+
+    def test_chat_messages_reach_the_editor(self):
+        from unittest import mock
+        from cadfabric import config, web
+        self.assertEqual(commands.command("hoàn tác nhé"), "undo")
+        self.assertTrue(self.agent.built(self.dir))
+        advisor = {"id": "claude-cli", "type": "cli", "preset": "claude", "label": "Claude", "external": True}
+        cfg = dict(config.DEFAULTS, workspace=self.dir, design_mode="mech", advisors=[advisor], mech_auto_run=False, data_dir=self.data)
+        sess = web.Session(None, cfg)
+        try:
+            with mock.patch.object(sess, "_mech_agent_edit") as edit, mock.patch.object(sess, "_mech_undo") as undo, \
+                    mock.patch.object(sess, "_alloc_mech_unit") as new_folder:
+                for text in ("hạ cữ bánh trước 5 mm", "thêm cảm biến mới ở mũi xe", "sửa thiết kế cho bánh trước đi thẳng ra", "/sua @pin dài hơn"):
+                    sess._mech_turn(text, "claude-cli")
+                self.assertEqual([c.args[1] for c in edit.call_args_list],
+                                 ["hạ cữ bánh trước 5 mm", "thêm cảm biến mới ở mũi xe", "sửa thiết kế cho bánh trước đi thẳng ra", "@pin dài hơn"])
+                new_folder.assert_not_called()
+                sess._mech_turn("hoàn tác", "claude-cli")
+                undo.assert_called_once()
+            with mock.patch.object(sess, "_mech_agent_edit") as edit:
+                with self.assertRaisesRegex(ValueError, "Claude Code CLI"):
+                    sess._mech_turn("/sua hạ cữ", "nothink")
+                sess._mech_turn("làm cái tấm dày hơn", "nothink")
+                self.assertIn("chưa được thực hiện", sess.events[-1]["text"])
+                cfg["mech_agent_edit"] = False
+                sess.cfg["mech_agent_edit"] = False
+                sess._mech_turn("làm cái tấm dày hơn", "claude-cli")
+                self.assertIn("chưa được thực hiện", sess.events[-1]["text"])
+                edit.assert_not_called()
+        finally:
+            sess.close()
+
+    def test_edit_through_the_chat_ends_with_a_report(self):
+        from unittest import mock
+        from cadfabric import config, web
+        advisor = {"id": "claude-cli", "type": "cli", "preset": "claude", "label": "Claude", "external": True}
+        sess = web.Session(None, dict(config.DEFAULTS, workspace=self.dir, design_mode="mech", advisors=[advisor], data_dir=self.data))
+        real = self.agent.run
+
+        def converse(argv, prompt, cwd, env, on_event, should_stop, timeout):
+            self.prompt = prompt
+            self.at.Tools(self.dir, box_cls=EditBox).write("hw.py", "A = 1\n")
+            return {"text": "added A", "usd": 0.1, "error": ""}
+        try:
+            with mock.patch.object(web.advisors, "find_exe", return_value="claude"), mock.patch.object(web.mech_sandbox, "Box", EditBox), \
+                    mock.patch.object(web.mech_agent, "run", lambda *a, **kw: real(*a, converse=converse, **kw)):
+                sess._mech_turn("thêm hằng A", "claude-cli", images=[{"mime": "image/png", "data": "iVBORw0KGgo="}])
+                self.assertIn("work/attachments/", self.prompt)
+                final = sess.events[-1]
+                self.assertEqual(final["kind"], "final")
+                self.assertIn("added A", final["text"])
+                self.assertIn("`hw.py`", final["text"])
+                self.put("hw.py", "A = 1\nB = 2   # changed by hand afterwards\n")
+                sess._mech_turn("hoàn tác", "claude-cli")
+                self.assertIn("Không hoàn tác", sess.events[-1]["text"])
+                self.assertIn("changed by hand", self.get("hw.py"))
+                self.put("hw.py", "A = 1\n")
+                with open(os.path.join(self.dir, "pinned.json"), "w") as f:
+                    f.write('{"pinned": true}')
+                sess._mech_turn("hoàn tác", "claude-cli")
+                self.assertIn("đã được chốt", sess.events[-1]["text"])
+                os.remove(os.path.join(self.dir, "pinned.json"))
+                sess._mech_turn("hoàn tác", "claude-cli")
+                self.assertIn("Đã **hoàn tác**", sess.events[-1]["text"])
+                self.assertFalse(os.path.exists(os.path.join(self.dir, "hw.py")))
+                self.assertIn("Đã hoàn tác", self.get("work/agent_log.md"))
+        finally:
+            sess.close()
+
+
+
+class AgentPlan(AgentEdit):
+    """General requests: assess -> small change, or a plan with acceptance criteria the user approves -> carried out and measured."""
+    SCRIPT = "# OUT: ACCEPT A FAIL pin 5 mm\n# OUT: ACCEPT K PASS height 100\n"
+    CRITERIA = [{"id": "A", "text": "pin is 8 mm"}, {"id": "K", "text": "height stays 100", "keep": True}, {"id": "M", "text": "looks right", "manual": True}]
+
+    def tools(self, **kw):
+        self.put("out/assembly.step", "ISO-10303-21;")
+        return self.at.Tools(self.dir, box_cls=EditBox, **kw)
+
+    def test_assessing_allows_only_a_small_change(self):
+        t = self.tools(mode="assess")
+        with self.assertRaisesRegex(self.at.ToolError, "small_edit"):
+            t.write("hw.py", "A = 1\n")
+        with self.assertRaisesRegex(self.at.ToolError, "small_edit"):
+            t.build()
+        t.request_video()                                          # a video changes nothing: no declaration needed
+        t.small_edit("one number")
+        t.replace("work/tasks/pin.py", "return 'GOOD'", "return 'GOOD'  # 8")
+        for path in ("requirements.json", "check_auto.py"):
+            with self.assertRaisesRegex(self.at.ToolError, "not a small change"):
+                t.write(path, self.get(path) + " ")
+        with self.assertRaisesRegex(self.at.ToolError, "new file"):
+            t.write("work/fixes.py", "Y = 1\n")
+        with self.assertRaisesRegex(self.at.ToolError, "changed lines"):
+            t.write("spec.md", "\n".join("line %d" % i for i in range(80)))
+        self.assertEqual(self.get("spec.md"), "a plate and a pin\n")
+        with self.assertRaisesRegex(self.at.ToolError, "changed lines"):       # many small steps add up
+            for i in range(60):
+                t.write("spec.md", self.get("spec.md") + "more %d\n" % i)
+        t.write("work/agent_notes.md", "x\n" * 90)
+        with self.assertRaisesRegex(self.at.ToolError, "already changed"):
+            t.submit_plan("p", self.CRITERIA, self.SCRIPT)
+
+    def test_a_plan_must_be_measurable_on_the_current_model(self):
+        t = self.tools(mode="assess")
+        for args, why in ((("", self.CRITERIA, self.SCRIPT), "empty"), (("p", [], ""), "at least one"), (("p", self.CRITERIA + [self.CRITERIA[0]], self.SCRIPT), "unique"),
+                          (("p", self.CRITERIA, "def ("), "syntax"), (("p", self.CRITERIA, "# OUT: ACCEPT A FAIL x\n"), "K"),
+                          (("p", [{"id": "a b", "text": "x"}], ""), "id")):
+            with self.assertRaisesRegex(self.at.ToolError, why):
+                t.submit_plan(*args)
+        self.assertIsNone(self.at.load_plan(self.dir))
+        said = t.submit_plan("p", self.CRITERIA, "# OUT: ACCEPT A PASS already\n# OUT: ACCEPT K PASS ok\n")
+        self.assertIn("WARNING: A already pass", said)
+        self.assertNotIn("K already", said)
+        t.submit_plan("do it", self.CRITERIA, self.SCRIPT)
+        plan = self.at.load_plan(self.dir)
+        self.assertEqual((plan["status"], plan["baseline"]["A"][0], plan["baseline"]["K"][0]), ("proposed", False, True))
+        with self.assertRaisesRegex(self.at.ToolError, "plan was submitted"):
+            t.small_edit("sneak")
+        for path in ("work/agent_acceptance.py", "work/agent_plan.json"):
+            with self.assertRaisesRegex(self.at.ToolError, "not available"):
+                self.tools(mode="execute").write(path, "x = 1\n")
+        self.put("work/agent_acceptance.py", "# OUT: ACCEPT A PASS tampered\n")
+        results, note = self.tools(mode="execute").acceptance_results()
+        self.assertEqual(results, {})
+        self.assertIn("not the one", note)
+
+    def test_each_kind_of_session_gets_its_own_tools(self):
+        names = lambda *a: {x["name"] for x in self.at.tools_for(*a)}
+        self.assertTrue({"small_edit", "submit_plan"} <= names("assess", True, True))
+        self.assertFalse({"worker_part", "check_plan"} & names("assess", True, True))
+        self.assertTrue({"worker_part", "check_plan"} <= names("execute", False, True))
+        self.assertFalse({"submit_plan", "small_edit", "research"} & names("execute", False, False))
+        self.assertIn("research", names("execute", True, False))
+        t = self.tools(mode="execute")
+        reply = self.at.handle(t, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "submit_plan", "arguments": {"plan": "x", "criteria": []}}})
+        self.assertIn("unknown tool", reply["result"]["content"][0]["text"])
+        argv = self.agent.argv_for("claude", "m.json", "", "", 1, self.at.tools_for("assess"))
+        allowed = argv[argv.index("--allowedTools") + 1]
+        self.assertIn("mcp__cad__submit_plan", allowed)
+        self.assertNotIn("worker_part", allowed)
+
+    def test_overview_reports_the_newest_grade_not_the_last_name(self):
+        for name, passed, age in (("grade-00.json", 9, 0), ("grade-10.json", 3, 500)):
+            self.put("work/" + name, json.dumps({"passed": passed, "total": 9, "checks": []}))
+            then = time.time() - age
+            os.utime(os.path.join(self.dir, "work", name), (then, then))
+        self.assertIn("last checks 9/9", self.tools().overview())
+
+    def test_find_matches_every_spelling_of_a_part(self):
+        self.put("spec.md", "row C08-02 stop\n")
+        self.put("plan.py", self.get("plan.py") + "# C0802 here and c08_02 there\n")
+        got = self.tools().find("C08-02")
+        self.assertIn("spec.md", got)
+        self.assertIn("plan.py", got)
+        self.assertTrue(self.tools().find("secret").startswith("nothing names"))          # the patent file is not searched
+
+    def test_the_local_model_gets_three_tries_then_two_with_advice(self):
+        asked = []
+        reply = [BAD % "pin"]
+        t = self.tools(mode="execute", worker=lambda s, u: (asked.append(u) or reply[0], {"usd": 0}))
+        before = self.get("work/tasks/pin.py")
+        self.assertIn("FAILED", t.worker_part("pin"))
+        self.assertEqual(len(asked), 3)
+        with self.assertRaisesRegex(self.at.ToolError, "give advice"):
+            t.worker_part("pin")
+        self.assertIn("yourself", t.worker_part("pin", "use a cylinder"))
+        self.assertEqual(len(asked), 5)
+        self.assertIn("use a cylinder", asked[-1])
+        with self.assertRaisesRegex(self.at.ToolError, "failed twice"):
+            t.worker_part("pin", "again")
+        self.assertEqual(self.get("work/tasks/pin.py"), before)
+        self.assertEqual(json.loads(self.get("work/state.json"))["tasks"]["pin"]["by"], "worker")      # a failure does not unbuild the part
+        reply[0] = GOOD % "plate"
+        self.assertIn("passed", t.worker_part("plate"))
+        with self.assertRaisesRegex(self.at.ToolError, "no task"):
+            t.worker_part("wheel")
+        with self.assertRaisesRegex(self.at.ToolError, "small_edit"):
+            self.tools(mode="assess", worker=lambda s, u: ("", {})).worker_part("pin")
+
+    def test_research_is_capped_cleaned_and_priced(self):
+        asked, flags = [], os.path.join(self.root, "flags")
+        os.makedirs(flags)
+        t = self.tools(mode="assess", flags=flags, researcher=lambda q: (asked.append(q) or "fact http://x", 0.2))
+        self.assertIn("UNVERIFIED", t.research("battery cell size for /home/someone/secret.txt and a@b.com please"))
+        self.assertNotIn("someone", asked[0])
+        self.assertNotIn("a@b.com", asked[0])
+        t.research("second generic question")
+        with self.assertRaisesRegex(self.at.ToolError, "no research left"):
+            t.research("fourth generic question")
+        self.assertEqual(sorted(os.listdir(flags)), ["research-1.usd", "research-2.usd"])
+        self.assertIn("fact", self.get("work/agent_research.md"))
+        with self.assertRaisesRegex(self.at.ToolError, "switched off"):
+            self.tools(mode="assess").research("anything generic")
+
+    def test_a_task_file_written_by_the_agent_is_not_overwritten_later(self):
+        state = json.loads(self.get("work/state.json"))
+        del state["tasks"]["pin"]
+        self.put("work/state.json", json.dumps(state))
+        self.assertEqual(self.agent.record_parts(self.dir), ["pin"])
+        tasks = json.loads(self.get("work/state.json"))["tasks"]
+        self.assertEqual((tasks["pin"]["by"], tasks["plate"]["by"]), ("strong", "worker"))
+
+    def test_a_run_records_the_parts_it_wrote(self):
+        state = json.loads(self.get("work/state.json"))
+        del state["tasks"]["pin"]
+        self.put("work/state.json", json.dumps(state))
+        self.tools(mode="assess").submit_plan("p", self.CRITERIA, self.SCRIPT)
+        self.run_phase("execute", lambda t: t.write("hw.py", "A = 1\n"))
+        self.assertEqual(json.loads(self.get("work/state.json"))["tasks"]["pin"]["by"], "strong")
+
+    def run_phase(self, mode, act, **kw):
+        self.put("out/assembly.step", "ISO-10303-21;")
+
+        def converse(argv, prompt, cwd, env, on_event, should_stop, timeout):
+            self.prompt, self.argv = prompt, argv
+            with open(os.path.join(cwd, "mcp.json")) as f:
+                self.env = json.load(f)["mcpServers"]["cad"]["env"]
+            act(self.at.Tools(self.dir, box_cls=EditBox, mode=mode, flags=cwd, researcher=lambda q: ("r", 0.25)))
+            return {"text": "ok", "usd": 0.5, "error": kw.get("error", "")}
+        return self.agent.run(self.dir, kw.get("request", "add a longer pin"), "claude", self.data, box_cls=EditBox, converse=converse, mode=mode, web=True,
+                              worker=("qwen", "", ""))
+
+    def test_plan_then_approval_then_measured_result_then_undo(self):
+        r = self.run_phase("assess", lambda t: (t.research("generic question here"), t.submit_plan("Make it **longer**", self.CRITERIA, self.SCRIPT)))
+        self.assertEqual((r["changed"], r["submitted"]["status"], r["usd"]), ([], "proposed", 0.75))
+        self.assertEqual(self.env["CADFABRIC_WORKER"], "")
+        text = self.agent.summary(r)
+        for expected in ("chưa sửa gì", "Make it **longer**", "duyệt", "hiện chưa đạt: pin 5 mm", "phải giữ nguyên, hiện đạt", "bạn tự xem", "0.75 USD"):
+            self.assertIn(expected, text)
+
+        def half(t):                                              # the criterion is still not met
+            t.write("hw.py", "A = 1\n")
+        r = self.run_phase("execute", half)
+        self.assertEqual(self.env["CADFABRIC_WORKER"], "qwen")
+        self.assertIn("ORIGINAL REQUEST:\nadd a longer pin", self.prompt)
+        self.assertNotIn("EARLIER SESSION", self.prompt)
+        self.assertIn("APPROVED PLAN:\nMake it **longer**", self.prompt)
+        self.assertEqual(r["plan"]["status"], "partial")
+        self.assertIn("tiếp tục", self.agent.summary(r))
+        # the approved measurement itself now passes on the "new model"
+        real = self.at.Tools.acceptance_results
+        from unittest import mock
+        with mock.patch.object(self.at.Tools, "acceptance_results", lambda s: ({"A": [True, "pin 8 mm"], "K": [True, "100"]}, "")):
+            r = self.run_phase("execute", lambda t: t.write("hw.py", "A = 2\n"))
+        self.assertIn("EARLIER SESSION ALREADY", self.prompt)                    # a resumed run is told not to redo the work
+        self.assertIn("A FAIL", self.prompt)
+        self.assertEqual(r["plan"]["status"], "done")
+        text = self.agent.summary(r)
+        for expected in ("✅ **A**", "đạt: pin 8 mm", "giữ nguyên: 100", "👁 **M**", "Mọi tiêu chí"):
+            self.assertIn(expected, text)
+        with mock.patch.object(self.at.Tools, "acceptance_results", lambda s: ({"A": [True, "8"], "K": [True, "100"]}, "")):
+            r = self.run_phase("execute", lambda t: None, error="stopped by user")
+        self.assertEqual(r["plan"]["status"], "partial")          # a broken-off run is never "done"
+
+    def test_success_lines_are_marked_as_success(self):
+        for line in ("checks 54/54 passed", "the local model wrote work/tasks/pin.py and it passed check_pin"):
+            self.assertTrue(self.agent.good_news(line), line)
+        for line in ("checks 52/54 passed", "BUILD failed", "FAILED. Last error: x", "the local model is not usable now (x): write the part yourself"):
+            self.assertFalse(self.agent.good_news(line), line)
+
+    def test_a_video_request_alone_is_rendered(self):
+        from unittest import mock
+        from cadfabric import config, web
+        for text in ("xuất video", "bạn xuất video luôn đi", "Tạo video cho bản mới giúp tôi.", "xuất lại video nhé"):
+            self.assertEqual(commands.command(text), "video", text)
+        for text in ("đừng xuất video", "xuất video có cảnh rút hộp pin", "sửa kẹp rồi xuất video"):
+            self.assertEqual(commands.command(text), "", text)
+        sess = web.Session(None, dict(config.DEFAULTS, workspace=self.dir, design_mode="mech", data_dir=self.data))
+        base = {"text": "ok", "error": "", "usd": 0.1, "changed": [], "check_changes": [], "build": None, "video": True, "mode": "assess",
+                "submitted": None, "plan": None, "results": {}, "note": "", "research_usd": 0.0}
+        advisor = {"id": "claude-cli", "type": "cli", "preset": "claude", "label": "Claude", "external": True}
+        sess.cfg["advisors"] = [advisor]
+        try:
+            with mock.patch.object(web.mech_engine, "animate") as render, mock.patch.object(sess, "blender_exe", return_value="/b"), \
+                    mock.patch.object(web.shutil, "which", return_value="/f"):
+                sess._mech_turn("xuất video", "claude-cli")                       # no model at all
+                self.assertEqual(render.call_count, 1)
+                with mock.patch.object(web.mech_agent.advisors, "find_exe", return_value="claude"), mock.patch.object(web.mech_agent, "run", return_value=base):
+                    sess._mech_agent_edit(self.dir, "làm video", "claude-cli", "", "", "", None, 0.0)
+                self.assertEqual(render.call_count, 2)                            # asked by the assistant without changing a file
+                broken = dict(base, changed=[("plan.py", 1, 1)], build={"text": "BUILD", "res": None})
+                with mock.patch.object(web.mech_agent.advisors, "find_exe", return_value="claude"), mock.patch.object(web.mech_agent, "run", return_value=broken):
+                    sess._mech_agent_edit(self.dir, "sửa", "claude-cli", "", "", "", None, 0.0)
+                self.assertEqual(render.call_count, 2)
+                self.assertIn("Chưa xuất video", sess.events[-1]["text"])
+        finally:
+            sess.close()
+
+    def test_an_account_limit_is_said_plainly(self):
+        said = self.agent.summary({"error": "success: You've hit your 5-hour limit · resets 11:20am (Asia/Vientiane)", "text": "", "usd": 0.5, "changed": []})
+        self.assertIn("hết hạn mức", said)
+        self.assertIn("11:20am (Asia/Vientiane)", said)
+        self.assertNotIn("success:", said)
+
+    def test_each_criterion_is_reported_for_what_it_proves(self):
+        plan = {"criteria": [dict(c, keep=c.get("keep", False), manual=c.get("manual", False)) for c in self.CRITERIA + [{"id": "B", "text": "b"}]],
+                "baseline": {"A": [False, "5"], "K": [True, "100"], "B": [True, "old"]}}
+        a, k, m, b = self.agent.criteria_lines(plan, {"A": [False, "6"], "B": [True, "old"]})
+        self.assertTrue("❌" in a and "chưa đạt: 6" in a, a)
+        self.assertTrue("❓" in k and "không đo được" in k, k)
+        self.assertIn("👁", m)
+        self.assertTrue("⚠" in b and "từ trước khi sửa" in b, b)
+        self.assertIn("không chứng minh gì", self.agent.criteria_lines(plan)[3])
+
+    def test_undoing_a_carried_out_plan_makes_it_wait_again(self):
+        from cadfabric import config, web
+        self.tools(mode="assess").submit_plan("p", self.CRITERIA, self.SCRIPT)
+        r = self.run_phase("execute", lambda t: t.write("hw.py", "A = 7\n"))
+        self.assertEqual(self.at.load_plan(self.dir)["status"], "partial")
+        sess = web.Session(None, dict(config.DEFAULTS, workspace=self.dir, design_mode="mech", data_dir=self.data))
+        try:
+            sess._mech_undo(self.dir, 0.0)
+        finally:
+            sess.close()
+        plan = self.at.load_plan(self.dir)
+        self.assertEqual((plan["status"], plan["results"]), ("proposed", {}))
+        self.assertTrue(r["changed"])
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "hw.py")))
+
+    def test_chat_approves_cancels_and_takes_design_questions(self):
+        from unittest import mock
+        from cadfabric import config, web
+        for text in ("nghiên cứu và đánh giá phương án thêm ngăn pin 10 lít", "cơ chế khóa bánh đúng thực tế chưa?", "C08-02 cao bao nhiêu?"):
+            self.assertTrue(self.agent.wants(text), text)
+        self.assertFalse(self.agent.wants("thời tiết hôm nay thế nào?"))
+        advisor = {"id": "claude-cli", "type": "cli", "preset": "claude", "label": "Claude", "external": True}
+        sess = web.Session(None, dict(config.DEFAULTS, workspace=self.dir, design_mode="mech", advisors=[advisor], mech_auto_run=False, data_dir=self.data))
+        try:
+            self.assertTrue(sess._agent_takes("đánh giá cơ cấu kẹp bánh sau?", "claude-cli"))
+            for text, planner, extra in (("xin chào", "claude-cli", False), ("/chat đánh giá pin", "claude-cli", False), ("đánh giá pin?", "nothink", False),
+                                         ("đánh giá pin?", "claude-cli", True)):
+                self.assertFalse(sess._agent_takes(text, planner, extra=extra), (text, planner))
+            self.assertTrue(sess._agent_takes("pin đủ chưa?", "claude-cli"))               # short questions about the design too
+            self.assertFalse(sess._agent_takes("ý bạn là sao?", "claude-cli"))
+            self.tools(mode="assess").submit_plan("p", self.CRITERIA, self.SCRIPT)
+            self.assertTrue(sess._agent_takes("ý bạn là sao?", "claude-cli"))
+            self.assertFalse(sess._agent_takes("thời tiết hôm nay?", "claude-cli"))
+            with mock.patch.object(sess, "_mech_agent_edit") as edit:
+                sess._mech_turn("tiếp tục", "claude-cli")                  # not an approval
+                edit.assert_not_called()
+                self.assertIn("duyệt", sess.events[-1]["text"])
+                sess._mech_turn("duyệt", "claude-cli")
+                self.assertEqual(edit.call_args.kwargs["mode"], "execute")
+                sess._mech_turn("đổi ý, pin để bên trái", "claude-cli")
+                self.assertEqual(edit.call_args.kwargs["mode"], "assess")
+                sess._mech_turn("/sua pin dài hơn", "claude-cli")
+                self.assertEqual(edit.call_args.kwargs["mode"], "edit")
+                with self.assertRaisesRegex(ValueError, "Claude"):
+                    sess._mech_turn("duyệt", "nothink")
+                sess._mech_turn("huỷ kế hoạch", "claude-cli")
+                self.assertIsNone(self.at.load_plan(self.dir))
+        finally:
+            sess.close()
+
+
+for _name in [n for n in vars(AgentEdit) if n.startswith("test_")]:      # AgentPlan borrows the setup, not the tests
+    setattr(AgentPlan, _name, None)
 
 
 if __name__ == "__main__":

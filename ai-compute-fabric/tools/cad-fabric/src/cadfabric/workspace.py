@@ -29,6 +29,7 @@ MAX_ZIP = 80_000_000
 MAX_READ = 60_000
 MAX_LIST = 400
 MAX_ATTACH_TOTAL = 90_000
+MAX_ATTACH = 40                                   # files of one message: picked in the project (a whole folder counts file by file) and dropped
 DROP_DOC_EXT = {".pdf", ".docx"}                # dropped into the chat: arrive as the text already taken out of them
 MAX_DROP_BYTES = 80_000_000
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,80}$")

@@ -88,6 +88,25 @@ Tab **Skill** cài các skill định dạng [Agent Skills](https://agentskills.
 
 Sau cuộc trò chuyện có lỗi, cảnh báo của chương trình kiểm tra hoặc lưu ý của cố vấn, app nhờ Qwen rút ra **bài học chung** (tab **Bài học** ở panel phải; nút "Rút bài học từ cuộc này" để rút thủ công). Bài học là quy tắc về phương pháp (cách dựng, cách dùng CadQuery, cách kiểm tra, cách hiểu đề mơ hồ), **không** chứa kích thước, tên chi tiết hay số liệu của một bài cụ thể: lời nhắc yêu cầu như vậy, và một bộ lọc trong code từ chối mọi bài học có số đo, đơn vị, kích thước, phép gán mã, đường dẫn hay URL, hoặc trùng ý bài học đã có (kể cả bài đã bị bỏ). Bài học mới ở trạng thái **chờ duyệt**; chỉ bài **đã duyệt** mới được đưa vào lời nhắc hệ thống của Qwen, và chỉ ở cuộc trò chuyện mới. Dùng linh hoạt như skill: mỗi bài có tên ngắn, gõ `#tên` trong chat để chỉ định (gõ `#` để chọn từ danh sách), nút **Tự động bật/tắt** cho từng bài (bài tắt chỉ dùng khi gõ `#`), lượt sửa tiếp cũng được nạp lại bài hợp với yêu cầu mới (không lặp bài đã đưa), khi có hơn 20 bài đã duyệt thì lời nhắc chỉ mang danh sách tên ngắn và Qwen đọc bài cần bằng công cụ `use_lesson`, và nút **Gộp thành skill** xuất các bài đã duyệt thành một `SKILL.md` (chờ duyệt) dùng được với Codex/Claude. Có thể sửa (sửa xong phải duyệt lại), tạm dừng, xoá, và đặt phạm vi "chỉ dự án này" hoặc "mọi dự án". Lưu trong `lessons.json` ở thư mục dữ liệu (chỉ người dùng đọc được). Tắt tự đề xuất trong Cài đặt.
 
+## Yêu cầu tổng quát và sửa tự do bằng lời (chế độ Cơ khí)
+
+Áp dụng khi dự án đã dựng ít nhất một chi tiết và **Cố vấn** là Claude Code CLI. Cứ nhắn yêu cầu bằng lời, kể cả yêu cầu chung như “nghiên cứu, đánh giá và thêm ngăn pin 10 lít”:
+
+1. **Đánh giá** — Claude đọc dự án, đo mô hình, tra cứu web khi cần, rồi làm một trong ba việc: trả lời câu hỏi (không sửa gì); sửa ngay nếu thay đổi nhỏ (tối đa 40 dòng trong tệp đã có, không đụng `requirements.json`/`check_auto.py`); còn lại thì **chỉ lập kế hoạch** kèm tiêu chí đạt, đo sẵn trên mô hình hiện tại.
+2. **Duyệt** — gõ `duyệt` để thực hiện; nhắn điều muốn đổi để lập lại; `huỷ kế hoạch` để bỏ.
+3. **Thực hiện** — model nội bộ (Qwen) được giao viết chi tiết: 3 lần, thêm 2 lần có gợi ý của Claude, sau đó Claude tự viết. cadfabric dựng, chấm và chạy lại **mã đo đã duyệt** (người thực hiện không sửa được) rồi báo từng tiêu chí: ✅ đạt, ❌ chưa đạt, ❓ không đo được, 👁 bạn tự xem. Chưa đạt hết thì gõ `tiếp tục`.
+
+`/sua yêu cầu` bỏ qua bước kế hoạch và sửa trực tiếp. Lời chào, `/chat` và câu hỏi không liên quan thiết kế vẫn vào khung hỏi đáp.
+
+- **Giới hạn của việc kiểm:** mã đo do chính Claude viết ở bước lập kế hoạch. Nó cho biết con số đo được, không thay cho việc bạn đọc tiêu chí trước khi duyệt và xem mô hình sau đó. Tiêu chí đã đạt sẵn trước khi sửa được đánh dấu ⚠.
+- **Quyền hạn:** Claude không có shell và không có công cụ đọc tệp sẵn của nó (`--tools ""`). Nó chỉ dùng công cụ của cadfabric (`mech/agent_tools.py`): đọc/sửa tệp CAD của dự án (không đọc tài liệu khác trong thư mục), `check.py` chỉ đọc, mã do nó viết chạy trong Docker không mạng. Tệp CAD được gửi tới dịch vụ Claude.
+- **Tra cứu web** (theo nút bật tra cứu web): một phiên Claude **riêng**, không thấy dự án, chỉ nhận một câu hỏi chung (tối đa 600 ký tự, bỏ đường dẫn/email), tối đa 2 câu mỗi tin nhắn; kết quả lưu ở `work/agent_research.md` và là thông tin chưa kiểm chứng. Câu hỏi do Claude đang đọc dự án đặt ra, nên bộ lọc không bảo đảm tuyệt đối là không lộ chi tiết thiết kế: tắt tra cứu nếu cần giữ kín.
+- **Kiểm lại độc lập:** sau khi sửa, cadfabric tự dựng, chấm, kiểm mọi cặp khối STEP chồng nhau (> 1 mm³) và liệt kê phép kiểm nào bị sửa/xoá. Kiểm tra va chạm trong chuyển động không nằm trong bước tự động này.
+- **Hoàn tác:** nhắn `hoàn tác` (giữ 20 bản gần nhất trong thư mục dữ liệu của app, không tạo bản sao trong dự án). Tệp trong `out/` được dựng lại; video không tự làm lại.
+- **Không ghi đè:** chi tiết do Claude viết được ghi vào `work/state.json` nên lần chạy sau không viết đè. Các lệnh luồng cũ (`sửa thiết kế …`, `@chi_tiết …`) vẫn có thể xoá `work/fixes.py`.
+- **Thiết kế khác:** ở chế độ này chỉ `/new` mới tạo thư mục thiết kế mới.
+- **Cài đặt:** `mech_agent_edit` (bật mặc định), `mech_edit_budget_usd` (5 USD mỗi tin nhắn, truyền vào `--max-budget-usd`; mỗi câu tra cứu tốn thêm khoảng 0,6–1 USD ngoài mức này; các mức trần do Claude CLI kiểm giữa các lượt nên có thể vượt chút). Model lấy theo lựa chọn cố vấn (mặc định `sonnet`).
+
 ## Cài đặt
 
 ### Ubuntu 22.04 / 24.04 (x86_64, offline)
@@ -265,6 +284,14 @@ Mỗi cuộc trò chuyện tự lưu vào `<data dir>/history/<id>.json` (0600, 
 **0.9.20 - nút animation luôn hiển thị trên thanh trên, khung bao chọn 3D `Box3Helper` + HUD trong viewport & chống kẹt kích thước cũ.** (1) Giới hạn chiều cao tối đa `#preview.is3d` theo viewport (`calc(100dvh - 300px)`) và tự kẹp giá trị `localStorage` (`cf_side_w`, `cf_prev_h`) khi tải trang để thanh điều khiển chuyển động `#panim` và `#psel_card` không bị đẩy khuất khỏi màn hình, kèm nút `#pplay_top` (`▶ Chuyển động`) ngay trên `.pbar` và nút `#pback3d` (`🧊 Bật 3D`) quay lại 3D tức thì. (2) `viewer3d.js` bọc `PMREMGenerator` trong `try/catch` an toàn, dựng khung bao `THREE.Box3Helper` quanh chi tiết đang chọn/rê, tăng tương phản sáng cho chi tiết tối màu, gắn thanh HUD `.v3-sel` ngay góc khung 3D (`🎯`, `✏ Sửa`, `✕`), nới ngưỡng dung sai bấm chuột (`9px`/`14px`) và thêm fallback `click` cho tương tác tổng hợp/AT.
 
 **0.9.21 - kiến trúc in 3D 3 lớp cho Bambu Lab A1 (AMS Lite 4 màu) & tổng quát đa máy in.** (1) **Nền CSG kín khối** trong `bxlib.py` & `scene_export.py`: thêm phép `"shell"` (vỏ rỗng định hướng mở `"open": "+z"|"-z"|...`) và `"mode": "cut"|"add"` dùng Boolean `EXACT` (kèm B-Rep CadQuery cho `.step`) để cắt lỗ vít, rãnh cổng và đúc thành kín 2-manifold. (2) **Lớp 1 — Skill chuẩn mở `printable-design-blender`** (`builtin_skills/` + `skills.ensure_builtin`) chứa bảng ngưỡng FDM/SLA/SLS, quy tắc AMS Lite tối đa 4 màu tách chi tiết không lãng phí purge, khe hở lắp ghép / bản lề in liền (`>= 0.30 mm`), và hướng đặt in `print_up`. (3) **Lớp 2 — Cổng kiểm in được `printability.py`**: tổng quát theo `print` profile (`bambu_a1` mặc định `256×256×256 mm`, `bambu_a1_mini`, `fdm_04`, `fdm_06`, `sla`, `sls`), kiểm lưới kín/normals đảo chiều (`non_manifold`, `inverted_normals`), độ dày thành bằng bắn tia đối diện (`wall_too_thin`, bỏ qua mặt vát 45°), chi tiết quá nhỏ (`feature_too_small`), vừa bàn in (`exceeds_build_volume`), cấm đè khối kể cả trong `allowed_contacts` (`print_overlap`) và khe hở khớp động (`clearance_too_tight`), kèm chặn giới hạn màu AMS ở `validate_plan`. (4) **Lớp 3 — Xuất bàn in `.3mf` đa màu & giao diện**: `export_3mf` tự xoay mỗi chi tiết theo `print_up` (mặt phẳng đặt xuống `Z=0`), xếp 2D lên bàn in 256×256 mm và gắn `basematerials` + `Metadata/model_settings.config` cho **Bambu Studio / OrcaSlicer** qua `/api/scene.3mf` (`🖨 Tải .3mf`), cùng bộ chọn `#print_mode` tự nhận diện ngữ cảnh in 3D hoặc ép profile cụ thể.
+
+**0.15.5 - bấm link trong cửa sổ app không còn che mất app.**
+- Link trong PDF (và mọi link muốn thay trang app) được mở bằng trình duyệt của máy; cửa sổ cadfabric giữ nguyên. Đã thử trên Linux; trên Windows chưa thử trên máy thật.
+
+**0.15.4 - kéo cả thư mục vào khung chat & nút Tải lại.**
+- Tab **Tệp**: kéo một thư mục vào khung chat (hoặc chuột phải → *Đính kèm cả thư mục vào chat*) để đính kèm mọi tài liệu đọc được trong đó, kể cả thư mục con; hiện thành một thẻ 📁.
+- Mỗi tin nhắn đính kèm được tối đa 40 tệp (trước: 8); tệp kéo từ ngoài vào vẫn tối đa 8. Khung chat ghi tệp nào không được đính kèm.
+- Tab **Tệp** có nút **↻ Tải lại** để đọc lại danh sách tại thư mục đang mở.
 
 **0.15.3 - khung xem 3D 60fps (Web Worker, BVH, chia lưới OCCT song song & nén gzip).**
 - Tách xử lý lưới STEP/STL, cạnh sắc 48-bit (`buildCreaseEdges`) và cây BVH (`buildMeshBvh`) sang Web Worker `static/mesh_worker.js` truyền `Transferable` zero-copy.

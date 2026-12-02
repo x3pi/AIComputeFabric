@@ -4,6 +4,8 @@ import fnmatch
 import json
 import math
 import os
+import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -303,6 +305,227 @@ def _animate_spider(root_emp, joint_emp, joints, n_frames):
                 emp.keyframe_insert("rotation_quaternion", frame=fr)
 
 
+def _interp(keys, frame, width):
+    """keys = [[frame, v1, v2, ...]] sorted by frame; smooth steps between keys, held before the first and after the last."""
+    rows = [[float(k[0])] + [float(v) for v in k[1:]] + [0.0] * (width - len(k) + 1) for k in keys]
+    if frame <= rows[0][0]:
+        return rows[0][1:]
+    for a, b in zip(rows, rows[1:]):
+        if frame <= b[0]:
+            t = _smoothstep(a[0], b[0], frame)
+            return [x + (y - x) * t for x, y in zip(a[1:], b[1:])]
+    return rows[-1][1:]
+
+
+def _actor(spec):
+    """Extra scene object of a TIMELINE (not a part of the model). World mm in, geometry baked at the origin."""
+    from mathutils import Matrix
+    kind = spec["type"]
+    if kind == "torus":                                              # axis along Y (a wheel standing in the XZ plane)
+        bpy.ops.mesh.primitive_torus_add(major_radius=spec["major"] * 0.001, minor_radius=spec["minor"] * 0.001, major_segments=96,
+                                         minor_segments=24, location=Vector(spec["center"]) * 0.001, rotation=(math.pi / 2, 0.0, 0.0))
+    elif kind == "cylinder":
+        a, b = Vector(spec["a"]) * 0.001, Vector(spec["b"]) * 0.001
+        bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=spec["d"] * 0.0005, depth=(b - a).length, location=(a + b) / 2)
+        obj = bpy.context.active_object
+        obj.rotation_mode = "QUATERNION"
+        obj.rotation_quaternion = (b - a).to_track_quat("Z", "Y")
+    elif kind == "box":
+        lo, hi = Vector(spec["min"]) * 0.001, Vector(spec["max"]) * 0.001
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(lo + hi) / 2)
+        bpy.context.active_object.scale = hi - lo
+    else:
+        raise RuntimeError("unknown actor type: " + str(kind))
+    obj = bpy.context.active_object
+    bpy.context.view_layer.update()
+    obj.data.transform(obj.matrix_world)
+    obj.matrix_world = Matrix.Identity(4)
+    obj.name = str(spec["name"])
+    rgba = _hex_rgba(spec.get("color")) or (0.5, 0.5, 0.5, 1.0)
+    obj.data.materials.clear()
+    obj.data.materials.append(_material("mat_actor_" + str(spec.get("color", "")).lstrip("#"), rgba, 0.35, 0.4))
+    return obj
+
+
+def _track_matrix(track, frame):
+    from mathutils import Matrix
+    dx, dy, dz, deg = _interp(track["keys"], frame, 4)
+    pivot = Vector(track.get("pivot") or (0, 0, 0)) * 0.001
+    axis = Vector(track.get("axis") or (0, 0, 1)).normalized()
+    turn = Matrix.Translation(pivot) @ Matrix.Rotation(math.radians(deg), 4, axis) @ Matrix.Translation(-pivot)
+    return Matrix.Translation(Vector((dx, dy, dz)) * 0.001) @ turn
+
+
+def _animate_timeline(timeline, objects, n_frames):
+    """meta["TIMELINE"]: scripted part motions (translation and turn about a pivot), applied in the order of the track list."""
+    from mathutils import Matrix
+    all_tracks = timeline.get("tracks") or []
+    world_mats = {}
+    for name, obj in objects.items():
+        tracks = [t for t in all_tracks if any(fnmatch.fnmatchcase(name, p) for p in t["parts"])]
+        base = obj.matrix_world.copy()
+        if tracks:
+            obj.rotation_mode = "QUATERNION"
+            last = None
+            mats = [None] * (n_frames + 1)
+            for fr in range(1, n_frames + 1):
+                m = Matrix.Identity(4)
+                for t in tracks:
+                    m = _track_matrix(t, fr) @ m
+                w = m @ base
+                mats[fr] = w
+                loc, rot, _ = w.decompose()
+                if last is not None:
+                    rot.make_compatible(last)
+                last = rot.copy()
+                obj.location, obj.rotation_quaternion = loc, rot
+                obj.keyframe_insert("location", frame=fr)
+                obj.keyframe_insert("rotation_quaternion", frame=fr)
+            world_mats[name] = mats
+        else:
+            world_mats[name] = [base] * (n_frames + 1)
+
+    for spec in timeline.get("actors") or []:
+        name = str(spec["name"])
+        obj = _actor(spec)
+        attaches = spec.get("attach") or []
+        if attaches:
+            by_from = {int(a["from"]): a for a in attaches}
+            cur = obj.matrix_world.copy()
+            active = None
+            rel = None
+            last = None
+            obj.rotation_mode = "QUATERNION"
+            for fr in range(1, n_frames + 1):
+                if fr in by_from and by_from[fr].get("to") in world_mats:
+                    active = by_from[fr]
+                    rel = world_mats[active["to"]][fr].inverted() @ cur
+                if active is not None:
+                    end_fr = int(active.get("to_frame") or active.get("until") or n_frames)
+                    if int(active["from"]) <= fr <= end_fr:
+                        cur = world_mats[active["to"]][fr] @ rel
+                    if fr >= end_fr:
+                        active = None
+                loc, rot, _ = cur.decompose()
+                if last is not None:
+                    rot.make_compatible(last)
+                last = rot.copy()
+                obj.location, obj.rotation_quaternion = loc, rot
+                obj.keyframe_insert("location", frame=fr)
+                obj.keyframe_insert("rotation_quaternion", frame=fr)
+        else:
+            tracks = [t for t in all_tracks if any(fnmatch.fnmatchcase(name, p) for p in t["parts"])]
+            if tracks:
+                base = obj.matrix_world.copy()
+                obj.rotation_mode = "QUATERNION"
+                last = None
+                for fr in range(1, n_frames + 1):
+                    m = Matrix.Identity(4)
+                    for t in tracks:
+                        m = _track_matrix(t, fr) @ m
+                    loc, rot, _ = (m @ base).decompose()
+                    if last is not None:
+                        rot.make_compatible(last)
+                    last = rot.copy()
+                    obj.location, obj.rotation_quaternion = loc, rot
+                    obj.keyframe_insert("location", frame=fr)
+                    obj.keyframe_insert("rotation_quaternion", frame=fr)
+        if spec.get("show_from"):
+            for fr, hidden in ((1, True), (int(spec["show_from"]), False)):
+                obj.hide_render = obj.hide_viewport = hidden
+                obj.keyframe_insert("hide_render", frame=fr)
+                obj.keyframe_insert("hide_viewport", frame=fr)
+        if spec.get("hide_from"):
+            for fr, hidden in ((1, False), (int(spec["hide_from"]), True)):
+                obj.hide_render = obj.hide_viewport = hidden
+                obj.keyframe_insert("hide_render", frame=fr)
+                obj.keyframe_insert("hide_viewport", frame=fr)
+
+
+def _ass_color(hex_color):
+    h = str(hex_color or "").lstrip("#")
+    h = h if len(h) == 6 else "555a62"
+    return "&H%s%s%s&" % (h[4:6], h[2:4], h[0:2])                    # ASS colours are blue-green-red
+
+
+def _label_ass(title, labels, width=1280, height=720):
+    """ASS overlay for ONE frame. labels = [(text, "#rrggbb", x, y)] with (x, y) the pixel the label points at.
+    Boxes stand in a left and a right column, ordered like their targets, each with a leader line."""
+    head = ("[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\n\n[V4+ Styles]\n"
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, "
+            "ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+            "Style: Box,DejaVu Sans,19,&H00FFFFFF,&H00FFFFFF,&H00202020,&H00000000,1,0,0,0,100,100,0,0,3,5,0,4,0,0,0,1\n"
+            "Style: Line,DejaVu Sans,10,&H00FFFFFF,&H00FFFFFF,&H00101010,&H00000000,0,0,0,0,100,100,0,0,1,1,0,7,0,0,0,1\n\n"
+            "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n") % (width, height)
+
+    def event(layer, style, text):
+        return "Dialogue: %d,0:00:00.00,0:00:10.00,%s,,0,0,0,,%s" % (layer, style, text)
+
+    def clean(text):
+        return str(text).replace("\\", "/").replace("{", "(").replace("}", ")").replace("\n", " ")
+
+    rows = []
+    if title:
+        rows.append(event(3, "Box", "{\\an8\\pos(%d,14)\\fs26\\3c&H202020&}%s" % (width // 2, clean(title))))
+    columns = ([], [])
+    for item in sorted(labels, key=lambda v: v[2]):
+        columns[0 if item[2] < width / 2 else 1].append(item)
+    for side, items in enumerate(columns):
+        items.sort(key=lambda v: v[3])
+        step = min(64.0, (height - 120.0) / max(1, len(items)))
+        top = max(80.0, min(height - 40.0 - step * (len(items) - 1), (sum(v[3] for v in items) / max(1, len(items))) - step * (len(items) - 1) / 2))
+        for k, (text, color, x, y) in enumerate(items):
+            ly, text = top + step * k, clean(text)
+            wide = min(width * 0.46, 11.6 * len(text) + 14)
+            lx, end = (18, 18 + wide) if side == 0 else (width - 18, width - 18 - wide)
+            bright = sum(int(str(color).lstrip("#")[i:i + 2] or "0", 16) * w for i, w in ((0, 0.3), (2, 0.59), (4, 0.11))) if len(str(color)) == 7 else 0
+            ink = "&H101010&" if bright > 140 else "&HFFFFFF&"
+            x, y = max(0.0, min(width - 1.0, x)), max(0.0, min(height - 1.0, y))
+            rows.append(event(1, "Line", "{\\an7\\pos(0,0)\\1c%s\\p1}m %d %d l %d %d l %d %d l %d %d{\\p0}" % (
+                _ass_color(color), end, ly - 1, x, y - 1, x, y + 2, end, ly + 2)))
+            rows.append(event(2, "Line", "{\\an7\\pos(0,0)\\1c%s\\p1}m %d %d l %d %d l %d %d l %d %d{\\p0}" % (
+                _ass_color(color), x - 5, y - 5, x + 5, y - 5, x + 5, y + 5, x - 5, y + 5)))
+            rows.append(event(4, "Box", "{\\an%d\\pos(%d,%d)\\1c%s\\3c%s}%s" % (4 if side == 0 else 6, lx, ly, ink, _ass_color(color), text)))
+    return head + "\n".join(rows) + "\n"
+
+
+def _burn_overlay(frame_png, ass_text):
+    """Draws the overlay into the rendered frame with ffmpeg. -> False when ffmpeg (with libass) is not usable."""
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        return False
+    folder, name = os.path.split(frame_png)
+    with open(os.path.join(folder, "overlay.ass"), "w", encoding="utf-8") as f:
+        f.write(ass_text)
+    NOWIN = {"creationflags": 0x08000000} if os.name == "nt" else {}          # this script runs inside Blender: it cannot import cadfabric
+    r = subprocess.run([exe, "-y", "-loglevel", "error", "-i", name, "-vf", "ass=overlay.ass", "-frames:v", "1", "overlay.png"],
+                       cwd=folder, capture_output=True, timeout=60, **NOWIN)
+    if r.returncode:
+        return False
+    os.replace(os.path.join(folder, "overlay.png"), frame_png)
+    return True
+
+
+def _expand_holds(frames_dir, n_frames, holds, limit=999):
+    """holds = [[frame, extra]]: repeats a rendered picture so that it stays on screen; renumbers frame_000.png ... without rendering."""
+    extra = {}
+    for frame, count in holds or []:
+        extra[int(frame) - 1] = extra.get(int(frame) - 1, 0) + max(0, int(count))
+    order = []
+    for i in range(n_frames):
+        order += [i] * (1 + extra.get(i, 0))
+    order = order[:limit]
+    if len(order) == n_frames:
+        return n_frames
+    for i in range(n_frames):
+        os.replace(os.path.join(frames_dir, f"frame_{i:03d}.png"), os.path.join(frames_dir, f"source_{i:03d}.png"))
+    for k, i in enumerate(order):
+        shutil.copyfile(os.path.join(frames_dir, f"source_{i:03d}.png"), os.path.join(frames_dir, f"frame_{k:03d}.png"))
+    for i in range(n_frames):
+        os.remove(os.path.join(frames_dir, f"source_{i:03d}.png"))
+    return len(order)
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:]
     stl_tar, meta_json, out_blend, out_glb, frames_dir = argv[:5]
@@ -348,8 +571,13 @@ def main():
     if not imported:
         raise RuntimeError("no STL meshes found in " + stl_tar)
 
-    root_emp, joint_emp = _build_rig(joints, links, imported)
-    _animate_spider(root_emp, joint_emp, joints, n_frames)
+    timeline = meta.get("TIMELINE") or {}
+    if timeline:
+        n_frames = max(12, min(999, int(timeline.get("frames") or n_frames)))       # ffmpeg reads frame_%03d
+        _animate_timeline(timeline, imported, n_frames)
+    else:
+        root_emp, joint_emp = _build_rig(joints, links, imported)
+        _animate_spider(root_emp, joint_emp, joints, n_frames)
 
     sc.frame_start, sc.frame_end = 1, n_frames
     sc.frame_set(1)
@@ -393,7 +621,7 @@ def main():
         except Exception:
             pass
     try:
-        sc.display.render_aa = "8"
+        sc.display.render_aa = "5" if timeline else "8"
     except Exception:
         pass
 
@@ -407,16 +635,42 @@ def main():
     cam.data.lens = studio["lens"]
     cam.data.clip_start, cam.data.clip_end = 0.005, diag * 20
 
+    shots = timeline.get("camera") or []
+    only = {int(x) for x in os.environ.get("CADFABRIC_ANIM_PREVIEW", "").split(",") if x.strip()}     # render just these frames
     for i in range(n_frames):
+        if only and (1 + i) not in only:
+            continue
         u = i / max(1, n_frames - 1)
         sc.frame_set(1 + i)
-        az = math.radians(studio["az_start"] + studio["az_span"] * u)
-        el = math.radians(studio["el_deg"] + studio["el_arc"] * math.sin(u * math.pi))
+        if shots:
+            az, el, dist, tx, ty, tz = _interp(shots, 1 + i, 6)
+            az, el, target, dist = math.radians(az), math.radians(el), Vector((tx, ty, tz)) * 0.001, dist * 0.001
+        else:
+            az = math.radians(studio["az_start"] + studio["az_span"] * u)
+            el = math.radians(studio["el_deg"] + studio["el_arc"] * math.sin(u * math.pi))
+            target, dist = center, diag * studio["distance_scale"]
         d = Vector((math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el))).normalized()
-        cam.location = center + d * (diag * studio["distance_scale"])
-        cam.rotation_euler = (center - cam.location).to_track_quat("-Z", "Y").to_euler()
+        cam.location = target + d * dist
+        cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
         sc.render.filepath = os.path.join(frames_dir, f"frame_{i:03d}.png")
         bpy.ops.render.render(write_still=True)
+        title = next((t["text"] for t in timeline.get("titles") or [] if t["from"] <= 1 + i <= t["to"]), "")
+        active = [v for v in timeline.get("labels") or [] if v["from"] <= 1 + i <= v["to"] and v.get("part") in imported]
+        if title or active:
+            from bpy_extras.object_utils import world_to_camera_view
+            bpy.context.view_layer.update()
+            pointed = []
+            for v in active:
+                o = imported[v["part"]]
+                local = sum((Vector(c) for c in o.bound_box), Vector()) / 8
+                p = world_to_camera_view(sc, cam, o.matrix_world @ local)
+                if p.z > 0 and -0.05 <= p.x <= 1.05 and -0.05 <= p.y <= 1.05:
+                    color = v.get("color") or next((c for pat, c in custom_colors.items() if fnmatch.fnmatchcase(v["part"], pat)), "")
+                    pointed.append((v["text"], color or "#555a62", p.x * 1280, (1 - p.y) * 720))
+            if not _burn_overlay(sc.render.filepath, _label_ass(title, pointed)):
+                print("labels skipped: ffmpeg with the ass filter is not available")
+    if not only:
+        _expand_holds(frames_dir, n_frames, timeline.get("holds"))
 
 
 if __name__ == "__main__":

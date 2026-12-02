@@ -2,7 +2,7 @@
 
 Project folder:  spec.md, [hw.py], [check.py]  |  plan.py, plan.md  |  work/ (state, accepted task code, every model reply)  |  out/ (STEP, parts, report)."""
 import ast, fnmatch, hashlib, inspect, json, os, re, subprocess, tempfile, time, tarfile
-from . import cad_diag, cadlib, checklib, englib, prompts, reqcheck
+from . import assembly_audit, cad_diag, cadlib, checklib, englib, exporters, params, prompts, reqcheck
 from .. import activity, advisors
 from ..cq_backend import NOWIN
 
@@ -470,7 +470,7 @@ class Project:
 
     # ---------- sources
     def _put_runtime(self, box):
-        for mod in (cadlib, cad_diag):
+        for mod in (cadlib, cad_diag, exporters):
             with open(mod.__file__, encoding="utf-8") as f:
                 box.put(os.path.basename(mod.__file__), f.read())
 
@@ -479,7 +479,8 @@ class Project:
         return "import build123d as bd\nimport cadlib\n" + hw + "\n"
 
     def module(self, plan, extra=""):
-        return self.prelude() + plan + "\n\n" + extra
+        ov = params.override_prelude(params.load_overrides(self.dir))
+        return self.prelude() + plan + ov + "\n\n" + extra
 
     def fingerprint(self):
         text = self.read("spec.md") + "\0" + self.read("hw.py", "") + "\0" + self.read("plan.py")
@@ -1026,7 +1027,8 @@ class Project:
         self.state["approved"] = self.fingerprint(); self.save()
 
     # ---------- 1-3. one task
-    def build_task(self, box, plan, name, instruction):
+    def build_task(self, box, plan, name, instruction, steps=None):
+        """steps: only these rungs of the ladder (the editing agent runs the local model's rungs and advises itself); a failure then leaves the record alone."""
         self._put_runtime(box)
         spec = self.read("spec.md")
         view = self.prelude() + without(plan, ("assemble",))
@@ -1034,7 +1036,8 @@ class Project:
         failed_history = []
         started = time.time()
         o = self.opt
-        steps = ["worker"] * o["worker_tries"] + ["advise"] + ["worker"] * o["worker_tries_after_advice"] + ["strong"] * o["strong_tries"]
+        partial = steps is not None
+        steps = steps or (["worker"] * o["worker_tries"] + ["advise"] + ["worker"] * o["worker_tries_after_advice"] + ["strong"] * o["strong_tries"])
         tries = 0
 
         def _prompt_head(include_advice=True):
@@ -1090,6 +1093,8 @@ class Project:
             if _attempt(step, name, sys_p, _prompt_head(include_advice=True), repair=False):
                 return True
 
+        if partial:
+            return False
         repair_rounds = max(0, int(o.get("self_repair_rounds", 0) or 0))
         if repair_rounds > 0:
             self._ev("gate", text="Chi tiết %s kẹt sau %d lần thử — chuyển sang chế độ tự chẩn đoán & sửa sâu" % (name, tries))
@@ -1174,10 +1179,9 @@ class Project:
                 with open(os.path.join(HERE, "check_generic.py"), encoding="utf-8") as f:
                     check = f.read()
             judge.put("check.py", check); judge.put("hw.py", self.read("hw.py", ""))
-            with open(checklib.__file__, encoding="utf-8") as f:
-                judge.put("checklib.py", f.read())
-            with open(reqcheck.__file__, encoding="utf-8") as f:
-                judge.put("reqcheck.py", f.read())
+            for mod in (checklib, reqcheck, assembly_audit):
+                with open(mod.__file__, encoding="utf-8") as f:
+                    judge.put(os.path.basename(mod.__file__), f.read())
             reqs = self.read("requirements.json", "")
             if reqs:
                 with open(reqcheck.__file__, encoding="utf-8") as f:
@@ -1605,3 +1609,224 @@ def animate(project_dir, blender_exe, ffmpeg_exe, box_cls, frames=144, log=print
             raise RuntimeError("ffmpeg encoding failed: " + (r2.stderr or "")[-400:])
         os.replace(mp4_tmp, mp4_path)
     return {"blend": blend_path, "glb": glb_path, "mp4": mp4_path, "meta": meta_path, "frames": frames}
+
+
+def check_project(project_dir, box_cls, log=print):
+    """Re-run all deterministic checks (`requirements.json`, `check_auto.py`, `check_generic.py`) without calling any LLM."""
+    project_dir = os.path.abspath(project_dir)
+    if os.path.isfile(os.path.join(project_dir, "part.py")) and not os.path.isfile(os.path.join(project_dir, "plan.py")):
+        from . import quick
+        return quick.run_quick_part(project_dir, box_cls, log=log)
+
+    p = Project(project_dir, worker=lambda *_: ("", {}), strong=lambda *_, **__: ("", {}), box=box_cls, log=log)
+    plan = p.read("plan.py", "")
+    model_py = p.read("out/model.py", "")
+    if plan and os.path.isdir(p.path("work/tasks")):
+        tasks = _extract_tasks_ast(plan)
+        codes = "\n\n".join(p.read("work/tasks/%s.py" % n, "") for n, _ in tasks if os.path.isfile(p.path("work/tasks/%s.py" % n)))
+        fixes = p.read("work/fixes.py", "")
+        module = p.module(plan, codes + "\n\n" + fixes)
+    elif model_py:
+        module = model_py
+    else:
+        raise RuntimeError("missing plan.py or out/model.py in " + project_dir)
+
+    work = p.box("chk")
+    judge = p.box("chkj")
+    try:
+        check = p.read("check.py", "")
+        if not check:
+            with open(os.path.join(HERE, "check_generic.py"), encoding="utf-8") as f:
+                check = f.read()
+        judge.put("check.py", check)
+        judge.put("hw.py", p.read("hw.py", ""))
+        for mod in (checklib, reqcheck, assembly_audit):
+            with open(mod.__file__, encoding="utf-8") as f:
+                judge.put(os.path.basename(mod.__file__), f.read())
+        reqs = p.read("requirements.json", "")
+        if reqs:
+            with open(reqcheck.__file__, encoding="utf-8") as f:
+                judge.put("check_requirements.py", f.read())
+            judge.put("requirements.json", reqs)
+        g = p.grade(work, judge, module)
+        adv = p.advisory(work, module)
+        return p.report(None, g, adv)
+    finally:
+        work.close()
+        judge.close()
+
+
+def export_deliverables(project_dir, formats, box_cls, log=print):
+    """Export requested manufacturing & CAD outputs (`bom`, `svg`, `dxf`, `3mf`) from the built model."""
+    project_dir = os.path.abspath(project_dir)
+    out_dir = os.path.join(project_dir, "out")
+    os.makedirs(out_dir, exist_ok=True)
+    fmts = [f.strip().lower() for f in (formats if isinstance(formats, (list, tuple)) else str(formats).split(",")) if f.strip()]
+    produced = {}
+
+    meta_path = os.path.join(out_dir, "meta.json")
+    meta = {}
+    if os.path.isfile(meta_path):
+        try:
+            with open(meta_path, encoding="utf-8") as f:
+                meta = json.load(f) or {}
+        except (OSError, ValueError):
+            meta = {}
+
+    if "3mf" in fmts:
+        stl_tar = os.path.join(out_dir, "stl.tar")
+        out_3mf = os.path.join(out_dir, "assembly.3mf")
+        exporters.export_3mf_from_stl_tar(stl_tar, out_3mf, meta=meta)
+        produced["3mf"] = out_3mf
+        log("3MF: " + out_3mf)
+
+    need_occt = [x for x in ("bom", "svg", "dxf") if x in fmts]
+    if need_occt:
+        model_path = os.path.join(out_dir, "model.py")
+        if not os.path.isfile(model_path):
+            raise RuntimeError("missing out/model.py in %s: run `cadfabric mech run` or `quick` first" % project_dir)
+        box = box_cls("exp")
+        try:
+            for mod in (cadlib, cad_diag, exporters):
+                with open(mod.__file__, encoding="utf-8") as f:
+                    box.put(os.path.basename(mod.__file__), f.read())
+            with open(model_path, encoding="utf-8") as f:
+                box.put("model.py", f.read())
+            hw_path = os.path.join(project_dir, "hw.py")
+            if os.path.isfile(hw_path):
+                with open(hw_path, encoding="utf-8") as f:
+                    box.put("hw.py", f.read())
+            title = os.path.basename(project_dir.rstrip("/\\")) or "CadFabric"
+            box.put(
+                "run_export.py",
+                "import os, runpy, exporters\n"
+                "ns = runpy.run_path('model.py', run_name='candidate')\n"
+                "a = ns['build']()\n"
+                "meta = ns.get('META') or {}\n"
+                "os.makedirs('exp_out', exist_ok=True)\n"
+                "bom = exporters.compute_bom(a, meta)\n"
+                f"fmts = {need_occt!r}\n"
+                "if 'bom' in fmts:\n"
+                "    exporters.export_bom_files(bom, 'exp_out/bom.json', 'exp_out/bom.csv')\n"
+                "if 'svg' in fmts or 'dxf' in fmts:\n"
+                "    exporters.export_drawing_svg_dxf(\n"
+                "        a,\n"
+                "        svg_path='exp_out/drawing.svg' if 'svg' in fmts else None,\n"
+                "        dxf_path='exp_out/drawing.dxf' if 'dxf' in fmts else None,\n"
+                f"        title={title!r},\n"
+                "        bom=bom,\n"
+                "    )\n"
+                "print('EXPORT_OK')\n",
+            )
+            rc, out = box.run(["python", "run_export.py"], 900)
+            if rc != 0 or "EXPORT_OK" not in out:
+                raise RuntimeError("CAD export failed:\n" + out[-1200:])
+            saved = box.save_folder("exp_out", out_dir)
+            for fn in saved:
+                ext = os.path.splitext(fn)[1].lstrip(".")
+                produced[ext] = os.path.join(out_dir, fn)
+                log("%s: %s" % (ext.upper(), produced[ext]))
+        finally:
+            box.close()
+    return produced
+
+
+def render_studio(project_dir, blender_exe, views=("hero", "wireframe"), res="1920x1080", samples=96, log=print):
+    """Render Cycles GPU + AgX studio stills (`Render_<view>.png`) + `out/studio.blend` from `out/stl.tar`."""
+    project_dir = os.path.abspath(project_dir)
+    out_dir = os.path.join(project_dir, "out")
+    stl_tar = os.path.join(out_dir, "stl.tar")
+    if not os.path.isfile(stl_tar):
+        raise RuntimeError("missing %s: build the model first" % stl_tar)
+    if not blender_exe or not os.path.isfile(blender_exe):
+        raise RuntimeError("Blender not found: install Blender 4.x or set BLENDER / config.blender")
+    meta_json = os.path.join(out_dir, "meta.json")
+    renders_dir = os.path.join(out_dir, "renders")
+    blend_out = os.path.join(out_dir, "studio.blend")
+    script = os.path.join(HERE, "blender_studio.py")
+    views_list = [v.strip().lower() for v in (views if isinstance(views, (list, tuple)) else str(views).split(",")) if v.strip()]
+    if not views_list:
+        views_list = ["hero", "wireframe"]
+
+    log("Cycles AgX rendering (%s, %d samples): %s" % (res, int(samples), ", ".join(views_list)))
+    with activity.track("Blender Cycles AgX render (%d views)" % len(views_list), "tool", 900):
+        r = subprocess.run(
+            [blender_exe, "-b", "--factory-startup", "--python", script, "--",
+             stl_tar, meta_json if os.path.isfile(meta_json) else "", renders_dir, blend_out, str(res), str(int(samples)), ",".join(views_list)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, **NOWIN,
+        )
+    if r.returncode != 0 or "STUDIO_RENDER_OK" not in (r.stdout or ""):
+        raise RuntimeError("Cycles studio render failed (exit %d): %s" % (r.returncode, ((r.stderr or r.stdout or "")[-1000:]).strip()))
+    files = [os.path.join(renders_dir, f"Render_{v}.png") for v in views_list if os.path.isfile(os.path.join(renders_dir, f"Render_{v}.png"))]
+    return {"blend": blend_out, "renders": files}
+
+
+def audit_project(project_dir, box_cls, strict=True, log=print):
+    """Run the 6-gate OpenCASCADE B-Rep assembly audit on `<project_dir>` -> `{passed, total, results, audit_json}`."""
+    project_dir = os.path.abspath(project_dir)
+    p = Project(project_dir, worker=lambda *_: ("", {}), strong=lambda *_, **__: ("", {}), box=box_cls, log=log)
+    plan = p.read("plan.py", "")
+    model_py = p.read("out/model.py", "")
+    if plan and os.path.isdir(p.path("work/tasks")):
+        tasks = _extract_tasks_ast(plan)
+        codes = "\n\n".join(p.read("work/tasks/%s.py" % n, "") for n, _ in tasks if os.path.isfile(p.path("work/tasks/%s.py" % n)))
+        fixes = p.read("work/fixes.py", "")
+        module = p.module(plan, codes + "\n\n" + fixes) + "\n\n" + prompts.ASSEMBLY
+    elif model_py:
+        module = model_py
+    else:
+        raise RuntimeError("missing plan.py or out/model.py in " + project_dir)
+
+    work = p.box("audit")
+    try:
+        p._put_runtime(work)
+        work.put("model.py", module)
+        for src_name in ("export_parts.py", "assembly_audit.py"):
+            with open(os.path.join(HERE, src_name), encoding="utf-8") as f:
+                work.put(src_name, f.read())
+        work.run(["rm", "-rf", "out"], 60)
+        rc, out = work.run(["python", "export_parts.py", "model.py", "out"], 1800)
+        if rc:
+            raise RuntimeError("assembly build failed during audit:\n" + out[-2000:])
+        cmd = ["python", "assembly_audit.py", "out"] + (["--strict"] if strict else [])
+        _, aout = work.run(cmd, 1800)
+        line = next((x for x in reversed(aout.splitlines()) if x.startswith("GRADE ")), None)
+        if not line:
+            raise RuntimeError("assembly_audit failed:\n" + aout[-1500:])
+        summary = json.loads(line[6:])
+        out_dir = p.path("out")
+        os.makedirs(out_dir, exist_ok=True)
+        audit_path = os.path.join(out_dir, "audit.json")
+        with open(audit_path, "w", encoding="utf-8") as f:
+            json.dump(summary, f, indent=2)
+        summary["audit_json"] = audit_path
+        return summary
+    finally:
+        work.close()
+
+
+def inspect_joints(project_dir, blender_exe, res="1280x960", samples=64, log=print):
+    """Render Cycles AgX close-up & X-ray cutaway views of joints/mates (`out/renders/Joint_*.png`)."""
+    project_dir = os.path.abspath(project_dir)
+    out_dir = os.path.join(project_dir, "out")
+    stl_tar = os.path.join(out_dir, "stl.tar")
+    if not os.path.isfile(stl_tar):
+        raise RuntimeError("missing %s: build the model first" % stl_tar)
+    if not blender_exe or not os.path.isfile(blender_exe):
+        raise RuntimeError("Blender not found: install Blender 4.x or set BLENDER / config.blender")
+    meta_json = os.path.join(out_dir, "meta.json")
+    renders_dir = os.path.join(out_dir, "renders")
+    script = os.path.join(HERE, "blender_inspect_joints.py")
+    log("Cycles AgX joint inspection (%s, %d samples)..." % (res, int(samples)))
+    with activity.track("Blender Cycles Joint Inspection", "tool", 900):
+        r = subprocess.run(
+            [blender_exe, "-b", "--factory-startup", "--python", script, "--",
+             stl_tar, meta_json if os.path.isfile(meta_json) else "", renders_dir, str(res), str(int(samples))],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, **NOWIN,
+        )
+    out = r.stdout or ""
+    if r.returncode != 0 or "INSPECT_JOINTS_OK" not in out:
+        raise RuntimeError("Joint inspection render failed (exit %d): %s" % (r.returncode, ((r.stderr or out or "")[-1000:]).strip()))
+    line = [x for x in out.splitlines() if x.startswith("INSPECT_JOINTS_OK ")][-1]
+    files = json.loads(line.split(" ", 1)[1])
+    return {"renders": files}

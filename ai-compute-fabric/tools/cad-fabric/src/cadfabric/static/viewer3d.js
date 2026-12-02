@@ -652,6 +652,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   const zUp = !!cfg.zUp;
   const unitScale = cfg.unitScale || 1000;
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+  renderer.localClippingEnabled = true;
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   renderer.setClearColor(dark ? 0x1b1d21 : 0xf4f5f7, 1);
   const baseDpr = Math.min(devicePixelRatio || 1, 2);
@@ -731,14 +732,30 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   }
   scene.add(grid);
 
-  const camera = new THREE.PerspectiveCamera(35, 1, Math.max(radius / 200, 0.001), radius * 100);
-  camera.up.set(0, zUp ? 0 : 1, zUp ? 1 : 0);
+  const perspCam = new THREE.PerspectiveCamera(35, 1, Math.max(radius / 200, 0.001), radius * 100);
+  const orthoCam = new THREE.OrthographicCamera(-radius, radius, radius, -radius, -radius * 50, radius * 100);
+  perspCam.up.set(0, zUp ? 0 : 1, zUp ? 1 : 0);
+  orthoCam.up.set(0, zUp ? 0 : 1, zUp ? 1 : 0);
+  let camera = perspCam;
+  let projMode = "persp";
   const homeDir = (zUp ? new THREE.Vector3(1.0, -1.25, 0.9) : new THREE.Vector3(1.15, 0.72, 1.35)).normalize();
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
+  const updateOrthoFrustum = () => {
+    const aspect = Math.max(0.1, canvasW / Math.max(1, canvasH));
+    const dist = Math.max(radius * 0.05, camera.position.distanceTo(controls.target));
+    const halfH = dist * Math.tan(THREE.MathUtils.degToRad(perspCam.fov * 0.5));
+    orthoCam.left = -halfH * aspect;
+    orthoCam.right = halfH * aspect;
+    orthoCam.top = halfH;
+    orthoCam.bottom = -halfH;
+    orthoCam.zoom = 1;
+    orthoCam.updateProjectionMatrix();
+  };
   const resetView = () => {
     camera.position.copy(center).addScaledVector(homeDir, radius * 2.35);
     controls.target.copy(center);
+    if (projMode === "ortho") updateOrthoFrustum();
     controls.update();
   };
   resetView();
@@ -905,8 +922,9 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     canvasW = host.clientWidth || 320;
     canvasH = host.clientHeight || 240;
     renderer.setSize(canvasW, canvasH, false);
-    camera.aspect = canvasW / canvasH;
-    camera.updateProjectionMatrix();
+    perspCam.aspect = canvasW / canvasH;
+    perspCam.updateProjectionMatrix();
+    if (projMode === "ortho") updateOrthoFrustum();
     invalidateRects();
     if (alive && !visPaused && !hasOpenDialog()) kickLoop(120);
   };
@@ -1109,7 +1127,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
           const tHit = raycastBvh(bvh, posArr, idxArr, localOrigin.x, localOrigin.y, localOrigin.z, localDir.x, localDir.y, localDir.z);
           if (tHit < Infinity) {
             hitWorld.copy(localOrigin).addScaledVector(localDir, tHit).applyMatrix4(m.matrixWorld);
-            hits.push({ object: m, distance: hitWorld.distanceTo(raycaster.ray.origin) });
+            hits.push({ object: m, distance: hitWorld.distanceTo(raycaster.ray.origin), point: hitWorld.clone() });
           }
         } else {
           m.raycast(raycaster, hits);
@@ -1143,12 +1161,157 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     tip.style.transform = `translate3d(${x}px,${y}px,0) translate(10px,-115%)`;
   };
 
+  // --- Engineering CAD tools: Section Plane, Shading, Standard Views, Ortho, Point-to-Point Measure ---
+  const clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e9);
+  let secAxis = "off", secNorm = 0.5, shadingMode = "shaded";
+  const secHelperMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false });
+  const secHelperGeo = new THREE.PlaneGeometry(radius * 2.4, radius * 2.4);
+  const secHelper = new THREE.Mesh(secHelperGeo, secHelperMat);
+  secHelper.visible = false;
+  scene.add(secHelper);
+
+  const allSceneMats = () => {
+    const out = new Set();
+    for (const entry of parsed.partsMap.values()) {
+      for (const m of entry.meshes) {
+        if (m.userData.baseMat) out.add(m.userData.baseMat);
+        if (m.material) out.add(m.material);
+      }
+    }
+    for (const hm of hlMeshMats.values()) out.add(hm);
+    return out;
+  };
+
+  const applySection = () => {
+    if (secAxis === "off" || sceneBox.isEmpty()) {
+      secHelper.visible = false;
+      for (const mat of allSceneMats()) {
+        mat.clippingPlanes = null;
+        mat.needsUpdate = true;
+      }
+      renderNow(true);
+      return;
+    }
+    const ax = secAxis;
+    const minV = sceneBox.min[ax], maxV = sceneBox.max[ax];
+    const span = Math.max(1e-6, maxV - minV);
+    const val = minV + span * secNorm;
+    const nVec = new THREE.Vector3(ax === "x" ? -1 : 0, ax === "y" ? -1 : 0, ax === "z" ? -1 : 0);
+    clipPlane.set(nVec, val);
+    const active = [clipPlane];
+    for (const mat of allSceneMats()) {
+      mat.clippingPlanes = active;
+      mat.clipShadows = true;
+      mat.needsUpdate = true;
+    }
+    secHelper.position.copy(center);
+    secHelper.position[ax] = val;
+    secHelper.rotation.set(0, 0, 0);
+    if (ax === "x") secHelper.rotation.y = Math.PI / 2;
+    else if (ax === "y") secHelper.rotation.x = Math.PI / 2;
+    secHelper.updateMatrix();
+    secHelper.updateMatrixWorld(true);
+    secHelper.visible = true;
+    renderNow(true);
+  };
+
+  const setShadingMode = (mode) => {
+    shadingMode = (mode === "xray" || mode === "wireframe") ? mode : "shaded";
+    for (const mat of allSceneMats()) {
+      if (!mat.userData.__cadOrig) {
+        mat.userData.__cadOrig = {
+          transparent: !!mat.transparent,
+          opacity: mat.opacity !== undefined ? mat.opacity : 1,
+          depthWrite: mat.depthWrite !== undefined ? mat.depthWrite : true,
+          wireframe: !!mat.wireframe,
+        };
+      }
+      const o = mat.userData.__cadOrig;
+      if (shadingMode === "xray") {
+        mat.transparent = true;
+        mat.opacity = 0.28;
+        mat.depthWrite = false;
+        mat.wireframe = false;
+      } else if (shadingMode === "wireframe") {
+        mat.transparent = o.transparent;
+        mat.opacity = o.opacity;
+        mat.depthWrite = o.depthWrite;
+        mat.wireframe = true;
+      } else {
+        mat.transparent = o.transparent;
+        mat.opacity = o.opacity;
+        mat.depthWrite = o.depthWrite;
+        mat.wireframe = o.wireframe;
+      }
+      mat.needsUpdate = true;
+    }
+    renderNow(true);
+  };
+
+  let measureMode = false;
+  const measPts = [];
+  const measDotGeo = new THREE.SphereGeometry(Math.max(radius * 0.012, 0.002), 12, 12);
+  const measDotMat = new THREE.MeshBasicMaterial({ color: 0xf97316, depthTest: false });
+  const measLineMat = new THREE.LineBasicMaterial({ color: 0xf97316, depthTest: false });
+  const measDots = [new THREE.Mesh(measDotGeo, measDotMat), new THREE.Mesh(measDotGeo, measDotMat)];
+  measDots.forEach((d) => { d.visible = false; d.renderOrder = 9; scene.add(d); });
+  const measLineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+  const measLine = new THREE.Line(measLineGeo, measLineMat);
+  measLine.visible = false;
+  measLine.renderOrder = 9;
+  scene.add(measLine);
+
+  const measHud = document.createElement("div");
+  measHud.hidden = true;
+  measHud.style.cssText = "position:absolute;inset-block-end:10px;inset-inline-start:10px;z-index:6;padding:5px 10px;border-radius:8px;background:rgba(24,25,28,.9);color:#fff;font:12px/1.35 ui-monospace,Consolas,monospace;pointer-events:none;box-shadow:0 3px 10px #0005";
+  host.appendChild(measHud);
+
+  const updateMeasureVisual = () => {
+    measDots.forEach((d, i) => {
+      if (measPts[i]) {
+        d.position.copy(measPts[i]);
+        d.updateMatrix();
+        d.updateMatrixWorld(true);
+        d.visible = true;
+      } else {
+        d.visible = false;
+      }
+    });
+    if (measPts.length === 2) {
+      const a = measPts[0], b = measPts[1];
+      measLine.geometry.setFromPoints([a, b]);
+      measLine.visible = true;
+      const dx = (b.x - a.x) * unitScale;
+      const dy = ((zUp ? b.y - a.y : b.z - a.z)) * unitScale;
+      const dz = ((zUp ? b.z - a.z : b.y - a.y)) * unitScale;
+      const dist = Math.hypot(dx, dy, dz);
+      const txt = `📏 ${dist.toFixed(2)} mm (ΔX ${dx.toFixed(1)}, ΔY ${dy.toFixed(1)}, ΔZ ${dz.toFixed(1)})`;
+      measHud.textContent = txt;
+      measHud.hidden = false;
+      if (typeof opts.onMeasure === "function") opts.onMeasure({ dist_mm: dist, dx_mm: dx, dy_mm: dy, dz_mm: dz });
+    } else {
+      measLine.visible = false;
+      measHud.textContent = measPts.length === 1 ? "📏 Bấm điểm thứ 2 để đo…" : "📏 Chế độ đo: bấm 2 điểm trên chi tiết";
+      measHud.hidden = !measureMode;
+      if (typeof opts.onMeasure === "function") opts.onMeasure(null);
+    }
+    renderNow(true);
+  };
+
   let downX = 0, downY = 0, downBtn = -1, dragging = false, lastUpAt = 0;
   let lastClickX = 0, lastClickY = 0;
   let hoverRaf = 0, lastHoverAt = 0;
   const moveTol = (ev) => (ev && ev.pointerType === "touch" ? 14 : 9);
   const pickAt = (clientX, clientY) => {
     const { hits, rect } = raycastParts(clientX, clientY);
+    if (measureMode) {
+      if (hits.length && hits[0].point) {
+        if (measPts.length >= 2) measPts.length = 0;
+        measPts.push(hits[0].point.clone());
+        updateMeasureVisual();
+      }
+      return;
+    }
     const ids = uniqueHitIds(hits);
     if (!ids.length) {
       selectPart(null);
@@ -1374,6 +1537,64 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       resetView();
       renderNow(true);
     },
+    setStandardView(viewName) {
+      const dirs = zUp ? {
+        iso: homeDir,
+        front: new THREE.Vector3(0, -1, 0),
+        back: new THREE.Vector3(0, 1, 0),
+        right: new THREE.Vector3(1, 0, 0),
+        left: new THREE.Vector3(-1, 0, 0),
+        top: new THREE.Vector3(0, -0.001, 1).normalize(),
+        bottom: new THREE.Vector3(0, -0.001, -1).normalize(),
+      } : {
+        iso: homeDir,
+        front: new THREE.Vector3(0, 0, 1),
+        back: new THREE.Vector3(0, 0, -1),
+        right: new THREE.Vector3(1, 0, 0),
+        left: new THREE.Vector3(-1, 0, 0),
+        top: new THREE.Vector3(0, 1, 0.001).normalize(),
+        bottom: new THREE.Vector3(0, -1, 0.001).normalize(),
+      };
+      const d = dirs[String(viewName || "iso").toLowerCase()] || homeDir;
+      camera.position.copy(center).addScaledVector(d, radius * 2.35);
+      controls.target.copy(center);
+      if (projMode === "ortho") updateOrthoFrustum();
+      controls.update();
+      renderNow(true);
+    },
+    setProjection(mode) {
+      const next = (mode === "ortho") ? "ortho" : "persp";
+      if (next === projMode) return projMode;
+      const oldPos = camera.position.clone();
+      const oldTgt = controls.target.clone();
+      projMode = next;
+      camera = (projMode === "ortho") ? orthoCam : perspCam;
+      camera.position.copy(oldPos);
+      controls.object = camera;
+      controls.target.copy(oldTgt);
+      if (projMode === "ortho") updateOrthoFrustum();
+      else { perspCam.aspect = canvasW / Math.max(1, canvasH); perspCam.updateProjectionMatrix(); }
+      controls.update();
+      renderNow(true);
+      return projMode;
+    },
+    get projection() { return projMode; },
+    setSection(axis, norm = 0.5) {
+      const a = String(axis || "off").toLowerCase();
+      secAxis = (a === "x" || a === "y" || a === "z") ? a : "off";
+      secNorm = Math.max(0, Math.min(1, Number(norm)));
+      applySection();
+    },
+    get section() { return { axis: secAxis, norm: secNorm }; },
+    setShadingMode(mode) { setShadingMode(mode); },
+    get shadingMode() { return shadingMode; },
+    setMeasureMode(on) {
+      measureMode = !!on;
+      if (!measureMode) measPts.length = 0;
+      updateMeasureVisual();
+    },
+    clearMeasure() { measPts.length = 0; updateMeasureVisual(); },
+    get measureMode() { return measureMode; },
     snapshotDataUrl: makeSnapshot,
     dispose() {
       alive = false;
@@ -1394,6 +1615,13 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       window.removeEventListener("pointerup", onWinUp);
       tip.remove();
       selHud.remove();
+      measHud.remove();
+      secHelperGeo.dispose();
+      secHelperMat.dispose();
+      measDotGeo.dispose();
+      measDotMat.dispose();
+      measLineGeo.dispose();
+      measLineMat.dispose();
       controls.dispose();
       if (envRT) envRT.dispose();
       selHelper.geometry.dispose();

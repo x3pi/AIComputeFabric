@@ -34,6 +34,17 @@ CADLIB_DOC = """`cadlib` CAD helper API (already imported in scope as `cadlib`):
 - `cadlib.revolve_shell(outer_rz, wall=None, inner_rz=None, open_top=True, open_bottom=False, angle=360.0, smooth=False)` -> hollow shell of revolution
 - `cadlib.sweep_profile(path_pts, width, height=None, section="circle", end_width=None, end_height=None, smooth=True)` -> solid or tapered sweep (`"circle"|"ellipse"|"rect"|"round_rect"`)
 - `cadlib.sweep_tube(path_pts, outer_d, inner_d=0.0, end_outer_d=None, end_inner_d=None, smooth=True)` -> curved hollow (optionally tapered) pipe/spout
+- `cadlib.loft_sections(sections, ruled=False)` -> loft `[(origin, normal, kind, w, h), ...]` or `Face` list into one valid solid
+- `cadlib.linear_array(shape, count, step=(0,0,0), fuse=False)` / `cadlib.polar_array(shape, count, axis="z", origin=(0,0,0), angle=360.0, fuse=False)` -> patterned solids
+- `cadlib.mirror_part(shape, plane="yz", offset=0.0)` -> reflect across `"yz"|"xz"|"xy"` plane at `offset`
+- `cadlib.shell_solid(shape, wall, open_faces=None)` -> hollow solid inward by `wall` mm (`open_faces` optional `Face` or list)
+- `cadlib.counterbore_hole(base, at, axis, bore_d, cbore_d, cbore_depth, depth=None)` / `cadlib.countersink_hole(base, at, axis, bore_d, csink_d, depth=None, angle=90.0)` -> machined fastener holes
+- `cadlib.shs_beam(b, t, length, ...)` / `cadlib.rhs_beam(w, h, t, length, ...)` / `cadlib.h_beam(h, b, tw, tf, length, ...)` -> structural hollow/rolled steel beams
+- `cadlib.flange(od, id, thickness, bolt_circle_d=0, bolt_count=0, bolt_d=0, ...)` / `cadlib.bearing(id, od, width, ...)` / `cadlib.extrusion_profile(size=20, length=100, ...)` / `cadlib.iso_bolt(size="M8", length=25, ...)` -> standard mechanical parts
+- `cadlib.Port(origin, normal=(0,0,1), x_dir=None)` & `cadlib.connect_ports(shape, moving_port, fixed_port, offset=0.0, roll_deg=0.0)` -> zero-gap face-to-face / port mate alignment
+- `cadlib.bolted_joint_pair(part_a, part_b, bolt_pts, axis, bolt_size="M3", length=10.0, cbore_depth=3.2)` -> drills counterbore thru-holes in `part_a`, matching holes in `part_b`, and returns `(a, b, bolts)`
+- `cadlib.bearing_seat_cut(housing, od, width, at, axis="z", radial_clear=0.1, bore_extra=0.0)` -> bores coaxial bearing pocket + thru-shaft hole in housing
+- `cadlib.keyed_pad_pair(finger, pad_size, pocket_depth=1.5, at=(0,0,0), inward_axis="-y")` -> mills locator pocket into finger and returns `(finger_milled, stepped_pad)` flush
 - `cadlib.safe_fillet(shape, edges, radius)` / `cadlib.safe_chamfer(shape, edges, length)` -> retries reduced radii if OCCT rejects, never crashes"""
 
 _AXIS_MAP = {
@@ -129,7 +140,8 @@ def rotate_axis(shape, axis=(0.0, 0.0, 1.0), angle_deg=0.0, origin=(0.0, 0.0, 0.
     if not ang:
         return shape
     ax = axis if isinstance(axis, bd.Axis) else bd.Axis(bd.Vector(*origin), _axis_vec(axis).normalized())
-    return shape.moved(bd.Location(ax) * bd.Rot(Z=ang) * bd.Location(ax).inverse())
+    loc = bd.Location(plane_at(ax.position, ax.direction))
+    return shape.moved(loc * bd.Rot(Z=ang) * loc.inverse())
 
 
 def plane_at(origin=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0)):
@@ -435,3 +447,357 @@ def safe_chamfer(shape, edges, length):
         except Exception:
             continue
     return shape
+
+
+def loft_sections(sections, ruled=False):
+    """Loft a list of Faces/Sketches or `(origin, normal, kind, w[, h])` tuples into one valid solid."""
+    faces = []
+    for sec in sections:
+        if isinstance(sec, (tuple, list)):
+            origin = sec[0]
+            normal = sec[1]
+            kind = sec[2] if len(sec) > 2 else "circle"
+            w = sec[3] if len(sec) > 3 else 10.0
+            h = sec[4] if len(sec) > 4 else None
+            pl = plane_at(origin, normal)
+            sketch_or_face = _make_section_face(pl, kind, w, h)
+            f_list = sketch_or_face.faces() if hasattr(sketch_or_face, "faces") else [sketch_or_face]
+            faces.append(f_list[0])
+        elif hasattr(sec, "faces"):
+            fl = list(sec.faces())
+            if not fl:
+                raise ValueError("loft section has no faces")
+            faces.append(fl[0])
+        else:
+            faces.append(sec)
+    if len(faces) < 2:
+        raise ValueError("loft_sections requires at least 2 sections")
+    return clean_solid(bd.loft(faces, ruled=bool(ruled)))
+
+
+def linear_array(shape, count, step=(0.0, 0.0, 0.0), fuse=False):
+    """Create `count` shifted copies of `shape` along `step=(dx, dy, dz)`."""
+    n = int(count)
+    if n < 1:
+        raise ValueError("linear_array count must be >= 1")
+    dx, dy, dz = (float(v) for v in step)
+    items = [place(shape, pos=(i * dx, i * dy, i * dz)) for i in range(n)]
+    return union(*items) if fuse else items
+
+
+def polar_array(shape, count, axis="z", origin=(0.0, 0.0, 0.0), angle=360.0, fuse=False):
+    """Create `count` rotated copies of `shape` around `axis` through `origin`."""
+    n = int(count)
+    if n < 1:
+        raise ValueError("polar_array count must be >= 1")
+    ang = float(angle)
+    denom = n if abs(abs(ang) - 360.0) < 1e-6 else max(1, n - 1)
+    step_deg = ang / float(denom)
+    items = [rotate_axis(shape, axis=axis, angle_deg=i * step_deg, origin=origin) for i in range(n)]
+    return union(*items) if fuse else items
+
+
+def mirror_part(shape, plane="yz", offset=0.0):
+    """Mirror `shape` across `"yz"` (X=offset), `"xz"` (Y=offset), or `"xy"` (Z=offset)."""
+    p = str(plane or "yz").strip().lower().lstrip("+-")
+    off = float(offset)
+    if p in ("yz", "zy", "x"):
+        pl = bd.Plane(origin=(off, 0.0, 0.0), x_dir=(0.0, 1.0, 0.0), z_dir=(1.0, 0.0, 0.0))
+    elif p in ("xz", "zx", "y"):
+        pl = bd.Plane(origin=(0.0, off, 0.0), x_dir=(1.0, 0.0, 0.0), z_dir=(0.0, 1.0, 0.0))
+    elif p in ("xy", "yx", "z"):
+        pl = bd.Plane(origin=(0.0, 0.0, off), x_dir=(1.0, 0.0, 0.0), z_dir=(0.0, 0.0, 1.0))
+    else:
+        raise ValueError("unknown mirror plane %r (expected yz, xz, or xy)" % plane)
+    res = bd.mirror(shape, about=pl)
+    solids = list(res.solids()) if hasattr(res, "solids") else [res]
+    return clean_solid(solids[0]) if len(solids) == 1 else res
+
+
+def shell_solid(shape, wall, open_faces=None):
+    """Hollow `shape` inward by `wall` mm, optionally removing `open_faces`."""
+    w = abs(float(wall))
+    if w <= 0:
+        raise ValueError("shell_solid requires wall > 0")
+    openings = None
+    if open_faces is not None:
+        openings = list(open_faces) if isinstance(open_faces, (list, tuple)) else [open_faces]
+    return clean_solid(bd.offset(shape, amount=-w, openings=openings))
+
+
+def _auto_hole_depth(base):
+    bb = bbox_info(base)
+    return max(bb.dx, bb.dy, bb.dz) + 10.0
+
+
+def counterbore_hole(base, at, axis, bore_d, cbore_d, cbore_depth, depth=None):
+    """Cut a counterbored hole starting just outside `at` along `axis`."""
+    vn = _axis_vec(axis).normalized()
+    vx, vy, vz = float(vn.X), float(vn.Y), float(vn.Z)
+    ax, ay, az = (float(v) for v in at)
+    start = (ax - 0.3 * vx, ay - 0.3 * vy, az - 0.3 * vz)
+    total_d = float(depth) if depth is not None else _auto_hole_depth(base)
+    c1 = cyl(float(bore_d), total_d + 0.6, at=start, axis=vn, centered=False)
+    c2 = cyl(float(cbore_d), float(cbore_depth) + 0.3, at=start, axis=vn, centered=False)
+    return cut(base, c1, c2)
+
+
+def countersink_hole(base, at, axis, bore_d, csink_d, depth=None, angle=90.0):
+    """Cut a countersunk hole starting just outside `at` along `axis`."""
+    vn = _axis_vec(axis).normalized()
+    vx, vy, vz = float(vn.X), float(vn.Y), float(vn.Z)
+    ax, ay, az = (float(v) for v in at)
+    half_ang = math.radians(max(10.0, min(170.0, float(angle))) * 0.5)
+    sink_h = max(0.5, 0.5 * (float(csink_d) - float(bore_d)) / math.tan(half_ang))
+    start = (ax - 0.3 * vx, ay - 0.3 * vy, az - 0.3 * vz)
+    total_d = float(depth) if depth is not None else _auto_hole_depth(base)
+    c1 = cyl(float(bore_d), total_d + 0.6, at=start, axis=vn, centered=False)
+    c2 = cone(float(csink_d) + 0.6 * math.tan(half_ang), float(bore_d), sink_h + 0.3, at=start, axis=vn, centered=False)
+    return cut(base, c1, c2)
+
+
+def _extrude_on_axis(face_or_sketch, length, at=(0.0, 0.0, 0.0), axis=(0.0, 0.0, 1.0), centered=False):
+    if centered:
+        vn = _axis_vec(axis).normalized()
+        at = tuple(float(a) - 0.5 * float(length) * float(d) for a, d in zip(at, (vn.X, vn.Y, vn.Z)))
+    pl = plane_at(at, axis)
+    sol = bd.extrude(pl * face_or_sketch, amount=float(length))
+    return clean_solid(sol)
+
+
+def rhs_beam(w, h, t, length, at=(0.0, 0.0, 0.0), axis=(0.0, 0.0, 1.0), centered=False):
+    """Hollow rectangular structural tube (`w x h`, wall `t`) along `axis`."""
+    w, h, t, length = float(w), float(h), float(t), float(length)
+    if 2.0 * t >= min(w, h):
+        raise ValueError("rhs_beam wall 2*t must be < min(w, h)")
+    outer_r = min(2.0 * t, 0.25 * min(w, h))
+    inner_r = max(0.5, outer_r - t)
+    with bd.BuildSketch() as sk:
+        bd.RectangleRounded(w, h, radius=outer_r)
+        bd.RectangleRounded(w - 2.0 * t, h - 2.0 * t, radius=inner_r, mode=bd.Mode.SUBTRACT)
+    return _extrude_on_axis(sk.sketch, length, at=at, axis=axis, centered=centered)
+
+
+def shs_beam(b, t, length, at=(0.0, 0.0, 0.0), axis=(0.0, 0.0, 1.0), centered=False):
+    """Hollow square structural tube (`b x b`, wall `t`) along `axis`."""
+    return rhs_beam(b, b, t, length, at=at, axis=axis, centered=centered)
+
+
+def h_beam(h, b, tw, tf, length, at=(0.0, 0.0, 0.0), axis=(0.0, 0.0, 1.0), centered=False):
+    """Rolled H/I structural beam (`h` height, `b` flange width, `tw` web, `tf` flange) along `axis`."""
+    h, b, tw, tf, length = float(h), float(b), float(tw), float(tf), float(length)
+    with bd.BuildSketch() as sk:
+        bd.Rectangle(b, h)
+        clear_x = (b - tw) * 0.5
+        clear_y = h - 2.0 * tf
+        if clear_x > 0 and clear_y > 0:
+            for sx in (-1.0, 1.0):
+                with bd.Locations((sx * (tw * 0.5 + clear_x * 0.5), 0.0)):
+                    bd.Rectangle(clear_x + 0.5, clear_y, mode=bd.Mode.SUBTRACT)
+    return _extrude_on_axis(sk.sketch, length, at=at, axis=axis, centered=centered)
+
+
+def flange(od, id, thickness, bolt_circle_d=0.0, bolt_count=0, bolt_d=0.0, at=(0.0, 0.0, 0.0), axis=(0.0, 0.0, 1.0), centered=False):
+    """Circular flange with optional central bore and bolt hole circle."""
+    od, id_v, th = float(od), float(id), float(thickness)
+    with bd.BuildSketch() as sk:
+        bd.Circle(od * 0.5)
+        if id_v > 0:
+            bd.Circle(id_v * 0.5, mode=bd.Mode.SUBTRACT)
+        if bolt_circle_d and bolt_count and bolt_d:
+            with bd.PolarLocations(radius=float(bolt_circle_d) * 0.5, count=int(bolt_count)):
+                bd.Circle(float(bolt_d) * 0.5, mode=bd.Mode.SUBTRACT)
+    return _extrude_on_axis(sk.sketch, th, at=at, axis=axis, centered=centered)
+
+
+def bearing(id, od, width, at=(0.0, 0.0, 0.0), axis=(0.0, 0.0, 1.0), centered=False):
+    """Watertight single-solid radial ball bearing placeholder (`id`, `od`, `width`) with recessed seal groove."""
+    id_v, od_v, w = float(id), float(od), float(width)
+    if od_v <= id_v:
+        raise ValueError("bearing od must be > id")
+    body = tube(od_v, id_v, w, at=at, axis=axis, centered=centered)
+    mid_d_out = id_v + 0.80 * (od_v - id_v)
+    mid_d_in = id_v + 0.22 * (od_v - id_v)
+    groove_d = max(0.4, min(1.5, 0.12 * w))
+    if mid_d_out > mid_d_in + 0.5 and w > 2.4 * groove_d:
+        vn = _axis_vec(axis).normalized()
+        vx, vy, vz = float(vn.X), float(vn.Y), float(vn.Z)
+        ax, ay, az = (float(v) for v in at)
+        z0 = -0.5 * w if centered else 0.0
+        g1 = tube(mid_d_out, mid_d_in, groove_d + 0.2,
+                  at=(ax + (z0 - 0.2) * vx, ay + (z0 - 0.2) * vy, az + (z0 - 0.2) * vz), axis=vn, centered=False)
+        g2 = tube(mid_d_out, mid_d_in, groove_d + 0.2,
+                  at=(ax + (z0 + w - groove_d) * vx, ay + (z0 + w - groove_d) * vy, az + (z0 + w - groove_d) * vz), axis=vn, centered=False)
+        body = cut(body, g1, g2)
+    return clean_solid(body)
+
+
+def extrusion_profile(size=20.0, length=100.0, at=(0.0, 0.0, 0.0), axis=(0.0, 0.0, 1.0), centered=False):
+    """Generic T-slot aluminum extrusion (`size=20|30|40`, `length`) with center bore and 4 slots."""
+    s, ln = float(size), float(length)
+    slot_w = 0.28 * s
+    lip_w = 0.42 * s
+    bore_d = 0.25 * s
+    with bd.BuildSketch() as sk:
+        bd.RectangleRounded(s, s, radius=0.06 * s)
+        bd.Circle(bore_d * 0.5, mode=bd.Mode.SUBTRACT)
+        for ang in (0.0, 90.0, 180.0, 270.0):
+            with bd.Locations(bd.Rot(Z=ang) * bd.Pos(s * 0.42, 0.0)):
+                bd.Rectangle(0.22 * s, slot_w, mode=bd.Mode.SUBTRACT)
+            with bd.Locations(bd.Rot(Z=ang) * bd.Pos(s * 0.33, 0.0)):
+                bd.Rectangle(0.12 * s, lip_w, mode=bd.Mode.SUBTRACT)
+    return _extrude_on_axis(sk.sketch, ln, at=at, axis=axis, centered=centered)
+
+
+_ISO_NOMINAL_D = {
+    "M3": 3.0, "M4": 4.0, "M5": 5.0, "M6": 6.0, "M8": 8.0, "M10": 10.0,
+    "M12": 12.0, "M14": 14.0, "M16": 16.0, "M20": 20.0, "M24": 24.0, "M30": 30.0,
+}
+
+
+def iso_bolt(size="M8", length=25.0, standard="iso4014", at=(0.0, 0.0, 0.0), axis=(0.0, 0.0, 1.0), centered=False):
+    """ISO hex-head bolt (`size="M8"` or float mm), head seated at `at` and shank extending along `+axis`."""
+    if isinstance(size, (int, float)):
+        d = float(size)
+    else:
+        key = str(size or "M8").strip().upper().split("-")[0]
+        d = _ISO_NOMINAL_D.get(key, 8.0)
+    ln = max(d, float(length))
+    head_h = max(2.0, 0.65 * d)
+    flat_w = max(d + 2.0, 1.62 * d)
+    pl_head = plane_at(at, axis)
+    vn = _axis_vec(axis).normalized()
+    vx, vy, vz = float(vn.X), float(vn.Y), float(vn.Z)
+    ax, ay, az = (float(v) for v in at)
+    with bd.BuildSketch(pl_head) as sk:
+        bd.RegularPolygon(radius=flat_w / math.sqrt(3.0), side_count=6)
+    head = bd.extrude(sk.sketch, amount=-head_h)
+    shank_start = (ax - 0.1 * vx, ay - 0.1 * vy, az - 0.1 * vz)
+    shank = cyl(d, ln + 0.1, at=shank_start, axis=vn, centered=False)
+    bolt = union(head, shank)
+    if centered:
+        bolt = place(bolt, pos=(-0.5 * ln * vx, -0.5 * ln * vy, -0.5 * ln * vz))
+    return bolt
+
+
+class Port:
+    """Oriented 3D mating frame (`origin`, outward `normal`, optional `x_dir`) for deterministic zero-gap assembly."""
+
+    def __init__(self, origin=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0), x_dir=None):
+        _bd()
+        self.origin = bd.Vector(*(float(v) for v in origin))
+        self.normal = _axis_vec(normal).normalized()
+        self.plane = plane_at(self.origin, self.normal)
+        if x_dir is not None:
+            xv = _axis_vec(x_dir)
+            xv = xv - self.normal * float(xv.dot(self.normal))
+            if xv.length > 1e-6:
+                self.plane = bd.Plane(origin=self.origin, x_dir=xv.normalized(), z_dir=self.normal)
+
+    def location(self):
+        return self.plane.location
+
+
+def connect_ports(shape, moving_port, fixed_port, offset=0.0, roll_deg=0.0):
+    """Transform `shape` so `moving_port` mates face-to-face (`normal` opposed) onto `fixed_port` (+ optional axial offset)."""
+    _bd()
+    target_pl = bd.Plane(
+        origin=fixed_port.origin + fixed_port.normal * float(offset),
+        x_dir=fixed_port.plane.x_dir,
+        z_dir=-fixed_port.normal,
+    )
+    if abs(roll_deg) > 1e-6:
+        target_pl = target_pl.rotated((0.0, 0.0, float(roll_deg)))
+    loc = target_pl.location * moving_port.location().inverse()
+    return clean_solid(shape.moved(loc))
+
+
+def bolted_joint_pair(part_a, part_b, bolt_pts, axis="x", bolt_size="M3", length=10.0, cbore_depth=None):
+    """Drill counterbored clearance holes in `part_a`, matching holes in `part_b`, and return `(a, b, [bolts])` flush with head seated inside counterbore."""
+    _bd()
+    vn = _axis_vec(axis).normalized()
+    vx, vy, vz = float(vn.X), float(vn.Y), float(vn.Z)
+    d = float(bolt_size) if isinstance(bolt_size, (int, float)) else _ISO_NOMINAL_D.get(str(bolt_size or "M3").strip().upper().split("-")[0], 3.0)
+    bore_d = round(d * 1.15, 2)
+    tap_d = round(d * 1.08, 2)
+    cb_d = round(max(d + 2.6, 1.85 * d), 2)
+    cb_depth = float(cbore_depth if cbore_depth is not None else max(2.2, 0.75 * d + 0.6))
+    bb_b = bbox_info(part_b)
+    b_proj_max = max(cx * vx + cy * vy + cz * vz for cx in (bb_b.xmin, bb_b.xmax) for cy in (bb_b.ymin, bb_b.ymax) for cz in (bb_b.zmin, bb_b.zmax))
+    a_cut, b_cut, bolts = part_a, part_b, []
+    for pt in bolt_pts:
+        hx, hy, hz = (float(v) for v in pt)
+        pt_proj = hx * vx + hy * vy + hz * vz
+        seat = (hx + cb_depth * vx, hy + cb_depth * vy, hz + cb_depth * vz)
+        # Cut counterbore + clearance thru part_a and matching hole into part_b
+        a_cut = counterbore_hole(a_cut, at=(hx - 0.1 * vx, hy - 0.1 * vy, hz - 0.1 * vz), axis=vn,
+                                 bore_d=bore_d, cbore_d=cb_d, cbore_depth=cb_depth + 0.1, depth=float(length) + 1.0)
+        shank_len = max(d + 2.0, float(length) - cb_depth)
+        b_depth = min(shank_len + 0.8, max(3.0, b_proj_max - pt_proj - cb_depth + 0.8))
+        b_cut = cut(b_cut, cyl(tap_d, b_depth, at=(seat[0] - 0.2 * vx, seat[1] - 0.2 * vy, seat[2] - 0.2 * vz), axis=vn))
+        bolts.append(iso_bolt(bolt_size, length=min(shank_len, b_depth - 0.4), at=seat, axis=vn))
+    return a_cut, b_cut, bolts
+
+
+def bearing_seat_cut(housing, od, width, at, axis="z", radial_clear=0.1, bore_extra=0.0):
+    """Cut stepped precision bearing housing seat (`od + 2*radial_clear`) + central thru-shaft aperture."""
+    vn = _axis_vec(axis).normalized()
+    vx, vy, vz = float(vn.X), float(vn.Y), float(vn.Z)
+    ax, ay, az = (float(v) for v in at)
+    seat = cyl(float(od) + 2.0 * float(radial_clear), float(width) + float(bore_extra),
+               at=(ax - 0.2 * vx, ay - 0.2 * vy, az - 0.2 * vz), axis=vn)
+    thru = cyl(0.72 * float(od), float(width) + float(bore_extra) + 40.0,
+               at=(ax - 20.0 * vx, ay - 20.0 * vy, az - 20.0 * vz), axis=vn)
+    return cut(housing, seat, thru)
+
+
+def keyed_pad_pair(finger, pad_size, pocket_depth=1.5, at=(0.0, 0.0, 0.0), inward_axis="-y"):
+    """Mill locating pocket of depth `pocket_depth` into `finger` and build stepped pad flush-seated inside it.
+
+    `at` is the center of the contact plane between finger inner face and pad base; pad extends along `inward_axis`
+    and its tenon engages `-inward_axis` by `pocket_depth`. Returns `(finger_milled, pad_solid)`.
+    """
+    vn = _axis_vec(inward_axis).normalized()
+    vx, vy, vz = float(vn.X), float(vn.Y), float(vn.Z)
+    lx, ly, lz = (float(v) for v in pad_size)
+    ax, ay, az = (float(v) for v in at)
+    d_in = abs(vx) * lx + abs(vy) * ly + abs(vz) * lz
+    pk_depth = float(pocket_depth)
+    # Pocket dimensions slightly larger (+0.2 mm) in transverse directions; tenon fits snugly
+    pkt_dx = lx if abs(vx) > 0.5 else lx + 0.2
+    pkt_dy = ly if abs(vy) > 0.5 else ly + 0.2
+    pkt_dz = lz if abs(vz) > 0.5 else lz + 0.2
+    # Shift pocket center outward (+1.0*vn) with depth (pk_depth + 2.0) so pocket bottom sits EXACTLY at (at - pk_depth*vn)
+    pkt_c = (ax + (1.0 - 0.5 * pk_depth) * vx, ay + (1.0 - 0.5 * pk_depth) * vy, az + (1.0 - 0.5 * pk_depth) * vz)
+    pkt_sizes = (pk_depth + 2.0 if abs(vx) > 0.5 else pkt_dx,
+                 pk_depth + 2.0 if abs(vy) > 0.5 else pkt_dy,
+                 pk_depth + 2.0 if abs(vz) > 0.5 else pkt_dz)
+    finger_milled = cut(finger, box(pkt_sizes[0], pkt_sizes[1], pkt_sizes[2], at=pkt_c, center_xy=True, center_z=True))
+
+    face_c = (ax + 0.5 * d_in * vx, ay + 0.5 * d_in * vy, az + 0.5 * d_in * vz)
+    pad_face = box(lx, ly, lz, at=face_c, center_xy=True, center_z=True)
+    tenon_c = (ax - 0.5 * pk_depth * vx, ay - 0.5 * pk_depth * vy, az - 0.5 * pk_depth * vz)
+    tenon_sizes = (pk_depth if abs(vx) > 0.5 else max(2.0, lx - 0.4),
+                   pk_depth if abs(vy) > 0.5 else max(2.0, ly - 0.4),
+                   pk_depth if abs(vz) > 0.5 else max(2.0, lz - 0.4))
+    tenon = box(tenon_sizes[0], tenon_sizes[1], tenon_sizes[2], at=tenon_c, center_xy=True, center_z=True)
+    return finger_milled, union(pad_face, tenon)
+
+
+def guide_rail_stage(body, rail_d=6.0, rail_span=80.0, rail_spacing_z=20.0, axis="y",
+                     ear_x=326.5, z_center=395.0, radial_clear=0.15):
+    """Bore captive `Ø(rail_d + 2*radial_clear)` thru-holes at `z_center +- rail_spacing_z/2` into `body` end-clamps and generate twin rails."""
+    vn = _axis_vec(axis).normalized()
+    vx, vy, vz = float(vn.X), float(vn.Y), float(vn.Z)
+    half_s = 0.5 * float(rail_span)
+    bore_d = float(rail_d) + 2.0 * float(radial_clear)
+    b = body
+    rails = []
+    for dz in (0.5 * float(rail_spacing_z), -0.5 * float(rail_spacing_z)):
+        cx = float(ear_x)
+        cz = float(z_center) + dz
+        start = (cx - half_s * vx, -half_s * vy, cz - half_s * vz)
+        bore_start = (cx - (half_s + 2.0) * vx, -(half_s + 2.0) * vy, cz - (half_s + 2.0) * vz)
+        b = cut(b, cyl(bore_d, float(rail_span) + 4.0, at=bore_start, axis=vn))
+        rails.append(cyl(float(rail_d), float(rail_span), at=start, axis=vn))
+    return b, rails[0], rails[1]

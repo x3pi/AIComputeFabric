@@ -240,7 +240,7 @@ def assemble(P):
 
 class RoutingAndWebRevisionTests(unittest.TestCase):
     def test_version_and_commands_and_routing(self):
-        self.assertEqual(__version__, "0.15.3")
+        self.assertEqual(__version__, "0.17.0")
         self.assertFalse(commands.is_revision_request("làm cái tấm dày hơn"))
         self.assertTrue(commands.is_revision_request("nâng cấp cột sang SHS 500 và tính lại"))
         self.assertTrue(commands.is_revision_request("cải thiện kết cấu cột khung thép"))

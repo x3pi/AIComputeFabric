@@ -8,7 +8,7 @@ import json, os, sys
 
 DEFAULTS = {"url": "http://127.0.0.1:18080/v1/chat/completions", "model": "", "key_file": None, "planner": "nothink", "worker": "qwen",
             "design_mode": "mech", "planner_model": "", "planner_effort": "", "followup_effort": "auto",
-            "worker_model": "", "worker_effort": "", "mech_budget_usd": 10.0, "mech_auto_run": True,
+            "worker_model": "", "worker_effort": "", "mech_budget_usd": 10.0, "mech_auto_run": True, "mech_agent_edit": True, "mech_edit_budget_usd": 5.0,
             "mech_auto_eng": False, "mech_web_search": False, "advisor_hours": 2, "ask_external": True,
             "relay": {"host": "", "workdir": "", "codex": "codex"}, "codex_bin": None, "data_dir": None, "advisors": [], "viewer": {"kind": "auto", "command": ""}, "workspace": "", "recent": [], "lessons_auto": True}
 PLANNERS = ("off", "nothink", "think", "codex", "codex-relay")
@@ -159,6 +159,14 @@ def validate_settings(s):
         return None, "invalid mech_budget_usd"
     out["mech_budget_usd"] = max(0.5, min(200.0, round(mb, 2)))
     out["mech_auto_run"] = bool(s.get("mech_auto_run", True))
+    out["mech_agent_edit"] = s.get("mech_agent_edit", True) is not False
+    try:
+        eb = float(s.get("mech_edit_budget_usd") if s.get("mech_edit_budget_usd") not in (None, "") else 5.0)
+    except (TypeError, ValueError):
+        return None, "invalid mech_edit_budget_usd"
+    if not eb == eb:
+        return None, "invalid mech_edit_budget_usd"
+    out["mech_edit_budget_usd"] = max(0.5, min(50.0, round(eb, 2)))
     out["mech_auto_eng"] = bool(s.get("mech_auto_eng", False))
     out["mech_web_search"] = bool(s.get("mech_web_search", False))
     out["ask_external"] = s.get("ask_external", True) is not False

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cadfabric"
-version = "0.15.3"
-description = "Backend-agnostic CAD agent: a local LLM writes CadQuery, the kernel measures every step, formulas from a planner verify the result"
+version = "0.17.0"
+description = "Multi-mode CAD agent: build123d + Blender Cycles AgX with parametric rebuilds, BOM/DXF/SVG/3MF export, and verified engineering checks"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["cadquery>=2.4", "pypdf>=4"]

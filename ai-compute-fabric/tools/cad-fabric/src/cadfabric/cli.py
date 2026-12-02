@@ -6,7 +6,7 @@
   cadfabric app             the desktop app: starts the web chat on a free local port and opens your browser (reuses a running one)
   cadfabric serve           web chat on http://127.0.0.1:8765 (prints a one-time access URL); --open also opens the browser"""
 import sys, argparse, json, os, time
-from . import __version__, advisors, config, dropbridge, userpath
+from . import __version__, advisors, config, dropbridge, navguard, userpath
 
 
 def cmd_init(a):
@@ -37,7 +37,7 @@ def cmd_configure(a):
             ent["effort"] = a.advisor_effort
         if getattr(a, "advisor_fallback_model", None) and a.advisor_cli == "claude":
             ent["fallback_model"] = a.advisor_fallback_model
-    kept = {k: cur[k] for k in ("design_mode", "planner_model", "planner_effort", "worker_model", "worker_effort", "followup_effort", "mech_budget_usd", "mech_auto_run", "advisor_hours") if k in cur}
+    kept = {k: cur[k] for k in ("design_mode", "planner_model", "planner_effort", "worker_model", "worker_effort", "followup_effort", "mech_budget_usd", "mech_auto_run", "mech_agent_edit", "mech_edit_budget_usd", "advisor_hours") if k in cur}
     clean, err = config.validate_settings({**kept, "advisors": [{k: v for k, v in x.items() if k != "key_file"} for x in advs], "url": a.url or cur["url"], "model": cur["model"] if a.model is None else a.model, "planner": a.planner or cur["planner"],
                                            "worker": getattr(a, "worker", None) or cur.get("worker") or "qwen",
                                            "relay": {"host": a.relay_host if a.relay_host is not None else cur["relay"].get("host", ""),
@@ -230,6 +230,7 @@ def _desktop_window(url, srv, title="CadFabric", report_drop=None):
             pass
         win = webview.create_window(title, url, width=1280, height=860, min_size=(900, 600))
         dropbridge.watch(win, srv.sess.drops.noted if srv is not None else report_drop or (lambda uris: None))
+        navguard.watch(win, url)                            # a link must never replace the app: there is no Back button here
         def pick():
             try:
                 r = win.create_file_dialog(webview.FOLDER_DIALOG)

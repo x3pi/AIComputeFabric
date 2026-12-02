@@ -71,6 +71,10 @@ BUILD123D_RULES = """Critical build123d 0.13 & cadlib rules (prefer `cadlib.*` h
 - BoundingBox attributes: prefer `b = cadlib.bbox_info(shape)` (`b.xmin, b.xmax, b.ymin, b.ymax, b.zmin, b.zmax, b.dx, b.dy, b.dz, b.center`) or `bb = shape.bounding_box()` with `bb.min.X`, `bb.max.X`, `bb.size.X`. NEVER use `bb.xmax`/`bb.xmin` on `build123d.BoundBox`!
 - Primitives: NO `pos=`, `r=`, `h=`, or `axis=` keywords on `bd.Cylinder`/`bd.Box`/`bd.Cone`. Use `cadlib.cyl(d, length, at=..., axis=...)`, `cadlib.tube(...)`, `cadlib.cone(...)`, `cadlib.box(...)`!
 - Revolves & curved/tapered sweeps: use `cadlib.revolve_profile`, `cadlib.revolve_shell`, `cadlib.sweep_profile`, `cadlib.sweep_tube`. If using wires directly: `wire @ t` is 3D position `Vector` (NOT `^`!), `wire % t` is tangent `Vector`, `bd.Line(p1, p2)` ALWAYS needs two endpoints, and `bd.fillet(edges, r)` vs `solid.fillet(r, edges)` differ in arg order (or use `cadlib.safe_fillet`).
+- Physical Joinery & Zero-Ghost-Gap Rule (CRITICAL):
+  * NEVER insert fake `0.5–3.0 mm` air gaps between rigidly mounted/bolted parts to dodge `no_shared_volume`: nominal `0.00 mm` flush face contact has `0.0 mm³` common volume and passes! Use `cadlib.Port` + `cadlib.connect_ports(..., offset=0.0)` or shared boundary coordinates so mating faces are flush (`dist <= 0.05 mm`).
+  * Linear guide rails (`captive_rod`) MUST terminate inside machined end-clamp ears (`cadlib.guide_rail_stage`), never float in front of a block. Sliding carriages (`cylindrical_slide`) MUST have `360°` thru-bores wrapping around their rails (`0.1–0.25 mm` radial clearance), never float beside them.
+  * Fastened parts MUST use `cadlib.bolted_joint_pair(...)` so bolts span both parts with seated heads. Friction pads (`GRIP_PAD`) MUST seat in milled pockets via `cadlib.keyed_pad_pair(...)`.
 """ + cadlib.CADLIB_DOC
 
 LEAD = """You are the lead mechanical engineer planning a build in %s
@@ -92,6 +96,7 @@ ASSEMBLY_SYSTEM = LEAD + """
 STEP 2 of 2 (keep the emitted code compact, under 24000 tokens). You are given your module from step 1. Reply with ONE ```python block that is appended to it (do not resend it) and defines
 `def assemble(P):` with P = {task name: solid}; it returns (parts, meta): parts = {final part label: solid} for EVERY part of the assembly including bought parts and screws, placed in the world frame;
 meta = the metadata the specification asks for (a JSON-serialisable dict; {} if none).
+ALWAYS populate `meta["GROUND"]` (e.g. `["BASE_PLATE"]` or `["BENCH_TOP"]`) and `meta["MATES"]` (`[{"a": ..., "b": ..., "kind": "rigid_flush"|"rigid_bolted"|"cylindrical_slide"|"revolute_bearing"|"captive_rod", ...}]`) so the OpenCASCADE B-Rep auditor verifies full physical connectivity, zero floating parts, and joint wrapping.
 Place repeated subassemblies (legs, joints, servos, horns, bearings, screws, and metadata entries) using loops over small coordinate/sign tables rather than unrolling every instance.
 Nobody can test assemble() before all tasks exist, so keep it correct and plain, and split it into small functions (per subsystem or joint) so that a later fix can replace one of them.
 You may redefine a helper or constant from step 1 if it turns out to be wrong."""
@@ -279,8 +284,15 @@ ns = runpy.run_path("model.py", run_name="candidate")
 a = ns["build"]()
 os.makedirs("deliver/stl", exist_ok=True)
 bd.export_step(a, "deliver/assembly.step")
+meta = ns.get("META") or {}
 with open("deliver/meta.json", "w") as f:
-    json.dump(ns.get("META") or {}, f, default=lambda v: list(v))
+    json.dump(meta, f, default=lambda v: list(v))
+try:
+    import exporters
+    bom = exporters.compute_bom(a, meta)
+    exporters.export_bom_files(bom, "deliver/bom.json", "deliver/bom.csv")
+except Exception as _bom_exc:
+    print("BOM note:", _bom_exc)
 for c in a.children:
     name = "".join(ch for ch in str(c.label) if ch.isalnum() or ch == "_")[:60]
     bd.export_stl(c, "deliver/stl/%s.stl" % name, tolerance=0.05, angular_tolerance=0.2)

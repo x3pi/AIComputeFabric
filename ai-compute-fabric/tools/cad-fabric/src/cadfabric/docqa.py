@@ -182,7 +182,7 @@ def route_research(text, mode="auto", attached=False, has_part=False, auto_eng=F
     Keeps `route()` 100% compatible while routing non-CAD domains (coding, SQL, reports, writing) and pre-design consultation to chat like Claude/Codex."""
     t = str(text or "").strip()
     md = str(mode or "auto").strip().lower()
-    m_cad = re.match(r"^/(?:cad|build|design|mech|scene|3d|autoeng|revise|upgrade)\b\s*", t, re.I)
+    m_cad = re.match(r"^/(?:cad|build|design|mech|scene|3d|autoeng|revise|upgrade|sua|sửa|edit)\b\s*", t, re.I)
     if m_cad:
         return "", t[m_cad.end():].strip() or t
     m_doc = re.match(r"^/docs?\b\s*", t, re.I)
@@ -251,7 +251,7 @@ def infer_design_mode(text, requested_mode="mech", has_workspace=False, planner=
     """Resolve 'mech' vs 'scene' (only 2 modes; '/mech' or '/scene' overrides per message)."""
     t = str(text or "").strip()
     rm = str(requested_mode or "mech").strip().lower()
-    if re.match(r"^/(?:mech|autoeng|revise|upgrade)\b", t, re.I):
+    if re.match(r"^/(?:mech|autoeng|revise|upgrade|sua|sửa|edit)\b", t, re.I):
         return "mech" if (has_workspace and planner != "off") else "scene"
     if re.match(r"^/(?:scene|3d)\b", t, re.I):
         return "scene"
@@ -524,7 +524,7 @@ def _pdf(path):
             notes.append("%d trang không có chữ (ảnh/bản vẽ) nên không đọc được" % empty)
         res = ("\n".join(out), "%d trang" % total, "; ".join(notes))
     if ck:
-        if len(_PDF_CACHE) >= 32:
+        if len(_PDF_CACHE) >= 64:                                  # a whole folder can be attached: it is read when listed, when sent and when used
             _PDF_CACHE.pop(next(iter(_PDF_CACHE)), None)
         _PDF_CACHE[ck] = res
     return res
@@ -935,6 +935,52 @@ def design_notes(parts, ask_model, on_progress=lambda *a: None, should_stop=lamb
             else:
                 noted[name] = noted.get(name, 0) + len(piece)
     return "\n\n".join(notes), noted, failed
+
+
+def folder_docs(root, rel, limit=ws_mod.MAX_ATTACH):
+    """The documents of one project folder (sub-folders too), to attach together. Only files that can really be read are returned, nearest first.
+    -> ({files: [rel], skipped: [(rel, why)], over: [rel], other: {ext: count}, truncated: bool}, error). Secrets, hidden entries and links are never listed."""
+    full, err = ws_mod.resolve(root, rel)
+    if err:
+        return None, err
+    if not os.path.isdir(full):
+        return None, "không phải thư mục: %s" % rel
+    base = os.path.realpath(root)
+    generated = os.path.isfile(os.path.join(base, "plan.py"))
+    found, other, seen, truncated = [], {}, 0, False
+    for d, dirs, files in os.walk(full):
+        dirs[:] = sorted(x for x in dirs if not (x.startswith(".") or x in ("node_modules", "__pycache__", "venv", ".venv") or ws_mod._denied([x])
+                                                 or os.path.islink(os.path.join(d, x)) or (generated and d == base and x in GENERATED_DIRS)))
+        for fn in sorted(files):
+            if fn.startswith((".", "~$")) or ws_mod._denied([fn]) or os.path.islink(os.path.join(d, fn)):
+                continue
+            seen += 1
+            if seen > MAX_WALK:
+                truncated = True
+                break
+            path = os.path.relpath(os.path.join(d, fn), base).replace("\\", "/")
+            ext = os.path.splitext(fn)[1].lower()
+            if ext not in _TEXT_INSPECT_EXT:
+                other[ext or "(không đuôi)"] = other.get(ext or "(không đuôi)", 0) + 1
+            elif len(path) < 300 and not ws_mod.resolve(root, path)[1]:
+                found.append(path)
+        if truncated:
+            break
+    found.sort(key=lambda p: (p.count("/"), p.lower()))
+    out, skipped, over = [], [], []
+    for path in found:
+        if len(out) >= limit:
+            over.append(path)
+            continue
+        if os.path.splitext(path)[1].lower() in (".pdf", ".docx"):
+            text, _info, why = extract(root, path)
+        else:
+            text, why = ws_mod.read_text(root, path, limit=8192)
+        if text is None:
+            skipped.append((path, why or "không đọc được"))
+        else:
+            out.append(path)
+    return {"files": out, "skipped": skipped, "over": over, "other": other, "truncated": truncated}, ""
 
 
 def auto_workspace_context(root, prompt, explicit_files=(), for_design=False, max_chars=48_000, extra_files=()):
