@@ -75,11 +75,35 @@ def plan(body: dict) -> tuple[list[tuple[D.Tool, str]], str | None]:
             q = None
         if q:
             chosen.append((t, q))
+    if not chosen and len(text) <= 80 and C.tool_on("weather"):  # a short follow-up to an earlier weather question
+        prev = _previous_user_text(msgs)
+        q = D.followup_weather(prev, text) if prev else None
+        if q:
+            chosen.append((next(t for t in ALL_TOOLS if t.name == "weather"), q))
     if any(t.name != "web" for t, _ in chosen):  # a more specific tool matched: web search would only add noise
         chosen = [(t, q) for t, q in chosen if t.name != "web"]
     if (chosen or D.match_datetime(text)) and C.tool_on("datetime"):
         chosen.insert(0, (ALL_TOOLS[0], "now"))
     return chosen, None
+
+
+def _previous_user_text(msgs: list) -> str:
+    """text of the user message before the last one, looking back at most 6 messages"""
+    for m in reversed(msgs[:-1][-6:]):
+        if isinstance(m, dict) and m.get("role") == "user":
+            return N.user_text(m).strip()
+    return ""
+
+
+def _miss_note(body: dict) -> str:
+    """for the log line of a request no tool was chosen for: shape only, never the user's words"""
+    try:
+        msgs = body.get("messages") if isinstance(body, dict) else None
+        last = msgs[-1] if isinstance(msgs, list) and msgs and isinstance(msgs[-1], dict) else {}
+        text = N.user_text(last) if last.get("role") == "user" else ""
+        return f" (last={last.get('role', '?')} len={len(text)} weatherish={int(D.weatherish(text))} tools={int(bool(body.get('tools') or body.get('functions')))})"
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def key_ok(auth: str) -> bool:
@@ -207,7 +231,7 @@ def process(raw: bytes, auth: str) -> tuple[bytes, dict | None, str | None]:
         body = json.loads(raw)
         chosen, stripped = plan(body)
         names = [t.name for t, _ in chosen]
-        print(f"tools decision: {','.join(names) or 'none'}{' (prefix stripped)' if stripped is not None and not names else ''}", file=sys.stderr, flush=True)
+        print(f"tools decision: {','.join(names) or 'none'}{' (prefix stripped)' if stripped is not None and not names else ''}{'' if names else _miss_note(body)}", file=sys.stderr, flush=True)
         if not chosen:
             if stripped is not None:
                 body["messages"][-1]["content"] = stripped

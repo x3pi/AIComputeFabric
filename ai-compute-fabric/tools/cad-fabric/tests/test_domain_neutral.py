@@ -187,6 +187,92 @@ class ExtensibleMatesBRepTests(unittest.TestCase):
             assembly_audit.unregister_mate_kind("custom_snap_check")
 
 
+class HistoryPerfTests(unittest.TestCase):
+    def test_load_history_skips_cadquery_backend_when_no_cells(self):
+        from unittest import mock
+        from cadfabric import history as history_mod, web
+
+        with tempfile.TemporaryDirectory() as dd:
+            cfg = dict(config.DEFAULTS)
+            cfg["workspace"] = dd
+            sid = history_mod.new_id()
+            rec = {
+                "id": sid,
+                "title": "Mech session",
+                "created": "2026-12-02T09:00:00",
+                "events": [{"kind": "user", "text": "test"}],
+                "messages": [],
+                "cells": [],
+                "measure": None,
+                "workspace": history_mod.norm(dd),
+            }
+            with mock.patch("cadfabric.web.config.data_dir", return_value=dd):
+                history_mod.save(dd, rec)
+                sess = web.Session(mock.MagicMock(), cfg, local=True)
+                self.assertFalse(sess.has_backend)
+                code, body = sess.load_history(sid)
+                self.assertEqual(code, 200)
+                self.assertTrue(body["ok"])
+                self.assertFalse(sess.has_backend)
+
+    def test_stepmesh_precompressed_gz_etag_and_304(self):
+        import gzip
+        import hashlib
+        import http.client
+        import threading
+        from unittest import mock
+        from cadfabric import web
+
+        with tempfile.TemporaryDirectory() as dd:
+            ws = os.path.join(dd, "ws")
+            out_dir = os.path.join(ws, "out")
+            os.makedirs(out_dir, exist_ok=True)
+            step_path = os.path.join(out_dir, "assembly.step")
+            with open(step_path, "w", encoding="utf-8") as f:
+                f.write("ISO-10303-21;\nEND-ISO-10303-21;\n")
+
+            st = os.stat(step_path)
+            key_h = hashlib.sha256(("%s:%s:%s" % (os.path.realpath(step_path), st.st_mtime_ns, st.st_size)).encode()).hexdigest()[:16]
+            exp_dir = os.path.join(dd, "exports")
+            os.makedirs(exp_dir, exist_ok=True)
+            sample_json = json.dumps({"size": [10, 10, 10], "faces": [], "parts": [{"id": "P1", "color": "#aaa", "size": [10, 10, 10]}]}).encode()
+            with open(os.path.join(exp_dir, f"stepmesh-{key_h}.json"), "wb") as f:
+                f.write(sample_json)
+
+            cfg = dict(config.DEFAULTS, workspace=ws)
+            with mock.patch("cadfabric.web.config.data_dir", return_value=dd):
+                srv = web.serve(mock.MagicMock(), cfg, "127.0.0.1", 0, token="tok-test", quiet=True)
+                srv.hosts.add("127.0.0.1:%d" % srv.port)
+                port = srv.port
+                th = threading.Thread(target=srv.serve_forever, daemon=True)
+                th.start()
+                try:
+                    ck = "%s=tok-test" % web.cookie_name(port)
+                    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    c.request("GET", "/api/stepmesh?path=out/assembly.step", headers={"Accept-Encoding": "gzip", "Cookie": ck})
+                    r1 = c.getresponse()
+                    raw1 = r1.read()
+                    c.close()
+                    self.assertEqual(r1.status, 200)
+                    self.assertEqual(r1.getheader("Content-Encoding"), "gzip")
+                    etag = r1.getheader("ETag")
+                    self.assertEqual(etag, f'"sm-{key_h}"')
+                    self.assertIn("max-age=300", r1.getheader("Cache-Control") or "")
+                    self.assertEqual(gzip.decompress(raw1), sample_json)
+                    self.assertTrue(os.path.isfile(os.path.join(exp_dir, f"stepmesh-{key_h}.json.gz")))
+
+                    c2 = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    c2.request("GET", "/api/stepmesh?path=out/assembly.step", headers={"Accept-Encoding": "gzip", "If-None-Match": etag, "Cookie": ck})
+                    r2 = c2.getresponse()
+                    r2.read()
+                    c2.close()
+                    self.assertEqual(r2.status, 304)
+                    self.assertEqual(r2.getheader("ETag"), etag)
+                finally:
+                    srv.shutdown()
+                    srv.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()
 

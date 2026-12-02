@@ -1746,12 +1746,14 @@ class Session:
                 return 409, {"error": "busy: wait for the current job"}
             self.busy = True
         try:
-            self.backend.reset()
+            cells = [c for c in (rec.get("cells") or []) if isinstance(c, str)]
+            if self.has_backend or cells:
+                self.backend.reset()
             bad = 0
-            for code in rec.get("cells") or []:
-                if isinstance(code, str) and not self.backend.execute(code).ok:
+            for code in cells:
+                if not self.backend.execute(code).ok:
                     bad += 1
-            m = self.backend.measure() if rec.get("cells") else None
+            m = self.backend.measure() if cells else None
             with self.lock:
                 self.events = list(rec["events"])
                 self.history = rec.get("messages") if isinstance(rec.get("messages"), (list, dict)) else None
@@ -2416,8 +2418,11 @@ def make_handler(sess, token, hosts, data_dir):
         def _send(self, code, body, ctype="application/json", extra=()):
             b = body if isinstance(body, bytes) else (body if isinstance(body, str) else json.dumps(body)).encode()
             b, gz = self._maybe_gzip(b, ctype, extra)
+            has_cc = any(k.lower() == "cache-control" for k, _ in extra)
             self.send_response(code)
-            self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(b))); self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(b)))
+            if not has_cc:
+                self.send_header("Cache-Control", "no-store")
             if gz:
                 self.send_header("Content-Encoding", "gzip"); self.send_header("Vary", "Accept-Encoding")
             self.send_header("X-Content-Type-Options", "nosniff"); self.send_header("Referrer-Policy", "no-referrer")
@@ -2628,7 +2633,15 @@ def make_handler(sess, token, hosts, data_dir):
                 os.makedirs(exp_dir, exist_ok=True)
                 st = os.stat(full)
                 key_h = hashlib.sha256(("%s:%s:%s" % (os.path.realpath(full), st.st_mtime_ns, st.st_size)).encode()).hexdigest()[:16]
+                etag = '"sm-%s"' % key_h
+                cc_hdr = "private, max-age=300, must-revalidate"
+                if (self.headers.get("If-None-Match") or "").strip() == etag:
+                    self.send_response(304)
+                    self.send_header("ETag", etag); self.send_header("Cache-Control", cc_hdr); self.send_header("Vary", "Accept-Encoding")
+                    self.send_header("Connection", "close"); self.close_connection = True
+                    return self.end_headers()
                 out_json = os.path.join(exp_dir, "stepmesh-%s.json" % key_h)
+                out_gz = out_json + ".gz"
                 if not os.path.isfile(out_json) or os.path.getsize(out_json) == 0:
                     try:
                         r = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "stepmesh.py"), full], capture_output=True, timeout=300,
@@ -2638,12 +2651,28 @@ def make_handler(sess, token, hosts, data_dir):
                     if r.returncode != 0 or not r.stdout.startswith(b"{"):
                         why = "mô hình có quá nhiều mặt để xem 3D" if b"too many triangles" in r.stderr else "this STEP file could not be converted for 3D"
                         return self._send(422, {"error": why})
-                    tmp_j = "%s.%d.tmp" % (out_json, threading.get_ident())
+                    tid = threading.get_ident()
+                    tmp_j = "%s.%d.tmp" % (out_json, tid)
                     with open(tmp_j, "wb") as f:
                         f.write(r.stdout)
                     os.replace(tmp_j, out_json)
-                with open(out_json, "rb") as f:
-                    self._send(200, f.read())
+                    tmp_gz = "%s.%d.tmp" % (out_gz, tid)
+                    with open(tmp_gz, "wb") as f:
+                        f.write(gzip.compress(r.stdout, compresslevel=1))
+                    os.replace(tmp_gz, out_gz)
+                elif (not os.path.isfile(out_gz) or os.path.getsize(out_gz) == 0) and "gzip" in (self.headers.get("Accept-Encoding") or "").lower():
+                    with open(out_json, "rb") as f:
+                        raw_b = f.read()
+                    tmp_gz = "%s.%d.tmp" % (out_gz, threading.get_ident())
+                    with open(tmp_gz, "wb") as f:
+                        f.write(gzip.compress(raw_b, compresslevel=1))
+                    os.replace(tmp_gz, out_gz)
+                if "gzip" in (self.headers.get("Accept-Encoding") or "").lower() and os.path.isfile(out_gz):
+                    with open(out_gz, "rb") as f:
+                        self._send(200, f.read(), "application/json", [("Content-Encoding", "gzip"), ("Vary", "Accept-Encoding"), ("ETag", etag), ("Cache-Control", cc_hdr)])
+                else:
+                    with open(out_json, "rb") as f:
+                        self._send(200, f.read(), "application/json", [("ETag", etag), ("Cache-Control", cc_hdr)])
             elif u.path == "/api/download":
                 if not sess.local:
                     return self._send(403, {"error": "the working folder is only available when the chat is bound to this computer"})
@@ -2737,6 +2766,16 @@ def make_handler(sess, token, hosts, data_dir):
                     _wd, blend = sess.scene_paths()
                     base_fn = (os.path.splitext(os.path.basename(blend or "scene"))[0] + ".glb").replace('"', "")
                     hdrs = [("Content-Disposition", 'attachment; filename="%s"' % base_fn)]
+                else:
+                    st_g = os.stat(glb)
+                    etag_g = '"glb-%x-%x"' % (st_g.st_mtime_ns, st_g.st_size)
+                    cc_g = "private, max-age=300, must-revalidate"
+                    if (self.headers.get("If-None-Match") or "").strip() == etag_g:
+                        self.send_response(304)
+                        self.send_header("ETag", etag_g); self.send_header("Cache-Control", cc_g)
+                        self.send_header("Connection", "close"); self.close_connection = True
+                        return self.end_headers()
+                    hdrs = [("ETag", etag_g), ("Cache-Control", cc_g)]
                 with open(glb, "rb") as f:
                     self._send(200, f.read(), "model/gltf-binary", hdrs)
             elif u.path == "/api/scene_meta":

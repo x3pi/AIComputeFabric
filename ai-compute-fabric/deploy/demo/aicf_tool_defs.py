@@ -90,11 +90,14 @@ def run_datetime(_q) -> list[Result]:
 
 
 # ---------------------------------------------------------------- weather (Open-Meteo)
-WEATHER_RX = re.compile(r"\b(thời\s*tiết|dự\s*báo(\s*thời\s*tiết)?|nhiệt\s*độ\s*(ở|tại|hôm|ngày|hiện|bây)|trời\s*(có\s*)?(mưa|nắng|lạnh|nóng|rét)|(có|sẽ)\s*mưa\s*(không|hôm|ngày)|weather|forecast)\b", re.I)
+WEATHER_RX = re.compile(r"\b(thời\s*tiết|dự\s*báo(\s*thời\s*tiết)?|nhiệt\s*độ\s*(?:(?:ở|tại)\s+(?!\d)|hôm|ngày|hiện|bây)|trời\s*(có\s*)?(mưa|nắng|lạnh|nóng|rét)|(có|sẽ)\s*mưa\s*(không|hôm|ngày)|weather|forecast)\b", re.I)
 WCODE = {0: "trời quang", 1: "gần như quang", 2: "ít mây", 3: "nhiều mây", 45: "sương mù", 48: "sương mù đóng băng", 51: "mưa phùn nhẹ", 53: "mưa phùn", 55: "mưa phùn dày",
          56: "mưa phùn lạnh", 57: "mưa phùn lạnh dày", 61: "mưa nhỏ", 63: "mưa vừa", 65: "mưa to", 66: "mưa lạnh", 67: "mưa lạnh to", 71: "tuyết nhẹ", 73: "tuyết", 75: "tuyết dày",
          77: "hạt tuyết", 80: "mưa rào nhẹ", 81: "mưa rào", 82: "mưa rào rất to", 85: "mưa tuyết nhẹ", 86: "mưa tuyết to", 95: "dông", 96: "dông kèm mưa đá nhẹ", 99: "dông kèm mưa đá to"}
-STOP_RX = re.compile(r"\b(thời\s*tiết|dự\s*báo|nhiệt\s*độ|trời|có|sẽ|mưa|nắng|lạnh|nóng|không|hôm\s*nay|hôm\s*qua|ngày\s*mai|ngày\s*kia|tuần\s*này|tuần\s*sau|cuối\s*tuần|bây\s*giờ|hiện\s*tại|như\s*thế\s*nào|thế\s*nào|ra\s*sao|thì|là|bao\s*nhiêu|mấy\s*độ|độ|ở|tại|của|cho|tôi|mình|hỏi|xem|\d+\s*ngày|trả\s*lời|ngắn\s*gọn|ngắn|chi\s*tiết|weather|forecast|in|at|the|today|tomorrow|what|is|how)\b", re.I)
+STOP_RX = re.compile(r"\b(thời\s*tiết|dự\s*báo|nhiệt\s*độ|trời|có|sẽ|mưa|nắng|lạnh|nóng|không|hôm\s*nay|hôm\s*qua|ngày\s*mai|ngày\s*kia|tuần\s*này|tuần\s*sau|cuối\s*tuần|bây\s*giờ|hiện\s*tại|như\s*thế\s*nào|thế\s*nào|ra\s*sao|thì|là|bao\s*nhiêu|mấy\s*độ|độ|ở|tại|của|cho|tôi|mình|hỏi|xem|\d+\s*ngày|trả\s*lời|ngắn\s*gọn|ngắn|chi\s*tiết|weather|forecast|in|at|the|today|tomorrow|what|is|how"
+                     r"|ko|hông|chứ|chăng|rồi|hả|đấy|rét|oi|nồm|đang|đẹp|ngoài|nay|sắp|sáng|chiều|tối|đêm|nữa|độ\s*ẩm|(?:tốc\s*độ|sức)\s*gió|gió\s*(?:mạnh|to|cấp\s*\d*)|bão(?:\s*số\s*\d*)?|áp\s*thấp"
+                     r"|cần(?=\s+(?:mang|đem|cầm)\b)|(?:mang|đem|cầm)\s*(?:theo\s*)?(?:ô|dù|áo\s*mưa))\b", re.I)
+MAI_RX = re.compile(r"(?<!\w)mai(?=\s+(?:trời|có|sẽ|thời|nóng|lạnh|rét|mưa|nắng|oi|thế|ra|bao|mấy|là|dự)\b)", re.I)  # "mai" alone is also a surname ("Mai Châu")
 
 
 PLACE_ALIASES = {"sài gòn": "Ho Chi Minh City", "sai gon": "Ho Chi Minh City", "tp.hcm": "Ho Chi Minh City", "tphcm": "Ho Chi Minh City", "tp hcm": "Ho Chi Minh City", "hcm": "Ho Chi Minh City",
@@ -111,12 +114,85 @@ def extract_place(text: str) -> str:
     return cand if 0 < len(cand) <= 60 else ""
 
 
+# Everyday phrasings that never say "thời tiết" ("Hà Nội nóng không", "hôm nay bao nhiêu độ", "trời thế nào"). A bare "nhiệt độ"/"độ ẩm" also needs a hint
+# (time word, "ở/tại", or a capitalised place), and anything about hardware, food or unit conversion is excluded.
+NOT_WEATHER_RX = re.compile(r"(cpu|gpu|vram|\bram\b|card|chip|laptop|máy|\bpin\b|\blò\b|nước\s*(sôi|nóng)|canh|cơm|súp|cà\s*phê|\btrà\b|phở|bún|nồi|bếp|đồ\s*ăn|tin\s*nóng|vật\s*lý|phương\s*trình"
+                            r"|\bphòng\b|xoay|nghiêng|\bquay\b|vát|bán\s*kính|\bmm\b|\bcm\b|blender|\bcad\b|solidworks|\b3d\b|bản\s*vẽ|python|\bhàm\b|\bcode\b|lập\s*trình|thuật\s*toán|script|excel|trung\s*bình|\bviết\b|sôi|nóng\s*chảy|đông\s*đặc|ủ\b|kelvin|fahrenheit|°\s*[fk]\b|độ\s*[fk]\b|\bgóc\b|tam\s*giác|\bvuông\b)", re.I)
+BARE_RX = re.compile(r"nhiệt\s*độ|độ\s*ẩm", re.I)
+LOOSE_RX = re.compile(r"(?:(?:bao\s*nhiêu|mấy)\s*độ"
+                      r"|trời\s+(?:(?:hôm\s*nay|ngày\s*mai|bây\s*giờ|đang|ngoài|bên\s*ngoài|ở\s+\S+(?:\s+\S+)?)\s+)?(?:thế\s*nào|ra\s*sao|như\s*thế\s*nào|đẹp|mưa|nắng|nóng|lạnh|rét|oi|nồm)"
+                      r"|(?:nóng|lạnh|rét|oi|nồm|mưa|nắng)\s*(?:không|ko|hông|chứ|chăng)\b"
+                      r"|(?:có|sắp|đang|sẽ)\s*(?:mưa|nắng|bão|áp\s*thấp)\b"
+                      r"|(?:mang|đem|cầm)\s*(?:theo\s*)?(?:ô|dù|áo\s*mưa)"
+                      r"|(?:tốc\s*độ|sức)\s*gió|gió\s*(?:mạnh|to|cấp)|bão\s*(?:số|sắp|đang|có))", re.I)
+HINT_RX = re.compile(r"\b(hôm\s*nay|ngày\s*mai|bây\s*giờ|hiện\s*(tại|nay)|(sáng|chiều|tối|đêm)\s*(nay|mai)|tuần\s*(này|sau)|today|tomorrow)\b", re.I)  # no "ở/tại": "chịu nhiệt độ ở 200 độ" is engineering
+WEATHERISH_RX = re.compile(r"thời\s*tiết|nhiệt\s*độ|mưa|nắng|nóng|lạnh|rét|độ\s*ẩm|bão|gió|trời|áp\s*thấp|weather|rain|temperature|forecast|\bô\b|\bdù\b", re.I)
+
+
+def looks_like_weather(text: str) -> bool:
+    if WEATHER_RX.search(text):
+        return True
+    if len(text) > 160 or NOT_WEATHER_RX.search(text):
+        return False
+    if LOOSE_RX.search(text):
+        return True
+    if BARE_RX.search(text):
+        return bool(HINT_RX.search(text)) or (len(text) <= 40 and any(w[:1].isupper() for w in text.split()[1:]))
+    return False
+
+
+def weatherish(text: str) -> bool:
+    """Only for the log of requests the router did not act on: does the message contain a weather word? (never the message itself)"""
+    return bool(WEATHERISH_RX.search(text))
+
+
+def _is_tomorrow(low: str) -> bool:
+    return bool(re.search(r"ngày\s*mai|tomorrow|(?:sáng|chiều|tối|đêm)\s*mai", low) or MAI_RX.search(low))
+
+
 def match_weather(text: str):
-    if not WEATHER_RX.search(text):
+    if not looks_like_weather(text):
         return None
     low = text.lower()
     days = 7 if re.search(r"tuần|7\s*ngày|cuối\s*tuần|5\s*ngày|week", low) else 3
-    return json.dumps({"place": extract_place(text) or "Hà Nội", "default": not extract_place(text), "tomorrow": bool(re.search(r"ngày\s*mai|tomorrow", low)), "days": days})
+    place = extract_place(MAI_RX.sub(" ", text))
+    return json.dumps({"place": place or "Hà Nội", "default": not place, "tomorrow": _is_tomorrow(low), "days": days})
+
+
+# "còn Đà Nẵng thì sao?" / "ngày mai thì sao?" right after a weather question: the follow-up keeps the earlier question's place, day and range unless it changes them.
+FOLLOW_RX = re.compile(r"^\s*(?:(?:vậy|thế)\s*)?(?:thế\s*)?còn\s+(?P<rest>[^?!.,]{1,50}?)(?:\s+(?:thì\s*sao|thế\s*nào|ra\s*sao|sao|nhỉ|nhé|nữa))?\s*[?!.]*\s*$"
+                       r"|^\s*(?P<rest2>[^?!.,]{1,40}?)\s+(?:thì\s*sao|thì\s*thế\s*nào|thì\s*ra\s*sao)\s*[?!.]*\s*$", re.I)
+TIME_ONLY_RX = re.compile(r"(?:ngày\s*mai|mai|hôm\s*nay|ngày\s*kia|cuối\s*tuần|tuần\s*(?:này|sau)|\d+\s*ngày(?:\s*tới)?)", re.I)
+NOT_A_PLACE_RX = re.compile(r"\b(cái|này|đó|kia|việc|nó|gì|ai|sao|không|vậy|thế)\b", re.I)
+
+
+def followup_weather(prev_text: str, text: str) -> str | None:
+    """-> the same JSON match_weather gives, or None when `text` is not a short follow-up to the weather question `prev_text`."""
+    try:
+        prev = json.loads(match_weather(prev_text) or "null")
+        m = FOLLOW_RX.match(text)
+        if not prev or not m or len(text) > 80:
+            return None
+        rest = (m.group("rest") or m.group("rest2") or "").strip()
+        low = rest.lower()
+        if not rest:
+            return None
+        out = dict(prev)
+        if TIME_ONLY_RX.fullmatch(low):
+            out["tomorrow"] = bool(re.search(r"mai|kia", low)) and "hôm nay" not in low
+            out["days"] = 7 if re.search(r"tuần|\d+\s*ngày", low) else 3
+            return json.dumps(out)
+        if len(rest.split()) > 5 or NOT_A_PLACE_RX.search(rest):
+            return None
+        place = extract_place(MAI_RX.sub(" ", rest))
+        if not place:
+            return None
+        out.update(place=place, default=False)
+        if _is_tomorrow(low):
+            out["tomorrow"] = True
+        return json.dumps(out)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _geocode(place: str, vn_only: bool) -> dict | None:

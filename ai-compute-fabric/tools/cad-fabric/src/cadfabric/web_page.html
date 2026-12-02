@@ -559,7 +559,7 @@ function render1(ev){if(ev.kind==="phase"){phase={what:ev.what,step:ev.step,tota
   const go=el("button","btn small"+(ev.auto?"":" primary"),ev.auto?"▶ Chạy tiếp (nếu đã dừng)":"✓ Duyệt kế hoạch & Cho Qwen dựng");go.type="button";go.onclick=()=>mechAct("approve_run",go);row.appendChild(go);
   const pm=el("button","btn small","📄 Xem plan.md");pm.type="button";pm.onclick=()=>sfView(pf+"plan.md","text");row.appendChild(pm);
   b.appendChild(row);d.appendChild(b);put(d)}
- else if(ev.kind==="mech_result"){const pf=ev.prefix||"",stepRel=pf+"out/assembly.step",mp4Rel=pf+"out/animation.mp4";loadProjectModels(false);for(const t of tabs)if(t.rel&&t.rel.startsWith(pf+"out/")){delete t.mesh;delete t.glb;delete t.stl}
+ else if(ev.kind==="mech_result"){const pf=ev.prefix||"",stepRel=pf+"out/assembly.step",mp4Rel=pf+"out/animation.mp4";invalidateStepMeshCache(pf+"out/");loadProjectModels(false);for(const t of tabs)if(t.rel&&t.rel.startsWith(pf+"out/")){delete t.mesh;delete t.glb;delete t.stl}
   if(ev.has_step){deferred3dModel=null;sidebarFile3d={rel:stepRel,kind:"step",pmeta:{},selected:sidebarFile3d?sidebarFile3d.selected:null,cam:sidebarFile3d?sidebarFile3d.cam:null};if(curTab==="chat"&&!lastVol)mountSidebarFile3d(false)}
   const left=(ev.unchecked||[]).length,byAi=(ev.ai_checked||[]).length,adv=ev.advisory,partial=!!ev.basic_only||left>0||byAi>0||!!(adv&&(adv.error||adv.passed<adv.total));
   const d=el("details","card");d.open=true;const s=el("summary"),ok=!ev.stopped&&(!ev.total||ev.passed===ev.total)&&!partial;
@@ -616,7 +616,11 @@ function hero(show){const h=$("hero");if(show&&!h){const dm=($("s_mode")&&$("s_m
   };
   const c=el("div","chips");(chips[dm]).forEach(t=>{const k=el("div","chip",t);k.onclick=()=>{$("text").value=t;$("text").focus();grow()};c.appendChild(k)});x.appendChild(c);col().prepend(x)}
  else if(!show&&h)h.remove()}
-let curView="3d",lastScene=false,lastUsageKey="",lastMech=null,sidebarFile3d=null,sidebarFocusNext=false,preview3d=null,lastTargetPart=null,APP_VER="",sceneMeta={parts:[],map:{},joints:[]},PROJ_MODELS=[],editTargetRel="",activeModelRel="",sidebarMounting=false;
+let curView="3d",lastScene=false,lastSceneMtime=0,lastUsageKey="",lastMech=null,sidebarFile3d=null,sidebarFocusNext=false,preview3d=null,lastTargetPart=null,APP_VER="",sceneMeta={parts:[],map:{},joints:[]},PROJ_MODELS=[],editTargetRel="",activeModelRel="",sidebarMounting=false;
+const STEP_MESH_CACHE=new Map();
+function getCachedStepMesh(rel){return STEP_MESH_CACHE.get((WS||"")+"|"+rel)||null}
+function putCachedStepMesh(rel,mesh){if(!rel||!mesh)return;const k=(WS||"")+"|"+rel;STEP_MESH_CACHE.delete(k);STEP_MESH_CACHE.set(k,mesh);while(STEP_MESH_CACHE.size>4){const fk=STEP_MESH_CACHE.keys().next().value;STEP_MESH_CACHE.delete(fk)}}
+function invalidateStepMeshCache(relPrefix){if(!relPrefix){STEP_MESH_CACHE.clear();return}for(const k of [...STEP_MESH_CACHE.keys()]){const p=k.slice(k.indexOf("|")+1);if(p.startsWith(relPrefix))STEP_MESH_CACHE.delete(k)}}
 function ensureMpickOption(id,label){
  const bar=$("mbar"),sel=$("mpick");if(!sel||!id)return;
  if(![...sel.options].some(o=>o.value===id)){const o=document.createElement("option");o.value=id;o.textContent=label||id;sel.insertBefore(o,sel.firstChild)}
@@ -796,7 +800,8 @@ async function mountSidebarFile3d(focusSel){
   if(curTab!=="chat"||lastVol||sidebarFile3d!==sf)return;
   let h=null;
   if(sf.kind==="step"){
-   if(!sf.mesh){const r=await api("/api/stepmesh?path="+encodeURIComponent(sf.rel));if(!r.ok)throw new Error(r.d.error||"stepmesh error");sf.mesh=r.d}
+   if(!sf.mesh)sf.mesh=getCachedStepMesh(sf.rel);
+   if(!sf.mesh){const r=await api("/api/stepmesh?path="+encodeURIComponent(sf.rel));if(!r.ok)throw new Error(r.d.error||"stepmesh error");sf.mesh=r.d;putCachedStepMesh(sf.rel,sf.mesh)}
    if(curTab!=="chat"||lastVol||sidebarFile3d!==sf)return;
    const labels={},colors={};sf.pmeta={};
    for(const p of (sf.mesh.parts||[])){const dm=p.size;sf.pmeta[p.id]={color:p.color,size_mm:dm};if(p.color)colors[p.id]=p.color;labels[p.id]=p.id+(dm&&dm.length===3?" ("+dm.map(x=>Math.round(x)).join("×")+" mm)":"")}
@@ -902,7 +907,7 @@ if($("mparams_apply"))$("mparams_apply").onclick=async()=>{
  const r=await api("/api/mech/params",{values:vals,rebuild:true});
  $("mparams_apply").disabled=false;$("mparams_apply").textContent="Dựng lại";
  if(!r.ok){toast("✗ "+(r.d.error||r.status));return}
- toast("✓ Đã dựng lại theo tham số mới (0 USD)");_lastMechCadKey="";loadProjectModels(false);
+ toast("✓ Đã dựng lại theo tham số mới (0 USD)");invalidateStepMeshCache("");_lastMechCadKey="";loadProjectModels(false);
 };
 async function runMechExport(fmt){
  toast("⏳ Đang xuất "+fmt.toUpperCase()+"…");
@@ -1026,7 +1031,7 @@ async function showScene3D(){curView="3d";const _ly=document.querySelector(".lay
  const focusTarget=lastTargetPart;
  const prevSel=focusTarget||(preview3d?preview3d.selected:null);
  disposePreview3d();const box=$("preview");box.textContent="Đang tải mô hình 3D…";
- try{const [r,rm]=await Promise.all([fetch("/api/scene.glb?_="+Date.now()),api("/api/scene_meta?_="+Date.now())]);if(!r.ok)throw new Error("no glb");
+ try{const vq=encodeURIComponent(lastSceneMtime||0);const [r,rm]=await Promise.all([fetch("/api/scene.glb?v="+vq),api("/api/scene_meta?v="+vq)]);if(!r.ok)throw new Error("no glb");
   const buf=await r.arrayBuffer();if(curView!=="3d")return;
   const m=await loadViewer3d();if(curView!=="3d")return;
   sceneMeta={parts:(rm.ok&&rm.d.parts)||[],map:{},joints:(rm.ok&&rm.d.joints)||[]};
@@ -1104,6 +1109,7 @@ async function poll1(){const mine=since;const {ok,d}=await api("/api/state?since
  d.events.forEach(render);since=d.next;if(d.busy!==busy)setBusy(d.busy);if(!col().children.length||(col().children.length===1&&workEl))hero(true);
  $("hint").textContent=(d.design_mode==="mech"&&d.mech&&d.mech.has_step)?"Cơ khí: nhập yêu cầu chỉnh sửa để cập nhật trực tiếp file 3D, @tên_chi_tiết để sửa riêng 1 chi tiết, hoặc /new để tạo thiết kế mới.":(d.design_mode==="mech"&&d.mech&&d.mech.has_plan)?"Cơ khí: gõ @tên_chi_tiết + yêu cầu để Qwen sửa 1 chi tiết, hoặc gửi yêu cầu thiết kế mới.":(d.follow_up?"Tin nhắn tiếp theo sẽ chỉnh sửa chi tiết này (phần chỉnh sửa không có kế hoạch kiểm tra riêng).":"Enter để gửi · Shift+Enter xuống dòng · Ctrl+V dán ảnh chụp màn hình · /new chi tiết mới · /open mở trong CAD · /stop dừng");
  const key=d.measure?d.measure.volume+"|"+d.measure.faces+"|"+(d.scene_mtime||0):null;const svKey=d.usage&&d.usage.savings?d.usage.savings.saved_tok_pct+"|"+d.usage.director.calls:"";
+ lastSceneMtime=d.scene_mtime||0;
  if(key!==lastVol||!!d.is_scene!==lastScene||svKey!==lastUsageKey){if(key&&key!==lastVol){const _ly=document.querySelector(".layout");if(_ly)_ly.classList.remove("noside")}lastVol=key;lastScene=!!d.is_scene;lastUsageKey=svKey;showPart(d.measure,!!d.is_scene,d.usage)}
 }
 let forceDocs="";let autoSend=false;let lastAsk="",autoN=0,userStopped=false,live=false;const CONT_TEXT="Tiếp tục: hoàn thành các tính năng còn thiếu. Đừng lặp lại cách đã thất bại, thử cách khác.";
@@ -1536,14 +1542,16 @@ async function openHistory(){const {d}=await api("/api/history"+(hall?"?all=1":"
   t.appendChild(el("div","mute small",x.updated+" · "+x.steps+" bước"+(x.volume!=null?" · "+Math.round(x.volume*1000)/1000+" mm³":"")+(x.id===d.current?" · đang mở":"")+(hall?" · 📁 "+(x.workspace?x.workspace.split(/[\\\/]/).filter(Boolean).pop():"không dự án"):"")));r.appendChild(t);
   const o=el("button","btn small primary",other&&x.workspace?"Mở (cửa sổ dự án)":"Mở");o.type="button";o.onclick=async()=>{if(busy)return;const q=await api("/api/history/load",{id:x.id});if(!q.ok){alert(q.d.error||"Không mở được");return}
    if(q.d.opened_window){$("hdlg").close();toast("Đã mở trong cửa sổ của dự án "+q.d.opened_window.split(/[\\\/]/).filter(Boolean).pop());return}
-   $("hdlg").close();col().replaceChildren();since=0;lastVol=null;lastScene=false;lastUsageKey="";editTargetRel="";activeModelRel="";drawAtt();curView="3d";disposePreview3d();poll();if(q.d.replay_failed)alert("Có "+q.d.replay_failed+" bước không dựng lại được; chi tiết có thể khác bản đã lưu.")};
+   $("hdlg").close();col().replaceChildren();since=0;lastScene=false;lastUsageKey="";editTargetRel="";drawAtt();curView="3d";
+   if(q.d.has_part||lastVol){lastVol=null;activeModelRel="";sidebarFile3d=null;disposePreview3d()}
+   poll();if(q.d.replay_failed)alert("Có "+q.d.replay_failed+" bước không dựng lại được; chi tiết có thể khác bản đã lưu.")};
   const dl=el("button","btn small","Xoá");dl.type="button";dl.onclick=async()=>{if(!confirm("Xoá mục này khỏi lịch sử?"))return;await api("/api/history/delete",{id:x.id});openHistory()};
   r.appendChild(o);r.appendChild(dl);L.appendChild(r)}
  if(!$("hdlg").open)$("hdlg").showModal()}
 
 const MAXATT=40;      // files of one message (the server checks the same number)
 let WS="",att=[],ups=[],imgs=[],RECENT=[],fdir="",bmode=null;
-function setWs(w){if(w!==WS){sidebarFile3d=null;deferred3dModel=null;editTargetRel="";activeModelRel=""}WS=w;document.title="CadFabric"+(w?" — "+(w.split(/[\\\/]/).filter(Boolean).pop()||w):"");if(typeof sfRefresh==="function")sfRefresh();$("projbtn").textContent=w?"📁 "+(w.split(/[\\\/]/).filter(Boolean).pop()||w):"📁 Chọn dự án";$("projbtn").title=w||"Dự án = thư mục làm việc";$("attbtn").hidden=!w||!local;if(!w){att=[];editTargetRel="";drawAtt()}}
+function setWs(w){if(w!==WS){invalidateStepMeshCache("");sidebarFile3d=null;deferred3dModel=null;editTargetRel="";activeModelRel=""}WS=w;document.title="CadFabric"+(w?" — "+(w.split(/[\\\/]/).filter(Boolean).pop()||w):"");if(typeof sfRefresh==="function")sfRefresh();$("projbtn").textContent=w?"📁 "+(w.split(/[\\\/]/).filter(Boolean).pop()||w):"📁 Chọn dự án";$("projbtn").title=w||"Dự án = thư mục làm việc";$("attbtn").hidden=!w||!local;if(!w){att=[];editTargetRel="";drawAtt()}}
 function drawAtt(){const a=$("attached");a.replaceChildren();a.hidden=!editTargetRel&&!att.length&&!ups.length&&!imgs.length&&!reading.length;
  for(const j of reading){const c=el("span","fchip","⏳ đang đọc "+j.name+"  ✕");c.title="Bỏ tệp này";c.onclick=()=>{reading=reading.filter(x=>x!==j);drawAtt()};a.appendChild(c)}
  if(editTargetRel){const tc=el("span","fchip","🎯 Đang sửa tệp: "+editTargetRel+"  ✕");tc.title="Mỗi lần chỉ sửa chi tiết trong 1 tệp — chọn tệp khác sẽ làm mới ô chat. Bấm để bỏ khoá tệp này.";tc.onclick=()=>{editTargetRel="";$("text").value=$("text").value.replace(/(?:^|\s)@[A-Za-z_][A-Za-z0-9_]*\b/g," ").trimStart();grow();drawAtt()};a.appendChild(tc)}
@@ -1741,7 +1749,8 @@ async function renderTab(t){const id=t.rel,live=()=>curTab===id&&t.mode!==undefi
  if(!live())return;
  if(t.kind==="step"&&t.mode==="svg"){pic.onerror=()=>{if(live()){pic.hidden=true;msg("Không dựng được hình nét của tệp STEP này (chỉ dựng cho tệp tới 20 MB; tab 3D xem được tệp lớn hơn).")}};pic.onload=()=>{if(live())tx.hidden=true};msg("Đang dựng hình…");pic.src="/api/preview?path="+encodeURIComponent(t.rel);pic.hidden=false;return}
  if(t.kind==="step"&&t.mode==="3d"){msg("Đang dựng mô hình 3D…");
-  try{if(!t.mesh){const r=await api("/api/stepmesh?path="+encodeURIComponent(t.rel));if(!r.ok)throw new Error(r.d.error||"không chuyển được sang 3D");t.mesh=r.d}
+  try{if(!t.mesh)t.mesh=getCachedStepMesh(t.rel);
+   if(!t.mesh){const r=await api("/api/stepmesh?path="+encodeURIComponent(t.rel));if(!r.ok)throw new Error(r.d.error||"không chuyển được sang 3D");t.mesh=r.d;putCachedStepMesh(t.rel,t.mesh)}
    if(!live())return;d3.hidden=false;const m=await loadViewer3d();if(!live()){d3.hidden=true;return}
    const labels={},colors={};t.pmeta={};
    for(const p of (t.mesh.parts||[])){const dm=p.size;t.pmeta[p.id]={color:p.color,size_mm:dm};if(p.color)colors[p.id]=p.color;labels[p.id]=p.id+(dm&&dm.length===3?" ("+dm.map(x=>Math.round(x)).join("×")+" mm)":"")}
@@ -1937,7 +1946,7 @@ $("sf").onsubmit=async e=>{e.preventDefault();
 $("quitbtn").onclick=async()=>{if(confirm("Tắt ứng dụng CadFabric?")){await api("/api/quit",{});document.body.textContent="Đã tắt CadFabric. Bạn có thể đóng tab này."}};
 let pollTimer=null;
 function ensurePollLoop(){if(!pollTimer)pollTimer=setInterval(poll,800)}
-cfgInit=(async()=>{let vrel="";try{const {d}=await api("/api/config");APP_VER=String(d.version||"");ext=d.external||[];local=d.local;cfgd=d.settings;RECENT=d.recent||[];loadLessons();api("/api/skills").then(r=>{if(r.ok){SK=r.d.skills||[];drawSkills()}});$("ver").textContent="v"+d.version;$("quitbtn").hidden=!local||!!d.picker;window.PICKER=!!d.picker;setWs(d.settings.workspace||"");
+cfgInit=(async()=>{let vrel="";loadViewer3d().catch(()=>{});try{const {d}=await api("/api/config");APP_VER=String(d.version||"");ext=d.external||[];local=d.local;cfgd=d.settings;RECENT=d.recent||[];loadLessons();api("/api/skills").then(r=>{if(r.ok){SK=r.d.skills||[];drawSkills()}});$("ver").textContent="v"+d.version;$("quitbtn").hidden=!local||!!d.picker;window.PICKER=!!d.picker;setWs(d.settings.workspace||"");
  DET=d.cli_detected||{};PRESETS=d.cli_presets||{};AVAIL=d.availability||{};try{loadSettings(d.settings)}catch(e){console.warn("loadSettings:",e)}if($("planner").querySelector('option[value="'+d.default+'"]'))$("planner").value=d.default;if($("worker").querySelector('option[value="'+(d.default_worker||"qwen")+'"]'))$("worker").value=d.default_worker||"qwen";ensureWorkingRoles(true);chip();if(local){discoverForId("qwen",false);if(d.default&&d.default!=="qwen")discoverForId(d.default,false);const defAdv=(d.advisors||[]).find(a=>a.id===d.default);const defIsAgy=d.default==="agy"||!!(defAdv&&defAdv.preset==="agy");if(!defIsAgy)discoverForId("agy",false)}
  if(!local){$("localnote").textContent="Đang truy cập từ xa: không sửa được cài đặt (chỉ sửa được trên máy chạy ứng dụng).";document.querySelectorAll("#dlg input,#dlg select,#tbtn,#sbtn").forEach(x=>x.disabled=true)}
  vrel=new URLSearchParams(location.search).get("view")||"";
