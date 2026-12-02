@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Báo cáo Đo lường Thực nghiệm · CadFabric v0.17.0</title>
+<style>
+  @page {
+    size: A4 portrait;
+    margin: 8.5mm 10.5mm 8.5mm 10.5mm;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: "DejaVu Sans", "Liberation Sans", "Noto Sans", Arial, sans-serif;
+    color: #1e293b;
+    background: #ffffff;
+    font-size: 8.3pt;
+    line-height: 1.28;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .page {
+    page-break-after: always;
+    position: relative;
+  }
+  .page:last-child { page-break-after: auto; }
+
+  /* Header Card */
+  .hero {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: linear-gradient(135deg, #fff7ed 0%, #ffffff 70%);
+    border: 1.5px solid #fed7aa;
+    border-radius: 9px;
+    padding: 8px 12px;
+    margin-bottom: 7px;
+  }
+  .hero-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    background: #ea580c;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 14pt;
+    flex-shrink: 0;
+  }
+  .badge {
+    display: inline-block;
+    background: #ffedd5;
+    color: #c2410c;
+    font-size: 7pt;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    padding: 1.5px 6px;
+    border-radius: 99px;
+    margin-bottom: 2px;
+  }
+  h1 {
+    margin: 0 0 2px 0;
+    font-size: 13.2pt;
+    font-weight: 800;
+    color: #0f172a;
+    letter-spacing: -0.2px;
+  }
+  .subtitle {
+    margin: 0;
+    font-size: 7.9pt;
+    color: #475569;
+  }
+
+  /* 4 KPI Cards */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 7px;
+    margin-bottom: 7px;
+  }
+  .kpi {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-top: 3px solid #16a34a;
+    border-radius: 7px;
+    padding: 6px 8px;
+  }
+  .kpi.orange { border-top-color: #ea580c; }
+  .kpi.blue { border-top-color: #2563eb; }
+  .kpi.amber { border-top-color: #d97706; }
+  .kpi-title {
+    font-size: 6.9pt;
+    font-weight: 700;
+    color: #475569;
+    text-transform: uppercase;
+    margin-bottom: 2px;
+  }
+  .kpi-val {
+    font-size: 13pt;
+    font-weight: 800;
+    color: #0f172a;
+    line-height: 1.1;
+    margin-bottom: 2px;
+  }
+  .kpi.green .kpi-val { color: #15803d; }
+  .kpi.orange .kpi-val { color: #c2410c; }
+  .kpi.blue .kpi-val { color: #1d4ed8; }
+  .kpi.amber .kpi-val { color: #b45309; }
+  .kpi-desc {
+    font-size: 7.1pt;
+    color: #475569;
+    line-height: 1.24;
+  }
+
+  /* Chart Card */
+  .chart-card {
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    padding: 7px 10px 5px 10px;
+    margin-bottom: 7px;
+    background: #ffffff;
+  }
+  .chart-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 5px;
+  }
+  .chart-title {
+    font-size: 8.6pt;
+    font-weight: 700;
+    color: #0f172a;
+  }
+  .legend {
+    display: flex;
+    gap: 10px;
+    font-size: 7.1pt;
+    color: #475569;
+  }
+  .leg-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    vertical-align: -1px;
+    margin-right: 3px;
+  }
+  .bar-row {
+    display: grid;
+    grid-template-columns: 140px 1fr;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 4.5px;
+  }
+  .bar-lbl {
+    font-size: 7.3pt;
+    color: #334155;
+  }
+  .bar-lbl strong { display: block; color: #0f172a; font-size: 7.7pt; }
+  .bar-pair { display: flex; flex-direction: column; gap: 2.5px; }
+  .bar-line { display: flex; align-items: center; gap: 5px; }
+  .bar-fill {
+    height: 10px;
+    border-radius: 2.5px;
+    min-width: 2px;
+  }
+  .bar-num {
+    font-size: 7pt;
+    color: #334155;
+    white-space: nowrap;
+  }
+  .bar-axis {
+    display: grid;
+    grid-template-columns: 140px 1fr;
+    gap: 7px;
+    margin-top: 2px;
+  }
+  .axis-ticks {
+    display: flex;
+    justify-content: space-between;
+    font-size: 6.8pt;
+    color: #64748b;
+    border-top: 1px solid #e2e8f0;
+    padding-top: 2px;
+  }
+
+  /* Sections & Tables */
+  .sec-bar {
+    background: #fff7ed;
+    border-left: 4px solid #ea580c;
+    padding: 4px 9px;
+    font-size: 9.2pt;
+    font-weight: 800;
+    color: #0f172a;
+    border-radius: 0 5px 5px 0;
+    margin: 6px 0 4px 0;
+  }
+  .sec-sub {
+    font-size: 7.6pt;
+    color: #475569;
+    margin: 0 0 5px 0;
+  }
+  code {
+    background: #f1f5f9;
+    padding: 0.5px 3.5px;
+    border-radius: 3px;
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 7.2pt;
+    color: #0f172a;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 6px;
+    font-size: 7.5pt;
+  }
+  th {
+    background: #f1f5f9;
+    color: #0f172a;
+    font-weight: 700;
+    text-align: left;
+    padding: 4px 6px;
+    border: 1px solid #cbd5e1;
+  }
+  td {
+    padding: 4px 6px;
+    border: 1px solid #cbd5e1;
+    vertical-align: top;
+  }
+  td.pos {
+    background: #f0fdf4;
+    color: #166534;
+    font-weight: 700;
+  }
+  td.warn {
+    background: #fffbeb;
+    color: #92400e;
+    font-weight: 700;
+  }
+  .note-box {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-left: 4px solid #2563eb;
+    border-radius: 5px;
+    padding: 6px 9px;
+    font-size: 7.5pt;
+    color: #334155;
+    margin-bottom: 7px;
+  }
+
+  /* 4 cards on page 2 */
+  .mech-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 7px;
+    margin-bottom: 7px;
+  }
+  .mech-card {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    padding: 7px 9px;
+  }
+  .mech-card h3 {
+    margin: 0 0 3px 0;
+    font-size: 8.3pt;
+    color: #c2410c;
+  }
+  .mech-card p {
+    margin: 0;
+    font-size: 7.5pt;
+    color: #334155;
+    line-height: 1.3;
+  }
+
+  .summary-box {
+    background: #f0fdf4;
+    border: 1.5px solid #86efac;
+    border-radius: 7px;
+    padding: 7px 10px;
+    font-size: 7.7pt;
+    color: #14532d;
+    line-height: 1.35;
+  }
+
+  .footer {
+    display: flex;
+    justify-content: space-between;
+    font-size: 7pt;
+    color: #64748b;
+    border-top: 1px solid #e2e8f0;
+    padding-top: 3px;
+    margin-top: 5px;
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== PAGE 1 ==================== -->
+<div class="page">
+  <div class="hero">
+    <div class="hero-icon">CF</div>
+    <div>
+      <div class="badge">BÁO CÁO ĐO LƯỜNG THỰC NGHIỆM · CADFABRIC v0.17.0 (02/12/2026)</div>
+      <h1>HIỆU QUẢ TIẾT KIỆM TOKEN &amp; CHI PHÍ CỦA QWEN LOCAL (v0.10.0 → v0.17.0)</h1>
+      <p class="subtitle">Đối chứng trực tiếp A/B trên chuẩn kiểm định 6 cổng B-Rep OpenCASCADE (<code>Claude Sonnet + Qwen3.8-27B LAN 0 USD</code> vs <code>100% Cloud</code>) &amp; Log sản xuất thực tế 4 dự án</p>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi green">
+      <div class="kpi-title">Pha Dựng Chi Tiết (Mech)</div>
+      <div class="kpi-val">100,0%</div>
+      <div class="kpi-desc"><strong>0 token &amp; $0,00 Cloud</strong> khi Qwen dựng đạt lần 1 cả 5/5 chi tiết (<code>50.314</code> tok / <code>$0,1212</code> tiết kiệm).</div>
+    </div>
+    <div class="kpi orange">
+      <div class="kpi-title">Trọn Luồng Tạo Mới v0.17</div>
+      <div class="kpi-val">-68,7%</div>
+      <div class="kpi-desc">Giảm từ <code>73.289 → 22.975</code> tok Cloud (<strong>-49,8% USD</strong>), đạt <strong>8/8</strong> kiểm định 6 cổng B-Rep.</div>
+    </div>
+    <div class="kpi blue">
+      <div class="kpi-title">Dự Án Lớn Thực Tế</div>
+      <div class="kpi-val">56%–87%</div>
+      <div class="kpi-desc">Tỷ lệ request xử lý nội bộ tại LAN trên <code>nha-kho</code> (349 STL) &amp; <code>AGV1</code> (280 STL) = <strong>0 USD</strong>.</div>
+    </div>
+    <div class="kpi amber">
+      <div class="kpi-title">Hậu Kiểm &amp; Xuất Hồ Sơ</div>
+      <div class="kpi-val">0 Token</div>
+      <div class="kpi-desc"><code>audit</code> 58 chi tiết (12,1s), <code>export</code> BOM/SVG/DXF/3MF (6,5s) &amp; <code>--set</code> (22,0s) hoàn toàn <strong>$0,00</strong>.</div>
+    </div>
+  </div>
+
+  <div class="chart-card">
+    <div class="chart-head">
+      <div class="chart-title">So sánh Tổng Token Cloud tiêu thụ trên bài đo đối chứng A/B thực tế v0.17.0 (Ít hơn = Tiết kiệm hơn)</div>
+      <div class="legend">
+        <span><span class="leg-dot" style="background:#94a3b8;"></span>100% Cloud (Claude Sonnet low Worker)</span>
+        <span><span class="leg-dot" style="background:#ea580c;"></span>Hybrid (Claude Sonnet + Qwen3.8-27B LAN)</span>
+      </div>
+    </div>
+
+    <div class="bar-row">
+      <div class="bar-lbl"><strong>Pha Dựng 5 chi tiết (v0.17)</strong>Cụm gối đỡ + puly (8/8 pass)</div>
+      <div class="bar-pair">
+        <div class="bar-line"><div class="bar-fill" style="width:62.9%;background:#94a3b8;"></div><span class="bar-num">50.314 tok ($0,1212 · 5 lượt)</span></div>
+        <div class="bar-line"><div class="bar-fill" style="width:0.5%;background:#16a34a;"></div><span class="bar-num" style="color:#15803d;font-weight:700;">0 tok Cloud ($0,00 · -100% · Qwen 28.019 tok)</span></div>
+      </div>
+    </div>
+
+    <div class="bar-row">
+      <div class="bar-lbl"><strong>Tạo mới trọn luồng (v0.17)</strong>Plan + Build + Audit 6 cổng B-Rep</div>
+      <div class="bar-pair">
+        <div class="bar-line"><div class="bar-fill" style="width:91.6%;background:#94a3b8;"></div><span class="bar-num">73.289 tok ($0,2436 · 7 lượt Cloud)</span></div>
+        <div class="bar-line"><div class="bar-fill" style="width:28.7%;background:#ea580c;"></div><span class="bar-num" style="color:#c2410c;font-weight:700;">22.975 tok ($0,1224 · -68,7% token · -49,8% USD)</span></div>
+      </div>
+    </div>
+
+    <div class="bar-row">
+      <div class="bar-lbl"><strong>Sửa cục bộ @pulley v0.17</strong>Đổi OD=64 + rãnh V + 4 lỗ nhẹ</div>
+      <div class="bar-pair">
+        <div class="bar-line"><div class="bar-fill" style="width:29.0%;background:#94a3b8;"></div><span class="bar-num">23.200 tok ($0,0677 · 2 lượt Cloud)</span></div>
+        <div class="bar-line"><div class="bar-fill" style="width:51.8%;background:#d97706;"></div><span class="bar-num" style="color:#b45309;font-weight:700;">41.478 tok ($0,1863 · vượt 5 lần thử tách 3 solid → Cố vấn fallback)</span></div>
+      </div>
+    </div>
+
+    <div class="bar-row" style="margin-bottom:2px;">
+      <div class="bar-lbl"><strong>Sửa @pulley v0.10.0 (Tham chiếu)</strong>6 vòng vá va chạm Docker</div>
+      <div class="bar-pair">
+        <div class="bar-line"><div class="bar-fill" style="width:98.5%;background:#cbd5e1;"></div><span class="bar-num">78.787 tok ($0,3849 · 7 lượt)</span></div>
+        <div class="bar-line"><div class="bar-fill" style="width:30.7%;background:#fb923c;"></div><span class="bar-num">24.547 tok ($0,1301 · -68,8% token · -66,2% USD)</span></div>
+      </div>
+    </div>
+
+    <div class="bar-axis">
+      <div></div>
+      <div class="axis-ticks"><span>0</span><span>20k</span><span>40k</span><span>60k</span><span>80k tok Cloud</span></div>
+    </div>
+  </div>
+
+  <div class="sec-bar">1. Số liệu Đo Đối chứng Trực tiếp A/B trên CadFabric v0.17.0 (02/12/2026)</div>
+  <p class="sec-sub">Đo trực tiếp qua API thật giữa nhánh <strong>Hybrid</strong> (<code>Claude Sonnet</code> Cố vấn + <code>Qwen3.8-27B-UD-Q4_K_M nothink</code> LAN <code>192.168.1.40:18080</code>) và nhánh <strong>100% Cloud</strong> (<code>Claude Sonnet</code> + <code>Claude Sonnet low</code>). Cả hai cùng chung đầu vào <code>plan.py</code>, chạy kiểm định 6 cổng B-Rep OpenCASCADE mới của <code>v0.17.0</code> và đều đạt <code>8/8 PASS</code>.</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:24%;">Bài đo &amp; Giai đoạn</th>
+        <th style="width:27%;">Nhánh Hybrid (Có Qwen LAN)</th>
+        <th style="width:27%;">Nhánh 100% Cloud (Sonnet low)</th>
+        <th style="width:22%;">Kết quả &amp; Đánh giá</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Cơ khí (<code>mech</code>) · Chỉ pha Dựng</strong><br>5 chi tiết gối đỡ + puly đạt lần 1</td>
+        <td><strong>0 token Cloud ($0,0000)</strong><br>5 lượt Qwen: <code>27.723 in / 296 out</code> (19,6s)</td>
+        <td><strong>50.314 tok Cloud ($0,1212)</strong><br>5 lượt Worker (<code>15,0s</code>, 21,1k cache_read)</td>
+        <td class="pos">Tiết kiệm 100,0% token Cloud<br>Tiết kiệm 100,0% USD</td>
+      </tr>
+      <tr>
+        <td><strong>Cơ khí (<code>mech</code>) · Tạo mới trọn luồng</strong><br>Plan (2 lượt) + Dựng (5) + Audit B-Rep</td>
+        <td><strong>22.975 tok Cloud ($0,1224)</strong><br>2 lượt Cloud + 5 lượt Qwen (<code>28.019 tok</code>)<br>Tổng thời gian: <code>90,5s</code> · Đạt <strong>8/8</strong></td>
+        <td><strong>73.289 tok Cloud ($0,2436)</strong><br>7 lượt Cloud (<code>2 Plan + 5 Worker</code>)<br>Tổng thời gian: <code>85,7s</code> · Đạt <strong>8/8</strong></td>
+        <td class="pos">-68,7% tổng token Cloud<br>-49,8% chi phí USD (-71,4% req)</td>
+      </tr>
+      <tr>
+        <td><strong>Sửa phức tạp <code>@pulley</code> (v0.17)</strong><br>Cắt rãnh V sâu + 4 lỗ nhẹ Ø8 (lỗi tách khối)</td>
+        <td><strong>41.478 tok Cloud ($0,1863)</strong><br>5 lượt Qwen (<code>38.546 tok</code>) trượt <code>3 solids</code><br>+ 3 lượt Cloud (<code>advice + fallback + fix</code>)</td>
+        <td><strong>23.200 tok Cloud ($0,0677)</strong><br>1 lượt Sonnet low đạt ngay + 1 lượt <code>fix</code><br>Thời gian: <code>35,3s</code> (so với <code>204,0s</code> Hybrid)</td>
+        <td class="warn">Ca dễ tách khối: Hybrid tốn +2,75x USD<br>(cần kích hoạt think/escalate sớm)</td>
+      </tr>
+      <tr>
+        <td><strong>Tác vụ tất định <code>v0.17.0</code> (0-Token)</strong><br>Kiểm định &amp; tái tạo trên <code>RobotArm6DOF</code></td>
+        <td colspan="2">• <code>mech audit</code> (58 chi tiết, 50 mối ghép, 6 cổng B-Rep): <strong>12,13s · 0 token Cloud</strong><br>• <code>mech export</code> (BOM JSON/CSV + SVG + DXF + 3MF): <strong>6,46s · 0 token Cloud</strong><br>• <code>mech check --set jaw_opening=18</code> (tái dựng tham số): <strong>21,98s · 0 token Cloud</strong></td>
+        <td class="pos">100,0% Miễn phí LLM<br>Không phụ thuộc model</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="footer">
+    <span>CadFabric v0.17.0 · Đo trực tiếp trên Claude CLI (Sonnet) + Qwen3.8-27B-UD-Q4_K_M</span>
+    <span>Trang 1 / 2</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 2 ==================== -->
+<div class="page">
+  <div class="sec-bar" style="margin-top:0;">2. Đối chiếu trên Dự án Thực tế Quy mô Lớn (Log vận hành thật)</div>
+  <p class="sec-sub">Tổng hợp trực tiếp từ nhật ký <code>work/state.json</code> &amp; <code>out/</code> của các dự án sản xuất thực tế đã bàn giao gần đây (không qua ước lượng):</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:23%;">Dự án thực tế</th>
+        <th style="width:27%;">Khối lượng Qwen xử lý (0 USD)</th>
+        <th style="width:26%;">Khối lượng Cố vấn Cloud</th>
+        <th style="width:24%;">Đóng góp thực tế của Qwen &amp; v0.17</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Nhà kho 18m cột lồng ống</strong><br><code>/home/pi/Documents/nha-kho</code><br>51 module · <strong>349 chi tiết STL</strong></td>
+        <td><strong>54 / 62 lượt gọi (87,1%)</strong><br><strong>51 / 51 module đạt ngay lần 1</strong><br><code>2.471.179</code> token local (<code>2,466M in</code>)</td>
+        <td><strong>8 / 62 lượt Cố vấn (12,9%)</strong><br><code>827.355</code> token tổng<br>(<code>67k in · 348k cache · 413k out</code>)</td>
+        <td class="pos">Gánh 74,9% tổng token toàn phiên<br>(83,7% token I/O thuần)<br>100% khâu dựng hình = 0 USD</td>
+      </tr>
+      <tr>
+        <td><strong>Xe tự hành AGV kẹp pallet</strong><br><code>AGV1</code> · 35 module · <strong>280 STL</strong><br>Có cơ cấu nâng &amp; càng kẹp thực</td>
+        <td><strong>106 / 189 lượt gọi (56,1%)</strong><br><strong>35 / 35 module đạt qua worker</strong><br><code>5.004.780</code> token local (<code>4,986M in</code>)</td>
+        <td><strong>83 / 189 lượt Cố vấn (43,9%)</strong><br><code>5.258.422</code> token tổng · <code>$13,0984</code><br>(nhiều vòng tự sửa lắp ghép phức tạp)</td>
+        <td class="pos">Gánh 48,8% tổng token toàn phiên<br>(61,4% lượng token I/O thuần)<br>Tiết kiệm 106 lượt Cloud ~47k in/lượt</td>
+      </tr>
+      <tr>
+        <td><strong>Robot nhện cơ khí 8 chân</strong><br><code>robot-spider</code> · 8 cụm · <strong>36 STL</strong></td>
+        <td><strong>12 / 18 lượt gọi (66,7%)</strong><br><code>640.763</code> token local (<code>$0,00</code>)</td>
+        <td><strong>6 lượt Cố vấn</strong><br><code>663.110</code> token tổng</td>
+        <td class="pos">Gánh 49,1% tổng token cả phiên<br>66,7% request chạy nội bộ</td>
+      </tr>
+      <tr>
+        <td><strong>Cánh tay Robot 6-DOF</strong><br><code>RobotArm6DOF</code> · <strong>58 chi tiết</strong><br>50 <code>MATES</code> · Kẹp bắt vít M3</td>
+        <td>Kiến trúc <code>v0.17.0</code> tham số hóa<br>Kiểm định <strong>20/20</strong> · <strong>6/6 B-Rep Audit</strong><br>6 ảnh X-ray khớp + Video 388 fr + BOM</td>
+        <td><strong>0 lượt Cố vấn phát sinh thêm</strong><br>Toàn bộ kiểm định, xuất CAD, X-ray &amp; sửa thông số <code>--set</code> = <strong>0 token</strong></td>
+        <td class="pos">Phát hiện lỗi hở 8mm &amp; tách solid<br>trước khi render · Tiết kiệm 100%<br>vòng lặp Cố vấn khi hậu kiểm</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="sec-bar">3. Bốn cơ chế cốt lõi &amp; Bài học tối ưu từ thực nghiệm v0.17.0</div>
+  <div class="mech-grid">
+    <div class="mech-card">
+      <h3>1. Đẩy ngữ cảnh lặp (~25k–47k token/lượt) về LAN</h3>
+      <p>Trên dự án vừa và lớn (như <code>nha-kho</code> hay <code>AGV1</code>), mỗi lần viết 1 chi tiết phải nạp <code>plan.py</code> + thư viện <code>cadlib.py</code> (~25k–47k token/lượt). Qwen3.8-27B LAN xử lý miễn phí <code>2,47M–5,00M</code> token đầu vào này thay vì đốt ngân sách Cloud.</p>
+    </div>
+    <div class="mech-card">
+      <h3>2. Giới hạn retry thông minh ở ca hình học xoắn/đục nhiều lỗ</h3>
+      <p>Thực nghiệm <code>exp2 @pulley</code> chỉ ra điểm mù quan trọng: khi Qwen <code>nothink</code> lặp lỗi <code>disconnected solids</code> quá 2 lần, việc thử tiếp tới 5 lần rồi leo thang <code>fallback + fix</code> làm tốn <code>2,75x</code> chi phí Cloud so với gọi <code>Sonnet low</code> hoặc bật <code>think</code> ngay từ vòng sửa lỗi đầu.</p>
+    </div>
+    <div class="mech-card">
+      <h3>3. Bộ kiểm định 6 cổng B-Rep cắt bỏ lỗi ngầm "0 USD"</h3>
+      <p>Thay vì tốn hàng chục vòng gọi Cố vấn để vá va chạm hoặc chi tiết bay lơ lửng, <code>assembly_audit.py</code> (OpenCASCADE thuần, <strong>0 token</strong>) bắt chính xác từng cặp lệch <code>0,10 mm</code> hay vòng bi không bọc kín trước khi bước vào giai đoạn render tốn thời gian.</p>
+    </div>
+    <div class="mech-card">
+      <h3>4. Quy trình Tham số hóa &amp; X-Ray Khớp không tốn Token</h3>
+      <p>Nhờ <code>--set key=value</code>, <code>cadfabric mech audit</code>, <code>export</code> (BOM/SVG/DXF/3MF) và <code>inspect-joints</code> (render bán trong suốt X-ray từng khớp), kỹ sư có thể đổi kích thước, kiểm tra độ kín khít và xuất hồ sơ xưởng hoàn toàn miễn phí LLM.</p>
+    </div>
+  </div>
+
+  <div class="note-box">
+    <strong>Phân tích nguyên nhân thực tế ở <code>exp2</code> (Vì sao trung thực số liệu lại quan trọng):</strong> Ở bản <code>v0.10.0</code>, thử nghiệm sửa <code>@pulley</code> có sẵn 6 vòng va chạm đơn giản nên Hybrid giảm tới <code>68,8%</code> token. Sang bản <code>v0.17.0</code> với bài toán khoét rãnh V + 4 lỗ xuyên khối phức tạp đòi hỏi suy luận hình học bậc cao (<code>Boolean split</code>), <code>Claude Sonnet low</code> giải quyết trong 1 lượt (<code>$0,0677</code>), trong khi Qwen <code>nothink</code> mất 5 lượt vẫn văng 3 mảnh rời. Từ kết quả này, khuyến nghị thực tế cho bản kế tiếp là: <strong>chỉ cho Qwen <code>nothink</code> tối đa 1–2 lần thử khi gặp lỗi B-Rep liên tiếp trước khi chuyển thẳng sang chế độ <code>think</code> hoặc worker Cloud cho riêng task khó đó</strong>.
+  </div>
+
+  <div class="summary-box">
+    <strong>Khuyến nghị cấu hình triển khai tối ưu trên CadFabric v0.17.0:</strong><br>
+    1) Giữ cấu hình Hybrid mặc định: <strong>Cố vấn Cloud (<code>Claude Sonnet</code> / <code>Codex</code> / <code>Gemini 4</code>) + Thực thi <code>Qwen3.8-27B</code> LAN + <code>followup_effort=auto</code></strong> cho toàn bộ dự án tạo mới nhiều chi tiết — cắt <strong>~68,7% token Cloud</strong> (<code>~50%</code> USD) ở giai đoạn tạo mới và <strong>100% chi phí khâu dựng</strong> khi chi tiết chuẩn.<br>
+    2) Khai báo đầy đủ <code>GROUND</code> + <code>MATES</code> dùng các hàm chuẩn trong <code>cadlib</code> (<code>Port</code>, <code>bolted_joint_pair</code>, <code>guide_rail_stage</code>, <code>keyed_pad_pair</code>) và kiểm chứng bằng <code>cadfabric mech audit</code> + <code>inspect-joints</code> (<strong>0 token LLM</strong>).<br>
+    3) Với tác vụ <code>edit</code> yêu cầu phép cắt Boolean phức tạp tạo đa khoang, bật chế độ <code>worker=think</code> hoặc chuyển <code>worker=sonnet (low)</code> cục bộ cho lệnh sửa đó để đạt độ ổn định &amp; chi phí thấp nhất.
+  </div>
+
+  <div class="footer">
+    <span>CadFabric v0.17.0 · Báo cáo đo lường thực nghiệm cập nhật (02/12/2026)</span>
+    <span>Trang 2 / 2</span>
+  </div>
+</div>
+
+</body>
+</html>
