@@ -124,7 +124,7 @@ fi
 
 # 3. Site Gateway
 "$D/bin/site-gateway" -grpc "$GRPC_HOST:$GRPC_PORT" -http "$HTTP_HOST:$HTTP_PORT" -tenants-file "$D/tenants.json" -topology-file "$D/topology.json" \
-  -allow-signup -signup-auto-approve \
+  -allow-signup -signup-auto-approve -fallback-default-model \
   -tls-cert "$D/pki/gateway.crt" -tls-key "$D/pki/gateway.key" -tls-client-ca "$D/pki/ca.crt" \
   "${GW_EXTRA[@]}" >"$D/logs/gateway.log" 2>&1 & pids+=($!)
 sleep 1
