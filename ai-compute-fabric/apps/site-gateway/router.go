@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"sort"
 	"sync"
 	"time"
 )
@@ -650,18 +651,31 @@ func (r *Router) noteActivityLocked(tenant string) {
 
 // Usage is a coarse, anonymous picture of load for the public status page.
 type Usage struct {
-	Slots          int   `json:"slots"`           // concurrent requests the routable workers accept
-	Inflight       int   `json:"inflight"`        // requests running now
-	Queued         int   `json:"queued"`          // requests waiting for a slot
-	UsersBusy      int   `json:"users_busy"`      // tenants with a request running or queued
-	UsersRecent    int   `json:"users_recent"`    // distinct tenants that sent a request within the window
-	RequestsRecent int   `json:"requests_recent"` // requests received within the window
-	WindowSeconds  int   `json:"window_seconds"`
-	LastRequest    int64 `json:"last_request_unix"` // 0 = none since the gateway started
-	Now            int64 `json:"now_unix"`
+	Slots          int         `json:"slots"`           // concurrent requests the routable workers accept
+	Inflight       int         `json:"inflight"`        // requests running now
+	Queued         int         `json:"queued"`          // requests waiting for a slot
+	UsersBusy      int         `json:"users_busy"`      // tenants with a request running or queued
+	UsersRecent    int         `json:"users_recent"`    // distinct tenants that sent a request within the window
+	RequestsRecent int         `json:"requests_recent"` // requests received within the window
+	WindowSeconds  int         `json:"window_seconds"`
+	LastRequest    int64       `json:"last_request_unix"` // 0 = none since the gateway started
+	Now            int64       `json:"now_unix"`
+	Users          []UserUsage `json:"users"` // who is busy or was active within the window, busiest first
 }
 
-// Usage never exposes tenant names or keys, only counts.
+// UserUsage is one tenant's share of the picture. Router.Usage fills ID only; the admin endpoint adds Name from the tenant list.
+type UserUsage struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Inflight    int    `json:"inflight"`
+	Queued      int    `json:"queued"`
+	Requests    int    `json:"requests"`          // within the window
+	LastRequest int64  `json:"last_request_unix"` // 0 = none within the window
+}
+
+const maxUsageUsers = 50
+
+// Usage holds tenant ids but never keys or names: names are added by the admin-only endpoint, which is the only caller.
 func (r *Router) Usage(window time.Duration) Usage {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -674,15 +688,26 @@ func (r *Router) Usage(window time.Duration) Usage {
 		u.Inflight += v
 	}
 	busy := map[string]bool{}
+	per := map[string]*UserUsage{}
+	of := func(id string) *UserUsage {
+		x := per[id]
+		if x == nil {
+			x = &UserUsage{ID: id}
+			per[id] = x
+		}
+		return x
+	}
 	for _, w := range r.queue {
 		if !w.done {
 			u.Queued++
 			busy[w.Tenant] = true
+			of(w.Tenant).Queued++
 		}
 	}
 	for t, n := range r.tInflight {
 		if n > 0 {
 			busy[t] = true
+			of(t).Inflight = n
 		}
 	}
 	u.UsersBusy = len(busy)
@@ -692,8 +717,28 @@ func (r *Router) Usage(window time.Duration) Usage {
 		if now.Sub(a.at) <= window {
 			u.RequestsRecent++
 			seen[a.tenant] = true
+			x := of(a.tenant)
+			x.Requests++
+			x.LastRequest = a.at.Unix()
 		}
 	}
 	u.UsersRecent = len(seen)
+	u.Users = make([]UserUsage, 0, len(per))
+	for _, x := range per {
+		u.Users = append(u.Users, *x)
+	}
+	sort.Slice(u.Users, func(i, j int) bool {
+		a, b := u.Users[i], u.Users[j]
+		if a.Inflight+a.Queued != b.Inflight+b.Queued {
+			return a.Inflight+a.Queued > b.Inflight+b.Queued
+		}
+		if a.LastRequest != b.LastRequest {
+			return a.LastRequest > b.LastRequest
+		}
+		return a.ID < b.ID
+	})
+	if len(u.Users) > maxUsageUsers {
+		u.Users = u.Users[:maxUsageUsers]
+	}
 	return u
 }

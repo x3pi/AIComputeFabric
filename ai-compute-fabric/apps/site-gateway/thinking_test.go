@@ -211,6 +211,8 @@ func TestModelSupportsVision(t *testing.T) {
 	for model, want := range map[string]bool{
 		"Qwen3.8-27B-UD-Q4_K_M.gguf":               true,
 		"Qwen3.8-27B-UD-Q4_K_M.gguf:no_think":      true,
+		"Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf":     true,
+		"Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf:no_think": true,
 		"Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf": false,
 		"Qwen3-Embedding-0.6B-Q8_0.gguf":           false,
 		"rpc://50052":                              false,
@@ -279,5 +281,32 @@ func TestParseDefaultThinking(t *testing.T) {
 	}
 	if _, err := ParseDefaultThinking("maybe"); err == nil {
 		t.Error("bad value accepted")
+	}
+}
+
+func TestQwen4ThinkingAndReasoningEffort(t *testing.T) {
+	think, toggle, mode := ModelThinkingProfile("Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf")
+	if !think || !toggle || mode != "hybrid" {
+		t.Fatalf("Qwen4 profile = (%v,%v,%q), want (true,true,hybrid)", think, toggle, mode)
+	}
+	off := false
+	DefaultThinking = &off
+	defer func() { DefaultThinking = nil }()
+
+	const msg = `"messages":[{"role":"user","content":"hi"}]`
+	outBytes, _, st := ApplyThinkingControl([]byte(`{"model":"Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf",`+msg+`}`), "")
+	out := string(outBytes)
+	if st == nil || *st {
+		t.Fatalf("expected default thinking off for Qwen4, got %v", st)
+	}
+	if !strings.Contains(out, `"reasoning_effort":"off"`) || strings.Contains(out, "/no_think") {
+		t.Errorf("Qwen4 default off should set reasoning_effort=off without /no_think tag: %s", out)
+	}
+
+	// Explicit xhigh reasoning_effort stays enabled without prompt tag pollution
+	outBytes, _, st = ApplyThinkingControl([]byte(`{"model":"Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf","reasoning_effort":"xhigh",`+msg+`}`), "")
+	out = string(outBytes)
+	if st == nil || !*st || !strings.Contains(out, `"reasoning_effort":"xhigh"`) || strings.Contains(out, "/think") {
+		t.Errorf("Qwen4 explicit xhigh wrong: st=%v out=%s", st, out)
 	}
 }

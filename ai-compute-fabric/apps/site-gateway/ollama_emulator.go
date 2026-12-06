@@ -192,6 +192,8 @@ func inferOllamaDetails(modelName string) (OllamaModelDetails, uint64) {
 	low := strings.ToLower(modelName)
 	family := "llama"
 	switch {
+	case strings.Contains(low, "qwen4"):
+		family = "qwen4"
 	case strings.Contains(low, "qwen3"):
 		family = "qwen3"
 	case strings.Contains(low, "qwen"):
@@ -208,6 +210,8 @@ func inferOllamaDetails(modelName string) (OllamaModelDetails, uint64) {
 	if m := paramSizeRe.FindString(modelName); m != "" {
 		param = strings.ToUpper(m)
 		switch {
+		case strings.HasPrefix(param, "35B"):
+			sizeBytes = 36_007_915_296
 		case strings.HasPrefix(param, "30B"):
 			sizeBytes = 18_556_686_336
 		case strings.HasPrefix(param, "14B"):

@@ -6,6 +6,38 @@
     if (sec < 3600) return Math.floor(sec / 60) + " phút trước";
     return Math.floor(sec / 3600) + " giờ trước";
   }
+  // Names are tenant-chosen text: only ever put into the page with textContent, never as HTML.
+  function cell(text, cls) {
+    var td = document.createElement("td");
+    if (cls) td.className = cls;
+    td.textContent = text;
+    return td;
+  }
+  function renderUsers(u, min) {
+    var tb = $("who"), list = u.users || [];
+    $("whoT").textContent = "Ai đang dùng (" + list.length + " người trong " + min + " phút qua hoặc đang chạy)";
+    $("whoReqH").textContent = "Yêu cầu / " + min + " phút";
+    tb.textContent = "";
+    if (!list.length) {
+      var tr0 = document.createElement("tr"), td0 = cell("Không có ai dùng trong " + min + " phút qua.", "mut");
+      td0.colSpan = 5; tr0.appendChild(td0); tb.appendChild(tr0);
+      return;
+    }
+    list.forEach(function (x) {
+      var tr = document.createElement("tr"), name = document.createElement("td");
+      var dot = document.createElement("span");
+      dot.className = "dot" + (x.inflight > 0 ? " on" : "");
+      name.appendChild(dot);
+      name.appendChild(document.createTextNode(x.name || x.id));
+      if (x.inflight > 0 || x.queued > 0) name.className = "who-busy";
+      tr.appendChild(name);
+      tr.appendChild(cell(x.inflight, "num"));
+      tr.appendChild(cell(x.queued, "num"));
+      tr.appendChild(cell(x.requests, "num"));
+      tr.appendChild(cell(x.last_request_unix ? ago(Math.max(0, u.now_unix - x.last_request_unix)) : "–"));
+      tb.appendChild(tr);
+    });
+  }
   function render(u) {
     var st = $("state"), min = Math.round(u.window_seconds / 60);
     var cls, emoji, label, sub;
@@ -34,6 +66,7 @@
     }
     $("busy").textContent = u.users_busy; $("queued").textContent = u.queued;
     $("recent").textContent = u.users_recent; $("reqs").textContent = u.requests_recent;
+    renderUsers(u, min);
     $("recentT").textContent = "người dùng trong " + min + " phút qua";
     $("reqsT").textContent = "yêu cầu trong " + min + " phút qua";
     $("foot").textContent = "Cập nhật " + new Date().toLocaleTimeString("vi-VN") + " · tự làm mới mỗi 3 giây · " + u.inflight + "/" + u.slots + " luồng đang bận";

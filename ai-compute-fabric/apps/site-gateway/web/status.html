@@ -6,7 +6,10 @@
 <title>Trạng thái hệ thống AI</title>
 <link rel="stylesheet" href="common.css">
 <style>
-  .wrap { width:100%; max-width:680px; margin:0 auto; }
+  .wrap { width:100%; max-width:820px; margin:0 auto; }
+  td.who-busy { font-weight:700; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:7px; background:var(--bd-strong); }
+  .dot.on { background:#f9ab00; }
   .state { border-radius:16px; padding:28px 20px; text-align:center; border:1px solid var(--bd); background:var(--card); }
   .state .emoji { font-size:44px; line-height:1; }
   .state .label { font-size:26px; font-weight:700; margin-top:10px; }
@@ -41,6 +44,13 @@
     <div class="cell"><div class="n" id="queued">–</div><div class="t">yêu cầu đang chờ trong hàng đợi</div></div>
     <div class="cell"><div class="n" id="recent">–</div><div class="t" id="recentT">người dùng trong 5 phút qua</div></div>
     <div class="cell"><div class="n" id="reqs">–</div><div class="t" id="reqsT">yêu cầu trong 5 phút qua</div></div>
+  </div>
+  <div class="card table-wrap" style="margin-top:14px">
+    <div class="card-header"><h2 id="whoT">Ai đang dùng</h2></div>
+    <table>
+      <thead><tr><th>Người dùng</th><th class="num">Đang chạy</th><th class="num">Đang chờ</th><th class="num" id="whoReqH">Yêu cầu</th><th>Gần nhất</th></tr></thead>
+      <tbody id="who"><tr><td colspan="5" class="mut">Đang tải…</td></tr></tbody>
+    </table>
   </div>
   <div class="foot" id="foot"></div>
 </div>

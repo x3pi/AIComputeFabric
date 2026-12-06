@@ -364,7 +364,23 @@ func NewAPIFoundry3D(f *Fleet, ts *TenantStore, auth *Auth, audit *AuditLog, age
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, rt.Usage(5*time.Minute))
+			usage := rt.Usage(5 * time.Minute)
+			for i := range usage.Users {
+				id := usage.Users[i].ID
+				switch name := ""; {
+				case id == "":
+					usage.Users[i].Name = "(chung, chưa tách theo người dùng)"
+				default:
+					if ts != nil {
+						name = ts.NameOf(id)
+					}
+					if name == "" {
+						name = id // an admin principal or "anonymous"
+					}
+					usage.Users[i].Name = name
+				}
+			}
+			writeJSON(w, http.StatusOK, usage)
 			return
 		}
 		if r.URL.Path == "/api/whoami" && r.Method == http.MethodGet {

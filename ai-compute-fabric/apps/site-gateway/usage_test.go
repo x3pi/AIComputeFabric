@@ -40,7 +40,7 @@ func TestUsageCountsSlotsBusyAndRecentUsers(t *testing.T) {
 	}
 }
 
-func TestUsageEndpointIsAdminOnlyAndNamesNoTenant(t *testing.T) {
+func TestUsageEndpointIsAdminOnlyAndAnonymousSeesNoTenant(t *testing.T) {
 	reg := NewRegistry(time.Hour)
 	rt := NewRouter(RouterConfig{MaxQueue: 8, MaxWait: time.Second, Fair: true}, reg)
 	addWorker(reg, "w1", "http://x", "m", 2)
@@ -49,27 +49,32 @@ func TestUsageEndpointIsAdminOnlyAndNamesNoTenant(t *testing.T) {
 		defer rt.Release(r, "secret-tenant-name", false)
 	}
 	h := NewAPIServerless(NewFleet(reg), nil, NewAuth("tok"), nil, nil, nil, nil, nil, rt)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/usage", nil)) // no credentials
-	if rec.Code != 401 {
-		t.Fatalf("status data must require admin, anonymous got %d", rec.Code)
+	anon := httptest.NewRecorder()
+	h.ServeHTTP(anon, httptest.NewRequest(http.MethodGet, "/api/usage", nil)) // no credentials
+	if anon.Code != 401 {
+		t.Fatalf("status data must require admin, anonymous got %d", anon.Code)
 	}
-	rec = httptest.NewRecorder()
+	wrong := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/usage", nil)
 	req.Header.Set("Authorization", "Bearer wrong-token")
-	h.ServeHTTP(rec, req)
-	if rec.Code != 401 {
-		t.Fatalf("a wrong token must not read status data, got %d", rec.Code)
+	h.ServeHTTP(wrong, req)
+	if wrong.Code != 401 {
+		t.Fatalf("a wrong token must not read status data, got %d", wrong.Code)
 	}
-	rec = httptest.NewRecorder()
+	rec := httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/api/usage", nil)
 	req.Header.Set("Authorization", "Bearer tok")
 	h.ServeHTTP(rec, req)
 	if rec.Code != 200 {
 		t.Fatalf("admin must read status data, got %d", rec.Code)
 	}
-	if strings.Contains(rec.Body.String(), "secret-tenant-name") || !strings.Contains(rec.Body.String(), `"inflight":1`) {
+	if !strings.Contains(rec.Body.String(), `"inflight":1`) {
 		t.Fatalf("body: %s", rec.Body.String())
+	}
+	for _, denied := range []*httptest.ResponseRecorder{anon, wrong} {
+		if strings.Contains(denied.Body.String(), "secret-tenant-name") {
+			t.Fatalf("a refused caller was shown a tenant: %s", denied.Body.String())
+		}
 	}
 	if rec := httptest.NewRecorder(); true {
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/stats", nil))

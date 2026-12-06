@@ -419,7 +419,9 @@ const TOPO_MODELS = {
   "Qwen3.8-27B-UD-Q4_K_M.gguf": { label: "Qwen3.8-27B-UD (16,5 GB): Dense/Hybrid lớn, KHÔNG vừa 1 card 12 GB", mib: 15702, kvKiB: 96, fits1: false },
   "Qwen3-30B-A3B-Q4_K_M.gguf": { label: "Qwen3-30B-A3B (18,56 GB): MoE lớn, KHÔNG vừa 1 card 12 GB",   mib: 17697, kvKiB: 96,  fits1: false },
   // same qwen3moe shape as the 30B-A3B (48 layers, 4 KV heads x 128): file 18 556 689 568 B, KV 96 KiB/token. Measured in P3_CODER_30B_GOP_2_CARD.md (8k 58:42 -> 132.4 tok/s; 32k 52:48 -> 126.7 tok/s).
-  "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf": { label: "Qwen3-Coder-30B-A3B (18,56 GB): chuyên viết code, MoE lớn, KHÔNG vừa 1 card 12 GB", mib: 17697, kvKiB: 96, fits1: false }
+  "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf": { label: "Qwen3-Coder-30B-A3B (18,56 GB): chuyên viết code, MoE lớn, KHÔNG vừa 1 card 12 GB", mib: 17697, kvKiB: 96, fits1: false },
+  // Qwen4-35B-A3B (qwen4exp MoE): file 36.01 GB = 13.11 GiB PLE n-gram table (lazy disk on-demand, 0 VRAM) + 20.63 GiB GPU weights (41/41 layers 100% GPU, splits=3, ~66+ tok/s at 50:50 with -c 36864 -ctv q5_0).
+  "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf": { label: "Qwen4-35B-A3B-Uncensored (36 GB / 20,6 GB VRAM, 100% GPU ~66+ t/s): MoE+PLE mới, cần gộp 2 card", mib: 20628, kvKiB: 16, fits1: false }
 };
 const TOPO_DEFAULT_MODEL = { split: "Qwen3-4B-Q4_K_M.gguf", smart_1gpu: "Qwen3-30B-A3B-Q4_K_M.gguf", merged: "Qwen3-30B-A3B-Q4_K_M.gguf" };
 const TOPO_OS_BASE_MIB = 1000;      // Windows/driver already hold ~1 GB of the card (measured: RTX 5070 idle 11,0 of 12,2 GB free)

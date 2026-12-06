@@ -843,6 +843,16 @@ func (s *TenantStore) Authenticate(key string) (TenantView, bool) {
 	return TenantView{}, false
 }
 
+// NameOf returns a tenant's display name, or "" for an id that is not a tenant (an admin principal, "anonymous").
+func (s *TenantStore) NameOf(id string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if t := s.byID[id]; t != nil {
+		return t.Name
+	}
+	return ""
+}
+
 func (s *TenantStore) List() []TenantView {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

@@ -344,3 +344,61 @@ func TestSingleBlipDoesNotTakeTheOnlyWorkerOutButRepeatedFailuresDo(t *testing.T
 		t.Fatalf("after 2 consecutive failures the worker must be skipped (request waits, then gives up): %v", err)
 	}
 }
+
+func TestFallbackDefaultModelRoutesUnknownAndOldModelsToQwen4(t *testing.T) {
+	var lastBody string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		lastBody = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"ok","choices":[{"message":{"role":"assistant","content":"hi"}}]}`)
+	}))
+	defer up.Close()
+
+	reg := NewRegistry(time.Hour)
+	rt := NewRouter(RouterConfig{MaxQueue: 4, MaxWait: time.Second}, reg)
+	addWorker(reg, "pc-001", up.URL, "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf", 2)
+	rt.Refresh()
+
+	inf := NewInference(rt, NewLimiter(0, 0))
+	inf.FallbackDefaultModel = true
+	srv := httptest.NewServer(inf)
+	defer srv.Close()
+
+	off := false
+	DefaultThinking = &off
+	defer func() { DefaultThinking = nil }()
+
+	// 1. Old model name falls back to active Qwen4 with reasoning_effort=off and no /no_think prompt tag
+	resp, err := http.Post(srv.URL+"/v1/chat/completions", "application/json",
+		strings.NewReader(`{"model":"Qwen3.8-27B-UD-Q4_K_M.gguf","messages":[{"role":"user","content":"xin chao"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("expected 200 fallback, got %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get("X-AICF-Model-Fallback"); got != "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf" {
+		t.Fatalf("X-AICF-Model-Fallback = %q", got)
+	}
+	if !strings.Contains(lastBody, `"model":"Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf"`) || !strings.Contains(lastBody, `"reasoning_effort":"off"`) || strings.Contains(lastBody, "/no_think") {
+		t.Fatalf("unexpected rewritten upstream body: %s", lastBody)
+	}
+
+	// 2. Old model name with :think alias preserves thinking enabled on Qwen4
+	resp, err = http.Post(srv.URL+"/v1/chat/completions", "application/json",
+		strings.NewReader(`{"model":"gpt-4o:think","messages":[{"role":"user","content":"suy luan"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || resp.Header.Get("X-AICF-Thinking-Mode") != "on" {
+		t.Fatalf("expected 200 + thinking on, got %d hdr=%q body=%s", resp.StatusCode, resp.Header.Get("X-AICF-Thinking-Mode"), lastBody)
+	}
+	if !strings.Contains(lastBody, `"reasoning_effort":"high"`) || strings.Contains(lastBody, "/think") {
+		t.Fatalf("expected Qwen4 reasoning_effort=high without /think tag: %s", lastBody)
+	}
+}

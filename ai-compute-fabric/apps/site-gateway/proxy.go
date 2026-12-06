@@ -33,6 +33,9 @@ type Inference struct {
 	// header by API keys (Authorization: Bearer aicf_...).
 	Tenants      *TenantStore
 	AuthRequired bool
+	// FallbackDefaultModel routes requests that name an unknown/old model to the active default
+	// routable model instead of returning 503 (useful when switching the cluster's single merged model).
+	FallbackDefaultModel bool
 }
 
 func NewInference(r *Router, l *Limiter) *Inference {
@@ -159,6 +162,18 @@ func (in *Inference) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reject(w, http.StatusBadRequest, 0, "body must be JSON")
 		return
 	}
+	agentPin := strings.TrimSpace(r.Header.Get("X-AICF-Agent"))
+	labelReq := strings.TrimSpace(r.Header.Get("X-AICF-Label"))
+	if in.FallbackDefaultModel && agentPin == "" && labelReq == "" && probe.Model != "" {
+		if resolved, fellBack := in.resolveFallbackModel(probe.Model); fellBack {
+			if rewritten, ok := rewriteJSONModel(body, resolved); ok {
+				body = rewritten
+				probe.Model = resolved
+				cleanResolved, _ := StripThinkingAlias(resolved)
+				w.Header().Set("X-AICF-Model-Fallback", cleanResolved)
+			}
+		}
+	}
 	var thinkState *bool
 	if p := strings.TrimSuffix(r.URL.Path, "/"); p == "/v1/chat/completions" || p == "/v1/responses" {
 		rewritten, cleanModel, ts := ApplyThinkingControl(body, r.Header.Get("X-AICF-Thinking"))
@@ -176,8 +191,6 @@ func (in *Inference) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	agentPin := strings.TrimSpace(r.Header.Get("X-AICF-Agent"))
-	labelReq := strings.TrimSpace(r.Header.Get("X-AICF-Label"))
 	session := r.Header.Get("X-Session-ID")
 	if session == "" {
 		session = sessionKey(tenant, probe.Messages)
@@ -347,4 +360,54 @@ func sessionKey(tenant string, msgs []struct {
 		return "" // nothing to anchor a conversation on
 	}
 	return hex.EncodeToString(h.Sum(nil)[:12])
+}
+
+// resolveFallbackModel checks whether any routable worker serves rawModel (ignoring thinking alias suffixes).
+// If none matches and at least one routable worker is online, it returns the active default model name
+// (preserving any :think/:no_think alias suffix) and fellBack=true.
+func (in *Inference) resolveFallbackModel(rawModel string) (string, bool) {
+	base, aliasOverride := StripThinkingAlias(rawModel)
+	if base == "" {
+		return rawModel, false
+	}
+	routes := in.R.reg.Routable()
+	if len(routes) == 0 {
+		return rawModel, false
+	}
+	defaultModel := ""
+	for _, rt := range routes {
+		if rt.Model == "" {
+			continue
+		}
+		if rt.Model == base {
+			return rawModel, false
+		}
+		low := strings.ToLower(rt.Model)
+		if defaultModel == "" || (strings.Contains(strings.ToLower(defaultModel), "embed") && !strings.Contains(low, "embed")) {
+			defaultModel = rt.Model
+		}
+	}
+	if defaultModel == "" {
+		return rawModel, false
+	}
+	if aliasOverride != nil {
+		if *aliasOverride {
+			return defaultModel + ":think", true
+		}
+		return defaultModel + ":no_think", true
+	}
+	return defaultModel, true
+}
+
+func rewriteJSONModel(body []byte, model string) ([]byte, bool) {
+	var payload map[string]any
+	if json.Unmarshal(body, &payload) != nil || payload == nil {
+		return body, false
+	}
+	payload["model"] = model
+	out, err := json.Marshal(payload)
+	if err != nil {
+		return body, false
+	}
+	return out, true
 }

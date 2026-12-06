@@ -28,6 +28,7 @@ func main() {
 	maxWait := flag.Duration("max-wait", 10*time.Second, "longest a request waits for a slot")
 	upstreamTimeout := flag.Duration("upstream-timeout", DefaultUpstreamHeaderTimeout, "longest an engine may take to start answering (a non-streaming answer starts when it is complete)")
 	defThink := flag.String("default-thinking", "model", "thinking when a request does not say: model (model's own default), off or on; only hybrid models are affected")
+	fallbackDefaultModel := flag.Bool("fallback-default-model", false, "route requests naming an unknown/old model to the active default model instead of returning 503")
 	rate := flag.Float64("tenant-rate", 0, "requests/s per tenant (0 = unlimited)")
 	burst := flag.Int("tenant-burst", 20, "token bucket burst per tenant")
 	fair := flag.Bool("fair", true, "weighted fair queuing per tenant (false = one shared FIFO)")
@@ -159,6 +160,7 @@ func main() {
 		log.Fatal(err)
 	}
 	inf := NewInference(router, NewLimiter(*rate, *burst))
+	inf.FallbackDefaultModel = *fallbackDefaultModel
 	inf.SetUpstreamHeaderTimeout(*upstreamTimeout)
 	StartEngineContextProbe(inf.Client, router.reg)
 	inf.Tenants, inf.AuthRequired = store, *tenantsFile != ""

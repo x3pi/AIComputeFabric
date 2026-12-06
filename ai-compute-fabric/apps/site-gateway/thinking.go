@@ -36,22 +36,28 @@ func ModelThinkingProfile(model string) (supportsThinking, supportsToggle bool, 
 	if strings.Contains(m, "deepseek-coder") || strings.Contains(m, "deepseek-v2-lite") {
 		return false, false, "none"
 	}
-	// Hybrid reasoning models (Qwen3 family, Qwen3.8, GLM-4.7-Flash) support instant /think & /no_think toggle
-	if strings.Contains(m, "qwen3") || strings.Contains(m, "glm-4.7") || strings.Contains(m, "thinking") {
+	// Hybrid reasoning models (Qwen3/Qwen4 families, Qwen3.8, GLM-4.7-Flash) support per-request thinking toggle
+	if strings.Contains(m, "qwen3") || strings.Contains(m, "qwen4") || strings.Contains(m, "glm-4.7") || strings.Contains(m, "thinking") {
 		return true, true, "hybrid"
 	}
 	return false, false, "none"
 }
 
+// isQwen4Model reports whether the model uses Qwen4's reasoning_effort Jinja template (no /think or /no_think prompt tags).
+func isQwen4Model(model string) bool {
+	clean, _ := StripThinkingAlias(model)
+	return strings.Contains(strings.ToLower(strings.TrimSpace(clean)), "qwen4")
+}
+
 // ModelSupportsVision reports whether the model accepts image input. Mirrors the engine launcher
-// (.aicf-work/bin/llama-server-vision), which attaches the vision projector only to Qwen3.8-27B.
+// (.aicf-work/bin/llama-server-vision), which attaches vision projectors to Qwen3.8-27B and Qwen4-35B-A3B.
 func ModelSupportsVision(model string) bool {
 	clean, _ := StripThinkingAlias(model)
 	m := strings.ToLower(strings.TrimSpace(clean))
 	if strings.Contains(m, "embed") || strings.Contains(m, "rerank") || strings.Contains(m, "bge") {
 		return false
 	}
-	return strings.Contains(m, "qwen3.8")
+	return strings.Contains(m, "qwen3.8") || strings.Contains(m, "qwen4")
 }
 
 // OllamaModelCapabilities returns the Ollama v0.9+ capabilities list for /api/show and /api/tags.
@@ -180,7 +186,7 @@ func parseThinkValue(v any) *bool {
 		case "false", "0", "off", "none", "no", "no_think", "nothink", "disable", "disabled":
 			b := false
 			return &b
-		case "true", "1", "on", "yes", "think", "minimal", "low", "medium", "high", "auto", "enable", "enabled":
+		case "true", "1", "on", "yes", "think", "minimal", "low", "medium", "high", "xhigh", "auto", "enable", "enabled":
 			if s == "auto" {
 				return nil
 			}
@@ -359,7 +365,16 @@ func ApplyThinkingControl(body []byte, headerVal string) (rewritten []byte, clea
 		ctk["enable_thinking"] = en
 		payload["chat_template_kwargs"] = ctk
 		payload["enable_thinking"] = en
-		if !en {
+		if isQwen4Model(cleanModel) {
+			// Qwen4 Jinja uses reasoning_effort ("off" | "low" | "high" | "xhigh") rather than /no_think tags.
+			if !en {
+				payload["reasoning_effort"] = "off"
+				payload["reasoning_budget"] = 0
+			} else if _, hasEffort := payload["reasoning_effort"]; !hasEffort {
+				payload["reasoning_effort"] = "high"
+			}
+			softSwitch = false
+		} else if !en {
 			payload["reasoning_budget"] = 0
 		}
 		// Inject Qwen3 soft-switch token (/no_think or /think) into the last user message

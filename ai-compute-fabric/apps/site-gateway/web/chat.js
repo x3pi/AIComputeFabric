@@ -372,11 +372,12 @@ async function ask(question, images = [], useMemory = true, retried = false) {
       updateMeter();
     }
     const total = (performance.now() - t0) / 1000;
+    const tokCount = (usage && usage.completion_tokens) || n;
     stats.append(
       el("span", {}, "worker: " + (wk || "?")),
       el("span", {}, "token đầu: " + Math.round(first) + " ms"),
-      el("span", {}, n + " token"),
-      el("span", {}, (n / Math.max(total - first / 1000, 0.001)).toFixed(1) + " tok/s")
+      el("span", {}, tokCount + " token"),
+      el("span", {}, (tokCount / Math.max(total - first / 1000, 0.001)).toFixed(1) + " tok/s")
     );
   } catch (e) {
     if (e.name !== "AbortError") {
