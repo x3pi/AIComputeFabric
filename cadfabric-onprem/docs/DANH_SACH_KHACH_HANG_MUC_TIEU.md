@@ -1,0 +1,28 @@
+# Danh sách khách hàng mục tiêu ICP-A (xưởng tấm kim loại / tủ điện / vỏ máy)
+
+**Ngày tra cứu:** 2026-12-02 · **Nguồn:** danh bạ công khai (Yellow Pages Vietnam, JETRO, Panjiva) — **TẤT CẢ CHƯA ĐƯỢC KIỂM CHỨNG** với đăng ký kinh doanh hay website chính thức.
+**Quy ước:** `✔ danh bạ` = có trên trang danh bạ nhưng có thể sai/cũ; `✖` = không tìm thấy; `⚠` = các nguồn mâu thuẫn. Đây là **danh sách để bạn tiếp cận**, chưa ai được liên hệ. Không ghi tên cá nhân; số điện thoại là số công ty đăng trên danh bạ.
+
+| # | Doanh nghiệp | Địa bàn (theo danh bạ) | Năng lực tự khai | Website chính thức | Liên hệ (theo danh bạ) | Độ tin cậy | Nguồn |
+|---|---|---|---|---|---|---|---|
+| 1 | **Minh Quang Mechanical Manufacturing Co., Ltd** | Thôn Phú Thọ, xã Quảng Phú, huyện Lương Tài, Bắc Ninh ⚠ (một mục khác ghi TP.HCM) | Cắt laser, đột CNC, chấn, hàn; tủ điện, máng cáp, tủ rack; thành lập 2020; MST 2301127275 | ✖ | ĐT +84 965 619 966 | ⚠ thấp (địa chỉ mâu thuẫn) | [Yellow Pages](https://www.yellowpages.com.vn/listings/1188011100/cung-ty-tnhh-co-kho-che-tao-minh-quang.html) |
+| 2 | **BBE Electricity Joint Stock Company** | F1/15/2F3 đường Lại Hùng Cường, ấp 6A, xã Vĩnh Lộc, huyện Bình Chánh, TP.HCM | Tủ MSB/MDB/MCC/ATS; laser Bystronic, robot hàn Daihen, sơn tĩnh điện; ISO 9001:2015, IEC 61439 (tự khai); bán cho khách FDI/quốc tế | ✖ | ĐT +84 937 567 120; hotline +84 902 495 749 | trung bình (nhất quán 1 nguồn) | [Yellow Pages](https://yellowpages.com.vn/ps/5966/mbs-total-electrical-enclosure.html) |
+| 3 | **Fitek Vietnam Joint Stock Company** | Khu CN Yên Phong, Bắc Ninh (theo hồ sơ hải quan Panjiva 02/2025 — không chắc là trụ sở) | Gia công tấm, đột, chấn, hàn, sơn tĩnh điện, vỏ tủ điều khiển trong/ngoài nhà | ✖ | không lấy được SĐT/email; xem trang danh bạ (cập nhật 31/1/2026, đánh dấu "verified") | thấp–trung bình | [Yellow Pages](https://www.yellowpages.com.vn/listings/1187851728/fitek-vietnam-joint-stock-company.html) · [Panjiva](https://panjiva.com/Fitek-Vietnam-JSC/71376458) |
+| 4 | **NP Viet Nam Mechanical Co., Ltd** | không có địa chỉ trong dữ liệu | Máng cáp, ống gió, tủ điện (MSB, ATS, DB, tủ điều khiển); thành lập 2016; 51–100 nhân sự; ISO 9001:2015; MST 0107826085 | ✖ | không lấy được | thấp | [Yellow Pages](https://yellowpages.com.vn/listings/1187822619/np-viet-nam-mechanical-company-limited.html) |
+| 5 | **SEIKI Innovations Viet Nam Ltd** | Lô C2-2, đường N2, KCN Đại Đồng–Hoàn Sơn, Bắc Ninh ⚠ (một nguồn ghi đường D2) | Gia công tấm, tủ điện thép/inox; đơn tối thiểu 10 cái (theo danh bạ); song ngữ Anh–Việt | ✖ | ĐT +84 362 449 080; hotline +84 981 583 288 (Zalo/WhatsApp/WeChat); số khác +84 375 488 554 ⚠ | ⚠ trung bình | [Yellow Pages](https://www.yellowpages.com.vn/listings/1187920362/gia-cong-kim-loai-tam-seiki-viet-nam-cong-ty-tnhh-co-khi-seiki-viet-nam.html) |
+| 6 | **Viet Standa Mechanical JSC** | Lô 30, đường D2–D3, KCN Quang Minh, Mê Linh, Hà Nội | Laser fiber Bystronic; chấn CNC Amada, Komatsu; sơn tĩnh điện; ISO 9001:2015 (tự khai) | ✖ | không lấy được SĐT/email | trung bình (địa chỉ rõ, thiếu liên hệ) | [Yellow Pages — tag tấm kim loại](https://www.yellowpages.com.vn/tagclass/20486709/sheet-metal-processing-in-vietnam.html) |
+| 7 | **NBV (Vietnam) Co., Ltd / "Yashima NBV"** | Nhà máy B3A&B3B (hoặc E), lô K1-2-5, đường 2A, KCN Lê Minh Xuân, Bình Chánh, TP.HCM ⚠ | Laser Amada 4 kW, đột, chấn, hàn; ISO 9001/14001 (tự khai); công ty mẹ Nhật (Yashima Denko) theo danh bạ | ✖ | ĐT/Zalo +84 918 373 759 (số trên danh bạ) | ⚠ trung bình | [Yellow Pages](https://yellowpages.com.vn/listings/1187979951/nbv-(vietnam)-co.-ltd.html) |
+| 8 | **Viet Laser Co., Ltd** | không có | Cắt laser tấm (thép, inox, nhôm); tự khai dùng laser Bystronic | ✖ | không lấy được | thấp | [Yellow Pages — cắt laser](https://www.yellowpages.com.vn/tagclass/30485272/vietnam-laser-cutting-companies.html) |
+| 9 | **Viet Technology Technical Co., Ltd** | Hà Nội | Vỏ tủ điều khiển | ✖ | không lấy được | thấp | (qua tìm kiếm danh bạ; chưa mở trang) |
+
+## Cách mở rộng danh sách (nguồn, không phải cá nhân)
+- **JETRO — danh sách nhà cung cấp tấm kim loại tại Việt Nam** (nhiều xưởng liên kết Nhật ở Đồng Nai, Bình Dương, Long An): [bản 2026-07](https://www.jetro.go.jp/ext_images/world/asia/vn/company/pdf/s202607.pdf), [danh sách công ty 2026-07](https://www.jetro.go.jp/ext_images/world/asia/vn/company/pdf/s202607_companylist.pdf).
+- **Yellow Pages VN:** [gia công tấm (120 kết quả)](https://www.yellowpages.com.vn/tagclass/20486709/sheet-metal-processing-in-vietnam.html), [cắt laser (166 kết quả)](https://www.yellowpages.com.vn/tagclass/30485272/vietnam-laser-cutting-companies.html), [tủ điện Bắc Ninh (56 kết quả)](https://www.yellowpages.com.vn/cateprovinces/484717/electrical-panel-cover_in_bac-ninh.html).
+- **Kênh gián tiếp (ý tưởng, chưa kiểm chứng):** nhà bán máy laser/chấn (Bystronic có hai đầu mối tư vấn/bán/dịch vụ ở TP.HCM và Hà Nội; Trumpf, Amada cũng có mặt) tiếp xúc đúng nhóm xưởng này — có thể là đối tác giới thiệu.
+
+## Việc phải làm trước khi liên hệ (do bạn, không phải agent)
+1. **Kiểm chứng pháp nhân:** tra tên/MST trên Cổng thông tin đăng ký doanh nghiệp quốc gia để lấy địa chỉ, người đại diện pháp luật *chính thức*.
+2. **Tìm website/Facebook/Zalo chính thức** (tìm theo tên + MST); danh bạ thường lỗi thời.
+3. **Gọi tổng đài công ty**, không dùng số cá nhân; hỏi bộ phận kỹ thuật/báo giá.
+4. **Giữ nguyên tắc "đưa, đừng hỏi":** lời mời = "mang 3 file khó nhất, 15 phút chạy trên mạng nội bộ của anh chị" (§0.9).
+5. Chỉ lưu thông tin liên hệ ở mức công ty; thận trọng khi lưu số cá nhân và tuân thủ quy định bảo vệ dữ liệu cá nhân của Việt Nam.
