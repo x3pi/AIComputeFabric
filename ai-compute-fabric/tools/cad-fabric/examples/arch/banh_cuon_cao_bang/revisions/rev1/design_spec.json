@@ -1,0 +1,2642 @@
+{
+  "project_id": "BCCB-SHOPHOUSE-01",
+  "name": "Shophouse 4 Tầng Bánh Cuốn Cao Bằng",
+  "currency": "VND",
+  "source_id": "DEMO-VN-2026Q4-NOT-OFFICIAL-QUOTE",
+  "site": {
+    "name": "Lô đất phố thương mại 5.0x18.0m",
+    "width_mm": 5000,
+    "depth_mm": 18000,
+    "front_setback_mm": 0,
+    "rear_setback_mm": 1500,
+    "north_angle_deg": 20.0,
+    "status": "USER_CONFIRMED",
+    "ifc_guid": "0kqG9VAHPQyP2s$BIcaHsg"
+  },
+  "grids": {
+    "x_axes": [
+      {
+        "label": "A",
+        "coord_mm": 100
+      },
+      {
+        "label": "B",
+        "coord_mm": 4900
+      }
+    ],
+    "y_axes": [
+      {
+        "label": "1",
+        "coord_mm": 100
+      },
+      {
+        "label": "2",
+        "coord_mm": 6850
+      },
+      {
+        "label": "3",
+        "coord_mm": 10250
+      },
+      {
+        "label": "4",
+        "coord_mm": 16400
+      },
+      {
+        "label": "5",
+        "coord_mm": 18000
+      }
+    ]
+  },
+  "storeys": [
+    {
+      "id": "F1",
+      "name": "Tầng 1 (Quán Bánh Cuốn)",
+      "height_mm": 3900,
+      "elevation_mm": 0,
+      "ifc_guid": "3PdkZSXSbO$PzVzcGyRNda"
+    },
+    {
+      "id": "F2",
+      "name": "Tầng 2 (Khách & Bếp GĐ)",
+      "height_mm": 3400,
+      "elevation_mm": 3900,
+      "ifc_guid": "0pZv5SlK5RrRP5V0IuhySa"
+    },
+    {
+      "id": "F3",
+      "name": "Tầng 3 (2 Phòng Ngủ)",
+      "height_mm": 3400,
+      "elevation_mm": 7300,
+      "ifc_guid": "0Zx_xzK3LHNeNYByVziPQa"
+    },
+    {
+      "id": "F4",
+      "name": "Tầng 4 (Phòng Thờ & Sân Thượng)",
+      "height_mm": 3400,
+      "elevation_mm": 10700,
+      "ifc_guid": "2ixIoxuB9KqQZ4vLFhLWPW"
+    },
+    {
+      "id": "ROOF",
+      "name": "Tầng Mái (+14.100)",
+      "height_mm": 900,
+      "is_roof": true,
+      "elevation_mm": 14100,
+      "ifc_guid": "0Pm0F06gLTleMWH1O$LMyk"
+    }
+  ],
+  "mep_shafts": [
+    {
+      "id": "SHAFT-WET-01",
+      "rect_mm": [
+        200,
+        9900,
+        550,
+        300
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "0oezDfHeDP592y7sU7aexM"
+    }
+  ],
+  "slabs": [
+    {
+      "id": "SLAB-F1-GND",
+      "storey_id": "F1",
+      "rect_mm": [
+        0,
+        0,
+        5000,
+        16500
+      ],
+      "thickness_mm": 120,
+      "elevated": false,
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "3xJpMAypLK3OF7pPWN$0AV"
+    },
+    {
+      "id": "SLAB-F2",
+      "storey_id": "F2",
+      "rect_mm": [
+        0,
+        0,
+        5000,
+        16500
+      ],
+      "thickness_mm": 120,
+      "void_rects_mm": [
+        [
+          2250,
+          7000,
+          2550,
+          3200
+        ]
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "04viP1EB9TpQIfYBoyozbi"
+    },
+    {
+      "id": "SLAB-F3",
+      "storey_id": "F3",
+      "rect_mm": [
+        0,
+        0,
+        5000,
+        16500
+      ],
+      "thickness_mm": 120,
+      "void_rects_mm": [
+        [
+          2250,
+          7000,
+          2550,
+          3200
+        ]
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "0cb4ZLU65JDBGXTR98E7Lb"
+    },
+    {
+      "id": "SLAB-F4",
+      "storey_id": "F4",
+      "rect_mm": [
+        0,
+        0,
+        5000,
+        16500
+      ],
+      "thickness_mm": 120,
+      "void_rects_mm": [
+        [
+          2250,
+          7000,
+          2550,
+          3200
+        ]
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "2yd0O0KB5V3OSSPz_cMfb5"
+    },
+    {
+      "id": "SLAB-ROOF",
+      "storey_id": "ROOF",
+      "rect_mm": [
+        0,
+        1400,
+        5000,
+        15100
+      ],
+      "thickness_mm": 120,
+      "void_rects_mm": [
+        [
+          2250,
+          7300,
+          1200,
+          2200
+        ]
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "29TU86xW1KnQ19fS837ZGF"
+    }
+  ],
+  "spaces": [
+    {
+      "id": "SP-F1-SHOP",
+      "storey_id": "F1",
+      "name": "Quán ăn Bánh Cuốn",
+      "kind": "dining_shop",
+      "rect_mm": [
+        200,
+        200,
+        4600,
+        6600
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "2ajX83yc9V9Qbv$2NICExG"
+    },
+    {
+      "id": "SP-F1-WC1",
+      "storey_id": "F1",
+      "name": "WC Khách",
+      "kind": "wc",
+      "rect_mm": [
+        200,
+        6900,
+        1950,
+        2950
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "1XLUQVdw5KZ97Fk$WluAk0"
+    },
+    {
+      "id": "SP-F1-HALL",
+      "storey_id": "F1",
+      "name": "Sảnh & Thang 25 bậc",
+      "kind": "stair_hall",
+      "rect_mm": [
+        2250,
+        6900,
+        2550,
+        3300
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "0yxkaSRdTTJPxXaspEZLh4"
+    },
+    {
+      "id": "SP-F1-KITCHEN",
+      "storey_id": "F1",
+      "name": "Bếp tráng bánh & Chế biến",
+      "kind": "kitchen_dining",
+      "rect_mm": [
+        200,
+        10300,
+        4600,
+        6000
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "2DqqeJshPSgRODmsTVuV5p"
+    },
+    {
+      "id": "SP-F1-YARD",
+      "storey_id": "F1",
+      "name": "Sân sau thoáng 1.5m",
+      "kind": "courtyard",
+      "rect_mm": [
+        0,
+        16500,
+        5000,
+        1500
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "0CcC1Pt1XHmBWxErzBVVK8"
+    },
+    {
+      "id": "SP-F2-LIVING",
+      "storey_id": "F2",
+      "name": "Phòng khách gia đình",
+      "kind": "living",
+      "rect_mm": [
+        200,
+        200,
+        4600,
+        6600
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "1lVB_IPKbOvA3C7zGmiCnm"
+    },
+    {
+      "id": "SP-F2-WC2",
+      "storey_id": "F2",
+      "name": "WC Tầng 2",
+      "kind": "wc",
+      "rect_mm": [
+        200,
+        6900,
+        1950,
+        2950
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "3VO62XytTNVRHWLD2VCJoX"
+    },
+    {
+      "id": "SP-F2-VOID",
+      "storey_id": "F2",
+      "name": "Giếng trời",
+      "kind": "void",
+      "rect_mm": [
+        2250,
+        7400,
+        950,
+        2100
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "0Xsi3xmc5Mdg46Zth6QPWk"
+    },
+    {
+      "id": "SP-F2-HALL",
+      "storey_id": "F2",
+      "name": "Sảnh & Thang T2",
+      "kind": "stair_hall",
+      "rect_mm": [
+        3250,
+        6900,
+        1550,
+        3300
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "0pBgdvBMDTyxMnwHqJz6mD"
+    },
+    {
+      "id": "SP-F2-KITCHEN",
+      "storey_id": "F2",
+      "name": "Bếp & Phòng ăn GĐ",
+      "kind": "kitchen_dining",
+      "rect_mm": [
+        200,
+        10300,
+        4600,
+        6000
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "2SGOYJk6rTPf99iIheqYjp"
+    },
+    {
+      "id": "SP-F3-BALCONY",
+      "storey_id": "F3",
+      "name": "Loggia Ban công kính",
+      "kind": "balcony",
+      "rect_mm": [
+        200,
+        100,
+        4600,
+        1300
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "0wC0fl8rnS6R$Hcnboch_P"
+    },
+    {
+      "id": "SP-F3-BED1",
+      "storey_id": "F3",
+      "name": "Phòng ngủ Master",
+      "kind": "bedroom",
+      "rect_mm": [
+        200,
+        1500,
+        4600,
+        5300
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "16DE1gfRfGtOK$G1Taew9l"
+    },
+    {
+      "id": "SP-F3-WC3",
+      "storey_id": "F3",
+      "name": "WC Master",
+      "kind": "wc",
+      "rect_mm": [
+        200,
+        6900,
+        1950,
+        1550
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "1hMb3nDw1NRxRvI_oiYKaX"
+    },
+    {
+      "id": "SP-F3-WC4",
+      "storey_id": "F3",
+      "name": "WC Phòng ngủ 2",
+      "kind": "wc",
+      "rect_mm": [
+        200,
+        8550,
+        1950,
+        1650
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "2c5BNW4B5NJ84tN6iRxnLL"
+    },
+    {
+      "id": "SP-F3-VOID",
+      "storey_id": "F3",
+      "name": "Giếng trời",
+      "kind": "void",
+      "rect_mm": [
+        2250,
+        7400,
+        950,
+        2100
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "1_zsNDwB5JtwIQgT7JFV0i"
+    },
+    {
+      "id": "SP-F3-HALL",
+      "storey_id": "F3",
+      "name": "Hành lang & Thang T3",
+      "kind": "stair_hall",
+      "rect_mm": [
+        3250,
+        6900,
+        1550,
+        3300
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "3asC6II29J3Pt5fbL9bCvB"
+    },
+    {
+      "id": "SP-F3-BED2",
+      "storey_id": "F3",
+      "name": "Phòng ngủ 2 (Sau)",
+      "kind": "bedroom",
+      "rect_mm": [
+        200,
+        10300,
+        4600,
+        6000
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "27fXTLJ5bJ5PzHU8o3Qm5r"
+    },
+    {
+      "id": "SP-F4-TERRACE",
+      "storey_id": "F4",
+      "name": "Sân thượng Pergola",
+      "kind": "terrace",
+      "rect_mm": [
+        200,
+        100,
+        2150,
+        6700
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "3VXCxPmiXJ4x1jAnK2sDe2"
+    },
+    {
+      "id": "SP-F4-ALTAR",
+      "storey_id": "F4",
+      "name": "Phòng thờ (Sau hệ lam)",
+      "kind": "altar",
+      "rect_mm": [
+        2450,
+        200,
+        2350,
+        6600
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "1Y0ihSjjfJXOzZkIqLpVRB"
+    },
+    {
+      "id": "SP-F4-VOID",
+      "storey_id": "F4",
+      "name": "Giếng trời",
+      "kind": "void",
+      "rect_mm": [
+        2250,
+        7400,
+        950,
+        2100
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "3qIQrvmx1SAv9hPPxfA6eO"
+    },
+    {
+      "id": "SP-F4-HALL",
+      "storey_id": "F4",
+      "name": "Sảnh thang T4",
+      "kind": "stair_hall",
+      "rect_mm": [
+        3250,
+        6900,
+        1550,
+        3300
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "2Ae$OsPU5KWxEFL7YzMpqo"
+    },
+    {
+      "id": "SP-F4-LAUNDRY",
+      "storey_id": "F4",
+      "name": "Giặt phơi & Kỹ thuật",
+      "kind": "laundry",
+      "rect_mm": [
+        200,
+        10300,
+        4600,
+        6000
+      ],
+      "status": "USER_CONFIRMED",
+      "ifc_guid": "3HMQU1a79HQwW78_QRe_CO"
+    }
+  ],
+  "columns": [
+    {
+      "id": "C-F1-A1",
+      "storey_id": "F1",
+      "center_mm": [
+        150,
+        150
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2k8sIn4cfLph4RwLN1pHgK"
+    },
+    {
+      "id": "C-F1-B1",
+      "storey_id": "F1",
+      "center_mm": [
+        4850,
+        150
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0937x3I8TSBA1tOfah94Ez"
+    },
+    {
+      "id": "C-F1-A2",
+      "storey_id": "F1",
+      "center_mm": [
+        150,
+        6850
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2_YPftbhTOawPy5WcRcLts"
+    },
+    {
+      "id": "C-F1-B2",
+      "storey_id": "F1",
+      "center_mm": [
+        4850,
+        6850
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "23kDa6TxvJ0ukFKddcYdSY"
+    },
+    {
+      "id": "C-F1-A3",
+      "storey_id": "F1",
+      "center_mm": [
+        150,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1BIuMCbX9MEBUowfX59JuP"
+    },
+    {
+      "id": "C-F1-B3",
+      "storey_id": "F1",
+      "center_mm": [
+        4850,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0u$uPGgJ1JPwG8fJftTX4_"
+    },
+    {
+      "id": "C-F1-A4",
+      "storey_id": "F1",
+      "center_mm": [
+        150,
+        16350
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "33B9lepOPN7fIQCvjtbYDg"
+    },
+    {
+      "id": "C-F1-B4",
+      "storey_id": "F1",
+      "center_mm": [
+        4850,
+        16350
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3BqRcIlLTNgf1N$oOhOVxq"
+    },
+    {
+      "id": "C-F2-A1",
+      "storey_id": "F2",
+      "center_mm": [
+        150,
+        150
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0BGoItVhfPrRZi_dMHSF2K"
+    },
+    {
+      "id": "C-F2-B1",
+      "storey_id": "F2",
+      "center_mm": [
+        4850,
+        150
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0OJBPLMejLm8M7Ac2fcTya"
+    },
+    {
+      "id": "C-F2-A2",
+      "storey_id": "F2",
+      "center_mm": [
+        150,
+        6850
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1AnmrP4zPUwgcrNzRn27sz"
+    },
+    {
+      "id": "C-F2-B2",
+      "storey_id": "F2",
+      "center_mm": [
+        4850,
+        6850
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1vd6QQ27LUU8o4JKLgc8hP"
+    },
+    {
+      "id": "C-F2-A3",
+      "storey_id": "F2",
+      "center_mm": [
+        150,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1AZcTVGonLjuoZWa1yTCmf"
+    },
+    {
+      "id": "C-F2-B3",
+      "storey_id": "F2",
+      "center_mm": [
+        4850,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0e0CKsy$bUfQZ74lGdrKCY"
+    },
+    {
+      "id": "C-F2-A4",
+      "storey_id": "F2",
+      "center_mm": [
+        150,
+        16350
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2HJDpuNaXOqvjChnmVvIN7"
+    },
+    {
+      "id": "C-F2-B4",
+      "storey_id": "F2",
+      "center_mm": [
+        4850,
+        16350
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "04SRNNTQjOihQ4nQvuZ6$T"
+    },
+    {
+      "id": "C-F3-A1",
+      "storey_id": "F3",
+      "center_mm": [
+        150,
+        150
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1W3BjhPxLVBu3L$Cg7WFDD"
+    },
+    {
+      "id": "C-F3-B1",
+      "storey_id": "F3",
+      "center_mm": [
+        4850,
+        150
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2msRVdRRjHJgziqOUDUlcN"
+    },
+    {
+      "id": "C-F3-A2",
+      "storey_id": "F3",
+      "center_mm": [
+        150,
+        6850
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0We0UHPnTJy9hsAc3o8HAH"
+    },
+    {
+      "id": "C-F3-B2",
+      "storey_id": "F3",
+      "center_mm": [
+        4850,
+        6850
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1hv_O$RTnTzhmuJEco8mNJ"
+    },
+    {
+      "id": "C-F3-A3",
+      "storey_id": "F3",
+      "center_mm": [
+        150,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3fp1mls0fLevXxg06G0nxy"
+    },
+    {
+      "id": "C-F3-B3",
+      "storey_id": "F3",
+      "center_mm": [
+        4850,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0MxTfZgCrRvvu1yhVOrLbG"
+    },
+    {
+      "id": "C-F3-A4",
+      "storey_id": "F3",
+      "center_mm": [
+        150,
+        16350
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1goBXe3qrJvhrR$rDKwD9t"
+    },
+    {
+      "id": "C-F3-B4",
+      "storey_id": "F3",
+      "center_mm": [
+        4850,
+        16350
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3a_DShc55MjuUZf$jdAW40"
+    },
+    {
+      "id": "C-F4-A1",
+      "storey_id": "F4",
+      "center_mm": [
+        150,
+        150
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2ocQDd9UvNhQHYkXD7T3Qa"
+    },
+    {
+      "id": "C-F4-B1",
+      "storey_id": "F4",
+      "center_mm": [
+        4850,
+        150
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2U3KYtKv5UweCKkkT58egX"
+    },
+    {
+      "id": "C-F4-A2",
+      "storey_id": "F4",
+      "center_mm": [
+        150,
+        6850
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3ECGxZ7prN89U50b3f4p7j"
+    },
+    {
+      "id": "C-F4-B2",
+      "storey_id": "F4",
+      "center_mm": [
+        4850,
+        6850
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3NT$D7MovSkhSJsw$QrDfD"
+    },
+    {
+      "id": "C-F4-A3",
+      "storey_id": "F4",
+      "center_mm": [
+        150,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1UBzKu3TPOTxUroZlfjVA5"
+    },
+    {
+      "id": "C-F4-B3",
+      "storey_id": "F4",
+      "center_mm": [
+        4850,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3hpFwtnBHSfOYPh3GG6jOM"
+    },
+    {
+      "id": "C-F4-A4",
+      "storey_id": "F4",
+      "center_mm": [
+        150,
+        16350
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "18o8NCRLPH3RXTKHUIVceD"
+    },
+    {
+      "id": "C-F4-B4",
+      "storey_id": "F4",
+      "center_mm": [
+        4850,
+        16350
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3V485UwUrOgQ2Yiehmmtue"
+    }
+  ],
+  "beams": [
+    {
+      "id": "BM-F1-Y1",
+      "storey_id": "F1",
+      "start_mm": [
+        150,
+        150
+      ],
+      "end_mm": [
+        4850,
+        150
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1WMfnznqPQXu5k2SpglPKD"
+    },
+    {
+      "id": "BM-F1-Y2",
+      "storey_id": "F1",
+      "start_mm": [
+        150,
+        6850
+      ],
+      "end_mm": [
+        4850,
+        6850
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "22S1LmBz9I2PD_ZtN5Tksh"
+    },
+    {
+      "id": "BM-F1-Y3",
+      "storey_id": "F1",
+      "start_mm": [
+        150,
+        10250
+      ],
+      "end_mm": [
+        4850,
+        10250
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2J8c9pI6rQfQ0cFDjosw_A"
+    },
+    {
+      "id": "BM-F1-Y4",
+      "storey_id": "F1",
+      "start_mm": [
+        150,
+        16350
+      ],
+      "end_mm": [
+        4850,
+        16350
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2mZymCegbOweJrh4HBT1a8"
+    },
+    {
+      "id": "BM-F1-XA",
+      "storey_id": "F1",
+      "start_mm": [
+        150,
+        150
+      ],
+      "end_mm": [
+        150,
+        16350
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1oiCNWE_TP1f0_Wj7pSQkM"
+    },
+    {
+      "id": "BM-F1-XB",
+      "storey_id": "F1",
+      "start_mm": [
+        4850,
+        150
+      ],
+      "end_mm": [
+        4850,
+        16350
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3dROcURQLVCvwSKd6UjU2q"
+    },
+    {
+      "id": "BM-F2-Y1",
+      "storey_id": "F2",
+      "start_mm": [
+        150,
+        150
+      ],
+      "end_mm": [
+        4850,
+        150
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0DPfM7cRvLxPyCu4I1Kuda"
+    },
+    {
+      "id": "BM-F2-Y2",
+      "storey_id": "F2",
+      "start_mm": [
+        150,
+        6850
+      ],
+      "end_mm": [
+        4850,
+        6850
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0t78Zr86TU_9lpyynjNfo5"
+    },
+    {
+      "id": "BM-F2-Y3",
+      "storey_id": "F2",
+      "start_mm": [
+        150,
+        10250
+      ],
+      "end_mm": [
+        4850,
+        10250
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "09uuy0ReLP4PUxDRSdHHbL"
+    },
+    {
+      "id": "BM-F2-Y4",
+      "storey_id": "F2",
+      "start_mm": [
+        150,
+        16350
+      ],
+      "end_mm": [
+        4850,
+        16350
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2X_m6x6zrKmOE_GkBZP52q"
+    },
+    {
+      "id": "BM-F2-XA",
+      "storey_id": "F2",
+      "start_mm": [
+        150,
+        150
+      ],
+      "end_mm": [
+        150,
+        16350
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1RxCmm_oDMuun8AZ7g1lMK"
+    },
+    {
+      "id": "BM-F2-XB",
+      "storey_id": "F2",
+      "start_mm": [
+        4850,
+        150
+      ],
+      "end_mm": [
+        4850,
+        16350
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0wnjwqDlHHKwobXuWVhDhe"
+    },
+    {
+      "id": "BM-F3-Y1",
+      "storey_id": "F3",
+      "start_mm": [
+        150,
+        150
+      ],
+      "end_mm": [
+        4850,
+        150
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3XoEN0iDvRePodKZgou_fg"
+    },
+    {
+      "id": "BM-F3-Y2",
+      "storey_id": "F3",
+      "start_mm": [
+        150,
+        6850
+      ],
+      "end_mm": [
+        4850,
+        6850
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0ldNPavXDJbw5OjAHtEKjj"
+    },
+    {
+      "id": "BM-F3-Y3",
+      "storey_id": "F3",
+      "start_mm": [
+        150,
+        10250
+      ],
+      "end_mm": [
+        4850,
+        10250
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1_cZj0PAXRo8FRxgffJgdb"
+    },
+    {
+      "id": "BM-F3-Y4",
+      "storey_id": "F3",
+      "start_mm": [
+        150,
+        16350
+      ],
+      "end_mm": [
+        4850,
+        16350
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2NlNGvZsPQuQPgCEUioboN"
+    },
+    {
+      "id": "BM-F3-XA",
+      "storey_id": "F3",
+      "start_mm": [
+        150,
+        150
+      ],
+      "end_mm": [
+        150,
+        16350
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2i2N8l3LrUYxlqAp1OG0h5"
+    },
+    {
+      "id": "BM-F3-XB",
+      "storey_id": "F3",
+      "start_mm": [
+        4850,
+        150
+      ],
+      "end_mm": [
+        4850,
+        16350
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3eessu3WLMiOP7911qrpAM"
+    },
+    {
+      "id": "BM-F4-Y1",
+      "storey_id": "F4",
+      "start_mm": [
+        150,
+        150
+      ],
+      "end_mm": [
+        4850,
+        150
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2JcZ9QGCTRuOIZtGUH2IyQ"
+    },
+    {
+      "id": "BM-F4-Y2",
+      "storey_id": "F4",
+      "start_mm": [
+        150,
+        6850
+      ],
+      "end_mm": [
+        4850,
+        6850
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3SoHRElNfK89tTbqiF4YM7"
+    },
+    {
+      "id": "BM-F4-Y3",
+      "storey_id": "F4",
+      "start_mm": [
+        150,
+        10250
+      ],
+      "end_mm": [
+        4850,
+        10250
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3nX5W$acLJle$6JJ5CO_8m"
+    },
+    {
+      "id": "BM-F4-Y4",
+      "storey_id": "F4",
+      "start_mm": [
+        150,
+        16350
+      ],
+      "end_mm": [
+        4850,
+        16350
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "206FvoH2HMLeKItu_1JXSm"
+    },
+    {
+      "id": "BM-F4-XA",
+      "storey_id": "F4",
+      "start_mm": [
+        150,
+        150
+      ],
+      "end_mm": [
+        150,
+        16350
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1U10wr891RMOM9FSxgECFh"
+    },
+    {
+      "id": "BM-F4-XB",
+      "storey_id": "F4",
+      "start_mm": [
+        4850,
+        150
+      ],
+      "end_mm": [
+        4850,
+        16350
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1bFXPs3iTPmRK8HWCEgAHd"
+    }
+  ],
+  "walls": [
+    {
+      "id": "W-F1-FRONT",
+      "storey_id": "F1",
+      "start_mm": [
+        0,
+        100
+      ],
+      "end_mm": [
+        5000,
+        100
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "3jneQ$yBDUp8uTO3ZbfK7j"
+    },
+    {
+      "id": "W-F1-REAR",
+      "storey_id": "F1",
+      "start_mm": [
+        0,
+        16400
+      ],
+      "end_mm": [
+        5000,
+        16400
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "3XZyZBlEDKHfYiJvDVjKeg"
+    },
+    {
+      "id": "W-F1-WEST",
+      "storey_id": "F1",
+      "start_mm": [
+        100,
+        0
+      ],
+      "end_mm": [
+        100,
+        16500
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "2AbQHdPobJf8k_rbYQgJRg"
+    },
+    {
+      "id": "W-F1-EAST",
+      "storey_id": "F1",
+      "start_mm": [
+        4900,
+        0
+      ],
+      "end_mm": [
+        4900,
+        16500
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "3hSu3jflnIsheZFYG02pr$"
+    },
+    {
+      "id": "W-F1-WC-FRONT",
+      "storey_id": "F1",
+      "start_mm": [
+        200,
+        6850
+      ],
+      "end_mm": [
+        2200,
+        6850
+      ],
+      "thickness_mm": 100,
+      "assembly_id": "WALL_WC_100",
+      "ifc_guid": "3XAp5He6fV8PnhqDzdjm$0"
+    },
+    {
+      "id": "W-F1-WC-SIDE",
+      "storey_id": "F1",
+      "start_mm": [
+        2200,
+        6850
+      ],
+      "end_mm": [
+        2200,
+        10250
+      ],
+      "thickness_mm": 100,
+      "assembly_id": "WALL_WC_100",
+      "ifc_guid": "2_hG0A8mzJOAJku9XA4Huu"
+    },
+    {
+      "id": "W-F1-KIT-DIV",
+      "storey_id": "F1",
+      "start_mm": [
+        200,
+        10250
+      ],
+      "end_mm": [
+        4800,
+        10250
+      ],
+      "thickness_mm": 100,
+      "assembly_id": "WALL_INT_100",
+      "ifc_guid": "06hF8WyNjJofEeIf2mMhJ0"
+    },
+    {
+      "id": "W-F1-YARD-REAR",
+      "storey_id": "F1",
+      "start_mm": [
+        0,
+        17900
+      ],
+      "end_mm": [
+        5000,
+        17900
+      ],
+      "thickness_mm": 200,
+      "height_mm": 2600,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "allow_courtyard_boundary": true,
+      "ifc_guid": "217euHpbHVfOuCUgKsY$vV"
+    },
+    {
+      "id": "W-F2-FRONT",
+      "storey_id": "F2",
+      "start_mm": [
+        0,
+        150
+      ],
+      "end_mm": [
+        5000,
+        150
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "0xV56xp9LMm9I3G_DKwvYa"
+    },
+    {
+      "id": "W-F2-REAR",
+      "storey_id": "F2",
+      "start_mm": [
+        0,
+        16400
+      ],
+      "end_mm": [
+        5000,
+        16400
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "2pIi4NepHICPZukijeJHML"
+    },
+    {
+      "id": "W-F2-WEST",
+      "storey_id": "F2",
+      "start_mm": [
+        100,
+        0
+      ],
+      "end_mm": [
+        100,
+        16500
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "19rn7WS89V7Rl4zs0T9UgB"
+    },
+    {
+      "id": "W-F2-EAST",
+      "storey_id": "F2",
+      "start_mm": [
+        4900,
+        0
+      ],
+      "end_mm": [
+        4900,
+        16500
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "2fAR0ORabTZBe14XoLQERc"
+    },
+    {
+      "id": "W-F2-WC-FRONT",
+      "storey_id": "F2",
+      "start_mm": [
+        200,
+        6850
+      ],
+      "end_mm": [
+        2200,
+        6850
+      ],
+      "thickness_mm": 100,
+      "assembly_id": "WALL_WC_100",
+      "ifc_guid": "1Tyf8ct7TL_AedVQQQlTfe"
+    },
+    {
+      "id": "W-F2-WC-SIDE",
+      "storey_id": "F2",
+      "start_mm": [
+        2200,
+        6850
+      ],
+      "end_mm": [
+        2200,
+        10250
+      ],
+      "thickness_mm": 100,
+      "assembly_id": "WALL_WC_100",
+      "ifc_guid": "29Dr0PTUTV0gzmTDXR2_yp"
+    },
+    {
+      "id": "W-F2-KIT-DIV",
+      "storey_id": "F2",
+      "start_mm": [
+        200,
+        10250
+      ],
+      "end_mm": [
+        4800,
+        10250
+      ],
+      "thickness_mm": 100,
+      "assembly_id": "WALL_INT_100",
+      "ifc_guid": "2Gk46aDtHTqes3Qpt3ZrGo"
+    },
+    {
+      "id": "W-F3-LOGGIA",
+      "storey_id": "F3",
+      "start_mm": [
+        0,
+        1450
+      ],
+      "end_mm": [
+        5000,
+        1450
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "2f_X1jMP1P59jNQZiaa5MQ"
+    },
+    {
+      "id": "W-F3-REAR",
+      "storey_id": "F3",
+      "start_mm": [
+        0,
+        16400
+      ],
+      "end_mm": [
+        5000,
+        16400
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "3cMjvMC9bIDukWCsaU2Uk1"
+    },
+    {
+      "id": "W-F3-WEST",
+      "storey_id": "F3",
+      "start_mm": [
+        100,
+        0
+      ],
+      "end_mm": [
+        100,
+        16500
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "007xzoCzzRQgtwl3me5fYW"
+    },
+    {
+      "id": "W-F3-EAST",
+      "storey_id": "F3",
+      "start_mm": [
+        4900,
+        0
+      ],
+      "end_mm": [
+        4900,
+        16500
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "2bzeCmxfjIHxADIcki0_lh"
+    },
+    {
+      "id": "W-F3-BED1-BACK",
+      "storey_id": "F3",
+      "start_mm": [
+        200,
+        6850
+      ],
+      "end_mm": [
+        4800,
+        6850
+      ],
+      "thickness_mm": 100,
+      "assembly_id": "WALL_INT_100",
+      "ifc_guid": "3JI3PkTUjMy8Bsv9vUyvgX"
+    },
+    {
+      "id": "W-F3-WC-MID",
+      "storey_id": "F3",
+      "start_mm": [
+        200,
+        8500
+      ],
+      "end_mm": [
+        2200,
+        8500
+      ],
+      "thickness_mm": 100,
+      "assembly_id": "WALL_WC_100",
+      "ifc_guid": "31lgig639M5vEr6nMlbjY$"
+    },
+    {
+      "id": "W-F3-WC-SIDE",
+      "storey_id": "F3",
+      "start_mm": [
+        2200,
+        6850
+      ],
+      "end_mm": [
+        2200,
+        10250
+      ],
+      "thickness_mm": 100,
+      "assembly_id": "WALL_WC_100",
+      "ifc_guid": "2vdVxcYUjIrxVeJM69Mael"
+    },
+    {
+      "id": "W-F3-BED2-DIV",
+      "storey_id": "F3",
+      "start_mm": [
+        200,
+        10250
+      ],
+      "end_mm": [
+        4800,
+        10250
+      ],
+      "thickness_mm": 100,
+      "assembly_id": "WALL_INT_100",
+      "ifc_guid": "2ofUUHiF1OhP0uXrg$p9x6"
+    },
+    {
+      "id": "W-F4-ALTAR-FRONT",
+      "storey_id": "F4",
+      "start_mm": [
+        2400,
+        350
+      ],
+      "end_mm": [
+        5000,
+        350
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "2H1eZvw25TQg8E3Rguaf$p"
+    },
+    {
+      "id": "W-F4-TERRACE-DIV",
+      "storey_id": "F4",
+      "start_mm": [
+        2400,
+        350
+      ],
+      "end_mm": [
+        2400,
+        6850
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "3J59ESaaLKwgn7rsi$IwTu"
+    },
+    {
+      "id": "W-F4-MID-FRONT",
+      "storey_id": "F4",
+      "start_mm": [
+        200,
+        6850
+      ],
+      "end_mm": [
+        4800,
+        6850
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "0$YlsQdFbVuPIjtBrbyEM$"
+    },
+    {
+      "id": "W-F4-REAR",
+      "storey_id": "F4",
+      "start_mm": [
+        0,
+        16400
+      ],
+      "end_mm": [
+        5000,
+        16400
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "0uOhcZHXjUN8zsZXMFiTkG"
+    },
+    {
+      "id": "W-F4-WEST",
+      "storey_id": "F4",
+      "start_mm": [
+        100,
+        0
+      ],
+      "end_mm": [
+        100,
+        16500
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "1zjNVvTZvQ_OA9dvHSFPjI"
+    },
+    {
+      "id": "W-F4-EAST",
+      "storey_id": "F4",
+      "start_mm": [
+        4900,
+        0
+      ],
+      "end_mm": [
+        4900,
+        16500
+      ],
+      "thickness_mm": 200,
+      "assembly_id": "WALL_EXT_200",
+      "is_exterior": true,
+      "ifc_guid": "17T1wocFrNAgIr4i1Px19F"
+    },
+    {
+      "id": "W-F4-LAUNDRY-DIV",
+      "storey_id": "F4",
+      "start_mm": [
+        200,
+        10250
+      ],
+      "end_mm": [
+        4800,
+        10250
+      ],
+      "thickness_mm": 100,
+      "assembly_id": "WALL_INT_100",
+      "ifc_guid": "384bhTtPTLNRrL305UV3Gh"
+    },
+    {
+      "id": "W-ROOF-PARAPET-E",
+      "storey_id": "ROOF",
+      "start_mm": [
+        4900,
+        0
+      ],
+      "end_mm": [
+        4900,
+        16500
+      ],
+      "thickness_mm": 150,
+      "height_mm": 900,
+      "assembly_id": "WALL_PARAPET_150",
+      "is_exterior": true,
+      "ifc_guid": "1Yt9adoPLINect0JdTjxYa"
+    },
+    {
+      "id": "W-ROOF-PARAPET-W",
+      "storey_id": "ROOF",
+      "start_mm": [
+        100,
+        1400
+      ],
+      "end_mm": [
+        100,
+        16500
+      ],
+      "thickness_mm": 150,
+      "height_mm": 500,
+      "assembly_id": "WALL_PARAPET_150",
+      "is_exterior": true,
+      "ifc_guid": "0kCoH88cDJ$RumVRQBPQ5z"
+    }
+  ],
+  "openings": [
+    {
+      "id": "D-F1-SHOP",
+      "storey_id": "F1",
+      "host_wall_id": "W-F1-FRONT",
+      "kind": "door",
+      "sku": "DOOR-SHOP-4PANEL-4200x3000",
+      "offset_mm": 400,
+      "width_mm": 4200,
+      "height_mm": 3000,
+      "ifc_guid": "2Su25xpKjIbf3Ro0pMp$bM",
+      "opening_void_guid": "0ZR7N8rJzLWf1BZCZwA9Mc"
+    },
+    {
+      "id": "D-F1-WC1",
+      "storey_id": "F1",
+      "host_wall_id": "W-F1-WC-SIDE",
+      "kind": "door",
+      "sku": "DOOR-WC-ALU-750x2100",
+      "offset_mm": 200,
+      "width_mm": 750,
+      "height_mm": 2100,
+      "swing_dir": "in_pos",
+      "ifc_guid": "1FPfMIaQDOxu7u4EyKk2qJ",
+      "opening_void_guid": "113Cri775MqBQXdViggyZm"
+    },
+    {
+      "id": "D-F1-KIT",
+      "storey_id": "F1",
+      "host_wall_id": "W-F1-KIT-DIV",
+      "kind": "door",
+      "sku": "DOOR-WOOD-1PANEL-900x2200",
+      "offset_mm": 2800,
+      "width_mm": 900,
+      "height_mm": 2200,
+      "ifc_guid": "0C$UVRMo5TyRKeeh51Vpp5",
+      "opening_void_guid": "1BtDbx2rvJeufjo0jX5sOi"
+    },
+    {
+      "id": "D-F1-BACK",
+      "storey_id": "F1",
+      "host_wall_id": "W-F1-REAR",
+      "kind": "door",
+      "sku": "DOOR-REAR-ALU-900x2200",
+      "offset_mm": 3500,
+      "width_mm": 900,
+      "height_mm": 2200,
+      "ifc_guid": "0ghMTXq1nV_P5kURM7q$ae",
+      "opening_void_guid": "22wnr8A2HGAwsuE7CyBKw9"
+    },
+    {
+      "id": "W-F1-BACK",
+      "storey_id": "F1",
+      "host_wall_id": "W-F1-REAR",
+      "kind": "window",
+      "sku": "WIN-REAR-2PANEL-1800x1400",
+      "offset_mm": 900,
+      "width_mm": 1800,
+      "height_mm": 1400,
+      "sill_height_mm": 950,
+      "ifc_guid": "3nmSYYOdTUa9HOL7dDt2Zz",
+      "opening_void_guid": "19QqtJjhLPxgBcrMWM5lou"
+    },
+    {
+      "id": "W-F2-FRONT-SLIDE",
+      "storey_id": "F2",
+      "host_wall_id": "W-F2-FRONT",
+      "kind": "window",
+      "sku": "WIN-SLIDE-3PANEL-4200x2100",
+      "offset_mm": 400,
+      "width_mm": 4200,
+      "height_mm": 2100,
+      "sill_height_mm": 550,
+      "ifc_guid": "2kAP0P2b5MNORgezxwR1ib",
+      "opening_void_guid": "1ipoevyiLSdwk7BfxHSB5P"
+    },
+    {
+      "id": "D-F2-WC2",
+      "storey_id": "F2",
+      "host_wall_id": "W-F2-WC-SIDE",
+      "kind": "door",
+      "sku": "DOOR-WC-ALU-750x2100",
+      "offset_mm": 200,
+      "width_mm": 750,
+      "height_mm": 2100,
+      "swing_dir": "in_pos",
+      "ifc_guid": "2vFUIhWirGE9QpacCg$dST",
+      "opening_void_guid": "0_TZFr_YTGBO9OgX9zSh$4"
+    },
+    {
+      "id": "D-F2-KIT",
+      "storey_id": "F2",
+      "host_wall_id": "W-F2-KIT-DIV",
+      "kind": "door",
+      "sku": "DOOR-WOOD-1PANEL-900x2200",
+      "offset_mm": 3100,
+      "width_mm": 900,
+      "height_mm": 2200,
+      "ifc_guid": "3f4obWb0vUSv9qmAlLXqpo",
+      "opening_void_guid": "12zHxd8YjH48wGrb0ZhIBh"
+    },
+    {
+      "id": "W-F2-BACK",
+      "storey_id": "F2",
+      "host_wall_id": "W-F2-REAR",
+      "kind": "window",
+      "sku": "WIN-REAR-2PANEL-1800x1400",
+      "offset_mm": 1500,
+      "width_mm": 1800,
+      "height_mm": 1400,
+      "sill_height_mm": 900,
+      "ifc_guid": "2evUDjhSnNweIjN9ZwpjSp",
+      "opening_void_guid": "1ZWXiAFmjVSQgAsNjkHJEU"
+    },
+    {
+      "id": "D-F3-BALC",
+      "storey_id": "F3",
+      "host_wall_id": "W-F3-LOGGIA",
+      "kind": "door",
+      "sku": "DOOR-SLIDE-LOGGIA-4200x2500",
+      "offset_mm": 400,
+      "width_mm": 4200,
+      "height_mm": 2500,
+      "ifc_guid": "258I$2E55OXP8JtdI61bxa",
+      "opening_void_guid": "2y3aG3T$9SvvMgGU4cSEOx"
+    },
+    {
+      "id": "D-F3-BED1",
+      "storey_id": "F3",
+      "host_wall_id": "W-F3-BED1-BACK",
+      "kind": "door",
+      "sku": "DOOR-WOOD-1PANEL-900x2200",
+      "offset_mm": 3200,
+      "width_mm": 900,
+      "height_mm": 2200,
+      "ifc_guid": "0mCDGwwIvIFRGq2p2gNckx",
+      "opening_void_guid": "2DHQ$GV8DT1umBIxCZAvpt"
+    },
+    {
+      "id": "D-F3-WC3",
+      "storey_id": "F3",
+      "host_wall_id": "W-F3-BED1-BACK",
+      "kind": "door",
+      "sku": "DOOR-WC-ALU-750x2100",
+      "offset_mm": 1100,
+      "width_mm": 750,
+      "height_mm": 2100,
+      "swing_dir": "in_pos",
+      "ifc_guid": "0pWmP$rJDN9g7skyS3zmMQ",
+      "opening_void_guid": "3gsJY3yPLJ6uLQb2j849_3"
+    },
+    {
+      "id": "D-F3-BED2",
+      "storey_id": "F3",
+      "host_wall_id": "W-F3-BED2-DIV",
+      "kind": "door",
+      "sku": "DOOR-WOOD-1PANEL-900x2200",
+      "offset_mm": 3200,
+      "width_mm": 900,
+      "height_mm": 2200,
+      "ifc_guid": "16cCGDjKXUAgkY_CgQp6hr",
+      "opening_void_guid": "0oHWMVzT1GXegACyN2ubkT"
+    },
+    {
+      "id": "D-F3-WC4",
+      "storey_id": "F3",
+      "host_wall_id": "W-F3-BED2-DIV",
+      "kind": "door",
+      "sku": "DOOR-WC-ALU-750x2100",
+      "offset_mm": 1100,
+      "width_mm": 750,
+      "height_mm": 2100,
+      "swing_dir": "in_neg",
+      "ifc_guid": "2ybtDmKu1GqvdbjcPGd1wv",
+      "opening_void_guid": "2WRbhC$QrNiBv1VzjI0Uuw"
+    },
+    {
+      "id": "W-F3-BACK",
+      "storey_id": "F3",
+      "host_wall_id": "W-F3-REAR",
+      "kind": "window",
+      "sku": "WIN-REAR-2PANEL-1800x1400",
+      "offset_mm": 1600,
+      "width_mm": 1800,
+      "height_mm": 1400,
+      "sill_height_mm": 850,
+      "ifc_guid": "1rv2GisKrRtfpmFTGg3Jjx",
+      "opening_void_guid": "0mBq5PyP9VI95QlgyIXhDK"
+    },
+    {
+      "id": "W-F4-ALTAR-LOUVER",
+      "storey_id": "F4",
+      "host_wall_id": "W-F4-ALTAR-FRONT",
+      "kind": "window",
+      "sku": "WIN-LOUVER-BACK-2100x2200",
+      "offset_mm": 200,
+      "width_mm": 2100,
+      "height_mm": 2200,
+      "sill_height_mm": 450,
+      "ifc_guid": "2DFtZ$OALQJgYwwVXf7d4v",
+      "opening_void_guid": "1A4diovFfPiuIhJd3P_5Bi"
+    },
+    {
+      "id": "D-F4-TERRACE-SIDE",
+      "storey_id": "F4",
+      "host_wall_id": "W-F4-TERRACE-DIV",
+      "kind": "door",
+      "sku": "DOOR-SLIDE-TERRACE-2000x2400",
+      "offset_mm": 1800,
+      "width_mm": 2000,
+      "height_mm": 2400,
+      "ifc_guid": "3ekiZBsPrIqhkdA64UYLhE",
+      "opening_void_guid": "0pO6WHSM5QCe41AgGUBuxv"
+    },
+    {
+      "id": "D-F4-TERRACE-HALL",
+      "storey_id": "F4",
+      "host_wall_id": "W-F4-MID-FRONT",
+      "kind": "door",
+      "sku": "DOOR-REAR-ALU-900x2200",
+      "offset_mm": 900,
+      "width_mm": 900,
+      "height_mm": 2200,
+      "ifc_guid": "0q2wru7I5LaAwKy8Jd1xV8",
+      "opening_void_guid": "0g33T8ETXGSwtAw4Jw2hCG"
+    },
+    {
+      "id": "D-F4-ALTAR",
+      "storey_id": "F4",
+      "host_wall_id": "W-F4-MID-FRONT",
+      "kind": "door",
+      "sku": "DOOR-WOOD-1PANEL-900x2200",
+      "offset_mm": 3300,
+      "width_mm": 900,
+      "height_mm": 2200,
+      "ifc_guid": "1LPnfK$mzTn9$vqc7lGkmd",
+      "opening_void_guid": "1PZBs6pjTVkBCNC7im6iFX"
+    },
+    {
+      "id": "D-F4-LAUNDRY",
+      "storey_id": "F4",
+      "host_wall_id": "W-F4-LAUNDRY-DIV",
+      "kind": "door",
+      "sku": "DOOR-REAR-ALU-900x2200",
+      "offset_mm": 3200,
+      "width_mm": 900,
+      "height_mm": 2200,
+      "ifc_guid": "06umyTiWvSz8jYyDBncjRN",
+      "opening_void_guid": "3rRmYeJGbM7vbfdYbHo6Cy"
+    },
+    {
+      "id": "W-F4-BACK",
+      "storey_id": "F4",
+      "host_wall_id": "W-F4-REAR",
+      "kind": "window",
+      "sku": "WIN-REAR-2PANEL-1800x1400",
+      "offset_mm": 1600,
+      "width_mm": 1800,
+      "height_mm": 1400,
+      "sill_height_mm": 900,
+      "ifc_guid": "3HEZ5xXHLN1h26WZw8_MRw",
+      "opening_void_guid": "0b9e7yEezKGvD$sNCWmOlJ"
+    }
+  ],
+  "stairs": [
+    {
+      "id": "STAIR-F1-F2",
+      "storey_id": "F1",
+      "rect_mm": [
+        2550,
+        7100,
+        2150,
+        3000
+      ],
+      "tread_depth_mm": 290,
+      "clear_headroom_mm": 2450,
+      "ifc_guid": "1t16HkFPrNXR75flaGIEhr",
+      "num_risers": 25,
+      "total_rise_mm": 3900,
+      "riser_height_mm": 156.0
+    },
+    {
+      "id": "STAIR-F2-F3",
+      "storey_id": "F2",
+      "rect_mm": [
+        3250,
+        7100,
+        1500,
+        3000
+      ],
+      "tread_depth_mm": 280,
+      "clear_headroom_mm": 2300,
+      "ifc_guid": "1LEXhkA8bPCv8eEYr$K8YO",
+      "num_risers": 21,
+      "total_rise_mm": 3400,
+      "riser_height_mm": 161.905
+    },
+    {
+      "id": "STAIR-F3-F4",
+      "storey_id": "F3",
+      "rect_mm": [
+        3250,
+        7100,
+        1500,
+        3000
+      ],
+      "tread_depth_mm": 280,
+      "clear_headroom_mm": 2300,
+      "ifc_guid": "3Qto5$1TnGnx_HpZHjVCys",
+      "num_risers": 21,
+      "total_rise_mm": 3400,
+      "riser_height_mm": 161.905
+    }
+  ],
+  "railings": [
+    {
+      "id": "RAIL-F3-LOGGIA",
+      "storey_id": "F3",
+      "start_mm": [
+        350,
+        80
+      ],
+      "end_mm": [
+        4650,
+        80
+      ],
+      "length_mm": 4300,
+      "height_mm": 1100,
+      "ifc_guid": "1mXq8nQgHNsRrrVHuRQI8G"
+    },
+    {
+      "id": "RAIL-F4-TERRACE",
+      "storey_id": "F4",
+      "start_mm": [
+        350,
+        80
+      ],
+      "end_mm": [
+        2380,
+        80
+      ],
+      "length_mm": 2030,
+      "height_mm": 1100,
+      "ifc_guid": "2GjDqx55fKbvjd0oR3vsrE"
+    }
+  ],
+  "facade_elements": [
+    {
+      "id": "FAC-F1-SIGNAGE-PLANTER",
+      "storey_id": "F1",
+      "kind": "signage_planter",
+      "name": "Hộp biển hiệu ốp gỗ ngoài trời 'BÁNH CUỐN CAO BẰNG' kiêm bồn trồng cây Monstera chống thấm",
+      "work_code": "SIGNAGE_PLANTER_BOX_SET",
+      "qty": 1,
+      "unit": "hệ",
+      "bbox_min_mm": [
+        -60,
+        -520,
+        3080
+      ],
+      "bbox_max_mm": [
+        5060,
+        50,
+        4180
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "2yoozrMbnPXgThHz3evFD4"
+    },
+    {
+      "id": "FAC-F4-VERTICAL-LOUVERS",
+      "storey_id": "F4",
+      "kind": "louver_screen",
+      "name": "Hệ 16 thanh lam gỗ nhựa đứng chắn nắng mặt tiền Phòng thờ Tầng 4 (2.3m x 3.45m)",
+      "work_code": "F4_TIMBER_LOUVER_M2",
+      "qty": 7.94,
+      "unit": "m2",
+      "bbox_min_mm": [
+        2450,
+        20,
+        10800
+      ],
+      "bbox_max_mm": [
+        4700,
+        150,
+        14250
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "2TjAJWDZTPp9sh6HA6j_S8"
+    },
+    {
+      "id": "FAC-F4-PERGOLA",
+      "storey_id": "F4",
+      "kind": "pergola",
+      "name": "Hệ giàn Pergola khung thép bọc gỗ ngoài trời sân thượng Tầng 4 (2.25m x 1.80m)",
+      "work_code": "F4_PERGOLA_CANOPY_M2",
+      "qty": 4.05,
+      "unit": "m2",
+      "bbox_min_mm": [
+        150,
+        -360,
+        14180
+      ],
+      "bbox_max_mm": [
+        2400,
+        1450,
+        14380
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "3lP5dljGTN0A7GZs0HLKoW"
+    },
+    {
+      "id": "FAC-SOFFIT-WOOD-ALL",
+      "storey_id": "F3",
+      "kind": "wood_soffit",
+      "name": "Trần ốp thanh gỗ nhựa chống ẩm hiên Tầng 1, Loggia Tầng 3 & Sân thượng Tầng 4",
+      "work_code": "WOOD_CEILING_SOFFIT_M2",
+      "qty": 18.6,
+      "unit": "m2",
+      "bbox_min_mm": [
+        350,
+        0,
+        10320
+      ],
+      "bbox_max_mm": [
+        4650,
+        1450,
+        10440
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "1BAE84XDDPax6BomkEuhEX"
+    },
+    {
+      "id": "ROOF-SKYLIGHT-GLASS",
+      "storey_id": "ROOF",
+      "kind": "skylight",
+      "name": "Mái kính cường lực 10mm lấy sáng & thông gió đối lưu Giếng trời giữa nhà",
+      "work_code": "SKYLIGHT_TEMPERED_GLASS_M2",
+      "qty": 4.2,
+      "unit": "m2",
+      "bbox_min_mm": [
+        2050,
+        7100,
+        14120
+      ],
+      "bbox_max_mm": [
+        3650,
+        9700,
+        14260
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "0r$ewThqLKrRa3T6JRhbTN"
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "FX-F1-TBL1",
+      "storey_id": "F1",
+      "space_id": "SP-F1-SHOP",
+      "sku": "FURN-DINING-TABLE-4SEAT",
+      "pos_mm": [
+        1050,
+        2100,
+        0
+      ],
+      "rot_deg": 0,
+      "ifc_guid": "2XFes1FibHPexPnIfNCEym"
+    },
+    {
+      "id": "FX-F1-TBL2",
+      "storey_id": "F1",
+      "space_id": "SP-F1-SHOP",
+      "sku": "FURN-DINING-TABLE-4SEAT",
+      "pos_mm": [
+        1050,
+        4400,
+        0
+      ],
+      "rot_deg": 0,
+      "ifc_guid": "3nmekq52XK4AEHKGRx9r68"
+    },
+    {
+      "id": "FX-F1-TBL3",
+      "storey_id": "F1",
+      "space_id": "SP-F1-SHOP",
+      "sku": "FURN-DINING-TABLE-4SEAT",
+      "pos_mm": [
+        3950,
+        2100,
+        0
+      ],
+      "rot_deg": 0,
+      "ifc_guid": "2l8Nj5rhHQORqmpiKs2Aob"
+    },
+    {
+      "id": "FX-F1-TBL4",
+      "storey_id": "F1",
+      "space_id": "SP-F1-SHOP",
+      "sku": "FURN-DINING-TABLE-4SEAT",
+      "pos_mm": [
+        3950,
+        4400,
+        0
+      ],
+      "rot_deg": 0,
+      "ifc_guid": "12Bw8e_sXKJOs5$Idc_2TF"
+    },
+    {
+      "id": "FX-F1-LMP",
+      "storey_id": "F1",
+      "space_id": "SP-F1-SHOP",
+      "sku": "LIGHT-RATTAN-PENDANT-420",
+      "qty": 4,
+      "pos_mm": [
+        2500,
+        350,
+        2600
+      ],
+      "rot_deg": 0,
+      "ifc_guid": "1GO6pL8dDKv9c7j9qoutnq"
+    },
+    {
+      "id": "FX-F1-STEAMER",
+      "storey_id": "F1",
+      "space_id": "SP-F1-KITCHEN",
+      "sku": "KIT-STEAMER-COUNTER-2200",
+      "pos_mm": [
+        1600,
+        13200,
+        0
+      ],
+      "rot_deg": 90,
+      "ifc_guid": "2$wPBIZeDSv9Xa_R7N3x0a"
+    },
+    {
+      "id": "FX-F1-WC-T",
+      "storey_id": "F1",
+      "space_id": "SP-F1-WC1",
+      "sku": "SAN-TOILET-1PC-305",
+      "pos_mm": [
+        650,
+        9350,
+        0
+      ],
+      "rot_deg": 0,
+      "ifc_guid": "0Y7gGE$I9VKuSbZ6OSGfE8"
+    },
+    {
+      "id": "FX-F1-WC-B",
+      "storey_id": "F1",
+      "space_id": "SP-F1-WC1",
+      "sku": "SAN-BASIN-CABINET-600",
+      "pos_mm": [
+        650,
+        7450,
+        0
+      ],
+      "rot_deg": 0,
+      "ifc_guid": "3OPh8$m6rMoBvayLhFDMaM"
+    },
+    {
+      "id": "FX-F2-CAB",
+      "storey_id": "F2",
+      "space_id": "SP-F2-KITCHEN",
+      "sku": "KIT-HOME-CABINET-2800",
+      "pos_mm": [
+        1800,
+        13200,
+        3900
+      ],
+      "rot_deg": 90,
+      "ifc_guid": "3ZGsQAZtvOUxvrL6cXhPLa"
+    },
+    {
+      "id": "FX-F2-TBL",
+      "storey_id": "F2",
+      "space_id": "SP-F2-KITCHEN",
+      "sku": "FURN-DINING-TABLE-4SEAT",
+      "pos_mm": [
+        3700,
+        13200,
+        3900
+      ],
+      "rot_deg": 90,
+      "ifc_guid": "2ZjfTZwUHOgOXWMUTfm02U"
+    },
+    {
+      "id": "FX-F2-WC-T",
+      "storey_id": "F2",
+      "space_id": "SP-F2-WC2",
+      "sku": "SAN-TOILET-1PC-305",
+      "pos_mm": [
+        650,
+        9350,
+        3900
+      ],
+      "rot_deg": 0,
+      "ifc_guid": "1qEIRviafVuQIXQoJ1YGp1"
+    },
+    {
+      "id": "FX-F2-WC-B",
+      "storey_id": "F2",
+      "space_id": "SP-F2-WC2",
+      "sku": "SAN-BASIN-CABINET-600",
+      "pos_mm": [
+        650,
+        8350,
+        3900
+      ],
+      "rot_deg": 0,
+      "ifc_guid": "1$CKg6pM9LUAoSbJGmQYxR"
+    },
+    {
+      "id": "FX-F2-WC-S",
+      "storey_id": "F2",
+      "space_id": "SP-F2-WC2",
+      "sku": "SAN-SHOWER-RAIN-900",
+      "pos_mm": [
+        750,
+        7400,
+        3900
+      ],
+      "rot_deg": 0,
+      "ifc_guid": "3qvQz_pLLU0QGrDCXZqLnt"
+    },
+    {
+      "id": "FX-F3-LMP",
+      "storey_id": "F3",
+      "space_id": "SP-F3-BALCONY",
+      "sku": "LIGHT-RATTAN-PENDANT-420",
+      "qty": 4,
+      "pos_mm": [
+        2500,
+        600,
+        9900
+      ],
+      "rot_deg": 0,
+      "ifc_guid": "2g6ox5hrfHLfo4uhWBcD4p"
+    },
+    {
+      "id": "FX-F3-WC3-T",
+      "storey_id": "F3",
+      "space_id": "SP-F3-WC3",
+      "sku": "SAN-TOILET-1PC-305",
+      "pos_mm": [
+        600,
+        8000,
+        7300
+      ],
+      "rot_deg": 0,
+      "ifc_guid": "0JHG6H235VB8Q_AuCKtkYe"
+    },
+    {
+      "id": "FX-F3-WC3-B",
+      "storey_id": "F3",
+      "space_id": "SP-F3-WC3",
+      "sku": "SAN-BASIN-CABINET-600",
+      "pos_mm": [
+        1750,
+        8000,
+        7300
+      ],
+      "rot_deg": 0,
+      "ifc_guid": "0SQ8K8uUXQpBb2NTrSD8HC"
+    },
+    {
+      "id": "FX-F3-WC3-S",
+      "storey_id": "F3",
+      "space_id": "SP-F3-WC3",
+      "sku": "SAN-SHOWER-RAIN-900",
+      "pos_mm": [
+        650,
+        7350,
+        7300
+      ],
+      "rot_deg": 0,
+      "ifc_guid": "0cAv_N$gzU5QAoitVmXQd3"
+    },
+    {
+      "id": "FX-F3-WC4-T",
+      "storey_id": "F3",
+      "space_id": "SP-F3-WC4",
+      "sku": "SAN-TOILET-1PC-305",
+      "pos_mm": [
+        600,
+        9450,
+        7300
+      ],
+      "rot_deg": 0,
+      "ifc_guid": "0TKgEpczXOJvkPgGl0jd6$"
+    },
+    {
+      "id": "FX-F3-WC4-B",
+      "storey_id": "F3",
+      "space_id": "SP-F3-WC4",
+      "sku": "SAN-BASIN-CABINET-600",
+      "pos_mm": [
+        1750,
+        8950,
+        7300
+      ],
+      "rot_deg": 0,
+      "ifc_guid": "3Fg2Ex4TbHLQDC64c7tfE3"
+    },
+    {
+      "id": "FX-ROOF-MEP",
+      "storey_id": "ROOF",
+      "sku": "MEP-ROOF-WATER-SOLAR",
+      "pos_mm": [
+        1600,
+        12500,
+        14100
+      ],
+      "rot_deg": 0,
+      "ifc_guid": "2PvNbxlDDVLu1vqhzEeBvQ"
+    }
+  ],
+  "epistemic_registry": [
+    {
+      "item": "site_dimensions_and_program",
+      "status": "USER_CONFIRMED",
+      "note": "Chủ dự án đã xác nhận lô đất 5.0x18.0m, sân sau 1.5m và công năng 4 tầng."
+    },
+    {
+      "item": "facade_proportions_and_materials",
+      "status": "ASSUMED",
+      "note": "Trích xuất tỷ lệ lam gỗ, hộp biển hiệu và bảng màu từ ảnh tham chiếu mặt tiền."
+    },
+    {
+      "item": "structural_column_beam_sizes",
+      "status": "ASSUMED",
+      "note": "Tiết diện cột 200x300, dầm 200x350, sàn dày 120mm là giả định sơ bộ kiến trúc; cần kỹ sư kết cấu tính toán."
+    },
+    {
+      "item": "rebar_schedule_and_deep_foundation",
+      "status": "MISSING",
+      "note": "Chưa có khảo sát địa chất và bảng thống kê cốt thép (BBS); giữ trạng thái Null != 0 trong dự toán."
+    }
+  ],
+  "ifc_guid": "3WN9qfe2PHMPKqNDYREiBH",
+  "building_ifc_guid": "23VEZx6OfMDOck3bHMSCIF"
+}

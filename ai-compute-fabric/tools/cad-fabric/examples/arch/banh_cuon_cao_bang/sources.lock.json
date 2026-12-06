@@ -1,0 +1,30 @@
+{
+  "project_id": "BCCB-SHOPHOUSE-01",
+  "locked_at": "2026-12-06",
+  "sources": [
+    {
+      "id": "USER-BRIEF-20261206",
+      "kind": "user_confirmation",
+      "status": "USER_CONFIRMED",
+      "scope": "Kích thước đất 5x18m, cao độ tầng, công năng 4 tầng"
+    },
+    {
+      "id": "FACADE-REF-IMAGE",
+      "kind": "visual_reference",
+      "status": "ASSUMED",
+      "scope": "Tỷ lệ chi tiết mặt tiền, bảng màu kem-gỗ sồi ấm, hệ lam & bồn cây"
+    },
+    {
+      "id": "AL1-BASE-VN-2026Q4",
+      "kind": "catalog",
+      "status": "VERIFIED",
+      "scope": "Kích thước cửa, thiết bị vệ sinh, bếp & gạch ốp lát"
+    },
+    {
+      "id": "DEMO-VN-2026Q4-NOT-OFFICIAL-QUOTE",
+      "kind": "pricebook_demo",
+      "status": "DEMO",
+      "scope": "Đơn giá tham khảo kiểm thử đường ống (không phải báo giá thị trường chốt)"
+    }
+  ]
+}

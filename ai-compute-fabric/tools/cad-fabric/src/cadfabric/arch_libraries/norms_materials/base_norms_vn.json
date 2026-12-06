@@ -1,0 +1,70 @@
+{
+  "library": "AL4_norms_materials",
+  "version": "1.0.0",
+  "source_id": "DEMO-VN-2026Q4-NOT-OFFICIAL-QUOTE",
+  "status": "DEMO",
+  "effective_from": "2026-10-01",
+  "effective_to": "2027-03-31",
+  "vat_included": false,
+  "disclaimer": "Đơn giá và định mức mẫu phục vụ kiểm thử kỹ thuật đường ống (nhãn DEMO). Không phải báo giá thị trường chốt hay hồ sơ dự toán pháp lý.",
+  "area_contract_factors": {
+    "foundation_pile_or_strip": 0.45,
+    "ground_and_upper_floors": 1.00,
+    "covered_balcony_loggia": 1.00,
+    "open_terrace_pergola": 0.65,
+    "rc_flat_roof": 0.50,
+    "rear_courtyard_paved": 0.35,
+    "quick_turnkey_rate_vnd_per_m2": 6800000
+  },
+  "wall_assemblies": {
+    "WALL_EXT_200": {
+      "name": "Tường bao xây gạch ống 8x8x18 dày 200mm, trát vữa XM M75 2 mặt dày 15mm, sơn chống thấm ngoài & sơn nội thất trong",
+      "thickness_mm": 200,
+      "brick_per_m2_net": 115,
+      "mortar_m3_per_m2_net": 0.058,
+      "plaster_m2_per_m2_net": 2.0,
+      "work_unit_price_vnd_m2": 465000
+    },
+    "WALL_INT_100": {
+      "name": "Tường ngăn xây gạch ống dày 100mm, trát vữa XM M75 2 mặt dày 15mm, bả matit + sơn nội thất 2 mặt",
+      "thickness_mm": 100,
+      "brick_per_m2_net": 58,
+      "mortar_m3_per_m2_net": 0.029,
+      "plaster_m2_per_m2_net": 2.0,
+      "work_unit_price_vnd_m2": 285000
+    },
+    "WALL_WC_100": {
+      "name": "Tường ngăn khu ướt WC dày 100mm, mặt trong ốp gạch chống thấm 300x600 cao kịch trần, mặt ngoài bả sơn",
+      "thickness_mm": 100,
+      "brick_per_m2_net": 58,
+      "mortar_m3_per_m2_net": 0.029,
+      "plaster_m2_per_m2_net": 2.0,
+      "work_unit_price_vnd_m2": 310000
+    },
+    "WALL_PARAPET_150": {
+      "name": "Tường chắn mái & sê-nô xây đặc chống thấm dày 150mm, trát + sơn ngoại thất",
+      "thickness_mm": 150,
+      "brick_per_m2_net": 86,
+      "mortar_m3_per_m2_net": 0.042,
+      "plaster_m2_per_m2_net": 2.0,
+      "work_unit_price_vnd_m2": 380000
+    }
+  },
+  "work_rates_vnd": {
+    "CONCRETE_C25_READYMIX_M3": {"unit": "m3", "price_vnd": 1680000, "scope": "work_installed", "name": "Bê tông thương phẩm M300 (B22.5) cột, dầm, sàn, cầu thang (bao gồm nhân công đổ & đầm)"},
+    "FORMWORK_TIMBER_FILM_M2": {"unit": "m2", "price_vnd": 215000, "scope": "work_installed", "name": "Ván khuôn phủ phim gia công lắp dựng & tháo dỡ"},
+    "PLASTER_PAINT_INT_M2": {"unit": "m2", "price_vnd": 115000, "scope": "work_installed", "name": "Bả matit + lăn sơn nội thất hoàn thiện 1 lót 2 phủ"},
+    "PAINT_EXT_WEATHER_M2": {"unit": "m2", "price_vnd": 145000, "scope": "work_installed", "name": "Sơn chống thấm & sơn ngoại thất cao cấp 1 lót 2 phủ"},
+    "WATERPROOF_WC_ROOF_M2": {"unit": "m2", "price_vnd": 195000, "scope": "work_installed", "name": "Chống thấm 2 thành phần gốc xi măng - polymer khu ướt WC, ban công, sân thượng, mái (vén chân tường 300mm)"},
+    "TILE_LABOR_MORTAR_M2": {"unit": "m2", "price_vnd": 165000, "scope": "work_only", "name": "Nhân công + keo dán gạch / vữa lót cán nền ốp lát hoàn thiện (vật tư gạch tính riêng ở BOM)"},
+    "WOOD_CEILING_SOFFIT_M2": {"unit": "m2", "price_vnd": 680000, "scope": "work_installed", "name": "Trần ốp thanh gỗ nhựa composite chống ẩm ban công, hiên quán & sân thượng"},
+    "GLASS_BALUSTRADE_M": {"unit": "md", "price_vnd": 1850000, "scope": "work_installed", "name": "Lan can kính cường lực 12mm hệ nẹp âm sàn inox 304 không trụ đứng"},
+    "SIGNAGE_PLANTER_BOX_SET": {"unit": "hệ", "price_vnd": 28500000, "scope": "work_installed", "name": "Hệ khung thép mạ kẽm bọc gỗ ngoài trời + máng bồn cây composite chống thấm + bộ chữ nổi LED 'BÁNH CUỐN CAO BẰNG'"},
+    "F4_TIMBER_LOUVER_M2": {"unit": "m2", "price_vnd": 1450000, "scope": "work_installed", "name": "Hệ lam đứng chắn nắng mặt tiền tầng 4 (lõi thép hộp mạ kẽm bọc gỗ nhựa ngoài trời 60x120mm)"},
+    "F4_PERGOLA_CANOPY_M2": {"unit": "m2", "price_vnd": 1620000, "scope": "work_installed", "name": "Hệ giàn Pergola khung thép bọc gỗ ngoài trời + kính lấy sáng trên sân thượng tầng 4"},
+    "SKYLIGHT_TEMPERED_GLASS_M2": {"unit": "m2", "price_vnd": 1550000, "scope": "work_installed", "name": "Mái kính cường lực giếng trời 10mm + khung sắt hộp + khe thông gió đối lưu chống hắt mưa"},
+    "STRUCTURAL_REBAR_UNSPECIFIED": {"unit": "kg", "price_vnd": null, "scope": "requires_engineer_bbs", "name": "Cốt thép chịu lực toàn công trình (CHỜ HỒ SƠ KẾT CẤU & BẢNG THỐNG KÊ THÉP KỸ SƯ KÝ DUYỆT - Null != 0)"},
+    "FOUNDATION_PILING_UNSPECIFIED": {"unit": "hệ", "price_vnd": null, "scope": "requires_geotech_survey", "name": "Cọc ép / Gia cố nền móng sâu (CHỜ KHẢO SÁT ĐỊA CHẤT KHU ĐẤT - Null != 0)"}
+  }
+}
+

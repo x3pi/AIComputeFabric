@@ -248,13 +248,17 @@ def route_research(text, mode="auto", attached=False, has_part=False, auto_eng=F
 
 
 def infer_design_mode(text, requested_mode="mech", has_workspace=False, planner="nothink"):
-    """Resolve 'mech' vs 'scene' (only 2 modes; '/mech' or '/scene' overrides per message)."""
+    """Resolve 'mech', 'arch', or 'scene' ('/mech', '/arch', or '/scene' overrides per message)."""
     t = str(text or "").strip()
     rm = str(requested_mode or "mech").strip().lower()
+    if re.match(r"^/(?:arch|bim|nha)\b", t, re.I):
+        return "arch"
     if re.match(r"^/(?:mech|autoeng|revise|upgrade|sua|sửa|edit)\b", t, re.I):
         return "mech" if (has_workspace and planner != "off") else "scene"
     if re.match(r"^/(?:scene|3d)\b", t, re.I):
         return "scene"
+    if rm == "arch":
+        return "arch"
     return "mech" if rm == "mech" else "scene"
 
 

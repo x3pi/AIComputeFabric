@@ -1,0 +1,49 @@
+{
+  "passed": 6,
+  "total": 6,
+  "all_ok": true,
+  "results": [
+    {
+      "gate": "A1_topology_and_circulation",
+      "title": "Bảo toàn diện tích phân hoạch CellComplex & Lưu thông không gian",
+      "ok": true,
+      "issues": [],
+      "summary": "Đã kiểm 4 tầng sử dụng: 0 chồng lấn, lưu thông hợp lệ."
+    },
+    {
+      "gate": "A2_clearance_and_door_swing",
+      "title": "Quét cung mở cửa 2D & Vùng thao tác thiết bị WC/Bếp",
+      "ok": true,
+      "issues": [],
+      "summary": "Toàn bộ cửa mở quay không va chạm thiết bị vệ sinh/bếp."
+    },
+    {
+      "gate": "A3_stair_and_headroom",
+      "title": "Hình học cầu thang bộ (2h+b, bậc Sinh 4n+1 & thông thủy >= 2100mm)",
+      "ok": true,
+      "issues": [],
+      "summary": "STAIR-F1-F2: 25 bậc (Cung Sinh (4n+1)), h=156.0mm, b=290mm, 2h+b=602.0mm, thông thủy=2450mm | STAIR-F2-F3: 21 bậc (Cung Sinh (4n+1)), h=161.9mm, b=280mm, 2h+b=603.8mm, thông thủy=2300mm | STAIR-F3-F4: 21 bậc (Cung Sinh (4n+1)), h=161.9mm, b=280mm, 2h+b=603.8mm, thông thủy=2300mm"
+    },
+    {
+      "gate": "A4_site_envelope",
+      "title": "Kiểm ranh đất & khoảng lùi xây dựng theo thông số đầu vào",
+      "ok": true,
+      "issues": [],
+      "summary": "Thân nhà nằm trọn trong khổ xây dựng (5.0m x 16.5m, chừa sân sau 1.5m)."
+    },
+    {
+      "gate": "A5_tropical_climate",
+      "title": "Vi khí hậu nhiệt đới Việt Nam (Không phòng mù, Thông gió giếng trời & Chắn nắng)",
+      "ok": true,
+      "issues": [],
+      "summary": "0 phòng mù (6 phòng chính đều đủ sáng qua mặt tiền/giếng trời/sân sau)."
+    },
+    {
+      "gate": "A6_ifc_ids_and_mep_ports",
+      "title": "Toàn vẹn chuẩn OpenBIM IFC4, Kiểm định IDS & Cổng thoát nước MEP",
+      "ok": true,
+      "issues": [],
+      "summary": "IFC4 reopen OK (633 IfcRoot, GUID duy nhất), IDS 3/3 PASS"
+    }
+  ]
+}

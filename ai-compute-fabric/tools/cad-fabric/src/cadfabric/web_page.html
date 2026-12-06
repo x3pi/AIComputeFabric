@@ -398,7 +398,7 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
  </div>
  <div class="grp" id="rolebox">
   <div class="mute small" style="font-weight:600;color:var(--ink)">Chế độ thiết kế &amp; Phân bổ vai trò Agent</div>
-  <label class="f">Chế độ thiết kế<select id="s_mode"><option value="mech">⚙ Thiết kế CAD Cơ khí (build123d STEP + Kiểm dung sai)</option><option value="scene">🎨 Cảnh &amp; Mô hình 3D (Blender / In 3D .3mf)</option></select></label>
+  <label class="f">Chế độ thiết kế<select id="s_mode"><option value="mech">⚙ Thiết kế CAD Cơ khí (build123d STEP + Kiểm dung sai)</option><option value="arch">🏛 Kiến trúc &amp; OpenBIM (IFC4 + Mặt bằng DXF/PDF + BOQ)</option><option value="scene">🎨 Cảnh &amp; Mô hình 3D (Blender / In 3D .3mf)</option></select></label>
   <label class="f">Vai trò Cố vấn (lập kế hoạch tổng thể &amp; kiểm duyệt)<select id="s_planner"></select></label>
   <div class="row">
    <label class="f" style="flex:1">Model cố vấn cụ thể (tuỳ chọn)<input id="s_pmodel" list="s_pmodels" autocomplete="off" placeholder="Mặc định của provider"><datalist id="s_pmodels"></datalist></label>
@@ -1196,7 +1196,7 @@ async function submit1(){let text=$("text").value.trim();if(!text&&imgs.length&&
  if(text.length>MAXT){toast(tooLong(text.length));forceDocs="";return}
  if(reading.length){toast("Đang đọc tệp, đợi một chút rồi gửi");forceDocs="";return}
  if(busy)return;if(!cfgd&&cfgInit)await cfgInit;
- const planner=$("planner").value||(cfgd&&cfgd.planner)||"nothink",worker=$("worker").value||(cfgd&&cfgd.worker)||"qwen",dMode=($("s_mode")&&$("s_mode").value==="scene"?"scene":"mech");
+ const planner=$("planner").value||(cfgd&&cfgd.planner)||"nothink",worker=$("worker").value||(cfgd&&cfgd.worker)||"qwen",dMode=($("s_mode")&&($("s_mode").value==="scene"||$("s_mode").value==="arch")?$("s_mode").value:"mech");
  const dsel=forceDocs||"auto";forceDocs="";
  const dflag=dsel==="qwen"||dsel==="advisor"?"on":dsel,autoEng=!!(dMode==="mech"&&$("autoeng")&&$("autoeng").checked);
  const dc=await api("/api/docs_check",{text,docs:dflag,design_mode:dMode,auto_eng:autoEng,files:att.slice(),n_uploads:ups.length,n_images:imgs.length,planner});
@@ -1515,10 +1515,11 @@ $("s_planner").onchange=()=>{const id=$("s_planner").value;if($("s_pmodel"))$("s
 if($("s_worker"))$("s_worker").onchange=()=>{const id=$("s_worker").value;if($("s_wmodel"))$("s_wmodel").value=(roleOver.w[id]&&roleOver.w[id].model)||"";if(local&&id==="agy"&&!AGY_PROBED)discoverForId("agy",false);syncRoleInputs()};
 if($("s_pmodel")){$("s_pmodel").oninput=()=>syncRoleInputs();$("s_pmodel").onchange=()=>syncRoleInputs()}
 if($("s_wmodel")){$("s_wmodel").oninput=()=>syncRoleInputs();$("s_wmodel").onchange=()=>syncRoleInputs()}
-function setModeChoice(m){if($("s_mode"))$("s_mode").value=(m==="mech"?"mech":"scene");chip();const h=$("hero");if(h){h.remove();hero(true)}}
-if($("modebtn"))$("modebtn").onclick=e=>{e.stopPropagation();const cur=($("s_mode")&&$("s_mode").value==="mech")?"mech":"scene";
+function setModeChoice(m){if($("s_mode"))$("s_mode").value=(m==="mech"?"mech":(m==="arch"?"arch":"scene"));chip();const h=$("hero");if(h){h.remove();hero(true)}}
+if($("modebtn"))$("modebtn").onclick=e=>{e.stopPropagation();const cur=($("s_mode")&&($("s_mode").value==="mech"||$("s_mode").value==="arch"))?$("s_mode").value:"scene";
  showCtx(e,[
   {label:(cur==="mech"?"✔ ":"")+"⚙ Thiết kế CAD Cơ khí (build123d STEP)",fn:()=>setModeChoice("mech")},
+  {label:(cur==="arch"?"✔ ":"")+"🏛 Kiến trúc & OpenBIM (IFC4 + PDF + BOQ)",fn:()=>setModeChoice("arch")},
   {label:(cur==="scene"?"✔ ":"")+"🎨 Cảnh & Mô hình 3D (Blender / .3mf)",fn:()=>setModeChoice("scene")},
   "-",
   {label:"⚙ Cấu hình vai trò Agent trong Cài đặt…",fn:openSettings}
@@ -1575,7 +1576,7 @@ async function openViewer(){$("openst").textContent="đang mở…";const rel=$(
  const r=rel?await api("/api/open_cad",{path:rel}):await api("/api/open",{});$("openst").textContent=r.ok?((r.d.ok?"✓ ":"✗ ")+r.d.detail+(r.d.path?" — "+r.d.path:"")):("✗ "+(r.d.error||r.d.detail||r.status))}
 $("openbtn").onclick=openViewer;
 function loadSettings(s){ASKEXT=s.ask_external!==false;if($("s_askext"))$("s_askext").checked=ASKEXT;$("s_lauto").checked=s.lessons_auto!==false;$("w_dir").value=s.workspace||"";setWs(s.workspace||"");const vw=s.viewer||{};$("v_kind").value=vw.kind||"auto";$("v_cmd").value=vw.command||"";VW=s.viewers_detected||VW;viewerSync();setViewerLabel(s.viewer_label||"CAD");cfgd=cfgd||{};cfgd.configured=s.configured;$("s_url").value=s.url;$("s_model").value=s.model;$("s_key").value="";$("keystate").textContent=s.has_key?"(đã lưu một khoá)":"(chưa có khoá)";
- if($("s_mode"))$("s_mode").value=(s.design_mode==="scene"?"scene":"mech");if($("s_pmodel"))$("s_pmodel").value=s.planner_model||"";if($("s_peffort"))$("s_peffort").value=s.planner_effort||"";
+ if($("s_mode"))$("s_mode").value=(s.design_mode==="scene"?"scene":(s.design_mode==="arch"?"arch":"mech"));if($("s_pmodel"))$("s_pmodel").value=s.planner_model||"";if($("s_peffort"))$("s_peffort").value=s.planner_effort||"";
  if($("s_fueffort"))$("s_fueffort").value=s.followup_effort||"auto";if($("s_wmodel"))$("s_wmodel").value=s.worker_model||"";if($("s_weffort"))$("s_weffort").value=s.worker_effort||"";
  if($("s_mbudget"))$("s_mbudget").value=String(s.mech_budget_usd||10);if($("s_mauto"))$("s_mauto").checked=s.mech_auto_run!==false;if($("s_magent"))$("s_magent").checked=s.mech_agent_edit!==false;if($("s_ebudget"))$("s_ebudget").value=String(s.mech_edit_budget_usd||5);{let aeL=null,mwL=null;try{aeL=localStorage.getItem("cf_autoeng");mwL=localStorage.getItem("cf_mweb")}catch(e){}const aeOn=aeL!==null?aeL==="1":Boolean(s.mech_auto_eng);const mwOn=mwL!==null?mwL==="1":Boolean(s.mech_web_search);if($("s_mautoeng"))$("s_mautoeng").checked=aeOn;if($("s_mweb"))$("s_mweb").checked=mwOn;if($("autoeng"))$("autoeng").checked=aeOn}if($("s_mautolib"))$("s_mautolib").checked=s.mech_auto_library!==false;if($("s_mlibweb"))$("s_mlibweb").checked=s.mech_library_web!==false;if($("s_ahours"))$("s_ahours").value=String(s.advisor_hours||2);if($("s_agenthours"))$("s_agenthours").value=String(s.agent_hours||6);if($("s_autorounds"))$("s_autorounds").value=String(s.auto_rounds??2);if($("s_autousd"))$("s_autousd").value=String(s.auto_review_usd||10);
  const r=s.relay||{};$("r_host").value=r.host||"";$("r_dir").value=r.workdir||"";$("r_codex").value=r.codex||"codex";$("cfgpath").textContent="Lưu tại: "+s.config_path;advKeys={};$("advform").hidden=true;if(s.availability)AVAIL=s.availability;setAdvisors(s.advisors);pick(s.planner);if($("s_worker").querySelector('option[value="'+(s.worker||"qwen")+'"]'))$("s_worker").value=s.worker||"qwen";if($("planner").querySelector('option[value="'+s.planner+'"]'))$("planner").value=s.planner;if($("worker").querySelector('option[value="'+(s.worker||"qwen")+'"]'))$("worker").value=s.worker||"qwen";
@@ -1597,9 +1598,9 @@ function chip(){const roleText=(role,selId)=>{const id=$(selId).value,sp=roleSpe
  const pr=roleText("p","planner"),wr=roleText("w","worker");
  if($("p_lbl"))$("p_lbl").textContent=pr.txt;if($("p_trig")){$("p_trig").title="Cố vấn: "+pr.tip;$("p_trig").classList.toggle("bad",!pr.ok)}
  if($("w_lbl"))$("w_lbl").textContent=wr.txt;if($("w_trig")){$("w_trig").title="Thực thi: "+wr.tip;$("w_trig").classList.toggle("bad",!wr.ok)}
- const dm=($("s_mode")&&$("s_mode").value==="mech")?"mech":"scene";
- const mLabels={mech:"⚙ CAD Cơ khí",scene:"🎨 Blender 3D"};
- const mTips={mech:"Chế độ CAD Cơ khí (build123d STEP) · Trò chuyện, đọc PDF & viết code tự động phát hiện",scene:"Chế độ Cảnh & Mô hình 3D (Blender) · Trò chuyện, đọc PDF & viết code tự động phát hiện"};
+ const dm=($("s_mode")&&($("s_mode").value==="mech"||$("s_mode").value==="arch"))?$("s_mode").value:"scene";
+ const mLabels={mech:"⚙ CAD Cơ khí",arch:"🏛 Kiến trúc BIM",scene:"🎨 Blender 3D"};
+ const mTips={mech:"Chế độ CAD Cơ khí (build123d STEP) · Trò chuyện, đọc PDF & viết code tự động phát hiện",arch:"Chế độ Kiến trúc & OpenBIM (DesignSpec → IFC4 + Mặt bằng DXF/PDF + Dự toán BOQ)",scene:"Chế độ Cảnh & Mô hình 3D (Blender) · Trò chuyện, đọc PDF & viết code tự động phát hiện"};
  if($("mode_lbl"))$("mode_lbl").textContent="Chế độ";
  if($("role_sum"))$("role_sum").textContent=mLabels[dm];
  if($("modebtn")){$("modebtn").title=mTips[dm]+" · Cố vấn: "+pr.tip+" · Thực thi: "+wr.tip+" (bấm để đổi chế độ)";$("modebtn").classList.toggle("bad",!pr.ok||!wr.ok)}

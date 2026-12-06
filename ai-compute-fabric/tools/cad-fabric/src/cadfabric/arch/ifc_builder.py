@@ -1,0 +1,357 @@
+"""OpenBIM `IFC4` Compiler (`IfcOpenShell 0.9+`) with Deterministic `GlobalId`, Void/Fill Openings & MEP Ports."""
+import math
+import os
+import numpy as np
+import ifcopenshell
+import ifcopenshell.api.aggregate
+import ifcopenshell.api.context
+import ifcopenshell.api.feature
+import ifcopenshell.api.geometry
+import ifcopenshell.api.pset
+import ifcopenshell.api.root
+import ifcopenshell.api.spatial
+import ifcopenshell.api.system
+import ifcopenshell.api.unit
+from .lib_store import load_catalog
+
+
+def _mat4(x_m: float, y_m: float, z_m: float, yaw_rad: float = 0.0) -> np.ndarray:
+    c, s = math.cos(yaw_rad), math.sin(yaw_rad)
+    return np.array([
+        [c, -s, 0.0, x_m],
+        [s,  c, 0.0, y_m],
+        [0.0, 0.0, 1.0, z_m],
+        [0.0, 0.0, 0.0, 1.0],
+    ], dtype=float)
+
+
+def _box_rep(f, body_ctx, sx_m: float, sy_m: float, sz_m: float):
+    poly = [(0.0, 0.0), (sx_m, 0.0), (sx_m, sy_m), (0.0, sy_m)]
+    return ifcopenshell.api.geometry.add_slab_representation(
+        f, context=body_ctx, depth=max(0.01, sz_m), polyline=poly
+    )
+
+
+def _set_arch_pset(f, elem, element_id: str, status: str, category: str, source_id: str, extra: dict = None):
+    ps = ifcopenshell.api.pset.add_pset(f, product=elem, name="Pset_CadFabricArch")
+    props = {
+        "ElementId": str(element_id),
+        "EpistemicStatus": str(status or "VERIFIED"),
+        "ArchCategory": str(category),
+        "SourceId": str(source_id or "CADFABRIC-ARCH"),
+    }
+    if extra:
+        for k, v in extra.items():
+            if v is not None:
+                props[k] = v
+    ifcopenshell.api.pset.edit_pset(f, pset=ps, properties=props)
+
+
+def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict:
+    """Compile a propagated `DesignSpec` into a valid, standards-compliant `IFC4` file."""
+    os.makedirs(os.path.dirname(os.path.abspath(out_ifc_path)), exist_ok=True)
+    cat = load_catalog(company_dir)["items"]
+
+    f = ifcopenshell.file(schema="IFC4")
+    proj = ifcopenshell.api.root.create_entity(f, ifc_class="IfcProject", name=spec.get("name", spec["project_id"]))
+    proj.GlobalId = spec["ifc_guid"]
+
+    ifcopenshell.api.unit.assign_unit(
+        f,
+        length={"is_metric": True, "raw": "MILLIMETERS"},
+        area={"is_metric": True, "raw": "METERS"},
+        volume={"is_metric": True, "raw": "METERS"},
+    )
+    model_ctx = ifcopenshell.api.context.add_context(f, context_type="Model")
+    body_ctx = ifcopenshell.api.context.add_context(
+        f, context_type="Model", context_identifier="Body", target_view="MODEL_VIEW", parent=model_ctx
+    )
+
+    site_spec = spec["site"]
+    site = ifcopenshell.api.root.create_entity(f, ifc_class="IfcSite", name=site_spec.get("name", "Khu đất xây dựng"))
+    site.GlobalId = site_spec["ifc_guid"]
+    ifcopenshell.api.aggregate.assign_object(f, products=[site], relating_object=proj)
+
+    bldg = ifcopenshell.api.root.create_entity(f, ifc_class="IfcBuilding", name=spec.get("name", "Công trình Nhà phố"))
+    bldg.GlobalId = spec["building_ifc_guid"]
+    ifcopenshell.api.aggregate.assign_object(f, products=[bldg], relating_object=site)
+
+    # Create Storeys
+    storey_entities = {}
+    storey_specs = {}
+    for st in spec.get("storeys") or []:
+        sid = st["id"]
+        st_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcBuildingStorey", name=st.get("name", sid))
+        st_ent.GlobalId = st["ifc_guid"]
+        z_m = st["elevation_mm"] / 1000.0
+        ifcopenshell.api.geometry.edit_object_placement(f, product=st_ent, matrix=_mat4(0.0, 0.0, z_m), is_si=True)
+        st_ent.Elevation = float(st["elevation_mm"])
+        ifcopenshell.api.aggregate.assign_object(f, products=[st_ent], relating_object=bldg)
+        storey_entities[sid] = st_ent
+        storey_specs[sid] = st
+
+    # Create Spaces (`IfcSpace`)
+    space_entities = {}
+    for sp in spec.get("spaces") or []:
+        if sp.get("kind") == "void":
+            continue
+        sid = sp["storey_id"]
+        st = storey_specs[sid]
+        z_m = st["elevation_mm"] / 1000.0
+        h_m = (sp.get("height_mm") or (st["height_mm"] - 250)) / 1000.0
+        sp_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcSpace", name=sp.get("name", sp["id"]))
+        sp_ent.GlobalId = sp["ifc_guid"]
+        sp_ent.LongName = sp.get("name", sp["id"])
+        if "polygon_mm" in sp and sp["polygon_mm"]:
+            poly_m = [(pt[0] / 1000.0, pt[1] / 1000.0) for pt in sp["polygon_mm"]]
+            rep = ifcopenshell.api.geometry.add_slab_representation(f, context=body_ctx, depth=h_m, polyline=poly_m)
+            ifcopenshell.api.geometry.assign_representation(f, product=sp_ent, representation=rep)
+            ifcopenshell.api.geometry.edit_object_placement(f, product=sp_ent, matrix=_mat4(0.0, 0.0, z_m), is_si=True)
+        else:
+            x, y, w, d = [v / 1000.0 for v in sp["rect_mm"]]
+            rep = _box_rep(f, body_ctx, w, d, h_m)
+            ifcopenshell.api.geometry.assign_representation(f, product=sp_ent, representation=rep)
+            ifcopenshell.api.geometry.edit_object_placement(f, product=sp_ent, matrix=_mat4(x, y, z_m), is_si=True)
+        ifcopenshell.api.aggregate.assign_object(f, products=[sp_ent], relating_object=storey_entities[sid])
+        _set_arch_pset(f, sp_ent, sp["id"], sp.get("status", "USER_CONFIRMED"), sp.get("kind", "room"), spec.get("source_id"))
+        space_entities[sp["id"]] = sp_ent
+
+    # Create Slabs (`IfcSlab` + stairwell/skylight openings via `IfcOpeningElement`)
+    for sl in spec.get("slabs") or []:
+        sid = sl["storey_id"]
+        st = storey_specs[sid]
+        t_m = sl.get("thickness_mm", 120) / 1000.0
+        z_m = (st["elevation_mm"] + int(sl.get("z_offset_mm", -int(sl.get("thickness_mm", 120))))) / 1000.0
+        sl_ent = ifcopenshell.api.root.create_entity(
+            f, ifc_class="IfcSlab", predefined_type="ROOF" if st.get("is_roof") else "FLOOR", name=sl.get("name", sl["id"])
+        )
+        sl_ent.GlobalId = sl["ifc_guid"]
+        if "polygon_mm" in sl and sl["polygon_mm"]:
+            poly_m = [(pt[0] / 1000.0, pt[1] / 1000.0) for pt in sl["polygon_mm"]]
+            rep = ifcopenshell.api.geometry.add_slab_representation(f, context=body_ctx, depth=t_m, polyline=poly_m)
+            ifcopenshell.api.geometry.assign_representation(f, product=sl_ent, representation=rep)
+            ifcopenshell.api.geometry.edit_object_placement(f, product=sl_ent, matrix=_mat4(0.0, 0.0, z_m), is_si=True)
+        else:
+            x, y, w, d = [v / 1000.0 for v in sl["rect_mm"]]
+            rep = _box_rep(f, body_ctx, w, d, t_m)
+            ifcopenshell.api.geometry.assign_representation(f, product=sl_ent, representation=rep)
+            ifcopenshell.api.geometry.edit_object_placement(f, product=sl_ent, matrix=_mat4(x, y, z_m), is_si=True)
+        ifcopenshell.api.spatial.assign_container(f, products=[sl_ent], relating_structure=storey_entities[sid])
+        _set_arch_pset(f, sl_ent, sl["id"], sl.get("status", "USER_CONFIRMED"), "slab", spec.get("source_id"))
+
+        # Cut stairwell & skylight voids in slab
+        for v_idx, vr in enumerate(sl.get("void_rects_mm") or []):
+            vx, vy, vw, vd = [v / 1000.0 for v in vr]
+            op_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcOpeningElement", name=f"{sl['id']}_VOID_{v_idx+1}")
+            vrep = _box_rep(f, body_ctx, vw, vd, t_m + 0.04)
+            ifcopenshell.api.geometry.assign_representation(f, product=op_ent, representation=vrep)
+            ifcopenshell.api.geometry.edit_object_placement(f, product=op_ent, matrix=_mat4(vx, vy, z_m - 0.02), is_si=True)
+            ifcopenshell.api.feature.add_feature(f, feature=op_ent, element=sl_ent)
+
+    # Create Structural Columns & Beams
+    for col in spec.get("columns") or []:
+        sid = col["storey_id"]
+        st = storey_specs[sid]
+        cx, cy = col["center_mm"][0] / 1000.0, col["center_mm"][1] / 1000.0
+        cw, cd = col["size_mm"][0] / 1000.0, col["size_mm"][1] / 1000.0
+        ch = st["height_mm"] / 1000.0
+        z_m = st["elevation_mm"] / 1000.0
+        c_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcColumn", name=col["id"])
+        c_ent.GlobalId = col["ifc_guid"]
+        rep = _box_rep(f, body_ctx, cw, cd, ch)
+        ifcopenshell.api.geometry.assign_representation(f, product=c_ent, representation=rep)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=c_ent, matrix=_mat4(cx - cw / 2.0, cy - cd / 2.0, z_m), is_si=True)
+        ifcopenshell.api.spatial.assign_container(f, products=[c_ent], relating_structure=storey_entities[sid])
+        _set_arch_pset(f, c_ent, col["id"], col.get("status", "ASSUMED"), "column", spec.get("source_id"))
+
+    for bm in spec.get("beams") or []:
+        sid = bm["storey_id"]
+        st = storey_specs[sid]
+        x1, y1 = bm["start_mm"][0] / 1000.0, bm["start_mm"][1] / 1000.0
+        x2, y2 = bm["end_mm"][0] / 1000.0, bm["end_mm"][1] / 1000.0
+        L_m = math.hypot(x2 - x1, y2 - y1)
+        yaw = math.atan2(y2 - y1, x2 - x1)
+        bw, bh = bm["size_mm"][0] / 1000.0, bm["size_mm"][1] / 1000.0
+        z_m = (st["elevation_mm"] + st["height_mm"]) / 1000.0 - bh
+        b_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcBeam", name=bm["id"])
+        b_ent.GlobalId = bm["ifc_guid"]
+        rep = ifcopenshell.api.geometry.add_wall_representation(
+            f, context=body_ctx, length=L_m, height=bh, thickness=bw, offset=-bw / 2.0
+        )
+        ifcopenshell.api.geometry.assign_representation(f, product=b_ent, representation=rep)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=b_ent, matrix=_mat4(x1, y1, z_m, yaw), is_si=True)
+        ifcopenshell.api.spatial.assign_container(f, products=[b_ent], relating_structure=storey_entities[sid])
+        _set_arch_pset(f, b_ent, bm["id"], bm.get("status", "ASSUMED"), "beam", spec.get("source_id"))
+
+    # Create Walls (`IfcWall`)
+    wall_entities = {}
+    wall_geom_info = {}
+    for w in spec.get("walls") or []:
+        sid = w["storey_id"]
+        st = storey_specs[sid]
+        x1, y1 = w["start_mm"][0] / 1000.0, w["start_mm"][1] / 1000.0
+        x2, y2 = w["end_mm"][0] / 1000.0, w["end_mm"][1] / 1000.0
+        L_m = math.hypot(x2 - x1, y2 - y1)
+        yaw = math.atan2(y2 - y1, x2 - x1)
+        t_m = w.get("thickness_mm", 100) / 1000.0
+        h_m = (w.get("height_mm") or max(500, st["height_mm"] - 250)) / 1000.0
+        z_m = (st["elevation_mm"] + int(w.get("base_offset_mm", 0))) / 1000.0
+
+        w_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcWall", name=w.get("name", w["id"]))
+        w_ent.GlobalId = w["ifc_guid"]
+        rep = ifcopenshell.api.geometry.add_wall_representation(
+            f, context=body_ctx, length=L_m, height=h_m, thickness=t_m, offset=-t_m / 2.0
+        )
+        ifcopenshell.api.geometry.assign_representation(f, product=w_ent, representation=rep)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=w_ent, matrix=_mat4(x1, y1, z_m, yaw), is_si=True)
+        ifcopenshell.api.spatial.assign_container(f, products=[w_ent], relating_structure=storey_entities[sid])
+        _set_arch_pset(
+            f, w_ent, w["id"], w.get("status", "USER_CONFIRMED"), "wall", spec.get("source_id"),
+            {"AssemblyId": w.get("assembly_id", "WALL"), "IsExterior": bool(w.get("is_exterior", False))},
+        )
+        wall_entities[w["id"]] = w_ent
+        wall_geom_info[w["id"]] = {"x1": x1, "y1": y1, "z": z_m, "yaw": yaw, "t": t_m, "L": L_m, "h": h_m}
+
+    # Create Openings (`IfcOpeningElement`) + Doors/Windows (`IfcDoor` / `IfcWindow`) with Void & Fill!
+    for op in spec.get("openings") or []:
+        sid = op["storey_id"]
+        wid = op["host_wall_id"]
+        wg = wall_geom_info[wid]
+        w_ent = wall_entities[wid]
+        sku_d = cat.get(op["sku"], {})
+        ow_m = (op.get("width_mm") or sku_d.get("width_mm") or 900) / 1000.0
+        oh_m = (op.get("height_mm") or sku_d.get("height_mm") or 2100) / 1000.0
+        sill_m = int(op.get("sill_height_mm", 0 if op.get("kind") == "door" else 900)) / 1000.0
+        off_m = op["offset_mm"] / 1000.0
+
+        ux, uy = math.cos(wg["yaw"]), math.sin(wg["yaw"])
+        nx, ny = -uy, ux
+        ox = wg["x1"] + ux * off_m - nx * (wg["t"] * 0.7)
+        oy = wg["y1"] + uy * off_m - ny * (wg["t"] * 0.7)
+        oz = wg["z"] + sill_m
+
+        void_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcOpeningElement", name=f"VOID_{op['id']}")
+        void_ent.GlobalId = op["opening_void_guid"]
+        vrep = ifcopenshell.api.geometry.add_wall_representation(
+            f, context=body_ctx, length=ow_m, height=oh_m, thickness=wg["t"] * 1.4
+        )
+        ifcopenshell.api.geometry.assign_representation(f, product=void_ent, representation=vrep)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=void_ent, matrix=_mat4(ox, oy, oz, wg["yaw"]), is_si=True)
+        ifcopenshell.api.feature.add_feature(f, feature=void_ent, element=w_ent)
+
+        ifc_cls = "IfcDoor" if op.get("kind") == "door" else "IfcWindow"
+        fill_ent = ifcopenshell.api.root.create_entity(f, ifc_class=ifc_cls, name=op["id"])
+        fill_ent.GlobalId = op["ifc_guid"]
+        fill_ent.OverallWidth = float(ow_m * 1000.0)
+        fill_ent.OverallHeight = float(oh_m * 1000.0)
+        fd_m = (sku_d.get("depth_mm") or 90) / 1000.0
+        frep = ifcopenshell.api.geometry.add_wall_representation(
+            f, context=body_ctx, length=ow_m, height=oh_m, thickness=fd_m, offset=-fd_m / 2.0
+        )
+        ifcopenshell.api.geometry.assign_representation(f, product=fill_ent, representation=frep)
+        fx = wg["x1"] + ux * off_m
+        fy = wg["y1"] + uy * off_m
+        ifcopenshell.api.geometry.edit_object_placement(f, product=fill_ent, matrix=_mat4(fx, fy, oz, wg["yaw"]), is_si=True)
+        ifcopenshell.api.spatial.assign_container(f, products=[fill_ent], relating_structure=storey_entities[sid])
+        ifcopenshell.api.feature.add_filling(f, opening=void_ent, element=fill_ent)
+        _set_arch_pset(f, fill_ent, op["id"], op.get("status", "VERIFIED"), op["kind"], spec.get("source_id"), {"SKU": op["sku"]})
+
+    # Create Stairs (`IfcStairFlight`)
+    for st_item in spec.get("stairs") or []:
+        sid = st_item["storey_id"]
+        st = storey_specs[sid]
+        x, y, w, d = [v / 1000.0 for v in st_item["rect_mm"]]
+        z_m = st["elevation_mm"] / 1000.0
+        h_m = st["height_mm"] / 1000.0
+        sf = ifcopenshell.api.root.create_entity(f, ifc_class="IfcStairFlight", name=st_item["id"])
+        sf.GlobalId = st_item["ifc_guid"]
+        sf.NumberOfRisers = int(st_item["num_risers"])
+        sf.RiserHeight = float(st_item["riser_height_mm"])
+        sf.TreadLength = float(st_item["tread_depth_mm"])
+        rep = _box_rep(f, body_ctx, w, d, h_m)
+        ifcopenshell.api.geometry.assign_representation(f, product=sf, representation=rep)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=sf, matrix=_mat4(x, y, z_m), is_si=True)
+        ifcopenshell.api.spatial.assign_container(f, products=[sf], relating_structure=storey_entities[sid])
+        _set_arch_pset(f, sf, st_item["id"], "VERIFIED", "stair", spec.get("source_id"))
+
+    # Create Railings (`IfcRailing`) & Facade Shading Elements (`IfcShadingDevice`)
+    for rl in spec.get("railings") or []:
+        sid = rl["storey_id"]
+        st = storey_specs[sid]
+        x1, y1 = rl["start_mm"][0] / 1000.0, rl["start_mm"][1] / 1000.0
+        x2, y2 = rl["end_mm"][0] / 1000.0, rl["end_mm"][1] / 1000.0
+        L_m = math.hypot(x2 - x1, y2 - y1)
+        yaw = math.atan2(y2 - y1, x2 - x1)
+        z_m = st["elevation_mm"] / 1000.0
+        r_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcRailing", predefined_type="BALUSTRADE", name=rl["id"])
+        r_ent.GlobalId = rl["ifc_guid"]
+        rep = ifcopenshell.api.geometry.add_wall_representation(
+            f, context=body_ctx, length=L_m, height=rl.get("height_mm", 1100) / 1000.0, thickness=0.02, offset=-0.01
+        )
+        ifcopenshell.api.geometry.assign_representation(f, product=r_ent, representation=rep)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=r_ent, matrix=_mat4(x1, y1, z_m, yaw), is_si=True)
+        ifcopenshell.api.spatial.assign_container(f, products=[r_ent], relating_structure=storey_entities[sid])
+        _set_arch_pset(f, r_ent, rl["id"], "VERIFIED", "railing", spec.get("source_id"))
+
+    for fe in spec.get("facade_elements") or []:
+        sid = fe["storey_id"]
+        mn = [v / 1000.0 for v in fe["bbox_min_mm"]]
+        mx = [v / 1000.0 for v in fe["bbox_max_mm"]]
+        fe_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcShadingDevice", name=fe["id"])
+        fe_ent.GlobalId = fe["ifc_guid"]
+        rep = _box_rep(f, body_ctx, max(0.05, mx[0] - mn[0]), max(0.05, mx[1] - mn[1]), max(0.05, mx[2] - mn[2]))
+        ifcopenshell.api.geometry.assign_representation(f, product=fe_ent, representation=rep)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=fe_ent, matrix=_mat4(mn[0], mn[1], mn[2]), is_si=True)
+        ifcopenshell.api.spatial.assign_container(f, products=[fe_ent], relating_structure=storey_entities[sid])
+        _set_arch_pset(f, fe_ent, fe["id"], fe.get("status", "VERIFIED"), fe.get("kind", "facade"), spec.get("source_id"))
+
+    # Create Sanitary Terminals, Kitchen, Furniture & MEP Distribution Ports
+    plumbing_sys = ifcopenshell.api.system.add_system(f, ifc_class="IfcDistributionSystem")
+    plumbing_sys.Name = "SYS_PLUMBING_WATER_AND_DRAIN"
+
+    for fx in spec.get("fixtures") or []:
+        sid = fx["storey_id"]
+        sku_d = cat.get(fx["sku"], {})
+        ifc_cls = sku_d.get("ifc_class", "IfcFurniture")
+        bb = sku_d.get("bbox_mm", [600, 600, 750])
+        sx, sy, sz = bb[0] / 1000.0, bb[1] / 1000.0, bb[2] / 1000.0
+        px, py, pz = [v / 1000.0 for v in fx["pos_mm"]]
+        yaw = math.radians(float(fx.get("rot_deg", 0.0)))
+
+        fx_ent = ifcopenshell.api.root.create_entity(f, ifc_class=ifc_cls, name=fx["id"])
+        fx_ent.GlobalId = fx["ifc_guid"]
+        rep = _box_rep(f, body_ctx, sx, sy, sz)
+        ifcopenshell.api.geometry.assign_representation(f, product=fx_ent, representation=rep)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=fx_ent, matrix=_mat4(px - sx / 2.0, py - sy / 2.0, pz, yaw), is_si=True)
+        target_container = space_entities.get(fx.get("space_id")) or storey_entities[sid]
+        ifcopenshell.api.spatial.assign_container(f, products=[fx_ent], relating_structure=target_container)
+        _set_arch_pset(f, fx_ent, fx["id"], fx.get("status", "VERIFIED"), sku_d.get("category", "fixture"), spec.get("source_id"), {"SKU": fx["sku"]})
+
+        for p_idx, pdef in enumerate(sku_d.get("ports") or []):
+            port = ifcopenshell.api.system.add_port(f, element=fx_ent)
+            port.Name = f"{fx['id']}_P{p_idx+1}_{pdef['kind']}"
+
+    f.write(out_ifc_path)
+    return {
+        "ifc_path": out_ifc_path,
+        "schema": f.schema,
+        "total_ifc_entities": len(list(f)),
+        "counts": {
+            "storeys": len(f.by_type("IfcBuildingStorey")),
+            "spaces": len(f.by_type("IfcSpace")),
+            "walls": len(f.by_type("IfcWall")),
+            "slabs": len(f.by_type("IfcSlab")),
+            "columns": len(f.by_type("IfcColumn")),
+            "beams": len(f.by_type("IfcBeam")),
+            "openings": len(f.by_type("IfcOpeningElement")),
+            "doors": len(f.by_type("IfcDoor")),
+            "windows": len(f.by_type("IfcWindow")),
+            "stairs": len(f.by_type("IfcStairFlight")),
+            "railings": len(f.by_type("IfcRailing")),
+            "shading_devices": len(f.by_type("IfcShadingDevice")),
+            "sanitary_terminals": len(f.by_type("IfcSanitaryTerminal")),
+            "furniture": len(f.by_type("IfcFurniture")),
+            "ports": len(f.by_type("IfcDistributionPort")),
+        },
+    }
+

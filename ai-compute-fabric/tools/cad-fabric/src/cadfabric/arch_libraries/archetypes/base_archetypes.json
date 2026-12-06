@@ -1,0 +1,32 @@
+{
+  "library": "AL3_archetypes",
+  "version": "1.0.0",
+  "modules": {
+    "stair_u_skylight_vn": {
+      "name": "Cụm thang bộ chữ U kẹp giếng trời giữa nhà (chuẩn Sinh 4n+1: 25 bậc T1, 21 bậc T2-T4)",
+      "status": "VERIFIED",
+      "min_width_mm": 2200,
+      "min_length_mm": 3200,
+      "flight_width_mm": 950,
+      "skylight_well_mm": [900, 1800],
+      "rule_stride_mm": [595, 650],
+      "min_headroom_mm": 2150
+    },
+    "wc_standard_1600x2400": {
+      "name": "Module WC khép kín chuẩn 1.6x2.4m (sàn âm -50mm, dốc 1.5%, gom trục hộp kỹ thuật 250x600mm)",
+      "status": "VERIFIED",
+      "min_width_mm": 1500,
+      "min_length_mm": 2200,
+      "sunken_slab_mm": 50,
+      "fixtures": ["SAN-TOILET-1PC-305", "SAN-BASIN-CABINET-600", "SAN-SHOWER-RAIN-900"]
+    },
+    "vn_shophouse_4f_tropical": {
+      "name": "Họ nhà phố kết hợp kinh doanh ẩm thực 4 tầng nhiệt đới hiện đại (sân sau thông gió + giếng trời giữa nhà)",
+      "status": "VERIFIED",
+      "validated_lot_width_mm": [4200, 6500],
+      "validated_lot_depth_mm": [14000, 24000],
+      "validated_storeys": [3, 5]
+    }
+  }
+}
+

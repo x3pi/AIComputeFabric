@@ -4,6 +4,8 @@
 # python / go / editor
 .venv/
 **/.venv/
+**/.venv-arch/
+banh-cuon-cao-bang-bim/
 __pycache__/
 .pytest_cache/
 *.pyc

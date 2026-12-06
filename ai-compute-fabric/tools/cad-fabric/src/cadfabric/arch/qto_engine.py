@@ -1,0 +1,431 @@
+"""4-Layer Architectural Quantity Takeoff (`AreaEngine` + `QTOEngine`) & Golden Fixture Calculator."""
+from decimal import Decimal, ROUND_HALF_UP
+import math
+from .cell_topology import compute_tile_layout_2d, space_polygon
+from .lib_store import load_catalog, load_norms_and_prices
+from .spec_schema import is_golden_demo_fixture
+
+
+def _d(val) -> Decimal:
+    return Decimal(str(val))
+
+
+def compute_golden_demo_qto_and_cost(demo: dict) -> dict:
+    """Exact analytical implementation for `AI-House-BIM` golden fixture (`examples/demo.json` & `expected.md`).
+    Strictly preserves `Null != 0` and independent quick-m2 vs detailed item totals.
+    """
+    w = demo["wall"]
+    gross_m2 = (w["length_mm"] * w["height_mm"]) / 1e6
+    open_m2 = (w["opening_width_mm"] * w["opening_height_mm"]) / 1e6
+    net_m2 = gross_m2 - open_m2
+    net_vol_m3 = net_m2 * (w["thickness_mm"] / 1000.0)
+
+    mod_l_m = (w["brick_length_mm"] + w["joint_mm"]) / 1000.0
+    mod_h_m = (w["brick_height_mm"] + w["joint_mm"]) / 1000.0
+    brick_mod_m2 = mod_l_m * mod_h_m
+    n_eq = net_m2 / brick_mod_m2
+    n_ceil = int(math.ceil(n_eq))
+    purchase_bricks = int(math.ceil(n_eq * (1.0 + float(w["additional_waste_fraction"]))))
+    mortar_ideal_m3 = net_vol_m3 - n_eq * (w["brick_length_mm"] / 1000.0) * (w["brick_height_mm"] / 1000.0) * (w["brick_depth_mm"] / 1000.0)
+
+    brick_price = w.get("brick_price_vnd")
+    brick_cost_vnd = int(_d(purchase_bricks) * _d(brick_price)) if brick_price is not None else None
+
+    ae = demo["area_example"]
+    floor_m2 = (ae["floor_width_mm"] * ae["floor_depth_mm"]) / 1e6
+    gross_floors_m2 = floor_m2 * int(ae["floors"])
+    equiv_m2 = gross_floors_m2 + floor_m2 * float(ae["foundation_factor"]) + floor_m2 * float(ae["roof_factor"])
+    rate_m2 = ae.get("rate_vnd_per_m2")
+    quick_area_vnd = int((_d(equiv_m2) * _d(rate_m2)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)) if rate_m2 is not None else None
+
+    rm = demo["room"]
+    rm_floor_m2 = (rm["width_mm"] * rm["depth_mm"]) / 1e6
+    rm_perim_m = 2.0 * (rm["width_mm"] + rm["depth_mm"]) / 1000.0
+    rm_wall_gross_m2 = rm_perim_m * (rm["height_mm"] / 1000.0)
+
+    missing_items = []
+    if brick_price is None:
+        missing_items.append("wall.brick_price_vnd")
+
+    fixture_lines = []
+    known_fixture_subtotal = Decimal("0")
+    for fx in rm.get("fixtures") or []:
+        p = fx.get("price_vnd")
+        if p is None:
+            missing_items.append(f"fixture.{fx['id']}.price_vnd")
+            fixture_lines.append({"id": fx["id"], "sku": fx["sku"], "qty": 1, "unit": "piece", "unit_price_vnd": None, "total_vnd": None})
+        else:
+            known_fixture_subtotal += _d(p)
+            fixture_lines.append({"id": fx["id"], "sku": fx["sku"], "qty": 1, "unit": "piece", "unit_price_vnd": int(p), "total_vnd": int(p)})
+
+    rb = demo.get("rebar_example")
+    if rb and rb.get("diameter_mm") and rb.get("total_centerline_mm"):
+        d_m = rb["diameter_mm"] / 1000.0
+        l_m = rb["total_centerline_mm"] / 1000.0
+        rebar_mass_kg = l_m * math.pi * (d_m ** 2) / 4.0 * float(rb["density_kg_m3"])
+        rebar_status = "DEMO_ANALYTIC"
+    else:
+        rebar_mass_kg = None
+        rebar_status = "UNKNOWN_MISSING_SCHEDULE"
+        missing_items.append("rebar_example.schedule")
+
+    return {
+        "mode": "golden_demo_fixture",
+        "project_id": demo["project_id"],
+        "source_id": demo["source_id"],
+        "epistemic_status": demo["status"],
+        "estimate_status": "COMPLETE_DEMO" if not missing_items else "INCOMPLETE_MISSING_DATA",
+        "missing_items": missing_items,
+        "wall_qto": {
+            "gross_area_m2": round(gross_m2, 6),
+            "opening_area_m2": round(open_m2, 6),
+            "net_area_m2": round(net_m2, 6),
+            "net_envelope_volume_m3": round(net_vol_m3, 6),
+            "brick_module_m2": round(brick_mod_m2, 6),
+            "theoretical_bricks": round(n_eq, 6),
+            "net_bricks_ceil": n_ceil,
+            "purchase_bricks": purchase_bricks,
+            "mortar_ideal_m3": round(mortar_ideal_m3, 8),
+            "brick_cost_vnd": brick_cost_vnd,
+        },
+        "quick_contract_area": {
+            "single_floor_m2": round(floor_m2, 4),
+            "gross_floor_area_m2": round(gross_floors_m2, 4),
+            "contract_equivalent_m2": round(equiv_m2, 4),
+            "quick_estimate_vnd": quick_area_vnd,
+            "note": "Chế độ khái toán m² quy đổi độc lập; tuyệt đối không cộng chung với dự toán chi tiết.",
+        },
+        "room_wc": {
+            "id": rm["id"],
+            "floor_net_m2": round(rm_floor_m2, 4),
+            "perimeter_m": round(rm_perim_m, 4),
+            "wall_gross_before_openings_m2": round(rm_wall_gross_m2, 4),
+            "fixtures": fixture_lines,
+            "known_fixture_subtotal_vnd": int(known_fixture_subtotal),
+        },
+        "rebar": {
+            "status": rebar_status,
+            "mass_kg": round(rebar_mass_kg, 5) if rebar_mass_kg is not None else None,
+        },
+    }
+
+
+def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> dict:
+    """Compute full 4-layer QTO (`AreaEngine` + `Geometry QTO` + `TileLayout2D` + `Consumption/Purchase`) for a `DesignSpec`."""
+    if is_golden_demo_fixture(spec):
+        return compute_golden_demo_qto_and_cost(spec)
+
+    cat = load_catalog(company_dir)["items"]
+    norms = load_norms_and_prices(pricebook_path)
+    factors = norms["area_contract_factors"]
+    wall_asms = norms["wall_assemblies"]
+
+    site = spec["site"]
+    site_area_m2 = (site["width_mm"] * site["depth_mm"]) / 1e6
+    storeys = {s["id"]: s for s in spec.get("storeys") or []}
+
+    # 1. AreaEngine
+    storey_areas = []
+    total_gfa_m2 = 0.0
+    total_nfa_m2 = 0.0
+    total_void_m2 = 0.0
+    total_terrace_m2 = 0.0
+    footprint_m2 = 0.0
+
+    for st in spec.get("storeys") or []:
+        sid = st["id"]
+        st_slabs = [sl for sl in (spec.get("slabs") or []) if sl.get("storey_id") == sid]
+        st_spaces = [sp for sp in (spec.get("spaces") or []) if sp.get("storey_id") == sid]
+        gross_slab = 0.0
+        for sl in st_slabs:
+            poly = space_polygon(sl)
+            voids_a = sum(space_polygon({"rect_mm": v}).area for v in (sl.get("void_rects_mm") or []))
+            gross_slab += max(0.0, poly.area - voids_a) * 1e-6
+
+        if st.get("is_roof"):
+            continue
+
+        nfa = sum(space_polygon(sp).area * 1e-6 for sp in st_spaces if sp.get("kind") not in ("void", "courtyard", "terrace"))
+        terrace = sum(space_polygon(sp).area * 1e-6 for sp in st_spaces if sp.get("kind") == "terrace")
+        void_a = sum(space_polygon(sp).area * 1e-6 for sp in st_spaces if sp.get("kind") == "void")
+
+        if footprint_m2 == 0.0 and gross_slab > 0:
+            footprint_m2 = gross_slab
+        total_gfa_m2 += gross_slab
+        total_nfa_m2 += nfa
+        total_terrace_m2 += terrace
+        total_void_m2 += void_a
+        storey_areas.append({
+            "storey_id": sid,
+            "name": st.get("name", sid),
+            "elevation_mm": st["elevation_mm"],
+            "height_mm": st["height_mm"],
+            "gross_floor_m2": round(gross_slab, 2),
+            "net_indoor_m2": round(nfa, 2),
+            "terrace_m2": round(terrace, 2),
+            "void_m2": round(void_a, 2),
+        })
+
+    rear_yard_m2 = max(0.0, site_area_m2 - footprint_m2)
+    roof_slabs = [sl for sl in (spec.get("slabs") or []) if storeys.get(sl.get("storey_id"), {}).get("is_roof")]
+    roof_area_m2 = sum(
+        max(0.0, space_polygon(sl).area - sum(space_polygon({"rect_mm": v}).area for v in (sl.get("void_rects_mm") or []))) * 1e-6
+        for sl in roof_slabs
+    )
+
+    # Contract-equivalent area breakdown
+    indoor_gfa_only = max(0.0, total_gfa_m2 - total_terrace_m2)
+    eq_foundation = footprint_m2 * float(factors["foundation_pile_or_strip"])
+    eq_floors = indoor_gfa_only * float(factors["ground_and_upper_floors"])
+    eq_terrace = total_terrace_m2 * float(factors["open_terrace_pergola"])
+    eq_roof = roof_area_m2 * float(factors["rc_flat_roof"])
+    eq_yard = rear_yard_m2 * float(factors["rear_courtyard_paved"])
+    contract_equiv_m2 = eq_foundation + eq_floors + eq_terrace + eq_roof + eq_yard
+
+    areas_report = {
+        "site_area_m2": round(site_area_m2, 2),
+        "building_footprint_m2": round(footprint_m2, 2),
+        "rear_courtyard_m2": round(rear_yard_m2, 2),
+        "building_density_pct": round((footprint_m2 / site_area_m2) * 100.0, 1) if site_area_m2 else 0.0,
+        "gross_floor_area_m2": round(total_gfa_m2, 2),
+        "net_usable_indoor_m2": round(total_nfa_m2, 2),
+        "open_terrace_m2": round(total_terrace_m2, 2),
+        "roof_slab_m2": round(roof_area_m2, 2),
+        "storeys": storey_areas,
+        "contract_equivalent_breakdown_m2": {
+            "foundation_equiv_m2": round(eq_foundation, 2),
+            "indoor_floors_equiv_m2": round(eq_floors, 2),
+            "terrace_equiv_m2": round(eq_terrace, 2),
+            "roof_equiv_m2": round(eq_roof, 2),
+            "courtyard_equiv_m2": round(eq_yard, 2),
+            "total_contract_equiv_m2": round(contract_equiv_m2, 2),
+        },
+    }
+
+    # 2. Detailed Geometry QTO records (linked to IFC GUID!)
+    qto_records = []
+    openings_by_wall = {}
+    for op in spec.get("openings") or []:
+        openings_by_wall.setdefault(op["host_wall_id"], []).append(op)
+
+    # 2a. Concrete Columns, Beams, Slabs, Stairs (strict deduplication priority: Column -> Beam -> Slab)
+    for col in spec.get("columns") or []:
+        st = storeys[col["storey_id"]]
+        w_m = col["size_mm"][0] / 1000.0
+        d_m = col["size_mm"][1] / 1000.0
+        h_m = st["height_mm"] / 1000.0
+        vol = w_m * d_m * h_m
+        fw = 2.0 * (w_m + d_m) * h_m
+        qto_records.append({
+            "element_id": col["id"], "ifc_guid": col["ifc_guid"], "storey_id": col["storey_id"],
+            "wbs": "02_STRUCTURE", "work_code": "CONCRETE_C25_READYMIX_M3",
+            "description": f"Bê tông cột {col['id']} ({col['size_mm'][0]}x{col['size_mm'][1]}mm)",
+            "qty": round(vol, 4), "unit": "m3", "formula": "b*h*H_storey", "status": col.get("status", "ASSUMED"),
+        })
+        qto_records.append({
+            "element_id": col["id"], "ifc_guid": col["ifc_guid"], "storey_id": col["storey_id"],
+            "wbs": "02_STRUCTURE", "work_code": "FORMWORK_TIMBER_FILM_M2",
+            "description": f"Ván khuôn cột {col['id']}",
+            "qty": round(fw, 3), "unit": "m2", "formula": "2*(b+h)*H_storey", "status": col.get("status", "ASSUMED"),
+        })
+
+    for bm in spec.get("beams") or []:
+        L_m = math.hypot(bm["end_mm"][0] - bm["start_mm"][0], bm["end_mm"][1] - bm["start_mm"][1]) / 1000.0
+        net_L_m = max(0.2, L_m - 0.40)  # deduct column node overlap (~2x200mm half-columns)
+        b_m = bm["size_mm"][0] / 1000.0
+        h_below_slab_m = max(0.10, (bm["size_mm"][1] - 120) / 1000.0)
+        vol = b_m * h_below_slab_m * net_L_m
+        fw = (2.0 * h_below_slab_m + b_m) * net_L_m
+        qto_records.append({
+            "element_id": bm["id"], "ifc_guid": bm["ifc_guid"], "storey_id": bm["storey_id"],
+            "wbs": "02_STRUCTURE", "work_code": "CONCRETE_C25_READYMIX_M3",
+            "description": f"Bê tông bụng dầm {bm['id']} (đã trừ nút cột & chiều dày sàn)",
+            "qty": round(vol, 4), "unit": "m3", "formula": "b*(h_beam-t_slab)*L_clear", "status": bm.get("status", "ASSUMED"),
+        })
+        qto_records.append({
+            "element_id": bm["id"], "ifc_guid": bm["ifc_guid"], "storey_id": bm["storey_id"],
+            "wbs": "02_STRUCTURE", "work_code": "FORMWORK_TIMBER_FILM_M2",
+            "description": f"Ván khuôn thành & đáy dầm {bm['id']}",
+            "qty": round(fw, 3), "unit": "m2", "formula": "(2*h_web+b)*L_clear", "status": bm.get("status", "ASSUMED"),
+        })
+
+    for sl in spec.get("slabs") or []:
+        poly = space_polygon(sl)
+        voids_a = sum(space_polygon({"rect_mm": v}).area for v in (sl.get("void_rects_mm") or []))
+        net_a_m2 = max(0.0, poly.area - voids_a) * 1e-6
+        t_m = sl.get("thickness_mm", 120) / 1000.0
+        vol = net_a_m2 * t_m
+        qto_records.append({
+            "element_id": sl["id"], "ifc_guid": sl["ifc_guid"], "storey_id": sl["storey_id"],
+            "wbs": "02_STRUCTURE", "work_code": "CONCRETE_C25_READYMIX_M3",
+            "description": f"Bê tông bản sàn {sl['id']} dày {sl.get('thickness_mm', 120)}mm (trừ lỗ thang & giếng trời)",
+            "qty": round(vol, 4), "unit": "m3", "formula": "(A_gross - A_voids)*t_slab", "status": sl.get("status", "USER_CONFIRMED"),
+        })
+        if sl.get("elevated", True):
+            qto_records.append({
+                "element_id": sl["id"], "ifc_guid": sl["ifc_guid"], "storey_id": sl["storey_id"],
+                "wbs": "02_STRUCTURE", "work_code": "FORMWORK_TIMBER_FILM_M2",
+                "description": f"Ván khuôn đáy sàn {sl['id']}",
+                "qty": round(net_a_m2, 3), "unit": "m2", "formula": "A_net_soffit", "status": sl.get("status", "USER_CONFIRMED"),
+            })
+
+    for stair in spec.get("stairs") or []:
+        # Waist slab + steps concrete approx
+        w_m = (stair["rect_mm"][2] / 2.0) / 1000.0
+        run_m = (stair["rect_mm"][3] / 1000.0) * 1.85
+        vol = w_m * run_m * 0.18
+        qto_records.append({
+            "element_id": stair["id"], "ifc_guid": stair["ifc_guid"], "storey_id": stair["storey_id"],
+            "wbs": "02_STRUCTURE", "work_code": "CONCRETE_C25_READYMIX_M3",
+            "description": f"Bê tông bản thang & bậc gạch/BTCT {stair['id']} ({stair['num_risers']} bậc)",
+            "qty": round(vol, 4), "unit": "m3", "formula": "V_waist_and_steps", "status": "VERIFIED",
+        })
+
+    # 2b. Walls (Masonry + Plaster/Paint, deducting openings!)
+    total_bricks_equiv = 0
+    total_mortar_m3 = 0.0
+    for w in spec.get("walls") or []:
+        st = storeys[w["storey_id"]]
+        L_m = math.hypot(w["end_mm"][0] - w["start_mm"][0], w["end_mm"][1] - w["start_mm"][1]) / 1000.0
+        H_m = (w.get("height_mm") or max(500, st["height_mm"] - 300)) / 1000.0  # clear height under beam
+        gross_a = L_m * H_m
+        ded_a = 0.0
+        for op in openings_by_wall.get(w["id"], []):
+            sku_d = cat.get(op.get("sku", ""), {})
+            ow = (op.get("width_mm") or sku_d.get("width_mm") or 900) / 1000.0
+            oh = (op.get("height_mm") or sku_d.get("height_mm") or 2100) / 1000.0
+            ded_a += ow * oh
+        net_a = max(0.0, gross_a - ded_a)
+        asm_key = w.get("assembly_id") or ("WALL_EXT_200" if w.get("thickness_mm", 100) >= 180 else "WALL_INT_100")
+        asm = wall_asms.get(asm_key, wall_asms["WALL_INT_100"])
+        total_bricks_equiv += int(math.ceil(net_a * asm["brick_per_m2_net"]))
+        total_mortar_m3 += net_a * asm["mortar_m3_per_m2_net"]
+
+        qto_records.append({
+            "element_id": w["id"], "ifc_guid": w["ifc_guid"], "storey_id": w["storey_id"],
+            "wbs": "03_MASONRY_FINISH", "work_code": asm_key,
+            "description": f"{asm['name']} [{w['id']}]",
+            "gross_m2": round(gross_a, 3), "deduction_m2": round(ded_a, 3),
+            "qty": round(net_a, 3), "unit": "m2", "formula": "L*H_clear - sum(A_openings)", "status": w.get("status", "USER_CONFIRMED"),
+        })
+        paint_code = "PAINT_EXT_WEATHER_M2" if w.get("is_exterior") else "PLASTER_PAINT_INT_M2"
+        qto_records.append({
+            "element_id": w["id"], "ifc_guid": w["ifc_guid"], "storey_id": w["storey_id"],
+            "wbs": "03_MASONRY_FINISH", "work_code": paint_code,
+            "description": f"Hoàn thiện sơn tường {w['id']} (2 mặt ròng)",
+            "qty": round(net_a * 2.0, 3), "unit": "m2", "formula": "2.0 * A_wall_net", "status": w.get("status", "USER_CONFIRMED"),
+        })
+
+    # 2c. Space Flooring, Waterproofing & TileLayout2D
+    tile_layouts = []
+    for sp in spec.get("spaces") or []:
+        kind = sp.get("kind", "")
+        if kind in ("void", "courtyard"):
+            continue
+        poly = space_polygon(sp)
+        area_m2 = poly.area * 1e-6
+        perim_m = poly.length / 1000.0
+        tile_sku = "TILE-WC-ANTISLIP-300x300" if kind in ("wc", "bathroom", "terrace", "laundry") else "TILE-PORCELAIN-600x600"
+        tinfo = cat[tile_sku]
+        tlayout = compute_tile_layout_2d(
+            poly,
+            tinfo["tile_length_mm"],
+            tinfo["tile_width_mm"],
+            tinfo["grout_mm"],
+            tinfo["pieces_per_box"],
+        )
+        tlayout["space_id"] = sp["id"]
+        tlayout["space_name"] = sp.get("name", sp["id"])
+        tlayout["storey_id"] = sp["storey_id"]
+        tlayout["tile_sku"] = tile_sku
+        tile_layouts.append(tlayout)
+
+        qto_records.append({
+            "element_id": sp["id"], "ifc_guid": sp["ifc_guid"], "storey_id": sp["storey_id"],
+            "wbs": "04_TILING_WATERPROOF", "work_code": "TILE_LABOR_MORTAR_M2",
+            "description": f"Nhân công & vữa lát nền {sp.get('name', sp['id'])}",
+            "qty": round(area_m2, 3), "unit": "m2", "formula": "A_space_polygon", "status": "VERIFIED",
+        })
+        qto_records.append({
+            "element_id": sp["id"], "ifc_guid": sp["ifc_guid"], "storey_id": sp["storey_id"],
+            "wbs": "04_TILING_WATERPROOF", "work_code": tile_sku,
+            "description": f"Vật tư {tinfo['name']} cho {sp.get('name', sp['id'])} ({tlayout['whole_tiles']} nguyên + {tlayout['cut_pieces']} cắt)",
+            "qty": tlayout["boxes_to_buy"], "unit": "thùng", "formula": "TileLayout2D_with_offcut_reuse", "status": "VERIFIED",
+        })
+        if kind in ("wc", "bathroom", "terrace", "balcony", "laundry"):
+            wp_area = area_m2 + perim_m * 0.30  # 300mm wall upstand!
+            qto_records.append({
+                "element_id": sp["id"], "ifc_guid": sp["ifc_guid"], "storey_id": sp["storey_id"],
+                "wbs": "04_TILING_WATERPROOF", "work_code": "WATERPROOF_WC_ROOF_M2",
+                "description": f"Chống thấm sàn + vén chân tường 300mm [{sp.get('name', sp['id'])}]",
+                "qty": round(wp_area, 3), "unit": "m2", "formula": "A_floor + P*0.30", "status": "VERIFIED",
+            })
+
+    # 2d. Doors, Windows, Railings, Facade Assemblies & Sanitary/Kitchen Fixtures
+    for op in spec.get("openings") or []:
+        sku = op["sku"]
+        citem = cat.get(sku, {"name": sku, "unit": "bộ"})
+        qto_records.append({
+            "element_id": op["id"], "ifc_guid": op["ifc_guid"], "storey_id": op["storey_id"],
+            "wbs": "05_DOORS_FACADE", "work_code": sku,
+            "description": f"{citem['name']} [{op['id']}]",
+            "qty": 1, "unit": citem.get("unit", "bộ"), "formula": "occurrence_count", "status": op.get("status", "VERIFIED"),
+        })
+
+    for rl in spec.get("railings") or []:
+        L_m = rl["length_mm"] / 1000.0
+        qto_records.append({
+            "element_id": rl["id"], "ifc_guid": rl["ifc_guid"], "storey_id": rl["storey_id"],
+            "wbs": "05_DOORS_FACADE", "work_code": "GLASS_BALUSTRADE_M",
+            "description": f"Lan can kính cường lực 12mm [{rl['id']}]",
+            "qty": round(L_m, 3), "unit": "md", "formula": "length_mm/1000", "status": "VERIFIED",
+        })
+
+    for fe in spec.get("facade_elements") or []:
+        qto_records.append({
+            "element_id": fe["id"], "ifc_guid": fe["ifc_guid"], "storey_id": fe["storey_id"],
+            "wbs": "05_DOORS_FACADE", "work_code": fe["work_code"],
+            "description": fe.get("name", fe["id"]),
+            "qty": fe["qty"], "unit": fe["unit"], "formula": "parametric_detail_brep", "status": fe.get("status", "VERIFIED"),
+        })
+
+    for fx in spec.get("fixtures") or []:
+        sku = fx["sku"]
+        citem = cat.get(sku, {"name": sku, "unit": "bộ"})
+        wbs = "07_LOOSE_INTERIOR" if citem.get("category") == "furniture_loose" else "06_SANITARY_MEP_KITCHEN"
+        qto_records.append({
+            "element_id": fx["id"], "ifc_guid": fx["ifc_guid"], "storey_id": fx["storey_id"],
+            "wbs": wbs, "work_code": sku,
+            "description": f"{citem['name']} [{fx['id']}]",
+            "qty": int(fx.get("qty", 1)), "unit": citem.get("unit", "bộ"), "formula": "occurrence_count",
+            "status": fx.get("status", "VERIFIED"),
+        })
+
+    # 2e. Mandatory Anti-Fabrication Unspecified Gates (Structural Rebar & Foundation Piling -> Null != 0!)
+    if not spec.get("approved_rebar_schedule"):
+        qto_records.append({
+            "element_id": "STR-REBAR-ALL", "ifc_guid": spec["building_ifc_guid"], "storey_id": "ALL",
+            "wbs": "01_FOUNDATION_AND_REBAR_GATE", "work_code": "STRUCTURAL_REBAR_UNSPECIFIED",
+            "description": "Cốt thép chịu lực móng, cột, dầm, sàn, cầu thang (CHƯA CÓ BẢNG THỐNG KÊ THÉP BBS KỸ SƯ DUYỆT)",
+            "qty": None, "unit": "kg", "formula": "UNSPECIFIED_NEED_ENGINEER_BBS", "status": "MISSING",
+        })
+    if not spec.get("approved_geotech_foundation"):
+        qto_records.append({
+            "element_id": "STR-FOUNDATION-DEEP", "ifc_guid": spec["site"]["ifc_guid"], "storey_id": "F1",
+            "wbs": "01_FOUNDATION_AND_REBAR_GATE", "work_code": "FOUNDATION_PILING_UNSPECIFIED",
+            "description": "Hệ cọc BTCT / gia cố nền móng sâu (CHƯA CÓ HỒ SƠ ĐỊA CHẤT KHU ĐẤT)",
+            "qty": None, "unit": "hệ", "formula": "UNSPECIFIED_NEED_GEOTECH", "status": "MISSING",
+        })
+
+    return {
+        "mode": "design_spec_project",
+        "project_id": spec["project_id"],
+        "areas": areas_report,
+        "masonry_consumption_summary": {
+            "estimated_bricks_pieces": total_bricks_equiv,
+            "estimated_mortar_m3": round(total_mortar_m3, 3),
+        },
+        "tile_layouts": tile_layouts,
+        "qto_records": qto_records,
+    }
+

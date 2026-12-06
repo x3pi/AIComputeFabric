@@ -5,7 +5,7 @@ import base64, gzip, hashlib, hmac, http.server, json, os, re, secrets, shutil, 
 from http import cookies
 from . import dropbridge
 from . import activity, advisors, config, history as history_mod, llm as llm_mod, proc, viewers, workspace as ws_mod
-from . import cq_backend, docqa, lessons as lessons_mod, materials as materials_mod, materials_3d, materials_preview, skills as skills_mod, ledger as ledger_mod, skillq, scene3d, scene_export, web_files, web_mech
+from . import cq_backend, docqa, lessons as lessons_mod, materials as materials_mod, materials_3d, materials_preview, skills as skills_mod, ledger as ledger_mod, skillq, scene3d, scene_export, web_arch, web_files, web_mech
 from .cq_backend import CadQueryBackend
 from .mech import agent as mech_agent, commands as mech_commands, engine as mech_engine, models as mech_models, params as mech_params, sandbox as mech_sandbox
 from .mech import video as mech_video
@@ -624,7 +624,11 @@ class Session:
             if print_mode and print_mode != "auto":
                 extra_kw["print_mode"] = print_mode
             self._turn_lessons = lblocks
-            text_cmd = re.sub(r"^/(?:mech|scene|3d|autoeng)\b\s*", "", text, flags=re.I).strip() or text
+            text_cmd = re.sub(r"^/(?:mech|arch|bim|nha|scene|3d|autoeng)\b\s*", "", text, flags=re.I).strip() or text
+            if eff_mode == "arch":
+                return self._arch_turn(text_cmd, planner, block, images=list(images), worker=worker,
+                                       planner_model=planner_model, planner_effort=planner_effort,
+                                       worker_model=worker_model, worker_effort=worker_effort)
             if eff_mode == "mech":
                 trig_ae = bool(re.match(r"^/autoeng\b", text.strip(), re.I) or re.search(r"(?:^|\s)\$structural-eurocode\b", text))
                 return self._mech_turn(text_cmd, planner, block, images=list(images), use=use, worker=worker, planner_model=planner_model,
@@ -647,6 +651,60 @@ class Session:
             if self.cfg.get("lessons_auto", True) and self.local:
                 if lessons_mod.auto_signals(evs[upto:]):
                     threading.Thread(target=self.reflect, args=(True,), daemon=True).start()
+
+    def _arch_turn(self, text, planner, block="", images=(), worker=None, planner_model="", planner_effort="", worker_model="", worker_effort=""):
+        """Handle architectural & OpenBIM design/edit turns in `cadfabric app`."""
+        from .arch import engine as arch_engine, nl_planner
+        t0 = time.time()
+        ws = (self.cfg.get("workspace") or "") if self.local else ""
+        if not ws or not os.path.isdir(ws):
+            ws = os.path.join(config.data_dir(self.cfg), "arch_projects", time.strftime("arch-%Y%m%d-%H%M%S"))
+            os.makedirs(ws, exist_ok=True)
+        wmode = worker or self.cfg.get("worker") or "qwen"
+
+        def ask_planner(system, user):
+            m = advisors.chat_model(self.cfg, planner, self.llm, system, user + ("\n\n" + block if block else ""),
+                                    timeout=600, max_tokens=4096, temperature=0.1, images=images or None,
+                                    submodel=planner_model or None, effort=planner_effort or None)
+            return m["content"], m.get("usage") or {}
+
+        def ask_worker(system, user):
+            m = advisors.chat_model(self.cfg, wmode, self.llm, system, user, timeout=300, max_tokens=2048,
+                                    temperature=0.1, submodel=worker_model or None, effort=worker_effort or None)
+            return m["content"], m.get("usage") or {}
+
+        try:
+            spec, _ = arch_engine.load_spec(ws, "rev1")
+            has_existing = True
+        except FileNotFoundError:
+            spec, has_existing = None, False
+
+        if not has_existing:
+            self.emit("phase", what="arch-plan")
+            nl_planner.plan_from_nl(text, ws, ask_planner)
+            rev = "rev1"
+            diff_note = ""
+        else:
+            self.emit("phase", what="arch-patch")
+            patch, _ = nl_planner.patch_from_nl(text, spec, ask_worker)
+            rev = "rev2"
+            diff = arch_engine.patch_and_diff(ws, "rev1", rev, patch)
+            diff_note = f"\n- **So sánh phiên bản (`rev1 → {rev}`):** Δ Chi phí đã định giá = `{diff['delta_known_subtotal_vnd']:+,} VND` · Giữ nguyên `{diff['preserved_ifc_guids']}` IFC GUID."
+
+        self.emit("phase", what="arch-build")
+        built = arch_engine.build_full_bim_package(ws, rev=rev)
+        chk = built["checks"]
+        est = built["estimate_summary"]
+        msg = (
+            f"### Hoàn tất biên dịch Hồ sơ Kiến trúc & OpenBIM (`{rev}`)\n"
+            f"- **Cổng kiểm chứng:** `{chk['passed']}/{chk['total']}` ĐẠT (`IFC4` + `IDS` + Topo + Thang + Khí hậu)\n"
+            f"- **Diện tích sàn GFA:** `{built['areas']['gross_floor_area_m2']} m²` (Quy đổi hợp đồng: `{built['areas']['contract_equivalent_breakdown_m2']['total_contract_equiv_m2']} m²`)\n"
+            f"- **Khái toán tham chiếu m² (`DEMO`):** `{est['mode_1_quick_m2_vnd']:,} VND`\n"
+            f"- **Dự toán BOQ phần đã có giá (`Null ≠ 0`):** `{est['mode_2_known_subtotal_vnd']:,} VND` ({est['coverage']['coverage_pct']}% dòng có giá; còn {est['missing_gates_count']} cổng chờ kỹ sư kết cấu/địa chất)"
+            f"{diff_note}\n"
+            f"- **Tệp xuất:** `{built['ifc']['ifc_path']}`, `{built['drawings']['pdf']}`, `{built['cost_files']['boq_xlsx']}`"
+        )
+        self.emit("answer", text=msg, who=wmode if has_existing else planner, sec=round(time.time() - t0, 1))
 
     def _docs_turn(self, docs, files, uploads, planner_model="", planner_effort=""):
         """Answer a question about the project's documents with one model: Qwen unless the user chose (and confirmed) the advisor."""
@@ -3284,7 +3342,7 @@ def make_handler(sess, token, hosts, data_dir):
                 w_model = str(body.get("worker_model") or wm0 or sess.cfg.get("worker_model") or "").strip()
                 w_effort = str(body.get("worker_effort") or we0 or sess.cfg.get("worker_effort") or "").strip()
                 d_mode = str(body.get("design_mode") or sess.cfg.get("design_mode") or "mech").strip().lower()
-                if d_mode not in ("scene", "mech"):
+                if d_mode not in ("scene", "mech", "arch"):
                     return self._send(400, {"error": "unknown design_mode"})
                 if not text:
                     return self._send(400, {"error": "empty or too long"})
@@ -3355,9 +3413,13 @@ def make_handler(sess, token, hosts, data_dir):
                                print_mode=str(body.get("print_mode") or "auto").strip().lower(), design_mode=d_mode, docs_flag=flag,
                                auto_eng=body.get("auto_eng"), web_search=body.get("web_search"))
                 self._send(200 if ok else 409, {"ok": True} if ok else {"error": "busy"})
-            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/mech/params", "/api/mech/export", "/api/mech/render", "/api/design_unit", "/api/select_model", "/api/pick_folder", "/api/take_drop", "/api/native_drop", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills", "/api/materials", "/api/save_note"):
+            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/mech/params", "/api/mech/export", "/api/mech/render", "/api/arch/build", "/api/arch/render", "/api/design_unit", "/api/select_model", "/api/pick_folder", "/api/take_drop", "/api/native_drop", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills", "/api/materials", "/api/save_note"):
                 if not sess.local:
                     return self._send(403, {"error": "settings and quit are only available when the chat is bound to this computer (no --allow-remote)"})
+                if u.path == "/api/arch/build":
+                    return self._send(*web_arch.build_action(sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
+                if u.path == "/api/arch/render":
+                    return self._send(*web_arch.render_action(sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
                 if u.path == "/api/mech/params":
                     unit_dir = sess.active_mech_dir(sess.cfg.get("workspace") or "")
                     return self._send(*web_mech.set_params(sess, unit_dir, body if isinstance(body, dict) else {}))

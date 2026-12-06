@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cadfabric"
-version = "0.19.7"
+version = "0.20.0"
 description = "Multi-mode CAD agent: build123d + Blender Cycles AgX with parametric rebuilds, BOM/DXF/SVG/3MF export, and verified engineering checks"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -20,7 +20,7 @@ cadfabric = "cadfabric.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-cadfabric = ["web_page.html", "blender/*.py", "builtin_skills/*/*.md", "static/*.js", "static/*.png", "static/*.ico", "static/*.svg", "static/vendor/*", "static/vendor/fonts/*", "static/licenses/*", "mech/Dockerfile"]
+cadfabric = ["web_page.html", "blender/*.py", "builtin_skills/*/*.md", "static/*.js", "static/*.png", "static/*.ico", "static/*.svg", "static/vendor/*", "static/vendor/fonts/*", "static/licenses/*", "mech/Dockerfile", "arch/Dockerfile", "arch_libraries/*/*"]
 
 [project.gui-scripts]
 cadfabric-app = "cadfabric.cli:app_main"
