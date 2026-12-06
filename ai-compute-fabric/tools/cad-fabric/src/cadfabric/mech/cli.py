@@ -24,6 +24,7 @@ def main(argv=None):
     ap.add_argument("--followup-effort", help="effort override for follow-up stages: auto, low, medium, high (default from settings)")
     ap.add_argument("--budget-usd", type=float, help="stop calling the advisor beyond this total (default 10)")
     ap.add_argument("--fix-rounds", type=int)
+    ap.add_argument("--bon", type=int, default=None, help="run/edit: Parallel Best-of-N candidates per local Qwen step (e.g. --bon 4)")
     ap.add_argument("--no-requirements", action="store_true", help="plan: do not ask the advisor for the list of checks (requirements.json)")
     ap.add_argument("--route", choices=("auto", "advisor"), help="plan: auto = a simple design is planned by the local model, the advisor only takes over what fails (default from settings: advisor)")
     ap.add_argument("--no-auto-check", action="store_true", help="plan: do not generate product-specific sandbox checks (check_auto.py)")
@@ -131,10 +132,13 @@ def main(argv=None):
             print("error: %s" % e, file=sys.stderr); return 2
     use_auto_eng = bool(a.auto_eng or (cfg.get("mech_auto_eng", False) and not a.no_auto_eng))
     use_web = bool(a.web or (cfg.get("mech_web_search", False) and not a.no_web))
+    bon_k = a.bon if a.bon is not None else int(cfg.get("mech_worker_bon") or 1)
     p = engine.Project(a.project,
                        worker=lambda s, u: models.worker(cfg, s, u, model=w_model, effort=w_effort),
+                       worker_batch=(lambda s, u, k: models.worker_batch(cfg, s, u, k=k, model=w_model, effort=w_effort)) if bon_k > 1 else None,
                        strong=lambda s, u, st=None, web=False: models.strong(cfg, advisor, s, u, model=adv_model, effort=adv_effort, stage=st, followup_effort=fu_effort, web=web),
                        box=box_cls, log=lambda m: print(m, flush=True), budget_usd=budget_usd, fix_rounds=a.fix_rounds,
+                       worker_bon=bon_k,
                        requirements=not a.no_requirements, auto_check=(not a.no_requirements and not a.no_auto_check),
                        auto_eng=use_auto_eng, web_search=use_web,
                        local=lambda s, u, st=None: models.strong(cfg, "nothink", s, u, stage=st),

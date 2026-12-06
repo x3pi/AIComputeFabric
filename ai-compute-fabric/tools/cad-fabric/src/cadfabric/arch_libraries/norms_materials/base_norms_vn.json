@@ -63,6 +63,10 @@
     "F4_TIMBER_LOUVER_M2": {"unit": "m2", "price_vnd": 1450000, "scope": "work_installed", "name": "Hệ lam đứng chắn nắng mặt tiền tầng 4 (lõi thép hộp mạ kẽm bọc gỗ nhựa ngoài trời 60x120mm)"},
     "F4_PERGOLA_CANOPY_M2": {"unit": "m2", "price_vnd": 1620000, "scope": "work_installed", "name": "Hệ giàn Pergola khung thép bọc gỗ ngoài trời + kính lấy sáng trên sân thượng tầng 4"},
     "SKYLIGHT_TEMPERED_GLASS_M2": {"unit": "m2", "price_vnd": 1550000, "scope": "work_installed", "name": "Mái kính cường lực giếng trời 10mm + khung sắt hộp + khe thông gió đối lưu chống hắt mưa"},
+    "PPR_WATER_PIPE_M": {"unit": "md", "price_vnd": 95000, "scope": "work_installed", "name": "Ống cấp nước chịu nhiệt PPR PN16/PN20 (DN20-DN32) đi trần & âm tường kèm bảo ôn/nhân công hàn nhiệt"},
+    "PVC_DRAIN_D110_M": {"unit": "md", "price_vnd": 165000, "scope": "work_installed", "name": "Ống thoát phân & trục đứng uPVC Class 2 D110 tạo dốc 2% kèm quang treo ty ren chống rung"},
+    "PVC_DRAIN_D60_M": {"unit": "md", "price_vnd": 105000, "scope": "work_installed", "name": "Ống thoát nước sàn & chậu rửa uPVC Class 2 D60 tạo dốc 2% kèm phụ kiện treo"},
+    "MEP_FITTING_PPR_PVC_PC": {"unit": "cái", "price_vnd": 42000, "scope": "work_installed", "name": "Phụ kiện tê thu, cút 90, chếch Y 45°, con thỏ ngăn mùi uPVC / PPR đồng bộ"},
     "STRUCTURAL_REBAR_UNSPECIFIED": {"unit": "kg", "price_vnd": null, "scope": "requires_engineer_bbs", "name": "Cốt thép chịu lực toàn công trình (CHỜ HỒ SƠ KẾT CẤU & BẢNG THỐNG KÊ THÉP KỸ SƯ KÝ DUYỆT - Null != 0)"},
     "FOUNDATION_PILING_UNSPECIFIED": {"unit": "hệ", "price_vnd": null, "scope": "requires_geotech_survey", "name": "Cọc ép / Gia cố nền móng sâu (CHỜ KHẢO SÁT ĐỊA CHẤT KHU ĐẤT - Null != 0)"}
   }

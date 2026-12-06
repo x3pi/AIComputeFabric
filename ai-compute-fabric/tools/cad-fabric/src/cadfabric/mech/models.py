@@ -65,6 +65,36 @@ def worker(cfg, system, user, max_tokens=12000, temperature=0.2, model=None, eff
                 time.sleep(wait_s)
 
 
+def worker_batch(cfg, system, user, k=4, max_tokens=12000, temperature=0.55, model=None, effort=None, worker_id=None):
+    """Prefix-cached Best-of-N (`k` candidates) from the local worker -> `[(text, usage), ...]`."""
+    from .. import llm as llm_mod
+    wid = str(worker_id or cfg.get("worker") or "qwen").strip()
+    eff_s = str(effort if effort is not None else (cfg.get("worker_effort") or "")).strip().lower()
+    use_model = str((model if model is not None else (cfg.get("worker_model") or cfg.get("model"))) or "").strip()
+    if wid in ("qwen", "nothink", "think", ""):
+        think = (wid == "think" and not eff_s) or eff_s in ("think", "medium", "high", "xhigh", "max")
+        client = llm_mod.LLM(cfg, timeout=900)
+        m_pass = use_model if (use_model and not advisors.foreign_to_gateway(use_model)) else (cfg.get("model") or None)
+        msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        outs = client.chat_batch(msgs, n=k, think=think, max_tokens=max_tokens, temperature=temperature, model=m_pass)
+        return [
+            (
+                o.get("content") or "",
+                {
+                    "input": (o.get("_usage") or {}).get("prompt_tokens", 0),
+                    "output": (o.get("_usage") or {}).get("completion_tokens", 0),
+                    "usd": 0.0,
+                    "finish": "stop",
+                },
+            )
+            for o in outs
+        ]
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(int(k), 6)) as pool:
+        futs = [pool.submit(worker, cfg, system, user, max_tokens=max_tokens, temperature=temperature + 0.04 * i, model=model, effort=effort, worker_id=worker_id) for i in range(int(k))]
+        return [f.result() for f in futs]
+
+
 def stage_effort(stage, primary_effort="", followup_effort="auto", preset=""):
     """Pick the advisor reasoning effort for a mech stage.
 

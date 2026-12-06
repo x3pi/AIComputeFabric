@@ -6,7 +6,9 @@ import subprocess
 from .. import viewers
 from ..cq_backend import NOWIN
 from . import sandbox as arch_sandbox
+from .mep_router import route_building_mep
 from .spec_schema import apply_spec_patch, is_golden_demo_fixture, mirror_lot, propagate_spec, spec_sha256, validate_design_spec
+from .struct_builder import ensure_structural_framing
 
 
 def _sha256_file(path: str) -> str:
@@ -33,6 +35,8 @@ def load_spec(project_dir: str, rev: str = "rev1") -> tuple[dict, str]:
                 raw = json.load(f)
             if not is_golden_demo_fixture(raw):
                 raw = propagate_spec(raw)
+                raw = ensure_structural_framing(raw)
+                raw = route_building_mep(raw)
             return raw, p
     raise FileNotFoundError(f"No `design_spec.json` found in {rdir}")
 
@@ -128,6 +132,7 @@ from cadfabric.arch.qto_engine import compute_project_qto
 from cadfabric.arch.cost_vn import estimate_project_cost, export_cost_deliverables
 from cadfabric.arch.viewer_bridge import export_glb_and_element_map
 from cadfabric.arch.drawings_2d import generate_smart_svg_floorplans, generate_dxf_drawings, generate_pdf_and_png_sheets
+from cadfabric.visual_judge import items_from_arch_spec, run_visual_judge, check_drawing_sheet_margins
 
 spec = JOB["spec"]
 os.makedirs(JOB["build_dir"], exist_ok=True)
@@ -151,10 +156,18 @@ svg_files = generate_smart_svg_floorplans(spec, JOB["drawings_dir"])
 dxf_files = generate_dxf_drawings(spec, JOB["drawings_dir"])
 pdf_res = generate_pdf_and_png_sheets(spec, qto_res, est_res, chk_res, JOB["drawings_dir"])
 
+som_png = os.path.join(JOB["build_dir"], "som_visual_judge.png")
+vj_res = run_visual_judge(items_from_arch_spec(spec), som_png, check_connectivity=False)
+vj_res["sheet_margin_issues"] = check_drawing_sheet_margins(pdf_res.get("sheet_pngs") or [])
+vj_res["ok"] = vj_res["ok"] and len(vj_res["sheet_margin_issues"]) == 0
+with open(os.path.join(JOB["build_dir"], "visual_judge.json"), "w", encoding="utf-8") as fvj:
+    json.dump(vj_res, fvj, ensure_ascii=False, indent=2)
+
 OUT = {
     "ifc": ifc_res,
     "step_details": step_res,
     "checks": chk_res,
+    "visual_judge": vj_res,
     "areas": qto_res["areas"],
     "estimate_summary": {
         "status": est_res["estimate_status"],

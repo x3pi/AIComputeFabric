@@ -168,12 +168,21 @@ class LocalBox:
             f.write(text)
 
     def run(self, args, timeout=600):
+        from .. import warm_kernel
         argv = list(args)
-        if argv and argv[0] in ("python", "python3"):
+        is_py = bool(argv and argv[0] in ("python", "python3"))
+        if is_py:
             argv[0] = self.python
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
         started = time.monotonic()
         with activity.track("Local CAD sandbox", "tool", timeout):
+            if is_py and warm_kernel.can_run_warm(argv[1:]):
+                warm_res = warm_kernel.run_warm(
+                    self.python, argv[1:], cwd=self.workdir, env=env, preload=("build123d",), timeout=timeout
+                )
+                if warm_res is not None:
+                    rc, out = warm_res
+                    return rc, out + stop_note(rc, time.monotonic() - started, timeout)
             try:
                 r = subprocess.run(argv, cwd=self.workdir, env=env, capture_output=True, timeout=timeout, **NOWIN)
                 out = (r.stdout + r.stderr).decode("utf-8", "replace")

@@ -956,6 +956,454 @@
       ],
       "status": "ASSUMED",
       "ifc_guid": "3V485UwUrOgQ2Yiehmmtue"
+    },
+    {
+      "id": "COL-AUTO-F1-A1",
+      "storey_id": "F1",
+      "center_mm": [
+        100,
+        100
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3FsHeF745QVQ0UM99aBqtc"
+    },
+    {
+      "id": "COL-AUTO-F1-A2",
+      "storey_id": "F1",
+      "center_mm": [
+        100,
+        6850
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "37UzU3SvzGaOWMmFuvfN_M"
+    },
+    {
+      "id": "COL-AUTO-F1-A3",
+      "storey_id": "F1",
+      "center_mm": [
+        100,
+        10250
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1BhFUoxdLQr9K1Ad84h2Yi"
+    },
+    {
+      "id": "COL-AUTO-F1-A4",
+      "storey_id": "F1",
+      "center_mm": [
+        100,
+        16400
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1dF$oNEp9OEQjpIR92x3ow"
+    },
+    {
+      "id": "COL-AUTO-F1-B1",
+      "storey_id": "F1",
+      "center_mm": [
+        4900,
+        100
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1CxSHpIRXGcRfoCDtqmsuQ"
+    },
+    {
+      "id": "COL-AUTO-F1-B2",
+      "storey_id": "F1",
+      "center_mm": [
+        4900,
+        6850
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2HbxtifcjPnvuhsHkhHlYU"
+    },
+    {
+      "id": "COL-AUTO-F1-B3",
+      "storey_id": "F1",
+      "center_mm": [
+        4900,
+        10250
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0_aI7DkVDLswPqJ8G2OBNf"
+    },
+    {
+      "id": "COL-AUTO-F1-B4",
+      "storey_id": "F1",
+      "center_mm": [
+        4900,
+        16400
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "13EOvquXzMWO3y9oVbCoYv"
+    },
+    {
+      "id": "COL-AUTO-F2-A1",
+      "storey_id": "F2",
+      "center_mm": [
+        100,
+        100
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3v$oLlkknUsAOaJ8ty4leI"
+    },
+    {
+      "id": "COL-AUTO-F2-A2",
+      "storey_id": "F2",
+      "center_mm": [
+        100,
+        6850
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "02aysL5FnN3BCHCAheZih3"
+    },
+    {
+      "id": "COL-AUTO-F2-A3",
+      "storey_id": "F2",
+      "center_mm": [
+        100,
+        10250
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1Dg5IKu7nMvPOZdeytHEgX"
+    },
+    {
+      "id": "COL-AUTO-F2-A4",
+      "storey_id": "F2",
+      "center_mm": [
+        100,
+        16400
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3i4zVfeMTQDgG58bs_ViUz"
+    },
+    {
+      "id": "COL-AUTO-F2-B1",
+      "storey_id": "F2",
+      "center_mm": [
+        4900,
+        100
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2juA9O74fHHBPQHGFrjEtz"
+    },
+    {
+      "id": "COL-AUTO-F2-B2",
+      "storey_id": "F2",
+      "center_mm": [
+        4900,
+        6850
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0cQuN69EnOHfBSVYLoyUCn"
+    },
+    {
+      "id": "COL-AUTO-F2-B3",
+      "storey_id": "F2",
+      "center_mm": [
+        4900,
+        10250
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "375C0y9UXPgwFh2MG33ZgP"
+    },
+    {
+      "id": "COL-AUTO-F2-B4",
+      "storey_id": "F2",
+      "center_mm": [
+        4900,
+        16400
+      ],
+      "size_mm": [
+        200,
+        350
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3iaXWb2hLHifhGwZIMdZJw"
+    },
+    {
+      "id": "COL-AUTO-F3-A1",
+      "storey_id": "F3",
+      "center_mm": [
+        100,
+        100
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1bEICyK6fQDQSh_m5oNVBC"
+    },
+    {
+      "id": "COL-AUTO-F3-A2",
+      "storey_id": "F3",
+      "center_mm": [
+        100,
+        6850
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1hub58v$TOa9s1Jasyu4L$"
+    },
+    {
+      "id": "COL-AUTO-F3-A3",
+      "storey_id": "F3",
+      "center_mm": [
+        100,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0wQPou2UrMkwkRg5Bv6XGV"
+    },
+    {
+      "id": "COL-AUTO-F3-A4",
+      "storey_id": "F3",
+      "center_mm": [
+        100,
+        16400
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2yzRxHVefRTRtTowNYRjsH"
+    },
+    {
+      "id": "COL-AUTO-F3-B1",
+      "storey_id": "F3",
+      "center_mm": [
+        4900,
+        100
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3eTH4oNF5TxfH_tUIsg4sn"
+    },
+    {
+      "id": "COL-AUTO-F3-B2",
+      "storey_id": "F3",
+      "center_mm": [
+        4900,
+        6850
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1XjxsMTF1G2Q5LbqYZA0HR"
+    },
+    {
+      "id": "COL-AUTO-F3-B3",
+      "storey_id": "F3",
+      "center_mm": [
+        4900,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1JgJHqUD1J$Q_R8BMpmci4"
+    },
+    {
+      "id": "COL-AUTO-F3-B4",
+      "storey_id": "F3",
+      "center_mm": [
+        4900,
+        16400
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2JZ9HBOVTRP8z5Yga_XHjm"
+    },
+    {
+      "id": "COL-AUTO-F4-A1",
+      "storey_id": "F4",
+      "center_mm": [
+        100,
+        100
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2iE7vz201TFgZNFkmq6NuL"
+    },
+    {
+      "id": "COL-AUTO-F4-A2",
+      "storey_id": "F4",
+      "center_mm": [
+        100,
+        6850
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0UfZF7AXTNiwh34ZuBXoUc"
+    },
+    {
+      "id": "COL-AUTO-F4-A3",
+      "storey_id": "F4",
+      "center_mm": [
+        100,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2d2NOgZj9Jvh77yvAr16nC"
+    },
+    {
+      "id": "COL-AUTO-F4-A4",
+      "storey_id": "F4",
+      "center_mm": [
+        100,
+        16400
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "36XfhWxBbH4fAQ6VA1aED5"
+    },
+    {
+      "id": "COL-AUTO-F4-B1",
+      "storey_id": "F4",
+      "center_mm": [
+        4900,
+        100
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2S5McZOCnHDhfmNKSWuvO7"
+    },
+    {
+      "id": "COL-AUTO-F4-B2",
+      "storey_id": "F4",
+      "center_mm": [
+        4900,
+        6850
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0q0keqvNTPNe4ZlWfbN2Vu"
+    },
+    {
+      "id": "COL-AUTO-F4-B3",
+      "storey_id": "F4",
+      "center_mm": [
+        4900,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1bPm9iANfSdemHbnOwOOoq"
+    },
+    {
+      "id": "COL-AUTO-F4-B4",
+      "storey_id": "F4",
+      "center_mm": [
+        4900,
+        16400
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1AZdcu1STMohn9KwkQY6Ny"
     }
   ],
   "beams": [
@@ -1390,6 +1838,726 @@
       ],
       "status": "ASSUMED",
       "ifc_guid": "1bFXPs3iTPmRK8HWCEgAHd"
+    },
+    {
+      "id": "BMX-AUTO-F1-1-AB",
+      "storey_id": "F1",
+      "start_mm": [
+        100,
+        100
+      ],
+      "end_mm": [
+        4900,
+        100
+      ],
+      "size_mm": [
+        200,
+        400
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3xFx9CV2zHph9fpJQvy2Jj"
+    },
+    {
+      "id": "BMX-AUTO-F1-2-AB",
+      "storey_id": "F1",
+      "start_mm": [
+        100,
+        6850
+      ],
+      "end_mm": [
+        4900,
+        6850
+      ],
+      "size_mm": [
+        200,
+        400
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1Y$x0l_4vTVfeuBjm7rzPS"
+    },
+    {
+      "id": "BMX-AUTO-F1-3-AB",
+      "storey_id": "F1",
+      "start_mm": [
+        100,
+        10250
+      ],
+      "end_mm": [
+        4900,
+        10250
+      ],
+      "size_mm": [
+        200,
+        400
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "32X0LF96LNowIuWZrrD3Mm"
+    },
+    {
+      "id": "BMX-AUTO-F1-4-AB",
+      "storey_id": "F1",
+      "start_mm": [
+        100,
+        16400
+      ],
+      "end_mm": [
+        4900,
+        16400
+      ],
+      "size_mm": [
+        200,
+        400
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3b96eTvBfPMhGCEx9DgxQk"
+    },
+    {
+      "id": "BMY-AUTO-F1-A-12",
+      "storey_id": "F1",
+      "start_mm": [
+        100,
+        100
+      ],
+      "end_mm": [
+        100,
+        6850
+      ],
+      "size_mm": [
+        200,
+        450
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0CBBrGqybQ5AF5o2jLk7Cs"
+    },
+    {
+      "id": "BMY-AUTO-F1-A-23",
+      "storey_id": "F1",
+      "start_mm": [
+        100,
+        6850
+      ],
+      "end_mm": [
+        100,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "22b5WK$KbQuORHe2jN5IzH"
+    },
+    {
+      "id": "BMY-AUTO-F1-A-34",
+      "storey_id": "F1",
+      "start_mm": [
+        100,
+        10250
+      ],
+      "end_mm": [
+        100,
+        16400
+      ],
+      "size_mm": [
+        200,
+        450
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2OpDCLeqLQdOQQ_VspnLHq"
+    },
+    {
+      "id": "BMY-AUTO-F1-B-12",
+      "storey_id": "F1",
+      "start_mm": [
+        4900,
+        100
+      ],
+      "end_mm": [
+        4900,
+        6850
+      ],
+      "size_mm": [
+        200,
+        450
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "01DbfPzwTGRPBnNaIHA0yi"
+    },
+    {
+      "id": "BMY-AUTO-F1-B-23",
+      "storey_id": "F1",
+      "start_mm": [
+        4900,
+        6850
+      ],
+      "end_mm": [
+        4900,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1Ov$s_9cjIEQC3Zp6O4QsG"
+    },
+    {
+      "id": "BMY-AUTO-F1-B-34",
+      "storey_id": "F1",
+      "start_mm": [
+        4900,
+        10250
+      ],
+      "end_mm": [
+        4900,
+        16400
+      ],
+      "size_mm": [
+        200,
+        450
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2Yqnjs1YnUN8KYFZgZgP2w"
+    },
+    {
+      "id": "BMX-AUTO-F2-1-AB",
+      "storey_id": "F2",
+      "start_mm": [
+        100,
+        100
+      ],
+      "end_mm": [
+        4900,
+        100
+      ],
+      "size_mm": [
+        200,
+        400
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0zN_G0y21OafsIBM_S34S_"
+    },
+    {
+      "id": "BMX-AUTO-F2-2-AB",
+      "storey_id": "F2",
+      "start_mm": [
+        100,
+        6850
+      ],
+      "end_mm": [
+        4900,
+        6850
+      ],
+      "size_mm": [
+        200,
+        400
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "255YN6leDGj8h7yzJC3S_O"
+    },
+    {
+      "id": "BMX-AUTO-F2-3-AB",
+      "storey_id": "F2",
+      "start_mm": [
+        100,
+        10250
+      ],
+      "end_mm": [
+        4900,
+        10250
+      ],
+      "size_mm": [
+        200,
+        400
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0G9qqKQH9OagHkz7SuUSmr"
+    },
+    {
+      "id": "BMX-AUTO-F2-4-AB",
+      "storey_id": "F2",
+      "start_mm": [
+        100,
+        16400
+      ],
+      "end_mm": [
+        4900,
+        16400
+      ],
+      "size_mm": [
+        200,
+        400
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "25e2u2M9fMpepCqRpbB8ic"
+    },
+    {
+      "id": "BMY-AUTO-F2-A-12",
+      "storey_id": "F2",
+      "start_mm": [
+        100,
+        100
+      ],
+      "end_mm": [
+        100,
+        6850
+      ],
+      "size_mm": [
+        200,
+        450
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0uiJnnJH9I9Q$P7O1bQGkI"
+    },
+    {
+      "id": "BMY-AUTO-F2-A-23",
+      "storey_id": "F2",
+      "start_mm": [
+        100,
+        6850
+      ],
+      "end_mm": [
+        100,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "35O1wwg6DRYPZvWmanKvi3"
+    },
+    {
+      "id": "BMY-AUTO-F2-A-34",
+      "storey_id": "F2",
+      "start_mm": [
+        100,
+        10250
+      ],
+      "end_mm": [
+        100,
+        16400
+      ],
+      "size_mm": [
+        200,
+        450
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2pVm3KmX1VpvY_on0vRtmf"
+    },
+    {
+      "id": "BMY-AUTO-F2-B-12",
+      "storey_id": "F2",
+      "start_mm": [
+        4900,
+        100
+      ],
+      "end_mm": [
+        4900,
+        6850
+      ],
+      "size_mm": [
+        200,
+        450
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2GaGykZXrLmOWbiwBXHh5u"
+    },
+    {
+      "id": "BMY-AUTO-F2-B-23",
+      "storey_id": "F2",
+      "start_mm": [
+        4900,
+        6850
+      ],
+      "end_mm": [
+        4900,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1x8mNRmQPPKRKuljyk3$Fj"
+    },
+    {
+      "id": "BMY-AUTO-F2-B-34",
+      "storey_id": "F2",
+      "start_mm": [
+        4900,
+        10250
+      ],
+      "end_mm": [
+        4900,
+        16400
+      ],
+      "size_mm": [
+        200,
+        450
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2zQbHud3XKpO$Y7OKXjj2p"
+    },
+    {
+      "id": "BMX-AUTO-F3-1-AB",
+      "storey_id": "F3",
+      "start_mm": [
+        100,
+        100
+      ],
+      "end_mm": [
+        4900,
+        100
+      ],
+      "size_mm": [
+        200,
+        400
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "11n2sFZA9GDeCrKZ0FB_hV"
+    },
+    {
+      "id": "BMX-AUTO-F3-2-AB",
+      "storey_id": "F3",
+      "start_mm": [
+        100,
+        6850
+      ],
+      "end_mm": [
+        4900,
+        6850
+      ],
+      "size_mm": [
+        200,
+        400
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1Bpy1ZIMTSJwqGQx0mbsgP"
+    },
+    {
+      "id": "BMX-AUTO-F3-3-AB",
+      "storey_id": "F3",
+      "start_mm": [
+        100,
+        10250
+      ],
+      "end_mm": [
+        4900,
+        10250
+      ],
+      "size_mm": [
+        200,
+        400
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3ljdHXcoXMBgni9WVcYUC3"
+    },
+    {
+      "id": "BMX-AUTO-F3-4-AB",
+      "storey_id": "F3",
+      "start_mm": [
+        100,
+        16400
+      ],
+      "end_mm": [
+        4900,
+        16400
+      ],
+      "size_mm": [
+        200,
+        400
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "1i3q5gv1fGTR5qAyZ5ObvB"
+    },
+    {
+      "id": "BMY-AUTO-F3-A-12",
+      "storey_id": "F3",
+      "start_mm": [
+        100,
+        100
+      ],
+      "end_mm": [
+        100,
+        6850
+      ],
+      "size_mm": [
+        200,
+        450
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0CU2PKMJXPDe2lQE9eWRVi"
+    },
+    {
+      "id": "BMY-AUTO-F3-A-23",
+      "storey_id": "F3",
+      "start_mm": [
+        100,
+        6850
+      ],
+      "end_mm": [
+        100,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3pyNxvQuLK1fEmftz_qpsm"
+    },
+    {
+      "id": "BMY-AUTO-F3-A-34",
+      "storey_id": "F3",
+      "start_mm": [
+        100,
+        10250
+      ],
+      "end_mm": [
+        100,
+        16400
+      ],
+      "size_mm": [
+        200,
+        450
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3S4COcJwfQIevaIDFTIHK9"
+    },
+    {
+      "id": "BMY-AUTO-F3-B-12",
+      "storey_id": "F3",
+      "start_mm": [
+        4900,
+        100
+      ],
+      "end_mm": [
+        4900,
+        6850
+      ],
+      "size_mm": [
+        200,
+        450
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2gzzg7qIPKOwsn5ROquqA5"
+    },
+    {
+      "id": "BMY-AUTO-F3-B-23",
+      "storey_id": "F3",
+      "start_mm": [
+        4900,
+        6850
+      ],
+      "end_mm": [
+        4900,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0UrdsXuBHGof5J7rVnyZLL"
+    },
+    {
+      "id": "BMY-AUTO-F3-B-34",
+      "storey_id": "F3",
+      "start_mm": [
+        4900,
+        10250
+      ],
+      "end_mm": [
+        4900,
+        16400
+      ],
+      "size_mm": [
+        200,
+        450
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0M2pJR$DXI6gT8k4pZ_0Gf"
+    },
+    {
+      "id": "BMX-AUTO-F4-1-AB",
+      "storey_id": "F4",
+      "start_mm": [
+        100,
+        100
+      ],
+      "end_mm": [
+        4900,
+        100
+      ],
+      "size_mm": [
+        200,
+        400
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0upP5Ao8vSjB2nMAGM_yMJ"
+    },
+    {
+      "id": "BMX-AUTO-F4-2-AB",
+      "storey_id": "F4",
+      "start_mm": [
+        100,
+        6850
+      ],
+      "end_mm": [
+        4900,
+        6850
+      ],
+      "size_mm": [
+        200,
+        400
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0QhP9dBLXR3x7o437ELR1I"
+    },
+    {
+      "id": "BMX-AUTO-F4-3-AB",
+      "storey_id": "F4",
+      "start_mm": [
+        100,
+        10250
+      ],
+      "end_mm": [
+        4900,
+        10250
+      ],
+      "size_mm": [
+        200,
+        400
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0OC987l4fQXxMoKkOoxUPC"
+    },
+    {
+      "id": "BMX-AUTO-F4-4-AB",
+      "storey_id": "F4",
+      "start_mm": [
+        100,
+        16400
+      ],
+      "end_mm": [
+        4900,
+        16400
+      ],
+      "size_mm": [
+        200,
+        400
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "3JpXEfLSLKngojGKtxJKwp"
+    },
+    {
+      "id": "BMY-AUTO-F4-A-12",
+      "storey_id": "F4",
+      "start_mm": [
+        100,
+        100
+      ],
+      "end_mm": [
+        100,
+        6850
+      ],
+      "size_mm": [
+        200,
+        450
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0XxtCKAS5IoxVK1rpIIfwC"
+    },
+    {
+      "id": "BMY-AUTO-F4-A-23",
+      "storey_id": "F4",
+      "start_mm": [
+        100,
+        6850
+      ],
+      "end_mm": [
+        100,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2wmUcGan1N_RHAWQBXKeGr"
+    },
+    {
+      "id": "BMY-AUTO-F4-A-34",
+      "storey_id": "F4",
+      "start_mm": [
+        100,
+        10250
+      ],
+      "end_mm": [
+        100,
+        16400
+      ],
+      "size_mm": [
+        200,
+        450
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "2EtoC9lVfUzOWfKrXdDg0D"
+    },
+    {
+      "id": "BMY-AUTO-F4-B-12",
+      "storey_id": "F4",
+      "start_mm": [
+        4900,
+        100
+      ],
+      "end_mm": [
+        4900,
+        6850
+      ],
+      "size_mm": [
+        200,
+        450
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0Opy$qLYTQ3A9XXbs7_Z$q"
+    },
+    {
+      "id": "BMY-AUTO-F4-B-23",
+      "storey_id": "F4",
+      "start_mm": [
+        4900,
+        6850
+      ],
+      "end_mm": [
+        4900,
+        10250
+      ],
+      "size_mm": [
+        200,
+        300
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "33X$MVvyvJXudzOIeJmT5P"
+    },
+    {
+      "id": "BMY-AUTO-F4-B-34",
+      "storey_id": "F4",
+      "start_mm": [
+        4900,
+        10250
+      ],
+      "end_mm": [
+        4900,
+        16400
+      ],
+      "size_mm": [
+        200,
+        450
+      ],
+      "status": "ASSUMED",
+      "ifc_guid": "0rbhshx$1UQuMGro6dl3oK"
     }
   ],
   "walls": [
@@ -2638,5 +3806,2300 @@
     }
   ],
   "ifc_guid": "3WN9qfe2PHMPKqNDYREiBH",
-  "building_ifc_guid": "23VEZx6OfMDOck3bHMSCIF"
+  "building_ifc_guid": "23VEZx6OfMDOck3bHMSCIF",
+  "footings": [
+    {
+      "id": "FTG-C-F1-A1",
+      "storey_id": "F1",
+      "rect_mm": [
+        0,
+        0,
+        1100,
+        1200
+      ],
+      "thickness_mm": 450,
+      "top_z_mm": -350,
+      "status": "ASSUMED",
+      "ifc_guid": "0ICsuPmf9IHw9K7hlqmwTp"
+    },
+    {
+      "id": "FTG-C-F1-B1",
+      "storey_id": "F1",
+      "rect_mm": [
+        3900,
+        0,
+        1100,
+        1200
+      ],
+      "thickness_mm": 450,
+      "top_z_mm": -350,
+      "status": "ASSUMED",
+      "ifc_guid": "3IPqsnJGzPVQS406bX6H8l"
+    },
+    {
+      "id": "FTG-C-F1-A2",
+      "storey_id": "F1",
+      "rect_mm": [
+        0,
+        6250,
+        1100,
+        1200
+      ],
+      "thickness_mm": 450,
+      "top_z_mm": -350,
+      "status": "ASSUMED",
+      "ifc_guid": "0nLaYLEdDG6Ayt8gHzs8ig"
+    },
+    {
+      "id": "FTG-C-F1-B2",
+      "storey_id": "F1",
+      "rect_mm": [
+        3900,
+        6250,
+        1100,
+        1200
+      ],
+      "thickness_mm": 450,
+      "top_z_mm": -350,
+      "status": "ASSUMED",
+      "ifc_guid": "26YDH0eizVbe835ckReJcG"
+    },
+    {
+      "id": "FTG-C-F1-A3",
+      "storey_id": "F1",
+      "rect_mm": [
+        0,
+        9650,
+        1100,
+        1200
+      ],
+      "thickness_mm": 450,
+      "top_z_mm": -350,
+      "status": "ASSUMED",
+      "ifc_guid": "3vTHhjV1XQ1PP_zq3kVb36"
+    },
+    {
+      "id": "FTG-C-F1-B3",
+      "storey_id": "F1",
+      "rect_mm": [
+        3900,
+        9650,
+        1100,
+        1200
+      ],
+      "thickness_mm": 450,
+      "top_z_mm": -350,
+      "status": "ASSUMED",
+      "ifc_guid": "1MXef2MyLV1wWoo4nXajyR"
+    },
+    {
+      "id": "FTG-C-F1-A4",
+      "storey_id": "F1",
+      "rect_mm": [
+        0,
+        15750,
+        1100,
+        1200
+      ],
+      "thickness_mm": 450,
+      "top_z_mm": -350,
+      "status": "ASSUMED",
+      "ifc_guid": "2p9EdCHiDHE9oXxsKwIfP6"
+    },
+    {
+      "id": "FTG-C-F1-B4",
+      "storey_id": "F1",
+      "rect_mm": [
+        3900,
+        15750,
+        1100,
+        1200
+      ],
+      "thickness_mm": 450,
+      "top_z_mm": -350,
+      "status": "ASSUMED",
+      "ifc_guid": "1PK$0nvz5GgBNbMVlkItu7"
+    },
+    {
+      "id": "FTG-COL-AUTO-F1-A1",
+      "storey_id": "F1",
+      "rect_mm": [
+        0,
+        0,
+        1100,
+        1200
+      ],
+      "thickness_mm": 450,
+      "top_z_mm": -350,
+      "status": "ASSUMED",
+      "ifc_guid": "0IH0Vy2QTRZeO$IS0JNgxc"
+    },
+    {
+      "id": "FTG-COL-AUTO-F1-A2",
+      "storey_id": "F1",
+      "rect_mm": [
+        0,
+        6250,
+        1100,
+        1200
+      ],
+      "thickness_mm": 450,
+      "top_z_mm": -350,
+      "status": "ASSUMED",
+      "ifc_guid": "1LHZIDXU9MOADuH3mpkjZ7"
+    },
+    {
+      "id": "FTG-COL-AUTO-F1-A3",
+      "storey_id": "F1",
+      "rect_mm": [
+        0,
+        9650,
+        1100,
+        1200
+      ],
+      "thickness_mm": 450,
+      "top_z_mm": -350,
+      "status": "ASSUMED",
+      "ifc_guid": "1dhK5q1VTSCwSST4b3_tUb"
+    },
+    {
+      "id": "FTG-COL-AUTO-F1-A4",
+      "storey_id": "F1",
+      "rect_mm": [
+        0,
+        15800,
+        1100,
+        1200
+      ],
+      "thickness_mm": 450,
+      "top_z_mm": -350,
+      "status": "ASSUMED",
+      "ifc_guid": "3HQT1Tm$1Sn857bKrUD9gL"
+    },
+    {
+      "id": "FTG-COL-AUTO-F1-B1",
+      "storey_id": "F1",
+      "rect_mm": [
+        3900,
+        0,
+        1100,
+        1200
+      ],
+      "thickness_mm": 450,
+      "top_z_mm": -350,
+      "status": "ASSUMED",
+      "ifc_guid": "0f6N3m4tPTKeJ61KTmZtyn"
+    },
+    {
+      "id": "FTG-COL-AUTO-F1-B2",
+      "storey_id": "F1",
+      "rect_mm": [
+        3900,
+        6250,
+        1100,
+        1200
+      ],
+      "thickness_mm": 450,
+      "top_z_mm": -350,
+      "status": "ASSUMED",
+      "ifc_guid": "31hlRwoJ1TkfIpISFm_fan"
+    },
+    {
+      "id": "FTG-COL-AUTO-F1-B3",
+      "storey_id": "F1",
+      "rect_mm": [
+        3900,
+        9650,
+        1100,
+        1200
+      ],
+      "thickness_mm": 450,
+      "top_z_mm": -350,
+      "status": "ASSUMED",
+      "ifc_guid": "0FUE$DJ$LUcAPTIrvqKeXg"
+    },
+    {
+      "id": "FTG-COL-AUTO-F1-B4",
+      "storey_id": "F1",
+      "rect_mm": [
+        3900,
+        15800,
+        1100,
+        1200
+      ],
+      "thickness_mm": 450,
+      "top_z_mm": -350,
+      "status": "ASSUMED",
+      "ifc_guid": "2XQB6cGazQTwlE2aFUgrJB"
+    }
+  ],
+  "mep_runs": [
+    {
+      "id": "PIPE-CW_MAIN-F1-001",
+      "storey_id": "F1",
+      "system": "CW_MAIN",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 32,
+      "start_mm": [
+        337.0,
+        10050.0,
+        0.0
+      ],
+      "end_mm": [
+        337.0,
+        10050.0,
+        15000.0
+      ],
+      "length_mm": 15000.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2oeh3b83jJEfT9v5HrfFRV"
+    },
+    {
+      "id": "PIPE-DRAIN_STACK-F1-002",
+      "storey_id": "F1",
+      "system": "DRAIN_STACK",
+      "work_code": "PVC_DRAIN_D110_M",
+      "diameter_mm": 110,
+      "start_mm": [
+        596.0,
+        10050.0,
+        -450.0
+      ],
+      "end_mm": [
+        596.0,
+        10050.0,
+        15700.0
+      ],
+      "length_mm": 16150.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2Z7zGKyzfPLhMXbplmMirf"
+    },
+    {
+      "id": "PIPE-CW-F1-003",
+      "storey_id": "F1",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 25,
+      "start_mm": [
+        300.0,
+        10000.0,
+        3390.0
+      ],
+      "end_mm": [
+        600.0,
+        10000.0,
+        3390.0
+      ],
+      "length_mm": 300.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "3BKloiJ2jOrAV5eUUTH21r"
+    },
+    {
+      "id": "PIPE-CW-F1-004",
+      "storey_id": "F1",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 27,
+      "start_mm": [
+        600.0,
+        10000.0,
+        3390.0
+      ],
+      "end_mm": [
+        600.0,
+        13200.0,
+        3390.0
+      ],
+      "length_mm": 3200.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2hyZkx48vU7AAW9E3n2YEE"
+    },
+    {
+      "id": "PIPE-CW-F1-005",
+      "storey_id": "F1",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 27,
+      "start_mm": [
+        600.0,
+        13200.0,
+        3390.0
+      ],
+      "end_mm": [
+        1600.0,
+        13200.0,
+        3390.0
+      ],
+      "length_mm": 1000.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "3SOco1QV5OPBpL1REMECJ_"
+    },
+    {
+      "id": "PIPE-CW-F1-006",
+      "storey_id": "F1",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 27,
+      "start_mm": [
+        1600.0,
+        13200.0,
+        3390.0
+      ],
+      "end_mm": [
+        1600.0,
+        13200.0,
+        550.0
+      ],
+      "length_mm": 2840.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "074UeSV_DG7P1XiIPG9u2k"
+    },
+    {
+      "id": "PIPE-CW-F1-007",
+      "storey_id": "F1",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        600.0,
+        10000.0,
+        3390.0
+      ],
+      "end_mm": [
+        600.0,
+        9400.0,
+        3390.0
+      ],
+      "length_mm": 600.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "04LqY$s25QggyLeAIG1UhJ"
+    },
+    {
+      "id": "PIPE-CW-F1-008",
+      "storey_id": "F1",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        650.0,
+        9350.0,
+        3390.0
+      ],
+      "end_mm": [
+        650.0,
+        9350.0,
+        550.0
+      ],
+      "length_mm": 2840.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2$Azv1oWnQ2xylQ6afgnir"
+    },
+    {
+      "id": "PIPE-CW-F1-009",
+      "storey_id": "F1",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        600.0,
+        10000.0,
+        3390.0
+      ],
+      "end_mm": [
+        600.0,
+        7400.0,
+        3390.0
+      ],
+      "length_mm": 2600.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "3LihangzfGgead9PlGQoRA"
+    },
+    {
+      "id": "PIPE-CW-F1-010",
+      "storey_id": "F1",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        650.0,
+        7450.0,
+        3390.0
+      ],
+      "end_mm": [
+        650.0,
+        7450.0,
+        550.0
+      ],
+      "length_mm": 2840.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2GZN$B79XUTRL6dm_ZLrRP"
+    },
+    {
+      "id": "PIPE-DRAIN-F1-011",
+      "storey_id": "F1",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 60,
+      "start_mm": [
+        1600.0,
+        13200.0,
+        0.0
+      ],
+      "end_mm": [
+        1600.0,
+        13200.0,
+        -140.0
+      ],
+      "length_mm": 140.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "3hemYw3HfRmugK2yd8co0U"
+    },
+    {
+      "id": "PIPE-DRAIN-F1-012",
+      "storey_id": "F1",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 60,
+      "start_mm": [
+        1600.0,
+        13200.0,
+        -140.0
+      ],
+      "end_mm": [
+        1600.0,
+        10000.0,
+        -204.0
+      ],
+      "length_mm": 3200.6,
+      "slope_pct": 2.0,
+      "status": "VERIFIED",
+      "ifc_guid": "0cGnxZhmHQDBV1a5lyK6of"
+    },
+    {
+      "id": "PIPE-DRAIN-F1-013",
+      "storey_id": "F1",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 60,
+      "start_mm": [
+        1600.0,
+        10000.0,
+        -204.0
+      ],
+      "end_mm": [
+        600.0,
+        10000.0,
+        -224.0
+      ],
+      "length_mm": 1000.2,
+      "slope_pct": 2.0,
+      "status": "VERIFIED",
+      "ifc_guid": "1Kc9OHcK1IHPim$SaCJqaI"
+    },
+    {
+      "id": "PIPE-DRAIN-F1-014",
+      "storey_id": "F1",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D110_M",
+      "diameter_mm": 110,
+      "start_mm": [
+        650.0,
+        9350.0,
+        0.0
+      ],
+      "end_mm": [
+        650.0,
+        9350.0,
+        -140.0
+      ],
+      "length_mm": 140.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2xofuX3xrKAfiAJuymZbpe"
+    },
+    {
+      "id": "PIPE-DRAIN-F1-015",
+      "storey_id": "F1",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D110_M",
+      "diameter_mm": 110,
+      "start_mm": [
+        600.0,
+        9400.0,
+        -140.0
+      ],
+      "end_mm": [
+        600.0,
+        10000.0,
+        -152.0
+      ],
+      "length_mm": 600.1,
+      "slope_pct": 2.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2NbLh4tZ5G0Pf9eeiPZHLZ"
+    },
+    {
+      "id": "PIPE-DRAIN-F1-016",
+      "storey_id": "F1",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 42,
+      "start_mm": [
+        650.0,
+        7450.0,
+        0.0
+      ],
+      "end_mm": [
+        650.0,
+        7450.0,
+        -140.0
+      ],
+      "length_mm": 140.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2fql3anCzI2PZjMS_eNd3m"
+    },
+    {
+      "id": "PIPE-DRAIN-F1-017",
+      "storey_id": "F1",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 42,
+      "start_mm": [
+        600.0,
+        7400.0,
+        -140.0
+      ],
+      "end_mm": [
+        600.0,
+        10000.0,
+        -192.0
+      ],
+      "length_mm": 2600.5,
+      "slope_pct": 2.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2ABu8Q7FjKYBzg6nglhiOD"
+    },
+    {
+      "id": "PIPE-CW-F2-018",
+      "storey_id": "F2",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 25,
+      "start_mm": [
+        300.0,
+        10000.0,
+        6790.0
+      ],
+      "end_mm": [
+        300.0,
+        9400.0,
+        6790.0
+      ],
+      "length_mm": 600.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "1g6GSQCfHJzA7fGOubHqFT"
+    },
+    {
+      "id": "PIPE-CW-F2-019",
+      "storey_id": "F2",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 25,
+      "start_mm": [
+        300.0,
+        9400.0,
+        6790.0
+      ],
+      "end_mm": [
+        600.0,
+        9400.0,
+        6790.0
+      ],
+      "length_mm": 300.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "3QDyC1mQjMRhPC$MLcbBcG"
+    },
+    {
+      "id": "PIPE-CW-F2-020",
+      "storey_id": "F2",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        600.0,
+        9400.0,
+        6790.0
+      ],
+      "end_mm": [
+        600.0,
+        13200.0,
+        6790.0
+      ],
+      "length_mm": 3800.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "0TADmjwwXIOgxnpXWrgWpy"
+    },
+    {
+      "id": "PIPE-CW-F2-021",
+      "storey_id": "F2",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        600.0,
+        13200.0,
+        6790.0
+      ],
+      "end_mm": [
+        1800.0,
+        13200.0,
+        6790.0
+      ],
+      "length_mm": 1200.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "0grWqB3xDJX9jwaJQGryzJ"
+    },
+    {
+      "id": "PIPE-CW-F2-022",
+      "storey_id": "F2",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        1800.0,
+        13200.0,
+        6790.0
+      ],
+      "end_mm": [
+        1800.0,
+        13200.0,
+        8350.0
+      ],
+      "length_mm": 1560.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2bK_meLLPLPvSoLRcUmfQe"
+    },
+    {
+      "id": "PIPE-CW-F2-023",
+      "storey_id": "F2",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        650.0,
+        9350.0,
+        6790.0
+      ],
+      "end_mm": [
+        650.0,
+        9350.0,
+        8350.0
+      ],
+      "length_mm": 1560.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2KIufW2afHeeDJPpozXFbj"
+    },
+    {
+      "id": "PIPE-CW-F2-024",
+      "storey_id": "F2",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        600.0,
+        9400.0,
+        6790.0
+      ],
+      "end_mm": [
+        600.0,
+        8400.0,
+        6790.0
+      ],
+      "length_mm": 1000.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "3nY8eTZzXRFeexZnm4E618"
+    },
+    {
+      "id": "PIPE-CW-F2-025",
+      "storey_id": "F2",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        650.0,
+        8350.0,
+        6790.0
+      ],
+      "end_mm": [
+        650.0,
+        8350.0,
+        8350.0
+      ],
+      "length_mm": 1560.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "1sxbmRCvPMFBX0ecT499yl"
+    },
+    {
+      "id": "PIPE-CW-F2-026",
+      "storey_id": "F2",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        600.0,
+        9400.0,
+        6790.0
+      ],
+      "end_mm": [
+        600.0,
+        7400.0,
+        6790.0
+      ],
+      "length_mm": 2000.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "14hfkq2ezRdOtKH5nHPp0T"
+    },
+    {
+      "id": "PIPE-CW-F2-027",
+      "storey_id": "F2",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        600.0,
+        7400.0,
+        6790.0
+      ],
+      "end_mm": [
+        800.0,
+        7400.0,
+        6790.0
+      ],
+      "length_mm": 200.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "35nnzvLLvVKBFgxYsnY62p"
+    },
+    {
+      "id": "PIPE-CW-F2-028",
+      "storey_id": "F2",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        750.0,
+        7400.0,
+        6790.0
+      ],
+      "end_mm": [
+        750.0,
+        7400.0,
+        8350.0
+      ],
+      "length_mm": 1560.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "3t5EChaQrJTAXiolEneWWx"
+    },
+    {
+      "id": "PIPE-DRAIN-F2-029",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 60,
+      "start_mm": [
+        1800.0,
+        13200.0,
+        3900.0
+      ],
+      "end_mm": [
+        1800.0,
+        13200.0,
+        3760.0
+      ],
+      "length_mm": 140.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2P8nskx9vOAetXTfxqjk9B"
+    },
+    {
+      "id": "PIPE-DRAIN-F2-030",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 60,
+      "start_mm": [
+        1800.0,
+        13200.0,
+        3760.0
+      ],
+      "end_mm": [
+        1800.0,
+        10000.0,
+        3696.0
+      ],
+      "length_mm": 3200.6,
+      "slope_pct": 2.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2HaGcKQpDLXAoO6JlJxhqa"
+    },
+    {
+      "id": "PIPE-DRAIN-F2-031",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 60,
+      "start_mm": [
+        1800.0,
+        10000.0,
+        3696.0
+      ],
+      "end_mm": [
+        600.0,
+        10000.0,
+        3672.0
+      ],
+      "length_mm": 1200.2,
+      "slope_pct": 2.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2ciS$vEsDTGwtYsINjpm8p"
+    },
+    {
+      "id": "PIPE-DRAIN-F2-032",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D110_M",
+      "diameter_mm": 110,
+      "start_mm": [
+        650.0,
+        9350.0,
+        3900.0
+      ],
+      "end_mm": [
+        650.0,
+        9350.0,
+        3760.0
+      ],
+      "length_mm": 140.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "3_pJQ7NV1TrenKiM1HyKeo"
+    },
+    {
+      "id": "PIPE-DRAIN-F2-033",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D110_M",
+      "diameter_mm": 110,
+      "start_mm": [
+        600.0,
+        9400.0,
+        3760.0
+      ],
+      "end_mm": [
+        600.0,
+        10000.0,
+        3748.0
+      ],
+      "length_mm": 600.1,
+      "slope_pct": 2.0,
+      "status": "VERIFIED",
+      "ifc_guid": "014Jk_N2THAR9vGHNpaOFS"
+    },
+    {
+      "id": "PIPE-DRAIN-F2-034",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 42,
+      "start_mm": [
+        650.0,
+        8350.0,
+        3900.0
+      ],
+      "end_mm": [
+        650.0,
+        8350.0,
+        3760.0
+      ],
+      "length_mm": 140.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2Gm1xFKgvJAu7I8agBxqla"
+    },
+    {
+      "id": "PIPE-DRAIN-F2-035",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 42,
+      "start_mm": [
+        600.0,
+        8400.0,
+        3760.0
+      ],
+      "end_mm": [
+        600.0,
+        10000.0,
+        3728.0
+      ],
+      "length_mm": 1600.3,
+      "slope_pct": 2.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2OSTknHlvSvxHjKUYHn_PV"
+    },
+    {
+      "id": "PIPE-DRAIN-F2-036",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 60,
+      "start_mm": [
+        750.0,
+        7400.0,
+        3900.0
+      ],
+      "end_mm": [
+        750.0,
+        7400.0,
+        3760.0
+      ],
+      "length_mm": 140.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "1EzoWVm19MtP9BKKwjVNXz"
+    },
+    {
+      "id": "PIPE-DRAIN-F2-037",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 60,
+      "start_mm": [
+        800.0,
+        7400.0,
+        3760.0
+      ],
+      "end_mm": [
+        800.0,
+        10000.0,
+        3708.0
+      ],
+      "length_mm": 2600.5,
+      "slope_pct": 2.0,
+      "status": "VERIFIED",
+      "ifc_guid": "3NNd1ABa9HOhdvscUmbEr8"
+    },
+    {
+      "id": "PIPE-DRAIN-F2-038",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 60,
+      "start_mm": [
+        800.0,
+        10000.0,
+        3708.0
+      ],
+      "end_mm": [
+        600.0,
+        10000.0,
+        3704.0
+      ],
+      "length_mm": 200.0,
+      "slope_pct": 2.0,
+      "status": "VERIFIED",
+      "ifc_guid": "1BBiPVIjrGZhTwnB8EPfrG"
+    },
+    {
+      "id": "PIPE-CW-F3-039",
+      "storey_id": "F3",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 25,
+      "start_mm": [
+        300.0,
+        10000.0,
+        10190.0
+      ],
+      "end_mm": [
+        300.0,
+        9000.0,
+        10190.0
+      ],
+      "length_mm": 1000.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "3bewi8JhDUDAm3WQJTBOYX"
+    },
+    {
+      "id": "PIPE-CW-F3-040",
+      "storey_id": "F3",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 25,
+      "start_mm": [
+        300.0,
+        9000.0,
+        10190.0
+      ],
+      "end_mm": [
+        600.0,
+        9000.0,
+        10190.0
+      ],
+      "length_mm": 300.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "30VXgiYNDRaxXSS7ZAJcyd"
+    },
+    {
+      "id": "PIPE-CW-F3-041",
+      "storey_id": "F3",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        600.0,
+        9000.0,
+        10190.0
+      ],
+      "end_mm": [
+        600.0,
+        8000.0,
+        10190.0
+      ],
+      "length_mm": 1000.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "3YtaU1RJnHuwxEeMXirlTx"
+    },
+    {
+      "id": "PIPE-CW-F3-042",
+      "storey_id": "F3",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        600.0,
+        8000.0,
+        10190.0
+      ],
+      "end_mm": [
+        600.0,
+        8000.0,
+        15150.0
+      ],
+      "length_mm": 4960.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "0P9lhW4DrHtONrBdYBXaGf"
+    },
+    {
+      "id": "PIPE-CW-F3-043",
+      "storey_id": "F3",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        600.0,
+        9000.0,
+        10190.0
+      ],
+      "end_mm": [
+        600.0,
+        8000.0,
+        10190.0
+      ],
+      "length_mm": 1000.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2GvGl5_3HUVRzDpNIAb2th"
+    },
+    {
+      "id": "PIPE-CW-F3-044",
+      "storey_id": "F3",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        600.0,
+        8000.0,
+        10190.0
+      ],
+      "end_mm": [
+        1800.0,
+        8000.0,
+        10190.0
+      ],
+      "length_mm": 1200.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "1A4yu9D9DRKvcDcMOkukTN"
+    },
+    {
+      "id": "PIPE-CW-F3-045",
+      "storey_id": "F3",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        1750.0,
+        8000.0,
+        10190.0
+      ],
+      "end_mm": [
+        1750.0,
+        8000.0,
+        15150.0
+      ],
+      "length_mm": 4960.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "37PFBxbNDTpfzac8KXCvdJ"
+    },
+    {
+      "id": "PIPE-CW-F3-046",
+      "storey_id": "F3",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        600.0,
+        9000.0,
+        10190.0
+      ],
+      "end_mm": [
+        600.0,
+        7400.0,
+        10190.0
+      ],
+      "length_mm": 1600.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "1LNkbXa7fUsOyfu5XejlYW"
+    },
+    {
+      "id": "PIPE-CW-F3-047",
+      "storey_id": "F3",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        650.0,
+        7350.0,
+        10190.0
+      ],
+      "end_mm": [
+        650.0,
+        7350.0,
+        15150.0
+      ],
+      "length_mm": 4960.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "0fy_iA8SHTox73ietOifDc"
+    },
+    {
+      "id": "PIPE-CW-F3-048",
+      "storey_id": "F3",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        600.0,
+        9000.0,
+        10190.0
+      ],
+      "end_mm": [
+        600.0,
+        9400.0,
+        10190.0
+      ],
+      "length_mm": 400.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "3csYGxKEDS_8J0JsOyCoGz"
+    },
+    {
+      "id": "PIPE-CW-F3-049",
+      "storey_id": "F3",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        600.0,
+        9450.0,
+        10190.0
+      ],
+      "end_mm": [
+        600.0,
+        9450.0,
+        15150.0
+      ],
+      "length_mm": 4960.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "1Sl1mh9$jUUeNfdo2OVXa5"
+    },
+    {
+      "id": "PIPE-CW-F3-050",
+      "storey_id": "F3",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        600.0,
+        9000.0,
+        10190.0
+      ],
+      "end_mm": [
+        1800.0,
+        9000.0,
+        10190.0
+      ],
+      "length_mm": 1200.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2CE21wGz9OlAagFzXY$34p"
+    },
+    {
+      "id": "PIPE-CW-F3-051",
+      "storey_id": "F3",
+      "system": "CW",
+      "work_code": "PPR_WATER_PIPE_M",
+      "diameter_mm": 21,
+      "start_mm": [
+        1750.0,
+        8950.0,
+        10190.0
+      ],
+      "end_mm": [
+        1750.0,
+        8950.0,
+        15150.0
+      ],
+      "length_mm": 4960.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "3vlr4PGT9Ggh4ARvkdjh7c"
+    },
+    {
+      "id": "PIPE-DRAIN-F3-052",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D110_M",
+      "diameter_mm": 110,
+      "start_mm": [
+        600.0,
+        8000.0,
+        7300.0
+      ],
+      "end_mm": [
+        600.0,
+        8000.0,
+        7160.0
+      ],
+      "length_mm": 140.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "0xWa9bhkLGRekKux6jJGOv"
+    },
+    {
+      "id": "PIPE-DRAIN-F3-053",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D110_M",
+      "diameter_mm": 110,
+      "start_mm": [
+        600.0,
+        8000.0,
+        7160.0
+      ],
+      "end_mm": [
+        600.0,
+        10000.0,
+        7120.0
+      ],
+      "length_mm": 2000.4,
+      "slope_pct": 2.0,
+      "status": "VERIFIED",
+      "ifc_guid": "3Oa_rVav1Hg8pANx0KeCYC"
+    },
+    {
+      "id": "PIPE-DRAIN-F3-054",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 42,
+      "start_mm": [
+        1750.0,
+        8000.0,
+        7300.0
+      ],
+      "end_mm": [
+        1750.0,
+        8000.0,
+        7160.0
+      ],
+      "length_mm": 140.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "0mL8c4n$PM9RDKBw3osCBF"
+    },
+    {
+      "id": "PIPE-DRAIN-F3-055",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 42,
+      "start_mm": [
+        1800.0,
+        8000.0,
+        7160.0
+      ],
+      "end_mm": [
+        1800.0,
+        10000.0,
+        7120.0
+      ],
+      "length_mm": 2000.4,
+      "slope_pct": 2.0,
+      "status": "VERIFIED",
+      "ifc_guid": "3VibziR35QpxI7K70406Vq"
+    },
+    {
+      "id": "PIPE-DRAIN-F3-056",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 42,
+      "start_mm": [
+        1800.0,
+        10000.0,
+        7120.0
+      ],
+      "end_mm": [
+        600.0,
+        10000.0,
+        7096.0
+      ],
+      "length_mm": 1200.2,
+      "slope_pct": 2.0,
+      "status": "VERIFIED",
+      "ifc_guid": "3fatbwezzQnxHcGrWd5X24"
+    },
+    {
+      "id": "PIPE-DRAIN-F3-057",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 60,
+      "start_mm": [
+        650.0,
+        7350.0,
+        7300.0
+      ],
+      "end_mm": [
+        650.0,
+        7350.0,
+        7160.0
+      ],
+      "length_mm": 140.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "30ejUGupjU6PYf_jshm21R"
+    },
+    {
+      "id": "PIPE-DRAIN-F3-058",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 60,
+      "start_mm": [
+        600.0,
+        7400.0,
+        7160.0
+      ],
+      "end_mm": [
+        600.0,
+        10000.0,
+        7108.0
+      ],
+      "length_mm": 2600.5,
+      "slope_pct": 2.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2VG9ukTj1JFflZF37h6aOy"
+    },
+    {
+      "id": "PIPE-DRAIN-F3-059",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D110_M",
+      "diameter_mm": 110,
+      "start_mm": [
+        600.0,
+        9450.0,
+        7300.0
+      ],
+      "end_mm": [
+        600.0,
+        9450.0,
+        7160.0
+      ],
+      "length_mm": 140.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "1ZsSkxsILOBhePJtrf$uNY"
+    },
+    {
+      "id": "PIPE-DRAIN-F3-060",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D110_M",
+      "diameter_mm": 110,
+      "start_mm": [
+        600.0,
+        9400.0,
+        7160.0
+      ],
+      "end_mm": [
+        600.0,
+        10000.0,
+        7148.0
+      ],
+      "length_mm": 600.1,
+      "slope_pct": 2.0,
+      "status": "VERIFIED",
+      "ifc_guid": "38z_jeu51Q0gA2x7HNCKTJ"
+    },
+    {
+      "id": "PIPE-DRAIN-F3-061",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 42,
+      "start_mm": [
+        1750.0,
+        8950.0,
+        7300.0
+      ],
+      "end_mm": [
+        1750.0,
+        8950.0,
+        7160.0
+      ],
+      "length_mm": 140.0,
+      "slope_pct": 0.0,
+      "status": "VERIFIED",
+      "ifc_guid": "1vkZQXHkfGpPSOdBKDZmKF"
+    },
+    {
+      "id": "PIPE-DRAIN-F3-062",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 42,
+      "start_mm": [
+        1800.0,
+        9000.0,
+        7160.0
+      ],
+      "end_mm": [
+        1800.0,
+        10000.0,
+        7140.0
+      ],
+      "length_mm": 1000.2,
+      "slope_pct": 2.0,
+      "status": "VERIFIED",
+      "ifc_guid": "0RLmktAMXJ0hm4r7QxVY4U"
+    },
+    {
+      "id": "PIPE-DRAIN-F3-063",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "work_code": "PVC_DRAIN_D60_M",
+      "diameter_mm": 42,
+      "start_mm": [
+        1800.0,
+        10000.0,
+        7140.0
+      ],
+      "end_mm": [
+        600.0,
+        10000.0,
+        7116.0
+      ],
+      "length_mm": 1200.2,
+      "slope_pct": 2.0,
+      "status": "VERIFIED",
+      "ifc_guid": "2mtumapFDNSw1a8o1m8vHR"
+    }
+  ],
+  "mep_fittings": [
+    {
+      "id": "FIT-CW-F1-001",
+      "storey_id": "F1",
+      "system": "CW",
+      "kind": "TEE_TAKEOFF",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        337.0,
+        10050.0,
+        3390.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "20W5ioVc5PfuShiX1EwVeR"
+    },
+    {
+      "id": "FIT-CW-F1-002",
+      "storey_id": "F1",
+      "system": "CW",
+      "kind": "STEINER_MANIFOLD_TEE",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        650.0,
+        10050.0,
+        3390.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "2foldsIijLuQCuQt3_0jIB"
+    },
+    {
+      "id": "FIT-CW-F1-003",
+      "storey_id": "F1",
+      "system": "CW",
+      "kind": "ELBOW_90",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        600.0,
+        13200.0,
+        3390.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "0ol$TCYHPHtA$1dlBECl7H"
+    },
+    {
+      "id": "FIT-CW-F1-004",
+      "storey_id": "F1",
+      "system": "CW",
+      "kind": "ELBOW_90_DROP",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        1600.0,
+        13200.0,
+        3390.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "3s9owq5_XV3P1IcfFIZceE"
+    },
+    {
+      "id": "FIT-CW-F1-005",
+      "storey_id": "F1",
+      "system": "CW",
+      "kind": "ELBOW_90_DROP",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        650.0,
+        9350.0,
+        3390.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "2YDG2LfGvUpv0HRbT_AsVH"
+    },
+    {
+      "id": "FIT-CW-F1-006",
+      "storey_id": "F1",
+      "system": "CW",
+      "kind": "ELBOW_90_DROP",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        650.0,
+        7450.0,
+        3390.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "3M7PLQ4wjIWOMhdAUu3wxw"
+    },
+    {
+      "id": "FIT-DRAIN-F1-007",
+      "storey_id": "F1",
+      "system": "DRAIN",
+      "kind": "TRAP_SWEEP_BEND",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        1600.0,
+        13200.0,
+        -140.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "2$OZJgN89HeRw851QJCDpt"
+    },
+    {
+      "id": "FIT-DRAIN-F1-008",
+      "storey_id": "F1",
+      "system": "DRAIN",
+      "kind": "WYE_45_SWEEP",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        1600.0,
+        10000.0,
+        -204.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "2M5dRH1eDVZwUvfzunDhXe"
+    },
+    {
+      "id": "FIT-DRAIN-F1-009",
+      "storey_id": "F1",
+      "system": "DRAIN",
+      "kind": "SANITARY_TEE_STACK",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        596.0,
+        10050.0,
+        -224.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "2uJ$4MY4vMzQEu5TGZTS9w"
+    },
+    {
+      "id": "FIT-DRAIN-F1-010",
+      "storey_id": "F1",
+      "system": "DRAIN",
+      "kind": "TRAP_SWEEP_BEND",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        650.0,
+        9350.0,
+        -140.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "1g_ct$t3nQqemW_A04kwZa"
+    },
+    {
+      "id": "FIT-DRAIN-F1-011",
+      "storey_id": "F1",
+      "system": "DRAIN",
+      "kind": "SANITARY_TEE_STACK",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        596.0,
+        10050.0,
+        -152.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "3yBcnjNgXQ1vMJ0O3bDwkW"
+    },
+    {
+      "id": "FIT-DRAIN-F1-012",
+      "storey_id": "F1",
+      "system": "DRAIN",
+      "kind": "TRAP_SWEEP_BEND",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        650.0,
+        7450.0,
+        -140.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "39eQuIe9HK5PVTg$_bCrnd"
+    },
+    {
+      "id": "FIT-DRAIN-F1-013",
+      "storey_id": "F1",
+      "system": "DRAIN",
+      "kind": "SANITARY_TEE_STACK",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        596.0,
+        10050.0,
+        -192.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "2GYbz_T_LHE9hBo_BezYfV"
+    },
+    {
+      "id": "FIT-CW-F2-014",
+      "storey_id": "F2",
+      "system": "CW",
+      "kind": "TEE_TAKEOFF",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        337.0,
+        10050.0,
+        6790.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "0SZcMZLmXVsu$$pManL4Tb"
+    },
+    {
+      "id": "FIT-CW-F2-015",
+      "storey_id": "F2",
+      "system": "CW",
+      "kind": "ELBOW_90",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        300.0,
+        9400.0,
+        6790.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "1L$3nbpzPR6fRSaYGizxcR"
+    },
+    {
+      "id": "FIT-CW-F2-016",
+      "storey_id": "F2",
+      "system": "CW",
+      "kind": "STEINER_MANIFOLD_TEE",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        650.0,
+        9350.0,
+        6790.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "3x9KqbFM9JzuhUnUDpoFFK"
+    },
+    {
+      "id": "FIT-CW-F2-017",
+      "storey_id": "F2",
+      "system": "CW",
+      "kind": "ELBOW_90",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        600.0,
+        13200.0,
+        6790.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "1ifQfWsoLGJABhxdK6G0dl"
+    },
+    {
+      "id": "FIT-CW-F2-018",
+      "storey_id": "F2",
+      "system": "CW",
+      "kind": "ELBOW_90_DROP",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        1800.0,
+        13200.0,
+        6790.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "1sTRn_bL5OUwgnQFw11f8X"
+    },
+    {
+      "id": "FIT-CW-F2-019",
+      "storey_id": "F2",
+      "system": "CW",
+      "kind": "ELBOW_90_DROP",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        650.0,
+        9350.0,
+        6790.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "16q9qzgVPHsgGJxKY1lRQk"
+    },
+    {
+      "id": "FIT-CW-F2-020",
+      "storey_id": "F2",
+      "system": "CW",
+      "kind": "ELBOW_90_DROP",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        650.0,
+        8350.0,
+        6790.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "2qN6Ag1GLMiRkPSZJKNmsk"
+    },
+    {
+      "id": "FIT-CW-F2-021",
+      "storey_id": "F2",
+      "system": "CW",
+      "kind": "ELBOW_90",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        600.0,
+        7400.0,
+        6790.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "0prwhp8jLNGvuQwJMJ$y1E"
+    },
+    {
+      "id": "FIT-CW-F2-022",
+      "storey_id": "F2",
+      "system": "CW",
+      "kind": "ELBOW_90_DROP",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        750.0,
+        7400.0,
+        6790.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "3pQgTKNfjIHxAmJ4XnHcTK"
+    },
+    {
+      "id": "FIT-DRAIN-F2-023",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "kind": "TRAP_SWEEP_BEND",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        1800.0,
+        13200.0,
+        3760.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "1_WeGvcnLMDh5Uc_UduEWG"
+    },
+    {
+      "id": "FIT-DRAIN-F2-024",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "kind": "WYE_45_SWEEP",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        1800.0,
+        10000.0,
+        3696.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "3PLWZUz6LG8v$1Kj9iCk4A"
+    },
+    {
+      "id": "FIT-DRAIN-F2-025",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "kind": "SANITARY_TEE_STACK",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        596.0,
+        10050.0,
+        3672.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "3K4Fk8nwLIKebRzHeECJZ1"
+    },
+    {
+      "id": "FIT-DRAIN-F2-026",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "kind": "TRAP_SWEEP_BEND",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        650.0,
+        9350.0,
+        3760.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "3uUULNtpvVfPp8NeNcBuFI"
+    },
+    {
+      "id": "FIT-DRAIN-F2-027",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "kind": "SANITARY_TEE_STACK",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        596.0,
+        10050.0,
+        3748.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "2qIk90G4vHgf8meY2xcALF"
+    },
+    {
+      "id": "FIT-DRAIN-F2-028",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "kind": "TRAP_SWEEP_BEND",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        650.0,
+        8350.0,
+        3760.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "17JJHhdIHGwO1EP7$7xQ1f"
+    },
+    {
+      "id": "FIT-DRAIN-F2-029",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "kind": "SANITARY_TEE_STACK",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        596.0,
+        10050.0,
+        3728.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "134MOIhIfOIQd1yC8ZJgs0"
+    },
+    {
+      "id": "FIT-DRAIN-F2-030",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "kind": "TRAP_SWEEP_BEND",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        750.0,
+        7400.0,
+        3760.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "0KKIt2KMHNKOjZLueO6p91"
+    },
+    {
+      "id": "FIT-DRAIN-F2-031",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "kind": "WYE_45_SWEEP",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        800.0,
+        10000.0,
+        3708.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "38gKspFzLRrgtkVb_Wveju"
+    },
+    {
+      "id": "FIT-DRAIN-F2-032",
+      "storey_id": "F2",
+      "system": "DRAIN",
+      "kind": "SANITARY_TEE_STACK",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        596.0,
+        10050.0,
+        3704.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "3ujJKZopfNfe0cGFDeOuVl"
+    },
+    {
+      "id": "FIT-CW-F3-033",
+      "storey_id": "F3",
+      "system": "CW",
+      "kind": "TEE_TAKEOFF",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        337.0,
+        10050.0,
+        10190.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "0o$q0CRkjJzeYJfI8yfA_5"
+    },
+    {
+      "id": "FIT-CW-F3-034",
+      "storey_id": "F3",
+      "system": "CW",
+      "kind": "ELBOW_90",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        300.0,
+        9000.0,
+        10190.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "0$1zWcV0rRc8vz1eLeWUt3"
+    },
+    {
+      "id": "FIT-CW-F3-035",
+      "storey_id": "F3",
+      "system": "CW",
+      "kind": "STEINER_MANIFOLD_TEE",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        600.0,
+        8950.0,
+        10190.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "0OQ_Hd5yvJjf2MS3BB_T1x"
+    },
+    {
+      "id": "FIT-CW-F3-036",
+      "storey_id": "F3",
+      "system": "CW",
+      "kind": "ELBOW_90_DROP",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        600.0,
+        8000.0,
+        10190.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "14jWnoAWfU58jR_ydQlNSr"
+    },
+    {
+      "id": "FIT-CW-F3-037",
+      "storey_id": "F3",
+      "system": "CW",
+      "kind": "ELBOW_90",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        600.0,
+        8000.0,
+        10190.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "0tXx4H1YXNUQY9AgCr57w0"
+    },
+    {
+      "id": "FIT-CW-F3-038",
+      "storey_id": "F3",
+      "system": "CW",
+      "kind": "ELBOW_90_DROP",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        1750.0,
+        8000.0,
+        10190.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "3UDsbMLFLOLAqhSt7K63u0"
+    },
+    {
+      "id": "FIT-CW-F3-039",
+      "storey_id": "F3",
+      "system": "CW",
+      "kind": "ELBOW_90_DROP",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        650.0,
+        7350.0,
+        10190.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "3SK732vX5VIuDOPU6Qt70_"
+    },
+    {
+      "id": "FIT-CW-F3-040",
+      "storey_id": "F3",
+      "system": "CW",
+      "kind": "ELBOW_90_DROP",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        600.0,
+        9450.0,
+        10190.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "0Hw85vlDbGv9GTTNwWu4FM"
+    },
+    {
+      "id": "FIT-CW-F3-041",
+      "storey_id": "F3",
+      "system": "CW",
+      "kind": "ELBOW_90_DROP",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        1750.0,
+        8950.0,
+        10190.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "2wOk3dPL5HfAtB_0hwPVBm"
+    },
+    {
+      "id": "FIT-DRAIN-F3-042",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "kind": "TRAP_SWEEP_BEND",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        600.0,
+        8000.0,
+        7160.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "1ck6xAyCLLvfD0CTyf4Yn6"
+    },
+    {
+      "id": "FIT-DRAIN-F3-043",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "kind": "SANITARY_TEE_STACK",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        596.0,
+        10050.0,
+        7120.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "3E3vlFT9fI8gLA6yAAVjgK"
+    },
+    {
+      "id": "FIT-DRAIN-F3-044",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "kind": "TRAP_SWEEP_BEND",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        1750.0,
+        8000.0,
+        7160.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "1fZRxKmBrRgPuFla5gPO4u"
+    },
+    {
+      "id": "FIT-DRAIN-F3-045",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "kind": "WYE_45_SWEEP",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        1800.0,
+        10000.0,
+        7120.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "2n7MShLknN8xvUQFeSBhPL"
+    },
+    {
+      "id": "FIT-DRAIN-F3-046",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "kind": "SANITARY_TEE_STACK",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        596.0,
+        10050.0,
+        7096.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "0muH6GHZ9IwwHts$8E_JZW"
+    },
+    {
+      "id": "FIT-DRAIN-F3-047",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "kind": "TRAP_SWEEP_BEND",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        650.0,
+        7350.0,
+        7160.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "3Clq9hV0rJSugl8GLKj5gl"
+    },
+    {
+      "id": "FIT-DRAIN-F3-048",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "kind": "SANITARY_TEE_STACK",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        596.0,
+        10050.0,
+        7108.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "2qdePeXDfHBxvRUm2m78mD"
+    },
+    {
+      "id": "FIT-DRAIN-F3-049",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "kind": "TRAP_SWEEP_BEND",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        600.0,
+        9450.0,
+        7160.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "1BuOxcbPvLpgZjbPgPnOl7"
+    },
+    {
+      "id": "FIT-DRAIN-F3-050",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "kind": "SANITARY_TEE_STACK",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        596.0,
+        10050.0,
+        7148.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "3KrErH1ezTKhR_8IVuSmKm"
+    },
+    {
+      "id": "FIT-DRAIN-F3-051",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "kind": "TRAP_SWEEP_BEND",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        1750.0,
+        8950.0,
+        7160.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "0KTsohObXTU9HTVIMBhSSe"
+    },
+    {
+      "id": "FIT-DRAIN-F3-052",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "kind": "WYE_45_SWEEP",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        1800.0,
+        10000.0,
+        7140.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "3rLJWrZTjKER4qnJpXOL7E"
+    },
+    {
+      "id": "FIT-DRAIN-F3-053",
+      "storey_id": "F3",
+      "system": "DRAIN",
+      "kind": "SANITARY_TEE_STACK",
+      "work_code": "MEP_FITTING_PPR_PVC_PC",
+      "pos_mm": [
+        596.0,
+        10050.0,
+        7116.0
+      ],
+      "status": "VERIFIED",
+      "ifc_guid": "1gh66rWw1MMAcu5UBlxn41"
+    }
+  ]
 }

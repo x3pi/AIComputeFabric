@@ -1,10 +1,78 @@
 """Natural-language `DesignSpec` Archetype Synthesis & Local Qwen `SpecPatch` Translator."""
+import inspect
 import json
 import os
 import re
 from .lib_store import load_catalog
 from .prompts import ARCH_PATCH_SYSTEM, ARCH_PROGRAM_SYSTEM
 from .spec_schema import propagate_spec
+
+SPEC_PATCH_RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "arch_spec_patch",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "summary": {"type": "string"},
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "op": {"type": "string", "enum": ["mirror_lot", "set_storey_height", "swap_sku", "update_element", "add_element", "remove_element"]},
+                            "storey_id": {"type": "string"},
+                            "height_mm": {"type": "integer"},
+                            "target_id": {"type": "string"},
+                            "new_sku": {"type": "string"},
+                            "collection": {"type": "string"},
+                            "id": {"type": "string"},
+                        },
+                        "required": ["op"],
+                        "additionalProperties": True,
+                    },
+                },
+            },
+            "required": ["operations"],
+            "additionalProperties": True,
+        },
+    },
+}
+
+ARCH_PROGRAM_RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "arch_program_params",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "width_mm": {"type": "integer"},
+                "depth_mm": {"type": "integer"},
+                "rear_setback_mm": {"type": "integer"},
+                "floors": {"type": "integer"},
+                "ground_height_mm": {"type": "integer"},
+                "upper_height_mm": {"type": "integer"},
+                "north_angle_deg": {"type": "number"},
+                "dimensions_confirmed_by_user": {"type": "boolean"},
+            },
+            "required": ["width_mm", "depth_mm", "floors"],
+            "additionalProperties": True,
+        },
+    },
+}
+
+
+def _call_ask(fn, system: str, user: str, response_format=None):
+    try:
+        sig = inspect.signature(fn)
+        if "response_format" in sig.parameters or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()):
+            return fn(system, user, response_format=response_format)
+    except (TypeError, ValueError):
+        pass
+    return fn(system, user)
 
 
 def _extract_json(text: str) -> dict:
@@ -123,7 +191,7 @@ def synthesize_shophouse_spec(params: dict, project_id: str = "ARCH-AUTO-01") ->
 
 def plan_from_nl(request_text: str, project_dir: str, ask_fn) -> dict:
     """Use Advisor/LLM `ask_fn(system, user)` to parse brief -> synthesize `DesignSpec` -> save `revisions/rev1/design_spec.json`."""
-    reply, usage = ask_fn(ARCH_PROGRAM_SYSTEM, request_text)
+    reply, usage = _call_ask(ask_fn, ARCH_PROGRAM_SYSTEM, request_text, response_format=ARCH_PROGRAM_RESPONSE_FORMAT)
     params = _extract_json(reply)
     spec = synthesize_shophouse_spec(params)
     rev1_dir = os.path.join(project_dir, "revisions", "rev1")
@@ -144,7 +212,7 @@ def patch_from_nl(request_text: str, spec: dict, ask_worker_fn) -> tuple[dict, d
         "available_catalog_skus": sorted(cat.keys()),
     }
     user_prompt = f"EXISTING DESIGNSPEC SUMMARY:\n{json.dumps(compact_ctx, ensure_ascii=False)}\n\nUSER EDIT REQUEST:\n{request_text}"
-    reply, usage = ask_worker_fn(ARCH_PATCH_SYSTEM, user_prompt)
+    reply, usage = _call_ask(ask_worker_fn, ARCH_PATCH_SYSTEM, user_prompt, response_format=SPEC_PATCH_RESPONSE_FORMAT)
     patch = _extract_json(reply)
     if not isinstance(patch.get("operations"), list):
         raise ValueError("SpecPatch missing `operations` list.")

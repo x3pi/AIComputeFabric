@@ -43,7 +43,7 @@
       "title": "Toàn vẹn chuẩn OpenBIM IFC4, Kiểm định IDS & Cổng thoát nước MEP",
       "ok": true,
       "issues": [],
-      "summary": "IFC4 reopen OK (633 IfcRoot, GUID duy nhất), IDS 3/3 PASS"
+      "summary": "IFC4 reopen OK (1246 IfcRoot, GUID duy nhất), IDS 3/3 PASS"
     }
   ]
 }

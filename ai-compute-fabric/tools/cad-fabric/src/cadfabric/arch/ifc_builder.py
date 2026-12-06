@@ -331,6 +331,62 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             port = ifcopenshell.api.system.add_port(f, element=fx_ent)
             port.Name = f"{fx['id']}_P{p_idx+1}_{pdef['kind']}"
 
+    # Create Shallow Footings (`IfcFooting`)
+    for ftg in spec.get("footings") or []:
+        sid = ftg["storey_id"]
+        fx, fy, fw, fd = [v / 1000.0 for v in ftg["rect_mm"]]
+        fh = ftg.get("thickness_mm", 450) / 1000.0
+        z_bot = (ftg.get("top_z_mm", -350) - ftg.get("thickness_mm", 450)) / 1000.0
+        ft_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcFooting", predefined_type="PAD_FOOTING", name=ftg["id"])
+        ft_ent.GlobalId = ftg["ifc_guid"]
+        rep = _box_rep(f, body_ctx, fw, fd, fh)
+        ifcopenshell.api.geometry.assign_representation(f, product=ft_ent, representation=rep)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=ft_ent, matrix=_mat4(fx, fy, z_bot), is_si=True)
+        ifcopenshell.api.spatial.assign_container(f, products=[ft_ent], relating_structure=storey_entities[sid])
+        _set_arch_pset(f, ft_ent, ftg["id"], ftg.get("status", "ASSUMED"), "footing", spec.get("source_id"))
+
+    # Create 3D Routed MEP Pipe Segments (`IfcPipeSegment`) & Fittings (`IfcPipeFitting`)
+    pipe_products = []
+    for run in spec.get("mep_runs") or []:
+        sid = run["storey_id"]
+        p1 = [v / 1000.0 for v in run["start_mm"]]
+        p2 = [v / 1000.0 for v in run["end_mm"]]
+        dm = max(0.02, float(run.get("diameter_mm", 32)) / 1000.0)
+        dx, dy, dz = p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]
+        p_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcPipeSegment", name=run["id"])
+        p_ent.GlobalId = run["ifc_guid"]
+        if math.hypot(dx, dy) >= abs(dz):
+            L_xy = max(0.02, math.hypot(dx, dy))
+            yaw = math.atan2(dy, dx)
+            rep = ifcopenshell.api.geometry.add_wall_representation(
+                f, context=body_ctx, length=L_xy, height=dm, thickness=dm, offset=-0.5 * dm
+            )
+            ifcopenshell.api.geometry.assign_representation(f, product=p_ent, representation=rep)
+            ifcopenshell.api.geometry.edit_object_placement(f, product=p_ent, matrix=_mat4(p1[0], p1[1], min(p1[2], p2[2]), yaw), is_si=True)
+        else:
+            L_z = max(0.02, abs(dz))
+            rep = _box_rep(f, body_ctx, dm, dm, L_z)
+            ifcopenshell.api.geometry.assign_representation(f, product=p_ent, representation=rep)
+            ifcopenshell.api.geometry.edit_object_placement(f, product=p_ent, matrix=_mat4(p1[0] - 0.5 * dm, p1[1] - 0.5 * dm, min(p1[2], p2[2])), is_si=True)
+        ifcopenshell.api.spatial.assign_container(f, products=[p_ent], relating_structure=storey_entities[sid])
+        _set_arch_pset(f, p_ent, run["id"], run.get("status", "VERIFIED"), "mep_pipe", spec.get("source_id"), {"System": run["system"], "SlopePct": run.get("slope_pct", 0.0)})
+        pipe_products.append(p_ent)
+
+    for fit in spec.get("mep_fittings") or []:
+        sid = fit["storey_id"]
+        px, py, pz = [v / 1000.0 for v in fit["pos_mm"]]
+        f_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcPipeFitting", name=fit["id"])
+        f_ent.GlobalId = fit["ifc_guid"]
+        rep = _box_rep(f, body_ctx, 0.09, 0.09, 0.09)
+        ifcopenshell.api.geometry.assign_representation(f, product=f_ent, representation=rep)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=f_ent, matrix=_mat4(px - 0.045, py - 0.045, pz - 0.045), is_si=True)
+        ifcopenshell.api.spatial.assign_container(f, products=[f_ent], relating_structure=storey_entities[sid])
+        _set_arch_pset(f, f_ent, fit["id"], fit.get("status", "VERIFIED"), "mep_fitting", spec.get("source_id"), {"FittingKind": fit["kind"]})
+        pipe_products.append(f_ent)
+
+    if pipe_products:
+        ifcopenshell.api.system.assign_system(f, products=pipe_products, system=plumbing_sys)
+
     f.write(out_ifc_path)
     return {
         "ifc_path": out_ifc_path,
@@ -343,6 +399,7 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             "slabs": len(f.by_type("IfcSlab")),
             "columns": len(f.by_type("IfcColumn")),
             "beams": len(f.by_type("IfcBeam")),
+            "footings": len(f.by_type("IfcFooting")),
             "openings": len(f.by_type("IfcOpeningElement")),
             "doors": len(f.by_type("IfcDoor")),
             "windows": len(f.by_type("IfcWindow")),
@@ -352,6 +409,8 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             "sanitary_terminals": len(f.by_type("IfcSanitaryTerminal")),
             "furniture": len(f.by_type("IfcFurniture")),
             "ports": len(f.by_type("IfcDistributionPort")),
+            "pipe_segments": len(f.by_type("IfcPipeSegment")),
+            "pipe_fittings": len(f.by_type("IfcPipeFitting")),
         },
     }
 

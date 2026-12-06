@@ -1,13 +1,14 @@
 """The pipeline:  plan (advisor) -> approve (user) -> per task: local model -> check -> advice -> local model -> advisor writes it -> assembly -> check -> advisor fixes.
 
 Project folder:  spec.md, [hw.py], [check.py]  |  plan.py, plan.md  |  work/ (state, accepted task code, every model reply)  |  out/ (STEP, parts, report)."""
-import ast, fnmatch, hashlib, inspect, json, os, pprint, re, shutil, subprocess, tempfile, time, tarfile
+import ast, concurrent.futures, fnmatch, hashlib, inspect, json, os, pprint, re, shutil, subprocess, tempfile, time, tarfile
 from . import assembly_audit, cad_diag, cadlib, checklib, englib, exporters, params, prompts, reqcheck, video
-from .. import activity, advisors, config as _cf_config, materials as materials_mod
+from .. import activity, advisors, config as _cf_config, idioms as idioms_mod, materials as materials_mod
 from ..cq_backend import NOWIN
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULTS = {"worker_tries": 3, "worker_tries_after_advice": 2, "strong_tries": 2, "fix_rounds": 10, "budget_usd": 10.0,
+            "worker_bon": 1, "use_idioms": True,
             "requirements": False, "auto_check": False, "auto_eng": False, "web_search": False, "calc_tries": 3,
             "auto_library": True, "library_web": False,
             "self_repair_rounds": 3, "plan_redesign_rounds": 1,
@@ -420,12 +421,14 @@ def is_refusal(reply):
 
 
 class Project:
-    def __init__(self, folder, worker, strong, box, log=print, on_event=None, should_stop=None, skills=None, local=None, **options):
+    def __init__(self, folder, worker, strong, box, log=print, on_event=None, should_stop=None, skills=None, local=None, worker_batch=None, **options):
         """worker/strong: f(system, user) -> (text, usage). box: f(tag) -> sandbox with put/run/pull_tar/push_tar/save_folder/close.
-        local: optional f(system, user, stage) -> (text, usage), the local model as planner of simple designs (option route="auto")."""
+        local: optional f(system, user, stage) -> (text, usage), the local model as planner of simple designs (option route="auto").
+        worker_batch: optional f(system, user, k) -> [(text, usage), ...] for prefix-cached Best-of-N candidate sampling."""
         self.dir = os.path.abspath(folder); self.work = os.path.join(self.dir, "work"); self.out = os.path.join(self.dir, "out")
         os.makedirs(os.path.join(self.work, "tasks"), exist_ok=True)
         self.worker, self.strong, self.box, self.log = worker, strong, box, log
+        self.worker_batch = worker_batch
         self.local, self._local_plan = local, False
         self.picture_key = ""                       # stands for the pictures that go with the design request
         self.on_event, self.should_stop, self.skills = on_event, should_stop, (skills or {})
@@ -1307,8 +1310,15 @@ class Project:
         steps = steps or (["worker"] * o["worker_tries"] + ["advise"] + ["worker"] * o["worker_tries_after_advice"] + ["strong"] * o["strong_tries"])
         tries = 0
 
+        idiom_blk = ""
+        if o.get("use_idioms", True):
+            dd = o.get("data_dir") or _cf_config.data_dir(_cf_config.load())
+            idiom_blk = idioms_mod.format_idioms_prompt(name + " " + str(instruction or ""), domain="mech", data_dir=dd, limit=2)
+
         def _prompt_head(include_advice=True):
             head = "SPECIFICATION:\n%s\n\nMODULE:\n```python\n%s\n```\n\nTASK `%s`:\n%s" % (spec, view, name, instruction)
+            if idiom_blk:
+                head += "\n\n" + idiom_blk
             if code or output:
                 head += "\n\nLAST ATTEMPT:\n```python\n%s\n```\nITS RESULT:\n%s" % (code or "(none)", output)
                 if "SANDBOX API DIAGNOSTIC:" not in output:
@@ -1352,6 +1362,71 @@ class Project:
             failed_history.append(("%s try %d" % (stage if repair else who, tries), last_ln[:200]))
             return False
 
+        def _attempt_bon(stage, system_prompt, head, k):
+            """Parallel Best-of-N (`k >= 2`) sampling + concurrent warm-kernel verification & deterministic solid ranking."""
+            nonlocal code, output, tries
+            tries += 1
+            if callable(self.worker_batch):
+                t0 = time.time()
+                raw_pairs = self.worker_batch(system_prompt, head, k)
+                dt = round(time.time() - t0, 1)
+                replies = []
+                for reply_txt, usage in raw_pairs:
+                    self.state["calls"].append({"n": len(self.state["calls"]) + 1, "who": "worker", "stage": stage, "s": dt, "usd": 0.0,
+                                                "input": (usage or {}).get("input"), "output": (usage or {}).get("output")})
+                    replies.append(reply_txt)
+            else:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=min(k, 8)) as pool:
+                    futs = [pool.submit(self.ask, "worker", stage, system_prompt, head) for _ in range(k)]
+                    replies = [f.result() for f in futs]
+
+            candidates = []
+            for idx, r_txt in enumerate(replies):
+                cand_code = code_block(r_txt)
+                if cand_code and "def task_%s(" % name in cand_code:
+                    candidates.append((idx, cand_code))
+            if not candidates:
+                output = "no ```python block defining task_%s() in %d Best-of-N candidates" % (name, len(replies))
+                failed_history.append(("worker bon(%d) try %d" % (k, tries), output))
+                return False
+
+            def _eval_cand(item):
+                c_idx, c_code = item
+                sub_box = self.box("bon%d" % c_idx)
+                try:
+                    self._put_runtime(sub_box)
+                    sub_box.put("module.py", self.module(plan, c_code))
+                    sub_box.put("run_task.py", prompts.RUN_TASK)
+                    rc, out = sub_box.run(["python", "run_task.py", name], 600)
+                    # Deterministic ranking penalty: fewer diagnostic hints + compact clean AST wins
+                    diag_pen = 500 if "SANDBOX API DIAGNOSTIC:" in out else 0
+                    return (rc, diag_pen + len(c_code), c_idx, c_code, out)
+                finally:
+                    sub_box.close()
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(candidates), 4)) as pool:
+                evals = list(pool.map(_eval_cand, candidates))
+
+            passing = [ev for ev in evals if ev[0] == 0]
+            if passing:
+                passing.sort(key=lambda ev: (ev[1], ev[2]))
+                _, _, win_idx, win_code, win_out = passing[0]
+                code, output = win_code, win_out[-4000:]
+                self.write("work/tasks/%s.py" % name, win_code)
+                self.state["tasks"][name] = {"by": "worker", "tries": tries, "advised": bool(advice), "chars": len(win_code), "bon_k": k, "bon_passed": len(passing)}
+                self.save()
+                self._ev("mark", text="Xong chi tiết %s (Qwen Best-of-%d: %d/%d đạt)" % (name, k, len(passing), len(candidates)), sec=round(time.time() - started, 1), ok=True)
+                return True
+
+            # Keep informative error from closest candidate
+            evals.sort(key=lambda ev: len(ev[4]))
+            _, _, _, best_fail_code, best_fail_out = evals[0]
+            code, output = best_fail_code, best_fail_out[-4000:]
+            tb_part = best_fail_out.split("\nSANDBOX API DIAGNOSTIC:")[0].strip()
+            last_ln = (tb_part.splitlines() or ["?"])[-1]
+            failed_history.append(("worker bon(%d) try %d" % (k, tries), last_ln[:200]))
+            return False
+
         for step in steps:
             if step == "worker_if_new":                                     # a third local try only when the last two failed differently
                 if len(failed_history) >= 2 and failed_history[-1][1] == failed_history[-2][1]:
@@ -1361,6 +1436,11 @@ class Project:
                 advice = self.ask("strong", "advice-" + name, prompts.ADVICE_SYSTEM, _prompt_head(include_advice=False))
                 continue
             sys_p = prompts.WORKER_SYSTEM if step == "worker" else prompts.WRITE_SYSTEM
+            bon_k = max(1, int(o.get("worker_bon") or 1))
+            if step == "worker" and bon_k > 1:
+                if _attempt_bon(name, sys_p, _prompt_head(include_advice=True), bon_k):
+                    return True
+                continue
             if _attempt(step, name, sys_p, _prompt_head(include_advice=True), repair=False):
                 return True
 

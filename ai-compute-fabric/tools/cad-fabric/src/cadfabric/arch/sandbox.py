@@ -68,15 +68,29 @@ class ArchLocalBox(mech_sandbox.LocalBox):
                 "Set CADFABRIC_ARCH_PYTHON or run `cadfabric arch setup`."
             )
         super().__init__(tag=tag, python=py)
-        self.src_root = os.path.join(_pkg_root(), "src")
+        # Works identically whether running from repo `src/cadfabric` or installed wheel `site-packages/cadfabric`
+        self.src_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
     def run(self, args, timeout=600):
+        from .. import warm_kernel
         argv = list(args)
-        if argv and argv[0] in ("python", "python3"):
+        is_py = bool(argv and argv[0] in ("python", "python3"))
+        if is_py:
             argv[0] = self.python
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
         existing = env.get("PYTHONPATH", "")
         env["PYTHONPATH"] = self.src_root + (os.pathsep + existing if existing else "")
+        if is_py and warm_kernel.can_run_warm(argv[1:]):
+            warm_res = warm_kernel.run_warm(
+                self.python,
+                argv[1:],
+                cwd=self.workdir,
+                env=env,
+                preload=("ifcopenshell", "shapely", "ezdxf"),
+                timeout=timeout,
+            )
+            if warm_res is not None:
+                return warm_res
         try:
             r = subprocess.run(argv, cwd=self.workdir, env=env, capture_output=True, timeout=timeout, **NOWIN)
             return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace")

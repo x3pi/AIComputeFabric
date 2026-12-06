@@ -1,5 +1,5 @@
-"""OpenAI-compatible chat client (stdlib only)."""
-import json, socket, time, urllib.error, urllib.request
+"""OpenAI-compatible chat client (stdlib only) with JSON-Schema constrained decoding & prefix-cached Best-of-N batching."""
+import concurrent.futures, json, socket, time, urllib.error, urllib.request
 from . import activity, config
 
 
@@ -8,20 +8,25 @@ class LLM:
         self.cfg = cfg or config.load()
         self.url, self.model, self.key, self.timeout = self.cfg["url"], self.cfg["model"], config.read_key(self.cfg), timeout
 
-    def chat(self, messages, tools=None, think=False, max_tokens=4000, temperature=0.3, model=None):
-        """-> assistant message dict (content, tool_calls, _usage). Retries 429/502/503."""
+    def chat(self, messages, tools=None, think=False, max_tokens=4000, temperature=0.3, model=None, response_format=None):
+        """-> assistant message dict (content, tool_calls, _usage). Retries 429/502/503 and degrades unsupported response_format."""
         body = {"messages": messages, "max_tokens": max_tokens, "temperature": temperature, "chat_template_kwargs": {"enable_thinking": think}}
         m_use = model if model else self.model
         if m_use:
             body["model"] = m_use
         if tools:
             body["tools"] = tools
+        rf = response_format
         headers = {"Content-Type": "application/json"}
         if self.key:
             headers["Authorization"] = "Bearer " + self.key
         stream = not tools                                  # answers in pieces show that the model is alive; tool calls stay in one piece
         with activity.track("Qwen", "model", self.timeout) as act:
             for attempt in range(10):
+                if rf is not None:
+                    body["response_format"] = rf
+                else:
+                    body.pop("response_format", None)
                 if stream:
                     body.update(stream=True, stream_options={"include_usage": True})
                 else:
@@ -38,7 +43,11 @@ class LLM:
                     break
                 except urllib.error.HTTPError as e:
                     msg = e.read()[:300]
-                    if e.code == 400 and stream and b"stream" in msg.lower():       # a server without streaming: ask again the plain way
+                    low_msg = msg.lower()
+                    if e.code in (400, 422) and rf is not None and any(k in low_msg for k in (b"response_format", b"json_schema", b"grammar", b"schema")):
+                        rf = {"type": "json_object"} if isinstance(rf, dict) and rf.get("type") == "json_schema" else None
+                        continue
+                    if e.code == 400 and stream and b"stream" in low_msg:       # a server without streaming: ask again the plain way
                         stream = False
                         continue
                     if e.code not in (429, 502, 503) or attempt == 9:
@@ -53,6 +62,60 @@ class LLM:
             out["tool_calls"] = m["tool_calls"]
         out["_usage"] = usage or {}
         return out
+
+    def chat_batch(self, messages, n=4, think=False, max_tokens=4000, temperature=0.55, model=None, response_format=None):
+        """Generate `n` diverse candidates sharing prompt KV-cache prefill (`n=k` when supported, else concurrent requests)."""
+        k = max(1, int(n))
+        if k == 1:
+            return [self.chat(messages, think=think, max_tokens=max_tokens, temperature=temperature, model=model, response_format=response_format)]
+        body = {
+            "messages": messages,
+            "n": k,
+            "max_tokens": max_tokens,
+            "temperature": max(0.35, float(temperature)),
+            "chat_template_kwargs": {"enable_thinking": think},
+        }
+        m_use = model if model else self.model
+        if m_use:
+            body["model"] = m_use
+        if response_format is not None:
+            body["response_format"] = response_format
+        headers = {"Content-Type": "application/json"}
+        if self.key:
+            headers["Authorization"] = "Bearer " + self.key
+        try:
+            req = urllib.request.Request(self.url, json.dumps(body).encode(), headers)
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                d = json.loads(r.read())
+            choices = d.get("choices") or []
+            if len(choices) >= k:
+                usage = d.get("usage") or {}
+                out = []
+                for idx, ch in enumerate(choices[:k]):
+                    msg = ch.get("message") or {}
+                    out.append({
+                        "role": "assistant",
+                        "content": msg.get("content") or "",
+                        "_usage": usage if idx == 0 else {},
+                    })
+                return out
+        except Exception:  # noqa: BLE001 — fall back to concurrent single-choice calls (still prefix-cached by SGLang/llama.cpp)
+            pass
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(k, 8)) as pool:
+            futs = [
+                pool.submit(
+                    self.chat,
+                    messages,
+                    think=think,
+                    max_tokens=max_tokens,
+                    temperature=max(0.35, float(temperature)) + 0.04 * i,
+                    model=model,
+                    response_format=response_format,
+                )
+                for i in range(k)
+            ]
+            return [f.result() for f in futs]
 
 
 def read_stream(r, act):

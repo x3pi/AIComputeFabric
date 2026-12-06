@@ -138,17 +138,31 @@ def solve_floorplan_options(
         collector = _TopKCollector(rvars, max_solutions=max_options * 2)
         status = solver.Solve(model, collector)
         if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            gross_m2 = (envelope_width_mm * envelope_depth_mm) * 1e-6
             for sol in collector.solutions:
                 sig = tuple((s["id"], tuple(s["rect_mm"])) for s in sol)
                 if sig not in seen_sigs:
                     seen_sigs.add(sig)
+                    net_m2 = sum((s["rect_mm"][2] * s["rect_mm"][3]) * 1e-6 for s in sol)
+                    eff_pct = round(100.0 * net_m2 / max(0.01, gross_m2), 2)
+                    # TestFit-style Live Pro-Forma Feasibility Indicator (6.8M VND/m2 reference rate)
+                    est_floor_vnd = int(round(gross_m2 * 6_800_000))
                     options.append({
                         "option_index": len(options) + 1,
                         "envelope_mm": [envelope_width_mm, envelope_depth_mm],
+                        "proforma": {
+                            "gross_floor_m2": round(gross_m2, 2),
+                            "net_rooms_m2": round(net_m2, 2),
+                            "net_to_gross_efficiency_pct": eff_pct,
+                            "quick_floor_capex_vnd": est_floor_vnd,
+                        },
                         "rooms": sol,
                     })
                     if len(options) >= max_options:
                         break
         break
+    options.sort(key=lambda opt: -opt["proforma"]["net_to_gross_efficiency_pct"])
+    for idx, opt in enumerate(options, 1):
+        opt["option_index"] = idx
     return options
 

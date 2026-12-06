@@ -112,6 +112,9 @@ def propagate_spec(spec: dict) -> dict:
         ("facade_elements", "FACADE"),
         ("fixtures", "FIX"),
         ("mep_shafts", "SHAFT"),
+        ("footings", "FOOTING"),
+        ("mep_runs", "PIPE"),
+        ("mep_fittings", "FIT"),
     ):
         for item in out.get(group_key) or []:
             eid = item["id"]
@@ -154,6 +157,20 @@ def mirror_lot(spec: dict) -> dict:
     for col in out.get("columns") or []:
         c = col["center_mm"]
         col["center_mm"] = [W - c[0], c[1]]
+    for bm in out.get("beams") or []:
+        s, e = bm["start_mm"], bm["end_mm"]
+        bm["start_mm"] = [W - s[0], s[1]]
+        bm["end_mm"] = [W - e[0], e[1]]
+    for ftg in out.get("footings") or []:
+        x, y, w, d = ftg["rect_mm"]
+        ftg["rect_mm"] = [W - (x + w), y, w, d]
+    for run in out.get("mep_runs") or []:
+        s, e = run["start_mm"], run["end_mm"]
+        run["start_mm"] = [W - s[0], s[1], s[2]]
+        run["end_mm"] = [W - e[0], e[1], e[2]]
+    for fit in out.get("mep_fittings") or []:
+        p = fit["pos_mm"]
+        fit["pos_mm"] = [W - p[0], p[1], p[2]]
     for sh in out.get("mep_shafts") or []:
         x, y, w, d = sh["rect_mm"]
         sh["rect_mm"] = [W - (x + w), y, w, d]

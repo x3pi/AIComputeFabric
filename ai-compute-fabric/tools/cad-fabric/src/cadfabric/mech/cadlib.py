@@ -42,6 +42,7 @@ CADLIB_DOC = """`cadlib` CAD helper API (already imported in scope as `cadlib`):
 - `cadlib.shs_beam(b, t, length, ...)` / `cadlib.rhs_beam(w, h, t, length, ...)` / `cadlib.h_beam(h, b, tw, tf, length, ...)` -> structural hollow/rolled steel beams
 - `cadlib.flange(od, id, thickness, bolt_circle_d=0, bolt_count=0, bolt_d=0, ...)` / `cadlib.bearing(id, od, width, ...)` / `cadlib.extrusion_profile(size=20, length=100, ...)` / `cadlib.iso_bolt(size="M8", length=25, ...)` -> standard mechanical parts
 - `cadlib.Port(origin, normal=(0,0,1), x_dir=None)` & `cadlib.connect_ports(shape, moving_port, fixed_port, offset=0.0, roll_deg=0.0)` -> zero-gap face-to-face / port mate alignment
+- `cadlib.ConnectorAssembly()` -> kinematic-tree multi-part port mate solver (`add_root`, `mate`, `parts()`, `mates()`, `joints()`, `to_timeline_track()`) propagating world ports across multi-hop assemblies with zero manual 3D trig
 - `cadlib.bolted_joint_pair(part_a, part_b, bolt_pts, axis, bolt_size="M3", length=10.0, cbore_depth=3.2)` -> drills counterbore thru-holes in `part_a`, matching holes in `part_b`, and returns `(a, b, bolts)`
 - `cadlib.bearing_seat_cut(housing, od, width, at, axis="z", radial_clear=0.1, bore_extra=0.0)` -> bores coaxial bearing pocket + thru-shaft hole in housing
 - `cadlib.keyed_pad_pair(finger, pad_size, pocket_depth=1.5, at=(0,0,0), inward_axis="-y")` -> mills locator pocket into finger and returns `(finger_milled, stepped_pad)` flush
@@ -681,35 +682,317 @@ def iso_bolt(size="M8", length=25.0, standard="iso4014", at=(0.0, 0.0, 0.0), axi
 
 
 class Port:
-    """Oriented 3D mating frame (`origin`, outward `normal`, optional `x_dir`) for deterministic zero-gap assembly."""
+    """Oriented 3D mating frame (`origin`, outward `normal`, optional `x_dir`) for deterministic zero-gap assembly.
+
+    Works both inside OpenCASCADE (`build123d`) sandboxes and in pure-Python SE(3) host solvers.
+    """
 
     def __init__(self, origin=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0), x_dir=None):
-        _bd()
-        self.origin = bd.Vector(*(float(v) for v in origin))
-        self.normal = _axis_vec(normal).normalized()
-        self.plane = plane_at(self.origin, self.normal)
+        ox, oy, oz = (float(v) for v in origin)
+        nx, ny, nz = _vec3_norm(_parse_axis3(normal))
+        ref = (1.0, 0.0, 0.0) if abs(nz) > 0.9 else (0.0, 0.0, 1.0)
         if x_dir is not None:
-            xv = _axis_vec(x_dir)
-            xv = xv - self.normal * float(xv.dot(self.normal))
-            if xv.length > 1e-6:
-                self.plane = bd.Plane(origin=self.origin, x_dir=xv.normalized(), z_dir=self.normal)
+            rx, ry, rz = _parse_axis3(x_dir)
+            dot = rx * nx + ry * ny + rz * nz
+            px, py, pz = rx - dot * nx, ry - dot * ny, rz - dot * nz
+            if math.hypot(math.hypot(px, py), pz) > 1e-6:
+                xx, xy, xz = _vec3_norm((px, py, pz))
+            else:
+                xx, xy, xz = _vec3_norm(_vec3_cross(ref, (nx, ny, nz)))
+        else:
+            xx, xy, xz = _vec3_norm(_vec3_cross(ref, (nx, ny, nz)))
+        yx, yy, yz = _vec3_norm(_vec3_cross((nx, ny, nz), (xx, xy, xz)))
+
+        self.origin_xyz = (ox, oy, oz)
+        self.normal_xyz = (nx, ny, nz)
+        self.x_xyz = (xx, xy, xz)
+        self.y_xyz = (yx, yy, yz)
+        if bd is not None:
+            self.origin = bd.Vector(ox, oy, oz)
+            self.normal = bd.Vector(nx, ny, nz)
+            self.plane = bd.Plane(origin=self.origin, x_dir=bd.Vector(xx, xy, xz), z_dir=self.normal)
+        else:
+            self.origin = self.origin_xyz
+            self.normal = self.normal_xyz
+            self.plane = None
+
+    def to_matrix4(self):
+        ox, oy, oz = self.origin_xyz
+        xx, xy, xz = self.x_xyz
+        yx, yy, yz = self.y_xyz
+        zx, zy, zz = self.normal_xyz
+        return (
+            (xx, yx, zx, ox),
+            (xy, yy, zy, oy),
+            (xz, yz, zz, oz),
+            (0.0, 0.0, 0.0, 1.0),
+        )
+
+    @classmethod
+    def from_matrix4(cls, m):
+        ox, oy, oz = m[0][3], m[1][3], m[2][3]
+        xx, xy, xz = m[0][0], m[1][0], m[2][0]
+        zx, zy, zz = m[0][2], m[1][2], m[2][2]
+        return cls(origin=(ox, oy, oz), normal=(zx, zy, zz), x_dir=(xx, xy, xz))
+
+    def transformed(self, mat4):
+        return Port.from_matrix4(_mat4_mul(mat4, self.to_matrix4()))
 
     def location(self):
+        _bd()
+        if self.plane is None:
+            self.origin = bd.Vector(*self.origin_xyz)
+            self.normal = bd.Vector(*self.normal_xyz)
+            self.plane = bd.Plane(origin=self.origin, x_dir=bd.Vector(*self.x_xyz), z_dir=self.normal)
         return self.plane.location
+
+
+def _parse_axis3(axis):
+    if isinstance(axis, str):
+        key = axis.strip().lower()
+        if key in _AXIS_MAP:
+            return _AXIS_MAP[key]
+        raise ValueError("unknown axis %r" % axis)
+    if hasattr(axis, "X") and hasattr(axis, "Y") and hasattr(axis, "Z"):
+        return (float(axis.X), float(axis.Y), float(axis.Z))
+    if hasattr(axis, "direction"):
+        d = axis.direction
+        return (float(d.X), float(d.Y), float(d.Z))
+    vals = tuple(float(v) for v in axis)
+    if len(vals) != 3:
+        raise ValueError("expected 3D vector, got %r" % (axis,))
+    return vals
+
+
+def _vec3_norm(v):
+    ln = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+    if ln < 1e-12:
+        raise ValueError("zero-length vector")
+    return (v[0] / ln, v[1] / ln, v[2] / ln)
+
+
+def _vec3_cross(a, b):
+    return (
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+
+
+def _mat4_mul(a, b):
+    return tuple(
+        tuple(sum(a[i][k] * b[k][j] for k in range(4)) for j in range(4))
+        for i in range(4)
+    )
+
+
+def _mat4_inv_rigid(m):
+    # Inverse of SE(3) rigid matrix [R | t; 0 | 1] -> [R^T | -R^T t; 0 | 1]
+    r00, r01, r02, tx = m[0]
+    r10, r11, r12, ty = m[1]
+    r20, r21, r22, tz = m[2]
+    itx = -(r00 * tx + r10 * ty + r20 * tz)
+    ity = -(r01 * tx + r11 * ty + r21 * tz)
+    itz = -(r02 * tx + r12 * ty + r22 * tz)
+    return (
+        (r00, r10, r20, itx),
+        (r01, r11, r21, ity),
+        (r02, r12, r22, itz),
+        (0.0, 0.0, 0.0, 1.0),
+    )
+
+
+def _mat4_rot_z(deg: float):
+    rad = math.radians(float(deg))
+    c, s = math.cos(rad), math.sin(rad)
+    return (
+        (c, -s, 0.0, 0.0),
+        (s, c, 0.0, 0.0),
+        (0.0, 0.0, 1.0, 0.0),
+        (0.0, 0.0, 0.0, 1.0),
+    )
+
+
+def _mat4_from_pos_rot(pos=(0.0, 0.0, 0.0), rot=(0.0, 0.0, 0.0)):
+    rx, ry, rz = (math.radians(float(v)) for v in rot)
+    cx, sx = math.cos(rx), math.sin(rx)
+    cy, sy = math.cos(ry), math.sin(ry)
+    cz, sz = math.cos(rz), math.sin(rz)
+    mx = ((1, 0, 0, 0), (0, cx, -sx, 0), (0, sx, cx, 0), (0, 0, 0, 1))
+    my = ((cy, 0, sy, 0), (0, 1, 0, 0), (-sy, 0, cy, 0), (0, 0, 0, 1))
+    mz = ((cz, -sz, 0, 0), (sz, cz, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1))
+    r = _mat4_mul(mz, _mat4_mul(my, mx))
+    px, py, pz = (float(v) for v in pos)
+    return (
+        (r[0][0], r[0][1], r[0][2], px),
+        (r[1][0], r[1][1], r[1][2], py),
+        (r[2][0], r[2][1], r[2][2], pz),
+        (0.0, 0.0, 0.0, 1.0),
+    )
+
+
+def solve_port_mate_matrix(moving_port: Port, fixed_port: Port, offset: float = 0.0, roll_deg: float = 0.0, opposed: bool = True):
+    """Compute exact 4x4 SE(3) rigid transform aligning `moving_port` onto `fixed_port`."""
+    fx, fy, fz = fixed_port.origin_xyz
+    nx, ny, nz = fixed_port.normal_xyz
+    tx, ty, tz = fx + nx * float(offset), fy + ny * float(offset), fz + nz * float(offset)
+    target_z = (-nx, -ny, -nz) if opposed else (nx, ny, nz)
+    target_p = Port(origin=(tx, ty, tz), normal=target_z, x_dir=fixed_port.x_xyz)
+    m_target = target_p.to_matrix4()
+    if abs(float(roll_deg)) > 1e-9:
+        m_target = _mat4_mul(m_target, _mat4_rot_z(roll_deg))
+    return _mat4_mul(m_target, _mat4_inv_rigid(moving_port.to_matrix4()))
+
+
+def _apply_mat4_to_shape(shape, mat4):
+    if shape is None:
+        return None
+    _bd()
+    src_p = Port(origin=(0.0, 0.0, 0.0), normal=(0.0, 0.0, 1.0), x_dir=(1.0, 0.0, 0.0))
+    dst_p = Port.from_matrix4(mat4)
+    loc = dst_p.location() * src_p.location().inverse()
+    return clean_solid(shape.moved(loc))
+
+
+def with_connectors(shape, **ports):
+    """Attach named `Port` connectors onto a solid (`shape.connectors = {...}`) for `ConnectorAssembly`."""
+    conn = {k: (v if isinstance(v, Port) else Port(*v)) for k, v in ports.items()}
+    try:
+        shape.connectors = conn
+        return shape
+    except AttributeError:
+        return (shape, conn)
+
+
+class ConnectorAssembly:
+    """ArtiCAD-style (`P1`) Kinematic-Tree Port-Frame Assembly Solver.
+
+    Eliminates manual 3D Euler trigonometry in `assemble(P)`: parts declare local `Port` frames
+    and mate onto parent ports (`asm.mate(...)`), automatically propagating world transforms
+    to all downstream ports, emitting `MATES` for `assembly_audit.py`, and synthesizing exact
+    world `pivot`/`axis` + descendant part groups for `TIMELINE` animations.
+    """
+
+    def __init__(self):
+        self._solids = {}
+        self._world_ports = {}
+        self._transforms = {}
+        self._children = {}
+        self._mates = []
+        self._joints = {}
+
+    @staticmethod
+    def _unpack_part(part_or_tuple, extra_ports=None):
+        ports = {}
+        shape = part_or_tuple
+        if isinstance(part_or_tuple, tuple) and len(part_or_tuple) == 2 and isinstance(part_or_tuple[1], dict):
+            shape, pdict = part_or_tuple
+            ports.update(pdict)
+        elif hasattr(part_or_tuple, "connectors") and isinstance(part_or_tuple.connectors, dict):
+            ports.update(part_or_tuple.connectors)
+        if extra_ports:
+            ports.update(extra_ports)
+        norm_ports = {k: (v if isinstance(v, Port) else Port(*v)) for k, v in ports.items()}
+        return shape, norm_ports
+
+    def add_root(self, name: str, part=None, ports: dict = None, pos=(0.0, 0.0, 0.0), rot=(0.0, 0.0, 0.0)):
+        shape, local_ports = self._unpack_part(part, ports)
+        mat = _mat4_from_pos_rot(pos=pos, rot=rot)
+        self._transforms[name] = mat
+        self._solids[name] = _apply_mat4_to_shape(shape, mat)
+        self._world_ports[name] = {pn: p.transformed(mat) for pn, p in local_ports.items()}
+        self._children.setdefault(name, [])
+        return self._solids[name]
+
+    def mate(
+        self,
+        child_name: str,
+        child_part,
+        child_port,
+        parent_name: str,
+        parent_port,
+        ports: dict = None,
+        kind: str = "rigid_flush",
+        offset: float = 0.0,
+        roll_deg: float = 0.0,
+        opposed: bool = True,
+        dof: str = None,
+    ):
+        """Place `child_name` by mating `child_port` onto `parent_name`'s world `parent_port`."""
+        if parent_name not in self._transforms:
+            raise KeyError("parent part %r has not been added to ConnectorAssembly" % parent_name)
+        shape, local_ports = self._unpack_part(child_part, ports)
+        cp = local_ports[child_port] if isinstance(child_port, str) else child_port
+        pp = self._world_ports[parent_name][parent_port] if isinstance(parent_port, str) else parent_port
+        if not isinstance(cp, Port) or not isinstance(pp, Port):
+            raise TypeError("child_port and parent_port must resolve to cadlib.Port")
+
+        mat = solve_port_mate_matrix(cp, pp, offset=offset, roll_deg=roll_deg, opposed=opposed)
+        self._transforms[child_name] = mat
+        self._solids[child_name] = _apply_mat4_to_shape(shape, mat)
+        self._world_ports[child_name] = {pn: p.transformed(mat) for pn, p in local_ports.items()}
+        self._children.setdefault(parent_name, []).append(child_name)
+        self._children.setdefault(child_name, [])
+
+        self._mates.append({"a": parent_name, "b": child_name, "kind": kind})
+        inferred_dof = dof or ("revolute" if "revolute" in kind else ("prismatic" if "slide" in kind else "rigid"))
+        mated_world = cp.transformed(mat)
+        self._joints[child_name] = {
+            "parent": parent_name,
+            "child": child_name,
+            "kind": kind,
+            "dof": inferred_dof,
+            "pivot": [round(v, 4) for v in mated_world.origin_xyz],
+            "axis": [round(v, 6) for v in pp.normal_xyz],
+        }
+        return self._solids[child_name]
+
+    def world_port(self, part_name: str, port_name: str) -> Port:
+        return self._world_ports[part_name][port_name]
+
+    def descendants(self, part_name: str, include_self: bool = True) -> list[str]:
+        out = [part_name] if include_self else []
+        queue = list(self._children.get(part_name) or [])
+        while queue:
+            cur = queue.pop(0)
+            if cur not in out:
+                out.append(cur)
+                queue.extend(self._children.get(cur) or [])
+        return out
+
+    def to_timeline_track(self, joint_child: str, frame_angles_or_shifts: list, include_descendants: bool = True) -> dict:
+        """Build an exact `meta['TIMELINE']['tracks']` entry from the solved joint pivot/axis & kinematic subtree."""
+        j = self._joints[joint_child]
+        parts = self.descendants(joint_child, include_self=True) if include_descendants else [joint_child]
+        ax = j["axis"]
+        keys = []
+        for item in frame_angles_or_shifts:
+            frame, val = int(item[0]), float(item[1])
+            if j["dof"] == "prismatic":
+                keys.append([frame, round(ax[0] * val, 4), round(ax[1] * val, 4), round(ax[2] * val, 4), 0.0])
+            else:
+                keys.append([frame, 0.0, 0.0, 0.0, round(val, 4)])
+        return {
+            "parts": parts,
+            "pivot": j["pivot"],
+            "axis": j["axis"],
+            "keys": keys,
+        }
+
+    def parts(self) -> dict:
+        return dict(self._solids)
+
+    def mates(self) -> list[dict]:
+        return list(self._mates)
+
+    def joints(self) -> dict:
+        return dict(self._joints)
 
 
 def connect_ports(shape, moving_port, fixed_port, offset=0.0, roll_deg=0.0):
     """Transform `shape` so `moving_port` mates face-to-face (`normal` opposed) onto `fixed_port` (+ optional axial offset)."""
-    _bd()
-    target_pl = bd.Plane(
-        origin=fixed_port.origin + fixed_port.normal * float(offset),
-        x_dir=fixed_port.plane.x_dir,
-        z_dir=-fixed_port.normal,
-    )
-    if abs(roll_deg) > 1e-6:
-        target_pl = target_pl.rotated((0.0, 0.0, float(roll_deg)))
-    loc = target_pl.location * moving_port.location().inverse()
-    return clean_solid(shape.moved(loc))
+    mat = solve_port_mate_matrix(moving_port, fixed_port, offset=offset, roll_deg=roll_deg, opposed=True)
+    return _apply_mat4_to_shape(shape, mat)
 
 
 def bolted_joint_pair(part_a, part_b, bolt_pts, axis="x", bolt_size="M3", length=10.0, cbore_depth=None):

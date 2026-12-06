@@ -269,6 +269,24 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
                 "qty": round(net_a_m2, 3), "unit": "m2", "formula": "A_net_soffit", "status": sl.get("status", "USER_CONFIRMED"),
             })
 
+    for ftg in spec.get("footings") or []:
+        fw_m, fd_m = ftg["rect_mm"][2] / 1000.0, ftg["rect_mm"][3] / 1000.0
+        fh_m = ftg.get("thickness_mm", 450) / 1000.0
+        vol = fw_m * fd_m * fh_m
+        form = 2.0 * (fw_m + fd_m) * fh_m
+        qto_records.append({
+            "element_id": ftg["id"], "ifc_guid": ftg["ifc_guid"], "storey_id": ftg["storey_id"],
+            "wbs": "02_STRUCTURE", "work_code": "CONCRETE_C25_READYMIX_M3",
+            "description": f"Bê tông đài/đế móng nông {ftg['id']} ({ftg['rect_mm'][2]}x{ftg['rect_mm'][3]}x{ftg.get('thickness_mm', 450)}mm)",
+            "qty": round(vol, 4), "unit": "m3", "formula": "B*L*H_footing", "status": ftg.get("status", "ASSUMED"),
+        })
+        qto_records.append({
+            "element_id": ftg["id"], "ifc_guid": ftg["ifc_guid"], "storey_id": ftg["storey_id"],
+            "wbs": "02_STRUCTURE", "work_code": "FORMWORK_TIMBER_FILM_M2",
+            "description": f"Ván khuôn thành đài móng {ftg['id']}",
+            "qty": round(form, 3), "unit": "m2", "formula": "2*(B+L)*H_footing", "status": ftg.get("status", "ASSUMED"),
+        })
+
     for stair in spec.get("stairs") or []:
         # Waist slab + steps concrete approx
         w_m = (stair["rect_mm"][2] / 2.0) / 1000.0
@@ -400,6 +418,28 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
             "qty": int(fx.get("qty", 1)), "unit": citem.get("unit", "bộ"), "formula": "occurrence_count",
             "status": fx.get("status", "VERIFIED"),
         })
+
+    # 2d-bis. Layer-2 Exact 3D Routed MEP Pipe Segments & Fittings (Steiner + Sloped A*)
+    for run in spec.get("mep_runs") or []:
+        L_m = float(run["length_mm"]) / 1000.0
+        qto_records.append({
+            "element_id": run["id"], "ifc_guid": run["ifc_guid"], "storey_id": run["storey_id"],
+            "wbs": "06_SANITARY_MEP_KITCHEN", "work_code": run["work_code"],
+            "description": f"Ống MEP 3D {run['system']} Ø{run['diameter_mm']}mm [{run['id']}]" + (f" (dốc {run['slope_pct']}%)" if run.get("slope_pct") else ""),
+            "qty": round(L_m, 3), "unit": "md", "formula": "exact_3d_steiner_astar_segment", "status": "VERIFIED",
+        })
+
+    if spec.get("mep_fittings"):
+        by_st_fit = {}
+        for fit in spec["mep_fittings"]:
+            by_st_fit.setdefault(fit["storey_id"], []).append(fit)
+        for sid_f, flist in sorted(by_st_fit.items()):
+            qto_records.append({
+                "element_id": f"MEP-FITTINGS-{sid_f}", "ifc_guid": flist[0]["ifc_guid"], "storey_id": sid_f,
+                "wbs": "06_SANITARY_MEP_KITCHEN", "work_code": "MEP_FITTING_PPR_PVC_PC",
+                "description": f"Phụ kiện tê/cút/chếch 45°/con thỏ tuyến MEP 3D tầng {sid_f}",
+                "qty": len(flist), "unit": "cái", "formula": "exact_3d_node_degree_count", "status": "VERIFIED",
+            })
 
     # 2e. Mandatory Anti-Fabrication Unspecified Gates (Structural Rebar & Foundation Piling -> Null != 0!)
     if not spec.get("approved_rebar_schedule"):
