@@ -1177,6 +1177,9 @@ def _ask_api_metered(a, prompt, timeout, key, system=None, max_tokens=None, temp
             body["model"] = a["model"]
         if "think" in a:
             body["chat_template_kwargs"] = {"enable_thinking": bool(a["think"])}
+            budget = think_budget(body["max_tokens"]) if a["think"] else None
+            if budget is not None:                                           # llama-server ends the thinking there and lets the answer follow
+                body["thinking_budget_tokens"] = budget
         use_stream = bool(a.get("stream"))
         retry_codes = (408, 429, 500, 502, 503, 504, 529)
     host = (urllib.parse.urlparse(a["url"]).hostname or "").lower()
@@ -1184,6 +1187,7 @@ def _ask_api_metered(a, prompt, timeout, key, system=None, max_tokens=None, temp
     max_tries = 5 if is_loopback else 10
     fast_test = os.environ.get("CADFABRIC_FAST_AUTORESUME_TEST") == "1"
     d = None
+    wasted = {"input": 0, "output": 0, "tries": 0}                           # answers thrown away (empty after thinking): still counted
     for attempt in range(max_tries):
         if a["kind"] != "anthropic":
             if use_stream:
@@ -1222,6 +1226,10 @@ def _ask_api_metered(a, prompt, timeout, key, system=None, max_tokens=None, temp
             cand_txt = ("".join(b.get("text", "") for b in (d or {}).get("content", []) if b.get("type") == "text")
                         if a["kind"] == "anthropic" else ((((d or {}).get("choices") or [{}])[0].get("message") or {}).get("content") or ""))
             if not cand_txt.strip() and attempt < max_tries - 1:
+                wu = (d or {}).get("usage") or {}
+                wasted["input"] += int(wu.get("prompt_tokens") or wu.get("input_tokens") or 0)
+                wasted["output"] += int(wu.get("completion_tokens") or wu.get("output_tokens") or 0)
+                wasted["tries"] += 1
                 if a["kind"] != "anthropic" and (body.get("chat_template_kwargs") or {}).get("enable_thinking"):
                     body["chat_template_kwargs"] = {"enable_thinking": False}
                     if act:
@@ -1239,6 +1247,8 @@ def _ask_api_metered(a, prompt, timeout, key, system=None, max_tokens=None, temp
             if e.code == 400 and use_stream and "stream" in raw_err.lower():
                 use_stream = False
                 continue
+            if e.code == 400 and body.pop("thinking_budget_tokens", None) is not None:
+                continue                                                     # a server that does not know the thinking budget
             if e.code not in retry_codes or attempt == max_tries - 1:
                 return "", "HTTP %d from %s: %s" % (e.code, urllib.parse.urlparse(a["url"]).netloc, raw_err), {}
             if e.code in (500, 502, 504) and a["kind"] != "anthropic" and int(body.get("max_tokens") or 0) > 4096:
@@ -1267,7 +1277,23 @@ def _ask_api_metered(a, prompt, timeout, key, system=None, max_tokens=None, temp
         usage = {"input": u.get("prompt_tokens", 0), "output": u.get("completion_tokens", 0),
                  "cache_read": 0, "cache_write": 0, "usd": 0, "estimated": False,
                  "truncated": (((d or {}).get("choices") or [{}])[0].get("finish_reason") == "length")} if isinstance(u, dict) and ("prompt_tokens" in u or "completion_tokens" in u) else {"input": (len(user_text) + len(system or "")) // 4, "output": len(out) // 4, "cache_read": 0, "cache_write": 0, "usd": 0, "estimated": True}
+    if wasted["tries"] and out.strip():
+        usage["input"] = int(usage.get("input") or 0) + wasted["input"]
+        usage["output"] = int(usage.get("output") or 0) + wasted["output"]
+        usage["discarded_output"], usage["discarded_tries"] = wasted["output"], wasted["tries"]
     return (out.strip(), "", usage) if out.strip() else ("", "the advisor returned no text", {})
+
+
+def think_budget(max_tokens):
+    """Thinking budget for the internal model: CADFABRIC_THINK_BUDGET (tokens; -1 = none sent), default half of max_tokens. -> int or None."""
+    raw = os.environ.get("CADFABRIC_THINK_BUDGET", "").strip()
+    try:
+        v = int(raw) if raw else max(1024, int(max_tokens or 0) // 2)
+    except ValueError:
+        v = max(1024, int(max_tokens or 0) // 2)
+    if v < 0:
+        return None
+    return min(v, max(0, int(max_tokens or 0) - 1024)) if max_tokens else v
 
 
 def cli_argv(a, cfg, cwd, skills=False):

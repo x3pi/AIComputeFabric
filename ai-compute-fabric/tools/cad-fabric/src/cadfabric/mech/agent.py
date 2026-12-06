@@ -19,7 +19,18 @@ PROJECT LAYOUT
 - work/tasks/<name>.py: task_<name>() returns the solid of that part. Change it together with its description and check in plan.py.
 - work/fixes.py: loaded last, so its definitions override earlier ones; metadata and the animation usually live here.
 - requirements.json (measured requirements), check_auto.py (product checks), check.py (the official judge, read-only).
-- meta["TIMELINE"] (optional animation): {"fps":24,"frames":N,"tracks":[{"parts":[glob],"keys":[[frame,dx,dy,dz,deg]],"pivot":[x,y,z],"axis":[x,y,z]}],"actors":[{"name","type":"torus"|"cylinder"|"box",...,"color","show_from"}],"camera":[[frame,azimuth,elevation,distance,tx,ty,tz]],"labels":[{"part","text","from","to","color"}],"titles":[{"from","to","text"}],"holds":[[frame,extra_frames]]}. Tracks apply in list order (turn about pivot, then move). meta["COLORS"] = {glob: "#rrggbb"}.
+- calc.py / calc_report.md: the engineering calculation (read-only; change it only with the recalc tool). When you change something calc.py assumes
+  (a dimension, an angle, a ratio), recalc it to match the design in the same session: keep every check, take inputs from the model, and treat a
+  check that then fails as a finding (fix the design or report it), never bend inputs to pass. Its geometric checks are re-measured on the CAD in
+  check_auto.py as "CALC-<id>"; add one when a calc limit about the solids has none.
+- meta["TIMELINE"] (optional animation): {"fps":24,"frames":N,"tracks":[{"parts":[glob],"keys":[[frame,dx,dy,dz,deg]],"pivot":[x,y,z],"axis":[x,y,z]}],"actors":[{"name","type":"cylinder","a":[x,y,z],"b":[x,y,z],"d":diameter | "type":"torus","center":[x,y,z],"major":R,"minor":r (axis Y) | "type":"box","min":[x,y,z],"max":[x,y,z]; "color":"#rrggbb","show_from":frame,"hide_from":frame}],"camera":[[frame,azimuth,elevation,distance,tx,ty,tz]],"labels":[{"part","text","from","to","color"}],"titles":[{"from","to","text"}],"holds":[[frame,extra_frames]],"morph":{"param":"<assembly parameter>","from":a,"to":b,"steps":8..240,"parts":[globs],"keys":[[frame,value]]}}.
+  "morph" names parts that change SHAPE with an assembly parameter (springs, chains, belts): cadfabric rebuilds them at "steps" values of it
+  and shows at each frame the one for that frame's value (keys = the same frames and values that drive the tracks); give them no track.
+  "fade":[{"parts":[globs],"keys":[[frame,alpha]]}] changes how see-through parts are over time (1 = solid, e.g. solid housings first, then
+  0.25); "cut":[[frame,amount]] opens the style's section over time (0 = not cut, 1 = cut). See-through parts keep a visible outline. Tracks apply in list order (turn about pivot, then move). meta["COLORS"] = {glob: "#rrggbb"}.
+- work/video_style.json (the video LOOK, kept apart from TIMELINE and applied to preview and to the final video): {"xray":[part globs shown
+  see-through],"xray_alpha":0.05..0.9,"hide":[globs],"section":{"axis":"x"|"y"|"z","at":mm,"keep":"+"|"-","parts":[globs]} (a real cut of those
+  parts by a plane),"colors":{glob:"#rrggbb"},"background":"#rrggbb"}. Use it for see-through housings and section views instead of moving parts away.
 
 WORK
 1. Start with overview, then search and read only what you need. Never re-read whole large files.
@@ -69,6 +80,31 @@ THIS SESSION: the user approved the plan below. Carry out that plan and nothing 
 Part code: define the task and its check_<name> in plan.py, then try worker_part (a free local model) before writing it yourself.
 After build, call check_plan and fix what fails. You cannot change the acceptance script: if a criterion measures the wrong thing, or the plan turns out
 impossible, stop and say exactly why. cadfabric appends the measured criteria table itself: report what you changed, what is weak and what the user must decide."""
+
+
+REVIEW_RULES = """
+
+THIS SESSION: an INDEPENDENT REVIEW. Someone else just changed this design; you did not do that work and must not trust its own account of it.
+You change no file. Decide whether the design is now complete and technically right for what the user asked, and if not, propose the next fix.
+1. Read out/report.md, calc_report.md, the plan and its measured criteria (work/agent_plan.json), work/agent_notes.md and the last entries of work/agent_log.md.
+2. Look for: calculation checks that fail or were never re-measured on the CAD; plan steps not carried out (a file the plan names left unchanged,
+   spec.md numbers that no longer match the model, notes saying something was NOT done or could not be written); advisory checks that fail;
+   unchecked requirements that matter for the product to work; contradictions between spec.md, calc.py and the model.
+3. Re-measure every important claim yourself with probe (your own code, not the acceptance script). A number you did not measure is not evidence.
+4. If nothing material is left, call no tool more, and answer with a first line `HOÀN THIỆN` and then, in the user's language, what you measured.
+5. Otherwise call submit_plan ONCE with only the real defects, ordered by importance, each with its measured evidence. Put in `decisions` every
+   choice that belongs to the user: a requirement limit to change, a trade-off of performance, cost or scope, a function to drop. Anything that only
+   makes the model match its own specification needs no decision. Never propose to loosen a check without listing it as a decision."""
+
+
+def needs_user(plan):
+    """-> the decisions a proposed plan leaves to the user (an automatic approval must stop on any)."""
+    return [str(d) for d in (plan or {}).get("decisions") or [] if str(d).strip()]
+
+
+def weakened(checks):
+    """-> the notes of check_changes() that say a check or requirement was removed: an automatic round stops there."""
+    return [n for n in checks or () if "xoá" in n or "bỏ phép kiểm" in n]
 
 
 def wants(text):
@@ -132,7 +168,7 @@ def store_for(data_dir, project_dir):
 
 def snapshot(project_dir, store, note=""):
     folder = os.path.join(store, time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4])
-    for rel in agent_tools.source_files(project_dir):
+    for rel in agent_tools.source_files(project_dir, agent_tools.UNDOABLE):
         dest = os.path.join(folder, "files", rel)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         shutil.copyfile(os.path.join(project_dir, rel), dest)
@@ -161,7 +197,7 @@ def _read(path):
 
 
 def _digests(project_dir):
-    return {rel: hashlib.sha256((_read(os.path.join(project_dir, rel)) or "").encode()).hexdigest() for rel in agent_tools.source_files(project_dir)}
+    return {rel: hashlib.sha256((_read(os.path.join(project_dir, rel)) or "").encode()).hexdigest() for rel in agent_tools.source_files(project_dir, agent_tools.UNDOABLE)}
 
 
 def seal(project_dir, snap):
@@ -184,7 +220,7 @@ def changed_files(project_dir, snap, skip=NOT_A_CHANGE):
     """-> [(name, lines added, lines removed)] of the sources that differ from the snapshot."""
     base = os.path.join(snap, "files")
     out = []
-    for rel in sorted(set(agent_tools.source_files(project_dir)) | set(agent_tools.source_files(base))):
+    for rel in sorted(set(agent_tools.source_files(project_dir, agent_tools.UNDOABLE)) | set(agent_tools.source_files(base, agent_tools.UNDOABLE))):
         old, new = _read(os.path.join(base, rel)), _read(os.path.join(project_dir, rel))
         if old == new or rel in skip:
             continue
@@ -333,7 +369,7 @@ def talk(argv, prompt, cwd, env, on_event, should_stop, timeout):
 
 
 def run(project_dir, request, exe, data_dir, model="", effort="", budget=5.0, blender="", ffmpeg="", box_cls=None, on_event=lambda *a, **k: None,
-        should_stop=lambda: False, timeout=3600, converse=talk, mode="edit", web=False, worker=None):
+        should_stop=lambda: False, timeout=3600, converse=talk, mode="edit", web=False, worker=None, review=False):
     """One chat message -> one agent session on the project. -> report dict (see keys at the end).
     mode "edit": change directly; "assess": answer, small change, or a plan to approve; "execute": carry out the proposed plan.
     web: allow research. worker: (id, model, effort) of the local model that may write part files."""
@@ -347,7 +383,9 @@ def run(project_dir, request, exe, data_dir, model="", effort="", budget=5.0, bl
     before = agent_tools.load_plan(project_dir)
     if mode == "execute" and not before:
         raise RuntimeError("không có kế hoạch nào đang chờ thực hiện")
-    prompt = SYSTEM + (ASSESS_RULES if mode == "assess" else EXECUTE_RULES if mode == "execute" else "")
+    if review:
+        mode = "assess"                                          # a review ends like an assessment: an answer or a plan to approve
+    prompt = SYSTEM + (REVIEW_RULES if review else ASSESS_RULES if mode == "assess" else EXECUTE_RULES if mode == "execute" else "")
     if not web:
         prompt += "\nWeb research is switched off: say which facts you could not check."
     if mode == "execute":
@@ -368,7 +406,7 @@ def run(project_dir, request, exe, data_dir, model="", effort="", budget=5.0, bl
     if recent:
         prompt += "\n\nLAST EDITS (work/agent_log.md):\n" + recent
     prompt += "\n\nUSER MESSAGE:\n" + request
-    names = agent_tools.tools_for(mode, bool(web), bool(worker))
+    names = agent_tools.tools_for("review" if review else mode, bool(web), bool(worker))
     research_usd, results, note, submitted = 0.0, {}, "", None
     package_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     build = None
@@ -380,7 +418,7 @@ def run(project_dir, request, exe, data_dir, model="", effort="", budget=5.0, bl
             with open(config, "w", encoding="utf-8") as f:
                 python = re.sub(r"pythonw(\.exe)$", r"python\1", sys.executable, flags=re.I)       # the tool server needs standard input and output
                 server = {"PYTHONPATH": package_root, "CADFABRIC_BLENDER": blender or "", "CADFABRIC_FFMPEG": ffmpeg or "", "CADFABRIC_AGENT_FLAGS": wd,
-                          "CADFABRIC_AGENT_MODE": mode, "CADFABRIC_RESEARCH_EXE": exe if web else "", "CADFABRIC_RESEARCH_MODEL": model or "",
+                          "CADFABRIC_AGENT_MODE": "review" if review else mode, "CADFABRIC_RESEARCH_EXE": exe if web else "", "CADFABRIC_RESEARCH_MODEL": model or "",
                           "CADFABRIC_RESEARCH_BUDGET": "%.2f" % research_budget(budget),
                           "CADFABRIC_WORKER": (worker or ("",))[0] if mode != "assess" else "", "CADFABRIC_WORKER_MODEL": (worker or ("", ""))[1] if worker else "",
                           "CADFABRIC_WORKER_EFFORT": (worker or ("", "", ""))[2] if worker else ""}
@@ -424,7 +462,8 @@ def run(project_dir, request, exe, data_dir, model="", effort="", budget=5.0, bl
         agent_tools.save_plan(project_dir, plan)
     return {"text": got["text"], "error": got["error"], "usd": got["usd"] + research_usd, "research_usd": research_usd, "changed": changed, "check_changes": checks,
             "build": build, "video": video and not got["error"], "mode": mode, "submitted": submitted, "plan": plan if mode == "execute" else submitted,
-            "results": results, "note": note}
+            "results": results, "note": note, "review": review,
+            "complete": bool(review and not submitted and not got["error"] and re.match(r"\W*HOÀN THIỆN\b", got["text"] or ""))}
 
 
 def criteria_lines(plan, results=None):
@@ -458,7 +497,10 @@ def summary(report):
     if report.get("submitted"):
         plan = report["submitted"]
         parts = ["## 📋 Kế hoạch — chưa sửa gì", plan["plan"], "## Tiêu chí đạt (đo trên mô hình hiện tại)", "\n".join(criteria_lines(plan)),
-                 "_Mã đo do Claude viết khi lập kế hoạch; khi thực hiện, nó không sửa được._",
+                 "_Mã đo do Claude viết khi lập kế hoạch; khi thực hiện, nó không sửa được._"]
+        if needs_user(plan):
+            parts += ["## ❓ Cần bạn quyết định\n" + "\n".join("- " + d for d in needs_user(plan))]
+        parts += [
                  "👉 Gõ **`duyệt`** để thực hiện · nhắn điều cần đổi để lập lại · `huỷ kế hoạch` để bỏ.", cost]
         if report["error"]:
             parts.insert(0, "⚠ Phiên bị dừng sau khi đã lưu kế hoạch: " + report["error"])
@@ -467,6 +509,10 @@ def summary(report):
     if report["error"]:
         why = {"error_max_budget_usd": "hết ngân sách cho một lần sửa (cài `mech_edit_budget_usd`)"}.get(report["error"].split(":")[0], report["error"])
         limit = re.search(r"hit your [\w -]*limit\b(?:[^()]*?resets ([^()\n]+(?:\([^)]*\))?))?", report["error"])
+        timed = re.match(r"timed out after (\d+) s", report["error"])
+        if timed:
+            why = "hết thời gian tối đa của một lượt (%g giờ, đổi ở Cài đặt › Trợ lý sửa: tối đa mỗi lượt); việc đã làm được giữ, gõ `tiếp tục` để làm nốt" % (
+                int(timed.group(1)) / 3600.0)
         if limit:
             why = "tài khoản Claude đã hết hạn mức sử dụng" + (" (đặt lại lúc %s)" % limit.group(1).strip() if limit.group(1) else "") + "; hãy chờ rồi nhắn tiếp"
         lines.append("⚠ **Lần sửa bị dừng giữa chừng:** %s. Tệp có thể mới sửa một phần: gõ `hoàn tác` để trả lại, hoặc nhắn tiếp để làm nốt." % why)

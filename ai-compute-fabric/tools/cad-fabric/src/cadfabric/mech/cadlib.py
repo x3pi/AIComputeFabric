@@ -801,3 +801,63 @@ def guide_rail_stage(body, rail_d=6.0, rail_span=80.0, rail_spacing_z=20.0, axis
         b = cut(b, cyl(bore_d, float(rail_span) + 4.0, at=bore_start, axis=vn))
         rails.append(cyl(float(rail_d), float(rail_span), at=start, axis=vn))
     return b, rails[0], rails[1]
+
+
+def hex_nut(size="M8", at=(0.0, 0.0, 0.0), axis=(0.0, 0.0, 1.0), centered=False):
+    """ISO 4032 hex nut (`size='M8'` or float mm) seated at `at` along `+axis`."""
+    bd = _bd()
+    if isinstance(size, (int, float)):
+        d = float(size)
+    else:
+        key = str(size or "M8").strip().upper().split("-")[0]
+        d = _ISO_NOMINAL_D.get(key, 8.0)
+    thick = max(2.2, 0.85 * d)
+    flat_w = max(d + 2.0, 1.62 * d)
+    pl = plane_at(at, axis)
+    with bd.BuildSketch(pl) as sk:
+        bd.RegularPolygon(radius=flat_w / math.sqrt(3.0), side_count=6)
+        bd.Circle(0.5 * d, mode=bd.Mode.SUBTRACT)
+    return _extrude_on_axis(sk.sketch, thick, at=at, axis=axis, centered=centered)
+
+
+def nema_motor(frame=17, body_len=40.0, shaft_len=24.0, at=(0.0, 0.0, 0.0), axis=(0.0, 0.0, 1.0)):
+    """Standard NEMA 17/23/34 (or frame 24) stepper motor envelope with pilot ring & output shaft along `+axis`."""
+    bd = _bd()
+    specs = {
+        17: (42.3, 22.0, 2.0, 5.0),
+        23: (57.2, 38.1, 1.6, 8.0),
+        24: (60.0, 50.0, 3.0, 14.0),
+        34: (86.0, 73.0, 2.0, 14.0),
+    }
+    w, pilot_d, pilot_h, shaft_d = specs.get(int(frame), specs[17])
+    vn = _axis_vec(axis).normalized()
+    vx, vy, vz = float(vn.X), float(vn.Y), float(vn.Z)
+    ax, ay, az = (float(v) for v in at)
+    with bd.BuildSketch(plane_at(at, axis)) as sk:
+        bd.RectangleRounded(w, w, radius=0.08 * w)
+    body = bd.extrude(sk.sketch, amount=-float(body_len))
+    pilot = cyl(pilot_d, float(pilot_h), at=at, axis=vn, centered=False)
+    shaft = cyl(shaft_d, float(shaft_len), at=(ax + pilot_h * vx, ay + pilot_h * vy, az + pilot_h * vz), axis=vn, centered=False)
+    return clean_solid(union(body, pilot, shaft))
+
+
+def linear_rail_block(series="MGN12", rail_len=200.0, block_pos=0.0, at=(0.0, 0.0, 0.0), axis=(1.0, 0.0, 0.0)):
+    """HIWIN-style linear guide rail + carriage block envelope (`MGN12`, `MGN15`, `HGR20`) returning `(rail, block)`."""
+    specs = {
+        "MGN12": (12.0, 8.0, 27.0, 10.0, 45.4, 3.0),
+        "MGN15": (15.0, 10.0, 32.0, 12.0, 58.8, 4.0),
+        "HGR20": (20.0, 17.5, 44.0, 22.0, 77.5, 8.0),
+    }
+    rail_w, rail_h, bw, bh, bl, z_off = specs.get(str(series or "MGN12").strip().upper(), specs["MGN12"])
+    vn = _axis_vec(axis).normalized()
+    vx, vy, vz = float(vn.X), float(vn.Y), float(vn.Z)
+    ax, ay, az = (float(v) for v in at)
+    bd = _bd()
+    with bd.BuildSketch(plane_at(at, axis)) as sk_r:
+        bd.Rectangle(rail_w, rail_h)
+    rail = bd.extrude(sk_r.sketch, amount=float(rail_len))
+    b_start = (ax + float(block_pos) * vx, ay + float(block_pos) * vy, az + z_off + float(block_pos) * vz)
+    with bd.BuildSketch(plane_at(b_start, axis)) as sk_b:
+        bd.Rectangle(bw, bh)
+    block = bd.extrude(sk_b.sketch, amount=float(bl))
+    return clean_solid(rail), clean_solid(block)

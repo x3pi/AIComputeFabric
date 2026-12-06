@@ -25,6 +25,7 @@ def main(argv=None):
     ap.add_argument("--budget-usd", type=float, help="stop calling the advisor beyond this total (default 10)")
     ap.add_argument("--fix-rounds", type=int)
     ap.add_argument("--no-requirements", action="store_true", help="plan: do not ask the advisor for the list of checks (requirements.json)")
+    ap.add_argument("--route", choices=("auto", "advisor"), help="plan: auto = a simple design is planned by the local model, the advisor only takes over what fails (default from settings: advisor)")
     ap.add_argument("--no-auto-check", action="store_true", help="plan: do not generate product-specific sandbox checks (check_auto.py)")
     ap.add_argument("--auto-eng", action="store_true", help="plan/revise: run engineering research & Python calculation verification before spec/plan (default off)")
     ap.add_argument("--no-auto-eng", action="store_true", help="plan/revise: skip engineering research & calculation verification")
@@ -135,7 +136,9 @@ def main(argv=None):
                        strong=lambda s, u, st=None, web=False: models.strong(cfg, advisor, s, u, model=adv_model, effort=adv_effort, stage=st, followup_effort=fu_effort, web=web),
                        box=box_cls, log=lambda m: print(m, flush=True), budget_usd=budget_usd, fix_rounds=a.fix_rounds,
                        requirements=not a.no_requirements, auto_check=(not a.no_requirements and not a.no_auto_check),
-                       auto_eng=use_auto_eng, web_search=use_web)
+                       auto_eng=use_auto_eng, web_search=use_web,
+                       local=lambda s, u, st=None: models.strong(cfg, "nothink", s, u, stage=st),
+                       route=(a.route or cfg.get("mech_route", "advisor")) if advisor not in ("qwen", "nothink", "think") else "advisor")
     try:
         if a.action == "plan":
             tasks = p.plan(a.request)

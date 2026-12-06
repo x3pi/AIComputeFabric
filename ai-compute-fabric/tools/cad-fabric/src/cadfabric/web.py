@@ -5,9 +5,10 @@ import base64, gzip, hashlib, hmac, http.server, json, os, re, secrets, shutil, 
 from http import cookies
 from . import dropbridge
 from . import activity, advisors, config, history as history_mod, llm as llm_mod, proc, viewers, workspace as ws_mod
-from . import cq_backend, docqa, lessons as lessons_mod, skills as skills_mod, ledger as ledger_mod, skillq, scene3d, scene_export, web_files, web_mech
+from . import cq_backend, docqa, lessons as lessons_mod, materials as materials_mod, materials_3d, materials_preview, skills as skills_mod, ledger as ledger_mod, skillq, scene3d, scene_export, web_files, web_mech
 from .cq_backend import CadQueryBackend
 from .mech import agent as mech_agent, commands as mech_commands, engine as mech_engine, models as mech_models, params as mech_params, sandbox as mech_sandbox
+from .mech import video as mech_video
 from .web_files import (
     _browse_shortcuts, _DESIGN_STOP_WORDS, _dir_has_skill, _file_pins,
     _is_pinned_dir, _set_file_pin, _SKIP_BROWSE_DIRS, _slugify_design,
@@ -601,6 +602,7 @@ class Session:
                 use += [{"name": n, "chars": c, "sent": k, "rest": "", "auto": True} for n, c, k in ws_auto.get("sizes") or []]
             block = "\n\n".join(x for x in (block, ublock, ws_block) if x)
             lblocks = {"director": "", "worker": "", "used": [], "names": []}
+            eff_mode = docqa.infer_design_mode(text, design_mode, has_workspace=bool(self.local and root and os.path.isdir(root)), planner=planner)
             if self.local:                                                          # $skill-name & #lesson-slug: routed by role
                 dd0 = config.data_dir(self.cfg)
                 names, blocked = skills_mod.mentions(dd0, root, text)
@@ -611,7 +613,8 @@ class Session:
                 l_force, l_blocked = lessons_mod.mentions(dd0, root, text)
                 for n in l_blocked:
                     self.emit("lesson_blocked", name=n)
-                lblocks = lessons_mod.scene_blocks(dd0, root, request=text, exclude=self.lessons_given, force=l_force, follow_up=(self.history is not None))
+                lblocks = lessons_mod.scene_blocks(dd0, root, request=text, exclude=self.lessons_given, force=l_force, follow_up=(self.history is not None),
+                                                   mode=("mech" if eff_mode == "mech" else "scene"))
                 if lblocks["used"]:
                     self.lessons_given.update(lblocks["used"])
                     lessons_mod.mark_used(dd0, lblocks["used"])
@@ -621,7 +624,6 @@ class Session:
             if print_mode and print_mode != "auto":
                 extra_kw["print_mode"] = print_mode
             self._turn_lessons = lblocks
-            eff_mode = docqa.infer_design_mode(text, design_mode, has_workspace=bool(self.local and root and os.path.isdir(root)), planner=planner)
             text_cmd = re.sub(r"^/(?:mech|scene|3d|autoeng)\b\s*", "", text, flags=re.I).strip() or text
             if eff_mode == "mech":
                 trig_ae = bool(re.match(r"^/autoeng\b", text.strip(), re.I) or re.search(r"(?:^|\s)\$structural-eurocode\b", text))
@@ -980,7 +982,23 @@ class Session:
             return None
             return None
 
-    def _mech_project(self, ws, planner, planner_model="", planner_effort="", worker=None, worker_model="", worker_effort="", skills=None, auto_eng=None, web_search=None):
+    def _mech_materials(self, text, web_override=None):
+        """Evaluate design request against local materials/parts library; optionally search & auto-save missing ones from web."""
+        if not self.local or not text or self.cfg.get("mech_auto_library", True) is False:
+            return ""
+        dd, root = config.data_dir(self.cfg), self.cfg.get("workspace") or ""
+        allow_web = bool((self.cfg.get("mech_library_web", True) is not False) or (self.cfg.get("mech_web_search", False) if web_override is None else web_override))
+        try:
+            res = materials_mod.evaluate_for_request(dd, root, text, allow_web=allow_web)
+        except Exception:  # noqa: BLE001
+            return ""
+        if res.get("matched") or res.get("auto_saved"):
+            self.emit("materials_used",
+                      matched=[{"id": x["id"], "name": x["name"], "kind": x["kind"], "origin": x.get("origin")} for x in res["matched"][:8]],
+                      auto_saved=[{"id": x["id"], "name": x["name"], "kind": x["kind"], "url": (x.get("source") or {}).get("url", "")} for x in res["auto_saved"]])
+        return res.get("prompt_block") or ""
+
+    def _mech_project(self, ws, planner, planner_model="", planner_effort="", worker=None, worker_model="", worker_effort="", skills=None, auto_eng=None, web_search=None, materials_block=""):
         self._pictures = []
         w_id = worker or self.cfg.get("worker") or "qwen"
         p_m = planner_model or self.cfg.get("planner_model") or None
@@ -991,12 +1009,18 @@ class Session:
         budget = float(self.cfg.get("mech_budget_usd") if self.cfg.get("mech_budget_usd") is not None else 10.0)
         use_ae = bool(self.cfg.get("mech_auto_eng", False) if auto_eng is None else auto_eng)
         use_web = bool(self.cfg.get("mech_web_search", False) if web_search is None else web_search)
+        use_lib = self.cfg.get("mech_auto_library", True) is not False
+        use_lib_web = self.cfg.get("mech_library_web", True) is not False
+        dd = config.data_dir(self.cfg)
         pref = self.active_mech_prefix()
         return mech_engine.Project(
             ws,
             worker=lambda s, u: mech_models.worker(self.cfg, s, u, model=w_m, effort=w_e, worker_id=w_id),
             strong=lambda s, u, st=None, web=False: mech_models.strong(self.cfg, planner, s, u, model=p_m, effort=p_e, stage=st, followup_effort=fu_e, web=web,
                                                                        **({"images": self._pictures} if self._pictures and st in ("spec", "plan-design") else {})),
+            local=lambda s, u, st=None: mech_models.strong(self.cfg, "nothink", s, u, stage=st,
+                                                           **({"images": self._pictures} if self._pictures and st == "plan-design" else {})),
+            route=("auto" if self.cfg.get("mech_route", "advisor") == "auto" and planner not in ("qwen", "nothink", "think") else "advisor"),
             box=lambda tag: mech_sandbox.Box(tag, log=lambda m: self.emit("phase", what="mech-setup")),
             log=lambda m: None,
             on_event=lambda kind, **kw: self.emit(kind, **({"prefix": pref} if kind == "mech_engineering" and "prefix" not in kw else {}), **kw),
@@ -1007,6 +1031,10 @@ class Session:
             auto_check=True,
             auto_eng=use_ae,
             web_search=use_web,
+            auto_library=use_lib,
+            library_web=use_lib_web,
+            data_dir=dd,
+            materials_block=materials_block,
         )
 
     def _emit_mech_finish(self, ws, p, res, sec, title_prefix="Hoàn tất dựng cơ khí", message=None):
@@ -1019,7 +1047,7 @@ class Session:
         pas = g.get("passed") or 0
         rep = p.read("out/report.md", "")
         calls = (p.state or {}).get("calls") or []
-        w_calls = sum(1 for c in calls if c.get("who") == "worker")
+        w_calls = sum(1 for c in calls if c.get("who") in ("worker", "local"))
         s_calls = sum(1 for c in calls if c.get("who") == "strong")
         self.emit("mech_result", passed=pas, total=tot, usd=round(float(p.state.get("usd") or 0.0), 3),
                   stopped=(res or {}).get("stopped"), tasks=st.get("tasks") or [],
@@ -1125,12 +1153,20 @@ class Session:
             if not text:
                 raise ValueError("Viết yêu cầu sau `/sua`, ví dụ: `/sua hạ cữ bánh trước xuống 5 mm`.")
         cmd = mech_commands.command(text)
+        if not cmd and not explicit_new and not explicit_edit and self._mech_unit != "__new__" and mech_commands.same_request(
+                text, os.path.join(self.active_mech_dir(ws), "work", "request.md")):
+            cmd = "continue"                                    # the first request sent again: take up the work, do not redesign it
+            self.emit("notice", ok=True, text="↪️ Đây đúng là yêu cầu ban đầu của thiết kế này → hiểu là `tiếp tục` (muốn làm thiết kế mới thì gõ `/new` trước).")
         if cmd == "undo":
             self._mech_undo(self.active_mech_dir(ws), t0)
             return
         if cmd == "video":                                      # no model is needed to render what is built
             self._mech_video(self.active_mech_dir(ws), self.active_mech_prefix(), t0)
             return
+        v_words = "" if cmd or explicit_edit else (mech_commands.video_words(text) or "")
+        if v_words and os.path.isfile(os.path.join(self.active_mech_dir(ws), "out", "stl.tar")):
+            if self._mech_video(self.active_mech_dir(ws), self.active_mech_prefix(), t0, words=v_words):
+                return                                          # the look alone: rendered; a new scene or motion goes on to the assistant
         if cmd == "cancel":
             cur = self.active_mech_dir(ws)
             had = mech_agent.agent_tools.load_plan(cur)
@@ -1139,7 +1175,7 @@ class Session:
             self.emit("final", text="Đã bỏ kế hoạch đang chờ. Không tệp thiết kế nào bị đổi." if had else "Không có kế hoạch nào đang chờ.",
                       warnings=0, gates=0, steps=0, sec=round(time.time() - t0, 1))
             return
-        raw_tags = list(dict.fromkeys(re.findall(r"(?:^|\s)@([A-Za-z_][A-Za-z0-9_]*)\b", text)))
+        raw_tags = list(dict.fromkeys(re.findall(r"(?:^|\s)@(?!mat:|part:|lk:)([A-Za-z_][A-Za-z0-9_]*)\b", text)))
         explicit_rev = bool(re.match(r"^/(?:revise|upgrade)\b", text.strip(), re.I))
         rev_txt = re.sub(r"^/(?:revise|upgrade)\b\s*", "", text.strip(), flags=re.I).strip() or text
         is_rev_msg = explicit_rev or mech_commands.is_revision_request(rev_txt)
@@ -1174,9 +1210,20 @@ class Session:
                     break
                 except (OSError, UnicodeDecodeError):
                     pass
+        mat_blk = self._mech_materials(about, web_search) if not cmd else ""
+        sk_map = self._mech_skills(about, getattr(self, "_turn_lessons", None))
+        if mat_blk:
+            sk_map = dict(sk_map or {})
+            for r_k in ("director", "worker"):
+                sk_map[r_k] = (sk_map.get(r_k, "") + "\n\n" + mat_blk).strip()
+            orig_sel = sk_map.get("select")
+            if callable(orig_sel):
+                def _select_with_mat(who, stage, user_prompt="", _orig=orig_sel, _mb=mat_blk):
+                    res = _orig(who, stage, user_prompt) or ""
+                    return (res + "\n\n" + _mb).strip() if _mb else res
+                sk_map["select"] = _select_with_mat
         p = self._mech_project(mech_dir, planner, planner_model, planner_effort, worker, worker_model, worker_effort,
-                               skills=self._mech_skills(about, getattr(self, "_turn_lessons", None)),
-                               auto_eng=auto_eng, web_search=web_search)
+                               skills=sk_map, auto_eng=auto_eng, web_search=web_search, materials_block=mat_blk)
         has_plan = os.path.isfile(p.path("plan.py"))
         pending = mech_agent.agent_tools.load_plan(mech_dir) if agent_on else None       # a plan of the editing agent waiting for "duyệt"
         if has_plan and pending and pending["status"] != "done" and cmd in ("run", "continue"):
@@ -1185,8 +1232,22 @@ class Session:
             if cmd == "continue" and pending["status"] == "proposed":
                 self.emit("final", text="Kế hoạch đang chờ bạn duyệt: gõ **`duyệt`** để thực hiện, hoặc `huỷ kế hoạch`.", warnings=0, gates=0, steps=0, sec=round(time.time() - t0, 1))
                 return
-            self._mech_agent_edit(mech_dir, text, planner, planner_model, planner_effort, block, images, t0, mode="execute",
-                                  worker=worker, worker_model=worker_model, worker_effort=worker_effort, web_search=web_search)
+            auto = config.auto_rounds(self.cfg) > 0
+            r = self._mech_agent_edit(mech_dir, text, planner, planner_model, planner_effort, block, images, t0, mode="execute",
+                                      worker=worker, worker_model=worker_model, worker_effort=worker_effort, web_search=web_search, final=not auto)
+            if auto:
+                if (r.get("plan") or {}).get("status") == "done" and not self.stop:
+                    self._mech_auto_complete(mech_dir, planner, planner_model, planner_effort, t0, worker=worker, worker_model=worker_model,
+                                             worker_effort=worker_effort, web_search=web_search, first=r)
+                else:
+                    self.emit("final", text=r["message"], warnings=0, gates=0, steps=1, sec=round(time.time() - t0, 1))
+            return
+        if has_plan and cmd == "review" and p.built():
+            if not mech_agent.claude_advisor(self.cfg, planner):
+                raise ValueError("Tự hoàn thiện cần **Cố vấn** là Claude Code CLI.")
+            self._mech_auto_complete(mech_dir, planner, planner_model, planner_effort, t0, worker=worker, worker_model=worker_model,
+                                     worker_effort=worker_effort, web_search=web_search,
+                                     rounds=config.auto_rounds(self.cfg) or 1)   # asked for by name: one round even when the setting is off
             return
         if images and planner != "off" and not self._can_look(planner):
             raise ValueError("Cố vấn '%s' không xem được ảnh: chọn Qwen, Claude hoặc Antigravity (agy), hoặc bỏ ảnh đính kèm." % planner)
@@ -1407,8 +1468,9 @@ class Session:
         return mech_agent.built(folder) and bool(follow_up or mech_agent.wants(t))
 
     def _mech_agent_edit(self, mech_dir, text, planner, planner_model, planner_effort, block, images, t0, mode="assess", worker=None, worker_model="",
-                         worker_effort="", web_search=None):
-        """A message on a built project handled by Claude CLI MCP OR generic tool-loop for any advisor (`codex`, `agy`, `qwen`, API)."""
+                         worker_effort="", web_search=None, review=False, final=True):
+        """A message on a built project handled by Claude CLI MCP OR generic tool-loop for any advisor (`codex`, `agy`, `qwen`, API).
+        review: an independent read-only review (Claude only). final=False: the result is shown as a notice, a later step closes the turn. -> the report."""
         a_claude = mech_agent.claude_advisor(self.cfg, planner)
         exe = advisors.find_exe("claude", self.cfg) if a_claude else None
         if a_claude and not exe:
@@ -1435,18 +1497,18 @@ class Session:
         web = bool(self.cfg.get("mech_web_search", False) if web_search is None else web_search)
         w_id = worker or self.cfg.get("worker") or "qwen"
         w = (w_id, worker_model or self.cfg.get("worker_model") or "", worker_effort or self.cfg.get("worker_effort") or "")
-        what = {"assess": "đánh giá yêu cầu", "execute": "thực hiện kế hoạch đã duyệt", "edit": "sửa trực tiếp"}[mode]
+        what = "rà soát độc lập" if review else {"assess": "đánh giá yêu cầu", "execute": "thực hiện kế hoạch đã duyệt", "edit": "sửa trực tiếp"}[mode]
         adv_label = f"Claude ({model})" if a_claude else f"{planner}" + (f" ({model})" if model else "")
         self.emit("notice", ok=True, text="✏️ %s %s · tra cứu web: %s%s. Tệp CAD của dự án được gửi tới cố vấn%s." % (
             adv_label, what, "bật" if web else "tắt", "" if mode == "assess" else " · viết chi tiết: %s trước" % w_id,
             "; bản cũ được giữ để `hoàn tác`"))
         self.emit("phase", what="mech-agent-plan" if mode == "assess" else "mech-agent")
         box_cls = mech_sandbox.get_box_cls("auto")
-        with activity.track("%s đang làm việc với thiết kế" % adv_label, "tool", 3600):
+        with activity.track("%s đang làm việc với thiết kế" % adv_label, "tool", config.agent_seconds(self.cfg)):
             if a_claude:
-                r = mech_agent.run(mech_dir, request, exe, config.data_dir(self.cfg), model=model, effort=effort, mode=mode, web=web, worker=w,
+                r = mech_agent.run(mech_dir, request, exe, config.data_dir(self.cfg), model=model, effort=effort, mode=mode, web=web, worker=w, review=review,
                                    budget=float(self.cfg.get("mech_edit_budget_usd") or 5.0), blender=blender, ffmpeg=ffmpeg, box_cls=box_cls,
-                                   on_event=lambda kind, **kw: self.emit(kind, **kw), should_stop=lambda: self.stop)
+                                   on_event=lambda kind, **kw: self.emit(kind, **kw), should_stop=lambda: self.stop, timeout=config.agent_seconds(self.cfg))
             else:
                 adv_fn = lambda s, u: mech_models.strong(self.cfg, planner, s, u, model=model or None, effort=effort or None, stage="plan-edit")
                 w_fn = (lambda s, u: mech_models.worker(self.cfg, s, u, model=w[1] or None, effort=w[2] or None, worker_id=w[0])) if w_id else None
@@ -1474,21 +1536,84 @@ class Session:
         if r.get("research_usd") and os.path.isfile(os.path.join(mech_dir, mech_agent.agent_tools.RESEARCH_FILE)):
             self.emit("file", op="saved", path=pref + mech_agent.agent_tools.RESEARCH_FILE)
         res = (r["build"] or {}).get("res")
-        if res:
+        r["message"] = msg
+        if not final:
+            self.emit("notice", ok=True, text=msg)
+        elif res:
             self._emit_mech_finish(mech_dir, r["build"]["project"], res, time.time() - t0, "Đã sửa theo yêu cầu", message=msg)
         else:
             self.emit("final", text=msg, warnings=0, gates=0, steps=1, sec=round(time.time() - t0, 1))
+        return r
 
-    def _mech_video(self, mech_dir, pref, t0):
-        """The chat command "xuất video": render the delivered model with Blender, no model call."""
+    def _mech_auto_complete(self, mech_dir, planner, planner_model, planner_effort, t0, worker=None, worker_model="", worker_effort="",
+                            web_search=None, first=None, rounds=None):
+        """Review → plan → approve → carry out, again, until an independent review finds nothing material, a decision belongs to the user,
+        a check was removed, the rounds or the money set aside run out, or the user stops. first: the report of the run that started it."""
+        rounds, cap = rounds or config.auto_rounds(self.cfg), config.auto_usd(self.cfg)
+        kw = dict(worker=worker, worker_model=worker_model, worker_effort=worker_effort, web_search=web_search, final=False)
+        spent, last, why = float((first or {}).get("usd") or 0), first, ""
+        plan = mech_agent.agent_tools.load_plan(mech_dir) or {}
+        asked = (plan.get("request") or "")[:3000]
+        for n in range(1, rounds + 1):
+            if self.stop:
+                why = "bạn đã dừng"; break
+            if spent >= cap:
+                why = "đã dùng %.2f USD, chạm mức tối đa %.2f USD của một lần tự hoàn thiện (Cài đặt)" % (spent, cap); break
+            self.emit("notice", ok=True, text="🔎 Tự hoàn thiện, vòng %d/%d: một phiên Claude độc lập rà lại thiết kế và tự đo lại." % (n, rounds))
+            rv = self._mech_agent_edit(mech_dir, "Rà soát độc lập sau lượt sửa vừa xong." + ("\nYêu cầu gần nhất của người dùng:\n" + asked if asked else ""),
+                                       planner, planner_model, planner_effort, "", [], t0, mode="assess", review=True, **kw)
+            spent += float(rv.get("usd") or 0); last = rv
+            if rv.get("complete"):
+                why = "phiên rà soát độc lập không còn thấy lỗi đáng kể"; break
+            if rv.get("error") or not rv.get("submitted"):
+                why = "phiên rà soát không kết luận được" + (": " + rv["error"][:200] if rv.get("error") else ""); break
+            asks = mech_agent.needs_user(rv["submitted"])
+            if asks:
+                why = "kế hoạch mới có việc chỉ bạn quyết định được: gõ `duyệt` nếu đồng ý, hoặc nhắn điều cần đổi"; break
+            self.emit("notice", ok=True, text="✅ Tự duyệt kế hoạch vòng %d (không có quyết định nào cần bạn)." % n)
+            ex = self._mech_agent_edit(mech_dir, "duyệt", planner, planner_model, planner_effort, "", [], t0, mode="execute", **kw)
+            spent += float(ex.get("usd") or 0); last = ex
+            gone = mech_agent.weakened(ex.get("check_changes"))
+            if gone:
+                why = "lượt sửa đã bỏ phép kiểm hoặc yêu cầu (%s): bạn xem lại, `hoàn tác` nếu không đồng ý" % "; ".join(gone); break
+            if (ex.get("plan") or {}).get("status") != "done":
+                why = "kế hoạch vòng %d chưa đạt hết tiêu chí: gõ `tiếp tục` để làm nốt" % n; break
+        else:
+            why = "đã chạy đủ %d vòng (đổi ở Cài đặt)" % rounds
+        text = "**Tự hoàn thiện dừng:** %s. Chi phí các vòng: **%.2f USD**." % (why, spent)
+        res = ((last or {}).get("build") or {}).get("res")
+        if res:
+            self._emit_mech_finish(mech_dir, last["build"]["project"], res, time.time() - t0, "Tự hoàn thiện", message=text)
+        else:
+            self.emit("final", text=text, warnings=0, gates=0, steps=1, sec=round(time.time() - t0, 1))
+        return why
+
+    def _mech_video(self, mech_dir, pref, t0, words=""):
+        """The chat command "xuất video [how it should look]": render the delivered model with Blender. Words are turned into a video
+        style by the local model and kept for the next "xuất video"; a plain "xuất video" uses the kept style (or the automatic one)."""
         blender, ffmpeg = self.blender_exe(), shutil.which("ffmpeg")
         if not blender or not ffmpeg:
             raise RuntimeError("Cần Blender 4.x và ffmpeg để xuất video.")
-        self.emit("notice", ok=True, text="🎬 Đang xuất video từ mô hình đã dựng (không gọi model, mất vài phút).")
+        style, problems = mech_video.load(mech_dir), []
+        if words:
+            labels = mech_video.part_labels(mech_dir)
+            new, problems, beyond = mech_video.from_words(words, labels, style,
+                                                          lambda s, u: mech_models.strong(self.cfg, "nothink", s, u, stage="video-style")[0])
+            style = new
+            mech_video.save(mech_dir, style)                 # the look the words give is kept even when the rest goes to the assistant
+            if beyond:
+                self.emit("notice", ok=True, text="🎬 Yêu cầu video có phần cần sửa mô hình/cảnh (%s) → chuyển cho trợ lý thiết kế. "
+                                                  "Kiểu hiển thị đã lưu (%s)." % (beyond, mech_video.describe(style)))
+                return False
+        self.emit("notice", ok=True, text="🎬 Đang xuất video (%s, mất vài phút).%s" % (
+            mech_video.describe(style), ("\n⚠️ Bỏ qua: " + "; ".join(problems)) if problems else ""))
         self.emit("phase", what="mech-blender")
-        mech_engine.animate(mech_dir, blender, ffmpeg, mech_sandbox.Box, frames=144, log=lambda m: None)
+        mech_engine.animate(mech_dir, blender, ffmpeg, mech_sandbox.Box, frames=144, log=lambda m: None, style=style)
         self.emit("file", op="saved", path=pref + "out/animation.mp4")
-        self.emit("final", text="🎬 Đã xuất `%sout/animation.mp4`." % pref, warnings=0, gates=0, steps=1, sec=round(time.time() - t0, 1))
+        self.emit("final", text="🎬 Đã xuất `%sout/animation.mp4` — %s. Kiểu này được giữ cho lần `xuất video` sau; muốn khác thì nhắn "
+                                "`xuất video <mô tả>` (vd: `xuất video vỏ trong suốt, mặt cắt dọc, quay chậm 2 vòng`)." % (pref, mech_video.describe(style)),
+                  warnings=0, gates=0, steps=1, sec=round(time.time() - t0, 1))
+        return True
 
     def _mech_undo(self, mech_dir, t0):
         """Give the project sources back as they were before the last free-form edit, then build again (no model is called)."""
@@ -2364,9 +2489,14 @@ def public_settings(cfg):
             "mech_budget_usd": float(cfg.get("mech_budget_usd") if cfg.get("mech_budget_usd") is not None else 10.0),
             "mech_auto_run": cfg.get("mech_auto_run", True) is not False,
             "mech_auto_eng": bool(cfg.get("mech_auto_eng", False)),
+            "mech_route": cfg.get("mech_route", "advisor"),
             "mech_web_search": bool(cfg.get("mech_web_search", False)),
+            "mech_auto_library": cfg.get("mech_auto_library", True) is not False,
+            "mech_library_web": cfg.get("mech_library_web", True) is not False,
             "ask_external": cfg.get("ask_external", True) is not False,
             "advisor_hours": config.advisor_seconds(cfg) // 3600,
+            "agent_hours": config.agent_seconds(cfg) // 3600,
+            "auto_rounds": config.auto_rounds(cfg), "auto_review_usd": config.auto_usd(cfg),
             "mech_agent_edit": cfg.get("mech_agent_edit", True) is not False,
             "mech_edit_budget_usd": float(cfg.get("mech_edit_budget_usd") or 5.0),
             "relay": cfg.get("relay") or {}, "has_key": has_key, "advisors": advisors.meta(cfg), "models": advisors.models_meta(cfg), "availability": advisors.availability(cfg),
@@ -2546,6 +2676,47 @@ def make_handler(sess, token, hosts, data_dir):
                     return self._send(403, {"error": "lessons are only available when the chat is bound to this computer"})
                 ws = sess.cfg.get("workspace") or ""
                 self._send(200, {"lessons": lessons_mod.list_for(data_dir, ws), "project": ws, "reflecting": sess.reflecting, "auto": bool(sess.cfg.get("lessons_auto", True))})
+            elif u.path == "/api/materials/preview.svg":
+                if not sess.local:
+                    return self._send(403, {"error": "materials library is only available when the chat is bound to this computer"})
+                ws = sess.cfg.get("workspace") or ""
+                iid = (q.get("id") or [""])[0]
+                it = materials_mod.get_item(data_dir, ws, iid)
+                if not it:
+                    return self._send(404, {"error": "not found"})
+                return self._send(200, materials_preview.render_preview_svg(it), "image/svg+xml; charset=utf-8")
+            elif u.path == "/api/materials/mesh":
+                if not sess.local:
+                    return self._send(403, {"error": "materials library is only available when the chat is bound to this computer"})
+                it = materials_mod.get_item(data_dir, sess.cfg.get("workspace") or "", (q.get("id") or [""])[0])
+                if not it:
+                    return self._send(404, {"error": "not found"})
+                code, body = materials_3d.mesh_for_item(data_dir, it, variant=((q.get("v") or [""])[0][:60] or None))
+                return self._send(code, body, "application/json", [("Cache-Control", "private, max-age=300")] if code == 200 else ())
+            elif u.path == "/api/materials":
+                if not sess.local:
+                    return self._send(403, {"error": "materials library is only available when the chat is bound to this computer"})
+                ws = sess.cfg.get("workspace") or ""
+                q = urllib.parse.parse_qs(u.query)
+                if q.get("id"):
+                    it = materials_mod.get_item(data_dir, ws, q["id"][0])
+                    return self._send(404 if not it else 200, {"error": "not found"} if not it else {"item": it})
+                all_items = materials_mod.list_items(data_dir, ws)
+                filtered = materials_mod.list_items(
+                    data_dir, ws,
+                    kind=(q.get("kind") or [""])[0],
+                    query=(q.get("q") or [""])[0],
+                    origin=(q.get("origin") or [""])[0],
+                    category=(q.get("category") or [""])[0],
+                )
+                counts = {
+                    "total": len(all_items),
+                    "material": sum(1 for x in all_items if x.get("kind") == "material"),
+                    "standard_part": sum(1 for x in all_items if x.get("kind") == "standard_part"),
+                    "web_auto": sum(1 for x in all_items if x.get("origin") == "web_auto"),
+                }
+                cats = sorted({x["category"] for x in all_items if x.get("category")})
+                self._send(200, {"items": filtered, "counts": counts, "categories": cats, "project": ws})
             elif u.path == "/api/models":
                 if not sess.local:
                     return self._send(403, {"error": "project models are only available when the chat is bound to this computer"})
@@ -3060,7 +3231,7 @@ def make_handler(sess, token, hosts, data_dir):
             n = int(self.headers.get("Content-Length") or 0)
             if u.path == "/api/upload_doc":
                 return self._upload_doc(urllib.parse.parse_qs(u.query), n)
-            if n > {"/api/send": MAX_BODY_SEND, "/api/docs_check": MAX_BODY_TEXT}.get(u.path, MAX_BODY):
+            if n > {"/api/send": MAX_BODY_SEND, "/api/docs_check": MAX_BODY_TEXT, "/api/materials": MAX_BODY_TEXT}.get(u.path, MAX_BODY):
                 return self._send(413, {"error": "request too large"})
             try:
                 body = json.loads(self.rfile.read(n) or b"{}")
@@ -3080,7 +3251,7 @@ def make_handler(sess, token, hosts, data_dir):
                 if mode == "auto" and not kind and not (has_docs or body.get("n_images")):
                     if is_greet or (len(q_txt.split()) < 2 and not has_part and not q_txt.startswith(("/", "@", "$")) and not mech_commands.command(q_txt)):
                         kind = "search"
-                if d_mode == "mech" and mech_commands.command(q_txt) == "video":
+                if d_mode == "mech" and mech_commands.video_words(q_txt) is not None:
                     kind = ""
                 if kind == "search" and mode == "auto" and d_mode == "mech" and sess._agent_takes(
                         q_txt, advisors.parse_model_spec(str(body.get("planner") or sess.cfg["planner"]).strip(), sess.cfg)[0], extra=has_docs):
@@ -3132,7 +3303,7 @@ def make_handler(sess, token, hosts, data_dir):
                         kind = "search"
                 if body.get("images"):
                     kind, question = docqa.route_picture(text, flag, kind, question)
-                if d_mode == "mech" and mech_commands.command(text) == "video" or (kind == "search" and flag == "auto" and d_mode == "mech"
+                if d_mode == "mech" and mech_commands.video_words(text) is not None or (kind == "search" and flag == "auto" and d_mode == "mech"
                                                                                     and sess._agent_takes(text, planner, extra=has_docs)):
                     kind = ""
                 if kind == "docs":
@@ -3184,7 +3355,7 @@ def make_handler(sess, token, hosts, data_dir):
                                print_mode=str(body.get("print_mode") or "auto").strip().lower(), design_mode=d_mode, docs_flag=flag,
                                auto_eng=body.get("auto_eng"), web_search=body.get("web_search"))
                 self._send(200 if ok else 409, {"ok": True} if ok else {"error": "busy"})
-            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/mech/params", "/api/mech/export", "/api/mech/render", "/api/design_unit", "/api/select_model", "/api/pick_folder", "/api/take_drop", "/api/native_drop", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills", "/api/save_note"):
+            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/mech/params", "/api/mech/export", "/api/mech/render", "/api/design_unit", "/api/select_model", "/api/pick_folder", "/api/take_drop", "/api/native_drop", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills", "/api/materials", "/api/save_note"):
                 if not sess.local:
                     return self._send(403, {"error": "settings and quit are only available when the chat is bound to this computer (no --allow-remote)"})
                 if u.path == "/api/mech/params":
@@ -3282,6 +3453,48 @@ def make_handler(sess, token, hosts, data_dir):
                     else:
                         return self._send(400, {"error": "unknown op"})
                     return self._send(200 if x else 400, {"ok": bool(x), "skill": x, "error": err})
+                if u.path == "/api/materials":
+                    ws = sess.cfg.get("workspace") or ""
+                    op = str(body.get("op", "")) if isinstance(body, dict) else ""
+                    if op == "web_search":
+                        r = materials_mod.lookup_and_save_from_web(
+                            data_dir, ws,
+                            body.get("query") or "",
+                            kind=body.get("kind") or "auto",
+                            scope=body.get("scope") or "global",
+                        )
+                        return self._send(200 if r.get("ok") else 400, r)
+                    if op == "evaluate":
+                        r = materials_mod.evaluate_for_request(
+                            data_dir, ws,
+                            body.get("text") or "",
+                            allow_web=bool(body.get("allow_web", True)),
+                            scope=body.get("scope") or "global",
+                        )
+                        return self._send(200, {"ok": True, **r})
+                    if op in ("add", "edit"):
+                        try:
+                            saved = materials_mod.upsert_item(data_dir, ws, body.get("item") or body, scope=body.get("scope") or "global")
+                            return self._send(200, {"ok": True, "item": saved})
+                        except ValueError as exc:
+                            return self._send(400, {"error": str(exc)})
+                    if op == "status":
+                        up = materials_mod.set_status(data_dir, ws, body.get("id") or "", body.get("status") or "verified")
+                        return self._send(200 if up else 404, {"ok": bool(up), "item": up, "error": "" if up else "not found"})
+                    if op == "scope":
+                        it = materials_mod.get_item(data_dir, ws, body.get("id") or "")
+                        if not it:
+                            return self._send(404, {"error": "not found"})
+                        new_scope = "project" if body.get("scope") == "project" else "global"
+                        if it["origin"] == "builtin":
+                            it["origin"] = "user"
+                        materials_mod.delete_item(data_dir, ws, it["id"])
+                        up = materials_mod.upsert_item(data_dir, ws, it, scope=new_scope)
+                        return self._send(200, {"ok": True, "item": up})
+                    if op == "delete":
+                        ok = materials_mod.delete_item(data_dir, ws, body.get("id") or "")
+                        return self._send(200 if ok else 404, {"ok": ok, "error": "" if ok else "Không thể xoá mục tích hợp mặc định"})
+                    return self._send(400, {"error": "unknown op"})
                 if u.path == "/api/lessons":
                     ws = sess.cfg.get("workspace") or ""
                     op = body.get("op") if isinstance(body, dict) else ""
@@ -3434,9 +3647,15 @@ def make_handler(sess, token, hosts, data_dir):
                                                        "mech_agent_edit": body.get("mech_agent_edit", cur.get("mech_agent_edit", True)),
                                                        "mech_edit_budget_usd": body.get("mech_edit_budget_usd", cur.get("mech_edit_budget_usd", 5.0)),
                                                        "mech_auto_eng": body.get("mech_auto_eng", cur.get("mech_auto_eng", False)),
+                                                       "mech_route": body.get("mech_route", cur.get("mech_route", "advisor")),
                                                        "mech_web_search": body.get("mech_web_search", cur.get("mech_web_search", False)),
+                                                       "mech_auto_library": body.get("mech_auto_library", cur.get("mech_auto_library", True)),
+                                                       "mech_library_web": body.get("mech_library_web", cur.get("mech_library_web", True)),
                                                        "ask_external": body.get("ask_external", cur.get("ask_external", True)),
                                                        "advisor_hours": body.get("advisor_hours", cur.get("advisor_hours")),
+                                                       "agent_hours": body.get("agent_hours", cur.get("agent_hours")),
+                                                       "auto_rounds": body.get("auto_rounds", cur.get("auto_rounds")),
+                                                       "auto_review_usd": body.get("auto_review_usd", cur.get("auto_review_usd")),
                                                        "relay": body.get("relay", cur.get("relay") or {})})
                 if err:
                     return self._send(400, {"error": err})

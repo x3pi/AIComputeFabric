@@ -889,6 +889,28 @@ class MultiMaterialRenderingTests(unittest.TestCase):
             self.assertEqual(st["distance_scale"], 1.38)
 
 
+    def test_actor_fields_in_the_usual_spellings(self):
+        import importlib, sys, types
+        from unittest import mock
+
+        class V(tuple):
+            def __new__(cls, xs): return tuple.__new__(cls, [float(x) for x in xs])
+            def __add__(a, b): return V([x + y for x, y in zip(a, b)])
+            def __sub__(a, b): return V([x - y for x, y in zip(a, b)])
+            def __mul__(a, k): return V([x * k for x in a])
+            def __truediv__(a, k): return V([x / k for x in a])
+            length = property(lambda a: sum(x * x for x in a) ** 0.5)
+            def normalized(a): return a / a.length
+        mu = types.ModuleType("mathutils"); mu.Vector, mu.Quaternion = V, object
+        with mock.patch.dict(sys.modules, {"bpy": types.ModuleType("bpy"), "mathutils": mu}):
+            ba = importlib.reload(importlib.import_module("cadfabric.mech.blender_anim"))
+            s = ba._actor_fields({"name": "SPARK", "type": "cylinder", "pos": [0, 0, 150], "radius": 3, "height": 4, "axis": [0, 0, 2], "show_to": 8})
+            self.assertEqual((list(s["a"]), list(s["b"]), s["d"], s["hide_from"]), ([0, 0, 148], [0, 0, 152], 6.0, 9))
+            kept = {"type": "cylinder", "a": [0, 0, 0], "b": [1, 0, 0], "d": 2}
+            self.assertEqual(ba._actor_fields(kept), kept)
+            t = ba._actor_fields({"type": "torus", "pos": [1, 2, 3], "radius": 10, "tube": 2})
+            self.assertEqual((t["center"], t["major"], t["minor"]), ([1, 2, 3], 10, 2))
+
     def test_blender_anim_labels_and_holds(self):
         import importlib
         import sys
@@ -905,14 +927,29 @@ class MultiMaterialRenderingTests(unittest.TestCase):
             self.assertIn("\\an4\\pos(18,", text)                           # left target: left column
             self.assertIn("\\an6\\pos(1262,", text)                         # right target: right column
             self.assertIn("\\3c&H3030d0&", text)                            # ASS colours are blue-green-red
+            both = ba._label_ass(["Phần 2", "Kỳ NẠP · 2°"], [])                # titles active together are all shown, stacked
+            self.assertIn("pos(640,14)\\fs26", both)
+            self.assertIn("Kỳ NẠP · 2°", both)
+            self.assertIn("pos(640,62)\\fs21", both)
+            src = open(ba.__file__, encoding="utf-8").read()
+            self.assertIn('title = [t["text"] for t in timeline.get("titles")', src)
+            two = ba._label_ass("Phần 2\nKỳ NÉN", [])                        # a title of two lines: two stacked lines
+            self.assertIn("pos(640,14)\\fs26\\3c&H202020&}Phần 2", two)
+            self.assertIn("pos(640,62)\\fs21\\3c&H202020&}Kỳ NÉN", two)
+            self.assertIn('print("actor %s skipped', src)                         # a bad actor is skipped, the video still renders
             with tempfile.TemporaryDirectory() as d:
                 for i in range(4):
-                    with open(os.path.join(d, "frame_%03d.png" % i), "w") as f:
+                    with open(os.path.join(d, "frame_%04d.png" % i), "w") as f:
                         f.write(str(i))
                 self.assertEqual(ba._expand_holds(d, 4, [[2, 2], [4, 1]]), 7)
-                got = "".join(open(os.path.join(d, "frame_%03d.png" % i)).read() for i in range(7))
+                got = "".join(open(os.path.join(d, "frame_%04d.png" % i)).read() for i in range(7))
                 self.assertEqual(got, "0111233")
-                self.assertEqual(sorted(os.listdir(d)), ["frame_%03d.png" % i for i in range(7)])
+                self.assertEqual(sorted(os.listdir(d)), ["frame_%04d.png" % i for i in range(7)])
+            with tempfile.TemporaryDirectory() as d:                     # holds may carry a video past 999 frames (a 3-digit name stopped it there)
+                for i in range(4):
+                    open(os.path.join(d, "frame_%04d.png" % i), "w").close()
+                self.assertEqual(ba._expand_holds(d, 4, [[3, 1200]]), 1204)
+                self.assertTrue(os.path.isfile(os.path.join(d, "frame_1203.png")))
 
 
 
@@ -1344,6 +1381,29 @@ class AgentPlan(AgentEdit):
             self.assertTrue(self.agent.good_news(line), line)
         for line in ("checks 52/54 passed", "BUILD failed", "FAILED. Last error: x", "the local model is not usable now (x): write the part yourself"):
             self.assertFalse(self.agent.good_news(line), line)
+
+    def test_a_video_described_in_words_is_styled_or_handed_to_the_assistant(self):
+        from unittest import mock
+        from cadfabric import config, web
+        from cadfabric.mech import video
+        self.put("out/stl.tar", "")
+        sess = web.Session(None, dict(config.DEFAULTS, workspace=self.dir, design_mode="mech", data_dir=self.data))
+        sess.cfg["advisors"] = [{"id": "claude-cli", "type": "cli", "preset": "claude", "label": "Claude", "external": True}]
+        replies = ['{"xray": ["pin"], "cycles": 2}', '{"focus": ["pin"], "beyond": "take the pin out"}']
+        with mock.patch.object(web.mech_engine, "animate") as render, mock.patch.object(sess, "blender_exe", return_value="/b"), \
+                mock.patch.object(web.shutil, "which", return_value="/f"), mock.patch.object(web.mech_video, "part_labels", return_value=["pin", "plate"]), \
+                mock.patch.object(web.mech_models, "strong", side_effect=lambda *a, **k: (replies.pop(0), {"usd": 0})) as local, \
+                mock.patch.object(sess, "_mech_agent_edit") as agent:
+            sess._mech_turn("xuất video: chốt trong suốt, chạy 2 vòng", "claude-cli")
+            self.assertEqual((render.call_count, agent.call_count), (1, 0))
+            self.assertEqual(local.call_args[0][1], "nothink")                    # the local model reads the words
+            self.assertEqual(render.call_args[1]["style"]["xray"], ["pin"])
+            self.assertEqual(video.load(self.dir)["cycles"], 2)                   # kept for the next "xuất video"
+            sess._mech_turn("xuất video có cảnh rút chốt ra", "claude-cli")
+            self.assertEqual((render.call_count, agent.call_count), (1, 1))       # a new scene: the assistant's work, not a style
+            self.assertEqual(video.load(self.dir)["focus"], ["pin"])              # the look in those words is kept for the assistant's video
+            sess._mech_turn("xuất video", "claude-cli")
+            self.assertEqual(render.call_args[1]["style"]["cycles"], 2)
 
     def test_a_video_request_alone_is_rendered(self):
         from unittest import mock

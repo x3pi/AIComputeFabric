@@ -1042,7 +1042,7 @@ def select_for_turn(data_dir, project, query, role="director", stage_hint="", bu
     hint_terms = _STAGE_HINTS.get(str(stage_hint or "").lower(), ())
     min_ov = 1 if len(ap) <= 4 else 2
     scored = []
-    for m in ap:
+    for m in ([] if rnames else ap):                                         # the user named the skills with $: add no guessed ones
         if m["name"] in rnames or not m.get("implicit", True) or m["name"].endswith("-blender"):
             continue
         meta_norm = _ascii_norm(" ".join(x for x in (m["name"], m.get("description"), m.get("stage"), m.get("pack")) if x))

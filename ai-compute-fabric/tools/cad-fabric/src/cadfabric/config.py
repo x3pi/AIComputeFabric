@@ -9,7 +9,7 @@ import json, os, sys
 DEFAULTS = {"url": "http://127.0.0.1:18080/v1/chat/completions", "model": "", "key_file": None, "planner": "nothink", "worker": "qwen",
             "design_mode": "mech", "planner_model": "", "planner_effort": "", "followup_effort": "auto",
             "worker_model": "", "worker_effort": "", "mech_budget_usd": 10.0, "mech_auto_run": True, "mech_agent_edit": True, "mech_edit_budget_usd": 5.0,
-            "mech_auto_eng": False, "mech_web_search": False, "advisor_hours": 2, "ask_external": True,
+            "mech_auto_eng": False, "mech_route": "advisor", "mech_web_search": False, "mech_auto_library": True, "mech_library_web": True, "advisor_hours": 2, "agent_hours": 6, "auto_rounds": 2, "auto_review_usd": 10.0, "ask_external": True,
             "relay": {"host": "", "workdir": "", "codex": "codex"}, "codex_bin": None, "data_dir": None, "advisors": [], "viewer": {"kind": "auto", "command": ""}, "workspace": "", "recent": [], "lessons_auto": True}
 PLANNERS = ("off", "nothink", "think", "codex", "codex-relay")
 
@@ -53,6 +53,37 @@ def load():
     if cfg["worker"] not in advisors.worker_names(cfg):
         raise SystemExit("config: worker must be one of %s (got %r)" % (", ".join(advisors.worker_names(cfg)), cfg["worker"]))
     return cfg
+
+
+AGENT_HOURS = (2, 4, 6, 8, 12)
+
+
+AUTO_ROUNDS = (0, 1, 2, 3, 5)
+
+
+def auto_rounds(cfg):
+    """After an approved plan is carried out: how many review → fix rounds run on their own (0 = off; setting `auto_rounds`)."""
+    try:
+        return max(0, min(10, int(cfg.get("auto_rounds", DEFAULTS["auto_rounds"]))))
+    except (TypeError, ValueError):
+        return DEFAULTS["auto_rounds"]
+
+
+def auto_usd(cfg):
+    """What one automatic completion (all its rounds together) may cost at most, in USD (setting `auto_review_usd`)."""
+    try:
+        return max(0.5, min(200.0, float(cfg.get("auto_review_usd") or DEFAULTS["auto_review_usd"])))
+    except (TypeError, ValueError):
+        return DEFAULTS["auto_review_usd"]
+
+
+def agent_seconds(cfg):
+    """How long one run of the design assistant (edit / carry out a plan) may take (setting `agent_hours`). Its cost is capped by
+    `mech_edit_budget_usd`; a run stopped by the time keeps its work and "tiếp tục" carries on."""
+    try:
+        return int(max(1.0, min(24.0, float(cfg.get("agent_hours") or DEFAULTS["agent_hours"]))) * 3600)
+    except (TypeError, ValueError):
+        return DEFAULTS["agent_hours"] * 3600
 
 
 def advisor_seconds(cfg):
@@ -168,13 +199,28 @@ def validate_settings(s):
         return None, "invalid mech_edit_budget_usd"
     out["mech_edit_budget_usd"] = max(0.5, min(50.0, round(eb, 2)))
     out["mech_auto_eng"] = bool(s.get("mech_auto_eng", False))
+    out["mech_route"] = "auto" if s.get("mech_route") == "auto" else "advisor"     # auto (simple designs planned by Qwen) is opt-in
     out["mech_web_search"] = bool(s.get("mech_web_search", False))
+    out["mech_auto_library"] = s.get("mech_auto_library", True) is not False
+    out["mech_library_web"] = s.get("mech_library_web", True) is not False
     out["ask_external"] = s.get("ask_external", True) is not False
     try:
         ah = float(s.get("advisor_hours") if s.get("advisor_hours") not in (None, "") else DEFAULTS["advisor_hours"])
         out["advisor_hours"] = max(1, min(4, int(round(ah))))
     except (TypeError, ValueError, OverflowError):
         return None, "invalid advisor_hours"
+    try:
+        gh = float(s.get("agent_hours") if s.get("agent_hours") not in (None, "") else DEFAULTS["agent_hours"])
+        out["agent_hours"] = max(1, min(24, int(round(gh))))
+    except (TypeError, ValueError, OverflowError):
+        return None, "invalid agent_hours"
+    try:
+        ar = s.get("auto_rounds")
+        out["auto_rounds"] = max(0, min(10, int(DEFAULTS["auto_rounds"] if ar in (None, "") else ar)))
+        au = s.get("auto_review_usd")
+        out["auto_review_usd"] = max(0.5, min(200.0, float(DEFAULTS["auto_review_usd"] if au in (None, "") else au)))
+    except (TypeError, ValueError, OverflowError):
+        return None, "invalid auto_rounds / auto_review_usd"
     rel = s.get("relay") or {}
     host, workdir, codex = str(rel.get("host", "")).strip(), str(rel.get("workdir", "")).strip(), str(rel.get("codex", "") or "codex").strip()
     if host and (not _HOST.match(host) or host.startswith("-")):

@@ -113,6 +113,39 @@ class TestAssemblyAudit(unittest.TestCase):
             self.assertIn("FLOATING:JAW", cm["assembly_connected_to_ground"]["detail"])
             self.assertFalse(cm["mechanical_engagement"]["ok"])
 
+    def test_a_tilted_valve_in_its_guide_is_wrapped_and_an_offset_one_is_not(self):
+        import math
+        t = 16.0
+        ax = (math.sin(math.radians(t)), 0.0, math.cos(math.radians(t)))
+        def tilted(shape):
+            return cadlib.place(shape, rot=(0, t, 0))
+        valve = tilted(cadlib.union(cadlib.cyl(26.0, 2.0, at=(0, 0, 0)), cadlib.cyl(5.0, 90.0, at=(0, 0, 0))))
+        for shift, wrapped in ((0.0, True), (8.0, False)):
+            with self.subTest(shift=shift), tempfile.TemporaryDirectory() as tmp:
+                guide = tilted(cadlib.tube(10.0, 5.03, 30.0, at=(shift, 0, 40.0)))
+                parts = {"HEAD": cadlib.box(80.0, 80.0, 10.0, at=(0, 0, 100.0)), "GUIDE": guide, "VALVE": valve}
+                meta = {"GROUND": ["HEAD"], "MATES": [{"a": "VALVE", "b": "GUIDE", "kind": "cylindrical_slide", "axis": list(ax)}]}
+                _dump_brep_dir(tmp, parts, meta)
+                cm = _check_map(assembly_audit.audit_brep_dir(tmp))
+                detail = cm["mechanical_engagement"]["detail"]
+                self.assertEqual("not_wrapped" not in detail, wrapped, detail)
+
+    def test_a_roller_on_the_axle_of_a_fork_is_wrapped_and_one_off_the_axle_is_not(self):
+        roller = cadlib.tube(12.0, 5.02, 8.0, at=(0, -4.0, 0), axis="y")          # turns on the fork's axle, the fork is beside it
+        for name, axle_x, has_axle, wrapped in (("on its axle", 0.0, True, True), ("axle off centre", 3.0, True, False), ("no axle", 0.0, False, False),
+                                                ("a thin web through the axis, no pin", 0.0, "web", False)):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                plates = [cadlib.box(20.0, 3.0, 20.0, at=(0, y, 0), center_xy=True, center_z=True) for y in (-6.0, 6.0)]
+                arm = cadlib.box(20.0, 15.0, 6.0, at=(-18.0, 0, 0), center_xy=True, center_z=True)
+                pin = (cadlib.box(20.0, 15.0, 0.3, at=(0, 0, 0), center_xy=True, center_z=True) if has_axle == "web"
+                       else cadlib.cyl(5.0, 15.0, at=(axle_x, -7.5, 0), axis="y"))
+                fork = cadlib.union(*plates, arm, *([pin] if has_axle else []))
+                parts = {"FORK": fork, "ROLLER": roller}
+                meta = {"GROUND": ["FORK"], "MATES": [{"a": "ROLLER", "b": "FORK", "kind": "revolute_bearing", "axis": [0, 1, 0]}]}
+                _dump_brep_dir(tmp, parts, meta)
+                detail = _check_map(assembly_audit.audit_brep_dir(tmp))["mechanical_engagement"]["detail"]
+                self.assertEqual("not_wrapped" not in detail, wrapped, detail)
+
     def test_catches_slide_crash_into_clamp_ear(self):
         with tempfile.TemporaryDirectory() as tmp:
             core = cadlib.box(34.0, 76.0, 40.0, at=(0.0, 0.0, 0.0), center_xy=True, center_z=True)

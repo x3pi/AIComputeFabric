@@ -131,7 +131,7 @@ class AdaptivePipelineTests(unittest.TestCase):
 
         return engine.Project(
             self.dir, make("worker", worker), make("strong", strong), AdaptiveBox,
-            log=lambda m: None, requirements=True, auto_check=True, **opt,
+            log=lambda m: None, requirements=True, auto_check=True, **dict({"triage": False}, **opt),
         )
 
     def test_auto_check_retry_reconcile_contract_grade_fix_and_invalidate(self):

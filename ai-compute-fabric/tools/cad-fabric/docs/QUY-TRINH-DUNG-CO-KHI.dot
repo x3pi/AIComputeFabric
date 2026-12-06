@@ -1,0 +1,69 @@
+// Luồng dựng cơ khí CadFabric (chế độ tự chọn). Render: dot -Tpng -Gdpi=150 QUY-TRINH-DUNG-CO-KHI.dot -o QUY-TRINH-DUNG-CO-KHI.png
+digraph G {
+  graph [rankdir=TB, fontname="DejaVu Sans", fontsize=20, labelloc=t, nodesep=0.4, ranksep=0.42, pad=0.3, newrank=true,
+         label=<<b>Quy trình dựng cơ khí – CadFabric</b><br/><font point-size="13" color="#5b6672">Màu ô = ai làm bước đó</font>>];
+  node  [fontname="DejaVu Sans", fontsize=13, shape=box, style="rounded,filled", penwidth=1.4, margin="0.18,0.09"];
+  edge  [fontname="DejaVu Sans", fontsize=11, color="#6b7c8f", penwidth=1.3, arrowsize=0.8];
+
+  subgraph cluster_legend {
+    label=""; color="#d5dde6"; style="rounded"; margin=8;
+    L1 [label="Thầy = cố vấn (Sonnet, tốn tiền)", fillcolor="#fde3cf", color="#d9822b"];
+    L2 [label="Qwen trên máy (0 USD)", fillcolor="#dcf1e2", color="#3c8d5a"];
+    L3 [label="Code tự làm (0 token)", fillcolor="#e8edf3", color="#7d98b3"];
+    { rank=same; L1; L2; L3; }
+    L1 -> L2 -> L3 [style=invis];
+  }
+
+  start [label="Yêu cầu + ảnh", shape=oval, fillcolor="#ffffff", color="#12324f", penwidth=2];
+  spec  [label="① Viết đặc tả\nspec.md", fillcolor="#fde3cf", color="#d9822b"];
+  reqs  [label="② Viết danh sách kiểm\n(giám khảo độc lập)", fillcolor="#fde3cf", color="#d9822b"];
+  q     [label="③ Đơn giản?\n≤3 chi tiết · không cơ cấu\nkhông linh kiện mua sẵn", shape=diamond, style="filled", fillcolor="#e8edf3", color="#7d98b3", margin="0.05,0.05"];
+
+  autoS [label="④ Viết mã kiểm riêng\n(chỉ tham khảo)", fillcolor="#fde3cf", color="#d9822b"];
+  planS [label="⑤⑥ Thiết kế + lắp ráp", fillcolor="#fde3cf", color="#d9822b"];
+  autoQ [label="④ Viết mã kiểm riêng\n(chỉ tham khảo)", fillcolor="#dcf1e2", color="#3c8d5a"];
+  planQ [label="⑤⑥ Thiết kế + lắp ráp", fillcolor="#dcf1e2", color="#3c8d5a"];
+
+  ok    [label="⑦ Duyệt kế hoạch\n(app tự duyệt)", fillcolor="#e8edf3", color="#7d98b3"];
+  build [label="⑧ Qwen dựng từng chi tiết", fillcolor="#dcf1e2", color="#3c8d5a"];
+  pass1 [label="Ra 1 khối\nhợp lệ?", shape=diamond, style="filled", fillcolor="#e8edf3", color="#7d98b3", margin="0.04,0.04"];
+
+  subgraph cluster_ladder {
+    label=<<b>Thang sửa một chi tiết</b> <font point-size="11" color="#5b6672">(đạt ở bậc nào thì đi tiếp)</font>>; fontsize=13;
+    color="#c9a46b"; style="rounded,dashed"; margin=10;
+    r1 [label="Qwen làm lại\nthường: 3 lần · đơn giản: 2–3", fillcolor="#dcf1e2", color="#3c8d5a"];
+    r2 [label="Thầy gợi ý", fillcolor="#fde3cf", color="#d9822b"];
+    r3 [label="Qwen làm lại theo gợi ý\nthường: 2 lần · đơn giản: 1", fillcolor="#dcf1e2", color="#3c8d5a"];
+    r4 [label="Thầy tự làm\n(rồi sửa sâu nếu cần)", fillcolor="#fde3cf", color="#d9822b"];
+    r1 -> r2 [label=" vẫn trượt", fontsize=10];
+    r2 -> r3;
+    r3 -> r4 [label=" vẫn trượt", fontsize=10];
+  }
+
+  grade [label="⑨ Lắp ráp + chấm điểm\ntheo danh sách kiểm", fillcolor="#e8edf3", color="#7d98b3"];
+  pass2 [label="Đạt hết?", shape=diamond, style="filled", fillcolor="#e8edf3", color="#7d98b3", margin="0.04,0.04"];
+  fixa  [label="⑩ Thầy sửa\n(tối đa 10 vòng)", fillcolor="#fde3cf", color="#d9822b"];
+  out   [label="⑪ Xuất STEP · STL · BOM\n+ báo cáo", shape=oval, fillcolor="#12324f", fontcolor="white", color="#12324f", penwidth=2];
+
+  L2 -> start [style=invis];
+  start -> spec -> reqs -> q;
+  q -> autoS [label="  Không (phức tạp)", fontcolor="#b5651d"];
+  q -> autoQ [label="  Có (đơn giản)", fontcolor="#2e7d4f"];
+  autoS -> planS;
+  autoQ -> planQ;
+  autoQ -> autoS [label=" Qwen hỏng\n 2 lần", style=dashed, color="#d9822b", fontcolor="#b5651d", constraint=false];
+  planQ -> planS [label=" Qwen hỏng\n 2 lần", style=dashed, color="#d9822b", fontcolor="#b5651d", constraint=false];
+  planS -> ok; planQ -> ok;
+  ok -> build -> pass1;
+  pass1 -> grade [label="  Có"];
+  pass1 -> r1 [label="  Không", fontcolor="#b5651d"];
+  r4 -> grade [lhead=cluster_ladder];
+  grade -> pass2;
+  pass2 -> out  [label="  Có"];
+  pass2 -> fixa [label="  Không", fontcolor="#b5651d"];
+  fixa -> grade [style=dashed];
+
+  { rank=same; autoS; autoQ; }
+  { rank=same; planS; planQ; }
+  { rank=same; pass2; fixa; }
+}

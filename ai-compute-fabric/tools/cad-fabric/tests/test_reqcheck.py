@@ -86,7 +86,8 @@ class Pipeline(unittest.TestCase):
                 self.calls.append((who, system, user))
                 return queue.pop(0), {"usd": 0, "output": 1}
             return f
-        return engine.Project(self.dir, make("worker", worker), make("strong", strong), ReqBox, log=lambda m: None, requirements=True, **opt)
+        return engine.Project(self.dir, make("worker", worker), make("strong", strong), ReqBox, log=lambda m: None, requirements=True,
+                              **dict({"triage": False}, **opt))     # the review of what keeps failing: tests/test_triage.py
 
     def test_the_list_is_made_from_the_specification_before_the_design_and_gives_the_part_names(self):
         p = self.project([REPLY] + STEPS); p.plan()
@@ -243,6 +244,8 @@ class RealSolids(unittest.TestCase):
             (dict(P, check="bbox", size=[80, 50, 6]), True), (dict(P, check="bbox", size=[80, 50, 8]), False),
             (dict(P, check="bbox", size=[6, 80, 50], any_order=True), True), (dict(P, check="bbox", size=[6, 80, 50]), False),
             (dict(P, check="extent", z=[0, 6]), True), (dict(P, check="extent", z=[-3, 3]), False),
+            (dict(P, check="extent", z=[None, 10]), True), (dict(P, check="extent", z=[None, 3]), False),     # one end null: a side, not an edge
+            (dict(P, check="extent", z=[-5, None]), True), (dict(P, check="extent", z=[1, None]), False),
             (H(diameter=4.2, axis="z", count=4, positions=four, through=True), True),
             (H(diameter=4.2, count=3), False), (H(diameter=5.0), False), (H(diameter=4.2, axis="x"), False),
             (H(diameter=4.2, axis="z", positions=[[-30, -18], [31, 18]]), False), (H(diameter=4.2, through=False), False),

@@ -11,10 +11,13 @@ from . import cad_diag, cadlib, engine, sandbox
 from ..cq_backend import NOWIN
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SOURCES = ("spec.md", "hw.py", "plan.py", "plan.md", "requirements.json", "check_auto.py", "work/fixes.py", "work/agent_notes.md", "work/tasks/*.py")
+SOURCES = ("spec.md", "hw.py", "plan.py", "plan.md", "requirements.json", "check_auto.py", "work/fixes.py", "work/agent_notes.md", "work/tasks/*.py",
+           "work/video_style.json")
 READ_ONLY = ("check.py", "calc.py", "calc_report.md", "research.md", "work/request.md", "work/agent_log.md", "work/grade-*.json", "work/attachments/*",
              "out/report.md", "out/meta.json", "out/model.py", "work/agent_research.md", "work/agent_plan.json", "work/agent_acceptance.py")
 PLAN_FILE, ACCEPT_FILE, RESEARCH_FILE, NOTES_FILE = "work/agent_plan.json", "work/agent_acceptance.py", "work/agent_research.md", "work/agent_notes.md"
+CALC_FILES = ("calc.py", "calc_report.md", "work/calc.json")    # written only by recalc(): run in the sandbox, every earlier check kept
+UNDOABLE = SOURCES + CALC_FILES                                # what a snapshot keeps and "hoàn tác" gives back
 GUARDED = ("requirements.json", "check_auto.py")             # what judges the model: never part of a "small" change
 SMALL_LINES = 40                                             # more changed lines than this need a plan the user approves
 MAX_RESEARCH = 2
@@ -232,6 +235,8 @@ class Tools:
 
     def _may_write(self, rel, full, text):
         """In assess mode only a small change may be written; anything broader needs a plan the user approves."""
+        if self.mode == "review":
+            raise ToolError("a review changes no file: measure, then put every fix in submit_plan")
         if self.mode != "assess" or rel == NOTES_FILE:
             return
         if self.small is None:
@@ -246,6 +251,8 @@ class Tools:
         self.small = before
 
     def _ready(self):
+        if self.mode == "review":
+            raise ToolError("a review changes nothing and builds nothing: measure with probe, propose with submit_plan")
         if self.mode == "assess" and self.small is None:
             raise ToolError("only after small_edit (to look at the current model use probe or preview); for anything broader call submit_plan")
 
@@ -345,6 +352,8 @@ class Tools:
         return "%d lines name %s\n%s" % (total, term, "\n".join(out)[:16000]) if out else "nothing names %s" % term
 
     def small_edit(self, reason):
+        if self.mode == "review":
+            raise ToolError("a review changes nothing: propose fixes with submit_plan")
         if self.planned:
             raise ToolError("a plan was submitted: stop here and let the user approve it")
         self.small = {} if self.small is None else self.small
@@ -356,7 +365,7 @@ class Tools:
         rc, out = self._sandbox(script, "accept", 900)
         return rc, out, parse_acceptance(out)
 
-    def submit_plan(self, plan, criteria, acceptance=""):
+    def submit_plan(self, plan, criteria, acceptance="", decisions=None):
         if self.small:
             raise ToolError("files were already changed as a small edit: finish and build, or restore them first")
         if not str(plan or "").strip():
@@ -384,8 +393,9 @@ class Tools:
         os.makedirs(os.path.dirname(full), exist_ok=True)
         with open(full, "w", encoding="utf-8") as f:
             f.write(script)
+        asks = [str(d).strip()[:400] for d in (decisions if isinstance(decisions, list) else [decisions] if decisions else []) if str(d).strip()][:10]
         save_plan(self.dir, {"status": "proposed", "created": "%.6f" % time.time(), "plan": str(plan).strip()[:20000], "criteria": items,
-                             "baseline": results, "script": engine._digest(script)})
+                             "baseline": results, "script": engine._digest(script), "decisions": asks})
         self.planned = True
         vacuous = [c["id"] for c in machine if not c["keep"] and results[c["id"]][0]]
         text = "plan saved. On the current model: " + "; ".join("%s %s" % (i, "PASS" if r[0] else "FAIL") for i, r in results.items())
@@ -524,8 +534,9 @@ class Tools:
             raise ToolError("build first: out/stl.tar and out/meta.json are missing")
         if not self.blender or not self.ffmpeg:
             raise ToolError("preview needs Blender and ffmpeg on this machine")
-        wanted = sorted({max(1, min(999, int(f))) for f in (frames or [1])})[:8]
+        wanted = sorted({max(1, min(9999, int(f))) for f in (frames or [1])})[:8]
         with tempfile.TemporaryDirectory(prefix="cf-agent-view-") as tmp:
+            meta = _styled_meta(self.dir, meta, tmp)
             r = subprocess.run([self.blender, "-b", "--factory-startup", "--python", os.path.join(HERE, "blender_anim.py"), "--", stl, meta,
                                 os.path.join(tmp, "p.blend"), os.path.join(tmp, "p.glb"), tmp, "144"], capture_output=True, text=True, encoding="utf-8",
                                errors="replace", timeout=600, env=dict(os.environ, CADFABRIC_ANIM_PREVIEW=",".join(map(str, wanted))), **NOWIN)
@@ -544,11 +555,72 @@ class Tools:
             with open(sheet, "rb") as f:
                 return {"image": base64.b64encode(f.read()).decode(), "mime": "image/jpeg", "note": "frames %s, left to right then down" % wanted}
 
+    def recalc(self, script, reason):
+        """Replace calc.py by a revised one that matches the design as it is now. It runs in the calculation sandbox; it must keep
+        every check id of the current calc.py (a check may fail: that is a finding to report, never a reason to bend the inputs)."""
+        if self.mode not in ("execute", "edit"):
+            raise ToolError("calc.py is revised only while carrying out an approved plan or a direct edit (/sua): put it in the plan")
+        code = str(script or "").strip()
+        why = str(reason or "").strip()
+        if len(why) < 10:
+            raise ToolError("say what changed in the design that the calculation must follow")
+        from . import englib
+        bad = englib.inspect_calc_script(code)
+        if bad:
+            raise ToolError("calc.py rejected: " + bad)
+        try:
+            old = json.loads(self._text(os.path.join(self.dir, "work", "calc.json"), "work/calc.json"))
+        except (ToolError, ValueError):
+            old = {}
+        old_ids = [str(r.get("id")) for r in old.get("results") or [] if isinstance(r, dict)]
+        box = self.box_cls("calc")
+        try:
+            for mod in (englib.__file__, os.path.join(os.path.dirname(englib.__file__), "englib_structural.py")):
+                if os.path.isfile(mod):
+                    with open(mod, encoding="utf-8") as f:
+                        box.put(os.path.basename(mod), f.read())
+            box.put("calc.py", code)
+            rc, out = box.run(["python", "calc.py"], 300)
+        finally:
+            box.close()
+        line = next((ln for ln in reversed((out or "").splitlines()) if ln.startswith("CALC ")), None)
+        if rc or not line:
+            raise ToolError("calc.py did not run (exit %d):\n%s" % (rc, (out or "")[-2000:]))
+        try:
+            g = json.loads(line[5:])
+            assert isinstance(g.get("total"), int) and g["total"] >= 1
+        except (ValueError, AssertionError) as e:
+            raise ToolError("the last line must be CALC {json with passed, total, results}: %s" % e)
+        new_ids = {str(r.get("id")) for r in g.get("results") or [] if isinstance(r, dict)}
+        lost = [i for i in old_ids if i not in new_ids]
+        if lost:
+            raise ToolError("not written: the revised calc.py drops checks of the current one (%s). Keep every check; one that now fails is a finding" % ", ".join(lost[:20]))
+        engine.write_calc(self.dir, code, g, note="Tính lại theo thiết kế hiện tại: " + why[:400])
+        fails = [r for r in g.get("results") or [] if isinstance(r, dict) and not r.get("ok")]
+        return ("calc.py revised and run: %d/%d checks pass" % (g.get("passed", 0), g["total"])
+                + "".join("\n  FAIL %s: %s — %s" % (r.get("id"), r.get("text"), str(r.get("detail"))[:300]) for r in fails[:20])
+                + ("\nThese failures are findings about the design: fix the design or report them, do not change calc inputs away from the design." if fails else ""))
+
     def request_video(self):
         if self.flags:
             with open(os.path.join(self.flags, "video"), "w") as f:
                 f.write("1")
         return "noted: cadfabric exports the video after you finish (do not wait for it)"
+
+
+def _styled_meta(project_dir, meta_path, tmp):
+    """meta.json with the project's video look (work/video_style.json: see-through, hidden, cut, recoloured parts), as the video gets it."""
+    from . import video
+    style = video.load(project_dir)
+    if style.get("xray") == "auto":
+        style = dict(style, xray=[])
+    with open(meta_path, encoding="utf-8") as f:
+        meta = json.load(f) or {}
+    meta["VIDEO"] = style
+    path = os.path.join(tmp, "styled_meta.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(meta, f)
+    return path
 
 
 def _tool(name, description, properties=None, required=()):
@@ -565,7 +637,7 @@ TOOLS = [
     _tool("build", "Assemble the model, run every check, look for overlapping solids and write out/ (STEP, STL, meta.json). Takes about a minute."),
     _tool("probe", "Run your Python in the sandbox (build123d, no network). The working folder holds assembly.step, meta.json, model.py and cadlib.py. print() results.",
           {"script": _S, "timeout": _I}, ["script"]),
-    _tool("preview", "Render up to 8 frames of the built model's animation (frame numbers 1..999) and look at them.",
+    _tool("preview", "Render up to 8 frames of the built model's animation (frame numbers 1..9999) and look at them.",
           {"frames": {"type": "array", "items": _I}}, ["frames"]),
     _tool("request_video", "Ask cadfabric to export the full MP4 after your edit (about 10 minutes). Only when the user wants a video."),
     _tool("find", "All lines of the project that name a part id or symbol (any spelling). Start here instead of reading whole files.", {"term": _S}, ["term"]),
@@ -573,9 +645,13 @@ TOOLS = [
     _tool("submit_plan", "For anything broader: hand the user a plan and acceptance criteria to approve. The script runs now on the unchanged model.",
           {"plan": {"type": "string", "description": "markdown in the user's language"},
            "criteria": {"type": "array", "items": {"type": "object", "properties": {"id": _S, "text": _S, "keep": _B, "manual": _B}, "required": ["id", "text"]}},
-           "acceptance": {"type": "string", "description": "Python for the sandbox (assembly.step, meta.json, model.py, cadlib.py); prints `ACCEPT <id> PASS|FAIL detail`"}},
+           "acceptance": {"type": "string", "description": "Python for the sandbox (assembly.step, meta.json, model.py, cadlib.py); prints `ACCEPT <id> PASS|FAIL detail`"},
+           "decisions": {"type": "array", "items": _S, "description": "choices only the user can make (a requirement limit, a trade-off, a cost): each one stops automatic approval"}},
           ["plan", "criteria"]),
     _tool("check_plan", "Measure the approved acceptance criteria on the delivered model (build first)."),
+    _tool("recalc", "Replace calc.py (the engineering calculation, otherwise read-only) by a revision that matches the design as it is now: same checks "
+                    "(none dropped), inputs taken from spec.md and the built model. It runs in the sandbox; failing checks are findings to act on or report.",
+          {"script": {"type": "string", "description": "the whole revised calc.py"}, "reason": _S}, ["script", "reason"]),
     _tool("research", "Web search by a separate assistant that cannot see the project: ask one generic engineering question, no names, paths or confidential details.",
           {"question": _S}, ["question"]),
     _tool("worker_part", "Let the free local model write one task file and check it (3 tries; call again with advice for 2 more).", {"name": _S, "advice": _S}, ["name"]),
@@ -583,14 +659,20 @@ TOOLS = [
 _COMMON = ("overview", "find", "search", "read", "probe", "preview", "replace", "write", "build", "request_video")
 
 
+REVIEW_TOOLS = ("overview", "find", "search", "read", "probe", "preview", "submit_plan")
+
+
 def tools_for(mode, research=False, worker=False):
-    """The tool descriptions one kind of session gets."""
+    """The tool descriptions one kind of session gets. "review": read, measure and propose only."""
     names = set(_COMMON)
-    if mode == "assess":
+    if mode == "review":
+        names = set(REVIEW_TOOLS)
+    elif mode == "assess":
         names |= {"small_edit", "submit_plan"}
     else:
         names |= {"worker_part"} if worker else set()
         names |= {"check_plan"} if mode == "execute" else set()
+        names.add("recalc")
     if research:
         names.add("research")
     return [t for t in TOOLS if t["name"] in names]

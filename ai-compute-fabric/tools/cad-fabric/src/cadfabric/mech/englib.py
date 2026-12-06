@@ -10,6 +10,7 @@ Dual-use module (pure Python stdlib, zero external dependencies):
 import ast
 import json
 import math
+import os
 
 ALLOWED_IMPORTS = {
     "math", "json", "os", "sys", "re", "itertools", "statistics",
@@ -22,7 +23,37 @@ ENGLIB_DOC = """`englib` sandbox verification API (`import englib`):
 - `suite.check(id, ok_or_fn, text="", detail="")` -> records named check (`fn` returns `(bool, detail)` or `(ok, text, detail)`)
 - `suite.set_param(key, value)` -> stores verified numeric dimensions/parameters for `spec.md` & `plan.py`
 - `suite.emit()` -> prints required `CALC {...}` JSON line
-- `englib.safety_factor(capacity, demand)` -> `{"sf": ..., "utilization": ...}` (domain-neutral ratio helper; returns `sf=999.0` when `demand <= 0`)"""
+- `englib.safety_factor(capacity, demand)` -> `{"sf": ..., "utilization": ...}` (domain-neutral ratio helper; returns `sf=999.0` when `demand <= 0`)
+- `englib.get_material(name)` -> lookup verified material properties (`density_g_cm3`, `E_GPa`, `yield_MPa`, `uts_MPa`) from the Standard Library"""
+
+
+def get_material(name):
+    """Look up verified standard material properties from sandbox `materials_db.json` or core defaults."""
+    key = str(name or "").strip().lower()
+    if not key:
+        return None
+    for db_path in (os.path.join(os.path.dirname(os.path.abspath(__file__)), "materials_db.json"), "materials_db.json"):
+        if not os.path.isfile(db_path):
+            continue
+        try:
+            with open(db_path, encoding="utf-8") as f:
+                raw = json.load(f) or []
+            rows = list(raw.values()) if isinstance(raw, dict) else list(raw)
+            for row in rows:
+                aliases = [row.get("id"), row.get("grade"), row.get("name"), *(row.get("equivalents") or ())]
+                if any(str(a or "").strip().lower() == key for a in aliases):
+                    return row
+            for row in rows:
+                aliases = [row.get("id"), row.get("grade"), row.get("name"), *(row.get("equivalents") or ())]
+                if any(key in str(a or "").strip().lower() for a in aliases if a):
+                    return row
+        except (OSError, ValueError):
+            pass
+    try:
+        from .. import materials as _mats
+        return _mats.get_item(None, "", key)
+    except ImportError:
+        return None
 
 
 def safety_factor(capacity, demand):

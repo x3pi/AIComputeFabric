@@ -16,7 +16,7 @@ SHARED = 0.01                          # mm3 of common volume that counts as ove
 CHECKS = {
     "parts": (("part", "count"), (), 'the number of parts whose label matches "part" is exactly "count"'),
     "bbox": (("part", "size"), ("tol", "any_order"), 'bounding box of each matching part: "size" [x,y,z] in mm, null = not constrained; "any_order": true ignores orientation'),
-    "extent": (("part",), ("x", "y", "z", "tol"), 'where each matching part lies: "x"/"y"/"z" = [min,max] in the world frame, null = not constrained'),
+    "extent": (("part",), ("x", "y", "z", "tol"), 'where each matching part lies: "x"/"y"/"z" = [min,max] in the world frame (both given: the part spans exactly that range); one end null = only a side, e.g. [null, 0] = lies at or below 0'),
     "hole": (("part", "diameter"), ("axis", "count", "positions", "through", "depth", "tol"),
              'full round holes of "diameter" in each matching part; "axis" x|y|z; "count" exact number; "positions" hole centres in the two other axes (axis z: [x,y]; axis x: [y,z]; axis y: [x,z]); "through" true/false; "depth" mm'),
     "cylinder": (("part", "diameter"), ("axis", "count", "positions", "length", "tol"), 'outer round features (shaft, pin, boss) of "diameter"; same fields as "hole", with "length"'),
@@ -142,7 +142,8 @@ def describe(r):
     if k == "bbox":
         return "kích thước bao %s = %s mm ±%g%s" % (who, " × ".join(n(x) for x in r["size"]), t, " (xoay hướng nào cũng được)" if r.get("any_order") else "")
     if k == "extent":
-        return "vị trí %s: %s mm ±%g" % (who, ", ".join("%s %s…%s" % (a, n(r[a][0]), n(r[a][1])) for a in AXES if r.get(a)), t)
+        side = lambda a, v: "%s ≥ %s" % (a, n(v[0])) if v[1] is None else "%s ≤ %s" % (a, n(v[1])) if v[0] is None else "%s %s…%s" % (a, n(v[0]), n(v[1]))
+        return "vị trí %s: %s mm ±%g" % (who, ", ".join(side(a, r[a]) for a in AXES if r.get(a)), t)
     if k in ("hole", "cylinder"):
         bits = ["%s Ø%g ±%g của %s" % ("lỗ" if k == "hole" else "trụ ngoài", r["diameter"], t, who)]
         if r.get("axis"):
@@ -352,10 +353,18 @@ def measure(r, parts, cache):
         elif k == "fits":
             ok = all(h <= w + 1e-6 for h, w in zip(sorted(size), sorted(r["box"])))
         else:
-            ok = all((r[a][0] is None or abs(lo[i] - r[a][0]) <= t + 1e-9) and (r[a][1] is None or abs(hi[i] - r[a][1]) <= t + 1e-9) for a, i in AXES.items() if r.get(a))
+            ok = all(_extent_ok(r[a], lo[i], hi[i], t) for a, i in AXES.items() if r.get(a))
             shown = "%s: %s" % (n, ", ".join("%s %.2f…%.2f" % (a, lo[i], hi[i]) for a, i in AXES.items()))
         (good if ok else bad).append(shown)
     return not bad, "; ".join((bad or good)[:12])
+
+
+def _extent_ok(want, lo, hi, t):
+    """[min, max] both given: the part spans exactly that range. One end null: a side ("[null, 0]" = lies at or below 0)."""
+    a, b = want
+    if a is not None and b is not None:
+        return abs(lo - a) <= t + 1e-9 and abs(hi - b) <= t + 1e-9
+    return (a is None or lo >= a - t - 1e-9) and (b is None or hi <= b + t + 1e-9)
 
 
 def grade(list_text, parts):

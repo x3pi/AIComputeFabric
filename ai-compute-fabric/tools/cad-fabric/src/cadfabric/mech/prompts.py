@@ -42,6 +42,15 @@ Inside the module, you MUST follow every rule below:
 6. Every check must really measure: the dry run contains none of the product's parts, and a script with any check that PASSES there is rejected. Look parts up by label inside the check and fail when one is missing (a check over "@all" must first require the parts it expects). Every id listed in AUTO_CHECKS must be run with `suite.check`.
 7. Use a requirement's own number as the id only when the check verifies that whole requirement. If it verifies just a part or a proxy of it, give it another id (e.g. "R7-geom"), so that the requirement stays listed as not checked.
 8. Keep check_auto.py compact and table-driven (aim under 350 lines / 12000 tokens): call checklib.* helpers and loop over coordinate/leg/joint/part tables instead of unrolling repeated per-leg/per-hole functions or rewriting B-Rep surface visitors.
+9. A quantity that changes as the product moves (a volume, a gap, a lift, a ratio, an angle) is defined at a pose or over a range. The parts you get are
+   exported at ONE pose (META may say which). Write that pose and the definition you measure by in "how" (e.g. "chamber volume with both valves
+   closed", "lever ratio = perpendicular arm lengths"). If the exported pose is not the pose the specification defines the quantity at, measure what does
+   not depend on the pose (lengths, radii, positions of fixed axes) instead, and give the check a "-geom" id (rule 7), never compare a value taken at the
+   wrong pose with the specification.
+10. CALCULATION CHECKS (if listed) were computed on geometry the calculation assumed. For each one whose limit is a property of the solids (a wall or
+   bridge thickness, a clearance, a part fitting inside another, a position, a length or diameter), re-measure that property on the parts with id
+   "CALC-<calc id>" and the calculation's own limit (e.g. CALC-valve_layout: metal between the two valve seats >= 3 mm, both seats inside the bore).
+   Leave out the ones about loads, stresses or materials only.
 
 """ + checklib.CHECKLIB_DOC
 
@@ -91,6 +100,24 @@ STEP 1 of 2 (keep the emitted code compact, under 20000 tokens). Reply with ONE 
 - `TASKS = [(name, instruction), ...]`: group identical or mirrored parts into ONE task (e.g. one task per distinct leg link design, not per leg), in build order. For each task the local 27B model writes `def task_<name>(): return <one solid>` in a local frame you define. Make each instruction a crisp, unambiguous build recipe stating that local frame, exact numeric dimensions, and exact helper calls to use so the local model never has to guess;
 - `def check_<name>(solid):` for each task, kept short (3-6 asserts on bounding-box extents, non-zero volume, and key mating features; global clearance, pose, and screw checks happen in the assembly checker — an over-strict task check blocks a good worker part).
 Do not write assemble() (step 2) and do not write the task functions."""
+
+OUTLINE_SYSTEM = LEAD + """
+The design is too large for one answer, so step 1 is written in parts. Split it into 2-6 subsystems that can be designed one after another
+(e.g. crank train, cylinder and head, valve train, cam drive, cases and covers), each with at most about 8 DISTINCT parts (identical or mirrored parts count once).
+Order them so that each subsystem only needs interfaces of the ones before it. Reply with JSON only:
+{"groups": [{"name": "<subsystem>", "parts": ["<part label or short description>", ...]}, ...]}"""
+
+DESIGN_GROUP_FIRST = LEAD + """
+STEP 1 of 2, PART 1 of several (keep this answer compact, under 12000 tokens). Reply with ONE ```python block, a module with:
+- ALL shared constants, the world frame, and helpers used by several subsystems (key dimensions, axes, kinematic pose functions, interface positions), because later parts are appended to this module and must reuse them;
+- `TASKS_G1 = [(name, instruction), ...]`, a LITERAL list for the parts of THIS subsystem only: group identical or mirrored parts into ONE task. For each task the local 27B model writes `def task_<name>(): return <one solid>` in a local frame you define; make each instruction a crisp build recipe (local frame, exact numeric dimensions, exact helper calls);
+- `def check_<name>(solid):` for each of these tasks, 3-6 short asserts (extents, non-zero volume, key mating features).
+Do not define `TASKS`, assemble() or the task functions. No comments or docstrings beyond one short line where needed."""
+
+DESIGN_GROUP_NEXT = LEAD + """
+STEP 1 of 2, a LATER PART (keep this answer compact, under 12000 tokens). The module so far is given; your ```python block is APPENDED to it (do not resend it).
+Reuse its constants and helpers; add only what this subsystem needs. Define `TASKS_G<n>` (the name you are told), a LITERAL list of (name, instruction) for the parts of THIS subsystem only, with task names not used before,
+and `def check_<name>(solid):` for each (3-6 short asserts). Do not define `TASKS`, assemble() or the task functions. No comments or docstrings beyond one short line where needed."""
 
 ASSEMBLY_SYSTEM = LEAD + """
 STEP 2 of 2 (keep the emitted code compact, under 24000 tokens). You are given your module from step 1. Reply with ONE ```python block that is appended to it (do not resend it) and defines
@@ -298,3 +325,35 @@ for c in a.children:
     bd.export_stl(c, "deliver/stl/%s.stl" % name, tolerance=0.05, angular_tolerance=0.2)
 os.system("tar -C deliver -cf deliver/stl.tar stl && rm -rf deliver/stl")
 '''
+
+
+TRIAGE_SYSTEM = """You are an independent reviewer of a mechanical CAD build. Some checks keep failing and fix rounds no longer help.
+For EACH failing check decide who is wrong:
+- "model": the geometry really does not meet the specification -> the model must change;
+- "checker": the model meets the specification but the check measures the wrong thing (wrong pose or crank angle, wrong feature picked,
+  a world bounding box used for a tilted part, a flag that is never set, a one-sided limit read as an exact value, ...);
+- "spec": the specification contradicts itself or another source (two numbers that cannot both hold), so no model can pass.
+Do not trust the check's own detail: measure again a different way. For every item give a short Python probe that prints what it measured.
+A probe runs in a folder with `out/*.brep` (the delivered parts at the build pose), `out/meta.json` and `model.py`; these names are ready:
+PARTS {label: build123d shape}, META (dict), posed(**params) -> {label: shape} rebuilt with assembly parameters (e.g. posed(CRANK_DEG=360)),
+bd (build123d), math, json. Print plain lines; keep each probe under 40 lines and under 10 minutes.
+Reply with ONE JSON object only:
+{"items": [{"check": "<exactly the failing check name>", "verdict": "model|checker|spec", "why": "<one sentence>", "probe": "<python>"}]}"""
+
+TRIAGE_VERDICT_SYSTEM = """You are an independent reviewer of a mechanical CAD build. You proposed probes for checks that keep failing; their output is below.
+Decide again for EACH failing check, from the measurements: "model" (the geometry must change), "checker" (the check measures the wrong thing)
+or "spec" (the specification contradicts itself). Quote the measured numbers in "why". When a probe failed or is not conclusive, say "model".
+Reply with ONE JSON object only:
+{"items": [{"check": "<exactly the failing check name>", "verdict": "model|checker|spec", "why": "<one or two sentences with numbers>"}]}"""
+
+
+SPEC_CROSSCHECK_SYSTEM = """You review a mechanical specification against the calculation script it was written from, before anything is designed.
+Find CONTRADICTIONS only: places where the specification and `calc.py` cannot both be right. Typical ones: the same word used for two quantities
+(an included angle between two parts vs the tilt of each part from an axis; a radius vs a diameter; a gap per side vs a total gap), a coordinate
+given in one frame and used in another, a number in the specification that the script derived from a different assumption, a lever ratio measured
+along a line vs perpendicular to an axis, a value checked at a pose different from the one the specification states.
+Ignore style, missing detail and numbers that simply agree. Quote both sides exactly.
+Reply with ONE JSON object only:
+{"issues": [{"what": "<short name>", "spec": "<quote from the specification>", "calc": "<quote from calc.py>",
+  "why": "<why they cannot both hold>", "resolve": "<which side to keep and what to change; say when a person must choose>"}]}
+An empty list means no contradiction."""

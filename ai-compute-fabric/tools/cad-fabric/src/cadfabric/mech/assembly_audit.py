@@ -228,6 +228,31 @@ def _slice_bbox_along_axis(shape, shape_bb, axis_vec, t_lo, t_hi):
     return shape_bb
 
 
+def _axis_frame_slice(shape, axis_vec, u, t_lo, t_hi):
+    """For an axis that is not along X, Y or Z: (centre in world, radius) of `shape` clipped to [t_lo, t_hi] along the axis,
+    measured in the axis' own frame (a world box of a tilted rod is wider than the rod). None when it cannot be measured."""
+    try:
+        from OCP.gp import gp_Ax3, gp_Dir, gp_Trsf
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+        tr = gp_Trsf()
+        tr.SetTransformation(gp_Ax3(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(*axis_vec), gp_Dir(*u)))      # world -> axis frame (x = u, z = axis)
+        local = bd.Shape(BRepBuilderAPI_Transform(shape.wrapped, tr, True).Shape())
+        lb = _bbox_tuple(local)
+        slab = BRepPrimAPI_MakeBox(gp_Pnt(lb[0] - 2.0, lb[1] - 2.0, t_lo), gp_Pnt(lb[3] + 2.0, lb[4] + 2.0, t_hi)).Shape()
+        alg = BRepAlgoAPI_Common(local.wrapped, slab)
+        alg.Build()
+        if not alg.IsDone() or alg.Shape().IsNull():
+            return None
+        sb = _bbox_tuple(bd.Shape(alg.Shape()))
+        if not (sb[3] > sb[0] and sb[4] > sb[1]):
+            return None
+        cx, cy, cz = 0.5 * (sb[0] + sb[3]), 0.5 * (sb[1] + sb[4]), 0.5 * (sb[2] + sb[5])
+        back = gp_Pnt(cx, cy, cz).Transformed(tr.Inverted())
+        return (back.X(), back.Y(), back.Z()), max(0.5 * (sb[3] - sb[0]), 0.5 * (sb[4] - sb[1]))
+    except Exception:
+        return None
+
+
 def _proj_range(bb, axis_vec):
     """Projection interval [t_min, t_max] of AABB corners onto unit `axis_vec`."""
     ax, ay, az = axis_vec
@@ -556,6 +581,10 @@ def audit_brep_dir(out_dir, strict_unannotated=False):
         ru = 0.5 * (ib_slice[3] - ib_slice[0]) * abs(u[0]) + 0.5 * (ib_slice[4] - ib_slice[1]) * abs(u[1]) + 0.5 * (ib_slice[5] - ib_slice[2]) * abs(u[2])
         rv = 0.5 * (ib_slice[3] - ib_slice[0]) * abs(v[0]) + 0.5 * (ib_slice[4] - ib_slice[1]) * abs(v[1]) + 0.5 * (ib_slice[5] - ib_slice[2]) * abs(v[2])
         r_inner = max(ru, rv)
+        if max(abs(c) for c in ax) <= 0.99:                   # tilted axis: measure in the axis frame
+            framed = _axis_frame_slice(parts[inner_n], ax, u, ov0, ov1)
+            if framed:
+                ic, r_inner = framed
         r_start = r_inner + 0.05
         r_end = r_inner + float(m.get("wall_probe_mm", 8.0))
 
@@ -588,6 +617,13 @@ def audit_brep_dir(out_dir, strict_unannotated=False):
                 out_hits, out_quads = _radial_enclosure_score(parts[holder_n], hpt, u, v, 0.5, r_probe)
                 if in_hits >= min_sectors and in_quads >= min_quads:
                     hits, nquads = out_hits, out_quads
+            if (hits < min_sectors or nquads < min_quads) and wrap_mode == "revolute":
+                # The other way round: a tube or roller turning on a pin of the other part (a roller on its axle in a fork).
+                # The pin is solid on the axis of the turning part, and the turning part closes round it.
+                pin_hits, _ = _radial_enclosure_score(parts[holder_n], pt, u, v, 0.2, 0.4)
+                ring_hits, ring_quads = _radial_enclosure_score(parts[inner_n], pt, u, v, 0.45, r_inner + 0.05)
+                if _point_inside_or_on(parts[holder_n], pt) and pin_hits == 8 and ring_hits >= min_sectors and ring_quads >= min_quads:
+                    hits, nquads = ring_hits, ring_quads
             if hits < min_sectors or nquads < min_quads:
                 eng_errs.append(
                     "%s(%s in %s):not_wrapped(sectors=%d/%d,quads=%d/%d at t=%.1f)"

@@ -48,17 +48,26 @@ def _match_glob(name, pat):
     return fnmatch.fnmatchcase(str(name).lower(), str(pat).lower())
 
 
+def _library_densities():
+    try:
+        from .. import materials as _mats
+        return _mats.density_map()
+    except ImportError:
+        return {}
+
+
 def infer_material(label, materials_map=None):
-    """Resolve `(material_name, density_g_cm3)` from `META['MATERIALS']` or name conventions."""
+    """Resolve `(material_name, density_g_cm3)` from `META['MATERIALS']`, standard library, or name conventions."""
+    lib_dens = _library_densities()
     if isinstance(materials_map, dict):
         for pat, mat in materials_map.items():
             if _match_glob(label, pat):
                 if isinstance(mat, dict):
                     mname = str(mat.get("name") or "custom")
-                    dens = float(mat.get("density") or MATERIALS_DENSITY_G_CM3.get(mname.lower(), 7.85))
+                    dens = float(mat.get("density") or lib_dens.get(mname.lower()) or MATERIALS_DENSITY_G_CM3.get(mname.lower(), 7.85))
                     return mname, dens
                 mname = str(mat)
-                dens = MATERIALS_DENSITY_G_CM3.get(mname.lower(), 7.85)
+                dens = lib_dens.get(mname.lower()) or MATERIALS_DENSITY_G_CM3.get(mname.lower(), 7.85)
                 return mname, dens
     up = str(label or "").upper()
     if any(k in up for k in ("PED", "FLOOR", "SLAB", "CONCRETE")):
@@ -75,6 +84,10 @@ def infer_material(label, materials_map=None):
         return "rubber", MATERIALS_DENSITY_G_CM3["rubber"]
     if any(k in up for k in ("PIN", "SHAFT", "LOCK")):
         return "40Cr", MATERIALS_DENSITY_G_CM3["40cr"]
+    low = str(label or "").lower()
+    for mk in sorted((k for k in lib_dens if len(k) >= 4), key=len, reverse=True):
+        if mk in low:
+            return mk, lib_dens[mk]
     return "steel", MATERIALS_DENSITY_G_CM3["steel"]
 
 

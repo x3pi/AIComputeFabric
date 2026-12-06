@@ -130,7 +130,7 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
 #relay{display:none;gap:8px;flex-direction:column}#relay.show{display:flex}
 .row{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap}#tst{flex:1;font-size:13px;min-width:160px}
 #dropov{position:fixed;inset:0;background:#0b6bcb33;border:3px dashed var(--accent);display:flex;align-items:center;justify-content:center;font-size:18px;z-index:50;pointer-events:none}#dropov>div{background:var(--panel,#fff);color:var(--ink,#222);border-radius:12px;padding:18px 26px;text-align:center;max-width:80vw}#dropov[hidden]{display:none}
-.tabs{display:flex;border-bottom:1px solid var(--line)}.tabs button{flex:1;border:0;background:none;padding:11px 6px;white-space:nowrap;font-size:11.5px;letter-spacing:.03em;text-transform:uppercase;color:var(--mute);cursor:pointer;border-bottom:2px solid transparent}.tabs button.on{color:var(--ink);border-bottom-color:var(--accent)}
+.tabs{display:flex;border-bottom:1px solid var(--line)}.tabs button{flex:1;border:0;background:none;padding:10px 4px;white-space:nowrap;font-size:11px;letter-spacing:.02em;text-transform:uppercase;color:var(--mute);cursor:pointer;border-bottom:2px solid transparent}.tabs button.on{color:var(--ink);border-bottom-color:var(--accent)}
 #sflist .opt{padding:7px 14px;cursor:pointer;border-bottom:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}#sflist .opt:hover{background:var(--bg)}#sflist .opt.dim{opacity:.5;cursor:default}
 .sfhead{display:flex;gap:6px;align-items:center;padding:8px 14px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel)}.sfhead b{font-size:13px;overflow-wrap:anywhere}
 #sfimg{display:block;max-width:100%;margin:10px auto;background:#fff;border:1px solid var(--line)}#sftext{margin:0;padding:10px 14px;font:12px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -156,7 +156,16 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
 #fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:200}#fx[hidden]{display:none}
 .les{padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px;display:flex;flex-direction:column;gap:5px}.les b{font-size:13.5px}.les .why{color:var(--mute);font-size:12px}.les .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:3px}
 .les .tag{font-size:11px;border:1px solid var(--line);border-radius:6px;padding:1px 6px;color:var(--mute);margin-left:6px}.lh{padding:8px 14px;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--mute);background:var(--bg);border-bottom:1px solid var(--line)}
-#tablessons .bd{background:var(--accent);color:#fff;border-radius:9px;padding:0 6px;margin-left:5px;font-size:11px}
+#tablessons .bd,#tabmaterials .bd{background:var(--accent);color:#fff;border-radius:9px;padding:0 6px;margin-left:4px;font-size:10.5px}
+.matbar{display:flex;gap:5px;flex-wrap:wrap;padding:0 14px 8px}.matchip{border:1px solid var(--line);background:none;color:var(--mute);border-radius:999px;padding:2px 8px;font-size:11.5px;cursor:pointer}.matchip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink,#fff);font-weight:600}
+.matgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}@media(max-width:520px){.matgrid{grid-template-columns:1fr}}
+.matcatsel{margin:0 14px 8px;padding:4px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit;font-size:12px}
+.matcard{display:flex;gap:10px;align-items:flex-start}
+.matthumb{width:92px;height:58px;flex:none;border-radius:7px;border:1px solid var(--line);background:#f8fafc;object-fit:contain;cursor:pointer;transition:border-color .15s}.matthumb:hover{border-color:var(--accent)}
+.matinfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.mvpic{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:6px;display:flex;justify-content:center;align-items:center}
+.mvpic img{display:block;max-width:100%;max-height:220px;width:auto;height:auto;border-radius:6px}
+.mvpic img[hidden]{display:none}#mv_3d{flex:1 1 auto;width:100%;height:340px;border-radius:6px;overflow:hidden}#mv_3d[hidden]{display:none}#mv_modes{display:flex;gap:4px;align-items:center;margin:2px 0 6px}#mv_modes[hidden]{display:none}#mv_modes button.on{background:var(--ink);color:var(--bg)}#mv_variant{font:inherit;font-size:12.5px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}#mv_variant[hidden]{display:none}
 .vh{position:absolute;clip-path:inset(50%);overflow:hidden;width:1px;height:1px;margin:-1px;padding:0;border:0;white-space:nowrap}
 .lsearch{display:block;padding:0 14px 8px}.lsearch input{width:100%;box-sizing:border-box;padding:5px 9px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit;font-size:12.5px}
 .skpick{position:absolute;left:12px;bottom:58px;background:var(--bg2,#fff);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px #0002;display:flex;flex-direction:column;max-width:80%;z-index:5}.skpick button{border:0;background:none;text-align:left;padding:7px 12px;font-size:13px;cursor:pointer}.skpick button:hover{background:var(--line)}
@@ -193,7 +202,7 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
   </div>
  </div>
  <div id="vsplit" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Điều chỉnh độ rộng khung chi tiết 3D" aria-valuemin="280" aria-valuemax="920" aria-valuenow="360" title="Kéo hoặc nhấn mũi tên trái/phải để chỉnh độ rộng (đúp chuột để đặt lại)"></div>
- <aside id="side"><div class="tabs"><button type="button" id="tabpart" class="on">Chi tiết</button><button type="button" id="tabfiles">Tệp</button><button type="button" id="tablessons">Bài học</button><button type="button" id="tabskills">Skill</button></div>
+ <aside id="side"><div class="tabs"><button type="button" id="tabpart" class="on">Chi tiết</button><button type="button" id="tabfiles">Tệp</button><button type="button" id="tablessons">Bài học</button><button type="button" id="tabskills">Skill</button><button type="button" id="tabmaterials" title="Thư viện Vật liệu, Linh kiện &amp; Chi tiết tiêu chuẩn">Thư viện</button></div>
  <div id="pane_part"><div class="psel-row" id="mbar" style="padding:8px 14px 0" hidden><label for="mpick" class="small mute">Mô hình:</label><select id="mpick" class="psel-s" title="Chọn mô hình hoặc tệp 3D trong dự án để xem và sửa chi tiết"></select><button type="button" class="btn small" id="mrefresh" title="Quét lại mô hình trong dự án">↻</button><button type="button" class="btn small" id="mnew" title="Tạo thiết kế hoặc cảnh mới trong thư mục riêng (không ảnh hưởng các bản đã dựng)">+ Mới</button><button type="button" class="btn small" id="mfork" title="Chốt giữ nguyên phiên bản hiện tại và nhân bản sang nhánh mới (v2, v3…) để cải tiến tiếp">📌 Chốt &amp; Bản mới</button></div><div class="pbar"><span class="mute small" id="phint">Kéo xoay · Bấm chọn chi tiết</span><span class="sp"></span><button type="button" class="btn small" id="pplay_top" aria-pressed="false" title="Phát hoặc tạm dừng chuyển động khớp" hidden>▶ Chuyển động</button><button type="button" class="btn small primary" id="pback3d" title="Chuyển về khung 3D tương tác" hidden>🧊 Bật 3D</button><button type="button" class="btn small" id="pmax" aria-pressed="false" title="Mở rộng hoặc thu gọn khung xem 3D">⤢ Mở rộng</button></div><div id="preview">chưa có chi tiết</div><div id="hsplit" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Điều chỉnh chiều cao khung xem 3D" aria-valuemin="180" aria-valuemax="460" aria-valuenow="260" title="Kéo hoặc nhấn mũi tên lên/xuống để chỉnh chiều cao (đúp chuột để đặt lại)"></div><div id="panim" class="panim" hidden><button type="button" class="btn small" id="pplay" aria-label="Phát hoặc tạm dừng chuyển động" title="Phát / Tạm dừng chuyển động">⏸</button><label for="prange" class="vh">Tiến độ chuyển động</label><input type="range" id="prange" class="cfrange" min="0" max="1000" step="1" value="0" aria-valuetext="0%"><span class="small mute panim-p" id="ppct">0%</span><button type="button" class="btn small" id="prst" aria-label="Đặt lại góc nhìn 3D" title="Đặt lại góc nhìn 3D">⟲</button></div>
   <div id="pexpw" class="panim" hidden><label for="pexp" class="small mute">💥 Tách lớp</label><input type="range" id="pexp" class="cfrange" min="0" max="1000" step="1" value="0" aria-valuetext="0%"><span class="small mute panim-p" id="pexpp">0%</span></div>
   <div id="pcadtools" style="padding:6px 14px;display:flex;flex-direction:column;gap:6px;border-bottom:1px solid var(--line)" hidden>
@@ -243,7 +252,12 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
  <div id="pane_skills" hidden><div style="padding:10px 14px;display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn small primary" id="skadd">+ Cài từ GitHub</button><button type="button" class="btn small" id="skloc">Từ thư mục / .zip</button></div>
   <search id="sksearch" class="lsearch" hidden><label for="skfilter" class="vh">Lọc skill</label><input type="search" id="skfilter" name="skfilter" placeholder="Lọc theo tên, giai đoạn hoặc bộ skill…" autocorrect="off" autocapitalize="none" spellcheck="false"></search>
   <div class="mute small" id="sknote" style="padding:0 14px 8px"></div><div id="sklist"></div></div>
- <div id="pane_files" hidden><div style="display:flex;align-items:flex-start;gap:8px;padding:8px 14px"><div class="mute small" id="sfpath" style="flex:1;min-width:0;overflow-wrap:anywhere"></div><button type="button" class="btn small" id="sfreload" title="Đọc lại danh sách thư mục và tệp">↻ Tải lại</button></div><div id="sflist"></div></div></aside>
+ <div id="pane_files" hidden><div style="display:flex;align-items:flex-start;gap:8px;padding:8px 14px"><div class="mute small" id="sfpath" style="flex:1;min-width:0;overflow-wrap:anywhere"></div><button type="button" class="btn small" id="sfreload" title="Đọc lại danh sách thư mục và tệp">↻ Tải lại</button></div><div id="sflist"></div></div>
+ <div id="pane_materials" hidden><div style="padding:10px 14px;display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn small primary" id="matweb">🌐 Tìm từ Internet</button><button type="button" class="btn small" id="matadd">+ Thêm mới</button><button type="button" class="btn small" id="matreload" title="Tải lại thư viện">↻</button></div>
+  <search id="matsearch" class="lsearch"><label for="matfilter" class="vh">Tìm vật liệu, linh kiện và chi tiết tiêu chuẩn</label><input type="search" id="matfilter" name="matfilter" placeholder="Tìm tên, mã chuẩn (MGN12, NEMA17, SFU1605, S355, M12)…" autocorrect="off" autocapitalize="none" spellcheck="false"></search>
+  <div class="matbar" id="matchips"><button type="button" class="matchip on" data-k="all">Tất cả</button><button type="button" class="matchip" data-k="material">Vật liệu</button><button type="button" class="matchip" data-k="part">Linh kiện &amp; Chi tiết TC</button><button type="button" class="matchip" data-k="web">🌐 Từ Web</button></div>
+  <select id="matcat" class="matcatsel" aria-label="Lọc theo nhóm linh kiện / vật liệu"><option value="">Tất cả nhóm</option></select>
+  <div class="mute small" id="matnote" style="padding:0 14px 8px"></div><div id="matlist"></div></div></aside>
 </div>
 
 <dialog id="ldlg"><div class="hbox"><h2 id="ldt">Bài học</h2>
@@ -263,6 +277,56 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
  <div class="small det no" id="sk_err"></div>
  <div class="row"><button type="button" class="btn" id="sk_cancel">Huỷ</button><button type="button" class="btn primary" id="sk_go">Cài</button></div></div></dialog>
 <dialog id="skview"><div class="hbox"><h2 id="skvt">Skill</h2><div class="small mute" id="skvn"></div><pre id="skvb" style="white-space:pre-wrap;max-height:55vh;overflow:auto;font-size:12.5px"></pre><div class="row"><button type="button" class="btn" id="skv_close">Đóng</button></div></div></dialog>
+
+<dialog id="matwebdlg"><div class="hbox">
+ <h2>🌐 Tìm &amp; lưu từ Internet</h2>
+ <div class="small mute">Nhập tên mác vật liệu hoặc chi tiết tiêu chuẩn (ví dụ: <code>Inconel 718</code>, <code>Al 7075-T6</code>, <code>ISO 4017 M16</code>, <code>SKF 6205</code>). Hệ thống tìm trên web, trích xuất thông số và tự động lưu vào thư viện.</div>
+ <label class="f">Từ khóa tìm kiếm<input id="mw_q" autocomplete="off" placeholder="ví dụ: Titanium Ti-6Al-4V hoặc Bulong DIN 933 M12"></label>
+ <div class="matgrid">
+  <label class="f">Loại<select id="mw_kind"><option value="auto">Tự nhận diện</option><option value="material">Vật liệu</option><option value="part">Chi tiết tiêu chuẩn</option></select></label>
+  <label class="f">Phạm vi lưu<select id="mw_scope"><option value="global">Mọi dự án</option><option value="project">Chỉ dự án này</option></select></label>
+ </div>
+ <div class="small det no" id="mw_err"></div>
+ <div class="row"><button type="button" class="btn" id="mw_cancel">Huỷ</button><button type="button" class="btn primary" id="mw_go">Tìm &amp; Lưu</button></div>
+</div></dialog>
+
+<dialog id="matdlg"><div class="hbox">
+ <h2 id="m_title">Thêm vật liệu / linh kiện tiêu chuẩn</h2>
+ <div class="matgrid">
+  <label class="f">Tên / Ký hiệu *<input id="m_name" autocomplete="off" placeholder="ví dụ: Ray trượt MGN12 / Thép S355J2"></label>
+  <label class="f">Loại<select id="m_kind"><option value="material">Vật liệu</option><option value="standard_part">Linh kiện &amp; Chi tiết TC</option></select></label>
+  <label class="f">Nhóm<input id="m_cat" autocomplete="off" placeholder="Vòng bi &amp; Dẫn hướng / Động cơ / Thép…"></label>
+  <label class="f">Tiêu chuẩn<input id="m_std" autocomplete="off" placeholder="HIWIN MGN / NEMA 17 / ISO 4762"></label>
+  <label class="f">Kiểu hình vẽ kỹ thuật SVG<select id="m_ptype"><option value="">Tự nhận diện theo tên/mã</option><option value="shcs_bolt">Bu-lông lục giác chìm</option><option value="hex_bolt">Bu-lông lục giác ngoài</option><option value="csunk_screw">Vít đầu côn 90°</option><option value="hex_nut">Đai ốc / Tự hãm</option><option value="washer">Long đen phẳng / vênh</option><option value="dowel_pin">Chốt định vị / Phanh hãm</option><option value="heat_insert">Ốc cấy đồng thau ren nhiệt</option><option value="t_nut">Đai ốc rãnh T</option><option value="anchor_bolt">Neo cấy bê tông</option><option value="bearing">Vòng bi / Gối đỡ</option><option value="bushing">Bạc lót đồng</option><option value="linear_rail">Ray &amp; Con trượt vuông</option><option value="linear_shaft">Vít me bi / Bạc trượt tròn</option><option value="stepper_motor">Động cơ NEMA / Servo</option><option value="gear_pulley">Puly đai răng / Bánh răng</option><option value="coupling">Khớp nối mềm</option><option value="spring">Lò xo nén</option><option value="structural_hollow">Thép hộp SHS / RHS</option><option value="structural_beam">Thép chữ H / Thép góc L</option><option value="tslot_extrusion">Nhôm định hình T-Slot</option><option value="corner_bracket">Ke góc 90°</option><option value="pneumatic_cyl">Xi-lanh khí nén</option><option value="fitting_coupling">Cút / Khớp nối nhanh khí-nước</option><option value="oring_seal">O-Ring / Phớt dầu</option><option value="wire_rope">Cáp thép</option><option value="din_rail">DIN Rail TS35</option><option value="sensor_cyl">Cảm biến trụ</option><option value="limit_switch">Công tắc hành trình</option><option value="cooling_fan">Quạt tản nhiệt</option><option value="electrical_conn">Nguồn / Giắc cắm điện</option><option value="pcb_board">Bo mạch nhúng PCB</option><option value="enclosure_hw">Bản lề / Chân máy / Bánh xe / Tay nắm</option><option value="material_swatch">Khối mẫu vật liệu</option></select></label>
+  <label class="f">Hàm cadlib gợi ý (linh kiện)<input id="m_helper" autocomplete="off" placeholder="cadlib.nema_motor(17, 40, 24)"></label>
+  <label class="f">Mật độ ρ (g/cm³)<input id="m_rho" autocomplete="off" placeholder="ví dụ: 7.85"></label>
+  <label class="f">Giới hạn chảy σ_y (MPa)<input id="m_sy" autocomplete="off" placeholder="ví dụ: 355"></label>
+  <label class="f">Độ bền kéo σ_u (MPa)<input id="m_su" autocomplete="off" placeholder="ví dụ: 510"></label>
+  <label class="f">Mô-đun E (GPa)<input id="m_e" autocomplete="off" placeholder="ví dụ: 210"></label>
+  <label class="f">Hệ số Poisson ν<input id="m_nu" autocomplete="off" placeholder="ví dụ: 0.30"></label>
+  <label class="f">Nhiệt độ làm việc / nóng chảy<input id="m_temp" autocomplete="off" placeholder="-40..250 °C"></label>
+  <label class="f">Kích thước / Dải mã (linh kiện)<input id="m_dims" autocomplete="off" placeholder="M3, M4, M5 hoặc 42×42×40"></label>
+  <label class="f">Phạm vi lưu<select id="m_scope"><option value="global">Mọi dự án</option><option value="project">Chỉ dự án này</option></select></label>
+ </div>
+ <label class="f">Ghi chú kỹ thuật / Ứng dụng<input id="m_notes" autocomplete="off" placeholder="Hàn tốt, chống ăn mòn, khuyến nghị bước ren…"></label>
+ <label class="f">Từ khóa tìm kiếm / alias (cách nhau bằng dấu phẩy)<input id="m_aliases" autocomplete="off" placeholder="s355, q345, ss400"></label>
+ <div class="row" style="justify-content:flex-start;gap:10px">
+  <img id="m_imgprev" alt="Xem trước hình" style="width:92px;height:58px;object-fit:contain;border:1px solid var(--line);border-radius:6px;background:#f8fafc" hidden>
+  <label class="btn small" style="cursor:pointer">🖼 Tải ảnh riêng (tuỳ chọn)<input type="file" id="m_imgfile" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden></label>
+  <button type="button" class="btn small" id="m_imgclear" hidden>Xoá ảnh riêng</button>
+ </div>
+ <div class="small det no" id="m_err"></div>
+ <div class="row"><button type="button" class="btn" id="m_cancel">Huỷ</button><button type="button" class="btn primary" id="m_save">Lưu</button></div>
+</div></dialog>
+
+<dialog id="matview"><div class="hbox">
+ <h2 id="mv_title">Thông số kỹ thuật</h2>
+ <div class="small mute" id="mv_meta"></div>
+ <div id="mv_modes" hidden><button type="button" class="btn small on" data-m="2d">Bản vẽ 2D</button><button type="button" class="btn small" data-m="3d">🧊 Xem 3D</button><select id="mv_variant" aria-label="Kích cỡ" hidden></select><span class="mute small" id="mv_3dinfo"></span></div>
+ <div class="mvpic"><img id="mv_img" alt="Hình minh họa kỹ thuật"><div id="mv_3d" hidden></div></div>
+ <pre id="mv_body" style="white-space:pre-wrap;max-height:42vh;overflow:auto;font-size:12.5px;background:var(--bg);padding:10px 12px;border:1px solid var(--line);border-radius:8px"></pre>
+ <div class="row"><button type="button" class="btn small" id="mv_copy">📋 Chép META["MATERIALS"]</button><button type="button" class="btn small" id="mv_cadlib" hidden>📋 Chép code cadlib</button><button type="button" class="btn small" id="mv_use">➕ Chèn vào chat</button><span class="sp"></span><button type="button" class="btn" id="mv_close">Đóng</button></div>
+</div></dialog>
 
 <dialog id="pdlg"><div class="hbox">
  <h2>Dự án (thư mục làm việc)</h2><div class="mute small" id="pcur"></div>
@@ -344,11 +408,16 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
    <label class="f" style="flex:1">Suy nghĩ các bước phụ / sửa lỗi (tiết kiệm token)<select id="s_fueffort"><option value="auto">Tự động hạ effort (Khuyên dùng · tiết kiệm 50–70%)</option></select></label>
    <label class="f" style="width:150px">Ngân sách Cơ khí (USD)<input id="s_mbudget" type="number" min="0.5" max="200" step="0.5" value="10"></label>
    <label class="f" style="width:150px" title="Chế độ Cơ khí: một lần gọi cố vấn được chạy lâu nhất bao lâu">Cố vấn: tối đa mỗi lần<select id="s_ahours"><option value="1">1 giờ</option><option value="2" selected>2 giờ</option><option value="3">3 giờ</option><option value="4">4 giờ</option></select></label>
+   <label class="f" style="width:170px" title="Trợ lý sửa thiết kế (Claude): một lượt sửa / thực hiện kế hoạch được chạy lâu nhất bao lâu. Chi phí vẫn theo ngân sách sửa; hết giờ thì việc đã làm được giữ, gõ tiếp tục để làm nốt">Trợ lý sửa: tối đa mỗi lượt<select id="s_agenthours"><option value="2">2 giờ</option><option value="4">4 giờ</option><option value="6" selected>6 giờ</option><option value="8">8 giờ</option><option value="12">12 giờ</option></select></label>
+   <label class="f" style="width:170px" title="Sau khi thực hiện xong một kế hoạch đã duyệt: một phiên Claude độc lập rà lại và tự đo, rồi tự lập và tự duyệt kế hoạch sửa tiếp. Dừng khi không còn lỗi, khi có việc chỉ bạn quyết định được, khi một phép kiểm bị bỏ, hoặc khi hết số vòng / tiền. Gõ `tự hoàn thiện` để chạy bất cứ lúc nào">Tự hoàn thiện: số vòng<select id="s_autorounds"><option value="0">Tắt</option><option value="1">1 vòng</option><option value="2" selected>2 vòng</option><option value="3">3 vòng</option><option value="5">5 vòng</option></select></label>
+   <label class="f" style="width:150px" title="Tổng chi phí Claude tối đa cho các vòng tự hoàn thiện sau một lần duyệt">Tự hoàn thiện: tối đa USD<input id="s_autousd" type="number" min="0.5" max="200" step="0.5" value="10"></label>
   </div>
   <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_mauto" type="checkbox" checked><span>Cơ khí: lập kế hoạch xong thì tự duyệt và cho Qwen dựng ngay (vẫn theo ngân sách ở trên; bấm Dừng để ngắt)</span></label>
   <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_magent" type="checkbox" checked><span>Cơ khí: khi dự án đã dựng, <b>Claude tự đánh giá yêu cầu</b>: hỏi thì trả lời, sửa nhỏ thì làm ngay, việc lớn thì lập kế hoạch kèm tiêu chí để bạn gõ <code>duyệt</code> (cố vấn phải là Claude Code CLI; tệp CAD được gửi tới Claude; gõ <code>hoàn tác</code> để trả lại). Tối đa mỗi tin nhắn <input id="s_ebudget" type="number" min="0.5" max="50" step="0.5" value="5" style="width:70px"> USD</span></label>
   <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_mautoeng" type="checkbox"><span>Tùy chọn: chạy bước nghiên cứu tiêu chuẩn/tính chất vật lý &amp; tính kiểm chứng Python (<code>calc.py</code>) trong Docker trước khi lập kế hoạch CAD (cũng tự bật khi gọi skill tính toán như <code>$structural-eurocode</code>)</span></label>
   <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_mweb" type="checkbox"><span>Cho phép tìm kiếm công khai trên internet khi bước tự nghiên cứu được bật (chỉ gửi từ khóa kỹ thuật chung, không gửi tệp dự án)</span></label>
+  <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_mautolib" type="checkbox" checked><span>Tự động đối chiếu &amp; đánh giá yêu cầu thiết kế với Thư viện vật liệu và chi tiết tiêu chuẩn (có thể chèn <code>@mat:id</code> vào prompt)</span></label>
+  <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_mlibweb" type="checkbox" checked><span>Tự tìm từ Internet &amp; tự lưu bổ sung vào thư viện khi gặp mác vật liệu / chi tiết tiêu chuẩn mới chưa có trong kho</span></label>
   <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_askext" type="checkbox" checked><span>Hỏi xác nhận trước khi gửi yêu cầu, tài liệu hoặc ảnh cho dịch vụ bên ngoài (bỏ chọn: gửi ngay, khung chat vẫn ghi đã gửi những gì)</span></label>
   <label class="f">Vai trò Thực thi (viết từng chi tiết &amp; tự sửa)<select id="s_worker"></select></label>
   <div class="row">
@@ -533,6 +602,7 @@ function render1(ev){if(ev.kind==="phase"){phase={what:ev.what,step:ev.step,tota
  else if(ev.kind==="recall"){put(el("div","chk "+(ev.ok?"ok":"bad"),"📒 Qwen đọc lại sổ làm việc: "+ev.query))}
  else if(ev.kind==="lessons"){if(ev.added){const c=el("div","chk ok","💡 Đã rút "+ev.added+" bài học mới từ cuộc này — chờ bạn duyệt ở tab Bài học");c.style.cursor="pointer";c.onclick=()=>showTab("lessons");put(c)}loadLessons()}
  else if(ev.kind==="skill"){put(el("div","chk "+(ev.ok?"ok":"bad"),(ev.explicit?"📖 Dùng skill bạn chỉ định: ":"📖 Qwen đọc skill: ")+ev.name))}
+ else if(ev.kind==="materials_used"){const m=ev.matched||[],as=ev.auto_saved||[];const pts=[];if(m.length)pts.push("🧱 Vật liệu & chi tiết tiêu chuẩn: "+m.map(x=>x.name||x.id).join(", "));if(as.length)pts.push("🌐 Tự tra web & lưu thêm: "+as.map(x=>x.name||x.id).join(", "));if(pts.length){const c=el("div","chk ok",pts.join(" · "));c.style.cursor="pointer";c.title="Mở tab Vật liệu";c.onclick=()=>{showTab("materials");loadMaterials()};put(c);if(as.length)loadMaterials()}}
  else if(ev.kind==="slow"){put(el("div","chk bad","⏱ Một bước CAD mất "+ev.seconds+" giây (chậm). Đã nhắc mô hình đơn giản hoá phép toán; nếu còn chậm hãy dừng và đổi cách làm."))}
  else if(ev.kind==="notice"){put(el("div","chk "+(ev.ok?"ok":"bad"),ev.text))}
  else if(ev.kind==="doc_use"){put(docUse(ev))}
@@ -1121,6 +1191,7 @@ async function submit1(){let text=$("text").value.trim();if(!text&&imgs.length&&
  if(text==="/fork"||text==="/chot"){$("text").value="";grow();return forkDesignVersion()}
  if(text==="/open"){$("text").value="";grow();return openViewer()}
  if(text.toLowerCase()==="/skills"){$("text").value="";grow();return showTab("skills")}
+ if(text.toLowerCase()==="/materials"||text.toLowerCase()==="/vatlieu"||text.toLowerCase()==="/parts"||text.toLowerCase()==="/linhkien"||text.toLowerCase()==="/library"){$("text").value="";grow();return showTab("materials")}
  if(text.toLowerCase()==="/happy"){$("text").value="";grow();return happy()}
  if(text.length>MAXT){toast(tooLong(text.length));forceDocs="";return}
  if(reading.length){toast("Đang đọc tệp, đợi một chút rồi gửi");forceDocs="";return}
@@ -1506,7 +1577,7 @@ $("openbtn").onclick=openViewer;
 function loadSettings(s){ASKEXT=s.ask_external!==false;if($("s_askext"))$("s_askext").checked=ASKEXT;$("s_lauto").checked=s.lessons_auto!==false;$("w_dir").value=s.workspace||"";setWs(s.workspace||"");const vw=s.viewer||{};$("v_kind").value=vw.kind||"auto";$("v_cmd").value=vw.command||"";VW=s.viewers_detected||VW;viewerSync();setViewerLabel(s.viewer_label||"CAD");cfgd=cfgd||{};cfgd.configured=s.configured;$("s_url").value=s.url;$("s_model").value=s.model;$("s_key").value="";$("keystate").textContent=s.has_key?"(đã lưu một khoá)":"(chưa có khoá)";
  if($("s_mode"))$("s_mode").value=(s.design_mode==="scene"?"scene":"mech");if($("s_pmodel"))$("s_pmodel").value=s.planner_model||"";if($("s_peffort"))$("s_peffort").value=s.planner_effort||"";
  if($("s_fueffort"))$("s_fueffort").value=s.followup_effort||"auto";if($("s_wmodel"))$("s_wmodel").value=s.worker_model||"";if($("s_weffort"))$("s_weffort").value=s.worker_effort||"";
- if($("s_mbudget"))$("s_mbudget").value=String(s.mech_budget_usd||10);if($("s_mauto"))$("s_mauto").checked=s.mech_auto_run!==false;if($("s_magent"))$("s_magent").checked=s.mech_agent_edit!==false;if($("s_ebudget"))$("s_ebudget").value=String(s.mech_edit_budget_usd||5);{let aeL=null,mwL=null;try{aeL=localStorage.getItem("cf_autoeng");mwL=localStorage.getItem("cf_mweb")}catch(e){}const aeOn=aeL!==null?aeL==="1":Boolean(s.mech_auto_eng);const mwOn=mwL!==null?mwL==="1":Boolean(s.mech_web_search);if($("s_mautoeng"))$("s_mautoeng").checked=aeOn;if($("s_mweb"))$("s_mweb").checked=mwOn;if($("autoeng"))$("autoeng").checked=aeOn}if($("s_ahours"))$("s_ahours").value=String(s.advisor_hours||2);
+ if($("s_mbudget"))$("s_mbudget").value=String(s.mech_budget_usd||10);if($("s_mauto"))$("s_mauto").checked=s.mech_auto_run!==false;if($("s_magent"))$("s_magent").checked=s.mech_agent_edit!==false;if($("s_ebudget"))$("s_ebudget").value=String(s.mech_edit_budget_usd||5);{let aeL=null,mwL=null;try{aeL=localStorage.getItem("cf_autoeng");mwL=localStorage.getItem("cf_mweb")}catch(e){}const aeOn=aeL!==null?aeL==="1":Boolean(s.mech_auto_eng);const mwOn=mwL!==null?mwL==="1":Boolean(s.mech_web_search);if($("s_mautoeng"))$("s_mautoeng").checked=aeOn;if($("s_mweb"))$("s_mweb").checked=mwOn;if($("autoeng"))$("autoeng").checked=aeOn}if($("s_mautolib"))$("s_mautolib").checked=s.mech_auto_library!==false;if($("s_mlibweb"))$("s_mlibweb").checked=s.mech_library_web!==false;if($("s_ahours"))$("s_ahours").value=String(s.advisor_hours||2);if($("s_agenthours"))$("s_agenthours").value=String(s.agent_hours||6);if($("s_autorounds"))$("s_autorounds").value=String(s.auto_rounds??2);if($("s_autousd"))$("s_autousd").value=String(s.auto_review_usd||10);
  const r=s.relay||{};$("r_host").value=r.host||"";$("r_dir").value=r.workdir||"";$("r_codex").value=r.codex||"codex";$("cfgpath").textContent="Lưu tại: "+s.config_path;advKeys={};$("advform").hidden=true;if(s.availability)AVAIL=s.availability;setAdvisors(s.advisors);pick(s.planner);if($("s_worker").querySelector('option[value="'+(s.worker||"qwen")+'"]'))$("s_worker").value=s.worker||"qwen";if($("planner").querySelector('option[value="'+s.planner+'"]'))$("planner").value=s.planner;if($("worker").querySelector('option[value="'+(s.worker||"qwen")+'"]'))$("worker").value=s.worker||"qwen";
  roleOver.p[s.planner]={model:s.planner_model||"",effort:s.planner_effort||""};roleOver.w[s.worker||"qwen"]={model:s.worker_model||"",effort:s.worker_effort||""};
  ensureWorkingRoles(true);syncRoleInputs({pe:s.planner_effort||"",fu:s.followup_effort||"auto",we:s.worker_effort||""});chip()}
@@ -1515,7 +1586,7 @@ function form(){const p=$("s_planner").value||"nothink",w=$("s_worker").value||"
  return{url:$("s_url").value.trim(),model:$("s_model").value.trim(),key:$("s_key").value,planner:p,worker:w,
   design_mode:$("s_mode")?$("s_mode").value:"mech",planner_model:$("s_pmodel")?$("s_pmodel").value.trim():"",planner_effort:$("s_peffort")?$("s_peffort").value:"",
   followup_effort:$("s_fueffort")?$("s_fueffort").value:"auto",worker_model:$("s_wmodel")?$("s_wmodel").value.trim():"",worker_effort:$("s_weffort")?$("s_weffort").value:"",
-  mech_budget_usd:$("s_mbudget")?Number($("s_mbudget").value||10):10,mech_auto_run:$("s_mauto")?$("s_mauto").checked:true,mech_agent_edit:$("s_magent")?$("s_magent").checked:true,mech_edit_budget_usd:$("s_ebudget")?Number($("s_ebudget").value||5):5,mech_auto_eng:$("s_mautoeng")?$("s_mautoeng").checked:false,mech_web_search:$("s_mweb")?$("s_mweb").checked:false,ask_external:$("s_askext")?$("s_askext").checked:true,advisor_hours:$("s_ahours")?Number($("s_ahours").value):2,
+  mech_budget_usd:$("s_mbudget")?Number($("s_mbudget").value||10):10,mech_auto_run:$("s_mauto")?$("s_mauto").checked:true,mech_agent_edit:$("s_magent")?$("s_magent").checked:true,mech_edit_budget_usd:$("s_ebudget")?Number($("s_ebudget").value||5):5,mech_auto_eng:$("s_mautoeng")?$("s_mautoeng").checked:false,mech_web_search:$("s_mweb")?$("s_mweb").checked:false,mech_auto_library:$("s_mautolib")?$("s_mautolib").checked:true,mech_library_web:$("s_mlibweb")?$("s_mlibweb").checked:true,ask_external:$("s_askext")?$("s_askext").checked:true,advisor_hours:$("s_ahours")?Number($("s_ahours").value):2,agent_hours:$("s_agenthours")?Number($("s_agenthours").value):6,auto_rounds:$("s_autorounds")?Number($("s_autorounds").value):2,auto_review_usd:$("s_autousd")?Number($("s_autousd").value||10):10,
   relay:{host:$("r_host").value.trim(),workdir:$("r_dir").value.trim(),codex:$("r_codex").value.trim()||"codex"},lessons_auto:$("s_lauto").checked,advisors:custom.map(strip),advisor_keys:advKeys,viewer:{kind:$("v_kind").value,command:$("v_cmd").value.trim()}}}
 function chip(){const roleText=(role,selId)=>{const id=$(selId).value,sp=roleSpec(id),ov=roleOver[role][id]||{},m=ov.model||sp.defModel,e=ov.effort||sp.defEffort,st=providerStatus(id,m);
   if(id==="off")return{txt:"Tắt",tip:"Không cố vấn",ok:true};
@@ -1569,13 +1640,231 @@ async function openFiles(rel){fdir=rel||"";const {ok,d}=await api("/api/files"+(
   L.appendChild(r)}
  if(!$("fdlg").open)$("fdlg").showModal()}
 let sfdir="";
-function showTab(t){const _ly=document.querySelector(".layout");if(_ly)_ly.classList.remove("noside");$("pane_skills").hidden=t!=="skills";$("pane_files").hidden=t!=="files";$("pane_part").hidden=t!=="part";$("pane_lessons").hidden=t!=="lessons";for(const k of ["part","files","lessons","skills"])$("tab"+k).classList.toggle("on",k===t);if(t==="files")sfOpen(sfdir);if(t==="lessons")loadLessons();if(t==="skills")loadSkills()}
-$("tabpart").onclick=()=>showTab("part");$("tabfiles").onclick=()=>showTab("files");$("tablessons").onclick=()=>showTab("lessons");
-/* ---- $ picker: typing $ at the end of the message lists the approved skills ---- */
+function showTab(t){const _ly=document.querySelector(".layout");if(_ly)_ly.classList.remove("noside");$("pane_skills").hidden=t!=="skills";$("pane_files").hidden=t!=="files";$("pane_part").hidden=t!=="part";$("pane_lessons").hidden=t!=="lessons";if($("pane_materials"))$("pane_materials").hidden=t!=="materials";for(const k of ["part","files","lessons","skills","materials"])if($("tab"+k))$("tab"+k).classList.toggle("on",k===t);if(t==="files")sfOpen(sfdir);if(t==="lessons")loadLessons();if(t==="skills")loadSkills();if(t==="materials")loadMaterials()}
+$("tabpart").onclick=()=>showTab("part");$("tabfiles").onclick=()=>showTab("files");$("tablessons").onclick=()=>showTab("lessons");if($("tabmaterials"))$("tabmaterials").onclick=()=>showTab("materials");
+/* ---- $/ #/ @mat:/ @part: picker ---- */
 let skPick=null;
-function skillPicker(){const t=$("text"),m=/(?:^|\s)([$#])([a-z0-9-]*)$/.exec(t.value);if(skPick){skPick.remove();skPick=null}if(!m)return;const hash=m[1]==="#",q=m[2];const xs=(hash?LES.filter(x=>x.status==="approved"&&x.slug.startsWith(q)).map(x=>({name:x.slug,description:x.title})):SK.filter(x=>x.status==="approved"&&x.name.startsWith(q))).slice(0,6);if(!xs.length)return;
+function skillPicker(){const t=$("text");const mLib=/(?:^|\s)@(mat|part|lk):([a-z0-9._-]*)$/i.exec(t.value);const m=/(?:^|\s)([$#])([a-z0-9-]*)$/.exec(t.value);if(skPick){skPick.remove();skPick=null}
+ if(mLib){const pref=mLib[1].toLowerCase(),q=mLib[2].toLowerCase();const wantKind=pref==="part"?"standard_part":(pref==="mat"?"material":"");
+  const xs=(MAT||[]).filter(x=>(!wantKind||x.kind===wantKind)&&(!q||[x.id,x.name,x.grade,x.standard,x.category].some(s=>String(s||"").toLowerCase().includes(q)))).slice(0,7);if(!xs.length)return;
+  skPick=el("div","skpick");for(const x of xs){const tag=x.kind==="standard_part"?"@part:"+x.id:"@mat:"+x.id;const b=el("button",0,tag+" — "+(x.name||"").slice(0,52));b.type="button";b.onmousedown=e=>{e.preventDefault();t.value=t.value.replace(/@(?:mat|part|lk):[a-z0-9._-]*$/i,tag+" ");skPick.remove();skPick=null;t.focus()};skPick.appendChild(b)}t.parentNode.appendChild(skPick);return}
+ if(!m)return;const hash=m[1]==="#",q=m[2];const xs=(hash?LES.filter(x=>x.status==="approved"&&x.slug.startsWith(q)).map(x=>({name:x.slug,description:x.title})):SK.filter(x=>x.status==="approved"&&x.name.startsWith(q))).slice(0,6);if(!xs.length)return;
  skPick=el("div","skpick");for(const x of xs){const b=el("button",0,m[1]+x.name+" — "+x.description.slice(0,60));b.type="button";b.onmousedown=e=>{e.preventDefault();t.value=t.value.replace(/[$#][a-z0-9-]*$/,m[1]+x.name+" ");skPick.remove();skPick=null;t.focus()};skPick.appendChild(b)}t.parentNode.appendChild(skPick)}
 $("text").addEventListener("input",skillPicker);
+/* ---- standard materials, components & standard parts library ---- */
+let MAT=[],matFilterKind="all",matFilterCat="",matEditId=null,matViewing=null,matImgVer=1,matEditImg="";
+async function loadMaterials(){const {ok,d}=await api("/api/materials");if(!ok)return;MAT=d.items||[];matImgVer++;syncMatCats();drawMaterials(d)}
+function matOriginBadge(o){return o==="web_auto"?"🌐 Từ Web":(o==="user"?"✏ Tự nhập":"✓ Tiêu chuẩn")}
+function matImgSrc(x){return (x&&x.image_data)?x.image_data:("/api/materials/preview.svg?id="+encodeURIComponent(x.id)+"&v="+matImgVer)}
+function syncMatCats(){
+ const sel=$("matcat");if(!sel)return;
+ const cur=matFilterCat;
+ const subset=MAT.filter(x=>matFilterKind==="material"?x.kind==="material":(matFilterKind==="part"?x.kind==="standard_part":(matFilterKind==="web"?x.origin==="web_auto":true)));
+ const cats=[...new Set(subset.map(x=>x.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"vi"));
+ sel.replaceChildren();const opt0=document.createElement("option");opt0.value="";opt0.textContent="Tất cả nhóm ("+subset.length+")";sel.appendChild(opt0);
+ for(const c of cats){const o=document.createElement("option");o.value=c;o.textContent=c;sel.appendChild(o)}
+ sel.value=cats.includes(cur)?cur:"";matFilterCat=sel.value;
+}
+function matSpecLine(x){
+ if(x.kind==="standard_part"){const p=[];if(x.standard)p.push(x.standard);if(x.sizes&&x.sizes.length)p.push("Cỡ: "+x.sizes.slice(0,4).join(", ")+(x.sizes.length>4?"…":""));if(x.cadlib_helper)p.push(x.cadlib_helper);return p.join(" · ")}
+ const p=[];if(x.grade)p.push("Mác "+x.grade);if(x.density_g_cm3!=null)p.push("ρ="+x.density_g_cm3+" g/cm³");if(x.yield_MPa!=null)p.push("σy="+x.yield_MPa+" MPa");if(x.uts_MPa!=null)p.push("σu="+x.uts_MPa+" MPa");if(x.E_GPa!=null)p.push("E="+x.E_GPa+" GPa");if(x.max_temp_C!=null)p.push("Tmax="+x.max_temp_C+"°C");return p.join(" · ");
+}
+function drawMaterials(meta){
+ const L=$("matlist");if(!L)return;L.replaceChildren();
+ const drafts=MAT.filter(x=>x.status==="draft").length;
+ const tab=$("tabmaterials");if(tab){tab.textContent="Thư viện";if(drafts)tab.appendChild(el("span","bd",String(drafts)))}
+ const nMat=MAT.filter(x=>x.kind==="material").length,nPart=MAT.filter(x=>x.kind!=="material").length,nWeb=MAT.filter(x=>x.origin==="web_auto").length;
+ if($("matnote"))$("matnote").textContent=MAT.length+" mục ("+nMat+" vật liệu · "+nPart+" linh kiện & chi tiết tiêu chuẩn"+(nWeb?" · "+nWeb+" từ Web":"")+"). Bấm hình để xem bản vẽ thông số · gõ @part: hoặc @mat: để ghim vào chat.";
+ const fq=($("matfilter")&&$("matfilter").value||"").trim().toLowerCase();
+ const shown=MAT.filter(x=>{
+  if(matFilterKind==="material"&&x.kind!=="material")return false;
+  if(matFilterKind==="part"&&x.kind!=="standard_part")return false;
+  if(matFilterKind==="web"&&x.origin!=="web_auto")return false;
+  if(matFilterCat&&x.category!==matFilterCat)return false;
+  if(!fq)return true;
+  const hay=[x.id,x.name,x.grade,x.standard,x.category,x.notes,...(x.equivalents||[]),...(x.sizes||[])].join(" ").toLowerCase();
+  return fq.split(/[\s,;]+/).filter(Boolean).every(tok=>hay.includes(tok));
+ });
+ if(!shown.length){L.appendChild(el("div","mute small","Không có mục nào khớp bộ lọc. Bấm “🌐 Tìm từ Internet” để tra và lưu thêm."));return}
+ const groups=[["standard_part","🔩 Linh kiện & Chi tiết tiêu chuẩn"],["material","🧱 Vật liệu tiêu chuẩn"]];
+ for(const [gk,gtitle] of groups){
+  const xs=shown.filter(x=>x.kind===gk);if(!xs.length)continue;
+  L.appendChild(el("div","lh",gtitle+" · "+xs.length));
+  const cats=gk==="standard_part"?[...new Set(xs.map(x=>x.category||"Khác"))]:[""];
+  for(const cat of cats){
+   const subList=cat?xs.filter(x=>(x.category||"Khác")===cat):xs;
+   if(cat&&cats.length>1)L.appendChild(el("div","mute small",cat+" ("+subList.length+")")).style.cssText="padding:6px 14px 2px;font-weight:600";
+   for(const x of subList){
+    const c=el("div","les");
+    const row=el("div","matcard");
+    const im=document.createElement("img");im.className="matthumb";im.loading="lazy";im.alt=x.name;im.src=matImgSrc(x);im.title="Bấm để phóng to hình & thông số";im.onclick=()=>viewMaterial(x);
+    row.appendChild(im);
+    const info=el("div","matinfo");
+    const h=el("b",0,"");
+    if(x.color_hex&&/^#[0-9a-f]{6}$/i.test(x.color_hex)){const sw=document.createElement("span");sw.style.cssText="display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:-1px;border:1px solid var(--line);background:"+x.color_hex;h.appendChild(sw)}
+    h.appendChild(document.createTextNode(x.name));
+    h.appendChild(el("span","tag",matOriginBadge(x.origin)));
+    if(x.status==="draft")h.appendChild(el("span","tag","cần kiểm"));
+    if(x.scope==="project")h.appendChild(el("span","tag","dự án này"));
+    info.appendChild(h);
+    const sl=matSpecLine(x);if(sl)info.appendChild(el("div","small",sl));
+    if(x.notes)info.appendChild(el("div","why",x.notes));
+    const sub=[];if(x.category)sub.push(x.category);if(x.standard&&x.kind==="material")sub.push(x.standard);if(x.uses)sub.push("đã dùng "+x.uses+" lần");
+    if(sub.length)info.appendChild(el("div","why",sub.join(" · ")));
+    const a=el("div","acts"),mk=(t,fn,cls)=>{const b=el("button","btn small"+(cls?" "+cls:""),t);b.type="button";b.onclick=fn;a.appendChild(b)};
+    mk("Xem hình",()=>viewMaterial(x),"primary");
+    mk(x.kind==="standard_part"?"Chèn @part":"Chèn @mat",()=>insertMatTag(x),"");
+    mk("Sửa",()=>openMatDlg(x),"");
+    if(x.status==="draft")mk("Duyệt chuẩn",()=>matOp({op:"status",id:x.id,status:"verified"}),"");
+    if(x.origin!=="builtin")mk("Xoá",()=>{if(confirm("Xoá mục '"+x.name+"' khỏi thư viện?"))matOp({op:"delete",id:x.id})},"");
+    info.appendChild(a);row.appendChild(info);c.appendChild(row);L.appendChild(c);
+   }
+  }
+ }
+}
+function insertMatTag(itemOrId){const isObj=typeof itemOrId==="object"&&itemOrId!==null;const id=isObj?itemOrId.id:itemOrId;const tag=(isObj&&itemOrId.kind==="standard_part"?"@part:":"@mat:")+id;const t=$("text");const v=t.value;if(!v.includes(tag)){t.value=(v&&!/\s$/.test(v)?v+" ":v)+tag+" ";grow()}t.focus();toast("Đã chèn "+tag+" vào khung nhập")}
+async function matOp(payload){const r=await api("/api/materials",payload);if(!r.ok){toast("✗ "+((r.d&&r.d.error)||r.status));return false}await loadMaterials();return r.d}
+function viewMaterial(x){
+ matViewing=x;$("mv_title").textContent=x.name;
+ $("mv_meta").textContent=[x.kind==="standard_part"?"Linh kiện / Chi tiết tiêu chuẩn":"Vật liệu tiêu chuẩn",matOriginBadge(x.origin),x.scope==="project"?"Chỉ dự án này":"Mọi dự án",x.standard||""].filter(Boolean).join(" · ");
+ if($("mv_img")){$("mv_img").src=matImgSrc(x);$("mv_img").alt=x.name}
+ if($("mv_copy"))$("mv_copy").hidden=(x.kind==="standard_part");
+ if($("mv_cadlib"))$("mv_cadlib").hidden=!(x.kind==="standard_part"&&x.cadlib_helper);
+ matVariant="";setMatMode("2d");if($("mv_modes"))$("mv_modes").hidden=!(x.kind==="standard_part"&&x.cadlib_helper);
+ if($("mv_use"))$("mv_use").textContent=x.kind==="standard_part"?"➕ Chèn @part vào chat":"➕ Chèn @mat vào chat";
+ const lines=[];
+ if(x.grade)lines.push("Mác / Ký hiệu: "+x.grade);
+ if(x.equivalents&&x.equivalents.length)lines.push("Tương đương: "+x.equivalents.join(", "));
+ if(x.category)lines.push("Nhóm: "+x.category);
+ if(x.standard)lines.push("Tiêu chuẩn: "+x.standard);
+ if(x.kind==="material"){
+  lines.push("Mật độ (ρ): "+(x.density_g_cm3!=null?x.density_g_cm3+" g/cm³":"—"));
+  lines.push("Mô-đun đàn hồi (E): "+(x.E_GPa!=null?x.E_GPa+" GPa":"—"));
+  lines.push("Giới hạn chảy (σ_y): "+(x.yield_MPa!=null?x.yield_MPa+" MPa":"—"));
+  lines.push("Độ bền kéo (σ_u): "+(x.uts_MPa!=null?x.uts_MPa+" MPa":"—"));
+  lines.push("Hệ số Poisson (ν): "+(x.poisson!=null?x.poisson:"—"));
+  if(x.cte_um_mK!=null)lines.push("Hệ số giãn nở nhiệt: "+x.cte_um_mK+" µm/(m·K)");
+  if(x.hardness)lines.push("Độ cứng: "+x.hardness);
+  if(x.max_temp_C!=null)lines.push("Nhiệt độ làm việc tối đa: "+x.max_temp_C+" °C");
+  if(x.min_bend_radius_t!=null)lines.push("Bán kính uốn tối thiểu: "+x.min_bend_radius_t+" × t (K="+(x.k_factor||"—")+")");
+ }else{
+  if(x.sizes&&x.sizes.length)lines.push("Kích thước / Dải mã: "+x.sizes.join(", "));
+  if(x.cadlib_helper)lines.push("cadlib helper: "+x.cadlib_helper);
+  if(x.key_dims&&Object.keys(x.key_dims).length)lines.push("Thông số hình học: "+JSON.stringify(x.key_dims,null,2));
+ }
+ if(x.notes)lines.push("\nGhi chú kỹ thuật:\n"+x.notes);
+ if(x.source&&(x.source.title||x.source.url))lines.push("\nNguồn tham khảo: "+[x.source.title,x.source.url,x.source.retrieved_on].filter(Boolean).join(" · "));
+ $("mv_body").textContent=lines.join("\n");$("matview").showModal();
+}
+function syncMatImgPrev(){const pv=$("m_imgprev"),cl=$("m_imgclear");if(pv){pv.src=matEditImg||"";pv.hidden=!matEditImg}if(cl)cl.hidden=!matEditImg}
+function openMatDlg(x){
+ matEditId=x?x.id:null;matEditImg=(x&&x.image_data)||"";
+ $("m_title").textContent=x?"Sửa mục thư viện":"Thêm vật liệu / linh kiện tiêu chuẩn";
+ $("m_name").value=x?x.name:"";$("m_kind").value=x?(x.kind==="standard_part"?"standard_part":"material"):(matFilterKind==="part"?"standard_part":"material");
+ $("m_cat").value=x?(x.category||""):"";$("m_std").value=x?(x.standard||""):"";
+ if($("m_ptype"))$("m_ptype").value=x?(x.preview_type||""):"";
+ if($("m_helper"))$("m_helper").value=x?(x.cadlib_helper||""):"";
+ $("m_rho").value=(x&&x.density_g_cm3!=null)?String(x.density_g_cm3):"";
+ $("m_sy").value=(x&&x.yield_MPa!=null)?String(x.yield_MPa):"";
+ $("m_su").value=(x&&x.uts_MPa!=null)?String(x.uts_MPa):"";
+ $("m_e").value=(x&&x.E_GPa!=null)?String(x.E_GPa):"";
+ $("m_nu").value=(x&&x.poisson!=null)?String(x.poisson):"";
+ $("m_temp").value=(x&&x.max_temp_C!=null)?String(x.max_temp_C):"";
+ $("m_dims").value=x?(x.kind==="standard_part"?(x.sizes||[]).join(", "):(x.grade||"")):"";
+ $("m_scope").value=(x&&x.scope==="project"&&WS)?"project":"global";
+ $("m_scope").querySelector("option[value=project]").disabled=!WS;
+ $("m_notes").value=x?(x.notes||""):"";
+ $("m_aliases").value=x?(x.equivalents||[]).join(", "):"";
+ if($("m_imgfile"))$("m_imgfile").value="";syncMatImgPrev();
+ $("m_err").textContent="";$("matdlg").showModal();
+}
+if($("m_imgfile"))$("m_imgfile").onchange=()=>{
+ const f=$("m_imgfile").files&&$("m_imgfile").files[0];if(!f)return;
+ if(f.size>180000){$("m_err").textContent="Ảnh quá lớn (tối đa 180 KB)";$("m_imgfile").value="";return}
+ const rd=new FileReader();rd.onload=()=>{matEditImg=String(rd.result||"");$("m_err").textContent="";syncMatImgPrev()};rd.readAsDataURL(f);
+};
+if($("m_imgclear"))$("m_imgclear").onclick=()=>{matEditImg="";if($("m_imgfile"))$("m_imgfile").value="";syncMatImgPrev()};
+if($("matreload"))$("matreload").onclick=()=>loadMaterials();
+if($("matadd"))$("matadd").onclick=()=>openMatDlg(null);
+if($("matfilter"))$("matfilter").oninput=()=>drawMaterials();
+if($("matcat"))$("matcat").onchange=()=>{matFilterCat=$("matcat").value||"";drawMaterials()};
+if($("matchips"))$("matchips").onclick=e=>{const b=e.target.closest(".matchip");if(!b)return;matFilterKind=b.dataset.k||"all";$("matchips").querySelectorAll(".matchip").forEach(x=>x.classList.toggle("on",x===b));syncMatCats();drawMaterials()};
+if($("matweb"))$("matweb").onclick=()=>{$("mw_q").value="";$("mw_err").textContent="";$("mw_scope").value="global";$("mw_scope").querySelector("option[value=project]").disabled=!WS;$("matwebdlg").showModal();setTimeout(()=>$("mw_q").focus(),30)};
+if($("mw_cancel"))$("mw_cancel").onclick=()=>$("matwebdlg").close();
+if($("mw_go"))$("mw_go").onclick=async()=>{
+ const q=$("mw_q").value.trim();if(!q){$("mw_err").textContent="Nhập tên mác vật liệu hoặc chi tiết tiêu chuẩn";return}
+ $("mw_go").disabled=true;$("mw_err").textContent="🌐 Đang tìm từ Internet & trích xuất thông số…";
+ const r=await api("/api/materials",{op:"web_search",query:q,kind:$("mw_kind").value,scope:$("mw_scope").value},{timeout:25000});
+ $("mw_go").disabled=false;
+ if(!r.ok||!r.d.ok){$("mw_err").textContent="✗ "+((r.d&&(r.d.error||r.d.reason))||("lỗi "+r.status));return}
+ $("matwebdlg").close();await loadMaterials();
+ toast((r.d.created?"🌐 Đã tra web & tự lưu: ":"🌐 Đã cập nhật từ web: ")+(r.d.item&&r.d.item.name||q));
+ if(r.d.item)viewMaterial(r.d.item);
+};
+if($("m_cancel"))$("m_cancel").onclick=()=>$("matdlg").close();
+if($("m_save"))$("m_save").onclick=async()=>{
+ const name=$("m_name").value.trim();if(!name){$("m_err").textContent="Nhập tên / ký hiệu";return}
+ const num=v=>{const s=String(v||"").trim();if(!s)return null;const n=Number(s.replace(",","."));return Number.isFinite(n)?n:null};
+ const kind=$("m_kind").value==="standard_part"?"standard_part":"material";
+ const eq=$("m_aliases").value.split(",").map(s=>s.trim()).filter(Boolean);
+ const dims=$("m_dims").value.trim();
+ const item={
+  id:matEditId||undefined,kind,name,grade:kind==="material"?(dims||name):($("m_std").value.trim()||name),
+  category:$("m_cat").value.trim()||(kind==="material"?"Vật liệu tự thêm":"Linh kiện tiêu chuẩn"),
+  standard:$("m_std").value.trim(),equivalents:eq,notes:$("m_notes").value.trim(),
+  preview_type:$("m_ptype")?$("m_ptype").value:"",image_data:matEditImg,
+  origin:"user",status:"verified",
+ };
+ if(kind==="material"){
+  Object.assign(item,{density_g_cm3:num($("m_rho").value),yield_MPa:num($("m_sy").value),uts_MPa:num($("m_su").value),E_GPa:num($("m_e").value),poisson:num($("m_nu").value),max_temp_C:num($("m_temp").value)});
+ }else{
+  item.sizes=dims?dims.split(",").map(s=>s.trim()).filter(Boolean):[];
+  item.cadlib_helper=$("m_helper")?$("m_helper").value.trim():"";
+ }
+ $("m_save").disabled=true;
+ const ok=await matOp({op:matEditId?"edit":"add",scope:$("m_scope").value,item});
+ $("m_save").disabled=false;
+ if(ok){$("matdlg").close();toast("✓ Đã lưu vào thư viện")}else{$("m_err").textContent="Không lưu được"}
+};
+if($("mv_close"))$("mv_close").onclick=()=>$("matview").close();
+let matView3d=null,matMode3dSeq=0,matVariant="";
+function disposeMat3d(){matMode3dSeq++;if(matView3d){try{matView3d.dispose()}catch(e){}matView3d=null}const h=$("mv_3d");if(h)h.replaceChildren()}
+function setMatMode(m){const img=$("mv_img"),h=$("mv_3d"),inf=$("mv_3dinfo");if(!img||!h)return;
+ for(const b of $("mv_modes").querySelectorAll("button"))b.classList.toggle("on",b.dataset.m===m);
+ disposeMat3d();if(inf)inf.textContent="";
+ if(m!=="3d"){h.hidden=true;img.hidden=false;if($("mv_variant"))$("mv_variant").hidden=true;return}
+ img.hidden=true;h.hidden=false;showMat3d(matViewing)}
+async function showMat3d(x){const seq=matMode3dSeq,h=$("mv_3d"),inf=$("mv_3dinfo");if(!x)return;
+ const live=()=>seq===matMode3dSeq&&$("matview").open;
+ inf.textContent="Đang dựng mô hình 3D…";
+ try{const r=await api("/api/materials/mesh?id="+encodeURIComponent(x.id)+(matVariant?"&v="+encodeURIComponent(matVariant):""),undefined,{timeout:0,retries:0});if(!live())return;if(!r.ok)throw new Error((r.d&&r.d.error)||("HTTP "+r.status));
+  const sel=$("mv_variant"),vs=r.d.variants||[];
+  if(sel){sel.replaceChildren(...vs.map(v=>{const o=document.createElement("option");o.value=v;o.textContent=v;return o}));sel.value=r.d.variant||"";sel.hidden=vs.length<2}
+  const m=await loadViewer3d();if(!live())return;
+  const v=await m.showStep(h,r.d,{});if(!live()){v.dispose();return}matView3d=v;
+  const z=(v.size||r.d.size||[]).map(t=>Math.round(t*10)/10);
+  inf.textContent=z.join(" × ")+" mm · "+(r.d.note||"")+(r.d.detailed?"":" (không phải mẫu CAD của hãng)")+" · kéo để xoay, cuộn để phóng"}
+ catch(e){if(!live())return;h.hidden=true;$("mv_img").hidden=false;for(const b of $("mv_modes").querySelectorAll("button"))b.classList.toggle("on",b.dataset.m==="2d");inf.textContent="Không xem được 3D: "+(e.message||e)}}
+if($("mv_modes"))for(const b of $("mv_modes").querySelectorAll("button"))b.onclick=()=>setMatMode(b.dataset.m);
+if($("mv_variant"))$("mv_variant").onchange=e=>{matVariant=e.target.value;setMatMode("3d")};
+if($("matview"))$("matview").addEventListener("close",disposeMat3d);
+if($("mv_use"))$("mv_use").onclick=()=>{if(matViewing){insertMatTag(matViewing);$("matview").close()}};
+if($("mv_cadlib"))$("mv_cadlib").onclick=async()=>{
+ if(!matViewing||!matViewing.cadlib_helper)return;
+ try{await navigator.clipboard.writeText(matViewing.cadlib_helper);toast("✓ Đã chép: "+matViewing.cadlib_helper)}catch(e){toast(matViewing.cadlib_helper)}
+};
+if($("mv_copy"))$("mv_copy").onclick=async()=>{
+ if(!matViewing)return;
+ const m=matViewing,entry={};
+ if(m.density_g_cm3!=null)entry.density_g_cm3=m.density_g_cm3;
+ if(m.yield_MPa!=null)entry.yield_MPa=m.yield_MPa;
+ if(m.uts_MPa!=null)entry.uts_MPa=m.uts_MPa;
+ if(m.E_GPa!=null)entry.E_GPa=m.E_GPa;
+ if(m.standard)entry.standard=m.standard;
+ if(m.sizes&&m.sizes.length)entry.sizes=m.sizes;
+ const txt='META["MATERIALS"] = '+JSON.stringify({[m.grade||m.name]:entry},null,2);
+ try{await navigator.clipboard.writeText(txt);toast("✓ Đã chép META[\"MATERIALS\"]")}catch(e){toast(txt)}
+};
 /* ---- skills: SKILL.md folders from GitHub, local folders, or project multi-stage .zip packs ---- */
 let SK=[],PM=[],skMode="url";
 const fmtSk=(xs,n=4)=>xs.length>n?(xs.length+" skill: "+xs.slice(0,n).join(", ")+" (+"+(xs.length-n)+" khác)"):xs.join(", ");
@@ -1946,7 +2235,7 @@ $("sf").onsubmit=async e=>{e.preventDefault();
 $("quitbtn").onclick=async()=>{if(confirm("Tắt ứng dụng CadFabric?")){await api("/api/quit",{});document.body.textContent="Đã tắt CadFabric. Bạn có thể đóng tab này."}};
 let pollTimer=null;
 function ensurePollLoop(){if(!pollTimer)pollTimer=setInterval(poll,800)}
-cfgInit=(async()=>{let vrel="";loadViewer3d().catch(()=>{});try{const {d}=await api("/api/config");APP_VER=String(d.version||"");ext=d.external||[];local=d.local;cfgd=d.settings;RECENT=d.recent||[];loadLessons();api("/api/skills").then(r=>{if(r.ok){SK=r.d.skills||[];drawSkills()}});$("ver").textContent="v"+d.version;$("quitbtn").hidden=!local||!!d.picker;window.PICKER=!!d.picker;setWs(d.settings.workspace||"");
+cfgInit=(async()=>{let vrel="";loadViewer3d().catch(()=>{});try{const {d}=await api("/api/config");APP_VER=String(d.version||"");ext=d.external||[];local=d.local;cfgd=d.settings;RECENT=d.recent||[];loadLessons();loadMaterials();api("/api/skills").then(r=>{if(r.ok){SK=r.d.skills||[];drawSkills()}});$("ver").textContent="v"+d.version;$("quitbtn").hidden=!local||!!d.picker;window.PICKER=!!d.picker;setWs(d.settings.workspace||"");
  DET=d.cli_detected||{};PRESETS=d.cli_presets||{};AVAIL=d.availability||{};try{loadSettings(d.settings)}catch(e){console.warn("loadSettings:",e)}if($("planner").querySelector('option[value="'+d.default+'"]'))$("planner").value=d.default;if($("worker").querySelector('option[value="'+(d.default_worker||"qwen")+'"]'))$("worker").value=d.default_worker||"qwen";ensureWorkingRoles(true);chip();if(local){discoverForId("qwen",false);if(d.default&&d.default!=="qwen")discoverForId(d.default,false);const defAdv=(d.advisors||[]).find(a=>a.id===d.default);const defIsAgy=d.default==="agy"||!!(defAdv&&defAdv.preset==="agy");if(!defIsAgy)discoverForId("agy",false)}
  if(!local){$("localnote").textContent="Đang truy cập từ xa: không sửa được cài đặt (chỉ sửa được trên máy chạy ứng dụng).";document.querySelectorAll("#dlg input,#dlg select,#tbtn,#sbtn").forEach(x=>x.disabled=true)}
  vrel=new URLSearchParams(location.search).get("view")||"";

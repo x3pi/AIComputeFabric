@@ -6,6 +6,7 @@ CONTINUE = ("tiếp tục", "tiếp", "tiếp tục dựng", "dựng tiếp", "l
 REPLAN = ("lập lại kế hoạch", "lập kế hoạch lại", "replan")
 UNDO = ("hoàn tác", "hoàn tác lần sửa", "hoàn tác sửa", "undo")
 CANCEL = ("huỷ kế hoạch", "hủy kế hoạch", "bỏ kế hoạch", "cancel plan")
+REVIEW = ("tự hoàn thiện", "rà soát", "tự rà soát", "rà soát và hoàn thiện", "review")
 _VIDEO_RE = re.compile(r"(?:bạn )?(?:hãy |giúp (?:tôi|mình) )?(?:xuất|tạo|render) (?:lại )?(?:video|animation)"
                        r"(?: (?:mới|blender|luôn|đi|nhé|nha|lại|giúp (?:tôi|mình)|cho (?:tôi|mình|bản mới)|của bản mới|bản mới))*")
 _POLITE = r"(?:\s+(?:nhé|nha|nhe|nhá|đi|ạ|giúp tôi|giúp mình|cho tôi))+$"
@@ -23,14 +24,41 @@ _REVISION_RE = re.compile(
 )
 
 
+_VIDEO_HEAD_RE = re.compile(r"(?:bạn )?(?:hãy |giúp (?:tôi|mình) )?(?:xuất|tạo|render|dựng) (?:lại )?(?:video|animation)\b\s*[:,\-–]?\s*(.+)$", re.S | re.I)
+
+
+def video_words(text):
+    """The look asked for in "xuất video <words>" ("xuất video: vỏ trong suốt, mặt cắt dọc"), "" for a plain "xuất video",
+    None when the message is not a video request."""
+    s = " ".join(unicodedata.normalize("NFC", str(text or "")).lower().split()).rstrip(" .!…,;")
+    if _VIDEO_RE.fullmatch(s):
+        return ""
+    m = _VIDEO_HEAD_RE.match(" ".join(unicodedata.normalize("NFC", str(text or "")).split()))
+    if not m or not re.match(r"(?:bạn |hãy |giúp )*(?:xuất|tạo|render|dựng) (?:lại )?(?:video|animation)\b", s):
+        return None
+    words = re.sub(_POLITE, "", m.group(1).strip().rstrip(" .!…,;"), flags=re.I).strip()
+    return words
+
+
+def same_request(text, request_path):
+    """True when `text` is the request saved at `request_path` again (spaces, case and end punctuation aside)."""
+    try:
+        with open(request_path, encoding="utf-8") as f:
+            saved = f.read()
+    except (OSError, UnicodeDecodeError):
+        return False
+    norm = lambda t: " ".join(unicodedata.normalize("NFC", str(t or "")).lower().split()).rstrip(" .!…,;")
+    return bool(norm(saved)) and norm(saved) == norm(text)
+
+
 def command(text):
-    """-> "run", "continue", "replan", "undo", "cancel", "video" or "". Only a message that IS the command counts: "tiếp tục nhưng đổi cửa" is not one."""
+    """-> "run", "continue", "replan", "undo", "cancel", "review", "video" or "". Only a message that IS the command counts: "tiếp tục nhưng đổi cửa" is not one."""
     s = " ".join(unicodedata.normalize("NFC", str(text or "")).lower().split())
     s = re.sub(_POLITE, "", re.sub(r"[\s.!…,;]+$", "", s))
     s = re.sub(r"[\s.!…,;]+$", "", s)
-    if _VIDEO_RE.fullmatch(" ".join(unicodedata.normalize("NFC", str(text or "")).lower().split()).rstrip(" .!…,;")):
+    if video_words(text) == "":
         return "video"
-    return "run" if s in RUN else "continue" if s in CONTINUE else "replan" if s in REPLAN else "undo" if s in UNDO else "cancel" if s in CANCEL else ""
+    return "run" if s in RUN else "continue" if s in CONTINUE else "replan" if s in REPLAN else "undo" if s in UNDO else "cancel" if s in CANCEL else "review" if s in REVIEW else ""
 
 
 _COMPARATIVE_EDIT_RE = re.compile(

@@ -209,6 +209,7 @@ def assemble(P):
                 on_event=lambda k, **kw: events.append((k, kw)),
                 auto_eng=True,
                 web_search=True,
+                spec_crosscheck=False,     # its own test: tests/test_triage.py
             )
             with mock.patch("cadfabric.advisors.public_web_search", return_value=[
                 {"query": "EN 10219 SHS buckling", "title": "EC3", "url": "https://example.org", "snippet": "SHS buckling"}
@@ -240,7 +241,7 @@ def assemble(P):
 
 class RoutingAndWebRevisionTests(unittest.TestCase):
     def test_version_and_commands_and_routing(self):
-        self.assertEqual(__version__, "0.18.0")
+        self.assertEqual(__version__, "0.19.7")
         self.assertFalse(commands.is_revision_request("làm cái tấm dày hơn"))
         self.assertTrue(commands.is_revision_request("nâng cấp cột sang SHS 500 và tính lại"))
         self.assertTrue(commands.is_revision_request("cải thiện kết cấu cột khung thép"))

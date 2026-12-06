@@ -347,10 +347,16 @@ def approved_block(data_dir, project, request="", exclude=(), force=(), follow_u
     return text, used, catalog
 
 
-def scene_blocks(data_dir, project, request="", exclude=(), force=(), follow_up=False):
-    """Role-filtered approved lessons for `scene3d`. -> {'director': str, 'worker': str, 'used': [ids], 'names': [titles]}."""
+# words of the Blender scene pipeline (JSON recipe, bmesh, mirror_of, allowed_contacts): a lesson about them is no use to a build123d mechanical design
+SCENE_ONLY = re.compile(r"bmesh|\bbpy\b|blender|mirror_of|allowed_contacts|\bops\b|recipe|lưới|cảnh", re.I)
+
+
+def scene_blocks(data_dir, project, request="", exclude=(), force=(), follow_up=False, mode="scene"):
+    """Role-filtered approved lessons for `scene3d` (or `mech`, without scene-only lessons). -> {'director': str, 'worker': str, 'used': [ids], 'names': [titles]}."""
     empty = {"director": "", "worker": "", "used": [], "names": []}
     ap = [x for x in list_for(data_dir, project) if x.get("status") == "approved"]
+    if mode == "mech":
+        ap = [x for x in ap if x["id"] in force or not SCENE_ONLY.search(" ".join(str(x.get(k) or "") for k in ("title", "rule", "when")))]
     if not ap:
         return empty
     want = tokens(request)

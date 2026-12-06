@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Quy trình dựng cơ khí – CadFabric</title>
+<style>
+  @page { size: A4; margin: 14mm 14mm 14mm 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "DejaVu Sans", "Noto Sans", Arial, sans-serif; font-size: 9.6pt; color: #1d232b; line-height: 1.4; margin: 0; }
+  h1 { font-size: 16pt; margin: 0 0 2px; color: #12324f; }
+  .sub { color: #5b6672; font-size: 8.8pt; margin-bottom: 10px; }
+  h2 { font-size: 11.5pt; color: #12324f; border-bottom: 1.5px solid #c9d6e3; padding-bottom: 2px; margin: 14px 0 6px; }
+  table { width: 100%; border-collapse: collapse; margin: 4px 0 6px; }
+  th, td { border: 1px solid #d5dde6; padding: 3px 6px; vertical-align: top; text-align: left; }
+  th { background: #eef3f8; font-weight: bold; }
+  td.n { width: 22px; text-align: center; font-weight: bold; color: #12324f; }
+  td.num { white-space: nowrap; text-align: right; }
+  .new { display: inline-block; background: #e5f4ea; color: #1d6b38; border-radius: 3px; padding: 0 4px; font-size: 8pt; font-weight: bold; }
+  .q { color: #1d6b38; font-weight: bold; }
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 2px; }
+  .box { border: 1.3px solid #7d98b3; border-radius: 4px; padding: 3px 7px; background: #f6f9fc; font-size: 8.8pt; }
+  .box.g { border-color: #5aa274; background: #eef8f1; }
+  .arr { color: #7d98b3; font-weight: bold; }
+  .note { background: #fff8e6; border-left: 3px solid #e0a800; padding: 5px 8px; font-size: 8.8pt; margin-top: 6px; }
+  .bar { display: flex; height: 16px; border-radius: 3px; overflow: hidden; margin: 4px 0; font-size: 7.8pt; color: #fff; }
+  .bar div { display: flex; align-items: center; justify-content: center; }
+  .two { display: flex; gap: 10px; } .two > div { flex: 1; }
+  ul { margin: 2px 0 4px 16px; padding: 0; } li { margin: 1px 0; }
+</style>
+</head>
+<body>
+
+<h1>Quy trình dựng cơ khí trong CadFabric</h1>
+<div class="sub">Chế độ cơ khí (mech) · ngày 04/12/2026 · có thêm <span class="new">MỚI</span> chế độ tự chọn cho task đơn giản (đã code và test, <b>chưa cài vào app, chưa commit</b>)</div>
+
+<h2>Sơ đồ tổng quát</h2>
+<div class="flow">
+  <span class="box">Yêu cầu + ảnh</span><span class="arr">→</span>
+  <span class="box">① Đặc tả</span><span class="arr">→</span>
+  <span class="box">② Danh sách kiểm</span><span class="arr">→</span>
+  <span class="box g">③ Phân loại <span class="new">MỚI</span></span><span class="arr">→</span>
+  <span class="box">④ Mã kiểm riêng*</span><span class="arr">→</span>
+  <span class="box">⑤ Thiết kế</span><span class="arr">→</span>
+  <span class="box">⑥ Lắp ráp</span>
+</div>
+<div class="flow">
+  <span class="arr">→</span><span class="box">⑦ Duyệt</span><span class="arr">→</span>
+  <span class="box">⑧ Dựng từng chi tiết</span><span class="arr">→</span>
+  <span class="box">⑨ Lắp ráp + chấm điểm</span><span class="arr">→</span>
+  <span class="box">⑩ Sửa (nếu trượt)</span><span class="arr">→</span>
+  <span class="box">⑪ Xuất STEP / STL / BOM</span>
+</div>
+<div class="sub">* Bài đơn giản: Qwen làm ④ ⑤ ⑥. Qwen làm hỏng 2 lần ở bước nào thì cố vấn làm thay bước đó.</div>
+
+<h2>Giai đoạn 1 – Lập kế hoạch</h2>
+<table>
+  <tr><th></th><th>Bước</th><th>Làm gì</th><th>Ai làm</th><th>Chai nước – lần gốc</th></tr>
+  <tr><td class="n">①</td><td>Đặc tả</td><td>Đọc yêu cầu và ảnh, viết <code>spec.md</code>: kích thước, hình dạng, các giả định</td><td>Cố vấn</td><td class="num">34 s · 0,084 USD</td></tr>
+  <tr><td class="n">②</td><td>Danh sách kiểm</td><td>Đổi spec thành các yêu cầu đo được (<code>requirements.json</code>). Đây là <b>giám khảo độc lập</b>, được viết trước khi thiết kế</td><td>Cố vấn</td><td class="num">37 s · 0,092 USD</td></tr>
+  <tr><td class="n">③</td><td>Phân loại <span class="new">MỚI</span></td><td>Code tự chấm, 0 token. <b>Đơn giản</b> khi: ≤ 3 chi tiết, ≤ 40 yêu cầu, không có linh kiện mua sẵn, spec không có từ chỉ cơ cấu (bánh răng, ổ bi, khớp quay, bản lề, lò xo, động cơ…)</td><td>Code</td><td class="num">→ đơn giản</td></tr>
+  <tr><td class="n">④</td><td>Mã kiểm riêng</td><td>Viết <code>check_auto.py</code> cho các yêu cầu khó đo. Kết quả <b>chỉ để tham khảo</b>, không tính vào đạt/trượt</td><td>Cố vấn · <span class="q">Qwen nếu đơn giản</span> (hỏng 2 lần → cố vấn viết)</td><td class="num">234 s · 0,378 USD</td></tr>
+  <tr><td class="n">⑤</td><td>Thiết kế</td><td>Viết module Python: tham số, các hàm dựng hình, danh sách chi tiết. Có xem ảnh</td><td>Cố vấn · <span class="q">Qwen nếu đơn giản</span></td><td class="num">226 s · 0,384 USD</td></tr>
+  <tr><td class="n">⑥</td><td>Lắp ráp</td><td>Viết <code>assemble()</code>: đặt các chi tiết vào đúng vị trí, gắn nhãn khớp với danh sách kiểm</td><td>Cố vấn · <span class="q">Qwen nếu đơn giản</span></td><td class="num">13 s · 0,095 USD</td></tr>
+</table>
+<div class="sub">Nếu Qwen làm ④, ⑤ hoặc ⑥ hỏng 2 lần thì tự chuyển cho cố vấn làm bước đó.</div>
+
+<h2>Giai đoạn 2 – Duyệt</h2>
+<p style="margin:2px 0">⑦ Kế hoạch được ghi ra <code>plan.md</code>. App mặc định <b>tự duyệt rồi chạy tiếp</b> (<code>mech_auto_run</code>), hoặc chờ người dùng bấm duyệt.</p>
+
+<h2>Giai đoạn 3 – Dựng và kiểm</h2>
+<p style="margin:2px 0">⑧ Mỗi chi tiết được chạy trong sandbox và phải ra <b>đúng một khối đặc hợp lệ</b>. Nếu chưa đạt thì leo thang theo bảng:</p>
+<table>
+  <tr><th>Bậc</th><th>Luồng thường (phức tạp)</th><th>Luồng đơn giản <span class="new">MỚI</span></th></tr>
+  <tr><td>1</td><td>Qwen làm lại 3 lần</td><td>Qwen làm lại 2 lần (lần 3 chỉ khi hai lỗi khác nhau)</td></tr>
+  <tr><td>2</td><td>Thầy (cố vấn) gợi ý → Qwen làm lại 2 lần</td><td>Thầy gợi ý → Qwen làm lại 1 lần</td></tr>
+  <tr><td>3</td><td colspan="2">Thầy tự làm chi tiết đó (2 lần)</td></tr>
+  <tr><td>4</td><td colspan="2">Cố vấn sửa sâu (3 vòng) → thiết kế lại riêng chi tiết đó (1 vòng)</td></tr>
+</table>
+<ul>
+  <li>⑨ Ghép các chi tiết lại, đo bằng OpenCASCADE theo <code>requirements.json</code> cộng các kiểm tra cơ bản.</li>
+  <li>⑩ Nếu có mục trượt, cố vấn sửa phần lắp ráp, tối đa 10 vòng.</li>
+  <li>⑪ Xuất kết quả vào thư mục <code>out/</code>: <code>assembly.step</code>, <code>stl.tar</code>, BOM, <code>report.md</code> (ai làm chi tiết nào, mục nào chưa kiểm được).</li>
+</ul>
+
+<h2>Tiền đi đâu, và kết quả đo trên bài chai nước</h2>
+<div class="bar">
+  <div style="width:37%;background:#c0504d">④ Mã kiểm 37%</div>
+  <div style="width:37%;background:#d9822b">⑤ Thiết kế 37%</div>
+  <div style="width:26%;background:#7d98b3">① ② ⑥ 26%</div>
+</div>
+<div class="sub" style="margin-top:0">Lần gốc dùng Sonnet effort high, tổng 1,033 USD. Bước ⑧ dựng chi tiết: 0 USD vì Qwen làm.</div>
+<table>
+  <tr><th>Mỗi cấu hình chạy 1 lần</th><th>Kết quả</th><th>USD</th><th>Token cloud</th><th>Thời gian</th></tr>
+  <tr><td>Sonnet lập toàn bộ kế hoạch (cách hiện tại)</td><td>25/25</td><td class="num">1,033</td><td class="num">148.584</td><td class="num">~9 phút</td></tr>
+  <tr><td>Qwen think tự làm tất cả</td><td>dừng ở 61 phút</td><td class="num">0</td><td class="num">0</td><td class="num">chưa dựng được</td></tr>
+  <tr><td><b>Tự chọn – lần 1</b> (bỏ ④; Qwen lập kế hoạch; 2 chi tiết thầy làm)</td><td><b>25/25</b></td><td class="num"><b>0,508</b> (−51%)</td><td class="num"><b>85.502</b> (−42%)</td><td class="num">~12 phút</td></tr>
+  <tr><td><b>Tự chọn – lần 2</b> (Qwen viết ④ hỏng → bỏ qua; Qwen lắp ráp hỏng → thầy; Qwen dựng cả 2 chi tiết)</td><td><b>25/25</b></td><td class="num"><b>0,670</b> (−35%)</td><td class="num"><b>121.038</b> (−19%)</td><td class="num">~24 phút</td></tr>
+</table>
+<div class="note">
+  <b>Lưu ý.</b> Kết quả dao động mạnh giữa các lần chạy (0,51–0,67 USD; chỗ Qwen trượt mỗi lần một khác). Mới đo <b>1 bài</b>.
+  Code hiện tại: Qwen viết ④ hỏng thì <b>cố vấn viết thay</b> (chưa đo chi phí thật; ở lần gốc bước này tốn 0,378 USD). Thể tích 330 ml chưa được kiểm ở tất cả các lần chạy.
+  Qwen think chậm vì sinh ra nhiều token gấp 4–5 lần (tốc độ vẫn ~25 tok/s), và có lượt suy nghĩ chạm trần 32.768 token rồi bị bỏ.
+  Đã khắc phục trong code bằng ngân sách suy nghĩ <code>thinking_budget_tokens</code> (mặc định nửa trần), và token bị bỏ nay được tính vào thống kê.
+</div>
+
+<div style="page-break-before: always"></div>
+<h2>Đồ thị luồng</h2>
+<img src="QUY-TRINH-DUNG-CO-KHI.png" style="display:block; margin:0 auto; max-height:252mm; max-width:100%;">
+</body>
+</html>
