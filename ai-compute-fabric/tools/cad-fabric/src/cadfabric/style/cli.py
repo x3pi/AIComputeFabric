@@ -15,8 +15,8 @@ import subprocess
 import sys
 
 from .. import config as cf_config, viewers
-from . import STYLE_VERSION, asbuilt, run_full_style_metrology
-from .packs import MOTO_ARCHETYPES, build_nt1100_class_a_project
+from . import STYLE_VERSION
+from .packs import MOTO_ARCHETYPES
 
 
 def cmd_packs(_a) -> int:
@@ -42,6 +42,7 @@ def cmd_build(a) -> int:
         stl_dir = None
 
     print(f"[cadfabric style] Compiling Class-A SubD + Gordon + 8.5mm Return-Flange B-Rep in {proj} ...")
+    from .packs import build_nt1100_class_a_project
     rep = build_nt1100_class_a_project(
         project_dir=proj,
         chassis_brep_dir=brep_dir,
@@ -58,6 +59,7 @@ def cmd_build(a) -> int:
 
 def cmd_check(a) -> int:
     """Measure the built solids with the project's requirements.json (same checker and list format as `cadfabric mech`)."""
+    from . import asbuilt
     proj = os.path.abspath(a.project)
     only = [x for x in (a.only or "").split(",") if x] or None
     res = asbuilt.check(proj, chassis_brep_dir=a.chassis_brep, only=only, mutation=a.mutation, mutation_parts=a.mutation_parts,
@@ -94,14 +96,80 @@ def cmd_audit(a) -> int:
             sr = json.load(f)
         seam_res = sr.get("dts_seam_qa") or sr.get("seam_nose_to_side_qa")
         fair_res = sr.get("cagd_fairness_qa")
+    from . import run_full_style_metrology
     rep = run_full_style_metrology(
         project_dir=proj,
         ref_sheet_path=a.ref_sheet,
         seam_Result=seam_res,
-        fairness_result=fair_res,
+        fairness_result=fairness_res if (fairness_res := fair_res) else None,
     )
-    print(json.dumps(rep, indent=2))
+    if getattr(a, "review", False):
+        rep["external_review"] = _run_external_style_review(proj, advisor_override=getattr(a, "advisor", None))
+    print(json.dumps(rep, indent=2, ensure_ascii=False))
     return 0 if rep["summary"]["all_pass"] else 1
+
+
+def _run_external_style_review(proj: str, advisor_override: str | None = None) -> dict:
+    import base64
+    from .. import advisors, llm as llm_mod, workspace as ws_mod
+    cfg = cf_config.load()
+    ext_id, ext_mod, ext_eff, ext_vis, ext_lbl = advisors.resolve_external_reviewer(
+        cfg, advisor_override or "", confirm_external=True
+    )
+    use_id = ext_id or "think"
+    use_lbl = ext_lbl or "Qwen Think"
+    mrep_p = os.path.join(proj, "out", "metrology_report.json")
+    srep_p = os.path.join(proj, "out", "style_report.json")
+    mrep = json.loads(open(mrep_p, encoding="utf-8").read()) if os.path.isfile(mrep_p) else {}
+    srep = json.loads(open(srep_p, encoding="utf-8").read()) if os.path.isfile(srep_p) else {}
+
+    imgs = []
+    if ext_vis or not ext_id:
+        for rdir in (os.path.join(proj, "out", "renders"), os.path.join(proj, "out"), os.path.join(proj, "renders")):
+            if not os.path.isdir(rdir):
+                continue
+            for fn in sorted(os.listdir(rdir)):
+                if len(imgs) >= ws_mod.MAX_SEND_IMAGES:
+                    break
+                if fn.lower().endswith(".png"):
+                    fp = os.path.join(rdir, fn)
+                    if os.path.isfile(fp) and os.path.getsize(fp) <= ws_mod.MAX_SEND_IMAGE_BYTES:
+                        with open(fp, "rb") as fi:
+                            imgs.append({"name": fn, "mime": "image/png", "data": base64.b64encode(fi.read()).decode("ascii")})
+
+    sys_p = (
+        "You are the Independent Principal Class-A Industrial Styling & DFM Reviewer for `cadfabric style`. "
+        "Review the 7-gate quantitative metrology telemetry, B-Rep seam/fairness checks, and any attached Zebra/Studio renders. "
+        "Reply in concise Vietnamese Markdown covering: (1) Overall Class-A surface continuity & silhouette verdict, "
+        "(2) Packaging/clearance & injection-mold flange DFM findings, and (3) Concrete next improvements."
+    )
+    usr_p = json.dumps({"metrology_summary": mrep.get("summary"), "gates": mrep.get("gates"), "style_report": srep}, ensure_ascii=False, indent=2)[:12000]
+    reply, usage = advisors.chat_model(
+        cfg, use_id, llm_mod.LLM(cfg), sys_p, usr_p, timeout=300, max_tokens=2000, temperature=0.15,
+        images=imgs or None, vision=bool(imgs),
+        submodel=(ext_mod or None) if ext_id else None,
+        effort=(ext_eff or None) if ext_id else None,
+    )
+    out = {
+        "reviewer_model": use_lbl,
+        "inspected_images": [im["name"] for im in imgs],
+        "review_markdown": (reply or "").strip(),
+        "usage": usage,
+    }
+    out_p = os.path.join(proj, "out", "external_style_review.json")
+    os.makedirs(os.path.dirname(out_p), exist_ok=True)
+    with open(out_p, "w", encoding="utf-8") as fo:
+        json.dump(out, fo, ensure_ascii=False, indent=2)
+    return out
+
+
+def cmd_review(a) -> int:
+    proj = os.path.abspath(a.project)
+    if not os.path.isfile(os.path.join(proj, "out", "metrology_report.json")):
+        cmd_audit(argparse.Namespace(project=proj, ref_sheet=getattr(a, "ref_sheet", None), review=False, advisor=None))
+    res = _run_external_style_review(proj, advisor_override=a.advisor)
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
 
 
 def main(argv=None) -> int:
@@ -139,7 +207,15 @@ def main(argv=None) -> int:
     pa = sub.add_parser("audit", help="Run 7-Gate Quantitative Design Metrology (Reference IoU/Skyline, DTS Gap/Flush, CAGD Fairness, Lean, 4D Jounce, UNECE R53, Mold DFM)")
     pa.add_argument("--project", required=True, help="Target style project directory")
     pa.add_argument("--ref-sheet", help="Optional multi-view reference blueprint image for axle-calibrated IoU & GOM overlay")
+    pa.add_argument("--review", action="store_true", help="Also run independent external advisor Class-A + Zebra visual critique")
+    pa.add_argument("--advisor", default=None, help="External advisor id override (e.g. claude, agy, codex)")
     pa.set_defaults(fn=cmd_audit)
+
+    pr = sub.add_parser("review", help="Run independent external advisor Class-A surface, Zebra & DFM review")
+    pr.add_argument("--project", required=True, help="Target style project directory")
+    pr.add_argument("--ref-sheet", help="Optional multi-view reference blueprint image")
+    pr.add_argument("--advisor", default=None, help="External advisor id (defaults to configured external advisor)")
+    pr.set_defaults(fn=cmd_review)
 
     args = ap.parse_args(sys.argv[1:] if argv is None else list(argv))
     return args.fn(args)

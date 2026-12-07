@@ -47,11 +47,19 @@ Rules:
 """
 
 
-ARCH_EVALUATE_SYSTEM = """You are the Principal Design Reviewer & Adaptive Value-Engineering Advisor for `cadfabric arch`.
-You have just received the REAL compiled telemetry of an architectural OpenBIM revision (`design_spec`, `checks`, `boq`, `gaps`, `adaptive_brief`).
-Evaluate what can be ADDED, IMPROVED, or ADAPTED specifically for THIS building, and output ONLY valid JSON:
+ARCH_EVALUATE_SYSTEM = """You are the Independent Principal Design Reviewer & Adaptive Value-Engineering Advisor for `cadfabric arch` (acting as the external quality gate, analogous to the independent mechanical reviewer).
+You receive the REAL compiled OpenBIM telemetry (`design_spec`, `checks`, `boq`, `gaps`, `adaptive_brief`, `user_request`) AND — when attached — the actual 3D rendered architectural views / Set-of-Mark sheet / reference facade photo.
+Critically audit visual proportions, typology & room-program fidelity (e.g. ensure a commercial restaurant has no residential bedrooms), 3D M&E completeness, and Vietnamese building codes, and output ONLY valid JSON:
 {
-  "case_summary_vi": "2-3 sentences diagnosing THIS building's current design maturity, strengths, and key risks.",
+  "verdict": "PASS | AUTO_FIX | ADVISORY",
+  "score_100": 92,
+  "case_summary_vi": "2-3 sentences diagnosing THIS building's design quality, fidelity to user brief/reference image, strengths, and key risks.",
+  "visual_findings": [
+    "2-4 concrete Vietnamese audit observations grounded in the 3D renders, room program, structural/MEP routing, and 6-10 gate metrics."
+  ],
+  "auto_fix_patch": {
+    "operations": []
+  },
   "strengths": ["2-3 concrete verified strengths backed by the provided numbers"],
   "priority_notes": {
     "<subsystem_id>": "1 concise Vietnamese sentence explaining WHY this specific building needs it (operational/safety impact)"
@@ -67,8 +75,9 @@ Evaluate what can be ADDED, IMPROVED, or ADAPTED specifically for THIS building,
 }
 
 Rules:
-- Ground every claim in the supplied facts; never invent measurements or claim that missing rebar BBS / geotech foundation gates are closed.
-- Provide 2 to 4 genuinely helpful `creative_adaptations` tailored to the building's real use case (not generic advice).
+- Ground every claim in the supplied facts and attached renders; never invent measurements or claim that missing rebar BBS / geotech foundation gates are closed.
+- Use `"verdict": "AUTO_FIX"` with valid `auto_fix_patch.operations` ONLY when there is an objective defect (e.g. failed check gate, clear room/SKU mismatch against user_request, or unsafe storey headroom) fixable via `set_storey_height`, `swap_sku`, `update_element`, or `enable_subsystem` without asking user budget preference. Otherwise use `"PASS"` (or `"ADVISORY"` when optional owner decisions remain).
+- Provide 2 to 4 genuinely helpful `creative_adaptations` tailored to the building's real use case.
 """
 
 
@@ -315,12 +324,15 @@ def run_post_build_evaluation(
     adaptive_brief: dict = None,
     ask_fn=None,
     *,
+    render_images: list = None,
+    reviewer_label: str = "",
+    user_request: str = "",
     company_dir: str = None,
     pricebook_path: str = None,
     save_dir: str = None,
 ) -> dict:
-    """Phase 4.5 (`arch-evaluate`): Combine deterministic Gap Scanner with optional Agent Critique to produce
-    a case-tailored `adaptation_review.json` that feeds both the handover report and 1-click `choices.py` cards.
+    """Phase 4.5 (`arch-evaluate`): Combine deterministic Gap Scanner with Independent External Advisor Multimodal Critique
+    to produce `adaptation_review.json` (with `verdict`, `score_100`, `visual_findings`, and optional `auto_fix_patch`).
     """
     gaps = scan_design_gaps(
         spec,
@@ -365,16 +377,35 @@ def run_post_build_evaluation(
         })
 
     review_source = "deterministic_gap_scanner"
+    verdict = "FAIL" if gaps["failed_gates"] else ("ADVISORY" if mand_gaps else "PASS")
+    score_100 = max(55, 94 - 12 * len(gaps["failed_gates"]) - 4 * len(mand_gaps))
+    visual_findings = []
+    auto_fix_patch = {"operations": []}
+    imgs_list = list(render_images or [])
+
     if ask_fn is not None:
         digest = {
+            "user_request": str(user_request or "")[:1800],
+            "attached_visual_renders_count": len(imgs_list),
             "project_name": spec.get("name"),
             "typology": gaps["typology_name_vi"],
             "floors": gaps["floors"],
             "lot_m": gaps["lot_m"],
+            "signboard_text": spec.get("signboard_text", ""),
             "spaces_sample": [
-                {"storey": sp["storey_id"], "name": sp.get("name"), "kind": sp.get("kind")}
-                for sp in (spec.get("spaces") or [])[:24]
+                {"storey": sp["storey_id"], "id": sp["id"], "name": sp.get("name"), "kind": sp.get("kind")}
+                for sp in (spec.get("spaces") or [])[:28]
             ],
+            "fixtures_sample": [
+                {"storey": fx["storey_id"], "id": fx["id"], "sku": fx["sku"]}
+                for fx in (spec.get("fixtures") or [])[:28]
+            ],
+            "mep_counts": {
+                "water_and_drain_pipes": len(spec.get("mep_runs") or []),
+                "elec_panels": len(spec.get("elec_panels") or []),
+                "elec_devices": len(spec.get("elec_devices") or []),
+                "elec_conduits": len(spec.get("elec_runs") or []),
+            },
             "active_subsystems": gaps["active_subsystems"],
             "missing_subsystem_gaps": [
                 {"id": g["subsystem_id"], "name": g["name_vi"], "priority": g["priority"], "est_delta_vnd": g["est_delta_vnd"]}
@@ -387,12 +418,37 @@ def run_post_build_evaluation(
             "missing_null_gates": gaps["missing_null_gates"],
             "adaptive_brief_notes": (adaptive_brief or {}).get("case_specific_adaptations") or [],
         }
+        prompt_eval = json.dumps(digest, ensure_ascii=False, indent=2)
+        if imgs_list:
+            prompt_eval += (
+                "\n\nATTACHED IMAGES: Carefully inspect the rendered 3D architectural views / Set-of-Mark sheet / reference facade photo "
+                "alongside the OpenBIM telemetry above. Check visual facade fidelity, interior furniture appropriateness for the typology, "
+                "opening proportions, and technical completeness."
+            )
         try:
-            reply, _usage = ask_fn(ARCH_EVALUATE_SYSTEM, json.dumps(digest, ensure_ascii=False, indent=2))
+            try:
+                reply, _usage = ask_fn(ARCH_EVALUATE_SYSTEM, prompt_eval, images=imgs_list or None)
+            except TypeError:
+                reply, _usage = ask_fn(ARCH_EVALUATE_SYSTEM, prompt_eval)
             parsed = _extract_json_safe(reply)
             if parsed:
+                raw_v = str(parsed.get("verdict") or "").strip().upper()
+                if raw_v in ("PASS", "AUTO_FIX", "ADVISORY"):
+                    verdict = raw_v
+                if isinstance(parsed.get("score_100"), (int, float)):
+                    score_100 = max(0, min(100, int(round(parsed["score_100"]))))
                 if str(parsed.get("case_summary_vi") or "").strip():
-                    case_summary = str(parsed["case_summary_vi"]).strip()[:700]
+                    case_summary = str(parsed["case_summary_vi"]).strip()[:750]
+                if isinstance(parsed.get("visual_findings"), list) and parsed["visual_findings"]:
+                    visual_findings = [str(v).strip()[:260] for v in parsed["visual_findings"][:5] if str(v).strip()]
+                raw_patch = parsed.get("auto_fix_patch")
+                if isinstance(raw_patch, dict) and isinstance(raw_patch.get("operations"), list):
+                    valid_ops = [
+                        op for op in raw_patch["operations"][:6]
+                        if isinstance(op, dict) and op.get("op") in ("set_storey_height", "swap_sku", "update_element", "enable_subsystem")
+                    ]
+                    if valid_ops:
+                        auto_fix_patch = {"operations": valid_ops}
                 if isinstance(parsed.get("strengths"), list) and parsed["strengths"]:
                     strengths = [str(s).strip() for s in parsed["strengths"][:4] if str(s).strip()]
                 pnotes = parsed.get("priority_notes") if isinstance(parsed.get("priority_notes"), dict) else {}
@@ -414,7 +470,7 @@ def run_post_build_evaluation(
                         })
                     if merged_cre:
                         creative_adaptations = merged_cre
-                review_source = "agent_case_critique"
+                review_source = "external_advisor_multimodal_critique" if reviewer_label else "agent_case_critique"
         except Exception:  # noqa: BLE001
             pass
 
@@ -422,7 +478,13 @@ def run_post_build_evaluation(
         "typology_id": gaps["typology_id"],
         "typology_name_vi": gaps["typology_name_vi"],
         "review_source": review_source,
+        "reviewer_model": reviewer_label or ("Agent Nội bộ" if ask_fn is not None else "Deterministic Auditor"),
+        "inspected_images_count": len(imgs_list),
+        "verdict": verdict,
+        "score_100": score_100,
         "case_summary_vi": case_summary,
+        "visual_findings": visual_findings,
+        "auto_fix_patch": auto_fix_patch,
         "strengths": strengths,
         "active_subsystems": gaps["active_subsystems"],
         "subsystem_gaps": gaps["subsystem_gaps"],
@@ -438,15 +500,29 @@ def run_post_build_evaluation(
 
 
 def format_adaptation_review_markdown(review: dict) -> str:
-    """Format the Post-Build Adaptive Critique (`adaptation_review.json`) as a crisp Vietnamese Markdown section."""
+    """Format the Post-Build Independent External Advisor Critique (`adaptation_review.json`) as a crisp Vietnamese Markdown section."""
     if not review:
         return ""
+    rev_who = review.get("reviewer_model") or "Bộ kiểm định độc lập"
+    v_code = str(review.get("verdict") or "PASS").upper()
+    v_badge = "✅ ĐẠT THẨM ĐỊNH ĐỘC LẬP" if v_code == "PASS" else ("🔧 ĐÃ TỰ ĐỘNG HIỆU CHỈNH" if v_code == "AUTO_FIX" else "🔎 ĐẠT KHUNG CỐT LÕI — CÓ KHUYẾN NGHỊ MỞ RỘNG")
+    sc = review.get("score_100")
+    sc_txt = f" · **Điểm chất lượng:** `{sc}/100`" if sc is not None else ""
+    img_cnt = int(review.get("inspected_images_count") or 0)
+    img_txt = f" (đã đối chiếu `{img_cnt}` ảnh phối cảnh 3D/mặt cắt & dữ liệu BIM)" if img_cnt > 0 else ""
     lines = [
-        f"### 4. Đánh giá Thích nghi Riêng cho Công trình ({review.get('typology_name_vi', '')})",
+        f"### 4. Thẩm định Độc lập bởi Model Ngoài (`{rev_who}`) & Đánh giá Thích nghi ({review.get('typology_name_vi', '')})",
         "",
-        review.get("case_summary_vi", ""),
+        f"- **Kết luận thẩm định:** **{v_badge}**{sc_txt}{img_txt}",
+        f"- **Nhận định tổng thể:** {review.get('case_summary_vi', '')}",
         "",
     ]
+    v_finds = review.get("visual_findings") or []
+    if v_finds:
+        lines.append("**Nhận xét kiểm tra độc lập (Thị giác 3D · Công năng · M&E):**")
+        for vf in v_finds[:4]:
+            lines.append(f"- {vf}")
+        lines.append("")
     gaps = review.get("subsystem_gaps") or []
     if gaps:
         lines.extend([

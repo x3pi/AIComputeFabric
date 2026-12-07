@@ -825,6 +825,57 @@ def can_see_images(a):
     return bool(a) and ((a.get("type") == "cli" and a.get("preset") in ("claude", "agy")) or (a.get("type") == "api" and a.get("kind") == "anthropic"))
 
 
+def resolve_external_reviewer(cfg, current_planner="", planner_model="", planner_effort="", confirm_external=False):
+    """Resolve an independent external/strong advisor model `(id, submodel, effort, can_vision, label)` for post-build review across all flows.
+    Respects `ask_external`: never auto-elevates to an unconfirmed external service when `ask_external` is True.
+    Returns `('', '', '', False, '')` when no external/independent advisor is configured, available, or authorized.
+    """
+    cfg = cfg or {}
+    local_ids = {"", "off", "qwen", "nothink", "think"}
+    cur_base, cur_m, cur_e = parse_model_spec(str(current_planner or "").strip(), cfg) if current_planner else ("", "", "")
+    cfg_base, cfg_m, cfg_e = parse_model_spec(str(cfg.get("planner") or "").strip(), cfg) if cfg.get("planner") else ("", "", "")
+    av = availability(cfg, scene_mode=False)
+
+    def _info(aid):
+        if aid in ("codex", "agy"):
+            return {"id": aid, "label": CLI_PRESETS[aid]["label"], "type": "cli", "preset": aid, "external": True}
+        return find(cfg, aid)
+
+    # 1. If the current turn's planner is ALREADY an external/non-local advisor and available, use it directly
+    if cur_base not in local_ids and (av.get(cur_base) or {}).get("ok"):
+        a = _info(cur_base) or {}
+        sm = planner_model or cur_m or cfg.get("planner_model") or a.get("model") or ""
+        ef = planner_effort or cur_e or cfg.get("planner_effort") or a.get("effort") or ""
+        lbl = (a.get("label") or cur_base) + (" (" + " · ".join(x for x in (sm, ef) if x) + ")" if (sm or ef) else "")
+        return cur_base, sm, ef, can_see_images(a), lbl
+
+    # 2. Otherwise inspect configured default planner & advisors list (respecting `ask_external` privacy gate)
+    allow_ext = (cfg.get("ask_external", True) is False) or bool(confirm_external)
+    cands = []
+    if cfg_base and cfg_base not in local_ids:
+        cands.append((cfg_base, cfg.get("planner_model") or cfg_m, cfg.get("planner_effort") or cfg_e))
+    for a in cfg.get("advisors") or []:
+        aid = a.get("id") or ""
+        if aid and aid not in local_ids and all(x[0] != aid for x in cands):
+            cands.append((aid, a.get("model") or "", a.get("effort") or ""))
+    for bid in ("agy", "codex"):
+        if all(x[0] != bid for x in cands):
+            cands.append((bid, "", ""))
+
+    for cid, cm, ce in cands:
+        if not (av.get(cid) or {}).get("ok"):
+            continue
+        if is_external(cfg, cid) and not allow_ext:
+            continue
+        a = _info(cid) or {}
+        sm = cm or a.get("model") or ""
+        ef = ce or a.get("effort") or ""
+        lbl = (a.get("label") or cid) + (" (" + " · ".join(x for x in (sm, ef) if x) + ")" if (sm or ef) else "")
+        return cid, sm, ef, can_see_images(a), lbl
+
+    return "", "", "", False, ""
+
+
 CLI_CHARS, CUSTOM_CLI_CHARS = 700_000, 180_000     # a custom command may take the prompt as an argument, which the system limits
 API_CHARS, ANTHROPIC_CHARS = 240_000, 700_000
 # characters of project documents in one request: (one file, all attached files, files read on their own, ceiling for both together)

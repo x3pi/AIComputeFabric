@@ -1,11 +1,14 @@
 """Tests for Multi-Typology Adaptive OpenBIM Pipeline, Modular Subsystems & Agent Research/Critique Loops."""
+import argparse
 import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
-from cadfabric import choices as choices_mod
-from cadfabric.arch import adaptive_advisor, engine as arch_engine, nl_planner, spec_schema, subsystems, typology_registry
+from cadfabric import advisors as advisors_mod, choices as choices_mod
+from cadfabric.arch import adaptive_advisor, cli as arch_cli, engine as arch_engine, nl_planner, spec_schema, subsystems, typology_registry
+from cadfabric.style import cli as style_cli
 
 
 class TestArchAdaptivePipeline(unittest.TestCase):
@@ -126,6 +129,100 @@ class TestArchAdaptivePipeline(unittest.TestCase):
             self.assertGreater(built["ifc"]["counts"]["subsystem_devices"], 15)
             self.assertGreater(built["ifc"]["counts"]["subsystem_runs"], 10)
             self.assertEqual(built["estimate_summary"]["missing_gates_count"], 2)  # Null != 0 strictly preserved!
+
+    def test_external_reviewer_resolution_and_multimodal_auto_fix_review(self):
+        cfg_blocked = {
+            "planner": "claude",
+            "planner_model": "sonnet",
+            "planner_effort": "high",
+            "ask_external": True,
+            "advisors": [{"id": "claude", "label": "Claude", "type": "cli", "preset": "claude", "external": True}],
+        }
+        with mock.patch.object(advisors_mod, "availability", return_value={"claude": {"ok": True}}):
+            # When current_planner is local Qwen ("nothink") and ask_external=True without confirm, must NOT auto-elevate
+            rid, rm, reff, rvis, rlbl = advisors_mod.resolve_external_reviewer(cfg_blocked, current_planner="nothink", confirm_external=False)
+            self.assertEqual(rid, "")
+            self.assertFalse(rvis)
+
+            # With confirm_external=True (or ask_external=False), resolves independent external advisor with vision
+            rid2, rm2, reff2, rvis2, rlbl2 = advisors_mod.resolve_external_reviewer(cfg_blocked, current_planner="nothink", confirm_external=True)
+            self.assertEqual(rid2, "claude")
+            self.assertEqual(rm2, "sonnet")
+            self.assertEqual(reff2, "high")
+            self.assertTrue(rvis2)
+            self.assertIn("Claude", rlbl2)
+
+            cfg_auto = dict(cfg_blocked, ask_external=False)
+            rid3, _, _, rvis3, _ = advisors_mod.resolve_external_reviewer(cfg_auto, current_planner="nothink", confirm_external=False)
+            self.assertEqual(rid3, "claude")
+            self.assertTrue(rvis3)
+
+        spec = nl_planner.compile_building_program_to_spec(
+            {"name": "Nhà hàng Bánh Cuốn Hiện Đại", "building_type": "restaurant", "width_mm": 5000, "depth_mm": 18000, "floors": 4},
+        )
+        spec = arch_engine.ensure_structural_framing(spec)
+        spec = arch_engine.route_building_mep(spec)
+        spec = arch_engine.route_building_electrical(spec)
+        spec = subsystems.synthesize_all_subsystems(spec)
+
+        captured_calls = []
+
+        def fake_ext_ask(system_prompt, user_prompt, images=None):
+            captured_calls.append({"system": system_prompt, "prompt": user_prompt, "images": images})
+            payload = {
+                "verdict": "AUTO_FIX",
+                "score_100": 89,
+                "case_summary_vi": "Mặt tiền hiện đại hài hòa, cần bật ngay hệ báo cháy PCCC tự động cho nhà hàng 4 tầng.",
+                "visual_findings": [
+                    "Phối cảnh mặt tiền kính và lam gỗ truyền thống cân đối với tỷ lệ 5x18m.",
+                    "Không gian phòng ăn tầng 1-3 bố trí đúng bàn ăn thương mại, không lẫn nội thất nhà ở.",
+                ],
+                "auto_fix_patch": {
+                    "operations": [{"op": "enable_subsystem", "subsystem_id": "fire_alarm_exit"}],
+                },
+                "strengths": ["Hệ M&E 3D và OpenBIM IFC4 đồng bộ 1:1."],
+            }
+            return json.dumps(payload, ensure_ascii=False), {"input": 120, "output": 80}
+
+        dummy_imgs = [{"name": "01_facade_shift_lens.png", "mime": "image/png", "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}]
+        mock_checks = {"passed": 6, "total": 6, "all_ok": True, "results": []}
+        mock_est = {"mode_2_known_subtotal_vnd": 2_600_000_000, "missing_gates_count": 2}
+        rev = adaptive_advisor.run_post_build_evaluation(
+            spec,
+            mock_checks,
+            mock_est,
+            ask_fn=fake_ext_ask,
+            render_images=dummy_imgs,
+            reviewer_label="Claude (sonnet · high)",
+            user_request="Thiết kế nhà hàng truyền thống không gian hiện đại 4 tầng",
+        )
+        self.assertEqual(len(captured_calls), 1)
+        self.assertEqual(len(captured_calls[0]["images"]), 1)
+        self.assertEqual(rev["review_source"], "external_advisor_multimodal_critique")
+        self.assertEqual(rev["reviewer_model"], "Claude (sonnet · high)")
+        self.assertEqual(rev["inspected_images_count"], 1)
+        self.assertEqual(rev["verdict"], "AUTO_FIX")
+        self.assertEqual(rev["score_100"], 89)
+        self.assertEqual(rev["auto_fix_patch"]["operations"][0]["subsystem_id"], "fire_alarm_exit")
+
+        md = adaptive_advisor.format_adaptation_review_markdown(rev)
+        self.assertIn("Thẩm định Độc lập bởi Model Ngoài (`Claude (sonnet · high)`)", md)
+        self.assertIn("89/100", md)
+        self.assertIn("ĐÃ TỰ ĐỘNG HIỆU CHỈNH", md)
+
+    def test_arch_and_style_cli_review_subparsers(self):
+        with mock.patch.object(arch_cli, "cmd_review", return_value=0) as m_arch:
+            rc_a = arch_cli.main(["review", "--project", "/tmp/demo", "--rev", "rev2", "--auto-fix"])
+            self.assertEqual(rc_a, 0)
+            m_arch.assert_called_once()
+            ns_arch = m_arch.call_args[0][0]
+            self.assertEqual(ns_arch.rev, "rev2")
+            self.assertTrue(ns_arch.auto_fix)
+
+        with mock.patch.object(style_cli, "cmd_review", return_value=0) as m_rev:
+            rc = style_cli.main(["review", "--project", "/tmp/style_demo", "--advisor", "claude"])
+            self.assertEqual(rc, 0)
+            m_rev.assert_called_once()
 
 
 if __name__ == "__main__":

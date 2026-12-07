@@ -672,7 +672,12 @@ class Session:
             os.makedirs(ws, exist_ok=True)
         wmode = worker or self.cfg.get("worker") or "qwen"
         eff_planner = "nothink" if (planner in ("off", "qwen") or (images and not self._can_look(planner))) else planner
-        can_web_research = (not block) and (not images) and advisors.can_search_web(self.cfg, eff_planner)
+        ext_id, ext_mod, ext_eff, ext_vis, ext_lbl = advisors.resolve_external_reviewer(
+            self.cfg, planner, planner_model, planner_effort, confirm_external=getattr(self, "_ext_confirmed", False)
+        )
+        rev_model_id = ext_id or ("think" if eff_planner in ("qwen", "nothink") else eff_planner)
+        rev_label = ext_lbl or ("Qwen Think (Kiểm chứng độc lập)" if rev_model_id == "think" else rev_model_id)
+        can_web_research = (not block) and (not images) and advisors.can_search_web(self.cfg, ext_id or eff_planner)
 
         def ask_planner(system, user, **_kw):
             reply, usage = advisors.chat_model(
@@ -684,12 +689,24 @@ class Session:
             return reply, usage or {}
 
         def ask_research(system, user, **_kw):
+            use_m = ext_id or eff_planner
             reply, usage = advisors.chat_model(
-                self.cfg, eff_planner, self.llm, system, user,
-                timeout=180, max_tokens=2048, temperature=0.15,
-                submodel=(planner_model or None) if eff_planner == planner else None,
-                effort=(planner_effort or None) if eff_planner == planner else None,
+                self.cfg, use_m, self.llm, system, user,
+                timeout=240, max_tokens=2048, temperature=0.15,
+                submodel=(ext_mod or None) if ext_id else ((planner_model or None) if eff_planner == planner else None),
+                effort=(ext_eff or None) if ext_id else ((planner_effort or None) if eff_planner == planner else None),
                 web=can_web_research,
+            )
+            return reply, usage or {}
+
+        def ask_external_eval(system, user, images=None, **_kw):
+            use_imgs = (images or None) if (images and (ext_vis if ext_id else True)) else None
+            reply, usage = advisors.chat_model(
+                self.cfg, rev_model_id, self.llm, system, user,
+                timeout=300, max_tokens=2500, temperature=0.15,
+                images=use_imgs, vision=bool(use_imgs),
+                submodel=(ext_mod or None) if ext_id else None,
+                effort=(ext_eff or None) if ext_id else None,
             )
             return reply, usage or {}
 
@@ -886,41 +903,101 @@ class Session:
             except Exception as ren_exc:  # noqa: BLE001
                 self.emit("notice", ok=False, text=f"⚠ Bỏ qua bước render Cycles ({str(ren_exc)[:160]}); sử dụng mô hình BIM `{glb_rel}`.")
 
+        # Phase 4.5: Post-Build Independent External Model Critique & Closed-Loop Auto-Repair (`arch-evaluate`)
+        adapt_review = None
+        if not self.stop:
+            from .arch import spec_schema as arch_spec_schema
+            max_fix_rounds = min(2, config.auto_rounds(self.cfg))
+            for eval_round in range(max_fix_rounds + 1):
+                if self.stop:
+                    break
+                try:
+                    self.emit("phase", what="arch-evaluate", step=5, total=5)
+                    rev_out_dir = os.path.join(ws, "revisions", rev)
+                    spec_loaded, _ = arch_engine.load_spec(ws, rev)
+                    eval_imgs = []
+                    if ext_vis or not ext_id:
+                        for img_in in list(images or [])[:1]:
+                            if isinstance(img_in, dict) and img_in.get("data"):
+                                eval_imgs.append(img_in)
+                        cand_pngs = [
+                            os.path.join(rev_out_dir, "renders", "01_facade_shift_lens.png"),
+                            os.path.join(rev_out_dir, "renders", "03_section_dollhouse_3d.png"),
+                            os.path.join(rev_out_dir, "renders", "05_interior_restaurant_hall.png"),
+                            os.path.join(rev_out_dir, "build", "som_visual_judge.png"),
+                        ]
+                        for cp in cand_pngs:
+                            if len(eval_imgs) >= ws_mod.MAX_SEND_IMAGES:
+                                break
+                            if os.path.isfile(cp) and os.path.getsize(cp) <= ws_mod.MAX_SEND_IMAGE_BYTES:
+                                with open(cp, "rb") as fimg:
+                                    eval_imgs.append({
+                                        "name": os.path.basename(cp),
+                                        "mime": "image/png",
+                                        "data": base64.b64encode(fimg.read()).decode("ascii"),
+                                    })
+                    adapt_review = adaptive_advisor.run_post_build_evaluation(
+                        spec_loaded,
+                        chk,
+                        est,
+                        adaptive_brief=adaptive_brief,
+                        ask_fn=ask_external_eval,
+                        render_images=eval_imgs,
+                        reviewer_label=rev_label,
+                        user_request=text,
+                        save_dir=rev_out_dir,
+                    )
+                    if os.path.isfile(os.path.join(rev_out_dir, "adaptation_review.json")):
+                        self.emit("file", op="saved", path=f"revisions/{rev}/adaptation_review.json")
+
+                    auto_ops = ((adapt_review or {}).get("auto_fix_patch") or {}).get("operations") or []
+                    if (
+                        (adapt_review or {}).get("verdict") == "AUTO_FIX"
+                        and auto_ops
+                        and eval_round < max_fix_rounds
+                        and not self.stop
+                    ):
+                        self.emit("notice", ok=True, text=(
+                            f"🔎 Thẩm định độc lập bởi **{rev_label}** (vòng {eval_round + 1}/{max_fix_rounds}): "
+                            f"phát hiện {len(auto_ops)} điểm cần tự động hiệu chỉnh → đang cập nhật BIM & kiểm định lại…"
+                        ))
+                        patched_sp = arch_spec_schema.apply_spec_patch(spec_loaded, {"operations": auto_ops})
+                        with open(os.path.join(rev_out_dir, "design_spec.json"), "w", encoding="utf-8") as fsp:
+                            json.dump(patched_sp, fsp, ensure_ascii=False, indent=2)
+                        built = arch_engine.build_full_bim_package(ws, rev=rev)
+                        chk = built["checks"]
+                        est = built["estimate_summary"]
+                        ifc_cnt = built["ifc"].get("counts") or {}
+                        spec = patched_sp
+                        if self.blender_exe():
+                            try:
+                                arch_engine.render_architectural_views(ws, rev=rev, samples=0)
+                            except Exception:  # noqa: BLE001
+                                pass
+                        continue
+
+                    n_gaps = len((adapt_review or {}).get("subsystem_gaps") or [])
+                    v_sc = (adapt_review or {}).get("score_100")
+                    sc_str = f" · Điểm `{v_sc}/100`" if v_sc is not None else ""
+                    self.emit("notice", ok=True, text=(
+                        f"🧠 Bước 5/5 hoàn tất — Thẩm định độc lập bởi **{rev_label}**{sc_str} cho **{adapt_review.get('typology_name_vi', '')}**"
+                        + (f": gợi ý **{n_gaps} hệ kỹ thuật mở rộng** bên dưới." if n_gaps else ": đạt đầy đủ các hệ trọng yếu.")
+                    ))
+                    break
+                except Exception:  # noqa: BLE001
+                    adapt_review = None
+                    break
+
         zip_rel = ""
         if not self.stop:
             try:
-                self.emit("phase", what="arch-package", step=4, total=5)
+                self.emit("phase", what="arch-package", step=5, total=5)
                 pkg = arch_engine.package_handover_zip(ws, rev=rev)
                 if pkg.get("zip_path") and os.path.isfile(pkg["zip_path"]):
                     zip_rel = os.path.relpath(pkg["zip_path"], ws).replace("\\", "/")
                     self.emit("file", op="saved", path=zip_rel)
             except Exception:  # noqa: BLE001
                 zip_rel = ""
-
-        # Phase 4.5: Post-Build Adaptive Case Critique (`arch-evaluate`)
-        adapt_review = None
-        if not self.stop:
-            try:
-                self.emit("phase", what="arch-evaluate", step=5, total=5)
-                rev_out_dir = os.path.join(ws, "revisions", rev)
-                spec_loaded, _ = arch_engine.load_spec(ws, rev)
-                adapt_review = adaptive_advisor.run_post_build_evaluation(
-                    spec_loaded,
-                    chk,
-                    est,
-                    adaptive_brief=adaptive_brief,
-                    ask_fn=ask_research,
-                    save_dir=rev_out_dir,
-                )
-                if os.path.isfile(os.path.join(rev_out_dir, "adaptation_review.json")):
-                    self.emit("file", op="saved", path=f"revisions/{rev}/adaptation_review.json")
-                n_gaps = len((adapt_review or {}).get("subsystem_gaps") or [])
-                self.emit("notice", ok=True, text=(
-                    f"🧠 Bước 5/5 hoàn tất — Agent đã đánh giá riêng trường hợp **{adapt_review.get('typology_name_vi', '')}**"
-                    + (f": phát hiện **{n_gaps} hạng mục kỹ thuật nên cân nhắc bổ sung** (bấm thẻ bên dưới để áp dụng 1-click)." if n_gaps else ": đã phủ đủ các hệ con trọng yếu.")
-                ))
-            except Exception:  # noqa: BLE001
-                adapt_review = None
 
         self._selected_model_id = "file:" + glb_rel
         sheets_rel = [
@@ -1285,6 +1362,33 @@ class Session:
                                 "faces": t.get("faces", 0), "edges": t.get("edges", 0), "vertices": t.get("vertices", 0), "solids": len(bb), "valid": bool(r.get("ok")), "links": "",
                                 "print_report": rep.get("print")}
         clean_sc_txt, sc_choices = choices_mod.extract_choices_and_clean_text(r["final"] or ("(stopped)" if r.get("stopped") else "(ended)"))
+        if planner in ("off", "qwen", "nothink", "think") and r.get("ok") and not self.stop and config.auto_rounds(self.cfg) > 0:
+            sc_ext_id, sc_ext_mod, sc_ext_eff, sc_ext_vis, sc_ext_lbl = advisors.resolve_external_reviewer(
+                self.cfg, planner, planner_model, planner_effort, confirm_external=getattr(self, "_ext_confirmed", False)
+            )
+            if sc_ext_id:
+                try:
+                    t_sc_rv = time.time()
+                    self.emit("phase", what="scene-external-review")
+                    sc_imgs = self._folder_images(wd) if sc_ext_vis else []
+                    sc_sys = (
+                        "You are the Independent External 3D Quality Reviewer for CadFabric Scene/3D-Print Mode. "
+                        "Critically review the built 3D scene telemetry (parts bounding boxes, mesh issues, 3D printability) "
+                        "and any attached preview images against the user's Vietnamese request. "
+                        "Reply concisely in Vietnamese (3-5 bullet points: verdict, strengths, and any concrete geometric/printability improvements)."
+                    )
+                    sc_usr = (
+                        f"USER REQUEST:\n{text[:2000]}\n\n"
+                        f"BUILT SCENE REPORT:\n{json.dumps({'parts_count': len(bb), 'issues': rep.get('issues'), 'print': rep.get('print')}, ensure_ascii=False)[:3500]}"
+                    )
+                    sc_rev_txt, _u = advisors.chat_model(
+                        self.cfg, sc_ext_id, self.llm, sc_sys, sc_usr, timeout=240, max_tokens=1200, temperature=0.15,
+                        images=sc_imgs or None, submodel=sc_ext_mod or None, effort=sc_ext_eff or None,
+                    )
+                    if sc_rev_txt and sc_rev_txt.strip():
+                        self.emit("consult", n=1, why=f"thẩm định độc lập bởi {sc_ext_lbl}", text=sc_rev_txt.strip(), sec=round(time.time() - t_sc_rv, 1))
+                except Exception:  # noqa: BLE001
+                    pass
         if not sc_choices and r.get("ok") and not r.get("stopped"):
             sc_choices = choices_mod.build_scene_post_build_choices(bool(rep.get("print")))
         self.emit("final", text=clean_sc_txt, warnings=r["warnings"], gates=0, steps=r["steps"], sec=r["sec"],
@@ -1665,7 +1769,11 @@ class Session:
                 while True:
                     try:
                         res = p.edit_parts(raw_tags, change_req)
-                        self._emit_mech_finish(mech_dir, p, res, time.time() - t0, "Đã sửa " + ", ".join("@" + t for t in raw_tags))
+                        self._finish_or_external_review_mech(
+                            mech_dir, p, res, planner, planner_model, planner_effort, t0,
+                            "Đã sửa " + ", ".join("@" + t for t in raw_tags),
+                            worker=worker, worker_model=worker_model, worker_effort=worker_effort, web_search=web_search,
+                        )
                         return
                     except Exception as exc:
                         ra += 1
@@ -1690,7 +1798,11 @@ class Session:
                         p = self._mech_project(mech_dir, planner, planner_model, planner_effort, worker, worker_model, worker_effort,
                                                skills=self._mech_skills(about, getattr(self, "_turn_lessons", None)),
                                                auto_eng=auto_eng, web_search=web_search)
-            self._emit_mech_finish(mech_dir, p, res, time.time() - t0, "Đã sửa " + ", ".join("@" + t for t in resolved_tags))
+            self._finish_or_external_review_mech(
+                mech_dir, p, res, planner, planner_model, planner_effort, t0,
+                "Đã sửa " + ", ".join("@" + t for t in resolved_tags),
+                worker=worker, worker_model=worker_model, worker_effort=worker_effort, web_search=web_search,
+            )
             return
         if has_plan and cmd in ("run", "continue"):
             ra = 0
@@ -1698,7 +1810,10 @@ class Session:
                 try:
                     p.approve()
                     res = p.run()
-                    self._emit_mech_finish(mech_dir, p, res, time.time() - t0)
+                    self._finish_or_external_review_mech(
+                        mech_dir, p, res, planner, planner_model, planner_effort, t0,
+                        worker=worker, worker_model=worker_model, worker_effort=worker_effort, web_search=web_search,
+                    )
                     return
                 except Exception as exc:
                     ra += 1
@@ -1732,7 +1847,11 @@ class Session:
                     if auto_r:
                         p.approve()
                         res = p.run()
-                        self._emit_mech_finish(mech_dir, p, res, time.time() - t0, "Đã tự kiểm toán, cập nhật kế hoạch (%d giữ nguyên, %d dựng lại)" % (len(rev["kept"]), len(rev["rebuilt"])))
+                        self._finish_or_external_review_mech(
+                            mech_dir, p, res, planner, planner_model, planner_effort, t0,
+                            "Đã tự kiểm toán, cập nhật kế hoạch (%d giữ nguyên, %d dựng lại)" % (len(rev["kept"]), len(rev["rebuilt"])),
+                            worker=worker, worker_model=worker_model, worker_effort=worker_effort, web_search=web_search,
+                        )
                         return
                     self.emit("final", text="Đã cập nhật kế hoạch thông minh (%d chi tiết giữ nguyên: %s; %d chi tiết cần dựng lại: %s). Kiểm tra rồi bấm **✓ Duyệt kế hoạch & Cho Qwen dựng**."
                               % (len(rev["kept"]), ", ".join(rev["kept"]) or "-", len(rev["rebuilt"]), ", ".join(rev["rebuilt"]) or "-"),
@@ -1808,7 +1927,11 @@ class Session:
                 if auto:
                     p.approve()
                     res = p.run()
-                    self._emit_mech_finish(mech_dir, p, res, time.time() - t0, "Đã tự duyệt kế hoạch và dựng")
+                    self._finish_or_external_review_mech(
+                        mech_dir, p, res, planner, planner_model, planner_effort, t0,
+                        "Đã tự duyệt kế hoạch và dựng",
+                        worker=worker, worker_model=worker_model, worker_effort=worker_effort, web_search=web_search,
+                    )
                     return
                 break
             except Exception as exc:
@@ -1917,6 +2040,50 @@ class Session:
         else:
             self.emit("final", text=clean_m_msg, warnings=0, gates=0, steps=1, sec=round(time.time() - t0, 1), choices=m_choices)
         return r
+
+    def _finish_or_external_review_mech(
+        self, mech_dir, p, res, planner, planner_model, planner_effort, t0,
+        summary_label="", worker=None, worker_model="", worker_effort="", web_search=None,
+    ):
+        """Emit mechanical build result AND — when an external advisor is active & `auto_rounds > 0` on a real STEP build —
+        always run an independent external-model review pass (full `_mech_auto_complete` for Claude CLI, or multimodal advisor audit for agy/codex/API).
+        """
+        auto_r = config.auto_rounds(self.cfg)
+        step_fp = os.path.join(mech_dir, "out", "assembly.step")
+        real_step = os.path.isfile(step_fp) and os.path.getsize(step_fp) > 120
+        ext_id, ext_mod, ext_eff, ext_vis, ext_lbl = (
+            advisors.resolve_external_reviewer(
+                self.cfg, planner, planner_model, planner_effort, confirm_external=getattr(self, "_ext_confirmed", False)
+            )
+            if (auto_r > 0 and real_step and not self.stop and not os.environ.get("CADFABRIC_SKIP_AUTO_REVIEW"))
+            else ("", "", "", False, "")
+        )
+        if ext_id and mech_agent.claude_advisor(self.cfg, ext_id):
+            return self._mech_auto_complete(
+                mech_dir, ext_id, ext_mod, ext_eff, t0,
+                worker=worker, worker_model=worker_model, worker_effort=worker_effort, web_search=web_search,
+            )
+        if ext_id:
+            try:
+                t_rv = time.time()
+                self.emit("phase", what="mech-external-review")
+                spec_s = p.read("spec.md", "")[:3000] if hasattr(p, "read") else ""
+                rv_imgs = self._folder_images(os.path.join(mech_dir, "out")) if ext_vis else []
+                rv_sys = (
+                    "You are the Independent External Mechanical CAD Reviewer for CadFabric. "
+                    "Review the built B-Rep assembly check results, specification, and any attached render/SoM sheet. "
+                    "Reply concisely in Vietnamese (verdict, verified checks, and any concrete DFM/tolerance recommendations)."
+                )
+                rv_usr = f"SPEC:\n{spec_s}\n\nBUILD CHECK SUMMARY:\n{json.dumps(res or {}, ensure_ascii=False, default=str)[:3500]}"
+                rv_txt, _u = advisors.chat_model(
+                    self.cfg, ext_id, self.llm, rv_sys, rv_usr, timeout=240, max_tokens=1200, temperature=0.15,
+                    images=rv_imgs or None, submodel=ext_mod or None, effort=ext_eff or None,
+                )
+                if rv_txt and rv_txt.strip():
+                    self.emit("consult", n=1, why=f"thẩm định cơ khí độc lập bởi {ext_lbl}", text=rv_txt.strip(), sec=round(time.time() - t_rv, 1))
+            except Exception:  # noqa: BLE001
+                pass
+        return self._emit_mech_finish(mech_dir, p, res, time.time() - t0, summary_label)
 
     def _mech_auto_complete(self, mech_dir, planner, planner_model, planner_effort, t0, worker=None, worker_model="", worker_effort="",
                             web_search=None, first=None, rounds=None):
@@ -3769,6 +3936,7 @@ def make_handler(sess, token, hosts, data_dir):
                     can_qwen_pic = eff_dm in ("mech", "arch")
                     if not (advisors.can_see_images(a) or (can_qwen_pic and planner in ("qwen", "nothink", "think"))):   # CAD & Arch design also show pictures to internal Qwen
                         return self._send(400, {"error": "pictures can only be sent to Claude or Antigravity CLI (choose one of them as the advisor); to ask about a picture, write a question: Qwen can look at it"})
+                sess._ext_confirmed = bool(body.get("confirm_external"))
                 ok = sess.send(text, planner, files, ups, imgs or None, worker=worker,
                                planner_model=p_model, planner_effort=p_effort, worker_model=w_model, worker_effort=w_effort,
                                print_mode=str(body.get("print_mode") or "auto").strip().lower(), design_mode=d_mode, docs_flag=flag,

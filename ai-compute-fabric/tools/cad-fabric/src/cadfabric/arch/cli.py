@@ -159,6 +159,69 @@ def cmd_edit(a):
     return 0 if built["checks"]["all_ok"] else 4
 
 
+def cmd_review(a):
+    import base64
+    import os
+    from .. import advisors, config, workspace as ws_mod
+    from ..llm import LLM
+    from . import adaptive_advisor, spec_schema
+    cfg = config.load()
+    llm = LLM(cfg)
+    ext_id, ext_mod, ext_eff, ext_vis, ext_lbl = advisors.resolve_external_reviewer(
+        cfg, a.advisor or "", confirm_external=True
+    )
+    use_id = ext_id or "think"
+    use_lbl = ext_lbl or "Qwen Think"
+
+    rdir = engine.rev_dir(a.project, a.rev)
+    spec, _ = engine.load_spec(a.project, a.rev)
+    chk_p = os.path.join(rdir, "build", "check_report.json")
+    est_p = os.path.join(rdir, "cost", "estimate.json")
+    chk = json.loads(open(chk_p, encoding="utf-8").read()) if os.path.isfile(chk_p) else {"passed": 0, "total": 0, "results": []}
+    est_raw = json.loads(open(est_p, encoding="utf-8").read()) if os.path.isfile(est_p) else {}
+    est_sum = {
+        "mode_2_known_subtotal_vnd": (est_raw.get("mode_2_detailed_boq_summary") or {}).get("known_combined_subtotal_vnd"),
+        "missing_gates_count": len((est_raw.get("mode_2_detailed_boq_summary") or {}).get("missing_or_unapproved_items") or []),
+    }
+
+    eval_imgs = []
+    if ext_vis or not ext_id:
+        for cp in (
+            os.path.join(rdir, "renders", "01_facade_shift_lens.png"),
+            os.path.join(rdir, "renders", "03_section_dollhouse_3d.png"),
+            os.path.join(rdir, "renders", "05_interior_restaurant_hall.png"),
+            os.path.join(rdir, "build", "som_visual_judge.png"),
+        ):
+            if len(eval_imgs) >= ws_mod.MAX_SEND_IMAGES:
+                break
+            if os.path.isfile(cp) and os.path.getsize(cp) <= ws_mod.MAX_SEND_IMAGE_BYTES:
+                with open(cp, "rb") as fi:
+                    eval_imgs.append({"name": os.path.basename(cp), "mime": "image/png", "data": base64.b64encode(fi.read()).decode("ascii")})
+
+    def ask_eval(system, user, images=None, **_kw):
+        reply, usage = advisors.chat_model(
+            cfg, use_id, llm, system, user, timeout=300, max_tokens=2500, temperature=0.15,
+            images=images or None, vision=bool(images),
+            submodel=(ext_mod or None) if ext_id else None,
+            effort=(ext_eff or None) if ext_id else None,
+        )
+        return reply, usage or {}
+
+    rev_res = adaptive_advisor.run_post_build_evaluation(
+        spec, chk, est_sum, ask_fn=ask_eval, render_images=eval_imgs, reviewer_label=use_lbl, save_dir=rdir
+    )
+    auto_ops = (rev_res.get("auto_fix_patch") or {}).get("operations") or []
+    if getattr(a, "auto_fix", False) and rev_res.get("verdict") == "AUTO_FIX" and auto_ops:
+        patched = spec_schema.apply_spec_patch(spec, {"operations": auto_ops})
+        with open(os.path.join(rdir, "design_spec.json"), "w", encoding="utf-8") as fsp:
+            json.dump(patched, fsp, ensure_ascii=False, indent=2)
+        built = engine.build_full_bim_package(a.project, rev=a.rev, backend=a.backend)
+        rev_res["auto_fix_applied"] = True
+        rev_res["post_fix_checks"] = built["checks"]
+    print(json.dumps(rev_res, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="cadfabric arch", description="Architectural & OpenBIM design, QTO, drawings & Cycles rendering")
     sub = ap.add_subparsers(dest="subcmd", required=True)
@@ -242,6 +305,14 @@ def main(argv=None):
     p.add_argument("--backend", default="auto", choices=("auto", "local", "docker"))
     p.add_argument("request", nargs="+")
     p.set_defaults(fn=cmd_edit)
+
+    p = sub.add_parser("review", help="Run independent external advisor multimodal audit (3D renders + OpenBIM + BOQ) with optional auto-fix")
+    p.add_argument("--project", required=True)
+    p.add_argument("--rev", default="rev1")
+    p.add_argument("--advisor", default=None, help="External advisor id (defaults to configured external advisor, e.g. claude/agy/codex)")
+    p.add_argument("--auto-fix", action="store_true", help="Automatically apply objective SpecPatch fixes and rebuild IFC4/BOQ")
+    p.add_argument("--backend", default="auto", choices=("auto", "local", "docker"))
+    p.set_defaults(fn=cmd_review)
 
     args = ap.parse_args(argv)
     return args.fn(args)
