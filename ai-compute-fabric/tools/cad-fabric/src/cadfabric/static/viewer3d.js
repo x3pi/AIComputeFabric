@@ -1182,27 +1182,35 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     return out;
   };
 
+  let clipActive = false;
+  const activeClipPlanes = [clipPlane];
+  const _secNormal = new THREE.Vector3();
   const applySection = () => {
     if (secAxis === "off" || sceneBox.isEmpty()) {
       secHelper.visible = false;
-      for (const mat of allSceneMats()) {
-        mat.clippingPlanes = null;
-        mat.needsUpdate = true;
+      if (clipActive) {
+        clipActive = false;
+        for (const mat of allSceneMats()) {
+          mat.clippingPlanes = null;
+          mat.needsUpdate = true;
+        }
       }
-      renderNow(true);
+      kickLoop(0);
       return;
     }
     const ax = secAxis;
     const minV = sceneBox.min[ax], maxV = sceneBox.max[ax];
     const span = Math.max(1e-6, maxV - minV);
     const val = minV + span * secNorm;
-    const nVec = new THREE.Vector3(ax === "x" ? -1 : 0, ax === "y" ? -1 : 0, ax === "z" ? -1 : 0);
-    clipPlane.set(nVec, val);
-    const active = [clipPlane];
-    for (const mat of allSceneMats()) {
-      mat.clippingPlanes = active;
-      mat.clipShadows = true;
-      mat.needsUpdate = true;
+    _secNormal.set(ax === "x" ? -1 : 0, ax === "y" ? -1 : 0, ax === "z" ? -1 : 0);
+    clipPlane.set(_secNormal, val);
+    if (!clipActive) {
+      clipActive = true;
+      for (const mat of allSceneMats()) {
+        mat.clippingPlanes = activeClipPlanes;
+        mat.clipShadows = true;
+        mat.needsUpdate = true;
+      }
     }
     secHelper.position.copy(center);
     secHelper.position[ax] = val;
@@ -1212,7 +1220,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     secHelper.updateMatrix();
     secHelper.updateMatrixWorld(true);
     secHelper.visible = true;
-    renderNow(true);
+    kickLoop(60);
   };
 
   const setShadingMode = (mode) => {
@@ -1493,6 +1501,24 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       applyVisibility();
       applyHighlight();
       renderNow(true);
+    },
+    setPartsHiddenBatch(predicateOrMap) {
+      let changed = false;
+      const isFn = typeof predicateOrMap === "function";
+      for (const [id, entry] of parsed.partsMap) {
+        const next = isFn
+          ? !!predicateOrMap(id)
+          : (predicateOrMap && Object.prototype.hasOwnProperty.call(predicateOrMap, id) ? !!predicateOrMap[id] : entry.hidden);
+        if (entry.hidden !== next) {
+          entry.hidden = next;
+          changed = true;
+          if (isolatedId === id && next) isolatedId = null;
+        }
+      }
+      if (!changed) return;
+      applyVisibility();
+      applyHighlight();
+      kickLoop(0);
     },
     isPartHidden(id) {
       return !!parsed.partsMap.get(id)?.hidden;

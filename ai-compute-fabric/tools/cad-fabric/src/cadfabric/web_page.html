@@ -122,6 +122,14 @@ aside h3{margin:0;padding:11px 14px;font-size:12px;letter-spacing:.05em;text-tra
 @supports not (accent-color:auto){input[type="checkbox"]{outline:1px solid var(--line)}}
 :where(.btn,.mpill,.meff,.psel-s,#vsplit,#hsplit):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .v3ctrl{position:absolute;left:12px;right:12px;bottom:12px;padding:6px 10px;border-radius:10px;background:color-mix(in srgb,var(--panel) 88%,transparent);border:1px solid var(--line);backdrop-filter:blur(6px);z-index:4;flex-wrap:wrap}
+.vpop-wrap{position:relative;display:inline-flex;align-items:center}
+.vpop-btn{display:inline-flex;align-items:center;gap:4px;min-block-size:26px;padding:2px 8px;font-size:12px;white-space:nowrap}
+.vpop-btn[aria-expanded="true"]{border-color:var(--accent);color:var(--accent)}
+.vpop-menu{position:absolute;bottom:calc(100% + 6px);left:0;min-width:178px;max-height:260px;overflow-y:auto;padding:4px;border-radius:9px;background:var(--panel);border:1px solid var(--line);box-shadow:0 10px 28px rgba(0,0,0,.22);z-index:40;display:flex;flex-direction:column;gap:2px}
+.vpop-menu[hidden]{display:none}
+.vpop-opt{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;border:0;background:transparent;color:var(--ink);font:inherit;font-size:12.5px;padding:6px 9px;border-radius:6px;cursor:pointer;white-space:nowrap}
+.vpop-opt:hover,.vpop-opt:focus-visible{background:color-mix(in srgb,var(--accent) 14%,transparent);outline:none}
+.vpop-opt[aria-selected="true"]{background:var(--accent);color:var(--accent-ink);font-weight:600}
 .psel{padding:0 14px 8px;display:flex;flex-direction:column;gap:6px}.psel[hidden]{display:none}
 .psel-row{display:flex;align-items:center;gap:6px}
 .psel-s{flex:1;min-width:0;border:1px solid var(--line);background:var(--bg);border-radius:7px;padding:4px 8px;font-size:12.5px}
@@ -209,7 +217,7 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
   <div id="tabbar" hidden></div>
   <div id="log"><div class="col" id="col"></div></div>
   <div id="viewer"><div class="sfhead"><b id="vname"></b><span id="vmodes"></span><span class="sp"></span><span class="mute small" id="vinfo"></span><button type="button" class="btn small" id="vatt">Đính kèm vào chat</button></div>
-   <div id="vbody"><img id="vimg" hidden alt=""><video id="vvid" controls width="960" height="720" hidden></video><iframe id="vpdf" title="Xem tài liệu PDF" hidden></iframe><div id="v3d" hidden></div><div id="v3ctrl" class="panim v3ctrl" hidden><button type="button" class="btn small" id="vplay" aria-label="Phát hoặc tạm dừng chuyển động" title="Phát / Tạm dừng chuyển động">⏸</button><label for="vrange" class="vh">Tiến độ chuyển động</label><input type="range" id="vrange" class="cfrange" min="0" max="1000" step="1" value="0" aria-valuetext="0%"><span class="small mute panim-p" id="vpct">0%</span><button type="button" class="btn small" id="vrst" aria-label="Đặt lại góc nhìn 3D" title="Đặt lại góc nhìn 3D">⟲</button><span id="vexpw" style="display:inline-flex;align-items:center;gap:5px;margin-left:6px"><label for="vexp" class="small mute">💥 Tách lớp</label><input type="range" id="vexp" class="cfrange" style="width:82px" min="0" max="1000" step="1" value="0" aria-valuetext="0%"><span class="small mute panim-p" id="vexpp">0%</span></span><span id="varch_bar" style="display:inline-flex;align-items:center;gap:5px;margin-left:8px" hidden><label for="vsec_up" class="small mute">✂ Cắt tầng</label><input type="range" id="vsec_up" class="cfrange" style="width:88px" min="50" max="1000" step="5" value="1000" aria-valuetext="100%"><label for="varch_fl" class="vh">Lọc tầng BIM</label><select id="varch_fl" class="psel-s" style="min-width:74px;padding:2px 5px" title="Lọc riêng từng tầng kiến trúc"><option value="">Tất cả tầng</option></select><button type="button" class="btn small" id="varch_mep" aria-pressed="true" title="Ẩn hoặc hiện toàn bộ đường ống nước &amp; dây điện 3D">⚡ Điện-Nước</button><button type="button" class="btn small" id="varch_xray" aria-pressed="false" title="Bật/tắt chế độ nhìn xuyên thấu X-Ray">🔍 X-Ray</button></span></div><div id="vmd" class="md" hidden></div><div id="vcode" hidden></div><pre id="vtext"></pre></div></div>
+   <div id="vbody"><img id="vimg" hidden alt=""><video id="vvid" controls width="960" height="720" hidden></video><iframe id="vpdf" title="Xem tài liệu PDF" hidden></iframe><div id="v3d" hidden></div><div id="v3ctrl" class="panim v3ctrl" hidden><button type="button" class="btn small" id="vplay" aria-label="Phát hoặc tạm dừng chuyển động" title="Phát / Tạm dừng chuyển động">⏸</button><label for="vrange" class="vh">Tiến độ chuyển động</label><input type="range" id="vrange" class="cfrange" min="0" max="1000" step="1" value="0" aria-valuetext="0%"><span class="small mute panim-p" id="vpct">0%</span><button type="button" class="btn small" id="vrst" aria-label="Đặt lại góc nhìn 3D" title="Đặt lại góc nhìn 3D">⟲</button><span id="vexpw" style="display:inline-flex;align-items:center;gap:5px;margin-left:6px"><label for="vexp" class="small mute">💥 Tách lớp</label><input type="range" id="vexp" class="cfrange" style="width:82px" min="0" max="1000" step="1" value="0" aria-valuetext="0%"><span class="small mute panim-p" id="vexpp">0%</span></span><span id="varch_bar" role="group" aria-label="Bộ lọc tầng và hệ thống Điện-Nước" style="display:inline-flex;align-items:center;gap:5px;margin-left:8px" hidden><label for="vsec_up" class="small mute">✂ Cắt tầng</label><input type="range" id="vsec_up" class="cfrange" style="width:88px" min="50" max="1000" step="5" value="1000" aria-valuetext="100%"><span class="vpop-wrap"><button type="button" id="varch_fl_btn" class="btn small vpop-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="varch_fl_menu" title="Bấm để mở danh sách lọc tầng (không cần giữ chuột)">🏢 Tất cả tầng ▾</button><div id="varch_fl_menu" class="vpop-menu" role="listbox" aria-label="Chọn tầng kiến trúc" hidden></div></span><span class="vpop-wrap"><button type="button" id="varch_mep_btn" class="btn small vpop-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="varch_mep_menu" title="Bấm để mở chế độ xem Điện-Nước (không cần giữ chuột)">⚡💧 Đầy đủ (Nhà + ĐN) ▾</button><div id="varch_mep_menu" class="vpop-menu" role="listbox" aria-label="Chế độ hiển thị Điện-Nước" hidden></div></span><button type="button" class="btn small" id="varch_xray" aria-pressed="false" title="Bật/tắt chế độ nhìn xuyên thấu X-Ray">🔍 X-Ray</button></span></div><div id="vmd" class="md" hidden></div><div id="vcode" hidden></div><pre id="vtext"></pre></div></div>
   <div class="composer">
    <div class="box">
     <textarea id="text" rows="1" placeholder="Nhắn tin như trợ lý LLM bình thường (hỏi đáp, đọc PDF, viết code) — khi yêu cầu thiết kế hoặc sửa mô hình mới tự kích hoạt ⚙ CAD Cơ khí…"></textarea>
@@ -531,7 +539,7 @@ function md(text){const m_=takeMath(text);mathFound=m_.found;const box=el("div",
 function col(){return $("col")}
 function put(e){stamp(e);const log=$("log"),near=log.scrollHeight-log.scrollTop-log.clientHeight<140;if(workEl&&workEl.parentNode)col().insertBefore(e,workEl);else col().appendChild(e);if(near)log.scrollTop=1e9}
 let phase=null;
-const PH={chat:"Đang trả lời",plan:"Cố vấn đang lập kế hoạch",parts:"Qwen đang dựng chi tiết",build:"Blender đang dựng và kiểm tra cảnh",review:"Cố vấn đang duyệt kết quả",undo:"Hoàn tác chỉnh sửa chưa đạt","advisor-skills":"Đang hỏi kỹ năng cố vấn",llm:"Qwen đang suy nghĩ",cad:"Đang dựng bằng CadQuery","mech-setup":"Đang khởi tạo Sandbox Docker lần đầu (1–2 phút)","mech-research":"Cố vấn đang tra cứu web & phân tích tiêu chuẩn","mech-calc":"Đang chạy & kiểm chứng công thức kỹ thuật trong Docker","mech-plan":"Cố vấn đang lập kế hoạch cơ khí","mech-worker":"Qwen đang dựng chi tiết cơ khí","mech-strong":"Cố vấn đang hỗ trợ kỹ thuật","mech-agent":"Claude đang sửa thiết kế","mech-agent-plan":"Claude đang nghiên cứu và đánh giá yêu cầu","mech-assembly":"Đang kiểm tra lắp ghép sandbox","mech-blender":"Blender đang dựng & xuất video","mech-retry":"Đang đợi máy chủ model & tự động tiếp tục","arch-plan":"🏛 Phân tích ảnh mặt tiền & tổng hợp phương án Kiến trúc (Vision AI)","arch-patch":"🏛 Cập nhật tham số Kiến trúc & kiểm toàn vẹn IFC GUID","arch-build":"📐 Biên dịch OpenBIM IFC4, đi ống Điện-Nước 3D, kiểm 6 cổng & xuất 8 tờ A3 + Dự toán BOQ","arch-render":"🎨 Render 5 góc phối cảnh 3D Studio (Blender Cycles GPU + AgX) & xuất mô hình 3D đầy đủ","arch-package":"📦 Đóng gói Hồ sơ Bàn giao Full (.zip + Báo cáo PDF)","docs-scan":"Đang mở tài liệu","docs-read":"Đang đọc tài liệu","docs-merge":"Đang gộp ghi chú","docs-sum":"Đang soạn câu trả lời","research-web":"Cố vấn đang tra cứu internet & phân tích","research-ask":"Đang phân tích phương án kỹ thuật"};
+const PH={chat:"Đang trả lời",plan:"Cố vấn đang lập kế hoạch",parts:"Qwen đang dựng chi tiết",build:"Blender đang dựng và kiểm tra cảnh",review:"Cố vấn đang duyệt kết quả",undo:"Hoàn tác chỉnh sửa chưa đạt","advisor-skills":"Đang hỏi kỹ năng cố vấn",llm:"Qwen đang suy nghĩ",cad:"Đang dựng bằng CadQuery","mech-setup":"Đang khởi tạo Sandbox Docker lần đầu (1–2 phút)","mech-research":"Cố vấn đang tra cứu web & phân tích tiêu chuẩn","mech-calc":"Đang chạy & kiểm chứng công thức kỹ thuật trong Docker","mech-plan":"Cố vấn đang lập kế hoạch cơ khí","mech-worker":"Qwen đang dựng chi tiết cơ khí","mech-strong":"Cố vấn đang hỗ trợ kỹ thuật","mech-agent":"Claude đang sửa thiết kế","mech-agent-plan":"Claude đang nghiên cứu và đánh giá yêu cầu","mech-assembly":"Đang kiểm tra lắp ghép sandbox","mech-blender":"Blender đang dựng & xuất video","mech-retry":"Đang đợi máy chủ model & tự động tiếp tục","arch-research":"🔬 Nghiên cứu loại hình, quy chuẩn QCVN/TCVN & thích nghi hệ con kỹ thuật","arch-plan":"🏛 Phân tích ảnh mặt tiền & tổng hợp phương án Kiến trúc (Vision AI)","arch-patch":"🏛 Cập nhật tham số / hệ thống kỹ thuật & kiểm toàn vẹn IFC GUID","arch-build":"📐 Biên dịch OpenBIM IFC4, đi ống Điện-Nước & hệ con 3D, kiểm cổng kỹ thuật & xuất 8 tờ A3 + BOQ","arch-render":"🎨 Render 5 góc phối cảnh 3D Studio (Blender Cycles GPU + AgX) & xuất mô hình 3D đầy đủ","arch-package":"📦 Đóng gói Hồ sơ Bàn giao Full (.zip + Báo cáo PDF)","arch-evaluate":"🧠 Agent thẩm tra trường hợp cụ thể & đề xuất bổ sung 1-click","docs-scan":"Đang mở tài liệu","docs-read":"Đang đọc tài liệu","docs-merge":"Đang gộp ghi chú","docs-sum":"Đang soạn câu trả lời","research-web":"Cố vấn đang tra cứu internet & phân tích","research-ask":"Đang phân tích phương án kỹ thuật"};
 async function mechAct(op,btn){if(busy)return;if(btn)btn.disabled=true;const r=await api("/api/mech",{op});if(!r.ok){if(btn)btn.disabled=false;toast("✗ "+(r.d.error||r.status));return}poll()}
 const STAGE={spec:"viết đặc tả","spec-research":"tra cứu web, sáng chế & tiêu chuẩn","spec-calc":"viết & chạy calc.py kiểm bền","spec-revise":"cập nhật đặc tả spec.md","spec-requirements":"lập danh sách đo kiểm","spec-autocheck":"nghiên cứu & viết bộ kiểm sandbox riêng","plan-design":"bước 1/2: thiết kế chi tiết","plan-assembly":"bước 2/2: lắp ghép","plan-revise":"cập nhật kế hoạch thông minh (Smart Diff)"};
 let acts=[],actAt=0,stopping=false,lost=0;
@@ -740,7 +748,7 @@ function appendArchReportUI(hostEl,rep){
   for(const rel of rels){
    const card=el("div","");card.style.cssText="border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg2,#f8f7f4);cursor:pointer";
    card.onclick=()=>sfView(rel,"image");
-   const im=document.createElement("img");im.loading="lazy";im.src="/api/download?path="+encodeURIComponent(rel)+"&_="+Date.now();im.alt=rel;
+   const im=document.createElement("img");im.loading="lazy";im.src="/api/raw?path="+encodeURIComponent(rel)+"&_="+Date.now();im.alt=rel;
    im.style.cssText="width:100%;height:135px;object-fit:cover;display:block";
    const cap=el("div","small mute",rel.split("/").pop());cap.style.cssText="padding:4px 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
    card.append(im,cap);bd.appendChild(card);
@@ -1070,7 +1078,7 @@ async function mountSidebarFile3d(focusSel){
    if(!sf.glb){const r=await fetch("/api/blendglb?path="+encodeURIComponent(sf.rel)+"&_="+Date.now());if(!r.ok)throw new Error("no glb");sf.glb=await r.arrayBuffer()}
    if(curTab!=="chat"||lastVol||sidebarFile3d!==sf)return;
    box.classList.add("is3d");
-   h=await m.showGlb(box,sf.glb,{onTick:p=>{if(!preview3d||!preview3d.playing)return;syncSlider($("prange"),$("ppct"),p*1000)},onSelect:id=>onPartSelectInFile(sf.rel,id),onEdit:id=>editPartInChat(id,sf.rel)});
+   h=await m.showGlb(box,sf.glb,{onTick:p=>{if(!preview3d||!preview3d.playing)return;syncSlider($("prange"),$("ppct"),p*1000)},onSelect:id=>onPartSelectInFile(sf.rel,id),onEdit:id=>editPartInChat(id,sf.rel),onHover:id=>{const ph=$("phint");if(!ph)return;if(id){const em=_lookupArchElement(id,_curArchData&&_curArchData.elements);const lbl=em&&em.name?("["+(em.storey_id||"")+"] "+em.name+" ("+id+")"):id;ph.textContent="Trỏ: "+lbl+" — bấm chọn xem thông số & giá BOQ"}else{ph.textContent=preview3d&&preview3d.selected?"Đang chọn: "+preview3d.selected+" · Bấm lại nếu bị che":"Kéo xoay · Bấm cấu kiện/ổ cắm/ống trên 3D để xem thông tin"}}});
   }else if(sf.kind==="stl"){
    if(!sf.stl){const r=await fetch("/api/rawstl?path="+encodeURIComponent(sf.rel)+"&_="+Date.now());if(!r.ok)throw new Error("no stl");sf.stl=await r.arrayBuffer()}
    if(curTab!=="chat"||lastVol||sidebarFile3d!==sf)return;
@@ -1196,11 +1204,102 @@ if($("mbtn_cyc"))$("mbtn_cyc").onclick=async()=>{
 };
 let _archMapCache={};
 let _curArchData=null;
-function _archRevFromRel(rel){const m=String(rel||"").match(/^revisions\/(rev\d+)\//);return m?m[1]:""}
-function _isMepPartId(pid,em){
- if(em&&["IfcPipeSegment","IfcPipeFitting","IfcCableCarrierSegment","IfcElectricDistributionBoard","IfcOutlet","IfcSwitchingDevice","IfcUnitaryEquipment"].includes(em.ifc_class))return true;
- return /^(MEP_|PIPE-|FIT-|COND-|EL-|MSB-|DB-)/.test(String(pid||""));
+let _archFlVal="";
+let _archMepVal="all";
+let _archPopBound=false;
+const _ARCH_MEP_OPTS=[
+ {value:"all",label:"⚡💧 Đầy đủ (Nhà + Kết cấu + ĐN)"},
+ {value:"mep_only",label:"🔌 Chỉ Điện & Nước"},
+ {value:"elec_only",label:"⚡ Chỉ Điện (Ổ cắm · Tủ · Đèn)"},
+ {value:"plumb_only",label:"💧 Chỉ Cấp & Thoát Nước"},
+ {value:"struct_mep",label:"🏗 Khung Kết cấu + Điện Nước"},
+ {value:"arch_only",label:"🧱 Kiến trúc thuần (Ẩn ĐN)"},
+];
+function _closeArchMenus(exceptId){
+ for(const [bid,mid] of [["varch_fl_btn","varch_fl_menu"],["varch_mep_btn","varch_mep_menu"]]){
+  if(mid===exceptId)continue;
+  const b=$(bid),m=$(mid);
+  if(m)m.hidden=true;
+  if(b)b.setAttribute("aria-expanded","false");
+ }
 }
+function _bindArchMenu(btnId,menuId,options,getVal,onPick){
+ const btn=$(btnId),menu=$(menuId);
+ if(!btn||!menu)return;
+ const sync=()=>{
+  const cur=getVal();
+  const hit=options.find(o=>o.value===cur)||options[0];
+  if(hit)btn.textContent=hit.label+" ▾";
+  menu.replaceChildren();
+  for(const o of options){
+   const item=document.createElement("button");
+   item.type="button";item.className="vpop-opt";item.setAttribute("role","option");
+   const sel=(o.value===cur);
+   item.setAttribute("aria-selected",sel?"true":"false");
+   item.textContent=o.label+(sel?" ✓":"");
+   item.onclick=(ev)=>{
+    ev.stopPropagation();
+    onPick(o.value);
+    sync();
+    _closeArchMenus("");
+    btn.focus();
+   };
+   menu.appendChild(item);
+  }
+ };
+ sync();
+ btn.onclick=(ev)=>{
+  ev.stopPropagation();
+  const willOpen=menu.hidden;
+  _closeArchMenus(willOpen?menuId:"");
+  menu.hidden=!willOpen;
+  btn.setAttribute("aria-expanded",willOpen?"true":"false");
+  if(willOpen){
+   const act=menu.querySelector('[aria-selected="true"]')||menu.firstElementChild;
+   if(act)act.focus();
+  }
+ };
+ menu.onkeydown=(ev)=>{
+  const items=[...menu.querySelectorAll(".vpop-opt")];
+  const idx=items.indexOf(document.activeElement);
+  if(ev.key==="Escape"){ev.preventDefault();_closeArchMenus("");btn.focus();}
+  else if(ev.key==="ArrowDown"&&items.length){ev.preventDefault();items[(idx+1+items.length)%items.length].focus();}
+  else if(ev.key==="ArrowUp"&&items.length){ev.preventDefault();items[(idx-1+items.length)%items.length].focus();}
+ };
+ if(!_archPopBound){
+  _archPopBound=true;
+  document.addEventListener("click",(ev)=>{
+   if(!ev.target.closest||!ev.target.closest(".vpop-wrap"))_closeArchMenus("");
+  });
+  document.addEventListener("keydown",(ev)=>{if(ev.key==="Escape")_closeArchMenus("")});
+ }
+}
+function _archRevFromRel(rel){const m=String(rel||"").match(/^revisions\/(rev\d+)\//);return m?m[1]:""}
+function _lookupArchElement(pid,els){
+ if(!els||!pid)return null;
+ if(els[pid])return els[pid];
+ let s=String(pid).replace(/\.\d+$/,"");
+ if(els[s])return els[s];
+ while(s.includes("_")){
+  s=s.slice(0,s.lastIndexOf("_"));
+  if(els[s])return els[s];
+ }
+ return null;
+}
+function _isStructPartId(pid,em){
+ const cls=(em&&em.ifc_class)||"";
+ const up=String(pid||"").toUpperCase();
+ return ["IfcColumn","IfcBeam","IfcFooting"].includes(cls)||/^(COL-|BMX-|BMY-|FTG-)/.test(up);
+}
+function _mepCategory(pid,em){
+ const cls=(em&&em.ifc_class)||"";
+ const up=String(pid||"").toUpperCase();
+ if(["IfcPipeSegment","IfcPipeFitting","IfcDuctSegment","IfcFan","IfcAirTerminalBox","IfcInterceptor","IfcPump"].includes(cls)||/^(MEP_NUOC|MEP_THONGGIO|PIPE-|FIT-|PLUMB|PLB-|HVAC-|DUCT-)/.test(up))return "plumb";
+ if(["IfcCableCarrierSegment","IfcElectricDistributionBoard","IfcOutlet","IfcSwitchingDevice","IfcLightFixture","IfcUnitaryEquipment","IfcAlarm","IfcSensor","IfcFireSuppressionTerminal","IfcProtectiveDevice","IfcCommunicationsAppliance","IfcAudioVisualAppliance"].includes(cls)||/^(MEP_DIEN|MEP_TUDIEN|MEP_PCCC|MEP_CHONGSET|COND-|EL-|ELDEV-|ELRUN-|MSB-|DB-|FIRE-|FIRERUN-|LTG-|LTGRUN-|ELV-|ELVRUN-|BKP-)/.test(up))return "elec";
+ if(/^MEP_/.test(up))return "mep";
+ return "";
+}
+function _isMepPartId(pid,em){return !!_mepCategory(pid,em)}
 function _partStoreyId(pid,em){
  if(em&&em.storey_id)return em.storey_id;
  const m=String(pid||"").match(/(?:^|[-_])(F\d+|ROOF)(?:[-_]|$)/);
@@ -1218,44 +1317,77 @@ async function ensureArchBimForRel(rel,h){
  if(!_curArchData){if(bar)bar.hidden=true;if(sumBox)sumBox.hidden=true;return}
  if(bar&&h){
   bar.hidden=false;
-  const flSel=$("varch_fl");
-  if(flSel){
-   const curV=flSel.value||"";
-   flSel.replaceChildren(el("option","","🏢 Tất cả tầng"));flSel.firstChild.value="";
-   for(const st of (_curArchData.storeys||[])){const o=document.createElement("option");o.value=st.id;o.textContent="Tầng "+st.id+" ("+(st.elevation_mm/1000).toFixed(1)+"m)";flSel.appendChild(o)}
-   flSel.value=curV;
-   flSel.onchange=()=>{
-    const want=flSel.value,ah=active3d()||h,els=_curArchData.elements||{};
-    if(!ah)return;
-    for(const pid of (ah.partIds||[])){
-     if(!want){ah.setPartHidden(pid,false);continue}
-     const sid=_partStoreyId(pid,els[pid]);
-     ah.setPartHidden(pid,!!(sid&&sid!==want));
-    }
-    renderSelectedPart(ah.selected);
+  const applyArchFilters=()=>{
+   const ah=active3d()||h,els=_curArchData.elements||{};
+   if(!ah)return;
+   const want=_archFlVal||"";
+   const mepMode=_archMepVal||"all";
+   const shouldHide=(pid)=>{
+    const em=_lookupArchElement(pid,els),cat=_mepCategory(pid,em),isSt=_isStructPartId(pid,em);
+    if(mepMode==="mep_only"&&!cat)return true;
+    if(mepMode==="elec_only"&&cat!=="elec")return true;
+    if(mepMode==="plumb_only"&&cat!=="plumb")return true;
+    if(mepMode==="struct_mep"&&!cat&&!isSt)return true;
+    if(mepMode==="arch_only"&&(cat||isSt))return true;
+    if(!want)return false;
+    const sid=_partStoreyId(pid,em);
+    return !!(sid&&sid!==want);
    };
+   if(typeof ah.setPartsHiddenBatch==="function"){
+    ah.setPartsHiddenBatch(shouldHide);
+   }else{
+    for(const pid of (ah.partIds||[]))ah.setPartHidden(pid,shouldHide(pid));
+   }
+   const pkEl=$("ppick");
+   if(pkEl){
+    for(const opt of pkEl.options){if(opt.value)opt.hidden=shouldHide(opt.value)}
+   }
+   let leg=$("arch_mep_legend");
+   if(sumBox){
+    const showLeg=(mepMode==="mep_only"||mepMode==="elec_only"||mepMode==="plumb_only"||mepMode==="struct_mep");
+    if(showLeg){
+     if(!leg){
+      leg=el("div","mute");leg.id="arch_mep_legend";leg.style.cssText="margin-top:4px;padding-top:4px;border-top:1px dashed var(--line);font-size:11.5px";
+      leg.textContent="🎨 Chú giải 3D: 🟠 Ổ cắm 16A/20A · 💠 Ổ cắm IP44 · 🔴 Ổ 32A & Cáp động lực · 🟢 Công tắc & Ống đèn · 🟡 Đèn LED · ⚫ Tủ điện MSB/DB · 🔵 Nước cấp PPR · 🟧 Thoát nước uPVC (dốc 2%) · ⬜ Khung Cột-Dầm-Móng BTCT";
+      sumBox.appendChild(leg);
+     }
+     leg.hidden=false;
+    }else if(leg){leg.hidden=true}
+   }
+   renderSelectedPart(ah.selected);
+  };
+  const pkInit=$("ppick"),elsInit=_curArchData.elements||{};
+  if(pkInit){
+   for(const opt of pkInit.options){
+    if(!opt.value)continue;
+    const em=_lookupArchElement(opt.value,elsInit);
+    if(em&&em.name){
+     const ic=em.ifc_class==="IfcOutlet"?"🔌 ":em.ifc_class==="IfcSwitchingDevice"?"🔘 ":em.ifc_class==="IfcElectricDistributionBoard"?"⚡ ":em.ifc_class==="IfcLightFixture"?"💡 ":em.ifc_class==="IfcPipeSegment"?"💧 ":em.ifc_class==="IfcPipeFitting"?"🔧 ":em.ifc_class==="IfcCableCarrierSegment"?"〰 ":["IfcColumn","IfcBeam","IfcFooting"].includes(em.ifc_class)?"🏗 ":"";
+     opt.textContent=ic+(em.storey_id?"["+em.storey_id+"] ":"")+em.name+" ("+opt.value+")";
+    }
+   }
   }
+  const flOpts=[{value:"",label:"🏢 Tất cả tầng"}];
+  for(const st of (_curArchData.storeys||[]))flOpts.push({value:st.id,label:"Tầng "+st.id+" ("+(st.elevation_mm/1000).toFixed(1)+"m)"});
+  if(!flOpts.some(o=>o.value===_archFlVal))_archFlVal="";
+  _bindArchMenu("varch_fl_btn","varch_fl_menu",flOpts,()=>_archFlVal,(v)=>{_archFlVal=v;applyArchFilters()});
+  _bindArchMenu("varch_mep_btn","varch_mep_menu",_ARCH_MEP_OPTS,()=>_archMepVal,(v)=>{_archMepVal=v;applyArchFilters()});
   const secInp=$("vsec_up");
   if(secInp){
    syncSlider(secInp,null,1000);
+   let secRaf=0,secPendingVal=1000;
    secInp.oninput=()=>{
-    const v=Number(secInp.value)||1000,ah=active3d()||h;
-    syncSlider(secInp,null,v);
-    if(!ah||!ah.setSection)return;
-    const upAx=ah.isZUp?"z":"y";
-    if(v>=995)ah.setSection("off",1);
-    else ah.setSection(upAx,v/1000);
-   };
-  }
-  const mepBtn=$("varch_mep");
-  if(mepBtn){
-   mepBtn.setAttribute("aria-pressed","true");
-   mepBtn.onclick=()=>{
-    const ah=active3d()||h,els=_curArchData.elements||{};
-    const nextVis=mepBtn.getAttribute("aria-pressed")!=="true";
-    mepBtn.setAttribute("aria-pressed",nextVis?"true":"false");
-    for(const pid of (ah.partIds||[])){if(_isMepPartId(pid,els[pid]))ah.setPartHidden(pid,!nextVis)}
-    renderSelectedPart(ah.selected);
+    secPendingVal=Number(secInp.value)||1000;
+    syncSlider(secInp,null,secPendingVal);
+    if(secRaf)return;
+    secRaf=requestAnimationFrame(()=>{
+     secRaf=0;
+     const ah=active3d()||h;
+     if(!ah||!ah.setSection)return;
+     const upAx=ah.isZUp?"z":"y";
+     if(secPendingVal>=995)ah.setSection("off",1);
+     else ah.setSection(upAx,secPendingVal/1000);
+    });
    };
   }
   const xrBtn=$("varch_xray");
@@ -1289,12 +1421,12 @@ function renderSelectedPart(id){
  if(!id||!pids.includes(id)){if(card)card.hidden=true;if(bimBox)bimBox.hidden=true;return}
  if(card)card.hidden=false;
  const meta=activePartMeta(id),dim=meta.size_mm&&meta.size_mm.length===3?meta.size_mm:h.getPartBoxMm(id);
- if($("psel_id"))$("psel_id").textContent=id;
+ const em=_lookupArchElement(id,_curArchData&&_curArchData.elements);
+ if($("psel_id"))$("psel_id").textContent=(em&&em.name)?(em.name+" ("+id+")"):id;
  const colEl=$("psel_col");
  if(colEl){colEl.replaceChildren();if(meta.color&&/^#[0-9a-fA-F]{6}$/.test(meta.color)){const sw=document.createElement("span");sw.className="psel-swatch";sw.style.backgroundColor=meta.color;colEl.appendChild(sw);colEl.appendChild(document.createTextNode(meta.color.toUpperCase()+(meta.finish?" · "+meta.finish:"")))}}
  if($("psel_dim"))$("psel_dim").textContent=dim&&dim.length===3?dim.map(v=>Math.round(v*10)/10).join(" × ")+" mm":"";
  const info=[];if(meta.spec)info.push(meta.spec);if(meta.joint)info.push("Khớp "+meta.joint);if(meta.print_up)info.push("Hướng in "+meta.print_up);
- const em=_curArchData&&_curArchData.elements&&_curArchData.elements[id];
  if(em){
   info.push(em.ifc_class+(em.storey_id?" · Tầng "+em.storey_id:"")+" · ["+em.epistemic_status+"]");
   if(em.sku)info.push("SKU: "+em.sku);
@@ -1303,7 +1435,13 @@ function renderSelectedPart(id){
  if(bimBox){
   bimBox.replaceChildren();
   if(em){
-   bimBox.appendChild(el("div","mute","IFC GUID: "+em.ifc_guid+(em.name?" · "+em.name:"")));
+   bimBox.appendChild(el("div","mute","IFC GUID: "+em.ifc_guid+(em.element_id&&em.element_id!==id?" · Phần tử BIM: "+em.element_id:"")));
+   if(Array.isArray(em.tech_specs)&&em.tech_specs.length){
+    for(const ts of em.tech_specs){
+     const tsEl=el("div",0,"▸ "+ts);tsEl.style.color="var(--fg)";
+     bimBox.appendChild(tsEl);
+    }
+   }
    const cl=em.cost_lines||[];
    if(cl.length){
     let sumVnd=0;
@@ -1319,7 +1457,7 @@ function renderSelectedPart(id){
    }
    bimBox.hidden=false;
   }else if(/^MEP_/.test(id)){
-   const mepDesc={MEP_Nuoc_Cap_PPR_Blue:"Hệ ống cấp nước sạch PPR PN16 toàn nhà (xem tờ ME-01 & BOQ)",MEP_Nuoc_Thoat_uPVC_Orange:"Hệ ống thoát nước uPVC dốc 2.0% + bẫy mỡ bếp (tờ ME-01)",MEP_Dien_ChieuSang_Green:"Hệ ống luồn dây chiếu sáng PVC D20 + Cu 2x1.5mm² (tờ ME-02)",MEP_Dien_DongLuc_Red:"Hệ cáp động lực, ổ cắm RCBO & nguồn bếp hơi 32A (tờ ME-03)",MEP_TuDien_MSB_DB_Va_DieuHoa:"Tủ điện tổng MSB 80A, các tủ tầng DB-F1..F4 & dàn lạnh Inverter"};
+   const mepDesc={MEP_Nuoc_Cap_PPR_Blue:"Hệ ống cấp nước sạch PPR PN16 toàn nhà (xem tờ ME-01 & BOQ)",MEP_Nuoc_Thoat_uPVC_Orange:"Hệ ống thoát nước uPVC dốc 2.0% + bẫy mỡ bếp (tờ ME-01)",MEP_Dien_ChieuSang_Green:"Hệ ống luồn dây chiếu sáng PVC D20 + Cu 2x1.5mm² (tờ ME-02)",MEP_Dien_DongLuc_Red:"Hệ cáp động lực, ổ cắm RCBO & nguồn công suất (tờ ME-03)",MEP_TuDien_MSB_DB_Va_DieuHoa:"Tủ điện tổng MSB, các tủ tầng DB & dàn lạnh Inverter",MEP_PCCC_BaoChay_EXIT:"Hệ thống Báo cháy tự động (FACP, đầu báo nhiệt/khói) & Đèn EXIT thoát nạn",MEP_ChongSet_TiepDia:"Hệ thống Chống sét trực tiếp trên mái & bãi cọc tiếp địa R ≤ 4Ω",MEP_ThongGio_HutMui_BayMo:"Chụp hút mùi bếp Inox, ống gió lên mái, quạt gió tươi & Bẫy mỡ / Bơm tăng áp",MEP_DienNhe_ELV_Backup:"Hệ Điện nhẹ ELV (Tủ Rack, Wi-Fi 6, Camera PoE, Loa BGM) & Nguồn dự phòng ATS/UPS"};
    bimBox.appendChild(el("div",0,"⚡ "+(mepDesc[id]||id)));
    bimBox.appendChild(el("div","mute","Mẹo: Chọn '🏛 BIM X-Ray Kết cấu & Điện Nước' ở menu Mô hình để bấm tra giá từng đoạn ống/tủ điện riêng lẻ!"));
    bimBox.hidden=false;
@@ -2324,7 +2462,7 @@ async function renderTab(t){const id=t.rel,live=()=>curTab===id&&t.mode!==undefi
  if(t.kind==="glb"||t.kind==="blend"){msg(t.kind==="blend"?"Đang chuyển .blend sang 3D…":"Đang tải mô hình 3D…");
   try{if(!t.glb){const r=await fetch("/api/blendglb?path="+encodeURIComponent(t.rel)+"&_="+Date.now());if(!r.ok)throw new Error("không chuyển được sang 3D");t.glb=await r.arrayBuffer()}
    if(!live())return;d3.hidden=false;const m=await loadViewer3d();if(!live()){d3.hidden=true;return}
-   const h=await m.showGlb(d3,t.glb,{onTick:p=>{if(!t.h3d||!t.h3d.playing)return;syncSlider($("vrange"),$("vpct"),p*1000)},onSelect:id=>onPartSelectInFile(t.rel,id),onEdit:id=>editPartInChat(id,t.rel)});
+   const h=await m.showGlb(d3,t.glb,{onTick:p=>{if(!t.h3d||!t.h3d.playing)return;syncSlider($("vrange"),$("vpct"),p*1000)},onSelect:id=>onPartSelectInFile(t.rel,id),onEdit:id=>editPartInChat(id,t.rel),onHover:id=>{const vi=$("vinfo");if(!vi)return;if(id){const em=_lookupArchElement(id,_curArchData&&_curArchData.elements);vi.textContent="Trỏ: "+(em&&em.name?("["+(em.storey_id||"")+"] "+em.name+" ("+id+")"):id)+" — bấm chọn xem thông số & giá BOQ"}}});
    if(!live()){h.dispose();return}h._rel=t.rel;t.h3d=h;tx.hidden=true;sidebarFile3d={rel:t.rel,kind:t.kind,mesh:t.mesh,glb:t.glb,pmeta:t.pmeta||{},selected:(sidebarFile3d&&sidebarFile3d.rel===t.rel?sidebarFile3d.selected:null),cam:null};
    if(sidebarFile3d.selected&&(h.partIds||[]).includes(sidebarFile3d.selected))h.selectPart(sidebarFile3d.selected);
    bind3dControls(h,v3c,$("vplay"),$("vrange"),$("vpct"),$("vrst"));bindExplodeControl(h,$("vexpw"),$("vexp"),$("vexpp"));syncTabPartsSidebar(t);ensureArchBimForRel(t.rel,h);

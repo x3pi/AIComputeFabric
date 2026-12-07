@@ -118,6 +118,8 @@ def propagate_spec(spec: dict) -> dict:
         ("elec_panels", "ELPNL"),
         ("elec_devices", "ELDEV"),
         ("elec_runs", "ELRUN"),
+        ("subsystem_devices", "SUBDEV"),
+        ("subsystem_runs", "SUBRUN"),
     ):
         for item in out.get(group_key) or []:
             eid = item["id"]
@@ -184,6 +186,13 @@ def mirror_lot(spec: dict) -> dict:
         s, e = erun["start_mm"], erun["end_mm"]
         erun["start_mm"] = [W - s[0], s[1], s[2]]
         erun["end_mm"] = [W - e[0], e[1], e[2]]
+    for sdev in out.get("subsystem_devices") or []:
+        p = sdev["pos_mm"]
+        sdev["pos_mm"] = [W - p[0], p[1], p[2]]
+    for srun in out.get("subsystem_runs") or []:
+        s, e = srun["start_mm"], srun["end_mm"]
+        srun["start_mm"] = [W - s[0], s[1], s[2]]
+        srun["end_mm"] = [W - e[0], e[1], e[2]]
     for sh in out.get("mep_shafts") or []:
         x, y, w, d = sh["rect_mm"]
         sh["rect_mm"] = [W - (x + w), y, w, d]
@@ -234,6 +243,40 @@ def apply_spec_patch(spec: dict, patch: dict) -> dict:
                         for fk, fv in fields.items():
                             if fk not in ("id", "ifc_guid"):
                                 item[fk] = fv
+        elif kind == "enable_subsystem":
+            sub_id = str(op.get("subsystem_id") or op.get("id") or "").strip().lower()
+            if sub_id:
+                subs = [dict(x) if isinstance(x, dict) else {"id": str(x), "enabled": True} for x in (out.get("subsystems") or [])]
+                found = False
+                for s in subs:
+                    if str(s.get("id", "")).lower() == sub_id:
+                        s["enabled"] = True
+                        if isinstance(op.get("params"), dict):
+                            s.setdefault("params", {}).update(op["params"])
+                        found = True
+                        break
+                if not found:
+                    subs.append({"id": sub_id, "enabled": True, "params": dict(op.get("params") or {})})
+                out["subsystems"] = subs
+        elif kind == "disable_subsystem":
+            sub_id = str(op.get("subsystem_id") or op.get("id") or "").strip().lower()
+            if sub_id:
+                subs = [dict(x) if isinstance(x, dict) else {"id": str(x), "enabled": True} for x in (out.get("subsystems") or [])]
+                found = False
+                for s in subs:
+                    if str(s.get("id", "")).lower() == sub_id:
+                        s["enabled"] = False
+                        found = True
+                        break
+                if not found:
+                    subs.append({"id": sub_id, "enabled": False})
+                out["subsystems"] = subs
+        elif kind == "set_typology_profile":
+            tid = str(op.get("typology_id") or "").strip().lower()
+            if tid:
+                out["typology_id"] = tid
+                if not out.get("building_type"):
+                    out["building_type"] = tid
     return propagate_spec(out)
 
 

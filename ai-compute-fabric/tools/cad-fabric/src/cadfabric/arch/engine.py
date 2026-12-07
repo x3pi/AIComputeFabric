@@ -10,6 +10,7 @@ from .elec_router import route_building_electrical
 from .mep_router import route_building_mep
 from .spec_schema import apply_spec_patch, is_golden_demo_fixture, mirror_lot, propagate_spec, spec_sha256, validate_design_spec
 from .struct_builder import ensure_structural_framing
+from .subsystems import synthesize_all_subsystems
 
 
 def _sha256_file(path: str) -> str:
@@ -104,6 +105,7 @@ def load_spec(project_dir: str, rev: str = "rev1") -> tuple[dict, str]:
                 raw = ensure_structural_framing(raw)
                 raw = route_building_mep(raw)
                 raw = route_building_electrical(raw)
+                raw = synthesize_all_subsystems(raw)
             return raw, p
     raise FileNotFoundError(f"No `design_spec.json` found in {rdir}")
 

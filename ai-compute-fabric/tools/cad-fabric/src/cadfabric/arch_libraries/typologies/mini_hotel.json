@@ -1,0 +1,41 @@
+{
+  "id": "mini_hotel",
+  "name_vi": "Khách sạn mini / Homestay / Căn hộ dịch vụ",
+  "aliases": ["mini_hotel", "hotel", "homestay", "serviced_apartment", "khach_san", "can_ho_dich_vu"],
+  "layout_strategy": "corridor_rooms",
+  "typical_lot_width_mm": [5000, 16000],
+  "typical_lot_depth_mm": [15000, 32000],
+  "typical_floors": [3, 7],
+  "default_ground_height_mm": 4000,
+  "default_upper_height_mm": 3300,
+  "default_supply_phase": "3P",
+  "applicable_codes_vn": [
+    "QCVN 06:2022/BXD SĐ 1:2023 (An toàn cháy cho cơ sở lưu trú, hành lang thoát nạn)",
+    "TCVN 3890:2023 (Báo cháy tự động đầu báo khói từng phòng, đèn EXIT & chiếu sáng sự cố)",
+    "TCVN 5687:2024 (Cấp gió tươi & thông gió hành lang/WC khép kín)",
+    "TCVN 9206:2012 (Phân nhánh tủ điện tầng & tiếp địa an toàn)",
+    "TCVN 4513:1988 (Bơm tăng áp & cấp nước nóng trung tâm cho phòng nghỉ)"
+  ],
+  "mandatory_subsystems": [
+    "power_lighting_core",
+    "plumbing_drain_core",
+    "fire_alarm_exit",
+    "lightning_earthing",
+    "elv_network_cctv",
+    "grease_trap_booster"
+  ],
+  "recommended_subsystems": [
+    "hvac_exhaust",
+    "backup_ats_ups"
+  ],
+  "rule_overrides": {
+    "stair_headroom_min_mm": 2200,
+    "daylight_wfr_min": 0.12
+  },
+  "design_heuristics": [
+    "Mỗi phòng nghỉ bắt buộc có đầu báo khói quang riêng kết nối tủ trung tâm FACP tại lễ tân tầng 1.",
+    "Hành lang và buồng thang thoát nạn bắt buộc có đèn chỉ dẫn EXIT và đèn sự cố lưu điện >= 120 phút.",
+    "Từ 4 tầng trở lên gần như bắt buộc bố trí thang máy khách và bơm tăng áp mái cấp nước đồng đều.",
+    "Wi-Fi Access Point ốp trần từng tầng + Camera hành lang PoE + dự phòng ATS/UPS cho thang máy & PCCC."
+  ]
+}

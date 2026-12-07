@@ -1,0 +1,40 @@
+{
+  "id": "fnb_shophouse",
+  "name_vi": "Nhà hàng / Quán ăn / Cafe / F&B thương mại",
+  "aliases": ["fnb_shophouse", "restaurant", "cafe", "restaurant_shophouse", "fnb", "nha_hang", "quan_an"],
+  "layout_strategy": "tube_3zone",
+  "typical_lot_width_mm": [4200, 12000],
+  "typical_lot_depth_mm": [14000, 28000],
+  "typical_floors": [1, 5],
+  "default_ground_height_mm": 3900,
+  "default_upper_height_mm": 3400,
+  "default_supply_phase": "3P",
+  "applicable_codes_vn": [
+    "QCVN 06:2022/BXD SĐ 1:2023 (An toàn cháy cho nhà kinh doanh dịch vụ ăn uống)",
+    "TCVN 3890:2023 (Trang bị phương tiện PCCC: đầu báo nhiệt bếp, bình chữa cháy, đèn EXIT)",
+    "TCVN 5687:2024 (Thông gió & Hút mùi bếp thương mại, cấp gió tươi)",
+    "TCVN 9206:2012 (Cấp điện 3 pha tải bếp công nghiệp, RCBO chống rò)",
+    "QCVN 14:2008/BTNMT (Xử lý sơ bộ nước thải dầu mỡ bếp qua bẫy mỡ)"
+  ],
+  "mandatory_subsystems": [
+    "power_lighting_core",
+    "plumbing_drain_core",
+    "fire_alarm_exit",
+    "hvac_exhaust",
+    "grease_trap_booster"
+  ],
+  "recommended_subsystems": [
+    "lightning_earthing",
+    "elv_network_cctv",
+    "backup_ats_ups"
+  ],
+  "rule_overrides": {
+    "daylight_wfr_min": 0.10
+  },
+  "design_heuristics": [
+    "Khu bếp chế biến phải dùng đầu báo nhiệt gia tăng (tránh báo giả do hơi nước/khói nấu), kết hợp chụp hút mùi Inox dẫn ống gió lên mái.",
+    "Bắt buộc bẫy mỡ 3 ngăn riêng cho đường thoát nước bếp trước khi nhập trục thoát chính để tránh tắc mỡ.",
+    "Phân tách tải 3 pha cân pha cho thiết bị bếp công suất lớn (>= 32A) và hệ thống chiếu sáng/POS/biển hiệu mặt tiền.",
+    "Với nhà hàng >= 3 tầng phục vụ khách ăn uống, cân nhắc bổ sung tời thực phẩm 50kg hoặc thang máy khách."
+  ]
+}

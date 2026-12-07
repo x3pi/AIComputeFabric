@@ -169,12 +169,46 @@ def build_arch_post_build_choices(
     *,
     spec: dict = None,
     has_renders: bool = False,
+    adaptation_review: dict = None,
 ) -> dict:
     """State-aware, non-repeating interactive next-step choices emitted after every `cadfabric arch` build.
-    Never re-prompts an already-selected material tier or an already-applied geometric/render action.
+    Dynamically surfaces case-tailored modular subsystem additions & adaptations from `adaptation_review.json`.
     """
     questions = []
     chosen_tier = str((spec or {}).get("material_tier") or "").strip().lower()
+
+    # 0. Dynamic Adaptive Recommendations (from Phase 4.5 `arch-evaluate`)
+    sub_gaps = list((adaptation_review or {}).get("subsystem_gaps") or [])
+    if sub_gaps:
+        sub_opts = []
+        mand_ids = [g["subsystem_id"] for g in sub_gaps if g.get("priority") == "MANDATORY_CODE"]
+        if len(mand_ids) >= 2:
+            tot_m = sum(int(g.get("est_delta_vnd") or 0) for g in sub_gaps if g.get("priority") == "MANDATORY_CODE")
+            sub_opts.append({
+                "id": "sub_all_mandatory",
+                "label": f"🔴 Bổ sung trọn bộ {len(mand_ids)} hạng mục Bắt buộc/Quy chuẩn (~+{tot_m/1e6:.1f} triệu VND)",
+                "desc": "Kích hoạt đồng thời toàn bộ hệ an toàn/vận hành trọng yếu cho loại hình công trình này, cập nhật 3D, IFC4 & BOQ",
+                "prompt": "Bổ sung hệ thống kỹ thuật: " + ", ".join(mand_ids),
+                "recommended": True,
+            })
+        for g in sub_gaps[:6]:
+            dv = int(g.get("est_delta_vnd") or 0)
+            dv_lbl = f"+{dv/1e6:.1f}tr" if dv >= 1_000_000 else f"+{dv:,}đ"
+            badge = "🔴 " if g.get("priority") == "MANDATORY_CODE" else "🟡 "
+            sub_opts.append({
+                "id": f"sub_{g['subsystem_id']}",
+                "label": f"{badge}{g['name_vi'][:74]} (~{dv_lbl})",
+                "desc": str(g.get("reason_vi") or "")[:190],
+                "prompt": f"Bổ sung hệ thống kỹ thuật: {g['subsystem_id']}",
+                "recommended": (len(mand_ids) < 2 and g.get("priority") == "MANDATORY_CODE"),
+            })
+        if sub_opts:
+            questions.append({
+                "id": "arch_subsystems",
+                "question": f"Đề xuất bổ sung hệ thống kỹ thuật riêng cho công trình này (chọn 1 hoặc nhiều):",
+                "multi": True,
+                "options": sub_opts,
+            })
 
     # Only offer material-tier selection BEFORE the user has explicitly locked a tier
     if not chosen_tier and tiers and len(tiers) >= 2:
@@ -228,6 +262,17 @@ def build_arch_post_build_choices(
             "desc": "Tự động tính lại bậc cầu thang Cung Sinh (4n+1), cao độ các tầng trên, ống đứng MEP & chênh lệch BOQ",
             "prompt": "Nâng chiều cao tầng 1 lên 4200mm để không gian sảnh thoáng rộng hơn",
         })
+
+    for c_idx, ca in enumerate((adaptation_review or {}).get("creative_adaptations") or []):
+        if c_idx >= 2:
+            break
+        if isinstance(ca, dict) and ca.get("title"):
+            next_opts.append({
+                "id": f"act_adapt_{c_idx+1}",
+                "label": f"💡 {str(ca['title'])[:90]}",
+                "desc": str(ca.get("rationale") or "")[:190],
+                "prompt": str(ca.get("suggested_prompt") or f"/chat Tư vấn phương án: {ca['title']}"),
+            })
 
     missing_gates = int((est_summary or {}).get("missing_gates_count") or 0)
     if missing_gates > 0 and spec is not None:

@@ -1,0 +1,37 @@
+{
+  "id": "townhouse",
+  "name_vi": "Nhà phố ở gia đình (Nhà ống đô thị)",
+  "aliases": ["townhouse", "nha_pho", "nha_ong", "residential", "house", "shophouse"],
+  "layout_strategy": "tube_3zone",
+  "typical_lot_width_mm": [3800, 7500],
+  "typical_lot_depth_mm": [11000, 25000],
+  "typical_floors": [2, 5],
+  "default_ground_height_mm": 3800,
+  "default_upper_height_mm": 3400,
+  "default_supply_phase": "1P_OR_3P",
+  "applicable_codes_vn": [
+    "QCVN 01:2021/BXD (Quy hoạch xây dựng)",
+    "QCVN 06:2022/BXD SĐ 1:2023 (An toàn cháy nhà ở riêng lẻ)",
+    "TCVN 9206:2012 (Đặt thiết bị điện trong nhà ở)",
+    "TCVN 4513:1988 (Cấp nước bên trong)",
+    "TCVN 5574:2018 (Kết cấu BTCT sơ bộ)"
+  ],
+  "mandatory_subsystems": [
+    "power_lighting_core",
+    "plumbing_drain_core"
+  ],
+  "recommended_subsystems": [
+    "lightning_earthing",
+    "fire_alarm_exit",
+    "elv_network_cctv",
+    "grease_trap_booster"
+  ],
+  "rule_overrides": {
+    "daylight_wfr_min": 0.10
+  },
+  "design_heuristics": [
+    "Ưu tiên giếng trời giữa nhà kết hợp cầu thang bộ Cung Sinh (4n+1) để thông gió đối lưu và chống phòng mù.",
+    "Nếu từ 4 tầng trở lên, cân nhắc bố trí sẵn ô chờ thang máy gia đình 350-450kg cạnh cầu thang bộ.",
+    "Tách riêng tuyến RCBO 30mA cho khu ướt WC, bếp và sân phơi."
+  ]
+}

@@ -16,6 +16,8 @@ GLB_EXT = {".glb"}
 BLEND_EXT = {".blend"}
 PDF_EXT = {".pdf"}
 ZIP_EXT = {".zip"}
+IFC_EXT = {".ifc"}
+XLSX_EXT = {".xlsx"}
 MAX_IMAGE = 8_000_000
 MAX_VIDEO = 40_000_000
 MAX_STEP = 200_000_000                      # 3D view; measured: a 201 MB assembly converts in about 30 s with 1.6 GB of memory
@@ -79,13 +81,13 @@ def resolve(root, rel):
     return full, ""
 
 
-DOWNLOAD_KINDS = ("step", "stl", "3mf", "glb", "blend")          # model files the page may hand to the browser as a download
+DOWNLOAD_KINDS = ("step", "stl", "3mf", "glb", "blend", "zip", "pdf", "ifc", "xlsx")  # CAD/BIM & handover deliverable files the browser may download
 
 
 def kind_of(name):
-    """How the file can be viewed: 'step' (drawn), 'stl', '3mf', 'glb', 'blend', 'pdf', 'zip', 'image', 'video', 'text', or None."""
+    """How the file can be viewed: 'step' (drawn), 'stl', '3mf', 'glb', 'blend', 'pdf', 'zip', 'ifc', 'xlsx', 'image', 'video', 'text', or None."""
     e = os.path.splitext(name)[1].lower()
-    return "step" if e in STEP_EXT else "stl" if e in STL_EXT else "3mf" if e in TMF_EXT else "glb" if e in GLB_EXT else "blend" if e in BLEND_EXT else "pdf" if e in PDF_EXT else "zip" if e in ZIP_EXT else "image" if e in IMAGE_EXT else "video" if e in VIDEO_EXT else "text" if e in TEXT_EXT else None
+    return "step" if e in STEP_EXT else "stl" if e in STL_EXT else "3mf" if e in TMF_EXT else "glb" if e in GLB_EXT else "blend" if e in BLEND_EXT else "pdf" if e in PDF_EXT else "zip" if e in ZIP_EXT else "ifc" if e in IFC_EXT else "xlsx" if e in XLSX_EXT else "image" if e in IMAGE_EXT else "video" if e in VIDEO_EXT else "text" if e in TEXT_EXT else None
 
 
 def binary_file(root, rel, kind):

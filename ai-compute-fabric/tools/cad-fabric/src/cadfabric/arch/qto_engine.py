@@ -491,6 +491,36 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
                 "formula": "exact_3d_rectilinear_astar_sum", "status": "VERIFIED",
             })
 
+    # 2d-quater. Modular Subsystems (Fire Alarm/EXIT, Lightning/Earthing, HVAC Exhaust, Grease Trap/Booster, ELV, Backup ATS/UPS)
+    if spec.get("subsystem_devices"):
+        sdev_groups = {}
+        for sdv in spec["subsystem_devices"]:
+            key = (sdv["storey_id"], sdv["work_code"], sdv["kind"], sdv.get("unit", "bộ"))
+            sdev_groups.setdefault(key, []).append(sdv)
+        for (sid_s, wc_s, kind_s, unit_s), dlist in sorted(sdev_groups.items()):
+            qto_records.append({
+                "element_id": f"SUBDEV-{kind_s}-{sid_s}", "ifc_guid": dlist[0]["ifc_guid"], "storey_id": sid_s,
+                "wbs": "06_SANITARY_MEP_KITCHEN", "work_code": wc_s,
+                "description": f"[{dlist[0].get('subsystem_id', 'SUB').upper()}] {dlist[0].get('label', kind_s)} tầng {sid_s} ({len(dlist)} vị trí)",
+                "qty": len(dlist), "unit": unit_s,
+                "formula": "modular_subsystem_device_count", "status": "VERIFIED",
+            })
+
+    if spec.get("subsystem_runs"):
+        srun_groups = {}
+        for srn in spec["subsystem_runs"]:
+            key = (srn["storey_id"], srn["work_code"], srn.get("system", "SUB"))
+            srun_groups.setdefault(key, []).append(srn)
+        for (sid_sr, wc_sr, sys_sr), rlist in sorted(srun_groups.items()):
+            tot_m = sum(float(r["length_mm"]) for r in rlist) / 1000.0
+            qto_records.append({
+                "element_id": f"SUBRUN-{sys_sr}-{sid_sr}", "ifc_guid": rlist[0]["ifc_guid"], "storey_id": sid_sr,
+                "wbs": "06_SANITARY_MEP_KITCHEN", "work_code": wc_sr,
+                "description": f"[{rlist[0].get('subsystem_id', 'SUB').upper()}] Tuyến 3D {rlist[0].get('label', sys_sr)} tầng {sid_sr} ({len(rlist)} đoạn)",
+                "qty": round(tot_m, 2), "unit": "md",
+                "formula": "modular_subsystem_3d_route_sum", "status": "VERIFIED",
+            })
+
     # 2e. Structural Rebar (`BBS` when Engineer-Approved, otherwise Mandatory `Null != 0` Gate!) & Deep Foundation Gate
     bbs_data = compute_approved_bbs(spec)
     if bbs_data.get("approved"):

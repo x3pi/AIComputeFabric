@@ -522,6 +522,66 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
     if elec_products:
         ifcopenshell.api.system.assign_system(f, products=elec_products, system=elec_sys)
 
+    # Create Modular Subsystem Equipment & Runs (Fire Alarm/EXIT, Lightning/Earthing, HVAC Exhaust, Grease Trap/Booster, ELV, Backup ATS/UPS)
+    sub_products_by_sys = {}
+    for sdev in spec.get("subsystem_devices") or []:
+        sid = sdev["storey_id"] if sdev["storey_id"] in storey_entities else next(iter(storey_entities))
+        px, py, pz = [v / 1000.0 for v in sdev["pos_mm"]]
+        sx, sy, sz = [max(0.05, float(v) / 1000.0) for v in (sdev.get("size_mm") or [180, 180, 120])]
+        ifc_cls = str(sdev.get("ifc_class") or "IfcDistributionElement")
+        try:
+            sd_ent = ifcopenshell.api.root.create_entity(f, ifc_class=ifc_cls, name=sdev["id"])
+        except Exception:
+            sd_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcDistributionElement", name=sdev["id"])
+        sd_ent.GlobalId = sdev["ifc_guid"]
+        rep = _box_rep(f, body_ctx, sx, sy, sz)
+        ifcopenshell.api.geometry.assign_representation(f, product=sd_ent, representation=rep)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=sd_ent, matrix=_mat4(px - 0.5 * sx, py - 0.5 * sy, pz - 0.5 * sz), is_si=True)
+        target_c = space_entities.get(sdev.get("space_id")) or storey_entities[sid]
+        ifcopenshell.api.spatial.assign_container(f, products=[sd_ent], relating_structure=target_c)
+        _set_arch_pset(
+            f, sd_ent, sdev["id"], sdev.get("status", "VERIFIED"), "subsystem_device", spec.get("source_id"),
+            {"SubsystemId": sdev.get("subsystem_id", ""), "DeviceKind": sdev.get("kind", ""), "Label": sdev.get("label", "")},
+        )
+        sub_products_by_sys.setdefault(sdev.get("subsystem_id", "SUBSYSTEM"), []).append(sd_ent)
+
+    for srun in spec.get("subsystem_runs") or []:
+        sid = srun["storey_id"] if srun["storey_id"] in storey_entities else next(iter(storey_entities))
+        p1 = [v / 1000.0 for v in srun["start_mm"]]
+        p2 = [v / 1000.0 for v in srun["end_mm"]]
+        dm = max(0.02, float(srun.get("diameter_mm", 20)) / 1000.0)
+        dx, dy, dz = p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]
+        r_cls = str(srun.get("ifc_class") or "IfcCableCarrierSegment")
+        try:
+            sr_ent = ifcopenshell.api.root.create_entity(f, ifc_class=r_cls, name=srun["id"])
+        except Exception:
+            sr_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcCableCarrierSegment", name=srun["id"])
+        sr_ent.GlobalId = srun["ifc_guid"]
+        if math.hypot(dx, dy) >= abs(dz):
+            L_xy = max(0.02, math.hypot(dx, dy))
+            yaw = math.atan2(dy, dx)
+            rep = ifcopenshell.api.geometry.add_wall_representation(
+                f, context=body_ctx, length=L_xy, height=dm, thickness=dm, offset=-0.5 * dm
+            )
+            ifcopenshell.api.geometry.assign_representation(f, product=sr_ent, representation=rep)
+            ifcopenshell.api.geometry.edit_object_placement(f, product=sr_ent, matrix=_mat4(p1[0], p1[1], min(p1[2], p2[2]), yaw), is_si=True)
+        else:
+            L_z = max(0.02, abs(dz))
+            rep = _box_rep(f, body_ctx, dm, dm, L_z)
+            ifcopenshell.api.geometry.assign_representation(f, product=sr_ent, representation=rep)
+            ifcopenshell.api.geometry.edit_object_placement(f, product=sr_ent, matrix=_mat4(p1[0] - 0.5 * dm, p1[1] - 0.5 * dm, min(p1[2], p2[2])), is_si=True)
+        ifcopenshell.api.spatial.assign_container(f, products=[sr_ent], relating_structure=storey_entities[sid])
+        _set_arch_pset(
+            f, sr_ent, srun["id"], srun.get("status", "VERIFIED"), "subsystem_run", spec.get("source_id"),
+            {"SubsystemId": srun.get("subsystem_id", ""), "System": srun.get("system", ""), "Label": srun.get("label", "")},
+        )
+        sub_products_by_sys.setdefault(srun.get("subsystem_id", "SUBSYSTEM"), []).append(sr_ent)
+
+    for sub_id_k, s_prods in sub_products_by_sys.items():
+        ssys = ifcopenshell.api.system.add_system(f, ifc_class="IfcDistributionSystem")
+        ssys.Name = f"SYS_{str(sub_id_k).upper()}"
+        ifcopenshell.api.system.assign_system(f, products=s_prods, system=ssys)
+
     f.write(out_ifc_path)
     return {
         "ifc_path": out_ifc_path,
@@ -553,6 +613,8 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             "outlets_switches": len(f.by_type("IfcOutlet")) + len(f.by_type("IfcSwitchingDevice")),
             "hvac_units": len(f.by_type("IfcUnitaryEquipment")),
             "cable_segments": len(f.by_type("IfcCableCarrierSegment")),
+            "subsystem_devices": len(spec.get("subsystem_devices") or []),
+            "subsystem_runs": len(spec.get("subsystem_runs") or []),
         },
     }
 

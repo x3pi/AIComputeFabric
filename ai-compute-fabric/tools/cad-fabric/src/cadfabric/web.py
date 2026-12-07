@@ -663,8 +663,8 @@ class Session:
                     threading.Thread(target=self.reflect, args=(True,), daemon=True).start()
 
     def _arch_turn(self, text, planner, block="", images=(), worker=None, planner_model="", planner_effort="", worker_model="", worker_effort=""):
-        """Handle end-to-end architectural & OpenBIM design/edit turns in `cadfabric app` (Vision/NL -> OpenBIM -> Cycles Render -> Full Handover Report)."""
-        from .arch import engine as arch_engine, nl_planner
+        """Handle end-to-end architectural & OpenBIM design/edit turns in `cadfabric app` (Adaptive Research -> Vision/NL -> OpenBIM -> Cycles Render -> Adaptive Case Critique -> Full Handover Report)."""
+        from .arch import adaptive_advisor, engine as arch_engine, nl_planner, subsystems as arch_subsystems
         t0 = time.time()
         ws = (self.cfg.get("workspace") or "") if self.local else ""
         if not ws or not os.path.isdir(ws):
@@ -672,6 +672,7 @@ class Session:
             os.makedirs(ws, exist_ok=True)
         wmode = worker or self.cfg.get("worker") or "qwen"
         eff_planner = "nothink" if (planner in ("off", "qwen") or (images and not self._can_look(planner))) else planner
+        can_web_research = (not block) and (not images) and advisors.can_search_web(self.cfg, eff_planner)
 
         def ask_planner(system, user, **_kw):
             reply, usage = advisors.chat_model(
@@ -679,6 +680,16 @@ class Session:
                 timeout=600, max_tokens=8192, temperature=0.1, images=images or None, vision=bool(images),
                 submodel=(planner_model or None) if eff_planner == planner else None,
                 effort=(planner_effort or None) if eff_planner == planner else None,
+            )
+            return reply, usage or {}
+
+        def ask_research(system, user, **_kw):
+            reply, usage = advisors.chat_model(
+                self.cfg, eff_planner, self.llm, system, user,
+                timeout=180, max_tokens=2048, temperature=0.15,
+                submodel=(planner_model or None) if eff_planner == planner else None,
+                effort=(planner_effort or None) if eff_planner == planner else None,
+                web=can_web_research,
             )
             return reply, usage or {}
 
@@ -696,12 +707,47 @@ class Session:
         except FileNotFoundError:
             spec, has_existing = None, False
 
+        # Load prior adaptive_brief.json if present (e.g. from rev1)
+        adaptive_brief = None
+        for b_cand in (
+            os.path.join(ws, "revisions", cur_rev, "adaptive_brief.json"),
+            os.path.join(ws, "revisions", "rev1", "adaptive_brief.json"),
+        ):
+            if os.path.isfile(b_cand):
+                try:
+                    with open(b_cand, encoding="utf-8") as fb:
+                        adaptive_brief = json.load(fb)
+                    break
+                except (OSError, ValueError):
+                    pass
+
         extracted_params = {}
         geometry_unchanged = False
         if not has_existing:
-            self.emit("phase", what="arch-plan", step=1, total=4)
-            plan_res = nl_planner.plan_from_nl(text, ws, ask_planner, has_reference_image=bool(images))
+            self.emit("phase", what="arch-research", step=1, total=5)
             rev = "rev1"
+            rev1_dir = os.path.join(ws, "revisions", rev)
+            rctx = self._research_context(max_chars=4000)
+            adaptive_brief = adaptive_advisor.run_pre_design_research(
+                text,
+                ask_fn=ask_research,
+                has_reference_image=bool(images),
+                prior_context=rctx,
+                save_dir=rev1_dir,
+            )
+            if os.path.isfile(os.path.join(rev1_dir, "adaptive_brief.json")):
+                self.emit("file", op="saved", path=f"revisions/{rev}/adaptive_brief.json")
+            mand_ext = [s for s in (adaptive_brief.get("mandatory_subsystems") or []) if s not in ("power_lighting_core", "plumbing_drain_core")]
+            mand_txt = f" · Tự động bật hệ bắt buộc: `{', '.join(mand_ext)}`" if mand_ext else ""
+            self.emit("notice", ok=True, text=(
+                f"🔬 Nghiên cứu thích nghi (Bước 1/5) — Phân loại: **{adaptive_brief.get('typology_name_vi')}** "
+                f"(`{adaptive_brief.get('typology_id')}`){mand_txt}."
+            ))
+
+            self.emit("phase", what="arch-plan", step=2, total=5)
+            plan_res = nl_planner.plan_from_nl(
+                text, ws, ask_planner, has_reference_image=bool(images), adaptive_brief=adaptive_brief
+            )
             spec = plan_res["spec"]
             extracted_params = plan_res.get("params") or {}
             diff_note = ""
@@ -709,7 +755,7 @@ class Session:
             sb_info = f" · Bảng hiệu: '{spec.get('signboard_text')}'" if spec.get("signboard_text") else ""
             n_occ = sum(1 for s in (spec.get("storeys") or []) if not s.get("is_roof"))
             self.emit("notice", ok=True, text=(
-                f"🏛 Bước 1/4 hoàn tất — Vision AI ({eff_planner}) đã phân tích yêu cầu"
+                f"🏛 Bước 2/5 hoàn tất — Vision AI ({eff_planner}) đã phân tích yêu cầu"
                 + (" & ảnh mặt tiền" if images else "")
                 + f": {spec.get('name')} · Quy mô {n_occ} tầng ({spec['site']['width_mm']/1000:.1f}×{spec['site']['depth_mm']/1000:.1f}m){sb_info}."
             ))
@@ -717,16 +763,50 @@ class Session:
             tier_m = re.search(r"gói vật tư(?: hoàn thiện)?\s+(economy|standard|premium)", text, re.I)
             mirror_m = re.search(r"lật đối xứng mặt bằng", text, re.I)
             raise_f1_m = re.search(r"nâng chiều cao(?: thông thủy)?\s+tầng\s*1\s+lên\s*(\d+(?:[.,]\d+)?)\s*(mm|m)\b", text, re.I)
-            if tier_m:
+            # Detect 1-click or natural-language modular subsystem enable/disable requests
+            sub_ids_found = []
+            for sid_k in arch_subsystems.SUBSYSTEM_CATALOG:
+                if sid_k not in ("power_lighting_core", "plumbing_drain_core") and re.search(r"\b" + re.escape(sid_k) + r"\b", text, re.I):
+                    sub_ids_found.append(sid_k)
+            if not sub_ids_found and re.search(r"(bổ sung|thêm|bật|tích hợp|tắt|bỏ)\s+(?:hệ|hệ thống|toàn bộ)?", text, re.I):
+                kw_map = [
+                    ("fire_alarm_exit", r"báo cháy|pccc|đèn exit|thoát nạn|đầu báo nhiệt|đầu báo khói"),
+                    ("lightning_earthing", r"chống sét|tiếp địa|kim thu sét"),
+                    ("hvac_exhaust", r"hút mùi|chụp hút|ống gió|gió tươi"),
+                    ("grease_trap_booster", r"bẫy mỡ|tách mỡ|bơm tăng áp|phao điện"),
+                    ("elv_network_cctv", r"điện nhẹ|elv|camera|cctv|wifi|wi-fi|tủ rack|loa bgm"),
+                    ("backup_ats_ups", r"\bats\b|\bups\b|máy phát|nguồn dự phòng"),
+                ]
+                for sid_k, pat in kw_map:
+                    if re.search(pat, text, re.I):
+                        sub_ids_found.append(sid_k)
+            is_sub_disable = bool(re.search(r"^\s*(?:tắt|bỏ|gỡ)\b", text, re.I))
+
+            if sub_ids_found:
+                self.emit("phase", what="arch-patch", step=1, total=5)
+                rev = next_rev
+                op_name = "disable_subsystem" if is_sub_disable else "enable_subsystem"
+                ops = [{"op": op_name, "subsystem_id": s_id} for s_id in dict.fromkeys(sub_ids_found)]
+                diff = arch_engine.patch_and_diff(ws, cur_rev, rev, {"operations": ops})
+                spec, _ = arch_engine.load_spec(ws, rev)
+                act_verb = "tắt" if is_sub_disable else "bổ sung"
+                names_joined = ", ".join(
+                    (arch_subsystems.get_subsystem_meta(s) or {}).get("name_vi", s) for s in dict.fromkeys(sub_ids_found)
+                )
+                diff_note = (
+                    f"\n- **Đã {act_verb} hệ thống kỹ thuật (`{cur_rev} → {rev}`):** {names_joined} · "
+                    f"Δ Chi phí đã định giá = `{diff['delta_known_subtotal_vnd']:+,} VND` · Giữ nguyên `{diff['preserved_ifc_guids']}` IFC GUID."
+                )
+            elif tier_m:
                 tier_key = tier_m.group(1).lower()
-                self.emit("phase", what="arch-patch", step=1, total=4)
+                self.emit("phase", what="arch-patch", step=1, total=5)
                 rev = next_rev
                 diff = arch_engine.patch_and_diff(ws, cur_rev, rev, {"material_tier": tier_key, "operations": []})
                 spec, _ = arch_engine.load_spec(ws, rev)
                 geometry_unchanged = True
                 diff_note = f"\n- **Đã chốt gói vật tư `{tier_key.upper()}` (`{cur_rev} → {rev}`):** Δ Chi phí đã định giá = `{diff['delta_known_subtotal_vnd']:+,} VND` · Giữ nguyên `{diff['preserved_ifc_guids']}` IFC GUID kết cấu."
             elif mirror_m:
-                self.emit("phase", what="arch-patch", step=1, total=4)
+                self.emit("phase", what="arch-patch", step=1, total=5)
                 rev = next_rev
                 diff = arch_engine.patch_and_diff(ws, cur_rev, rev, {"mirror_lot": True, "operations": []})
                 spec, _ = arch_engine.load_spec(ws, rev)
@@ -734,13 +814,13 @@ class Session:
             elif raise_f1_m:
                 raw_val = float(raise_f1_m.group(1).replace(",", "."))
                 h_mm = int(round(raw_val * 1000.0)) if raise_f1_m.group(2).lower() == "m" else int(round(raw_val))
-                self.emit("phase", what="arch-patch", step=1, total=4)
+                self.emit("phase", what="arch-patch", step=1, total=5)
                 rev = next_rev
                 diff = arch_engine.patch_and_diff(ws, cur_rev, rev, {"operations": [{"op": "set_storey_height", "storey_id": "F1", "height_mm": h_mm}]})
                 spec, _ = arch_engine.load_spec(ws, rev)
                 diff_note = f"\n- **Đã nâng chiều cao Tầng 1 lên `{h_mm/1000:.2f}m` (`{cur_rev} → {rev}`):** Δ Chi phí đã định giá = `{diff['delta_known_subtotal_vnd']:+,} VND` · Giữ nguyên `{diff['preserved_ifc_guids']}` IFC GUID."
             else:
-                self.emit("phase", what="arch-patch", step=1, total=4)
+                self.emit("phase", what="arch-patch", step=1, total=5)
                 patch, _ = nl_planner.patch_from_nl(text, spec, ask_worker)
                 rev = next_rev
                 diff = arch_engine.patch_and_diff(ws, cur_rev, rev, patch)
@@ -748,7 +828,7 @@ class Session:
                 diff_note = f"\n- **So sánh phiên bản (`{cur_rev} → {rev}`):** Δ Chi phí đã định giá = `{diff['delta_known_subtotal_vnd']:+,} VND` · Giữ nguyên `{diff['preserved_ifc_guids']}` IFC GUID."
             self.emit("file", op="saved", path=f"revisions/{rev}/design_spec.json")
 
-        self.emit("phase", what="arch-build", step=2, total=4)
+        self.emit("phase", what="arch-build", step=3, total=5)
         built = arch_engine.build_full_bim_package(ws, rev=rev)
         chk = built["checks"]
         est = built["estimate_summary"]
@@ -763,8 +843,9 @@ class Session:
             if os.path.isfile(os.path.join(ws, rel_out)):
                 self.emit("file", op="saved", path=rel_out)
         self.emit("notice", ok=chk["all_ok"], text=(
-            f"📐 Bước 2/4 hoàn tất — Đã biên dịch {built['ifc']['total_ifc_entities']:,} thực thể IFC4 "
-            f"({ifc_cnt.get('pipe_segments', 0)} đoạn ống nước, {ifc_cnt.get('cable_segments', 0)} tuyến ống điện), "
+            f"📐 Bước 3/5 hoàn tất — Đã biên dịch {built['ifc']['total_ifc_entities']:,} thực thể IFC4 "
+            f"({ifc_cnt.get('pipe_segments', 0)} đoạn ống nước, {ifc_cnt.get('cable_segments', 0)} tuyến ống điện, "
+            f"{ifc_cnt.get('subsystem_devices', 0)} thiết bị hệ con), "
             f"8 tờ bản vẽ A3 + 5 file DXF & Dự toán BOQ 4 lớp · Kiểm định {chk['passed']}/{chk['total']} cổng ĐẠT."
         ))
 
@@ -787,10 +868,10 @@ class Session:
                     shutil.copy2(src_b, dst_b)
                     if bfn == "building_visual_full.glb":
                         glb_rel = os.path.relpath(dst_b, ws).replace("\\", "/")
-            self.emit("notice", ok=True, text=f"🎨 Bước 3/4 hoàn tất — Kế thừa {len(renders_rel)} ảnh phối cảnh 3D & `{glb_rel}` (hình học không đổi, không cần render lại).")
+            self.emit("notice", ok=True, text=f"🎨 Bước 4/5 hoàn tất — Kế thừa {len(renders_rel)} ảnh phối cảnh 3D & `{glb_rel}` (hình học không đổi, không cần render lại).")
         elif not self.stop and self.blender_exe():
             try:
-                self.emit("phase", what="arch-render", step=3, total=4)
+                self.emit("phase", what="arch-render", step=4, total=5)
                 ren = arch_engine.render_architectural_views(ws, rev=rev, samples=64)
                 for rp in ren.get("renders") or []:
                     if os.path.isfile(rp):
@@ -801,20 +882,45 @@ class Session:
                 if full_glb and os.path.isfile(full_glb):
                     glb_rel = os.path.relpath(full_glb, ws).replace("\\", "/")
                     self.emit("file", op="saved", path=glb_rel)
-                self.emit("notice", ok=True, text=f"🎨 Bước 3/4 hoàn tất — Đã render {len(renders_rel)} góc phối cảnh 3D Studio (Cycles GPU + AgX) & mô hình 3D đầy đủ `{glb_rel}`.")
+                self.emit("notice", ok=True, text=f"🎨 Bước 4/5 hoàn tất — Đã render {len(renders_rel)} góc phối cảnh 3D Studio (Cycles GPU + AgX) & mô hình 3D đầy đủ `{glb_rel}`.")
             except Exception as ren_exc:  # noqa: BLE001
                 self.emit("notice", ok=False, text=f"⚠ Bỏ qua bước render Cycles ({str(ren_exc)[:160]}); sử dụng mô hình BIM `{glb_rel}`.")
 
         zip_rel = ""
         if not self.stop:
             try:
-                self.emit("phase", what="arch-package", step=4, total=4)
+                self.emit("phase", what="arch-package", step=4, total=5)
                 pkg = arch_engine.package_handover_zip(ws, rev=rev)
                 if pkg.get("zip_path") and os.path.isfile(pkg["zip_path"]):
                     zip_rel = os.path.relpath(pkg["zip_path"], ws).replace("\\", "/")
                     self.emit("file", op="saved", path=zip_rel)
             except Exception:  # noqa: BLE001
                 zip_rel = ""
+
+        # Phase 4.5: Post-Build Adaptive Case Critique (`arch-evaluate`)
+        adapt_review = None
+        if not self.stop:
+            try:
+                self.emit("phase", what="arch-evaluate", step=5, total=5)
+                rev_out_dir = os.path.join(ws, "revisions", rev)
+                spec_loaded, _ = arch_engine.load_spec(ws, rev)
+                adapt_review = adaptive_advisor.run_post_build_evaluation(
+                    spec_loaded,
+                    chk,
+                    est,
+                    adaptive_brief=adaptive_brief,
+                    ask_fn=ask_research,
+                    save_dir=rev_out_dir,
+                )
+                if os.path.isfile(os.path.join(rev_out_dir, "adaptation_review.json")):
+                    self.emit("file", op="saved", path=f"revisions/{rev}/adaptation_review.json")
+                n_gaps = len((adapt_review or {}).get("subsystem_gaps") or [])
+                self.emit("notice", ok=True, text=(
+                    f"🧠 Bước 5/5 hoàn tất — Agent đã đánh giá riêng trường hợp **{adapt_review.get('typology_name_vi', '')}**"
+                    + (f": phát hiện **{n_gaps} hạng mục kỹ thuật nên cân nhắc bổ sung** (bấm thẻ bên dưới để áp dụng 1-click)." if n_gaps else ": đã phủ đủ các hệ con trọng yếu.")
+                ))
+            except Exception:  # noqa: BLE001
+                adapt_review = None
 
         self._selected_model_id = "file:" + glb_rel
         sheets_rel = [
@@ -852,7 +958,7 @@ class Session:
             f"| Mã tầng | Công năng thiết kế | Cao độ sàn | Chiều cao tầng |\n"
             f"| :--- | :--- | :---: | :---: |\n"
             f"{st_rows}\n\n"
-            f"### 2. Kết quả kiểm chứng 6 Cổng Kỹ thuật (`{chk['passed']}/{chk['total']} ĐẠT`)\n"
+            f"### 2. Kết quả kiểm chứng {chk['total']} Cổng Kỹ thuật (`{chk['passed']}/{chk['total']} ĐẠT`)\n"
             f"| Mã cổng | Nội dung kiểm tra | Trạng thái | Chi tiết đo kiểm |\n"
             f"| :--- | :--- | :---: | :--- |\n"
             f"{gate_rows}\n\n"
@@ -860,9 +966,10 @@ class Session:
                 f"### 3. So sánh 3 Gói cấp độ vật tư hoàn thiện\n"
                 f"| Gói vật tư | Tổng phần đã định giá | Chênh lệch so với Tiêu chuẩn | Bảo hành |\n"
                 f"| :--- | :---: | :---: | :---: |\n"
-                f"{tier_rows}\n"
+                f"{tier_rows}\n\n"
                 if tier_rows else ""
             )
+            + (adaptive_advisor.format_adaptation_review_markdown(adapt_review) if adapt_review else "")
         )
 
         deliverables = [
@@ -882,9 +989,10 @@ class Session:
             "sheets": sheets_rel,
             "deliverables": deliverables,
             "extracted_params": extracted_params,
+            "adaptation_review": adapt_review,
         }
         arch_choices = choices_mod.build_arch_post_build_choices(
-            rev, est, tiers, spec=spec, has_renders=bool(renders_rel)
+            rev, est, tiers, spec=spec, has_renders=bool(renders_rel), adaptation_review=adapt_review
         )
         self.emit("answer", text=msg, who=wmode if has_existing else eff_planner, sec=round(time.time() - t0, 1),
                   arch_report=arch_report, choices=arch_choices)
@@ -2736,7 +2844,7 @@ class Session:
                     self.sid, self.created, self.title = None, "", ""
             return 200, {"ok": True, "id": model_id, "mode": "mech", "unit": unit, "rel": "", "kind": "text",
                          "pinned": _is_pinned_dir(full_u), "companion_py": "", "reset_chat": bool(reset_chat)}
-        if model_id.startswith(("mech:", "file:")):
+        if model_id.startswith(("mech:", "file:", "arch:")):
             mode_t, rel = model_id.split(":", 1)
             k = ws_mod.kind_of(rel)
             if k not in ("step", "glb", "blend", "stl"):

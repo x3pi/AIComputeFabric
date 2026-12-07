@@ -1,0 +1,38 @@
+{
+  "id": "light_industrial",
+  "name_vi": "Nhà xưởng nhẹ / Kho vận / Gara dịch vụ",
+  "aliases": ["light_industrial", "warehouse", "factory", "nha_xuong", "kho", "gara", "workshop"],
+  "layout_strategy": "open_plan_core",
+  "typical_lot_width_mm": [8000, 25000],
+  "typical_lot_depth_mm": [15000, 35000],
+  "typical_floors": [1, 2],
+  "default_ground_height_mm": 5000,
+  "default_upper_height_mm": 3600,
+  "default_supply_phase": "3P",
+  "applicable_codes_vn": [
+    "QCVN 06:2022/BXD SĐ 1:2023 (An toàn cháy cho nhà sản xuất/kho)",
+    "TCVN 3890:2023 (Báo cháy, bình chữa cháy, họng nước & đèn sự cố nhà xưởng)",
+    "TCVN 9385:2012 (Chống sét trực tiếp cho mái tôn / khung thép tiền chế)",
+    "TCVN 5687:2024 (Thông gió cưỡng bức & hút nhiệt mái nhà xưởng)",
+    "TCVN 9206:2012 (Cấp điện động lực 3 pha công nghiệp & tiếp địa vỏ máy)"
+  ],
+  "mandatory_subsystems": [
+    "power_lighting_core",
+    "plumbing_drain_core",
+    "fire_alarm_exit",
+    "lightning_earthing",
+    "hvac_exhaust"
+  ],
+  "recommended_subsystems": [
+    "elv_network_cctv",
+    "backup_ats_ups"
+  ],
+  "rule_overrides": {
+    "daylight_wfr_min": 0.08
+  },
+  "design_heuristics": [
+    "Không gian nhịp lớn không vướng cột giữa, chiều cao thông thủy tầng 1 >= 4.8-5.2m phục vụ xe nâng/thiết bị.",
+    "Bắt buộc hệ thống chống sét trực tiếp và tiếp địa nối đất đẳng thế toàn bộ khung thép/vỏ thiết bị.",
+    "Hệ thống thông gió mái/quạt công nghiệp kết hợp đèn Highbay LED và lối thoát nạn rõ ràng."
+  ]
+}

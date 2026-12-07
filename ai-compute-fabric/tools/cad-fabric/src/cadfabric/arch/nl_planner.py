@@ -9,9 +9,11 @@ import inspect
 import json
 import os
 import re
+from .layout_strategies import compute_x_grid_axes, synthesize_typology_storey_plans
 from .lib_store import load_catalog
 from .prompts import ARCH_PATCH_SYSTEM, ARCH_PROGRAM_SYSTEM
 from .spec_schema import propagate_spec
+from .typology_registry import resolve_typology
 
 SPEC_PATCH_RESPONSE_FORMAT = {
     "type": "json_schema",
@@ -27,13 +29,15 @@ SPEC_PATCH_RESPONSE_FORMAT = {
                     "items": {
                         "type": "object",
                         "properties": {
-                            "op": {"type": "string", "enum": ["mirror_lot", "set_storey_height", "swap_sku", "update_element", "add_element", "remove_element"]},
+                            "op": {"type": "string", "enum": ["mirror_lot", "set_storey_height", "swap_sku", "update_element", "add_element", "remove_element", "enable_subsystem", "disable_subsystem", "set_typology_profile"]},
                             "storey_id": {"type": "string"},
                             "height_mm": {"type": "integer"},
                             "target_id": {"type": "string"},
                             "new_sku": {"type": "string"},
                             "collection": {"type": "string"},
                             "id": {"type": "string"},
+                            "subsystem_id": {"type": "string"},
+                            "typology_id": {"type": "string"},
                         },
                         "required": ["op"],
                         "additionalProperties": True,
@@ -166,12 +170,17 @@ def _extract_json(text: str) -> dict:
 
 def _default_storey_plans(params: dict) -> list[dict]:
     """Synthesize clean default per-storey descriptors when only high-level scalar params are supplied."""
-    btype = str(params.get("building_type") or params.get("building_use") or "townhouse").strip().lower()
+    typ = resolve_typology(params.get("typology_id") or params.get("building_type") or params.get("building_use") or "", params.get("name") or "")
+    custom_plans = synthesize_typology_storey_plans(params, typ)
+    if custom_plans is not None:
+        return custom_plans
+
+    btype = str(params.get("building_type") or params.get("building_use") or typ.get("id") or "townhouse").strip().lower()
     floors = max(1, min(7, int(params.get("floors") or 3)))
     h_gnd = max(3200, min(5200, int(params.get("ground_height_mm") or 3900)))
     h_up = max(3000, min(4500, int(params.get("upper_height_mm") or 3400)))
     sign_top = str(params.get("signboard_text") or "").strip()
-    is_fnb = btype in ("restaurant", "cafe", "restaurant_shophouse") or bool(sign_top)
+    is_fnb = btype in ("restaurant", "cafe", "restaurant_shophouse", "fnb_shophouse") or bool(sign_top)
     is_office = btype == "office"
     is_villa = btype == "villa"
 
@@ -413,8 +422,12 @@ def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list
                 })
 
 
-def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-01") -> dict:
-    """Compile ANY compositional `BuildingProgram` dict into a complete, 6-gate-verified OpenBIM `DesignSpec`."""
+def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-01", adaptive_brief: dict = None) -> dict:
+    """Compile ANY compositional `BuildingProgram` dict into a complete, verified OpenBIM `DesignSpec`."""
+    typ = resolve_typology(
+        (adaptive_brief or {}).get("typology_id") or params.get("typology_id") or params.get("building_type") or params.get("building_use") or "",
+        str(params.get("name") or ""),
+    )
     W = max(3600, min(25000, int(params.get("width_mm") or 5000)))
     D = max(10000, min(35000, int(params.get("depth_mm") or 18000)))
     front_sb = max(0, min(6000, int(params.get("front_setback_mm") or 0)))
@@ -482,6 +495,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
 
     z_cursor = 0
     any_signboard = ""
+    x_axes = compute_x_grid_axes(W, typ["id"])
     y_grid_vals = [y_b0 + 100, y_mid1, y_mid2, y_b1 - 100]
 
     for idx_f, sp_plan in enumerate(storey_plans, start=1):
@@ -504,16 +518,22 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             void_list = [[void_x, y_mid1 + 150, (W - 200) - void_x, core_d - 200]] if floors >= 2 else []
             slabs.append({"id": f"SLAB-{sid}", "storey_id": sid, "rect_mm": [0, y_b0, W, build_d], "thickness_mm": 120, "void_rects_mm": void_list, "status": st_flag})
 
-        # Structural columns & beams on grid
+        # Structural columns & beams on multi-bay X & Y grid
         for gi, yc in enumerate(y_grid_vals, start=1):
-            columns.append({"id": f"COL-AUTO-{sid}-A{gi}", "storey_id": sid, "center_mm": [100, yc], "size_mm": [200, 300], "status": "ASSUMED"})
-            columns.append({"id": f"COL-AUTO-{sid}-B{gi}", "storey_id": sid, "center_mm": [W - 100, yc], "size_mm": [200, 300], "status": "ASSUMED"})
-            beams.append({"id": f"BMX-AUTO-{sid}-{gi}-AB", "storey_id": sid, "start_mm": [100, yc], "end_mm": [W - 100, yc], "size_mm": [200, 400], "status": "ASSUMED"})
+            for xa in x_axes:
+                xc_g = int(xa["coord_mm"])
+                columns.append({"id": f"COL-AUTO-{sid}-{xa['label']}{gi}", "storey_id": sid, "center_mm": [xc_g, yc], "size_mm": [200, 300], "status": "ASSUMED"})
+            for xi in range(len(x_axes) - 1):
+                xa, xb = x_axes[xi], x_axes[xi + 1]
+                xspan = abs(int(xb["coord_mm"]) - int(xa["coord_mm"]))
+                bh_x = max(350, min(550, int(round(max(400.0, xspan / 12.0) / 50.0) * 50)))
+                beams.append({"id": f"BMX-AUTO-{sid}-{gi}-{xa['label']}{xb['label']}", "storey_id": sid, "start_mm": [int(xa["coord_mm"]), yc], "end_mm": [int(xb["coord_mm"]), yc], "size_mm": [200, bh_x], "status": "ASSUMED"})
         for yi in range(len(y_grid_vals) - 1):
             ya, yb = y_grid_vals[yi], y_grid_vals[yi + 1]
             bh = 450 if (yb - ya) > 4500 else 300
-            beams.append({"id": f"BMY-AUTO-{sid}-A-{yi+1}{yi+2}", "storey_id": sid, "start_mm": [100, ya], "end_mm": [100, yb], "size_mm": [200, bh], "status": "ASSUMED"})
-            beams.append({"id": f"BMY-AUTO-{sid}-B-{yi+1}{yi+2}", "storey_id": sid, "start_mm": [W - 100, ya], "end_mm": [W - 100, yb], "size_mm": [200, bh], "status": "ASSUMED"})
+            for xa in x_axes:
+                xc_g = int(xa["coord_mm"])
+                beams.append({"id": f"BMY-AUTO-{sid}-{xa['label']}-{yi+1}{yi+2}", "storey_id": sid, "start_mm": [xc_g, ya], "end_mm": [xc_g, yb], "size_mm": [200, bh], "status": "ASSUMED"})
 
         # Side & Rear exterior walls
         walls.extend([
@@ -857,6 +877,8 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         "project_id": project_id,
         "name": proj_name,
         "building_type": btype,
+        "typology_id": typ["id"],
+        "layout_strategy": typ.get("layout_strategy", "tube_3zone"),
         "signboard_text": any_signboard,
         "palette": palette,
         "currency": "VND",
@@ -871,7 +893,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             "status": st_flag,
         },
         "grids": {
-            "x_axes": [{"label": "A", "coord_mm": 100}, {"label": "B", "coord_mm": W - 100}],
+            "x_axes": x_axes,
             "y_axes": y_axes,
         },
         "storeys": storeys,
@@ -893,6 +915,20 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             {"item": "rebar_schedule_and_deep_foundation", "status": "MISSING", "note": "Chưa có khảo sát địa chất và bảng thống kê cốt thép (BBS); giữ trạng thái Null != 0 trong dự toán."},
         ],
     }
+    if isinstance(params.get("subsystems"), list):
+        spec["subsystems"] = params["subsystems"]
+    elif adaptive_brief is not None:
+        spec["subsystems"] = [
+            {"id": sid_sub, "enabled": True}
+            for sid_sub in (adaptive_brief.get("mandatory_subsystems") or [])
+            if sid_sub not in ("power_lighting_core", "plumbing_drain_core")
+        ]
+        spec["adaptive_brief_summary"] = {
+            "typology_id": adaptive_brief.get("typology_id", typ["id"]),
+            "typology_name_vi": adaptive_brief.get("typology_name_vi", typ.get("name_vi", "")),
+            "applicable_codes_vn": adaptive_brief.get("applicable_codes_vn") or [],
+            "case_specific_adaptations": adaptive_brief.get("case_specific_adaptations") or [],
+        }
     return propagate_spec(spec)
 
 
@@ -900,9 +936,17 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
 synthesize_shophouse_spec = compile_building_program_to_spec
 
 
-def plan_from_nl(request_text: str, project_dir: str, ask_fn, has_reference_image: bool = False) -> dict:
+def plan_from_nl(request_text: str, project_dir: str, ask_fn, has_reference_image: bool = False, adaptive_brief: dict = None) -> dict:
     """Use Vision/Text Planner `ask_fn(system, user)` to extract compositional `BuildingProgram` -> compile `DesignSpec`."""
     prompt_body = request_text
+    if adaptive_brief:
+        adapt_lines = "\n".join(f"- {x}" for x in (adaptive_brief.get("case_specific_adaptations") or [])[:5])
+        prompt_body += (
+            f"\n\n[HỒ SƠ NGHIÊN CỨU THÍCH NGHI (Phase 0.5)]:\n"
+            f"- Loại hình xác định: `{adaptive_brief.get('typology_id')}` ({adaptive_brief.get('typology_name_vi')})\n"
+            f"- Định hướng thiết kế: {adaptive_brief.get('planning_guidance', '')}\n"
+            + (f"- Lưu ý riêng cho trường hợp này:\n{adapt_lines}\n" if adapt_lines else "")
+        )
     if has_reference_image:
         prompt_body += (
             "\n\n[ẢNH MẶT TIỀN ĐÍNH KÈM]: Hãy quan sát kỹ từng tầng từ tầng 1 lên tầng trên cùng trong bức ảnh "
@@ -922,7 +966,7 @@ def plan_from_nl(request_text: str, project_dir: str, ask_fn, has_reference_imag
         )
         params = _extract_json(reply2)
         usage = usage2 or usage
-    spec = compile_building_program_to_spec(params)
+    spec = compile_building_program_to_spec(params, adaptive_brief=adaptive_brief)
     rev1_dir = os.path.join(project_dir, "revisions", "rev1")
     os.makedirs(rev1_dir, exist_ok=True)
     spath = os.path.join(rev1_dir, "design_spec.json")

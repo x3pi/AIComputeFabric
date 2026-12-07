@@ -1,0 +1,39 @@
+{
+  "id": "kindergarten",
+  "name_vi": "Trường mầm non / Trung tâm giáo dục",
+  "aliases": ["kindergarten", "school", "mam_non", "truong_hoc", "education", "trung_tam"],
+  "layout_strategy": "corridor_rooms",
+  "typical_lot_width_mm": [6000, 20000],
+  "typical_lot_depth_mm": [15000, 32000],
+  "typical_floors": [1, 4],
+  "default_ground_height_mm": 3800,
+  "default_upper_height_mm": 3600,
+  "default_supply_phase": "3P",
+  "applicable_codes_vn": [
+    "TCVN 3907:2011 (Trường mầm non - Yêu cầu thiết kế: chiếu sáng tự nhiên, lan can an toàn)",
+    "QCVN 06:2022/BXD SĐ 1:2023 & TCVN 3890:2023 (Báo cháy, đèn EXIT, cửa thoát nạn mở ra ngoài)",
+    "TCVN 5687:2024 (Thông gió tự nhiên kết hợp cấp gió tươi lớp học)",
+    "TCVN 9206:2012 (An toàn điện trẻ em: ổ cắm lắp cao >= 1.5m có nắp bảo vệ, RCBO 30mA)"
+  ],
+  "mandatory_subsystems": [
+    "power_lighting_core",
+    "plumbing_drain_core",
+    "fire_alarm_exit",
+    "elv_network_cctv",
+    "hvac_exhaust"
+  ],
+  "recommended_subsystems": [
+    "grease_trap_booster",
+    "lightning_earthing"
+  ],
+  "rule_overrides": {
+    "daylight_wfr_min": 0.16,
+    "stair_riser_mm": {"min": 135, "max": 160}
+  },
+  "design_heuristics": [
+    "Phòng học ưu tiên chiếu sáng tự nhiên cao (WFR >= 16%), không để phòng mù và lắp đèn LED không nhấp nháy 4000K.",
+    "Bắt buộc lắp ổ cắm ở cao độ >= 1500mm có màn che an toàn trẻ em và RCBO 30mA toàn tuyến.",
+    "Khu bếp ăn bán trú cần thiết kế 1 chiều kèm chụp hút mùi và bẫy mỡ 3 ngăn.",
+    "Lan can hành lang/ban công cao >= 1200mm, nan đứng không cho trẻ leo trèo."
+  ]
+}

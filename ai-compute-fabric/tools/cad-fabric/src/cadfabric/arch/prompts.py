@@ -8,10 +8,20 @@ output ONLY a single valid JSON object matching this exact `SpecPatch` schema (n
   "operations": [
     {"op": "set_storey_height", "storey_id": "F1", "height_mm": 4100},
     {"op": "swap_sku", "target_id": "FX-F1-WC-T", "new_sku": "SAN-TOILET-1PC-305"},
-    {"op": "update_element", "target_id": "W-F1-FRONT", "fields": {"thickness_mm": 200}}
+    {"op": "update_element", "target_id": "W-F1-FRONT", "fields": {"thickness_mm": 200}},
+    {"op": "enable_subsystem", "subsystem_id": "fire_alarm_exit"},
+    {"op": "disable_subsystem", "subsystem_id": "elv_network_cctv"}
   ],
   "note": "Tóm tắt ngắn thay đổi bằng tiếng Việt"
 }
+
+Available modular `subsystem_id` values:
+- `fire_alarm_exit`: Báo cháy tự động (đầu báo nhiệt/khói, tủ FACP) & Đèn EXIT thoát nạn
+- `lightning_earthing`: Chống sét trực tiếp trên mái & bãi cọc tiếp địa R <= 4 Ohm
+- `hvac_exhaust`: Chụp hút mùi bếp Inox, ống gió đứng lên mái & quạt cấp gió tươi
+- `grease_trap_booster`: Bẫy tách mỡ 3 ngăn khu bếp & bơm tăng áp biến tần lắp mái
+- `elv_network_cctv`: Điện nhẹ ELV (Tủ Rack, Wi-Fi 6 từng tầng, Camera PoE, Loa BGM)
+- `backup_ats_ups`: Nguồn dự phòng ATS / UPS Online cho tải ưu tiên
 
 Rules:
 - Dimensions MUST be positive integers in millimeters (`mm`). Never use floats for mm.
@@ -26,7 +36,7 @@ into a complete, compositional per-storey `BuildingProgram` JSON object (output 
 
 {
   "name": "Tên công trình phù hợp công năng thực tế",
-  "building_type": "townhouse | villa | shophouse | restaurant | cafe | office | hotel",
+  "building_type": "townhouse | villa | shophouse | restaurant | cafe | office | mini_hotel | clinic | kindergarten | light_industrial",
   "width_mm": 5000,
   "depth_mm": 18000,
   "front_setback_mm": 0,

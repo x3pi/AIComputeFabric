@@ -12,7 +12,7 @@ import math
 import os
 import sys
 import bpy
-from mathutils import Euler, Vector
+from mathutils import Euler, Matrix, Vector
 
 
 def _hex_rgba(h: str, alpha: float = 1.0):
@@ -758,7 +758,7 @@ def build_scene_from_spec(spec: dict):
             pl.data.color = (1.0, 0.76, 0.44)
             _link_col(pl, col_main)
 
-    # 6. Full 3D Engineering M&E Systems (`MEP_3D_Systems` — Water Supply, Sanitary 2% Drain, Lighting & Power Conduits, MSB/DB Panels)
+    # 6. Full 3D Engineering M&E Systems (`MEP_3D_Systems` — Individually BIM-ID-named Water Supply, Sanitary 2% Drain, Conduits, Outlets, Switches, LEDs, AC & MSB/DB Panels)
     import bmesh
 
     col_mep = bpy.data.collections.new("MEP_3D_Systems")
@@ -769,29 +769,78 @@ def build_scene_from_spec(spec: dict):
         "light": make_mat("MEP_Conduit_Lighting", "#16A34A", roughness=0.42),
         "power": make_mat("MEP_Conduit_Power", "#DC2626", roughness=0.38),
         "panel": make_mat("MEP_Switchboard_Steel", "#334155", roughness=0.30, metallic=0.75),
+        "outlet": make_mat("MEP_Outlet_16A_20A", "#F59E0B", roughness=0.30),
+        "outlet_ip44": make_mat("MEP_Outlet_IP44", "#06B6D4", roughness=0.32),
+        "power_32a": make_mat("MEP_Power_32A_Industrial", "#DC2626", roughness=0.30),
+        "switch": make_mat("MEP_Wall_Switch", "#10B981", roughness=0.32),
+        "led": make_mat("MEP_LED_Downlight", "#FACC15", roughness=0.25),
+        "ac": make_mat("MEP_AC_SplitUnit", "#CBD5E1", roughness=0.28),
+        "exhaust": make_mat("MEP_Exhaust_Fan", "#8B5CF6", roughness=0.35),
+        "fitting": make_mat("MEP_Pipe_Fitting", "#0369A1", roughness=0.32),
+        "slot_dark": make_mat("MEP_Socket_PinDark", "#111827", roughness=0.45),
+        "rc_struct": make_mat("STRUCT_RC_Concrete_C25", "#64748B", roughness=0.72),
+        "sub_fire": make_mat("MEP_Sub_Fire", "#E11D48", roughness=0.32),
+        "sub_ltg": make_mat("MEP_Sub_Lightning", "#EAB308", roughness=0.30, metallic=0.55),
+        "sub_hvac": make_mat("MEP_Sub_HVAC_Plumb", "#06B6D4", roughness=0.35),
+        "sub_elv": make_mat("MEP_Sub_ELV_Backup", "#8B5CF6", roughness=0.35),
     }
 
-    def _build_batched_tubes(obj_name: str, segs: list, boxes: list, mat_obj):
-        if not segs and not boxes:
+    walls_by_st = {}
+    for w_it in spec.get("walls") or []:
+        walls_by_st.setdefault(w_it.get("storey_id", ""), []).append(w_it)
+    st_info = {s["id"]: s for s in (spec.get("storeys") or [])}
+
+    def _snap_wall_device(center_mm, storey_id: str, depth_m: float, width_m: float, height_m: float):
+        """General 2D wall-face auto-alignment: snaps any wall device flush onto its nearest X or Y host wall face."""
+        px, py, pz = float(center_mm[0]), float(center_mm[1]), float(center_mm[2])
+        best_d = 650.0
+        best_wall = None
+        for w_it in walls_by_st.get(storey_id, ()):
+            s1, s2 = w_it["start_mm"], w_it["end_mm"]
+            x1, y1, x2, y2 = float(s1[0]), float(s1[1]), float(s2[0]), float(s2[1])
+            dx, dy = x2 - x1, y2 - y1
+            L2 = dx * dx + dy * dy
+            if L2 < 1.0:
+                continue
+            t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / L2))
+            qx, qy = x1 + t * dx, y1 + t * dy
+            dist = math.hypot(px - qx, py - qy)
+            if dist < best_d:
+                best_d = dist
+                best_wall = (x1, y1, x2, y2, qx, qy, float(w_it.get("thickness_mm", 200)))
+        cx, cy, cz = px / 1000.0, py / 1000.0, pz / 1000.0
+        if not best_wall:
+            return (cx, cy, cz), (depth_m, width_m, height_m), "x"
+        x1, y1, x2, y2, qx, qy, th_mm = best_wall
+        half_th_m = (th_mm * 0.5) / 1000.0
+        if abs(x2 - x1) <= abs(y2 - y1):
+            # Wall runs predominantly along Y -> normal is +/- X
+            sgn = 1.0 if px >= qx else -1.0
+            if abs(px - qx) < 1.0:
+                sgn = 1.0 if (qx / 1000.0) < (W * 0.5) else -1.0
+            cx = (qx / 1000.0) + sgn * (half_th_m + depth_m * 0.5 + 0.004)
+            return (cx, cy, cz), (depth_m, width_m, height_m), ("+x" if sgn > 0 else "-x")
+        else:
+            # Wall runs predominantly along X -> normal is +/- Y
+            sgn = 1.0 if py >= qy else -1.0
+            if abs(py - qy) < 1.0:
+                sgn = 1.0 if (qy / 1000.0) < (D * 0.5) else -1.0
+            cy = (qy / 1000.0) + sgn * (half_th_m + depth_m * 0.5 + 0.004)
+            return (cx, cy, cz), (width_m, depth_m, height_m), ("+y" if sgn > 0 else "-y")
+
+    def _add_mep_tube_obj(obj_name: str, p1_mm, p2_mm, r_m: float, mat_obj):
+        v1 = Vector((p1_mm[0] / 1000.0, p1_mm[1] / 1000.0, p1_mm[2] / 1000.0))
+        v2 = Vector((p2_mm[0] / 1000.0, p2_mm[1] / 1000.0, p2_mm[2] / 1000.0))
+        dv = v2 - v1
+        L = dv.length
+        if L < 0.015:
             return
         bm = bmesh.new()
-        for p1_mm, p2_mm, r_m in segs:
-            v1 = Vector((p1_mm[0] / 1000.0, p1_mm[1] / 1000.0, p1_mm[2] / 1000.0))
-            v2 = Vector((p2_mm[0] / 1000.0, p2_mm[1] / 1000.0, p2_mm[2] / 1000.0))
-            dv = v2 - v1
-            L = dv.length
-            if L < 0.015:
-                continue
-            mid = (v1 + v2) * 0.5
-            quat = dv.to_track_quat("Z", "Y")
-            mat_xform = quat.to_matrix().to_4x4()
-            mat_xform.translation = mid
-            bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=8, radius1=r_m, radius2=r_m, depth=L, matrix=mat_xform)
-        for center_mm, size_m in boxes:
-            cx, cy, cz = center_mm[0] / 1000.0, center_mm[1] / 1000.0, center_mm[2] / 1000.0
-            res_c = bmesh.ops.create_cube(bm, size=1.0)
-            bmesh.ops.scale(bm, vec=Vector(size_m), verts=res_c["verts"])
-            bmesh.ops.translate(bm, vec=Vector((cx, cy, cz)), verts=res_c["verts"])
+        mid = (v1 + v2) * 0.5
+        quat = dv.to_track_quat("Z", "Y")
+        mat_xform = quat.to_matrix().to_4x4()
+        mat_xform.translation = mid
+        bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=8, radius1=r_m, radius2=r_m, depth=L, matrix=mat_xform)
         me = bpy.data.meshes.new(obj_name)
         bm.to_mesh(me)
         bm.free()
@@ -799,36 +848,163 @@ def build_scene_from_spec(spec: dict):
         ob.data.materials.append(mat_obj)
         col_mep.objects.link(ob)
 
-    cw_segs, san_segs = [], []
+    def _add_mep_device_obj(
+        obj_name: str,
+        center_mm,
+        size_m,
+        mat_obj,
+        is_disc: bool = False,
+        snap_wall_storey: str = "",
+        socket_pins: bool = False,
+    ):
+        cx, cy, cz = center_mm[0] / 1000.0, center_mm[1] / 1000.0, center_mm[2] / 1000.0
+        eff_sz = size_m
+        n_dir = "+x"
+        if snap_wall_storey:
+            (cx, cy, cz), eff_sz, n_dir = _snap_wall_device(center_mm, snap_wall_storey, size_m[0], size_m[1], size_m[2])
+        bm = bmesh.new()
+        if is_disc:
+            mat_xform = Matrix.Translation(Vector((cx, cy, cz)))
+            bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=12, radius1=eff_sz[0] * 0.5, radius2=eff_sz[0] * 0.5, depth=eff_sz[2], matrix=mat_xform)
+        else:
+            res_c = bmesh.ops.create_cube(bm, size=1.0)
+            bmesh.ops.scale(bm, vec=Vector(eff_sz), verts=res_c["verts"])
+            bmesh.ops.translate(bm, vec=Vector((cx, cy, cz)), verts=res_c["verts"])
+            if socket_pins:
+                # Sculpt dual raised dark socket receptacles on the room-facing front of the faceplate
+                for off_s in (-0.24, 0.24):
+                    rc = bmesh.ops.create_cube(bm, size=1.0)
+                    if n_dir in ("+x", "-x"):
+                        sgn = 1.0 if n_dir == "+x" else -1.0
+                        bmesh.ops.scale(bm, vec=Vector((0.012, eff_sz[1] * 0.22, eff_sz[2] * 0.34)), verts=rc["verts"])
+                        bmesh.ops.translate(bm, vec=Vector((cx + sgn * (eff_sz[0] * 0.5 + 0.004), cy + off_s * eff_sz[1], cz)), verts=rc["verts"])
+                    else:
+                        sgn = 1.0 if n_dir == "+y" else -1.0
+                        bmesh.ops.scale(bm, vec=Vector((eff_sz[0] * 0.22, 0.012, eff_sz[2] * 0.34)), verts=rc["verts"])
+                        bmesh.ops.translate(bm, vec=Vector((cx + off_s * eff_sz[0], cy + sgn * (eff_sz[1] * 0.5 + 0.004), cz)), verts=rc["verts"])
+                    for f in bm.faces:
+                        if all(v in rc["verts"] for v in f.verts):
+                            f.material_index = 1
+        me = bpy.data.meshes.new(obj_name)
+        bm.to_mesh(me)
+        bm.free()
+        ob = bpy.data.objects.new(obj_name, me)
+        ob.data.materials.append(mat_obj)
+        if socket_pins:
+            ob.data.materials.append(mep_mats["slot_dark"])
+        col_mep.objects.link(ob)
+
+    # 6A. Reinforced Concrete Structural Frame (`columns`, `beams`, `footings`) — inset 8mm inside plaster finish so Shaded view never Z-fights while X-Ray & Structural BIM inspector match 1:1!
+    for col_it in spec.get("columns") or []:
+        sid_c = col_it.get("storey_id", "F1")
+        st_c = st_info.get(sid_c)
+        if not st_c:
+            continue
+        z0_m = float(st_c.get("elevation_mm", 0.0)) / 1000.0
+        hc_m = max(0.20, float(st_c.get("height_mm", 3400.0)) / 1000.0 - 0.02)
+        cb_m = max(0.12, float(col_it["size_mm"][0]) / 1000.0 - 0.016)
+        cd_m = max(0.12, float(col_it["size_mm"][1]) / 1000.0 - 0.016)
+        _add_mep_device_obj(
+            col_it["id"],
+            [col_it["center_mm"][0], col_it["center_mm"][1], (z0_m + hc_m * 0.5) * 1000.0],
+            (cb_m, cd_m, hc_m),
+            mep_mats["rc_struct"],
+        )
+
+    for bm_it in spec.get("beams") or []:
+        sid_b = bm_it.get("storey_id", "F1")
+        st_b = st_info.get(sid_b)
+        if not st_b:
+            continue
+        z_top_mm = float(st_b.get("elevation_mm", 0.0) + st_b.get("height_mm", 3400.0))
+        bb_m = max(0.12, float(bm_it["size_mm"][0]) / 1000.0 - 0.016)
+        bh_m = max(0.16, float(bm_it["size_mm"][1]) / 1000.0 - 0.012)
+        s1, s2 = bm_it["start_mm"], bm_it["end_mm"]
+        dx_m, dy_m = abs(s2[0] - s1[0]) / 1000.0, abs(s2[1] - s1[1]) / 1000.0
+        sx_m = max(bb_m, dx_m - 0.016) if dx_m >= dy_m else bb_m
+        sy_m = bb_m if dx_m >= dy_m else max(bb_m, dy_m - 0.016)
+        _add_mep_device_obj(
+            bm_it["id"],
+            [0.5 * (s1[0] + s2[0]), 0.5 * (s1[1] + s2[1]), z_top_mm - bh_m * 500.0 - 6.0],
+            (sx_m, sy_m, bh_m),
+            mep_mats["rc_struct"],
+        )
+
+    for ft_it in spec.get("footings") or []:
+        rx, ry, rw, rd = ft_it["rect_mm"]
+        fh_mm = float(ft_it.get("thickness_mm", 450))
+        top_z_mm = float(ft_it.get("top_z_mm", -350))
+        _add_mep_device_obj(
+            ft_it["id"],
+            [rx + rw * 0.5, ry + rd * 0.5, top_z_mm - fh_mm * 0.5],
+            (rw / 1000.0, rd / 1000.0, fh_mm / 1000.0),
+            mep_mats["rc_struct"],
+        )
+
+    # 6B. Core Water Supply, Sanitary 2% Drainage Pipes & Fittings (1:1 BIM IDs)
     for run in spec.get("mep_runs") or []:
-        rm = max(0.014, float(run.get("diameter_mm", 32)) / 2000.0)
-        if "CW" in str(run.get("system", "")) or "WATER" in str(run.get("system", "")):
-            cw_segs.append((run["start_mm"], run["end_mm"], rm))
-        else:
-            san_segs.append((run["start_mm"], run["end_mm"], rm))
-    _build_batched_tubes("MEP_Nuoc_Cap_PPR_Blue", cw_segs, [], mep_mats["cw"])
-    _build_batched_tubes("MEP_Nuoc_Thoat_uPVC_Orange", san_segs, [], mep_mats["san"])
+        rm = max(0.015, float(run.get("diameter_mm", 32)) / 2000.0)
+        is_cw = "CW" in str(run.get("system", "")) or "WATER" in str(run.get("system", ""))
+        _add_mep_tube_obj(run["id"], run["start_mm"], run["end_mm"], rm, mep_mats["cw" if is_cw else "san"])
 
-    el_light_segs, el_power_segs = [], []
+    for fit in spec.get("mep_fittings") or []:
+        is_cw_f = "CW" in str(fit.get("system", "")) or "WATER" in str(fit.get("system", ""))
+        f_sz = 0.075 if is_cw_f else 0.135
+        _add_mep_device_obj(fit["id"], fit["pos_mm"], (f_sz, f_sz, f_sz), mep_mats["fitting" if is_cw_f else "san"], is_disc=True)
+
+    # 6C. Electrical Conduits, MSB/DB Switchboards, Outlets, Switches, Lighting & HVAC (1:1 BIM IDs)
     for er in spec.get("elec_runs") or []:
-        rm = max(0.011, float(er.get("diameter_mm", 20)) / 2000.0)
-        if er.get("circuit_type") == "LIGHT":
-            el_light_segs.append((er["start_mm"], er["end_mm"], rm))
-        else:
-            el_power_segs.append((er["start_mm"], er["end_mm"], rm))
-    _build_batched_tubes("MEP_Dien_ChieuSang_Green", el_light_segs, [], mep_mats["light"])
-    _build_batched_tubes("MEP_Dien_DongLuc_Red", el_power_segs, [], mep_mats["power"])
+        rm = max(0.012, float(er.get("diameter_mm", 20)) / 2000.0)
+        is_lt = er.get("circuit_type") == "LIGHT"
+        _add_mep_tube_obj(er["id"], er["start_mm"], er["end_mm"], rm, mep_mats["light" if is_lt else "power"])
 
-    pnl_boxes = []
     for pnl in spec.get("elec_panels") or []:
-        sz = (0.50, 0.22, 0.70) if "MSB" in pnl["id"] else (0.36, 0.14, 0.45)
-        pnl_boxes.append((pnl["pos_mm"], sz))
+        sz = (0.22, 0.50, 0.70) if "MSB" in pnl["id"] else (0.15, 0.36, 0.45)
+        _add_mep_device_obj(pnl["id"], pnl["pos_mm"], sz, mep_mats["panel"], snap_wall_storey=pnl.get("storey_id", ""))
+
     for dv in spec.get("elec_devices") or []:
-        if dv["kind"] == "AC_INVERTER":
-            pnl_boxes.append((dv["pos_mm"], (0.24, 0.92, 0.30)))
-        elif dv["kind"] == "POWER_32A_STEAMER":
-            pnl_boxes.append((dv["pos_mm"], (0.22, 0.15, 0.28)))
-    _build_batched_tubes("MEP_TuDien_MSB_DB_Va_DieuHoa", [], pnl_boxes, mep_mats["panel"])
+        dk = dv.get("kind", "")
+        did = dv["id"]
+        dpos = dv["pos_mm"]
+        dsid = dv.get("storey_id", "")
+        if dk in ("OUTLET_16A", "OUTLET_COUNTER_20A"):
+            _add_mep_device_obj(did, dpos, (0.055, 0.185, 0.125), mep_mats["outlet"], snap_wall_storey=dsid, socket_pins=True)
+        elif dk == "OUTLET_IP44":
+            _add_mep_device_obj(did, dpos, (0.075, 0.175, 0.145), mep_mats["outlet_ip44"], snap_wall_storey=dsid, socket_pins=True)
+        elif dk == "POWER_32A_STEAMER":
+            _add_mep_device_obj(did, dpos, (0.150, 0.220, 0.280), mep_mats["power_32a"], snap_wall_storey=dsid, socket_pins=True)
+        elif dk == "SWITCH":
+            _add_mep_device_obj(did, dpos, (0.048, 0.135, 0.135), mep_mats["switch"], snap_wall_storey=dsid)
+        elif dk == "LED_DOWNLIGHT":
+            _add_mep_device_obj(did, dpos, (0.180, 0.180, 0.055), mep_mats["led"], is_disc=True)
+        elif dk == "AC_INVERTER":
+            _add_mep_device_obj(did, dpos, (0.260, 0.920, 0.300), mep_mats["ac"], snap_wall_storey=dsid)
+        elif dk == "EXHAUST_FAN":
+            _add_mep_device_obj(did, dpos, (0.260, 0.260, 0.090), mep_mats["exhaust"])
+        else:
+            _add_mep_device_obj(did, dpos, (0.080, 0.160, 0.130), mep_mats["outlet"], snap_wall_storey=dsid)
+
+    # 6D. Modular Subsystem 3D Meshes with 1:1 BIM IDs (Fire/EXIT, Lightning/Earthing, HVAC/Grease/Booster, ELV/Backup)
+    def _sub_mat(sid_sub: str):
+        if "fire" in sid_sub:
+            return mep_mats["sub_fire"]
+        if "lightning" in sid_sub:
+            return mep_mats["sub_ltg"]
+        if "hvac" in sid_sub or "grease" in sid_sub:
+            return mep_mats["sub_hvac"]
+        return mep_mats["sub_elv"]
+
+    for srun in spec.get("subsystem_runs") or []:
+        sid_sub = str(srun.get("subsystem_id") or "")
+        rm = max(0.013, float(srun.get("diameter_mm", 20)) / 2000.0)
+        _add_mep_tube_obj(srun["id"], srun["start_mm"], srun["end_mm"], rm, _sub_mat(sid_sub))
+
+    for sdev in spec.get("subsystem_devices") or []:
+        sid_sub = str(sdev.get("subsystem_id") or "")
+        sz_mm = sdev.get("size_mm") or [180, 180, 140]
+        sz_m = (max(0.065, sz_mm[0] / 1000.0), max(0.065, sz_mm[1] / 1000.0), max(0.065, sz_mm[2] / 1000.0))
+        _add_mep_device_obj(sdev["id"], sdev["pos_mm"], sz_m, _sub_mat(sid_sub))
+
     # Conceal diagnostic M&E pipes during beauty marketing renders, then unhide before saving .blend & .glb!
     col_mep.hide_render = True
 

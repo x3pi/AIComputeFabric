@@ -6,7 +6,9 @@ import ifctester
 from shapely.geometry import Point, box
 from .cell_topology import build_storey_cell_complex, check_storey_circulation, space_polygon
 from .lib_store import load_catalog, load_templates
+from .subsystems import verify_domain_gates
 from .tropical_climate import evaluate_tropical_climate
+from .typology_registry import get_effective_rules_for_typology, resolve_typology
 
 RULES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "arch_libraries", "norms_materials", "design_rules_vn.json")
 
@@ -44,8 +46,13 @@ def _door_swing_polygon(wall: dict, op: dict, leaf_w_mm: float) -> Point:
 
 
 def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = None, rules: dict = None) -> dict:
-    """Run all 6 deterministic architectural verification gates (`A1..A6`); thresholds come from `load_design_rules`."""
-    R = rules or load_design_rules(company_dir)
+    """Run all 6 core architectural gates (`A1..A6`) plus applicable domain gates (`D1..D4`); thresholds come from `load_design_rules`."""
+    base_rules = rules or load_design_rules(company_dir)
+    if spec.get("typology_id"):
+        typ = resolve_typology(spec.get("typology_id"), spec.get("name", ""), company_dir)
+        R = get_effective_rules_for_typology(base_rules, typ)
+    else:
+        R = base_rules
     cat = load_catalog(company_dir)
     cat_items = cat["items"]
     tpl = load_templates()
@@ -223,6 +230,9 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
         "issues": a6_errors,
         "summary": ids_summary if not a6_errors else "; ".join(a6_errors),
     })
+
+    # ---- Domain Gates D1..D4 (for active modular subsystems / typology profiles) ----
+    results.extend(verify_domain_gates(spec, company_dir=company_dir))
 
     passed = sum(1 for r in results if r["ok"])
     return {

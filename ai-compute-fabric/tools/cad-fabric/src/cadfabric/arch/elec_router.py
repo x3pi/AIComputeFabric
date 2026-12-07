@@ -189,7 +189,10 @@ def route_building_electrical(spec: dict) -> dict:
                 pts_l = [(cx, cy)]
 
             for lx, ly in pts_l:
-                d_l = _add_dev(sid, sp["id"], "LED_DOWNLIGHT", "ELEC_LED_DOWNLIGHT_PC", "LED 12W 3000K", [lx, ly, z_fl + h_st - 150.0], 12)
+                btype_lc = str(spec.get("typology_id") or spec.get("building_type") or "").lower()
+                is_work_light = btype_lc in ("office", "clinic", "kindergarten", "light_industrial")
+                led_lbl = "LED 12W 4000K (Ánh sáng trung tính)" if is_work_light else "LED 12W 3000K"
+                d_l = _add_dev(sid, sp["id"], "LED_DOWNLIGHT", "ELEC_LED_DOWNLIGHT_PC", led_lbl, [lx, ly, z_fl + h_st - 150.0], 12)
                 light_pts.append((int(round(lx)), int(round(ly)), d_l["pos_mm"][2]))
                 st_light_w += 12
 
@@ -199,11 +202,15 @@ def route_building_electrical(spec: dict) -> dict:
             _add_dev(sid, sp["id"], "SWITCH", "ELEC_OUTLET_SWITCH_SET", f"Công tắc {sp['id']}", [sw_x, sw_y, z_fl + 1250.0], 0)
             light_pts.append((int(round(sw_x)), int(round(sw_y)), z_fl + 1250.0))
 
-            # 2b. Grounded 16A Duplex Wall Outlets (RCBO 30mA protected)
+            # 2b. Grounded 16A Duplex Wall Outlets (RCBO 30mA protected; child-safe 1500mm height for kindergarten)
+            btype_lc = str(spec.get("typology_id") or spec.get("building_type") or "").lower()
+            outlet_z = z_fl + (1500.0 if btype_lc == "kindergarten" else 400.0)
             if k in ("dining_shop", "living", "bedroom", "altar", "kitchen_dining"):
-                out_coords = [(rx + 120.0, ry + 0.32 * rd, z_fl + 400.0), (rx + rw - 120.0, ry + 0.68 * rd, z_fl + 400.0)]
+                out_coords = [(rx + 120.0, ry + 0.32 * rd, outlet_z), (rx + rw - 120.0, ry + 0.68 * rd, outlet_z)]
                 for ox, oy, oz in out_coords:
-                    _add_dev(sid, sp["id"], "OUTLET_16A", "ELEC_OUTLET_SWITCH_SET", "Ổ cắm đôi 16A", [ox, oy, oz], 350)
+                    _add_dev(sid, sp["id"], "OUTLET_16A", "ELEC_OUTLET_SWITCH_SET",
+                             "Ổ cắm đôi 16A an toàn trẻ em (1.5m)" if btype_lc == "kindergarten" else "Ổ cắm đôi 16A",
+                             [ox, oy, oz], 350)
                     power_pts.append((int(round(ox)), int(round(oy)), oz))
                     st_socket_w += 350
             elif k in ("wc", "laundry"):
@@ -226,18 +233,19 @@ def route_building_electrical(spec: dict) -> dict:
                 light_pts.append((int(round(ef_pos[0])), int(round(ef_pos[1])), ef_pos[2]))
                 st_hvac_w += 35
 
-        # 2d. Dedicated Commercial Kitchen Steamer & Pantry Service Power Circuits from Fixtures
+        # 2d. Dedicated Heavy Kitchen / Commercial Equipment Power Circuits from Fixtures
         for fx in fixtures_by_storey.get(sid, []):
             sku_d = cat.get(fx["sku"], {})
             px, py, pz = [float(v) for v in fx["pos_mm"]]
-            if "STEAMER" in fx["sku"]:
+            if "STEAMER" in fx["sku"] or sku_d.get("heavy_power_w"):
+                pw_w = int(sku_d.get("heavy_power_w") or 6000)
                 _add_dev(sid, fx.get("space_id", ""), "POWER_32A_STEAMER", "ELEC_OUTLET_SWITCH_SET",
-                         "Tủ cắt/Ổ công nghiệp 32A Bếp Bánh Cuốn (6kW)", [px, py, z_fl + 1200.0], 6000)
+                         f"Tủ cắt/Ổ công nghiệp 32A Thiết bị Bếp/Động lực ({pw_w/1000:.0f}kW)", [px, py, z_fl + 1200.0], pw_w)
                 heavy_pts.append((int(round(px)), int(round(py)), z_fl + 1200.0))
-                st_kitchen_w += 6000
+                st_kitchen_w += pw_w
             elif "PANTRY" in fx["sku"] or "CABINET" in fx["sku"]:
                 _add_dev(sid, fx.get("space_id", ""), "OUTLET_COUNTER_20A", "ELEC_OUTLET_SWITCH_SET",
-                         "Ổ cắm quầy Bar/Trà 20A (RCBO)", [px, py, z_fl + 1100.0], 2200)
+                         "Ổ cắm quầy Bếp/Pantry 20A (RCBO 30mA)", [px, py, z_fl + 1100.0], 2200)
                 power_pts.append((int(round(px)), int(round(py)), z_fl + 1100.0))
                 st_kitchen_w += 2200
 
@@ -311,6 +319,16 @@ def route_building_electrical(spec: dict) -> dict:
     wire_2p5_m = round(sum(r["wire_length_mm"] for r in runs if r["circuit_type"] == "POWER") / 1000.0, 2)
     wire_6_10_m = round(sum(r["wire_length_mm"] for r in runs if r["circuit_type"] not in ("LIGHT", "POWER")) / 1000.0, 2)
 
+    # Size MSB main breaker & incoming feeder dynamically from calculated 3-phase design current
+    if tot_i_3p_a <= 40.0:
+        msb_brk, inc_fdr = "MCCB 3P-50A, 18kA + Chống sét SPD Type 2 (40kA)", "Cu/XLPE/PVC 4x16mm² + PE 10mm² đi ngầm từ công tơ Điện lực"
+    elif tot_i_3p_a <= 65.0:
+        msb_brk, inc_fdr = "MCCB 3P-80A, 25kA + Chống sét SPD Type 2 (40kA)", "Cu/XLPE/PVC 4x25mm² + PE 16mm² đi ngầm từ công tơ Điện lực"
+    elif tot_i_3p_a <= 100.0:
+        msb_brk, inc_fdr = "MCCB 3P-125A, 25kA + Chống sét SPD Type 2 (40kA)", "Cu/XLPE/PVC 4x35mm² + PE 16mm² đi ngầm từ công tơ Điện lực"
+    else:
+        msb_brk, inc_fdr = "MCCB 3P-160A, 36kA + Chống sét SPD Type 2 (40kA)", "Cu/XLPE/PVC 4x50mm² + PE 25mm² đi ngầm từ công tơ Điện lực"
+
     spec["elec_panels"] = panels
     spec["elec_devices"] = devices
     spec["elec_runs"] = runs
@@ -321,8 +339,8 @@ def route_building_electrical(spec: dict) -> dict:
         "simultaneity_ks": tot_kd,
         "total_calc_kw": tot_calc_kw,
         "design_current_3p_a": tot_i_3p_a,
-        "msb_main_breaker": "MCCB 3P-80A, 25kA + Chống sét SPD Type 2 (40kA)",
-        "incoming_feeder": "Cu/XLPE/PVC 4x25mm² + PE 16mm² đi ngầm từ công tơ Điện lực",
+        "msb_main_breaker": msb_brk,
+        "incoming_feeder": inc_fdr,
         "wire_and_conduit_takeoff": {
             "conduit_pvc_d20_m": cond_d20_m,
             "conduit_pvc_d25_m": cond_d25_m,

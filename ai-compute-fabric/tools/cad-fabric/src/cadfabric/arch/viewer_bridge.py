@@ -30,6 +30,20 @@ CATEGORY_COLORS_RGBA = {
     "IfcOutlet": (0.92, 0.28, 0.12, 1.0),                    # Grounded 16A/20A socket
     "IfcSwitchingDevice": (0.12, 0.72, 0.42, 1.0),           # Wall switch / 32A isolator
     "IfcUnitaryEquipment": (0.85, 0.92, 0.98, 1.0),          # Commercial Inverter AC / Exhaust fan
+    "IfcAlarm": (0.88, 0.11, 0.28, 1.0),                     # Fire alarm bell / MCP (Crimson #E11D48)
+    "IfcSensor": (0.95, 0.25, 0.37, 1.0),                    # Fire Heat/Smoke detector
+    "IfcFireSuppressionTerminal": (0.80, 0.08, 0.18, 1.0),   # Fire extinguisher / hydrant
+    "IfcProtectiveDevice": (0.92, 0.70, 0.03, 1.0),          # Lightning rod / earthing pit (Amber #EAB308)
+    "IfcDuctSegment": (0.02, 0.71, 0.83, 1.0),               # HVAC exhaust / fresh air duct (Cyan #06B6D4)
+    "IfcFan": (0.04, 0.58, 0.72, 1.0),                       # Roof exhaust / fresh air fan
+    "IfcAirTerminalBox": (0.55, 0.72, 0.80, 1.0),            # Commercial kitchen stainless hood
+    "IfcInterceptor": (0.05, 0.65, 0.91, 1.0),               # 3-stage grease trap
+    "IfcPump": (0.02, 0.48, 0.80, 1.0),                      # Inverter booster pump
+    "IfcCommunicationsAppliance": (0.55, 0.36, 0.96, 1.0),   # ELV Network Rack / Wi-Fi / CCTV (Violet #8B5CF6)
+    "IfcAudioVisualAppliance": (0.66, 0.33, 0.97, 1.0),      # BGM / PA speaker
+    "IfcCableCarrierSegment_FIRE": (0.88, 0.11, 0.28, 1.0),  # Fire alarm conduit
+    "IfcCableCarrierSegment_ELV": (0.55, 0.36, 0.96, 1.0),   # ELV Cat6 conduit
+    "IfcCableCarrierSegment_LTG": (0.92, 0.70, 0.03, 1.0),   # Lightning down conductor
 }
 
 
@@ -77,22 +91,121 @@ def export_glb_and_element_map(ifc_path: str, spec: dict, est_data: dict, out_gl
             "status": ln["epistemic_status"],
         })
 
-    # Map IFC GUID -> storey & element metadata from spec
+    # Map IFC GUID -> storey, element metadata & rich engineering datasheet (`tech_specs`) from spec
+    storey_elev = {s["id"]: float(s.get("elevation_mm", 0.0)) for s in (spec.get("storeys") or [])}
+    space_names = {sp["id"]: (sp.get("name") or sp["id"]) for sp in (spec.get("spaces") or [])}
+    panel_by_storey = {}
+    for pnl in spec.get("elec_panels") or []:
+        if pnl.get("storey_id") and (pnl["storey_id"] not in panel_by_storey or str(pnl["id"]).startswith("DB-")):
+            panel_by_storey[pnl["storey_id"]] = pnl["id"]
+
+    def _fmt_tech_specs(coll: str, item: dict) -> list:
+        out = []
+        sid = item.get("storey_id", "")
+        z0 = storey_elev.get(sid, 0.0)
+        sp_id = item.get("space_id", "")
+        if sp_id and sp_id in space_names:
+            out.append(f"Không gian: {space_names[sp_id]} ({sp_id})")
+        if coll == "elec_devices":
+            pos = item.get("pos_mm") or [0, 0, 0]
+            rel_z_m = (float(pos[2]) - z0) / 1000.0
+            dk = str(item.get("kind") or "")
+            pw = item.get("power_w")
+            db_id = panel_by_storey.get(sid, "MSB-MAIN")
+            out.append(f"Cao độ lắp đặt: +{rel_z_m:.2f}m từ sàn {sid or 'F1'} · Tọa độ ({int(pos[0])}, {int(pos[1])}, {int(pos[2])}) mm")
+            if dk == "OUTLET_16A":
+                out.append("Thông số: Ổ cắm đôi 3 chấu 16A - 250V~ (có chân tiếp địa an toàn PE)")
+                out.append(f"Tủ cấp & Bảo vệ: {db_id} · RCBO 16A-30mA chống giật · Dây Cu/PVC 2×2.5+E2.5mm² (Ống PVC Ø20)")
+            elif dk == "OUTLET_COUNTER_20A":
+                out.append("Thông số: Ổ cắm chuyên dụng mặt bàn/quầy 20A - 250V~ (tiếp địa PE)")
+                out.append(f"Tủ cấp & Bảo vệ: {db_id} · RCBO 20A-30mA chống giật · Dây Cu/PVC 2×4.0+E2.5mm² (Ống PVC Ø20)")
+            elif dk == "OUTLET_IP44":
+                out.append("Thông số: Ổ cắm chống ẩm nắp che kín nước IP44 - 16A/250V~")
+                out.append(f"Tủ cấp & Bảo vệ: {db_id} · RCBO 16A-30mA chống giật · Dây Cu/PVC 2×2.5+E2.5mm² (Ống PVC Ø20)")
+            elif dk == "POWER_32A_STEAMER":
+                out.append(f"Thông số: Nguồn động lực công suất lớn 32A ({pw or 6000}W)")
+                out.append(f"Tủ cấp & Bảo vệ: {db_id} · RCBO C32-30mA lộ riêng · Cáp Cu/XLPE 3×6.0+E4.0mm² (Ống Ø25)")
+            elif dk == "SWITCH":
+                out.append("Thông số: Công tắc điều khiển chiếu sáng 10A - 250V~")
+                out.append(f"Tủ cấp & Bảo vệ: {db_id} · MCB C10 · Dây Cu/PVC 2×1.5mm² (Ống PVC Ø20)")
+            elif dk == "LED_DOWNLIGHT":
+                out.append(f"Thông số: Đèn LED âm trần {pw or 12}W · Ánh sáng ấm 3000K CRI≥90")
+                out.append(f"Tủ cấp & Bảo vệ: {db_id} · MCB C10 · Dây Cu/PVC 2×1.5mm² (Ống PVC Ø20)")
+            elif dk == "AC_INVERTER":
+                out.append(f"Thông số: Dàn lạnh Điều hòa Inverter ({pw or 1800}W điện)")
+                out.append(f"Tủ cấp & Bảo vệ: {db_id} · MCB C20 lộ riêng · Dây Cu/PVC 2×4.0+E2.5mm² (Ống PVC Ø25)")
+            elif dk == "EXHAUST_FAN":
+                out.append(f"Thông số: Quạt hút thông gió âm trần ({pw or 35}W) nối ống thoát mùi")
+                out.append(f"Tủ cấp & Bảo vệ: {db_id} · MCB C10 · Dây Cu/PVC 2×1.5mm²")
+            elif pw:
+                out.append(f"Công suất định mức: {pw}W · Nguồn từ {db_id}")
+        elif coll == "elec_panels":
+            pos = item.get("pos_mm") or [0, 0, 0]
+            rel_z_m = (float(pos[2]) - z0) / 1000.0
+            if item.get("breaker"):
+                out.append(f"Thiết bị đóng cắt & Bảo vệ: {item['breaker']}")
+            if item.get("feeder_cable"):
+                out.append(f"Cáp nguồn cấp vào: {item['feeder_cable']}")
+            out.append(f"Cao độ tâm tủ: +{rel_z_m:.2f}m từ sàn {sid or 'F1'}")
+        elif coll == "elec_runs":
+            L_m = float(item.get("length_mm") or 0.0) / 1000.0
+            Lw_m = float(item.get("wire_length_mm") or 0.0) / 1000.0
+            out.append(f"Mạch điện: {item.get('circuit_type', 'POWER')} · Quy cách: {item.get('cable_spec', '')}")
+            out.append(f"Ống/Máng Ø{item.get('diameter_mm', 20)}mm · Chiều dài tuyến: {L_m:.2f}m" + (f" (Tổng dây đơn: {Lw_m:.2f}m)" if Lw_m > 0 else ""))
+        elif coll == "mep_runs":
+            sys_c = str(item.get("system") or "")
+            sys_lbl = "Cấp nước sạch PPR PN16" if ("CW" in sys_c or "WATER" in sys_c) else "Thoát nước thải uPVC Class 2"
+            L_m = float(item.get("length_mm") or 0.0) / 1000.0
+            slp = float(item.get("slope_pct") or 0.0)
+            p1, p2 = item.get("start_mm") or [0, 0, 0], item.get("end_mm") or [0, 0, 0]
+            out.append(f"Hệ thống: {sys_lbl} ({sys_c}) · Đường kính: Ø{item.get('diameter_mm', 32)}mm")
+            out.append(f"Chiều dài đoạn: {L_m:.2f}m · Cao độ Z: {p1[2]/1000:.2f}m → {p2[2]/1000:.2f}m" + (f" · Độ dốc tự chảy i = {slp:.1f}%" if slp > 0 else " (Trục/nhánh áp lực)"))
+        elif coll == "mep_fittings":
+            pos = item.get("pos_mm") or [0, 0, 0]
+            out.append(f"Phụ kiện nối ống: {item.get('kind', '')} · Hệ {item.get('system', '')}")
+            out.append(f"Tọa độ 3D: ({int(pos[0])}, {int(pos[1])}, {int(pos[2])}) mm")
+        elif coll in ("subsystem_devices", "subsystem_runs"):
+            sub_id = item.get("subsystem_id", "")
+            out.append(f"Hệ kỹ thuật chuyên ngành: {sub_id}")
+            if item.get("pos_mm"):
+                pos = item["pos_mm"]
+                out.append(f"Cao độ lắp đặt: +{(float(pos[2]) - z0)/1000.0:.2f}m từ sàn {sid or 'F1'}")
+            if item.get("cable_spec") or item.get("spec"):
+                out.append(f"Quy cách: {item.get('cable_spec') or item.get('spec')}")
+        elif coll == "columns":
+            sz = item.get("size_mm") or [200, 300]
+            out.append(f"Tiết diện cột BTCT sơ bộ: {sz[0]}×{sz[1]} mm (Bê tông C25 — cốt thép chờ kỹ sư ký BBS)")
+        elif coll == "beams":
+            sz = item.get("size_mm") or [200, 350]
+            s1, s2 = item.get("start_mm") or [0, 0], item.get("end_mm") or [0, 0]
+            span_m = (((s2[0] - s1[0]) ** 2 + (s2[1] - s1[1]) ** 2) ** 0.5) / 1000.0
+            out.append(f"Tiết diện dầm BTCT sơ bộ: {sz[0]}×{sz[1]} mm · Nhịp tim trục: {span_m:.2f}m")
+        elif coll == "footings":
+            rc = item.get("rect_mm") or [0, 0, 1100, 1200]
+            out.append(f"Đài móng BTCT sơ bộ: {rc[2]}×{rc[3]}×{item.get('thickness_mm', 450)} mm (chờ khảo sát địa chất)")
+        elif coll == "walls":
+            out.append(f"Chiều dày tường xây hoàn thiện: {item.get('thickness_mm', 200)} mm · Mã cấu tạo: {item.get('assembly_id', '')}")
+        elif coll == "stairs":
+            if item.get("steps_count"):
+                out.append(f"Cầu thang: {item['steps_count']} bậc · Cổ bậc {item.get('riser_height_mm', 0):.1f}mm × Mặt bậc {item.get('tread_depth_mm', 280)}mm")
+        return out
+
     meta_by_guid = {}
     for coll in (
         "walls", "slabs", "columns", "beams", "footings", "openings", "stairs", "railings",
         "facade_elements", "fixtures", "spaces", "mep_runs", "mep_fittings",
-        "elec_panels", "elec_devices", "elec_runs",
+        "elec_panels", "elec_devices", "elec_runs", "subsystem_devices", "subsystem_runs",
     ):
         for item in spec.get(coll) or []:
             meta_by_guid[item["ifc_guid"]] = {
                 "element_id": item["id"],
                 "storey_id": item.get("storey_id", ""),
                 "collection": coll,
-                "name": item.get("name") or item.get("label") or item.get("cable_spec") or item["id"],
+                "name": item.get("name") or item.get("label") or item.get("cable_spec") or item.get("kind") or item["id"],
                 "sku": item.get("sku"),
-                "system": item.get("system") or item.get("circuit_type") or "",
+                "system": item.get("system") or item.get("circuit_type") or item.get("subsystem_id") or "",
                 "status": item.get("status", "VERIFIED"),
+                "tech_specs": _fmt_tech_specs(coll, item),
             }
 
     blob = bytearray()
@@ -163,7 +276,17 @@ def export_glb_and_element_map(ifc_path: str, spec: dict, est_data: dict, out_gl
         if cls_name == "IfcPipeSegment":
             mat_key = "IfcPipeSegment_CW" if "CW" in str(m_info.get("system", "")) or "WATER" in str(m_info.get("system", "")) else "IfcPipeSegment_SAN"
         elif cls_name == "IfcCableCarrierSegment":
-            mat_key = "IfcCableCarrierSegment_LIGHT" if m_info.get("system") == "LIGHT" else "IfcCableCarrierSegment_POWER"
+            sys_s = str(m_info.get("system") or "")
+            if sys_s == "LIGHT":
+                mat_key = "IfcCableCarrierSegment_LIGHT"
+            elif sys_s == "FIRE_SIGNAL":
+                mat_key = "IfcCableCarrierSegment_FIRE"
+            elif sys_s == "ELV_DATA":
+                mat_key = "IfcCableCarrierSegment_ELV"
+            elif sys_s == "LIGHTNING":
+                mat_key = "IfcCableCarrierSegment_LTG"
+            else:
+                mat_key = "IfcCableCarrierSegment_POWER"
         mat_idx = mat_index_by_cls.get(mat_key, mat_index_by_cls.get(cls_name, 0))
         node_name = m_info["element_id"]
 
@@ -188,6 +311,7 @@ def export_glb_and_element_map(ifc_path: str, spec: dict, est_data: dict, out_gl
             "name": m_info["name"],
             "sku": m_info.get("sku"),
             "epistemic_status": m_info["status"],
+            "tech_specs": m_info.get("tech_specs", []),
             "bbox_gltf_mm": {"min": [round(x, 1) for x in min_v], "max": [round(x, 1) for x in max_v]},
             "cost_lines": cost_by_guid.get(guid, []),
         }
