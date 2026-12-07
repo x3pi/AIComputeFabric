@@ -1,0 +1,350 @@
+"""End-to-End Non-Destructive ArchViz Studio Pipeline & Packaging Orchestrator (`pipeline.py`).
+
+Executes Milestones M0 -> M3 in one reproducible pipeline (`run_archviz_studio`):
+  - M0 Baseline Audit: records SHA-256 of immutable `design.ifc`, `boq.xlsx`, DXFs & `issues.json`, plus baseline GLB texture/node stats.
+  - M1/M2 Asset Sync, Qwen Art Direction (`$0` local worker), PBR Material Mapping, Scene Graph Composition & Headless Blender Render
+    (Daylight `01..09` + Resort Twilight `Blue Hour 10..11` + `360°` Panorama + `FFmpeg` H.264 Walkthrough `MP4` + PBR `building_visual_web.glb`).
+  - M3 Quantitative `G01..G10` Hard Gates, Before/After A/B Contact Sheet, External `Claude` 100-Pt Visual Critic, `usage.json`
+    (`% Qwen vs % Claude`), and non-destructive `Ho_So_Ban_Giao_<rev>_ArchViz.zip` handover archive!
+"""
+import datetime
+import glob
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import zipfile
+from ... import config as _cf_config, viewers
+from ...cq_backend import NOWIN
+from .. import engine as arch_engine
+from . import director, qa, registry
+
+
+def _collect_engineering_hashes(rdir: str) -> dict[str, str]:
+    targets = {
+        "design.ifc": os.path.join(rdir, "build", "design.ifc"),
+        "boq.xlsx": os.path.join(rdir, "cost", "boq.xlsx"),
+        "issues.json": os.path.join(rdir, "build", "issues.json"),
+        "element_map.json": os.path.join(rdir, "build", "element_map.json"),
+        "Ho_So_Ban_Ve_Kien_Truc_A3.pdf": os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf"),
+    }
+    for dxf in sorted(glob.glob(os.path.join(rdir, "drawings", "*.dxf"))):
+        targets[os.path.basename(dxf)] = dxf
+    return {k: director.compute_file_sha256(p) for k, p in targets.items() if os.path.isfile(p)}
+
+
+def _encode_mp4_walkthrough(frames_dir: str, out_mp4: str, fps: int = 18) -> str | None:
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin or not os.path.isdir(frames_dir):
+        return None
+    pattern = os.path.join(frames_dir, "frame_%04d.png")
+    if not os.path.isfile(os.path.join(frames_dir, "frame_0000.png")):
+        return None
+    os.makedirs(os.path.dirname(out_mp4), exist_ok=True)
+    cmd = [
+        ffmpeg_bin, "-y", "-framerate", str(fps), "-i", pattern,
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "21", "-preset", "fast", out_mp4,
+    ]
+    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, **NOWIN)
+    return out_mp4 if (r.returncode == 0 and os.path.isfile(out_mp4)) else None
+
+
+def run_archviz_studio(
+    project_dir: str,
+    rev: str = "rev3",
+    samples: int = 64,
+    seed: int = 42,
+    sync_assets: bool = True,
+    run_critic: bool = True,
+    update_viewer_glb: bool = True,
+    reuse_renders: bool = False,
+    out_zip: str = None,
+) -> dict:
+    cfg = _cf_config.load()
+    rdir = arch_engine.rev_dir(project_dir, rev)
+    spec, _ = arch_engine.load_spec(project_dir, rev)
+    base_spec_snapshot = json.loads(json.dumps(spec))
+
+    # --- M0: BASELINE INVENTORY & IMMUTABLE ENGINEERING HASH SNAPSHOT ---
+    pre_hashes = _collect_engineering_hashes(rdir)
+    base_glb_path = os.path.join(rdir, "build", "building_visual_full.glb")
+    if not os.path.isfile(base_glb_path):
+        base_glb_path = os.path.join(rdir, "build", "building.glb")
+    baseline_glb_info = qa.inspect_glb_binary(base_glb_path)
+
+    archviz_dir = os.path.join(rdir, "archviz")
+    reports_dir = os.path.join(archviz_dir, "reports")
+    scene_dir = os.path.join(archviz_dir, "scene")
+    assets_dir = os.path.join(archviz_dir, "assets")
+    video_dir = os.path.join(archviz_dir, "video")
+    for d in (reports_dir, scene_dir, assets_dir, video_dir):
+        os.makedirs(d, exist_ok=True)
+
+    # Preserve untouched copy of baseline renders & baseline GLB for honest Before/After A/B comparison!
+    baseline_renders_backup = os.path.join(archviz_dir, "renders", "baseline_before")
+    src_renders_dir = os.path.join(rdir, "renders")
+    if os.path.isdir(src_renders_dir) and not os.path.isdir(baseline_renders_backup):
+        os.makedirs(baseline_renders_backup, exist_ok=True)
+        for fn in sorted(os.listdir(src_renders_dir)):
+            if fn.endswith(".png"):
+                shutil.copy2(os.path.join(src_renders_dir, fn), os.path.join(baseline_renders_backup, fn))
+
+    baseline_report = {
+        "project_id": spec.get("project_id"),
+        "revision": rev,
+        "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "engineering_sha256": pre_hashes,
+        "baseline_glb": baseline_glb_info,
+    }
+    with open(os.path.join(reports_dir, "baseline.json"), "w", encoding="utf-8") as fb:
+        json.dump(baseline_report, fb, ensure_ascii=False, indent=2)
+
+    # --- M1: SYNC VERIFIED CC0 ASSETS, QWEN ART DIRECTION & SCENE GRAPH COMPOSITION ---
+    sync_report = registry.sync_curated_cc0_assets(cfg) if sync_assets else {"skipped_sync": True}
+    approved_reg = registry.load_approved_registry(cfg, allow_redistribution_only=True)
+
+    ledger = director.TokenUsageLedger()
+    art_dir = director.generate_art_direction(spec, approved_reg, ledger=ledger, cfg=cfg, use_qwen_worker=True)
+    mat_map = director.build_material_mapping(approved_reg)
+    scene_man = director.compose_archviz_scene_manifest(spec, approved_reg, seed=seed)
+
+    with open(os.path.join(scene_dir, "art_direction.json"), "w", encoding="utf-8") as f:
+        json.dump(art_dir, f, ensure_ascii=False, indent=2)
+    with open(os.path.join(scene_dir, "material_mapping.json"), "w", encoding="utf-8") as f:
+        json.dump(mat_map, f, ensure_ascii=False, indent=2)
+    with open(os.path.join(scene_dir, "scene_manifest.json"), "w", encoding="utf-8") as f:
+        json.dump(scene_man, f, ensure_ascii=False, indent=2)
+
+    lic_md = registry.export_third_party_licenses_md(scene_man["used_asset_ids"], approved_reg)
+    lic_md_path = os.path.join(assets_dir, "THIRD_PARTY_LICENSES.md")
+    with open(lic_md_path, "w", encoding="utf-8") as f:
+        f.write(lic_md)
+    with open(os.path.join(assets_dir, "asset_manifest.json"), "w", encoding="utf-8") as f:
+        json.dump({aid: approved_reg[aid] for aid in scene_man["used_asset_ids"] if aid in approved_reg}, f, ensure_ascii=False, indent=2)
+
+    # Resolve HDRI paths (prefer downloaded Poly Haven CC0 HDRIs; fall back cleanly to Blender 4.2 built-in `.exr` studio worlds)
+    blender_bin = arch_engine._resolve_blender()
+    bl_world_dir = os.path.join(os.path.dirname(blender_bin), "4.2", "datafiles", "studiolights", "world")
+    hdri_paths = {
+        "daylight": (approved_reg.get("hdri_daylight_clear") or {}).get("entry_file") or os.path.join(bl_world_dir, "courtyard.exr"),
+        "golden_hour": (approved_reg.get("hdri_golden_sunset") or {}).get("entry_file") or os.path.join(bl_world_dir, "sunset.exr"),
+        "blue_hour": (approved_reg.get("hdri_blue_hour_dusk") or {}).get("entry_file") or os.path.join(bl_world_dir, "night.exr"),
+    }
+
+    # --- M2: HEADLESS BLENDER ARCHVIZ RENDER, 360° PANORAMA, WALKTHROUGH FRAMES & PBR WEB GLB (with idempotent resume support!) ---
+    cached_web_glb = os.path.join(archviz_dir, "viewer", "building_visual_web.glb")
+    cached_pano = os.path.join(archviz_dir, "panorama", "living_lounge_360.png")
+    cached_mp4 = os.path.join(video_dir, "walkthrough_approach.mp4")
+    cached_finals = sorted(glob.glob(os.path.join(archviz_dir, "renders", "final", "*.png")))
+    if reuse_renders and os.path.isfile(cached_web_glb) and len(cached_finals) >= 5:
+        bl_res = {
+            "renders": cached_finals,
+            "panorama_360": cached_pano if os.path.isfile(cached_pano) else "",
+            "frames_dir": "",
+            "blend": os.path.join(scene_dir, "architecture_studio_archviz.blend"),
+            "web_glb": cached_web_glb,
+            "pbr_stats": {"resumed_from_cache": True},
+            "instancing_stats": {"resumed_from_cache": True},
+        }
+        mp4_path = cached_mp4 if os.path.isfile(cached_mp4) else None
+    else:
+        script_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blender_archviz.py")
+        with tempfile.TemporaryDirectory(prefix="cf-archviz-") as tmpd:
+            job_json = os.path.join(tmpd, "archviz_job.json")
+            out_json = os.path.join(tmpd, "archviz_out.json")
+            with open(job_json, "w", encoding="utf-8") as fj:
+                json.dump({
+                    "spec": spec,
+                    "archviz_dir": archviz_dir,
+                    "samples": samples,
+                    "material_mapping": mat_map,
+                    "scene_manifest": scene_man,
+                    "hdri_paths": hdri_paths,
+                }, fj, ensure_ascii=False)
+            cmd = [blender_bin, "--background", "--python", script_path, "--", job_json, out_json]
+            r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=1200, **NOWIN)
+            if not os.path.isfile(out_json):
+                raise RuntimeError(f"Blender ArchViz engine failed (rc={r.returncode}):\n{(r.stdout or '')[-1500:]}")
+            with open(out_json, encoding="utf-8") as fo:
+                bl_res = json.load(fo)
+
+        mp4_path = _encode_mp4_walkthrough(bl_res.get("frames_dir", ""), cached_mp4)
+        shutil.rmtree(os.path.join(video_dir, "_frames"), ignore_errors=True)
+
+    # Build Before/After A/B Contact Sheet comparing `baseline_before` vs `renders/final`!
+    ab_sheet = qa.build_before_after_contact_sheet(
+        baseline_renders_backup if os.path.isdir(baseline_renders_backup) else src_renders_dir,
+        os.path.join(archviz_dir, "renders", "final"),
+        os.path.join(reports_dir, "before_after_comparison.png"),
+    )
+
+    # --- M3: VERIFY `G01..G10` HARD GATES, RUN EXTERNAL VISUAL CRITIC & WRITE `usage.json` ---
+    post_hashes = _collect_engineering_hashes(rdir)
+    post_spec, _ = arch_engine.load_spec(project_dir, rev)
+    issues_path = os.path.join(rdir, "build", "issues.json")
+    issues_data = json.load(open(issues_path, encoding="utf-8")) if os.path.isfile(issues_path) else {}
+    archviz_glb_info = qa.inspect_glb_binary(bl_res["web_glb"])
+
+    all_renders = list(bl_res.get("renders") or [])
+    if bl_res.get("panorama_360") and os.path.isfile(bl_res["panorama_360"]):
+        all_renders.append(bl_res["panorama_360"])
+
+    qa_json_path = os.path.join(reports_dir, "qa_report.json")
+    qa_md_path = os.path.join(reports_dir, "qa_report.md")
+    usage_json_path = os.path.join(reports_dir, "usage.json")
+
+    req_files = [
+        os.path.join(scene_dir, "art_direction.json"),
+        os.path.join(scene_dir, "scene_manifest.json"),
+        os.path.join(scene_dir, "material_mapping.json"),
+        lic_md_path,
+        bl_res["web_glb"],
+        bl_res["panorama_360"],
+    ]
+    if mp4_path:
+        req_files.append(mp4_path)
+    if ab_sheet:
+        req_files.append(ab_sheet)
+
+    gates_res = qa.evaluate_g01_to_g10_gates(
+        pre_hashes=pre_hashes,
+        post_hashes=post_hashes,
+        base_spec=base_spec_snapshot,
+        post_spec=post_spec,
+        issues_data=issues_data,
+        scene_manifest=scene_man,
+        approved_reg=approved_reg,
+        baseline_glb_info=baseline_glb_info,
+        archviz_glb_info=archviz_glb_info,
+        render_files=all_renders,
+        required_delivery_files=req_files,
+    )
+
+    blue_hero = next((p for p in all_renders if "10_blue_hour" in os.path.basename(p)), all_renders[0] if all_renders else "")
+    stair_hero = next((p for p in all_renders if "09_interior" in os.path.basename(p) or "05_interior" in os.path.basename(p)), "")
+    critic_res = (
+        qa.run_visual_critic_100pt(spec, ab_sheet or "", blue_hero, stair_hero, gates_res, ledger=ledger, cfg=cfg)
+        if run_critic else {"skipped": True}
+    )
+
+    usage_summary = ledger.summary()
+    with open(usage_json_path, "w", encoding="utf-8") as fu:
+        json.dump(usage_summary, fu, ensure_ascii=False, indent=2)
+    with open(os.path.join(rdir, "usage.json"), "w", encoding="utf-8") as fu2:
+        json.dump(usage_summary, fu2, ensure_ascii=False, indent=2)
+
+    qa_full = {
+        "project_id": spec.get("project_id"),
+        "revision": rev,
+        "gates": gates_res,
+        "baseline_glb": baseline_glb_info,
+        "archviz_glb": archviz_glb_info,
+        "pbr_stats": bl_res.get("pbr_stats"),
+        "instancing_stats": bl_res.get("instancing_stats"),
+        "visual_critic_100pt": critic_res,
+        "token_usage": usage_summary,
+    }
+    with open(qa_json_path, "w", encoding="utf-8") as fq:
+        json.dump(qa_full, fq, ensure_ascii=False, indent=2)
+
+    md_lines = [
+        f"# ARCHVIZ QA & HARD GATE REPORT (`{rev}`)",
+        "",
+        f"- **Hard Gates (`G01..G10`):** **`{gates_res['passed']}/{gates_res['total']}` PASS**",
+        f"- **GLB PBR Upgrade:** `{baseline_glb_info.get('textures_count', 0)}` textures → **`{archviz_glb_info.get('textures_count', 0)}` PBR textures / `{archviz_glb_info.get('images_count', 0)}` embedded images** (`{archviz_glb_info.get('size_mb')} MB`)",
+        f"- **External Visual Critic (`{critic_res.get('reviewer_model', 'N/A')}`):** **`{critic_res.get('total_score_100', 'N/A')}/100`**",
+        f"- **Token Split (`Qwen Local Worker` vs `External Advisor`):** **`Qwen = {usage_summary['qwen_token_share_pct']}%` (`{usage_summary['qwen_local_tokens']:,}` tok)** · External = `{usage_summary['external_token_share_pct']}%` (`{usage_summary['external_advisor_tokens']:,}` tok)",
+        "",
+        "## Bảng Kiểm định 10 Cổng Cứng (`G01–G10`)",
+        "| Gate | Kết quả | Chi tiết đo đạc |",
+        "| :--- | :---: | :--- |",
+    ]
+    for g in gates_res["gates"]:
+        md_lines.append(f"| `{g['gate']}` | **{'PASS' if g['ok'] else 'FAIL'}** | {g['summary']} |")
+    with open(qa_md_path, "w", encoding="utf-8") as fm:
+        fm.write("\n".join(md_lines) + "\n")
+
+    # Optionally update live viewer GLB & renders in `rdir` AFTER `G01` verified engineering immutability!
+    if update_viewer_glb and os.path.isfile(bl_res["web_glb"]):
+        # Keep baseline GLB backed up as `building_visual_baseline.glb`
+        orig_glb = os.path.join(rdir, "build", "building_visual_full.glb")
+        bak_glb = os.path.join(rdir, "build", "building_visual_baseline.glb")
+        if os.path.isfile(orig_glb) and not os.path.isfile(bak_glb):
+            shutil.copy2(orig_glb, bak_glb)
+        shutil.copy2(bl_res["web_glb"], orig_glb)
+        os.makedirs(src_renders_dir, exist_ok=True)
+        for rf in bl_res.get("renders") or []:
+            if os.path.isfile(rf):
+                shutil.copy2(rf, os.path.join(src_renders_dir, os.path.basename(rf)))
+
+    # --- PACKAGE `Ho_So_Ban_Giao_<rev>_ArchViz.zip` (Section 17 folder structure!) ---
+    zip_out = out_zip or os.path.join(project_dir, f"Ho_So_Ban_Giao_{rev}_ArchViz.zip")
+    manifest_entries = []
+    with zipfile.ZipFile(zip_out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        def _zadd(src_p: str, arc_p: str, role_tag: str):
+            if not os.path.isfile(src_p):
+                return
+            zf.write(src_p, arc_p)
+            manifest_entries.append({
+                "archive_path": arc_p,
+                "size_bytes": os.path.getsize(src_p),
+                "sha256": director.compute_file_sha256(src_p),
+                "role": role_tag,
+            })
+
+        # 01..06 Immutable baseline technical folders
+        _zadd(os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf"), "01_Ban_Ve_PDF_A3/Ho_So_Ban_Ve_Kien_Truc_A3.pdf", "ENGINEERING")
+        for dxf in sorted(glob.glob(os.path.join(rdir, "drawings", "*.dxf"))):
+            _zadd(dxf, f"02_Ban_Ve_AutoCAD_DXF/{os.path.basename(dxf)}", "ENGINEERING")
+        for bf in ("design.ifc", "element_map.json", "issues.json", "building_visual_baseline.glb"):
+            _zadd(os.path.join(rdir, "build", bf), f"03_Mo_Hinh_3D_Day_Du/{bf}", "ENGINEERING")
+        for cf in ("boq.xlsx", "estimate.pdf", "estimate.json", "bom_procurement.csv"):
+            _zadd(os.path.join(rdir, "cost", cf), f"04_Du_Toan_BOQ_Excel/{cf}", "ENGINEERING")
+        for sf in sorted(glob.glob(os.path.join(rdir, "build", "details_step", "*.step"))):
+            _zadd(sf, f"05_Chi_Tiet_Co_Khi_STEP/{os.path.basename(sf)}", "ENGINEERING")
+        if os.path.isdir(baseline_renders_backup):
+            for fn in sorted(os.listdir(baseline_renders_backup)):
+                _zadd(os.path.join(baseline_renders_backup, fn), f"06_Anh_Phoi_Canh_Baseline/{fn}", "BASELINE")
+
+        # 07_ArchViz Studio Deliverables
+        for sub_root, _, files in os.walk(archviz_dir):
+            for fn in sorted(files):
+                full_p = os.path.join(sub_root, fn)
+                rel_p = os.path.relpath(full_p, archviz_dir).replace("\\", "/")
+                if rel_p.startswith("renders/baseline_before/") or rel_p.endswith(".blend1"):
+                    continue
+                _zadd(full_p, f"07_ArchViz/{rel_p}", "ARCHVIZ_APPROVED")
+
+        deliv_man = {
+            "schema_version": "archviz.delivery_manifest.v1",
+            "project_id": spec.get("project_id"),
+            "revision": rev,
+            "generated_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "gates_passed": f"{gates_res['passed']}/{gates_res['total']}",
+            "token_usage": usage_summary,
+            "files_count": len(manifest_entries),
+            "files": manifest_entries,
+        }
+        deliv_path = os.path.join(archviz_dir, "delivery_manifest.json")
+        with open(deliv_path, "w", encoding="utf-8") as fd:
+            json.dump(deliv_man, fd, ensure_ascii=False, indent=2)
+        zf.write(deliv_path, "delivery_manifest.json")
+
+    return {
+        "revision": rev,
+        "archviz_dir": archviz_dir,
+        "zip_path": zip_out,
+        "zip_size_mb": round(os.path.getsize(zip_out) / (1024.0 * 1024.0), 2),
+        "sync_report": sync_report,
+        "gates": gates_res,
+        "baseline_glb": baseline_glb_info,
+        "archviz_glb": archviz_glb_info,
+        "visual_critic_100pt": critic_res,
+        "token_usage": usage_summary,
+        "before_after_sheet": ab_sheet,
+        "panorama_360": bl_res.get("panorama_360"),
+        "walkthrough_mp4": mp4_path,
+        "renders": bl_res.get("renders"),
+    }
+

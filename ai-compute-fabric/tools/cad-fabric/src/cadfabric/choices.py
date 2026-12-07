@@ -287,6 +287,14 @@ def build_arch_post_build_choices(
             "action": {"kind": "arch_render", "rev": rev},
             "recommended": True,
         })
+    elif adaptation_review is not None:
+        next_opts.append({
+            "id": "act_archviz_pbr",
+            "label": "🎬 Diễn họa ArchViz Chuyên nghiệp (PBR thật + Blue Hour + Panorama 360° + Video MP4)",
+            "desc": "Nhúng vật liệu PBR CC0 vào GLB, thay cây 3D lá thật, mặt nước Hồ Koi, cảnh chập tối lên đèn Blue Hour, bảng so sánh Trước/Sau & kiểm định G01-G10 (0 đổi BOQ)",
+            "prompt": "Kích hoạt diễn họa ArchViz Studio PBR chuyên nghiệp (Blue Hour, Panorama 360 và Video dạo cảnh)",
+            "recommended": True,
+        })
 
     if not (spec or {}).get("mirrored_lot"):
         next_opts.append({

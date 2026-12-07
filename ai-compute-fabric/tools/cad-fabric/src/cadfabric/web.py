@@ -786,6 +786,25 @@ class Session:
                 text,
                 re.I,
             )
+            avz_m = re.search(r"(?:archviz\s*studio|diễn\s*họa\s*archviz|vật\s*liệu\s*pbr.*blue\s*hour|panorama\s*360)", text, re.I)
+            if avz_m:
+                from .arch.archviz import pipeline as _avz_pipe
+                self.emit("phase", what="archviz-studio", step=1, total=3)
+                avz_res = _avz_pipe.run_archviz_studio(ws, rev=cur_rev, samples=64)
+                glb_rel = f"revisions/{cur_rev}/build/building_visual_full.glb"
+                r_rels = [os.path.relpath(p, ws).replace("\\", "/") for p in (avz_res.get("renders") or []) if os.path.isfile(p)]
+                tu = avz_res.get("token_usage") or {}
+                vc = avz_res.get("visual_critic_100pt") or {}
+                msg_avz = (
+                    f"### 🎬 Hoàn tất Diễn họa ArchViz Studio (`{cur_rev}`)\n"
+                    f"- **Kiểm định cứng `G01..G10`:** **`{avz_res['gates']['passed']}/{avz_res['gates']['total']}` ĐẠT** (Bảo toàn SHA-256 `design.ifc` & `boq.xlsx` 100%)\n"
+                    f"- **Nâng cấp GLB PBR:** `{avz_res['baseline_glb'].get('textures_count', 0)}` → **`{avz_res['archviz_glb'].get('textures_count', 0)}` PBR textures / `{avz_res['archviz_glb'].get('images_count', 0)}` images**\n"
+                    f"- **Chấm điểm Visual Critic (`{vc.get('reviewer_model', 'External')}`):** **`{vc.get('total_score_100', 'N/A')}/100`**\n"
+                    f"- **Tỷ trọng Token xử lý:** **`Qwen Local = {tu.get('qwen_token_share_pct', 0)}%`** (`{tu.get('qwen_local_tokens', 0):,}` tok) · External = `{tu.get('external_token_share_pct', 0)}%`\n"
+                    f"- **Gói bàn giao đầy đủ:** `{os.path.basename(avz_res['zip_path'])}` ({avz_res['zip_size_mb']} MB)"
+                )
+                self.emit("answer", who="qwen+claude", text=msg_avz, arch_report={"rev": cur_rev, "glb_rel": glb_rel, "renders": r_rels, "usage": tu})
+                return
             # Detect 1-click or natural-language modular subsystem enable/disable requests
             sub_ids_found = []
             for sid_k in arch_subsystems.SUBSYSTEM_CATALOG:

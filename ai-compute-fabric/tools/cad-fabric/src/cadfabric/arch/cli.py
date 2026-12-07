@@ -279,6 +279,27 @@ def cmd_interior(a):
     return 0 if built["checks"]["all_ok"] else 1
 
 
+def cmd_archviz(a):
+    from .archviz import pipeline as avz_pipeline, registry as avz_reg
+    if a.sync_only:
+        res = avz_reg.sync_curated_cc0_assets()
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+    res = avz_pipeline.run_archviz_studio(
+        project_dir=a.project,
+        rev=a.rev,
+        samples=a.samples,
+        seed=a.seed,
+        sync_assets=not a.offline,
+        run_critic=not a.no_critic,
+        update_viewer_glb=not a.keep_baseline_glb,
+        reuse_renders=a.reuse_renders,
+        out_zip=a.out,
+    )
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0 if res["gates"]["all_ok"] else 2
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="cadfabric arch", description="Architectural & OpenBIM design, QTO, drawings & Cycles rendering")
     sub = ap.add_subparsers(dest="subcmd", required=True)
@@ -383,6 +404,19 @@ def main(argv=None):
     p.add_argument("--advisor", default=None)
     p.add_argument("--backend", default="auto", choices=("auto", "local", "docker"))
     p.set_defaults(fn=cmd_interior)
+
+    p = sub.add_parser("archviz", help="Run Photorealistic ArchViz Studio (CC0 PBR Textures, 3D Botanicals/Props, Blue Hour, 360° Panorama, MP4 Walkthrough & G01-G10 Gates)")
+    p.add_argument("--project", default="")
+    p.add_argument("--rev", default="rev3")
+    p.add_argument("--samples", type=int, default=64)
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--sync-only", action="store_true", help="Only sync & verify curated CC0 PBR/3D/HDRI assets into local cache")
+    p.add_argument("--offline", action="store_true", help="Use only already-cached local CC0 assets without network sync")
+    p.add_argument("--no-critic", action="store_true", help="Skip external model 100-pt visual critique (run only G01..G10 quantitative gates)")
+    p.add_argument("--keep-baseline-glb", action="store_true", help="Do not replace building_visual_full.glb with PBR web GLB")
+    p.add_argument("--reuse-renders", action="store_true", help="Resume from already-rendered ArchViz outputs in archviz/")
+    p.add_argument("--out", default=None, help="Output path for Ho_So_Ban_Giao_<rev>_ArchViz.zip")
+    p.set_defaults(fn=cmd_archviz)
 
     args = ap.parse_args(argv)
     return args.fn(args)
