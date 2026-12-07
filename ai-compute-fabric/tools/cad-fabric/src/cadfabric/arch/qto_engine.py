@@ -296,15 +296,22 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
         })
 
     for stair in spec.get("stairs") or []:
-        # Waist slab + steps concrete approx
-        w_m = (stair["rect_mm"][2] / 2.0) / 1000.0
-        run_m = (stair["rect_mm"][3] / 1000.0) * 1.85
-        vol = w_m * run_m * 0.18
+        # Waist slab + mid-landing + steps concrete + oak tread & glass stair balustrade finish
+        sw_m, sd_m = stair["rect_mm"][2] / 1000.0, stair["rect_mm"][3] / 1000.0
+        flight_w_m = (stair.get("flight_width_mm") or (min(sw_m, sd_m) * 460.0)) / 1000.0
+        slope_run_m = max(sw_m, sd_m) * 1.85
+        vol = flight_w_m * slope_run_m * 0.18
         qto_records.append({
             "element_id": stair["id"], "ifc_guid": stair["ifc_guid"], "storey_id": stair["storey_id"],
             "wbs": "02_STRUCTURE", "work_code": "CONCRETE_C25_READYMIX_M3",
-            "description": f"Bê tông bản thang & bậc gạch/BTCT {stair['id']} ({stair['num_risers']} bậc)",
+            "description": f"Bê tông bản thang nghiêng, chiếu nghỉ & bậc thang {stair['id']} ({stair['num_risers']} bậc Cung Sinh)",
             "qty": round(vol, 4), "unit": "m3", "formula": "V_waist_and_steps", "status": "VERIFIED",
+        })
+        qto_records.append({
+            "element_id": stair["id"], "ifc_guid": stair["ifc_guid"], "storey_id": stair["storey_id"],
+            "wbs": "04_FINISHES", "work_code": "STAIR_OAK_TREAD_GLASS_RAIL_M",
+            "description": f"Mặt bậc cầu thang gỗ sồi bo mũi + LED âm bậc 2700K & lan can kính cường lực tay vịn gỗ {stair['id']}",
+            "qty": round(slope_run_m, 2), "unit": "md", "formula": "2*L_flight_plus_landing", "status": "VERIFIED",
         })
 
     # 2b. Walls (Masonry + Course-by-Course Brick Engine + Plaster/Paint, deducting openings!)
@@ -420,6 +427,8 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
         })
 
     for fx in spec.get("fixtures") or []:
+        if not fx.get("include_boq", True):
+            continue
         sku = fx["sku"]
         citem = cat.get(sku, {"name": sku, "unit": "bộ"})
         wbs = "07_LOOSE_INTERIOR" if citem.get("category") == "furniture_loose" else "06_SANITARY_MEP_KITCHEN"

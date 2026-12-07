@@ -18,6 +18,7 @@ import os
 import re
 from .lib_store import _base_dir, load_catalog
 from .spec_schema import deterministic_ifc_guid
+from .stair_studio import upgrade_spec_vertical_circulation
 
 
 def _styles_dir() -> str:
@@ -126,8 +127,9 @@ def _room_wall_openings(spec: dict, sid: str, rect_mm: list) -> dict:
 
 def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str = "", company_dir: str = None) -> dict:
     """Populate wall-aware designer `fixtures`, architectural `interior_elements` (cove ceilings, fluted stone/wood
-    feature walls, curtains, rugs, artwork, indoor plants), and `interior_cameras` (`05..08`) across all rooms!
+    feature walls, curtains, rugs, artwork, indoor plants), and `interior_cameras` (`05..09`) across all rooms!
     """
+    spec = upgrade_spec_vertical_circulation(spec)
     existing_cfg = spec.get("interior_studio") if isinstance(spec.get("interior_studio"), dict) else {}
     style = resolve_interior_style(style_id or existing_cfg.get("style_id") or "", spec=spec, request_text=request_text, company_dir=company_dir)
     pid = str(spec.get("project_id") or "ARCH-001")
@@ -219,16 +221,20 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
             continue
 
         if sp_id not in replaced_space_ids:
-            # Still add recessed ceiling cove + window drapery to F&B dining halls when Interior Studio is active!
-            if kind == "dining_shop" and rw >= 3400 and rd >= 3600:
-                cove_m2 = round(((rw - 400) * (rd - 400)) / 1e6, 2)
-                _add_ie(
-                    f"INT-{sp_id}-COVE", sid, sp_id, "ceiling_cove", "IfcCovering",
-                    f"Trần thạch cao giật cấp hắt khe LED {style['palette'].get('cove_kelvin', 2700)}K ({sp_name})",
-                    "INT_CEILING_COVE_LED_M2", cove_m2, "m2",
-                    [rx + 150, ry + 150, z_ceil - cove_drop], [rx + rw - 150, ry + rd - 150, z_ceil],
-                    [f"Phong cách: {style['name_vi']} · Hạ cốt trần giật cấp {cove_drop}mm, LED COB CRI≥92 hắt gián tiếp chống chói"],
-                )
+            # Add recessed ceiling cove to F&B dining halls AND Stair/Lift Galleries (`stair_hall`) when Interior Studio is active!
+            if kind in ("dining_shop", "stair_hall") and rw >= 2200 and rd >= 2400:
+                cove_m2 = round(((rw - 360) * (rd - 360)) / 1e6, 2)
+                # For upper stair halls (`F2+`), trim cove bbox away from the open stairwell void!
+                st_f1 = next((s_it for s_it in (spec.get("stairs") or []) if s_it.get("layout") == "u_turn_x"), None)
+                c_x1 = (float(st_f1["rect_mm"][0]) - 150.0) if (kind == "stair_hall" and sid != "F1" and st_f1 and float(st_f1["rect_mm"][0]) > rx + 2200.0) else (rx + rw - 150.0)
+                if c_x1 - (rx + 150.0) >= 1600.0:
+                    _add_ie(
+                        f"INT-{sp_id}-COVE", sid, sp_id, "ceiling_cove", "IfcCovering",
+                        f"Trần thạch cao giật cấp hắt khe LED {style['palette'].get('cove_kelvin', 2700)}K ({sp_name})",
+                        "INT_CEILING_COVE_LED_M2", cove_m2, "m2",
+                        [rx + 150, ry + 150, z_ceil - cove_drop], [c_x1, ry + rd - 150, z_ceil],
+                        [f"Phong cách: {style['name_vi']} · Hạ cốt trần giật cấp {cove_drop}mm, LED COB CRI≥92 hắt gián tiếp chống chói"],
+                    )
             continue
 
         # 1. Architectural Drop Ceiling & Warm Indirect Cove LED (`INT_CEILING_COVE_LED_M2`) for every primary room!
@@ -543,6 +549,40 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
         if cam_candidates[k_cam] is not None:
             cameras.append(cam_candidates[k_cam])
 
+    # Camera 09: Dedicated Architectural U-Staircase, Double-Height Lightwell & Panoramic Glass Home-Lift View!
+    st0 = (spec.get("stairs") or [None])[0]
+    if st0 is not None:
+        st_sid = st0["storey_id"]
+        st_fl = storeys_by_id_loc = {s["id"]: s for s in (spec.get("storeys") or [])}
+        z_s0 = float((st_fl.get(st_sid) or {}).get("elevation_mm") or 0.0)
+        h_s0 = float((st_fl.get(st_sid) or {}).get("height_mm") or 3900.0)
+        sx0, sy0, sw0, sd0 = [float(v) for v in st0["rect_mm"]]
+        hall0 = next((sp for sp in (spec.get("spaces") or []) if sp.get("storey_id") == st_sid and (sp.get("kind") == "stair_hall" or "HALL" in str(sp.get("id", "")))), None)
+        if st0.get("layout") == "u_turn_x" and hall0 is not None:
+            hx0, hy0, hw0, hd0 = [float(v) for v in hall0["rect_mm"]]
+            # Stand in the North-West gallery corridor so BOTH the 360° Glass Home Lift (foreground left/right) and the
+            # sunlit Oak & Tempered-Glass U-Staircase + F2 Glass Atrium Gallery + Chandelier (center-right) are framed!
+            cam_x = max(hx0 + 950.0, sx0 - 3600.0)
+            cam_y = hy0 + hd0 - 480.0
+            cameras.append({
+                "id": "09_interior_staircase_atrium.png",
+                "room_name": f"Sảnh Cầu Thang Chữ U & Thang Máy Kính ({hall0.get('name', 'Sảnh thang')})",
+                "storey_id": st_sid,
+                "location_mm": [cam_x, cam_y, z_s0 + 1520.0],
+                "target_mm": [sx0 + sw0 * 0.58, sy0 + sd0 * 0.44, z_s0 + h_s0 * 0.54],
+                "lens_mm": 21.0,
+            })
+        elif hall0 is not None:
+            hx0, hy0, hw0, hd0 = [float(v) for v in hall0["rect_mm"]]
+            cameras.append({
+                "id": "09_interior_staircase_atrium.png",
+                "room_name": f"Không gian Cầu Thang Bộ ({hall0.get('name', 'Sảnh thang')})",
+                "storey_id": st_sid,
+                "location_mm": [max(hx0 + 350.0, sx0 - 950.0), max(hy0 + 250.0, sy0 - 250.0), z_s0 + 1480.0],
+                "target_mm": [sx0 + sw0 * 0.52, sy0 + sd0 * 0.62, z_s0 + h_s0 * 0.48],
+                "lens_mm": 20.0,
+            })
+
     # Ensure top-storey roof slab (`SLAB-ROOF`) completely covers all indoor top-floor rooms (zero sky gap above split-terrace rooms!)
     occ_st = [s for s in (spec.get("storeys") or []) if not s.get("is_roof")]
     if occ_st:
@@ -612,6 +652,8 @@ def verify_interior_ergonomics_gate(spec: dict, company_dir: str = None) -> dict
 
     for fx in spec.get("fixtures") or []:
         citem = cat.get(fx["sku"], {})
+        if citem.get("category") == "lighting":
+            continue
         bb = citem.get("bbox_mm") or [600, 600, 750]
         if bb[2] < 1800:
             continue

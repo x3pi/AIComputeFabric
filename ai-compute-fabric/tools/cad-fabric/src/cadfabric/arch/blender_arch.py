@@ -642,26 +642,22 @@ def build_scene_from_spec(spec: dict):
             tr_obj.visible_shadow = False  # Keep 100% golden sunlight on the front facade!
             _link_col(tr_obj, col_decor)
 
-    # 1. Slabs & Warm Terrazzo Restaurant Floors
+    # 1. Slabs & Floors (with exact N-void 2D subtraction for stairwell, glass home-lift & atrium openings!)
+    from .stair_studio import split_rect_around_voids
     for sl in spec.get("slabs") or []:
         st = storeys[sl["storey_id"]]
         z_top = st["elevation_mm"] / 1000.0
         t_m = sl.get("thickness_mm", 120) / 1000.0
-        x, y, sw, sd = [v / 1000.0 for v in sl["rect_mm"]]
         fmat = mats["floor_tile"] if sl["storey_id"] != "ROOF" else mats["stucco_cream"]
         voids = sl.get("void_rects_mm") or []
         if not voids:
+            x, y, sw, sd = [v / 1000.0 for v in sl["rect_mm"]]
             add_box(sl["id"], (x, y, z_top - t_m), (x + sw, y + sd, z_top), fmat, col_main)
         else:
-            vx, vy, vw, vd = [v / 1000.0 for v in voids[0]]
-            if vy > y + 0.05:
-                add_box(f"{sl['id']}_front", (x, y, z_top - t_m), (x + sw, vy, z_top), fmat, col_main)
-            if y + sd > vy + vd + 0.05:
-                add_box(f"{sl['id']}_rear", (x, vy + vd, z_top - t_m), (x + sw, y + sd, z_top), fmat, col_main)
-            if vx > x + 0.05:
-                add_box(f"{sl['id']}_left", (x, vy, z_top - t_m), (vx, vy + vd, z_top), fmat, col_main)
-            if x + sw > vx + vw + 0.05:
-                add_box(f"{sl['id']}_right", (vx + vw, vy, z_top - t_m), (x + sw, vy + vd, z_top), fmat, col_main)
+            sub_rects = split_rect_around_voids(sl["rect_mm"], voids, min_strip=45.0)
+            for p_idx, (px_mm, py_mm, pw_mm, pd_mm) in enumerate(sub_rects):
+                x, y, sw, sd = px_mm / 1000.0, py_mm / 1000.0, pw_mm / 1000.0, pd_mm / 1000.0
+                add_box(f"{sl['id']}_part_{p_idx}", (x, y, z_top - t_m), (x + sw, y + sd, z_top), fmat, col_main)
 
     # 2. Walls & Openings (with East boundary wall isolated for Dollhouse Cutaway!)
     openings_by_wall = {}
@@ -870,18 +866,29 @@ def build_scene_from_spec(spec: dict):
         elif fkind == "skylight":
             add_box(fid, (fx0, fy0, fz0), (fx1, fy1, fz1), mats["clear_glass"], col_main)
 
-    # Render every declarative `railings` item from `spec` (leaving barrier-free entrance opening aligned with `LS-RAMP-ELDERLY` on F1!)
+    # Render every declarative `railings` item from `spec` (supporting both X-axis and Y-axis balustrades, and leaving barrier-free ramp opening on F1!)
     rmp_rail_x = next((it["pos_mm"][0] / 1000.0 for it in (spec.get("landscape_elements") or []) if it.get("id") == "LS-RAMP-ELDERLY"), None)
     for rl in spec.get("railings") or []:
         st_r = storeys.get(rl["storey_id"])
         if not st_r:
             continue
-        rx0_full = min(rl["start_mm"][0], rl["end_mm"][0]) / 1000.0
-        rx1_full = max(rl["start_mm"][0], rl["end_mm"][0]) / 1000.0
-        ry = rl["start_mm"][1] / 1000.0
-        rz0 = st_r["elevation_mm"] / 1000.0 + 0.10
+        sx_r, sy_r = rl["start_mm"][0] / 1000.0, rl["start_mm"][1] / 1000.0
+        ex_r, ey_r = rl["end_mm"][0] / 1000.0, rl["end_mm"][1] / 1000.0
+        rz0 = st_r["elevation_mm"] / 1000.0 + (0.01 if "-STAIR-" in str(rl.get("id", "")) else 0.10)
         rh = rl.get("height_mm", 1100) / 1000.0
         rstyle = str(rl.get("style") or "tempered_glass")
+        along_y = abs(ey_r - sy_r) > abs(ex_r - sx_r)
+        if along_y:
+            ry0, ry1 = min(sy_r, ey_r), max(sy_r, ey_r)
+            rx = 0.5 * (sx_r + ex_r)
+            if ry1 - ry0 < 0.25:
+                continue
+            add_box(f"{rl['id']}_Glass", (rx - 0.009, ry0, rz0), (rx + 0.009, ry1, rz0 + rh), mats["balustrade_glass"], col_main)
+            add_box(f"{rl['id']}_Cap", (rx - 0.018, ry0, rz0 + rh - 0.015), (rx + 0.018, ry1, rz0 + rh + 0.015), mats["stainless"], col_main)
+            continue
+
+        rx0_full, rx1_full = min(sx_r, ex_r), max(sx_r, ex_r)
+        ry = 0.5 * (sy_r + ey_r)
         if rmp_rail_x is not None and rl["storey_id"] == "F1" and rx0_full < rmp_rail_x + 4.40 and rx1_full > rmp_rail_x + 2.60:
             rail_segs = [(s0, s1) for (s0, s1) in ((rx0_full, rmp_rail_x + 2.60), (rmp_rail_x + 4.40, rx1_full)) if s1 - s0 >= 0.45]
         else:
@@ -905,23 +912,15 @@ def build_scene_from_spec(spec: dict):
                     dx = rx0 + (rx1 - rx0) * (di / (n_div + 1))
                     add_box(f"{rl['id']}{rsuf}_Div_{di}", (dx - 0.014, ry - 0.015, rz0), (dx + 0.014, ry + 0.015, rz0 + rh), mats["stainless"], col_main)
 
-    # 4. Stairs & Spec-Driven Interior Furniture / Lighting (`spec["fixtures"]`)
+    imats = blender_interior.build_style_materials(spec, make_mat, make_arch_glass_mat)
+    bevel_m = float(((spec.get("interior_studio") or {}).get("corner_bevel_mm") or 22)) / 1000.0
+
+    # 4. Architectural Monolithic Sloped-Waist & Solid-Oak U-Turn Staircases (`spec["stairs"]`)
     for st_it in spec.get("stairs") or []:
         st = storeys[st_it["storey_id"]]
-        sx0, sy0, sw, sd = [v / 1000.0 for v in st_it["rect_mm"]]
-        z_base = st["elevation_mm"] / 1000.0
-        n_r = int(st_it["num_risers"])
-        hr = st_it["riser_height_mm"] / 1000.0
-        half = n_r // 2
-        for si in range(half):
-            t0 = sy0 + si * (sd / max(1, half))
-            t1 = sy0 + (si + 1) * (sd / max(1, half))
-            add_box(f"{st_it['id']}_f1_{si}", (sx0, t0, z_base + si * hr), (sx0 + sw * 0.46, t1, z_base + (si + 1) * hr), mats["honey_oak"], col_main)
-        for si in range(n_r - half):
-            t1 = sy0 + sd - si * (sd / max(1, n_r - half))
-            t0 = sy0 + sd - (si + 1) * (sd / max(1, n_r - half))
-            z_step = z_base + (half + si) * hr
-            add_box(f"{st_it['id']}_f2_{si}", (sx0 + sw * 0.54, t0, z_step), (sx0 + sw, t1, z_step + hr), mats["honey_oak"], col_main)
+        z_base_mm = float(st["elevation_mm"])
+        tot_rise_mm = float(st_it.get("total_rise_mm") or st["height_mm"])
+        blender_interior.build_architectural_stair_3d(bpy, spec, st_it, z_base_mm, tot_rise_mm, imats, mats, _link_col, col_main)
 
     f1_tables = [fx for fx in (spec.get("fixtures") or []) if fx["storey_id"] == "F1" and "DINING-TABLE" in fx["sku"]]
     if len(f1_tables) >= 4:
@@ -936,8 +935,6 @@ def build_scene_from_spec(spec: dict):
                 plf.data.materials.append(mats["foliage_bright" if fi % 2 == 0 else "foliage_mid"])
                 _link_col(plf, col_decor)
 
-    imats = blender_interior.build_style_materials(spec, make_mat, make_arch_glass_mat)
-    bevel_m = float(((spec.get("interior_studio") or {}).get("corner_bevel_mm") or 22)) / 1000.0
     if spec.get("interior_elements"):
         blender_interior.build_interior_elements_3d(bpy, Euler, spec, imats, mats, add_box, add_cyl, _link_col, col_main)
 
@@ -945,7 +942,7 @@ def build_scene_from_spec(spec: dict):
     for fx in spec.get("fixtures") or []:
         px, py, pz = [v / 1000.0 for v in fx["pos_mm"]]
         sku = str(fx.get("sku") or "")
-        if ist_active or any(k in sku for k in ("TV-WALL", "WARDROBE", "ISLAND", "DINING-TABLE-8", "ALTAR", "ARMCHAIR", "SHOWER-GLASS")):
+        if ist_active or any(k in sku for k in ("TV-WALL", "WARDROBE", "ISLAND", "DINING-TABLE-8", "ALTAR", "ARMCHAIR", "SHOWER-GLASS", "LIFT-HOME", "ATRIUM-CHANDELIER")):
             if blender_interior.build_bespoke_fixture_3d(bpy, Euler, fx, imats, mats, add_box, add_cyl, _link_col, col_main, bevel_m=bevel_m):
                 continue
         if "PENDANT" in sku:

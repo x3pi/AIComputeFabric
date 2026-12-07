@@ -477,6 +477,31 @@
       "status": "VERIFIED",
       "bundled_accessories": ["Kính cường lực 10mm nẹp Inox 304 mạ PVD", "Gương tròn Ø700 sấy chống mờ"],
       "price_vnd_demo": 9600000
+    },
+    "LIFT-HOME-GLASS-450KG": {
+      "id": "LIFT-HOME-GLASS-450KG",
+      "category": "elevator",
+      "ifc_class": "IfcFurniture",
+      "name": "Thang máy gia đình vách kính cường lực 360° không hố pit (450kg, cửa tự động 900mm tiếp cận xe lăn Người cao tuổi lên Phòng Thờ T2)",
+      "bbox_mm": [1600, 1600, 2500],
+      "clearance_front_mm": 1200,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "work_installed",
+      "bundled_accessories": ["Khung hợp kim nhôm/thép mạ PVD vách kính an toàn 4 mặt", "Bộ cứu hộ tự động ARD mất điện về tầng gần nhất", "Tay vịn & bảng nút nổi chữ Braille + điện thoại khẩn cấp"],
+      "price_vnd_demo": 320000000
+    },
+    "LIGHT-ATRIUM-CHANDELIER-DROP": {
+      "id": "LIGHT-ATRIUM-CHANDELIER-DROP",
+      "category": "lighting",
+      "ifc_class": "IfcLightFixture",
+      "name": "Đèn thả thông tầng giếng thang thủy tinh thổi thủ công 5 tầng ánh sáng ấm 2700K CRI>=95",
+      "bbox_mm": [720, 720, 2100],
+      "clearance_front_mm": 0,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 16500000
     }
   }
 }

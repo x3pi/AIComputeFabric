@@ -125,17 +125,42 @@ def generate_smart_svg_floorplans(spec: dict, out_dir: str, company_dir: str = N
                     f"</g>"
                 )
 
-            # Stairs
-            for st_it in st_stairs:
+            # Stairs (both departure stairs on `sid` and arrival stairwell from storey below!)
+            occ_sids = [s_o["id"] for s_o in (spec.get("storeys") or []) if not s_o.get("is_roof")]
+            prev_sid_svg = occ_sids[occ_sids.index(sid) - 1] if (sid in occ_sids and occ_sids.index(sid) > 0) else None
+            all_vis_stairs = [(st_i, True) for st_i in st_stairs] + [
+                (st_i, False) for st_i in (spec.get("stairs") or []) if prev_sid_svg and st_i.get("storey_id") == prev_sid_svg
+            ]
+            for st_it, is_dep in all_vis_stairs:
                 x, y, w, d = st_it["rect_mm"]
                 rx, ry, rw, rh = sx(x), sy(y + d), w * scale, d * scale
+                layout_s = st_it.get("layout") or ("u_turn_x" if w > d * 1.15 else "u_turn_y")
                 lines.append(f'<g data-guid="{st_it["ifc_guid"]}" data-element-id="{st_it["id"]}" data-ifc-class="IfcStairFlight">')
                 lines.append(f'<rect x="{rx:.1f}" y="{ry:.1f}" width="{rw:.1f}" height="{rh:.1f}" class="stair-line"/>')
-                n_treads = max(6, int(st_it["num_risers"]) // 2)
-                for ti in range(1, n_treads):
-                    yt = ry + ti * (rh / n_treads)
-                    lines.append(f'<line x1="{rx:.1f}" y1="{yt:.1f}" x2="{rx+rw:.1f}" y2="{yt:.1f}" class="stair-line"/>')
-                lines.append(f'<line x1="{rx+rw*0.5:.1f}" y1="{ry+rh-8:.1f}" x2="{rx+rw*0.5:.1f}" y2="{ry+8:.1f}" class="door-leaf"/>')
+                n_treads = max(8, int(st_it["num_risers"]) // 2)
+                if layout_s == "u_turn_x":
+                    ld_px = float(st_it.get("landing_depth_mm") or min(1220.0, w * 0.27)) * scale
+                    wg_px = float(st_it.get("well_gap_mm") or 220.0) * scale
+                    fh_px = (rh - wg_px) * 0.5
+                    run_px = max(12.0, rw - ld_px)
+                    lines.append(f'<rect x="{rx + run_px:.1f}" y="{ry:.1f}" width="{ld_px:.1f}" height="{rh:.1f}" class="stair-line"/>')
+                    lines.append(f'<rect x="{rx:.1f}" y="{ry + fh_px:.1f}" width="{run_px:.1f}" height="{wg_px:.1f}" class="stair-line"/>')
+                    for ti in range(1, n_treads):
+                        xt = rx + ti * (run_px / n_treads)
+                        lines.append(f'<line x1="{xt:.1f}" y1="{ry:.1f}" x2="{xt:.1f}" y2="{ry + fh_px:.1f}" class="stair-line"/>')
+                        lines.append(f'<line x1="{xt:.1f}" y1="{ry + fh_px + wg_px:.1f}" x2="{xt:.1f}" y2="{ry + rh:.1f}" class="stair-line"/>')
+                else:
+                    ld_px = float(st_it.get("landing_depth_mm") or min(1050.0, d * 0.30)) * scale
+                    wg_px = float(st_it.get("well_gap_mm") or 160.0) * scale
+                    fw_px = (rw - wg_px) * 0.5
+                    run_px = max(12.0, rh - ld_px)
+                    lines.append(f'<rect x="{rx:.1f}" y="{ry:.1f}" width="{rw:.1f}" height="{ld_px:.1f}" class="stair-line"/>')
+                    for ti in range(1, n_treads):
+                        yt = ry + ld_px + ti * (run_px / n_treads)
+                        lines.append(f'<line x1="{rx:.1f}" y1="{yt:.1f}" x2="{rx + fw_px:.1f}" y2="{yt:.1f}" class="stair-line"/>')
+                        lines.append(f'<line x1="{rx + fw_px + wg_px:.1f}" y1="{yt:.1f}" x2="{rx + rw:.1f}" y2="{yt:.1f}" class="stair-line"/>')
+                lbl_st = "LÊN ↑" if is_dep else "XUỐNG ↓ (Ô thang)"
+                lines.append(f'<text x="{rx + rw * 0.45:.1f}" y="{ry + rh * 0.52:.1f}" text-anchor="middle" class="room-area">{lbl_st}</text>')
                 lines.append("</g>")
 
             # Fixtures & Furniture
@@ -540,19 +565,66 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
                 c.line(ox_pt + rx, oy_pt + ry, ox_pt + rx + rw, oy_pt + ry + rd)
                 c.line(ox_pt + rx + rw, oy_pt + ry, ox_pt + rx, oy_pt + ry + rd)
 
-        # Stairs
-        for st_it in (spec.get("stairs") or []):
-            if st_it["storey_id"] != sid:
-                continue
+        # Stairs (draw both departure U-staircase on `sid` AND arrival stairwell + glass guardrail on upper floor!)
+        occ_ids_pdf = [s_p["id"] for s_p in (spec.get("storeys") or []) if not s_p.get("is_roof")]
+        prev_sid_pdf = occ_ids_pdf[occ_ids_pdf.index(sid) - 1] if (sid in occ_ids_pdf and occ_ids_pdf.index(sid) > 0) else None
+        pdf_stairs = [(st_i, True) for st_i in (spec.get("stairs") or []) if st_i["storey_id"] == sid] + [
+            (st_i, False) for st_i in (spec.get("stairs") or []) if prev_sid_pdf and st_i["storey_id"] == prev_sid_pdf
+        ]
+        for st_it, is_dep in pdf_stairs:
             sx0, sy0, sw, sd = [v * sc for v in st_it["rect_mm"]]
-            c.setStrokeColor(colors.HexColor("#475569"))
-            c.setFillColor(colors.HexColor("#F1F5F9"))
-            c.setLineWidth(0.6)
+            layout_p = st_it.get("layout") or ("u_turn_x" if st_it["rect_mm"][2] > st_it["rect_mm"][3] * 1.15 else "u_turn_y")
+            n_tr = max(9, int(st_it.get("num_risers", 21)) // 2)
+            c.setStrokeColor(colors.HexColor("#334155" if is_dep else "#0284C7"))
+            c.setFillColor(colors.HexColor("#F8FAFC" if is_dep else "#EFF6FF"))
+            c.setLineWidth(0.75 if is_dep else 0.9)
             c.rect(ox_pt + sx0, oy_pt + sy0, sw, sd, fill=1, stroke=1)
-            for ti in range(1, 11):
-                yt = oy_pt + sy0 + ti * (sd / 11.0)
-                c.line(ox_pt + sx0, yt, ox_pt + sx0 + sw, yt)
-            c.line(ox_pt + sx0 + sw / 2.0, oy_pt + sy0, ox_pt + sx0 + sw / 2.0, oy_pt + sy0 + sd)
+            if layout_p == "u_turn_x":
+                ld_p = float(st_it.get("landing_depth_mm") or 1200.0) * sc
+                wg_p = float(st_it.get("well_gap_mm") or 220.0) * sc
+                fw_p = (sd - wg_p) * 0.5
+                run_p = max(10.0, sw - ld_p)
+                # Mid-landing on East end + central lightwell
+                c.setFillColor(colors.HexColor("#E2E8F0"))
+                c.rect(ox_pt + sx0 + run_p, oy_pt + sy0, ld_p, sd, fill=1, stroke=1)
+                c.setFillColor(colors.white)
+                c.rect(ox_pt + sx0, oy_pt + sy0 + fw_p, run_p, wg_p, fill=1, stroke=1)
+                c.setLineWidth(0.45)
+                for ti in range(1, n_tr):
+                    xt = ox_pt + sx0 + ti * (run_p / n_tr)
+                    c.line(xt, oy_pt + sy0, xt, oy_pt + sy0 + fw_p)
+                    c.line(xt, oy_pt + sy0 + fw_p + wg_p, xt, oy_pt + sy0 + sd)
+                # U-turn directional walking path arrow (`LÊN` on F1 -> East -> U-turn -> West; `XUỐNG` on F2)
+                c.setStrokeColor(colors.HexColor("#DC2626" if is_dep else "#0284C7"))
+                c.setLineWidth(0.85)
+                y_w1 = oy_pt + sy0 + fw_p * 0.5
+                y_w2 = oy_pt + sy0 + fw_p + wg_p + fw_p * 0.5
+                x_mid_l = ox_pt + sx0 + run_p + ld_p * 0.5
+                c.line(ox_pt + sx0 + 4, y_w1, x_mid_l, y_w1)
+                c.line(x_mid_l, y_w1, x_mid_l, y_w2)
+                c.line(x_mid_l, y_w2, ox_pt + sx0 + 6, y_w2)
+                c.setFillColor(colors.HexColor("#991B1B" if is_dep else "#0369A1"))
+                c.setFont(f_bld, 4.8)
+                c.drawCentredString(
+                    ox_pt + sx0 + sw * 0.5,
+                    oy_pt + sy0 + sd + 3.2,
+                    f"THANG CHỮ U ({st_it['num_risers']} BẬC - LÊN →)" if is_dep else "Ô THÔNG TẦNG & LAN CAN KÍNH (← XUỐNG)",
+                )
+            else:
+                ld_p = float(st_it.get("landing_depth_mm") or 1000.0) * sc
+                wg_p = float(st_it.get("well_gap_mm") or 160.0) * sc
+                fw_p = (sw - wg_p) * 0.5
+                run_p = max(10.0, sd - ld_p)
+                c.setFillColor(colors.HexColor("#E2E8F0"))
+                c.rect(ox_pt + sx0, oy_pt + sy0 + run_p, sw, ld_p, fill=1, stroke=1)
+                c.setLineWidth(0.45)
+                for ti in range(1, n_tr):
+                    yt = oy_pt + sy0 + ti * (run_p / n_tr)
+                    c.line(ox_pt + sx0, yt, ox_pt + sx0 + fw_p, yt)
+                    c.line(ox_pt + sx0 + fw_p + wg_p, yt, ox_pt + sx0 + sw, yt)
+                c.setFillColor(colors.HexColor("#334155"))
+                c.setFont(f_bld, 4.8)
+                c.drawCentredString(ox_pt + sx0 + sw * 0.5, oy_pt + sy0 - 6.0, "THANG LÊN ↑" if is_dep else "Ô THANG ↓")
 
         # Fixtures & Furniture (skip ceiling pendant lights on floorplan)
         for fx in (spec.get("fixtures") or []):
@@ -566,10 +638,17 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
             fw = (bb[1] if rot == 90 else bb[0]) * sc
             fd = (bb[0] if rot == 90 else bb[1]) * sc
             px, py = fx["pos_mm"][0] * sc, fx["pos_mm"][1] * sc
-            c.setFillColor(colors.white if citem.get("category") == "sanitary" else colors.HexColor("#FDE68A"))
-            c.setStrokeColor(colors.HexColor("#0284C7" if citem.get("category") == "sanitary" else "#92400E"))
-            c.setLineWidth(0.55)
+            c.setFillColor(colors.white if citem.get("category") == "sanitary" else (colors.HexColor("#E0F2FE") if citem.get("category") == "elevator" else colors.HexColor("#FDE68A")))
+            c.setStrokeColor(colors.HexColor("#0284C7" if citem.get("category") in ("sanitary", "elevator") else "#92400E"))
+            c.setLineWidth(0.8 if citem.get("category") == "elevator" else 0.55)
             c.roundRect(ox_pt + px - fw / 2.0, oy_pt + py - fd / 2.0, fw, fd, 1.5, fill=1, stroke=1)
+            if citem.get("category") == "elevator":
+                # Standard architectural elevator shaft cross symbol `[☒]` + label
+                c.line(ox_pt + px - fw / 2.0, oy_pt + py - fd / 2.0, ox_pt + px + fw / 2.0, oy_pt + py + fd / 2.0)
+                c.line(ox_pt + px - fw / 2.0, oy_pt + py + fd / 2.0, ox_pt + px + fw / 2.0, oy_pt + py - fd / 2.0)
+                c.setFillColor(colors.HexColor("#0369A1"))
+                c.setFont(f_bld, 4.6)
+                c.drawCentredString(ox_pt + px, oy_pt + py + fd / 2.0 + 2.8, "THANG MÁY KÍNH 450KG")
 
         # MEP Wet Shaft
         for sh in (spec.get("mep_shafts") or []):

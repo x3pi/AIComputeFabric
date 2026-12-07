@@ -1013,6 +1013,8 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         if not any((s == "universal_elderly_access" if isinstance(s, str) else s.get("id") == "universal_elderly_access") for s in subs_list):
             subs_list.append({"id": "universal_elderly_access", "enabled": True})
         spec["subsystems"] = subs_list
+    from .stair_studio import upgrade_spec_vertical_circulation
+    spec = upgrade_spec_vertical_circulation(spec)
     if params.get("interior_studio") or params.get("interior_style"):
         from .interior_studio import synthesize_interior_studio
         st_hint = str(params.get("interior_style") or (params["interior_studio"].get("style_id") if isinstance(params.get("interior_studio"), dict) else "") or "")
