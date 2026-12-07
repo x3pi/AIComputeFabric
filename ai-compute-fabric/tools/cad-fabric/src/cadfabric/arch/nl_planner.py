@@ -185,9 +185,9 @@ def _default_storey_plans(params: dict) -> list[dict]:
         return custom_plans
 
     btype = str(params.get("building_type") or params.get("building_use") or typ.get("id") or "townhouse").strip().lower()
-    floors = max(1, min(7, int(params.get("floors") or 3)))
-    h_gnd = max(3200, min(5200, int(params.get("ground_height_mm") or 3900)))
-    h_up = max(3000, min(4500, int(params.get("upper_height_mm") or 3400)))
+    floors = max(1, min(30, int(params.get("floors") or (12 if typ.get("id") == "high_rise_tower" else 3))))
+    h_gnd = max(3200, min(6000, int(params.get("ground_height_mm") or 3900)))
+    h_up = max(3000, min(4800, int(params.get("upper_height_mm") or 3400)))
     sign_top = str(params.get("signboard_text") or "").strip()
     is_fnb = btype in ("restaurant", "cafe", "restaurant_shophouse", "fnb_shophouse") or bool(sign_top)
     is_office = btype == "office"
@@ -446,20 +446,21 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         or is_elderly_friendly_request(str(eff_params.get("name") or ""))
     )
     # Guard against LLM accidentally passing 40m x 50m estate land dimensions as the building slab dimensions!
-    raw_w = int(eff_params.get("width_mm") or (15600 if (typ["id"] == "villa" and float(eff_params.get("lot_area_m2") or 0) >= 400) else 5000))
-    raw_d = int(eff_params.get("depth_mm") or (17200 if (typ["id"] == "villa" and float(eff_params.get("lot_area_m2") or 0) >= 400) else 18000))
+    raw_w = int(eff_params.get("width_mm") or (20000 if typ["id"] == "high_rise_tower" else (15600 if (typ["id"] == "villa" and float(eff_params.get("lot_area_m2") or 0) >= 400) else 5000)))
+    raw_d = int(eff_params.get("depth_mm") or (28000 if typ["id"] == "high_rise_tower" else (17200 if (typ["id"] == "villa" and float(eff_params.get("lot_area_m2") or 0) >= 400) else 18000)))
     if typ["id"] == "villa" and float(eff_params.get("lot_area_m2") or 0) >= 500:
         if raw_w > 20000:
             raw_w = 16200
         if raw_d > 22000:
             raw_d = 17600
-    W = max(3600, min(25000, raw_w))
-    D = max(10000, min(35000, raw_d))
+    W = max(3600, min(40000, raw_w))
+    D = max(10000, min(45000, raw_d))
     # When surrounded by a large garden estate (`estate_site`), the building envelope itself doesn't need an internal courtyard wall setback
     has_large_estate = float(eff_params.get("lot_area_m2") or 0) >= max(350.0, (W * D / 1e6) * 1.8) or bool(eff_params.get("estate_polygon_norm"))
-    front_sb = 0 if has_large_estate else max(0, min(6000, int(eff_params.get("front_setback_mm") or 0)))
-    rear_sb = 0 if has_large_estate else max(1000, min(6000, int(eff_params.get("rear_setback_mm") or 1500)))
-    if not has_large_estate and D - front_sb - rear_sb < 8500:
+    is_highrise_auto = (typ["id"] == "high_rise_tower") or (int(eff_params.get("floors") or len(params.get("storey_plans") or []) or 1) >= 8)
+    front_sb = 0 if (has_large_estate or is_highrise_auto) else max(0, min(6000, int(eff_params.get("front_setback_mm") or 0)))
+    rear_sb = 0 if (has_large_estate or is_highrise_auto) else max(1000, min(6000, int(eff_params.get("rear_setback_mm") or 1500)))
+    if not (has_large_estate or is_highrise_auto) and D - front_sb - rear_sb < 8500:
         front_sb = 0
         rear_sb = max(1000, min(rear_sb, D - 8500))
 
@@ -473,8 +474,16 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
     if not isinstance(raw_plans, list) or len(raw_plans) == 0:
         storey_plans = _default_storey_plans(params)
     else:
-        storey_plans = list(raw_plans[:7])
+        storey_plans = list(raw_plans[:30])
     floors = len(storey_plans)
+
+    core_strategy = str(params.get("core_strategy") or typ.get("layout_strategy") or "split_core").strip().lower()
+    if floors >= 8 or typ["id"] == "high_rise_tower":
+        if core_strategy not in ("central_highrise_core", "rear_core", "side_core") or W >= 14000:
+            core_strategy = "central_highrise_core"
+    if core_strategy not in ("split_core", "side_core", "rear_core", "central_highrise_core"):
+        core_strategy = "split_core"
+    is_central_highrise = (core_strategy == "central_highrise_core" and W >= 12000 and build_d >= 16000)
 
     pal_in = params.get("palette") if isinstance(params.get("palette"), dict) else {}
     btype = str(params.get("building_type") or params.get("building_use") or "townhouse").strip().lower()
@@ -503,18 +512,42 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         "crown_side": crown_side,
     }
 
-    # Core geometry along Y & X
-    core_d = 2400 if floors == 1 else 3400
-    y_mid1 = y_b0 + int(round((build_d - core_d) * 0.515 / 50.0) * 50)
+    # Core geometry along Y & X (driven by Pareto `core_strategy`)
+    if is_central_highrise:
+        core_d = 5200 if build_d >= 22000 else 4400
+        y_mid1 = y_b0 + int(round((build_d - core_d) * 0.50 / 50.0) * 50)
+    elif core_strategy == "rear_core":
+        core_d = 2400 if floors == 1 else 3200
+        y_mid1 = y_b0 + int(round((build_d - core_d) * 0.62 / 50.0) * 50)
+    elif core_strategy == "side_core":
+        core_d = 2400 if floors == 1 else 3300
+        y_mid1 = y_b0 + int(round((build_d - core_d) * 0.58 / 50.0) * 50)
+    else:
+        core_d = 2400 if floors == 1 else 3400
+        y_mid1 = y_b0 + int(round((build_d - core_d) * 0.515 / 50.0) * 50)
     y_mid1 = max(y_b0 + 3600, min(y_b1 - core_d - 3200, y_mid1))
     y_mid2 = y_mid1 + core_d
 
-    wc_x_end = min(2200, max(1450, int(round(W * 0.42 / 50.0) * 50)))
-    has_atrium = (floors >= 3 and build_d >= 13000 and W >= 4500)
-    void_x = wc_x_end + 50
-    void_w = 950 if has_atrium else 0
-    hall_x_upper = (void_x + void_w + 50) if has_atrium else (wc_x_end + 50)
-    hall_w_upper = (W - 200) - hall_x_upper
+    if is_central_highrise:
+        hr_stair_w = 2800
+        hr_wc_w = min(2800, max(2100, int(round(W * 0.14 / 50.0) * 50)))
+        hr_wc_x0 = 200 + hr_stair_w + 50
+        wc_x_end = hr_wc_x0 + hr_wc_w
+        hr_hall_x0 = wc_x_end + 50
+        hr_hall_x1 = W - 200 - hr_stair_w - 50
+        hr_hall_w = max(2400, hr_hall_x1 - hr_hall_x0)
+        has_atrium = False
+        void_x = wc_x_end + 50
+        void_w = 0
+        hall_x_upper = hr_hall_x0
+        hall_w_upper = hr_hall_w
+    else:
+        wc_x_end = min(2200, max(1450, int(round(W * 0.42 / 50.0) * 50)))
+        has_atrium = (floors >= 3 and build_d >= 13000 and W >= 4500)
+        void_x = wc_x_end + 50
+        void_w = 950 if has_atrium else 0
+        hall_x_upper = (void_x + void_w + 50) if has_atrium else (wc_x_end + 50)
+        hall_w_upper = (W - 200) - hall_x_upper
 
     storeys, slabs, spaces, columns, beams, walls, openings, stairs, railings, facade_elements, fixtures = (
         [], [], [], [], [], [], [], [], [], [], []
@@ -522,12 +555,13 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
 
     z_cursor = 0
     any_signboard = ""
+    has_wc_vestibule = False
     x_axes = compute_x_grid_axes(W, typ["id"])
     y_grid_vals = [y_b0 + 100, y_mid1, y_mid2, y_b1 - 100]
 
     for idx_f, sp_plan in enumerate(storey_plans, start=1):
         sid = f"F{idx_f}"
-        h_st = max(3000, min(5200, int(sp_plan.get("height_mm") or (3900 if idx_f == 1 else 3400))))
+        h_st = max(3000, min(6000, int(sp_plan.get("height_mm") or (3900 if idx_f == 1 else 3400))))
         st_name = str(sp_plan.get("name") or f"Tầng {idx_f}").strip()
         storeys.append({"id": sid, "name": st_name, "height_mm": h_st})
         z_fl = z_cursor
@@ -542,7 +576,11 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
                 spaces.append({"id": "SP-F1-YARD", "storey_id": "F1", "name": f"Sân sau {rear_sb/1000:.1f}m", "kind": "courtyard", "rect_mm": [0, y_b1, W, rear_sb], "status": st_flag})
                 walls.append({"id": "W-F1-YARD-REAR", "storey_id": "F1", "start_mm": [0, D - 100], "end_mm": [W, D - 100], "thickness_mm": 200, "height_mm": 2400, "assembly_id": "WALL_EXT_200", "is_exterior": True, "allow_courtyard_boundary": True})
         else:
-            void_list = [[void_x, y_mid1 + 150, (W - 200) - void_x, core_d - 200]] if floors >= 2 else []
+            void_list = (
+                [[280, y_mid1 + 250, 2550, core_d - 500], [W - 2830, y_mid1 + 250, 2550, core_d - 500]]
+                if is_central_highrise else
+                ([[void_x, y_mid1 + 150, (W - 200) - void_x, core_d - 200]] if floors >= 2 else [])
+            )
             slabs.append({"id": f"SLAB-{sid}", "storey_id": sid, "rect_mm": [0, y_b0, W, build_d], "thickness_mm": 120, "void_rects_mm": void_list, "status": st_flag})
 
         # Structural columns & beams on multi-bay X & Y grid
@@ -569,28 +607,54 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             {"id": f"W-{sid}-EAST", "storey_id": sid, "start_mm": [W - 100, y_b0], "end_mm": [W - 100, y_b1], "thickness_mm": 200, "assembly_id": "WALL_EXT_200", "is_exterior": True},
         ])
 
-        # Core spaces (Hall + Atrium Void + WCs)
+        # Core spaces (High-Rise Central Shear Core OR Urban Hall + Atrium Void + WCs)
         wc_cnt = max(0, min(2, int(sp_plan.get("wc_count") if sp_plan.get("wc_count") is not None else 1)))
-        if idx_f > 1 and has_atrium:
-            spaces.append({"id": f"SP-{sid}-VOID", "storey_id": sid, "name": "Giếng trời", "kind": "void", "rect_mm": [void_x, y_mid1 + 550, void_w, 2100], "status": "VERIFIED"})
-            cur_hall_x = hall_x_upper
-            cur_hall_w = hall_w_upper
+        if is_central_highrise:
+            cur_hall_x = hr_hall_x0
+            cur_hall_w = hr_hall_w
+            spaces.append({"id": f"SP-{sid}-CORE-STAIR-W", "storey_id": sid, "name": f"Thang thoát hiểm Tây T{idx_f}", "kind": "stair_hall", "rect_mm": [200, y_mid1 + 50, hr_stair_w, core_d - 100], "status": st_flag})
+            spaces.append({"id": f"SP-{sid}-HALL", "storey_id": sid, "name": f"Sảnh Thang Máy Trung Tâm T{idx_f}", "kind": "stair_hall", "rect_mm": [hr_hall_x0, y_mid1 + 50, hr_hall_w, core_d - 100], "status": st_flag})
+            spaces.append({"id": f"SP-{sid}-CORE-STAIR-E", "storey_id": sid, "name": f"Thang thoát hiểm Đông T{idx_f}", "kind": "stair_hall", "rect_mm": [W - 200 - hr_stair_w, y_mid1 + 50, hr_stair_w, core_d - 100], "status": st_flag})
+            walls.append({"id": f"W-{sid}-CORE-SW", "storey_id": sid, "start_mm": [200 + hr_stair_w + 25, y_mid1], "end_mm": [200 + hr_stair_w + 25, y_mid2], "thickness_mm": 150, "assembly_id": "WALL_EXT_200"})
+            walls.append({"id": f"W-{sid}-CORE-SE", "storey_id": sid, "start_mm": [W - 200 - hr_stair_w - 25, y_mid1], "end_mm": [W - 200 - hr_stair_w - 25, y_mid2], "thickness_mm": 150, "assembly_id": "WALL_EXT_200"})
+            # Enclosed fire-rated doors connecting East & West egress stairs to Front/Rear wings or Central Lift Lobby
+            walls.append({"id": f"W-{sid}-CORE-SW-EXT", "storey_id": sid, "start_mm": [hr_wc_x0, y_mid2], "end_mm": [wc_x_end, y_mid2], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
+            if idx_f < floors:
+                stairs.extend([
+                    {"id": f"STAIR-{sid}-A", "storey_id": sid, "rect_mm": [280, y_mid1 + 250, 2550, core_d - 500], "tread_depth_mm": 280, "clear_headroom_mm": 2350, "fixed_core_stair": True, "layout": "u_turn_y"},
+                    {"id": f"STAIR-{sid}-B", "storey_id": sid, "rect_mm": [W - 2830, y_mid1 + 250, 2550, core_d - 500], "tread_depth_mm": 280, "clear_headroom_mm": 2350, "fixed_core_stair": True, "layout": "u_turn_y"},
+                ])
+            # Passenger Lift Bank + Fire/Service Lift in Central Lobby (count BOQ once on F1)
+            lx_p1 = int(hr_hall_x0 + hr_hall_w * 0.42)
+            ly_p1 = int(y_mid1 + 1750)
+            fixtures.append({"id": f"FX-{sid}-LIFT-PASS1", "storey_id": sid, "space_id": f"SP-{sid}-HALL", "sku": "LIFT-PASSENGER-1000KG", "pos_mm": [lx_p1, ly_p1, z_fl], "rot_deg": 0, "include_boq": (idx_f == 1)})
+            if hr_hall_w >= 8200:
+                lx_p2 = int(hr_hall_x0 + hr_hall_w * 0.72)
+                fixtures.append({"id": f"FX-{sid}-LIFT-PASS2", "storey_id": sid, "space_id": f"SP-{sid}-HALL", "sku": "LIFT-PASSENGER-1000KG", "pos_mm": [lx_p2, ly_p1, z_fl], "rot_deg": 0, "include_boq": (idx_f == 1)})
+            lx_srv = int(hr_hall_x0 + hr_hall_w * 0.72)
+            ly_srv = int(y_mid2 - 1650)
+            fixtures.append({"id": f"FX-{sid}-LIFT-FIRE", "storey_id": sid, "space_id": f"SP-{sid}-HALL", "sku": "LIFT-SERVICE-FIRE-1350KG", "pos_mm": [lx_srv, ly_srv, z_fl], "rot_deg": 0, "include_boq": (idx_f == 1)})
         else:
-            cur_hall_x = (wc_x_end + 50) if wc_cnt >= 1 else 200
-            cur_hall_w = (W - 200) - cur_hall_x
+            if idx_f > 1 and has_atrium:
+                spaces.append({"id": f"SP-{sid}-VOID", "storey_id": sid, "name": "Giếng trời", "kind": "void", "rect_mm": [void_x, y_mid1 + 550, void_w, 2100], "status": "VERIFIED"})
+                cur_hall_x = hall_x_upper
+                cur_hall_w = hall_w_upper
+            else:
+                cur_hall_x = (wc_x_end + 50) if wc_cnt >= 1 else 200
+                cur_hall_w = (W - 200) - cur_hall_x
 
-        spaces.append({"id": f"SP-{sid}-HALL", "storey_id": sid, "name": f"Sảnh thang T{idx_f}", "kind": "stair_hall", "rect_mm": [cur_hall_x, y_mid1 + 50, cur_hall_w, core_d - 100], "status": st_flag})
+            spaces.append({"id": f"SP-{sid}-HALL", "storey_id": sid, "name": f"Sảnh thang T{idx_f}", "kind": "stair_hall", "rect_mm": [cur_hall_x, y_mid1 + 50, cur_hall_w, core_d - 100], "status": st_flag})
 
-        if idx_f < floors:
-            st_x = (void_x + 300) if (idx_f == 1 and has_atrium) else cur_hall_x
-            st_w = max(1100, (W - 250) - st_x)
-            stairs.append({
-                "id": f"STAIR-{sid}-F{idx_f+1}",
-                "storey_id": sid,
-                "rect_mm": [st_x, y_mid1 + 200, st_w, core_d - 400],
-                "tread_depth_mm": 290 if h_st >= 3800 else 280,
-                "clear_headroom_mm": 2350,
-            })
+            if idx_f < floors:
+                st_x = (void_x + 300) if (idx_f == 1 and has_atrium) else cur_hall_x
+                st_w = max(1100, (W - 250) - st_x)
+                stairs.append({
+                    "id": f"STAIR-{sid}-F{idx_f+1}",
+                    "storey_id": sid,
+                    "rect_mm": [st_x, y_mid1 + 200, st_w, core_d - 400],
+                    "tread_depth_mm": 290 if h_st >= 3800 else 280,
+                    "clear_headroom_mm": 2350,
+                })
 
         # Front zone composition (`flush`, `recessed_balcony`, or `split_terrace_room`)
         fzone = str(sp_plan.get("facade_zone") or "flush").strip().lower()
@@ -616,7 +680,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
                 fr_furn = "dining_hall"
         elif is_office_type and fr_furn == "bedroom_suite":
             fr_furn = "office_desks"
-        max_front_w = 8800 if (typ["id"] == "villa" and W >= 10000) else 4200
+        max_front_w = int(W * 0.78) if is_central_highrise else (8800 if (typ["id"] == "villa" and W >= 10000) else 4200)
         fw_open = min(max_front_w, W - 800)
         fw_off = (W - fw_open) // 2
 
@@ -677,19 +741,23 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
                 openings.append({"id": f"W-{sid}-FRONT", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT", "kind": "window", "sku": win_sku, "offset_mm": (W - win_w) // 2, "width_mm": win_w, "height_mm": win_h, "sill_height_mm": 550, "arch_top": is_arched, "bays": op_bays, "sheer_curtain": has_curtain, "side_louvers": n_side_lv})
             _place_room_furniture(fixtures, sid, f"SP-{sid}-FRONT", fr_rect, z_fl, fr_furn, is_ground_front=(idx_f == 1))
 
-        # Detached garden villas get panoramic East & West side garden windows for cross-ventilation & Koi pond views!
-        if typ["id"] == "villa" and W >= 9000:
-            front_side_w = min(2400, max(1200, (y_mid1 - y_b0) - 1200))
-            rear_side_w = min(2400, max(1200, (y_b1 - y_mid2) - 1200))
+        # Detached garden villas & perimeter Curtain-Wall towers get East & West side windows for daylight & ventilation
+        if (typ["id"] == "villa" and W >= 9000) or is_central_highrise:
+            win_sku_side = "WIN-CURTAINWALL-BAY-4400x2800" if is_central_highrise else "WIN-SLIDE-3PANEL-4200x2100"
+            front_side_w = min(4400 if is_central_highrise else 2400, max(1200, (y_mid1 - y_b0) - 1200))
+            rear_side_w = min(4400 if is_central_highrise else 2400, max(1200, (y_b1 - y_mid2) - 1200))
+            side_h = min(2600, h_st - 800) if is_central_highrise else 2000
             if front_side_w >= 1200:
-                openings.append({"id": f"W-{sid}-EAST-FR", "storey_id": sid, "host_wall_id": f"W-{sid}-EAST", "kind": "window", "sku": "WIN-SLIDE-3PANEL-4200x2100", "offset_mm": max(450, ((y_mid1 - y_b0) - front_side_w) // 2), "width_mm": front_side_w, "height_mm": 2000, "sill_height_mm": 500})
+                openings.append({"id": f"W-{sid}-EAST-FR", "storey_id": sid, "host_wall_id": f"W-{sid}-EAST", "kind": "window", "sku": win_sku_side, "offset_mm": max(450, ((y_mid1 - y_b0) - front_side_w) // 2), "width_mm": front_side_w, "height_mm": side_h, "sill_height_mm": 500})
+                if is_central_highrise:
+                    openings.append({"id": f"W-{sid}-WEST-FR", "storey_id": sid, "host_wall_id": f"W-{sid}-WEST", "kind": "window", "sku": win_sku_side, "offset_mm": max(450, ((y_mid1 - y_b0) - front_side_w) // 2), "width_mm": front_side_w, "height_mm": side_h, "sill_height_mm": 500})
             if rear_side_w >= 1200:
-                openings.append({"id": f"W-{sid}-EAST-RR", "storey_id": sid, "host_wall_id": f"W-{sid}-EAST", "kind": "window", "sku": "WIN-SLIDE-3PANEL-4200x2100", "offset_mm": (y_mid2 - y_b0) + max(350, ((y_b1 - y_mid2) - rear_side_w) // 2), "width_mm": rear_side_w, "height_mm": 1900, "sill_height_mm": 600})
-                openings.append({"id": f"W-{sid}-WEST-RR", "storey_id": sid, "host_wall_id": f"W-{sid}-WEST", "kind": "window", "sku": "WIN-REAR-2PANEL-1800x1400", "offset_mm": (y_mid2 - y_b0) + max(350, ((y_b1 - y_mid2) - rear_side_w) // 2), "width_mm": min(1800, rear_side_w), "height_mm": 1500, "sill_height_mm": 800})
+                openings.append({"id": f"W-{sid}-EAST-RR", "storey_id": sid, "host_wall_id": f"W-{sid}-EAST", "kind": "window", "sku": win_sku_side, "offset_mm": (y_mid2 - y_b0) + max(350, ((y_b1 - y_mid2) - rear_side_w) // 2), "width_mm": rear_side_w, "height_mm": side_h if is_central_highrise else 1900, "sill_height_mm": 550 if is_central_highrise else 600})
+                openings.append({"id": f"W-{sid}-WEST-RR", "storey_id": sid, "host_wall_id": f"W-{sid}-WEST", "kind": "window", "sku": win_sku_side if is_central_highrise else "WIN-REAR-2PANEL-1800x1400", "offset_mm": (y_mid2 - y_b0) + max(350, ((y_b1 - y_mid2) - rear_side_w) // 2), "width_mm": rear_side_w if is_central_highrise else min(1800, rear_side_w), "height_mm": side_h if is_central_highrise else 1500, "sill_height_mm": 550 if is_central_highrise else 800})
 
         # Core partition walls + WC layout + Rear room
-        def_rr_kind = ("kitchen_dining" if idx_f == 1 else "dining_shop") if is_fnb_type else ("dining_shop" if is_office_type else ("kitchen_dining" if idx_f == 1 else "bedroom"))
-        def_rr_furn = ("commercial_kitchen" if idx_f == 1 else "vip_round") if is_fnb_type else ("office_desks" if is_office_type else ("family_kitchen" if idx_f == 1 else "bedroom_suite"))
+        def_rr_kind = ("kitchen_dining" if idx_f == 1 else "dining_shop") if is_fnb_type else ("dining_shop" if (is_office_type or is_central_highrise) else ("kitchen_dining" if idx_f == 1 else "bedroom"))
+        def_rr_furn = ("commercial_kitchen" if idx_f == 1 else "vip_round") if is_fnb_type else ("office_desks" if (is_office_type or is_central_highrise) else ("family_kitchen" if idx_f == 1 else "bedroom_suite"))
         rr_name = str(sp_plan.get("rear_room_name") or (f"Không gian ẩm thực VIP T{idx_f}" if (is_fnb_type and idx_f > 1) else ("Khu bếp chế biến trung tâm" if is_fnb_type else f"Phòng sau T{idx_f}"))).strip()
         rr_kind = _norm_space_kind(sp_plan.get("rear_room_kind"), def_rr_kind)
         rr_furn = str(sp_plan.get("rear_furniture") or def_rr_furn).strip().lower()
@@ -700,11 +768,34 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
                 rr_furn = "commercial_kitchen"
             elif idx_f > 1 and rr_furn in ("bedroom_suite", "family_kitchen", "office_desks"):
                 rr_furn = "vip_round"
-        elif is_office_type and rr_furn in ("bedroom_suite", "family_kitchen"):
+        elif (is_office_type or is_central_highrise) and rr_furn in ("bedroom_suite", "family_kitchen"):
             rr_furn = "office_desks"
 
         # Wide Multi-Bay Villa Split: Pair Ground-Floor Kitchen-Dining with a Step-Free Senior Master Bedroom Suite (and 2 Rear Suites upstairs)!
-        if typ["id"] == "villa" and W >= 10400 and len(x_axes) >= 3:
+        if is_central_highrise:
+            rr_rect = [200, y_mid2 + 50, W - 400, (y_b1 - 200) - (y_mid2 + 50)]
+            spaces.append({"id": f"SP-{sid}-REAR", "storey_id": sid, "name": rr_name, "kind": rr_kind, "rect_mm": rr_rect, "status": st_flag})
+            _place_room_furniture(fixtures, sid, f"SP-{sid}-REAR", rr_rect, z_fl, rr_furn)
+            walls.append({"id": f"W-{sid}-REAR-DIV", "storey_id": sid, "start_mm": [200, y_mid2], "end_mm": [W - 200, y_mid2], "thickness_mm": 100, "assembly_id": "WALL_INT_100"})
+            openings.append({"id": f"D-{sid}-REAR-RM", "storey_id": sid, "host_wall_id": f"W-{sid}-REAR-DIV", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": (hr_hall_x0 - 200) + 250, "width_mm": 900, "height_mm": 2200})
+
+            walls.append({"id": f"W-{sid}-FRONT-DIV", "storey_id": sid, "start_mm": [200, y_mid1], "end_mm": [W - 200, y_mid1], "thickness_mm": 100, "assembly_id": "WALL_INT_100"})
+            openings.append({"id": f"D-{sid}-FRONT-DOOR", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT-DIV", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": (hr_hall_x0 - 200) + 250, "width_mm": 900, "height_mm": 2200})
+            openings.append({"id": f"D-{sid}-STAIR-W", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT-DIV", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": 450, "width_mm": 900, "height_mm": 2200, "swing_dir": "in_pos"})
+            openings.append({"id": f"D-{sid}-STAIR-E", "storey_id": sid, "host_wall_id": f"W-{sid}-CORE-SE", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": 450, "width_mm": 900, "height_mm": 2200, "swing_dir": "in_neg"})
+
+            # Dedicated International Restroom Vestibule + Sanitary Core
+            has_wc_vestibule = True
+            spaces.append({"id": f"SP-{sid}-WC-VEST", "storey_id": sid, "name": f"Buồng đệm WC T{idx_f}", "kind": "corridor", "rect_mm": [hr_wc_x0, y_mid1 + 50, hr_wc_w - 50, 1450], "status": st_flag})
+            spaces.append({"id": f"SP-{sid}-WC1", "storey_id": sid, "name": f"Khu WC T{idx_f}", "kind": "wc", "rect_mm": [hr_wc_x0, y_mid1 + 1570, hr_wc_w - 50, core_d - 1620], "status": st_flag})
+            walls.append({"id": f"W-{sid}-WC-VEST-N", "storey_id": sid, "start_mm": [hr_wc_x0, y_mid1 + 1520], "end_mm": [wc_x_end, y_mid1 + 1520], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
+            walls.append({"id": f"W-{sid}-WC-SIDE", "storey_id": sid, "start_mm": [wc_x_end, y_mid1 + 1520], "end_mm": [wc_x_end, y_mid2], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
+            openings.append({"id": f"D-{sid}-WC1", "storey_id": sid, "host_wall_id": f"W-{sid}-WC-VEST-N", "kind": "door", "sku": "DOOR-WC-ALU-750x2100", "offset_mm": 350, "width_mm": 750, "height_mm": 2100, "swing_dir": "in_pos"})
+            fixtures.extend([
+                {"id": f"FX-{sid}-WC-T", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-TOILET-1PC-305", "pos_mm": [hr_wc_x0 + 520, y_mid2 - 800, z_fl], "rot_deg": 0},
+                {"id": f"FX-{sid}-WC-B", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-BASIN-CABINET-600", "pos_mm": [wc_x_end - 520, y_mid2 - 800, z_fl], "rot_deg": 0},
+            ])
+        elif typ["id"] == "villa" and W >= 10400 and len(x_axes) >= 3:
             mid_axis_x = int(x_axes[len(x_axes) // 2]["coord_mm"])
             split_rx = max(cur_hall_x + 1400, min(W - 3800, mid_axis_x))
             rr_h = (y_b1 - 200) - (y_mid2 + 50)
@@ -737,7 +828,21 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             walls.append({"id": f"W-{sid}-REAR-DIV", "storey_id": sid, "start_mm": [200, y_mid2], "end_mm": [W - 200, y_mid2], "thickness_mm": 100, "assembly_id": "WALL_INT_100"})
             openings.append({"id": f"D-{sid}-REAR-RM", "storey_id": sid, "host_wall_id": f"W-{sid}-REAR-DIV", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": max(wc_x_end + 150, cur_hall_x - 200), "width_mm": 900, "height_mm": 2200})
 
-        if wc_cnt == 2 and core_d >= 3200:
+        if is_fnb_type and floors >= 2 and not is_central_highrise:
+            # F&B BOH vertical dumbwaiter food lift separating hot food trays from customer staircase
+            fixtures.append({
+                "id": f"FX-{sid}-DUMBWAITER",
+                "storey_id": sid,
+                "space_id": f"SP-{sid}-REAR",
+                "sku": "LIFT-DUMBWAITER-50KG",
+                "pos_mm": [560, y_mid2 + 520, z_fl],
+                "rot_deg": 0,
+                "include_boq": (idx_f == 1),
+            })
+
+        if is_central_highrise:
+            pass
+        elif wc_cnt == 2 and core_d >= 3200:
             spaces.append({"id": f"SP-{sid}-WC1", "storey_id": sid, "name": f"WC 1 T{idx_f}", "kind": "wc", "rect_mm": [200, y_mid1 + 50, wc_x_end - 250, 1550], "status": st_flag})
             spaces.append({"id": f"SP-{sid}-WC2", "storey_id": sid, "name": f"WC 2 T{idx_f}", "kind": "wc", "rect_mm": [200, y_mid1 + 1700, wc_x_end - 250, core_d - 1750], "status": st_flag})
             if fzone != "split_terrace_room":
@@ -758,10 +863,15 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             spaces.append({"id": f"SP-{sid}-WC1", "storey_id": sid, "name": f"Khu WC T{idx_f}", "kind": "wc", "rect_mm": [200, y_mid1 + 50, wc_x_end - 250, core_d - 400], "status": st_flag})
             if fzone != "split_terrace_room":
                 if idx_f <= 2 and fr_kind == "dining_shop":
-                    walls.append({"id": f"W-{sid}-WC-FRONT", "storey_id": sid, "start_mm": [200, y_mid1], "end_mm": [wc_x_end, y_mid1], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
+                    screen_ext = 900 if (is_fnb_type and W >= 4500) else 0
+                    walls.append({"id": f"W-{sid}-WC-FRONT", "storey_id": sid, "start_mm": [200, y_mid1], "end_mm": [wc_x_end + screen_ext, y_mid1], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
+                    if screen_ext > 0:
+                        has_wc_vestibule = True
+                        walls.append({"id": f"W-{sid}-WC-SCREEN", "storey_id": sid, "start_mm": [wc_x_end + screen_ext, y_mid1], "end_mm": [wc_x_end + screen_ext, y_mid1 + 450], "thickness_mm": 100, "assembly_id": "WALL_INT_100"})
                 else:
                     walls.append({"id": f"W-{sid}-FRONT-DIV", "storey_id": sid, "start_mm": [200, y_mid1], "end_mm": [W - 200, y_mid1], "thickness_mm": 100, "assembly_id": "WALL_INT_100"})
                     openings.append({"id": f"D-{sid}-FRONT-DOOR", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT-DIV", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": max(wc_x_end + 150, cur_hall_x - 200), "width_mm": 900, "height_mm": 2200})
+                    has_wc_vestibule = True
             walls.append({"id": f"W-{sid}-WC-SIDE", "storey_id": sid, "start_mm": [wc_x_end, y_mid1], "end_mm": [wc_x_end, y_mid2], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
             openings.append({"id": f"D-{sid}-WC1", "storey_id": sid, "host_wall_id": f"W-{sid}-WC-SIDE", "kind": "door", "sku": "DOOR-WC-ALU-750x2100", "offset_mm": 200, "width_mm": 750, "height_mm": 2100, "swing_dir": "in_pos"})
             fixtures.extend([
@@ -774,8 +884,19 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
                 openings.append({"id": f"D-{sid}-FRONT-DOOR", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT-DIV", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": cur_hall_x + 150, "width_mm": 900, "height_mm": 2200})
 
         # Rear wall windows & ground back door
-        back_win_max = (int(x_axes[len(x_axes) // 2]["coord_mm"]) - 1400) if (typ["id"] == "villa" and W >= 10400 and len(x_axes) >= 3) else (W - 2000)
-        openings.append({"id": f"W-{sid}-BACK", "storey_id": sid, "host_wall_id": f"W-{sid}-REAR", "kind": "window", "sku": "WIN-REAR-2PANEL-1800x1400", "offset_mm": 900, "width_mm": min(1800, max(1100, back_win_max)), "height_mm": 1400, "sill_height_mm": 900})
+        back_win_sku = "WIN-CURTAINWALL-BAY-4400x2800" if is_central_highrise else "WIN-REAR-2PANEL-1800x1400"
+        back_win_w = min(int(W * 0.72), W - 1600) if is_central_highrise else min(1800, max(1100, (int(x_axes[len(x_axes) // 2]["coord_mm"]) - 1400) if (typ["id"] == "villa" and W >= 10400 and len(x_axes) >= 3) else (W - 2000)))
+        openings.append({
+            "id": f"W-{sid}-BACK",
+            "storey_id": sid,
+            "host_wall_id": f"W-{sid}-REAR",
+            "kind": "window",
+            "sku": back_win_sku,
+            "offset_mm": (W - back_win_w) // 2 if is_central_highrise else 900,
+            "width_mm": back_win_w,
+            "height_mm": min(2500, h_st - 900) if is_central_highrise else 1400,
+            "sill_height_mm": 600 if is_central_highrise else 900,
+        })
         if idx_f == 1 and W >= 3800:
             back_door_off = (int(x_axes[len(x_axes) // 2]["coord_mm"]) - 1250) if (typ["id"] == "villa" and W >= 10400 and len(x_axes) >= 3) else (W - 1400)
             openings.append({"id": "D-F1-BACK", "storey_id": "F1", "host_wall_id": "W-F1-REAR", "kind": "door", "sku": "DOOR-REAR-ALU-900x2200", "offset_mm": max(2900, back_door_off), "width_mm": 900, "height_mm": 2200})
@@ -949,12 +1070,27 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         f"Khu đất sân vườn {estate_site['lot_area_m2']:,.0f}m² (Khối nhà {W/1000:.1f}x{D/1000:.1f}m)"
         if estate_site else f"Khu đất {W/1000:.1f}x{D/1000:.1f}m"
     )
+    mep_shafts = [
+        {
+            "id": "SHAFT-WET-01",
+            "rect_mm": [hr_wc_x0 + 100, y_mid2 - 550, 600, 450] if is_central_highrise else [200, y_mid2 - 350, 550, 300],
+            "status": "VERIFIED",
+        }
+    ]
+    if is_central_highrise:
+        mep_shafts.append({"id": "SHAFT-HVAC-01", "rect_mm": [hr_hall_x1 - 750, y_mid2 - 650, 600, 550], "status": "VERIFIED"})
+    elif (btype in ("restaurant", "cafe") or typ["id"] == "fnb_shophouse") and floors >= 2:
+        mep_shafts.append({"id": "SHAFT-EXHAUST-01", "rect_mm": [200, y_b1 - 650, 450, 450], "status": "VERIFIED"})
+
     spec = {
         "project_id": project_id,
         "name": proj_name,
         "building_type": btype,
         "typology_id": typ["id"],
         "layout_strategy": typ.get("layout_strategy", "tube_3zone"),
+        "core_strategy": core_strategy,
+        "workflow_profile": str(params.get("workflow_profile") or ("international_highrise" if (is_central_highrise or floors >= 8) else "studio_pro")),
+        "has_wc_vestibule": has_wc_vestibule,
         "elderly_friendly": elderly_mode,
         "signboard_text": any_signboard,
         "palette": palette,
@@ -974,7 +1110,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             "y_axes": y_axes,
         },
         "storeys": storeys,
-        "mep_shafts": [{"id": "SHAFT-WET-01", "rect_mm": [200, y_mid2 - 350, 550, 300], "status": "VERIFIED"}],
+        "mep_shafts": mep_shafts,
         "slabs": slabs,
         "spaces": spaces,
         "columns": columns,
@@ -996,18 +1132,22 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
     }
     if isinstance(params.get("subsystems"), list):
         spec["subsystems"] = params["subsystems"]
-    elif adaptive_brief is not None:
-        spec["subsystems"] = [
+    else:
+        mand_src = (adaptive_brief.get("mandatory_subsystems") if adaptive_brief is not None else None) or (typ.get("mandatory_subsystems") or [])
+        auto_subs = [
             {"id": sid_sub, "enabled": True}
-            for sid_sub in (adaptive_brief.get("mandatory_subsystems") or [])
+            for sid_sub in mand_src
             if sid_sub not in ("power_lighting_core", "plumbing_drain_core")
         ]
-        spec["adaptive_brief_summary"] = {
-            "typology_id": adaptive_brief.get("typology_id", typ["id"]),
-            "typology_name_vi": adaptive_brief.get("typology_name_vi", typ.get("name_vi", "")),
-            "applicable_codes_vn": adaptive_brief.get("applicable_codes_vn") or [],
-            "case_specific_adaptations": adaptive_brief.get("case_specific_adaptations") or [],
-        }
+        if auto_subs:
+            spec["subsystems"] = auto_subs
+        if adaptive_brief is not None:
+            spec["adaptive_brief_summary"] = {
+                "typology_id": adaptive_brief.get("typology_id", typ["id"]),
+                "typology_name_vi": adaptive_brief.get("typology_name_vi", typ.get("name_vi", "")),
+                "applicable_codes_vn": adaptive_brief.get("applicable_codes_vn") or [],
+                "case_specific_adaptations": adaptive_brief.get("case_specific_adaptations") or [],
+            }
     if elderly_mode:
         subs_list = list(spec.get("subsystems") or [])
         if not any((s == "universal_elderly_access" if isinstance(s, str) else s.get("id") == "universal_elderly_access") for s in subs_list):
@@ -1019,15 +1159,20 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         from .interior_studio import synthesize_interior_studio
         st_hint = str(params.get("interior_style") or (params["interior_studio"].get("style_id") if isinstance(params.get("interior_studio"), dict) else "") or "")
         spec = synthesize_interior_studio(spec, style_id=st_hint, request_text=proj_name)
-    return propagate_spec(spec)
+    spec = propagate_spec(spec)
+    if spec.get("subsystems") and spec.get("auto_subsystems") is not False:
+        from .subsystems import synthesize_all_subsystems
+        spec = synthesize_all_subsystems(spec)
+        spec = propagate_spec(spec)
+    return spec
 
 
 # Keep alias `synthesize_shophouse_spec` for full API compatibility across tests & callers
 synthesize_shophouse_spec = compile_building_program_to_spec
 
 
-def plan_from_nl(request_text: str, project_dir: str, ask_fn, has_reference_image: bool = False, adaptive_brief: dict = None) -> dict:
-    """Use Vision/Text Planner `ask_fn(system, user)` to extract compositional `BuildingProgram` -> compile `DesignSpec`."""
+def plan_from_nl(request_text: str, project_dir: str, ask_fn, has_reference_image: bool = False, adaptive_brief: dict = None, profile: str = "") -> dict:
+    """Use Vision/Text Planner `ask_fn(system, user)` to extract compositional `BuildingProgram` -> run Computational Optioneering & compile `DesignSpec`."""
     prompt_body = request_text
     if adaptive_brief:
         adapt_lines = "\n".join(f"- {x}" for x in (adaptive_brief.get("case_specific_adaptations") or [])[:5])
@@ -1065,13 +1210,54 @@ def plan_from_nl(request_text: str, project_dir: str, ask_fn, has_reference_imag
     from .interior_studio import is_interior_studio_requested
     if is_interior_studio_requested(request_text) and not params.get("interior_studio"):
         params["interior_studio"] = True
-    spec = compile_building_program_to_spec(params, adaptive_brief=adaptive_brief)
+
+    from .optioneering import resolve_workflow_profile, run_computational_optioneering
+    typ_plan = resolve_typology(
+        (adaptive_brief or {}).get("typology_id") or params.get("typology_id") or params.get("building_type") or params.get("building_use") or "",
+        str(params.get("name") or request_text),
+    )
+    prof = resolve_workflow_profile(params, typ_plan, requested_profile=profile)
     rev1_dir = os.path.join(project_dir, "revisions", "rev1")
     os.makedirs(rev1_dir, exist_ok=True)
+    options_path = None
+    opt_res = None
+    if prof["optioneering_candidates"] > 1:
+        opt_res = run_computational_optioneering(
+            params,
+            compile_building_program_to_spec,
+            adaptive_brief=adaptive_brief,
+            profile=prof,
+        )
+        spec = opt_res["winner_spec"]
+        options_path = os.path.join(rev1_dir, "options_comparison.json")
+        with open(options_path, "w", encoding="utf-8") as fo:
+            json.dump(
+                {
+                    "profile": prof,
+                    "winner_option_id": opt_res["winner_option_id"],
+                    "winner_strategy": opt_res["winner_strategy"],
+                    "candidates": opt_res["candidates"],
+                },
+                fo,
+                ensure_ascii=False,
+                indent=2,
+            )
+    else:
+        spec = compile_building_program_to_spec(params, adaptive_brief=adaptive_brief)
+        spec["workflow_profile"] = prof["id"]
+
     spath = os.path.join(rev1_dir, "design_spec.json")
     with open(spath, "w", encoding="utf-8") as f:
         json.dump(spec, f, ensure_ascii=False, indent=2)
-    return {"spec_path": spath, "spec": spec, "params": params, "usage": usage}
+    return {
+        "spec_path": spath,
+        "options_path": options_path,
+        "workflow_profile": prof["id"],
+        "winner_strategy": opt_res["winner_strategy"] if opt_res else spec.get("core_strategy"),
+        "spec": spec,
+        "params": params,
+        "usage": usage,
+    }
 
 
 def patch_from_nl(request_text: str, spec: dict, ask_worker_fn) -> tuple[dict, dict]:

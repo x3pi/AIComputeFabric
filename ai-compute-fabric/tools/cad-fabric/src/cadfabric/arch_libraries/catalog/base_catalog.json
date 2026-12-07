@@ -491,6 +491,45 @@
       "bundled_accessories": ["Khung hợp kim nhôm/thép mạ PVD vách kính an toàn 4 mặt", "Bộ cứu hộ tự động ARD mất điện về tầng gần nhất", "Tay vịn & bảng nút nổi chữ Braille + điện thoại khẩn cấp"],
       "price_vnd_demo": 320000000
     },
+    "LIFT-DUMBWAITER-50KG": {
+      "id": "LIFT-DUMBWAITER-50KG",
+      "category": "elevator",
+      "ifc_class": "IfcFurniture",
+      "name": "Thang tời thực phẩm Inox 304 chuyên dụng nhà hàng 50kg (650x650mm, 2-5 điểm dừng, tách luồng bếp FOH/BOH)",
+      "bbox_mm": [650, 650, 2400],
+      "clearance_front_mm": 650,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "work_installed",
+      "bundled_accessories": ["Cabin Inox 304 2 khay chia tầng", "Cửa lùa đứng khóa liên động an toàn & chuông báo tầng"],
+      "price_vnd_demo": 95000000
+    },
+    "LIFT-PASSENGER-1000KG": {
+      "id": "LIFT-PASSENGER-1000KG",
+      "category": "elevator",
+      "ifc_class": "IfcFurniture",
+      "name": "Thang máy tải khách tốc độ cao tòa nhà thương mại 1000kg - 15 người (cửa tự động 1100mm, tích hợp ARD & Access Control)",
+      "bbox_mm": [2200, 2300, 2800],
+      "clearance_front_mm": 1800,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "work_installed",
+      "bundled_accessories": ["Động cơ không hộp số tiết kiệm điện", "Bộ cứu hộ tự động ARD & liên lạc khẩn cấp Intercom 3 chiều"],
+      "price_vnd_demo": 780000000
+    },
+    "LIFT-SERVICE-FIRE-1350KG": {
+      "id": "LIFT-SERVICE-FIRE-1350KG",
+      "category": "elevator",
+      "ifc_class": "IfcFurniture",
+      "name": "Thang máy tải hàng & chữa cháy chuyên dụng 1350kg (QCVN 06:2022/BXD, buồng chống cháy EI120 & nguồn ưu tiên ATS)",
+      "bbox_mm": [2300, 2500, 2800],
+      "clearance_front_mm": 1800,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "work_installed",
+      "bundled_accessories": ["Chế độ ưu tiên lực lượng PCCC Fireman Lift", "Cửa tầng chống cháy chịu lửa EI120"],
+      "price_vnd_demo": 920000000
+    },
     "LIGHT-ATRIUM-CHANDELIER-DROP": {
       "id": "LIGHT-ATRIUM-CHANDELIER-DROP",
       "category": "lighting",

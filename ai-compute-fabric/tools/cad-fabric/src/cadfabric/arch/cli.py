@@ -125,10 +125,17 @@ def cmd_plan(a):
         return reply, usage or {}
 
     req_txt = " ".join(a.request)
-    res = nl_planner.plan_from_nl(req_txt, a.project, ask_fn, has_reference_image=bool(imgs))
+    res = nl_planner.plan_from_nl(
+        req_txt, a.project, ask_fn,
+        has_reference_image=bool(imgs),
+        profile=getattr(a, "profile", "") or "",
+    )
     print(json.dumps({
         "ok": True,
         "advisor_used": mode,
+        "workflow_profile": res.get("workflow_profile"),
+        "winner_strategy": res.get("winner_strategy"),
+        "options_path": res.get("options_path"),
         "images_used": [im["name"] for im in imgs],
         "extracted_params": res.get("params") or {},
         "spec_path": res["spec_path"],
@@ -300,6 +307,22 @@ def cmd_archviz(a):
     return 0 if res["gates"]["all_ok"] else 2
 
 
+def cmd_scorecard(a):
+    res = engine.generate_project_scorecard(a.project, rev=a.rev, backend=a.backend)
+    print(json.dumps({
+        "ok": True,
+        "json_path": res["json_path"],
+        "markdown_path": res["markdown_path"],
+        "overall_score_100": res["scorecard"]["overall_score_100"],
+        "overall_status": res["scorecard"]["overall_status"],
+        "stages": [
+            {"stage_id": s["stage_id"], "score_100": s["score_100"], "status": s["status"]}
+            for s in res["scorecard"]["stages"]
+        ],
+    }, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="cadfabric arch", description="Architectural & OpenBIM design, QTO, drawings & Cycles rendering")
     sub = ap.add_subparsers(dest="subcmd", required=True)
@@ -371,6 +394,7 @@ def main(argv=None):
     p = sub.add_parser("plan", help="Synthesize DesignSpec rev1 from natural-language architectural brief and optional facade image(s)")
     p.add_argument("--project", required=True)
     p.add_argument("--advisor", default=None)
+    p.add_argument("--profile", default="", choices=("", "express", "studio_pro", "international_highrise"), help="Workflow rigor profile (auto-selected if omitted)")
     p.add_argument("--image", action="append", default=[], help="Reference facade photo/sketch path (repeatable)")
     p.add_argument("request", nargs="+")
     p.set_defaults(fn=cmd_plan)
@@ -417,6 +441,12 @@ def main(argv=None):
     p.add_argument("--reuse-renders", action="store_true", help="Resume from already-rendered ArchViz outputs in archviz/")
     p.add_argument("--out", default=None, help="Output path for Ho_So_Ban_Giao_<rev>_ArchViz.zip")
     p.set_defaults(fn=cmd_archviz)
+
+    p = sub.add_parser("scorecard", help="Generate/refresh Per-Building 8-Stage Architectural Audit Scorecard (S1-S8)")
+    p.add_argument("--project", required=True)
+    p.add_argument("--rev", default="rev1")
+    p.add_argument("--backend", default="auto", choices=("auto", "local", "docker"))
+    p.set_defaults(fn=cmd_scorecard)
 
     args = ap.parse_args(argv)
     return args.fn(args)

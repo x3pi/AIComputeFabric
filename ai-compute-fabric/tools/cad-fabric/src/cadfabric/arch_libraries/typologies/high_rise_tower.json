@@ -1,0 +1,50 @@
+{
+  "id": "high_rise_tower",
+  "name_vi": "Tòa nhà Cao tầng Thương mại / Văn phòng / Khách sạn Quốc tế",
+  "aliases": [
+    "high_rise",
+    "high_rise_tower",
+    "tower",
+    "cao_tang",
+    "toa_nha_cao_tang",
+    "skyscraper",
+    "commercial_tower",
+    "office_tower",
+    "hotel_tower"
+  ],
+  "layout_strategy": "central_highrise_core",
+  "typical_lot_width_mm": [14000, 36000],
+  "typical_lot_depth_mm": [18000, 42000],
+  "typical_floors": [8, 30],
+  "default_ground_height_mm": 4800,
+  "default_upper_height_mm": 3600,
+  "default_supply_phase": "3P",
+  "applicable_codes_vn": [
+    "QCVN 06:2022/BXD SĐ 1:2023 (An toàn cháy cho nhà cao tầng: 2 thang thoát hiểm buồng kín điều áp & thang máy chữa cháy)",
+    "QCVN 04:2021/BXD & ISO 19650 / RIBA Stage 1-4 (Tối ưu Lõi cứng trung tâm, hiệu suất NLA/GFA >= 72%)",
+    "TCVN 3890:2023 (Báo cháy địa chỉ trung tâm FACP, tăng áp buồng thang, đèn EXIT & họng nước vách tường)",
+    "TCVN 5687:2024 (Điều hòa trung tâm Chiller/VRF, cấp gió tươi & trục hộp gen kỹ thuật đứng đồng trục)",
+    "TCVN 9206:2012 & TCVN 9385:2012 (Cấp điện 3 pha, nguồn ưu tiên ATS/UPS & chống sét trực tiếp)"
+  ],
+  "mandatory_subsystems": [
+    "power_lighting_core",
+    "plumbing_drain_core",
+    "fire_alarm_exit",
+    "lightning_earthing",
+    "hvac_exhaust",
+    "elv_network_cctv",
+    "backup_ats_ups"
+  ],
+  "recommended_subsystems": [
+    "grease_trap_booster"
+  ],
+  "rule_overrides": {
+    "daylight_wfr_min": 0.14
+  },
+  "design_heuristics": [
+    "Đặt Lõi cứng (Structural Shear-Wall Core) gồm 2 thang bộ thoát hiểm, cụm thang máy khách & thang hàng PCCC, cụm WC có buồng đệm và trục hộp gen MEP đứng thẳng trục từ móng lên mái.",
+    "Giải phóng 100% mặt thoáng chu vi bằng hệ vách kính Curtain Wall để đạt tỷ lệ diện tích hữu dụng NLA/GFA >= 72-80% và 0 phòng mù.",
+    "Tách luồng khách (Lobby & Thang khách) khỏi luồng hậu cần / vận chuyển kỹ thuật (Thang hàng PCCC & kho kỹ thuật tầng).",
+    "Chiều cao tầng trệt >= 4.8m cho sảnh đón thông thoáng và tầng điển hình >= 3.6m đủ trần kỹ thuật cho ống gió VRF/PAU."
+  ]
+}

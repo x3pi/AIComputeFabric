@@ -264,13 +264,56 @@ def upgrade_spec_vertical_circulation(spec: dict) -> dict:
     for idx_s, st_it in enumerate(stairs):
         sid = st_it["storey_id"]
         st_obj = storeys_by_id.get(sid)
-        hall_sp = halls_by_sid.get(sid)
+        # Match enclosing stair_hall space if multiple core stairs exist on the same floor
+        sx_cur, sy_cur, sw_cur, sd_cur = [int(v) for v in st_it["rect_mm"]]
+        matching_halls = [
+            sp for sp in (spec.get("spaces") or [])
+            if sp.get("storey_id") == sid and (sp.get("kind") == "stair_hall" or "HALL" in str(sp.get("id", "")))
+        ]
+        hall_sp = next(
+            (
+                sp for sp in matching_halls
+                if sp["rect_mm"][0] - 100 <= sx_cur <= sp["rect_mm"][0] + sp["rect_mm"][2]
+                and sp["rect_mm"][1] - 100 <= sy_cur <= sp["rect_mm"][1] + sp["rect_mm"][3]
+            ),
+            halls_by_sid.get(sid),
+        )
         if not st_obj or not hall_sp:
             continue
         hx, hy, hw, hd = [int(v) for v in hall_sp["rect_mm"]]
         y_mid1 = hy - 50
         core_d = hd + 100
         sh = int(st_obj.get("height_mm") or 3600)
+
+        if st_it.get("fixed_core_stair"):
+            # Enclosed high-rise egress stairs keep their fixed core box and only compute U-turn steps + exact slab void
+            from .spec_schema import choose_sinh_risers
+            n_r = int(st_it.get("num_risers") or choose_sinh_risers(sh))
+            layout_fix = st_it.get("layout") or ("u_turn_x" if sw_cur > sd_cur * 1.15 else "u_turn_y")
+            st_it["layout"] = layout_fix
+            st_it["num_risers"] = n_r
+            if layout_fix == "u_turn_x":
+                wg = int(st_it.get("well_gap_mm") or 200)
+                st_it["well_gap_mm"] = wg
+                st_it["flight_width_mm"] = int((sd_cur - wg) // 2)
+                st_it["landing_depth_mm"] = int(min(1200, sw_cur * 0.30))
+            else:
+                wg = int(st_it.get("well_gap_mm") or 160)
+                st_it["well_gap_mm"] = wg
+                st_it["flight_width_mm"] = int((sw_cur - wg) // 2)
+                st_it["landing_depth_mm"] = int(min(1150, sd_cur * 0.28))
+            planned = {
+                "layout": layout_fix,
+                "flight_width_mm": st_it["flight_width_mm"],
+                "well_gap_mm": st_it["well_gap_mm"],
+                "landing_depth_mm": st_it["landing_depth_mm"],
+                "slab_void_mm": [sx_cur, sy_cur, sw_cur, sd_cur],
+            }
+            s_pos_f = next((i for i, s in enumerate(occ_storeys) if s["id"] == sid), 0)
+            if s_pos_f + 1 < len(occ_storeys):
+                up_sid_f = occ_storeys[s_pos_f + 1]["id"]
+                slab_voids_for_next.setdefault(up_sid_f, []).append(planned["slab_void_mm"])
+            continue
 
         planned = plan_stair_for_hall(W, hx, hw, y_mid1, core_d, sh, elderly_friendly=elderly)
         st_it["rect_mm"] = planned["rect_mm"]
@@ -406,6 +449,20 @@ def upgrade_spec_vertical_circulation(spec: dict) -> dict:
                 })
                 if l_sid != "F1":
                     slab_voids_for_next.setdefault(l_sid, []).append([lx_c - 800, ly_c - 800, 1600, 1600])
+
+    # Also punch exact slab shaft voids on F2+ for Passenger / Fire / Dumbwaiter lifts placed on core floors
+    lift_bbox_defaults = {
+        "LIFT-PASSENGER-1000KG": (2200, 2300),
+        "LIFT-SERVICE-FIRE-1350KG": (2300, 2500),
+        "LIFT-DUMBWAITER-50KG": (650, 650),
+    }
+    for fx in spec.get("fixtures") or []:
+        f_sid = fx.get("storey_id")
+        f_sku = str(fx.get("sku") or "")
+        if f_sid and f_sid != "F1" and f_sku in lift_bbox_defaults:
+            bw, bd = lift_bbox_defaults[f_sku]
+            fx_x, fx_y = int(fx["pos_mm"][0]), int(fx["pos_mm"][1])
+            slab_voids_for_next.setdefault(f_sid, []).append([fx_x - bw // 2, fx_y - bd // 2, bw, bd])
 
     # Update `void_rects_mm` on every elevated `SLAB-F*` so upper halls have 100% solid floor except true stairwell + atrium + lift voids!
     for sl in spec.get("slabs") or []:

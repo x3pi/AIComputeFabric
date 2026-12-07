@@ -204,9 +204,11 @@ from cadfabric.arch.qto_engine import compute_project_qto
 from cadfabric.arch.cost_vn import estimate_project_cost, export_cost_deliverables
 from cadfabric.arch.viewer_bridge import export_glb_and_element_map
 from cadfabric.arch.drawings_2d import generate_smart_svg_floorplans, generate_dxf_drawings, generate_pdf_and_png_sheets
+from cadfabric.arch.stage_scorecard import write_stage_scorecard
 from cadfabric.visual_judge import items_from_arch_spec, run_visual_judge, check_drawing_sheet_margins
 
 spec = JOB["spec"]
+spec["revision"] = JOB.get("revision", "rev1")
 os.makedirs(JOB["build_dir"], exist_ok=True)
 ifc_path = os.path.join(JOB["build_dir"], "design.ifc")
 glb_path = os.path.join(JOB["build_dir"], "building.glb")
@@ -253,11 +255,22 @@ vj_res["ok"] = vj_res["ok"] and len(vj_res["sheet_margin_issues"]) == 0
 with open(os.path.join(JOB["build_dir"], "visual_judge.json"), "w", encoding="utf-8") as fvj:
     json.dump(vj_res, fvj, ensure_ascii=False, indent=2)
 
+sc_res = write_stage_scorecard(
+    JOB["rev_dir"], spec, chk_res, qto_res, est_res,
+    visual_judge=vj_res, revision=JOB.get("revision", "rev1"),
+)
+
 OUT = {
     "ifc": ifc_res,
     "step_details": step_res,
     "checks": chk_res,
     "visual_judge": vj_res,
+    "stage_scorecard": {
+        "overall_score_100": sc_res["scorecard"]["overall_score_100"],
+        "overall_status": sc_res["scorecard"]["overall_status"],
+        "json_path": sc_res["json_path"],
+        "markdown_path": sc_res["markdown_path"],
+    },
     "areas": qto_res["areas"],
     "estimate_summary": {
         "status": est_res["estimate_status"],
@@ -281,6 +294,8 @@ OUT = {
         code,
         {
             "spec": spec,
+            "revision": rev,
+            "rev_dir": rdir,
             "build_dir": build_dir,
             "details_dir": details_dir,
             "drawings_dir": drawings_dir,
@@ -328,7 +343,7 @@ OUT = {
     manifest = {
         "project_id": spec["project_id"],
         "revision": rev,
-        "cadfabric_version": "0.25.0",
+        "cadfabric_version": "0.27.0",
         "spec_sha256": cur_hash,
         "all_checks_passed": res["checks"]["all_ok"],
         "gates_passed": f"{res['checks']['passed']}/{res['checks']['total']}",
@@ -343,6 +358,40 @@ OUT = {
         json.dump(manifest, fm, ensure_ascii=False, indent=2)
     res["manifest_path"] = manifest_path
     return res
+
+
+def generate_project_scorecard(project_dir: str, rev: str = "rev1", pricebook_path: str = None, backend: str = "auto") -> dict:
+    """Compute/refresh the 8-Stage Architectural Audit Scorecard (`S1–S8`) for an existing revision."""
+    spec, _ = load_spec(project_dir, rev)
+    rdir = os.path.abspath(rev_dir(project_dir, rev))
+    chk_p = os.path.join(rdir, "build", "check_report.json")
+    est_p = os.path.join(rdir, "cost", "estimate.json")
+    vj_p = os.path.join(rdir, "build", "visual_judge.json")
+    chk_res = json.load(open(chk_p, encoding="utf-8")) if os.path.isfile(chk_p) else None
+    est_raw = json.load(open(est_p, encoding="utf-8")) if os.path.isfile(est_p) else None
+    vj_res = json.load(open(vj_p, encoding="utf-8")) if os.path.isfile(vj_p) else {}
+    if chk_res is None or est_raw is None:
+        code = (
+            "from cadfabric.arch.arch_checks import run_all_arch_checks\n"
+            "from cadfabric.arch.qto_engine import compute_project_qto\n"
+            "from cadfabric.arch.cost_vn import estimate_project_cost\n"
+            "from cadfabric.arch.stage_scorecard import write_stage_scorecard\n"
+            "spec = JOB['spec']\n"
+            "chk = JOB['chk'] or run_all_arch_checks(spec, ifc_path=None)\n"
+            "qto = compute_project_qto(spec, pricebook_path=JOB.get('pricebook'))\n"
+            "est = JOB['est'] or estimate_project_cost(spec, qto, pricebook_path=JOB.get('pricebook'))\n"
+            "OUT = write_stage_scorecard(JOB['rev_dir'], spec, chk, qto, est, visual_judge=JOB['vj'], revision=JOB['rev'])\n"
+        )
+        return _run_in_sandbox(
+            code,
+            {"spec": spec, "chk": chk_res, "est": est_raw, "vj": vj_res, "rev_dir": rdir, "rev": rev, "pricebook": pricebook_path},
+            backend=backend,
+        )
+    # Lightweight fast compute when `check_report.json` & `estimate.json` already exist
+    from .qto_engine import compute_project_qto
+    from .stage_scorecard import write_stage_scorecard
+    qto_res = compute_project_qto(spec, pricebook_path=pricebook_path)
+    return write_stage_scorecard(rdir, spec, chk_res, qto_res, est_raw, visual_judge=vj_res, revision=rev)
 
 
 def _resolve_blender(blender_exe: str = None) -> str:

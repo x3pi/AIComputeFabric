@@ -27,8 +27,12 @@ def evaluate_tropical_climate(spec: dict, catalog: dict, rules: dict = None) -> 
     facade_elems = spec.get("facade_elements") or []
     cat_items = catalog.get("items") or {}
 
-    # Identify daylight source zones per storey (street front y<=250, rear yard, side gardens when detached, terrace, skylight void)
-    has_side_gardens = bool((spec.get("estate_site") or {}).get("enabled")) or str(spec.get("typology_id") or "") == "villa"
+    # Identify daylight source zones per storey (street front y<=250, rear yard, side gardens when detached/tower, terrace, skylight void)
+    has_side_gardens = (
+        bool((spec.get("estate_site") or {}).get("enabled"))
+        or str(spec.get("typology_id") or "") in ("villa", "high_rise_tower")
+        or str(spec.get("core_strategy") or "") == "central_highrise_core"
+    )
     daylight_polys_by_storey = {}
     for st in spec.get("storeys") or []:
         sid = st["id"]

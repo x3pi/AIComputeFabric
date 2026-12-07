@@ -3,6 +3,7 @@
   2. Layered AutoCAD DXF (`ezdxf` R2010 UTF-8, `AL2` standard layers)
   3. Multi-Sheet A3 Construction Drawing Set PDF (`ReportLab` + Vietnamese `NotoSans` TTF) + High-DPI Sheet PNGs.
 """
+import datetime
 import html
 import math
 import os
@@ -13,6 +14,14 @@ from reportlab.lib.pagesizes import A3, landscape
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as pdf_canvas
+from .cad_symbols_2d import (
+    draw_3tier_dimensions_pdf,
+    draw_door_swing_pdf,
+    draw_fixture_symbol_pdf,
+    draw_level_marker_pdf,
+    svg_fixture_symbol,
+    wrap_text_lines_pdf,
+)
 from .drawings_mep_struct import append_mep_and_struct_pdf_sheets, generate_mep_and_struct_dxfs
 from .lib_store import load_catalog, load_templates
 
@@ -163,18 +172,21 @@ def generate_smart_svg_floorplans(spec: dict, out_dir: str, company_dir: str = N
                 lines.append(f'<text x="{rx + rw * 0.45:.1f}" y="{ry + rh * 0.52:.1f}" text-anchor="middle" class="room-area">{lbl_st}</text>')
                 lines.append("</g>")
 
-            # Fixtures & Furniture
+            # Fixtures & Furniture (LOD 350 Parametric CAD Symbols)
             for fx in st_fx:
                 citem = cat.get(fx["sku"], {})
+                if citem.get("category") == "lighting":
+                    continue
                 bb = citem.get("bbox_mm", [600, 600, 750])
                 rot = int(fx.get("rot_deg", 0)) % 180
                 fw = bb[1] if rot == 90 else bb[0]
                 fd = bb[0] if rot == 90 else bb[1]
                 px, py, _ = fx["pos_mm"]
-                cls_fx = "fixture" if citem.get("category") == "sanitary" else "furniture"
                 lines.append(
-                    f'<rect data-guid="{fx["ifc_guid"]}" data-element-id="{fx["id"]}" '
-                    f'x="{sx(px - fw/2):.1f}" y="{sy(py + fd/2):.1f}" width="{fw*scale:.1f}" height="{fd*scale:.1f}" rx="2" class="{cls_fx}"/>'
+                    svg_fixture_symbol(
+                        fx["ifc_guid"], fx["id"], fx["sku"], citem,
+                        sx(px), sy(py), fw * scale, fd * scale,
+                    )
                 )
 
             # Walls
@@ -450,15 +462,16 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         c.setFillColor(colors.HexColor("#FEF3C7"))
         c.rect(tb_x + 4, ph - 108, 221, 76, fill=1, stroke=0)
         c.setFillColor(colors.HexColor("#92400E"))
-        c.setFont(f_bld, 7.5)
-        c.drawString(tb_x + 10, ph - 44, "TRẠNG THÁI HỒ SƠ: PHƯƠNG ÁN KỸ THUẬT BIM")
-        c.setFont(f_reg, 6.8)
-        c.drawString(tb_x + 10, ph - 56, "• Đã qua 6/6 cổng kiểm kiến trúc & IDS")
+        c.setFont(f_bld, 7.3)
+        wf_prof = str(spec.get("workflow_profile") or "studio_pro").upper()
+        c.drawString(tb_x + 10, ph - 44, f"HỒ SƠ BIM CHUẨN KTS ({wf_prof} · LOD 350)")
+        c.setFont(f_reg, 6.7)
+        c.drawString(tb_x + 10, ph - 56, f"• Kiểm định hình học & IDS: {check_data['passed']}/{check_data['total']} cổng ĐẠT")
         c.drawString(tb_x + 10, ph - 67, "• Chưa gồm thẩm tra kết cấu thép (BBS)")
         c.drawString(tb_x + 10, ph - 78, "  & khảo sát địa chất cọc móng sâu.")
         c.drawString(tb_x + 10, ph - 89, "• Kích thước đơn vị chuẩn: milimét (mm).")
 
-        y_lines = [ph - 112, ph - 195, ph - 285, 220, 130, 75]
+        y_lines = [ph - 112, ph - 195, ph - 302, 220, 130, 75]
         c.setStrokeColor(colors.HexColor("#334155"))
         c.setLineWidth(0.8)
         for yl in y_lines:
@@ -472,32 +485,38 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         c.drawString(tb_x + 10, ph - 158, "Nguồn sự thật: DesignSpec -> IFC4")
         c.drawString(tb_x + 10, ph - 172, f"Mã dự án: {spec['project_id']}")
 
-        c.setFont(f_bld, 9.5)
-        c.drawString(tb_x + 10, ph - 214, "CÔNG TRÌNH:")
-        c.setFont(f_bld, 8.6)
-        c.drawString(tb_x + 10, ph - 230, spec.get("name", "CÔNG TRÌNH KIẾN TRÚC")[:38])
-        c.setFont(f_reg, 8.0)
+        c.setFont(f_bld, 9.2)
+        c.drawString(tb_x + 10, ph - 212, "CÔNG TRÌNH:")
+        proj_lines = wrap_text_lines_pdf(spec.get("name", "CÔNG TRÌNH KIẾN TRÚC"), f_bld, 8.2, 206.0, max_lines=3)
+        c.setFont(f_bld, 8.2)
+        for idx_pl, pl_txt in enumerate(proj_lines):
+            c.drawString(tb_x + 10, ph - 226 - idx_pl * 11.5, pl_txt)
+        y_meta_start = ph - 228 - len(proj_lines) * 11.5 - 4
+        c.setFont(f_reg, 7.8)
         est_tb = spec.get("estate_site") if isinstance(spec.get("estate_site"), dict) and spec["estate_site"].get("enabled") else None
         n_occ_tb = sum(1 for s in (spec.get("storeys") or []) if not s.get("is_roof"))
         if est_tb:
-            c.drawString(tb_x + 10, ph - 246, f"Khu đất: {est_tb['lot_area_m2']:,.0f} m² (Nhà {W/1000:.1f}×{D/1000:.1f}m)")
-            c.drawString(tb_x + 10, ph - 260, f"Quy mô: {n_occ_tb} tầng + mái (Mật độ {est_tb['building_coverage_pct']:.1f}%)")
+            c.drawString(tb_x + 10, y_meta_start, f"Khu đất: {est_tb['lot_area_m2']:,.0f} m² (Nhà {W/1000:.1f}×{D/1000:.1f}m)")
+            c.drawString(tb_x + 10, y_meta_start - 13, f"Quy mô: {n_occ_tb} tầng + mái (Mật độ {est_tb['building_coverage_pct']:.1f}%)")
         else:
-            c.drawString(tb_x + 10, ph - 246, f"Khu đất: {W/1000:.1f}m × {D/1000:.1f}m ({W*D/1e6:.1f} m²)")
-            c.drawString(tb_x + 10, ph - 260, f"Quy mô: {n_occ_tb} tầng + mái (Sân sau {rear_sb/1000:.1f}m)")
-        c.drawString(tb_x + 10, ph - 274, f"Kiểm định: {check_data['passed']}/{check_data['total']} cổng ĐẠT")
+            c.drawString(tb_x + 10, y_meta_start, f"Khu đất: {W/1000:.1f}m × {D/1000:.1f}m ({W*D/1e6:.1f} m²)")
+            c.drawString(tb_x + 10, y_meta_start - 13, f"Quy mô: {n_occ_tb} tầng + mái (Sân sau {rear_sb/1000:.1f}m)")
+        c.drawString(tb_x + 10, y_meta_start - 26, f"Kiểm định: {check_data['passed']}/{check_data['total']} cổng ĐẠT")
 
         c.setFont(f_bld, 9.0)
         c.drawString(tb_x + 10, 202, "TÊN BẢN VẼ:")
-        c.setFont(f_bld, 9.5)
-        for idx_ln, part_t in enumerate(sheet_title.split("\n")):
-            c.drawString(tb_x + 10, 184 - idx_ln * 14, part_t)
+        c.setFont(f_bld, 8.8)
+        y_st_cur = 185
+        for part_raw in sheet_title.split("\n"):
+            for part_t in wrap_text_lines_pdf(part_raw, f_bld, 8.8, 206.0, max_lines=2):
+                c.drawString(tb_x + 10, y_st_cur, part_t)
+                y_st_cur -= 12.5
 
         c.setFont(f_reg, 8.0)
         c.drawString(tb_x + 10, 112, f"Tỷ lệ: {scale_str}")
-        c.drawString(tb_x + 115, 112, "Đơn vị: mm")
-        c.drawString(tb_x + 10, 94, "Ngày xuất: 06/12/2026")
-        c.drawString(tb_x + 115, 94, "Phiên bản: rev1")
+        c.drawString(tb_x + 120, 112, "Đơn vị: mm")
+        c.drawString(tb_x + 10, 94, f"Ngày xuất: {datetime.date.today().strftime('%d/%m/%Y')}")
+        c.drawString(tb_x + 120, 94, f"Phiên bản: {spec.get('revision', 'rev1')}")
 
         c.setFillColor(colors.HexColor("#1E293B"))
         c.rect(tb_x + 125, 34, 96, 36, fill=1, stroke=0)
@@ -518,9 +537,9 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
             st_lbl = st_lbl[:33].rstrip() + "…"
         el_tag = _fmt_elev(st["elevation_mm"])
         hdr_plan = st_lbl if el_tag in st_lbl else f"{st_lbl} ({el_tag})"
-        c.setFont(f_bld, 8.0)
+        c.setFont(f_bld, 7.6)
         c.setFillColor(colors.HexColor("#0F172A"))
-        c.drawCentredString(ox_pt + (W * sc) / 2.0, oy_pt - 34, hdr_plan)
+        c.drawCentredString(ox_pt + (W * sc) / 2.0, oy_pt - 42, hdr_plan)
 
         # Grids
         grids = spec.get("grids") or {}
@@ -626,7 +645,7 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
                 c.setFont(f_bld, 4.8)
                 c.drawCentredString(ox_pt + sx0 + sw * 0.5, oy_pt + sy0 - 6.0, "THANG LÊN ↑" if is_dep else "Ô THANG ↓")
 
-        # Fixtures & Furniture (skip ceiling pendant lights on floorplan)
+        # Fixtures & Furniture (LOD 350 Parametric CAD Symbols — skip ceiling pendant lights on floorplan)
         for fx in (spec.get("fixtures") or []):
             if fx["storey_id"] != sid:
                 continue
@@ -638,17 +657,11 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
             fw = (bb[1] if rot == 90 else bb[0]) * sc
             fd = (bb[0] if rot == 90 else bb[1]) * sc
             px, py = fx["pos_mm"][0] * sc, fx["pos_mm"][1] * sc
-            c.setFillColor(colors.white if citem.get("category") == "sanitary" else (colors.HexColor("#E0F2FE") if citem.get("category") == "elevator" else colors.HexColor("#FDE68A")))
-            c.setStrokeColor(colors.HexColor("#0284C7" if citem.get("category") in ("sanitary", "elevator") else "#92400E"))
-            c.setLineWidth(0.8 if citem.get("category") == "elevator" else 0.55)
-            c.roundRect(ox_pt + px - fw / 2.0, oy_pt + py - fd / 2.0, fw, fd, 1.5, fill=1, stroke=1)
-            if citem.get("category") == "elevator":
-                # Standard architectural elevator shaft cross symbol `[☒]` + label
-                c.line(ox_pt + px - fw / 2.0, oy_pt + py - fd / 2.0, ox_pt + px + fw / 2.0, oy_pt + py + fd / 2.0)
-                c.line(ox_pt + px - fw / 2.0, oy_pt + py + fd / 2.0, ox_pt + px + fw / 2.0, oy_pt + py - fd / 2.0)
-                c.setFillColor(colors.HexColor("#0369A1"))
-                c.setFont(f_bld, 4.6)
-                c.drawCentredString(ox_pt + px, oy_pt + py + fd / 2.0 + 2.8, "THANG MÁY KÍNH 450KG")
+            draw_fixture_symbol_pdf(
+                c, fx["sku"], citem,
+                ox_pt + px, oy_pt + py, fw, fd,
+                rot_deg=float(fx.get("rot_deg", 0)), f_reg=f_reg, f_bld=f_bld,
+            )
 
         # MEP Wet Shaft
         for sh in (spec.get("mep_shafts") or []):
@@ -688,7 +701,8 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
             cw, cd = col["size_mm"][0] * sc, col["size_mm"][1] * sc
             c.rect(ox_pt + cx - cw / 2.0, oy_pt + cy - cd / 2.0, cw, cd, fill=1, stroke=1)
 
-        # Openings
+        # Openings (LOD 350 Door swings + tag bubbles + windows)
+        d_seq, w_seq = 0, 0
         for op in (spec.get("openings") or []):
             if op["storey_id"] != sid:
                 continue
@@ -703,14 +717,34 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
             ux, uy = math.cos(yaw), math.sin(yaw)
             px1, py1 = ox_pt + x1 + ux * (op["offset_mm"] * sc), oy_pt + y1 + uy * (op["offset_mm"] * sc)
             px2, py2 = px1 + ux * ow, py1 + uy * ow
-            c.setStrokeColor(colors.white)
-            c.setLineWidth(3.6)
-            c.line(px1, py1, px2, py2)
-            c.setStrokeColor(colors.HexColor("#0284C7" if op["kind"] == "window" else "#0F766E"))
-            c.setLineWidth(1.2)
-            c.line(px1, py1, px2, py2)
+            if op["kind"] == "door":
+                d_seq += 1
+                leaf = float(op.get("swing_leaf_width_mm") if "swing_leaf_width_mm" in op else sku_d.get("swing_leaf_width_mm", 0)) * sc
+                draw_door_swing_pdf(
+                    c, px1, py1, px2, py2, ux, uy, ow, leaf,
+                    op.get("swing_dir", "in_pos"),
+                    code_tag=f"D{d_seq}" if ow >= 20.0 else "", f_bld=f_bld,
+                )
+            else:
+                w_seq += 1
+                c.setStrokeColor(colors.white)
+                c.setLineWidth(3.6)
+                c.line(px1, py1, px2, py2)
+                c.setStrokeColor(colors.HexColor("#0284C7"))
+                c.setLineWidth(1.2)
+                c.line(px1, py1, px2, py2)
+                if ow >= 24.0:
+                    mx_w, my_w = 0.5 * (px1 + px2), 0.5 * (py1 + py2)
+                    c.setFillColor(colors.white)
+                    c.setStrokeColor(colors.HexColor("#0284C7"))
+                    c.setLineWidth(0.45)
+                    c.circle(mx_w, my_w, 4.1, stroke=1, fill=1)
+                    c.setFillColor(colors.HexColor("#0284C7"))
+                    c.setFont(f_bld, 3.8)
+                    c.drawCentredString(mx_w, my_w - 1.3, f"W{w_seq}")
 
-        # Room Labels on top so walls don't cover text (auto-wrap long names)
+        # Room Labels on top + TCVN Level Markers (wrapped strictly within room width)
+        drawn_main_lvl = False
         for sp in (spec.get("spaces") or []):
             if sp["storey_id"] != sid:
                 continue
@@ -719,45 +753,43 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
             nm = sp.get("name", sp["id"])
             cx_lbl = ox_pt + rx + rw / 2.0
             cy_lbl = oy_pt + ry + rd / 2.0
+            f_sz = 5.0 if rw < 55 else (5.7 if rw < 78 else 6.4)
+            wrapped = wrap_text_lines_pdf(nm, f_bld, f_sz, max(24.0, rw - 6.0), max_lines=3)
             c.setFillColor(colors.HexColor("#0F172A"))
-            c.setFont(f_bld, 5.9 if rw < 72 else 6.6)
-            if len(nm) > 14 and rw < 85 and " " in nm:
-                words = nm.split()
-                mid = len(words) // 2
-                c.drawCentredString(cx_lbl, cy_lbl + 6.5, " ".join(words[:mid]))
-                c.drawCentredString(cx_lbl, cy_lbl - 0.5, " ".join(words[mid:]))
-                y_area = cy_lbl - 8.0
-            else:
-                c.drawCentredString(cx_lbl, cy_lbl + 3.0, nm)
-                y_area = cy_lbl - 5.0
-            c.setFont(f_reg, 5.8)
+            c.setFont(f_bld, f_sz)
+            line_h = f_sz + 1.4
+            top_y = cy_lbl + (len(wrapped) * line_h) * 0.5 - 1.0
+            for idx_ln, ln_txt in enumerate(wrapped):
+                c.drawCentredString(cx_lbl, top_y - idx_ln * line_h, ln_txt)
+            y_area = top_y - len(wrapped) * line_h
+            c.setFont(f_reg, max(4.8, f_sz - 0.5))
             c.setFillColor(colors.HexColor("#334155"))
             c.drawCentredString(cx_lbl, y_area, f"{area_m2:.1f} m²")
+
+            # Level markers: main slab datum on primary front/living space & sunken -0.050 on WC
+            if not st.get("is_roof"):
+                if sp.get("kind") == "wc" and rw >= 26.0 and rd >= 24.0:
+                    wc_lvl_str = _fmt_elev(int(st["elevation_mm"]) - 50)
+                    draw_level_marker_pdf(c, ox_pt + rx + 9.0, oy_pt + ry + 9.0, wc_lvl_str, f_bld, size_pt=3.2)
+                elif not drawn_main_lvl and sp.get("kind") in ("dining_shop", "living", "bedroom") and rw >= 45.0:
+                    drawn_main_lvl = True
+                    draw_level_marker_pdf(c, ox_pt + rx + 12.0, oy_pt + ry + 11.0, _fmt_elev(int(st["elevation_mm"])), f_bld, size_pt=3.8)
 
         if st.get("is_roof"):
             # Show skylight glass & rooftop tank annotations on Roof Plan
             c.setFillColor(colors.HexColor("#BAE6FD"))
             c.setStrokeColor(colors.HexColor("#0284C7"))
-            c.rect(ox_pt + 2250 * sc, oy_pt + 7300 * sc, 1200 * sc, 2200 * sc, fill=1, stroke=1)
+            c.rect(ox_pt + min(W * 0.45, 2250) * sc, oy_pt + min(D * 0.42, 7300) * sc, 1200 * sc, 2200 * sc, fill=1, stroke=1)
             c.setFillColor(colors.HexColor("#0F172A"))
-            c.setFont(f_bld, 6.2)
-            c.drawCentredString(ox_pt + 2850 * sc, oy_pt + 8400 * sc, "Mái kính Giếng trời")
-            c.drawCentredString(ox_pt + 1600 * sc, oy_pt + 11400 * sc, "Bồn nước 2000L + NLMT")
+            c.setFont(f_bld, 6.0)
+            c.drawCentredString(ox_pt + W * 0.5 * sc, oy_pt + D * 0.48 * sc, "Mái kính / Kỹ thuật mái")
+            c.drawCentredString(ox_pt + W * 0.45 * sc, oy_pt + D * 0.65 * sc, "Bồn nước Inox + NLMT")
 
-        # Width & Depth Dimensions
-        c.setStrokeColor(colors.HexColor("#475569"))
-        c.setLineWidth(0.55)
-        c.line(ox_pt, oy_pt - 14, ox_pt + W * sc, oy_pt - 14)
-        c.setFont(f_reg, 6.8)
-        c.drawCentredString(ox_pt + (W * sc) / 2.0, oy_pt - 22, f"{int(W)} mm (Mặt phố)")
-
-        dx_r = ox_pt + W * sc + 14
-        c.line(dx_r, oy_pt, dx_r, oy_pt + D * sc)
-        c.saveState()
-        c.translate(dx_r + 9, oy_pt + (D * sc) / 2.0)
-        c.rotate(90)
-        c.drawCentredString(0, 0, f"Dài đất {int(D)} mm (Xây {int(build_d)} + Sân sau {int(rear_sb)})")
-        c.restoreState()
+        # 3-Tier TCVN Dimensions (X grid spans + overall; Y grid intervals + built/setback + overall)
+        draw_3tier_dimensions_pdf(
+            c, ox_pt, oy_pt, W, D, build_d, rear_sb, sc,
+            grids.get("x_axes") or [], grids.get("y_axes") or [], f_reg,
+        )
 
     storeys = spec.get("storeys") or []
     estate = spec.get("estate_site") if isinstance(spec.get("estate_site"), dict) and spec["estate_site"].get("enabled") else None
@@ -978,14 +1010,12 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
 
     # ==================== SHEET KT-01: TẦNG 1 & TẦNG 2 + BẢNG CHỈ TIÊU ====================
     _draw_title_block("KT-01", "MẶT BẰNG KIẾN TRÚC\nTẦNG 1 (±0.000) & TẦNG 2", "1:100")
-    sc_plan = min(0.035, 225.0 / max(4000.0, W), 615.0 / max(10000.0, D))
-    plan2_x = max(355.0, 95.0 + W * sc_plan + 48.0)
+    sc_plan = min(0.034, 215.0 / max(4000.0, W), 605.0 / max(10000.0, D))
+    plan2_x = max(362.0, 82.0 + W * sc_plan + 56.0)
     if len(storeys) >= 1:
-        _draw_plan_on_pdf(storeys[0], 82, 115, sc_plan)
-    if len(storeys) >= 2 and not storeys[1].get("is_roof"):
-        _draw_plan_on_pdf(storeys[1], plan2_x, 115, sc_plan)
-    elif len(storeys) >= 2:
-        _draw_plan_on_pdf(storeys[1], plan2_x, 115, sc_plan)
+        _draw_plan_on_pdf(storeys[0], 82, 120, sc_plan)
+    if len(storeys) >= 2:
+        _draw_plan_on_pdf(storeys[1], plan2_x, 120, sc_plan)
 
     # Summary KPI table on Sheet KT-01
     kx, ky = 625, 680
@@ -1027,12 +1057,19 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
 
     # ==================== SHEET KT-02: CÁC TẦNG TRÊN & TẦNG MÁI ====================
     rem_storeys = storeys[2:] if len(storeys) > 2 else storeys[-1:]
-    _draw_title_block("KT-02", "MẶT BẰNG KIẾN TRÚC\nCÁC TẦNG TRÊN & TẦNG MÁI", "1:100")
+    if len(storeys) > 6 and len(rem_storeys) > 4:
+        # High-rise towers: show representative typical floor, mid-zone floor, top occupied floor & roof plan
+        rep_idx = []
+        for idx_pick in (0, len(rem_storeys) // 2, len(rem_storeys) - 2, len(rem_storeys) - 1):
+            if 0 <= idx_pick < len(rem_storeys) and idx_pick not in rep_idx:
+                rep_idx.append(idx_pick)
+        rem_storeys = [rem_storeys[i] for i in rep_idx[:4]]
+    _draw_title_block("KT-02", "MẶT BẰNG KIẾN TRÚC\nCÁC TẦNG ĐIỂN HÌNH & TẦNG MÁI", "1:100")
     n_rem = max(1, min(4, len(rem_storeys)))
-    slot_w = 840.0 / n_rem
-    sc_plan_rem = min(sc_plan, (slot_w - 55.0) / max(3600.0, W))
+    slot_w = 835.0 / n_rem
+    sc_plan_rem = min(sc_plan, (slot_w - 64.0) / max(3600.0, W))
     for i_s, st_rem in enumerate(rem_storeys[:4]):
-        _draw_plan_on_pdf(st_rem, 80.0 + i_s * slot_w, 115, sc_plan_rem)
+        _draw_plan_on_pdf(st_rem, 80.0 + i_s * slot_w, 120, sc_plan_rem)
     c.showPage()
 
     # ==================== SHEET KT-03: MẶT ĐỨNG CHÍNH & MẶT CẮT DỌC A-A (100% Spec-Driven) ====================
@@ -1092,6 +1129,14 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         for bi in range(1, n_bays):
             bx_m = ex + (ox0 + ow * bi / n_bays) * sc_el
             c.line(bx_m, ey + oz0 * sc_el, bx_m, ey + (oz0 + oh) * sc_el)
+        # Subtle diagonal architectural glass reflection strokes
+        c.saveState()
+        c.setStrokeColor(colors.white)
+        c.setLineWidth(0.55)
+        gx_a, gz_a = ex + (ox0 + ow * 0.20) * sc_el, ey + (oz0 + oh * 0.35) * sc_el
+        c.line(gx_a, gz_a, gx_a + min(14.0, ow * sc_el * 0.16), gz_a + min(18.0, oh * sc_el * 0.28))
+        c.line(gx_a + 4.0, gz_a, gx_a + 4.0 + min(10.0, ow * sc_el * 0.12), gz_a + min(13.0, oh * sc_el * 0.20))
+        c.restoreState()
         if op.get("arch_top"):
             c.arc(ex + ox0 * sc_el, ey + (oz0 + oh - ow * 0.25) * sc_el, ex + (ox0 + ow) * sc_el, ey + (oz0 + oh + ow * 0.25) * sc_el, 0, 180)
 
@@ -1135,25 +1180,35 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
             c.setFillColor(wood_col)
             c.rect(fx0, fz0, fw_p, max(5, fh_p), fill=1, stroke=1)
 
-    # Railings
+    # Railings (only horizontal front-elevation railings strictly clamped inside [0, W]; skip Y-axis interior stair guardrails!)
     for rl in spec.get("railings") or []:
         st_r = st_map_el.get(rl["storey_id"])
         if not st_r:
             continue
-        rx0 = min(rl["start_mm"][0], rl["end_mm"][0])
-        rw_r = float(rl.get("length_mm") or abs(rl["end_mm"][0] - rl["start_mm"][0]))
+        dx_r = abs(float(rl["end_mm"][0]) - float(rl["start_mm"][0]))
+        dy_r = abs(float(rl["end_mm"][1]) - float(rl["start_mm"][1]))
+        # Skip interior stairwell void railings perpendicular to facade or behind front setback zone
+        if dx_r < 250 or dy_r > dx_r * 0.5:
+            continue
+        if max(float(rl["start_mm"][1]), float(rl["end_mm"][1])) > front_sb_mm + 2600:
+            continue
+        x_lo = max(0.0, min(W, min(float(rl["start_mm"][0]), float(rl["end_mm"][0]))))
+        x_hi = max(0.0, min(W, max(float(rl["start_mm"][0]), float(rl["end_mm"][0]))))
+        rw_r = x_hi - x_lo
+        if rw_r < 250:
+            continue
         rz0 = float(st_r["elevation_mm"])
         rh_r = float(rl.get("height_mm") or 1100)
         if rl.get("style") == "iron_baluster":
             c.setStrokeColor(colors.HexColor("#1E293B"))
-            c.rect(ex + rx0 * sc_el, ey + rz0 * sc_el, rw_r * sc_el, rh_r * sc_el, fill=0, stroke=1)
+            c.rect(ex + x_lo * sc_el, ey + rz0 * sc_el, rw_r * sc_el, rh_r * sc_el, fill=0, stroke=1)
             for bi in range(1, 14):
-                bx_r = ex + (rx0 + rw_r * bi / 14.0) * sc_el
+                bx_r = ex + (x_lo + rw_r * bi / 14.0) * sc_el
                 c.line(bx_r, ey + rz0 * sc_el, bx_r, ey + (rz0 + rh_r) * sc_el)
         else:
             c.setFillColor(colors.HexColor("#E0F2FE"))
             c.setStrokeColor(colors.HexColor("#0284C7"))
-            c.rect(ex + rx0 * sc_el, ey + rz0 * sc_el, rw_r * sc_el, rh_r * sc_el, fill=1, stroke=1)
+            c.rect(ex + x_lo * sc_el, ey + rz0 * sc_el, rw_r * sc_el, rh_r * sc_el, fill=1, stroke=1)
 
     # Hanging pendant fixtures
     c.setFillColor(colors.HexColor("#D97706"))
@@ -1178,7 +1233,7 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
     c.setFont(f_bld, 10)
     c.drawCentredString(ex + (W * sc_el) / 2.0, ey - 28, "MẶT ĐỨNG CHÍNH TRỤC 1")
 
-    # 2. Dynamic Longitudinal Section A-A at right
+    # 2. Dynamic Longitudinal Section A-A at right (serrated stair risers, dropped RC beams, hatch & collision-free labels)
     sc_sec = min(0.0255, 480.0 / max(10000.0, D), 580.0 / max(8000.0, total_h_mm + 2000.0))
     sx_0, sy_0 = 345.0, 110.0
     c.setStrokeColor(colors.HexColor("#0F172A"))
@@ -1186,18 +1241,43 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
     c.line(sx_0 - 15, sy_0, sx_0 + D * sc_sec + 18, sy_0)
 
     z_by_sid = {s["id"]: s["elevation_mm"] for s in storeys}
-    c.setFont(f_reg, 6.2)
+    h_by_sid = {s["id"]: s["height_mm"] for s in storeys}
+    c.setFont(f_reg, 5.8)
     c.setFillColor(colors.HexColor("#475569"))
+    seen_sec_buckets = set()
     for sp_it in spec.get("spaces") or []:
         if sp_it.get("kind") in ("void", "wc", "stair_hall", "courtyard", "balcony"):
             continue
         r_sid = sp_it["storey_id"]
         if r_sid in z_by_sid:
             ry_c = sp_it["rect_mm"][1] + sp_it["rect_mm"][3] * 0.5
-            c.drawCentredString(sx_0 + ry_c * sc_sec, sy_0 + (z_by_sid[r_sid] + 1450) * sc_sec, str(sp_it.get("name") or sp_it["id"])[:26])
+            # Avoid overlapping labels in the same horizontal band on one storey (e.g. split terrace/suite)
+            bkt = (r_sid, int(round(ry_c / 3200.0)))
+            if bkt in seen_sec_buckets:
+                continue
+            seen_sec_buckets.add(bkt)
+            z_mid_sec = z_by_sid[r_sid] + float(h_by_sid.get(r_sid, 3400)) * 0.44
+            lbl_sec = wrap_text_lines_pdf(str(sp_it.get("name") or sp_it["id"]), f_reg, 5.8, max(55.0, sp_it["rect_mm"][3] * sc_sec - 8.0), max_lines=2)
+            for idx_sl, txt_sl in enumerate(lbl_sec):
+                c.drawCentredString(sx_0 + ry_c * sc_sec, sy_0 + z_mid_sec * sc_sec - idx_sl * 7.2, txt_sl)
 
     slabs_by_sid = {sl["storey_id"]: sl for sl in (spec.get("slabs") or [])}
     stairs_by_sid = {st_i["storey_id"]: st_i for st_i in (spec.get("stairs") or [])}
+    y_axes_sec = [float(g["coord_mm"]) for g in ((spec.get("grids") or {}).get("y_axes") or [])]
+
+    def _draw_cut_hatch_rect(rx, ry, rw, rh):
+        c.rect(rx, ry, rw, rh, fill=1, stroke=1)
+        if rw >= 6.0 and rh >= 2.8:
+            c.saveState()
+            c.setStrokeColor(colors.HexColor("#94A3B8"))
+            c.setLineWidth(0.35)
+            step = max(4.0, rh * 1.4)
+            xh = rx + 2.0
+            while xh < rx + rw - 2.0:
+                c.line(xh, ry, min(rx + rw, xh + rh), ry + rh)
+                xh += step
+            c.restoreState()
+
     for s_idx, st in enumerate(storeys):
         z0 = st["elevation_mm"]
         zp = sy_0 + z0 * sc_sec
@@ -1208,29 +1288,67 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         voids_s = (sl_obj.get("void_rects_mm") or []) if sl_obj else []
         c.setFillColor(colors.HexColor("#1E293B"))
         if not voids_s or s_idx == 0:
-            c.rect(sx_0 + sl_y0 * sc_sec, zp - 3.5, sl_d * sc_sec, 3.5, fill=1, stroke=1)
+            _draw_cut_hatch_rect(sx_0 + sl_y0 * sc_sec, zp - 3.8, sl_d * sc_sec, 3.8)
         else:
             vy0 = float(voids_s[0][1])
             vy1 = vy0 + float(voids_s[0][3])
             if vy0 > sl_y0:
-                c.rect(sx_0 + sl_y0 * sc_sec, zp - 3.5, (vy0 - sl_y0) * sc_sec, 3.5, fill=1, stroke=1)
+                _draw_cut_hatch_rect(sx_0 + sl_y0 * sc_sec, zp - 3.8, (vy0 - sl_y0) * sc_sec, 3.8)
             if sl_y0 + sl_d > vy1:
-                c.rect(sx_0 + vy1 * sc_sec, zp - 3.5, (sl_y0 + sl_d - vy1) * sc_sec, 3.5, fill=1, stroke=1)
+                _draw_cut_hatch_rect(sx_0 + vy1 * sc_sec, zp - 3.8, (sl_y0 + sl_d - vy1) * sc_sec, 3.8)
+        # Dropped RC beams along Y-grid axes
+        if s_idx > 0:
+            c.setFillColor(colors.HexColor("#334155"))
+            bm_h_pt = max(4.0, 350.0 * sc_sec)
+            bm_w_pt = max(2.8, 200.0 * sc_sec)
+            for yg_m in y_axes_sec:
+                if sl_y0 <= yg_m <= sl_y0 + sl_d:
+                    c.rect(sx_0 + yg_m * sc_sec - bm_w_pt * 0.5, zp - 3.8 - bm_h_pt, bm_w_pt, bm_h_pt, fill=1, stroke=1)
         if not st.get("is_roof"):
             c.setFillColor(colors.HexColor("#64748B"))
-            c.rect(sx_0 + front_sb_mm * sc_sec, zp, 200 * sc_sec, hp, fill=1, stroke=1)
-            c.rect(sx_0 + (D - rear_sb - 200) * sc_sec, zp, 200 * sc_sec, hp, fill=1, stroke=1)
+            c.rect(sx_0 + front_sb_mm * sc_sec, zp, max(2.5, 200 * sc_sec), hp, fill=1, stroke=1)
+            c.rect(sx_0 + (D - rear_sb - 200) * sc_sec, zp, max(2.5, 200 * sc_sec), hp, fill=1, stroke=1)
             st_fl = stairs_by_sid.get(st["id"])
             if st_fl:
                 sty0 = float(st_fl["rect_mm"][1])
                 styd = float(st_fl["rect_mm"][3])
-                c.setStrokeColor(colors.HexColor("#334155"))
-                c.setLineWidth(1.0)
-                c.line(sx_0 + sty0 * sc_sec, zp, sx_0 + (sty0 + styd * 0.5) * sc_sec, zp + hp * 0.5)
-                c.line(sx_0 + (sty0 + styd * 0.5) * sc_sec, zp + hp * 0.5, sx_0 + (sty0 + styd) * sc_sec, zp + hp)
+                sx_a = sx_0 + sty0 * sc_sec
+                sx_b = sx_0 + (sty0 + styd * 0.72) * sc_sec
+                sx_land_end = sx_0 + (sty0 + styd) * sc_sec
+                zp_mid = zp + hp * 0.50
+                zp_top = zp + hp
+                # Draw serrated zig-zag stepped stair profile (Flight 1 up -> Mid-Landing -> Flight 2 up)
+                n_s_steps = 8
+                c.setStrokeColor(colors.HexColor("#1E293B"))
+                c.setLineWidth(0.85)
+                p_st1 = c.beginPath()
+                p_st1.moveTo(sx_a, zp)
+                dx_1 = (sx_b - sx_a) / n_s_steps
+                dz_1 = (zp_mid - zp) / n_s_steps
+                for si in range(n_s_steps):
+                    p_st1.lineTo(sx_a + si * dx_1, zp + (si + 1) * dz_1)
+                    p_st1.lineTo(sx_a + (si + 1) * dx_1, zp + (si + 1) * dz_1)
+                # Mid-landing horizontal soffit + Flight 2 serrated return
+                p_st1.lineTo(sx_land_end, zp_mid)
+                dx_2 = (sx_land_end - sx_a) * 0.72 / n_s_steps
+                dz_2 = (zp_top - zp_mid) / n_s_steps
+                cur_x2 = sx_b
+                for si in range(n_s_steps):
+                    p_st1.lineTo(cur_x2, zp_mid + (si + 1) * dz_2)
+                    cur_x2 -= dx_2
+                    p_st1.lineTo(cur_x2, zp_mid + (si + 1) * dz_2)
+                c.drawPath(p_st1, fill=0, stroke=1)
+                # Sloped RC waist soffit & 950mm handrail line
+                c.setStrokeColor(colors.HexColor("#475569"))
+                c.setLineWidth(0.6)
+                c.line(sx_a + 1.5, zp - 2.2, sx_b + 1.5, zp_mid - 2.2)
+                hr_h = max(7.0, 950.0 * sc_sec)
+                c.setStrokeColor(colors.HexColor("#0284C7"))
+                c.line(sx_a, zp + hr_h, sx_b, zp_mid + hr_h)
+                c.line(sx_b, zp_mid + hr_h, sx_a, zp_top + hr_h)
         c.setFillColor(colors.HexColor("#0F172A"))
-        c.setFont(f_bld, 6.6)
-        c.drawString(sx_0 + D * sc_sec + 6, zp + 2, f"{_fmt_elev(z0)} ({st['id']})")
+        c.setFont(f_bld, 6.2)
+        c.drawString(sx_0 + D * sc_sec + 6, zp + 1.5, f"{_fmt_elev(z0)} ({st['id']})")
 
     sky_fe = next((f for f in (spec.get("facade_elements") or []) if f.get("kind") == "skylight"), None)
     if sky_fe:
@@ -1343,11 +1461,11 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
     ist_meta = spec.get("interior_studio") if isinstance(spec.get("interior_studio"), dict) and spec["interior_studio"].get("enabled") else None
     if ist_meta:
         _draw_title_block("NT-01", f"KIẾN TRÚC NỘI THẤT STUDIO ({ist_meta.get('style_id', '').upper()})\nTRẦN ĐÈN HẮT KHE & THỐNG KÊ TỦ ĐO ĐÓNG CNC", "1:100 / Nội thất")
-        sc_nt = min(0.033, 225.0 / max(4000.0, W), 600.0 / max(10000.0, D))
+        sc_nt = min(0.032, 210.0 / max(4000.0, W), 595.0 / max(10000.0, D))
         occ_st = [s for s in storeys if not s.get("is_roof")][:2]
         for idx_nt, st_nt in enumerate(occ_st):
-            ox_n = 75.0 + idx_nt * max(265.0, W * sc_nt + 42.0)
-            oy_n = 115.0
+            ox_n = 76.0 + idx_nt * max(272.0, W * sc_nt + 54.0)
+            oy_n = 120.0
             _draw_plan_on_pdf(st_nt, ox_n, oy_n, sc_nt)
             sid_n = st_nt["id"]
             # Overlay Interior Studio ceiling coves (dashed warm gold), feature walls (bold walnut/terracotta) & area rugs

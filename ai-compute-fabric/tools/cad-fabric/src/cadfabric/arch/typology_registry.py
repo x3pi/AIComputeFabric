@@ -75,6 +75,7 @@ def resolve_typology(building_type: str = "", request_text: str = "", company_di
     # Keyword inference from Vietnamese / English user text when building_type is generic/missing
     txt = str(request_text or "").lower()
     keyword_rules = [
+        ("high_rise_tower", r"(cao tầng|cao tang|cao ốc|cao oc|tòa nhà|toa nha|high[- ]?rise|skyscraper|tower|\b(?:8|9|1\d|2\d|30)\s*tầng\b)"),
         ("fnb_shophouse", r"\b(nhà hàng|nha hang|quán ăn|quan an|bánh cuốn|banh cuon|phở|pho|bún|cafe|cà phê|ca phe|trà sữa|tra sua|f&b|bếp kinh doanh|restaurant|bakery|bar|pub)\b"),
         ("clinic", r"\b(phòng khám|phong kham|nha khoa|y tế|y te|bệnh viện|benh vien|clinic|dental|thẩm mỹ viện|tham my vien|spa điều trị)\b"),
         ("kindergarten", r"\b(mầm non|mam non|nhà trẻ|nha tre|trường học|truong hoc|lớp học|lop hoc|kindergarten|school|trung tâm ngoại ngữ|trung tam giao duc)\b"),

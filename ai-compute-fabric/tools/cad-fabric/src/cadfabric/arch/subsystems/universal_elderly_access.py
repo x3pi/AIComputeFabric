@@ -162,3 +162,4 @@ def synthesize(spec: dict, params: dict) -> dict:
             "ground_floor_has_bedroom": any(sp.get("storey_id") == "F1" and sp.get("kind") == "bedroom" for sp in (spec.get("spaces") or [])),
         },
     }
+

@@ -1,0 +1,435 @@
+"""Architect-Grade 2D Parametric CAD Symbols (`LOD 350` / `TCVN` / `ISO 128`) for ReportLab PDF & Smart SVG.
+
+Replaces solid yellow/white bounding-box placeholders with true architectural plan blocks:
+  - Dining tables (4-seat, 8-seat, 10-seat VIP Lazy-Susan round banquet table with 10 radial chairs)
+  - Bedrooms (double bed headboard, 2 pillows, folded duvet, twin nightstands)
+  - Living lounge (L-sofa + backrest/armrests + coffee table) & Tea lounge (low table + 6 cushions)
+  - Commercial kitchen & steamer counters (double sink bowls + dual induction/steamer burners)
+  - Sanitary fixtures (WC cistern + oval bowl; vanity counter + oval basin + mixer tap; glass shower)
+  - Elevators (`LIFT-HOME-GLASS`, `LIFT-DUMBWAITER`, `LIFT-PASSENGER`, `LIFT-SERVICE-FIRE`) with shaft X & cab
+  - Door swing 90° quarter-arcs + tag bubbles (`D1..Dn`), elevation markers (`±0.000`, `-0.050`),
+    3-tier TCVN dimension chains with 45° architectural ticks, and collision-free text wrapping.
+"""
+from __future__ import annotations
+
+import html
+import math
+from reportlab.lib import colors
+from reportlab.pdfbase import pdfmetrics
+
+
+def wrap_text_lines_pdf(text: str, font_name: str, font_size: float, max_width_pt: float, max_lines: int = 3) -> list[str]:
+    """Word-wrap `text` strictly within `max_width_pt` using exact TTF glyph metrics."""
+    s = " ".join(str(text or "").split())
+    if not s:
+        return [""]
+    words = s.split(" ")
+    lines: list[str] = []
+    cur = words[0]
+    for w in words[1:]:
+        cand = cur + " " + w
+        if pdfmetrics.stringWidth(cand, font_name, font_size) <= max_width_pt:
+            cur = cand
+        else:
+            lines.append(cur)
+            cur = w
+    lines.append(cur)
+    if len(lines) > max_lines:
+        kept = lines[:max_lines]
+        last = kept[-1]
+        while len(last) > 3 and pdfmetrics.stringWidth(last + "…", font_name, font_size) > max_width_pt:
+            last = last[:-1].rstrip()
+        kept[-1] = last + "…"
+        return kept
+    return lines
+
+
+def draw_level_marker_pdf(c, cx: float, cy: float, elev_str: str, f_bld: str, size_pt: float = 4.2):
+    """Draw a standard TCVN architectural floor-level quadrant circle symbol + elevation text."""
+    c.saveState()
+    c.setStrokeColor(colors.HexColor("#0F172A"))
+    c.setFillColor(colors.white)
+    c.setLineWidth(0.55)
+    c.circle(cx, cy, size_pt, stroke=1, fill=1)
+    # Fill 2 opposing quadrants
+    c.setFillColor(colors.HexColor("#0F172A"))
+    p1 = c.beginPath()
+    p1.moveTo(cx, cy)
+    p1.lineTo(cx + size_pt, cy)
+    p1.arcTo(cx - size_pt, cy - size_pt, cx + size_pt, cy + size_pt, 0, 90)
+    p1.close()
+    c.drawPath(p1, fill=1, stroke=0)
+    p2 = c.beginPath()
+    p2.moveTo(cx, cy)
+    p2.lineTo(cx - size_pt, cy)
+    p2.arcTo(cx - size_pt, cy - size_pt, cx + size_pt, cy + size_pt, 180, 90)
+    p2.close()
+    c.drawPath(p2, fill=1, stroke=0)
+    c.setFont(f_bld, 4.7)
+    c.drawString(cx + size_pt + 2.0, cy - 1.8, elev_str)
+    c.restoreState()
+
+
+def draw_door_swing_pdf(
+    c,
+    ox1: float,
+    oy1: float,
+    ox2: float,
+    oy2: float,
+    ux: float,
+    uy: float,
+    ow_pt: float,
+    leaf_pt: float,
+    swing_dir: str,
+    code_tag: str = "",
+    f_bld: str = "Helvetica-Bold",
+):
+    """Draw crisp 2D architectural door cut: white wall break, leaf line, 90° dashed arc, and optional code bubble."""
+    c.saveState()
+    c.setStrokeColor(colors.white)
+    c.setLineWidth(3.8)
+    c.line(ox1, oy1, ox2, oy2)
+
+    if leaf_pt > 2.2:
+        nx, ny = (-uy, ux) if str(swing_dir or "in_pos") == "in_pos" else (uy, -ux)
+        lx, ly = ox1 + nx * leaf_pt, oy1 + ny * leaf_pt
+        tx, ty = ox1 + ux * leaf_pt, oy1 + uy * leaf_pt
+        c.setStrokeColor(colors.HexColor("#0F766E"))
+        c.setLineWidth(0.95)
+        c.line(ox1, oy1, lx, ly)
+        # Quarter-circle dashed arc from open leaf `(lx, ly)` to closed leaf `(tx, ty)`
+        c.setLineWidth(0.50)
+        c.setDash(1.6, 1.4)
+        ang_closed = math.degrees(math.atan2(ty - oy1, tx - ox1))
+        ang_open = math.degrees(math.atan2(ly - oy1, lx - ox1))
+        delta = (ang_open - ang_closed) % 360.0
+        if delta > 180.0:
+            extent = delta - 360.0
+        else:
+            extent = delta
+        c.arc(ox1 - leaf_pt, oy1 - leaf_pt, ox1 + leaf_pt, oy1 + leaf_pt, ang_closed, extent)
+        c.setDash()
+    else:
+        c.setStrokeColor(colors.HexColor("#0F766E"))
+        c.setLineWidth(1.25)
+        c.line(ox1, oy1, ox2, oy2)
+
+    if code_tag:
+        mx, my = 0.5 * (ox1 + ox2), 0.5 * (oy1 + oy2)
+        c.setFillColor(colors.white)
+        c.setStrokeColor(colors.HexColor("#0F766E"))
+        c.setLineWidth(0.45)
+        c.circle(mx, my, 4.1, stroke=1, fill=1)
+        c.setFillColor(colors.HexColor("#0F766E"))
+        c.setFont(f_bld, 3.8)
+        c.drawCentredString(mx, my - 1.3, code_tag)
+    c.restoreState()
+
+
+def draw_fixture_symbol_pdf(
+    c,
+    sku: str,
+    citem: dict,
+    cx: float,
+    cy: float,
+    fw_pt: float,
+    fd_pt: float,
+    rot_deg: float = 0.0,
+    f_reg: str = "Helvetica",
+    f_bld: str = "Helvetica-Bold",
+):
+    """Draw realistic architectural CAD plan block centered at `(cx, cy)` with local rotation."""
+    sk = str(sku or "").upper()
+    cat = str(citem.get("category") or "").lower()
+
+    c.saveState()
+    c.translate(cx, cy)
+    # Note: ReportLab already passed `fw_pt, fd_pt` possibly swapped for rot==90, so draw axis-aligned or rotate symmetrically
+    if "VIP-ROUND" in sk:
+        r = min(fw_pt, fd_pt) * 0.48
+        # Radial 10 chairs around perimeter
+        chair_r = max(2.0, r * 0.22)
+        c.setFillColor(colors.HexColor("#FDE68A"))
+        c.setStrokeColor(colors.HexColor("#78350F"))
+        c.setLineWidth(0.45)
+        for ci in range(10):
+            ang = math.radians(ci * 36.0)
+            chx, chy = (r * 0.86) * math.cos(ang), (r * 0.86) * math.sin(ang)
+            c.circle(chx, chy, chair_r, fill=1, stroke=1)
+        # Main tabletop + inner lazy Susan ring
+        c.setFillColor(colors.HexColor("#FFFBEB"))
+        c.setLineWidth(0.65)
+        c.circle(0, 0, r * 0.72, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#FEF3C7"))
+        c.setLineWidth(0.4)
+        c.circle(0, 0, r * 0.34, fill=1, stroke=1)
+
+    elif "DINING-TABLE" in sk:
+        # Tabletop
+        n_per_side = 4 if "8SEAT" in sk else 2
+        c.setFillColor(colors.HexColor("#FEF3C7"))
+        c.setStrokeColor(colors.HexColor("#92400E"))
+        c.setLineWidth(0.55)
+        tw, td = fw_pt * 0.92, fd_pt * 0.72
+        c.roundRect(-tw * 0.5, -td * 0.5, tw, td, 1.2, fill=1, stroke=1)
+        # Chairs top & bottom along table
+        cw, cd = max(2.2, tw / (n_per_side * 1.65)), max(1.8, fd_pt * 0.16)
+        c.setFillColor(colors.HexColor("#FDE68A"))
+        c.setLineWidth(0.4)
+        for i in range(n_per_side):
+            ox = -tw * 0.5 + tw * (i + 0.5) / n_per_side - cw * 0.5
+            c.roundRect(ox, td * 0.5 + 0.5, cw, cd, 0.7, fill=1, stroke=1)
+            c.roundRect(ox, -td * 0.5 - cd - 0.5, cw, cd, 0.7, fill=1, stroke=1)
+
+    elif "TEA-LOWTABLE" in sk:
+        c.setFillColor(colors.HexColor("#FEF3C7"))
+        c.setStrokeColor(colors.HexColor("#78350F"))
+        c.setLineWidth(0.55)
+        tw, td = fw_pt * 0.74, fd_pt * 0.72
+        c.roundRect(-tw * 0.5, -td * 0.5, tw, td, 1.4, fill=1, stroke=1)
+        # Teapot circle in center + 6 zaisu cushions
+        c.circle(0, 0, min(tw, td) * 0.14, fill=0, stroke=1)
+        c.setFillColor(colors.HexColor("#D1FAE5"))
+        for ix in (-0.30, 0.0, 0.30):
+            c.roundRect(tw * ix - 2.0, td * 0.5 + 0.6, 4.0, max(1.8, fd_pt * 0.12), 0.7, fill=1, stroke=1)
+            c.roundRect(tw * ix - 2.0, -td * 0.5 - max(1.8, fd_pt * 0.12) - 0.6, 4.0, max(1.8, fd_pt * 0.12), 0.7, fill=1, stroke=1)
+
+    elif "BED-DOUBLE" in sk:
+        c.setFillColor(colors.HexColor("#FFFBEB"))
+        c.setStrokeColor(colors.HexColor("#78350F"))
+        c.setLineWidth(0.6)
+        c.roundRect(-fw_pt * 0.5, -fd_pt * 0.5, fw_pt, fd_pt, 1.5, fill=1, stroke=1)
+        # Duvet blanket lower 2/3 line
+        c.setFillColor(colors.HexColor("#FDE68A"))
+        c.rect(-fw_pt * 0.48, -fd_pt * 0.48, fw_pt * 0.96, fd_pt * 0.58, fill=1, stroke=1)
+        # Twin pillows at top headboard
+        pw_p = fw_pt * 0.36
+        pd_p = fd_pt * 0.17
+        c.setFillColor(colors.white)
+        c.roundRect(-fw_pt * 0.41, fd_pt * 0.25, pw_p, pd_p, 1.0, fill=1, stroke=1)
+        c.roundRect(fw_pt * 0.05, fd_pt * 0.25, pw_p, pd_p, 1.0, fill=1, stroke=1)
+        # Headboard bar
+        c.setFillColor(colors.HexColor("#92400E"))
+        c.rect(-fw_pt * 0.5, fd_pt * 0.44, fw_pt, fd_pt * 0.06, fill=1, stroke=0)
+
+    elif "SOFA-LIVING" in sk or "ARMCHAIR" in sk:
+        c.setFillColor(colors.HexColor("#FEF3C7"))
+        c.setStrokeColor(colors.HexColor("#78350F"))
+        c.setLineWidth(0.55)
+        c.roundRect(-fw_pt * 0.5, fd_pt * 0.10, fw_pt, fd_pt * 0.40, 1.5, fill=1, stroke=1)
+        # Sofa back + armrests
+        c.setFillColor(colors.HexColor("#F59E0B"))
+        c.rect(-fw_pt * 0.5, fd_pt * 0.40, fw_pt, fd_pt * 0.10, fill=1, stroke=1)
+        if "SOFA" in sk:
+            # Coffee table in front
+            c.setFillColor(colors.white)
+            c.roundRect(-fw_pt * 0.28, -fd_pt * 0.42, fw_pt * 0.56, fd_pt * 0.34, 1.5, fill=1, stroke=1)
+
+    elif "OFFICE-DESK" in sk:
+        c.setFillColor(colors.HexColor("#F1F5F9"))
+        c.setStrokeColor(colors.HexColor("#334155"))
+        c.setLineWidth(0.55)
+        c.rect(-fw_pt * 0.5, -fd_pt * 0.36, fw_pt, fd_pt * 0.72, fill=1, stroke=1)
+        # Center acoustic divider + 4 laptop rects + 4 chairs
+        c.line(-fw_pt * 0.5, 0, fw_pt * 0.5, 0)
+        for ci, x_frac in enumerate((-0.28, 0.28)):
+            c.setFillColor(colors.HexColor("#CBD5E1"))
+            c.circle(fw_pt * x_frac, fd_pt * 0.44, max(2.2, fd_pt * 0.11), fill=1, stroke=1)
+            c.circle(fw_pt * x_frac, -fd_pt * 0.44, max(2.2, fd_pt * 0.11), fill=1, stroke=1)
+            c.setFillColor(colors.white)
+            c.rect(fw_pt * x_frac - 2.5, 1.0, 5.0, 2.2, fill=1, stroke=1)
+            c.rect(fw_pt * x_frac - 2.5, -3.2, 5.0, 2.2, fill=1, stroke=1)
+
+    elif "KIT-" in sk:
+        c.setFillColor(colors.HexColor("#F1F5F9"))
+        c.setStrokeColor(colors.HexColor("#475569"))
+        c.setLineWidth(0.55)
+        c.rect(-fw_pt * 0.5, -fd_pt * 0.5, fw_pt, fd_pt, fill=1, stroke=1)
+        # Double sink bowls + burner rings
+        c.setFillColor(colors.white)
+        if fw_pt >= fd_pt:
+            c.rect(-fw_pt * 0.42, -fd_pt * 0.34, fw_pt * 0.20, fd_pt * 0.68, fill=1, stroke=1)
+            c.rect(-fw_pt * 0.19, -fd_pt * 0.34, fw_pt * 0.20, fd_pt * 0.68, fill=1, stroke=1)
+            for bx in (fw_pt * 0.16, fw_pt * 0.34):
+                c.circle(bx, fd_pt * 0.18, max(1.6, min(fw_pt, fd_pt) * 0.18), fill=0, stroke=1)
+                c.circle(bx, -fd_pt * 0.18, max(1.6, min(fw_pt, fd_pt) * 0.18), fill=0, stroke=1)
+        else:
+            c.rect(-fw_pt * 0.34, -fd_pt * 0.42, fw_pt * 0.68, fd_pt * 0.22, fill=1, stroke=1)
+            c.circle(0, fd_pt * 0.12, max(1.6, min(fw_pt, fd_pt) * 0.22), fill=0, stroke=1)
+            c.circle(0, fd_pt * 0.34, max(1.6, min(fw_pt, fd_pt) * 0.22), fill=0, stroke=1)
+
+    elif "TOILET" in sk:
+        c.setFillColor(colors.white)
+        c.setStrokeColor(colors.HexColor("#0284C7"))
+        c.setLineWidth(0.55)
+        # Cistern tank + oval bowl
+        c.roundRect(-fw_pt * 0.45, fd_pt * 0.18, fw_pt * 0.90, fd_pt * 0.30, 1.0, fill=1, stroke=1)
+        c.ellipse(-fw_pt * 0.38, -fd_pt * 0.48, fw_pt * 0.38, fd_pt * 0.18, fill=1, stroke=1)
+
+    elif "BASIN" in sk:
+        c.setFillColor(colors.white)
+        c.setStrokeColor(colors.HexColor("#0284C7"))
+        c.setLineWidth(0.55)
+        c.rect(-fw_pt * 0.5, -fd_pt * 0.5, fw_pt, fd_pt, fill=1, stroke=1)
+        c.ellipse(-fw_pt * 0.34, -fd_pt * 0.30, fw_pt * 0.34, fd_pt * 0.34, fill=1, stroke=1)
+        c.circle(0, 0, max(0.8, min(fw_pt, fd_pt) * 0.08), fill=1, stroke=0)
+
+    elif "SHOWER" in sk:
+        c.setFillColor(colors.HexColor("#F0F9FF"))
+        c.setStrokeColor(colors.HexColor("#0284C7"))
+        c.setLineWidth(0.55)
+        c.rect(-fw_pt * 0.5, -fd_pt * 0.5, fw_pt, fd_pt, fill=1, stroke=1)
+        c.line(-fw_pt * 0.5, -fd_pt * 0.5, fw_pt * 0.5, fd_pt * 0.5)
+        c.line(-fw_pt * 0.5, fd_pt * 0.5, fw_pt * 0.5, -fd_pt * 0.5)
+        c.circle(0, 0, 1.8, fill=1, stroke=1)
+
+    elif cat == "elevator" or "LIFT-" in sk:
+        c.setFillColor(colors.HexColor("#E0F2FE"))
+        c.setStrokeColor(colors.HexColor("#0369A1"))
+        c.setLineWidth(0.85)
+        c.rect(-fw_pt * 0.5, -fd_pt * 0.5, fw_pt, fd_pt, fill=1, stroke=1)
+        c.line(-fw_pt * 0.5, -fd_pt * 0.5, fw_pt * 0.5, fd_pt * 0.5)
+        c.line(-fw_pt * 0.5, fd_pt * 0.5, fw_pt * 0.5, -fd_pt * 0.5)
+        # Inner cab highlight + readable tag
+        c.setFillColor(colors.white)
+        c.rect(-fw_pt * 0.32, -fd_pt * 0.32, fw_pt * 0.64, fd_pt * 0.64, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#0369A1"))
+        c.setFont(f_bld, 4.2)
+        lbl = "TỜI ĐỒ ĂN" if "DUMBWAITER" in sk else ("TM PCCC" if "FIRE" in sk else ("TM KÍNH" if "HOME" in sk else "THANG MÁY"))
+        c.drawCentredString(0, fd_pt * 0.5 + 2.5, lbl)
+
+    elif cat == "millwork_builtin" or "DISPLAY" in sk or "WARDROBE" in sk or "ALTAR" in sk:
+        c.setFillColor(colors.HexColor("#D97706") if "ALTAR" in sk else colors.HexColor("#E2E8F0"))
+        c.setStrokeColor(colors.HexColor("#475569"))
+        c.setLineWidth(0.55)
+        c.rect(-fw_pt * 0.5, -fd_pt * 0.5, fw_pt, fd_pt, fill=1, stroke=1)
+        # Architectural cabinet cross/diagonals
+        c.line(-fw_pt * 0.5, -fd_pt * 0.5, fw_pt * 0.5, fd_pt * 0.5)
+
+    else:
+        c.setFillColor(colors.HexColor("#FDE68A"))
+        c.setStrokeColor(colors.HexColor("#92400E"))
+        c.setLineWidth(0.55)
+        c.roundRect(-fw_pt * 0.5, -fd_pt * 0.5, fw_pt, fd_pt, 1.2, fill=1, stroke=1)
+
+    c.restoreState()
+
+
+def draw_3tier_dimensions_pdf(
+    c,
+    ox_pt: float,
+    oy_pt: float,
+    W: float,
+    D: float,
+    build_d: float,
+    rear_sb: float,
+    sc: float,
+    x_axes: list[dict],
+    y_axes: list[dict],
+    f_reg: str,
+):
+    """Draw 3 concentric TCVN dimension chains with 45° architectural ticks:
+    Bottom (-X axis): Tier 1 (grid bays) -> Tier 2 (overall W mm)
+    Right (+Y axis): Tier 1 (Y-grid intervals) -> Tier 2 (built depth + setback) -> Tier 3 (total site depth).
+    Kept compact (`<= 30pt` outside envelope) so side-by-side floorplans never collide or touch sheet borders.
+    """
+    c.saveState()
+    c.setStrokeColor(colors.HexColor("#475569"))
+    c.setFillColor(colors.HexColor("#334155"))
+    c.setLineWidth(0.45)
+
+    def _tick(px, py):
+        c.line(px - 1.8, py - 1.8, px + 1.8, py + 1.8)
+
+    # Bottom Horizontal Tiers (below `oy_pt`)
+    # Tier 1: Wall/Grid spans along X
+    x_pts = sorted(set([0.0] + [float(g["coord_mm"]) for g in (x_axes or [])] + [float(W)]))
+    # Collapse trivial 100mm wall offsets for readable outer grid dim
+    major_x = [0.0] + [float(g["coord_mm"]) for g in (x_axes or []) if 250 < float(g["coord_mm"]) < W - 250] + [float(W)]
+    y_t1 = oy_pt - 9.0
+    if len(major_x) >= 2:
+        c.line(ox_pt, y_t1, ox_pt + W * sc, y_t1)
+        for i in range(len(major_x)):
+            px = ox_pt + major_x[i] * sc
+            c.line(px, oy_pt, px, y_t1 - 2.0)
+            _tick(px, y_t1)
+            if i + 1 < len(major_x):
+                span = int(round(major_x[i + 1] - major_x[i]))
+                px_mid = ox_pt + 0.5 * (major_x[i] + major_x[i + 1]) * sc
+                c.setFont(f_reg, 5.2)
+                c.drawCentredString(px_mid, y_t1 - 6.0, f"{span}")
+
+    # Tier 2: Overall width
+    y_t2 = oy_pt - 21.0
+    c.line(ox_pt, y_t2, ox_pt + W * sc, y_t2)
+    c.line(ox_pt, oy_pt - 2.0, ox_pt, y_t2 - 2.0)
+    c.line(ox_pt + W * sc, oy_pt - 2.0, ox_pt + W * sc, y_t2 - 2.0)
+    _tick(ox_pt, y_t2)
+    _tick(ox_pt + W * sc, y_t2)
+    c.setFont(f_reg, 6.2)
+    c.drawCentredString(ox_pt + (W * sc) * 0.5, y_t2 - 7.5, f"{int(W)} mm (Mặt phố)")
+
+    # Right Vertical Tiers (right of `ox_pt + W * sc`)
+    y_vals = sorted(set([0.0] + [float(g["coord_mm"]) for g in (y_axes or []) if 200 <= float(g["coord_mm"]) <= D - 200] + [float(build_d), float(D)]))
+    dx1 = ox_pt + W * sc + 9.0
+    c.line(dx1, oy_pt, dx1, oy_pt + D * sc)
+    for i, ym in enumerate(y_vals):
+        py = oy_pt + ym * sc
+        c.line(ox_pt + W * sc, py, dx1 + 2.0, py)
+        _tick(dx1, py)
+        if i + 1 < len(y_vals):
+            span = int(round(y_vals[i + 1] - ym))
+            if span >= 600:
+                py_mid = oy_pt + 0.5 * (ym + y_vals[i + 1]) * sc
+                c.saveState()
+                c.translate(dx1 + 5.2, py_mid)
+                c.rotate(90)
+                c.setFont(f_reg, 5.0)
+                c.drawCentredString(0, 0, f"{span}")
+                c.restoreState()
+
+    dx2 = ox_pt + W * sc + 20.0
+    c.line(dx2, oy_pt, dx2, oy_pt + D * sc)
+    _tick(dx2, oy_pt)
+    _tick(dx2, oy_pt + D * sc)
+    c.saveState()
+    c.translate(dx2 + 6.5, oy_pt + (D * sc) * 0.5)
+    c.rotate(90)
+    c.setFont(f_reg, 5.8)
+    lbl_d = f"Tổng {int(D)} (Xây {int(build_d)} + Sân {int(rear_sb)})" if rear_sb > 100 else f"Tổng dài {int(D)} mm"
+    c.drawCentredString(0, 0, lbl_d)
+    c.restoreState()
+    c.restoreState()
+
+
+def svg_fixture_symbol(guid: str, eid: str, sku: str, citem: dict, cx: float, cy: float, fw_px: float, fd_px: float) -> str:
+    """Return clean multi-primitive Smart SVG `<g>` symbol for a furniture/sanitary/lift fixture."""
+    sk = str(sku or "").upper()
+    cat = str(citem.get("category") or "").lower()
+    cls_fx = "fixture" if cat in ("sanitary", "elevator") else "furniture"
+    parts = [f'<g data-guid="{guid}" data-element-id="{eid}" data-ifc-class="IfcFurniture">']
+    if "VIP-ROUND" in sk:
+        r = min(fw_px, fd_px) * 0.45
+        parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r*0.72:.1f}" class="{cls_fx}"/>')
+        parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r*0.32:.1f}" class="{cls_fx}"/>')
+        for ci in range(10):
+            ang = math.radians(ci * 36.0)
+            parts.append(f'<circle cx="{cx + r*0.86*math.cos(ang):.1f}" cy="{cy + r*0.86*math.sin(ang):.1f}" r="{max(2.0, r*0.18):.1f}" class="{cls_fx}"/>')
+    elif cat == "elevator" or "LIFT-" in sk:
+        x0, y0 = cx - fw_px * 0.5, cy - fd_px * 0.5
+        parts.append(f'<rect x="{x0:.1f}" y="{y0:.1f}" width="{fw_px:.1f}" height="{fd_px:.1f}" class="{cls_fx}"/>')
+        parts.append(f'<line x1="{x0:.1f}" y1="{y0:.1f}" x2="{x0+fw_px:.1f}" y2="{y0+fd_px:.1f}" class="{cls_fx}"/>')
+        parts.append(f'<line x1="{x0:.1f}" y1="{y0+fd_px:.1f}" x2="{x0+fw_px:.1f}" y2="{y0:.1f}" class="{cls_fx}"/>')
+    elif "TOILET" in sk:
+        parts.append(f'<rect x="{cx-fw_px*0.45:.1f}" y="{cy-fd_px*0.48:.1f}" width="{fw_px*0.90:.1f}" height="{fd_px*0.30:.1f}" rx="1.5" class="{cls_fx}"/>')
+        parts.append(f'<ellipse cx="{cx:.1f}" cy="{cy+fd_px*0.12:.1f}" rx="{fw_px*0.38:.1f}" ry="{fd_px*0.34:.1f}" class="{cls_fx}"/>')
+    elif "BASIN" in sk:
+        parts.append(f'<rect x="{cx-fw_px*0.5:.1f}" y="{cy-fd_px*0.5:.1f}" width="{fw_px:.1f}" height="{fd_px:.1f}" class="{cls_fx}"/>')
+        parts.append(f'<ellipse cx="{cx:.1f}" cy="{cy:.1f}" rx="{fw_px*0.34:.1f}" ry="{fd_px*0.30:.1f}" class="{cls_fx}"/>')
+    else:
+        parts.append(f'<rect x="{cx-fw_px*0.5:.1f}" y="{cy-fd_px*0.5:.1f}" width="{fw_px:.1f}" height="{fd_px:.1f}" rx="2" class="{cls_fx}"/>')
+        if "BED-DOUBLE" in sk:
+            parts.append(f'<rect x="{cx-fw_px*0.40:.1f}" y="{cy-fd_px*0.40:.1f}" width="{fw_px*0.35:.1f}" height="{fd_px*0.18:.1f}" rx="1" fill="#ffffff" stroke="#78350F" stroke-width="0.6"/>')
+            parts.append(f'<rect x="{cx+fw_px*0.05:.1f}" y="{cy-fd_px*0.40:.1f}" width="{fw_px*0.35:.1f}" height="{fd_px*0.18:.1f}" rx="1" fill="#ffffff" stroke="#78350F" stroke-width="0.6"/>')
+    parts.append("</g>")
+    return "".join(parts)

@@ -265,6 +265,16 @@ def run_archviz_studio(
     with open(qa_md_path, "w", encoding="utf-8") as fm:
         fm.write("\n".join(md_lines) + "\n")
 
+    # Refresh 8-Stage Architectural Scorecard so `S8` reflects final ArchViz PBR + Critic + Gate metrics
+    scorecard_files = []
+    try:
+        sc_out = arch_engine.generate_project_scorecard(project_dir, rev=rev)
+        for p_sc in (sc_out.get("json_path"), sc_out.get("markdown_path")):
+            if p_sc and os.path.isfile(p_sc):
+                scorecard_files.append(p_sc)
+    except Exception:
+        pass
+
     # Optionally update live viewer GLB & renders in `rdir` AFTER `G01` verified engineering immutability!
     if update_viewer_glb and os.path.isfile(bl_res["web_glb"]):
         # Keep baseline GLB backed up as `building_visual_baseline.glb`
@@ -297,7 +307,7 @@ def run_archviz_studio(
         _zadd(os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf"), "01_Ban_Ve_PDF_A3/Ho_So_Ban_Ve_Kien_Truc_A3.pdf", "ENGINEERING")
         for dxf in sorted(glob.glob(os.path.join(rdir, "drawings", "*.dxf"))):
             _zadd(dxf, f"02_Ban_Ve_AutoCAD_DXF/{os.path.basename(dxf)}", "ENGINEERING")
-        for bf in ("design.ifc", "element_map.json", "issues.json", "building_visual_baseline.glb"):
+        for bf in ("design.ifc", "element_map.json", "issues.json", "building_visual_baseline.glb", "stage_scorecard.json", "Bao_Cao_Tham_Dinh_8_Buoc_Kien_Truc.md"):
             _zadd(os.path.join(rdir, "build", bf), f"03_Mo_Hinh_3D_Day_Du/{bf}", "ENGINEERING")
         for cf in ("boq.xlsx", "estimate.pdf", "estimate.json", "bom_procurement.csv"):
             _zadd(os.path.join(rdir, "cost", cf), f"04_Du_Toan_BOQ_Excel/{cf}", "ENGINEERING")

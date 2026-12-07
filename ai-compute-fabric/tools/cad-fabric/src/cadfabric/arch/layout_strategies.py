@@ -30,17 +30,67 @@ def synthesize_typology_storey_plans(params: dict, typology: dict) -> list[dict]
     (mini_hotel, clinic, kindergarten, light_industrial), or return None to let the baseline generator handle it.
     """
     tid = str(typology.get("id") or "").lower()
-    if tid not in ("mini_hotel", "clinic", "kindergarten", "light_industrial"):
+    if tid not in ("mini_hotel", "clinic", "kindergarten", "light_industrial", "high_rise_tower"):
         return None
 
-    floors = max(1, min(7, int(params.get("floors") or (2 if tid == "light_industrial" else 4))))
-    h_gnd = max(3200, min(5500, int(params.get("ground_height_mm") or typology.get("default_ground_height_mm") or 3900)))
-    h_up = max(3000, min(4500, int(params.get("upper_height_mm") or typology.get("default_upper_height_mm") or 3400)))
+    floors = max(1, min(30, int(params.get("floors") or (12 if tid == "high_rise_tower" else (2 if tid == "light_industrial" else 4)))))
+    h_gnd = max(3200, min(6000, int(params.get("ground_height_mm") or typology.get("default_ground_height_mm") or 3900)))
+    h_up = max(3000, min(4800, int(params.get("upper_height_mm") or typology.get("default_upper_height_mm") or 3400)))
     sign_top = str(params.get("signboard_text") or "").strip()
 
     plans = []
     for fi in range(1, floors + 1):
-        if tid == "mini_hotel":
+        if tid == "high_rise_tower":
+            if fi == 1:
+                plans.append({
+                    "name": "Tầng 1 (Sảnh Đón Lobby Thông Thoáng, Lễ Tân & Thương Mại)",
+                    "height_mm": h_gnd,
+                    "facade_zone": "flush",
+                    "opening_style": "curtain_wall",
+                    "opening_bays": 5,
+                    "wood_soffit": True,
+                    "signboard_text": sign_top,
+                    "front_room_name": "Sảnh đón Lobby & Khu thương mại dịch vụ T1",
+                    "front_room_kind": "dining_shop",
+                    "front_furniture": "living_lounge",
+                    "rear_room_name": "Phòng trực An ninh BMS, Lễ tân & Hậu cần T1",
+                    "rear_room_kind": "dining_shop",
+                    "rear_furniture": "office_desks",
+                    "wc_count": 1,
+                })
+            elif fi == floors:
+                plans.append({
+                    "name": f"Tầng {fi} (Sàn Điều Hành Cấp Cao & Phòng Họp Toàn Cảnh)",
+                    "height_mm": h_up,
+                    "facade_zone": "recessed_balcony",
+                    "recess_mm": 1500,
+                    "opening_style": "curtain_wall",
+                    "opening_bays": 5,
+                    "railing_style": "tempered_glass",
+                    "front_room_name": f"Phòng họp Hội đồng & Lounge Điều hành T{fi}",
+                    "front_room_kind": "dining_shop",
+                    "front_furniture": "vip_round",
+                    "rear_room_name": f"Sàn văn phòng điều hành Bắc T{fi}",
+                    "rear_room_kind": "dining_shop",
+                    "rear_furniture": "office_desks",
+                    "wc_count": 1,
+                })
+            else:
+                plans.append({
+                    "name": f"Tầng {fi} (Sàn Văn Phòng Điển Hình Không Gian Mở)",
+                    "height_mm": h_up,
+                    "facade_zone": "flush",
+                    "opening_style": "curtain_wall",
+                    "opening_bays": 5,
+                    "front_room_name": f"Sàn văn phòng mở Khu Nam T{fi}",
+                    "front_room_kind": "dining_shop",
+                    "front_furniture": "office_desks",
+                    "rear_room_name": f"Sàn văn phòng mở Khu Bắc T{fi}",
+                    "rear_room_kind": "dining_shop",
+                    "rear_furniture": "office_desks",
+                    "wc_count": 1,
+                })
+        elif tid == "mini_hotel":
             if fi == 1:
                 plans.append({
                     "name": "Tầng 1 (Sảnh Lễ Tân, Lounge & Bếp Ăn Sáng)",
