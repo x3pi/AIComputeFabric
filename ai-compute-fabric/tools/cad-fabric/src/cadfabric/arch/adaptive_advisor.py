@@ -13,6 +13,7 @@ receives:
 import json
 import os
 import re
+from .estate_landscape import is_elderly_friendly_request, parse_lot_area_m2_from_text
 from .subsystems import (
     SUBSYSTEM_CATALOG,
     enabled_subsystem_ids,
@@ -123,11 +124,15 @@ def run_pre_design_research(
     """
     all_typs = load_all_typologies(company_dir)
     base_typ = resolve_typology("", request_text, company_dir)
+    inferred_lot_m2 = parse_lot_area_m2_from_text(request_text)
+    elderly_flag = is_elderly_friendly_request(request_text)
 
     brief = {
         "typology_id": base_typ["id"],
         "typology_name_vi": base_typ.get("name_vi", base_typ["id"]),
         "layout_strategy": base_typ.get("layout_strategy", "tube_3zone"),
+        "lot_area_m2": inferred_lot_m2,
+        "elderly_friendly": elderly_flag,
         "mixed_use": False,
         "storey_typologies": {},
         "applicable_codes_vn": list(base_typ.get("applicable_codes_vn") or []),
@@ -195,6 +200,22 @@ def run_pre_design_research(
                 brief["research_source"] = "agent_adaptive_research"
         except Exception:  # noqa: BLE001 - deterministic fallback guarantees resilience
             pass
+
+    if elderly_flag:
+        if "universal_elderly_access" not in brief["mandatory_subsystems"]:
+            brief["mandatory_subsystems"].append("universal_elderly_access")
+        brief["recommended_subsystems"] = [s for s in brief["recommended_subsystems"] if s != "universal_elderly_access"]
+        if "QCVN 10:2014/BXD (Tiếp cận không rào cản cho người cao tuổi & khuyết tật)" not in brief["applicable_codes_vn"]:
+            brief["applicable_codes_vn"].insert(0, "QCVN 10:2014/BXD (Tiếp cận không rào cản cho người cao tuổi & khuyết tật)")
+        brief["case_specific_adaptations"].insert(
+            0,
+            "Ưu tiên quy mô thấp tầng (1–2 tầng), bố trí Phòng ngủ Ông Bà Master ngay Tầng 1 tiếp cận thẳng ra hiên & sân vườn không phải leo cầu thang, kèm đường dốc 1:12, thanh vịn WC & chuông SOS.",
+        )
+    if inferred_lot_m2 >= 350.0:
+        brief["case_specific_adaptations"].insert(
+            0,
+            f"Quy hoạch Tổng mặt bằng Khu đất rộng {inferred_lot_m2:,.0f} m² mật độ thấp (khối nhà ~240–320 m², ~12–16% khu đất); dành >80% diện tích cho sân vườn, hồ cá Koi, chòi thưởng trà, đường dạo bộ 1.5m không bậc cấp & vườn cây.",
+        )
 
     if save_dir:
         os.makedirs(save_dir, exist_ok=True)

@@ -1,4 +1,5 @@
 """Tropical Vietnamese Architecture Microclimate Checks: Natural Daylight (`Phòng mù`), Ventilation & West Sun."""
+import math
 from shapely.geometry import Point, box
 from .cell_topology import space_polygon
 
@@ -26,11 +27,14 @@ def evaluate_tropical_climate(spec: dict, catalog: dict, rules: dict = None) -> 
     facade_elems = spec.get("facade_elements") or []
     cat_items = catalog.get("items") or {}
 
-    # Identify daylight source zones per storey (street front y<=250, rear yard, terrace, skylight void)
+    # Identify daylight source zones per storey (street front y<=250, rear yard, side gardens when detached, terrace, skylight void)
+    has_side_gardens = bool((spec.get("estate_site") or {}).get("enabled")) or str(spec.get("typology_id") or "") == "villa"
     daylight_polys_by_storey = {}
     for st in spec.get("storeys") or []:
         sid = st["id"]
         zones = [box(-500, -1000, W + 500, 250), box(-500, D - 1800, W + 500, D + 500)]
+        if has_side_gardens:
+            zones.extend([box(-1000, -500, 350, D + 500), box(W - 350, -500, W + 1000, D + 500)])
         for sp in spaces:
             if sp.get("storey_id") == sid and sp.get("kind") in ("void", "courtyard", "terrace", "balcony"):
                 zones.append(space_polygon(sp).buffer(260.0))
@@ -58,12 +62,19 @@ def evaluate_tropical_climate(spec: dict, catalog: dict, rules: dict = None) -> 
             hw = walls.get(op["host_wall_id"])
             if not hw:
                 continue
-            mx = 0.5 * (hw["start_mm"][0] + hw["end_mm"][0])
-            my = 0.5 * (hw["start_mm"][1] + hw["end_mm"][1])
-            if poly.buffer(300.0).contains(Point(mx, my)):
-                sku_info = cat_items.get(op.get("sku", ""), {})
-                ow = float(op.get("width_mm") or sku_info.get("width_mm") or 900)
-                oh = float(op.get("height_mm") or sku_info.get("height_mm") or 1400)
+            sku_info = cat_items.get(op.get("sku", ""), {})
+            ow = float(op.get("width_mm") or sku_info.get("width_mm") or 900)
+            oh = float(op.get("height_mm") or sku_info.get("height_mm") or 1400)
+            wx1, wy1 = float(hw["start_mm"][0]), float(hw["start_mm"][1])
+            wx2, wy2 = float(hw["end_mm"][0]), float(hw["end_mm"][1])
+            wlen = math.hypot(wx2 - wx1, wy2 - wy1)
+            if wlen > 1.0:
+                off = float(op.get("offset_mm", 0.0)) + ow * 0.5
+                mx = wx1 + ((wx2 - wx1) / wlen) * off
+                my = wy1 + ((wy2 - wy1) / wlen) * off
+            else:
+                mx, my = 0.5 * (wx1 + wx2), 0.5 * (wy1 + wy2)
+            if poly.buffer(350.0).contains(Point(mx, my)):
                 if op.get("kind") == "window" or "SHOP" in str(op.get("sku", "")) or "SLIDE" in str(op.get("sku", "")):
                     glazed_m2 += (ow * oh) * 1e-6
 

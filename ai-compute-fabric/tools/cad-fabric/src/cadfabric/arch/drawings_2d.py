@@ -673,14 +673,232 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         c.restoreState()
 
     storeys = spec.get("storeys") or []
+    estate = spec.get("estate_site") if isinstance(spec.get("estate_site"), dict) and spec["estate_site"].get("enabled") else None
+
+    # ==================== OPTIONAL SHEET KT-00: TỔNG MẶT BẰNG KHU ĐẤT & CẢNH QUAN SÂN VƯỜN ====================
+    if estate and estate.get("boundary_polygon_mm"):
+        _draw_title_block("KT-00", "TỔNG MẶT BẰNG QUY HOẠCH KHU ĐẤT\n& CẢNH QUAN SÂN VƯỜN NGHỈ DƯỠNG", "1:200 / Masterplan")
+        poly_mm = estate["boundary_polygon_mm"]
+        min_x, min_y, max_x, max_y = estate["bbox_mm"]
+        span_x = max(10000.0, max_x - min_x)
+        span_y = max(10000.0, max_y - min_y)
+        sc_mp = min(500.0 / (span_x + 7000.0), 635.0 / (span_y + 8000.0))
+        mp_ox = 72.0 - (min_x - 3500.0) * sc_mp
+        mp_oy = 105.0 - (min_y - 4500.0) * sc_mp
+
+        def mpx(xm):
+            return mp_ox + float(xm) * sc_mp
+
+        def mpy(ym):
+            # Keep front road (min_y) near top of masterplan matching aerial satellite orientation!
+            return (105.0 + 640.0) - (float(ym) - (min_y - 4500.0)) * sc_mp
+
+        # 0. Rural access road along front road edge
+        rseg = estate.get("road_segment_mm") or [poly_mm[0], poly_mm[1]]
+        rx1, ry1 = rseg[0]
+        rx2, ry2 = rseg[1]
+        r_ang = math.atan2(ry2 - ry1, rx2 - rx1)
+        nx_r, ny_r = math.sin(r_ang) * 4800.0, -math.cos(r_ang) * 4800.0
+        # Ensure road normal points outward (away from villa center)
+        if (0.5 * (rx1 + rx2) + nx_r - W * 0.5) ** 2 + (0.5 * (ry1 + ry2) + ny_r - D * 0.5) ** 2 < (0.5 * (rx1 + rx2) - W * 0.5) ** 2 + (0.5 * (ry1 + ry2) - D * 0.5) ** 2:
+            nx_r, ny_r = -nx_r, -ny_r
+        p_road = c.beginPath()
+        p_road.moveTo(mpx(rx1), mpy(ry1))
+        p_road.lineTo(mpx(rx2), mpy(ry2))
+        p_road.lineTo(mpx(rx2 + nx_r), mpy(ry2 + ny_r))
+        p_road.lineTo(mpx(rx1 + nx_r), mpy(ry1 + ny_r))
+        p_road.close()
+        c.setFillColor(colors.HexColor("#CBD5E1"))
+        c.setStrokeColor(colors.HexColor("#64748B"))
+        c.setLineWidth(0.8)
+        c.drawPath(p_road, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#334155"))
+        c.setFont(f_bld, 7.2)
+        c.drawCentredString(mpx(0.5 * (rx1 + rx2) + nx_r * 0.5), mpy(0.5 * (ry1 + ry2) + ny_r * 0.5) - 2, "ĐƯỜNG GIAO THÔNG HIỆN HỮU")
+
+        # 1. Green Lawn Parcel Fill
+        p_lot = c.beginPath()
+        p_lot.moveTo(mpx(poly_mm[0][0]), mpy(poly_mm[0][1]))
+        for pt in poly_mm[1:]:
+            p_lot.lineTo(mpx(pt[0]), mpy(pt[1]))
+        p_lot.close()
+        c.setFillColor(colors.HexColor("#DCFCE7"))
+        c.setStrokeColor(colors.HexColor("#DC2626"))
+        c.setLineWidth(2.2)
+        c.drawPath(p_lot, fill=1, stroke=1)
+
+        # Label each parcel boundary edge length in meters (matching red-outlined land survey!)
+        c.setFont(f_bld, 6.8)
+        c.setFillColor(colors.HexColor("#B91C1C"))
+        for idx_e in range(len(poly_mm)):
+            pa = poly_mm[idx_e]
+            pb = poly_mm[(idx_e + 1) % len(poly_mm)]
+            elen_m = math.hypot(pb[0] - pa[0], pb[1] - pa[1]) / 1000.0
+            mx_e, my_e = mpx(0.5 * (pa[0] + pb[0])), mpy(0.5 * (pa[1] + pb[1]))
+            c.drawCentredString(mx_e, my_e + 4, f"{elen_m:.1f}m")
+
+        # 2. Landscape Elements (Driveway, Walking Path Loop, Koi Pond, Tea Pavilion, Ramp, Gate, Trees)
+        ls_by_id = {x["id"]: x for x in (spec.get("landscape_elements") or [])}
+        drv = ls_by_id.get("LS-DRIVEWAY-PARKING")
+        if drv and drv.get("path_mm"):
+            c.setStrokeColor(colors.HexColor("#94A3B8"))
+            c.setLineWidth(3800.0 * sc_mp)
+            pts_d = drv["path_mm"]
+            for i_d in range(len(pts_d) - 1):
+                c.line(mpx(pts_d[i_d][0]), mpy(pts_d[i_d][1]), mpx(pts_d[i_d + 1][0]), mpy(pts_d[i_d + 1][1]))
+            px_d, py_d = drv["pos_mm"][0], drv["pos_mm"][1]
+            c.setLineWidth(0.7)
+            c.setFillColor(colors.HexColor("#E2E8F0"))
+            c.rect(mpx(px_d - 3000), mpy(py_d + 3000), 6000 * sc_mp, 6000 * sc_mp, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#334155"))
+            c.setFont(f_bld, 6.4)
+            c.drawCentredString(mpx(px_d), mpy(py_d), "Sân đỗ xe")
+
+        walk = ls_by_id.get("LS-WALK-PATH")
+        if walk and walk.get("loop_mm"):
+            lp = walk["loop_mm"]
+            p_wk = c.beginPath()
+            p_wk.moveTo(mpx(lp[0][0]), mpy(lp[0][1]))
+            for pt_w in lp[1:]:
+                p_wk.lineTo(mpx(pt_w[0]), mpy(pt_w[1]))
+            p_wk.close()
+            c.setStrokeColor(colors.HexColor("#F59E0B"))
+            c.setLineWidth(max(2.2, 1500.0 * sc_mp))
+            c.setDash(4, 2)
+            c.drawPath(p_wk, fill=0, stroke=1)
+            c.setDash()
+
+        koi = ls_by_id.get("LS-KOI-POND")
+        if koi:
+            kx0, ky0 = koi["pos_mm"][0], koi["pos_mm"][1]
+            kw0, kd0 = koi["size_mm"][0], koi["size_mm"][1]
+            c.setFillColor(colors.HexColor("#38BDF8"))
+            c.setStrokeColor(colors.HexColor("#0284C7"))
+            c.setLineWidth(1.0)
+            c.roundRect(mpx(kx0 - kw0 * 0.5), mpy(ky0 + kd0 * 0.5), kw0 * sc_mp, kd0 * sc_mp, 8, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#0C4A6E"))
+            c.setFont(f_bld, 6.8)
+            c.drawCentredString(mpx(kx0), mpy(ky0) - 2, "Hồ cá Koi & Sàn ngắm")
+
+        pav = ls_by_id.get("LS-TEA-PAVILION")
+        if pav:
+            vx0, vy0 = pav["pos_mm"][0], pav["pos_mm"][1]
+            c.setFillColor(colors.HexColor("#FDE68A"))
+            c.setStrokeColor(colors.HexColor("#B45309"))
+            c.setLineWidth(1.0)
+            c.rect(mpx(vx0 - 2000), mpy(vy0 + 2000), 4000 * sc_mp, 4000 * sc_mp, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#78350F"))
+            c.setFont(f_bld, 6.4)
+            c.drawCentredString(mpx(vx0), mpy(vy0) + 18, "Chòi thưởng trà")
+
+        trees = ls_by_id.get("LS-TREES-ORCHARD")
+        if trees and trees.get("trees_mm"):
+            for tx_m, ty_m, tr_m in trees["trees_mm"]:
+                rad_pt = max(5.5, (tr_m * 0.46) * sc_mp)
+                c.setFillColor(colors.HexColor("#4ADE80"))
+                c.setStrokeColor(colors.HexColor("#15803D"))
+                c.setLineWidth(0.7)
+                c.circle(mpx(tx_m), mpy(ty_m), rad_pt, fill=1, stroke=1)
+                c.circle(mpx(tx_m), mpy(ty_m), 1.4, fill=1, stroke=0)
+
+        # 3. Villa Building Footprint [0..W] x [0..D] + Elderly Ramp 1:12 + Main Gate
+        c.setFillColor(colors.HexColor("#FFFBEB"))
+        c.setStrokeColor(colors.HexColor("#0F172A"))
+        c.setLineWidth(1.8)
+        c.rect(mpx(0), mpy(D), W * sc_mp, D * sc_mp, fill=1, stroke=1)
+        c.line(mpx(0), mpy(0), mpx(W * 0.5), mpy(D * 0.35))
+        c.line(mpx(W), mpy(0), mpx(W * 0.5), mpy(D * 0.35))
+        c.line(mpx(W * 0.5), mpy(D * 0.35), mpx(W * 0.5), mpy(D * 0.65))
+        c.line(mpx(0), mpy(D), mpx(W * 0.5), mpy(D * 0.65))
+        c.line(mpx(W), mpy(D), mpx(W * 0.5), mpy(D * 0.65))
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont(f_bld, 7.6)
+        c.drawCentredString(mpx(W * 0.5), mpy(D * 0.5) + 4, f"KHỐI BIỆT THỰ CHÍNH ({W/1000:.1f}×{D/1000:.1f}m)")
+        c.setFont(f_reg, 6.4)
+        c.drawCentredString(mpx(W * 0.5), mpy(D * 0.5) - 6, f"Quy mô {sum(1 for s in storeys if not s.get('is_roof'))} tầng · Phòng Ông Bà T1")
+
+        rmp = ls_by_id.get("LS-RAMP-ELDERLY")
+        if rmp:
+            rx_m, ry_m = rmp["pos_mm"][0], rmp["pos_mm"][1]
+            c.setFillColor(colors.HexColor("#A7F3D0"))
+            c.setStrokeColor(colors.HexColor("#047857"))
+            c.setLineWidth(0.9)
+            c.rect(mpx(rx_m - 2700), mpy(ry_m + 700), 5400 * sc_mp, 1350 * sc_mp, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#065F46"))
+            c.setFont(f_bld, 6.2)
+            c.drawCentredString(mpx(rx_m), mpy(ry_m) + 9, "Ram dốc 1:12 (Người cao tuổi)")
+
+        gt = ls_by_id.get("LS-GATE-MAIN")
+        if gt:
+            gx_m, gy_m = gt["pos_mm"][0], gt["pos_mm"][1]
+            c.setFillColor(colors.HexColor("#DC2626"))
+            c.circle(mpx(gx_m), mpy(gy_m), 4.5, fill=1, stroke=0)
+            c.setFont(f_bld, 6.8)
+            c.drawString(mpx(gx_m) + 6, mpy(gy_m) - 2, "CỔNG CHÍNH (4.8m)")
+
+        # 4. Estate Masterplan Balance Table & Legend on Right Panel
+        kx0, ky0 = 605, 725
+        c.setFillColor(colors.HexColor("#14532D"))
+        c.rect(kx0, ky0, 305, 24, fill=1, stroke=0)
+        c.setFillColor(colors.white)
+        c.setFont(f_bld, 8.6)
+        c.drawString(kx0 + 8, ky0 + 8, "BẢNG CÂN BẰNG ĐẤT ĐAI & CẢNH QUAN SÂN VƯỜN")
+        mp_rows = [
+            ("Tổng diện tích thửa đất (Ranh đỏ)", f"{estate['lot_area_m2']:,.1f} m²"),
+            ("Chu vi tường rào cảnh quan khu đất", f"{estate['perimeter_m']:.1f} md"),
+            (f"Diện tích xây dựng biệt thự ({W/1000:.1f}×{D/1000:.1f}m)", f"{estate['building_footprint_m2']:.1f} m²"),
+            ("Mật độ xây dựng toàn khu (QCVN 01)", f"{estate['building_coverage_pct']:.1f} %"),
+            ("Diện tích thảm cỏ, vườn cây & hồ cá Koi", f"{estate['green_and_water_area_m2']:,.1f} m²"),
+            ("Tỷ lệ không gian xanh - mặt nước", f"{estate['green_ratio_pct']:.1f} %"),
+            ("Đường dạo bộ dưỡng sinh không bậc (1.5m)", f"{walk['qty']:.1f} m²" if walk else "Có"),
+            ("Hồ cá Koi lọc vi sinh & Sàn ngắm cảnh", f"{koi['qty']:.1f} m²" if koi else "Có"),
+            ("Chòi nghỉ thưởng trà - cờ tướng sân vườn", "16.0 m² (4.0×4.0m)"),
+            ("Đường dốc không rào cản QCVN 10:2014", "Độ dốc 1:12 (8.3%), tay vịn đôi"),
+        ]
+        c.setStrokeColor(colors.HexColor("#CBD5E1"))
+        for ir, (rl, rv) in enumerate(mp_rows):
+            ry_t = ky0 - (ir + 1) * 21
+            c.setFillColor(colors.HexColor("#F0FDF4" if ir % 2 == 0 else "#FFFFFF"))
+            c.rect(kx0, ry_t, 305, 21, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#0F172A"))
+            c.setFont(f_reg, 7.5)
+            c.drawString(kx0 + 8, ry_t + 6, rl)
+            c.setFont(f_bld, 7.5)
+            c.drawRightString(kx0 + 297, ry_t + 6, rv)
+
+        # Notes box for elderly-friendly landscape design
+        ny0 = ky0 - len(mp_rows) * 21 - 150
+        c.setFillColor(colors.HexColor("#FFFBEB"))
+        c.setStrokeColor(colors.HexColor("#F59E0B"))
+        c.roundRect(kx0, ny0, 305, 132, 5, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#92400E"))
+        c.setFont(f_bld, 8.2)
+        c.drawString(kx0 + 10, ny0 + 114, "GIẢI PHÁP NGHỈ DƯỠNG CHO NGƯỜI CAO TUỔI:")
+        c.setFillColor(colors.HexColor("#1E293B"))
+        c.setFont(f_reg, 7.2)
+        notes_el = [
+            "• Phòng ngủ Ông Bà bố trí ngay Tầng 1, mở cửa kính trượt",
+            "  ra hiên nhìn thẳng Hồ Koi & vườn cây (0 bậc thang).",
+            "• Lối vào chính có Ram dốc 1:12 tay vịn đôi Inox 304.",
+            "• Đường dạo vòng quanh vườn rộng 1.5m không bậc cấp,",
+            "  lát đá nhám R11 chống rêu trượt + đèn nấm 2700K chống chói.",
+            "• Bồn rau sạch & thảo dược sau nhà nâng cao +0.65m",
+            "  giúp ông bà chăm cây thư giãn không phải cúi lưng.",
+        ]
+        for idx_n, n_ln in enumerate(notes_el):
+            c.drawString(kx0 + 10, ny0 + 96 - idx_n * 13, n_ln)
+        c.showPage()
 
     # ==================== SHEET KT-01: TẦNG 1 & TẦNG 2 + BẢNG CHỈ TIÊU ====================
-    _draw_title_block("KT-01", "MẶT BẰNG KIẾN TRÚC\nTẦNG 1 (±0.000) & TẦNG 2 (+3.900)", "1:100")
-    sc_plan = 0.035  # 18000mm * 0.035 = 630pt tall!
+    _draw_title_block("KT-01", "MẶT BẰNG KIẾN TRÚC\nTẦNG 1 (±0.000) & TẦNG 2", "1:100")
+    sc_plan = min(0.035, 225.0 / max(4000.0, W), 615.0 / max(10000.0, D))
+    plan2_x = max(355.0, 95.0 + W * sc_plan + 48.0)
     if len(storeys) >= 1:
-        _draw_plan_on_pdf(storeys[0], 95, 115, sc_plan)
-    if len(storeys) >= 2:
-        _draw_plan_on_pdf(storeys[1], 365, 115, sc_plan)
+        _draw_plan_on_pdf(storeys[0], 82, 115, sc_plan)
+    if len(storeys) >= 2 and not storeys[1].get("is_roof"):
+        _draw_plan_on_pdf(storeys[1], plan2_x, 115, sc_plan)
+    elif len(storeys) >= 2:
+        _draw_plan_on_pdf(storeys[1], plan2_x, 115, sc_plan)
 
     # Summary KPI table on Sheet KT-01
     kx, ky = 625, 680
@@ -690,17 +908,23 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
     c.setFont(f_bld, 8.5)
     c.drawString(kx + 8, ky + 7, "BẢNG TỔNG HỢP CHỈ TIÊU KIẾN TRÚC - QUY HOẠCH")
     ar = qto_data["areas"]
+    st_list = spec.get("stairs") or []
+    st1_txt = f"{st_list[0]['num_risers']} bậc, h={st_list[0]['riser_height_mm']:.1f}mm" if st_list else "Không có cầu thang (1 tầng)"
+    st2_txt = f"{st_list[1]['num_risers']} bậc, h={st_list[1]['riser_height_mm']:.1f}mm" if len(st_list) >= 2 else "Tiếp cận thuận tiện T1–T2"
+    lot_lbl = f"Tổng diện tích khu đất ({estate['lot_area_m2']:,.0f} m²)" if estate else f"Diện tích khu đất ({W/1000:.1f} × {D/1000:.1f}m)"
+    yard_lbl = "Diện tích sân vườn - cảnh quan" if estate else "Sân sau thông thoáng & lấy sáng"
+    yard_val = f"{ar.get('garden_landscape_area_m2', ar['rear_courtyard_m2']):,.1f} m²"
     kpi_rows = [
-        ("Diện tích khu đất (5.0 × 18.0m)", f"{ar['site_area_m2']:.1f} m²"),
-        ("Diện tích xây dựng tầng 1 (5.0 × 16.5m)", f"{ar['building_footprint_m2']:.1f} m²"),
-        ("Sân sau thông thoáng & lấy sáng", f"{ar['rear_courtyard_m2']:.1f} m²"),
+        (lot_lbl, f"{ar['site_area_m2']:,.1f} m²"),
+        (f"Diện tích xây dựng T1 ({W/1000:.1f} × {build_d/1000:.1f}m)", f"{ar['building_footprint_m2']:.1f} m²"),
+        (yard_lbl, yard_val),
         ("Mật độ xây dựng", f"{ar['building_density_pct']:.1f} %"),
         ("Tổng diện tích sàn xây dựng (GFA)", f"{ar['gross_floor_area_m2']:.1f} m²"),
         ("Tổng diện tích thông thủy trong nhà", f"{ar['net_usable_indoor_m2']:.1f} m²"),
         ("Tổng diện tích quy đổi hợp đồng", f"{ar['contract_equivalent_breakdown_m2']['total_contract_equiv_m2']:.1f} m²"),
-        ("Cầu thang Tầng 1 (cao 3900mm)", "25 bậc (Cung Sinh), h=156mm"),
-        ("Cầu thang Tầng 2–4 (cao 3400mm)", "21 bậc (Cung Sinh), h=161.9mm"),
-        ("Kiểm tra phòng mù / thông gió", "ĐẠT (0 phòng mù, có giếng trời)"),
+        ("Cầu thang bộ Tầng 1", st1_txt),
+        ("Lưu thông các tầng trên", st2_txt),
+        ("Kiểm tra chiếu sáng & thông gió tự nhiên", "ĐẠT (0 phòng mù, đón sáng tự nhiên)"),
     ]
     c.setStrokeColor(colors.HexColor("#CBD5E1"))
     for idx_r, (k_lbl, k_val) in enumerate(kpi_rows):

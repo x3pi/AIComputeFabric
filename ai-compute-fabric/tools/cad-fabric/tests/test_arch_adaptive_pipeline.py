@@ -224,6 +224,50 @@ class TestArchAdaptivePipeline(unittest.TestCase):
             self.assertEqual(rc, 0)
             m_rev.assert_called_once()
 
+    def test_2000m2_polygonal_elderly_resort_villa_masterplan_and_d5_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            brief = adaptive_advisor.run_pre_design_research(
+                "Tôi có mảnh đất khoanh đỏ rộng 2000 mét vuông ở quê thiết kế biệt thự nghỉ dưỡng phù hợp người già hiện đại có sân vườn đẹp",
+                save_dir=os.path.join(tmp, "revisions", "rev1"),
+            )
+            self.assertEqual(brief["typology_id"], "villa")
+            self.assertAlmostEqual(brief["lot_area_m2"], 2000.0)
+            self.assertTrue(brief["elderly_friendly"])
+            self.assertIn("universal_elderly_access", brief["mandatory_subsystems"])
+
+            spec = nl_planner.compile_building_program_to_spec(
+                {
+                    "name": "Biệt Thự Nghỉ Dưỡng An Viên 2000m2",
+                    "building_type": "villa",
+                    "width_mm": 15600,
+                    "depth_mm": 17000,
+                    "floors": 2,
+                    "lot_area_m2": 2000.0,
+                    "estate_aspect_wh": 0.92,
+                    "estate_polygon_norm": [[0.14, 0.36], [0.50, 0.16], [0.79, 0.11], [0.86, 0.82], [0.39, 0.98]],
+                    "elderly_friendly": True,
+                },
+                adaptive_brief=brief,
+            )
+            self.assertIsNotNone(spec.get("estate_site"))
+            self.assertAlmostEqual(spec["estate_site"]["lot_area_m2"], 2000.0, places=0)
+            self.assertLess(spec["estate_site"]["building_coverage_pct"], 20.0)
+            self.assertGreater(spec["estate_site"]["green_ratio_pct"], 70.0)
+            self.assertGreaterEqual(len(spec["landscape_elements"]), 8)
+            self.assertTrue(any(sp["storey_id"] == "F1" and sp["kind"] == "bedroom" for sp in spec["spaces"]))
+
+            r1 = os.path.join(tmp, "revisions", "rev1")
+            os.makedirs(r1, exist_ok=True)
+            with open(os.path.join(r1, "design_spec.json"), "w", encoding="utf-8") as f:
+                json.dump(spec, f, ensure_ascii=False, indent=2)
+
+            built = arch_engine.build_full_bim_package(tmp, rev="rev1")
+            chk = built["checks"]
+            self.assertTrue(chk["all_ok"], msg=f"Gate failures: {[g for g in chk['results'] if not g['ok']]}")
+            gate_ids = {g["gate"] for g in chk["results"]}
+            self.assertIn("D5_elderly_accessibility", gate_ids)
+            self.assertEqual(built["estimate_summary"]["missing_gates_count"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -22,6 +22,7 @@
     "lightning_earthing"
   ],
   "recommended_subsystems": [
+    "universal_elderly_access",
     "elv_network_cctv",
     "fire_alarm_exit",
     "grease_trap_booster",

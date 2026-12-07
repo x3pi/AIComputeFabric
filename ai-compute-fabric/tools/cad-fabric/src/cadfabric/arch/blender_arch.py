@@ -379,33 +379,261 @@ def build_scene_from_spec(spec: dict):
         "sidewalk": make_mat("SidewalkStone", "#DDD5C9", roughness=0.78),
         "sidewalk_joint": make_mat("PaverJoint", "#BEB5A8", roughness=0.85),
         "asphalt": make_mat("StreetAsphalt", "#585D66", roughness=0.86),
+        "lawn_grass": make_mat("ResortLawnGrass", "#3E7C2B", roughness=0.76),
+        "earth_surround": make_mat("CountrysideMeadow", "#6D8556", roughness=0.88),
+        "koi_water": make_arch_glass_mat("KoiPondWater", "#0F766E", ior=1.333, roughness=0.025, refl_boost=0.30),
+        "basalt_stone": make_mat("BasaltNonSlipStone", "#6B7280", roughness=0.68),
+        "red_boundary": make_mat("RedBoundaryCoping", "#C8372D", roughness=0.45),
     }
 
     W = spec["site"]["width_mm"] / 1000.0
     D = spec["site"]["depth_mm"] / 1000.0
     rear_sb = spec["site"].get("rear_setback_mm", 1500) / 1000.0
     storeys = {s["id"]: s for s in spec.get("storeys") or []}
+    estate = spec.get("estate_site") if isinstance(spec.get("estate_site"), dict) and spec["estate_site"].get("enabled") else None
 
-    # 0. Street, Stone Paver Sidewalk, White Plinth Step & Out-of-Camera Reflection Trees!
-    add_box("CTX_Sidewalk", (-9.0, -2.65, -0.14), (W + 9.0, 0.25, 0.0), mats["sidewalk"], col_decor)
-    for sx_i in range(-12, 24):
-        gx = sx_i * 0.60
-        add_box(f"CTX_PaverGrooveX_{sx_i}", (gx - 0.008, -2.65, -0.002), (gx + 0.008, 0.0, 0.002), mats["sidewalk_joint"], col_decor)
-    add_box("CTX_Curb", (-9.0, -2.80, -0.22), (W + 9.0, -2.65, 0.01), mats["plinth_white"], col_decor)
-    add_box("CTX_Asphalt", (-14.0, -16.0, -0.24), (W + 14.0, -2.80, -0.12), mats["asphalt"], col_decor)
-    add_box("CTX_ShopPlinth", (0.0, -0.12, 0.0), (W, 0.30, 0.12), mats["plinth_white"], col_main)
-    add_box("CTX_GroundRear", (-8.0, 0.0, -0.20), (W + 8.0, D + 6.0, -0.02), mats["sidewalk"], col_decor)
+    if estate and estate.get("boundary_polygon_mm"):
+        import bmesh
+        poly_m = [[pt[0] / 1000.0, pt[1] / 1000.0] for pt in estate["boundary_polygon_mm"]]
+        min_xm, min_ym, max_xm, max_ym = [v / 1000.0 for v in estate["bbox_mm"]]
+        # Surrounding rural meadow base
+        add_box("CTX_CountrysideMeadow", (min_xm - 22.0, min_ym - 22.0, -0.32), (max_xm + 22.0, max_ym + 22.0, -0.15), mats["earth_surround"], col_decor)
+        # Exact polygonal lush lawn parcel (`LS-LAWN-CARPET`)
+        bm_l = bmesh.new()
+        top_vs = [bm_l.verts.new((px, py, -0.02)) for px, py in poly_m]
+        bot_vs = [bm_l.verts.new((px, py, -0.18)) for px, py in poly_m]
+        bm_l.faces.new(top_vs)
+        bm_l.faces.new(list(reversed(bot_vs)))
+        for idx_p in range(len(poly_m)):
+            jn = (idx_p + 1) % len(poly_m)
+            bm_l.faces.new((top_vs[idx_p], top_vs[jn], bot_vs[jn], bot_vs[idx_p]))
+        bmesh.ops.recalc_face_normals(bm_l, faces=bm_l.faces)
+        me_l = bpy.data.meshes.new("LS-LAWN-CARPET")
+        bm_l.to_mesh(me_l)
+        bm_l.free()
+        ob_l = bpy.data.objects.new("LS-LAWN-CARPET", me_l)
+        ob_l.data.materials.append(mats["lawn_grass"])
+        _link_col(ob_l, col_main)
 
-    # Invisible-to-camera street trees across the road for subtle green glass reflections (never eclipsing direct sunlight!)
-    for tx_tree, ty_tree, tz_tree, tr_rad in [(-3.2, -9.5, 4.2, 2.2), (3.8, -10.5, 5.4, 2.5), (7.8, -8.8, 4.8, 2.1)]:
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=tr_rad, location=(tx_tree, ty_tree, tz_tree))
-        tr_obj = bpy.context.active_object
-        bpy.ops.object.shade_smooth()
-        tr_obj.name = f"ReflStreetTree_{tx_tree}"
-        tr_obj.data.materials.append(mats["foliage_bright"])
-        tr_obj.visible_camera = False
-        tr_obj.visible_shadow = False  # Keep 100% golden sunlight on the front facade!
-        _link_col(tr_obj, col_decor)
+        # Villa stone veranda apron & plinth
+        add_box("CTX_VillaVerandaApron", (-0.85, -1.65, -0.01), (W + 0.85, D + 0.85, 0.14), mats["plinth_white"], col_main)
+
+        # Front rural road along `road_segment_mm`
+        rseg_m = [[p[0] / 1000.0, p[1] / 1000.0] for p in (estate.get("road_segment_mm") or [estate["boundary_polygon_mm"][0], estate["boundary_polygon_mm"][1]])]
+        rx1, ry1 = rseg_m[0]
+        rx2, ry2 = rseg_m[1]
+        r_ang = math.atan2(ry2 - ry1, rx2 - rx1)
+        r_len = max(12.0, math.hypot(rx2 - rx1, ry2 - ry1) + 14.0)
+        nx_r, ny_r = math.sin(r_ang) * 3.2, -math.cos(r_ang) * 3.2
+        if (0.5 * (rx1 + rx2) + nx_r - W * 0.5) ** 2 + (0.5 * (ry1 + ry2) + ny_r - D * 0.5) ** 2 < (0.5 * (rx1 + rx2) - W * 0.5) ** 2 + (0.5 * (ry1 + ry2) - D * 0.5) ** 2:
+            nx_r, ny_r = -nx_r, -ny_r
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.5 * (rx1 + rx2) + nx_r, 0.5 * (ry1 + ry2) + ny_r, -0.09))
+        rd_ob = bpy.context.active_object
+        rd_ob.name = "CTX_RuralAccessRoad"
+        rd_ob.scale = (r_len, 5.2, 0.12)
+        rd_ob.rotation_euler = Euler((0.0, 0.0, r_ang), "XYZ")
+        rd_ob.data.materials.append(mats["asphalt"])
+        _link_col(rd_ob, col_decor)
+
+        ls_map = {x["id"]: x for x in (spec.get("landscape_elements") or [])}
+        gate_xy_m = [v / 1000.0 for v in (estate.get("gate_pos_mm") or [0.0, min_ym * 1000.0])]
+
+        # Perimeter Fence (`LS-FENCE-PERIM_*`) with stone base, architectural dark slats & terracotta-red coping marker
+        for idx_e in range(len(poly_m)):
+            pa, pb = poly_m[idx_e], poly_m[(idx_e + 1) % len(poly_m)]
+            seg_len = math.hypot(pb[0] - pa[0], pb[1] - pa[1])
+            ang_e = math.atan2(pb[1] - pa[1], pb[0] - pa[0])
+            mx_e, my_e = 0.5 * (pa[0] + pb[0]), 0.5 * (pa[1] + pb[1])
+            # Leave clear opening at main gate on road edge
+            if idx_e == estate.get("road_edge_index", 0):
+                for sub_i, (p_s, p_t) in enumerate(((pa, [gate_xy_m[0] - 2.5 * math.cos(ang_e), gate_xy_m[1] - 2.5 * math.sin(ang_e)]), ([gate_xy_m[0] + 2.5 * math.cos(ang_e), gate_xy_m[1] + 2.5 * math.sin(ang_e)], pb))):
+                    sl = math.hypot(p_t[0] - p_s[0], p_t[1] - p_s[1])
+                    if sl > 0.8:
+                        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.5 * (p_s[0] + p_t[0]), 0.5 * (p_s[1] + p_t[1]), 0.42))
+                        fb = bpy.context.active_object
+                        fb.name = f"LS-FENCE-PERIM_Front_{sub_i}"
+                        fb.scale = (sl, 0.24, 0.88)
+                        fb.rotation_euler = Euler((0.0, 0.0, ang_e), "XYZ")
+                        fb.data.materials.append(mats["sidewalk"])
+                        _link_col(fb, col_main)
+                        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.5 * (p_s[0] + p_t[0]), 0.5 * (p_s[1] + p_t[1]), 0.90))
+                        fc = bpy.context.active_object
+                        fc.name = f"LS-FENCE-PERIM_CapFront_{sub_i}"
+                        fc.scale = (sl, 0.30, 0.08)
+                        fc.rotation_euler = Euler((0.0, 0.0, ang_e), "XYZ")
+                        fc.data.materials.append(mats["red_boundary"])
+                        _link_col(fc, col_main)
+            else:
+                bpy.ops.mesh.primitive_cube_add(size=1.0, location=(mx_e, my_e, 0.55))
+                fb = bpy.context.active_object
+                fb.name = f"LS-FENCE-PERIM_Wall_{idx_e}"
+                fb.scale = (seg_len, 0.24, 1.15)
+                fb.rotation_euler = Euler((0.0, 0.0, ang_e), "XYZ")
+                fb.data.materials.append(mats["sidewalk"])
+                _link_col(fb, col_main)
+                bpy.ops.mesh.primitive_cube_add(size=1.0, location=(mx_e, my_e, 1.16))
+                fc = bpy.context.active_object
+                fc.name = f"LS-FENCE-PERIM_Cap_{idx_e}"
+                fc.scale = (seg_len, 0.30, 0.08)
+                fc.rotation_euler = Euler((0.0, 0.0, ang_e), "XYZ")
+                fc.data.materials.append(mats["red_boundary"])
+                _link_col(fc, col_main)
+
+        # Main Resort Entrance Gate (`LS-GATE-MAIN_*`)
+        for side_g in (-2.5, 2.5):
+            px_g = gate_xy_m[0] + side_g * math.cos(r_ang)
+            py_g = gate_xy_m[1] + side_g * math.sin(r_ang)
+            add_box(f"LS-GATE-MAIN_Pillar_{side_g}", (px_g - 0.28, py_g - 0.28, 0.0), (px_g + 0.28, py_g + 0.28, 2.55), mats["plinth_white"], col_main)
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(gate_xy_m[0], gate_xy_m[1], 2.55))
+        gt_roof = bpy.context.active_object
+        gt_roof.name = "LS-GATE-MAIN_Canopy"
+        gt_roof.scale = (5.8, 1.2, 0.18)
+        gt_roof.rotation_euler = Euler((0.0, 0.0, r_ang), "XYZ")
+        gt_roof.data.materials.append(mats["oak_timber"])
+        _link_col(gt_roof, col_main)
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(gate_xy_m[0], gate_xy_m[1], 1.15))
+        gt_leaf = bpy.context.active_object
+        gt_leaf.name = "LS-GATE-MAIN_Leaves"
+        gt_leaf.scale = (4.5, 0.08, 2.10)
+        gt_leaf.rotation_euler = Euler((0.0, 0.0, r_ang), "XYZ")
+        gt_leaf.data.materials.append(mats["honey_oak"])
+        _link_col(gt_leaf, col_main)
+
+        # Paved Stone Driveway & Covered Carport (`LS-DRIVEWAY-PARKING_*`)
+        drv = ls_map.get("LS-DRIVEWAY-PARKING")
+        if drv:
+            pkx, pky = drv["pos_mm"][0] / 1000.0, drv["pos_mm"][1] / 1000.0
+            add_box("LS-DRIVEWAY-PARKING_Pad", (pkx - 3.0, pky - 3.0, -0.01), (pkx + 3.0, pky + 3.0, 0.04), mats["basalt_stone"], col_main)
+            pts_d = [[p[0] / 1000.0, p[1] / 1000.0] for p in (drv.get("path_mm") or [])]
+            for id_p in range(len(pts_d) - 1):
+                da, db = pts_d[id_p], pts_d[id_p + 1]
+                dl = math.hypot(db[0] - da[0], db[1] - da[1])
+                dang = math.atan2(db[1] - da[1], db[0] - da[0])
+                bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.5 * (da[0] + db[0]), 0.5 * (da[1] + db[1]), 0.01))
+                dob = bpy.context.active_object
+                dob.name = f"LS-DRIVEWAY-PARKING_Seg_{id_p}"
+                dob.scale = (dl + 0.6, 3.6, 0.04)
+                dob.rotation_euler = Euler((0.0, 0.0, dang), "XYZ")
+                dob.data.materials.append(mats["basalt_stone"])
+                _link_col(dob, col_main)
+
+        # Barrier-Free 1:12 Elderly Accessibility Ramp (`LS-RAMP-ELDERLY_*`) with Dual Stainless Handrails
+        rmp = ls_map.get("LS-RAMP-ELDERLY")
+        if rmp:
+            rx_m, ry_m = rmp["pos_mm"][0] / 1000.0, rmp["pos_mm"][1] / 1000.0
+            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(rx_m, ry_m, 0.06))
+            rob = bpy.context.active_object
+            rob.name = "LS-RAMP-ELDERLY_Slope"
+            rob.scale = (5.4, 1.38, 0.14)
+            rob.rotation_euler = Euler((0.0, math.radians(-2.2), 0.0), "XYZ")
+            rob.data.materials.append(mats["sidewalk"])
+            _link_col(rob, col_main)
+            for ry_off in (-0.64, 0.64):
+                for hz in (0.72, 0.92):
+                    add_box(f"LS-RAMP-ELDERLY_Rail_{ry_off}_{hz}", (rx_m - 2.65, ry_m + ry_off - 0.02, hz - 0.02), (rx_m + 2.65, ry_m + ry_off + 0.02, hz + 0.02), mats["stainless"], col_main)
+                for px_i in (-2.5, -0.8, 0.9, 2.5):
+                    add_cyl(f"LS-RAMP-ELDERLY_Post_{ry_off}_{px_i}", 0.02, 0.94, (rx_m + px_i, ry_m + ry_off, 0.47), mats["stainless"], col_main, vertices=10)
+
+        # Ecological Koi Pond & Timber Viewing Deck (`LS-KOI-POND_*`)
+        koi = ls_map.get("LS-KOI-POND")
+        if koi:
+            kx_m, ky_m = koi["pos_mm"][0] / 1000.0, koi["pos_mm"][1] / 1000.0
+            kw_m, kd_m = koi["size_mm"][0] / 1000.0, koi["size_mm"][1] / 1000.0
+            add_box("LS-KOI-POND_Rim", (kx_m - kw_m * 0.5 - 0.25, ky_m - kd_m * 0.5 - 0.25, -0.02), (kx_m + kw_m * 0.5 + 0.25, ky_m + kd_m * 0.5 + 0.25, 0.16), mats["basalt_stone"], col_main)
+            add_box("LS-KOI-POND_Water", (kx_m - kw_m * 0.48, ky_m - kd_m * 0.48, 0.02), (kx_m + kw_m * 0.48, ky_m + kd_m * 0.48, 0.13), mats["koi_water"], col_main)
+            add_box("LS-KOI-POND_Deck", (kx_m - kw_m * 0.5 - 1.65, ky_m - kd_m * 0.48, 0.02), (kx_m - kw_m * 0.46, ky_m + kd_m * 0.48, 0.19), mats["honey_oak"], col_main)
+            for bi in range(10):
+                ang_b = bi * (2.0 * math.pi / 10.0)
+                bx_p = kx_m + math.cos(ang_b) * (kw_m * 0.49)
+                by_p = ky_m + math.sin(ang_b) * (kd_m * 0.49)
+                bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.32 + 0.08 * (bi % 3), location=(bx_p, by_p, 0.14))
+                rk = bpy.context.active_object
+                rk.name = f"LS-KOI-POND_Boulder_{bi}"
+                rk.scale = (1.2, 0.9, 0.65)
+                rk.data.materials.append(mats["basalt_stone"])
+                _link_col(rk, col_main)
+
+        # Garden Tea & Meditation Pavilion (`LS-TEA-PAVILION_*`)
+        pav = ls_map.get("LS-TEA-PAVILION")
+        if pav:
+            vx_m, vy_m = pav["pos_mm"][0] / 1000.0, pav["pos_mm"][1] / 1000.0
+            add_box("LS-TEA-PAVILION_Deck", (vx_m - 2.1, vy_m - 2.1, -0.01), (vx_m + 2.1, vy_m + 2.1, 0.18), mats["oak_timber"], col_main)
+            for cx_p in (-1.75, 1.75):
+                for cy_p in (-1.75, 1.75):
+                    add_box(f"LS-TEA-PAVILION_Col_{cx_p}_{cy_p}", (vx_m + cx_p - 0.10, vy_m + cy_p - 0.10, 0.18), (vx_m + cx_p + 0.10, vy_m + cy_p + 0.10, 2.55), mats["dark_timber"], col_main)
+            _add_pitched_roof("LS-TEA-PAVILION_Roof", vx_m - 2.45, vy_m - 2.45, vx_m + 2.45, vy_m + 2.45, 2.55, 3.55, mats["roof_tile"], col_main)
+            add_box("LS-TEA-PAVILION_TeaTable", (vx_m - 0.75, vy_m - 0.45, 0.18), (vx_m + 0.75, vy_m + 0.45, 0.62), mats["honey_oak"], col_main)
+
+        # 1.5m Non-Slip Elderly Walking Loop + Benches (`LS-WALK-PATH_*`) & Bollards (`LS-GARDEN-LIGHTS_*`)
+        wlk = ls_map.get("LS-WALK-PATH")
+        if wlk and wlk.get("loop_mm"):
+            lp_m = [[p[0] / 1000.0, p[1] / 1000.0] for p in wlk["loop_mm"]]
+            for iw in range(len(lp_m)):
+                wa, wb = lp_m[iw], lp_m[(iw + 1) % len(lp_m)]
+                wl = math.hypot(wb[0] - wa[0], wb[1] - wa[1])
+                wang = math.atan2(wb[1] - wa[1], wb[0] - wa[0])
+                bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.5 * (wa[0] + wb[0]), 0.5 * (wa[1] + wb[1]), 0.015))
+                wob = bpy.context.active_object
+                wob.name = f"LS-WALK-PATH_Seg_{iw}"
+                wob.scale = (wl + 0.4, 1.50, 0.04)
+                wob.rotation_euler = Euler((0.0, 0.0, wang), "XYZ")
+                wob.data.materials.append(mats["sidewalk"])
+                _link_col(wob, col_main)
+                if iw % 2 == 0:
+                    bx_m = 0.5 * (wa[0] + wb[0]) + math.sin(wang) * 1.15
+                    by_m = 0.5 * (wa[1] + wb[1]) - math.cos(wang) * 1.15
+                    add_box(f"LS-WALK-PATH_Bench_{iw}", (bx_m - 0.70, by_m - 0.28, 0.02), (bx_m + 0.70, by_m + 0.28, 0.46), mats["honey_oak"], col_main)
+
+        glights = ls_map.get("LS-GARDEN-LIGHTS")
+        if glights and glights.get("points_mm"):
+            for ig, gpt in enumerate(glights["points_mm"]):
+                gx_l, gy_l = gpt[0] / 1000.0, gpt[1] / 1000.0
+                add_cyl(f"LS-GARDEN-LIGHTS_Post_{ig}", 0.07, 0.58, (gx_l, gy_l, 0.29), mats["alu_charcoal"], col_main, vertices=12)
+                add_cyl(f"LS-GARDEN-LIGHTS_Glow_{ig}", 0.075, 0.10, (gx_l, gy_l, 0.62), mats["cove_led"], col_main, vertices=12)
+
+        # Orchard & Shade Trees (`LS-TREES-ORCHARD_*`) + Raised Senior Herb Beds (+0.65m)
+        trees = ls_map.get("LS-TREES-ORCHARD")
+        if trees and trees.get("trees_mm"):
+            leaf_palette = [mats["foliage_deep"], mats["foliage_mid"], mats["foliage_bright"]]
+            for it, (tx_m, ty_m, th_mm) in enumerate(trees["trees_mm"]):
+                tx, ty, tr = tx_m / 1000.0, ty_m / 1000.0, max(1.3, (th_mm / 1000.0) * 0.46)
+                trunk_h = tr * 1.35
+                add_cyl(f"LS-TREES-ORCHARD_Trunk_{it}", 0.14, trunk_h, (tx, ty, trunk_h * 0.5), mats["dark_timber"], col_main, vertices=10)
+                for cl_i, (ox_c, oy_c, oz_c, sc_c) in enumerate(((0.0, 0.0, trunk_h + tr * 0.55, 1.0), (tr * 0.42, -tr * 0.25, trunk_h + tr * 0.30, 0.72), (-tr * 0.38, tr * 0.32, trunk_h + tr * 0.35, 0.76))):
+                    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=tr * sc_c, location=(tx + ox_c, ty + oy_c, oz_c))
+                    can = bpy.context.active_object
+                    bpy.ops.object.shade_smooth()
+                    can.name = f"LS-TREES-ORCHARD_Canopy_{it}_{cl_i}"
+                    can.scale = (1.05, 1.05, 0.78)
+                    can.data.materials.append(leaf_palette[(it + cl_i) % 3])
+                    _link_col(can, col_main)
+        for hb_i in range(3):
+            hx0 = W * 0.18 + hb_i * 3.2
+            hy0 = D + 2.6
+            if hx0 + 2.2 < max_xm - 2.0 and hy0 + 1.1 < max_ym - 2.0:
+                add_box(f"LS-TREES-ORCHARD_RaisedHerbBed_{hb_i}", (hx0, hy0, 0.0), (hx0 + 2.2, hy0 + 0.95, 0.65), mats["oak_timber"], col_main)
+                _add_planter_hedge(f"LS-TREES-ORCHARD_HerbFoliage_{hb_i}", hx0, hx0 + 2.2, hy0 + 0.25, 0.68, mats, col_main)
+    else:
+        # 0. Urban Street, Stone Paver Sidewalk, White Plinth Step & Out-of-Camera Reflection Trees!
+        add_box("CTX_Sidewalk", (-9.0, -2.65, -0.14), (W + 9.0, 0.25, 0.0), mats["sidewalk"], col_decor)
+        for sx_i in range(-12, 24):
+            gx = sx_i * 0.60
+            add_box(f"CTX_PaverGrooveX_{sx_i}", (gx - 0.008, -2.65, -0.002), (gx + 0.008, 0.0, 0.002), mats["sidewalk_joint"], col_decor)
+        add_box("CTX_Curb", (-9.0, -2.80, -0.22), (W + 9.0, -2.65, 0.01), mats["plinth_white"], col_decor)
+        add_box("CTX_Asphalt", (-14.0, -16.0, -0.24), (W + 14.0, -2.80, -0.12), mats["asphalt"], col_decor)
+        add_box("CTX_ShopPlinth", (0.0, -0.12, 0.0), (W, 0.30, 0.12), mats["plinth_white"], col_main)
+        add_box("CTX_GroundRear", (-8.0, 0.0, -0.20), (W + 8.0, D + 6.0, -0.02), mats["sidewalk"], col_decor)
+
+        # Invisible-to-camera street trees across the road for subtle green glass reflections (never eclipsing direct sunlight!)
+        for tx_tree, ty_tree, tz_tree, tr_rad in [(-3.2, -9.5, 4.2, 2.2), (3.8, -10.5, 5.4, 2.5), (7.8, -8.8, 4.8, 2.1)]:
+            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=tr_rad, location=(tx_tree, ty_tree, tz_tree))
+            tr_obj = bpy.context.active_object
+            bpy.ops.object.shade_smooth()
+            tr_obj.name = f"ReflStreetTree_{tx_tree}"
+            tr_obj.data.materials.append(mats["foliage_bright"])
+            tr_obj.visible_camera = False
+            tr_obj.visible_shadow = False  # Keep 100% golden sunlight on the front facade!
+            _link_col(tr_obj, col_decor)
 
     # 1. Slabs & Warm Terrazzo Restaurant Floors
     for sl in spec.get("slabs") or []:
@@ -1030,66 +1258,131 @@ def render_all_views(spec: dict, renders_dir: str, blend_out: str, samples: int 
     ) / 1000.0
     front_sb_cam = spec["site"].get("front_setback_mm", 0) / 1000.0
     elev_dist = max(18.0, total_h_m * 1.76, W * 2.55)
+    estate = spec.get("estate_site") if isinstance(spec.get("estate_site"), dict) and spec["estate_site"].get("enabled") else None
 
     if samples > 0:
-        # ---- View 1: 2-Point Shift-Lens Front Elevation dynamically framed to `(W, total_h_m)` ----
-        sc.render.resolution_x = 1200
-        sc.render.resolution_y = 1720
-        cam.location = Vector((W * 0.5, front_sb_cam - elev_dist, 1.85))
-        cam.rotation_euler = Euler((math.radians(90.0), 0.0, 0.0), "XYZ")
-        cam.data.lens = 46.0
-        cam.data.shift_y = max(0.08, min(0.24, (total_h_m * 0.5 - 1.85) / (elev_dist * 0.78)))
-        p1 = os.path.join(renders_dir, "01_facade_shift_lens.png")
-        sc.render.filepath = p1
-        bpy.ops.render.render(write_still=True)
-        out_files.append(p1)
+        if estate and estate.get("bbox_mm"):
+            min_xm, min_ym, max_xm, max_ym = [v / 1000.0 for v in estate["bbox_mm"]]
+            est_cx, est_cy = 0.5 * (min_xm + max_xm), 0.5 * (min_ym + max_ym)
+            est_span = max(max_xm - min_xm, max_ym - min_ym)
 
-        # ---- View 2: 3/4 Exterior Aerial Perspective ----
-        sc.render.resolution_x = 1600
-        sc.render.resolution_y = 1200
-        cam.data.shift_y = 0.0
-        cam.data.lens = 36.0
-        cam.location = Vector((W + max(14.0, total_h_m * 1.15), front_sb_cam - max(13.0, D * 0.92), total_h_m * 1.05))
-        point_at(cam, (W * 0.45, D * 0.40, total_h_m * 0.45))
-        p2 = os.path.join(renders_dir, "02_axonometric_3d.png")
-        sc.render.filepath = p2
-        bpy.ops.render.render(write_still=True)
-        out_files.append(p2)
+            # ---- View 1: Resort Villa & Front Garden / Ramp Hero Perspective (Landscape 16:11) ----
+            sc.render.resolution_x = 1600
+            sc.render.resolution_y = 1120
+            cam.data.lens = 35.0
+            cam.data.shift_y = 0.04
+            cam.location = Vector((W * 0.56, max(min_ym + 2.2, -min(19.5, W * 1.35)), 2.35))
+            point_at(cam, (W * 0.50, D * 0.25, total_h_m * 0.44))
+            p1 = os.path.join(renders_dir, "01_facade_shift_lens.png")
+            sc.render.filepath = p1
+            bpy.ops.render.render(write_still=True)
+            out_files.append(p1)
 
-        # ---- View 3: 3D Longitudinal Section Cutaway (Dollhouse across all storeys) ----
-        col_east_wall.hide_render = True
-        cam.data.lens = 34.0
-        cam.location = Vector((W + max(16.0, D * 1.15), D * 0.44, total_h_m * 0.57))
-        point_at(cam, (W * 0.35, D * 0.44, total_h_m * 0.46))
-        p3 = os.path.join(renders_dir, "03_section_dollhouse_3d.png")
-        sc.render.filepath = p3
-        bpy.ops.render.render(write_still=True)
-        out_files.append(p3)
-        col_east_wall.hide_render = False
+            # ---- View 2: Full 2,000 m² Bird's-Eye Aerial Masterplan (Red-Rimmed Parcel + Koi + Pavilion + Orchard) ----
+            sc.render.resolution_x = 1600
+            sc.render.resolution_y = 1200
+            cam.data.shift_y = 0.0
+            cam.data.lens = 32.0
+            cam.location = Vector((est_cx + est_span * 0.52, min_ym - est_span * 0.58, est_span * 0.74))
+            point_at(cam, (est_cx, est_cy, 1.2))
+            p2 = os.path.join(renders_dir, "02_axonometric_3d.png")
+            sc.render.filepath = p2
+            bpy.ops.render.render(write_still=True)
+            out_files.append(p2)
 
-        # ---- View 4: Pedestrian Eye-Level Approach ----
-        sc.render.resolution_x = 1500
-        sc.render.resolution_y = 1120
-        cam.data.lens = 34.0
-        cam.data.shift_y = 0.09
-        cam.location = Vector((W * 0.5 - W * 0.22, front_sb_cam - max(7.2, W * 1.48), 1.65))
-        cam.rotation_euler = Euler((math.radians(90.0), 0.0, math.radians(-8.2)), "XYZ")
-        p4 = os.path.join(renders_dir, "04_shopfront_eyelevel.png")
-        sc.render.filepath = p4
-        bpy.ops.render.render(write_still=True)
-        out_files.append(p4)
+            # ---- View 3: 3D Longitudinal Section Cutaway (Showing F1 Senior Suite + Living + F2) ----
+            col_east_wall.hide_render = True
+            cam.data.lens = 34.0
+            cam.location = Vector((W + max(16.0, D * 1.12), D * 0.46, total_h_m * 0.62))
+            point_at(cam, (W * 0.42, D * 0.46, total_h_m * 0.42))
+            p3 = os.path.join(renders_dir, "03_section_dollhouse_3d.png")
+            sc.render.filepath = p3
+            bpy.ops.render.render(write_still=True)
+            out_files.append(p3)
+            col_east_wall.hide_render = False
 
-        # ---- View 5: Ground-Floor Interior Hall Perspective ----
-        sc.render.resolution_x = 1500
-        sc.render.resolution_y = 1050
-        cam.data.lens = 24.0
-        cam.data.shift_y = 0.0
-        cam.location = Vector((W * 0.5, front_sb_cam + 0.55, 1.52))
-        point_at(cam, (W * 0.5, front_sb_cam + min(6.2, D * 0.36), 1.55))
-        p5 = os.path.join(renders_dir, "05_interior_restaurant_hall.png")
-        sc.render.filepath = p5
-        bpy.ops.render.render(write_still=True)
-        out_files.append(p5)
+            # ---- View 4: Koi Pond, Tea Pavilion & Garden Walking Path Eye-Level View ----
+            sc.render.resolution_x = 1500
+            sc.render.resolution_y = 1120
+            cam.data.lens = 28.0
+            cam.data.shift_y = 0.0
+            cam.location = Vector((min(max_xm - 2.2, W + 9.5), max(min_ym + 2.5, -10.5), 1.75))
+            point_at(cam, (W * 0.55, D * 0.28, total_h_m * 0.36))
+            p4 = os.path.join(renders_dir, "04_shopfront_eyelevel.png")
+            sc.render.filepath = p4
+            bpy.ops.render.render(write_still=True)
+            out_files.append(p4)
+
+            # ---- View 5: Ground-Floor Sunlit Living Lounge & Garden View ----
+            sc.render.resolution_x = 1500
+            sc.render.resolution_y = 1050
+            cam.data.lens = 24.0
+            cam.data.shift_y = 0.0
+            cam.location = Vector((W * 0.5, front_sb_cam + 0.65, 1.52))
+            point_at(cam, (W * 0.5, front_sb_cam + min(6.5, D * 0.36), 1.50))
+            p5 = os.path.join(renders_dir, "05_interior_restaurant_hall.png")
+            sc.render.filepath = p5
+            bpy.ops.render.render(write_still=True)
+            out_files.append(p5)
+        else:
+            # ---- View 1: 2-Point Shift-Lens Front Elevation dynamically framed to `(W, total_h_m)` ----
+            sc.render.resolution_x = 1200
+            sc.render.resolution_y = 1720
+            cam.location = Vector((W * 0.5, front_sb_cam - elev_dist, 1.85))
+            cam.rotation_euler = Euler((math.radians(90.0), 0.0, 0.0), "XYZ")
+            cam.data.lens = 46.0
+            cam.data.shift_y = max(0.08, min(0.24, (total_h_m * 0.5 - 1.85) / (elev_dist * 0.78)))
+            p1 = os.path.join(renders_dir, "01_facade_shift_lens.png")
+            sc.render.filepath = p1
+            bpy.ops.render.render(write_still=True)
+            out_files.append(p1)
+
+            # ---- View 2: 3/4 Exterior Aerial Perspective ----
+            sc.render.resolution_x = 1600
+            sc.render.resolution_y = 1200
+            cam.data.shift_y = 0.0
+            cam.data.lens = 36.0
+            cam.location = Vector((W + max(14.0, total_h_m * 1.15), front_sb_cam - max(13.0, D * 0.92), total_h_m * 1.05))
+            point_at(cam, (W * 0.45, D * 0.40, total_h_m * 0.45))
+            p2 = os.path.join(renders_dir, "02_axonometric_3d.png")
+            sc.render.filepath = p2
+            bpy.ops.render.render(write_still=True)
+            out_files.append(p2)
+
+            # ---- View 3: 3D Longitudinal Section Cutaway (Dollhouse across all storeys) ----
+            col_east_wall.hide_render = True
+            cam.data.lens = 34.0
+            cam.location = Vector((W + max(16.0, D * 1.15), D * 0.44, total_h_m * 0.57))
+            point_at(cam, (W * 0.35, D * 0.44, total_h_m * 0.46))
+            p3 = os.path.join(renders_dir, "03_section_dollhouse_3d.png")
+            sc.render.filepath = p3
+            bpy.ops.render.render(write_still=True)
+            out_files.append(p3)
+            col_east_wall.hide_render = False
+
+            # ---- View 4: Pedestrian Eye-Level Approach ----
+            sc.render.resolution_x = 1500
+            sc.render.resolution_y = 1120
+            cam.data.lens = 34.0
+            cam.data.shift_y = 0.09
+            cam.location = Vector((W * 0.5 - W * 0.22, front_sb_cam - max(7.2, W * 1.48), 1.65))
+            cam.rotation_euler = Euler((math.radians(90.0), 0.0, math.radians(-8.2)), "XYZ")
+            p4 = os.path.join(renders_dir, "04_shopfront_eyelevel.png")
+            sc.render.filepath = p4
+            bpy.ops.render.render(write_still=True)
+            out_files.append(p4)
+
+            # ---- View 5: Ground-Floor Interior Hall Perspective ----
+            sc.render.resolution_x = 1500
+            sc.render.resolution_y = 1050
+            cam.data.lens = 24.0
+            cam.data.shift_y = 0.0
+            cam.location = Vector((W * 0.5, front_sb_cam + 0.55, 1.52))
+            point_at(cam, (W * 0.5, front_sb_cam + min(6.2, D * 0.36), 1.55))
+            p5 = os.path.join(renders_dir, "05_interior_restaurant_hall.png")
+            sc.render.filepath = p5
+            bpy.ops.render.render(write_still=True)
+            out_files.append(p5)
 
     if blend_out:
         col_mep.hide_render = False

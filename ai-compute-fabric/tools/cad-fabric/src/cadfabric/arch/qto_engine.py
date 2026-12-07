@@ -185,11 +185,16 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
     eq_yard = rear_yard_m2 * float(factors["rear_courtyard_paved"])
     contract_equiv_m2 = eq_foundation + eq_floors + eq_terrace + eq_roof + eq_yard
 
+    estate = spec.get("estate_site") if isinstance(spec.get("estate_site"), dict) else None
+    total_land_m2 = float(estate["lot_area_m2"]) if (estate and estate.get("lot_area_m2")) else site_area_m2
+
     areas_report = {
-        "site_area_m2": round(site_area_m2, 2),
+        "site_area_m2": round(total_land_m2, 2),
+        "building_lot_envelope_m2": round(site_area_m2, 2),
         "building_footprint_m2": round(footprint_m2, 2),
         "rear_courtyard_m2": round(rear_yard_m2, 2),
-        "building_density_pct": round((footprint_m2 / site_area_m2) * 100.0, 1) if site_area_m2 else 0.0,
+        "garden_landscape_area_m2": round(max(0.0, total_land_m2 - footprint_m2), 2),
+        "building_density_pct": round((footprint_m2 / total_land_m2) * 100.0, 1) if total_land_m2 else 0.0,
         "gross_floor_area_m2": round(total_gfa_m2, 2),
         "net_usable_indoor_m2": round(total_nfa_m2, 2),
         "open_terrace_m2": round(total_terrace_m2, 2),
@@ -520,6 +525,21 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
                 "qty": round(tot_m, 2), "unit": "md",
                 "formula": "modular_subsystem_3d_route_sum", "status": "VERIFIED",
             })
+
+    # 2d-quinquies. Estate Masterplan Landscape & Universal-Access Siteworks (`08_LANDSCAPE_AND_SITEWORKS`)
+    for ls_it in spec.get("landscape_elements") or []:
+        qto_records.append({
+            "element_id": ls_it["id"],
+            "ifc_guid": ls_it["ifc_guid"],
+            "storey_id": ls_it.get("storey_id", "SITE"),
+            "wbs": "08_LANDSCAPE_AND_SITEWORKS",
+            "work_code": ls_it["work_code"],
+            "description": ls_it.get("name", ls_it["id"]),
+            "qty": ls_it["qty"],
+            "unit": ls_it["unit"],
+            "formula": "estate_masterplan_polygon_geometry",
+            "status": ls_it.get("status", "VERIFIED"),
+        })
 
     # 2e. Structural Rebar (`BBS` when Engineer-Approved, otherwise Mandatory `Null != 0` Gate!) & Deep Foundation Gate
     bbs_data = compute_approved_bbs(spec)

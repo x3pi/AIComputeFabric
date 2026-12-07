@@ -22,6 +22,7 @@ Available modular `subsystem_id` values:
 - `grease_trap_booster`: Bẫy tách mỡ 3 ngăn khu bếp & bơm tăng áp biến tần lắp mái
 - `elv_network_cctv`: Điện nhẹ ELV (Tủ Rack, Wi-Fi 6 từng tầng, Camera PoE, Loa BGM)
 - `backup_ats_ups`: Nguồn dự phòng ATS / UPS Online cho tải ưu tiên
+- `universal_elderly_access`: Tiếp cận không rào cản & an toàn người cao tuổi (Thanh vịn + ghế tắm WC, nút gọi khẩn SOS IP65, đèn dẫn hướng đêm)
 
 Rules:
 - Dimensions MUST be positive integers in millimeters (`mm`). Never use floats for mm.
@@ -39,6 +40,10 @@ into a complete, compositional per-storey `BuildingProgram` JSON object (output 
   "building_type": "townhouse | villa | shophouse | restaurant | cafe | office | mini_hotel | clinic | kindergarten | light_industrial",
   "width_mm": 5000,
   "depth_mm": 18000,
+  "lot_area_m2": 0,
+  "estate_aspect_wh": 0.95,
+  "estate_polygon_norm": [],
+  "elderly_friendly": false,
   "front_setback_mm": 0,
   "rear_setback_mm": 1500,
   "north_angle_deg": 0.0,
@@ -83,14 +88,21 @@ into a complete, compositional per-storey `BuildingProgram` JSON object (output 
 }
 
 CRITICAL VISION & DESIGN RULES:
-1. Count the exact number of storeys visible in the image (from ground floor `storey_plans[0]` up to top occupied storey `storey_plans[N-1]`). `len(storey_plans)` MUST equal `floors`.
-2. Read any signboard text on the facade image character-for-character (preserving Vietnamese diacritics) into `signboard_text` on the storey where the signboard sits (leave `""` on other storeys or if there is no signboard).
-3. For each storey, faithfully observe its facade geometry from the image:
-   - Is it flush with the street (`flush`), a full-width recessed balcony (`recessed_balcony`), or split half-terrace / half-room (`split_terrace_room`, setting `terrace_side` to `"left"` or `"right"`)?
-   - Does it have a green planter hedge (`planter_hedge: true`), warm wooden ceiling soffit (`wood_soffit: true`), hanging pendant lamps (`pendant_lamps: N`), sheer curtains (`sheer_curtain: true`), side louvers (`side_louvers: N`), full-height sun louvers (`louver_screen: "right"|"left"|"full"`), overhead pergola rafters (`pergola_canopy: "left"|"right"|"full"`), glass or iron railing (`railing_style`), or pitched tile roof (`palette.roof_style: "pitched_tile"`)?
-4. Author meaningful, non-generic Vietnamese room names (`front_room_name`, `rear_room_name`) tailored to the specific `building_type` and user prompt.
-5. STRICT TYPOLOGY & INTERIOR CONSISTENCY:
-   - When `building_type` is `"restaurant"` or `"cafe"`: EVERY floor must be 100% commercial F&B / hospitality (`front_room_kind: "dining_shop"`, `rear_room_kind: "kitchen_dining"` or `"dining_shop"`). Ground floor (`storey_plans[0]`) front hall MUST use `front_furniture: "dining_hall"` (modern multi-table restaurant dining hall) and `rear_furniture: "commercial_kitchen"`. Upper floors use `"dining_hall"`, `"vip_round"` (private/VIP dining room), `"tea_lounge"`, or `"service_pantry"`. NEVER place residential `"bedroom"`, `"laundry"`, `"bedroom_suite"`, or `"family_kitchen"` inside a `"restaurant"` or `"cafe"` unless the user explicitly asks for residential sleeping rooms!
-   - When `building_type` is `"office"`: EVERY floor uses `"office_desks"`, `"vip_round"` (conference table), or `"service_pantry"` — NEVER `"bedroom_suite"`.
+1. DISTINGUISH IMAGE TYPE FIRST (FACADE PHOTO vs. AERIAL/SATELLITE LAND PARCEL MAP):
+   - **CASE A — Building Facade Photo**: Count the exact number of storeys visible in the image (`len(storey_plans) == floors`), read any signboard text character-for-character into `signboard_text`, and match facade balconies, railings, louvers, pergolas, and roof style 1:1. Leave `estate_polygon_norm: []`.
+   - **CASE B — Aerial / Satellite Land-Plot Map (e.g. red-outlined land boundary on Google Maps / flycam)**:
+     * Do NOT copy old dilapidated countryside roofs inside the satellite photo! You are designing a **brand-new modern building** placed inside that land parcel.
+     * Trace the red-outlined land parcel boundary polygon in image order `(u, v)` normalized to `[0.0 .. 1.0]` (`u`: left=0 to right=1; `v`: main access road side=0 to back boundary=1) into `estate_polygon_norm` (4 to 8 `[u, v]` vertices) and set `estate_aspect_wh` to the parcel's approximate width/depth ratio (e.g. `0.92`).
+     * Set `lot_area_m2` to the user's stated total land area (e.g. `2000`).
+     * IMPORTANT: `width_mm` and `depth_mm` represent the **BUILDING FOOTPRINT** (e.g. for a resort villa on 2000 m² land: `width_mm` = `15000`..`17500`, `depth_mm` = `16000`..`18500` so the villa footprint is ~250–310 m² = ~13–16% density, leaving ~1,700 m² for lush gardens!). NEVER set `width_mm` or `depth_mm` to 45,000 mm!
+2. ELDERLY-FRIENDLY / RESORT VILLA RULES (`elderly_friendly: true` when requested for seniors / grandparents / retirement):
+   - Keep `floors` low-rise (`1` or `2` storeys max; `2` storeys is ideal: Ground Floor `F1` has Living Lounge opening to Koi garden + Elderly Master Suite + Family Kitchen-Dining with zero stairs needed; Floor 2 `F2` has `split_terrace_room` or `recessed_balcony` with Family/Guest Suites, Worship/Tea Meditation Room `tea_lounge`, and Panoramic Garden Terrace with `pergola_canopy`).
+   - Use modern resort palette (warm cream/stone walls `#F7F3EB`, charcoal slim aluminum glass frames `#23262B`, natural teak/oak soffits `#C88D55`, modern low-slope hipped tile roof `pitched_tile` in charcoal-slate `#374151` or warm terracotta, generous sliding glass doors `shopfront`/`sliding_window` & `planter_hedge: true`).
+3. Read any signboard text on a commercial facade image character-for-character (preserving Vietnamese diacritics) into `signboard_text` (leave `""` for residential villas).
+4. For each storey, set clean facade geometry (`flush`, `recessed_balcony`, or `split_terrace_room` with `terrace_side`: `"left"` or `"right"`), `wood_soffit`, `planter_hedge`, `louver_screen`, `pergola_canopy`, `railing_style`, and `palette.roof_style`.
+5. Author meaningful, non-generic Vietnamese room names (`front_room_name`, `rear_room_name`) tailored to the specific `building_type` and user prompt.
+6. STRICT TYPOLOGY & INTERIOR CONSISTENCY:
+   - When `building_type` is `"restaurant"` or `"cafe"`: EVERY floor must be 100% commercial F&B / hospitality (`front_room_kind: "dining_shop"`, `rear_room_kind: "kitchen_dining"` or `"dining_shop"`). Ground floor (`storey_plans[0]`) front hall MUST use `front_furniture: "dining_hall"` and `rear_furniture: "commercial_kitchen"`. NEVER place residential `"bedroom"` or `"bedroom_suite"` inside a `"restaurant"` or `"cafe"`.
+   - When `building_type` is `"office"`: EVERY floor uses `"office_desks"`, `"vip_round"`, or `"service_pantry"` — NEVER `"bedroom_suite"`.
    - When `building_type` is `"villa"` or `"townhouse"`: Use residential spaces (`"living"`, `"kitchen_dining"`, `"bedroom"`, `"laundry"`).
 """

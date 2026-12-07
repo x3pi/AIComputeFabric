@@ -582,6 +582,29 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         ssys.Name = f"SYS_{str(sub_id_k).upper()}"
         ifcopenshell.api.system.assign_system(f, products=s_prods, system=ssys)
 
+    # Create Estate Masterplan Landscape & Universal-Access Site Entities (`landscape_elements`)
+    first_st_ent = next(iter(storey_entities.values())) if storey_entities else None
+    for ls in spec.get("landscape_elements") or []:
+        px, py, pz = [float(v) / 1000.0 for v in (ls.get("pos_mm") or [0, 0, 0])]
+        sx, sy, sz = [max(0.15, float(v) / 1000.0) for v in (ls.get("size_mm") or [1500, 1500, 400])]
+        ls_cls = str(ls.get("ifc_class") or "IfcBuildingElementProxy")
+        try:
+            ls_ent = ifcopenshell.api.root.create_entity(f, ifc_class=ls_cls, name=ls["id"])
+        except Exception:
+            ls_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcBuildingElementProxy", name=ls["id"])
+        ls_ent.GlobalId = ls["ifc_guid"]
+        rep = _box_rep(f, body_ctx, min(sx, 12.0), min(sy, 12.0), min(sz, 5.0))
+        ifcopenshell.api.geometry.assign_representation(f, product=ls_ent, representation=rep)
+        ifcopenshell.api.geometry.edit_object_placement(
+            f, product=ls_ent, matrix=_mat4(px - 0.5 * min(sx, 12.0), py - 0.5 * min(sy, 12.0), max(0.0, pz - 0.5 * min(sz, 5.0))), is_si=True
+        )
+        if first_st_ent is not None:
+            ifcopenshell.api.spatial.assign_container(f, products=[ls_ent], relating_structure=first_st_ent)
+        _set_arch_pset(
+            f, ls_ent, ls["id"], ls.get("status", "VERIFIED"), "landscape_element", spec.get("source_id"),
+            {"LandscapeKind": ls.get("kind", ""), "Label": ls.get("name", ""), "Quantity": float(ls.get("qty", 0)), "Unit": ls.get("unit", "")},
+        )
+
     f.write(out_ifc_path)
     return {
         "ifc_path": out_ifc_path,

@@ -120,6 +120,7 @@ def propagate_spec(spec: dict) -> dict:
         ("elec_runs", "ELRUN"),
         ("subsystem_devices", "SUBDEV"),
         ("subsystem_runs", "SUBRUN"),
+        ("landscape_elements", "LANDSCAPE"),
     ):
         for item in out.get(group_key) or []:
             eid = item["id"]

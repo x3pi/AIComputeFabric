@@ -2,7 +2,7 @@
 from decimal import Decimal, ROUND_HALF_UP
 from ..lib_store import load_norms_and_prices
 from ..typology_registry import resolve_typology
-from . import backup_ats_ups, elv_network_cctv, fire_alarm_exit, grease_trap_booster, hvac_exhaust, lightning_earthing
+from . import backup_ats_ups, elv_network_cctv, fire_alarm_exit, grease_trap_booster, hvac_exhaust, lightning_earthing, universal_elderly_access
 
 SUBSYSTEM_CATALOG: dict[str, dict] = {
     "power_lighting_core": {
@@ -90,6 +90,17 @@ SUBSYSTEM_CATALOG: dict[str, dict] = {
         "codes_vn": ["TCVN 9206:2012", "IEC 60364-7-710"],
         "description": "Tủ chuyển nguồn tự động ATS & UPS Online duy trì điện liên tục cho PCCC, POS/Server, Camera, thiết bị y tế và chiếu sáng khẩn.",
         "module": backup_ats_ups,
+    },
+    "universal_elderly_access": {
+        "id": "universal_elderly_access",
+        "name_vi": "Hệ thống Tiếp cận Không Rào Cản & An toàn Người Cao Tuổi (Thanh vịn WC, Chuông SOS & Đèn dẫn hướng đêm)",
+        "group": "accessibility",
+        "core": False,
+        "viewer_category": "elec",
+        "color_hex": "#10B981",
+        "codes_vn": ["QCVN 10:2014/BXD", "TCVN 9206:2012"],
+        "description": "Thanh vịn Inox 304 chữ L + ghế tắm gập trong mọi WC, chuông dây giật khẩn cấp SOS IP65 đầu giường & WC, và đèn LED cảm biến chân tường ban đêm.",
+        "module": universal_elderly_access,
     },
 }
 
@@ -268,6 +279,31 @@ def verify_domain_gates(spec: dict, company_dir: str = None) -> list[dict]:
             "summary": (
                 ("Bẫy tách mỡ 3 ngăn Inox + " if has_gt else "") + "Bơm tăng áp biến tần mái & phao điện tự động."
                 if not d4_err else "; ".join(d4_err)
+            ),
+        })
+
+    # D5: Universal Elderly Accessibility & Assisted Safety Gate (`QCVN 10:2014/BXD`, when enabled)
+    if "universal_elderly_access" in active:
+        d5_err = []
+        grabs = [d for d in sdevs if d["kind"] == "WC_GRAB_BAR_SET"]
+        sos_btns = [d for d in sdevs if "SOS_" in d["kind"]]
+        night_leds = [d for d in sdevs if d["kind"] == "NIGHT_GUIDE_LED"]
+        wcs = [sp for sp in (spec.get("spaces") or []) if sp.get("kind") == "wc"]
+        f1_bedrooms = [sp for sp in (spec.get("spaces") or []) if sp.get("storey_id") == "F1" and sp.get("kind") == "bedroom"]
+        if wcs and len(grabs) < len(wcs):
+            d5_err.append("Mọi phòng WC phải trang bị thanh vịn Inox 304 chống trượt & ghế tắm gập.")
+        if not sos_btns:
+            d5_err.append("Thiếu nút nhấn / dây giật khẩn cấp SOS tại đầu giường và phòng tắm.")
+        if typ["id"] == "villa" and not f1_bedrooms:
+            d5_err.append("Biệt thự cho người cao tuổi bắt buộc có ít nhất 01 Phòng ngủ Master ở Tầng 1 (không phải leo cầu thang).")
+        gates.append({
+            "gate": "D5_elderly_accessibility",
+            "title": "Tiếp cận không rào cản & An toàn người cao tuổi (QCVN 10:2014/BXD)",
+            "ok": len(d5_err) == 0,
+            "issues": d5_err,
+            "summary": (
+                f"{len(f1_bedrooms)} phòng ngủ T1 không leo thang + {len(grabs)} bộ thanh vịn/ghế tắm WC + {len(sos_btns)} nút SOS + {len(night_leds)} đèn cảm biến đêm."
+                if not d5_err else "; ".join(d5_err)
             ),
         })
 
