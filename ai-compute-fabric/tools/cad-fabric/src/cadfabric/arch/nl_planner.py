@@ -899,7 +899,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
     # Roof Storey, Roof Slab, Skylight / Pitched Roof & Solar MEP
     z_rf = z_cursor
     storeys.append({"id": "ROOF", "name": f"Tầng Mái (+{z_rf/1000:.2f}m)", "height_mm": 900, "is_roof": True})
-    rf_y0 = (y_b0 + 1400) if top_zone == "split_terrace_room" else y_b0
+    rf_y0 = (y_b0 + 250) if (roof_style == "pitched_tile") else ((y_b0 + 250) if top_zone == "split_terrace_room" else y_b0)
     rf_voids = [[void_x, y_mid1 + 450, 1200, 2200]] if has_atrium else []
     slabs.append({"id": "SLAB-ROOF", "storey_id": "ROOF", "rect_mm": [0, rf_y0, W, y_b1 - rf_y0], "thickness_mm": 120, "void_rects_mm": rf_voids, "status": st_flag})
     walls.extend([

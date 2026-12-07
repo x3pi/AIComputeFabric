@@ -21,15 +21,16 @@ def build_style_materials(spec: dict, make_mat, make_arch_glass_mat) -> dict:
         "upholstery": make_mat("IST_UpholsteryLinen", pal.get("upholstery_hex") or "#DDD4C6", roughness=0.82),
         "accent_fab": make_mat("IST_AccentFabric", pal.get("accent_fabric_hex") or "#647A5C", roughness=0.78),
         "metal_trim": make_mat("IST_MetalTrim", pal.get("metal_trim_hex") or "#BFA37A", roughness=0.24, metallic=0.88),
-        "rug_woven": make_mat("IST_WovenRug", pal.get("rug_hex") or "#E2D9C8", roughness=0.92),
+        "rug_woven": make_mat("IST_WovenRug", "#C4B49C" if (pal.get("rug_hex") or "").upper() in ("", "#E2D9C8") else pal.get("rug_hex"), roughness=0.94),
+        "rug_border": make_mat("IST_WovenRugBorder", "#A8967D", roughness=0.92),
         "curt_linen": make_mat("IST_CurtainLinen", pal.get("curtain_hex") or "#FAF6EE", roughness=0.76),
         "curt_sheer": make_arch_glass_mat("IST_CurtainSheer", "#FDFBF7", ior=1.05, roughness=0.38, refl_boost=0.35),
         "tinted_glass": make_arch_glass_mat("IST_WardrobeBronzeGlass", "#9E8B76", ior=1.51, roughness=0.02, refl_boost=0.28),
-        "oled_screen": make_mat("IST_OledGallery", "#141619", roughness=0.14, coat=0.60),
+        "oled_screen": make_mat("IST_OledGallery", "#060709", roughness=0.06, coat=0.85),
         "induction_glass": make_mat("IST_InductionBlack", "#111315", roughness=0.08, coat=0.80),
         "mirror_chrome": make_mat("IST_MirrorSilver", "#F8FAFC", roughness=0.02, metallic=0.98),
-        "cove_warm": make_mat("IST_CoveLED2700K", "#FFD494", roughness=0.20, emission_strength=9.5),
-        "lotus_gold": make_mat("IST_LotusBacklit", "#FFCA70", roughness=0.25, emission_strength=5.2),
+        "cove_warm": make_mat("IST_CoveLED2700K", "#FFD494", roughness=0.20, emission_strength=5.5),
+        "lotus_gold": make_mat("IST_LotusBacklit", "#FFCA70", roughness=0.25, emission_strength=4.2),
         "ceramic_pot": make_mat("IST_CeramicArt", "#E6DFD3", roughness=0.35, coat=0.25),
         "art_canvas": make_mat("IST_ArtCanvas", "#C7B299", roughness=0.65),
         "gypsum_white": make_mat("IST_GypsumCeiling", "#FAF8F5", roughness=0.72),
@@ -86,14 +87,14 @@ def build_interior_elements_3d(bpy, Euler, spec: dict, imats: dict, base_mats: d
             add_box(f"{eid}_LedS", (x0 + rim, y0 + rim, z0 + 0.02), (x1 - rim, y0 + rim + 0.03, z0 + 0.045), imats["cove_warm"], col_main)
             add_box(f"{eid}_LedW", (x0 + rim, y0 + rim, z0 + 0.02), (x0 + rim + 0.03, y1 - rim, z0 + 0.045), imats["cove_warm"], col_main)
             add_box(f"{eid}_LedE", (x1 - rim - 0.03, y0 + rim, z0 + 0.02), (x1 - rim, y1 - rim, z0 + 0.045), imats["cove_warm"], col_main)
-            # Soft studio AREA light filling the room evenly
+            # Soft studio AREA light filling the room evenly without washing out wood/rug contrast
             bpy.ops.object.light_add(type="AREA", location=(cx, cy, z0 - 0.05))
             al = bpy.context.active_object
             al.name = f"Light_{eid}"
             al.data.shape = "RECTANGLE"
             al.data.size = max(1.2, (sx - 2 * rim) * 0.75)
             al.data.size_y = max(1.2, (sy - 2 * rim) * 0.75)
-            al.data.energy = min(260.0, max(95.0, sx * sy * 8.5))
+            al.data.energy = min(82.0, max(28.0, sx * sy * 2.1))
             al.data.color = (1.0, 0.88, 0.72)
             link_col(al, col_main)
 
@@ -143,7 +144,8 @@ def build_interior_elements_3d(bpy, Euler, spec: dict, imats: dict, base_mats: d
                     add_cyl(f"{eid}_Pleat_{side_i}_{pl_i}", 0.042, sz - 0.05, (px_c, py_c, z0 + (sz - 0.05) * 0.5), imats["curt_linen" if pl_i < 5 else "curt_sheer"], col_main, vertices=14)
 
         elif kind == "area_rug":
-            _add_beveled_box(bpy, link_col, eid, cx, cy, z0 + 0.006, sx, sy, 0.012, 0.0, imats["rug_woven"], col_main, bevel_m=0.005)
+            _add_beveled_box(bpy, link_col, f"{eid}_Border", cx, cy, z0 + 0.004, sx, sy, 0.009, 0.0, imats["rug_border"], col_main, bevel_m=0.004)
+            _add_beveled_box(bpy, link_col, eid, cx, cy, z0 + 0.008, max(0.2, sx - 0.14), max(0.2, sy - 0.14), 0.010, 0.0, imats["rug_woven"], col_main, bevel_m=0.005)
 
         elif kind == "indoor_plant":
             add_cyl(f"{eid}_Pot", 0.22, 0.46, (cx, cy, z0 + 0.23), imats["ceramic_pot"], col_main, vertices=20)
@@ -158,8 +160,17 @@ def build_interior_elements_3d(bpy, Euler, spec: dict, imats: dict, base_mats: d
                 link_col(lf, col_main)
 
         elif kind == "framed_art":
-            _add_beveled_box(bpy, link_col, f"{eid}_Frame", cx, cy, cz, min(sx, 1.2), 0.04, sz, 0.0, imats["wood_sec"], col_main, bevel_m=0.008)
-            _add_beveled_box(bpy, link_col, f"{eid}_Canvas", cx, cy + 0.012, cz, min(sx, 1.2) - 0.08, 0.03, sz - 0.08, 0.0, imats["art_canvas"], col_main, bevel_m=0.004)
+            along_y = sy >= sx
+            if along_y:
+                span_a = min(sy, 1.25)
+                sgn_a = 1.0 if cx < 2.0 else -1.0
+                _add_beveled_box(bpy, link_col, f"{eid}_Frame", cx, cy, cz, 0.04, span_a, sz, 0.0, imats["wood_sec"], col_main, bevel_m=0.008)
+                _add_beveled_box(bpy, link_col, f"{eid}_Canvas", cx + sgn_a * 0.012, cy, cz, 0.03, span_a - 0.08, sz - 0.08, 0.0, imats["art_canvas"], col_main, bevel_m=0.004)
+            else:
+                span_a = min(sx, 1.25)
+                sgn_a = 1.0 if cy < 2.0 else -1.0
+                _add_beveled_box(bpy, link_col, f"{eid}_Frame", cx, cy, cz, span_a, 0.04, sz, 0.0, imats["wood_sec"], col_main, bevel_m=0.008)
+                _add_beveled_box(bpy, link_col, f"{eid}_Canvas", cx, cy + sgn_a * 0.012, cz, span_a - 0.08, 0.03, sz - 0.08, 0.0, imats["art_canvas"], col_main, bevel_m=0.004)
 
 
 def build_bespoke_fixture_3d(bpy, Euler, fx: dict, imats: dict, base_mats: dict, add_box, add_cyl, link_col, col_main, bevel_m: float = 0.022) -> bool:

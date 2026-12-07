@@ -522,7 +522,7 @@ def build_scene_from_spec(spec: dict):
                 dob.data.materials.append(mats["basalt_stone"])
                 _link_col(dob, col_main)
 
-        # Barrier-Free 1:12 Elderly Accessibility Ramp (`LS-RAMP-ELDERLY_*`) with Dual Stainless Handrails
+        # Barrier-Free 1:12 Elderly Accessibility Ramp (`LS-RAMP-ELDERLY_*`) with Dual Stainless Handrails & Veranda Landing Bridge
         rmp = ls_map.get("LS-RAMP-ELDERLY")
         if rmp:
             rx_m, ry_m = rmp["pos_mm"][0] / 1000.0, rmp["pos_mm"][1] / 1000.0
@@ -533,6 +533,7 @@ def build_scene_from_spec(spec: dict):
             rob.rotation_euler = Euler((0.0, math.radians(-2.2), 0.0), "XYZ")
             rob.data.materials.append(mats["sidewalk"])
             _link_col(rob, col_main)
+            add_box("LS-RAMP-ELDERLY_Landing", (rx_m + 2.65, ry_m - 0.69, 0.0), (rx_m + 4.35, front_sb_m + 0.15, 0.16), mats["sidewalk"], col_main)
             for ry_off in (-0.64, 0.64):
                 for hz in (0.72, 0.92):
                     add_box(f"LS-RAMP-ELDERLY_Rail_{ry_off}_{hz}", (rx_m - 2.65, ry_m + ry_off - 0.02, hz - 0.02), (rx_m + 2.65, ry_m + ry_off + 0.02, hz + 0.02), mats["stainless"], col_main)
@@ -826,8 +827,15 @@ def build_scene_from_spec(spec: dict):
                 _add_planter_hedge(fid, max(0.0, fx0), min(W, fx1), fy0, fz1, mats, col_decor)
 
         elif fkind == "planter_hedge":
-            add_box(f"{fid}_Box", (fx0, fy0, fz0), (fx1, fy1, fz1), mats["plinth_white"], col_main)
-            _add_planter_hedge(fid, fx0, fx1, fy0, fz1, mats, col_decor)
+            rmp_gap = next((it["pos_mm"][0] / 1000.0 for it in (spec.get("landscape_elements") or []) if it.get("id") == "LS-RAMP-ELDERLY"), None)
+            if rmp_gap is not None and fe.get("storey_id") == "F1" and fx0 < rmp_gap + 4.40 and fx1 > rmp_gap + 2.60:
+                for seg_i, (sx0_p, sx1_p) in enumerate(((fx0, rmp_gap + 2.60), (rmp_gap + 4.40, fx1))):
+                    if sx1_p - sx0_p >= 0.45:
+                        add_box(f"{fid}_Box_{seg_i}", (sx0_p, fy0, fz0), (sx1_p, fy1, fz1), mats["plinth_white"], col_main)
+                        _add_planter_hedge(f"{fid}_{seg_i}", sx0_p, sx1_p, fy0, fz1, mats, col_decor)
+            else:
+                add_box(f"{fid}_Box", (fx0, fy0, fz0), (fx1, fy1, fz1), mats["plinth_white"], col_main)
+                _add_planter_hedge(fid, fx0, fx1, fy0, fz1, mats, col_decor)
 
         elif fkind == "wood_soffit":
             n_sp = max(8, int((fx1 - fx0) / 0.16))
@@ -861,33 +869,40 @@ def build_scene_from_spec(spec: dict):
         elif fkind == "skylight":
             add_box(fid, (fx0, fy0, fz0), (fx1, fy1, fz1), mats["clear_glass"], col_main)
 
-    # Render every declarative `railings` item from `spec`
+    # Render every declarative `railings` item from `spec` (leaving barrier-free entrance opening aligned with `LS-RAMP-ELDERLY` on F1!)
+    rmp_rail_x = next((it["pos_mm"][0] / 1000.0 for it in (spec.get("landscape_elements") or []) if it.get("id") == "LS-RAMP-ELDERLY"), None)
     for rl in spec.get("railings") or []:
         st_r = storeys.get(rl["storey_id"])
         if not st_r:
             continue
-        rx0 = min(rl["start_mm"][0], rl["end_mm"][0]) / 1000.0
-        rx1 = max(rl["start_mm"][0], rl["end_mm"][0]) / 1000.0
+        rx0_full = min(rl["start_mm"][0], rl["end_mm"][0]) / 1000.0
+        rx1_full = max(rl["start_mm"][0], rl["end_mm"][0]) / 1000.0
         ry = rl["start_mm"][1] / 1000.0
         rz0 = st_r["elevation_mm"] / 1000.0 + 0.10
         rh = rl.get("height_mm", 1100) / 1000.0
         rstyle = str(rl.get("style") or "tempered_glass")
-        if rstyle == "iron_baluster":
-            add_box(f"{rl['id']}_Top", (rx0, ry - 0.025, rz0 + rh - 0.045), (rx1, ry + 0.025, rz0 + rh), mats["alu_charcoal"], col_main)
-            add_box(f"{rl['id']}_Bot", (rx0, ry - 0.02, rz0), (rx1, ry + 0.02, rz0 + 0.035), mats["alu_charcoal"], col_main)
-            n_bars = max(8, int(round((rx1 - rx0) / 0.12)))
-            for bi in range(n_bars):
-                bx = rx0 + 0.04 + bi * ((rx1 - rx0 - 0.08) / max(1, n_bars - 1))
-                add_box(f"{rl['id']}_Bar_{bi}", (bx - 0.008, ry - 0.008, rz0 + 0.035), (bx + 0.008, ry + 0.008, rz0 + rh - 0.045), mats["alu_charcoal"], col_main)
-        elif rstyle == "solid_parapet":
-            add_box(f"{rl['id']}_Wall", (rx0, ry - 0.08, rz0), (rx1, ry + 0.08, rz0 + rh), mats["stucco_cream"], col_main)
+        if rmp_rail_x is not None and rl["storey_id"] == "F1" and rx0_full < rmp_rail_x + 4.40 and rx1_full > rmp_rail_x + 2.60:
+            rail_segs = [(s0, s1) for (s0, s1) in ((rx0_full, rmp_rail_x + 2.60), (rmp_rail_x + 4.40, rx1_full)) if s1 - s0 >= 0.45]
         else:
-            add_box(f"{rl['id']}_Glass", (rx0, ry - 0.009, rz0), (rx1, ry + 0.009, rz0 + rh), mats["balustrade_glass"], col_main)
-            add_box(f"{rl['id']}_Cap", (rx0, ry - 0.018, rz0 + rh - 0.015), (rx1, ry + 0.018, rz0 + rh + 0.015), mats["stainless"], col_main)
-            n_div = max(1, int(round((rx1 - rx0) / 1.45)) - 1)
-            for di in range(1, n_div + 1):
-                dx = rx0 + (rx1 - rx0) * (di / (n_div + 1))
-                add_box(f"{rl['id']}_Div_{di}", (dx - 0.014, ry - 0.015, rz0), (dx + 0.014, ry + 0.015, rz0 + rh), mats["stainless"], col_main)
+            rail_segs = [(rx0_full, rx1_full)]
+        for seg_idx, (rx0, rx1) in enumerate(rail_segs):
+            rsuf = f"_{seg_idx}" if len(rail_segs) > 1 else ""
+            if rstyle == "iron_baluster":
+                add_box(f"{rl['id']}{rsuf}_Top", (rx0, ry - 0.025, rz0 + rh - 0.045), (rx1, ry + 0.025, rz0 + rh), mats["alu_charcoal"], col_main)
+                add_box(f"{rl['id']}{rsuf}_Bot", (rx0, ry - 0.02, rz0), (rx1, ry + 0.02, rz0 + 0.035), mats["alu_charcoal"], col_main)
+                n_bars = max(4, int(round((rx1 - rx0) / 0.12)))
+                for bi in range(n_bars):
+                    bx = rx0 + 0.04 + bi * ((rx1 - rx0 - 0.08) / max(1, n_bars - 1))
+                    add_box(f"{rl['id']}{rsuf}_Bar_{bi}", (bx - 0.008, ry - 0.008, rz0 + 0.035), (bx + 0.008, ry + 0.008, rz0 + rh - 0.045), mats["alu_charcoal"], col_main)
+            elif rstyle == "solid_parapet":
+                add_box(f"{rl['id']}{rsuf}_Wall", (rx0, ry - 0.08, rz0), (rx1, ry + 0.08, rz0 + rh), mats["stucco_cream"], col_main)
+            else:
+                add_box(f"{rl['id']}{rsuf}_Glass", (rx0, ry - 0.009, rz0), (rx1, ry + 0.009, rz0 + rh), mats["balustrade_glass"], col_main)
+                add_box(f"{rl['id']}{rsuf}_Cap", (rx0, ry - 0.018, rz0 + rh - 0.015), (rx1, ry + 0.018, rz0 + rh + 0.015), mats["stainless"], col_main)
+                n_div = max(1, int(round((rx1 - rx0) / 1.45)) - 1)
+                for di in range(1, n_div + 1):
+                    dx = rx0 + (rx1 - rx0) * (di / (n_div + 1))
+                    add_box(f"{rl['id']}{rsuf}_Div_{di}", (dx - 0.014, ry - 0.015, rz0), (dx + 0.014, ry + 0.015, rz0 + rh), mats["stainless"], col_main)
 
     # 4. Stairs & Spec-Driven Interior Furniture / Lighting (`spec["fixtures"]`)
     for st_it in spec.get("stairs") or []:
@@ -988,17 +1003,18 @@ def build_scene_from_spec(spec: dict):
         else:
             add_box(fx["id"], (px - 0.65, py - 0.42, pz), (px + 0.65, py + 0.42, pz + 0.68), mats["honey_oak"], col_main)
 
-    # Dynamic warm interior lighting across all occupied storeys
-    for idx_st, st_o in enumerate(occ_storeys):
-        z_fl_l = (st_o["elevation_mm"] + st_o["height_mm"] * 0.72) / 1000.0
-        e_val = 185.0 if idx_st == 0 else 105.0
-        for ly in (front_sb_m + 2.5, D * 0.35, D * 0.72):
-            bpy.ops.object.light_add(type="POINT", location=(W * 0.5, min(D - 1.5, ly), z_fl_l))
-            pl = bpy.context.active_object
-            pl.data.energy = e_val if ly < D * 0.45 else 75.0
-            pl.data.shadow_soft_size = 0.45
-            pl.data.color = (1.0, 0.76, 0.44)
-            _link_col(pl, col_main)
+    # Dynamic warm interior lighting across occupied storeys (skipped when Interior Studio provides calibrated per-room Cove AREA lights!)
+    if not ist_active:
+        for idx_st, st_o in enumerate(occ_storeys):
+            z_fl_l = (st_o["elevation_mm"] + st_o["height_mm"] * 0.72) / 1000.0
+            e_val = 185.0 if idx_st == 0 else 105.0
+            for ly in (front_sb_m + 2.5, D * 0.35, D * 0.72):
+                bpy.ops.object.light_add(type="POINT", location=(W * 0.5, min(D - 1.5, ly), z_fl_l))
+                pl = bpy.context.active_object
+                pl.data.energy = e_val if ly < D * 0.45 else 75.0
+                pl.data.shadow_soft_size = 0.45
+                pl.data.color = (1.0, 0.76, 0.44)
+                _link_col(pl, col_main)
 
     # 6. Full 3D Engineering M&E Systems (`MEP_3D_Systems` — Individually BIM-ID-named Water Supply, Sanitary 2% Drain, Conduits, Outlets, Switches, LEDs, AC & MSB/DB Panels)
     import bmesh
