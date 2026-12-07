@@ -12,7 +12,6 @@ Eliminates full-hall-width placeholder stair boxes and over-cut upper slab voids
      2700K LED strips, sloped glass balustrades & continuous handrails) and multi-void 2D slab splitting for Blender & CAD 2D.
 """
 import math
-from .spec_schema import choose_sinh_risers, deterministic_ifc_guid
 
 
 def split_rect_around_voids(base_rect: list[float], void_rects: list[list[float]], min_strip: float = 40.0) -> list[list[float]]:
@@ -58,6 +57,7 @@ def plan_stair_for_hall(
     elderly_friendly: bool = False,
 ) -> dict:
     """Compute realistic architectural U-stair `rect_mm`, orientation (`u_turn_x` or `u_turn_y`), landing depth, and upper slab void."""
+    from .spec_schema import choose_sinh_risers
     n_risers = choose_sinh_risers(int(storey_h_mm))
     h_r = float(storey_h_mm) / max(1, n_risers)
     tread_mm = 290 if storey_h_mm >= 3800 else 280
@@ -227,6 +227,7 @@ def upgrade_spec_vertical_circulation(spec: dict) -> dict:
     - Adds stairwell East panoramic daylight windows, F2 stairwell tempered-glass atrium guardrails, cascading stairwell
       chandelier lighting, and (for multi-storey `elderly_friendly` wide villas) a 360° Panoramic Glass Home Lift (`LIFT-HOME-GLASS-450KG`).
     """
+    from .spec_schema import deterministic_ifc_guid
     stairs = spec.get("stairs") or []
     if not stairs:
         return spec

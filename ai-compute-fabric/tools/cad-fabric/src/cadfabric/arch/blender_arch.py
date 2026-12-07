@@ -643,7 +643,10 @@ def build_scene_from_spec(spec: dict):
             _link_col(tr_obj, col_decor)
 
     # 1. Slabs & Floors (with exact N-void 2D subtraction for stairwell, glass home-lift & atrium openings!)
-    from .stair_studio import split_rect_around_voids
+    try:
+        from .stair_studio import split_rect_around_voids
+    except ImportError:
+        from stair_studio import split_rect_around_voids
     for sl in spec.get("slabs") or []:
         st = storeys[sl["storey_id"]]
         z_top = st["elevation_mm"] / 1000.0

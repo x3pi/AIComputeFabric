@@ -429,7 +429,10 @@ def build_architectural_stair_3d(bpy, spec: dict, st_it: dict, z_base_mm: float,
     """
     import bmesh
     from mathutils import Vector
-    from .stair_studio import decompose_stair_3d
+    try:
+        from .stair_studio import decompose_stair_3d
+    except ImportError:
+        from stair_studio import decompose_stair_3d
 
     sid_id = st_it["id"]
     W_b_mm = float((spec.get("site") or {}).get("width_mm") or 16000.0)
