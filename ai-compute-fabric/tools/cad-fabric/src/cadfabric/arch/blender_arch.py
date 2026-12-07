@@ -533,7 +533,8 @@ def build_scene_from_spec(spec: dict):
             rob.rotation_euler = Euler((0.0, math.radians(-2.2), 0.0), "XYZ")
             rob.data.materials.append(mats["sidewalk"])
             _link_col(rob, col_main)
-            add_box("LS-RAMP-ELDERLY_Landing", (rx_m + 2.65, ry_m - 0.69, 0.0), (rx_m + 4.35, front_sb_m + 0.15, 0.16), mats["sidewalk"], col_main)
+            fsb_m = float(spec.get("site", {}).get("setback_front_mm", 0.0)) / 1000.0
+            add_box("LS-RAMP-ELDERLY_Landing", (rx_m + 2.65, ry_m - 0.69, 0.0), (rx_m + 4.35, fsb_m + 0.15, 0.16), mats["sidewalk"], col_main)
             for ry_off in (-0.64, 0.64):
                 for hz in (0.72, 0.92):
                     add_box(f"LS-RAMP-ELDERLY_Rail_{ry_off}_{hz}", (rx_m - 2.65, ry_m + ry_off - 0.02, hz - 0.02), (rx_m + 2.65, ry_m + ry_off + 0.02, hz + 0.02), mats["stainless"], col_main)
