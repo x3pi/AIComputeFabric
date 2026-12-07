@@ -14,6 +14,11 @@ import sys
 import bpy
 from mathutils import Euler, Matrix, Vector
 
+_ARCH_DIR = os.path.dirname(os.path.abspath(__file__))
+if _ARCH_DIR not in sys.path:
+    sys.path.insert(0, _ARCH_DIR)
+import blender_interior  # noqa: E402
+
 
 def _hex_rgba(h: str, alpha: float = 1.0):
     h = str(h or "#F5ECDF").lstrip("#")
@@ -915,9 +920,18 @@ def build_scene_from_spec(spec: dict):
                 plf.data.materials.append(mats["foliage_bright" if fi % 2 == 0 else "foliage_mid"])
                 _link_col(plf, col_decor)
 
+    imats = blender_interior.build_style_materials(spec, make_mat, make_arch_glass_mat)
+    bevel_m = float(((spec.get("interior_studio") or {}).get("corner_bevel_mm") or 22)) / 1000.0
+    if spec.get("interior_elements"):
+        blender_interior.build_interior_elements_3d(bpy, Euler, spec, imats, mats, add_box, add_cyl, _link_col, col_main)
+
+    ist_active = bool((spec.get("interior_studio") or {}).get("enabled"))
     for fx in spec.get("fixtures") or []:
         px, py, pz = [v / 1000.0 for v in fx["pos_mm"]]
         sku = str(fx.get("sku") or "")
+        if ist_active or any(k in sku for k in ("TV-WALL", "WARDROBE", "ISLAND", "DINING-TABLE-8", "ALTAR", "ARMCHAIR", "SHOWER-GLASS")):
+            if blender_interior.build_bespoke_fixture_3d(bpy, Euler, fx, imats, mats, add_box, add_cyl, _link_col, col_main, bevel_m=bevel_m):
+                continue
         if "PENDANT" in sku:
             n_l = max(1, int(fx.get("qty") or 1))
             if n_l >= 4 and fx["storey_id"] == "F1":
@@ -1313,20 +1327,36 @@ def render_all_views(spec: dict, renders_dir: str, blend_out: str, samples: int 
             bpy.ops.render.render(write_still=True)
             out_files.append(p4)
 
-            # ---- View 5: Ground-Floor Sunlit Living Lounge & Garden View (always inside behind any F1 loggia wall!) ----
-            f1_front_sp = next((sp for sp in (spec.get("spaces") or []) if sp.get("storey_id") == "F1" and sp["id"] == "SP-F1-FRONT"), None)
-            in_y0 = (f1_front_sp["rect_mm"][1] / 1000.0 + 0.55) if f1_front_sp else (front_sb_cam + 0.65)
-            in_x0 = ((f1_front_sp["rect_mm"][0] + f1_front_sp["rect_mm"][2] * 0.5) / 1000.0) if f1_front_sp else (W * 0.5)
-            sc.render.resolution_x = 1500
-            sc.render.resolution_y = 1050
-            cam.data.lens = 24.0
-            cam.data.shift_y = 0.0
-            cam.location = Vector((in_x0, in_y0, 1.52))
-            point_at(cam, (in_x0, min(D - 1.2, in_y0 + 5.2), 1.38))
-            p5 = os.path.join(renders_dir, "05_interior_restaurant_hall.png")
-            sc.render.filepath = p5
-            bpy.ops.render.render(write_still=True)
-            out_files.append(p5)
+            # ---- View 5+: Multi-Room Bespoke Interior Studio Cameras (`05..08`) or Default Ground Hall ----
+            int_cams = spec.get("interior_cameras") or []
+            if int_cams:
+                sc.render.resolution_x = 1500
+                sc.render.resolution_y = 1050
+                for icam in int_cams:
+                    cam.data.lens = float(icam.get("lens_mm") or 23.0)
+                    cam.data.shift_y = 0.015
+                    lx, ly, lz = [v / 1000.0 for v in icam["location_mm"]]
+                    tx, ty, tz = [v / 1000.0 for v in icam["target_mm"]]
+                    cam.location = Vector((lx, ly, lz))
+                    point_at(cam, (tx, ty, tz))
+                    pic_p = os.path.join(renders_dir, icam["id"])
+                    sc.render.filepath = pic_p
+                    bpy.ops.render.render(write_still=True)
+                    out_files.append(pic_p)
+            else:
+                f1_front_sp = next((sp for sp in (spec.get("spaces") or []) if sp.get("storey_id") == "F1" and sp["id"] == "SP-F1-FRONT"), None)
+                in_y0 = (f1_front_sp["rect_mm"][1] / 1000.0 + 0.55) if f1_front_sp else (front_sb_cam + 0.65)
+                in_x0 = ((f1_front_sp["rect_mm"][0] + f1_front_sp["rect_mm"][2] * 0.5) / 1000.0) if f1_front_sp else (W * 0.5)
+                sc.render.resolution_x = 1500
+                sc.render.resolution_y = 1050
+                cam.data.lens = 24.0
+                cam.data.shift_y = 0.0
+                cam.location = Vector((in_x0, in_y0, 1.52))
+                point_at(cam, (in_x0, min(D - 1.2, in_y0 + 5.2), 1.38))
+                p5 = os.path.join(renders_dir, "05_interior_restaurant_hall.png")
+                sc.render.filepath = p5
+                bpy.ops.render.render(write_still=True)
+                out_files.append(p5)
         else:
             # ---- View 1: 2-Point Shift-Lens Front Elevation dynamically framed to `(W, total_h_m)` ----
             sc.render.resolution_x = 1200
@@ -1375,17 +1405,33 @@ def render_all_views(spec: dict, renders_dir: str, blend_out: str, samples: int 
             bpy.ops.render.render(write_still=True)
             out_files.append(p4)
 
-            # ---- View 5: Ground-Floor Interior Hall Perspective ----
-            sc.render.resolution_x = 1500
-            sc.render.resolution_y = 1050
-            cam.data.lens = 24.0
-            cam.data.shift_y = 0.0
-            cam.location = Vector((W * 0.5, front_sb_cam + 0.55, 1.52))
-            point_at(cam, (W * 0.5, front_sb_cam + min(6.2, D * 0.36), 1.55))
-            p5 = os.path.join(renders_dir, "05_interior_restaurant_hall.png")
-            sc.render.filepath = p5
-            bpy.ops.render.render(write_still=True)
-            out_files.append(p5)
+            # ---- View 5+: Multi-Room Bespoke Interior Studio Cameras (`05..08`) or Default Ground Hall ----
+            int_cams = spec.get("interior_cameras") or []
+            if int_cams:
+                sc.render.resolution_x = 1500
+                sc.render.resolution_y = 1050
+                for icam in int_cams:
+                    cam.data.lens = float(icam.get("lens_mm") or 23.0)
+                    cam.data.shift_y = 0.015
+                    lx, ly, lz = [v / 1000.0 for v in icam["location_mm"]]
+                    tx, ty, tz = [v / 1000.0 for v in icam["target_mm"]]
+                    cam.location = Vector((lx, ly, lz))
+                    point_at(cam, (tx, ty, tz))
+                    pic_p = os.path.join(renders_dir, icam["id"])
+                    sc.render.filepath = pic_p
+                    bpy.ops.render.render(write_still=True)
+                    out_files.append(pic_p)
+            else:
+                sc.render.resolution_x = 1500
+                sc.render.resolution_y = 1050
+                cam.data.lens = 24.0
+                cam.data.shift_y = 0.0
+                cam.location = Vector((W * 0.5, front_sb_cam + 0.55, 1.52))
+                point_at(cam, (W * 0.5, front_sb_cam + min(6.2, D * 0.36), 1.55))
+                p5 = os.path.join(renders_dir, "05_interior_restaurant_hall.png")
+                sc.render.filepath = p5
+                bpy.ops.render.render(write_still=True)
+                out_files.append(p5)
 
     if blend_out:
         col_mep.hide_render = False

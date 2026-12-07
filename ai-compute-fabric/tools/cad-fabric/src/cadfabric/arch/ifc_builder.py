@@ -605,6 +605,32 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             {"LandscapeKind": ls.get("kind", ""), "Label": ls.get("name", ""), "Quantity": float(ls.get("qty", 0)), "Unit": ls.get("unit", "")},
         )
 
+    # Create Bespoke Interior Studio Architectural Millwork, Cove Ceilings, Drapery & Rugs (`interior_elements`)
+    for ie in spec.get("interior_elements") or []:
+        sid_ie = ie.get("storey_id", "F1")
+        st_ent_ie = storey_entities.get(sid_ie) or first_st_ent
+        bmin = [float(v) / 1000.0 for v in (ie.get("bbox_min_mm") or [0, 0, 0])]
+        bmax = [float(v) / 1000.0 for v in (ie.get("bbox_max_mm") or [1, 1, 0.2])]
+        sx_ie = max(0.05, bmax[0] - bmin[0])
+        sy_ie = max(0.05, bmax[1] - bmin[1])
+        sz_ie = max(0.02, bmax[2] - bmin[2])
+        ie_cls = str(ie.get("ifc_class") or "IfcCovering")
+        try:
+            ie_ent = ifcopenshell.api.root.create_entity(f, ifc_class=ie_cls, name=ie["id"])
+        except Exception:
+            ie_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcCovering", name=ie["id"])
+        ie_ent.GlobalId = ie["ifc_guid"]
+        rep_ie = _box_rep(f, body_ctx, sx_ie, sy_ie, sz_ie)
+        ifcopenshell.api.geometry.assign_representation(f, product=ie_ent, representation=rep_ie)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=ie_ent, matrix=_mat4(bmin[0], bmin[1], bmin[2]), is_si=True)
+        target_ie = space_entities.get(ie.get("space_id")) or st_ent_ie
+        if target_ie is not None:
+            ifcopenshell.api.spatial.assign_container(f, products=[ie_ent], relating_structure=target_ie)
+        _set_arch_pset(
+            f, ie_ent, ie["id"], ie.get("status", "VERIFIED"), "interior_millwork", spec.get("source_id"),
+            {"InteriorKind": ie.get("kind", ""), "Label": ie.get("name", ""), "Quantity": float(ie.get("qty", 0)), "Unit": ie.get("unit", "")},
+        )
+
     f.write(out_ifc_path)
     return {
         "ifc_path": out_ifc_path,

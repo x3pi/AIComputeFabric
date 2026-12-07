@@ -541,6 +541,21 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
             "status": ls_it.get("status", "VERIFIED"),
         })
 
+    # 2d-sexies. Bespoke Interior Studio Architectural Millwork, Cove Ceilings, Drapery & Rugs (`07_LOOSE_INTERIOR`)
+    for ie_it in spec.get("interior_elements") or []:
+        qto_records.append({
+            "element_id": ie_it["id"],
+            "ifc_guid": ie_it["ifc_guid"],
+            "storey_id": ie_it.get("storey_id", "F1"),
+            "wbs": "07_LOOSE_INTERIOR",
+            "work_code": ie_it["work_code"],
+            "description": ie_it.get("name", ie_it["id"]),
+            "qty": ie_it["qty"],
+            "unit": ie_it["unit"],
+            "formula": "interior_studio_parametric_millwork",
+            "status": ie_it.get("status", "VERIFIED"),
+        })
+
     # 2e. Structural Rebar (`BBS` when Engineer-Approved, otherwise Mandatory `Null != 0` Gate!) & Deep Foundation Gate
     bbs_data = compute_approved_bbs(spec)
     if bbs_data.get("approved"):

@@ -389,6 +389,94 @@
       "unit": "thùng",
       "status": "VERIFIED",
       "price_vnd_demo": 225000
+    },
+    "FURN-WARDROBE-GLASS-2400": {
+      "id": "FURN-WARDROBE-GLASS-2400",
+      "category": "millwork_builtin",
+      "ifc_class": "IfcFurniture",
+      "name": "Hệ tủ quần áo âm tường kịch trần 2400x600x2750mm gỗ chống ẩm kết hợp cánh kính trà & thanh LED cảm biến",
+      "bbox_mm": [2400, 600, 2750],
+      "clearance_front_mm": 750,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "contractor_or_owner_supply",
+      "bundled_accessories": ["Ray trượt giảm chấn Blum/Hafele", "Thanh treo có LED cảm biến mở cửa", "Tay nắm nhôm Anodized"],
+      "price_vnd_demo": 28600000
+    },
+    "FURN-TV-WALL-CONSOLE-2800": {
+      "id": "FURN-TV-WALL-CONSOLE-2800",
+      "category": "millwork_builtin",
+      "ifc_class": "IfcFurniture",
+      "name": "Hệ kệ TV treo bo góc an toàn 2800x420mm kèm màn hình OLED 75 inch & hộc tủ gỗ tự nhiên",
+      "bbox_mm": [2800, 420, 520],
+      "clearance_front_mm": 800,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "contractor_or_owner_supply",
+      "bundled_accessories": ["Ray ngăn kéo giảm chấn", "Rãnh giấu dây nguồn & HDMI âm vách"],
+      "price_vnd_demo": 19800000
+    },
+    "KIT-ISLAND-WATERFALL-2200": {
+      "id": "KIT-ISLAND-WATERFALL-2200",
+      "category": "kitchen",
+      "ifc_class": "IfcFurniture",
+      "name": "Đảo bếp trung tâm mặt đá thạch anh thác đổ bo cạnh 2200x900x880mm kèm 3 ghế bar tựa thấp & ổ cắm âm bàn",
+      "bbox_mm": [2200, 900, 880],
+      "clearance_front_mm": 900,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "contractor_or_owner_supply",
+      "bundled_accessories": ["Đá nung kết chống ố vát thác 2 đầu", "3 ghế bar gỗ bọc nệm", "Ổ cắm trượt âm mặt đá"],
+      "price_vnd_demo": 27500000
+    },
+    "FURN-DINING-TABLE-8SEAT": {
+      "id": "FURN-DINING-TABLE-8SEAT",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Bàn ăn gia đình lớn gỗ sồi/óc chó bo góc 2200x950mm kèm 8 ghế bọc nệm tựa lưng công thái học & đèn thả tuyến tính",
+      "bbox_mm": [2200, 950, 760],
+      "clearance_front_mm": 750,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 24800000
+    },
+    "FURN-ALTAR-HERITAGE-1750": {
+      "id": "FURN-ALTAR-HERITAGE-1750",
+      "category": "millwork_builtin",
+      "ifc_class": "IfcFurniture",
+      "name": "Án gian thờ gia tiên đương đại gỗ tự nhiên 1750x810x1270mm (thước Lỗ Ban) kèm tủ cơm phụ & vách hậu hoa sen hắt LED ấm",
+      "bbox_mm": [1750, 810, 1270],
+      "clearance_front_mm": 900,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "bundled_accessories": ["Tấm chống ám khói trần", "Vách hậu CNC họa tiết Sen hắt LED 2700K", "Bàn cơm kéo âm"],
+      "price_vnd_demo": 26900000
+    },
+    "FURN-ARMCHAIR-LOUNGE": {
+      "id": "FURN-ARMCHAIR-LOUNGE",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Ghế bành thư giãn đọc sách & ngắm vườn khung gỗ uốn công thái học bọc vải Bouclé kèm đôn gác chân & bàn trà phụ",
+      "bbox_mm": [820, 840, 820],
+      "clearance_front_mm": 500,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 8900000
+    },
+    "SAN-SHOWER-GLASS-PARTITION": {
+      "id": "SAN-SHOWER-GLASS-PARTITION",
+      "category": "sanitary",
+      "ifc_class": "IfcSanitaryTerminal",
+      "name": "Vách kính tắm đứng cường lực 10mm không gờ bước + sen tắm mưa âm trần & gương tròn cảm ứng hắt LED chống mờ sương",
+      "bbox_mm": [1100, 950, 2100],
+      "clearance_front_mm": 600,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "bundled_accessories": ["Kính cường lực 10mm nẹp Inox 304 mạ PVD", "Gương tròn Ø700 sấy chống mờ"],
+      "price_vnd_demo": 9600000
     }
   }
 }

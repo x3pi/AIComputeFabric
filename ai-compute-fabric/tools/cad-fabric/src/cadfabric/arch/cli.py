@@ -189,6 +189,9 @@ def cmd_review(a):
         for cp in (
             os.path.join(rdir, "renders", "02_axonometric_3d.png"),
             os.path.join(rdir, "renders", "01_facade_shift_lens.png"),
+            os.path.join(rdir, "renders", "05_interior_restaurant_hall.png"),
+            os.path.join(rdir, "renders", "06_interior_master_elderly_suite.png"),
+            os.path.join(rdir, "renders", "07_interior_kitchen_dining.png"),
             os.path.join(rdir, "renders", "03_section_dollhouse_3d.png"),
             os.path.join(rdir, "drawings", "sheets", "KT_Sheet-1.png"),
             os.path.join(rdir, "build", "som_visual_judge.png"),
@@ -239,6 +242,41 @@ def cmd_review(a):
         rev_res["post_fix_checks"] = built["checks"]
     print(json.dumps(rev_res, ensure_ascii=False, indent=2))
     return 0
+
+
+def cmd_interior(a):
+    from . import interior_studio as ist_mod
+    if a.list_styles:
+        styles = ist_mod.load_all_interior_styles()
+        print(json.dumps({"styles": list(styles.values())}, ensure_ascii=False, indent=2))
+        return 0
+    to_rev = a.to_rev or a.from_rev
+    if to_rev != a.from_rev:
+        diff = engine.patch_and_diff(
+            a.project, a.from_rev, to_rev,
+            {"operations": [{"op": "enable_interior_studio", "style_id": a.style or ""}]},
+            backend=a.backend,
+        )
+    else:
+        spec, sp_path = engine.load_spec(a.project, a.from_rev)
+        spec = ist_mod.synthesize_interior_studio(spec, style_id=a.style or "")
+        with open(sp_path, "w", encoding="utf-8") as fo:
+            json.dump(spec, fo, ensure_ascii=False, indent=2)
+        diff = {"to_rev": to_rev, "in_place": True}
+    built = engine.build_full_bim_package(a.project, rev=to_rev, backend=a.backend)
+    out = {
+        "revision": to_rev,
+        "interior_studio": (engine.load_spec(a.project, to_rev)[0]).get("interior_studio"),
+        "diff": diff,
+        "checks": built["checks"],
+        "estimate_summary": built["estimate_summary"],
+    }
+    if a.render:
+        out["renders"] = engine.render_architectural_views(a.project, rev=to_rev, samples=a.samples)
+    if a.review:
+        cmd_review(argparse.Namespace(project=a.project, rev=to_rev, advisor=a.advisor, auto_fix=False, backend=a.backend))
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0 if built["checks"]["all_ok"] else 1
 
 
 def main(argv=None):
@@ -332,6 +370,19 @@ def main(argv=None):
     p.add_argument("--auto-fix", action="store_true", help="Automatically apply objective SpecPatch fixes and rebuild IFC4/BOQ")
     p.add_argument("--backend", default="auto", choices=("auto", "local", "docker"))
     p.set_defaults(fn=cmd_review)
+
+    p = sub.add_parser("interior", help="Activate Bespoke 5-Layer Interior Studio (Style DNA, Wall-Aware Millwork, Cove LED, Sheet NT-01, Multi-Room Renders)")
+    p.add_argument("--project", default="")
+    p.add_argument("--from-rev", default="rev1")
+    p.add_argument("--to-rev", default="rev2")
+    p.add_argument("--style", default="japandi_zen_resort", help="Interior Style DNA id (japandi_zen_resort, indochine_contemporary, modern_luxury, tropical_heritage_fnb)")
+    p.add_argument("--list-styles", action="store_true", help="List available Interior Style DNA packs")
+    p.add_argument("--render", action="store_true", help="Render exterior + multi-room interior studio Cycles views (01..08)")
+    p.add_argument("--samples", type=int, default=64)
+    p.add_argument("--review", action="store_true", help="Run independent external advisor Interior Art Director critique")
+    p.add_argument("--advisor", default=None)
+    p.add_argument("--backend", default="auto", choices=("auto", "local", "docker"))
+    p.set_defaults(fn=cmd_interior)
 
     args = ap.parse_args(argv)
     return args.fn(args)

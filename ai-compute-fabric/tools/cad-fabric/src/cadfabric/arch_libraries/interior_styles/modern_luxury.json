@@ -1,0 +1,24 @@
+{
+  "id": "modern_luxury",
+  "name_vi": "Modern Luxury — Biệt Thự Đương Đại Thượng Lưu",
+  "aliases": ["luxury", "modern_luxury", "penthouse", "contemporary_luxury", "sang_trong"],
+  "description_vi": "Vách đá tự nhiên vân mây đối xứng hắt sáng LED, hệ tủ cánh kính trà khung nhôm mảnh Anodized, da bò Ý màu Cognac và gỗ Sồi xám khói.",
+  "palette": {
+    "wood_primary_hex": "#4A3E37",
+    "wood_secondary_hex": "#8C6D53",
+    "wall_panel_hex": "#F2F0EC",
+    "stone_accent_hex": "#F7F6F2",
+    "upholstery_hex": "#D8D3CC",
+    "accent_fabric_hex": "#9E5B36",
+    "metal_trim_hex": "#2B2D30",
+    "rug_hex": "#CFC9C0",
+    "curtain_hex": "#F5F4F0",
+    "cove_kelvin": 3000
+  },
+  "corner_bevel_mm": 15,
+  "ceiling_cove_drop_mm": 150,
+  "design_principles": [
+    "Tủ quần áo và tủ trưng bày kịch trần cánh kính tích hợp thanh LED cảm biến bên trong.",
+    "Đảo bếp đá nung kết vát thác đổ (Waterfall Island) kết hợp đèn thả tuyến tính tối giản."
+  ]
+}

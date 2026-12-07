@@ -47,6 +47,7 @@ CATEGORY_COLORS_RGBA = {
     "IfcRamp": (0.06, 0.72, 0.51, 0.95),                     # Barrier-free accessibility ramp
     "IfcGeographicElement": (0.16, 0.58, 0.24, 0.90),        # Landscape garden trees / lawn
     "IfcBuildingElementProxy": (0.12, 0.56, 0.68, 0.90),     # Koi pond / Tea pavilion
+    "IfcCovering": (0.82, 0.71, 0.56, 0.72),                 # Interior Studio ceiling cove / fluted feature wall / drapery / rug
 }
 
 
@@ -195,13 +196,18 @@ def export_glb_and_element_map(ifc_path: str, spec: dict, est_data: dict, out_gl
             out.append(f"Hạng mục Cảnh quan & Quy hoạch sân vườn: {item.get('qty', '')} {item.get('unit', '')}")
             for ts in item.get("tech_specs") or []:
                 out.append(str(ts))
+        elif coll == "interior_elements":
+            out.append(f"Kiến trúc Nội thất Studio ({item.get('kind', '')}): {item.get('qty', '')} {item.get('unit', '')}")
+            for ts in item.get("tech_specs") or []:
+                out.append(str(ts))
         return out
 
     meta_by_guid = {}
     for coll in (
         "walls", "slabs", "columns", "beams", "footings", "openings", "stairs", "railings",
         "facade_elements", "fixtures", "spaces", "mep_runs", "mep_fittings",
-        "elec_panels", "elec_devices", "elec_runs", "subsystem_devices", "subsystem_runs", "landscape_elements",
+        "elec_panels", "elec_devices", "elec_runs", "subsystem_devices", "subsystem_runs",
+        "landscape_elements", "interior_elements",
     ):
         for item in spec.get(coll) or []:
             meta_by_guid[item["ifc_guid"]] = {

@@ -1257,6 +1257,121 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
 
     c.showPage()
     append_mep_and_struct_pdf_sheets(c, spec, _draw_title_block, f_reg, f_bld)
+
+    # ==================== OPTIONAL SHEET NT-01: INTERIOR STUDIO ARCHITECTURE, COVE CEILINGS & CNC CUTLIST ====================
+    ist_meta = spec.get("interior_studio") if isinstance(spec.get("interior_studio"), dict) and spec["interior_studio"].get("enabled") else None
+    if ist_meta:
+        _draw_title_block("NT-01", f"KIẾN TRÚC NỘI THẤT STUDIO ({ist_meta.get('style_id', '').upper()})\nTRẦN ĐÈN HẮT KHE & THỐNG KÊ TỦ ĐO ĐÓNG CNC", "1:100 / Nội thất")
+        sc_nt = min(0.033, 225.0 / max(4000.0, W), 600.0 / max(10000.0, D))
+        occ_st = [s for s in storeys if not s.get("is_roof")][:2]
+        for idx_nt, st_nt in enumerate(occ_st):
+            ox_n = 75.0 + idx_nt * max(265.0, W * sc_nt + 42.0)
+            oy_n = 115.0
+            _draw_plan_on_pdf(st_nt, ox_n, oy_n, sc_nt)
+            sid_n = st_nt["id"]
+            # Overlay Interior Studio ceiling coves (dashed warm gold), feature walls (bold walnut/terracotta) & area rugs
+            for ie in spec.get("interior_elements") or []:
+                if ie.get("storey_id") != sid_n:
+                    continue
+                bmin, bmax = ie["bbox_min_mm"], ie["bbox_max_mm"]
+                ix0, iy0 = ox_n + bmin[0] * sc_nt, oy_n + bmin[1] * sc_nt
+                iw, idp = max(2.0, (bmax[0] - bmin[0]) * sc_nt), max(2.0, (bmax[1] - bmin[1]) * sc_nt)
+                ik = ie.get("kind", "")
+                if ik == "ceiling_cove":
+                    c.setStrokeColor(colors.HexColor("#D97706"))
+                    c.setLineWidth(0.9)
+                    c.setDash(3, 2)
+                    c.rect(ix0 + 5, iy0 + 5, max(4.0, iw - 10), max(4.0, idp - 10), fill=0, stroke=1)
+                    c.setDash()
+                elif ik == "feature_wall_panel":
+                    c.setFillColor(colors.HexColor("#92400E"))
+                    c.setStrokeColor(colors.HexColor("#78350F"))
+                    c.rect(ix0, iy0, max(3.5, iw), max(3.5, idp), fill=1, stroke=1)
+                elif ik == "area_rug":
+                    c.setStrokeColor(colors.HexColor("#B45309"))
+                    c.setLineWidth(0.5)
+                    c.roundRect(ix0, iy0, iw, idp, 3, fill=0, stroke=1)
+            # Overlay Studio Camera markers (`CAM-05..CAM-08`)
+            for icam in spec.get("interior_cameras") or []:
+                if icam.get("storey_id") != sid_n:
+                    continue
+                cx_m, cy_m = ox_n + icam["location_mm"][0] * sc_nt, oy_n + icam["location_mm"][1] * sc_nt
+                tx_m, ty_m = ox_n + icam["target_mm"][0] * sc_nt, oy_n + icam["target_mm"][1] * sc_nt
+                c.setStrokeColor(colors.HexColor("#DC2626"))
+                c.setFillColor(colors.HexColor("#DC2626"))
+                c.setLineWidth(0.8)
+                c.circle(cx_m, cy_m, 3.2, fill=1, stroke=0)
+                c.line(cx_m, cy_m, cx_m + (tx_m - cx_m) * 0.45, cy_m + (ty_m - cy_m) * 0.45)
+                c.setFont(f_bld, 5.6)
+                c.drawString(cx_m + 4, cy_m + 3, icam["id"][:2].upper())
+
+        # Right Panel: Style DNA Palette Swatches + CNC Millwork Board Nesting Summary (`1220x2440mm`)
+        rx_p, ry_p = 610, 735
+        c.setFillColor(colors.HexColor("#78350F"))
+        c.rect(rx_p, ry_p, 300, 24, fill=1, stroke=0)
+        c.setFillColor(colors.white)
+        c.setFont(f_bld, 8.4)
+        c.drawString(rx_p + 8, ry_p + 8, f"NGÔN NGỮ NỘI THẤT: {ist_meta.get('style_name_vi', '')[:34].upper()}")
+
+        pal_ist = ist_meta.get("palette") or {}
+        swatches = [
+            ("Gỗ chủ đạo", pal_ist.get("wood_primary_hex", "#C89664")),
+            ("Vách & Tường", pal_ist.get("wall_panel_hex", "#EFE7DA")),
+            ("Đá tự nhiên", pal_ist.get("stone_accent_hex", "#E5DDD0")),
+            ("Nệm Sofa/Giường", pal_ist.get("upholstery_hex", "#DDD4C6")),
+            ("Điểm nhấn vải", pal_ist.get("accent_fabric_hex", "#647A5C")),
+        ]
+        for idx_sw, (sw_lbl, sw_hex) in enumerate(swatches):
+            sx_w = rx_p + idx_sw * 60
+            c.setFillColor(colors.HexColor(sw_hex))
+            c.setStrokeColor(colors.HexColor("#475569"))
+            c.roundRect(sx_w, ry_p - 36, 52, 24, 3, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#0F172A"))
+            c.setFont(f_reg, 6.2)
+            c.drawCentredString(sx_w + 26, ry_p - 46, sw_lbl)
+
+        cut = qto_data.get("cabinet_cutlist") or {}
+        ty_c = ry_p - 76
+        c.setFillColor(colors.HexColor("#1E293B"))
+        c.rect(rx_p, ty_c, 300, 20, fill=1, stroke=0)
+        c.setFillColor(colors.white)
+        c.setFont(f_bld, 8.0)
+        c.drawString(rx_p + 8, ty_c + 6, "BÓC TÁCH VÁN GỖ CNC (1220×2440) & HẠNG MỤC STUDIO")
+        nt_rows = [
+            ("Số không gian thiết kế Interior Studio", f"{ist_meta.get('rooms_styled_count', 0)} phòng chính"),
+            ("Số hạng mục trần hắt LED, vách ốp, rèm, thảm", f"{ist_meta.get('millwork_and_decor_count', 0)} hạng mục"),
+            ("Bán kính bo tròn góc an toàn (Bevel R)", f"R = {ist_meta.get('corner_bevel_mm', 25)} mm"),
+            ("Nhiệt độ màu khe LED gián tiếp chống chói", f"{pal_ist.get('cove_kelvin', 2700)}K (CRI ≥ 92)"),
+            ("Tổng số tấm chi tiết gỗ tủ đo đóng CNC", f"{cut.get('panels_count', 0)} chi tiết"),
+            ("Ván cốt chống ẩm 18mm (khổ 1220×2440mm)", f"{cut.get('sheets_18mm_to_purchase', 0)} tấm"),
+            ("Ván hậu chống ẩm 9mm (khổ 1220×2440mm)", f"{cut.get('sheets_9mm_back_to_purchase', 0)} tấm"),
+            ("Chỉ dán cạnh PVC đồng màu & Bản lề giảm chấn", f"{cut.get('edge_banding_pvc_m', 0)} md / {cut.get('soft_close_hinges_pc', 0)} cái"),
+            ("Số góc máy ảnh Phối cảnh Nội thất Studio", f"{len(spec.get('interior_cameras') or [])} góc (CAM 05..08)"),
+        ]
+        c.setStrokeColor(colors.HexColor("#CBD5E1"))
+        for ir_n, (nl, nv) in enumerate(nt_rows):
+            ryn = ty_c - (ir_n + 1) * 20
+            c.setFillColor(colors.HexColor("#FFFBEB" if ir_n % 2 == 0 else "#FFFFFF"))
+            c.rect(rx_p, ryn, 300, 20, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#0F172A"))
+            c.setFont(f_reg, 7.2)
+            c.drawString(rx_p + 6, ryn + 6, nl)
+            c.setFont(f_bld, 7.2)
+            c.drawRightString(rx_p + 294, ryn + 6, nv)
+
+        # List key bespoke interior millwork & designer furniture items
+        ly0 = ty_c - (len(nt_rows) + 1) * 20 - 18
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont(f_bld, 7.8)
+        c.drawString(rx_p, ly0, "DANH MỤC HỆ TRẦN - VÁCH - RÈM KIẾN TRÚC NỘI THẤT:")
+        c.setFont(f_reg, 6.8)
+        for idx_ie, ie_item in enumerate((spec.get("interior_elements") or [])[:12]):
+            yl_i = ly0 - 14 - idx_ie * 13
+            if yl_i < 48:
+                break
+            c.drawString(rx_p + 4, yl_i, f"• [{ie_item['storey_id']}] {ie_item['name'][:46]} ({ie_item['qty']} {ie_item['unit']})")
+        c.showPage()
+
     c.save()
 
     # Render crisp PNG previews of key sheets using Pillow or pdftoppm/gs if available!

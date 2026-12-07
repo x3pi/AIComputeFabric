@@ -1,0 +1,350 @@
+"""Bespoke High-Craft 3D PBR Interior Architecture & Furniture Mesh Generator for Blender 4.x Cycles (`blender_interior.py`).
+
+Generates beveled, style-driven architectural millwork (recessed LED cove ceilings, fluted wood & bookmatched stone
+feature walls, 2-layer pleated floor-to-ceiling curtains, woven rugs, framed backlit artwork, ceramic-potted olive trees)
+and bespoke designer furniture (L-sofas with cushions, channel-tufted beds with bedside pendant lamps, full-height
+tinted-glass wardrobes with internal LEDs, waterfall stone kitchen islands with barstools, 8-seat dining tables with
+linear chandeliers, contemporary Vietnamese ancestral altars, and backlit-mirror spa bathrooms).
+Every object uses its exact BIM `element_id` prefix for 1:1 clickable BIM inspection in `CadFabric App`.
+"""
+import math
+
+
+def build_style_materials(spec: dict, make_mat, make_arch_glass_mat) -> dict:
+    ist = spec.get("interior_studio") if isinstance(spec.get("interior_studio"), dict) else {}
+    pal = ist.get("palette") or {}
+    return {
+        "wood_pri": make_mat("IST_WoodPrimary", pal.get("wood_primary_hex") or "#C89664", roughness=0.40, coat=0.18),
+        "wood_sec": make_mat("IST_WoodSecondary", pal.get("wood_secondary_hex") or "#8F6139", roughness=0.44, coat=0.15),
+        "wall_panel": make_mat("IST_WallPanel", pal.get("wall_panel_hex") or "#EFE7DA", roughness=0.62),
+        "stone_acc": make_mat("IST_StoneBookmatch", pal.get("stone_accent_hex") or "#EAE3D6", roughness=0.22, coat=0.45),
+        "upholstery": make_mat("IST_UpholsteryLinen", pal.get("upholstery_hex") or "#DDD4C6", roughness=0.82),
+        "accent_fab": make_mat("IST_AccentFabric", pal.get("accent_fabric_hex") or "#647A5C", roughness=0.78),
+        "metal_trim": make_mat("IST_MetalTrim", pal.get("metal_trim_hex") or "#BFA37A", roughness=0.24, metallic=0.88),
+        "rug_woven": make_mat("IST_WovenRug", pal.get("rug_hex") or "#E2D9C8", roughness=0.92),
+        "curt_linen": make_mat("IST_CurtainLinen", pal.get("curtain_hex") or "#FAF6EE", roughness=0.76),
+        "curt_sheer": make_arch_glass_mat("IST_CurtainSheer", "#FDFBF7", ior=1.05, roughness=0.38, refl_boost=0.35),
+        "tinted_glass": make_arch_glass_mat("IST_WardrobeBronzeGlass", "#9E8B76", ior=1.51, roughness=0.02, refl_boost=0.28),
+        "oled_screen": make_mat("IST_OledGallery", "#141619", roughness=0.14, coat=0.60),
+        "induction_glass": make_mat("IST_InductionBlack", "#111315", roughness=0.08, coat=0.80),
+        "mirror_chrome": make_mat("IST_MirrorSilver", "#F8FAFC", roughness=0.02, metallic=0.98),
+        "cove_warm": make_mat("IST_CoveLED2700K", "#FFD494", roughness=0.20, emission_strength=9.5),
+        "lotus_gold": make_mat("IST_LotusBacklit", "#FFCA70", roughness=0.25, emission_strength=5.2),
+        "ceramic_pot": make_mat("IST_CeramicArt", "#E6DFD3", roughness=0.35, coat=0.25),
+        "art_canvas": make_mat("IST_ArtCanvas", "#C7B299", roughness=0.65),
+        "gypsum_white": make_mat("IST_GypsumCeiling", "#FAF8F5", roughness=0.72),
+    }
+
+
+def _add_beveled_box(bpy, link_col, name: str, cx: float, cy: float, cz: float, sx: float, sy: float, sz: float, rot_z_rad: float, mat, col, bevel_m: float = 0.018):
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(cx, cy, cz))
+    ob = bpy.context.active_object
+    ob.name = name
+    ob.scale = (max(0.01, sx), max(0.01, sy), max(0.01, sz))
+    ob.rotation_euler = (0.0, 0.0, rot_z_rad)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    if bevel_m > 0.002:
+        bv = ob.modifiers.new(name="Bevel", type="BEVEL")
+        bv.width = min(bevel_m, min(sx, sy, sz) * 0.28)
+        bv.segments = 3
+        bpy.ops.object.shade_smooth()
+    ob.data.materials.append(mat)
+    link_col(ob, col)
+    return ob
+
+
+def _local_to_world(px: float, py: float, lx: float, ly: float, rot_rad: float) -> tuple[float, float]:
+    c, s = math.cos(rot_rad), math.sin(rot_rad)
+    return px + lx * c - ly * s, py + lx * s + ly * c
+
+
+def build_interior_elements_3d(bpy, Euler, spec: dict, imats: dict, base_mats: dict, add_box, add_cyl, link_col, col_main):
+    """Build 3D architectural interior millwork & surfaces (`spec['interior_elements']`) with 1:1 BIM IDs."""
+    for ie in spec.get("interior_elements") or []:
+        eid = ie["id"]
+        kind = ie.get("kind", "")
+        x0, y0, z0 = [v / 1000.0 for v in ie["bbox_min_mm"]]
+        x1, y1, z1 = [v / 1000.0 for v in ie["bbox_max_mm"]]
+        cx, cy, cz = 0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.5 * (z0 + z1)
+        sx, sy, sz = max(0.04, x1 - x0), max(0.04, y1 - y0), max(0.02, z1 - z0)
+
+        if kind == "ceiling_cove":
+            # Perimeter dropped gypsum soffit tray (0.55m wide border) + warm indirect LED cove ring + soft area bounce light!
+            rim = min(0.55, sx * 0.18, sy * 0.18)
+            add_box(f"{eid}_TrayN", (x0, y1 - rim, z0), (x1, y1, z1), imats["gypsum_white"], col_main)
+            add_box(f"{eid}_TrayS", (x0, y0, z0), (x1, y0 + rim, z1), imats["gypsum_white"], col_main)
+            add_box(f"{eid}_TrayW", (x0, y0 + rim, z0), (x0 + rim, y1 - rim, z1), imats["gypsum_white"], col_main)
+            add_box(f"{eid}_TrayE", (x1 - rim, y0 + rim, z0), (x1, y1 - rim, z1), imats["gypsum_white"], col_main)
+            # Glowing recessed LED strips along inner cove lip
+            add_box(f"{eid}_LedN", (x0 + rim, y1 - rim - 0.03, z0 + 0.02), (x1 - rim, y1 - rim, z0 + 0.045), imats["cove_warm"], col_main)
+            add_box(f"{eid}_LedS", (x0 + rim, y0 + rim, z0 + 0.02), (x1 - rim, y0 + rim + 0.03, z0 + 0.045), imats["cove_warm"], col_main)
+            add_box(f"{eid}_LedW", (x0 + rim, y0 + rim, z0 + 0.02), (x0 + rim + 0.03, y1 - rim, z0 + 0.045), imats["cove_warm"], col_main)
+            add_box(f"{eid}_LedE", (x1 - rim - 0.03, y0 + rim, z0 + 0.02), (x1 - rim, y1 - rim, z0 + 0.045), imats["cove_warm"], col_main)
+            # Soft studio AREA light filling the room evenly
+            bpy.ops.object.light_add(type="AREA", location=(cx, cy, z0 - 0.05))
+            al = bpy.context.active_object
+            al.name = f"Light_{eid}"
+            al.data.shape = "RECTANGLE"
+            al.data.size = max(1.2, (sx - 2 * rim) * 0.75)
+            al.data.size_y = max(1.2, (sy - 2 * rim) * 0.75)
+            al.data.energy = min(260.0, max(95.0, sx * sy * 8.5))
+            al.data.color = (1.0, 0.88, 0.72)
+            link_col(al, col_main)
+
+        elif kind == "feature_wall_panel":
+            motif = ie.get("motif", "tv_stone_fluted")
+            along_y = sy >= sx
+            # Base stone / upholstered center panel
+            add_box(f"{eid}_CenterSlab", (x0, y0, z0), (x1, y1, z1), imats["stone_acc" if motif != "headboard_upholstered" else "wall_panel"], col_main)
+            # Fluted timber vertical slats on left & right wings (28% each side) + warm vertical LED grazing strips!
+            span = sy if along_y else sx
+            wing = span * 0.26
+            n_slats = max(5, int(round(wing / 0.075)))
+            for side_idx, s_start in enumerate((0.0, span - wing)):
+                for si in range(n_slats):
+                    off = s_start + (si + 0.5) * (wing / n_slats)
+                    if along_y:
+                        add_box(f"{eid}_Slat_{side_idx}_{si}", (x0 - 0.015, y0 + off - 0.018, z0), (x1 + 0.015, y0 + off + 0.018, z1), imats["wood_pri"], col_main)
+                    else:
+                        add_box(f"{eid}_Slat_{side_idx}_{si}", (x0 + off - 0.018, y0 - 0.015, z0), (x0 + off + 0.018, y1 + 0.015, z1), imats["wood_pri"], col_main)
+            # Inner vertical LED grazing strips framing the center stone/upholstery
+            for led_off in (wing + 0.02, span - wing - 0.02):
+                if along_y:
+                    add_box(f"{eid}_GrazingLED_{led_off:.2f}", (x0 - 0.018, y0 + led_off - 0.01, z0 + 0.15), (x1 + 0.018, y0 + led_off + 0.01, z1 - 0.12), imats["cove_warm"], col_main)
+                else:
+                    add_box(f"{eid}_GrazingLED_{led_off:.2f}", (x0 + led_off - 0.01, y0 - 0.018, z0 + 0.15), (x0 + led_off + 0.01, y1 + 0.018, z1 - 0.12), imats["cove_warm"], col_main)
+            if motif == "altar_lotus":
+                # Glowing golden lotus medallion behind ancestral altar
+                rad_l = min(0.52, span * 0.20)
+                bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=rad_l, depth=0.04, location=(cx, cy, z0 + min(1.95, sz * 0.62)))
+                md = bpy.context.active_object
+                md.name = f"{eid}_LotusMedallion"
+                md.rotation_euler = Euler((0.0, math.radians(90.0), 0.0) if along_y else (math.radians(90.0), 0.0, 0.0), "XYZ")
+                md.data.materials.append(imats["lotus_gold"])
+                link_col(md, col_main)
+
+        elif kind == "window_drapery":
+            along_x = sx >= sy
+            span = sx if along_x else sy
+            stack_w = min(0.65, span * 0.18)
+            # Pelmet track + pleated linen outer stacks on both ends (leaving center clear to frame garden view!)
+            add_box(f"{eid}_Track", (x0, y0, z1 - 0.05), (x1, y1, z1), imats["gypsum_white"], col_main)
+            for side_i, base_off in enumerate((0.04, span - stack_w - 0.04)):
+                for pl_i in range(7):
+                    poff = base_off + pl_i * (stack_w / 7.0)
+                    px_c = (x0 + poff) if along_x else cx
+                    py_c = cy if along_x else (y0 + poff)
+                    add_cyl(f"{eid}_Pleat_{side_i}_{pl_i}", 0.042, sz - 0.05, (px_c, py_c, z0 + (sz - 0.05) * 0.5), imats["curt_linen" if pl_i < 5 else "curt_sheer"], col_main, vertices=14)
+
+        elif kind == "area_rug":
+            _add_beveled_box(bpy, link_col, eid, cx, cy, z0 + 0.006, sx, sy, 0.012, 0.0, imats["rug_woven"], col_main, bevel_m=0.005)
+
+        elif kind == "indoor_plant":
+            add_cyl(f"{eid}_Pot", 0.22, 0.46, (cx, cy, z0 + 0.23), imats["ceramic_pot"], col_main, vertices=20)
+            add_cyl(f"{eid}_Stem", 0.025, 1.05, (cx, cy, z0 + 0.90), imats["wood_sec"], col_main, vertices=10)
+            for lf_i, (ox, oy, oz, rr) in enumerate(((0.0, 0.0, 1.52, 0.34), (0.18, 0.12, 1.32, 0.25), (-0.16, -0.14, 1.38, 0.26), (0.12, -0.18, 1.65, 0.22))):
+                bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=rr, location=(cx + ox, cy + oy, z0 + oz))
+                lf = bpy.context.active_object
+                bpy.ops.object.shade_smooth()
+                lf.name = f"{eid}_Crown_{lf_i}"
+                lf.scale = (1.0, 1.0, 0.78)
+                lf.data.materials.append(base_mats["foliage_mid" if lf_i % 2 == 0 else "foliage_bright"])
+                link_col(lf, col_main)
+
+        elif kind == "framed_art":
+            _add_beveled_box(bpy, link_col, f"{eid}_Frame", cx, cy, cz, min(sx, 1.2), 0.04, sz, 0.0, imats["wood_sec"], col_main, bevel_m=0.008)
+            _add_beveled_box(bpy, link_col, f"{eid}_Canvas", cx, cy + 0.012, cz, min(sx, 1.2) - 0.08, 0.03, sz - 0.08, 0.0, imats["art_canvas"], col_main, bevel_m=0.004)
+
+
+def build_bespoke_fixture_3d(bpy, Euler, fx: dict, imats: dict, base_mats: dict, add_box, add_cyl, link_col, col_main, bevel_m: float = 0.022) -> bool:
+    """Render high-craft beveled 3D PBR furniture/sanitary meshes with proper `rot_deg` orientation.
+    Returns True if handled by the Bespoke Interior Studio library, False to fall back to baseline.
+    """
+    fid = fx["id"]
+    sku = str(fx.get("sku") or "")
+    px, py, pz = [v / 1000.0 for v in fx["pos_mm"]]
+    rot_rad = math.radians(float(fx.get("rot_deg") or 0.0))
+
+    def box_loc(sub: str, lx: float, ly: float, lz: float, sx: float, sy: float, sz: float, mat, bev: float = bevel_m):
+        wx, wy = _local_to_world(px, py, lx, ly, rot_rad)
+        return _add_beveled_box(bpy, link_col, f"{fid}_{sub}", wx, wy, pz + lz, sx, sy, sz, rot_rad, mat, col_main, bevel_m=bev)
+
+    def cyl_loc(sub: str, lx: float, ly: float, lz: float, rad: float, h: float, mat, verts: int = 20):
+        wx, wy = _local_to_world(px, py, lx, ly, rot_rad)
+        return add_cyl(f"{fid}_{sub}", rad, h, (wx, wy, pz + lz), mat, col_main, vertices=verts)
+
+    if "TV-WALL-CONSOLE" in sku:
+        # Floating beveled oak media console (2.6m wide x 0.42m deep, wall at -Y in local coords) + 75" bezel-less OLED TV + decor!
+        box_loc("CredenzaBody", 0.0, 0.0, 0.34, 2.60, 0.42, 0.32, imats["wood_pri"], bev=0.024)
+        box_loc("CredenzaTop", 0.0, 0.0, 0.51, 2.64, 0.44, 0.03, imats["stone_acc"], bev=0.010)
+        for di, dx in enumerate((-0.96, -0.32, 0.32, 0.96)):
+            box_loc(f"Drawer_{di}", dx, 0.215, 0.34, 0.61, 0.02, 0.28, imats["wood_sec"], bev=0.006)
+        box_loc("OLED75_Frame", 0.0, -0.14, 1.38, 1.68, 0.035, 0.96, imats["metal_trim"], bev=0.006)
+        box_loc("OLED75_Panel", 0.0, -0.118, 1.38, 1.64, 0.015, 0.92, imats["oled_screen"], bev=0.003)
+        cyl_loc("Vase", 0.92, 0.02, 0.65, 0.075, 0.26, imats["ceramic_pot"])
+        return True
+
+    if "SOFA-LIVING" in sku:
+        # Designer L-sectional sofa facing +Y in local frame (so rot=-90 faces West TV wall, rot=+90 faces East TV wall!)
+        box_loc("Plinth", 0.0, -0.15, 0.11, 2.68, 0.96, 0.08, imats["wood_pri"], bev=0.018)
+        for ci, cx_s in enumerate((-0.86, 0.0, 0.86)):
+            box_loc(f"Seat_{ci}", cx_s, -0.12, 0.29, 0.84, 0.86, 0.26, imats["upholstery"], bev=0.045)
+            box_loc(f"Back_{ci}", cx_s, -0.48, 0.58, 0.83, 0.22, 0.44, imats["upholstery"], bev=0.040)
+        # Chaise lounge extension on +X side + armrests + accent throw pillows
+        box_loc("ChaisePlinth", 0.92, 0.55, 0.11, 0.88, 1.35, 0.08, imats["wood_pri"], bev=0.018)
+        box_loc("ChaiseSeat", 0.92, 0.52, 0.29, 0.84, 1.28, 0.26, imats["upholstery"], bev=0.045)
+        box_loc("ArmL", -1.32, -0.12, 0.40, 0.14, 0.92, 0.46, imats["upholstery"], bev=0.035)
+        box_loc("ArmR", 1.36, 0.32, 0.40, 0.14, 1.65, 0.46, imats["upholstery"], bev=0.035)
+        for pi, px_p in enumerate((-1.02, -0.35, 0.42, 1.05)):
+            box_loc(f"Pillow_{pi}", px_p, -0.32, 0.50, 0.38, 0.14, 0.36, imats["accent_fab" if pi % 2 == 0 else "upholstery"], bev=0.045)
+        # Dual organic nesting coffee tables (stone + warm oak) in front (+Y = +0.95m)
+        cyl_loc("CoffeeStone", -0.22, 0.92, 0.34, 0.48, 0.05, imats["stone_acc"], verts=28)
+        cyl_loc("CoffeeBase1", -0.22, 0.92, 0.16, 0.22, 0.32, imats["wood_sec"], verts=24)
+        cyl_loc("CoffeeWood", 0.32, 1.08, 0.27, 0.34, 0.04, imats["wood_pri"], verts=28)
+        cyl_loc("CoffeeBase2", 0.32, 1.08, 0.13, 0.14, 0.25, imats["metal_trim"], verts=20)
+        return True
+
+    if "ARMCHAIR-LOUNGE" in sku:
+        box_loc("Seat", 0.0, 0.0, 0.34, 0.78, 0.76, 0.22, imats["upholstery"], bev=0.045)
+        box_loc("Back", 0.0, -0.30, 0.62, 0.76, 0.18, 0.48, imats["upholstery"], bev=0.045)
+        box_loc("ArmL", -0.36, -0.02, 0.48, 0.12, 0.72, 0.28, imats["wood_pri"], bev=0.025)
+        box_loc("ArmR", 0.36, -0.02, 0.48, 0.12, 0.72, 0.28, imats["wood_pri"], bev=0.025)
+        box_loc("Cushion", 0.0, -0.14, 0.50, 0.42, 0.14, 0.34, imats["accent_fab"], bev=0.040)
+        for lx_l in (-0.30, 0.30):
+            for ly_l in (-0.28, 0.28):
+                cyl_loc(f"Leg_{lx_l}_{ly_l}", lx_l, ly_l, 0.12, 0.022, 0.24, imats["wood_sec"], verts=12)
+        return True
+
+    if "BED-DOUBLE" in sku:
+        # Headboard at -Y in local coords (rot=90 -> headboard against West wall, bed extends +X!)
+        box_loc("BaseFrame", 0.0, 0.05, 0.16, 1.94, 2.12, 0.28, imats["wood_pri"], bev=0.032)
+        box_loc("Mattress", 0.0, 0.06, 0.40, 1.80, 2.00, 0.26, imats["wall_panel"], bev=0.048)
+        box_loc("ThrowBlanket", 0.0, 0.68, 0.43, 1.84, 0.64, 0.24, imats["accent_fab"], bev=0.040)
+        box_loc("HeadboardWood", 0.0, -0.98, 0.64, 2.75, 0.08, 1.24, imats["wood_sec"], bev=0.020)
+        box_loc("HeadboardPad", 0.0, -0.92, 0.72, 1.92, 0.09, 0.82, imats["upholstery"], bev=0.035)
+        for pi, px_p in enumerate((-0.46, 0.46)):
+            box_loc(f"SleepPillow_{pi}", px_p, -0.68, 0.59, 0.68, 0.36, 0.16, imats["curt_linen"], bev=0.045)
+            box_loc(f"AccentPillow_{pi}", px_p, -0.48, 0.60, 0.50, 0.22, 0.18, imats["accent_fab"], bev=0.045)
+        # Twin floating nightstands + glowing warm pendant reading lamps!
+        for ni, nx_n in enumerate((-1.26, 1.26)):
+            box_loc(f"Nightstand_{ni}", nx_n, -0.74, 0.38, 0.52, 0.42, 0.20, imats["wood_pri"], bev=0.018)
+            cyl_loc(f"PendCord_{ni}", nx_n, -0.74, 1.75, 0.005, 1.50, imats["metal_trim"], verts=8)
+            cyl_loc(f"PendShade_{ni}", nx_n, -0.74, 0.96, 0.095, 0.16, imats["cove_warm"], verts=20)
+            wx_l, wy_l = _local_to_world(px, py, nx_n, -0.74, rot_rad)
+            bpy.ops.object.light_add(type="POINT", location=(wx_l, wy_l, pz + 0.88))
+            pl = bpy.context.active_object
+            pl.data.energy = 32.0
+            pl.data.shadow_soft_size = 0.14
+            pl.data.color = (1.0, 0.80, 0.52)
+            link_col(pl, col_main)
+        return True
+
+    if "WARDROBE-GLASS" in sku:
+        # Full-height 4-bay glass & oak wardrobe (back against -Y in local coords)
+        box_loc("Carcass", 0.0, 0.0, 1.375, 2.40, 0.58, 2.75, imats["wood_pri"], bev=0.012)
+        for bi, bx_w in enumerate((-0.88, -0.29, 0.29, 0.88)):
+            box_loc(f"GlassDoor_{bi}", bx_w, 0.295, 1.375, 0.56, 0.024, 2.66, imats["tinted_glass"], bev=0.004)
+            box_loc(f"Handle_{bi}", bx_w + (0.22 if bi % 2 == 0 else -0.22), 0.315, 1.25, 0.018, 0.022, 0.95, imats["metal_trim"], bev=0.003)
+            box_loc(f"ShelfLED_{bi}", bx_w, 0.18, 2.55, 0.48, 0.02, 0.02, imats["cove_warm"], bev=0.002)
+        return True
+
+    if "KIT-HOME-CABINET" in sku:
+        # Full culinary wall kitchen (back at -Y in local coords): lower cabinets + stone counter + sink + cooktop + upper cabinets + under-cabinet LED!
+        box_loc("BaseCabs", 0.0, 0.0, 0.43, 2.80, 0.62, 0.86, imats["wood_pri"], bev=0.014)
+        box_loc("QuartzTop", 0.0, 0.01, 0.88, 2.84, 0.65, 0.04, imats["stone_acc"], bev=0.010)
+        box_loc("Cooktop", -0.58, 0.02, 0.905, 0.72, 0.46, 0.015, imats["induction_glass"], bev=0.004)
+        box_loc("SinkBasin", 0.62, 0.02, 0.885, 0.68, 0.44, 0.03, base_mats["stainless"], bev=0.006)
+        cyl_loc("FaucetStem", 0.62, -0.20, 1.05, 0.016, 0.32, imats["metal_trim"], verts=14)
+        box_loc("UpperCabs", 0.0, -0.12, 1.92, 2.80, 0.38, 0.84, imats["wood_sec"], bev=0.014)
+        box_loc("UnderCabLED", 0.0, -0.05, 1.49, 2.65, 0.03, 0.02, imats["cove_warm"], bev=0.002)
+        return True
+
+    if "KIT-ISLAND-WATERFALL" in sku:
+        # Waterfall stone island + 3 sculpted barstools on +Y side
+        box_loc("IslandCore", 0.0, -0.04, 0.43, 2.12, 0.82, 0.86, imats["wood_pri"], bev=0.015)
+        box_loc("StoneTop", 0.0, 0.0, 0.88, 2.24, 0.92, 0.05, imats["stone_acc"], bev=0.016)
+        box_loc("WaterfallL", -1.095, 0.0, 0.44, 0.05, 0.92, 0.88, imats["stone_acc"], bev=0.012)
+        box_loc("WaterfallR", 1.095, 0.0, 0.44, 0.05, 0.92, 0.88, imats["stone_acc"], bev=0.012)
+        for si, sx_b in enumerate((-0.68, 0.0, 0.68)):
+            box_loc(f"StoolSeat_{si}", sx_b, 0.64, 0.64, 0.40, 0.38, 0.08, imats["upholstery"], bev=0.025)
+            box_loc(f"StoolBack_{si}", sx_b, 0.80, 0.78, 0.38, 0.07, 0.22, imats["wood_sec"], bev=0.018)
+            for lx_s in (-0.15, 0.15):
+                for ly_s in (0.49, 0.78):
+                    cyl_loc(f"StoolLeg_{si}_{lx_s}_{ly_s}", sx_b + lx_s, ly_s, 0.31, 0.016, 0.62, imats["wood_sec"], verts=10)
+        return True
+
+    if "DINING-TABLE-8SEAT" in sku:
+        box_loc("TableTop", 0.0, 0.0, 0.74, 2.20, 0.96, 0.05, imats["wood_pri"], bev=0.022)
+        for lx_t in (-0.86, 0.86):
+            box_loc(f"Trestle_{lx_t}", lx_t, 0.0, 0.36, 0.10, 0.64, 0.72, imats["wood_sec"], bev=0.018)
+        for ci, cx_c in enumerate((-0.78, -0.26, 0.26, 0.78)):
+            for side_s, sy_c in (("F", -0.60), ("B", 0.60)):
+                box_loc(f"ChSeat_{side_s}_{ci}", cx_c, sy_c, 0.45, 0.44, 0.44, 0.07, imats["upholstery"], bev=0.022)
+                back_y = sy_c - 0.19 if side_s == "F" else sy_c + 0.19
+                box_loc(f"ChBack_{side_s}_{ci}", cx_c, back_y, 0.68, 0.44, 0.06, 0.38, imats["wood_pri"], bev=0.018)
+                for lx_c in (-0.17, 0.17):
+                    cyl_loc(f"ChLeg_{side_s}_{ci}_{lx_c}", cx_c + lx_c, sy_c, 0.22, 0.016, 0.44, imats["wood_sec"], verts=10)
+        # Linear suspended designer chandelier above the 8-seat dining table!
+        box_loc("LinearLampBar", 0.0, 0.0, 2.05, 1.55, 0.06, 0.05, imats["metal_trim"], bev=0.008)
+        box_loc("LinearLampGlow", 0.0, 0.0, 2.01, 1.50, 0.045, 0.03, imats["cove_warm"], bev=0.006)
+        cyl_loc("WireL", -0.62, 0.0, 2.65, 0.004, 1.20, imats["metal_trim"], verts=8)
+        cyl_loc("WireR", 0.62, 0.0, 2.65, 0.004, 1.20, imats["metal_trim"], verts=8)
+        return True
+
+    if "ALTAR-HERITAGE" in sku:
+        # Vietnamese Contemporary Ancestral Altar (`Án gian thờ`) + lower offering cabinet + incense burner & twin lotus vases
+        box_loc("AltarTop", 0.0, 0.0, 1.25, 1.76, 0.81, 0.06, imats["wood_sec"], bev=0.015)
+        box_loc("WingL", -0.91, 0.0, 1.29, 0.08, 0.83, 0.08, imats["wood_sec"], bev=0.012)
+        box_loc("WingR", 0.91, 0.0, 1.29, 0.08, 0.83, 0.08, imats["wood_sec"], bev=0.012)
+        box_loc("ApronCarved", 0.0, 0.35, 1.10, 1.62, 0.05, 0.22, imats["wood_pri"], bev=0.010)
+        for lx_a in (-0.80, 0.80):
+            for ly_a in (-0.34, 0.34):
+                box_loc(f"Leg_{lx_a}_{ly_a}", lx_a, ly_a, 0.62, 0.09, 0.09, 1.24, imats["wood_sec"], bev=0.012)
+        box_loc("OfferingCab", 0.0, 0.02, 0.42, 1.08, 0.62, 0.80, imats["wood_pri"], bev=0.015)
+        cyl_loc("IncenseBurner", 0.0, 0.05, 1.36, 0.11, 0.16, imats["ceramic_pot"], verts=20)
+        cyl_loc("VaseL", -0.58, -0.10, 1.44, 0.09, 0.32, imats["ceramic_pot"], verts=20)
+        cyl_loc("VaseR", 0.58, -0.10, 1.44, 0.09, 0.32, imats["ceramic_pot"], verts=20)
+        return True
+
+    if "TEA-LOWTABLE" in sku:
+        box_loc("TeaSlab", 0.0, 0.0, 0.36, 1.56, 0.82, 0.06, imats["wood_pri"], bev=0.022)
+        box_loc("LegL", -0.54, 0.0, 0.17, 0.10, 0.62, 0.34, imats["wood_sec"], bev=0.014)
+        box_loc("LegR", 0.54, 0.0, 0.17, 0.10, 0.62, 0.34, imats["wood_sec"], bev=0.014)
+        cyl_loc("Teapot", 0.0, 0.0, 0.44, 0.07, 0.11, imats["ceramic_pot"], verts=18)
+        for ci, (cx_t, cy_t) in enumerate(((-0.48, -0.62), (0.48, -0.62), (-0.48, 0.62), (0.48, 0.62))):
+            cyl_loc(f"TatamiCushion_{ci}", cx_t, cy_t, 0.055, 0.24, 0.09, imats["accent_fab" if ci % 2 == 0 else "upholstery"], verts=24)
+        return True
+
+    if "SAN-TOILET" in sku:
+        cyl_loc("Bowl", 0.0, 0.10, 0.21, 0.19, 0.42, base_mats["ceramic_white"], verts=22)
+        box_loc("Tank", 0.0, -0.22, 0.42, 0.38, 0.18, 0.72, base_mats["ceramic_white"], bev=0.025)
+        return True
+
+    if "SAN-BASIN-CABINET" in sku:
+        box_loc("VanityCab", 0.0, 0.0, 0.52, 0.72, 0.48, 0.48, imats["wood_pri"], bev=0.015)
+        box_loc("StoneTop", 0.0, 0.0, 0.78, 0.75, 0.50, 0.035, imats["stone_acc"], bev=0.008)
+        cyl_loc("VesselBasin", 0.0, 0.02, 0.86, 0.19, 0.13, base_mats["ceramic_white"], verts=24)
+        # Round Ø700mm backlit LED anti-fog mirror!
+        wx_m, wy_m = _local_to_world(px, py, 0.0, -0.23, rot_rad)
+        bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.36, depth=0.02, location=(wx_m, wy_m, pz + 1.42))
+        halo = bpy.context.active_object
+        halo.name = f"{fid}_MirrorHaloLED"
+        halo.rotation_euler = Euler((math.radians(90.0), 0.0, rot_rad), "XYZ")
+        halo.data.materials.append(imats["cove_warm"])
+        link_col(halo, col_main)
+        wx_m2, wy_m2 = _local_to_world(px, py, 0.0, -0.215, rot_rad)
+        bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.33, depth=0.02, location=(wx_m2, wy_m2, pz + 1.42))
+        mir = bpy.context.active_object
+        mir.name = f"{fid}_MirrorGlass"
+        mir.rotation_euler = Euler((math.radians(90.0), 0.0, rot_rad), "XYZ")
+        mir.data.materials.append(imats["mirror_chrome"])
+        link_col(mir, col_main)
+        return True
+
+    if "SHOWER-GLASS-PARTITION" in sku:
+        box_loc("GlassScreen", 0.0, 0.0, 1.02, 0.95, 0.014, 2.04, base_mats["clear_glass"], bev=0.002)
+        box_loc("FrameBar", 0.0, 0.0, 2.04, 0.96, 0.025, 0.025, imats["metal_trim"], bev=0.003)
+        cyl_loc("RainShowerHead", 0.0, -0.35, 2.15, 0.14, 0.02, imats["metal_trim"], verts=24)
+        return True
+
+    return False

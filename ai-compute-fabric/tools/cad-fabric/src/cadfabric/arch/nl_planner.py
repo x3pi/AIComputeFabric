@@ -30,7 +30,8 @@ SPEC_PATCH_RESPONSE_FORMAT = {
                     "items": {
                         "type": "object",
                         "properties": {
-                            "op": {"type": "string", "enum": ["mirror_lot", "set_storey_height", "swap_sku", "update_element", "add_element", "remove_element", "enable_subsystem", "disable_subsystem", "set_typology_profile"]},
+                            "op": {"type": "string", "enum": ["mirror_lot", "set_storey_height", "swap_sku", "update_element", "add_element", "remove_element", "enable_subsystem", "disable_subsystem", "set_typology_profile", "enable_interior_studio", "disable_interior_studio"]},
+                            "style_id": {"type": "string"},
                             "storey_id": {"type": "string"},
                             "height_mm": {"type": "integer"},
                             "target_id": {"type": "string"},
@@ -1012,6 +1013,10 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         if not any((s == "universal_elderly_access" if isinstance(s, str) else s.get("id") == "universal_elderly_access") for s in subs_list):
             subs_list.append({"id": "universal_elderly_access", "enabled": True})
         spec["subsystems"] = subs_list
+    if params.get("interior_studio") or params.get("interior_style"):
+        from .interior_studio import synthesize_interior_studio
+        st_hint = str(params.get("interior_style") or (params["interior_studio"].get("style_id") if isinstance(params.get("interior_studio"), dict) else "") or "")
+        spec = synthesize_interior_studio(spec, style_id=st_hint, request_text=proj_name)
     return propagate_spec(spec)
 
 
@@ -1055,6 +1060,9 @@ def plan_from_nl(request_text: str, project_dir: str, ask_fn, has_reference_imag
         params["lot_area_m2"] = inferred_m2
     if inferred_eld and not params.get("elderly_friendly"):
         params["elderly_friendly"] = True
+    from .interior_studio import is_interior_studio_requested
+    if is_interior_studio_requested(request_text) and not params.get("interior_studio"):
+        params["interior_studio"] = True
     spec = compile_building_program_to_spec(params, adaptive_brief=adaptive_brief)
     rev1_dir = os.path.join(project_dir, "revisions", "rev1")
     os.makedirs(rev1_dir, exist_ok=True)

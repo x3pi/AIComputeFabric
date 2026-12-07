@@ -1,0 +1,24 @@
+{
+  "id": "tropical_heritage_fnb",
+  "name_vi": "Tropical Craft & Ẩm Thực Bản Địa Đương Đại",
+  "aliases": ["fnb_craft", "tropical", "restaurant_modern", "am_thuc"],
+  "description_vi": "Gỗ tếch/sồi mật ong, đèn mây tre thủ công đa tầng, kệ gốm truyền thống hắt LED, vách lam tiêu âm và cây xanh nhiệt đới trong nhà.",
+  "palette": {
+    "wood_primary_hex": "#C2854C",
+    "wood_secondary_hex": "#7A4B24",
+    "wall_panel_hex": "#FAF3E4",
+    "stone_accent_hex": "#E3DACB",
+    "upholstery_hex": "#DFB37C",
+    "accent_fabric_hex": "#8F4226",
+    "metal_trim_hex": "#23262B",
+    "rug_hex": "#D5C5AC",
+    "curtain_hex": "#FAF8F4",
+    "cove_kelvin": 2800
+  },
+  "corner_bevel_mm": 20,
+  "ceiling_cove_drop_mm": 140,
+  "design_principles": [
+    "Chiếu sáng tập trung CRI >= 92 lên mặt bàn ẩm thực và quầy trưng bày thủ công.",
+    "Trần ốp lam gỗ tiêu âm giảm ồn vang cho sảnh ăn đông khách."
+  ]
+}

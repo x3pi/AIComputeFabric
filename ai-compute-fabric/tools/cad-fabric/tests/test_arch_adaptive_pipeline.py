@@ -268,6 +268,73 @@ class TestArchAdaptivePipeline(unittest.TestCase):
             self.assertIn("D5_elderly_accessibility", gate_ids)
             self.assertEqual(built["estimate_summary"]["missing_gates_count"], 2)
 
+    def test_bespoke_interior_studio_5layer_engine_and_a7_gate(self):
+        from cadfabric.arch import interior_studio
+        styles = interior_studio.load_all_interior_styles()
+        self.assertTrue({"japandi_zen_resort", "indochine_contemporary", "modern_luxury", "tropical_heritage_fnb"}.issubset(set(styles.keys())))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = nl_planner.compile_building_program_to_spec({
+                "name": "Biệt Thự Nghỉ Dưỡng Ông Bà 2000m2",
+                "building_type": "villa",
+                "width_mm": 15600,
+                "depth_mm": 17000,
+                "floors": 2,
+                "lot_area_m2": 2000.0,
+                "elderly_friendly": True,
+                "storey_plans": [
+                    {
+                        "name": "Tầng 1 - Phòng khách, Bếp & Suite Ông Bà",
+                        "height_mm": 3900,
+                        "facade_zone": "recessed_loggia",
+                        "front_room_name": "Phòng khách ngắm Hồ Koi",
+                        "front_room_kind": "living",
+                        "rear_room_name": "Bếp đảo & Phòng ăn gia đình",
+                        "rear_room_kind": "kitchen_dining",
+                        "wc_count": 2,
+                    },
+                    {
+                        "name": "Tầng 2 - Phòng Thờ Thiền Trà & Suite Con Cháu",
+                        "height_mm": 3600,
+                        "facade_zone": "split_terrace_room",
+                        "front_room_name": "Phòng thờ Gia tiên & Thiền trà",
+                        "front_room_kind": "living",
+                        "rear_room_name": "Phòng ngủ Con Cháu",
+                        "rear_room_kind": "bedroom",
+                        "wc_count": 2,
+                    },
+                ],
+            })
+            # Activate Interior Studio via SpecPatch
+            spec = spec_schema.apply_spec_patch(spec, {"operations": [{"op": "enable_interior_studio", "style_id": "japandi_zen_resort"}]})
+            self.assertTrue(spec["interior_studio"]["enabled"])
+            self.assertEqual(spec["interior_studio"]["style_id"], "japandi_zen_resort")
+            self.assertGreaterEqual(len(spec["interior_elements"]), 10)
+            self.assertGreaterEqual(len(spec["interior_cameras"]), 3)
+            skus = {fx["sku"] for fx in spec["fixtures"]}
+            self.assertIn("FURN-TV-WALL-CONSOLE-2800", skus)
+            self.assertIn("FURN-WARDROBE-GLASS-2400", skus)
+            self.assertIn("KIT-ISLAND-WATERFALL-2200", skus)
+            self.assertIn("FURN-ALTAR-HERITAGE-1750", skus)
+
+            r1 = os.path.join(tmp, "revisions", "rev1")
+            os.makedirs(r1, exist_ok=True)
+            with open(os.path.join(r1, "design_spec.json"), "w", encoding="utf-8") as f:
+                json.dump(spec, f, ensure_ascii=False, indent=2)
+
+            built = arch_engine.build_full_bim_package(tmp, rev="rev1")
+            chk = built["checks"]
+            self.assertTrue(chk["all_ok"], msg=f"Gate failures: {[g for g in chk['results'] if not g['ok']]}")
+            gate_ids = {g["gate"] for g in chk["results"]}
+            self.assertIn("A7_interior_ergonomics", gate_ids)
+
+            # Interactive choices must NOT repeat the already-active `japandi_zen_resort` option!
+            ch = choices_mod.build_arch_post_build_choices("rev1", built["estimate_summary"], spec=spec, has_renders=True)
+            ist_q = next(q for q in ch["questions"] if q["id"] == "arch_interior_studio")
+            opt_ids = {o["id"] for o in ist_q["options"]}
+            self.assertNotIn("ist_japandi_zen_resort", opt_ids)
+            self.assertIn("ist_indochine_contemporary", opt_ids)
+
 
 if __name__ == "__main__":
     unittest.main()

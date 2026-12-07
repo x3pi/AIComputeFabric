@@ -231,7 +231,13 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
         "summary": ids_summary if not a6_errors else "; ".join(a6_errors),
     })
 
-    # ---- Domain Gates D1..D4 (for active modular subsystems / typology profiles) ----
+    # ---- Gate A7: Bespoke Interior Studio Ergonomics & Wheelchair Clearance (when `interior_studio` is enabled) ----
+    from .interior_studio import verify_interior_ergonomics_gate
+    a7_res = verify_interior_ergonomics_gate(spec, company_dir=company_dir)
+    if a7_res is not None:
+        results.append(a7_res)
+
+    # ---- Domain Gates D1..D5 (for active modular subsystems / typology profiles) ----
     results.extend(verify_domain_gates(spec, company_dir=company_dir))
 
     passed = sum(1 for r in results if r["ok"])

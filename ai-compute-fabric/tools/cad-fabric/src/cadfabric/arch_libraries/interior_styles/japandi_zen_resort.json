@@ -1,0 +1,25 @@
+{
+  "id": "japandi_zen_resort",
+  "name_vi": "Japandi Zen Nghỉ Dưỡng & An Toàn Người Cao Tuổi",
+  "aliases": ["japandi", "zen", "resort", "elderly_resort", "wabi_sabi", "nhat_ban"],
+  "description_vi": "Gỗ sồi tự nhiên bo tròn góc cạnh an toàn, tường vữa kem ấm Wabi-sabi, vải lanh thô thoáng khí, đá Travertine mờ và hệ trần hắt LED gián tiếp 2700K dịu mắt.",
+  "palette": {
+    "wood_primary_hex": "#C89664",
+    "wood_secondary_hex": "#8F6139",
+    "wall_panel_hex": "#EFE7DA",
+    "stone_accent_hex": "#E5DDD0",
+    "upholstery_hex": "#DDD4C6",
+    "accent_fabric_hex": "#647A5C",
+    "metal_trim_hex": "#BFA37A",
+    "rug_hex": "#E2D9C8",
+    "curtain_hex": "#FAF6EE",
+    "cove_kelvin": 2700
+  },
+  "corner_bevel_mm": 35,
+  "ceiling_cove_drop_mm": 140,
+  "design_principles": [
+    "Bo tròn mọi cạnh bàn trà, đảo bếp, thành giường (R >= 35mm) chống va quệt cho người cao tuổi.",
+    "Chiếu sáng gián tiếp khe trần 2700K chống chói lóa khi nhìn lên trần từ giường ngủ và sofa.",
+    "Hành lang lưu thông quanh giường và bàn ăn >= 1000-1200mm, thảm dệt phẳng có đế cao su chống trượt."
+  ]
+}

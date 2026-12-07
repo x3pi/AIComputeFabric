@@ -110,6 +110,12 @@
     "LANDSCAPE_BOLLARD_LIGHT_PC": {"unit": "bộ", "price_vnd": 1150000, "scope": "work_installed", "name": "Đèn nấm dẫn hướng lối dạo sân vườn IP65 nguồn an toàn 24VDC ánh sáng ấm 2700K hắt sàn chống chói"},
     "LANDSCAPE_MATURE_TREE_PC": {"unit": "cây", "price_vnd": 2800000, "scope": "work_installed", "name": "Cây bóng mát & cây ăn quả bản địa trưởng thành (đường kính gốc 10-15cm) kèm hố trồng, đất màu & cọc chống"},
     "LANDSCAPE_LAWN_IRRIGATION_M2": {"unit": "m2", "price_vnd": 185000, "scope": "work_installed", "name": "Thảm cỏ nhung Nhật đồi cỏ cảnh quan + đất màu hữu cơ + mạng ống tưới phun/nhỏ giọt tự động hẹn giờ"},
+    "INT_CEILING_COVE_LED_M2": {"unit": "m2", "price_vnd": 465000, "scope": "work_installed", "name": "Trần thạch cao khung xương chìm Vĩnh Tường giật cấp khe hắt sáng kèm dải LED COB 2700K CRI>=92 chống chói"},
+    "INT_FEATURE_WALL_MILLWORK_M2": {"unit": "m2", "price_vnd": 1850000, "scope": "work_installed", "name": "Vách trang trí nội thất ốp lam gỗ tự nhiên / veneer sồi-óc chó kết hợp tấm đá nung kết vân mây & nẹp LED hắt khe"},
+    "INT_CURTAIN_DOUBLE_TRACK_M": {"unit": "md", "price_vnd": 1480000, "scope": "work_installed", "name": "Hệ rèm cửa 2 lớp kịch trần (1 lớp voan lụa xuyên sáng + 1 lớp vải lanh cản nắng 95%) đi ray âm trần êm ái"},
+    "INT_WOVEN_AREA_RUG_M2": {"unit": "m2", "price_vnd": 920000, "scope": "work_installed", "name": "Thảm dệt sợi tự nhiên kháng khuẩn trải sàn phòng khách / chân giường ngủ có đế cao su chống trượt an toàn"},
+    "INT_INDOOR_PLANT_CERAMIC_PC": {"unit": "chậu", "price_vnd": 1650000, "scope": "work_installed", "name": "Cây xanh nội thất thanh lọc không khí (Bàng Singapore / Oliu / Trầu bà cột) trồng chậu gốm thủ công"},
+    "INT_BACKLIT_ARTWORK_PC": {"unit": "bức", "price_vnd": 3400000, "scope": "work_installed", "name": "Tranh nghệ thuật sơn dầu / phù điêu gốm truyền thống đóng khung gỗ tự nhiên kèm đèn rọi tranh CRI>=95"},
     "REBAR_CB400V_FABRICATED_KG": {"unit": "kg", "price_vnd": 24500, "scope": "work_installed", "name": "Cốt thép chịu lực CB400-V / CB240-T gia công lắp dựng theo Bảng thống kê thép BBS kỹ sư ký duyệt (kèm dây buộc & con kê)"},
     "STRUCTURAL_REBAR_UNSPECIFIED": {"unit": "kg", "price_vnd": null, "scope": "requires_engineer_bbs", "name": "Cốt thép chịu lực toàn công trình (CHỜ HỒ SƠ KẾT CẤU & BẢNG THỐNG KÊ THÉP KỸ SƯ KÝ DUYỆT - Null != 0)"},
     "FOUNDATION_PILING_UNSPECIFIED": {"unit": "hệ", "price_vnd": null, "scope": "requires_geotech_survey", "name": "Cọc ép / Gia cố nền móng sâu (CHỜ KHẢO SÁT ĐỊA CHẤT KHU ĐẤT - Null != 0)"}

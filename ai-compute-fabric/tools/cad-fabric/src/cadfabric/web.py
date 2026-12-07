@@ -780,6 +780,12 @@ class Session:
             tier_m = re.search(r"gói vật tư(?: hoàn thiện)?\s+(economy|standard|premium)", text, re.I)
             mirror_m = re.search(r"lật đối xứng mặt bằng", text, re.I)
             raise_f1_m = re.search(r"nâng chiều cao(?: thông thủy)?\s+tầng\s*1\s+lên\s*(\d+(?:[.,]\d+)?)\s*(mm|m)\b", text, re.I)
+            ist_m = re.search(
+                r"(?:kích hoạt\s+interior\s+studio|đổi\s+ngôn\s+ngữ.*interior\s+studio|thiết\s+kế\s+(?:sáng\s+tạo\s+)?nội\s+thất(?:\s+đỉnh\s+cao|\s+cao\s+cấp|\s+studio)?)"
+                r"(?:.*?\b(japandi_zen_resort|indochine_contemporary|modern_luxury|tropical_heritage_fnb|japandi|indochine|đông dương|luxury))?",
+                text,
+                re.I,
+            )
             # Detect 1-click or natural-language modular subsystem enable/disable requests
             sub_ids_found = []
             for sid_k in arch_subsystems.SUBSYSTEM_CATALOG:
@@ -799,7 +805,21 @@ class Session:
                         sub_ids_found.append(sid_k)
             is_sub_disable = bool(re.search(r"^\s*(?:tắt|bỏ|gỡ)\b", text, re.I))
 
-            if sub_ids_found:
+            if ist_m:
+                from .arch import interior_studio as _ist_mod
+                self.emit("phase", what="arch-patch", step=1, total=5)
+                rev = next_rev
+                raw_st = (ist_m.group(1) or "").strip()
+                resolved_st = _ist_mod.resolve_interior_style(raw_st, spec=spec, request_text=text)["id"]
+                diff = arch_engine.patch_and_diff(ws, cur_rev, rev, {"operations": [{"op": "enable_interior_studio", "style_id": resolved_st}]})
+                spec, _ = arch_engine.load_spec(ws, rev)
+                ist_info = spec.get("interior_studio") or {}
+                diff_note = (
+                    f"\n- **✨ Đã kích hoạt Interior Studio (`{cur_rev} → {rev}` — {ist_info.get('style_name_vi', resolved_st)}):** "
+                    f"Bố trí `{ist_info.get('rooms_styled_count', 0)}` không gian bám tường + `{ist_info.get('millwork_and_decor_count', 0)}` hệ trần hắt LED/vách ốp/rèm/thảm + `{ist_info.get('studio_cameras_count', 0)}` camera nội thất · "
+                    f"Δ Chi phí đã định giá = `{diff['delta_known_subtotal_vnd']:+,} VND`."
+                )
+            elif sub_ids_found:
                 self.emit("phase", what="arch-patch", step=1, total=5)
                 rev = next_rev
                 op_name = "disable_subsystem" if is_sub_disable else "enable_subsystem"
@@ -923,6 +943,9 @@ class Session:
                         cand_pngs = [
                             os.path.join(rev_out_dir, "renders", "02_axonometric_3d.png"),
                             os.path.join(rev_out_dir, "renders", "01_facade_shift_lens.png"),
+                            os.path.join(rev_out_dir, "renders", "05_interior_restaurant_hall.png"),
+                            os.path.join(rev_out_dir, "renders", "06_interior_master_elderly_suite.png"),
+                            os.path.join(rev_out_dir, "renders", "07_interior_kitchen_dining.png"),
                             os.path.join(rev_out_dir, "renders", "03_section_dollhouse_3d.png"),
                             os.path.join(rev_out_dir, "drawings", "sheets", "KT_Sheet-1.png"),
                             os.path.join(rev_out_dir, "build", "som_visual_judge.png"),

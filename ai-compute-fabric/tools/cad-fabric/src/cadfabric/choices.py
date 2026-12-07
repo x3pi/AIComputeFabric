@@ -211,6 +211,48 @@ def build_arch_post_build_choices(
             })
 
     # Only offer material-tier selection BEFORE the user has explicitly locked a tier
+    ist_cur = (spec or {}).get("interior_studio") if isinstance((spec or {}).get("interior_studio"), dict) else {}
+    cur_style = str(ist_cur.get("style_id") or "") if ist_cur.get("enabled") else ""
+    style_cards = [
+        (
+            "japandi_zen_resort",
+            "✨ Interior Studio: Japandi Zen Nghỉ dưỡng & An toàn Người cao tuổi",
+            "Gỗ sồi ấm bo góc R35mm, trần giật cấp hắt LED 2700K dịu mắt, vách đá/lam gỗ, tủ cánh kính, đảo bếp & án gian thờ + Render 4 phòng",
+        ),
+        (
+            "indochine_contemporary",
+            "✨ Interior Studio: Đông Dương Đương đại (Indochine Heritage)",
+            "Gỗ óc chó trầm, mây đan thủ công, điểm nhấn xanh ngọc & đồng xước sang trọng, đồng bộ BIM/CNC/BOQ + Render đa phòng",
+        ),
+        (
+            "modern_luxury",
+            "✨ Interior Studio: Modern Luxury (Đá Vân Mây & Kính Trà Anodized)",
+            "Vách đá vân mây đối xứng hắt sáng, tủ áo kịch trần cánh kính LED, đảo bếp đá thác đổ & da Cognac cao cấp",
+        ),
+    ]
+    ist_opts = [
+        {
+            "id": f"ist_{sid_c}",
+            "label": lbl_c,
+            "desc": dsc_c,
+            "prompt": f"Kích hoạt Interior Studio phong cách {sid_c} cho toàn bộ các phòng và render bộ ảnh nội thất đa phòng",
+            "recommended": (not cur_style and sid_c == "japandi_zen_resort"),
+        }
+        for sid_c, lbl_c, dsc_c in style_cards
+        if sid_c != cur_style
+    ]
+    if ist_opts and spec is not None and (adaptation_review is not None or isinstance(spec.get("interior_studio"), dict)):
+        questions.append({
+            "id": "arch_interior_studio",
+            "question": (
+                f"Đổi ngôn ngữ thiết kế Interior Studio (hiện tại: {ist_cur.get('style_name_vi', cur_style)}):"
+                if cur_style else
+                "✨ Kích hoạt Thiết kế Sáng tạo Nội thất Đỉnh cao (Interior Studio 5 tầng — Trần hắt LED, Vách ốp, Tủ CNC & Camera đa phòng):"
+            ),
+            "multi": False,
+            "options": ist_opts,
+        })
+
     if not chosen_tier and tiers and len(tiers) >= 2:
         t_opts = []
         for t in tiers:

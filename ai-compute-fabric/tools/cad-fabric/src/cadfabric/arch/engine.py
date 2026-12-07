@@ -101,6 +101,9 @@ def load_spec(project_dir: str, rev: str = "rev1") -> tuple[dict, str]:
             with open(p, encoding="utf-8") as f:
                 raw = json.load(f)
             if not is_golden_demo_fixture(raw):
+                if isinstance(raw.get("interior_studio"), dict) and raw["interior_studio"].get("enabled") and not raw.get("interior_elements"):
+                    from .interior_studio import synthesize_interior_studio
+                    raw = synthesize_interior_studio(raw, style_id=raw["interior_studio"].get("style_id", ""))
                 raw = propagate_spec(raw)
                 raw = ensure_structural_framing(raw)
                 raw = route_building_mep(raw)

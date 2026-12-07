@@ -121,6 +121,7 @@ def propagate_spec(spec: dict) -> dict:
         ("subsystem_devices", "SUBDEV"),
         ("subsystem_runs", "SUBRUN"),
         ("landscape_elements", "LANDSCAPE"),
+        ("interior_elements", "INTELEM"),
     ):
         for item in out.get(group_key) or []:
             eid = item["id"]
@@ -278,6 +279,14 @@ def apply_spec_patch(spec: dict, patch: dict) -> dict:
                 out["typology_id"] = tid
                 if not out.get("building_type"):
                     out["building_type"] = tid
+        elif kind == "enable_interior_studio":
+            from .interior_studio import synthesize_interior_studio
+            st_id = str(op.get("style_id") or op.get("style") or "").strip().lower()
+            out = synthesize_interior_studio(out, style_id=st_id)
+        elif kind == "disable_interior_studio":
+            out["interior_studio"] = {"enabled": False}
+            out["interior_elements"] = []
+            out["interior_cameras"] = []
     return propagate_spec(out)
 
 

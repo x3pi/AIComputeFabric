@@ -1,0 +1,24 @@
+{
+  "id": "indochine_contemporary",
+  "name_vi": "Đông Dương Đương Đại (Indochine Contemporary)",
+  "aliases": ["indochine", "dong_duong", "traditional_modern", "heritage", "a_dong"],
+  "description_vi": "Gỗ óc chó trầm kết hợp mây đan mắt cáo thủ công, đá Terrazzo/Marble kem ngà, điểm nhấn xanh ngọc lục bảo và nẹp đồng xước sang trọng, hoài niệm mà hiện đại.",
+  "palette": {
+    "wood_primary_hex": "#633D22",
+    "wood_secondary_hex": "#A87446",
+    "wall_panel_hex": "#F7F0E2",
+    "stone_accent_hex": "#EAE2D3",
+    "upholstery_hex": "#E6DEC8",
+    "accent_fabric_hex": "#28594B",
+    "metal_trim_hex": "#B8904D",
+    "rug_hex": "#D9CEB8",
+    "curtain_hex": "#FBF7EE",
+    "cove_kelvin": 2700
+  },
+  "corner_bevel_mm": 25,
+  "ceiling_cove_drop_mm": 160,
+  "design_principles": [
+    "Đối xứng trục trang trọng cho phòng khách và không gian thờ tự gia tiên.",
+    "Kết hợp vách lam gỗ trầm, mây đan tự nhiên và ánh sáng vàng ấm tôn vân gỗ."
+  ]
+}

@@ -417,6 +417,11 @@ def run_post_build_evaluation(
                 {"id": ls["id"], "name": ls.get("name"), "qty": ls.get("qty"), "unit": ls.get("unit")}
                 for ls in (spec.get("landscape_elements") or [])
             ],
+            "interior_studio": spec.get("interior_studio"),
+            "interior_elements_sample": [
+                {"id": ie["id"], "storey": ie.get("storey_id"), "kind": ie.get("kind"), "name": ie.get("name")}
+                for ie in (spec.get("interior_elements") or [])[:24]
+            ],
             "signboard_text": spec.get("signboard_text", ""),
             "spaces_sample": [
                 {"storey": sp["storey_id"], "id": sp["id"], "name": sp.get("name"), "kind": sp.get("kind")}
@@ -471,7 +476,7 @@ def run_post_build_evaluation(
                 if isinstance(raw_patch, dict) and isinstance(raw_patch.get("operations"), list):
                     valid_ops = [
                         op for op in raw_patch["operations"][:6]
-                        if isinstance(op, dict) and op.get("op") in ("set_storey_height", "swap_sku", "update_element", "enable_subsystem")
+                        if isinstance(op, dict) and op.get("op") in ("set_storey_height", "swap_sku", "update_element", "enable_subsystem", "enable_interior_studio")
                     ]
                     if valid_ops:
                         auto_fix_patch = {"operations": valid_ops}

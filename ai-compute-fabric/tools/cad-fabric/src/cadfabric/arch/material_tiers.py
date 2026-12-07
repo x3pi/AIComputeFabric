@@ -212,7 +212,7 @@ def compute_cabinet_cutlist(spec: dict, company_dir: str = None) -> dict:
 
     for fx in spec.get("fixtures") or []:
         sku = fx["sku"]
-        if not any(k in sku for k in ("CABINET", "PANTRY", "DISPLAY")):
+        if not any(k in sku for k in ("CABINET", "PANTRY", "DISPLAY", "WARDROBE", "CONSOLE", "ISLAND", "ALTAR")):
             continue
         citem = cat.get(sku, {})
         W, D, H = [float(x) for x in citem.get("bbox_mm", [1800, 600, 850])]
