@@ -37,17 +37,23 @@ def build_style_materials(spec: dict, make_mat, make_arch_glass_mat) -> dict:
 
 
 def _add_beveled_box(bpy, link_col, name: str, cx: float, cy: float, cz: float, sx: float, sy: float, sz: float, rot_z_rad: float, mat, col, bevel_m: float = 0.018):
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(cx, cy, cz))
-    ob = bpy.context.active_object
-    ob.name = name
-    ob.scale = (max(0.01, sx), max(0.01, sy), max(0.01, sz))
-    ob.rotation_euler = (0.0, 0.0, rot_z_rad)
-    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    import bmesh
+    from mathutils import Euler, Vector
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    sx_c, sy_c, sz_c = max(0.01, float(sx)), max(0.01, float(sy)), max(0.01, float(sz))
+    bmesh.ops.scale(bm, vec=Vector((sx_c, sy_c, sz_c)), verts=bm.verts)
     if bevel_m > 0.002:
-        bv = ob.modifiers.new(name="Bevel", type="BEVEL")
-        bv.width = min(bevel_m, min(sx, sy, sz) * 0.28)
-        bv.segments = 3
-        bpy.ops.object.shade_smooth()
+        bw = min(float(bevel_m), min(sx_c, sy_c, sz_c) * 0.28)
+        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bw, segments=2, affect="EDGES")
+    for f in bm.faces:
+        f.smooth = (bevel_m > 0.002)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    ob.location = (cx, cy, cz)
+    ob.rotation_euler = Euler((0.0, 0.0, rot_z_rad), "XYZ")
     ob.data.materials.append(mat)
     link_col(ob, col)
     return ob
@@ -348,3 +354,4 @@ def build_bespoke_fixture_3d(bpy, Euler, fx: dict, imats: dict, base_mats: dict,
         return True
 
     return False
+

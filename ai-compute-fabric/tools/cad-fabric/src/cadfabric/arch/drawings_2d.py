@@ -489,9 +489,11 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         # Wait: D=18000mm * 0.032 = 576pt fits beautifully in 842pt height! W=5000mm * 0.032 = 160pt!
         # That means TWO or THREE full 5x18m floorplans fit side-by-side in crystal-clear 1:100 / 1:90 scale on A3 landscape!!
         st_lbl = st.get("name", sid).upper()
+        if len(st_lbl) > 34:
+            st_lbl = st_lbl[:33].rstrip() + "…"
         el_tag = _fmt_elev(st["elevation_mm"])
         hdr_plan = st_lbl if el_tag in st_lbl else f"{st_lbl} ({el_tag})"
-        c.setFont(f_bld, 9.2)
+        c.setFont(f_bld, 8.0)
         c.setFillColor(colors.HexColor("#0F172A"))
         c.drawCentredString(ox_pt + (W * sc) / 2.0, oy_pt - 34, hdr_plan)
 
