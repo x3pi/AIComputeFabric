@@ -397,9 +397,20 @@ def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list
             "storey_id": sid,
             "space_id": space_id,
             "sku": "KIT-PANTRY-SERVICE-1800",
-            "pos_mm": [rx + 900, cy, z_fl],
+            "pos_mm": [rx + 850, cy, z_fl],
             "rot_deg": 90,
         })
+        if rw >= 3600 and rd >= 3800:
+            t_rows = [ry + int(rd * 0.32), ry + int(rd * 0.68)] if rd >= 4800 else [cy]
+            for ti, ty in enumerate(t_rows, start=1):
+                fixtures.append({
+                    "id": f"FX-{sid}-{space_id[-4:]}-PT{ti}",
+                    "storey_id": sid,
+                    "space_id": space_id,
+                    "sku": "FURN-DINING-TABLE-4SEAT",
+                    "pos_mm": [rx + rw - 1350, int(ty), z_fl],
+                    "rot_deg": 0,
+                })
 
 
 def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-01") -> dict:
@@ -542,9 +553,22 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         has_curtain = bool(sp_plan.get("sheer_curtain", False))
         n_side_lv = max(0, min(8, int(sp_plan.get("side_louvers") or 0)))
         rail_style = str(sp_plan.get("railing_style") or "none").strip().lower()
-        fr_name = str(sp_plan.get("front_room_name") or f"Phòng trước T{idx_f}").strip()
-        fr_kind = _norm_space_kind(sp_plan.get("front_room_kind"), "dining_shop" if idx_f == 1 else "bedroom")
-        fr_furn = str(sp_plan.get("front_furniture") or ("dining_hall" if idx_f == 1 else "bedroom_suite"))
+        is_fnb_type = btype in ("restaurant", "cafe")
+        is_office_type = (btype == "office")
+        def_fr_kind = "dining_shop" if (idx_f == 1 or is_fnb_type or is_office_type) else "bedroom"
+        def_fr_furn = "dining_hall" if (idx_f == 1 or is_fnb_type) else ("office_desks" if is_office_type else "bedroom_suite")
+        fr_name = str(sp_plan.get("front_room_name") or (f"Không gian ẩm thực trước T{idx_f}" if is_fnb_type else f"Phòng trước T{idx_f}")).strip()
+        fr_kind = _norm_space_kind(sp_plan.get("front_room_kind"), def_fr_kind)
+        fr_furn = str(sp_plan.get("front_furniture") or def_fr_furn).strip().lower()
+        if is_fnb_type:
+            if fr_kind in ("bedroom", "laundry", "living"):
+                fr_kind = "dining_shop"
+            if idx_f == 1 and fr_furn in ("bedroom_suite", "living_lounge", "tea_lounge", "office_desks"):
+                fr_furn = "dining_hall"
+            elif fr_furn in ("bedroom_suite", "office_desks"):
+                fr_furn = "dining_hall"
+        elif is_office_type and fr_furn == "bedroom_suite":
+            fr_furn = "office_desks"
         fw_open = min(4200, W - 800)
         fw_off = (W - fw_open) // 2
 
@@ -605,9 +629,20 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             _place_room_furniture(fixtures, sid, f"SP-{sid}-FRONT", fr_rect, z_fl, fr_furn, is_ground_front=(idx_f == 1))
 
         # Core partition walls + WC layout + Rear room
-        rr_name = str(sp_plan.get("rear_room_name") or f"Phòng sau T{idx_f}").strip()
-        rr_kind = _norm_space_kind(sp_plan.get("rear_room_kind"), "kitchen_dining" if idx_f == 1 else "bedroom")
-        rr_furn = str(sp_plan.get("rear_furniture") or ("family_kitchen" if idx_f == 1 else "bedroom_suite"))
+        def_rr_kind = ("kitchen_dining" if idx_f == 1 else "dining_shop") if is_fnb_type else ("dining_shop" if is_office_type else ("kitchen_dining" if idx_f == 1 else "bedroom"))
+        def_rr_furn = ("commercial_kitchen" if idx_f == 1 else "vip_round") if is_fnb_type else ("office_desks" if is_office_type else ("family_kitchen" if idx_f == 1 else "bedroom_suite"))
+        rr_name = str(sp_plan.get("rear_room_name") or (f"Không gian ẩm thực VIP T{idx_f}" if (is_fnb_type and idx_f > 1) else ("Khu bếp chế biến trung tâm" if is_fnb_type else f"Phòng sau T{idx_f}"))).strip()
+        rr_kind = _norm_space_kind(sp_plan.get("rear_room_kind"), def_rr_kind)
+        rr_furn = str(sp_plan.get("rear_furniture") or def_rr_furn).strip().lower()
+        if is_fnb_type:
+            if rr_kind in ("bedroom", "laundry"):
+                rr_kind = "dining_shop"
+            if idx_f == 1 and rr_furn in ("family_kitchen", "bedroom_suite", "living_lounge", "office_desks"):
+                rr_furn = "commercial_kitchen"
+            elif idx_f > 1 and rr_furn in ("bedroom_suite", "family_kitchen", "office_desks"):
+                rr_furn = "vip_round"
+        elif is_office_type and rr_furn in ("bedroom_suite", "family_kitchen"):
+            rr_furn = "office_desks"
         rr_rect = [200, y_mid2 + 50, W - 400, (y_b1 - 200) - (y_mid2 + 50)]
         spaces.append({"id": f"SP-{sid}-REAR", "storey_id": sid, "name": rr_name, "kind": rr_kind, "rect_mm": rr_rect, "status": st_flag})
         _place_room_furniture(fixtures, sid, f"SP-{sid}-REAR", rr_rect, z_fl, rr_furn)
