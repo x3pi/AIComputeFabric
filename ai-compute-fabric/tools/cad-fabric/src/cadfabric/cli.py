@@ -278,6 +278,10 @@ def cmd_app(a):
         if err or not ws:
             print("project: " + (err or "empty")); return 2
         cfg["workspace"] = ws
+        if not getattr(a, "mode", None) and os.path.isdir(os.path.join(ws, "revisions")):
+            cfg["design_mode"] = "arch"
+    if getattr(a, "mode", None):
+        cfg["design_mode"] = a.mode
     project = cfg.get("workspace") or ""
     key = hashlib.sha1(os.path.realpath(project).encode()).hexdigest()[:10] if project else "none"
     state = os.path.join(data, "app.json" if key == "none" else "app-%s.json" % key)
@@ -364,7 +368,7 @@ def main(argv=None):
     sub.add_parser("models").set_defaults(fn=cmd_models)
     p = sub.add_parser("run"); p.add_argument("request", nargs="+"); p.add_argument("--planner"); p.add_argument("--planner-model"); p.add_argument("--planner-effort"); p.add_argument("--advisor-model"); p.add_argument("--advisor-effort"); p.add_argument("--worker"); p.add_argument("--worker-model"); p.add_argument("--worker-effort"); p.add_argument("--step"); p.set_defaults(fn=cmd_run)
     p = sub.add_parser("serve"); p.add_argument("--host", default="127.0.0.1"); p.add_argument("--port", type=int, default=8765); p.add_argument("--allow-remote", action="store_true"); p.add_argument("--open", action="store_true"); p.set_defaults(fn=cmd_serve)
-    p = sub.add_parser("app"); p.add_argument("--port", type=int, default=8765); p.add_argument("--project", help="folder of the project this window is for (a different project = a different window)"); p.add_argument("--session", help="open this saved conversation"); p.add_argument("--view", help="relative file inside --project to open immediately (e.g. out/assembly.step)"); p.add_argument("--no-browser", action="store_true"); p.add_argument("--browser", action="store_true", help="use the web browser instead of the app window"); p.set_defaults(fn=cmd_app)
+    p = sub.add_parser("app"); p.add_argument("--port", type=int, default=8765); p.add_argument("--project", help="folder of the project this window is for (a different project = a different window)"); p.add_argument("--mode", choices=("mech", "arch", "scene"), help="initial design mode for this window"); p.add_argument("--session", help="open this saved conversation"); p.add_argument("--view", help="relative file inside --project to open immediately (e.g. out/assembly.step)"); p.add_argument("--no-browser", action="store_true"); p.add_argument("--browser", action="store_true", help="use the web browser instead of the app window"); p.set_defaults(fn=cmd_app)
     sub.add_parser("mech", add_help=False, help="mechanical mode: advisor plans, local model builds, checks decide (see: cadfabric mech --help)")
     sub.add_parser("arch", add_help=False, help="architectural & OpenBIM mode: DesignSpec -> IFC4/STEP -> QTO/BOQ -> SVG/DXF/PDF/Cycles (see: cadfabric arch --help)")
     sub.add_parser("style", add_help=False, help="industrial styling & Class-A mode: SubD/Gordon -> Flanged NURBS B-Rep STEP -> B-Side Mounts -> Zebra QA (see: cadfabric style --help)")

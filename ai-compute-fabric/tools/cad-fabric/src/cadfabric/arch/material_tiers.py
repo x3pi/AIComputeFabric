@@ -281,15 +281,20 @@ def compare_material_tiers(est_base: dict) -> list:
     base_boq = est_base.get("boq_lines") or []
     structural_wbs = {"01_FOUNDATION_AND_REBAR_GATE", "02_STRUCTURE"}
     results = []
-    std_total = int(est_base["mode_2_detailed_boq_summary"]["known_combined_subtotal_vnd"])
+    std_total = sum(
+        int(ln["base_line_total_vnd"] if ln.get("base_line_total_vnd") is not None else ln["line_total_vnd"])
+        for ln in base_boq
+        if (ln.get("base_line_total_vnd") if ln.get("base_line_total_vnd") is not None else ln["line_total_vnd"]) is not None
+    )
 
     for t_key in ("economy", "standard", "premium"):
         prof = MATERIAL_TIER_PROFILES[t_key]
         tot = Decimal("0")
         for ln in base_boq:
-            if ln["line_total_vnd"] is None:
+            raw_v = ln["base_line_total_vnd"] if ln.get("base_line_total_vnd") is not None else ln["line_total_vnd"]
+            if raw_v is None:
                 continue
-            v = Decimal(str(ln["line_total_vnd"]))
+            v = Decimal(str(raw_v))
             if ln["wbs"] in structural_wbs:
                 tot += v  # NEVER scale or weaken structural concrete/formwork/rebar!
             elif ln["wbs"] in ("05_DOORS_FACADE", "06_SANITARY_MEP_KITCHEN", "07_LOOSE_INTERIOR"):

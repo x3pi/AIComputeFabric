@@ -8,7 +8,7 @@ import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from .estimate_pdf import export_estimate_pdf
 from .lib_store import load_catalog, load_norms_and_prices
-from .material_tiers import compare_material_tiers, compute_method_b_resources
+from .material_tiers import MATERIAL_TIER_PROFILES, compare_material_tiers, compute_method_b_resources
 from .qto_engine import compute_golden_demo_qto_and_cost, compute_project_qto
 from .rebar_bbs import csv_safe_cell, export_bbs_csv
 from .spec_schema import is_golden_demo_fixture
@@ -79,6 +79,11 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
     by_wbs = {}
     scope_ledger_keys = set()
 
+    active_tier = str(spec.get("material_tier") or "standard").lower()
+    if active_tier not in MATERIAL_TIER_PROFILES:
+        active_tier = "standard"
+    tier_prof = MATERIAL_TIER_PROFILES[active_tier]
+
     for idx, rec in enumerate(qto_data["qto_records"], start=1):
         ledger_key = (rec["element_id"], rec["work_code"])
         if ledger_key in scope_ledger_keys:
@@ -91,9 +96,11 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
             raise ValueError(f"Unit mismatch on {wc}: QTO has {rec['unit']} vs Pricebook {pinfo['unit']}")
 
         qty = rec["qty"]
-        uprice = pinfo["unit_price_vnd"]
-        if qty is None or uprice is None:
+        base_uprice = pinfo["unit_price_vnd"]
+        if qty is None or base_uprice is None:
+            uprice = base_uprice
             line_total = None
+            base_line_total = None
             missing_lines.append({
                 "line_no": idx,
                 "element_id": rec["element_id"],
@@ -102,6 +109,14 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
                 "reason": rec.get("formula", "MISSING_UNIT_PRICE"),
             })
         else:
+            base_line_total = int((_dec(qty) * _dec(base_uprice)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+            if rec["wbs"] in ("01_FOUNDATION_AND_REBAR_GATE", "02_STRUCTURE"):
+                mult = Decimal("1")
+            elif rec["wbs"] in ("05_DOORS_FACADE", "06_SANITARY_MEP_KITCHEN", "07_LOOSE_INTERIOR"):
+                mult = _dec(tier_prof["sku_multiplier"])
+            else:
+                mult = _dec(tier_prof["finish_rate_multiplier"])
+            uprice = int((_dec(base_uprice) * mult).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
             line_dec = (_dec(qty) * _dec(uprice)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
             line_total = int(line_dec)
             if pinfo["scope_responsibility"] == "owner_loose_furniture":
@@ -122,6 +137,7 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
             "unit": rec["unit"],
             "unit_price_vnd": uprice,
             "line_total_vnd": line_total,
+            "base_line_total_vnd": base_line_total,
             "scope_responsibility": pinfo["scope_responsibility"],
             "bundled_included": ", ".join(pinfo.get("bundled_accessories") or []),
             "epistemic_status": rec["status"],

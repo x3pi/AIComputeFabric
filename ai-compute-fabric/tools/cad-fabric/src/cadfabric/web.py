@@ -559,7 +559,7 @@ class Session:
                     self.sid, self.created, self.title = None, "", ""
                     self.ledger = ledger_mod.Ledger()
                 return
-            eff_mode_pre = docqa.infer_design_mode(text, design_mode, has_workspace=bool(self.local and root and os.path.isdir(root)), planner=planner)
+            eff_mode_pre = docqa.infer_design_mode(text, design_mode, has_workspace=bool(self.local and root and os.path.isdir(root)), planner=planner, workspace_dir=root)
             eff_auto_eng = bool(eff_mode_pre == "mech" and (self.cfg.get("mech_auto_eng", False) if auto_eng is None else auto_eng))
             llm_files = []
             if docs_flag != "off":
@@ -571,6 +571,9 @@ class Session:
                                                            auto_eng=eff_auto_eng)
                 if kind2 == "search" and docs_flag == "auto" and eff_mode_pre == "mech" and self._agent_takes(text, planner, extra=has_docs):
                     kind2 = ""
+                if kind2 == "search" and docs_flag == "auto" and eff_mode_pre == "arch" and not text.strip().endswith("?") and not docqa.is_greeting(text):
+                    if re.search(docqa._ARCH_TARGET, " " + lessons_mod._norm(text) + " ") or (root and os.path.isdir(os.path.join(root, "revisions"))):
+                        kind2 = ""
                 if kind2 == "docs":
                     d_model = "qwen" if planner in ("off", "qwen", "nothink", "think", "codex-relay") else planner
                     self._docs_turn({"model": d_model, "question": q2, "auto": docs_flag == "auto" and not text.startswith("/")},
@@ -602,7 +605,9 @@ class Session:
                 use += [{"name": n, "chars": c, "sent": k, "rest": "", "auto": True} for n, c, k in ws_auto.get("sizes") or []]
             block = "\n\n".join(x for x in (block, ublock, ws_block) if x)
             lblocks = {"director": "", "worker": "", "used": [], "names": []}
-            eff_mode = docqa.infer_design_mode(text, design_mode, has_workspace=bool(self.local and root and os.path.isdir(root)), planner=planner)
+            eff_mode = docqa.infer_design_mode(text, design_mode, has_workspace=bool(self.local and root and os.path.isdir(root)), planner=planner, workspace_dir=root)
+            if eff_mode in ("mech", "arch", "scene"):
+                self.cfg["design_mode"] = eff_mode
             if self.local:                                                          # $skill-name & #lesson-slug: routed by role
                 dd0 = config.data_dir(self.cfg)
                 names, blocked = skills_mod.mentions(dd0, root, text)
@@ -705,16 +710,12 @@ class Session:
         else:
             tier_m = re.search(r"gói vật tư(?: hoàn thiện)?\s+(economy|standard|premium)", text, re.I)
             if tier_m:
-                from .arch import material_tiers
+                tier_key = tier_m.group(1).lower()
                 self.emit("phase", what="arch-patch", step=1, total=4)
                 rev = next_rev
-                spec = material_tiers.apply_material_tier(spec, tier_m.group(1).lower())
-                to_dir = os.path.join(ws, "revisions", rev)
-                os.makedirs(to_dir, exist_ok=True)
-                with open(os.path.join(to_dir, "design_spec.json"), "w", encoding="utf-8") as f:
-                    json.dump(spec, f, ensure_ascii=False, indent=2)
-                diff = arch_engine.patch_and_diff(ws, cur_rev, rev, {"operations": []})
-                diff_note = f"\n- **Đã áp dụng gói vật tư `{tier_m.group(1).lower()}` (`{cur_rev} → {rev}`):** Giữ nguyên `{diff['preserved_ifc_guids']}` IFC GUID kết cấu."
+                diff = arch_engine.patch_and_diff(ws, cur_rev, rev, {"material_tier": tier_key, "operations": []})
+                spec, _ = arch_engine.load_spec(ws, rev)
+                diff_note = f"\n- **Đã áp dụng gói vật tư `{tier_key}` (`{cur_rev} → {rev}`):** Δ Chi phí đã định giá = `{diff['delta_known_subtotal_vnd']:+,} VND` · Giữ nguyên `{diff['preserved_ifc_guids']}` IFC GUID kết cấu."
             else:
                 self.emit("phase", what="arch-patch", step=1, total=4)
                 patch, _ = nl_planner.patch_from_nl(text, spec, ask_worker)
@@ -3522,7 +3523,7 @@ def make_handler(sess, token, hosts, data_dir):
                     pic_planner = chosen if self._sees(chosen) else "off"
                 root = sess.cfg.get("workspace") or ""
                 inf_dm = docqa.infer_design_mode(q_txt, d_mode, has_workspace=bool(sess.local and root and os.path.isdir(root)),
-                                                 planner=str(body.get("planner") or sess.cfg["planner"]).strip())
+                                                 planner=str(body.get("planner") or sess.cfg["planner"]).strip(), workspace_dir=root)
                 out = {"docs": kind == "docs", "research": kind == "search", "greeting": is_greet, "casual_chat": is_casual, "kind": kind, "inferred_design_mode": inf_dm, "n": 0, "names": [], "auto_files": []}
                 if kind == "docs" and sess.local and root and isinstance(files, list) and not (body.get("n_uploads") and not files):
                     found = docqa.scan(root, [str(x) for x in files[:ws_mod.MAX_ATTACH]] or None)
@@ -3554,16 +3555,22 @@ def make_handler(sess, token, hosts, data_dir):
                 attached = body.get("files")
                 has_docs = bool(body.get("uploads")) or (isinstance(attached, list) and any(docqa.is_document(x) for x in attached))
                 has_part = sess.has_active_part()
-                ae_flag = bool(d_mode == "mech" and (sess.cfg.get("mech_auto_eng", False) if body.get("auto_eng") is None else body.get("auto_eng")))
+                root_ws = sess.cfg.get("workspace") or ""
+                eff_dm_early = docqa.infer_design_mode(text, d_mode, has_workspace=bool(sess.local and root_ws and os.path.isdir(root_ws)),
+                                                       planner=planner, workspace_dir=root_ws)
+                ae_flag = bool(eff_dm_early == "mech" and (sess.cfg.get("mech_auto_eng", False) if body.get("auto_eng") is None else body.get("auto_eng")))
                 kind, question = docqa.route_research(text, flag, has_docs, has_part=has_part, auto_eng=ae_flag)
                 if flag == "auto" and not kind and not (has_docs or body.get("images")):
                     if docqa.is_greeting(text) or (len(text.split()) < 2 and not has_part and not text.startswith(("/", "@", "$")) and not mech_commands.command(text)):
                         kind = "search"
                 if body.get("images"):
                     kind, question = docqa.route_picture(text, flag, kind, question)
-                if d_mode == "mech" and mech_commands.video_words(text) is not None or (kind == "search" and flag == "auto" and d_mode == "mech"
+                if eff_dm_early == "mech" and mech_commands.video_words(text) is not None or (kind == "search" and flag == "auto" and eff_dm_early == "mech"
                                                                                     and sess._agent_takes(text, planner, extra=has_docs)):
                     kind = ""
+                if kind == "search" and flag == "auto" and eff_dm_early == "arch" and not text.endswith("?") and not docqa.is_greeting(text):
+                    if re.search(docqa._ARCH_TARGET, " " + lessons_mod._norm(text) + " ") or (root_ws and os.path.isdir(os.path.join(root_ws, "revisions"))):
+                        kind = ""
                 if kind == "docs":
                     return self._send_docs(body, text, question, flag, planner, p_model, p_effort)
                 if kind == "search":
@@ -3605,7 +3612,7 @@ def make_handler(sess, token, hosts, data_dir):
                         return self._send(400, {"error": ierr})
                     a = {"id": planner, "type": "cli", "preset": planner} if planner in ("codex", "agy") else advisors.find(sess.cfg, planner)
                     root = sess.cfg.get("workspace") or ""
-                    eff_dm = docqa.infer_design_mode(text, d_mode, has_workspace=bool(root and os.path.isdir(root)), planner=planner)
+                    eff_dm = docqa.infer_design_mode(text, d_mode, has_workspace=bool(root and os.path.isdir(root)), planner=planner, workspace_dir=root)
                     can_qwen_pic = eff_dm in ("mech", "arch")
                     if not (advisors.can_see_images(a) or (can_qwen_pic and planner in ("qwen", "nothink", "think"))):   # CAD & Arch design also show pictures to internal Qwen
                         return self._send(400, {"error": "pictures can only be sent to Claude or Antigravity CLI (choose one of them as the advisor); to ask about a picture, write a question: Qwen can look at it"})

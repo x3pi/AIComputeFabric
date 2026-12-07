@@ -196,6 +196,28 @@ class InteractiveChoicesTests(unittest.TestCase):
         self.assertEqual([x for x in spec_schema.validate_design_spec(rest_spec) if x.get("severity") == "ERROR"], [])
         self.assertTrue(arch_checks.run_all_arch_checks(rest_spec, ifc_path=None)["all_ok"])
 
+    def test_arch_mode_routing_and_tier_patch(self):
+        import tempfile
+        from cadfabric import docqa
+        from cadfabric.arch import cost_vn, nl_planner, spec_schema
+
+        tier_prompt = "Áp dụng gói vật tư hoàn thiện premium (Gói Cao Cấp) cho công trình và tính lại dự toán."
+        self.assertEqual(docqa.route_research(tier_prompt, "auto", False)[0], "")
+        self.assertEqual(docqa.infer_design_mode(tier_prompt, requested_mode="mech", has_workspace=True), "arch")
+        self.assertEqual(docqa.infer_design_mode("Thiết kế biệt thự 2 tầng 8x15m", requested_mode="mech", has_workspace=True), "arch")
+        self.assertEqual(docqa.infer_design_mode("Thiết kế trục bậc Ø25h6 lắp ổ bi", requested_mode="mech", has_workspace=True), "mech")
+
+        with tempfile.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, "revisions", "rev1"), exist_ok=True)
+            self.assertEqual(docqa.infer_design_mode("Tăng chiều cao tầng 1 lên 4200mm", requested_mode="mech", has_workspace=True, workspace_dir=td), "arch")
+            self.assertEqual(docqa.infer_design_mode("/mech Thiết kế gối đỡ", requested_mode="arch", has_workspace=True, workspace_dir=td), "mech")
+
+        base_spec = nl_planner.compile_building_program_to_spec({"name": "Villa Test", "building_type": "villa", "width_mm": 8000, "depth_mm": 15000, "floors": 2})
+        patched = spec_schema.apply_spec_patch(base_spec, {"material_tier": "premium", "operations": []})
+        diff = cost_vn.diff_revisions(base_spec, patched)
+        self.assertGreater(diff["delta_known_subtotal_vnd"], 0)
+        self.assertGreater(diff["preserved_ifc_guids"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

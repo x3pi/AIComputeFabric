@@ -749,6 +749,7 @@ function appendArchReportUI(hostEl,rep){
  };
  mkGallery("🎨 Thư viện Phối cảnh 3D Studio (Cycles GPU + AgX)",rep.renders,true);
  mkGallery("📐 Bộ 8 Tờ Bản vẽ Kỹ thuật A3 (Kiến trúc · Kết cấu · Điện · Nước)",rep.sheets,false);
+ if($("s_mode")&&$("s_mode").value!=="arch"){$("s_mode").value="arch";chip()}
  if(rep.glb_rel&&local&&WS){
   _archMapCache={};loadProjectModels(false);
   if(curTab==="chat"&&!lastVol){
@@ -1473,13 +1474,14 @@ function happy(){if(fxRun)return;fxRun=true;const cv=$("fx"),ctx=cv.getContext("
   for(const f of F){if(t<f.dl)continue;f.sw+=.03;f.x+=f.vx+Math.sin(f.sw)*.6;f.y+=f.vy;f.a+=f.va;const fade=t>T-900?Math.max(0,(T-t)/900):1;ctx.globalAlpha=fade;flower(f);ctx.globalAlpha=1}
   for(const s of S){const k=(t-s.at)/s.dur;if(k>0&&k<1)flare(s.x,s.y,s.r*(.4+Math.sin(k*Math.PI)),Math.sin(k*Math.PI))}
   requestAnimationFrame(frame)})(t0)}
-let polling=false,pollAt=0,pollSeq=0;
+let polling=false,pollAt=0,pollSeq=0,lastServerMode="";
 async function poll(){if(polling&&(Date.now()-pollAt)<5000)return;const seq=++pollSeq;polling=true;pollAt=Date.now();try{await poll1()}catch(e){lost++;tick()}finally{if(pollSeq===seq)polling=false}}
 async function poll1(){const mine=since;const {ok,d}=await api("/api/state?since="+since,undefined,{timeout:4000,retries:0});if(!ok){lost++;tick();return}lost=0;if(mine!==since)return;if(!mine)askT=0;
  acts=d.activity||[];stopping=!!d.stopping;actAt=Date.now();
  if(d.mech!==undefined){lastMech=d.mech;refreshMechCadPanels(d.mech)}
+ if(d.design_mode&&d.design_mode!==lastServerMode){lastServerMode=d.design_mode;if($("s_mode")&&$("s_mode").value!==d.design_mode){$("s_mode").value=d.design_mode;chip()}}
  d.events.forEach(render);since=d.next;if(d.busy!==busy)setBusy(d.busy);if(!col().children.length||(col().children.length===1&&workEl))hero(true);
- $("hint").textContent=(d.design_mode==="mech"&&d.mech&&d.mech.has_step)?"Cơ khí: nhập yêu cầu chỉnh sửa để cập nhật trực tiếp file 3D, @tên_chi_tiết để sửa riêng 1 chi tiết, hoặc /new để tạo thiết kế mới.":(d.design_mode==="mech"&&d.mech&&d.mech.has_plan)?"Cơ khí: gõ @tên_chi_tiết + yêu cầu để Qwen sửa 1 chi tiết, hoặc gửi yêu cầu thiết kế mới.":(d.follow_up?"Tin nhắn tiếp theo sẽ chỉnh sửa chi tiết này (phần chỉnh sửa không có kế hoạch kiểm tra riêng).":"Enter để gửi · Shift+Enter xuống dòng · Ctrl+V dán ảnh chụp màn hình · /new chi tiết mới · /open mở trong CAD · /stop dừng");
+ $("hint").textContent=(d.design_mode==="arch")?"Kiến trúc & OpenBIM: nhắn yêu cầu chỉnh sửa tầng/công năng/vật tư, tích chọn thẻ phương án tương tác, hoặc đính kèm ảnh mặt tiền mới.":(d.design_mode==="mech"&&d.mech&&d.mech.has_step)?"Cơ khí: nhập yêu cầu chỉnh sửa để cập nhật trực tiếp file 3D, @tên_chi_tiết để sửa riêng 1 chi tiết, hoặc /new để tạo thiết kế mới.":(d.design_mode==="mech"&&d.mech&&d.mech.has_plan)?"Cơ khí: gõ @tên_chi_tiết + yêu cầu để Qwen sửa 1 chi tiết, hoặc gửi yêu cầu thiết kế mới.":(d.follow_up?"Tin nhắn tiếp theo sẽ chỉnh sửa chi tiết này (phần chỉnh sửa không có kế hoạch kiểm tra riêng).":"Enter để gửi · Shift+Enter xuống dòng · Ctrl+V dán ảnh chụp màn hình · /new chi tiết mới · /open mở trong CAD · /stop dừng");
  const key=d.measure?d.measure.volume+"|"+d.measure.faces+"|"+(d.scene_mtime||0):null;const svKey=d.usage&&d.usage.savings?d.usage.savings.saved_tok_pct+"|"+d.usage.director.calls:"";
  lastSceneMtime=d.scene_mtime||0;
  if(key!==lastVol||!!d.is_scene!==lastScene||svKey!==lastUsageKey){if(key&&key!==lastVol){const _ly=document.querySelector(".layout");if(_ly)_ly.classList.remove("noside")}lastVol=key;lastScene=!!d.is_scene;lastUsageKey=svKey;showPart(d.measure,!!d.is_scene,d.usage)}

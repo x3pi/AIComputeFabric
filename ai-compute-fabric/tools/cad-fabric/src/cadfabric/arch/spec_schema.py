@@ -202,8 +202,11 @@ def mirror_lot(spec: dict) -> dict:
 
 
 def apply_spec_patch(spec: dict, patch: dict) -> dict:
-    """Apply a typed `SpecPatch` (`set_storey_height`, `update_element`, `swap_sku`, `add_element`, `remove_element`)."""
+    """Apply a typed `SpecPatch` (`material_tier`, `set_storey_height`, `update_element`, `swap_sku`, `add_element`, `remove_element`)."""
     out = copy.deepcopy(spec)
+    if patch.get("material_tier"):
+        from . import material_tiers
+        out = material_tiers.apply_material_tier(out, str(patch["material_tier"]))
     ops = patch.get("operations") or []
     for op in ops:
         kind = op.get("op")

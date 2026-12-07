@@ -91,6 +91,12 @@ _MECH_TARGET = (
     r"thanh truyen|cam |chot dinh vi|lap ghep|dung sai|do vong|momen xoan|bu long|bulong|ecu|xi lanh|piston|ga kep|do ga|build123d)\b)"
 )
 _SCENE_TARGET = r"\b(blender|canh 3d|hoat hinh|animation|rig|chuyen dong|con nhen|nhan vat|dong vat|cay coi|can phong|noi that|ban ghe|kien truc|render|3mf|da mau)\b"
+_ARCH_TARGET = (
+    r"\b(kien truc|openbim|ifc4?|boq|nha pho|nha ong|biet thu|shophouse|nha hang|quan ca phe|"
+    r"mat tien|mat bang tang|lo dat|san thuong|gieng troi|ban cong|goi vat tu(?: hoan thien)?|"
+    r"lat doi xung mat bang|nang chieu cao tang|"
+    r"quy mo \d+\s*tang|(?:nha|cong trinh|toa nha|van phong|khach san)\s+\d+\s*tang)\b"
+)
 _ANY_BUILD = r"\b(thiet ke|dung|ve|tao|sua|chinh|lap ke hoach|build|design|create|make|draw)\b"
 _CAD_ACTION = r"\b(thiet ke|dung|ve|tao|khoan|vat (?:mep|canh|goc|dau)|bo goc|bo tron|cat|them|sua|chinh|doi|xoay|dich|keo dai|tang|giam|lap ke hoach|mo hinh hoa|extrude|fillet|chamfer|revolve|loft|sweep|boolean|build|design|create|make|draw|model|modify)\b"
 _PART_EDIT_CUE = (
@@ -210,6 +216,8 @@ def route_research(text, mode="auto", attached=False, has_part=False, auto_eng=F
         return "", t
     if re.search(_HOLD_DESIGN, n):
         return "search", t
+    if not t.endswith("?") and re.search(r"\b(ap dung goi vat tu|goi vat tu(?: hoan thien)?\s+(?:economy|standard|premium)|lat doi xung mat bang|nang chieu cao tang)\b", n):
+        return "", t
     if re.search(_BUILD_THEN, s):
         return "", t
     if not has_part and re.search(_NON_CAD_DOMAIN, n) and not re.search(_EXPLICIT_3D_FORMAT, n):
@@ -247,8 +255,8 @@ def route_research(text, mode="auto", attached=False, has_part=False, auto_eng=F
     return "", t
 
 
-def infer_design_mode(text, requested_mode="mech", has_workspace=False, planner="nothink"):
-    """Resolve 'mech', 'arch', or 'scene' ('/mech', '/arch', or '/scene' overrides per message)."""
+def infer_design_mode(text, requested_mode="mech", has_workspace=False, planner="nothink", workspace_dir=""):
+    """Resolve 'mech', 'arch', or 'scene' ('/mech', '/arch', or '/scene' overrides per message, plus automatic arch detection)."""
     t = str(text or "").strip()
     rm = str(requested_mode or "mech").strip().lower()
     if re.match(r"^/(?:arch|bim|nha)\b", t, re.I):
@@ -259,7 +267,15 @@ def infer_design_mode(text, requested_mode="mech", has_workspace=False, planner=
         return "scene"
     if rm == "arch":
         return "arch"
-    return "mech" if rm == "mech" else "scene"
+    if rm == "scene":
+        return "scene"
+    n = " " + lessons_mod._norm(t) + " "
+    if "@" not in t and not re.search(_MECH_TARGET, t.lower() + " " + n):
+        if workspace_dir and os.path.isdir(os.path.join(workspace_dir, "revisions")) and not os.path.isfile(os.path.join(workspace_dir, "plan.md")):
+            return "arch"
+        if re.search(_ARCH_TARGET, n):
+            return "arch"
+    return "mech"
 
 
 def route_picture(text, mode="auto", kind="", question=""):
