@@ -433,3 +433,4 @@ def svg_fixture_symbol(guid: str, eid: str, sku: str, citem: dict, cx: float, cy
             parts.append(f'<rect x="{cx+fw_px*0.05:.1f}" y="{cy-fd_px*0.40:.1f}" width="{fw_px*0.35:.1f}" height="{fd_px*0.18:.1f}" rx="1" fill="#ffffff" stroke="#78350F" stroke-width="0.6"/>')
     parts.append("</g>")
     return "".join(parts)
+

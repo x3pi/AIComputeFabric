@@ -273,3 +273,4 @@ def run_computational_optioneering(
         "winner_spec": winner_spec,
         "candidates": candidates,
     }
+

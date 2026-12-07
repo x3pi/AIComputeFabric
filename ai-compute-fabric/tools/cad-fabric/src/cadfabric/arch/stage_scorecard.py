@@ -353,3 +353,4 @@ def write_stage_scorecard(
     with open(md_p, "w", encoding="utf-8") as fm:
         fm.write(render_scorecard_markdown(sc))
     return {"scorecard": sc, "json_path": json_p, "markdown_path": md_p}
+
