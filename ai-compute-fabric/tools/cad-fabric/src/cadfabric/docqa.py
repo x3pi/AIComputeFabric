@@ -182,7 +182,7 @@ def route_research(text, mode="auto", attached=False, has_part=False, auto_eng=F
     Keeps `route()` 100% compatible while routing non-CAD domains (coding, SQL, reports, writing) and pre-design consultation to chat like Claude/Codex."""
     t = str(text or "").strip()
     md = str(mode or "auto").strip().lower()
-    m_cad = re.match(r"^/(?:cad|build|design|mech|scene|3d|autoeng|revise|upgrade|sua|sửa|edit)\b\s*", t, re.I)
+    m_cad = re.match(r"^/(?:cad|build|design|mech|arch|bim|nha|scene|3d|autoeng|revise|upgrade|sua|sửa|edit)\b\s*", t, re.I)
     if m_cad:
         return "", t[m_cad.end():].strip() or t
     m_doc = re.match(r"^/docs?\b\s*", t, re.I)
@@ -268,7 +268,7 @@ def route_picture(text, mode="auto", kind="", question=""):
     t = str(text or "").strip()
     q = question or t
     md = str(mode or "auto").strip().lower()
-    if md == "off" or "@" in t:
+    if md == "off" or "@" in t or re.match(r"^/(?:cad|build|design|mech|arch|bim|nha|scene|3d)\b", t, re.I):
         return "", q
     n = " " + lessons_mod._norm(t) + " "
     s = n.strip()

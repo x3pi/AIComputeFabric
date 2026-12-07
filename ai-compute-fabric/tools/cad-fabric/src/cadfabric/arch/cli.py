@@ -115,9 +115,11 @@ def cmd_plan(a):
                     mode, p_mod, p_eff = cand, None, None
                     break
 
+    eff_mode = "nothink" if mode == "qwen" else mode
+
     def ask_fn(system, user, **_kw):
         reply, usage = advisors.chat_model(
-            cfg, mode, llm, system, user, timeout=600, max_tokens=4096, temperature=0.1,
+            cfg, eff_mode, llm, system, user, timeout=600, max_tokens=8192, temperature=0.1,
             images=imgs or None, vision=bool(imgs), submodel=p_mod or None, effort=p_eff or None,
         )
         return reply, usage or {}

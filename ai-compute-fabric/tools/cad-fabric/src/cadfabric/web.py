@@ -653,7 +653,7 @@ class Session:
                     threading.Thread(target=self.reflect, args=(True,), daemon=True).start()
 
     def _arch_turn(self, text, planner, block="", images=(), worker=None, planner_model="", planner_effort="", worker_model="", worker_effort=""):
-        """Handle architectural & OpenBIM design/edit turns in `cadfabric app`."""
+        """Handle end-to-end architectural & OpenBIM design/edit turns in `cadfabric app` (Vision/NL -> OpenBIM -> Cycles Render -> Full Handover Report)."""
         from .arch import engine as arch_engine, nl_planner
         t0 = time.time()
         ws = (self.cfg.get("workspace") or "") if self.local else ""
@@ -661,12 +661,14 @@ class Session:
             ws = os.path.join(config.data_dir(self.cfg), "arch_projects", time.strftime("arch-%Y%m%d-%H%M%S"))
             os.makedirs(ws, exist_ok=True)
         wmode = worker or self.cfg.get("worker") or "qwen"
+        eff_planner = "nothink" if (planner in ("off", "qwen") or (images and not self._can_look(planner))) else planner
 
         def ask_planner(system, user, **_kw):
             reply, usage = advisors.chat_model(
-                self.cfg, planner, self.llm, system, user + ("\n\n" + block if block else ""),
-                timeout=600, max_tokens=4096, temperature=0.1, images=images or None, vision=bool(images),
-                submodel=planner_model or None, effort=planner_effort or None,
+                self.cfg, eff_planner, self.llm, system, user + ("\n\n" + block if block else ""),
+                timeout=600, max_tokens=8192, temperature=0.1, images=images or None, vision=bool(images),
+                submodel=(planner_model or None) if eff_planner == planner else None,
+                effort=(planner_effort or None) if eff_planner == planner else None,
             )
             return reply, usage or {}
 
@@ -684,46 +686,162 @@ class Session:
         except FileNotFoundError:
             spec, has_existing = None, False
 
+        extracted_params = {}
         if not has_existing:
-            self.emit("phase", what="arch-plan")
-            nl_planner.plan_from_nl(text, ws, ask_planner, has_reference_image=bool(images))
+            self.emit("phase", what="arch-plan", step=1, total=4)
+            plan_res = nl_planner.plan_from_nl(text, ws, ask_planner, has_reference_image=bool(images))
             rev = "rev1"
+            spec = plan_res["spec"]
+            extracted_params = plan_res.get("params") or {}
             diff_note = ""
+            self.emit("file", op="saved", path=f"revisions/{rev}/design_spec.json")
+            sb_info = f" · Bảng hiệu: '{spec.get('signboard_text')}'" if spec.get("signboard_text") else ""
+            n_occ = sum(1 for s in (spec.get("storeys") or []) if not s.get("is_roof"))
+            self.emit("notice", ok=True, text=(
+                f"🏛 Bước 1/4 hoàn tất — Vision AI ({eff_planner}) đã phân tích yêu cầu"
+                + (" & ảnh mặt tiền" if images else "")
+                + f": {spec.get('name')} · Quy mô {n_occ} tầng ({spec['site']['width_mm']/1000:.1f}×{spec['site']['depth_mm']/1000:.1f}m){sb_info}."
+            ))
         else:
             tier_m = re.search(r"gói vật tư(?: hoàn thiện)?\s+(economy|standard|premium)", text, re.I)
             if tier_m:
                 from .arch import material_tiers
-                self.emit("phase", what="arch-patch")
+                self.emit("phase", what="arch-patch", step=1, total=4)
                 rev = next_rev
-                spec_b = material_tiers.apply_material_tier(spec, tier_m.group(1).lower())
+                spec = material_tiers.apply_material_tier(spec, tier_m.group(1).lower())
                 to_dir = os.path.join(ws, "revisions", rev)
                 os.makedirs(to_dir, exist_ok=True)
                 with open(os.path.join(to_dir, "design_spec.json"), "w", encoding="utf-8") as f:
-                    json.dump(spec_b, f, ensure_ascii=False, indent=2)
+                    json.dump(spec, f, ensure_ascii=False, indent=2)
                 diff = arch_engine.patch_and_diff(ws, cur_rev, rev, {"operations": []})
                 diff_note = f"\n- **Đã áp dụng gói vật tư `{tier_m.group(1).lower()}` (`{cur_rev} → {rev}`):** Giữ nguyên `{diff['preserved_ifc_guids']}` IFC GUID kết cấu."
             else:
-                self.emit("phase", what="arch-patch")
+                self.emit("phase", what="arch-patch", step=1, total=4)
                 patch, _ = nl_planner.patch_from_nl(text, spec, ask_worker)
                 rev = next_rev
                 diff = arch_engine.patch_and_diff(ws, cur_rev, rev, patch)
+                spec, _ = arch_engine.load_spec(ws, rev)
                 diff_note = f"\n- **So sánh phiên bản (`{cur_rev} → {rev}`):** Δ Chi phí đã định giá = `{diff['delta_known_subtotal_vnd']:+,} VND` · Giữ nguyên `{diff['preserved_ifc_guids']}` IFC GUID."
+            self.emit("file", op="saved", path=f"revisions/{rev}/design_spec.json")
 
-        self.emit("phase", what="arch-build")
+        self.emit("phase", what="arch-build", step=2, total=4)
         built = arch_engine.build_full_bim_package(ws, rev=rev)
         chk = built["checks"]
         est = built["estimate_summary"]
-        msg = (
-            f"### Hoàn tất biên dịch Hồ sơ Kiến trúc & OpenBIM (`{rev}`)\n"
-            f"- **Cổng kiểm chứng:** `{chk['passed']}/{chk['total']}` ĐẠT (`IFC4` + `IDS` + Topo + Thang + Khí hậu)\n"
-            f"- **Diện tích sàn GFA:** `{built['areas']['gross_floor_area_m2']} m²` (Quy đổi hợp đồng: `{built['areas']['contract_equivalent_breakdown_m2']['total_contract_equiv_m2']} m²`)\n"
-            f"- **Khái toán tham chiếu m² (`DEMO`):** `{est['mode_1_quick_m2_vnd']:,} VND`\n"
-            f"- **Dự toán BOQ phần đã có giá (`Null ≠ 0`):** `{est['mode_2_known_subtotal_vnd']:,} VND` ({est['coverage']['coverage_pct']}% dòng có giá; còn {est['missing_gates_count']} cổng chờ kỹ sư kết cấu/địa chất)"
-            f"{diff_note}\n"
-            f"- **Tệp xuất:** `{built['ifc']['ifc_path']}`, `{built['drawings']['pdf']}`, `{built['cost_files']['boq_xlsx']}`"
+        ifc_cnt = built["ifc"].get("counts") or {}
+        for rel_out in (
+            f"revisions/{rev}/build/design.ifc",
+            f"revisions/{rev}/build/building.glb",
+            f"revisions/{rev}/drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf",
+            f"revisions/{rev}/cost/boq.xlsx",
+            f"revisions/{rev}/cost/estimate.pdf",
+        ):
+            if os.path.isfile(os.path.join(ws, rel_out)):
+                self.emit("file", op="saved", path=rel_out)
+        self.emit("notice", ok=chk["all_ok"], text=(
+            f"📐 Bước 2/4 hoàn tất — Đã biên dịch {built['ifc']['total_ifc_entities']:,} thực thể IFC4 "
+            f"({ifc_cnt.get('pipe_segments', 0)} đoạn ống nước, {ifc_cnt.get('cable_segments', 0)} tuyến ống điện), "
+            f"8 tờ bản vẽ A3 + 5 file DXF & Dự toán BOQ 4 lớp · Kiểm định {chk['passed']}/{chk['total']} cổng ĐẠT."
+        ))
+
+        renders_rel = []
+        glb_rel = f"revisions/{rev}/build/building.glb"
+        if not self.stop and self.blender_exe():
+            try:
+                self.emit("phase", what="arch-render", step=3, total=4)
+                ren = arch_engine.render_architectural_views(ws, rev=rev, samples=64)
+                for rp in ren.get("renders") or []:
+                    if os.path.isfile(rp):
+                        r_rel = os.path.relpath(rp, ws).replace("\\", "/")
+                        renders_rel.append(r_rel)
+                        self.emit("file", op="saved", path=r_rel)
+                full_glb = ren.get("full_visual_glb") or ""
+                if full_glb and os.path.isfile(full_glb):
+                    glb_rel = os.path.relpath(full_glb, ws).replace("\\", "/")
+                    self.emit("file", op="saved", path=glb_rel)
+                self.emit("notice", ok=True, text=f"🎨 Bước 3/4 hoàn tất — Đã render {len(renders_rel)} góc phối cảnh 3D Studio (Cycles GPU + AgX) & mô hình 3D đầy đủ `{glb_rel}`.")
+            except Exception as ren_exc:  # noqa: BLE001
+                self.emit("notice", ok=False, text=f"⚠ Bỏ qua bước render Cycles ({str(ren_exc)[:160]}); sử dụng mô hình BIM `{glb_rel}`.")
+
+        zip_rel = ""
+        if not self.stop:
+            try:
+                self.emit("phase", what="arch-package", step=4, total=4)
+                pkg = arch_engine.package_handover_zip(ws, rev=rev)
+                if pkg.get("zip_path") and os.path.isfile(pkg["zip_path"]):
+                    zip_rel = os.path.relpath(pkg["zip_path"], ws).replace("\\", "/")
+                    self.emit("file", op="saved", path=zip_rel)
+            except Exception:  # noqa: BLE001
+                zip_rel = ""
+
+        self._selected_model_id = "file:" + glb_rel
+        sheets_rel = [
+            os.path.relpath(sp, ws).replace("\\", "/")
+            for sp in (built.get("drawings", {}).get("sheet_pngs") or [])
+            if os.path.isfile(sp)
+        ]
+
+        tiers = est.get("material_tiers") or []
+        tier_lines = []
+        for t in tiers:
+            d_lbl = "Cơ sở" if t["delta_vs_standard_vnd"] == 0 else f"{t['delta_vs_standard_vnd']:+,} VND"
+            tier_lines.append(f"| **{t['label']}** | `{t['known_subtotal_vnd']:,} VND` | `{d_lbl}` | {t['warranty_months']} tháng |")
+        tier_rows = "\n".join(tier_lines)
+        gate_rows = "\n".join(
+            f"| `{g['gate']}` | {g['title']} | {'✅ ĐẠT' if g['ok'] else '❌ LỖI'} | {g.get('summary', '')} |"
+            for g in (chk.get("results") or [])
         )
-        arch_choices = choices_mod.build_arch_post_build_choices(rev, est, est.get("material_tiers") or [])
-        self.emit("answer", text=msg, who=wmode if has_existing else planner, sec=round(time.time() - t0, 1), choices=arch_choices)
+        st_rows = "\n".join(
+            f"| `{s['id']}` | {s.get('name', s['id'])} | `+{s['elevation_mm']/1000:.2f} m` | `{s['height_mm']/1000:.2f} m` |"
+            for s in (spec.get("storeys") or [])
+        )
+
+        msg = (
+            f"## 🏛 Báo cáo Hồ sơ Thiết kế Kiến trúc, Kết cấu, M&E & Dự toán OpenBIM (`{rev}`)\n\n"
+            f"- **Công trình:** **{spec.get('name')}** (`{spec['site']['width_mm']/1000:.1f}m × {spec['site']['depth_mm']/1000:.1f}m`, lùi sân sau `{spec['site'].get('rear_setback_mm', 0)/1000:.1f}m`)\n"
+            f"- **Diện tích sàn xây dựng (GFA):** `{built['areas']['gross_floor_area_m2']} m²` · **Diện tích quy đổi hợp đồng:** `{built['areas']['contract_equivalent_breakdown_m2']['total_contract_equiv_m2']} m²`\n"
+            f"- **Mô hình OpenBIM IFC4:** `{built['ifc']['total_ifc_entities']:,}` thực thể (`{ifc_cnt.get('walls', 0)}` tường, `{ifc_cnt.get('columns', 0)}` cột, `{ifc_cnt.get('beams', 0)}` dầm, `{ifc_cnt.get('pipe_segments', 0)}` ống nước dốc 2%, `{ifc_cnt.get('cable_segments', 0)}` tuyến ống điện, `{ifc_cnt.get('port_connections', 0)}` kết nối cổng MEP)\n"
+            f"- **Chế độ 1 — Khái toán nhanh theo m² (`DEMO`):** `{est['mode_1_quick_m2_vnd']:,} VND`\n"
+            f"- **Chế độ 2 — Dự toán BOQ chi tiết phần đã có giá (`Null ≠ 0`):** **`{est['mode_2_known_subtotal_vnd']:,} VND`** (độ phủ định giá `{est['coverage']['coverage_pct']}%`; giữ nguyên `{est['missing_gates_count']}` cổng `NULL` chờ kỹ sư kết cấu ký BBS thép & khảo sát địa chất)"
+            f"{diff_note}\n\n"
+            f"### 1. Bảng phân tầng & Cao độ thiết kế\n"
+            f"| Mã tầng | Công năng thiết kế | Cao độ sàn | Chiều cao tầng |\n"
+            f"| :--- | :--- | :---: | :---: |\n"
+            f"{st_rows}\n\n"
+            f"### 2. Kết quả kiểm chứng 6 Cổng Kỹ thuật (`{chk['passed']}/{chk['total']} ĐẠT`)\n"
+            f"| Mã cổng | Nội dung kiểm tra | Trạng thái | Chi tiết đo kiểm |\n"
+            f"| :--- | :--- | :---: | :--- |\n"
+            f"{gate_rows}\n\n"
+            + (
+                f"### 3. So sánh 3 Gói cấp độ vật tư hoàn thiện\n"
+                f"| Gói vật tư | Tổng phần đã định giá | Chênh lệch so với Tiêu chuẩn | Bảo hành |\n"
+                f"| :--- | :---: | :---: | :---: |\n"
+                f"{tier_rows}\n"
+                if tier_rows else ""
+            )
+        )
+
+        deliverables = [
+            {"label": "🧊 Mở Mô hình 3D Đầy đủ (.glb)", "rel": glb_rel, "kind": "glb", "primary": True},
+            {"label": "📐 Bản vẽ Kỹ thuật 8 Tờ A3 (PDF)", "rel": f"revisions/{rev}/drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf", "kind": "pdf"},
+            {"label": "📊 Báo cáo Dự toán BOQ (PDF)", "rel": f"revisions/{rev}/cost/estimate.pdf", "kind": "pdf"},
+            {"label": "📗 Bảng Dự toán Excel (boq.xlsx)", "rel": f"revisions/{rev}/cost/boq.xlsx", "kind": "download"},
+            {"label": "🏛 Mô hình OpenBIM (design.ifc)", "rel": f"revisions/{rev}/build/design.ifc", "kind": "download"},
+        ]
+        if zip_rel:
+            deliverables.insert(0, {"label": "📦 Tải Trọn Bộ Hồ Sơ Bàn Giao (.zip)", "rel": zip_rel, "kind": "download", "primary": True})
+
+        arch_report = {
+            "rev": rev,
+            "glb_rel": glb_rel,
+            "renders": renders_rel,
+            "sheets": sheets_rel,
+            "deliverables": deliverables,
+            "extracted_params": extracted_params,
+        }
+        arch_choices = choices_mod.build_arch_post_build_choices(rev, est, tiers)
+        self.emit("answer", text=msg, who=wmode if has_existing else eff_planner, sec=round(time.time() - t0, 1),
+                  arch_report=arch_report, choices=arch_choices)
 
     def _docs_turn(self, docs, files, uploads, planner_model="", planner_effort=""):
         """Answer a question about the project's documents with one model: Qwen unless the user chose (and confirmed) the advisor."""
@@ -3487,8 +3605,9 @@ def make_handler(sess, token, hosts, data_dir):
                         return self._send(400, {"error": ierr})
                     a = {"id": planner, "type": "cli", "preset": planner} if planner in ("codex", "agy") else advisors.find(sess.cfg, planner)
                     root = sess.cfg.get("workspace") or ""
-                    mech = docqa.infer_design_mode(text, d_mode, has_workspace=bool(root and os.path.isdir(root)), planner=planner) == "mech"
-                    if not (advisors.can_see_images(a) or (mech and planner in ("qwen", "nothink", "think"))):   # CAD design also shows pictures to the internal Qwen
+                    eff_dm = docqa.infer_design_mode(text, d_mode, has_workspace=bool(root and os.path.isdir(root)), planner=planner)
+                    can_qwen_pic = eff_dm in ("mech", "arch")
+                    if not (advisors.can_see_images(a) or (can_qwen_pic and planner in ("qwen", "nothink", "think"))):   # CAD & Arch design also show pictures to internal Qwen
                         return self._send(400, {"error": "pictures can only be sent to Claude or Antigravity CLI (choose one of them as the advisor); to ask about a picture, write a question: Qwen can look at it"})
                 ok = sess.send(text, planner, files, ups, imgs or None, worker=worker,
                                planner_model=p_model, planner_effort=p_effort, worker_model=w_model, worker_effort=w_effort,

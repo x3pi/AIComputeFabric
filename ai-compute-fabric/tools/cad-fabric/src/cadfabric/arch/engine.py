@@ -323,7 +323,7 @@ OUT = {
     manifest = {
         "project_id": spec["project_id"],
         "revision": rev,
-        "cadfabric_version": "0.24.0",
+        "cadfabric_version": "0.25.0",
         "spec_sha256": cur_hash,
         "all_checks_passed": res["checks"]["all_ok"],
         "gates_passed": f"{res['checks']['passed']}/{res['checks']['total']}",

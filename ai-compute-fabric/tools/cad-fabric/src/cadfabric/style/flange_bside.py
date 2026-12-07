@@ -243,12 +243,24 @@ def brep_loft_solid(loops_3d: Sequence[Sequence[tuple[float, float, float]]], ru
     loft = BRepOffsetAPI_ThruSections(True, ruled, 1e-3)
     for loop in loops_3d:
         P = np.asarray(loop, dtype=np.float64)
-        # Close periodic wire via smooth B-spline + closing segment if needed
-        arr = TColgp_Array1OfPnt(1, len(P) + 1)
+        # A periodic interpolating spline: smooth everywhere, so the loop has no start/end kink (the old approximation
+        # closed by repeating the first point, which left a kink at that point and made symmetric sections asymmetric)
+        from OCP.GeomAPI import GeomAPI_Interpolate
+        from OCP.TColgp import TColgp_HArray1OfPnt
+        arr = TColgp_HArray1OfPnt(1, len(P))
         for k, pt in enumerate(P):
             arr.SetValue(k + 1, gp_Pnt(float(pt[0]), float(pt[1]), float(pt[2])))
-        arr.SetValue(len(P) + 1, gp_Pnt(float(P[0, 0]), float(P[0, 1]), float(P[0, 2])))
-        crv = GeomAPI_PointsToBSpline(arr, 3, 5, GeomAbs_C2, 0.1).Curve()
+        itp = GeomAPI_Interpolate(arr, True, 1e-6)
+        itp.Perform()
+        if itp.IsDone():
+            crv = itp.Curve()
+        else:
+            KERNEL_NOTES.append("periodic loop interpolation failed at %s: approximated with a closing kink" % _caller())
+            arr2 = TColgp_Array1OfPnt(1, len(P) + 1)
+            for k, pt in enumerate(P):
+                arr2.SetValue(k + 1, gp_Pnt(float(pt[0]), float(pt[1]), float(pt[2])))
+            arr2.SetValue(len(P) + 1, gp_Pnt(float(P[0, 0]), float(P[0, 1]), float(P[0, 2])))
+            crv = GeomAPI_PointsToBSpline(arr2, 3, 5, GeomAbs_C2, 0.1).Curve()
         edge = BRepBuilderAPI_MakeEdge(crv).Edge()
         wire = BRepBuilderAPI_MakeWire(edge).Wire()
         loft.AddWire(wire)

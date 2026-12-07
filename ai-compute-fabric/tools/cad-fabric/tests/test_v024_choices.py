@@ -11,7 +11,7 @@ from cadfabric import __version__, choices
 
 class InteractiveChoicesTests(unittest.TestCase):
     def test_version_is_0240(self):
-        self.assertEqual(__version__, "0.24.0")
+        self.assertEqual(__version__, "0.25.0")
 
     def test_explicit_choices_fence_extracted_and_stripped(self):
         raw = (
@@ -146,28 +146,55 @@ class InteractiveChoicesTests(unittest.TestCase):
         r = subprocess.run([node_bin, "-"], input=syntax_probe, capture_output=True, text=True, check=True)
         self.assertIn("WEB_JS_SYNTAX_OK", r.stdout)
 
-    def test_image_driven_restaurant_shophouse_synthesis_passes_all_6_gates(self):
+    def test_general_purpose_multi_typology_synthesis_passes_all_6_gates(self):
         from cadfabric.arch import arch_checks, nl_planner, spec_schema
-        spec = nl_planner.synthesize_shophouse_spec({
-            "name": "Nhà Hàng Bánh Cuốn Cao Bằng (4 Tầng)",
-            "building_use": "restaurant_shophouse",
-            "signboard_text": "BÁNH CUỐN CAO BẰNG",
+
+        # Typology 1: 2-storey Mediterranean / Neoclassical Villa (8.0x16.0m, pitched tile roof, arched windows, iron balusters, front setback 2.5m)
+        villa_spec = nl_planner.compile_building_program_to_spec({
+            "name": "Biệt Thự Mái Ngói Tân Cổ Điển 2 Tầng",
+            "building_type": "villa",
+            "width_mm": 8000,
+            "depth_mm": 16000,
+            "front_setback_mm": 2500,
+            "rear_setback_mm": 1500,
+            "floors": 2,
+            "palette": {"wall_hex": "#FAF6EE", "roof_style": "pitched_tile", "roof_hex": "#9A3412"},
+            "storey_plans": [
+                {"name": "Tầng 1 - Phòng Khách & Bếp", "height_mm": 3800, "facade_zone": "flush", "opening_style": "arched_window", "opening_bays": 3, "front_furniture": "living_lounge", "rear_furniture": "family_kitchen", "wc_count": 1},
+                {"name": "Tầng 2 - 2 Phòng Ngủ Master", "height_mm": 3400, "facade_zone": "recessed_balcony", "recess_mm": 1500, "opening_style": "arched_window", "railing_style": "iron_baluster", "front_furniture": "bedroom_suite", "rear_furniture": "bedroom_suite", "wc_count": 1},
+            ],
+        })
+        self.assertTrue(any(f["kind"] == "pitched_roof" for f in villa_spec["facade_elements"]))
+        self.assertEqual(villa_spec["railings"][0]["style"], "iron_baluster")
+        self.assertEqual([x for x in spec_schema.validate_design_spec(villa_spec) if x.get("severity") == "ERROR"], [])
+        self.assertTrue(arch_checks.run_all_arch_checks(villa_spec, ifc_path=None)["all_ok"])
+
+        # Typology 2: 5-storey Modern Curtain-Wall Office (6.0x20.0m, flat parapet, office workstation furniture)
+        office_spec = nl_planner.compile_building_program_to_spec({
+            "name": "Tòa Văn Phòng Hiện Đại 5 Tầng",
+            "building_type": "office",
+            "width_mm": 6000,
+            "depth_mm": 20000,
+            "rear_setback_mm": 1500,
+            "floors": 5,
+        })
+        self.assertEqual(len([s for s in office_spec["storeys"] if not s.get("is_roof")]), 5)
+        self.assertEqual([x for x in spec_schema.validate_design_spec(office_spec) if x.get("severity") == "ERROR"], [])
+        self.assertTrue(arch_checks.run_all_arch_checks(office_spec, ifc_path=None)["all_ok"])
+
+        # Typology 3: 4-storey Compositional Restaurant Shophouse (5.0x18.0m, signboard, planter, loggia, split terrace/louver)
+        rest_spec = nl_planner.compile_building_program_to_spec({
+            "name": "Nhà Hàng Ẩm Thực 4 Tầng",
+            "building_type": "restaurant",
+            "signboard_text": "ẨM THỰC TRUYỀN THỐNG",
             "width_mm": 5000,
             "depth_mm": 18000,
             "rear_setback_mm": 1500,
             "floors": 4,
-            "ground_height_mm": 3900,
-            "upper_height_mm": 3400,
-            "north_angle_deg": 20.0,
-            "dimensions_confirmed_by_user": True,
         })
-        self.assertEqual(spec["signboard_text"], "BÁNH CUỐN CAO BẰNG")
-        self.assertEqual(len(spec["facade_elements"]), 5)
-        self.assertEqual(len(spec["railings"]), 2)
-        errs = [x for x in spec_schema.validate_design_spec(spec) if x.get("severity") == "ERROR"]
-        self.assertEqual(errs, [])
-        chk = arch_checks.run_all_arch_checks(spec, ifc_path=None)
-        self.assertTrue(chk["all_ok"], f"Gate failures: {chk}")
+        self.assertEqual(rest_spec["signboard_text"], "ẨM THỰC TRUYỀN THỐNG")
+        self.assertEqual([x for x in spec_schema.validate_design_spec(rest_spec) if x.get("severity") == "ERROR"], [])
+        self.assertTrue(arch_checks.run_all_arch_checks(rest_spec, ifc_path=None)["all_ok"])
 
 
 if __name__ == "__main__":

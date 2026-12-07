@@ -267,28 +267,55 @@ def _add_dining_set_4pax(tag: str, cx: float, cy: float, z0: float, mats: dict, 
         add_box(f"{tag}_ChCane_{idx_c}", (chx - 0.16, back_y - 0.018, z0 + 0.64), (chx + 0.16, back_y + 0.018, z0 + 0.76), mats["cane_natural"], col)
 
 
-def _add_monstera_hedge(W: float, mats: dict, col):
-    """Layered lush tropical Monstera & philodendron leaves arching naturally along top of planter box."""
+def _add_planter_hedge(tag: str, x0: float, x1: float, y_front: float, z_top: float, mats: dict, col):
+    """Layered lush tropical foliage hedge arching naturally along any planter box `[x0..x1]` at `z_top`."""
+    span = max(0.6, x1 - x0)
     leaf_mats = [mats["foliage_deep"], mats["foliage_mid"], mats["foliage_bright"]]
-    # Base soil/foliage cushion inside planter trough
-    add_box("Planter_Soil", (0.12, -0.46, 4.05), (W - 0.12, -0.02, 4.18), mats["dark_timber"], col)
-
-    n_clusters = 34
+    add_box(f"{tag}_Soil", (x0 + 0.10, y_front + 0.04, z_top - 0.14), (x1 - 0.10, y_front + 0.44, z_top - 0.01), mats["dark_timber"], col)
+    n_clusters = max(6, int(round(span / 0.14)))
     for i in range(n_clusters):
-        cx = 0.18 + i * ((W - 0.36) / (n_clusters - 1))
+        cx = x0 + 0.16 + i * ((span - 0.32) / max(1, n_clusters - 1))
         for layer in range(4):
             ang_z = math.radians(-35.0 + 24.0 * ((i * 3 + layer * 5) % 4) - 10.0)
             tilt_x = math.radians(32.0 + 14.0 * (layer % 3))
             roll_y = math.radians(-18.0 + 12.0 * ((i + layer) % 4))
-            ly = -0.34 + 0.08 * layer + 0.04 * math.sin(i * 1.9 + layer)
-            lz = 4.24 + 0.09 * layer + 0.05 * math.cos(i * 1.4)
-            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.19 + 0.025 * (layer % 2), location=(cx, ly, lz))
+            ly = y_front + 0.12 + 0.08 * layer + 0.04 * math.sin(i * 1.9 + layer)
+            lz = z_top + 0.04 + 0.09 * layer + 0.05 * math.cos(i * 1.4)
+            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.18 + 0.025 * (layer % 2), location=(cx, ly, lz))
             lf = bpy.context.active_object
             bpy.ops.object.shade_smooth()
-            lf.scale = (0.92, 1.35, 0.24)  # Broad sculpted tropical leaf blade!
+            lf.name = f"{tag}_Leaf_{i}_{layer}"
+            lf.scale = (0.92, 1.35, 0.24)
             lf.rotation_euler = Euler((tilt_x, roll_y, ang_z), "XYZ")
             lf.data.materials.append(leaf_mats[(i + layer) % 3])
             _link_col(lf, col)
+
+
+def _add_pitched_roof(name: str, x0: float, y0: float, x1: float, y1: float, z0: float, z_ridge: float, mat, col):
+    """Build a watertight 4-slope hipped/gable tile roof mesh from spec bounding box."""
+    import bmesh
+    bm = bmesh.new()
+    xm = (x0 + x1) * 0.5
+    inset_y = min(1.4, (y1 - y0) * 0.22)
+    v0 = bm.verts.new((x0, y0, z0))
+    v1 = bm.verts.new((x1, y0, z0))
+    v2 = bm.verts.new((x1, y1, z0))
+    v3 = bm.verts.new((x0, y1, z0))
+    vr_f = bm.verts.new((xm, y0 + inset_y, z_ridge))
+    vr_b = bm.verts.new((xm, y1 - inset_y, z_ridge))
+    bm.faces.new((v0, v1, vr_f))
+    bm.faces.new((v1, v2, vr_b, vr_f))
+    bm.faces.new((v2, v3, vr_b))
+    bm.faces.new((v3, v0, vr_f, vr_b))
+    bm.faces.new((v3, v2, v1, v0))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    ob.data.materials.append(mat)
+    _link_col(ob, col)
+    return ob
 
 
 def _add_terrace_tropical_palms(x_base: float, y_base: float, z_base: float, mats: dict, col, tag: str):
@@ -321,17 +348,20 @@ def build_scene_from_spec(spec: dict):
     bpy.context.scene.collection.children.link(col_east_wall)
     bpy.context.scene.collection.children.link(col_decor)
 
+    pal = spec.get("palette") or {}
     mats = {
-        "stucco_cream": make_mat("StuccoWarmIvory", "#FBF4E6", roughness=0.70),
-        "plinth_white": make_mat("PlinthStone", "#FCFBF8", roughness=0.52),
+        "stucco_cream": make_mat("WallPrimary", pal.get("wall_hex") or "#FBF4E6", roughness=0.70),
+        "plinth_white": make_mat("TrimStone", pal.get("trim_hex") or "#FCFBF8", roughness=0.52),
         "concrete_slab": make_mat("ConcreteSlab", "#DED7CC", roughness=0.80),
         "floor_tile": make_mat("FloorTileTerrazzo", "#EDE4D3", roughness=0.26, coat=0.25),
         "wc_tile": make_mat("WcStoneTile", "#D7E0DF", roughness=0.25),
-        "honey_oak": make_mat("HoneyOakSign", "#DBA36A", roughness=0.45),
+        "honey_oak": make_mat("AccentWood", pal.get("wood_hex") or "#DBA36A", roughness=0.45),
         "oak_timber": make_mat("WarmOakSoffit", "#C2854C", roughness=0.48),
         "dark_timber": make_mat("RoastedWalnut", "#7A4B24", roughness=0.52),
+        "roof_tile": make_mat("RoofTile", pal.get("roof_hex") or "#9A3412", roughness=0.58),
         "cane_natural": make_mat("NaturalCaneWeave", "#DFB37C", roughness=0.62),
-        "alu_charcoal": make_mat("CharcoalAnodizedAlu", "#23262B", roughness=0.28, metallic=0.72),
+        "alu_charcoal": make_mat("FrameMetal", pal.get("frame_hex") or "#23262B", roughness=0.28, metallic=0.72),
+        "fabric_sofa": make_mat("UpholsteryLinen", "#D6CFC4", roughness=0.78),
         "clear_glass": make_arch_glass_mat("ClearArchGlass", "#E4F0F5", ior=1.50, roughness=0.012, refl_boost=0.12),
         "dark_window_glass": make_arch_glass_mat("UpperReflectiveGlass", "#BDD4E0", ior=1.54, roughness=0.010, refl_boost=0.24),
         "balustrade_glass": make_arch_glass_mat("TemperedBalustradeGlass", "#9CC4D4", ior=1.52, roughness=0.015, refl_boost=0.22),
@@ -339,11 +369,11 @@ def build_scene_from_spec(spec: dict):
         "rattan_weave": make_mat("RattanWeave", "#CE8E46", roughness=0.62, emission_strength=1.1),
         "rattan_glow": make_mat("RattanInnerGlow", "#ECA34B", roughness=0.55, emission_strength=3.2),
         "bulb_warm": make_mat("WarmEdisonBulb", "#FFE09E", roughness=0.15, emission_strength=22.0),
-        "cove_led": make_mat("HeritageCoveLED", "#FFCA7A", roughness=0.25, emission_strength=6.5),
+        "cove_led": make_mat("WarmCoveLED", "#FFCA7A", roughness=0.25, emission_strength=6.5),
         "sign_white_3d": make_mat("SignCrispWhite", "#FDFCFA", roughness=0.24, emission_strength=0.18, coat=0.35),
-        "foliage_deep": make_mat("MonsteraDeep", "#184A17", roughness=0.44, coat=0.2),
-        "foliage_mid": make_mat("MonsteraEmerald", "#2B6E22", roughness=0.46, coat=0.2),
-        "foliage_bright": make_mat("MonsteraLime", "#458F30", roughness=0.48, coat=0.15),
+        "foliage_deep": make_mat("FoliageDeep", "#184A17", roughness=0.44, coat=0.2),
+        "foliage_mid": make_mat("FoliageEmerald", "#2B6E22", roughness=0.46, coat=0.2),
+        "foliage_bright": make_mat("FoliageLime", "#458F30", roughness=0.48, coat=0.15),
         "ceramic_white": make_mat("CeramicPorcelain", "#F8FAFC", roughness=0.12, coat=0.5),
         "stainless": make_mat("BrushedSS304", "#E2E8F0", roughness=0.20, metallic=0.92),
         "sidewalk": make_mat("SidewalkStone", "#DDD5C9", roughness=0.78),
@@ -448,176 +478,185 @@ def build_scene_from_spec(spec: dict):
                 oz0, oz1 = max(0.12 if w["storey_id"] == "F1" else z0, z0 + sill), z0 + sill + oh
                 add_box(f"{op['id']}_frame_top", (gx0 - 0.03, gy0 - 0.045, oz1 - 0.055), (gx1 + 0.03, gy1 + 0.045, oz1), mats["alu_charcoal"], target_col)
                 add_box(f"{op['id']}_frame_bot", (gx0 - 0.03, gy0 - 0.045, oz0), (gx1 + 0.03, gy1 + 0.045, oz0 + 0.045), mats["alu_charcoal"], target_col)
-                n_bays = 4 if (ow >= 3.8 and w["storey_id"] == "F1") else (3 if ow >= 3.4 else (2 if ow >= 1.5 else 1))
+                n_bays = int(op.get("bays") or (4 if (ow >= 3.8 and w["storey_id"] == "F1") else (3 if ow >= 3.4 else (2 if ow >= 1.5 else 1))))
                 for bi in range(n_bays + 1):
-                    mx = gx0 + (gx1 - gx0) * (bi / n_bays)
-                    my = gy0 + (gy1 - gy0) * (bi / n_bays)
+                    mx = gx0 + (gx1 - gx0) * (bi / max(1, n_bays))
+                    my = gy0 + (gy1 - gy0) * (bi / max(1, n_bays))
                     mw = 0.034 if bi in (0, n_bays) else 0.026
                     add_box(f"{op['id']}_mull_{bi}", (mx - mw, my - 0.045, oz0), (mx + mw, my + 0.045, oz1), mats["alu_charcoal"], target_col)
+                if op.get("arch_top"):
+                    # Semicircular arch transom trim at top of opening
+                    arch_r = min(0.55, (gx1 - gx0) * 0.22)
+                    for ai in range(9):
+                        a0 = math.pi * ai / 9.0
+                        a1 = math.pi * (ai + 1) / 9.0
+                        axm = (gx0 + gx1) * 0.5 + ((gx1 - gx0) * 0.46) * math.cos((a0 + a1) * 0.5)
+                        azm = oz1 - arch_r + arch_r * math.sin((a0 + a1) * 0.5)
+                        add_box(f"{op['id']}_arch_{ai}", (axm - 0.07, gy0 - 0.05, azm - 0.03), (axm + 0.07, gy1 + 0.05, azm + 0.03), mats["plinth_white"], target_col)
                 g_mat = mats["clear_glass"] if w["storey_id"] == "F1" else mats["dark_window_glass"]
                 add_box(f"{op['id']}_glass", (gx0, gy0 - 0.006, oz0 + 0.04), (gx1, gy1 + 0.006, oz1 - 0.05), g_mat, target_col)
-                if w["storey_id"] == "F1" and ow >= 3.8:
-                    # Left door L-lever handle matching reference photo!
-                    add_box("D_F1_Escutcheon", (gx0 + 0.055, gy0 - 0.055, oz0 + 0.94), (gx0 + 0.085, gy0 - 0.042, oz0 + 1.12), mats["stainless"], target_col)
-                    add_box("D_F1_Lever", (gx0 + 0.065, gy0 - 0.075, oz0 + 1.04), (gx0 + 0.195, gy0 - 0.052, oz0 + 1.065), mats["stainless"], target_col)
+                if op.get("sheer_curtain") and abs(y2 - y1) < 0.05:
+                    n_sl = int(op.get("side_louvers") or 0)
+                    cur_span = max(0.8, (gx1 - gx0) - (0.11 * n_sl if n_sl > 0 else 0.0))
+                    n_pl = max(12, int(round(cur_span / 0.08)))
+                    for ci in range(n_pl):
+                        cx_c = gx0 + 0.05 + ci * ((cur_span - 0.10) / max(1, n_pl - 1))
+                        cy_c = gy0 + 0.10 + 0.024 * math.sin(ci * 1.4)
+                        add_box(f"{op['id']}_Pleat_{ci}", (cx_c - 0.042, cy_c - 0.014, oz0 + 0.06), (cx_c + 0.042, cy_c + 0.014, oz1 - 0.06), mats["sheer_curtain"], col_decor)
+                if int(op.get("side_louvers") or 0) > 0 and abs(y2 - y1) < 0.05:
+                    n_sl = int(op["side_louvers"])
+                    for si in range(n_sl):
+                        sx_s = gx1 - 0.06 - si * 0.105
+                        add_box(f"{op['id']}_SideLv_{si}", (sx_s - 0.016, gy0 - 0.06, oz0 + 0.04), (sx_s + 0.016, gy0 + 0.02, oz1 - 0.04), mats["plinth_white"], col_main)
+                if w["storey_id"] == "F1" and ow >= 3.2 and op["kind"] == "door":
+                    add_box(f"{op['id']}_Escutcheon", (gx0 + 0.055, gy0 - 0.055, oz0 + 0.94), (gx0 + 0.085, gy0 - 0.042, oz0 + 1.12), mats["stainless"], target_col)
+                    add_box(f"{op['id']}_Lever", (gx0 + 0.065, gy0 - 0.075, oz0 + 1.04), (gx0 + 0.195, gy0 - 0.052, oz0 + 1.065), mats["stainless"], target_col)
                 cursor = off + ow
             if L > cursor + 0.02:
                 pxa, pya = x1 + ux * cursor, y1 + uy * cursor
                 add_box(f"{w['id']}_tail", (min(pxa, x2) - abs(nx), min(pya, y2) - abs(ny), z0),
                         (max(pxa, x2) + abs(nx), max(pya, y2) + abs(ny), z0 + wh), mats["stucco_cream"], target_col)
 
-    # 3. 1:1 Signature Facade Architecture matching the reference photo!
-    # 3a. Crisp Warm-Ivory Left/Right Pilasters, Floor Spandrel Bands & Asymmetric L-Shaped Crown
-    add_box("FAC_Pilaster_Left", (0.0, -0.06, 0.0), (0.38, 0.25, 14.32), mats["stucco_cream"], col_main)
-    add_box("FAC_Pilaster_Right", (W - 0.38, -0.06, 0.0), (W, 0.25, 15.00), mats["stucco_cream"], col_east_wall)
-    add_box("FAC_Band_F2_Top", (0.0, -0.06, 6.96), (W, 0.25, 7.38), mats["stucco_cream"], col_main)
-    add_box("FAC_Band_F3_Base", (0.0, -0.06, 7.22), (W, 0.08, 7.42), mats["stucco_cream"], col_main)
-    add_box("FAC_Band_F4_Base", (0.0, -0.06, 10.42), (W, 0.25, 10.84), mats["stucco_cream"], col_main)
-    add_box("FAC_Crown_Right_L", (W * 0.49, -0.06, 14.28), (W, 0.28, 15.00), mats["stucco_cream"], col_main)
-    add_box("FAC_Parapet_LeftLow", (0.0, -0.06, 10.84), (0.24, 0.25, 11.96), mats["stucco_cream"], col_main)
+    # 3. 100% Spec-Driven Facade Frame, Compositional Facade Elements & Railings!
+    front_sb_m = spec["site"].get("front_setback_mm", 0) / 1000.0
+    occ_storeys = [s for s in (spec.get("storeys") or []) if not s.get("is_roof")]
+    roof_st = next((s for s in (spec.get("storeys") or []) if s.get("is_roof")), occ_storeys[-1])
+    z_roof_m = roof_st["elevation_mm"] / 1000.0
+    z_top_max = (roof_st["elevation_mm"] + roof_st["height_mm"]) / 1000.0
+    roof_style = str(pal.get("roof_style") or "flat_parapet")
+    crown_side = str(pal.get("crown_side") or "full")
 
-    # 3b. Honey-Oak Vertical-Plank Signage & Planter Box + 46 Dentil Slats + 5 Corbel Brackets + Crisp White 3D Text!
-    sb_x0, sb_x1 = -0.04, W + 0.04
-    sb_y0, sb_y1 = -0.48, 0.04
-    sb_z0, sb_z1 = 3.10, 4.20
-    # Backing core
-    add_box("FAC_SignBox_Core", (sb_x0 + 0.04, sb_y0 + 0.025, sb_z0 + 0.04), (sb_x1 - 0.04, sb_y1, sb_z1 - 0.04), mats["dark_timber"], col_main)
-    # 30 vertical tongue-and-groove honey-oak planks across inset face!
-    in_x0, in_x1 = sb_x0 + 0.11, sb_x1 - 0.11
-    n_planks = 30
-    plank_pitch = (in_x1 - in_x0) / n_planks
-    for pi in range(n_planks):
-        pxa = in_x0 + pi * plank_pitch + 0.004
-        pxb = in_x0 + (pi + 1) * plank_pitch - 0.004
-        add_box(f"FAC_SignPlank_{pi}", (pxa, sb_y0 + 0.012, sb_z0 + 0.08), (pxb, sb_y0 + 0.032, sb_z1 - 0.08), mats["honey_oak"], col_main)
-    # Proud picture-frame border (top, bottom, left, right)
-    add_box("FAC_SignFrame_Top", (sb_x0, sb_y0 - 0.015, sb_z1 - 0.085), (sb_x1, sb_y1, sb_z1), mats["honey_oak"], col_main)
-    add_box("FAC_SignFrame_Bot", (sb_x0, sb_y0 - 0.015, sb_z0), (sb_x1, sb_y1, sb_z0 + 0.085), mats["honey_oak"], col_main)
-    add_box("FAC_SignFrame_Left", (sb_x0, sb_y0 - 0.015, sb_z0), (sb_x0 + 0.11, sb_y1, sb_z1), mats["honey_oak"], col_main)
-    add_box("FAC_SignFrame_Right", (sb_x1 - 0.11, sb_y0 - 0.015, sb_z0), (sb_x1, sb_y1, sb_z1), mats["honey_oak"], col_main)
-    # Side return planks
-    add_box("FAC_SignSide_L", (sb_x0, sb_y0, sb_z0), (sb_x0 + 0.03, sb_y1, sb_z1), mats["honey_oak"], col_main)
-    add_box("FAC_SignSide_R", (sb_x1 - 0.03, sb_y0, sb_z0), (sb_x1, sb_y1, sb_z1), mats["honey_oak"], col_main)
+    pil_w = min(0.38, max(0.24, W * 0.072))
+    h_left_pil = (z_roof_m + 0.22) if (roof_style == "asymmetric_parapet" and crown_side == "right") else z_top_max
+    h_right_pil = (z_roof_m + 0.22) if (roof_style == "asymmetric_parapet" and crown_side == "left") else z_top_max
+    add_box("FAC_Pilaster_Left", (0.0, front_sb_m - 0.06, 0.0), (pil_w, front_sb_m + 0.25, h_left_pil), mats["stucco_cream"], col_main)
+    add_box("FAC_Pilaster_Right", (W - pil_w, front_sb_m - 0.06, 0.0), (W, front_sb_m + 0.25, h_right_pil), mats["stucco_cream"], col_east_wall)
 
-    # Dense row of 46 fine timber dentil slats + 5 main projecting timber corbel beams underneath signboard!
-    for di in range(46):
-        dx = 0.08 + di * ((W - 0.16) / 45.0)
-        add_box(f"FAC_Dentil_{di}", (dx - 0.012, sb_y0 + 0.05, 3.00), (dx + 0.012, 0.05, 3.10), mats["oak_timber"], col_main)
-    for bi in range(5):
-        bx = 0.18 + bi * ((W - 0.36) / 4.0)
-        add_box(f"FAC_CorbelBeam_{bi}", (bx - 0.045, sb_y0 + 0.02, 2.94), (bx + 0.045, 0.12, 3.10), mats["honey_oak"], col_main)
+    for st_i in occ_storeys[1:]:
+        zb = st_i["elevation_mm"] / 1000.0
+        add_box(f"FAC_Spandrel_{st_i['id']}", (0.0, front_sb_m - 0.06, zb - 0.28), (W, front_sb_m + 0.24, zb + 0.12), mats["stucco_cream"], col_main)
 
-    # Bold Crisp 3D Extruded Letters from spec `signboard_text`
-    sign_txt = str(spec.get("signboard_text") or "").strip() or "BÁNH CUỐN CAO BẰNG"
-    bpy.ops.object.text_add(location=(W * 0.5, sb_y0 - 0.022, 3.59), rotation=(math.radians(90.0), 0.0, 0.0))
-    txt_obj = bpy.context.active_object
-    txt_obj.name = "SIGN_TEXT_3D"
-    txt_obj.data.body = sign_txt
-    txt_obj.data.align_x = "CENTER"
-    txt_obj.data.align_y = "CENTER"
-    txt_obj.data.size = 0.335
-    txt_obj.data.space_character = 1.03
-    txt_obj.data.extrude = 0.032
-    txt_obj.data.bevel_depth = 0.003
-    ttf_bold = "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"
-    if os.path.isfile(ttf_bold):
-        txt_obj.data.font = bpy.data.fonts.load(ttf_bold)
-    txt_obj.data.materials.append(mats["sign_white_3d"])
-    _link_col(txt_obj, col_main)
+    if roof_style == "asymmetric_parapet":
+        if crown_side == "right":
+            add_box("FAC_Crown_Asym", (W * 0.48, front_sb_m - 0.06, z_roof_m + 0.16), (W, front_sb_m + 0.28, z_top_max), mats["stucco_cream"], col_main)
+        else:
+            add_box("FAC_Crown_Asym", (0.0, front_sb_m - 0.06, z_roof_m + 0.16), (W * 0.52, front_sb_m + 0.28, z_top_max), mats["stucco_cream"], col_main)
+    elif roof_style == "flat_parapet":
+        add_box("FAC_Crown_Full", (0.0, front_sb_m - 0.06, z_roof_m + 0.12), (W, front_sb_m + 0.28, z_top_max), mats["stucco_cream"], col_main)
 
-    # Lush Sculpted Monstera Deliciosa Hedge on Planter Top
-    _add_monstera_hedge(W, mats, col_decor)
+    # Render every declarative `facade_elements` item from `spec`
+    for fe in spec.get("facade_elements") or []:
+        fkind = str(fe.get("kind") or "")
+        fx0, fy0, fz0 = [v / 1000.0 for v in fe["bbox_min_mm"]]
+        fx1, fy1, fz1 = [v / 1000.0 for v in fe["bbox_max_mm"]]
+        fid = fe["id"]
 
-    # 3c. Floor 2 Continuous Soft White Sheer Pleated Curtain + Right 6 Vertical Cream Louvers!
-    for ci in range(44):
-        cx_c = 0.44 + ci * (3.42 / 43.0)
-        cy_c = 0.25 + 0.025 * math.sin(ci * 1.4)
-        add_box(f"F2_SheerPleat_{ci}", (cx_c - 0.044, cy_c - 0.014, 4.35), (cx_c + 0.044, cy_c + 0.014, 6.88), mats["sheer_curtain"], col_decor)
-    for si in range(6):
-        sx_s = W - 0.96 + si * 0.105
-        add_box(f"F2_RightLouver_{si}", (sx_s - 0.016, 0.04, 4.35), (sx_s + 0.016, 0.12, 6.90), mats["plinth_white"], col_main)
+        if fkind in ("signage_planter", "signage_box"):
+            add_box(f"{fid}_Core", (fx0 + 0.04, fy0 + 0.025, fz0 + 0.04), (fx1 - 0.04, fy1, fz1 - 0.04), mats["dark_timber"], col_main)
+            in_x0, in_x1 = fx0 + 0.11, fx1 - 0.11
+            n_planks = max(12, int(round((in_x1 - in_x0) / 0.16)))
+            plank_pitch = (in_x1 - in_x0) / n_planks
+            for pi in range(n_planks):
+                pxa = in_x0 + pi * plank_pitch + 0.004
+                pxb = in_x0 + (pi + 1) * plank_pitch - 0.004
+                add_box(f"{fid}_Plank_{pi}", (pxa, fy0 + 0.012, fz0 + 0.08), (pxb, fy0 + 0.032, fz1 - 0.08), mats["honey_oak"], col_main)
+            add_box(f"{fid}_Top", (fx0, fy0 - 0.015, fz1 - 0.085), (fx1, fy1, fz1), mats["honey_oak"], col_main)
+            add_box(f"{fid}_Bot", (fx0, fy0 - 0.015, fz0), (fx1, fy1, fz0 + 0.085), mats["honey_oak"], col_main)
+            add_box(f"{fid}_L", (fx0, fy0 - 0.015, fz0), (fx0 + 0.11, fy1, fz1), mats["honey_oak"], col_main)
+            add_box(f"{fid}_R", (fx1 - 0.11, fy0 - 0.015, fz0), (fx1, fy1, fz1), mats["honey_oak"], col_main)
+            if fe.get("dentils", True):
+                n_den = max(16, int(round((fx1 - fx0) / 0.11)))
+                for di in range(n_den):
+                    dx = fx0 + 0.10 + di * ((fx1 - fx0 - 0.20) / max(1, n_den - 1))
+                    add_box(f"{fid}_Dentil_{di}", (dx - 0.012, fy0 + 0.05, fz0 - 0.10), (dx + 0.012, fy1, fz0), mats["oak_timber"], col_main)
+                for bi in range(5):
+                    bx = fx0 + 0.22 + bi * ((fx1 - fx0 - 0.44) / 4.0)
+                    add_box(f"{fid}_Corbel_{bi}", (bx - 0.045, fy0 + 0.02, fz0 - 0.16), (bx + 0.045, fy1 + 0.06, fz0), mats["honey_oak"], col_main)
+            sb_txt = str(fe.get("text") or spec.get("signboard_text") or "").strip()
+            if sb_txt:
+                bpy.ops.object.text_add(location=((fx0 + fx1) * 0.5, fy0 - 0.022, (fz0 + fz1) * 0.5 - 0.04), rotation=(math.radians(90.0), 0.0, 0.0))
+                txt_obj = bpy.context.active_object
+                txt_obj.name = f"{fid}_TEXT_3D"
+                txt_obj.data.body = sb_txt
+                txt_obj.data.align_x = "CENTER"
+                txt_obj.data.align_y = "CENTER"
+                txt_obj.data.size = min(0.35, max(0.18, (fx1 - fx0 - 0.55) / max(8.0, len(sb_txt) * 0.72)))
+                txt_obj.data.space_character = 1.03
+                txt_obj.data.extrude = 0.032
+                txt_obj.data.bevel_depth = 0.003
+                ttf_bold = "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"
+                if os.path.isfile(ttf_bold):
+                    txt_obj.data.font = bpy.data.fonts.load(ttf_bold)
+                txt_obj.data.materials.append(mats["sign_white_3d"])
+                _link_col(txt_obj, col_main)
+            if fe.get("has_planter", fkind == "signage_planter"):
+                _add_planter_hedge(fid, max(0.0, fx0), min(W, fx1), fy0, fz1, mats, col_decor)
 
-    # 3d. Grooved Warm Oak Ceiling Soffits & 8 Sculpted Woven Rattan Pendant Lamps (4 on F1 + 4 on F3)
-    for stag, sx0, sx1, sy0, sy1, sz in [
-        ("F1_Entry", 0.38, W - 0.38, -0.04, 1.50, 2.98),
-        ("F3_Loggia", 0.38, W - 0.38, 0.0, 1.55, 10.36),
-        ("F4_Terrace", 0.24, W * 0.49, 0.0, 2.75, 13.72),
-    ]:
-        n_sp = max(8, int((sx1 - sx0) / 0.16))
-        pw = (sx1 - sx0) / n_sp
-        for spi in range(n_sp):
-            add_box(f"SoffitPlank_{stag}_{spi}", (sx0 + spi * pw + 0.003, sy0, sz), (sx0 + (spi + 1) * pw - 0.003, sy1, sz + 0.05), mats["oak_timber"], col_main)
+        elif fkind == "planter_hedge":
+            add_box(f"{fid}_Box", (fx0, fy0, fz0), (fx1, fy1, fz1), mats["plinth_white"], col_main)
+            _add_planter_hedge(fid, fx0, fx1, fy0, fz1, mats, col_decor)
 
-    for floor_tag, z_ceil, y_lamp, p_energy in [("F1", 2.98, 0.28, 75.0), ("F3", 10.36, 0.56, 85.0)]:
-        for li in range(4):
-            lx = 0.88 + li * ((W - 1.76) / 3.0)
-            _add_rattan_pendant(f"{floor_tag}_{li}", lx, y_lamp, z_ceil, mats, col_main, cord_len=0.32, energy=p_energy)
+        elif fkind == "wood_soffit":
+            n_sp = max(8, int((fx1 - fx0) / 0.16))
+            pw = (fx1 - fx0) / n_sp
+            for spi in range(n_sp):
+                add_box(f"{fid}_Plank_{spi}", (fx0 + spi * pw + 0.003, fy0, fz0), (fx0 + (spi + 1) * pw - 0.003, fy1, fz1), mats["oak_timber"], col_main)
 
-    # 3e. Tempered Glass Balustrades on F3 (3 panels with 2 vertical silver divider strips) & F4 Left Terrace
-    add_box("RAIL_F3_Glass", (0.38, 0.03, 7.42), (W - 0.38, 0.048, 8.52), mats["balustrade_glass"], col_main)
-    add_box("RAIL_F3_Cap", (0.38, 0.022, 8.51), (W - 0.38, 0.056, 8.535), mats["stainless"], col_main)
-    for d_idx in (1, 2):
-        dx = 0.38 + (W - 0.76) * (d_idx / 3.0)
-        add_box(f"RAIL_F3_Div_{d_idx}", (dx - 0.015, 0.024, 7.42), (dx + 0.015, 0.054, 8.52), mats["stainless"], col_main)
+        elif fkind == "pergola":
+            add_box(f"{fid}_FrontBeam", (fx0, fy0, fz0), (fx1, fy0 + 0.10, fz1), mats["oak_timber"], col_main)
+            add_box(f"{fid}_SideBeam", (fx0, fy0, fz0), (fx0 + 0.10, fy1, fz1), mats["oak_timber"], col_main)
+            add_box(f"{fid}_MidBeam", (fx0, (fy0 + fy1) * 0.45, fz0 - 0.04), (fx1, (fy0 + fy1) * 0.45 + 0.09, fz1 - 0.04), mats["dark_timber"], col_main)
+            n_raf = max(10, int(fe.get("rafters") or round((fx1 - fx0) / 0.095)))
+            for ri in range(n_raf):
+                rx = fx0 + 0.10 + ri * ((fx1 - fx0 - 0.16) / max(1, n_raf - 1))
+                add_box(f"{fid}_Rafter_{ri}", (rx - 0.016, fy0 + 0.02, fz0 + 0.02), (rx + 0.016, fy1, fz1 - 0.01), mats["honey_oak"], col_main)
+            st_pg = storeys.get(fe.get("storey_id"))
+            if st_pg and (fx1 - fx0) >= 1.4:
+                z_ter = st_pg["elevation_mm"] / 1000.0 + 0.18
+                _add_terrace_tropical_palms(fx0 + 0.55, front_sb_m + 0.55, z_ter, mats, col_decor, f"{fid}_L")
+                _add_terrace_tropical_palms(fx1 - 0.45, front_sb_m + 0.60, z_ter, mats, col_decor, f"{fid}_R")
 
-    add_box("RAIL_F4_Glass", (0.24, 0.03, 10.84), (W * 0.49, 0.048, 11.96), mats["balustrade_glass"], col_main)
-    add_box("RAIL_F4_Cap", (0.24, 0.022, 11.95), (W * 0.49, 0.056, 11.975), mats["stainless"], col_main)
+        elif fkind == "louver_screen":
+            n_lv = max(6, int(fe.get("blades") or round((fx1 - fx0) / 0.125)))
+            for bi in range(n_lv):
+                bx = fx0 + 0.03 + bi * ((fx1 - fx0 - 0.06) / max(1, n_lv - 1))
+                add_box(f"{fid}_Blade_{bi}", (bx - 0.022, fy0, fz0), (bx + 0.022, fy1, fz1), mats["honey_oak"], col_main)
 
-    # 3f. Floor 4 Left Projecting Timber Pergola (26 fine closely-spaced rafters!) & Lush Terrace Palms
-    pg_x0, pg_x1 = 0.04, W * 0.49
-    add_box("PERGOLA_FrontBeam", (pg_x0, -0.42, 14.22), (pg_x1, -0.32, 14.38), mats["oak_timber"], col_main)
-    add_box("PERGOLA_LeftBeam", (pg_x0, -0.42, 14.20), (pg_x0 + 0.10, 2.20, 14.38), mats["oak_timber"], col_main)
-    add_box("PERGOLA_MidBeam", (pg_x0, 0.55, 14.16), (pg_x1, 0.64, 14.28), mats["dark_timber"], col_main)
-    n_rafters = 26
-    for ri in range(n_rafters):
-        rx = pg_x0 + 0.12 + ri * ((pg_x1 - pg_x0 - 0.18) / (n_rafters - 1))
-        add_box(f"PERGOLA_Rafter_{ri}", (rx - 0.016, -0.40, 14.24), (rx + 0.016, 2.15, 14.37), mats["honey_oak"], col_main)
+        elif fkind == "pitched_roof":
+            _add_pitched_roof(fid, fx0, fy0, fx1, fy1, fz0, fz1, mats["roof_tile"], col_main)
 
-    _add_terrace_tropical_palms(0.62, 0.55, 10.90, mats, col_decor, "Left")
-    _add_terrace_tropical_palms(2.05, 0.60, 10.90, mats, col_decor, "Right")
+        elif fkind == "skylight":
+            add_box(fid, (fx0, fy0, fz0), (fx1, fy1, fz1), mats["clear_glass"], col_main)
 
-    # 3g. Floor 4 Right Vertical Timber Louver Screen (19 crisp closely-spaced honey-oak slats + recessed glass!)
-    lv_x0, lv_x1 = W * 0.49 + 0.04, W - 0.38
-    add_box("F4_Right_RecessedGlass", (lv_x0, 0.38, 10.84), (lv_x1, 0.42, 13.85), mats["dark_window_glass"], col_main)
-    n_louvers = 19
-    for bi in range(n_louvers):
-        bx = lv_x0 + 0.03 + bi * ((lv_x1 - lv_x0 - 0.06) / (n_louvers - 1))
-        add_box(f"F4_LouverBlade_{bi}", (bx - 0.022, 0.02, 10.84), (bx + 0.022, 0.16, 14.28), mats["honey_oak"], col_main)
+    # Render every declarative `railings` item from `spec`
+    for rl in spec.get("railings") or []:
+        st_r = storeys.get(rl["storey_id"])
+        if not st_r:
+            continue
+        rx0 = min(rl["start_mm"][0], rl["end_mm"][0]) / 1000.0
+        rx1 = max(rl["start_mm"][0], rl["end_mm"][0]) / 1000.0
+        ry = rl["start_mm"][1] / 1000.0
+        rz0 = st_r["elevation_mm"] / 1000.0 + 0.10
+        rh = rl.get("height_mm", 1100) / 1000.0
+        rstyle = str(rl.get("style") or "tempered_glass")
+        if rstyle == "iron_baluster":
+            add_box(f"{rl['id']}_Top", (rx0, ry - 0.025, rz0 + rh - 0.045), (rx1, ry + 0.025, rz0 + rh), mats["alu_charcoal"], col_main)
+            add_box(f"{rl['id']}_Bot", (rx0, ry - 0.02, rz0), (rx1, ry + 0.02, rz0 + 0.035), mats["alu_charcoal"], col_main)
+            n_bars = max(8, int(round((rx1 - rx0) / 0.12)))
+            for bi in range(n_bars):
+                bx = rx0 + 0.04 + bi * ((rx1 - rx0 - 0.08) / max(1, n_bars - 1))
+                add_box(f"{rl['id']}_Bar_{bi}", (bx - 0.008, ry - 0.008, rz0 + 0.035), (bx + 0.008, ry + 0.008, rz0 + rh - 0.045), mats["alu_charcoal"], col_main)
+        elif rstyle == "solid_parapet":
+            add_box(f"{rl['id']}_Wall", (rx0, ry - 0.08, rz0), (rx1, ry + 0.08, rz0 + rh), mats["stucco_cream"], col_main)
+        else:
+            add_box(f"{rl['id']}_Glass", (rx0, ry - 0.009, rz0), (rx1, ry + 0.009, rz0 + rh), mats["balustrade_glass"], col_main)
+            add_box(f"{rl['id']}_Cap", (rx0, ry - 0.018, rz0 + rh - 0.015), (rx1, ry + 0.018, rz0 + rh + 0.015), mats["stainless"], col_main)
+            n_div = max(1, int(round((rx1 - rx0) / 1.45)) - 1)
+            for di in range(1, n_div + 1):
+                dx = rx0 + (rx1 - rx0) * (di / (n_div + 1))
+                add_box(f"{rl['id']}_Div_{di}", (dx - 0.014, ry - 0.015, rz0), (dx + 0.014, ry + 0.015, rz0 + rh), mats["stainless"], col_main)
 
-    # 4. Upscale Traditional-Modern Restaurant Interior Staging (Visible right through the F1 4-panel glass!)
-    # 4a. Low indoor timber planter divider with bright green ferns behind F1 front tables (matching photo!)
-    for px_box in (1.55, 3.45):
-        add_box(f"F1_IndoorPlanter_{px_box}", (px_box - 0.62, 1.58, 0.12), (px_box + 0.62, 1.82, 0.78), mats["oak_timber"], col_decor)
-        for fi in range(7):
-            fx_l = px_box - 0.48 + fi * 0.16
-            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.14, location=(fx_l, 1.70, 0.88))
-            plf = bpy.context.active_object
-            bpy.ops.object.shade_smooth()
-            plf.scale = (0.95, 0.85, 0.65)
-            plf.data.materials.append(mats["foliage_bright" if fi % 2 == 0 else "foliage_mid"])
-            _link_col(plf, col_decor)
-
-    # 4b. Front & Mid Restaurant Dining Tables + Cane-Back Chairs (matching exact foreground row in photo!)
-    for idx_tb, (tx, ty) in enumerate([(1.52, 1.05), (3.48, 1.05), (1.52, 2.75), (3.48, 2.75), (1.52, 4.45), (3.48, 4.45)]):
-        _add_dining_set_4pax(f"F1_RestTable_{idx_tb}", tx, ty, 0.0, mats, col_decor)
-
-    # 4c. Deeper Interior Hanging Rattan Lamps + Glowing Artisanal Heritage Shelving Backdrop (creates warm depth bokeh!)
-    for dy_lamp in (3.35, 5.35):
-        for dx_lamp in (1.45, 3.55):
-            _add_rattan_pendant(f"F1_Inner_{dy_lamp}_{dx_lamp}", dx_lamp, dy_lamp, 3.65, mats, col_decor, cord_len=0.75, energy=55.0)
-
-    # Back dining hall heritage display wall & welcoming counter at y = 6.55m (visible straight through F1 glass!)
-    add_box("F1_HeritageBackdrop", (0.85, 6.48, 0.0), (4.15, 6.72, 3.45), mats["dark_timber"], col_decor)
-    for sh_z in (1.15, 1.75, 2.35):
-        add_box(f"F1_Shelf_{sh_z}", (1.05, 6.22, sh_z), (3.95, 6.50, sh_z + 0.04), mats["honey_oak"], col_decor)
-        add_box(f"F1_CoveLED_{sh_z}", (1.10, 6.42, sh_z + 0.46), (3.90, 6.47, sh_z + 0.49), mats["cove_led"], col_decor)
-        for vi in range(6):
-            vx = 1.30 + vi * 0.48
-            add_cyl(f"F1_CeramicVessel_{sh_z}_{vi}", 0.07, 0.22, (vx, 6.34, sh_z + 0.15), mats["ceramic_white" if vi % 2 == 0 else "cane_natural"], col_decor, vertices=16)
-    add_box("F1_ReceptionBar", (1.35, 5.55, 0.0), (3.65, 6.05, 1.02), mats["honey_oak"], col_decor)
-    add_box("F1_ReceptionStoneTop", (1.32, 5.52, 1.02), (3.68, 6.08, 1.07), mats["plinth_white"], col_decor)
-
-    # 5. Stepped Stairs & Spec Fixtures across F2, F3, F4 (VIP Round Tables, Tea Bars, Steamer Kitchen)
+    # 4. Stairs & Spec-Driven Interior Furniture / Lighting (`spec["fixtures"]`)
     for st_it in spec.get("stairs") or []:
         st = storeys[st_it["storey_id"]]
         sx0, sy0, sw, sd = [v / 1000.0 for v in st_it["rect_mm"]]
@@ -635,13 +674,47 @@ def build_scene_from_spec(spec: dict):
             z_step = z_base + (half + si) * hr
             add_box(f"{st_it['id']}_f2_{si}", (sx0 + sw * 0.54, t0, z_step), (sx0 + sw, t1, z_step + hr), mats["honey_oak"], col_main)
 
+    f1_tables = [fx for fx in (spec.get("fixtures") or []) if fx["storey_id"] == "F1" and "DINING-TABLE" in fx["sku"]]
+    if len(f1_tables) >= 4:
+        for px_box in (W * 0.31, W * 0.69):
+            add_box(f"F1_IndoorPlanter_{px_box:.2f}", (px_box - 0.58, front_sb_m + 1.58, 0.12), (px_box + 0.58, front_sb_m + 1.82, 0.78), mats["oak_timber"], col_decor)
+            for fi in range(6):
+                fx_l = px_box - 0.42 + fi * 0.17
+                bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.13, location=(fx_l, front_sb_m + 1.70, 0.88))
+                plf = bpy.context.active_object
+                bpy.ops.object.shade_smooth()
+                plf.scale = (0.95, 0.85, 0.65)
+                plf.data.materials.append(mats["foliage_bright" if fi % 2 == 0 else "foliage_mid"])
+                _link_col(plf, col_decor)
+
     for fx in spec.get("fixtures") or []:
-        if fx["storey_id"] == "F1" and "DINING-TABLE" in fx["sku"]:
-            continue  # F1 front dining tables already sculpted in high detail above
         px, py, pz = [v / 1000.0 for v in fx["pos_mm"]]
-        sku = fx["sku"]
-        if "LIGHT-RATTAN" in sku:
-            continue
+        sku = str(fx.get("sku") or "")
+        if "PENDANT" in sku:
+            n_l = max(1, int(fx.get("qty") or 1))
+            if n_l >= 4 and fx["storey_id"] == "F1":
+                n_front = min(4, n_l)
+                for li in range(n_front):
+                    lx = 0.88 + li * ((W - 1.76) / max(1, n_front - 1))
+                    _add_rattan_pendant(f"{fx['id']}_F_{li}", lx, py, pz, mats, col_main, cord_len=0.32, energy=75.0)
+                if n_l > 4:
+                    for dy_l in (py + 2.8, py + 4.8):
+                        for dx_l in (W * 0.30, W * 0.70):
+                            _add_rattan_pendant(f"{fx['id']}_In_{dy_l:.1f}_{dx_l:.1f}", dx_l, dy_l, pz + 0.65, mats, col_decor, cord_len=0.72, energy=55.0)
+            else:
+                for li in range(n_l):
+                    lx = (0.88 + li * ((W - 1.76) / max(1, n_l - 1))) if n_l > 1 else px
+                    _add_rattan_pendant(f"{fx['id']}_{li}", lx, py, pz, mats, col_main, cord_len=0.32, energy=80.0)
+        elif "DISPLAY-HERITAGE" in sku:
+            add_box(f"{fx['id']}_Backdrop", (px - 1.55, py - 0.12, pz), (px + 1.55, py + 0.14, pz + 3.25), mats["dark_timber"], col_decor)
+            for sh_z in (1.15, 1.75, 2.35):
+                add_box(f"{fx['id']}_Shelf_{sh_z}", (px - 1.40, py - 0.34, pz + sh_z), (px + 1.40, py - 0.08, pz + sh_z + 0.04), mats["honey_oak"], col_decor)
+                add_box(f"{fx['id']}_LED_{sh_z}", (px - 1.35, py - 0.15, pz + sh_z + 0.45), (px + 1.35, py - 0.10, pz + sh_z + 0.48), mats["cove_led"], col_decor)
+                for vi in range(5):
+                    vx = px - 1.05 + vi * 0.52
+                    add_cyl(f"{fx['id']}_Vessel_{sh_z}_{vi}", 0.07, 0.22, (vx, py - 0.22, pz + sh_z + 0.15), mats["ceramic_white" if vi % 2 == 0 else "cane_natural"], col_decor, vertices=16)
+            add_box(f"{fx['id']}_Counter", (px - 1.10, py - 0.95, pz), (px + 1.10, py - 0.45, pz + 1.02), mats["honey_oak"], col_decor)
+            add_box(f"{fx['id']}_CounterTop", (px - 1.13, py - 0.98, pz + 1.02), (px + 1.13, py - 0.42, pz + 1.07), mats["plinth_white"], col_decor)
         elif "VIP-ROUND" in sku:
             add_cyl(f"{fx['id']}_Top", 0.90, 0.05, (px, py, pz + 0.74), mats["dark_timber"], col_main, vertices=32)
             add_cyl(f"{fx['id']}_LazySusan", 0.48, 0.025, (px, py, pz + 0.775), mats["plinth_white"], col_main, vertices=28)
@@ -650,7 +723,20 @@ def build_scene_from_spec(spec: dict):
                 ang = 2.0 * math.pi * ci / 8.0
                 add_cyl(f"{fx['id']}_VipCh_{ci}", 0.21, 0.45, (px + 1.12 * math.cos(ang), py + 1.12 * math.sin(ang), pz + 0.225), mats["cane_natural"], col_main, vertices=16)
         elif "DINING-TABLE" in sku:
-            _add_dining_set_4pax(fx["id"], px, py, pz, mats, col_main)
+            _add_dining_set_4pax(fx["id"], px, py, pz, mats, col_decor if fx["storey_id"] == "F1" else col_main)
+        elif "SOFA-LIVING" in sku:
+            add_box(f"{fx['id']}_SofaMain", (px - 1.25, py - 0.42, pz + 0.05), (px + 1.25, py + 0.45, pz + 0.44), mats["fabric_sofa"], col_main)
+            add_box(f"{fx['id']}_SofaBack", (px - 1.25, py + 0.25, pz + 0.44), (px + 1.25, py + 0.45, pz + 0.82), mats["fabric_sofa"], col_main)
+            add_box(f"{fx['id']}_Chaise", (px - 1.25, py - 1.15, pz + 0.05), (px - 0.45, py - 0.42, pz + 0.44), mats["fabric_sofa"], col_main)
+            add_box(f"{fx['id']}_CoffeeTbl", (px - 0.15, py - 1.05, pz + 0.04), (px + 0.95, py - 0.50, pz + 0.38), mats["honey_oak"], col_main)
+        elif "BED-DOUBLE" in sku:
+            add_box(f"{fx['id']}_Frame", (px - 0.95, py - 1.02, pz), (px + 0.95, py + 1.02, pz + 0.32), mats["honey_oak"], col_main)
+            add_box(f"{fx['id']}_Mattress", (px - 0.88, py - 0.95, pz + 0.32), (px + 0.88, py + 0.92, pz + 0.56), mats["plinth_white"], col_main)
+            add_box(f"{fx['id']}_Headboard", (px - 0.98, py + 0.92, pz), (px + 0.98, py + 1.04, pz + 1.05), mats["dark_timber"], col_main)
+        elif "OFFICE-DESK" in sku:
+            add_box(f"{fx['id']}_Top", (px - 1.15, py - 0.58, pz + 0.71), (px + 1.15, py + 0.58, pz + 0.75), mats["honey_oak"], col_main)
+            add_box(f"{fx['id']}_LegL", (px - 1.12, py - 0.54, pz), (px - 1.04, py + 0.54, pz + 0.71), mats["alu_charcoal"], col_main)
+            add_box(f"{fx['id']}_LegR", (px + 1.04, py - 0.54, pz), (px + 1.12, py + 0.54, pz + 0.71), mats["alu_charcoal"], col_main)
         elif "TOILET" in sku or "BASIN" in sku:
             add_box(fx["id"], (px - 0.22, py - 0.28, pz), (px + 0.22, py + 0.28, pz + 0.72), mats["ceramic_white"], col_main)
         elif "STEAMER" in sku or "PANTRY" in sku or "CABINET" in sku:
@@ -660,18 +746,17 @@ def build_scene_from_spec(spec: dict):
         else:
             add_box(fx["id"], (px - 0.65, py - 0.42, pz), (px + 0.65, py + 0.42, pz + 0.68), mats["honey_oak"], col_main)
 
-    # Warm golden restaurant ambient lighting across all 4 storeys
-    for sid, z_fl, e_val in [("F1", 2.75, 190.0), ("F2", 6.25, 110.0), ("F3", 9.65, 115.0), ("F4", 13.05, 95.0)]:
-        for ly in (2.6, 5.2, 12.8):
-            bpy.ops.object.light_add(type="POINT", location=(W * 0.5, ly, z_fl))
+    # Dynamic warm interior lighting across all occupied storeys
+    for idx_st, st_o in enumerate(occ_storeys):
+        z_fl_l = (st_o["elevation_mm"] + st_o["height_mm"] * 0.72) / 1000.0
+        e_val = 185.0 if idx_st == 0 else 105.0
+        for ly in (front_sb_m + 2.5, D * 0.35, D * 0.72):
+            bpy.ops.object.light_add(type="POINT", location=(W * 0.5, min(D - 1.5, ly), z_fl_l))
             pl = bpy.context.active_object
-            pl.data.energy = e_val if ly < 6.0 else 75.0
+            pl.data.energy = e_val if ly < D * 0.45 else 75.0
             pl.data.shadow_soft_size = 0.45
             pl.data.color = (1.0, 0.76, 0.44)
             _link_col(pl, col_main)
-
-    # Roof skylight glass cap
-    add_box("ROOF_SkylightGlass", (1.2, 7.1, 14.12), (3.8, 9.5, 14.24), mats["clear_glass"], col_main)
 
     # 6. Full 3D Engineering M&E Systems (`MEP_3D_Systems` — Water Supply, Sanitary 2% Drain, Lighting & Power Conduits, MSB/DB Panels)
     import bmesh
@@ -763,61 +848,68 @@ def render_all_views(spec: dict, renders_dir: str, blend_out: str, samples: int 
     sc.camera = cam
     out_files = []
 
+    total_h_m = max(
+        [s["elevation_mm"] + s["height_mm"] for s in (spec.get("storeys") or [])]
+        + [fe["bbox_max_mm"][2] for fe in (spec.get("facade_elements") or [])]
+    ) / 1000.0
+    front_sb_cam = spec["site"].get("front_setback_mm", 0) / 1000.0
+    elev_dist = max(18.0, total_h_m * 1.76, W * 2.55)
+
     if samples > 0:
-        # ---- View 1: 1:1 Reference Front Elevation (2-Point Shift-Lens matching street photography!) ----
+        # ---- View 1: 2-Point Shift-Lens Front Elevation dynamically framed to `(W, total_h_m)` ----
         sc.render.resolution_x = 1200
         sc.render.resolution_y = 1720
-        cam.location = Vector((W * 0.5, -26.5, 1.85))
+        cam.location = Vector((W * 0.5, front_sb_cam - elev_dist, 1.85))
         cam.rotation_euler = Euler((math.radians(90.0), 0.0, 0.0), "XYZ")
         cam.data.lens = 46.0
-        cam.data.shift_y = 0.178
+        cam.data.shift_y = max(0.08, min(0.24, (total_h_m * 0.5 - 1.85) / (elev_dist * 0.78)))
         p1 = os.path.join(renders_dir, "01_facade_shift_lens.png")
         sc.render.filepath = p1
         bpy.ops.render.render(write_still=True)
         out_files.append(p1)
 
-        # ---- View 2: 3/4 Exterior Aerial Perspective showing full 18m 3D Restaurant BIM Mass & Skylight ----
+        # ---- View 2: 3/4 Exterior Aerial Perspective ----
         sc.render.resolution_x = 1600
         sc.render.resolution_y = 1200
         cam.data.shift_y = 0.0
         cam.data.lens = 36.0
-        cam.location = Vector((W + 17.5, -16.5, 15.8))
-        point_at(cam, (W * 0.45, D * 0.40, 6.8))
+        cam.location = Vector((W + max(14.0, total_h_m * 1.15), front_sb_cam - max(13.0, D * 0.92), total_h_m * 1.05))
+        point_at(cam, (W * 0.45, D * 0.40, total_h_m * 0.45))
         p2 = os.path.join(renders_dir, "02_axonometric_3d.png")
         sc.render.filepath = p2
         bpy.ops.render.render(write_still=True)
         out_files.append(p2)
 
-        # ---- View 3: 3D Longitudinal Restaurant Section Cutaway (Dollhouse — All 4 Dining & VIP Storeys!) ----
+        # ---- View 3: 3D Longitudinal Section Cutaway (Dollhouse across all storeys) ----
         col_east_wall.hide_render = True
         cam.data.lens = 34.0
-        cam.location = Vector((W + 21.0, D * 0.44, 8.6))
-        point_at(cam, (W * 0.35, D * 0.44, 6.9))
+        cam.location = Vector((W + max(16.0, D * 1.15), D * 0.44, total_h_m * 0.57))
+        point_at(cam, (W * 0.35, D * 0.44, total_h_m * 0.46))
         p3 = os.path.join(renders_dir, "03_section_dollhouse_3d.png")
         sc.render.filepath = p3
         bpy.ops.render.render(write_still=True)
         out_files.append(p3)
         col_east_wall.hide_render = False
 
-        # ---- View 4: Pedestrian Eye-Level Restaurant Shopfront ("BÁNH CUỐN CAO BẰNG") ----
+        # ---- View 4: Pedestrian Eye-Level Approach ----
         sc.render.resolution_x = 1500
         sc.render.resolution_y = 1120
         cam.data.lens = 34.0
         cam.data.shift_y = 0.09
-        cam.location = Vector((W * 0.5 - 1.15, -7.4, 1.65))
+        cam.location = Vector((W * 0.5 - W * 0.22, front_sb_cam - max(7.2, W * 1.48), 1.65))
         cam.rotation_euler = Euler((math.radians(90.0), 0.0, math.radians(-8.2)), "XYZ")
         p4 = os.path.join(renders_dir, "04_shopfront_eyelevel.png")
         sc.render.filepath = p4
         bpy.ops.render.render(write_still=True)
         out_files.append(p4)
 
-        # ---- View 5: Interior Ground-Floor Traditional-Modern Luxury Dining Hall ----
+        # ---- View 5: Ground-Floor Interior Hall Perspective ----
         sc.render.resolution_x = 1500
         sc.render.resolution_y = 1050
         cam.data.lens = 24.0
         cam.data.shift_y = 0.0
-        cam.location = Vector((W * 0.5, 0.55, 1.52))
-        point_at(cam, (W * 0.5, 6.2, 1.55))
+        cam.location = Vector((W * 0.5, front_sb_cam + 0.55, 1.52))
+        point_at(cam, (W * 0.5, front_sb_cam + min(6.2, D * 0.36), 1.55))
         p5 = os.path.join(renders_dir, "05_interior_restaurant_hall.png")
         sc.render.filepath = p5
         bpy.ops.render.render(write_still=True)

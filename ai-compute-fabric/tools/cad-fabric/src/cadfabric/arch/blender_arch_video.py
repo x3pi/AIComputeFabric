@@ -2,7 +2,7 @@
 
 Renders 4 continuous cosine-eased 24fps camera acts from `<project>/revisions/<rev>/build/architecture_studio.blend`
 (or builds the scene directly from `design_spec.json` if `.blend` is not yet built):
-  - Act 1: Sunlit Front Facade Crane-Down & Push-In (`+15.0m` Pergola/Louvers -> `"BÁNH CUỐN CAO BẰNG"` Shopfront)
+  - Act 1: Sunlit Front Facade Crane-Down & Push-In (Rooftop Canopy/Louvers -> Ground-Floor Shopfront)
   - Act 2: Ground-Floor Luxury Restaurant Interior Dolly Walkthrough (Oak tables, cane chairs, rattan lamps, heritage wall)
   - Act 3: 3D Longitudinal Section Dollhouse Sweep across all 4 Storeys (East boundary wall cutaway)
   - Act 4: Aerial 3/4 Orbit Reveal of the full 3D OpenBIM Building, Skylight & Courtyard
