@@ -469,49 +469,70 @@ def build_architectural_stair_3d(bpy, spec: dict, st_it: dict, z_base_mm: float,
         0.0, imats["wood_pri"], col_main, bevel_m=0.012,
     )
 
-    # 2. Monolithic Sloped Structural Waist Slabs (`Waist_1` & `Waist_2`, 165mm vertical soffit thickness)
+    # 2. Monolithic Sloped Structural Waist Slabs (`Waist_1` & `Waist_2`, top plane sits flush at step inner corners `z - hr_m` so zero step corners ever poke through the smooth soffit!)
     waist_drop = 0.165
     for wi, (p_a, p_b, fw_m) in enumerate((dec["waist1"], dec["waist2"]), start=1):
         ax, ay, az = p_a
         bx, by, bz = p_b
+        az_top = max(z_base_mm / 1000.0 + 0.01, az - hr_m * 0.85)
+        bz_top = bz - hr_m * 0.55
         if dec["layout"] == "u_turn_x":
             hw = fw_m * 0.5
             pts = [
-                (ax, ay - hw, max(z_base_mm / 1000.0, az - waist_drop)),
-                (bx, by - hw, bz - waist_drop),
-                (bx, by + hw, bz - waist_drop),
-                (ax, ay + hw, max(z_base_mm / 1000.0, az - waist_drop)),
-                (ax, ay - hw, az),
-                (bx, by - hw, bz),
-                (bx, by + hw, bz),
-                (ax, ay + hw, az),
+                (ax, ay - hw, max(z_base_mm / 1000.0, az_top - waist_drop)),
+                (bx, by - hw, bz_top - waist_drop),
+                (bx, by + hw, bz_top - waist_drop),
+                (ax, ay + hw, max(z_base_mm / 1000.0, az_top - waist_drop)),
+                (ax, ay - hw, az_top),
+                (bx, by - hw, bz_top),
+                (bx, by + hw, bz_top),
+                (ax, ay + hw, az_top),
             ]
         else:
             hw = fw_m * 0.5
             pts = [
-                (ax - hw, ay, max(z_base_mm / 1000.0, az - waist_drop)),
-                (bx - hw, by, bz - waist_drop),
-                (bx + hw, by, bz - waist_drop),
-                (ax + hw, ay, max(z_base_mm / 1000.0, az - waist_drop)),
-                (ax - hw, ay, az),
-                (bx - hw, by, bz),
-                (bx + hw, by, bz),
-                (ax + hw, ay, az),
+                (ax - hw, ay, max(z_base_mm / 1000.0, az_top - waist_drop)),
+                (bx - hw, by, bz_top - waist_drop),
+                (bx + hw, by, bz_top - waist_drop),
+                (ax + hw, ay, max(z_base_mm / 1000.0, az_top - waist_drop)),
+                (ax - hw, ay, az_top),
+                (bx - hw, by, bz_top),
+                (bx + hw, by, bz_top),
+                (ax + hw, ay, az_top),
             ]
         _add_quad_prism(f"{sid_id}_WaistSlab_{wi}", pts, base_mats["stucco_cream"])
 
-    # 3. Solid Beveled Honey-Oak Treads, Cream Risers & Under-Nosing 2700K Recessed LED Safety Strips
+    # 3. Solid Beveled Honey-Oak Treads, Smooth Wedge Risers (strictly above `zt - hr_m`!) & Under-Nosing 2700K LED Strips
+    riser_h = max(0.04, hr_m - tread_th)
     for fl_idx, steps in ((1, dec["f1_steps"]), (2, dec["f2_steps"])):
         for si, (x0, y0, x1, y1, zt) in enumerate(steps):
             cx_s, cy_s = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
             sx_s, sy_s = abs(x1 - x0), abs(y1 - y0)
-            # Riser wedge block connecting step to sloped waist slab
-            _add_beveled_box(
-                bpy, link_col, f"{sid_id}_F{fl_idx}_Riser_{si}",
-                cx_s, cy_s, zt - tread_th - hr_m * 0.52,
-                sx_s, sy_s, hr_m * 1.04,
-                0.0, base_mats["stucco_cream"], col_main, bevel_m=0.004,
-            )
+            # True triangular/trapezoidal step wedge sitting atop the sloped waist slab (zero bottom protrusion!)
+            z_bot_step = zt - hr_m
+            z_top_riser = zt - tread_th
+            if dec["layout"] == "u_turn_x":
+                asc_pos_x = (fl_idx == 1 and dec["east_anchored"]) or (fl_idx == 2 and not dec["east_anchored"])
+                # Front riser face is vertical; rear bottom bevels up along the waist slope by `hr_m * 0.85`!
+                z_back = min(z_top_riser - 0.01, z_bot_step + hr_m * 0.82)
+                z_front = z_bot_step
+                za_x0 = z_front if asc_pos_x else z_back
+                za_x1 = z_back if asc_pos_x else z_front
+                pts_r = [
+                    (x0, y0, za_x0), (x1, y0, za_x1), (x1, y1, za_x1), (x0, y1, za_x0),
+                    (x0, y0, z_top_riser), (x1, y0, z_top_riser), (x1, y1, z_top_riser), (x0, y1, z_top_riser),
+                ]
+                _add_quad_prism(f"{sid_id}_F{fl_idx}_Riser_{si}", pts_r, base_mats["stucco_cream"])
+            else:
+                asc_pos_y = (fl_idx == 1)
+                z_back = min(z_top_riser - 0.01, z_bot_step + hr_m * 0.82)
+                za_y0 = z_bot_step if asc_pos_y else z_back
+                za_y1 = z_back if asc_pos_y else z_bot_step
+                pts_r = [
+                    (x0, y0, za_y0), (x1, y0, za_y0), (x1, y1, za_y1), (x0, y1, za_y1),
+                    (x0, y0, z_top_riser), (x1, y0, z_top_riser), (x1, y1, z_top_riser), (x0, y1, z_top_riser),
+                ]
+                _add_quad_prism(f"{sid_id}_F{fl_idx}_Riser_{si}", pts_r, base_mats["stucco_cream"])
             # Beveled solid oak tread with 22mm overhanging nosing
             _add_beveled_box(
                 bpy, link_col, f"{sid_id}_F{fl_idx}_Tread_{si}",

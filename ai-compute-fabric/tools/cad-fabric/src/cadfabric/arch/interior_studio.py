@@ -223,11 +223,11 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
         if sp_id not in replaced_space_ids:
             # Add recessed ceiling cove to F&B dining halls AND Stair/Lift Galleries (`stair_hall`) when Interior Studio is active!
             if kind in ("dining_shop", "stair_hall") and rw >= 2200 and rd >= 2400:
-                cove_m2 = round(((rw - 360) * (rd - 360)) / 1e6, 2)
-                # For upper stair halls (`F2+`), trim cove bbox away from the open stairwell void!
+                # For stair halls (`F1` & `F2+`), trim F1 ceiling cove away from the open double-height stairwell & home-lift shaft!
                 st_f1 = next((s_it for s_it in (spec.get("stairs") or []) if s_it.get("layout") == "u_turn_x"), None)
-                c_x1 = (float(st_f1["rect_mm"][0]) - 150.0) if (kind == "stair_hall" and sid != "F1" and st_f1 and float(st_f1["rect_mm"][0]) > rx + 2200.0) else (rx + rw - 150.0)
+                c_x1 = (float(st_f1["rect_mm"][0]) - 220.0) if (kind == "stair_hall" and sid == "F1" and st_f1 and float(st_f1["rect_mm"][0]) > rx + 2200.0) else (rx + rw - 150.0)
                 if c_x1 - (rx + 150.0) >= 1600.0:
+                    cove_m2 = round(((c_x1 - (rx + 150.0)) * (rd - 300.0)) / 1e6, 2)
                     _add_ie(
                         f"INT-{sp_id}-COVE", sid, sp_id, "ceiling_cove", "IfcCovering",
                         f"Trần thạch cao giật cấp hắt khe LED {style['palette'].get('cove_kelvin', 2700)}K ({sp_name})",
@@ -560,17 +560,19 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
         hall0 = next((sp for sp in (spec.get("spaces") or []) if sp.get("storey_id") == st_sid and (sp.get("kind") == "stair_hall" or "HALL" in str(sp.get("id", "")))), None)
         if st0.get("layout") == "u_turn_x" and hall0 is not None:
             hx0, hy0, hw0, hd0 = [float(v) for v in hall0["rect_mm"]]
-            # Stand in the North-West gallery corridor so BOTH the 360° Glass Home Lift (foreground left/right) and the
-            # sunlit Oak & Tempered-Glass U-Staircase + F2 Glass Atrium Gallery + Chandelier (center-right) are framed!
-            cam_x = max(hx0 + 950.0, sx0 - 3600.0)
-            cam_y = hy0 + hd0 - 480.0
+            lift_fx = next((f for f in new_fixtures if "HOMELIFT" in str(f.get("id", "")) and f.get("storey_id") == st_sid), None)
+            # Stand in the North-West gallery corridor so BOTH the 360° Glass Home Lift (left-center) and the
+            # sunlit Oak & Tempered-Glass U-Staircase + F2 Glass Atrium Gallery + Chandelier (right-center) are framed together!
+            cam_x = max(hx0 + 650.0, (float(lift_fx["pos_mm"][0]) - 2650.0) if lift_fx else (sx0 - 3400.0))
+            cam_y = hy0 + hd0 - 420.0
+            tgt_x = ((float(lift_fx["pos_mm"][0]) * 0.25 + (sx0 + sw0 * 0.55) * 0.75) if lift_fx else (sx0 + sw0 * 0.58))
             cameras.append({
                 "id": "09_interior_staircase_atrium.png",
                 "room_name": f"Sảnh Cầu Thang Chữ U & Thang Máy Kính ({hall0.get('name', 'Sảnh thang')})",
                 "storey_id": st_sid,
-                "location_mm": [cam_x, cam_y, z_s0 + 1520.0],
-                "target_mm": [sx0 + sw0 * 0.58, sy0 + sd0 * 0.44, z_s0 + h_s0 * 0.54],
-                "lens_mm": 21.0,
+                "location_mm": [cam_x, cam_y, z_s0 + 1500.0],
+                "target_mm": [tgt_x, sy0 + sd0 * 0.36, z_s0 + h_s0 * 0.56],
+                "lens_mm": 19.5,
             })
         elif hall0 is not None:
             hx0, hy0, hw0, hd0 = [float(v) for v in hall0["rect_mm"]]
