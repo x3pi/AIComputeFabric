@@ -221,9 +221,8 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
             continue
 
         if sp_id not in replaced_space_ids:
-            # Add recessed ceiling cove to F&B dining halls AND Stair/Lift Galleries (`stair_hall`) when Interior Studio is active!
+            # Add recessed ceiling cove, heritage fluted wood wall panels, potted tropical botanicals & multi-floor F&B cameras!
             if kind in ("dining_shop", "stair_hall") and rw >= 2200 and rd >= 2400:
-                # For stair halls (`F1` & `F2+`), trim F1 ceiling cove away from the open double-height stairwell & home-lift shaft!
                 st_f1 = next((s_it for s_it in (spec.get("stairs") or []) if s_it.get("layout") == "u_turn_x"), None)
                 c_x1 = (float(st_f1["rect_mm"][0]) - 220.0) if (kind == "stair_hall" and sid == "F1" and st_f1 and float(st_f1["rect_mm"][0]) > rx + 2200.0) else (rx + rw - 150.0)
                 if c_x1 - (rx + 150.0) >= 1600.0:
@@ -233,8 +232,78 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
                         f"Trần thạch cao giật cấp hắt khe LED {style['palette'].get('cove_kelvin', 2700)}K ({sp_name})",
                         "INT_CEILING_COVE_LED_M2", cove_m2, "m2",
                         [rx + 150, ry + 150, z_ceil - cove_drop], [c_x1, ry + rd - 150, z_ceil],
-                        [f"Phong cách: {style['name_vi']} · Hạ cốt trần giật cấp {cove_drop}mm, LED COB CRI≥92 hắt gián tiếp chống chói"],
+                        [f"Phong cách: {style['name_vi']} · Hạ cốt trần giật cấp {cove_drop}mm, LED COB CRI≥92 tôn màu sắc món ăn truyền thống"],
                     )
+                if kind == "dining_shop" and rw >= 3400 and rd >= 3400:
+                    # Fluted oak & acoustic heritage feature wall along solid West dining wall
+                    panel_span = min(3800.0, rd - 1000.0)
+                    fw_m2 = round((panel_span / 1000.0) * (((z_ceil - cove_drop) - z_fl) / 1000.0), 2)
+                    _add_ie(
+                        f"INT-{sp_id}-HERITAGEWALL", sid, sp_id, "feature_wall_panel", "IfcCovering",
+                        f"Vách ẩm thực truyền thống ốp lam gỗ sồi tiêu âm & đá tự nhiên hắt khe LED ấm ({sp_name})",
+                        "INT_FEATURE_WALL_MILLWORK_M2", fw_m2, "m2",
+                        [rx + 15.0, cy - panel_span * 0.5, z_fl], [rx + 85.0, cy + panel_span * 0.5, z_ceil - cove_drop],
+                        [f"Phong cách {style['name_vi']} · Tiêu âm không gian nhà hàng đông khách, kết hợp ánh sáng 2700K ấm cúng"],
+                        extra={"wall_side": "west", "motif": "tv_stone_fluted"},
+                    )
+                    _add_ie(
+                        f"INT-{sp_id}-PLANT", sid, sp_id, "indoor_plant", "IfcFurniture",
+                        f"Chậu gốm thủ công trồng cây xanh nhiệt đới góc phòng ăn ({sp_name})",
+                        "INT_INDOOR_PLANT_CERAMIC_PC", 1, "chậu",
+                        [rx + 260.0, ry + 320.0, z_fl], [rx + 820.0, ry + 880.0, z_fl + 1750.0],
+                        ["Cây nhiệt đới trồng chậu gốm nung thủ công tạo điểm nhấn xanh mát"],
+                    )
+                    # Sheer drapery on upper F&B front windows (F2+)
+                    if sid != "F1" and edges["south"]["windows"]:
+                        curt_m = round(min(rw - 300.0, sum(w[2] for w in edges["south"]["windows"]) + 400.0) / 1000.0, 2)
+                        if curt_m >= 1.2:
+                            _add_ie(
+                                f"INT-{sp_id}-CURT-SOUTH", sid, sp_id, "window_drapery", "IfcCovering",
+                                f"Hệ rèm voan lụa 2 lớp âm trần khu bàn ăn ({sp_name})",
+                                "INT_CURTAIN_DOUBLE_TRACK_M", curt_m, "md",
+                                [rx + 180.0, ry + 80.0, z_fl + 20.0], [rx + rw - 180.0, ry + 210.0, z_ceil - cove_drop],
+                                ["Rèm voan trắng xuyên sáng dịu nắng mặt tiền phố, vén gọn hai bên"],
+                                extra={"edge": "south"},
+                            )
+                    # Multi-floor F&B Restaurant Interior Studio Cameras (`05`, `06`, `07`, `08`)!
+                    has_vip = any("VIP-ROUND" in str(fx.get("sku", "")) and fx.get("space_id") == sp_id for fx in new_fixtures)
+                    has_steamer = any("STEAMER" in str(fx.get("sku", "")) and fx.get("space_id") == sp_id for fx in new_fixtures)
+                    if sid == "F1" and "FRONT" in sp_id and cam_candidates["living"] is None:
+                        cam_candidates["living"] = {
+                            "id": "05_interior_restaurant_hall.png",
+                            "room_name": f"Sảnh Ẩm Thực Chính Tầng 1 ({sp_name})",
+                            "storey_id": sid,
+                            "location_mm": [rx + rw * 0.52, ry + 550.0, z_fl + 1540.0],
+                            "target_mm": [rx + rw * 0.46, ry + rd - 450.0, z_fl + 1320.0],
+                            "lens_mm": 23.0,
+                        }
+                    elif has_steamer and cam_candidates["kitchen"] is None:
+                        cam_candidates["kitchen"] = {
+                            "id": "07_interior_kitchen_dining.png",
+                            "room_name": f"Bếp Tráng Bánh Cuốn Truyền Thống & Sơ Chế ({sp_name})",
+                            "storey_id": sid,
+                            "location_mm": [rx + rw - 550.0, ry + 550.0, z_fl + 1540.0],
+                            "target_mm": [rx + rw * 0.40, ry + rd - 650.0, z_fl + 1150.0],
+                            "lens_mm": 22.0,
+                        }
+                    elif has_vip and cam_candidates["altar_tea"] is None:
+                        cam_candidates["altar_tea"] = {
+                            "id": "08_interior_vip_banquet_suite.png",
+                            "room_name": f"Phòng Tiệc Tròn VIP Riêng Tư ({sp_name})",
+                            "storey_id": sid,
+                            "location_mm": [rx + rw - 520.0, ry + 520.0, z_fl + 1520.0],
+                            "target_mm": [cx, cy + 150.0, z_fl + 960.0],
+                            "lens_mm": 22.0,
+                        }
+                    elif sid == "F2" and "FRONT" in sp_id and cam_candidates["elderly_bed"] is None:
+                        cam_candidates["elderly_bed"] = {
+                            "id": "06_interior_f2_dining_lounge.png",
+                            "room_name": f"Không Gian Ẩm Thực Tầng 2 Nhìn Ra Phố ({sp_name})",
+                            "storey_id": sid,
+                            "location_mm": [rx + rw - 520.0, ry + rd - 520.0, z_fl + 1520.0],
+                            "target_mm": [rx + rw * 0.38, ry + 650.0, z_fl + 1120.0],
+                            "lens_mm": 22.0,
+                        }
             continue
 
         # 1. Architectural Drop Ceiling & Warm Indirect Cove LED (`INT_CEILING_COVE_LED_M2`) for every primary room!

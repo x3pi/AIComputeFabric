@@ -312,9 +312,24 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
             _add_prop(f"AVZ_{fid}_BedsideBooks", "mod_decorative_books_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (nx, ny, pz + 0.482), 0.0, 0.11)
         elif "ISLAND-WATERFALL" in sku:
             _add_prop(f"AVZ_{fid}_IslandBowl", "mod_wooden_bowl_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px, py - 0.15, pz + 0.908), rng.uniform(0, 360), 0.13)
-        elif "DINING-TABLE" in sku:
+        elif "DINING-TABLE-8SEAT" in sku:
             _add_prop(f"AVZ_{fid}_DiningVase", "mod_ceramic_vase_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px - 0.25, py, pz + 0.768), rng.uniform(0, 360), 0.27)
             _add_prop(f"AVZ_{fid}_DiningTea", "mod_tea_set_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px + 0.32, py, pz + 0.768), rng.uniform(0, 360), 0.15)
+        elif "DINING-TABLE" in sku:
+            # F&B Restaurant 4-seat dining tables (`top = pz + 0.75m`): alternate handcrafted porcelain tea/dipping bowls & wooden serving bowls!
+            prop_aid = "mod_tea_set_01" if (hash(fid) % 2 == 0) else "mod_wooden_bowl_01"
+            _add_prop(f"AVZ_{fid}_TableService", prop_aid, "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px, py, pz + 0.752), rng.uniform(0, 360), 0.135)
+        elif "VIP-ROUND" in sku:
+            # 10-Seat VIP Round Banquet Table with Lazy Susan (`top = pz + 0.79m`)
+            _add_prop(f"AVZ_{fid}_VipTeaSet", "mod_tea_set_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px + 0.18, py, pz + 0.792), rng.uniform(0, 360), 0.155)
+            _add_prop(f"AVZ_{fid}_VipBowl", "mod_wooden_bowl_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px - 0.22, py + 0.14, pz + 0.792), rng.uniform(0, 360), 0.13)
+        elif "DISPLAY-HERITAGE" in sku:
+            # Traditional Bánh Cuốn Heritage Counter & Display Shelves (`counter top = pz + 1.07m`)
+            _add_prop(f"AVZ_{fid}_CounterTea", "mod_tea_set_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px - 0.42, py - 0.68, pz + 1.072), 15.0, 0.16)
+            _add_prop(f"AVZ_{fid}_CounterVase", "mod_ceramic_vase_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px + 0.58, py - 0.70, pz + 1.072), 0.0, 0.29)
+            _add_prop(f"AVZ_{fid}_CounterLantern", "mod_lantern_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px + 0.12, py - 0.68, pz + 1.072), -10.0, 0.30)
+        elif "PANTRY-SERVICE" in sku:
+            _add_prop(f"AVZ_{fid}_PantryTea", "mod_tea_set_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px - 0.25, py, pz + 0.922), 0.0, 0.15)
 
     # 3. Replace Indoor Icosphere Plants & Populate Sunlit Terrace / Hallway Corners with Real CC0 Potted Botanicals!
     pot_cycle = ["mod_potted_plant_04", "mod_potted_plant_01", "mod_potted_plant_02"]

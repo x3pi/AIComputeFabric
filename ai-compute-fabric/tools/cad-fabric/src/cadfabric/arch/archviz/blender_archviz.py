@@ -164,6 +164,29 @@ def _upgrade_materials_to_pbr(material_mapping: dict) -> dict:
 
             upgraded_count += 1
 
+    # Ensure ground-floor shopfront & veranda glass (`ClearArchGlass`) is crystal-clear transparent (not milky!) so warm interior glows through in Blue Hour!
+    cg_mat = bpy.data.materials.get("ClearArchGlass")
+    if cg_mat and cg_mat.use_nodes:
+        nt_g = cg_mat.node_tree
+        nt_g.nodes.clear()
+        out_g = nt_g.nodes.new("ShaderNodeOutputMaterial")
+        bsdf_g = nt_g.nodes.new("ShaderNodeBsdfPrincipled")
+        bsdf_g.inputs["Base Color"].default_value = (0.94, 0.98, 0.99, 1.0)
+        bsdf_g.inputs["Roughness"].default_value = 0.015
+        bsdf_g.inputs["IOR"].default_value = 1.46
+        if "Transmission Weight" in bsdf_g.inputs:
+            bsdf_g.inputs["Transmission Weight"].default_value = 0.94
+        bsdf_g.inputs["Alpha"].default_value = 0.26
+        nt_g.links.new(bsdf_g.outputs["BSDF"], out_g.inputs["Surface"])
+
+    # Add warm backlit 3D signage wash (`FAC-*-SIGNAGE_TEXT_3D`) so restaurant/brand lettering glows warmly in Blue Hour!
+    sign_m = bpy.data.materials.get("SignWhite3D")
+    if sign_m and sign_m.use_nodes:
+        bsdf_s = next((n for n in sign_m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if bsdf_s and "Emission Color" in bsdf_s.inputs:
+            bsdf_s.inputs["Emission Color"].default_value = (1.0, 0.94, 0.82, 1.0)
+            bsdf_s.inputs["Emission Strength"].default_value = 1.35
+
     return {"upgraded_materials": upgraded_count, "loaded_texture_images": len(loaded_imgs), "scale_by_bmat": scale_by_bmat}
 
 
@@ -662,6 +685,15 @@ def run_archviz_job(job: dict) -> dict:
         cam.data.lens = 28.0
         _look_at((min(max_xm - 2.2, W + 9.5), max(min_ym + 2.5, -10.5), 1.75), (W * 0.55, D * 0.28, total_h_m * 0.36))
         p11 = os.path.join(renders_final, "11_blue_hour_koi_garden.png")
+        sc.render.filepath = p11
+        bpy.ops.render.render(write_still=True)
+        rendered_files.append(p11)
+    else:
+        # Urban Street / Restaurant Shopfront Twilight Eye-Level Hero (`11_blue_hour_shopfront_street.png`)!
+        sc.render.resolution_x, sc.render.resolution_y = 1500, 1120
+        cam.data.lens = 26.0
+        _look_at((-1.9, front_sb_m - max(8.8, W * 1.15), 1.62), (W * 0.54, front_sb_m + 1.6, 2.35))
+        p11 = os.path.join(renders_final, "11_blue_hour_shopfront_street.png")
         sc.render.filepath = p11
         bpy.ops.render.render(write_still=True)
         rendered_files.append(p11)
