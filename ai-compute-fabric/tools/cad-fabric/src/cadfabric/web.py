@@ -527,7 +527,11 @@ class Session:
             if res.get("auto_approved"):
                 self.emit("skill", name=self._fmt_skill_names(res["auto_approved"], " (tự động kích hoạt)"), ok=True, explicit=False)
             if res.get("pending"):
-                self.emit("skill_blocked", name=self._fmt_skill_names(res["pending"]))
+                added_set = set(res.get("added") or ())
+                proj_set = {m["name"] for m in skills_mod.list_for(dd, root) if m.get("scope") == "project"}
+                show_pend = [p for p in res["pending"] if p in added_set or p in proj_set]
+                if show_pend:
+                    self.emit("skill_blocked", name=self._fmt_skill_names(show_pend))
         return res
 
     def _work(self, text, planner, files=(), uploads=(), images=(), worker=None, planner_model="", planner_effort="", worker_model="", worker_effort="", print_mode="auto", design_mode="scene", docs=None, research=None, docs_flag="auto", auto_eng=None, web_search=None):
@@ -618,12 +622,13 @@ class Session:
                 l_force, l_blocked = lessons_mod.mentions(dd0, root, text)
                 for n in l_blocked:
                     self.emit("lesson_blocked", name=n)
-                lblocks = lessons_mod.scene_blocks(dd0, root, request=text, exclude=self.lessons_given, force=l_force, follow_up=(self.history is not None),
-                                                   mode=("mech" if eff_mode == "mech" else "scene"))
-                if lblocks["used"]:
-                    self.lessons_given.update(lblocks["used"])
-                    lessons_mod.mark_used(dd0, lblocks["used"])
-                    self.emit("lessons_used", n=len(lblocks["used"]), names=lblocks["names"][:6])
+                if eff_mode != "arch" or l_force:
+                    lblocks = lessons_mod.scene_blocks(dd0, root, request=text, exclude=self.lessons_given, force=l_force, follow_up=(self.history is not None),
+                                                       mode=("mech" if eff_mode == "mech" else "scene"))
+                    if lblocks["used"]:
+                        self.lessons_given.update(lblocks["used"])
+                        lessons_mod.mark_used(dd0, lblocks["used"])
+                        self.emit("lessons_used", n=len(lblocks["used"]), names=lblocks["names"][:6])
             extra_kw = {k: v for k, v in (("planner_model", planner_model), ("planner_effort", planner_effort),
                                           ("worker_model", worker_model), ("worker_effort", worker_effort)) if v}
             if print_mode and print_mode != "auto":

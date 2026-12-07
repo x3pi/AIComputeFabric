@@ -218,6 +218,49 @@ class InteractiveChoicesTests(unittest.TestCase):
         self.assertGreater(diff["delta_known_subtotal_vnd"], 0)
         self.assertGreater(diff["preserved_ifc_guids"], 0)
 
+    def test_no_false_positive_motorcycle_skill_on_unrelated_prompts(self):
+        import tempfile
+        from cadfabric import skills as sk_mod
+
+        with tempfile.TemporaryDirectory() as dd, tempfile.TemporaryDirectory() as proj:
+            sk_mod.ensure_builtin(dd)
+            for name, desc in (
+                (
+                    "thiet-ke-vo-xe-may",
+                    "Thiết kế vỏ áo (fairing) xe máy và kiểu dáng công nghiệp cho chi tiết nhựa – chia tấm ghép, bám khung, DFM ép phun, khe nhiệt, quy trình duyệt ảnh.",
+                ),
+                (
+                    "computer-use",
+                    "Use for any request to do something in an app on the person's own computer, look at their screen, or desktop control.",
+                ),
+                (
+                    "morning",
+                    "Morning briefing and daily task review.",
+                ),
+            ):
+                sdir = os.path.join(proj, "_tmp_" + name)
+                os.makedirs(sdir, exist_ok=True)
+                with open(os.path.join(sdir, "SKILL.md"), "w", encoding="utf-8") as f:
+                    f.write(f"---\nname: {name}\ndescription: {desc}\n---\n# {name}\nBody rules.\n")
+                m, _ = sk_mod.import_folder(dd, "", sdir, "test", scope="global")
+                sk_mod.set_field(dd, "", m["name"], status="approved")
+
+            for unrelated in (
+                "Thiết kế từ đầu Nhà hàng Bánh cuốn Cao Bằng theo đúng kiến trúc bức ảnh mặt tiền đính kèm",
+                "Áp dụng gói vật tư hoàn thiện premium (Gói Cao Cấp) cho công trình và tính lại dự toán.",
+                "Sửa video động cơ với vỏ đặc khoảng 3 giây, xem trước 3 khung rồi xuất video",
+                "Thiết kế gối đỡ trục Ø25h6 bằng nhôm phay",
+            ):
+                for role, sh in (("director", "plan"), ("worker", "task")):
+                    used = sk_mod.select_for_turn(dd, "", unrelated, role=role, stage_hint=sh)["used"]
+                    self.assertNotIn("thiet-ke-vo-xe-may", used, f"False positive on: {unrelated}")
+                    self.assertNotIn("computer-use", used, f"False positive on: {unrelated}")
+                    self.assertNotIn("morning", used, f"False positive on: {unrelated}")
+
+            # When user genuinely asks for motorcycle fairing design, it MUST match!
+            moto_used = sk_mod.select_for_turn(dd, "", "Thiết kế dàn áo vỏ xe máy touring kiểu Honda", role="director", stage_hint="plan")["used"]
+            self.assertIn("thiet-ke-vo-xe-may", moto_used)
+
 
 if __name__ == "__main__":
     unittest.main()

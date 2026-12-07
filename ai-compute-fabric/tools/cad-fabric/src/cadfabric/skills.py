@@ -26,6 +26,20 @@ _STAGE_HINTS = {
     "task": ("03", "3", "giai doan 3", "stage 3", "phase 3", "chi tiet", "dung hinh", "gia cong", "cad", "part", "model"),
     "fix": ("04", "4", "giai doan 4", "stage 4", "phase 4", "kiem tra", "lap ghep", "dung sai", "nghiem thu", "check", "qa", "review"),
 }
+_NON_CAD_IMPLICIT_DENY = {
+    "computer-use", "chrome-browser", "built-in-browser", "artifact-emulator",
+    "import-memory", "morning", "skill-creator", "deep-research",
+}
+_SKILL_GENERIC_TOKENS = {
+    "thiet", "ke", "sua", "chinh", "tao", "ve", "dung", "lam", "xuat", "mo", "hinh", "chi", "tiet",
+    "san", "pham", "cong", "trinh", "phuong", "an", "quy", "trinh", "duyet", "anh", "nguoi", "yeu",
+    "cau", "phan", "tich", "danh", "gia", "kiem", "tra", "bao", "cao", "tinh", "toan", "ban", "file",
+    "tep", "khung", "tam", "khe", "ho", "mat", "chan", "tren", "duoi", "ngoai", "trong", "giua", "ben",
+    "design", "build", "create", "make", "draw", "model", "part", "parts", "edit", "modify", "check",
+    "review", "plan", "spec", "stage", "phase", "step", "use", "using", "user", "app", "apps", "tool",
+    "tools", "system", "request", "task", "session", "screen", "desktop", "computer", "browser",
+    "rules", "standards", "guidelines", "package", "structure", "summary",
+}
 FLAGS = [(re.compile(r"ignore (all |any )?(previous|prior|above) (instructions|rules)|disregard (the )?(system|previous)|you are now ", re.I), "tries to override instructions"),
          (re.compile(r"https?://", re.I), "contains URLs"),
          (re.compile(r"curl |wget |rm -rf|chmod |sudo |powershell|Invoke-Expression|base64 -d|eval\(|exec\(", re.I), "contains shell or code-execution commands"),
@@ -1038,20 +1052,36 @@ def select_for_turn(data_dir, project, query, role="director", stage_hint="", bu
             left -= len(idx_blk)
 
     q_norm = _ascii_norm(query)
-    q_toks = {w for w in q_norm.split() if len(w) >= 2 and w not in lessons_mod.STOP}
+    stop_all = lessons_mod.STOP | _SKILL_GENERIC_TOKENS
+    q_toks = {w for w in q_norm.split() if len(w) >= 2 and w not in stop_all}
+    q_raw_toks = {w for w in q_norm.split() if len(w) >= 2 and w not in lessons_mod.STOP}
     hint_terms = _STAGE_HINTS.get(str(stage_hint or "").lower(), ())
     min_ov = 1 if len(ap) <= 4 else 2
     scored = []
     for m in ([] if rnames else ap):                                         # the user named the skills with $: add no guessed ones
         if m["name"] in rnames or not m.get("implicit", True) or m["name"].endswith("-blender"):
             continue
+        if m["name"] in _NON_CAD_IMPLICIT_DENY and m.get("scope") != "project":
+            continue
+        is_staged = bool(m.get("stage") or m.get("pack"))
         meta_norm = _ascii_norm(" ".join(x for x in (m["name"], m.get("description"), m.get("stage"), m.get("pack")) if x))
-        m_toks = {w for w in meta_norm.split() if len(w) >= 2 and w not in lessons_mod.STOP}
-        overlap = len(q_toks & m_toks)
-        name_hit = bool(m["name"] in str(query or "").lower() or _ascii_norm(m["name"]) in q_norm)
         st_norm = _ascii_norm(m.get("stage") or "")
-        st_bonus = sum(1 for h in hint_terms if h in st_norm or h in meta_norm) if hint_terms else 0
-        if name_hit or overlap >= min_ov or (overlap >= 1 and st_bonus > 0) or (not q_toks and st_bonus > 0):
+        st_bonus = sum(1 for h in hint_terms if h in st_norm) if (hint_terms and st_norm) else 0
+        if is_staged:
+            m_toks = {w for w in meta_norm.split() if len(w) >= 2 and w not in lessons_mod.STOP}
+            overlap = len(q_raw_toks & m_toks)
+        else:
+            m_toks = {w for w in meta_norm.split() if len(w) >= 2 and w not in stop_all}
+            overlap = len(q_toks & m_toks)
+        name_slug_norm = _ascii_norm(m["name"])
+        name_hit = bool(m["name"] in str(query or "").lower() or (name_slug_norm and name_slug_norm in q_norm))
+        if not is_staged and not name_hit:
+            name_core = [w for w in name_slug_norm.split() if len(w) >= 2 and w not in stop_all]
+            if len(name_core) >= 2 and all(len(w) <= 4 for w in name_core):
+                bigrams = [name_core[i] + " " + name_core[i + 1] for i in range(len(name_core) - 1)]
+                if not any(bg in q_norm for bg in bigrams) and overlap < 3:
+                    continue
+        if name_hit or overlap >= min_ov or (overlap >= 1 and st_bonus > 0) or (not q_raw_toks and st_bonus > 0):
             score = (10 if name_hit else 0) + overlap * 2 + st_bonus * 1.5
             scored.append((score, m))
     scored.sort(key=lambda x: x[0], reverse=True)
