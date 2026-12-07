@@ -921,21 +921,40 @@ class Session:
                             if isinstance(img_in, dict) and img_in.get("data"):
                                 eval_imgs.append(img_in)
                         cand_pngs = [
+                            os.path.join(rev_out_dir, "renders", "02_axonometric_3d.png"),
                             os.path.join(rev_out_dir, "renders", "01_facade_shift_lens.png"),
                             os.path.join(rev_out_dir, "renders", "03_section_dollhouse_3d.png"),
-                            os.path.join(rev_out_dir, "renders", "05_interior_restaurant_hall.png"),
+                            os.path.join(rev_out_dir, "drawings", "sheets", "KT_Sheet-1.png"),
                             os.path.join(rev_out_dir, "build", "som_visual_judge.png"),
                         ]
                         for cp in cand_pngs:
                             if len(eval_imgs) >= ws_mod.MAX_SEND_IMAGES:
                                 break
-                            if os.path.isfile(cp) and os.path.getsize(cp) <= ws_mod.MAX_SEND_IMAGE_BYTES:
+                            if not os.path.isfile(cp):
+                                continue
+                            if os.path.getsize(cp) <= ws_mod.MAX_SEND_IMAGE_BYTES:
                                 with open(cp, "rb") as fimg:
                                     eval_imgs.append({
                                         "name": os.path.basename(cp),
                                         "mime": "image/png",
                                         "data": base64.b64encode(fimg.read()).decode("ascii"),
                                     })
+                            else:
+                                try:
+                                    import io
+                                    from PIL import Image as _PILImage
+                                    im_pil = _PILImage.open(cp).convert("RGB")
+                                    im_pil.thumbnail((1440, 1440))
+                                    buf_j = io.BytesIO()
+                                    im_pil.save(buf_j, format="JPEG", quality=86)
+                                    if buf_j.tell() <= ws_mod.MAX_SEND_IMAGE_BYTES:
+                                        eval_imgs.append({
+                                            "name": os.path.splitext(os.path.basename(cp))[0] + ".jpg",
+                                            "mime": "image/jpeg",
+                                            "data": base64.b64encode(buf_j.getvalue()).decode("ascii"),
+                                        })
+                                except Exception:  # noqa: BLE001
+                                    pass
                     adapt_review = adaptive_advisor.run_post_build_evaluation(
                         spec_loaded,
                         chk,

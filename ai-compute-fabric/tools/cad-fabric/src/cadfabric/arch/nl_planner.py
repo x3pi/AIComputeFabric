@@ -649,7 +649,8 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             eff_rail = rail_style if rail_style != "none" else "tempered_glass"
             railings.append({"id": f"RAIL-{sid}-TERR", "storey_id": sid, "start_mm": [rl_x0, y_b0 + 80], "end_mm": [rl_x1, y_b0 + 80], "length_mm": rl_x1 - rl_x0, "height_mm": 1100, "style": eff_rail})
             _place_room_furniture(fixtures, sid, f"SP-{sid}-FRONT", rm_rect, z_fl, fr_furn)
-            _place_room_furniture(fixtures, sid, f"SP-{sid}-TERRACE", tr_rect, z_fl, "cafe_tables")
+            terr_furn = "cafe_tables" if is_fnb_type else "tea_lounge"
+            _place_room_furniture(fixtures, sid, f"SP-{sid}-TERRACE", tr_rect, z_fl, terr_furn)
 
         elif fzone in ("recessed_balcony", "recessed_loggia"):
             rec = max(1200, min(2200, int(sp_plan.get("recess_mm") or 1450)))

@@ -450,10 +450,16 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         c.setFont(f_bld, 9.5)
         c.drawString(tb_x + 10, ph - 214, "CÔNG TRÌNH:")
         c.setFont(f_bld, 8.6)
-        c.drawString(tb_x + 10, ph - 230, spec.get("name", "NHÀ PHỐ 4 TẦNG")[:42])
+        c.drawString(tb_x + 10, ph - 230, spec.get("name", "CÔNG TRÌNH KIẾN TRÚC")[:38])
         c.setFont(f_reg, 8.0)
-        c.drawString(tb_x + 10, ph - 246, f"Khu đất: {W/1000:.1f}m × {D/1000:.1f}m ({W*D/1e6:.1f} m²)")
-        c.drawString(tb_x + 10, ph - 260, f"Quy mô: 4 tầng + tum/mái (Sân sau {rear_sb/1000:.1f}m)")
+        est_tb = spec.get("estate_site") if isinstance(spec.get("estate_site"), dict) and spec["estate_site"].get("enabled") else None
+        n_occ_tb = sum(1 for s in (spec.get("storeys") or []) if not s.get("is_roof"))
+        if est_tb:
+            c.drawString(tb_x + 10, ph - 246, f"Khu đất: {est_tb['lot_area_m2']:,.0f} m² (Nhà {W/1000:.1f}×{D/1000:.1f}m)")
+            c.drawString(tb_x + 10, ph - 260, f"Quy mô: {n_occ_tb} tầng + mái (Mật độ {est_tb['building_coverage_pct']:.1f}%)")
+        else:
+            c.drawString(tb_x + 10, ph - 246, f"Khu đất: {W/1000:.1f}m × {D/1000:.1f}m ({W*D/1e6:.1f} m²)")
+            c.drawString(tb_x + 10, ph - 260, f"Quy mô: {n_occ_tb} tầng + mái (Sân sau {rear_sb/1000:.1f}m)")
         c.drawString(tb_x + 10, ph - 274, f"Kiểm định: {check_data['passed']}/{check_data['total']} cổng ĐẠT")
 
         c.setFont(f_bld, 9.0)

@@ -411,7 +411,12 @@ def run_post_build_evaluation(
             "project_name": spec.get("name"),
             "typology": gaps["typology_name_vi"],
             "floors": gaps["floors"],
-            "lot_m": gaps["lot_m"],
+            "building_footprint_m": gaps["lot_m"],
+            "estate_masterplan": spec.get("estate_site"),
+            "landscape_elements": [
+                {"id": ls["id"], "name": ls.get("name"), "qty": ls.get("qty"), "unit": ls.get("unit")}
+                for ls in (spec.get("landscape_elements") or [])
+            ],
             "signboard_text": spec.get("signboard_text", ""),
             "spaces_sample": [
                 {"storey": sp["storey_id"], "id": sp["id"], "name": sp.get("name"), "kind": sp.get("kind")}

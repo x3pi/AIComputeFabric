@@ -366,10 +366,20 @@ def synthesize_estate_landscape(
         [W + (max_x - W) * 0.38, D + (max_y - D) * 0.34, 3200.0],
     ]
     tree_pts = []
+    avoid_centers = [
+        (park_xy[0], park_xy[1], 4800.0),
+        (W * 0.22, -1150.0, 4200.0),
+        (koi_xy[0], koi_xy[1], max(koi_w_mm, koi_d_mm) * 0.65 + 1600.0),
+        (pav_xy[0], pav_xy[1], 4400.0),
+    ]
     for tc in tree_candidates:
         pt_in = _inset_point_toward(tc[0], tc[1], W * 0.5, D * 0.5, poly_mm, margin_mm=2200.0)
-        # Keep clear of building `[0..W]x[0..D]` and driveway
-        if -1800.0 <= pt_in[0] <= W + 1800.0 and -1800.0 <= pt_in[1] <= D + 1800.0:
+        # Keep clear of building `[0..W]x[0..D]`, central front vista corridor, and koi/pavilion/driveway/ramp!
+        if -2200.0 <= pt_in[0] <= W + 2200.0 and -2200.0 <= pt_in[1] <= D + 2200.0:
+            continue
+        if pt_in[1] < 500.0 and (W * 0.12) <= pt_in[0] <= (W * 0.88):
+            continue
+        if any(math.hypot(pt_in[0] - ax, pt_in[1] - ay) < ar for ax, ay, ar in avoid_centers):
             continue
         tree_pts.append([pt_in[0], pt_in[1], tc[2]])
     n_trees = max(12, int(round(exact_area_m2 / 95.0)))
@@ -416,3 +426,4 @@ def synthesize_estate_landscape(
         "elderly_friendly_masterplan": bool(elderly_friendly),
     }
     return estate_site, elements
+

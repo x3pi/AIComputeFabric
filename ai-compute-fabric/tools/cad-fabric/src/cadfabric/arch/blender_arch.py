@@ -1313,13 +1313,16 @@ def render_all_views(spec: dict, renders_dir: str, blend_out: str, samples: int 
             bpy.ops.render.render(write_still=True)
             out_files.append(p4)
 
-            # ---- View 5: Ground-Floor Sunlit Living Lounge & Garden View ----
+            # ---- View 5: Ground-Floor Sunlit Living Lounge & Garden View (always inside behind any F1 loggia wall!) ----
+            f1_front_sp = next((sp for sp in (spec.get("spaces") or []) if sp.get("storey_id") == "F1" and sp["id"] == "SP-F1-FRONT"), None)
+            in_y0 = (f1_front_sp["rect_mm"][1] / 1000.0 + 0.55) if f1_front_sp else (front_sb_cam + 0.65)
+            in_x0 = ((f1_front_sp["rect_mm"][0] + f1_front_sp["rect_mm"][2] * 0.5) / 1000.0) if f1_front_sp else (W * 0.5)
             sc.render.resolution_x = 1500
             sc.render.resolution_y = 1050
             cam.data.lens = 24.0
             cam.data.shift_y = 0.0
-            cam.location = Vector((W * 0.5, front_sb_cam + 0.65, 1.52))
-            point_at(cam, (W * 0.5, front_sb_cam + min(6.5, D * 0.36), 1.50))
+            cam.location = Vector((in_x0, in_y0, 1.52))
+            point_at(cam, (in_x0, min(D - 1.2, in_y0 + 5.2), 1.38))
             p5 = os.path.join(renders_dir, "05_interior_restaurant_hall.png")
             sc.render.filepath = p5
             bpy.ops.render.render(write_still=True)
