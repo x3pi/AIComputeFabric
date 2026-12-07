@@ -78,8 +78,9 @@ class ArchLocalBox(mech_sandbox.LocalBox):
         if is_py:
             argv[0] = self.python
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-        existing = env.get("PYTHONPATH", "")
-        env["PYTHONPATH"] = self.src_root + (os.pathsep + existing if existing else "")
+        if not self.src_root.endswith(("site-packages", "dist-packages")):
+            existing = env.get("PYTHONPATH", "")
+            env["PYTHONPATH"] = self.src_root + (os.pathsep + existing if existing else "")
         if is_py and warm_kernel.can_run_warm(argv[1:]):
             warm_res = warm_kernel.run_warm(
                 self.python,
@@ -89,7 +90,7 @@ class ArchLocalBox(mech_sandbox.LocalBox):
                 preload=("ifcopenshell", "shapely", "ezdxf"),
                 timeout=timeout,
             )
-            if warm_res is not None:
+            if warm_res is not None and warm_res[0] <= 128:
                 return warm_res
         try:
             r = subprocess.run(argv, cwd=self.workdir, env=env, capture_output=True, timeout=timeout, **NOWIN)

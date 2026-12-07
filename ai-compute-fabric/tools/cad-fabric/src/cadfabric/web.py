@@ -4,7 +4,7 @@ the Host header must be one we serve (blocks DNS rebinding); Origin, when presen
 import base64, gzip, hashlib, hmac, http.server, json, os, re, secrets, shutil, socket, socketserver, subprocess, sys, tempfile, threading, time, urllib.parse
 from http import cookies
 from . import dropbridge
-from . import activity, advisors, config, history as history_mod, llm as llm_mod, proc, viewers, workspace as ws_mod
+from . import activity, advisors, choices as choices_mod, config, history as history_mod, llm as llm_mod, proc, viewers, workspace as ws_mod
 from . import cq_backend, docqa, lessons as lessons_mod, materials as materials_mod, materials_3d, materials_preview, skills as skills_mod, ledger as ledger_mod, skillq, scene3d, scene_export, web_arch, web_files, web_mech
 from .cq_backend import CadQueryBackend
 from .mech import agent as mech_agent, commands as mech_commands, engine as mech_engine, models as mech_models, params as mech_params, sandbox as mech_sandbox
@@ -662,34 +662,52 @@ class Session:
             os.makedirs(ws, exist_ok=True)
         wmode = worker or self.cfg.get("worker") or "qwen"
 
-        def ask_planner(system, user):
-            m = advisors.chat_model(self.cfg, planner, self.llm, system, user + ("\n\n" + block if block else ""),
-                                    timeout=600, max_tokens=4096, temperature=0.1, images=images or None,
-                                    submodel=planner_model or None, effort=planner_effort or None)
-            return m["content"], m.get("usage") or {}
+        def ask_planner(system, user, **_kw):
+            reply, usage = advisors.chat_model(
+                self.cfg, planner, self.llm, system, user + ("\n\n" + block if block else ""),
+                timeout=600, max_tokens=4096, temperature=0.1, images=images or None, vision=bool(images),
+                submodel=planner_model or None, effort=planner_effort or None,
+            )
+            return reply, usage or {}
 
-        def ask_worker(system, user):
-            m = advisors.chat_model(self.cfg, wmode, self.llm, system, user, timeout=300, max_tokens=2048,
-                                    temperature=0.1, submodel=worker_model or None, effort=worker_effort or None)
-            return m["content"], m.get("usage") or {}
+        def ask_worker(system, user, **_kw):
+            reply, usage = advisors.chat_model(
+                self.cfg, wmode, self.llm, system, user, timeout=300, max_tokens=2048,
+                temperature=0.1, submodel=worker_model or None, effort=worker_effort or None,
+            )
+            return reply, usage or {}
 
+        cur_rev, next_rev = arch_engine.latest_and_next_rev(ws)
         try:
-            spec, _ = arch_engine.load_spec(ws, "rev1")
+            spec, _ = arch_engine.load_spec(ws, cur_rev)
             has_existing = True
         except FileNotFoundError:
             spec, has_existing = None, False
 
         if not has_existing:
             self.emit("phase", what="arch-plan")
-            nl_planner.plan_from_nl(text, ws, ask_planner)
+            nl_planner.plan_from_nl(text, ws, ask_planner, has_reference_image=bool(images))
             rev = "rev1"
             diff_note = ""
         else:
-            self.emit("phase", what="arch-patch")
-            patch, _ = nl_planner.patch_from_nl(text, spec, ask_worker)
-            rev = "rev2"
-            diff = arch_engine.patch_and_diff(ws, "rev1", rev, patch)
-            diff_note = f"\n- **So sánh phiên bản (`rev1 → {rev}`):** Δ Chi phí đã định giá = `{diff['delta_known_subtotal_vnd']:+,} VND` · Giữ nguyên `{diff['preserved_ifc_guids']}` IFC GUID."
+            tier_m = re.search(r"gói vật tư(?: hoàn thiện)?\s+(economy|standard|premium)", text, re.I)
+            if tier_m:
+                from .arch import material_tiers
+                self.emit("phase", what="arch-patch")
+                rev = next_rev
+                spec_b = material_tiers.apply_material_tier(spec, tier_m.group(1).lower())
+                to_dir = os.path.join(ws, "revisions", rev)
+                os.makedirs(to_dir, exist_ok=True)
+                with open(os.path.join(to_dir, "design_spec.json"), "w", encoding="utf-8") as f:
+                    json.dump(spec_b, f, ensure_ascii=False, indent=2)
+                diff = arch_engine.patch_and_diff(ws, cur_rev, rev, {"operations": []})
+                diff_note = f"\n- **Đã áp dụng gói vật tư `{tier_m.group(1).lower()}` (`{cur_rev} → {rev}`):** Giữ nguyên `{diff['preserved_ifc_guids']}` IFC GUID kết cấu."
+            else:
+                self.emit("phase", what="arch-patch")
+                patch, _ = nl_planner.patch_from_nl(text, spec, ask_worker)
+                rev = next_rev
+                diff = arch_engine.patch_and_diff(ws, cur_rev, rev, patch)
+                diff_note = f"\n- **So sánh phiên bản (`{cur_rev} → {rev}`):** Δ Chi phí đã định giá = `{diff['delta_known_subtotal_vnd']:+,} VND` · Giữ nguyên `{diff['preserved_ifc_guids']}` IFC GUID."
 
         self.emit("phase", what="arch-build")
         built = arch_engine.build_full_bim_package(ws, rev=rev)
@@ -704,7 +722,8 @@ class Session:
             f"{diff_note}\n"
             f"- **Tệp xuất:** `{built['ifc']['ifc_path']}`, `{built['drawings']['pdf']}`, `{built['cost_files']['boq_xlsx']}`"
         )
-        self.emit("answer", text=msg, who=wmode if has_existing else planner, sec=round(time.time() - t0, 1))
+        arch_choices = choices_mod.build_arch_post_build_choices(rev, est, est.get("material_tiers") or [])
+        self.emit("answer", text=msg, who=wmode if has_existing else planner, sec=round(time.time() - t0, 1), choices=arch_choices)
 
     def _docs_turn(self, docs, files, uploads, planner_model="", planner_effort=""):
         """Answer a question about the project's documents with one model: Qwen unless the user chose (and confirmed) the advisor."""
@@ -717,7 +736,8 @@ class Session:
         offline = dict(self.cfg, advisors=[dict(a, web=False) for a in (self.cfg.get("advisors") or [])])
 
         def ask_model(system, user, max_tokens):
-            return advisors.chat_model(offline, model, self.llm, system, user, timeout=900, max_tokens=max_tokens, temperature=0.2,
+            sys_use = (system + choices_mod.CHOICE_PROMPT_INSTRUCTION) if system == docqa.FINAL_SYSTEM else system
+            return advisors.chat_model(offline, model, self.llm, sys_use, user, timeout=900, max_tokens=max_tokens, temperature=0.2,
                                        submodel=(planner_model or None) if outside else "", effort=(planner_effort or None) if outside else "")[0]
 
         dropped = []
@@ -734,8 +754,9 @@ class Session:
         q_docs = (rctx + "\n\nCURRENT DOCUMENT QUESTION:\n" + docs["question"]) if rctx else docs["question"]
         r = docqa.run(q_docs, root, ask_model, files=files, uploads=dropped, skills=approved,
                       on_progress=lambda what, step, total: self.emit("phase", what=what, step=step, total=total), should_stop=lambda: self.stop)
-        self.emit("docs_answer", text=r["text"], report=r["report"], read=r["read"], skipped=r["skipped"], calls=r["calls"], stopped=r["stopped"],
-                  who="Qwen" if not outside else model, auto=bool(docs.get("auto")), sec=round(time.time() - t0, 1))
+        clean_doc_txt, doc_choices = choices_mod.extract_choices_and_clean_text(r["text"])
+        self.emit("docs_answer", text=clean_doc_txt, report=r["report"], read=r["read"], skipped=r["skipped"], calls=r["calls"], stopped=r["stopped"],
+                  who="Qwen" if not outside else model, auto=bool(docs.get("auto")), sec=round(time.time() - t0, 1), choices=doc_choices)
 
     def _research_turn(self, research, files=(), uploads=(), images=(), planner_model="", planner_effort=""):
         """Flexible Codex/Claude-style engineering chat, workspace inspection, and web search turn."""
@@ -862,7 +883,7 @@ class Session:
             eff_model = ("nothink" if (casual and not outside) else (model if model != "off" else "qwen"))
             eff_effort = ("low" if (casual and outside) else (planner_effort or None)) if outside else None
             sys_p = ("Reply concisely, accurately, and naturally in the user's language."
-                     if is_general_chat else docqa.RESEARCH_SYSTEM)
+                     if is_general_chat else (docqa.RESEARCH_SYSTEM + choices_mod.CHOICE_PROMPT_INSTRUCTION))
             ans, usage = advisors.chat_model(
                 self.cfg, eff_model, self.llm, sys_p, prompt,
                 timeout=600, max_tokens=256 if is_greet else (2048 if is_general_chat else 4096), temperature=0.2,
@@ -875,9 +896,10 @@ class Session:
         ans = str(ans or "").strip()
         if not ans:
             raise RuntimeError("model không trả lời")
+        clean_ans, ans_choices = choices_mod.extract_choices_and_clean_text(ans)
         self.last_usage = usage
-        self.emit("research_answer", text=ans, who=who_label, web=bool(web_on), chat=bool(is_general_chat),
-                  auto=bool(research.get("auto")), read_files=ws_auto["read"], sec=round(time.time() - t0, 1), usage=usage)
+        self.emit("research_answer", text=clean_ans, who=who_label, web=bool(web_on), chat=bool(is_general_chat),
+                  auto=bool(research.get("auto")), read_files=ws_auto["read"], sec=round(time.time() - t0, 1), usage=usage, choices=ans_choices)
 
     def _scene_skills(self, text, lessons_blocks=None):
         """Installed AND approved skills + approved role-filtered lessons for the scene agent."""
@@ -990,8 +1012,11 @@ class Session:
                 self.measure = {"volume": t.get("volume_mm3", 0), "bbox_size": [h - l for h, l in zip(hi, lo)], "bbox_min": lo, "bbox_max": hi, "com": [(h + l) / 2 for h, l in zip(hi, lo)],
                                 "faces": t.get("faces", 0), "edges": t.get("edges", 0), "vertices": t.get("vertices", 0), "solids": len(bb), "valid": bool(r.get("ok")), "links": "",
                                 "print_report": rep.get("print")}
-        self.emit("final", text=r["final"] or ("(stopped)" if r.get("stopped") else "(ended)"), warnings=r["warnings"], gates=0, steps=r["steps"], sec=r["sec"],
-                  resume=bool(r.get("stuck") or r.get("ended_by_limit")), budget=None, peak_ctx=0, usage=r.get("usage"))
+        clean_sc_txt, sc_choices = choices_mod.extract_choices_and_clean_text(r["final"] or ("(stopped)" if r.get("stopped") else "(ended)"))
+        if not sc_choices and r.get("ok") and not r.get("stopped"):
+            sc_choices = choices_mod.build_scene_post_build_choices(bool(rep.get("print")))
+        self.emit("final", text=clean_sc_txt, warnings=r["warnings"], gates=0, steps=r["steps"], sec=r["sec"],
+                  resume=bool(r.get("stuck") or r.get("ended_by_limit")), budget=None, peak_ctx=0, usage=r.get("usage"), choices=sc_choices)
 
     def _mech_skills(self, text, lessons_blocks=None):
         """Approved skills ($skill + multi-stage pack maps + relevant implicit skills) & approved role-filtered lessons for Mechanical / Chat Mode."""
@@ -1095,7 +1120,7 @@ class Session:
             materials_block=materials_block,
         )
 
-    def _emit_mech_finish(self, ws, p, res, sec, title_prefix="Hoàn tất dựng cơ khí", message=None):
+    def _emit_mech_finish(self, ws, p, res, sec, title_prefix="Hoàn tất dựng cơ khí", message=None, choices=None):
         st = self.mech_status(ws)
         pref = self.active_mech_prefix()
         if st.get("has_step"):
@@ -1126,8 +1151,15 @@ class Session:
         adv = (res or {}).get("advisory") or {}
         if adv:
             msg += " ℹ Kiểm tham khảo bằng mã AI: %s (không tính vào đạt/trượt)." % ("%d/%d đạt" % (adv["passed"], adv["total"]) if "total" in adv else "mã kiểm không chạy được")
-        self.emit("final", text=message or msg, warnings=max(0, tot - pas) if tot else 0, gates=0, steps=len(calls), sec=round(sec, 1),
-                  resume=False, budget=None, peak_ctx=0)
+        clean_fin, fin_choices = choices_mod.extract_choices_and_clean_text(message or msg)
+        if not choices and not fin_choices and st.get("has_step") and not (res or {}).get("stopped"):
+            fin_choices = choices_mod.build_mech_post_build_choices(
+                tasks=st.get("tasks") or [],
+                has_mp4=bool(st.get("has_mp4")),
+                failed_checks=max(0, tot - pas) if tot else 0,
+            )
+        self.emit("final", text=clean_fin, warnings=max(0, tot - pas) if tot else 0, gates=0, steps=len(calls), sec=round(sec, 1),
+                  resume=False, budget=None, peak_ctx=0, choices=choices or fin_choices)
 
     def _read_the_rest(self, use):
         """Attached documents longer than the advisor takes: the internal Qwen reads what is left, piece by piece. -> block of notes."""
@@ -1284,11 +1316,18 @@ class Session:
                                skills=sk_map, auto_eng=auto_eng, web_search=web_search, materials_block=mat_blk)
         has_plan = os.path.isfile(p.path("plan.py"))
         pending = mech_agent.agent_tools.load_plan(mech_dir) if agent_on else None       # a plan of the editing agent waiting for "duyệt"
-        if has_plan and pending and pending["status"] != "done" and cmd in ("run", "continue"):
+        pending_dec_cancel = bool(pending and pending["status"] != "done" and re.search(r"(?:^|\n)\s*(?:huỷ|hủy|bỏ)\s+kế\s+hoạch\s*$", text.strip(), re.I))
+        if pending_dec_cancel:
+            os.remove(os.path.join(mech_dir, mech_agent.agent_tools.PLAN_FILE))
+            self.emit("final", text="Đã bỏ kế hoạch đang chờ. Không tệp thiết kế nào bị đổi.", warnings=0, gates=0, steps=0, sec=round(time.time() - t0, 1))
+            return
+        pending_dec_approve = bool(pending and pending["status"] != "done" and re.search(r"(?:^|\n)\s*duyệt\s*$", text.strip(), re.I))
+        if has_plan and pending and pending["status"] != "done" and (cmd in ("run", "continue") or pending_dec_approve):
             if not mech_agent.claude_advisor(self.cfg, planner):
                 raise ValueError("Kế hoạch sửa đang chờ do Claude thực hiện: chọn **Cố vấn** là Claude Code CLI, hoặc gõ `huỷ kế hoạch`.")
             if cmd == "continue" and pending["status"] == "proposed":
-                self.emit("final", text="Kế hoạch đang chờ bạn duyệt: gõ **`duyệt`** để thực hiện, hoặc `huỷ kế hoạch`.", warnings=0, gates=0, steps=0, sec=round(time.time() - t0, 1))
+                self.emit("final", text="Kế hoạch đang chờ bạn duyệt: bấm chọn bên dưới hoặc gõ **`duyệt`** để thực hiện.", warnings=0, gates=0, steps=0, sec=round(time.time() - t0, 1),
+                          choices=choices_mod.build_mech_plan_choices(pending))
                 return
             auto = config.auto_rounds(self.cfg) > 0
             r = self._mech_agent_edit(mech_dir, text, planner, planner_model, planner_effort, block, images, t0, mode="execute",
@@ -1441,7 +1480,8 @@ class Session:
                           "- `tiếp tục`: dựng tiếp phần còn lại\n- `@tên_chi_tiết yêu cầu`: sửa một chi tiết\n"
                           "- `lập lại kế hoạch`: làm lại từ `spec.md` hiện tại, **xoá các chi tiết đã dựng** (muốn đổi yêu cầu thì sửa `spec.md` trước)\n"
                           "- Muốn **sửa tự do bằng lời**: chọn **Cố vấn** là Claude Code CLI rồi nhắn yêu cầu (hoặc `/sua yêu cầu`)" % len(done),
-                          warnings=0, gates=0, steps=len(done), sec=round(time.time() - t0, 1), resume=False, blocked_prompt=text)
+                          warnings=0, gates=0, steps=len(done), sec=round(time.time() - t0, 1), resume=False, blocked_prompt=text,
+                          choices=choices_mod.build_mech_blocked_choices(len(done), text))
                 return
         if not has_plan and cmd and not os.path.isfile(p.path("spec.md")):
             text = p.read("work/request.md", "").strip()                          # interrupted while the specification was being written
@@ -1594,13 +1634,16 @@ class Session:
         if r.get("research_usd") and os.path.isfile(os.path.join(mech_dir, mech_agent.agent_tools.RESEARCH_FILE)):
             self.emit("file", op="saved", path=pref + mech_agent.agent_tools.RESEARCH_FILE)
         res = (r["build"] or {}).get("res")
-        r["message"] = msg
+        clean_m_msg, m_choices = choices_mod.extract_choices_and_clean_text(msg)
+        if r.get("submitted"):
+            m_choices = choices_mod.build_mech_plan_choices(r["submitted"])
+        r["message"] = clean_m_msg
         if not final:
-            self.emit("notice", ok=True, text=msg)
+            self.emit("notice", ok=True, text=clean_m_msg, choices=m_choices)
         elif res:
-            self._emit_mech_finish(mech_dir, r["build"]["project"], res, time.time() - t0, "Đã sửa theo yêu cầu", message=msg)
+            self._emit_mech_finish(mech_dir, r["build"]["project"], res, time.time() - t0, "Đã sửa theo yêu cầu", message=clean_m_msg, choices=m_choices)
         else:
-            self.emit("final", text=msg, warnings=0, gates=0, steps=1, sec=round(time.time() - t0, 1))
+            self.emit("final", text=clean_m_msg, warnings=0, gates=0, steps=1, sec=round(time.time() - t0, 1), choices=m_choices)
         return r
 
     def _mech_auto_complete(self, mech_dir, planner, planner_model, planner_effort, t0, worker=None, worker_model="", worker_effort="",
@@ -2339,6 +2382,42 @@ class Session:
                 for ext in (".blend", ".step", ".stp", ".stl", ".3mf", ".glb"):
                     covered.add(slug + ext)
                 covered.add(n + "/scene.glb"); covered.add(n + "/scene.step"); covered.add(n + "/scene.stl")
+        # Architectural OpenBIM revisions (`revisions/<rev>/build/`)
+        revs_root = os.path.join(real_ws, "revisions")
+        if os.path.isdir(revs_root):
+            try:
+                rev_names = sorted(os.listdir(revs_root))
+            except OSError:
+                rev_names = []
+            for rname in rev_names:
+                if rname.startswith(".") or ws_mod._denied([rname]):
+                    continue
+                rdir = os.path.realpath(os.path.join(revs_root, rname))
+                if not os.path.isdir(rdir) or not rdir.startswith(revs_root + os.sep):
+                    continue
+                for rel_sub, m_kind, m_lbl in (
+                    ("build/building_visual_full.glb", "glb", "🏛 Kiến trúc 3D Đầy đủ (%s)" % rname),
+                    ("build/nha_hang_3d_day_du.glb", "glb", "🏛 Nhà hàng 3D Đầy đủ (%s)" % rname),
+                    ("build/building.glb", "glb", "🏛 BIM X-Ray Kết cấu & Điện Nước (%s)" % rname),
+                    ("build/architecture_studio.blend", "blend", "🏛 Cảnh Blender Studio (%s)" % rname),
+                ):
+                    mp = os.path.join(rdir, *rel_sub.split("/"))
+                    rel_f = "revisions/%s/%s" % (rname, rel_sub)
+                    if os.path.isfile(mp) and rel_f not in covered:
+                        models.append({"id": "arch:" + rel_f, "label": m_lbl, "rel": rel_f,
+                                       "kind": m_kind, "mode": "arch", "unit": "revisions/" + rname, "pinned": False, "editable": True,
+                                       "mtime": round(os.path.getmtime(mp), 2), "size": os.path.getsize(mp)})
+                        covered.add(rel_f)
+                det_dir = os.path.join(rdir, "build", "details")
+                if os.path.isdir(det_dir):
+                    for dfn in sorted(os.listdir(det_dir)):
+                        if dfn.lower().endswith((".step", ".stp")):
+                            mp = os.path.join(det_dir, dfn)
+                            rel_f = "revisions/%s/build/details/%s" % (rname, dfn)
+                            models.append({"id": "arch:" + rel_f, "label": "🏛 Chi tiết STEP (%s): %s" % (rname, dfn),
+                                           "rel": rel_f, "kind": "step", "mode": "arch", "unit": "revisions/" + rname,
+                                           "pinned": False, "editable": False, "mtime": round(os.path.getmtime(mp), 2), "size": os.path.getsize(mp)})
+                            covered.add(rel_f)
         dirs_to_scan = [("", real_ws)]
         for n in top_names:
             if n.startswith(".") or n in ("work", "designs") or n.endswith(".scene") or ws_mod._denied([n]):
@@ -2367,10 +2446,10 @@ class Session:
                     models.append({"id": "file:" + rel, "label": ptag + "🧊 " + rel, "rel": rel,
                                    "kind": k, "mode": "file", "pinned": f_pin, "editable": False,
                                    "mtime": round(os.path.getmtime(full), 2), "size": os.path.getsize(full)})
-        if (self.cfg.get("design_mode") or "mech") == "mech":
+        if (self.cfg.get("design_mode") or "mech") == "mech" and not any(m["mode"] == "arch" for m in models):
             models.sort(key=lambda m: (1 if (m["mode"] == "mech" and m["kind"] == "step") else (0.5 if m["mode"] == "mech" else 0), m["mtime"]), reverse=True)
         else:
-            models.sort(key=lambda m: m["mtime"], reverse=True)
+            models.sort(key=lambda m: (2 if "building_visual_full.glb" in m["rel"] else (1.5 if "building.glb" in m["rel"] else (1 if m["mode"] == "arch" else 0)), m["mtime"]), reverse=True)
         models = models[:40]
         ids = {m["id"] for m in models}
         active = self._selected_model_id if self._selected_model_id in ids else ""
@@ -2775,6 +2854,9 @@ def make_handler(sess, token, hosts, data_dir):
                 }
                 cats = sorted({x["category"] for x in all_items if x.get("category")})
                 self._send(200, {"items": filtered, "counts": counts, "categories": cats, "project": ws})
+            elif u.path == "/api/arch/element_map":
+                code_am, body_am = web_arch.element_map_action(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query))
+                return self._send(code_am, body_am)
             elif u.path == "/api/models":
                 if not sess.local:
                     return self._send(403, {"error": "project models are only available when the chat is bound to this computer"})

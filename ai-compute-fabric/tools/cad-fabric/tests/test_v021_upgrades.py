@@ -315,6 +315,28 @@ class KernelP1P2P3IntegrationTests(unittest.TestCase):
             self.assertIn("PPR_WATER_PIPE_M", codes)
             self.assertIn("PVC_DRAIN_D110_M", codes)
             self.assertIn("MEP_FITTING_PPR_PVC_PC", codes)
+
+            # Test v0.22.0 3D Electrical Router + 8-Sheet Engineering Set (KT-01..04 + KC-01 + ME-01..03) + 5 DXFs
+            from cadfabric.arch import arch_checks, cost_vn, drawings_2d, elec_router
+            elec_router.route_building_electrical(spec)
+            self.assertGreaterEqual(len(spec["elec_panels"]), 4)
+            self.assertGreater(len(spec["elec_devices"]), 12)
+            self.assertGreater(len(spec["elec_runs"]), 12)
+            self.assertIn("MSB-MAIN", {p["id"] for p in spec["elec_panels"]})
+            ifc_res2 = ifc_builder.compile_ifc4(spec, ifc_path)
+            self.assertGreaterEqual(ifc_res2["counts"]["elec_panels"], 4)
+            self.assertGreater(ifc_res2["counts"]["cable_segments"], 12)
+            qto2 = qto_engine.compute_project_qto(spec)
+            codes2 = {r["work_code"] for r in qto2["qto_records"]}
+            self.assertIn("ELEC_PANEL_MSB_DB_SET", codes2)
+            self.assertIn("ELEC_CONDUIT_WIRE_LIGHT_M", codes2)
+            self.assertIn("ELEC_CONDUIT_WIRE_POWER_M", codes2)
+            est2 = cost_vn.estimate_project_cost(spec, qto2)
+            chk2 = arch_checks.run_all_arch_checks(spec, ifc_path=ifc_path)
+            dxfs = drawings_2d.generate_dxf_drawings(spec, td)
+            self.assertEqual(len(dxfs), 5)
+            pdf_out = drawings_2d.generate_pdf_and_png_sheets(spec, qto2, est2, chk2, td)
+            self.assertEqual(len(pdf_out["sheet_pngs"]), 8)
         finally:
             shutil.rmtree(td, ignore_errors=True)
 

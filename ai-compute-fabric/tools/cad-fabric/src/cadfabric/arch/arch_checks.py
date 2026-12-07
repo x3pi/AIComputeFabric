@@ -8,6 +8,26 @@ from .cell_topology import build_storey_cell_complex, check_storey_circulation, 
 from .lib_store import load_catalog, load_templates
 from .tropical_climate import evaluate_tropical_climate
 
+RULES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "arch_libraries", "norms_materials", "design_rules_vn.json")
+
+
+def load_design_rules(company_dir=None):
+    """Thresholds of the gates (data, not code): base `design_rules_vn.json`, then `<company_dir>/design_rules.json` key by key.
+    -> {name: value or {"min", "max"}} plus "_sources" {name: (source, status)} for the report."""
+    import json
+    with open(RULES_FILE, encoding="utf-8") as f:
+        rules = dict(json.load(f)["rules"])
+    if company_dir and os.path.isfile(os.path.join(company_dir, "design_rules.json")):
+        with open(os.path.join(company_dir, "design_rules.json"), encoding="utf-8") as f:
+            over = json.load(f)
+        for k, v in (over.get("rules") or {}).items():
+            if k not in rules:
+                raise ValueError("design_rules.json: không có quy tắc tên %r (có: %s)" % (k, ", ".join(sorted(rules))))
+            rules[k] = dict(rules[k], **v) if isinstance(v, dict) else dict(rules[k], value=v)
+    out = {k: (v["value"] if "value" in v else {"min": v.get("min"), "max": v.get("max")}) for k, v in rules.items()}
+    out["_sources"] = {k: (v.get("source", ""), v.get("status", "")) for k, v in rules.items()}
+    return out
+
 
 def _door_swing_polygon(wall: dict, op: dict, leaf_w_mm: float) -> Point:
     x1, y1 = wall["start_mm"]
@@ -23,8 +43,9 @@ def _door_swing_polygon(wall: dict, op: dict, leaf_w_mm: float) -> Point:
     return Point(cx, cy).buffer(leaf_w_mm * 0.38)
 
 
-def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = None) -> dict:
-    """Run all 6 deterministic architectural verification gates (`A1..A6`)."""
+def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = None, rules: dict = None) -> dict:
+    """Run all 6 deterministic architectural verification gates (`A1..A6`); thresholds come from `load_design_rules`."""
+    R = rules or load_design_rules(company_dir)
     cat = load_catalog(company_dir)
     cat_items = cat["items"]
     tpl = load_templates()
@@ -66,7 +87,7 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
             continue
         sku_d = cat_items.get(op["sku"], {})
         leaf_w = float(op.get("swing_leaf_width_mm") if "swing_leaf_width_mm" in op else sku_d.get("swing_leaf_width_mm", 0))
-        if leaf_w <= 50.0:
+        if leaf_w <= float(R["door_swing_leaf_min_mm"]):
             continue  # sliding door
         hw = walls_by_id.get(op["host_wall_id"])
         if not hw:
@@ -76,12 +97,12 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
             fsku = cat_items.get(fx["sku"], {})
             if fsku.get("category") not in ("sanitary", "kitchen"):
                 continue
-            bb = fsku.get("bbox_mm", [500, 500, 750])
+            bb = fsku.get("bbox_mm", R["fixture_default_bbox_mm"])
             px, py, _ = fx["pos_mm"]
             rot = int(fx.get("rot_deg", 0)) % 180
             sx, sy = (bb[1], bb[0]) if rot == 90 else (bb[0], bb[1])
             f_poly = box(px - sx / 2.0, py - sy / 2.0, px + sx / 2.0, py + sy / 2.0)
-            if swing_poly.intersection(f_poly).area > 1500.0:
+            if swing_poly.intersection(f_poly).area > float(R["door_swing_overlap_max_mm2"]):
                 a2_errors.append(f"[{op['storey_id']}] Cánh cửa {op['id']} mở quẹt vào thiết bị {fx['id']} ({fx['sku']})")
 
     results.append({
@@ -101,19 +122,20 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
         h_r = float(st_item["riser_height_mm"])
         b_t = float(st_item["tread_depth_mm"])
         stride = 2.0 * h_r + b_t
-        headroom = float(st_item.get("clear_headroom_mm", storeys_by_id[st_item["storey_id"]]["height_mm"] - 350))
+        headroom = float(st_item.get("clear_headroom_mm", storeys_by_id[st_item["storey_id"]]["height_mm"] - R["stair_headroom_default_deduction_mm"]))
         sinh_label = "Cung Sinh (4n+1)" if (n_r % 4 == 1) else ("Số lẻ" if n_r % 2 == 1 else "Số chẵn")
         stair_notes.append(f"{st_item['id']}: {n_r} bậc ({sinh_label}), h={h_r:.1f}mm, b={b_t:.0f}mm, 2h+b={stride:.1f}mm, thông thủy={headroom:.0f}mm")
-        if not (140.0 <= h_r <= 180.0):
-            a3_errors.append(f"Cầu thang {st_item['id']} chiều cao bậc h={h_r:.1f}mm ngoài ngưỡng [140, 180]mm")
-        if not (595.0 <= stride <= 650.0):
-            a3_errors.append(f"Cầu thang {st_item['id']} sai công thức bước chân 2h+b={stride:.1f}mm (cần 595..650mm)")
-        if headroom < 2100.0:
-            a3_errors.append(f"Cầu thang {st_item['id']} hụt chiều cao thông thủy ({headroom:.0f}mm < 2100mm)")
+        rh, rs, hmin = R["stair_riser_mm"], R["stair_stride_2h_plus_b_mm"], float(R["stair_headroom_min_mm"])
+        if not (rh["min"] <= h_r <= rh["max"]):
+            a3_errors.append(f"Cầu thang {st_item['id']} chiều cao bậc h={h_r:.1f}mm ngoài ngưỡng [{rh['min']:g}, {rh['max']:g}]mm")
+        if not (rs["min"] <= stride <= rs["max"]):
+            a3_errors.append(f"Cầu thang {st_item['id']} sai công thức bước chân 2h+b={stride:.1f}mm (cần {rs['min']:g}..{rs['max']:g}mm)")
+        if headroom < hmin:
+            a3_errors.append(f"Cầu thang {st_item['id']} hụt chiều cao thông thủy ({headroom:.0f}mm < {hmin:.0f}mm)")
 
     results.append({
         "gate": "A3_stair_and_headroom",
-        "title": "Hình học cầu thang bộ (2h+b, bậc Sinh 4n+1 & thông thủy >= 2100mm)",
+        "title": "Hình học cầu thang bộ (2h+b, bậc Sinh 4n+1 & thông thủy tối thiểu)",
         "ok": len(a3_errors) == 0,
         "issues": a3_errors,
         "summary": " | ".join(stair_notes) if not a3_errors else "; ".join(a3_errors),
@@ -125,7 +147,8 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
     W, D = float(site["width_mm"]), float(site["depth_mm"])
     rear_sb = float(site.get("rear_setback_mm", 0))
     front_sb = float(site.get("front_setback_mm", 0))
-    allowed_env = box(-5.0, front_sb - 5.0, W + 5.0, D - rear_sb + 5.0)
+    e = float(R["site_envelope_tolerance_mm"])
+    allowed_env = box(-e, front_sb - e, W + e, D - rear_sb + e)
 
     for w in spec.get("walls") or []:
         if w.get("allow_courtyard_boundary"):
@@ -144,8 +167,10 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
     })
 
     # ---- Gate A5: Tropical Climate (Daylight, Blind Rooms & West Sun) ----
-    clim = evaluate_tropical_climate(spec, cat)
+    clim = evaluate_tropical_climate(spec, cat, rules=R)
     a5_errors = [f"Phòng thiếu sáng tự nhiên (Phòng mù): {r}" for r in clim["blind_rooms"]] + clim["west_sun_warnings"]
+    low = [f"Phòng có tỉ lệ kính/sàn dưới {float(R['daylight_wfr_min']):.0%}: {r}" for r in clim["low_wfr_rooms"]]
+    a5_errors += low if R["daylight_wfr_below_min_fails"] else [x + " (cảnh báo, không tính trượt)" for x in low]
     results.append({
         "gate": "A5_tropical_climate",
         "title": "Vi khí hậu nhiệt đới Việt Nam (Không phòng mù, Thông gió giếng trời & Chắn nắng)",
@@ -173,8 +198,9 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
                     math.hypot(px - (sh["rect_mm"][0] + sh["rect_mm"][2] / 2.0), py - (sh["rect_mm"][1] + sh["rect_mm"][3] / 2.0))
                     for sh in shafts
                 )
-                if min_dist > 5500.0:
-                    a6_errors.append(f"Thiết bị {fx['id']} cách hộp kỹ thuật quá xa ({min_dist:.0f}mm > 5500mm, khó đảm bảo độ dốc ống thoát >= 2%)")
+                far = float(R["wet_fixture_to_shaft_max_mm"])
+                if min_dist > far:
+                    a6_errors.append(f"Thiết bị {fx['id']} cách hộp kỹ thuật quá xa ({min_dist:.0f}mm > {far:.0f}mm, khó đảm bảo độ dốc ống thoát >= 2%)")
 
     if ifc_path and os.path.isfile(ifc_path):
         reopened = ifcopenshell.open(ifc_path)

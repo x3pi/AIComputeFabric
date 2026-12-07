@@ -115,6 +115,9 @@ def propagate_spec(spec: dict) -> dict:
         ("footings", "FOOTING"),
         ("mep_runs", "PIPE"),
         ("mep_fittings", "FIT"),
+        ("elec_panels", "ELPNL"),
+        ("elec_devices", "ELDEV"),
+        ("elec_runs", "ELRUN"),
     ):
         for item in out.get(group_key) or []:
             eid = item["id"]
@@ -171,6 +174,16 @@ def mirror_lot(spec: dict) -> dict:
     for fit in out.get("mep_fittings") or []:
         p = fit["pos_mm"]
         fit["pos_mm"] = [W - p[0], p[1], p[2]]
+    for pnl in out.get("elec_panels") or []:
+        p = pnl["pos_mm"]
+        pnl["pos_mm"] = [W - p[0], p[1], p[2]]
+    for dev in out.get("elec_devices") or []:
+        p = dev["pos_mm"]
+        dev["pos_mm"] = [W - p[0], p[1], p[2]]
+    for erun in out.get("elec_runs") or []:
+        s, e = erun["start_mm"], erun["end_mm"]
+        erun["start_mm"] = [W - s[0], s[1], s[2]]
+        erun["end_mm"] = [W - e[0], e[1], e[2]]
     for sh in out.get("mep_shafts") or []:
         x, y, w, d = sh["rect_mm"]
         sh["rect_mm"] = [W - (x + w), y, w, d]

@@ -1460,6 +1460,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
 
   return {
     size: cfg.sizeOverride || [size.x * unitScale, (zUp ? size.y : size.z) * unitScale, (zUp ? size.z : size.y) * unitScale],
+    isZUp: !!zUp,
     parts: parsed.partCount,
     partIds: [...parsed.partsMap.keys()],
     hasAnimation,

@@ -25,6 +25,25 @@ class Reading(unittest.TestCase):
         self.assertEqual(why["R2"], "needs a strength calculation"); self.assertIn("không có phép kiểm", why["R3"]); self.assertIn("diameter", why["R4"]); self.assertIn("axis", why["R5a"])
         self.assertIn("spec.md", why["R6"]); self.assertIn("surface is smooth", skipped[-1]["text"])
 
+    def test_added_checks_are_validated_before_anything_runs(self):
+        bad = {
+            "wall_no_limit": dict(check="wall", part="p"), "wall_bad_box": dict(check="wall", part="p", min=1, within=[[0, 0, 0], [0, 1, 1]]),
+            "bound_empty": dict(check="bound", part="p"), "bound_reversed": dict(check="bound", part="p", zmax=[10, 5]),
+            "probe_both": dict(check="probe", part="p", axis="z", at=[0, 0], hit=[0, 1], miss=True), "probe_side": dict(check="probe", part="p", axis="z", at=[0, 0], hit=[0, 1], **{"from": "up"}),
+            "probe_at": dict(check="probe", part="p", axis="z", at=[0], hit=[0, 1]), "sym_plane": dict(check="symmetric", a="p", plane="q"),
+            "sym_swap": dict(check="symmetric", a="p", plane="y", swap=["_L"]), "sym_both": dict(check="symmetric", a="p", plane="y", b="q", swap=["_L", "_R"]),
+            "com_none": dict(check="com", part="p"), "valid_solids": dict(check="valid", part="p", solids=0), "near_zero": dict(check="distance", a="p", b="q", max=1, near=0),
+        }
+        for name, r in bad.items():
+            self.assertTrue(reqcheck.problem(r), name)
+        good = [dict(check="wall", part="p", nominal=[2, None]), dict(check="bound", part="p", group=True, dy=[None, 850]), dict(check="com", part="@all", z=[None, 70]),
+                dict(check="probe", part="p", axis="x", at=[0, 0], miss=True), dict(check="symmetric", a="*_L", plane="y", swap=["_L", "_R"]),
+                dict(check="connected", part="*", to="frame"), dict(check="valid", part="*", solids=2), dict(check="distance", a="p*", b="p*", near=5, min=1.5, max=2)]
+        for r in good:
+            self.assertEqual(reqcheck.problem(r), "", r)
+            self.assertTrue(reqcheck.describe(r))
+        self.assertIn("frame", reqcheck.labels([good[5]]))
+
     def test_only_a_number_that_opens_a_line_counts_as_a_requirement(self):
         spec = "Legs L1..L4 (left) and R1..R4 (right)\nR1..R4 are right legs\nbo góc R5 cho mọi cạnh\nR2: a\n- **R3** b\n| R4 | c |\n### R6\n3. R7 d\nR10) e\n"
         self.assertEqual(sorted(reqcheck.numbered(spec)), ["R10", "R2", "R3", "R4", "R6", "R7"])
@@ -258,6 +277,64 @@ class RealSolids(unittest.TestCase):
             (dict(P, check="mass", density=1.27, min=20, max=30), True), (dict(P, check="mass", density=1.27, max=10), False),
             (dict(P, check="fits", box=[6, 100, 60]), True), (dict(P, check="fits", box=[70, 60, 7]), False),
             (dict(check="bbox", part="@all", size=[80, 50, 18]), True), (dict(check="bbox", part="lever", size=[1, 1, 1]), False),
+        ])
+
+
+# an open-top cup with 2 mm walls; a left/right pair of ears (ear_L tied to the cup by an arm, ear_R floating), a pair shifted 1 mm,
+# two panels with a 1.5 mm seam and a part made of two solids
+MODEL2 = """
+import build123d as bd
+from OCP.BRepTools import BRepTools
+cup = bd.Pos(0, 0, 20) * bd.Box(40, 40, 40) - bd.Pos(0, 0, 22) * bd.Box(36, 36, 40)
+parts = {"cup": cup, "ear_L": bd.Pos(10, 30, 5) * bd.Box(8, 6, 10), "ear_R": bd.Pos(10, -30, 5) * bd.Box(8, 6, 10),
+         "skew": bd.Pos(10, -31, 5) * bd.Box(8, 6, 10), "arm": bd.Pos(10, 23.5, 5) * bd.Box(4, 7, 4),
+         "panel_a": bd.Pos(0, 60, 1) * bd.Box(20, 10, 2), "panel_b": bd.Pos(21.5, 60, 1) * bd.Box(20, 10, 2),
+         "ear_LID_L": bd.Pos(-10, 30, 5) * bd.Box(8, 6, 10), "ear_LID_R": bd.Pos(-10, -30, 5) * bd.Box(8, 6, 10),
+         "hoop": bd.Pos(0, 0, 32) * (bd.Box(60, 60, 4) - bd.Box(50, 50, 4))}       # around the cup, 5 mm away: boxes overlap, solids do not touch
+for name, s in parts.items():
+    BRepTools.Write_s(s.solids()[0].wrapped, "out/%s.brep" % name)
+two = bd.Compound([bd.Pos(0, 100, 0) * bd.Box(2, 2, 2), bd.Pos(5, 100, 0) * bd.Box(2, 2, 2)])
+BRepTools.Write_s(two.wrapped, "out/twin.brep")
+"""
+
+
+@unittest.skipUnless(_docker_ready(), "needs Docker and the cadfabric-mech image")
+class RealSolidsAddedChecks(RealSolids):
+    """valid, bound, wall, symmetric, com, probe, connected and distance "near": the right value passes, a wrong one fails."""
+    @classmethod
+    def setUpClass(cls):
+        cls.box = sandbox.Box("reqtest2")
+        cls.box.put("model.py", MODEL2)
+        rc, out = cls.box.run(["sh", "-c", "mkdir -p out && python model.py"], 600)
+        assert rc == 0, out
+        with open(reqcheck.__file__, encoding="utf-8") as f:
+            cls.box.put("check_requirements.py", f.read())
+
+    def test_right_values_pass_and_wrong_values_fail(self):
+        C = {"part": "cup"}
+        self.grade([
+            (dict(C, check="valid"), True), (dict(check="valid", part="twin"), False), (dict(check="valid", part="twin", solids=2), True),
+            (dict(C, check="bound", zmax=[39.9, 40.1]), True), (dict(C, check="bound", zmax=[41, 45]), False),
+            (dict(C, check="bound", zmin=[None, 0]), True), (dict(C, check="bound", dx=[None, 39]), False),
+            (dict(check="bound", part="ear_[LR]", group=True, dy=[66, 66]), True), (dict(check="bound", part="ear_[LR]", group=True, dy=[None, 60]), False),
+            (dict(check="bound", part="ear_[LR]", dy=[6, 6]), True),
+            (dict(C, check="wall", min=1.8), True), (dict(C, check="wall", min=2.5), False),
+            (dict(C, check="wall", nominal=[1.9, 2.1]), True), (dict(C, check="wall", nominal=[3, 4]), False),
+            (dict(C, check="wall", min=1.9, within=[[-30, -30, 30], [30, 30, 41]]), True),
+            (dict(C, check="wall", min=1, within=[[100, 100, 100], [101, 101, 101]]), False),      # no sample point there: never a pass
+            (dict(check="symmetric", a="ear_L", b="ear_R", plane="y"), True), (dict(check="symmetric", a="ear_L", b="skew", plane="y"), False),
+            (dict(check="symmetric", a="cup", plane="x"), True), (dict(check="symmetric", a="ear_L", plane="x"), False),
+            (dict(check="symmetric", a="ear_*", swap=["_L", "_R"], plane="y"), True), (dict(check="symmetric", a="ear_*", swap=["_R", "_L"], plane="y"), True),
+            (dict(check="symmetric", a="*", swap=["ear_R", "skew"], plane="y"), False), (dict(check="symmetric", a="ear_*", swap=["_L", "_X"], plane="y"), False),
+            (dict(C, check="com", x=[-0.1, 0.1], z=[16.5, 16.8]), True), (dict(C, check="com", z=[20, None]), False),
+            (dict(C, check="probe", axis="z", at=[0, 0], hit=[0, 0]), True), (dict(C, check="probe", axis="z", at=[0, 0], **{"from": "+"}, hit=[2, 2]), True),
+            (dict(C, check="probe", axis="z", at=[0, 0], **{"from": "+"}, hit=[0, 0]), False),
+            (dict(C, check="probe", axis="z", at=[100, 100], miss=True), True), (dict(C, check="probe", axis="z", at=[0, 0], miss=True), False),
+            (dict(check="connected", part="ear_L", to="cup"), True), (dict(check="connected", part="ear_R", to="cup"), False),
+            (dict(check="connected", part="ear_*"), False), (dict(check="connected", part="panel_*", max_gap=2), True),
+            (dict(check="connected", part="panel_*"), False), (dict(check="connected", part="hoop", to="cup"), False),
+            (dict(check="distance", a="panel_*", b="panel_*", near=5, min=1.4, max=2.0), True),
+            (dict(check="distance", a="panel_*", b="panel_*", near=5, min=1.6), False), (dict(check="distance", a="panel_*", b="panel_*", near=1, max=2), False),
         ])
 
 

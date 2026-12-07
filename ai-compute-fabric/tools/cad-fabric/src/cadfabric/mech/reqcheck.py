@@ -11,6 +11,8 @@ AXES = {"x": 0, "y": 1, "z": 2}
 DEFAULT_TOL = 0.2                      # mm
 WHOLE = "@all"                         # selector: all parts taken together
 SHARED = 0.01                          # mm3 of common volume that counts as overlapping
+BOUND_FIELDS = ("xmin", "xmax", "ymin", "ymax", "zmin", "zmax", "dx", "dy", "dz")
+WALL_SAMPLES = 600                     # sample points per part for "wall" (spread over the faces by area)
 
 # check name -> (fields that must be present, fields that may be present, one-line help for whoever writes the list)
 CHECKS = {
@@ -21,9 +23,30 @@ CHECKS = {
              'full round holes of "diameter" in each matching part; "axis" x|y|z; "count" exact number; "positions" hole centres in the two other axes (axis z: [x,y]; axis x: [y,z]; axis y: [x,z]); "through" true/false; "depth" mm'),
     "cylinder": (("part", "diameter"), ("axis", "count", "positions", "length", "tol"), 'outer round features (shaft, pin, boss) of "diameter"; same fields as "hole", with "length"'),
     "mass": (("part", "density"), ("min", "max"), 'total mass in grams of the matching parts, "density" in g/cm3, "min"/"max" grams'),
-    "distance": (("a", "b"), ("min", "max"), 'smallest distance in mm between every part matching "a" and every part matching "b"; 0 = touching or overlapping. A "min" must be above 0 (use "no_overlap" for "must not intersect")'),
+    "distance": (("a", "b"), ("min", "max", "near"), 'smallest distance in mm between every part matching "a" and every part matching "b"; 0 = touching or overlapping. A "min" must be above 0 (use "no_overlap" for "must not intersect"). '
+                 '"near": only pairs closer than this many mm are judged (neighbours: seam gap between adjacent panels); at least one such pair must exist'),
     "no_overlap": (("a", "b"), (), 'no part matching "a" shares volume with any part matching "b" (touching is allowed)'),
     "fits": (("part", "box"), (), 'each matching part fits inside "box" [x,y,z] in mm in some axis-aligned orientation (printer bed, stock size)'),
+    "valid": (("part",), ("solids",), 'each matching part is a valid closed B-rep made of exactly "solids" solids (default 1)'),
+    "bound": (("part",), ("xmin", "xmax", "ymin", "ymax", "zmin", "zmax", "dx", "dy", "dz", "group", "tol"),
+              'one side or one size of the bounding box: each given field is a range [lo, hi] (null = open), e.g. "zmax": [805, 825] = the highest point '
+              'lies between 805 and 825 whatever the lowest is; "dy": [null, 850] = overall width at most 850. "group": true measures the matching parts '
+              'TOGETHER (overall width of a pair of mirrors); otherwise each matching part on its own'),
+    "wall": (("part",), ("min", "nominal", "within", "tol"),
+             'material thickness measured along the inward surface normal at points sampled over every face: "min" = thinnest sampled spot (mm); '
+             '"nominal" [lo, hi] = the typical (area-weighted median) wall; "within" [[x0,y0,z0],[x1,y1,z1]] = only sample points inside this world box (a local wall)'),
+    "symmetric": (("a", "plane"), ("b", "swap", "at", "tol"),
+                  'part "a" mirrored in the plane "plane" x|y|z = "at" (default 0) is the same solid as part "b" (left/right pair), or as itself when neither "b" nor "swap" is given; '
+                  '"swap" ["_L", "_R"]: "a" may be a pattern and each matching part is compared with the part named by that substitution, made only where the text ends a word ("_L" in "COWL_L_1", not in "LID"); '
+                  'passes when the two differ by less than a skin of "tol" mm over their surface'),
+    "com": (("part",), ("x", "y", "z", "tol"), 'centre of mass of the matching parts taken together (uniform density): "x"/"y"/"z" = [lo, hi] (null = open)'),
+    "probe": (("part", "axis", "at"), ("from", "hit", "miss", "tol"),
+              'a straight line parallel to "axis" x|y|z through "at" (the two other coordinates, as in "positions" of hole) meets the matching parts: '
+              '"from" "-" (default: coming from the negative side, first hit = lowest material) or "+"; "hit" [lo, hi] = coordinate of the first material met; '
+              '"miss": true = the line meets no material (an opening, a free passage)'),
+    "connected": (("part",), ("to", "max_gap"),
+                  'the matching parts form one connected structure, possibly through other parts (two parts are joined when they touch or are closer than "max_gap", default 0.2 mm); '
+                  'with "to": every matching part is joined, directly or through others, to a part matching "to" (nothing floats)'),
 }
 
 
@@ -81,6 +104,50 @@ def problem(r):
             return "cần ít nhất một trục dạng [min, max]"
         if any(g[0] is not None and g[1] is not None and g[1] <= g[0] for g in given):
             return "extent [min, max] cần max > min (không dùng extent cho toạ độ tâm một điểm)"
+    if r.get("to") is not None and not (isinstance(r["to"], str) and r["to"].strip()):
+        return "to phải là tên chi tiết"
+    for k in ("group", "miss"):
+        if r.get(k) is not None and not isinstance(r[k], bool):
+            return "%s phải là true hoặc false" % k
+    for k in ("max_gap", "near"):
+        if r.get(k) is not None and not (_num(r[k]) and r[k] >= 0):
+            return "%s phải là số không âm" % k
+    ranges = {"bound": BOUND_FIELDS, "com": tuple(AXES), "probe": ("hit",), "wall": ("nominal",)}.get(kind, ())
+    for k in ranges:
+        v = r.get(k)
+        if v is not None and not (_vec(v, 2, True) and any(x is not None for x in v) and (None in v or v[0] <= v[1])):
+            return "%s phải là khoảng [thấp, cao] (null = không giới hạn)" % k
+    if kind in ("bound", "com") and not any(r.get(k) is not None for k in ranges):
+        return "cần ít nhất một trong %s" % ", ".join(ranges)
+    if kind == "valid" and r.get("solids") is not None and not (isinstance(r["solids"], int) and not isinstance(r["solids"], bool) and r["solids"] >= 1):
+        return "solids phải là số nguyên dương"
+    if kind == "wall":
+        if r.get("min") is None and r.get("nominal") is None:
+            return "cần min hoặc nominal"
+        w = r.get("within")
+        if w is not None and not (isinstance(w, list) and len(w) == 2 and all(_vec(p, 3) for p in w) and all(w[0][i] < w[1][i] for i in range(3))):
+            return "within phải là [[x0,y0,z0],[x1,y1,z1]] với x0<x1, y0<y1, z0<z1"
+    if kind == "symmetric":
+        sw = r.get("swap")
+        if sw is not None and not (isinstance(sw, list) and len(sw) == 2 and all(isinstance(x, str) and x for x in sw) and sw[0] != sw[1]):
+            return "swap phải là cặp chuỗi khác nhau, ví dụ [\"_L\", \"_R\"]"
+        if sw is not None and r.get("b"):
+            return "chỉ dùng một trong b hoặc swap"
+        if r["plane"] not in AXES:
+            return "plane phải là x, y hoặc z"
+        if r.get("at") is not None and not _num(r["at"]):
+            return "at phải là số"
+    if kind == "probe":
+        if r["axis"] not in AXES:
+            return "axis phải là x, y hoặc z"
+        if not _vec(r["at"], 2):
+            return "at phải là cặp toạ độ của hai trục còn lại"
+        if r.get("from", "-") not in ("-", "+"):
+            return 'from phải là "-" hoặc "+"'
+        if (r.get("hit") is None) == (not r.get("miss")):
+            return "cần đúng một trong hit hoặc miss: true"
+    if kind == "distance" and r.get("near") is not None and r["near"] <= 0:
+        return "near phải lớn hơn 0"
     if kind in ("mass", "distance") and r.get("max") is None and not r.get("min"):
         return "cần max, hoặc min lớn hơn 0 (min 0 thì lúc nào cũng đạt)"
     if kind == "distance" and (r.get("min") or 0) > 0:
@@ -160,17 +227,41 @@ def describe(r):
         return ", ".join(bits)
     if k == "no_overlap":
         return "%s và %s không lấn thể tích nhau" % (r["a"], r["b"])
-    bounds = " và ".join(x for x in ("≥ %s" % n(r.get("min")) if r.get("min") is not None else "", "≤ %s" % n(r.get("max")) if r.get("max") is not None else "") if x)
+    rng = lambda v: "≥ %s" % n(v[0]) if v[1] is None else "≤ %s" % n(v[1]) if v[0] is None else "%s…%s" % (n(v[0]), n(v[1]))
+    if k == "valid":
+        return "%s là khối B-rep hợp lệ, kín, gồm đúng %d khối" % (who, r.get("solids") or 1)
+    if k == "bound":
+        names = {"dx": "bề rộng X", "dy": "bề rộng Y", "dz": "chiều cao Z"}
+        bits = ["%s %s" % (names.get(f, f[0] + " " + ("nhỏ nhất" if f.endswith("min") else "lớn nhất")), rng(r[f])) for f in BOUND_FIELDS if r.get(f) is not None]
+        return "%s%s: %s mm ±%g" % ("hộp bao chung của " if r.get("group") else "", who, ", ".join(bits), t)
+    if k == "wall":
+        bits = (["chỗ mỏng nhất ≥ %g" % r["min"]] if r.get("min") is not None else []) + (["bề dày điển hình (trung vị theo diện tích) %s" % rng(r["nominal"])] if r.get("nominal") else [])
+        where = " trong vùng %s…%s" % tuple("(%g, %g, %g)" % tuple(p) for p in r["within"]) if r.get("within") else ""
+        return "bề dày thành %s%s (đo theo pháp tuyến tại các điểm lấy mẫu): %s mm ±%g" % (who, where, ", ".join(bits), t)
+    if k == "symmetric":
+        other = ("chi tiết đổi %s→%s" % tuple(r["swap"])) if r.get("swap") else (r.get("b") or "chính nó")
+        return "%s đối xứng gương qua mặt %s = %g với %s (lệch dưới một lớp %g mm)" % (r["a"], r["plane"], r.get("at") or 0, other, t)
+    if k == "com":
+        return "trọng tâm %s: %s mm ±%g" % (who, ", ".join("%s %s" % (a, rng(r[a])) for a in AXES if r.get(a)), t)
+    if k == "probe":
+        other = [a for a in AXES if a != r["axis"]]
+        line = "đường thẳng song song %s qua %s=%g, %s=%g" % (r["axis"], other[0], r["at"][0], other[1], r["at"][1])
+        if r.get("miss"):
+            return "%s không gặp vật liệu của %s" % (line, who)
+        return "%s, đi từ phía %s, gặp vật liệu đầu tiên của %s tại %s %s mm ±%g" % (line, "âm" if r.get("from", "-") == "-" else "dương", who, r["axis"], rng(r["hit"]), t)
+    if k == "connected":
+        return "các chi tiết %s liền một khối (chạm hoặc cách ≤ %g mm)%s" % (r["part"], r.get("max_gap", DEFAULT_TOL), ", chi tiết nào cũng nối về %s" % r["to"] if r.get("to") else "")
+    bounds =" và ".join(x for x in ("≥ %s" % n(r.get("min")) if r.get("min") is not None else "", "≤ %s" % n(r.get("max")) if r.get("max") is not None else "") if x)
     if k == "mass":
         return "khối lượng %s %s g (khối lượng riêng %g g/cm³)" % (who, bounds, r["density"])
     if k == "distance":
-        return "khoảng cách %s ↔ %s %s mm" % (r["a"], r["b"], bounds)
+        return "khoảng cách %s ↔ %s %s mm%s" % (r["a"], r["b"], bounds, " (chỉ xét các cặp kề nhau, cách < %g mm)" % r["near"] if r.get("near") is not None else "")
     return "%s nằm lọt trong %s mm" % (who, " × ".join(n(x) for x in r["box"]))
 
 
 def labels(run):
     """Part names the list refers to (patterns included), for whoever has to name the parts."""
-    return sorted({r[k] for r in run for k in ("part", "a", "b") if r.get(k) and r[k] != WHOLE})
+    return sorted({r[k] for r in run for k in ("part", "a", "b", "to") if r.get(k) and r[k] != WHOLE})
 
 
 # ---------------- measuring (inside the sandbox) ----------------
@@ -302,26 +393,257 @@ def _shared(a, b):
     return abs(g.Mass())
 
 
+def _gprops(topo, volume=True):
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+    g = GProp_GProps()
+    (BRepGProp.VolumeProperties_s if volume else BRepGProp.SurfaceProperties_s)(topo, g)
+    return g
+
+
+def _in_range(v, want, t):
+    lo, hi = want
+    return (lo is None or v >= lo - t - 1e-9) and (hi is None or v <= hi + t + 1e-9)
+
+
+def _rng(v):
+    return "[%s, %s]" % tuple("—" if x is None else "%g" % x for x in v)
+
+
+def _boxes_of(parts, names, group):
+    boxes = [(n, _box(parts[n])) for n in names]
+    if group:
+        return [(" + ".join(names[:6]) + (" …" if len(names) > 6 else ""),
+                 (tuple(min(b[0][i] for _, b in boxes) for i in range(3)), tuple(max(b[1][i] for _, b in boxes) for i in range(3))))]
+    return boxes
+
+
+def wall_samples(shape, n_total=WALL_SAMPLES, within=None):
+    """-> [(thickness mm, weight mm2, point)]: from points spread over every face by area, the distance along the inward normal to the
+    next boundary of the material. A sample, not a proof: a thin spot between sample points can be missed."""
+    from OCP.BRepClass import BRepClass_FaceClassifier
+    from OCP.BRepGProp import BRepGProp_Face
+    from OCP.BRepTools import BRepTools
+    from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+    from OCP.TopAbs import TopAbs_IN
+    from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Vec
+    faces = shape.faces()
+    areas = [abs(_gprops(f.wrapped, False).Mass()) for f in faces]
+    total = sum(areas) or 1.0
+    hit = IntCurvesFace_ShapeIntersector(); hit.Load(shape.wrapped, 1e-7)
+    out = []
+    for f, area in zip(faces, areas):
+        k = max(1, int(round(math.sqrt(n_total * area / total))))
+        u0, u1, v0, v1 = BRepTools.UVBounds_s(f.wrapped)
+        gface, kept = BRepGProp_Face(f.wrapped), []
+        for i in range(k):
+            for j in range(k):
+                u, v = u0 + (u1 - u0) * (i + 0.5) / k, v0 + (v1 - v0) * (j + 0.5) / k
+                cls = BRepClass_FaceClassifier(); cls.Perform(f.wrapped, gp_Pnt2d(u, v), 1e-7)
+                if cls.State() != TopAbs_IN:
+                    continue
+                p, nv = gp_Pnt(), gp_Vec(); gface.Normal(u, v, p, nv)
+                if nv.Magnitude() < 1e-12:
+                    continue
+                q = (p.X(), p.Y(), p.Z())
+                if within and not all(within[0][a] <= q[a] <= within[1][a] for a in range(3)):
+                    continue
+                hit.Perform(gp_Lin(p, gp_Dir(-nv.X(), -nv.Y(), -nv.Z())), 1e-3, 1e9)
+                ws = [hit.WParameter(m) for m in range(1, hit.NbPnt() + 1)] if hit.IsDone() else []
+                if ws:
+                    kept.append((min(ws), q))
+        out += [(d, area / len(kept), q) for d, q in kept]
+    return out
+
+
+def _weighted_median(samples):
+    total, acc = sum(w for _, w, _ in samples), 0.0
+    for d, w, _ in sorted(samples, key=lambda s: s[0]):
+        acc += w
+        if acc >= total / 2:
+            return d
+    return samples[-1][0]
+
+
+def _mirror(shape, axis, at):
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf
+    normal, origin = [0.0] * 3, [0.0] * 3
+    normal[AXES[axis]], origin[AXES[axis]] = 1.0, float(at)
+    tr = gp_Trsf(); tr.SetMirror(gp_Ax2(gp_Pnt(*origin), gp_Dir(*normal)))
+    return BRepBuilderAPI_Transform(shape.wrapped, tr, True).Shape()
+
+
+def _common_volume(a, b, fuzzy=1e-4):
+    """Volume shared by a and b. A tiny fuzzy tolerance: two exactly coincident faces (a mirrored copy compared with its
+    twin) make the exact boolean return nothing at all, which read as "not symmetric"."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    try:
+        from OCP.TopTools import TopTools_ListOfShape as ShapeList            # OCP <= 7.7
+    except ImportError:
+        from OCP.collections import List_TopoDS_Shape as ShapeList             # newer OCP (what build123d 0.13 uses)
+    common = BRepAlgoAPI_Common()
+    args, tools = ShapeList(), ShapeList()
+    args.Append(a); tools.Append(b)
+    common.SetArguments(args); common.SetTools(tools)
+    if fuzzy:
+        common.SetFuzzyValue(fuzzy)
+    common.Build()
+    if not common.IsDone():
+        raise RuntimeError("kernel không tính được phần chung")
+    return abs(_gprops(common.Shape()).Mass())
+
+
+def probe_hits(shape, axis, at, from_side="-"):
+    """-> coordinates along `axis` where a line through `at` (the two other coordinates) enters or leaves the material, sorted from `from_side`."""
+    from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+    from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
+    k = AXES[axis]
+    lo, hi = _box(shape)
+    start, d = [0.0] * 3, [0.0] * 3
+    for i, c in zip([i for i in range(3) if i != k], at):
+        start[i] = float(c)
+    sign = 1.0 if from_side == "-" else -1.0
+    start[k] = (lo[k] - 10.0) if sign > 0 else (hi[k] + 10.0)
+    d[k] = sign
+    hit = IntCurvesFace_ShapeIntersector(); hit.Load(shape.wrapped, 1e-7)
+    hit.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*d)), 0.0, 1e9)
+    ws = sorted(hit.WParameter(m) for m in range(1, hit.NbPnt() + 1)) if hit.IsDone() else []
+    return [start[k] + sign * w for w in ws]
+
+
+def _measure_more(r, parts, k, t):
+    """The checks added for what real projects most often left unchecked: validity, one side/size of a box, wall thickness,
+    mirror symmetry, centre of mass, a local probe line, and connectivity. -> (ok, detail) or None when `k` is not one of them."""
+    if k == "valid":
+        want, bad, good = r.get("solids") or 1, [], []
+        for n in _select(parts, r["part"]):
+            s = parts[n]; count = len(s.solids())
+            volume = abs(_gprops(s.wrapped).Mass())
+            why = [w for w, cond in (("không hợp lệ", not s.is_valid), ("%d khối" % count, count != want), ("thể tích %.3g" % volume, volume <= 1e-9)) if cond]
+            (bad if why else good).append("%s: %s" % (n, ", ".join(why) or "hợp lệ, %d khối" % count))
+        return not bad, "; ".join((bad or good)[:12])
+    if k == "bound":
+        bad, good = [], []
+        for n, (lo, hi) in _boxes_of(parts, _select(parts, r["part"]), r.get("group")):
+            have = {"xmin": lo[0], "ymin": lo[1], "zmin": lo[2], "xmax": hi[0], "ymax": hi[1], "zmax": hi[2],
+                    "dx": hi[0] - lo[0], "dy": hi[1] - lo[1], "dz": hi[2] - lo[2]}
+            wrong = ["%s %.2f ngoài %s" % (f, have[f], _rng(r[f])) for f in BOUND_FIELDS if r.get(f) is not None and not _in_range(have[f], r[f], t)]
+            shown = ", ".join("%s %.2f" % (f, have[f]) for f in BOUND_FIELDS if r.get(f) is not None)
+            (bad if wrong else good).append("%s: %s" % (n, "; ".join(wrong) or shown))
+        return not bad, "; ".join((bad or good)[:12])
+    if k == "wall":
+        bad, good = [], []
+        for n in _select(parts, r["part"]):
+            samples = wall_samples(parts[n], within=r.get("within"))
+            if not samples:
+                bad.append("%s: không có điểm lấy mẫu nào%s" % (n, " trong vùng within" if r.get("within") else "")); continue
+            thin = min(samples, key=lambda s: s[0]); typical = _weighted_median(samples)
+            wrong = []
+            if r.get("min") is not None and thin[0] < r["min"] - t - 1e-9:
+                below = [x for x in samples if x[0] < r["min"] - t - 1e-9]
+                share = sum(x[1] for x in below) / (sum(x[1] for x in samples) or 1.0)
+                wrong.append("mỏng nhất %.2f tại (%.1f, %.1f, %.1f); %d/%d điểm (%.1f%% diện tích) dưới %g" % (
+                    (thin[0],) + tuple(thin[2]) + (len(below), len(samples), 100 * share, r["min"])))
+            if r.get("nominal") and not _in_range(typical, r["nominal"], t):
+                wrong.append("bề dày điển hình %.2f ngoài %s" % (typical, _rng(r["nominal"])))
+            shown = "%s: mỏng nhất %.2f, điển hình %.2f (%d điểm)" % (n, thin[0], typical, len(samples))
+            (bad if wrong else good).append(shown + ("; " + "; ".join(wrong) if wrong else ""))
+        return not bad, "; ".join((bad or good)[:12])
+    if k == "symmetric":
+        a_names = _select(parts, r["a"])
+        if r.get("swap"):
+            token = re.compile(re.escape(r["swap"][0]) + r"(?![A-Za-z0-9])")      # "_L" in "COWL_L_1" and "GRIP_L", not in "PANNIER_LID"
+            pairs = [(n, token.sub(r["swap"][1], n)) for n in a_names if token.search(n)]
+            if not pairs:
+                return False, "không chi tiết nào của %r có %r trong tên" % (r["a"], r["swap"][0])
+        else:
+            b_names = _select(parts, r["b"]) if r.get("b") else a_names
+            if len(a_names) != 1 or len(b_names) != 1:
+                return False, "a và b phải mỗi bên đúng một chi tiết (a: %d, b: %d); nhiều cặp thì dùng swap" % (len(a_names), len(b_names))
+            pairs = [(a_names[0], b_names[0])]
+        bad, good = [], []
+        for an, bn in pairs:
+            if bn not in parts:
+                bad.append("%s: thiếu chi tiết đối xứng %s" % (an, bn)); continue
+            a, b = parts[an], parts[bn]
+            m = _mirror(a, r["plane"], r.get("at") or 0)
+            va, vb = abs(_gprops(m).Mass()), abs(_gprops(b.wrapped).Mass())
+            common = _common_volume(m, b.wrapped)
+            skin = t * (abs(_gprops(a.wrapped, False).Mass()) + abs(_gprops(b.wrapped, False).Mass())) / 2
+            diff = max(va + vb - 2 * common, 0.0)
+            (good if diff <= skin + 1e-6 else bad).append("%s ↔ %s: khác nhau %.1f mm³ (cho phép %.1f = lớp %g mm), trùng %.2f%%" % (
+                an, bn, diff, skin, t, 100.0 * common / max(va, vb, 1e-12)))
+        return not bad, "; ".join((bad or good)[:12])
+    if k == "com":
+        names = _select(parts, r["part"])
+        props = [_gprops(parts[n].wrapped) for n in names]
+        mass = sum(abs(g.Mass()) for g in props) or 1e-12
+        c = [sum(abs(g.Mass()) * (g.CentreOfMass().X(), g.CentreOfMass().Y(), g.CentreOfMass().Z())[i] for g in props) / mass for i in range(3)]
+        wrong = ["%s %.2f ngoài %s" % (a, c[i], _rng(r[a])) for a, i in AXES.items() if r.get(a) and not _in_range(c[i], r[a], t)]
+        return not wrong, "trọng tâm (%.2f, %.2f, %.2f) của %d chi tiết%s" % (c[0], c[1], c[2], len(names), ("; " + "; ".join(wrong)) if wrong else "")
+    if k == "probe":
+        side = r.get("from", "-")
+        firsts = []
+        for n in _select(parts, r["part"]):
+            hits = probe_hits(parts[n], r["axis"], r["at"], side)
+            if hits:
+                firsts.append((hits[0], n))
+        if r.get("miss"):
+            return not firsts, "không gặp vật liệu" if not firsts else "gặp %s tại %s %.2f" % (firsts[0][1], r["axis"], firsts[0][0])
+        if not firsts:
+            return False, "đường thẳng không gặp vật liệu nào"
+        first = min(firsts) if side == "-" else max(firsts)
+        return _in_range(first[0], r["hit"], t), "gặp %s đầu tiên tại %s %.3f" % (first[1], r["axis"], first[0])
+    if k == "connected":
+        gap = r.get("max_gap", DEFAULT_TOL)
+        names = _select(parts, r["part"])
+        roots = _select(parts, r["to"]) if r.get("to") else []
+        nodes = sorted(parts)                                        # a chain may pass through any part (a bracket between two panels)
+        boxes = {n: _box(parts[n]) for n in nodes}
+        link = {n: set() for n in nodes}
+        for a, b in itertools.combinations(nodes, 2):
+            (la, ha), (lb, hb) = boxes[a], boxes[b]
+            if any(lb[i] - ha[i] > gap or la[i] - hb[i] > gap for i in range(3)):
+                continue
+            if parts[a].distance_to(parts[b]) <= gap + 1e-9:
+                link[a].add(b); link[b].add(a)
+        seen, start = set(), list(roots) or names[:1]
+        stack = list(start)
+        while stack:
+            n = stack.pop()
+            if n not in seen:
+                seen.add(n); stack.extend(link[n] - seen)
+        loose = [n for n in names if n not in seen]
+        return not loose, ("không nối được: %s" % ", ".join(loose[:15]) + (" …" if len(loose) > 15 else "")) if loose else "%d chi tiết liền nhau%s" % (len(names), " và nối về %s" % r["to"] if roots else "")
+    return None
+
+
 def measure(r, parts, cache):
     """-> (ok, detail) for one entry on {label: build123d shape}."""
     k, t = r["check"], r.get("tol", DEFAULT_TOL)
     if k == "parts":
         got = _select(parts, r["part"])
         return len(got) == r["count"], "có %d: %s" % (len(got), ", ".join(got[:12]))
-    for key in ("part", "a", "b"):
+    for key in ("part", "a", "b", "to"):
         if r.get(key) and not _select(parts, r[key]):
             return False, "không có chi tiết nào tên %r; các chi tiết: %s" % (r[key], ", ".join(sorted(parts)[:30]))
+    more = _measure_more(r, parts, k, t)
+    if more is not None:
+        return more
     if k == "distance":
-        low, pair = None, ""
+        low, pair, near = None, "", r.get("near")
         for a, b in itertools.product(_select(parts, r["a"]), _select(parts, r["b"])):
             if a != b:
                 d = parts[a].distance_to(parts[b])
+                if near is not None and d >= near:
+                    continue
                 if low is None or d < low:
                     low, pair = d, "%s ↔ %s" % (a, b)
                 if r.get("max") is not None and d > r["max"] + 1e-6:
                     return False, "%s ↔ %s cách %.3f mm" % (a, b, d)
         if low is None:
-            return False, "cần hai chi tiết khác nhau"
+            return False, "không có cặp nào cách nhau dưới %g mm" % near if near is not None else "cần hai chi tiết khác nhau"
         return r.get("min") is None or low >= r["min"] - 1e-6, "gần nhất %.3f mm (%s)" % (low, pair)
     if k == "no_overlap":
         pairs = {tuple(sorted(p)) for p in itertools.product(_select(parts, r["a"]), _select(parts, r["b"])) if p[0] != p[1]}

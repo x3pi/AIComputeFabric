@@ -13,6 +13,7 @@ from reportlab.lib.pagesizes import A3, landscape
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as pdf_canvas
+from .drawings_mep_struct import append_mep_and_struct_pdf_sheets, generate_mep_and_struct_dxfs
 from .lib_store import load_catalog, load_templates
 
 
@@ -373,7 +374,8 @@ def generate_dxf_drawings(spec: dict, out_dir: str, company_dir: str = None) -> 
 
     dxf2_path = os.path.join(out_dir, "A02_Mat_Dung_Va_Mat_Cat_AA.dxf")
     doc2.saveas(dxf2_path)
-    return [dxf1_path, dxf2_path]
+    extra_dxfs = generate_mep_and_struct_dxfs(spec, out_dir, _init_doc)
+    return [dxf1_path, dxf2_path] + extra_dxfs
 
 
 def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, check_data: dict, out_dir: str, company_dir: str = None) -> dict:
@@ -947,6 +949,7 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         c.drawRightString(cols_x[6] - 6, ry + 6, f"{b['total_vnd']:,}")
 
     c.showPage()
+    append_mep_and_struct_pdf_sheets(c, spec, _draw_title_block, f_reg, f_bld)
     c.save()
 
     # Render crisp PNG previews of key sheets using Pillow or pdftoppm/gs if available!

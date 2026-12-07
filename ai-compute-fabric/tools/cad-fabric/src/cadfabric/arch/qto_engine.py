@@ -1,8 +1,11 @@
 """4-Layer Architectural Quantity Takeoff (`AreaEngine` + `QTOEngine`) & Golden Fixture Calculator."""
 from decimal import Decimal, ROUND_HALF_UP
 import math
+from .brick_courses import compute_wall_brick_courses
 from .cell_topology import compute_tile_layout_2d, space_polygon
 from .lib_store import load_catalog, load_norms_and_prices
+from .material_tiers import compute_cabinet_cutlist
+from .rebar_bbs import compute_approved_bbs
 from .spec_schema import is_golden_demo_fixture
 
 
@@ -299,11 +302,15 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
             "qty": round(vol, 4), "unit": "m3", "formula": "V_waist_and_steps", "status": "VERIFIED",
         })
 
-    # 2b. Walls (Masonry + Plaster/Paint, deducting openings!)
+    # 2b. Walls (Masonry + Course-by-Course Brick Engine + Plaster/Paint, deducting openings!)
     total_bricks_equiv = 0
     total_mortar_m3 = 0.0
+    brick_courses = []
     for w in spec.get("walls") or []:
         st = storeys[w["storey_id"]]
+        w_ops = openings_by_wall.get(w["id"], [])
+        bc = compute_wall_brick_courses(w, w_ops, cat, int(st["height_mm"]))
+        brick_courses.append(bc)
         L_m = math.hypot(w["end_mm"][0] - w["start_mm"][0], w["end_mm"][1] - w["start_mm"][1]) / 1000.0
         H_m = (w.get("height_mm") or max(500, st["height_mm"] - 300)) / 1000.0  # clear height under beam
         gross_a = L_m * H_m
@@ -441,8 +448,66 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
                 "qty": len(flist), "unit": "cái", "formula": "exact_3d_node_degree_count", "status": "VERIFIED",
             })
 
-    # 2e. Mandatory Anti-Fabrication Unspecified Gates (Structural Rebar & Foundation Piling -> Null != 0!)
-    if not spec.get("approved_rebar_schedule"):
+    # 2d-ter. Layer-2 Exact 3D Electrical Panels, Lighting/Power/HVAC Devices & Conduit/Cable Runs
+    for pnl in spec.get("elec_panels") or []:
+        qto_records.append({
+            "element_id": pnl["id"], "ifc_guid": pnl["ifc_guid"], "storey_id": pnl["storey_id"],
+            "wbs": "06_SANITARY_MEP_KITCHEN", "work_code": pnl["work_code"],
+            "description": f"{pnl['name']} — {pnl['breaker']} [{pnl['id']}]",
+            "qty": 1, "unit": "tủ", "formula": "occurrence_count", "status": "VERIFIED",
+        })
+
+    if spec.get("elec_devices"):
+        dev_groups = {}
+        for dv in spec["elec_devices"]:
+            key = (dv["storey_id"], dv["work_code"], dv["kind"])
+            dev_groups.setdefault(key, []).append(dv)
+        unit_by_wc = {
+            "ELEC_LED_DOWNLIGHT_PC": "bộ",
+            "ELEC_OUTLET_SWITCH_SET": "bộ",
+            "HVAC_AC_EXHAUST_SET": "bộ",
+        }
+        for (sid_d, wc_d, kind_d), dlist in sorted(dev_groups.items()):
+            qto_records.append({
+                "element_id": f"ELDEV-{kind_d}-{sid_d}", "ifc_guid": dlist[0]["ifc_guid"], "storey_id": sid_d,
+                "wbs": "06_SANITARY_MEP_KITCHEN", "work_code": wc_d,
+                "description": f"Thiết bị điện/ĐH {dlist[0]['label']} tầng {sid_d} ({len(dlist)} vị trí)",
+                "qty": len(dlist), "unit": unit_by_wc.get(wc_d, "bộ"),
+                "formula": "exact_3d_device_count", "status": "VERIFIED",
+            })
+
+    if spec.get("elec_runs"):
+        erun_groups = {}
+        for er in spec["elec_runs"]:
+            key = (er["storey_id"], er["work_code"], er["circuit_type"], er["cable_spec"])
+            erun_groups.setdefault(key, []).append(er)
+        for (sid_e, wc_e, ctype_e, cspec_e), rlist in sorted(erun_groups.items()):
+            tot_m = sum(float(r["length_mm"]) for r in rlist) / 1000.0
+            qto_records.append({
+                "element_id": f"ELRUN-{ctype_e}-{sid_e}", "ifc_guid": rlist[0]["ifc_guid"], "storey_id": sid_e,
+                "wbs": "06_SANITARY_MEP_KITCHEN", "work_code": wc_e,
+                "description": f"Tuyến ống luồn & cáp điện 3D {cspec_e} tầng {sid_e} ({len(rlist)} đoạn)",
+                "qty": round(tot_m, 2), "unit": "md",
+                "formula": "exact_3d_rectilinear_astar_sum", "status": "VERIFIED",
+            })
+
+    # 2e. Structural Rebar (`BBS` when Engineer-Approved, otherwise Mandatory `Null != 0` Gate!) & Deep Foundation Gate
+    bbs_data = compute_approved_bbs(spec)
+    if bbs_data.get("approved"):
+        for rb in bbs_data["bars"]:
+            qto_records.append({
+                "element_id": f"REBAR-{rb['member_id']}-{rb['bar_mark']}",
+                "ifc_guid": rb["ifc_guid"],
+                "storey_id": rb["storey_id"],
+                "wbs": "02_STRUCTURE",
+                "work_code": "REBAR_CB400V_FABRICATED_KG",
+                "description": f"Cốt thép {rb['grade']} Ø{rb['diameter_mm']} [{rb['bar_mark']} - {rb['member_id']}] ({rb['count']} thanh × {rb['cut_length_mm']}mm, duyệt: {bbs_data['approval_id']})",
+                "qty": rb["mass_kg"],
+                "unit": "kg",
+                "formula": "L_centerline*pi*d^2/4*7850",
+                "status": "VERIFIED",
+            })
+    else:
         qto_records.append({
             "element_id": "STR-REBAR-ALL", "ifc_guid": spec["building_ifc_guid"], "storey_id": "ALL",
             "wbs": "01_FOUNDATION_AND_REBAR_GATE", "work_code": "STRUCTURAL_REBAR_UNSPECIFIED",
@@ -457,6 +522,17 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
             "qty": None, "unit": "hệ", "formula": "UNSPECIFIED_NEED_GEOTECH", "status": "MISSING",
         })
 
+    cab_cutlist = compute_cabinet_cutlist(spec, company_dir=company_dir)
+    brick_courses_summary = {
+        "walls_analyzed": len(brick_courses),
+        "total_whole_bricks": sum(x["whole_bricks"] for x in brick_courses),
+        "total_half_closers": sum(x["half_closers"] for x in brick_courses),
+        "total_other_cuts": sum(x["other_cuts"] for x in brick_courses),
+        "total_reused_offcuts": sum(x["reused_offcuts"] for x in brick_courses),
+        "total_net_bricks_needed": sum(x["net_bricks_needed"] for x in brick_courses),
+        "total_purchase_bricks": sum(x["purchase_bricks"] for x in brick_courses),
+    }
+
     return {
         "mode": "design_spec_project",
         "project_id": spec["project_id"],
@@ -465,7 +541,11 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
             "estimated_bricks_pieces": total_bricks_equiv,
             "estimated_mortar_m3": round(total_mortar_m3, 3),
         },
+        "brick_courses_summary": brick_courses_summary,
+        "brick_courses": brick_courses,
         "tile_layouts": tile_layouts,
+        "cabinet_cutlist": cab_cutlist,
+        "rebar_bbs": bbs_data,
         "qto_records": qto_records,
     }
 

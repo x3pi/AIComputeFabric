@@ -3,12 +3,17 @@ from shapely.geometry import Point, box
 from .cell_topology import space_polygon
 
 
-def evaluate_tropical_climate(spec: dict, catalog: dict) -> dict:
+def evaluate_tropical_climate(spec: dict, catalog: dict, rules: dict = None) -> dict:
     """Check:
       1. Habitable rooms (`bedroom`, `living`, `dining_shop`, `altar`) must have daylight access
          via street front (`y == 0`), rear courtyard, terrace, or central skylight (`void`) with WFR >= 10%.
-      2. West / Northwest sun exposure (`240..305 deg` azimuth) on front/rear facades without louvers/pergola/loggia.
+      2. West / Northwest sun exposure (azimuth range `west_facade_azimuth_deg`, default 235..305) on the front facade without louvers/pergola/loggia.
+    Thresholds come from `rules` (arch_checks.load_design_rules); without it the v0.24 values are used.
     """
+    rules = rules or {}
+    wfr_min = float(rules.get("daylight_wfr_min", 0.10))
+    min_glazed = float(rules.get("daylight_min_glazed_m2", 0.5))
+    west = rules.get("west_facade_azimuth_deg") or {"min": 235.0, "max": 305.0}
     site = spec["site"]
     W = float(site["width_mm"])
     D = float(site["depth_mm"])
@@ -72,13 +77,13 @@ def evaluate_tropical_climate(spec: dict, catalog: dict) -> dict:
             "wfr_ratio": round(wfr, 3),
             "has_daylight_zone": has_daylight_contact,
         })
-        if not has_daylight_contact or glazed_m2 < 0.5:
+        if not has_daylight_contact or glazed_m2 < min_glazed:
             blind_rooms.append(sp["id"])
-        elif wfr < 0.10:
+        elif wfr < wfr_min:
             low_wfr_rooms.append(sp["id"])
 
     west_warnings = []
-    is_front_west = 235.0 <= front_azimuth <= 305.0
+    is_front_west = float(west["min"]) <= front_azimuth <= float(west["max"])
     has_front_shading = any(fe.get("kind") in ("louver_screen", "pergola", "signage_planter") for fe in facade_elems)
     if is_front_west and not has_front_shading:
         west_warnings.append("Mặt tiền quay hướng Tây (%.0f°) nhưng chưa có hệ lam chắn nắng / loggia sâu." % front_azimuth)

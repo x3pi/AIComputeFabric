@@ -1,0 +1,21 @@
+{
+  "library": "design_rules",
+  "version": "0.1",
+  "status": "ASSUMED",
+  "disclaimer": "Ngưỡng của 6 gate A1..A6, tách khỏi mã ngày 2026-12-07 với ĐÚNG giá trị mã v0.24 đang dùng. Chưa đối chiếu toàn văn TCVN 4451:2012 / QCVN: kỹ sư của công ty phải xác nhận và ghi đè bằng <company_dir>/design_rules.json (chỉ cần các khoá muốn đổi).",
+  "rules": {
+    "stair_riser_mm": {"min": 140, "max": 180, "source": "thông lệ thiết kế nhà ở (chưa xác minh điều khoản)", "status": "ASSUMED"},
+    "stair_stride_2h_plus_b_mm": {"min": 595, "max": 650, "source": "công thức bước chân 2h+b ≈ 600–650 (thông lệ, chưa xác minh)", "status": "ASSUMED"},
+    "stair_headroom_min_mm": {"value": 2100, "source": "giá trị mã v0.24", "status": "ASSUMED"},
+    "stair_headroom_default_deduction_mm": {"value": 350, "source": "khi spec không cho thông thủy: chiều cao tầng trừ bề dày sàn giả định", "status": "ASSUMED"},
+    "door_swing_leaf_min_mm": {"value": 50, "source": "cánh rộng hơn mới coi là cửa mở quay (nhỏ hơn = cửa trượt)", "status": "ASSUMED"},
+    "door_swing_overlap_max_mm2": {"value": 1500, "source": "diện tích chồng lấn cung mở cửa với thiết bị được bỏ qua", "status": "ASSUMED"},
+    "fixture_default_bbox_mm": {"value": [500, 500, 750], "source": "kích thước bao khi danh mục thiếu bbox_mm", "status": "ASSUMED"},
+    "site_envelope_tolerance_mm": {"value": 5, "source": "dung sai vẽ tại ranh/khoảng lùi", "status": "ASSUMED"},
+    "wet_fixture_to_shaft_max_mm": {"value": 5500, "source": "xa hơn thì khó giữ độ dốc ống thoát ≥ 2% (giá trị mã v0.24)", "status": "ASSUMED"},
+    "daylight_wfr_min": {"value": 0.10, "source": "tỉ lệ diện tích kính / sàn tối thiểu (giá trị mã v0.24)", "status": "ASSUMED"},
+    "daylight_wfr_below_min_fails": {"value": false, "source": "v0.24 chỉ liệt kê phòng thiếu WFR, không đánh trượt; bật true để đánh trượt", "status": "ASSUMED"},
+    "daylight_min_glazed_m2": {"value": 0.5, "source": "dưới mức này coi là phòng mù", "status": "ASSUMED"},
+    "west_facade_azimuth_deg": {"min": 235, "max": 305, "source": "mặt tiền hướng Tây/Tây Bắc cần chắn nắng (giá trị mã v0.24; docstring cũ ghi 240)", "status": "ASSUMED"}
+  }
+}

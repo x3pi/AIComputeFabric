@@ -44,7 +44,7 @@ def load():
             cfg[k] = os.environ[env]
     if not cfg.get("worker"):
         cfg["worker"] = "qwen"
-    if cfg.get("design_mode") not in ("scene", "mech", "arch"):
+    if cfg.get("design_mode") not in ("scene", "mech", "arch", "style"):
         cfg["design_mode"] = DEFAULTS["design_mode"]
     cfg["_path"] = path
     from . import advisors
@@ -166,7 +166,7 @@ def validate_settings(s):
         return None, "unknown worker"
     out["worker"] = worker
     dm = str(s.get("design_mode") or DEFAULTS["design_mode"]).strip().lower()
-    if dm not in ("scene", "mech", "arch"):
+    if dm not in ("scene", "mech", "arch", "style"):
         return None, "unknown design_mode"
     out["design_mode"] = dm
     eff_choices = ("", "auto", "low", "medium", "high", "xhigh", "max", "think", "nothink")

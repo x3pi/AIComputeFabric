@@ -19,19 +19,28 @@ Rules:
 - Never coerce missing structural rebar or piling prices to 0.
 """
 
-ARCH_PROGRAM_SYSTEM = """You are the architectural planner for `cadfabric arch`.
+ARCH_PROGRAM_SYSTEM = """You are the architectural & facade vision planner for `cadfabric arch`.
+Inspect BOTH the user's Vietnamese brief AND any attached reference facade image(s) carefully.
 Extract lot dimensions (`width_mm`, `depth_mm`, `rear_setback_mm`), storey count (`floors`, `ground_height_mm`, `upper_height_mm`),
-and building orientation (`north_angle_deg`) from the user's Vietnamese brief into a single strict JSON object:
+building use (`"restaurant_shophouse"`, `"commercial_shophouse"`, or `"townhouse"`), exact signboard text visible on the facade (`signboard_text`),
+and signature facade features into a single strict JSON object (no extra prose outside JSON):
 
 {
-  "name": "Tên công trình",
+  "name": "Nhà Hàng Bánh Cuốn Cao Bằng (4 Tầng)",
+  "building_use": "restaurant_shophouse",
+  "signboard_text": "BÁNH CUỐN CAO BẰNG",
   "width_mm": 5000,
   "depth_mm": 18000,
   "rear_setback_mm": 1500,
   "floors": 4,
   "ground_height_mm": 3900,
   "upper_height_mm": 3400,
+  "north_angle_deg": 20.0,
   "has_ground_shop": true,
+  "has_planter_box_f2": true,
+  "has_recessed_balcony_f3": true,
+  "has_split_pergola_louvers_f4": true,
+  "has_rattan_pendants": true,
   "dimensions_confirmed_by_user": true
 }
 """

@@ -48,9 +48,16 @@ Mỗi dự án luôn được kiểm cơ bản (mỗi chi tiết là một khố
 | `hole` | lỗ tròn: cỡ, số lượng, vị trí, xuyên, độ sâu | `part`, `diameter`; `axis`, `count`, `positions`, `through`, `depth`, `tol` |
 | `cylinder` | trục, chốt, vấu | như `hole`, thay `depth` bằng `length` |
 | `mass` | khối lượng | `part`, `density`; `min`, `max` |
-| `distance` | khoảng cách nhỏ nhất (khe hở) | `a`, `b`; `min`, `max` |
+| `distance` | khoảng cách nhỏ nhất (khe hở) | `a`, `b`; `min`, `max`; `near` (chỉ xét cặp kề nhau: khe ghép giữa các tấm) |
 | `no_overlap` | hai nhóm chi tiết không lấn nhau | `a`, `b` |
 | `fits` | nằm lọt bàn in / phôi | `part`, `box` |
+| `valid` | khối B-rep hợp lệ, kín, đúng số khối | `part`; `solids` (mặc định 1) |
+| `bound` | một cạnh hoặc một kích thước của hộp bao (đỉnh cao nhất, bề rộng phủ bì…) | `part`; `xmin`…`zmax`, `dx`/`dy`/`dz` = [thấp, cao]; `group` (đo chung nhiều chi tiết) |
+| `wall` | bề dày thành, đo theo pháp tuyến tại ~600 điểm lấy mẫu | `part`; `min` (chỗ mỏng nhất), `nominal` [thấp, cao] (trung vị theo diện tích), `within` (chỉ một vùng) |
+| `symmetric` | đối xứng gương (cặp trái/phải hoặc tự đối xứng) | `a`, `plane`; `b` hoặc `swap` ["_L", "_R"] (mọi cặp một lần), `at`, `tol` |
+| `com` | trọng tâm (khối lượng riêng đều) | `part`; `x`/`y`/`z` = [thấp, cao] |
+| `probe` | một đường thẳng song song trục gặp vật liệu ở đâu (cao độ cục bộ, lỗ thông) | `part`, `axis`, `at`; `from` "-"/"+", `hit` [thấp, cao] hoặc `miss: true` |
+| `connected` | các chi tiết liền một khối / nối về chi tiết gốc (không lơ lửng), có thể qua chi tiết khác | `part`; `to`, `max_gap` |
 
 `part` nhận mẫu tên (`leg_*`) hoặc `@all` (cả cụm, không dùng cho `hole`/`cylinder`). Dung sai mặc định 0,2 mm.
 
@@ -69,7 +76,12 @@ Khi còn yêu cầu mà danh sách không đo được (hoặc đề có lắp g
 - Các cổng trên **không** phát hiện được phép kiểm sai về nội dung (ví dụ ghi cứng kích thước thay vì đo hình, hay trượt trên hình đúng).
 - Tệp sinh trước khi có các cổng này, hoặc sửa tay, không được chạy thử lại.
 
-- Chưa có phép kiểm cho: độ dày thành, bo góc/vát, ren, rãnh, hình không tròn, khớp quay và va chạm khi chuyển động, trọng tâm, độ bền, độ nhám. Muốn đo những thứ này thì viết `check.py` (ví dụ `examples/mech/spider/check.py`).
+- Chưa có phép kiểm cho: bo góc/vát, ren, rãnh, hình không tròn, khớp quay và va chạm khi chuyển động (quét nhiều tư thế), thể tích khoang rỗng, độ bền, độ nhám. Muốn đo những thứ này thì viết `check.py` (ví dụ `examples/mech/spider/check.py`).
+- `wall` là phép **lấy mẫu**: chỗ mỏng nằm giữa hai điểm mẫu có thể bị bỏ sót; kết quả ghi số điểm và % diện tích dưới ngưỡng để phân biệt một điểm ở mép với cả một vùng mỏng.
+
+### Độ mạnh của danh sách kiểm (đột biến hình học)
+
+Khi bản dựng đạt mọi phép kiểm, máy tự làm sai mô hình có chủ đích, mỗi lần một chỗ (dời 1 chi tiết theo X/Y/Z, kéo dài theo một trục, lấp hết lỗ tròn, bỏ hẳn chi tiết; bước thay đổi = max(1 mm, 2% đường chéo chi tiết)) rồi đo lại bằng `requirements.json`. Thay đổi không phép kiểm nào phát hiện được liệt kê là **điểm mù** trong `report.md` và `work/mutation.json`. Không tốn token, không tính vào đạt/trượt; giới hạn 40 chi tiết và 300 giây (tuỳ chọn `mutation`, `mutation_parts`, `mutation_seconds`). Chạy lại cho dự án có sẵn: `cadfabric mech mutate --project DIR`. Điểm mù không phải lúc nào cũng là lỗi (vị trí một chi tiết mà spec để tự do thì dời vẫn đạt), nhưng là chỗ cần đọc lại spec. Các phép đột biến chỉ thay đổi cả chi tiết; sai ở mức chi tiết nhỏ (gân, ren, bán kính bo) không được thử.
 
 ## Lệnh
 
@@ -80,6 +92,7 @@ cadfabric mech requirements --project DIR              # xem danh sách kiểm (
 cadfabric mech approve --project DIR                   # sau khi đọc plan.md; sửa spec/hw/plan/requirements thì phải duyệt lại
 cadfabric mech run     --project DIR --budget-usd 10   # chạy tiếp được: việc đã đạt không làm lại
 cadfabric mech edit    --project DIR --task leg --change "tăng bề dày thành thêm 1 mm"
+cadfabric mech mutate  --project DIR                   # đo lại không gọi AI + độ mạnh danh sách kiểm (đột biến)
 cadfabric mech status  --project DIR
 cadfabric mech view    --project DIR                   # mở mô hình 3D (out/assembly.step) trong CadFabric
 cadfabric mech animate --project DIR                   # dựng cảnh Blender khớp động (.blend/.glb) và xuất video MP4

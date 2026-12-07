@@ -223,13 +223,66 @@
       "id": "FURN-DINING-TABLE-4SEAT",
       "category": "furniture_loose",
       "ifc_class": "IfcFurniture",
-      "name": "Bộ bàn ăn quán gỗ sồi tự nhiên 1200x750mm kèm 4 ghế tựa lưng gỗ",
+      "name": "Bộ bàn ăn nhà hàng gỗ sồi tự nhiên 1200x750mm kèm 4 ghế tựa lưng mây đan truyền thống",
       "bbox_mm": [1200, 750, 750],
       "clearance_front_mm": 450,
       "unit": "bộ",
       "status": "VERIFIED",
       "scope_default": "owner_loose_furniture",
-      "price_vnd_demo": 4800000
+      "price_vnd_demo": 6200000
+    },
+    "FURN-VIP-ROUND-10SEAT": {
+      "id": "FURN-VIP-ROUND-10SEAT",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Bàn tiệc tròn phòng VIP gỗ sồi/óc chó Ø1800mm mâm xoay đá nung kết kèm 10 ghế tựa mây đan",
+      "bbox_mm": [1800, 1800, 760],
+      "clearance_front_mm": 550,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 28500000
+    },
+    "FURN-TEA-LOWTABLE-6SEAT": {
+      "id": "FURN-TEA-LOWTABLE-6SEAT",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Bàn thưởng trà & rượu đặc sản Cao Bằng gỗ nguyên tấm 1600x850mm kèm 6 ghế đôn mây",
+      "bbox_mm": [1600, 850, 680],
+      "clearance_front_mm": 450,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 14500000
+    },
+    "FURN-DISPLAY-HERITAGE-3200": {
+      "id": "FURN-DISPLAY-HERITAGE-3200",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Hệ tủ kệ gỗ sồi - mây đan trưng bày gốm truyền thống, mẹt tre & đèn LED hắt ấm 2700K",
+      "bbox_mm": [3200, 420, 2400],
+      "clearance_front_mm": 600,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 26500000
+    },
+    "KIT-PANTRY-SERVICE-1800": {
+      "id": "KIT-PANTRY-SERVICE-1800",
+      "category": "kitchen",
+      "ifc_class": "IfcFurniture",
+      "name": "Quầy bar trà & trạm soạn đồ phục vụ tầng (gỗ sồi ấm + mặt đá nung kết + chậu rửa âm inox)",
+      "bbox_mm": [1800, 650, 920],
+      "clearance_front_mm": 850,
+      "ports": [
+        {"kind": "cold_water_in", "diameter_mm": 21, "medium": "water"},
+        {"kind": "waste_drain_out", "diameter_mm": 60, "medium": "kitchen_waste"},
+        {"kind": "power_in", "diameter_mm": 20, "medium": "electric_220v_3kw"}
+      ],
+      "bundled_accessories": ["Chậu rửa âm quầy", "Vòi lọc nước uống", "Đèn hắt chân quầy"],
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 21500000
     },
     "LIGHT-RATTAN-PENDANT-420": {
       "id": "LIGHT-RATTAN-PENDANT-420",

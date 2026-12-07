@@ -51,10 +51,17 @@ class _WarmHandle:
         self.preload = tuple(preload)
         self.tmpdir = tempfile.mkdtemp(prefix="cfwarm-", dir="/tmp" if os.path.isdir("/tmp") else None)
         self.sock_path = os.path.join(self.tmpdir, "w.sock")
-        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        env = dict(
+            os.environ,
+            PYTHONDONTWRITEBYTECODE="1",
+            OMP_NUM_THREADS="1",
+            OPENBLAS_NUM_THREADS="1",
+            MKL_NUM_THREADS="1",
+        )
         src_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        existing_pp = env.get("PYTHONPATH", "")
-        env["PYTHONPATH"] = src_root + (os.pathsep + existing_pp if existing_pp else "")
+        if not src_root.endswith(("site-packages", "dist-packages")):
+            existing_pp = env.get("PYTHONPATH", "")
+            env["PYTHONPATH"] = src_root + (os.pathsep + existing_pp if existing_pp else "")
         cmd = [
             self.python_exe,
             "-u",

@@ -6,6 +6,8 @@
 **/.venv/
 **/.venv-arch/
 banh-cuon-cao-bang-bim/
+nha-hang-banh-cuon-cao-bang*/
+AI-House-BIM-v0.1.zip
 __pycache__/
 .pytest_cache/
 *.pyc

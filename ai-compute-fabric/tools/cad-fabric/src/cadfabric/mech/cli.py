@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="cadfabric mech", description=__doc__)
-    ap.add_argument("action", choices=("setup", "plan", "requirements", "approve", "run", "quick", "check", "audit", "export", "render", "inspect-joints", "edit", "revise", "status", "view", "animate"))
+    ap.add_argument("action", choices=("setup", "plan", "requirements", "approve", "run", "quick", "check", "audit", "export", "render", "inspect-joints", "edit", "revise", "status", "view", "animate", "mutate"))
     ap.add_argument("--project", default=".", help="folder with spec.md (or part.py for quick mode)")
     ap.add_argument("--request", help="plan/revise/quick: describe the machine, part, or requested design revision")
     ap.add_argument("--task", help="edit: task/part name to rebuild (without task_ prefix)")
@@ -32,6 +32,8 @@ def main(argv=None):
     ap.add_argument("--no-auto-eng", action="store_true", help="plan/revise: skip engineering research & calculation verification")
     ap.add_argument("--web", action="store_true", help="auto-eng: allow public internet search for standards and catalogs (default off)")
     ap.add_argument("--no-web", action="store_true", help="auto-eng: disable public internet search")
+    ap.add_argument("--mutation-parts", type=int, default=40, help="mutate: most parts to change (spread evenly; default 40)")
+    ap.add_argument("--mutation-seconds", type=float, default=300, help="mutate: time budget in seconds (default 300)")
     ap.add_argument("--frames", type=int, default=144, help="animate: number of frames at 24 fps (default 144 = 6s)")
     ap.add_argument("--no-browser", action="store_true", help="view: print the URL without opening a window/browser")
     ap.add_argument("--browser", action="store_true", help="view: open in the web browser instead of the desktop window")
@@ -101,9 +103,10 @@ def main(argv=None):
             return 0
         except (RuntimeError, OSError) as e:
             print("error: %s" % e, file=sys.stderr); return 2
-    if a.action == "check":
+    if a.action in ("check", "mutate"):
         try:
-            r = engine.check_project(a.project, box_cls, log=lambda m: print(m, flush=True))
+            r = engine.check_project(a.project, box_cls, log=lambda m: print(m, flush=True), mutation=a.action == "mutate",
+                                     mutation_parts=a.mutation_parts, mutation_seconds=a.mutation_seconds)
             if "report" in r:
                 print("\n" + open(r["report"], encoding="utf-8").read())
                 g = r.get("grade") or {}

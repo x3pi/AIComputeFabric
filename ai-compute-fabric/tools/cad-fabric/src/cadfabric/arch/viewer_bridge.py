@@ -8,18 +8,28 @@ import pygltflib
 
 
 CATEGORY_COLORS_RGBA = {
-    "IfcWall": (0.93, 0.89, 0.82, 1.0),             # Warm cream stucco #EDE3D2
-    "IfcSlab": (0.85, 0.83, 0.79, 1.0),             # Concrete/tile floor
-    "IfcColumn": (0.80, 0.78, 0.74, 1.0),           # Structural RC column
-    "IfcBeam": (0.82, 0.80, 0.76, 1.0),
-    "IfcDoor": (0.17, 0.19, 0.21, 0.88),            # Dark charcoal aluminum frame
-    "IfcWindow": (0.55, 0.78, 0.90, 0.55),          # Architectural glass
-    "IfcRailing": (0.62, 0.84, 0.92, 0.45),         # Tempered glass balustrade
-    "IfcShadingDevice": (0.73, 0.51, 0.31, 1.0),    # Warm oak timber louvers/pergola/signage #B9834F
-    "IfcStairFlight": (0.76, 0.60, 0.42, 1.0),      # Timber-tread stair
-    "IfcSanitaryTerminal": (0.97, 0.98, 0.99, 1.0), # Ceramic white sanitaryware
-    "IfcFurniture": (0.68, 0.48, 0.29, 1.0),        # Warm oak furniture
-    "IfcLightFixture": (0.88, 0.68, 0.38, 1.0),     # Woven rattan pendant lamp
+    "IfcWall": (0.93, 0.89, 0.82, 0.30),                     # Semi-transparent X-Ray wall so 3D pipes/wires/columns shine through!
+    "IfcSlab": (0.85, 0.83, 0.79, 0.36),                     # Semi-transparent floor slab
+    "IfcColumn": (0.58, 0.62, 0.68, 1.0),                    # Structural RC column
+    "IfcBeam": (0.64, 0.68, 0.74, 1.0),                      # Structural RC beam
+    "IfcFooting": (0.47, 0.52, 0.58, 1.0),                   # Foundation pad footing
+    "IfcDoor": (0.17, 0.19, 0.21, 0.72),                     # Dark charcoal aluminum frame
+    "IfcWindow": (0.55, 0.78, 0.90, 0.42),                   # Architectural glass
+    "IfcRailing": (0.62, 0.84, 0.92, 0.45),                  # Tempered glass balustrade
+    "IfcShadingDevice": (0.73, 0.51, 0.31, 0.85),            # Warm oak timber louvers/pergola/signage #B9834F
+    "IfcStairFlight": (0.76, 0.60, 0.42, 0.92),              # Timber-tread stair
+    "IfcSanitaryTerminal": (0.97, 0.98, 0.99, 1.0),          # Ceramic white sanitaryware
+    "IfcFurniture": (0.68, 0.48, 0.29, 0.75),                # Warm oak furniture
+    "IfcLightFixture": (0.98, 0.80, 0.18, 1.0),              # LED / Rattan light fixture (warm gold)
+    "IfcPipeSegment_CW": (0.01, 0.52, 0.82, 1.0),            # Cold water PPR supply pipe (Blue #0284C7)
+    "IfcPipeSegment_SAN": (0.92, 0.35, 0.05, 1.0),           # Sanitary uPVC 2%-sloped drain pipe (Orange #EA580C)
+    "IfcPipeFitting": (0.08, 0.42, 0.76, 1.0),               # Plumbing tee/elbow/trap
+    "IfcElectricDistributionBoard": (0.18, 0.24, 0.33, 1.0), # Main MSB / Storey DB switchboard
+    "IfcCableCarrierSegment_LIGHT": (0.09, 0.64, 0.29, 1.0), # Lighting PVC conduit (Green #16A34A)
+    "IfcCableCarrierSegment_POWER": (0.86, 0.15, 0.15, 1.0), # Power & 32A Kitchen Steamer cable/trunking (Red #DC2626)
+    "IfcOutlet": (0.92, 0.28, 0.12, 1.0),                    # Grounded 16A/20A socket
+    "IfcSwitchingDevice": (0.12, 0.72, 0.42, 1.0),           # Wall switch / 32A isolator
+    "IfcUnitaryEquipment": (0.85, 0.92, 0.98, 1.0),          # Commercial Inverter AC / Exhaust fan
 }
 
 
@@ -69,14 +79,19 @@ def export_glb_and_element_map(ifc_path: str, spec: dict, est_data: dict, out_gl
 
     # Map IFC GUID -> storey & element metadata from spec
     meta_by_guid = {}
-    for coll in ("walls", "slabs", "columns", "beams", "openings", "stairs", "railings", "facade_elements", "fixtures", "spaces"):
+    for coll in (
+        "walls", "slabs", "columns", "beams", "footings", "openings", "stairs", "railings",
+        "facade_elements", "fixtures", "spaces", "mep_runs", "mep_fittings",
+        "elec_panels", "elec_devices", "elec_runs",
+    ):
         for item in spec.get(coll) or []:
             meta_by_guid[item["ifc_guid"]] = {
                 "element_id": item["id"],
                 "storey_id": item.get("storey_id", ""),
                 "collection": coll,
-                "name": item.get("name", item["id"]),
+                "name": item.get("name") or item.get("label") or item.get("cable_spec") or item["id"],
                 "sku": item.get("sku"),
+                "system": item.get("system") or item.get("circuit_type") or "",
                 "status": item.get("status", "VERIFIED"),
             }
 
@@ -142,9 +157,14 @@ def export_glb_and_element_map(ifc_path: str, spec: dict, est_data: dict, out_gl
         ))
 
         cls_name = prod.is_a()
-        mat_idx = mat_index_by_cls.get(cls_name, 0)
         guid = prod.GlobalId
-        m_info = meta_by_guid.get(guid, {"element_id": prod.Name or guid, "storey_id": "", "collection": cls_name, "name": prod.Name or guid, "status": "VERIFIED"})
+        m_info = meta_by_guid.get(guid, {"element_id": prod.Name or guid, "storey_id": "", "collection": cls_name, "name": prod.Name or guid, "system": "", "status": "VERIFIED"})
+        mat_key = cls_name
+        if cls_name == "IfcPipeSegment":
+            mat_key = "IfcPipeSegment_CW" if "CW" in str(m_info.get("system", "")) or "WATER" in str(m_info.get("system", "")) else "IfcPipeSegment_SAN"
+        elif cls_name == "IfcCableCarrierSegment":
+            mat_key = "IfcCableCarrierSegment_LIGHT" if m_info.get("system") == "LIGHT" else "IfcCableCarrierSegment_POWER"
+        mat_idx = mat_index_by_cls.get(mat_key, mat_index_by_cls.get(cls_name, 0))
         node_name = m_info["element_id"]
 
         mesh_idx = len(gltf.meshes)

@@ -67,6 +67,14 @@
     "PVC_DRAIN_D110_M": {"unit": "md", "price_vnd": 165000, "scope": "work_installed", "name": "Ống thoát phân & trục đứng uPVC Class 2 D110 tạo dốc 2% kèm quang treo ty ren chống rung"},
     "PVC_DRAIN_D60_M": {"unit": "md", "price_vnd": 105000, "scope": "work_installed", "name": "Ống thoát nước sàn & chậu rửa uPVC Class 2 D60 tạo dốc 2% kèm phụ kiện treo"},
     "MEP_FITTING_PPR_PVC_PC": {"unit": "cái", "price_vnd": 42000, "scope": "work_installed", "name": "Phụ kiện tê thu, cút 90, chếch Y 45°, con thỏ ngăn mùi uPVC / PPR đồng bộ"},
+    "ELEC_CONDUIT_WIRE_LIGHT_M": {"unit": "md", "price_vnd": 68000, "scope": "work_installed", "name": "Ống luồn dây chống cháy uPVC Ø20 + Cáp đồng Cu/PVC 2x1.5mm² mạch chiếu sáng"},
+    "ELEC_CONDUIT_WIRE_POWER_M": {"unit": "md", "price_vnd": 96000, "scope": "work_installed", "name": "Ống luồn dây chống cháy uPVC Ø25 + Cáp đồng Cu/PVC 2x2.5mm² + E1.5mm² mạch ổ cắm RCBO"},
+    "ELEC_FEEDER_3P_CABLE_M": {"unit": "md", "price_vnd": 285000, "scope": "work_installed", "name": "Máng cáp sơn tĩnh điện 100x50 + Cáp động lực Cu/XLPE/PVC 4x10mm² + E6mm² cấp nguồn tủ tầng & bếp hơi"},
+    "ELEC_PANEL_MSB_DB_SET": {"unit": "tủ", "price_vnd": 6800000, "scope": "work_installed", "name": "Tủ điện phân phối âm tường/nổi kim loại sơn tĩnh điện kèm MCCB/MCB/RCBO chống giật 30mA & chống sét SPD"},
+    "ELEC_LED_DOWNLIGHT_PC": {"unit": "bộ", "price_vnd": 245000, "scope": "work_installed", "name": "Đèn LED Downlight âm trần 12W ánh sáng ấm 3000K CRI>90 (IP44 cho khu ướt/ban công)"},
+    "ELEC_OUTLET_SWITCH_SET": {"unit": "bộ", "price_vnd": 185000, "scope": "work_installed", "name": "Bộ ổ cắm đôi 3 chấu 16A có màn che / công tắc mặt viền kim loại + đế âm chống cháy"},
+    "HVAC_AC_EXHAUST_SET": {"unit": "bộ", "price_vnd": 14800000, "scope": "work_installed", "name": "Điều hòa Inverter thương mại 18,000-24,000 BTU kèm ống đồng bảo ôn / Quạt hút mùi vệ sinh"},
+    "REBAR_CB400V_FABRICATED_KG": {"unit": "kg", "price_vnd": 24500, "scope": "work_installed", "name": "Cốt thép chịu lực CB400-V / CB240-T gia công lắp dựng theo Bảng thống kê thép BBS kỹ sư ký duyệt (kèm dây buộc & con kê)"},
     "STRUCTURAL_REBAR_UNSPECIFIED": {"unit": "kg", "price_vnd": null, "scope": "requires_engineer_bbs", "name": "Cốt thép chịu lực toàn công trình (CHỜ HỒ SƠ KẾT CẤU & BẢNG THỐNG KÊ THÉP KỸ SƯ KÝ DUYỆT - Null != 0)"},
     "FOUNDATION_PILING_UNSPECIFIED": {"unit": "hệ", "price_vnd": null, "scope": "requires_geotech_survey", "name": "Cọc ép / Gia cố nền móng sâu (CHỜ KHẢO SÁT ĐỊA CHẤT KHU ĐẤT - Null != 0)"}
   }

@@ -2,7 +2,7 @@
 
 Project folder:  spec.md, [hw.py], [check.py]  |  plan.py, plan.md  |  work/ (state, accepted task code, every model reply)  |  out/ (STEP, parts, report)."""
 import ast, concurrent.futures, fnmatch, hashlib, inspect, json, os, pprint, re, shutil, subprocess, tempfile, time, tarfile
-from . import assembly_audit, cad_diag, cadlib, checklib, englib, exporters, params, prompts, reqcheck, video
+from . import assembly_audit, cad_diag, cadlib, checklib, englib, exporters, mutate, params, prompts, reqcheck, video
 from .. import activity, advisors, config as _cf_config, idioms as idioms_mod, materials as materials_mod
 from ..cq_backend import NOWIN
 
@@ -21,7 +21,10 @@ DEFAULTS = {"worker_tries": 3, "worker_tries_after_advice": 2, "strong_tries": 2
             # when none of them is the model's fault; "triage" also reviews what still fails at the end and the AI-written advisory checks
             "fix_stall_rounds": 2, "triage": True,
             # after the specification is written from calc.py: one review for contradictions between the two, handed back once
-            "spec_crosscheck": True}
+            "spec_crosscheck": True,
+            # after a build that passes, its solids are changed on purpose (moved, stretched, holes filled, removed) and measured again:
+            # how many changes the requirement list notices (information only, no tokens; capped in parts and seconds)
+            "mutation": True, "mutation_parts": 40, "mutation_seconds": 300}
 
 # a spec naming any of these is a mechanism, not a simple part: the advisor plans it
 MECHANISM_WORDS = re.compile(
@@ -1740,9 +1743,14 @@ class Project:
                     triaged = self.triage(work, best[2])
                 except Budget as e:
                     self.log(str(e))
+            found = None
+            if self.opt.get("mutation", True) and best[2].get("total") and best[2]["passed"] == best[2]["total"]:
+                if best[2] is not g:
+                    self.grade(work, judge, final)                    # the judge must hold the delivered solids
+                found = self.mutation(judge)
             advice = self.advisory(work, final)                       # before finish(): it rewrites model.py in the work box
             self.finish(work, final)
-            return self.report(None, best[2], advice, triaged)
+            return self.report(None, best[2], advice, triaged, mutation=found)
         finally:
             if judge:
                 judge.close()
@@ -1965,7 +1973,32 @@ class Project:
             self.log("could not write the STEP/STL files: " + out[-500:]); return
         work.save_folder("deliver", self.out)
 
-    def report(self, stopped=None, grade=None, advisory=None, triaged=None):
+    def mutation(self, judge):
+        """Mutation analysis of requirements.json on the solids the judge box holds (after grade()): work/mutation.json.
+        Information for whoever reads the list; it never changes pass/fail and costs no tokens."""
+        if not self.read("requirements.json", ""):
+            return None
+        started = time.time()
+        parts, seconds = int(self.opt.get("mutation_parts") or 40), float(self.opt.get("mutation_seconds") or 300)
+        try:
+            for mod in (reqcheck, mutate):
+                with open(mod.__file__, encoding="utf-8") as f:
+                    judge.put(os.path.basename(mod.__file__), f.read())
+            judge.put("requirements.json", self.read("requirements.json"))
+            rc, out = judge.run(["python", "mutate.py", "out", "requirements.json", str(parts), str(seconds)], int(seconds) + 900)
+            line = next((x for x in reversed(out.splitlines()) if x.startswith("MUTATION ")), None)
+            if not line:
+                raise RuntimeError("mutate.py failed (exit %d): %s" % (rc, out[-500:]))
+            found = json.loads(line[9:])
+        except (RuntimeError, ValueError, OSError) as err:
+            found = {"error": str(err)[:500]}
+        self.write("work/mutation.json", json.dumps(found, indent=1))
+        ok = found.get("score") is not None
+        self._ev("mark", text="Độ mạnh danh sách kiểm (đột biến): " + ("bắt %d/%d, %d điểm mù" % (found["killed"], found["mutants"], len(found["survivors"])) if ok else "không chạy được"),
+                 sec=round(time.time() - started, 1), ok=ok and not found["survivors"])
+        return found
+
+    def report(self, stopped=None, grade=None, advisory=None, triaged=None, mutation=None):
         s = self.state; calls = s["calls"]
         by = {}
         for c in calls:
@@ -1989,7 +2022,12 @@ class Project:
         calc_bad, calc_open = calc_coverage(calc, [c["id"] for c in auto_checks or ()])
         if calc_bad:
             status += " — %d calculation check(s) in calc.py FAIL" % len(calc_bad)
-        lines = ["# Mechanical build report", "", "Status: %s" % status, "Advisor cost: %.2f USD (local model: 0 USD cloud)" % s["usd"], ""]
+        lines = ["# Mechanical build report", "", "Status: %s" % status, "Advisor cost: %.2f USD (local model: 0 USD cloud)" % s["usd"]]
+        listed = len(measured) + len(ai) + len(unchecked)
+        if listed:
+            lines.append("Coverage: %d/%d requirement entries measured by the kernel (%.0f%%), %d only by AI-written code, %d not checked" % (
+                len(measured), listed, 100.0 * len(measured) / listed, len(ai), len(unchecked)))
+        lines.append("")
         if grade and grade.get("total"):
             lines += ["Checks: %d/%d%s" % (grade["passed"], grade["total"], "".join(", %s %s" % (k, grade[k]) for k in ("parts", "mass_g") if k in grade)), "", _failures(grade), ""]
         for title, found in (("still failing", triaged), ("advisory AI checks failing", (advisory or {}).get("triage"))):
@@ -2030,6 +2068,8 @@ class Project:
         if calc_open:
             lines += ["## Calculation checks not re-measured on the CAD (%d): calc.py used its own assumed geometry for these" % len(calc_open), ""]
             lines += ["- %s: %s" % (r["id"], r.get("text", "")) for r in calc_open] + [""]
+        if mutation:
+            lines += mutate.markdown(mutation)
         if unchecked:
             lines += ["## NOT checked (%d): passing the checks says nothing about these" % len(unchecked), ""]
             lines += ["- %s: %s — %s" % (u["id"], u["text"], u["why"]) for u in unchecked] + [""]
@@ -2395,14 +2435,15 @@ def animate(project_dir, blender_exe, ffmpeg_exe, box_cls, frames=144, log=print
     return {"blend": blend_path, "glb": glb_path, "mp4": mp4_path, "meta": meta_path, "frames": frames}
 
 
-def check_project(project_dir, box_cls, log=print):
-    """Re-run all deterministic checks (`requirements.json`, `check_auto.py`, `check_generic.py`) without calling any LLM."""
+def check_project(project_dir, box_cls, log=print, mutation=False, **options):
+    """Re-run all deterministic checks (`requirements.json`, `check_auto.py`, `check_generic.py`) without calling any LLM;
+    `mutation`: also measure how strong the requirement list is (mutate.py) when every check passes."""
     project_dir = os.path.abspath(project_dir)
     if os.path.isfile(os.path.join(project_dir, "part.py")) and not os.path.isfile(os.path.join(project_dir, "plan.py")):
         from . import quick
         return quick.run_quick_part(project_dir, box_cls, log=log)
 
-    p = Project(project_dir, worker=lambda *_: ("", {}), strong=lambda *_, **__: ("", {}), box=box_cls, log=log)
+    p = Project(project_dir, worker=lambda *_: ("", {}), strong=lambda *_, **__: ("", {}), box=box_cls, log=log, **options)
     plan = p.read("plan.py", "")
     model_py = p.read("out/model.py", "")
     if plan and os.path.isdir(p.path("work/tasks")):
@@ -2433,8 +2474,11 @@ def check_project(project_dir, box_cls, log=print):
                 judge.put("check_requirements.py", f.read())
             judge.put("requirements.json", reqs)
         g = p.grade(work, judge, module)
+        found = p.mutation(judge) if mutation and g.get("total") and g["passed"] == g["total"] else None
+        if mutation and found is None:
+            log("mutation analysis skipped: it needs requirements.json and a build that passes every check")
         adv = p.advisory(work, module)
-        return p.report(None, g, adv)
+        return p.report(None, g, adv, mutation=found)
     finally:
         work.close()
         judge.close()

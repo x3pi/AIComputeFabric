@@ -367,6 +367,7 @@ def main(argv=None):
     p = sub.add_parser("app"); p.add_argument("--port", type=int, default=8765); p.add_argument("--project", help="folder of the project this window is for (a different project = a different window)"); p.add_argument("--session", help="open this saved conversation"); p.add_argument("--view", help="relative file inside --project to open immediately (e.g. out/assembly.step)"); p.add_argument("--no-browser", action="store_true"); p.add_argument("--browser", action="store_true", help="use the web browser instead of the app window"); p.set_defaults(fn=cmd_app)
     sub.add_parser("mech", add_help=False, help="mechanical mode: advisor plans, local model builds, checks decide (see: cadfabric mech --help)")
     sub.add_parser("arch", add_help=False, help="architectural & OpenBIM mode: DesignSpec -> IFC4/STEP -> QTO/BOQ -> SVG/DXF/PDF/Cycles (see: cadfabric arch --help)")
+    sub.add_parser("style", add_help=False, help="industrial styling & Class-A mode: SubD/Gordon -> Flanged NURBS B-Rep STEP -> B-Side Mounts -> Zebra QA (see: cadfabric style --help)")
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] == ["mech"]:
         from .mech import cli as mech_cli
@@ -374,6 +375,9 @@ def main(argv=None):
     if argv[:1] == ["arch"]:
         from .arch import cli as arch_cli
         return arch_cli.main(argv[1:])
+    if argv[:1] == ["style"]:
+        from .style import cli as style_cli
+        return style_cli.main(argv[1:])
     a = ap.parse_args(argv)
     return a.fn(a)
 

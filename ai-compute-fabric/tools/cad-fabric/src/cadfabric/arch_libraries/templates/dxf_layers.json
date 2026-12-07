@@ -16,7 +16,14 @@
     {"name": "A-FURN", "color_aci": 252, "hex": "#64748B", "linetype": "CONTINUOUS", "lineweight_mm": 0.13, "desc": "Nội thất bố trí"},
     {"name": "A-DIMS", "color_aci": 6, "hex": "#334155", "linetype": "CONTINUOUS", "lineweight_mm": 0.13, "desc": "Đường kích thước 3 lớp"},
     {"name": "A-ANNO-ROOM", "color_aci": 7, "hex": "#0F172A", "linetype": "CONTINUOUS", "lineweight_mm": 0.20, "desc": "Nhãn tên phòng, diện tích & cốt cao độ"},
-    {"name": "A-TITL", "color_aci": 7, "hex": "#0F172A", "linetype": "CONTINUOUS", "lineweight_mm": 0.35, "desc": "Khung bản vẽ & Khung tên"}
+    {"name": "A-TITL", "color_aci": 7, "hex": "#0F172A", "linetype": "CONTINUOUS", "lineweight_mm": 0.35, "desc": "Khung bản vẽ & Khung tên"},
+    {"name": "S-FOOT", "color_aci": 30, "hex": "#B45309", "linetype": "DASHED", "lineweight_mm": 0.25, "desc": "Đài móng & đà kiềng BTCT"},
+    {"name": "S-BEAM", "color_aci": 1, "hex": "#B91C1C", "linetype": "CONTINUOUS", "lineweight_mm": 0.30, "desc": "Hệ dầm khung BTCT"},
+    {"name": "P-CWTR", "color_aci": 5, "hex": "#0284C7", "linetype": "CONTINUOUS", "lineweight_mm": 0.30, "desc": "Ống cấp nước sạch PPR áp lực"},
+    {"name": "P-SANR", "color_aci": 30, "hex": "#EA580C", "linetype": "DASHED", "lineweight_mm": 0.35, "desc": "Ống thoát nước thải uPVC dốc 2%"},
+    {"name": "E-LITE", "color_aci": 3, "hex": "#15803D", "linetype": "CONTINUOUS", "lineweight_mm": 0.22, "desc": "Mạch đèn chiếu sáng & công tắc"},
+    {"name": "E-POWR", "color_aci": 1, "hex": "#DC2626", "linetype": "CONTINUOUS", "lineweight_mm": 0.28, "desc": "Mạch điện ổ cắm & cáp nguồn động lực bếp"},
+    {"name": "E-PNLS", "color_aci": 6, "hex": "#7E22CE", "linetype": "CONTINUOUS", "lineweight_mm": 0.35, "desc": "Tủ điện tổng MSB & tủ phân phối tầng DB"}
   ]
 }
 

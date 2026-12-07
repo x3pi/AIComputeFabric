@@ -6,8 +6,11 @@ import json
 import os
 import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from .estimate_pdf import export_estimate_pdf
 from .lib_store import load_catalog, load_norms_and_prices
+from .material_tiers import compare_material_tiers, compute_method_b_resources
 from .qto_engine import compute_golden_demo_qto_and_cost, compute_project_qto
+from .rebar_bbs import csv_safe_cell, export_bbs_csv
 from .spec_schema import is_golden_demo_fixture
 
 
@@ -149,7 +152,7 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
     priced_count = sum(1 for ln in boq_lines if ln["line_total_vnd"] is not None)
     total_count = len(boq_lines)
 
-    return {
+    out_est = {
         "project_id": spec["project_id"],
         "currency": "VND",
         "pricebook_source_id": norms["source_id"],
@@ -178,6 +181,10 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
         "boq_lines": boq_lines,
         "procurement_bom": list(bom_groups.values()),
     }
+    concrete_mode = str(spec.get("concrete_supply_mode") or "readymix")
+    out_est["method_b_resources"] = compute_method_b_resources(qto_data, concrete_supply_mode=concrete_mode)
+    out_est["material_tiers_comparison"] = compare_material_tiers(out_est)
+    return out_est
 
 
 def export_cost_deliverables(qto_data: dict, est_data: dict, out_dir: str) -> dict:
@@ -187,6 +194,9 @@ def export_cost_deliverables(qto_data: dict, est_data: dict, out_dir: str) -> di
     qto_csv_path = os.path.join(out_dir, "qto.csv")
     bom_csv_path = os.path.join(out_dir, "bom_procurement.csv")
     est_json_path = os.path.join(out_dir, "estimate.json")
+    est_pdf_path = os.path.join(out_dir, "estimate.pdf")
+    res_csv_path = os.path.join(out_dir, "resource_summary.csv")
+    bbs_csv_target = os.path.join(out_dir, "bbs.csv")
     boq_xlsx_path = os.path.join(out_dir, "boq.xlsx")
 
     with open(areas_path, "w", encoding="utf-8") as f:
@@ -198,15 +208,34 @@ def export_cost_deliverables(qto_data: dict, est_data: dict, out_dir: str) -> di
         wr = csv.writer(f)
         wr.writerow(["element_id", "ifc_guid", "storey_id", "wbs", "work_code", "description", "qty", "unit", "formula", "status"])
         for r in qto_data.get("qto_records", []):
-            wr.writerow([r["element_id"], r["ifc_guid"], r["storey_id"], r["wbs"], r["work_code"], r["description"],
-                         "" if r["qty"] is None else r["qty"], r["unit"], r["formula"], r["status"]])
+            wr.writerow([
+                csv_safe_cell(r["element_id"]), csv_safe_cell(r["ifc_guid"]), csv_safe_cell(r["storey_id"]),
+                csv_safe_cell(r["wbs"]), csv_safe_cell(r["work_code"]), csv_safe_cell(r["description"]),
+                "" if r["qty"] is None else r["qty"], csv_safe_cell(r["unit"]), csv_safe_cell(r["formula"]), csv_safe_cell(r["status"]),
+            ])
 
     with open(bom_csv_path, "w", encoding="utf-8", newline="") as f:
         wr = csv.writer(f)
         wr.writerow(["sku", "name", "category", "total_qty", "unit", "unit_price_vnd", "total_vnd", "responsibility", "bundled_accessories_included", "source_id"])
         for b in est_data.get("procurement_bom", []):
-            wr.writerow([b["sku"], b["name"], b["category"], b["total_qty"], b["unit"], b["unit_price_vnd"], b["total_vnd"],
-                         b["responsibility"], b["bundled_accessories_do_not_double_buy"], b["source_id"]])
+            wr.writerow([
+                csv_safe_cell(b["sku"]), csv_safe_cell(b["name"]), csv_safe_cell(b["category"]),
+                b["total_qty"], csv_safe_cell(b["unit"]), b["unit_price_vnd"], b["total_vnd"],
+                csv_safe_cell(b["responsibility"]), csv_safe_cell(b["bundled_accessories_do_not_double_buy"]), csv_safe_cell(b["source_id"]),
+            ])
+
+    with open(res_csv_path, "w", encoding="utf-8", newline="") as f:
+        wr = csv.writer(f)
+        wr.writerow(["resource_code", "name", "consumption_net", "consumption_unit", "purchase_qty_rounded", "purchase_pack_unit", "unit_price_demo_vnd", "line_total_demo_vnd"])
+        for rl in (est_data.get("method_b_resources") or {}).get("resource_lines", []):
+            wr.writerow([
+                csv_safe_cell(rl["resource_code"]), csv_safe_cell(rl["name"]), rl["consumption_net"],
+                csv_safe_cell(rl["consumption_unit"]), rl["purchase_qty_rounded"], csv_safe_cell(rl["purchase_pack_unit"]),
+                rl["unit_price_demo_vnd"], rl["line_total_demo_vnd"],
+            ])
+
+    bbs_written = export_bbs_csv(qto_data.get("rebar_bbs"), bbs_csv_target)
+    export_estimate_pdf(qto_data, est_data, est_pdf_path)
 
     # Build clean multi-sheet Excel Workbook
     wb = openpyxl.Workbook()
@@ -319,14 +348,44 @@ def export_cost_deliverables(qto_data: dict, est_data: dict, out_dir: str) -> di
     ws_bom.column_dimensions["B"].width = 52
     ws_bom.column_dimensions["I"].width = 48
 
+    # Sheet 5: Course-by-Course Brick Engine (`05_XEP_GACH_XAY_HANG`)
+    ws_brk = wb.create_sheet("05_XEP_GACH_XAY_HANG")
+    br_h = ["Mã tường", "Tầng", "Số lớp xây", "Số hàng gạch", "DT mặt ròng (m²)", "Viên nguyên", "Viên nửa đầu hồi", "Mảnh cắt cửa", "Tận dụng đề-xê", "Viên mua (+3%)"]
+    ws_brk.append(br_h)
+    for c_i in range(1, len(br_h) + 1):
+        ws_brk.cell(1, c_i).fill = hdr_fill
+        ws_brk.cell(1, c_i).font = hdr_font
+    for bc in qto_data.get("brick_courses", []):
+        ws_brk.append([
+            bc["wall_id"], bc["storey_id"], bc["wyths"], bc["courses_count"], bc.get("net_face_m2", 0.0),
+            bc["whole_bricks"], bc["half_closers"], bc["other_cuts"], bc["reused_offcuts"], bc["purchase_bricks"],
+        ])
+
+    # Sheet 6: Method-B Resource Breakdown & Material Tiers (`06_HAO_PHI_VAT_TU_GOI`)
+    ws_res = wb.create_sheet("06_HAO_PHI_VAT_TU_GOI")
+    rh = ["Mã nguồn lực", "Tên vật tư rời / Nhân công / Ca máy (Phương pháp B)", "Định mức ròng", "ĐVT ròng", "SL đặt mua (làm tròn bao/thùng)", "Quy cách mua", "Đơn giá DEMO", "Thành tiền DEMO"]
+    ws_res.append(rh)
+    for c_i in range(1, len(rh) + 1):
+        ws_res.cell(1, c_i).fill = hdr_fill
+        ws_res.cell(1, c_i).font = hdr_font
+    for rl in (est_data.get("method_b_resources") or {}).get("resource_lines", []):
+        ws_res.append([
+            rl["resource_code"], rl["name"], rl["consumption_net"], rl["consumption_unit"],
+            rl["purchase_qty_rounded"], rl["purchase_pack_unit"], rl["unit_price_demo_vnd"], rl["line_total_demo_vnd"],
+        ])
+
     wb.save(boq_xlsx_path)
-    return {
+    out_files = {
         "areas_json": areas_path,
         "estimate_json": est_json_path,
+        "estimate_pdf": est_pdf_path,
         "qto_csv": qto_csv_path,
         "bom_csv": bom_csv_path,
+        "resource_csv": res_csv_path,
         "boq_xlsx": boq_xlsx_path,
+        "bbs_csv": bbs_written,
     }
+    return out_files
 
 
 def diff_revisions(spec_a: dict, spec_b: dict, pricebook_path: str = None) -> dict:

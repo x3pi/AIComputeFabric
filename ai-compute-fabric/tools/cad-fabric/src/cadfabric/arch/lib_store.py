@@ -53,6 +53,12 @@ def load_norms_and_prices(pricebook_path=None):
     return base
 
 
+def load_sources_lock():
+    path = os.path.join(_base_dir(), "norms_materials", "SOURCES.lock.json")
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
 def search_catalog(query="", category=None, company_dir=None):
     cat = load_catalog(company_dir)["items"]
     q = str(query or "").strip().lower()

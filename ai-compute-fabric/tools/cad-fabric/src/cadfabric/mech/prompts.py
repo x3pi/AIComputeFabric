@@ -14,6 +14,7 @@ Available checks (lengths in mm; "part" is a part label, may be a pattern such a
 Rules:
 - Cover EVERY requirement of the specification, using its own number as "id" (one requirement may need several entries: R3a, R3b).
 - If a requirement (or part of it) cannot be measured by these checks, keep it with "check": null and "why": what would be needed to verify it. Never replace it by a weaker check that merely looks related.
+- Before writing "check": null, look again at the checks: one side of a box (highest point, overall width of several parts) is "bound", material thickness is "wall", left/right pairs are "symmetric" with "swap", nothing floating is "connected", a local height or a free opening is "probe", a gap between neighbouring panels is "distance" with "near", a valid single solid is "valid", the centre of mass is "com".
 - NEVER map a port/attachment center coordinate (a single point like `Z = 20 mm`) onto whole-part `"extent": {"z": [20, 20]}` (`extent` measures `[min, max]` of the entire solid bounding box and requires `max > min`). Use `"check": null` when only local port coordinates are constrained.
 - NEVER use `"distance"` with `"min" > 0` between two parts that attach, mate, weld, or touch at a joint/port (e.g. `"clearance >= 1 mm excluding the port"`): whole-solid minimum distance is `0` at any touching joint, so use `"check": null` for that requirement.
 - Set `"any_order": true` on `"bbox"` ONLY when all three `[x, y, z]` values are non-null numbers.

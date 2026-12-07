@@ -24,6 +24,11 @@ def cmd_validate(a):
 def cmd_qto(a):
     res = engine.run_qto_and_estimate(a.project, rev=a.rev, pricebook_path=a.pricebook, backend=a.backend)
     print(json.dumps(res, ensure_ascii=False, indent=2))
+    if getattr(a, "require_complete", False):
+        est = res.get("estimate") or res.get("golden") or {}
+        miss = (est.get("mode_2_detailed_boq_summary") or {}).get("missing_or_unapproved_items") or est.get("missing_items") or []
+        if miss:
+            return 3
     return 0
 
 
@@ -39,11 +44,39 @@ def cmd_build(a):
         print("BUILD ERROR:", e, file=sys.stderr)
         return 4
     print(json.dumps(res, ensure_ascii=False, indent=2))
-    return 0 if res["checks"]["all_ok"] else 4
+    if not res["checks"]["all_ok"]:
+        return 4
+    if getattr(a, "require_complete", False) and res["estimate_summary"]["missing_gates_count"] > 0:
+        return 3
+    return 0
+
+
+def cmd_approve(a):
+    try:
+        res = engine.record_role_approval(a.project, a.rev, a.role, a.by, license_id=a.license_id, note=a.note)
+    except ValueError as e:
+        print("APPROVAL REJECTED:", e, file=sys.stderr)
+        return 2
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
 
 
 def cmd_render(a):
     res = engine.render_architectural_views(a.project, rev=a.rev, samples=a.samples)
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_package(a):
+    res = engine.package_handover_zip(a.project, rev=a.rev, out_zip=a.out)
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_video(a):
+    res = engine.render_architectural_video(
+        a.project, rev=a.rev, out_mp4=a.out, samples=a.samples, frames_per_act=a.frames_per_act
+    )
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
 
@@ -56,19 +89,49 @@ def cmd_diff(a):
 
 
 def cmd_plan(a):
+    import base64
+    import mimetypes
+    import os
     from .. import advisors, config
     from ..llm import LLM
     cfg = config.load()
     llm = LLM(cfg)
-    mode, p_mod, p_eff = advisors.parse_model_spec(a.advisor or cfg["planner"], cfg)
+    imgs = []
+    for pth in (getattr(a, "image", None) or []):
+        if not os.path.isfile(pth):
+            print(f"IMAGE NOT FOUND: {pth}", file=sys.stderr)
+            return 2
+        mime = mimetypes.guess_type(pth)[0] or "image/jpeg"
+        with open(pth, "rb") as fi:
+            imgs.append({"name": os.path.basename(pth), "mime": mime, "data": base64.b64encode(fi.read()).decode("ascii")})
 
-    def ask_fn(system, user):
-        m = advisors.chat_model(cfg, mode, llm, system, user, timeout=600, max_tokens=4096, temperature=0.1,
-                                submodel=p_mod or None, effort=p_eff or None)
-        return m["content"], m.get("usage") or {}
+    chosen = a.advisor or cfg["planner"]
+    mode, p_mod, p_eff = advisors.parse_model_spec(chosen, cfg)
+    if imgs and not a.advisor:
+        adv_obj = {"id": mode, "type": "cli", "preset": mode} if mode in ("codex", "agy") else advisors.find(cfg, mode)
+        if mode not in ("qwen", "nothink", "think") and not advisors.can_see_images(adv_obj):
+            for cand in ("agy", "claude", "qwen"):
+                if cand == "qwen" or advisors.find_exe(cand, cfg):
+                    mode, p_mod, p_eff = cand, None, None
+                    break
 
-    res = nl_planner.plan_from_nl(" ".join(a.request), a.project, ask_fn)
-    print(json.dumps({"ok": True, "spec_path": res["spec_path"], "usage": res["usage"]}, ensure_ascii=False, indent=2))
+    def ask_fn(system, user, **_kw):
+        reply, usage = advisors.chat_model(
+            cfg, mode, llm, system, user, timeout=600, max_tokens=4096, temperature=0.1,
+            images=imgs or None, vision=bool(imgs), submodel=p_mod or None, effort=p_eff or None,
+        )
+        return reply, usage or {}
+
+    req_txt = " ".join(a.request)
+    res = nl_planner.plan_from_nl(req_txt, a.project, ask_fn, has_reference_image=bool(imgs))
+    print(json.dumps({
+        "ok": True,
+        "advisor_used": mode,
+        "images_used": [im["name"] for im in imgs],
+        "extracted_params": res.get("params") or {},
+        "spec_path": res["spec_path"],
+        "usage": res["usage"],
+    }, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -80,10 +143,12 @@ def cmd_edit(a):
     wmode, w_mod, w_eff = advisors.parse_model_spec(a.worker or cfg.get("worker") or "qwen", cfg)
     spec, _ = engine.load_spec(a.project, a.from_rev)
 
-    def ask_worker(system, user):
-        m = advisors.chat_model(cfg, wmode, llm, system, user, timeout=300, max_tokens=2048, temperature=0.1,
-                                submodel=w_mod or None, effort=w_eff or None)
-        return m["content"], m.get("usage") or {}
+    def ask_worker(system, user, **_kw):
+        reply, usage = advisors.chat_model(
+            cfg, wmode, llm, system, user, timeout=300, max_tokens=2048, temperature=0.1,
+            submodel=w_mod or None, effort=w_eff or None,
+        )
+        return reply, usage or {}
 
     patch, usage = nl_planner.patch_from_nl(" ".join(a.request), spec, ask_worker)
     diff = engine.patch_and_diff(a.project, a.from_rev, a.to_rev, patch, backend=a.backend)
@@ -109,6 +174,7 @@ def main(argv=None):
     p.add_argument("--project", required=True)
     p.add_argument("--rev", default="rev1")
     p.add_argument("--pricebook", default=None)
+    p.add_argument("--require-complete", action="store_true", help="Exit 3 when mandatory engineering data (BBS/geotech) is missing")
     p.add_argument("--backend", default="auto", choices=("auto", "local", "docker"))
     p.set_defaults(fn=cmd_qto)
 
@@ -117,14 +183,38 @@ def main(argv=None):
     p.add_argument("--rev", default="rev1")
     p.add_argument("--mirror-lot", action="store_true")
     p.add_argument("--pricebook", default=None)
+    p.add_argument("--require-complete", action="store_true", help="Exit 3 when mandatory engineering data (BBS/geotech) is missing")
     p.add_argument("--backend", default="auto", choices=("auto", "local", "docker"))
     p.set_defaults(fn=cmd_build)
+
+    p = sub.add_parser("approve", help="Record human professional sign-off (architect/structural/mep/qs) bound to spec SHA-256")
+    p.add_argument("--project", required=True)
+    p.add_argument("--rev", default="rev1")
+    p.add_argument("--role", required=True, choices=("architect", "structural", "mep", "qs"))
+    p.add_argument("--by", required=True, help="Full name of licensed engineer/architect (AI names rejected)")
+    p.add_argument("--license-id", default="")
+    p.add_argument("--note", default="")
+    p.set_defaults(fn=cmd_approve)
 
     p = sub.add_parser("render", help="Render architectural views via Blender 4.x Cycles GPU + AgX")
     p.add_argument("--project", required=True)
     p.add_argument("--rev", default="rev1")
     p.add_argument("--samples", type=int, default=96)
     p.set_defaults(fn=cmd_render)
+
+    p = sub.add_parser("package", help="Audit & bundle complete 2D + full 3D (GLB/Blend/IFC4/STEP) + BOQ handover ZIP")
+    p.add_argument("--project", required=True)
+    p.add_argument("--rev", default="rev1")
+    p.add_argument("--out", default=None)
+    p.set_defaults(fn=cmd_package)
+
+    p = sub.add_parser("video", help="Render 4-act 24fps Cycles OptiX architectural showcase video (.mp4)")
+    p.add_argument("--project", required=True)
+    p.add_argument("--rev", default="rev1")
+    p.add_argument("--samples", type=int, default=24)
+    p.add_argument("--frames-per-act", type=int, default=60)
+    p.add_argument("--out", default=None)
+    p.set_defaults(fn=cmd_video)
 
     p = sub.add_parser("diff", help="Apply typed SpecPatch to create a new revision and diff areas/costs")
     p.add_argument("--project", required=True)
@@ -135,9 +225,10 @@ def main(argv=None):
     p.add_argument("--backend", default="auto", choices=("auto", "local", "docker"))
     p.set_defaults(fn=cmd_diff)
 
-    p = sub.add_parser("plan", help="Synthesize DesignSpec rev1 from natural-language architectural brief")
+    p = sub.add_parser("plan", help="Synthesize DesignSpec rev1 from natural-language architectural brief and optional facade image(s)")
     p.add_argument("--project", required=True)
     p.add_argument("--advisor", default=None)
+    p.add_argument("--image", action="append", default=[], help="Reference facade photo/sketch path (repeatable)")
     p.add_argument("request", nargs="+")
     p.set_defaults(fn=cmd_plan)
 

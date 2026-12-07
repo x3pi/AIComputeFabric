@@ -13,6 +13,7 @@ import ifcopenshell.api.spatial
 import ifcopenshell.api.system
 import ifcopenshell.api.unit
 from .lib_store import load_catalog
+from .rebar_bbs import compute_approved_bbs
 
 
 def _mat4(x_m: float, y_m: float, z_m: float, yaw_rad: float = 0.0) -> np.ndarray:
@@ -308,6 +309,7 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
     # Create Sanitary Terminals, Kitchen, Furniture & MEP Distribution Ports
     plumbing_sys = ifcopenshell.api.system.add_system(f, ifc_class="IfcDistributionSystem")
     plumbing_sys.Name = "SYS_PLUMBING_WATER_AND_DRAIN"
+    fx_ports_by_storey = {}
 
     for fx in spec.get("fixtures") or []:
         sid = fx["storey_id"]
@@ -327,9 +329,14 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         ifcopenshell.api.spatial.assign_container(f, products=[fx_ent], relating_structure=target_container)
         _set_arch_pset(f, fx_ent, fx["id"], fx.get("status", "VERIFIED"), sku_d.get("category", "fixture"), spec.get("source_id"), {"SKU": fx["sku"]})
 
+        fixture_ports = []
         for p_idx, pdef in enumerate(sku_d.get("ports") or []):
             port = ifcopenshell.api.system.add_port(f, element=fx_ent)
             port.Name = f"{fx['id']}_P{p_idx+1}_{pdef['kind']}"
+            off_mm = pdef.get("offset_mm") or [0, 0, 0]
+            fixture_ports.append((port, pdef["kind"], [fx["pos_mm"][0] + off_mm[0], fx["pos_mm"][1] + off_mm[1], fx["pos_mm"][2] + off_mm[2]]))
+        if fixture_ports:
+            fx_ports_by_storey.setdefault(sid, []).extend(fixture_ports)
 
     # Create Shallow Footings (`IfcFooting`)
     for ftg in spec.get("footings") or []:
@@ -347,6 +354,7 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
 
     # Create 3D Routed MEP Pipe Segments (`IfcPipeSegment`) & Fittings (`IfcPipeFitting`)
     pipe_products = []
+    pipe_endpoints_by_storey = {}
     for run in spec.get("mep_runs") or []:
         sid = run["storey_id"]
         p1 = [v / 1000.0 for v in run["start_mm"]]
@@ -371,6 +379,7 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         ifcopenshell.api.spatial.assign_container(f, products=[p_ent], relating_structure=storey_entities[sid])
         _set_arch_pset(f, p_ent, run["id"], run.get("status", "VERIFIED"), "mep_pipe", spec.get("source_id"), {"System": run["system"], "SlopePct": run.get("slope_pct", 0.0)})
         pipe_products.append(p_ent)
+        pipe_endpoints_by_storey.setdefault(sid, []).append((p_ent, run["system"], run["start_mm"], run["end_mm"]))
 
     for fit in spec.get("mep_fittings") or []:
         sid = fit["storey_id"]
@@ -386,6 +395,132 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
 
     if pipe_products:
         ifcopenshell.api.system.assign_system(f, products=pipe_products, system=plumbing_sys)
+
+    # Connect Fixture `IfcDistributionPort` -> Pipe `IfcDistributionPort` via `IfcRelConnectsPorts` (`AI-House-BIM` Section 05)
+    for sid_p, fports in fx_ports_by_storey.items():
+        p_segs = pipe_endpoints_by_storey.get(sid_p) or []
+        if not p_segs:
+            continue
+        for fport, pkind, fxyz in fports:
+            want_cw = ("water" in pkind or "cw" in pkind)
+            best_seg = None
+            best_d = 1e18
+            for p_ent, psys, s_mm, e_mm in p_segs:
+                is_cw = ("CW" in str(psys) or "WATER" in str(psys))
+                if is_cw != want_cw:
+                    continue
+                d_min = min(
+                    math.hypot(fxyz[0] - s_mm[0], fxyz[1] - s_mm[1]),
+                    math.hypot(fxyz[0] - e_mm[0], fxyz[1] - e_mm[1]),
+                )
+                if d_min < best_d:
+                    best_d = d_min
+                    best_seg = p_ent
+            if best_seg is not None and best_d <= 2500.0:
+                seg_port = ifcopenshell.api.system.add_port(f, element=best_seg)
+                seg_port.Name = f"{best_seg.Name}_CONN_{fport.Name}"
+                ifcopenshell.api.system.connect_port(f, port1=fport, port2=seg_port, direction="SOURCEANDSINK")
+
+    # Compile Engineer-Approved Structural Rebar (`IfcReinforcingBar`) when `approved_rebar_schedule` is supplied (`M4`)
+    bbs_info = compute_approved_bbs(spec)
+    if bbs_info.get("approved"):
+        for rb in bbs_info["bars"]:
+            sid_r = rb["storey_id"] if rb["storey_id"] in storey_entities else next(iter(storey_entities))
+            rb_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcReinforcingBar", name=f"{rb['member_id']}_{rb['bar_mark']}")
+            rb_ent.GlobalId = rb["ifc_guid"]
+            rb_ent.NominalDiameter = float(rb["diameter_mm"])
+            rb_ent.BarLength = float(rb["cut_length_mm"])
+            px, py, pz = [v / 1000.0 for v in rb["pos_mm"]]
+            d_m = max(0.012, rb["diameter_mm"] / 1000.0)
+            L_m = min(4.5, max(0.2, rb["cut_length_mm"] / 1000.0))
+            rep = _box_rep(f, body_ctx, L_m, d_m, d_m)
+            ifcopenshell.api.geometry.assign_representation(f, product=rb_ent, representation=rep)
+            ifcopenshell.api.geometry.edit_object_placement(f, product=rb_ent, matrix=_mat4(px, py, pz), is_si=True)
+            ifcopenshell.api.spatial.assign_container(f, products=[rb_ent], relating_structure=storey_entities[sid_r])
+            _set_arch_pset(
+                f, rb_ent, rb["bar_mark"], "VERIFIED", "rebar", bbs_info["source_id"],
+                {"SteelGrade": rb["grade"], "BarCount": rb["count"], "MassKg": rb["mass_kg"], "ApprovalId": bbs_info["approval_id"]},
+            )
+
+    # Create 3D Electrical Distribution Boards (`IfcElectricDistributionBoard`), Devices & Conduits (`IfcCableCarrierSegment`)
+    elec_sys = ifcopenshell.api.system.add_system(f, ifc_class="IfcDistributionSystem")
+    elec_sys.Name = "SYS_ELECTRICAL_POWER_AND_LIGHTING"
+    elec_products = []
+
+    for pnl in spec.get("elec_panels") or []:
+        sid = pnl["storey_id"]
+        px, py, pz = [v / 1000.0 for v in pnl["pos_mm"]]
+        is_msb = "MSB" in pnl["id"]
+        pw_m, pd_m, ph_m = (0.50, 0.22, 0.70) if is_msb else (0.36, 0.14, 0.45)
+        pb_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcElectricDistributionBoard", name=pnl["id"])
+        pb_ent.GlobalId = pnl["ifc_guid"]
+        rep = _box_rep(f, body_ctx, pw_m, pd_m, ph_m)
+        ifcopenshell.api.geometry.assign_representation(f, product=pb_ent, representation=rep)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=pb_ent, matrix=_mat4(px - 0.5 * pw_m, py - 0.5 * pd_m, pz - 0.5 * ph_m), is_si=True)
+        ifcopenshell.api.spatial.assign_container(f, products=[pb_ent], relating_structure=storey_entities[sid])
+        _set_arch_pset(
+            f, pb_ent, pnl["id"], pnl.get("status", "VERIFIED"), "elec_panel", spec.get("source_id"),
+            {"BreakerSpec": pnl.get("breaker", ""), "FeederCable": pnl.get("feeder_cable", "")},
+        )
+        elec_products.append(pb_ent)
+
+    dev_cls_map = {
+        "LED_DOWNLIGHT": ("IfcLightFixture", (0.16, 0.16, 0.08)),
+        "SWITCH": ("IfcSwitchingDevice", (0.12, 0.08, 0.12)),
+        "OUTLET_16A": ("IfcOutlet", (0.14, 0.08, 0.10)),
+        "OUTLET_IP44": ("IfcOutlet", (0.14, 0.09, 0.12)),
+        "OUTLET_COUNTER_20A": ("IfcOutlet", (0.16, 0.09, 0.12)),
+        "POWER_32A_STEAMER": ("IfcSwitchingDevice", (0.22, 0.15, 0.28)),
+        "AC_INVERTER": ("IfcUnitaryEquipment", (0.24, 0.95, 0.30)),
+        "EXHAUST_FAN": ("IfcUnitaryEquipment", (0.25, 0.25, 0.15)),
+    }
+    for dev in spec.get("elec_devices") or []:
+        sid = dev["storey_id"]
+        px, py, pz = [v / 1000.0 for v in dev["pos_mm"]]
+        ifc_cls, (dx_m, dy_m, dz_m) = dev_cls_map.get(dev["kind"], ("IfcOutlet", (0.14, 0.10, 0.10)))
+        dv_ent = ifcopenshell.api.root.create_entity(f, ifc_class=ifc_cls, name=dev["id"])
+        dv_ent.GlobalId = dev["ifc_guid"]
+        rep = _box_rep(f, body_ctx, dx_m, dy_m, dz_m)
+        ifcopenshell.api.geometry.assign_representation(f, product=dv_ent, representation=rep)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=dv_ent, matrix=_mat4(px - 0.5 * dx_m, py - 0.5 * dy_m, pz - 0.5 * dz_m), is_si=True)
+        target_c = space_entities.get(dev.get("space_id")) or storey_entities[sid]
+        ifcopenshell.api.spatial.assign_container(f, products=[dv_ent], relating_structure=target_c)
+        _set_arch_pset(
+            f, dv_ent, dev["id"], dev.get("status", "VERIFIED"), "elec_device", spec.get("source_id"),
+            {"DeviceKind": dev["kind"], "PowerW": int(dev.get("power_w", 0)), "Label": dev.get("label", "")},
+        )
+        elec_products.append(dv_ent)
+
+    for erun in spec.get("elec_runs") or []:
+        sid = erun["storey_id"]
+        p1 = [v / 1000.0 for v in erun["start_mm"]]
+        p2 = [v / 1000.0 for v in erun["end_mm"]]
+        dm = max(0.02, float(erun.get("diameter_mm", 20)) / 1000.0)
+        dx, dy, dz = p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]
+        c_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcCableCarrierSegment", name=erun["id"])
+        c_ent.GlobalId = erun["ifc_guid"]
+        if math.hypot(dx, dy) >= abs(dz):
+            L_xy = max(0.02, math.hypot(dx, dy))
+            yaw = math.atan2(dy, dx)
+            rep = ifcopenshell.api.geometry.add_wall_representation(
+                f, context=body_ctx, length=L_xy, height=dm, thickness=dm, offset=-0.5 * dm
+            )
+            ifcopenshell.api.geometry.assign_representation(f, product=c_ent, representation=rep)
+            ifcopenshell.api.geometry.edit_object_placement(f, product=c_ent, matrix=_mat4(p1[0], p1[1], min(p1[2], p2[2]), yaw), is_si=True)
+        else:
+            L_z = max(0.02, abs(dz))
+            rep = _box_rep(f, body_ctx, dm, dm, L_z)
+            ifcopenshell.api.geometry.assign_representation(f, product=c_ent, representation=rep)
+            ifcopenshell.api.geometry.edit_object_placement(f, product=c_ent, matrix=_mat4(p1[0] - 0.5 * dm, p1[1] - 0.5 * dm, min(p1[2], p2[2])), is_si=True)
+        ifcopenshell.api.spatial.assign_container(f, products=[c_ent], relating_structure=storey_entities[sid])
+        _set_arch_pset(
+            f, c_ent, erun["id"], erun.get("status", "VERIFIED"), "elec_conduit", spec.get("source_id"),
+            {"CircuitType": erun["circuit_type"], "CableSpec": erun.get("cable_spec", "")},
+        )
+        elec_products.append(c_ent)
+
+    if elec_products:
+        ifcopenshell.api.system.assign_system(f, products=elec_products, system=elec_sys)
 
     f.write(out_ifc_path)
     return {
@@ -409,8 +544,15 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             "sanitary_terminals": len(f.by_type("IfcSanitaryTerminal")),
             "furniture": len(f.by_type("IfcFurniture")),
             "ports": len(f.by_type("IfcDistributionPort")),
+            "port_connections": len(f.by_type("IfcRelConnectsPorts")),
+            "reinforcing_bars": len(f.by_type("IfcReinforcingBar")),
             "pipe_segments": len(f.by_type("IfcPipeSegment")),
             "pipe_fittings": len(f.by_type("IfcPipeFitting")),
+            "elec_panels": len(f.by_type("IfcElectricDistributionBoard")),
+            "light_fixtures": len(f.by_type("IfcLightFixture")),
+            "outlets_switches": len(f.by_type("IfcOutlet")) + len(f.by_type("IfcSwitchingDevice")),
+            "hvac_units": len(f.by_type("IfcUnitaryEquipment")),
+            "cable_segments": len(f.by_type("IfcCableCarrierSegment")),
         },
     }
 

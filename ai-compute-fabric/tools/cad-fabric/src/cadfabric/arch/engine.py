@@ -3,9 +3,10 @@ import hashlib
 import json
 import os
 import subprocess
-from .. import viewers
+from .. import config as _cf_config, viewers
 from ..cq_backend import NOWIN
 from . import sandbox as arch_sandbox
+from .elec_router import route_building_electrical
 from .mep_router import route_building_mep
 from .spec_schema import apply_spec_patch, is_golden_demo_fixture, mirror_lot, propagate_spec, spec_sha256, validate_design_spec
 from .struct_builder import ensure_structural_framing
@@ -26,6 +27,71 @@ def rev_dir(project_dir: str, rev: str = "rev1") -> str:
     return project_dir
 
 
+def latest_and_next_rev(project_dir: str) -> tuple[str, str]:
+    """Discover the highest existing `rev<N>` under `<project_dir>/revisions/` and return `(latest_rev, next_rev)`."""
+    import re
+
+    revs_root = os.path.join(project_dir, "revisions")
+    nums = []
+    if os.path.isdir(revs_root):
+        for fn in os.listdir(revs_root):
+            m = re.match(r"^rev(\d+)$", fn)
+            if m and os.path.isfile(os.path.join(revs_root, fn, "design_spec.json")):
+                nums.append(int(m.group(1)))
+    if not nums:
+        return "rev1", "rev2"
+    mx = max(nums)
+    return f"rev{mx}", f"rev{mx + 1}"
+
+
+REQUIRED_APPROVAL_ROLES = ("architect", "structural", "mep", "qs")
+FORBIDDEN_AI_APPROVERS = {"ai", "llm", "qwen", "claude", "codex", "gpt", "gemini", "antigravity", "cadfabric", "bot"}
+
+
+def record_role_approval(project_dir: str, rev: str, role: str, approver_name: str, license_id: str = "", note: str = "") -> dict:
+    """Record a human professional sign-off (`architect`, `structural`, `mep`, `qs`) bound to `spec_sha256`."""
+    import time
+
+    role_norm = str(role or "").strip().lower()
+    if role_norm not in REQUIRED_APPROVAL_ROLES:
+        raise ValueError(f"Invalid approval role {role!r}; must be one of {REQUIRED_APPROVAL_ROLES}")
+    who = str(approver_name or "").strip()
+    if len(who) < 3 or who.lower() in FORBIDDEN_AI_APPROVERS or any(tok in FORBIDDEN_AI_APPROVERS for tok in who.lower().split()):
+        raise ValueError("AI cannot sign off engineering approvals; provide a real licensed human professional name.")
+
+    spec, _ = load_spec(project_dir, rev)
+    cur_hash = spec_sha256(spec)
+    rdir = os.path.abspath(rev_dir(project_dir, rev))
+    ap_path = os.path.join(rdir, "approvals.json")
+    data = {"project_id": spec["project_id"], "revision": rev, "approvals": {}}
+    if os.path.isfile(ap_path):
+        try:
+            with open(ap_path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            pass
+
+    data.setdefault("approvals", {})[role_norm] = {
+        "role": role_norm,
+        "approver_name": who,
+        "license_id": str(license_id or "").strip(),
+        "spec_sha256": cur_hash,
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "note": str(note or "").strip(),
+    }
+    valid_roles = [
+        r for r in REQUIRED_APPROVAL_ROLES
+        if (data["approvals"].get(r) or {}).get("spec_sha256") == cur_hash
+    ]
+    data["current_spec_sha256"] = cur_hash
+    data["valid_signed_roles"] = valid_roles
+    data["missing_roles"] = [r for r in REQUIRED_APPROVAL_ROLES if r not in valid_roles]
+    data["is_construction_released"] = len(valid_roles) == len(REQUIRED_APPROVAL_ROLES)
+    with open(ap_path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    return data
+
+
 def load_spec(project_dir: str, rev: str = "rev1") -> tuple[dict, str]:
     rdir = rev_dir(project_dir, rev)
     for name in ("design_spec.json", "demo.json", "spec.json"):
@@ -37,6 +103,7 @@ def load_spec(project_dir: str, rev: str = "rev1") -> tuple[dict, str]:
                 raw = propagate_spec(raw)
                 raw = ensure_structural_framing(raw)
                 raw = route_building_mep(raw)
+                raw = route_building_electrical(raw)
             return raw, p
     raise FileNotFoundError(f"No `design_spec.json` found in {rdir}")
 
@@ -152,6 +219,24 @@ est_res = estimate_project_cost(spec, qto_res, pricebook_path=JOB.get("pricebook
 cost_files = export_cost_deliverables(qto_res, est_res, JOB["cost_dir"])
 glb_res = export_glb_and_element_map(ifc_path, spec, est_res, glb_path, map_path)
 
+# Export unified `issues.json` per AI-House-BIM Section 07 & 08
+from cadfabric.arch.spec_schema import validate_design_spec
+unified_issues = list(validate_design_spec(spec))
+for g_res in chk_res.get("results", []):
+    for iss_txt in g_res.get("issues", []):
+        unified_issues.append({"code": g_res["gate"].upper(), "severity": "ERROR", "field": g_res["gate"], "message": iss_txt})
+for miss_it in est_res["mode_2_detailed_boq_summary"]["missing_or_unapproved_items"]:
+    unified_issues.append({
+        "code": "MISSING_MANDATORY_ENGINEERING_DATA",
+        "severity": "BLOCKED",
+        "field": miss_it["element_id"],
+        "work_code": miss_it["work_code"],
+        "message": miss_it["description"],
+    })
+issues_path = os.path.join(JOB["build_dir"], "issues.json")
+with open(issues_path, "w", encoding="utf-8") as fi:
+    json.dump({"project_id": spec["project_id"], "issues_count": len(unified_issues), "issues": unified_issues}, fi, ensure_ascii=False, indent=2)
+
 svg_files = generate_smart_svg_floorplans(spec, JOB["drawings_dir"])
 dxf_files = generate_dxf_drawings(spec, JOB["drawings_dir"])
 pdf_res = generate_pdf_and_png_sheets(spec, qto_res, est_res, chk_res, JOB["drawings_dir"])
@@ -175,6 +260,7 @@ OUT = {
         "mode_1_quick_m2_vnd": est_res["mode_1_quick_contract_m2_reference"]["quick_reference_total_vnd"],
         "mode_2_known_subtotal_vnd": est_res["mode_2_detailed_boq_summary"]["known_combined_subtotal_vnd"],
         "missing_gates_count": len(est_res["mode_2_detailed_boq_summary"]["missing_or_unapproved_items"]),
+        "material_tiers": est_res.get("material_tiers_comparison", []),
     },
     "viewer": glb_res,
     "drawings": {
@@ -200,7 +286,7 @@ OUT = {
         timeout=600,
     )
 
-    # Write `manifest.json` with SHA-256 checksums for every deliverable
+    # Write `manifest.json` with SHA-256 checksums, explicit `not_generated` registry & role `approvals` status
     artifacts = []
     for root, _, fnames in os.walk(rdir):
         for fn in sorted(fnames):
@@ -212,14 +298,40 @@ OUT = {
                 "bytes": os.path.getsize(fp),
                 "sha256": _sha256_file(fp),
             })
+    not_generated = []
+    if not res["cost_files"].get("bbs_csv"):
+        not_generated.append({
+            "rel_path": "cost/bbs.csv",
+            "status": "NOT_GENERATED",
+            "reason": "MISSING_ENGINEER_APPROVED_BBS (Null != 0 enforced; no fake placeholder file created)",
+        })
+    ap_file = os.path.join(rdir, "approvals.json")
+    cur_hash = spec_sha256(spec)
+    ap_state = {"valid_signed_roles": [], "missing_roles": list(REQUIRED_APPROVAL_ROLES), "is_construction_released": False}
+    if os.path.isfile(ap_file):
+        try:
+            ap_raw = json.load(open(ap_file, encoding="utf-8"))
+            valid_r = [r for r in REQUIRED_APPROVAL_ROLES if (ap_raw.get("approvals", {}).get(r) or {}).get("spec_sha256") == cur_hash]
+            ap_state = {
+                "valid_signed_roles": valid_r,
+                "missing_roles": [r for r in REQUIRED_APPROVAL_ROLES if r not in valid_r],
+                "is_construction_released": len(valid_r) == len(REQUIRED_APPROVAL_ROLES),
+            }
+        except (OSError, ValueError):
+            pass
+
     manifest = {
         "project_id": spec["project_id"],
         "revision": rev,
-        "spec_sha256": spec_sha256(spec),
+        "cadfabric_version": "0.24.0",
+        "spec_sha256": cur_hash,
         "all_checks_passed": res["checks"]["all_ok"],
         "gates_passed": f"{res['checks']['passed']}/{res['checks']['total']}",
+        "release_stage": "CONSTRUCTION_APPROVED" if (ap_state["is_construction_released"] and res["estimate_summary"]["missing_gates_count"] == 0) else "TECHNICAL_PROPOSAL_NOT_FOR_CONSTRUCTION",
+        "approvals": ap_state,
         "artifacts_count": len(artifacts),
         "artifacts": artifacts,
+        "not_generated": not_generated,
     }
     manifest_path = os.path.join(rdir, "manifest.json")
     with open(manifest_path, "w", encoding="utf-8") as fm:
@@ -228,10 +340,20 @@ OUT = {
     return res
 
 
+def _resolve_blender(blender_exe: str = None) -> str:
+    if blender_exe and os.path.isfile(blender_exe):
+        return blender_exe
+    cfg_b = _cf_config.load().get("blender")
+    if cfg_b and os.path.isfile(str(cfg_b)):
+        return str(cfg_b)
+    b = viewers.blender_path()
+    if b:
+        return b
+    raise RuntimeError("Blender 4.x not found in config.json or PATH.")
+
+
 def render_architectural_views(project_dir: str, rev: str = "rev1", blender_exe: str = None, samples: int = 96) -> dict:
-    blender = blender_exe or viewers.blender_path()
-    if not blender:
-        raise RuntimeError("Blender 4.x not found on PATH / ~/.local/bin/blender.")
+    blender = _resolve_blender(blender_exe)
     _, spath = load_spec(project_dir, rev)
     rdir = os.path.abspath(rev_dir(project_dir, rev))
     renders_dir = os.path.join(rdir, "renders")
@@ -245,7 +367,149 @@ def render_architectural_views(project_dir: str, rev: str = "rev1", blender_exe:
         raise RuntimeError(f"Blender architectural render failed (rc={r.returncode}):\n{out_txt[-1200:]}")
     marker = out_txt.split("ARCH_RENDERS_OK:", 1)[1].strip().splitlines()[0].strip()
     files = json.loads(marker)
-    return {"renders": files, "blend": blend_out}
+    full_glb = os.path.join(rdir, "build", "building_visual_full.glb")
+    return {"renders": files, "blend": blend_out, "full_visual_glb": full_glb if os.path.isfile(full_glb) else None}
+
+
+def render_architectural_video(
+    project_dir: str,
+    rev: str = "rev1",
+    out_mp4: str = None,
+    samples: int = 24,
+    frames_per_act: int = 60,
+    blender_exe: str = None,
+) -> dict:
+    """Render 4-act 24fps Cycles OptiX architectural video and stitch via ffmpeg xfade H.264."""
+    import shutil
+
+    blender = _resolve_blender(blender_exe)
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("`ffmpeg` not found on PATH.")
+    _, spath = load_spec(project_dir, rev)
+    rdir = os.path.abspath(rev_dir(project_dir, rev))
+    blend_file = os.path.join(rdir, "build", "architecture_studio.blend")
+    frames_dir = os.path.join(rdir, "build", "video_frames")
+    shutil.rmtree(frames_dir, ignore_errors=True)
+    os.makedirs(frames_dir, exist_ok=True)
+
+    script_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blender_arch_video.py")
+    cmd = [blender, "-b"]
+    if os.path.isfile(blend_file):
+        cmd.append(blend_file)
+    else:
+        cmd.append("--factory-startup")
+    cmd.extend(["--python", script_path, "--", spath, frames_dir, str(int(samples)), str(int(frames_per_act))])
+
+    r = subprocess.run(cmd, capture_output=True, timeout=2400, **NOWIN)
+    out_txt = (r.stdout + r.stderr).decode("utf-8", "replace")
+    if r.returncode != 0 or "ARCH_VIDEO_ACTS_OK:" not in out_txt:
+        raise RuntimeError(f"Blender architectural video failed (rc={r.returncode}):\n{out_txt[-1200:]}")
+    act_dirs = json.loads(out_txt.split("ARCH_VIDEO_ACTS_OK:", 1)[1].strip().splitlines()[0].strip())
+
+    mp4_path = out_mp4 or os.path.join(rdir, "renders", "Video_3D_Kien_Truc_Full.mp4")
+    os.makedirs(os.path.dirname(os.path.abspath(mp4_path)), exist_ok=True)
+
+    act_dur = float(frames_per_act) / 24.0
+    fade_d = min(0.375, act_dur * 0.2)
+    off1 = round(act_dur - fade_d, 4)
+    off2 = round(2.0 * act_dur - 2.0 * fade_d, 4)
+    off3 = round(3.0 * act_dur - 3.0 * fade_d, 4)
+
+    ff_cmd = [
+        ffmpeg, "-y",
+        "-framerate", "24", "-i", os.path.join(act_dirs[0], "f_%04d.png"),
+        "-framerate", "24", "-i", os.path.join(act_dirs[1], "f_%04d.png"),
+        "-framerate", "24", "-i", os.path.join(act_dirs[2], "f_%04d.png"),
+        "-framerate", "24", "-i", os.path.join(act_dirs[3], "f_%04d.png"),
+        "-filter_complex",
+        f"[0:v][1:v]xfade=transition=fade:duration={fade_d}:offset={off1}[v01];"
+        f"[v01][2:v]xfade=transition=fade:duration={fade_d}:offset={off2}[v012];"
+        f"[v012][3:v]xfade=transition=fade:duration={fade_d}:offset={off3}[vout]",
+        "-map", "[vout]",
+        "-c:v", "libx264",
+        "-preset", "slow",
+        "-crf", "18",
+        "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
+        mp4_path,
+    ]
+    rf = subprocess.run(ff_cmd, capture_output=True, timeout=300, **NOWIN)
+    if rf.returncode != 0:
+        raise RuntimeError("ffmpeg encode failed:\n" + (rf.stdout + rf.stderr).decode("utf-8", "replace")[-800:])
+
+    shutil.rmtree(frames_dir, ignore_errors=True)
+    return {
+        "mp4_path": mp4_path,
+        "size_bytes": os.path.getsize(mp4_path),
+        "total_rendered_frames": int(frames_per_act) * 4,
+        "duration_sec": round(4.0 * act_dur - 3.0 * fade_d, 2),
+    }
+
+
+def package_handover_zip(project_dir: str, rev: str = "rev1", out_zip: str = None) -> dict:
+    """Deterministically package and audit all 2D, 3D (visual GLB + Blend + IFC4 + STEP), and BOQ handover files."""
+    import zipfile
+
+    rdir = os.path.abspath(rev_dir(project_dir, rev))
+    zip_path = out_zip or os.path.join(os.path.abspath(project_dir), f"Ho_So_Ban_Giao_{rev}_Full.zip")
+
+    full_glb = os.path.join(rdir, "build", "building_visual_full.glb")
+    if not os.path.isfile(full_glb):
+        alt_glb = os.path.join(rdir, "build", "nha_hang_3d_day_du.glb")
+        if os.path.isfile(alt_glb):
+            full_glb = alt_glb
+
+    required = [
+        (os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf"), "01_Ban_Ve_PDF_A3/Ho_So_Ban_Ve_Kien_Truc_A3.pdf"),
+        (os.path.join(rdir, "drawings", "A01_Mat_Bang_Cac_Tang.dxf"), "02_Ban_Ve_AutoCAD_DXF/A01_Mat_Bang_Cac_Tang.dxf"),
+        (os.path.join(rdir, "drawings", "A02_Mat_Dung_Va_Mat_Cat_AA.dxf"), "02_Ban_Ve_AutoCAD_DXF/A02_Mat_Dung_Va_Mat_Cat_AA.dxf"),
+        (os.path.join(rdir, "build", "design.ifc"), "03_Mo_Hinh_3D_Day_Du/design.ifc"),
+        (full_glb, "03_Mo_Hinh_3D_Day_Du/building_visual_full.glb"),
+        (os.path.join(rdir, "build", "architecture_studio.blend"), "03_Mo_Hinh_3D_Day_Du/architecture_studio.blend"),
+        (os.path.join(rdir, "cost", "boq.xlsx"), "04_Du_Toan_BOQ_Excel/boq.xlsx"),
+        (os.path.join(rdir, "cost", "bom_procurement.csv"), "04_Du_Toan_BOQ_Excel/bom_procurement.csv"),
+    ]
+    missing = [src for src, _ in required if not os.path.isfile(src)]
+    if missing:
+        raise FileNotFoundError(
+            "Cannot package incomplete handover ZIP — missing required 3D/2D deliverables (run `build` and `render` first): "
+            + ", ".join(os.path.basename(m) for m in missing)
+        )
+
+    entries = list(required)
+    for extra_dxf in (
+        "S01_Ket_Cau_Mong_Cot_Dam.dxf",
+        "M01_Cap_Thoat_Nuoc_Cac_Tang.dxf",
+        "E01_Dien_Chieu_Sang_Dong_Luc_Tu_Dien.dxf",
+    ):
+        dp = os.path.join(rdir, "drawings", extra_dxf)
+        if os.path.isfile(dp):
+            entries.append((dp, f"02_Ban_Ve_AutoCAD_DXF/{extra_dxf}"))
+    for opt_src, opt_arc in (
+        (os.path.join(rdir, "cost", "estimate.pdf"), "04_Du_Toan_BOQ_Excel/estimate.pdf"),
+        (os.path.join(rdir, "cost", "resource_summary.csv"), "04_Du_Toan_BOQ_Excel/resource_summary.csv"),
+        (os.path.join(rdir, "cost", "bbs.csv"), "04_Du_Toan_BOQ_Excel/bbs.csv"),
+        (os.path.join(rdir, "build", "issues.json"), "03_Mo_Hinh_3D_Day_Du/issues.json"),
+        (os.path.join(rdir, "build", "element_map.json"), "03_Mo_Hinh_3D_Day_Du/element_map.json"),
+    ):
+        if os.path.isfile(opt_src):
+            entries.append((opt_src, opt_arc))
+    details_dir = os.path.join(rdir, "build", "details")
+    if os.path.isdir(details_dir):
+        for fn in sorted(os.listdir(details_dir)):
+            if fn.endswith(".step"):
+                entries.append((os.path.join(details_dir, fn), f"05_Chi_Tiet_Co_Khi_STEP/{fn}"))
+    renders_dir = os.path.join(rdir, "renders")
+    if os.path.isdir(renders_dir):
+        for fn in sorted(os.listdir(renders_dir)):
+            if fn.endswith(".png"):
+                entries.append((os.path.join(renders_dir, fn), f"06_Anh_Phoi_Canh_3D/{fn}"))
+
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for src, arc in entries:
+            zf.write(src, arcname=arc)
+    return {"zip_path": zip_path, "files_count": len(entries), "size_bytes": os.path.getsize(zip_path)}
 
 
 def patch_and_diff(project_dir: str, from_rev: str, to_rev: str, patch: dict, pricebook_path: str = None, backend: str = "auto") -> dict:
