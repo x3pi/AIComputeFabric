@@ -162,58 +162,102 @@ def extract_choices_and_clean_text(markdown_text: str) -> tuple[str, dict | None
     return txt, None
 
 
-def build_arch_post_build_choices(rev: str, est_summary: dict, tiers: list = None) -> dict:
-    """Deterministic interactive next-step & material-tier choices emitted after every `cadfabric arch` build."""
+def build_arch_post_build_choices(
+    rev: str,
+    est_summary: dict,
+    tiers: list = None,
+    *,
+    spec: dict = None,
+    has_renders: bool = False,
+) -> dict:
+    """State-aware, non-repeating interactive next-step choices emitted after every `cadfabric arch` build.
+    Never re-prompts an already-selected material tier or an already-applied geometric/render action.
+    """
     questions = []
-    if tiers and len(tiers) >= 2:
+    chosen_tier = str((spec or {}).get("material_tier") or "").strip().lower()
+
+    # Only offer material-tier selection BEFORE the user has explicitly locked a tier
+    if not chosen_tier and tiers and len(tiers) >= 2:
         t_opts = []
         for t in tiers:
+            # When spec is provided (rev1 baseline is already 'standard'), only offer actual upgrades/savings so clicking is never a no-op
+            if spec is not None and t["tier"] == "standard":
+                continue
             vnd_b = t["known_subtotal_vnd"] / 1e9
             delta = t["delta_vs_standard_vnd"]
-            d_str = "Cơ sở hiện tại" if delta == 0 else f"{delta:+,} VND"
+            d_str = "Cơ sở hiện tại" if delta == 0 else f"{delta:+,} VND so với Tiêu chuẩn"
             t_opts.append({
                 "id": f"tier_{t['tier']}",
                 "label": t["label"].split("(")[0].strip() + f" (~{vnd_b:.2f} tỷ VND)",
                 "desc": f"{d_str} · Bảo hành {t['warranty_months']} tháng · {t['note'][:95]}",
                 "prompt": f"Áp dụng gói vật tư hoàn thiện {t['tier']} ({t['label'].split('(')[0].strip()}) cho công trình và tính lại dự toán.",
-                "recommended": t["tier"] == "standard",
+                "recommended": t["tier"] == ("standard" if spec is None else "premium"),
             })
-        questions.append({
-            "id": "arch_tier",
-            "question": "1. Chọn gói cấp độ vật tư & thiết bị hoàn thiện (giữ nguyên kết cấu chịu lực):",
-            "multi": False,
-            "options": t_opts,
+        if t_opts:
+            questions.append({
+                "id": "arch_tier",
+                "question": "1. Đổi gói cấp độ vật tư & thiết bị hoàn thiện (giữ nguyên kết cấu chịu lực):",
+                "multi": False,
+                "options": t_opts,
+            })
+
+    next_opts = []
+    if not has_renders:
+        next_opts.append({
+            "id": "act_render",
+            "label": "🎨 Render Phối cảnh 3D Studio (Cycles GPU + AgX)",
+            "desc": "Kết xuất bộ ảnh mặt tiền, mặt cắt 3D Dollhouse & nội thất kèm file .glb đầy đủ",
+            "prompt": "Kết xuất bộ ảnh phối cảnh 3D Cycles AgX cho phương án hiện tại",
+            "action": {"kind": "arch_render", "rev": rev},
+            "recommended": True,
         })
 
-    questions.append({
-        "id": "arch_next",
-        "question": "2. Hoặc chọn bước triển khai kỹ thuật tiếp theo:",
-        "multi": False,
-        "options": [
-            {
-                "id": "act_render",
-                "label": "🎨 Render Phối cảnh 3D Studio (Cycles GPU + AgX)",
-                "desc": "Kết xuất bộ ảnh mặt tiền, mặt cắt 3D Dollhouse & nội thất kèm file .glb đầy đủ",
-                "prompt": "Kết xuất bộ ảnh phối cảnh 3D Cycles AgX cho phương án hiện tại",
-                "action": {"kind": "arch_render", "rev": rev},
-                "recommended": True,
-            },
-            {
-                "id": "act_mirror",
-                "label": "↔ Lật đối xứng mặt bằng khu đất (Mirror Lot)",
-                "desc": "Đảo vế cầu thang, giếng trời & trục kỹ thuật Điện-Nước sang phía đối diện để hợp hướng nắng/phong thủy",
-                "prompt": "Lật đối xứng mặt bằng khu đất sang bên đối diện và kiểm tra lại 6 cổng",
-                "action": {"kind": "arch_build", "rev": rev, "mirror_lot": True},
-            },
-            {
-                "id": "act_raise_f1",
-                "label": "↕ Nâng chiều cao thông thủy Tầng 1 lên 4.2m",
-                "desc": "Tự động tính lại bậc cầu thang Cung Sinh (4n+1), cao độ các tầng trên, ống đứng MEP & chênh lệch BOQ",
-                "prompt": "Nâng chiều cao tầng 1 lên 4200mm để không gian sảnh thoáng rộng hơn",
-            },
-        ],
-    })
-    return {"title": f"Tùy chọn thiết kế & triển khai tiếp theo ({rev})", "exclusive_groups": True, "questions": questions}
+    if not (spec or {}).get("mirrored_lot"):
+        next_opts.append({
+            "id": "act_mirror",
+            "label": "↔ Lật đối xứng mặt bằng khu đất (Mirror Lot)",
+            "desc": "Đảo vế cầu thang, giếng trời & trục kỹ thuật Điện-Nước sang phía đối diện để hợp hướng nắng/phong thủy",
+            "prompt": "Lật đối xứng mặt bằng khu đất sang bên đối diện và kiểm tra lại 6 cổng",
+        })
+
+    f1_h = next((int(s.get("height_mm", 3900)) for s in ((spec or {}).get("storeys") or []) if s.get("id") == "F1"), 3900)
+    if f1_h < 4200:
+        next_opts.append({
+            "id": "act_raise_f1",
+            "label": "↕ Nâng chiều cao thông thủy Tầng 1 lên 4.2m",
+            "desc": "Tự động tính lại bậc cầu thang Cung Sinh (4n+1), cao độ các tầng trên, ống đứng MEP & chênh lệch BOQ",
+            "prompt": "Nâng chiều cao tầng 1 lên 4200mm để không gian sảnh thoáng rộng hơn",
+        })
+
+    missing_gates = int((est_summary or {}).get("missing_gates_count") or 0)
+    if missing_gates > 0 and spec is not None:
+        next_opts.append({
+            "id": "act_null_checklist",
+            "label": f"📋 Xem danh mục kỹ thuật cần ký duyệt để đóng {missing_gates} cổng NULL",
+            "desc": "Giải thích chi tiết hồ sơ khảo sát địa chất & bảng thống kê cốt thép (BBS) cần kỹ sư kết cấu ký trước khi chốt giá trọn gói",
+            "prompt": "/chat Liệt kê chi tiết các hạng mục đang giữ trạng thái NULL trong dự toán hiện tại và hồ sơ kỹ thuật cần kỹ sư kết cấu/địa chất ký duyệt.",
+        })
+
+    if next_opts:
+        step_num = len(questions) + 1
+        q_title = (
+            f"{step_num}. Hoặc chọn bước triển khai kỹ thuật tiếp theo:"
+            if questions
+            else "Chọn bước triển khai kỹ thuật tiếp theo (hoặc gõ yêu cầu chỉnh sửa bất kỳ vào ô chat):"
+        )
+        questions.append({
+            "id": "arch_next",
+            "question": q_title,
+            "multi": False,
+            "options": next_opts,
+        })
+
+    if not questions:
+        return None
+
+    tier_badge = {"economy": "Gói Tiết Kiệm", "standard": "Gói Tiêu Chuẩn", "premium": "Gói Cao Cấp"}.get(chosen_tier, "")
+    hdr = f"Đã chốt {tier_badge} ({rev}) — Bước tiếp theo" if tier_badge else f"Tùy chọn thiết kế & triển khai tiếp theo ({rev})"
+    return {"title": hdr, "exclusive_groups": True, "questions": questions}
 
 
 def build_mech_plan_choices(submitted_plan: dict) -> dict:

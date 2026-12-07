@@ -261,6 +261,39 @@ class InteractiveChoicesTests(unittest.TestCase):
             moto_used = sk_mod.select_for_turn(dd, "", "Thiết kế dàn áo vỏ xe máy touring kiểu Honda", role="director", stage_hint="plan")["used"]
             self.assertIn("thiet-ke-vo-xe-may", moto_used)
 
+    def test_arch_choices_never_repeat_applied_tier_or_geometry_actions(self):
+        from cadfabric.arch import nl_planner, spec_schema
+
+        tiers = [
+            {"tier": "economy", "label": "Gói Tiết Kiệm (Economy)", "known_subtotal_vnd": 1_500_000_000, "delta_vs_standard_vnd": -250_000_000, "warranty_months": 12, "note": "Cơ bản"},
+            {"tier": "standard", "label": "Gói Tiêu Chuẩn (Standard)", "known_subtotal_vnd": 1_750_000_000, "delta_vs_standard_vnd": 0, "warranty_months": 24, "note": "Chuẩn"},
+            {"tier": "premium", "label": "Gói Cao Cấp (Premium)", "known_subtotal_vnd": 2_250_000_000, "delta_vs_standard_vnd": 500_000_000, "warranty_months": 36, "note": "Cao cấp"},
+        ]
+        spec1 = nl_planner.compile_building_program_to_spec({"name": "Test House", "building_type": "shophouse", "width_mm": 5000, "depth_mm": 16000, "floors": 3})
+
+        # rev1 (renders already built): offers economy & premium (not standard no-op), and omits act_render
+        c1 = choices.build_arch_post_build_choices("rev1", {"missing_gates_count": 3}, tiers, spec=spec1, has_renders=True)
+        q_ids_1 = [q["id"] for q in c1["questions"]]
+        self.assertEqual(q_ids_1, ["arch_tier", "arch_next"])
+        t_ids_1 = [o["id"] for o in c1["questions"][0]["options"]]
+        self.assertEqual(t_ids_1, ["tier_economy", "tier_premium"])
+        n_ids_1 = [o["id"] for o in c1["questions"][1]["options"]]
+        self.assertNotIn("act_render", n_ids_1)
+        self.assertIn("act_mirror", n_ids_1)
+        self.assertIn("act_raise_f1", n_ids_1)
+
+        # rev2 (after user applied 'premium'): arch_tier group MUST NOT appear again!
+        spec2 = spec_schema.apply_spec_patch(spec1, {"material_tier": "premium", "operations": []})
+        c2 = choices.build_arch_post_build_choices("rev2", {"missing_gates_count": 3}, tiers, spec=spec2, has_renders=True)
+        q_ids_2 = [q["id"] for q in c2["questions"]]
+        self.assertNotIn("arch_tier", q_ids_2)
+        self.assertIn("Gói Cao Cấp", c2["title"])
+
+        # rev3 (after mirror + raise F1 to 4200mm): act_mirror & act_raise_f1 also disappear!
+        spec3 = spec_schema.apply_spec_patch(spec2, {"mirror_lot": True, "operations": [{"op": "set_storey_height", "storey_id": "F1", "height_mm": 4200}]})
+        c3 = choices.build_arch_post_build_choices("rev3", {"missing_gates_count": 0}, tiers, spec=spec3, has_renders=True)
+        self.assertIsNone(c3)
+
 
 if __name__ == "__main__":
     unittest.main()

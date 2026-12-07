@@ -697,6 +697,7 @@ class Session:
             spec, has_existing = None, False
 
         extracted_params = {}
+        geometry_unchanged = False
         if not has_existing:
             self.emit("phase", what="arch-plan", step=1, total=4)
             plan_res = nl_planner.plan_from_nl(text, ws, ask_planner, has_reference_image=bool(images))
@@ -714,13 +715,30 @@ class Session:
             ))
         else:
             tier_m = re.search(r"gói vật tư(?: hoàn thiện)?\s+(economy|standard|premium)", text, re.I)
+            mirror_m = re.search(r"lật đối xứng mặt bằng", text, re.I)
+            raise_f1_m = re.search(r"nâng chiều cao(?: thông thủy)?\s+tầng\s*1\s+lên\s*(\d+(?:[.,]\d+)?)\s*(mm|m)\b", text, re.I)
             if tier_m:
                 tier_key = tier_m.group(1).lower()
                 self.emit("phase", what="arch-patch", step=1, total=4)
                 rev = next_rev
                 diff = arch_engine.patch_and_diff(ws, cur_rev, rev, {"material_tier": tier_key, "operations": []})
                 spec, _ = arch_engine.load_spec(ws, rev)
-                diff_note = f"\n- **Đã áp dụng gói vật tư `{tier_key}` (`{cur_rev} → {rev}`):** Δ Chi phí đã định giá = `{diff['delta_known_subtotal_vnd']:+,} VND` · Giữ nguyên `{diff['preserved_ifc_guids']}` IFC GUID kết cấu."
+                geometry_unchanged = True
+                diff_note = f"\n- **Đã chốt gói vật tư `{tier_key.upper()}` (`{cur_rev} → {rev}`):** Δ Chi phí đã định giá = `{diff['delta_known_subtotal_vnd']:+,} VND` · Giữ nguyên `{diff['preserved_ifc_guids']}` IFC GUID kết cấu."
+            elif mirror_m:
+                self.emit("phase", what="arch-patch", step=1, total=4)
+                rev = next_rev
+                diff = arch_engine.patch_and_diff(ws, cur_rev, rev, {"mirror_lot": True, "operations": []})
+                spec, _ = arch_engine.load_spec(ws, rev)
+                diff_note = f"\n- **Đã lật đối xứng mặt bằng khu đất (`{cur_rev} → {rev}`):** Giữ nguyên `{diff['preserved_ifc_guids']}` IFC GUID & cập nhật toàn bộ trục MEP/cầu thang."
+            elif raise_f1_m:
+                raw_val = float(raise_f1_m.group(1).replace(",", "."))
+                h_mm = int(round(raw_val * 1000.0)) if raise_f1_m.group(2).lower() == "m" else int(round(raw_val))
+                self.emit("phase", what="arch-patch", step=1, total=4)
+                rev = next_rev
+                diff = arch_engine.patch_and_diff(ws, cur_rev, rev, {"operations": [{"op": "set_storey_height", "storey_id": "F1", "height_mm": h_mm}]})
+                spec, _ = arch_engine.load_spec(ws, rev)
+                diff_note = f"\n- **Đã nâng chiều cao Tầng 1 lên `{h_mm/1000:.2f}m` (`{cur_rev} → {rev}`):** Δ Chi phí đã định giá = `{diff['delta_known_subtotal_vnd']:+,} VND` · Giữ nguyên `{diff['preserved_ifc_guids']}` IFC GUID."
             else:
                 self.emit("phase", what="arch-patch", step=1, total=4)
                 patch, _ = nl_planner.patch_from_nl(text, spec, ask_worker)
@@ -752,7 +770,25 @@ class Session:
 
         renders_rel = []
         glb_rel = f"revisions/{rev}/build/building.glb"
-        if not self.stop and self.blender_exe():
+        prev_ren_dir = os.path.join(ws, "revisions", cur_rev, "renders") if (has_existing and geometry_unchanged) else ""
+        prev_pngs = sorted(f for f in os.listdir(prev_ren_dir) if f.endswith(".png")) if (prev_ren_dir and os.path.isdir(prev_ren_dir)) else []
+        if prev_pngs:
+            dst_ren_dir = os.path.join(ws, "revisions", rev, "renders")
+            os.makedirs(dst_ren_dir, exist_ok=True)
+            for fn in prev_pngs:
+                src_p = os.path.join(prev_ren_dir, fn)
+                dst_p = os.path.join(dst_ren_dir, fn)
+                shutil.copy2(src_p, dst_p)
+                renders_rel.append(os.path.relpath(dst_p, ws).replace("\\", "/"))
+            for bfn in ("building_visual_full.glb", "architecture_studio.blend"):
+                src_b = os.path.join(ws, "revisions", cur_rev, "build", bfn)
+                dst_b = os.path.join(ws, "revisions", rev, "build", bfn)
+                if os.path.isfile(src_b):
+                    shutil.copy2(src_b, dst_b)
+                    if bfn == "building_visual_full.glb":
+                        glb_rel = os.path.relpath(dst_b, ws).replace("\\", "/")
+            self.emit("notice", ok=True, text=f"🎨 Bước 3/4 hoàn tất — Kế thừa {len(renders_rel)} ảnh phối cảnh 3D & `{glb_rel}` (hình học không đổi, không cần render lại).")
+        elif not self.stop and self.blender_exe():
             try:
                 self.emit("phase", what="arch-render", step=3, total=4)
                 ren = arch_engine.render_architectural_views(ws, rev=rev, samples=64)
@@ -787,11 +823,13 @@ class Session:
             if os.path.isfile(sp)
         ]
 
+        active_tier_key = str(spec.get("material_tier") or "standard").lower()
         tiers = est.get("material_tiers") or []
         tier_lines = []
         for t in tiers:
             d_lbl = "Cơ sở" if t["delta_vs_standard_vnd"] == 0 else f"{t['delta_vs_standard_vnd']:+,} VND"
-            tier_lines.append(f"| **{t['label']}** | `{t['known_subtotal_vnd']:,} VND` | `{d_lbl}` | {t['warranty_months']} tháng |")
+            act_mark = " ✅ *(Đang áp dụng)*" if t.get("tier") == active_tier_key else ""
+            tier_lines.append(f"| **{t['label']}**{act_mark} | `{t['known_subtotal_vnd']:,} VND` | `{d_lbl}` | {t['warranty_months']} tháng |")
         tier_rows = "\n".join(tier_lines)
         gate_rows = "\n".join(
             f"| `{g['gate']}` | {g['title']} | {'✅ ĐẠT' if g['ok'] else '❌ LỖI'} | {g.get('summary', '')} |"
@@ -845,7 +883,9 @@ class Session:
             "deliverables": deliverables,
             "extracted_params": extracted_params,
         }
-        arch_choices = choices_mod.build_arch_post_build_choices(rev, est, tiers)
+        arch_choices = choices_mod.build_arch_post_build_choices(
+            rev, est, tiers, spec=spec, has_renders=bool(renders_rel)
+        )
         self.emit("answer", text=msg, who=wmode if has_existing else eff_planner, sec=round(time.time() - t0, 1),
                   arch_report=arch_report, choices=arch_choices)
 

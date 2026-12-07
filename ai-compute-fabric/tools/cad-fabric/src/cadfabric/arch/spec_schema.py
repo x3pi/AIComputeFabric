@@ -198,15 +198,20 @@ def mirror_lot(spec: dict) -> dict:
             mn, mx = fe["bbox_min_mm"], fe["bbox_max_mm"]
             fe["bbox_min_mm"] = [W - mx[0], mn[1], mn[2]]
             fe["bbox_max_mm"] = [W - mn[0], mx[1], mx[2]]
+    out["mirrored_lot"] = not bool(out.get("mirrored_lot"))
     return propagate_spec(out)
 
 
 def apply_spec_patch(spec: dict, patch: dict) -> dict:
-    """Apply a typed `SpecPatch` (`material_tier`, `set_storey_height`, `update_element`, `swap_sku`, `add_element`, `remove_element`)."""
+    """Apply a typed `SpecPatch` (`material_tier`, `mirror_lot`, `concrete_supply_mode`, `set_storey_height`, `update_element`, `swap_sku`)."""
     out = copy.deepcopy(spec)
     if patch.get("material_tier"):
         from . import material_tiers
         out = material_tiers.apply_material_tier(out, str(patch["material_tier"]))
+    if patch.get("mirror_lot"):
+        out = mirror_lot(out)
+    if patch.get("concrete_supply_mode") in ("readymix", "site_mix"):
+        out["concrete_supply_mode"] = str(patch["concrete_supply_mode"])
     ops = patch.get("operations") or []
     for op in ops:
         kind = op.get("op")
