@@ -230,6 +230,7 @@ def run_round(project_dir: str, rev: str = None, round_no: int = None, pipeline:
         "by_role": {r: sum(1 for m in markups if m["role"] == r) for r in roles if any(m["role"] == r for m in markups)},
         "waiting_for_people": sum(1 for m in markups if m["status"] == "CHỜ_NGƯỜI"),
         "machine_ops": len(arb["patch"]["operations"]),
+        "todo_by_assignee": _todo(markups),
     }
     out_dir = os.path.join(sroot, f"round_{round_no}")
     os.makedirs(out_dir, exist_ok=True)
@@ -249,6 +250,15 @@ def run_round(project_dir: str, rev: str = None, round_no: int = None, pipeline:
     return res
 
 
+def _todo(markups: list) -> dict:
+    """Open items per responsible role (a sign-off goes to its approver, a finding to the role that raised it)."""
+    out = {}
+    for m in markups:
+        if m["status"] in ("CHỜ_NGƯỜI", "MÁY_CHƯA_CÓ_CÁCH_SỬA", "ACCEPTED_FOR_PATCH") and (m.get("human_decision") or {}).get("decision") not in ("done", "reject"):
+            out[m.get("assignee") or m["role"]] = out.get(m.get("assignee") or m["role"], 0) + 1
+    return out
+
+
 def minutes_markdown(res: dict, pl: dict) -> str:
     chair = (pl.get("arbitration") or {}).get("chair")
     L = [f"# Biên bản họp phối hợp bộ môn — {res['project']} `{res['rev']}` · vòng {res['round']}", "",
@@ -258,7 +268,10 @@ def minutes_markdown(res: dict, pl: dict) -> str:
          "- Máy chỉ lập biên bản & đề xuất; mọi quyết định thiết kế/ký là của người có trách nhiệm.", "",
          "## Phiếu góp ý", "", "| Phiếu | Vai | Mức | Nội dung | Bằng chứng | Trạng thái |", "|---|---|---|---|---|---|"]
     for m in res["markups"]:
-        L.append(f"| {m['id']} | {m.get('role_vi') or m['role']} | {m['severity']} | {m['title_vi']} | {str(m.get('evidence', ''))[:160]} | {m['status']}{(' — ' + m['decision_vi']) if m.get('decision_vi') else ''} |")
+        L.append(f"| {m['id']} | {m.get('role_vi') or m['role']} | {m['severity']} | {m['title_vi']} | {str(m.get('evidence', ''))[:160]} | {m['status']}{(' — ' + m['decision_vi']) if m.get('decision_vi') else ''}{_hd(m)} |")
+    todo = res["summary"].get("todo_by_assignee") or {}
+    if todo:
+        L += ["", "## Việc còn mở theo vai", ""] + [f"- {k}: {v}" for k, v in sorted(todo.items(), key=lambda kv: -kv[1])]
     if res["conflicts"]:
         L += ["", "## Xung đột & phân xử", ""] + [f"- {c['target']}: {', '.join(c['roles'])} → {c['winner']} ({c['winner_markup']})" for c in res["conflicts"]]
     L += ["", "## Patch hợp nhất (máy đề xuất)", "", f"{res['summary']['machine_ops']} thao tác từ phiếu {', '.join(res['patch_from']) or '—'} → `consolidated_patch.json`.",
@@ -266,9 +279,108 @@ def minutes_markdown(res: dict, pl: dict) -> str:
     return "\n".join(L) + "\n"
 
 
+def _hd(m):
+    d = m.get("human_decision")
+    return f" · NGƯỜI: {DECISIONS.get(d['decision'], d['decision'])} ({d['by']}{': ' + d['note'] if d.get('note') else ''})" if d else ""
+
+
+DECISIONS = {"accept": "duyệt patch", "reject": "bác", "done": "đã xử lý", "defer": "hoãn"}
+
+
+def _round_dir(project_dir, rev, rnd):
+    return os.path.join(project_dir, "studio", os.path.basename(str(rev)), f"round_{int(rnd)}")
+
+
+def load_round(project_dir: str, rev: str, rnd: int) -> dict:
+    """markups.json + human decisions (append-only decisions.jsonl, last one per markup wins) + applied record."""
+    d = _round_dir(project_dir, rev, rnd)
+    with open(os.path.join(d, "markups.json"), encoding="utf-8") as f:
+        res = json.load(f)
+    last = {}
+    p = os.path.join(d, "decisions.jsonl")
+    if os.path.isfile(p):
+        with open(p, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                    last[e["markup_id"]] = e
+                except (ValueError, KeyError):
+                    continue
+    for m in res["markups"]:
+        if m["id"] in last:
+            m["human_decision"] = last[m["id"]]
+    res["summary"]["todo_by_assignee"] = _todo(res["markups"])
+    ap = os.path.join(d, "applied.json")
+    if os.path.isfile(ap):
+        with open(ap, encoding="utf-8") as f:
+            res["applied"] = json.load(f)
+    res["approved_ops"] = len(_approved_ops(res)[0])
+    return res
+
+
+def decide(project_dir: str, rev: str, rnd: int, markup_id: str, decision: str, by: str, note: str = "") -> dict:
+    """A named person decides on one markup. 'accept' is only for machine patches; nothing is applied here."""
+    if decision not in DECISIONS:
+        raise ValueError(f"decision phải là {'/'.join(DECISIONS)}")
+    by = (by or "").strip()
+    if not by:
+        raise ValueError("cần tên người quyết định (by)")
+    res = load_round(project_dir, rev, rnd)
+    m = next((x for x in res["markups"] if x["id"] == markup_id), None)
+    if not m:
+        raise ValueError(f"không có phiếu {markup_id}")
+    if decision == "accept" and not (m.get("proposed_patch") and m["status"] == "ACCEPTED_FOR_PATCH"):
+        raise ValueError("chỉ duyệt được phiếu có patch máy chưa bị hoãn; phiếu cần người xử lý thì đánh dấu 'done'")
+    if res.get("applied"):
+        raise ValueError("vòng này đã áp dụng patch — quyết định mới hãy ghi ở vòng sau")
+    e = {"ts": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "markup_id": markup_id,
+         "decision": decision, "by": by[:80], "note": (note or "").strip()[:400], "role": m["role"], "gate": m.get("gate")}
+    with open(os.path.join(_round_dir(project_dir, rev, rnd), "decisions.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps(e, ensure_ascii=False) + "\n")
+    from .. import practice_learning
+    practice_learning.log_event(project_dir, "studio_decision", dict(e, rev=rev, round=int(rnd), title_vi=m["title_vi"]))
+    return e
+
+
+def _approved_ops(res):
+    ms = [m for m in res["markups"] if m.get("proposed_patch") and m["status"] == "ACCEPTED_FOR_PATCH"
+          and (m.get("human_decision") or {}).get("decision") == "accept"]
+    return [op for m in ms for op in m["proposed_patch"].get("operations") or []], ms
+
+
+def _apply(project_dir, rev, rnd, ms, ops, approved_by, build):
+    from .. import engine as E
+    _, nxt = E.latest_and_next_rev(project_dir)
+    patch = {"operations": copy.deepcopy(ops), "meta": {
+        "reason": f"Họp phối hợp {rev} vòng {rnd}: " + "; ".join(f"{m['id']} {m['title_vi']}" for m in ms)[:600],
+        "requested_by": ",".join(sorted({m["role"] for m in ms})), "approved_by": approved_by, "source": "architect_review"}}
+    E.patch_and_diff(project_dir, rev, nxt, patch)
+    built = False
+    if build:
+        E.build_full_bim_package(project_dir, rev=nxt)
+        built = True
+    rec = {"ts": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "to_rev": nxt, "markups": [m["id"] for m in ms],
+           "operations": len(ops), "approved_by": approved_by, "built": built}
+    with open(os.path.join(_round_dir(project_dir, rev, rnd), "applied.json"), "w", encoding="utf-8") as f:
+        json.dump(rec, f, ensure_ascii=False, indent=2)
+    return rec
+
+
+def apply_round(project_dir: str, rev: str, rnd: int, build: bool = True) -> dict:
+    """Apply only the machine patches a person accepted in this round -> new revision (revision log + learning log)."""
+    res = load_round(project_dir, rev, rnd)
+    if res.get("applied"):
+        raise ValueError(f"vòng này đã áp dụng → {res['applied']['to_rev']}")
+    ops, ms = _approved_ops(res)
+    if not ops:
+        raise ValueError("chưa có patch nào được người duyệt (decision=accept) trong vòng này")
+    by = ",".join(sorted({m["human_decision"]["by"] for m in ms}))
+    return _apply(project_dir, rev, rnd, ms, ops, by, build)
+
+
 def run_studio(project_dir: str, rev: str = None, apply: bool = None, max_rounds: int = None, build: bool = True) -> dict:
-    """One or more rounds. With apply, accepted machine patches go through patch_and_diff (revision log, reason =
-    markup ids) and the new revision is rebuilt before the next round. Stops when no machine patch is left."""
+    """One or more rounds. apply=True is the explicit AUTO mode: machine patches are applied without a person's
+    accept (recorded as such). The normal path is run -> decide(accept) -> apply_round."""
     from .. import engine as E
     pl, _src = load_pipeline(project_dir)
     loop = pl.get("loop") or {}
@@ -283,15 +395,8 @@ def run_studio(project_dir: str, rev: str = None, apply: bool = None, max_rounds
         ops = res["consolidated_patch"]["operations"]
         if not (apply and ops):
             break
-        _, nxt = E.latest_and_next_rev(project_dir)
-        patch = {"operations": copy.deepcopy(ops), "meta": {
-            "reason": f"Họp phối hợp {rev} vòng {res['round']}: " + "; ".join(m["title_vi"] for m in res["markups"] if m["id"] in res["patch_from"])[:600],
-            "requested_by": ",".join(sorted({m["role"] for m in res["markups"] if m["id"] in res["patch_from"]})),
-            "source": "architect_review"}}
-        E.patch_and_diff(project_dir, rev, nxt, patch)
-        if build:
-            E.build_full_bim_package(project_dir, rev=nxt)
-        rev = nxt
+        ms = [m for m in res["markups"] if m["id"] in res["patch_from"]]
+        rev = _apply(project_dir, rev, res["round"], ms, ops, "auto (máy, không qua người duyệt)", build)["to_rev"]
     return {"rounds": rounds, "final_rev": rev, "applied": apply}
 
 

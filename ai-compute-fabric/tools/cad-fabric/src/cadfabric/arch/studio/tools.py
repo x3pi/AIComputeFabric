@@ -121,7 +121,8 @@ def t_archviz_review(ctx, params):
         if st != "PASS":
             out.append({"severity": "MAJOR" if st == "FAIL" else "MINOR", "gate": g["gate"], "needs": "machine" if st == "FAIL" else "human",
                         "title_vi": f"{g['gate']} {st}: {g.get('summary', '')}"[:300], "evidence": "; ".join(map(str, (g.get("issues") or [])[:5]))[:500], "targets": []})
-    for cat in ((qa.get("asset_coverage") or {}).get("blocked")) or []:
+    cov = qa.get("asset_coverage") or _load(os.path.join(ctx["rdir"], "archviz", "reports", "asset_coverage.json")) or {}
+    for cat in cov.get("blocked") or []:
         out.append({"severity": "MINOR", "gate": None, "needs": "human", "targets": [],
                     "title_vi": f"Thư viện thiếu nhóm asset '{cat}' có giấy phép — cần duyệt nguồn", "evidence": "reports/asset_coverage.json"})
     crit = qa.get("visual_critic_100pt") or {}
@@ -145,7 +146,7 @@ def t_process_status(ctx, params):
         proc = evaluate_design_process(ctx["rdir"], ctx["spec"], _load(os.path.join(ctx["rdir"], "build", "check_report.json")) or {})
     out = []
     for s in proc.get("steps") or []:
-        if s["status"] in ("MÁY_XONG_CHỜ_KÝ", "THIẾU_DỮ_LIỆU", "CHỜ_NGƯỜI"):
+        if s["status"] not in ("ĐÃ_KÝ", "MÁY_XONG"):
             out.append({"severity": "INFO", "gate": None, "needs": "human", "targets": [],
                         "title_vi": f"{s['id']} {s['name']} — {s['status']}", "evidence": s.get("note") or "", "assignee": s["A"] if s["status"] == "MÁY_XONG_CHỜ_KÝ" else s["R"]})
     return out

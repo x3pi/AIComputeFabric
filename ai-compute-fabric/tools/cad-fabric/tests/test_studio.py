@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from cadfabric import web_arch
 from cadfabric.arch.studio import runner, tools as T
@@ -154,6 +155,76 @@ class TestDedup(_Env):
         nb = [m for m in r["markups"] if "check_report" in m["title_vi"]]
         self.assertEqual(len(nb), 1)
         self.assertTrue(nb[0]["also_raised_by"])
+
+
+class TestHumanDecisions(_Env):
+    OPS = [{"op": "update_element", "target_id": "SP-F1-WC", "fields": {"rect_mm": [0, 0, 3000, 2000]}}]
+
+    def _round(self):
+        pd = _project(self.td.name, TestRound.RES, {"de_xuat_mo_rong_wc_patch.json": {"operations": self.OPS}})
+        r = runner.run_round(pd, "rev1")
+        wc = next(m["id"] for m in r["markups"] if m["step_id"] == "pccc_wc")
+        human = next(m["id"] for m in r["markups"] if m["status"] == "CHỜ_NGƯỜI")
+        return pd, r, wc, human
+
+    def test_decide_rules(self):
+        pd, r, wc, human = self._round()
+        with self.assertRaises(ValueError):
+            runner.decide(pd, "rev1", 1, wc, "accept", "")            # nameless
+        with self.assertRaises(ValueError):
+            runner.decide(pd, "rev1", 1, human, "accept", "An")       # nothing to accept
+        with self.assertRaises(ValueError):
+            runner.decide(pd, "rev1", 1, wc, "approve_all", "An")     # unknown decision
+        runner.decide(pd, "rev1", 1, human, "done", "An", "đã gửi khảo sát")
+        rd = runner.load_round(pd, "rev1", 1)
+        self.assertEqual(next(m for m in rd["markups"] if m["id"] == human)["human_decision"]["by"], "An")
+        self.assertLess(sum(rd["summary"]["todo_by_assignee"].values()), sum(r["summary"]["todo_by_assignee"].values()))
+        self.assertEqual(rd["approved_ops"], 0)
+
+    def test_apply_only_what_a_person_accepted(self):
+        pd, r, wc, _ = self._round()
+        with mock.patch("cadfabric.arch.engine.patch_and_diff") as pad, mock.patch("cadfabric.arch.engine.build_full_bim_package"):
+            with self.assertRaises(ValueError):
+                runner.apply_round(pd, "rev1", 1)
+            pad.assert_not_called()
+            runner.decide(pd, "rev1", 1, wc, "accept", "KTS Bình")
+            runner.decide(pd, "rev1", 1, wc, "reject", "KTS Bình", "đổi ý")      # last decision wins
+            with self.assertRaises(ValueError):
+                runner.apply_round(pd, "rev1", 1)
+            runner.decide(pd, "rev1", 1, wc, "accept", "KTS Bình")
+            rec = runner.apply_round(pd, "rev1", 1)
+            pad.assert_called_once()
+            patch = pad.call_args[0][3]
+            self.assertEqual(patch["operations"], self.OPS)
+            self.assertEqual((patch["meta"]["approved_by"], patch["meta"]["source"]), ("KTS Bình", "architect_review"))
+            self.assertEqual(rec["to_rev"], "rev2")
+            with self.assertRaises(ValueError):
+                runner.apply_round(pd, "rev1", 1)                         # no double apply
+            with self.assertRaises(ValueError):
+                runner.decide(pd, "rev1", 1, wc, "reject", "X")
+
+
+class TestToolsReadRealShapes(_Env):
+    def test_archviz_coverage_file_fallback_and_all_open_process_states(self):
+        pd = _project(self.td.name, [])
+        rd = os.path.join(pd, "revisions", "rev1")
+        os.makedirs(os.path.join(rd, "archviz", "reports"))
+        with open(os.path.join(rd, "archviz", "reports", "qa_report.json"), "w") as f:
+            json.dump({"gates": {"gates": [{"gate": "G01", "status": "PASS"}]}}, f)
+        with open(os.path.join(rd, "archviz", "reports", "asset_coverage.json"), "w") as f:
+            json.dump({"rows": [], "blocked": ["people."]}, f)
+        steps = [{"id": "S1", "name": "a", "status": "CỔNG_TRƯỢT", "R": "KTS_CT", "A": "KTS_CT", "note": "x"},
+                 {"id": "S2", "name": "b", "status": "THIẾU_ĐẦU_RA", "R": "KS_ME", "A": "KTS_CT", "note": ""},
+                 {"id": "S3", "name": "c", "status": "MÁY_XONG_CHỜ_KÝ", "R": "KS_KC", "A": "CDT", "note": ""},
+                 {"id": "S4", "name": "d", "status": "ĐÃ_KÝ", "R": "KS_KC", "A": "CDT", "note": ""}]
+        with open(os.path.join(rd, "build", "quy_trinh_thiet_ke.json"), "w") as f:
+            json.dump({"steps": steps}, f)
+        r = runner.run_round(pd, "rev1")
+        self.assertTrue(any("people." in m["title_vi"] for m in r["markups"] if m["role"] == "AVZ"))
+        ps = {m["title_vi"].split()[0]: m for m in r["markups"] if m["step_id"] == "kcs_signoff"}
+        self.assertEqual(sorted(ps), ["S1", "S2", "S3"])
+        self.assertEqual(ps["S3"]["assignee"], "CDT")
+        self.assertEqual(r["summary"]["todo_by_assignee"].get("CDT"), 1)
 
 
 class _Sess:

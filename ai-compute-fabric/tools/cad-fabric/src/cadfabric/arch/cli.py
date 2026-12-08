@@ -113,6 +113,12 @@ def cmd_studio(a):
             errs = runner.validate_pipeline(json.load(f))
         print(json.dumps({"ok": not errs, "errors": errs}, ensure_ascii=False, indent=2))
         return 0 if not errs else 2
+    if a.decide:
+        print(json.dumps(runner.decide(a.project, a.rev, a.round, a.decide, a.decision, a.by, a.note), ensure_ascii=False, indent=2))
+        return 0
+    if a.apply_round:
+        print(json.dumps(runner.apply_round(a.project, a.rev, a.apply_round, build=not a.no_build), ensure_ascii=False, indent=2))
+        return 0
     res = runner.run_studio(a.project, rev=a.rev or None, apply=a.apply, max_rounds=a.rounds or None, build=not a.no_build)
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
@@ -480,11 +486,17 @@ def main(argv=None):
     p = sub.add_parser("studio", help="Họp phối hợp bộ môn nhiều vai theo quy trình dữ liệu (xem/sửa ở trang /studio)")
     p.add_argument("--project", default="")
     p.add_argument("--rev", default="")
-    p.add_argument("--apply", action="store_true", help="Áp patch máy được chấp nhận vào revision mới rồi họp tiếp")
+    p.add_argument("--apply", action="store_true", help="CHẾ ĐỘ TỰ ĐỘNG: áp patch máy KHÔNG qua người duyệt (ghi rõ trong sổ). Thường dùng --decide + --apply-round")
     p.add_argument("--rounds", type=int, default=0)
     p.add_argument("--no-build", action="store_true")
     p.add_argument("--show", action="store_true", help="In quy trình đang hiệu lực và nguồn (base/office/project)")
     p.add_argument("--validate", default="", help="Kiểm tra một file quy trình JSON")
+    p.add_argument("--decide", default="", help="Mã phiếu cần ra quyết định (vd R1-pccc_wc-1); cần --rev --round --decision --by")
+    p.add_argument("--round", type=int, default=0)
+    p.add_argument("--decision", default="", help="accept | reject | done | defer")
+    p.add_argument("--by", default="", help="Tên người quyết định")
+    p.add_argument("--note", default="")
+    p.add_argument("--apply-round", type=int, default=0, help="Áp các patch đã được người duyệt của vòng N (cần --rev)")
     p.set_defaults(fn=cmd_studio)
 
     p = sub.add_parser("learn", help="Học từ lịch sử dự án: đề xuất chuẩn văn phòng có bằng chứng; chỉ áp dụng khi được duyệt")

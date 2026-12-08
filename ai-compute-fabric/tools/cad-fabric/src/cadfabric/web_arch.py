@@ -98,10 +98,10 @@ def studio_state(sess, project_dir: str, query: dict):
     if pd and not rev and out["rounds"]:
         rev, rnd = out["rounds"][-1]["rev"], str(out["rounds"][-1]["round"])
     if pd and rev and rnd.isdigit():
-        p = os.path.join(pd, "studio", os.path.basename(rev), f"round_{int(rnd)}", "markups.json")
-        if os.path.isfile(p):
-            with open(p, encoding="utf-8") as f:
-                out["round_detail"] = json.load(f)
+        try:
+            out["round_detail"] = runner.load_round(pd, rev, int(rnd))
+        except (OSError, ValueError, KeyError):
+            pass
     if pd:
         out["revisions"] = sorted(d for d in os.listdir(os.path.join(pd, "revisions")) if os.path.isdir(os.path.join(pd, "revisions", d)))
     return 200, out
@@ -136,5 +136,29 @@ def studio_run(sess, project_dir: str, body: dict):
         res = runner.run_studio(pd, rev=str(body.get("rev") or "") or None, apply=bool(body.get("apply")),
                                 max_rounds=int(body.get("max_rounds") or 0) or None)
         return 200, {"ok": True, "result": res}
+    except Exception as e:  # noqa: BLE001
+        return 400, {"error": str(e)[:400]}
+
+
+def studio_decide(sess, project_dir: str, body: dict):
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd = _studio_project(project_dir)
+    from .arch.studio import runner
+    try:
+        e = runner.decide(pd, str(body.get("rev") or ""), int(body.get("round") or 0), str(body.get("markup_id") or ""),
+                          str(body.get("decision") or ""), str(body.get("by") or ""), str(body.get("note") or ""))
+        return 200, {"ok": True, "decision": e}
+    except (ValueError, OSError) as e:
+        return 400, {"error": str(e)[:400]}
+
+
+def studio_apply(sess, project_dir: str, body: dict):
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd = _studio_project(project_dir)
+    from .arch.studio import runner
+    try:
+        return 200, {"ok": True, "applied": runner.apply_round(pd, str(body.get("rev") or ""), int(body.get("round") or 0), build=body.get("build", True) is not False)}
     except Exception as e:  # noqa: BLE001
         return 400, {"error": str(e)[:400]}
