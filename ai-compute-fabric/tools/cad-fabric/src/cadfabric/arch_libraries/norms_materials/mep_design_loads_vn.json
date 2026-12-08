@@ -237,12 +237,12 @@
       {
         "btu": 9000,
         "kw": 2.6,
-        "work_code": "HVAC_AC_WALL_9_12K_SET"
+        "work_code": "HVAC_AC_WALL_9K_SET"
       },
       {
         "btu": 12000,
         "kw": 3.5,
-        "work_code": "HVAC_AC_WALL_9_12K_SET"
+        "work_code": "HVAC_AC_WALL_12K_SET"
       },
       {
         "btu": 18000,
@@ -259,17 +259,17 @@
       {
         "btu": 24000,
         "kw": 7.0,
-        "work_code": "HVAC_AC_CASSETTE_SET"
+        "work_code": "HVAC_AC_CASSETTE_24K_SET"
       },
       {
         "btu": 36000,
         "kw": 10.5,
-        "work_code": "HVAC_AC_CASSETTE_SET"
+        "work_code": "HVAC_AC_CASSETTE_36K_SET"
       },
       {
         "btu": 48000,
         "kw": 14.0,
-        "work_code": "HVAC_AC_CASSETTE_SET"
+        "work_code": "HVAC_AC_CASSETTE_48K_SET"
       }
     ],
     "auto_cassette_above_m2": 40

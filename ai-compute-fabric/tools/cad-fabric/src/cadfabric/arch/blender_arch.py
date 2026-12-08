@@ -137,6 +137,22 @@ def point_at(obj, target_xyz: tuple):
     obj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
 
 
+
+def _render_main_interior(sc, cam, view: dict, renders_dir: str, out_files: list):
+    """Main interior shot from `render_views.main_interior_view` (space chosen by the building's programme)."""
+    sc.render.resolution_x = 1500
+    sc.render.resolution_y = 1050
+    cam.data.lens = float(view.get("lens_mm") or 24.0)
+    cam.data.shift_y = 0.0
+    lx, ly, lz = [v / 1000.0 for v in view["location_mm"]]
+    tx, ty, tz = [v / 1000.0 for v in view["target_mm"]]
+    cam.location = Vector((lx, ly, lz))
+    point_at(cam, (tx, ty, tz))
+    p = os.path.join(renders_dir, view["id"])
+    sc.render.filepath = p
+    bpy.ops.render.render(write_still=True)
+    out_files.append(p)
+
 def setup_cycles_sun_sky(W: float, samples: int = 160):
     sc = bpy.context.scene
     sc.unit_settings.system = "METRIC"
@@ -1374,6 +1390,8 @@ def render_all_views(spec: dict, renders_dir: str, blend_out: str, samples: int 
                     sc.render.filepath = pic_p
                     bpy.ops.render.render(write_still=True)
                     out_files.append(pic_p)
+            elif spec.get("main_interior_view"):
+                _render_main_interior(sc, cam, spec["main_interior_view"], renders_dir, out_files)
             else:
                 f1_front_sp = next((sp for sp in (spec.get("spaces") or []) if sp.get("storey_id") == "F1" and sp["id"] == "SP-F1-FRONT"), None)
                 in_y0 = (f1_front_sp["rect_mm"][1] / 1000.0 + 0.55) if f1_front_sp else (front_sb_cam + 0.65)
@@ -1452,6 +1470,8 @@ def render_all_views(spec: dict, renders_dir: str, blend_out: str, samples: int 
                     sc.render.filepath = pic_p
                     bpy.ops.render.render(write_still=True)
                     out_files.append(pic_p)
+            elif spec.get("main_interior_view"):
+                _render_main_interior(sc, cam, spec["main_interior_view"], renders_dir, out_files)
             else:
                 sc.render.resolution_x = 1500
                 sc.render.resolution_y = 1050

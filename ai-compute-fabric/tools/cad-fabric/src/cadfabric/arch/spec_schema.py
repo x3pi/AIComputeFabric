@@ -283,6 +283,9 @@ def apply_spec_patch(spec: dict, patch: dict) -> dict:
             from .interior_studio import synthesize_interior_studio
             st_id = str(op.get("style_id") or op.get("style") or "").strip().lower()
             out = synthesize_interior_studio(out, style_id=st_id)
+        elif kind == "set_geotech":
+            from .inputs_intake import apply_geotech
+            out = apply_geotech(out, op.get("geotech") or {})
         elif kind == "disable_interior_studio":
             out["interior_studio"] = {"enabled": False}
             out["interior_elements"] = []

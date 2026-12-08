@@ -67,7 +67,9 @@ def inspect_render_exposure(img_path: str) -> dict:
 def build_before_after_contact_sheet(baseline_renders_dir: str, archviz_renders_dir: str, out_png: str) -> str | None:
     """Create a side-by-side Before (`Baseline Solid-Color`) vs After (`ArchViz PBR + CC0 Botanicals + HDRI`) board."""
     pairs = []
-    for shot in ("01_facade_shift_lens.png", "02_axonometric_3d.png", "04_shopfront_eyelevel.png", "05_interior_restaurant_hall.png"):
+    from ..render_views import find_main_interior_render
+    main_int = os.path.basename(find_main_interior_render(archviz_renders_dir))
+    for shot in ("01_facade_shift_lens.png", "02_axonometric_3d.png", "04_shopfront_eyelevel.png", main_int):
         p_old = os.path.join(baseline_renders_dir, shot)
         p_new = os.path.join(archviz_renders_dir, shot)
         if os.path.isfile(p_old) and os.path.isfile(p_new):

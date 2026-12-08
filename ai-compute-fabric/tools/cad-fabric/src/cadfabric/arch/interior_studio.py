@@ -462,8 +462,11 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
                 ["Cây xanh lọc không khí đặt góc chuyển tiếp hiên vườn, chậu gốm nung mờ"],
             )
             if cam_candidates["living"] is None:
+                from .render_views import interior_file_name
+                from .lib_store import load_mep_design_loads
+                from .mep_loads import classify_use
                 cam_candidates["living"] = {
-                    "id": "05_interior_restaurant_hall.png",
+                    "id": interior_file_name(spec, classify_use(sp, spec, load_mep_design_loads(None, spec))),
                     "room_name": sp_name,
                     "storey_id": sid,
                     "location_mm": cam_loc,

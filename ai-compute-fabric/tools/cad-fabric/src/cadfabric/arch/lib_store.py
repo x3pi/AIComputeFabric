@@ -44,9 +44,18 @@ def load_norms_and_prices(pricebook_path=None):
     if pricebook_path and os.path.isfile(pricebook_path):
         with open(pricebook_path, encoding="utf-8") as f:
             override = json.load(f)
+        rates = override.get("work_rates_vnd") or {}
+        if any(isinstance(v, dict) and v.get("price_vnd") is not None for v in rates.values()):
+            # company prices must be traceable: no source / date -> refused (prices are never guessed)
+            miss = [k_ for k_ in ("source_id", "effective_from") if not override.get(k_)]
+            if miss:
+                raise ValueError(f"Bảng giá {pricebook_path} thiếu {', '.join(miss)}: giá phải có nguồn & ngày hiệu lực")
         for k in ("area_contract_factors", "wall_assemblies", "work_rates_vnd"):
             if isinstance(override.get(k), dict):
-                base.setdefault(k, {}).update(override[k])
+                # a template row left blank (price_vnd null) stays Null: it never erases a base price
+                vals = {k_: v for k_, v in override[k].items() if not k_.startswith("_")
+                        and not (isinstance(v, dict) and "price_vnd" in v and v["price_vnd"] is None)}
+                base.setdefault(k, {}).update(vals)
         for meta_k in ("source_id", "status", "effective_from", "effective_to", "vat_included"):
             if meta_k in override:
                 base[meta_k] = override[meta_k]

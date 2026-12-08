@@ -162,7 +162,16 @@ def validate_project(project_dir: str, rev: str = "rev1") -> dict:
     }
 
 
+def project_pricebook(project_dir: str, pricebook_path: str = None):
+    """Explicit --pricebook wins; else the project's own `pricebook.json` (company prices entered once per project)."""
+    if pricebook_path:
+        return pricebook_path
+    p = os.path.join(os.path.abspath(project_dir), "pricebook.json")
+    return p if os.path.isfile(p) else None
+
+
 def run_qto_and_estimate(project_dir: str, rev: str = "rev1", pricebook_path: str = None, backend: str = "auto") -> dict:
+    pricebook_path = project_pricebook(project_dir, pricebook_path)
     spec, _ = load_spec(project_dir, rev)
     rdir = os.path.abspath(rev_dir(project_dir, rev))
     cost_dir = os.path.join(rdir, "cost")
@@ -184,6 +193,7 @@ def run_qto_and_estimate(project_dir: str, rev: str = "rev1", pricebook_path: st
 
 def build_full_bim_package(project_dir: str, rev: str = "rev1", mirror: bool = False, pricebook_path: str = None, backend: str = "auto") -> dict:
     """Compile `DesignSpec` -> `IFC4` + `STEP` details + 6 Gates (`A1..A6`) + `QTO/BOQ` + `GLB` + `Smart SVG / DXF / PDF` + `manifest.json`."""
+    pricebook_path = project_pricebook(project_dir, pricebook_path)
     spec, spath = load_spec(project_dir, rev)
     if mirror:
         spec = mirror_lot(spec)
@@ -226,6 +236,16 @@ step_res = build_architectural_step_details(spec, JOB["details_dir"])
 chk_res = run_all_arch_checks(spec, ifc_path=ifc_path)
 with open(chk_path, "w", encoding="utf-8") as fc:
     json.dump(chk_res, fc, ensure_ascii=False, indent=2)
+
+# WC core too small for the occupant load: write a checked SpecPatch proposal for the lead architect (never applied here)
+if (spec.get("life_safety_strategy") or {}).get("wc_shortfall"):
+    from cadfabric.arch.life_safety import propose_wc_core_expansion
+    wc_prop = propose_wc_core_expansion(spec)
+    with open(os.path.join(JOB["build_dir"], "de_xuat_mo_rong_wc.json"), "w", encoding="utf-8") as fw:
+        json.dump(wc_prop, fw, ensure_ascii=False, indent=2)
+    if wc_prop["operations"]:
+        with open(os.path.join(JOB["build_dir"], "de_xuat_mo_rong_wc_patch.json"), "w", encoding="utf-8") as fw:
+            json.dump({"operations": wc_prop["operations"]}, fw, ensure_ascii=False, indent=2)
 
 qto_res = compute_project_qto(spec, pricebook_path=JOB.get("pricebook"))
 est_res = estimate_project_cost(spec, qto_res, pricebook_path=JOB.get("pricebook"))
@@ -368,6 +388,7 @@ OUT = {
 
 def generate_project_scorecard(project_dir: str, rev: str = "rev1", pricebook_path: str = None, backend: str = "auto") -> dict:
     """Compute/refresh the 8-Stage Architectural Audit Scorecard (`S1–S8`) for an existing revision."""
+    pricebook_path = project_pricebook(project_dir, pricebook_path)
     spec, _ = load_spec(project_dir, rev)
     rdir = os.path.abspath(rev_dir(project_dir, rev))
     chk_p = os.path.join(rdir, "build", "check_report.json")
@@ -415,6 +436,15 @@ def render_architectural_views(project_dir: str, rev: str = "rev1", blender_exe:
     renders_dir = os.path.join(rdir, "renders")
     blend_out = os.path.join(rdir, "build", "architecture_studio.blend")
     script_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blender_arch.py")
+    # main interior view chosen from the programme (use-based name + camera), handed to Blender in a render copy
+    from .render_views import main_interior_view
+    with open(spath, encoding="utf-8") as f:
+        spec_r = json.load(f)
+    spec_r["main_interior_view"] = main_interior_view(spec_r)
+    os.makedirs(os.path.join(rdir, "build"), exist_ok=True)
+    spath = os.path.join(rdir, "build", "_render_spec.json")
+    with open(spath, "w", encoding="utf-8") as f:
+        json.dump(spec_r, f, ensure_ascii=False)
 
     cmd = [blender, "-b", "--factory-startup", "--python", script_path, "--", spath, renders_dir, blend_out, str(int(samples))]
     r = subprocess.run(cmd, capture_output=True, timeout=900, **NOWIN)
@@ -572,6 +602,7 @@ def package_handover_zip(project_dir: str, rev: str = "rev1", out_zip: str = Non
 
 
 def patch_and_diff(project_dir: str, from_rev: str, to_rev: str, patch: dict, pricebook_path: str = None, backend: str = "auto") -> dict:
+    pricebook_path = project_pricebook(project_dir, pricebook_path)
     spec_a, _ = load_spec(project_dir, from_rev)
     spec_b = apply_spec_patch(spec_a, patch)
     to_dir = os.path.join(project_dir, "revisions", to_rev)

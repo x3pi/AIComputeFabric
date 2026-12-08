@@ -788,3 +788,144 @@ class TestEngineeringRulesAreData(unittest.TestCase):
         tall["engineering_overrides"] = {"coordination": {"min_clear_under_beam_mm": 3600}}
         self.assertFalse(verify_coordination(tall)["ok"])
         self.assertTrue(verify_coordination(base)["ok"])
+
+
+class TestMainInteriorView(unittest.TestCase):
+    """Main interior shot follows the building's programme; names and numbers are data."""
+
+    def test_view_follows_programme_and_overrides(self):
+        from cadfabric.arch.render_views import main_interior_view
+        tower = _tower_spec()
+        v = main_interior_view(tower)
+        self.assertEqual(v["use"], "office")
+        self.assertEqual(v["id"], "05_interior_office_floor.png")
+        sp = next(s for s in tower["spaces"] if s["id"] == v["space_id"])
+        self.assertTrue(sp["rect_mm"][0] <= v["location_mm"][0] <= sp["rect_mm"][0] + sp["rect_mm"][2])  # camera inside the room
+        fnb = nl_planner.compile_building_program_to_spec(dict(FNB_PARAMS))
+        self.assertEqual(main_interior_view(fnb)["id"], "05_interior_restaurant_hall.png")  # legacy name kept for F&B
+        tower["render_view_overrides"] = {"main_interior": {"main_use_by_typology": {"high_rise_tower": "meeting"}}}
+        self.assertEqual(main_interior_view(tower)["use"], "meeting")
+
+    def test_consumers_find_any_use_based_name(self):
+        from cadfabric.arch.render_views import find_main_interior_render
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "05_interior_office_floor.png"), "wb").close()
+            self.assertTrue(find_main_interior_render(d).endswith("05_interior_office_floor.png"))
+
+
+class TestWcCoreExpansionProposal(unittest.TestCase):
+    """Too-small WC core -> a checked SpecPatch proposal (lead architect applies it), never stairs, never auto-applied."""
+
+    def test_proposal_fixes_shortfall_without_touching_stairs(self):
+        from cadfabric.arch import life_safety as L
+        from cadfabric.arch.spec_schema import apply_spec_patch
+        spec = _tower_spec()
+        spec["engineering_overrides"] = {"life_safety": {"people_per_wc": 10}}
+        L.apply_life_safety_provisions(spec)
+        self.assertTrue(spec["life_safety_strategy"]["wc_shortfall"])
+        before = json.dumps(spec["spaces"], sort_keys=True)
+        prop = L.propose_wc_core_expansion(spec)
+        self.assertEqual(json.dumps(spec["spaces"], sort_keys=True), before)  # proposal only
+        self.assertTrue(prop["operations"])
+        self.assertTrue(all(v["result"] == "PROPOSED" for v in prop["storeys"].values()), prop["storeys"])
+        stair_space_ids = {sp["id"] for sp in spec["spaces"] for st in spec.get("stairs") or []
+                           if st["storey_id"] == sp["storey_id"] and L._overlap(L._rect_box(sp["rect_mm"]), L._rect_box(st["rect_mm"]))}
+        touched = {op["target_id"] for op in prop["operations"]}
+        self.assertFalse(touched & stair_space_ids)
+        self.assertEqual(prop["checks_after_trial_failed"], [])
+        applied = apply_spec_patch(copy.deepcopy(spec), {"operations": prop["operations"]})
+        L.apply_life_safety_provisions(applied)
+        self.assertTrue(L.verify_life_safety(applied)["ok"], L.verify_life_safety(applied)["issues"][:3])
+        for sp in applied["spaces"]:  # every space is still a valid rectangle
+            self.assertGreater(sp["rect_mm"][2], 0)
+            self.assertGreater(sp["rect_mm"][3], 0)
+
+    def test_never_takes_a_stair_core_or_breaks_a_rectangle(self):
+        from cadfabric.arch import life_safety as L
+        spec = _tower_spec()
+        # lifts keep the lift hall clear -> the only other neighbours are the escape stair and the 19.6 m office
+        spec["engineering_overrides"] = {"life_safety": {"people_per_wc": 10, "wc_expansion": {"keep_clear_margin_mm": 99999}}}
+        L.apply_life_safety_provisions(spec)
+        prop = L.propose_wc_core_expansion(spec)
+        self.assertFalse(prop["operations"])
+        for v in prop["storeys"].values():
+            txt = " | ".join(v["reasons"])
+            self.assertIn("thang bộ", txt)
+            self.assertIn("không còn chữ nhật", txt)
+
+    def test_no_rectangular_option_is_reported_not_faked(self):
+        from cadfabric.arch import life_safety as L
+        spec = _tower_spec()
+        spec["engineering_overrides"] = {"life_safety": {"people_per_wc": 10, "wc_expansion": {"max_take_mm": 100}}}
+        L.apply_life_safety_provisions(spec)
+        prop = L.propose_wc_core_expansion(spec)
+        self.assertFalse(prop["operations"])
+        self.assertTrue(all(v["result"] == "NO_RECTANGULAR_OPTION" and v["reasons"] for v in prop["storeys"].values()))
+
+
+class TestHumanDataIntake(unittest.TestCase):
+    """Company prices and the geotech report: templates from real gaps, provenance required, never guessed."""
+
+    def _est(self, spec, pricebook=None):
+        qto = compute_project_qto(spec, pricebook_path=pricebook)
+        return estimate_project_cost(spec, qto, pricebook_path=pricebook)
+
+    def test_price_template_then_company_prices_close_the_gaps(self):
+        from cadfabric.arch.inputs_intake import price_template_from_estimate
+        spec = _routed(_tower_spec())
+        est = self._est(spec)
+        tpl = price_template_from_estimate(est)
+        missing = {m["work_code"] for m in est["mode_2_detailed_boq_summary"]["missing_or_unapproved_items"]}
+        self.assertEqual(set(tpl["work_rates_vnd"]) | set(tpl["_cho_ky_su_khong_phai_gia"]), missing)
+        self.assertIn("STRUCTURAL_REBAR_UNSPECIFIED", tpl["_cho_ky_su_khong_phai_gia"])  # engineer item, not a price
+        self.assertTrue(all(r["price_vnd"] is None for r in tpl["work_rates_vnd"].values()))
+        self.assertFalse(any("tầng" in r["name"] for r in tpl["work_rates_vnd"].values()))
+        codes = sorted(tpl["work_rates_vnd"])
+        self.assertGreaterEqual(len(codes), 2)
+        self.assertIn("HVAC_AC_CASSETTE_48K_SET", codes)  # one code per AC size: sizes are priced separately
+        with tempfile.TemporaryDirectory() as d:
+            pb = os.path.join(d, "pricebook.json")
+            filled = copy.deepcopy(tpl)
+            filled["work_rates_vnd"][codes[0]]["price_vnd"] = 1000000
+            with open(pb, "w", encoding="utf-8") as f:
+                json.dump(filled, f, ensure_ascii=False)
+            with self.assertRaises(ValueError):  # a price without source / date is refused
+                self._est(spec, pb)
+            filled["source_id"], filled["effective_from"] = "TEST-QUOTE-001", "2026-12-08"
+            filled["work_rates_vnd"]["ELEC_LED_DOWNLIGHT_PC"] = {"unit": "bộ", "price_vnd": None, "scope": "work_installed", "name": "x"}
+            with open(pb, "w", encoding="utf-8") as f:
+                json.dump(filled, f, ensure_ascii=False)
+            est2 = self._est(spec, pb)
+            miss2 = {m["work_code"] for m in est2["mode_2_detailed_boq_summary"]["missing_or_unapproved_items"]}
+            self.assertNotIn(codes[0], miss2)              # priced row closed
+            self.assertTrue(set(codes[1:]) <= miss2)        # blank rows stay Null
+            self.assertNotIn("ELEC_LED_DOWNLIGHT_PC", miss2)  # a blank row never erases a base price
+            from cadfabric.arch.engine import project_pricebook
+            self.assertEqual(project_pricebook(d), pb)
+            self.assertEqual(project_pricebook(d, "/x.json"), "/x.json")
+
+    def test_geotech_report_enters_as_revision_and_drives_foundations(self):
+        from cadfabric.arch.design_process import evaluate_design_process
+        from cadfabric.arch.spec_schema import apply_spec_patch
+        from cadfabric.arch.struct_presize import presize_structure
+        spec = nl_planner.compile_building_program_to_spec(dict(FNB_PARAMS))
+        with self.assertRaises(ValueError):
+            apply_spec_patch(copy.deepcopy(spec), {"operations": [{"op": "set_geotech", "geotech": {"soil_allowable_kPa": 150}}]})
+        with self.assertRaises(ValueError):
+            apply_spec_patch(copy.deepcopy(spec), {"operations": [{"op": "set_geotech", "geotech": {
+                "report_id": "R", "issued_by": "X", "issue_date": "2026-12-08", "soil_allowable_kPa": 5000}}]})
+        g = {"report_id": "TEST-ONLY", "issued_by": "test", "issue_date": "2026-12-08", "soil_allowable_kPa": 150,
+             "pile_working_load_kN": {"pressed_250": 200, "bored_D500": 900}}
+        new = presize_structure(apply_spec_patch(copy.deepcopy(spec), {"operations": [{"op": "set_geotech", "geotech": g}]}))
+        piles = lambda s: sum((f.get("piles") or {}).get("count", 0) for f in s["footings"])
+        self.assertGreater(piles(new), piles(spec))  # weaker piles from the report -> more piles
+        self.assertEqual(new["structural_presize"]["assumptions"]["soil_allowable_kPa"], 150.0)
+        villa = nl_planner.compile_building_program_to_spec({"name": "Biệt thự", "building_type": "villa", "width_mm": 16000, "depth_mm": 14000, "floors": 2})
+        soft = presize_structure(apply_spec_patch(copy.deepcopy(villa), {"operations": [{"op": "set_geotech", "geotech": dict(g, soil_allowable_kPa=60)}]}))
+        foot = lambda s: [(f.get("foundation_type"), f["rect_mm"][2], f["rect_mm"][3]) for f in s["footings"]]
+        self.assertNotEqual(foot(soft), foot(villa))  # soft soil from the report changes the foundations
+        self.assertEqual(soft["structural_presize"]["assumptions"]["soil_allowable_kPa"], 60.0)
+        with tempfile.TemporaryDirectory() as td:
+            st = lambda s: next(x["status"] for x in evaluate_design_process(td, s, run_all_arch_checks(s), approvals={})["steps"] if x["id"] == "S0.2")
+            self.assertEqual(st(spec), "THIẾU_DỮ_LIỆU")
+            self.assertNotEqual(st(new), "THIẾU_DỮ_LIỆU")

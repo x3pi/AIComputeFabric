@@ -1,8 +1,10 @@
 """CLI entry point for `cadfabric arch`."""
 import argparse
 import json
+import os
 import sys
 from . import engine, nl_planner, sandbox
+from .render_views import find_main_interior_render
 
 
 def cmd_setup(a):
@@ -82,8 +84,45 @@ def cmd_video(a):
 
 
 def cmd_diff(a):
-    patch = json.loads(a.patch_json) if a.patch_json else {"operations": []}
+    if getattr(a, "patch_file", ""):
+        with open(a.patch_file, encoding="utf-8") as f:
+            patch = json.load(f)
+    else:
+        patch = json.loads(a.patch_json) if a.patch_json else {"operations": []}
     res = engine.patch_and_diff(a.project, a.from_rev, a.to_rev, patch, pricebook_path=a.pricebook, backend=a.backend)
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_prices_template(a):
+    from .inputs_intake import price_template
+    tpl = price_template(a.project, a.rev)
+    out = a.out or os.path.join(a.project, "bang_gia_can_nhap.json")
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(tpl, f, ensure_ascii=False, indent=2)
+    print(json.dumps({"template": os.path.abspath(out), "codes_to_price": sorted(tpl["work_rates_vnd"]),
+                      "engineer_items_not_prices": sorted(tpl["_cho_ky_su_khong_phai_gia"]),
+                      "next": f"điền price_vnd + source_id + effective_from rồi lưu thành {os.path.join(os.path.abspath(a.project), 'pricebook.json')}"},
+                     ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_geotech(a):
+    from .inputs_intake import geotech_template, validate_geotech
+    if a.template:
+        out = a.template
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump(geotech_template(), f, ensure_ascii=False, indent=2)
+        print(json.dumps({"template": os.path.abspath(out)}, ensure_ascii=False))
+        return 0
+    with open(a.file, encoding="utf-8") as f:
+        g = json.load(f)
+    errs = validate_geotech(g)
+    if errs:
+        print(json.dumps({"ok": False, "rejected": errs}, ensure_ascii=False, indent=2))
+        return 2
+    patch = {"operations": [{"op": "set_geotech", "geotech": g}]}
+    res = engine.patch_and_diff(a.project, a.from_rev, a.to_rev, patch, backend=a.backend)
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
 
@@ -196,7 +235,7 @@ def cmd_review(a):
         for cp in (
             os.path.join(rdir, "renders", "02_axonometric_3d.png"),
             os.path.join(rdir, "renders", "01_facade_shift_lens.png"),
-            os.path.join(rdir, "renders", "05_interior_restaurant_hall.png"),
+            find_main_interior_render(os.path.join(rdir, "renders")),
             os.path.join(rdir, "renders", "06_interior_master_elderly_suite.png"),
             os.path.join(rdir, "renders", "07_interior_kitchen_dining.png"),
             os.path.join(rdir, "renders", "03_section_dollhouse_3d.png"),
@@ -389,9 +428,25 @@ def main(argv=None):
     p.add_argument("--from-rev", default="rev1")
     p.add_argument("--to-rev", default="rev2")
     p.add_argument("--patch-json", default="")
+    p.add_argument("--patch-file", default="", help="SpecPatch JSON file (e.g. build/de_xuat_mo_rong_wc_patch.json)")
     p.add_argument("--pricebook", default=None)
     p.add_argument("--backend", default="auto", choices=("auto", "local", "docker"))
     p.set_defaults(fn=cmd_diff)
+
+    p = sub.add_parser("prices-template", help="Write a fill-in pricebook for every work code this revision has no price for")
+    p.add_argument("--project", required=True)
+    p.add_argument("--rev", default="rev1")
+    p.add_argument("--out", default="")
+    p.set_defaults(fn=cmd_prices_template)
+
+    p = sub.add_parser("geotech", help="Enter a signed geotechnical report as a new revision (or write a blank template)")
+    p.add_argument("--project", required=True)
+    p.add_argument("--template", default="", help="write a blank geotech template to this path and stop")
+    p.add_argument("--file", default="")
+    p.add_argument("--from-rev", default="rev1")
+    p.add_argument("--to-rev", default="rev2")
+    p.add_argument("--backend", default="auto", choices=("auto", "local", "docker"))
+    p.set_defaults(fn=cmd_geotech)
 
     p = sub.add_parser("plan", help="Synthesize DesignSpec rev1 from natural-language architectural brief and optional facade image(s)")
     p.add_argument("--project", required=True)

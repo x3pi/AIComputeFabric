@@ -953,6 +953,7 @@ class Session:
                 try:
                     self.emit("phase", what="arch-evaluate", step=5, total=5)
                     rev_out_dir = os.path.join(ws, "revisions", rev)
+                    from .arch.render_views import find_main_interior_render
                     spec_loaded, _ = arch_engine.load_spec(ws, rev)
                     eval_imgs = []
                     if ext_vis or not ext_id:
@@ -962,7 +963,7 @@ class Session:
                         cand_pngs = [
                             os.path.join(rev_out_dir, "renders", "02_axonometric_3d.png"),
                             os.path.join(rev_out_dir, "renders", "01_facade_shift_lens.png"),
-                            os.path.join(rev_out_dir, "renders", "05_interior_restaurant_hall.png"),
+                            find_main_interior_render(os.path.join(rev_out_dir, "renders")),
                             os.path.join(rev_out_dir, "renders", "06_interior_master_elderly_suite.png"),
                             os.path.join(rev_out_dir, "renders", "07_interior_kitchen_dining.png"),
                             os.path.join(rev_out_dir, "renders", "03_section_dollhouse_3d.png"),

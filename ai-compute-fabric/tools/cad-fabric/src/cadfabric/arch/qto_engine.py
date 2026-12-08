@@ -494,7 +494,8 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
         }
         for (sid_d, wc_d, kind_d), dlist in sorted(dev_groups.items()):
             qto_records.append({
-                "element_id": f"ELDEV-{kind_d}-{sid_d}", "ifc_guid": dlist[0]["ifc_guid"], "storey_id": sid_d,
+                # one line per (storey, work code, kind): the code is in the id so two sizes/types never share an id
+                "element_id": f"ELDEV-{kind_d}-{sid_d}-{wc_d}", "ifc_guid": dlist[0]["ifc_guid"], "storey_id": sid_d,
                 "wbs": "06_SANITARY_MEP_KITCHEN", "work_code": wc_d,
                 "description": f"Thiết bị điện/ĐH {dlist[0]['label']} tầng {sid_d} ({len(dlist)} vị trí)",
                 "qty": len(dlist), "unit": unit_by_wc.get(wc_d, "bộ"),

@@ -31,7 +31,37 @@
     "super_high_rise_fire_height_m": 50.0,
     "density_m2_per_person": {"office": 10.0, "fnb": 1.5, "residential": 20.0},
     "people_per_wc": 25,
-    "wc_single_max_people": 10
+    "wc_single_max_people": 10,
+    "wc_layout": {
+      "_note": "Buồng xí xếp dọc cạnh dài; 2 dãy đối diện khi phòng đủ rộng. Quy tắc công ty, KTS điều chỉnh được.",
+      "pitch_mm": 950,
+      "end_clear_mm": 200,
+      "first_offset_mm": 575,
+      "wall_offset_mm": 520,
+      "pan_clear_half_mm": 450,
+      "min_gap_to_fixture_mm": 700,
+      "double_row_min_width_mm": 3100,
+      "max_rows": 2
+    },
+    "wc_expansion": {
+      "_note": "Đề xuất nới lõi WC (không tự áp): chỉ lấn phòng kề còn là hình chữ nhật, không chứa thang bộ/thang máy, phần còn lại >= min.",
+      "zone_kinds": ["wc", "corridor"],
+      "edge_tolerance_mm": 160,
+      "step_mm": 50,
+      "max_take_mm": 3000,
+      "neighbor_min_remaining_mm": 2400,
+      "keep_clear_fixture_prefixes": ["LIFT-", "STAIR-"],
+      "keep_clear_margin_mm": 1300
+    }
+  },
+  "geotech_intake": {
+    "_note": "Nhập số liệu từ báo cáo khảo sát địa chất thật (đơn vị khảo sát ký). Máy chỉ kiểm tra đủ trường & khoảng hợp lý, không suy diễn số liệu.",
+    "required": ["report_id", "issued_by", "issue_date", "soil_allowable_kPa"],
+    "plausible_ranges": {
+      "soil_allowable_kPa": [30, 1000],
+      "pile_working_load_kN": [100, 20000],
+      "groundwater_depth_m": [0, 100]
+    }
   },
   "coordination": {
     "min_clear_under_beam_mm": 2400,

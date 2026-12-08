@@ -1,0 +1,35 @@
+{
+  "library": "render_views",
+  "version": "2026.12.08",
+  "_note": "Ảnh nội thất chính: chọn không gian chính theo công năng của công trình (dùng chung bảng công năng với cơ điện), tên file theo công năng. Ghi đè: spec['render_view_overrides'].",
+  "main_interior": {
+    "prefix": "05_interior_",
+    "file_by_use": {
+      "office": "05_interior_office_floor.png",
+      "meeting": "05_interior_meeting_room.png",
+      "lobby": "05_interior_lobby.png",
+      "dining": "05_interior_dining_hall.png",
+      "living": "05_interior_living_room.png",
+      "bedroom": "05_interior_bedroom.png"
+    },
+    "file_by_typology": {
+      "fnb_shophouse": "05_interior_restaurant_hall.png",
+      "restaurant": "05_interior_restaurant_hall.png"
+    },
+    "default_file": "05_interior_main_space.png",
+    "main_use_by_typology": {
+      "villa": "living",
+      "townhouse": "living",
+      "residential": "living",
+      "apartment": "living",
+      "fnb_shophouse": "dining",
+      "restaurant": "dining"
+    },
+    "excluded_uses": ["circulation", "outdoor", "wc", "storage", "kitchen", "pantry"],
+    "eye_height_mm": 1520,
+    "target_height_mm": 1380,
+    "inset_mm": 550,
+    "look_depth_mm": 5200,
+    "lens_mm": 24.0
+  }
+}
