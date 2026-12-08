@@ -125,6 +125,19 @@ class KernelFullSpecClosureTests(unittest.TestCase):
             with open(r2_spec_p, "w", encoding="utf-8") as f:
                 json.dump(s2, f, ensure_ascii=False, indent=2)
 
+            # MEP rules (mep_design_loads_vn.json) use work codes the DEMO library leaves unpriced -> Null != 0 keeps
+            # them "missing". Unpriced first: --require-complete must still refuse.
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc_unpriced = arch_cli.main(["build", "--project", td, "--rev", "rev2", "--require-complete"])
+            with open(os.path.join(td, "revisions", "rev2", "cost", "estimate.json"), encoding="utf-8") as fe:
+                miss = (json.load(fe).get("mode_2_detailed_boq_summary") or {}).get("missing_or_unapproved_items") or []
+            unpriced = sorted({m["work_code"] for m in miss if m.get("work_code")})
+            if unpriced:
+                self.assertEqual(rc_unpriced, 3)
+            # then the office prices them (traceable test fixture, NOT market prices) -> with BBS + geotech approved: exit 0
+            with open(os.path.join(td, "pricebook.json"), "w", encoding="utf-8") as fp:
+                json.dump({"source_id": "TEST-FIXTURE-NOT-A-MARKET-PRICE", "effective_from": "2026-12-08",
+                           "work_rates_vnd": {c: {"price_vnd": 1, "unit": "bộ", "scope": "work_installed", "name": f"test fixture {c}"} for c in unpriced}}, fp)
             with contextlib.redirect_stdout(io.StringIO()):
                 rc_complete = arch_cli.main(["build", "--project", td, "--rev", "rev2", "--require-complete"])
             self.assertEqual(rc_complete, 0)
