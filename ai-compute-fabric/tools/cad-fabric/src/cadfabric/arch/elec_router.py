@@ -22,6 +22,9 @@ def route_building_electrical(spec: dict) -> dict:
 
     pid = spec.get("project_id", "ARCH-001")
     cat = load_catalog()["items"]
+    from . import mep_loads as _mep
+    from .lib_store import load_mep_design_loads
+    mep_rules = load_mep_design_loads(None, spec)
     storeys = spec.get("storeys") or []
     non_roof = [s for s in storeys if not s.get("is_roof")]
     if not non_roof:
@@ -175,26 +178,20 @@ def route_building_electrical(spec: dict) -> dict:
             cx, cy = rx + 0.5 * rw, ry + 0.5 * rd
             area_m2 = (rw * rd) * 1e-6
 
-            # 2a. LED Downlights Grid (2x2 for large rooms, 1-2 for WC/hall/balcony)
-            if area_m2 >= 14.0:
-                pts_l = [
-                    (rx + 0.28 * rw, ry + 0.28 * rd),
-                    (rx + 0.72 * rw, ry + 0.28 * rd),
-                    (rx + 0.28 * rw, ry + 0.72 * rd),
-                    (rx + 0.72 * rw, ry + 0.72 * rd),
-                ]
-            elif area_m2 >= 5.5:
-                pts_l = [(cx, ry + 0.32 * rd), (cx, ry + 0.68 * rd)]
-            else:
-                pts_l = [(cx, cy)]
-
-            for lx, ly in pts_l:
-                btype_lc = str(spec.get("typology_id") or spec.get("building_type") or "").lower()
-                is_work_light = btype_lc in ("office", "clinic", "kindergarten", "light_industrial")
-                led_lbl = "LED 12W 4000K (Ánh sáng trung tính)" if is_work_light else "LED 12W 3000K"
-                d_l = _add_dev(sid, sp["id"], "LED_DOWNLIGHT", "ELEC_LED_DOWNLIGHT_PC", led_lbl, [lx, ly, z_fl + h_st - 150.0], 12)
+            # 2a-2c. Loads designed per space from the MEP rule library (lux, W/m², socket density, luminaire & AC
+            # catalogue) — generic for every typology; see mep_loads.py / mep_design_loads_vn.json.
+            ds = _mep.design_space(sp, spec, mep_rules)
+            sp_use = ds["use"]
+            lum = mep_rules["luminaires"][ds["lighting"]["luminaire"]]
+            lpts = _mep.grid_points(sp["rect_mm"], ds["lighting"]["count"])
+            for lx, ly in lpts:
+                d_l = _add_dev(sid, sp["id"], lum.get("device_kind", "LED_DOWNLIGHT"), lum["work_code"], lum.get("label_vi", ds["lighting"]["luminaire"]),
+                               [lx, ly, z_fl + h_st - 150.0], int(lum["watt"]))
+                d_l["luminaire_type"] = ds["lighting"]["luminaire"]
+                if lum.get("symbol"):
+                    d_l["symbol"] = lum["symbol"]
                 light_pts.append((int(round(lx)), int(round(ly)), d_l["pos_mm"][2]))
-                st_light_w += 12
+                st_light_w += int(lum["watt"])
 
             # Wall Switch near room entry
             sw_x = rx + 250.0 if cx > W_mm * 0.5 else rx + rw - 250.0
@@ -202,36 +199,57 @@ def route_building_electrical(spec: dict) -> dict:
             _add_dev(sid, sp["id"], "SWITCH", "ELEC_OUTLET_SWITCH_SET", f"Công tắc {sp['id']}", [sw_x, sw_y, z_fl + 1250.0], 0)
             light_pts.append((int(round(sw_x)), int(round(sw_y)), z_fl + 1250.0))
 
-            # 2b. Grounded 16A Duplex Wall Outlets (RCBO 30mA protected; child-safe 1500mm height for kindergarten)
+            # 2b. Socket outlets: density from the rules, spread along the room perimeter (wet rooms: IP44)
             btype_lc = str(spec.get("typology_id") or spec.get("building_type") or "").lower()
             outlet_z = z_fl + (1500.0 if btype_lc == "kindergarten" else 400.0)
-            if k in ("dining_shop", "living", "bedroom", "altar", "kitchen_dining"):
-                out_coords = [(rx + 120.0, ry + 0.32 * rd, outlet_z), (rx + rw - 120.0, ry + 0.68 * rd, outlet_z)]
-                for ox, oy, oz in out_coords:
-                    _add_dev(sid, sp["id"], "OUTLET_16A", "ELEC_OUTLET_SWITCH_SET",
-                             "Ổ cắm đôi 16A an toàn trẻ em (1.5m)" if btype_lc == "kindergarten" else "Ổ cắm đôi 16A",
-                             [ox, oy, oz], 350)
-                    power_pts.append((int(round(ox)), int(round(oy)), oz))
-                    st_socket_w += 350
-            elif k in ("wc", "laundry"):
+            if sp_use == "wc" or k == "laundry":
                 ox, oy, oz = rx + 120.0, cy, z_fl + 1150.0
                 _add_dev(sid, sp["id"], "OUTLET_IP44", "ELEC_OUTLET_SWITCH_SET", "Ổ cắm chống nước IP44", [ox, oy, oz], 300)
                 power_pts.append((int(round(ox)), int(round(oy)), oz))
                 st_socket_w += 300
+            elif ds["sockets"] > 0:
+                n_out = max(2, ds["sockets"])
+                per = 2.0 * (rw + rd)
+                for oi in range(n_out):
+                    t = (oi + 0.5) * per / n_out
+                    if t < rw:
+                        ox, oy = rx + t, ry + 120.0
+                    elif t < rw + rd:
+                        ox, oy = rx + rw - 120.0, ry + (t - rw)
+                    elif t < 2 * rw + rd:
+                        ox, oy = rx + rw - (t - rw - rd), ry + rd - 120.0
+                    else:
+                        ox, oy = rx + 120.0, ry + rd - (t - 2 * rw - rd)
+                    _add_dev(sid, sp["id"], "OUTLET_16A", "ELEC_OUTLET_SWITCH_SET",
+                             "Ổ cắm đôi 16A an toàn trẻ em (1.5m)" if btype_lc == "kindergarten" else "Ổ cắm đôi 16A",
+                             [ox, oy, outlet_z], 350)
+                    power_pts.append((int(round(ox)), int(round(oy)), outlet_z))
+                    st_socket_w += 350
 
-            # 2c. Commercial Inverter AC & Wet-Room Exhaust Fan
-            if k in ("dining_shop", "living", "bedroom", "altar") and area_m2 >= 12.0:
-                ac_w = 2200 if area_m2 >= 24.0 else 1500
-                ac_lbl = "ĐH Inverter 24kBTU" if area_m2 >= 24.0 else "ĐH Inverter 18kBTU"
-                ac_pos = [rx + rw - 180.0, cy, z_fl + h_st - 450.0]
-                _add_dev(sid, sp["id"], "AC_INVERTER", "HVAC_AC_EXHAUST_SET", ac_lbl, ac_pos, ac_w)
-                power_pts.append((int(round(ac_pos[0])), int(round(ac_pos[1])), ac_pos[2]))
-                st_hvac_w += ac_w
-            elif k == "wc":
+            # 2c. Air conditioning sized from the cooling load; WC exhaust fan
+            units = ds["cooling"]["units"]
+            if units:
+                fam = ds["cooling"]["family"]
+                if fam == "cassette":
+                    upts = _mep.grid_points(sp["rect_mm"], len(units), inset_frac=0.25)
+                    zc = z_fl + h_st - 300.0
+                else:
+                    upts = [(rx + rw - 180.0, ry + (ui + 0.5) * rd / len(units)) for ui in range(len(units))]
+                    zc = z_fl + h_st - 450.0
+                for (ux_, uy_), u in zip(upts, units):
+                    ac_w = int(round(u["kw"] * 1000.0 / float(mep_rules["cooling_calc"]["cop"])))
+                    d_ac = _add_dev(sid, sp["id"], "AC_INVERTER", u["work_code"],
+                                    f"ĐH {'âm trần cassette' if fam == 'cassette' else 'treo tường'} Inverter {u['btu'] // 1000}kBTU", [ux_, uy_, zc], ac_w)
+                    d_ac["capacity_kw"] = u["kw"]
+                    d_ac["unit_type"] = fam
+                    power_pts.append((int(round(ux_)), int(round(uy_)), zc))
+                    st_hvac_w += ac_w
+            if sp_use == "wc":
+                ef = mep_rules["exhaust_fan"]
                 ef_pos = [rx + 350.0, ry + 350.0, z_fl + h_st - 200.0]
-                _add_dev(sid, sp["id"], "EXHAUST_FAN", "ELEC_LED_DOWNLIGHT_PC", "Quạt hút mùi WC Ø100", ef_pos, 35)
+                _add_dev(sid, sp["id"], "EXHAUST_FAN", ef["work_code"], ef.get("label_vi", "Quạt hút WC"), ef_pos, int(ef["watt"]))
                 light_pts.append((int(round(ef_pos[0])), int(round(ef_pos[1])), ef_pos[2]))
-                st_hvac_w += 35
+                st_hvac_w += int(ef["watt"])
 
         # 2d. Dedicated Heavy Kitchen / Commercial Equipment Power Circuits from Fixtures
         for fx in fixtures_by_storey.get(sid, []):
@@ -287,9 +305,12 @@ def route_building_electrical(spec: dict) -> dict:
                      [hx, hy, z_elec + 15.0], [hx, hy, hz])
 
         p_inst_kw = round((st_light_w + st_socket_w + st_hvac_w + st_kitchen_w) / 1000.0, 2)
-        kd = 0.78 if st_kitchen_w > 3000 else 0.70
+        ed = mep_rules["electrical_distribution"]
+        kd = float(ed["demand_factor_floor_kitchen"] if st_kitchen_w > float(ed["kitchen_heavy_threshold_w"]) else ed["demand_factor_floor"])
         p_calc_kw = round(p_inst_kw * kd, 2)
-        i_calc_a = round((p_calc_kw * 1000.0) / (220.0 * 0.85), 1)
+        fd = _mep.size_feeder(p_calc_kw, mep_rules)
+        i_calc_a = round((p_calc_kw * 1000.0) / (float(ed["voltage_1p_v"]) * float(ed["cos_phi"])), 1)
+        panels[[pp["id"] for pp in panels].index(db_id)].update({"breaker": fd["breaker"] + " + RCBO 30mA (mạch ổ cắm)", "feeder_cable": fd["cable"], "phases": fd["phases"]})
         panel_loads.append({
             "panel_id": db_id,
             "storey_id": sid,
@@ -301,15 +322,18 @@ def route_building_electrical(spec: dict) -> dict:
             "demand_factor_kd": kd,
             "p_calc_kw": p_calc_kw,
             "i_calc_1p_a": i_calc_a,
-            "main_breaker": "MCB 2P-50A + RCBO 32A (Bếp)" if st_kitchen_w > 3000 else "MCB 2P-32A + RCBO 20A (30mA)",
-            "feeder_cable": "Cu/XLPE 4x10+E6 mm²" if st_kitchen_w > 3000 else "Cu/XLPE 2x6+E4 mm²",
+            "phases": fd["phases"],
+            "i_design_a": fd["i_calc_a"],
+            "main_breaker": fd["breaker"],
+            "feeder_cable": fd["cable"],
         })
 
-    tot_inst_kw = round(sum(p["p_installed_kw"] for p in panel_loads) + 2.2, 2)  # +2.2kW booster/transfer water pump & roof solar backup
-    tot_kd = 0.72
+    ed = mep_rules["electrical_distribution"]
+    tot_inst_kw = round(sum(p["p_installed_kw"] for p in panel_loads) + float(ed["building_fixed_loads_kw"]), 2)
+    tot_kd = float(ed["demand_factor_building"])
     tot_calc_kw = round(tot_inst_kw * tot_kd, 2)
-    # 3-phase 380V symmetrical equivalent design current: I = P / (sqrt(3) * 0.38 * cos_phi)
-    tot_i_3p_a = round(tot_calc_kw / (1.732 * 0.38 * 0.86), 1)
+    msb = _mep.size_feeder(tot_calc_kw, mep_rules, force_3p=True)
+    tot_i_3p_a = msb["i_calc_a"]
 
     # Explicit separation of Conduit meters vs Single-Core Conductor Wire meters (`AI-House-BIM` Section 05)
     cond_d20_m = round(sum(r["length_mm"] for r in runs if r["circuit_type"] == "LIGHT") / 1000.0, 2)
@@ -319,15 +343,12 @@ def route_building_electrical(spec: dict) -> dict:
     wire_2p5_m = round(sum(r["wire_length_mm"] for r in runs if r["circuit_type"] == "POWER") / 1000.0, 2)
     wire_6_10_m = round(sum(r["wire_length_mm"] for r in runs if r["circuit_type"] not in ("LIGHT", "POWER")) / 1000.0, 2)
 
-    # Size MSB main breaker & incoming feeder dynamically from calculated 3-phase design current
-    if tot_i_3p_a <= 40.0:
-        msb_brk, inc_fdr = "MCCB 3P-50A, 18kA + Chống sét SPD Type 2 (40kA)", "Cu/XLPE/PVC 4x16mm² + PE 10mm² đi ngầm từ công tơ Điện lực"
-    elif tot_i_3p_a <= 65.0:
-        msb_brk, inc_fdr = "MCCB 3P-80A, 25kA + Chống sét SPD Type 2 (40kA)", "Cu/XLPE/PVC 4x25mm² + PE 16mm² đi ngầm từ công tơ Điện lực"
-    elif tot_i_3p_a <= 100.0:
-        msb_brk, inc_fdr = "MCCB 3P-125A, 25kA + Chống sét SPD Type 2 (40kA)", "Cu/XLPE/PVC 4x35mm² + PE 16mm² đi ngầm từ công tơ Điện lực"
-    else:
-        msb_brk, inc_fdr = "MCCB 3P-160A, 36kA + Chống sét SPD Type 2 (40kA)", "Cu/XLPE/PVC 4x50mm² + PE 25mm² đi ngầm từ công tơ Điện lực"
+    # MSB main breaker & incoming feeder from the rule tables (was a 4-step ladder capped at 160 A)
+    msb_brk = msb["breaker"] + " + Chống sét SPD Type 2"
+    inc_fdr = msb["cable"] + " từ trạm/công tơ Điện lực"
+    for pp in panels:
+        if pp["id"] == "MSB-MAIN":
+            pp.update({"breaker": msb_brk, "feeder_cable": msb["cable"]})
 
     spec["elec_panels"] = panels
     spec["elec_devices"] = devices

@@ -315,6 +315,8 @@ def cmd_scorecard(a):
         "markdown_path": res["markdown_path"],
         "overall_score_100": res["scorecard"]["overall_score_100"],
         "overall_status": res["scorecard"]["overall_status"],
+        "process_markdown_path": res.get("process_markdown_path"),
+        "current_design_stage": res.get("current_stage"),
         "stages": [
             {"stage_id": s["stage_id"], "score_100": s["score_100"], "status": s["status"]}
             for s in res["scorecard"]["stages"]
@@ -356,7 +358,7 @@ def main(argv=None):
     p = sub.add_parser("approve", help="Record human professional sign-off (architect/structural/mep/qs) bound to spec SHA-256")
     p.add_argument("--project", required=True)
     p.add_argument("--rev", default="rev1")
-    p.add_argument("--role", required=True, choices=("architect", "structural", "mep", "qs"))
+    p.add_argument("--role", required=True, choices=("architect", "structural", "mep", "qs", "client", "fire", "qa_internal", "project_director", "bim"))
     p.add_argument("--by", required=True, help="Full name of licensed engineer/architect (AI names rejected)")
     p.add_argument("--license-id", default="")
     p.add_argument("--note", default="")

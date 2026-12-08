@@ -33,11 +33,10 @@
     "lightning_earthing",
     "hvac_exhaust",
     "elv_network_cctv",
-    "backup_ats_ups"
-  ],
-  "recommended_subsystems": [
+    "backup_ats_ups",
     "grease_trap_booster"
   ],
+  "recommended_subsystems": [],
   "rule_overrides": {
     "daylight_wfr_min": 0.14
   },

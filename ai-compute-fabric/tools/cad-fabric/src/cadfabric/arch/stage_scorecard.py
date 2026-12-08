@@ -19,13 +19,21 @@ from typing import Any
 
 
 def _status_label(score: float) -> str:
+    # Neutral labels: this is the machine grading its own output against its own rules. It must not claim to
+    # "beat a hand-drawing architect" - quality is judged by the signing professionals (design_process).
     if score >= 88.0:
-        return "VƯỢT KTS VẼ TAY"
+        return "TỐT (máy tự chấm)"
     if score >= 76.0:
-        return "ĐẠT CHUẨN KTS"
+        return "ĐẠT (máy tự chấm)"
     if score >= 60.0:
-        return "KHÁ — CÓ THỂ NÂNG CẤP"
+        return "KHÁ — CẦN NÂNG"
     return "CẦN NÂNG CẤP"
+
+
+def _release_label(approvals: dict) -> str:
+    if approvals and approvals.get("is_construction_released") and approvals.get("current_spec_sha256"):
+        return "ĐÃ ĐỦ CHỮ KÝ NGƯỜI CÓ CHỨNG CHỈ"
+    return "BẢN NHÁP KỸ THUẬT — CHƯA KÝ, KHÔNG DÙNG THI CÔNG"
 
 
 def evaluate_8_stage_scorecard(
@@ -37,6 +45,7 @@ def evaluate_8_stage_scorecard(
     archviz_qa: dict = None,
     visual_judge: dict = None,
     revision: str = "rev1",
+    approvals: dict = None,
 ) -> dict:
     """Compute a full deterministic 8-Stage Audit Scorecard (`/100`) for one building."""
     site = spec.get("site") or {}
@@ -154,16 +163,27 @@ def evaluate_8_stage_scorecard(
 
     # ---- S4. Computational Optioneering ----
     cands = (options_data or {}).get("candidates") or []
-    if len(cands) >= 3:
+    from .design_process import distinct_options
+    n_dist = distinct_options(cands)
+    if len(cands) >= 2 and n_dist < 2:
+        s4 = 55.0
+        s4_ev = f"{len(cands)} phương án nhưng chỉ {n_dist} khác nhau thực sự (cùng diện tích/chỉ tiêu/kết cấu) — thực chất 1 phương án."
+        s4_rec = "Tạo phương án khác nhau thật (lưới kết cấu, vị trí lõi, khối) để chủ đầu tư có lựa chọn."
+    elif n_dist >= 3:
         win_id = (options_data or {}).get("winner_option_id", "Option_A")
         win_sc = next((c.get("scores", {}).get("pareto_total_100") for c in cands if c.get("option_id") == win_id), 85.0)
         s4 = min(96.0, max(82.0, round(float(win_sc or 85.0) + 4.0, 1)))
-        s4_ev = f"Đã giải & so sánh {len(cands)} phương án CP-SAT Pareto; thắng cuộc: `{win_id}` ({(options_data or {}).get('winner_strategy')}, điểm Pareto {win_sc}/100)."
-        s4_rec = "Vượt quy trình vẽ tay 1 phương án truyền thống."
-    elif len(cands) == 2:
-        s4 = 78.0
-        s4_ev = "Đã so sánh 2 phương án bố trí lõi bằng CP-SAT."
-        s4_rec = "Nâng lên 3 phương án lõi để đối chiếu toàn diện."
+        s4_ev = f"Đã so sánh {n_dist} phương án khác nhau thực sự; máy đề xuất `{win_id}` ({(options_data or {}).get('winner_strategy')}, điểm Pareto {win_sc}/100)."
+        s4_rec = "Chủ đầu tư chọn phương án (ký `approve --role client`)."
+    elif n_dist == 2:
+        s4 = 84.0
+        trade = []
+        for c in cands:
+            st = c.get("structure") or {}
+            if st:
+                trade.append(f"{c.get('option_id')} {st.get('grid')}: {st.get('columns_per_typical_floor')} cột/tầng, dầm {st.get('max_beam_depth_mm')}, thông thủy {st.get('min_clear_under_beam_mm')} mm, BT khung {st.get('frame_concrete_m3')} m³")
+        s4_ev = "Đã so sánh 2 phương án khác nhau thực sự" + (": " + " | ".join(trade) if trade else ".")
+        s4_rec = "Chủ đầu tư chọn phương án (ký `approve --role client`); thêm phương án thứ 3 nếu cần."
     elif wf_prof == "express":
         s4 = 65.0
         s4_ev = "Chạy chế độ khảo sát nhanh `express` (1 phương án)."
@@ -192,7 +212,7 @@ def evaluate_8_stage_scorecard(
         "stage_name": "S5. Phối hợp Đa bộ môn BIM IFC4, MEP & Cổng Chuyên ngành (LOD 300)",
         "score_100": s5,
         "status": _status_label(s5),
-        "evidence": f"{passed_g}/{total_g} cổng kiểm định PASS (gồm {len(dom_gates)} cổng chuyên ngành D1..D5); IFC4 + IDS + A2 va chạm cánh cửa ĐẠT.",
+        "evidence": f"{passed_g}/{total_g} cổng kiểm định PASS (gồm {len(dom_gates)} cổng chuyên ngành {', '.join(str(g.get('gate', ''))[:2] for g in dom_gates) or '—'}); IFC4 + IDS + A2 va chạm cánh cửa ĐẠT.",
         "recommendation": "Đồng bộ đa bộ môn & IDS không va chạm." if passed_g == total_g else "Xử lý ngay các cổng kiểm định còn trượt trong `check_report.json`.",
     })
 
@@ -266,7 +286,9 @@ def evaluate_8_stage_scorecard(
         "core_strategy": core_strat,
         "typology_id": tid or btype,
         "overall_score_100": overall,
-        "overall_status": _status_label(overall),
+        "overall_status": f"{_status_label(overall)} · {_release_label(approvals)}",
+        "machine_self_score": True,
+        "release_status": _release_label(approvals),
         "metrics": {
             "storeys_occupied": n_floors,
             "gfa_m2": round(gfa_m2, 2),
@@ -286,7 +308,8 @@ def render_scorecard_markdown(scorecard: dict) -> str:
         "",
         f"- **Mã dự án:** `{scorecard.get('project_id')}` · **Loại hình:** `{scorecard.get('typology_id')}` · **Chế độ đường ống:** `{scorecard.get('workflow_profile')}` · **Chiến lược lõi:** `{scorecard.get('core_strategy')}`",
         f"- **Quy mô:** `{m.get('storeys_occupied', 0)}` tầng sử dụng · **GFA:** `{m.get('gfa_m2', 0):,.1f} m²` · **Hiệu suất NLA/GFA:** `{m.get('nla_gfa_ratio_pct', 0):.1f}%` · **Cổng kiểm định:** `{m.get('gates_passed', '0/0')}`",
-        f"- **Điểm Tổng hợp Chuẩn KTS Quốc tế (RIBA 0–4 × LOD 350–400):** **`{scorecard.get('overall_score_100', 0):.1f} / 100`** — **{scorecard.get('overall_status', '')}**",
+        f"- **Điểm máy tự chấm theo bộ quy tắc của chính CadFabric (chưa phải thẩm định của người):** **`{scorecard.get('overall_score_100', 0):.1f} / 100`** — **{scorecard.get('overall_status', '')}**",
+        "- Trạng thái thiết kế thật (bước nào xong, ai phải ký) xem `Quy_Trinh_Thiet_Ke_Phan_Vai.md`.",
         "",
         "## Bảng Chấm Điểm Chi Tiết Từng Bước (`S1 → S8`)",
         "",
@@ -336,7 +359,16 @@ def write_stage_scorecard(
         except (OSError, ValueError):
             pass
 
+    approvals = None
+    ap_p = os.path.join(rdir, "approvals.json")
+    if os.path.isfile(ap_p):
+        try:
+            with open(ap_p, encoding="utf-8") as fa:
+                approvals = json.load(fa)
+        except (OSError, ValueError):
+            pass
     sc = evaluate_8_stage_scorecard(
+        approvals=approvals,
         spec=spec,
         check_data=check_data,
         qto_data=qto_data,
@@ -352,5 +384,9 @@ def write_stage_scorecard(
         json.dump(sc, fj, ensure_ascii=False, indent=2)
     with open(md_p, "w", encoding="utf-8") as fm:
         fm.write(render_scorecard_markdown(sc))
-    return {"scorecard": sc, "json_path": json_p, "markdown_path": md_p}
+    from .design_process import write_design_process
+    proc = write_design_process(rdir, spec, check_data, visual_judge)
+    return {"scorecard": sc, "json_path": json_p, "markdown_path": md_p,
+            "process_json_path": proc["json_path"], "process_markdown_path": proc["markdown_path"],
+            "current_stage": proc["process"]["current_stage"]}
 

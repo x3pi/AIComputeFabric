@@ -437,6 +437,15 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         (adaptive_brief or {}).get("typology_id") or params.get("typology_id") or params.get("building_type") or params.get("building_use") or "",
         str(params.get("name") or ""),
     )
+    # >= 8 storeys is a tower (same threshold as the keyword rules and `resolve_workflow_profile`). The LLM
+    # planner often returns only `building_type: "office"`, which compiled a 12-storey tower as a low-rise
+    # office: no lightning/booster gates and no high-rise rules. An explicit `typology_id` is respected.
+    n_storeys_req = int(params.get("floors") or len(params.get("storey_plans") or []) or 0)
+    explicit_typ = (adaptive_brief or {}).get("typology_id") or params.get("typology_id")
+    if n_storeys_req >= 8 and not explicit_typ and typ.get("id") != "high_rise_tower":
+        tower_typ = resolve_typology("high_rise_tower", "")
+        if tower_typ.get("id") == "high_rise_tower":
+            typ = tower_typ
     eff_params = dict(params)
     if not eff_params.get("lot_area_m2") and (adaptive_brief or {}).get("lot_area_m2"):
         eff_params["lot_area_m2"] = adaptive_brief["lot_area_m2"]
@@ -514,7 +523,8 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
 
     # Core geometry along Y & X (driven by Pareto `core_strategy`)
     if is_central_highrise:
-        core_d = 5200 if build_d >= 22000 else 4400
+        # +1000mm floor landing between the stair-enclosure door and the first tread (door must not swing over steps)
+        core_d = 6200 if build_d >= 22000 else 5400
         y_mid1 = y_b0 + int(round((build_d - core_d) * 0.50 / 50.0) * 50)
     elif core_strategy == "rear_core":
         core_d = 2400 if floors == 1 else 3200
@@ -558,6 +568,11 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
     has_wc_vestibule = False
     x_axes = compute_x_grid_axes(W, typ["id"])
     y_grid_vals = [y_b0 + 100, y_mid1, y_mid2, y_b1 - 100]
+    if is_central_highrise and str(params.get("structural_grid") or "long_span").strip().lower() == "short_span":
+        for a_y, b_y in ((y_b0 + 100, y_mid1), (y_mid2, y_b1 - 100)):
+            if b_y - a_y >= 8000:  # same midpoints as the y_axes below
+                y_grid_vals.append(int(round((a_y + b_y) / 2.0 / 50.0) * 50))
+        y_grid_vals.sort()
 
     for idx_f, sp_plan in enumerate(storey_plans, start=1):
         sid = f"F{idx_f}"
@@ -577,7 +592,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
                 walls.append({"id": "W-F1-YARD-REAR", "storey_id": "F1", "start_mm": [0, D - 100], "end_mm": [W, D - 100], "thickness_mm": 200, "height_mm": 2400, "assembly_id": "WALL_EXT_200", "is_exterior": True, "allow_courtyard_boundary": True})
         else:
             void_list = (
-                [[280, y_mid1 + 250, 2550, core_d - 500], [W - 2830, y_mid1 + 250, 2550, core_d - 500]]
+                [[280, y_mid1 + 1250, 2550, core_d - 1500], [W - 2830, y_mid1 + 1250, 2550, core_d - 1500]]
                 if is_central_highrise else
                 ([[void_x, y_mid1 + 150, (W - 200) - void_x, core_d - 200]] if floors >= 2 else [])
             )
@@ -621,8 +636,8 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             walls.append({"id": f"W-{sid}-CORE-SW-EXT", "storey_id": sid, "start_mm": [hr_wc_x0, y_mid2], "end_mm": [wc_x_end, y_mid2], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
             if idx_f < floors:
                 stairs.extend([
-                    {"id": f"STAIR-{sid}-A", "storey_id": sid, "rect_mm": [280, y_mid1 + 250, 2550, core_d - 500], "tread_depth_mm": 280, "clear_headroom_mm": 2350, "fixed_core_stair": True, "layout": "u_turn_y"},
-                    {"id": f"STAIR-{sid}-B", "storey_id": sid, "rect_mm": [W - 2830, y_mid1 + 250, 2550, core_d - 500], "tread_depth_mm": 280, "clear_headroom_mm": 2350, "fixed_core_stair": True, "layout": "u_turn_y"},
+                    {"id": f"STAIR-{sid}-A", "storey_id": sid, "rect_mm": [280, y_mid1 + 1250, 2550, core_d - 1500], "tread_depth_mm": 280, "clear_headroom_mm": 2350, "fixed_core_stair": True, "layout": "u_turn_y"},
+                    {"id": f"STAIR-{sid}-B", "storey_id": sid, "rect_mm": [W - 2830, y_mid1 + 1250, 2550, core_d - 1500], "tread_depth_mm": 280, "clear_headroom_mm": 2350, "fixed_core_stair": True, "layout": "u_turn_y"},
                 ])
             # Passenger Lift Bank + Fire/Service Lift in Central Lobby (count BOQ once on F1)
             lx_p1 = int(hr_hall_x0 + hr_hall_w * 0.42)
@@ -710,7 +725,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             openings.append({"id": f"D-{sid}-TERR-SIDE", "storey_id": sid, "host_wall_id": f"W-{sid}-TERR-DIV", "kind": "door", "sku": "DOOR-SLIDE-TERRACE-2000x2400", "offset_mm": min(1800, max(300, (y_mid1 - (y_b0 + 350) - 2000) // 2)), "width_mm": 2000, "height_mm": 2400})
             walls.append({"id": f"W-{sid}-MID-FRONT", "storey_id": sid, "start_mm": [200, y_mid1], "end_mm": [W - 200, y_mid1], "thickness_mm": 200, "assembly_id": "WALL_EXT_200", "is_exterior": True})
             openings.append({"id": f"D-{sid}-TERR-HALL", "storey_id": sid, "host_wall_id": f"W-{sid}-MID-FRONT", "kind": "door", "sku": "DOOR-REAR-ALU-900x2200", "offset_mm": 700 if terr_left else (W - 400 - 1600), "width_mm": 900, "height_mm": 2200})
-            openings.append({"id": f"D-{sid}-FRONT-RM", "storey_id": sid, "host_wall_id": f"W-{sid}-MID-FRONT", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": max(cur_hall_x - 150, split_x + 150) if terr_left else 700, "width_mm": 900, "height_mm": 2200})
+            openings.append({"id": f"D-{sid}-FRONT-RM", "storey_id": sid, "host_wall_id": f"W-{sid}-MID-FRONT", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": max(cur_hall_x - 150, split_x + 150) if terr_left else 700, "width_mm": 900, "height_mm": 2200, "swing_dir": "in_neg"})
             eff_rail = rail_style if rail_style != "none" else "tempered_glass"
             railings.append({"id": f"RAIL-{sid}-TERR", "storey_id": sid, "start_mm": [rl_x0, y_b0 + 80], "end_mm": [rl_x1, y_b0 + 80], "length_mm": rl_x1 - rl_x0, "height_mm": 1100, "style": eff_rail})
             _place_room_furniture(fixtures, sid, f"SP-{sid}-FRONT", rm_rect, z_fl, fr_furn)
@@ -780,9 +795,9 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             openings.append({"id": f"D-{sid}-REAR-RM", "storey_id": sid, "host_wall_id": f"W-{sid}-REAR-DIV", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": (hr_hall_x0 - 200) + 250, "width_mm": 900, "height_mm": 2200})
 
             walls.append({"id": f"W-{sid}-FRONT-DIV", "storey_id": sid, "start_mm": [200, y_mid1], "end_mm": [W - 200, y_mid1], "thickness_mm": 100, "assembly_id": "WALL_INT_100"})
-            openings.append({"id": f"D-{sid}-FRONT-DOOR", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT-DIV", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": (hr_hall_x0 - 200) + 250, "width_mm": 900, "height_mm": 2200})
+            openings.append({"id": f"D-{sid}-FRONT-DOOR", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT-DIV", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": (hr_hall_x0 - 200) + 250, "width_mm": 900, "height_mm": 2200, "swing_dir": "in_neg"})
             openings.append({"id": f"D-{sid}-STAIR-W", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT-DIV", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": 450, "width_mm": 900, "height_mm": 2200, "swing_dir": "in_pos"})
-            openings.append({"id": f"D-{sid}-STAIR-E", "storey_id": sid, "host_wall_id": f"W-{sid}-CORE-SE", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": 450, "width_mm": 900, "height_mm": 2200, "swing_dir": "in_neg"})
+            openings.append({"id": f"D-{sid}-STAIR-E", "storey_id": sid, "host_wall_id": f"W-{sid}-CORE-SE", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": 250, "width_mm": 900, "height_mm": 2200, "swing_dir": "in_neg"})
 
             # Dedicated International Restroom Vestibule + Sanitary Core
             has_wc_vestibule = True
@@ -847,7 +862,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             spaces.append({"id": f"SP-{sid}-WC2", "storey_id": sid, "name": f"WC 2 T{idx_f}", "kind": "wc", "rect_mm": [200, y_mid1 + 1700, wc_x_end - 250, core_d - 1750], "status": st_flag})
             if fzone != "split_terrace_room":
                 walls.append({"id": f"W-{sid}-FRONT-DIV", "storey_id": sid, "start_mm": [200, y_mid1], "end_mm": [W - 200, y_mid1], "thickness_mm": 100, "assembly_id": "WALL_INT_100"})
-                openings.append({"id": f"D-{sid}-FRONT-DOOR", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT-DIV", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": max(wc_x_end + 150, cur_hall_x - 200), "width_mm": 900, "height_mm": 2200})
+                openings.append({"id": f"D-{sid}-FRONT-DOOR", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT-DIV", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": max(wc_x_end + 150, cur_hall_x - 200), "width_mm": 900, "height_mm": 2200, "swing_dir": "in_neg"})
                 openings.append({"id": f"D-{sid}-WC1", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT-DIV", "kind": "door", "sku": "DOOR-WC-ALU-750x2100", "offset_mm": min(1100, wc_x_end - 900), "width_mm": 750, "height_mm": 2100, "swing_dir": "in_pos"})
             walls.append({"id": f"W-{sid}-WC-MID", "storey_id": sid, "start_mm": [200, y_mid1 + 1650], "end_mm": [wc_x_end, y_mid1 + 1650], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
             walls.append({"id": f"W-{sid}-WC-SIDE", "storey_id": sid, "start_mm": [wc_x_end, y_mid1], "end_mm": [wc_x_end, y_mid2], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
@@ -870,7 +885,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
                         walls.append({"id": f"W-{sid}-WC-SCREEN", "storey_id": sid, "start_mm": [wc_x_end + screen_ext, y_mid1], "end_mm": [wc_x_end + screen_ext, y_mid1 + 450], "thickness_mm": 100, "assembly_id": "WALL_INT_100"})
                 else:
                     walls.append({"id": f"W-{sid}-FRONT-DIV", "storey_id": sid, "start_mm": [200, y_mid1], "end_mm": [W - 200, y_mid1], "thickness_mm": 100, "assembly_id": "WALL_INT_100"})
-                    openings.append({"id": f"D-{sid}-FRONT-DOOR", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT-DIV", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": max(wc_x_end + 150, cur_hall_x - 200), "width_mm": 900, "height_mm": 2200})
+                    openings.append({"id": f"D-{sid}-FRONT-DOOR", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT-DIV", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": max(wc_x_end + 150, cur_hall_x - 200), "width_mm": 900, "height_mm": 2200, "swing_dir": "in_neg"})
                     has_wc_vestibule = True
             walls.append({"id": f"W-{sid}-WC-SIDE", "storey_id": sid, "start_mm": [wc_x_end, y_mid1], "end_mm": [wc_x_end, y_mid2], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
             openings.append({"id": f"D-{sid}-WC1", "storey_id": sid, "host_wall_id": f"W-{sid}-WC-SIDE", "kind": "door", "sku": "DOOR-WC-ALU-750x2100", "offset_mm": 200, "width_mm": 750, "height_mm": 2100, "swing_dir": "in_pos"})
@@ -881,7 +896,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         else:
             if fzone != "split_terrace_room":
                 walls.append({"id": f"W-{sid}-FRONT-DIV", "storey_id": sid, "start_mm": [200, y_mid1], "end_mm": [W - 200, y_mid1], "thickness_mm": 100, "assembly_id": "WALL_INT_100"})
-                openings.append({"id": f"D-{sid}-FRONT-DOOR", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT-DIV", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": cur_hall_x + 150, "width_mm": 900, "height_mm": 2200})
+                openings.append({"id": f"D-{sid}-FRONT-DOOR", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT-DIV", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": cur_hall_x + 150, "width_mm": 900, "height_mm": 2200, "swing_dir": "in_neg"})
 
         # Rear wall windows & ground back door
         back_win_sku = "WIN-CURTAINWALL-BAY-4400x2800" if is_central_highrise else "WIN-REAR-2PANEL-1800x1400"
@@ -1062,6 +1077,18 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
     y_axes = [{"label": "1", "coord_mm": y_b0 + 100}, {"label": "2", "coord_mm": y_mid1}, {"label": "3", "coord_mm": y_mid2}, {"label": "4", "coord_mm": y_b1 - 100}]
     if rear_sb >= 800:
         y_axes.append({"label": "5", "coord_mm": D})
+    # Structural grid option (KTS + KS kết cấu): "short_span" adds an intermediate axis in the deep front/rear office
+    # zones of a central-core tower (≈5.4 m spans, shallower beams, columns inside the floor plate) instead of the
+    # column-free ≈10.8 m long span.
+    structural_grid = str(params.get("structural_grid") or "long_span").strip().lower()
+    if is_central_highrise and structural_grid == "short_span":
+        extra = []
+        for a, b in ((y_b0 + 100, y_mid1), (y_mid2, y_b1 - 100)):
+            if b - a >= 8000:
+                extra.append({"label": "?", "coord_mm": int(round((a + b) / 2.0 / 50.0) * 50)})
+        y_axes = sorted(y_axes + extra, key=lambda g: g["coord_mm"])
+        for i, g in enumerate(y_axes):
+            g["label"] = str(i + 1)
 
     estate_site, landscape_elements = synthesize_estate_landscape(
         eff_params, W, D, project_id=project_id, elderly_friendly=elderly_mode
@@ -1089,6 +1116,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         "typology_id": typ["id"],
         "layout_strategy": typ.get("layout_strategy", "tube_3zone"),
         "core_strategy": core_strategy,
+        "structural_grid": str(params.get("structural_grid") or "long_span").strip().lower() if is_central_highrise else None,
         "workflow_profile": str(params.get("workflow_profile") or ("international_highrise" if (is_central_highrise or floors >= 8) else "studio_pro")),
         "has_wc_vestibule": has_wc_vestibule,
         "elderly_friendly": elderly_mode,
@@ -1126,7 +1154,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         "epistemic_registry": [
             {"item": "site_dimensions_and_program", "status": st_flag, "note": f"Khu đất {W/1000:.1f}x{D/1000:.1f}m, quy mô {floors} tầng."},
             {"item": "facade_composition_and_palette", "status": "ASSUMED", "note": "Tổng hợp hình học mặt tiền & công năng trực tiếp từ mô tả / ảnh tham chiếu."},
-            {"item": "structural_column_beam_sizes", "status": "ASSUMED", "note": "Tiết diện cột 200x300, dầm 200x400/450, sàn dày 120mm là giả định sơ bộ kiến trúc; cần kỹ sư kết cấu tính toán."},
+            {"item": "structural_column_beam_sizes", "status": "ASSUMED", "note": "Tiết diện cột/dầm/sàn/móng được sơ bộ theo tải (struct_presize: A=k·N/Rb, h≥L/12, t≥L/35) — vẫn là giả định khái niệm; kỹ sư kết cấu phải lập mô hình, tính toán & thẩm tra."},
             {"item": "rebar_schedule_and_deep_foundation", "status": "MISSING", "note": "Chưa có khảo sát địa chất và bảng thống kê cốt thép (BBS); giữ trạng thái Null != 0 trong dự toán."},
         ],
     }
@@ -1160,6 +1188,12 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         st_hint = str(params.get("interior_style") or (params["interior_studio"].get("style_id") if isinstance(params.get("interior_studio"), dict) else "") or "")
         spec = synthesize_interior_studio(spec, style_id=st_hint, request_text=proj_name)
     spec = propagate_spec(spec)
+    # Load-based member sizes from the first compile (the planner used to hand out 200x300 columns everywhere)
+    from .struct_builder import ensure_structural_framing
+    from .struct_presize import presize_structure
+    spec = presize_structure(ensure_structural_framing(spec))
+    from .life_safety import apply_life_safety_provisions
+    spec = apply_life_safety_provisions(spec)
     if spec.get("subsystems") and spec.get("auto_subsystems") is not False:
         from .subsystems import synthesize_all_subsystems
         spec = synthesize_all_subsystems(spec)
@@ -1169,6 +1203,35 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
 
 # Keep alias `synthesize_shophouse_spec` for full API compatibility across tests & callers
 synthesize_shophouse_spec = compile_building_program_to_spec
+
+
+def _compile_program_in_process(params: dict, adaptive_brief: dict, prof: dict) -> tuple[dict, dict | None]:
+    from .optioneering import run_computational_optioneering
+    if prof["optioneering_candidates"] > 1:
+        opt_res = run_computational_optioneering(params, compile_building_program_to_spec, adaptive_brief=adaptive_brief, profile=prof)
+        return opt_res["winner_spec"], {k: opt_res[k] for k in ("winner_option_id", "winner_strategy", "candidates")}
+    spec = compile_building_program_to_spec(params, adaptive_brief=adaptive_brief)
+    spec["workflow_profile"] = prof["id"]
+    return spec, None
+
+
+def _compile_program_for_profile(params: dict, adaptive_brief: dict, prof: dict) -> tuple[dict, dict | None]:
+    """Compile (and optioneer) in-process when the BIM stack is importable, else in the arch sandbox.
+
+    The CLI host venv has no ifcopenshell/shapely; optioneering runs `run_all_arch_checks`, so calling it
+    in-process crashed `cadfabric arch plan` after the (slow, paid) LLM step.
+    """
+    import importlib.util
+    if all(importlib.util.find_spec(m) is not None for m in ("ifcopenshell", "shapely")):
+        return _compile_program_in_process(params, adaptive_brief, prof)
+    from .engine import _run_in_sandbox
+    out = _run_in_sandbox(
+        "from cadfabric.arch.nl_planner import _compile_program_in_process\n"
+        "spec, opt = _compile_program_in_process(JOB['params'], JOB['brief'], JOB['prof'])\n"
+        "OUT = {'spec': spec, 'opt': opt}\n",
+        {"params": params, "brief": adaptive_brief, "prof": prof},
+    )
+    return out["spec"], out.get("opt")
 
 
 def plan_from_nl(request_text: str, project_dir: str, ask_fn, has_reference_image: bool = False, adaptive_brief: dict = None, profile: str = "") -> dict:
@@ -1211,7 +1274,7 @@ def plan_from_nl(request_text: str, project_dir: str, ask_fn, has_reference_imag
     if is_interior_studio_requested(request_text) and not params.get("interior_studio"):
         params["interior_studio"] = True
 
-    from .optioneering import resolve_workflow_profile, run_computational_optioneering
+    from .optioneering import resolve_workflow_profile
     typ_plan = resolve_typology(
         (adaptive_brief or {}).get("typology_id") or params.get("typology_id") or params.get("building_type") or params.get("building_use") or "",
         str(params.get("name") or request_text),
@@ -1220,15 +1283,8 @@ def plan_from_nl(request_text: str, project_dir: str, ask_fn, has_reference_imag
     rev1_dir = os.path.join(project_dir, "revisions", "rev1")
     os.makedirs(rev1_dir, exist_ok=True)
     options_path = None
-    opt_res = None
-    if prof["optioneering_candidates"] > 1:
-        opt_res = run_computational_optioneering(
-            params,
-            compile_building_program_to_spec,
-            adaptive_brief=adaptive_brief,
-            profile=prof,
-        )
-        spec = opt_res["winner_spec"]
+    spec, opt_res = _compile_program_for_profile(params, adaptive_brief, prof)
+    if opt_res is not None:
         options_path = os.path.join(rev1_dir, "options_comparison.json")
         with open(options_path, "w", encoding="utf-8") as fo:
             json.dump(
@@ -1242,9 +1298,6 @@ def plan_from_nl(request_text: str, project_dir: str, ask_fn, has_reference_imag
                 ensure_ascii=False,
                 indent=2,
             )
-    else:
-        spec = compile_building_program_to_spec(params, adaptive_brief=adaptive_brief)
-        spec["workflow_profile"] = prof["id"]
 
     spath = os.path.join(rev1_dir, "design_spec.json")
     with open(spath, "w", encoding="utf-8") as f:

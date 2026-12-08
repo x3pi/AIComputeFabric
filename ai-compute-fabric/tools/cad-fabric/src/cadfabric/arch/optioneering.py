@@ -12,10 +12,8 @@ from __future__ import annotations
 import copy
 from typing import Callable
 
-from .arch_checks import run_all_arch_checks
-from .cpsat_layout import solve_floorplan_options
-from .lib_store import load_catalog
-from .tropical_climate import evaluate_tropical_climate
+# BIM/solver imports are deferred into the functions that need them: `resolve_workflow_profile` and
+# `WORKFLOW_PROFILES` are used by the CLI host venv, which has no ifcopenshell/shapely/OR-Tools.
 
 WORKFLOW_PROFILES: dict[str, dict] = {
     "express": {
@@ -62,6 +60,7 @@ def resolve_workflow_profile(params: dict, typology: dict, requested_profile: st
 
 def _verify_cpsat_zoning(spec: dict) -> dict:
     """Run OR-Tools CP-SAT non-overlap & adjacency check on ground-floor functional zones (`Front`, `Core`, `Rear`)."""
+    from .cpsat_layout import solve_floorplan_options
     site = spec.get("site") or {}
     W = int(site.get("width_mm") or 5000)
     build_d = int(site.get("depth_mm") or 18000) - int(site.get("front_setback_mm") or 0) - int(site.get("rear_setback_mm") or 0)
@@ -83,6 +82,9 @@ def _verify_cpsat_zoning(spec: dict) -> dict:
 
 def evaluate_design_option(spec: dict, option_id: str, strategy_name: str, company_dir: str = None) -> dict:
     """Compute quantitative Pareto scores (`/100`) on a compiled `DesignSpec`."""
+    from .arch_checks import run_all_arch_checks
+    from .lib_store import load_catalog
+    from .tropical_climate import evaluate_tropical_climate
     chk = run_all_arch_checks(spec, ifc_path=None, company_dir=company_dir)
     cat = load_catalog(company_dir)
     clim = evaluate_tropical_climate(spec, cat)
@@ -176,9 +178,32 @@ def evaluate_design_option(spec: dict, option_id: str, strategy_name: str, compa
         1,
     )
 
+    from .coordination import storey_clear_heights
+    cols = spec.get("columns") or []
+    beams = spec.get("beams") or []
+    conc_m3 = 0.0
+    hts = {s["id"]: float(s.get("height_mm") or 3300) for s in spec.get("storeys") or []}
+    for c in cols:
+        bx, by = (c.get("size_mm") or [200, 300])[:2]
+        conc_m3 += bx * by * hts.get(c["storey_id"], 3300.0) / 1e9
+    for b in beams:
+        bw, bh = (b.get("size_mm") or [200, 300])[:2]
+        L = ((b["end_mm"][0] - b["start_mm"][0]) ** 2 + (b["end_mm"][1] - b["start_mm"][1]) ** 2) ** 0.5
+        conc_m3 += bw * bh * L / 1e9
+    clear = [h["clear_under_beam_mm"] for h in storey_clear_heights(spec) if h["deepest_beam_mm"]]
+    typ_sid = occ_storeys[len(occ_storeys) // 2]["id"] if occ_storeys else None
+    structure = {
+        "grid": spec.get("structural_grid") or "long_span",
+        "columns_per_typical_floor": sum(1 for c in cols if c["storey_id"] == typ_sid),
+        "max_beam_depth_mm": max((int((b.get("size_mm") or [0, 0])[1]) for b in beams), default=0),
+        "min_clear_under_beam_mm": min(clear) if clear else None,
+        "frame_concrete_m3": round(conc_m3, 1),
+    }
+
     return {
         "option_id": option_id,
         "core_strategy": strategy_name,
+        "structure": structure,
         "all_gates_ok": bool(chk["all_ok"]),
         "gates_passed": f"{chk['passed']}/{chk['total']}",
         "gfa_m2": gfa_m2,
@@ -214,8 +239,15 @@ def run_computational_optioneering(
     raw_w = int(params.get("width_mm") or 5000)
     tid = str((adaptive_brief or {}).get("typology_id") or params.get("typology_id") or params.get("building_type") or "").lower()
 
+    variants = {}  # option label -> extra compile params (a real alternative, not a relabel)
     if prof["id"] == "international_highrise" or tid == "high_rise_tower" or floors >= 8:
-        strategies = ["central_highrise_core", "rear_core", "side_core"] if prof["optioneering_candidates"] >= 3 else ["central_highrise_core"]
+        if raw_w >= 14000 and prof["optioneering_candidates"] >= 2:
+            # wide towers always compile to a central core (planner rule), so core-position "options" were identical;
+            # the real decision for the team is the structural grid: column-free long span vs short span.
+            strategies = ["central_highrise_core", "central_highrise_core"]
+            variants = {0: {"structural_grid": "long_span"}, 1: {"structural_grid": "short_span"}}
+        else:
+            strategies = ["central_highrise_core", "rear_core", "side_core"] if prof["optioneering_candidates"] >= 3 else ["central_highrise_core"]
     elif prof["optioneering_candidates"] <= 1 or raw_w >= 11000:
         strategies = ["split_core"] if prof["optioneering_candidates"] <= 1 else ["split_core", "side_core", "rear_core"]
     else:
@@ -233,9 +265,12 @@ def run_computational_optioneering(
         opt_id = labels[idx]
         p_cand = copy.deepcopy(params)
         p_cand["core_strategy"] = strat
+        p_cand.update(variants.get(idx, {}))
         try:
             spec_cand = compile_fn(p_cand, project_id=project_id, adaptive_brief=adaptive_brief)
             ev = evaluate_design_option(spec_cand, opt_id, strat, company_dir=company_dir)
+            if variants.get(idx):
+                ev.update(variants[idx])
             ev["cpsat_verification"] = _verify_cpsat_zoning(spec_cand)
             candidates.append(ev)
             specs_by_opt[opt_id] = spec_cand

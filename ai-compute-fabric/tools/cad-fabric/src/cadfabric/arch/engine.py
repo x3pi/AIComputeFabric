@@ -10,6 +10,8 @@ from .elec_router import route_building_electrical
 from .mep_router import route_building_mep
 from .spec_schema import apply_spec_patch, is_golden_demo_fixture, mirror_lot, propagate_spec, spec_sha256, validate_design_spec
 from .struct_builder import ensure_structural_framing
+from .struct_presize import presize_structure
+from .life_safety import apply_life_safety_provisions
 from .subsystems import synthesize_all_subsystems
 
 
@@ -46,6 +48,8 @@ def latest_and_next_rev(project_dir: str) -> tuple[str, str]:
 
 
 REQUIRED_APPROVAL_ROLES = ("architect", "structural", "mep", "qs")
+# process sign-offs that do not gate construction release (design_process.SIGN_ROLE)
+OPTIONAL_APPROVAL_ROLES = ("client", "fire", "qa_internal", "project_director", "bim")
 FORBIDDEN_AI_APPROVERS = {"ai", "llm", "qwen", "claude", "codex", "gpt", "gemini", "antigravity", "cadfabric", "bot"}
 
 
@@ -54,8 +58,8 @@ def record_role_approval(project_dir: str, rev: str, role: str, approver_name: s
     import time
 
     role_norm = str(role or "").strip().lower()
-    if role_norm not in REQUIRED_APPROVAL_ROLES:
-        raise ValueError(f"Invalid approval role {role!r}; must be one of {REQUIRED_APPROVAL_ROLES}")
+    if role_norm not in REQUIRED_APPROVAL_ROLES + OPTIONAL_APPROVAL_ROLES:
+        raise ValueError(f"Invalid approval role {role!r}; must be one of {REQUIRED_APPROVAL_ROLES + OPTIONAL_APPROVAL_ROLES}")
     who = str(approver_name or "").strip()
     if len(who) < 3 or who.lower() in FORBIDDEN_AI_APPROVERS or any(tok in FORBIDDEN_AI_APPROVERS for tok in who.lower().split()):
         raise ValueError("AI cannot sign off engineering approvals; provide a real licensed human professional name.")
@@ -106,6 +110,8 @@ def load_spec(project_dir: str, rev: str = "rev1") -> tuple[dict, str]:
                     raw = synthesize_interior_studio(raw, style_id=raw["interior_studio"].get("style_id", ""))
                 raw = propagate_spec(raw)
                 raw = ensure_structural_framing(raw)
+                raw = presize_structure(raw)  # load-based column/beam/slab/footing sizes (was a fixed 200x300)
+                raw = apply_life_safety_provisions(raw)  # high-rise stairs/fire lift/sprinkler + WC by occupant load
                 raw = route_building_mep(raw)
                 raw = route_building_electrical(raw)
                 raw = synthesize_all_subsystems(raw)
@@ -370,28 +376,24 @@ def generate_project_scorecard(project_dir: str, rev: str = "rev1", pricebook_pa
     chk_res = json.load(open(chk_p, encoding="utf-8")) if os.path.isfile(chk_p) else None
     est_raw = json.load(open(est_p, encoding="utf-8")) if os.path.isfile(est_p) else None
     vj_res = json.load(open(vj_p, encoding="utf-8")) if os.path.isfile(vj_p) else {}
-    if chk_res is None or est_raw is None:
-        code = (
-            "from cadfabric.arch.arch_checks import run_all_arch_checks\n"
-            "from cadfabric.arch.qto_engine import compute_project_qto\n"
-            "from cadfabric.arch.cost_vn import estimate_project_cost\n"
-            "from cadfabric.arch.stage_scorecard import write_stage_scorecard\n"
-            "spec = JOB['spec']\n"
-            "chk = JOB['chk'] or run_all_arch_checks(spec, ifc_path=None)\n"
-            "qto = compute_project_qto(spec, pricebook_path=JOB.get('pricebook'))\n"
-            "est = JOB['est'] or estimate_project_cost(spec, qto, pricebook_path=JOB.get('pricebook'))\n"
-            "OUT = write_stage_scorecard(JOB['rev_dir'], spec, chk, qto, est, visual_judge=JOB['vj'], revision=JOB['rev'])\n"
-        )
-        return _run_in_sandbox(
-            code,
-            {"spec": spec, "chk": chk_res, "est": est_raw, "vj": vj_res, "rev_dir": rdir, "rev": rev, "pricebook": pricebook_path},
-            backend=backend,
-        )
-    # Lightweight fast compute when `check_report.json` & `estimate.json` already exist
-    from .qto_engine import compute_project_qto
-    from .stage_scorecard import write_stage_scorecard
-    qto_res = compute_project_qto(spec, pricebook_path=pricebook_path)
-    return write_stage_scorecard(rdir, spec, chk_res, qto_res, est_raw, visual_judge=vj_res, revision=rev)
+    # Always compute inside the arch sandbox: the host CLI venv has no shapely/ifcopenshell,
+    # so importing qto_engine in-process crashed `cadfabric arch scorecard` after every build.
+    code = (
+        "from cadfabric.arch.arch_checks import run_all_arch_checks\n"
+        "from cadfabric.arch.qto_engine import compute_project_qto\n"
+        "from cadfabric.arch.cost_vn import estimate_project_cost\n"
+        "from cadfabric.arch.stage_scorecard import write_stage_scorecard\n"
+        "spec = JOB['spec']\n"
+        "chk = JOB['chk'] or run_all_arch_checks(spec, ifc_path=None)\n"
+        "qto = compute_project_qto(spec, pricebook_path=JOB.get('pricebook'))\n"
+        "est = JOB['est'] or estimate_project_cost(spec, qto, pricebook_path=JOB.get('pricebook'))\n"
+        "OUT = write_stage_scorecard(JOB['rev_dir'], spec, chk, qto, est, visual_judge=JOB['vj'], revision=JOB['rev'])\n"
+    )
+    return _run_in_sandbox(
+        code,
+        {"spec": spec, "chk": chk_res, "est": est_raw, "vj": vj_res, "rev_dir": rdir, "rev": rev, "pricebook": pricebook_path},
+        backend=backend,
+    )
 
 
 def _resolve_blender(blender_exe: str = None) -> str:
@@ -443,8 +445,11 @@ def render_architectural_video(
     _, spath = load_spec(project_dir, rev)
     rdir = os.path.abspath(rev_dir(project_dir, rev))
     blend_file = os.path.join(rdir, "build", "architecture_studio.blend")
-    frames_dir = os.path.join(rdir, "build", "video_frames")
-    shutil.rmtree(frames_dir, ignore_errors=True)
+    # one private frames dir per run: two concurrent video jobs on the same revision used to share
+    # build/video_frames, and the first to finish deleted the other's frames before ffmpeg ran
+    import tempfile
+    os.makedirs(os.path.join(rdir, "build"), exist_ok=True)
+    frames_dir = tempfile.mkdtemp(prefix="video_frames_", dir=os.path.join(rdir, "build"))
     os.makedirs(frames_dir, exist_ok=True)
 
     script_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blender_arch_video.py")

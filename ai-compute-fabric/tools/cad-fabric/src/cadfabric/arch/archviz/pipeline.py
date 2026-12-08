@@ -125,7 +125,9 @@ def run_archviz_studio(
 
     # Resolve HDRI paths (prefer downloaded Poly Haven CC0 HDRIs; fall back cleanly to Blender 4.2 built-in `.exr` studio worlds)
     blender_bin = arch_engine._resolve_blender()
-    bl_world_dir = os.path.join(os.path.dirname(blender_bin), "4.2", "datafiles", "studiolights", "world")
+    # Blender ships its data under a "<major>.<minor>" folder next to the binary (4.2, 5.3, ...): do not hard-code it.
+    _bl_ver_dirs = sorted(glob.glob(os.path.join(os.path.dirname(os.path.realpath(blender_bin)), "[0-9]*.[0-9]*", "datafiles", "studiolights", "world")))
+    bl_world_dir = _bl_ver_dirs[-1] if _bl_ver_dirs else os.path.join(os.path.dirname(blender_bin), "4.2", "datafiles", "studiolights", "world")
     hdri_paths = {
         "daylight": (approved_reg.get("hdri_daylight_clear") or {}).get("entry_file") or os.path.join(bl_world_dir, "courtyard.exr"),
         "golden_hour": (approved_reg.get("hdri_golden_sunset") or {}).get("entry_file") or os.path.join(bl_world_dir, "sunset.exr"),

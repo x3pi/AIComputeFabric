@@ -53,6 +53,45 @@ def load_norms_and_prices(pricebook_path=None):
     return base
 
 
+def _deep_merge(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for k, v in (over or {}).items():
+        out[k] = _deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def load_mep_design_loads(company_dir=None, spec=None):
+    """MEP design-load rules (lux, W/m² cooling, luminaires, AC units, use keywords): data, not code.
+    Layers: base `mep_design_loads_vn.json` <- `<company_dir>/mep_design_loads.json` <- spec["mep_design_overrides"]."""
+    with open(os.path.join(_base_dir(), "norms_materials", "mep_design_loads_vn.json"), encoding="utf-8") as f:
+        rules = json.load(f)
+    if company_dir and os.path.isfile(os.path.join(company_dir, "mep_design_loads.json")):
+        with open(os.path.join(company_dir, "mep_design_loads.json"), encoding="utf-8") as f:
+            rules = _deep_merge(rules, json.load(f))
+    if spec and isinstance(spec.get("mep_design_overrides"), dict):
+        rules = _deep_merge(rules, spec["mep_design_overrides"])
+    return rules
+
+
+_ENG_BASE = None
+
+
+def load_engineering_rules(company_dir=None, spec=None):
+    """Preliminary engineering rules (structure presize, life safety, coordination): data, not code.
+    Layers: base `engineering_presize_vn.json` <- `<company_dir>/engineering_presize.json` <- spec["engineering_overrides"]."""
+    global _ENG_BASE
+    if _ENG_BASE is None:
+        with open(os.path.join(_base_dir(), "norms_materials", "engineering_presize_vn.json"), encoding="utf-8") as f:
+            _ENG_BASE = json.load(f)
+    rules = _ENG_BASE
+    if company_dir and os.path.isfile(os.path.join(company_dir, "engineering_presize.json")):
+        with open(os.path.join(company_dir, "engineering_presize.json"), encoding="utf-8") as f:
+            rules = _deep_merge(rules, json.load(f))
+    if spec and isinstance(spec.get("engineering_overrides"), dict):
+        rules = _deep_merge(rules, spec["engineering_overrides"])
+    return rules
+
+
 def load_sources_lock():
     path = os.path.join(_base_dir(), "norms_materials", "SOURCES.lock.json")
     with open(path, encoding="utf-8") as f:

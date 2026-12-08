@@ -11,6 +11,7 @@ import json
 import math
 import os
 import sys
+import bmesh
 import bpy
 from mathutils import Euler, Matrix, Vector
 
@@ -18,6 +19,7 @@ _ARCH_DIR = os.path.dirname(os.path.abspath(__file__))
 if _ARCH_DIR not in sys.path:
     sys.path.insert(0, _ARCH_DIR)
 import blender_interior  # noqa: E402
+import blender_fastops as _fops  # noqa: E402
 
 
 def _hex_rgba(h: str, alpha: float = 1.0):
@@ -92,30 +94,42 @@ def _link_col(obj, collection):
         collection.objects.link(obj)
 
 
+def _new_mesh_object(name: str, bm, mat, collection, location=(0.0, 0.0, 0.0), rotation=(0.0, 0.0, 0.0)):
+    """Create an object straight from a bmesh via `bpy.data`.
+
+    `bpy.ops.mesh.primitive_*_add` + `transform_apply` trigger a full view-layer update per call, so scene
+    build time grew quadratically with object count: the 12-storey tower (~5k boxes) never finished building
+    within the 900 s render timeout. Data-API creation is O(1) per object.
+    """
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    obj = bpy.data.objects.new(name, me)
+    obj.location = location
+    obj.rotation_euler = rotation
+    if mat:
+        me.materials.append(mat)
+    (collection or bpy.context.collection).objects.link(obj)
+    return obj
+
+
 def add_box(name: str, min_xyz_m: tuple, max_xyz_m: tuple, mat, collection=None):
     x0, y0, z0 = min_xyz_m
     x1, y1, z1 = max_xyz_m
     sx, sy, sz = max(0.004, x1 - x0), max(0.004, y1 - y0), max(0.004, z1 - z0)
     cx, cy, cz = (x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(cx, cy, cz))
-    obj = bpy.context.active_object
-    obj.name = name
-    obj.scale = (sx, sy, sz)
-    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    if mat:
-        obj.data.materials.append(mat)
-    _link_col(obj, collection)
-    return obj
+    bm = bmesh.new()
+    bm.loops.layers.uv.new("UVMap")
+    bmesh.ops.create_cube(bm, size=1.0, calc_uvs=True)
+    bmesh.ops.scale(bm, vec=(sx, sy, sz), verts=bm.verts)  # same as primitive_cube_add + transform_apply(scale)
+    return _new_mesh_object(name, bm, mat, collection, location=(cx, cy, cz))
 
 
 def add_cyl(name: str, r: float, depth: float, loc: tuple, mat, collection=None, rot_euler=(0.0, 0.0, 0.0), vertices: int = 24):
-    bpy.ops.mesh.primitive_cylinder_add(vertices=vertices, radius=r, depth=depth, location=loc, rotation=rot_euler)
-    obj = bpy.context.active_object
-    obj.name = name
-    if mat:
-        obj.data.materials.append(mat)
-    _link_col(obj, collection)
-    return obj
+    bm = bmesh.new()
+    bm.loops.layers.uv.new("UVMap")
+    bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=vertices, radius1=r, radius2=r, depth=depth, calc_uvs=True)
+    return _new_mesh_object(name, bm, mat, collection, location=loc, rotation=rot_euler)
 
 
 def point_at(obj, target_xyz: tuple):
@@ -190,7 +204,7 @@ def setup_cycles_sun_sky(W: float, samples: int = 160):
     nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
 
     # Warm Tropical Morning Sun from Upper-Left-Front shining squarely onto the -Y front facade!
-    bpy.ops.object.light_add(type="SUN", location=(-6.5, -19.5, 21.5))
+    _fops.light_add(type="SUN", location=(-6.5, -19.5, 21.5))
     sun = bpy.context.active_object
     sun.name = "TropicalMorningSun"
     point_at(sun, (W * 0.55, 1.5, 7.2))
@@ -213,25 +227,25 @@ def _add_rattan_pendant(tag: str, lx: float, ly: float, z_ceil: float, mats: dic
         (0.21, 0.215, 0.06, 0.25),
     ]
     for idx_t, (r_up, r_dn, dh, z_off) in enumerate(tiers):
-        bpy.ops.mesh.primitive_cone_add(vertices=28, radius1=r_dn, radius2=r_up, depth=dh, location=(lx, ly, z_top - z_off))
+        _fops.primitive_cone_add(vertices=28, radius1=r_dn, radius2=r_up, depth=dh, location=(lx, ly, z_top - z_off))
         band = bpy.context.active_object
         band.name = f"RattanBand_{tag}_{idx_t}"
-        bpy.ops.object.shade_smooth()
+        _fops.shade_smooth()
         band.data.materials.append(mats["rattan_weave" if idx_t % 2 == 0 else "rattan_glow"])
         _link_col(band, col)
         # Fine dark rattan trim hoop
-        bpy.ops.mesh.primitive_torus_add(major_radius=r_dn, minor_radius=0.006, location=(lx, ly, z_top - z_off - dh * 0.48))
+        _fops.primitive_torus_add(major_radius=r_dn, minor_radius=0.006, location=(lx, ly, z_top - z_off - dh * 0.48))
         hoop = bpy.context.active_object
         hoop.data.materials.append(mats["dark_timber"])
         _link_col(hoop, col)
 
     # Warm glowing Edison bulb inside basket
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=0.042, location=(lx, ly, z_top - 0.17))
+    _fops.primitive_uv_sphere_add(segments=16, ring_count=10, radius=0.042, location=(lx, ly, z_top - 0.17))
     bulb = bpy.context.active_object
     bulb.data.materials.append(mats["bulb_warm"])
     _link_col(bulb, col)
 
-    bpy.ops.object.light_add(type="POINT", location=(lx, ly, z_top - 0.21))
+    _fops.light_add(type="POINT", location=(lx, ly, z_top - 0.21))
     lt = bpy.context.active_object
     lt.data.energy = energy
     lt.data.shadow_soft_size = 0.16
@@ -286,9 +300,9 @@ def _add_planter_hedge(tag: str, x0: float, x1: float, y_front: float, z_top: fl
             roll_y = math.radians(-18.0 + 12.0 * ((i + layer) % 4))
             ly = y_front + 0.12 + 0.08 * layer + 0.04 * math.sin(i * 1.9 + layer)
             lz = z_top + 0.04 + 0.09 * layer + 0.05 * math.cos(i * 1.4)
-            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.18 + 0.025 * (layer % 2), location=(cx, ly, lz))
+            _fops.primitive_ico_sphere_add(subdivisions=2, radius=0.18 + 0.025 * (layer % 2), location=(cx, ly, lz))
             lf = bpy.context.active_object
-            bpy.ops.object.shade_smooth()
+            _fops.shade_smooth()
             lf.name = f"{tag}_Leaf_{i}_{layer}"
             lf.scale = (0.92, 1.35, 0.24)
             lf.rotation_euler = Euler((tilt_x, roll_y, ang_z), "XYZ")
@@ -333,7 +347,7 @@ def _add_terrace_tropical_palms(x_base: float, y_base: float, z_base: float, mat
         lx = x_base + 0.22 * math.sin(az)
         ly = y_base + 0.18 * math.cos(az)
         lz = z_base + h
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.28, location=(lx, ly, lz))
+        _fops.primitive_ico_sphere_add(subdivisions=2, radius=0.28, location=(lx, ly, lz))
         fr = bpy.context.active_object
         fr.name = f"PalmFrond_{tag}_{fi}"
         fr.scale = (0.48, 0.18, 2.35)
@@ -432,7 +446,7 @@ def build_scene_from_spec(spec: dict):
         nx_r, ny_r = math.sin(r_ang) * 3.2, -math.cos(r_ang) * 3.2
         if (0.5 * (rx1 + rx2) + nx_r - W * 0.5) ** 2 + (0.5 * (ry1 + ry2) + ny_r - D * 0.5) ** 2 < (0.5 * (rx1 + rx2) - W * 0.5) ** 2 + (0.5 * (ry1 + ry2) - D * 0.5) ** 2:
             nx_r, ny_r = -nx_r, -ny_r
-        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.5 * (rx1 + rx2) + nx_r, 0.5 * (ry1 + ry2) + ny_r, -0.09))
+        _fops.primitive_cube_add(size=1.0, location=(0.5 * (rx1 + rx2) + nx_r, 0.5 * (ry1 + ry2) + ny_r, -0.09))
         rd_ob = bpy.context.active_object
         rd_ob.name = "CTX_RuralAccessRoad"
         rd_ob.scale = (r_len, 5.2, 0.12)
@@ -454,14 +468,14 @@ def build_scene_from_spec(spec: dict):
                 for sub_i, (p_s, p_t) in enumerate(((pa, [gate_xy_m[0] - 2.5 * math.cos(ang_e), gate_xy_m[1] - 2.5 * math.sin(ang_e)]), ([gate_xy_m[0] + 2.5 * math.cos(ang_e), gate_xy_m[1] + 2.5 * math.sin(ang_e)], pb))):
                     sl = math.hypot(p_t[0] - p_s[0], p_t[1] - p_s[1])
                     if sl > 0.8:
-                        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.5 * (p_s[0] + p_t[0]), 0.5 * (p_s[1] + p_t[1]), 0.42))
+                        _fops.primitive_cube_add(size=1.0, location=(0.5 * (p_s[0] + p_t[0]), 0.5 * (p_s[1] + p_t[1]), 0.42))
                         fb = bpy.context.active_object
                         fb.name = f"LS-FENCE-PERIM_Front_{sub_i}"
                         fb.scale = (sl, 0.24, 0.88)
                         fb.rotation_euler = Euler((0.0, 0.0, ang_e), "XYZ")
                         fb.data.materials.append(mats["sidewalk"])
                         _link_col(fb, col_main)
-                        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.5 * (p_s[0] + p_t[0]), 0.5 * (p_s[1] + p_t[1]), 0.90))
+                        _fops.primitive_cube_add(size=1.0, location=(0.5 * (p_s[0] + p_t[0]), 0.5 * (p_s[1] + p_t[1]), 0.90))
                         fc = bpy.context.active_object
                         fc.name = f"LS-FENCE-PERIM_CapFront_{sub_i}"
                         fc.scale = (sl, 0.30, 0.08)
@@ -469,14 +483,14 @@ def build_scene_from_spec(spec: dict):
                         fc.data.materials.append(mats["red_boundary"])
                         _link_col(fc, col_main)
             else:
-                bpy.ops.mesh.primitive_cube_add(size=1.0, location=(mx_e, my_e, 0.55))
+                _fops.primitive_cube_add(size=1.0, location=(mx_e, my_e, 0.55))
                 fb = bpy.context.active_object
                 fb.name = f"LS-FENCE-PERIM_Wall_{idx_e}"
                 fb.scale = (seg_len, 0.24, 1.15)
                 fb.rotation_euler = Euler((0.0, 0.0, ang_e), "XYZ")
                 fb.data.materials.append(mats["sidewalk"])
                 _link_col(fb, col_main)
-                bpy.ops.mesh.primitive_cube_add(size=1.0, location=(mx_e, my_e, 1.16))
+                _fops.primitive_cube_add(size=1.0, location=(mx_e, my_e, 1.16))
                 fc = bpy.context.active_object
                 fc.name = f"LS-FENCE-PERIM_Cap_{idx_e}"
                 fc.scale = (seg_len, 0.30, 0.08)
@@ -489,14 +503,14 @@ def build_scene_from_spec(spec: dict):
             px_g = gate_xy_m[0] + side_g * math.cos(r_ang)
             py_g = gate_xy_m[1] + side_g * math.sin(r_ang)
             add_box(f"LS-GATE-MAIN_Pillar_{side_g}", (px_g - 0.28, py_g - 0.28, 0.0), (px_g + 0.28, py_g + 0.28, 2.55), mats["plinth_white"], col_main)
-        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(gate_xy_m[0], gate_xy_m[1], 2.55))
+        _fops.primitive_cube_add(size=1.0, location=(gate_xy_m[0], gate_xy_m[1], 2.55))
         gt_roof = bpy.context.active_object
         gt_roof.name = "LS-GATE-MAIN_Canopy"
         gt_roof.scale = (5.8, 1.2, 0.18)
         gt_roof.rotation_euler = Euler((0.0, 0.0, r_ang), "XYZ")
         gt_roof.data.materials.append(mats["oak_timber"])
         _link_col(gt_roof, col_main)
-        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(gate_xy_m[0], gate_xy_m[1], 1.15))
+        _fops.primitive_cube_add(size=1.0, location=(gate_xy_m[0], gate_xy_m[1], 1.15))
         gt_leaf = bpy.context.active_object
         gt_leaf.name = "LS-GATE-MAIN_Leaves"
         gt_leaf.scale = (4.5, 0.08, 2.10)
@@ -514,7 +528,7 @@ def build_scene_from_spec(spec: dict):
                 da, db = pts_d[id_p], pts_d[id_p + 1]
                 dl = math.hypot(db[0] - da[0], db[1] - da[1])
                 dang = math.atan2(db[1] - da[1], db[0] - da[0])
-                bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.5 * (da[0] + db[0]), 0.5 * (da[1] + db[1]), 0.01))
+                _fops.primitive_cube_add(size=1.0, location=(0.5 * (da[0] + db[0]), 0.5 * (da[1] + db[1]), 0.01))
                 dob = bpy.context.active_object
                 dob.name = f"LS-DRIVEWAY-PARKING_Seg_{id_p}"
                 dob.scale = (dl + 0.6, 3.6, 0.04)
@@ -526,7 +540,7 @@ def build_scene_from_spec(spec: dict):
         rmp = ls_map.get("LS-RAMP-ELDERLY")
         if rmp:
             rx_m, ry_m = rmp["pos_mm"][0] / 1000.0, rmp["pos_mm"][1] / 1000.0
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(rx_m, ry_m, 0.06))
+            _fops.primitive_cube_add(size=1.0, location=(rx_m, ry_m, 0.06))
             rob = bpy.context.active_object
             rob.name = "LS-RAMP-ELDERLY_Slope"
             rob.scale = (5.4, 1.38, 0.14)
@@ -553,7 +567,7 @@ def build_scene_from_spec(spec: dict):
                 ang_b = bi * (2.0 * math.pi / 10.0)
                 bx_p = kx_m + math.cos(ang_b) * (kw_m * 0.49)
                 by_p = ky_m + math.sin(ang_b) * (kd_m * 0.49)
-                bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.32 + 0.08 * (bi % 3), location=(bx_p, by_p, 0.14))
+                _fops.primitive_ico_sphere_add(subdivisions=2, radius=0.32 + 0.08 * (bi % 3), location=(bx_p, by_p, 0.14))
                 rk = bpy.context.active_object
                 rk.name = f"LS-KOI-POND_Boulder_{bi}"
                 rk.scale = (1.2, 0.9, 0.65)
@@ -579,7 +593,7 @@ def build_scene_from_spec(spec: dict):
                 wa, wb = lp_m[iw], lp_m[(iw + 1) % len(lp_m)]
                 wl = math.hypot(wb[0] - wa[0], wb[1] - wa[1])
                 wang = math.atan2(wb[1] - wa[1], wb[0] - wa[0])
-                bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.5 * (wa[0] + wb[0]), 0.5 * (wa[1] + wb[1]), 0.015))
+                _fops.primitive_cube_add(size=1.0, location=(0.5 * (wa[0] + wb[0]), 0.5 * (wa[1] + wb[1]), 0.015))
                 wob = bpy.context.active_object
                 wob.name = f"LS-WALK-PATH_Seg_{iw}"
                 wob.scale = (wl + 0.4, 1.50, 0.04)
@@ -607,9 +621,9 @@ def build_scene_from_spec(spec: dict):
                 trunk_h = tr * 1.35
                 add_cyl(f"LS-TREES-ORCHARD_Trunk_{it}", 0.14, trunk_h, (tx, ty, trunk_h * 0.5), mats["dark_timber"], col_main, vertices=10)
                 for cl_i, (ox_c, oy_c, oz_c, sc_c) in enumerate(((0.0, 0.0, trunk_h + tr * 0.55, 1.0), (tr * 0.42, -tr * 0.25, trunk_h + tr * 0.30, 0.72), (-tr * 0.38, tr * 0.32, trunk_h + tr * 0.35, 0.76))):
-                    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=tr * sc_c, location=(tx + ox_c, ty + oy_c, oz_c))
+                    _fops.primitive_ico_sphere_add(subdivisions=2, radius=tr * sc_c, location=(tx + ox_c, ty + oy_c, oz_c))
                     can = bpy.context.active_object
-                    bpy.ops.object.shade_smooth()
+                    _fops.shade_smooth()
                     can.name = f"LS-TREES-ORCHARD_Canopy_{it}_{cl_i}"
                     can.scale = (1.05, 1.05, 0.78)
                     can.data.materials.append(leaf_palette[(it + cl_i) % 3])
@@ -633,9 +647,9 @@ def build_scene_from_spec(spec: dict):
 
         # Invisible-to-camera street trees across the road for subtle green glass reflections (never eclipsing direct sunlight!)
         for tx_tree, ty_tree, tz_tree, tr_rad in [(-3.2, -9.5, 4.2, 2.2), (3.8, -10.5, 5.4, 2.5), (7.8, -8.8, 4.8, 2.1)]:
-            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=tr_rad, location=(tx_tree, ty_tree, tz_tree))
+            _fops.primitive_ico_sphere_add(subdivisions=3, radius=tr_rad, location=(tx_tree, ty_tree, tz_tree))
             tr_obj = bpy.context.active_object
-            bpy.ops.object.shade_smooth()
+            _fops.shade_smooth()
             tr_obj.name = f"ReflStreetTree_{tx_tree}"
             tr_obj.data.materials.append(mats["foliage_bright"])
             tr_obj.visible_camera = False
@@ -931,9 +945,9 @@ def build_scene_from_spec(spec: dict):
             add_box(f"F1_IndoorPlanter_{px_box:.2f}", (px_box - 0.58, front_sb_m + 1.58, 0.12), (px_box + 0.58, front_sb_m + 1.82, 0.78), mats["oak_timber"], col_decor)
             for fi in range(6):
                 fx_l = px_box - 0.42 + fi * 0.17
-                bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.13, location=(fx_l, front_sb_m + 1.70, 0.88))
+                _fops.primitive_ico_sphere_add(subdivisions=2, radius=0.13, location=(fx_l, front_sb_m + 1.70, 0.88))
                 plf = bpy.context.active_object
-                bpy.ops.object.shade_smooth()
+                _fops.shade_smooth()
                 plf.scale = (0.95, 0.85, 0.65)
                 plf.data.materials.append(mats["foliage_bright" if fi % 2 == 0 else "foliage_mid"])
                 _link_col(plf, col_decor)
@@ -1010,7 +1024,7 @@ def build_scene_from_spec(spec: dict):
             z_fl_l = (st_o["elevation_mm"] + st_o["height_mm"] * 0.72) / 1000.0
             e_val = 185.0 if idx_st == 0 else 105.0
             for ly in (front_sb_m + 2.5, D * 0.35, D * 0.72):
-                bpy.ops.object.light_add(type="POINT", location=(W * 0.5, min(D - 1.5, ly), z_fl_l))
+                _fops.light_add(type="POINT", location=(W * 0.5, min(D - 1.5, ly), z_fl_l))
                 pl = bpy.context.active_object
                 pl.data.energy = e_val if ly < D * 0.45 else 75.0
                 pl.data.shadow_soft_size = 0.45

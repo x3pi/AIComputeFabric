@@ -11,6 +11,20 @@ from cadfabric.arch import adaptive_advisor, cli as arch_cli, engine as arch_eng
 from cadfabric.style import cli as style_cli
 
 
+
+def _missing_codes(project_dir):
+    """Work codes left Null (never 0) in the BOQ: the 2 legacy gates + MEP codes still awaiting a company price."""
+    import glob as _g
+    for f in _g.glob(os.path.join(project_dir, "**", "estimate.json"), recursive=True):
+        with open(f, encoding="utf-8") as fh:
+            d = json.load(fh)
+        return {it.get("work_code") for it in d["mode_2_detailed_boq_summary"]["missing_or_unapproved_items"]}
+    return set()
+
+
+UNPRICED_MEP_CODES = {"ELEC_LED_PANEL_600_PC", "HVAC_AC_CASSETTE_SET", "HVAC_AC_WALL_9_12K_SET", "HVAC_WC_EXHAUST_FAN_PC"}
+LEGACY_NULL_CODES = {"STRUCTURAL_REBAR_UNSPECIFIED", "FOUNDATION_PILING_UNSPECIFIED"}
+
 class TestArchAdaptivePipeline(unittest.TestCase):
     def test_all_eight_typologies_and_vn_keyword_resolution(self):
         packs = typology_registry.load_all_typologies()
@@ -72,9 +86,10 @@ class TestArchAdaptivePipeline(unittest.TestCase):
         self.assertNotIn("lightning_earthing", subsystems.enabled_subsystem_ids(p2))
 
     def test_phase45_gap_scanner_and_dynamic_choices_on_fnb_shophouse(self):
-        # Legacy F&B spec without modular subsystems enabled yet
+        # Legacy F&B spec without modular subsystems enabled yet (v0.27 auto-enables mandatory ones,
+        # so the legacy case is now declared explicitly with an empty subsystem list)
         spec = nl_planner.compile_building_program_to_spec(
-            {"name": "Nhà hàng Bánh Cuốn 4 tầng", "building_type": "restaurant", "width_mm": 5000, "depth_mm": 18000, "floors": 4},
+            {"name": "Nhà hàng Bánh Cuốn 4 tầng", "building_type": "restaurant", "width_mm": 5000, "depth_mm": 18000, "floors": 4, "subsystems": []},
         )
         spec = arch_engine.ensure_structural_framing(spec)
         spec = arch_engine.route_building_mep(spec)
@@ -128,7 +143,10 @@ class TestArchAdaptivePipeline(unittest.TestCase):
                 self.assertIn(req_g, gate_ids)
             self.assertGreater(built["ifc"]["counts"]["subsystem_devices"], 15)
             self.assertGreater(built["ifc"]["counts"]["subsystem_runs"], 10)
-            self.assertEqual(built["estimate_summary"]["missing_gates_count"], 2)  # Null != 0 strictly preserved!
+            miss = _missing_codes(tmp)  # Null != 0 strictly preserved!
+            self.assertTrue(LEGACY_NULL_CODES <= miss, miss)
+            self.assertTrue(miss <= LEGACY_NULL_CODES | UNPRICED_MEP_CODES, miss)
+            self.assertGreaterEqual(built["estimate_summary"]["missing_gates_count"], len(miss))
 
     def test_external_reviewer_resolution_and_multimodal_auto_fix_review(self):
         cfg_blocked = {
@@ -266,7 +284,10 @@ class TestArchAdaptivePipeline(unittest.TestCase):
             self.assertTrue(chk["all_ok"], msg=f"Gate failures: {[g for g in chk['results'] if not g['ok']]}")
             gate_ids = {g["gate"] for g in chk["results"]}
             self.assertIn("D5_elderly_accessibility", gate_ids)
-            self.assertEqual(built["estimate_summary"]["missing_gates_count"], 2)
+            miss = _missing_codes(tmp)  # Null != 0 strictly preserved!
+            self.assertTrue(LEGACY_NULL_CODES <= miss, miss)
+            self.assertTrue(miss <= LEGACY_NULL_CODES | UNPRICED_MEP_CODES, miss)
+            self.assertGreaterEqual(built["estimate_summary"]["missing_gates_count"], len(miss))
 
     def test_bespoke_interior_studio_5layer_engine_and_a7_gate(self):
         from cadfabric.arch import interior_studio

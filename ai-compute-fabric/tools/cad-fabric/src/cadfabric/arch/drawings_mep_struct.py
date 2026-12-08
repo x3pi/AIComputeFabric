@@ -16,6 +16,51 @@ import os
 import ezdxf
 from reportlab.lib import colors
 
+from .sheet_scale import draw_scale_bar, scale_label, snap_scale
+
+_MAC = {"B15": "Mác 200#", "B20": "Mác 250#", "B22.5": "Mác 300#", "B25": "Mác 350#", "B30": "Mác 400#", "B35": "Mác 450#"}
+
+
+def _rng(vals, fmt):
+    vals = sorted(set(vals))
+    if not vals:
+        return "—"
+    return fmt(vals[0]) if len(vals) == 1 else f"{fmt(vals[0])} … {fmt(vals[-1])}"
+
+
+def kc_schedule_rows(spec: dict) -> list:
+    """Structural schedule rows derived from the (presized) model — never hard-coded member sizes."""
+    pres = spec.get("structural_presize") or {}
+    grade = (pres.get("assumptions") or {}).get("concrete", "B25")
+    occ = sorted([s for s in spec.get("storeys") or [] if not s.get("is_roof")], key=lambda s: float(s.get("elevation_mm", 0)))
+    rows = []
+    ftgs = spec.get("footings") or []
+    piles = [f.get("piles") for f in ftgs if f.get("piles")]
+    if piles:
+        rows.append(("Móng cọc + đài (sơ bộ)", f"{piles[0].get('label', 'Cọc').replace('Cọc ', '')}: {_rng([p['count'] for p in piles], lambda v: f'{v}')} cọc/đài", "[GIẢ ĐỊNH]"))
+    elif ftgs:
+        rows.append(("Móng đơn (sơ bộ)", _rng([f['rect_mm'][2] for f in ftgs], lambda v: f"{v}×{v}"), f"BTCT {grade} [GIẢ ĐỊNH]"))
+    bands = [occ[i:i + 3] for i in range(0, len(occ), 3)]
+    for band in bands[:4]:
+        ids = {s["id"] for s in band}
+        sizes = [tuple(c["size_mm"][:2]) for c in spec.get("columns") or [] if c["storey_id"] in ids]
+        if sizes:
+            lab = f"Cột {band[0]['id']}" + (f"–{band[-1]['id']}" if len(band) > 1 else "")
+            rows.append((lab, _rng([a * b for a, b in sizes], lambda v: next(f"{a}×{b}" for a, b in sizes if a * b == v)), f"{grade} · A=k·N/Rb"))
+    bms = [tuple(b["size_mm"][:2]) for b in spec.get("beams") or []]
+    if bms:
+        deep = max(bms, key=lambda z: z[1])
+        rows.append(("Dầm (nhỏ nhất … lớn nhất)", f"{min(bms, key=lambda z: z[1])[0]}×{min(bms, key=lambda z: z[1])[1]} … {deep[0]}×{deep[1]}", "h >= L/12"))
+    th = [int(s.get("thickness_mm") or 120) for s in spec.get("slabs") or [] if s.get("elevated") is not False]
+    if th:
+        rows.append(("Bản sàn tầng", _rng(th, lambda v: f"dày {v} mm"), "t >= L/35"))
+    st = spec.get("stairs") or []
+    if st:
+        n_st = len({x.get("storey_id") for x in st}) or 1
+        rows.append(("Cầu thang bộ", f"{st[0].get('num_risers', '?')} bậc · h={float(st[0].get('riser_height_mm', 0)):.0f}", f"{len(st)} thang / {n_st} tầng"))
+    rows.append(("Cốt thép (BBS) & cọc", "Null != 0", "Chờ bản tính KS kết cấu"))
+    return rows[:8] + [rows[-1]] if len(rows) > 9 else rows
+
 
 def _draw_arch_underlay_pdf(c, spec: dict, sid: str, ox: float, oy: float, sc: float, f_bld: str, f_reg: str, title: str):
     """Draw a clean, light-gray architectural floorplan underlay so structural/M&E lines stand out sharply."""
@@ -99,82 +144,101 @@ def append_mep_and_struct_pdf_sheets(c, spec: dict, draw_title_block_fn, f_reg: 
     W, D = float(site["width_mm"]), float(site["depth_mm"])
     f1_id = storeys[0]["id"]
     typ_id = storeys[1]["id"] if len(storeys) >= 2 else f1_id
+    _has_grease_trap = any("GREASE" in str(d.get("id", "")).upper() for d in spec.get("subsystem_devices") or []) and \
+        any(d.get("kind") == "POWER_32A_STEAMER" or "KITCHEN" in str(d.get("kind", "")) for d in spec.get("elec_devices") or [])
+
+    # Plan slots were sized for a 5x18m tube house (fixed scales); wide/deep buildings (a 20x28m tower)
+    # overflowed the sheet into the title block. Fit each plan into its slot, never enlarging the base scale,
+    # and print the matching scale.
+    # Snap to a true standard scale and print the scale actually drawn (the old label formula printed 1:105 for
+    # a plan really drawn at 1:87).
+    sc_kc, den_kc = snap_scale(min(162.5 / max(W, 1.0), 585.0 / max(D, 1.0)), 0.0325)  # slot 162.5pt x 585pt
+    sc_me, den_me = snap_scale(min(150.0 / max(W, 1.0), 540.0 / max(D, 1.0)), 0.030)  # slot 150pt x 540pt
+    kc_lbl = scale_label(den_kc)
+    me_lbl = scale_label(den_me)
+    _rec = getattr(draw_title_block_fn, "record_scale", None) or (lambda _sc: None)
+
+    def _kc_foundation_plan(ox1, oy1, sc_kc):
+        _draw_arch_underlay_pdf(c, spec, f1_id, ox1, oy1, sc_kc, f_bld, f_reg, "MB ĐỊNH VỊ MÓNG & ĐÀ KIỀNG (F1)")
+
+        # Pad footings + tie beams + columns on F1
+        c.setFillColor(colors.HexColor("#FEF3C7"))
+        c.setStrokeColor(colors.HexColor("#D97706"))
+        c.setLineWidth(0.9)
+        c.setDash(3, 2)
+        for ftg in spec.get("footings") or []:
+            fx, fy, fw, fd = [v * sc_kc for v in ftg["rect_mm"]]
+            c.rect(ox1 + fx, oy1 + fy, fw, fd, fill=1, stroke=1)
+        c.setDash()
+
+        c.setStrokeColor(colors.HexColor("#0284C7"))
+        c.setLineWidth(1.2)
+        for bm in spec.get("beams") or []:
+            if bm["storey_id"] != f1_id:
+                continue
+            c.line(
+                ox1 + bm["start_mm"][0] * sc_kc, oy1 + bm["start_mm"][1] * sc_kc,
+                ox1 + bm["end_mm"][0] * sc_kc, oy1 + bm["end_mm"][1] * sc_kc,
+            )
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setStrokeColor(colors.HexColor("#0F172A"))
+        for col in spec.get("columns") or []:
+            if col["storey_id"] != f1_id:
+                continue
+            cx, cy = col["center_mm"][0] * sc_kc, col["center_mm"][1] * sc_kc
+            cw, cd = max(4.5, col["size_mm"][0] * sc_kc), max(6.5, col["size_mm"][1] * sc_kc)
+            c.rect(ox1 + cx - cw * 0.5, oy1 + cy - cd * 0.5, cw, cd, fill=1, stroke=0)
+
+
+    def _kc_typical_plan(ox2, oy2, sc_kc):
+        _draw_arch_underlay_pdf(c, spec, typ_id, ox2, oy2, sc_kc, f_bld, f_reg, f"MB KẾT CẤU DẦM - SÀN ĐIỂN HÌNH ({typ_id}-{storeys[-1]['id']})" if storeys[-1]["id"] != typ_id else f"MB KẾT CẤU DẦM - SÀN {typ_id}")
+        for sl in spec.get("slabs") or []:
+            if sl["storey_id"] != typ_id:
+                continue
+            if "rect_mm" in sl:
+                sx, sy, sw, sd = [v * sc_kc for v in sl["rect_mm"]]
+                c.setFillColor(colors.HexColor("#EFF6FF"))
+                c.setStrokeColor(colors.HexColor("#1D4ED8"))
+                c.setLineWidth(0.7)
+                c.rect(ox2 + sx, oy2 + sy, sw, sd, fill=1, stroke=1)
+            for vr in sl.get("void_rects_mm") or []:
+                vx, vy, vw, vd = [v * sc_kc for v in vr]
+                c.setFillColor(colors.white)
+                c.setStrokeColor(colors.HexColor("#64748B"))
+                c.rect(ox2 + vx, oy2 + vy, vw, vd, fill=1, stroke=1)
+                c.line(ox2 + vx, oy2 + vy, ox2 + vx + vw, oy2 + vy + vd)
+                c.line(ox2 + vx + vw, oy2 + vy, ox2 + vx, oy2 + vy + vd)
+
+        c.setStrokeColor(colors.HexColor("#DC2626"))
+        c.setLineWidth(1.35)
+        for bm in spec.get("beams") or []:
+            if bm["storey_id"] != typ_id:
+                continue
+            x1, y1 = bm["start_mm"][0] * sc_kc, bm["start_mm"][1] * sc_kc
+            x2, y2 = bm["end_mm"][0] * sc_kc, bm["end_mm"][1] * sc_kc
+            c.line(ox2 + x1, oy2 + y1, ox2 + x2, oy2 + y2)
+            c.setFont(f_bld, 4.8)
+            c.setFillColor(colors.HexColor("#991B1B"))
+            lbl_b = f"D{bm['size_mm'][0]}x{bm['size_mm'][1]}"
+            if abs(x2 - x1) > abs(y2 - y1) and abs(x2 - x1) > 45:
+                c.drawCentredString(ox2 + (x1 + x2) * 0.5, oy2 + (y1 + y2) * 0.5 + 3, lbl_b)
+
+        c.setFillColor(colors.HexColor("#0F172A"))
+        for col in spec.get("columns") or []:
+            if col["storey_id"] != typ_id:
+                continue
+            cx, cy = col["center_mm"][0] * sc_kc, col["center_mm"][1] * sc_kc
+            cw, cd = max(4.5, col["size_mm"][0] * sc_kc), max(6.5, col["size_mm"][1] * sc_kc)
+            c.rect(ox2 + cx - cw * 0.5, oy2 + cy - cd * 0.5, cw, cd, fill=1, stroke=0)
+
 
     # ==================== SHEET KC-01: KẾT CẤU MÓNG - CỘT & DẦM - SÀN ====================
-    draw_title_block_fn("KC-01", "MẶT BẰNG ĐỊNH VỊ MÓNG - CỘT\n& KẾT CẤU DẦM - SÀN ĐIỂN HÌNH", "1:105")
-    sc_kc = 0.0325  # 18000*0.0325 = 585pt tall, 5000*0.0325 = 162.5pt wide
-    ox1, oy1 = 78.0, 125.0
-    _draw_arch_underlay_pdf(c, spec, f1_id, ox1, oy1, sc_kc, f_bld, f_reg, "MB ĐỊNH VỊ MÓNG & ĐÀ KIỀNG (F1)")
-
-    # Pad footings + tie beams + columns on F1
-    c.setFillColor(colors.HexColor("#FEF3C7"))
-    c.setStrokeColor(colors.HexColor("#D97706"))
-    c.setLineWidth(0.9)
-    c.setDash(3, 2)
-    for ftg in spec.get("footings") or []:
-        fx, fy, fw, fd = [v * sc_kc for v in ftg["rect_mm"]]
-        c.rect(ox1 + fx, oy1 + fy, fw, fd, fill=1, stroke=1)
-    c.setDash()
-
-    c.setStrokeColor(colors.HexColor("#0284C7"))
-    c.setLineWidth(1.2)
-    for bm in spec.get("beams") or []:
-        if bm["storey_id"] != f1_id:
-            continue
-        c.line(
-            ox1 + bm["start_mm"][0] * sc_kc, oy1 + bm["start_mm"][1] * sc_kc,
-            ox1 + bm["end_mm"][0] * sc_kc, oy1 + bm["end_mm"][1] * sc_kc,
-        )
-    c.setFillColor(colors.HexColor("#0F172A"))
-    c.setStrokeColor(colors.HexColor("#0F172A"))
-    for col in spec.get("columns") or []:
-        if col["storey_id"] != f1_id:
-            continue
-        cx, cy = col["center_mm"][0] * sc_kc, col["center_mm"][1] * sc_kc
-        cw, cd = max(4.5, col["size_mm"][0] * sc_kc), max(6.5, col["size_mm"][1] * sc_kc)
-        c.rect(ox1 + cx - cw * 0.5, oy1 + cy - cd * 0.5, cw, cd, fill=1, stroke=0)
+    draw_title_block_fn("KC-01", "MẶT BẰNG ĐỊNH VỊ MÓNG - CỘT\n& KẾT CẤU DẦM - SÀN ĐIỂN HÌNH", kc_lbl)
+    _rec(sc_kc)
+    _kc_foundation_plan(78.0, 125.0, sc_kc)
 
     # Plan 2: Typical Floor Beam & Slab Framing (F2-F4)
-    ox2, oy2 = 325.0, 125.0
-    _draw_arch_underlay_pdf(c, spec, typ_id, ox2, oy2, sc_kc, f_bld, f_reg, "MB KẾT CẤU DẦM - SÀN ĐIỂN HÌNH (F2-F4)")
-    for sl in spec.get("slabs") or []:
-        if sl["storey_id"] != typ_id:
-            continue
-        if "rect_mm" in sl:
-            sx, sy, sw, sd = [v * sc_kc for v in sl["rect_mm"]]
-            c.setFillColor(colors.HexColor("#EFF6FF"))
-            c.setStrokeColor(colors.HexColor("#1D4ED8"))
-            c.setLineWidth(0.7)
-            c.rect(ox2 + sx, oy2 + sy, sw, sd, fill=1, stroke=1)
-        for vr in sl.get("void_rects_mm") or []:
-            vx, vy, vw, vd = [v * sc_kc for v in vr]
-            c.setFillColor(colors.white)
-            c.setStrokeColor(colors.HexColor("#64748B"))
-            c.rect(ox2 + vx, oy2 + vy, vw, vd, fill=1, stroke=1)
-            c.line(ox2 + vx, oy2 + vy, ox2 + vx + vw, oy2 + vy + vd)
-            c.line(ox2 + vx + vw, oy2 + vy, ox2 + vx, oy2 + vy + vd)
-
-    c.setStrokeColor(colors.HexColor("#DC2626"))
-    c.setLineWidth(1.35)
-    for bm in spec.get("beams") or []:
-        if bm["storey_id"] != typ_id:
-            continue
-        x1, y1 = bm["start_mm"][0] * sc_kc, bm["start_mm"][1] * sc_kc
-        x2, y2 = bm["end_mm"][0] * sc_kc, bm["end_mm"][1] * sc_kc
-        c.line(ox2 + x1, oy2 + y1, ox2 + x2, oy2 + y2)
-        c.setFont(f_bld, 4.8)
-        c.setFillColor(colors.HexColor("#991B1B"))
-        lbl_b = f"D{bm['size_mm'][0]}x{bm['size_mm'][1]}"
-        if abs(x2 - x1) > abs(y2 - y1) and abs(x2 - x1) > 45:
-            c.drawCentredString(ox2 + (x1 + x2) * 0.5, oy2 + (y1 + y2) * 0.5 + 3, lbl_b)
-
-    c.setFillColor(colors.HexColor("#0F172A"))
-    for col in spec.get("columns") or []:
-        if col["storey_id"] != typ_id:
-            continue
-        cx, cy = col["center_mm"][0] * sc_kc, col["center_mm"][1] * sc_kc
-        cw, cd = max(4.5, col["size_mm"][0] * sc_kc), max(6.5, col["size_mm"][1] * sc_kc)
-        c.rect(ox2 + cx - cw * 0.5, oy2 + cy - cd * 0.5, cw, cd, fill=1, stroke=0)
+    _kc_typical_plan(325.0, 125.0, sc_kc)
 
     # Structural Schedule & Anti-Fabrication Gate Box on right (x=555..912)
     tx, ty = 555.0, 755.0
@@ -184,16 +248,7 @@ def append_mep_and_struct_pdf_sheets(c, spec: dict, draw_title_block_fn, f_reg: 
     c.setFont(f_bld, 8.2)
     c.drawString(tx + 8, ty + 7, "BẢNG TỔNG HỢP TIẾT DIỆN KẾT CẤU SƠ BỘ (TCVN 5574:2018)")
 
-    st_rows = [
-        ("Đài móng nông sơ bộ (Footing)", "1300×1300×450 mm", "BTCT C25 [GIẢ ĐỊNH]"),
-        ("Đà kiềng & Giằng móng (ĐK)", "200×350 mm", "BTCT C25 [ĐÃ ĐO]"),
-        ("Cột chịu lực trục biên (C1..C8)", "200×350 mm", "BTCT C25 [ĐÃ ĐO]"),
-        ("Dầm chính ngang nhà (DN 5.0m)", "200×400 mm", "L/12.5 — BTCT C25"),
-        ("Dầm dọc biên & thang (DD)", "200×350 mm", "BTCT C25 [ĐÃ ĐO]"),
-        ("Bản sàn tầng điển hình (S1..S4)", "Dày 120 mm", "Hạ cốt WC -50mm"),
-        ("Bản thang bộ 2 vế (Cung Sinh)", "Dày bản 140 mm", "25 bậc (F1) / 21 bậc"),
-        ("Bê tông lót móng & đà kiềng", "Dày 100 mm", "Bê tông đá 4×6 M100"),
-    ]
+    st_rows = kc_schedule_rows(spec)
     c.setStrokeColor(colors.HexColor("#CBD5E1"))
     for ri, (c1, c2, c3) in enumerate(st_rows):
         ry = ty - (ri + 1) * 21
@@ -237,21 +292,19 @@ def append_mep_and_struct_pdf_sheets(c, spec: dict, draw_title_block_fn, f_reg: 
     c.setFont(f_bld, 7.6)
     c.drawString(tx + 8, ly0 + 76, "GHI CHÚ VẬT LIỆU & KÝ HIỆU KẾT CẤU:")
     c.setFont(f_reg, 7.0)
-    c.drawString(tx + 8, ly0 + 58, "• Bê tông kết cấu chính: Cấp độ bền B20 (Mác 250#), độ sụt 10±2cm.")
+    _grade = ((spec.get("structural_presize") or {}).get("assumptions") or {}).get("concrete", "B25")
+    c.drawString(tx + 8, ly0 + 58, f"• Bê tông kết cấu chính: Cấp độ bền {_grade} ({_MAC.get(_grade, '')}) — giả định sơ bộ, KS kết cấu xác nhận.")
     c.drawString(tx + 8, ly0 + 42, "• Nét cam đứt: Chu vi đài móng sơ bộ  |  Ô đen đặc: Tiết diện cột BTCT.")
     c.drawString(tx + 8, ly0 + 26, "• Nét xanh dương: Đà kiềng tầng 1     |  Nét đỏ đậm: Dầm sàn tầng lầu.")
     c.drawString(tx + 8, ly0 + 10, "• Tất cả ống thoát nước uPVC đi dưới đáy dầm hoặc trong hộp kỹ thuật.")
     c.showPage()
 
     # ==================== SHEET ME-01: CẤP THOÁT NƯỚC & SƠ ĐỒ TRỤC ĐỨNG ====================
-    draw_title_block_fn("ME-01", "MẶT BẰNG CẤP THOÁT NƯỚC CÁC TẦNG\n& SƠ ĐỒ NGUYÊN LÝ TRỤC ĐỨNG", "1:115 / Sơ đồ")
-    sc_me = 0.030  # 150pt x 540pt per floorplan
+    draw_title_block_fn("ME-01", "MẶT BẰNG CẤP THOÁT NƯỚC CÁC TẦNG\n& SƠ ĐỒ NGUYÊN LÝ TRỤC ĐỨNG", f"{me_lbl} / Sơ đồ")
+    _rec(sc_me)
     plan_storeys_me1 = storeys[:3]
-    for idx_p, st_p in enumerate(plan_storeys_me1):
-        px0 = 64.0 + idx_p * 184.0
-        py0 = 175.0
+    def _me_plumb_plan(st_p, px0, py0, sc_me, lbl_p):
         sid_p = st_p["id"]
-        lbl_p = f"MB NƯỚC {sid_p}" if idx_p < 2 else f"MB NƯỚC {sid_p}–F4"
         _draw_arch_underlay_pdf(c, spec, sid_p, px0, py0, sc_me, f_bld, f_reg, lbl_p)
 
         # Draw fixtures in wet/kitchen zones
@@ -285,14 +338,18 @@ def append_mep_and_struct_pdf_sheets(c, spec: dict, draw_title_block_fn, f_reg: 
             c.line(px0 + x1, py0 + y1, px0 + x2, py0 + y2)
         c.setDash()
 
-        if sid_p == f1_id:
-            # Annotate commercial kitchen 40L grease trap on F1
+        if sid_p == f1_id and _has_grease_trap:
+            # Annotate commercial kitchen 40L grease trap on F1 (only when the model has one)
             c.setFillColor(colors.HexColor("#FFEDD5"))
             c.setStrokeColor(colors.HexColor("#C2410C"))
             c.rect(px0 + 48, py0 + 365, 62, 16, fill=1, stroke=1)
             c.setFillColor(colors.HexColor("#9A3412"))
             c.setFont(f_bld, 5.2)
             c.drawCentredString(px0 + 79, py0 + 371, "Bẫy mỡ Inox 40L")
+
+    for idx_p, st_p in enumerate(plan_storeys_me1):
+        _me_plumb_plan(st_p, 64.0 + idx_p * 184.0, 175.0, sc_me,
+                       f"MB NƯỚC {st_p['id']}" if idx_p < 2 else f"MB NƯỚC {st_p['id']}–{storeys[-1]['id']}")
 
     # Right Panel: Vertical Plumbing Riser Schematic (x=615..915, y=175..780)
     rx0, ry0 = 615.0, 175.0
@@ -387,10 +444,9 @@ def append_mep_and_struct_pdf_sheets(c, spec: dict, draw_title_block_fn, f_reg: 
     c.showPage()
 
     # ==================== SHEET ME-02: ĐIỆN CHIẾU SÁNG, CÔNG TẮC & ĐIỀU HÒA ====================
-    draw_title_block_fn("ME-02", "MẶT BẰNG ĐIỆN CHIẾU SÁNG,\nCÔNG TẮC & ĐIỀU HÒA CÁC TẦNG", "1:115")
-    for idx_s, st_e in enumerate(storeys[:4]):
-        ex0 = 66.0 + idx_s * 212.0
-        ey0 = 175.0
+    draw_title_block_fn("ME-02", "MẶT BẰNG ĐIỆN CHIẾU SÁNG,\nCÔNG TẮC & ĐIỀU HÒA CÁC TẦNG", me_lbl)
+    _rec(sc_me)
+    def _me_light_plan(st_e, ex0, ey0, sc_me):
         sid_e = st_e["id"]
         _draw_arch_underlay_pdf(c, spec, sid_e, ex0, ey0, sc_me, f_bld, f_reg, f"CHIẾU SÁNG & ĐHKK — {sid_e}")
 
@@ -419,7 +475,12 @@ def append_mep_and_struct_pdf_sheets(c, spec: dict, draw_title_block_fn, f_reg: 
                 continue
             dx, dy = dv["pos_mm"][0] * sc_me, dv["pos_mm"][1] * sc_me
             k = dv["kind"]
-            if k == "LED_DOWNLIGHT":
+            if k == "LED_DOWNLIGHT" and dv.get("symbol") == "panel":
+                c.setFillColor(colors.HexColor("#FEF9C3"))
+                c.setStrokeColor(colors.HexColor("#CA8A04"))
+                c.setLineWidth(0.6)
+                c.rect(ex0 + dx - 2.6, ey0 + dy - 2.6, 5.2, 5.2, fill=1, stroke=1)
+            elif k == "LED_DOWNLIGHT":
                 c.setFillColor(colors.HexColor("#FEF08A"))
                 c.setStrokeColor(colors.HexColor("#CA8A04"))
                 c.setLineWidth(0.75)
@@ -433,6 +494,12 @@ def append_mep_and_struct_pdf_sheets(c, spec: dict, draw_title_block_fn, f_reg: 
                 c.setFillColor(colors.HexColor("#14532D"))
                 c.setFont(f_bld, 4.6)
                 c.drawCentredString(ex0 + dx, ey0 + dy - 1.5, "S")
+            elif k == "AC_INVERTER" and dv.get("unit_type") == "cassette":
+                c.setFillColor(colors.HexColor("#BAE6FD"))
+                c.setStrokeColor(colors.HexColor("#0284C7"))
+                c.rect(ex0 + dx - 6.0, ey0 + dy - 6.0, 12.0, 12.0, fill=1, stroke=1)
+                c.line(ex0 + dx - 6.0, ey0 + dy - 6.0, ex0 + dx + 6.0, ey0 + dy + 6.0)
+                c.line(ex0 + dx - 6.0, ey0 + dy + 6.0, ex0 + dx + 6.0, ey0 + dy - 6.0)
             elif k == "AC_INVERTER":
                 c.setFillColor(colors.HexColor("#BAE6FD"))
                 c.setStrokeColor(colors.HexColor("#0284C7"))
@@ -445,6 +512,9 @@ def append_mep_and_struct_pdf_sheets(c, spec: dict, draw_title_block_fn, f_reg: 
                 c.setStrokeColor(colors.HexColor("#4338CA"))
                 c.rect(ex0 + dx - 3.5, ey0 + dy - 3.5, 7.0, 7.0, fill=1, stroke=1)
 
+    for idx_s, st_e in enumerate(storeys[:4]):
+        _me_light_plan(st_e, 66.0 + idx_s * 212.0, 175.0, sc_me)
+
     # Bottom Legend Strip for ME-02
     c.setFillColor(colors.HexColor("#F8FAFC"))
     c.setStrokeColor(colors.HexColor("#CBD5E1"))
@@ -453,19 +523,21 @@ def append_mep_and_struct_pdf_sheets(c, spec: dict, draw_title_block_fn, f_reg: 
     c.setFont(f_bld, 7.6)
     c.drawString(76.0, 114.0, "CHÚ DẪN KÝ HIỆU ĐIỆN CHIẾU SÁNG & ĐIỀU HÒA KHÔNG KHÍ (TCVN 9206 / QCVN 12:2014/BXD):")
     c.setFont(f_reg, 7.0)
-    c.drawString(76.0, 96.0, "• (X) Vàng: Đèn LED Downlight âm trần 12W ánh sáng ấm 3000K CRI>=90   |   (S) Xanh lá: Công tắc mặt viền cao +1.25m.")
-    c.drawString(76.0, 80.0, "• [AC] Xanh lam: Dàn lạnh Điều hòa Inverter 18.000–24.000 BTU (+2.85m)  |   [QF] Tím: Quạt hút mùi âm trần WC D100mm.")
+    _lum = sorted({d["label"] for d in spec.get("elec_devices") or [] if d.get("kind") == "LED_DOWNLIGHT"})
+    _acs = sorted({d["label"].replace("ĐH ", "").replace(" Inverter", "") for d in spec.get("elec_devices") or [] if d.get("kind") == "AC_INVERTER"})
+    if len(_acs) > 4:
+        _acs = _acs[:4] + [f"+{len(_acs) - 4} loại"]
+    c.drawString(76.0, 96.0, ("• (X)/[□] Vàng: " + ", ".join(_lum) if _lum else "• Không có đèn") + "   |   (S) Xanh lá: Công tắc +1.25m.")
+    c.drawString(76.0, 80.0, ("• [AC] Xanh lam: " + "; ".join(_acs) if _acs else "• Không có điều hòa") + "   |   [QF] Tím: Quạt hút WC.")
     c.drawString(76.0, 64.0, "• Tuyến xanh lá liền nét: Ống luồn dây chống cháy PVC D20 + cáp đồng Cu/PVC 2×1.5mm² đi cao hơn ống cấp nước +40mm.")
     c.showPage()
 
     # ==================== SHEET ME-03: ĐIỆN ĐỘNG LỰC & SƠ ĐỒ ĐƠN TUYẾN TỦ ĐIỆN ====================
-    draw_title_block_fn("ME-03", "MẶT BẰNG Ổ CẮM - ĐỘNG LỰC BẾP\n& SƠ ĐỒ ĐƠN TUYẾN TỦ ĐIỆN MSB/DB", "1:115 / Sơ đồ")
+    draw_title_block_fn("ME-03", "MẶT BẰNG Ổ CẮM - ĐỘNG LỰC BẾP\n& SƠ ĐỒ ĐƠN TUYẾN TỦ ĐIỆN MSB/DB", f"{me_lbl} / Sơ đồ")
+    _rec(sc_me)
     power_plan_storeys = [storeys[0], storeys[1] if len(storeys) >= 2 else storeys[0]]
-    for idx_p, st_pw in enumerate(power_plan_storeys):
-        px0 = 64.0 + idx_p * 195.0
-        py0 = 175.0
+    def _me_power_plan(st_pw, px0, py0, sc_me, ttl_pw):
         sid_pw = st_pw["id"]
-        ttl_pw = f"ĐỘNG LỰC & BẾP — {sid_pw}" if idx_p == 0 else f"Ổ CẮM ĐIỂN HÌNH — {sid_pw}..F4"
         _draw_arch_underlay_pdf(c, spec, sid_pw, px0, py0, sc_me, f_bld, f_reg, ttl_pw)
 
         # Power & Steamer circuits (red / dark-magenta)
@@ -512,6 +584,10 @@ def append_mep_and_struct_pdf_sheets(c, spec: dict, draw_title_block_fn, f_reg: 
                 c.setFillColor(colors.HexColor("#581C87"))
                 c.setFont(f_bld, 5.0)
                 c.drawString(px0 + dx + 6.5, py0 + dy - 2, "32A Bếp hơi")
+
+    for idx_p, st_pw in enumerate(power_plan_storeys):
+        _me_power_plan(st_pw, 64.0 + idx_p * 195.0, 175.0, sc_me,
+                       f"ĐỘNG LỰC & BẾP — {st_pw['id']}" if idx_p == 0 else f"Ổ CẮM ĐIỂN HÌNH — {st_pw['id']}..{storeys[-1]['id']}")
 
     # Top-Right Panel: Single-Line Diagram (`MSB-MAIN` -> `DB-F1..DB-F4`) at x=455..915, y=420..780
     sx0, sy0, sw0, sh0 = 455.0, 420.0, 460.0, 360.0
@@ -652,7 +728,9 @@ def append_mep_and_struct_pdf_sheets(c, spec: dict, draw_title_block_fn, f_reg: 
     c.setFont(f_bld, 7.2)
     c.drawString(72.0, 114.0, "GHI CHÚ AN TOÀN ĐIỆN NHÀ HÀNG & BẾP HƠI:")
     c.setFont(f_reg, 6.6)
-    c.drawString(72.0, 97.0, "• 2 Nồi tráng bánh cuốn điện 6kW đi cáp riêng Cu/XLPE 3×6+E4mm².")
+    _n_steam = sum(1 for d in spec.get("elec_devices") or [] if d.get("kind") == "POWER_32A_STEAMER")
+    c.drawString(72.0, 97.0, f"• {_n_steam} thiết bị bếp điện 32A đi cáp riêng Cu/XLPE 3×6+E4mm²." if _n_steam
+                 else "• Thiết bị công suất lớn (từ 3 kW) đi mạch riêng từ tủ DB tầng, cáp Cu/XLPE.")
     c.drawString(72.0, 82.0, "• Toàn bộ ổ cắm tầng 1, bếp & WC bắt buộc qua RCBO chống giật 30mA.")
     c.drawString(72.0, 67.0, "• Hệ thống tiếp địa an toàn TN-S đóng cọc đồng D16 L=2.4m (R_đất <= 4 Ohm).")
 
@@ -660,6 +738,30 @@ def append_mep_and_struct_pdf_sheets(c, spec: dict, draw_title_block_fn, f_reg: 
     c.setFont(f_reg, 6.5)
     c.drawString(lx0 + 4, 66.0, f"• Nguồn cấp: {esch.get('supply_system', '3P 380/220V - 50Hz')}")
     c.showPage()
+
+    # ==================== ENLARGED DISCIPLINE PLANS (large footprints) ====================
+    # The summary sheets keep schedules/diagrams; when their plans drop below 1:200 (towers, large villas),
+    # each key plan is repeated alone on its own sheet at a true standard scale, as an issued set would.
+    pw = c._pagesize[0]
+    tb_x = pw - 253
+    sc_big, den_big = snap_scale(min((tb_x - 20.0 - 80.0 - 130.0) / max(W, 1.0), 600.0 / max(D, 1.0)), 0.034)
+    enlarged = []
+    if den_kc > 200:
+        enlarged += [("KC-02", "MẶT BẰNG MÓNG - CỘT TẦNG 1\n(PHÓNG TO)", lambda ox, oy, sc: _kc_foundation_plan(ox, oy, sc)),
+                     ("KC-03", "MẶT BẰNG DẦM - SÀN TẦNG ĐIỂN HÌNH\n(PHÓNG TO)", lambda ox, oy, sc: _kc_typical_plan(ox, oy, sc))]
+    if den_me > 200:
+        typ_st = storeys[1] if len(storeys) >= 2 else storeys[0]
+        enlarged += [("ME-04", f"MẶT BẰNG CẤP THOÁT NƯỚC {storeys[0]['id']}\n(PHÓNG TO)", lambda ox, oy, sc: _me_plumb_plan(storeys[0], ox, oy, sc, f"MB NƯỚC {storeys[0]['id']}")),
+                     ("ME-05", f"MẶT BẰNG CẤP THOÁT NƯỚC {typ_st['id']} (ĐIỂN HÌNH)\n(PHÓNG TO)", lambda ox, oy, sc: _me_plumb_plan(typ_st, ox, oy, sc, f"MB NƯỚC {typ_st['id']}")),
+                     ("ME-06", f"MẶT BẰNG CHIẾU SÁNG & ĐHKK {typ_st['id']}\n(PHÓNG TO)", lambda ox, oy, sc: _me_light_plan(typ_st, ox, oy, sc)),
+                     ("ME-07", f"MẶT BẰNG Ổ CẮM - ĐỘNG LỰC {storeys[0]['id']}\n(PHÓNG TO)", lambda ox, oy, sc: _me_power_plan(storeys[0], ox, oy, sc, f"ĐỘNG LỰC — {storeys[0]['id']}"))]
+    for code_e, title_e, draw_e in enlarged:
+        draw_title_block_fn(code_e, title_e, scale_label(den_big))
+        _rec(sc_big)
+        ox_e = 80.0 + max(0.0, ((tb_x - 20.0 - 80.0) - (W * sc_big + 130.0)) / 2.0)
+        draw_e(ox_e, 150.0, sc_big)
+        draw_scale_bar(c, ox_e, 92.0, den_big, f_reg, max_len_pt=120.0)
+        c.showPage()
 
 
 def generate_mep_and_struct_dxfs(spec: dict, out_dir: str, init_doc_fn) -> list:

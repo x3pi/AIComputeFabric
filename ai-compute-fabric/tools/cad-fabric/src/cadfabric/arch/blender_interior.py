@@ -9,6 +9,8 @@ Every object uses its exact BIM `element_id` prefix for 1:1 clickable BIM inspec
 """
 import math
 
+import blender_fastops as _fops  # O(1) bpy.data primitives (bpy.ops was quadratic on big scenes)
+
 
 def build_style_materials(spec: dict, make_mat, make_arch_glass_mat) -> dict:
     ist = spec.get("interior_studio") if isinstance(spec.get("interior_studio"), dict) else {}
@@ -88,7 +90,7 @@ def build_interior_elements_3d(bpy, Euler, spec: dict, imats: dict, base_mats: d
             add_box(f"{eid}_LedW", (x0 + rim, y0 + rim, z0 + 0.02), (x0 + rim + 0.03, y1 - rim, z0 + 0.045), imats["cove_warm"], col_main)
             add_box(f"{eid}_LedE", (x1 - rim - 0.03, y0 + rim, z0 + 0.02), (x1 - rim, y1 - rim, z0 + 0.045), imats["cove_warm"], col_main)
             # Soft studio AREA light filling the room evenly without washing out wood/rug contrast
-            bpy.ops.object.light_add(type="AREA", location=(cx, cy, z0 - 0.05))
+            _fops.light_add(type="AREA", location=(cx, cy, z0 - 0.05))
             al = bpy.context.active_object
             al.name = f"Light_{eid}"
             al.data.shape = "RECTANGLE"
@@ -123,7 +125,7 @@ def build_interior_elements_3d(bpy, Euler, spec: dict, imats: dict, base_mats: d
             if motif == "altar_lotus":
                 # Glowing golden lotus medallion behind ancestral altar
                 rad_l = min(0.52, span * 0.20)
-                bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=rad_l, depth=0.04, location=(cx, cy, z0 + min(1.95, sz * 0.62)))
+                _fops.primitive_cylinder_add(vertices=32, radius=rad_l, depth=0.04, location=(cx, cy, z0 + min(1.95, sz * 0.62)))
                 md = bpy.context.active_object
                 md.name = f"{eid}_LotusMedallion"
                 md.rotation_euler = Euler((0.0, math.radians(90.0), 0.0) if along_y else (math.radians(90.0), 0.0, 0.0), "XYZ")
@@ -151,9 +153,9 @@ def build_interior_elements_3d(bpy, Euler, spec: dict, imats: dict, base_mats: d
             add_cyl(f"{eid}_Pot", 0.22, 0.46, (cx, cy, z0 + 0.23), imats["ceramic_pot"], col_main, vertices=20)
             add_cyl(f"{eid}_Stem", 0.025, 1.05, (cx, cy, z0 + 0.90), imats["wood_sec"], col_main, vertices=10)
             for lf_i, (ox, oy, oz, rr) in enumerate(((0.0, 0.0, 1.52, 0.34), (0.18, 0.12, 1.32, 0.25), (-0.16, -0.14, 1.38, 0.26), (0.12, -0.18, 1.65, 0.22))):
-                bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=rr, location=(cx + ox, cy + oy, z0 + oz))
+                _fops.primitive_ico_sphere_add(subdivisions=2, radius=rr, location=(cx + ox, cy + oy, z0 + oz))
                 lf = bpy.context.active_object
-                bpy.ops.object.shade_smooth()
+                _fops.shade_smooth()
                 lf.name = f"{eid}_Crown_{lf_i}"
                 lf.scale = (1.0, 1.0, 0.78)
                 lf.data.materials.append(base_mats["foliage_mid" if lf_i % 2 == 0 else "foliage_bright"])
@@ -248,7 +250,7 @@ def build_bespoke_fixture_3d(bpy, Euler, fx: dict, imats: dict, base_mats: dict,
             cyl_loc(f"PendCord_{ni}", nx_n, -0.74, 1.75, 0.005, 1.50, imats["metal_trim"], verts=8)
             cyl_loc(f"PendShade_{ni}", nx_n, -0.74, 0.96, 0.095, 0.16, imats["cove_warm"], verts=20)
             wx_l, wy_l = _local_to_world(px, py, nx_n, -0.74, rot_rad)
-            bpy.ops.object.light_add(type="POINT", location=(wx_l, wy_l, pz + 0.88))
+            _fops.light_add(type="POINT", location=(wx_l, wy_l, pz + 0.88))
             pl = bpy.context.active_object
             pl.data.energy = 32.0
             pl.data.shadow_soft_size = 0.14
@@ -343,14 +345,14 @@ def build_bespoke_fixture_3d(bpy, Euler, fx: dict, imats: dict, base_mats: dict,
         cyl_loc("VesselBasin", 0.0, 0.02, 0.86, 0.19, 0.13, base_mats["ceramic_white"], verts=24)
         # Round Ø700mm backlit LED anti-fog mirror!
         wx_m, wy_m = _local_to_world(px, py, 0.0, -0.23, rot_rad)
-        bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.36, depth=0.02, location=(wx_m, wy_m, pz + 1.42))
+        _fops.primitive_cylinder_add(vertices=32, radius=0.36, depth=0.02, location=(wx_m, wy_m, pz + 1.42))
         halo = bpy.context.active_object
         halo.name = f"{fid}_MirrorHaloLED"
         halo.rotation_euler = Euler((math.radians(90.0), 0.0, rot_rad), "XYZ")
         halo.data.materials.append(imats["cove_warm"])
         link_col(halo, col_main)
         wx_m2, wy_m2 = _local_to_world(px, py, 0.0, -0.215, rot_rad)
-        bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.33, depth=0.02, location=(wx_m2, wy_m2, pz + 1.42))
+        _fops.primitive_cylinder_add(vertices=32, radius=0.33, depth=0.02, location=(wx_m2, wy_m2, pz + 1.42))
         mir = bpy.context.active_object
         mir.name = f"{fid}_MirrorGlass"
         mir.rotation_euler = Euler((math.radians(90.0), 0.0, rot_rad), "XYZ")
@@ -403,13 +405,13 @@ def build_bespoke_fixture_3d(bpy, Euler, fx: dict, imats: dict, base_mats: dict,
             wire_len = abs(gz)
             cyl_loc(f"Wire_{gi}", gx, gy, gz * 0.5, 0.004, wire_len, imats["metal_trim"], verts=8)
             wx_g, wy_g = _local_to_world(px, py, gx, gy, rot_rad)
-            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=grad, location=(wx_g, wy_g, pz + gz))
+            _fops.primitive_ico_sphere_add(subdivisions=3, radius=grad, location=(wx_g, wy_g, pz + gz))
             gl = bpy.context.active_object
-            bpy.ops.object.shade_smooth()
+            _fops.shade_smooth()
             gl.name = f"{fid}_GlassGlobe_{gi}"
             gl.data.materials.append(imats["cove_warm"])
             link_col(gl, col_main)
-        bpy.ops.object.light_add(type="POINT", location=(px, py, pz - 1.75))
+        _fops.light_add(type="POINT", location=(px, py, pz - 1.75))
         pl_c = bpy.context.active_object
         pl_c.name = f"Light_{fid}"
         pl_c.data.energy = 68.0

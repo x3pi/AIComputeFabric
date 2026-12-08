@@ -681,7 +681,10 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
         "palette": style.get("palette") or {},
         "corner_bevel_mm": style.get("corner_bevel_mm", 25),
         "ceiling_cove_drop_mm": cove_drop,
-        "rooms_styled_count": len(replaced_space_ids),
+        # Rooms that actually received studio work: furniture replaced OR covings/panels/curtains added
+        # (F&B keeps its restaurant furniture, so counting only replaced rooms reported "0 rooms").
+        "rooms_styled_count": len(replaced_space_ids | {ie.get("space_id") for ie in int_elements if ie.get("space_id")}),
+        "rooms_furniture_replaced_count": len(replaced_space_ids),
         "millwork_and_decor_count": len(int_elements),
         "studio_cameras_count": len(cameras),
     }

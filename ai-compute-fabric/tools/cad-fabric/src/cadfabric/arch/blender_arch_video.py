@@ -112,6 +112,11 @@ def main():
 
     W = spec["site"]["width_mm"] / 1000.0
     D = spec["site"]["depth_mm"] / 1000.0
+    # Camera paths were tuned for a 4-storey 5 m townhouse; scale them to the real massing so towers/wide villas
+    # are framed too (each value is max(original, size-driven), so small buildings keep the original shots).
+    H = max([(s_.get("elevation_mm", 0) + s_.get("height_mm", 0)) / 1000.0 for s_ in spec.get("storeys", [])] or [12.0])
+    # Height-driven framing only for genuinely tall massing (> 20 m, ~6+ storeys): low-rise keeps the tuned shots.
+    Ht = H if H > 20.0 else 0.0
 
     # If started without loading `architecture_studio.blend`, build the scene from `blender_arch.py`
     if "BIM_Main" not in bpy.data.collections:
@@ -141,8 +146,8 @@ def main():
     _keyframe_camera_act(
         cam,
         n_per_act,
-        loc_fn=lambda u: _lerp3((W * 0.5 - 1.2, -19.5, 11.8), (W * 0.5 + 0.6, -9.2, 2.05), u),
-        target_fn=lambda u: _lerp3((W * 0.5, 0.2, 11.2), (W * 0.5, 0.4, 2.85), u),
+        loc_fn=lambda u: _lerp3((W * 0.5 - 1.2, -max(19.5, 1.15 * W, 1.9 * Ht), max(11.8, 0.55 * Ht)), (W * 0.5 + 0.6, -max(9.2, 0.55 * W), 2.05), u),
+        target_fn=lambda u: _lerp3((W * 0.5, 0.2, max(11.2, 0.5 * Ht)), (W * 0.5, 0.4, 2.85), u),
         lens=35.0,
     )
     sc.render.filepath = os.path.join(d1, "f_")
@@ -171,8 +176,8 @@ def main():
     _keyframe_camera_act(
         cam,
         n_per_act,
-        loc_fn=lambda u: _lerp3((W + 17.5, D * 0.38, 3.6), (W + 19.5, D * 0.45, 10.8), u),
-        target_fn=lambda u: _lerp3((W * 0.35, D * 0.36, 2.8), (W * 0.35, D * 0.45, 9.2), u),
+        loc_fn=lambda u: _lerp3((W + max(17.5, 0.95 * D), D * 0.38, 3.6), (W + max(19.5, 1.0 * D), D * 0.45, max(10.8, Ht - 5.5)), u),
+        target_fn=lambda u: _lerp3((W * 0.35, D * 0.36, 2.8), (W * 0.35, D * 0.45, max(9.2, Ht - 7.0)), u),
         lens=34.0,
     )
     sc.render.filepath = os.path.join(d3, "f_")
@@ -187,15 +192,15 @@ def main():
 
     def _orbit_loc(u: float) -> Vector:
         ang = math.radians(-58.0 + 38.0 * u)  # Smooth orbit from front-right street to 3/4 aerial
-        rad = 22.5 + 2.0 * u
+        rad = max(22.5, 1.25 * max(W, D), 2.1 * Ht) + 2.0 * u
         cx, cy = W * 0.5, D * 0.36
-        return Vector((cx - rad * math.sin(ang), cy - rad * math.cos(ang), 12.2 + 3.2 * u))
+        return Vector((cx - rad * math.sin(ang), cy - rad * math.cos(ang), max(12.2, 0.72 * Ht) + 3.2 * u))
 
     _keyframe_camera_act(
         cam,
         n_per_act,
         loc_fn=_orbit_loc,
-        target_fn=lambda u: _lerp3((W * 0.5, D * 0.25, 6.2), (W * 0.48, D * 0.38, 7.0), u),
+        target_fn=lambda u: _lerp3((W * 0.5, D * 0.25, max(6.2, 0.45 * Ht)), (W * 0.48, D * 0.38, max(7.0, 0.48 * Ht)), u),
         lens=35.0,
     )
     sc.render.filepath = os.path.join(d4, "f_")

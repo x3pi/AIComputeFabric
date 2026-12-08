@@ -89,6 +89,28 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
     for fx in spec.get("fixtures") or []:
         fixtures_by_storey.setdefault(fx["storey_id"], []).append(fx)
 
+    # Stair flight (tread) footprints visible on each storey: the flight leaving it and the one arriving from below.
+    # The landing strip on the max side (+x for `u_turn_x`, +y for `u_turn_y`) is excluded: a door may open onto a landing.
+    occ_ids = [s["id"] for s in (spec.get("storeys") or []) if not s.get("is_roof")]
+    next_storey = {occ_ids[i]: occ_ids[i + 1] for i in range(len(occ_ids) - 1)}
+    flights_by_storey = {}
+    for st_item in spec.get("stairs") or []:
+        rect = st_item.get("rect_mm")
+        if not rect or len(rect) < 4:
+            continue
+        sx, sy, sw, sd = (float(v) for v in rect[:4])
+        layout = st_item.get("layout") or ("u_turn_x" if sw > sd * 1.15 else "u_turn_y")
+        if layout == "u_turn_x":
+            ld = float(st_item.get("landing_depth_mm") or 1200.0)
+            tread_poly = box(sx, sy, sx + max(0.0, sw - ld), sy + sd)
+        elif layout == "u_turn_y":
+            ld = float(st_item.get("landing_depth_mm") or 1000.0)
+            tread_poly = box(sx, sy, sx + sw, sy + max(0.0, sd - ld))
+        else:
+            continue
+        for sid_f in {st_item["storey_id"], next_storey.get(st_item["storey_id"])} - {None}:
+            flights_by_storey.setdefault(sid_f, []).append((st_item["id"], tread_poly))
+
     for op in spec.get("openings") or []:
         if op.get("kind") != "door":
             continue
@@ -100,6 +122,9 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
         if not hw:
             continue
         swing_poly = _door_swing_polygon(hw, op, leaf_w)
+        for st_id, tread_poly in flights_by_storey.get(op["storey_id"], []):
+            if swing_poly.intersection(tread_poly).area > float(R["door_swing_overlap_max_mm2"]):
+                a2_errors.append(f"[{op['storey_id']}] Cánh cửa {op['id']} mở quét lên vế bậc thang {st_id} (cần mở về phía phòng hoặc ra chiếu nghỉ)")
         for fx in fixtures_by_storey.get(op["storey_id"], []):
             fsku = cat_items.get(fx["sku"], {})
             if fsku.get("category") not in ("sanitary", "kitchen"):
@@ -230,6 +255,25 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
         "issues": a6_errors,
         "summary": ids_summary if not a6_errors else "; ".join(a6_errors),
     })
+
+    # ---- Gate A8: load-based preliminary structural sizing (re-derived independently of the sizing step) ----
+    from .struct_presize import verify_structural_presize
+    if spec.get("columns"):
+        results.append(verify_structural_presize(spec))
+        # ---- Gate C1: architecture <-> structure coordination (columns through glazing, clear height under beams)
+        from .coordination import verify_coordination
+        results.append(verify_coordination(spec, R))
+    # ---- Gate H1: high-rise life safety & occupant-load sanitary provision (fire engineer / lead architect)
+    from .life_safety import applies as _ls_applies, verify_life_safety
+    if _ls_applies(spec):
+        results.append(verify_life_safety(spec, R))
+
+    # ---- Gates M1/P1: MEP design loads per space & space programme (data-driven, mep_design_loads_vn.json)
+    from .mep_loads import verify_mep_loads, verify_space_program
+    if spec.get("elec_devices"):
+        results.append(verify_mep_loads(spec, company_dir))
+    if spec.get("spaces"):
+        results.append(verify_space_program(spec, company_dir))
 
     # ---- Gate A7: Bespoke Interior Studio Ergonomics & Wheelchair Clearance (when `interior_studio` is enabled) ----
     from .interior_studio import verify_interior_ergonomics_gate

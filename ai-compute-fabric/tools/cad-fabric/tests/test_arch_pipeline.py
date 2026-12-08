@@ -123,7 +123,10 @@ class ArchKernelTests(unittest.TestCase):
 
             # Mutation 1: block WC door swing with toilet -> Gate A2 fails
             bad_door = copy.deepcopy(spec)
-            bad_door["fixtures"][0]["pos_mm"] = [2100, bad_door["spaces"][1]["rect_mm"][1] + 400, 0]
+            # Pick the toilet explicitly: fixture order changed in v0.27 (fixtures[0] is now a sofa, which A2 ignores)
+            hall = next(sp for sp in bad_door["spaces"] if sp["id"] == "SP-F1-HALL")
+            toilet = next(fx for fx in bad_door["fixtures"] if fx["sku"].startswith("SAN-TOILET") and fx["storey_id"] == "F1")
+            toilet["pos_mm"] = [2100, hall["rect_mm"][1] + 400, 0]
             chk_door = arch_checks.run_all_arch_checks(bad_door, ifc_path=ifc_path)
             a2 = next(r for r in chk_door["results"] if r["gate"] == "A2_clearance_and_door_swing")
             self.assertFalse(a2["ok"])

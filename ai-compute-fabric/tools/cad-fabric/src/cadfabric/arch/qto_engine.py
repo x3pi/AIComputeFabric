@@ -140,15 +140,26 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
         st_slabs = [sl for sl in (spec.get("slabs") or []) if sl.get("storey_id") == sid]
         st_spaces = [sp for sp in (spec.get("spaces") or []) if sp.get("storey_id") == sid]
         gross_slab = 0.0
+        slab_void_polys = []
         for sl in st_slabs:
             poly = space_polygon(sl)
-            voids_a = sum(space_polygon({"rect_mm": v}).area for v in (sl.get("void_rects_mm") or []))
+            sl_voids = [space_polygon({"rect_mm": v}) for v in (sl.get("void_rects_mm") or [])]
+            slab_void_polys.extend(sl_voids)
+            voids_a = sum(v.area for v in sl_voids)
             gross_slab += max(0.0, poly.area - voids_a) * 1e-6
 
         if st.get("is_roof"):
             continue
 
-        nfa = sum(space_polygon(sp).area * 1e-6 for sp in st_spaces if sp.get("kind") not in ("void", "courtyard", "terrace"))
+        # Net area excludes the part of a room that lies over a slab opening (stair wells): GFA already deducts
+        # those openings, so counting them in NFA gave NLA/GFA > 100% on the 12-storey tower.
+        nfa = 0.0
+        for sp in st_spaces:
+            if sp.get("kind") in ("void", "courtyard", "terrace"):
+                continue
+            sp_poly = space_polygon(sp)
+            over_void = sum(sp_poly.intersection(vp).area for vp in slab_void_polys)
+            nfa += max(0.0, sp_poly.area - over_void) * 1e-6
         terrace = sum(space_polygon(sp).area * 1e-6 for sp in st_spaces if sp.get("kind") == "terrace")
         void_a = sum(space_polygon(sp).area * 1e-6 for sp in st_spaces if sp.get("kind") == "void")
 

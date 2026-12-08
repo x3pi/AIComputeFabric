@@ -42,9 +42,13 @@ def ensure_structural_framing(spec: dict) -> dict:
 
     existing_cols = list(spec.get("columns") or [])
     col_coords = {(c["storey_id"], round(c["center_mm"][0], -1), round(c["center_mm"][1], -1)) for c in existing_cols}
+    # Also match by id: load-based presizing moves facade columns flush to the face, so on the next load the
+    # grid coordinate no longer matches and a duplicate COL-AUTO-* (double-charged in the BOQ) was added.
+    col_ids = {c["id"] for c in existing_cols}
 
     existing_beams = list(spec.get("beams") or [])
     beam_keys = set()
+    beam_ids = {bm["id"] for bm in existing_beams}
     for bm in existing_beams:
         p1 = (round(bm["start_mm"][0], -1), round(bm["start_mm"][1], -1))
         p2 = (round(bm["end_mm"][0], -1), round(bm["end_mm"][1], -1))
@@ -72,7 +76,7 @@ def ensure_structural_framing(spec: dict) -> dict:
             for ya in active_ys:
                 yc = int(ya["coord_mm"])
                 ckey = (sid, round(xc_eff, -1), round(yc, -1))
-                if ckey not in col_coords:
+                if ckey not in col_coords and f"COL-AUTO-{sid}-{xa['label']}{ya['label']}" not in col_ids:
                     cid = f"COL-AUTO-{sid}-{xa['label']}{ya['label']}"
                     existing_cols.append({
                         "id": cid,
@@ -101,9 +105,9 @@ def ensure_structural_framing(spec: dict) -> dict:
                     continue
                 p1, p2 = (round(x1, -1), round(yc, -1)), (round(x2, -1), round(yc, -1))
                 bkey = (sid, min(p1, p2), max(p1, p2))
-                if bkey not in beam_keys:
+                bid = f"BMX-AUTO-{sid}-{ya['label']}-{x_axes[i]['label']}{x_axes[i+1]['label']}"
+                if bkey not in beam_keys and bid not in beam_ids:
                     bh = _round_50(max(300.0, span / 12.0))
-                    bid = f"BMX-AUTO-{sid}-{ya['label']}-{x_axes[i]['label']}{x_axes[i+1]['label']}"
                     existing_beams.append({
                         "id": bid,
                         "storey_id": sid,
@@ -126,9 +130,9 @@ def ensure_structural_framing(spec: dict) -> dict:
                     continue
                 p1, p2 = (round(xc, -1), round(y1, -1)), (round(xc, -1), round(y2, -1))
                 bkey = (sid, min(p1, p2), max(p1, p2))
-                if bkey not in beam_keys:
+                bid = f"BMY-AUTO-{sid}-{xa['label']}-{active_ys[j]['label']}{active_ys[j+1]['label']}"
+                if bkey not in beam_keys and bid not in beam_ids:
                     bh = _round_50(max(300.0, min(450.0, span / 14.0)))
-                    bid = f"BMY-AUTO-{sid}-{xa['label']}-{active_ys[j]['label']}{active_ys[j+1]['label']}"
                     existing_beams.append({
                         "id": bid,
                         "storey_id": sid,

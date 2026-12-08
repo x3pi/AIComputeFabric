@@ -1,0 +1,375 @@
+{
+  "library": "mep_design_loads_vn",
+  "version": "2026.12.08",
+  "status": "PRELIMINARY_DESIGN_RULES",
+  "disclaimer": "Thông số thiết kế sơ bộ (độ rọi, tải lạnh theo m², hệ số sử dụng/bảo trì) là quy tắc công ty tham khảo các tiêu chuẩn dưới đây; KHÔNG phải trích dẫn điều khoản. KS cơ điện phải tính toán & ký xác nhận. Ghi đè được qua rules['mep_design_loads'] hoặc thư mục công ty.",
+  "references_to_verify": [
+    "TCVN 7114-1:2008 (ISO 8995-1) — độ rọi duy trì theo công việc",
+    "QCVN 09:2017/BXD — mật độ công suất chiếu sáng (LPD)",
+    "TCVN 5687:2010 — thông gió, điều hòa không khí"
+  ],
+  "lighting_calc": {
+    "utilisation_factor": 0.6,
+    "maintenance_factor": 0.8,
+    "method": "lumen method N = E·A / (Φ·UF·MF)"
+  },
+  "cooling_calc": {
+    "cop": 3.2,
+    "ac_min_area_m2": 6,
+    "method": "Q = A · q_use (W/m², tải lạnh sơ bộ khí hậu nóng ẩm)"
+  },
+  "uses": {
+    "office": {
+      "lux": 500,
+      "cooling_w_m2": 180,
+      "luminaire": "PANEL_600",
+      "ac_family": "cassette",
+      "sockets_per_m2": 0.1,
+      "label_vi": "Văn phòng"
+    },
+    "meeting": {
+      "lux": 500,
+      "cooling_w_m2": 230,
+      "luminaire": "PANEL_600",
+      "ac_family": "cassette",
+      "sockets_per_m2": 0.05,
+      "label_vi": "Phòng họp / hội nghị"
+    },
+    "lobby": {
+      "lux": 200,
+      "cooling_w_m2": 160,
+      "luminaire": "DOWNLIGHT_12W",
+      "ac_family": "cassette",
+      "sockets_per_m2": 0.02,
+      "label_vi": "Sảnh / lễ tân"
+    },
+    "dining": {
+      "lux": 200,
+      "cooling_w_m2": 230,
+      "luminaire": "DOWNLIGHT_12W",
+      "ac_family": "auto",
+      "sockets_per_m2": 0.03,
+      "label_vi": "Ăn uống / bán hàng"
+    },
+    "kitchen": {
+      "lux": 300,
+      "cooling_w_m2": 0,
+      "luminaire": "DOWNLIGHT_12W",
+      "ac_family": "none",
+      "sockets_per_m2": 0.1,
+      "label_vi": "Bếp"
+    },
+    "pantry": {
+      "lux": 300,
+      "cooling_w_m2": 150,
+      "luminaire": "DOWNLIGHT_12W",
+      "ac_family": "auto",
+      "sockets_per_m2": 0.1,
+      "label_vi": "Pantry"
+    },
+    "storage": {
+      "lux": 150,
+      "cooling_w_m2": 0,
+      "luminaire": "DOWNLIGHT_12W",
+      "ac_family": "none",
+      "sockets_per_m2": 0.01,
+      "label_vi": "Kho"
+    },
+    "living": {
+      "lux": 200,
+      "cooling_w_m2": 150,
+      "luminaire": "DOWNLIGHT_12W",
+      "ac_family": "wall",
+      "sockets_per_m2": 0.1,
+      "label_vi": "Sinh hoạt"
+    },
+    "bedroom": {
+      "lux": 150,
+      "cooling_w_m2": 130,
+      "luminaire": "DOWNLIGHT_12W",
+      "ac_family": "wall",
+      "sockets_per_m2": 0.12,
+      "label_vi": "Phòng ngủ"
+    },
+    "altar": {
+      "lux": 150,
+      "cooling_w_m2": 130,
+      "luminaire": "DOWNLIGHT_12W",
+      "ac_family": "wall",
+      "sockets_per_m2": 0.05,
+      "label_vi": "Phòng thờ"
+    },
+    "wc": {
+      "lux": 200,
+      "cooling_w_m2": 0,
+      "luminaire": "DOWNLIGHT_12W",
+      "ac_family": "none",
+      "sockets_per_m2": 0.0,
+      "label_vi": "Vệ sinh"
+    },
+    "circulation": {
+      "lux": 100,
+      "cooling_w_m2": 0,
+      "luminaire": "DOWNLIGHT_12W",
+      "ac_family": "none",
+      "sockets_per_m2": 0.0,
+      "label_vi": "Hành lang / thang"
+    },
+    "outdoor": {
+      "lux": 50,
+      "cooling_w_m2": 0,
+      "luminaire": "DOWNLIGHT_12W",
+      "ac_family": "none",
+      "sockets_per_m2": 0.0,
+      "label_vi": "Ban công / sân"
+    }
+  },
+  "use_keywords": {
+    "meeting": [
+      "họp",
+      "hội nghị",
+      "hội trường",
+      "meeting",
+      "conference",
+      "training",
+      "đào tạo"
+    ],
+    "office": [
+      "văn phòng",
+      "office",
+      "làm việc",
+      "workspace",
+      "coworking",
+      "khối văn phòng"
+    ],
+    "lobby": [
+      "sảnh",
+      "lễ tân",
+      "lobby",
+      "reception"
+    ],
+    "pantry": [
+      "pantry"
+    ],
+    "storage": [
+      "kho ",
+      "kho hồ sơ",
+      "storage",
+      "lưu trữ"
+    ],
+    "kitchen": [
+      "bếp",
+      "kitchen"
+    ],
+    "dining": [
+      "sảnh ẩm thực",
+      "phòng ăn",
+      "bếp ăn",
+      "bếp & phòng ăn",
+      "bếp và phòng ăn",
+      "ăn",
+      "nhà hàng",
+      "ẩm thực",
+      "quán",
+      "cafe",
+      "bán hàng",
+      "shop",
+      "vip",
+      "café",
+      "cà phê",
+      "lounge",
+      "tiệc",
+      "sự kiện"
+    ],
+    "bedroom": [
+      "ngủ",
+      "bedroom",
+      "master",
+      "suite"
+    ],
+    "altar": [
+      "thờ"
+    ],
+    "living": [
+      "khách",
+      "sinh hoạt",
+      "living"
+    ]
+  },
+  "kind_fallback": {
+    "dining_shop": "dining",
+    "living": "living",
+    "kitchen_dining": "kitchen",
+    "bedroom": "bedroom",
+    "altar": "altar",
+    "wc": "wc",
+    "laundry": "storage",
+    "corridor": "circulation",
+    "stair_hall": "circulation",
+    "balcony": "outdoor",
+    "terrace": "outdoor",
+    "courtyard": "outdoor",
+    "void": "outdoor"
+  },
+  "typology_default_use": {
+    "office": "office",
+    "high_rise_tower": "office"
+  },
+  "luminaires": {
+    "DOWNLIGHT_12W": {
+      "device_kind": "LED_DOWNLIGHT",
+      "watt": 12,
+      "lumen": 1100,
+      "work_code": "ELEC_LED_DOWNLIGHT_PC",
+      "label_vi": "LED downlight 12W"
+    },
+    "PANEL_600": {
+      "device_kind": "LED_DOWNLIGHT",
+      "watt": 36,
+      "lumen": 3600,
+      "work_code": "ELEC_LED_PANEL_600_PC",
+      "label_vi": "LED panel 600×600 36W",
+      "symbol": "panel"
+    }
+  },
+  "ac_units": {
+    "wall": [
+      {
+        "btu": 9000,
+        "kw": 2.6,
+        "work_code": "HVAC_AC_WALL_9_12K_SET"
+      },
+      {
+        "btu": 12000,
+        "kw": 3.5,
+        "work_code": "HVAC_AC_WALL_9_12K_SET"
+      },
+      {
+        "btu": 18000,
+        "kw": 5.3,
+        "work_code": "HVAC_AC_EXHAUST_SET"
+      },
+      {
+        "btu": 24000,
+        "kw": 7.0,
+        "work_code": "HVAC_AC_EXHAUST_SET"
+      }
+    ],
+    "cassette": [
+      {
+        "btu": 24000,
+        "kw": 7.0,
+        "work_code": "HVAC_AC_CASSETTE_SET"
+      },
+      {
+        "btu": 36000,
+        "kw": 10.5,
+        "work_code": "HVAC_AC_CASSETTE_SET"
+      },
+      {
+        "btu": 48000,
+        "kw": 14.0,
+        "work_code": "HVAC_AC_CASSETTE_SET"
+      }
+    ],
+    "auto_cassette_above_m2": 40
+  },
+  "exhaust_fan": {
+    "watt": 35,
+    "work_code": "HVAC_WC_EXHAUST_FAN_PC",
+    "label_vi": "Quạt hút WC Ø100"
+  },
+  "program_checks": {
+    "support_uses": [
+      "pantry",
+      "storage",
+      "wc",
+      "kitchen"
+    ],
+    "support_max_share_of_storey": 0.25,
+    "_scope_note": "Chỉ áp cho công trình có công năng chính rõ ràng (văn phòng...). Nhà ở/biệt thự: bếp & WC là phòng chính; F&B: bếp là dây chuyền chính. Mở rộng bằng cách thêm typology vào danh sách.",
+    "applies_to_typologies": [
+      "office",
+      "high_rise_tower"
+    ]
+  },
+  "electrical_distribution": {
+    "_note": "Chọn thiết bị bảo vệ & cáp sơ bộ: I_chọn >= hệ số dự phòng × I_tính. Dòng cho phép của cáp là giá trị tham khảo Cu/XLPE đặt trong không khí — PHẢI tra lại bảng nhà sản xuất & hệ số hiệu chỉnh (KS ME).",
+    "voltage_1p_v": 220,
+    "voltage_3p_v": 380,
+    "cos_phi": 0.85,
+    "single_phase_max_a": 63,
+    "design_margin": 1.25,
+    "breaker_ratings_a": [
+      16,
+      20,
+      25,
+      32,
+      40,
+      50,
+      63,
+      80,
+      100,
+      125,
+      160,
+      200,
+      250,
+      320,
+      400,
+      500,
+      630,
+      800,
+      1000,
+      1250,
+      1600,
+      2000,
+      2500,
+      3200,
+      4000
+    ],
+    "breaker_type_by_max_a": [
+      [
+        63,
+        "MCB"
+      ],
+      [
+        630,
+        "MCCB"
+      ],
+      [
+        6300,
+        "ACB"
+      ]
+    ],
+    "cable_cu_xlpe_ampacity_a": {
+      "6": 54,
+      "10": 75,
+      "16": 100,
+      "25": 127,
+      "35": 158,
+      "50": 192,
+      "70": 246,
+      "95": 298,
+      "120": 346,
+      "150": 399,
+      "185": 456,
+      "240": 538,
+      "300": 621
+    },
+    "demand_factor_floor": 0.7,
+    "demand_factor_floor_kitchen": 0.78,
+    "kitchen_heavy_threshold_w": 3000,
+    "demand_factor_building": 0.72,
+    "building_fixed_loads_kw": 2.2
+  },
+  "kind_locked": [
+    "stair_hall",
+    "corridor",
+    "wc",
+    "balcony",
+    "terrace",
+    "courtyard",
+    "void"
+  ],
+  "_classify_note": "Từ khóa xuất hiện sớm nhất trong tên phòng thắng (bằng vị trí thì cụm dài hơn thắng); kind_locked giữ công năng theo kind."
+}

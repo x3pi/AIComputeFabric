@@ -31,6 +31,7 @@ for _p in (_ARCH_DIR, _ARCHVIZ_DIR):
         sys.path.insert(0, _p)
 
 import blender_arch  # noqa: E402
+import blender_fastops as _fops  # noqa: E402
 
 
 def _apply_world_cubic_uvs(scale_by_mat_name: dict[str, tuple[float, float]]):
@@ -230,7 +231,7 @@ def _upgrade_koi_pond_and_carport_pergola(spec: dict):
             ang = fi * 0.9 + 0.3
             fx_k = kx + math.cos(ang) * (kw * 0.24)
             fy_k = ky + math.sin(ang) * (kd * 0.24)
-            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.14, location=(fx_k, fy_k, 0.07))
+            _fops.primitive_ico_sphere_add(subdivisions=2, radius=0.14, location=(fx_k, fy_k, 0.07))
             fob = bpy.context.active_object
             fob.name = f"AVZ_KoiFish_{fi}"
             fob.scale = (1.9, 0.55, 0.38)
@@ -241,7 +242,7 @@ def _upgrade_koi_pond_and_carport_pergola(spec: dict):
             col_main.objects.link(fob)
         # Warm underwater pond lights for Blue Hour reflections!
         for lx_off in (-kw * 0.25, kw * 0.25):
-            bpy.ops.object.light_add(type="POINT", location=(kx + lx_off, ky, 0.22))
+            _fops.light_add(type="POINT", location=(kx + lx_off, ky, 0.22))
             pl_k = bpy.context.active_object
             pl_k.name = f"AVZ_KoiUnderwaterLight_{lx_off:.1f}"
             pl_k.data.energy = 65.0
@@ -259,7 +260,7 @@ def _upgrade_koi_pond_and_carport_pergola(spec: dict):
         if oak_m:
             for cx_c in (px - 2.6, px + 2.6):
                 for cy_c in (py - 2.5, py + 2.5):
-                    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(cx_c, cy_c, 1.30))
+                    _fops.primitive_cube_add(size=1.0, location=(cx_c, cy_c, 1.30))
                     post = bpy.context.active_object
                     post.name = f"LS-DRIVEWAY-PARKING_PergolaPost_{cx_c:.1f}_{cy_c:.1f}"
                     post.scale = (0.14, 0.14, 2.60)
@@ -269,7 +270,7 @@ def _upgrade_koi_pond_and_carport_pergola(spec: dict):
                     col_main.objects.link(post)
             for ri in range(11):
                 ry_r = (py - 2.5) + ri * 0.50
-                bpy.ops.mesh.primitive_cube_add(size=1.0, location=(px, ry_r, 2.66))
+                _fops.primitive_cube_add(size=1.0, location=(px, ry_r, 2.66))
                 raf = bpy.context.active_object
                 raf.name = f"LS-DRIVEWAY-PARKING_PergolaRafter_{ri}"
                 raf.scale = (5.6, 0.08, 0.14)
@@ -353,9 +354,9 @@ def _instantiate_cc0_3d_assets_and_people(scene_manifest: dict) -> dict:
                 (0.45, -0.30, trunk_h * 0.68, 0.85),
                 (-0.42, 0.35, trunk_h * 0.72, 0.88),
             ]
-            bpy.ops.mesh.primitive_cone_add(vertices=12, radius1=0.15, radius2=0.08, depth=trunk_h, location=(tx, ty, tz + trunk_h * 0.5))
+            _fops.primitive_cone_add(vertices=12, radius1=0.15, radius2=0.08, depth=trunk_h, location=(tx, ty, tz + trunk_h * 0.5))
             trk = bpy.context.active_object
-            bpy.ops.object.shade_smooth()
+            _fops.shade_smooth()
             trk.name = f"{pl['object_id']}_Trunk"
             bark_m = bpy.data.materials.get("RoastedWalnut") or bpy.data.materials.get("IST_WoodSecondary")
             if bark_m:
@@ -423,11 +424,11 @@ def _instantiate_cc0_3d_assets_and_people(scene_manifest: dict) -> dict:
             wy = hy + (lx * math.sin(rz) + ly * math.cos(rz)) * sc_h
             wz = hz + lz * sc_h
             if is_sphere:
-                bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=12, radius=r1 * sc_h, location=(wx, wy, wz))
+                _fops.primitive_uv_sphere_add(segments=18, ring_count=12, radius=r1 * sc_h, location=(wx, wy, wz))
             else:
-                bpy.ops.mesh.primitive_cone_add(vertices=16, radius1=r1 * sc_h, radius2=r2 * sc_h, depth=d_h * sc_h, location=(wx, wy, wz))
+                _fops.primitive_cone_add(vertices=16, radius1=r1 * sc_h, radius2=r2 * sc_h, depth=d_h * sc_h, location=(wx, wy, wz))
             po = bpy.context.active_object
-            bpy.ops.object.shade_smooth()
+            _fops.shade_smooth()
             po.name = f"{pid_h}_{sub}"
             po.rotation_euler = Euler((0.0, 0.0, rz), "XYZ")
             po.data.materials.append(mat_p)
@@ -485,7 +486,7 @@ def _configure_hdri_and_lighting_preset(preset_id: str, hdri_path: str, base_lig
 
     sun = bpy.data.objects.get("TropicalMorningSun")
     if not sun:
-        bpy.ops.object.light_add(type="SUN", location=(12.0, -18.0, 24.0))
+        _fops.light_add(type="SUN", location=(12.0, -18.0, 24.0))
         sun = bpy.context.active_object
         sun.name = "TropicalMorningSun"
         sun.data.angle = math.radians(1.6)
