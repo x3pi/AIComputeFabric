@@ -51,7 +51,7 @@ class TestPipelineIsValidatedData(_Env):
             "param": lambda p: p["steps"][0]["params"].update(evil=1),
             "type": lambda p: next(x for x in p["steps"] if x["tool"] == "report_items")["params"].update(max_items="many"),
             "preset": lambda p: p["steps"][0]["params"].update(preset="no_such_check"),
-            "preset_tool": lambda p: p["steps"][0]["params"].update(preset="geotech_report"),
+            "preset_tool": lambda p: p["steps"][0].update(params={"preset": "office_review_items", "path": "build/check_report.json"}),
             "abs_path": lambda p: p["steps"][0]["params"].update(path="/etc/passwd"),
             "dotdot": lambda p: p["steps"][0]["params"].update(path="../../secret.json"),
             "op": lambda p: p["steps"][0]["params"].update(where=[{"field": "ok", "op": "exec"}]),
@@ -258,6 +258,26 @@ class TestGenericNoHardcode(_Env):
     def _mk_office(self):
         os.makedirs(os.environ["CADFABRIC_OFFICE_DIR"], exist_ok=True)
         return os.environ["CADFABRIC_OFFICE_DIR"]
+
+    def test_input_present_and_null_removes_check(self):
+        pd = _project(self.td.name, [])
+        got = [m for m in runner.run_round(pd, "rev1")["markups"] if m["step_id"] == "kc_geotech"]
+        self.assertEqual((len(got), got[0]["assignee"]), (1, "KHAO_SAT"))
+        pd2 = _project(os.path.join(self.td.name, "b"), [], spec={"name": "T", "storeys": [], "geotech": {"boreholes": 3}})
+        self.assertFalse([m for m in runner.run_round(pd2, "rev1")["markups"] if m["step_id"] == "kc_geotech"])
+        with open(os.path.join(self._mk_office(), "studio_checks.json"), "w") as f:
+            json.dump({"checks": {"archviz_critic": None}}, f)
+        self.assertNotIn("archviz_critic", T.load_checks())
+
+    def test_source_and_glob_do_not_double_count(self):
+        pd = _project(self.td.name, [])
+        b = os.path.join(pd, "revisions", "rev1", "build", "proposals")
+        os.makedirs(b)
+        with open(os.path.join(b, "a.json"), "w") as f:
+            json.dump({"operations": [{"op": "x", "target_id": "E1"}], "title_vi": "A"}, f)
+        ctx = {"rdir": os.path.join(pd, "revisions", "rev1"), "project_dir": pd}
+        out = T.t_machine_proposals(ctx, {"sources": [{"path": "build/proposals/a.json"}], "glob": "build/proposals/*.json"})
+        self.assertEqual(len(out), 1)
 
     def test_template_is_not_code(self):
         self.assertEqual(T.render("{__class__} {a.b} {$root.x}", {"a": {"b": 1}}, {"x": [1, 2]}), "? 1 1; 2")

@@ -106,7 +106,10 @@ def cmd_studio(a):
     from .studio import runner
     if a.show:
         pl, src = runner.load_pipeline(a.project or None)
-        print(json.dumps({"source": src, "errors": runner.validate_pipeline(pl), "pipeline": pl}, ensure_ascii=False, indent=2))
+        from .studio import tools as st_tools
+        print(json.dumps({"source": src, "errors": runner.validate_pipeline(pl, a.project or None), "pipeline": pl,
+                          "checks": st_tools.load_checks(a.project or None), "checks_layers": st_tools.checks_source(a.project or None)},
+                         ensure_ascii=False, indent=2))
         return 0
     if a.validate:
         with open(a.validate, encoding="utf-8") as f:
