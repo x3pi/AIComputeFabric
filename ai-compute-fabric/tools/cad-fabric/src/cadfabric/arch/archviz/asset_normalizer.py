@@ -1,0 +1,169 @@
+"""Headless Blender asset normalizer for the studio vault (`blender -b --factory-startup --python asset_normalizer.py -- job.json out.json`).
+
+Imports one model (.glb/.gltf/.fbx/.obj/.blend), bakes transforms, converts to real metres (uniform scale only:
+a requested L×W×H that would need non-uniform scaling is reported, never applied), puts the origin where the asset
+mounts (floor / ceiling_hang / wall_mount / on_table), optionally decimates above a triangle budget, exports a
+clean .glb and a thumbnail, and writes the measured size. Never runs scripts embedded in .blend files.
+"""
+import json
+import math
+import os
+import sys
+
+import bpy
+from mathutils import Vector
+
+
+def _reset():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def _import(path: str) -> list:
+    ext = os.path.splitext(path)[1].lower()
+    before = set(bpy.data.objects)
+    if ext in (".glb", ".gltf"):
+        bpy.ops.import_scene.gltf(filepath=path)
+    elif ext == ".fbx":
+        bpy.ops.import_scene.fbx(filepath=path)
+    elif ext == ".obj":
+        if hasattr(bpy.ops.wm, "obj_import"):
+            bpy.ops.wm.obj_import(filepath=path, up_axis="Z", forward_axis="NEGATIVE_Y")
+        else:
+            bpy.ops.import_scene.obj(filepath=path)
+    elif ext == ".blend":
+        with bpy.data.libraries.load(path, link=False) as (src, dst):
+            dst.objects = list(src.objects)
+        for ob in dst.objects:
+            if ob is not None:
+                bpy.context.scene.collection.objects.link(ob)
+    else:
+        raise ValueError(f"unsupported format {ext}")
+    return [o for o in bpy.data.objects if o not in before]
+
+
+def _bbox(objs) -> tuple:
+    mn = Vector((1e18, 1e18, 1e18))
+    mx = Vector((-1e18, -1e18, -1e18))
+    for o in objs:
+        if o.type != "MESH":
+            continue
+        for c in o.bound_box:
+            w = o.matrix_world @ Vector(c)
+            mn = Vector((min(mn.x, w.x), min(mn.y, w.y), min(mn.z, w.z)))
+            mx = Vector((max(mx.x, w.x), max(mx.y, w.y), max(mx.z, w.z)))
+    return mn, mx
+
+
+def normalize(job: dict) -> dict:
+    _reset()
+    objs = _import(job["source"])
+    meshes = [o for o in objs if o.type == "MESH"]
+    if not meshes:
+        raise ValueError("no mesh in source file")
+    for o in list(bpy.data.objects):
+        if o.type not in ("MESH", "EMPTY"):
+            bpy.data.objects.remove(o, do_unlink=True)
+    # Bake parent transforms into mesh data so the export has a single clean frame.
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in meshes:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    bpy.ops.object.make_single_user(object=True, obdata=True)
+    bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    for o in list(bpy.data.objects):
+        if o.type == "EMPTY":
+            bpy.data.objects.remove(o, do_unlink=True)
+
+    mn, mx = _bbox(meshes)
+    raw = mx - mn
+    report = {"raw_size_m": [round(raw.x, 4), round(raw.y, 4), round(raw.z, 4)]}
+    phys = job.get("phys_size_mm")
+    unit_scale = float(job.get("unit_scale") or 1.0)
+    if phys:
+        want = [float(v) / 1000.0 for v in phys]
+        # uniform scale from the height (or the largest declared dimension when height is 0)
+        axis = 2 if want[2] > 0 else max(range(3), key=lambda k: want[k])
+        unit_scale = want[axis] / max(1e-6, raw[axis])
+        got = [raw[k] * unit_scale for k in range(3)]
+        dev = [abs(got[k] - want[k]) / want[k] for k in range(3) if want[k] > 0]
+        report["declared_size_m"] = want
+        report["max_dimension_deviation"] = round(max(dev or [0.0]), 3)
+    report["unit_scale"] = round(unit_scale, 6)
+
+    mount = job.get("mount_type") or "floor"
+    cx, cy = (mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5
+    if mount == "ceiling_hang":
+        pivot = Vector((cx, cy, mx.z))
+    elif mount == "wall_mount":
+        pivot = Vector((cx, mx.y, mn.z))  # back face (+Y) against the wall at y = 0
+    else:  # floor, on_table
+        pivot = Vector((cx, cy, mn.z))
+    for o in meshes:
+        o.data.transform(o.matrix_world)
+        o.matrix_world.identity()
+        for v in o.data.vertices:
+            v.co = (v.co - pivot) * unit_scale
+        o.data.update()
+
+    tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in meshes)
+    report["triangles_in"] = tris
+    budget = int(job.get("max_triangles") or 0)
+    if budget and tris > budget:
+        ratio = max(0.05, budget / tris)
+        for o in meshes:
+            m = o.modifiers.new("cf_decimate", "DECIMATE")
+            m.ratio = ratio
+            bpy.context.view_layer.objects.active = o
+            bpy.ops.object.modifier_apply(modifier=m.name)
+        report["decimate_ratio"] = round(ratio, 3)
+    report["triangles_out"] = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in meshes)
+
+    mn2, mx2 = _bbox(meshes)
+    size = mx2 - mn2
+    report["dimensions_mm"] = [int(round(size.x * 1000)), int(round(size.y * 1000)), int(round(size.z * 1000))]
+    report["origin_check_m"] = {"floor": round(mn2.z, 4), "top": round(mx2.z, 4), "back_y": round(mx2.y, 4)}
+
+    out_glb = job["out_glb"]
+    os.makedirs(os.path.dirname(out_glb), exist_ok=True)
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.export_scene.gltf(filepath=out_glb, export_format="GLB", use_selection=True, export_apply=True,
+                              export_image_format="AUTO")
+    report["out_glb"] = out_glb
+
+    thumb = job.get("out_thumb")
+    if thumb:
+        sc = bpy.context.scene
+        cam_d = bpy.data.cameras.new("cf_thumb_cam")
+        cam = bpy.data.objects.new("cf_thumb_cam", cam_d)
+        sc.collection.objects.link(cam)
+        sc.camera = cam
+        r = max(size.x, size.y, size.z) or 1.0
+        ctr = (mn2 + mx2) * 0.5
+        cam.location = ctr + Vector((r * 1.4, -r * 1.8, r * 1.1))
+        cam.rotation_euler = (ctr - cam.location).to_track_quat("-Z", "Y").to_euler()
+        sun = bpy.data.objects.new("cf_thumb_sun", bpy.data.lights.new("cf_thumb_sun", "SUN"))
+        sun.rotation_euler = (math.radians(50), 0, math.radians(30))
+        sc.collection.objects.link(sun)
+        sc.render.engine = "BLENDER_WORKBENCH"
+        sc.render.resolution_x = sc.render.resolution_y = 384
+        sc.render.filepath = thumb
+        bpy.ops.render.render(write_still=True)
+        report["thumbnail"] = thumb
+    return report
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    with open(argv[0], encoding="utf-8") as f:
+        job = json.load(f)
+    try:
+        res = {"ok": True, **normalize(job)}
+    except Exception as exc:  # noqa: BLE001 - reported to the caller
+        res = {"ok": False, "error": str(exc)[:400]}
+    with open(argv[1], "w", encoding="utf-8") as f:
+        json.dump(res, f, ensure_ascii=False, indent=2)
+
+
+if __name__ == "__main__":
+    main()

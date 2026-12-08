@@ -184,6 +184,7 @@ def evaluate_g01_to_g10_gates(
     required_delivery_files: list[str],
     pre_issues_data: dict = None,
     rules: dict = None,
+    render_only_stripped: bool = False,
 ) -> dict:
     """Hard gates G01..G10 (CLAUDE_ARCHVIZ_ENGINE §15). Each gate is PASS / FAIL / UNKNOWN from measured data;
     missing evidence is UNKNOWN, never PASS. Thresholds come from `archviz_rules.json` (gates)."""
@@ -229,9 +230,15 @@ def evaluate_g01_to_g10_gates(
 
     # G04 license: every used asset APPROVED with redistribution right (GLB is delivered).
     used = sorted(set(scene_manifest.get("used_asset_ids") or []) | {o["asset_id"] for o in resolved})
-    bad_lic = [a for a in used if not approved_reg.get(a) or approved_reg[a].get("review_status") != "APPROVED" or not approved_reg[a].get("redistribute_model")]
+    # Render-only models (vault, redistribute_model = false) are allowed only when Blender confirmed it stripped them
+    # from the delivered GLB/.blend; textures/HDRIs always need redistribution rights (they are embedded).
+    render_only = [a for a in used if approved_reg.get(a) and not approved_reg[a].get("redistribute_model")]
+    bad_lic = [a for a in used if not approved_reg.get(a) or approved_reg[a].get("review_status") != "APPROVED"
+               or (not approved_reg[a].get("redistribute_model") and not (render_only_stripped and approved_reg[a].get("kind") == "model_3d"))]
     gates.append(_gate("G04_asset_license", "FAIL" if bad_lic else "PASS",
-                       f"{len(used)} asset dùng đều có bản ghi license APPROVED + quyền phân phối lại." if not bad_lic else f"Chưa duyệt license: {bad_lic}", bad_lic))
+                       (f"{len(used)} asset dùng đều có bản ghi license APPROVED + quyền phân phối lại"
+                        + (f"; {len(render_only)} mẫu chỉ-render đã gỡ khỏi GLB/.blend bàn giao." if render_only else "."))
+                       if not bad_lic else f"Chưa duyệt license / không được phân phối lại: {bad_lic}", bad_lic, render_only_assets=render_only))
 
     # G05 material: GLB carries textures, every mapped PBR file exists on disk, and no real-size asset is distorted.
     tex_cnt = int(archviz_glb_info.get("textures_count") or 0)
@@ -319,6 +326,100 @@ def evaluate_g01_to_g10_gates(
             "all_ok": counts["PASS"] == len(gates), "gates": gates}
 
 
+
+def _srgb_to_lab(rgb) -> tuple:
+    """sRGB (0..255) -> CIE L*a*b* (D65)."""
+    def lin(c):
+        c = c / 255.0
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (lin(float(v)) for v in rgb[:3])
+    x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047
+    y = (0.2126729 * r + 0.7151522 * g + 0.0721750 * b) / 1.0
+    z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883
+
+    def f(t):
+        return t ** (1.0 / 3.0) if t > 0.008856 else (7.787 * t + 16.0 / 116.0)
+    fx, fy, fz = f(x), f(y), f(z)
+    return (116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz))
+
+
+def _hex_to_rgb(h: str) -> tuple:
+    h = (h or "#FFFFFF").lstrip("#")
+    return tuple(int(h[k:k + 2], 16) for k in (0, 2, 4))
+
+
+def measure_paint_fidelity(paint_masks: dict, renders_dir: str, pc: dict) -> list:
+    """For each rendered shot + paint zone: mean colour of the pixels that the Blender ray-cast mask says are that
+    paint (no guessed regions), compared with the design albedo in L*a*b*. ΔC (chroma, a*b*) is gated because L*
+    depends on lighting/exposure; ΔL and ΔE76 are reported."""
+    import math
+    rows = []
+    for shot, zones in (paint_masks or {}).items():
+        img_p = os.path.join(renders_dir, shot)
+        if not os.path.isfile(img_p):
+            continue
+        im = Image.open(img_p).convert("RGB")
+        w, h = im.size
+        px = im.load()
+        for z in zones:
+            pts = z.get("points_uv") or []
+            row = {"shot": shot, "zone_id": z.get("zone_id"), "albedo_hex": z.get("albedo_hex"), "samples": len(pts)}
+            if len(pts) < int(pc.get("min_samples", 40)):
+                row["status"] = "UNKNOWN"
+                rows.append(row)
+                continue
+            acc = [0.0, 0.0, 0.0]
+            for u, v in pts:
+                c = px[min(w - 1, int(u * w)), min(h - 1, int(v * h))]
+                for k in range(3):
+                    acc[k] += c[k]
+            mean = [a / len(pts) for a in acc]
+            L1, a1, b1 = _srgb_to_lab(mean)
+            L0, a0, b0 = _srgb_to_lab(_hex_to_rgb(z.get("albedo_hex")))
+            dc = math.hypot(a1 - a0, b1 - b0)
+            row.update({"mean_hex": "#%02X%02X%02X" % tuple(int(round(v)) for v in mean),
+                        "lab_render": [round(L1, 1), round(a1, 1), round(b1, 1)], "lab_design": [round(L0, 1), round(a0, 1), round(b0, 1)],
+                        "delta_c": round(dc, 2), "delta_l": round(L1 - L0, 1), "delta_e76": round(math.sqrt(dc * dc + (L1 - L0) ** 2), 2),
+                        "status": "FAIL" if dc > float(pc.get("delta_c_fail", 12.0)) else ("WARN" if dc > float(pc.get("delta_c_warn", 6.0)) else "PASS")})
+            rows.append(row)
+    return rows
+
+
+def evaluate_g11_fidelity(instancing_stats: dict, paint_rows: list, rules: dict) -> dict:
+    """G11 reference & cladding fidelity (deterministic part): no procedural placeholder of a fail category left in
+    the delivered scene + painted facade chroma within threshold. No paint measurement -> UNKNOWN (never PASS)."""
+    fid = rules.get("fidelity") or {}
+    leak = ((instancing_stats or {}).get("placeholders") or {}).get("leak_by_category")
+    issues = []
+    if leak is None:
+        issues.append("không có số liệu rò rỉ primitive (Blender không báo)")
+    else:
+        for cat in fid.get("leak_fail_categories") or []:
+            if int(leak.get(cat) or 0) > 0:
+                issues.append(f"placeholder_leak:{cat}={leak[cat]}")
+    paint_fail = [r for r in paint_rows if r.get("status") == "FAIL"]
+    for r in paint_fail:
+        issues.append(f"paint_chroma:{r['zone_id']}@{r['shot']} ΔC={r['delta_c']} (đo {r['mean_hex']} vs {r['albedo_hex']})")
+    measured = [r for r in paint_rows if r.get("status") in ("PASS", "WARN", "FAIL")]
+    if issues and (leak is not None or paint_fail):
+        st = "FAIL"
+    elif leak is None or not measured:
+        st = "UNKNOWN"
+    else:
+        st = "PASS"
+    warn = [f"{r['zone_id']}@{r['shot']} ΔC={r['delta_c']}" for r in paint_rows if r.get("status") == "WARN"]
+    summ = (f"0 khối giả còn sót ({', '.join(fid.get('leak_fail_categories') or [])}); màu sơn ΔC tối đa "
+            f"{max([r['delta_c'] for r in measured] or [0])}" + (f"; cảnh báo: {warn}" if warn else "")) if st == "PASS" else (
+            "; ".join(issues) if issues else "Chưa đo được màu sơn (không có mask / ảnh mặt tiền trong phạm vi render)")
+    return _gate("G11_reference_and_cladding_fidelity", st, summ, issues, paint=paint_rows, placeholder_leak=leak)
+
+
+def append_gate(gates_res: dict, gate: dict) -> dict:
+    gates = list(gates_res.get("gates") or []) + [gate]
+    counts = {k: sum(1 for g in gates if g["status"] == k) for k in ("PASS", "FAIL", "UNKNOWN")}
+    return {"passed": counts["PASS"], "failed": counts["FAIL"], "unknown": counts["UNKNOWN"], "total": len(gates),
+            "all_ok": counts["PASS"] == len(gates), "gates": gates}
+
 def run_visual_critic_100pt(
     spec: dict,
     ab_sheet_path: str,
@@ -327,14 +428,22 @@ def run_visual_critic_100pt(
     gate_results: dict,
     ledger: TokenUsageLedger = None,
     cfg: dict = None,
+    reference_paths: list = None,
+    facade_path: str = "",
+    cladding: list = None,
+    audit: bool = False,
 ) -> dict:
-    """Agent `A10_VisualCritic`: Independent external model (`Claude`) A/B evaluation using the 8-category 100-point rubric."""
+    """Agent `A10_VisualCritic`: Independent external model (`Claude`) A/B evaluation using the 8-category 100-point rubric.
+    With `reference_paths` (client photos) + `audit`, it must also compare the facade render 1:1 with the reference
+    and return `facade_material_audit` per cladding zone (material family, orientation, colour, glass/lights)."""
     import base64
     import io
     c = cfg or config.load()
     ext_id, ext_mod, ext_eff, ext_vis, ext_lbl = advisors.resolve_external_reviewer(c, "qwen")
     use_id = ext_id or "claude"
-    img_paths = [p for p in (ab_sheet_path, blue_hour_path, stair_or_interior_path) if p and os.path.isfile(p)]
+    refs = [p for p in (reference_paths or []) if p and os.path.isfile(p)][:2]
+    img_paths = [p for p in refs + [facade_path, ab_sheet_path, blue_hour_path, stair_or_interior_path] if p and os.path.isfile(p)]
+    img_paths = list(dict.fromkeys(img_paths))
     imgs = []
     for cp in img_paths:
         try:
@@ -343,7 +452,7 @@ def run_visual_critic_100pt(
             buf_j = io.BytesIO()
             im_pil.save(buf_j, format="JPEG", quality=85)
             imgs.append({
-                "name": os.path.splitext(os.path.basename(cp))[0] + ".jpg",
+                "name": ("REFERENCE_" if cp in refs else "") + os.path.splitext(os.path.basename(cp))[0] + ".jpg",
                 "mime": "image/jpeg",
                 "data": base64.b64encode(buf_j.getvalue()).decode("ascii"),
             })
@@ -359,8 +468,19 @@ def run_visual_critic_100pt(
         '{"total_score_100": 88, "rubric_breakdown": {"geometry_fidelity": 19, "material_pbr": 13, "lighting_atmosphere": 14, "furniture_props": 13, "people_landscape": 8, "camera_composition": 9, "architectural_coherence": 9, "technical_cleanliness": 4}, '
         '"ab_improvements_vi": ["..."], "remaining_limitations_vi": ["..."]}'
     )
+    if audit and refs:
+        sys_p += (
+            " ẢNH CÓ TIỀN TỐ REFERENCE_ LÀ ẢNH MẪU CỦA KHÁCH. So 1-1 ảnh mặt tiền render (01_...) với ảnh mẫu và thêm vào JSON khoá "
+            '"facade_material_audit": {"overall_material_match_pct": <0-100>, "cladding_checks": [{"zone": "...", "expected": "...", '
+            '"observed_material": "...", "observed_orientation": "vertical|horizontal|grid_panel|running_bond|stacked_bond|isotropic|mismatch", '
+            '"color_deviation_note": "...", "status": "PASS|WARN|FAIL"}], "glass_and_lighting": {"observed_defects": "...", "status": "PASS|WARN|FAIL"}, '
+            '"context_and_furniture": {"observed_defects": "...", "status": "PASS|WARN|FAIL"}}. '
+            "Một mục cho mỗi vùng ốp trong `cladding_zones` VÀ mỗi vật liệu/hướng ốp thấy trong ảnh mẫu mà render thiếu. Chỉ ghi điều nhìn thấy; không đoán."
+        )
     usr_p = json.dumps({
         "project": spec.get("name"),
+        "cladding_zones": [{k: z.get(k) for k in ("zone_id", "label_vi", "material_family", "orientation", "module_mm", "joint_gap_mm", "albedo_hex")}
+                           for z in (cladding or [])] if audit else None,
         "hard_gates": {g["gate"]: g.get("status", "PASS" if g.get("ok") else "FAIL") for g in gate_results["gates"]},
         "inspected_files": [x["name"] for x in imgs],
     }, ensure_ascii=False)
@@ -368,7 +488,7 @@ def run_visual_critic_100pt(
     try:
         llm = LLM(c, timeout=180)
         reply, u = advisors.chat_model(
-            c, use_id, llm, sys_p, usr_p, timeout=240, max_tokens=1200, temperature=0.15,
+            c, use_id, llm, sys_p, usr_p, timeout=240, max_tokens=2600 if (audit and refs) else 1200, temperature=0.15,
             images=imgs if (imgs and (ext_vis if ext_id else True)) else None,
             vision=bool(imgs),
             submodel=ext_mod or None, effort=ext_eff or None,

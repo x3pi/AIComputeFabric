@@ -80,8 +80,17 @@ def _apply_world_cubic_uvs(scale_by_mat_name: dict[str, tuple[float, float]]):
         bm.free()
 
 
-def _upgrade_materials_to_pbr(material_mapping: dict) -> dict:
-    """Wire real CC0 PBR Image Textures (`BaseColor`, `Roughness`, `Normal`) into existing Blender materials."""
+def _hex_lin(h: str) -> tuple:
+    h = (h or "#FFFFFF").lstrip("#")
+    c = [int(h[k:k + 2], 16) / 255.0 for k in (0, 2, 4)]
+    return tuple(((v / 12.92) if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4) for v in c) + (1.0,)
+
+
+def _upgrade_materials_to_pbr(material_mapping: dict, rules: dict = None) -> dict:
+    """Wire real CC0 PBR Image Textures (`BaseColor`, `Roughness`, `Normal`) into existing Blender materials.
+    Aliases, colour-preserve ratios (Color-Fidelity Lock), normal strength and glass overrides come from
+    archviz_rules.json (material_aliases / albedo_preserve / glass_overrides)."""
+    rules = rules or {}
     loaded_imgs: dict[str, bpy.types.Image] = {}
 
     def _load_img(path: str, non_color: bool = False):
@@ -96,30 +105,31 @@ def _upgrade_materials_to_pbr(material_mapping: dict) -> dict:
         loaded_imgs[path] = img
         return img
 
-    mat_name_aliases = {
-        "honey_oak": ["WarmOakSoffit", "IST_WoodPrimary"],
-        "oak_timber": ["WarmOakSoffit", "IST_WoodPrimary"],
-        "dark_timber": ["RoastedWalnut", "IST_WoodSecondary"],
-        "stucco_cream": ["WallPrimary", "WhitePlinth", "IST_WallPanel", "IST_GypsumCeiling"],
-        "floor_tile": ["FloorTileTerrazzo"],
-        "fabric_sofa": ["SofaLinen", "IST_UpholsteryLinen"],
-        "cane_natural": ["NaturalCaneWeave", "RattanWeave"],
-        "sidewalk": ["SidewalkStone"],
-        "basalt_stone": ["BasaltPaver"],
-        "grass_lawn": ["CountrysideLawn"],
-        "roof_tile": ["VillaRoofTile"],
-        "asphalt": ["StreetAsphalt"],
-    }
+    mat_name_aliases = {k: v for k, v in (rules.get("material_aliases") or {}).items() if not k.startswith("_")}
+    ap = rules.get("albedo_preserve") or {}
+    ap_by = ap.get("by_key") or {}
+    ns = ap.get("normal_strength") or {}
+
+    def _preserve(key_m: str, bname: str) -> float:
+        v = ap_by.get(bname, ap_by.get(key_m, ap.get("default", 0.76)))
+        return max(0.0, min(1.0, float(v)))
+
+    def _normal_strength(bname: str) -> float:
+        for sub, v in (ns.get("name_contains") or {}).items():
+            if sub in bname:
+                return float(v)
+        return float(ns.get("default", 0.85))
 
     scale_by_bmat: dict[str, tuple[float, float]] = {}
     upgraded_count = 0
+    preserve_log = {}
 
     for key_m, minfo in (material_mapping or {}).items():
         maps = minfo.get("maps") or {}
         if not maps.get("base_color"):
             continue
         sc_xy = tuple(minfo.get("physical_scale_m") or [1.8, 1.8])
-        cand_names = [key_m] + mat_name_aliases.get(key_m, [])
+        cand_names = [key_m] + list(mat_name_aliases.get(key_m, []))
         for bname in cand_names:
             mat = bpy.data.materials.get(bname)
             if not mat or not mat.use_nodes:
@@ -132,23 +142,23 @@ def _upgrade_materials_to_pbr(material_mapping: dict) -> dict:
             if any(n.type == "TEX_IMAGE" for n in nt.nodes):
                 continue
 
-            # Mix subtle architectural color tint (20%) with real CC0 BaseColor map (80%) to preserve Style DNA palette!
+            keep = _preserve(key_m, mat.name)
+            preserve_log[mat.name] = keep
             orig_col = tuple(bsdf.inputs["Base Color"].default_value)
-            tex_c = nt.nodes.new("ShaderNodeTexImage")
-            tex_c.image = _load_img(maps["base_color"], non_color=False)
-            mix_n = nt.nodes.new("ShaderNodeMix")
-            mix_n.data_type = "RGBA"
-            mix_n.blend_type = "MIX"
-            mix_n.inputs["Factor"].default_value = 0.24
-            mix_n.inputs[6].default_value = orig_col
-            nt.links.new(tex_c.outputs["Color"], mix_n.inputs[7])
-            nt.links.new(mix_n.outputs[2], bsdf.inputs["Base Color"])
-            # Also keep direct link recognized by glTF exporter if needed: glTF prefers direct TexImage -> Base Color!
-            # For wood/grass/paver/roof/asphalt, connect `tex_c` directly; for interior `floor_tile`, keep 45% warm cream blend so marble veins stay soft & restful!
-            if key_m in ("honey_oak", "oak_timber", "dark_timber", "IST_StoneBookmatch", "sidewalk", "basalt_stone", "grass_lawn", "roof_tile", "asphalt"):
-                nt.links.new(tex_c.outputs["Color"], bsdf.inputs["Base Color"])
-            elif key_m == "floor_tile":
-                mix_n.inputs["Factor"].default_value = 0.55
+            if keep < 1.0:
+                tex_c = nt.nodes.new("ShaderNodeTexImage")
+                tex_c.image = _load_img(maps["base_color"], non_color=False)
+                if keep <= 0.0:
+                    nt.links.new(tex_c.outputs["Color"], bsdf.inputs["Base Color"])
+                else:
+                    # result = design colour * keep + library map * (1 - keep)
+                    mix_n = nt.nodes.new("ShaderNodeMix")
+                    mix_n.data_type = "RGBA"
+                    mix_n.blend_type = "MIX"
+                    mix_n.inputs["Factor"].default_value = 1.0 - keep
+                    mix_n.inputs[6].default_value = orig_col
+                    nt.links.new(tex_c.outputs["Color"], mix_n.inputs[7])
+                    nt.links.new(mix_n.outputs[2], bsdf.inputs["Base Color"])
 
             if maps.get("roughness") and os.path.isfile(maps["roughness"]):
                 tex_r = nt.nodes.new("ShaderNodeTexImage")
@@ -159,25 +169,29 @@ def _upgrade_materials_to_pbr(material_mapping: dict) -> dict:
                 tex_n = nt.nodes.new("ShaderNodeTexImage")
                 tex_n.image = _load_img(maps["normal_gl"], non_color=True)
                 nmap = nt.nodes.new("ShaderNodeNormalMap")
-                nmap.inputs["Strength"].default_value = 0.55 if "Wall" in mat.name else 0.85
+                nmap.inputs["Strength"].default_value = _normal_strength(mat.name)
                 nt.links.new(tex_n.outputs["Color"], nmap.inputs["Color"])
                 nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
 
             upgraded_count += 1
 
-    # Ensure ground-floor shopfront & veranda glass (`ClearArchGlass`) is crystal-clear transparent (not milky!) so warm interior glows through in Blue Hour!
-    cg_mat = bpy.data.materials.get("ClearArchGlass")
-    if cg_mat and cg_mat.use_nodes:
-        nt_g = cg_mat.node_tree
+    # Glass: clear Principled glass so the lit interior reads through (params per material from rules).
+    for gname, gp in (rules.get("glass_overrides") or {}).items():
+        if gname.startswith("_") or not isinstance(gp, dict):
+            continue
+        g_mat = bpy.data.materials.get(gname)
+        if not (g_mat and g_mat.use_nodes):
+            continue
+        nt_g = g_mat.node_tree
         nt_g.nodes.clear()
         out_g = nt_g.nodes.new("ShaderNodeOutputMaterial")
         bsdf_g = nt_g.nodes.new("ShaderNodeBsdfPrincipled")
-        bsdf_g.inputs["Base Color"].default_value = (0.94, 0.98, 0.99, 1.0)
-        bsdf_g.inputs["Roughness"].default_value = 0.015
-        bsdf_g.inputs["IOR"].default_value = 1.46
+        bsdf_g.inputs["Base Color"].default_value = _hex_lin(gp.get("base_hex") or "#F0FAFC")
+        bsdf_g.inputs["Roughness"].default_value = float(gp.get("roughness", 0.015))
+        bsdf_g.inputs["IOR"].default_value = float(gp.get("ior", 1.46))
         if "Transmission Weight" in bsdf_g.inputs:
-            bsdf_g.inputs["Transmission Weight"].default_value = 0.94
-        bsdf_g.inputs["Alpha"].default_value = 0.26
+            bsdf_g.inputs["Transmission Weight"].default_value = float(gp.get("transmission", 0.94))
+        bsdf_g.inputs["Alpha"].default_value = float(gp.get("alpha", 0.26))
         nt_g.links.new(bsdf_g.outputs["BSDF"], out_g.inputs["Surface"])
 
     # Add warm backlit 3D signage wash (`FAC-*-SIGNAGE_TEXT_3D`) so restaurant/brand lettering glows warmly in Blue Hour!
@@ -188,7 +202,265 @@ def _upgrade_materials_to_pbr(material_mapping: dict) -> dict:
             bsdf_s.inputs["Emission Color"].default_value = (1.0, 0.94, 0.82, 1.0)
             bsdf_s.inputs["Emission Strength"].default_value = 1.35
 
-    return {"upgraded_materials": upgraded_count, "loaded_texture_images": len(loaded_imgs), "scale_by_bmat": scale_by_bmat}
+    return {"upgraded_materials": upgraded_count, "loaded_texture_images": len(loaded_imgs), "scale_by_bmat": scale_by_bmat,
+            "albedo_preserve": preserve_log}
+
+
+def cladding_zones(spec: dict, rules: dict) -> list:
+    """Resolved cladding zones: rules.cladding.default_zones <- spec['cladding_spec'] (by zone_id), each filled with
+    its family defaults. Pure data (also used by QA / critic)."""
+    cl = rules.get("cladding") or {}
+    fams = cl.get("families") or {}
+    zones = {z["zone_id"]: dict(z) for z in (cl.get("default_zones") or []) if isinstance(z, dict) and z.get("zone_id")}
+    for z in spec.get("cladding_spec") or []:
+        if isinstance(z, dict) and z.get("zone_id"):
+            zones[z["zone_id"]] = dict(zones.get(z["zone_id"]) or {}, **z)
+    out = []
+    pal = spec.get("palette") or {}
+    for z in zones.values():
+        f = fams.get(z.get("material_family")) or {}
+        r = dict(f, **z)
+        if not r.get("albedo_hex") and r.get("albedo_from_palette"):
+            r["albedo_hex"] = pal.get(r["albedo_from_palette"])
+        out.append(r)
+    return out
+
+
+def _cladding_targets(zone: dict) -> list:
+    import re
+    t = zone.get("targets") or {}
+    mats = set(t.get("material") or [])
+    rx = re.compile(t["object_regex"]) if t.get("object_regex") else None
+    obs = []
+    for ob in bpy.data.objects:
+        if ob.type != "MESH" or not ob.data or ob.name.startswith("AVZ_"):
+            continue
+        if (rx and rx.match(ob.name)) or (mats and any(m and m.name in mats for m in ob.data.materials)):
+            obs.append(ob)
+    return obs
+
+
+def _apply_cladding(spec: dict, rules: dict, material_mapping: dict = None) -> dict:
+    """Orientation-aware UVs (metres, long axis along `orientation`) + procedural joints (Brick texture sized to
+    module_mm / joint_gap_mm) for each cladding zone. Zones without module_mm only get finish (roughness/metallic)."""
+    stats = []
+    done_mats = set()
+    for z in cladding_zones(spec, rules):
+        obs = _cladding_targets(z)
+        orient = z.get("orientation") or "isotropic"
+        mod = z.get("module_mm")
+        rec = {"zone_id": z.get("zone_id"), "family": z.get("material_family"), "orientation": orient, "objects": len(obs), "joints": False}
+        pbr = (material_mapping or {}).get(f"cat:{z['pbr_category']}") if z.get("pbr_category") else None
+        uv_sc = 1.0
+        if pbr and obs:
+            uv_sc = max(0.25, float((pbr.get("physical_scale_m") or [1.0])[0]))
+            keep = z.get("albedo_preserve_ratio")
+            zmats = sorted({m.name for ob in obs for m in ob.data.materials if m})
+            ap = {"default": 0.76 if keep is None else float(keep)}
+            _upgrade_materials_to_pbr({mn: pbr for mn in zmats}, {"albedo_preserve": ap})
+            rec["pbr_asset"] = pbr.get("asset_id")
+        for ob in obs:
+            me = ob.data
+            bm = bmesh.new()
+            bm.from_mesh(me)
+            uv_lay = bm.loops.layers.uv.active or bm.loops.layers.uv.new("UVMap")
+            sc_vec = ob.scale
+            for face in bm.faces:
+                n = face.normal
+                nx, ny, nz = abs(n.x), abs(n.y), abs(n.z)
+                for loop in face.loops:
+                    co = loop.vert.co
+                    wx, wy, wz = co.x * sc_vec.x, co.y * sc_vec.y, co.z * sc_vec.z
+                    if nz >= nx and nz >= ny:
+                        u, v = wx, wy
+                    elif nx >= ny:
+                        u, v = wy, wz
+                    else:
+                        u, v = wx, wz
+                    if orient == "vertical":
+                        u, v = v, u  # long module axis runs up the facade
+                    loop[uv_lay].uv = (u / uv_sc, v / uv_sc)
+            bm.to_mesh(me)
+            bm.free()
+        for m in {m for ob in obs for m in ob.data.materials if m and m.use_nodes}:
+            if m.name in done_mats:
+                continue
+            done_mats.add(m.name)
+            nt = m.node_tree
+            bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            if not bsdf:
+                continue
+            if z.get("roughness") is not None and not bsdf.inputs["Roughness"].is_linked:
+                bsdf.inputs["Roughness"].default_value = float(z["roughness"])
+            if z.get("metallic") is not None:
+                bsdf.inputs["Metallic"].default_value = float(z["metallic"])
+            if z.get("albedo_hex") and not bsdf.inputs["Base Color"].is_linked:
+                bsdf.inputs["Base Color"].default_value = _hex_lin(z["albedo_hex"])
+            if not (isinstance(mod, (list, tuple)) and len(mod) == 2 and orient not in ("isotropic",)):
+                continue
+            mw, mh = float(mod[0]) / 1000.0 / uv_sc, float(mod[1]) / 1000.0 / uv_sc
+            if orient == "vertical":
+                mw, mh = mh, mw
+            gap = float(z.get("joint_gap_mm") or 0.0) / 1000.0
+            uvn = nt.nodes.new("ShaderNodeUVMap")
+            brick = nt.nodes.new("ShaderNodeTexBrick")
+            brick.offset = 0.5 if orient == "running_bond" else 0.0
+            brick.offset_frequency = 2
+            brick.inputs["Scale"].default_value = 1.0
+            brick.inputs["Brick Width"].default_value = mw
+            brick.inputs["Row Height"].default_value = mh
+            brick.inputs["Mortar Size"].default_value = max(0.0005, gap / uv_sc)
+            brick.inputs["Mortar Smooth"].default_value = 0.1
+            brick.inputs["Color1"].default_value = (1, 1, 1, 1)
+            brick.inputs["Color2"].default_value = (1, 1, 1, 1)
+            brick.inputs["Mortar"].default_value = _hex_lin(z.get("joint_color_hex") or "#2A2C30")
+            nt.links.new(uvn.outputs["UV"], brick.inputs["Vector"])
+            src = bsdf.inputs["Base Color"].links[0].from_socket if bsdf.inputs["Base Color"].is_linked else None
+            mul = nt.nodes.new("ShaderNodeMix")
+            mul.data_type = "RGBA"
+            mul.blend_type = "MULTIPLY"
+            mul.inputs["Factor"].default_value = 1.0
+            if src is not None:
+                nt.links.new(src, mul.inputs[6])
+            else:
+                mul.inputs[6].default_value = tuple(bsdf.inputs["Base Color"].default_value)
+            nt.links.new(brick.outputs["Color"], mul.inputs[7])
+            nt.links.new(mul.outputs[2], bsdf.inputs["Base Color"])
+            rec["joints"] = True
+        stats.append(rec)
+    return {"zones": stats}
+
+
+def _resolve_placeholders(job: dict, rules: dict, templates: dict, col_templates, col_props) -> dict:
+    """Replace every cf_placeholder cluster (procedural foliage etc.) with an approved library asset of the same
+    category that fits the cluster footprint at real size; otherwise remove it (or keep -> G11 FAIL), per rules."""
+    import re
+    pr = (rules.get("placeholders") or {}).get("by_category") or {}
+    cands = job.get("placeholder_candidates") or {}
+    # Spatial clusters (connected components of bboxes closer than cluster_gap_m) per category: a hedge of leaf
+    # balls is one cluster, separate trees are separate clusters, whatever the object names are.
+    by_cat: dict = {}
+    for ob in bpy.data.objects:
+        cat = ob.get("cf_placeholder") if ob.type == "MESH" else None
+        if cat:
+            by_cat.setdefault(cat, []).append((ob, _world_bbox([ob])))
+    clusters: dict = {}
+    for cat, items in by_cat.items():
+        gap = float((pr.get(cat) or {}).get("cluster_gap_m", 0.15))
+        parent = list(range(len(items)))
+
+        def _find(a):
+            while parent[a] != a:
+                parent[a] = parent[parent[a]]
+                a = parent[a]
+            return a
+        for a in range(len(items)):
+            amn, amx = items[a][1]
+            for b in range(a + 1, len(items)):
+                bmn, bmx = items[b][1]
+                if all(amn[k] - gap <= bmx[k] and bmn[k] - gap <= amx[k] for k in range(3)):
+                    parent[_find(a)] = _find(b)
+        groups: dict = {}
+        for a, (ob, _) in enumerate(items):
+            groups.setdefault(_find(a), []).append(ob)
+        for objs in groups.values():
+            stem = re.sub(r"[_.]\d+$", "", sorted(o.name for o in objs)[0])
+            key = (cat, stem)
+            n = 2
+            while key in clusters:
+                key = (cat, f"{stem}#{n}")
+                n += 1
+            clusters[key] = objs
+    out = {"replaced": 0, "removed": 0, "kept": 0, "clusters": []}
+    for (cat, stem), objs in sorted(clusters.items(), key=lambda kv: kv[0]):
+        rule = pr.get(cat) or {}
+        mn, mx = _world_bbox(objs)
+        slot_w, slot_d, slot_h = mx.x - mn.x, mx.y - mn.y, mx.z - mn.z
+        cx, cy, z0 = (mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5, mn.z
+        slot_fp = max(float(rule.get("min_slot_m", 0.25)), slot_w, slot_d)
+        rec = {"category": cat, "cluster": stem, "parts": len(objs), "slot_m": [round(slot_w, 2), round(slot_d, 2), round(slot_h, 2)]}
+        chosen = None
+        row = rule.get("fill") == "row"
+        long_x = slot_w >= slot_d
+        slot_long, slot_short = (slot_w, slot_d) if long_x else (slot_d, slot_w)
+        h_max = max(slot_h * float(rule.get("max_height_ratio", 3.0)), float(rule.get("min_height_limit_m", 0.6)))
+        for c in cands.get(cat) or []:
+            dw, dd, dh = [float(v) / 1000.0 for v in c["dimensions_mm"]]
+            if dh > h_max:
+                continue
+            if row:
+                # a row of real-size units along the cluster's long axis; unit must fit the short side
+                ratio = max(dw, dd) / max(float(rule.get("min_slot_m", 0.25)), slot_short)
+                n = max(1, int(slot_long // max(0.05, dw)))
+            else:
+                ratio = max(dw, dd) / slot_fp
+                n = 1
+            if ratio <= float(rule.get("max_footprint_ratio", 2.0)):
+                chosen = (c, ratio, dh, n, dw)
+                break
+        if chosen:
+            c, ratio, dh, n, dw = chosen
+            _ensure_template(c["asset_id"], c["entry_file"], templates, col_templates)
+            t_objs, raw_h, pivot_w = templates[c["asset_id"]]
+            if t_objs:
+                for ob in objs:
+                    bpy.data.objects.remove(ob, do_unlink=True)
+                for k in range(n):
+                    off = (k - (n - 1) * 0.5) * (slot_long / n)
+                    loc = (cx + off, cy, z0) if long_x else (cx, cy + off, z0)
+                    _spawn_instances(t_objs, pivot_w, dh / raw_h, (k * 1.3) % (2 * math.pi), loc, f"AVZ_PH_{stem}_{k}", col_props)
+                rec.update({"status": "REPLACED", "asset_id": c["asset_id"], "footprint_ratio": round(ratio, 2), "instances": n})
+                out["replaced"] += 1
+                out["clusters"].append(rec)
+                continue
+        if (rule.get("on_unreplaced") or "keep") == "remove":
+            for ob in objs:
+                bpy.data.objects.remove(ob, do_unlink=True)
+            rec["status"] = "REMOVED"
+            out["removed"] += 1
+        else:
+            rec["status"] = "KEPT_PLACEHOLDER"
+            out["kept"] += 1
+        out["clusters"].append(rec)
+    leak: dict = {}
+    for ob in bpy.data.objects:
+        cat = ob.get("cf_placeholder") if ob.type == "MESH" else None
+        if cat and not ob.hide_render:
+            leak[cat] = leak.get(cat, 0) + 1
+    out["leak_by_category"] = leak
+    return out
+
+
+def _sample_material_pixels(sc, cam, mat_names: set, grid: tuple) -> list:
+    """Ray-cast a grid through the active camera (shift/lens included via view_frame) and return normalized pixel
+    coordinates whose FIRST hit is a face using one of `mat_names` (glass/sky/other objects excluded by geometry)."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    frame = [cam.matrix_world @ v for v in cam.data.view_frame(scene=sc)]
+    # view_frame order: top-right, bottom-right, bottom-left, top-left
+    tr, br, bl, tl = frame
+    origin = cam.matrix_world.translation
+    gx, gy = int(grid[0]), int(grid[1])
+    pts = []
+    for iy in range(gy):
+        fy = (iy + 0.5) / gy  # 0 = top
+        left = tl.lerp(bl, fy)
+        right = tr.lerp(br, fy)
+        for ix in range(gx):
+            fx = (ix + 0.5) / gx
+            p = left.lerp(right, fx)
+            d = (p - origin).normalized()
+            hit, loc, nrm, fidx, ob, _ = sc.ray_cast(dg, origin, d)
+            if not hit or ob is None or ob.type != "MESH":
+                continue
+            me = ob.data
+            try:
+                mi = me.polygons[fidx].material_index
+                m = me.materials[mi] if mi < len(me.materials) else None
+            except (IndexError, AttributeError):
+                m = None
+            if m is not None and m.name in mat_names:
+                pts.append([round(fx, 5), round(fy, 5)])
+    return pts
 
 
 def _upgrade_koi_pond_and_carport_pergola(spec: dict):
@@ -300,6 +572,7 @@ def _ensure_template(aid: str, entry: str, templates: dict, col_templates) -> No
         return
     min_v, max_v = _world_bbox(new_objs)
     for o in new_objs:
+        o.data["cf_asset_id"] = aid  # instances share mesh data -> provenance survives instancing
         for c in list(o.users_collection):
             c.objects.unlink(o)
         col_templates.objects.link(o)
@@ -422,7 +695,7 @@ def _apply_group_replacements(scene_manifest: dict, templates: dict, col_templat
     return {"resolved": resolved, "hidden_primitives": hidden}
 
 
-def _instantiate_cc0_3d_assets_and_people(scene_manifest: dict) -> dict:
+def _instantiate_cc0_3d_assets_and_people(scene_manifest: dict, job: dict = None, rules: dict = None) -> dict:
     """Import each unique CC0 `.gltf` asset ONCE, normalize pivot to `floor_center` (`Z=0`) with uniform scale,
     and spawn lightweight linked instances across `ArchViz_Assets` + toggleable `ArchViz_People_Context`!
     """
@@ -511,54 +784,21 @@ def _instantiate_cc0_3d_assets_and_people(scene_manifest: dict) -> dict:
             bpy.data.objects.remove(ob, do_unlink=True)
             hidden_prims += 1
 
-    # Build clean architectural-scale human figures (`ArchViz_People_Context`) with exact foot-on-ground contact
-    skin_mat = bpy.data.materials.new("AVZ_HumanSkin")
-    skin_mat.use_nodes = True
-    skin_mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.72, 0.54, 0.42, 1.0)
-    skin_mat.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.65
-
-    cloth_top = bpy.data.materials.new("AVZ_HumanLinenTop")
-    cloth_top.use_nodes = True
-    cloth_top.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.86, 0.83, 0.77, 1.0)
-    cloth_top.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.85
-
-    cloth_bot = bpy.data.materials.new("AVZ_HumanTrousers")
-    cloth_bot.use_nodes = True
-    cloth_bot.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.20, 0.24, 0.28, 1.0)
-    cloth_bot.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.82
-
+    # People come ONLY from approved library models (never cones/spheres); real model height, uniform scale.
+    people_placed = 0
     for pf in (scene_manifest.get("people_figures") or []):
-        pid_h = pf["id"]
-        hx, hy, hz = pf["location_m"]
+        if not pf.get("entry_file"):
+            continue
+        _ensure_template(pf["asset_id"], pf["entry_file"], templates, col_templates)
+        t_objs, raw_h, pivot_w = templates[pf["asset_id"]]
+        if not t_objs:
+            continue
         hh = float(pf.get("height_m") or 1.66)
-        sc_h = hh / 1.68
-        rz = math.radians(float(pf.get("rot_z_deg") or 0.0))
-
-        def _hpart(sub: str, lx: float, ly: float, lz: float, r1: float, r2: float, d_h: float, mat_p, is_sphere: bool = False):
-            wx = hx + (lx * math.cos(rz) - ly * math.sin(rz)) * sc_h
-            wy = hy + (lx * math.sin(rz) + ly * math.cos(rz)) * sc_h
-            wz = hz + lz * sc_h
-            if is_sphere:
-                _fops.primitive_uv_sphere_add(segments=18, ring_count=12, radius=r1 * sc_h, location=(wx, wy, wz))
-            else:
-                _fops.primitive_cone_add(vertices=16, radius1=r1 * sc_h, radius2=r2 * sc_h, depth=d_h * sc_h, location=(wx, wy, wz))
-            po = bpy.context.active_object
-            _fops.shade_smooth()
-            po.name = f"{pid_h}_{sub}"
-            po.rotation_euler = Euler((0.0, 0.0, rz), "XYZ")
-            po.data.materials.append(mat_p)
-            for c in list(po.users_collection):
-                c.objects.unlink(po)
-            col_ctx.objects.link(po)
-
-        _hpart("LegL", -0.09, 0.02, 0.42, 0.065, 0.085, 0.84, cloth_bot)
-        _hpart("LegR", 0.09, -0.02, 0.42, 0.065, 0.085, 0.84, cloth_bot)
-        _hpart("Torso", 0.0, 0.0, 1.12, 0.14, 0.17, 0.58, cloth_top)
-        _hpart("ArmL", -0.20, 0.0, 1.10, 0.042, 0.052, 0.54, cloth_top)
-        _hpart("ArmR", 0.20, 0.0, 1.10, 0.042, 0.052, 0.54, cloth_top)
-        _hpart("Head", 0.0, 0.0, 1.54, 0.105, 0.105, 0.21, skin_mat, is_sphere=True)
+        _spawn_instances(t_objs, pivot_w, hh / raw_h, math.radians(float(pf.get("rot_z_deg") or 0.0)), tuple(pf["location_m"]), pf["id"], col_ctx)
+        people_placed += 1
 
     grp_stats = _apply_group_replacements(scene_manifest, templates, col_templates, col_props)
+    ph_stats = _resolve_placeholders(job or {}, rules or {}, templates, col_templates, col_props)
 
     # Remove hidden template collection before export so `.glb` doesn't contain duplicate template meshes at origin!
     for o in list(col_templates.objects):
@@ -566,8 +806,8 @@ def _instantiate_cc0_3d_assets_and_people(scene_manifest: dict) -> dict:
     bpy.data.collections.remove(col_templates)
 
     return {"instanced_assets": instanced_count, "replaced_primitives": hidden_prims + grp_stats["hidden_primitives"],
-            "people_count": len(scene_manifest.get("people_figures") or []),
-            "group_replacements": grp_stats["resolved"]}
+            "people_count": people_placed,
+            "group_replacements": grp_stats["resolved"], "placeholders": ph_stats}
 
 
 def _configure_hdri_and_lighting_preset(preset_id: str, hdri_path: str, base_light_energies: dict, base_emissions: dict):
@@ -649,9 +889,11 @@ def run_archviz_job(job: dict) -> dict:
 
     # 2. Upgrade Koi Pond water + Carport Pergola + PBR Textures + Real-World Cubic UVs + CC0 3D Assets!
     _upgrade_koi_pond_and_carport_pergola(spec)
-    pbr_stats = _upgrade_materials_to_pbr(material_mapping)
+    av_rules = job.get("archviz_rules") or {}
+    pbr_stats = _upgrade_materials_to_pbr(material_mapping, av_rules)
     _apply_world_cubic_uvs(pbr_stats["scale_by_bmat"])
-    inst_stats = _instantiate_cc0_3d_assets_and_people(scene_manifest)
+    pbr_stats["cladding"] = _apply_cladding(spec, av_rules, material_mapping)
+    inst_stats = _instantiate_cc0_3d_assets_and_people(scene_manifest, job, av_rules)
 
     # Snapshot baseline light energies & LED emission strengths for clean preset switching
     base_lights = {o.name: float(o.data.energy) for o in bpy.data.objects if o.type == "LIGHT" and o.name != "TropicalMorningSun"}
@@ -684,6 +926,7 @@ def run_archviz_job(job: dict) -> dict:
         cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
 
     rendered_files = []
+    paint_masks: dict = {}
     shot_filter = [str(x) for x in (job.get("shots") or [])]
 
     def _render_to(path: str) -> None:
@@ -693,6 +936,15 @@ def run_archviz_job(job: dict) -> dict:
         sc.render.filepath = path
         bpy.ops.render.render(write_still=True)
         rendered_files.append(path)
+        pc = (av_rules.get("fidelity") or {}).get("paint_check") or {}
+        if any(os.path.basename(path).startswith(p) for p in (pc.get("shots") or [])):
+            for z in cladding_zones(spec, av_rules):
+                if z.get("material_family") != "stucco_paint" or not z.get("albedo_hex"):
+                    continue
+                mnames = set((z.get("targets") or {}).get("material") or [])
+                pts = _sample_material_pixels(sc, cam, mnames, tuple(pc.get("grid") or (96, 54))) if mnames else []
+                paint_masks.setdefault(os.path.basename(path), []).append(
+                    {"zone_id": z.get("zone_id"), "albedo_hex": z["albedo_hex"], "materials": sorted(mnames), "points_uv": pts})
 
     # 3A. DAYLIGHT SUITE (`01..09`) — Exact pixel-identical cameras to baseline for true A/B comparison!
     _configure_hdri_and_lighting_preset("daylight", hdri_paths.get("daylight", ""), base_lights, base_emiss)
@@ -851,7 +1103,18 @@ def run_archviz_job(job: dict) -> dict:
         bpy.ops.render.render(write_still=True)
     sc.cycles.samples = orig_samples
 
-    # 4. Save ArchViz `.blend` and export PBR-embedded `building_visual_web.glb` (with MEP unhidden for full BIM toggle!)
+    # 4. Render-only licensed models (redistribute_model = false) are used for the stills above but never shipped
+    #    inside the delivered .blend / .glb.
+    render_only = set(job.get("render_only_asset_ids") or [])
+    stripped = 0
+    if render_only:
+        for ob in list(bpy.data.objects):
+            if ob.type == "MESH" and ob.data and ob.data.get("cf_asset_id") in render_only:
+                bpy.data.objects.remove(ob, do_unlink=True)
+                stripped += 1
+    inst_stats["render_only_stripped_objects"] = stripped
+
+    # Save ArchViz `.blend` and export PBR-embedded `building_visual_web.glb` (with MEP unhidden for full BIM toggle!)
     col_mep.hide_render = False
     blend_path = os.path.join(scene_dir, "architecture_studio_archviz.blend")
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)
@@ -873,6 +1136,8 @@ def run_archviz_job(job: dict) -> dict:
         "web_glb": web_glb,
         "pbr_stats": pbr_stats,
         "instancing_stats": inst_stats,
+        "paint_masks": paint_masks,
+        "cladding_zones": cladding_zones(spec, av_rules),
     }
 
 

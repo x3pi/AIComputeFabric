@@ -137,6 +137,19 @@ _VALID_SPACE_KINDS = {
 }
 
 
+
+
+def _loggia_door_height(h_st: int) -> int:
+    """Loggia/balcony door runs up to the soffit (no white lintel band): storey height minus the head gap rule,
+    capped by the max sliding-door height rule (both data in design_rules_vn.json, office-overridable)."""
+    from .arch_checks import load_design_rules
+    r = load_design_rules()
+
+    def _v(k, d):
+        x = r.get(k)
+        return int((x.get("value") if isinstance(x, dict) else x) or d)
+    return int(max(2100, min(_v("loggia_door_max_height_mm", 3400), h_st - _v("loggia_door_head_gap_mm", 360))))
+
 def _norm_space_kind(k: str, fallback: str = "living") -> str:
     s = str(k or "").strip().lower()
     if s in _VALID_SPACE_KINDS:
@@ -738,7 +751,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             fr_rect = [200, y_b0 + rec, W - 400, (y_mid1 - 50) - (y_b0 + rec)]
             spaces.append({"id": f"SP-{sid}-FRONT", "storey_id": sid, "name": fr_name, "kind": fr_kind, "rect_mm": fr_rect, "status": st_flag})
             walls.append({"id": f"W-{sid}-LOGGIA", "storey_id": sid, "start_mm": [0, y_b0 + rec - 50], "end_mm": [W, y_b0 + rec - 50], "thickness_mm": 200, "assembly_id": "WALL_EXT_200", "is_exterior": True})
-            openings.append({"id": f"D-{sid}-BALC", "storey_id": sid, "host_wall_id": f"W-{sid}-LOGGIA", "kind": "door", "sku": "DOOR-SLIDE-LOGGIA-4200x2500", "offset_mm": fw_off, "width_mm": fw_open, "height_mm": min(2500, h_st - 700), "arch_top": is_arched, "bays": op_bays, "sheer_curtain": has_curtain})
+            openings.append({"id": f"D-{sid}-BALC", "storey_id": sid, "host_wall_id": f"W-{sid}-LOGGIA", "kind": "door", "sku": "DOOR-SLIDE-LOGGIA-4200x2500", "offset_mm": fw_off, "width_mm": fw_open, "height_mm": _loggia_door_height(h_st), "arch_top": is_arched, "bays": op_bays, "sheer_curtain": has_curtain})
             eff_rail = rail_style if rail_style != "none" else "tempered_glass"
             railings.append({"id": f"RAIL-{sid}-LOGGIA", "storey_id": sid, "start_mm": [350, y_b0 + 80], "end_mm": [W - 350, y_b0 + 80], "length_mm": W - 700, "height_mm": 1100, "style": eff_rail})
             _place_room_furniture(fixtures, sid, f"SP-{sid}-FRONT", fr_rect, z_fl, fr_furn)

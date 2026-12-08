@@ -3,15 +3,45 @@
  "version": "2026.12.08",
  "_note": "Danh mục asset đã kiểm tra tồn tại trên nguồn (không bịa ID). Thêm/bớt asset: sửa file này hoặc <company_dir>/archviz_asset_catalog.json (cùng asset_id thì ghi đè). Chỉ nguồn có giấy phép rõ (CC0) mới được tự động APPROVED.",
  "license_by_provider": {
-  "polyhaven": {
-   "id": "CC0-1.0",
-   "url": "https://polyhaven.com/license",
-   "commercial_render": true,
-   "redistribute_model": true,
-   "api_terms": "https://github.com/Poly-Haven/Public-API/blob/master/ToS.md",
-   "api_credit": "Powered by Poly Haven (điều khoản API: cần ghi nguồn khi dùng API trực tiếp; asset CC0 không bắt buộc ghi công)"
-  }
- },
+      "polyhaven": {
+          "id": "CC0-1.0",
+          "url": "https://polyhaven.com/license",
+          "commercial_render": true,
+          "redistribute_model": true,
+          "api_terms": "https://github.com/Poly-Haven/Public-API/blob/master/ToS.md",
+          "api_credit": "Powered by Poly Haven (điều khoản API: cần ghi nguồn khi dùng API trực tiếp; asset CC0 không bắt buộc ghi công)",
+          "asset_url": "https://polyhaven.com/a/{pid}"
+      },
+      "ambientcg": {
+          "id": "CC0-1.0",
+          "url": "https://docs.ambientcg.com/license/",
+          "commercial_render": true,
+          "redistribute_model": true,
+          "asset_url": "https://ambientcg.com/view?id={pid}",
+          "api_credit": "Vật liệu PBR từ ambientCG (CC0 1.0)"
+      }
+  },
+  "license_policies": {
+    "_note": "Chính sách giấy phép cho kho nội bộ (local_studio_vault). Giấy phép không có ở đây -> QUARANTINED. redistribute_model=false: chỉ dùng render, tự gỡ khỏi GLB/.blend bàn giao.",
+    "CC0-1.0": {"commercial_render": true, "redistribute_model": true, "requires_attribution": false},
+    "CC-BY-4.0": {"commercial_render": true, "redistribute_model": true, "requires_attribution": true},
+    "STUDIO_OWNED": {"commercial_render": true, "redistribute_model": true, "requires_attribution": false, "_note": "do văn phòng tự dựng/sở hữu toàn quyền"},
+    "STUDIO_PROPRIETARY": {"commercial_render": true, "redistribute_model": false, "requires_attribution": false, "_note": "mua bản quyền dùng render (3dsky/3D66...): không phân phối lại file 3D"},
+    "ROYALTY_FREE_RENDER_ONLY": {"commercial_render": true, "redistribute_model": false, "requires_attribution": false}
+  },
+  "vault": {
+    "_note": "Cấu hình nhập kho. pbr_slot_suffixes: hậu tố tên file -> kênh map (không phân biệt hoa thường).",
+    "max_triangles": 150000,
+    "max_declared_size_deviation": 0.25,
+    "pbr_slot_suffixes": {
+      "base_color": ["_basecolor", "_albedo", "_color", "_col", "_diffuse", "_diff"],
+      "normal_gl": ["_normalgl", "_normal_gl", "_nor_gl", "_normal", "_nrm"],
+      "roughness": ["_roughness", "_rough", "_rgh"],
+      "metalness": ["_metalness", "_metallic", "_metal"],
+      "displacement": ["_displacement", "_height", "_disp"],
+      "ambient_occlusion": ["_ambientocclusion", "_ao"]
+    }
+  },
  "assets": [
   {
    "asset_id": "pbr_oak_fine_wood",
@@ -822,6 +852,12 @@
     "James Ray Cock"
    ],
    "verified_via": "api.polyhaven.com/info 2026-12-08"
-  }
- ]
+  },
+    {"asset_id": "pbr_acg_plaster_clean", "provider": "ambientcg", "provider_id": "Plaster001", "kind": "pbr_texture", "category": "material.plaster_stucco", "tags": ["sơn vữa", "plaster", "stucco", "matte", "facade"], "physical_scale_m": [2.0, 2.0], "target_materials": []},
+    {"asset_id": "pbr_acg_alu_brushed", "provider": "ambientcg", "provider_id": "Metal049A", "kind": "pbr_texture", "category": "material.aluminum", "tags": ["nhôm", "aluminum", "anodized", "louver", "clean"], "physical_scale_m": [1.0, 1.0], "target_materials": []},
+    {"asset_id": "pbr_acg_acp_panel", "provider": "ambientcg", "provider_id": "MetalPlates017A", "kind": "pbr_texture", "category": "material.acp_panel", "tags": ["alu", "acp", "tấm ốp", "metal panel", "facade"], "physical_scale_m": [2.4, 2.4], "target_materials": []},
+    {"asset_id": "pbr_acg_facade_tile", "provider": "ambientcg", "provider_id": "Tiles143", "kind": "pbr_texture", "category": "material.facade_tile", "tags": ["gạch ốp", "tile", "porcelain", "beige"], "physical_scale_m": [2.0, 2.0], "target_materials": []},
+    {"asset_id": "pbr_acg_granite", "provider": "ambientcg", "provider_id": "Granite001A", "kind": "pbr_texture", "category": "material.granite", "tags": ["granite", "đá", "stone", "facade"], "physical_scale_m": [1.2, 1.2], "target_materials": []},
+    {"asset_id": "pbr_acg_wood_siding", "provider": "ambientcg", "provider_id": "WoodSiding009", "kind": "pbr_texture", "category": "material.wpc_timber", "tags": ["gỗ nhựa", "wpc", "wood siding", "plank", "lam gỗ"], "physical_scale_m": [2.4, 2.4], "target_materials": []}
+  ]
 }

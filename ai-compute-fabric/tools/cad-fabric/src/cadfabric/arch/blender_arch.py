@@ -574,7 +574,44 @@ def _add_terrace_tropical_palms(x_base: float, y_base: float, z_base: float, mat
         _link_col(fr, col)
 
 
+def scene_rules(spec: dict) -> dict:
+    """Merged scene-build rules handed in by the caller (spec['_scene_rules']); else the packaged base JSON."""
+    r = spec.get("_scene_rules")
+    if isinstance(r, dict) and r:
+        return r
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "arch_libraries", "norms_materials", "scene_build_rules.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _glass_for_storey(srules: dict, storey_id: str, glass_mats: dict, fallback):
+    by = ((srules.get("glass") or {}).get("by_storey")) or {}
+    key = by.get(storey_id) or by.get("ground" if storey_id == "F1" else "upper")
+    return glass_mats.get(key) or fallback
+
+
+def tag_placeholders(srules: dict) -> dict:
+    """Tag procedural loose-item meshes (by material name -> category) with cf_placeholder so ArchViz must
+    replace or remove them; the leak gate counts what is left."""
+    cats = ((srules.get("placeholders") or {}).get("material_categories")) or {}
+    counts: dict = {}
+    for ob in bpy.data.objects:
+        if ob.type != "MESH" or not ob.data.materials:
+            continue
+        for m in ob.data.materials:
+            cat = cats.get(m.name) if m else None
+            if cat:
+                ob["cf_placeholder"] = cat
+                counts[cat] = counts.get(cat, 0) + 1
+                break
+    return counts
+
+
 def build_scene_from_spec(spec: dict):
+    srules = scene_rules(spec)
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
 
@@ -626,6 +663,14 @@ def build_scene_from_spec(spec: dict):
         "basalt_stone": make_mat("BasaltNonSlipStone", "#6B7280", roughness=0.68),
         "red_boundary": make_mat("RedBoundaryCoping", "#C8372D", roughness=0.45),
     }
+    glass_mats = {k: make_arch_glass_mat(g.get("name") or f"Glass_{k}", g.get("tint_hex") or "#E4F0F5", ior=float(g.get("ior") or 1.5),
+                                         roughness=float(g.get("roughness") or 0.012), refl_boost=float(g.get("refl_boost") or 0.12))
+                  for k, g in (((srules.get("glass") or {}).get("materials")) or {}).items()}
+    pend_r = srules.get("pendants") or {}
+    if pend_r.get("bulb_emission") is not None:
+        bsdf_b = next((n for n in mats["bulb_warm"].node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if bsdf_b and "Emission Strength" in bsdf_b.inputs:
+            bsdf_b.inputs["Emission Strength"].default_value = float(pend_r["bulb_emission"])
 
     W = spec["site"]["width_mm"] / 1000.0
     D = spec["site"]["depth_mm"] / 1000.0
@@ -870,16 +915,33 @@ def build_scene_from_spec(spec: dict):
         add_box("CTX_ShopPlinth", (0.0, -0.12, 0.0), (W, 0.30, 0.12), mats["plinth_white"], col_main)
         add_box("CTX_GroundRear", (-ext_side, 0.0, -0.20), (W + ext_side, D + 8.0, -0.02), mats["sidewalk"], col_decor)
 
-        # Invisible-to-camera street trees across the road for subtle green glass reflections (never eclipsing direct sunlight!)
-        for tx_tree, ty_tree, tz_tree, tr_rad in [(-3.2, -9.5, 4.2, 2.2), (3.8, -10.5, 5.4, 2.5), (7.8, -8.8, 4.8, 2.1)]:
-            _fops.primitive_ico_sphere_add(subdivisions=3, radius=tr_rad, location=(tx_tree, ty_tree, tz_tree))
-            tr_obj = bpy.context.active_object
-            _fops.shade_smooth()
-            tr_obj.name = f"ReflStreetTree_{tx_tree}"
-            tr_obj.data.materials.append(mats["foliage_bright"])
-            tr_obj.visible_camera = False
-            tr_obj.visible_shadow = False  # Keep 100% golden sunlight on the front facade!
-            _link_col(tr_obj, col_decor)
+        ctx_r = srules.get("context") or {}
+        if (ctx_r.get("reflection_trees") or {}).get("enabled"):
+            # Legacy: invisible-to-camera spheres for green glass reflections (off by default: they show in glass).
+            for tx_tree, ty_tree, tz_tree, tr_rad in [(-3.2, -9.5, 4.2, 2.2), (3.8, -10.5, 5.4, 2.5), (7.8, -8.8, 4.8, 2.1)]:
+                _fops.primitive_ico_sphere_add(subdivisions=3, radius=tr_rad, location=(tx_tree, ty_tree, tz_tree))
+                tr_obj = bpy.context.active_object
+                _fops.shade_smooth()
+                tr_obj.name = f"ReflStreetTree_{tx_tree}"
+                tr_obj.data.materials.append(mats["foliage_bright"])
+                tr_obj.visible_camera = False
+                tr_obj.visible_shadow = False
+                _link_col(tr_obj, col_decor)
+        adj = ctx_r.get("adjacent_buildings") or {}
+        aw = adj.get("apply_when") or {}
+        if adj.get("enabled") and spec.get("typology_id") not in (aw.get("typology_not_in") or []):
+            tot_h = max([st["elevation_mm"] + st["height_mm"] for st in (spec.get("storeys") or [])] or [9000]) / 1000.0
+            hr = adj.get("height_ratio") or [1.0, 1.0]
+            gap, aw_m = float(adj.get("gap_m") or 0.0), float(adj.get("width_m") or 6.0)
+            y0a = float(adj.get("front_offset_m") or 0.0)
+            ad = max(4.0, D * float(adj.get("depth_ratio") or 0.9))
+            adj_mat = make_mat("ContextAdjacentFacade", adj.get("albedo_hex") or "#D9D4CB", roughness=float(adj.get("roughness") or 0.85))
+            skip_k = aw.get("skip_sides_with") or []
+            site_d = spec.get("site") or {}
+            if not (skip_k and float(site_d.get(skip_k[0]) or 0) > 0):
+                add_box("CTX_AdjacentBuilding_L", (-gap - aw_m, y0a, 0.0), (-gap, y0a + ad, tot_h * float(hr[0])), adj_mat, col_decor)
+            if not (len(skip_k) > 1 and float(site_d.get(skip_k[1]) or 0) > 0):
+                add_box("CTX_AdjacentBuilding_R", (W + gap, y0a, 0.0), (W + gap + aw_m, y0a + ad, tot_h * float(hr[-1])), adj_mat, col_decor)
 
     # 1. Slabs & Floors (with exact N-void 2D subtraction for stairwell, glass home-lift & atrium openings!)
     try:
@@ -984,7 +1046,7 @@ def build_scene_from_spec(spec: dict):
                         azm = oz1 - arch_r + arch_r * math.sin((a0 + a1) * 0.5)
                         arch_boxes.append(((axm - 0.07, gy0 - 0.05, azm - 0.03), (axm + 0.07, gy1 + 0.05, azm + 0.03)))
                     _add_boxes_batched(f"{op['id']}_Arch", arch_boxes, mats["plinth_white"], target_col)
-                g_mat = mats["clear_glass"] if w["storey_id"] == "F1" else mats["dark_window_glass"]
+                g_mat = _glass_for_storey(srules, w["storey_id"], glass_mats, mats["clear_glass"] if w["storey_id"] == "F1" else mats["dark_window_glass"])
                 add_box(f"{op['id']}_glass", (gx0, gy0 - 0.006, oz0 + 0.04), (gx1, gy1 + 0.006, oz1 - 0.05), g_mat, target_col)
                 if op.get("sheer_curtain") and abs(y2 - y1) < 0.05:
                     n_sl = int(op.get("side_louvers") or 0)
@@ -1190,6 +1252,8 @@ def build_scene_from_spec(spec: dict):
     if len(f1_tables) >= 4:
         for px_box in (W * 0.31, W * 0.69):
             add_box(f"F1_IndoorPlanter_{px_box:.2f}", (px_box - 0.58, front_sb_m + 1.58, 0.12), (px_box + 0.58, front_sb_m + 1.82, 0.78), mats["oak_timber"], col_decor)
+            if ((srules.get("indoor_planters") or {}).get("mode") or "pot_only") != "procedural":
+                continue  # plant comes from the asset library (ArchViz), never a sphere blob
             for fi in range(6):
                 fx_l = px_box - 0.42 + fi * 0.17
                 _fops.primitive_ico_sphere_add(subdivisions=2, radius=0.13, location=(fx_l, front_sb_m + 1.70, 0.88))
@@ -1217,15 +1281,18 @@ def build_scene_from_spec(spec: dict):
                 n_front = min(4, n_l)
                 for li in range(n_front):
                     lx = 0.88 + li * ((W - 1.76) / max(1, n_front - 1))
-                    _add_rattan_pendant(f"{fx['id']}_F_{li}", lx, py, pz, mats, col_main, cord_len=0.32, energy=75.0)
+                    _pf = pend_r.get("front_row_f1") or {}
+                    _add_rattan_pendant(f"{fx['id']}_F_{li}", lx, py, pz, mats, col_main, cord_len=float(_pf.get("cord_len_m", 0.32)), energy=float(_pf.get("energy", 75.0)))
                 if n_l > 4:
                     for dy_l in (py + 2.8, py + 4.8):
                         for dx_l in (W * 0.30, W * 0.70):
-                            _add_rattan_pendant(f"{fx['id']}_In_{dy_l:.1f}_{dx_l:.1f}", dx_l, dy_l, pz + 0.65, mats, col_decor, cord_len=0.72, energy=55.0)
+                            _pi = pend_r.get("inner_rows") or {}
+                            _add_rattan_pendant(f"{fx['id']}_In_{dy_l:.1f}_{dx_l:.1f}", dx_l, dy_l, pz + 0.65, mats, col_decor, cord_len=float(_pi.get("cord_len_m", 0.72)), energy=float(_pi.get("energy", 55.0)))
             else:
                 for li in range(n_l):
                     lx = (0.88 + li * ((W - 1.76) / max(1, n_l - 1))) if n_l > 1 else px
-                    _add_rattan_pendant(f"{fx['id']}_{li}", lx, py, pz, mats, col_main, cord_len=0.32, energy=80.0)
+                    _pr = pend_r.get("front_row") or {}
+                    _add_rattan_pendant(f"{fx['id']}_{li}", lx, py, pz, mats, col_main, cord_len=float(_pr.get("cord_len_m", 0.32)), energy=float(_pr.get("energy", 80.0)))
         elif "DISPLAY-HERITAGE" in sku:
             add_box(f"{fx['id']}_Backdrop", (px - 1.55, py - 0.12, pz), (px + 1.55, py + 0.14, pz + 3.25), mats["dark_timber"], col_decor)
             for sh_z in (1.15, 1.75, 2.35):
@@ -1602,6 +1669,7 @@ def build_scene_from_spec(spec: dict):
 
     # Conceal diagnostic M&E pipes during beauty marketing renders, then unhide before saving .blend & .glb!
     col_mep.hide_render = True
+    bpy.context.scene["cf_placeholder_counts"] = json.dumps(tag_placeholders(srules))
 
     return col_east_wall, col_mep, W, D
 

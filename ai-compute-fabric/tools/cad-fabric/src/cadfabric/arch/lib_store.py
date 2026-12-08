@@ -88,6 +88,20 @@ def _deep_merge(base: dict, over: dict) -> dict:
     return out
 
 
+def load_scene_build_rules(company_dir=None, spec=None):
+    """3D scene-build rules (context, glass per storey, pendants, placeholders): data, not code.
+    Layers: base `scene_build_rules.json` <- `<company_dir>/scene_build_rules.json` <- spec["scene_overrides"]."""
+    company_dir = office_dir(company_dir)
+    with open(os.path.join(_base_dir(), "norms_materials", "scene_build_rules.json"), encoding="utf-8") as f:
+        rules = json.load(f)
+    if company_dir and os.path.isfile(os.path.join(company_dir, "scene_build_rules.json")):
+        with open(os.path.join(company_dir, "scene_build_rules.json"), encoding="utf-8") as f:
+            rules = _deep_merge(rules, json.load(f))
+    if spec and isinstance(spec.get("scene_overrides"), dict):
+        rules = _deep_merge(rules, spec["scene_overrides"])
+    return rules
+
+
 def load_mep_design_loads(company_dir=None, spec=None):
     """MEP design-load rules (lux, W/m² cooling, luminaires, AC units, use keywords): data, not code.
     Layers: base `mep_design_loads_vn.json` <- `<company_dir>/mep_design_loads.json` <- spec["mep_design_overrides"]."""

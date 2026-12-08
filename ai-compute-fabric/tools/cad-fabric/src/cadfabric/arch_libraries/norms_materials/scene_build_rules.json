@@ -1,0 +1,41 @@
+{
+  "library": "scene_build_rules",
+  "version": "2026.12.08",
+  "_note": "Quy tắc dựng cảnh 3D (chỉ hình ảnh, không đổi hình học kỹ thuật/BOQ). Ghi đè: <office_dir>/scene_build_rules.json <- spec['scene_overrides'] (deep merge). Blender đọc bản đã gộp qua spec['_scene_rules'].",
+  "context": {
+    "reflection_trees": {"enabled": false, "_note": "Quả cầu xanh ẩn camera chỉ để phản chiếu kính — tắt mặc định (lộ trong kính, vi phạm luật không vẽ cây giả)."},
+    "adjacent_buildings": {
+      "enabled": true,
+      "apply_when": {"typology_not_in": ["high_rise_tower"], "skip_sides_with": ["side_left_setback_mm", "side_right_setback_mm"]},
+      "gap_m": 0.0, "front_offset_m": 0.6, "width_m": 2.2, "depth_ratio": 0.9, "height_ratio": [0.62, 0.74],
+      "albedo_hex": "#B3ADA3", "roughness": 0.9,
+      "_note": "Khối nhà phố liền kề tối giản 2 bên (bối cảnh CONTEXT_ASSUMED, tông trung tính). height_ratio = [trái, phải] so với chiều cao công trình."
+    }
+  },
+  "glass": {
+    "_note": "Chọn vật liệu kính theo tầng: key là storey_id hoặc 'ground'/'upper'. Thông số = make_arch_glass_mat.",
+    "by_storey": {"ground": "clear", "upper": "clear_upper"},
+    "materials": {
+      "clear": {"name": "ClearArchGlass", "tint_hex": "#E4F0F5", "ior": 1.50, "roughness": 0.012, "refl_boost": 0.12},
+      "clear_upper": {"name": "UpperClearGlass", "tint_hex": "#E2EEF2", "ior": 1.50, "roughness": 0.012, "refl_boost": 0.10},
+      "reflective_upper": {"name": "UpperReflectiveGlass", "tint_hex": "#BDD4E0", "ior": 1.54, "roughness": 0.010, "refl_boost": 0.24}
+    }
+  },
+  "pendants": {
+    "_note": "Đèn thả mây theo cụm. energy = W Blender (điểm sáng). Cord tính từ trần hoàn thiện.",
+    "front_row": {"cord_len_m": 0.30, "energy": 45.0},
+    "front_row_f1": {"cord_len_m": 0.32, "energy": 60.0},
+    "inner_rows": {"cord_len_m": 0.72, "energy": 55.0},
+    "bulb_emission": 9.0
+  },
+  "indoor_planters": {
+    "mode": "pot_only",
+    "_note": "pot_only: chỉ dựng bồn gỗ (đồ mộc) + để trống chỗ cây cho ArchViz thay cây thật từ kho; procedural: chế độ cũ (cầu xanh, bị cổng rò rỉ primitive bắt)."
+  },
+  "placeholders": {
+    "_note": "Gắn nhãn cf_placeholder cho mesh dựng thủ tục là đồ rời/cây (theo tên vật liệu). ArchViz phải thay bằng mẫu kho hoặc gỡ; còn sót = cổng G11 FAIL.",
+    "material_categories": {
+      "FoliageDeep": "vegetation", "FoliageEmerald": "vegetation", "FoliageLime": "vegetation"
+    }
+  }
+}

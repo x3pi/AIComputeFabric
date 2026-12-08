@@ -16,6 +16,8 @@
     "daylight_wfr_min": {"value": 0.10, "source": "tỉ lệ diện tích kính / sàn tối thiểu (giá trị mã v0.24)", "status": "ASSUMED"},
     "daylight_wfr_below_min_fails": {"value": false, "source": "v0.24 chỉ liệt kê phòng thiếu WFR, không đánh trượt; bật true để đánh trượt", "status": "ASSUMED"},
     "daylight_min_glazed_m2": {"value": 0.5, "source": "dưới mức này coi là phòng mù", "status": "ASSUMED"},
-    "west_facade_azimuth_deg": {"min": 235, "max": 305, "source": "mặt tiền hướng Tây/Tây Bắc cần chắn nắng (giá trị mã v0.24; docstring cũ ghi 240)", "status": "ASSUMED"}
+    "west_facade_azimuth_deg": {"min": 235, "max": 305, "source": "mặt tiền hướng Tây/Tây Bắc cần chắn nắng (giá trị mã v0.24; docstring cũ ghi 240)", "status": "ASSUMED"},
+    "loggia_door_head_gap_mm": {"value": 360, "source": "cửa ra ban công/lô-gia cao sát trần (bỏ lanh tô trắng): khe từ đầu cửa tới đỉnh tầng = sàn 140 + trần ốp/giật cấp ~220; ghi đè theo văn phòng", "status": "ASSUMED"},
+    "loggia_door_max_height_mm": {"value": 3400, "source": "giới hạn cánh trượt nhôm kính thông dụng; vượt thì đặt hàng riêng", "status": "ASSUMED"}
   }
 }

@@ -37,6 +37,8 @@ def load_asset_catalog_doc(company_dir: str = None) -> dict:
             by_id[a["asset_id"]] = a
         doc["assets"] = list(by_id.values())
         doc["license_by_provider"] = {**doc.get("license_by_provider", {}), **(extra.get("license_by_provider") or {})}
+        doc["license_policies"] = {**doc.get("license_policies", {}), **(extra.get("license_policies") or {})}
+        doc["vault"] = {**doc.get("vault", {}), **(extra.get("vault") or {})}
     return doc
 
 
@@ -225,6 +227,65 @@ def _sync_one_polyhaven_item(item: dict, cache_dir: str, res_tier: str = "1k") -
     }
 
 
+_AMBIENTCG_SLOTS = {"Color": "base_color", "NormalGL": "normal_gl", "Roughness": "roughness", "Metalness": "metalness",
+                    "Displacement": "displacement", "AmbientOcclusion": "ambient_occlusion"}
+
+
+def _sync_one_ambientcg_item(item: dict, cache_dir: str, res_tier: str = "1k") -> dict:
+    """ambientCG (CC0) PBR material: resolve the zip via the public v2 API, download with size cap, extract only the
+    known map files (flat names, no paths), record SHA-256 of each map."""
+    import io
+    import zipfile
+    aid, pid, kind = item["asset_id"], item["provider_id"], item["kind"]
+    if kind != "pbr_texture":
+        raise ValueError(f"ambientcg adapter only handles pbr_texture (got {kind})")
+    adir = os.path.join(cache_dir, kind, aid)
+    os.makedirs(adir, exist_ok=True)
+    attr = {"1k": "1K-JPG", "2k": "2K-JPG"}.get(res_tier, "1K-JPG")
+    meta = _http_get_json(f"https://ambientcg.com/api/v2/full_json?id={urllib.parse.quote(pid)}&include=downloadData")
+    found = [a for a in (meta.get("foundAssets") or []) if a.get("assetId") == pid]
+    if not found:
+        raise ValueError(f"ambientCG asset not found: {pid}")
+    dls = ((((found[0].get("downloadFolders") or {}).get("default") or {}).get("downloadFiletypeCategories") or {}).get("zip") or {}).get("downloads") or []
+    dl = next((d for d in dls if d.get("attribute") == attr), None)
+    if not dl or not str(dl.get("downloadLink", "")).startswith("https://ambientcg.com/"):
+        raise ValueError(f"No {attr} zip for ambientCG {pid}")
+    zpath = os.path.join(adir, f"{pid}_{attr}.zip")
+    if not os.path.isfile(zpath):
+        _safe_download_file(dl["downloadLink"], zpath)
+    downloaded: dict[str, dict] = {}
+    with zipfile.ZipFile(zpath) as zf:
+        for zi in zf.infolist():
+            fn = zi.filename
+            if "/" in fn or "\\" in fn or ".." in fn or not fn.lower().endswith((".jpg", ".jpeg", ".png")):
+                continue
+            stem = os.path.splitext(fn)[0]
+            suffix = stem.rsplit("_", 1)[-1]
+            slot = _AMBIENTCG_SLOTS.get(suffix)
+            if not slot or slot in downloaded:
+                continue
+            if zi.file_size > MAX_ASSET_BYTES:
+                raise ValueError(f"Map too large in {pid}: {fn}")
+            data = zf.read(zi)
+            with open(os.path.join(adir, fn), "wb") as fo:
+                fo.write(data)
+            downloaded[slot] = {"file": fn, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data), "url": dl["downloadLink"]}
+    os.remove(zpath)
+    if "base_color" not in downloaded:
+        raise ValueError(f"ambientCG {pid}: no Color map in {attr} zip")
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    return {
+        "asset_id": aid, "revision": 1, "provider": "ambientcg", "provider_id": pid, "kind": kind,
+        "category": item["category"], "tags": item.get("tags") or [], "local_dir": adir,
+        "entry_file": os.path.join(adir, downloaded["base_color"]["file"]), "files": downloaded,
+        "sha256": downloaded["base_color"]["sha256"], "license": _license_record("ambientcg", pid), "retrieved_at": now_iso,
+        "meta": {k: v for k, v in item.items() if k not in ("asset_id", "provider", "provider_id", "kind", "category", "tags")},
+    }
+
+
+PROVIDER_SYNCERS = {"polyhaven": _sync_one_polyhaven_item, "ambientcg": _sync_one_ambientcg_item}
+
+
 def _license_record(provider: str, pid: str) -> dict:
     """License comes from the catalog's `license_by_provider` (data). A provider without a reviewed
     license record is QUARANTINED, never auto-approved."""
@@ -235,7 +296,7 @@ def _license_record(provider: str, pid: str) -> dict:
     return {
         "id": lic["id"], "url": lic.get("url"),
         "commercial_render": bool(lic["commercial_render"]), "redistribute_model": bool(lic["redistribute_model"]),
-        "attribution": f"{provider} {lic['id']} ({pid} — https://polyhaven.com/a/{pid})" if provider == "polyhaven" else f"{provider} {lic['id']} ({pid})",
+        "attribution": f"{provider} {lic['id']} ({pid} — {lic['asset_url'].format(pid=pid)})" if lic.get("asset_url") else f"{provider} {lic['id']} ({pid})",
         "review_status": "APPROVED",
     }
 
@@ -259,7 +320,10 @@ def sync_curated_cc0_assets(cfg: dict = None, kinds: tuple = ("pbr_texture", "mo
             skipped.append(item["asset_id"])
             continue
         try:
-            rec = _sync_one_polyhaven_item(item, cdir, res_tier=res_tier)
+            syncer = PROVIDER_SYNCERS.get(item.get("provider") or "polyhaven")
+            if syncer is None:
+                raise ValueError(f"no downloader for provider {item.get('provider')!r} (import it into the studio vault instead)")
+            rec = syncer(item, cdir, res_tier=res_tier)
             conn.execute(
                 """
                 INSERT OR REPLACE INTO assets (
@@ -349,21 +413,22 @@ def export_third_party_licenses_md(used_asset_ids: list[str], reg: dict[str, dic
     lines = [
         "# THIRD-PARTY 3D ASSETS, PBR TEXTURES & HDRI LICENSES (`G04_asset_license`)",
         "",
-        "Toàn bộ tài sản 3D, bản đồ vật liệu PBR và bầu trời HDRI nhúng trong gói `07_ArchViz/` đã được kiểm định tự động:",
-        "- Giấy phép: **`CC0-1.0` (Creative Commons Zero v1.0 Universal — Public Domain Dedication)**",
-        "- Quyền render thương mại (`commercial_render`): **`ALLOWED (True)`**",
-        "- Quyền đóng gói & phân phối lại trong `.glb`/`.blend` bàn giao (`redistribute_model`): **`ALLOWED (True)`**",
+        "Mỗi tài sản 3D, bản đồ vật liệu PBR và bầu trời HDRI dùng trong gói `07_ArchViz/` có bản ghi giấy phép riêng (bảng dưới).",
+        "Cột `Phân phối lại = không` = mẫu chỉ được dùng để render: đã gỡ khỏi `.glb`/`.blend` bàn giao.",
         "",
-        "| Asset ID | Nguồn / Mã gốc | Loại | Giấy phép | SHA-256 (16 ký tự đầu) | Trạng thái |",
-        "| :--- | :--- | :---: | :---: | :---: | :---: |",
+        "| Asset ID | Nguồn / Mã gốc | Loại | Giấy phép | Phân phối lại | Ghi công | SHA-256 (16 ký tự đầu) | Trạng thái |",
+        "| :--- | :--- | :---: | :---: | :---: | :--- | :---: | :---: |",
     ]
+    lic_doc = load_asset_catalog_doc().get("license_by_provider") or {}
     for aid in sorted(set(used_asset_ids)):
         r = reg.get(aid)
         if not r:
             continue
-        url = f"https://polyhaven.com/a/{r['provider_id']}"
+        tmpl = (lic_doc.get(r["provider"]) or {}).get("asset_url")
+        src = f"[{r['provider']}:{r['provider_id']}]({tmpl.format(pid=r['provider_id'])})" if tmpl else f"{r['provider']}:{r['provider_id']}"
+        attr = ((r.get("meta") or {}).get("license") or {}).get("attribution") or ""
         lines.append(
-            f"| `{aid}` | [{r['provider']}:{r['provider_id']}]({url}) | `{r['kind']}` | `{r['license_id']}` | `{r['sha256'][:16]}` | `{r['review_status']}` |"
+            f"| `{aid}` | {src} | `{r['kind']}` | `{r['license_id']}` | {'có' if r.get('redistribute_model') else 'không'} | {attr} | `{r['sha256'][:16]}` | `{r['review_status']}` |"
         )
     credits = sorted({(load_asset_catalog_doc().get("license_by_provider") or {}).get(reg[a]["provider"], {}).get("api_credit", "")
                       for a in set(used_asset_ids) if a in reg} - {""})

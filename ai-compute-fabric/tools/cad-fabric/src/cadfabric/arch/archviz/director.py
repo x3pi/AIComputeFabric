@@ -246,6 +246,17 @@ def build_material_mapping(approved_reg: dict[str, dict]) -> dict:
                 "has_verified_pbr": bool(maps_abs.get("base_color")),
                 "license_id": (rec or {}).get("license_id", "PROCEDURAL_FALLBACK"),
             }
+    # Category entries ("cat:<category>") for cladding zones: first approved PBR asset of that category (any provider).
+    for aid, rec in sorted(approved_reg.items()):
+        if rec.get("kind") != "pbr_texture" or f"cat:{rec.get('category')}" in mapping:
+            continue
+        files, ldir = rec.get("files") or {}, rec.get("local_dir") or ""
+        maps_abs = {slot: os.path.join(ldir, files[slot]["file"]) for slot in ("base_color", "normal_gl", "roughness", "metalness")
+                    if slot in files and os.path.isfile(os.path.join(ldir, files[slot]["file"]))}
+        if maps_abs.get("base_color"):
+            mapping[f"cat:{rec['category']}"] = {"asset_id": aid, "provider_id": rec.get("provider_id"),
+                                                 "physical_scale_m": (rec.get("meta") or {}).get("physical_scale_m") or [1.8, 1.8],
+                                                 "maps": maps_abs, "has_verified_pbr": True, "license_id": rec.get("license_id")}
     return mapping
 
 
@@ -436,7 +447,9 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
     human_assets = [k for k, r in approved_reg.items() if r["category"].startswith("people.")]
     if human_assets:
         W_m = float(spec["site"]["width_mm"]) / 1000.0
-        people_placements.append({"id": "AVZ_Person_1", "asset_id": human_assets[0], "role": "CONTEXT_ASSUMED", "height_m": 1.66, "location_m": [round(W_m * 0.25, 3), -2.5, 0.0], "rot_z_deg": 35.0})
+        people_placements.append({"id": "AVZ_Person_1", "asset_id": human_assets[0], "entry_file": approved_reg[human_assets[0]].get("entry_file"),
+                                  "role": "CONTEXT_ASSUMED", "height_m": 1.66, "location_m": [round(W_m * 0.25, 3), -2.5, 0.0], "rot_z_deg": 35.0})
+        used_assets.add(human_assets[0])
 
     for k, rec in approved_reg.items():
         if rec["kind"] in ("pbr_texture", "hdri_sky"):
@@ -459,6 +472,26 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
         "hide_primitive_parts": hide_parts,
         "used_asset_ids": sorted(used_assets),
     }
+
+
+def placeholder_candidates(approved_reg: dict, rules: dict) -> dict:
+    """Per placeholder category (archviz_rules.placeholders.by_category): approved real-size 3D models of the mapped
+    asset category, largest footprint first (Blender picks the first that fits the procedural cluster)."""
+    out = {}
+    for cat, r in (((rules.get("placeholders") or {}).get("by_category")) or {}).items():
+        pref = r.get("asset_category_prefix")
+        if not pref:
+            continue
+        rows = []
+        for a, rec in approved_reg.items():
+            dims = (rec.get("meta") or {}).get("dimensions_mm")
+            if rec.get("kind") == "model_3d" and str(rec.get("category") or "").startswith(pref) and dims and rec.get("entry_file"):
+                rows.append({"asset_id": a, "category": rec.get("category"), "asset_revision": rec.get("revision"), "entry_file": rec["entry_file"],
+                             "dimensions_mm": dims, "provenance": rec.get("provider")})
+        pref = list(r.get("prefer_asset_categories") or [])
+        rank = (lambda c: next((i for i, p in enumerate(pref) if str(c or "").startswith(p)), len(pref)))
+        out[cat] = sorted(rows, key=lambda x: (rank(x["category"]), -max(float(x["dimensions_mm"][0]), float(x["dimensions_mm"][1])), x["asset_id"]))
+    return out
 
 
 def compute_file_sha256(path: str) -> str:

@@ -396,6 +396,30 @@ def cmd_archviz(a):
     return 0 if res["gates"]["all_ok"] else 2
 
 
+def cmd_asset_import(a):
+    from .archviz import vault
+    phys = None
+    if a.phys_size:
+        try:
+            phys = [int(float(v)) for v in a.phys_size.lower().replace("×", "x").split("x")]
+            assert len(phys) == 3
+        except (ValueError, AssertionError):
+            print("--phys-size dạng LxWxH (mm), ví dụ 450x520x820", file=sys.stderr)
+            return 2
+    res = vault.import_asset(a.path, a.kind, a.category, a.license, asset_id=a.id or None,
+                             tags=[t.strip() for t in (a.tags or "").split(",") if t.strip()], phys_size_mm=phys,
+                             mount_type=a.mount, approved_by=a.approved_by or None, source_note=a.source or "",
+                             max_triangles=a.max_triangles)
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0 if res["review_status"] != "QUARANTINED" else 3
+
+
+def cmd_asset_approve(a):
+    from .archviz import vault
+    print(json.dumps(vault.approve_asset(a.asset_id, a.by), ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_scorecard(a):
     res = engine.generate_project_scorecard(a.project, rev=a.rev, backend=a.backend)
     print(json.dumps({
@@ -628,6 +652,25 @@ def main(argv=None):
     p.add_argument("--reuse-renders", action="store_true", help="Resume from already-rendered ArchViz outputs in archviz/")
     p.add_argument("--out", default=None, help="Output path for Ho_So_Ban_Giao_<rev>_ArchViz.zip")
     p.set_defaults(fn=cmd_archviz)
+
+    p = sub.add_parser("asset-import", help="Nhập model/vật liệu của văn phòng vào kho asset (chuẩn hoá Blender, giấy phép, duyệt)")
+    p.add_argument("path", help=".glb/.gltf/.fbx/.obj/.blend (model_3d) hoặc thư mục/.zip map (pbr_texture)")
+    p.add_argument("--kind", required=True, choices=("model_3d", "pbr_texture"))
+    p.add_argument("--category", required=True, help="vd furniture.dining_chair, people.standing, vehicle.motorbike, sanitary.wc, material.facade_tile")
+    p.add_argument("--license", required=True, help="khoá trong license_policies của catalog: CC0-1.0, CC-BY-4.0, STUDIO_OWNED, STUDIO_PROPRIETARY ...")
+    p.add_argument("--mount", default="floor", choices=("floor", "ceiling_hang", "wall_mount", "on_table"))
+    p.add_argument("--phys-size", default="", help="kích thước thật LxWxH mm (scale đều theo chiều cao, lệch >25%% thì từ chối)")
+    p.add_argument("--tags", default="")
+    p.add_argument("--id", default="")
+    p.add_argument("--source", default="", help="ghi nguồn / ghi công (bắt buộc với CC-BY)")
+    p.add_argument("--approved-by", default="", help="tên người duyệt; bỏ trống = PENDING_REVIEW")
+    p.add_argument("--max-triangles", type=int, default=None)
+    p.set_defaults(fn=cmd_asset_import)
+
+    p = sub.add_parser("asset-approve", help="Người có tên duyệt 1 asset PENDING_REVIEW trong kho")
+    p.add_argument("asset_id")
+    p.add_argument("--by", required=True)
+    p.set_defaults(fn=cmd_asset_approve)
 
     p = sub.add_parser("scorecard", help="Generate/refresh Per-Building 8-Stage Architectural Audit Scorecard (S1-S8)")
     p.add_argument("--project", required=True)

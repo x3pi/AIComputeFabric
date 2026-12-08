@@ -403,5 +403,68 @@
     "_note": "Chậu cây sàn: chỉ dùng mẫu có chiều cao thật >= min (không phóng to cây để bàn).",
     "category": "vegetation.indoor_pot",
     "min_real_height_m": 0.6
+  },
+  "material_aliases": {
+    "_note": "Khoá material_mapping (theo nhóm PBR) -> tên vật liệu Blender được nâng cấp. Mỗi vật liệu giữ màu gốc riêng; tường ngoài KHÔNG dùng chung với trần/len chân.",
+    "honey_oak": ["WarmOakSoffit", "IST_WoodPrimary"],
+    "oak_timber": ["WarmOakSoffit", "IST_WoodPrimary"],
+    "dark_timber": ["RoastedWalnut", "IST_WoodSecondary"],
+    "stucco_cream": ["WallPrimary", "IST_WallPanel"],
+    "floor_tile": ["FloorTileTerrazzo"],
+    "fabric_sofa": ["SofaLinen", "IST_UpholsteryLinen"],
+    "cane_natural": ["NaturalCaneWeave", "RattanWeave"],
+    "sidewalk": ["SidewalkStone"],
+    "basalt_stone": ["BasaltPaver"],
+    "grass_lawn": ["CountrysideLawn"],
+    "roof_tile": ["VillaRoofTile"],
+    "asphalt": ["StreetAsphalt"]
+  },
+  "albedo_preserve": {
+    "_note": "Color-Fidelity Lock: tỷ lệ giữ màu thiết kế (albedo) khi trộn map BaseColor của vật liệu kho. 1.0 = chỉ dùng màu thiết kế (map chỉ cho nhám/normal); 0.0 = dùng thẳng map. Khoá = khoá material_mapping hoặc tên vật liệu Blender (ưu tiên tên).",
+    "default": 0.76,
+    "by_key": {"stucco_cream": 0.88, "floor_tile": 0.45, "honey_oak": 0.5, "oak_timber": 0.5, "dark_timber": 0.0,
+               "IST_StoneBookmatch": 0.0, "sidewalk": 0.0, "basalt_stone": 0.0, "grass_lawn": 0.0, "roof_tile": 0.0, "asphalt": 0.0},
+    "normal_strength": {"default": 0.85, "name_contains": {"Wall": 0.55}}
+  },
+  "glass_overrides": {
+    "_note": "Kính ArchViz (Principled): alpha thấp = trong hơn. Áp cho vật liệu kính đã dựng theo scene_build_rules.glass.",
+    "ClearArchGlass": {"base_hex": "#F0FAFC", "roughness": 0.015, "ior": 1.46, "transmission": 0.94, "alpha": 0.26}
+  },
+  "cladding": {
+    "_note": "Hệ vật liệu ốp & hướng ốp. Vùng ốp = spec['cladding_spec'] (danh sách) gộp lên default_zones theo zone_id. targets: material (tên vật liệu Blender) và/hoặc object_regex. orientation: vertical|horizontal|grid_panel|stacked_bond|running_bond|isotropic. module_mm=[rộng, cao] theo mặt đứng.",
+    "families": {
+      "stucco_paint":    {"orientation": "isotropic",   "roughness": 0.78, "metallic": 0.0},
+      "alu_acp_panel":   {"pbr_category": "material.acp_panel", "orientation": "grid_panel",  "module_mm": [1200, 2400], "joint_gap_mm": 10, "joint_color_hex": "#2A2C30", "roughness": 0.32, "metallic": 0.65},
+      "aluminum_louver": {"pbr_category": "material.aluminum", "orientation": "vertical",    "roughness": 0.30, "metallic": 0.75},
+      "facade_tile":     {"pbr_category": "material.facade_tile", "orientation": "running_bond","module_mm": [600, 300], "joint_gap_mm": 4, "joint_color_hex": "#BDB6AA", "roughness": 0.35, "metallic": 0.0},
+      "granite_stone":   {"pbr_category": "material.granite", "orientation": "stacked_bond","module_mm": [600, 1200], "joint_gap_mm": 3, "joint_color_hex": "#8A8580", "roughness": 0.30, "metallic": 0.0},
+      "wpc_timber":      {"pbr_category": "material.wpc_timber", "orientation": "horizontal",  "module_mm": [2900, 150], "joint_gap_mm": 8, "joint_color_hex": "#3B2A1C", "roughness": 0.55, "metallic": 0.0},
+      "low_iron_glass":  {"orientation": "isotropic"}
+    },
+    "default_zones": [
+      {"zone_id": "EXT_WALL_PAINT", "label_vi": "Tường sơn ngoài", "material_family": "stucco_paint", "targets": {"material": ["WallPrimary"]}, "albedo_from_palette": "wall_hex"}
+    ]
+  },
+  "placeholders": {
+    "_note": "Mesh dựng thủ tục có nhãn cf_placeholder (scene_build_rules.placeholders). ArchViz thay bằng mẫu kho cùng nhóm vừa ô (không scale méo); không có mẫu vừa: on_unreplaced = remove (gỡ, ghi log) | keep (giữ -> G11 FAIL).",
+    "by_category": {
+      "vegetation": {"asset_category_prefix": "vegetation.", "prefer_asset_categories": ["vegetation.indoor_pot"], "fill": "row",
+                     "max_footprint_ratio": 1.6, "max_height_ratio": 2.0, "min_slot_m": 0.25, "cluster_gap_m": 0.15, "on_unreplaced": "remove"}
+    }
+  },
+  "fidelity": {
+    "_note": "Cổng G11: rò rỉ primitive + độ lệch màu sơn đo từ ảnh (mask bằng ray-cast trong Blender, không đoán vùng). So sắc độ a*b* (ΔC) vì độ sáng L* phụ thuộc ánh sáng; L* chỉ báo cáo.",
+    "leak_fail_categories": ["vegetation", "people", "vehicle"],
+    "paint_check": {"shots": ["01_"], "grid": [96, 54], "min_samples": 40, "delta_c_fail": 12.0, "delta_c_warn": 6.0},
+    "reference_globs": ["inputs/*.jpg", "inputs/*.jpeg", "inputs/*.png"],
+    "critic_audit": true
+  },
+  "auto_repair": {
+    "_note": "1 vòng tự sửa trên hero slice khi G11 trượt vì lý do máy sửa được. Mỗi mã lỗi -> bản ghi đè archviz_rules (deep merge) cho lần render lại.",
+    "enabled": true, "max_rounds": 1, "shots": ["01_"],
+    "actions": {
+      "paint_chroma": {"albedo_preserve": {"by_key": {"stucco_cream": 1.0}}},
+      "placeholder_leak": {"placeholders": {"by_category": {"vegetation": {"on_unreplaced": "remove"}}}}
+    }
   }
 }
