@@ -263,3 +263,16 @@ class HostAppWithoutBimStack(unittest.TestCase):
             r = subprocess.run([sys.executable, "-c", code, p], capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 0, r.stderr[-1500:])
         self.assertIn("no shapely", r.stdout)
+
+
+class SceneOverridesAreLearnable(unittest.TestCase):
+    def test_revision_log_tracks_scene_overrides(self):
+        import tempfile
+        from cadfabric.arch import practice_learning
+        with tempfile.TemporaryDirectory() as d:
+            e = practice_learning.record_revision(d, "rev1", "rev2", {"operations": []}, {"scene_overrides": {}},
+                                                  {"scene_overrides": {"pendants": {"second_row": {"enabled": True}}}})
+        self.assertEqual(e["overrides_changed"], ["scene_overrides"])
+        self.assertEqual(practice_learning.OVERRIDE_TARGETS["scene_overrides"], "scene_build_rules.json")
+        self.assertEqual(practice_learning._current_value("scene_overrides", ("pendants", "second_row", "enabled")), False)
+

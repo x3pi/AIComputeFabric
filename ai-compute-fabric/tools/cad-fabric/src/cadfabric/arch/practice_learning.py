@@ -31,6 +31,7 @@ OVERRIDE_TARGETS = {
     "mep_design_overrides": "mep_design_loads.json",
     "archviz_overrides": "archviz_rules.json",
     "render_view_overrides": "render_views.json",
+    "scene_overrides": "scene_build_rules.json",
 }
 SOURCES = ("client_comment", "engineer_markup", "architect_review", "gate_failure", "data_intake", "other")
 LEDGER_NAME = "practice_ledger.json"
@@ -198,7 +199,8 @@ def _current_value(override_key: str, path: tuple):
     """Value the pipeline uses today (base library merged with the office standard), for 'already the standard' checks."""
     fname = OVERRIDE_TARGETS[override_key]
     base_files = {"engineering_presize.json": "engineering_presize_vn.json", "mep_design_loads.json": "mep_design_loads_vn.json",
-                  "archviz_rules.json": "archviz_rules.json", "render_views.json": "render_views.json"}
+                  "archviz_rules.json": "archviz_rules.json", "render_views.json": "render_views.json",
+                  "scene_build_rules.json": "scene_build_rules.json"}
     with open(os.path.join(_base_dir(), "norms_materials", base_files[fname]), encoding="utf-8") as f:
         doc = json.load(f)
     od = office_dir()
