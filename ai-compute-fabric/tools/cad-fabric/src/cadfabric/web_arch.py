@@ -77,3 +77,64 @@ def render_action(sess, project_dir: str, body: dict):
     except Exception as e:  # noqa: BLE001
         return 500, {"error": str(e)[:400]}
 
+
+
+# ---------------------------------------------------------------- design studio (multi-role pipeline view/editor)
+def _studio_project(project_dir: str):
+    return project_dir if project_dir and os.path.isdir(os.path.join(project_dir, "revisions")) else ""
+
+
+def studio_state(sess, project_dir: str, query: dict):
+    """Effective pipeline + its source layer, tool whitelist, validation, rounds and one round's minutes."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    from .arch.studio import runner, tools as st_tools
+    pd = _studio_project(project_dir)
+    pl, src = runner.load_pipeline(pd or None)
+    out = {"project": pd, "pipeline": pl, "source": src, "errors": runner.validate_pipeline(pl), "tools": st_tools.describe(),
+           "severities": list(st_tools.SEVERITIES), "rounds": runner.list_rounds(pd) if pd else []}
+    rev = str((query.get("rev") or [""])[0] or "")
+    rnd = str((query.get("round") or [""])[0] or "")
+    if pd and not rev and out["rounds"]:
+        rev, rnd = out["rounds"][-1]["rev"], str(out["rounds"][-1]["round"])
+    if pd and rev and rnd.isdigit():
+        p = os.path.join(pd, "studio", os.path.basename(rev), f"round_{int(rnd)}", "markups.json")
+        if os.path.isfile(p):
+            with open(p, encoding="utf-8") as f:
+                out["round_detail"] = json.load(f)
+    if pd:
+        out["revisions"] = sorted(d for d in os.listdir(os.path.join(pd, "revisions")) if os.path.isdir(os.path.join(pd, "revisions", d)))
+    return 200, out
+
+
+def studio_save(sess, project_dir: str, body: dict):
+    if not sess.local:
+        return 403, {"error": "local only"}
+    from .arch.studio import runner
+    scope = str(body.get("scope") or "office")
+    try:
+        if body.get("reset"):
+            return 200, {"ok": True, "removed": runner.reset_pipeline(scope, _studio_project(project_dir))}
+        errs = runner.validate_pipeline(body.get("pipeline"))
+        if body.get("validate_only"):
+            return 200, {"ok": not errs, "errors": errs}
+        if errs:
+            return 400, {"error": "Quy trình không hợp lệ", "errors": errs}
+        return 200, {"ok": True, "path": runner.save_pipeline(body["pipeline"], scope, _studio_project(project_dir))}
+    except (ValueError, OSError) as e:
+        return 400, {"error": str(e)[:400]}
+
+
+def studio_run(sess, project_dir: str, body: dict):
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd = _studio_project(project_dir)
+    if not pd:
+        return 400, {"error": "Thư mục làm việc không phải dự án kiến trúc (thiếu revisions/)."}
+    from .arch.studio import runner
+    try:
+        res = runner.run_studio(pd, rev=str(body.get("rev") or "") or None, apply=bool(body.get("apply")),
+                                max_rounds=int(body.get("max_rounds") or 0) or None)
+        return 200, {"ok": True, "result": res}
+    except Exception as e:  # noqa: BLE001
+        return 400, {"error": str(e)[:400]}

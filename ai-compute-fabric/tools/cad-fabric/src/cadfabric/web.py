@@ -16,6 +16,7 @@ from .web_files import (
 )
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_page.html")
+STUDIO_PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "studio_page.html")
 BLENDER_VIDEO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blender", "blender_video.py")
 BLENDER_GLB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blender", "blender_glb.py")
 SCENE_EXPORT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scene_export.py")
@@ -3355,6 +3356,11 @@ def make_handler(sess, token, hosts, data_dir):
                 }
                 cats = sorted({x["category"] for x in all_items if x.get("category")})
                 self._send(200, {"items": filtered, "counts": counts, "categories": cats, "project": ws})
+            elif u.path == "/studio":
+                with open(STUDIO_PAGE, "rb") as f:
+                    self._send(200, f.read(), "text/html; charset=utf-8", cookie)
+            elif u.path == "/api/arch/studio":
+                return self._send(*web_arch.studio_state(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
             elif u.path == "/api/arch/element_map":
                 code_am, body_am = web_arch.element_map_action(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query))
                 return self._send(code_am, body_am)
@@ -4004,9 +4010,13 @@ def make_handler(sess, token, hosts, data_dir):
                                print_mode=str(body.get("print_mode") or "auto").strip().lower(), design_mode=d_mode, docs_flag=flag,
                                auto_eng=body.get("auto_eng"), web_search=body.get("web_search"))
                 self._send(200 if ok else 409, {"ok": True} if ok else {"error": "busy"})
-            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/mech/params", "/api/mech/export", "/api/mech/render", "/api/arch/build", "/api/arch/render", "/api/design_unit", "/api/select_model", "/api/pick_folder", "/api/take_drop", "/api/native_drop", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills", "/api/materials", "/api/save_note"):
+            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/mech/params", "/api/mech/export", "/api/mech/render", "/api/arch/build", "/api/arch/render", "/api/design_unit", "/api/select_model", "/api/pick_folder", "/api/take_drop", "/api/native_drop", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills", "/api/materials", "/api/save_note", "/api/arch/studio/pipeline", "/api/arch/studio/run"):
                 if not sess.local:
                     return self._send(403, {"error": "settings and quit are only available when the chat is bound to this computer (no --allow-remote)"})
+                if u.path == "/api/arch/studio/pipeline":
+                    return self._send(*web_arch.studio_save(sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
+                if u.path == "/api/arch/studio/run":
+                    return self._send(*web_arch.studio_run(sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
                 if u.path == "/api/arch/build":
                     return self._send(*web_arch.build_action(sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
                 if u.path == "/api/arch/render":

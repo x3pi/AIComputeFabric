@@ -271,6 +271,7 @@ def run_archviz_studio(
         "project_id": spec.get("project_id"),
         "revision": rev,
         "gates": gates_res,
+        "asset_coverage": coverage,
         "baseline_glb": baseline_glb_info,
         "archviz_glb": archviz_glb_info,
         "pbr_stats": bl_res.get("pbr_stats"),

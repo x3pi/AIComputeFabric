@@ -102,6 +102,22 @@ def cmd_diff(a):
     return 0
 
 
+def cmd_studio(a):
+    from .studio import runner
+    if a.show:
+        pl, src = runner.load_pipeline(a.project or None)
+        print(json.dumps({"source": src, "errors": runner.validate_pipeline(pl), "pipeline": pl}, ensure_ascii=False, indent=2))
+        return 0
+    if a.validate:
+        with open(a.validate, encoding="utf-8") as f:
+            errs = runner.validate_pipeline(json.load(f))
+        print(json.dumps({"ok": not errs, "errors": errs}, ensure_ascii=False, indent=2))
+        return 0 if not errs else 2
+    res = runner.run_studio(a.project, rev=a.rev or None, apply=a.apply, max_rounds=a.rounds or None, build=not a.no_build)
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_learn(a):
     from . import practice_learning as pl
     if a.approve:
@@ -460,6 +476,16 @@ def main(argv=None):
     p.add_argument("--requested-by", default="", help="Ai yêu cầu (vd. CDT, KS_KC, KTS_CT)")
     p.add_argument("--source", default="", help="client_comment | engineer_markup | architect_review | gate_failure | data_intake | other")
     p.set_defaults(fn=cmd_diff)
+
+    p = sub.add_parser("studio", help="Họp phối hợp bộ môn nhiều vai theo quy trình dữ liệu (xem/sửa ở trang /studio)")
+    p.add_argument("--project", default="")
+    p.add_argument("--rev", default="")
+    p.add_argument("--apply", action="store_true", help="Áp patch máy được chấp nhận vào revision mới rồi họp tiếp")
+    p.add_argument("--rounds", type=int, default=0)
+    p.add_argument("--no-build", action="store_true")
+    p.add_argument("--show", action="store_true", help="In quy trình đang hiệu lực và nguồn (base/office/project)")
+    p.add_argument("--validate", default="", help="Kiểm tra một file quy trình JSON")
+    p.set_defaults(fn=cmd_studio)
 
     p = sub.add_parser("learn", help="Học từ lịch sử dự án: đề xuất chuẩn văn phòng có bằng chứng; chỉ áp dụng khi được duyệt")
     p.add_argument("--root", default=".", help="Thư mục chứa các dự án (mỗi dự án có revisions/)")

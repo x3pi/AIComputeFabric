@@ -1,0 +1,313 @@
+"""Design studio round (họp phối hợp bộ môn) driven by a data pipeline.
+
+Layers (highest wins, whole document): <project>/studio_pipeline.json  >  <office_dir>/studio_pipeline.json  >  base.
+Each enabled step = one role agent calling one whitelisted tool; markups are collected, conflicting machine patches on the
+same element are arbitrated by role priority (chair = lead architect), accepted machine patches are merged into one SpecPatch,
+and minutes are written to <project>/studio/<rev>/round_<n>/. Applying the patch is opt-in (creates a new revision through
+the normal patch_and_diff path, so it lands in the revision log and the learning loop).
+"""
+import copy
+import datetime
+import json
+import os
+import shutil
+
+from ..lib_store import _base_dir, office_dir
+from . import tools as T
+
+PIPELINE_FILE = "studio_pipeline.json"
+
+
+def _base_path():
+    return os.path.join(_base_dir(), "studio", PIPELINE_FILE)
+
+
+def load_pipeline(project_dir: str = None) -> tuple:
+    """-> (pipeline, source) where source is 'project' | 'office' | 'base'."""
+    cands = []
+    if project_dir:
+        cands.append(("project", os.path.join(project_dir, PIPELINE_FILE)))
+    od = office_dir()
+    if od:
+        cands.append(("office", os.path.join(od, PIPELINE_FILE)))
+    cands.append(("base", _base_path()))
+    for src, p in cands:
+        if os.path.isfile(p):
+            with open(p, encoding="utf-8") as f:
+                return json.load(f), src
+    raise FileNotFoundError(_base_path())
+
+
+def validate_pipeline(pl: dict) -> list:
+    """All problems found (empty list = valid). Only registered tools, known roles, typed params, acyclic order."""
+    errs = []
+    if not isinstance(pl, dict):
+        return ["pipeline phải là object JSON"]
+    if pl.get("schema") != "cadfabric.studio_pipeline.v1":
+        errs.append("schema phải là cadfabric.studio_pipeline.v1")
+    roles = pl.get("roles") or []
+    rids = [r.get("id") for r in roles if isinstance(r, dict)]
+    if len(rids) != len(set(rids)) or not all(rids):
+        errs.append("roles: id trống hoặc trùng")
+    rset = set(rids)
+    arb = pl.get("arbitration") or {}
+    if arb.get("chair") not in rset:
+        errs.append(f"arbitration.chair '{arb.get('chair')}' không phải vai đã khai báo")
+    for r in arb.get("priority") or []:
+        if r not in rset:
+            errs.append(f"arbitration.priority có vai lạ '{r}'")
+    loop = pl.get("loop") or {}
+    if not isinstance(loop.get("max_rounds", 1), int) or not (1 <= loop.get("max_rounds", 1) <= 10):
+        errs.append("loop.max_rounds phải là số nguyên 1..10")
+    steps = pl.get("steps") or []
+    sids = [s.get("id") for s in steps if isinstance(s, dict)]
+    if not steps:
+        errs.append("steps trống")
+    if len(sids) != len(set(sids)) or not all(sids):
+        errs.append("steps: id trống hoặc trùng")
+    sset = set(sids)
+    for s in steps:
+        sid = s.get("id")
+        if s.get("tool") not in T.REGISTRY:
+            errs.append(f"bước {sid}: công cụ '{s.get('tool')}' không có trong danh sách trắng ({', '.join(sorted(T.REGISTRY))})")
+            continue
+        if s.get("role") not in rset:
+            errs.append(f"bước {sid}: vai '{s.get('role')}' chưa khai báo")
+        schema = T.REGISTRY[s["tool"]][1]
+        for k, v in (s.get("params") or {}).items():
+            if k not in schema:
+                errs.append(f"bước {sid}: tham số lạ '{k}' cho {s['tool']}")
+            elif not isinstance(v, schema[k][0]):
+                errs.append(f"bước {sid}: tham số '{k}' sai kiểu")
+        sev = (s.get("params") or {}).get("severity")
+        if sev is not None and sev not in T.SEVERITIES:
+            errs.append(f"bước {sid}: severity phải là {'/'.join(T.SEVERITIES)}")
+        for a in s.get("after") or []:
+            if a not in sset:
+                errs.append(f"bước {sid}: 'after' trỏ tới bước không tồn tại '{a}'")
+    if not errs:
+        try:
+            order_steps(pl)
+        except ValueError as e:
+            errs.append(str(e))
+    return errs
+
+
+def order_steps(pl: dict) -> list:
+    steps = {s["id"]: s for s in pl["steps"]}
+    done, out, temp = set(), [], set()
+
+    def visit(sid):
+        if sid in done:
+            return
+        if sid in temp:
+            raise ValueError(f"vòng lặp phụ thuộc tại bước {sid}")
+        temp.add(sid)
+        for a in steps[sid].get("after") or []:
+            visit(a)
+        temp.discard(sid)
+        done.add(sid)
+        out.append(steps[sid])
+
+    for s in pl["steps"]:
+        visit(s["id"])
+    return out
+
+
+def save_pipeline(pl: dict, scope: str, project_dir: str = None) -> str:
+    errs = validate_pipeline(pl)
+    if errs:
+        raise ValueError("; ".join(errs))
+    if scope == "project":
+        if not project_dir or not os.path.isdir(project_dir):
+            raise ValueError("cần thư mục dự án")
+        path = os.path.join(project_dir, PIPELINE_FILE)
+    elif scope == "office":
+        path = os.path.join(office_dir(create=True), PIPELINE_FILE)
+    else:
+        raise ValueError("scope phải là 'project' hoặc 'office'")
+    if os.path.isfile(path):
+        shutil.copy2(path, path + ".bak-" + datetime.datetime.now().strftime("%Y%m%d%H%M%S"))
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(pl, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+    return path
+
+
+def reset_pipeline(scope: str, project_dir: str = None) -> str | None:
+    """Remove an override (backup kept) so the next layer applies again."""
+    path = os.path.join(project_dir, PIPELINE_FILE) if scope == "project" and project_dir else (
+        os.path.join(office_dir() or "", PIPELINE_FILE) if scope == "office" else "")
+    if path and os.path.isfile(path):
+        shutil.move(path, path + ".bak-" + datetime.datetime.now().strftime("%Y%m%d%H%M%S"))
+        return path
+    return None
+
+
+def arbitrate(markups: list, pl: dict) -> dict:
+    """Machine patches touching the same element from different roles: higher-priority role wins, others DEFERRED."""
+    prio = {r: i for i, r in enumerate((pl.get("arbitration") or {}).get("priority") or [])}
+    claims = {}
+    for m in markups:
+        if m.get("proposed_patch"):
+            for t in m.get("targets") or []:
+                claims.setdefault(t, []).append(m)
+    conflicts = []
+    for t, ms in sorted(claims.items()):
+        roles = {m["role"] for m in ms}
+        if len(roles) < 2:
+            continue
+        win = min(ms, key=lambda m: (prio.get(m["role"], 999), m["id"]))
+        for m in ms:
+            if m["role"] != win["role"] and m["status"] != "DEFERRED":
+                m["status"] = "DEFERRED"
+                m["decision_vi"] = f"Hoãn: {win['role']} ưu tiên hơn trên cấu kiện {t} (phiếu {win['id']})"
+        conflicts.append({"target": t, "roles": sorted(roles), "winner": win["role"], "winner_markup": win["id"]})
+    ops, src = [], []
+    for m in markups:
+        if m.get("proposed_patch") and m["status"] == "OPEN":
+            m["status"] = "ACCEPTED_FOR_PATCH"
+            ops += m["proposed_patch"].get("operations") or []
+            src.append(m["id"])
+    for m in markups:
+        if m["status"] == "OPEN":
+            m["status"] = "CHỜ_NGƯỜI" if m.get("needs") == "human" else "MÁY_CHƯA_CÓ_CÁCH_SỬA"
+    return {"conflicts": conflicts, "patch": {"operations": ops}, "patch_from": src}
+
+
+def run_round(project_dir: str, rev: str = None, round_no: int = None, pipeline: dict = None) -> dict:
+    from .. import engine as E
+    if not rev:
+        rev, _ = E.latest_and_next_rev(project_dir)
+    pl, src = (pipeline, "given") if pipeline else load_pipeline(project_dir)
+    errs = validate_pipeline(pl)
+    if errs:
+        raise ValueError("Quy trình studio không hợp lệ: " + "; ".join(errs))
+    rdir = E.rev_dir(project_dir, rev)
+    with open(os.path.join(rdir, "design_spec.json"), encoding="utf-8") as f:   # review reads, never re-derives
+        spec = json.load(f)
+    sroot = os.path.join(project_dir, "studio", rev)
+    if round_no is None:
+        round_no = 1 + max([int(d.split("_")[1]) for d in (os.listdir(sroot) if os.path.isdir(sroot) else []) if d.startswith("round_") and d.split("_")[1].isdigit()] or [0])
+    roles = {r["id"]: r for r in pl["roles"]}
+    markups, step_log = [], []
+    for s in order_steps(pl):
+        if not s.get("enabled", True):
+            step_log.append({"id": s["id"], "role": s["role"], "tool": s["tool"], "status": "TẮT"})
+            continue
+        fn, schema, _d = T.REGISTRY[s["tool"]]
+        params = {k: v[1] for k, v in schema.items()}
+        params.update(s.get("params") or {})
+        ctx = {"project_dir": project_dir, "rev": rev, "rdir": rdir, "spec": spec, "pipeline": pl, "role": s["role"]}
+        try:
+            got = fn(ctx, params) or []
+            st = "XONG"
+        except Exception as e:  # noqa: BLE001 - one broken tool must not hide the other roles' findings
+            got = [{"severity": "MAJOR", "title_vi": f"Công cụ {s['tool']} lỗi: {str(e)[:200]}", "needs": "machine", "evidence": "", "gate": None, "targets": []}]
+            st = "LỖI"
+        for i, m in enumerate(got):
+            m.update({"id": f"R{round_no}-{s['id']}-{i + 1}", "role": s["role"], "role_vi": roles[s["role"]].get("name_vi"), "step_id": s["id"], "status": "OPEN"})
+            m.setdefault("proposed_patch", None)
+            markups.append(m)
+        step_log.append({"id": s["id"], "role": s["role"], "tool": s["tool"], "status": st, "markups": len(got)})
+    # the same machine-side finding from several roles (e.g. revision not built yet) is one markup, not N
+    seen, uniq = {}, []
+    for m in markups:
+        key = (m["title_vi"], m.get("gate")) if m.get("needs") == "machine" and not m.get("proposed_patch") else None
+        if key and key in seen:
+            seen[key].setdefault("also_raised_by", []).append(m["role"])
+            continue
+        if key:
+            seen[key] = m
+        uniq.append(m)
+    markups = uniq
+    arb = arbitrate(markups, pl)
+    sev_rank = {s: i for i, s in enumerate(T.SEVERITIES)}
+    markups.sort(key=lambda m: (sev_rank.get(m.get("severity"), 9), m["id"]))
+    summary = {
+        "by_severity": {s: sum(1 for m in markups if m.get("severity") == s) for s in T.SEVERITIES},
+        "by_role": {r: sum(1 for m in markups if m["role"] == r) for r in roles if any(m["role"] == r for m in markups)},
+        "waiting_for_people": sum(1 for m in markups if m["status"] == "CHỜ_NGƯỜI"),
+        "machine_ops": len(arb["patch"]["operations"]),
+    }
+    out_dir = os.path.join(sroot, f"round_{round_no}")
+    os.makedirs(out_dir, exist_ok=True)
+    res = {"project": os.path.basename(os.path.abspath(project_dir)), "rev": rev, "round": round_no, "pipeline_source": src,
+           "pipeline_name": pl.get("name"), "ts": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+           "steps": step_log, "markups": markups, "conflicts": arb["conflicts"], "consolidated_patch": arb["patch"],
+           "patch_from": arb["patch_from"], "summary": summary, "dir": out_dir}
+    with open(os.path.join(out_dir, "markups.json"), "w", encoding="utf-8") as f:
+        json.dump(res, f, ensure_ascii=False, indent=2)
+    with open(os.path.join(out_dir, "consolidated_patch.json"), "w", encoding="utf-8") as f:
+        json.dump(arb["patch"], f, ensure_ascii=False, indent=2)
+    with open(os.path.join(out_dir, "bien_ban.md"), "w", encoding="utf-8") as f:
+        f.write(minutes_markdown(res, pl))
+    from .. import practice_learning
+    practice_learning.log_event(project_dir, "studio_round", {"rev": rev, "round": round_no, "summary": summary,
+                                                             "failed_gates": sorted({m["gate"] for m in markups if m.get("gate") and m["severity"] in ("BLOCKER", "MAJOR")})})
+    return res
+
+
+def minutes_markdown(res: dict, pl: dict) -> str:
+    chair = (pl.get("arbitration") or {}).get("chair")
+    L = [f"# Biên bản họp phối hợp bộ môn — {res['project']} `{res['rev']}` · vòng {res['round']}", "",
+         f"- Quy trình: **{res.get('pipeline_name')}** (nguồn: {res['pipeline_source']}) · chủ trì: {chair} · {res['ts']}",
+         f"- Phiếu: " + ", ".join(f"{k} {v}" for k, v in res["summary"]["by_severity"].items()) +
+         f" · chờ người: {res['summary']['waiting_for_people']} · thao tác máy đề xuất: {res['summary']['machine_ops']}",
+         "- Máy chỉ lập biên bản & đề xuất; mọi quyết định thiết kế/ký là của người có trách nhiệm.", "",
+         "## Phiếu góp ý", "", "| Phiếu | Vai | Mức | Nội dung | Bằng chứng | Trạng thái |", "|---|---|---|---|---|---|"]
+    for m in res["markups"]:
+        L.append(f"| {m['id']} | {m.get('role_vi') or m['role']} | {m['severity']} | {m['title_vi']} | {str(m.get('evidence', ''))[:160]} | {m['status']}{(' — ' + m['decision_vi']) if m.get('decision_vi') else ''} |")
+    if res["conflicts"]:
+        L += ["", "## Xung đột & phân xử", ""] + [f"- {c['target']}: {', '.join(c['roles'])} → {c['winner']} ({c['winner_markup']})" for c in res["conflicts"]]
+    L += ["", "## Patch hợp nhất (máy đề xuất)", "", f"{res['summary']['machine_ops']} thao tác từ phiếu {', '.join(res['patch_from']) or '—'} → `consolidated_patch.json`.",
+          "", "## Các bước đã chạy", ""] + [f"- {s['id']} ({s['role']} · {s['tool']}): {s['status']}" for s in res["steps"]]
+    return "\n".join(L) + "\n"
+
+
+def run_studio(project_dir: str, rev: str = None, apply: bool = None, max_rounds: int = None, build: bool = True) -> dict:
+    """One or more rounds. With apply, accepted machine patches go through patch_and_diff (revision log, reason =
+    markup ids) and the new revision is rebuilt before the next round. Stops when no machine patch is left."""
+    from .. import engine as E
+    pl, _src = load_pipeline(project_dir)
+    loop = pl.get("loop") or {}
+    apply = bool(loop.get("auto_apply_machine_patches")) if apply is None else apply
+    n_max = int(max_rounds or loop.get("max_rounds") or 1)
+    if not rev:
+        rev, _ = E.latest_and_next_rev(project_dir)
+    rounds = []
+    for _ in range(n_max):
+        res = run_round(project_dir, rev)
+        rounds.append({k: res[k] for k in ("rev", "round", "summary", "dir")})
+        ops = res["consolidated_patch"]["operations"]
+        if not (apply and ops):
+            break
+        _, nxt = E.latest_and_next_rev(project_dir)
+        patch = {"operations": copy.deepcopy(ops), "meta": {
+            "reason": f"Họp phối hợp {rev} vòng {res['round']}: " + "; ".join(m["title_vi"] for m in res["markups"] if m["id"] in res["patch_from"])[:600],
+            "requested_by": ",".join(sorted({m["role"] for m in res["markups"] if m["id"] in res["patch_from"]})),
+            "source": "architect_review"}}
+        E.patch_and_diff(project_dir, rev, nxt, patch)
+        if build:
+            E.build_full_bim_package(project_dir, rev=nxt)
+        rev = nxt
+    return {"rounds": rounds, "final_rev": rev, "applied": apply}
+
+
+def list_rounds(project_dir: str) -> list:
+    out = []
+    root = os.path.join(project_dir, "studio")
+    if not os.path.isdir(root):
+        return out
+    for rev in sorted(os.listdir(root)):
+        for d in sorted(os.listdir(os.path.join(root, rev))):
+            p = os.path.join(root, rev, d, "markups.json")
+            if os.path.isfile(p):
+                try:
+                    with open(p, encoding="utf-8") as f:
+                        r = json.load(f)
+                    out.append({"rev": rev, "round": r["round"], "ts": r["ts"], "summary": r["summary"]})
+                except (OSError, ValueError, KeyError):
+                    continue
+    return out

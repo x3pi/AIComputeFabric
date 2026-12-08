@@ -1964,6 +1964,7 @@ if($("modebtn"))$("modebtn").onclick=e=>{e.stopPropagation();const cur=($("s_mod
   {label:(cur==="arch"?"✔ ":"")+"🏛 Kiến trúc & OpenBIM (IFC4 + PDF + BOQ)",fn:()=>setModeChoice("arch")},
   {label:(cur==="scene"?"✔ ":"")+"🎨 Cảnh & Mô hình 3D (Blender / .3mf)",fn:()=>setModeChoice("scene")},
   "-",
+  {label:"🏛 Studio thiết kế nhiều vai (quy trình & biên bản họp)…",fn:()=>window.open("/studio","_blank","noopener")},
   {label:"⚙ Cấu hình vai trò Agent trong Cài đặt…",fn:openSettings}
  ])};
 function delAdv(id){if(!confirm("Xoá model này khỏi danh sách? (có hiệu lực sau khi bấm Lưu)"))return;custom=custom.filter(a=>a.id!==id);delete advKeys[id];if($("s_planner").value===id)$("s_planner").value="nothink";if($("s_worker").value===id)$("s_worker").value="qwen";relist()}
