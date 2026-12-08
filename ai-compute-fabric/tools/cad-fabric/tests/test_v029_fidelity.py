@@ -23,13 +23,34 @@ class SceneRulesTest(unittest.TestCase):
         self.assertEqual(r["glass"]["by_storey"]["upper"], "reflective_upper")
         self.assertEqual(r["glass"]["by_storey"]["ground"], "clear")  # untouched base key survives the merge
         self.assertTrue(r["context"]["reflection_trees"]["enabled"])
-        self.assertTrue(r["context"]["adjacent_buildings"]["enabled"])
+        self.assertFalse(r["context"]["adjacent_buildings"]["enabled"])  # base default off (2026-12-08 decision)
+        self.assertGreaterEqual(r["context"]["ground_extent_m"], 30)  # street runs past the camera frustum
 
     def test_base_defaults_no_fake_trees(self):
         r = lib_store.load_scene_build_rules(company_dir=tempfile.mkdtemp())
         self.assertFalse(r["context"]["reflection_trees"]["enabled"])
         self.assertEqual(r["indoor_planters"]["mode"], "pot_only")
         self.assertIn("vegetation", set(r["placeholders"]["material_categories"].values()))
+
+
+class LightingRulesDataTest(unittest.TestCase):
+    KNOWN = {"world", "hdri_str", "sun_e", "sun_rot", "sun_col", "int_mult", "exp", "view_transform", "look", "sky_sun_elevation_deg",
+             "sky_sun_rotation_deg", "sky_tint_hex", "hdri_rotation_deg", "emission_mult"}
+
+    def test_presets_use_known_keys_and_values(self):
+        r = director.load_archviz_rules({})
+        pres = r["lighting"]["presets"]
+        for name, p in pres.items():
+            if name.startswith("_"):
+                continue
+            self.assertLessEqual(set(p) - self.KNOWN, set(), name)
+            self.assertIn(p.get("world", "hdri"), ("hdri", "sky"), name)
+        self.assertEqual(pres["daylight"]["view_transform"], "Khronos PBR Neutral")
+
+    def test_spec_override_reaches_lighting(self):
+        r = director.load_archviz_rules({"archviz_overrides": {"lighting": {"presets": {"daylight": {"exp": 1.0}}}}})
+        self.assertEqual(r["lighting"]["presets"]["daylight"]["exp"], 1.0)
+        self.assertEqual(r["lighting"]["presets"]["daylight"]["view_transform"], "Khronos PBR Neutral")
 
 
 class LoggiaDoorRuleTest(unittest.TestCase):
@@ -92,6 +113,17 @@ class PaintFidelityTest(unittest.TestCase):
             r = qa.measure_paint_fidelity({"01_f.png": [{"zone_id": "Z", "albedo_hex": "#F7ECD6", "points_uv": [[0.5, 0.5]] * 50}]}, d, {})[0]
             self.assertEqual(r["status"], "FAIL", r)
             self.assertLess(r["delta_c"], 60)
+
+    def test_evidence_overlay_written(self):
+        with tempfile.TemporaryDirectory() as d:
+            _img(os.path.join(d, "01_f.png"), (247, 236, 214))
+            ev = os.path.join(d, "ev")
+            r = qa.measure_paint_fidelity({"01_f.png": [{"zone_id": "Z", "albedo_hex": "#F7ECD6", "points_uv": [[0.5, 0.5]] * 5}]}, d,
+                                          dict(self.PC, evidence_dir=ev))[0]
+            self.assertTrue(os.path.isfile(r["evidence_png"]))
+            px = Image.open(r["evidence_png"]).convert("RGB").getpixel((50 + 3, 25))
+            self.assertGreater(px[0], 200)
+            self.assertLess(px[1], 120)  # magenta ring drawn on the sampled point
 
     def test_warn_band(self):
         with tempfile.TemporaryDirectory() as d:

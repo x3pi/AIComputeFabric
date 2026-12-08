@@ -810,6 +810,9 @@ def _instantiate_cc0_3d_assets_and_people(scene_manifest: dict, job: dict = None
             "group_replacements": grp_stats["resolved"], "placeholders": ph_stats}
 
 
+_LIGHTING_RULES: dict = {}
+
+
 def _configure_hdri_and_lighting_preset(preset_id: str, hdri_path: str, base_light_energies: dict, base_emissions: dict):
     """Switch scene lighting cleanly between `daylight`, `golden_hour`, `blue_hour`, and `interior_soft`."""
     sc = bpy.context.scene
@@ -827,7 +830,14 @@ def _configure_hdri_and_lighting_preset(preset_id: str, hdri_path: str, base_lig
         "blue_hour": {"hdri_str": 0.34, "sun_e": 0.0, "sun_rot": (85.0, 0.0, -40.0), "sun_col": (0.4, 0.5, 0.8), "int_mult": 2.65, "exp": 0.28},
         "interior_soft": {"hdri_str": 1.15, "sun_e": 2.6, "sun_rot": (54.0, 6.0, -34.0), "sun_col": (1.0, 0.95, 0.88), "int_mult": 1.15, "exp": 0.08},
     }
+    for k, v in (_LIGHTING_RULES.get("presets") or {}).items():  # data (archviz_rules.lighting) wins over defaults
+        if isinstance(v, dict):
+            cfg_map[k] = dict(cfg_map.get(k) or {}, **v)
     p = cfg_map.get(preset_id, cfg_map["daylight"])
+    p.setdefault("view_transform", "AgX")
+    p.setdefault("look", "AgX - Medium High Contrast")
+    if p.get("world") == "sky":
+        hdri_path = ""  # procedural Nishita sky at the preset's sun elevation instead of the HDRI
 
     if hdri_path and os.path.isfile(hdri_path):
         env_tex = nt.nodes.new("ShaderNodeTexEnvironment")
@@ -836,12 +846,42 @@ def _configure_hdri_and_lighting_preset(preset_id: str, hdri_path: str, base_lig
     else:
         sky = nt.nodes.new("ShaderNodeTexSky")
         sky.sky_type = "NISHITA"
-        sky.sun_elevation = math.radians(2.0 if preset_id == "blue_hour" else 40.0)
-        nt.links.new(sky.outputs["Color"], bg.inputs["Color"])
+        sky.sun_elevation = math.radians(float(p.get("sky_sun_elevation_deg", 2.0 if preset_id == "blue_hour" else 40.0)))
+        if "sky_sun_rotation_deg" in p:
+            sky.sun_rotation = math.radians(float(p["sky_sun_rotation_deg"]))
+        if p.get("sky_tint_hex"):
+            # tint the physical sky (e.g. deep twilight blue) without touching the sun/interior lights
+            tint = nt.nodes.new("ShaderNodeMix")
+            tint.data_type = "RGBA"
+            tint.blend_type = "MULTIPLY"
+            tint.inputs["Factor"].default_value = 1.0
+            tint.inputs[7].default_value = _hex_lin(p["sky_tint_hex"])
+            nt.links.new(sky.outputs["Color"], tint.inputs[6])
+            nt.links.new(tint.outputs[2], bg.inputs["Color"])
+        else:
+            nt.links.new(sky.outputs["Color"], bg.inputs["Color"])
 
     bg.inputs["Strength"].default_value = p["hdri_str"]
     nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
     sc.view_settings.exposure = p["exp"]
+    if p.get("view_transform"):
+        try:
+            sc.view_settings.view_transform = p["view_transform"]
+        except TypeError:  # older Blender without this transform: keep the current one
+            pass
+    if p.get("look"):
+        try:
+            sc.view_settings.look = p["look"]
+        except TypeError:
+            pass
+    if p.get("hdri_rotation_deg") is not None and hdri_path and os.path.isfile(hdri_path):
+        env = next((n for n in nt.nodes if n.type == "TEX_ENVIRONMENT"), None)
+        if env is not None:
+            mp = nt.nodes.new("ShaderNodeMapping")
+            tc = nt.nodes.new("ShaderNodeTexCoord")
+            mp.inputs["Rotation"].default_value[2] = math.radians(float(p["hdri_rotation_deg"]))
+            nt.links.new(tc.outputs["Generated"], mp.inputs["Vector"])
+            nt.links.new(mp.outputs["Vector"], env.inputs["Vector"])
 
     sun = bpy.data.objects.get("TropicalMorningSun")
     if not sun:
@@ -864,7 +904,7 @@ def _configure_hdri_and_lighting_preset(preset_id: str, hdri_path: str, base_lig
         if mat and mat.use_nodes:
             bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
             if bsdf and "Emission Strength" in bsdf.inputs:
-                bsdf.inputs["Emission Strength"].default_value = base_em * (1.85 if preset_id == "blue_hour" else 1.0)
+                bsdf.inputs["Emission Strength"].default_value = base_em * float(p.get("emission_mult", 1.85 if preset_id == "blue_hour" else 1.0))
 
 
 def run_archviz_job(job: dict) -> dict:
@@ -890,6 +930,8 @@ def run_archviz_job(job: dict) -> dict:
     # 2. Upgrade Koi Pond water + Carport Pergola + PBR Textures + Real-World Cubic UVs + CC0 3D Assets!
     _upgrade_koi_pond_and_carport_pergola(spec)
     av_rules = job.get("archviz_rules") or {}
+    _LIGHTING_RULES.clear()
+    _LIGHTING_RULES.update(av_rules.get("lighting") or {})
     pbr_stats = _upgrade_materials_to_pbr(material_mapping, av_rules)
     _apply_world_cubic_uvs(pbr_stats["scale_by_bmat"])
     pbr_stats["cladding"] = _apply_cladding(spec, av_rules, material_mapping)

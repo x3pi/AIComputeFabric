@@ -904,6 +904,8 @@ def build_scene_from_spec(spec: dict):
     else:
         # 0. Urban Street, Stone Paver Sidewalk, White Plinth Step & Out-of-Camera Reflection Trees!
         ext_side = 12.0 if (spec.get("facade_profile") == "unitized_curtain_wall" or spec.get("typology_id") == "high_rise_tower") else 9.0
+        # Street context reaches past every camera frustum (no "model on a table" edge); extent is data.
+        ext_side = max(ext_side, float(((srules.get("context") or {}).get("ground_extent_m")) or 0.0))
         add_box("CTX_Sidewalk", (-ext_side, -6.5 if ext_side > 10 else -2.65, -0.14), (W + ext_side, 0.25, 0.0), mats["sidewalk"], col_decor)
         paver_grooves = [
             ((sx_i * 0.80 - 0.008, -6.5 if ext_side > 10 else -2.65, -0.002), (sx_i * 0.80 + 0.008, 0.0, 0.002))
@@ -911,7 +913,8 @@ def build_scene_from_spec(spec: dict):
         ]
         _add_boxes_batched("CTX_PaverGrooves", paver_grooves, mats["sidewalk_joint"], col_decor)
         add_box("CTX_Curb", (-ext_side, -6.65 if ext_side > 10 else -2.80, -0.22), (W + ext_side, -6.5 if ext_side > 10 else -2.65, 0.01), mats["plinth_white"], col_decor)
-        add_box("CTX_Asphalt", (-16.0, -24.0, -0.24), (W + 16.0, -6.65 if ext_side > 10 else -2.80, -0.12), mats["asphalt"], col_decor)
+        _road_far = float(((srules.get("context") or {}).get("road_far_m")) or 24.0)
+        add_box("CTX_Asphalt", (-max(16.0, ext_side), -_road_far, -0.24), (W + max(16.0, ext_side), -6.65 if ext_side > 10 else -2.80, -0.12), mats["asphalt"], col_decor)
         add_box("CTX_ShopPlinth", (0.0, -0.12, 0.0), (W, 0.30, 0.12), mats["plinth_white"], col_main)
         add_box("CTX_GroundRear", (-ext_side, 0.0, -0.20), (W + ext_side, D + 8.0, -0.02), mats["sidewalk"], col_decor)
 
@@ -938,10 +941,29 @@ def build_scene_from_spec(spec: dict):
             adj_mat = make_mat("ContextAdjacentFacade", adj.get("albedo_hex") or "#D9D4CB", roughness=float(adj.get("roughness") or 0.85))
             skip_k = aw.get("skip_sides_with") or []
             site_d = spec.get("site") or {}
-            if not (skip_k and float(site_d.get(skip_k[0]) or 0) > 0):
-                add_box("CTX_AdjacentBuilding_L", (-gap - aw_m, y0a, 0.0), (-gap, y0a + ad, tot_h * float(hr[0])), adj_mat, col_decor)
-            if not (len(skip_k) > 1 and float(site_d.get(skip_k[1]) or 0) > 0):
-                add_box("CTX_AdjacentBuilding_R", (W + gap, y0a, 0.0), (W + gap + aw_m, y0a + ad, tot_h * float(hr[-1])), adj_mat, col_decor)
+            # A row of simple street-front blocks per side: widths/heights cycle through the data lists.
+            widths = adj.get("widths_m") or [aw_m]
+            hl = adj.get("height_ratios_left") or [hr[0]]
+            hrr = adj.get("height_ratios_right") or [hr[-1]]
+            n_side = int(adj.get("count_per_side") or 1)
+            win_mat = make_mat("ContextWindowDark", adj.get("window_hex") or "#3A3F45", roughness=0.25) if adj.get("window_bands") else None
+            for side, hlist, sgn in (("L", hl, -1), ("R", hrr, 1)):
+                if (side == "L" and skip_k and float(site_d.get(skip_k[0]) or 0) > 0) or \
+                        (side == "R" and len(skip_k) > 1 and float(site_d.get(skip_k[1]) or 0) > 0):
+                    continue
+                edge = -gap if side == "L" else W + gap
+                for k in range(n_side):
+                    bw = float(widths[k % len(widths)])
+                    bh = tot_h * float(hlist[k % len(hlist)])
+                    x0b, x1b = (edge - bw, edge) if side == "L" else (edge, edge + bw)
+                    add_box(f"CTX_AdjacentBuilding_{side}{k}", (x0b, y0a, 0.0), (x1b, y0a + ad, bh), adj_mat, col_decor)
+                    if win_mat is not None:
+                        # dark window bands per storey (3.4 m) so blocks read as buildings, not plain massing
+                        zf = 3.4
+                        while zf + 1.6 < bh:
+                            add_box(f"CTX_AdjacentWin_{side}{k}_{zf:.1f}", (x0b + 0.35, y0a - 0.03, zf), (x1b - 0.35, y0a, zf + 1.5), win_mat, col_decor)
+                            zf += 3.4
+                    edge = x0b if side == "L" else x1b
 
     # 1. Slabs & Floors (with exact N-void 2D subtraction for stairwell, glass home-lift & atrium openings!)
     try:

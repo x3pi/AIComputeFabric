@@ -428,7 +428,8 @@
   },
   "glass_overrides": {
     "_note": "Kính ArchViz (Principled): alpha thấp = trong hơn. Áp cho vật liệu kính đã dựng theo scene_build_rules.glass.",
-    "ClearArchGlass": {"base_hex": "#F0FAFC", "roughness": 0.015, "ior": 1.46, "transmission": 0.94, "alpha": 0.26}
+    "ClearArchGlass": {"base_hex": "#F0FAFC", "roughness": 0.015, "ior": 1.46, "transmission": 0.94, "alpha": 0.26},
+    "TemperedBalustradeGlass": {"base_hex": "#EEF5F4", "roughness": 0.02, "ior": 1.5, "transmission": 0.95, "alpha": 0.22}
   },
   "cladding": {
     "_note": "Hệ vật liệu ốp & hướng ốp. Vùng ốp = spec['cladding_spec'] (danh sách) gộp lên default_zones theo zone_id. targets: material (tên vật liệu Blender) và/hoặc object_regex. orientation: vertical|horizontal|grid_panel|stacked_bond|running_bond|isotropic. module_mm=[rộng, cao] theo mặt đứng.",
@@ -465,6 +466,15 @@
     "actions": {
       "paint_chroma": {"albedo_preserve": {"by_key": {"stucco_cream": 1.0}}},
       "placeholder_leak": {"placeholders": {"by_category": {"vegetation": {"on_unreplaced": "remove"}}}}
+    }
+  },
+  "lighting": {
+    "_note": "Preset ánh sáng theo cảnh (ghi đè từng khoá lên mặc định trong code). world: hdri | sky (bầu trời Nishita thủ tục). view_transform/look: quản lý màu Blender (AgX...). exp = exposure. int_mult = nhân đèn nội thất; emission_mult = nhân LED/đèn phát sáng.",
+    "presets": {
+      "_calibration": "2026-12-08 quét 13 phương án trên nhà hàng (ảnh 01, G11): AgX làm mất ~50% sắc độ màu sơn kem (b* 6 vs 12); Khronos PBR Neutral giữ sắc độ (ΔC 6.1 -> 1.9).",
+      "daylight": {"view_transform": "Khronos PBR Neutral", "look": "None", "exp": 0.45, "sun_e": 6.0, "hdri_str": 0.7},
+      "interior_soft": {"view_transform": "Khronos PBR Neutral", "look": "None", "exp": 0.3},
+      "blue_hour": {"world": "sky", "sky_sun_elevation_deg": -1.0, "sky_tint_hex": "#5F86D6", "hdri_str": 1.6, "int_mult": 2.8, "exp": 0.6}
     }
   }
 }

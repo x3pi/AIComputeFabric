@@ -277,7 +277,8 @@ def run_archviz_studio(
     # G11 (deterministic): placeholder leak + painted facade chroma measured on ray-cast masks.
     final_dir = os.path.join(archviz_dir, "renders", "final")
     fid_rules = av_rules.get("fidelity") or {}
-    paint_rows = qa.measure_paint_fidelity(bl_res.get("paint_masks") or {}, final_dir, fid_rules.get("paint_check") or {})
+    paint_rows = qa.measure_paint_fidelity(bl_res.get("paint_masks") or {}, final_dir,
+                                           dict(fid_rules.get("paint_check") or {}, evidence_dir=reports_dir))
     g11 = qa.evaluate_g11_fidelity(bl_res.get("instancing_stats") or {}, paint_rows, av_rules)
     gates_res = qa.append_gate(gates_res, g11)
 

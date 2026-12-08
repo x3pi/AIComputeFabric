@@ -3,12 +3,17 @@
   "version": "2026.12.08",
   "_note": "Quy tắc dựng cảnh 3D (chỉ hình ảnh, không đổi hình học kỹ thuật/BOQ). Ghi đè: <office_dir>/scene_build_rules.json <- spec['scene_overrides'] (deep merge). Blender đọc bản đã gộp qua spec['_scene_rules'].",
   "context": {
+    "ground_extent_m": 40.0, "road_far_m": 60.0,
     "reflection_trees": {"enabled": false, "_note": "Quả cầu xanh ẩn camera chỉ để phản chiếu kính — tắt mặc định (lộ trong kính, vi phạm luật không vẽ cây giả)."},
     "adjacent_buildings": {
-      "enabled": true,
+      "enabled": false,
+      "_decision": "2026-12-08: tắt mặc định — critic (có ảnh mẫu) chê 3/3 lần là khối giữ chỗ lấn át; nền đường đã kéo dài (ground_extent_m) nên hết lỗi sa bàn. Bật lại theo văn phòng/dự án khi có mẫu nhà phố thật.",
       "apply_when": {"typology_not_in": ["high_rise_tower"], "skip_sides_with": ["side_left_setback_mm", "side_right_setback_mm"]},
-      "gap_m": 0.0, "front_offset_m": 0.6, "width_m": 2.2, "depth_ratio": 0.9, "height_ratio": [0.62, 0.74],
-      "albedo_hex": "#B3ADA3", "roughness": 0.9,
+      "gap_m": 0.0, "front_offset_m": 0.6, "width_m": 4.5, "depth_ratio": 0.9, "height_ratio": [0.62, 0.74],
+      "count_per_side": 2, "widths_m": [4.2, 5.0, 4.0, 6.0],
+      "height_ratios_left": [0.62, 0.85, 0.55, 0.75], "height_ratios_right": [0.74, 0.58, 0.9, 0.66],
+      "window_bands": true, "window_hex": "#3A3F45",
+      "albedo_hex": "#A7ABAF", "roughness": 0.9,
       "_note": "Khối nhà phố liền kề tối giản 2 bên (bối cảnh CONTEXT_ASSUMED, tông trung tính). height_ratio = [trái, phải] so với chiều cao công trình."
     }
   },

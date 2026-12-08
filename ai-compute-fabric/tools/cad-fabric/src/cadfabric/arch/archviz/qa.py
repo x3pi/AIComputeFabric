@@ -374,6 +374,21 @@ def measure_paint_fidelity(paint_masks: dict, renders_dir: str, pc: dict) -> lis
                 for k in range(3):
                     acc[k] += c[k]
             mean = [a / len(pts) for a in acc]
+            if pc.get("evidence_dir"):
+                # evidence: the exact sampled pixels drawn on the render (reviewers can see what was measured)
+                try:
+                    ov = im.copy()
+                    dr = ImageDraw.Draw(ov)
+                    for u, v in pts:
+                        x, y = int(u * w), int(v * h)
+                        dr.ellipse((x - 3, y - 3, x + 3, y + 3), outline=(255, 0, 255), width=2)
+                    os.makedirs(pc["evidence_dir"], exist_ok=True)
+                    ev = os.path.join(pc["evidence_dir"], f"paint_mask_{z.get('zone_id')}_{os.path.splitext(shot)[0]}.jpg")
+                    ov.thumbnail((1200, 1200))
+                    ov.save(ev, quality=85)
+                    row["evidence_png"] = ev
+                except OSError:
+                    pass
             L1, a1, b1 = _srgb_to_lab(mean)
             L0, a0, b0 = _srgb_to_lab(_hex_to_rgb(z.get("albedo_hex")))
             dc = math.hypot(a1 - a0, b1 - b0)
