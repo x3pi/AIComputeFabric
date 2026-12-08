@@ -140,6 +140,18 @@ class TestAutoStudioAutopilot(unittest.TestCase):
             self.assertEqual(kw["archviz_mode"], "hero")
             self.assertTrue(kw["offline"])
 
+    def test_typology_chieu_cao_tang_not_high_rise(self):
+        from cadfabric.arch import typology_registry
+        self.assertEqual(
+            typology_registry.resolve_typology("", "Thiết kế nhà hàng bánh cuốn 4 tầng, chiều cao tầng 1 là 4.2m")["id"],
+            "fnb_shophouse",
+        )
+        self.assertEqual(
+            typology_registry.resolve_typology("", "Thiết kế tòa nhà cao tầng văn phòng 12 tầng")["id"],
+            "high_rise_tower",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
+
