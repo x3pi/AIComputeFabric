@@ -927,7 +927,7 @@ def build_scene_from_spec(spec: dict):
         t = w.get("thickness_mm", 100) / 1000.0
         is_east_boundary = (abs(x1 - (W - 0.10)) < 0.16 and abs(x2 - (W - 0.10)) < 0.16 and abs(y2 - y1) > 2.0)
         target_col = col_east_wall if is_east_boundary else col_main
-        w_mat = mats["spandrel_metal"] if (is_tower_cw and w.get("is_exterior") and w.get("storey_id") != "F1") else (mats["podium_granite"] if (is_tower_cw and w.get("is_exterior") and w.get("storey_id") == "F1") else mats["stucco_cream"])
+        w_mat = mats["basalt_stone"] if (is_tower_cw and w.get("is_exterior") and w.get("storey_id") != "F1") else (mats["podium_granite"] if is_tower_cw else mats["stucco_cream"])
 
         L = math.hypot(x2 - x1, y2 - y1)
         yaw = math.atan2(y2 - y1, x2 - x1)
@@ -1076,7 +1076,7 @@ def build_scene_from_spec(spec: dict):
             if fe.get("has_planter", fkind == "signage_planter"):
                 _add_planter_hedge(fid, max(0.0, fx0), min(W, fx1), fy0, fz1, mats, col_decor)
 
-        elif fkind == "planter_hedge":
+        elif fkind == "planter_hedge" and not is_tower_cw:
             rmp_gap = next((it["pos_mm"][0] / 1000.0 for it in (spec.get("landscape_elements") or []) if it.get("id") == "LS-RAMP-ELDERLY"), None)
             if rmp_gap is not None and fe.get("storey_id") == "F1" and fx0 < rmp_gap + 4.40 and fx1 > rmp_gap + 2.60:
                 for seg_i, (sx0_p, sx1_p) in enumerate(((fx0, rmp_gap + 2.60), (rmp_gap + 4.40, fx1))):
@@ -1087,13 +1087,13 @@ def build_scene_from_spec(spec: dict):
                 add_box(f"{fid}_Box", (fx0, fy0, fz0), (fx1, fy1, fz1), mats["plinth_white"], col_main)
                 _add_planter_hedge(fid, fx0, fx1, fy0, fz1, mats, col_decor)
 
-        elif fkind == "wood_soffit":
+        elif fkind == "wood_soffit" and not is_tower_cw:
             n_sp = max(8, int((fx1 - fx0) / 0.16))
             pw = (fx1 - fx0) / n_sp
             for spi in range(n_sp):
                 add_box(f"{fid}_Plank_{spi}", (fx0 + spi * pw + 0.003, fy0, fz0), (fx0 + (spi + 1) * pw - 0.003, fy1, fz1), mats["oak_timber"], col_main)
 
-        elif fkind == "pergola":
+        elif fkind == "pergola" and not is_tower_cw:
             add_box(f"{fid}_FrontBeam", (fx0, fy0, fz0), (fx1, fy0 + 0.10, fz1), mats["oak_timber"], col_main)
             add_box(f"{fid}_SideBeam", (fx0, fy0, fz0), (fx0 + 0.10, fy1, fz1), mats["oak_timber"], col_main)
             add_box(f"{fid}_MidBeam", (fx0, (fy0 + fy1) * 0.45, fz0 - 0.04), (fx1, (fy0 + fy1) * 0.45 + 0.09, fz1 - 0.04), mats["dark_timber"], col_main)
@@ -1203,6 +1203,8 @@ def build_scene_from_spec(spec: dict):
             if blender_interior.build_bespoke_fixture_3d(bpy, Euler, fx, imats, mats, add_box, add_cyl, _link_col, col_main, bevel_m=bevel_m):
                 continue
         if "PENDANT" in sku:
+            if is_tower_cw and "RATTAN" in sku:
+                continue
             n_l = max(1, int(fx.get("qty") or 1))
             if n_l >= 4 and fx["storey_id"] == "F1":
                 n_front = min(4, n_l)

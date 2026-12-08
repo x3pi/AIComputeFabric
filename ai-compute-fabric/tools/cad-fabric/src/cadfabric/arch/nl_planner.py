@@ -922,6 +922,9 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
 
         # Compositional Facade Elements on this storey
         # Note: On F1 a signboard sits above the ground shopfront (`z_top`); on upper floors F2+ a spandrel signboard sits at floor level (`z_fl`) below the window sill!
+        if is_central_highrise:
+            z_cursor = z_top
+            continue
         sb_txt = str(sp_plan.get("signboard_text") or (params.get("signboard_text") if idx_f == 1 and not any_signboard and not any(str(x.get("signboard_text") or "").strip() for x in storey_plans) else "") or "").strip()
         has_pl = bool(sp_plan.get("planter_hedge", False))
         if sb_txt:

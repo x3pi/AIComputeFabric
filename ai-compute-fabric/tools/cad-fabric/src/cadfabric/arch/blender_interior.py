@@ -36,9 +36,9 @@ def build_style_materials(spec: dict, make_mat, make_arch_glass_mat) -> dict:
         "ceramic_pot": make_mat("IST_CeramicArt", "#E6DFD3", roughness=0.35, coat=0.25),
         "art_canvas": make_mat("IST_ArtCanvas", "#C7B299", roughness=0.65),
         "gypsum_white": make_mat("IST_GypsumCeiling", "#FAF8F5", roughness=0.72),
-        "carpet_tile": make_mat("IST_CarpetModular", pal.get("rug_hex") or "#3B424D", roughness=0.92),
+        "carpet_tile": make_mat("IST_CarpetModular", pal.get("rug_hex") or "#6E7785", roughness=0.90),
         "chair_mesh": make_mat("IST_ErgonomicMesh", pal.get("upholstery_hex") or "#374151", roughness=0.80),
-        "led_4000k": make_mat("IST_LinearLED4000K", "#F4F8FF", roughness=0.15, emission_strength=6.0),
+        "led_4000k": make_mat("IST_LinearLED4000K", "#F4F8FF", roughness=0.15, emission_strength=8.5),
         "monitor_glow": make_mat("IST_WorkstationDisplay", "#DCEBFF", roughness=0.12, emission_strength=1.15, coat=0.65),
     }
 
@@ -240,15 +240,19 @@ def build_interior_elements_3d(bpy, Euler, spec: dict, imats: dict, base_mats: d
             _add_batched_boxes_world(bpy, link_col, f"{eid}_AcousticBaffles", baffles, imats["wood_pri"], col_main)
             _add_batched_boxes_world(bpy, link_col, f"{eid}_LinearHousings", housings, imats["metal_trim"], col_main)
             _add_batched_boxes_world(bpy, link_col, f"{eid}_LinearLEDs", leds, imats["led_4000k"], col_main)
-            _fops.light_add(type="AREA", location=(cx, cy, z0 - 0.08))
-            al = bpy.context.active_object
-            al.name = f"Light_{eid}"
-            al.data.shape = "RECTANGLE"
-            al.data.size = max(2.0, sx * 0.72)
-            al.data.size_y = max(1.5, sy * 0.68)
-            al.data.energy = min(145.0, max(55.0, sx * sy * 1.65))
-            al.data.color = (0.97, 0.99, 1.0)
-            link_col(al, col_main)
+            n_area = 3 if sx >= 12.0 else (2 if sx >= 6.5 else 1)
+            per_e = min(240.0, max(95.0, (sx * sy * 2.6) / n_area))
+            for ai in range(n_area):
+                ax_l = x0 + (ai + 0.5) * (sx / n_area)
+                _fops.light_add(type="AREA", location=(ax_l, cy, z0 - 0.10))
+                al = bpy.context.active_object
+                al.name = f"Light_{eid}_{ai}"
+                al.data.shape = "RECTANGLE"
+                al.data.size = max(1.8, (sx / n_area) * 0.78)
+                al.data.size_y = max(1.8, sy * 0.72)
+                al.data.energy = per_e
+                al.data.color = (0.98, 0.99, 1.0)
+                link_col(al, col_main)
 
         elif kind == "glass_partition":
             along_y = sy >= sx

@@ -162,6 +162,8 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
             pass
 
     for fx in spec.get("fixtures") or []:
+        if is_office_tower and "RATTAN-PENDANT" in str(fx.get("sku", "")):
+            continue
         if fx.get("space_id") in replaced_space_ids and "PENDANT" not in str(fx.get("sku", "")):
             continue
         if str(fx.get("id", "")).endswith("-SHOWER-GLASS"):
@@ -319,12 +321,12 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
                     ws_x1 = rx + rw - 1350.0
 
                 # Multi-row ergonomic 4-seat workstation clusters leaving >=1.6m aisle & keeping <=42% occupancy
-                ws_x0 = rx + 1850.0
-                ws_y0 = ry + 1350.0
-                ws_y1 = ry + rd - 1350.0
+                ws_x0 = rx + 2100.0
+                ws_y0 = ry + 1650.0
+                ws_y1 = ry + rd - 1650.0
                 if ws_x1 > ws_x0 and ws_y1 > ws_y0:
-                    n_cols = max(1, min(4, int((ws_x1 - ws_x0) // 3300) + 1))
-                    n_rows = max(1, min(2, int((ws_y1 - ws_y0) // 2800) + 1))
+                    n_cols = max(1, min(4, int((ws_x1 - ws_x0) // 3400) + 1))
+                    n_rows = max(1, min(3, int((ws_y1 - ws_y0) // 2650) + 1))
                     dx_step = (ws_x1 - ws_x0) / max(1, n_cols - 1) if n_cols > 1 else 0.0
                     dy_step = (ws_y1 - ws_y0) / max(1, n_rows - 1) if n_rows > 1 else 0.0
                     for r_i in range(n_rows):
