@@ -6,6 +6,7 @@ flush / recessed-balcony / split-terrace facades, arched or rectangular windows,
 pergolas, signboards, planters, and interior furniture layouts) into a clash-free, 6-gate-verified OpenBIM `DesignSpec`.
 """
 import inspect
+import math
 import json
 import os
 import re
@@ -548,6 +549,36 @@ def apply_open_kitchen(typ: dict, walls: list, openings: list, fixtures: list, s
     return rep
 
 
+def _storey_height_mm(sp_plan: dict, idx_f: int) -> int:
+    return max(3000, min(6000, int(sp_plan.get("height_mm") or (3900 if idx_f == 1 else 3400))))
+
+
+def _fit_core_widths(W: int, atrium: bool, wc_x_end: int, R: dict = None) -> tuple:
+    """Shophouse core band (x = 200..W-200): [WC | (atrium void 950 + 2x50) | hall: corridor + U stair].
+    Returns ({wc_x_end_mm, atrium, decisions}, wc_behind_stair). Hall x0 = wc_x_end + 50; the WC clear width is
+    wc_x_end - 250 (WC rect starts at x=200, 50 mm off the wall line)."""
+    from .arch_checks import load_design_rules
+    R = R or load_design_rules()
+    corr, wc_min = int(R["stair_side_corridor_min_mm"]), int(R["wc_min_clear_width_mm"])
+    st_min = int(R["stair_u_min_width_mm"])
+    decisions = []
+
+    def max_wc_end(atr):
+        return (W - 200) - st_min - corr - 50 - (1050 if atr else 0)
+
+    if atrium and max_wc_end(True) - 250 < wc_min:
+        atrium = False
+        decisions.append("atrium_dropped_for_corridor")
+    lim = int(max_wc_end(atrium) // 50 * 50)
+    if lim - 250 >= wc_min:
+        if lim < wc_x_end:
+            decisions.append(f"wc_narrowed_{wc_x_end - 250}_to_{lim - 250}mm")
+            wc_x_end = lim
+        return {"wc_x_end_mm": wc_x_end, "atrium": atrium, "decisions": decisions}, False
+    decisions.append("wc_moved_behind_stair")
+    return {"wc_x_end_mm": 150, "atrium": atrium, "decisions": decisions}, True
+
+
 def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-01", adaptive_brief: dict = None) -> dict:
     """Compile ANY compositional `BuildingProgram` dict into a complete, verified OpenBIM `DesignSpec`."""
     typ = resolve_typology(
@@ -652,6 +683,27 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
     else:
         core_d = 2400 if floors == 1 else 3400
         y_mid1 = y_b0 + int(round((build_d - core_d) * 0.515 / 50.0) * 50)
+    core_fit, wc_behind_stair = None, False
+    if is_central_highrise and floors > 1:
+        # Fixed core stairs are [.., core_d - 1500] deep, 2550 wide (well 120): size the core so they fit too.
+        from .arch_checks import load_design_rules
+        from .stair_studio import required_u_stair_length_mm
+        _R = load_design_rules()
+        _hs = [_storey_height_mm(sp, i) for i, sp in enumerate(storey_plans[:-1], start=1)] or [3400]
+        core_d = max(core_d, max(required_u_stair_length_mm(h, (2550 - 120) // 2, _R["stair_landing_min_mm"]) for h in _hs) + 1500)
+        core_d = int(math.ceil(core_d / 50.0) * 50)
+    if not is_central_highrise and floors > 1:
+        # The U stair (u_turn_y) must fit the core at its declared tread for the TALLEST storey it serves
+        # (core_d used to be a constant 3300-3400: 4.2 m storeys got 172 mm treads in 3D). Rules are data.
+        from .arch_checks import load_design_rules
+        from .stair_studio import required_u_stair_length_mm
+        _R = load_design_rules()
+        _hs = [_storey_height_mm(sp, i) for i, sp in enumerate(storey_plans[:-1], start=1)] or [3400]
+        _fw = (min(2300, max(int(_R["stair_u_min_width_mm"]), W - 400 - int(_R["stair_side_corridor_min_mm"]))) - 120) // 2
+        # + floor-level landing at the entry/arrival end + 100 (front, partition up to 200) / 100 (rear) gaps
+        core_d = max(core_d, max(required_u_stair_length_mm(h, _fw, _R["stair_landing_min_mm"]) for h in _hs)
+                     + max(int(_R["stair_floor_landing_min_mm"]), _fw) + 200)
+        core_d = int(math.ceil(core_d / 50.0) * 50)
     y_mid1 = max(y_b0 + 3600, min(y_b1 - core_d - 3200, y_mid1))
     y_mid2 = y_mid1 + core_d
 
@@ -671,6 +723,11 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
     else:
         wc_x_end = min(2200, max(1450, int(round(W * 0.42 / 50.0) * 50)))
         has_atrium = (floors >= 3 and build_d >= 13000 and W >= 4500)
+        # A continuous corridor beside the stair (front divider -> rear divider) must stay walkable: the WC, the
+        # atrium void (upper floors) and the stair share the width. Shrink the WC, then drop the atrium, then move
+        # the WC behind the stair -- all thresholds are rules (stair_side_corridor_min_mm, wc_min_clear_width_mm).
+        core_fit, wc_behind_stair = _fit_core_widths(W, has_atrium, wc_x_end)
+        has_atrium, wc_x_end = core_fit["atrium"], core_fit["wc_x_end_mm"]
         void_x = wc_x_end + 50
         void_w = 950 if has_atrium else 0
         hall_x_upper = (void_x + void_w + 50) if has_atrium else (wc_x_end + 50)
@@ -693,7 +750,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
 
     for idx_f, sp_plan in enumerate(storey_plans, start=1):
         sid = f"F{idx_f}"
-        h_st = max(3000, min(6000, int(sp_plan.get("height_mm") or (3900 if idx_f == 1 else 3400))))
+        h_st = _storey_height_mm(sp_plan, idx_f)
         st_name = str(sp_plan.get("name") or f"Tầng {idx_f}").strip()
         storeys.append({"id": sid, "name": st_name, "height_mm": h_st})
         z_fl = z_cursor
@@ -741,6 +798,9 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
 
         # Core spaces (High-Rise Central Shear Core OR Urban Hall + Atrium Void + WCs)
         wc_cnt = max(0, min(2, int(sp_plan.get("wc_count") if sp_plan.get("wc_count") is not None else 1)))
+        rear_wc = bool(wc_behind_stair and wc_cnt >= 1 and not is_central_highrise)
+        if rear_wc:
+            wc_cnt = 0  # the core keeps a full-width hall; one WC goes in the rear zone, behind the stair
         if is_central_highrise:
             cur_hall_x = hr_hall_x0
             cur_hall_w = hr_hall_w
@@ -957,7 +1017,22 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             suite_win_w = min(3200, max(1600, (W - split_rx) - 1100))
             openings.append({"id": f"W-{sid}-SUITE-BACK", "storey_id": sid, "host_wall_id": f"W-{sid}-REAR", "kind": "window", "sku": "WIN-SLIDE-3PANEL-4200x2100", "offset_mm": split_rx + max(300, ((W - split_rx) - suite_win_w) // 2), "width_mm": suite_win_w, "height_mm": 1800, "sill_height_mm": 650})
         else:
-            rr_rect = [200, y_mid2 + 50, W - 400, (y_b1 - 200) - (y_mid2 + 50)]
+            rr_d = (y_b1 - 200) - (y_mid2 + 50)
+            rr_rect = [200, y_mid2 + 50, W - 400, rr_d]
+            if rear_wc:
+                # WC strip on the stair side (east), full rear-zone depth; the room keeps the corridor side so its
+                # door stays clear of the mid-landing. WC door opens from the room (ASSUMED, flagged in summary).
+                from .arch_checks import load_design_rules as _ldr
+                wc_w = int(_ldr()["wc_min_clear_width_mm"]) + 100
+                wc_x0 = (W - 200) - wc_w
+                rr_rect = [200, y_mid2 + 50, wc_x0 - 300, rr_d]
+                spaces.append({"id": f"SP-{sid}-WC1", "storey_id": sid, "name": f"Khu WC T{idx_f}", "kind": "wc", "rect_mm": [wc_x0, y_mid2 + 50, wc_w, rr_d], "status": st_flag})
+                walls.append({"id": f"W-{sid}-WC-SIDE", "storey_id": sid, "start_mm": [wc_x0 - 50, y_mid2], "end_mm": [wc_x0 - 50, y_b1 - 100], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
+                openings.append({"id": f"D-{sid}-WC1", "storey_id": sid, "host_wall_id": f"W-{sid}-WC-SIDE", "kind": "door", "sku": "DOOR-WC-ALU-750x2100", "offset_mm": max(200, rr_d - 1000), "width_mm": 750, "height_mm": 2100, "swing_dir": "in_pos"})
+                fixtures.extend([
+                    {"id": f"FX-{sid}-WC-T", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-TOILET-1PC-305", "pos_mm": [wc_x0 + wc_w // 2, y_mid2 + 450, z_fl], "rot_deg": 0},
+                    {"id": f"FX-{sid}-WC-B", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-BASIN-CABINET-600", "pos_mm": [wc_x0 + wc_w - 300, y_mid2 + 50 + rr_d // 2, z_fl], "rot_deg": 90},
+                ])
             spaces.append({"id": f"SP-{sid}-REAR", "storey_id": sid, "name": rr_name, "kind": rr_kind, "rect_mm": rr_rect, "status": st_flag})
             _place_room_furniture(fixtures, sid, f"SP-{sid}-REAR", rr_rect, z_fl, rr_furn)
 
@@ -1035,7 +1110,10 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         })
         if idx_f == 1 and W >= 3800:
             back_door_off = (int(x_axes[len(x_axes) // 2]["coord_mm"]) - 1250) if (typ["id"] == "villa" and W >= 10400 and len(x_axes) >= 3) else (W - 1400)
-            openings.append({"id": "D-F1-BACK", "storey_id": "F1", "host_wall_id": "W-F1-REAR", "kind": "door", "sku": "DOOR-REAR-ALU-900x2200", "offset_mm": max(2900, back_door_off), "width_mm": 900, "height_mm": 2200})
+            back_off = max(2900, back_door_off)
+            if rear_wc:  # keep the back door inside the room, not the WC strip
+                back_off = min(back_off, rr_rect[0] + rr_rect[2] - 1000)
+            openings.append({"id": "D-F1-BACK", "storey_id": "F1", "host_wall_id": "W-F1-REAR", "kind": "door", "sku": "DOOR-REAR-ALU-900x2200", "offset_mm": back_off, "width_mm": 900, "height_mm": 2200})
 
         # Compositional Facade Elements on this storey
         # Note: On F1 a signboard sits above the ground shopfront (`z_top`); on upper floors F2+ a spandrel signboard sits at floor level (`z_fl`) below the window sill!
@@ -1339,6 +1417,8 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         spec["subsystems"] = subs_list
     from .stair_studio import upgrade_spec_vertical_circulation
     spec = upgrade_spec_vertical_circulation(spec)
+    if core_fit and core_fit["decisions"]:
+        spec.setdefault("vertical_circulation_summary", {})["core_fit_decisions"] = list(core_fit["decisions"])
     if params.get("interior_studio") or params.get("interior_style"):
         from .interior_studio import synthesize_interior_studio
         st_hint = str(params.get("interior_style") or (params["interior_studio"].get("style_id") if isinstance(params.get("interior_studio"), dict) else "") or "")

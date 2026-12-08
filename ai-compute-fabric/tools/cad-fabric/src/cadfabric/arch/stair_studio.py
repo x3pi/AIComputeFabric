@@ -47,6 +47,157 @@ def split_rect_around_voids(base_rect: list[float], void_rects: list[list[float]
     return pieces
 
 
+def u_stair_flight1(storey_h_mm: int) -> dict:
+    """Pure: risers / tread / flight-1 treads and run of a 2-flight U stair for one storey height — the SAME
+    numbers plan_stair_for_hall and decompose_stair_3d use (Sinh risers, tread 290/280, 2h+b fallback)."""
+    from .spec_schema import choose_sinh_risers
+    n_risers = choose_sinh_risers(int(storey_h_mm))
+    h_r = float(storey_h_mm) / max(1, n_risers)
+    tread_mm = 290 if storey_h_mm >= 3800 else 280
+    if not (595.0 <= 2.0 * h_r + tread_mm <= 650.0):
+        tread_mm = int(round(620.0 - 2.0 * h_r))
+    n_f1_treads = max(5, (n_risers + 1) // 2 - 1)
+    return {"n_risers": n_risers, "riser_mm": h_r, "tread_mm": tread_mm, "n_f1_treads": n_f1_treads, "run_mm": n_f1_treads * tread_mm}
+
+
+def required_u_stair_length_mm(storey_h_mm: int, flight_w_mm: float, landing_min_mm: float = 900.0) -> int:
+    """Pure: stair-well length a straight-run U stair needs = flight-1 run at the declared tread + a landing
+    no shallower than max(landing_min, flight width)."""
+    return int(math.ceil(u_stair_flight1(storey_h_mm)["run_mm"] + max(float(landing_min_mm), float(flight_w_mm))))
+
+
+def declare_built_treads(spec: dict) -> list:
+    """Make each stair's declared tread_depth_mm equal what decompose_stair_3d builds (available run / treads,
+    floored to mm) when the well is shorter — the gate then judges the real stair (2h+b), never a nominal value."""
+    from .arch_checks import _u_stair_geometry
+    log = []
+    for st in spec.get("stairs") or []:
+        if not st.get("rect_mm") or not st.get("tread_depth_mm"):
+            continue
+        eff = int(_u_stair_geometry(st)["eff_tread_mm"])
+        if eff < int(st["tread_depth_mm"]):
+            log.append({"stair": st["id"], "declared_mm": int(st["tread_depth_mm"]), "built_mm": eff})
+            st["tread_depth_mm"] = eff
+    return log
+
+
+def _slide_door(spec: dict, op: dict, is_clear, step_mm: int = 50):
+    """Nearest offset along the host wall where `is_clear(spec)` holds with the door moved there; stays on the wall,
+    off wall junctions (other walls' ends touching it, +- half thickness + 50 mm), off other openings, and joins the
+    same rooms on both sides (unassigned circulation floor allowed). Returns the offset or None; spec unchanged."""
+    walls = {w["id"]: w for w in (spec.get("walls") or [])}
+    w = walls.get(op.get("host_wall_id"))
+    if not w:
+        return None
+    (ax, ay), (bx, by) = w["start_mm"][:2], w["end_mm"][:2]
+    L = math.hypot(bx - ax, by - ay)
+    if L <= 0:
+        return None
+    ux, uy = (bx - ax) / L, (by - ay) / L
+    width = float(op.get("width_mm") or 900.0)
+    blocked = []  # (lo, hi) offsets along the wall the door may not overlap
+    for o2 in spec["openings"]:
+        if o2 is not op and o2.get("host_wall_id") == op["host_wall_id"]:
+            blocked.append((float(o2.get("offset_mm") or 0) - 50.0, float(o2.get("offset_mm") or 0) + float(o2.get("width_mm") or 0) + 50.0))
+    for w2 in spec.get("walls") or []:
+        if w2 is w or w2.get("storey_id") != w.get("storey_id"):
+            continue
+        for px, py in (w2["start_mm"][:2], w2["end_mm"][:2]):
+            t = (px - ax) * ux + (py - ay) * uy
+            d = abs((px - ax) * uy - (py - ay) * ux)
+            if -1.0 <= t <= L + 1.0 and d <= float(w.get("thickness_mm") or 100) * 0.5 + 1.0:
+                half = float(w2.get("thickness_mm") or 100) * 0.5 + 50.0
+                blocked.append((t - half, t + half))
+    orig = float(op.get("offset_mm") or 0.0)
+    sp_rects = [(sp["id"], sp["rect_mm"]) for sp in (spec.get("spaces") or [])
+                if sp.get("storey_id") == op.get("storey_id") and isinstance(sp.get("rect_mm"), list) and len(sp["rect_mm"]) == 4]
+
+    def _sides(off: float) -> tuple:
+        # spaces 300/600 mm either side of the door centre: the door must keep joining the same two rooms
+        mx, my = ax + ux * (off + width * 0.5), ay + uy * (off + width * 0.5)
+        out = []
+        for sgn in (-1.0, 1.0):
+            ids = set()
+            for dist in (300.0, 600.0):
+                px, py = mx - uy * dist * sgn, my + ux * dist * sgn
+                ids |= {i for i, (x, y, ww, dd) in sp_rects if x <= px <= x + ww and y <= py <= y + dd}
+            out.append(frozenset(ids))
+        return tuple(out)
+    sides0 = _sides(orig)
+    for k in range(1, int(L // step_mm) + 1):
+        for cand in (orig - k * step_mm, orig + k * step_mm):
+            if cand < 100.0 or cand + width > L - 100.0:
+                continue
+            sides = _sides(cand)
+            if any(cand < hi and cand + width > lo for lo, hi in blocked) or any(sd and sd != s0 for sd, s0 in zip(sides, sides0)):
+                continue
+            op["offset_mm"] = int(cand)
+            ok = is_clear(spec)
+            op["offset_mm"] = int(orig) if float(int(orig)) == orig else orig
+            if ok:
+                return int(cand)
+    return None
+
+
+def clear_doors_from_landings(spec: dict, R: dict = None, step_mm: int = 50) -> list:
+    """Slide every door that a stair mid-landing hangs over (arch_checks.stair_landing_door_issues), then every door
+    whose swing hits a flight or a fixture (gate A2), along its host wall to the nearest clear offset (_slide_door).
+    A move never creates a landing or swing clash elsewhere. In place; returns a log. No clear offset: left as is."""
+    from .arch_checks import door_swing_issues, load_design_rules, stair_hall_passage_issues, stair_landing_door_issues
+    R = R or load_design_rules()
+    stairs = spec.get("stairs") or []
+
+    def _blocked_by_landing(op_id: str) -> bool:
+        return any(f"chắn cửa {op_id} " in " ".join(stair_landing_door_issues(st, spec, R)) for st in stairs)
+
+    log = []
+    for st in stairs:
+        for _ in range(4):
+            bad = stair_landing_door_issues(st, spec, R)
+            if not bad:
+                break
+            op = next(o for o in spec["openings"] if o.get("kind") == "door" and f"chắn cửa {o['id']} " in bad[0])
+            orig = int(op.get("offset_mm") or 0)
+            best = _slide_door(spec, op, lambda sp, op=op: not _blocked_by_landing(op["id"]) and not door_swing_issues(sp, op, R), step_mm)
+            if best is None:
+                log.append({"door": op["id"], "stair": st["id"], "moved": False})
+                break
+            op["offset_mm"] = best
+            log.append({"door": op["id"], "stair": st["id"], "moved": True, "from_offset_mm": orig, "to_offset_mm": best})
+    def _unreachable(op_id: str) -> bool:
+        return any(op_id in i for i in stair_hall_passage_issues(spec, R))
+
+    # doors the stair-hall passage cannot reach (e.g. top floor: opening onto the arriving stair's well)
+    for op in spec.get("openings") or []:
+        if op.get("kind") != "door" or not _unreachable(op["id"]):
+            continue
+        orig = int(op.get("offset_mm") or 0)
+        best = _slide_door(spec, op, lambda sp, op=op: not _unreachable(op["id"]) and not _blocked_by_landing(op["id"])
+                           and not door_swing_issues(sp, op, R), step_mm)
+        if best is not None:
+            op["offset_mm"] = best
+        log.append({"door": op["id"], "reason": "passage", "moved": best is not None,
+                    **({"from_offset_mm": orig, "to_offset_mm": best} if best is not None else {})})
+    for op in spec.get("openings") or []:
+        if op.get("kind") != "door" or not door_swing_issues(spec, op, R):
+            continue
+        orig = int(op.get("offset_mm") or 0)
+        best = _slide_door(spec, op, lambda sp, op=op: not door_swing_issues(sp, op, R) and not _blocked_by_landing(op["id"]), step_mm)
+        if best is not None:
+            op["offset_mm"] = best
+            log.append({"door": op["id"], "reason": "swing", "moved": True, "from_offset_mm": orig, "to_offset_mm": best})
+            continue
+        # no clear spot on the wall: open the leaf to the other side instead (kept only if that side is clear)
+        old_dir = op.get("swing_dir", "in_pos")
+        op["swing_dir"] = "in_neg" if old_dir == "in_pos" else "in_pos"
+        if door_swing_issues(spec, op, R):
+            op["swing_dir"] = old_dir
+            log.append({"door": op["id"], "reason": "swing", "moved": False})
+        else:
+            log.append({"door": op["id"], "reason": "swing", "moved": False, "swing_flipped_to": op["swing_dir"]})
+    return log
+
+
 def plan_stair_for_hall(
     W_mm: int,
     hall_x_mm: int,
@@ -68,7 +219,18 @@ def plan_stair_for_hall(
     n_f2_risers = n_risers - n_f1_risers  # e.g., 12 risers (11 treads + upper slab arrival)
     n_f2_treads = max(5, n_f2_risers - 1)
 
+    from .arch_checks import load_design_rules
+    R = load_design_rules()
+    x_fit = None
     if hall_w_mm >= 5400:
+        # u_turn_x only when flight 1 fits at the declared tread: corridor 1600 preferred, down to the rule minimum
+        fw_x = int((min(core_d_mm - 620, 2 * (1180 if elderly_friendly else 1120) + 220) - 220) // 2)
+        need_x = n_f1_treads * tread_mm + max(int(R["stair_landing_min_mm"]), 1220 if elderly_friendly else 1150, fw_x)
+        for corr in (1600, int(R["stair_side_corridor_min_mm"])):
+            if need_x <= hall_w_mm - corr:
+                x_fit = corr
+                break
+    if x_fit is not None:
         # Wide Villa / Commercial Hall (`u_turn_x`): runs East-West anchored at the sunlit East exterior wall!
         flight_w = 1180 if elderly_friendly else 1120
         well_gap = 220
@@ -76,7 +238,7 @@ def plan_stair_for_hall(
         flight_w = int((st_d - well_gap) // 2)
         landing_d = 1220 if elderly_friendly else 1150
         run_x = n_f1_treads * tread_mm
-        st_w = min(hall_w_mm - 1600, run_x + landing_d)
+        st_w = min(hall_w_mm - x_fit, run_x + landing_d)
         st_x = (W_mm - 220) - st_w
         # Hug the South hall partition (`y_mid1 + 120`) so North corridor & rear suite doors (`y_mid2`) stay 100% unobstructed!
         st_y = y_mid1_mm + 120
@@ -97,13 +259,18 @@ def plan_stair_for_hall(
         }
     else:
         # Townhouse / Shophouse Hall (`u_turn_y`): runs North-South on East side, leaving solid West hallway corridor!
-        st_w = min(2300, max(1680, hall_w_mm - 980))
+        st_w = min(2300, max(int(R.get("stair_u_min_width_mm", 1680)), hall_w_mm - int(R.get("stair_side_corridor_min_mm", 1000))))
         well_gap = 160 if st_w >= 1900 else 120
         flight_w = int((st_w - well_gap) // 2)
         st_x = (W_mm - 200) - st_w
-        st_y = y_mid1_mm + 150
-        st_d = max(2400, core_d_mm - 300)
-        landing_d = min(1050, int(st_d * 0.31))
+        landing_d = int(max(float(R.get("stair_landing_min_mm", 900)), flight_w))
+        need = required_u_stair_length_mm(storey_h_mm, flight_w, landing_d)
+        # floor-level landing (entry + arrival of stacked U stairs) in front of the first tread, hall starts 50 mm
+        # after the front core partition; the well runs to 100 mm before the rear partition and never squeezes treads
+        floor_land = max(int(R.get("stair_floor_landing_min_mm", 900)), flight_w)
+        st_y = y_mid1_mm + 100 + floor_land  # front partition up to 200 thick (roof-floor MID-FRONT wall)
+        st_d = max(2400, (y_mid1_mm + core_d_mm - 100) - st_y, need)
+        landing_d = int(st_d - u_stair_flight1(storey_h_mm)["run_mm"]) if st_d > need else landing_d
         slab_void = [int(st_x), int(st_y + tread_mm), int(st_w), int(st_d - tread_mm)]
         return {
             "rect_mm": [int(st_x), int(st_y), int(st_w), int(st_d)],
@@ -479,4 +646,11 @@ def upgrade_spec_vertical_circulation(spec: dict) -> dict:
         "has_panoramic_home_lift": lift_xy is not None,
         "home_lift_pos_mm": list(lift_xy) if lift_xy else None,
     }
+    # Declared treads = what 3D builds; doors slid out from under mid-landings where a clear spot exists.
+    tread_fix = declare_built_treads(spec)
+    door_moves = clear_doors_from_landings(spec)
+    if tread_fix:
+        spec["vertical_circulation_summary"]["treads_declared_as_built"] = tread_fix
+    if door_moves:
+        spec["vertical_circulation_summary"]["doors_adjusted"] = door_moves
     return spec

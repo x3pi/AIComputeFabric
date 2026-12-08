@@ -33,6 +33,236 @@ def load_design_rules(company_dir=None):
     return out
 
 
+def _u_stair_geometry(st_item: dict) -> dict:
+    """Plan geometry of a 2-flight U stair as decompose_stair_3d builds it: flight-1 treads, available run,
+    effective tread, landing rectangle (x0, y0, x1, y1) and the landing top above the storey floor (mm)."""
+    sx, sy, sw, sd = (float(v) for v in st_item["rect_mm"][:4])
+    layout = st_item.get("layout") or ("u_turn_x" if sw > sd * 1.15 else "u_turn_y")
+    n_r = max(8, int(st_item.get("num_risers") or 21))
+    n_f1 = (n_r + 1) // 2
+    n_t1 = max(3, n_f1 - 1)
+    hr = float(st_item.get("riser_height_mm") or (float(st_item.get("total_rise_mm") or 3600.0) / n_r))
+    if layout == "u_turn_x":
+        ld = float(st_item.get("landing_depth_mm") or min(1220.0, sw * 0.27))
+        run = max(1200.0, sw - ld)
+        east = (sx + sw * 0.5) >= 0.5 * float(st_item.get("_building_w_mm") or 1e9) if st_item.get("_building_w_mm") else True
+        land = (sx + sw - ld, sy, sx + sw, sy + sd) if east else (sx, sy, sx + ld, sy + sd)
+    else:
+        ld = float(st_item.get("landing_depth_mm") or min(1050.0, sd * 0.30))
+        run = max(1200.0, sd - ld)
+        land = (sx, sy + sd - ld, sx + sw, sy + sd)
+    return {"layout": layout, "n_t1": n_t1, "run_mm": run, "eff_tread_mm": run / n_t1, "landing": land, "landing_top_mm": n_f1 * hr}
+
+
+def stair_hall_passage_issues(spec: dict, R: dict) -> list:
+    """Every door into a stair hall must be reachable from the others on foot: the hall minus stair wells (departing
+    and arriving flights) and void spaces, eroded by half of stair_side_corridor_min_mm, must keep the doors' approach
+    points in ONE connected piece. Catches a corridor squeezed by the WC, an atrium void or a too-wide stair."""
+    from shapely.ops import unary_union
+    corr = float(R.get("stair_side_corridor_min_mm", 1000))
+    occ_ids = [s["id"] for s in (spec.get("storeys") or []) if not s.get("is_roof")]
+    prev = {occ_ids[i + 1]: occ_ids[i] for i in range(len(occ_ids) - 1)}
+    walls = {w["id"]: w for w in (spec.get("walls") or [])}
+    errs = []
+    for hall in spec.get("spaces") or []:
+        if hall.get("kind") != "stair_hall" or not hall.get("rect_mm"):
+            continue
+        sid = hall["storey_id"]
+        hx, hy, hw, hd = (float(v) for v in hall["rect_mm"][:4])
+        hall_poly = box(hx, hy, hx + hw, hy + hd)
+        cuts = [box(*(lambda r: (r[0], r[1], r[0] + r[2], r[1] + r[3]))([float(v) for v in st["rect_mm"][:4]]))
+                for st in (spec.get("stairs") or []) if st.get("rect_mm") and st.get("storey_id") in (sid, prev.get(sid))]
+        cuts += [box(*(lambda r: (r[0], r[1], r[0] + r[2], r[1] + r[3]))([float(v) for v in sp["rect_mm"][:4]]))
+                 for sp in (spec.get("spaces") or []) if sp.get("storey_id") == sid and sp.get("kind") == "void" and sp.get("rect_mm")]
+        free = hall_poly.difference(unary_union(cuts)) if cuts else hall_poly
+        core = free.buffer(-(corr * 0.5 - 1.0))
+        parts = list(getattr(core, "geoms", [core])) if not core.is_empty else []
+        doors = []
+        for op in spec.get("openings") or []:
+            w = walls.get(op.get("host_wall_id"))
+            if op.get("kind") != "door" or op.get("storey_id") != sid or not w:
+                continue
+            (ax, ay), (bx, by) = w["start_mm"][:2], w["end_mm"][:2]
+            L = math.hypot(bx - ax, by - ay) or 1.0
+            t = float(op.get("offset_mm") or 0) + float(op.get("width_mm") or 900) * 0.5
+            mid = Point(ax + (bx - ax) * t / L, ay + (by - ay) * t / L)
+            if hall_poly.buffer(float(w.get("thickness_mm") or 100)).contains(mid) and hall_poly.distance(mid) <= float(w.get("thickness_mm") or 100):
+                reach = [i for i, p in enumerate(parts) if p.distance(mid) <= corr * 0.5 + float(w.get("thickness_mm") or 100)]
+                doors.append((op["id"], reach))
+        if len(doors) < 2:
+            continue
+        lost = [d for d, reach in doors if not reach]
+        comps = {r[0] for _, r in doors if r}
+        if lost or len(comps) > 1:
+            errs.append(f"[{sid}] Sảnh thang {hall['id']}: lối đi cạnh thang hẹp hơn {int(corr)}mm hoặc bị giếng trời/ô thang cắt — "
+                        f"cửa {', '.join(lost) if lost else 'các cửa'} không đi tới được từ cửa khác")
+    return errs
+
+
+def stair_fit_issues(st_item: dict, R: dict) -> list:
+    """The flights must fit the stair well at the DECLARED tread (3D builds treads = available run / count)."""
+    if not st_item.get("rect_mm") or not st_item.get("tread_depth_mm"):
+        return []
+    g = _u_stair_geometry(st_item)
+    b = float(st_item["tread_depth_mm"])
+    if g["eff_tread_mm"] + float(R.get("stair_fit_tolerance_mm", 10)) < b:
+        need = g["n_t1"] * b + (g["run_mm"] and (float(st_item["rect_mm"][3 if g["layout"] == "u_turn_y" else 2]) - g["run_mm"]))
+        return [f"Cầu thang {st_item['id']} không vừa ô thang: {g['n_t1']} bậc × {b:.0f}mm cần dài {need:.0f}mm, ô thang chỉ có "
+                f"{float(st_item['rect_mm'][3 if g['layout'] == 'u_turn_y' else 2]):.0f}mm (dựng ra mặt bậc thực {g['eff_tread_mm']:.0f}mm)"]
+    return []
+
+
+def stair_wall_clash_issues(st_item: dict, spec: dict, min_area_mm2: float = 2000.0) -> list:
+    """No wall may cut through the stair well, on the storey it leaves or the one it arrives at."""
+    from shapely.geometry import LineString
+    if not st_item.get("rect_mm"):
+        return []
+    sx, sy, sw, sd = (float(v) for v in st_item["rect_mm"][:4])
+    well = box(sx + 1.0, sy + 1.0, sx + sw - 1.0, sy + sd - 1.0)
+    occ_ids = [s["id"] for s in (spec.get("storeys") or []) if not s.get("is_roof")]
+    sid = st_item.get("storey_id")
+    nxt = occ_ids[occ_ids.index(sid) + 1] if sid in occ_ids and occ_ids.index(sid) + 1 < len(occ_ids) else None
+    errs = []
+    for w in spec.get("walls") or []:
+        if w.get("storey_id") not in (sid, nxt):
+            continue
+        seg = LineString([tuple(w["start_mm"][:2]), tuple(w["end_mm"][:2])]).buffer(float(w.get("thickness_mm") or 100) * 0.5, cap_style=2)
+        a = seg.intersection(well).area
+        if a > min_area_mm2:
+            errs.append(f"[{w['storey_id']}] Tường {w['id']} cắt qua ô thang {st_item['id']} ({a / 1e6:.2f} m²)")
+    return errs
+
+
+def stair_floor_landing_issues(st_item: dict, spec: dict, R: dict) -> list:
+    """u_turn_y: flight 1 leaves and flight 2 of the stair below arrives at the low-y end (sy) at floor level, so a
+    floor landing at least max(stair_floor_landing_min_mm, flight width) deep must lie in front of it, up to the
+    nearest wall face crossing the stair's x range (checked on the departure storey and on the arrival storey)."""
+    if not st_item.get("rect_mm") or (st_item.get("layout") or "u_turn_y") != "u_turn_y":
+        return []
+    sx, sy, sw, sd = (float(v) for v in st_item["rect_mm"][:4])
+    fw = float(st_item.get("flight_width_mm") or (sw - float(st_item.get("well_gap_mm") or 120)) * 0.5)
+    need = max(float(R.get("stair_floor_landing_min_mm", 900)), fw)
+    occ_ids = [s["id"] for s in (spec.get("storeys") or []) if not s.get("is_roof")]
+    sid = st_item.get("storey_id")
+    nxt = occ_ids[occ_ids.index(sid) + 1] if sid in occ_ids and occ_ids.index(sid) + 1 < len(occ_ids) else None
+    errs = []
+    for s_chk in [x for x in (sid, nxt) if x]:
+        faces = []
+        for w in spec.get("walls") or []:
+            if w.get("storey_id") != s_chk:
+                continue
+            (ax, ay), (bx, by) = w["start_mm"][:2], w["end_mm"][:2]
+            if abs(ay - by) > 1.0 or ay > sy or min(ax, bx) >= sx + sw or max(ax, bx) <= sx:
+                continue
+            faces.append(ay + float(w.get("thickness_mm") or 100) * 0.5)
+        if faces:
+            depth = sy - max(faces)
+            if depth + 1.0 < need:
+                errs.append(f"[{s_chk}] Thang {st_item['id']}: chiếu tới cao độ sàn trước bậc đầu chỉ sâu {depth:.0f}mm (cần ≥ {need:.0f}mm)")
+    return errs
+
+
+def stair_landing_door_issues(st_item: dict, spec: dict, R: dict) -> list:
+    """A mid-landing (underside = landing top - slab) must not hang over a door's approach zone on the same
+    storey lower than the door head (the landing cuts across the door)."""
+    if not st_item.get("rect_mm"):
+        return []
+    g = _u_stair_geometry(st_item)
+    x0, y0, x1, y1 = g["landing"]
+    under = g["landing_top_mm"] - float(R.get("stair_landing_thickness_mm", 180))
+    land = box(x0, y0, x1, y1)
+    appr = float(R.get("stair_door_approach_mm", 600))
+    walls = {w["id"]: w for w in (spec.get("walls") or [])}
+    out = []
+    for op in spec.get("openings") or []:
+        if op.get("kind") != "door" or op.get("storey_id") != st_item.get("storey_id"):
+            continue
+        w = walls.get(op.get("host_wall_id"))
+        if not w:
+            continue
+        (ax, ay), (bx, by) = w["start_mm"][:2], w["end_mm"][:2]
+        L = math.hypot(bx - ax, by - ay)
+        if L < 1.0:
+            continue
+        ux, uy = (bx - ax) / L, (by - ay) / L
+        o0 = float(op.get("offset_mm") or 0.0)
+        o1 = o0 + float(op.get("width_mm") or 900.0)
+        p0 = (ax + ux * o0, ay + uy * o0)
+        p1 = (ax + ux * o1, ay + uy * o1)
+        nx, ny = -uy * appr, ux * appr
+        zone = box(min(p0[0], p1[0]) - abs(nx), min(p0[1], p1[1]) - abs(ny), max(p0[0], p1[0]) + abs(nx), max(p0[1], p1[1]) + abs(ny))
+        head = float(op.get("height_mm") or 2100.0) + float(op.get("sill_height_mm") or 0.0)
+        ov = land.intersection(zone)
+        if ov.area > 1.0 and under < head:
+            out.append(f"[{op['storey_id']}] Chiếu nghỉ {st_item['id']} (mặt dưới +{under:.0f}mm) chắn cửa {op['id']} cao {head:.0f}mm "
+                       f"(chồng {ov.bounds[2] - ov.bounds[0]:.0f}×{ov.bounds[3] - ov.bounds[1]:.0f}mm vùng tiếp cận)")
+    return out
+
+
+def _a2_context(spec: dict) -> dict:
+    """Per-spec lookups for gate A2: walls, fixtures per storey, stair flight (tread) footprints per storey.
+    Flights visible on a storey = the one leaving it and the one arriving from below; the landing strip on the max
+    side (+x for u_turn_x, +y for u_turn_y) is excluded: a door may open onto a landing."""
+    walls_by_id = {w["id"]: w for w in (spec.get("walls") or [])}
+    fixtures_by_storey = {}
+    for fx in spec.get("fixtures") or []:
+        fixtures_by_storey.setdefault(fx["storey_id"], []).append(fx)
+    occ_ids = [s["id"] for s in (spec.get("storeys") or []) if not s.get("is_roof")]
+    next_storey = {occ_ids[i]: occ_ids[i + 1] for i in range(len(occ_ids) - 1)}
+    flights_by_storey = {}
+    for st_item in spec.get("stairs") or []:
+        rect = st_item.get("rect_mm")
+        if not rect or len(rect) < 4:
+            continue
+        sx, sy, sw, sd = (float(v) for v in rect[:4])
+        layout = st_item.get("layout") or ("u_turn_x" if sw > sd * 1.15 else "u_turn_y")
+        if layout == "u_turn_x":
+            ld = float(st_item.get("landing_depth_mm") or 1200.0)
+            tread_poly = box(sx, sy, sx + max(0.0, sw - ld), sy + sd)
+        elif layout == "u_turn_y":
+            ld = float(st_item.get("landing_depth_mm") or 1000.0)
+            tread_poly = box(sx, sy, sx + sw, sy + max(0.0, sd - ld))
+        else:
+            continue
+        for sid_f in {st_item["storey_id"], next_storey.get(st_item["storey_id"])} - {None}:
+            flights_by_storey.setdefault(sid_f, []).append((st_item["id"], tread_poly))
+    return {"walls": walls_by_id, "fixtures": fixtures_by_storey, "flights": flights_by_storey}
+
+
+def door_swing_issues(spec: dict, op: dict, R: dict, ctx: dict = None, cat_items: dict = None) -> list:
+    """Gate A2 for ONE door: its swing over a stair flight or a sanitary/kitchen fixture (used by the gate and by
+    the planner when it slides a door, so a fix never trades one clash for another)."""
+    if op.get("kind") != "door":
+        return []
+    ctx = ctx or _a2_context(spec)
+    if cat_items is None:
+        cat_items = load_catalog()["items"]
+    errs = []
+    sku_d = cat_items.get(op.get("sku"), {})
+    leaf_w = float(op.get("swing_leaf_width_mm") if "swing_leaf_width_mm" in op else sku_d.get("swing_leaf_width_mm", 0))
+    if leaf_w <= float(R["door_swing_leaf_min_mm"]):
+        return []  # sliding door
+    hw = ctx["walls"].get(op["host_wall_id"])
+    if not hw:
+        return []
+    swing_poly = _door_swing_polygon(hw, op, leaf_w)
+    for st_id, tread_poly in ctx["flights"].get(op["storey_id"], []):
+        if swing_poly.intersection(tread_poly).area > float(R["door_swing_overlap_max_mm2"]):
+            errs.append(f"[{op['storey_id']}] Cánh cửa {op['id']} mở quét lên vế bậc thang {st_id} (cần mở về phía phòng hoặc ra chiếu nghỉ)")
+    for fx in ctx["fixtures"].get(op["storey_id"], []):
+        fsku = cat_items.get(fx["sku"], {})
+        if fsku.get("category") not in ("sanitary", "kitchen"):
+            continue
+        bb = fsku.get("bbox_mm", R["fixture_default_bbox_mm"])
+        px, py, _ = fx["pos_mm"]
+        rot = int(fx.get("rot_deg", 0)) % 180
+        sx, sy = (bb[1], bb[0]) if rot == 90 else (bb[0], bb[1])
+        f_poly = box(px - sx / 2.0, py - sy / 2.0, px + sx / 2.0, py + sy / 2.0)
+        if swing_poly.intersection(f_poly).area > float(R["door_swing_overlap_max_mm2"]):
+            errs.append(f"[{op['storey_id']}] Cánh cửa {op['id']} mở quẹt vào thiết bị {fx['id']} ({fx['sku']})")
+    return errs
+
+
 def _door_swing_polygon(wall: dict, op: dict, leaf_w_mm: float) -> Point:
     x1, y1 = wall["start_mm"]
     x2, y2 = wall["end_mm"]
@@ -76,6 +306,7 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
         for ur in unreach:
             a1_errors.append(f"[{sid}] Phòng '{ur}' bị cô lập hoặc phải đi xuyên qua WC")
 
+    a1_errors.extend(stair_hall_passage_issues(spec, R))
     results.append({
         "gate": "A1_topology_and_circulation",
         "title": "Bảo toàn diện tích phân hoạch CellComplex & Lưu thông không gian",
@@ -85,59 +316,10 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
     })
 
     # ---- Gate A2: Door Swing Collision & Sanitary Clearance ----
+    a2_ctx = _a2_context(spec)
     a2_errors = []
-    walls_by_id = {w["id"]: w for w in (spec.get("walls") or [])}
-    fixtures_by_storey = {}
-    for fx in spec.get("fixtures") or []:
-        fixtures_by_storey.setdefault(fx["storey_id"], []).append(fx)
-
-    # Stair flight (tread) footprints visible on each storey: the flight leaving it and the one arriving from below.
-    # The landing strip on the max side (+x for `u_turn_x`, +y for `u_turn_y`) is excluded: a door may open onto a landing.
-    occ_ids = [s["id"] for s in (spec.get("storeys") or []) if not s.get("is_roof")]
-    next_storey = {occ_ids[i]: occ_ids[i + 1] for i in range(len(occ_ids) - 1)}
-    flights_by_storey = {}
-    for st_item in spec.get("stairs") or []:
-        rect = st_item.get("rect_mm")
-        if not rect or len(rect) < 4:
-            continue
-        sx, sy, sw, sd = (float(v) for v in rect[:4])
-        layout = st_item.get("layout") or ("u_turn_x" if sw > sd * 1.15 else "u_turn_y")
-        if layout == "u_turn_x":
-            ld = float(st_item.get("landing_depth_mm") or 1200.0)
-            tread_poly = box(sx, sy, sx + max(0.0, sw - ld), sy + sd)
-        elif layout == "u_turn_y":
-            ld = float(st_item.get("landing_depth_mm") or 1000.0)
-            tread_poly = box(sx, sy, sx + sw, sy + max(0.0, sd - ld))
-        else:
-            continue
-        for sid_f in {st_item["storey_id"], next_storey.get(st_item["storey_id"])} - {None}:
-            flights_by_storey.setdefault(sid_f, []).append((st_item["id"], tread_poly))
-
     for op in spec.get("openings") or []:
-        if op.get("kind") != "door":
-            continue
-        sku_d = cat_items.get(op["sku"], {})
-        leaf_w = float(op.get("swing_leaf_width_mm") if "swing_leaf_width_mm" in op else sku_d.get("swing_leaf_width_mm", 0))
-        if leaf_w <= float(R["door_swing_leaf_min_mm"]):
-            continue  # sliding door
-        hw = walls_by_id.get(op["host_wall_id"])
-        if not hw:
-            continue
-        swing_poly = _door_swing_polygon(hw, op, leaf_w)
-        for st_id, tread_poly in flights_by_storey.get(op["storey_id"], []):
-            if swing_poly.intersection(tread_poly).area > float(R["door_swing_overlap_max_mm2"]):
-                a2_errors.append(f"[{op['storey_id']}] Cánh cửa {op['id']} mở quét lên vế bậc thang {st_id} (cần mở về phía phòng hoặc ra chiếu nghỉ)")
-        for fx in fixtures_by_storey.get(op["storey_id"], []):
-            fsku = cat_items.get(fx["sku"], {})
-            if fsku.get("category") not in ("sanitary", "kitchen"):
-                continue
-            bb = fsku.get("bbox_mm", R["fixture_default_bbox_mm"])
-            px, py, _ = fx["pos_mm"]
-            rot = int(fx.get("rot_deg", 0)) % 180
-            sx, sy = (bb[1], bb[0]) if rot == 90 else (bb[0], bb[1])
-            f_poly = box(px - sx / 2.0, py - sy / 2.0, px + sx / 2.0, py + sy / 2.0)
-            if swing_poly.intersection(f_poly).area > float(R["door_swing_overlap_max_mm2"]):
-                a2_errors.append(f"[{op['storey_id']}] Cánh cửa {op['id']} mở quẹt vào thiết bị {fx['id']} ({fx['sku']})")
+        a2_errors.extend(door_swing_issues(spec, op, R, a2_ctx, cat_items))
 
     results.append({
         "gate": "A2_clearance_and_door_swing",
@@ -166,6 +348,10 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
             a3_errors.append(f"Cầu thang {st_item['id']} sai công thức bước chân 2h+b={stride:.1f}mm (cần {rs['min']:g}..{rs['max']:g}mm)")
         if headroom < hmin:
             a3_errors.append(f"Cầu thang {st_item['id']} hụt chiều cao thông thủy ({headroom:.0f}mm < {hmin:.0f}mm)")
+        a3_errors.extend(stair_fit_issues(st_item, R))
+        a3_errors.extend(stair_landing_door_issues(st_item, spec, R))
+        a3_errors.extend(stair_floor_landing_issues(st_item, spec, R))
+        a3_errors.extend(stair_wall_clash_issues(st_item, spec))
 
     results.append({
         "gate": "A3_stair_and_headroom",

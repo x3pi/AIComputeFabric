@@ -143,6 +143,9 @@ def propagate_spec(spec: dict) -> dict:
             tread = int(stair.get("tread_depth_mm") or 280)
             if not (595.0 <= 2 * stair["riser_height_mm"] + tread <= 650.0):
                 stair["tread_depth_mm"] = int(round(620.0 - 2.0 * stair["riser_height_mm"]))
+    if out.get("stairs"):
+        from .stair_studio import declare_built_treads
+        declare_built_treads(out)  # a recomputed nominal tread never exceeds what the stair well can build
 
     return out
 

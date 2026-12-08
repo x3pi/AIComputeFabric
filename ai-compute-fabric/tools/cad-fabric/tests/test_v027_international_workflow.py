@@ -209,11 +209,16 @@ class TestFnbOptioneering(unittest.TestCase):
         self.assertTrue(a2["ok"], a2["issues"])
         fronts = [o for o in spec["openings"] if o["id"].endswith(("-FRONT-DOOR", "-FRONT-RM"))]
         self.assertTrue(fronts)
-        # Mutation: swing the front-room doors back into the stair hall -> A2 must flag the stair flight
+        # Mutation: swing the front-room doors into the stair hall AND drop the floor-level landing (first tread
+        # against the front partition) -> A2 must flag the stair flight
         bad = copy.deepcopy(spec)
         for o in bad["openings"]:
             if o["id"].endswith(("-FRONT-DOOR", "-FRONT-RM")):
                 o["swing_dir"] = "in_pos"
+        y_front = {w["storey_id"]: w["start_mm"][1] for w in bad["walls"] if w["id"].endswith("-FRONT-DIV")}
+        for st in bad["stairs"]:
+            if st["storey_id"] in y_front:
+                st["rect_mm"][1] = y_front[st["storey_id"]] + 50
         a2_bad = next(g for g in run_all_arch_checks(bad)["results"] if g["gate"].startswith("A2"))
         self.assertFalse(a2_bad["ok"])
         self.assertTrue(any("vế bậc thang" in i for i in a2_bad["issues"]), a2_bad["issues"])
@@ -328,7 +333,7 @@ class TestStructuralPresize(unittest.TestCase):
         long_beams = [b for b in spec["beams"] if abs(b["end_mm"][1] - b["start_mm"][1]) > 10000]
         self.assertTrue(long_beams)
         for b in long_beams:
-            self.assertGreaterEqual(b["size_mm"][1], 900)            # 10.8 m span / 12
+            self.assertGreaterEqual(b["size_mm"][1], abs(b["end_mm"][1] - b["start_mm"][1]) / 12.0 - 1)  # h >= L/12
         self.assertTrue(all(c["center_mm"][0] - c["size_mm"][0] / 2 >= -1 and c["center_mm"][0] + c["size_mm"][0] / 2 <= 20001 for c in spec["columns"]))
 
     def test_tower_foundation_is_piled_and_reported(self):

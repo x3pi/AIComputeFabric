@@ -50,9 +50,12 @@ def mutants(spec, rules=None, company_dir=None):
             s["walls"][idx]["end_mm"] = [W + tol + d, s["walls"][idx]["end_mm"][1]]
         def rear(s, idx=idx, d=MARGIN):
             s["walls"][idx]["end_mm"] = [s["walls"][idx]["end_mm"][0], D - float(spec["site"].get("rear_setback_mm", 0)) + tol + d]
-        add("wall %s: just past the side boundary" % w["id"], "A4", outside)
+        # a wall is stretched along its OWN axis (moving one end of a y-running wall sideways would make a
+        # diagonal wall through the house, which other gates rightly reject)
+        if abs(float(w["start_mm"][1]) - float(w["end_mm"][1])) < 1.0:
+            add("wall %s: just past the side boundary" % w["id"], "A4", outside)
+            add("wall %s: just inside the side boundary" % w["id"], None, lambda s, f=outside: f(s, d=-MARGIN))
         add("wall %s: just into the rear setback" % w["id"], "A4", rear)
-        add("wall %s: just inside the side boundary" % w["id"], None, lambda s, f=outside: f(s, d=-MARGIN))
 
     by_storey = {}
     for k, sp in enumerate(spec.get("spaces") or []):
