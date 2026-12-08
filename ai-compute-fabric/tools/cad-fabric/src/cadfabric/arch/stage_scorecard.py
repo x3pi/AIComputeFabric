@@ -321,6 +321,15 @@ def render_scorecard_markdown(scorecard: dict) -> str:
             f"| **{st['stage_name']}** | **`{st['score_100']:.1f}`** | {st['status']} | {st['evidence']} | {st['recommendation']} |"
         )
     lines.append("")
+    try:
+        from .practice_learning import review_checklist
+        items = review_checklist()
+    except Exception:  # noqa: BLE001
+        items = []
+    if items:
+        lines += ["## Mục rà soát của văn phòng (học từ dự án trước, đã duyệt)", ""]
+        lines += [f"- [ ] {it['text_vi']} _(duyệt: {it.get('approved_by')}; bằng chứng: {', '.join(it.get('evidence') or [])})_" for it in items]
+        lines.append("")
     return "\n".join(lines)
 
 

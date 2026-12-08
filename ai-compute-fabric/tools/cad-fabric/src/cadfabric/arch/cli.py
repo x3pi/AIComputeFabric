@@ -89,8 +89,32 @@ def cmd_diff(a):
             patch = json.load(f)
     else:
         patch = json.loads(a.patch_json) if a.patch_json else {"operations": []}
+    meta = dict(patch.get("meta") or {})
+    for k_cli, k_meta in (("reason", "reason"), ("requested_by", "requested_by"), ("source", "source")):
+        if getattr(a, k_cli, ""):
+            meta[k_meta] = getattr(a, k_cli)
+    if meta:
+        patch = dict(patch, meta=meta)
     res = engine.patch_and_diff(a.project, a.from_rev, a.to_rev, patch, pricebook_path=a.pricebook, backend=a.backend)
+    if not (res.get("revision_log") or {}).get("reason_recorded"):
+        print("CẢNH BÁO: bản sửa không ghi lý do (--reason / --requested-by / --source) — văn phòng không học được từ lần sửa này.", file=sys.stderr)
     print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_learn(a):
+    from . import practice_learning as pl
+    if a.approve:
+        out = pl.approve(a.approve, a.by)
+    elif a.reject:
+        out = pl.reject(a.reject, a.reason or "")
+    elif a.checklist:
+        out = pl.review_checklist()
+    else:
+        out = pl.scan(a.root if not a.project else [a.project])
+        led = pl.load_ledger()
+        out["ledger"] = {k: {"status": v["status"], "kind": v["kind"], "text_vi": v["text_vi"]} for k, v in led["proposals"].items()}
+    print(json.dumps(out, ensure_ascii=False, indent=2, default=str))
     return 0
 
 
@@ -432,7 +456,20 @@ def main(argv=None):
     p.add_argument("--patch-file", default="", help="SpecPatch JSON file (e.g. build/de_xuat_mo_rong_wc_patch.json)")
     p.add_argument("--pricebook", default=None)
     p.add_argument("--backend", default="auto", choices=("auto", "local", "docker"))
+    p.add_argument("--reason", default="", help="Lý do sửa (ghi vào sổ sửa đổi revision_log.json)")
+    p.add_argument("--requested-by", default="", help="Ai yêu cầu (vd. CDT, KS_KC, KTS_CT)")
+    p.add_argument("--source", default="", help="client_comment | engineer_markup | architect_review | gate_failure | data_intake | other")
     p.set_defaults(fn=cmd_diff)
+
+    p = sub.add_parser("learn", help="Học từ lịch sử dự án: đề xuất chuẩn văn phòng có bằng chứng; chỉ áp dụng khi được duyệt")
+    p.add_argument("--root", default=".", help="Thư mục chứa các dự án (mỗi dự án có revisions/)")
+    p.add_argument("--project", default="", help="Chỉ quét một dự án")
+    p.add_argument("--approve", default="", help="ID đề xuất cần duyệt")
+    p.add_argument("--by", default="", help="Người duyệt (bắt buộc khi --approve)")
+    p.add_argument("--reject", default="", help="ID đề xuất từ chối (sẽ không đề xuất lại)")
+    p.add_argument("--reason", default="")
+    p.add_argument("--checklist", action="store_true", help="In danh sách mục rà soát đã duyệt")
+    p.set_defaults(fn=cmd_learn)
 
     p = sub.add_parser("prices-template", help="Write a fill-in pricebook for every work code this revision has no price for")
     p.add_argument("--project", required=True)

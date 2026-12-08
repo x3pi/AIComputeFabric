@@ -3,11 +3,30 @@ import json
 import os
 
 
+def office_dir(company_dir=None, create=False):
+    """Office (company) standards folder: explicit `company_dir`, else `$CADFABRIC_OFFICE_DIR`, else
+    `<cadfabric data dir>/office_standards`. Returns None when it does not exist (and create is False),
+    so a machine without office standards runs on the base library only."""
+    if company_dir:
+        return company_dir
+    d = os.environ.get("CADFABRIC_OFFICE_DIR")
+    if not d:
+        try:
+            from .. import config
+            d = os.path.join(config.data_dir(config.load()), "office_standards")
+        except Exception:  # noqa: BLE001 - sandbox without config
+            return None
+    if create:
+        os.makedirs(d, exist_ok=True)
+    return d if os.path.isdir(d) else None
+
+
 def _base_dir():
     return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "arch_libraries")
 
 
 def load_catalog(company_dir=None):
+    company_dir = office_dir(company_dir)
     path = os.path.join(_base_dir(), "catalog", "base_catalog.json")
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
@@ -72,6 +91,7 @@ def _deep_merge(base: dict, over: dict) -> dict:
 def load_mep_design_loads(company_dir=None, spec=None):
     """MEP design-load rules (lux, W/m² cooling, luminaires, AC units, use keywords): data, not code.
     Layers: base `mep_design_loads_vn.json` <- `<company_dir>/mep_design_loads.json` <- spec["mep_design_overrides"]."""
+    company_dir = office_dir(company_dir)
     with open(os.path.join(_base_dir(), "norms_materials", "mep_design_loads_vn.json"), encoding="utf-8") as f:
         rules = json.load(f)
     if company_dir and os.path.isfile(os.path.join(company_dir, "mep_design_loads.json")):
@@ -93,6 +113,7 @@ def load_engineering_rules(company_dir=None, spec=None):
         with open(os.path.join(_base_dir(), "norms_materials", "engineering_presize_vn.json"), encoding="utf-8") as f:
             _ENG_BASE = json.load(f)
     rules = _ENG_BASE
+    company_dir = office_dir(company_dir)
     if company_dir and os.path.isfile(os.path.join(company_dir, "engineering_presize.json")):
         with open(os.path.join(company_dir, "engineering_presize.json"), encoding="utf-8") as f:
             rules = _deep_merge(rules, json.load(f))

@@ -252,6 +252,15 @@ def run_archviz_studio(
         if run_critic else {"skipped": True}
     )
 
+    from .. import practice_learning
+    practice_learning.log_event(project_dir, "archviz", {
+        "rev": rev, "scope": list(shots or []) or "all",
+        "failed_gates": practice_learning.gate_failures(gates_res["gates"]),
+        "unknown_gates": [g["gate"] for g in gates_res["gates"] if g.get("status") == "UNKNOWN"],
+        "critic_total": critic_res.get("total_score_100"), "critic_breakdown": critic_res.get("rubric_breakdown"),
+        "critic_limitations": (critic_res.get("remaining_limitations_vi") or [])[:8],
+        "asset_blocked": coverage["blocked"],
+    })
     usage_summary = ledger.summary()
     with open(usage_json_path, "w", encoding="utf-8") as fu:
         json.dump(usage_summary, fu, ensure_ascii=False, indent=2)

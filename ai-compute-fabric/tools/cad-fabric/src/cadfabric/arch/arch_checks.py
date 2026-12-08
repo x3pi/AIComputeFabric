@@ -17,6 +17,8 @@ def load_design_rules(company_dir=None):
     """Thresholds of the gates (data, not code): base `design_rules_vn.json`, then `<company_dir>/design_rules.json` key by key.
     -> {name: value or {"min", "max"}} plus "_sources" {name: (source, status)} for the report."""
     import json
+    from .lib_store import office_dir
+    company_dir = office_dir(company_dir)
     with open(RULES_FILE, encoding="utf-8") as f:
         rules = dict(json.load(f)["rules"])
     if company_dir and os.path.isfile(os.path.join(company_dir, "design_rules.json")):

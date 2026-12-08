@@ -15,6 +15,11 @@ from .mep_loads import classify_use
 def load_render_rules(spec: dict = None) -> dict:
     with open(os.path.join(_base_dir(), "norms_materials", "render_views.json"), encoding="utf-8") as f:
         rules = json.load(f)
+    from .lib_store import office_dir
+    od = office_dir()
+    if od and os.path.isfile(os.path.join(od, "render_views.json")):
+        with open(os.path.join(od, "render_views.json"), encoding="utf-8") as f:
+            rules = _deep_merge(rules, json.load(f))
     if spec and isinstance(spec.get("render_view_overrides"), dict):
         rules = _deep_merge(rules, spec["render_view_overrides"])
     return rules["main_interior"]

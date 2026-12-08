@@ -383,6 +383,9 @@ OUT = {
     with open(manifest_path, "w", encoding="utf-8") as fm:
         json.dump(manifest, fm, ensure_ascii=False, indent=2)
     res["manifest_path"] = manifest_path
+    from . import practice_learning
+    practice_learning.log_event(project_dir, "build", {"rev": rev, "spec_sha256": cur_hash,
+                                                       "failed_gates": practice_learning.gate_failures((res.get("checks") or {}).get("results"))})
     return res
 
 
@@ -621,5 +624,7 @@ def patch_and_diff(project_dir: str, from_rev: str, to_rev: str, patch: dict, pr
     with open(diff_path, "w", encoding="utf-8") as fd:
         json.dump(diff, fd, ensure_ascii=False, indent=2)
     diff["diff_file"] = diff_path
+    from . import practice_learning
+    diff["revision_log"] = practice_learning.record_revision(project_dir, from_rev, to_rev, patch, spec_a, spec_b)
     return diff
 
