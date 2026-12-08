@@ -84,8 +84,9 @@ def build_before_after_contact_sheet(baseline_renders_dir: str, archviz_renders_
     board = Image.new("RGB", (board_w, board_h), (18, 22, 28))
     draw = ImageDraw.Draw(board)
     try:
-        font_hdr = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf", 22)
-        font_lbl = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf", 15)
+        _basic = getattr(getattr(ImageFont, "Layout", None), "BASIC", 0)
+        font_hdr = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf", 22, layout_engine=_basic)
+        font_lbl = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf", 15, layout_engine=_basic)
     except Exception:  # noqa: BLE001
         font_hdr = ImageFont.load_default()
         font_lbl = font_hdr
