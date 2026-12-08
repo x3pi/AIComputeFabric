@@ -1,23 +1,82 @@
 {
   "schema": "cadfabric.studio_pipeline.v1",
   "name": "Họp phối hợp bộ môn (mặc định)",
-  "_note": "Quy trình studio là dữ liệu. Sửa trong giao diện /studio hoặc file này; bản sửa được lưu ở <office_dir>/studio_pipeline.json (cả văn phòng) hoặc <dự án>/studio_pipeline.json (riêng dự án). Bước chỉ được dùng công cụ trong danh sách trắng (arch/studio/tools.py) — không chạy code tùy ý.",
+  "_note": "Quy trình studio là dữ liệu. Mỗi bước = vai + công cụ nguyên thủy + tham số; dùng {\"preset\": tên} để lấy phép kiểm trong studio_checks.json rồi ghi đè tham số bất kỳ. Sửa ở trang /studio hoặc file; bản sửa lưu ở <office_dir>/ (cả văn phòng) hoặc <dự án>/ (riêng dự án).",
   "roles": [
-    {"id": "KS_PCCC", "name_vi": "KS PCCC", "kind": "agent", "color": "#dc2626"},
-    {"id": "KS_KC", "name_vi": "KS kết cấu", "kind": "agent", "color": "#7c3aed"},
-    {"id": "KS_ME", "name_vi": "KS cơ điện", "kind": "agent", "color": "#0891b2"},
-    {"id": "BIM_C", "name_vi": "Điều phối BIM", "kind": "agent", "color": "#2563eb"},
-    {"id": "KTS_CT", "name_vi": "KTS chủ trì", "kind": "agent", "color": "#16a34a"},
-    {"id": "QS", "name_vi": "KS định giá (QS)", "kind": "agent", "color": "#ca8a04"},
-    {"id": "AVZ", "name_vi": "Giám đốc diễn họa", "kind": "agent", "color": "#db2777"},
-    {"id": "KCS", "name_vi": "Kiểm soát chất lượng", "kind": "agent", "color": "#475569"},
-    {"id": "CDT", "name_vi": "Chủ đầu tư", "kind": "human", "color": "#64748b"},
-    {"id": "KHAO_SAT", "name_vi": "Đơn vị khảo sát", "kind": "human", "color": "#64748b"}
+    {
+      "id": "KS_PCCC",
+      "name_vi": "KS PCCC",
+      "kind": "agent",
+      "color": "#dc2626"
+    },
+    {
+      "id": "KS_KC",
+      "name_vi": "KS kết cấu",
+      "kind": "agent",
+      "color": "#7c3aed"
+    },
+    {
+      "id": "KS_ME",
+      "name_vi": "KS cơ điện",
+      "kind": "agent",
+      "color": "#0891b2"
+    },
+    {
+      "id": "BIM_C",
+      "name_vi": "Điều phối BIM",
+      "kind": "agent",
+      "color": "#2563eb"
+    },
+    {
+      "id": "KTS_CT",
+      "name_vi": "KTS chủ trì",
+      "kind": "agent",
+      "color": "#16a34a"
+    },
+    {
+      "id": "QS",
+      "name_vi": "KS định giá (QS)",
+      "kind": "agent",
+      "color": "#ca8a04"
+    },
+    {
+      "id": "AVZ",
+      "name_vi": "Giám đốc diễn họa",
+      "kind": "agent",
+      "color": "#db2777"
+    },
+    {
+      "id": "KCS",
+      "name_vi": "Kiểm soát chất lượng",
+      "kind": "agent",
+      "color": "#475569"
+    },
+    {
+      "id": "CDT",
+      "name_vi": "Chủ đầu tư",
+      "kind": "human",
+      "color": "#64748b"
+    },
+    {
+      "id": "KHAO_SAT",
+      "name_vi": "Đơn vị khảo sát",
+      "kind": "human",
+      "color": "#64748b"
+    }
   ],
   "arbitration": {
     "_note": "Hai vai cùng đề xuất sửa một cấu kiện: vai đứng trước thắng, vai sau bị HOÃN (ghi lý do). KTS chủ trì chủ trì phân xử.",
     "chair": "KTS_CT",
-    "priority": ["KS_PCCC", "KS_KC", "KS_ME", "BIM_C", "KTS_CT", "QS", "AVZ", "KCS"]
+    "priority": [
+      "KS_PCCC",
+      "KS_KC",
+      "KS_ME",
+      "BIM_C",
+      "KTS_CT",
+      "QS",
+      "AVZ",
+      "KCS"
+    ]
   },
   "loop": {
     "max_rounds": 3,
@@ -25,17 +84,186 @@
     "_note": "auto_apply=false: máy chỉ lập biên bản + patch hợp nhất; người duyệt rồi chạy lại với --apply."
   },
   "steps": [
-    {"id": "pccc_gates", "name_vi": "PCCC rà cổng an toàn sinh mạng", "role": "KS_PCCC", "tool": "gate_review", "params": {"gates": "owned", "severity": "BLOCKER"}, "after": [], "enabled": true},
-    {"id": "pccc_wc", "name_vi": "Đề xuất nới lõi WC theo số người", "role": "KS_PCCC", "tool": "wc_core_proposal", "params": {}, "after": ["pccc_gates"], "enabled": true},
-    {"id": "kc_gates", "name_vi": "Kết cấu rà tiết diện sơ bộ", "role": "KS_KC", "tool": "gate_review", "params": {"gates": "owned", "severity": "MAJOR"}, "after": [], "enabled": true},
-    {"id": "kc_geotech", "name_vi": "Kiểm tra hồ sơ địa chất", "role": "KS_KC", "tool": "missing_inputs", "params": {"inputs": ["geotech"]}, "after": [], "enabled": true},
-    {"id": "me_gates", "name_vi": "Cơ điện rà tải & hệ thống", "role": "KS_ME", "tool": "gate_review", "params": {"gates": "owned", "severity": "MAJOR"}, "after": [], "enabled": true},
-    {"id": "bim_clash", "name_vi": "Điều phối va chạm liên bộ môn", "role": "BIM_C", "tool": "gate_review", "params": {"gates": "owned", "severity": "MAJOR"}, "after": ["kc_gates", "me_gates"], "enabled": true},
-    {"id": "kts_gates", "name_vi": "KTS rà mặt bằng, giao thông, khối bao", "role": "KTS_CT", "tool": "gate_review", "params": {"gates": "owned", "severity": "MAJOR"}, "after": [], "enabled": true},
-    {"id": "qs_null", "name_vi": "QS rà hạng mục chưa có giá (Null ≠ 0)", "role": "QS", "tool": "null_cost_items", "params": {"max_items": 30}, "after": [], "enabled": true},
-    {"id": "qs_prices", "name_vi": "Kiểm tra bảng giá công ty", "role": "QS", "tool": "missing_inputs", "params": {"inputs": ["pricebook"]}, "after": [], "enabled": true},
-    {"id": "avz_review", "name_vi": "Diễn họa: cổng G01–G10 & thư viện asset", "role": "AVZ", "tool": "archviz_review", "params": {}, "after": [], "enabled": true},
-    {"id": "kcs_checklist", "name_vi": "KCS đối chiếu mục rà soát của văn phòng", "role": "KCS", "tool": "office_checklist", "params": {}, "after": ["pccc_gates", "kc_gates", "me_gates", "bim_clash", "kts_gates"], "enabled": true},
-    {"id": "kcs_signoff", "name_vi": "KCS: bước nào chờ người ký", "role": "KCS", "tool": "process_status", "params": {}, "after": ["kcs_checklist"], "enabled": true}
+    {
+      "id": "pccc_gates",
+      "name_vi": "PCCC rà cổng an toàn sinh mạng",
+      "role": "KS_PCCC",
+      "tool": "report_items",
+      "params": {
+        "preset": "gate_failures",
+        "severity": "BLOCKER"
+      },
+      "after": [],
+      "enabled": true
+    },
+    {
+      "id": "pccc_wc",
+      "name_vi": "Đề xuất nới lõi WC theo số người",
+      "role": "KS_PCCC",
+      "tool": "machine_proposals",
+      "params": {
+        "preset": "wc_core_proposal"
+      },
+      "after": [
+        "pccc_gates"
+      ],
+      "enabled": true
+    },
+    {
+      "id": "kc_gates",
+      "name_vi": "Kết cấu rà tiết diện sơ bộ",
+      "role": "KS_KC",
+      "tool": "report_items",
+      "params": {
+        "preset": "gate_failures"
+      },
+      "after": [],
+      "enabled": true
+    },
+    {
+      "id": "kc_geotech",
+      "name_vi": "Kiểm tra hồ sơ địa chất",
+      "role": "KS_KC",
+      "tool": "input_present",
+      "params": {
+        "preset": "geotech_report"
+      },
+      "after": [],
+      "enabled": true
+    },
+    {
+      "id": "me_gates",
+      "name_vi": "Cơ điện rà tải & hệ thống",
+      "role": "KS_ME",
+      "tool": "report_items",
+      "params": {
+        "preset": "gate_failures"
+      },
+      "after": [],
+      "enabled": true
+    },
+    {
+      "id": "bim_clash",
+      "name_vi": "Điều phối va chạm liên bộ môn",
+      "role": "BIM_C",
+      "tool": "report_items",
+      "params": {
+        "preset": "gate_failures"
+      },
+      "after": [
+        "kc_gates",
+        "me_gates"
+      ],
+      "enabled": true
+    },
+    {
+      "id": "bim_proposals",
+      "name_vi": "Thu các đề xuất sửa tự mô tả của mọi bộ đề xuất",
+      "role": "BIM_C",
+      "tool": "machine_proposals",
+      "params": {
+        "preset": "proposal_envelopes"
+      },
+      "after": [
+        "bim_clash"
+      ],
+      "enabled": true
+    },
+    {
+      "id": "kts_gates",
+      "name_vi": "KTS rà mặt bằng, giao thông, khối bao",
+      "role": "KTS_CT",
+      "tool": "report_items",
+      "params": {
+        "preset": "gate_failures"
+      },
+      "after": [],
+      "enabled": true
+    },
+    {
+      "id": "qs_null",
+      "name_vi": "QS rà hạng mục chưa có giá (Null ≠ 0)",
+      "role": "QS",
+      "tool": "report_items",
+      "params": {
+        "preset": "unpriced_boq_items"
+      },
+      "after": [],
+      "enabled": true
+    },
+    {
+      "id": "qs_prices",
+      "name_vi": "Kiểm tra bảng giá công ty",
+      "role": "QS",
+      "tool": "input_present",
+      "params": {
+        "preset": "company_pricebook"
+      },
+      "after": [],
+      "enabled": true
+    },
+    {
+      "id": "avz_gates",
+      "name_vi": "Diễn họa: cổng G01–G10",
+      "role": "AVZ",
+      "tool": "report_items",
+      "params": {
+        "preset": "archviz_gates"
+      },
+      "after": [],
+      "enabled": true
+    },
+    {
+      "id": "avz_assets",
+      "name_vi": "Diễn họa: thư viện asset có giấy phép",
+      "role": "AVZ",
+      "tool": "report_items",
+      "params": {
+        "preset": "archviz_blocked_assets"
+      },
+      "after": [],
+      "enabled": true
+    },
+    {
+      "id": "avz_critic",
+      "name_vi": "Diễn họa: điểm critic",
+      "role": "AVZ",
+      "tool": "report_items",
+      "params": {
+        "preset": "archviz_critic"
+      },
+      "after": [],
+      "enabled": true
+    },
+    {
+      "id": "kcs_checklist",
+      "name_vi": "KCS đối chiếu mục rà soát của văn phòng",
+      "role": "KCS",
+      "tool": "office_checklist",
+      "params": {
+        "preset": "office_review_items"
+      },
+      "after": [
+        "pccc_gates",
+        "kc_gates",
+        "me_gates",
+        "bim_clash",
+        "kts_gates"
+      ],
+      "enabled": true
+    },
+    {
+      "id": "kcs_signoff",
+      "name_vi": "KCS: bước nào chờ người ký",
+      "role": "KCS",
+      "tool": "report_items",
+      "params": {
+        "preset": "process_pending"
+      },
+      "after": [
+        "kcs_checklist"
+      ],
+      "enabled": true
+    }
   ]
 }

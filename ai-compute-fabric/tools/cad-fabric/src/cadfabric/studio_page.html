@@ -47,12 +47,13 @@ textarea.json{width:100%;min-height:62vh;font:12px/1.4 ui-monospace,Menlo,Consol
 </header>
 <main>
 <section>
-  <div class="tabs"><button data-tab="flow" class="on">Sơ đồ quy trình</button><button data-tab="roles">Vai & phân xử</button><button data-tab="json">JSON</button><button data-tab="rounds">Biên bản họp</button><button data-tab="tools">Công cụ được phép</button></div>
+  <div class="tabs"><button data-tab="flow" class="on">Sơ đồ quy trình</button><button data-tab="roles">Vai & phân xử</button><button data-tab="json">JSON</button><button data-tab="rounds">Biên bản họp</button><button data-tab="checks">Thư viện phép kiểm</button><button data-tab="tools">Công cụ nguyên thủy</button></div>
   <div id="msg"></div>
   <div id="t-flow"><div class="flow" id="flow"></div><div class="row"><button id="bAdd">＋ Thêm bước</button><span class="mut small">Bấm một thẻ để sửa. Bước chỉ dùng được công cụ trong danh sách trắng — không chạy code tùy ý.</span></div></div>
   <div id="t-roles" hidden></div>
   <div id="t-json" hidden><textarea class="json" id="json" spellcheck="false"></textarea><div class="row"><button id="bJson">Áp JSON vào sơ đồ</button><button id="bValidate">Kiểm tra hợp lệ</button></div></div>
   <div id="t-rounds" hidden></div>
+  <div id="t-checks" hidden></div>
   <div id="t-tools" hidden></div>
 </section>
 <aside id="side"><p class="mut">Chọn một bước trên sơ đồ để chỉnh: vai, công cụ, tham số, phụ thuộc, bật/tắt.</p></aside>
@@ -80,7 +81,7 @@ async function load(q){
 function levels(){const by={},lv={};(P.steps||[]).forEach(s=>by[s.id]=s);
   const L=(id,seen=new Set())=>{if(lv[id]!==undefined)return lv[id];if(seen.has(id)||!by[id])return 0;seen.add(id);const a=by[id].after||[];lv[id]=a.length?1+Math.max(...a.map(x=>L(x,seen))):0;return lv[id]};
   (P.steps||[]).forEach(s=>L(s.id));return lv}
-function render(){renderFlow();renderRoles();renderTools();renderRounds();$("json").value=JSON.stringify(P,null,2);if(sel)renderSide()}
+function render(){renderFlow();renderRoles();renderTools();renderChecks();renderRounds();$("json").value=JSON.stringify(P,null,2);if(sel)renderSide()}
 function renderFlow(){const lv=levels(),cols={};(P.steps||[]).forEach(s=>(cols[lv[s.id]]=cols[lv[s.id]]||[]).push(s));
   const cnt={};if(curRound)(curRound.markups||[]).forEach(m=>cnt[m.step_id]=(cnt[m.step_id]||0)+1);
   $("flow").innerHTML=Object.keys(cols).sort((a,b)=>a-b).map(k=>`<div class="col"><h4>${k==0?"Bắt đầu (song song)":"Sau bước trước · mức "+k}</h4>${cols[k].map(s=>{const r=roleOf(s.role);
@@ -88,28 +89,44 @@ function renderFlow(){const lv=levels(),cols={};(P.steps||[]).forEach(s=>(cols[l
     <div class="t">${esc(s.name_vi||s.id)}</div><div class="m"><span class="dot" style="background:${esc(r.color||"#555")}"></span>${esc(r.name_vi||s.role)} · <code>${esc(s.tool)}</code>${cnt[s.id]?` · <b>${cnt[s.id]} phiếu</b>`:""}</div>
     ${(s.after||[]).length?`<div class="after">sau: ${(s.after||[]).map(esc).join(", ")}</div>`:""}</div>`}).join("")}</div>`).join("");
   document.querySelectorAll(".card").forEach(c=>c.onclick=()=>{sel=c.dataset.id;renderFlow();renderSide()})}
-function paramInput(k,meta,v){const val=v===undefined?meta.default:v;const t=meta.type;
-  if(k==="severity")return `<select data-p="${k}">${S.severities.map(x=>`<option ${x===val?"selected":""}>${x}</option>`).join("")}</select>`;
-  const shown=Array.isArray(val)?val.join(", "):val;
-  return `<input data-p="${k}" data-type="${esc(Array.isArray(t)?t.join("|"):t)}" value="${esc(shown)}" title="${esc(meta.description_vi)}">`}
 function renderSide(){const s=(P.steps||[]).find(x=>x.id===sel);if(!s){$("side").innerHTML='<p class="mut">Chọn một bước.</p>';return}
-  const tool=S.tools[s.tool]||{params:{}};
+  const tool=S.tools[s.tool]||{params:{}},ps=s.params||{},pre=ps.preset,C=S.checks||{};
+  const ov={};Object.entries(ps).forEach(([k,v])=>{if(!["preset","severity","assignee"].includes(k))ov[k]=v});
+  const presets=Object.entries(C).filter(([n,c])=>c.tool===s.tool);
   $("side").innerHTML=`<h3 style="margin-top:0">Bước <code>${esc(s.id)}</code></h3>
   <label class="f">Tên</label><input id="eName" value="${esc(s.name_vi||"")}">
   <label class="f">Vai thực hiện</label><select id="eRole">${P.roles.map(r=>`<option value="${esc(r.id)}" ${r.id===s.role?"selected":""}>${esc(r.name_vi)} (${esc(r.id)})</option>`).join("")}</select>
-  <label class="f">Công cụ (danh sách trắng)</label><select id="eTool">${Object.keys(S.tools).map(t=>`<option ${t===s.tool?"selected":""}>${t}</option>`).join("")}</select>
+  <label class="f">Công cụ nguyên thủy</label><select id="eTool">${Object.keys(S.tools).map(t=>`<option ${t===s.tool?"selected":""}>${t}</option>`).join("")}</select>
   <div class="mut small">${esc(tool.description_vi||"")}</div>
-  ${Object.entries(tool.params).map(([k,m])=>`<label class="f">${esc(k)} — ${esc(m.description_vi)}</label>${paramInput(k,m,(s.params||{})[k])}`).join("")}
+  <label class="f">Phép kiểm (từ thư viện)</label><select id="ePreset"><option value="">— tự khai báo tham số —</option>${presets.map(([n,c])=>`<option value="${esc(n)}" ${n===pre?"selected":""}>${esc(n)} — ${esc(c.description_vi||"")}</option>`).join("")}</select>
+  ${pre&&C[pre]?`<details class="small"><summary>Tham số của phép kiểm “${esc(pre)}”</summary><pre style="white-space:pre-wrap">${esc(JSON.stringify(C[pre].params,null,1))}</pre></details>`:""}
+  ${tool.params.severity?`<label class="f">Mức (ghi đè)</label><select id="eSev"><option value="">— theo phép kiểm —</option>${S.severities.map(x=>`<option ${x===ps.severity?"selected":""}>${x}</option>`).join("")}</select>`:""}
+  ${tool.params.assignee?`<label class="f">Giao việc cho vai (ghi đè)</label><select id="eAsg"><option value="">— vai của bước / theo dữ liệu —</option>${P.roles.map(r=>`<option value="${esc(r.id)}" ${r.id===ps.assignee?"selected":""}>${esc(r.name_vi)}</option>`).join("")}</select>`:""}
+  <label class="f">Ghi đè tham số khác (JSON) — trống = dùng nguyên phép kiểm</label><textarea id="eOv" rows="7" style="font:12px ui-monospace,monospace">${esc(Object.keys(ov).length?JSON.stringify(ov,null,1):"")}</textarea>
+  <details class="small"><summary>Tham số công cụ cho phép</summary>${Object.entries(tool.params).map(([k,m])=>`<div><b>${esc(k)}</b> <span class="mut">(${esc(m.type.join("|"))})</span>: ${esc(m.description_vi)}</div>`).join("")}</details>
   <label class="f">Chạy sau các bước</label>${P.steps.filter(x=>x.id!==s.id).map(x=>`<label class="small" style="display:block"><input type="checkbox" style="width:auto" data-after="${esc(x.id)}" ${(s.after||[]).includes(x.id)?"checked":""}> ${esc(x.name_vi||x.id)}</label>`).join("")}
   <label class="small" style="display:block;margin-top:8px"><input type="checkbox" style="width:auto" id="eOn" ${s.enabled!==false?"checked":""}> Bật bước này</label>
   <div class="row" style="margin-top:10px"><button class="pri" id="eApply">Cập nhật bước</button><button class="danger" id="eDel">Xoá bước</button></div>`;
   $("eTool").onchange=()=>{s.tool=$("eTool").value;s.params={};setDirty(true);renderSide()};
-  $("eApply").onclick=()=>{s.name_vi=$("eName").value.trim();s.role=$("eRole").value;s.enabled=$("eOn").checked;
-    const ps={};document.querySelectorAll("[data-p]").forEach(el=>{const k=el.dataset.p,t=el.dataset.type||"str",v=el.value.trim();
-      if(t==="int")ps[k]=parseInt(v||"0",10);else if(t==="list")ps[k]=v?v.split(",").map(x=>x.trim()).filter(Boolean):[];
-      else if(t.includes("list")&&v!=="owned"&&v.includes(","))ps[k]=v.split(",").map(x=>x.trim()).filter(Boolean);else ps[k]=v});
-    s.params=ps;s.after=[...document.querySelectorAll("[data-after]")].filter(c=>c.checked).map(c=>c.dataset.after);setDirty(true);render();validate()};
+  $("ePreset").onchange=()=>{const v=$("ePreset").value;s.params=Object.assign({},s.params);if(v)s.params.preset=v;else delete s.params.preset;setDirty(true);renderSide()};
+  $("eApply").onclick=()=>{let o={};const t=$("eOv").value.trim();if(t){try{o=JSON.parse(t)}catch(e){msg("JSON ghi đè lỗi: "+esc(e.message),"err");return}if(typeof o!=="object"||Array.isArray(o)){msg("Ghi đè phải là object JSON","err");return}}
+    const np={};if($("ePreset").value)np.preset=$("ePreset").value;Object.assign(np,o);
+    if($("eSev")&&$("eSev").value)np.severity=$("eSev").value;if($("eAsg")&&$("eAsg").value)np.assignee=$("eAsg").value;
+    s.name_vi=$("eName").value.trim();s.role=$("eRole").value;s.enabled=$("eOn").checked;s.params=np;
+    s.after=[...document.querySelectorAll("[data-after]")].filter(c=>c.checked).map(c=>c.dataset.after);setDirty(true);render();validate()};
   $("eDel").onclick=()=>{if(!confirm("Xoá bước "+s.id+"?"))return;P.steps=P.steps.filter(x=>x.id!==s.id);P.steps.forEach(x=>x.after=(x.after||[]).filter(a=>a!==s.id));sel=null;setDirty(true);render()}}
+function renderChecks(){const C=S.checks||{},L=S.checks_layers||{},used={};(P.steps||[]).forEach(s=>{const p=(s.params||{}).preset;if(p)(used[p]=used[p]||[]).push(s.id)});
+  const sc=$("cScope")?$("cScope").value:"office";const doc=L[sc]||{checks:{}};
+  $("t-checks").innerHTML=`<p class="mut">Phép kiểm = công cụ nguyên thủy + tham số (file nào, danh sách nào, điều kiện, mức, mẫu câu, giao cho ai). Thêm bộ môn/báo cáo/bộ đề xuất mới chỉ cần thêm phép kiểm ở đây — không sửa code. Lớp văn phòng/dự án thêm hoặc thay theo tên (null = bỏ).</p>
+  <table><tr><th>Tên</th><th>Công cụ</th><th>Mô tả</th><th>Đang dùng ở bước</th><th></th></tr>${Object.entries(C).map(([n,c])=>`<tr><td><code>${esc(n)}</code></td><td>${esc(c.tool)}</td><td>${esc(c.description_vi||"")}</td><td class="small">${(used[n]||[]).map(esc).join(", ")||"—"}</td><td><button data-copy="${esc(n)}" title="Chép vào lớp đang sửa để tuỳ chỉnh">Tuỳ chỉnh</button></td></tr>`).join("")}</table>
+  <h3>Sửa lớp <select id="cScope"><option value="office" ${sc==="office"?"selected":""}>văn phòng</option><option value="project" ${sc==="project"?"selected":""}>dự án này</option></select></h3>
+  <textarea class="json" id="cJson" spellcheck="false" style="min-height:40vh">${esc(JSON.stringify(doc,null,2))}</textarea>
+  <div class="row"><button id="cVal">Kiểm tra hợp lệ</button><button class="pri" id="cSave">💾 Lưu thư viện lớp này</button></div>`;
+  $("cScope").onchange=renderChecks;
+  document.querySelectorAll("[data-copy]").forEach(b=>b.onclick=()=>{let d;try{d=JSON.parse($("cJson").value)}catch(e){msg("JSON lỗi: "+esc(e.message),"err");return}d.checks=d.checks||{};d.checks[b.dataset.copy]=JSON.parse(JSON.stringify(C[b.dataset.copy]));$("cJson").value=JSON.stringify(d,null,2)});
+  const body=()=>{try{return JSON.parse($("cJson").value)}catch(e){msg("JSON lỗi: "+esc(e.message),"err");return null}};
+  $("cVal").onclick=async()=>{const d=body();if(!d)return;const r=await api("/api/arch/studio/pipeline",{checks:d,validate_only:true});msg(r.d.ok?"Thư viện hợp lệ.":"Chưa hợp lệ:\n"+(r.d.errors||[r.d.error]).map(esc).join("\n"),r.d.ok?"okm":"err")};
+  $("cSave").onclick=async()=>{const d=body();if(!d)return;const r=await api("/api/arch/studio/pipeline",{checks:d,scope:$("cScope").value});if(r.ok){msg("Đã lưu: "+esc(r.d.path));await load();document.querySelector('[data-tab="checks"]').click()}else msg(esc(r.d.error),"err")}}
 function renderRoles(){const pr=(P.arbitration||{}).priority||[];
   $("t-roles").innerHTML=`<h3>Vai trong studio</h3><table><tr><th>ID</th><th>Tên</th><th>Loại</th><th>Màu</th><th>Số bước</th></tr>${P.roles.map((r,i)=>`<tr><td><code>${esc(r.id)}</code></td>
   <td><input data-ri="${i}" data-k="name_vi" value="${esc(r.name_vi)}"></td><td><select data-ri="${i}" data-k="kind"><option ${r.kind==="agent"?"selected":""} value="agent">agent máy</option><option ${r.kind==="human"?"selected":""} value="human">người</option></select></td>
@@ -127,8 +144,8 @@ function renderRoles(){const pr=(P.arbitration||{}).priority||[];
   document.querySelectorAll("[data-dn]").forEach(b=>b.onclick=()=>{const i=+b.dataset.dn;if(i<pr.length-1){[pr[i+1],pr[i]]=[pr[i],pr[i+1]];setDirty(true);renderRoles()}});
   $("bRole").onclick=()=>{const id=$("nRole").value.trim().toUpperCase().replace(/[^A-Z0-9_]/g,"");if(!id||P.roles.some(r=>r.id===id))return;
     P.roles.push({id,name_vi:$("nRoleName").value.trim()||id,kind:"agent",color:"#64748b"});P.arbitration.priority.push(id);setDirty(true);render()}}
-function renderTools(){$("t-tools").innerHTML=`<p class="mut">Công cụ máy cho phép dùng trong bước. Thêm công cụ mới cần lập trình viên đăng ký (có test); ghép, đổi vai, bật/tắt, đổi thứ tự, đổi tham số thì không cần sửa code.</p>
-  <table><tr><th>Công cụ</th><th>Làm gì</th><th>Tham số</th></tr>${Object.entries(S.tools).map(([k,t])=>`<tr><td><code>${k}</code></td><td>${esc(t.description_vi)}</td><td class="small">${Object.entries(t.params).map(([p,m])=>`<b>${p}</b> (${esc(m.type)}, mặc định ${esc(JSON.stringify(m.default))}): ${esc(m.description_vi)}`).join("<br>")||"—"}</td></tr>`).join("")}</table>`}
+function renderTools(){$("t-tools").innerHTML=`<p class="mut">Các công cụ nguyên thủy tổng quát mà bước được phép gọi (không chạy code tuỳ ý). Mọi nghiệp vụ cụ thể nằm ở Thư viện phép kiểm (dữ liệu).</p>
+  <table><tr><th>Công cụ</th><th>Làm gì</th><th>Tham số</th></tr>${Object.entries(S.tools).map(([k,t])=>`<tr><td><code>${k}</code></td><td>${esc(t.description_vi)}</td><td class="small">${Object.entries(t.params).map(([p,m])=>`<b>${p}</b> (${esc(m.type.join("|"))}, mặc định ${esc(JSON.stringify(m.default))}): ${esc(m.description_vi)}`).join("<br>")||"—"}</td></tr>`).join("")}</table>`}
 function renderRounds(){const rs=S.rounds||[];let h=`<h3>Các vòng họp</h3>${rs.length?`<table><tr><th>Revision</th><th>Vòng</th><th>Thời gian</th><th>BLOCKER/MAJOR/MINOR/INFO</th><th>Chờ người</th><th>Thao tác máy</th><th></th></tr>${rs.map(r=>`<tr><td>${esc(r.rev)}</td><td>${r.round}</td><td class="small">${esc(r.ts)}</td><td>${["BLOCKER","MAJOR","MINOR","INFO"].map(k=>r.summary.by_severity[k]).join(" / ")}</td><td>${r.summary.waiting_for_people}</td><td>${r.summary.machine_ops}</td><td><button data-open="${esc(r.rev)}|${r.round}">Xem</button></td></tr>`).join("")}</table>`:'<p class="mut">Chưa có vòng họp nào. Bấm “Chạy họp phối hợp”.</p>'}`;
   const R=curRound;if(R){h+=`<h3>Biên bản ${esc(R.rev)} · vòng ${R.round} <span class="mut small">(${esc(R.pipeline_name)} · nguồn ${esc(R.pipeline_source)})</span></h3>
    <div class="row small"><label>Lọc vai <select id="fRole"><option value="">tất cả</option>${[...new Set(R.markups.map(m=>m.role))].map(r=>`<option>${esc(r)}</option>`).join("")}</select></label><label>Mức <select id="fSev"><option value="">tất cả</option>${S.severities.map(x=>`<option>${x}</option>`).join("")}</select></label></div>
@@ -148,10 +165,10 @@ function renderRounds(){const rs=S.rounds||[];let h=`<h3>Các vòng họp</h3>${
    document.querySelectorAll("#mk [data-d]").forEach(b=>b.onclick=()=>decide(b.dataset.m,b.dataset.d))};
    $("fRole").onchange=fill;$("fSev").onchange=fill;fill();if($("bApplyOk"))$("bApplyOk").onclick=applyApproved}}
 async function validate(){const r=await api("/api/arch/studio/pipeline",{pipeline:P,validate_only:true});if(r.d.ok)msg("Quy trình hợp lệ.");else msg("Chưa hợp lệ:\n"+(r.d.errors||[r.d.error]).map(esc).join("\n"),"err");return r.d.ok}
-document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));["flow","roles","json","rounds","tools"].forEach(t=>$("t-"+t).hidden=t!==b.dataset.tab);if(b.dataset.tab==="json")$("json").value=JSON.stringify(P,null,2)});
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));["flow","roles","json","rounds","checks","tools"].forEach(t=>$("t-"+t).hidden=t!==b.dataset.tab);if(b.dataset.tab==="json")$("json").value=JSON.stringify(P,null,2)});
 $("bJson").onclick=()=>{try{P=JSON.parse($("json").value);sel=null;setDirty(true);render();validate()}catch(e){msg("JSON lỗi: "+esc(e.message),"err")}};
 $("bValidate").onclick=()=>{try{P=JSON.parse($("json").value)}catch(e){msg("JSON lỗi: "+esc(e.message),"err");return}validate()};
-$("bAdd").onclick=()=>{let i=1;while(P.steps.some(s=>s.id==="buoc_"+i))i++;const id="buoc_"+i;P.steps.push({id,name_vi:"Bước mới",role:P.arbitration.chair,tool:Object.keys(S.tools)[0],params:{},after:[],enabled:true});sel=id;setDirty(true);render()};
+$("bAdd").onclick=()=>{let i=1;while(P.steps.some(s=>s.id==="buoc_"+i))i++;const id="buoc_"+i;const [pn,pc]=Object.entries(S.checks||{})[0]||[null,{tool:Object.keys(S.tools)[0]}];P.steps.push({id,name_vi:"Bước mới",role:P.arbitration.chair,tool:pc.tool,params:pn?{preset:pn}:{},after:[],enabled:true});sel=id;setDirty(true);render()};
 $("bSave").onclick=async()=>{if(!(await validate()))return;const sc=$("scope").value;const r=await api("/api/arch/studio/pipeline",{pipeline:P,scope:sc});if(r.ok){msg("Đã lưu: "+esc(r.d.path));await load()}else msg(esc(r.d.error)+"\n"+(r.d.errors||[]).map(esc).join("\n"),"err")};
 $("bReset").onclick=async()=>{const sc=$("scope").value;if(!confirm(`Bỏ quy trình đã sửa ở phạm vi “${sc==="office"?"văn phòng":"dự án"}” (có giữ bản sao lưu)?`))return;const r=await api("/api/arch/studio/pipeline",{reset:true,scope:sc});msg(r.ok?("Đã bỏ: "+esc(r.d.removed||"(không có bản sửa)")):esc(r.d.error),r.ok?"okm":"err");await load()};
 async function run(){if(dirty&&!confirm("Có thay đổi chưa lưu — vòng họp sẽ chạy theo quy trình ĐÃ LƯU. Tiếp tục?"))return;

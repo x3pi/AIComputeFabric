@@ -91,7 +91,9 @@ def studio_state(sess, project_dir: str, query: dict):
     from .arch.studio import runner, tools as st_tools
     pd = _studio_project(project_dir)
     pl, src = runner.load_pipeline(pd or None)
-    out = {"project": pd, "pipeline": pl, "source": src, "errors": runner.validate_pipeline(pl), "tools": st_tools.describe(),
+    out = {"project": pd, "pipeline": pl, "source": src, "errors": runner.validate_pipeline(pl, pd or None), "tools": st_tools.describe(),
+           "checks": st_tools.load_checks(pd or None),
+           "checks_layers": {k: st_tools._load(v) if v else None for k, v in st_tools.checks_source(pd or None).items() if k != "base"},
            "severities": list(st_tools.SEVERITIES), "rounds": runner.list_rounds(pd) if pd else []}
     rev = str((query.get("rev") or [""])[0] or "")
     rnd = str((query.get("round") or [""])[0] or "")
@@ -112,10 +114,17 @@ def studio_save(sess, project_dir: str, body: dict):
         return 403, {"error": "local only"}
     from .arch.studio import runner
     scope = str(body.get("scope") or "office")
+    pd = _studio_project(project_dir)
     try:
+        if body.get("checks") is not None:
+            if body.get("validate_only"):
+                from .arch.studio import tools as st_tools
+                errs = st_tools.validate_checks({k: v for k, v in (body["checks"].get("checks") or {}).items() if v is not None}) if isinstance(body["checks"], dict) else ["cần object"]
+                return 200, {"ok": not errs, "errors": errs}
+            return 200, {"ok": True, "path": runner.save_checks(body["checks"], scope, pd or None)}
         if body.get("reset"):
             return 200, {"ok": True, "removed": runner.reset_pipeline(scope, _studio_project(project_dir))}
-        errs = runner.validate_pipeline(body.get("pipeline"))
+        errs = runner.validate_pipeline(body.get("pipeline"), pd or None)
         if body.get("validate_only"):
             return 200, {"ok": not errs, "errors": errs}
         if errs:

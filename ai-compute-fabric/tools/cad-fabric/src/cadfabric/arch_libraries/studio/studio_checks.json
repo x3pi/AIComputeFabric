@@ -1,0 +1,108 @@
+{
+  "schema": "cadfabric.studio_checks.v1",
+  "_note": "Thư viện phép kiểm dùng chung cho mọi dự án. Mỗi phép kiểm = 1 công cụ nguyên thủy (report_items | input_present | machine_proposals | office_checklist) + tham số. Văn phòng/dự án thêm hoặc thay theo tên trong <office_dir>/studio_checks.json hoặc <dự án>/studio_checks.json (giá trị null = bỏ). Bước trong quy trình dùng {\"preset\": tên} và có thể ghi đè BẤT KỲ tham số nào.",
+  "checks": {
+    "gate_failures": {
+      "description_vi": "Cổng kiểm tra kỹ thuật bị trượt, chia theo vai phụ trách",
+      "tool": "report_items",
+      "params": {
+        "path": "build/check_report.json", "items": "results",
+        "where": [{"field": "ok", "op": "falsy"}],
+        "gate_field": "gate", "owned_gates": true,
+        "severity": "MAJOR", "needs": "human",
+        "title": "{gate} trượt: {summary}", "evidence": "{issues}",
+        "on_missing": {"severity": "BLOCKER", "needs": "machine", "title_vi": "Chưa có check_report.json — revision chưa được build/kiểm tra"}
+      }
+    },
+    "unpriced_boq_items": {
+      "description_vi": "Hạng mục dự toán chưa có giá (Null ≠ 0), gộp theo mã công việc",
+      "tool": "report_items",
+      "params": {
+        "path": "cost/estimate.json", "items": "mode_2_detailed_boq_summary.missing_or_unapproved_items",
+        "group_by": "work_code", "severity": "MAJOR", "needs": "human",
+        "title": "{n_groups} mã công việc chưa có giá ({count} dòng; phủ giá {$root.coverage.coverage_pct}%) — tổng dự toán chưa khép",
+        "evidence": "{groups}",
+        "on_missing": {"severity": "MAJOR", "needs": "machine", "title_vi": "Chưa có dự toán cost/estimate.json"}
+      }
+    },
+    "archviz_gates": {
+      "description_vi": "Cổng diễn họa G01–G10 không PASS",
+      "tool": "report_items",
+      "params": {
+        "path": "archviz/reports/qa_report.json", "items": "gates.gates",
+        "where": [{"field": "status", "op": "ne", "value": "PASS"}],
+        "gate_field": "gate",
+        "severity_by": {"field": "status", "map": {"FAIL": "MAJOR"}, "default": "MINOR"},
+        "needs_by": {"field": "status", "map": {"FAIL": "machine"}, "default": "human"},
+        "title": "{gate} {status}: {summary}", "evidence": "{issues}",
+        "on_missing": {"severity": "INFO", "needs": "machine", "title_vi": "Chưa chạy diễn họa ArchViz cho revision này",
+                       "evidence": "cadfabric arch archviz --project ... --rev ... --shots 01_,04,05_interior"}
+      }
+    },
+    "archviz_blocked_assets": {
+      "description_vi": "Nhóm asset diễn họa chưa có nguồn có giấy phép",
+      "tool": "report_items",
+      "params": {
+        "path": "archviz/reports/asset_coverage.json", "items": "rows",
+        "where": [{"field": "status", "op": "eq", "value": "BLOCKED"}],
+        "severity": "MINOR", "needs": "human",
+        "title": "Thư viện thiếu nhóm asset '{category}' có giấy phép — cần duyệt nguồn",
+        "evidence": "cần {required}, đã duyệt {approved}"
+      }
+    },
+    "archviz_critic": {
+      "description_vi": "Điểm critic diễn họa dưới mục tiêu",
+      "tool": "report_items",
+      "params": {
+        "path": "archviz/reports/qa_report.json", "items": "visual_critic_100pt",
+        "where": [{"field": "total_score_100", "op": "exists"}, {"field": "meets_target", "op": "falsy"}],
+        "severity": "MINOR", "needs": "machine",
+        "title": "Điểm critic {total_score_100}/100 < mục tiêu {target_score_100}",
+        "evidence": "{remaining_limitations_vi}"
+      }
+    },
+    "process_pending": {
+      "description_vi": "Bước quy trình thiết kế chưa xong / chờ người ký",
+      "tool": "report_items",
+      "params": {
+        "path": "build/quy_trinh_thiet_ke.json", "items": "steps",
+        "where": [{"field": "status", "op": "not_in", "value": ["ĐÃ_KÝ", "MÁY_XONG"]}],
+        "severity": "INFO", "needs": "human",
+        "assignee_by": [{"when": [{"field": "status", "op": "eq", "value": "MÁY_XONG_CHỜ_KÝ"}], "field": "A"}, {"field": "R"}],
+        "title": "{id} {name} — {status}", "evidence": "{note}",
+        "on_missing": {"severity": "INFO", "needs": "machine", "title_vi": "Chưa có build/quy_trinh_thiet_ke.json — build lại revision"}
+      }
+    },
+    "geotech_report": {
+      "description_vi": "Báo cáo khảo sát địa chất",
+      "tool": "input_present",
+      "params": {"inputs": [{"id": "geotech", "where": "spec", "path": "geotech|geotechnical_report", "severity": "MAJOR", "assignee": "KHAO_SAT",
+                             "title_vi": "Chưa có báo cáo khảo sát địa chất — móng/cọc chỉ là giả định",
+                             "hint": "Nhập bằng: cadfabric arch geotech --template ... rồi --file ... (KHAO_SAT ký)"}]}
+    },
+    "company_pricebook": {
+      "description_vi": "Bảng giá công ty có nguồn & ngày hiệu lực",
+      "tool": "input_present",
+      "params": {"inputs": [{"id": "pricebook", "where": "project_file", "path": "pricebook.json", "field": "source_id", "severity": "MAJOR",
+                             "title_vi": "Chưa có bảng giá công ty có nguồn & ngày hiệu lực",
+                             "hint": "Tạo mẫu: cadfabric arch prices-template --project ... --rev ..."}]}
+    },
+    "wc_core_proposal": {
+      "description_vi": "Đề xuất nới lõi WC theo số người (bộ đề xuất life_safety)",
+      "tool": "machine_proposals",
+      "params": {"sources": [{"path": "build/de_xuat_mo_rong_wc_patch.json", "info": "build/de_xuat_mo_rong_wc.json",
+                              "gate": "H1_life_safety_occupancy", "severity": "BLOCKER",
+                              "title": "Đề xuất nới lõi WC ({n_ops} thao tác) để đủ xí theo số người", "evidence": "{status}"}]}
+    },
+    "proposal_envelopes": {
+      "description_vi": "Mọi đề xuất tự mô tả trong build/proposals/*.json (bộ đề xuất mới chỉ cần ghi file vào đây)",
+      "tool": "machine_proposals",
+      "params": {"glob": "build/proposals/*.json"}
+    },
+    "office_review_items": {
+      "description_vi": "Mục rà soát của văn phòng (đã duyệt từ luồng học)",
+      "tool": "office_checklist",
+      "params": {}
+    }
+  }
+}

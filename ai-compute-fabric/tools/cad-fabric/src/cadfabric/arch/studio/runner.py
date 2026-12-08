@@ -38,8 +38,9 @@ def load_pipeline(project_dir: str = None) -> tuple:
     raise FileNotFoundError(_base_path())
 
 
-def validate_pipeline(pl: dict) -> list:
-    """All problems found (empty list = valid). Only registered tools, known roles, typed params, acyclic order."""
+def validate_pipeline(pl: dict, project_dir: str = None) -> list:
+    """All problems found (empty list = valid). Only registered primitives, known roles, presets that exist, params
+    that type-check and pass the primitive's own validator, acyclic order."""
     errs = []
     if not isinstance(pl, dict):
         return ["pipeline phải là object JSON"]
@@ -66,6 +67,7 @@ def validate_pipeline(pl: dict) -> list:
     if len(sids) != len(set(sids)) or not all(sids):
         errs.append("steps: id trống hoặc trùng")
     sset = set(sids)
+    checks = T.load_checks(project_dir)
     for s in steps:
         sid = s.get("id")
         if s.get("tool") not in T.REGISTRY:
@@ -73,15 +75,13 @@ def validate_pipeline(pl: dict) -> list:
             continue
         if s.get("role") not in rset:
             errs.append(f"bước {sid}: vai '{s.get('role')}' chưa khai báo")
-        schema = T.REGISTRY[s["tool"]][1]
-        for k, v in (s.get("params") or {}).items():
-            if k not in schema:
-                errs.append(f"bước {sid}: tham số lạ '{k}' cho {s['tool']}")
-            elif not isinstance(v, schema[k][0]):
-                errs.append(f"bước {sid}: tham số '{k}' sai kiểu")
-        sev = (s.get("params") or {}).get("severity")
-        if sev is not None and sev not in T.SEVERITIES:
-            errs.append(f"bước {sid}: severity phải là {'/'.join(T.SEVERITIES)}")
+        if not isinstance(s.get("params") or {}, dict):
+            errs.append(f"bước {sid}: params phải là object")
+            continue
+        merged, perr = T.resolve_params(s["tool"], s.get("params") or {}, checks)
+        errs += [f"bước {sid}: {e}" for e in perr]
+        if isinstance(merged.get("assignee"), str) and merged["assignee"] not in rset:
+            errs.append(f"bước {sid}: assignee '{merged['assignee']}' chưa khai báo trong roles")
         for a in s.get("after") or []:
             if a not in sset:
                 errs.append(f"bước {sid}: 'after' trỏ tới bước không tồn tại '{a}'")
@@ -114,25 +114,53 @@ def order_steps(pl: dict) -> list:
     return out
 
 
-def save_pipeline(pl: dict, scope: str, project_dir: str = None) -> str:
-    errs = validate_pipeline(pl)
-    if errs:
-        raise ValueError("; ".join(errs))
+def _scoped_path(scope, project_dir, name):
     if scope == "project":
         if not project_dir or not os.path.isdir(project_dir):
             raise ValueError("cần thư mục dự án")
-        path = os.path.join(project_dir, PIPELINE_FILE)
-    elif scope == "office":
-        path = os.path.join(office_dir(create=True), PIPELINE_FILE)
-    else:
-        raise ValueError("scope phải là 'project' hoặc 'office'")
+        return os.path.join(project_dir, name)
+    if scope == "office":
+        return os.path.join(office_dir(create=True), name)
+    raise ValueError("scope phải là 'project' hoặc 'office'")
+
+
+def _write_with_backup(path, doc):
     if os.path.isfile(path):
         shutil.copy2(path, path + ".bak-" + datetime.datetime.now().strftime("%Y%m%d%H%M%S"))
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(pl, f, ensure_ascii=False, indent=2)
+        json.dump(doc, f, ensure_ascii=False, indent=2)
     os.replace(tmp, path)
     return path
+
+
+def save_checks(doc: dict, scope: str, project_dir: str = None) -> str:
+    """Office/project layer of the checks library ({"checks": {name: {...} | null}}). The pipeline that is in force
+    must still validate with the new library, so a preset in use cannot be broken or removed by accident."""
+    if not isinstance(doc, dict) or not isinstance(doc.get("checks"), dict):
+        raise ValueError("cần object {\"checks\": {...}}")
+    errs = T.validate_checks({k: v for k, v in doc["checks"].items() if v is not None})
+    if errs:
+        raise ValueError("; ".join(errs))
+    path = _scoped_path(scope, project_dir, T.CHECKS_FILE)
+    old = T._load(path)
+    _write_with_backup(path, dict(doc, schema="cadfabric.studio_checks.v1"))
+    pl, _src = load_pipeline(project_dir)
+    perr = validate_pipeline(pl, project_dir)
+    if perr:   # roll back: never leave the studio unusable
+        if old is None:
+            os.remove(path)
+        else:
+            _write_with_backup(path, old)
+        raise ValueError("Thư viện mới làm quy trình đang dùng không hợp lệ: " + "; ".join(perr))
+    return path
+
+
+def save_pipeline(pl: dict, scope: str, project_dir: str = None) -> str:
+    errs = validate_pipeline(pl, project_dir)
+    if errs:
+        raise ValueError("; ".join(errs))
+    return _write_with_backup(_scoped_path(scope, project_dir, PIPELINE_FILE), pl)
 
 
 def reset_pipeline(scope: str, project_dir: str = None) -> str | None:
@@ -181,9 +209,10 @@ def run_round(project_dir: str, rev: str = None, round_no: int = None, pipeline:
     if not rev:
         rev, _ = E.latest_and_next_rev(project_dir)
     pl, src = (pipeline, "given") if pipeline else load_pipeline(project_dir)
-    errs = validate_pipeline(pl)
+    errs = validate_pipeline(pl, project_dir)
     if errs:
         raise ValueError("Quy trình studio không hợp lệ: " + "; ".join(errs))
+    checks = T.load_checks(project_dir)
     rdir = E.rev_dir(project_dir, rev)
     with open(os.path.join(rdir, "design_spec.json"), encoding="utf-8") as f:   # review reads, never re-derives
         spec = json.load(f)
@@ -196,9 +225,8 @@ def run_round(project_dir: str, rev: str = None, round_no: int = None, pipeline:
         if not s.get("enabled", True):
             step_log.append({"id": s["id"], "role": s["role"], "tool": s["tool"], "status": "TẮT"})
             continue
-        fn, schema, _d = T.REGISTRY[s["tool"]]
-        params = {k: v[1] for k, v in schema.items()}
-        params.update(s.get("params") or {})
+        fn = T.REGISTRY[s["tool"]][0]
+        params, _e = T.resolve_params(s["tool"], s.get("params") or {}, checks)
         ctx = {"project_dir": project_dir, "rev": rev, "rdir": rdir, "spec": spec, "pipeline": pl, "role": s["role"]}
         try:
             got = fn(ctx, params) or []
@@ -209,6 +237,8 @@ def run_round(project_dir: str, rev: str = None, round_no: int = None, pipeline:
         for i, m in enumerate(got):
             m.update({"id": f"R{round_no}-{s['id']}-{i + 1}", "role": s["role"], "role_vi": roles[s["role"]].get("name_vi"), "step_id": s["id"], "status": "OPEN"})
             m.setdefault("proposed_patch", None)
+            if not m.get("assignee"):
+                m.pop("assignee", None)
             markups.append(m)
         step_log.append({"id": s["id"], "role": s["role"], "tool": s["tool"], "status": st, "markups": len(got)})
     # the same machine-side finding from several roles (e.g. revision not built yet) is one markup, not N

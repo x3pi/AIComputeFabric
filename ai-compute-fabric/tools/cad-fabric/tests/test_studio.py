@@ -49,7 +49,13 @@ class TestPipelineIsValidatedData(_Env):
             "tool": lambda p: p["steps"][0].update(tool="os.system"),
             "role": lambda p: p["steps"][0].update(role="NOBODY"),
             "param": lambda p: p["steps"][0]["params"].update(evil=1),
-            "type": lambda p: p["steps"][7]["params"].update(max_items="many"),
+            "type": lambda p: next(x for x in p["steps"] if x["tool"] == "report_items")["params"].update(max_items="many"),
+            "preset": lambda p: p["steps"][0]["params"].update(preset="no_such_check"),
+            "preset_tool": lambda p: p["steps"][0]["params"].update(preset="geotech_report"),
+            "abs_path": lambda p: p["steps"][0]["params"].update(path="/etc/passwd"),
+            "dotdot": lambda p: p["steps"][0]["params"].update(path="../../secret.json"),
+            "op": lambda p: p["steps"][0]["params"].update(where=[{"field": "ok", "op": "exec"}]),
+            "assignee": lambda p: p["steps"][0]["params"].update(assignee="GHOST"),
             "sev": lambda p: p["steps"][0]["params"].update(severity="HUGE"),
             "after": lambda p: p["steps"][0].update(after=["ghost"]),
             "cycle": lambda p: (p["steps"][0].update(after=[p["steps"][1]["id"]]), p["steps"][1].update(after=[p["steps"][0]["id"]])),
@@ -105,13 +111,13 @@ class TestRound(_Env):
                 s["enabled"] = False
             if s["id"] == "kc_gates":
                 s["role"] = "KTS_CT"
-                s["params"] = {"gates": ["A8_structural_presize"], "severity": "MINOR"}
+                s["params"] = {"preset": "gate_failures", "only": ["A8_structural_presize"], "severity": "MINOR"}
         runner.save_pipeline(p, "project", pd)
         r = runner.run_round(pd, "rev1")
         gates = {m["gate"]: m for m in r["markups"] if m.get("gate")}
         self.assertNotIn("D1_fire_safety_egress", gates)
         self.assertEqual((gates["A8_structural_presize"]["role"], gates["A8_structural_presize"]["severity"]), ("KTS_CT", "MINOR"))
-        self.assertIn({"id": "pccc_gates", "role": "KS_PCCC", "tool": "gate_review", "status": "TẮT"}, r["steps"])
+        self.assertIn({"id": "pccc_gates", "role": "KS_PCCC", "tool": "report_items", "status": "TẮT"}, r["steps"])
 
     def test_wc_proposal_becomes_machine_patch(self):
         ops = [{"op": "update_element", "target_id": "SP-F1-WC", "fields": {"rect_mm": [0, 0, 3000, 2000]}}]
@@ -137,12 +143,12 @@ class TestRound(_Env):
 
     def test_broken_tool_does_not_hide_other_roles(self):
         pd = _project(self.td.name, self.RES)
-        orig = T.REGISTRY["null_cost_items"]
-        T.REGISTRY["null_cost_items"] = (lambda c, p: {}["missing_key"], orig[1], orig[2])
+        orig = T.REGISTRY["input_present"]
+        T.REGISTRY["input_present"] = (lambda c, p: {}["missing_key"], orig[1], orig[2], orig[3])
         try:
             r = runner.run_round(pd, "rev1")
         finally:
-            T.REGISTRY["null_cost_items"] = orig
+            T.REGISTRY["input_present"] = orig
         self.assertTrue(any(s["status"] == "LỖI" for s in r["steps"]))
         self.assertTrue(any(m.get("gate") == "D1_fire_safety_egress" for m in r["markups"]))
 
@@ -212,7 +218,7 @@ class TestToolsReadRealShapes(_Env):
         with open(os.path.join(rd, "archviz", "reports", "qa_report.json"), "w") as f:
             json.dump({"gates": {"gates": [{"gate": "G01", "status": "PASS"}]}}, f)
         with open(os.path.join(rd, "archviz", "reports", "asset_coverage.json"), "w") as f:
-            json.dump({"rows": [], "blocked": ["people."]}, f)
+            json.dump({"rows": [{"category": "people.", "required": 2, "approved": 0, "status": "BLOCKED"}], "blocked": ["people."]}, f)
         steps = [{"id": "S1", "name": "a", "status": "CỔNG_TRƯỢT", "R": "KTS_CT", "A": "KTS_CT", "note": "x"},
                  {"id": "S2", "name": "b", "status": "THIẾU_ĐẦU_RA", "R": "KS_ME", "A": "KTS_CT", "note": ""},
                  {"id": "S3", "name": "c", "status": "MÁY_XONG_CHỜ_KÝ", "R": "KS_KC", "A": "CDT", "note": ""},
@@ -227,6 +233,63 @@ class TestToolsReadRealShapes(_Env):
         self.assertEqual(r["summary"]["todo_by_assignee"].get("CDT"), 1)
 
 
+class TestGenericNoHardcode(_Env):
+    def test_new_report_and_discipline_by_data_only(self):
+        """An energy consultant role + a report the code has never heard of, added purely as data."""
+        pd = _project(self.td.name, [], {"energy.json": {"limit": 150, "rooms": [
+            {"id": "R1", "name": "Sảnh", "eui": 210, "els": ["SP-1"]}, {"id": "R2", "name": "Kho", "eui": 90}]}})
+        with open(os.path.join(self._mk_office(), "studio_checks.json"), "w") as f:
+            json.dump({"checks": {"energy_eui": {"tool": "report_items", "description_vi": "EUI vượt", "params": {
+                "path": "build/energy.json", "items": "rooms", "where": [{"field": "eui", "op": "gt", "value": 150}],
+                "severity": "MAJOR", "title": "{name}: EUI {eui} > {$root.limit} kWh/m²", "targets_field": "els", "assignee": "KS_NL"}}}}, f)
+        p = copy.deepcopy(self.base)
+        p["roles"].append({"id": "KS_NL", "name_vi": "KS năng lượng", "kind": "agent"})
+        p["steps"].append({"id": "nl_eui", "name_vi": "Năng lượng", "role": "KS_NL", "tool": "report_items", "params": {"preset": "energy_eui"}, "after": [], "enabled": True})
+        runner.save_pipeline(p, "project", pd)
+        r = runner.run_round(pd, "rev1")
+        m = [m for m in r["markups"] if m["step_id"] == "nl_eui"]
+        self.assertEqual(len(m), 1)
+        self.assertEqual((m[0]["title_vi"], m[0]["targets"], m[0]["assignee"]), ("Sảnh: EUI 210 > 150 kWh/m²", ["SP-1"], "KS_NL"))
+        # flexible: the step overrides any preset field without touching the library
+        p["steps"][-1]["params"] = {"preset": "energy_eui", "where": [{"field": "eui", "op": "gt", "value": 50}], "title": "{id}"}
+        runner.save_pipeline(p, "project", pd)
+        self.assertEqual(sorted(m["title_vi"] for m in runner.run_round(pd, "rev1")["markups"] if m["step_id"] == "nl_eui"), ["R1", "R2"])
+
+    def _mk_office(self):
+        os.makedirs(os.environ["CADFABRIC_OFFICE_DIR"], exist_ok=True)
+        return os.environ["CADFABRIC_OFFICE_DIR"]
+
+    def test_template_is_not_code(self):
+        self.assertEqual(T.render("{__class__} {a.b} {$root.x}", {"a": {"b": 1}}, {"x": [1, 2]}), "? 1 1; 2")
+
+    def test_proposal_envelopes_from_any_proposer(self):
+        pd = _project(self.td.name, [])
+        os.makedirs(os.path.join(pd, "revisions", "rev1", "build", "proposals"))
+        env = {"operations": [{"op": "update_element", "target_id": "C1", "fields": {"section": "400x400"}}],
+               "title_vi": "Tăng tiết diện cột C1", "gate": "A8_structural_presize", "severity": "MAJOR"}
+        with open(os.path.join(pd, "revisions", "rev1", "build", "proposals", "kc.json"), "w") as f:
+            json.dump(env, f)
+        r = runner.run_round(pd, "rev1")
+        m = next(m for m in r["markups"] if m["step_id"] == "bim_proposals")
+        self.assertEqual((m["title_vi"], m["status"], m["targets"]), ("Tăng tiết diện cột C1", "ACCEPTED_FOR_PATCH", ["C1"]))
+        self.assertEqual(r["consolidated_patch"]["operations"], env["operations"])
+
+    def test_checks_layer_save_validates_and_rolls_back(self):
+        pd = _project(self.td.name, [])
+        with self.assertRaises(ValueError):
+            runner.save_checks({"checks": {"x": {"tool": "report_items", "params": {"path": "../x.json"}}}}, "office")
+        with self.assertRaises(ValueError):   # removing a preset the pipeline uses would break the studio
+            runner.save_checks({"checks": {"gate_failures": None}}, "project", pd)
+        self.assertFalse(os.path.exists(os.path.join(pd, "studio_checks.json")))
+        self.assertIn("gate_failures", T.load_checks(pd))
+        path = runner.save_checks({"checks": {"gate_failures": {"tool": "report_items", "params": dict(T.load_checks()["gate_failures"]["params"], title="KIỂM {gate}")}}}, "project", pd)
+        self.assertTrue(os.path.isfile(path))
+        with open(os.path.join(pd, "revisions", "rev1", "build", "check_report.json"), "w") as f:
+            json.dump({"results": TestRound.RES}, f)
+        titles = [m["title_vi"] for m in runner.run_round(pd, "rev1")["markups"] if m.get("gate")]
+        self.assertIn("KIỂM D1_fire_safety_egress", titles)
+
+
 class _Sess:
     def __init__(self, local=True):
         self.local = local
@@ -237,7 +300,8 @@ class TestWebHandlers(_Env):
         pd = _project(self.td.name, TestRound.RES)
         code, st = web_arch.studio_state(_Sess(), pd, {})
         self.assertEqual((code, st["source"], st["errors"]), (200, "base", []))
-        self.assertIn("gate_review", st["tools"])
+        self.assertIn("report_items", st["tools"])
+        self.assertIn("gate_failures", st["checks"])
         bad = copy.deepcopy(st["pipeline"]); bad["steps"][0]["tool"] = "nope"
         code, r = web_arch.studio_save(_Sess(), pd, {"pipeline": bad, "validate_only": True})
         self.assertFalse(r["ok"])
