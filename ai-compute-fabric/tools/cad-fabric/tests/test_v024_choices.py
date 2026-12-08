@@ -11,7 +11,7 @@ from cadfabric import __version__, choices
 
 class InteractiveChoicesTests(unittest.TestCase):
     def test_version_is_0240(self):
-        self.assertEqual(__version__, "0.29.0")
+        self.assertEqual(__version__, __import__("re").search(r'^version = "([^"]+)"', open(__import__("os").path.join(__import__("os").path.dirname(__file__), "..", "pyproject.toml"), encoding="utf-8").read(), __import__("re").M).group(1))
 
     def test_explicit_choices_fence_extracted_and_stripped(self):
         raw = (

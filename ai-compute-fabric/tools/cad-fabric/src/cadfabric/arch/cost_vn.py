@@ -97,6 +97,8 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
 
         qty = rec["qty"]
         base_uprice = pinfo["unit_price_vnd"]
+        if base_uprice is not None and rec.get("price_factor") is not None:
+            base_uprice = int((_dec(base_uprice) * _dec(rec["price_factor"])).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
         if qty is None or base_uprice is None:
             uprice = base_uprice
             line_total = None
@@ -142,6 +144,8 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
             "bundled_included": ", ".join(pinfo.get("bundled_accessories") or []),
             "epistemic_status": rec["status"],
             "source_id": norms["source_id"],
+            "size_label": rec.get("size_label"),
+            "price_factor": rec.get("price_factor"),
         })
 
     # Aggregate SKU Procurement BOM (grouped by SKU / work_code for purchasable items)
@@ -149,9 +153,11 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
     for ln in boq_lines:
         wc = ln["work_code"]
         if wc in cat and ln["qty"] is not None:
-            g = bom_groups.setdefault(wc, {
+            # one BOM row per (SKU, built size): unit price x qty must equal the row total
+            g = bom_groups.setdefault((wc, ln.get("size_label")), {
                 "sku": wc,
-                "name": cat[wc]["name"],
+                "size_label": ln.get("size_label"),
+                "name": cat[wc]["name"] + (f" — {ln['size_label']} mm" if ln.get("size_label") else ""),
                 "category": cat[wc]["category"],
                 "unit": ln["unit"],
                 "total_qty": 0,

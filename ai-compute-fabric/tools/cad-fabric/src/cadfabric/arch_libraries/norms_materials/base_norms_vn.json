@@ -7,6 +7,10 @@
   "effective_to": "2027-03-31",
   "vat_included": false,
   "disclaimer": "Đơn giá và định mức mẫu phục vụ kiểm thử kỹ thuật đường ống (nhãn DEMO). Không phải báo giá thị trường chốt hay hồ sơ dự toán pháp lý.",
+  "opening_size_pricing": {
+    "_note": "Cửa đi/cửa sổ có kích thước khác mẫu catalog: giá bộ × (fixed_share + (1 − fixed_share) × A_thật/A_mẫu). fixed_share = phần giá không đổi theo kích thước (khoá, bản lề...) — mặc định 0 (chưa có dữ liệu), văn phòng ghi đè trong pricebook.json. Lệch < tolerance thì giữ nguyên giá bộ.",
+    "enabled": true, "categories": ["door", "window"], "fixed_share": 0.0, "tolerance": 0.02, "status": "ASSUMED"
+  },
   "area_contract_factors": {
     "foundation_pile_or_strip": 0.45,
     "ground_and_upper_floors": 1.00,

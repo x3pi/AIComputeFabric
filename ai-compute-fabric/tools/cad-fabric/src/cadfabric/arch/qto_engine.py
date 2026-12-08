@@ -113,6 +113,25 @@ def compute_golden_demo_qto_and_cost(demo: dict) -> dict:
     }
 
 
+def opening_size_price_factor(op: dict, citem: dict, rule: dict):
+    """Price factor for a door/window built at a size other than its catalog model (data: norms opening_size_pricing).
+    None = keep the per-set price (rule off, other category, size unknown, or within tolerance)."""
+    if not rule.get("enabled") or citem.get("category") not in (rule.get("categories") or []):
+        return None
+    try:
+        w, h = float(op.get("width_mm") or 0), float(op.get("height_mm") or 0)
+        w0, h0 = float(citem.get("width_mm") or 0), float(citem.get("height_mm") or 0)
+    except (TypeError, ValueError):
+        return None
+    if min(w, h, w0, h0) <= 0:
+        return None
+    ratio = (w * h) / (w0 * h0)
+    if abs(ratio - 1.0) <= float(rule.get("tolerance", 0.02)):
+        return None
+    fs = min(1.0, max(0.0, float(rule.get("fixed_share", 0.0))))
+    return round(fs + (1.0 - fs) * ratio, 4)
+
+
 def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> dict:
     """Compute full 4-layer QTO (`AreaEngine` + `Geometry QTO` + `TileLayout2D` + `Consumption/Purchase`) for a `DesignSpec`."""
     if is_golden_demo_fixture(spec):
@@ -413,12 +432,19 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
     for op in spec.get("openings") or []:
         sku = op["sku"]
         citem = cat.get(sku, {"name": sku, "unit": "bộ"})
-        qto_records.append({
+        rec = {
             "element_id": op["id"], "ifc_guid": op["ifc_guid"], "storey_id": op["storey_id"],
             "wbs": "05_DOORS_FACADE", "work_code": sku,
             "description": f"{citem['name']} [{op['id']}]",
             "qty": 1, "unit": citem.get("unit", "bộ"), "formula": "occurrence_count", "status": op.get("status", "VERIFIED"),
-        })
+        }
+        f_sz = opening_size_price_factor(op, citem, norms.get("opening_size_pricing") or {})
+        if f_sz is not None:
+            rec["price_factor"] = f_sz
+            rec["size_label"] = f"{int(op['width_mm'])}x{int(op['height_mm'])}"
+            rec["description"] += f" — kích thước thật {rec['size_label']} mm (giá bộ × {f_sz})"
+            rec["formula"] = "occurrence_count; unit_price × size factor (opening_size_pricing)"
+        qto_records.append(rec)
 
     for rl in spec.get("railings") or []:
         L_m = rl["length_mm"] / 1000.0

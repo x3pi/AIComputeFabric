@@ -84,6 +84,8 @@ def load_norms_and_prices(pricebook_path=None):
                 vals = {k_: v for k_, v in override[k].items() if not k_.startswith("_")
                         and not (isinstance(v, dict) and "price_vnd" in v and v["price_vnd"] is None)}
                 base.setdefault(k, {}).update(vals)
+        if isinstance(override.get("opening_size_pricing"), dict):
+            base["opening_size_pricing"] = dict(base.get("opening_size_pricing") or {}, **override["opening_size_pricing"])
         for meta_k in ("source_id", "status", "effective_from", "effective_to", "vat_included"):
             if meta_k in override:
                 base[meta_k] = override[meta_k]
