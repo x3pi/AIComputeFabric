@@ -18,6 +18,47 @@ from reportlab.lib import colors
 from reportlab.pdfbase import pdfmetrics
 
 
+def find_clear_label_pos_pdf(
+    rx: float,
+    ry: float,
+    rw: float,
+    rd: float,
+    block_boxes: list[tuple[float, float, float, float]],
+    lbl_w: float,
+    lbl_h: float,
+) -> tuple[float, float, bool]:
+    """Find the room-label center inside `(rx, ry, rw, rd)` with minimum intersection against fixture/stair blocks."""
+    pad_x = min(rw * 0.42, max(3.0, lbl_w * 0.5 + 2.0))
+    pad_y = min(rd * 0.42, max(3.0, lbl_h * 0.5 + 2.0))
+    cands = [
+        (0.50, 0.50),
+        (0.50, 0.80),
+        (0.50, 0.20),
+        (0.26, 0.50),
+        (0.74, 0.50),
+        (0.50, 0.88),
+        (0.50, 0.12),
+    ]
+    best_cx, best_cy = rx + rw * 0.5, ry + rd * 0.5
+    best_area = float("inf")
+    for fx, fy in cands:
+        cx = max(rx + pad_x, min(rx + rw - pad_x, rx + rw * fx))
+        cy = max(ry + pad_y, min(ry + rd - pad_y, ry + rd * fy))
+        bx0, by0, bx1, by1 = cx - lbl_w * 0.5, cy - lbl_h * 0.5, cx + lbl_w * 0.5, cy + lbl_h * 0.5
+        area = 0.0
+        for ox0, oy0, ox1, oy1 in block_boxes:
+            iw = min(bx1, ox1) - max(bx0, ox0)
+            ih = min(by1, oy1) - max(by0, oy0)
+            if iw > 0.0 and ih > 0.0:
+                area += iw * ih
+        if area < best_area - 1e-3:
+            best_area = area
+            best_cx, best_cy = cx, cy
+            if area <= 0.0:
+                break
+    return best_cx, best_cy, (best_area > 0.5)
+
+
 def wrap_text_lines_pdf(text: str, font_name: str, font_size: float, max_width_pt: float, max_lines: int = 3) -> list[str]:
     """Word-wrap `text` strictly within `max_width_pt` using exact TTF glyph metrics."""
     s = " ".join(str(text or "").split())
@@ -225,6 +266,37 @@ def draw_fixture_symbol_pdf(
             c.setFillColor(colors.white)
             c.roundRect(-fw_pt * 0.28, -fd_pt * 0.42, fw_pt * 0.56, fd_pt * 0.34, 1.5, fill=1, stroke=1)
 
+    elif "OFFICE-MEETING" in sk:
+        c.setFillColor(colors.HexColor("#F8FAFC"))
+        c.setStrokeColor(colors.HexColor("#334155"))
+        c.setLineWidth(0.6)
+        tw, td = fw_pt * 0.84, fd_pt * 0.66
+        c.roundRect(-tw * 0.5, -td * 0.5, tw, td, 2.0, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#CBD5E1"))
+        c.setLineWidth(0.4)
+        cw = max(2.2, tw / 5.2)
+        cd = max(1.8, td * 0.22)
+        for ix in (-0.33, -0.11, 0.11, 0.33):
+            c.circle(tw * ix, td * 0.5 + cd * 0.65, cw * 0.45, fill=1, stroke=1)
+            c.circle(tw * ix, -td * 0.5 - cd * 0.65, cw * 0.45, fill=1, stroke=1)
+
+    elif "LOBBY-RECEPTION" in sk:
+        c.setFillColor(colors.HexColor("#E2E8F0"))
+        c.setStrokeColor(colors.HexColor("#1E293B"))
+        c.setLineWidth(0.75)
+        c.roundRect(-fw_pt * 0.5, -fd_pt * 0.42, fw_pt, fd_pt * 0.84, 2.0, fill=1, stroke=1)
+        c.setFillColor(colors.white)
+        c.rect(-fw_pt * 0.38, -fd_pt * 0.18, fw_pt * 0.76, fd_pt * 0.36, fill=1, stroke=1)
+
+    elif "LOBBY-LOUNGE" in sk:
+        c.setFillColor(colors.HexColor("#E2E8F0"))
+        c.setStrokeColor(colors.HexColor("#475569"))
+        c.setLineWidth(0.55)
+        c.roundRect(-fw_pt * 0.48, fd_pt * 0.14, fw_pt * 0.96, fd_pt * 0.34, 1.5, fill=1, stroke=1)
+        c.roundRect(-fw_pt * 0.48, -fd_pt * 0.48, fw_pt * 0.96, fd_pt * 0.34, 1.5, fill=1, stroke=1)
+        c.setFillColor(colors.white)
+        c.roundRect(-fw_pt * 0.30, -fd_pt * 0.12, fw_pt * 0.60, fd_pt * 0.24, 1.2, fill=1, stroke=1)
+
     elif "OFFICE-DESK" in sk:
         c.setFillColor(colors.HexColor("#F1F5F9"))
         c.setStrokeColor(colors.HexColor("#334155"))
@@ -290,13 +362,17 @@ def draw_fixture_symbol_pdf(
         c.rect(-fw_pt * 0.5, -fd_pt * 0.5, fw_pt, fd_pt, fill=1, stroke=1)
         c.line(-fw_pt * 0.5, -fd_pt * 0.5, fw_pt * 0.5, fd_pt * 0.5)
         c.line(-fw_pt * 0.5, fd_pt * 0.5, fw_pt * 0.5, -fd_pt * 0.5)
-        # Inner cab highlight + readable tag
+        # Inner cab highlight + auto-fitted tag inside cab (avoids colliding with lobby text above)
         c.setFillColor(colors.white)
-        c.rect(-fw_pt * 0.32, -fd_pt * 0.32, fw_pt * 0.64, fd_pt * 0.64, fill=1, stroke=1)
+        c.rect(-fw_pt * 0.36, -fd_pt * 0.36, fw_pt * 0.72, fd_pt * 0.72, fill=1, stroke=1)
         c.setFillColor(colors.HexColor("#0369A1"))
-        c.setFont(f_bld, 4.2)
         lbl = "TỜI ĐỒ ĂN" if "DUMBWAITER" in sk else ("TM PCCC" if "FIRE" in sk else ("TM KÍNH" if "HOME" in sk else "THANG MÁY"))
-        c.drawCentredString(0, fd_pt * 0.5 + 2.5, lbl)
+        lfs = 4.0
+        max_lw = max(8.0, fw_pt * 0.66)
+        while lfs > 2.4 and pdfmetrics.stringWidth(lbl, f_bld, lfs) > max_lw:
+            lfs -= 0.2
+        c.setFont(f_bld, lfs)
+        c.drawCentredString(0, -lfs * 0.35, lbl)
 
     elif cat == "millwork_builtin" or "DISPLAY" in sk or "WARDROBE" in sk or "ALTAR" in sk:
         c.setFillColor(colors.HexColor("#D97706") if "ALTAR" in sk else colors.HexColor("#E2E8F0"))

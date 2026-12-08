@@ -128,6 +128,19 @@ def load_sources_lock():
         return json.load(f)
 
 
+def load_facade_profiles(company_dir=None, spec=None):
+    """Architectural facade & massing profile presets: base `facade_profiles.json` <- `<office_dir>/facade_profiles.json` <- spec["facade_overrides"]."""
+    with open(os.path.join(_base_dir(), "norms_materials", "facade_profiles.json"), encoding="utf-8") as f:
+        doc = json.load(f)
+    company_dir = office_dir(company_dir)
+    if company_dir and os.path.isfile(os.path.join(company_dir, "facade_profiles.json")):
+        with open(os.path.join(company_dir, "facade_profiles.json"), encoding="utf-8") as f:
+            doc = _deep_merge(doc, json.load(f))
+    if spec and isinstance(spec.get("facade_overrides"), dict):
+        doc = _deep_merge(doc, spec["facade_overrides"])
+    return doc
+
+
 def search_catalog(query="", category=None, company_dir=None):
     cat = load_catalog(company_dir)["items"]
     q = str(query or "").strip().lower()

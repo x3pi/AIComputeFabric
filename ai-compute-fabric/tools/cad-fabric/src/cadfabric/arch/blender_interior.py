@@ -36,7 +36,53 @@ def build_style_materials(spec: dict, make_mat, make_arch_glass_mat) -> dict:
         "ceramic_pot": make_mat("IST_CeramicArt", "#E6DFD3", roughness=0.35, coat=0.25),
         "art_canvas": make_mat("IST_ArtCanvas", "#C7B299", roughness=0.65),
         "gypsum_white": make_mat("IST_GypsumCeiling", "#FAF8F5", roughness=0.72),
+        "carpet_tile": make_mat("IST_CarpetModular", pal.get("rug_hex") or "#3B424D", roughness=0.92),
+        "chair_mesh": make_mat("IST_ErgonomicMesh", pal.get("upholstery_hex") or "#374151", roughness=0.80),
+        "led_4000k": make_mat("IST_LinearLED4000K", "#F4F8FF", roughness=0.15, emission_strength=6.0),
+        "monitor_glow": make_mat("IST_WorkstationDisplay", "#DCEBFF", roughness=0.12, emission_strength=1.15, coat=0.65),
     }
+
+
+def _add_batched_boxes_world(bpy, link_col, name: str, boxes: list, mat, col):
+    """Merge `(cx, cy, cz, sx, sy, sz)` boxes in world space into a single O(1) mesh object."""
+    if not boxes:
+        return None
+    import bmesh
+    from mathutils import Matrix
+    bm = bmesh.new()
+    bm.loops.layers.uv.new("UVMap")
+    for cx, cy, cz, sx, sy, sz in boxes:
+        xf = Matrix.Translation((cx, cy, cz)) @ Matrix.Diagonal((max(0.004, sx), max(0.004, sy), max(0.004, sz), 1.0))
+        bmesh.ops.create_cube(bm, size=1.0, matrix=xf, calc_uvs=True)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    ob.data.materials.append(mat)
+    link_col(ob, col)
+    return ob
+
+
+def _add_batched_boxes_local(bpy, link_col, name: str, px: float, py: float, pz: float, rot_rad: float, boxes: list, mat, col):
+    """Merge local `(lx, ly, lz, sx, sy, sz)` boxes into 1 O(1) rotated mesh object."""
+    if not boxes:
+        return None
+    import bmesh
+    from mathutils import Euler, Matrix
+    bm = bmesh.new()
+    bm.loops.layers.uv.new("UVMap")
+    for lx, ly, lz, sx, sy, sz in boxes:
+        xf = Matrix.Translation((lx, ly, lz)) @ Matrix.Diagonal((max(0.004, sx), max(0.004, sy), max(0.004, sz), 1.0))
+        bmesh.ops.create_cube(bm, size=1.0, matrix=xf, calc_uvs=True)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    ob.location = (px, py, pz)
+    ob.rotation_euler = Euler((0.0, 0.0, rot_rad), "XYZ")
+    ob.data.materials.append(mat)
+    link_col(ob, col)
+    return ob
 
 
 def _add_beveled_box(bpy, link_col, name: str, cx: float, cy: float, cz: float, sx: float, sy: float, sz: float, rot_z_rad: float, mat, col, bevel_m: float = 0.018):
@@ -173,6 +219,57 @@ def build_interior_elements_3d(bpy, Euler, spec: dict, imats: dict, base_mats: d
                 sgn_a = 1.0 if cy < 2.0 else -1.0
                 _add_beveled_box(bpy, link_col, f"{eid}_Frame", cx, cy, cz, span_a, 0.04, sz, 0.0, imats["wood_sec"], col_main, bevel_m=0.008)
                 _add_beveled_box(bpy, link_col, f"{eid}_Canvas", cx, cy + sgn_a * 0.012, cz, span_a - 0.08, 0.03, sz - 0.08, 0.0, imats["art_canvas"], col_main, bevel_m=0.004)
+
+        elif kind == "carpet_zone":
+            add_box(f"{eid}_CarpetSlab", (x0, y0, z0), (x1, y1, max(z0 + 0.008, z1)), imats["carpet_tile"], col_main)
+
+        elif kind == "linear_office_ceiling":
+            # Acoustic oak ceiling baffles + parallel suspended 4000K linear LED office light fixtures + balanced area bounce light
+            baffles, housings, leds = [], [], []
+            baffle_pitch = 0.45
+            n_baf = max(6, min(32, int(round(sx / baffle_pitch))))
+            for bi in range(n_baf):
+                bx_b = x0 + (bi + 0.5) * (sx / n_baf)
+                baffles.append((bx_b, cy, z1 - 0.09, 0.045, sy - 0.15, 0.14))
+            led_pitch = 3.2
+            n_led = max(2, min(6, int(round(sy / led_pitch))))
+            for li in range(n_led):
+                ly_l = y0 + (li + 0.5) * (sy / n_led)
+                housings.append((cx, ly_l, z0 + 0.02, max(1.0, sx - 1.2), 0.10, 0.06))
+                leds.append((cx, ly_l, z0 - 0.005, max(0.9, sx - 1.28), 0.075, 0.025))
+            _add_batched_boxes_world(bpy, link_col, f"{eid}_AcousticBaffles", baffles, imats["wood_pri"], col_main)
+            _add_batched_boxes_world(bpy, link_col, f"{eid}_LinearHousings", housings, imats["metal_trim"], col_main)
+            _add_batched_boxes_world(bpy, link_col, f"{eid}_LinearLEDs", leds, imats["led_4000k"], col_main)
+            _fops.light_add(type="AREA", location=(cx, cy, z0 - 0.08))
+            al = bpy.context.active_object
+            al.name = f"Light_{eid}"
+            al.data.shape = "RECTANGLE"
+            al.data.size = max(2.0, sx * 0.72)
+            al.data.size_y = max(1.5, sy * 0.68)
+            al.data.energy = min(145.0, max(55.0, sx * sy * 1.65))
+            al.data.color = (0.97, 0.99, 1.0)
+            link_col(al, col_main)
+
+        elif kind == "glass_partition":
+            along_y = sy >= sx
+            span_g = sy if along_y else sx
+            n_p = max(2, int(round(span_g / 1.4)))
+            frames = []
+            if along_y:
+                frames.append((cx, cy, z0 + 0.025, 0.06, span_g, 0.05))
+                frames.append((cx, cy, z1 - 0.025, 0.06, span_g, 0.05))
+                for pi in range(n_p + 1):
+                    py_p = y0 + pi * (span_g / n_p)
+                    frames.append((cx, py_p, cz, 0.06, 0.045, sz))
+                add_box(f"{eid}_GlassPane", (cx - 0.008, y0 + 0.04, z0 + 0.04), (cx + 0.008, y1 - 0.04, z1 - 0.04), base_mats["clear_glass"], col_main)
+            else:
+                frames.append((cx, cy, z0 + 0.025, span_g, 0.06, 0.05))
+                frames.append((cx, cy, z1 - 0.025, span_g, 0.06, 0.05))
+                for pi in range(n_p + 1):
+                    px_p = x0 + pi * (span_g / n_p)
+                    frames.append((px_p, cy, cz, 0.045, 0.06, sz))
+                add_box(f"{eid}_GlassPane", (x0 + 0.04, cy - 0.008, z0 + 0.04), (x1 - 0.04, cy + 0.008, z1 - 0.04), base_mats["clear_glass"], col_main)
+            _add_batched_boxes_world(bpy, link_col, f"{eid}_Mullions", frames, imats["metal_trim"], col_main)
 
 
 def build_bespoke_fixture_3d(bpy, Euler, fx: dict, imats: dict, base_mats: dict, add_box, add_cyl, link_col, col_main, bevel_m: float = 0.022) -> bool:
@@ -418,6 +515,83 @@ def build_bespoke_fixture_3d(bpy, Euler, fx: dict, imats: dict, base_mats: dict,
         pl_c.data.shadow_soft_size = 0.35
         pl_c.data.color = (1.0, 0.86, 0.68)
         link_col(pl_c, col_main)
+        return True
+
+    if "OFFICE-DESK" in sku:
+        # 4-person Grade-A workstation bench: batched wood tops, acoustic felt screen, dual monitors & 4 ergonomic swivel chairs
+        _add_batched_boxes_local(
+            bpy, link_col, f"{fid}_DeskTop", px, py, pz, rot_rad,
+            [(0.0, -0.34, 0.73, 2.38, 0.62, 0.035), (0.0, 0.34, 0.73, 2.38, 0.62, 0.035)],
+            imats["wood_pri"], col_main,
+        )
+        _add_batched_boxes_local(
+            bpy, link_col, f"{fid}_Divider", px, py, pz, rot_rad,
+            [(0.0, 0.0, 0.90, 2.32, 0.035, 0.34)],
+            imats["accent_fab"], col_main,
+        )
+        steel = [(-1.14, 0.0, 0.36, 0.05, 1.20, 0.71), (1.14, 0.0, 0.36, 0.05, 1.20, 0.71), (0.0, 0.0, 0.36, 0.05, 1.15, 0.71)]
+        mon_frames, mon_screens, chair_seats, chair_frames = [], [], [], []
+        for wx_s in (-0.58, 0.58):
+            for sgn_y in (-1.0, 1.0):
+                # Dual monitor stand + 2 screens facing seat
+                steel.append((wx_s, sgn_y * 0.14, 0.85, 0.04, 0.04, 0.22))
+                for dx_m in (-0.25, 0.25):
+                    mon_frames.append((wx_s + dx_m, sgn_y * 0.17, 0.99, 0.46, 0.025, 0.28))
+                    mon_screens.append((wx_s + dx_m, sgn_y * 0.185, 0.99, 0.43, 0.010, 0.25))
+                # Keyboard pad + ergonomic chair tucked cleanly on outer side (`y = +/- 0.86`)
+                steel.append((wx_s, sgn_y * 0.44, 0.755, 0.38, 0.14, 0.015))
+                cy_c = sgn_y * 0.86
+                chair_seats.append((wx_s, cy_c, 0.46, 0.46, 0.44, 0.07))
+                chair_seats.append((wx_s, cy_c + sgn_y * 0.20, 0.76, 0.44, 0.06, 0.50))
+                chair_frames.append((wx_s, cy_c, 0.24, 0.05, 0.05, 0.40))
+                chair_frames.append((wx_s, cy_c, 0.03, 0.48, 0.05, 0.04))
+                chair_frames.append((wx_s, cy_c, 0.03, 0.05, 0.48, 0.04))
+                chair_frames.append((wx_s - 0.24, cy_c, 0.56, 0.04, 0.34, 0.18))
+                chair_frames.append((wx_s + 0.24, cy_c, 0.56, 0.04, 0.34, 0.18))
+        _add_batched_boxes_local(bpy, link_col, f"{fid}_Frames", px, py, pz, rot_rad, steel + chair_frames, imats["metal_trim"], col_main)
+        _add_batched_boxes_local(bpy, link_col, f"{fid}_Chairs", px, py, pz, rot_rad, chair_seats, imats["chair_mesh"], col_main)
+        _add_batched_boxes_local(bpy, link_col, f"{fid}_MonBezels", px, py, pz, rot_rad, mon_frames, imats["metal_trim"], col_main)
+        _add_batched_boxes_local(bpy, link_col, f"{fid}_Displays", px, py, pz, rot_rad, mon_screens, imats["monitor_glow"], col_main)
+        return True
+
+    if "OFFICE-MEETING" in sku:
+        box_loc("BoardTableTop", 0.0, 0.0, 0.74, 2.80, 1.22, 0.05, imats["wood_sec"], bev=0.020)
+        box_loc("PowerBox", 0.0, 0.0, 0.768, 0.56, 0.18, 0.015, imats["metal_trim"], bev=0.003)
+        legs = [(-0.92, 0.0, 0.36, 0.12, 0.72, 0.72), (0.92, 0.0, 0.36, 0.12, 0.72, 0.72)]
+        seats, cframes = [], []
+        for mx_c in (-0.98, -0.33, 0.33, 0.98):
+            for sgn_y in (-1.0, 1.0):
+                cy_m = sgn_y * 0.84
+                seats.append((mx_c, cy_m, 0.46, 0.46, 0.44, 0.07))
+                seats.append((mx_c, cy_m + sgn_y * 0.20, 0.78, 0.44, 0.06, 0.54))
+                cframes.append((mx_c, cy_m, 0.24, 0.05, 0.05, 0.40))
+                cframes.append((mx_c, cy_m, 0.03, 0.46, 0.46, 0.04))
+        _add_batched_boxes_local(bpy, link_col, f"{fid}_MetalParts", px, py, pz, rot_rad, legs + cframes, imats["metal_trim"], col_main)
+        _add_batched_boxes_local(bpy, link_col, f"{fid}_ConfChairs", px, py, pz, rot_rad, seats, imats["chair_mesh"], col_main)
+        box_loc("BoardLampHousing", 0.0, 0.0, 2.35, 2.20, 0.08, 0.05, imats["metal_trim"], bev=0.006)
+        box_loc("BoardLampLED", 0.0, 0.0, 2.32, 2.12, 0.06, 0.025, imats["led_4000k"], bev=0.004)
+        return True
+
+    if "LOBBY-RECEPTION" in sku:
+        box_loc("MainMarbleDesk", 0.0, 0.0, 0.52, 3.20, 0.82, 1.04, imats["stone_acc"], bev=0.018)
+        box_loc("LowerKickLED", 0.0, -0.40, 0.06, 3.08, 0.03, 0.04, imats["cove_warm"], bev=0.004)
+        box_loc("WoodAccentBand", 0.0, -0.41, 0.58, 2.40, 0.035, 0.62, imats["wood_pri"], bev=0.008)
+        box_loc("TransactionCounter", 0.0, -0.18, 1.08, 2.60, 0.34, 0.05, imats["stone_acc"], bev=0.010)
+        _add_batched_boxes_local(
+            bpy, link_col, f"{fid}_ConciergeDisplays", px, py, pz, rot_rad,
+            [(-0.75, 0.05, 1.04, 0.52, 0.03, 0.32), (0.75, 0.05, 1.04, 0.52, 0.03, 0.32)],
+            imats["monitor_glow"], col_main,
+        )
+        return True
+
+    if "LOBBY-LOUNGE" in sku:
+        for side_t, sy_t in (("S", -0.78), ("N", 0.78)):
+            box_loc(f"SofaPlinth_{side_t}", 0.0, sy_t, 0.09, 2.25, 0.82, 0.08, imats["wood_sec"], bev=0.014)
+            box_loc(f"SofaSeat_{side_t}", 0.0, sy_t, 0.26, 2.18, 0.78, 0.24, imats["upholstery"], bev=0.035)
+            back_off = sy_t - 0.31 if sy_t < 0 else sy_t + 0.31
+            box_loc(f"SofaBack_{side_t}", 0.0, back_off, 0.54, 2.18, 0.18, 0.42, imats["upholstery"], bev=0.030)
+        box_loc("LobbyCoffeeTop", 0.0, 0.0, 0.34, 1.45, 0.72, 0.045, imats["stone_acc"], bev=0.012)
+        box_loc("LobbyCoffeeBase", 0.0, 0.0, 0.16, 0.90, 0.48, 0.32, imats["metal_trim"], bev=0.010)
         return True
 
     return False

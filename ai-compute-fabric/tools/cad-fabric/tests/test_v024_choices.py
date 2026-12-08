@@ -11,7 +11,7 @@ from cadfabric import __version__, choices
 
 class InteractiveChoicesTests(unittest.TestCase):
     def test_version_is_0240(self):
-        self.assertEqual(__version__, "0.27.0")
+        self.assertEqual(__version__, "0.28.0")
 
     def test_explicit_choices_fence_extracted_and_stripped(self):
         raw = (

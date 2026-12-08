@@ -132,6 +132,188 @@ def add_cyl(name: str, r: float, depth: float, loc: tuple, mat, collection=None,
     return _new_mesh_object(name, bm, mat, collection, location=loc, rotation=rot_euler)
 
 
+def _add_boxes_batched(name: str, boxes: list, mat, collection=None):
+    """Merge many axis-aligned boxes `(min_xyz_m, max_xyz_m)` into a single O(1) Blender mesh object."""
+    if not boxes:
+        return None
+    bm = bmesh.new()
+    bm.loops.layers.uv.new("UVMap")
+    for mn, mx in boxes:
+        x0, y0, z0 = mn
+        x1, y1, z1 = mx
+        sx, sy, sz = max(0.004, x1 - x0), max(0.004, y1 - y0), max(0.004, z1 - z0)
+        cx, cy, cz = 0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.5 * (z0 + z1)
+        xf = Matrix.Translation((cx, cy, cz)) @ Matrix.Diagonal((sx, sy, sz, 1.0))
+        bmesh.ops.create_cube(bm, size=1.0, matrix=xf, calc_uvs=True)
+    return _new_mesh_object(name, bm, mat, collection)
+
+
+def _build_unitized_curtain_wall_tower(
+    spec: dict,
+    W: float,
+    D: float,
+    front_sb_m: float,
+    rear_sb: float,
+    occ_storeys: list,
+    z_roof_m: float,
+    mats: dict,
+    col_main,
+    col_east_wall,
+    col_decor,
+):
+    """Build Grade-A Unitized Curtain Wall facade, stone podium, cantilevered entrance canopy,
+    champagne vertical fins, rooftop crown screen, and granite urban plaza using batched O(1) bmesh objects.
+    """
+    try:
+        from .lib_store import load_facade_profiles
+    except ImportError:
+        from lib_store import load_facade_profiles
+    fprof_doc = load_facade_profiles(spec=spec)
+    fp = (fprof_doc.get("profiles") or {}).get("unitized_curtain_wall") or {}
+    mull_pitch = max(1.0, float(fp.get("mullion_spacing_mm") or 1500) / 1000.0)
+    fin_pitch = max(1.8, float(fp.get("fin_spacing_mm") or 3000) / 1000.0)
+    fin_depth = max(0.12, float(fp.get("fin_depth_mm") or 240) / 1000.0)
+    crown_h = max(1.8, float(fp.get("crown_height_mm") or 2600) / 1000.0)
+
+    y_f = front_sb_m
+    y_r = max(y_f + 2.0, D - rear_sb)
+    h_f1 = occ_storeys[0]["height_mm"] / 1000.0 if occ_storeys else 4.8
+    z_podium_top = (occ_storeys[1]["elevation_mm"] + occ_storeys[1]["height_mm"]) / 1000.0 if len(occ_storeys) >= 2 else h_f1
+
+    # 1. Honed Granite Podium Framing Piers + Cornice Expression Band (F1..F2)
+    podium_boxes = [
+        ((0.0, y_f - 0.12, 0.0), (1.05, y_f + 0.35, z_podium_top)),
+        ((W - 1.05, y_f - 0.12, 0.0), (W, y_f + 0.35, z_podium_top)),
+        ((-0.10, y_f - 0.16, h_f1 - 0.35), (W + 0.10, y_f + 0.28, h_f1 + 0.25)),
+        ((-0.14, y_f - 0.18, z_podium_top - 0.28), (W + 0.14, y_r + 0.18, z_podium_top + 0.18)),
+        ((0.0, y_r - 0.35, 0.0), (1.05, y_r + 0.12, z_podium_top)),
+        ((W - 1.05, y_r - 0.35, 0.0), (W, y_r + 0.12, z_podium_top)),
+    ]
+    _add_boxes_batched("FAC_CW_Podium_Granite", podium_boxes, mats["podium_granite"], col_main)
+
+    # 2. Sculptural Cantilevered Entrance Canopy at Ground Lobby
+    canopy_fe = next((fe for fe in (spec.get("facade_elements") or []) if fe.get("kind") == "entry_canopy"), None)
+    if canopy_fe:
+        cx0, cy0, cz0 = [v / 1000.0 for v in canopy_fe["bbox_min_mm"]]
+        cx1, cy1, cz1 = [v / 1000.0 for v in canopy_fe["bbox_max_mm"]]
+    else:
+        cx0, cx1 = W * 0.18, W * 0.82
+        cy0, cy1 = y_f - 3.2, y_f + 0.12
+        cz0, cz1 = h_f1 - 0.48, h_f1 - 0.12
+    can_frame = [
+        ((cx0, cy0, cz0), (cx1, cy0 + 0.16, cz1)),
+        ((cx0, cy0, cz0), (cx0 + 0.18, cy1, cz1)),
+        ((cx1 - 0.18, cy0, cz0), (cx1, cy1, cz1)),
+    ]
+    n_tie = max(2, int(round((cx1 - cx0) / 4.0)))
+    for ti in range(n_tie + 1):
+        tx = cx0 + 0.25 + ti * ((cx1 - cx0 - 0.50) / max(1, n_tie))
+        can_frame.append(((tx - 0.04, cy0 + 0.12, cz0 + 0.04), (tx + 0.04, cy1, cz1 - 0.04)))
+    _add_boxes_batched("FAC_CW_EntryCanopy_Frame", can_frame, mats["spandrel_metal"], col_main)
+    add_box("FAC_CW_EntryCanopy_Glass", (cx0 + 0.18, cy0 + 0.16, cz1 - 0.06), (cx1 - 0.18, cy1, cz1 - 0.02), mats["curtain_glass"], col_main)
+    add_box("FAC_CW_EntryCanopy_LED", (cx0 + 0.35, cy0 + 0.18, cz0 - 0.015), (cx1 - 0.35, cy0 + 0.28, cz0 + 0.015), mats["cove_led"], col_main)
+    # Minimalist steel-portal lobby columns supporting the cantilevered drop-off canopy
+    add_cyl("FAC_CW_CanopyCol_L", 0.16, cz0, (cx0 + 0.22, cy0 + 0.22, cz0 * 0.5), mats["podium_granite"], col_main, vertices=20)
+    add_cyl("FAC_CW_CanopyCol_R", 0.16, cz0, (cx1 - 0.22, cy0 + 0.22, cz0 * 0.5), mats["podium_granite"], col_main, vertices=20)
+
+    # 3. 4-Sided Unitized Curtain Wall: Vision Glass + Metallic Spandrel Bands + Mullions/Transoms + Vertical Fins
+    def _build_cw_wall(tag: str, along_x: bool, fixed_coord: float, sign_out: float, span_a: float, span_b: float, target_col, include_f1: bool = False):
+        glass_boxes, spandrel_boxes, mull_boxes, fin_boxes = [], [], [], []
+        n_m = max(4, int(round((span_b - span_a) / mull_pitch)))
+        step_m = (span_b - span_a) / n_m
+        n_f = max(2, int(round((span_b - span_a) / fin_pitch)))
+        step_f = (span_b - span_a) / n_f
+
+        start_idx = 0 if include_f1 else 1
+        for st_i in occ_storeys[start_idx:]:
+            zb = st_i["elevation_mm"] / 1000.0
+            sh = st_i["height_mm"] / 1000.0
+            z_sp0, z_sp1 = zb - 0.34, zb + 0.42
+            z_gl0, z_gl1 = z_sp1, zb + sh - 0.34
+            z_tr = z_gl0 + (z_gl1 - z_gl0) * 0.58
+
+            if along_x:
+                # Curtain wall plane sits slightly outside the structural slab edge (`fixed_coord + sign_out * 0.08`)
+                yo = fixed_coord + sign_out * 0.08
+                spandrel_boxes.append(((span_a, min(fixed_coord, yo) - 0.06, z_sp0), (span_b, max(fixed_coord, yo) + 0.06, z_sp1)))
+                glass_boxes.append(((span_a + 0.08, yo - 0.015, z_gl0), (span_b - 0.08, yo + 0.015, z_gl1)))
+                mull_boxes.append(((span_a, yo - 0.055, z_tr - 0.03), (span_b, yo + 0.055, z_tr + 0.03)))
+                for mi in range(n_m + 1):
+                    mx = span_a + mi * step_m
+                    mull_boxes.append(((mx - 0.032, yo - 0.06, z_sp0), (mx + 0.032, yo + 0.06, zb + sh - 0.30)))
+                for fi in range(n_f + 1):
+                    fx = span_a + fi * step_f
+                    fy0 = yo if sign_out > 0 else (yo - fin_depth)
+                    fy1 = (yo + fin_depth) if sign_out > 0 else yo
+                    fin_boxes.append(((fx - 0.025, fy0, z_sp0), (fx + 0.025, fy1, zb + sh - 0.30)))
+            else:
+                xo = fixed_coord + sign_out * 0.08
+                spandrel_boxes.append(((min(fixed_coord, xo) - 0.06, span_a, z_sp0), (max(fixed_coord, xo) + 0.06, span_b, z_sp1)))
+                glass_boxes.append(((xo - 0.015, span_a + 0.08, z_gl0), (xo + 0.015, span_b - 0.08, z_gl1)))
+                mull_boxes.append(((xo - 0.055, span_a, z_tr - 0.03), (xo + 0.055, span_b, z_tr + 0.03)))
+                for mi in range(n_m + 1):
+                    my = span_a + mi * step_m
+                    mull_boxes.append(((xo - 0.06, my - 0.032, z_sp0), (xo + 0.06, my + 0.032, zb + sh - 0.30)))
+                for fi in range(n_f + 1):
+                    fy = span_a + fi * step_f
+                    fx0 = xo if sign_out > 0 else (xo - fin_depth)
+                    fx1 = (xo + fin_depth) if sign_out > 0 else xo
+                    fin_boxes.append(((fx0, fy - 0.025, z_sp0), (fx1, fy + 0.025, zb + sh - 0.30)))
+
+        _add_boxes_batched(f"FAC_CW_{tag}_Glass", glass_boxes, mats["curtain_glass"], target_col)
+        _add_boxes_batched(f"FAC_CW_{tag}_Spandrels", spandrel_boxes, mats["spandrel_metal"], target_col)
+        _add_boxes_batched(f"FAC_CW_{tag}_Mullions", mull_boxes, mats["alu_charcoal"], target_col)
+        _add_boxes_batched(f"FAC_CW_{tag}_Fins", fin_boxes, mats["champagne_fin"], target_col)
+
+    _build_cw_wall("Front", True, y_f, -1.0, 0.0, W, col_main, include_f1=False)
+    _build_cw_wall("Rear", True, y_r, 1.0, 0.0, W, col_main, include_f1=False)
+    _build_cw_wall("West", False, 0.0, -1.0, y_f, y_r, col_main, include_f1=True)
+    _build_cw_wall("East", False, W, 1.0, y_f, y_r, col_east_wall, include_f1=True)
+
+    # 4. Rooftop Architectural Crown Screen + Illuminated Crown Trim
+    z_c0, z_c1 = z_roof_m + 0.08, z_roof_m + crown_h
+    crown_dark = [
+        ((-0.08, y_f - 0.14, z_c1 - 0.24), (W + 0.08, y_f + 0.20, z_c1)),
+        ((-0.08, y_r - 0.20, z_c1 - 0.24), (W + 0.08, y_r + 0.14, z_c1)),
+        ((-0.14, y_f - 0.12, z_c1 - 0.24), (0.20, y_r + 0.12, z_c1)),
+        ((0.0, y_f - 0.08, z_c0), (0.65, y_f + 0.35, z_c1)),
+        ((W - 0.65, y_f - 0.08, z_c0), (W, y_f + 0.35, z_c1)),
+        ((0.0, y_r - 0.35, z_c0), (0.65, y_r + 0.08, z_c1)),
+        ((W - 0.65, y_r - 0.35, z_c0), (W, y_r + 0.08, z_c1)),
+    ]
+    _add_boxes_batched("FAC_CW_Crown_Frame", crown_dark, mats["spandrel_metal"], col_main)
+    _add_boxes_batched("FAC_CW_Crown_East", [((W - 0.20, y_f - 0.12, z_c1 - 0.24), (W + 0.14, y_r + 0.12, z_c1))], mats["spandrel_metal"], col_east_wall)
+
+    crown_louvers = []
+    for xi in range(1, max(6, int(round(W / 0.65)))):
+        lx = xi * (W / max(6, int(round(W / 0.65))))
+        crown_louvers.append(((lx - 0.025, y_f - 0.10, z_c0), (lx + 0.025, y_f + 0.12, z_c1 - 0.24)))
+        crown_louvers.append(((lx - 0.025, y_r - 0.12, z_c0), (lx + 0.025, y_r + 0.10, z_c1 - 0.24)))
+    for yi in range(1, max(6, int(round((y_r - y_f) / 0.70)))):
+        ly = y_f + yi * ((y_r - y_f) / max(6, int(round((y_r - y_f) / 0.70))))
+        crown_louvers.append(((-0.10, ly - 0.025, z_c0), (0.12, ly + 0.025, z_c1 - 0.24)))
+    _add_boxes_batched("FAC_CW_Crown_Louvers", crown_louvers, mats["champagne_fin"], col_main)
+    add_box("FAC_CW_Crown_LED", (0.70, y_f - 0.13, z_c1 - 0.29), (W - 0.70, y_f - 0.05, z_c1 - 0.23), mats["cove_led"], col_main)
+
+    # 5. Flanking Architectural Street Planters & Framing Urban Trees (never blocking front elevation center)
+    pl_boxes = []
+    for px_t in (-3.2, W + 3.2):
+        pl_boxes.append(((px_t - 1.35, y_f - 5.2, 0.0), (px_t + 1.35, y_f - 2.6, 0.52)))
+        add_cyl(f"CTX_PlazaTreeTrunk_{px_t:.0f}", 0.14, 2.8, (px_t, y_f - 3.9, 1.8), mats["dark_timber"], col_decor, vertices=10)
+        for ci, (ox, oy, oz, rr) in enumerate(((0.0, 0.0, 4.1, 1.45), (0.65, -0.45, 3.6, 1.05), (-0.55, 0.45, 3.7, 1.1))):
+            _fops.primitive_ico_sphere_add(subdivisions=2, radius=rr, location=(px_t + ox, y_f - 3.9 + oy, oz))
+            cn = bpy.context.active_object
+            _fops.shade_smooth()
+            cn.name = f"CTX_PlazaTreeCanopy_{px_t:.0f}_{ci}"
+            cn.scale = (1.0, 1.0, 0.78)
+            cn.data.materials.append(mats["foliage_mid" if ci % 2 == 0 else "foliage_bright"])
+            _link_col(cn, col_decor)
+    for bx in (W * 0.22, W * 0.78):
+        add_cyl(f"CTX_PlazaBollard_{bx:.1f}", 0.08, 0.72, (bx, y_f - 4.2, 0.36), mats["alu_charcoal"], col_decor, vertices=12)
+        add_cyl(f"CTX_PlazaBollardGlow_{bx:.1f}", 0.085, 0.12, (bx, y_f - 4.2, 0.75), mats["cove_led"], col_decor, vertices=12)
+    _add_boxes_batched("CTX_PlazaPlanters", pl_boxes, mats["podium_granite"], col_decor)
+
+
 def baseline_ab_cameras(W: float, D: float, total_h_m: float, front_sb_cam: float, elev_dist: float) -> dict:
     """Single source of the baseline exterior cameras (street-front, non-estate sites) so ArchViz renders its A/B
     shots from exactly the same camera (CLAUDE_ARCHVIZ_ENGINE §8.1/§15)."""
@@ -419,6 +601,10 @@ def build_scene_from_spec(spec: dict):
         "fabric_sofa": make_mat("UpholsteryLinen", "#D6CFC4", roughness=0.78),
         "clear_glass": make_arch_glass_mat("ClearArchGlass", "#E4F0F5", ior=1.50, roughness=0.012, refl_boost=0.12),
         "dark_window_glass": make_arch_glass_mat("UpperReflectiveGlass", "#BDD4E0", ior=1.54, roughness=0.010, refl_boost=0.24),
+        "curtain_glass": make_arch_glass_mat("CurtainWallLowEGlass", "#5C89AB", ior=1.56, roughness=0.012, refl_boost=0.30),
+        "spandrel_metal": make_mat("SpandrelDarkPanel", "#1E293B", roughness=0.22, metallic=0.78),
+        "champagne_fin": make_mat("ChampagneAluFin", "#C4CBD3", roughness=0.26, metallic=0.84),
+        "podium_granite": make_mat("PodiumHonedGranite", "#D5DAE0", roughness=0.38, coat=0.22),
         "balustrade_glass": make_arch_glass_mat("TemperedBalustradeGlass", "#9CC4D4", ior=1.52, roughness=0.015, refl_boost=0.22),
         "sheer_curtain": make_arch_glass_mat("SheerWhiteVoile", "#FAF8F4", ior=1.08, roughness=0.42, refl_boost=0.58),
         "rattan_weave": make_mat("RattanWeave", "#CE8E46", roughness=0.62, emission_strength=1.1),
@@ -672,14 +858,16 @@ def build_scene_from_spec(spec: dict):
                 _add_planter_hedge(f"LS-TREES-ORCHARD_HerbFoliage_{hb_i}", hx0, hx0 + 2.2, hy0 + 0.25, 0.68, mats, col_main)
     else:
         # 0. Urban Street, Stone Paver Sidewalk, White Plinth Step & Out-of-Camera Reflection Trees!
-        add_box("CTX_Sidewalk", (-9.0, -2.65, -0.14), (W + 9.0, 0.25, 0.0), mats["sidewalk"], col_decor)
-        for sx_i in range(-12, 24):
-            gx = sx_i * 0.60
-            add_box(f"CTX_PaverGrooveX_{sx_i}", (gx - 0.008, -2.65, -0.002), (gx + 0.008, 0.0, 0.002), mats["sidewalk_joint"], col_decor)
-        add_box("CTX_Curb", (-9.0, -2.80, -0.22), (W + 9.0, -2.65, 0.01), mats["plinth_white"], col_decor)
-        add_box("CTX_Asphalt", (-14.0, -16.0, -0.24), (W + 14.0, -2.80, -0.12), mats["asphalt"], col_decor)
+        ext_side = 12.0 if (spec.get("facade_profile") == "unitized_curtain_wall" or spec.get("typology_id") == "high_rise_tower") else 9.0
+        add_box("CTX_Sidewalk", (-ext_side, -6.5 if ext_side > 10 else -2.65, -0.14), (W + ext_side, 0.25, 0.0), mats["sidewalk"], col_decor)
+        for sx_i in range(-14, 30):
+            gx = sx_i * 0.80
+            if -ext_side <= gx <= W + ext_side:
+                add_box(f"CTX_PaverGrooveX_{sx_i}", (gx - 0.008, -6.5 if ext_side > 10 else -2.65, -0.002), (gx + 0.008, 0.0, 0.002), mats["sidewalk_joint"], col_decor)
+        add_box("CTX_Curb", (-ext_side, -6.65 if ext_side > 10 else -2.80, -0.22), (W + ext_side, -6.5 if ext_side > 10 else -2.65, 0.01), mats["plinth_white"], col_decor)
+        add_box("CTX_Asphalt", (-16.0, -24.0, -0.24), (W + 16.0, -6.65 if ext_side > 10 else -2.80, -0.12), mats["asphalt"], col_decor)
         add_box("CTX_ShopPlinth", (0.0, -0.12, 0.0), (W, 0.30, 0.12), mats["plinth_white"], col_main)
-        add_box("CTX_GroundRear", (-8.0, 0.0, -0.20), (W + 8.0, D + 6.0, -0.02), mats["sidewalk"], col_decor)
+        add_box("CTX_GroundRear", (-ext_side, 0.0, -0.20), (W + ext_side, D + 8.0, -0.02), mats["sidewalk"], col_decor)
 
         # Invisible-to-camera street trees across the road for subtle green glass reflections (never eclipsing direct sunlight!)
         for tx_tree, ty_tree, tz_tree, tr_rad in [(-3.2, -9.5, 4.2, 2.2), (3.8, -10.5, 5.4, 2.5), (7.8, -8.8, 4.8, 2.1)]:
@@ -713,6 +901,19 @@ def build_scene_from_spec(spec: dict):
                 add_box(f"{sl['id']}_part_{p_idx}", (x, y, z_top - t_m), (x + sw, y + sd, z_top), fmat, col_main)
 
     # 2. Walls & Openings (with East boundary wall isolated for Dollhouse Cutaway!)
+    front_sb_m = spec["site"].get("front_setback_mm", 0) / 1000.0
+    occ_storeys = [s for s in (spec.get("storeys") or []) if not s.get("is_roof")]
+    roof_st = next((s for s in (spec.get("storeys") or []) if s.get("is_roof")), occ_storeys[-1])
+    z_roof_m = roof_st["elevation_mm"] / 1000.0
+    z_top_max = (roof_st["elevation_mm"] + roof_st["height_mm"]) / 1000.0
+    roof_style = str(pal.get("roof_style") or "flat_parapet")
+    crown_side = str(pal.get("crown_side") or "full")
+    is_tower_cw = (
+        spec.get("facade_profile") == "unitized_curtain_wall"
+        or spec.get("typology_id") == "high_rise_tower"
+        or (spec.get("building_type") == "office" and len(occ_storeys) >= 6)
+    )
+
     openings_by_wall = {}
     for op in spec.get("openings") or []:
         openings_by_wall.setdefault(op["host_wall_id"], []).append(op)
@@ -726,6 +927,7 @@ def build_scene_from_spec(spec: dict):
         t = w.get("thickness_mm", 100) / 1000.0
         is_east_boundary = (abs(x1 - (W - 0.10)) < 0.16 and abs(x2 - (W - 0.10)) < 0.16 and abs(y2 - y1) > 2.0)
         target_col = col_east_wall if is_east_boundary else col_main
+        w_mat = mats["spandrel_metal"] if (is_tower_cw and w.get("is_exterior") and w.get("storey_id") != "F1") else (mats["podium_granite"] if (is_tower_cw and w.get("is_exterior") and w.get("storey_id") == "F1") else mats["stucco_cream"])
 
         L = math.hypot(x2 - x1, y2 - y1)
         yaw = math.atan2(y2 - y1, x2 - x1)
@@ -735,7 +937,7 @@ def build_scene_from_spec(spec: dict):
         ops = sorted(openings_by_wall.get(w["id"], []), key=lambda o: o["offset_mm"])
         if not ops:
             add_box(w["id"], (min(x1, x2) - abs(nx), min(y1, y2) - abs(ny), z0),
-                    (max(x1, x2) + abs(nx), max(y1, y2) + abs(ny), z0 + wh), mats["stucco_cream"], target_col)
+                    (max(x1, x2) + abs(nx), max(y1, y2) + abs(ny), z0 + wh), w_mat, target_col)
         else:
             cursor = 0.0
             for idx_o, op in enumerate(ops):
@@ -747,15 +949,15 @@ def build_scene_from_spec(spec: dict):
                     pxa, pya = x1 + ux * cursor, y1 + uy * cursor
                     pxb, pyb = x1 + ux * off, y1 + uy * off
                     add_box(f"{w['id']}_seg{idx_o}", (min(pxa, pxb) - abs(nx), min(pya, pyb) - abs(ny), z0),
-                            (max(pxa, pxb) + abs(nx), max(pya, pyb) + abs(ny), z0 + wh), mats["stucco_cream"], target_col)
+                            (max(pxa, pxb) + abs(nx), max(pya, pyb) + abs(ny), z0 + wh), w_mat, target_col)
                 px1, py1 = x1 + ux * off, y1 + uy * off
                 px2, py2 = x1 + ux * (off + ow), y1 + uy * (off + ow)
                 if sill > 0.02:
                     add_box(f"{w['id']}_sill{idx_o}", (min(px1, px2) - abs(nx), min(py1, py2) - abs(ny), z0),
-                            (max(px1, px2) + abs(nx), max(py1, py2) + abs(ny), z0 + sill), mats["stucco_cream"], target_col)
+                            (max(px1, px2) + abs(nx), max(py1, py2) + abs(ny), z0 + sill), w_mat, target_col)
                 if z0 + wh > z0 + sill + oh + 0.02:
                     add_box(f"{w['id']}_lintel{idx_o}", (min(px1, px2) - abs(nx), min(py1, py2) - abs(ny), z0 + sill + oh),
-                            (max(px1, px2) + abs(nx), max(py1, py2) + abs(ny), z0 + wh), mats["stucco_cream"], target_col)
+                            (max(px1, px2) + abs(nx), max(py1, py2) + abs(ny), z0 + wh), w_mat, target_col)
 
                 gx0, gx1 = min(px1, px2), max(px1, px2)
                 gy0, gy1 = min(py1, py2), max(py1, py2)
@@ -799,34 +1001,32 @@ def build_scene_from_spec(spec: dict):
             if L > cursor + 0.02:
                 pxa, pya = x1 + ux * cursor, y1 + uy * cursor
                 add_box(f"{w['id']}_tail", (min(pxa, x2) - abs(nx), min(pya, y2) - abs(ny), z0),
-                        (max(pxa, x2) + abs(nx), max(pya, y2) + abs(ny), z0 + wh), mats["stucco_cream"], target_col)
+                        (max(pxa, x2) + abs(nx), max(pya, y2) + abs(ny), z0 + wh), w_mat, target_col)
 
     # 3. 100% Spec-Driven Facade Frame, Compositional Facade Elements & Railings!
-    front_sb_m = spec["site"].get("front_setback_mm", 0) / 1000.0
-    occ_storeys = [s for s in (spec.get("storeys") or []) if not s.get("is_roof")]
-    roof_st = next((s for s in (spec.get("storeys") or []) if s.get("is_roof")), occ_storeys[-1])
-    z_roof_m = roof_st["elevation_mm"] / 1000.0
-    z_top_max = (roof_st["elevation_mm"] + roof_st["height_mm"]) / 1000.0
-    roof_style = str(pal.get("roof_style") or "flat_parapet")
-    crown_side = str(pal.get("crown_side") or "full")
 
-    pil_w = min(0.38, max(0.24, W * 0.072))
-    h_left_pil = (z_roof_m + 0.22) if (roof_style == "asymmetric_parapet" and crown_side == "right") else z_top_max
-    h_right_pil = (z_roof_m + 0.22) if (roof_style == "asymmetric_parapet" and crown_side == "left") else z_top_max
-    add_box("FAC_Pilaster_Left", (0.0, front_sb_m - 0.06, 0.0), (pil_w, front_sb_m + 0.25, h_left_pil), mats["stucco_cream"], col_main)
-    add_box("FAC_Pilaster_Right", (W - pil_w, front_sb_m - 0.06, 0.0), (W, front_sb_m + 0.25, h_right_pil), mats["stucco_cream"], col_east_wall)
+    if is_tower_cw:
+        _build_unitized_curtain_wall_tower(
+            spec, W, D, front_sb_m, rear_sb, occ_storeys, z_roof_m, mats, col_main, col_east_wall, col_decor
+        )
+    else:
+        pil_w = min(0.38, max(0.24, W * 0.072))
+        h_left_pil = (z_roof_m + 0.22) if (roof_style == "asymmetric_parapet" and crown_side == "right") else z_top_max
+        h_right_pil = (z_roof_m + 0.22) if (roof_style == "asymmetric_parapet" and crown_side == "left") else z_top_max
+        add_box("FAC_Pilaster_Left", (0.0, front_sb_m - 0.06, 0.0), (pil_w, front_sb_m + 0.25, h_left_pil), mats["stucco_cream"], col_main)
+        add_box("FAC_Pilaster_Right", (W - pil_w, front_sb_m - 0.06, 0.0), (W, front_sb_m + 0.25, h_right_pil), mats["stucco_cream"], col_east_wall)
 
-    for st_i in occ_storeys[1:]:
-        zb = st_i["elevation_mm"] / 1000.0
-        add_box(f"FAC_Spandrel_{st_i['id']}", (0.0, front_sb_m - 0.06, zb - 0.28), (W, front_sb_m + 0.24, zb + 0.12), mats["stucco_cream"], col_main)
+        for st_i in occ_storeys[1:]:
+            zb = st_i["elevation_mm"] / 1000.0
+            add_box(f"FAC_Spandrel_{st_i['id']}", (0.0, front_sb_m - 0.06, zb - 0.28), (W, front_sb_m + 0.24, zb + 0.12), mats["stucco_cream"], col_main)
 
-    if roof_style == "asymmetric_parapet":
-        if crown_side == "right":
-            add_box("FAC_Crown_Asym", (W * 0.48, front_sb_m - 0.06, z_roof_m + 0.16), (W, front_sb_m + 0.28, z_top_max), mats["stucco_cream"], col_main)
-        else:
-            add_box("FAC_Crown_Asym", (0.0, front_sb_m - 0.06, z_roof_m + 0.16), (W * 0.52, front_sb_m + 0.28, z_top_max), mats["stucco_cream"], col_main)
-    elif roof_style == "flat_parapet":
-        add_box("FAC_Crown_Full", (0.0, front_sb_m - 0.06, z_roof_m + 0.12), (W, front_sb_m + 0.28, z_top_max), mats["stucco_cream"], col_main)
+        if roof_style == "asymmetric_parapet":
+            if crown_side == "right":
+                add_box("FAC_Crown_Asym", (W * 0.48, front_sb_m - 0.06, z_roof_m + 0.16), (W, front_sb_m + 0.28, z_top_max), mats["stucco_cream"], col_main)
+            else:
+                add_box("FAC_Crown_Asym", (0.0, front_sb_m - 0.06, z_roof_m + 0.16), (W * 0.52, front_sb_m + 0.28, z_top_max), mats["stucco_cream"], col_main)
+        elif roof_style == "flat_parapet":
+            add_box("FAC_Crown_Full", (0.0, front_sb_m - 0.06, z_roof_m + 0.12), (W, front_sb_m + 0.28, z_top_max), mats["stucco_cream"], col_main)
 
     # Render every declarative `facade_elements` item from `spec`
     for fe in spec.get("facade_elements") or []:
@@ -918,6 +1118,10 @@ def build_scene_from_spec(spec: dict):
 
         elif fkind == "skylight":
             add_box(fid, (fx0, fy0, fz0), (fx1, fy1, fz1), mats["clear_glass"], col_main)
+        elif fkind in ("entry_canopy", "tower_crown"):
+            # Handled seamlessly by `_build_unitized_curtain_wall_tower` when `is_tower_cw` is active
+            if not is_tower_cw:
+                add_box(fid, (fx0, fy0, fz0), (fx1, fy1, fz1), mats["alu_charcoal"], col_main)
 
     # Render every declarative `railings` item from `spec` (supporting both X-axis and Y-axis balustrades, and leaving barrier-free ramp opening on F1!)
     rmp_rail_x = next((it["pos_mm"][0] / 1000.0 for it in (spec.get("landscape_elements") or []) if it.get("id") == "LS-RAMP-ELDERLY"), None)
@@ -995,7 +1199,7 @@ def build_scene_from_spec(spec: dict):
     for fx in spec.get("fixtures") or []:
         px, py, pz = [v / 1000.0 for v in fx["pos_mm"]]
         sku = str(fx.get("sku") or "")
-        if ist_active or any(k in sku for k in ("TV-WALL", "WARDROBE", "ISLAND", "DINING-TABLE-8", "ALTAR", "ARMCHAIR", "SHOWER-GLASS", "LIFT-HOME", "ATRIUM-CHANDELIER")):
+        if ist_active or any(k in sku for k in ("TV-WALL", "WARDROBE", "ISLAND", "DINING-TABLE-8", "ALTAR", "ARMCHAIR", "SHOWER-GLASS", "LIFT-HOME", "ATRIUM-CHANDELIER", "OFFICE-DESK", "OFFICE-MEETING", "LOBBY-RECEPTION", "LOBBY-LOUNGE")):
             if blender_interior.build_bespoke_fixture_3d(bpy, Euler, fx, imats, mats, add_box, add_cyl, _link_col, col_main, bevel_m=bevel_m):
                 continue
         if "PENDANT" in sku:

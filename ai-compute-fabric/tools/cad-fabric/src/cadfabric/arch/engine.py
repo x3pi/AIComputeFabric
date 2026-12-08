@@ -369,7 +369,8 @@ OUT = {
     manifest = {
         "project_id": spec["project_id"],
         "revision": rev,
-        "cadfabric_version": "0.27.0",
+        "manifest_version": "0.28.0",
+        "cadfabric_version": "0.28.0",
         "spec_sha256": cur_hash,
         "all_checks_passed": res["checks"]["all_ok"],
         "gates_passed": f"{res['checks']['passed']}/{res['checks']['total']}",
@@ -584,6 +585,8 @@ def package_handover_zip(project_dir: str, rev: str = "rev1", out_zip: str = Non
         (os.path.join(rdir, "cost", "bbs.csv"), "04_Du_Toan_BOQ_Excel/bbs.csv"),
         (os.path.join(rdir, "build", "issues.json"), "03_Mo_Hinh_3D_Day_Du/issues.json"),
         (os.path.join(rdir, "build", "element_map.json"), "03_Mo_Hinh_3D_Day_Du/element_map.json"),
+        (os.path.join(rdir, "build", "Bao_Cao_Tham_Dinh_8_Buoc_Kien_Truc.md"), "00_Bao_Cao_Tham_Dinh_8_Buoc_Kien_Truc.md"),
+        (os.path.join(rdir, "build", "Quy_Trinh_Thiet_Ke_Phan_Vai.md"), "00_Quy_Trinh_Thiet_Ke_Phan_Vai.md"),
     ):
         if os.path.isfile(opt_src):
             entries.append((opt_src, opt_arc))
@@ -627,4 +630,133 @@ def patch_and_diff(project_dir: str, from_rev: str, to_rev: str, patch: dict, pr
     from . import practice_learning
     diff["revision_log"] = practice_learning.record_revision(project_dir, from_rev, to_rev, patch, spec_a, spec_b)
     return diff
+
+
+def run_auto_studio(
+    project_dir: str,
+    rev: str = "",
+    to_rev: str = "",
+    brief: str = "",
+    profile: str = "",
+    style: str = "",
+    samples: int = 48,
+    archviz_mode: str = "hero",
+    offline: bool = False,
+    run_critic: bool = False,
+    studio_apply: bool = False,
+    package: bool = True,
+    pricebook_path: str = None,
+    backend: str = "auto",
+    plan_fn=None,
+) -> dict:
+    """Single-command end-to-end studio autopilot:
+      1) Optional Plan + CP-SAT/Pareto Optioneering (`rev1`) when no spec exists yet
+      2) Typology-matched Interior Studio (`grade_a_office`, `japandi_zen_resort`, `tropical_heritage_fnb`, ...)
+      3) Full OpenBIM Build (15+ gates, IFC4, STEP, LOD 350 CAD, BOQ with Null != 0)
+      4) Baseline 3D Cycles Render + Visual GLB
+      5) ArchViz PBR Hero/Full Suite + G01-G10 QA + Refresh S8 Scorecard
+      6) Multi-Role Studio Coordination Round (`/studio` markups + RACI minutes)
+      7) Handover ZIP, stopping cleanly at the mandatory human sign-off gate.
+    """
+    from . import interior_studio as ist_mod
+    from .studio import runner as studio_runner
+
+    revs_root = os.path.join(project_dir, "revisions")
+    has_existing = os.path.isdir(revs_root) and any(
+        os.path.isfile(os.path.join(revs_root, d, "design_spec.json"))
+        for d in os.listdir(revs_root)
+    )
+    plan_res = None
+    if not has_existing:
+        if not brief.strip():
+            raise ValueError("Dự án chưa có `design_spec.json`; cần truyền `--brief` hoặc tạo `rev1` trước.")
+        if plan_fn is None:
+            raise ValueError("Cần `plan_fn` để khởi tạo `rev1` từ `--brief`.")
+        plan_res = plan_fn(brief, project_dir, profile)
+        active_rev = "rev1"
+    else:
+        active_rev = rev or latest_and_next_rev(project_dir)[0]
+
+    spec_cur, spath_cur = load_spec(project_dir, active_rev)
+    resolved_style = ist_mod.resolve_interior_style(style_hint=style, spec=spec_cur, request_text=brief or spec_cur.get("name", ""))
+    target_style_id = resolved_style["id"]
+    cur_ist = spec_cur.get("interior_studio") if isinstance(spec_cur.get("interior_studio"), dict) else {}
+
+    diff_res = None
+    if to_rev and to_rev != active_rev:
+        diff_res = patch_and_diff(
+            project_dir,
+            active_rev,
+            to_rev,
+            {
+                "operations": [{"op": "enable_interior_studio", "style_id": target_style_id}],
+                "meta": {
+                    "reason": f"Auto-Studio kích hoạt gói nội thất {target_style_id}",
+                    "requested_by": "CNDA",
+                    "source": "architect_review",
+                },
+            },
+            pricebook_path=pricebook_path,
+            backend=backend,
+        )
+        active_rev = to_rev
+    elif not cur_ist.get("enabled") or (style and cur_ist.get("style_id") != target_style_id):
+        with open(spath_cur, encoding="utf-8") as fsp:
+            raw_sp = json.load(fsp)
+        raw_sp = ist_mod.synthesize_interior_studio(raw_sp, style_id=target_style_id, request_text=brief or raw_sp.get("name", ""))
+        with open(spath_cur, "w", encoding="utf-8") as fsp:
+            json.dump(raw_sp, fsp, ensure_ascii=False, indent=2)
+
+    built = build_full_bim_package(project_dir, rev=active_rev, pricebook_path=pricebook_path, backend=backend)
+    renders_res = render_architectural_views(project_dir, rev=active_rev, samples=samples)
+
+    avz_res = None
+    if archviz_mode in ("hero", "full"):
+        from .archviz import pipeline as avz_pipeline
+        hero_shots = ["01_", "02_", "04_", "05_interior", "06_interior", "10_blue_hour"] if archviz_mode == "hero" else None
+        avz_res = avz_pipeline.run_archviz_studio(
+            project_dir=project_dir,
+            rev=active_rev,
+            samples=samples,
+            sync_assets=not offline,
+            run_critic=run_critic,
+            update_viewer_glb=False,
+            shots=hero_shots,
+        )
+
+    scorecard_res = generate_project_scorecard(project_dir, rev=active_rev, pricebook_path=pricebook_path, backend=backend)
+    studio_res = studio_runner.run_studio(project_dir, rev=active_rev, apply=studio_apply, build=studio_apply)
+    if isinstance(studio_res, dict) and studio_res.get("applied_to_rev"):
+        active_rev = studio_res["applied_to_rev"]
+
+    zip_res = package_handover_zip(project_dir, rev=active_rev) if package else None
+    manifest_p = os.path.join(os.path.abspath(rev_dir(project_dir, active_rev)), "manifest.json")
+    manifest = json.load(open(manifest_p, encoding="utf-8")) if os.path.isfile(manifest_p) else {}
+    ap_state = manifest.get("approvals") or {"missing_roles": list(REQUIRED_APPROVAL_ROLES), "is_construction_released": False}
+
+    return {
+        "ok": bool((built.get("checks") or {}).get("all_ok")),
+        "active_rev": active_rev,
+        "interior_style": target_style_id,
+        "plan": plan_res,
+        "diff": diff_res,
+        "checks": built.get("checks"),
+        "estimate_summary": built.get("estimate_summary"),
+        "renders": renders_res,
+        "archviz": {"gates": avz_res.get("gates"), "zip_path": avz_res.get("zip_path")} if avz_res else None,
+        "scorecard": {
+            "overall_score_100": (scorecard_res.get("scorecard") or {}).get("overall_score_100"),
+            "overall_status": (scorecard_res.get("scorecard") or {}).get("overall_status"),
+            "current_stage": scorecard_res.get("current_stage"),
+            "markdown_path": scorecard_res.get("markdown_path"),
+            "process_markdown_path": scorecard_res.get("process_markdown_path"),
+        },
+        "studio_round": {
+            "rounds_run": len((studio_res or {}).get("rounds") or []),
+            "summary": ((studio_res or {}).get("rounds") or [{}])[-1].get("summary"),
+        } if isinstance(studio_res, dict) else studio_res,
+        "handover_zip": zip_res,
+        "human_signoff_required": not bool(ap_state.get("is_construction_released")),
+        "pending_approval_roles": ap_state.get("missing_roles") or list(REQUIRED_APPROVAL_ROLES),
+    }
 

@@ -109,6 +109,17 @@ def _exists(rdir: str, rel: str) -> bool:
     return os.path.isfile(p)
 
 
+def _exists_output(rdir: str, rel: str) -> bool:
+    """Check step deliverable in `rdir`, falling back to `rev1` for options comparison on derived revisions."""
+    if _exists(rdir, rel):
+        return True
+    if rel == "options_comparison.json":
+        rev1_dir = os.path.join(os.path.dirname(os.path.abspath(rdir)), "rev1")
+        if _exists(rev1_dir, rel):
+            return True
+    return False
+
+
 def evaluate_design_process(rdir: str, spec: dict, check_data: dict, visual_judge: dict = None, approvals: dict = None) -> dict:
     gates = {g["gate"]: bool(g.get("ok")) for g in (check_data or {}).get("results") or []}
     if visual_judge is not None:
@@ -121,7 +132,7 @@ def evaluate_design_process(rdir: str, spec: dict, check_data: dict, visual_judg
 
     steps = []
     for sid, stg, name, R, A, C, machine, outputs, gate_ids, evidence in STEPS:
-        missing_out = [o for o in outputs if not _exists(rdir, o)]
+        missing_out = [o for o in outputs if not _exists_output(rdir, o)]
         if gate_ids == ["ALL"]:
             relevant = dict(gates)
         else:

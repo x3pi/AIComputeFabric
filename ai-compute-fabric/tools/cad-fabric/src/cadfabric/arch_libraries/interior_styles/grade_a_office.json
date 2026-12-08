@@ -1,0 +1,25 @@
+{
+  "id": "grade_a_office",
+  "name_vi": "Grade-A Corporate Office — Văn Phòng Quốc Tế Hạng A",
+  "aliases": ["office", "grade_a_office", "corporate", "van_phong", "high_rise_tower", "commercial"],
+  "description_vi": "Trần lam gỗ tiêu âm kết hợp dải đèn LED tuyến tính 4000K chống chói UGR<19, thảm dệt mô-đun kháng cháy màu ghi than, vách kính khung nhôm đen mảnh phòng họp điều hành và sảnh lễ tân đá tự nhiên vân mây.",
+  "palette": {
+    "wood_primary_hex": "#B88B58",
+    "wood_secondary_hex": "#5C4738",
+    "wall_panel_hex": "#EEF1F4",
+    "stone_accent_hex": "#E3E7EC",
+    "upholstery_hex": "#4B5563",
+    "accent_fabric_hex": "#1E3A5F",
+    "metal_trim_hex": "#232830",
+    "rug_hex": "#3B424D",
+    "curtain_hex": "#E2E8F0",
+    "cove_kelvin": 4000
+  },
+  "corner_bevel_mm": 12,
+  "ceiling_cove_drop_mm": 180,
+  "design_principles": [
+    "Lối đi chính giữa các cụm bàn làm việc rộng tối thiểu 1600mm, đạt chuẩn thoát nạn & vận hành văn phòng Hạng A.",
+    "Chiếu sáng tuyến tính 4000K CRI>=90 phân bố đều trên mặt bàn 500 lux kết hợp trần lam gỗ sồi tiêu âm NRC>=0.75.",
+    "Sảnh đón tầng 1 liên thông quầy lễ tân đá tự nhiên dài 3.2m, cụm sofa chờ khách và mảng xanh lọc không khí."
+  ]
+}

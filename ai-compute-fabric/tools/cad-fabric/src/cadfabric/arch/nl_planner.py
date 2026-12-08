@@ -695,7 +695,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
                 fr_furn = "dining_hall"
         elif is_office_type and fr_furn == "bedroom_suite":
             fr_furn = "office_desks"
-        max_front_w = int(W * 0.78) if is_central_highrise else (8800 if (typ["id"] == "villa" and W >= 10000) else 4200)
+        max_front_w = int(W * 0.88) if is_central_highrise else (8800 if (typ["id"] == "villa" and W >= 10000) else 4200)
         fw_open = min(max_front_w, W - 800)
         fw_off = (W - fw_open) // 2
 
@@ -750,25 +750,29 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             if idx_f == 1:
                 openings.append({"id": f"D-{sid}-FRONT", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT", "kind": "door", "sku": "DOOR-SHOP-4PANEL-4200x3000", "offset_mm": fw_off, "width_mm": fw_open, "height_mm": min(3000, h_st - 750), "arch_top": is_arched, "bays": op_bays})
             else:
-                win_sku = "WIN-ARCHED-FRENCH-2400x2400" if is_arched else ("WIN-CURTAINWALL-BAY-4400x2800" if op_style == "curtain_wall" else "WIN-SLIDE-3PANEL-4200x2100")
+                win_sku = "WIN-ARCHED-FRENCH-2400x2400" if is_arched else ("WIN-CURTAINWALL-BAY-4400x2800" if (op_style == "curtain_wall" or is_central_highrise) else "WIN-SLIDE-3PANEL-4200x2100")
                 win_w = min(2600 if is_arched else max_front_w, W - 800)
-                win_h = min(2400 if (is_arched or op_style == "curtain_wall") else 2100, h_st - 950)
-                openings.append({"id": f"W-{sid}-FRONT", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT", "kind": "window", "sku": win_sku, "offset_mm": (W - win_w) // 2, "width_mm": win_w, "height_mm": win_h, "sill_height_mm": 550, "arch_top": is_arched, "bays": op_bays, "sheer_curtain": has_curtain, "side_louvers": n_side_lv})
+                win_h = min(2850, h_st - 550) if is_central_highrise else min(2400 if (is_arched or op_style == "curtain_wall") else 2100, h_st - 950)
+                win_sill = 250 if is_central_highrise else 550
+                openings.append({"id": f"W-{sid}-FRONT", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT", "kind": "window", "sku": win_sku, "offset_mm": (W - win_w) // 2, "width_mm": win_w, "height_mm": win_h, "sill_height_mm": win_sill, "arch_top": is_arched, "bays": op_bays, "sheer_curtain": has_curtain, "side_louvers": n_side_lv})
             _place_room_furniture(fixtures, sid, f"SP-{sid}-FRONT", fr_rect, z_fl, fr_furn, is_ground_front=(idx_f == 1))
 
         # Detached garden villas & perimeter Curtain-Wall towers get East & West side windows for daylight & ventilation
         if (typ["id"] == "villa" and W >= 9000) or is_central_highrise:
             win_sku_side = "WIN-CURTAINWALL-BAY-4400x2800" if is_central_highrise else "WIN-SLIDE-3PANEL-4200x2100"
-            front_side_w = min(4400 if is_central_highrise else 2400, max(1200, (y_mid1 - y_b0) - 1200))
-            rear_side_w = min(4400 if is_central_highrise else 2400, max(1200, (y_b1 - y_mid2) - 1200))
-            side_h = min(2600, h_st - 800) if is_central_highrise else 2000
+            front_side_w = max(1200, (y_mid1 - y_b0) - 1100) if is_central_highrise else min(2400, max(1200, (y_mid1 - y_b0) - 1200))
+            rear_side_w = max(1200, (y_b1 - y_mid2) - 1100) if is_central_highrise else min(2400, max(1200, (y_b1 - y_mid2) - 1200))
+            side_h = min(2850, h_st - 550) if is_central_highrise else 2000
+            side_sill = 250 if is_central_highrise else 500
             if front_side_w >= 1200:
-                openings.append({"id": f"W-{sid}-EAST-FR", "storey_id": sid, "host_wall_id": f"W-{sid}-EAST", "kind": "window", "sku": win_sku_side, "offset_mm": max(450, ((y_mid1 - y_b0) - front_side_w) // 2), "width_mm": front_side_w, "height_mm": side_h, "sill_height_mm": 500})
+                fr_side_off = max(550, ((y_mid1 - y_b0) - front_side_w) // 2)
+                openings.append({"id": f"W-{sid}-EAST-FR", "storey_id": sid, "host_wall_id": f"W-{sid}-EAST", "kind": "window", "sku": win_sku_side, "offset_mm": fr_side_off, "width_mm": front_side_w, "height_mm": side_h, "sill_height_mm": side_sill})
                 if is_central_highrise:
-                    openings.append({"id": f"W-{sid}-WEST-FR", "storey_id": sid, "host_wall_id": f"W-{sid}-WEST", "kind": "window", "sku": win_sku_side, "offset_mm": max(450, ((y_mid1 - y_b0) - front_side_w) // 2), "width_mm": front_side_w, "height_mm": side_h, "sill_height_mm": 500})
+                    openings.append({"id": f"W-{sid}-WEST-FR", "storey_id": sid, "host_wall_id": f"W-{sid}-WEST", "kind": "window", "sku": win_sku_side, "offset_mm": fr_side_off, "width_mm": front_side_w, "height_mm": side_h, "sill_height_mm": side_sill})
             if rear_side_w >= 1200:
-                openings.append({"id": f"W-{sid}-EAST-RR", "storey_id": sid, "host_wall_id": f"W-{sid}-EAST", "kind": "window", "sku": win_sku_side, "offset_mm": (y_mid2 - y_b0) + max(350, ((y_b1 - y_mid2) - rear_side_w) // 2), "width_mm": rear_side_w, "height_mm": side_h if is_central_highrise else 1900, "sill_height_mm": 550 if is_central_highrise else 600})
-                openings.append({"id": f"W-{sid}-WEST-RR", "storey_id": sid, "host_wall_id": f"W-{sid}-WEST", "kind": "window", "sku": win_sku_side if is_central_highrise else "WIN-REAR-2PANEL-1800x1400", "offset_mm": (y_mid2 - y_b0) + max(350, ((y_b1 - y_mid2) - rear_side_w) // 2), "width_mm": rear_side_w if is_central_highrise else min(1800, rear_side_w), "height_mm": side_h if is_central_highrise else 1500, "sill_height_mm": 550 if is_central_highrise else 800})
+                rr_side_off = (y_mid2 - y_b0) + max(450, ((y_b1 - y_mid2) - rear_side_w) // 2)
+                openings.append({"id": f"W-{sid}-EAST-RR", "storey_id": sid, "host_wall_id": f"W-{sid}-EAST", "kind": "window", "sku": win_sku_side, "offset_mm": rr_side_off, "width_mm": rear_side_w, "height_mm": side_h if is_central_highrise else 1900, "sill_height_mm": side_sill if is_central_highrise else 600})
+                openings.append({"id": f"W-{sid}-WEST-RR", "storey_id": sid, "host_wall_id": f"W-{sid}-WEST", "kind": "window", "sku": win_sku_side if is_central_highrise else "WIN-REAR-2PANEL-1800x1400", "offset_mm": rr_side_off, "width_mm": rear_side_w if is_central_highrise else min(1800, rear_side_w), "height_mm": side_h if is_central_highrise else 1500, "sill_height_mm": side_sill if is_central_highrise else 800})
 
         # Core partition walls + WC layout + Rear room
         def_rr_kind = ("kitchen_dining" if idx_f == 1 else "dining_shop") if is_fnb_type else ("dining_shop" if (is_office_type or is_central_highrise) else ("kitchen_dining" if idx_f == 1 else "bedroom"))
@@ -900,7 +904,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
 
         # Rear wall windows & ground back door
         back_win_sku = "WIN-CURTAINWALL-BAY-4400x2800" if is_central_highrise else "WIN-REAR-2PANEL-1800x1400"
-        back_win_w = min(int(W * 0.72), W - 1600) if is_central_highrise else min(1800, max(1100, (int(x_axes[len(x_axes) // 2]["coord_mm"]) - 1400) if (typ["id"] == "villa" and W >= 10400 and len(x_axes) >= 3) else (W - 2000)))
+        back_win_w = min(int(W * 0.86), W - 1000) if is_central_highrise else min(1800, max(1100, (int(x_axes[len(x_axes) // 2]["coord_mm"]) - 1400) if (typ["id"] == "villa" and W >= 10400 and len(x_axes) >= 3) else (W - 2000)))
         openings.append({
             "id": f"W-{sid}-BACK",
             "storey_id": sid,
@@ -909,8 +913,8 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             "sku": back_win_sku,
             "offset_mm": (W - back_win_w) // 2 if is_central_highrise else 900,
             "width_mm": back_win_w,
-            "height_mm": min(2500, h_st - 900) if is_central_highrise else 1400,
-            "sill_height_mm": 600 if is_central_highrise else 900,
+            "height_mm": min(2850, h_st - 550) if is_central_highrise else 1400,
+            "sill_height_mm": 250 if is_central_highrise else 900,
         })
         if idx_f == 1 and W >= 3800:
             back_door_off = (int(x_axes[len(x_axes) // 2]["coord_mm"]) - 1250) if (typ["id"] == "villa" and W >= 10400 and len(x_axes) >= 3) else (W - 1400)
@@ -1070,6 +1074,34 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             "bbox_max_mm": [void_x + 1400, y_mid1 + 2850, z_rf + 160],
             "status": "VERIFIED",
         })
+    elif is_central_highrise:
+        h_f1 = int(storeys[0]["height_mm"]) if storeys else 4800
+        facade_elements.extend([
+            {
+                "id": "FAC-F1-CANOPY",
+                "storey_id": "F1",
+                "kind": "entry_canopy",
+                "name": "Mái sảnh đón thép hộp sơn tĩnh điện & kính cường lực mặt tiền T1",
+                "work_code": "F4_PERGOLA_CANOPY_M2",
+                "qty": round(((W * 0.64) / 1000.0) * 3.32, 2),
+                "unit": "m2",
+                "bbox_min_mm": [int(W * 0.18), y_b0 - 3200, h_f1 - 480],
+                "bbox_max_mm": [int(W * 0.82), y_b0 + 120, h_f1 - 120],
+                "status": "VERIFIED",
+            },
+            {
+                "id": "FAC-ROOF-CROWN",
+                "storey_id": "ROOF",
+                "kind": "tower_crown",
+                "name": "Hệ vương miện lam nhôm kiến trúc & màn che kỹ thuật tầng mái",
+                "work_code": "F4_TIMBER_LOUVER_M2",
+                "qty": round((2.0 * ((W + build_d) / 1000.0)) * 2.6, 2),
+                "unit": "m2",
+                "bbox_min_mm": [0, y_b0, z_rf + 120],
+                "bbox_max_mm": [W, y_b1, z_rf + 2720],
+                "status": "VERIFIED",
+            },
+        ])
 
     fixtures.append({"id": "FX-ROOF-MEP", "storey_id": "ROOF", "sku": "MEP-ROOF-WATER-SOLAR", "pos_mm": [min(1600, W // 2), y_mid2 + 1800, z_rf], "rot_deg": 0})
 
@@ -1116,6 +1148,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         "typology_id": typ["id"],
         "layout_strategy": typ.get("layout_strategy", "tube_3zone"),
         "core_strategy": core_strategy,
+        "facade_profile": str(params.get("facade_profile") or ("unitized_curtain_wall" if is_central_highrise else "standard_punched")),
         "structural_grid": str(params.get("structural_grid") or "long_span").strip().lower() if is_central_highrise else None,
         "workflow_profile": str(params.get("workflow_profile") or ("international_highrise" if (is_central_highrise or floors >= 8) else "studio_pro")),
         "has_wc_vestibule": has_wc_vestibule,

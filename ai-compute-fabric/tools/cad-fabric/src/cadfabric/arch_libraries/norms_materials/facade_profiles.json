@@ -1,0 +1,29 @@
+{
+  "library": "AL2_facade_profiles",
+  "version": "1.0.0",
+  "default": "standard_punched",
+  "profiles": {
+    "standard_punched": {
+      "id": "standard_punched",
+      "name_vi": "Mặt đứng trát sơn / cửa sổ mở khoang chuẩn",
+      "mullion_spacing_mm": 1200,
+      "spandrel_height_mm": 400
+    },
+    "unitized_curtain_wall": {
+      "id": "unitized_curtain_wall",
+      "name_vi": "Vách kính Curtain Wall Unitized + Khối đế đá + Lam đứng & Vương miện mái",
+      "mullion_spacing_mm": 1500,
+      "fin_spacing_mm": 3000,
+      "fin_depth_mm": 240,
+      "spandrel_height_mm": 760,
+      "podium_storeys": 2,
+      "canopy_depth_mm": 3200,
+      "crown_height_mm": 2600,
+      "glass_tint_hex": "#4B7696",
+      "spandrel_hex": "#1E293B",
+      "mullion_hex": "#27303F",
+      "fin_hex": "#BAC4CE",
+      "podium_stone_hex": "#D5DAE0"
+    }
+  }
+}

@@ -63,6 +63,11 @@ def resolve_interior_style(style_hint: str = "", spec: dict = None, request_text
             return p
 
     txt = f"{request_text} {(spec or {}).get('name', '')}".lower()
+    tid_s = str((spec or {}).get("typology_id") or "").lower()
+    btype_s = str((spec or {}).get("building_type") or "").lower()
+    if tid_s == "high_rise_tower" or btype_s == "office" or re.search(r"(văn\s*phòng|van\s*phong|office|corporate|hạng\s*a|tower|cao\s*tầng)", txt):
+        if "grade_a_office" in packs:
+            return packs["grade_a_office"]
     if re.search(r"(đông dương|dong duong|indochine|hoài cổ|truyền thống|bánh cuốn|nhà cổ)", txt):
         if str((spec or {}).get("typology_id") or "") == "fnb_shophouse":
             return packs.get("tropical_heritage_fnb") or next(iter(packs.values()))
@@ -135,13 +140,21 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
     pid = str(spec.get("project_id") or "ARCH-001")
     elderly = bool(spec.get("elderly_friendly"))
     is_fnb = str(spec.get("typology_id") or "") == "fnb_shophouse"
+    is_office_tower = (
+        str(spec.get("typology_id") or "") == "high_rise_tower"
+        or str(spec.get("building_type") or "") == "office"
+        or style["id"] == "grade_a_office"
+    )
 
     storeys_map = {s["id"]: s for s in (spec.get("storeys") or [])}
     # Preserve exterior/ROOF/WC core sanitary & pendant fixtures, while replacing generic center-dropped room furniture with bespoke wall-anchored compositions!
     kept_fixtures = []
     replaced_space_ids = set()
     for sp in spec.get("spaces") or []:
-        if sp.get("kind") in ("living", "bedroom", "kitchen_dining") and not is_fnb:
+        if is_office_tower and sp.get("kind") not in ("wc", "stair_hall", "corridor", "courtyard", "void", "terrace", "balcony"):
+            if sp["rect_mm"][2] >= 4000 and sp["rect_mm"][3] >= 4000:
+                replaced_space_ids.add(sp["id"])
+        elif sp.get("kind") in ("living", "bedroom", "kitchen_dining") and not is_fnb:
             if sp["rect_mm"][2] >= 2600 and sp["rect_mm"][3] >= 2800:
                 replaced_space_ids.add(sp["id"])
         elif sp.get("kind") == "wc" and sp["rect_mm"][2] >= 1500 and sp["rect_mm"][3] >= 1500:
@@ -196,6 +209,7 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
 
     cove_drop = int(style.get("ceiling_cove_drop_mm") or 140)
     cam_candidates = {"living": None, "elderly_bed": None, "kitchen": None, "altar_tea": None}
+    office_cams = {"office_floor": None, "lobby": None, "meeting": None}
 
     for sp in spec.get("spaces") or []:
         sid = sp["storey_id"]
@@ -218,6 +232,122 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
             _add_fx(f"FX-{sp_id}-SHOWER-GLASS", sid, sp_id, "SAN-SHOWER-GLASS-PARTITION", [rx + rw - 650, ry + rd - 550, z_fl], rot_deg=0)
             continue
         elif kind == "wc":
+            continue
+
+        if is_office_tower and sp_id in replaced_space_ids:
+            is_lobby = (sid == "F1" and "FRONT" in sp_id)
+            if is_lobby:
+                # Grand Grade-A Tower Ground Lobby: coffered LED cove ceiling + stone reception desk + flanking lounge zones
+                cove_m2 = round(((rw - 300) * (rd - 300)) / 1e6, 2)
+                _add_ie(
+                    f"INT-{sp_id}-COVE", sid, sp_id, "ceiling_cove", "IfcCovering",
+                    f"Trần đại sảnh giật cấp hắt LED {style['palette'].get('cove_kelvin', 4000)}K ({sp_name})",
+                    "INT_CEILING_COVE_LED_M2", cove_m2, "m2",
+                    [rx + 180, ry + 180, z_ceil - cove_drop], [rx + rw - 180, ry + rd - 180, z_ceil],
+                    [f"Phong cách: {style['name_vi']} · Đại sảnh thông thoáng, đèn hắt giật cấp {cove_drop}mm"],
+                )
+                _add_fx(f"FX-{sp_id}-RECEPTION", sid, sp_id, "FURN-LOBBY-RECEPTION-3200", [cx, ry + rd * 0.58, z_fl], rot_deg=0)
+                if rw >= 11000:
+                    lx_w = rx + rw * 0.22
+                    lx_e = rx + rw * 0.78
+                    _add_fx(f"FX-{sp_id}-LOUNGE-W", sid, sp_id, "FURN-LOBBY-LOUNGE-SET", [lx_w, cy - 250.0, z_fl], rot_deg=90)
+                    _add_fx(f"FX-{sp_id}-LOUNGE-E", sid, sp_id, "FURN-LOBBY-LOUNGE-SET", [lx_e, cy - 250.0, z_fl], rot_deg=-90)
+                    for rtag, lrx in (("W", lx_w), ("E", lx_e)):
+                        _add_ie(
+                            f"INT-{sp_id}-RUG-{rtag}", sid, sp_id, "area_rug", "IfcCovering",
+                            f"Thảm len đại sảnh khu chờ khách ({rtag})", "INT_WOVEN_AREA_RUG_M2", 10.5, "m2",
+                            [lrx - 1650.0, cy - 1750.0, z_fl], [lrx + 1650.0, cy + 1250.0, z_fl + 15.0],
+                            ["Thảm dệt chống cháy khu tiếp khách sảnh tòa nhà"],
+                        )
+                for ptag, px_p, py_p in (("SW", rx + 950.0, ry + 950.0), ("SE", rx + rw - 950.0, ry + 950.0)):
+                    _add_ie(
+                        f"INT-{sp_id}-PLANT-{ptag}", sid, sp_id, "indoor_plant", "IfcFurniture",
+                        f"Cây xanh trang trí đại sảnh ({sp_name})", "INT_INDOOR_PLANT_CERAMIC_PC", 1, "chậu",
+                        [px_p - 320.0, py_p - 320.0, z_fl], [px_p + 320.0, py_p + 320.0, z_fl + 1950.0],
+                        ["Cây nội thất lá lớn thanh lọc không khí tại đại sảnh"],
+                    )
+                if office_cams["lobby"] is None:
+                    office_cams["lobby"] = {
+                        "id": "06_interior_ground_lobby.png",
+                        "room_name": f"Đại Sảnh Lễ Tân Tầng 1 ({sp_name})",
+                        "storey_id": sid,
+                        "location_mm": [rx + 1750.0, ry + 1050.0, z_fl + 1620.0],
+                        "target_mm": [cx + 550.0, ry + rd * 0.62, z_fl + 1280.0],
+                        "lens_mm": 22.0,
+                    }
+            else:
+                # Grade-A Commercial Office Floor: Modular Carpet + Acoustic Baffle/LED Linear Ceiling + Workstation Clusters + Glass Boardroom
+                floor_m2 = round((rw * rd) / 1e6, 2)
+                _add_ie(
+                    f"INT-{sp_id}-CARPET", sid, sp_id, "carpet_zone", "IfcCovering",
+                    f"Sàn thảm tấm mô-đun văn phòng Hạng A tiêu âm 500x500mm ({sp_name})",
+                    "INT_WOVEN_AREA_RUG_M2", floor_m2, "m2",
+                    [rx + 120.0, ry + 120.0, z_fl], [rx + rw - 120.0, ry + rd - 120.0, z_fl + 12.0],
+                    ["Thảm văn phòng tiêu âm, kháng cháy B1 dễ thay thế từng tấm"],
+                )
+                _add_ie(
+                    f"INT-{sp_id}-LINCEIL", sid, sp_id, "linear_office_ceiling", "IfcCovering",
+                    f"Hệ trần lam gỗ tiêu âm & đèn LED tuyến tính 4000K UGR<19 ({sp_name})",
+                    "INT_CEILING_COVE_LED_M2", round(((rw - 240) * (rd - 240)) / 1e6, 2), "m2",
+                    [rx + 120.0, ry + 120.0, z_ceil - cove_drop], [rx + rw - 120.0, ry + rd - 120.0, z_ceil],
+                    [f"Phong cách: {style['name_vi']} · Chiếu sáng 500 lux đồng đều trên mặt bàn làm việc"],
+                )
+                has_boardroom = ("REAR" in sp_id and rw >= 12000 and rd >= 5000)
+                if has_boardroom:
+                    part_x = rx + rw * 0.64
+                    part_m2 = round((rd / 1000.0) * ((z_ceil - cove_drop - z_fl) / 1000.0), 2)
+                    _add_ie(
+                        f"INT-{sp_id}-GLASS-PART", sid, sp_id, "glass_partition", "IfcCovering",
+                        f"Vách kính cường lực khung nhôm đen cách âm phòng họp điều hành ({sp_name})",
+                        "INT_FEATURE_WALL_MILLWORK_M2", part_m2, "m2",
+                        [part_x - 35.0, ry + 80.0, z_fl], [part_x + 35.0, ry + rd - 80.0, z_ceil - cove_drop],
+                        ["Kính hộp an toàn 10.38mm nẹp nhôm mảnh sơn tĩnh điện"],
+                    )
+                    bx_m = rx + rw * 0.82
+                    _add_fx(f"FX-{sp_id}-MEETING", sid, sp_id, "FURN-OFFICE-MEETING-8SEAT", [bx_m, cy, z_fl], rot_deg=0)
+                    if office_cams["meeting"] is None and sid != "F1":
+                        office_cams["meeting"] = {
+                            "id": "07_interior_executive_meeting.png",
+                            "room_name": f"Phòng Họp Điều Hành ({sp_name})",
+                            "storey_id": sid,
+                            "location_mm": [part_x + 650.0, ry + 850.0, z_fl + 1500.0],
+                            "target_mm": [bx_m + 350.0, cy + 300.0, z_fl + 1020.0],
+                            "lens_mm": 22.0,
+                        }
+                    ws_x1 = part_x - 900.0
+                else:
+                    ws_x1 = rx + rw - 1350.0
+
+                # Multi-row ergonomic 4-seat workstation clusters leaving >=1.6m aisle & keeping <=42% occupancy
+                ws_x0 = rx + 1850.0
+                ws_y0 = ry + 1350.0
+                ws_y1 = ry + rd - 1350.0
+                if ws_x1 > ws_x0 and ws_y1 > ws_y0:
+                    n_cols = max(1, min(4, int((ws_x1 - ws_x0) // 3300) + 1))
+                    n_rows = max(1, min(2, int((ws_y1 - ws_y0) // 2800) + 1))
+                    dx_step = (ws_x1 - ws_x0) / max(1, n_cols - 1) if n_cols > 1 else 0.0
+                    dy_step = (ws_y1 - ws_y0) / max(1, n_rows - 1) if n_rows > 1 else 0.0
+                    for r_i in range(n_rows):
+                        wy_p = (ws_y0 + r_i * dy_step) if n_rows > 1 else cy
+                        for c_i in range(n_cols):
+                            wx_p = (ws_x0 + c_i * dx_step) if n_cols > 1 else (0.5 * (ws_x0 + ws_x1))
+                            _add_fx(f"FX-{sp_id}-WS-{r_i+1}-{c_i+1}", sid, sp_id, "FURN-OFFICE-DESK-WORKSTATION", [wx_p, wy_p, z_fl], rot_deg=0)
+
+                _add_ie(
+                    f"INT-{sp_id}-PLANT", sid, sp_id, "indoor_plant", "IfcFurniture",
+                    f"Chậu cây xanh góc văn phòng ({sp_name})", "INT_INDOOR_PLANT_CERAMIC_PC", 1, "chậu",
+                    [rx + rw - 960.0, ry + 420.0, z_fl], [rx + rw - 420.0, ry + 960.0, z_fl + 1780.0],
+                    ["Cây xanh biophilic giảm căng thẳng thị giác nơi làm việc"],
+                )
+                if office_cams["office_floor"] is None and sid != "F1" and "FRONT" in sp_id:
+                    office_cams["office_floor"] = {
+                        "id": "05_interior_office_floor.png",
+                        "room_name": f"Mặt Bằng Văn Phòng Hạng A ({sp_name})",
+                        "storey_id": sid,
+                        "location_mm": [rx + 1150.0, ry + 1100.0, z_fl + 1560.0],
+                        "target_mm": [rx + rw * 0.62, ry + rd * 0.60, z_fl + 1080.0],
+                        "lens_mm": 21.0,
+                    }
             continue
 
         if sp_id not in replaced_space_ids:
@@ -617,13 +747,18 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
                     "lens_mm": 23.0,
                 }
 
-    for k_cam in ("living", "elderly_bed", "kitchen", "altar_tea"):
-        if cam_candidates[k_cam] is not None:
-            cameras.append(cam_candidates[k_cam])
+    if is_office_tower:
+        for k_oc in ("office_floor", "lobby", "meeting"):
+            if office_cams[k_oc] is not None:
+                cameras.append(office_cams[k_oc])
+    else:
+        for k_cam in ("living", "elderly_bed", "kitchen", "altar_tea"):
+            if cam_candidates[k_cam] is not None:
+                cameras.append(cam_candidates[k_cam])
 
     # Camera 09: Dedicated Architectural U-Staircase, Double-Height Lightwell & Panoramic Glass Home-Lift View!
     st0 = (spec.get("stairs") or [None])[0]
-    if st0 is not None:
+    if st0 is not None and not is_office_tower:
         st_sid = st0["storey_id"]
         st_fl = storeys_by_id_loc = {s["id"]: s for s in (spec.get("storeys") or [])}
         z_s0 = float((st_fl.get(st_sid) or {}).get("elevation_mm") or 0.0)

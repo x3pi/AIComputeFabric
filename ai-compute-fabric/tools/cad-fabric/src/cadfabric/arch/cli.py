@@ -411,6 +411,55 @@ def cmd_scorecard(a):
     return 0
 
 
+def cmd_auto_studio(a):
+    def _plan_cb(brief_txt, proj_dir, prof_id):
+        from .. import advisors, config
+        from ..llm import LLM
+        import base64
+        import mimetypes
+        cfg = config.load()
+        llm = LLM(cfg)
+        imgs = []
+        for pth in (getattr(a, "image", None) or []):
+            if not os.path.isfile(pth):
+                raise FileNotFoundError(f"IMAGE NOT FOUND: {pth}")
+            mime = mimetypes.guess_type(pth)[0] or "image/jpeg"
+            with open(pth, "rb") as fi:
+                imgs.append({"name": os.path.basename(pth), "mime": mime, "data": base64.b64encode(fi.read()).decode("ascii")})
+        chosen = a.advisor or cfg["planner"]
+        mode, p_mod, p_eff = advisors.parse_model_spec(chosen, cfg)
+        eff_mode = "nothink" if mode == "qwen" else mode
+
+        def ask_fn(system, user, **_kw):
+            reply, usage = advisors.chat_model(
+                cfg, eff_mode, llm, system, user, timeout=600, max_tokens=8192, temperature=0.1,
+                images=imgs or None, vision=bool(imgs), submodel=p_mod or None, effort=p_eff or None,
+            )
+            return reply, usage or {}
+
+        return nl_planner.plan_from_nl(brief_txt, proj_dir, ask_fn, has_reference_image=bool(imgs), profile=prof_id or "")
+
+    res = engine.run_auto_studio(
+        project_dir=a.project,
+        rev=a.rev,
+        to_rev=a.to_rev,
+        brief=a.brief,
+        profile=a.profile,
+        style=a.style,
+        samples=a.samples,
+        archviz_mode=a.archviz,
+        offline=a.offline,
+        run_critic=a.critic,
+        studio_apply=a.studio_apply,
+        package=not a.no_package,
+        pricebook_path=a.pricebook,
+        backend=a.backend,
+        plan_fn=_plan_cb if a.brief.strip() else None,
+    )
+    print(json.dumps(res, ensure_ascii=False, indent=2, default=str))
+    return 0 if res.get("ok") else 4
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="cadfabric arch", description="Architectural & OpenBIM design, QTO, drawings & Cycles rendering")
     sub = ap.add_subparsers(dest="subcmd", required=True)
@@ -553,7 +602,7 @@ def main(argv=None):
     p.add_argument("--project", default="")
     p.add_argument("--from-rev", default="rev1")
     p.add_argument("--to-rev", default="rev2")
-    p.add_argument("--style", default="japandi_zen_resort", help="Interior Style DNA id (japandi_zen_resort, indochine_contemporary, modern_luxury, tropical_heritage_fnb)")
+    p.add_argument("--style", default="japandi_zen_resort", help="Interior Style DNA id (japandi_zen_resort, indochine_contemporary, modern_luxury, tropical_heritage_fnb, grade_a_office)")
     p.add_argument("--list-styles", action="store_true", help="List available Interior Style DNA packs")
     p.add_argument("--render", action="store_true", help="Render exterior + multi-room interior studio Cycles views (01..08)")
     p.add_argument("--samples", type=int, default=64)
@@ -582,6 +631,25 @@ def main(argv=None):
     p.add_argument("--rev", default="rev1")
     p.add_argument("--backend", default="auto", choices=("auto", "local", "docker"))
     p.set_defaults(fn=cmd_scorecard)
+
+    p = sub.add_parser("auto-studio", help="Single-command end-to-end autopilot (Plan -> Interior -> BIM -> Render -> ArchViz -> Studio -> Scorecard -> ZIP, stops at human sign-off)")
+    p.add_argument("--project", required=True)
+    p.add_argument("--rev", default="", help="Existing revision to process (auto-picks latest if omitted)")
+    p.add_argument("--to-rev", default="", help="Optional derived revision to patch Interior Studio into cleanly")
+    p.add_argument("--brief", default="", help="Natural-language brief when initializing a brand-new project")
+    p.add_argument("--profile", default="", choices=("", "express", "studio_pro", "international_highrise"))
+    p.add_argument("--style", default="", help="Interior Style DNA id (auto-resolved from typology if omitted)")
+    p.add_argument("--advisor", default=None)
+    p.add_argument("--image", action="append", default=[])
+    p.add_argument("--samples", type=int, default=48)
+    p.add_argument("--archviz", default="hero", choices=("hero", "full", "skip"))
+    p.add_argument("--offline", action="store_true")
+    p.add_argument("--critic", action="store_true")
+    p.add_argument("--studio-apply", action="store_true")
+    p.add_argument("--no-package", action="store_true")
+    p.add_argument("--pricebook", default=None)
+    p.add_argument("--backend", default="auto", choices=("auto", "local", "docker"))
+    p.set_defaults(fn=cmd_auto_studio)
 
     args = ap.parse_args(argv)
     return args.fn(args)

@@ -541,6 +541,42 @@
       "status": "VERIFIED",
       "scope_default": "owner_loose_furniture",
       "price_vnd_demo": 16500000
+    },
+    "FURN-OFFICE-MEETING-8SEAT": {
+      "id": "FURN-OFFICE-MEETING-8SEAT",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Bàn họp điều hành Hạng A gỗ óc chó kèm hộp điện âm 2800x1200mm & 8 ghế da công thái học",
+      "bbox_mm": [2800, 1200, 750],
+      "clearance_front_mm": 750,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 34500000
+    },
+    "FURN-LOBBY-RECEPTION-3200": {
+      "id": "FURN-LOBBY-RECEPTION-3200",
+      "category": "millwork_builtin",
+      "ifc_class": "IfcFurniture",
+      "name": "Quầy lễ tân đại sảnh tòa nhà Hạng A ốp đá thạch anh vân mây & lam gỗ hắt LED 3200x900mm",
+      "bbox_mm": [3200, 900, 1050],
+      "clearance_front_mm": 1200,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "contractor_or_owner_supply",
+      "price_vnd_demo": 48500000
+    },
+    "FURN-LOBBY-LOUNGE-SET": {
+      "id": "FURN-LOBBY-LOUNGE-SET",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Cụm sofa tiếp khách đại sảnh tòa nhà (2 sofa đối xứng + bàn trà mặt đá 2400x1800mm)",
+      "bbox_mm": [2400, 1800, 780],
+      "clearance_front_mm": 800,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 32000000
     }
   }
 }

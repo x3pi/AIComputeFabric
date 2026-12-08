@@ -19,6 +19,7 @@ from .cad_symbols_2d import (
     draw_door_swing_pdf,
     draw_fixture_symbol_pdf,
     draw_level_marker_pdf,
+    find_clear_label_pos_pdf,
     svg_fixture_symbol,
     wrap_text_lines_pdf,
 )
@@ -613,8 +614,10 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         dep_rects = {tuple(st_i["rect_mm"]) for st_i, dep_i in pdf_stairs if dep_i}
         arr_rects = {tuple(st_i["rect_mm"]) for st_i, dep_i in pdf_stairs if not dep_i}
         stair_labels = []
+        block_boxes_pdf = []
         for st_it, is_dep in pdf_stairs:
             sx0, sy0, sw, sd = [v * sc for v in st_it["rect_mm"]]
+            block_boxes_pdf.append((ox_pt + sx0, oy_pt + sy0, ox_pt + sx0 + sw, oy_pt + sy0 + sd))
             shared_well = tuple(st_it["rect_mm"]) in (arr_rects if is_dep else dep_rects)
             draw_label = is_dep or not shared_well
             layout_p = st_it.get("layout") or ("u_turn_x" if st_it["rect_mm"][2] > st_it["rect_mm"][3] * 1.15 else "u_turn_y")
@@ -699,6 +702,7 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
             fw = (bb[1] if rot == 90 else bb[0]) * sc
             fd = (bb[0] if rot == 90 else bb[1]) * sc
             px, py = fx["pos_mm"][0] * sc, fx["pos_mm"][1] * sc
+            block_boxes_pdf.append((ox_pt + px - fw * 0.5, oy_pt + py - fd * 0.5, ox_pt + px + fw * 0.5, oy_pt + py + fd * 0.5))
             draw_fixture_symbol_pdf(
                 c, fx["sku"], citem,
                 ox_pt + px, oy_pt + py, fw, fd,
@@ -785,7 +789,7 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
                     c.setFont(f_bld, 3.8)
                     c.drawCentredString(mx_w, my_w - 1.3, f"W{w_seq}")
 
-        # Room Labels on top + TCVN Level Markers (wrapped strictly within room width)
+        # Room Labels on top + TCVN Level Markers (wrapped strictly within room width, collision-aware)
         drawn_main_lvl = False
         for sp in (spec.get("spaces") or []):
             if sp["storey_id"] != sid:
@@ -793,20 +797,33 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
             rx, ry, rw, rd = [v * sc for v in sp["rect_mm"]]
             area_m2 = (sp["rect_mm"][2] * sp["rect_mm"][3]) / 1e6
             nm = sp.get("name", sp["id"])
-            cx_lbl = ox_pt + rx + rw / 2.0
-            cy_lbl = oy_pt + ry + rd / 2.0
             f_sz = 5.0 if rw < 55 else (5.7 if rw < 78 else 6.4)
             wrapped = wrap_text_lines_pdf(nm, f_bld, f_sz, max(24.0, rw - 6.0), max_lines=3)
+            line_h = f_sz + 1.4
+            area_fs = max(4.8, f_sz - 0.5)
+            area_txt = f"{area_m2:.1f} m²"
+            lbl_w = max([pdfmetrics.stringWidth(ln, f_bld, f_sz) for ln in wrapped] + [pdfmetrics.stringWidth(area_txt, f_reg, area_fs)])
+            lbl_h = (len(wrapped) + 1) * line_h
+            rx_pt, ry_pt = ox_pt + rx, oy_pt + ry
+            room_blocks = [
+                b for b in block_boxes_pdf
+                if min(b[2], rx_pt + rw) > max(b[0], rx_pt) and min(b[3], ry_pt + rd) > max(b[1], ry_pt)
+            ]
+            cx_lbl, cy_lbl, has_overlap = find_clear_label_pos_pdf(rx_pt, ry_pt, rw, rd, room_blocks, lbl_w + 4.0, lbl_h + 2.0)
+            top_y = cy_lbl + (len(wrapped) * line_h) * 0.5 - 1.0
+            if has_overlap or sp.get("kind") in ("lift_lobby", "stair_hall"):
+                c.saveState()
+                c.setFillColor(colors.white)
+                c.roundRect(cx_lbl - lbl_w * 0.5 - 2.2, top_y - len(wrapped) * line_h - 2.2, lbl_w + 4.4, lbl_h + 3.2, 2.0, fill=1, stroke=0)
+                c.restoreState()
             c.setFillColor(colors.HexColor("#0F172A"))
             c.setFont(f_bld, f_sz)
-            line_h = f_sz + 1.4
-            top_y = cy_lbl + (len(wrapped) * line_h) * 0.5 - 1.0
             for idx_ln, ln_txt in enumerate(wrapped):
                 c.drawCentredString(cx_lbl, top_y - idx_ln * line_h, ln_txt)
             y_area = top_y - len(wrapped) * line_h
-            c.setFont(f_reg, max(4.8, f_sz - 0.5))
+            c.setFont(f_reg, area_fs)
             c.setFillColor(colors.HexColor("#334155"))
-            c.drawCentredString(cx_lbl, y_area, f"{area_m2:.1f} m²")
+            c.drawCentredString(cx_lbl, y_area, area_txt)
 
             # Level markers: main slab datum on primary front/living space & sunken -0.050 on WC
             if not st.get("is_roof"):
