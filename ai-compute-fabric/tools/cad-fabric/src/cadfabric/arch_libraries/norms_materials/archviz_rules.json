@@ -419,6 +419,23 @@
     "roof_tile": ["VillaRoofTile"],
     "asphalt": ["StreetAsphalt"]
   },
+  "scene_checks": {
+    "_note": "G12 bố cục & màu cảnh, đo bằng tia từ camera (không đoán vùng). classes: lớp đầu tiên khớp thắng (miss = trời; materials = tên vật liệu; object_prefix = tiền tố tên vật thể; default = phần còn lại). frame: theo tiền tố ảnh, tỷ lệ mỗi lớp với min/max warn/fail. color_zones: như vùng sơn G11, 'through' = vật liệu tia được phép xuyên qua (kính). enforce: fail | warn. Ngưỡng ASSUMED.",
+    "enforce": "fail",
+    "grid": [48, 64],
+    "min_samples": 30,
+    "classes": [
+      {"class": "sky", "miss": true},
+      {"class": "road", "materials": ["StreetAsphalt"]},
+      {"class": "sidewalk", "materials": ["SidewalkStone", "BasaltPaver"]},
+      {"class": "ground", "object_prefix": ["CTX_"]},
+      {"class": "building", "default": true}
+    ],
+    "frame": {
+      "01_": {"building": {"min_warn": 0.30, "min_fail": 0.20}, "road": {"max_warn": 0.15, "max_fail": 0.25}, "sky": {"max_warn": 0.45, "max_fail": 0.60}}
+    },
+    "color_zones": []
+  },
   "emission_follows_texture": {
     "_note": "Vật liệu tự phát sáng (chao đèn mây) có màu phát sáng phẳng che mất vân; liệt kê ở đây để màu phát sáng lấy theo map BaseColor (vân đan hiện ra khi đèn sáng).",
     "materials": ["RattanWeave", "RattanInnerGlow", "NaturalCaneWeave"]

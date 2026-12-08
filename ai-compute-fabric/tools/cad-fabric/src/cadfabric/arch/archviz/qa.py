@@ -363,7 +363,8 @@ def measure_paint_fidelity(paint_masks: dict, renders_dir: str, pc: dict) -> lis
         px = im.load()
         for z in zones:
             pts = z.get("points_uv") or []
-            row = {"shot": shot, "zone_id": z.get("zone_id"), "albedo_hex": z.get("albedo_hex"), "samples": len(pts)}
+            row = {"shot": shot, "zone_id": z.get("zone_id"), "albedo_hex": z.get("albedo_hex"), "samples": len(pts),
+                   "source": z.get("source") or "cladding"}
             if len(pts) < int(pc.get("min_samples", 40)):
                 row["status"] = "UNKNOWN"
                 rows.append(row)
@@ -398,6 +399,9 @@ def measure_paint_fidelity(paint_masks: dict, renders_dir: str, pc: dict) -> lis
                         # per-zone tolerance (e.g. grained wood) falls back to the paint_check defaults
                         "status": "FAIL" if dc > float(z.get("delta_c_fail") or pc.get("delta_c_fail", 12.0)) else (
                             "WARN" if dc > float(z.get("delta_c_warn") or pc.get("delta_c_warn", 6.0)) else "PASS")})
+            if row["status"] == "PASS" and z.get("lightness_min_warn") is not None and row["delta_l"] < float(z["lightness_min_warn"]):
+                row["status"] = "WARN"  # right hue but far darker than designed (e.g. near-black chairs)
+                row["note"] = f"ΔL {row['delta_l']} < {z['lightness_min_warn']}"
             rows.append(row)
     return rows
 
@@ -429,6 +433,78 @@ def evaluate_g11_fidelity(instancing_stats: dict, paint_rows: list, rules: dict)
             f"{max([r['delta_c'] for r in measured] or [0])}" + (f"; cảnh báo: {warn}" if warn else "")) if st == "PASS" else (
             "; ".join(issues) if issues else "Chưa đo được màu sơn (không có mask / ảnh mặt tiền trong phạm vi render)")
     return _gate("G11_reference_and_cladding_fidelity", st, summ, issues, paint=paint_rows, placeholder_leak=leak)
+
+
+_CLASS_COLORS = [(80, 140, 255), (90, 90, 90), (230, 150, 60), (60, 170, 80), (240, 220, 120), (200, 80, 200), (120, 220, 220)]
+
+
+def _frame_value_status(v: float, lim: dict) -> str:
+    if "min_fail" in lim and v < float(lim["min_fail"]) or "max_fail" in lim and v > float(lim["max_fail"]):
+        return "FAIL"
+    if "min_warn" in lim and v < float(lim["min_warn"]) or "max_warn" in lim and v > float(lim["max_warn"]):
+        return "WARN"
+    return "PASS"
+
+
+def evaluate_g12_scene(scene_frames: dict, scene_color_rows: list, checks: dict, renders_dir: str = None,
+                       evidence_dir: str = None) -> dict:
+    """G12 scene composition & scene colours (deterministic, ray-cast). Frame shares per class vs data limits
+    (scene_checks.frame, keyed by shot prefix) + scene colour zones (sidewalk, curtain seen through glass, chairs...).
+    enforce='warn' reports failures without failing the gate (thresholds not yet approved by the office)."""
+    frame_rows, issues, warns = [], [], []
+    for shot, fr in sorted((scene_frames or {}).items()):
+        lims = next((v for k, v in (checks.get("frame") or {}).items() if shot.startswith(k)), {}) or {}
+        fracs = fr.get("fractions") or {}
+        for cls, lim in lims.items():
+            if not isinstance(lim, dict):
+                continue
+            v = float(fracs.get(cls, 0.0))
+            st = _frame_value_status(v, lim)
+            frame_rows.append({"shot": shot, "class": cls, "share": round(v, 4), "limits": lim, "status": st})
+            (issues if st == "FAIL" else warns if st == "WARN" else []).append(f"frame_{cls}:{shot} {v:.0%}")
+        if renders_dir and evidence_dir and fr.get("grid_rows"):
+            try:  # evidence: class map drawn over the render
+                im = Image.open(os.path.join(renders_dir, shot)).convert("RGB")
+                rows_g = fr["grid_rows"]
+                gh, gw = len(rows_g), max(len(r) for r in rows_g)
+                ov = Image.new("RGB", im.size)
+                d = ImageDraw.Draw(ov)
+                cw, ch = im.size[0] / gw, im.size[1] / gh
+                for iy, r in enumerate(rows_g):
+                    for ix, c in enumerate(r):
+                        col = _CLASS_COLORS[int(c) % len(_CLASS_COLORS)] if c.isdigit() else (0, 0, 0)
+                        d.rectangle((ix * cw, iy * ch, (ix + 1) * cw, (iy + 1) * ch), fill=col)
+                out = Image.blend(im, ov, 0.45)
+                dl = ImageDraw.Draw(out)
+                for i, k in enumerate(fr.get("classes") or []):
+                    dl.rectangle((10, 10 + i * 26, 30, 30 + i * 26), fill=_CLASS_COLORS[i % len(_CLASS_COLORS)])
+                    dl.text((36, 12 + i * 26), f"{k} {fracs.get(k, 0):.0%}", fill=(255, 255, 255))
+                os.makedirs(evidence_dir, exist_ok=True)
+                ev = os.path.join(evidence_dir, f"scene_classes_{os.path.splitext(shot)[0]}.jpg")
+                out.thumbnail((1200, 1200))
+                out.save(ev, quality=85)
+                frame_rows.append({"shot": shot, "evidence_png": ev})
+            except OSError:
+                pass
+    for r in scene_color_rows or []:
+        if r.get("status") == "FAIL":
+            issues.append(f"scene_color:{r['zone_id']}@{r['shot']} ΔC={r.get('delta_c')} (đo {r.get('mean_hex')} vs {r.get('albedo_hex')})")
+        elif r.get("status") == "WARN":
+            warns.append(f"{r['zone_id']}@{r['shot']} ΔC={r.get('delta_c')} ΔL={r.get('delta_l')}")
+    measured = [r for r in frame_rows if r.get("status")] + [r for r in scene_color_rows or [] if r.get("status") in ("PASS", "WARN", "FAIL")]
+    enforce = checks.get("enforce", "fail")
+    if not measured:
+        st = "UNKNOWN"
+        summ = "Chưa đo được bố cục/màu cảnh (không có ảnh nằm trong scene_checks)"
+    elif issues and enforce == "fail":
+        st = "FAIL"
+        summ = "; ".join(issues)
+    else:
+        st = "PASS"
+        summ = (f"Đo {len(measured)} mục bố cục/màu cảnh" + (f"; vượt ngưỡng (enforce=warn): {issues}" if issues else "")
+                + (f"; cảnh báo: {warns}" if warns else ""))
+    return _gate("G12_scene_composition", st, summ, issues, warnings=warns, frame=frame_rows, scene_colors=scene_color_rows or [],
+                 enforce=enforce)
 
 
 def append_gate(gates_res: dict, gate: dict) -> dict:

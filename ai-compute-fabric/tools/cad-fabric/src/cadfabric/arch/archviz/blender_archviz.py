@@ -437,36 +437,96 @@ def _resolve_placeholders(job: dict, rules: dict, templates: dict, col_templates
     return out
 
 
-def _sample_material_pixels(sc, cam, mat_names: set, grid: tuple) -> list:
-    """Ray-cast a grid through the active camera (shift/lens included via view_frame) and return normalized pixel
-    coordinates whose FIRST hit is a face using one of `mat_names` (glass/sky/other objects excluded by geometry)."""
+def _first_hits(sc, cam, grid: tuple, through: set = frozenset(), max_hops: int = 6):
+    """Ray-cast a grid through the active camera (shift/lens included via view_frame). Yields (fx, fy, obj, material)
+    for the first hit whose material is not in `through` (e.g. glass a zone is seen through); obj None = sky."""
     dg = bpy.context.evaluated_depsgraph_get()
+    hidden_cols = set()
+
+    def _walk(lc, hidden):
+        h = hidden or lc.exclude or lc.collection.hide_render
+        if h:
+            hidden_cols.add(lc.collection.name)
+        for ch in lc.children:
+            _walk(ch, h)
+    _walk(bpy.context.view_layer.layer_collection, False)
     frame = [cam.matrix_world @ v for v in cam.data.view_frame(scene=sc)]
     # view_frame order: top-right, bottom-right, bottom-left, top-left
     tr, br, bl, tl = frame
     origin = cam.matrix_world.translation
     gx, gy = int(grid[0]), int(grid[1])
-    pts = []
     for iy in range(gy):
         fy = (iy + 0.5) / gy  # 0 = top
         left = tl.lerp(bl, fy)
         right = tr.lerp(br, fy)
         for ix in range(gx):
             fx = (ix + 0.5) / gx
-            p = left.lerp(right, fx)
-            d = (p - origin).normalized()
-            hit, loc, nrm, fidx, ob, _ = sc.ray_cast(dg, origin, d)
-            if not hit or ob is None or ob.type != "MESH":
-                continue
-            me = ob.data
-            try:
-                mi = me.polygons[fidx].material_index
-                m = me.materials[mi] if mi < len(me.materials) else None
-            except (IndexError, AttributeError):
+            d = (left.lerp(right, fx) - origin).normalized()
+            o, ob, m = origin, None, None
+            for _hop in range(max_hops):
+                hit, loc, nrm, fidx, ob, _ = sc.ray_cast(dg, o, d)
+                if not hit or ob is None:
+                    ob, m = None, None
+                    break
                 m = None
-            if m is not None and m.name in mat_names:
-                pts.append([round(fx, 5), round(fy, 5)])
+                if ob.hide_render or not getattr(ob, "visible_camera", True) or any(c.name in hidden_cols for c in ob.users_collection):
+                    o = loc + d * 0.002  # not in the render (shadow catcher, light portal...): look past it
+                    continue
+                if ob.type == "MESH":
+                    try:
+                        mi = ob.data.polygons[fidx].material_index
+                        m = ob.data.materials[mi] if mi < len(ob.data.materials) else None
+                    except (IndexError, AttributeError):
+                        m = None
+                if m is None or m.name not in through:
+                    break
+                o = loc + d * 0.002
+            yield fx, fy, ob, m
+
+
+def _sample_material_pixels(sc, cam, mat_names: set, grid: tuple, through: set = frozenset(), contains: tuple = ()) -> list:
+    """Normalized pixel coordinates whose first visible hit (after `through` materials) uses one of `mat_names`
+    (or a material whose name contains one of `contains`)."""
+    pts = []
+    for fx, fy, ob, m in _first_hits(sc, cam, grid, set(through)):
+        if m is not None and (m.name in mat_names or any(c in m.name.lower() for c in contains)):
+            pts.append([round(fx, 5), round(fy, 5)])
     return pts
+
+
+def _classify_frame(sc, cam, classes: list, grid: tuple) -> dict:
+    """Share of the frame per scene class (data: archviz_rules.scene_checks.classes, first match wins) plus the class
+    grid (one char per sample, rows top->bottom) for the evidence overlay."""
+    keys = [c.get("class") for c in classes] or ["building"]
+    counts = {k: 0 for k in keys}
+    rows, cur, last_fy, n = [], [], None, 0
+    for fx, fy, ob, m in _first_hits(sc, cam, grid):
+        if last_fy is not None and fy != last_fy:
+            rows.append("".join(cur))
+            cur = []
+        last_fy = fy
+        k = keys[-1]
+        for c in classes:
+            if c.get("miss") and ob is None:
+                k = c["class"]
+                break
+            if ob is None:
+                continue
+            if m is not None and m.name in (c.get("materials") or []):
+                k = c["class"]
+                break
+            if any(ob.name.startswith(p) for p in (c.get("object_prefix") or [])):
+                k = c["class"]
+                break
+            if c.get("default"):
+                k = c["class"]
+                break
+        counts[k] = counts.get(k, 0) + 1
+        cur.append(str(keys.index(k)) if k in keys else "?")
+        n += 1
+    if cur:
+        rows.append("".join(cur))
+    return {"fractions": {k: round(v / max(1, n), 4) for k, v in counts.items()}, "samples": n, "classes": keys, "grid_rows": rows}
 
 
 def _upgrade_koi_pond_and_carport_pergola(spec: dict):
@@ -975,6 +1035,7 @@ def run_archviz_job(job: dict) -> dict:
 
     rendered_files = []
     paint_masks: dict = {}
+    scene_frames: dict = {}
     shot_filter = [str(x) for x in (job.get("shots") or [])]
 
     def _render_to(path: str) -> None:
@@ -994,7 +1055,26 @@ def run_archviz_job(job: dict) -> dict:
                 pts = _sample_material_pixels(sc, cam, mnames, tuple(pc.get("grid") or (96, 54))) if mnames else []
                 paint_masks.setdefault(os.path.basename(path), []).append(
                     {"zone_id": z.get("zone_id"), "albedo_hex": z["albedo_hex"], "materials": sorted(mnames), "points_uv": pts,
-                     "delta_c_warn": z.get("delta_c_warn"), "delta_c_fail": z.get("delta_c_fail")})
+                     "delta_c_warn": z.get("delta_c_warn"), "delta_c_fail": z.get("delta_c_fail"), "source": "cladding"})
+        # G12 scene checks (data: archviz_rules.scene_checks): frame composition + scene colour zones
+        sck = av_rules.get("scene_checks") or {}
+        bname = os.path.basename(path)
+        sgrid = tuple(sck.get("grid") or (48, 64))
+        if any(bname.startswith(p) for p in (sck.get("frame") or {})):
+            scene_frames[bname] = _classify_frame(sc, cam, sck.get("classes") or [], sgrid)
+        pal = spec.get("palette") or {}
+        for z in sck.get("color_zones") or []:
+            if not isinstance(z, dict) or not any(bname.startswith(p) for p in (z.get("shots") or ["01_"])):
+                continue
+            hexv = z.get("albedo_hex") or pal.get(z.get("albedo_from_palette") or "")
+            if not hexv:
+                continue
+            pts = _sample_material_pixels(sc, cam, set(z.get("materials") or []), sgrid, set(z.get("through") or []),
+                                          tuple(str(c).lower() for c in (z.get("material_contains") or [])))
+            paint_masks.setdefault(bname, []).append(
+                {"zone_id": z.get("zone_id"), "albedo_hex": hexv, "materials": sorted(z.get("materials") or []), "points_uv": pts,
+                 "delta_c_warn": z.get("delta_c_warn"), "delta_c_fail": z.get("delta_c_fail"),
+                 "lightness_min_warn": z.get("lightness_min_warn"), "source": "scene"})
 
     # 3A. DAYLIGHT SUITE (`01..09`) — Exact pixel-identical cameras to baseline for true A/B comparison!
     _configure_hdri_and_lighting_preset("daylight", hdri_paths.get("daylight", ""), base_lights, base_emiss)
@@ -1187,6 +1267,7 @@ def run_archviz_job(job: dict) -> dict:
         "pbr_stats": pbr_stats,
         "instancing_stats": inst_stats,
         "paint_masks": paint_masks,
+        "scene_frames": scene_frames,
         "cladding_zones": cladding_zones(spec, av_rules),
     }
 

@@ -22,10 +22,11 @@ from . import registry
 
 def load_archviz_rules(spec: dict = None, company_dir: str = None) -> dict:
     """ArchViz rules are data: base `archviz_rules.json` <- `<company_dir>/archviz_rules.json` <- spec['archviz_overrides']."""
-    from ..lib_store import _base_dir, _deep_merge, office_dir
+    from ..lib_store import _base_dir, _deep_merge, load_scene_recipe, office_dir
     company_dir = office_dir(company_dir)
     with open(os.path.join(_base_dir(), "norms_materials", "archviz_rules.json"), encoding="utf-8") as f:
         rules = json.load(f)
+    rules = _deep_merge(rules, load_scene_recipe(spec, company_dir).get("archviz_rules") or {})
     if company_dir and os.path.isfile(os.path.join(company_dir, "archviz_rules.json")):
         with open(os.path.join(company_dir, "archviz_rules.json"), encoding="utf-8") as f:
             rules = _deep_merge(rules, json.load(f))

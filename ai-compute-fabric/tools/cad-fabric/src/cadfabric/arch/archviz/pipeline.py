@@ -277,10 +277,17 @@ def run_archviz_studio(
     # G11 (deterministic): placeholder leak + painted facade chroma measured on ray-cast masks.
     final_dir = os.path.join(archviz_dir, "renders", "final")
     fid_rules = av_rules.get("fidelity") or {}
-    paint_rows = qa.measure_paint_fidelity(bl_res.get("paint_masks") or {}, final_dir,
-                                           dict(fid_rules.get("paint_check") or {}, evidence_dir=reports_dir))
+    paint_rows = qa.measure_paint_fidelity({s: [z for z in zs if z.get("source", "cladding") == "cladding"] for s, zs in (bl_res.get("paint_masks") or {}).items()},
+                                           final_dir, dict(fid_rules.get("paint_check") or {}, evidence_dir=reports_dir))
     g11 = qa.evaluate_g11_fidelity(bl_res.get("instancing_stats") or {}, paint_rows, av_rules)
     gates_res = qa.append_gate(gates_res, g11)
+    # G12 (deterministic): frame composition + scene colour zones from the typology scene recipe (data).
+    sck = av_rules.get("scene_checks") or {}
+    scene_color_rows = qa.measure_paint_fidelity({s: [z for z in zs if z.get("source") == "scene"] for s, zs in (bl_res.get("paint_masks") or {}).items()},
+                                                 final_dir, dict(fid_rules.get("paint_check") or {}, min_samples=sck.get("min_samples", 30),
+                                                                 evidence_dir=reports_dir))
+    g12 = qa.evaluate_g12_scene(bl_res.get("scene_frames") or {}, scene_color_rows, sck, final_dir, reports_dir)
+    gates_res = qa.append_gate(gates_res, g12)
 
     # One bounded Auto-Repair round: G11 failure codes -> rule overrides (data) -> re-render the hero slice only.
     repair_rec = None
@@ -347,6 +354,7 @@ def run_archviz_studio(
         "instancing_stats": bl_res.get("instancing_stats"),
         "visual_critic_100pt": critic_res,
         "paint_fidelity": paint_rows,
+        "scene_g12": {k: g12.get(k) for k in ("status", "summary", "frame", "scene_colors", "warnings")},
         "auto_repair": repair_rec,
         "token_usage": usage_summary,
     }
@@ -463,6 +471,7 @@ def run_archviz_studio(
         "archviz_glb": archviz_glb_info,
         "visual_critic_100pt": critic_res,
         "paint_fidelity": paint_rows,
+        "scene_g12": {k: g12.get(k) for k in ("status", "summary", "frame", "scene_colors", "warnings")},
         "auto_repair": repair_rec,
         "token_usage": usage_summary,
         "before_after_sheet": ab_sheet,

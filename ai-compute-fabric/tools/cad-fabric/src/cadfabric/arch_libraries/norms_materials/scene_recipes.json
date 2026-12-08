@@ -1,0 +1,18 @@
+{
+  "_note": "Công thức cảnh theo loại công trình (typology_id): mảnh ghép chèn giữa thư viện gốc và văn phòng cho archviz_rules và scene_build_rules. Thứ tự: gốc <- công thức loại công trình <- <office>/scene_recipes.json <- văn phòng archviz_rules/scene_build_rules <- dự án. Mọi ngưỡng/màu ở đây là ASSUMED cho tới khi văn phòng duyệt.",
+  "by_typology": {
+    "fnb_shophouse": {
+      "_source": "ảnh mẫu nhà hàng + nhận xét critic 12-08 (vỉa hè gạch xám sáng, rèm trắng/be, ghế gỗ sáng) — CHƯA đo trên ảnh mẫu",
+      "archviz_rules": {
+        "scene_checks": {
+          "color_zones": [
+            {"zone_id": "SIDEWALK", "label_vi": "Vỉa hè", "shots": ["01_"], "materials": ["SidewalkStone"], "albedo_hex": "#BDB9B2", "delta_c_warn": 6.0, "delta_c_fail": 12.0, "status": "ASSUMED"},
+            {"zone_id": "CURTAIN", "label_vi": "Rèm voan (nhìn qua kính)", "shots": ["01_"], "materials": ["SheerWhiteVoile"], "through": ["UpperClearGlass", "ClearArchGlass", "UpperReflectiveGlass", "TemperedBalustradeGlass"], "albedo_hex": "#EEEAE2", "delta_c_warn": 6.0, "delta_c_fail": 12.0, "status": "ASSUMED"},
+            {"zone_id": "DINING_CHAIRS", "label_vi": "Ghế ăn (tông gỗ)", "shots": ["05_"], "materials": ["gallinera_chair"], "material_contains": ["chair"], "albedo_from_palette": "wood_hex", "delta_c_warn": 8.0, "delta_c_fail": 15.0, "lightness_min_warn": -25.0, "status": "ASSUMED"}
+          ]
+        }
+      },
+      "scene_build_rules": {}
+    }
+  }
+}

@@ -99,12 +99,27 @@ def _deep_merge(base: dict, over: dict) -> dict:
     return out
 
 
+def load_scene_recipe(spec=None, company_dir=None) -> dict:
+    """Scene recipe for the spec's typology: base `scene_recipes.json` <- `<office>/scene_recipes.json` (by_typology).
+    Returns {"archviz_rules": {...}, "scene_build_rules": {...}} fragments ({} when none)."""
+    typ = (spec or {}).get("typology_id")
+    with open(os.path.join(_base_dir(), "norms_materials", "scene_recipes.json"), encoding="utf-8") as f:
+        doc = json.load(f)
+    company_dir = office_dir(company_dir)
+    if company_dir and os.path.isfile(os.path.join(company_dir, "scene_recipes.json")):
+        with open(os.path.join(company_dir, "scene_recipes.json"), encoding="utf-8") as f:
+            doc = _deep_merge(doc, json.load(f))
+    rec = ((doc.get("by_typology") or {}).get(typ) or {}) if typ else {}
+    return {k: v for k, v in rec.items() if isinstance(v, dict)}
+
+
 def load_scene_build_rules(company_dir=None, spec=None):
     """3D scene-build rules (context, glass per storey, pendants, placeholders): data, not code.
     Layers: base `scene_build_rules.json` <- `<company_dir>/scene_build_rules.json` <- spec["scene_overrides"]."""
     company_dir = office_dir(company_dir)
     with open(os.path.join(_base_dir(), "norms_materials", "scene_build_rules.json"), encoding="utf-8") as f:
         rules = json.load(f)
+    rules = _deep_merge(rules, load_scene_recipe(spec, company_dir).get("scene_build_rules") or {})
     if company_dir and os.path.isfile(os.path.join(company_dir, "scene_build_rules.json")):
         with open(os.path.join(company_dir, "scene_build_rules.json"), encoding="utf-8") as f:
             rules = _deep_merge(rules, json.load(f))
