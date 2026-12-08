@@ -369,8 +369,8 @@ OUT = {
     manifest = {
         "project_id": spec["project_id"],
         "revision": rev,
-        "manifest_version": "0.28.0",
-        "cadfabric_version": "0.28.0",
+        "manifest_version": "0.29.0",
+        "cadfabric_version": "0.29.0",
         "spec_sha256": cur_hash,
         "all_checks_passed": res["checks"]["all_ok"],
         "gates_passed": f"{res['checks']['passed']}/{res['checks']['total']}",
@@ -585,6 +585,7 @@ def package_handover_zip(project_dir: str, rev: str = "rev1", out_zip: str = Non
         (os.path.join(rdir, "cost", "estimate.pdf"), "04_Du_Toan_BOQ_Excel/estimate.pdf"),
         (os.path.join(rdir, "cost", "resource_summary.csv"), "04_Du_Toan_BOQ_Excel/resource_summary.csv"),
         (os.path.join(rdir, "cost", "bbs.csv"), "04_Du_Toan_BOQ_Excel/bbs.csv"),
+        (os.path.join(rdir, "drawings", "opening_schedule.csv"), "01_Ban_Ve_PDF_A3/Bang_Thong_Ke_Cua.csv"),
         (os.path.join(rdir, "build", "issues.json"), "03_Mo_Hinh_3D_Day_Du/issues.json"),
         (os.path.join(rdir, "build", "element_map.json"), "03_Mo_Hinh_3D_Day_Du/element_map.json"),
         (os.path.join(rdir, "build", "Bao_Cao_Tham_Dinh_8_Buoc_Kien_Truc.md"), "00_Bao_Cao_Tham_Dinh_8_Buoc_Kien_Truc.md"),

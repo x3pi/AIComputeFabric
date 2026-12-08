@@ -110,6 +110,15 @@ class RenderExtrasTest(unittest.TestCase):
             self.assertIn("render_spec_extras(", src, mod)
 
 
+class HandoverPackageTest(unittest.TestCase):
+    def test_schedule_csv_in_both_handover_zips(self):
+        # 0.29.0 E2E found the CSV generated but missing from the handover zip
+        base = os.path.dirname(nl_planner.__file__)
+        for mod in ("engine.py", "archviz/pipeline.py"):
+            src = open(os.path.join(base, mod), encoding="utf-8").read()
+            self.assertIn('"opening_schedule.csv"), "01_Ban_Ve_PDF_A3/Bang_Thong_Ke_Cua.csv"', src, mod)
+
+
 class InteriorGlazingDaylightTest(unittest.TestCase):
     def test_interior_glass_brings_no_daylight(self):
         w, o, f, s, st = _plan()

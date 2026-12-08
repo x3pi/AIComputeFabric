@@ -413,6 +413,7 @@ def run_archviz_studio(
 
         # 01..06 Immutable baseline technical folders
         _zadd(os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf"), "01_Ban_Ve_PDF_A3/Ho_So_Ban_Ve_Kien_Truc_A3.pdf", "ENGINEERING")
+        _zadd(os.path.join(rdir, "drawings", "opening_schedule.csv"), "01_Ban_Ve_PDF_A3/Bang_Thong_Ke_Cua.csv", "ENGINEERING")
         for dxf in sorted(glob.glob(os.path.join(rdir, "drawings", "*.dxf"))):
             _zadd(dxf, f"02_Ban_Ve_AutoCAD_DXF/{os.path.basename(dxf)}", "ENGINEERING")
         for bf in ("design.ifc", "element_map.json", "issues.json", "building_visual_baseline.glb", "stage_scorecard.json", "Bao_Cao_Tham_Dinh_8_Buoc_Kien_Truc.md"):
