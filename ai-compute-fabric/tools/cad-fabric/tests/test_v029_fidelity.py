@@ -35,7 +35,7 @@ class SceneRulesTest(unittest.TestCase):
 
 class LightingRulesDataTest(unittest.TestCase):
     KNOWN = {"world", "hdri_str", "sun_e", "sun_rot", "sun_col", "int_mult", "exp", "view_transform", "look", "sky_sun_elevation_deg",
-             "sky_sun_rotation_deg", "sky_tint_hex", "hdri_rotation_deg", "emission_mult"}
+             "sky_sun_rotation_deg", "sky_tint_hex", "hdri_rotation_deg", "emission_mult", "sky_gradient", "preset_lights", "_decision"}
 
     def test_presets_use_known_keys_and_values(self):
         r = director.load_archviz_rules({})
@@ -44,7 +44,9 @@ class LightingRulesDataTest(unittest.TestCase):
             if name.startswith("_"):
                 continue
             self.assertLessEqual(set(p) - self.KNOWN, set(), name)
-            self.assertIn(p.get("world", "hdri"), ("hdri", "sky"), name)
+            self.assertIn(p.get("world", "hdri"), ("hdri", "sky", "gradient"), name)
+            if p.get("world") == "gradient":
+                self.assertTrue(p.get("sky_gradient"), name)
         self.assertEqual(pres["daylight"]["view_transform"], "Khronos PBR Neutral")
 
     def test_spec_override_reaches_lighting(self):

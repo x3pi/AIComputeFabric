@@ -24,7 +24,8 @@ def _pure_from_blender_arch(*names):
     return types.SimpleNamespace(**{k: ns[k] for k in names})
 
 
-blender_arch = _pure_from_blender_arch("lathe_weave", "sign_awning_boxes", "_DEFAULT_PENDANT_SHAPE")
+blender_arch = _pure_from_blender_arch("lathe_weave", "sign_awning_boxes", "_DEFAULT_PENDANT_SHAPE", "pack_planter_band",
+                                      "group_names_by_regex", "preset_light_location", "sky_gradient_stops")
 
 PROFILE = [[0.0, 0.05], [0.1, 0.2], [0.3, 0.1]]
 
@@ -122,11 +123,85 @@ class StreetDressing(unittest.TestCase):
         man2 = director.compose_archviz_scene_manifest(spec2, reg, seed=2)
         self.assertTrue(all(p["target_height_m"] == 2.5 for p in man2["placements"] if p["object_id"].startswith("AVZ_CTX_")))
 
+    def test_style_exclusion_and_gap(self):
+        spec = _shop_spec()
+        reg = {"mod_lamp": dict(_reg("mod_lamp", "context.street_lamp", [700, 400, 3870]), tags=["street", "classic_european"])}
+        man = director.compose_archviz_scene_manifest(spec, reg, seed=2)
+        self.assertFalse([p for p in man["placements"] if p["object_id"].startswith("AVZ_CTX_")])
+        self.assertIn("context.street_lamp", director.asset_gap_register(reg, director.load_archviz_rules(spec))["blocked"])
+        spec2 = dict(spec, archviz_overrides={"street_dressing": {"exclude_tags": []}})
+        man2 = director.compose_archviz_scene_manifest(spec2, reg, seed=2)
+        self.assertTrue([p for p in man2["placements"] if p["object_id"].startswith("AVZ_CTX_Lamp")])
+        self.assertNotIn("context.street_lamp", director.asset_gap_register(reg, director.load_archviz_rules(spec2))["blocked"])
+
     def test_off_outside_recipe(self):
         spec = dict(_shop_spec(), typology_id="office_x")
         reg = {"mod_lamp": _reg("mod_lamp", "context.street_lamp", [700, 400, 3870])}
         man = director.compose_archviz_scene_manifest(spec, reg, seed=2)
         self.assertFalse([p for p in man["placements"] if p["object_id"].startswith("AVZ_CTX_")])
+
+
+class PlanterBand(unittest.TestCase):
+    VAR = [{"key": "a", "w": 0.9, "d": 1.14, "h": 0.5}, {"key": "b", "w": 0.76, "d": 0.57, "h": 0.47},
+           {"key": "c", "w": 0.6, "d": 0.66, "h": 0.36}, {"key": "tiny", "w": 0.3, "d": 0.3, "h": 0.14}]
+    RULE = {"min_h_m": 0.25, "max_overhang_ratio": 1.6, "overlap": 0.5, "max_rows": 3, "scale_jitter": [1.0, 1.0], "yaw_jitter_deg": 0}
+
+    def test_eligibility_height_and_overhang(self):
+        plan = blender_arch.pack_planter_band(5.0, 0.44, self.VAR, self.RULE)
+        keys = {p["key"] for p in plan}
+        self.assertNotIn("tiny", keys)                      # below min_h_m
+        self.assertNotIn("a", keys)                         # short side 0.9 > 0.44 * 1.6
+        self.assertTrue(keys <= {"b", "c"} and keys)
+        self.assertEqual(blender_arch.pack_planter_band(5.0, 0.2, self.VAR, self.RULE), [])
+
+    def test_covers_band_without_gaps_and_inside(self):
+        plan = blender_arch.pack_planter_band(5.0, 0.44, self.VAR, self.RULE)
+        size = {"b": 0.76, "c": 0.66}
+        iv = sorted((p["along"] - size[p["key"]] / 2, p["along"] + size[p["key"]] / 2) for p in plan)
+        self.assertLessEqual(iv[0][0], -2.5 + 1e-6)
+        self.assertGreaterEqual(iv[-1][1], 2.5 - 0.4)
+        for (a0, a1), (b0, b1) in zip(iv, iv[1:]):
+            self.assertLess(b0, a1)                          # overlap 0.5 -> neighbours overlap, no gap
+        self.assertTrue(all(-2.5 <= p["along"] <= 2.5 for p in plan))
+        # long side along the band: b (w 0.76 > d 0.57) keeps yaw 0/180, c (w < d) turns 90/270
+        for p in plan:
+            self.assertEqual(p["yaw_deg"] % 180, 0.0 if p["key"] == "b" else 90.0)
+
+    def test_rows_and_determinism(self):
+        deep = blender_arch.pack_planter_band(4.0, 1.67, self.VAR, self.RULE)
+        self.assertEqual(len({p["across"] for p in deep}), 2)          # 1.67 / mean short side 0.69 -> 2 rows
+        self.assertEqual(len({p["across"] for p in blender_arch.pack_planter_band(4.0, 2.2, self.VAR, self.RULE)}), 3)
+        self.assertEqual(len({p["across"] for p in blender_arch.pack_planter_band(4.0, 9.0, self.VAR, self.RULE)}), 3)  # max_rows
+        self.assertEqual(len({p["across"] for p in blender_arch.pack_planter_band(4.0, 0.44, self.VAR, self.RULE)}), 1)
+        self.assertEqual(deep, blender_arch.pack_planter_band(4.0, 1.67, self.VAR, self.RULE))
+        self.assertNotEqual(deep, blender_arch.pack_planter_band(4.0, 1.67, self.VAR, self.RULE, seed=99))
+
+    def test_rule_is_data(self):
+        r = director.load_archviz_rules({"typology_id": "fnb_shophouse"})["placeholders"]["by_category"]["vegetation"]
+        self.assertEqual(r["slot_overrides"]["planter_band"]["fill"], "band")
+        cats = director.placeholder_candidates({"p": dict(_reg("p", "vegetation.planter_band", [2806, 1801, 507]), meta={"dimensions_mm": [2806, 1801, 507], "variants": "objects"})}, {"placeholders": {"by_category": r and {"vegetation": r}}})
+        self.assertEqual(cats["vegetation"][0]["variants"], "objects")
+
+
+class PresetLightsAndSky(unittest.TestCase):
+    def test_group_by_regex_prefix(self):
+        g = blender_arch.group_names_by_regex(["AVZ_CTX_Lamp_0_0", "AVZ_CTX_Lamp_0_1", "AVZ_CTX_Lamp_1_0", "X_AVZ_CTX_Lamp_2"], r"AVZ_CTX_Lamp_\d+")
+        self.assertEqual(g, {"AVZ_CTX_Lamp_0": ["AVZ_CTX_Lamp_0_0", "AVZ_CTX_Lamp_0_1"], "AVZ_CTX_Lamp_1": ["AVZ_CTX_Lamp_1_0"]})
+
+    def test_anchor(self):
+        bmin, bmax = (0.0, -1.0, 2.0), (4.0, 0.0, 3.0)
+        self.assertEqual(blender_arch.preset_light_location(bmin, bmax, {"anchor": "top", "offset_m": [0, 0, -0.5]}), (2.0, -0.5, 2.5))
+        self.assertEqual(blender_arch.preset_light_location(bmin, bmax, {"anchor": "front_bottom", "offset_m": [0, -0.4, 0]}), (2.0, -1.4, 2.0))
+        self.assertEqual(blender_arch.preset_light_location(bmin, bmax, {"anchor": "centre"}), (2.0, -0.5, 2.5))
+
+    def test_gradient_stops_sorted_and_mapped(self):
+        st = blender_arch.sky_gradient_stops([[1.0, "#000001"], [-1.0, "#000000"], [0.0, "#000002"], [2.0, "#000003"]])
+        self.assertEqual(st, [(0.0, "#000000"), (0.5, "#000002"), (1.0, "#000001"), (1.0, "#000003")])
+
+    def test_blue_hour_preset_is_gradient_with_lights(self):
+        bh = director.load_archviz_rules({})["lighting"]["presets"]["blue_hour"]
+        self.assertEqual(bh["world"], "gradient")
+        self.assertTrue(bh["sky_gradient"] and bh["preset_lights"])
 
 
 class GapRegister(unittest.TestCase):

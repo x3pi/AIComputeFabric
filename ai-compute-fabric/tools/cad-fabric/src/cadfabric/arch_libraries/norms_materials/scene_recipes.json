@@ -196,7 +196,11 @@
           }
         },
         "street_dressing": {
-          "enabled": true
+          "enabled": true,
+          "exclude_tags": [
+            "classic_european"
+          ],
+          "_decision": "2026-12-08: critic (0.30.0, rev8) chê đèn đường gang cổ điển châu Âu lệch phong cách phố Việt -> loại theo tag; cần mẫu đèn phố hiện đại (sổ thiếu mẫu)."
         }
       },
       "scene_build_rules": {

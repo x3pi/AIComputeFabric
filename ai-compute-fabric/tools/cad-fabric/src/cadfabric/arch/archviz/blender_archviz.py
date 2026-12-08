@@ -387,6 +387,44 @@ def _apply_cladding(spec: dict, rules: dict, material_mapping: dict = None) -> d
     return {"zones": stats}
 
 
+def _fill_planter_band(objs, cands, rule, bbox, stem, templates, col_templates, col_props):
+    """Replace a planter hedge cluster with a dense band of real-size plant variants (each mesh of a multi-plant
+    pack = one unit, catalog variants=objects) packed by blender_arch.pack_planter_band. None if no unit fits."""
+    cats = rule.get("band_asset_categories") or []
+    packs = [c for c in cands if c.get("variants") == "objects" and (not cats or any(str(c.get("category") or "").startswith(p) for p in cats))]
+    units, by_key = [], {}
+    for c in packs:
+        _ensure_template(c["asset_id"], c["entry_file"], templates, col_templates)
+        t_objs, raw_h, _pv = templates[c["asset_id"]]
+        if not t_objs:
+            continue
+        unit_sc = (float(c["dimensions_mm"][2]) / 1000.0) / raw_h  # catalog real height / imported height
+        for o in t_objs:
+            omn, omx = _world_bbox([o])
+            w, d, h = [(omx[k] - omn[k]) * unit_sc for k in range(3)]
+            key = f"{c['asset_id']}#{o.name}"
+            by_key[key] = (o, Vector(((omn.x + omx.x) * 0.5, (omn.y + omx.y) * 0.5, omn.z)), unit_sc, c["asset_id"])
+            units.append({"key": key, "w": w, "d": d, "h": h})
+    mn, mx = bbox
+    slot_w, slot_d = mx.x - mn.x, mx.y - mn.y
+    long_x = slot_w >= slot_d
+    slot_long, slot_short = (slot_w, slot_d) if long_x else (slot_d, slot_w)
+    plan = blender_arch.pack_planter_band(slot_long, slot_short, units, rule, seed=sum(map(ord, stem)))
+    if not plan:
+        return None
+    cx, cy, z0 = (mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5, mn.z
+    for ob in objs:
+        bpy.data.objects.remove(ob, do_unlink=True)
+    used = set()
+    for k, p in enumerate(plan):
+        o, piv, unit_sc, aid = by_key[p["key"]]
+        used.add(aid)
+        loc = (cx + p["along"], cy + p["across"], z0) if long_x else (cx + p["across"], cy + p["along"], z0)
+        yaw = math.radians(p["yaw_deg"] + (0.0 if long_x else 90.0))
+        _spawn_instances([o], piv, unit_sc * p["scale"], yaw, loc, f"AVZ_PH_{stem}_band_{k}", col_props)
+    return {"status": "REPLACED", "fill": "band", "asset_id": sorted(used)[0], "asset_ids": sorted(used), "instances": len(plan)}
+
+
 def _resolve_placeholders(job: dict, rules: dict, templates: dict, col_templates, col_props) -> dict:
     """Replace every cf_placeholder cluster (procedural foliage etc.) with an approved library asset of the same
     category that fits the cluster footprint at real size; otherwise remove it (or keep -> G11 FAIL), per rules."""
@@ -429,18 +467,33 @@ def _resolve_placeholders(job: dict, rules: dict, templates: dict, col_templates
             clusters[key] = objs
     out = {"replaced": 0, "removed": 0, "kept": 0, "clusters": []}
     for (cat, stem), objs in sorted(clusters.items(), key=lambda kv: kv[0]):
-        rule = pr.get(cat) or {}
+        rule = dict(pr.get(cat) or {})
+        slots = [o.get("cf_slot") for o in objs if o.get("cf_slot")]
+        slot_kind = max(set(slots), key=slots.count) if slots else None
+        if slot_kind:
+            rule.update((rule.get("slot_overrides") or {}).get(slot_kind) or {})
         mn, mx = _world_bbox(objs)
         slot_w, slot_d, slot_h = mx.x - mn.x, mx.y - mn.y, mx.z - mn.z
         cx, cy, z0 = (mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5, mn.z
         slot_fp = max(float(rule.get("min_slot_m", 0.25)), slot_w, slot_d)
         rec = {"category": cat, "cluster": stem, "parts": len(objs), "slot_m": [round(slot_w, 2), round(slot_d, 2), round(slot_h, 2)]}
+        if slot_kind:
+            rec["slot_kind"] = slot_kind
+        if rule.get("fill") == "band":
+            band = _fill_planter_band(objs, cands.get(cat) or [], rule, (mn, mx), stem, templates, col_templates, col_props)
+            if band:
+                rec.update(band)
+                out["replaced"] += 1
+                out["clusters"].append(rec)
+                continue
         chosen = None
         row = rule.get("fill") == "row"
         long_x = slot_w >= slot_d
         slot_long, slot_short = (slot_w, slot_d) if long_x else (slot_d, slot_w)
         h_max = max(slot_h * float(rule.get("max_height_ratio", 3.0)), float(rule.get("min_height_limit_m", 0.6)))
         for c in cands.get(cat) or []:
+            if c.get("variants") == "objects":
+                continue  # multi-plant packs only fill bands (one pack is not one unit)
             dw, dd, dh = [float(v) / 1000.0 for v in c["dimensions_mm"]]
             if dh > h_max:
                 continue
@@ -952,10 +1005,29 @@ def _configure_hdri_and_lighting_preset(preset_id: str, hdri_path: str, base_lig
     p = cfg_map.get(preset_id, cfg_map["daylight"])
     p.setdefault("view_transform", "AgX")
     p.setdefault("look", "AgX - Medium High Contrast")
-    if p.get("world") == "sky":
-        hdri_path = ""  # procedural Nishita sky at the preset's sun elevation instead of the HDRI
+    if p.get("world") in ("sky", "gradient"):
+        hdri_path = ""  # procedural sky (Nishita, or a data colour gradient) instead of the HDRI
 
-    if hdri_path and os.path.isfile(hdri_path):
+    if p.get("world") == "gradient" and p.get("sky_gradient"):
+        # Vertical colour gradient by view direction: no physical-sky horizon band, colours are data.
+        tc = nt.nodes.new("ShaderNodeTexCoord")
+        sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+        mr = nt.nodes.new("ShaderNodeMapRange")
+        mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = -1.0, 1.0
+        ramp = nt.nodes.new("ShaderNodeValToRGB")
+        stops = blender_arch.sky_gradient_stops(p["sky_gradient"])
+        els = ramp.color_ramp.elements
+        while len(els) > 1:
+            els.remove(els[-1])
+        els[0].position, els[0].color = stops[0][0], _hex_lin(stops[0][1])
+        for t, hx in stops[1:]:
+            e = els.new(t)
+            e.color = _hex_lin(hx)
+        nt.links.new(tc.outputs["Generated"], sep.inputs["Vector"])
+        nt.links.new(sep.outputs["Z"], mr.inputs["Value"])
+        nt.links.new(mr.outputs["Result"], ramp.inputs["Fac"])
+        nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
+    elif hdri_path and os.path.isfile(hdri_path):
         env_tex = nt.nodes.new("ShaderNodeTexEnvironment")
         env_tex.image = bpy.data.images.load(hdri_path, check_existing=True)
         nt.links.new(env_tex.outputs["Color"], bg.inputs["Color"])
@@ -1008,6 +1080,26 @@ def _configure_hdri_and_lighting_preset(preset_id: str, hdri_path: str, base_lig
     sun.data.energy = p["sun_e"]
     sun.data.color = p["sun_col"]
     sun.rotation_euler = tuple(math.radians(a) for a in p["sun_rot"])
+
+    # Preset-only lights from data (street lamp heads, sign uplights): rebuilt per preset, gone in other presets.
+    for ob in [o for o in bpy.data.objects if o.name.startswith("CF_PresetLight_")]:
+        bpy.data.objects.remove(ob, do_unlink=True)
+    names = [o.name for o in bpy.data.objects if o.type == "MESH" and not o.hide_render]
+    for li, ls in enumerate(p.get("preset_lights") or []):
+        for gk, members in sorted(blender_arch.group_names_by_regex(names, ls["object_regex"]).items()):
+            bmin, bmax = _world_bbox([bpy.data.objects[n] for n in members])
+            ld = bpy.data.lights.new(f"CF_PresetLight_{li}_{gk}", type=str(ls.get("type", "POINT")))
+            ld.energy = float(ls.get("energy_w", 50.0))
+            ld.color = _hex_lin(ls.get("color_hex") or "#FFC98A")[:3]
+            if ld.type == "AREA":
+                ld.size = float(ls.get("size_m", 1.0))
+            else:
+                ld.shadow_soft_size = float(ls.get("size_m", 0.1))
+            lo = bpy.data.objects.new(f"CF_PresetLight_{li}_{gk}", ld)
+            lo.location = blender_arch.preset_light_location(tuple(bmin), tuple(bmax), ls)
+            if ls.get("aim") == "up":
+                lo.rotation_euler = (math.pi, 0.0, 0.0)
+            sc.collection.objects.link(lo)
 
     # Scale warm interior & garden lights + emissive LEDs for dramatic twilight glow in `blue_hour`!
     mult = p["int_mult"]

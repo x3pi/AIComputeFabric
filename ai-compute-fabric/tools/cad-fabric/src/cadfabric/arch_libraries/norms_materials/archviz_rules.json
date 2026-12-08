@@ -447,12 +447,13 @@
       "people.": {"impact": "Ảnh thiếu tỷ lệ người, critic trừ điểm 'sinh khí'.", "need": "2+ mẫu người quét 3D (glTF/FBX, cao thật 1,55-1,80 m), giấy phép cho phép render thương mại.", "tried": "Poly Haven/ambientCG không có người CC0."},
       "vehicle.motorbike": {"impact": "Phố Việt thiếu xe máy đỗ vỉa hè.", "need": "1+ mẫu xe máy (glTF, ~1,9 m dài), giấy phép render thương mại.", "tried": "Không có trong kho CC0 đã tra."},
       "sanitary.": {"impact": "Khu WC dùng khối thủ tục, không lên ảnh hero.", "need": "Bồn cầu, lavabo của hãng (mẫu nhà cung cấp).", "tried": "Không có trong kho CC0 đã tra."},
+      "context.street_lamp": {"impact": "Vỉa hè thiếu đèn đường; ảnh chạng vạng thiếu điểm sáng tiền cảnh.", "need": "1+ mẫu cột đèn phố đô thị Việt Nam hiện đại (glTF, cao thật 6-9 m hoặc đèn vỉa hè 3-4 m).", "tried": "Poly Haven street_lamp_01 là đèn gang cổ điển châu Âu — critic chê lệch phong cách, bị loại theo tag cho nhà phố/nhà hàng."},
       "context.street_tree": {"impact": "Vỉa hè trống, thiếu cây đường phố đóng khung mặt tiền.", "need": "1+ mẫu cây đường phố (sấu, bàng, phượng…) glTF ≤ 80 MB, cao thật.", "tried": "Poly Haven 2026-12-08: jacaranda_tree .bin 208 MB, tree_small_02 95 MB (vượt giới hạn tải 80 MB); island_tree_* là bụi tán ngang cao 2,6-5 m, không phải cây phố."}
     }
   },
   "street_dressing": {
     "_note": "Đồ phố (cây đường phố, cột đèn) đặt trên vỉa hè, NGOÀI bề rộng lô (margin_m) để đóng khung chứ không che mặt tiền. Mẫu = mẫu đầu tiên đã duyệt của category. Vai trò CONTEXT_ASSUMED, không vào BOQ. Tắt ở thư viện gốc; công thức loại công trình bật.",
-    "enabled": false, "typology_not_in": ["high_rise_tower"],
+    "enabled": false, "typology_not_in": ["high_rise_tower"], "exclude_tags": [],
     "items": [
       {"id": "Tree", "category": "context.street_tree", "from_facade_m": 5.2, "margin_m": 2.4, "pitch_m": 8.0, "per_side": 1, "height_m": 7.5, "height_jitter": [0.9, 1.1]},
       {"id": "Lamp", "category": "context.street_lamp", "from_facade_m": 5.9, "margin_m": 0.9, "pitch_m": 8.0, "per_side": 1, "sides": ["right"], "rot_deg": 90.0}
@@ -473,7 +474,7 @@
   "glass_overrides": {
     "_note": "Kính ArchViz (Principled): alpha thấp = trong hơn. Áp cho vật liệu kính đã dựng theo scene_build_rules.glass.",
     "ClearArchGlass": {"base_hex": "#F0FAFC", "roughness": 0.015, "ior": 1.46, "transmission": 0.94, "alpha": 0.26},
-    "TemperedBalustradeGlass": {"base_hex": "#EEF5F4", "roughness": 0.02, "ior": 1.5, "transmission": 0.95, "alpha": 0.22}, "SheerWhiteVoile": {"base_hex": "#F3EFE6", "roughness": 0.85, "ior": 1.05, "transmission": 0.0, "alpha": 0.55, "_note": "voan = vải mờ, không phải kính (12-08: rèm kiểu kính phản chiếu trời ra màu xanh)"}
+    "UpperClearGlass": {"base_hex": "#F6FAFA", "roughness": 0.012, "ior": 1.5, "transmission": 1.0, "alpha": 0.16, "_decision": "2026-12-08: shader kính gốc (tint #E2EEF2 + refl_boost) làm rèm sau kính ngả xanh (#ADBFB6 -> #E7D4B9 khi đổi); thí nghiệm có đối chứng, alpha 0.10-0.22 cho cùng kết quả."}, "TemperedBalustradeGlass": {"base_hex": "#EEF5F4", "roughness": 0.02, "ior": 1.5, "transmission": 0.95, "alpha": 0.22}, "SheerWhiteVoile": {"base_hex": "#F3EFE6", "roughness": 0.85, "ior": 1.05, "transmission": 0.0, "alpha": 0.55, "_note": "voan = vải mờ, không phải kính (12-08: rèm kiểu kính phản chiếu trời ra màu xanh)"}
   },
   "cladding": {
     "_note": "Hệ vật liệu ốp & hướng ốp. Vùng ốp = spec['cladding_spec'] (danh sách) gộp lên default_zones theo zone_id. targets: material (tên vật liệu Blender) và/hoặc object_regex. orientation: vertical|horizontal|grid_panel|stacked_bond|running_bond|isotropic. module_mm=[rộng, cao] theo mặt đứng.",
@@ -498,7 +499,12 @@
     "_note": "Mesh dựng thủ tục có nhãn cf_placeholder (scene_build_rules.placeholders). ArchViz thay bằng mẫu kho cùng nhóm vừa ô (không scale méo); không có mẫu vừa: on_unreplaced = remove (gỡ, ghi log) | keep (giữ -> G11 FAIL).",
     "by_category": {
       "vegetation": {"asset_category_prefix": "vegetation.", "prefer_asset_categories": ["vegetation.indoor_pot"], "fill": "row",
-                     "max_footprint_ratio": 1.6, "max_height_ratio": 2.0, "min_slot_m": 0.25, "cluster_gap_m": 0.15, "on_unreplaced": "remove"}
+                     "max_footprint_ratio": 1.6, "max_height_ratio": 2.0, "min_slot_m": 0.25, "cluster_gap_m": 0.15, "on_unreplaced": "remove",
+                     "slot_overrides": {
+                       "planter_band": {"_note": "Hàng rào lá trên bồn (cf_slot do builder gắn): xếp dày các cây rời (bộ nhiều cây, variants=objects) theo kích thước thật, không chậu. Không có mẫu -> quay về fill row.",
+                                        "fill": "band", "band_asset_categories": ["vegetation.planter_band"], "min_h_m": 0.25, "max_overhang_ratio": 1.6,
+                                        "overlap": 0.5, "max_rows": 3, "scale_jitter": [0.9, 1.15], "yaw_jitter_deg": 20}
+                     }}
     }
   },
   "fidelity": {
@@ -522,7 +528,13 @@
       "_calibration": "2026-12-08 quét 13 phương án trên nhà hàng (ảnh 01, G11): AgX làm mất ~50% sắc độ màu sơn kem (b* 6 vs 12); Khronos PBR Neutral giữ sắc độ (ΔC 6.1 -> 1.9).",
       "daylight": {"view_transform": "Khronos PBR Neutral", "look": "None", "exp": 0.45, "sun_e": 6.0, "hdri_str": 0.7},
       "interior_soft": {"view_transform": "Khronos PBR Neutral", "look": "None", "exp": 0.3},
-      "blue_hour": {"world": "sky", "sky_sun_elevation_deg": -1.0, "sky_tint_hex": "#5F86D6", "hdri_str": 1.6, "int_mult": 2.8, "exp": 0.6}
+      "blue_hour": {"world": "gradient", "hdri_str": 1.0, "int_mult": 1.7, "exp": 0.6,
+                    "_decision": "2026-12-08: bầu trời Nishita mặt trời dưới chân trời tạo dải cam gắt + nền nâu (critic chê 'rất giả') -> gradient dữ liệu. int_mult 2.8 -> 1.7: các tầng sáng trắng đều.",
+                    "sky_gradient": [[-1.0, "#151A24"], [-0.02, "#2A3242"], [0.0, "#C7B2A2"], [0.06, "#8FA6C9"], [0.3, "#4A69A6"], [1.0, "#1D3570"]],
+                    "preset_lights": [
+                      {"_note": "Bóng đèn đường (mẫu kho) sáng lúc chạng vạng: đèn điểm ở đỉnh mẫu.", "object_regex": "AVZ_CTX_Lamp_\\d+", "anchor": "top", "offset_m": [0.0, 0.0, -0.35], "type": "POINT", "energy_w": 180.0, "color_hex": "#FFC27A", "size_m": 0.12},
+                      {"_note": "Đèn hắt hắt từ mái hắt lên biển gỗ.", "object_regex": "FAC-[A-Za-z0-9]+-SIGNAGE_Core", "anchor": "front_bottom", "offset_m": [0.0, -0.45, -0.05], "type": "AREA", "aim": "up", "energy_w": 140.0, "color_hex": "#FFCF94", "size_m": 1.2}
+                    ]}
     }
   },
   "style_asset_preferences": {

@@ -61,8 +61,9 @@ def asset_gap_register(approved_reg: dict, rules: dict, coverage: dict = None) -
     cov = coverage or asset_coverage(approved_reg, rules)
     notes = ((rules.get("asset_gaps") or {}).get("by_category")) or {}
 
-    def _have(cat: str) -> list:
-        return sorted(a for a, r in approved_reg.items() if (r.get("kind") == cat) or str(r.get("category") or "").startswith(cat))
+    def _have(cat: str, excl: frozenset = frozenset()) -> list:
+        return sorted(a for a, r in approved_reg.items() if ((r.get("kind") == cat) or str(r.get("category") or "").startswith(cat))
+                      and not excl & {str(t).lower() for t in (r.get("tags") or [])})
 
     rows, seen = [], set()
     for r in cov.get("rows") or []:
@@ -70,10 +71,12 @@ def asset_gap_register(approved_reg: dict, rules: dict, coverage: dict = None) -
             rows.append({"category": r["category"], "required": r["required"], "approved": r["approved"], "status": r["status"], "source": "mvp_coverage"})
             seen.add(r["category"])
     sd = rules.get("street_dressing") or {}
-    wanted = [(it.get("category"), "street_dressing") for it in (sd.get("items") or []) if sd.get("enabled")]
-    wanted += [(c, "asset_gaps") for c in notes]
-    for cat, src in wanted:
-        if cat and cat not in seen and not _have(cat):
+    sd_ex = [str(t).lower() for t in (sd.get("exclude_tags") or [])]
+    wanted = [(it.get("category"), "street_dressing", frozenset(sd_ex + [str(t).lower() for t in (it.get("exclude_tags") or [])]))
+              for it in (sd.get("items") or []) if sd.get("enabled")]
+    wanted += [(c, "asset_gaps", frozenset()) for c in notes]
+    for cat, src, excl in wanted:
+        if cat and cat not in seen and not _have(cat, excl):
             rows.append({"category": cat, "required": 1, "approved": 0, "status": "BLOCKED", "source": src})
             seen.add(cat)
     for r in rows:
@@ -525,7 +528,9 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
             and spec.get("typology_id") not in (sd.get("typology_not_in") or []):
         W_sd = float(spec["site"]["width_mm"]) / 1000.0
         for item in sd.get("items") or []:
-            cands = sorted(a for a, r in approved_reg.items() if r.get("kind") == "model_3d" and r.get("category") == item.get("category"))
+            excl = {str(t).lower() for t in (list(sd.get("exclude_tags") or []) + list(item.get("exclude_tags") or []))}
+            cands = sorted(a for a, r in approved_reg.items() if r.get("kind") == "model_3d" and r.get("category") == item.get("category")
+                           and not excl & {str(t).lower() for t in (r.get("tags") or [])})
             if not cands:
                 continue
             jit = item.get("height_jitter") or [1.0, 1.0]
@@ -582,7 +587,7 @@ def placeholder_candidates(approved_reg: dict, rules: dict) -> dict:
             dims = (rec.get("meta") or {}).get("dimensions_mm")
             if rec.get("kind") == "model_3d" and str(rec.get("category") or "").startswith(pref) and dims and rec.get("entry_file"):
                 rows.append({"asset_id": a, "category": rec.get("category"), "asset_revision": rec.get("revision"), "entry_file": rec["entry_file"],
-                             "dimensions_mm": dims, "provenance": rec.get("provider")})
+                             "dimensions_mm": dims, "provenance": rec.get("provider"), "variants": (rec.get("meta") or {}).get("variants")})
         pref = list(r.get("prefer_asset_categories") or [])
         rank = (lambda c: next((i for i, p in enumerate(pref) if str(c or "").startswith(p)), len(pref)))
         out[cat] = sorted(rows, key=lambda x: (rank(x["category"]), -max(float(x["dimensions_mm"][0]), float(x["dimensions_mm"][1])), x["asset_id"]))

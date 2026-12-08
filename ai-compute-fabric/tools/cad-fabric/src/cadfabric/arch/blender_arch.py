@@ -528,6 +528,79 @@ def sign_awning_boxes(x0: float, x1: float, y_front: float, z_under: float, aw: 
     return slats, frame
 
 
+def pack_planter_band(slot_long: float, slot_short: float, variants: list, rule: dict, seed: int = 7) -> list:
+    """Pure: densely pack real-size plant variants along a planter band (no pots). variants = [{key, w, d, h}] in m.
+    Eligible: h >= min_h_m and short side <= slot_short * max_overhang_ratio (foliage may spill over the lip).
+    Each unit turns its long side along the band; pitch = along_size * (1 - overlap); rows across the slot =
+    clamp(round(slot_short / mean short side), 1, max_rows), odd rows staggered by half a pitch.
+    Returns [{key, along, across, yaw_deg, scale}] centred on the slot (along in [-L/2, L/2])."""
+    import random as _random
+    rng = _random.Random(seed)
+    over = float(rule.get("max_overhang_ratio", 1.6))
+    elig = [v for v in variants if float(v["h"]) >= float(rule.get("min_h_m", 0.15))
+            and min(float(v["w"]), float(v["d"])) <= max(0.05, slot_short) * over]
+    if not elig or slot_long <= 0:
+        return []
+    s_lo, s_hi = (rule.get("scale_jitter") or [0.9, 1.1])[:2]
+    overlap = min(0.8, max(0.0, float(rule.get("overlap", 0.3))))
+    mean_short = sum(min(float(v["w"]), float(v["d"])) for v in elig) / len(elig)
+    rows = max(1, min(int(rule.get("max_rows", 2)), int(round(max(0.05, slot_short) / max(0.05, mean_short)))))
+    jit = float(rule.get("yaw_jitter_deg", 15.0))
+    out = []
+    for r in range(rows):
+        across = ((r + 0.5) / rows - 0.5) * slot_short
+        cursor = -slot_long * 0.5
+        first = True
+        while cursor < slot_long * 0.5:
+            v = elig[rng.randrange(len(elig))]
+            s = rng.uniform(float(s_lo), float(s_hi))
+            w, d = float(v["w"]) * s, float(v["d"]) * s
+            along_sz = max(w, d)
+            yaw = (0.0 if w >= d else 90.0) + rng.choice((0.0, 180.0)) + rng.uniform(-jit, jit)
+            if first and r % 2 == 1:
+                cursor -= along_sz * (1.0 - overlap) * 0.5
+            first = False
+            c = min(slot_long * 0.5, max(-slot_long * 0.5, cursor + along_sz * 0.5))
+            out.append({"key": v["key"], "along": round(c, 4), "across": round(across, 4), "yaw_deg": round(yaw, 2), "scale": round(s, 4)})
+            cursor += max(0.05, along_sz * (1.0 - overlap))
+    return out
+
+
+def group_names_by_regex(names: list, pattern: str) -> dict:
+    """Pure: {matched prefix: [names]} for names whose START matches `pattern` (re.match). Instances of one placed
+    asset (e.g. AVZ_CTX_Lamp_0_0, AVZ_CTX_Lamp_0_1) group under the prefix the pattern matches (AVZ_CTX_Lamp_0)."""
+    import re as _re
+    rx = _re.compile(pattern)
+    out = {}
+    for n in names:
+        m = rx.match(n)
+        if m:
+            out.setdefault(m.group(0), []).append(n)
+    return out
+
+
+def preset_light_location(bmin: tuple, bmax: tuple, spec: dict) -> tuple:
+    """Pure: where a preset light sits on a target bbox. anchor: top (centre of the top face) | front_bottom
+    (front = min-Y face, the street side; bottom edge) | centre; offset_m added in world metres."""
+    cx, cy, cz = [(a + b) * 0.5 for a, b in zip(bmin, bmax)]
+    anchor = spec.get("anchor", "top")
+    if anchor == "top":
+        base = (cx, cy, bmax[2])
+    elif anchor == "front_bottom":
+        base = (cx, bmin[1], bmin[2])
+    else:
+        base = (cx, cy, cz)
+    off = spec.get("offset_m") or [0.0, 0.0, 0.0]
+    return tuple(round(base[k] + float(off[k]), 4) for k in range(3))
+
+
+def sky_gradient_stops(stops: list) -> list:
+    """Pure: data stops [[z, hex]] (z = view-direction height, -1 nadir .. 1 zenith) -> sorted [(t, hex)] with
+    t = (z + 1) / 2 in [0, 1] for a ColorRamp."""
+    out = sorted((max(0.0, min(1.0, (float(z) + 1.0) * 0.5)), str(h)) for z, h in stops)
+    return [(round(t, 5), h) for t, h in out]
+
+
 def _mesh_object(name: str, verts: list, faces: list, loc: tuple, mat, col):
     me = bpy.data.meshes.new(name)
     me.from_pydata(verts, [], faces)
@@ -627,6 +700,7 @@ def _add_planter_hedge(tag: str, x0: float, x1: float, y_front: float, z_top: fl
             lf = bpy.context.active_object
             _fops.shade_smooth()
             lf.name = f"{tag}_Leaf_{i}_{layer}"
+            lf["cf_slot"] = "planter_band"
             lf.scale = (0.92, 1.35, 0.24)
             lf.rotation_euler = Euler((tilt_x, roll_y, ang_z), "XYZ")
             lf.data.materials.append(leaf_mats[(i + layer) % 3])
