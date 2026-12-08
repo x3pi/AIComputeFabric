@@ -649,8 +649,9 @@ def build_architectural_stair_3d(bpy, spec: dict, st_it: dict, z_base_mm: float,
         0.0, imats["wood_pri"], col_main, bevel_m=0.012,
     )
 
-    # 2. Monolithic Sloped Structural Waist Slabs (`Waist_1` & `Waist_2`, top plane sits flush at step inner corners `z - hr_m` so zero step corners ever poke through the smooth soffit!)
+    # 2. Monolithic Sloped Structural Waist Slabs (`Waist_1` & `Waist_2`)
     waist_drop = 0.165
+    waist_bm = bmesh.new()
     for wi, (p_a, p_b, fw_m) in enumerate((dec["waist1"], dec["waist2"]), start=1):
         ax, ay, az = p_a
         bx, by, bz = p_b
@@ -680,20 +681,28 @@ def build_architectural_stair_3d(bpy, spec: dict, st_it: dict, z_base_mm: float,
                 (bx + hw, by, bz_top),
                 (ax + hw, ay, az_top),
             ]
-        _add_quad_prism(f"{sid_id}_WaistSlab_{wi}", pts, base_mats["stucco_cream"])
+        vs = [waist_bm.verts.new(p) for p in pts]
+        for f_idx in ((0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)):
+            waist_bm.faces.new([vs[k] for k in f_idx])
+    bmesh.ops.recalc_face_normals(waist_bm, faces=waist_bm.faces)
+    me_w = bpy.data.meshes.new(f"{sid_id}_WaistSlabs")
+    waist_bm.to_mesh(me_w)
+    waist_bm.free()
+    ob_w = bpy.data.objects.new(f"{sid_id}_WaistSlabs", me_w)
+    ob_w.data.materials.append(base_mats["stucco_cream"])
+    link_col(ob_w, col_main)
 
-    # 3. Solid Beveled Honey-Oak Treads, Smooth Wedge Risers (strictly above `zt - hr_m`!) & Under-Nosing 2700K LED Strips
-    riser_h = max(0.04, hr_m - tread_th)
+    # 3. Solid Beveled Honey-Oak Treads, Smooth Wedge Risers & Under-Nosing 2700K LED Strips (batched per stair!)
+    riser_bm = bmesh.new()
+    tread_boxes, led_boxes = [], []
     for fl_idx, steps in ((1, dec["f1_steps"]), (2, dec["f2_steps"])):
         for si, (x0, y0, x1, y1, zt) in enumerate(steps):
             cx_s, cy_s = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
             sx_s, sy_s = abs(x1 - x0), abs(y1 - y0)
-            # True triangular/trapezoidal step wedge sitting atop the sloped waist slab (zero bottom protrusion!)
             z_bot_step = zt - hr_m
             z_top_riser = zt - tread_th
             if dec["layout"] == "u_turn_x":
                 asc_pos_x = (fl_idx == 1 and dec["east_anchored"]) or (fl_idx == 2 and not dec["east_anchored"])
-                # Front riser face is vertical; rear bottom bevels up along the waist slope by `hr_m * 0.85`!
                 z_back = min(z_top_riser - 0.01, z_bot_step + hr_m * 0.82)
                 z_front = z_bot_step
                 za_x0 = z_front if asc_pos_x else z_back
@@ -702,7 +711,6 @@ def build_architectural_stair_3d(bpy, spec: dict, st_it: dict, z_base_mm: float,
                     (x0, y0, za_x0), (x1, y0, za_x1), (x1, y1, za_x1), (x0, y1, za_x0),
                     (x0, y0, z_top_riser), (x1, y0, z_top_riser), (x1, y1, z_top_riser), (x0, y1, z_top_riser),
                 ]
-                _add_quad_prism(f"{sid_id}_F{fl_idx}_Riser_{si}", pts_r, base_mats["stucco_cream"])
             else:
                 asc_pos_y = (fl_idx == 1)
                 z_back = min(z_top_riser - 0.01, z_bot_step + hr_m * 0.82)
@@ -712,38 +720,39 @@ def build_architectural_stair_3d(bpy, spec: dict, st_it: dict, z_base_mm: float,
                     (x0, y0, za_y0), (x1, y0, za_y0), (x1, y1, za_y1), (x0, y1, za_y1),
                     (x0, y0, z_top_riser), (x1, y0, z_top_riser), (x1, y1, z_top_riser), (x0, y1, z_top_riser),
                 ]
-                _add_quad_prism(f"{sid_id}_F{fl_idx}_Riser_{si}", pts_r, base_mats["stucco_cream"])
-            # Beveled solid oak tread with 22mm overhanging nosing
-            _add_beveled_box(
-                bpy, link_col, f"{sid_id}_F{fl_idx}_Tread_{si}",
+            vs_r = [riser_bm.verts.new(p) for p in pts_r]
+            for f_idx in ((0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)):
+                riser_bm.faces.new([vs_r[k] for k in f_idx])
+
+            tread_boxes.append((
                 cx_s, cy_s, zt - tread_th * 0.5,
                 sx_s + (0.024 if dec["layout"] == "u_turn_x" else 0.0),
                 sy_s + (0.024 if dec["layout"] == "u_turn_y" else 0.0),
                 tread_th,
-                0.0, imats["wood_pri"], col_main, bevel_m=0.012,
-            )
-            # Warm 2700K LED safety strip recessed under every 2nd tread nosing (elderly night visibility!)
+            ))
             if si % 2 == 0:
                 if dec["layout"] == "u_turn_x":
                     nosing_x = (x0 + 0.012) if ((fl_idx == 1 and dec["east_anchored"]) or (fl_idx == 2 and not dec["east_anchored"])) else (x1 - 0.012)
-                    _add_beveled_box(
-                        bpy, link_col, f"{sid_id}_F{fl_idx}_LED_{si}",
-                        nosing_x, cy_s, zt - tread_th - 0.008,
-                        0.014, sy_s * 0.84, 0.012,
-                        0.0, imats["cove_warm"], col_main, bevel_m=0.002,
-                    )
+                    led_boxes.append((nosing_x, cy_s, zt - tread_th - 0.008, 0.014, sy_s * 0.84, 0.012))
                 else:
                     nosing_y = (y0 + 0.012) if fl_idx == 1 else (y1 - 0.012)
-                    _add_beveled_box(
-                        bpy, link_col, f"{sid_id}_F{fl_idx}_LED_{si}",
-                        cx_s, nosing_y, zt - tread_th - 0.008,
-                        sx_s * 0.84, 0.014, 0.012,
-                        0.0, imats["cove_warm"], col_main, bevel_m=0.002,
-                    )
+                    led_boxes.append((cx_s, nosing_y, zt - tread_th - 0.008, sx_s * 0.84, 0.014, 0.012))
 
-    # 4. Parallelogram Sloped Tempered-Glass Balustrades & Continuous Rounded Oak Handrails (H = 0.92m)
+    bmesh.ops.recalc_face_normals(riser_bm, faces=riser_bm.faces)
+    me_r = bpy.data.meshes.new(f"{sid_id}_Risers")
+    riser_bm.to_mesh(me_r)
+    riser_bm.free()
+    ob_r = bpy.data.objects.new(f"{sid_id}_Risers", me_r)
+    ob_r.data.materials.append(base_mats["stucco_cream"])
+    link_col(ob_r, col_main)
+    _add_batched_boxes_world(bpy, link_col, f"{sid_id}_Treads", tread_boxes, imats["wood_pri"], col_main)
+    _add_batched_boxes_world(bpy, link_col, f"{sid_id}_LEDs", led_boxes, imats["cove_warm"], col_main)
+
+    # 4. Parallelogram Sloped Tempered-Glass Balustrades & Continuous Rounded Oak Handrails (batched per stair!)
     rail_h = 0.92
     glass_t = 0.009
+    glass_bm = bmesh.new()
+    rail_bm = bmesh.new()
     for ri, (p1, p2) in enumerate(dec["rails"]):
         x1, y1, z1 = p1
         x2, y2, z2 = p2
@@ -762,25 +771,36 @@ def build_architectural_stair_3d(bpy, spec: dict, st_it: dict, z_base_mm: float,
             (x2 + nx, y2 + ny, z2 + rail_h - 0.03),
             (x1 + nx, y1 + ny, z1 + rail_h - 0.03),
         ]
-        _add_quad_prism(f"{sid_id}_GlassBalustrade_{ri}", pts_g, base_mats["balustrade_glass"])
+        vs_g = [glass_bm.verts.new(p) for p in pts_g]
+        for f_idx in ((0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)):
+            glass_bm.faces.new([vs_g[k] for k in f_idx])
 
-        # Continuous sloped cylindrical oak handrail atop the glass balustrade
         v_a = Vector((x1, y1, z1 + rail_h))
         v_b = Vector((x2, y2, z2 + rail_h))
         dv = v_b - v_a
         if dv.length > 0.1:
-            bm_h = bmesh.new()
             quat = dv.to_track_quat("Z", "Y")
             mat_xf = quat.to_matrix().to_4x4()
             mat_xf.translation = (v_a + v_b) * 0.5
-            bmesh.ops.create_cone(bm_h, cap_ends=True, cap_tris=False, segments=16, radius1=0.024, radius2=0.024, depth=dv.length + 0.04, matrix=mat_xf)
-            for f in bm_h.faces:
-                f.smooth = True
-            me_h = bpy.data.meshes.new(f"{sid_id}_OakHandrail_{ri}")
-            bm_h.to_mesh(me_h)
-            bm_h.free()
-            ob_h = bpy.data.objects.new(f"{sid_id}_OakHandrail_{ri}", me_h)
-            ob_h.data.materials.append(imats["wood_sec"])
-            link_col(ob_h, col_main)
+            bmesh.ops.create_cone(rail_bm, cap_ends=True, cap_tris=False, segments=14, radius1=0.024, radius2=0.024, depth=dv.length + 0.04, matrix=mat_xf)
+
+    if len(glass_bm.verts):
+        bmesh.ops.recalc_face_normals(glass_bm, faces=glass_bm.faces)
+        me_g = bpy.data.meshes.new(f"{sid_id}_GlassBalustrades")
+        glass_bm.to_mesh(me_g)
+        ob_g = bpy.data.objects.new(f"{sid_id}_GlassBalustrades", me_g)
+        ob_g.data.materials.append(base_mats["balustrade_glass"])
+        link_col(ob_g, col_main)
+    glass_bm.free()
+
+    if len(rail_bm.verts):
+        for f in rail_bm.faces:
+            f.smooth = True
+        me_h = bpy.data.meshes.new(f"{sid_id}_OakHandrails")
+        rail_bm.to_mesh(me_h)
+        ob_h = bpy.data.objects.new(f"{sid_id}_OakHandrails", me_h)
+        ob_h.data.materials.append(imats["wood_sec"])
+        link_col(ob_h, col_main)
+    rail_bm.free()
 
 

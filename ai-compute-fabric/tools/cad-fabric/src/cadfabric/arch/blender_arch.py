@@ -860,10 +860,11 @@ def build_scene_from_spec(spec: dict):
         # 0. Urban Street, Stone Paver Sidewalk, White Plinth Step & Out-of-Camera Reflection Trees!
         ext_side = 12.0 if (spec.get("facade_profile") == "unitized_curtain_wall" or spec.get("typology_id") == "high_rise_tower") else 9.0
         add_box("CTX_Sidewalk", (-ext_side, -6.5 if ext_side > 10 else -2.65, -0.14), (W + ext_side, 0.25, 0.0), mats["sidewalk"], col_decor)
-        for sx_i in range(-14, 30):
-            gx = sx_i * 0.80
-            if -ext_side <= gx <= W + ext_side:
-                add_box(f"CTX_PaverGrooveX_{sx_i}", (gx - 0.008, -6.5 if ext_side > 10 else -2.65, -0.002), (gx + 0.008, 0.0, 0.002), mats["sidewalk_joint"], col_decor)
+        paver_grooves = [
+            ((sx_i * 0.80 - 0.008, -6.5 if ext_side > 10 else -2.65, -0.002), (sx_i * 0.80 + 0.008, 0.0, 0.002))
+            for sx_i in range(-14, 30) if -ext_side <= sx_i * 0.80 <= W + ext_side
+        ]
+        _add_boxes_batched("CTX_PaverGrooves", paver_grooves, mats["sidewalk_joint"], col_decor)
         add_box("CTX_Curb", (-ext_side, -6.65 if ext_side > 10 else -2.80, -0.22), (W + ext_side, -6.5 if ext_side > 10 else -2.65, 0.01), mats["plinth_white"], col_decor)
         add_box("CTX_Asphalt", (-16.0, -24.0, -0.24), (W + 16.0, -6.65 if ext_side > 10 else -2.80, -0.12), mats["asphalt"], col_decor)
         add_box("CTX_ShopPlinth", (0.0, -0.12, 0.0), (W, 0.30, 0.12), mats["plinth_white"], col_main)
@@ -962,33 +963,39 @@ def build_scene_from_spec(spec: dict):
                 gx0, gx1 = min(px1, px2), max(px1, px2)
                 gy0, gy1 = min(py1, py2), max(py1, py2)
                 oz0, oz1 = max(0.12 if w["storey_id"] == "F1" else z0, z0 + sill), z0 + sill + oh
-                add_box(f"{op['id']}_frame_top", (gx0 - 0.03, gy0 - 0.045, oz1 - 0.055), (gx1 + 0.03, gy1 + 0.045, oz1), mats["alu_charcoal"], target_col)
-                add_box(f"{op['id']}_frame_bot", (gx0 - 0.03, gy0 - 0.045, oz0), (gx1 + 0.03, gy1 + 0.045, oz0 + 0.045), mats["alu_charcoal"], target_col)
+                frame_boxes = [
+                    ((gx0 - 0.03, gy0 - 0.045, oz1 - 0.055), (gx1 + 0.03, gy1 + 0.045, oz1)),
+                    ((gx0 - 0.03, gy0 - 0.045, oz0), (gx1 + 0.03, gy1 + 0.045, oz0 + 0.045)),
+                ]
                 n_bays = int(op.get("bays") or (4 if (ow >= 3.8 and w["storey_id"] == "F1") else (3 if ow >= 3.4 else (2 if ow >= 1.5 else 1))))
                 for bi in range(n_bays + 1):
                     mx = gx0 + (gx1 - gx0) * (bi / max(1, n_bays))
                     my = gy0 + (gy1 - gy0) * (bi / max(1, n_bays))
                     mw = 0.034 if bi in (0, n_bays) else 0.026
-                    add_box(f"{op['id']}_mull_{bi}", (mx - mw, my - 0.045, oz0), (mx + mw, my + 0.045, oz1), mats["alu_charcoal"], target_col)
+                    frame_boxes.append(((mx - mw, my - 0.045, oz0), (mx + mw, my + 0.045, oz1)))
+                _add_boxes_batched(f"{op['id']}_Frame", frame_boxes, mats["alu_charcoal"], target_col)
                 if op.get("arch_top"):
-                    # Semicircular arch transom trim at top of opening
                     arch_r = min(0.55, (gx1 - gx0) * 0.22)
+                    arch_boxes = []
                     for ai in range(9):
                         a0 = math.pi * ai / 9.0
                         a1 = math.pi * (ai + 1) / 9.0
                         axm = (gx0 + gx1) * 0.5 + ((gx1 - gx0) * 0.46) * math.cos((a0 + a1) * 0.5)
                         azm = oz1 - arch_r + arch_r * math.sin((a0 + a1) * 0.5)
-                        add_box(f"{op['id']}_arch_{ai}", (axm - 0.07, gy0 - 0.05, azm - 0.03), (axm + 0.07, gy1 + 0.05, azm + 0.03), mats["plinth_white"], target_col)
+                        arch_boxes.append(((axm - 0.07, gy0 - 0.05, azm - 0.03), (axm + 0.07, gy1 + 0.05, azm + 0.03)))
+                    _add_boxes_batched(f"{op['id']}_Arch", arch_boxes, mats["plinth_white"], target_col)
                 g_mat = mats["clear_glass"] if w["storey_id"] == "F1" else mats["dark_window_glass"]
                 add_box(f"{op['id']}_glass", (gx0, gy0 - 0.006, oz0 + 0.04), (gx1, gy1 + 0.006, oz1 - 0.05), g_mat, target_col)
                 if op.get("sheer_curtain") and abs(y2 - y1) < 0.05:
                     n_sl = int(op.get("side_louvers") or 0)
                     cur_span = max(0.8, (gx1 - gx0) - (0.11 * n_sl if n_sl > 0 else 0.0))
                     n_pl = max(12, int(round(cur_span / 0.08)))
+                    pleat_boxes = []
                     for ci in range(n_pl):
                         cx_c = gx0 + 0.05 + ci * ((cur_span - 0.10) / max(1, n_pl - 1))
                         cy_c = gy0 + 0.10 + 0.024 * math.sin(ci * 1.4)
-                        add_box(f"{op['id']}_Pleat_{ci}", (cx_c - 0.042, cy_c - 0.014, oz0 + 0.06), (cx_c + 0.042, cy_c + 0.014, oz1 - 0.06), mats["sheer_curtain"], col_decor)
+                        pleat_boxes.append(((cx_c - 0.042, cy_c - 0.014, oz0 + 0.06), (cx_c + 0.042, cy_c + 0.014, oz1 - 0.06)))
+                    _add_boxes_batched(f"{op['id']}_Pleats", pleat_boxes, mats["sheer_curtain"], col_decor)
                 if int(op.get("side_louvers") or 0) > 0 and abs(y2 - y1) < 0.05:
                     n_sl = int(op["side_louvers"])
                     for si in range(n_sl):
@@ -1343,18 +1350,52 @@ def build_scene_from_spec(spec: dict):
             cy = (qy / 1000.0) + sgn * (half_th_m + depth_m * 0.5 + 0.004)
             return (cx, cy, cz), (width_m, depth_m, height_m), ("+y" if sgn > 0 else "-y")
 
-    def _add_mep_tube_obj(obj_name: str, p1_mm, p2_mm, r_m: float, mat_obj):
+    import re as _re
+    _mep_batches = {}
+
+    def _get_mep_batch(group_name: str, mat_obj, secondary_mat=None):
+        entry = _mep_batches.get(group_name)
+        if entry is None:
+            bm = bmesh.new()
+            entry = (bm, mat_obj, secondary_mat)
+            _mep_batches[group_name] = entry
+        return entry[0]
+
+    def _flush_mep_batches():
+        for gname, (bm, mat_obj, sec_mat) in _mep_batches.items():
+            if len(bm.verts) == 0:
+                bm.free()
+                continue
+            me = bpy.data.meshes.new(gname)
+            bm.to_mesh(me)
+            bm.free()
+            ob = bpy.data.objects.new(gname, me)
+            ob.data.materials.append(mat_obj)
+            if sec_mat is not None:
+                ob.data.materials.append(sec_mat)
+            col_mep.objects.link(ob)
+        _mep_batches.clear()
+
+    def _extract_sid(obj_name: str, fallback: str = "F1") -> str:
+        m_s = _re.search(r"(?:^|[-_])(F\d+|ROOF)(?:[-_]|$)", str(obj_name or ""))
+        return m_s.group(1) if m_s else fallback
+
+    def _add_mep_tube_obj(obj_name: str, p1_mm, p2_mm, r_m: float, mat_obj, batch_key: str = ""):
         v1 = Vector((p1_mm[0] / 1000.0, p1_mm[1] / 1000.0, p1_mm[2] / 1000.0))
         v2 = Vector((p2_mm[0] / 1000.0, p2_mm[1] / 1000.0, p2_mm[2] / 1000.0))
         dv = v2 - v1
         L = dv.length
         if L < 0.015:
             return
-        bm = bmesh.new()
         mid = (v1 + v2) * 0.5
         quat = dv.to_track_quat("Z", "Y")
         mat_xform = quat.to_matrix().to_4x4()
         mat_xform.translation = mid
+        if batch_key:
+            bm = _get_mep_batch(batch_key, mat_obj)
+            bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=8, radius1=r_m, radius2=r_m, depth=L, matrix=mat_xform)
+            return
+        bm = bmesh.new()
         bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=8, radius1=r_m, radius2=r_m, depth=L, matrix=mat_xform)
         me = bpy.data.meshes.new(obj_name)
         bm.to_mesh(me)
@@ -1371,35 +1412,36 @@ def build_scene_from_spec(spec: dict):
         is_disc: bool = False,
         snap_wall_storey: str = "",
         socket_pins: bool = False,
+        batch_key: str = "",
     ):
         cx, cy, cz = center_mm[0] / 1000.0, center_mm[1] / 1000.0, center_mm[2] / 1000.0
         eff_sz = size_m
         n_dir = "+x"
         if snap_wall_storey:
             (cx, cy, cz), eff_sz, n_dir = _snap_wall_device(center_mm, snap_wall_storey, size_m[0], size_m[1], size_m[2])
-        bm = bmesh.new()
+        bm = _get_mep_batch(batch_key, mat_obj, mep_mats["slot_dark"] if socket_pins else None) if batch_key else bmesh.new()
         if is_disc:
             mat_xform = Matrix.Translation(Vector((cx, cy, cz)))
-            bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=12, radius1=eff_sz[0] * 0.5, radius2=eff_sz[0] * 0.5, depth=eff_sz[2], matrix=mat_xform)
+            bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=10, radius1=eff_sz[0] * 0.5, radius2=eff_sz[0] * 0.5, depth=eff_sz[2], matrix=mat_xform)
         else:
-            res_c = bmesh.ops.create_cube(bm, size=1.0)
-            bmesh.ops.scale(bm, vec=Vector(eff_sz), verts=res_c["verts"])
-            bmesh.ops.translate(bm, vec=Vector((cx, cy, cz)), verts=res_c["verts"])
+            xf = Matrix.Translation(Vector((cx, cy, cz))) @ Matrix.Diagonal((eff_sz[0], eff_sz[1], eff_sz[2], 1.0))
+            bmesh.ops.create_cube(bm, size=1.0, matrix=xf)
             if socket_pins:
-                # Sculpt dual raised dark socket receptacles on the room-facing front of the faceplate
                 for off_s in (-0.24, 0.24):
-                    rc = bmesh.ops.create_cube(bm, size=1.0)
                     if n_dir in ("+x", "-x"):
                         sgn = 1.0 if n_dir == "+x" else -1.0
-                        bmesh.ops.scale(bm, vec=Vector((0.012, eff_sz[1] * 0.22, eff_sz[2] * 0.34)), verts=rc["verts"])
-                        bmesh.ops.translate(bm, vec=Vector((cx + sgn * (eff_sz[0] * 0.5 + 0.004), cy + off_s * eff_sz[1], cz)), verts=rc["verts"])
+                        xf_p = Matrix.Translation(Vector((cx + sgn * (eff_sz[0] * 0.5 + 0.004), cy + off_s * eff_sz[1], cz))) @ Matrix.Diagonal((0.012, eff_sz[1] * 0.22, eff_sz[2] * 0.34, 1.0))
                     else:
                         sgn = 1.0 if n_dir == "+y" else -1.0
-                        bmesh.ops.scale(bm, vec=Vector((eff_sz[0] * 0.22, 0.012, eff_sz[2] * 0.34)), verts=rc["verts"])
-                        bmesh.ops.translate(bm, vec=Vector((cx + off_s * eff_sz[0], cy + sgn * (eff_sz[1] * 0.5 + 0.004), cz)), verts=rc["verts"])
-                    for f in bm.faces:
-                        if all(v in rc["verts"] for v in f.verts):
-                            f.material_index = 1
+                        xf_p = Matrix.Translation(Vector((cx + off_s * eff_sz[0], cy + sgn * (eff_sz[1] * 0.5 + 0.004), cz))) @ Matrix.Diagonal((eff_sz[0] * 0.22, 0.012, eff_sz[2] * 0.34, 1.0))
+                    rc = bmesh.ops.create_cube(bm, size=1.0, matrix=xf_p)
+                    v_set = set(rc["verts"])
+                    for v in rc["verts"]:
+                        for f in v.link_faces:
+                            if all(fv in v_set for fv in f.verts):
+                                f.material_index = 1
+        if batch_key:
+            return
         me = bpy.data.meshes.new(obj_name)
         bm.to_mesh(me)
         bm.free()
@@ -1409,7 +1451,7 @@ def build_scene_from_spec(spec: dict):
             ob.data.materials.append(mep_mats["slot_dark"])
         col_mep.objects.link(ob)
 
-    # 6A. Reinforced Concrete Structural Frame (`columns`, `beams`, `footings`) — inset 8mm inside plaster finish so Shaded view never Z-fights while X-Ray & Structural BIM inspector match 1:1!
+    # 6A. Reinforced Concrete Structural Frame (`columns`, `beams`, `footings`) batched per storey for 60fps GLB!
     for col_it in spec.get("columns") or []:
         sid_c = col_it.get("storey_id", "F1")
         st_c = st_info.get(sid_c)
@@ -1424,6 +1466,7 @@ def build_scene_from_spec(spec: dict):
             [col_it["center_mm"][0], col_it["center_mm"][1], (z0_m + hc_m * 0.5) * 1000.0],
             (cb_m, cd_m, hc_m),
             mep_mats["rc_struct"],
+            batch_key=f"COL-STRUCT-{sid_c}",
         )
 
     for bm_it in spec.get("beams") or []:
@@ -1438,11 +1481,13 @@ def build_scene_from_spec(spec: dict):
         dx_m, dy_m = abs(s2[0] - s1[0]) / 1000.0, abs(s2[1] - s1[1]) / 1000.0
         sx_m = max(bb_m, dx_m - 0.016) if dx_m >= dy_m else bb_m
         sy_m = bb_m if dx_m >= dy_m else max(bb_m, dy_m - 0.016)
+        b_pref = "BMX" if dx_m >= dy_m else "BMY"
         _add_mep_device_obj(
             bm_it["id"],
             [0.5 * (s1[0] + s2[0]), 0.5 * (s1[1] + s2[1]), z_top_mm - bh_m * 500.0 - 6.0],
             (sx_m, sy_m, bh_m),
             mep_mats["rc_struct"],
+            batch_key=f"{b_pref}-STRUCT-{sid_b}",
         )
 
     for ft_it in spec.get("footings") or []:
@@ -1454,24 +1499,40 @@ def build_scene_from_spec(spec: dict):
             [rx + rw * 0.5, ry + rd * 0.5, top_z_mm - fh_mm * 0.5],
             (rw / 1000.0, rd / 1000.0, fh_mm / 1000.0),
             mep_mats["rc_struct"],
+            batch_key="FTG-STRUCT-F1",
         )
 
-    # 6B. Core Water Supply, Sanitary 2% Drainage Pipes & Fittings (1:1 BIM IDs)
+    # 6B. Core Water Supply, Sanitary 2% Drainage Pipes & Fittings (batched per storey/system)
     for run in spec.get("mep_runs") or []:
         rm = max(0.015, float(run.get("diameter_mm", 32)) / 2000.0)
         is_cw = "CW" in str(run.get("system", "")) or "WATER" in str(run.get("system", ""))
-        _add_mep_tube_obj(run["id"], run["start_mm"], run["end_mm"], rm, mep_mats["cw" if is_cw else "san"])
+        sid_r = run.get("storey_id") or _extract_sid(run["id"])
+        _add_mep_tube_obj(
+            run["id"], run["start_mm"], run["end_mm"], rm,
+            mep_mats["cw" if is_cw else "san"],
+            batch_key=f"PIPE-{'CW' if is_cw else 'DRAIN'}-{sid_r}",
+        )
 
     for fit in spec.get("mep_fittings") or []:
         is_cw_f = "CW" in str(fit.get("system", "")) or "WATER" in str(fit.get("system", ""))
         f_sz = 0.075 if is_cw_f else 0.135
-        _add_mep_device_obj(fit["id"], fit["pos_mm"], (f_sz, f_sz, f_sz), mep_mats["fitting" if is_cw_f else "san"], is_disc=True)
+        sid_f = fit.get("storey_id") or _extract_sid(fit["id"])
+        _add_mep_device_obj(
+            fit["id"], fit["pos_mm"], (f_sz, f_sz, f_sz),
+            mep_mats["fitting" if is_cw_f else "san"], is_disc=True,
+            batch_key=f"FIT-{'CW' if is_cw_f else 'DRAIN'}-{sid_f}",
+        )
 
-    # 6C. Electrical Conduits, MSB/DB Switchboards, Outlets, Switches, Lighting & HVAC (1:1 BIM IDs)
+    # 6C. Electrical Conduits, MSB/DB Switchboards, Outlets, Switches, Lighting & HVAC
     for er in spec.get("elec_runs") or []:
         rm = max(0.012, float(er.get("diameter_mm", 20)) / 2000.0)
         is_lt = er.get("circuit_type") == "LIGHT"
-        _add_mep_tube_obj(er["id"], er["start_mm"], er["end_mm"], rm, mep_mats["light" if is_lt else "power"])
+        sid_e = er.get("storey_id") or _extract_sid(er["id"])
+        _add_mep_tube_obj(
+            er["id"], er["start_mm"], er["end_mm"], rm,
+            mep_mats["light" if is_lt else "power"],
+            batch_key=f"COND-{'LIGHT' if is_lt else 'POWER'}-{sid_e}",
+        )
 
     for pnl in spec.get("elec_panels") or []:
         sz = (0.22, 0.50, 0.70) if "MSB" in pnl["id"] else (0.15, 0.36, 0.45)
@@ -1481,25 +1542,25 @@ def build_scene_from_spec(spec: dict):
         dk = dv.get("kind", "")
         did = dv["id"]
         dpos = dv["pos_mm"]
-        dsid = dv.get("storey_id", "")
+        dsid = dv.get("storey_id", "") or _extract_sid(did)
         if dk in ("OUTLET_16A", "OUTLET_COUNTER_20A"):
-            _add_mep_device_obj(did, dpos, (0.055, 0.185, 0.125), mep_mats["outlet"], snap_wall_storey=dsid, socket_pins=True)
+            _add_mep_device_obj(did, dpos, (0.055, 0.185, 0.125), mep_mats["outlet"], snap_wall_storey=dsid, socket_pins=True, batch_key=f"EL-OUTLET-{dsid}")
         elif dk == "OUTLET_IP44":
-            _add_mep_device_obj(did, dpos, (0.075, 0.175, 0.145), mep_mats["outlet_ip44"], snap_wall_storey=dsid, socket_pins=True)
+            _add_mep_device_obj(did, dpos, (0.075, 0.175, 0.145), mep_mats["outlet_ip44"], snap_wall_storey=dsid, socket_pins=True, batch_key=f"EL-IP44-{dsid}")
         elif dk == "POWER_32A_STEAMER":
-            _add_mep_device_obj(did, dpos, (0.150, 0.220, 0.280), mep_mats["power_32a"], snap_wall_storey=dsid, socket_pins=True)
+            _add_mep_device_obj(did, dpos, (0.150, 0.220, 0.280), mep_mats["power_32a"], snap_wall_storey=dsid, socket_pins=True, batch_key=f"EL-PWR32A-{dsid}")
         elif dk == "SWITCH":
-            _add_mep_device_obj(did, dpos, (0.048, 0.135, 0.135), mep_mats["switch"], snap_wall_storey=dsid)
+            _add_mep_device_obj(did, dpos, (0.048, 0.135, 0.135), mep_mats["switch"], snap_wall_storey=dsid, batch_key=f"EL-SWITCH-{dsid}")
         elif dk == "LED_DOWNLIGHT":
-            _add_mep_device_obj(did, dpos, (0.180, 0.180, 0.055), mep_mats["led"], is_disc=True)
+            _add_mep_device_obj(did, dpos, (0.180, 0.180, 0.055), mep_mats["led"], is_disc=True, batch_key=f"EL-LED-{dsid}")
         elif dk == "AC_INVERTER":
-            _add_mep_device_obj(did, dpos, (0.260, 0.920, 0.300), mep_mats["ac"], snap_wall_storey=dsid)
+            _add_mep_device_obj(did, dpos, (0.260, 0.920, 0.300), mep_mats["ac"], snap_wall_storey=dsid, batch_key=f"HVAC-AC-{dsid}")
         elif dk == "EXHAUST_FAN":
-            _add_mep_device_obj(did, dpos, (0.260, 0.260, 0.090), mep_mats["exhaust"])
+            _add_mep_device_obj(did, dpos, (0.260, 0.260, 0.090), mep_mats["exhaust"], batch_key=f"HVAC-EXH-{dsid}")
         else:
-            _add_mep_device_obj(did, dpos, (0.080, 0.160, 0.130), mep_mats["outlet"], snap_wall_storey=dsid)
+            _add_mep_device_obj(did, dpos, (0.080, 0.160, 0.130), mep_mats["outlet"], snap_wall_storey=dsid, batch_key=f"EL-MISC-{dsid}")
 
-    # 6D. Modular Subsystem 3D Meshes with 1:1 BIM IDs (Fire/EXIT, Lightning/Earthing, HVAC/Grease/Booster, ELV/Backup)
+    # 6D. Modular Subsystem 3D Meshes batched per `(prefix, storey)`
     def _sub_mat(sid_sub: str):
         if "fire" in sid_sub:
             return mep_mats["sub_fire"]
@@ -1509,16 +1570,35 @@ def build_scene_from_spec(spec: dict):
             return mep_mats["sub_hvac"]
         return mep_mats["sub_elv"]
 
+    def _sub_prefix(sid_sub: str, is_run: bool) -> str:
+        if "fire" in sid_sub:
+            return "FIRERUN" if is_run else "FIRE-DEV"
+        if "lightning" in sid_sub:
+            return "LTGRUN" if is_run else "LTG-DEV"
+        if "hvac" in sid_sub or "grease" in sid_sub:
+            return "DUCT" if is_run else "HVAC-DEV"
+        return "ELVRUN" if is_run else "ELV-DEV"
+
     for srun in spec.get("subsystem_runs") or []:
         sid_sub = str(srun.get("subsystem_id") or "")
         rm = max(0.013, float(srun.get("diameter_mm", 20)) / 2000.0)
-        _add_mep_tube_obj(srun["id"], srun["start_mm"], srun["end_mm"], rm, _sub_mat(sid_sub))
+        sid_sr = srun.get("storey_id") or _extract_sid(srun["id"])
+        _add_mep_tube_obj(
+            srun["id"], srun["start_mm"], srun["end_mm"], rm, _sub_mat(sid_sub),
+            batch_key=f"{_sub_prefix(sid_sub, True)}-{sid_sr}",
+        )
 
     for sdev in spec.get("subsystem_devices") or []:
         sid_sub = str(sdev.get("subsystem_id") or "")
         sz_mm = sdev.get("size_mm") or [180, 180, 140]
         sz_m = (max(0.065, sz_mm[0] / 1000.0), max(0.065, sz_mm[1] / 1000.0), max(0.065, sz_mm[2] / 1000.0))
-        _add_mep_device_obj(sdev["id"], sdev["pos_mm"], sz_m, _sub_mat(sid_sub))
+        sid_sd = sdev.get("storey_id") or _extract_sid(sdev["id"])
+        _add_mep_device_obj(
+            sdev["id"], sdev["pos_mm"], sz_m, _sub_mat(sid_sub),
+            batch_key=f"{_sub_prefix(sid_sub, False)}-{sid_sd}",
+        )
+
+    _flush_mep_batches()
 
     # Conceal diagnostic M&E pipes during beauty marketing renders, then unhide before saving .blend & .glb!
     col_mep.hide_render = True

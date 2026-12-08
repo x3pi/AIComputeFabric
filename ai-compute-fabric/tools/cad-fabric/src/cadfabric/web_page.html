@@ -1038,11 +1038,17 @@ function fillSidebarFileMeta(rel,kind,h){
  if($("dl")&&kind==="step"){$("dl").href="/api/download?path="+encodeURIComponent(rel);$("dl").textContent="Tải STEP";$("dl").hidden=false}
  if($("openbtn")&&kind==="step"){$("openbtn").textContent="Mở trong "+((cfgd&&cfgd.viewer_label)||"CAD");$("openbtn").hidden=!local;if($("openbtn").dataset.rel!==rel)$("openst").textContent="";$("openbtn").dataset.rel=rel}
 }
+function populatePartPicker(pk,pids,h){
+ if(!pk)return;
+ pk.replaceChildren(el("option","","— Bấm trên 3D để chọn ("+pids.length+") —"));
+ pk.firstChild.value="";
+ const MAX_OPT=400;
+ const sorted=pids.length>MAX_OPT?pids.filter(id=>!/^(COND-|EL-OUTLET|EL-SWITCH|EL-LED|FIT-|PIPE-)/.test(id)).concat(pids.filter(id=>/^(COND-|EL-OUTLET|EL-SWITCH|EL-LED|FIT-|PIPE-)/.test(id))).slice(0,MAX_OPT):pids;
+ for(const pid of sorted){const o=document.createElement("option");o.value=pid;const dm=activePartMeta(pid).size_mm||h.getPartBoxMm(pid);o.textContent=pid+(dm&&dm.length===3?" ("+dm.map(x=>Math.round(x)).join("×")+")":"");pk.appendChild(o)}
+}
 function syncTabPartsSidebar(t){
  const h=t&&t.h3d;if(!h||!h.partIds||!h.partIds.length)return;
- const pk=$("ppick");
- if(pk){pk.replaceChildren(el("option","","— Bấm trên 3D để chọn ("+h.partIds.length+") —"));pk.firstChild.value="";
-  for(const pid of h.partIds){const o=document.createElement("option");o.value=pid;const dm=activePartMeta(pid).size_mm||h.getPartBoxMm(pid);o.textContent=pid+(dm&&dm.length===3?" ("+dm.map(x=>Math.round(x)).join("×")+")":"");pk.appendChild(o)}}
+ populatePartPicker($("ppick"),h.partIds,h);
  bindExplodeControl(h,$("pexpw"),$("pexp"),$("pexpp"));
  bindCadToolbar(h);
  renderSelectedPart(h.selected);
@@ -1089,8 +1095,7 @@ async function mountSidebarFile3d(focusSel){
   if(curTab!=="chat"||lastVol||sidebarFile3d!==sf){h.dispose();return}
   h._rel=sf.rel;activeModelRel=sf.rel;preview3d=h;
   const pids=h.partIds||[],pk=$("ppick");
-  if(pk&&pids.length){pk.replaceChildren(el("option","","— Bấm trên 3D để chọn ("+pids.length+") —"));pk.firstChild.value="";
-   for(const pid of pids){const o=document.createElement("option");o.value=pid;const dm=activePartMeta(pid).size_mm||h.getPartBoxMm(pid);o.textContent=pid+(dm&&dm.length===3?" ("+dm.map(x=>Math.round(x)).join("×")+")":"");pk.appendChild(o)}}
+  if(pk&&pids.length)populatePartPicker(pk,pids,h);
   if(pids.length){bind3dControls(h,$("panim"),$("pplay"),$("prange"),$("ppct"),$("prst"),$("pplay_top"));bindExplodeControl(h,$("pexpw"),$("pexp"),$("pexpp"));bindCadToolbar(h)}
   else{if($("psel"))$("psel").hidden=true;if($("pexpw"))$("pexpw").hidden=true;if($("panim"))$("panim").hidden=true;if($("pcadtools"))$("pcadtools").hidden=true}
   fillSidebarFileMeta(sf.rel,sf.kind,h);syncMpickForRel(sf.rel);ensureArchBimForRel(sf.rel,h);
@@ -1206,6 +1211,7 @@ let _archMapCache={};
 let _curArchData=null;
 let _archFlVal="";
 let _archMepVal="all";
+let _archMepChosen=false;
 let _archPopBound=false;
 const _ARCH_MEP_OPTS=[
  {value:"all",label:"⚡💧 Đầy đủ (Nhà + Kết cấu + ĐN)"},
@@ -1370,8 +1376,10 @@ async function ensureArchBimForRel(rel,h){
   const flOpts=[{value:"",label:"🏢 Tất cả tầng"}];
   for(const st of (_curArchData.storeys||[]))flOpts.push({value:st.id,label:"Tầng "+st.id+" ("+(st.elevation_mm/1000).toFixed(1)+"m)"});
   if(!flOpts.some(o=>o.value===_archFlVal))_archFlVal="";
+  if(!_archMepChosen&&(h.partIds||[]).length>600)_archMepVal="arch_only";
   _bindArchMenu("varch_fl_btn","varch_fl_menu",flOpts,()=>_archFlVal,(v)=>{_archFlVal=v;applyArchFilters()});
-  _bindArchMenu("varch_mep_btn","varch_mep_menu",_ARCH_MEP_OPTS,()=>_archMepVal,(v)=>{_archMepVal=v;applyArchFilters()});
+  _bindArchMenu("varch_mep_btn","varch_mep_menu",_ARCH_MEP_OPTS,()=>_archMepVal,(v)=>{_archMepChosen=true;_archMepVal=v;applyArchFilters()});
+  if(_archMepVal!=="all"||_archFlVal)applyArchFilters();
   const secInp=$("vsec_up");
   if(secInp){
    syncSlider(secInp,null,1000);

@@ -173,6 +173,7 @@ export function parseGlb(buffer) {
   const dark = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
   const edgeMat = new THREE.LineBasicMaterial({ color: dark ? 0x0b0c0e : 0x1e2228, transparent: true, opacity: 0.32 });
 
+  const isLargeScene = (gltf.meshes || []).length > 400;
   const meshData = (gltf.meshes || []).map((meshDef) => {
     const prims = [];
     for (const pr of (meshDef.primitives || [])) {
@@ -185,7 +186,9 @@ export function parseGlb(buffer) {
         idxArr = _readAccessor(gltf, ab, binOff, binLen, pr.indices);
       }
       g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-      const bvh = buildMeshBvh(pos, idxArr);
+      const vCount = (pos.length / 3) | 0;
+      const triCount = idxArr ? ((idxArr.length / 3) | 0) : ((vCount / 3) | 0);
+      const bvh = (isLargeScene && triCount <= 64) ? null : buildMeshBvh(pos, idxArr);
       if (idxArr) {
         g.setIndex(new THREE.BufferAttribute(idxArr, 1));
       }
@@ -198,10 +201,8 @@ export function parseGlb(buffer) {
       g.computeBoundingSphere();
       g.userData.bvh = bvh;
 
-      const vCount = (pos.length / 3) | 0;
-      const triCount = idxArr ? ((idxArr.length / 3) | 0) : ((vCount / 3) | 0);
       let edgeGeom = null;
-      if (vCount > 0 && vCount <= 25000 && g.boundingBox) {
+      if (!isLargeScene && vCount > 0 && vCount <= 25000 && g.boundingBox) {
         const b = g.boundingBox;
         const edgeArr = buildCreaseEdges(pos, idxArr, [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z], 34);
         if (edgeArr.length) {
@@ -1359,14 +1360,15 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     const depthInfo = (hid && ids.length > 1) ? `[1/${ids.length}]` : "";
     showTip(hid, lastPointerX, lastPointerY, rect, depthInfo);
   };
+  const hoverMinMs = parsed.partsMap.size > 400 ? 90 : 32;
   scheduleHoverPick = () => {
     if (hoverRaf || dragging || camMoving) return;
-    const due = Math.max(0, 32 - (performance.now() - lastHoverAt));
+    const due = Math.max(0, hoverMinMs - (performance.now() - lastHoverAt));
     if (due > 0) {
       hoverRaf = requestAnimationFrame(() => {
         hoverRaf = 0;
         if (!alive || dragging || camMoving) return;
-        if (performance.now() - lastHoverAt >= 28) runHoverPick();
+        if (performance.now() - lastHoverAt >= hoverMinMs - 4) runHoverPick();
         else scheduleHoverPick();
       });
     } else {
