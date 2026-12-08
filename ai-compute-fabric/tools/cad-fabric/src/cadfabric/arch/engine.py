@@ -370,7 +370,7 @@ OUT = {
         "project_id": spec["project_id"],
         "revision": rev,
         "manifest_version": "0.29.0",
-        "cadfabric_version": "0.29.0",
+        "cadfabric_version": __import__("cadfabric").__version__,
         "spec_sha256": cur_hash,
         "all_checks_passed": res["checks"]["all_ok"],
         "gates_passed": f"{res['checks']['passed']}/{res['checks']['total']}",

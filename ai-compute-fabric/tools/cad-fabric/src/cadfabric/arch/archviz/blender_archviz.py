@@ -121,6 +121,8 @@ def _upgrade_materials_to_pbr(material_mapping: dict, rules: dict = None) -> dic
         return float(ns.get("default", 0.85))
 
     scale_by_bmat: dict[str, tuple[float, float]] = {}
+    emis_follow = set((rules.get("emission_follows_texture") or {}).get("materials") or [])
+    emis_linked: list = []
     upgraded_count = 0
     preserve_log = {}
 
@@ -159,6 +161,10 @@ def _upgrade_materials_to_pbr(material_mapping: dict, rules: dict = None) -> dic
                     mix_n.inputs[6].default_value = orig_col
                     nt.links.new(tex_c.outputs["Color"], mix_n.inputs[7])
                     nt.links.new(mix_n.outputs[2], bsdf.inputs["Base Color"])
+                if mat.name in emis_follow and "Emission Color" in bsdf.inputs:
+                    src_col = tex_c.outputs["Color"] if keep <= 0.0 else mix_n.outputs[2]
+                    nt.links.new(src_col, bsdf.inputs["Emission Color"])
+                    emis_linked.append(mat.name)
 
             if maps.get("roughness") and os.path.isfile(maps["roughness"]):
                 tex_r = nt.nodes.new("ShaderNodeTexImage")
@@ -203,7 +209,7 @@ def _upgrade_materials_to_pbr(material_mapping: dict, rules: dict = None) -> dic
             bsdf_s.inputs["Emission Strength"].default_value = 1.35
 
     return {"upgraded_materials": upgraded_count, "loaded_texture_images": len(loaded_imgs), "scale_by_bmat": scale_by_bmat,
-            "albedo_preserve": preserve_log}
+            "albedo_preserve": preserve_log, "emission_follows_texture": emis_linked}
 
 
 def cladding_zones(spec: dict, rules: dict) -> list:
@@ -981,12 +987,14 @@ def run_archviz_job(job: dict) -> dict:
         pc = (av_rules.get("fidelity") or {}).get("paint_check") or {}
         if any(os.path.basename(path).startswith(p) for p in (pc.get("shots") or [])):
             for z in cladding_zones(spec, av_rules):
-                if z.get("material_family") != "stucco_paint" or not z.get("albedo_hex"):
+                # measured zones: data flag measure_color (default: painted stucco only)
+                if not z.get("measure_color", z.get("material_family") == "stucco_paint") or not z.get("albedo_hex"):
                     continue
                 mnames = set((z.get("targets") or {}).get("material") or [])
                 pts = _sample_material_pixels(sc, cam, mnames, tuple(pc.get("grid") or (96, 54))) if mnames else []
                 paint_masks.setdefault(os.path.basename(path), []).append(
-                    {"zone_id": z.get("zone_id"), "albedo_hex": z["albedo_hex"], "materials": sorted(mnames), "points_uv": pts})
+                    {"zone_id": z.get("zone_id"), "albedo_hex": z["albedo_hex"], "materials": sorted(mnames), "points_uv": pts,
+                     "delta_c_warn": z.get("delta_c_warn"), "delta_c_fail": z.get("delta_c_fail")})
 
     # 3A. DAYLIGHT SUITE (`01..09`) — Exact pixel-identical cameras to baseline for true A/B comparison!
     _configure_hdri_and_lighting_preset("daylight", hdri_paths.get("daylight", ""), base_lights, base_emiss)

@@ -48,6 +48,23 @@ def make_mat(name: str, hex_c: str, roughness: float = 0.65, metallic: float = 0
     return mat
 
 
+def curtain_pleat_runs(x0: float, x1: float, rule: dict) -> list:
+    """Pleat-centre runs [(xa, xb, pitch)] for a sheer curtain over [x0, x1] (data: scene_build_rules.sheer_curtain).
+    open_fraction 0 = closed across the glass; otherwise the curtain is drawn to the side(s), folds compressed."""
+    span = max(0.0, x1 - x0)
+    of = min(0.95, max(0.0, float(rule.get("open_fraction", 0.0))))
+    if of <= 0.0 or span <= 0.0:
+        return [(x0, x1, float(rule.get("pleat_pitch_m", 0.08)))]
+    pitch = float(rule.get("stacked_pitch_m", 0.05))
+    stack = rule.get("stack", "both_sides")
+    covered = max(float(rule.get("min_stack_m", 0.2)), span * (1.0 - of))
+    if stack == "both_sides":
+        w = min(span / 2.0, covered / 2.0)
+        return [(x0, x0 + w, pitch), (x1 - w, x1, pitch)]
+    w = min(span, covered)
+    return [(x0, x0 + w, pitch)] if stack == "left" else [(x1 - w, x1, pitch)]
+
+
 def make_arch_glass_mat(name: str, tint_hex: str = "#DFEEF4", ior: float = 1.52, roughness: float = 0.015, refl_boost: float = 0.16):
     """Physically-based Fresnel architectural glass that passes shadow rays cleanly into the interior."""
     mat = bpy.data.materials.new(name=name)
@@ -1073,12 +1090,13 @@ def build_scene_from_spec(spec: dict):
                 if op.get("sheer_curtain") and abs(y2 - y1) < 0.05:
                     n_sl = int(op.get("side_louvers") or 0)
                     cur_span = max(0.8, (gx1 - gx0) - (0.11 * n_sl if n_sl > 0 else 0.0))
-                    n_pl = max(12, int(round(cur_span / 0.08)))
                     pleat_boxes = []
-                    for ci in range(n_pl):
-                        cx_c = gx0 + 0.05 + ci * ((cur_span - 0.10) / max(1, n_pl - 1))
-                        cy_c = gy0 + 0.10 + 0.024 * math.sin(ci * 1.4)
-                        pleat_boxes.append(((cx_c - 0.042, cy_c - 0.014, oz0 + 0.06), (cx_c + 0.042, cy_c + 0.014, oz1 - 0.06)))
+                    for cx_a, cx_b, pitch in curtain_pleat_runs(gx0 + 0.05, gx0 + cur_span - 0.05, srules.get("sheer_curtain") or {}):
+                        n_pl = max(2, int(round((cx_b - cx_a) / pitch)) + 1)
+                        for ci in range(n_pl):
+                            cx_c = cx_a + ci * ((cx_b - cx_a) / max(1, n_pl - 1))
+                            cy_c = gy0 + 0.10 + 0.024 * math.sin(ci * 1.4)
+                            pleat_boxes.append(((cx_c - 0.042, cy_c - 0.014, oz0 + 0.06), (cx_c + 0.042, cy_c + 0.014, oz1 - 0.06)))
                     _add_boxes_batched(f"{op['id']}_Pleats", pleat_boxes, mats["sheer_curtain"], col_decor)
                 if int(op.get("side_louvers") or 0) > 0 and abs(y2 - y1) < 0.05:
                     n_sl = int(op["side_louvers"])

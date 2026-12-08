@@ -64,8 +64,6 @@
     1.4
    ],
    "target_materials": [
-    "honey_oak",
-    "oak_timber",
     "IST_WoodPrimary"
    ]
   },
@@ -182,8 +180,7 @@
     "fabric_sofa",
     "IST_UpholsteryLinen",
     "IST_WovenRug",
-    "IST_AccentFabric",
-    "cane_natural"
+    "IST_AccentFabric"
    ]
   },
   {
@@ -868,6 +865,9 @@
     {"asset_id": "pbr_acg_acp_panel", "provider": "ambientcg", "provider_id": "MetalPlates017A", "kind": "pbr_texture", "category": "material.acp_panel", "tags": ["alu", "acp", "tấm ốp", "metal panel", "facade"], "physical_scale_m": [2.4, 2.4], "target_materials": []},
     {"asset_id": "pbr_acg_facade_tile", "provider": "ambientcg", "provider_id": "Tiles143", "kind": "pbr_texture", "category": "material.facade_tile", "tags": ["gạch ốp", "tile", "porcelain", "beige"], "physical_scale_m": [2.0, 2.0], "target_materials": []},
     {"asset_id": "pbr_acg_granite", "provider": "ambientcg", "provider_id": "Granite001A", "kind": "pbr_texture", "category": "material.granite", "tags": ["granite", "đá", "stone", "facade"], "physical_scale_m": [1.2, 1.2], "target_materials": []},
-    {"asset_id": "pbr_acg_wood_siding", "provider": "ambientcg", "provider_id": "WoodSiding009", "kind": "pbr_texture", "category": "material.wpc_timber", "tags": ["gỗ nhựa", "wpc", "wood siding", "plank", "lam gỗ"], "physical_scale_m": [2.4, 2.4], "target_materials": []}
+    {"asset_id": "pbr_acg_wood_siding", "provider": "ambientcg", "provider_id": "WoodSiding009", "kind": "pbr_texture", "category": "material.wpc_timber", "tags": ["gỗ nhựa", "wpc", "wood siding", "plank", "lam gỗ"], "physical_scale_m": [2.4, 2.4], "target_materials": []},
+    {"asset_id": "pbr_acg_wicker_natural", "provider": "ambientcg", "provider_id": "Wicker008A", "kind": "pbr_texture", "category": "material.wicker", "tags": ["mây tre đan", "wicker", "rattan", "cane", "natural"], "physical_scale_m": [0.3, 0.3], "target_materials": ["cane_natural"], "selected_note": "chọn bằng ảnh xem trước 2026-12-08: đan mây màu sáng tự nhiên"},
+    {"asset_id": "pbr_acg_wood_teak", "provider": "ambientcg", "provider_id": "Wood049", "kind": "pbr_texture", "category": "material.timber_exterior", "tags": ["gỗ", "teak", "wood", "exterior", "weathered"], "physical_scale_m": [1.2, 1.2], "target_materials": ["honey_oak", "oak_timber"], "selected_note": "gỗ ngoại thất ít cam: nhà hàng rev7 ΔC gỗ 7.56 -> 3.85 (đo 2026-12-08), thay fine_grained_wood"},
+    {"asset_id": "pbr_acg_wood_honey", "provider": "ambientcg", "provider_id": "Wood092", "kind": "pbr_texture", "category": "material.timber_light", "tags": ["gỗ", "oak", "wood", "light"], "physical_scale_m": [1.2, 1.2], "target_materials": [], "selected_note": "ứng viên gỗ sáng (ảnh xem trước 2026-12-08)"}
   ]
 }

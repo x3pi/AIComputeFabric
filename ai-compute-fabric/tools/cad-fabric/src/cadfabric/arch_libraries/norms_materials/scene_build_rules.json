@@ -26,6 +26,10 @@
       "reflective_upper": {"name": "UpperReflectiveGlass", "tint_hex": "#BDD4E0", "ior": 1.54, "roughness": 0.010, "refl_boost": 0.24}
     }
   },
+  "sheer_curtain": {
+    "_note": "Rèm voan sau kính (opening.sheer_curtain). open_fraction = phần ô kính để trống ở giữa (rèm dồn 2 bên); 0 = khép kín. Rèm khép kín sau kính làm cả mảng kính trông đục khi nhìn từ phố (critic 12-08).",
+    "open_fraction": 0.6, "stack": "both_sides", "pleat_pitch_m": 0.08, "stacked_pitch_m": 0.05, "min_stack_m": 0.2
+  },
   "pendants": {
     "_note": "Đèn thả mây theo cụm. energy = W Blender (điểm sáng). Cord tính từ trần hoàn thiện.",
     "front_row": {"cord_len_m": 0.30, "energy": 45.0},

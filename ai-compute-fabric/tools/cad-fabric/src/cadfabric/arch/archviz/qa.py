@@ -395,7 +395,9 @@ def measure_paint_fidelity(paint_masks: dict, renders_dir: str, pc: dict) -> lis
             row.update({"mean_hex": "#%02X%02X%02X" % tuple(int(round(v)) for v in mean),
                         "lab_render": [round(L1, 1), round(a1, 1), round(b1, 1)], "lab_design": [round(L0, 1), round(a0, 1), round(b0, 1)],
                         "delta_c": round(dc, 2), "delta_l": round(L1 - L0, 1), "delta_e76": round(math.sqrt(dc * dc + (L1 - L0) ** 2), 2),
-                        "status": "FAIL" if dc > float(pc.get("delta_c_fail", 12.0)) else ("WARN" if dc > float(pc.get("delta_c_warn", 6.0)) else "PASS")})
+                        # per-zone tolerance (e.g. grained wood) falls back to the paint_check defaults
+                        "status": "FAIL" if dc > float(z.get("delta_c_fail") or pc.get("delta_c_fail", 12.0)) else (
+                            "WARN" if dc > float(z.get("delta_c_warn") or pc.get("delta_c_warn", 6.0)) else "PASS")})
             rows.append(row)
     return rows
 
