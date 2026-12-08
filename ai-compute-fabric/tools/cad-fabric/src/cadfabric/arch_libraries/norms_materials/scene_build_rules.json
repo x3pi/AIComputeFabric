@@ -4,6 +4,7 @@
   "_note": "Quy tắc dựng cảnh 3D (chỉ hình ảnh, không đổi hình học kỹ thuật/BOQ). Ghi đè: <office_dir>/scene_build_rules.json <- spec['scene_overrides'] (deep merge). Blender đọc bản đã gộp qua spec['_scene_rules'].",
   "context": {
     "ground_extent_m": 40.0, "road_far_m": 60.0,
+    "road_markings": {"enabled": false, "_note": "Vạch đứt lòng đường (sơn trắng). lines = khoảng cách (m) từ mép bó vỉa vào lòng đường.", "lines": [3.5], "dash_m": 3.0, "gap_m": 6.0, "width_m": 0.15, "thickness_m": 0.004, "hex": "#ECECE6"},
     "reflection_trees": {"enabled": false, "_note": "Quả cầu xanh ẩn camera chỉ để phản chiếu kính — tắt mặc định (lộ trong kính, vi phạm luật không vẽ cây giả)."},
     "adjacent_buildings": {
       "enabled": false,
@@ -13,6 +14,10 @@
       "count_per_side": 2, "widths_m": [4.2, 5.0, 4.0, 6.0],
       "height_ratios_left": [0.62, 0.85, 0.55, 0.75], "height_ratios_right": [0.74, 0.58, 0.9, 0.66],
       "window_bands": true, "window_hex": "#3A3F45",
+      "townhouse_kit": {"enabled": false, "_note": "Nhà phố liền kề tham số (CONTEXT_ASSUMED): thân lùi recess_m sau các viền sàn, kính tối lùi, lan can mỗi balcony_every tầng từ tầng 2, đèn âm viền sàn. Kích thước ASSUMED.",
+                        "storey_h_m": 3.4, "slab_band_h_m": 0.22, "slab_proj_m": 0.25, "recess_m": 0.9, "side_wall_m": 0.25, "balcony_every": 2,
+                        "rail_heights_m": [0.35, 0.7, 1.05], "downlights": true, "downlight_emission": 6.0,
+                        "band_hex": "#F4F2EC", "glass_hex": "#2B3138", "rail_hex": "#E6E6E2"},
       "albedo_hex": "#A7ABAF", "roughness": 0.9,
       "_note": "Khối nhà phố liền kề tối giản 2 bên (bối cảnh CONTEXT_ASSUMED, tông trung tính). height_ratio = [trái, phải] so với chiều cao công trình."
     }
@@ -40,6 +45,9 @@
     "front_row": {"cord_len_m": 0.30, "energy": 45.0},
     "front_row_f1": {"cord_len_m": 0.32, "energy": 60.0},
     "inner_rows": {"cord_len_m": 0.72, "energy": 55.0},
+    "second_row": {"enabled": false, "_note": "Hàng chao kim loại thứ hai sau kính (tầng ban công lùi). Bật theo công thức/dự án. offset_y_m tính từ hàng đèn mây vào trong nhà.",
+                   "space_id_contains": ["BALCONY"], "offset_y_m": 1.6, "cord_len_m": 0.75, "color_hex": "#2B2B2B", "metallic": 0.6, "roughness": 0.35, "energy": 25.0,
+                   "profile": [[0.0, 0.03], [0.05, 0.09], [0.13, 0.15], [0.17, 0.165]]},
     "bulb_emission": 9.0,
     "shape": {"_note": "Chao mây đan dựng theo tham số: profile = [độ sâu từ đỉnh (m), bán kính (m)]; band_every/rib_every = mật độ đan (ô trống giữa dải ngang và gân dọc); liner_scale = lớp lót phát sáng bên trong.",
               "profile": [[0.0, 0.05], [0.04, 0.12], [0.12, 0.19], [0.22, 0.215], [0.27, 0.20]], "segments": 36, "rings": 14, "band_every": 2, "rib_every": 3, "liner_scale": 0.9}

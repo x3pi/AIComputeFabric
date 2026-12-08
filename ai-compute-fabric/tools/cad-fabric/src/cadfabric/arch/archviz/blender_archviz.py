@@ -1008,14 +1008,14 @@ def _configure_hdri_and_lighting_preset(preset_id: str, hdri_path: str, base_lig
     if p.get("world") in ("sky", "gradient"):
         hdri_path = ""  # procedural sky (Nishita, or a data colour gradient) instead of the HDRI
 
-    if p.get("world") == "gradient" and p.get("sky_gradient"):
+    def _gradient(stops_spec):
         # Vertical colour gradient by view direction: no physical-sky horizon band, colours are data.
         tc = nt.nodes.new("ShaderNodeTexCoord")
         sep = nt.nodes.new("ShaderNodeSeparateXYZ")
         mr = nt.nodes.new("ShaderNodeMapRange")
         mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = -1.0, 1.0
         ramp = nt.nodes.new("ShaderNodeValToRGB")
-        stops = blender_arch.sky_gradient_stops(p["sky_gradient"])
+        stops = blender_arch.sky_gradient_stops(stops_spec)
         els = ramp.color_ramp.elements
         while len(els) > 1:
             els.remove(els[-1])
@@ -1026,7 +1026,10 @@ def _configure_hdri_and_lighting_preset(preset_id: str, hdri_path: str, base_lig
         nt.links.new(tc.outputs["Generated"], sep.inputs["Vector"])
         nt.links.new(sep.outputs["Z"], mr.inputs["Value"])
         nt.links.new(mr.outputs["Result"], ramp.inputs["Fac"])
-        nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
+        return ramp.outputs["Color"]
+
+    if p.get("world") == "gradient" and p.get("sky_gradient"):
+        nt.links.new(_gradient(p["sky_gradient"]), bg.inputs["Color"])
     elif hdri_path and os.path.isfile(hdri_path):
         env_tex = nt.nodes.new("ShaderNodeTexEnvironment")
         env_tex.image = bpy.data.images.load(hdri_path, check_existing=True)
@@ -1050,7 +1053,21 @@ def _configure_hdri_and_lighting_preset(preset_id: str, hdri_path: str, base_lig
             nt.links.new(sky.outputs["Color"], bg.inputs["Color"])
 
     bg.inputs["Strength"].default_value = p["hdri_str"]
-    nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
+    cam_bg = p.get("camera_background") or {}
+    if cam_bg.get("sky_gradient"):
+        # What the CAMERA sees of the sky is a data gradient (e.g. clear blue); lighting, reflections and glass
+        # still come from the HDRI/sky above, so the building keeps its real light.
+        bg_cam = nt.nodes.new("ShaderNodeBackground")
+        nt.links.new(_gradient(cam_bg["sky_gradient"]), bg_cam.inputs["Color"])
+        bg_cam.inputs["Strength"].default_value = float(cam_bg.get("strength", 1.0))
+        lp = nt.nodes.new("ShaderNodeLightPath")
+        mix = nt.nodes.new("ShaderNodeMixShader")
+        nt.links.new(lp.outputs["Is Camera Ray"], mix.inputs["Fac"])
+        nt.links.new(bg.outputs["Background"], mix.inputs[1])
+        nt.links.new(bg_cam.outputs["Background"], mix.inputs[2])
+        nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    else:
+        nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
     sc.view_settings.exposure = p["exp"]
     if p.get("view_transform"):
         try:

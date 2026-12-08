@@ -25,7 +25,8 @@ def _pure_from_blender_arch(*names):
 
 
 blender_arch = _pure_from_blender_arch("lathe_weave", "sign_awning_boxes", "_DEFAULT_PENDANT_SHAPE", "pack_planter_band",
-                                      "group_names_by_regex", "preset_light_location", "sky_gradient_stops")
+                                      "group_names_by_regex", "preset_light_location", "sky_gradient_stops",
+                                      "townhouse_kit_boxes", "lane_dash_boxes")
 
 PROFILE = [[0.0, 0.05], [0.1, 0.2], [0.3, 0.1]]
 
@@ -242,6 +243,64 @@ class ParentRevision(unittest.TestCase):
                 json.dump({"from_rev": "rev7", "to_rev": "rev8"}, f)
             self.assertEqual(pipeline.parent_revision(d), "rev7")
         self.assertIn("parent_run", director.load_archviz_rules({})["critic"]["ab_before"])
+
+
+
+
+class StreetContextKit(unittest.TestCase):
+    KIT = {"storey_h_m": 3.4, "slab_band_h_m": 0.22, "slab_proj_m": 0.25, "recess_m": 0.9, "side_wall_m": 0.25,
+           "balcony_every": 2, "rail_heights_m": [0.35, 0.7, 1.05], "downlights": True}
+
+    def test_townhouse_has_a_band_per_storey_recessed_glass_and_rails_on_alternate_floors(self):
+        boxes = blender_arch.townhouse_kit_boxes(-5.0, 0.0, 0.6, 14.0, 13.6, self.KIT)   # 4 storeys of 3.4
+        tags = [b[0] for b in boxes]
+        self.assertEqual(sum(t.startswith("Band") for t in tags), 3)                     # no band on the roof line
+        self.assertEqual(sum(t.startswith("Glass") for t in tags), 4)
+        self.assertEqual(sorted({t.split("_")[0] for t in tags if t.startswith("Rail")}), ["Rail1", "Rail3"])
+        body = next(b for b in boxes if b[0] == "Body")
+        self.assertAlmostEqual(body[1][1], 0.6 + 0.9)                                      # body set back by recess
+        band = next(b for b in boxes if b[0] == "Band0")
+        self.assertAlmostEqual(band[1][1], 0.6 - 0.25)                                     # band projects in front
+        for _t, lo, hi, _m in boxes:
+            self.assertTrue(all(a < b for a, b in zip(lo, hi)), (_t, lo, hi))
+            self.assertTrue(-5.0 - 1e-9 <= lo[0] and hi[0] <= 0.0 + 1e-9, _t)
+        no_lights = blender_arch.townhouse_kit_boxes(-5.0, 0.0, 0.6, 14.0, 13.6, dict(self.KIT, downlights=False))
+        self.assertFalse(any(b[3] == "light" for b in no_lights))
+
+    def test_lane_dashes_follow_the_period_and_stay_on_the_road(self):
+        rule = {"lines": [3.5], "dash_m": 3.0, "gap_m": 6.0, "width_m": 0.15}
+        d = blender_arch.lane_dash_boxes(-16.0, 21.0, -6.65, -0.12, rule)
+        xs = [lo[0] for lo, _hi in d]
+        self.assertEqual(xs[1] - xs[0] if xs[0] > -16.0 else xs[2] - xs[1], 9.0)
+        self.assertTrue(all(lo[0] >= -16.0 and hi[0] <= 21.0 for lo, hi in d))
+        self.assertTrue(all(abs((lo[1] + hi[1]) / 2 - (-6.65 - 3.5)) < 1e-9 for lo, hi in d))
+        same = blender_arch.lane_dash_boxes(-15.0, 21.0, -6.65, -0.12, rule)               # start does not slide dashes
+        self.assertEqual({round(lo[0], 6) for lo, _ in same if lo[0] > -15.0}, {round(x, 6) for x in xs if x > -15.0})
+        self.assertEqual(blender_arch.lane_dash_boxes(0, 10, 0, 0, dict(rule, dash_m=0)), [])
+        self.assertEqual(len(blender_arch.lane_dash_boxes(0.0, 9.0, 0, 0, dict(rule, lines=[3.5, 7.0]))), 2)
+
+    def test_fnb_recipe_turns_the_street_context_on(self):
+        from cadfabric.arch import lib_store
+        r = lib_store.load_scene_build_rules(spec={"typology_id": "fnb_shophouse"})
+        self.assertTrue(r["context"]["adjacent_buildings"]["enabled"])
+        self.assertTrue(r["context"]["adjacent_buildings"]["townhouse_kit"]["enabled"])
+        self.assertEqual(r["context"]["adjacent_buildings"]["townhouse_kit"]["storey_h_m"], 3.4)   # base data kept
+        self.assertTrue(r["context"]["road_markings"]["enabled"])
+        self.assertFalse(r["pendants"]["second_row"]["enabled"])                               # project-level knob
+        base = lib_store.load_scene_build_rules(spec={"typology_id": "townhouse"})
+        self.assertFalse(base["context"]["road_markings"]["enabled"])
+
+
+class DownloadCapIsData(unittest.TestCase):
+    def test_cap_comes_from_rules_with_a_safe_default(self):
+        from unittest import mock
+        from cadfabric.arch.archviz import director, registry
+        with mock.patch.object(director, "load_archviz_rules", return_value={"asset_policy": {"max_download_mb": 250}}):
+            self.assertEqual(registry.max_asset_bytes(), 250 * 1024 * 1024)
+        with mock.patch.object(director, "load_archviz_rules", return_value={}):
+            self.assertEqual(registry.max_asset_bytes(), 80 * 1024 * 1024)
+        with mock.patch.object(director, "load_archviz_rules", side_effect=OSError("no rules")):
+            self.assertEqual(registry.max_asset_bytes(), 80 * 1024 * 1024)
 
 
 if __name__ == "__main__":

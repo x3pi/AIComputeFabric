@@ -17,7 +17,17 @@ import urllib.request
 from ... import config
 
 USER_AGENT = "CadFabric-ArchViz/0.27 (+local-openbim-studio)"
-MAX_ASSET_BYTES = 80 * 1024 * 1024
+MAX_ASSET_BYTES = 80 * 1024 * 1024  # fallback; the live cap is data: archviz_rules.asset_policy.max_download_mb
+
+
+def max_asset_bytes() -> int:
+    """Per-file download cap from archviz_rules.asset_policy.max_download_mb (office may override); default 80 MB."""
+    try:
+        from .director import load_archviz_rules
+        mb = float(((load_archviz_rules({}) or {}).get("asset_policy") or {}).get("max_download_mb") or 0)
+    except Exception:  # rules unreadable: keep the safe default
+        mb = 0.0
+    return int(mb * 1024 * 1024) if mb > 0 else MAX_ASSET_BYTES
 
 def _catalog_path() -> str:
     return os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -102,16 +112,17 @@ def _safe_download_file(url: str, dst_path: str, expected_md5: str = "", timeout
     h_md5 = hashlib.md5()
     h_sha = hashlib.sha256()
     total = 0
+    cap = max_asset_bytes()
     with urllib.request.urlopen(req, timeout=timeout) as r, open(tmp_dst, "wb") as fo:
         while True:
             chunk = r.read(65536)
             if not chunk:
                 break
             total += len(chunk)
-            if total > MAX_ASSET_BYTES:
+            if total > cap:
                 fo.close()
                 os.unlink(tmp_dst)
-                raise ValueError(f"Asset exceeds safety limit ({total} > {MAX_ASSET_BYTES}): {url}")
+                raise ValueError(f"Asset exceeds safety limit ({total} > {cap}): {url}")
             h_md5.update(chunk)
             h_sha.update(chunk)
             fo.write(chunk)
@@ -264,7 +275,7 @@ def _sync_one_ambientcg_item(item: dict, cache_dir: str, res_tier: str = "1k") -
             slot = _AMBIENTCG_SLOTS.get(suffix)
             if not slot or slot in downloaded:
                 continue
-            if zi.file_size > MAX_ASSET_BYTES:
+            if zi.file_size > max_asset_bytes():
                 raise ValueError(f"Map too large in {pid}: {fn}")
             data = zf.read(zi)
             with open(os.path.join(adir, fn), "wb") as fo:

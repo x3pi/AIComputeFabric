@@ -201,11 +201,73 @@
             "classic_european"
           ],
           "_decision": "2026-12-08: critic (0.30.0, rev8) chê đèn đường gang cổ điển châu Âu lệch phong cách phố Việt -> loại theo tag; cần mẫu đèn phố hiện đại (sổ thiếu mẫu)."
+        },
+        "lighting": {
+          "presets": {
+            "daylight": {
+              "camera_background": {
+                "sky_gradient": [
+                  [
+                    -1.0,
+                    "#A9AEB2"
+                  ],
+                  [
+                    0.0,
+                    "#DCE9F4"
+                  ],
+                  [
+                    0.06,
+                    "#BFD9F0"
+                  ],
+                  [
+                    0.3,
+                    "#8DBDE9"
+                  ],
+                  [
+                    1.0,
+                    "#5E9EDC"
+                  ]
+                ],
+                "strength": 1.0,
+                "_source": "ảnh mẫu nhà hàng: trời xanh trong không mây (màu ước lượng bằng mắt, CHƯA đo)",
+                "status": "ASSUMED"
+              }
+            }
+          }
         }
       },
       "scene_build_rules": {
         "sign_awning": {
           "enabled": true
+        },
+        "context": {
+          "road_markings": {
+            "enabled": true
+          },
+          "adjacent_buildings": {
+            "enabled": true,
+            "albedo_hex": "#EEEDE8",
+            "roughness": 0.8,
+            "count_per_side": 2,
+            "height_ratios_left": [
+              0.92,
+              0.7
+            ],
+            "height_ratios_right": [
+              0.66,
+              0.85
+            ],
+            "widths_m": [
+              5.0,
+              4.5,
+              4.0,
+              6.0
+            ],
+            "townhouse_kit": {
+              "enabled": true
+            },
+            "_decision": "2026-12-08: bật cho fnb — ảnh mẫu có nhà phố trắng 2 bên; khối xám cũ bị critic chê nên dùng bộ nhà phố tham số (viền sàn, kính lùi, lan can). CONTEXT_ASSUMED, 0 BOQ."
+          }
         }
       }
     }

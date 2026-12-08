@@ -441,6 +441,10 @@
     },
     "color_zones": []
   },
+  "asset_policy": {
+    "max_download_mb": 250,
+    "_decision": "2026-12-08: người dùng duyệt nới 80 -> 250 MB/tệp để tải cây CC0 (tree_small_02 95 MB, jacaranda 208 MB). Vẫn giữ kiểm tra MD5/SHA-256 và chặn path traversal."
+  },
   "asset_gaps": {
     "_note": "Sổ thiếu mẫu bàn giao (reports/So_Thieu_Mau_3D.md). Ghi chú theo nhóm: ảnh hưởng, văn phòng cần cung cấp gì, đã thử gì. Nhóm có trong đây nhưng chưa có mẫu duyệt cũng vào sổ.",
     "by_category": {

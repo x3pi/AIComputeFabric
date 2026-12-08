@@ -503,6 +503,60 @@ def lathe_weave(profile: list, segments: int = 36, rings: int = 14, band_every: 
     return verts, faces
 
 
+def townhouse_kit_boxes(x0: float, x1: float, y0: float, depth: float, h: float, kit: dict) -> list:
+    """Street-front townhouse massing for context (CONTEXT_ASSUMED, no BOQ): a body set back by `recess_m`
+    behind per-storey slab bands, dark recessed glazing per storey, balcony rails every `balcony_every` storeys
+    from the 2nd, a dark ground-floor shopfront and optional downlight discs under the bands.
+    -> [(tag, (x,y,z min), (x,y,z max), material_key)] with material_key in body/band/glass/rail/light."""
+    sh = float(kit.get("storey_h_m", 3.4))
+    band_h = float(kit.get("slab_band_h_m", 0.22))
+    proj = float(kit.get("slab_proj_m", 0.25))
+    rec = float(kit.get("recess_m", 0.9))
+    side = float(kit.get("side_wall_m", 0.25))
+    every = max(1, int(kit.get("balcony_every", 1)))
+    rails = [float(z) for z in (kit.get("rail_heights_m") or [0.35, 0.7, 1.05])]
+    out = [("Body", (x0, y0 + rec, 0.0), (x1, y0 + depth, h), "body")]
+    if x1 - x0 > 2.0 * side + 0.5:
+        out.append(("SideL", (x0, y0, 0.0), (x0 + side, y0 + rec, h), "body"))
+        out.append(("SideR", (x1 - side, y0, 0.0), (x1, y0 + rec, h), "body"))
+    gx0, gx1 = x0 + side + 0.15, x1 - side - 0.15
+    k, z = 0, 0.0
+    while z + sh <= h + 1e-6:
+        zt = z + sh
+        if zt < h - 0.05:
+            out.append((f"Band{k}", (x0, y0 - proj, zt - band_h), (x1, y0 + rec, zt), "band"))
+            if kit.get("downlights", True):
+                cx = 0.5 * (x0 + x1)
+                out.append((f"Light{k}", (cx - 0.09, y0 + 0.25, zt - band_h - 0.012), (cx + 0.09, y0 + 0.43, zt - band_h), "light"))
+        if gx1 - gx0 > 0.4:
+            out.append((f"Glass{k}", (gx0, y0 + rec - 0.04, z + (0.05 if k == 0 else 0.25)), (gx1, y0 + rec, zt - band_h - 0.25), "glass"))
+        if k >= 1 and (k - 1) % every == 0 and zt < h + 1e-6:
+            for j, zr in enumerate(rails):
+                out.append((f"Rail{k}_{j}", (x0 + side, y0 - 0.02, z + zr), (x1 - side, y0 + 0.02, z + zr + 0.035), "rail"))
+        z, k = zt, k + 1
+    return out
+
+
+def lane_dash_boxes(x_from: float, x_to: float, y_curb: float, z_top: float, rule: dict) -> list:
+    """Dashed lane lines painted on the road, `lines` = offsets (m) from the curb edge into the road.
+    -> [((x,y,z min), (x,y,z max))]; dashes start at a multiple of the period so they do not slide with x_from."""
+    dash, gap = float(rule.get("dash_m", 3.0)), float(rule.get("gap_m", 6.0))
+    wid, th = float(rule.get("width_m", 0.15)), float(rule.get("thickness_m", 0.004))
+    period = dash + gap
+    if period <= 0 or dash <= 0:
+        return []
+    out = []
+    for off in rule.get("lines") or [3.5]:
+        yc = y_curb - float(off)
+        x = math.floor(x_from / period) * period
+        while x < x_to:
+            a, b = max(x, x_from), min(x + dash, x_to)
+            if b > a:
+                out.append(((a, yc - wid / 2.0, z_top), (b, yc + wid / 2.0, z_top + th)))
+            x += period
+    return out
+
+
 def sign_awning_boxes(x0: float, x1: float, y_front: float, z_under: float, aw: dict):
     """Slatted timber awning under a sign box (data: scene_build_rules.sign_awning). Slats run out from the facade
     (along -Y) on a back ledger and a front fascia beam, carried by brackets; the tilt drops the outer edge.
@@ -646,6 +700,26 @@ def _add_rattan_pendant(tag: str, lx: float, ly: float, z_ceil: float, mats: dic
     lt.data.energy = energy
     lt.data.shadow_soft_size = 0.16
     lt.data.color = (1.0, 0.73, 0.38)
+    _link_col(lt, col)
+
+
+def _add_dome_pendant(tag: str, lx: float, ly: float, z_ceil: float, col, rule: dict):
+    """Solid metal dome pendant (e.g. a second, darker row behind the glass). Shape, colour, cord, light: data
+    (scene_build_rules.pendants.second_row)."""
+    prof = rule.get("profile") or [[0.0, 0.03], [0.05, 0.09], [0.13, 0.15], [0.17, 0.165]]
+    cord = float(rule.get("cord_len_m", 0.75))
+    shell = make_mat(f"DomePendant_{rule.get('color_hex', '#2B2B2B')}", rule.get("color_hex") or "#2B2B2B",
+                     roughness=float(rule.get("roughness", 0.35)), metallic=float(rule.get("metallic", 0.6)))
+    add_cyl(f"Cord_{tag}", 0.005, cord, (lx, ly, z_ceil - cord * 0.5), shell, col, vertices=10)
+    z_top = z_ceil - cord
+    v, f = lathe_weave(prof, 32, 8, scale=1.0, solid=True)
+    _mesh_object(f"DomePendant_{tag}", v, f, (lx, ly, z_top), shell, col)
+    depth = max(d for d, _r in prof)
+    _fops.light_add(type="POINT", location=(lx, ly, z_top - depth * 0.85))
+    lt = bpy.context.active_object
+    lt.data.energy = float(rule.get("energy", 25.0))
+    lt.data.shadow_soft_size = 0.08
+    lt.data.color = (1.0, 0.76, 0.45)
     _link_col(lt, col)
 
 
@@ -1094,6 +1168,11 @@ def build_scene_from_spec(spec: dict):
         add_box("CTX_Curb", (-ext_side, -6.65 if ext_side > 10 else -2.80, -0.22), (W + ext_side, -6.5 if ext_side > 10 else -2.65, 0.01), mats["plinth_white"], col_decor)
         _road_far = float(((srules.get("context") or {}).get("road_far_m")) or 24.0)
         add_box("CTX_Asphalt", (-max(16.0, ext_side), -_road_far, -0.24), (W + max(16.0, ext_side), -6.65 if ext_side > 10 else -2.80, -0.12), mats["asphalt"], col_decor)
+        _rm = (srules.get("context") or {}).get("road_markings") or {}
+        if _rm.get("enabled"):
+            _dashes = lane_dash_boxes(-max(16.0, ext_side), W + max(16.0, ext_side), -6.65 if ext_side > 10 else -2.80, -0.12, _rm)
+            if _dashes:
+                _add_boxes_batched("CTX_LaneMarkings", _dashes, make_mat("RoadMarkingPaint", _rm.get("hex") or "#ECECE6", roughness=0.6), col_decor)
         add_box("CTX_ShopPlinth", (0.0, -0.12, 0.0), (W, 0.30, 0.12), mats["plinth_white"], col_main)
         add_box("CTX_GroundRear", (-ext_side, 0.0, -0.20), (W + ext_side, D + 8.0, -0.02), mats["sidewalk"], col_decor)
 
@@ -1126,6 +1205,15 @@ def build_scene_from_spec(spec: dict):
             hrr = adj.get("height_ratios_right") or [hr[-1]]
             n_side = int(adj.get("count_per_side") or 1)
             win_mat = make_mat("ContextWindowDark", adj.get("window_hex") or "#3A3F45", roughness=0.25) if adj.get("window_bands") else None
+            kit = adj.get("townhouse_kit") or {}
+            if kit.get("enabled"):
+                kit_mats = {
+                    "body": adj_mat,
+                    "band": make_mat("ContextSlabBand", kit.get("band_hex") or adj.get("albedo_hex") or "#F2F0EA", roughness=0.7),
+                    "glass": make_mat("ContextGlazingDark", kit.get("glass_hex") or "#2B3138", roughness=0.08),
+                    "rail": make_mat("ContextRail", kit.get("rail_hex") or "#E8E8E4", roughness=0.4),
+                    "light": make_mat("ContextDownlight", kit.get("downlight_hex") or "#FFE7C2", roughness=0.5, emission_strength=float(kit.get("downlight_emission", 6.0))),
+                }
             for side, hlist, sgn in (("L", hl, -1), ("R", hrr, 1)):
                 if (side == "L" and skip_k and float(site_d.get(skip_k[0]) or 0) > 0) or \
                         (side == "R" and len(skip_k) > 1 and float(site_d.get(skip_k[1]) or 0) > 0):
@@ -1135,6 +1223,11 @@ def build_scene_from_spec(spec: dict):
                     bw = float(widths[k % len(widths)])
                     bh = tot_h * float(hlist[k % len(hlist)])
                     x0b, x1b = (edge - bw, edge) if side == "L" else (edge, edge + bw)
+                    if kit.get("enabled"):
+                        for tag, bmin, bmax, mk in townhouse_kit_boxes(x0b, x1b, y0a, ad, bh, kit):
+                            add_box(f"CTX_AdjacentBuilding_{side}{k}_{tag}", bmin, bmax, kit_mats[mk], col_decor)
+                        edge = x0b if side == "L" else x1b
+                        continue
                     add_box(f"CTX_AdjacentBuilding_{side}{k}", (x0b, y0a, 0.0), (x1b, y0a + ad, bh), adj_mat, col_decor)
                     if win_mat is not None:
                         # dark window bands per storey (3.4 m) so blocks read as buildings, not plain massing
@@ -1503,10 +1596,14 @@ def build_scene_from_spec(spec: dict):
                             _pi = pend_r.get("inner_rows") or {}
                             _add_rattan_pendant(f"{fx['id']}_In_{dy_l:.1f}_{dx_l:.1f}", dx_l, dy_l, pz + 0.65, mats, col_decor, cord_len=float(_pi.get("cord_len_m", 0.72)), energy=float(_pi.get("energy", 55.0)), shape=(srules.get("pendants") or {}).get("shape"))
             else:
+                _sr = pend_r.get("second_row") or {}
+                _sr_on = bool(_sr.get("enabled")) and any(z in str(fx.get("space_id") or "") for z in (_sr.get("space_id_contains") or ["BALCONY"]))
                 for li in range(n_l):
                     lx = (0.88 + li * ((W - 1.76) / max(1, n_l - 1))) if n_l > 1 else px
                     _pr = pend_r.get("front_row") or {}
                     _add_rattan_pendant(f"{fx['id']}_{li}", lx, py, pz, mats, col_main, cord_len=float(_pr.get("cord_len_m", 0.32)), energy=float(_pr.get("energy", 80.0)), shape=(srules.get("pendants") or {}).get("shape"))
+                    if _sr_on:
+                        _add_dome_pendant(f"{fx['id']}_R2_{li}", lx, py + float(_sr.get("offset_y_m", 1.6)), pz, col_decor, _sr)
         elif ((spec.get("_render_profiles") or {}).get(sku) or {}).get("kind") == "shelf_screen":
             # open display: low shelving + full-width glass screen above (sightline into the kitchen stays open)
             rp = spec["_render_profiles"][sku]

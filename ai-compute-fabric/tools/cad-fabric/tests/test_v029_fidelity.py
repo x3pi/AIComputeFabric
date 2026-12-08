@@ -35,7 +35,7 @@ class SceneRulesTest(unittest.TestCase):
 
 class LightingRulesDataTest(unittest.TestCase):
     KNOWN = {"world", "hdri_str", "sun_e", "sun_rot", "sun_col", "int_mult", "exp", "view_transform", "look", "sky_sun_elevation_deg",
-             "sky_sun_rotation_deg", "sky_tint_hex", "hdri_rotation_deg", "emission_mult", "sky_gradient", "preset_lights", "_decision"}
+             "sky_sun_rotation_deg", "sky_tint_hex", "hdri_rotation_deg", "emission_mult", "sky_gradient", "preset_lights", "_decision", "camera_background"}
 
     def test_presets_use_known_keys_and_values(self):
         r = director.load_archviz_rules({})
