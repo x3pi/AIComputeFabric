@@ -704,7 +704,16 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         core_d = max(core_d, max(required_u_stair_length_mm(h, _fw, _R["stair_landing_min_mm"]) for h in _hs)
                      + max(int(_R["stair_floor_landing_min_mm"]), _fw) + 200)
         core_d = int(math.ceil(core_d / 50.0) * 50)
-    y_mid1 = max(y_b0 + 3600, min(y_b1 - core_d - 3200, y_mid1))
+    # rear room depth = y_b1 - core_d - y_mid1 - 250: keep it deep enough for the rear furniture presets
+    # (rules), the front keeping its 3600 minimum; the room fit wins over the typology's front share.
+    from .arch_checks import load_design_rules as _ldr_rm
+    _Rrm = _ldr_rm()
+    _rear_need = int(_Rrm["rear_room_min_depth_mm"])
+    _by_furn = _Rrm.get("room_min_depth_by_furniture_mm") or {}
+    for _i, _sp in enumerate(storey_plans, start=1):
+        _rf = str(_sp.get("rear_furniture") or "").strip().lower()
+        _rear_need = max(_rear_need, int(_by_furn.get(_rf, 0)))
+    y_mid1 = max(y_b0 + 3600, min(y_b1 - core_d - (_rear_need + 250), y_mid1))
     y_mid2 = y_mid1 + core_d
 
     if is_central_highrise:
@@ -1535,6 +1544,9 @@ def plan_from_nl(request_text: str, project_dir: str, ask_fn, has_reference_imag
                 indent=2,
             )
 
+    # keep the program the planner compiled: a later replan (new rules / planner) recompiles THIS, no LLM, no guessing
+    with open(os.path.join(rev1_dir, "building_program.json"), "w", encoding="utf-8") as f:
+        json.dump(params, f, ensure_ascii=False, indent=2)
     spath = os.path.join(rev1_dir, "design_spec.json")
     with open(spath, "w", encoding="utf-8") as f:
         json.dump(spec, f, ensure_ascii=False, indent=2)

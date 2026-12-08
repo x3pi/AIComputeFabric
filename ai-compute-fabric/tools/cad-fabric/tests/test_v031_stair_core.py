@@ -196,3 +196,33 @@ class PlannerEndToEnd(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RearRoomFitsItsFurniture(unittest.TestCase):
+    def _rear(self, rear_furniture):
+        prog = {"project_name": "r", "building_type": "restaurant", "width_mm": 5000, "depth_mm": 18000, "rear_setback_mm": 1500,
+                "storey_plans": [{"name": "T1", "height_mm": 4200, "rear_furniture": "commercial_kitchen"},
+                                 {"name": "T2", "height_mm": 3600, "rear_furniture": rear_furniture}]}
+        spec = nl_planner.compile_building_program_to_spec(prog)
+        return {sp["storey_id"]: sp["rect_mm"][3] for sp in spec["spaces"] if sp["id"].endswith("-REAR")}, spec
+
+    def test_vip_rear_room_gets_the_depth_of_its_full_set(self):
+        need = int(R["room_min_depth_by_furniture_mm"]["vip_round"])
+        depths, spec = self._rear("vip_round")
+        self.assertTrue(all(d >= need for d in depths.values()), depths)
+        self.assertTrue(any(f["sku"] == "KIT-PANTRY-SERVICE-1800" for f in spec["fixtures"] if f["storey_id"] == "F2"))
+        plain, _ = self._rear("")
+        self.assertTrue(all(d < need for d in plain.values()), plain)                 # only asked-for depth
+        self.assertTrue(all(d >= int(R["rear_room_min_depth_mm"]) for d in plain.values()), plain)
+
+
+class PlannerKeepsItsProgram(unittest.TestCase):
+    def test_plan_from_nl_writes_building_program_next_to_rev1(self):
+        import json
+        import os
+        import tempfile
+        prog = {"name": "p", "building_type": "townhouse", "width_mm": 5000, "depth_mm": 16000, "floors": 2}
+        with tempfile.TemporaryDirectory() as d:
+            nl_planner.plan_from_nl("nhà phố 5x16 2 tầng", d, lambda system, user, **kw: (json.dumps(prog), {}))
+            saved = json.load(open(os.path.join(d, "revisions", "rev1", "building_program.json"), encoding="utf-8"))
+        self.assertEqual((saved["width_mm"], saved["depth_mm"], saved["floors"]), (5000, 16000, 2))
