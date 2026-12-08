@@ -16,255 +16,32 @@ import urllib.parse
 import urllib.request
 from ... import config
 
-USER_AGENT = "CadFabric-ArchViz/0.26 (+local-openbim-studio)"
+USER_AGENT = "CadFabric-ArchViz/0.27 (+local-openbim-studio)"
 MAX_ASSET_BYTES = 80 * 1024 * 1024
 
-# Curated MVP Catalog of 100% Real, Upstream-Verified Poly Haven CC0-1.0 Assets
-# (Queried directly against `https://api.polyhaven.com/assets` — zero invented IDs!)
-CURATED_CC0_CATALOG: list[dict] = [
-    # --- 1. PBR TEXTURE SETS (`1k` jpg Diffuse + nor_gl + Rough, real physical scale in meters) ---
-    {
-        "asset_id": "pbr_oak_fine_wood",
-        "provider": "polyhaven",
-        "provider_id": "fine_grained_wood",
-        "kind": "pbr_texture",
-        "category": "material.wood_oak",
-        "tags": ["gỗ sồi", "oak", "wood", "timber", "floor", "slat", "warm", "japandi"],
-        "physical_scale_m": [1.4, 1.4],
-        "target_materials": ["honey_oak", "oak_timber", "IST_WoodPrimary"],
-    },
-    {
-        "asset_id": "pbr_walnut_veneer",
-        "provider": "polyhaven",
-        "provider_id": "american_walnut_veneer",
-        "kind": "pbr_texture",
-        "category": "material.wood_walnut",
-        "tags": ["gỗ óc chó", "walnut", "dark wood", "altar", "handrail", "indochine"],
-        "physical_scale_m": [1.2, 1.2],
-        "target_materials": ["dark_timber", "IST_WoodSecondary"],
-    },
-    {
-        "asset_id": "pbr_beige_stucco_wall",
-        "provider": "polyhaven",
-        "provider_id": "beige_wall_001",
-        "kind": "pbr_texture",
-        "category": "material.plaster_stucco",
-        "tags": ["tường vữa", "stucco", "plaster", "cream", "wabi-sabi", "wall"],
-        "physical_scale_m": [2.2, 2.2],
-        "target_materials": ["stucco_cream", "IST_WallPanel"],
-    },
-    {
-        "asset_id": "pbr_travertine_floor_tile",
-        "provider": "polyhaven",
-        "provider_id": "marble_01",
-        "kind": "pbr_texture",
-        "category": "material.floor_tile",
-        "tags": ["gạch lát nền", "porcelain", "travertine", "tile", "600x600", "stone"],
-        "physical_scale_m": [2.2, 2.2],
-        "target_materials": ["floor_tile"],
-    },
-    {
-        "asset_id": "pbr_marble_bookmatch",
-        "provider": "polyhaven",
-        "provider_id": "marble_01",
-        "kind": "pbr_texture",
-        "category": "material.stone_marble",
-        "tags": ["đá vân mây", "marble", "travertine", "quartz", "island", "feature_wall"],
-        "physical_scale_m": [2.4, 2.4],
-        "target_materials": ["IST_StoneBookmatch"],
-    },
-    {
-        "asset_id": "pbr_rough_linen_fabric",
-        "provider": "polyhaven",
-        "provider_id": "rough_linen",
-        "kind": "pbr_texture",
-        "category": "material.fabric_linen",
-        "tags": ["vải lanh", "linen", "sofa", "upholstery", "rug", "curtain", "boucle"],
-        "physical_scale_m": [0.65, 0.65],
-        "target_materials": ["fabric_sofa", "IST_UpholsteryLinen", "IST_WovenRug", "IST_AccentFabric", "cane_natural"],
-    },
-    {
-        "asset_id": "pbr_stone_garden_pavers",
-        "provider": "polyhaven",
-        "provider_id": "concrete_pavers_02",
-        "kind": "pbr_texture",
-        "category": "material.stone_paver",
-        "tags": ["đá lát sân vườn", "paver", "basalt", "sidewalk", "non-slip", "R11", "driveway"],
-        "physical_scale_m": [2.0, 2.0],
-        "target_materials": ["sidewalk", "basalt_stone"],
-    },
-    {
-        "asset_id": "pbr_garden_leafy_grass",
-        "provider": "polyhaven",
-        "provider_id": "leafy_grass",
-        "kind": "pbr_texture",
-        "category": "material.grass_lawn",
-        "tags": ["thảm cỏ", "grass", "lawn", "garden", "meadow"],
-        "physical_scale_m": [2.5, 2.5],
-        "target_materials": ["grass_lawn"],
-    },
-    {
-        "asset_id": "pbr_clay_roof_tiles",
-        "provider": "polyhaven",
-        "provider_id": "clay_roof_tiles_02",
-        "kind": "pbr_texture",
-        "category": "material.roof_tile",
-        "tags": ["ngói lợp mái", "roof", "tile", "slate", "pitched_roof"],
-        "physical_scale_m": [1.8, 1.8],
-        "target_materials": ["roof_tile"],
-    },
-    {
-        "asset_id": "pbr_street_asphalt",
-        "provider": "polyhaven",
-        "provider_id": "asphalt_02",
-        "kind": "pbr_texture",
-        "category": "material.asphalt",
-        "tags": ["nhựa đường", "asphalt", "road", "street"],
-        "physical_scale_m": [3.0, 3.0],
-        "target_materials": ["asphalt"],
-    },
+def _catalog_path() -> str:
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                        "arch_libraries", "norms_materials", "archviz_asset_catalog.json")
 
-    # --- 2. 3D BOTANICAL TREES, SHRUBS & ARCHITECTURAL DECOR PROPS (`gltf` 1k CC0) ---
-    {
-        "asset_id": "mod_garden_tree_02",
-        "provider": "polyhaven",
-        "provider_id": "shrub_03",
-        "kind": "model_3d",
-        "category": "vegetation.tree",
-        "tags": ["cây bóng mát", "cây ăn quả", "tree", "garden", "orchard", "foliage"],
-        "target_height_m": 2.4,
-        "role_default": "APPROVED_PRODUCT",
-    },
-    {
-        "asset_id": "mod_shrub_garden_01",
-        "provider": "polyhaven",
-        "provider_id": "shrub_01",
-        "kind": "model_3d",
-        "category": "vegetation.shrub",
-        "tags": ["bụi cây", "bồn hoa", "planter", "hedge", "shrub", "tropical"],
-        "target_height_m": 0.65,
-        "role_default": "VISUAL_ONLY",
-    },
-    {
-        "asset_id": "mod_shrub_garden_02",
-        "provider": "polyhaven",
-        "provider_id": "shrub_02",
-        "kind": "model_3d",
-        "category": "vegetation.shrub",
-        "tags": ["cây bụi sân vườn", "shrub", "koi_border", "herb"],
-        "target_height_m": 0.58,
-        "role_default": "VISUAL_ONLY",
-    },
-    {
-        "asset_id": "mod_potted_plant_01",
-        "provider": "polyhaven",
-        "provider_id": "potted_plant_01",
-        "kind": "model_3d",
-        "category": "vegetation.indoor_pot",
-        "tags": ["chậu cây nội thất", "potted plant", "indoor", "living", "terrace"],
-        "target_height_m": 1.15,
-        "role_default": "VISUAL_ONLY",
-    },
-    {
-        "asset_id": "mod_potted_plant_02",
-        "provider": "polyhaven",
-        "provider_id": "potted_plant_02",
-        "kind": "model_3d",
-        "category": "vegetation.indoor_pot",
-        "tags": ["chậu cây cảnh", "potted plant", "balcony", "bedroom", "hall"],
-        "target_height_m": 0.85,
-        "role_default": "VISUAL_ONLY",
-    },
-    {
-        "asset_id": "mod_potted_plant_04",
-        "provider": "polyhaven",
-        "provider_id": "potted_plant_04",
-        "kind": "model_3d",
-        "category": "vegetation.indoor_pot",
-        "tags": ["cây xanh góc phòng", "potted plant", "zen", "tropical"],
-        "target_height_m": 1.35,
-        "role_default": "VISUAL_ONLY",
-    },
-    {
-        "asset_id": "mod_tea_set_01",
-        "provider": "polyhaven",
-        "provider_id": "tea_set_01",
-        "kind": "model_3d",
-        "category": "prop.tableware_tea",
-        "tags": ["bộ ấm trà", "tea set", "teapot", "cups", "thiền trà", "chòi trà", "bàn khách"],
-        "target_height_m": 0.16,
-        "role_default": "VISUAL_ONLY",
-    },
-    {
-        "asset_id": "mod_ceramic_vase_01",
-        "provider": "polyhaven",
-        "provider_id": "ceramic_vase_01",
-        "kind": "model_3d",
-        "category": "prop.ceramic_decor",
-        "tags": ["bình gốm", "lọ hoa", "ceramic", "vase", "credenza", "altar", "shelf"],
-        "target_height_m": 0.30,
-        "role_default": "VISUAL_ONLY",
-    },
-    {
-        "asset_id": "mod_decorative_books_01",
-        "provider": "polyhaven",
-        "provider_id": "book_encyclopedia_set_01",
-        "kind": "model_3d",
-        "category": "prop.books",
-        "tags": ["sách trang trí", "books", "coffee table", "nightstand", "reading"],
-        "target_height_m": 0.14,
-        "role_default": "VISUAL_ONLY",
-    },
-    {
-        "asset_id": "mod_wooden_bowl_01",
-        "provider": "polyhaven",
-        "provider_id": "wooden_bowl_01",
-        "kind": "model_3d",
-        "category": "prop.kitchen_dining",
-        "tags": ["âu gỗ", "bát đĩa", "dining table", "kitchen island", "fruit bowl"],
-        "target_height_m": 0.12,
-        "role_default": "VISUAL_ONLY",
-    },
-    {
-        "asset_id": "mod_lantern_01",
-        "provider": "polyhaven",
-        "provider_id": "Lantern_01",
-        "kind": "model_3d",
-        "category": "prop.lantern",
-        "tags": ["đèn lồng", "lantern", "tea pavilion", "terrace", "garden"],
-        "target_height_m": 0.36,
-        "role_default": "VISUAL_ONLY",
-    },
 
-    # --- 3. EQUIRECTANGULAR HDRI SKIES (`1k` `.exr` CC0 for Daylight, Golden Hour & Blue Hour!) ---
-    {
-        "asset_id": "hdri_daylight_clear",
-        "provider": "polyhaven",
-        "provider_id": "kloofendal_48d_partly_cloudy_puresky",
-        "kind": "hdri_sky",
-        "category": "lighting.daylight",
-        "tags": ["ban ngày", "daylight", "sunny", "partly cloudy", "clear sky"],
-        "preset": "daylight",
-    },
-    {
-        "asset_id": "hdri_golden_sunset",
-        "provider": "polyhaven",
-        "provider_id": "belfast_sunset_puresky",
-        "kind": "hdri_sky",
-        "category": "lighting.golden_hour",
-        "tags": ["hoàng hôn", "golden hour", "sunset", "warm sky"],
-        "preset": "golden_hour",
-    },
-    {
-        "asset_id": "hdri_blue_hour_dusk",
-        "provider": "polyhaven",
-        "provider_id": "evening_road_01_puresky",
-        "kind": "hdri_sky",
-        "category": "lighting.blue_hour",
-        "tags": ["chập tối", "blue hour", "twilight", "dusk", "evening"],
-        "preset": "blue_hour",
-    },
-]
+def load_asset_catalog_doc(company_dir: str = None) -> dict:
+    """Asset catalog is data: base `archviz_asset_catalog.json` <- `<company_dir>/archviz_asset_catalog.json`
+    (entries with the same asset_id replace the base entry; new ones are appended)."""
+    with open(_catalog_path(), encoding="utf-8") as f:
+        doc = json.load(f)
+    if company_dir and os.path.isfile(os.path.join(company_dir, "archviz_asset_catalog.json")):
+        with open(os.path.join(company_dir, "archviz_asset_catalog.json"), encoding="utf-8") as f:
+            extra = json.load(f)
+        by_id = {a["asset_id"]: a for a in doc["assets"]}
+        for a in extra.get("assets") or []:
+            by_id[a["asset_id"]] = a
+        doc["assets"] = list(by_id.values())
+        doc["license_by_provider"] = {**doc.get("license_by_provider", {}), **(extra.get("license_by_provider") or {})}
+    return doc
+
+
+# Curated catalog of upstream-verified assets (zero invented IDs) — loaded from data, not code.
+CURATED_CC0_CATALOG: list[dict] = load_asset_catalog_doc()["assets"]
 
 
 def archviz_cache_dir(cfg: dict = None) -> str:
@@ -442,16 +219,24 @@ def _sync_one_polyhaven_item(item: dict, cache_dir: str, res_tier: str = "1k") -
         "entry_file": os.path.join(adir, entry_rel),
         "files": downloaded,
         "sha256": primary_sha,
-        "license": {
-            "id": "CC0-1.0",
-            "url": "https://polyhaven.com/license",
-            "commercial_render": True,
-            "redistribute_model": True,
-            "attribution": f"Poly Haven CC0-1.0 ({pid} — https://polyhaven.com/a/{pid})",
-            "review_status": "APPROVED",
-        },
+        "license": _license_record("polyhaven", pid),
         "retrieved_at": now_iso,
         "meta": {k: v for k, v in item.items() if k not in ("asset_id", "provider", "provider_id", "kind", "category", "tags")},
+    }
+
+
+def _license_record(provider: str, pid: str) -> dict:
+    """License comes from the catalog's `license_by_provider` (data). A provider without a reviewed
+    license record is QUARANTINED, never auto-approved."""
+    lic = (load_asset_catalog_doc().get("license_by_provider") or {}).get(provider)
+    if not lic or lic.get("commercial_render") is None or lic.get("redistribute_model") is None:
+        return {"id": None, "url": None, "commercial_render": False, "redistribute_model": False,
+                "attribution": None, "review_status": "QUARANTINED"}
+    return {
+        "id": lic["id"], "url": lic.get("url"),
+        "commercial_render": bool(lic["commercial_render"]), "redistribute_model": bool(lic["redistribute_model"]),
+        "attribution": f"{provider} {lic['id']} ({pid} — https://polyhaven.com/a/{pid})" if provider == "polyhaven" else f"{provider} {lic['id']} ({pid})",
+        "review_status": "APPROVED",
     }
 
 
@@ -465,6 +250,12 @@ def sync_curated_cc0_assets(cfg: dict = None, kinds: tuple = ("pbr_texture", "mo
             continue
         row = conn.execute("SELECT provider_id, entry_file, review_status FROM assets WHERE asset_id = ?", (item["asset_id"],)).fetchone()
         if row and row["provider_id"] == item["provider_id"] and row["review_status"] == "APPROVED" and os.path.isfile(row["entry_file"]):
+            # Files already verified: refresh catalog metadata (category, tags, real dimensions) without re-downloading.
+            old_meta = json.loads(conn.execute("SELECT meta_json FROM assets WHERE asset_id = ?", (item["asset_id"],)).fetchone()[0] or "{}")
+            new_meta = {"license": old_meta.get("license"), **{k: v for k, v in item.items() if k not in ("asset_id", "provider", "provider_id", "kind", "category", "tags")}}
+            conn.execute("UPDATE assets SET category = ?, tags_json = ?, meta_json = ? WHERE asset_id = ?",
+                         (item["category"], json.dumps(item.get("tags") or [], ensure_ascii=False), json.dumps(new_meta, ensure_ascii=False), item["asset_id"]))
+            conn.commit()
             skipped.append(item["asset_id"])
             continue
         try:
@@ -574,6 +365,10 @@ def export_third_party_licenses_md(used_asset_ids: list[str], reg: dict[str, dic
         lines.append(
             f"| `{aid}` | [{r['provider']}:{r['provider_id']}]({url}) | `{r['kind']}` | `{r['license_id']}` | `{r['sha256'][:16]}` | `{r['review_status']}` |"
         )
+    credits = sorted({(load_asset_catalog_doc().get("license_by_provider") or {}).get(reg[a]["provider"], {}).get("api_credit", "")
+                      for a in set(used_asset_ids) if a in reg} - {""})
+    if credits:
+        lines += ["", "## Ghi nguồn dịch vụ tải asset", ""] + [f"- {c}" for c in credits]
     lines.append("")
     return "\n".join(lines)
 

@@ -13,10 +13,44 @@ import json
 import math
 import os
 import random
+import re
 from ... import advisors, config
 from ...llm import LLM
 from . import registry
 
+
+
+def load_archviz_rules(spec: dict = None, company_dir: str = None) -> dict:
+    """ArchViz rules are data: base `archviz_rules.json` <- `<company_dir>/archviz_rules.json` <- spec['archviz_overrides']."""
+    from ..lib_store import _base_dir, _deep_merge
+    with open(os.path.join(_base_dir(), "norms_materials", "archviz_rules.json"), encoding="utf-8") as f:
+        rules = json.load(f)
+    if company_dir and os.path.isfile(os.path.join(company_dir, "archviz_rules.json")):
+        with open(os.path.join(company_dir, "archviz_rules.json"), encoding="utf-8") as f:
+            rules = _deep_merge(rules, json.load(f))
+    if spec and isinstance(spec.get("archviz_overrides"), dict):
+        rules = _deep_merge(rules, spec["archviz_overrides"])
+    return rules
+
+
+def _deep_merge_rules(base: dict, over: dict) -> dict:
+    from ..lib_store import _deep_merge
+    return _deep_merge(base, over)
+
+
+def registry_role(approved_reg: dict, aid: str, default: str) -> str:
+    return ((approved_reg.get(aid) or {}).get("meta") or {}).get("role_default") or default
+
+
+def asset_coverage(approved_reg: dict, rules: dict) -> dict:
+    """Count approved assets per MVP category (§4.2). Missing groups are BLOCKED, never faked with primitives."""
+    req = ((rules.get("mvp_coverage") or {}).get("required_categories")) or {}
+    rows = []
+    for cat, need in req.items():
+        have = sorted(a for a, r in approved_reg.items() if (r.get("kind") == cat) or str(r.get("category") or "").startswith(cat))
+        rows.append({"category": cat, "required": need, "approved": len(have), "asset_ids": have,
+                     "status": "OK" if len(have) >= need else ("PARTIAL" if have else "BLOCKED")})
+    return {"rows": rows, "blocked": [r["category"] for r in rows if r["status"] == "BLOCKED"]}
 
 class TokenUsageLedger:
     """Tracks exact prompt/completion token split between local `Qwen` worker ($0) and external `Claude` advisor."""
@@ -264,6 +298,12 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
     def _add_prop(obj_id: str, aid: str, role: str, rel: str, parent_id: str, sid: str, room_id: str, pos_m: tuple[float, float, float], rot_deg: float, target_h_m: float):
         if aid not in approved_reg:
             return
+        dims = (approved_reg[aid].get("meta") or {}).get("dimensions_mm")
+        real_h = round(float(dims[2]) / 1000.0, 3) if dims else None
+        if target_h_m is None:
+            if not real_h:
+                return
+            target_h_m = real_h
         used_assets.add(aid)
         placements.append({
             "object_id": obj_id,
@@ -279,10 +319,18 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
             "location_m": [round(float(v), 4) for v in pos_m],
             "rot_z_deg": round(float(rot_deg), 1),
             "target_height_m": round(float(target_h_m), 3),
-            "provenance": f"CC0:{approved_reg[aid]['provider']}:{approved_reg[aid]['provider_id']}",
+            "real_height_m": real_h,
+            "scale_factor": round(float(target_h_m) / real_h, 3) if real_h else None,
+            "provenance": f"{approved_reg[aid].get('license_id') or 'UNLICENSED'}:{approved_reg[aid]['provider']}:{approved_reg[aid]['provider_id']}",
         })
 
-    # 2. `ON_SURFACE` Tabletop & Millwork Props (`tea_set_01`, `decorative_book_set_01`, `ceramic_vase_01`, `wooden_bowl_01`)
+    # 2. `ON_SURFACE` props + primitive-group replacements: rules are data (`archviz_rules.json`), matched by SKU.
+    av_rules = load_archviz_rules(spec)
+    dress_rules = (av_rules.get("surface_dressing") or {}).get("rules") or []
+    group_rules = (av_rules.get("primitive_group_replacements") or {}).get("rules") or []
+    group_replacements: list[dict] = []
+    hide_parts: list[dict] = []
+    cycle_idx: dict[str, int] = {}
     for fx in spec.get("fixtures") or []:
         fid = fx["id"]
         sku = str(fx.get("sku") or "")
@@ -291,55 +339,57 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
         px, py, pz = [float(v) / 1000.0 for v in fx["pos_mm"]]
         rot_rad = math.radians(float(fx.get("rot_deg") or 0.0))
         c_r, s_r = math.cos(rot_rad), math.sin(rot_rad)
-
-        def _lw(lx: float, ly: float) -> tuple[float, float]:
-            return px + lx * c_r - ly * s_r, py + lx * s_r + ly * c_r
-
-        if "TEA-LOWTABLE" in sku:
-            _add_prop(f"AVZ_{fid}_TeaSet", "mod_tea_set_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px, py, pz + 0.39), rng.uniform(0, 360), 0.16)
-        elif "SOFA-LIVING" in sku:
-            cx_t, cy_t = _lw(-0.22, 0.92)
-            _add_prop(f"AVZ_{fid}_CoffeeTea", "mod_tea_set_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (cx_t, cy_t, pz + 0.368), rng.uniform(0, 360), 0.15)
-            bx_t, by_t = _lw(0.32, 1.08)
-            _add_prop(f"AVZ_{fid}_CoffeeBooks", "mod_decorative_books_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (bx_t, by_t, pz + 0.292), rng.uniform(0, 180), 0.12)
-        elif "TV-WALL-CONSOLE" in sku:
-            vx, vy = _lw(-0.92, 0.04)
-            _add_prop(f"AVZ_{fid}_CredenzaVase", "mod_ceramic_vase_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (vx, vy, pz + 0.526), rng.uniform(0, 360), 0.32)
-            bkx, bky = _lw(0.68, 0.05)
-            _add_prop(f"AVZ_{fid}_CredenzaBooks", "mod_decorative_books_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (bkx, bky, pz + 0.526), 15.0, 0.13)
-        elif "BED-DOUBLE" in sku:
-            nx, ny = _lw(1.26, -0.74)
-            _add_prop(f"AVZ_{fid}_BedsideBooks", "mod_decorative_books_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (nx, ny, pz + 0.482), 0.0, 0.11)
-        elif "ISLAND-WATERFALL" in sku:
-            _add_prop(f"AVZ_{fid}_IslandBowl", "mod_wooden_bowl_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px, py - 0.15, pz + 0.908), rng.uniform(0, 360), 0.13)
-        elif "DINING-TABLE-8SEAT" in sku:
-            _add_prop(f"AVZ_{fid}_DiningVase", "mod_ceramic_vase_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px - 0.25, py, pz + 0.768), rng.uniform(0, 360), 0.27)
-            _add_prop(f"AVZ_{fid}_DiningTea", "mod_tea_set_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px + 0.32, py, pz + 0.768), rng.uniform(0, 360), 0.15)
-        elif "DINING-TABLE" in sku:
-            # F&B Restaurant 4-seat dining tables (`top = pz + 0.75m`): alternate handcrafted porcelain tea/dipping bowls & wooden serving bowls!
-            prop_aid = "mod_tea_set_01" if (hash(fid) % 2 == 0) else "mod_wooden_bowl_01"
-            _add_prop(f"AVZ_{fid}_TableService", prop_aid, "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px, py, pz + 0.752), rng.uniform(0, 360), 0.135)
-        elif "VIP-ROUND" in sku:
-            # 10-Seat VIP Round Banquet Table with Lazy Susan (`top = pz + 0.79m`)
-            _add_prop(f"AVZ_{fid}_VipTeaSet", "mod_tea_set_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px + 0.18, py, pz + 0.792), rng.uniform(0, 360), 0.155)
-            _add_prop(f"AVZ_{fid}_VipBowl", "mod_wooden_bowl_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px - 0.22, py + 0.14, pz + 0.792), rng.uniform(0, 360), 0.13)
-        elif "DISPLAY-HERITAGE" in sku:
-            # Traditional Bánh Cuốn Heritage Counter & Display Shelves (`counter top = pz + 1.07m`)
-            _add_prop(f"AVZ_{fid}_CounterTea", "mod_tea_set_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px - 0.42, py - 0.68, pz + 1.072), 15.0, 0.16)
-            _add_prop(f"AVZ_{fid}_CounterVase", "mod_ceramic_vase_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px + 0.58, py - 0.70, pz + 1.072), 0.0, 0.29)
-            _add_prop(f"AVZ_{fid}_CounterLantern", "mod_lantern_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px + 0.12, py - 0.68, pz + 1.072), -10.0, 0.30)
-        elif "PANTRY-SERVICE" in sku:
-            _add_prop(f"AVZ_{fid}_PantryTea", "mod_tea_set_01", "VISUAL_ONLY", "ON_SURFACE", fid, sid, sp_id, (px - 0.25, py, pz + 0.922), 0.0, 0.15)
+        rule = next((r for r in dress_rules if r["sku_contains"] in sku), None)
+        if rule:
+            for pr in rule.get("props") or []:
+                cands = [a for a in pr["assets"] if a in approved_reg]
+                if not cands:
+                    continue
+                if pr.get("pick") == "cycle":
+                    key = f"{rule['sku_contains']}:{pr['name']}"
+                    aid = cands[cycle_idx.get(key, 0) % len(cands)]
+                    cycle_idx[key] = cycle_idx.get(key, 0) + 1
+                else:
+                    aid = cands[0]
+                lx, ly = pr["local_m"]
+                wx, wy = px + lx * c_r - ly * s_r, py + lx * s_r + ly * c_r
+                rot = rng.uniform(0, 360) if pr.get("rot_deg") == "random" else float(pr.get("rot_deg") or 0.0)
+                _add_prop(f"AVZ_{fid}_{pr['name']}", aid, registry_role(approved_reg, aid, "VISUAL_ONLY"), "ON_SURFACE", fid, sid, sp_id,
+                          (wx, wy, pz + float(pr["z_top_m"])), rot, None if pr.get("height_m") is None else float(pr["height_m"]))
+            if rule.get("hide_parts_regex"):
+                hide_parts.append({"parent_element_id": fid, "regex": rule["hide_parts_regex"].replace("{fid}", re.escape(fid)), "reason": "replaced by surface dressing"})
+        for gr in group_rules:
+            if gr["sku_contains"] not in sku:
+                continue
+            cands = sorted((a for a, r in approved_reg.items() if r.get("kind") == "model_3d" and r.get("category") == gr["category"]
+                            and (r.get("meta") or {}).get("dimensions_mm")), key=lambda a: (cycle_idx.get("grp:" + a, 0), a))
+            group_replacements.append({
+                "rule_id": gr["id"], "parent_element_id": fid, "storey_id": sid, "space_id": sp_id,
+                "part_regex": gr["part_regex"].replace("{fid}", re.escape(fid)),
+                "candidate_assets": [{"asset_id": a, "asset_revision": approved_reg[a]["revision"], "entry_file": approved_reg[a]["entry_file"],
+                                      "dimensions_mm": approved_reg[a]["meta"]["dimensions_mm"],
+                                      "provenance": f"{approved_reg[a]['license_id']}:{approved_reg[a]['provider']}:{approved_reg[a]['provider_id']}"} for a in cands],
+                "face": gr.get("face", "keep"), "fit": gr.get("fit", "real_size"),
+                "max_footprint_ratio": float(gr.get("max_footprint_ratio") or 1.5),
+                "role": gr.get("role", "VISUAL_ONLY"), "boq_impact_vnd": 0, "parent_center_m": [px, py, pz],
+            })
+            for a in cands:
+                used_assets.add(a)
+            break
 
     # 3. Replace Indoor Icosphere Plants & Populate Sunlit Terrace / Hallway Corners with Real CC0 Potted Botanicals!
-    pot_cycle = ["mod_potted_plant_04", "mod_potted_plant_01", "mod_potted_plant_02"]
+    pot_rule = av_rules.get("floor_plants") or {}
+    pot_cycle = sorted(a for a, r in approved_reg.items() if r.get("category") == pot_rule.get("category", "vegetation.indoor_pot")
+                       and float(((r.get("meta") or {}).get("dimensions_mm") or [0, 0, 0])[2]) >= 1000.0 * float(pot_rule.get("min_real_height_m", 0.6)))
+    if not pot_cycle:
+        pot_cycle = ["__none__"]
     for idx_ie, ie in enumerate(spec.get("interior_elements") or []):
         if ie.get("kind") == "indoor_plant":
             cx_p = 0.5 * (ie["bbox_min_mm"][0] + ie["bbox_max_mm"][0]) / 1000.0
             cy_p = 0.5 * (ie["bbox_min_mm"][1] + ie["bbox_max_mm"][1]) / 1000.0
             cz_p = ie["bbox_min_mm"][2] / 1000.0
             aid_p = pot_cycle[idx_ie % len(pot_cycle)]
-            _add_prop(f"AVZ_{ie['id']}_Botanical", aid_p, "VISUAL_ONLY", "REPLACES_PRIMITIVE", ie["id"], ie["storey_id"], ie["space_id"], (cx_p, cy_p, cz_p), rng.uniform(0, 360), 1.38)
+            _add_prop(f"AVZ_{ie['id']}_Botanical", aid_p, "VISUAL_ONLY", "REPLACES_PRIMITIVE", ie["id"], ie["storey_id"], ie["space_id"], (cx_p, cy_p, cz_p), rng.uniform(0, 360), None)
 
     for idx_sp, sp in enumerate(spec.get("spaces") or []):
         sid = sp["storey_id"]
@@ -352,7 +402,7 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
             for c_i, (px_c, py_c) in enumerate(((rx + 0.55, ry + 0.55), (rx + rw - 0.55, ry + 0.55))):
                 if _is_door_clear(sid, px_c, py_c):
                     aid_t = pot_cycle[(idx_sp + c_i) % len(pot_cycle)]
-                    _add_prop(f"AVZ_{sp['id']}_Pot_{c_i}", aid_t, "VISUAL_ONLY", "IN_CORNER", sp["id"], sid, sp["id"], (px_c, py_c, z_fl), rng.uniform(0, 360), 1.12)
+                    _add_prop(f"AVZ_{sp['id']}_Pot_{c_i}", aid_t, "VISUAL_ONLY", "IN_CORNER", sp["id"], sid, sp["id"], (px_c, py_c, z_fl), rng.uniform(0, 360), None)
 
     # 4. Upgrade Garden Orchard Trees, Koi Pond Shrubs & Tea Pavilion Props with Real CC0 3D Botanicals!
     for ls in spec.get("landscape_elements") or []:
@@ -404,6 +454,8 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
         },
         "placements": placements,
         "people_figures": people_placements,
+        "group_replacements": group_replacements,
+        "hide_primitive_parts": hide_parts,
         "used_asset_ids": sorted(used_assets),
     }
 

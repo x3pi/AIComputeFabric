@@ -280,6 +280,148 @@ def _upgrade_koi_pond_and_carport_pergola(spec: dict):
                 col_main.objects.link(raf)
 
 
+def _ensure_template(aid: str, entry: str, templates: dict, col_templates) -> None:
+    """Import a glTF asset once into the hidden template collection; record (meshes, raw height, floor-centre pivot)."""
+    if aid in templates:
+        return
+    before_objs = set(bpy.data.objects)
+    try:
+        bpy.ops.import_scene.gltf(filepath=entry)
+    except Exception:  # noqa: BLE001
+        templates[aid] = ([], 1.0, Vector((0, 0, 0)))
+        return
+    new_objs = [o for o in bpy.data.objects if o not in before_objs and o.type == "MESH"]
+    for o in bpy.data.objects:
+        if o not in before_objs and o.type != "MESH":
+            for c in list(o.users_collection):
+                c.objects.unlink(o)
+    if not new_objs:
+        templates[aid] = ([], 1.0, Vector((0, 0, 0)))
+        return
+    min_v, max_v = _world_bbox(new_objs)
+    for o in new_objs:
+        for c in list(o.users_collection):
+            c.objects.unlink(o)
+        col_templates.objects.link(o)
+    raw_h = max(0.02, max_v.z - min_v.z)
+    pivot_w = Vector(((min_v.x + max_v.x) * 0.5, (min_v.y + max_v.y) * 0.5, min_v.z))
+    templates[aid] = (new_objs, raw_h, pivot_w)
+
+
+def _world_bbox(objs) -> tuple:
+    min_v = Vector((1e9, 1e9, 1e9))
+    max_v = Vector((-1e9, -1e9, -1e9))
+    for o in objs:
+        mw = o.matrix_world
+        for corner in o.bound_box:
+            wc = mw @ Vector(corner)
+            min_v.x, min_v.y, min_v.z = min(min_v.x, wc.x), min(min_v.y, wc.y), min(min_v.z, wc.z)
+            max_v.x, max_v.y, max_v.z = max(max_v.x, wc.x), max(max_v.y, wc.y), max(max_v.z, wc.z)
+    return min_v, max_v
+
+
+def _template_back_dir(t_objs, pivot_w, raw_h) -> tuple:
+    """Direction (unit xy) of the tall part (backrest) of a seat template: mean xy of vertices above 75 % height.
+    Front = opposite. Returns (0, 0) when the asset has no clear tall side (stools, round props)."""
+    sx = sy = 0.0
+    n = 0
+    for o in t_objs:
+        mw = o.matrix_world
+        for v in o.data.vertices:
+            w = mw @ v.co
+            if (w.z - pivot_w.z) > 0.75 * raw_h:
+                sx += w.x - pivot_w.x
+                sy += w.y - pivot_w.y
+                n += 1
+    if n == 0:
+        return (0.0, 0.0)
+    mx, my = sx / n, sy / n
+    L = math.hypot(mx, my)
+    return (mx / L, my / L) if L > 0.04 else (0.0, 0.0)
+
+
+def _spawn_instances(t_objs, pivot_w, eff_sc: float, rot_z: float, loc: tuple, name: str, col) -> None:
+    cr, sr = math.cos(rot_z), math.sin(rot_z)
+    for idx_sub, src_o in enumerate(t_objs):
+        inst = bpy.data.objects.new(f"{name}_{idx_sub}", src_o.data)
+        rel = src_o.matrix_world.translation - pivot_w
+        inst.location = (loc[0] + (rel.x * cr - rel.y * sr) * eff_sc, loc[1] + (rel.x * sr + rel.y * cr) * eff_sc, loc[2] + rel.z * eff_sc)
+        e = src_o.matrix_world.to_euler("XYZ")
+        inst.rotation_euler = Euler((e.x, e.y, e.z + rot_z), "XYZ")
+        s3 = src_o.matrix_world.to_scale()
+        inst.scale = (s3.x * eff_sc, s3.y * eff_sc, s3.z * eff_sc)
+        col.objects.link(inst)
+
+
+def _apply_group_replacements(scene_manifest: dict, templates: dict, col_templates, col_props) -> dict:
+    """Replace primitive groups of planned furniture with real assets at REAL size, keeping count & position.
+    Asset larger than slot*max_footprint_ratio -> keep primitive (KEPT_PLACEHOLDER), never distort scale."""
+    import re
+    resolved = []
+    hidden = 0
+    for hp in scene_manifest.get("hide_primitive_parts") or []:
+        rx = re.compile(hp["regex"])
+        for ob in list(bpy.data.objects):
+            if rx.match(ob.name):
+                bpy.data.objects.remove(ob, do_unlink=True)
+                hidden += 1
+    for gr in scene_manifest.get("group_replacements") or []:
+        rx = re.compile(gr["part_regex"])
+        groups: dict = {}
+        for ob in bpy.data.objects:
+            if ob.type != "MESH":
+                continue
+            m = rx.match(ob.name)
+            if m:
+                groups.setdefault(m.group(1) if m.groups() else ob.name, []).append(ob)
+        pcx, pcy, _ = gr["parent_center_m"]
+        for key in sorted(groups):
+            objs = groups[key]
+            mn, mx = _world_bbox(objs)
+            slot_w, slot_d, slot_h = mx.x - mn.x, mx.y - mn.y, mx.z - mn.z
+            cx, cy, z0 = (mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5, mn.z
+            slot_fp = max(0.05, slot_w, slot_d)
+            rec = {"object_id": f"AVZ_{gr['parent_element_id']}_{gr['rule_id']}_{key}", "rule_id": gr["rule_id"],
+                   "parent_element_id": gr["parent_element_id"], "storey_id": gr.get("storey_id"), "space_id": gr.get("space_id"),
+                   "relation": "REPLACES_PRIMITIVE_GROUP", "role": gr["role"], "boq_impact_vnd": 0,
+                   "slot_m": [round(slot_w, 3), round(slot_d, 3), round(slot_h, 3)], "location_m": [round(cx, 4), round(cy, 4), round(z0, 4)]}
+            chosen = None
+            for c in gr.get("candidate_assets") or []:
+                dw, dd, dh = [float(v) / 1000.0 for v in c["dimensions_mm"]]
+                sc = (slot_h / dh) if gr.get("fit") == "slot_height" else 1.0
+                ratio = max(dw, dd) * sc / slot_fp
+                if ratio <= gr["max_footprint_ratio"]:
+                    chosen = (c, sc, ratio, dh)
+                    break
+            if not chosen:
+                rec.update({"status": "KEPT_PLACEHOLDER", "reason": "no approved asset fits the slot footprint"})
+                resolved.append(rec)
+                continue
+            c, sc_fit, ratio, dh = chosen
+            _ensure_template(c["asset_id"], c["entry_file"], templates, col_templates)
+            t_objs, raw_h, pivot_w = templates[c["asset_id"]]
+            if not t_objs:
+                rec.update({"status": "KEPT_PLACEHOLDER", "reason": "asset import failed"})
+                resolved.append(rec)
+                continue
+            eff_sc = (dh * sc_fit) / raw_h
+            rot_z = 0.0
+            if gr.get("face") == "parent_center":
+                bx, by = _template_back_dir(t_objs, pivot_w, raw_h)
+                tx, ty = pcx - cx, pcy - cy
+                if (bx or by) and (tx or ty):
+                    rot_z = math.atan2(ty, tx) - math.atan2(-by, -bx)
+            for ob in objs:
+                bpy.data.objects.remove(ob, do_unlink=True)
+                hidden += 1
+            _spawn_instances(t_objs, pivot_w, eff_sc, rot_z, (cx, cy, z0), rec["object_id"], col_props)
+            rec.update({"status": "REPLACED", "asset_id": c["asset_id"], "asset_revision": c["asset_revision"], "provenance": c["provenance"],
+                        "rot_z_deg": round(math.degrees(rot_z) % 360.0, 1), "scale": round(eff_sc, 4),
+                        "real_height_m": round(dh * sc_fit, 3), "footprint_ratio": round(ratio, 3)})
+            resolved.append(rec)
+    return {"resolved": resolved, "hidden_primitives": hidden}
+
+
 def _instantiate_cc0_3d_assets_and_people(scene_manifest: dict) -> dict:
     """Import each unique CC0 `.gltf` asset ONCE, normalize pivot to `floor_center` (`Z=0`) with uniform scale,
     and spawn lightweight linked instances across `ArchViz_Assets` + toggleable `ArchViz_People_Context`!
@@ -305,34 +447,7 @@ def _instantiate_cc0_3d_assets_and_people(scene_manifest: dict) -> dict:
         if not os.path.isfile(entry):
             continue
 
-        if aid not in templates:
-            before_objs = set(bpy.data.objects)
-            try:
-                bpy.ops.import_scene.gltf(filepath=entry)
-            except Exception:  # noqa: BLE001
-                templates[aid] = ([], 1.0, Vector((0, 0, 0)))
-                continue
-            new_objs = [o for o in bpy.data.objects if o not in before_objs and o.type == "MESH"]
-            if not new_objs:
-                templates[aid] = ([], 1.0, Vector((0, 0, 0)))
-                continue
-
-            # Compute world bounding box of imported glTF asset to normalize pivot=(center_x, center_y, min_z)
-            min_v = Vector((1e9, 1e9, 1e9))
-            max_v = Vector((-1e9, -1e9, -1e9))
-            for o in new_objs:
-                mw = o.matrix_world
-                for corner in o.bound_box:
-                    wc = mw @ Vector(corner)
-                    min_v.x, min_v.y, min_v.z = min(min_v.x, wc.x), min(min_v.y, wc.y), min(min_v.z, wc.z)
-                    max_v.x, max_v.y, max_v.z = max(max_v.x, wc.x), max(max_v.y, wc.y), max(max_v.z, wc.z)
-                for c in list(o.users_collection):
-                    c.objects.unlink(o)
-                col_templates.objects.link(o)
-            raw_h = max(0.02, max_v.z - min_v.z)
-            pivot_w = Vector(((min_v.x + max_v.x) * 0.5, (min_v.y + max_v.y) * 0.5, min_v.z))
-            templates[aid] = (new_objs, raw_h, pivot_w)
-
+        _ensure_template(aid, entry, templates, col_templates)
         t_objs, raw_h, pivot_w = templates[aid]
         if not t_objs:
             continue
@@ -443,12 +558,16 @@ def _instantiate_cc0_3d_assets_and_people(scene_manifest: dict) -> dict:
         _hpart("ArmR", 0.20, 0.0, 1.10, 0.042, 0.052, 0.54, cloth_top)
         _hpart("Head", 0.0, 0.0, 1.54, 0.105, 0.105, 0.21, skin_mat, is_sphere=True)
 
+    grp_stats = _apply_group_replacements(scene_manifest, templates, col_templates, col_props)
+
     # Remove hidden template collection before export so `.glb` doesn't contain duplicate template meshes at origin!
     for o in list(col_templates.objects):
         col_templates.objects.unlink(o)
     bpy.data.collections.remove(col_templates)
 
-    return {"instanced_assets": instanced_count, "replaced_primitives": hidden_prims, "people_count": len(scene_manifest.get("people_figures") or [])}
+    return {"instanced_assets": instanced_count, "replaced_primitives": hidden_prims + grp_stats["hidden_primitives"],
+            "people_count": len(scene_manifest.get("people_figures") or []),
+            "group_replacements": grp_stats["resolved"]}
 
 
 def _configure_hdri_and_lighting_preset(preset_id: str, hdri_path: str, base_light_energies: dict, base_emissions: dict):
@@ -565,6 +684,15 @@ def run_archviz_job(job: dict) -> dict:
         cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
 
     rendered_files = []
+    shot_filter = [str(x) for x in (job.get("shots") or [])]
+
+    def _render_to(path: str) -> None:
+        """Render one shot unless a shot filter (file-name prefixes) excludes it (hero-shot iteration mode)."""
+        if shot_filter and not any(os.path.basename(path).startswith(p) for p in shot_filter):
+            return
+        sc.render.filepath = path
+        bpy.ops.render.render(write_still=True)
+        rendered_files.append(path)
 
     # 3A. DAYLIGHT SUITE (`01..09`) — Exact pixel-identical cameras to baseline for true A/B comparison!
     _configure_hdri_and_lighting_preset("daylight", hdri_paths.get("daylight", ""), base_lights, base_emiss)
@@ -582,9 +710,7 @@ def run_archviz_job(job: dict) -> dict:
         cam.data.shift_y = 0.04
         _look_at((W * 0.56, max(min_ym + 2.2, -min(19.5, W * 1.35)), 2.35), (W * 0.50, D * 0.25, total_h_m * 0.44))
         p01 = os.path.join(renders_final, "01_facade_shift_lens.png")
-        sc.render.filepath = p01
-        bpy.ops.render.render(write_still=True)
-        rendered_files.append(p01)
+        _render_to(p01)
         cam.data.shift_y = 0.0
 
         # 02 Axonometric 3D (Exact baseline match)
@@ -592,9 +718,7 @@ def run_archviz_job(job: dict) -> dict:
         cam.data.lens = 32.0
         _look_at((est_cx + est_span * 0.52, min_ym - est_span * 0.58, est_span * 0.74), (est_cx, est_cy, 1.2))
         p02 = os.path.join(renders_final, "02_axonometric_3d.png")
-        sc.render.filepath = p02
-        bpy.ops.render.render(write_still=True)
-        rendered_files.append(p02)
+        _render_to(p02)
 
         # 03 Section Dollhouse 3D (Exact baseline match; hide People_Context & East wall during technical cutaway)
         col_ctx = bpy.data.collections.get("ArchViz_People_Context")
@@ -604,9 +728,7 @@ def run_archviz_job(job: dict) -> dict:
         cam.data.lens = 34.0
         _look_at((W + max(16.0, D * 1.12), D * 0.46, total_h_m * 0.62), (W * 0.42, D * 0.46, total_h_m * 0.42))
         p03 = os.path.join(renders_final, "03_section_dollhouse_3d.png")
-        sc.render.filepath = p03
-        bpy.ops.render.render(write_still=True)
-        rendered_files.append(p03)
+        _render_to(p03)
         col_east_wall.hide_render = False
         if col_ctx:
             col_ctx.hide_render = False
@@ -616,45 +738,39 @@ def run_archviz_job(job: dict) -> dict:
         cam.data.lens = 28.0
         _look_at((min(max_xm - 2.2, W + 9.5), max(min_ym + 2.5, -10.5), 1.75), (W * 0.55, D * 0.28, total_h_m * 0.36))
         p04 = os.path.join(renders_final, "04_shopfront_eyelevel.png")
-        sc.render.filepath = p04
-        bpy.ops.render.render(write_still=True)
-        rendered_files.append(p04)
+        _render_to(p04)
     else:
         cam_dist = elev_dist
-        sc.render.resolution_x, sc.render.resolution_y = 1200, 1720
-        cam.data.lens = 35.0
-        cam.data.shift_y = 0.145
-        _look_at((W * 0.5, front_sb_m - elev_dist, 1.68), (W * 0.5, front_sb_m + 0.35, 1.68))
+        # A/B shots 01/04 use the baseline cameras exactly (single source in blender_arch.baseline_ab_cameras).
+        ab_cams = blender_arch.baseline_ab_cameras(W, D, total_h_m, front_sb_m, elev_dist)
+        blender_arch.apply_camera_params(sc, cam, ab_cams["01"])
         p01 = os.path.join(renders_final, "01_facade_shift_lens.png")
-        sc.render.filepath = p01
-        bpy.ops.render.render(write_still=True)
-        rendered_files.append(p01)
+        _render_to(p01)
         cam.data.shift_y = 0.0
 
         sc.render.resolution_x, sc.render.resolution_y = 1600, 1200
         cam.data.lens = 32.0
         _look_at((W + max(13.5, W * 1.2), -max(15.5, W * 1.4), total_h_m * 1.32), (W * 0.45, D * 0.40, total_h_m * 0.42))
         p02 = os.path.join(renders_final, "02_axonometric_3d.png")
-        sc.render.filepath = p02
-        bpy.ops.render.render(write_still=True)
-        rendered_files.append(p02)
+        _render_to(p02)
 
         col_east_wall.hide_render = True
         cam.data.lens = 30.0
         _look_at((W + max(20.5, D * 1.28), D * 0.46, total_h_m * 0.54), (W * 0.35, D * 0.46, total_h_m * 0.44))
         p03 = os.path.join(renders_final, "03_section_dollhouse_3d.png")
-        sc.render.filepath = p03
-        bpy.ops.render.render(write_still=True)
-        rendered_files.append(p03)
+        _render_to(p03)
         col_east_wall.hide_render = False
 
+        blender_arch.apply_camera_params(sc, cam, ab_cams["04"])
+        p04 = os.path.join(renders_final, "04_shopfront_eyelevel.png")
+        _render_to(p04)
+        cam.data.shift_y = 0.0
+        # Editorial 3/4 street view (extra shot, not an A/B pair).
         sc.render.resolution_x, sc.render.resolution_y = 1500, 1120
         cam.data.lens = 26.0
         _look_at((-1.9, front_sb_m - max(8.8, W * 1.15), 1.62), (W * 0.54, front_sb_m + 1.6, 2.35))
-        p04 = os.path.join(renders_final, "04_shopfront_eyelevel.png")
-        sc.render.filepath = p04
-        bpy.ops.render.render(write_still=True)
-        rendered_files.append(p04)
+        p04b = os.path.join(renders_final, "04b_shopfront_editorial_3q.png")
+        _render_to(p04b)
 
     # 05..09 Multi-Room Interior Studio Cameras
     _configure_hdri_and_lighting_preset("interior_soft", hdri_paths.get("daylight", ""), base_lights, base_emiss)
@@ -665,9 +781,7 @@ def run_archviz_job(job: dict) -> dict:
         cam.data.shift_y = 0.015
         _look_at(tuple(v / 1000.0 for v in ic["location_mm"]), tuple(v / 1000.0 for v in ic["target_mm"]))
         pic = os.path.join(renders_final, str(ic["id"]))
-        sc.render.filepath = pic
-        bpy.ops.render.render(write_still=True)
-        rendered_files.append(pic)
+        _render_to(pic)
     cam.data.shift_y = 0.0
 
     # 3B. DRAMATIC RESORT TWILIGHT `BLUE HOUR` HERO SHOTS (`10` & `11`)!
@@ -677,29 +791,26 @@ def run_archviz_job(job: dict) -> dict:
     cam.data.shift_y = 0.04
     _look_at((W * 0.56, -cam_dist, 2.25), (W * 0.50, D * 0.25, total_h_m * 0.44))
     p10 = os.path.join(renders_final, "10_blue_hour_twilight_hero.png")
-    sc.render.filepath = p10
-    bpy.ops.render.render(write_still=True)
-    rendered_files.append(p10)
+    _render_to(p10)
     cam.data.shift_y = 0.0
 
     if has_estate:
         cam.data.lens = 28.0
         _look_at((min(max_xm - 2.2, W + 9.5), max(min_ym + 2.5, -10.5), 1.75), (W * 0.55, D * 0.28, total_h_m * 0.36))
         p11 = os.path.join(renders_final, "11_blue_hour_koi_garden.png")
-        sc.render.filepath = p11
-        bpy.ops.render.render(write_still=True)
-        rendered_files.append(p11)
+        _render_to(p11)
     else:
         # Urban Street / Restaurant Shopfront Twilight Eye-Level Hero (`11_blue_hour_shopfront_street.png`)!
         sc.render.resolution_x, sc.render.resolution_y = 1500, 1120
         cam.data.lens = 26.0
         _look_at((-1.9, front_sb_m - max(8.8, W * 1.15), 1.62), (W * 0.54, front_sb_m + 1.6, 2.35))
         p11 = os.path.join(renders_final, "11_blue_hour_shopfront_street.png")
-        sc.render.filepath = p11
-        bpy.ops.render.render(write_still=True)
-        rendered_files.append(p11)
+        _render_to(p11)
 
     # 3C. INTERACTIVE `360°` EQUIRECTANGULAR PANORAMA (`panorama/living_koi_360.png`, 2:1)
+    pano_path = ""
+    if shot_filter:
+        frames_dir = ""
     _configure_hdri_and_lighting_preset("golden_hour", hdri_paths.get("golden_hour", ""), base_lights, base_emiss)
     sc.render.resolution_x, sc.render.resolution_y = 2560, 1280
     cam.data.type = "PANO"
@@ -713,9 +824,10 @@ def run_archviz_job(job: dict) -> dict:
     else:
         cam.location = (W * 0.45, front_sb_m + 3.2, 1.55)
     cam.rotation_euler = Euler((math.radians(90.0), 0.0, math.radians(45.0)), "XYZ")
-    pano_path = os.path.join(pano_dir, "living_lounge_360.png")
-    sc.render.filepath = pano_path
-    bpy.ops.render.render(write_still=True)
+    if not shot_filter:
+        pano_path = os.path.join(pano_dir, "living_lounge_360.png")
+        sc.render.filepath = pano_path
+        bpy.ops.render.render(write_still=True)
     cam.data.type = "PERSP"
 
     # 3D. SMOOTH COSINE-EASED APPROACH WALKTHROUGH FRAMES (`24 frames` @ 1024x576 via Cycles GPU + Denoiser — zero headless OpenGL hang!)
@@ -729,7 +841,7 @@ def run_archviz_job(job: dict) -> dict:
     end_loc = Vector((W * 0.42, front_sb_m - cam_dist * 0.62, 1.72))
     start_tgt = Vector((W * 0.50, D * 0.25, total_h_m * 0.44))
     end_tgt = Vector((W * 0.48, front_sb_m + 1.5, 2.15))
-    for fi in range(n_frames):
+    for fi in range(0 if shot_filter else n_frames):
         u_lin = fi / max(1, n_frames - 1)
         u_ease = 0.5 - 0.5 * math.cos(math.pi * u_lin)
         loc_f = start_loc.lerp(end_loc, u_ease)

@@ -132,6 +132,26 @@ def add_cyl(name: str, r: float, depth: float, loc: tuple, mat, collection=None,
     return _new_mesh_object(name, bm, mat, collection, location=loc, rotation=rot_euler)
 
 
+def baseline_ab_cameras(W: float, D: float, total_h_m: float, front_sb_cam: float, elev_dist: float) -> dict:
+    """Single source of the baseline exterior cameras (street-front, non-estate sites) so ArchViz renders its A/B
+    shots from exactly the same camera (CLAUDE_ARCHVIZ_ENGINE §8.1/§15)."""
+    return {
+        "01": {"res": (1200, 1720), "lens": 46.0, "shift_y": max(0.08, min(0.24, (total_h_m * 0.5 - 1.85) / (elev_dist * 0.78))),
+               "loc": (W * 0.5, front_sb_cam - elev_dist, 1.85), "rot_deg": (90.0, 0.0, 0.0)},
+        "04": {"res": (1500, 1120), "lens": 34.0, "shift_y": 0.09,
+               "loc": (W * 0.5 - W * 0.22, front_sb_cam - max(7.2, W * 1.48), 1.65), "rot_deg": (90.0, 0.0, -8.2)},
+    }
+
+
+def apply_camera_params(sc, cam, p: dict) -> None:
+    sc.render.resolution_x, sc.render.resolution_y = p["res"]
+    cam.data.type = "PERSP"
+    cam.data.lens = p["lens"]
+    cam.data.shift_y = p["shift_y"]
+    cam.location = Vector(p["loc"])
+    cam.rotation_euler = Euler(tuple(math.radians(a) for a in p["rot_deg"]), "XYZ")
+
+
 def point_at(obj, target_xyz: tuple):
     direction = Vector(target_xyz) - obj.location
     obj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
@@ -1408,12 +1428,8 @@ def render_all_views(spec: dict, renders_dir: str, blend_out: str, samples: int 
                 out_files.append(p5)
         else:
             # ---- View 1: 2-Point Shift-Lens Front Elevation dynamically framed to `(W, total_h_m)` ----
-            sc.render.resolution_x = 1200
-            sc.render.resolution_y = 1720
-            cam.location = Vector((W * 0.5, front_sb_cam - elev_dist, 1.85))
-            cam.rotation_euler = Euler((math.radians(90.0), 0.0, 0.0), "XYZ")
-            cam.data.lens = 46.0
-            cam.data.shift_y = max(0.08, min(0.24, (total_h_m * 0.5 - 1.85) / (elev_dist * 0.78)))
+            ab_cams = baseline_ab_cameras(W, D, total_h_m, front_sb_cam, elev_dist)
+            apply_camera_params(sc, cam, ab_cams["01"])
             p1 = os.path.join(renders_dir, "01_facade_shift_lens.png")
             sc.render.filepath = p1
             bpy.ops.render.render(write_still=True)
@@ -1443,12 +1459,7 @@ def render_all_views(spec: dict, renders_dir: str, blend_out: str, samples: int 
             col_east_wall.hide_render = False
 
             # ---- View 4: Pedestrian Eye-Level Approach ----
-            sc.render.resolution_x = 1500
-            sc.render.resolution_y = 1120
-            cam.data.lens = 34.0
-            cam.data.shift_y = 0.09
-            cam.location = Vector((W * 0.5 - W * 0.22, front_sb_cam - max(7.2, W * 1.48), 1.65))
-            cam.rotation_euler = Euler((math.radians(90.0), 0.0, math.radians(-8.2)), "XYZ")
+            apply_camera_params(sc, cam, ab_cams["04"])
             p4 = os.path.join(renders_dir, "04_shopfront_eyelevel.png")
             sc.render.filepath = p4
             bpy.ops.render.render(write_still=True)

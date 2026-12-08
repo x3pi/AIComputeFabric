@@ -90,15 +90,15 @@ def build_before_after_contact_sheet(baseline_renders_dir: str, archviz_renders_
         font_hdr = ImageFont.load_default()
         font_lbl = font_hdr
 
-    draw.text((pad, 18), "BEFORE (Baseline: 0 Textures, Icosphere Trees)", fill=(203, 213, 225), font=font_hdr)
-    draw.text((pad * 2 + cell_w, 18), "AFTER (ArchViz Engine: CC0 PBR Maps, 3D Botanicals & HDRI)", fill=(134, 239, 172), font=font_hdr)
+    draw.text((pad, 18), "BEFORE (baseline, cùng camera)", fill=(203, 213, 225), font=font_hdr)
+    draw.text((pad * 2 + cell_w, 18), "AFTER (ArchViz, cùng camera)", fill=(134, 239, 172), font=font_hdr)
 
     for idx, (shot, p_old, p_new) in enumerate(pairs):
         y0 = header_h + idx * (cell_h + pad)
-        im_o = Image.open(p_old).convert("RGB").resize((cell_w, cell_h), Image.Resampling.LANCZOS)
-        im_n = Image.open(p_new).convert("RGB").resize((cell_w, cell_h), Image.Resampling.LANCZOS)
-        board.paste(im_o, (pad, y0))
-        board.paste(im_n, (pad * 2 + cell_w, y0))
+        from PIL import ImageOps
+        for x_cell, p_img in ((pad, p_old), (pad * 2 + cell_w, p_new)):
+            im_c = ImageOps.contain(Image.open(p_img).convert("RGB"), (cell_w, cell_h), Image.Resampling.LANCZOS)  # keep aspect, no stretch
+            board.paste(im_c, (x_cell + (cell_w - im_c.width) // 2, y0 + (cell_h - im_c.height) // 2))
         draw.rectangle([pad, y0, pad + 310, y0 + 28], fill=(15, 23, 42))
         draw.text((pad + 10, y0 + 5), f"BASELINE · {shot}", fill=(226, 232, 240), font=font_lbl)
         draw.rectangle([pad * 2 + cell_w, y0, pad * 2 + cell_w + 330, y0 + 28], fill=(20, 83, 45))
@@ -107,6 +107,66 @@ def build_before_after_contact_sheet(baseline_renders_dir: str, archviz_renders_
     os.makedirs(os.path.dirname(out_png), exist_ok=True)
     board.save(out_png, quality=92)
     return out_png
+
+
+def _numeric_leaves(obj, prefix: str = "") -> dict:
+    out = {}
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            out.update(_numeric_leaves(v, f"{prefix}.{k}" if prefix else str(k)))
+    elif isinstance(obj, (list, tuple)):
+        for i, v in enumerate(obj):
+            out.update(_numeric_leaves(v, f"{prefix}[{i}]"))
+    elif isinstance(obj, bool):
+        out[prefix] = obj
+    elif isinstance(obj, (int, float)):
+        out[prefix] = float(obj)
+    elif isinstance(obj, str):
+        out[prefix] = obj
+    return out
+
+
+def geometry_deviation(base_spec: dict, post_spec: dict, collections: list, tol_mm: float) -> dict:
+    """Element-by-element comparison of every numeric/string field (ids, GUIDs, coordinates, sizes).
+    Reports the measured max deviation, not an assumed 0."""
+    diffs, max_dev, n_el = [], 0.0, 0
+    for coll in collections:
+        b = {(x.get("ifc_guid") or x.get("id")): x for x in (base_spec.get(coll) or [])}
+        p = {(x.get("ifc_guid") or x.get("id")): x for x in (post_spec.get(coll) or [])}
+        if set(b) != set(p):
+            diffs.append(f"{coll}: ids {len(b)} -> {len(p)}")
+            continue
+        for k, be in b.items():
+            n_el += 1
+            lb, lp = _numeric_leaves(be), _numeric_leaves(p[k])
+            for path in set(lb) | set(lp):
+                vb, vp = lb.get(path), lp.get(path)
+                if isinstance(vb, float) and isinstance(vp, float) and not isinstance(vb, bool):
+                    d = abs(vb - vp)
+                    max_dev = max(max_dev, d if path.endswith("_mm") or "_mm[" in path or "mm" in path else 0.0)
+                    if d > tol_mm:
+                        diffs.append(f"{coll}/{k}.{path}: {vb} -> {vp}")
+                elif vb != vp:
+                    diffs.append(f"{coll}/{k}.{path}: {vb!r} -> {vp!r}")
+    return {"diffs": diffs, "max_dev_mm": round(max_dev, 3), "elements": n_el}
+
+
+def _door_points(spec: dict) -> list:
+    walls_by_id = {w["id"]: w for w in (spec.get("walls") or [])}
+    pts = []
+    for op in spec.get("openings") or []:
+        if op.get("kind") == "door" and op.get("host_wall_id") in walls_by_id:
+            hw = walls_by_id[op["host_wall_id"]]
+            x1, y1 = float(hw["start_mm"][0]), float(hw["start_mm"][1])
+            x2, y2 = float(hw["end_mm"][0]), float(hw["end_mm"][1])
+            L = max(1.0, math.hypot(x2 - x1, y2 - y1))
+            off = float(op.get("offset_mm") or 0.0) + float(op.get("width_mm") or 900.0) * 0.5
+            pts.append((op["storey_id"], (x1 + (x2 - x1) / L * off) / 1000.0, (y1 + (y2 - y1) / L * off) / 1000.0, op["id"]))
+    return pts
+
+
+def _gate(gid: str, status: str, summary: str, issues: list, **extra) -> dict:
+    return {"gate": gid, "status": status, "ok": status == "PASS", "summary": summary, "issues": issues, **extra}
 
 
 def evaluate_g01_to_g10_gates(
@@ -121,134 +181,141 @@ def evaluate_g01_to_g10_gates(
     archviz_glb_info: dict,
     render_files: list[str],
     required_delivery_files: list[str],
+    pre_issues_data: dict = None,
+    rules: dict = None,
 ) -> dict:
-    """Deterministic `G01..G10` Hard Gate Verifier from `CLAUDE.md` Section 15."""
+    """Hard gates G01..G10 (CLAUDE_ARCHVIZ_ENGINE §15). Each gate is PASS / FAIL / UNKNOWN from measured data;
+    missing evidence is UNKNOWN, never PASS. Thresholds come from `archviz_rules.json` (gates)."""
+    if rules is None:
+        from .director import load_archviz_rules
+        rules = load_archviz_rules(base_spec)
+    G = rules.get("gates") or {}
     gates = []
+    placements = list(scene_manifest.get("placements") or [])
+    resolved = [r for r in (scene_manifest.get("resolved_group_replacements") or []) if r.get("status") == "REPLACED"]
+    all_objs = placements + resolved
 
-    # G01: Input integrity (SHA-256 of IFC, DXF, STEP, BOQ, issues unchanged!)
-    changed_hashes = [k for k, v in pre_hashes.items() if post_hashes.get(k) != v]
-    gates.append({
-        "gate": "G01_input_integrity",
-        "ok": len(changed_hashes) == 0 and len(pre_hashes) >= 3,
-        "summary": f"Bảo toàn SHA-256 tuyệt đối cho {len(pre_hashes)} tệp kỹ thuật gốc (IFC4, BOQ, DXF, Issues)." if not changed_hashes else f"Sai lệch SHA-256: {changed_hashes}",
-        "issues": changed_hashes,
-    })
+    # G01 input integrity: SHA-256 of engineering inputs unchanged.
+    changed = sorted(k for k, v in pre_hashes.items() if post_hashes.get(k) != v)
+    if len(pre_hashes) < 3:
+        gates.append(_gate("G01_input_integrity", "UNKNOWN", f"Chỉ có {len(pre_hashes)} tệp kỹ thuật để băm (cần >= 3).", sorted(pre_hashes)))
+    else:
+        gates.append(_gate("G01_input_integrity", "FAIL" if changed else "PASS",
+                           f"SHA-256 không đổi cho {len(pre_hashes)} tệp: {', '.join(sorted(pre_hashes))}." if not changed else f"Tệp bị đổi: {changed}", changed))
 
-    # G02: Protected geometry counts & GUIDs unchanged
-    g02_diffs = []
-    for coll in ("storeys", "walls", "slabs", "columns", "beams", "openings", "stairs"):
-        b_ids = [x.get("ifc_guid") or x.get("id") for x in (base_spec.get(coll) or [])]
-        p_ids = [x.get("ifc_guid") or x.get("id") for x in (post_spec.get(coll) or [])]
-        if b_ids != p_ids:
-            g02_diffs.append(f"{coll}: {len(b_ids)} -> {len(p_ids)}")
-    gates.append({
-        "gate": "G02_geometry_fidelity",
-        "ok": len(g02_diffs) == 0,
-        "summary": "Giữ nguyên 100% số tầng, hệ trục, sàn, tường, cột/dầm, cửa, cầu thang & IFC GUID (sai số 0.0 mm)." if not g02_diffs else "; ".join(g02_diffs),
-        "issues": g02_diffs,
-    })
+    # G02 geometry: every field of protected elements compared within tolerance.
+    tol = float(G.get("geometry_tolerance_mm", 1.0))
+    gd = geometry_deviation(base_spec, post_spec, G.get("geometry_collections") or [], tol)
+    gates.append(_gate("G02_geometry_fidelity", "FAIL" if gd["diffs"] else ("PASS" if gd["elements"] else "UNKNOWN"),
+                       f"So {gd['elements']} cấu kiện từng trường; sai lệch đo được lớn nhất {gd['max_dev_mm']} mm (dung sai {tol} mm)." if not gd["diffs"]
+                       else f"{len(gd['diffs'])} sai khác hình học", gd["diffs"][:50], measured_max_dev_mm=gd["max_dev_mm"], tolerance_mm=tol))
 
-    # G03: Epistemic & Null != 0 preservation
-    orig_missing = (issues_data or {}).get("missing_engineering_gates") or (issues_data or {}).get("blocked_gates") or []
-    null_preserved = any("REBAR" in json.dumps(issues_data).upper() or "BBS" in json.dumps(issues_data).upper() for _ in [0])
-    unprov = [p["object_id"] for p in (scene_manifest.get("placements") or []) if not p.get("provenance")]
-    gates.append({
-        "gate": "G03_epistemic_preservation",
-        "ok": bool(null_preserved) and len(unprov) == 0,
-        "summary": f"Bảo toàn nguyên trạng các cổng chờ kỹ sư ký duyệt (Null != 0) & 100% provenance trên {len(scene_manifest.get('placements') or [])} tài sản diễn họa.",
-        "issues": unprov,
-    })
+    # G03 epistemic: original issues (code+field) and Null/BLOCKED states all still present; every new object has provenance & a known role.
+    def _iss_keys(d):
+        return {(i.get("code"), i.get("field"), i.get("severity")) for i in ((d or {}).get("issues") or [])}
+    allowed_roles = set(G.get("allowed_roles") or [])
+    unprov = [o["object_id"] for o in all_objs if not o.get("provenance")]
+    badrole = [o["object_id"] for o in all_objs if o.get("role") not in allowed_roles]
+    if pre_issues_data is None or not (issues_data or {}).get("issues") and not (pre_issues_data or {}).get("issues"):
+        gates.append(_gate("G03_epistemic_preservation", "UNKNOWN" if not (unprov or badrole) else "FAIL",
+                           "Không có ledger issues gốc để đối chiếu." + (f" Thiếu provenance/role: {len(unprov) + len(badrole)}" if (unprov or badrole) else ""), unprov + badrole))
+    else:
+        lost = sorted(str(k) for k in _iss_keys(pre_issues_data) - _iss_keys(issues_data))
+        st = "FAIL" if (lost or unprov or badrole) else "PASS"
+        gates.append(_gate("G03_epistemic_preservation", st,
+                           f"Giữ {len(_iss_keys(pre_issues_data))}/{len(_iss_keys(pre_issues_data))} issues gốc; {len(all_objs)} đối tượng diễn họa đều có provenance & role hợp lệ." if st == "PASS"
+                           else f"Mất issue: {len(lost)}; thiếu provenance: {len(unprov)}; role lạ: {len(badrole)}", lost + unprov + badrole))
 
-    # G04: Asset license compliance (`100%` APPROVED & `redistribute_model == True`)
-    bad_lic = []
-    for aid in (scene_manifest.get("used_asset_ids") or []):
-        r = approved_reg.get(aid)
-        if not r or r.get("review_status") != "APPROVED" or not r.get("redistribute_model"):
-            bad_lic.append(aid)
-    gates.append({
-        "gate": "G04_asset_license",
-        "ok": len(bad_lic) == 0,
-        "summary": f"100% ({len(scene_manifest.get('used_asset_ids') or [])}) tài sản 3D/PBR/HDRI đạt chuẩn CC0-1.0 (commercial_render=True, redistribute_model=True)." if not bad_lic else f"Chưa duyệt license: {bad_lic}",
-        "issues": bad_lic,
-    })
+    # G04 license: every used asset APPROVED with redistribution right (GLB is delivered).
+    used = sorted(set(scene_manifest.get("used_asset_ids") or []) | {o["asset_id"] for o in resolved})
+    bad_lic = [a for a in used if not approved_reg.get(a) or approved_reg[a].get("review_status") != "APPROVED" or not approved_reg[a].get("redistribute_model")]
+    gates.append(_gate("G04_asset_license", "FAIL" if bad_lic else "PASS",
+                       f"{len(used)} asset dùng đều có bản ghi license APPROVED + quyền phân phối lại." if not bad_lic else f"Chưa duyệt license: {bad_lic}", bad_lic))
 
-    # G05: Material PBR & non-zero GLB textures
+    # G05 material: GLB carries textures, every mapped PBR file exists on disk, and no real-size asset is distorted.
     tex_cnt = int(archviz_glb_info.get("textures_count") or 0)
     img_cnt = int(archviz_glb_info.get("images_count") or 0)
-    base_tex = int(baseline_glb_info.get("textures_count") or 0)
-    gates.append({
-        "gate": "G05_material_pbr",
-        "ok": tex_cnt > 0 and img_cnt > 0,
-        "summary": f"Đã nâng cấp vật liệu PBR thực tế: GLB tăng từ {base_tex} texture lên {tex_cnt} PBR textures / {img_cnt} images nhúng trực tiếp (UV tỷ lệ mét thực).",
-        "issues": [] if (tex_cnt > 0 and img_cnt > 0) else [f"GLB textures={tex_cnt}, images={img_cnt}"],
-    })
+    missing_maps = []
+    for aid in used:
+        r = approved_reg.get(aid) or {}
+        if r.get("kind") == "pbr_texture":
+            for slot, f in (r.get("files") or {}).items():
+                if r.get("local_dir") and not os.path.isfile(os.path.join(r["local_dir"], f.get("file", ""))):
+                    missing_maps.append(f"{aid}:{slot}")
+    lo, hi = G.get("scale_factor_range") or [0.8, 1.25]
+    distorted = [f"{o['object_id']} x{o['scale_factor']}" for o in placements if o.get("scale_factor") and not (lo <= float(o["scale_factor"]) <= hi)]
+    g05_iss = ([] if (tex_cnt > 0 and img_cnt > 0) else [f"GLB textures={tex_cnt}, images={img_cnt}"]) + missing_maps + distorted
+    gates.append(_gate("G05_material_pbr", "FAIL" if g05_iss else "PASS",
+                       f"GLB {tex_cnt} textures/{img_cnt} images; 0 map thiếu; 0 asset scale méo (khoảng {lo}-{hi})." if not g05_iss
+                       else f"{len(missing_maps)} map thiếu; {len(distorted)} asset scale ngoài {lo}-{hi}; GLB tex={tex_cnt}", g05_iss[:60]))
 
-    # G06: Spatial & door clearance check
-    walls_by_id = {w["id"]: w for w in (base_spec.get("walls") or [])}
-    door_pts = []
-    for op in base_spec.get("openings") or []:
-        if op.get("kind") == "door" and op.get("host_wall_id") in walls_by_id:
-            hw = walls_by_id[op["host_wall_id"]]
-            x1, y1 = float(hw["start_mm"][0]), float(hw["start_mm"][1])
-            x2, y2 = float(hw["end_mm"][0]), float(hw["end_mm"][1])
-            L = max(1.0, math.hypot(x2 - x1, y2 - y1))
-            off = float(op.get("offset_mm") or 0.0) + float(op.get("width_mm") or 900.0) * 0.5
-            door_pts.append((op["storey_id"], (x1 + (x2 - x1) / L * off) / 1000.0, (y1 + (y2 - y1) / L * off) / 1000.0, op["id"]))
-    g06_clashes = []
-    for pl in (scene_manifest.get("placements") or []):
-        if pl.get("relation") in ("IN_CORNER", "REPLACES_PRIMITIVE"):
-            px, py, _ = pl["location_m"]
-            for d_sid, dx, dy, did in door_pts:
-                if d_sid == pl.get("storey_id") and math.hypot(px - dx, py - dy) < 0.75:
-                    g06_clashes.append(f"{pl['object_id']} gần cửa {did}")
-    gates.append({
-        "gate": "G06_spatial_clearance",
-        "ok": len(g06_clashes) == 0,
-        "summary": "0 va chạm giữa tài sản 3D/con người với hành lang thoát hiểm và vùng quét cánh cửa." if not g06_clashes else "; ".join(g06_clashes),
-        "issues": g06_clashes,
-    })
+    # G06 spatial: door zones + room containment for floor-standing objects; UNKNOWN without door data.
+    doors = _door_points(base_spec)
+    dz = float(G.get("door_clearance_m", 0.75))
+    skip_rel = set(G.get("door_clearance_skip_relations") or [])
+    spaces = {sp["id"]: sp for sp in (base_spec.get("spaces") or [])}
+    margin = float(G.get("room_containment_margin_m", 0.05))
+    contain_rel = set(G.get("room_containment_relations") or [])
+    clashes, outside, unknown_room = [], [], []
+    for o in all_objs:
+        x, y = float(o["location_m"][0]), float(o["location_m"][1])
+        if o.get("relation") not in skip_rel:
+            for d_sid, dx, dy, did in doors:
+                if d_sid == o.get("storey_id") and math.hypot(x - dx, y - dy) < dz:
+                    clashes.append(f"{o['object_id']} cách cửa {did} {math.hypot(x - dx, y - dy):.2f} m < {dz} m")
+        if o.get("relation") in contain_rel:
+            sp = spaces.get(o.get("space_id"))
+            if not sp:
+                unknown_room.append(o["object_id"])
+                continue
+            rx, ry, rw, rd = [float(v) / 1000.0 for v in sp["rect_mm"]]
+            if not (rx - margin <= x <= rx + rw + margin and ry - margin <= y <= ry + rd + margin):
+                outside.append(f"{o['object_id']} ngoài phòng {sp['id']}")
+    people = scene_manifest.get("people_figures") or []
+    if not doors:
+        st6 = "UNKNOWN"
+    else:
+        st6 = "FAIL" if (clashes or outside) else "PASS"
+    gates.append(_gate("G06_spatial_clearance", st6,
+                       (f"{len(all_objs)} đối tượng: 0 chặn cửa (r={dz} m, {len(doors)} cửa), 0 nằm ngoài phòng; {len(unknown_room)} không rõ phòng." if st6 == "PASS"
+                        else ("Không có dữ liệu cửa để kiểm tra." if st6 == "UNKNOWN" else f"{len(clashes)} chặn cửa; {len(outside)} ngoài phòng"))
+                       + (" Chưa kiểm tra người (không có mẫu người hợp lệ)." if not people else ""),
+                       clashes + outside, people_checked=bool(people), unknown_room=unknown_room))
 
-    # G07: Render exposure & integrity
+    # G07 render integrity: histogram check of every delivered frame.
     exp_audits = [inspect_render_exposure(p) for p in render_files]
     bad_renders = [a["file"] for a in exp_audits if not a["ok"]]
-    gates.append({
-        "gate": "G07_render_integrity",
-        "ok": len(render_files) >= 5 and len(bad_renders) == 0,
-        "summary": f"Đã kiểm tra histogram {len(render_files)} ảnh render & panorama 360°: 0 ảnh đen/cháy sáng, AgX cân bằng chuẩn." if not bad_renders else f"Ảnh lỗi phơi sáng: {bad_renders}",
-        "issues": bad_renders,
-        "exposure_metrics": exp_audits,
-    })
+    min_r = int(G.get("min_render_files", 5))
+    st7 = "FAIL" if bad_renders else ("PASS" if len(render_files) >= min_r else "FAIL")
+    gates.append(_gate("G07_render_integrity", st7,
+                       f"{len(render_files)} ảnh: 0 đen/cháy sáng theo histogram (chưa kiểm tra clipping hình học bằng mask)." if st7 == "PASS"
+                       else (f"Ảnh lỗi phơi sáng: {bad_renders}" if bad_renders else f"Chỉ {len(render_files)} ảnh < {min_r}"),
+                       bad_renders, exposure_metrics=exp_audits))
 
-    # G08: Viewer GLB validity & budget
-    glb_ok = bool(archviz_glb_info.get("valid")) and archviz_glb_info.get("meshes_count", 0) >= 50 and archviz_glb_info.get("size_mb", 999) <= 65.0
-    gates.append({
-        "gate": "G08_viewer_glb",
-        "ok": glb_ok,
-        "summary": f"GLB chuẩn glTF 2.0 ({archviz_glb_info.get('size_mb')} MB, {archviz_glb_info.get('nodes_count')} nodes, {archviz_glb_info.get('textures_count')} textures) bảo toàn element_id để ẩn/hiện tầng & chọn cấu kiện.",
-        "issues": [] if glb_ok else [str(archviz_glb_info)],
-    })
+    # G08 viewer: binary GLB structure + budget (full glTF validator / viewer interaction not run here -> stated).
+    glb_ok = bool(archviz_glb_info.get("valid")) and archviz_glb_info.get("meshes_count", 0) >= int(G.get("glb_min_meshes", 50)) and float(archviz_glb_info.get("size_mb", 999)) <= float(G.get("glb_max_mb", 65.0))
+    gates.append(_gate("G08_viewer_glb", "PASS" if glb_ok else "FAIL",
+                       f"GLB đọc được ({archviz_glb_info.get('size_mb')} MB, {archviz_glb_info.get('meshes_count')} meshes). Chưa chạy Khronos glTF-Validator & thử thao tác viewer.",
+                       [] if glb_ok else [str(archviz_glb_info)]))
 
-    # G09: BOQ isolation (`0 VND` from VISUAL_ONLY / CONTEXT_ASSUMED)
-    polluted = [p["object_id"] for p in (scene_manifest.get("placements") or []) if p.get("role") in ("VISUAL_ONLY", "CONTEXT_ASSUMED") and int(p.get("boq_impact_vnd") or 0) != 0]
-    boq_hash_ok = pre_hashes.get("boq.xlsx") == post_hashes.get("boq.xlsx")
-    gates.append({
-        "gate": "G09_boq_isolation",
-        "ok": len(polluted) == 0 and boq_hash_ok,
-        "summary": "Cách ly dự toán 100%: 0 đồng chi phí ảo từ đồ decor VISUAL_ONLY / CONTEXT_ASSUMED; boq.xlsx giữ nguyên byte-identical.",
-        "issues": polluted + ([] if boq_hash_ok else ["boq.xlsx hash modified"]),
-    })
+    # G09 BOQ isolation.
+    zero_roles = set(G.get("zero_cost_roles") or [])
+    polluted = [o["object_id"] for o in all_objs if (o.get("role") in zero_roles or o.get("relation") == "REPLACES_PRIMITIVE_GROUP") and int(o.get("boq_impact_vnd") or 0) != 0]
+    boq_known = "boq.xlsx" in pre_hashes
+    boq_hash_ok = boq_known and pre_hashes.get("boq.xlsx") == post_hashes.get("boq.xlsx")
+    st9 = "UNKNOWN" if not boq_known else ("PASS" if (not polluted and boq_hash_ok) else "FAIL")
+    gates.append(_gate("G09_boq_isolation", st9,
+                       "boq.xlsx byte-identical; 0 đồng từ đối tượng diễn họa." if st9 == "PASS" else ("Không có boq.xlsx để băm." if st9 == "UNKNOWN" else "BOQ bị ảnh hưởng"),
+                       polluted + ([] if (boq_hash_ok or not boq_known) else ["boq.xlsx hash modified"])))
 
-    # G10: Delivery manifest & files existence
-    missing_deliv = [os.path.basename(p) for p in required_delivery_files if not os.path.isfile(p)]
-    gates.append({
-        "gate": "G10_delivery_completeness",
-        "ok": len(missing_deliv) == 0,
-        "summary": f"Đủ 100% ({len(required_delivery_files)}) hồ sơ bàn giao ArchViz, giấy phép CC0, bảng A/B, video MP4, panorama 360° & báo cáo QA." if not missing_deliv else f"Thiếu tệp: {missing_deliv}",
-        "issues": missing_deliv,
-    })
+    # G10 delivery: every listed file exists.
+    missing_deliv = [os.path.basename(p) for p in required_delivery_files if not p or not os.path.isfile(p)]
+    gates.append(_gate("G10_delivery_completeness", "FAIL" if missing_deliv else "PASS",
+                       f"Đủ {len(required_delivery_files)} tệp bàn giao được liệt kê." if not missing_deliv else f"Thiếu tệp: {missing_deliv}", missing_deliv))
 
-    passed = sum(1 for g in gates if g["ok"])
-    return {"passed": passed, "total": len(gates), "all_ok": passed == len(gates), "gates": gates}
+    counts = {k: sum(1 for g in gates if g["status"] == k) for k in ("PASS", "FAIL", "UNKNOWN")}
+    return {"passed": counts["PASS"], "failed": counts["FAIL"], "unknown": counts["UNKNOWN"], "total": len(gates),
+            "all_ok": counts["PASS"] == len(gates), "gates": gates}
 
 
 def run_visual_critic_100pt(
@@ -293,7 +360,7 @@ def run_visual_critic_100pt(
     )
     usr_p = json.dumps({
         "project": spec.get("name"),
-        "hard_gates_passed": f"{gate_results['passed']}/{gate_results['total']}",
+        "hard_gates": {g["gate"]: g.get("status", "PASS" if g.get("ok") else "FAIL") for g in gate_results["gates"]},
         "inspected_files": [x["name"] for x in imgs],
     }, ensure_ascii=False)
 
@@ -310,14 +377,41 @@ def run_visual_critic_100pt(
         parsed = _extract_json_obj(reply)
         if isinstance(parsed, dict) and "total_score_100" in parsed:
             parsed["reviewer_model"] = ext_lbl or use_id
-            return parsed
+            return normalize_critic_result(parsed, gate_results, spec)
     except Exception as exc:  # noqa: BLE001
         return {
             "reviewer_model": ext_lbl or use_id,
             "total_score_100": None,
             "note": f"External critic skipped/unavailable: {str(exc)[:160]}",
-            "ab_improvements_vi": ["Đã kiểm định cứng 10/10 cổng định lượng G01-G10."],
+            "ab_improvements_vi": [],
             "remaining_limitations_vi": [],
         }
     return {"reviewer_model": ext_lbl or use_id, "total_score_100": None, "ab_improvements_vi": [], "remaining_limitations_vi": []}
 
+
+
+def normalize_critic_result(parsed: dict, gate_results: dict, spec: dict = None) -> dict:
+    """Clamp each rubric item to its max, recompute the total from the items (the model's own total is kept only
+    for reference), and mark the score meaningless when any hard gate FAILs (§15)."""
+    from .director import load_archviz_rules
+    crit = load_archviz_rules(spec).get("critic") or {}
+    mx = crit.get("rubric_max") or {}
+    bd = parsed.get("rubric_breakdown") or {}
+    clean = {}
+    for k, m in mx.items():
+        try:
+            clean[k] = max(0.0, min(float(m), float(bd.get(k))))
+        except (TypeError, ValueError):
+            clean[k] = None
+    known = [v for v in clean.values() if v is not None]
+    total = round(sum(known), 1) if len(known) == len(mx) else None
+    failed = [g["gate"] for g in gate_results.get("gates") or [] if g.get("status") == "FAIL" or (not g.get("ok") and "status" not in g)]
+    target = float(crit.get("target_score_100", 85))
+    parsed["model_reported_total"] = parsed.get("total_score_100")
+    parsed["rubric_breakdown"] = clean
+    parsed["total_score_100"] = total
+    parsed["score_meaningful"] = not failed
+    parsed["failed_hard_gates"] = failed
+    parsed["target_score_100"] = target
+    parsed["meets_target"] = bool(total is not None and total >= target and not failed)
+    return parsed

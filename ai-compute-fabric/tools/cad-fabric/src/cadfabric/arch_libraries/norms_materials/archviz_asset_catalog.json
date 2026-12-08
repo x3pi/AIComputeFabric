@@ -1,0 +1,827 @@
+{
+ "library": "archviz_asset_catalog",
+ "version": "2026.12.08",
+ "_note": "Danh mục asset đã kiểm tra tồn tại trên nguồn (không bịa ID). Thêm/bớt asset: sửa file này hoặc <company_dir>/archviz_asset_catalog.json (cùng asset_id thì ghi đè). Chỉ nguồn có giấy phép rõ (CC0) mới được tự động APPROVED.",
+ "license_by_provider": {
+  "polyhaven": {
+   "id": "CC0-1.0",
+   "url": "https://polyhaven.com/license",
+   "commercial_render": true,
+   "redistribute_model": true,
+   "api_terms": "https://github.com/Poly-Haven/Public-API/blob/master/ToS.md",
+   "api_credit": "Powered by Poly Haven (điều khoản API: cần ghi nguồn khi dùng API trực tiếp; asset CC0 không bắt buộc ghi công)"
+  }
+ },
+ "assets": [
+  {
+   "asset_id": "pbr_oak_fine_wood",
+   "provider": "polyhaven",
+   "provider_id": "fine_grained_wood",
+   "kind": "pbr_texture",
+   "category": "material.wood_oak",
+   "tags": [
+    "gỗ sồi",
+    "oak",
+    "wood",
+    "timber",
+    "floor",
+    "slat",
+    "warm",
+    "japandi"
+   ],
+   "physical_scale_m": [
+    1.4,
+    1.4
+   ],
+   "target_materials": [
+    "honey_oak",
+    "oak_timber",
+    "IST_WoodPrimary"
+   ]
+  },
+  {
+   "asset_id": "pbr_walnut_veneer",
+   "provider": "polyhaven",
+   "provider_id": "american_walnut_veneer",
+   "kind": "pbr_texture",
+   "category": "material.wood_walnut",
+   "tags": [
+    "gỗ óc chó",
+    "walnut",
+    "dark wood",
+    "altar",
+    "handrail",
+    "indochine"
+   ],
+   "physical_scale_m": [
+    1.2,
+    1.2
+   ],
+   "target_materials": [
+    "dark_timber",
+    "IST_WoodSecondary"
+   ]
+  },
+  {
+   "asset_id": "pbr_beige_stucco_wall",
+   "provider": "polyhaven",
+   "provider_id": "beige_wall_001",
+   "kind": "pbr_texture",
+   "category": "material.plaster_stucco",
+   "tags": [
+    "tường vữa",
+    "stucco",
+    "plaster",
+    "cream",
+    "wabi-sabi",
+    "wall"
+   ],
+   "physical_scale_m": [
+    2.2,
+    2.2
+   ],
+   "target_materials": [
+    "stucco_cream",
+    "IST_WallPanel"
+   ]
+  },
+  {
+   "asset_id": "pbr_travertine_floor_tile",
+   "provider": "polyhaven",
+   "provider_id": "marble_01",
+   "kind": "pbr_texture",
+   "category": "material.floor_tile",
+   "tags": [
+    "gạch lát nền",
+    "porcelain",
+    "travertine",
+    "tile",
+    "600x600",
+    "stone"
+   ],
+   "physical_scale_m": [
+    2.2,
+    2.2
+   ],
+   "target_materials": [
+    "floor_tile"
+   ]
+  },
+  {
+   "asset_id": "pbr_marble_bookmatch",
+   "provider": "polyhaven",
+   "provider_id": "marble_01",
+   "kind": "pbr_texture",
+   "category": "material.stone_marble",
+   "tags": [
+    "đá vân mây",
+    "marble",
+    "travertine",
+    "quartz",
+    "island",
+    "feature_wall"
+   ],
+   "physical_scale_m": [
+    2.4,
+    2.4
+   ],
+   "target_materials": [
+    "IST_StoneBookmatch"
+   ]
+  },
+  {
+   "asset_id": "pbr_rough_linen_fabric",
+   "provider": "polyhaven",
+   "provider_id": "rough_linen",
+   "kind": "pbr_texture",
+   "category": "material.fabric_linen",
+   "tags": [
+    "vải lanh",
+    "linen",
+    "sofa",
+    "upholstery",
+    "rug",
+    "curtain",
+    "boucle"
+   ],
+   "physical_scale_m": [
+    0.65,
+    0.65
+   ],
+   "target_materials": [
+    "fabric_sofa",
+    "IST_UpholsteryLinen",
+    "IST_WovenRug",
+    "IST_AccentFabric",
+    "cane_natural"
+   ]
+  },
+  {
+   "asset_id": "pbr_stone_garden_pavers",
+   "provider": "polyhaven",
+   "provider_id": "concrete_pavers_02",
+   "kind": "pbr_texture",
+   "category": "material.stone_paver",
+   "tags": [
+    "đá lát sân vườn",
+    "paver",
+    "basalt",
+    "sidewalk",
+    "non-slip",
+    "R11",
+    "driveway"
+   ],
+   "physical_scale_m": [
+    2.0,
+    2.0
+   ],
+   "target_materials": [
+    "sidewalk",
+    "basalt_stone"
+   ]
+  },
+  {
+   "asset_id": "pbr_garden_leafy_grass",
+   "provider": "polyhaven",
+   "provider_id": "leafy_grass",
+   "kind": "pbr_texture",
+   "category": "material.grass_lawn",
+   "tags": [
+    "thảm cỏ",
+    "grass",
+    "lawn",
+    "garden",
+    "meadow"
+   ],
+   "physical_scale_m": [
+    2.5,
+    2.5
+   ],
+   "target_materials": [
+    "grass_lawn"
+   ]
+  },
+  {
+   "asset_id": "pbr_clay_roof_tiles",
+   "provider": "polyhaven",
+   "provider_id": "clay_roof_tiles_02",
+   "kind": "pbr_texture",
+   "category": "material.roof_tile",
+   "tags": [
+    "ngói lợp mái",
+    "roof",
+    "tile",
+    "slate",
+    "pitched_roof"
+   ],
+   "physical_scale_m": [
+    1.8,
+    1.8
+   ],
+   "target_materials": [
+    "roof_tile"
+   ]
+  },
+  {
+   "asset_id": "pbr_street_asphalt",
+   "provider": "polyhaven",
+   "provider_id": "asphalt_02",
+   "kind": "pbr_texture",
+   "category": "material.asphalt",
+   "tags": [
+    "nhựa đường",
+    "asphalt",
+    "road",
+    "street"
+   ],
+   "physical_scale_m": [
+    3.0,
+    3.0
+   ],
+   "target_materials": [
+    "asphalt"
+   ]
+  },
+  {
+   "asset_id": "mod_garden_tree_02",
+   "provider": "polyhaven",
+   "provider_id": "shrub_03",
+   "kind": "model_3d",
+   "category": "vegetation.tree",
+   "tags": [
+    "cây bóng mát",
+    "cây ăn quả",
+    "tree",
+    "garden",
+    "orchard",
+    "foliage"
+   ],
+   "target_height_m": 2.4,
+   "role_default": "APPROVED_PRODUCT",
+   "dimensions_mm": [
+    1367,
+    151,
+    403
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_shrub_garden_01",
+   "provider": "polyhaven",
+   "provider_id": "shrub_01",
+   "kind": "model_3d",
+   "category": "vegetation.shrub",
+   "tags": [
+    "bụi cây",
+    "bồn hoa",
+    "planter",
+    "hedge",
+    "shrub",
+    "tropical"
+   ],
+   "target_height_m": 0.65,
+   "role_default": "VISUAL_ONLY",
+   "dimensions_mm": [
+    2587,
+    219,
+    396
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_shrub_garden_02",
+   "provider": "polyhaven",
+   "provider_id": "shrub_02",
+   "kind": "model_3d",
+   "category": "vegetation.shrub",
+   "tags": [
+    "cây bụi sân vườn",
+    "shrub",
+    "koi_border",
+    "herb"
+   ],
+   "target_height_m": 0.58,
+   "role_default": "VISUAL_ONLY",
+   "dimensions_mm": [
+    5341,
+    2061,
+    2071
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_potted_plant_01",
+   "provider": "polyhaven",
+   "provider_id": "potted_plant_01",
+   "kind": "model_3d",
+   "category": "vegetation.indoor_pot",
+   "tags": [
+    "chậu cây nội thất",
+    "potted plant",
+    "indoor",
+    "living",
+    "terrace"
+   ],
+   "target_height_m": 1.15,
+   "role_default": "VISUAL_ONLY",
+   "dimensions_mm": [
+    589,
+    637,
+    1351
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_potted_plant_02",
+   "provider": "polyhaven",
+   "provider_id": "potted_plant_02",
+   "kind": "model_3d",
+   "category": "vegetation.indoor_pot",
+   "tags": [
+    "chậu cây cảnh",
+    "potted plant",
+    "balcony",
+    "bedroom",
+    "hall"
+   ],
+   "target_height_m": 0.85,
+   "role_default": "VISUAL_ONLY",
+   "dimensions_mm": [
+    701,
+    657,
+    841
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_potted_plant_04",
+   "provider": "polyhaven",
+   "provider_id": "potted_plant_04",
+   "kind": "model_3d",
+   "category": "vegetation.indoor_pot",
+   "tags": [
+    "cây xanh góc phòng",
+    "potted plant",
+    "zen",
+    "tropical"
+   ],
+   "target_height_m": 1.35,
+   "role_default": "VISUAL_ONLY",
+   "dimensions_mm": [
+    170,
+    186,
+    268
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_tea_set_01",
+   "provider": "polyhaven",
+   "provider_id": "tea_set_01",
+   "kind": "model_3d",
+   "category": "prop.tableware_tea",
+   "tags": [
+    "bộ ấm trà",
+    "tea set",
+    "teapot",
+    "cups",
+    "thiền trà",
+    "chòi trà",
+    "bàn khách"
+   ],
+   "target_height_m": 0.16,
+   "role_default": "VISUAL_ONLY",
+   "dimensions_mm": [
+    918,
+    484,
+    165
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_ceramic_vase_01",
+   "provider": "polyhaven",
+   "provider_id": "ceramic_vase_01",
+   "kind": "model_3d",
+   "category": "prop.ceramic_decor",
+   "tags": [
+    "bình gốm",
+    "lọ hoa",
+    "ceramic",
+    "vase",
+    "credenza",
+    "altar",
+    "shelf"
+   ],
+   "target_height_m": 0.3,
+   "role_default": "VISUAL_ONLY",
+   "dimensions_mm": [
+    205,
+    206,
+    401
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_decorative_books_01",
+   "provider": "polyhaven",
+   "provider_id": "book_encyclopedia_set_01",
+   "kind": "model_3d",
+   "category": "prop.books",
+   "tags": [
+    "sách trang trí",
+    "books",
+    "coffee table",
+    "nightstand",
+    "reading"
+   ],
+   "target_height_m": 0.14,
+   "role_default": "VISUAL_ONLY",
+   "dimensions_mm": [
+    551,
+    163,
+    237
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_wooden_bowl_01",
+   "provider": "polyhaven",
+   "provider_id": "wooden_bowl_01",
+   "kind": "model_3d",
+   "category": "prop.kitchen_dining",
+   "tags": [
+    "âu gỗ",
+    "bát đĩa",
+    "dining table",
+    "kitchen island",
+    "fruit bowl"
+   ],
+   "target_height_m": 0.12,
+   "role_default": "VISUAL_ONLY",
+   "dimensions_mm": [
+    313,
+    309,
+    94
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_lantern_01",
+   "provider": "polyhaven",
+   "provider_id": "Lantern_01",
+   "kind": "model_3d",
+   "category": "prop.lantern",
+   "tags": [
+    "đèn lồng",
+    "lantern",
+    "tea pavilion",
+    "terrace",
+    "garden"
+   ],
+   "target_height_m": 0.36,
+   "role_default": "VISUAL_ONLY",
+   "dimensions_mm": [
+    122,
+    97,
+    294
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "hdri_daylight_clear",
+   "provider": "polyhaven",
+   "provider_id": "kloofendal_48d_partly_cloudy_puresky",
+   "kind": "hdri_sky",
+   "category": "lighting.daylight",
+   "tags": [
+    "ban ngày",
+    "daylight",
+    "sunny",
+    "partly cloudy",
+    "clear sky"
+   ],
+   "preset": "daylight"
+  },
+  {
+   "asset_id": "hdri_golden_sunset",
+   "provider": "polyhaven",
+   "provider_id": "belfast_sunset_puresky",
+   "kind": "hdri_sky",
+   "category": "lighting.golden_hour",
+   "tags": [
+    "hoàng hôn",
+    "golden hour",
+    "sunset",
+    "warm sky"
+   ],
+   "preset": "golden_hour"
+  },
+  {
+   "asset_id": "hdri_blue_hour_dusk",
+   "provider": "polyhaven",
+   "provider_id": "evening_road_01_puresky",
+   "kind": "hdri_sky",
+   "category": "lighting.blue_hour",
+   "tags": [
+    "chập tối",
+    "blue hour",
+    "twilight",
+    "dusk",
+    "evening"
+   ],
+   "preset": "blue_hour"
+  },
+  {
+   "asset_id": "mod_dining_chair_02",
+   "provider": "polyhaven",
+   "provider_id": "dining_chair_02",
+   "kind": "model_3d",
+   "category": "furniture.dining_chair",
+   "tags": [
+    "ghế ăn",
+    "dining chair",
+    "wood",
+    "restaurant"
+   ],
+   "dimensions_mm": [
+    434,
+    576,
+    973
+   ],
+   "role_default": "VISUAL_ONLY",
+   "upstream_authors": [
+    "James Ray Cock"
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_painted_wooden_chair_01",
+   "provider": "polyhaven",
+   "provider_id": "painted_wooden_chair_01",
+   "kind": "model_3d",
+   "category": "furniture.dining_chair",
+   "tags": [
+    "ghế gỗ sơn",
+    "dining chair",
+    "wood",
+    "rustic"
+   ],
+   "dimensions_mm": [
+    432,
+    540,
+    956
+   ],
+   "role_default": "VISUAL_ONLY",
+   "upstream_authors": [
+    "Kuutti Siitonen"
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_gallinera_chair",
+   "provider": "polyhaven",
+   "provider_id": "gallinera_chair",
+   "kind": "model_3d",
+   "category": "furniture.dining_chair",
+   "tags": [
+    "ghế mây",
+    "rattan chair",
+    "dining",
+    "tropical"
+   ],
+   "dimensions_mm": [
+    581,
+    604,
+    1034
+   ],
+   "role_default": "VISUAL_ONLY",
+   "upstream_authors": [
+    "Ulan Cabanilla"
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_chinese_stool",
+   "provider": "polyhaven",
+   "provider_id": "chinese_stool",
+   "kind": "model_3d",
+   "category": "furniture.stool",
+   "tags": [
+    "ghế đẩu gỗ",
+    "stool",
+    "traditional",
+    "á đông"
+   ],
+   "dimensions_mm": [
+    599,
+    506,
+    631
+   ],
+   "role_default": "VISUAL_ONLY",
+   "upstream_authors": [
+    "Kirill Sannikov"
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_folding_wooden_stool",
+   "provider": "polyhaven",
+   "provider_id": "folding_wooden_stool",
+   "kind": "model_3d",
+   "category": "furniture.stool",
+   "tags": [
+    "ghế đẩu xếp",
+    "folding stool",
+    "street food",
+    "quán vỉa hè"
+   ],
+   "dimensions_mm": [
+    528,
+    547,
+    442
+   ],
+   "role_default": "VISUAL_ONLY",
+   "upstream_authors": [
+    "Ulan Cabanilla"
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_bar_chair_round_01",
+   "provider": "polyhaven",
+   "provider_id": "bar_chair_round_01",
+   "kind": "model_3d",
+   "category": "furniture.bar_stool",
+   "tags": [
+    "ghế quầy",
+    "bar stool",
+    "counter"
+   ],
+   "dimensions_mm": [
+    483,
+    486,
+    751
+   ],
+   "role_default": "VISUAL_ONLY",
+   "upstream_authors": [
+    "Dairon Sanchez"
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_hanging_industrial_lamp",
+   "provider": "polyhaven",
+   "provider_id": "hanging_industrial_lamp",
+   "kind": "model_3d",
+   "category": "lighting.pendant",
+   "tags": [
+    "đèn thả",
+    "pendant",
+    "industrial"
+   ],
+   "dimensions_mm": [
+    550,
+    550,
+    1355
+   ],
+   "role_default": "VISUAL_ONLY",
+   "upstream_authors": [
+    "Kuutti Siitonen"
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_lantern_chandelier_01",
+   "provider": "polyhaven",
+   "provider_id": "lantern_chandelier_01",
+   "kind": "model_3d",
+   "category": "lighting.pendant",
+   "tags": [
+    "đèn chùm lồng",
+    "lantern chandelier",
+    "á đông"
+   ],
+   "dimensions_mm": [
+    579,
+    575,
+    878
+   ],
+   "role_default": "VISUAL_ONLY",
+   "upstream_authors": [
+    "Kirill Sannikov"
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_jug_01",
+   "provider": "polyhaven",
+   "provider_id": "jug_01",
+   "kind": "model_3d",
+   "category": "prop.tableware",
+   "tags": [
+    "bình nước",
+    "jug",
+    "bàn ăn"
+   ],
+   "dimensions_mm": [
+    275,
+    168,
+    211
+   ],
+   "role_default": "VISUAL_ONLY",
+   "upstream_authors": [
+    "Kuutti Siitonen"
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_ceramic_pot",
+   "provider": "polyhaven",
+   "provider_id": "ceramic_pot",
+   "kind": "model_3d",
+   "category": "prop.ceramic_decor",
+   "tags": [
+    "hũ gốm",
+    "ceramic pot",
+    "kệ trưng bày"
+   ],
+   "dimensions_mm": [
+    656,
+    502,
+    372
+   ],
+   "role_default": "VISUAL_ONLY",
+   "upstream_authors": [
+    "Aron Łyczek"
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_carved_wooden_plate",
+   "provider": "polyhaven",
+   "provider_id": "carved_wooden_plate",
+   "kind": "model_3d",
+   "category": "prop.tableware",
+   "tags": [
+    "đĩa gỗ",
+    "plate",
+    "bàn ăn"
+   ],
+   "dimensions_mm": [
+    272,
+    269,
+    38
+   ],
+   "role_default": "VISUAL_ONLY",
+   "upstream_authors": [
+    "Jan Martens"
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_wooden_bowl_02",
+   "provider": "polyhaven",
+   "provider_id": "wooden_bowl_02",
+   "kind": "model_3d",
+   "category": "prop.tableware",
+   "tags": [
+    "bát gỗ",
+    "bowl",
+    "bàn ăn"
+   ],
+   "dimensions_mm": [
+    131,
+    125,
+    73
+   ],
+   "role_default": "VISUAL_ONLY",
+   "upstream_authors": [
+    "Kuutti Siitonen"
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  },
+  {
+   "asset_id": "mod_utility_box_01",
+   "provider": "polyhaven",
+   "provider_id": "utility_box_01",
+   "kind": "model_3d",
+   "category": "context.street_furniture",
+   "tags": [
+    "tủ điện vỉa hè",
+    "utility box",
+    "street"
+   ],
+   "dimensions_mm": [
+    520,
+    432,
+    1120
+   ],
+   "role_default": "VISUAL_ONLY",
+   "upstream_authors": [
+    "James Ray Cock"
+   ],
+   "verified_via": "api.polyhaven.com/info 2026-12-08"
+  }
+ ]
+}

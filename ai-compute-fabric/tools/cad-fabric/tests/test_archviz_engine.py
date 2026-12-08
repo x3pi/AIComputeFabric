@@ -86,12 +86,12 @@ class TestArchVizEngine(unittest.TestCase):
                 f.write("{}")
 
             hashes = {"design.ifc": "h1", "boq.xlsx": "h2", "issues.json": "h3"}
-            issues = {"blocked_gates": ["STR-REBAR-ALL (BBS Null != 0)"]}
+            issues = {"issues": [{"code": "EPISTEMIC_ASSUMED", "field": "rebar", "severity": "BLOCKED"}]}
             base_glb = {"valid": True, "textures_count": 0, "images_count": 0, "meshes_count": 100, "nodes_count": 100, "size_mb": 5.0}
             avz_glb = {"valid": True, "textures_count": 12, "images_count": 12, "meshes_count": 140, "nodes_count": 140, "size_mb": 14.2}
 
             g_ok = qa.evaluate_g01_to_g10_gates(
-                hashes, hashes, spec, spec, issues, man, fake_reg, base_glb, avz_glb, renders, [req_f]
+                hashes, hashes, spec, spec, issues, man, fake_reg, base_glb, avz_glb, renders, [req_f], pre_issues_data=issues
             )
             self.assertTrue(g_ok["all_ok"], msg=json.dumps(g_ok, ensure_ascii=False))
 
@@ -111,6 +111,171 @@ class TestArchVizEngine(unittest.TestCase):
             )
             self.assertFalse(next(g for g in g_bad_boq["gates"] if g["gate"] == "G01_input_integrity")["ok"])
             self.assertFalse(next(g for g in g_bad_boq["gates"] if g["gate"] == "G09_boq_isolation")["ok"])
+
+
+
+def _villa_spec(**extra):
+    prog = {"project_name": "Biệt thự kiểm thử ArchViz", "building_type": "villa", "elderly_friendly": True,
+            "width_mm": 15000, "depth_mm": 16000, "floors": 2, "interior_studio": {"style_id": "japandi_zen_resort"}}
+    prog.update(extra)
+    return nl_planner.compile_building_program_to_spec(prog)
+
+
+def _reg(aid, category, dims=None, kind="model_3d", provider_id=None):
+    return {"asset_id": aid, "revision": 1, "provider": "polyhaven", "provider_id": provider_id or aid, "kind": kind,
+            "category": category, "tags": [], "entry_file": f"/tmp/{aid}.gltf", "sha256": "c" * 64, "license_id": "CC0-1.0",
+            "commercial_render": True, "redistribute_model": True, "review_status": "APPROVED",
+            "meta": {"dimensions_mm": dims} if dims else {}}
+
+
+class TestHonestGates(unittest.TestCase):
+    """Gates must measure, and say UNKNOWN when evidence is missing (CLAUDE_ARCHVIZ_ENGINE §15)."""
+
+    def setUp(self):
+        self.spec = _villa_spec()
+        self.reg = {"mod_tea_set_01": _reg("mod_tea_set_01", "prop.tableware_tea", [918, 484, 165])}
+        self.man = director.compose_archviz_scene_manifest(self.spec, self.reg, seed=1)
+        self.td = tempfile.TemporaryDirectory()
+        self.renders = []
+        for i in range(5):
+            rp = os.path.join(self.td.name, f"0{i+1}.png")
+            Image.new("RGB", (960, 640), (128, 122, 114)).save(rp)
+            self.renders.append(rp)
+        self.h = {"design.ifc": "1", "boq.xlsx": "2", "issues.json": "3"}
+        self.iss = {"issues": [{"code": "A", "field": "x", "severity": "WARNING"}, {"code": "B", "field": "rebar", "severity": "BLOCKED"}]}
+        self.glb = {"valid": True, "textures_count": 3, "images_count": 3, "meshes_count": 99, "size_mb": 3.0}
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def _run(self, post_spec=None, man=None, post_iss=None, pre_iss="same"):
+        return qa.evaluate_g01_to_g10_gates(
+            self.h, self.h, self.spec, post_spec or self.spec, post_iss if post_iss is not None else self.iss, man or self.man, self.reg,
+            self.glb, self.glb, self.renders, [], pre_issues_data=self.iss if pre_iss == "same" else pre_iss)
+
+    @staticmethod
+    def _g(res, gid):
+        return next(g for g in res["gates"] if g["gate"].startswith(gid))
+
+    def test_baseline_passes_all(self):
+        r = self._run()
+        self.assertTrue(r["all_ok"], msg=json.dumps([g for g in r["gates"] if not g["ok"]], ensure_ascii=False))
+
+    def test_g02_measures_coordinates_with_tolerance(self):
+        moved = json.loads(json.dumps(self.spec))
+        moved["walls"][0]["start_mm"][0] += 2.0
+        self.assertEqual(self._g(self._run(post_spec=moved), "G02")["status"], "FAIL")
+        tiny = json.loads(json.dumps(self.spec))
+        tiny["walls"][0]["start_mm"][0] += 0.5
+        g = self._g(self._run(post_spec=tiny), "G02")
+        self.assertEqual(g["status"], "PASS")
+        self.assertAlmostEqual(g["measured_max_dev_mm"], 0.5, places=3)
+
+    def test_g03_lost_issue_fails_and_missing_ledger_is_unknown(self):
+        lost = {"issues": self.iss["issues"][:1]}
+        self.assertEqual(self._g(self._run(post_iss=lost), "G03")["status"], "FAIL")
+        self.assertEqual(self._g(self._run(pre_iss=None), "G03")["status"], "UNKNOWN")
+
+    def test_g05_flags_distorted_scale(self):
+        man = json.loads(json.dumps(self.man))
+        man["placements"][0]["scale_factor"] = 3.0
+        self.assertEqual(self._g(self._run(man=man), "G05")["status"], "FAIL")
+
+    def test_g06_door_block_and_unknown_without_doors(self):
+        man = json.loads(json.dumps(self.man))
+        door = qa._door_points(self.spec)[0]
+        sp = next(s for s in self.spec["spaces"] if s["storey_id"] == door[0])
+        man["placements"].append({"object_id": "X", "asset_id": "mod_tea_set_01", "relation": "IN_CORNER", "role": "VISUAL_ONLY",
+                                  "storey_id": door[0], "space_id": sp["id"], "location_m": [door[1], door[2], 0.0], "provenance": "t", "boq_impact_vnd": 0})
+        self.assertEqual(self._g(self._run(man=man), "G06")["status"], "FAIL")
+        nodoor = json.loads(json.dumps(self.spec))
+        nodoor["openings"] = [o for o in nodoor["openings"] if o.get("kind") != "door"]
+        r = qa.evaluate_g01_to_g10_gates(self.h, self.h, nodoor, nodoor, self.iss, self.man, self.reg, self.glb, self.glb, self.renders, [], pre_issues_data=self.iss)
+        self.assertEqual(self._g(r, "G06")["status"], "UNKNOWN")
+
+    def test_g09_unknown_without_boq_hash(self):
+        h = {"design.ifc": "1", "issues.json": "3", "x.dxf": "4"}
+        r = qa.evaluate_g01_to_g10_gates(h, h, self.spec, self.spec, self.iss, self.man, self.reg, self.glb, self.glb, self.renders, [], pre_issues_data=self.iss)
+        self.assertEqual(self._g(r, "G09")["status"], "UNKNOWN")
+
+    def test_g10_empty_path_is_missing(self):
+        r = qa.evaluate_g01_to_g10_gates(self.h, self.h, self.spec, self.spec, self.iss, self.man, self.reg, self.glb, self.glb, self.renders, [""], pre_issues_data=self.iss)
+        self.assertEqual(self._g(r, "G10")["status"], "FAIL")
+
+    def test_critic_score_recomputed_clamped_and_void_on_failed_gate(self):
+        gates = self._run()
+        raw = {"total_score_100": 99, "rubric_breakdown": {"geometry_fidelity": 30, "material_pbr": 10, "lighting_atmosphere": 10, "furniture_props": 10,
+                                                           "people_landscape": 5, "camera_composition": 5, "architectural_coherence": 5, "technical_cleanliness": 5}}
+        c = qa.normalize_critic_result(json.loads(json.dumps(raw)), gates, self.spec)
+        self.assertEqual(c["total_score_100"], 70.0)
+        self.assertEqual(c["model_reported_total"], 99)
+        self.assertFalse(c["meets_target"])
+        self.assertTrue(c["score_meaningful"])
+        failed = json.loads(json.dumps(gates))
+        failed["gates"][0]["status"] = "FAIL"
+        c2 = qa.normalize_critic_result(json.loads(json.dumps(raw)), failed, self.spec)
+        self.assertFalse(c2["score_meaningful"])
+
+
+class TestArchvizRulesAreData(unittest.TestCase):
+    def test_surface_dressing_override_changes_props(self):
+        spec = _villa_spec()
+        reg = {"mod_tea_set_01": _reg("mod_tea_set_01", "prop.tableware_tea", [918, 484, 165]),
+               "mod_wooden_bowl_01": _reg("mod_wooden_bowl_01", "prop.kitchen_dining", [313, 309, 94])}
+        base = director.compose_archviz_scene_manifest(spec, reg, seed=3)
+        sofa_tea = [p for p in base["placements"] if p["object_id"].endswith("_CoffeeTea")]
+        self.assertTrue(sofa_tea, "villa sofa should be dressed by base rules")
+        rules = director.load_archviz_rules(spec)
+        for r in rules["surface_dressing"]["rules"]:
+            if r["sku_contains"] == "SOFA-LIVING":
+                r["props"] = [{"name": "CoffeeBowl", "assets": ["mod_wooden_bowl_01"], "local_m": [0, 0.9], "z_top_m": 0.37, "height_m": 0.09, "rot_deg": 0}]
+        spec2 = dict(spec, archviz_overrides={"surface_dressing": rules["surface_dressing"]})
+        man2 = director.compose_archviz_scene_manifest(spec2, reg, seed=3)
+        self.assertFalse([p for p in man2["placements"] if p["object_id"].endswith("_CoffeeTea")])
+        bowl = [p for p in man2["placements"] if p["object_id"].endswith("_CoffeeBowl")]
+        self.assertTrue(bowl and bowl[0]["asset_id"] == "mod_wooden_bowl_01")
+
+    def test_cycle_pick_is_deterministic(self):
+        spec = nl_planner.compile_building_program_to_spec({"project_name": "Quán", "building_type": "fnb_shophouse", "width_mm": 5000, "depth_mm": 18000, "floors": 3})
+        reg = {"mod_tea_set_01": _reg("mod_tea_set_01", "prop.tableware_tea", [918, 484, 165]),
+               "mod_wooden_bowl_01": _reg("mod_wooden_bowl_01", "prop.kitchen_dining", [313, 309, 94])}
+        a = director.compose_archviz_scene_manifest(spec, reg, seed=5)
+        b = director.compose_archviz_scene_manifest(spec, reg, seed=5)
+        self.assertEqual(json.dumps(a, sort_keys=True), json.dumps(b, sort_keys=True))
+
+    def test_group_replacement_candidates_need_real_dimensions(self):
+        spec = nl_planner.compile_building_program_to_spec({"project_name": "Quán", "building_type": "fnb_shophouse", "width_mm": 5000, "depth_mm": 18000, "floors": 3})
+        if not any("DINING-TABLE" in str(f.get("sku")) for f in spec.get("fixtures") or []):
+            self.skipTest("planner produced no dining tables")
+        reg = {"mod_chair_a": _reg("mod_chair_a", "furniture.dining_chair", [430, 570, 970]),
+               "mod_chair_nodims": _reg("mod_chair_nodims", "furniture.dining_chair")}
+        man = director.compose_archviz_scene_manifest(spec, reg, seed=1)
+        grs = [g for g in man["group_replacements"] if g["rule_id"] == "dining_chairs"]
+        self.assertTrue(grs)
+        self.assertEqual([c["asset_id"] for c in grs[0]["candidate_assets"]], ["mod_chair_a"])
+        self.assertTrue(all(g["boq_impact_vnd"] == 0 for g in grs))
+
+    def test_floor_pots_use_real_size_not_scaled_desk_plants(self):
+        spec = _villa_spec()
+        reg = {"small": _reg("small", "vegetation.indoor_pot", [170, 186, 268]), "big": _reg("big", "vegetation.indoor_pot", [589, 637, 1351])}
+        man = director.compose_archviz_scene_manifest(spec, reg, seed=2)
+        pots = [p for p in man["placements"] if p["asset_id"] in reg]
+        self.assertTrue(pots)
+        self.assertTrue(all(p["asset_id"] == "big" and p["scale_factor"] == 1.0 for p in pots))
+
+    def test_coverage_reports_blocked_people(self):
+        cov = director.asset_coverage({"mod_tea_set_01": _reg("mod_tea_set_01", "prop.tableware_tea")}, director.load_archviz_rules())
+        self.assertIn("people.", cov["blocked"])
+
+    def test_catalog_company_override_and_unknown_provider_quarantined(self):
+        with tempfile.TemporaryDirectory() as td:
+            with open(os.path.join(td, "archviz_asset_catalog.json"), "w", encoding="utf-8") as f:
+                json.dump({"assets": [{"asset_id": "co_chair", "provider": "acme", "provider_id": "c1", "kind": "model_3d", "category": "furniture.dining_chair", "tags": []}]}, f)
+            doc = registry.load_asset_catalog_doc(td)
+            self.assertIn("co_chair", {a["asset_id"] for a in doc["assets"]})
+            self.assertGreater(len(doc["assets"]), 30)
+        self.assertEqual(registry._license_record("acme", "c1")["review_status"], "QUARANTINED")
+        self.assertEqual(registry._license_record("polyhaven", "x")["review_status"], "APPROVED")
 
 
 if __name__ == "__main__":

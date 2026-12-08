@@ -1,0 +1,407 @@
+{
+  "library": "archviz_rules",
+  "version": "2026.12.08",
+  "_note": "Quy tắc diễn họa là dữ liệu. Ghi đè: <company_dir>/archviz_rules.json hoặc spec['archviz_overrides']. Không quy tắc nào được sửa hình học kỹ thuật hay BOQ.",
+  "gates": {
+    "geometry_tolerance_mm": 1.0,
+    "geometry_collections": [
+      "storeys",
+      "walls",
+      "slabs",
+      "columns",
+      "beams",
+      "openings",
+      "stairs"
+    ],
+    "door_clearance_m": 0.75,
+    "door_clearance_skip_relations": [
+      "ON_SURFACE"
+    ],
+    "room_containment_margin_m": 0.05,
+    "room_containment_relations": [
+      "IN_CORNER",
+      "REPLACES_PRIMITIVE",
+      "REPLACES_PRIMITIVE_GROUP"
+    ],
+    "min_render_files": 5,
+    "glb_min_meshes": 50,
+    "glb_max_mb": 65.0,
+    "allowed_roles": [
+      "ENGINEERING",
+      "APPROVED_PRODUCT",
+      "DESIGN_PROPOSAL",
+      "VISUAL_ONLY",
+      "CONTEXT_ASSUMED",
+      "ANIMATION_ONLY"
+    ],
+    "zero_cost_roles": [
+      "VISUAL_ONLY",
+      "CONTEXT_ASSUMED",
+      "ANIMATION_ONLY"
+    ],
+    "scale_factor_range": [
+      0.8,
+      1.25
+    ],
+    "_scale_note": "Hệ số scale đều so với kích thước thật của mẫu; ngoài khoảng = méo tỷ lệ (doc §5: không scale méo để vừa chỗ)."
+  },
+  "critic": {
+    "target_score_100": 85,
+    "rubric_max": {
+      "geometry_fidelity": 20,
+      "material_pbr": 15,
+      "lighting_atmosphere": 15,
+      "furniture_props": 15,
+      "people_landscape": 10,
+      "camera_composition": 10,
+      "architectural_coherence": 10,
+      "technical_cleanliness": 5
+    }
+  },
+  "mvp_coverage": {
+    "_note": "Danh mục tối thiểu theo CLAUDE_ARCHVIZ_ENGINE §4.2. Thiếu nhóm nào thì báo BLOCKED, không thay bằng khối primitive giả.",
+    "required_categories": {
+      "furniture.dining_chair": 2,
+      "furniture.stool": 1,
+      "lighting.pendant": 1,
+      "prop.tableware": 2,
+      "vegetation.indoor_pot": 2,
+      "people.": 2,
+      "vehicle.motorbike": 1,
+      "sanitary.": 2,
+      "hdri_sky": 2
+    }
+  },
+  "surface_dressing": {
+    "_note": "Đồ bày trên mặt bàn/kệ theo SKU (khớp chuỗi con, luật đầu tiên khớp được dùng). local_m: toạ độ trong hệ của đồ nội thất (đã xoay theo rot_deg). z_top_m: cao độ mặt đặt so với pos_mm. height_m = null: dùng chiều cao thật của mẫu (khuyến nghị; tránh scale méo).",
+    "rules": [
+      {
+        "sku_contains": "TEA-LOWTABLE",
+        "props": [
+          {
+            "name": "TeaSet",
+            "assets": [
+              "mod_tea_set_01"
+            ],
+            "local_m": [
+              0,
+              0
+            ],
+            "z_top_m": 0.39,
+            "height_m": 0.16,
+            "rot_deg": "random"
+          }
+        ]
+      },
+      {
+        "sku_contains": "SOFA-LIVING",
+        "props": [
+          {
+            "name": "CoffeeTea",
+            "assets": [
+              "mod_tea_set_01"
+            ],
+            "local_m": [
+              -0.22,
+              0.92
+            ],
+            "z_top_m": 0.368,
+            "height_m": 0.15,
+            "rot_deg": "random"
+          },
+          {
+            "name": "CoffeeBooks",
+            "assets": [
+              "mod_decorative_books_01"
+            ],
+            "local_m": [
+              0.32,
+              1.08
+            ],
+            "z_top_m": 0.292,
+            "height_m": 0.12,
+            "rot_deg": "random"
+          }
+        ]
+      },
+      {
+        "sku_contains": "TV-WALL-CONSOLE",
+        "props": [
+          {
+            "name": "CredenzaVase",
+            "assets": [
+              "mod_ceramic_vase_01"
+            ],
+            "local_m": [
+              -0.92,
+              0.04
+            ],
+            "z_top_m": 0.526,
+            "height_m": 0.32,
+            "rot_deg": "random"
+          },
+          {
+            "name": "CredenzaBooks",
+            "assets": [
+              "mod_decorative_books_01"
+            ],
+            "local_m": [
+              0.68,
+              0.05
+            ],
+            "z_top_m": 0.526,
+            "height_m": 0.13,
+            "rot_deg": 15.0
+          }
+        ]
+      },
+      {
+        "sku_contains": "BED-DOUBLE",
+        "props": [
+          {
+            "name": "BedsideBooks",
+            "assets": [
+              "mod_decorative_books_01"
+            ],
+            "local_m": [
+              1.26,
+              -0.74
+            ],
+            "z_top_m": 0.482,
+            "height_m": 0.11,
+            "rot_deg": 0.0
+          }
+        ]
+      },
+      {
+        "sku_contains": "ISLAND-WATERFALL",
+        "props": [
+          {
+            "name": "IslandBowl",
+            "assets": [
+              "mod_wooden_bowl_01"
+            ],
+            "local_m": [
+              0,
+              -0.15
+            ],
+            "z_top_m": 0.908,
+            "height_m": null,
+            "rot_deg": "random"
+          }
+        ]
+      },
+      {
+        "sku_contains": "DINING-TABLE-8SEAT",
+        "props": [
+          {
+            "name": "DiningVase",
+            "assets": [
+              "mod_ceramic_vase_01"
+            ],
+            "local_m": [
+              -0.25,
+              0
+            ],
+            "z_top_m": 0.768,
+            "height_m": 0.27,
+            "rot_deg": "random"
+          },
+          {
+            "name": "DiningTea",
+            "assets": [
+              "mod_tea_set_01"
+            ],
+            "local_m": [
+              0.32,
+              0
+            ],
+            "z_top_m": 0.768,
+            "height_m": 0.15,
+            "rot_deg": "random"
+          }
+        ]
+      },
+      {
+        "sku_contains": "DINING-TABLE",
+        "props": [
+          {
+            "name": "TableService",
+            "assets": [
+              "mod_tea_set_01",
+              "mod_wooden_bowl_01"
+            ],
+            "pick": "cycle",
+            "local_m": [
+              -0.18,
+              0
+            ],
+            "z_top_m": 0.762,
+            "height_m": null,
+            "rot_deg": "random"
+          },
+          {
+            "name": "TablePlate",
+            "assets": [
+              "mod_carved_wooden_plate"
+            ],
+            "local_m": [
+              0.24,
+              0.08
+            ],
+            "z_top_m": 0.762,
+            "height_m": null,
+            "rot_deg": "random",
+            "optional": true
+          },
+          {
+            "name": "TableJug",
+            "assets": [
+              "mod_jug_01"
+            ],
+            "local_m": [
+              0.3,
+              -0.18
+            ],
+            "z_top_m": 0.762,
+            "height_m": null,
+            "rot_deg": "random",
+            "optional": true
+          }
+        ],
+        "hide_parts_regex": "^{fid}_(?:TeaPot|Bowl\\d+)$"
+      },
+      {
+        "sku_contains": "VIP-ROUND",
+        "props": [
+          {
+            "name": "VipTeaSet",
+            "assets": [
+              "mod_tea_set_01"
+            ],
+            "local_m": [
+              0.18,
+              0
+            ],
+            "z_top_m": 0.792,
+            "height_m": 0.155,
+            "rot_deg": "random"
+          },
+          {
+            "name": "VipBowl",
+            "assets": [
+              "mod_wooden_bowl_01"
+            ],
+            "local_m": [
+              -0.22,
+              0.14
+            ],
+            "z_top_m": 0.792,
+            "height_m": null,
+            "rot_deg": "random"
+          }
+        ]
+      },
+      {
+        "sku_contains": "DISPLAY-HERITAGE",
+        "props": [
+          {
+            "name": "CounterTea",
+            "assets": [
+              "mod_tea_set_01"
+            ],
+            "local_m": [
+              -0.42,
+              -0.68
+            ],
+            "z_top_m": 1.072,
+            "height_m": 0.16,
+            "rot_deg": 15.0
+          },
+          {
+            "name": "CounterVase",
+            "assets": [
+              "mod_ceramic_vase_01"
+            ],
+            "local_m": [
+              0.58,
+              -0.7
+            ],
+            "z_top_m": 1.072,
+            "height_m": null,
+            "rot_deg": 0.0
+          },
+          {
+            "name": "CounterLantern",
+            "assets": [
+              "mod_lantern_01"
+            ],
+            "local_m": [
+              0.12,
+              -0.68
+            ],
+            "z_top_m": 1.072,
+            "height_m": 0.3,
+            "rot_deg": -10.0
+          }
+        ]
+      },
+      {
+        "sku_contains": "PANTRY-SERVICE",
+        "props": [
+          {
+            "name": "PantryTea",
+            "assets": [
+              "mod_tea_set_01"
+            ],
+            "local_m": [
+              -0.25,
+              0
+            ],
+            "z_top_m": 0.922,
+            "height_m": 0.15,
+            "rot_deg": 0.0
+          }
+        ]
+      }
+    ]
+  },
+  "primitive_group_replacements": {
+    "_note": "Thay khối primitive của đồ đã có trong phương án bằng mẫu 3D thật, GIỮ số lượng & vị trí (1 nhóm -> 1 mẫu). Kích thước thật của mẫu (không scale méo); nếu mẫu lớn hơn ô primitive quá max_footprint_ratio thì giữ primitive và ghi KEPT_PLACEHOLDER. part_regex dùng {fid} = id đồ nội thất; nhóm bắt (1) = số thứ tự nhóm.",
+    "rules": [
+      {
+        "id": "dining_chairs",
+        "sku_contains": "DINING-TABLE",
+        "part_regex": "^{fid}_Ch(?:Seat|Leg|Back|Cane)_(\\d+)",
+        "category": "furniture.dining_chair",
+        "face": "parent_center",
+        "max_footprint_ratio": 1.6,
+        "role": "APPROVED_PRODUCT"
+      },
+      {
+        "id": "vip_seats",
+        "sku_contains": "VIP-ROUND",
+        "part_regex": "^{fid}_VipCh_(\\d+)$",
+        "category": "furniture.dining_chair",
+        "face": "parent_center",
+        "max_footprint_ratio": 1.6,
+        "role": "APPROVED_PRODUCT"
+      },
+      {
+        "id": "heritage_shelf_vessels",
+        "sku_contains": "DISPLAY-HERITAGE",
+        "part_regex": "^{fid}_Vessel_([0-9.]+_\\d+)$",
+        "category": "prop.ceramic_decor",
+        "face": "keep",
+        "max_footprint_ratio": 2.2,
+        "fit": "slot_height",
+        "role": "VISUAL_ONLY"
+      }
+    ]
+  },
+  "floor_plants": {
+    "_note": "Chậu cây sàn: chỉ dùng mẫu có chiều cao thật >= min (không phóng to cây để bàn).",
+    "category": "vegetation.indoor_pot",
+    "min_real_height_m": 0.6
+  }
+}

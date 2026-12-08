@@ -57,10 +57,14 @@ def run_archviz_studio(
     seed: int = 42,
     sync_assets: bool = True,
     run_critic: bool = True,
-    update_viewer_glb: bool = True,
+    update_viewer_glb: bool = False,
     reuse_renders: bool = False,
     out_zip: str = None,
+    shots: list = None,
 ) -> dict:
+    """`shots`: optional file-name prefixes (e.g. ["01_", "04_", "05_interior"]) = hero-slice mode (M1): only those
+    stills, no panorama/video; delivery gate checks only what that scope produces.
+    `update_viewer_glb` (opt-in): copy the ArchViz GLB/renders over the revision's own files (baseline kept as backup)."""
     cfg = _cf_config.load()
     rdir = arch_engine.rev_dir(project_dir, rev)
     spec, _ = arch_engine.load_spec(project_dir, rev)
@@ -68,6 +72,9 @@ def run_archviz_studio(
 
     # --- M0: BASELINE INVENTORY & IMMUTABLE ENGINEERING HASH SNAPSHOT ---
     pre_hashes = _collect_engineering_hashes(rdir)
+    _iss_p = os.path.join(rdir, "build", "issues.json")
+    pre_issues = json.load(open(_iss_p, encoding="utf-8")) if os.path.isfile(_iss_p) else None
+    av_rules = director.load_archviz_rules(spec)
     base_glb_path = os.path.join(rdir, "build", "building_visual_full.glb")
     if not os.path.isfile(base_glb_path):
         base_glb_path = os.path.join(rdir, "build", "building.glb")
@@ -103,6 +110,7 @@ def run_archviz_studio(
     # --- M1: SYNC VERIFIED CC0 ASSETS, QWEN ART DIRECTION & SCENE GRAPH COMPOSITION ---
     sync_report = registry.sync_curated_cc0_assets(cfg) if sync_assets else {"skipped_sync": True}
     approved_reg = registry.load_approved_registry(cfg, allow_redistribution_only=True)
+    coverage = director.asset_coverage(approved_reg, av_rules)
 
     ledger = director.TokenUsageLedger()
     art_dir = director.generate_art_direction(spec, approved_reg, ledger=ledger, cfg=cfg, use_qwen_worker=True)
@@ -163,6 +171,7 @@ def run_archviz_studio(
                     "material_mapping": mat_map,
                     "scene_manifest": scene_man,
                     "hdri_paths": hdri_paths,
+                    "shots": list(shots or []),
                 }, fj, ensure_ascii=False)
             cmd = [blender_bin, "--background", "--python", script_path, "--", job_json, out_json]
             r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=1200, **NOWIN)
@@ -173,6 +182,16 @@ def run_archviz_studio(
 
         mp4_path = _encode_mp4_walkthrough(bl_res.get("frames_dir", ""), cached_mp4)
         shutil.rmtree(os.path.join(video_dir, "_frames"), ignore_errors=True)
+
+    # Record what Blender actually placed (primitive-group replacements resolved against real geometry).
+    scene_man["resolved_group_replacements"] = list(((bl_res.get("instancing_stats") or {}).get("group_replacements")) or [])
+    scene_man["used_asset_ids"] = sorted(set(scene_man["used_asset_ids"]) | {r["asset_id"] for r in scene_man["resolved_group_replacements"] if r.get("status") == "REPLACED"})
+    with open(os.path.join(scene_dir, "scene_manifest.json"), "w", encoding="utf-8") as f:
+        json.dump(scene_man, f, ensure_ascii=False, indent=2)
+    with open(lic_md_path, "w", encoding="utf-8") as f:
+        f.write(registry.export_third_party_licenses_md(scene_man["used_asset_ids"], approved_reg))
+    with open(os.path.join(reports_dir, "asset_coverage.json"), "w", encoding="utf-8") as f:
+        json.dump(coverage, f, ensure_ascii=False, indent=2)
 
     # Build Before/After A/B Contact Sheet comparing `baseline_before` vs `renders/final`!
     ab_sheet = qa.build_before_after_contact_sheet(
@@ -202,10 +221,11 @@ def run_archviz_studio(
         os.path.join(scene_dir, "material_mapping.json"),
         lic_md_path,
         bl_res["web_glb"],
-        bl_res["panorama_360"],
     ]
-    if mp4_path:
-        req_files.append(mp4_path)
+    if not shots:
+        req_files.append(bl_res.get("panorama_360") or "")
+    if not shots:
+        req_files.append(mp4_path or os.path.join(video_dir, "walkthrough_approach.mp4"))
     if ab_sheet:
         req_files.append(ab_sheet)
 
@@ -221,6 +241,8 @@ def run_archviz_studio(
         archviz_glb_info=archviz_glb_info,
         render_files=all_renders,
         required_delivery_files=req_files,
+        pre_issues_data=pre_issues,
+        rules=(director._deep_merge_rules(av_rules, {"gates": {"min_render_files": len(shots)}}) if shots else av_rules),
     )
 
     blue_hero = next((p for p in all_renders if "10_blue_hour" in os.path.basename(p)), all_renders[0] if all_renders else "")
@@ -253,9 +275,12 @@ def run_archviz_studio(
     md_lines = [
         f"# ARCHVIZ QA & HARD GATE REPORT (`{rev}`)",
         "",
-        f"- **Hard Gates (`G01..G10`):** **`{gates_res['passed']}/{gates_res['total']}` PASS**",
+        f"- **Phạm vi:** {'hero slice ' + ', '.join(shots) + ' (không panorama/video)' if shots else 'bộ đầy đủ'}",
+        f"- **Hard Gates (`G01..G10`):** PASS {gates_res['passed']} · FAIL {gates_res['failed']} · UNKNOWN {gates_res['unknown']} / {gates_res['total']}",
         f"- **GLB PBR Upgrade:** `{baseline_glb_info.get('textures_count', 0)}` textures → **`{archviz_glb_info.get('textures_count', 0)}` PBR textures / `{archviz_glb_info.get('images_count', 0)}` embedded images** (`{archviz_glb_info.get('size_mb')} MB`)",
-        f"- **External Visual Critic (`{critic_res.get('reviewer_model', 'N/A')}`):** **`{critic_res.get('total_score_100', 'N/A')}/100`**",
+        f"- **External Visual Critic (`{critic_res.get('reviewer_model', 'N/A')}`):** **`{critic_res.get('total_score_100', 'N/A')}/100`** (mục tiêu {critic_res.get('target_score_100', 'N/A')}; đạt: {critic_res.get('meets_target', False)}; điểm có ý nghĩa: {critic_res.get('score_meaningful', 'N/A')})",
+        f"- **Thư viện asset MVP thiếu (BLOCKED):** {', '.join(coverage['blocked']) or 'không'}",
+        f"- **Thay khối primitive bằng mẫu thật:** {sum(1 for r in scene_man['resolved_group_replacements'] if r.get('status') == 'REPLACED')} thay · {sum(1 for r in scene_man['resolved_group_replacements'] if r.get('status') != 'REPLACED')} giữ placeholder",
         f"- **Token Split (`Qwen Local Worker` vs `External Advisor`):** **`Qwen = {usage_summary['qwen_token_share_pct']}%` (`{usage_summary['qwen_local_tokens']:,}` tok)** · External = `{usage_summary['external_token_share_pct']}%` (`{usage_summary['external_advisor_tokens']:,}` tok)",
         "",
         "## Bảng Kiểm định 10 Cổng Cứng (`G01–G10`)",
@@ -263,7 +288,7 @@ def run_archviz_studio(
         "| :--- | :---: | :--- |",
     ]
     for g in gates_res["gates"]:
-        md_lines.append(f"| `{g['gate']}` | **{'PASS' if g['ok'] else 'FAIL'}** | {g['summary']} |")
+        md_lines.append(f"| `{g['gate']}` | **{g.get('status', 'PASS' if g['ok'] else 'FAIL')}** | {g['summary']} |")
     with open(qa_md_path, "w", encoding="utf-8") as fm:
         fm.write("\n".join(md_lines) + "\n")
 
@@ -333,7 +358,8 @@ def run_archviz_studio(
             "project_id": spec.get("project_id"),
             "revision": rev,
             "generated_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            "gates_passed": f"{gates_res['passed']}/{gates_res['total']}",
+            "gates": {"pass": gates_res["passed"], "fail": gates_res["failed"], "unknown": gates_res["unknown"], "total": gates_res["total"]},
+            "scope": {"shots": list(shots or [])} if shots else {"shots": "all"},
             "token_usage": usage_summary,
             "files_count": len(manifest_entries),
             "files": manifest_entries,
@@ -350,6 +376,7 @@ def run_archviz_studio(
         "zip_size_mb": round(os.path.getsize(zip_out) / (1024.0 * 1024.0), 2),
         "sync_report": sync_report,
         "gates": gates_res,
+        "asset_coverage": coverage,
         "baseline_glb": baseline_glb_info,
         "archviz_glb": archviz_glb_info,
         "visual_critic_100pt": critic_res,

@@ -338,9 +338,10 @@ def cmd_archviz(a):
         seed=a.seed,
         sync_assets=not a.offline,
         run_critic=not a.no_critic,
-        update_viewer_glb=not a.keep_baseline_glb,
+        update_viewer_glb=bool(a.publish_to_rev) and not a.keep_baseline_glb,
         reuse_renders=a.reuse_renders,
         out_zip=a.out,
+        shots=[x for x in (a.shots or "").split(",") if x.strip()] or None,
     )
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0 if res["gates"]["all_ok"] else 2
@@ -494,7 +495,9 @@ def main(argv=None):
     p.add_argument("--sync-only", action="store_true", help="Only sync & verify curated CC0 PBR/3D/HDRI assets into local cache")
     p.add_argument("--offline", action="store_true", help="Use only already-cached local CC0 assets without network sync")
     p.add_argument("--no-critic", action="store_true", help="Skip external model 100-pt visual critique (run only G01..G10 quantitative gates)")
-    p.add_argument("--keep-baseline-glb", action="store_true", help="Do not replace building_visual_full.glb with PBR web GLB")
+    p.add_argument("--keep-baseline-glb", action="store_true", help="(default now) do not replace the revision's building_visual_full.glb")
+    p.add_argument("--publish-to-rev", action="store_true", help="Opt-in: copy ArchViz GLB/renders over the revision's own build/renders (baseline backed up)")
+    p.add_argument("--shots", default="", help="Hero-slice mode: comma-separated file-name prefixes, e.g. 01_,04_,05_interior (no panorama/video)")
     p.add_argument("--reuse-renders", action="store_true", help="Resume from already-rendered ArchViz outputs in archviz/")
     p.add_argument("--out", default=None, help="Output path for Ho_So_Ban_Giao_<rev>_ArchViz.zip")
     p.set_defaults(fn=cmd_archviz)
