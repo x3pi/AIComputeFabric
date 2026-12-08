@@ -143,7 +143,7 @@ _VALID_SPACE_KINDS = {
 def _front_window_height(h_st: int, sill: int, default_h: int = 2100) -> int:
     """Street-front window runs up to the soffit of the edge beam: storey height − sill − head gap rule, capped by
     the max window height rule (data in design_rules_vn.json). Never lower than the catalog default height."""
-    from .arch_checks import load_design_rules
+    from .design_rules import load_design_rules
     r = load_design_rules()
 
     def _v(k, d):
@@ -156,7 +156,7 @@ def _front_window_height(h_st: int, sill: int, default_h: int = 2100) -> int:
 def _loggia_door_height(h_st: int) -> int:
     """Loggia/balcony door runs up to the soffit (no white lintel band): storey height minus the head gap rule,
     capped by the max sliding-door height rule (both data in design_rules_vn.json, office-overridable)."""
-    from .arch_checks import load_design_rules
+    from .design_rules import load_design_rules
     r = load_design_rules()
 
     def _v(k, d):
@@ -557,7 +557,7 @@ def _fit_core_widths(W: int, atrium: bool, wc_x_end: int, R: dict = None) -> tup
     """Shophouse core band (x = 200..W-200): [WC | (atrium void 950 + 2x50) | hall: corridor + U stair].
     Returns ({wc_x_end_mm, atrium, decisions}, wc_behind_stair). Hall x0 = wc_x_end + 50; the WC clear width is
     wc_x_end - 250 (WC rect starts at x=200, 50 mm off the wall line)."""
-    from .arch_checks import load_design_rules
+    from .design_rules import load_design_rules
     R = R or load_design_rules()
     corr, wc_min = int(R["stair_side_corridor_min_mm"]), int(R["wc_min_clear_width_mm"])
     st_min = int(R["stair_u_min_width_mm"])
@@ -686,7 +686,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
     core_fit, wc_behind_stair = None, False
     if is_central_highrise and floors > 1:
         # Fixed core stairs are [.., core_d - 1500] deep, 2550 wide (well 120): size the core so they fit too.
-        from .arch_checks import load_design_rules
+        from .design_rules import load_design_rules
         from .stair_studio import required_u_stair_length_mm
         _R = load_design_rules()
         _hs = [_storey_height_mm(sp, i) for i, sp in enumerate(storey_plans[:-1], start=1)] or [3400]
@@ -695,7 +695,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
     if not is_central_highrise and floors > 1:
         # The U stair (u_turn_y) must fit the core at its declared tread for the TALLEST storey it serves
         # (core_d used to be a constant 3300-3400: 4.2 m storeys got 172 mm treads in 3D). Rules are data.
-        from .arch_checks import load_design_rules
+        from .design_rules import load_design_rules
         from .stair_studio import required_u_stair_length_mm
         _R = load_design_rules()
         _hs = [_storey_height_mm(sp, i) for i, sp in enumerate(storey_plans[:-1], start=1)] or [3400]
@@ -706,7 +706,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         core_d = int(math.ceil(core_d / 50.0) * 50)
     # rear room depth = y_b1 - core_d - y_mid1 - 250: keep it deep enough for the rear furniture presets
     # (rules), the front keeping its 3600 minimum; the room fit wins over the typology's front share.
-    from .arch_checks import load_design_rules as _ldr_rm
+    from .design_rules import load_design_rules as _ldr_rm
     _Rrm = _ldr_rm()
     _rear_need = int(_Rrm["rear_room_min_depth_mm"])
     _by_furn = _Rrm.get("room_min_depth_by_furniture_mm") or {}
@@ -1031,7 +1031,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             if rear_wc:
                 # WC strip on the stair side (east), full rear-zone depth; the room keeps the corridor side so its
                 # door stays clear of the mid-landing. WC door opens from the room (ASSUMED, flagged in summary).
-                from .arch_checks import load_design_rules as _ldr
+                from .design_rules import load_design_rules as _ldr
                 wc_w = int(_ldr()["wc_min_clear_width_mm"]) + 100
                 wc_x0 = (W - 200) - wc_w
                 rr_rect = [200, y_mid2 + 50, wc_x0 - 300, rr_d]

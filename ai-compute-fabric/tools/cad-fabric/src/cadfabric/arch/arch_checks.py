@@ -10,48 +10,8 @@ from .subsystems import verify_domain_gates
 from .tropical_climate import evaluate_tropical_climate
 from .typology_registry import get_effective_rules_for_typology, resolve_typology
 
-RULES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "arch_libraries", "norms_materials", "design_rules_vn.json")
-
-
-def load_design_rules(company_dir=None):
-    """Thresholds of the gates (data, not code): base `design_rules_vn.json`, then `<company_dir>/design_rules.json` key by key.
-    -> {name: value or {"min", "max"}} plus "_sources" {name: (source, status)} for the report."""
-    import json
-    from .lib_store import office_dir
-    company_dir = office_dir(company_dir)
-    with open(RULES_FILE, encoding="utf-8") as f:
-        rules = dict(json.load(f)["rules"])
-    if company_dir and os.path.isfile(os.path.join(company_dir, "design_rules.json")):
-        with open(os.path.join(company_dir, "design_rules.json"), encoding="utf-8") as f:
-            over = json.load(f)
-        for k, v in (over.get("rules") or {}).items():
-            if k not in rules:
-                raise ValueError("design_rules.json: không có quy tắc tên %r (có: %s)" % (k, ", ".join(sorted(rules))))
-            rules[k] = dict(rules[k], **v) if isinstance(v, dict) else dict(rules[k], value=v)
-    out = {k: (v["value"] if "value" in v else {"min": v.get("min"), "max": v.get("max")}) for k, v in rules.items()}
-    out["_sources"] = {k: (v.get("source", ""), v.get("status", "")) for k, v in rules.items()}
-    return out
-
-
-def _u_stair_geometry(st_item: dict) -> dict:
-    """Plan geometry of a 2-flight U stair as decompose_stair_3d builds it: flight-1 treads, available run,
-    effective tread, landing rectangle (x0, y0, x1, y1) and the landing top above the storey floor (mm)."""
-    sx, sy, sw, sd = (float(v) for v in st_item["rect_mm"][:4])
-    layout = st_item.get("layout") or ("u_turn_x" if sw > sd * 1.15 else "u_turn_y")
-    n_r = max(8, int(st_item.get("num_risers") or 21))
-    n_f1 = (n_r + 1) // 2
-    n_t1 = max(3, n_f1 - 1)
-    hr = float(st_item.get("riser_height_mm") or (float(st_item.get("total_rise_mm") or 3600.0) / n_r))
-    if layout == "u_turn_x":
-        ld = float(st_item.get("landing_depth_mm") or min(1220.0, sw * 0.27))
-        run = max(1200.0, sw - ld)
-        east = (sx + sw * 0.5) >= 0.5 * float(st_item.get("_building_w_mm") or 1e9) if st_item.get("_building_w_mm") else True
-        land = (sx + sw - ld, sy, sx + sw, sy + sd) if east else (sx, sy, sx + ld, sy + sd)
-    else:
-        ld = float(st_item.get("landing_depth_mm") or min(1050.0, sd * 0.30))
-        run = max(1200.0, sd - ld)
-        land = (sx, sy + sd - ld, sx + sw, sy + sd)
-    return {"layout": layout, "n_t1": n_t1, "run_mm": run, "eff_tread_mm": run / n_t1, "landing": land, "landing_top_mm": n_f1 * hr}
+from .design_rules import RULES_FILE, load_design_rules  # noqa: F401  (pure module: host-safe, re-exported)
+from .stair_studio import u_stair_geometry as _u_stair_geometry  # noqa: F401
 
 
 def stair_hall_passage_issues(spec: dict, R: dict) -> list:

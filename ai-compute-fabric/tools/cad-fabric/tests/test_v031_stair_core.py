@@ -226,3 +226,40 @@ class PlannerKeepsItsProgram(unittest.TestCase):
             nl_planner.plan_from_nl("nhà phố 5x16 2 tầng", d, lambda system, user, **kw: (json.dumps(prog), {}))
             saved = json.load(open(os.path.join(d, "revisions", "rev1", "building_program.json"), encoding="utf-8"))
         self.assertEqual((saved["width_mm"], saved["depth_mm"], saved["floors"]), (5000, 16000, 2))
+
+
+class HostAppWithoutBimStack(unittest.TestCase):
+    """The installed app's host venv has no ifcopenshell/shapely: load_spec -> propagate_spec and the interior
+    studio patch run there. They must not import the gates."""
+
+    def test_propagate_and_interior_studio_run_without_ifcopenshell_and_shapely(self):
+        import json
+        import os
+        import subprocess
+        import sys
+        import tempfile
+        spec = nl_planner.compile_building_program_to_spec(copy.deepcopy(PlannerEndToEnd.PROGRAMS[0]))
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "spec.json")
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(spec, f)
+            code = (
+                "import sys, json\n"
+                "class _Block:\n"
+                "    def find_spec(self, name, path=None, target=None):\n"
+                "        if name.split('.')[0] in ('ifcopenshell', 'ifctester', 'shapely'):\n"
+                "            raise ModuleNotFoundError(name)\n"
+                "sys.meta_path.insert(0, _Block())\n"
+                "import importlib.util\n"
+                "_fs = importlib.util.find_spec\n"
+                "importlib.util.find_spec = lambda n, *a: None if n.split('.')[0] in ('ifcopenshell', 'ifctester', 'shapely') else _fs(n, *a)\n"
+                "from cadfabric.arch.spec_schema import propagate_spec, apply_spec_patch\n"
+                "s = json.load(open(sys.argv[1], encoding='utf-8'))\n"
+                "s = propagate_spec(s)\n"
+                "s = apply_spec_patch(s, {'operations': [{'op': 'enable_interior_studio', 'style_id': ''}]})\n"
+                "print(json.dumps(s['vertical_circulation_summary'].get('doors_adjust_skipped')))\n"
+            )
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join(p_ for p_ in sys.path if p_.endswith("src")) or "src")
+            r = subprocess.run([sys.executable, "-c", code, p], capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr[-1500:])
+        self.assertIn("no shapely", r.stdout)

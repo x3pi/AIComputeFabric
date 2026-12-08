@@ -66,15 +66,35 @@ def required_u_stair_length_mm(storey_h_mm: int, flight_w_mm: float, landing_min
     return int(math.ceil(u_stair_flight1(storey_h_mm)["run_mm"] + max(float(landing_min_mm), float(flight_w_mm))))
 
 
+def u_stair_geometry(st_item: dict) -> dict:
+    """Plan geometry of a 2-flight U stair as decompose_stair_3d builds it: flight-1 treads, available run,
+    effective tread, landing rectangle (x0, y0, x1, y1) and the landing top above the storey floor (mm)."""
+    sx, sy, sw, sd = (float(v) for v in st_item["rect_mm"][:4])
+    layout = st_item.get("layout") or ("u_turn_x" if sw > sd * 1.15 else "u_turn_y")
+    n_r = max(8, int(st_item.get("num_risers") or 21))
+    n_f1 = (n_r + 1) // 2
+    n_t1 = max(3, n_f1 - 1)
+    hr = float(st_item.get("riser_height_mm") or (float(st_item.get("total_rise_mm") or 3600.0) / n_r))
+    if layout == "u_turn_x":
+        ld = float(st_item.get("landing_depth_mm") or min(1220.0, sw * 0.27))
+        run = max(1200.0, sw - ld)
+        east = (sx + sw * 0.5) >= 0.5 * float(st_item.get("_building_w_mm") or 1e9) if st_item.get("_building_w_mm") else True
+        land = (sx + sw - ld, sy, sx + sw, sy + sd) if east else (sx, sy, sx + ld, sy + sd)
+    else:
+        ld = float(st_item.get("landing_depth_mm") or min(1050.0, sd * 0.30))
+        run = max(1200.0, sd - ld)
+        land = (sx, sy + sd - ld, sx + sw, sy + sd)
+    return {"layout": layout, "n_t1": n_t1, "run_mm": run, "eff_tread_mm": run / n_t1, "landing": land, "landing_top_mm": n_f1 * hr}
+
+
 def declare_built_treads(spec: dict) -> list:
     """Make each stair's declared tread_depth_mm equal what decompose_stair_3d builds (available run / treads,
     floored to mm) when the well is shorter — the gate then judges the real stair (2h+b), never a nominal value."""
-    from .arch_checks import _u_stair_geometry
     log = []
     for st in spec.get("stairs") or []:
         if not st.get("rect_mm") or not st.get("tread_depth_mm"):
             continue
-        eff = int(_u_stair_geometry(st)["eff_tread_mm"])
+        eff = int(u_stair_geometry(st)["eff_tread_mm"])
         if eff < int(st["tread_depth_mm"]):
             log.append({"stair": st["id"], "declared_mm": int(st["tread_depth_mm"]), "built_mm": eff})
             st["tread_depth_mm"] = eff
@@ -219,7 +239,7 @@ def plan_stair_for_hall(
     n_f2_risers = n_risers - n_f1_risers  # e.g., 12 risers (11 treads + upper slab arrival)
     n_f2_treads = max(5, n_f2_risers - 1)
 
-    from .arch_checks import load_design_rules
+    from .design_rules import load_design_rules
     R = load_design_rules()
     x_fit = None
     if hall_w_mm >= 5400:
@@ -648,7 +668,12 @@ def upgrade_spec_vertical_circulation(spec: dict) -> dict:
     }
     # Declared treads = what 3D builds; doors slid out from under mid-landings where a clear spot exists.
     tread_fix = declare_built_treads(spec)
-    door_moves = clear_doors_from_landings(spec)
+    import importlib.util
+    if importlib.util.find_spec("shapely") is not None:
+        door_moves = clear_doors_from_landings(spec)
+    else:  # host app without the geometry stack: say so; gates A1/A3 (sandbox build) still check the doors
+        door_moves = []
+        spec["vertical_circulation_summary"]["doors_adjust_skipped"] = "no shapely in this process"
     if tread_fix:
         spec["vertical_circulation_summary"]["treads_declared_as_built"] = tread_fix
     if door_moves:
