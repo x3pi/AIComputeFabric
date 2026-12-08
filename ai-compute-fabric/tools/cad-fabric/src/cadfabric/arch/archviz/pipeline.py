@@ -230,6 +230,8 @@ def run_archviz_studio(
                     "archviz_rules": av_rules,
                     "placeholder_candidates": director.placeholder_candidates(approved_reg, av_rules),
                     "render_only_asset_ids": render_only_ids,
+                    "glb_strip_asset_ids": sorted(a for a, r in approved_reg.items()
+                                                  if r.get("category") in set((av_rules.get("gates") or {}).get("glb_strip_categories") or [])),
                 }, fj, ensure_ascii=False)
             cmd = [blender_bin, "--background", "--python", script_path, "--", job_json, out_json]
             r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=1200, **NOWIN)

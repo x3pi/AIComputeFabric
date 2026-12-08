@@ -322,6 +322,16 @@ def build_material_mapping(approved_reg: dict[str, dict]) -> dict:
     return mapping
 
 
+def clamp_to_scale_range(target_h_m, dims_mm, rng_lo_hi=None):
+    """Keep a requested height inside the asset's undistorted scale range (gates.scale_factor_range, same rule G05
+    checks): a 4.6 m model is not stretched to a 7.5 m street tree; it stops at the range edge."""
+    if not target_h_m or not dims_mm or not float(dims_mm[2] or 0):
+        return target_h_m
+    lo, hi = rng_lo_hi or [0.8, 1.25]
+    real = float(dims_mm[2]) / 1000.0
+    return round(min(max(float(target_h_m), real * float(lo)), real * float(hi)), 3)
+
+
 def street_dressing_slots(W: float, item: dict) -> list:
     """(x, y) slots on the sidewalk for one street-dressing item (data: archviz_rules.street_dressing). Slots sit
     OUTSIDE the lot frontage by default (margin_m beyond each party wall) so they frame, never hide, the facade.
@@ -539,6 +549,7 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
                 dims = (approved_reg[aid].get("meta") or {}).get("dimensions_mm")
                 base_h = float(item["height_m"]) if item.get("height_m") else (float(dims[2]) / 1000.0 if dims else None)
                 th = base_h * rng.uniform(float(jit[0]), float(jit[1])) if base_h else None
+                th = clamp_to_scale_range(th, dims, (av_rules.get("gates") or {}).get("scale_factor_range"))
                 _add_prop(f"AVZ_CTX_{item.get('id', 'Street')}_{si}", aid, "CONTEXT_ASSUMED", "ON_SIDEWALK", "SITE", "F1", "STREET",
                           (sx, sy, 0.0), float(item.get("rot_deg", rng.uniform(0, 360))), th)
 

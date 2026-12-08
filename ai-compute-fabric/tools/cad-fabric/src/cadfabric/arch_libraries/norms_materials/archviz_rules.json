@@ -26,6 +26,8 @@
     "min_render_files": 5,
     "glb_min_meshes": 50,
     "glb_max_mb": 65.0,
+    "glb_strip_categories": ["context.street_tree"],
+    "_glb_strip_note": "Mẫu bối cảnh rất nặng (cây CC0 ~95 MB lưới) chỉ dùng cho ảnh tĩnh; bỏ khỏi building_visual_web.glb (vẫn có trong .blend) để GLB xem web dưới glb_max_mb.",
     "allowed_roles": [
       "ENGINEERING",
       "APPROVED_PRODUCT",

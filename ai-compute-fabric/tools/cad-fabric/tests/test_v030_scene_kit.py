@@ -119,10 +119,10 @@ class StreetDressing(unittest.TestCase):
         self.assertTrue(all(p["location_m"][0] < 0 or p["location_m"][0] > 5.0 for p in ctx))
         self.assertFalse(any("Tree" in p["object_id"] for p in ctx))  # no approved tree -> nothing faked
         rules = director.load_archviz_rules(spec)
-        items = [dict(it, height_m=2.5, height_jitter=[1.0, 1.0]) for it in rules["street_dressing"]["items"]]
+        items = [dict(it, height_m=3.5, height_jitter=[1.0, 1.0]) for it in rules["street_dressing"]["items"]]
         spec2 = dict(spec, archviz_overrides={"street_dressing": {"items": items}})
         man2 = director.compose_archviz_scene_manifest(spec2, reg, seed=2)
-        self.assertTrue(all(p["target_height_m"] == 2.5 for p in man2["placements"] if p["object_id"].startswith("AVZ_CTX_")))
+        self.assertTrue(all(p["target_height_m"] == 3.5 for p in man2["placements"] if p["object_id"].startswith("AVZ_CTX_")))
 
     def test_style_exclusion_and_gap(self):
         spec = _shop_spec()
@@ -301,6 +301,21 @@ class DownloadCapIsData(unittest.TestCase):
             self.assertEqual(registry.max_asset_bytes(), 80 * 1024 * 1024)
         with mock.patch.object(director, "load_archviz_rules", side_effect=OSError("no rules")):
             self.assertEqual(registry.max_asset_bytes(), 80 * 1024 * 1024)
+
+
+class StreetAssetStaysUndistorted(unittest.TestCase):
+    def test_height_clamped_to_scale_range(self):
+        from cadfabric.arch.archviz.director import clamp_to_scale_range
+        dims = [2921, 4293, 4650]
+        self.assertAlmostEqual(clamp_to_scale_range(7.5, dims, [0.8, 1.25]), 5.812, places=3)
+        self.assertAlmostEqual(clamp_to_scale_range(2.0, dims, [0.8, 1.25]), 3.72, places=3)
+        self.assertAlmostEqual(clamp_to_scale_range(5.0, dims, [0.8, 1.25]), 5.0, places=3)
+        self.assertIsNone(clamp_to_scale_range(None, dims))
+        self.assertEqual(clamp_to_scale_range(7.5, None), 7.5)
+
+    def test_rules_strip_trees_from_web_glb(self):
+        from cadfabric.arch.archviz.director import load_archviz_rules
+        self.assertIn("context.street_tree", load_archviz_rules({})["gates"]["glb_strip_categories"])
 
 
 if __name__ == "__main__":

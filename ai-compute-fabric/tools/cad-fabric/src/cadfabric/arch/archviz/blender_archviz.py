@@ -1411,6 +1411,15 @@ def run_archviz_job(job: dict) -> dict:
     blend_path = os.path.join(scene_dir, "architecture_studio_archviz.blend")
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)
     web_glb = os.path.join(viewer_dir, "building_visual_web.glb")
+    # Heavy context-only models (data: gates.glb_strip_categories) stay in the .blend/stills but not the web GLB.
+    glb_strip = set(job.get("glb_strip_asset_ids") or [])
+    gstripped = 0
+    if glb_strip:
+        for ob in list(bpy.data.objects):
+            if ob.type == "MESH" and ob.data and ob.data.get("cf_asset_id") in glb_strip:
+                bpy.data.objects.remove(ob, do_unlink=True)
+                gstripped += 1
+    inst_stats["glb_stripped_context_objects"] = gstripped
     bpy.ops.export_scene.gltf(
         filepath=web_glb,
         export_format="GLB",
