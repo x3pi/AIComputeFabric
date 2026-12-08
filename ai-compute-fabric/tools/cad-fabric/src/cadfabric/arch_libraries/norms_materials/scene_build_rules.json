@@ -40,7 +40,13 @@
     "front_row": {"cord_len_m": 0.30, "energy": 45.0},
     "front_row_f1": {"cord_len_m": 0.32, "energy": 60.0},
     "inner_rows": {"cord_len_m": 0.72, "energy": 55.0},
-    "bulb_emission": 9.0
+    "bulb_emission": 9.0,
+    "shape": {"_note": "Chao mây đan dựng theo tham số: profile = [độ sâu từ đỉnh (m), bán kính (m)]; band_every/rib_every = mật độ đan (ô trống giữa dải ngang và gân dọc); liner_scale = lớp lót phát sáng bên trong.",
+              "profile": [[0.0, 0.05], [0.04, 0.12], [0.12, 0.19], [0.22, 0.215], [0.27, 0.20]], "segments": 36, "rings": 14, "band_every": 2, "rib_every": 3, "liner_scale": 0.9}
+  },
+  "sign_awning": {
+    "_note": "Mái hắt nan gỗ dưới hộp biển hiệu (thay hàng đầu đà khi bật). Kích thước giả định (ASSUMED), chỉnh theo văn phòng/dự án.",
+    "enabled": false, "depth_m": 0.6, "drop_m": 0.06, "slat_w_m": 0.045, "slat_gap_m": 0.035, "slat_t_m": 0.03, "tilt_deg": 6.0, "beam_h_m": 0.12, "beam_w_m": 0.06, "brackets": 4
   },
   "indoor_planters": {
     "mode": "pot_only",

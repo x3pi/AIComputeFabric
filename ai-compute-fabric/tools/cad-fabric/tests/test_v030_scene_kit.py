@@ -1,0 +1,173 @@
+"""Phase D (0.30): parametric scene kit (woven pendant, sign awning), street dressing from approved assets,
+asset gap register for the handover, parent-revision BEFORE source."""
+import ast
+import json
+import math
+import os
+import tempfile
+import types
+import unittest
+
+from cadfabric.arch import lib_store, nl_planner
+from cadfabric.arch.archviz import director, pipeline
+
+_BA = os.path.join(os.path.dirname(__file__), "..", "src", "cadfabric", "arch", "blender_arch.py")
+
+
+def _pure_from_blender_arch(*names):
+    """blender_arch imports bpy/bmesh; lift only the pure top-level defs/constants we test."""
+    tree = ast.parse(open(_BA, encoding="utf-8").read())
+    keep = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name in names)
+            or (isinstance(n, ast.Assign) and any(getattr(t, "id", None) in names for t in n.targets))]
+    ns = {"math": math}
+    exec(compile(ast.Module(body=keep, type_ignores=[]), _BA, "exec"), ns)
+    return types.SimpleNamespace(**{k: ns[k] for k in names})
+
+
+blender_arch = _pure_from_blender_arch("lathe_weave", "sign_awning_boxes", "_DEFAULT_PENDANT_SHAPE")
+
+PROFILE = [[0.0, 0.05], [0.1, 0.2], [0.3, 0.1]]
+
+
+def _reg(aid, category, dims=None):
+    return {"asset_id": aid, "revision": 1, "provider": "polyhaven", "provider_id": aid, "kind": "model_3d",
+            "category": category, "tags": [], "entry_file": f"/tmp/{aid}.gltf", "sha256": "c" * 64, "license_id": "CC0-1.0",
+            "commercial_render": True, "redistribute_model": True, "review_status": "APPROVED",
+            "meta": {"dimensions_mm": dims} if dims else {}}
+
+
+def _shop_spec(**extra):
+    prog = {"project_name": "Quán", "building_type": "fnb_shophouse", "width_mm": 5000, "depth_mm": 18000, "floors": 3}
+    prog.update(extra)
+    return nl_planner.compile_building_program_to_spec(prog)
+
+
+class WovenPendant(unittest.TestCase):
+    def test_solid_lathe_counts_and_profile(self):
+        v, f = blender_arch.lathe_weave(PROFILE, segments=12, rings=6, solid=True)
+        self.assertEqual(len(v), 7 * 12)
+        self.assertEqual(len(f), 6 * 12)
+        top = [p for p in v if abs(p[2]) < 1e-9]
+        bot = [p for p in v if abs(p[2] + 0.3) < 1e-9]
+        self.assertAlmostEqual(max((x * x + y * y) ** 0.5 for x, y, _ in top), 0.05, places=6)
+        self.assertAlmostEqual(max((x * x + y * y) ** 0.5 for x, y, _ in bot), 0.10, places=6)
+        mid = [p for p in v if abs(p[2] + 0.1) < 1e-9]           # ring 2 lands exactly on the 0.1 m profile knot
+        self.assertAlmostEqual(max((x * x + y * y) ** 0.5 for x, y, _ in mid), 0.20, places=6)
+        self.assertTrue(all(p[2] <= 0 for p in v))
+        # every quad spans one ring and the next (columns wrap around the seam)
+        for q in f:
+            self.assertEqual(q[0] // 12, q[1] // 12)
+            self.assertEqual(q[3] // 12, q[0] // 12 + 1)
+
+    def test_open_weave_keeps_bands_and_ribs_only(self):
+        v, f = blender_arch.lathe_weave(PROFILE, segments=12, rings=6, band_every=2, rib_every=3)
+        # bands: rings 0,2,4 -> 3*12 quads; ribs on columns 0,3,6,9 in the other 3 rings -> 3*4
+        self.assertEqual(len(f), 3 * 12 + 3 * 4)
+        self.assertLess(len(f), 6 * 12)
+        self.assertTrue(all(max(q) < len(v) for q in f))
+
+    def test_scale_shrinks_liner(self):
+        v, _ = blender_arch.lathe_weave(PROFILE, segments=8, rings=6, scale=0.5, solid=True)
+        self.assertAlmostEqual(max((x * x + y * y) ** 0.5 for x, y, _ in v), 0.1, places=6)
+
+    def test_shape_is_data(self):
+        shape = lib_store.load_scene_build_rules(spec={"typology_id": "fnb_shophouse"})["pendants"]["shape"]
+        self.assertEqual(shape["profile"], blender_arch._DEFAULT_PENDANT_SHAPE["profile"])
+
+
+class SignAwning(unittest.TestCase):
+    AW = {"depth_m": 0.6, "drop_m": 0.06, "slat_w_m": 0.05, "slat_gap_m": 0.05, "slat_t_m": 0.03, "tilt_deg": 0.0,
+          "beam_h_m": 0.1, "beam_w_m": 0.06, "brackets": 3}
+
+    def test_slats_inside_span_below_sign_and_out_from_facade(self):
+        slats, frame = blender_arch.sign_awning_boxes(0.0, 5.0, -0.5, 3.0, self.AW)
+        self.assertEqual(len(slats), int((5.0 - 0.1) // 0.1))
+        for (a, b) in slats + frame:
+            self.assertGreaterEqual(a[0], 0.0 - 1e-9)
+            self.assertLessEqual(b[0], 5.0 + 1e-9)
+            self.assertLessEqual(b[2], 3.0 - 0.06 + 1e-9)       # hangs under the sign by drop_m
+            self.assertLessEqual(b[1], -0.5 + 1e-9)             # never pokes into the facade
+            self.assertTrue(a[0] < b[0] and a[1] < b[1] and a[2] < b[2])
+        self.assertAlmostEqual(min(a[1] for a, _ in slats), -1.1, places=6)
+        self.assertEqual(len(frame), 2 + 3)
+
+    def test_tilt_drops_outer_edge(self):
+        flat, f0 = blender_arch.sign_awning_boxes(0.0, 5.0, 0.0, 3.0, self.AW)
+        tilt, f1 = blender_arch.sign_awning_boxes(0.0, 5.0, 0.0, 3.0, dict(self.AW, tilt_deg=10.0))
+        self.assertLess(f1[1][1][2], f0[1][1][2])               # fascia lower
+        self.assertAlmostEqual(f1[0][1][2], f0[0][1][2])        # ledger at the wall unchanged
+
+    def test_recipe_enables_only_for_shophouse(self):
+        self.assertFalse(lib_store.load_scene_build_rules(spec={"typology_id": "office_x"})["sign_awning"]["enabled"])
+        self.assertTrue(lib_store.load_scene_build_rules(spec={"typology_id": "fnb_shophouse"})["sign_awning"]["enabled"])
+
+
+class StreetDressing(unittest.TestCase):
+    def test_slots_outside_frontage(self):
+        s = director.street_dressing_slots(5.0, {"from_facade_m": 5.0, "margin_m": 1.0, "pitch_m": 6.0, "per_side": 2})
+        self.assertEqual(s, [(-1.0, -5.0), (-7.0, -5.0), (6.0, -5.0), (12.0, -5.0)])
+        self.assertEqual(director.street_dressing_slots(5.0, {"sides": ["right"], "margin_m": 0.5}), [(5.5, -5.0)])
+
+    def test_placed_from_approved_assets_only_and_height_from_data(self):
+        spec = _shop_spec()
+        reg = {"mod_lamp": _reg("mod_lamp", "context.street_lamp", [700, 400, 3870])}
+        man = director.compose_archviz_scene_manifest(spec, reg, seed=2)
+        ctx = [p for p in man["placements"] if p["object_id"].startswith("AVZ_CTX_")]
+        self.assertTrue(ctx and all(p["asset_id"] == "mod_lamp" and p["role"] == "CONTEXT_ASSUMED" for p in ctx))
+        self.assertTrue(all(p["location_m"][0] < 0 or p["location_m"][0] > 5.0 for p in ctx))
+        self.assertFalse(any("Tree" in p["object_id"] for p in ctx))  # no approved tree -> nothing faked
+        rules = director.load_archviz_rules(spec)
+        items = [dict(it, height_m=2.5, height_jitter=[1.0, 1.0]) for it in rules["street_dressing"]["items"]]
+        spec2 = dict(spec, archviz_overrides={"street_dressing": {"items": items}})
+        man2 = director.compose_archviz_scene_manifest(spec2, reg, seed=2)
+        self.assertTrue(all(p["target_height_m"] == 2.5 for p in man2["placements"] if p["object_id"].startswith("AVZ_CTX_")))
+
+    def test_off_outside_recipe(self):
+        spec = dict(_shop_spec(), typology_id="office_x")
+        reg = {"mod_lamp": _reg("mod_lamp", "context.street_lamp", [700, 400, 3870])}
+        man = director.compose_archviz_scene_manifest(spec, reg, seed=2)
+        self.assertFalse([p for p in man["placements"] if p["object_id"].startswith("AVZ_CTX_")])
+
+
+class GapRegister(unittest.TestCase):
+    RULES = {"mvp_coverage": {"required_categories": {"people.": 2, "hdri_sky": 1}},
+             "street_dressing": {"enabled": True, "items": [{"category": "context.street_tree"}, {"category": "context.street_lamp"}]},
+             "asset_gaps": {"by_category": {"context.street_tree": {"need": "cây glTF", "tried": "quá nặng"},
+                                            "vehicle.motorbike": {"impact": "thiếu xe"}}}}
+
+    def test_union_of_coverage_rules_and_notes(self):
+        reg = {"sky": dict(_reg("sky", "hdri_sky"), kind="hdri_sky"), "lamp": _reg("lamp", "context.street_lamp")}
+        g = director.asset_gap_register(reg, self.RULES)
+        self.assertEqual(g["blocked"], ["people.", "context.street_tree", "vehicle.motorbike"])
+        tree = [r for r in g["rows"] if r["category"] == "context.street_tree"][0]
+        self.assertEqual((tree["source"], tree["need"], tree["tried"]), ("street_dressing", "cây glTF", "quá nặng"))
+        md = director.asset_gap_markdown(g, "P", "rev1")
+        self.assertIn("`context.street_tree`", md)
+        self.assertIn("quá nặng", md)
+
+    def test_present_asset_clears_gap(self):
+        reg = {"t": _reg("t", "context.street_tree"), "m": _reg("m", "vehicle.motorbike"),
+               "p1": _reg("p1", "people.adult"), "p2": _reg("p2", "people.child"), "lamp": _reg("lamp", "context.street_lamp"), "sky": dict(_reg("sky", "hdri_sky"), kind="hdri_sky")}
+        g = director.asset_gap_register(reg, self.RULES)
+        self.assertEqual(g["rows"], [])
+        self.assertIn("Không thiếu", director.asset_gap_markdown(g))
+
+    def test_partial_counts(self):
+        reg = {"p1": _reg("p1", "people.adult")}
+        g = director.asset_gap_register(reg, {"mvp_coverage": {"required_categories": {"people.": 2}}})
+        self.assertEqual([(r["status"], r["approved"]) for r in g["rows"]], [("PARTIAL", 1)])
+        self.assertEqual(g["blocked"], [])
+
+
+class ParentRevision(unittest.TestCase):
+    def test_from_revision_log(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(pipeline.parent_revision(d))
+            with open(os.path.join(d, "revision_log.json"), "w", encoding="utf-8") as f:
+                json.dump({"from_rev": "rev7", "to_rev": "rev8"}, f)
+            self.assertEqual(pipeline.parent_revision(d), "rev7")
+        self.assertIn("parent_run", director.load_archviz_rules({})["critic"]["ab_before"])
+
+
+if __name__ == "__main__":
+    unittest.main()

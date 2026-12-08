@@ -194,9 +194,16 @@
               ]
             }
           }
+        },
+        "street_dressing": {
+          "enabled": true
         }
       },
-      "scene_build_rules": {}
+      "scene_build_rules": {
+        "sign_awning": {
+          "enabled": true
+        }
+      }
     }
   }
 }

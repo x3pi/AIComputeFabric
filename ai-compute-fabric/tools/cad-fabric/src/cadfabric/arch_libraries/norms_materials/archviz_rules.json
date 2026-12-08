@@ -48,7 +48,7 @@
   "critic": {
     "_panel_note": "runs = số lần chấm độc lập, lấy trung vị (critic là phán đoán LLM, dao động ~±3). ab_before = thứ tự nguồn ảnh BEFORE. meaningful_ignores_gates = cổng có ngưỡng ASSUMED, trượt không làm mất ý nghĩa điểm.",
     "runs": 3,
-    "ab_before": ["baseline", "previous_run"],
+    "ab_before": ["baseline", "previous_run", "parent_run"],
     "meaningful_ignores_gates": ["G12_scene_composition"],
     "target_score_100": 85,
     "rubric_max": {
@@ -440,6 +440,23 @@
       "01_": {"building": {"min_warn": 0.30, "min_fail": 0.20}, "road": {"max_warn": 0.15, "max_fail": 0.25}, "sky": {"max_warn": 0.45, "max_fail": 0.60}}
     },
     "color_zones": []
+  },
+  "asset_gaps": {
+    "_note": "Sổ thiếu mẫu bàn giao (reports/So_Thieu_Mau_3D.md). Ghi chú theo nhóm: ảnh hưởng, văn phòng cần cung cấp gì, đã thử gì. Nhóm có trong đây nhưng chưa có mẫu duyệt cũng vào sổ.",
+    "by_category": {
+      "people.": {"impact": "Ảnh thiếu tỷ lệ người, critic trừ điểm 'sinh khí'.", "need": "2+ mẫu người quét 3D (glTF/FBX, cao thật 1,55-1,80 m), giấy phép cho phép render thương mại.", "tried": "Poly Haven/ambientCG không có người CC0."},
+      "vehicle.motorbike": {"impact": "Phố Việt thiếu xe máy đỗ vỉa hè.", "need": "1+ mẫu xe máy (glTF, ~1,9 m dài), giấy phép render thương mại.", "tried": "Không có trong kho CC0 đã tra."},
+      "sanitary.": {"impact": "Khu WC dùng khối thủ tục, không lên ảnh hero.", "need": "Bồn cầu, lavabo của hãng (mẫu nhà cung cấp).", "tried": "Không có trong kho CC0 đã tra."},
+      "context.street_tree": {"impact": "Vỉa hè trống, thiếu cây đường phố đóng khung mặt tiền.", "need": "1+ mẫu cây đường phố (sấu, bàng, phượng…) glTF ≤ 80 MB, cao thật.", "tried": "Poly Haven 2026-12-08: jacaranda_tree .bin 208 MB, tree_small_02 95 MB (vượt giới hạn tải 80 MB); island_tree_* là bụi tán ngang cao 2,6-5 m, không phải cây phố."}
+    }
+  },
+  "street_dressing": {
+    "_note": "Đồ phố (cây đường phố, cột đèn) đặt trên vỉa hè, NGOÀI bề rộng lô (margin_m) để đóng khung chứ không che mặt tiền. Mẫu = mẫu đầu tiên đã duyệt của category. Vai trò CONTEXT_ASSUMED, không vào BOQ. Tắt ở thư viện gốc; công thức loại công trình bật.",
+    "enabled": false, "typology_not_in": ["high_rise_tower"],
+    "items": [
+      {"id": "Tree", "category": "context.street_tree", "from_facade_m": 5.2, "margin_m": 2.4, "pitch_m": 8.0, "per_side": 1, "height_m": 7.5, "height_jitter": [0.9, 1.1]},
+      {"id": "Lamp", "category": "context.street_lamp", "from_facade_m": 5.9, "margin_m": 0.9, "pitch_m": 8.0, "per_side": 1, "sides": ["right"], "rot_deg": 90.0}
+    ]
   },
   "scene_tuning": {"_note": "Bộ tự chỉnh (arch tune): mã lỗi G12 -> danh sách ứng viên ghi đè (archviz_rules, và 'scene_build_rules' cho dựng cảnh). '{albedo_hex}' = màu đích của vùng. Ứng viên chỉ được giữ khi giảm độ lệch của mục đó và không làm mục khác lệch thêm quá regress_tolerance. Kết quả là ĐỀ XUẤT; người duyệt mới thành revision.", "regress_tolerance": 0.5, "max_candidates_per_issue": 4, "issues": {"frame_building": {"candidates": [{"scene_build_rules": {"cameras": {"elevation_01": {"fill_height": 0.75, "shift_range": [0.0, 0.6]}}}}, {"scene_build_rules": {"cameras": {"elevation_01": {"fill_height": 0.82, "shift_range": [0.0, 0.6]}}}}, {"scene_build_rules": {"cameras": {"elevation_01": {"fill_height": 0.88, "shift_range": [0.0, 0.6]}}}}]}, "frame_road": {"candidates": [{"scene_build_rules": {"cameras": {"elevation_01": {"fill_height": 0.75, "shift_range": [0.0, 0.6]}}}}, {"scene_build_rules": {"cameras": {"elevation_01": {"fill_height": 0.82, "shift_range": [0.0, 0.6]}}}}]}, "frame_sky": {"candidates": [{"scene_build_rules": {"cameras": {"elevation_01": {"fill_height": 0.82, "shift_range": [0.0, 0.6], "res": [1100, 1720]}}}}, {"scene_build_rules": {"cameras": {"elevation_01": {"fill_height": 0.85, "shift_range": [0.0, 0.6], "res": [1000, 1720]}}}}, {"scene_build_rules": {"cameras": {"elevation_01": {"fill_height": 0.88, "shift_range": [0.0, 0.6], "res": [960, 1720]}}}}]}}},
   "emission_follows_texture": {

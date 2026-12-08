@@ -473,39 +473,102 @@ def setup_cycles_sun_sky(W: float, samples: int = 160):
     sun.data.color = (1.0, 0.94, 0.85)
 
 
-def _add_rattan_pendant(tag: str, lx: float, ly: float, z_ceil: float, mats: dict, col, cord_len: float = 0.34, energy: float = 65.0):
-    """Sculpted woven rattan bell-dome pendant lamp with horizontal weave ribs + glowing warm Edison bulb."""
+def lathe_weave(profile: list, segments: int = 36, rings: int = 14, band_every: int = 2, rib_every: int = 3,
+                scale: float = 1.0, solid: bool = False):
+    """Pure geometry of a woven basket: the (drop_m, radius_m) profile (drop measured down from the top) is resampled
+    into `rings` rings and spun into `segments` columns; a quad is kept when it lies on a horizontal band
+    (ring % band_every == 0) or a vertical rib (column % rib_every == 0) - the gaps read as an open weave.
+    solid=True keeps every quad (inner glowing liner). Returns (verts [(x, y, z)], faces [(a, b, c, d)])."""
+    prof = sorted((float(d), float(r)) for d, r in profile)
+    total = prof[-1][0] - prof[0][0]
+    pts = []
+    for k in range(rings + 1):
+        d = prof[0][0] + total * k / rings
+        for (d0, r0), (d1, r1) in zip(prof, prof[1:]):
+            if d0 <= d <= d1:
+                t = 0.0 if d1 == d0 else (d - d0) / (d1 - d0)
+                pts.append((d, (r0 + (r1 - r0) * t) * scale))
+                break
+    verts = []
+    for d, r in pts:
+        for i in range(segments):
+            a = 2.0 * math.pi * i / segments
+            verts.append((r * math.cos(a), r * math.sin(a), -d))
+    faces = []
+    for k in range(len(pts) - 1):
+        for i in range(segments):
+            if solid or k % max(1, band_every) == 0 or i % max(1, rib_every) == 0:
+                a, b = k * segments + i, k * segments + (i + 1) % segments
+                faces.append((a, b, b + segments, a + segments))
+    return verts, faces
+
+
+def sign_awning_boxes(x0: float, x1: float, y_front: float, z_under: float, aw: dict):
+    """Slatted timber awning under a sign box (data: scene_build_rules.sign_awning). Slats run out from the facade
+    (along -Y) on a back ledger and a front fascia beam, carried by brackets; the tilt drops the outer edge.
+    Returns (slat boxes, frame boxes) as ((x0, y0, z0), (x1, y1, z1)) in metres."""
+    depth = float(aw.get("depth_m", 0.6))
+    drop = float(aw.get("drop_m", 0.06))
+    sw, gap, st = float(aw.get("slat_w_m", 0.045)), float(aw.get("slat_gap_m", 0.035)), float(aw.get("slat_t_m", 0.03))
+    fall = depth * math.tan(math.radians(float(aw.get("tilt_deg", 6.0))))
+    z_top = z_under - drop
+    n = max(2, int((x1 - x0 - 0.1) // (sw + gap)))
+    pitch = (x1 - x0 - 0.1 - sw) / max(1, n - 1)
+    slats = []
+    for i in range(n):
+        xa = x0 + 0.05 + i * pitch
+        slats.append(((xa, y_front - depth, z_top - st - fall * 0.5), (xa + sw, y_front, z_top - fall * 0.5)))
+    bh, bw = float(aw.get("beam_h_m", 0.12)), float(aw.get("beam_w_m", 0.06))
+    frame = [((x0, y_front - 0.08, z_top - st - bh), (x1, y_front, z_top - st)),                       # back ledger
+             ((x0, y_front - depth, z_top - st - bh - fall), (x1, y_front - depth + bw, z_top - st - fall))]  # fascia
+    nb = max(2, int(aw.get("brackets", 4)))
+    for b in range(nb):
+        bx = x0 + 0.15 + b * ((x1 - x0 - 0.30) / (nb - 1))
+        frame.append(((bx - 0.03, y_front - depth + bw, z_top - st - bh * 0.9 - fall * 0.5), (bx + 0.03, y_front, z_top - st - fall * 0.3)))
+    return slats, frame
+
+
+def _mesh_object(name: str, verts: list, faces: list, loc: tuple, mat, col):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.update()
+    ob = bpy.data.objects.new(name, me)
+    ob.location = loc
+    me.materials.append(mat)
+    for p in me.polygons:
+        p.use_smooth = True
+    if col is not None:
+        col.objects.link(ob)
+    else:
+        bpy.context.scene.collection.objects.link(ob)
+    return ob
+
+
+_DEFAULT_PENDANT_SHAPE = {"profile": [[0.0, 0.05], [0.04, 0.12], [0.12, 0.19], [0.22, 0.215], [0.27, 0.20]],
+                          "segments": 36, "rings": 14, "band_every": 2, "rib_every": 3, "liner_scale": 0.9}
+
+
+def _add_rattan_pendant(tag: str, lx: float, ly: float, z_ceil: float, mats: dict, col, cord_len: float = 0.34, energy: float = 65.0,
+                        shape: dict = None):
+    """Woven rattan basket pendant: open weave (lathe_weave) over a glowing liner + warm bulb and point light.
+    Shape is data (scene_build_rules.pendants.shape: profile, weave density, liner scale)."""
+    sh = dict(_DEFAULT_PENDANT_SHAPE, **(shape or {}))
     add_cyl(f"Cord_{tag}", 0.006, cord_len, (lx, ly, z_ceil - cord_len * 0.5), mats["alu_charcoal"], col, vertices=10)
     add_cyl(f"Canopy_{tag}", 0.045, 0.025, (lx, ly, z_ceil - 0.012), mats["alu_charcoal"], col, vertices=16)
-
     z_top = z_ceil - cord_len
-    # Multi-tier woven dome profile (4 stacked conical bands + woven rings for realistic basket silhouette)
-    tiers = [
-        (0.08, 0.14, 0.06, 0.03),
-        (0.14, 0.185, 0.08, 0.10),
-        (0.185, 0.21, 0.08, 0.18),
-        (0.21, 0.215, 0.06, 0.25),
-    ]
-    for idx_t, (r_up, r_dn, dh, z_off) in enumerate(tiers):
-        _fops.primitive_cone_add(vertices=28, radius1=r_dn, radius2=r_up, depth=dh, location=(lx, ly, z_top - z_off))
-        band = bpy.context.active_object
-        band.name = f"RattanBand_{tag}_{idx_t}"
-        _fops.shade_smooth()
-        band.data.materials.append(mats["rattan_weave" if idx_t % 2 == 0 else "rattan_glow"])
-        _link_col(band, col)
-        # Fine dark rattan trim hoop
-        _fops.primitive_torus_add(major_radius=r_dn, minor_radius=0.006, location=(lx, ly, z_top - z_off - dh * 0.48))
-        hoop = bpy.context.active_object
-        hoop.data.materials.append(mats["dark_timber"])
-        _link_col(hoop, col)
+    wv, wf = lathe_weave(sh["profile"], int(sh["segments"]), int(sh["rings"]), int(sh["band_every"]), int(sh["rib_every"]))
+    _mesh_object(f"RattanBand_{tag}_weave", wv, wf, (lx, ly, z_top), mats["rattan_weave"], col)
+    lv, lf = lathe_weave(sh["profile"], int(sh["segments"]) // 2, max(4, int(sh["rings"]) // 2), scale=float(sh["liner_scale"]), solid=True)
+    _mesh_object(f"RattanBand_{tag}_liner", lv, lf, (lx, ly, z_top), mats["rattan_glow"], col)
+    depth = max(d for d, _r in sh["profile"])
 
     # Warm glowing Edison bulb inside basket
-    _fops.primitive_uv_sphere_add(segments=16, ring_count=10, radius=0.042, location=(lx, ly, z_top - 0.17))
+    _fops.primitive_uv_sphere_add(segments=16, ring_count=10, radius=0.042, location=(lx, ly, z_top - depth * 0.63))
     bulb = bpy.context.active_object
     bulb.data.materials.append(mats["bulb_warm"])
     _link_col(bulb, col)
 
-    _fops.light_add(type="POINT", location=(lx, ly, z_top - 0.21))
+    _fops.light_add(type="POINT", location=(lx, ly, z_top - depth * 0.78))
     lt = bpy.context.active_object
     lt.data.energy = energy
     lt.data.shadow_soft_size = 0.16
@@ -1182,7 +1245,12 @@ def build_scene_from_spec(spec: dict):
             add_box(f"{fid}_Bot", (fx0, fy0 - 0.015, fz0), (fx1, fy1, fz0 + 0.085), mats["honey_oak"], col_main)
             add_box(f"{fid}_L", (fx0, fy0 - 0.015, fz0), (fx0 + 0.11, fy1, fz1), mats["honey_oak"], col_main)
             add_box(f"{fid}_R", (fx1 - 0.11, fy0 - 0.015, fz0), (fx1, fy1, fz1), mats["honey_oak"], col_main)
-            if fe.get("dentils", True):
+            aw = dict(srules.get("sign_awning") or {})
+            if aw.get("enabled"):
+                aw_boxes, aw_dark = sign_awning_boxes(fx0, fx1, fy0, fz0, aw)
+                _add_boxes_batched(f"{fid}_Awning_Slats", aw_boxes, mats["honey_oak"], col_main)
+                _add_boxes_batched(f"{fid}_Awning_Frame", aw_dark, mats["oak_timber"], col_main)
+            elif fe.get("dentils", True):
                 n_den = max(16, int(round((fx1 - fx0) / 0.11)))
                 for di in range(n_den):
                     dx = fx0 + 0.10 + di * ((fx1 - fx0 - 0.20) / max(1, n_den - 1))
@@ -1354,17 +1422,17 @@ def build_scene_from_spec(spec: dict):
                 for li in range(n_front):
                     lx = 0.88 + li * ((W - 1.76) / max(1, n_front - 1))
                     _pf = pend_r.get("front_row_f1") or {}
-                    _add_rattan_pendant(f"{fx['id']}_F_{li}", lx, py, pz, mats, col_main, cord_len=float(_pf.get("cord_len_m", 0.32)), energy=float(_pf.get("energy", 75.0)))
+                    _add_rattan_pendant(f"{fx['id']}_F_{li}", lx, py, pz, mats, col_main, cord_len=float(_pf.get("cord_len_m", 0.32)), energy=float(_pf.get("energy", 75.0)), shape=(srules.get("pendants") or {}).get("shape"))
                 if n_l > 4:
                     for dy_l in (py + 2.8, py + 4.8):
                         for dx_l in (W * 0.30, W * 0.70):
                             _pi = pend_r.get("inner_rows") or {}
-                            _add_rattan_pendant(f"{fx['id']}_In_{dy_l:.1f}_{dx_l:.1f}", dx_l, dy_l, pz + 0.65, mats, col_decor, cord_len=float(_pi.get("cord_len_m", 0.72)), energy=float(_pi.get("energy", 55.0)))
+                            _add_rattan_pendant(f"{fx['id']}_In_{dy_l:.1f}_{dx_l:.1f}", dx_l, dy_l, pz + 0.65, mats, col_decor, cord_len=float(_pi.get("cord_len_m", 0.72)), energy=float(_pi.get("energy", 55.0)), shape=(srules.get("pendants") or {}).get("shape"))
             else:
                 for li in range(n_l):
                     lx = (0.88 + li * ((W - 1.76) / max(1, n_l - 1))) if n_l > 1 else px
                     _pr = pend_r.get("front_row") or {}
-                    _add_rattan_pendant(f"{fx['id']}_{li}", lx, py, pz, mats, col_main, cord_len=float(_pr.get("cord_len_m", 0.32)), energy=float(_pr.get("energy", 80.0)))
+                    _add_rattan_pendant(f"{fx['id']}_{li}", lx, py, pz, mats, col_main, cord_len=float(_pr.get("cord_len_m", 0.32)), energy=float(_pr.get("energy", 80.0)), shape=(srules.get("pendants") or {}).get("shape"))
         elif ((spec.get("_render_profiles") or {}).get(sku) or {}).get("kind") == "shelf_screen":
             # open display: low shelving + full-width glass screen above (sightline into the kitchen stays open)
             rp = spec["_render_profiles"][sku]

@@ -61,6 +61,15 @@ def _reference_images(project_dir: str, rdir: str, fid_rules: dict) -> list:
     return out
 
 
+def parent_revision(rev_dir: str):
+    """Revision this one was derived from (revision_log.json from_rev), or None."""
+    try:
+        with open(os.path.join(rev_dir, "revision_log.json"), encoding="utf-8") as f:
+            return (json.load(f) or {}).get("from_rev") or None
+    except (OSError, ValueError):
+        return None
+
+
 def _with_scene_override(spec_x: dict, scene_override: dict) -> dict:
     """Merge a scene_build_rules override (tuner candidate) into the spec's resolved `_scene_rules`."""
     if scene_override:
@@ -245,11 +254,19 @@ def run_archviz_studio(
         f.write(registry.export_third_party_licenses_md(scene_man["used_asset_ids"], approved_reg))
     with open(os.path.join(reports_dir, "asset_coverage.json"), "w", encoding="utf-8") as f:
         json.dump(coverage, f, ensure_ascii=False, indent=2)
+    gap_reg = director.asset_gap_register(approved_reg, av_rules, coverage)
+    with open(os.path.join(reports_dir, "asset_gaps.json"), "w", encoding="utf-8") as f:
+        json.dump(gap_reg, f, ensure_ascii=False, indent=2)
+    with open(os.path.join(reports_dir, "So_Thieu_Mau_3D.md"), "w", encoding="utf-8") as f:
+        f.write(director.asset_gap_markdown(gap_reg, str(spec.get("project_id") or ""), rev))
 
     # Build Before/After A/B Contact Sheet comparing `baseline_before` vs `renders/final`!
     crit_rules = av_rules.get("critic") or {}
     before_srcs = {"baseline": (baseline_renders_backup if os.path.isdir(baseline_renders_backup) else src_renders_dir, "BASELINE"),
                    "previous_run": (prev_dir, "LẦN ARCHVIZ TRƯỚC")}
+    parent_rev = parent_revision(rdir)
+    if parent_rev:
+        before_srcs["parent_run"] = (os.path.join(project_dir, "revisions", parent_rev, "archviz", "renders", "final"), f"ARCHVIZ {parent_rev}")
     ab_sheet, ab_before = None, None
     for key in crit_rules.get("ab_before") or ["baseline"]:
         bdir, blabel = before_srcs.get(key, (None, None))
@@ -399,6 +416,7 @@ def run_archviz_studio(
         "revision": rev,
         "gates": gates_res,
         "asset_coverage": coverage,
+        "asset_gaps": gap_reg["blocked"],
         "baseline_glb": baseline_glb_info,
         "archviz_glb": archviz_glb_info,
         "pbr_stats": bl_res.get("pbr_stats"),
@@ -524,6 +542,7 @@ def run_archviz_studio(
         "sync_report": sync_report,
         "gates": gates_res,
         "asset_coverage": coverage,
+        "asset_gaps": gap_reg["blocked"],
         "baseline_glb": baseline_glb_info,
         "archviz_glb": archviz_glb_info,
         "visual_critic_100pt": critic_res,

@@ -54,6 +54,46 @@ def asset_coverage(approved_reg: dict, rules: dict) -> dict:
                      "status": "OK" if len(have) >= need else ("PARTIAL" if have else "BLOCKED")})
     return {"rows": rows, "blocked": [r["category"] for r in rows if r["status"] == "BLOCKED"]}
 
+def asset_gap_register(approved_reg: dict, rules: dict, coverage: dict = None) -> dict:
+    """Handover register of missing visual assets (never faked). Union of MVP coverage rows that are not OK and
+    every category a data rule asks for (street_dressing items, gap notes) with no approved model. Per-category
+    notes (impact, what the office must supply, what was tried) are data: archviz_rules.asset_gaps.by_category."""
+    cov = coverage or asset_coverage(approved_reg, rules)
+    notes = ((rules.get("asset_gaps") or {}).get("by_category")) or {}
+
+    def _have(cat: str) -> list:
+        return sorted(a for a, r in approved_reg.items() if (r.get("kind") == cat) or str(r.get("category") or "").startswith(cat))
+
+    rows, seen = [], set()
+    for r in cov.get("rows") or []:
+        if r["status"] != "OK":
+            rows.append({"category": r["category"], "required": r["required"], "approved": r["approved"], "status": r["status"], "source": "mvp_coverage"})
+            seen.add(r["category"])
+    sd = rules.get("street_dressing") or {}
+    wanted = [(it.get("category"), "street_dressing") for it in (sd.get("items") or []) if sd.get("enabled")]
+    wanted += [(c, "asset_gaps") for c in notes]
+    for cat, src in wanted:
+        if cat and cat not in seen and not _have(cat):
+            rows.append({"category": cat, "required": 1, "approved": 0, "status": "BLOCKED", "source": src})
+            seen.add(cat)
+    for r in rows:
+        n = notes.get(r["category"]) or {}
+        r.update({k: n.get(k) for k in ("impact", "need", "tried") if n.get(k)})
+    return {"rows": rows, "blocked": [r["category"] for r in rows if r["status"] == "BLOCKED"]}
+
+
+def asset_gap_markdown(reg: dict, project: str = "", rev: str = "") -> str:
+    lines = [f"# Sổ thiếu mẫu 3D — {project} {rev}".rstrip(), "",
+             "Các nhóm dưới đây KHÔNG được dựng giả bằng khối thủ tục. Ảnh phối cảnh thiếu chúng là có chủ ý;",
+             "văn phòng bổ sung mẫu (đúng giấy phép) vào kho rồi chạy lại ArchViz.", ""]
+    if not reg.get("rows"):
+        return "\n".join(lines + ["Không thiếu nhóm nào.", ""])
+    lines += ["| Nhóm | Cần | Đã duyệt | Trạng thái | Ảnh hưởng | Cần cung cấp | Đã thử |", "|---|---|---|---|---|---|---|"]
+    for r in reg["rows"]:
+        lines.append(f"| `{r['category']}` | {r['required']} | {r['approved']} | {r['status']} | {r.get('impact') or ''} | {r.get('need') or ''} | {r.get('tried') or ''} |")
+    return "\n".join(lines + [""])
+
+
 class TokenUsageLedger:
     """Tracks exact prompt/completion token split between local `Qwen` worker ($0) and external `Claude` advisor."""
 
@@ -279,6 +319,20 @@ def build_material_mapping(approved_reg: dict[str, dict]) -> dict:
     return mapping
 
 
+def street_dressing_slots(W: float, item: dict) -> list:
+    """(x, y) slots on the sidewalk for one street-dressing item (data: archviz_rules.street_dressing). Slots sit
+    OUTSIDE the lot frontage by default (margin_m beyond each party wall) so they frame, never hide, the facade.
+    y = -from_facade_m (street is -Y)."""
+    y = -float(item.get("from_facade_m", 5.0))
+    pitch, margin, n = float(item.get("pitch_m", 8.0)), float(item.get("margin_m", 2.0)), int(item.get("per_side", 1))
+    out = []
+    for side in item.get("sides") or ["left", "right"]:
+        for k in range(max(0, n)):
+            x = -margin - k * pitch if side == "left" else W + margin + k * pitch
+            out.append((round(x, 3), round(y, 3)))
+    return out
+
+
 def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], seed: int = 42) -> dict:
     """Agent `A05_SceneComposer` + `A06_HumanLandscape`:
     Builds deterministic, reproducible `scene_manifest.json` with explicit `role` tags (`ENGINEERING`, `APPROVED_PRODUCT`,
@@ -463,6 +517,25 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
                 sy_k = ky + math.sin(ang) * (kd * 0.56)
                 sh_id = "mod_shrub_garden_01" if si_k % 2 == 0 else "mod_shrub_garden_02"
                 _add_prop(f"AVZ_KoiShrub_{si_k}", sh_id, "VISUAL_ONLY", "AROUND_WATER", lid, "F1", "SITE_GARDEN", (sx_k, sy_k, 0.0), rng.uniform(0, 360), rng.uniform(0.52, 0.74))
+
+    # 4b. Street dressing (data: archviz_rules.street_dressing): street trees / lamps on the sidewalk, outside the
+    #     frontage; first approved asset of each category, real height (jitter from data), CONTEXT_ASSUMED.
+    sd = av_rules.get("street_dressing") or {}
+    if sd.get("enabled") and not (isinstance(spec.get("estate_site"), dict) and spec["estate_site"].get("enabled")) \
+            and spec.get("typology_id") not in (sd.get("typology_not_in") or []):
+        W_sd = float(spec["site"]["width_mm"]) / 1000.0
+        for item in sd.get("items") or []:
+            cands = sorted(a for a, r in approved_reg.items() if r.get("kind") == "model_3d" and r.get("category") == item.get("category"))
+            if not cands:
+                continue
+            jit = item.get("height_jitter") or [1.0, 1.0]
+            for si, (sx, sy) in enumerate(street_dressing_slots(W_sd, item)):
+                aid = cands[si % len(cands)]
+                dims = (approved_reg[aid].get("meta") or {}).get("dimensions_mm")
+                base_h = float(item["height_m"]) if item.get("height_m") else (float(dims[2]) / 1000.0 if dims else None)
+                th = base_h * rng.uniform(float(jit[0]), float(jit[1])) if base_h else None
+                _add_prop(f"AVZ_CTX_{item.get('id', 'Street')}_{si}", aid, "CONTEXT_ASSUMED", "ON_SIDEWALK", "SITE", "F1", "STREET",
+                          (sx, sy, 0.0), float(item.get("rot_deg", rng.uniform(0, 360))), th)
 
     # 5. Human figures: strictly use verified 3D scanned human assets when registered (never spawn primitive toy cones in close-up hero renders!)
     people_placements = []
