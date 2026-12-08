@@ -111,6 +111,30 @@ def build_before_after_contact_sheet(baseline_renders_dir: str, archviz_renders_
     return out_png
 
 
+def build_before_after_contact_sheet_pair(p_before: str, p_after: str, out_jpg: str, labels=("TRƯỚC", "SAU")) -> str | None:
+    """Two images side by side (same camera), labelled — tuner evidence."""
+    from PIL import ImageOps
+    try:
+        a, b = Image.open(p_before).convert("RGB"), Image.open(p_after).convert("RGB")
+    except OSError:
+        return None
+    a, b = ImageOps.contain(a, (900, 900)), ImageOps.contain(b, (900, 900))
+    board = Image.new("RGB", (a.width + b.width + 30, max(a.height, b.height) + 50), (18, 22, 28))
+    board.paste(a, (10, 40))
+    board.paste(b, (a.width + 20, 40))
+    d = ImageDraw.Draw(board)
+    try:  # Vietnamese labels need a font with the diacritics
+        fnt = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf", 20,
+                                 layout_engine=getattr(getattr(ImageFont, "Layout", None), "BASIC", 0))
+    except Exception:  # noqa: BLE001
+        fnt = ImageFont.load_default()
+    d.text((14, 8), labels[0], fill=(226, 232, 240), font=fnt)
+    d.text((a.width + 24, 8), labels[1], fill=(134, 239, 172), font=fnt)
+    os.makedirs(os.path.dirname(out_jpg), exist_ok=True)
+    board.save(out_jpg, quality=88)
+    return out_jpg
+
+
 def _numeric_leaves(obj, prefix: str = "") -> dict:
     out = {}
     if isinstance(obj, dict):
@@ -403,6 +427,12 @@ def measure_paint_fidelity(paint_masks: dict, renders_dir: str, pc: dict) -> lis
             if row["status"] == "PASS" and z.get("lightness_min_warn") is not None and row["delta_l"] < float(z["lightness_min_warn"]):
                 row["status"] = "WARN"  # right hue but far darker than designed (e.g. near-black chairs)
                 row["note"] = f"ΔL {row['delta_l']} < {z['lightness_min_warn']}"
+            if row["status"] == "PASS" and z.get("lightness_max_warn") is not None and row["delta_l"] > float(z["lightness_max_warn"]):
+                row["status"] = "WARN"  # right hue but washed out (e.g. a sidewalk pushed to white)
+                row["note"] = f"ΔL {row['delta_l']} > {z['lightness_max_warn']}"
+            for k_l in ("lightness_min_warn", "lightness_max_warn", "delta_c_warn"):
+                if z.get(k_l) is not None:
+                    row[k_l] = z[k_l]
             rows.append(row)
     return rows
 
@@ -445,6 +475,29 @@ def _frame_value_status(v: float, lim: dict) -> str:
     if "min_warn" in lim and v < float(lim["min_warn"]) or "max_warn" in lim and v > float(lim["max_warn"]):
         return "WARN"
     return "PASS"
+
+
+def g12_item_key(row: dict) -> str:
+    return f"frame_{row['class']}@{row['shot']}" if row.get("class") else f"scene_color:{row.get('zone_id')}@{row.get('shot')}"
+
+
+def g12_item_badness(row: dict, unknown: float = 10.0) -> float:
+    """How far one G12 item is outside its WARN band (0 = inside). Frame: percentage points outside min/max_warn.
+    Colour: ΔC above delta_c_warn + ΔL outside lightness_min/max_warn (both CIELAB units). UNKNOWN = `unknown`."""
+    if row.get("class"):
+        v, lim = float(row.get("share") or 0.0) * 100.0, row.get("limits") or {}
+        lo = float(lim["min_warn"]) * 100.0 if "min_warn" in lim else None
+        hi = float(lim["max_warn"]) * 100.0 if "max_warn" in lim else None
+        return round(max(0.0, (lo - v) if lo is not None else 0.0) + max(0.0, (v - hi) if hi is not None else 0.0), 3)
+    if row.get("delta_c") is None:
+        return unknown
+    b = max(0.0, float(row["delta_c"]) - float(row.get("delta_c_warn") or 6.0))
+    dl = float(row.get("delta_l") or 0.0)
+    if row.get("lightness_min_warn") is not None:
+        b += max(0.0, float(row["lightness_min_warn"]) - dl)
+    if row.get("lightness_max_warn") is not None:
+        b += max(0.0, dl - float(row["lightness_max_warn"]))
+    return round(b, 3)
 
 
 def evaluate_g12_scene(scene_frames: dict, scene_color_rows: list, checks: dict, renders_dir: str = None,

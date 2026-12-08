@@ -212,6 +212,56 @@ def _upgrade_materials_to_pbr(material_mapping: dict, rules: dict = None) -> dic
             "albedo_preserve": preserve_log, "emission_follows_texture": emis_linked}
 
 
+def material_override_targets(names: list, rules: dict) -> dict:
+    """{material name: override} for archviz_rules.material_color_overrides (pure; key = exact name, or
+    '*substring*' to match any material whose lower-case name contains the substring). Exact keys win."""
+    ovr = {k: v for k, v in (rules.get("material_color_overrides") or {}).items() if not k.startswith("_") and isinstance(v, dict)}
+    out = {}
+    for n in names:
+        if n in ovr:
+            out[n] = ovr[n]
+            continue
+        for k, v in ovr.items():
+            if k.startswith("*") and k.endswith("*") and len(k) > 2 and k[1:-1].lower() in n.lower():
+                out[n] = v
+                break
+    return out
+
+
+def _apply_material_color_overrides(rules: dict) -> list:
+    """Recolour materials (incl. downloaded 3D models) from data: HSV (hue shift, saturation, value multipliers)
+    then an optional mix toward `mix_hex` by `mix`. Works on a texture-driven Base Color (node chain) or a flat one."""
+    done = []
+    targets = material_override_targets([m.name for m in bpy.data.materials], rules)
+    for mname, ov in targets.items():
+        mat = bpy.data.materials.get(mname)
+        if not (mat and mat.use_nodes):
+            continue
+        nt = mat.node_tree
+        for bsdf in [n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"]:
+            sock = bsdf.inputs["Base Color"]
+            src = sock.links[0].from_socket if sock.is_linked else None
+            hsv = nt.nodes.new("ShaderNodeHueSaturation")
+            hsv.inputs["Hue"].default_value = 0.5 + float(ov.get("hue_shift", 0.0))
+            hsv.inputs["Saturation"].default_value = float(ov.get("saturation", 1.0))
+            hsv.inputs["Value"].default_value = float(ov.get("value", 1.0))
+            if src is not None:
+                nt.links.new(src, hsv.inputs["Color"])
+            else:
+                hsv.inputs["Color"].default_value = tuple(sock.default_value)
+            out_s = hsv.outputs["Color"]
+            if ov.get("mix_hex") and float(ov.get("mix", 0.0)) > 0:
+                mx = nt.nodes.new("ShaderNodeMix")
+                mx.data_type = "RGBA"
+                mx.inputs["Factor"].default_value = float(ov["mix"])
+                nt.links.new(out_s, mx.inputs[6])
+                mx.inputs[7].default_value = _hex_lin(ov["mix_hex"])
+                out_s = mx.outputs[2]
+            nt.links.new(out_s, sock)
+        done.append(mname)
+    return sorted(done)
+
+
 def cladding_zones(spec: dict, rules: dict) -> list:
     """Resolved cladding zones: rules.cladding.default_zones <- spec['cladding_spec'] (by zone_id), each filled with
     its family defaults. Pure data (also used by QA / critic)."""
@@ -1074,7 +1124,10 @@ def run_archviz_job(job: dict) -> dict:
             paint_masks.setdefault(bname, []).append(
                 {"zone_id": z.get("zone_id"), "albedo_hex": hexv, "materials": sorted(z.get("materials") or []), "points_uv": pts,
                  "delta_c_warn": z.get("delta_c_warn"), "delta_c_fail": z.get("delta_c_fail"),
-                 "lightness_min_warn": z.get("lightness_min_warn"), "source": "scene"})
+                 "lightness_min_warn": z.get("lightness_min_warn"), "lightness_max_warn": z.get("lightness_max_warn"), "source": "scene"})
+
+    # Data-driven recolouring (archviz_rules.material_color_overrides), after every material/model is in the scene.
+    inst_stats["material_color_overrides"] = _apply_material_color_overrides(av_rules)
 
     # 3A. DAYLIGHT SUITE (`01..09`) — Exact pixel-identical cameras to baseline for true A/B comparison!
     _configure_hdri_and_lighting_preset("daylight", hdri_paths.get("daylight", ""), base_lights, base_emiss)
@@ -1124,7 +1177,7 @@ def run_archviz_job(job: dict) -> dict:
     else:
         cam_dist = elev_dist
         # A/B shots 01/04 use the baseline cameras exactly (single source in blender_arch.baseline_ab_cameras).
-        ab_cams = blender_arch.baseline_ab_cameras(W, D, total_h_m, front_sb_m, elev_dist)
+        ab_cams = blender_arch.baseline_ab_cameras(W, D, total_h_m, front_sb_m, elev_dist, blender_arch.scene_rules(spec).get("cameras"))
         blender_arch.apply_camera_params(sc, cam, ab_cams["01"])
         p01 = os.path.join(renders_final, "01_facade_shift_lens.png")
         _render_to(p01)

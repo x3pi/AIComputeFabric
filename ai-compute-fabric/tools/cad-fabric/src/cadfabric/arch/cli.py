@@ -396,6 +396,32 @@ def cmd_archviz(a):
     return 0 if res["gates"]["all_ok"] else 2
 
 
+def cmd_tune(a):
+    """G12 scene tuner: measure -> try data candidates -> proposal; --approve-to-rev turns an approved proposal
+    into a normal traced revision (spec archviz_overrides / scene_overrides)."""
+    from .archviz import tuner
+    prop_path = os.path.join(a.project, "revisions", a.rev, "archviz", "tuning", "proposal.json")
+    if a.approve_to_rev:
+        with open(prop_path, encoding="utf-8") as f:
+            prop = json.load(f)
+        if not prop.get("accepted_override"):
+            print("Đề xuất không có thay đổi nào để duyệt.", file=sys.stderr)
+            return 3
+        patch = tuner.approval_patch(prop)
+        patch["meta"]["requested_by"] = a.requested_by or "KTS_CT"
+        res = engine.patch_and_diff(a.project, a.rev, a.approve_to_rev, patch)
+        prop["status"] = f"APPROVED -> {a.approve_to_rev}"
+        with open(prop_path, "w", encoding="utf-8") as f:
+            json.dump(prop, f, ensure_ascii=False, indent=2)
+        print(json.dumps({"approved_to": a.approve_to_rev, "patch": patch, "revision_log": res.get("revision_log")}, ensure_ascii=False, indent=2))
+        return 0
+    prop = tuner.tune_scene(a.project, a.rev, samples=a.samples, max_candidates=a.max_candidates or None,
+                            log=lambda m: print(m, file=sys.stderr, flush=True))
+    print(json.dumps({k: prop.get(k) for k in ("status", "total_badness_before", "total_badness_after", "accepted_override",
+                                               "untunable", "log", "evidence", "proposal_path")}, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_asset_import(a):
     from .archviz import vault
     phys = None
@@ -652,6 +678,15 @@ def main(argv=None):
     p.add_argument("--reuse-renders", action="store_true", help="Resume from already-rendered ArchViz outputs in archviz/")
     p.add_argument("--out", default=None, help="Output path for Ho_So_Ban_Giao_<rev>_ArchViz.zip")
     p.set_defaults(fn=cmd_archviz)
+
+    p = sub.add_parser("tune", help="Tự chỉnh cảnh theo cổng G12 (thử các núm dữ liệu, đo, ra đề xuất); --approve-to-rev để duyệt thành revision")
+    p.add_argument("--project", required=True)
+    p.add_argument("--rev", required=True)
+    p.add_argument("--samples", type=int, default=24)
+    p.add_argument("--max-candidates", type=int, default=0)
+    p.add_argument("--approve-to-rev", default="", help="Duyệt đề xuất đã có: tạo revision mới (vd rev8) với ghi đè diễn hoạ")
+    p.add_argument("--requested-by", default="")
+    p.set_defaults(fn=cmd_tune)
 
     p = sub.add_parser("asset-import", help="Nhập model/vật liệu của văn phòng vào kho asset (chuẩn hoá Blender, giấy phép, duyệt)")
     p.add_argument("path", help=".glb/.gltf/.fbx/.obj/.blend (model_3d) hoặc thư mục/.zip map (pbr_texture)")

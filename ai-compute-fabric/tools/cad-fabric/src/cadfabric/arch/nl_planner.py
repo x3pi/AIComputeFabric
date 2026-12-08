@@ -30,7 +30,7 @@ SPEC_PATCH_RESPONSE_FORMAT = {
                     "items": {
                         "type": "object",
                         "properties": {
-                            "op": {"type": "string", "enum": ["mirror_lot", "set_storey_height", "apply_open_kitchen", "swap_sku", "update_element", "add_element", "remove_element", "enable_subsystem", "disable_subsystem", "set_typology_profile", "enable_interior_studio", "disable_interior_studio"]},
+                            "op": {"type": "string", "enum": ["mirror_lot", "set_storey_height", "apply_open_kitchen", "merge_render_overrides", "swap_sku", "update_element", "add_element", "remove_element", "enable_subsystem", "disable_subsystem", "set_typology_profile", "enable_interior_studio", "disable_interior_studio"]},
                             "style_id": {"type": "string"},
                             "storey_id": {"type": "string"},
                             "height_mm": {"type": "integer"},

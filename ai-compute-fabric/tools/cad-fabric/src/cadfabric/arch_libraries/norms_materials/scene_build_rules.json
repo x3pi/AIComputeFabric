@@ -26,6 +26,11 @@
       "reflective_upper": {"name": "UpperReflectiveGlass", "tint_hex": "#BDD4E0", "ior": 1.54, "roughness": 0.010, "refl_boost": 0.24}
     }
   },
+  "cameras": {
+    "_note": "Khung camera ảnh mặt đứng 01 (dùng chung cho render nền và ArchViz để A/B cùng camera). Không có fill_height = quy tắc cũ max(dist_min_m, H×dist_per_height, W×dist_per_width). fill_height = tỷ lệ chiều cao khung mà công trình chiếm (tính từ FOV ống kính).",
+    "elevation_01": {"res": [1200, 1720], "lens": 46.0, "sensor_mm": 36.0, "eye_height_m": 1.85, "shift_range": [0.08, 0.24],
+                     "dist_min_m": 18.0, "dist_per_height": 1.76, "dist_per_width": 2.55}
+  },
   "sheer_curtain": {
     "_note": "Rèm voan sau kính (opening.sheer_curtain). open_fraction = phần ô kính để trống ở giữa (rèm dồn 2 bên); 0 = khép kín. Rèm khép kín sau kính làm cả mảng kính trông đục khi nhìn từ phố (critic 12-08).",
     "open_fraction": 0.6, "stack": "both_sides", "pleat_pitch_m": 0.08, "stacked_pitch_m": 0.05, "min_stack_m": 0.2

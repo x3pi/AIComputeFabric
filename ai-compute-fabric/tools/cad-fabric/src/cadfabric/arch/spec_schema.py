@@ -230,6 +230,12 @@ def apply_spec_patch(spec: dict, patch: dict) -> dict:
             for st in out.get("storeys") or []:
                 if st["id"] == op["storey_id"]:
                     st["height_mm"] = int(op["height_mm"])
+        elif kind == "merge_render_overrides":
+            # approved render tuning (arch tune): deep-merged into the spec's own rule layers (highest precedence)
+            from .lib_store import _deep_merge
+            for key in ("archviz_overrides", "scene_overrides"):
+                if isinstance(op.get(key), dict) and op[key]:
+                    out[key] = _deep_merge(out.get(key) or {}, op[key])
         elif kind == "apply_open_kitchen":
             # typology feature (data: typology `open_kitchen`) applied to an existing spec — same code as the planner
             from .nl_planner import apply_open_kitchen

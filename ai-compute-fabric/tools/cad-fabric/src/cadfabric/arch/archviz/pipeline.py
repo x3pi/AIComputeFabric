@@ -61,6 +61,13 @@ def _reference_images(project_dir: str, rdir: str, fid_rules: dict) -> list:
     return out
 
 
+def _with_scene_override(spec_x: dict, scene_override: dict) -> dict:
+    """Merge a scene_build_rules override (tuner candidate) into the spec's resolved `_scene_rules`."""
+    if scene_override:
+        spec_x["_scene_rules"] = director._deep_merge_rules(spec_x.get("_scene_rules") or {}, scene_override)
+    return spec_x
+
+
 def run_archviz_studio(
     project_dir: str,
     rev: str = "rev3",
@@ -88,8 +95,10 @@ def run_archviz_studio(
     _iss_p = os.path.join(rdir, "build", "issues.json")
     pre_issues = json.load(open(_iss_p, encoding="utf-8")) if os.path.isfile(_iss_p) else None
     av_rules = director.load_archviz_rules(spec)
+    # rules_override (tuner / sweeps): archviz_rules keys, plus optional "scene_build_rules" for the scene build
+    scene_override = dict((rules_override or {}).get("scene_build_rules") or {})
     if rules_override:
-        av_rules = director._deep_merge_rules(av_rules, rules_override)
+        av_rules = director._deep_merge_rules(av_rules, {k: v for k, v in rules_override.items() if k != "scene_build_rules"})
     base_glb_path = os.path.join(rdir, "build", "building_visual_full.glb")
     if not os.path.isfile(base_glb_path):
         base_glb_path = os.path.join(rdir, "build", "building.glb")
@@ -202,7 +211,7 @@ def run_archviz_studio(
             with open(job_json, "w", encoding="utf-8") as fj:
                 from ..lib_store import render_spec_extras
                 json.dump({
-                    "spec": dict(spec, **render_spec_extras(spec)),
+                    "spec": _with_scene_override(dict(spec, **render_spec_extras(spec)), scene_override),
                     "archviz_dir": archviz_dir,
                     "samples": samples,
                     "material_mapping": mat_map,

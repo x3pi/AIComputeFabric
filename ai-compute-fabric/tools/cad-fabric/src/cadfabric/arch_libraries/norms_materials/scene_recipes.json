@@ -6,10 +6,194 @@
       "archviz_rules": {
         "scene_checks": {
           "color_zones": [
-            {"zone_id": "SIDEWALK", "label_vi": "Vỉa hè", "shots": ["01_"], "materials": ["SidewalkStone"], "albedo_hex": "#BDB9B2", "delta_c_warn": 6.0, "delta_c_fail": 12.0, "status": "ASSUMED"},
-            {"zone_id": "CURTAIN", "label_vi": "Rèm voan (nhìn qua kính)", "shots": ["01_"], "materials": ["SheerWhiteVoile"], "through": ["UpperClearGlass", "ClearArchGlass", "UpperReflectiveGlass", "TemperedBalustradeGlass"], "albedo_hex": "#EEEAE2", "delta_c_warn": 6.0, "delta_c_fail": 12.0, "status": "ASSUMED"},
-            {"zone_id": "DINING_CHAIRS", "label_vi": "Ghế ăn (tông gỗ)", "shots": ["05_"], "materials": ["gallinera_chair"], "material_contains": ["chair"], "albedo_from_palette": "wood_hex", "delta_c_warn": 8.0, "delta_c_fail": 15.0, "lightness_min_warn": -25.0, "status": "ASSUMED"}
+            {
+              "zone_id": "SIDEWALK",
+              "label_vi": "Vỉa hè",
+              "shots": [
+                "01_"
+              ],
+              "materials": [
+                "SidewalkStone"
+              ],
+              "albedo_hex": "#BDB9B2",
+              "delta_c_warn": 6.0,
+              "delta_c_fail": 12.0,
+              "status": "ASSUMED",
+              "lightness_min_warn": -15.0,
+              "lightness_max_warn": 8.0
+            },
+            {
+              "zone_id": "CURTAIN",
+              "label_vi": "Rèm voan (nhìn qua kính)",
+              "shots": [
+                "01_"
+              ],
+              "materials": [
+                "SheerWhiteVoile"
+              ],
+              "through": [
+                "UpperClearGlass",
+                "ClearArchGlass",
+                "UpperReflectiveGlass",
+                "TemperedBalustradeGlass"
+              ],
+              "albedo_hex": "#EEEAE2",
+              "delta_c_warn": 6.0,
+              "delta_c_fail": 12.0,
+              "status": "ASSUMED",
+              "lightness_min_warn": -20.0
+            },
+            {
+              "zone_id": "DINING_CHAIRS",
+              "label_vi": "Ghế ăn (tông gỗ)",
+              "shots": [
+                "05_"
+              ],
+              "materials": [
+                "gallinera_chair"
+              ],
+              "material_contains": [
+                "chair"
+              ],
+              "albedo_from_palette": "wood_hex",
+              "delta_c_warn": 8.0,
+              "delta_c_fail": 15.0,
+              "lightness_min_warn": -25.0,
+              "status": "ASSUMED"
+            }
           ]
+        },
+        "scene_tuning": {
+          "issues": {
+            "scene_color:SIDEWALK": {
+              "candidates": [
+                {
+                  "material_color_overrides": {
+                    "SidewalkStone": {
+                      "saturation": 0.4,
+                      "mix_hex": "{albedo_hex}",
+                      "mix": 0.3
+                    }
+                  }
+                },
+                {
+                  "material_color_overrides": {
+                    "SidewalkStone": {
+                      "saturation": 0.3,
+                      "value": 0.9,
+                      "mix_hex": "{albedo_hex}",
+                      "mix": 0.4
+                    }
+                  }
+                },
+                {
+                  "material_color_overrides": {
+                    "SidewalkStone": {
+                      "saturation": 0.5,
+                      "mix_hex": "{albedo_hex}",
+                      "mix": 0.25
+                    }
+                  }
+                }
+              ]
+            },
+            "scene_color:CURTAIN": {
+              "candidates": [
+                {
+                  "glass_overrides": {
+                    "SheerWhiteVoile": {
+                      "base_hex": "#F2E4CF",
+                      "alpha": 0.6
+                    }
+                  }
+                },
+                {
+                  "glass_overrides": {
+                    "SheerWhiteVoile": {
+                      "base_hex": "#F2E4CF",
+                      "alpha": 0.6
+                    }
+                  },
+                  "scene_build_rules": {
+                    "glass": {
+                      "materials": {
+                        "clear_upper": {
+                          "tint_hex": "#EEF0EC"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "glass_overrides": {
+                    "SheerWhiteVoile": {
+                      "base_hex": "#EBDDC6",
+                      "alpha": 0.7
+                    }
+                  },
+                  "scene_build_rules": {
+                    "glass": {
+                      "materials": {
+                        "clear_upper": {
+                          "tint_hex": "#EEF0EC"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "glass_overrides": {
+                    "SheerWhiteVoile": {
+                      "base_hex": "#E6D5BC",
+                      "alpha": 0.75
+                    }
+                  },
+                  "scene_build_rules": {
+                    "glass": {
+                      "materials": {
+                        "clear_upper": {
+                          "tint_hex": "#EEF0EC",
+                          "refl_boost": 0.06
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "scene_color:DINING_CHAIRS": {
+              "candidates": [
+                {
+                  "material_color_overrides": {
+                    "*chair*": {
+                      "value": 2.0,
+                      "mix_hex": "{albedo_hex}",
+                      "mix": 0.25
+                    }
+                  }
+                },
+                {
+                  "material_color_overrides": {
+                    "*chair*": {
+                      "value": 2.6,
+                      "mix_hex": "{albedo_hex}",
+                      "mix": 0.3
+                    }
+                  }
+                },
+                {
+                  "material_color_overrides": {
+                    "*chair*": {
+                      "value": 3.2,
+                      "saturation": 0.9,
+                      "mix_hex": "{albedo_hex}",
+                      "mix": 0.35
+                    }
+                  }
+                }
+              ]
+            }
+          }
         }
       },
       "scene_build_rules": {}

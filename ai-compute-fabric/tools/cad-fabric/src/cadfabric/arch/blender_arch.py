@@ -331,12 +331,37 @@ def _build_unitized_curtain_wall_tower(
     _add_boxes_batched("CTX_PlazaPlanters", pl_boxes, mats["podium_granite"], col_decor)
 
 
-def baseline_ab_cameras(W: float, D: float, total_h_m: float, front_sb_cam: float, elev_dist: float) -> dict:
+def elevation_camera_distance(W: float, total_h_m: float, c: dict) -> float:
+    """Street elevation (shot 01) camera distance from data (scene_build_rules.cameras.elevation_01).
+    fill_height set: the building takes that share of the frame height (vertical FOV from lens / sensor fit),
+    but never closer than needed to keep `fill_width_max` of the frame width. Else the legacy max() rule."""
+    lens = float(c.get("lens", 46.0))
+    res = tuple(c.get("res") or (1200, 1720))
+    sens = float(c.get("sensor_mm", 36.0))  # Blender AUTO fit: sensor spans the larger image side
+    sens_v = sens if res[1] >= res[0] else sens * res[1] / res[0]
+    sens_h = sens if res[0] >= res[1] else sens * res[0] / res[1]
+    if c.get("fill_height"):
+        d_h = total_h_m * lens / (float(c["fill_height"]) * sens_v)
+        d_w = W * lens / (float(c.get("fill_width_max", 0.9)) * sens_h)
+        return max(float(c.get("dist_floor_m", 6.0)), d_h, d_w)
+    return max(float(c.get("dist_min_m", 18.0)), total_h_m * float(c.get("dist_per_height", 1.76)), W * float(c.get("dist_per_width", 2.55)))
+
+
+def baseline_ab_cameras(W: float, D: float, total_h_m: float, front_sb_cam: float, elev_dist: float, cam_rules: dict = None) -> dict:
     """Single source of the baseline exterior cameras (street-front, non-estate sites) so ArchViz renders its A/B
-    shots from exactly the same camera (CLAUDE_ARCHVIZ_ENGINE §8.1/§15)."""
+    shots from exactly the same camera (CLAUDE_ARCHVIZ_ENGINE §8.1/§15). Shot 01 framing is data
+    (scene_build_rules.cameras.elevation_01); without it the legacy constants apply."""
+    c = (cam_rules or {}).get("elevation_01") or {}
+    if c:
+        elev_dist = elevation_camera_distance(W, total_h_m, c)
+    lens = float(c.get("lens", 46.0))
+    eye = float(c.get("eye_height_m", 1.85))
+    sens = float(c.get("sensor_mm", 36.0))
+    sh_min, sh_max = (c.get("shift_range") or (0.08, 0.24))
+    shift = max(float(sh_min), min(float(sh_max), (total_h_m * 0.5 - eye) / (elev_dist * sens / lens)))
     return {
-        "01": {"res": (1200, 1720), "lens": 46.0, "shift_y": max(0.08, min(0.24, (total_h_m * 0.5 - 1.85) / (elev_dist * 0.78))),
-               "loc": (W * 0.5, front_sb_cam - elev_dist, 1.85), "rot_deg": (90.0, 0.0, 0.0)},
+        "01": {"res": tuple(c.get("res") or (1200, 1720)), "lens": lens, "shift_y": shift,
+               "loc": (W * 0.5, front_sb_cam - elev_dist, eye), "rot_deg": (90.0, 0.0, 0.0), "distance_m": round(elev_dist, 2)},
         "04": {"res": (1500, 1120), "lens": 34.0, "shift_y": 0.09,
                "loc": (W * 0.5 - W * 0.22, front_sb_cam - max(7.2, W * 1.48), 1.65), "rot_deg": (90.0, 0.0, -8.2)},
     }
@@ -1853,7 +1878,7 @@ def render_all_views(spec: dict, renders_dir: str, blend_out: str, samples: int 
                 out_files.append(p5)
         else:
             # ---- View 1: 2-Point Shift-Lens Front Elevation dynamically framed to `(W, total_h_m)` ----
-            ab_cams = baseline_ab_cameras(W, D, total_h_m, front_sb_cam, elev_dist)
+            ab_cams = baseline_ab_cameras(W, D, total_h_m, front_sb_cam, elev_dist, scene_rules(spec).get("cameras"))
             apply_camera_params(sc, cam, ab_cams["01"])
             p1 = os.path.join(renders_dir, "01_facade_shift_lens.png")
             sc.render.filepath = p1
