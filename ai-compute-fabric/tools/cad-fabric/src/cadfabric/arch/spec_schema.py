@@ -230,6 +230,14 @@ def apply_spec_patch(spec: dict, patch: dict) -> dict:
             for st in out.get("storeys") or []:
                 if st["id"] == op["storey_id"]:
                     st["height_mm"] = int(op["height_mm"])
+        elif kind == "apply_open_kitchen":
+            # typology feature (data: typology `open_kitchen`) applied to an existing spec — same code as the planner
+            from .nl_planner import apply_open_kitchen
+            from .typology_registry import resolve_typology
+            typ = resolve_typology(out.get("typology_id") or out.get("building_type") or "", "")
+            for coll in ("walls", "openings", "fixtures", "spaces"):
+                out.setdefault(coll, [])
+            out["open_kitchen"] = apply_open_kitchen(typ, out["walls"], out["openings"], out["fixtures"], out["spaces"], out.get("stairs") or [])
         elif kind == "swap_sku":
             target_id = op["target_id"]
             for coll in ("openings", "fixtures"):

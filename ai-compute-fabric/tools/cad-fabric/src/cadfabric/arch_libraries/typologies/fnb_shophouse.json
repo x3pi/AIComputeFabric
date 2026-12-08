@@ -36,5 +36,16 @@
     "Bắt buộc bẫy mỡ 3 ngăn riêng cho đường thoát nước bếp trước khi nhập trục thoát chính để tránh tắc mỡ.",
     "Phân tách tải 3 pha cân pha cho thiết bị bếp công suất lớn (>= 32A) và hệ thống chiếu sáng/POS/biển hiệu mặt tiền.",
     "Với nhà hàng >= 3 tầng phục vụ khách ăn uống, cân nhắc bổ sung tời thực phẩm 50kg hoặc thang máy khách."
-  ]
+  ],
+  "open_kitchen": {
+    "_note": "Mở tầm nhìn từ sảnh tầng trệt vào bếp (bếp mở F&B): thay kệ kín bằng kệ lửng + kính, đặt ô kính ngăn mùi trên vách bếp nếu còn đoạn tường trống. Tắt bằng enabled=false hoặc ghi đè ở văn phòng/dự án.",
+    "enabled": true,
+    "storey_id": "F1",
+    "replace_display_skus": {"FURN-DISPLAY-HERITAGE-3200": "FURN-DISPLAY-OPENVIEW-3200"},
+    "kitchen_space_kinds": ["kitchen_dining", "kitchen"],
+    "view_window": {"sku": "WIN-INT-KITCHEN-VIEW-FIXED", "width_mm": 1300, "min_width_mm": 800, "height_mm": 1400, "sill_height_mm": 900,
+                    "clear_from_openings_mm": 300, "clear_from_wall_ends_mm": 250, "prefer": "max_x",
+                    "blocked_depth_mm": 1500, "blocked_by_space_kinds": ["wc", "bathroom", "laundry", "storage", "technical"]},
+    "fallback_door_swap": {"DOOR-WOOD-1PANEL-900x2200": "DOOR-KITCHEN-VIEW-GLASS-900x2200"}
+  }
 }

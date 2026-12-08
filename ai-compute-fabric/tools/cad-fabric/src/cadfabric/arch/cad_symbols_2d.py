@@ -391,6 +391,16 @@ def draw_fixture_symbol_pdf(
     c.restoreState()
 
 
+def opening_chain_points(front_openings, W: float) -> list:
+    """Sorted dimension points along the street wall: 0, every opening edge (clipped to the wall), W."""
+    pts = {0.0, float(W)}
+    for a, b in front_openings or []:
+        a, b = max(0.0, min(float(a), float(b))), min(float(W), max(float(a), float(b)))
+        if b - a > 1.0:
+            pts.update((a, b))
+    return sorted(pts)
+
+
 def draw_3tier_dimensions_pdf(
     c,
     ox_pt: float,
@@ -403,8 +413,11 @@ def draw_3tier_dimensions_pdf(
     x_axes: list[dict],
     y_axes: list[dict],
     f_reg: str,
+    front_openings: list = None,
 ):
     """Draw 3 concentric TCVN dimension chains with 45° architectural ticks:
+    Bottom: when `front_openings` [(x0_mm, x1_mm), ...] is given -> Tier 1 (wall piers + openings on the street wall),
+    Tier 2 (grid bays), Tier 3 (overall W); otherwise Tier 1 grid -> Tier 2 overall.
     Bottom (-X axis): Tier 1 (grid bays) -> Tier 2 (overall W mm)
     Right (+Y axis): Tier 1 (Y-grid intervals) -> Tier 2 (built depth + setback) -> Tier 3 (total site depth).
     Kept compact (`<= 30pt` outside envelope) so side-by-side floorplans never collide or touch sheet borders.
@@ -418,12 +431,26 @@ def draw_3tier_dimensions_pdf(
         c.line(px - 1.8, py - 1.8, px + 1.8, py + 1.8)
 
     # Bottom Horizontal Tiers (below `oy_pt`)
-    # Tier 1: Wall/Grid spans along X
+    op_pts = opening_chain_points(front_openings, W)
+    has_op = len(op_pts) > 2
+    if has_op:
+        y_t0 = oy_pt - 8.0
+        c.line(ox_pt, y_t0, ox_pt + W * sc, y_t0)
+        for i, xm in enumerate(op_pts):
+            px = ox_pt + xm * sc
+            c.line(px, oy_pt, px, y_t0 - 1.5)
+            _tick(px, y_t0)
+            if i + 1 < len(op_pts):
+                span = int(round(op_pts[i + 1] - xm))
+                if span * sc >= 9.0:  # skip labels that cannot fit between ticks
+                    c.setFont(f_reg, 4.6)
+                    c.drawCentredString(ox_pt + 0.5 * (xm + op_pts[i + 1]) * sc, y_t0 - 5.2, f"{span}")
+    # Tier (1|2): Wall/Grid spans along X
     x_pts = sorted(set([0.0] + [float(g["coord_mm"]) for g in (x_axes or [])] + [float(W)]))
     # Collapse trivial 100mm wall offsets for readable outer grid dim
     major_x = [0.0] + [float(g["coord_mm"]) for g in (x_axes or []) if 250 < float(g["coord_mm"]) < W - 250] + [float(W)]
-    y_t1 = oy_pt - 9.0
-    if len(major_x) >= 2:
+    y_t1 = oy_pt - (15.0 if has_op else 9.0)
+    if len(major_x) >= 2 and (len(major_x) > 2 or not has_op):
         c.line(ox_pt, y_t1, ox_pt + W * sc, y_t1)
         for i in range(len(major_x)):
             px = ox_pt + major_x[i] * sc
@@ -436,7 +463,8 @@ def draw_3tier_dimensions_pdf(
                 c.drawCentredString(px_mid, y_t1 - 6.0, f"{span}")
 
     # Tier 2: Overall width
-    y_t2 = oy_pt - 21.0
+    grid_tier = len(major_x) > 2 or not has_op  # with no inner axes the grid chain only repeats the overall width
+    y_t2 = oy_pt - ((23.0 if grid_tier else 16.0) if has_op else 21.0)
     c.line(ox_pt, y_t2, ox_pt + W * sc, y_t2)
     c.line(ox_pt, oy_pt - 2.0, ox_pt, y_t2 - 2.0)
     c.line(ox_pt + W * sc, oy_pt - 2.0, ox_pt + W * sc, y_t2 - 2.0)

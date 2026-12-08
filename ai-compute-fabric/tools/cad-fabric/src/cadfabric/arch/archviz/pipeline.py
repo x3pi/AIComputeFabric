@@ -184,9 +184,9 @@ def run_archviz_studio(
             job_json = os.path.join(tmpd, "archviz_job.json")
             out_json = os.path.join(tmpd, "archviz_out.json")
             with open(job_json, "w", encoding="utf-8") as fj:
-                from ..lib_store import load_scene_build_rules
+                from ..lib_store import render_spec_extras
                 json.dump({
-                    "spec": dict(spec, _scene_rules=load_scene_build_rules(spec=spec)),
+                    "spec": dict(spec, **render_spec_extras(spec)),
                     "archviz_dir": archviz_dir,
                     "samples": samples,
                     "material_mapping": mat_map,

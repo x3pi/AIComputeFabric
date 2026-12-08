@@ -30,7 +30,7 @@ SPEC_PATCH_RESPONSE_FORMAT = {
                     "items": {
                         "type": "object",
                         "properties": {
-                            "op": {"type": "string", "enum": ["mirror_lot", "set_storey_height", "swap_sku", "update_element", "add_element", "remove_element", "enable_subsystem", "disable_subsystem", "set_typology_profile", "enable_interior_studio", "disable_interior_studio"]},
+                            "op": {"type": "string", "enum": ["mirror_lot", "set_storey_height", "apply_open_kitchen", "swap_sku", "update_element", "add_element", "remove_element", "enable_subsystem", "disable_subsystem", "set_typology_profile", "enable_interior_studio", "disable_interior_studio"]},
                             "style_id": {"type": "string"},
                             "storey_id": {"type": "string"},
                             "height_mm": {"type": "integer"},
@@ -442,6 +442,97 @@ def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list
                     "pos_mm": [rx + rw - 1350, int(ty), z_fl],
                     "rot_deg": 0,
                 })
+
+
+def _free_segments(wall_len: float, occupied: list, end_clear: float, op_clear: float) -> list:
+    """Free [a, b] intervals along a wall (offsets in mm) after removing existing openings (+clearance) and wall ends."""
+    segs = [[end_clear, wall_len - end_clear]]
+    for a, b in sorted(occupied):
+        a, b = a - op_clear, b + op_clear
+        nxt = []
+        for s0, s1 in segs:
+            if b <= s0 or a >= s1:
+                nxt.append([s0, s1])
+                continue
+            if a > s0:
+                nxt.append([s0, a])
+            if b < s1:
+                nxt.append([b, s1])
+        segs = nxt
+    return [s for s in segs if s[1] > s[0]]
+
+
+def apply_open_kitchen(typ: dict, walls: list, openings: list, fixtures: list, spaces: list, stairs: list = None) -> dict:
+    """Typology-driven open kitchen (data: typology `open_kitchen`): swap closed display units for open ones and put an
+    interior view window on the wall that fronts the kitchen, in the largest free stretch. Returns a report (no-op if off)."""
+    cfg = (typ or {}).get("open_kitchen") or {}
+    if not cfg.get("enabled"):
+        return {"applied": False, "reason": "disabled"}
+    sid = cfg.get("storey_id") or "F1"
+    rep = {"applied": True, "swapped": [], "view_window": None}
+    swap = cfg.get("replace_display_skus") or {}
+    for fx in fixtures:
+        if fx.get("storey_id") == sid and fx.get("sku") in swap:
+            rep["swapped"].append({"id": fx["id"], "from": fx["sku"], "to": swap[fx["sku"]]})
+            fx["sku"] = swap[fx["sku"]]
+    vw = cfg.get("view_window") or {}
+    kinds = set(cfg.get("kitchen_space_kinds") or [])
+    kit = next((sp for sp in spaces if sp.get("storey_id") == sid and sp.get("kind") in kinds), None)
+    if not (vw.get("sku") and kit):
+        rep["reason"] = "no kitchen space" if not kit else "no view_window sku"
+        return rep
+    kx, ky, kw, kd = [float(v) for v in kit["rect_mm"]]
+    # the horizontal wall running along the kitchen's front edge (street side), within 150 mm
+    host = None
+    for w in walls:
+        if w.get("storey_id") != sid:
+            continue
+        (x1, y1), (x2, y2) = w["start_mm"], w["end_mm"]
+        if abs(y1 - y2) < 1 and abs(y1 - ky) <= 150 and min(x1, x2) <= kx + 1 and max(x1, x2) >= kx + kw - 1:
+            host = w
+            break
+    if not host:
+        rep["reason"] = "no wall on kitchen front edge"
+        return rep
+    if any(o.get("host_wall_id") == host["id"] and o.get("sku") == vw["sku"] for o in openings):
+        rep["reason"] = "already present"
+        return rep
+    wlen = abs(float(host["end_mm"][0]) - float(host["start_mm"][0]))
+    occ = [(float(o.get("offset_mm") or 0), float(o.get("offset_mm") or 0) + float(o.get("width_mm") or 0))
+           for o in openings if o.get("host_wall_id") == host["id"]]
+    # a stair (or other blocker) standing right in front of the wall hides any glass behind it: treat as occupied
+    x_w0 = min(float(host["start_mm"][0]), float(host["end_mm"][0]))
+    depth = float(vw.get("blocked_depth_mm", 1500))
+    blk_kinds = set(vw.get("blocked_by_space_kinds") or [])
+    blockers = [st for st in stairs or [] if st.get("storey_id") == sid] + \
+               [sp for sp in spaces if sp.get("storey_id") == sid and sp.get("kind") in blk_kinds]
+    for b in blockers:
+        if not b.get("rect_mm"):
+            continue
+        sx, sy, sw, sd = [float(v) for v in b["rect_mm"]]
+        if sy + sd >= ky - depth and sy < ky:
+            occ.append((sx - x_w0, sx + sw - x_w0))
+            rep.setdefault("blocked_by", []).append(b.get("id"))
+    segs = _free_segments(wlen, occ, float(vw.get("clear_from_wall_ends_mm", 250)), float(vw.get("clear_from_openings_mm", 300)))
+    segs = [s for s in segs if s[1] - s[0] >= float(vw.get("min_width_mm", 800))]
+    if not segs:
+        # no visible stretch left: glaze the kitchen door instead (the corridor through it is the sightline)
+        dsw = cfg.get("fallback_door_swap") or {}
+        for o in openings:
+            if o.get("host_wall_id") == host["id"] and o.get("kind") == "door" and o.get("sku") in dsw:
+                rep.setdefault("door_swapped", []).append({"id": o["id"], "from": o["sku"], "to": dsw[o["sku"]]})
+                o["sku"] = dsw[o["sku"]]
+        rep["reason"] = "no unobstructed wall stretch" + ("; kitchen door glazed instead" if rep.get("door_swapped") else "")
+        return rep
+    pick = max(segs, key=(lambda s: s[1]) if vw.get("prefer") == "max_x" else (lambda s: s[1] - s[0]))
+    width = int(min(float(vw.get("width_mm", 1300)), pick[1] - pick[0]))
+    off = int(pick[1] - width) if vw.get("prefer") == "max_x" else int((pick[0] + pick[1] - width) / 2)
+    op = {"id": f"W-{sid}-KITCHEN-VIEW", "storey_id": sid, "host_wall_id": host["id"], "kind": "window", "sku": vw["sku"],
+          "offset_mm": off, "width_mm": width, "height_mm": int(vw.get("height_mm", 1400)),
+          "sill_height_mm": int(vw.get("sill_height_mm", 900)), "bays": 1, "interior_glazing": True}
+    openings.append(op)
+    rep["view_window"] = {k: op[k] for k in ("id", "host_wall_id", "offset_mm", "width_mm", "height_mm", "sill_height_mm")}
+    return rep
 
 
 def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-01", adaptive_brief: dict = None) -> dict:
@@ -1157,6 +1248,8 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
     elif (btype in ("restaurant", "cafe") or typ["id"] == "fnb_shophouse") and floors >= 2:
         mep_shafts.append({"id": "SHAFT-EXHAUST-01", "rect_mm": [200, y_b1 - 650, 450, 450], "status": "VERIFIED"})
 
+    open_kitchen_report = apply_open_kitchen(typ, walls, openings, fixtures, spaces, stairs)
+
     spec = {
         "project_id": project_id,
         "name": proj_name,
@@ -1198,6 +1291,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         "railings": railings,
         "facade_elements": facade_elements,
         "fixtures": fixtures,
+        "open_kitchen": open_kitchen_report,
         "estate_site": estate_site,
         "landscape_elements": landscape_elements,
         "epistemic_registry": [

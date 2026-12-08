@@ -1315,6 +1315,30 @@ def build_scene_from_spec(spec: dict):
                     lx = (0.88 + li * ((W - 1.76) / max(1, n_l - 1))) if n_l > 1 else px
                     _pr = pend_r.get("front_row") or {}
                     _add_rattan_pendant(f"{fx['id']}_{li}", lx, py, pz, mats, col_main, cord_len=float(_pr.get("cord_len_m", 0.32)), energy=float(_pr.get("energy", 80.0)))
+        elif ((spec.get("_render_profiles") or {}).get(sku) or {}).get("kind") == "shelf_screen":
+            # open display: low shelving + full-width glass screen above (sightline into the kitchen stays open)
+            rp = spec["_render_profiles"][sku]
+            hw_m = float((rp.get("bbox_mm") or [3100])[0]) / 2000.0
+            sh, sd, top = float(rp.get("shelf_height_m", 1.15)), float(rp.get("shelf_depth_m", 0.42)), float(rp.get("screen_top_m", 2.7))
+            add_box(f"{fx['id']}_Cabinet", (px - hw_m, py - sd / 2, pz), (px + hw_m, py + sd / 2, pz + sh), mats["honey_oak"], col_decor)
+            add_box(f"{fx['id']}_Top", (px - hw_m - 0.02, py - sd / 2 - 0.02, pz + sh), (px + hw_m + 0.02, py + sd / 2 + 0.02, pz + sh + 0.04), mats["dark_timber"], col_decor)
+            for li, lz in enumerate(rp.get("shelf_levels_m") or []):
+                add_box(f"{fx['id']}_Niche_{li}", (px - hw_m + 0.06, py - sd / 2 - 0.005, pz + float(lz)), (px + hw_m - 0.06, py - sd / 2 + 0.02, pz + float(lz) + 0.02), mats["cove_led"], col_decor)
+            nv = int(rp.get("vessels_per_level", 5))
+            for vi in range(nv):
+                vx = px - hw_m + (vi + 0.5) * (2 * hw_m / max(1, nv))
+                add_cyl(f"{fx['id']}_Vessel_{vi}", 0.075, 0.24, (vx, py, pz + sh + 0.16), mats["ceramic_white" if vi % 2 == 0 else "cane_natural"], col_decor, vertices=16)
+            g_m = _glass_for_storey(srules, fx["storey_id"], glass_mats, mats["clear_glass"])
+            add_box(f"{fx['id']}_GlassScreen", (px - hw_m, py - 0.006, pz + sh + 0.04), (px + hw_m, py + 0.006, pz + top), g_m, col_decor)
+            ms = max(0.4, float(rp.get("mullion_spacing_m", 0.8)))
+            n_m = max(1, int(round(2 * hw_m / ms)))
+            for mi in range(n_m + 1):
+                mx_ = px - hw_m + mi * (2 * hw_m / n_m)
+                add_box(f"{fx['id']}_Mullion_{mi}", (mx_ - 0.018, py - 0.02, pz + sh), (mx_ + 0.018, py + 0.02, pz + top), mats["dark_timber"], col_decor)
+            add_box(f"{fx['id']}_Head", (px - hw_m, py - 0.03, pz + top), (px + hw_m, py + 0.03, pz + top + 0.06), mats["dark_timber"], col_decor)
+            if rp.get("reception_counter"):
+                add_box(f"{fx['id']}_Counter", (px - 1.10, py - 0.95, pz), (px + 1.10, py - 0.45, pz + 1.02), mats["honey_oak"], col_decor)
+                add_box(f"{fx['id']}_CounterTop", (px - 1.13, py - 0.98, pz + 1.02), (px + 1.13, py - 0.42, pz + 1.07), mats["plinth_white"], col_decor)
         elif "DISPLAY-HERITAGE" in sku:
             add_box(f"{fx['id']}_Backdrop", (px - 1.55, py - 0.12, pz), (px + 1.55, py + 0.14, pz + 3.25), mats["dark_timber"], col_decor)
             for sh_z in (1.15, 1.75, 2.35):

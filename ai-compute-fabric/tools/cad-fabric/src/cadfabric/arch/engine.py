@@ -445,8 +445,8 @@ def render_architectural_views(project_dir: str, rev: str = "rev1", blender_exe:
     with open(spath, encoding="utf-8") as f:
         spec_r = json.load(f)
     spec_r["main_interior_view"] = main_interior_view(spec_r)
-    from .lib_store import load_scene_build_rules
-    spec_r["_scene_rules"] = load_scene_build_rules(spec=spec_r)
+    from .lib_store import render_spec_extras
+    spec_r.update(render_spec_extras(spec_r))
     os.makedirs(os.path.join(rdir, "build"), exist_ok=True)
     spath = os.path.join(rdir, "build", "_render_spec.json")
     with open(spath, "w", encoding="utf-8") as f:

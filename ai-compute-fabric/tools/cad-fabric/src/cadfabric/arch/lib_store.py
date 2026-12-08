@@ -40,6 +40,15 @@ def load_catalog(company_dir=None):
     return {"source_id": data.get("source_id", "AL1"), "items": items}
 
 
+def render_spec_extras(spec: dict) -> dict:
+    """Data a Blender scene build needs beside the spec (one place, used by the studio render AND ArchViz):
+    scene rules (base -> office -> spec overrides) and catalog `render_profile`s (+ bbox) by SKU."""
+    items = load_catalog().get("items") or {}
+    return {"_scene_rules": load_scene_build_rules(spec=spec),
+            "_render_profiles": {k: dict(v["render_profile"], bbox_mm=v.get("bbox_mm")) for k, v in items.items()
+                                 if isinstance(v, dict) and isinstance(v.get("render_profile"), dict)}}
+
+
 def load_templates():
     tdir = os.path.join(_base_dir(), "templates")
     with open(os.path.join(tdir, "dxf_layers.json"), encoding="utf-8") as f:

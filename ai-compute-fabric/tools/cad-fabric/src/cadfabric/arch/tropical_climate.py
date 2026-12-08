@@ -67,6 +67,8 @@ def evaluate_tropical_climate(spec: dict, catalog: dict, rules: dict = None) -> 
             if not hw:
                 continue
             sku_info = cat_items.get(op.get("sku", ""), {})
+            if op.get("interior_glazing") or sku_info.get("interior_glazing"):
+                continue  # glass between two rooms brings no daylight
             ow = float(op.get("width_mm") or sku_info.get("width_mm") or 900)
             oh = float(op.get("height_mm") or sku_info.get("height_mm") or 1400)
             wx1, wy1 = float(hw["start_mm"][0]), float(hw["start_mm"][1])

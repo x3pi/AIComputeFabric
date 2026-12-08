@@ -57,6 +57,60 @@ def _fmt_elev(elev_mm: int) -> str:
     return f"{sign}{abs(elev_mm)/1000.0:.3f}"
 
 
+def street_wall_openings(spec: dict, storey_id: str, max_y_mm: float = 400.0) -> list:
+    """(x0, x1) in mm of openings on the horizontal wall(s) along the street edge (y ≈ 0) of one storey."""
+    walls = {w["id"]: w for w in spec.get("walls") or [] if w.get("storey_id") == storey_id}
+    out = []
+    for o in spec.get("openings") or []:
+        w = walls.get(o.get("host_wall_id"))
+        if not w:
+            continue
+        (x1, y1), (x2, y2) = w["start_mm"], w["end_mm"]
+        if abs(float(y1) - float(y2)) > 1 or float(y1) > max_y_mm:
+            continue
+        off, wd = float(o.get("offset_mm") or 0), float(o.get("width_mm") or 0)
+        a = float(x1) + off if x2 >= x1 else float(x1) - off - wd
+        out.append((a, a + wd))
+    return sorted(out)
+
+
+def opening_schedule_rows(spec: dict, catalog_items: dict) -> list:
+    """Door/window schedule grouped by type (kind, sku, W, H, sill): mark Đn (cửa đi) / Sn (cửa sổ), storeys, count."""
+    st_name = {s["id"]: s.get("short_name") or s["id"] for s in spec.get("storeys") or []}
+    groups = {}
+    for o in spec.get("openings") or []:
+        kind = "door" if o.get("kind") == "door" else "window"
+        key = (kind, o.get("sku") or "", int(o.get("width_mm") or 0), int(o.get("height_mm") or 0),
+               int(o.get("sill_height_mm") or 0) if kind == "window" else 0)
+        g = groups.setdefault(key, {"ids": [], "storeys": []})
+        g["ids"].append(o["id"])
+        if o.get("storey_id") not in g["storeys"]:
+            g["storeys"].append(o.get("storey_id"))
+    rows, n = [], {"door": 0, "window": 0}
+    for key in sorted(groups, key=lambda k: (k[0] != "door", -k[2] * k[3], k[1])):
+        kind, sku, w, h, sill = key
+        n[kind] += 1
+        it = catalog_items.get(sku) or {}
+        rows.append({"mark": ("Đ" if kind == "door" else "S") + str(n[kind]), "kind": kind, "sku": sku,
+                     "name": it.get("name") or sku, "width_mm": w, "height_mm": h, "sill_mm": sill if kind == "window" else None,
+                     "storeys": [st_name.get(s, s) for s in groups[key]["storeys"]], "count": len(groups[key]["ids"]),
+                     "ids": groups[key]["ids"], "interior_glazing": bool(it.get("interior_glazing"))})
+    return rows
+
+
+def write_opening_schedule_csv(spec: dict, catalog_items: dict, path: str) -> str:
+    """Full door/window schedule as CSV (UTF-8 BOM so Excel shows Vietnamese correctly)."""
+    import csv
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        wr = csv.writer(f)
+        wr.writerow(["ky_hieu", "loai", "sku", "ten", "rong_mm", "cao_mm", "bau_mm", "tang", "so_luong", "kinh_trong_nha", "ma_cau_kien"])
+        for r in opening_schedule_rows(spec, catalog_items):
+            wr.writerow([r["mark"], "cua_di" if r["kind"] == "door" else "cua_so", r["sku"], r["name"], r["width_mm"], r["height_mm"],
+                         "" if r["sill_mm"] is None else r["sill_mm"], " ".join(r["storeys"]), r["count"],
+                         1 if r["interior_glazing"] else 0, " ".join(r["ids"])])
+    return path
+
+
 def generate_smart_svg_floorplans(spec: dict, out_dir: str, company_dir: str = None) -> list:
     """Export Smart SVG floorplans for each storey, with `data-guid` on every BIM element and 3 CSS stylesheet themes."""
     os.makedirs(out_dir, exist_ok=True)
@@ -446,6 +500,7 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
     site = spec["site"]
     W, D = float(site["width_mm"]), float(site["depth_mm"])
     rear_sb = float(site.get("rear_setback_mm", 1500))
+    write_opening_schedule_csv(spec, cat, os.path.join(out_dir, "opening_schedule.csv"))
     build_d = D - rear_sb
     walls_by_id = {w["id"]: w for w in (spec.get("walls") or [])}
 
@@ -749,6 +804,7 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
 
         # Openings (LOD 350 Door swings + tag bubbles + windows)
         d_seq, w_seq = 0, 0
+        mark_of = {oid: r["mark"] for r in opening_schedule_rows(spec, cat) for oid in r["ids"]}  # same marks as the schedule
         for op in (spec.get("openings") or []):
             if op["storey_id"] != sid:
                 continue
@@ -769,7 +825,7 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
                 draw_door_swing_pdf(
                     c, px1, py1, px2, py2, ux, uy, ow, leaf,
                     op.get("swing_dir", "in_pos"),
-                    code_tag=f"D{d_seq}" if ow >= 20.0 else "", f_bld=f_bld,
+                    code_tag=mark_of.get(op["id"], f"D{d_seq}") if ow >= 20.0 else "", f_bld=f_bld,
                 )
             else:
                 w_seq += 1
@@ -787,7 +843,7 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
                     c.circle(mx_w, my_w, 4.1, stroke=1, fill=1)
                     c.setFillColor(colors.HexColor("#0284C7"))
                     c.setFont(f_bld, 3.8)
-                    c.drawCentredString(mx_w, my_w - 1.3, f"W{w_seq}")
+                    c.drawCentredString(mx_w, my_w - 1.3, mark_of.get(op["id"], f"W{w_seq}"))
 
         # Room Labels on top + TCVN Level Markers (wrapped strictly within room width, collision-aware)
         drawn_main_lvl = False
@@ -848,6 +904,7 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         draw_3tier_dimensions_pdf(
             c, ox_pt, oy_pt, W, D, build_d, rear_sb, sc,
             grids.get("x_axes") or [], grids.get("y_axes") or [], f_reg,
+            front_openings=street_wall_openings(spec, sid),
         )
 
     storeys = spec.get("storeys") or []
@@ -1525,13 +1582,51 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
     c.drawString(wx0 + 10, wy0 + 118, "• Quấn thanh trương nở Hyperstop cổ ống thoát phân Ø110 & phễu thu Ø60")
     c.drawString(wx0 + 10, wy0 + 102, "• Cán vữa tạo dốc 1.5% về phễu thoát sàn + lát gạch nhám 300×300mm")
 
-    # Door/Window & Sanitary Schedule Table at bottom (y=48..435)
+    # Door/Window schedule (grouped by type, from the model) then procurement BOM, sharing y=40..437
     tx0, ty_top = 48, 415
+    sch_rows = opening_schedule_rows(spec, cat)
     c.setFillColor(colors.HexColor("#1E293B"))
     c.rect(tx0, ty_top, 862, 22, fill=1, stroke=0)
     c.setFillColor(colors.white)
     c.setFont(f_bld, 8.5)
-    c.drawString(tx0 + 10, ty_top + 7, "BẢNG THỐNG KÊ TỔNG HỢP CỬA ĐI, CỬA SỔ & THIẾT BỊ CHÍNH (TRÍCH XUẤT TỰ ĐỘNG TỪ MÔ HÌNH IFC4)")
+    c.drawString(tx0 + 10, ty_top + 7, f"BẢNG THỐNG KÊ CỬA ĐI - CỬA SỔ ({sum(r['count'] for r in sch_rows)} bộ, {len(sch_rows)} loại — trích xuất tự động từ mô hình)")
+    sc_x = [tx0, tx0 + 42, tx0 + 470, tx0 + 570, tx0 + 630, tx0 + 760, tx0 + 800, tx0 + 862]
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))  # detail 02 above leaves a red 2 pt pen
+    c.setLineWidth(0.8)
+    c.setFillColor(colors.HexColor("#E2E8F0"))
+    c.rect(tx0, ty_top - 15, 862, 15, fill=1, stroke=1)
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(f_bld, 7.0)
+    for ci, h_txt in enumerate(["Ký hiệu", "Loại / Vật liệu (catalog)", "Rộng × Cao", "Bậu cửa", "Vị trí (tầng)", "SL", "Ghi chú"]):
+        c.drawString(sc_x[ci] + 4, ty_top - 11, h_txt)
+    sch_y = ty_top - 15
+    max_sch = max(1, min(len(sch_rows), 12))
+    for r_i, r in enumerate(sch_rows[:max_sch]):
+        sch_y -= 13
+        c.setFillColor(colors.HexColor("#FFFFFF" if r_i % 2 == 0 else "#F8FAFC"))
+        c.setStrokeColor(colors.HexColor("#CBD5E1"))
+        c.rect(tx0, sch_y, 862, 13, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont(f_bld, 6.8)
+        c.drawString(sc_x[0] + 6, sch_y + 4, r["mark"])
+        c.setFont(f_reg, 6.6)
+        c.drawString(sc_x[1] + 4, sch_y + 4, str(r["name"])[:88])
+        c.drawCentredString((sc_x[2] + sc_x[3]) / 2, sch_y + 4, f"{r['width_mm']} × {r['height_mm']}")
+        c.drawCentredString((sc_x[3] + sc_x[4]) / 2, sch_y + 4, "—" if r["sill_mm"] is None else str(r["sill_mm"]))
+        c.drawString(sc_x[4] + 4, sch_y + 4, ", ".join(r["storeys"])[:30])
+        c.drawCentredString((sc_x[5] + sc_x[6]) / 2, sch_y + 4, str(r["count"]))
+        c.drawString(sc_x[6] + 4, sch_y + 4, "kính trong" if r["interior_glazing"] else "")
+    if len(sch_rows) > max_sch:
+        sch_y -= 10
+        c.setFont(f_reg, 6.4)
+        c.drawString(tx0 + 4, sch_y + 2, f"… còn {len(sch_rows) - max_sch} loại: xem bảng đầy đủ trong opening_schedule.csv")
+    ty_top = sch_y - 30
+    tx0 = 48
+    c.setFillColor(colors.HexColor("#1E293B"))
+    c.rect(tx0, ty_top, 862, 22, fill=1, stroke=0)
+    c.setFillColor(colors.white)
+    c.setFont(f_bld, 8.5)
+    c.drawString(tx0 + 10, ty_top + 7, "THIẾT BỊ & VẬT TƯ CHÍNH (TRÍCH BOM MUA SẮM, TỪ MÔ HÌNH IFC4)")
 
     cols_x = [tx0, tx0 + 165, tx0 + 530, tx0 + 610, tx0 + 685, tx0 + 775, tx0 + 862]
     hdr_s = ["Mã SKU Catalog", "Quy cách kỹ thuật & Vật liệu", "Số lượng", "Đơn vị", "Đơn giá DEMO", "Thành tiền (VND)"]
