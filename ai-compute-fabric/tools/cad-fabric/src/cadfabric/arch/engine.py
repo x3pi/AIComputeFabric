@@ -459,6 +459,12 @@ def render_architectural_views(project_dir: str, rev: str = "rev1", blender_exe:
         raise RuntimeError(f"Blender architectural render failed (rc={r.returncode}):\n{out_txt[-1200:]}")
     marker = out_txt.split("ARCH_RENDERS_OK:", 1)[1].strip().splitlines()[0].strip()
     files = json.loads(marker)
+    # provenance stamp: which design these quick renders were drawn from (checked by `package`)
+    stamp = {"kind": "quick_render", "design_spec_sha256": _sha256_file(os.path.join(rdir, "design_spec.json")),
+             "design_ifc_sha256": _sha256_file(os.path.join(rdir, "build", "design.ifc")) if os.path.isfile(os.path.join(rdir, "build", "design.ifc")) else None,
+             "files": sorted(os.path.basename(f) for f in files)}
+    with open(os.path.join(renders_dir, "render_stamp.json"), "w", encoding="utf-8") as f:
+        json.dump(stamp, f, ensure_ascii=False, indent=2)
     full_glb = os.path.join(rdir, "build", "building_visual_full.glb")
     return {"renders": files, "blend": blend_out, "full_visual_glb": full_glb if os.path.isfile(full_glb) else None}
 
@@ -542,6 +548,47 @@ def render_architectural_video(
     }
 
 
+def render_provenance(rdir: str) -> dict:
+    """Which render set provably shows THIS revision's current design (hash evidence, no timestamps):
+    - build is current: design_spec.json now == the one hashed into manifest.json at build time;
+    - ArchViz stills: archviz/reports/baseline.json hashed the same engineering files (IFC, drawings, BOQ) as now;
+    - quick renders: renders/render_stamp.json hashed the same design_spec.json + design.ifc as now.
+    Anything without matching evidence is not delivered as a picture of the design."""
+    def _sha(p):
+        return _sha256_file(p) if os.path.isfile(p) else None
+    out = {"build_current": False, "archviz": {"ok": False}, "quick": {"ok": False}, "reasons": []}
+    cur_spec = _sha(os.path.join(rdir, "design_spec.json"))
+    man_p = os.path.join(rdir, "manifest.json")
+    man = json.load(open(man_p, encoding="utf-8")) if os.path.isfile(man_p) else {}
+    built_spec = next((a.get("sha256") for a in man.get("artifacts") or [] if a.get("rel_path") == "design_spec.json"), None)
+    out["build_current"] = bool(cur_spec and built_spec == cur_spec)
+    if not out["build_current"]:
+        out["reasons"].append("design_spec.json đã đổi sau lần build (hoặc thiếu manifest.json): chạy lại build")
+    cur_ifc = _sha(os.path.join(rdir, "build", "design.ifc"))
+    base_p = os.path.join(rdir, "archviz", "reports", "baseline.json")
+    final_dir = os.path.join(rdir, "archviz", "renders", "final")
+    if os.path.isfile(base_p) and os.path.isdir(final_dir):
+        from .archviz.pipeline import _collect_engineering_hashes
+        rec = (json.load(open(base_p, encoding="utf-8")).get("engineering_sha256") or {})
+        now = _collect_engineering_hashes(rdir)
+        stale = sorted(k for k in set(rec) | set(now) if rec.get(k) != now.get(k))
+        out["archviz"] = {"ok": out["build_current"] and bool(rec) and not stale and "design.ifc" in rec, "stale_files": stale,
+                          "dir": final_dir, "files": sorted(f for f in os.listdir(final_dir) if f.endswith(".png"))}
+        if stale:
+            out["reasons"].append("ảnh ArchViz dựng từ bản build cũ (khác: " + ", ".join(stale[:5]) + "): chạy lại archviz")
+    st_p = os.path.join(rdir, "renders", "render_stamp.json")
+    if os.path.isfile(st_p):
+        st = json.load(open(st_p, encoding="utf-8"))
+        ok = out["build_current"] and st.get("design_spec_sha256") == cur_spec and st.get("design_ifc_sha256") == cur_ifc
+        out["quick"] = {"ok": ok, "dir": os.path.join(rdir, "renders"), "files": [f for f in st.get("files") or []
+                                                                                 if os.path.isfile(os.path.join(rdir, "renders", f))]}
+        if not ok:
+            out["reasons"].append("ảnh dựng nhanh (render) không khớp thiết kế hiện tại: chạy lại render")
+    elif os.path.isdir(os.path.join(rdir, "renders")):
+        out["reasons"].append("ảnh dựng nhanh không có dấu nguồn gốc render_stamp.json (bản cũ): chạy lại render")
+    return out
+
+
 def package_handover_zip(project_dir: str, rev: str = "rev1", out_zip: str = None) -> dict:
     """Deterministically package and audit all 2D, 3D (visual GLB + Blend + IFC4 + STEP), and BOQ handover files."""
     import zipfile
@@ -598,16 +645,31 @@ def package_handover_zip(project_dir: str, rev: str = "rev1", out_zip: str = Non
         for fn in sorted(os.listdir(details_dir)):
             if fn.endswith(".step"):
                 entries.append((os.path.join(details_dir, fn), f"05_Chi_Tiet_Co_Khi_STEP/{fn}"))
-    renders_dir = os.path.join(rdir, "renders")
-    if os.path.isdir(renders_dir):
-        for fn in sorted(os.listdir(renders_dir)):
-            if fn.endswith(".png"):
-                entries.append((os.path.join(renders_dir, fn), f"06_Anh_Phoi_Canh_3D/{fn}"))
+    # Pictures only when hashes prove they show this design; ArchViz stills win over quick renders; the folder name
+    # says which kind, so a quick block-furniture render is never mistaken for the presentation image.
+    prov = render_provenance(rdir)
+    if not prov["build_current"]:
+        raise RuntimeError("Không đóng gói: " + "; ".join(prov["reasons"]))
+    if prov["archviz"]["ok"]:
+        img_kind, img_dir, img_files, img_folder = "archviz", prov["archviz"]["dir"], prov["archviz"]["files"], "06_Anh_Dien_Hoa_ArchViz"
+    elif prov["quick"]["ok"]:
+        img_kind, img_dir, img_files, img_folder = "quick_render", prov["quick"]["dir"], prov["quick"]["files"], "06_Anh_Dung_Nhanh_Kiem_Tra_KHONG_PHAI_DIEN_HOA"
+    else:
+        img_kind, img_dir, img_files, img_folder = None, None, [], None
+    for fn in img_files:
+        entries.append((os.path.join(img_dir, fn), f"{img_folder}/{fn}"))
+    prov_doc = {"revision": rev, "images_kind": img_kind, "images_folder": img_folder, "images_count": len(img_files),
+                "design_spec_sha256": _sha256_file(os.path.join(rdir, "design_spec.json")),
+                "archviz_stale_files": prov["archviz"].get("stale_files"), "not_included_reasons": prov["reasons"],
+                "note_vi": "Ảnh chỉ được đưa vào khi mã băm chứng minh dựng từ đúng thiết kế của revision này. "
+                           "Đồ trang trí (VISUAL_ONLY/CONTEXT_ASSUMED) trong ảnh diễn họa không thuộc thiết kế và không vào BOQ."}
 
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for src, arc in entries:
             zf.write(src, arcname=arc)
-    return {"zip_path": zip_path, "files_count": len(entries), "size_bytes": os.path.getsize(zip_path)}
+        zf.writestr("00_Nguon_Goc_Anh_Render.json", json.dumps(prov_doc, ensure_ascii=False, indent=2))
+    return {"zip_path": zip_path, "files_count": len(entries) + 1, "size_bytes": os.path.getsize(zip_path),
+            "images_kind": img_kind, "images_count": len(img_files), "images_not_included_reasons": prov["reasons"]}
 
 
 def patch_and_diff(project_dir: str, from_rev: str, to_rev: str, patch: dict, pricebook_path: str = None, backend: str = "auto") -> dict:

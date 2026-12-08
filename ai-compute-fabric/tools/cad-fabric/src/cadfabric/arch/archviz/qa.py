@@ -561,6 +561,35 @@ def evaluate_g12_scene(scene_frames: dict, scene_color_rows: list, checks: dict,
                  enforce=enforce)
 
 
+def evaluate_g13_design_furniture(resolved_groups: list, rules: dict) -> dict:
+    """G13: furniture that the design places (and that renders as a real model with a design role) must keep the
+    design's size. A real-size model replacing a design chair is measured against the design slot: plan footprint
+    (longest side) and height. Limits are data (gates.design_furniture_fidelity); VISUAL_ONLY dressing is skipped."""
+    cfg = (rules.get("gates") or {}).get("design_furniture_fidelity") or {}
+    roles = set(cfg.get("roles") or ["APPROVED_PRODUCT", "ENGINEERING", "DESIGN_PROPOSAL"])
+    fp_max = float(cfg.get("footprint_ratio_max", 1.10))
+    h_max = float(cfg.get("height_ratio_max", 1.15))
+    rows, issues = [], []
+    for r in resolved_groups or []:
+        if r.get("status") != "REPLACED" or r.get("role") not in roles:
+            continue
+        slot = r.get("slot_m") or [0, 0, 0]
+        fp = float(r.get("footprint_ratio") or 0)
+        hr = round(float(r.get("real_height_m") or 0) / float(slot[2]), 3) if float(slot[2] or 0) > 0 else None
+        bad = fp > fp_max or (hr is not None and hr > h_max)
+        rows.append({"object_id": r.get("object_id"), "asset_id": r.get("asset_id"), "slot_m": slot,
+                     "footprint_ratio": fp, "height_ratio": hr, "ok": not bad})
+        if bad:
+            issues.append(f"{r.get('object_id')}: {r.get('asset_id')} footprint x{fp} (≤{fp_max}), height x{hr} (≤{h_max})")
+    n_bad = len(issues)
+    if not rows:
+        return _gate("G13_design_furniture_fidelity", "PASS", "Không có đồ nội thất thiết kế nào được thay bằng mẫu thật.", [], rows=[])
+    status = "FAIL" if n_bad and cfg.get("enforce", "fail") == "fail" else "PASS"
+    summ = (f"{len(rows)} đồ nội thất của thiết kế được thay mẫu thật; {n_bad} lệch kích thước quá giới hạn "
+            f"(mặt bằng ≤ x{fp_max}, cao ≤ x{h_max}) so với mô hình thiết kế.")
+    return _gate("G13_design_furniture_fidelity", status, summ, issues[:40], rows=rows, warnings=issues[:40] if status == "PASS" else [])
+
+
 def append_gate(gates_res: dict, gate: dict) -> dict:
     gates = list(gates_res.get("gates") or []) + [gate]
     counts = {k: sum(1 for g in gates if g["status"] == k) for k in ("PASS", "FAIL", "UNKNOWN")}

@@ -339,6 +339,7 @@ def run_archviz_studio(
                                                                  evidence_dir=reports_dir))
     g12 = qa.evaluate_g12_scene(bl_res.get("scene_frames") or {}, scene_color_rows, sck, final_dir, reports_dir)
     gates_res = qa.append_gate(gates_res, g12)
+    gates_res = qa.append_gate(gates_res, qa.evaluate_g13_design_furniture(scene_man.get("resolved_group_replacements") or [], av_rules))
 
     # One bounded Auto-Repair round: G11 failure codes -> rule overrides (data) -> re-render the hero slice only.
     repair_rec = None
