@@ -569,11 +569,14 @@
    "kind": "model_3d",
    "category": "furniture.dining_chair",
    "tags": [
-    "ghế ăn",
+    "ghế ăn bọc da",
     "dining chair",
-    "wood",
+    "leather",
+    "modern",
+    "fancy",
     "restaurant"
    ],
+   "tags_source": "api.polyhaven.com/info 2026-12-08 (upstream tags)",
    "dimensions_mm": [
     434,
     576,
@@ -595,8 +598,11 @@
     "ghế gỗ sơn",
     "dining chair",
     "wood",
-    "rustic"
+    "painted",
+    "farmhouse",
+    "diner"
    ],
+   "tags_source": "api.polyhaven.com/info 2026-12-08 (upstream tags)",
    "dimensions_mm": [
     432,
     540,
@@ -615,11 +621,15 @@
    "kind": "model_3d",
    "category": "furniture.dining_chair",
    "tags": [
-    "ghế mây",
-    "rattan chair",
+    "ghế gỗ truyền thống",
     "dining",
+    "wooden",
+    "traditional",
+    "vintage",
+    "philippines",
     "tropical"
    ],
+   "tags_source": "api.polyhaven.com/info 2026-12-08 (upstream tags)",
    "dimensions_mm": [
     581,
     604,

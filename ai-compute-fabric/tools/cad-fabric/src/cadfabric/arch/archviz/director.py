@@ -221,6 +221,24 @@ def generate_art_direction(
     }
 
 
+def style_tag_prefs(spec: dict, rules: dict) -> tuple:
+    """(prefer_tags, avoid_tags, avoid_weight) for this project: default + typology + interior style layers (data)."""
+    sp = (rules or {}).get("style_asset_preferences") or {}
+    layers = [sp.get("default") or {}, (sp.get("by_typology") or {}).get(str(spec.get("typology_id") or "")) or {},
+              (sp.get("by_style") or {}).get(str(((spec.get("interior_studio") or {}).get("style_id")) or "")) or {}]
+    pref, avoid = set(), set()
+    for L in layers:
+        pref |= {str(t).lower() for t in L.get("prefer_tags") or []}
+        avoid |= {str(t).lower() for t in L.get("avoid_tags") or []}
+    return pref, avoid, float(sp.get("avoid_weight", 2))
+
+
+def style_score(rec: dict, prefs: tuple) -> float:
+    pref, avoid, w = prefs
+    tags = {str(t).lower() for t in (rec or {}).get("tags") or []}
+    return len(tags & pref) - w * len(tags & avoid)
+
+
 def build_material_mapping(approved_reg: dict[str, dict]) -> dict:
     """Build explicit `material_mapping.json` linking logical BIM/Studio shaders to approved CC0 PBR map files & physical UV scale."""
     mapping: dict[str, dict] = {}
@@ -340,6 +358,7 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
     av_rules = load_archviz_rules(spec)
     dress_rules = (av_rules.get("surface_dressing") or {}).get("rules") or []
     group_rules = (av_rules.get("primitive_group_replacements") or {}).get("rules") or []
+    prefs = style_tag_prefs(spec, av_rules)
     group_replacements: list[dict] = []
     hide_parts: list[dict] = []
     cycle_idx: dict[str, int] = {}
@@ -374,7 +393,8 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
             if gr["sku_contains"] not in sku:
                 continue
             cands = sorted((a for a, r in approved_reg.items() if r.get("kind") == "model_3d" and r.get("category") == gr["category"]
-                            and (r.get("meta") or {}).get("dimensions_mm")), key=lambda a: (cycle_idx.get("grp:" + a, 0), a))
+                            and (r.get("meta") or {}).get("dimensions_mm")),
+                           key=lambda a: (-style_score(approved_reg[a], prefs), cycle_idx.get("grp:" + a, 0), a))
             group_replacements.append({
                 "rule_id": gr["id"], "parent_element_id": fid, "storey_id": sid, "space_id": sp_id,
                 "part_regex": gr["part_regex"].replace("{fid}", re.escape(fid)),
@@ -391,8 +411,9 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
 
     # 3. Replace Indoor Icosphere Plants & Populate Sunlit Terrace / Hallway Corners with Real CC0 Potted Botanicals!
     pot_rule = av_rules.get("floor_plants") or {}
-    pot_cycle = sorted(a for a, r in approved_reg.items() if r.get("category") == pot_rule.get("category", "vegetation.indoor_pot")
-                       and float(((r.get("meta") or {}).get("dimensions_mm") or [0, 0, 0])[2]) >= 1000.0 * float(pot_rule.get("min_real_height_m", 0.6)))
+    pot_cycle = sorted((a for a, r in approved_reg.items() if r.get("category") == pot_rule.get("category", "vegetation.indoor_pot")
+                        and float(((r.get("meta") or {}).get("dimensions_mm") or [0, 0, 0])[2]) >= 1000.0 * float(pot_rule.get("min_real_height_m", 0.6))),
+                       key=lambda a: (-style_score(approved_reg[a], prefs), a))
     if not pot_cycle:
         pot_cycle = ["__none__"]
     for idx_ie, ie in enumerate(spec.get("interior_elements") or []):

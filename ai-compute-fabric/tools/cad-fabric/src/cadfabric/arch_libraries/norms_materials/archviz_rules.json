@@ -476,5 +476,17 @@
       "interior_soft": {"view_transform": "Khronos PBR Neutral", "look": "None", "exp": 0.3},
       "blue_hour": {"world": "sky", "sky_sun_elevation_deg": -1.0, "sky_tint_hex": "#5F86D6", "hdri_str": 1.6, "int_mult": 2.8, "exp": 0.6}
     }
+  },
+  "style_asset_preferences": {
+    "_note": "Xếp hạng mẫu 3D theo phong cách dự án (tag của mẫu trong kho). Lớp: default + typology_id + interior_studio.style_id, cộng dồn. Điểm = số tag ưu tiên trùng − avoid_weight × số tag cần tránh. Chỉ đổi THỨ TỰ ứng viên, không loại mẫu (mẫu vẫn phải vừa ô theo max_footprint_ratio).",
+    "avoid_weight": 2,
+    "default": {"prefer_tags": [], "avoid_tags": []},
+    "by_typology": {
+      "fnb_shophouse": {"prefer_tags": ["wooden", "wood", "traditional", "dining"], "avoid_tags": ["gothic", "victorian", "school", "plastic"]}
+    },
+    "by_style": {
+      "tropical_heritage_fnb": {"prefer_tags": ["tropical", "traditional", "rattan", "wicker", "wooden", "asian", "philippines", "terracotta"],
+                                "avoid_tags": ["leather", "fancy", "modern", "upholstery"]}
+    }
   }
 }

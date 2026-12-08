@@ -18,6 +18,8 @@
     "daylight_min_glazed_m2": {"value": 0.5, "source": "dưới mức này coi là phòng mù", "status": "ASSUMED"},
     "west_facade_azimuth_deg": {"min": 235, "max": 305, "source": "mặt tiền hướng Tây/Tây Bắc cần chắn nắng (giá trị mã v0.24; docstring cũ ghi 240)", "status": "ASSUMED"},
     "loggia_door_head_gap_mm": {"value": 360, "source": "cửa ra ban công/lô-gia cao sát trần (bỏ lanh tô trắng): khe từ đầu cửa tới đỉnh tầng = sàn 140 + trần ốp/giật cấp ~220; ghi đè theo văn phòng", "status": "ASSUMED"},
+    "front_window_head_gap_mm": {"value": 450, "source": "cửa sổ mặt tiền lên sát đáy dầm biên (dầm 200x400 + hoàn thiện ~50) để không chừa mảng tường trống trên cửa; ghi đè theo văn phòng nếu dầm sâu hơn", "status": "ASSUMED"},
+    "front_window_max_height_mm": {"value": 2800, "source": "giới hạn cánh lùa nhôm kính 3 khoang thông dụng; vượt thì đặt hàng riêng", "status": "ASSUMED"},
     "loggia_door_max_height_mm": {"value": 3400, "source": "giới hạn cánh trượt nhôm kính thông dụng; vượt thì đặt hàng riêng", "status": "ASSUMED"}
   }
 }

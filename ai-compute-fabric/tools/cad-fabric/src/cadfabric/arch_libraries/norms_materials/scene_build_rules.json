@@ -42,5 +42,9 @@
     "material_categories": {
       "FoliageDeep": "vegetation", "FoliageEmerald": "vegetation", "FoliageLime": "vegetation"
     }
+  },
+  "signage": {
+    "_note": "Chữ biển hiệu: đo khối chữ thật trong Blender rồi co giãn để rộng = text_width_ratio × bề ngang biển, nhưng cao không quá text_max_height_ratio × chiều cao biển.",
+    "text_width_ratio": 0.78, "text_max_height_ratio": 0.42, "min_size_m": 0.15
   }
 }

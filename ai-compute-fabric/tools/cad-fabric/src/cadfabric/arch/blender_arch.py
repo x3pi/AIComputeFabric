@@ -1155,13 +1155,20 @@ def build_scene_from_spec(spec: dict):
                 txt_obj.data.body = sb_txt
                 txt_obj.data.align_x = "CENTER"
                 txt_obj.data.align_y = "CENTER"
-                txt_obj.data.size = min(0.35, max(0.18, (fx1 - fx0 - 0.55) / max(8.0, len(sb_txt) * 0.72)))
                 txt_obj.data.space_character = 1.03
                 txt_obj.data.extrude = 0.032
                 txt_obj.data.bevel_depth = 0.003
                 ttf_bold = "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"
                 if os.path.isfile(ttf_bold):
                     txt_obj.data.font = bpy.data.fonts.load(ttf_bold)
+                # fit the MEASURED text block to the board (data: scene_build_rules.signage), not a per-char guess
+                sg = srules.get("signage") or {}
+                txt_obj.data.size = 1.0
+                bpy.context.view_layer.update()
+                tw, th = max(1e-3, txt_obj.dimensions.x), max(1e-3, txt_obj.dimensions.y)
+                fit_w = float(sg.get("text_width_ratio", 0.78)) * (fx1 - fx0) / tw
+                fit_h = float(sg.get("text_max_height_ratio", 0.42)) * (fz1 - fz0) / th
+                txt_obj.data.size = max(float(sg.get("min_size_m", 0.15)), min(fit_w, fit_h))
                 txt_obj.data.materials.append(mats["sign_white_3d"])
                 _link_col(txt_obj, col_main)
             if fe.get("has_planter", fkind == "signage_planter"):

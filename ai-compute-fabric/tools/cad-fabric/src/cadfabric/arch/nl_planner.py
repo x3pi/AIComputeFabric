@@ -139,6 +139,19 @@ _VALID_SPACE_KINDS = {
 
 
 
+def _front_window_height(h_st: int, sill: int, default_h: int = 2100) -> int:
+    """Street-front window runs up to the soffit of the edge beam: storey height − sill − head gap rule, capped by
+    the max window height rule (data in design_rules_vn.json). Never lower than the catalog default height."""
+    from .arch_checks import load_design_rules
+    r = load_design_rules()
+
+    def _v(k, d):
+        x = r.get(k)
+        return int((x.get("value") if isinstance(x, dict) else x) or d)
+    legacy = min(default_h, h_st - 950)  # previous fixed rule: never go below it
+    return int(max(legacy, min(_v("front_window_max_height_mm", 2800), h_st - sill - _v("front_window_head_gap_mm", 450))))
+
+
 def _loggia_door_height(h_st: int) -> int:
     """Loggia/balcony door runs up to the soffit (no white lintel band): storey height minus the head gap rule,
     capped by the max sliding-door height rule (both data in design_rules_vn.json, office-overridable)."""
@@ -856,7 +869,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
             else:
                 win_sku = "WIN-ARCHED-FRENCH-2400x2400" if is_arched else ("WIN-CURTAINWALL-BAY-4400x2800" if (op_style == "curtain_wall" or is_central_highrise) else "WIN-SLIDE-3PANEL-4200x2100")
                 win_w = min(2600 if is_arched else max_front_w, W - 800)
-                win_h = min(2850, h_st - 550) if is_central_highrise else min(2400 if (is_arched or op_style == "curtain_wall") else 2100, h_st - 950)
+                win_h = min(2850, h_st - 550) if is_central_highrise else (min(2400, h_st - 950) if (is_arched or op_style == "curtain_wall") else _front_window_height(h_st, 550))
                 win_sill = 250 if is_central_highrise else 550
                 openings.append({"id": f"W-{sid}-FRONT", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT", "kind": "window", "sku": win_sku, "offset_mm": (W - win_w) // 2, "width_mm": win_w, "height_mm": win_h, "sill_height_mm": win_sill, "arch_top": is_arched, "bays": op_bays, "sheer_curtain": has_curtain, "side_louvers": n_side_lv})
             _place_room_furniture(fixtures, sid, f"SP-{sid}-FRONT", fr_rect, z_fl, fr_furn, is_ground_front=(idx_f == 1))
