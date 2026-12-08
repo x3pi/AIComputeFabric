@@ -64,7 +64,8 @@ def inspect_render_exposure(img_path: str) -> dict:
     }
 
 
-def build_before_after_contact_sheet(baseline_renders_dir: str, archviz_renders_dir: str, out_png: str) -> str | None:
+def build_before_after_contact_sheet(baseline_renders_dir: str, archviz_renders_dir: str, out_png: str,
+                                    before_label: str = "BASELINE") -> str | None:
     """Create a side-by-side Before (`Baseline Solid-Color`) vs After (`ArchViz PBR + CC0 Botanicals + HDRI`) board."""
     pairs = []
     from ..render_views import find_main_interior_render
@@ -91,7 +92,7 @@ def build_before_after_contact_sheet(baseline_renders_dir: str, archviz_renders_
         font_hdr = ImageFont.load_default()
         font_lbl = font_hdr
 
-    draw.text((pad, 18), "BEFORE (baseline, cùng camera)", fill=(203, 213, 225), font=font_hdr)
+    draw.text((pad, 18), f"BEFORE ({before_label.lower()}, cùng camera)", fill=(203, 213, 225), font=font_hdr)
     draw.text((pad * 2 + cell_w, 18), "AFTER (ArchViz, cùng camera)", fill=(134, 239, 172), font=font_hdr)
 
     for idx, (shot, p_old, p_new) in enumerate(pairs):
@@ -101,7 +102,7 @@ def build_before_after_contact_sheet(baseline_renders_dir: str, archviz_renders_
             im_c = ImageOps.contain(Image.open(p_img).convert("RGB"), (cell_w, cell_h), Image.Resampling.LANCZOS)  # keep aspect, no stretch
             board.paste(im_c, (x_cell + (cell_w - im_c.width) // 2, y0 + (cell_h - im_c.height) // 2))
         draw.rectangle([pad, y0, pad + 310, y0 + 28], fill=(15, 23, 42))
-        draw.text((pad + 10, y0 + 5), f"BASELINE · {shot}", fill=(226, 232, 240), font=font_lbl)
+        draw.text((pad + 10, y0 + 5), f"{before_label} · {shot}", fill=(226, 232, 240), font=font_lbl)
         draw.rectangle([pad * 2 + cell_w, y0, pad * 2 + cell_w + 330, y0 + 28], fill=(20, 83, 45))
         draw.text((pad * 2 + cell_w + 10, y0 + 5), f"ARCHVIZ PBR · {shot}", fill=(240, 253, 244), font=font_lbl)
 
@@ -525,6 +526,7 @@ def run_visual_critic_100pt(
     facade_path: str = "",
     cladding: list = None,
     audit: bool = False,
+    measured: dict = None,
 ) -> dict:
     """Agent `A10_VisualCritic`: Independent external model (`Claude`) A/B evaluation using the 8-category 100-point rubric.
     With `reference_paths` (client photos) + `audit`, it must also compare the facade render 1:1 with the reference
@@ -560,6 +562,8 @@ def run_visual_critic_100pt(
         "Trả về DUY NHẤT 1 JSON hợp lệ: "
         '{"total_score_100": 88, "rubric_breakdown": {"geometry_fidelity": 19, "material_pbr": 13, "lighting_atmosphere": 14, "furniture_props": 13, "people_landscape": 8, "camera_composition": 9, "architectural_coherence": 9, "technical_cleanliness": 4}, '
         '"ab_improvements_vi": ["..."], "remaining_limitations_vi": ["..."]}'
+        " Nếu có `measured_by_raycast`: đó là SỐ ĐO máy (tỷ lệ khung hình theo lớp, màu đo trên đúng pixel của vật liệu); "
+        "dùng để hiểu ảnh, không viết nhận xét trái với số đo."
     )
     if audit and refs:
         sys_p += (
@@ -576,6 +580,7 @@ def run_visual_critic_100pt(
                            for z in (cladding or [])] if audit else None,
         "hard_gates": {g["gate"]: g.get("status", "PASS" if g.get("ok") else "FAIL") for g in gate_results["gates"]},
         "inspected_files": [x["name"] for x in imgs],
+        "measured_by_raycast": measured or None,
     }, ensure_ascii=False)
 
     try:
@@ -604,6 +609,40 @@ def run_visual_critic_100pt(
 
 
 
+def aggregate_critic_panel(results: list, target: float = 85.0, previous: dict = None) -> dict:
+    """Median of N independent critic runs (an LLM judgement drifts ~±3 between runs). The run whose total equals the
+    median keeps its text; totals, per-rubric medians and the spread are recorded. With `previous` (last panel), the
+    change is called significant only when it exceeds the larger of the two spreads (and at least 1 point)."""
+    import statistics
+    scored = [r for r in results if isinstance(r, dict) and r.get("total_score_100") is not None]
+    if not scored:
+        out = dict(results[0]) if results else {"total_score_100": None}
+        out["panel"] = {"runs": len(results), "scored": 0}
+        return out
+    totals = sorted(float(r["total_score_100"]) for r in scored)
+    med = statistics.median(totals)
+    pick = min(scored, key=lambda r: abs(float(r["total_score_100"]) - med))
+    keys = sorted({k for r in scored for k in (r.get("rubric_breakdown") or {})})
+    rub = {}
+    for k in keys:
+        vals = [float(r["rubric_breakdown"][k]) for r in scored if (r.get("rubric_breakdown") or {}).get(k) is not None]
+        rub[k] = statistics.median(vals) if vals else None
+    out = dict(pick)
+    out["total_score_100"] = med
+    out["rubric_breakdown"] = rub
+    panel = {"runs": len(results), "scored": len(scored), "totals": totals, "median": med, "min": totals[0], "max": totals[-1],
+             "spread": round(totals[-1] - totals[0], 1), "aggregate": "median"}
+    if previous and previous.get("median") is not None:
+        delta = round(med - float(previous["median"]), 1)
+        band = max(1.0, float(previous.get("spread") or 0), panel["spread"])
+        panel["previous_median"] = previous["median"]
+        panel["delta_vs_previous"] = delta
+        panel["significant"] = abs(delta) > band
+    out["panel"] = panel
+    out["meets_target"] = bool(out.get("score_meaningful", True) and med >= target)
+    return out
+
+
 def normalize_critic_result(parsed: dict, gate_results: dict, spec: dict = None) -> dict:
     """Clamp each rubric item to its max, recompute the total from the items (the model's own total is kept only
     for reference), and mark the score meaningless when any hard gate FAILs (§15)."""
@@ -619,7 +658,9 @@ def normalize_critic_result(parsed: dict, gate_results: dict, spec: dict = None)
             clean[k] = None
     known = [v for v in clean.values() if v is not None]
     total = round(sum(known), 1) if len(known) == len(mx) else None
-    failed = [g["gate"] for g in gate_results.get("gates") or [] if g.get("status") == "FAIL" or (not g.get("ok") and "status" not in g)]
+    ign = set(crit.get("meaningful_ignores_gates") or [])
+    failed = [g["gate"] for g in gate_results.get("gates") or [] if (g.get("status") == "FAIL" or (not g.get("ok") and "status" not in g))
+              and g["gate"] not in ign]
     target = float(crit.get("target_score_100", 85))
     parsed["model_reported_total"] = parsed.get("total_score_100")
     parsed["rubric_breakdown"] = clean

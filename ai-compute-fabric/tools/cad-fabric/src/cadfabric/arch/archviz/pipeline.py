@@ -162,6 +162,22 @@ def run_archviz_studio(
         "blue_hour": (approved_reg.get("hdri_blue_hour_dusk") or {}).get("entry_file") or os.path.join(bl_world_dir, "night.exr"),
     }
 
+    # BEFORE for iteration A/B: snapshot the previous full ArchViz run (renders + its critic panel) before overwriting.
+    prev_dir = os.path.join(archviz_dir, "renders", "previous_run")
+    old_finals = sorted(glob.glob(os.path.join(archviz_dir, "renders", "final", "*.png")))
+    if old_finals and not shots and not reuse_renders and _repair_round == 0:
+        shutil.rmtree(prev_dir, ignore_errors=True)
+        os.makedirs(prev_dir, exist_ok=True)
+        for fp in old_finals:
+            shutil.copy2(fp, os.path.join(prev_dir, os.path.basename(fp)))
+        try:
+            with open(os.path.join(reports_dir, "critic_panel.json"), encoding="utf-8") as f:
+                prev_panel = json.load(f)
+            with open(os.path.join(prev_dir, "critic_panel.json"), "w", encoding="utf-8") as f:
+                json.dump(prev_panel, f, ensure_ascii=False, indent=2)
+        except (OSError, ValueError):
+            pass
+
     # --- M2: HEADLESS BLENDER ARCHVIZ RENDER, 360° PANORAMA, WALKTHROUGH FRAMES & PBR WEB GLB (with idempotent resume support!) ---
     cached_web_glb = os.path.join(archviz_dir, "viewer", "building_visual_web.glb")
     cached_pano = os.path.join(archviz_dir, "panorama", "living_lounge_360.png")
@@ -222,11 +238,18 @@ def run_archviz_studio(
         json.dump(coverage, f, ensure_ascii=False, indent=2)
 
     # Build Before/After A/B Contact Sheet comparing `baseline_before` vs `renders/final`!
-    ab_sheet = qa.build_before_after_contact_sheet(
-        baseline_renders_backup if os.path.isdir(baseline_renders_backup) else src_renders_dir,
-        os.path.join(archviz_dir, "renders", "final"),
-        os.path.join(reports_dir, "before_after_comparison.png"),
-    )
+    crit_rules = av_rules.get("critic") or {}
+    before_srcs = {"baseline": (baseline_renders_backup if os.path.isdir(baseline_renders_backup) else src_renders_dir, "BASELINE"),
+                   "previous_run": (prev_dir, "LẦN ARCHVIZ TRƯỚC")}
+    ab_sheet, ab_before = None, None
+    for key in crit_rules.get("ab_before") or ["baseline"]:
+        bdir, blabel = before_srcs.get(key, (None, None))
+        if bdir and os.path.isdir(bdir):
+            ab_sheet = qa.build_before_after_contact_sheet(bdir, os.path.join(archviz_dir, "renders", "final"),
+                                                           os.path.join(reports_dir, "before_after_comparison.png"), blabel)
+            if ab_sheet:
+                ab_before = key
+                break
 
     # --- M3: VERIFY `G01..G10` HARD GATES, RUN EXTERNAL VISUAL CRITIC & WRITE `usage.json` ---
     post_hashes = _collect_engineering_hashes(rdir)
@@ -320,13 +343,32 @@ def run_archviz_studio(
 
     blue_hero = next((p for p in all_renders if "10_blue_hour" in os.path.basename(p)), all_renders[0] if all_renders else "")
     stair_hero = next((p for p in all_renders if "09_interior" in os.path.basename(p) or "05_interior" in os.path.basename(p)), "")
-    critic_res = (
-        qa.run_visual_critic_100pt(spec, ab_sheet or "", blue_hero, stair_hero, gates_res, ledger=ledger, cfg=cfg,
-                                   reference_paths=_reference_images(project_dir, rdir, fid_rules),
-                                   facade_path=next((p for p in all_renders if os.path.basename(p).startswith("01_")), ""),
-                                   cladding=bl_res.get("cladding_zones") or [], audit=bool(fid_rules.get("critic_audit")))
-        if run_critic else {"skipped": True}
-    )
+    measured = {
+        "paint_and_cladding": [{k: r.get(k) for k in ("zone_id", "shot", "mean_hex", "albedo_hex", "delta_c", "status")} for r in paint_rows],
+        "scene_frame_share": [{k: r.get(k) for k in ("shot", "class", "share", "status")} for r in g12.get("frame") or [] if r.get("class")],
+        "scene_colors": [{k: r.get(k) for k in ("zone_id", "shot", "mean_hex", "albedo_hex", "delta_c", "delta_l", "status")} for r in scene_color_rows],
+    }
+    prev_panel = None
+    try:
+        with open(os.path.join(prev_dir, "critic_panel.json"), encoding="utf-8") as f:
+            prev_panel = json.load(f)
+    except (OSError, ValueError):
+        pass
+    if run_critic:
+        runs = []
+        for _i in range(max(1, int(crit_rules.get("runs", 1)))):
+            runs.append(qa.run_visual_critic_100pt(spec, ab_sheet or "", blue_hero, stair_hero, gates_res, ledger=ledger, cfg=cfg,
+                                                   reference_paths=_reference_images(project_dir, rdir, fid_rules),
+                                                   facade_path=next((p for p in all_renders if os.path.basename(p).startswith("01_")), ""),
+                                                   cladding=bl_res.get("cladding_zones") or [], audit=bool(fid_rules.get("critic_audit")),
+                                                   measured=measured))
+        critic_res = qa.aggregate_critic_panel(runs, float(crit_rules.get("target_score_100", 85)), prev_panel)
+        critic_res["ab_before"] = ab_before
+        if (critic_res.get("panel") or {}).get("scored"):
+            with open(os.path.join(reports_dir, "critic_panel.json"), "w", encoding="utf-8") as f:
+                json.dump(critic_res["panel"], f, ensure_ascii=False, indent=2)
+    else:
+        critic_res = {"skipped": True}
 
     from .. import practice_learning
     practice_learning.log_event(project_dir, "archviz", {
@@ -368,6 +410,12 @@ def run_archviz_studio(
         f"- **Hard Gates (`G01..G{gates_res['total']:02d}`):** PASS {gates_res['passed']} · FAIL {gates_res['failed']} · UNKNOWN {gates_res['unknown']} / {gates_res['total']}",
         f"- **GLB PBR Upgrade:** `{baseline_glb_info.get('textures_count', 0)}` textures → **`{archviz_glb_info.get('textures_count', 0)}` PBR textures / `{archviz_glb_info.get('images_count', 0)}` embedded images** (`{archviz_glb_info.get('size_mb')} MB`)",
         f"- **External Visual Critic (`{critic_res.get('reviewer_model', 'N/A')}`):** **`{critic_res.get('total_score_100', 'N/A')}/100`** (mục tiêu {critic_res.get('target_score_100', 'N/A')}; đạt: {critic_res.get('meets_target', False)}; điểm có ý nghĩa: {critic_res.get('score_meaningful', 'N/A')})",
+        (f"- **Hội đồng critic:** {(critic_res.get('panel') or {}).get('runs')} lần chấm, điểm {(critic_res.get('panel') or {}).get('totals')}, "
+         f"trung vị {(critic_res.get('panel') or {}).get('median')}, dao động {(critic_res.get('panel') or {}).get('spread')}"
+         + (f"; so lần trước {critic_res['panel'].get('previous_median')}: {critic_res['panel'].get('delta_vs_previous'):+} "
+            f"({'vượt dải nhiễu' if critic_res['panel'].get('significant') else 'trong dải nhiễu'})"
+            if (critic_res.get('panel') or {}).get('delta_vs_previous') is not None else "")
+         + f"; ảnh BEFORE: {critic_res.get('ab_before') or 'không có'}") if critic_res.get("panel") else "- Hội đồng critic: không chạy",
         f"- **Thư viện asset MVP thiếu (BLOCKED):** {', '.join(coverage['blocked']) or 'không'}",
         f"- **Thay khối primitive bằng mẫu thật:** {sum(1 for r in scene_man['resolved_group_replacements'] if r.get('status') == 'REPLACED')} thay · {sum(1 for r in scene_man['resolved_group_replacements'] if r.get('status') != 'REPLACED')} giữ placeholder",
         f"- **Token Split (`Qwen Local Worker` vs `External Advisor`):** **`Qwen = {usage_summary['qwen_token_share_pct']}%` (`{usage_summary['qwen_local_tokens']:,}` tok)** · External = `{usage_summary['external_token_share_pct']}%` (`{usage_summary['external_advisor_tokens']:,}` tok)",

@@ -46,6 +46,10 @@
     "_scale_note": "Hệ số scale đều so với kích thước thật của mẫu; ngoài khoảng = méo tỷ lệ (doc §5: không scale méo để vừa chỗ)."
   },
   "critic": {
+    "_panel_note": "runs = số lần chấm độc lập, lấy trung vị (critic là phán đoán LLM, dao động ~±3). ab_before = thứ tự nguồn ảnh BEFORE. meaningful_ignores_gates = cổng có ngưỡng ASSUMED, trượt không làm mất ý nghĩa điểm.",
+    "runs": 3,
+    "ab_before": ["baseline", "previous_run"],
+    "meaningful_ignores_gates": ["G12_scene_composition"],
     "target_score_100": 85,
     "rubric_max": {
       "geometry_fidelity": 20,
@@ -421,7 +425,8 @@
   },
   "scene_checks": {
     "_note": "G12 bố cục & màu cảnh, đo bằng tia từ camera (không đoán vùng). classes: lớp đầu tiên khớp thắng (miss = trời; materials = tên vật liệu; object_prefix = tiền tố tên vật thể; default = phần còn lại). frame: theo tiền tố ảnh, tỷ lệ mỗi lớp với min/max warn/fail. color_zones: như vùng sơn G11, 'through' = vật liệu tia được phép xuyên qua (kính). enforce: fail | warn. Ngưỡng ASSUMED.",
-    "enforce": "fail",
+    "enforce": "warn",
+    "_enforce_note": "warn cho tới khi văn phòng duyệt ngưỡng (đặt fail trong <office>/archviz_rules.json). Mục vượt ngưỡng vẫn được liệt kê trong issues.",
     "grid": [48, 64],
     "min_samples": 30,
     "classes": [
