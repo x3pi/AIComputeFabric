@@ -45,6 +45,27 @@ def can_run_warm(argv_tail: list) -> bool:
     return not first.startswith("-")
 
 
+
+def host_package_path(src_root: str) -> str:
+    """The directory to put first on the arch kernel's PYTHONPATH so it imports THIS cadfabric (the host's).
+    Repo checkout: the `src` dir. Installed wheel (src_root = site-packages): a shim dir holding only a link to the
+    host's `cadfabric` package — the arch venv may carry its own older cadfabric (it did: 0.29.1 under 0.31.x),
+    and the whole host site-packages must not shadow the arch venv's numpy / ifcopenshell. Copy when links fail."""
+    if not src_root.endswith(("site-packages", "dist-packages")):
+        return src_root
+    import shutil
+    from . import __version__
+    pkg = os.path.join(src_root, "cadfabric")
+    shim = os.path.join(os.path.expanduser("~"), ".cache", "cadfabric", "arch-pkg-" + __version__ + "-" + str(abs(hash(pkg)) % 10 ** 8))
+    target = os.path.join(shim, "cadfabric")
+    if not os.path.exists(target):
+        os.makedirs(shim, exist_ok=True)
+        try:
+            os.symlink(pkg, target, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            shutil.copytree(pkg, target, ignore=shutil.ignore_patterns("__pycache__"))
+    return shim
+
 class _WarmHandle:
     def __init__(self, python_exe: str, preload: tuple):
         self.python_exe = python_exe
@@ -59,9 +80,9 @@ class _WarmHandle:
             MKL_NUM_THREADS="1",
         )
         src_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        if not src_root.endswith(("site-packages", "dist-packages")):
-            existing_pp = env.get("PYTHONPATH", "")
-            env["PYTHONPATH"] = src_root + (os.pathsep + existing_pp if existing_pp else "")
+        # the server itself (`-m cadfabric.warm_kernel`) and every job must run the HOST's cadfabric
+        existing_pp = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = host_package_path(src_root) + (os.pathsep + existing_pp if existing_pp else "")
         cmd = [
             self.python_exe,
             "-u",

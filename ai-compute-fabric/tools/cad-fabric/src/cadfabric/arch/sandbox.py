@@ -4,33 +4,13 @@ import subprocess
 import sys
 from ..cq_backend import NOWIN
 from ..mech import sandbox as mech_sandbox
+from ..warm_kernel import host_package_path
 
 ARCH_IMAGE = os.environ.get("CADFABRIC_ARCH_IMAGE", "cadfabric-arch")
 
 
 def _pkg_root():
     return os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-
-
-def host_package_path(src_root: str) -> str:
-    """The directory to put first on the arch kernel's PYTHONPATH so it imports THIS cadfabric (the host's).
-    Repo checkout: the `src` dir. Installed wheel (src_root = site-packages): a shim dir holding only a link to the
-    host's `cadfabric` package — the arch venv may carry its own older cadfabric (it did: 0.29.1 under 0.31.x),
-    and the whole host site-packages must not shadow the arch venv's numpy / ifcopenshell. Copy when links fail."""
-    if not src_root.endswith(("site-packages", "dist-packages")):
-        return src_root
-    import shutil
-    from .. import __version__
-    pkg = os.path.join(src_root, "cadfabric")
-    shim = os.path.join(os.path.expanduser("~"), ".cache", "cadfabric", "arch-pkg-" + __version__ + "-" + str(abs(hash(pkg)) % 10 ** 8))
-    target = os.path.join(shim, "cadfabric")
-    if not os.path.exists(target):
-        os.makedirs(shim, exist_ok=True)
-        try:
-            os.symlink(pkg, target, target_is_directory=True)
-        except (OSError, NotImplementedError):
-            shutil.copytree(pkg, target, ignore=shutil.ignore_patterns("__pycache__"))
-    return shim
 
 
 def local_arch_python():

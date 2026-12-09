@@ -242,7 +242,7 @@ class ArchKernelRunsTheHostCode(unittest.TestCase):
     def test_installed_wheel_gets_a_shim_with_only_cadfabric(self):
         import subprocess
         import sys
-        from cadfabric.arch.sandbox import host_package_path
+        from cadfabric.warm_kernel import host_package_path
         with tempfile.TemporaryDirectory() as td:
             sp = os.path.join(td, "lib", "site-packages")
             os.makedirs(os.path.join(sp, "cadfabric"))
