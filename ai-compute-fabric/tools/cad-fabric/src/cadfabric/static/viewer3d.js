@@ -877,7 +877,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   let highlightedIds = new Set();
   const applyVisibility = () => {
     for (const entry of parsed.partsMap.values()) {
-      entry.wrap.visible = isolatedId ? (entry.id === isolatedId) : !entry.hidden;
+      entry.wrap.visible = isolatedId ? (entry.id === isolatedId) : (!entry.hidden && !entry.layerHidden);
     }
     helperBoxesDirty = true;
   };
@@ -1028,6 +1028,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   tip.style.cssText = "position:absolute;left:0;top:0;will-change:transform;pointer-events:none;z-index:5;padding:3px 8px;border-radius:6px;background:rgba(24,25,28,.88);color:#fff;font:12px/1.35 ui-monospace,Consolas,monospace;white-space:nowrap;box-shadow:0 3px 10px #0004";
   host.appendChild(tip);
 
+  const viewerLayerApi = {};
   // one-line mouse/keyboard help; closing it is remembered (localStorage cf.v3.navhint=off)
   const navHint = document.createElement("div");
   navHint.className = "v3-navhint";
@@ -1062,6 +1063,126 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   });
   if (navHintOff) navHintBox.style.display = "none";
   host.appendChild(navHint);
+
+  // --- Display layers: hide render-only context (neighbours, street, trees), MEP, structure... by name rules.
+  // Rules = opts.layerGroups ([{id, label, re}]) or the defaults below; first match on the part's node name or any
+  // ancestor name wins. Kept apart from per-part hide (entry.hidden); choices remembered (localStorage cf.v3.layers).
+  const LAYER_DEFAULTS = [
+    { id: "context", label: "Bối cảnh: nhà bên, đường, cây (chỉ phục vụ render)", re: "^(AVZ_)?CTX_" },
+    { id: "dressing", label: "Đồ trang trí diễn hoạ (ArchViz)", re: "^AVZ_" },
+    { id: "mep", label: "MEP: điện, nước, PCCC, điều hoà", re: "^(COND|EL|PIPE|FIT|FIRE|FIRERUN|DUCT|HVAC|LTG|LTGRUN|PLB|DB|MSB)[-_]" },
+    { id: "structure", label: "Kết cấu: cột, dầm, móng", re: "^(COL|BMX|BMY|FTG)[-_]" },
+    { id: "interior", label: "Nội thất, thiết bị", re: "^(INT|FX)[-_]" },
+  ];
+  const layerDefs = (Array.isArray(opts.layerGroups) && opts.layerGroups.length ? opts.layerGroups : LAYER_DEFAULTS)
+    .map((g) => { try { return { id: String(g.id), label: String(g.label || g.id), rx: new RegExp(g.re) }; } catch (_) { return null; } })
+    .filter(Boolean);
+  const layerOf = (entry) => {
+    for (let o = entry.node; o && o !== parsed.root; o = o.parent) {
+      const nm = o.name || "";
+      for (const g of layerDefs) if (g.rx.test(nm)) return g.id;
+    }
+    return null;
+  };
+  const layerParts = new Map(layerDefs.map((g) => [g.id, []]));
+  for (const entry of parsed.partsMap.values()) {
+    const lid = layerOf(entry);
+    if (lid) layerParts.get(lid).push(entry);
+  }
+  let layerHidden = {};
+  try { layerHidden = JSON.parse(localStorage.getItem("cf.v3.layers") || "{}") || {}; } catch (_) { layerHidden = {}; }
+  const applyLayers = () => {
+    for (const [lid, list] of layerParts) for (const e of list) e.layerHidden = !!layerHidden[lid];
+    applyVisibility();
+    applyHighlight();
+    renderNow(true);
+  };
+  const setLayerHidden = (lid, hidden) => {
+    if (!layerParts.has(lid)) return;
+    layerHidden[lid] = !!hidden;
+    try { localStorage.setItem("cf.v3.layers", JSON.stringify(layerHidden)); } catch (_) { /* storage blocked */ }
+    applyLayers();
+  };
+  const usedLayers = layerDefs.filter((g) => layerParts.get(g.id).length);
+  if (usedLayers.length) {
+    const layerBtn = document.createElement("button");
+    layerBtn.type = "button";
+    layerBtn.textContent = "👁 Ẩn/hiện";
+    layerBtn.title = "Ẩn/hiện nhóm vật thể (bối cảnh render, MEP, kết cấu, nội thất)";
+    layerBtn.setAttribute("aria-expanded", "false");
+    layerBtn.style.cssText = walkBtn.style.cssText;
+    const panel = document.createElement("div");
+    panel.setAttribute("role", "group");
+    panel.setAttribute("aria-label", "Nhóm vật thể hiển thị");
+    panel.style.cssText = "position:absolute;inset-block-start:40px;inset-inline-end:8px;z-index:6;display:none;flex-direction:column;gap:4px;padding:8px 10px;border-radius:8px;background:rgba(24,25,28,.86);color:#fff;font:12px/1.4 system-ui,sans-serif;max-inline-size:calc(100% - 16px)";
+    for (const evName of ["pointerdown", "wheel", "keydown", "dblclick"]) panel.addEventListener(evName, (ev) => ev.stopPropagation());
+    const boxes = [];
+    for (const g of usedLayers) {
+      const lab = document.createElement("label");
+      lab.style.cssText = "display:flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = !layerHidden[g.id];
+      cb.addEventListener("change", () => setLayerHidden(g.id, !cb.checked));
+      const tx = document.createElement("span");
+      tx.textContent = `${g.label} (${layerParts.get(g.id).length})`;
+      lab.append(cb, tx);
+      panel.appendChild(lab);
+      boxes.push([g.id, cb]);
+    }
+    const allBtn = document.createElement("button");
+    allBtn.type = "button";
+    allBtn.textContent = "Hiện tất cả";
+    allBtn.style.cssText = walkBtn.style.cssText + ";align-self:flex-start;margin-block-start:2px";
+    allBtn.addEventListener("click", () => {
+      for (const [lid, cb] of boxes) { cb.checked = true; layerHidden[lid] = false; }
+      try { localStorage.setItem("cf.v3.layers", JSON.stringify(layerHidden)); } catch (_) { /* storage blocked */ }
+      applyLayers();
+    });
+    const fitBtn = document.createElement("button");
+    fitBtn.type = "button";
+    fitBtn.textContent = "⤢ Vừa khung phần đang hiện";
+    fitBtn.dataset.cfAction = "fit-visible";
+    fitBtn.style.cssText = allBtn.style.cssText;
+    fitBtn.addEventListener("click", () => {
+      // frame the visible parts only (same view direction as the home view)
+      const vb = new THREE.Box3();
+      parsed.root.updateMatrixWorld(true);
+      for (const e of parsed.partsMap.values()) {
+        if (!e.wrap.visible) continue;
+        for (const m of e.meshes) vb.expandByObject(m);
+      }
+      if (vb.isEmpty()) return;
+      const c = vb.getCenter(new THREE.Vector3());
+      const r = Math.max(vb.getSize(new THREE.Vector3()).length() * 0.5, radius * 0.01);
+      const dir = camera.position.clone().sub(controls.target);
+      if (dir.lengthSq() < 1e-8) dir.copy(homeDir); else dir.normalize();
+      controls.target.copy(c);
+      // whole bounding sphere inside the narrower field of view, small margin
+      const vFov = THREE.MathUtils.degToRad(perspCam.fov);
+      const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.1, canvasW / Math.max(1, canvasH)));
+      camera.position.copy(c).addScaledVector(dir, (r / Math.sin(Math.min(vFov, hFov) / 2)) * 1.05);
+      if (projMode === "ortho") updateOrthoFrustum();
+      controls.update();
+      renderNow(true);
+    });
+    const btnRow = document.createElement("div");
+    btnRow.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;margin-block-start:2px";
+    allBtn.style.marginBlockStart = "0";
+    btnRow.append(allBtn, fitBtn);
+    panel.appendChild(btnRow);
+    layerBtn.addEventListener("click", () => {
+      const open = panel.style.display === "none";
+      panel.style.display = open ? "flex" : "none";
+      layerBtn.setAttribute("aria-expanded", String(open));
+    });
+    navHint.insertBefore(layerBtn, walkBtn);
+    host.appendChild(panel);
+    viewerLayerApi.sync = () => { for (const [lid, cb] of boxes) cb.checked = !layerHidden[lid]; };
+  }
+  viewerLayerApi.layers = () => layerDefs.map((g) => ({ id: g.id, label: g.label, count: layerParts.get(g.id).length, hidden: !!layerHidden[g.id] }));
+  viewerLayerApi.set = (lid, hidden) => { setLayerHidden(lid, hidden); viewerLayerApi.sync?.(); };
+  if (Object.values(layerHidden).some(Boolean)) applyLayers();
 
   const selHud = document.createElement("div");
   selHud.className = "v3-sel";
@@ -1680,6 +1801,8 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       controls.update();
       renderNow(true);
     },
+    layers() { return viewerLayerApi.layers ? viewerLayerApi.layers() : []; },
+    setLayerHidden(id, hidden) { viewerLayerApi.set?.(id, hidden); },
     setPartHidden(id, hidden) {
       const entry = parsed.partsMap.get(id);
       if (!entry) return;
