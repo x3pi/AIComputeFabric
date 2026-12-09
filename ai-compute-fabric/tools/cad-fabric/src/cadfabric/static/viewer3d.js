@@ -1618,9 +1618,18 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     controls.target.copy(camera.position).addScaledVector(viewDir(), Math.max(dist, mm(100)));
     controls.update();
   };
+  // backdrop = a part about as big as the whole scene (ground plane, road): never a place to fly to or pivot on
+  const _bdSize = new THREE.Vector3();
+  const isBackdropHit = (h) => {
+    const e = parsed.partsMap.get(h.object?.userData?.partId);
+    if (!e) return false;
+    if (e.__bd === undefined) e.__bd = getEntryWorldBox(e).getSize(_bdSize).length() > radius * 0.9;
+    return e.__bd;
+  };
+  const firstRealHit = (hits) => hits.find((h) => !isBackdropHit(h)) || null;
   const centerHitDistance = () => {
     raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-    const h = castCurrentRay()[0];
+    const h = firstRealHit(castCurrentRay());
     return h ? h.distance : null;
   };
   // left-drag: orbit around whatever is in the middle of the screen (a wall in a room, the whole building outside)
@@ -1704,7 +1713,8 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     const dist = dir.length();
     if (dist < 1e-9) return;
     dir.normalize();
-    const stopAt = Math.min(dist * 0.5, Math.max(mm(1500), dist * 0.25));
+    // travel at most 60 % of the way, never closer than 1.5 m: the point stays in view, no leap across the site
+    const stopAt = Math.min(dist * 0.6, Math.max(mm(1500), dist * 0.4));
     const p0 = camera.position.clone(), t0 = controls.target.clone();
     const p1 = point.clone().addScaledVector(dir, -stopAt), t1 = point.clone();
     const start = performance.now(), dur = 450;
@@ -1728,8 +1738,9 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   const onDblClick = (ev) => {
     const { hits } = raycastParts(ev.clientX, ev.clientY);
     if (!hits.length) return;
-    flyTo(hits[0].point);
-    const pid = hits[0].object?.userData?.partId;
+    const real = firstRealHit(hits);
+    if (real) flyTo(real.point);                    // only ground/road under the cursor: select, do not fly
+    const pid = (real || hits[0]).object?.userData?.partId;
     if (pid) selectPart(pid);
     ev.preventDefault();
     ev.stopPropagation();
