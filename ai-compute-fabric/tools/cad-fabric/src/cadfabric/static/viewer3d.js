@@ -749,6 +749,13 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   const homeDir = (zUp ? new THREE.Vector3(1.0, -1.25, 0.9) : new THREE.Vector3(1.15, 0.72, 1.35)).normalize();
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
+  // navigation: wheel zooms toward the point under the cursor (not the orbit centre), arrow keys pan
+  // (Shift/Ctrl + arrows orbit) once the canvas has focus
+  controls.zoomToCursor = true;
+  controls.keyPanSpeed = 28;
+  renderer.domElement.tabIndex = 0;
+  renderer.domElement.style.outline = "none";
+  controls.listenToKeyEvents(renderer.domElement);
   const updateOrthoFrustum = () => {
     const aspect = Math.max(0.1, canvasW / Math.max(1, canvasH));
     const dist = Math.max(radius * 0.05, camera.position.distanceTo(controls.target));
@@ -1020,6 +1027,29 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   tip.hidden = true;
   tip.style.cssText = "position:absolute;left:0;top:0;will-change:transform;pointer-events:none;z-index:5;padding:3px 8px;border-radius:6px;background:rgba(24,25,28,.88);color:#fff;font:12px/1.35 ui-monospace,Consolas,monospace;white-space:nowrap;box-shadow:0 3px 10px #0004";
   host.appendChild(tip);
+
+  // one-line mouse/keyboard help; closing it is remembered (localStorage cf.v3.navhint=off)
+  const navHint = document.createElement("div");
+  navHint.className = "v3-navhint";
+  navHint.style.cssText = "position:absolute;inset-block-start:8px;inset-inline-end:8px;z-index:5;display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:8px;background:rgba(24,25,28,.72);color:#fff;font:12px/1.35 system-ui,sans-serif;max-inline-size:calc(100% - 16px)";
+  const navHintText = document.createElement("span");
+  navHintText.textContent = "Trái: xoay · Phải hoặc Shift+trái: di chuyển · Lăn: phóng tới con trỏ · Nháy đúp: lấy làm tâm xoay · Phím mũi tên: di chuyển";
+  const navHintClose = document.createElement("button");
+  navHintClose.type = "button";
+  navHintClose.textContent = "×";
+  navHintClose.title = "Ẩn hướng dẫn";
+  navHintClose.style.cssText = "border:0;background:transparent;color:#fff;font:14px/1 system-ui,sans-serif;cursor:pointer;padding:0 2px";
+  navHint.append(navHintText, navHintClose);
+  for (const evName of ["pointerdown", "pointerup", "click", "dblclick"]) {
+    navHint.addEventListener(evName, (ev) => ev.stopPropagation());
+  }
+  navHintClose.addEventListener("click", () => {
+    navHint.remove();
+    try { localStorage.setItem("cf.v3.navhint", "off"); } catch (_) { /* storage blocked */ }
+  });
+  let navHintOff = false;
+  try { navHintOff = localStorage.getItem("cf.v3.navhint") === "off"; } catch (_) { /* storage blocked */ }
+  if (!navHintOff) host.appendChild(navHint);
 
   const selHud = document.createElement("div");
   selHud.className = "v3-sel";
@@ -1384,6 +1414,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   };
 
   const onDown = (ev) => {
+    if (document.activeElement !== renderer.domElement) renderer.domElement.focus({ preventScroll: true });
     downX = ev.clientX; downY = ev.clientY; downBtn = ev.button;
     dragging = ev.button === 0 || ev.button === 2;
     pendingHoverMove = false;
@@ -1649,7 +1680,9 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       renderer.domElement.removeEventListener("click", onClick);
       renderer.domElement.removeEventListener("dblclick", onDblClick, { capture: true });
       window.removeEventListener("pointerup", onWinUp);
+      controls.stopListenToKeyEvents();
       tip.remove();
+      navHint.remove();
       selHud.remove();
       measHud.remove();
       secHelperGeo.dispose();
