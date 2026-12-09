@@ -2073,6 +2073,7 @@ def measure_model_inventory(spec: dict) -> dict:
     chairs -> `{fixture}_ChSeat_i` / `{fixture}_VipChSeat_i` objects per fixture."""
     import re as _re
     from mathutils import Vector
+    bpy.context.view_layer.update()  # matrix_world of objects placed by .location is stale until the depsgraph runs
     objs = {o.name: o for o in bpy.data.objects}
 
     def _bbox(names):
