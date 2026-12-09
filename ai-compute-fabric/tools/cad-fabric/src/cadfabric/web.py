@@ -1024,7 +1024,7 @@ class Session:
                             f"🔎 Thẩm định độc lập bởi **{rev_label}** (vòng {eval_round + 1}/{max_fix_rounds}): "
                             f"phát hiện {len(auto_ops)} điểm cần tự động hiệu chỉnh → đang cập nhật BIM & kiểm định lại…"
                         ))
-                        patched_sp = arch_spec_schema.apply_spec_patch(spec_loaded, {"operations": auto_ops})
+                        patched_sp = arch_engine.apply_patch_with_geometry(spec_loaded, {"operations": auto_ops})
                         with open(os.path.join(rev_out_dir, "design_spec.json"), "w", encoding="utf-8") as fsp:
                             json.dump(patched_sp, fsp, ensure_ascii=False, indent=2)
                         built = arch_engine.build_full_bim_package(ws, rev=rev)

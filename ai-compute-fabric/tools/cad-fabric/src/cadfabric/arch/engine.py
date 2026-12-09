@@ -706,10 +706,24 @@ def package_handover_zip(project_dir: str, rev: str = "rev1", out_zip: str = Non
             "images_kind": img_kind, "images_count": len(img_files), "images_not_included_reasons": prov["reasons"]}
 
 
+def apply_patch_with_geometry(spec: dict, patch: dict, backend: str = "auto") -> dict:
+    """Apply a SpecPatch where the geometry stack (shapely) exists.
+
+    The app's host venv has no shapely: in-process, `upgrade_spec_vertical_circulation` skipped raising landings
+    over doors, so an interior patch silently undid the stair fixes of the previous revision (gate A3 then failed).
+    """
+    import importlib.util
+    if importlib.util.find_spec("shapely") is not None:
+        return apply_spec_patch(spec, patch)
+    return _run_in_sandbox(
+        "from cadfabric.arch.spec_schema import apply_spec_patch\nOUT = apply_spec_patch(JOB['spec'], JOB['patch'])\n",
+        {"spec": spec, "patch": patch}, backend=backend)
+
+
 def patch_and_diff(project_dir: str, from_rev: str, to_rev: str, patch: dict, pricebook_path: str = None, backend: str = "auto") -> dict:
     pricebook_path = project_pricebook(project_dir, pricebook_path)
     spec_a, _ = load_spec(project_dir, from_rev)
-    spec_b = apply_spec_patch(spec_a, patch)
+    spec_b = apply_patch_with_geometry(spec_a, patch, backend=backend)
     to_dir = os.path.join(project_dir, "revisions", to_rev)
     os.makedirs(to_dir, exist_ok=True)
     with open(os.path.join(to_dir, "design_spec.json"), "w", encoding="utf-8") as f:

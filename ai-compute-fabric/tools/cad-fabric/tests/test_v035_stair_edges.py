@@ -158,3 +158,29 @@ class WaveCurtain(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PatchUsesGeometryStack(unittest.TestCase):
+    """Regression: the app host has no shapely; an interior patch undid rev1's raised landings (gate A3 failed)."""
+
+    def test_patch_goes_to_sandbox_without_shapely(self):
+        import importlib.util
+        from unittest import mock
+        from cadfabric.arch import engine
+        real = importlib.util.find_spec
+        with mock.patch.object(importlib.util, "find_spec", side_effect=lambda m, *a: None if m == "shapely" else real(m, *a)), \
+                mock.patch.object(engine, "_run_in_sandbox", return_value={"ok": 1}) as sb, \
+                mock.patch.object(engine, "apply_spec_patch") as local:
+            out = engine.apply_patch_with_geometry({"a": 1}, {"operations": []})
+        sb.assert_called_once()
+        local.assert_not_called()
+        self.assertEqual(out, {"ok": 1})
+
+    def test_patch_in_process_with_shapely(self):
+        from unittest import mock
+        from cadfabric.arch import engine
+        with mock.patch.object(engine, "_run_in_sandbox") as sb, \
+                mock.patch.object(engine, "apply_spec_patch", return_value={"x": 2}) as local:
+            out = engine.apply_patch_with_geometry({"a": 1}, {"operations": []})
+        sb.assert_not_called()
+        self.assertEqual(out, {"x": 2})
