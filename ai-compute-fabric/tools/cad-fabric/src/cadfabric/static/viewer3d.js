@@ -1615,7 +1615,8 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   };
   // keep the view, move the pivot ALONG the view axis (the camera always looks at the target, so nothing jumps)
   const setPivotDepth = (dist) => {
-    controls.target.copy(camera.position).addScaledVector(viewDir(), Math.max(dist, mm(100)));
+    const dir = viewDir();                       // before touching the target (viewDir reads it)
+    controls.target.copy(camera.position).addScaledVector(dir, Math.max(dist, mm(100)));
     controls.update();
   };
   // backdrop = a part about as big as the whole scene (ground plane, road): never a place to fly to or pivot on
@@ -1633,7 +1634,26 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     return h ? h.distance : null;
   };
   // left-drag: orbit around whatever is in the middle of the screen (a wall in a room, the whole building outside)
+  // pressing the mouse stops any coasting left over from the last drag (damping inertia): a click never turns the view
+  const stopInertia = () => {
+    if (controls._sphericalDelta) controls._sphericalDelta.set(0, 0, 0);
+    if (controls._panOffset) controls._panOffset.set(0, 0, 0);
+    if (typeof controls._scale === "number") controls._scale = 1;
+  };
+  // click dead zone: until the pointer has travelled 4 px the press is a click, so OrbitControls does not see the
+  // moves (a hand that shakes 1-3 px while clicking no longer turns or slides the view)
+  let dzDown = null;
+  renderer.domElement.addEventListener("pointermove", (ev) => {
+    if (!dzDown || ev.pointerId !== dzDown.id) return;
+    if (Math.hypot(ev.clientX - dzDown.x, ev.clientY - dzDown.y) < 4) ev.stopImmediatePropagation();
+    else dzDown = null;
+  }, { capture: true });
+  const dzEnd = (ev) => { if (dzDown && ev.pointerId === dzDown.id) dzDown = null; };
+  renderer.domElement.addEventListener("pointerup", dzEnd, { capture: true });
+  renderer.domElement.addEventListener("pointercancel", dzEnd, { capture: true });
   renderer.domElement.addEventListener("pointerdown", (ev) => {
+    dzDown = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+    stopInertia();
     if (ev.button !== 0 || ev.shiftKey || ev.ctrlKey || ev.metaKey) return;
     const d = centerHitDistance();
     if (d !== null) setPivotDepth(d);
