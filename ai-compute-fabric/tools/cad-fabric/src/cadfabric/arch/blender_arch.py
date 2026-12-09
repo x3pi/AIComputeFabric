@@ -1276,7 +1276,7 @@ def build_scene_from_spec(spec: dict):
             win_mat = make_mat("ContextWindowDark", adj.get("window_hex") or "#3A3F45", roughness=0.25) if adj.get("window_bands") else None
             kit = adj.get("townhouse_kit") or {}
             if kit.get("enabled"):
-                ctx_glass = make_arch_glass_mat("ContextGlazingDark", kit.get("glass_hex") or "#89A3B5", alpha=0.42, roughness=0.03, tint_hex="#9AB5C8", refl_boost=0.22)
+                ctx_glass = make_arch_glass_mat("ContextGlazingDark", tint_hex=kit.get("glass_hex") or "#89A3B5", ior=1.52, roughness=0.03, refl_boost=0.22)
                 kit_mats = {
                     "body": adj_mat,
                     "band": make_mat("ContextSlabBand", kit.get("band_hex") or adj.get("albedo_hex") or "#F2F0EA", roughness=0.7),
