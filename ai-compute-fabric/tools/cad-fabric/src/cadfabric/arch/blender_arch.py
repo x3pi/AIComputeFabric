@@ -521,18 +521,41 @@ def townhouse_kit_boxes(x0: float, x1: float, y0: float, depth: float, h: float,
         out.append(("SideR", (x1 - side, y0, 0.0), (x1, y0 + rec, h), "body"))
     gx0, gx1 = x0 + side + 0.15, x1 - side - 0.15
     k, z = 0, 0.0
+    mull = 0.045
     while z + sh <= h + 1e-6:
         zt = z + sh
         if zt < h - 0.05:
             out.append((f"Band{k}", (x0, y0 - proj, zt - band_h), (x1, y0 + rec, zt), "band"))
             if kit.get("downlights", True):
-                cx = 0.5 * (x0 + x1)
-                out.append((f"Light{k}", (cx - 0.09, y0 + 0.25, zt - band_h - 0.012), (cx + 0.09, y0 + 0.43, zt - band_h), "light"))
+                for dx_l in (-0.28 * (x1 - x0), 0.28 * (x1 - x0)) if (x1 - x0) >= 3.2 else (0.0,):
+                    cx = 0.5 * (x0 + x1) + dx_l
+                    out.append((f"Light{k}_{dx_l:.1f}", (cx - 0.09, y0 + 0.25, zt - band_h - 0.012), (cx + 0.09, y0 + 0.43, zt - band_h), "light"))
         if gx1 - gx0 > 0.4:
-            out.append((f"Glass{k}", (gx0, y0 + rec - 0.04, z + (0.05 if k == 0 else 0.25)), (gx1, y0 + rec, zt - band_h - 0.25), "glass"))
+            gz0 = z + (0.05 if k == 0 else 0.25)
+            gz1 = zt - band_h - 0.20
+            if gz1 > gz0 + 0.4:
+                gy = y0 + rec - 0.04
+                out.append((f"InteriorBack{k}", (gx0, gy + 0.45, gz0), (gx1, gy + 0.52, gz1), "interior"))
+                out.append((f"Glass{k}", (gx0, gy, gz0), (gx1, gy + 0.03, gz1), "glass"))
+                # Aluminum window perimeter frame & vertical mullions so glazing reads as real windows, never black slabs.
+                out.append((f"FrameL{k}", (gx0, gy - 0.03, gz0), (gx0 + mull, gy + 0.04, gz1), "frame"))
+                out.append((f"FrameR{k}", (gx1 - mull, gy - 0.03, gz0), (gx1, gy + 0.04, gz1), "frame"))
+                out.append((f"FrameB{k}", (gx0, gy - 0.03, gz0), (gx1, gy + 0.04, gz0 + mull), "frame"))
+                out.append((f"FrameT{k}", (gx0, gy - 0.03, gz1 - mull), (gx1, gy + 0.04, gz1), "frame"))
+                n_pan = max(2, min(4, int(round((gx1 - gx0) / 1.15))))
+                for mi in range(1, n_pan):
+                    mx = gx0 + (gx1 - gx0) * (mi / n_pan)
+                    out.append((f"Mullion{k}_{mi}", (mx - 0.02, gy - 0.025, gz0), (mx + 0.02, gy + 0.035, gz1), "frame"))
+                if k > 0 and gz1 - gz0 > 1.4:
+                    hz = gz0 + 0.72 * (gz1 - gz0)
+                    out.append((f"Transom{k}", (gx0, gy - 0.025, hz - 0.02), (gx1, gy + 0.035, hz + 0.02), "frame"))
         if k >= 1 and (k - 1) % every == 0 and zt < h + 1e-6:
             for j, zr in enumerate(rails):
                 out.append((f"Rail{k}_{j}", (x0 + side, y0 - 0.02, z + zr), (x1 - side, y0 + 0.02, z + zr + 0.035), "rail"))
+            # Vertical rail stanchions anchoring horizontal bars cleanly into the slab band
+            for sp_i in range(max(2, int(round((x1 - x0) / 1.2)) + 1)):
+                rx = x0 + side + (x1 - x0 - 2.0 * side) * (sp_i / max(1, max(2, int(round((x1 - x0) / 1.2)))))
+                out.append((f"Post{k}_{sp_i}", (rx - 0.018, y0 - 0.02, z), (rx + 0.018, y0 + 0.02, z + max(rails)), "rail"))
         z, k = zt, k + 1
     return out
 
@@ -1253,11 +1276,14 @@ def build_scene_from_spec(spec: dict):
             win_mat = make_mat("ContextWindowDark", adj.get("window_hex") or "#3A3F45", roughness=0.25) if adj.get("window_bands") else None
             kit = adj.get("townhouse_kit") or {}
             if kit.get("enabled"):
+                ctx_glass = make_arch_glass_mat("ContextGlazingDark", kit.get("glass_hex") or "#89A3B5", alpha=0.42, roughness=0.03, tint_hex="#9AB5C8", refl_boost=0.22)
                 kit_mats = {
                     "body": adj_mat,
                     "band": make_mat("ContextSlabBand", kit.get("band_hex") or adj.get("albedo_hex") or "#F2F0EA", roughness=0.7),
-                    "glass": make_mat("ContextGlazingDark", kit.get("glass_hex") or "#2B3138", roughness=0.08),
-                    "rail": make_mat("ContextRail", kit.get("rail_hex") or "#E8E8E4", roughness=0.4),
+                    "glass": ctx_glass,
+                    "frame": make_mat("ContextAluFrame", kit.get("frame_hex") or "#24272B", roughness=0.35, metallic=0.65),
+                    "interior": make_mat("ContextInteriorShade", kit.get("interior_hex") or "#4B443C", roughness=0.85),
+                    "rail": make_mat("ContextRail", kit.get("rail_hex") or "#E8E8E4", roughness=0.32, metallic=0.45),
                     "light": make_mat("ContextDownlight", kit.get("downlight_hex") or "#FFE7C2", roughness=0.5, emission_strength=float(kit.get("downlight_emission", 6.0))),
                 }
             for side, hlist, sgn in (("L", hl, -1), ("R", hrr, 1)):

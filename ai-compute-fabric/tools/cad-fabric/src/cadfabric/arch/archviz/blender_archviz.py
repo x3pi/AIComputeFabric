@@ -1201,15 +1201,83 @@ def run_archviz_job(job: dict) -> dict:
     rendered_files = []
     paint_masks: dict = {}
     scene_frames: dict = {}
+    passes_dir = os.path.join(out_dir, "renders", "passes")
+    os.makedirs(passes_dir, exist_ok=True)
+    rendered_passes: dict = {}
+    pr_prefixes = [str(x) for x in ((av_rules.get("photoreal") or {}).get("shots") or [])]
     shot_filter = [str(x) for x in (job.get("shots") or [])]
+
+    # Mark 3D signboard lettering with pass_index=77 so Compositor IDMask extracts exact typography masks.
+    for ob in bpy.data.objects:
+        if ob.type == "MESH" or ob.type == "FONT":
+            if "_TEXT_3D" in ob.name or "SIGNAGE_TEXT" in ob.name:
+                ob.pass_index = 77
+
+    # Setup Compositor file output node (inactive unless enabled for a target photoreal shot)
+    vl = sc.view_layers[0]
+    vl.use_pass_z = True
+    vl.use_pass_object_index = True
+    sc.use_nodes = True
+    comp_nt = sc.node_tree
+    comp_rl = next((n for n in comp_nt.nodes if n.type == "R_LAYERS"), None)
+    pass_fo = None
+    depth_mr = None
+    if comp_rl is not None and "Depth" in comp_rl.outputs and "IndexOB" in comp_rl.outputs:
+        pass_fo = comp_nt.nodes.new("CompositorNodeOutputFile")
+        pass_fo.base_path = passes_dir
+        pass_fo.file_slots[0].path = "__depth_"
+        pass_fo.file_slots.new("__mask_")
+        pass_fo.format.file_format = "PNG"
+        pass_fo.format.color_mode = "BW"
+        depth_mr = comp_nt.nodes.new("CompositorNodeMapRange")
+        depth_mr.use_clamp = True
+        depth_mr.inputs[1].default_value = elev_dist + max(D, 25.0)
+        depth_mr.inputs[2].default_value = max(1.0, elev_dist - 12.0)
+        depth_mr.inputs[3].default_value = 0.0
+        depth_mr.inputs[4].default_value = 1.0
+        comp_nt.links.new(comp_rl.outputs["Depth"], depth_mr.inputs[0])
+        comp_nt.links.new(depth_mr.outputs[0], pass_fo.inputs[0])
+        idm = comp_nt.nodes.new("CompositorNodeIDMask")
+        idm.index = 77
+        comp_nt.links.new(comp_rl.outputs["IndexOB"], idm.inputs[0])
+        comp_nt.links.new(idm.outputs[0], pass_fo.inputs[1])
+        pass_fo.mute = True
 
     def _render_to(path: str) -> None:
         """Render one shot unless a shot filter (file-name prefixes) excludes it (hero-shot iteration mode)."""
-        if shot_filter and not any(os.path.basename(path).startswith(p) for p in shot_filter):
+        bname = os.path.basename(path)
+        if shot_filter and not any(bname.startswith(p) for p in shot_filter):
             return
+        want_pass = bool(pass_fo is not None and pr_prefixes and any(bname.startswith(p) for p in pr_prefixes))
+        stem = os.path.splitext(bname)[0]
+        if pass_fo is not None:
+            pass_fo.mute = not want_pass
+            if want_pass and depth_mr is not None:
+                # Adapt near/far clip dynamically based on camera-to-building center distance
+                dist_cam = (Vector(cam.location) - Vector((W * 0.5, D * 0.35, total_h_m * 0.45))).length
+                depth_mr.inputs[1].default_value = max(12.0, dist_cam + max(D, 22.0))
+                depth_mr.inputs[2].default_value = max(0.8, dist_cam - 14.0)
+                pass_fo.file_slots[0].path = f"{stem}_depth_"
+                pass_fo.file_slots[1].path = f"{stem}_mask_"
+        sc.frame_set(1)
         sc.render.filepath = path
         bpy.ops.render.render(write_still=True)
         rendered_files.append(path)
+        if want_pass:
+            pass_fo.mute = True
+            d_src = os.path.join(passes_dir, f"{stem}_depth_0001.png")
+            m_src = os.path.join(passes_dir, f"{stem}_mask_0001.png")
+            d_dst = os.path.join(passes_dir, f"{stem}_depth.png")
+            m_dst = os.path.join(passes_dir, f"{stem}_signage_mask.png")
+            entry_p = {}
+            if os.path.isfile(d_src):
+                os.replace(d_src, d_dst)
+                entry_p["depth"] = d_dst
+            if os.path.isfile(m_src):
+                os.replace(m_src, m_dst)
+                entry_p["signage_mask"] = m_dst
+            if entry_p:
+                rendered_passes[bname] = entry_p
         pc = (av_rules.get("fidelity") or {}).get("paint_check") or {}
         if any(os.path.basename(path).startswith(p) for p in (pc.get("shots") or [])):
             for z in cladding_zones(spec, av_rules):
@@ -1437,6 +1505,8 @@ def run_archviz_job(job: dict) -> dict:
 
     return {
         "renders": rendered_files,
+        "passes_dir": passes_dir,
+        "passes": rendered_passes,
         "panorama_360": pano_path,
         "frames_dir": frames_dir,
         "blend": blend_path,

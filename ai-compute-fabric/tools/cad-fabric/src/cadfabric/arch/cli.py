@@ -391,6 +391,7 @@ def cmd_archviz(a):
         reuse_renders=a.reuse_renders,
         out_zip=a.out,
         shots=[x for x in (a.shots or "").split(",") if x.strip()] or None,
+        photoreal=(False if getattr(a, "no_photoreal", False) else (True if getattr(a, "photoreal", False) else None)),
     )
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0 if res["gates"]["all_ok"] else 2
@@ -676,6 +677,8 @@ def main(argv=None):
     p.add_argument("--publish-to-rev", action="store_true", help="Opt-in: copy ArchViz GLB/renders over the revision's own build/renders (baseline backed up)")
     p.add_argument("--shots", default="", help="Hero-slice mode: comma-separated file-name prefixes, e.g. 01_,04_,05_interior (no panorama/video)")
     p.add_argument("--reuse-renders", action="store_true", help="Resume from already-rendered ArchViz outputs in archviz/")
+    p.add_argument("--photoreal", action="store_true", help="Force-enable Stage-2 GPU SDXL ControlNet Photoreal Pass")
+    p.add_argument("--no-photoreal", action="store_true", help="Disable Stage-2 Photoreal Pass (keep raw Cycles renders only)")
     p.add_argument("--out", default=None, help="Output path for Ho_So_Ban_Giao_<rev>_ArchViz.zip")
     p.set_defaults(fn=cmd_archviz)
 

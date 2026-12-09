@@ -18,7 +18,7 @@ import zipfile
 from ... import config as _cf_config, viewers
 from ...cq_backend import NOWIN
 from .. import engine as arch_engine
-from . import director, qa, registry
+from . import director, photoreal as photoreal_mod, qa, registry
 
 
 def _collect_engineering_hashes(rdir: str) -> dict[str, str]:
@@ -90,6 +90,7 @@ def run_archviz_studio(
     shots: list = None,
     rules_override: dict = None,
     _repair_round: int = 0,
+    photoreal: bool = None,
 ) -> dict:
     """`shots`: optional file-name prefixes (e.g. ["01_", "04_", "05_interior"]) = hero-slice mode (M1): only those
     stills, no panorama/video; delivery gate checks only what that scope produces.
@@ -262,6 +263,17 @@ def run_archviz_studio(
     with open(os.path.join(reports_dir, "So_Thieu_Mau_3D.md"), "w", encoding="utf-8") as f:
         f.write(director.asset_gap_markdown(gap_reg, str(spec.get("project_id") or ""), rev))
 
+    # --- M2.5: STAGE-2 GEOMETRY-LOCKED PHOTOREAL STUDIO PASS (`renders/cycles_truth/` -> `renders/photoreal_hero/` -> `renders/final/`) ---
+    photoreal_res = photoreal_mod.run_photoreal_pass(
+        archviz_dir=archviz_dir,
+        spec=spec,
+        rendered_files=list(bl_res.get("renders") or []),
+        passes=bl_res.get("passes") or {},
+        rules=av_rules,
+        seed=seed,
+        enabled=photoreal,
+    )
+
     # Build Before/After A/B Contact Sheet comparing `baseline_before` vs `renders/final`!
     crit_rules = av_rules.get("critic") or {}
     before_srcs = {"baseline": (baseline_renders_backup if os.path.isdir(baseline_renders_backup) else src_renders_dir, "BASELINE"),
@@ -343,6 +355,8 @@ def run_archviz_studio(
     from ..lib_store import load_catalog as _lc_g14
     gates_res = qa.append_gate(gates_res, qa.evaluate_g14_model_consistency(
         post_spec, _lc_g14()["items"], (bl_res.get("instancing_stats") or {}).get("model_inventory")))
+    g15 = qa.evaluate_g15_photoreal_edge_lock(photoreal_res, av_rules)
+    gates_res = qa.append_gate(gates_res, g15)
 
     # One bounded Auto-Repair round: G11 failure codes -> rule overrides (data) -> re-render the hero slice only.
     repair_rec = None
@@ -357,7 +371,7 @@ def run_archviz_studio(
             try:
                 rep_res = run_archviz_studio(project_dir, rev=rev, samples=samples, seed=seed, sync_assets=False, run_critic=False,
                                              update_viewer_glb=False, out_zip=tmp_zip, shots=list(ar.get("shots") or ["01_"]),
-                                             rules_override=ovr, _repair_round=_repair_round + 1)
+                                             rules_override=ovr, _repair_round=_repair_round + 1, photoreal=photoreal)
                 g11_after = next((g for g in rep_res["gates"]["gates"] if g["gate"] == "G11_reference_and_cladding_fidelity"), None)
                 repair_rec = {"trigger_codes": codes, "trigger_issues": g11["issues"], "rules_override": ovr,
                               "shots": list(ar.get("shots") or ["01_"]), "g11_after": g11_after}
@@ -430,6 +444,7 @@ def run_archviz_studio(
         "visual_critic_100pt": critic_res,
         "paint_fidelity": paint_rows,
         "scene_g12": {k: g12.get(k) for k in ("status", "summary", "frame", "scene_colors", "warnings")},
+        "photoreal": photoreal_res,
         "auto_repair": repair_rec,
         "token_usage": usage_summary,
     }
@@ -450,6 +465,7 @@ def run_archviz_studio(
             if (critic_res.get('panel') or {}).get('delta_vs_previous') is not None else "")
          + f"; ảnh BEFORE: {critic_res.get('ab_before') or 'không có'}") if critic_res.get("panel") else "- Hội đồng critic: không chạy",
         f"- **Thư viện asset MVP thiếu (BLOCKED):** {', '.join(coverage['blocked']) or 'không'}",
+        f"- **Stage-2 Photoreal Lock (`G15`):** {g15.get('summary', 'không chạy')}",
         f"- **Thay khối primitive bằng mẫu thật:** {sum(1 for r in scene_man['resolved_group_replacements'] if r.get('status') == 'REPLACED')} thay · {sum(1 for r in scene_man['resolved_group_replacements'] if r.get('status') != 'REPLACED')} giữ placeholder",
         f"- **Token Split (`Qwen Local Worker` vs `External Advisor`):** **`Qwen = {usage_summary['qwen_token_share_pct']}%` (`{usage_summary['qwen_local_tokens']:,}` tok)** · External = `{usage_summary['external_token_share_pct']}%` (`{usage_summary['external_advisor_tokens']:,}` tok)",
         "",
@@ -554,6 +570,7 @@ def run_archviz_studio(
         "visual_critic_100pt": critic_res,
         "paint_fidelity": paint_rows,
         "scene_g12": {k: g12.get(k) for k in ("status", "summary", "frame", "scene_colors", "warnings")},
+        "photoreal": photoreal_res,
         "auto_repair": repair_rec,
         "token_usage": usage_summary,
         "before_after_sheet": ab_sheet,

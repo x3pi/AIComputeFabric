@@ -603,6 +603,60 @@ def evaluate_g14_model_consistency(spec: dict, cat_items: dict, model_inventory:
     return _gate("G14_model_consistency", "FAIL" if issues else "PASS", summ, issues[:40])
 
 
+def evaluate_g15_photoreal_edge_lock(photoreal_report: dict | None, rules: dict = None) -> dict:
+    """G15: Stage-2 Photoreal Pass must keep strict geometric edge IoU, SSIM, and signboard typography fidelity
+    against the untouched Blender Cycles truth renders archived in `renders/cycles_truth/`."""
+    if not photoreal_report or photoreal_report.get("skipped"):
+        why = (photoreal_report or {}).get("reason", "disabled")
+        return _gate(
+            "G15_photoreal_edge_lock",
+            "PASS",
+            f"Photoreal Pass không chạy ({why}); giữ nguyên ảnh Cycles gốc.",
+            [],
+        )
+    rows = list(photoreal_report.get("results") or [])
+    truth_dir = str(photoreal_report.get("cycles_truth_dir") or "")
+    has_truth = bool(truth_dir and os.path.isdir(truth_dir))
+    if not rows:
+        return _gate("G15_photoreal_edge_lock", "UNKNOWN", "Photoreal Pass không có ảnh kết quả để kiểm định.", [])
+    issues = []
+    ious, ssims, sigs = [], [], []
+    if not has_truth:
+        issues.append("missing cycles_truth archive")
+    for r in rows:
+        if r.get("edge_iou") is not None:
+            ious.append(float(r["edge_iou"]))
+        if r.get("ssim") is not None:
+            ssims.append(float(r["ssim"]))
+        if r.get("signage_ssim") is not None:
+            sigs.append(float(r["signage_ssim"]))
+        if not r.get("ok") and not r.get("fallback_to_cycles"):
+            issues.append(f"{r.get('shot')}: {', '.join(r.get('issues') or ['lock_failed'])}")
+    n_fb = sum(1 for r in rows if r.get("fallback_to_cycles"))
+    min_iou = round(min(ious), 3) if ious else None
+    min_ssim = round(min(ssims), 3) if ssims else None
+    min_sig = round(min(sigs), 3) if sigs else None
+    st = "FAIL" if issues else "PASS"
+    summ = (
+        f"Khóa hình học {len(rows)} ảnh ({len(photoreal_report.get('promoted_shots') or [])} ảnh photoreal, {n_fb} fallback Cycles): "
+        f"min Edge-IoU={min_iou}, min SSIM={min_ssim}"
+        + (f", min Signage-SSIM={min_sig}" if min_sig is not None else "")
+        if st == "PASS"
+        else f"{len(issues)} ảnh vượt ngưỡng khóa hình học: {'; '.join(issues[:6])}"
+    )
+    return _gate(
+        "G15_photoreal_edge_lock",
+        st,
+        summ,
+        issues[:40],
+        min_edge_iou=min_iou,
+        min_ssim=min_ssim,
+        min_signage_ssim=min_sig,
+        promoted_count=len(photoreal_report.get("promoted_shots") or []),
+        fallback_count=n_fb,
+    )
+
+
 def append_gate(gates_res: dict, gate: dict) -> dict:
     gates = list(gates_res.get("gates") or []) + [gate]
     counts = {k: sum(1 for g in gates if g["status"] == k) for k in ("PASS", "FAIL", "UNKNOWN")}

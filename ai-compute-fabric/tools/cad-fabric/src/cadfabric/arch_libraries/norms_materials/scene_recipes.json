@@ -237,6 +237,20 @@
         }
       },
       "scene_build_rules": {
+        "cameras": {
+          "elevation_01": {
+            "shift_range": [0.06, 0.22],
+            "dist_per_height": 1.88
+          }
+        },
+        "pendants": {
+          "front_row": {
+            "energy": 35.0
+          },
+          "second_row": {
+            "energy": 10.0
+          }
+        },
         "sign_awning": {
           "enabled": true
         },
