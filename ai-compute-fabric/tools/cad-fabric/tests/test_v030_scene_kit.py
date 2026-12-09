@@ -155,6 +155,13 @@ class PlanterBand(unittest.TestCase):
         self.assertTrue(keys <= {"b", "c"} and keys)
         self.assertEqual(blender_arch.pack_planter_band(5.0, 0.2, self.VAR, self.RULE), [])
 
+    def test_tall_plants_capped_by_the_planter_height(self):
+        var = self.VAR + [{"key": "tall", "w": 0.5, "d": 0.6, "h": 1.9}]
+        rule = dict(self.RULE, max_height_ratio=1.4)
+        self.assertIn("tall", {p["key"] for p in blender_arch.pack_planter_band(5.0, 0.44, var, rule, slot_h=1.67)})   # 1.9 <= 2.34
+        self.assertNotIn("tall", {p["key"] for p in blender_arch.pack_planter_band(5.0, 0.44, var, rule, slot_h=0.81)})  # 1.9 > 1.13
+        self.assertIn("tall", {p["key"] for p in blender_arch.pack_planter_band(5.0, 0.44, var, self.RULE, slot_h=0.81)})  # no rule: no cap
+
     def test_covers_band_without_gaps_and_inside(self):
         plan = blender_arch.pack_planter_band(5.0, 0.44, self.VAR, self.RULE)
         size = {"b": 0.76, "c": 0.66}

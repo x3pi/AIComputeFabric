@@ -479,7 +479,7 @@ def _fill_planter_band(objs, cands, rule, bbox, stem, templates, col_templates, 
     slot_w, slot_d = mx.x - mn.x, mx.y - mn.y
     long_x = slot_w >= slot_d
     slot_long, slot_short = (slot_w, slot_d) if long_x else (slot_d, slot_w)
-    plan = blender_arch.pack_planter_band(slot_long, slot_short, units, rule, seed=sum(map(ord, stem)))
+    plan = blender_arch.pack_planter_band(slot_long, slot_short, units, rule, seed=sum(map(ord, stem)), slot_h=mx.z - mn.z)
     if not plan:
         return None
     cx, cy, z0 = (mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5, mn.z

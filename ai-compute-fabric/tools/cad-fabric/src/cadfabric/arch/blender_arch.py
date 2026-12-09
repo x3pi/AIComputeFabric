@@ -65,6 +65,36 @@ def curtain_pleat_runs(x0: float, x1: float, rule: dict) -> list:
     return [(x0, x0 + w, pitch)] if stack == "left" else [(x1 - w, x1, pitch)]
 
 
+def curtain_wave_rows(xa: float, xb: float, pitch: float, rule: dict, seed: int = 0) -> list:
+    """Soft fabric folds of one curtain run (data: scene_build_rules.sheer_curtain.folds): a continuous wave across
+    [xa, xb], one full period per `pitch`, each fold with its own depth (deterministic jitter), deeper toward the hem
+    (`hem_flare`) and pinched at the heading tape. -> rows [(v, [(x, dy), ...])], v = 0 at the hem .. 1 at the top;
+    dy = offset from the curtain line (m). Pure (no bpy) so it is tested without Blender."""
+    f = rule.get("folds") or {}
+    amp = float(f.get("amplitude_m", 0.035))
+    jit = float(f.get("amplitude_jitter", 0.35))
+    spf = max(4, int(f.get("samples_per_fold", 10)))
+    flare = float(f.get("hem_flare", 0.35))
+    head = float(f.get("heading_pinch", 0.55))
+    rows_v = [float(v) for v in (f.get("rows") or [0.0, 0.04, 0.25, 0.5, 0.75, 0.93, 0.97, 1.0])]
+    span = max(1e-6, xb - xa)
+    n_fold = max(1, int(round(span / max(0.02, pitch))))
+    # per-fold depth: cheap deterministic hash (same scene every build)
+    depth = [1.0 + jit * (((i * 7919 + seed * 104729) % 1000) / 500.0 - 1.0) for i in range(n_fold + 1)]
+    out = []
+    for v in rows_v:
+        scale = (1.0 + flare * (1.0 - v)) * (head if v >= 0.97 else 1.0)
+        pts = []
+        for k in range(n_fold * spf + 1):
+            t = k / float(spf)                # fold index (float)
+            i = min(n_fold - 1, int(t))
+            u = t - i
+            d = depth[i] * (1.0 - u) + depth[i + 1] * u
+            pts.append((xa + span * k / float(n_fold * spf), amp * scale * d * math.sin(2.0 * math.pi * t)))
+        out.append((v, pts))
+    return out
+
+
 def make_arch_glass_mat(name: str, tint_hex: str = "#DFEEF4", ior: float = 1.52, roughness: float = 0.015, refl_boost: float = 0.16):
     """Physically-based Fresnel architectural glass that passes shadow rays cleanly into the interior."""
     mat = bpy.data.materials.new(name=name)
@@ -605,16 +635,18 @@ def sign_awning_boxes(x0: float, x1: float, y_front: float, z_under: float, aw: 
     return slats, frame
 
 
-def pack_planter_band(slot_long: float, slot_short: float, variants: list, rule: dict, seed: int = 7) -> list:
+def pack_planter_band(slot_long: float, slot_short: float, variants: list, rule: dict, seed: int = 7, slot_h: float = 0.0) -> list:
     """Pure: densely pack real-size plant variants along a planter band (no pots). variants = [{key, w, d, h}] in m.
-    Eligible: h >= min_h_m and short side <= slot_short * max_overhang_ratio (foliage may spill over the lip).
+    Eligible: h >= min_h_m and short side <= slot_short * max_overhang_ratio (foliage may spill over the lip), and
+    with `slot_h` given, h <= slot_h * max_height_ratio (a tall plant never walls off the glazing above the planter).
     Each unit turns its long side along the band; pitch = along_size * (1 - overlap); rows across the slot =
     clamp(round(slot_short / mean short side), 1, max_rows), odd rows staggered by half a pitch.
     Returns [{key, along, across, yaw_deg, scale}] centred on the slot (along in [-L/2, L/2])."""
     import random as _random
     rng = _random.Random(seed)
     over = float(rule.get("max_overhang_ratio", 1.6))
-    elig = [v for v in variants if float(v["h"]) >= float(rule.get("min_h_m", 0.15))
+    h_cap = float(slot_h) * float(rule["max_height_ratio"]) if slot_h > 0 and rule.get("max_height_ratio") else float("inf")
+    elig = [v for v in variants if float(v["h"]) >= float(rule.get("min_h_m", 0.15)) and float(v["h"]) <= h_cap
             and min(float(v["w"]), float(v["d"])) <= max(0.05, slot_short) * over]
     if not elig or slot_long <= 0:
         return []
@@ -1418,14 +1450,29 @@ def build_scene_from_spec(spec: dict):
                 if op.get("sheer_curtain") and abs(y2 - y1) < 0.05:
                     n_sl = int(op.get("side_louvers") or 0)
                     cur_span = max(0.8, (gx1 - gx0) - (0.11 * n_sl if n_sl > 0 else 0.0))
-                    pleat_boxes = []
-                    for cx_a, cx_b, pitch in curtain_pleat_runs(gx0 + 0.05, gx0 + cur_span - 0.05, srules.get("sheer_curtain") or {}):
-                        n_pl = max(2, int(round((cx_b - cx_a) / pitch)) + 1)
-                        for ci in range(n_pl):
-                            cx_c = cx_a + ci * ((cx_b - cx_a) / max(1, n_pl - 1))
-                            cy_c = gy0 + 0.10 + 0.024 * math.sin(ci * 1.4)
-                            pleat_boxes.append(((cx_c - 0.042, cy_c - 0.014, oz0 + 0.06), (cx_c + 0.042, cy_c + 0.014, oz1 - 0.06)))
-                    _add_boxes_batched(f"{op['id']}_Pleats", pleat_boxes, mats["sheer_curtain"], col_decor)
+                    # continuous wave-fold fabric (curtain_wave_rows, data-driven), inside the glass, smooth shaded
+                    c_rule = srules.get("sheer_curtain") or {}
+                    import bmesh as _bmesh_c          # build_scene_from_spec imports bmesh locally further down
+                    c_bm = _bmesh_c.new()
+                    uv_l = c_bm.loops.layers.uv.new("UVMap")
+                    zc0, zc1 = oz0 + 0.06, oz1 - 0.06
+                    for ri, (cx_a, cx_b, pitch) in enumerate(curtain_pleat_runs(gx0 + 0.05, gx0 + cur_span - 0.05, c_rule)):
+                        rows = curtain_wave_rows(cx_a, cx_b, pitch, c_rule, seed=ri + len(op["id"]))
+                        grid = [[c_bm.verts.new((x, gy0 + 0.10 + dy, zc0 + (zc1 - zc0) * v)) for x, dy in pts] for v, pts in rows]
+                        for r0, r1, (v0, _p0), (v1, _p1) in zip(grid, grid[1:], rows, rows[1:]):
+                            ncol = len(r0) - 1
+                            for k in range(ncol):
+                                fc = c_bm.faces.new((r0[k], r0[k + 1], r1[k + 1], r1[k]))
+                                fc.smooth = True
+                                for lp, uvv in zip(fc.loops, ((k / ncol, v0), ((k + 1) / ncol, v0), ((k + 1) / ncol, v1), (k / ncol, v1))):
+                                    lp[uv_l].uv = uvv
+                    if len(c_bm.faces):
+                        me_c = bpy.data.meshes.new(f"{op['id']}_Pleats")
+                        c_bm.to_mesh(me_c)
+                        ob_c = bpy.data.objects.new(f"{op['id']}_Pleats", me_c)
+                        ob_c.data.materials.append(mats["sheer_curtain"])
+                        _link_col(ob_c, col_decor)
+                    c_bm.free()
                 if int(op.get("side_louvers") or 0) > 0 and abs(y2 - y1) < 0.05:
                     n_sl = int(op["side_louvers"])
                     for si in range(n_sl):

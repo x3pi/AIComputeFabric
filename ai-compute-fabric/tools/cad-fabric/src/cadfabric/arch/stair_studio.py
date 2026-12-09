@@ -436,6 +436,201 @@ def decompose_stair_3d(st_it: dict, z_base_mm: float, total_rise_mm: float, W_bu
             "landing_ext_box": ext, "n_f1_risers": n_f1, "waist1": w1, "waist2": w2, "rails": rails}
 
 
+_EDGE_DEFAULTS = {"stair_guard_min_drop_mm": 762, "stair_wall_contact_tol_mm": 150, "stair_guard_height_mm": 920,
+                  "stair_landing_beam_b_mm": 220, "stair_landing_beam_h_mm": 300, "stair_open_side_stringer": True}
+
+
+def _rule(R: dict, k: str):
+    v = (R or {}).get(k)
+    return _EDGE_DEFAULTS[k] if v is None else v
+
+
+def _walls_near_line(spec: dict, storey_id: str, p0: tuple, p1: tuple, tol: float) -> list:
+    """Walls of `storey_id` parallel to the segment p0-p1 (mm, plan) whose face lies within `tol` of it and that
+    run along it: [(wall, centre-line distance, covered fraction)]."""
+    (ax, ay), (bx, by) = p0, p1
+    L = math.hypot(bx - ax, by - ay) or 1.0
+    ux, uy = (bx - ax) / L, (by - ay) / L
+    out = []
+    for w in spec.get("walls") or []:
+        if w.get("storey_id") != storey_id:
+            continue
+        (wx0, wy0), (wx1, wy1) = w["start_mm"][:2], w["end_mm"][:2]
+        wl = math.hypot(wx1 - wx0, wy1 - wy0)
+        if wl <= 0 or abs((wx1 - wx0) / wl * ux + (wy1 - wy0) / wl * uy) < 0.98:
+            continue
+        d = abs((wx0 - ax) * uy - (wy0 - ay) * ux)
+        if d - float(w.get("thickness_mm") or 100) * 0.5 > tol:
+            continue
+        t0, t1 = sorted(((wx0 - ax) * ux + (wy0 - ay) * uy, (wx1 - ax) * ux + (wy1 - ay) * uy))
+        cov = max(0.0, min(L, t1) - max(0.0, t0)) / L
+        if cov > 0:
+            out.append((w, d, cov))
+    return out
+
+
+def stair_edge_treatment(st_item: dict, spec: dict, z_base_mm: float, total_rise_mm: float, R: dict = None) -> dict:
+    """Pure, layout-agnostic (reads the built geometry, decompose_stair_3d): what the OUTER edges of the stair need.
+
+    - `guards`: each run of the stair-rect boundary with no wall within stair_wall_contact_tol_mm, that somewhere drops
+      more than stair_guard_min_drop_mm to the floor below (floor-level start and the arrival edge excluded) ->
+      polyline [(x, y, z_walk)] mm, 35 mm inside the edge, through tread centres / landing ends. The 3D model puts a
+      guard + handrail on it (and a closed stringer when stair_open_side_stringer).
+    - `landing_beams`: the landing edge that faces a wall gets a landing beam (dầm chiếu nghỉ) on that wall line,
+      spanning between the columns on it (else the wall ends), stair_landing_beam_b_mm x _h_mm under the landing top;
+      it also closes the gap between slab and wall. A landing with neither such a wall nor a beam -> `free_landings`.
+    All boxes / points in absolute mm."""
+    R = R or {}
+    dec = decompose_stair_3d(st_item, z_base_mm, total_rise_mm, W_building_mm=float((spec.get("site") or {}).get("width_mm") or 16000.0))
+    hr = dec["hr_m"] * 1000.0
+    sx, sy, sw, sd = (float(v) for v in st_item["rect_mm"][:4])
+    sid = st_item.get("storey_id")
+    tol = float(_rule(R, "stair_wall_contact_tol_mm"))
+    drop_min = float(_rule(R, "stair_guard_min_drop_mm"))
+    z_top = z_base_mm + total_rise_mm
+    boxes = [("t", (x0 * 1e3, y0 * 1e3, x1 * 1e3, y1 * 1e3), zt * 1e3) for (x0, y0, x1, y1, zt) in dec["f1_steps"] + dec["f2_steps"]]
+    lands = [dec["landing_box"]] + ([dec["landing_ext_box"]] if dec.get("landing_ext_box") else [])
+    boxes += [("l", (b[0] * 1e3, b[1] * 1e3, b[3] * 1e3, b[4] * 1e3), b[5] * 1e3) for b in lands]
+
+    def _top(px, py):
+        best = None
+        for kind, (x0, y0, x1, y1), zt in boxes:
+            if x0 - 1 <= px <= x1 + 1 and y0 - 1 <= py <= y1 + 1 and (best is None or zt > best[2]):
+                best = (kind, (x0, y0, x1, y1), zt)
+        return best
+
+    corners = [(sx, sy), (sx + sw, sy), (sx + sw, sy + sd), (sx, sy + sd)]
+    guards, step = [], 25.0
+    for i in range(4):
+        (ax, ay), (bx, by) = corners[i], corners[(i + 1) % 4]
+        L = math.hypot(bx - ax, by - ay)
+        ux, uy = (bx - ax) / L, (by - ay) / L
+        nx, ny = -uy, ux                       # inward normal (corners run counter-clockwise)
+        walls = _walls_near_line(spec, sid, (ax, ay), (bx, by), tol)
+        run, runs = [], []
+        n = int(L // step)
+        for k in range(n + 1):
+            t = min(L, k * step)
+            px, py = ax + ux * t + nx * 35.0, ay + uy * t + ny * 35.0
+            hit = _top(px, py)
+            walled = any(_on_wall(w, ax + ux * t, ay + uy * t) for w, _d, _c in walls)
+            ok = hit is not None and not walled and hit[2] < z_top - 1.5 * hr
+            if ok:
+                run.append((t, px, py, hit))
+            elif run:
+                runs.append(run); run = []
+        if run:
+            runs.append(run)
+        for run in runs:
+            if max(h[2] for _t, _x, _y, h in run) - z_base_mm <= drop_min:
+                continue
+            pts = []
+            for j, (t, px, py, (kind, bb, zt)) in enumerate(run):
+                prev = run[j - 1][3] if j else None
+                nxt = run[j + 1][3] if j + 1 < len(run) else None
+                if kind == "l":                 # landing: both ends at its top
+                    if prev is None or prev[1] != bb or nxt is None or nxt[1] != bb:
+                        pts.append((px, py, zt))
+                elif prev is None or prev[1] != bb:   # tread: once, at its centre projected on the edge
+                    tc = (0.5 * (bb[0] + bb[2]) - ax) * ux + (0.5 * (bb[1] + bb[3]) - ay) * uy
+                    tc = min(max(tc, run[0][0]), run[-1][0])
+                    pts.append((ax + ux * tc + nx * 35.0, ay + uy * tc + ny * 35.0, zt))
+            if len(pts) >= 2:
+                guards.append({"side": i, "points": _simplify(pts), "max_drop_mm": round(max(h[2] for *_x, h in run) - z_base_mm),
+                               "outward": (round(-nx, 6), round(-ny, 6))})
+
+    beams, free = [], []
+    for b in lands[:1]:                        # the main landing; its flight-2 extension is cast with it
+        x0, y0, x1, y1, ztop = b[0] * 1e3, b[1] * 1e3, b[3] * 1e3, b[4] * 1e3, b[5] * 1e3
+        best = None                            # the longest landing edge along a wall (a side wall only if none)
+        for (p0, p1) in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
+            elen = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+            for w, d, cov in _walls_near_line(spec, sid, p0, p1, tol):
+                if cov >= 0.9 and (best is None or (elen, -d) > (best[4], -best[1])):
+                    best = (w, d, p0, p1, elen)
+        if best is None:
+            free.append(tuple(round(v) for v in (x0, y0, x1, y1)))
+            continue
+        w = best[0]
+        (wx0, wy0), (wx1, wy1) = w["start_mm"][:2], w["end_mm"][:2]
+        horiz = abs(wy1 - wy0) < abs(wx1 - wx0)
+        c = 0.5 * (wy0 + wy1) if horiz else 0.5 * (wx0 + wx1)
+        lo, hi = (x0, x1) if horiz else (y0, y1)
+        wt = float(w.get("thickness_mm") or 100)
+        on_axis = [cc for cc in spec.get("columns") or [] if cc.get("storey_id") == sid and cc.get("center_mm")
+                   and abs((cc["center_mm"][1] if horiz else cc["center_mm"][0]) - c) <= wt * 0.5 + 1]
+        cols = [(cc["center_mm"][0] if horiz else cc["center_mm"][1]) for cc in on_axis]
+        left = [v for v in cols if v <= lo + 1]
+        right = [v for v in cols if v >= hi - 1]
+        wlo, whi = sorted((wx0, wx1) if horiz else (wy0, wy1))
+        half = float(_rule(R, "stair_landing_beam_b_mm")) * 0.5
+        hb = float(st_item.get("landing_beam_h_mm") or _rule(R, "stair_landing_beam_h_mm"))
+        z_bot = ztop - hb
+        # doors in this wall: a door outside the landing whose head is above the beam underside rules out the long
+        # (column-to-column) beam; the beam then spans the landing edge only, on a stair post where no wall meets it
+        z_fl = z_base_mm
+        side = float(R.get("stair_door_side_clear_mm", 0) or 0)
+        blocked = False
+        for op in spec.get("openings") or []:
+            if op.get("host_wall_id") != w["id"]:
+                continue
+            o0 = (wlo if (wx0 <= wx1 if horiz else wy0 <= wy1) else whi)
+            sgn = 1.0 if (wx1 >= wx0 if horiz else wy1 >= wy0) else -1.0
+            d0 = o0 + sgn * float(op.get("offset_mm") or 0)
+            d1 = d0 + sgn * float(op.get("width_mm") or 900)
+            d0, d1 = sorted((d0, d1))
+            head = z_fl + float(op.get("sill_height_mm") or 0) + float(op.get("height_mm") or 2100)
+            if head > z_bot + 0.5 and (d1 + side <= lo or d0 - side >= hi):
+                blocked = True
+        posts = []
+        if left and right and not blocked:
+            a0, a1, kind = max(left), min(right), "column_to_column"
+        else:
+            # short beam over the landing edge: each end on a column / crossing wall within tol, else a stair post
+            ends = []
+            for e, sgn in ((lo, -1.0), (hi, 1.0)):
+                near_col = [v for v in cols if abs(v - e) <= tol + 150]
+                # a wall crossing the beam axis at this end (perpendicular walls only: w itself is parallel)
+                cross = _walls_near_line(spec, sid, *(((e, c - 1), (e, c + 1)) if horiz else ((c - 1, e), (c + 1, e))), tol)
+                if near_col:
+                    ends.append(min(near_col, key=lambda v: abs(v - e)))
+                elif cross or (e <= wlo + tol or e >= whi - tol) or not cols:
+                    ends.append(e)                     # on a crossing wall / the wall end / a load-bearing wall (no frame)
+                else:
+                    pw = float(_rule(R, "stair_landing_beam_b_mm"))
+                    p0, p1 = (e, e + pw) if sgn < 0 else (e - pw, e)
+                    posts.append((p0, c - half, z_base_mm, p1, c + half, z_bot) if horiz else (c - half, p0, z_base_mm, c + half, p1, z_bot))
+                    ends.append(e)
+            a0, a1, kind = ends[0], ends[1], ("landing_edge" if cols else "on_wall")
+        box_ = (a0, c - half, z_bot, a1, c + half, ztop) if horiz else (c - half, a0, z_bot, c + half, a1, ztop)
+        beams.append({"wall": w["id"], "span_mm": round(a1 - a0), "on_columns": kind == "column_to_column", "kind": kind,
+                      "box_mm": tuple(round(v, 1) for v in box_), "posts_mm": [tuple(round(v, 1) for v in p) for p in posts]})
+    return {"guards": guards, "landing_beams": beams, "free_landings": free, "riser_mm": hr}
+
+
+def _on_wall(w: dict, px: float, py: float) -> bool:
+    """The boundary point lies alongside wall `w` (its projection falls inside the wall's length)."""
+    (ax, ay), (bx, by) = w["start_mm"][:2], w["end_mm"][:2]
+    L = math.hypot(bx - ax, by - ay) or 1.0
+    t = ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / L
+    return -1.0 <= t <= L + 1.0
+
+
+def _simplify(pts: list) -> list:
+    """Drop vertices collinear (in 3D, 1 mm) with their neighbours."""
+    out = [pts[0]]
+    for j in range(1, len(pts) - 1):
+        a, b, c = out[-1], pts[j], pts[j + 1]
+        ab = [b[k] - a[k] for k in range(3)]
+        ac = [c[k] - a[k] for k in range(3)]
+        lac = math.sqrt(sum(v * v for v in ac)) or 1.0
+        cr = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]]
+        if math.sqrt(sum(v * v for v in cr)) / lac > 1.0:
+            out.append(b)
+    out.append(pts[-1])
+    return [tuple(round(v, 1) for v in p) for p in out]
+
+
 def stair_solid_boxes_mm(st_item: dict, z_base_mm: float, total_rise_mm: float, building_w_mm: float, waist_mm: float = 150.0) -> dict:
     """The stair as built (decompose_stair_3d — the geometry the 3D model draws), as solid boxes in absolute mm:
     each tread is a block one riser high plus the waist slab under it (ASSUMED 150 mm: a block approximation of the
@@ -487,6 +682,11 @@ def stair_door_clashes(st_item: dict, spec: dict, R: dict) -> list:
     rise = float(st_item.get("total_rise_mm") or height.get(sid, 3600.0))
     sb = stair_solid_boxes_mm(st_item, elev.get(sid, 0.0), rise, W, float(R.get("stair_waist_mm", 150)))
     parts = [("chiếu nghỉ", b) for b in sb["landings"]] + [("vế " + fl[-1], b) for fl, b in sb["treads"]]
+    # the landing beam on the wall behind the landing (stair_edge_treatment) is part of the stair as built: a door in
+    # that wall must fit under it (the beam is its lintel)
+    for bm in stair_edge_treatment(st_item, spec, elev.get(sid, 0.0), rise, R)["landing_beams"]:
+        parts.append(("dầm chiếu nghỉ", tuple(bm["box_mm"])))
+        parts += [("cột chiếu nghỉ", tuple(p)) for p in bm.get("posts_mm") or []]
     walls = {w["id"]: w for w in spec.get("walls") or []}
     out = []
     for op in spec.get("openings") or []:
@@ -562,31 +762,58 @@ def raise_landings_over_doors(spec: dict, R: dict = None, extend_step_mm: int = 
         if not stair_door_clashes(st, spec, R):
             continue
         before = {k: st.get(k) for k in ("rect_mm", "flight1_risers", "landing_depth_mm")}
-        n1 = _try_splits(st)
-        ext = 0.0
-        if n1 is None and ext_max > 0 and (st.get("layout") or "u_turn_y") == "u_turn_y":
-            # lengthen at flight-1 start (low y), the landing end stays against its wall
-            rect0 = list(st["rect_mm"])
-            base_issues = (set(stair_wall_clash_issues(st, spec)), set(stair_floor_landing_issues(st, spec, R)), set(stair_hall_passage_issues(spec, R)))
-            e = float(extend_step_mm)
-            while e <= ext_max and n1 is None:
-                _set_rect(st, [rect0[0], rect0[1] - e, rect0[2], rect0[3] + e])
-                worse = (set(stair_wall_clash_issues(st, spec)) - base_issues[0]) or (set(stair_floor_landing_issues(st, spec, R)) - base_issues[1]) \
-                    or (set(stair_hall_passage_issues(spec, R)) - base_issues[2])
-                if not worse:
-                    n1 = _try_splits(st)
-                    if n1 is not None:
-                        ext = e
-                        break
-                e += float(extend_step_mm)
-            if n1 is None:
-                _set_rect(st, rect0)
+
+        def _attempt(st=st):
+            n1 = _try_splits(st)
+            ext = 0.0
+            if n1 is None and ext_max > 0 and (st.get("layout") or "u_turn_y") == "u_turn_y":
+                # lengthen at flight-1 start (low y), the landing end stays against its wall
+                rect0 = list(st["rect_mm"])
+                base_issues = (set(stair_wall_clash_issues(st, spec)), set(stair_floor_landing_issues(st, spec, R)), set(stair_hall_passage_issues(spec, R)))
+                e = float(extend_step_mm)
+                while e <= ext_max and n1 is None:
+                    _set_rect(st, [rect0[0], rect0[1] - e, rect0[2], rect0[3] + e])
+                    worse = (set(stair_wall_clash_issues(st, spec)) - base_issues[0]) or (set(stair_floor_landing_issues(st, spec, R)) - base_issues[1]) \
+                        or (set(stair_hall_passage_issues(spec, R)) - base_issues[2])
+                    if not worse:
+                        n1 = _try_splits(st)
+                        if n1 is not None:
+                            ext = e
+                            break
+                    e += float(extend_step_mm)
+                if n1 is None:
+                    _set_rect(st, rect0)
+            return n1, ext
+
+        # the landing beam at its rule depth first; if nothing clears the doors, the same search with the beam at
+        # stair_landing_beam_h_min_mm (flagged for the structural engineer), then the beam made as deep as still fits
+        h0 = float(R.get("stair_landing_beam_h_mm") or _EDGE_DEFAULTS["stair_landing_beam_h_mm"])
+        h_min = float(R.get("stair_landing_beam_h_min_mm") or 0)
+        n1, ext, h_used = None, 0.0, h0
+        for h in [h0] + ([h_min] if 0 < h_min < h0 else []):
+            if h < h0:
+                st["landing_beam_h_mm"] = int(h)
+            n1, ext = _attempt()
+            if n1 is not None:
+                h_used = h
+                break
+            st.pop("landing_beam_h_mm", None)
         if n1 is None:
             log.append({"stair": st["id"], "fixed": False, "clashes": stair_door_clashes(st, spec, R)})
             continue
+        if h_used < h0:
+            hh = math.floor(h0 / 10.0) * 10.0
+            while hh > h_used:
+                st["landing_beam_h_mm"] = int(hh)
+                if not stair_door_clashes(st, spec, R):
+                    break
+                hh -= 10.0
+            st["landing_beam_h_mm"] = int(max(hh, h_used))
         g = u_stair_geometry(st, float((spec.get("site") or {}).get("width_mm") or 0) or None)
         log.append({"stair": st["id"], "fixed": True, "flight1_risers": n1, "landing_depth_mm": st["landing_depth_mm"], "well_extended_mm": int(ext),
-                    "landing_underside_mm": int(g["landing_top_mm"] - float(R.get("stair_landing_thickness_mm", 180))), "before": before})
+                    "landing_underside_mm": int(g["landing_top_mm"] - float(R.get("stair_landing_thickness_mm", 180))), "before": before,
+                    **({"landing_beam_h_mm": st["landing_beam_h_mm"], "beam_reduced_from_mm": int(h0),
+                        "note": "dầm chiếu nghỉ hạ chiều cao để làm lanh tô cửa — kỹ sư kết cấu kiểm"} if st.get("landing_beam_h_mm") else {})})
     return log
 
 

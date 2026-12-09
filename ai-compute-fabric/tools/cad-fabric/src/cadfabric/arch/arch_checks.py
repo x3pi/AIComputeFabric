@@ -136,6 +136,33 @@ def stair_landing_door_issues(st_item: dict, spec: dict, R: dict) -> list:
     return out
 
 
+def stair_edge_issues(st_item: dict, spec: dict, R: dict) -> tuple:
+    """Outer edges of the stair as built (stair_studio.stair_edge_treatment): a mid-landing must bear on a landing
+    beam over a wall behind it (errors otherwise); notes list the open edges that get a guard + handrail and the beam
+    (span, on columns or not, reduced depth flagged for the structural engineer). -> (errors, notes)"""
+    if not st_item.get("rect_mm"):
+        return [], []
+    from .spec_schema import storey_elevations
+    from .stair_studio import stair_edge_treatment
+    elev = {k: float(v) for k, v in storey_elevations(spec).items()}
+    sid = st_item.get("storey_id")
+    h = {s["id"]: float(s.get("height_mm") or 3600) for s in spec.get("storeys") or []}
+    et = stair_edge_treatment(st_item, spec, elev.get(sid, 0.0), float(st_item.get("total_rise_mm") or h.get(sid, 3600.0)), R)
+    errs = [f"[{sid}] Chiếu nghỉ của {st_item['id']} {list(b)} không tựa tường nào trong {R.get('stair_wall_contact_tol_mm', 150)}mm: "
+            f"không có dầm chiếu nghỉ gối đỡ (thêm tường/cột hoặc dời ô thang)" for b in et["free_landings"]]
+    notes = []
+    for bm in et["landing_beams"]:
+        hb = bm["box_mm"][5] - bm["box_mm"][2]
+        notes.append(f"{st_item['id']}: dầm chiếu nghỉ trên {bm['wall']} nhịp {bm['span_mm']}mm"
+                     + (" gác lên cột trục" if bm["on_columns"] else " chỉ dưới mép chiếu nghỉ (cửa khác trong tường cao hơn đáy dầm)"
+                        + (f", {len(bm.get('posts_mm') or [])} cột chiếu nghỉ" if bm.get("posts_mm") else ""))
+                     + f", cao {hb:.0f}mm"
+                     + (" — HẠ CHIỀU CAO làm lanh tô cửa, kỹ sư kết cấu kiểm" if st_item.get("landing_beam_h_mm") else ""))
+    for g in et["guards"]:
+        notes.append(f"{st_item['id']}: mép hở (chênh cao tới {g['max_drop_mm']}mm) có lan can + tay vịn + dầm limon")
+    return errs, notes
+
+
 def _a2_context(spec: dict) -> dict:
     """Per-spec lookups for gate A2: walls, fixtures per storey, stair flight (tread) footprints per storey.
     Flights visible on a storey = the one leaving it and the one arriving from below; the landing strip on the max
@@ -358,6 +385,9 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
         a3_errors.extend(stair_landing_door_issues(st_item, spec, R))
         a3_errors.extend(stair_floor_landing_issues(st_item, spec, R))
         a3_errors.extend(stair_wall_clash_issues(st_item, spec))
+        e_err, e_notes = stair_edge_issues(st_item, spec, R)
+        a3_errors.extend(e_err)
+        stair_notes.extend(e_notes)
 
     results.append({
         "gate": "A3_stair_and_headroom",

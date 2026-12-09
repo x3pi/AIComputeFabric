@@ -116,8 +116,10 @@ class LiftTheLanding(unittest.TestCase):
         spec = _restaurant("rev11")
         log = {x["stair"]: x for x in stair_studio.raise_landings_over_doors(spec, R)}
         self.assertTrue(all(x["fixed"] for x in log.values()), log)
-        self.assertEqual(log["STAIR-F2"]["flight1_risers"], 14)
-        self.assertEqual(log["STAIR-F2"]["well_extended_mm"], 0)
+        # 12-09 (0.35): the landing beam (300 deep under the landing top) is part of the stair as built, so the F2
+        # landing must clear the door head by the beam too: 15 risers in flight 1 (14 -> top 2400, beam 2100 < 2200)
+        self.assertEqual(log["STAIR-F2"]["flight1_risers"], 15)
+        self.assertEqual(log["STAIR-F2"]["well_extended_mm"], 20)
         self.assertEqual(log["STAIR-F1"]["flight1_risers"], 15)
         self.assertEqual(log["STAIR-F1"]["well_extended_mm"], 160)   # 14 x 290 + 900 landing = 4960 = 4800 + 160
         self.assertGreaterEqual(log["STAIR-F1"]["landing_underside_mm"], 2200)

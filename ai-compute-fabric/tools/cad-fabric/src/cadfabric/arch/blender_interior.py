@@ -806,6 +806,81 @@ def build_architectural_stair_3d(bpy, spec: dict, st_it: dict, z_base_mm: float,
             mat_xf.translation = (v_a + v_b) * 0.5
             bmesh.ops.create_cone(rail_bm, cap_ends=True, cap_tris=False, segments=14, radius1=0.024, radius2=0.024, depth=dv.length + 0.04, matrix=mat_xf)
 
+    # 5. Outer edges (stair_studio.stair_edge_treatment — the same data the gates read): a guard + handrail on every
+    # open edge that drops more than stair_guard_min_drop_mm, a closed stringer dressing that edge, and the landing beam
+    # on the wall behind the landing (spans column to column; its underside is the lintel of a door in that wall).
+    try:
+        from .stair_studio import stair_edge_treatment
+    except ImportError:
+        from stair_studio import stair_edge_treatment
+    srules = spec.get("_stair_rules") or {}
+    edge = stair_edge_treatment(st_it, spec, z_base_mm, total_rise_mm, srules)
+    g_h = float(srules.get("stair_guard_height_mm") or 920) / 1000.0
+    stringer_on = srules.get("stair_open_side_stringer", True)
+    str_bm = bmesh.new()
+
+    def _band(bm, a, b, out_xy, o0, o1, za0, za1, zb0, zb1):
+        ox, oy = out_xy
+        pts = [(a[0] + ox * o0, a[1] + oy * o0, za0), (b[0] + ox * o0, b[1] + oy * o0, zb0),
+               (b[0] + ox * o1, b[1] + oy * o1, zb0), (a[0] + ox * o1, a[1] + oy * o1, za0),
+               (a[0] + ox * o0, a[1] + oy * o0, za1), (b[0] + ox * o0, b[1] + oy * o0, zb1),
+               (b[0] + ox * o1, b[1] + oy * o1, zb1), (a[0] + ox * o1, a[1] + oy * o1, za1)]
+        vs = [bm.verts.new(p) for p in pts]
+        for f_idx in ((0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)):
+            bm.faces.new([vs[k] for k in f_idx])
+
+    zb = z_base_mm / 1000.0
+    for gd in edge["guards"]:
+        pts = [(x / 1000.0, y / 1000.0, z / 1000.0) for x, y, z in gd["points"]]
+        out_xy = tuple(gd["outward"])
+        for a, b in zip(pts, pts[1:]):
+            if math.hypot(b[0] - a[0], b[1] - a[1]) < 0.05:
+                continue
+            # glass infill (9 mm) on the walking line, top rail at the guard height
+            _band(glass_bm, a, b, out_xy, -glass_t, glass_t, a[2] + 0.04, a[2] + g_h - 0.03, b[2] + 0.04, b[2] + g_h - 0.03)
+            v_a, v_b = Vector((a[0], a[1], a[2] + g_h)), Vector((b[0], b[1], b[2] + g_h))
+            dv = v_b - v_a
+            if dv.length > 0.1:
+                mat_xf = dv.to_track_quat("Z", "Y").to_matrix().to_4x4()
+                mat_xf.translation = (v_a + v_b) * 0.5
+                bmesh.ops.create_cone(rail_bm, cap_ends=True, cap_tris=False, segments=14, radius1=0.024, radius2=0.024, depth=dv.length + 0.04, matrix=mat_xf)
+            if stringer_on:
+                # closed stringer: 30 mm board just outside the stair edge, 60 mm above the walking line down past the waist
+                # (the walking line runs through tread centres: on a flight the nosings stand hr/2 above it, so the
+                # top edge clears them by 50 mm; the board overlaps the tread ends by 5 mm — no tread end shows)
+                flat = abs(b[2] - a[2]) < 0.005
+                dep = 0.22 if flat else 0.36
+                up = 0.05 if flat else hr_m * 0.5 + 0.05
+                _band(str_bm, a, b, out_xy, 0.030, 0.060, max(zb, a[2] - dep), a[2] + up, max(zb, b[2] - dep), b[2] + up)
+        if stringer_on and pts:
+            # from the first tread down to the floor at the flight start (the stair edge)
+            a = pts[0] if pts[0][2] <= pts[-1][2] else pts[-1]
+            nb = pts[1] if a is pts[0] else pts[-2]
+            dxy = (a[0] - nb[0], a[1] - nb[1])
+            L = math.hypot(*dxy) or 1.0
+            run_m = (a[2] - zb) / max(1e-6, (nb[2] - a[2]) / L) if nb[2] > a[2] else 0.0
+            if 0.0 < run_m < 1.0:
+                f = (a[0] + dxy[0] / L * run_m, a[1] + dxy[1] / L * run_m, zb)
+                _band(str_bm, f, a, out_xy, 0.030, 0.060, zb, zb + 0.05, max(zb, a[2] - 0.36), a[2] + hr_m * 0.5 + 0.05)
+    if len(str_bm.verts):
+        bmesh.ops.recalc_face_normals(str_bm, faces=str_bm.faces)
+        me_s = bpy.data.meshes.new(f"{sid_id}_Stringer")
+        str_bm.to_mesh(me_s)
+        ob_s = bpy.data.objects.new(f"{sid_id}_Stringer", me_s)
+        ob_s.data.materials.append(base_mats["stucco_cream"])
+        link_col(ob_s, col_main)
+    str_bm.free()
+    for bi, bmd in enumerate(edge["landing_beams"]):
+        x0, y0, z0, x1, y1, z1 = (v / 1000.0 for v in bmd["box_mm"])
+        _add_beveled_box(bpy, link_col, f"{sid_id}_LandingBeam" + (f"_{bi + 1}" if bi else ""),
+                         0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.5 * (z0 + z1 - tread_th), x1 - x0, y1 - y0, (z1 - z0) - tread_th,
+                         0.0, base_mats["stucco_cream"], col_main, bevel_m=0.006)
+        for pi, pb in enumerate(bmd.get("posts_mm") or []):
+            px0, py0, pz0, px1, py1, pz1 = (v / 1000.0 for v in pb)
+            _add_beveled_box(bpy, link_col, f"{sid_id}_LandingPost_{bi + 1}_{pi + 1}",
+                             0.5 * (px0 + px1), 0.5 * (py0 + py1), 0.5 * (pz0 + pz1), px1 - px0, py1 - py0, pz1 - pz0,
+                             0.0, base_mats["stucco_cream"], col_main, bevel_m=0.006)
+
     if len(glass_bm.verts):
         bmesh.ops.recalc_face_normals(glass_bm, faces=glass_bm.faces)
         me_g = bpy.data.meshes.new(f"{sid_id}_GlassBalustrades")

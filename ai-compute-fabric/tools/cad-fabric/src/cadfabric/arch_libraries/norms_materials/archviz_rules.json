@@ -459,6 +459,7 @@
   "asset_gaps": {
     "_note": "Sổ thiếu mẫu bàn giao (reports/So_Thieu_Mau_3D.md). Ghi chú theo nhóm: ảnh hưởng, văn phòng cần cung cấp gì, đã thử gì. Nhóm có trong đây nhưng chưa có mẫu duyệt cũng vào sổ.",
     "by_category": {
+      "vegetation.planter_band": {"impact": "Bồn cây biển hiệu/sân thượng chưa thành mảng lá nhiệt đới rậm tràn bồn như ảnh mẫu (chủ đầu tư chê 2026-12-09 'cây lá không thật').", "need": "2+ mẫu cây lá to nhiệt đới (monstera, trầu bà, philodendron; có dây rủ) glTF thật, nhiều cây/biến thể trong 1 file, giấy phép render thương mại — nhập bằng arch asset-import.", "tried": "Poly Haven 2026-12-09: không có monstera/philodendron/pothos; đang dùng anthurium, calathea, pachira_aquatica_01, fern_02 xếp dày (overlap 0.65)."},
       "people.": {"impact": "Ảnh thiếu tỷ lệ người, critic trừ điểm 'sinh khí'.", "need": "2+ mẫu người quét 3D (glTF/FBX, cao thật 1,55-1,80 m), giấy phép cho phép render thương mại.", "tried": "Poly Haven/ambientCG không có người CC0."},
       "vehicle.motorbike": {"impact": "Phố Việt thiếu xe máy đỗ vỉa hè.", "need": "1+ mẫu xe máy (glTF, ~1,9 m dài), giấy phép render thương mại.", "tried": "Không có trong kho CC0 đã tra."},
       "sanitary.": {"impact": "Khu WC dùng khối thủ tục, không lên ảnh hero.", "need": "Bồn cầu, lavabo của hãng (mẫu nhà cung cấp).", "tried": "Không có trong kho CC0 đã tra."},
@@ -519,7 +520,8 @@
                      "slot_overrides": {
                        "planter_band": {"_note": "Hàng rào lá trên bồn (cf_slot do builder gắn): xếp dày các cây rời (bộ nhiều cây, variants=objects) theo kích thước thật, không chậu. Không có mẫu -> quay về fill row.",
                                         "fill": "band", "band_asset_categories": ["vegetation.planter_band"], "min_h_m": 0.25, "max_overhang_ratio": 1.6,
-                                        "overlap": 0.5, "max_rows": 3, "scale_jitter": [0.9, 1.15], "yaw_jitter_deg": 20}
+                                        "overlap": 0.65, "max_rows": 3, "scale_jitter": [0.95, 1.3], "yaw_jitter_deg": 25, "max_height_ratio": 1.4,
+                                        "_decision": "2026-12-09: chủ đầu tư chê cây bồn thưa, không thật như ảnh mẫu (mảng lá nhiệt đới rậm tràn bồn): dày hơn (overlap 0.65), cây to nhỏ khác nhau hơn, thêm pachira + dương xỉ; cây cao hơn 1.4 x bồn không dùng (không che kính)."}
                      }}
     }
   },

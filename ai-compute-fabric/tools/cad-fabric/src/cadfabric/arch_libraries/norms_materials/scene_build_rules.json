@@ -38,7 +38,10 @@
   },
   "sheer_curtain": {
     "_note": "Rèm voan sau kính (opening.sheer_curtain). open_fraction = phần ô kính để trống ở giữa (rèm dồn 2 bên); 0 = khép kín. Rèm khép kín sau kính làm cả mảng kính trông đục khi nhìn từ phố (critic 12-08).",
-    "open_fraction": 0.6, "stack": "both_sides", "pleat_pitch_m": 0.08, "stacked_pitch_m": 0.05, "min_stack_m": 0.2
+    "open_fraction": 0.6, "stack": "both_sides", "pleat_pitch_m": 0.12, "stacked_pitch_m": 0.07, "min_stack_m": 0.2,
+    "folds": {"_note": "2026-12-09: rèm là tấm vải lượn sóng liền (không phải hộp nan): amplitude_m = độ sâu nửa nếp, mỗi nếp sâu nông khác nhau (amplitude_jitter), loe ở gấu (hem_flare), túm ở băng đầu rèm (heading_pinch). pitch ở trên = 1 chu kỳ nếp.",
+              "amplitude_m": 0.035, "amplitude_jitter": 0.35, "samples_per_fold": 10, "hem_flare": 0.35, "heading_pinch": 0.55,
+              "rows": [0.0, 0.04, 0.25, 0.5, 0.75, 0.93, 0.97, 1.0]}
   },
   "pendants": {
     "_note": "Đèn thả mây theo cụm. energy = W Blender (điểm sáng). Cord tính từ trần hoàn thiện.",
