@@ -104,3 +104,61 @@ class LookTargetTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LookTargetAlignTest(unittest.TestCase):
+    def test_dtw_follows_shifted_floor_bands(self):
+        import numpy as np
+        # model: dark band (glass) at rows 40-60 of 160; reference: same band at rows 60-80 (taller ground floor)
+        a = np.zeros((160, 4))
+        b = np.zeros((160, 4))
+        a[40:60, 0] = 3.0
+        b[60:80, 0] = 3.0
+        mp = lt._dtw_rows(a, b, band=0.3)
+        self.assertTrue(55 <= mp[50] <= 75)  # middle of the band follows the band
+        self.assertTrue(all(mp[i] <= mp[i + 1] + 1e-9 for i in range(159)))  # monotonic
+
+    def test_erode_drops_edge_points(self):
+        zones = {"A": [[i * 0.1, j * 0.1] for i in range(6) for j in range(6)], "B": [[i * 0.1, 0.6] for i in range(6)]}
+        out = lt._erode_points(zones, 1)
+        self.assertEqual(sorted(map(tuple, out["A"])), sorted((i * 0.1, j * 0.1) for i in range(1, 5) for j in range(1, 5)))
+        self.assertEqual(out["B"], [])
+
+    def test_zone_box_and_reviewer_choice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, "r.png")
+            _ref(p)
+            _project(tmp)
+            # reviewer box on the wood band only -> exact wood colour even if the points would land elsewhere
+            rec = lt.extract_look_target(tmp, "rev1", p, dict(CFG, align="linear"), ref_box=[0.3, 0.1, 0.7, 0.9],
+                                         zone_boxes={"LOOK_WOOD": [0.32, 0.51, 0.68, 0.57]})
+            self.assertEqual(rec["zones"]["LOOK_WOOD"]["target_hex"], "#C49664")
+            self.assertEqual(rec["zones"]["LOOK_WOOD"]["reviewer_box"], [0.32, 0.51, 0.68, 0.57])
+            appr = lt.approve_look_target(tmp, "T", zones=["LOOK_WOOD"])
+            self.assertEqual(appr["use_zones"], ["LOOK_WOOD"])
+            inj = lt.inject_look_zones({"look_target": CFG}, tmp)
+            self.assertEqual([z["zone_id"] for z in inj["scene_checks"]["color_zones"]], ["LOOK_WOOD"])
+            with self.assertRaises(ValueError):
+                lt.approve_look_target(tmp, "T", zones=["NOPE"])
+
+    def test_unreliable_zone_not_used_by_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, "r.png")
+            _ref(p)
+            im = Image.open(p)
+            d = ImageDraw.Draw(im)
+            for k in range(0, 160, 7):  # stripes (period off the probe grid) over the wall: dark/light mix -> big spread
+                d.rectangle((120 + k, 60, 122 + k, 540), fill=(30, 30, 30))
+            im.save(p)
+            _project(tmp)
+            rec = lt.extract_look_target(tmp, "rev1", p, dict(CFG, align="linear"), ref_box=[0.3, 0.1, 0.7, 0.9])
+            self.assertFalse(rec["zones"]["LOOK_WALL"]["reliable"])
+            appr = lt.approve_look_target(tmp, "T")
+            self.assertNotIn("LOOK_WALL", appr["use_zones"])
+
+
+class TrimTest(unittest.TestCase):
+    def test_outliers_on_either_side_are_dropped(self):
+        s = [[10, 10, 10]] * 2 + [[200, 180, 150]] * 12 + [[255, 255, 255]] * 2  # a frame + a lamp among wall samples
+        m = lt._trimmed_mean_rgb(s, 0.2)
+        self.assertEqual([int(round(v)) for v in m], [200, 180, 150])

@@ -429,8 +429,10 @@ def cmd_look_target(a):
     only an approved target is used by gate G16 and by `arch tune`."""
     from .archviz import director, look_target
     if a.approve:
-        rec = look_target.approve_look_target(a.project, a.approved_by or "KTS_CT")
-        print(json.dumps({k: rec.get(k) for k in ("status", "approved_by", "approved_at", "zones", "evidence")}, ensure_ascii=False, indent=2))
+        zs = [z.strip() for z in (a.zones or "").split(",") if z.strip()] or None
+        rec = look_target.approve_look_target(a.project, a.approved_by or "KTS_CT", zones=zs)
+        print(json.dumps({k: rec.get(k) for k in ("status", "approved_by", "approved_at", "use_zones", "zones", "evidence")},
+                         ensure_ascii=False, indent=2))
         return 0
     if not a.ref:
         print("--ref <ảnh mẫu> là bắt buộc (hoặc --approve)", file=sys.stderr)
@@ -442,7 +444,16 @@ def cmd_look_target(a):
     if box is not None and len(box) != 4:
         print("--ref-box dạng x0,y0,x1,y1 (tỉ lệ 0..1 của ảnh mẫu)", file=sys.stderr)
         return 2
-    rec = look_target.extract_look_target(a.project, a.rev, a.ref, cfg, shot=a.shot or None, ref_box=box)
+    zboxes = {}
+    for item in a.zone_box or []:
+        try:
+            zid, vals = item.split("=", 1)
+            zboxes[zid.strip()] = [float(v) for v in vals.split(",")]
+            assert len(zboxes[zid.strip()]) == 4
+        except (ValueError, AssertionError):
+            print(f"--zone-box dạng LOOK_WOOD=x0,y0,x1,y1 (0..1): {item}", file=sys.stderr)
+            return 2
+    rec = look_target.extract_look_target(a.project, a.rev, a.ref, cfg, shot=a.shot or None, ref_box=box, zone_boxes=zboxes)
     print(json.dumps(rec, ensure_ascii=False, indent=2))
     return 0
 
@@ -721,8 +732,10 @@ def main(argv=None):
     p.add_argument("--ref", default="", help="ảnh mẫu (chụp/vẽ chính diện mặt tiền)")
     p.add_argument("--ref-box", default="", help="khung nhà chính trên ảnh mẫu x0,y0,x1,y1 (0..1); bỏ trống = tự nhận theo nền trời")
     p.add_argument("--shot", default="", help="tiền tố ảnh, vd 01_")
+    p.add_argument("--zone-box", action="append", default=[], help="người duyệt khoanh phần đó trên ảnh mẫu: LOOK_WOOD=x0,y0,x1,y1 (0..1), lặp lại được")
     p.add_argument("--approve", action="store_true")
     p.add_argument("--approved-by", default="")
+    p.add_argument("--zones", default="", help="khi --approve: chỉ dùng các vùng này (vd LOOK_WALL,LOOK_WOOD); bỏ trống = các vùng đo tin cậy")
     p.set_defaults(fn=cmd_look_target)
 
     p = sub.add_parser("asset-import", help="Nhập model/vật liệu của văn phòng vào kho asset (chuẩn hoá Blender, giấy phép, duyệt)")
