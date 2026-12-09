@@ -715,6 +715,12 @@ def build_architectural_stair_3d(bpy, spec: dict, st_it: dict, z_base_mm: float,
         for si, (x0, y0, x1, y1, zt) in enumerate(steps):
             cx_s, cy_s = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
             sx_s, sy_s = abs(x1 - x0), abs(y1 - y0)
+            # riser wedges stop 3 mm short of the flight sides: their side faces used to be coplanar with the waist
+            # slab sides and z-fought (striped "hatch" on every step end in the 3D viewer)
+            if dec["layout"] == "u_turn_x":
+                y0, y1 = y0 + 0.003, y1 - 0.003
+            else:
+                x0, x1 = x0 + 0.003, x1 - 0.003
             z_bot_step = zt - hr_m
             z_top_riser = zt - tread_th
             if dec["layout"] == "u_turn_x":

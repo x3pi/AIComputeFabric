@@ -660,6 +660,13 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   let curDpr = baseDpr;
   renderer.setPixelRatio(baseDpr);
   if ("outputColorSpace" in renderer && THREE.SRGBColorSpace) renderer.outputColorSpace = THREE.SRGBColorSpace;
+  // Five lights + studio env summed linearly clipped light walls to white (glare). Neutral tone mapping compresses
+  // highlights while keeping material colours; exposure is adjustable (opts.exposure / localStorage cf.v3.exposure).
+  if (THREE.NeutralToneMapping !== undefined) {
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    const storedExp = parseFloat((() => { try { return localStorage.getItem("cf.v3.exposure"); } catch (_) { return null; } })());
+    renderer.toneMappingExposure = Number.isFinite(opts.exposure) ? opts.exposure : (Number.isFinite(storedExp) ? storedExp : 0.8);
+  }
   host.replaceChildren(renderer.domElement);
   renderer.domElement.style.cssText = "display:block;width:100%;height:100%";
   renderer.domElement.setAttribute("role", "img");
