@@ -629,10 +629,21 @@ def _building_uv_box(spec: dict, sc, cam) -> list:
     D = float((spec.get("site") or {}).get("depth_mm") or 0) / 1000.0
     if W <= 0:
         return None
+    hidden_cols = set()
+
+    def _walk(lc, hidden):
+        h = hidden or lc.exclude or lc.collection.hide_render
+        if h:
+            hidden_cols.add(lc.collection.name)
+        for ch in lc.children:
+            _walk(ch, h)
+    _walk(bpy.context.view_layer.layer_collection, False)
     zmax, ymin = 0.0, None
     for ob in bpy.data.objects:
         if ob.type != "MESH" or ob.hide_render or ob.name.startswith(("CTX_", "CF_", "STREET", "Street")):
             continue
+        if any(c.name in hidden_cols for c in ob.users_collection):
+            continue  # not in the render (MEP systems, cutaway helpers...)
         cs = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
         cx = sum(c.x for c in cs) / 8.0
         cy = sum(c.y for c in cs) / 8.0
