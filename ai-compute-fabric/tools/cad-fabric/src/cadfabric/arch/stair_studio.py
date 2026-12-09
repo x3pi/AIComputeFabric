@@ -678,4 +678,11 @@ def upgrade_spec_vertical_circulation(spec: dict) -> dict:
         spec["vertical_circulation_summary"]["treads_declared_as_built"] = tread_fix
     if door_moves:
         spec["vertical_circulation_summary"]["doors_adjusted"] = door_moves
+    # Dining sets carry real chairs (catalog seating): keep them in the room, off furniture and out of door approaches.
+    from .design_rules import load_design_rules as _ldr_seat
+    from .lib_store import load_catalog as _lc_seat
+    from .seating import clear_seating
+    seat_moves = clear_seating(spec, _lc_seat()["items"], _ldr_seat())
+    if seat_moves:
+        spec.setdefault("interior_layout_summary", {})["seating_adjusted"] = seat_moves
     return spec

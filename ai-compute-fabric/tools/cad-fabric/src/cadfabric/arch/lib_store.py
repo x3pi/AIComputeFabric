@@ -44,7 +44,8 @@ def render_spec_extras(spec: dict) -> dict:
     """Data a Blender scene build needs beside the spec (one place, used by the studio render AND ArchViz):
     scene rules (base -> office -> spec overrides) and catalog `render_profile`s (+ bbox) by SKU."""
     items = load_catalog().get("items") or {}
-    return {"_scene_rules": load_scene_build_rules(spec=spec),
+    from .seating import seating_extras
+    return {"_scene_rules": load_scene_build_rules(spec=spec), "_seating": seating_extras(items),
             "_render_profiles": {k: dict(v["render_profile"], bbox_mm=v.get("bbox_mm")) for k, v in items.items()
                                  if isinstance(v, dict) and isinstance(v.get("render_profile"), dict)}}
 

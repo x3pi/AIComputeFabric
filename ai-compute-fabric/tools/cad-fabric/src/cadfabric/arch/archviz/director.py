@@ -322,6 +322,15 @@ def build_material_mapping(approved_reg: dict[str, dict]) -> dict:
     return mapping
 
 
+def design_product_for(sku: str):
+    """Chair product the design uses for a set SKU (catalog seating resolved by seating.resolve), else None."""
+    from ..lib_store import load_catalog
+    from ..seating import resolve
+    item = (load_catalog().get("items") or {}).get(sku)
+    r = resolve(dict(item, id=sku)) if isinstance(item, dict) else None
+    return r["chair_ref"] if r else None
+
+
 def clamp_to_scale_range(target_h_m, dims_mm, rng_lo_hi=None):
     """Keep a requested height inside the asset's undistorted scale range (gates.scale_factor_range, same rule G05
     checks): a 4.6 m model is not stretched to a 7.5 m street tree; it stops at the range edge."""
@@ -463,6 +472,10 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
             cands = sorted((a for a, r in approved_reg.items() if r.get("kind") == "model_3d" and r.get("category") == gr["category"]
                             and (r.get("meta") or {}).get("dimensions_mm")),
                            key=lambda a: (-style_score(approved_reg[a], prefs), cycle_idx.get("grp:" + a, 0), a))
+            if gr.get("use_design_product"):
+                # the design names the product (catalog seating): render exactly that one, or keep the design primitive
+                ref = design_product_for(sku)
+                cands = [a for a in cands if a == ref]
             group_replacements.append({
                 "rule_id": gr["id"], "parent_element_id": fid, "storey_id": sid, "space_id": sp_id,
                 "part_regex": gr["part_regex"].replace("{fid}", re.escape(fid)),

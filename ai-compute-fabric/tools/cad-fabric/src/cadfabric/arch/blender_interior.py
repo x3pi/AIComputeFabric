@@ -397,7 +397,7 @@ def build_bespoke_fixture_3d(bpy, Euler, fx: dict, imats: dict, base_mats: dict,
         box_loc("TableTop", 0.0, 0.0, 0.74, 2.20, 0.96, 0.05, imats["wood_pri"], bev=0.022)
         for lx_t in (-0.86, 0.86):
             box_loc(f"Trestle_{lx_t}", lx_t, 0.0, 0.36, 0.10, 0.64, 0.72, imats["wood_sec"], bev=0.018)
-        for ci, cx_c in enumerate((-0.78, -0.26, 0.26, 0.78)):
+        for ci, cx_c in enumerate(() if fx.get("_design_chairs") else (-0.78, -0.26, 0.26, 0.78)):  # design chairs drawn by caller
             for side_s, sy_c in (("F", -0.60), ("B", 0.60)):
                 box_loc(f"ChSeat_{side_s}_{ci}", cx_c, sy_c, 0.45, 0.44, 0.44, 0.07, imats["upholstery"], bev=0.022)
                 back_y = sy_c - 0.19 if side_s == "F" else sy_c + 0.19

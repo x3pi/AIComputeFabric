@@ -247,13 +247,20 @@ class TestArchvizRulesAreData(unittest.TestCase):
         spec = nl_planner.compile_building_program_to_spec({"project_name": "Quán", "building_type": "fnb_shophouse", "width_mm": 5000, "depth_mm": 18000, "floors": 3})
         if not any("DINING-TABLE" in str(f.get("sku")) for f in spec.get("fixtures") or []):
             self.skipTest("planner produced no dining tables")
-        reg = {"mod_chair_a": _reg("mod_chair_a", "furniture.dining_chair", [430, 570, 970]),
+        # 0.31.5: only the design chair (catalog seating) may stand in for the design chairs, and only with real dims
+        design = director.design_product_for("FURN-DINING-TABLE-4SEAT")
+        reg = {design: _reg(design, "furniture.dining_chair", [432, 540, 956]),
+               "mod_chair_a": _reg("mod_chair_a", "furniture.dining_chair", [430, 570, 970]),
                "mod_chair_nodims": _reg("mod_chair_nodims", "furniture.dining_chair")}
         man = director.compose_archviz_scene_manifest(spec, reg, seed=1)
         grs = [g for g in man["group_replacements"] if g["rule_id"] == "dining_chairs"]
         self.assertTrue(grs)
-        self.assertEqual([c["asset_id"] for c in grs[0]["candidate_assets"]], ["mod_chair_a"])
+        self.assertEqual([c["asset_id"] for c in grs[0]["candidate_assets"]], [design])
         self.assertTrue(all(g["boq_impact_vnd"] == 0 for g in grs))
+        reg[design] = _reg(design, "furniture.dining_chair")  # design chair without real dimensions -> no stand-in
+        man = director.compose_archviz_scene_manifest(spec, reg, seed=1)
+        grs = [g for g in man["group_replacements"] if g["rule_id"] == "dining_chairs"]
+        self.assertTrue(all(g["candidate_assets"] == [] for g in grs))
 
     def test_floor_pots_use_real_size_not_scaled_desk_plants(self):
         spec = _villa_spec()

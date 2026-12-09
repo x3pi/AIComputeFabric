@@ -301,6 +301,44 @@ def _default_storey_plans(params: dict) -> list[dict]:
     return plans
 
 
+def _bbox(sku: str) -> list:
+    return [float(v) for v in (load_catalog()["items"].get(sku) or {}).get("bbox_mm") or [600, 600, 750]]
+
+
+def _set_env(sku: str) -> list:
+    """Plan footprint of a dining set INCLUDING its real chairs (catalog seating)."""
+    from .seating import envelope_mm
+    return [float(v) for v in envelope_mm(dict(load_catalog()["items"][sku], id=sku))]
+
+
+def _seat_gaps() -> tuple:
+    from .design_rules import load_design_rules
+    R = load_design_rules()
+    return float(R["dining_set_gap_mm"]), float(R["dining_set_wall_gap_mm"])
+
+
+def _seating_grid(x0: float, x1: float, y0: float, y1: float, env: list, gap: float) -> list:
+    """Centres of as many set envelopes `env` [w, d] as fit in [x0..x1] x [y0..y1] with `gap` between them,
+    spread evenly to the band edges (row-major, front row first)."""
+    aw, ad = x1 - x0, y1 - y0
+    nc = int((aw + gap) // (env[0] + gap)) if aw >= env[0] else 0
+    nr = int((ad + gap) // (env[1] + gap)) if ad >= env[1] else 0
+    xs = [x0 + env[0] / 2.0 + i * ((aw - env[0]) / (nc - 1) if nc > 1 else 0) for i in range(nc)] if nc != 1 else [(x0 + x1) / 2.0]
+    ys = [y0 + env[1] / 2.0 + j * ((ad - env[1]) / (nr - 1) if nr > 1 else 0) for j in range(nr)] if nr != 1 else [(y0 + y1) / 2.0]
+    return [(x, y) for y in ys for x in xs] if nc and nr else []
+
+
+def furniture_min_depth_mm(preset: str) -> float:
+    """Room depth the furniture preset needs, from the real set envelopes (2 rows of 4-seat sets / the VIP set)."""
+    p = str(preset or "").strip().lower()
+    gap, wg = _seat_gaps()
+    if p in ("dining_hall", "cafe_tables"):
+        return 2 * _set_env("FURN-DINING-TABLE-4SEAT")[1] + gap + 2 * wg
+    if p == "vip_round":
+        return _set_env("FURN-VIP-ROUND-10SEAT")[1] + 2 * wg
+    return 0.0
+
+
 def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list, z_fl: int, preset: str, is_ground_front: bool = False):
     """Place verified `AL1` catalog furniture inside any solved room bounding box `[rx, ry, rw, rd]`."""
     rx, ry, rw, rd = rect_mm
@@ -311,42 +349,61 @@ def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list
         return
 
     if p in ("dining_hall", "cafe_tables"):
-        cols = [rx + int(rw * 0.30), rx + int(rw * 0.70)] if rw >= 3600 else [cx]
-        rows = [ry + 950, ry + 2650, ry + 4350] if rd >= 5400 else ([ry + 1200, ry + 3200] if rd >= 3800 else [cy])
-        idx = 1
-        for r_y in rows:
-            if r_y + 600 > ry + rd - 450:
-                continue
-            for c_x in cols:
+        gap, wg = _seat_gaps()
+        y_hi = ry + rd - wg
+        if is_ground_front and rw >= 3600 and rd >= 5200:
+            disp_y = ry + rd - 350
+            fixtures.append({
+                "id": f"FX-{sid}-DISPLAY",
+                "storey_id": sid,
+                "space_id": space_id,
+                "sku": "FURN-DISPLAY-HERITAGE-3200",
+                "pos_mm": [cx, disp_y, z_fl],
+                "rot_deg": 0,
+            })
+            y_hi = disp_y - _bbox("FURN-DISPLAY-HERITAGE-3200")[1] / 2.0 - gap
+        for idx, (c_x, r_y) in enumerate(_seating_grid(rx + wg, rx + rw - wg, ry + wg, y_hi, _set_env("FURN-DINING-TABLE-4SEAT"), gap), start=1):
+            fixtures.append({
+                "id": f"FX-{sid}-{space_id[-4:]}-T{idx}",
+                "storey_id": sid,
+                "space_id": space_id,
+                "sku": "FURN-DINING-TABLE-4SEAT",
+                "pos_mm": [int(c_x), int(r_y), z_fl],
+                "rot_deg": 0,
+            })
+
+    elif p == "vip_round":
+        # The VIP set incl. its 10 real chairs (catalog seating) must fit beside the service bar; else drop the bar,
+        # else fall back to 4-seat sets. Gaps are rules (dining_set_gap_mm / dining_set_wall_gap_mm).
+        gap, wg = _seat_gaps()
+        env_v = _set_env("FURN-VIP-ROUND-10SEAT")
+        bar_d = _bbox("KIT-PANTRY-SERVICE-1800")[1]
+        with_bar = rw >= 3600 and rd >= 4600
+        x_lo = (rx + 750 + bar_d / 2.0 + gap) if with_bar else rx + wg
+        if with_bar and (rx + rw - wg - x_lo < env_v[0]):
+            with_bar, x_lo = False, rx + wg
+        y_lo, y_hi, x_hi = ry + wg, ry + rd - wg, rx + rw - wg
+        if x_hi - x_lo >= env_v[0] and y_hi - y_lo >= env_v[1]:
+            fixtures.append({
+                "id": f"FX-{sid}-{space_id[-4:]}-VIP",
+                "storey_id": sid,
+                "space_id": space_id,
+                "sku": "FURN-VIP-ROUND-10SEAT",
+                "pos_mm": [int((x_lo + x_hi) / 2), int((y_lo + y_hi) / 2), z_fl],
+                "rot_deg": 0,
+            })
+        else:
+            with_bar = False
+            for idx, (c_x, r_y) in enumerate(_seating_grid(rx + wg, rx + rw - wg, ry + wg, ry + rd - wg, _set_env("FURN-DINING-TABLE-4SEAT"), gap), start=1):
                 fixtures.append({
-                    "id": f"FX-{sid}-{space_id[-4:]}-T{idx}",
+                    "id": f"FX-{sid}-{space_id[-4:]}-VIP" + ("" if idx == 1 else str(idx)),
                     "storey_id": sid,
                     "space_id": space_id,
                     "sku": "FURN-DINING-TABLE-4SEAT",
                     "pos_mm": [int(c_x), int(r_y), z_fl],
                     "rot_deg": 0,
                 })
-                idx += 1
-        if is_ground_front and rw >= 3600 and rd >= 5200:
-            fixtures.append({
-                "id": f"FX-{sid}-DISPLAY",
-                "storey_id": sid,
-                "space_id": space_id,
-                "sku": "FURN-DISPLAY-HERITAGE-3200",
-                "pos_mm": [cx, ry + rd - 350, z_fl],
-                "rot_deg": 0,
-            })
-
-    elif p == "vip_round":
-        fixtures.append({
-            "id": f"FX-{sid}-{space_id[-4:]}-VIP",
-            "storey_id": sid,
-            "space_id": space_id,
-            "sku": "FURN-VIP-ROUND-10SEAT" if (rw >= 3200 and rd >= 3200) else "FURN-DINING-TABLE-4SEAT",
-            "pos_mm": [cx, cy, z_fl],
-            "rot_deg": 0,
-        })
-        if rw >= 3600 and rd >= 4600:
+        if with_bar:
             fixtures.append({
                 "id": f"FX-{sid}-{space_id[-4:]}-BAR",
                 "storey_id": sid,
@@ -426,13 +483,17 @@ def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list
             "pos_mm": [rx + 900, cy, z_fl],
             "rot_deg": 90,
         })
-        if rw >= 3600:
+        gap, wg = _seat_gaps()
+        cells = _seating_grid(rx + 900 + _bbox("KIT-HOME-CABINET-2800")[1] / 2.0 + gap, rx + rw - wg, ry + wg, ry + rd - wg,
+                              _set_env("FURN-DINING-TABLE-4SEAT"), gap)
+        if cells:
+            c_x, r_y = cells[len(cells) // 2]
             fixtures.append({
                 "id": f"FX-{sid}-KIT-TBL",
                 "storey_id": sid,
                 "space_id": space_id,
                 "sku": "FURN-DINING-TABLE-4SEAT",
-                "pos_mm": [rx + rw - 1350, cy, z_fl],
+                "pos_mm": [int(c_x), int(r_y), z_fl],
                 "rot_deg": 0,
             })
 
@@ -445,17 +506,17 @@ def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list
             "pos_mm": [rx + 850, cy, z_fl],
             "rot_deg": 90,
         })
-        if rw >= 3600 and rd >= 3800:
-            t_rows = [ry + int(rd * 0.32), ry + int(rd * 0.68)] if rd >= 4800 else [cy]
-            for ti, ty in enumerate(t_rows, start=1):
-                fixtures.append({
-                    "id": f"FX-{sid}-{space_id[-4:]}-PT{ti}",
-                    "storey_id": sid,
-                    "space_id": space_id,
-                    "sku": "FURN-DINING-TABLE-4SEAT",
-                    "pos_mm": [rx + rw - 1350, int(ty), z_fl],
-                    "rot_deg": 0,
-                })
+        gap, wg = _seat_gaps()
+        for ti, (c_x, r_y) in enumerate(_seating_grid(rx + 850 + _bbox("KIT-PANTRY-SERVICE-1800")[1] / 2.0 + gap, rx + rw - wg,
+                                                       ry + wg, ry + rd - wg, _set_env("FURN-DINING-TABLE-4SEAT"), gap), start=1):
+            fixtures.append({
+                "id": f"FX-{sid}-{space_id[-4:]}-PT{ti}",
+                "storey_id": sid,
+                "space_id": space_id,
+                "sku": "FURN-DINING-TABLE-4SEAT",
+                "pos_mm": [int(c_x), int(r_y), z_fl],
+                "rot_deg": 0,
+            })
 
 
 def _free_segments(wall_len: float, occupied: list, end_clear: float, op_clear: float) -> list:
@@ -712,7 +773,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
     _by_furn = _Rrm.get("room_min_depth_by_furniture_mm") or {}
     for _i, _sp in enumerate(storey_plans, start=1):
         _rf = str(_sp.get("rear_furniture") or "").strip().lower()
-        _rear_need = max(_rear_need, int(_by_furn.get(_rf, 0)))
+        _rear_need = max(_rear_need, int(_by_furn.get(_rf, 0)), int(math.ceil(furniture_min_depth_mm(_rf))))
     y_mid1 = max(y_b0 + 3600, min(y_b1 - core_d - (_rear_need + 250), y_mid1))
     y_mid2 = y_mid1 + core_d
 

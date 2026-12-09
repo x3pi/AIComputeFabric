@@ -15,6 +15,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as pdf_canvas
 from .cad_symbols_2d import (
+    chair_polygons_mm,
     draw_3tier_dimensions_pdf,
     draw_door_swing_pdf,
     draw_fixture_symbol_pdf,
@@ -238,10 +239,12 @@ def generate_smart_svg_floorplans(spec: dict, out_dir: str, company_dir: str = N
                 fw = bb[1] if rot == 90 else bb[0]
                 fd = bb[0] if rot == 90 else bb[1]
                 px, py, _ = fx["pos_mm"]
+                _cp = chair_polygons_mm(fx, citem)
                 lines.append(
                     svg_fixture_symbol(
                         fx["ifc_guid"], fx["id"], fx["sku"], citem,
                         sx(px), sy(py), fw * scale, fd * scale,
+                        chair_polys_px=[[(sx(x), sy(y)) for x, y in poly] for poly in _cp] if _cp else None,
                     )
                 )
 
@@ -757,11 +760,29 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
             fw = (bb[1] if rot == 90 else bb[0]) * sc
             fd = (bb[0] if rot == 90 else bb[1]) * sc
             px, py = fx["pos_mm"][0] * sc, fx["pos_mm"][1] * sc
-            block_boxes_pdf.append((ox_pt + px - fw * 0.5, oy_pt + py - fd * 0.5, ox_pt + px + fw * 0.5, oy_pt + py + fd * 0.5))
+            _cp = chair_polygons_mm(fx, citem)
+            if _cp:  # design chairs at real product size (catalog seating), same as the 3D model and ArchViz
+                _xs = [p[0] for poly in _cp for p in poly]
+                _ys = [p[1] for poly in _cp for p in poly]
+                block_boxes_pdf.append((ox_pt + min(_xs) * sc, oy_pt + min(_ys) * sc, ox_pt + max(_xs) * sc, oy_pt + max(_ys) * sc))
+                c.saveState()
+                c.setFillColor(colors.HexColor("#FDE68A"))
+                c.setStrokeColor(colors.HexColor("#78350F"))
+                c.setLineWidth(0.4)
+                for poly in _cp:
+                    pth = c.beginPath()
+                    pth.moveTo(ox_pt + poly[0][0] * sc, oy_pt + poly[0][1] * sc)
+                    for x_, y_ in poly[1:]:
+                        pth.lineTo(ox_pt + x_ * sc, oy_pt + y_ * sc)
+                    pth.close()
+                    c.drawPath(pth, fill=1, stroke=1)
+                c.restoreState()
+            else:
+                block_boxes_pdf.append((ox_pt + px - fw * 0.5, oy_pt + py - fd * 0.5, ox_pt + px + fw * 0.5, oy_pt + py + fd * 0.5))
             draw_fixture_symbol_pdf(
                 c, fx["sku"], citem,
                 ox_pt + px, oy_pt + py, fw, fd,
-                rot_deg=float(fx.get("rot_deg", 0)), f_reg=f_reg, f_bld=f_bld,
+                rot_deg=float(fx.get("rot_deg", 0)), f_reg=f_reg, f_bld=f_bld, draw_chairs=not _cp,
             )
 
         # MEP Wet Shaft

@@ -387,6 +387,7 @@
         "sku_contains": "DINING-TABLE",
         "part_regex": "^{fid}_Ch(?:Seat|Leg|Back|Cane)_(\\d+)",
         "category": "furniture.dining_chair",
+        "use_design_product": true,
         "face": "parent_center",
         "max_footprint_ratio": 1.6,
         "role": "APPROVED_PRODUCT"
@@ -394,7 +395,8 @@
       {
         "id": "vip_seats",
         "sku_contains": "VIP-ROUND",
-        "part_regex": "^{fid}_VipCh_(\\d+)$",
+        "part_regex": "^{fid}_VipCh(?:Seat|Leg|Back)?_(\\d+)",
+        "use_design_product": true,
         "category": "furniture.dining_chair",
         "face": "parent_center",
         "max_footprint_ratio": 1.6,

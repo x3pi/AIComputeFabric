@@ -178,15 +178,31 @@ def draw_fixture_symbol_pdf(
     rot_deg: float = 0.0,
     f_reg: str = "Helvetica",
     f_bld: str = "Helvetica-Bold",
+    draw_chairs: bool = True,
 ):
-    """Draw realistic architectural CAD plan block centered at `(cx, cy)` with local rotation."""
+    """Draw realistic architectural CAD plan block centered at `(cx, cy)` with local rotation.
+    draw_chairs=False: the caller draws the design chairs from catalog seating (real size, see chair_polygons_mm)."""
     sk = str(sku or "").upper()
     cat = str(citem.get("category") or "").lower()
 
     c.saveState()
     c.translate(cx, cy)
     # Note: ReportLab already passed `fw_pt, fd_pt` possibly swapped for rot==90, so draw axis-aligned or rotate symmetrically
-    if "VIP-ROUND" in sk:
+    if "VIP-ROUND" in sk and not draw_chairs:
+        r = min(fw_pt, fd_pt) * 0.5
+        c.setFillColor(colors.HexColor("#FFFBEB"))
+        c.setStrokeColor(colors.HexColor("#78350F"))
+        c.setLineWidth(0.65)
+        c.circle(0, 0, r, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#FEF3C7"))
+        c.setLineWidth(0.4)
+        c.circle(0, 0, r * 0.5, fill=1, stroke=1)
+    elif "DINING-TABLE" in sk and not draw_chairs:
+        c.setFillColor(colors.HexColor("#FEF3C7"))
+        c.setStrokeColor(colors.HexColor("#92400E"))
+        c.setLineWidth(0.55)
+        c.roundRect(-fw_pt * 0.5, -fd_pt * 0.5, fw_pt, fd_pt, 1.2, fill=1, stroke=1)
+    elif "VIP-ROUND" in sk:
         r = min(fw_pt, fd_pt) * 0.48
         # Radial 10 chairs around perimeter
         chair_r = max(2.0, r * 0.22)
@@ -506,12 +522,41 @@ def draw_3tier_dimensions_pdf(
     c.restoreState()
 
 
-def svg_fixture_symbol(guid: str, eid: str, sku: str, citem: dict, cx: float, cy: float, fw_px: float, fd_px: float) -> str:
-    """Return clean multi-primitive Smart SVG `<g>` symbol for a furniture/sanitary/lift fixture."""
+def chair_polygons_mm(fx: dict, citem: dict) -> list:
+    """Plan outlines (4 corners, mm, world) of the design chairs of a set fixture; [] without catalog seating."""
+    from .seating import world_chairs
+    out = []
+    for ch in world_chairs(fx, citem):
+        a = math.radians(ch["yaw_deg"])
+        ca, sa = math.cos(a), math.sin(a)
+        pts = []
+        for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            lx, ly = u * ch["w"] * 0.5, v * ch["d"] * 0.5
+            pts.append((ch["x"] + ca * lx - sa * ly, ch["y"] + sa * lx + ca * ly))
+        # back edge (local +y) drawn heavier by callers: last two points are the back side
+        out.append(pts)
+    return out
+
+
+def svg_fixture_symbol(guid: str, eid: str, sku: str, citem: dict, cx: float, cy: float, fw_px: float, fd_px: float,
+                       chair_polys_px: list = None) -> str:
+    """Return clean multi-primitive Smart SVG `<g>` symbol for a furniture/sanitary/lift fixture.
+    chair_polys_px: design chairs (real size, already in px) -> table drawn at its bbox, chairs as polygons."""
     sk = str(sku or "").upper()
     cat = str(citem.get("category") or "").lower()
     cls_fx = "fixture" if cat in ("sanitary", "elevator") else "furniture"
     parts = [f'<g data-guid="{guid}" data-element-id="{eid}" data-ifc-class="IfcFurniture">']
+    if chair_polys_px is not None:
+        for poly in chair_polys_px:
+            parts.append('<polygon points="' + " ".join(f"{x:.1f},{y:.1f}" for x, y in poly) + f'" class="{cls_fx}"/>')
+        if "VIP-ROUND" in sk:
+            r = min(fw_px, fd_px) * 0.5
+            parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" class="{cls_fx}"/>')
+            parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r*0.5:.1f}" class="{cls_fx}"/>')
+        else:
+            parts.append(f'<rect x="{cx-fw_px*0.5:.1f}" y="{cy-fd_px*0.5:.1f}" width="{fw_px:.1f}" height="{fd_px:.1f}" rx="2" class="{cls_fx}"/>')
+        parts.append("</g>")
+        return "".join(parts)
     if "VIP-ROUND" in sk:
         r = min(fw_px, fd_px) * 0.45
         parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r*0.72:.1f}" class="{cls_fx}"/>')

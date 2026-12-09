@@ -723,20 +723,66 @@ def _add_dome_pendant(tag: str, lx: float, ly: float, z_ceil: float, col, rule: 
     _link_col(lt, col)
 
 
-def _add_dining_set_4pax(tag: str, cx: float, cy: float, z0: float, mats: dict, col):
-    """Traditional-modern honey-oak rectangular dining table + 4 sculpted cane-back wooden chairs + tabletop condiments."""
-    # Table top (1.18 x 0.74 m) with beveled warm oak + dark legs
-    add_box(f"{tag}_Top", (cx - 0.58, cy - 0.36, z0 + 0.72), (cx + 0.58, cy + 0.36, z0 + 0.76), mats["honey_oak"], col)
-    add_box(f"{tag}_Apron", (cx - 0.52, cy - 0.30, z0 + 0.66), (cx + 0.52, cy + 0.30, z0 + 0.72), mats["oak_timber"], col)
-    for lx_off in (-0.50, 0.50):
-        for ly_off in (-0.29, 0.29):
-            add_cyl(f"{tag}_Leg_{lx_off}_{ly_off}", 0.022, 0.72, (cx + lx_off, cy + ly_off, z0 + 0.36), mats["oak_timber"], col, vertices=12)
+def design_chairs_world(fx: dict, seat: dict) -> list:
+    """Chairs of a placed set in metres from the resolved catalog seating (same maths as seating.world_chairs)."""
+    rot = math.radians(float(fx.get("rot_deg", 0) or 0))
+    c, s = math.cos(rot), math.sin(rot)
+    px, py = float(fx["pos_mm"][0]), float(fx["pos_mm"][1])
+    cw, cd, ch = seat["chair_bbox_mm"]
+    out = []
+    for sl in seat.get("slots") or []:
+        bx, by = sl["back"]
+        wbx, wby = c * bx - s * by, s * bx + c * by
+        out.append({"x": (px + c * sl["x"] - s * sl["y"]) / 1000.0, "y": (py + s * sl["x"] + c * sl["y"]) / 1000.0,
+                    "yaw": math.atan2(wby, wbx) - math.pi / 2.0, "w": cw / 1000.0, "d": cd / 1000.0, "h": ch / 1000.0,
+                    "seat_h": float(seat.get("seat_height_mm", 450)) / 1000.0})
+    return out
+
+
+def _tbl_rot(bb, fx):
+    """Table bbox [w, d, h] in world axes for a fixture rotated 0/90/180/270."""
+    if not bb:
+        return None
+    return [bb[1], bb[0], bb[2]] if int(fx.get("rot_deg", 0) or 0) % 180 == 90 else list(bb)
+
+
+def _add_design_chair(prefix: str, idx: int, chm: dict, z0: float, mats: dict, col):
+    """A chair at the REAL size of the design chair product (bbox w x d x h): seat, back on the +y local side,
+    4 legs; rotated by yaw about its centre. Part names `{prefix}Seat_{i}`, `{prefix}Back_{i}`, `{prefix}Leg_{i}_{k}`."""
+    w, d, h, sh = chm["w"], chm["d"], chm["h"], chm["seat_h"]
+    cy_, sy_ = math.cos(chm["yaw"]), math.sin(chm["yaw"])
+    parts = [(f"{prefix}Seat_{idx}", (0.0, 0.0, sh - 0.02), (w, d, 0.04), mats["honey_oak"]),
+             (f"{prefix}Back_{idx}", (0.0, d * 0.5 - 0.02, (sh + h) * 0.5), (w * 0.94, 0.04, h - sh), mats["honey_oak"])]
+    for k, (lx, ly) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
+        parts.append((f"{prefix}Leg_{idx}_{k}", (lx * (w * 0.5 - 0.03), ly * (d * 0.5 - 0.03), (sh - 0.04) * 0.5), (0.035, 0.035, sh - 0.04), mats["oak_timber"]))
+    for name, (lx, ly, lz), (sx, sz_y, sz), mat in parts:
+        ob = add_box(name, (-sx / 2, -sz_y / 2, -sz / 2), (sx / 2, sz_y / 2, sz / 2), mat, col)
+        ob.location = (chm["x"] + cy_ * lx - sy_ * ly, chm["y"] + sy_ * lx + cy_ * ly, z0 + lz)
+        ob.rotation_euler = (0.0, 0.0, chm["yaw"])
+
+
+def _add_dining_set_4pax(tag: str, cx: float, cy: float, z0: float, mats: dict, col, chairs: list = None, table_mm: list = None):
+    """Honey-oak rectangular dining table + chairs + tabletop condiments. With catalog seating the table is the
+    catalog bbox and the chairs are the design chair product at real size (`chairs` from design_chairs_world)."""
+    if table_mm:
+        hx, hy, th = table_mm[0] / 2000.0, table_mm[1] / 2000.0, (float(table_mm[2]) / 1000.0 if len(table_mm) > 2 else 0.76)
+    else:
+        hx, hy, th = 0.58, 0.36, 0.76  # legacy table (1.16 x 0.72 m)
+    add_box(f"{tag}_Top", (cx - hx, cy - hy, z0 + th - 0.04), (cx + hx, cy + hy, z0 + th), mats["honey_oak"], col)
+    add_box(f"{tag}_Apron", (cx - hx + 0.06, cy - hy + 0.06, z0 + th - 0.10), (cx + hx - 0.06, cy + hy - 0.06, z0 + th - 0.04), mats["oak_timber"], col)
+    for lx_off in (-1, 1):
+        for ly_off in (-1, 1):
+            add_cyl(f"{tag}_Leg_{lx_off}_{ly_off}", 0.022, th - 0.04, (cx + lx_off * (hx - 0.08), cy + ly_off * (hy - 0.07), z0 + (th - 0.04) / 2), mats["oak_timber"], col, vertices=12)
 
     # Ceramic dipping sauce set & chopstick holder on table
-    add_cyl(f"{tag}_TeaPot", 0.05, 0.09, (cx - 0.08, cy, z0 + 0.805), mats["ceramic_white"], col, vertices=14)
-    add_cyl(f"{tag}_Bowl1", 0.045, 0.04, (cx + 0.10, cy - 0.08, z0 + 0.78), mats["ceramic_white"], col, vertices=14)
+    add_cyl(f"{tag}_TeaPot", 0.05, 0.09, (cx - 0.08, cy, z0 + th + 0.045), mats["ceramic_white"], col, vertices=14)
+    add_cyl(f"{tag}_Bowl1", 0.045, 0.04, (cx + 0.10, cy - 0.08, z0 + th + 0.02), mats["ceramic_white"], col, vertices=14)
 
-    # 4 Chairs (2 on front -Y side, 2 on back +Y side; or left/right) facing the table!
+    if chairs is not None:  # design chairs from the catalog seating (real product size)
+        for idx_c, chm in enumerate(chairs):
+            _add_design_chair(f"{tag}_Ch", idx_c, chm, z0, mats, col)
+        return
+    # legacy (no seating data): 4 Chairs (2 on front -Y side, 2 on back +Y side) facing the table
     chair_specs = [
         (cx - 0.29, cy - 0.44, 1.0),
         (cx + 0.29, cy - 0.44, 1.0),
@@ -1578,7 +1624,11 @@ def build_scene_from_spec(spec: dict):
         px, py, pz = [v / 1000.0 for v in fx["pos_mm"]]
         sku = str(fx.get("sku") or "")
         if ist_active or any(k in sku for k in ("TV-WALL", "WARDROBE", "ISLAND", "DINING-TABLE-8", "ALTAR", "ARMCHAIR", "SHOWER-GLASS", "LIFT-HOME", "ATRIUM-CHANDELIER", "OFFICE-DESK", "OFFICE-MEETING", "LOBBY-RECEPTION", "LOBBY-LOUNGE")):
-            if blender_interior.build_bespoke_fixture_3d(bpy, Euler, fx, imats, mats, add_box, add_cyl, _link_col, col_main, bevel_m=bevel_m):
+            _seat_b = (spec.get("_seating") or {}).get(sku)
+            if blender_interior.build_bespoke_fixture_3d(bpy, Euler, dict(fx, _design_chairs=bool(_seat_b)), imats, mats, add_box, add_cyl, _link_col, col_main, bevel_m=bevel_m):
+                if _seat_b:  # bespoke table, design chairs at catalog product size
+                    for ci, chm in enumerate(design_chairs_world(fx, _seat_b)):
+                        _add_design_chair(f"{fx['id']}_Ch", ci, chm, pz, mats, col_main)
                 continue
         if "PENDANT" in sku:
             if is_tower_cw and "RATTAN" in sku:
@@ -1642,11 +1692,19 @@ def build_scene_from_spec(spec: dict):
             add_cyl(f"{fx['id']}_Top", 0.90, 0.05, (px, py, pz + 0.74), mats["dark_timber"], col_main, vertices=32)
             add_cyl(f"{fx['id']}_LazySusan", 0.48, 0.025, (px, py, pz + 0.775), mats["plinth_white"], col_main, vertices=28)
             add_cyl(f"{fx['id']}_Pedestal", 0.28, 0.72, (px, py, pz + 0.36), mats["honey_oak"], col_main, vertices=24)
-            for ci in range(8):
-                ang = 2.0 * math.pi * ci / 8.0
-                add_cyl(f"{fx['id']}_VipCh_{ci}", 0.21, 0.45, (px + 1.12 * math.cos(ang), py + 1.12 * math.sin(ang), pz + 0.225), mats["cane_natural"], col_main, vertices=16)
+            _seat = (spec.get("_seating") or {}).get(sku)
+            if _seat:
+                for ci, chm in enumerate(design_chairs_world(fx, _seat)):
+                    _add_design_chair(f"{fx['id']}_VipCh", ci, chm, pz, mats, col_main)
+            else:
+                for ci in range(8):
+                    ang = 2.0 * math.pi * ci / 8.0
+                    add_cyl(f"{fx['id']}_VipCh_{ci}", 0.21, 0.45, (px + 1.12 * math.cos(ang), py + 1.12 * math.sin(ang), pz + 0.225), mats["cane_natural"], col_main, vertices=16)
         elif "DINING-TABLE" in sku:
-            _add_dining_set_4pax(fx["id"], px, py, pz, mats, col_decor if fx["storey_id"] == "F1" else col_main)
+            _seat = (spec.get("_seating") or {}).get(sku)
+            _add_dining_set_4pax(fx["id"], px, py, pz, mats, col_decor if fx["storey_id"] == "F1" else col_main,
+                                 chairs=design_chairs_world(fx, _seat) if _seat else None,
+                                 table_mm=(_tbl_rot(_seat.get("bbox_mm"), fx) if _seat else None))
         elif "SOFA-LIVING" in sku:
             add_box(f"{fx['id']}_SofaMain", (px - 1.25, py - 0.42, pz + 0.05), (px + 1.25, py + 0.45, pz + 0.44), mats["fabric_sofa"], col_main)
             add_box(f"{fx['id']}_SofaBack", (px - 1.25, py + 0.25, pz + 0.44), (px + 1.25, py + 0.45, pz + 0.82), mats["fabric_sofa"], col_main)

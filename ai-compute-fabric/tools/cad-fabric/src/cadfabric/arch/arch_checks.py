@@ -3,7 +3,7 @@ import math
 import os
 import ifcopenshell
 import ifctester
-from shapely.geometry import Point, box
+from shapely.geometry import Point, Polygon, box
 from .cell_topology import build_storey_cell_complex, check_storey_circulation, space_polygon
 from .lib_store import load_catalog, load_templates
 from .subsystems import verify_domain_gates
@@ -223,6 +223,74 @@ def door_swing_issues(spec: dict, op: dict, R: dict, ctx: dict = None, cat_items
     return errs
 
 
+def _chair_polys(fx: dict, item: dict) -> list:
+    from .seating import world_chairs
+    out = []
+    for ch in world_chairs(fx, item):
+        a = math.radians(ch["yaw_deg"])
+        ca, sa = math.cos(a), math.sin(a)
+        out.append(Polygon([(ch["x"] + ca * u * ch["w"] / 2 - sa * v * ch["d"] / 2, ch["y"] + sa * u * ch["w"] / 2 + ca * v * ch["d"] / 2)
+                            for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))]))
+    return out
+
+
+def _fixture_box(fx: dict, item: dict):
+    bb = item.get("bbox_mm") or [600, 600, 750]
+    rot = int(fx.get("rot_deg", 0) or 0) % 180
+    sx, sy = (bb[1], bb[0]) if rot == 90 else (bb[0], bb[1])
+    px, py = float(fx["pos_mm"][0]), float(fx["pos_mm"][1])
+    return box(px - sx / 2.0, py - sy / 2.0, px + sx / 2.0, py + sy / 2.0)
+
+
+def seating_issues(spec: dict, R: dict, cat_items: dict = None) -> list:
+    """Real chairs of dining sets (catalog seating, the same chairs the drawings/3D/ArchViz show) must stay in their
+    room, not hit other furniture or other sets' chairs, and keep the door approach zones clear."""
+    if cat_items is None:
+        cat_items = load_catalog()["items"]
+    tol = float(R.get("door_swing_overlap_max_mm2", 1500))
+    appr = float(R.get("stair_door_approach_mm", 600))
+    spaces = {s["id"]: s for s in (spec.get("spaces") or [])}
+    walls = {w["id"]: w for w in (spec.get("walls") or [])}
+    door_zones = {}
+    for op in spec.get("openings") or []:
+        w = walls.get(op.get("host_wall_id"))
+        if op.get("kind") != "door" or not w:
+            continue
+        (x1, y1), (x2, y2) = w["start_mm"], w["end_mm"]
+        L = math.hypot(x2 - x1, y2 - y1) or 1.0
+        ux, uy = (x2 - x1) / L, (y2 - y1) / L
+        a, b = float(op.get("offset_mm") or 0), float(op.get("offset_mm") or 0) + float(op.get("width_mm") or 900)
+        pts = [(x1 + ux * t - uy * n, y1 + uy * t + ux * n) for t, n in ((a, -appr), (b, -appr), (b, appr), (a, appr))]
+        door_zones.setdefault(op["storey_id"], []).append((op["id"], Polygon(pts)))
+    errs = []
+    by_storey = {}
+    for fx in spec.get("fixtures") or []:
+        by_storey.setdefault(fx["storey_id"], []).append(fx)
+    for sid, fxs in by_storey.items():
+        chairs = {fx["id"]: _chair_polys(fx, cat_items.get(fx["sku"], {})) for fx in fxs if (cat_items.get(fx["sku"], {}) or {}).get("seating")}
+        for fid, polys in chairs.items():
+            fx = next(f for f in fxs if f["id"] == fid)
+            sp = spaces.get(fx.get("space_id"))
+            if sp and sp.get("rect_mm"):
+                rx, ry, rw, rd = (float(v) for v in sp["rect_mm"][:4])
+                room = box(rx, ry, rx + rw, ry + rd)
+                if any(p.difference(room).area > tol for p in polys):
+                    errs.append(f"[{sid}] Ghế của bộ bàn {fid} nhô ra ngoài phòng {sp['id']}")
+            for other in fxs:
+                if other["id"] == fid:
+                    continue
+                oit = cat_items.get(other["sku"], {})
+                if oit.get("category") == "lighting":
+                    continue
+                shapes = [_fixture_box(other, oit)] + chairs.get(other["id"], [])
+                if any(p.intersection(o).area > tol for p in polys for o in shapes):
+                    errs.append(f"[{sid}] Ghế của bộ bàn {fid} chồng lên {other['id']} ({other['sku']})")
+            for did, zone in door_zones.get(sid, []):
+                if any(p.intersection(zone).area > tol for p in polys):
+                    errs.append(f"[{sid}] Ghế của bộ bàn {fid} chắn lối vào cửa {did} (vùng {appr:.0f} mm trước/sau cửa)")
+    return sorted(set(errs))
+
+
 def _door_swing_polygon(wall: dict, op: dict, leaf_w_mm: float) -> Point:
     x1, y1 = wall["start_mm"]
     x2, y2 = wall["end_mm"]
@@ -280,6 +348,7 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
     a2_errors = []
     for op in spec.get("openings") or []:
         a2_errors.extend(door_swing_issues(spec, op, R, a2_ctx, cat_items))
+    a2_errors.extend(seating_issues(spec, R, cat_items))
 
     results.append({
         "gate": "A2_clearance_and_door_swing",

@@ -12,6 +12,8 @@
     "stair_floor_landing_min_mm": {"value": 900, "source": "chiếu tới ở cao độ sàn trước bậc đầu / sau bậc cuối của thang U xếp chồng; lấy max(giá trị này, bề rộng vế)", "status": "ASSUMED"},
     "stair_landing_thickness_mm": {"value": 180, "source": "bề dày bản chiếu nghỉ (giá trị dựng 3D)", "status": "ASSUMED"},
     "room_min_depth_by_furniture_mm": {"value": {"vip_round": 4600, "dining_hall": 3800}, "source": "độ sâu thông thủy phòng để bộ nội thất đặt được đầy đủ (ngưỡng của bộ xếp nội thất: bàn tròn 10 chỗ ≥3200 + quầy phục vụ ≥4600, 2 hàng bàn ≥3800); bộ lập dời lõi lên trước nếu phòng trước còn dư", "status": "ASSUMED"},
+    "dining_set_gap_mm": {"value": 450, "source": "2026-12-09: lối đi giữa hai bộ bàn tính tới mép LƯNG GHẾ THẬT (ghế đã kéo ra khi ngồi đã nằm trong tuck); thông lệ, chưa xác minh điều khoản", "status": "ASSUMED"},
+    "dining_set_wall_gap_mm": {"value": 300, "source": "khoảng từ mép phòng (tim tường) tới lưng ghế / mép bàn của bộ bàn ăn; thông lệ, chưa xác minh", "status": "ASSUMED"},
     "rear_room_min_depth_mm": {"value": 2950, "source": "độ sâu phòng sau tối thiểu khi bộ nội thất không đòi hơn (giá trị mã cũ)", "status": "ASSUMED"},
     "stair_side_corridor_min_mm": {"value": 1000, "source": "lối đi liên tục cạnh ô thang (không qua WC/giếng trời) từ vách ngăn trước tới vách ngăn sau: cửa 900 + khuôn", "status": "ASSUMED"},
     "stair_u_min_width_mm": {"value": 1680, "source": "bề rộng ô thang chữ U nhỏ nhất bộ lập dùng (2 vế ~780 + giếng 120)", "status": "ASSUMED"},
