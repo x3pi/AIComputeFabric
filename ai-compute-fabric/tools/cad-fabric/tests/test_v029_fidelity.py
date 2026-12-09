@@ -43,7 +43,9 @@ class LightingRulesDataTest(unittest.TestCase):
         for name, p in pres.items():
             if name.startswith("_"):
                 continue
-            self.assertLessEqual(set(p) - self.KNOWN, set(), name)
+            self.assertLessEqual({k for k in p if not k.startswith("_")} - self.KNOWN - {"base"}, set(), name)
+            if p.get("base"):
+                self.assertIn(p["base"], pres, name)
             self.assertIn(p.get("world", "hdri"), ("hdri", "sky", "gradient"), name)
             if p.get("world") == "gradient":
                 self.assertTrue(p.get("sky_gradient"), name)
