@@ -12,6 +12,27 @@ def _pkg_root():
     return os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 
+def host_package_path(src_root: str) -> str:
+    """The directory to put first on the arch kernel's PYTHONPATH so it imports THIS cadfabric (the host's).
+    Repo checkout: the `src` dir. Installed wheel (src_root = site-packages): a shim dir holding only a link to the
+    host's `cadfabric` package — the arch venv may carry its own older cadfabric (it did: 0.29.1 under 0.31.x),
+    and the whole host site-packages must not shadow the arch venv's numpy / ifcopenshell. Copy when links fail."""
+    if not src_root.endswith(("site-packages", "dist-packages")):
+        return src_root
+    import shutil
+    from .. import __version__
+    pkg = os.path.join(src_root, "cadfabric")
+    shim = os.path.join(os.path.expanduser("~"), ".cache", "cadfabric", "arch-pkg-" + __version__ + "-" + str(abs(hash(pkg)) % 10 ** 8))
+    target = os.path.join(shim, "cadfabric")
+    if not os.path.exists(target):
+        os.makedirs(shim, exist_ok=True)
+        try:
+            os.symlink(pkg, target, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            shutil.copytree(pkg, target, ignore=shutil.ignore_patterns("__pycache__"))
+    return shim
+
+
 def local_arch_python():
     """Locate isolated Python interpreter containing `ifcopenshell` + `shapely` + `ezdxf`."""
     candidates = []
@@ -78,9 +99,9 @@ class ArchLocalBox(mech_sandbox.LocalBox):
         if is_py:
             argv[0] = self.python
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-        if not self.src_root.endswith(("site-packages", "dist-packages")):
-            existing = env.get("PYTHONPATH", "")
-            env["PYTHONPATH"] = self.src_root + (os.pathsep + existing if existing else "")
+        # always the host's cadfabric (never the arch venv's own copy, which can be older)
+        existing = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = host_package_path(self.src_root) + (os.pathsep + existing if existing else "")
         if is_py and warm_kernel.can_run_warm(argv[1:]):
             warm_res = warm_kernel.run_warm(
                 self.python,

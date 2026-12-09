@@ -235,5 +235,34 @@ class CrossOutputConsistency(unittest.TestCase):
         self.assertTrue(all("thiếu cầu thang" in i for i in issues))
 
 
+class ArchKernelRunsTheHostCode(unittest.TestCase):
+    """0.29.1 sat in the arch venv while 0.31.x was installed: builds ran old gates/drawings. The kernel must import
+    the host's cadfabric, and only that package (not the host's whole site-packages)."""
+
+    def test_installed_wheel_gets_a_shim_with_only_cadfabric(self):
+        import subprocess
+        import sys
+        from cadfabric.arch.sandbox import host_package_path
+        with tempfile.TemporaryDirectory() as td:
+            sp = os.path.join(td, "lib", "site-packages")
+            os.makedirs(os.path.join(sp, "cadfabric"))
+            os.makedirs(os.path.join(sp, "numpy"))
+            with open(os.path.join(sp, "cadfabric", "__init__.py"), "w") as fh:
+                fh.write("MARK = 'host'\n")
+            old_home = os.environ.get("HOME")
+            os.environ["HOME"] = td
+            try:
+                shim = host_package_path(sp)
+            finally:
+                if old_home is not None:
+                    os.environ["HOME"] = old_home
+            self.assertTrue(shim.startswith(td))
+            self.assertEqual(sorted(os.listdir(shim)), ["cadfabric"])          # numpy of the host is not exposed
+            out = subprocess.run([sys.executable, "-c", "import cadfabric; print(cadfabric.MARK)"], capture_output=True, text=True,
+                                 env=dict(os.environ, PYTHONPATH=shim))
+            self.assertEqual(out.stdout.strip(), "host")
+        self.assertEqual(host_package_path("/x/src"), "/x/src")                # repo checkout: the src dir
+
+
 if __name__ == "__main__":
     unittest.main()
