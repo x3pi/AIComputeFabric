@@ -31,12 +31,13 @@ def _srgb_to_lab_arr(rgb):
 
 
 def detect_ref_box(img, facade_h_over_w: float = None, sky_min_b: float = 8.0, sky_min_l: float = 55.0,
-                   min_height_frac: float = 0.8) -> list:
-    """[x0, y0, x1, y1] (0..1) of the main building in a frontal reference. Sides and top: pixels that are not sky
-    (bluish and bright) seen from the top edge, then the run of columns around the centre whose built height is
-    >= min_height_frac of the centre column's (lower neighbours are left out). Bottom: from the facade's real
-    height/width ratio (the model's, `facade_h_over_w`) because a frontal photo keeps proportions; without it the
-    bottom is not guessed (None)."""
+                   min_height_frac: float = 0.8, ground_row_std: float = 9.0) -> list:
+    """[x0, y0, x1, y1] (0..1) of the main building in a frontal reference.
+    Sides and top: pixels that are not sky (bluish and bright) seen from the top edge, then the run of columns around
+    the centre whose built height is >= min_height_frac of the centre column's (lower neighbours are left out).
+    Bottom: where the sky beside a free-standing facade meets the ground; else the street (sidewalk/road rows are uniform across the facade width: lightness std < ground_row_std),
+    scanning up from the image bottom. Concept images rarely keep the design's proportions, so the model's
+    h/w (`facade_h_over_w`) is only a fallback when no street band is found. None = cannot tell (ask a reviewer)."""
     import numpy as np
     a = np.asarray(img.convert("RGB").resize((240, max(1, int(240 * img.size[1] / img.size[0])))), dtype=float)
     lab = _srgb_to_lab_arr(a)
@@ -48,7 +49,7 @@ def detect_ref_box(img, facade_h_over_w: float = None, sky_min_b: float = 8.0, s
         top[x] = nz[0] if len(nz) else h
     built = h - top
     cx = w // 2
-    if built[cx] < h * 0.2 or not facade_h_over_w:
+    if built[cx] < h * 0.2:
         return None
     thr = built[cx] * min_height_frac
     x0 = cx
@@ -60,8 +61,29 @@ def detect_ref_box(img, facade_h_over_w: float = None, sky_min_b: float = 8.0, s
     if x1 - x0 < w * 0.15:
         return None
     y0 = float(np.median(top[x0:x1 + 1]))
-    y1 = y0 + (x1 + 1 - x0) * float(facade_h_over_w)
-    if y1 > h * 1.02:
+    # free-standing facade (sky on both sides): the sky reaches the ground right beside the building
+    side = [top[x] for x in list(range(max(0, x0 - 4), x0 - 1)) + list(range(x1 + 2, min(w, x1 + 5)))]
+    if len(side) >= 4 and min(side) > y0 + (h - y0) * 0.6 and max(side) < h - 2:  # ... and the ground is in frame
+        y1s = float(np.median(side))
+        return [round(x0 / w, 4), round(y0 / h, 4), round((x1 + 1) / w, 4), round(min(1.0, y1s / h), 4)]
+    # street band: from the bottom, rows whose lightness is uniform across the WHOLE width (a street runs past the
+    # neighbours too; a plain facade wall alone does not make a band)
+    row_std = lab[:, :, 0].std(axis=1)
+    y = h - 1
+    while y > y0 + (h - y0) * 0.5 and row_std[y] < ground_row_std:
+        y -= 1
+    y1 = None
+    if y < h - 3:  # found a street band of at least a few rows
+        # walk up past single noisy rows (paving joints) until 3 consecutive non-uniform rows = the facade
+        yy = y
+        while yy > y0 + (h - y0) * 0.5 and not all(row_std[yy - k] >= ground_row_std for k in range(3)):
+            yy -= 1
+        y1 = float(yy + 1)
+    elif facade_h_over_w:
+        y1 = y0 + (x1 + 1 - x0) * float(facade_h_over_w)
+        if y1 > h * 1.02:
+            return None
+    if y1 is None or y1 - y0 < h * 0.2:
         return None
     return [round(x0 / w, 4), round(y0 / h, 4), round((x1 + 1) / w, 4), round(min(1.0, y1 / h), 4)]
 

@@ -35,17 +35,33 @@ def _project(tmp, box_uv=(0.2, 0.05, 0.8, 0.95), res=(400, 600)):
 
 
 class LookTargetTest(unittest.TestCase):
-    def test_detect_box_uses_sky_and_model_proportion(self):
+    def test_detect_box_free_standing_neighbours_and_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = os.path.join(tmp, "r.png")
             _ref(p)
             im = Image.open(p)
-            h_over_w = (0.8 * 600) / (0.4 * 400)  # the facade's true proportion
-            b = lt.detect_ref_box(im, facade_h_over_w=h_over_w)
-            self.assertIsNotNone(b)
+            b = lt.detect_ref_box(im)  # sky beside the facade reaches the street: bottom found without proportions
             for got, want in zip(b, (0.3, 0.1, 0.7, 0.9)):
                 self.assertAlmostEqual(got, want, delta=0.02)
-            self.assertIsNone(lt.detect_ref_box(im))  # bottom is never guessed without the proportion
+            # lower neighbours on both sides + a plain street band: sides from heights, bottom from the street band
+            d = ImageDraw.Draw(im)
+            d.rectangle((0, 0.4 * 600, 0.3 * 400 - 1, 0.9 * 600), fill=(225, 225, 225))
+            d.rectangle((0.7 * 400 + 1, 0.5 * 600, 400, 0.9 * 600), fill=(225, 225, 225))
+            d.rectangle((0.3 * 400, 0.3 * 600, 0.7 * 400, 0.31 * 600), fill=(60, 60, 60))  # facade detail rows
+            d.rectangle((0.3 * 400, 0.85 * 600, 0.7 * 400, 0.9 * 600), fill=(40, 40, 40))
+            for k in range(8):
+                d.rectangle((0.3 * 400 + k * 20, 0.86 * 600, 0.3 * 400 + k * 20 + 8, 0.89 * 600), fill=(250, 250, 250))
+            b2 = lt.detect_ref_box(im)
+            self.assertIsNotNone(b2)
+            for got, want in zip(b2, (0.3, 0.1, 0.7, 0.9)):
+                self.assertAlmostEqual(got, want, delta=0.025)
+            # no street band at all (facade runs off the image) and no proportion -> None (ask a reviewer)
+            im3 = Image.new("RGB", (400, 600), (110, 160, 225))
+            d3 = ImageDraw.Draw(im3)
+            d3.rectangle((120, 60, 280, 600), fill=(235, 228, 214))
+            for k in range(30):
+                d3.rectangle((120, 80 + k * 18, 280, 84 + k * 18), fill=(60, 60, 60))
+            self.assertIsNone(lt.detect_ref_box(im3))
 
     def test_extract_samples_the_same_parts(self):
         with tempfile.TemporaryDirectory() as tmp:
