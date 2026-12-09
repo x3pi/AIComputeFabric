@@ -1039,17 +1039,29 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   navHintClose.textContent = "×";
   navHintClose.title = "Ẩn hướng dẫn";
   navHintClose.style.cssText = "border:0;background:transparent;color:#fff;font:14px/1 system-ui,sans-serif;cursor:pointer;padding:0 2px";
-  navHint.append(navHintText, navHintClose);
+  const walkBtn = document.createElement("button");
+  walkBtn.type = "button";
+  walkBtn.textContent = "🚶 Đi vào trong";
+  walkBtn.title = "Đứng trong nhà ở tầm mắt người (1,6 m) để xem nội thất, cầu thang";
+  walkBtn.style.cssText = "border:1px solid #fff6;border-radius:6px;background:#ffffff1a;color:#fff;font:12px/1.4 system-ui,sans-serif;cursor:pointer;padding:1px 8px;white-space:nowrap";
+  const navHintBox = document.createElement("span");
+  navHintBox.style.cssText = "display:flex;align-items:center;gap:6px";
+  navHintBox.append(navHintText, navHintClose);
+  navHint.append(navHintBox, walkBtn);
   for (const evName of ["pointerdown", "pointerup", "click", "dblclick"]) {
     navHint.addEventListener(evName, (ev) => ev.stopPropagation());
   }
-  navHintClose.addEventListener("click", () => {
-    navHint.remove();
-    try { localStorage.setItem("cf.v3.navhint", "off"); } catch (_) { /* storage blocked */ }
-  });
+  const ORBIT_HINT = navHintText.textContent;
+  const WALK_HINT = "Nháy đúp vào sàn/bậc: đứng tại đó · Kéo: nhìn quanh · W A S D / mũi tên: đi · Lăn: tiến/lùi · Q/E: xuống/lên · Shift: nhanh · Esc: thoát";
   let navHintOff = false;
   try { navHintOff = localStorage.getItem("cf.v3.navhint") === "off"; } catch (_) { /* storage blocked */ }
-  if (!navHintOff) host.appendChild(navHint);
+  navHintClose.addEventListener("click", () => {
+    navHintOff = true;
+    navHintBox.style.display = "none";
+    try { localStorage.setItem("cf.v3.navhint", "off"); } catch (_) { /* storage blocked */ }
+  });
+  if (navHintOff) navHintBox.style.display = "none";
+  host.appendChild(navHint);
 
   const selHud = document.createElement("div");
   selHud.className = "v3-sel";
@@ -1148,6 +1160,15 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     camera.updateMatrixWorld();
     raycaster.setFromCamera(ndc, camera);
+    return { hits: castCurrentRay(), rect };
+  };
+  // cast an arbitrary world ray (walk mode looks for the floor under the eye with it)
+  const castRay = (origin, dir) => {
+    raycaster.ray.origin.copy(origin);
+    raycaster.ray.direction.copy(dir).normalize();
+    return castCurrentRay();
+  };
+  const castCurrentRay = () => {
     const hits = [];
 
     for (const entry of parsed.partsMap.values()) {
@@ -1173,7 +1194,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       }
     }
     hits.sort((a, b) => a.distance - b.distance);
-    return { hits, rect };
+    return hits;
   };
   const uniqueHitIds = (hits) => {
     const ids = [];
@@ -1465,8 +1486,134 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     if (performance.now() - lastUpAt <= 120) return;
     pickAt(ev.clientX, ev.clientY);
   };
+  // ---- walk mode: stand inside the model at eye height, look around, move with keys ----
+  const mm = (v) => v / unitScale;                       // millimetres -> scene units
+  const upVec = zUp ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+  const EYE = mm(1600), LOOK = mm(60), STEP = mm(250), CLIMB = mm(150);
+  let walkMode = false, walkSaved = null;
+  const horizFwd = () => {
+    const f = controls.target.clone().sub(camera.position);
+    f.addScaledVector(upVec, -f.dot(upVec));
+    if (f.lengthSq() < 1e-12) f.copy(zUp ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, -1));
+    return f.normalize();
+  };
+  const placeEye = (eye, lookDir) => {
+    camera.position.copy(eye);
+    controls.target.copy(eye).addScaledVector(lookDir.clone().normalize(), LOOK);
+    controls.update();
+    renderNow(true);
+  };
+  const moveWalk = (fwd, side, up) => {
+    const f = horizFwd();
+    const r = new THREE.Vector3().crossVectors(f, upVec).normalize();
+    const d = new THREE.Vector3().addScaledVector(f, fwd).addScaledVector(r, side).addScaledVector(upVec, up);
+    camera.position.add(d);
+    controls.target.add(d);
+    controls.update();
+    kickLoop(120);
+  };
+  const firstBelow = (pt, maxMm) => {
+    const probe = pt.clone().addScaledVector(upVec, mm(300));
+    return castRay(probe, upVec.clone().negate()).find((h) => h.distance <= mm(300 + maxMm)) || null;
+  };
+  const standAt = (hit, rayDir) => {
+    // clicked a floor/tread top -> stand on it; clicked a wall/facade -> step THROUGH it into the room behind
+    // and drop onto that room's floor (else fall back to stepping back in front of it)
+    const horiz = rayDir.clone(); horiz.addScaledVector(upVec, -horiz.dot(upVec));
+    const hasHoriz = horiz.lengthSq() > 1e-12;
+    if (hasHoriz) horiz.normalize();
+    const look = hasHoriz ? horiz : horizFwd();
+    let floor = null;
+    // probe 5 mm on the viewer's side of the hit so a vertical ray never grazes the clicked wall face itself
+    const onTop = firstBelow(hasHoriz ? hit.clone().addScaledVector(horiz, -mm(5)) : hit, 60);
+    if (onTop) floor = onTop.point;
+    if (!floor && hasHoriz) {
+      const through = firstBelow(hit.clone().addScaledVector(horiz, mm(700)), 4500);
+      if (through) floor = through.point;
+    }
+    if (!floor && hasHoriz) {
+      const front = firstBelow(hit.clone().addScaledVector(horiz, -mm(500)), 60000);
+      if (front) floor = front.point;
+    }
+    placeEye((floor || hit).clone().addScaledVector(upVec, EYE), look);
+  };
+  const setWalkMode = (on) => {
+    on = !!on;
+    if (on === walkMode) return walkMode;
+    walkMode = on;
+    if (on) {
+      walkSaved = { pos: camera.position.clone(), target: controls.target.clone(), near: perspCam.near, proj: projMode };
+      if (projMode === "ortho") {
+        projMode = "persp"; camera = perspCam; camera.position.copy(walkSaved.pos); controls.object = camera;
+        perspCam.aspect = canvasW / Math.max(1, canvasH);
+      }
+      perspCam.near = mm(50);
+      perspCam.updateProjectionMatrix();
+      controls.enablePan = false;
+      controls.enableZoom = false;
+      controls.zoomToCursor = false;
+      controls.rotateSpeed = 0.45;
+      controls.stopListenToKeyEvents();
+      walkBtn.textContent = "✕ Thoát đi bộ";
+      navHintText.textContent = WALK_HINT;
+      navHintBox.style.display = "flex";
+      renderer.domElement.focus({ preventScroll: true });
+    } else {
+      const sv = walkSaved; walkSaved = null;
+      if (sv) {
+        perspCam.near = sv.near;
+        perspCam.updateProjectionMatrix();
+        camera.position.copy(sv.pos);
+        controls.target.copy(sv.target);
+      }
+      controls.enablePan = true;
+      controls.enableZoom = true;
+      controls.zoomToCursor = true;
+      controls.rotateSpeed = 1;
+      controls.listenToKeyEvents(renderer.domElement);
+      walkBtn.textContent = "🚶 Đi vào trong";
+      navHintText.textContent = ORBIT_HINT;
+      if (navHintOff) navHintBox.style.display = "none";
+      controls.update();
+    }
+    renderNow(true);
+    if (typeof opts.onWalkMode === "function") opts.onWalkMode(walkMode);
+    return walkMode;
+  };
+  walkBtn.addEventListener("click", () => setWalkMode(!walkMode));
+  const onWalkKey = (ev) => {
+    if (!walkMode) return;
+    const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
+    const m = ev.shiftKey ? 3 : 1;
+    let handled = true;
+    if (k === "Escape") setWalkMode(false);
+    else if (k === "w" || k === "ArrowUp") moveWalk(STEP * m, 0, 0);
+    else if (k === "s" || k === "ArrowDown") moveWalk(-STEP * m, 0, 0);
+    else if (k === "a" || k === "ArrowLeft") moveWalk(0, -STEP * m, 0);
+    else if (k === "d" || k === "ArrowRight") moveWalk(0, STEP * m, 0);
+    else if (k === "e" || k === "PageUp") moveWalk(0, 0, CLIMB * m);
+    else if (k === "q" || k === "PageDown") moveWalk(0, 0, -CLIMB * m);
+    else handled = false;
+    if (handled) { ev.preventDefault(); ev.stopPropagation(); }
+  };
+  const onWalkWheel = (ev) => {
+    if (!walkMode) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    moveWalk((ev.deltaY < 0 ? 1 : -1) * STEP * (ev.shiftKey ? 3 : 1), 0, 0);
+  };
+  renderer.domElement.addEventListener("keydown", onWalkKey);
+  renderer.domElement.addEventListener("wheel", onWalkWheel, { capture: true, passive: false });
+
   const onWinUp = () => { dragging = false; downBtn = -1; };
   const onDblClick = (ev) => {
+    if (walkMode) {
+      const { hits } = raycastParts(ev.clientX, ev.clientY);
+      if (hits.length) standAt(hits[0].point, raycaster.ray.direction.clone());
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
     const { hits } = raycastParts(ev.clientX, ev.clientY);
     const ids = uniqueHitIds(hits);
     if (!ids.length) return;
@@ -1646,6 +1793,8 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       return projMode;
     },
     get projection() { return projMode; },
+    setWalkMode(on) { return setWalkMode(on); },
+    get walkMode() { return walkMode; },
     setSection(axis, norm = 0.5) {
       const a = String(axis || "off").toLowerCase();
       secAxis = (a === "x" || a === "y" || a === "z") ? a : "off";
@@ -1681,6 +1830,8 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       renderer.domElement.removeEventListener("dblclick", onDblClick, { capture: true });
       window.removeEventListener("pointerup", onWinUp);
       controls.stopListenToKeyEvents();
+      renderer.domElement.removeEventListener("keydown", onWalkKey);
+      renderer.domElement.removeEventListener("wheel", onWalkWheel, { capture: true });
       tip.remove();
       navHint.remove();
       selHud.remove();
