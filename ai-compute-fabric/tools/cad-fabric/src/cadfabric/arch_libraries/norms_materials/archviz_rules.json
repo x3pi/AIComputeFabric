@@ -538,6 +538,7 @@
       "placeholder_leak": {"placeholders": {"by_category": {"vegetation": {"on_unreplaced": "remove"}}}}
     }
   },
+  "asset_finishes": {"_note": "Hoàn thiện của sản phẩm (mẫu 3D tải về): tên vật liệu hoặc '*chuỗi*' -> bộ PBR trong material_mapping (khoá hoặc cat:<loại>), tile = lặp vân trên UV của mẫu. Loại công trình/dự án chọn trong scene_recipes hoặc archviz_overrides. Thiếu bộ PBR -> giữ nguyên, ghi SKIP."},
   "lighting": {
     "exterior_day_preset": "daylight",
     "_exterior_day_note": "Preset cho ảnh ngoại thất ban ngày (01..04). 'daylight' = đèn trong nhà dịu; 'daylight_glow' = trong nhà sáng ấm nhìn qua kính. Loại công trình/dự án chọn trong scene_recipes hoặc archviz_overrides.",
@@ -546,6 +547,7 @@
       "_calibration": "2026-12-08 quét 13 phương án trên nhà hàng (ảnh 01, G11): AgX làm mất ~50% sắc độ màu sơn kem (b* 6 vs 12); Khronos PBR Neutral giữ sắc độ (ΔC 6.1 -> 1.9).",
       "daylight": {"view_transform": "Khronos PBR Neutral", "look": "None", "exp": 0.15, "sun_e": 5.2, "sun_rot": [46.0, 6.0, -38.0], "hdri_str": 0.68, "int_mult": 0.35, "emission_mult": 0.45},
       "interior_soft": {"view_transform": "Khronos PBR Neutral", "look": "None", "exp": 0.3, "int_mult": 1.15, "emission_mult": 1.0},
+      "daylight_highkey": {"base": "daylight", "exp": 0.5, "int_mult": 0.45, "emission_mult": 0.8, "_note": "2026-12-09: ảnh quảng cáo mặt tiền kiểu 'sáng ngoài, kính tối, đèn ấm điểm xuyết'. Giá trị = ứng viên đo tốt nhất trên nhà hàng rev13 (tune lượt 2: tường 5.0->2.2, gỗ 13.6->8.8, kính 37.9->33.7 điểm lệch so với ảnh mẫu đã duyệt). Một dự án đo; dự án khác chỉnh bằng arch tune."},
       "daylight_glow": {"base": "daylight", "int_mult": 1.6, "emission_mult": 1.5, "_note": "2026-12-09: ban ngày nhưng đèn trong nhà sáng ấm (ảnh mặt tiền kiểu ảnh quảng cáo F&B: kính thấy rõ đèn mây, bàn ghế). Bật bằng lighting.exterior_day_preset; giá trị ASSUMED, arch tune chỉnh theo ảnh mẫu đã duyệt."},
       "blue_hour": {"world": "gradient", "hdri_str": 1.0, "int_mult": 1.7, "exp": 0.6,
                     "_decision": "2026-12-08: bầu trời Nishita mặt trời dưới chân trời tạo dải cam gắt + nền nâu (critic chê 'rất giả') -> gradient dữ liệu. int_mult 2.8 -> 1.7: các tầng sáng trắng đều.",

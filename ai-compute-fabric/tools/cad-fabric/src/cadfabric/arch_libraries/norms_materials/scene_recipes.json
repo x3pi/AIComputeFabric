@@ -243,9 +243,16 @@
           ],
           "_decision": "2026-12-08: critic (0.30.0, rev8) chê đèn đường gang cổ điển châu Âu lệch phong cách phố Việt -> loại theo tag; cần mẫu đèn phố hiện đại (sổ thiếu mẫu)."
         },
+        "asset_finishes": {
+          "*painted_wooden_chair*": {
+            "pbr": "cat:material.timber_light",
+            "tile": 2.0,
+            "_decision": "2026-12-09: ghế duy nhất vừa bàn 4 chỗ (1200 mm) là ghế gỗ sơn trắng; quán ăn nhìn từ phố cần ghế gỗ tự nhiên (ảnh mẫu chủ đầu tư) -> cùng sản phẩm, hoàn thiện gỗ sáng có vân thật"
+          }
+        },
         "lighting": {
-          "exterior_day_preset": "daylight_glow",
-          "_exterior_day_decision": "2026-12-09: quán ăn mặt phố: ảnh mặt tiền ban ngày cần thấy trong nhà sáng ấm qua kính (ảnh mẫu chủ đầu tư nhà hàng bánh cuốn)",
+          "exterior_day_preset": "daylight_highkey",
+          "_exterior_day_decision": "2026-12-09: quán ăn mặt phố. Lúc đầu chọn daylight_glow (trong nhà sáng) nhưng đo so với ảnh mẫu đã duyệt cho thấy ngược hướng: ảnh mẫu sáng ngoài, kính tối, đèn ấm điểm xuyết -> daylight_highkey (số đo trong archviz_rules.lighting).",
           "presets": {
             "daylight": {
               "camera_background": {

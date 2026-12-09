@@ -20,7 +20,7 @@ def _load_fns(path, names, ns=None):
 
 
 CAM = _load_fns(os.path.join(SRC, "blender_arch.py"), {"elevation_camera_distance", "baseline_ab_cameras"})
-MAT = _load_fns(os.path.join(SRC, "archviz", "blender_archviz.py"), {"material_override_targets"})
+MAT = _load_fns(os.path.join(SRC, "archviz", "blender_archviz.py"), {"material_override_targets", "_base_mat_name"})
 
 
 class Camera(unittest.TestCase):
@@ -47,6 +47,11 @@ class Recolour(unittest.TestCase):
         got = MAT["material_override_targets"](["SidewalkStone", "gallinera_chair", "Chair_Wood", "WallPrimary"], rules)
         self.assertEqual(sorted(got), ["Chair_Wood", "SidewalkStone", "gallinera_chair"])
         self.assertEqual(got["gallinera_chair"], {"value": 2.0})
+
+    def test_blender_copies_follow_the_rule(self):
+        rules = {"material_color_overrides": {"ClearArchGlass": {"value": 0.5}, "ClearArchGlass.002": {"value": 0.7}}}
+        got = MAT["material_override_targets"](["ClearArchGlass.001", "ClearArchGlass.002", "ClearArchGlassX", "ClearArchGlass.01"], rules)
+        self.assertEqual(got, {"ClearArchGlass.001": {"value": 0.5}, "ClearArchGlass.002": {"value": 0.7}})
 
 
 class Badness(unittest.TestCase):

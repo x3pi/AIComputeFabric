@@ -182,11 +182,11 @@ def _upgrade_materials_to_pbr(material_mapping: dict, rules: dict = None) -> dic
             upgraded_count += 1
 
     # Glass: clear Principled glass so the lit interior reads through (params per material from rules).
-    for gname, gp in (rules.get("glass_overrides") or {}).items():
-        if gname.startswith("_") or not isinstance(gp, dict):
-            continue
-        g_mat = bpy.data.materials.get(gname)
-        if not (g_mat and g_mat.use_nodes):
+    g_rules = {k: v for k, v in (rules.get("glass_overrides") or {}).items() if not k.startswith("_") and isinstance(v, dict)}
+    for g_mat in list(bpy.data.materials):
+        gname = g_mat.name if g_mat.name in g_rules else _base_mat_name(g_mat.name)
+        gp = g_rules.get(gname)
+        if not (gp and g_mat.use_nodes):
             continue
         nt_g = g_mat.node_tree
         nt_g.nodes.clear()
@@ -225,20 +225,77 @@ def _upgrade_materials_to_pbr(material_mapping: dict, rules: dict = None) -> dic
             "albedo_preserve": preserve_log, "emission_follows_texture": emis_linked}
 
 
+def _base_mat_name(name: str) -> str:
+    """Blender names copies of a material 'Name.001', 'Name.002'...: rules written for 'Name' cover them too."""
+    import re
+    return re.sub(r"\.\d{3}$", "", name)
+
+
 def material_override_targets(names: list, rules: dict) -> dict:
     """{material name: override} for archviz_rules.material_color_overrides (pure; key = exact name, or
     '*substring*' to match any material whose lower-case name contains the substring). Exact keys win."""
     ovr = {k: v for k, v in (rules.get("material_color_overrides") or {}).items() if not k.startswith("_") and isinstance(v, dict)}
     out = {}
     for n in names:
-        if n in ovr:
-            out[n] = ovr[n]
+        if n in ovr or _base_mat_name(n) in ovr:
+            out[n] = ovr.get(n) or ovr[_base_mat_name(n)]
             continue
         for k, v in ovr.items():
             if k.startswith("*") and k.endswith("*") and len(k) > 2 and k[1:-1].lower() in n.lower():
                 out[n] = v
                 break
     return out
+
+
+def _apply_asset_finishes(material_mapping: dict, rules: dict) -> list:
+    """Product finish of downloaded models (archviz_rules.asset_finishes): {material name | '*substr*': {"pbr": key of
+    material_mapping, "tile": n}}. Replaces the model's own colour/roughness/normal maps with a real PBR set (e.g. a
+    painted chair delivered in natural oak), on the model's UVs. Unknown PBR key -> left unchanged and reported."""
+    fin = {k: v for k, v in (rules.get("asset_finishes") or {}).items() if not k.startswith("_") and isinstance(v, dict)}
+    if not fin:
+        return []
+    targets = material_override_targets([m.name for m in bpy.data.materials], {"material_color_overrides": fin})
+    done = []
+    for mname, ov in targets.items():
+        mat = bpy.data.materials.get(mname)
+        maps = ((material_mapping or {}).get(str(ov.get("pbr"))) or {}).get("maps") or {}
+        if not (mat and mat.use_nodes and maps.get("base_color") and os.path.isfile(maps["base_color"])):
+            done.append(f"{mname}: SKIP (thiếu bộ PBR {ov.get('pbr')})")
+            continue
+        nt = mat.node_tree
+        tc = nt.nodes.new("ShaderNodeTexCoord")
+        mp = nt.nodes.new("ShaderNodeMapping")
+        t = float(ov.get("tile", 1.0))
+        mp.inputs["Scale"].default_value = (t, t, t)
+        nt.links.new(tc.outputs["UV"], mp.inputs["Vector"])
+        for bsdf in [n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"]:
+            for sock_name, key, non_color in (("Base Color", "base_color", False), ("Roughness", "roughness", True)):
+                path = maps.get(key)
+                if not (path and os.path.isfile(path)):
+                    continue
+                tx = nt.nodes.new("ShaderNodeTexImage")
+                tx.image = bpy.data.images.load(path, check_existing=True)
+                if non_color:
+                    try:
+                        tx.image.colorspace_settings.name = "Non-Color"
+                    except Exception:  # noqa: BLE001
+                        pass
+                nt.links.new(mp.outputs["Vector"], tx.inputs["Vector"])
+                nt.links.new(tx.outputs["Color"], bsdf.inputs[sock_name])
+            if maps.get("normal_gl") and os.path.isfile(maps["normal_gl"]):
+                tx = nt.nodes.new("ShaderNodeTexImage")
+                tx.image = bpy.data.images.load(maps["normal_gl"], check_existing=True)
+                try:
+                    tx.image.colorspace_settings.name = "Non-Color"
+                except Exception:  # noqa: BLE001
+                    pass
+                nm = nt.nodes.new("ShaderNodeNormalMap")
+                nm.inputs["Strength"].default_value = float(ov.get("normal_strength", 0.8))
+                nt.links.new(mp.outputs["Vector"], tx.inputs["Vector"])
+                nt.links.new(tx.outputs["Color"], nm.inputs["Color"])
+                nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+        done.append(f"{mname}: {ov.get('pbr')}")
+    return sorted(done)
 
 
 def _apply_material_color_overrides(rules: dict) -> list:
@@ -1397,6 +1454,7 @@ def run_archviz_job(job: dict) -> dict:
             look_probe[bname] = probe
 
     # Data-driven recolouring (archviz_rules.material_color_overrides), after every material/model is in the scene.
+    inst_stats["asset_finishes"] = _apply_asset_finishes(material_mapping, av_rules)
     inst_stats["material_color_overrides"] = _apply_material_color_overrides(av_rules)
 
     # 3A. DAYLIGHT SUITE (`01..09`) — Exact pixel-identical cameras to baseline for true A/B comparison!
