@@ -10,6 +10,40 @@ ARCH_UUID_NS = uuid.UUID("7b52d41e-8c42-4b65-9b9d-31f92a7c8104")
 VALID_STATUS = {"VERIFIED", "USER_CONFIRMED", "ASSUMED", "MISSING", "STALE"}
 
 
+def storey_elevations(spec: dict) -> dict:
+    """{storey id: elevation mm} exactly as propagate_spec assigns them (auto_elevation stacks heights)."""
+    z_cursor, out = 0, {}
+    for st in spec.get("storeys") or []:
+        if st.get("auto_elevation", True):
+            out[st["id"]] = int(z_cursor)
+        else:
+            z_cursor = int(st["elevation_mm"])
+            out[st["id"]] = z_cursor
+        z_cursor += int(st.get("height_mm") or 3400)
+    return out
+
+
+def finalise_stair_risers(spec: dict, storey_map: dict = None) -> None:
+    """Riser count / rise / tread of each stair from its storey height (Sinh risers, riser 145-178, 2h+b) — the
+    values propagate_spec settles on. In place; idempotent. Passes that build stair geometry call it first so they
+    never work on provisional numbers."""
+    storey_map = storey_map or {s["id"]: s for s in spec.get("storeys") or []}
+    for stair in spec.get("stairs") or []:
+        base_st = storey_map.get(stair.get("storey_id"))
+        if base_st and stair.get("auto_risers", True):
+            sh = int(base_st.get("height_mm") or 3400)
+            n_risers = int(stair.get("num_risers") or choose_sinh_risers(sh))
+            # If storey height changed so riser goes out of [145, 178], recompute Sinh risers
+            if not (145.0 <= (sh / max(1, n_risers)) <= 178.0):
+                n_risers = choose_sinh_risers(sh)
+            stair["num_risers"] = n_risers
+            stair["total_rise_mm"] = sh
+            stair["riser_height_mm"] = round(sh / n_risers, 3)
+            tread = int(stair.get("tread_depth_mm") or 280)
+            if not (595.0 <= 2 * stair["riser_height_mm"] + tread <= 650.0):
+                stair["tread_depth_mm"] = int(round(620.0 - 2.0 * stair["riser_height_mm"]))
+
+
 def deterministic_ifc_guid(project_id: str, element_id: str) -> str:
     """Generate a deterministic 22-character buildingSMART IFC GlobalId from `(project_id, element_id)`."""
     u = uuid.uuid5(ARCH_UUID_NS, f"{project_id}::{element_id}").int
@@ -129,20 +163,7 @@ def propagate_spec(spec: dict) -> dict:
             if group_key == "openings":
                 item["opening_void_guid"] = deterministic_ifc_guid(pid, f"VOID:{eid}")
 
-    for stair in out.get("stairs") or []:
-        base_st = storey_map.get(stair.get("storey_id"))
-        if base_st and stair.get("auto_risers", True):
-            sh = int(base_st["height_mm"])
-            n_risers = int(stair.get("num_risers") or choose_sinh_risers(sh))
-            # If storey height changed so riser goes out of [145, 178], recompute Sinh risers
-            if not (145.0 <= (sh / max(1, n_risers)) <= 178.0):
-                n_risers = choose_sinh_risers(sh)
-            stair["num_risers"] = n_risers
-            stair["total_rise_mm"] = sh
-            stair["riser_height_mm"] = round(sh / n_risers, 3)
-            tread = int(stair.get("tread_depth_mm") or 280)
-            if not (595.0 <= 2 * stair["riser_height_mm"] + tread <= 650.0):
-                stair["tread_depth_mm"] = int(round(620.0 - 2.0 * stair["riser_height_mm"]))
+    finalise_stair_risers(out, storey_map)
     if out.get("stairs"):
         from .stair_studio import declare_built_treads
         declare_built_treads(out)  # a recomputed nominal tread never exceeds what the stair well can build

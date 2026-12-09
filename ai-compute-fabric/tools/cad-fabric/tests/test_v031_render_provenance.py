@@ -37,16 +37,19 @@ class _Rev:
         _w(os.path.join(self.r, "manifest.json"), json.dumps(
             {"artifacts": [{"rel_path": "design_spec.json", "sha256": _sha(os.path.join(self.r, "design_spec.json"))}]}))
 
-    def archviz(self):
+    def archviz(self, g14="PASS"):
+        _w(os.path.join(self.r, "archviz/reports/qa_report.json"),
+           json.dumps({"gates": {"gates": [{"gate": "G14_model_consistency", "status": g14}]}}))
         _w(os.path.join(self.r, "archviz/reports/baseline.json"),
            json.dumps({"engineering_sha256": _collect_engineering_hashes(self.r)}))
         _w(os.path.join(self.r, "archviz/renders/final/05_interior.png"), b"AV")
 
-    def quick(self):
+    def quick(self, mc_issues=()):
         _w(os.path.join(self.r, "renders/05_interior.png"), b"Q")
         _w(os.path.join(self.r, "renders/render_stamp.json"), json.dumps(
             {"design_spec_sha256": _sha(os.path.join(self.r, "design_spec.json")),
-             "design_ifc_sha256": _sha(os.path.join(self.r, "build/design.ifc")), "files": ["05_interior.png"]}))
+             "design_ifc_sha256": _sha(os.path.join(self.r, "build/design.ifc")), "files": ["05_interior.png"],
+             "model_consistency_issues": list(mc_issues)}))
 
 
 def _names(zp):
@@ -74,6 +77,22 @@ class PackageImagesProvenance(unittest.TestCase):
             self.assertIn("06_Anh_Dung_Nhanh_Kiem_Tra_KHONG_PHAI_DIEN_HOA/05_interior.png", names)
             self.assertFalse(any("ArchViz" in n for n in names))
             self.assertIn("design.ifc", prov["archviz_stale_files"])
+
+    def test_archviz_whose_model_differs_from_the_design_geometry_is_not_delivered(self):
+        # 0.32 G14: the ArchViz scene must be measured equal to the built geometry (stairs, real chairs)
+        with tempfile.TemporaryDirectory() as d:
+            rv = _Rev(d); rv.quick(); rv.archviz(g14="FAIL")
+            names, prov = _names(engine.package_handover_zip(d, "rev1")["zip_path"])
+            self.assertFalse(any("ArchViz" in n for n in names))
+            self.assertIn("06_Anh_Dung_Nhanh_Kiem_Tra_KHONG_PHAI_DIEN_HOA/05_interior.png", names)
+
+    def test_quick_renders_from_a_model_that_differs_are_left_out(self):
+        with tempfile.TemporaryDirectory() as d:
+            rv = _Rev(d); rv.quick(mc_issues=["[mô hình 3D] STAIR-F1: treads = 22, hình học dựng = 23"])
+            res = engine.package_handover_zip(d, "rev1")
+            names, prov = _names(res["zip_path"])
+            self.assertFalse(any(n.endswith(".png") for n in names))
+            self.assertTrue(any("mô hình 3D lệch" in r for r in res["images_not_included_reasons"]), res)
 
     def test_unstamped_or_stale_pictures_are_left_out(self):
         with tempfile.TemporaryDirectory() as d:

@@ -15,6 +15,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as pdf_canvas
 from .cad_symbols_2d import (
+    door_hinge_frame,
     chair_polygons_mm,
     draw_3tier_dimensions_pdf,
     draw_door_swing_pdf,
@@ -27,6 +28,7 @@ from .cad_symbols_2d import (
 from .drawings_mep_struct import append_mep_and_struct_pdf_sheets, generate_mep_and_struct_dxfs
 from .lib_store import load_catalog, load_templates
 from .sheet_scale import denom_of, draw_scale_bar, scale_label, snap_scale
+from .stair_studio import stair_plan_parts
 
 
 def _find_ttf(bold=False):
@@ -200,31 +202,14 @@ def generate_smart_svg_floorplans(spec: dict, out_dir: str, company_dir: str = N
             for st_it, is_dep in all_vis_stairs:
                 x, y, w, d = st_it["rect_mm"]
                 rx, ry, rw, rh = sx(x), sy(y + d), w * scale, d * scale
-                layout_s = st_it.get("layout") or ("u_turn_x" if w > d * 1.15 else "u_turn_y")
                 lines.append(f'<g data-guid="{st_it["ifc_guid"]}" data-element-id="{st_it["id"]}" data-ifc-class="IfcStairFlight">')
                 lines.append(f'<rect x="{rx:.1f}" y="{ry:.1f}" width="{rw:.1f}" height="{rh:.1f}" class="stair-line"/>')
-                n_treads = max(8, int(st_it["num_risers"]) // 2)
-                if layout_s == "u_turn_x":
-                    ld_px = float(st_it.get("landing_depth_mm") or min(1220.0, w * 0.27)) * scale
-                    wg_px = float(st_it.get("well_gap_mm") or 220.0) * scale
-                    fh_px = (rh - wg_px) * 0.5
-                    run_px = max(12.0, rw - ld_px)
-                    lines.append(f'<rect x="{rx + run_px:.1f}" y="{ry:.1f}" width="{ld_px:.1f}" height="{rh:.1f}" class="stair-line"/>')
-                    lines.append(f'<rect x="{rx:.1f}" y="{ry + fh_px:.1f}" width="{run_px:.1f}" height="{wg_px:.1f}" class="stair-line"/>')
-                    for ti in range(1, n_treads):
-                        xt = rx + ti * (run_px / n_treads)
-                        lines.append(f'<line x1="{xt:.1f}" y1="{ry:.1f}" x2="{xt:.1f}" y2="{ry + fh_px:.1f}" class="stair-line"/>')
-                        lines.append(f'<line x1="{xt:.1f}" y1="{ry + fh_px + wg_px:.1f}" x2="{xt:.1f}" y2="{ry + rh:.1f}" class="stair-line"/>')
-                else:
-                    ld_px = float(st_it.get("landing_depth_mm") or min(1050.0, d * 0.30)) * scale
-                    wg_px = float(st_it.get("well_gap_mm") or 160.0) * scale
-                    fw_px = (rw - wg_px) * 0.5
-                    run_px = max(12.0, rh - ld_px)
-                    lines.append(f'<rect x="{rx:.1f}" y="{ry:.1f}" width="{rw:.1f}" height="{ld_px:.1f}" class="stair-line"/>')
-                    for ti in range(1, n_treads):
-                        yt = ry + ld_px + ti * (run_px / n_treads)
-                        lines.append(f'<line x1="{rx:.1f}" y1="{yt:.1f}" x2="{rx + fw_px:.1f}" y2="{yt:.1f}" class="stair-line"/>')
-                        lines.append(f'<line x1="{rx + fw_px + wg_px:.1f}" y1="{yt:.1f}" x2="{rx + rw:.1f}" y2="{yt:.1f}" class="stair-line"/>')
+                # Treads + landings exactly as built (same geometry as the 3D model)
+                _pp = stair_plan_parts(st_it, float((spec.get("site") or {}).get("width_mm") or 0) or None)
+                for (lx0, ly0, lx1, ly1) in _pp["landings"]:
+                    lines.append(f'<rect x="{sx(lx0):.1f}" y="{sy(ly1):.1f}" width="{(lx1 - lx0) * scale:.1f}" height="{(ly1 - ly0) * scale:.1f}" class="stair-line stair-landing"/>')
+                for (tx0, ty0, tx1, ty1) in _pp["treads"]:
+                    lines.append(f'<rect x="{sx(tx0):.1f}" y="{sy(ty1):.1f}" width="{(tx1 - tx0) * scale:.1f}" height="{(ty1 - ty0) * scale:.1f}" class="stair-line stair-tread"/>')
                 lbl_st = "LÊN ↑" if is_dep else "XUỐNG ↓ (Ô thang)"
                 lines.append(f'<text x="{rx + rw * 0.45:.1f}" y="{ry + rh * 0.52:.1f}" text-anchor="middle" class="room-area">{lbl_st}</text>')
                 lines.append("</g>")
@@ -297,12 +282,15 @@ def generate_smart_svg_floorplans(spec: dict, out_dir: str, company_dir: str = N
                     lines.append(f'<g data-guid="{op["ifc_guid"]}" data-element-id="{op["id"]}" data-ifc-class="IfcDoor">')
                     lines.append(f'<line x1="{sx(ox1):.1f}" y1="{sy(oy1):.1f}" x2="{sx(ox2):.1f}" y2="{sy(oy2):.1f}" stroke="#ffffff" stroke-width="5"/>')
                     if leaf > 50:
-                        nx_d, ny_d = (-uy, ux) if op.get("swing_dir", "in_pos") == "in_pos" else (uy, -ux)
-                        lx, ly = ox1 + nx_d * leaf, oy1 + ny_d * leaf
-                        tx, ty = ox1 + ux * leaf, oy1 + uy * leaf
-                        lines.append(f'<line x1="{sx(ox1):.1f}" y1="{sy(oy1):.1f}" x2="{sx(lx):.1f}" y2="{sy(ly):.1f}" class="door-leaf"/>')
+                        (hx_, hy_), _fp, hux, huy, hsw = door_hinge_frame(op, (ox1, oy1), (ox2, oy2), ux, uy)
+                        nx_d, ny_d = (-huy, hux) if hsw == "in_pos" else (huy, -hux)
+                        lx, ly = hx_ + nx_d * leaf, hy_ + ny_d * leaf
+                        tx, ty = hx_ + hux * leaf, hy_ + huy * leaf
+                        lines.append(f'<line x1="{sx(hx_):.1f}" y1="{sy(hy_):.1f}" x2="{sx(lx):.1f}" y2="{sy(ly):.1f}" class="door-leaf"/>')
                         r_px = leaf * scale
-                        lines.append(f'<path d="M {sx(lx):.1f} {sy(ly):.1f} A {r_px:.1f} {r_px:.1f} 0 0 1 {sx(tx):.1f} {sy(ty):.1f}" class="door-arc"/>')
+                        # world CCW from open leaf to closed leaf = clockwise on screen (y flipped) -> sweep 1
+                        sweep = 1 if (lx - hx_) * (ty - hy_) - (ly - hy_) * (tx - hx_) > 0 else 0
+                        lines.append(f'<path d="M {sx(lx):.1f} {sy(ly):.1f} A {r_px:.1f} {r_px:.1f} 0 0 {sweep} {sx(tx):.1f} {sy(ty):.1f}" class="door-arc"/>')
                     else:
                         lines.append(f'<line x1="{sx(ox1):.1f}" y1="{sy(oy1):.1f}" x2="{sx(ox2):.1f}" y2="{sy(oy2):.1f}" class="door-leaf"/>')
                     lines.append("</g>")
@@ -418,9 +406,10 @@ def generate_dxf_drawings(spec: dict, out_dir: str, company_dir: str = None) -> 
                 continue
             sx0, sy0, sw, sd = st_it["rect_mm"]
             msp1.add_lwpolyline([(ox + sx0, sy0), (ox + sx0 + sw, sy0), (ox + sx0 + sw, sy0 + sd), (ox + sx0, sy0 + sd)], close=True, dxfattribs={"layer": "A-STRS"})
-            for k in range(1, 11):
-                yk = sy0 + k * (sd / 11.0)
-                msp1.add_line((ox + sx0, yk), (ox + sx0 + sw, yk), dxfattribs={"layer": "A-STRS"})
+            # treads + landings as built (same geometry as the 3D model and the PDF/SVG plans)
+            _pp = stair_plan_parts(st_it, float((spec.get("site") or {}).get("width_mm") or 0) or None)
+            for (x0, y0, x1, y1) in _pp["treads"] + _pp["landings"]:
+                msp1.add_lwpolyline([(ox + x0, y0), (ox + x1, y0), (ox + x1, y1), (ox + x0, y1)], close=True, dxfattribs={"layer": "A-STRS"})
 
         # Room annotations
         for sp in (spec.get("spaces") or []):
@@ -483,6 +472,18 @@ def generate_dxf_drawings(spec: dict, out_dir: str, company_dir: str = None) -> 
     doc2.saveas(dxf2_path)
     extra_dxfs = generate_mep_and_struct_dxfs(spec, out_dir, _init_doc)
     return [dxf1_path, dxf2_path] + extra_dxfs
+
+
+def _draw_built_stair_pdf(c, st_it: dict, spec: dict, sc: float, ox_pt: float, oy_pt: float) -> None:
+    """Landings (grey) and every tread outline exactly as built — stair_plan_parts, the geometry the 3D model uses."""
+    from reportlab.lib import colors
+    pp = stair_plan_parts(st_it, float((spec.get("site") or {}).get("width_mm") or 0) or None)
+    c.setFillColor(colors.HexColor("#E2E8F0"))
+    for (x0, y0, x1, y1) in pp["landings"]:
+        c.rect(ox_pt + x0 * sc, oy_pt + y0 * sc, (x1 - x0) * sc, (y1 - y0) * sc, fill=1, stroke=1)
+    c.setLineWidth(0.45)
+    for (x0, y0, x1, y1) in pp["treads"]:
+        c.rect(ox_pt + x0 * sc, oy_pt + y0 * sc, (x1 - x0) * sc, (y1 - y0) * sc, fill=0, stroke=1)
 
 
 def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, check_data: dict, out_dir: str, company_dir: str = None) -> dict:
@@ -679,7 +680,6 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
             shared_well = tuple(st_it["rect_mm"]) in (arr_rects if is_dep else dep_rects)
             draw_label = is_dep or not shared_well
             layout_p = st_it.get("layout") or ("u_turn_x" if st_it["rect_mm"][2] > st_it["rect_mm"][3] * 1.15 else "u_turn_y")
-            n_tr = max(9, int(st_it.get("num_risers", 21)) // 2)
             c.setStrokeColor(colors.HexColor("#334155" if is_dep else "#0284C7"))
             c.setFillColor(colors.HexColor("#F8FAFC" if is_dep else "#EFF6FF"))
             c.setLineWidth(0.75 if is_dep else 0.9)
@@ -689,16 +689,7 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
                 wg_p = float(st_it.get("well_gap_mm") or 220.0) * sc
                 fw_p = (sd - wg_p) * 0.5
                 run_p = max(10.0, sw - ld_p)
-                # Mid-landing on East end + central lightwell
-                c.setFillColor(colors.HexColor("#E2E8F0"))
-                c.rect(ox_pt + sx0 + run_p, oy_pt + sy0, ld_p, sd, fill=1, stroke=1)
-                c.setFillColor(colors.white)
-                c.rect(ox_pt + sx0, oy_pt + sy0 + fw_p, run_p, wg_p, fill=1, stroke=1)
-                c.setLineWidth(0.45)
-                for ti in range(1, n_tr):
-                    xt = ox_pt + sx0 + ti * (run_p / n_tr)
-                    c.line(xt, oy_pt + sy0, xt, oy_pt + sy0 + fw_p)
-                    c.line(xt, oy_pt + sy0 + fw_p + wg_p, xt, oy_pt + sy0 + sd)
+                _draw_built_stair_pdf(c, st_it, spec, sc, ox_pt, oy_pt)
                 # U-turn directional walking path arrow (`LÊN` on F1 -> East -> U-turn -> West; `XUỐNG` on F2)
                 c.setStrokeColor(colors.HexColor("#DC2626" if is_dep else "#0284C7"))
                 c.setLineWidth(0.85)
@@ -726,13 +717,7 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
                 wg_p = float(st_it.get("well_gap_mm") or 160.0) * sc
                 fw_p = (sw - wg_p) * 0.5
                 run_p = max(10.0, sd - ld_p)
-                c.setFillColor(colors.HexColor("#E2E8F0"))
-                c.rect(ox_pt + sx0, oy_pt + sy0 + run_p, sw, ld_p, fill=1, stroke=1)
-                c.setLineWidth(0.45)
-                for ti in range(1, n_tr):
-                    yt = oy_pt + sy0 + ti * (run_p / n_tr)
-                    c.line(ox_pt + sx0, yt, ox_pt + sx0 + fw_p, yt)
-                    c.line(ox_pt + sx0 + fw_p + wg_p, yt, ox_pt + sx0 + sw, yt)
+                _draw_built_stair_pdf(c, st_it, spec, sc, ox_pt, oy_pt)
                 if draw_label:
                     # Inside the first-tread strip on a white plate: below the rect it sat on the wall / grid line
                     # and under door bubbles. The UI font has no arrow glyphs, so words only.
@@ -843,9 +828,10 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
             if op["kind"] == "door":
                 d_seq += 1
                 leaf = float(op.get("swing_leaf_width_mm") if "swing_leaf_width_mm" in op else sku_d.get("swing_leaf_width_mm", 0)) * sc
+                (hp, fp, hux, huy, hsw) = door_hinge_frame(op, (px1, py1), (px2, py2), ux, uy)
                 draw_door_swing_pdf(
-                    c, px1, py1, px2, py2, ux, uy, ow, leaf,
-                    op.get("swing_dir", "in_pos"),
+                    c, hp[0], hp[1], fp[0], fp[1], hux, huy, ow, leaf,
+                    hsw,
                     code_tag=mark_of.get(op["id"], f"D{d_seq}") if ow >= 20.0 else "", f_bld=f_bld,
                 )
             else:

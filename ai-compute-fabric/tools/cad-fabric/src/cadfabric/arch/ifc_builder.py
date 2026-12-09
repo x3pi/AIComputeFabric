@@ -13,6 +13,7 @@ import ifcopenshell.api.spatial
 import ifcopenshell.api.system
 import ifcopenshell.api.unit
 from .lib_store import load_catalog
+from .stair_studio import stair_solid_boxes_mm
 from .rebar_bbs import compute_approved_bbs
 
 
@@ -31,6 +32,18 @@ def _box_rep(f, body_ctx, sx_m: float, sy_m: float, sz_m: float):
     return ifcopenshell.api.geometry.add_slab_representation(
         f, context=body_ctx, depth=max(0.01, sz_m), polyline=poly
     )
+
+
+def _boxes_rep(f, body_ctx, boxes_mm: list):
+    """Body representation = one extruded rectangle per (x0, y0, z0, x1, y1, z1) box, in project units (mm),
+    relative to the product placement."""
+    items = []
+    z_dir = f.createIfcDirection((0.0, 0.0, 1.0))
+    for (x0, y0, z0, x1, y1, z1) in boxes_mm:
+        prof = f.createIfcRectangleProfileDef("AREA", None, f.createIfcAxis2Placement2D(f.createIfcCartesianPoint((0.5 * (x0 + x1), 0.5 * (y0 + y1)))),
+                                              max(1.0, x1 - x0), max(1.0, y1 - y0))
+        items.append(f.createIfcExtrudedAreaSolid(prof, f.createIfcAxis2Placement3D(f.createIfcCartesianPoint((0.0, 0.0, float(z0)))), z_dir, max(1.0, z1 - z0)))
+    return f.createIfcShapeRepresentation(body_ctx, "Body", "SweptSolid", items)
 
 
 def _set_arch_pset(f, elem, element_id: str, status: str, category: str, source_id: str, extra: dict = None):
@@ -269,11 +282,17 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         sf.NumberOfRisers = int(st_item["num_risers"])
         sf.RiserHeight = float(st_item["riser_height_mm"])
         sf.TreadLength = float(st_item["tread_depth_mm"])
-        rep = _box_rep(f, body_ctx, w, d, h_m)
+        # Real treads + landing slabs (same geometry as the 3D model), relative to the stair-rect placement
+        sb = stair_solid_boxes_mm(st_item, float(st["elevation_mm"]), float(st["height_mm"]), float((spec.get("site") or {}).get("width_mm") or 16000.0))
+        ox_mm, oy_mm, oz_mm = x * 1000.0, y * 1000.0, float(st["elevation_mm"])
+        rep = _boxes_rep(f, body_ctx, [(b[0] - ox_mm, b[1] - oy_mm, b[2] - oz_mm, b[3] - ox_mm, b[4] - oy_mm, b[5] - oz_mm)
+                                       for b in [t for _, t in sb["treads"]] + sb["landings"]])
         ifcopenshell.api.geometry.assign_representation(f, product=sf, representation=rep)
         ifcopenshell.api.geometry.edit_object_placement(f, product=sf, matrix=_mat4(x, y, z_m), is_si=True)
         ifcopenshell.api.spatial.assign_container(f, products=[sf], relating_structure=storey_entities[sid])
-        _set_arch_pset(f, sf, st_item["id"], "VERIFIED", "stair", spec.get("source_id"))
+        _set_arch_pset(f, sf, st_item["id"], "VERIFIED", "stair", spec.get("source_id"),
+                       {"TreadBlocks": len(sb["treads"]), "LandingSlabs": len(sb["landings"]),
+                        "FlightOneRisers": int(st_item.get("flight1_risers") or (int(st_item["num_risers"]) + 1) // 2)})
 
     # Create Railings (`IfcRailing`) & Facade Shading Elements (`IfcShadingDevice`)
     for rl in spec.get("railings") or []:
@@ -337,6 +356,25 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             fixture_ports.append((port, pdef["kind"], [fx["pos_mm"][0] + off_mm[0], fx["pos_mm"][1] + off_mm[1], fx["pos_mm"][2] + off_mm[2]]))
         if fixture_ports:
             fx_ports_by_storey.setdefault(sid, []).extend(fixture_ports)
+
+        # Real chairs of a dining set (catalog seating -> seating.world_chairs, the same chairs plans and 3D draw)
+        if sku_d.get("seating"):
+            from .seating import resolve as _seat_resolve, world_chairs
+            from .spec_schema import deterministic_ifc_guid
+            chair_ref = (_seat_resolve(sku_d) or {}).get("chair_ref")
+            for ci, ch in enumerate(world_chairs(fx, sku_d)):
+                cw, cd, chh = ch["w"] / 1000.0, ch["d"] / 1000.0, ch["h"] / 1000.0
+                a = math.radians(ch["yaw_deg"])
+                ca, sa = math.cos(a), math.sin(a)
+                cx, cy = ch["x"] / 1000.0, ch["y"] / 1000.0
+                ch_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcFurniture", predefined_type="CHAIR", name=f"{fx['id']}_CH{ci + 1}")
+                ch_ent.GlobalId = deterministic_ifc_guid(spec["project_id"], f"{fx['id']}_CH{ci + 1}")
+                ifcopenshell.api.geometry.assign_representation(f, product=ch_ent, representation=_box_rep(f, body_ctx, cw, cd, chh))
+                ifcopenshell.api.geometry.edit_object_placement(
+                    f, product=ch_ent, matrix=_mat4(cx - (ca * cw - sa * cd) / 2.0, cy - (sa * cw + ca * cd) / 2.0, pz, a), is_si=True)
+                ifcopenshell.api.spatial.assign_container(f, products=[ch_ent], relating_structure=target_container)
+                _set_arch_pset(f, ch_ent, f"{fx['id']}_CH{ci + 1}", fx.get("status", "VERIFIED"), "furniture", spec.get("source_id"),
+                               {"SKU": str(chair_ref or ""), "DiningSet": fx["id"]})
 
     # Create Shallow Footings (`IfcFooting`)
     for ftg in spec.get("footings") or []:

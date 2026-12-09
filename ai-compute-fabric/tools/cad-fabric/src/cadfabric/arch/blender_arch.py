@@ -2067,10 +2067,54 @@ def build_scene_from_spec(spec: dict):
     return col_east_wall, col_mep, W, D
 
 
+def measure_model_inventory(spec: dict) -> dict:
+    """What the Blender scene ACTUALLY contains, measured from its meshes (model_consistency inventory shape):
+    stairs -> tread boxes in `{id}_Treads` (8 verts each), landing slab objects, plan bbox (mm) of treads + landings;
+    chairs -> `{fixture}_ChSeat_i` / `{fixture}_VipChSeat_i` objects per fixture."""
+    import re as _re
+    from mathutils import Vector
+    objs = {o.name: o for o in bpy.data.objects}
+
+    def _bbox(names):
+        xs, ys = [], []
+        for n in names:
+            o = objs.get(n)
+            if o is None or o.type != "MESH":
+                continue
+            for v in o.data.vertices:
+                w = o.matrix_world @ Vector(v.co)
+                xs.append(w.x)
+                ys.append(w.y)
+        return [min(xs) * 1000.0, min(ys) * 1000.0, max(xs) * 1000.0, max(ys) * 1000.0] if xs else None
+
+    stairs = {}
+    for st in spec.get("stairs") or []:
+        sid = st["id"]
+        tr = objs.get(f"{sid}_Treads")
+        lands = [n for n in (f"{sid}_LandingSlab", f"{sid}_LandingExtSlab") if n in objs]
+        if tr is None and not lands:
+            continue
+        stairs[sid] = {"treads": (len(tr.data.vertices) // 8) if tr is not None else 0, "landings": len(lands),
+                       "bbox_mm": _bbox(lands + ([tr.name] if tr is not None else []))}
+    chairs = {}
+    for n in objs:
+        m = _re.match(r"^(.+?)_(?:Vip)?ChSeat_\d+$", n)
+        if m:
+            chairs[m.group(1)] = chairs.get(m.group(1), 0) + 1
+    return {"stairs": stairs, "chairs": chairs}
+
+
 def render_all_views(spec: dict, renders_dir: str, blend_out: str, samples: int = 160) -> list:
     os.makedirs(renders_dir, exist_ok=True)
     W = spec["site"]["width_mm"] / 1000.0
     col_east_wall, col_mep, W, D = build_scene_from_spec(spec)
+    # measured inventory of the 3D model (checked against the geometry source by the engine: gate X3)
+    try:
+        inv_path = os.path.join(os.path.dirname(os.path.abspath(blend_out or os.path.join(renders_dir, "x"))), "model_inventory_blender.json")
+        with open(inv_path, "w", encoding="utf-8") as f_inv:
+            json.dump(measure_model_inventory(spec), f_inv, ensure_ascii=False, indent=2)
+    except Exception as e_inv:  # an inventory failure must not look like a pass: the engine reports the missing file
+        print("MODEL_INVENTORY_FAILED:", e_inv)
     # IMPORTANT: Set up Cycles Sun & Sky AFTER build_scene_from_spec() so `delete()` does not remove TropicalMorningSun!
     setup_cycles_sun_sky(W=W, samples=max(16, samples))
     sc = bpy.context.scene

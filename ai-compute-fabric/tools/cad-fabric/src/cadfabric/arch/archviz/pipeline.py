@@ -340,6 +340,9 @@ def run_archviz_studio(
     g12 = qa.evaluate_g12_scene(bl_res.get("scene_frames") or {}, scene_color_rows, sck, final_dir, reports_dir)
     gates_res = qa.append_gate(gates_res, g12)
     gates_res = qa.append_gate(gates_res, qa.evaluate_g13_design_furniture(scene_man.get("resolved_group_replacements") or [], av_rules))
+    from ..lib_store import load_catalog as _lc_g14
+    gates_res = qa.append_gate(gates_res, qa.evaluate_g14_model_consistency(
+        post_spec, _lc_g14()["items"], (bl_res.get("instancing_stats") or {}).get("model_inventory")))
 
     # One bounded Auto-Repair round: G11 failure codes -> rule overrides (data) -> re-render the hero slice only.
     repair_rec = None

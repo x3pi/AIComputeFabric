@@ -649,6 +649,22 @@ def build_architectural_stair_3d(bpy, spec: dict, st_it: dict, z_base_mm: float,
         0.0, imats["wood_pri"], col_main, bevel_m=0.012,
     )
 
+    # 1b. Landing extension on the flight-2 band (unequal flights / flight 2 shorter than flight 1)
+    if dec.get("landing_ext_box"):
+        ex0, ey0, ez0, ex1, ey1, ez1 = dec["landing_ext_box"]
+        _add_beveled_box(
+            bpy, link_col, f"{sid_id}_LandingExtSlab",
+            0.5 * (ex0 + ex1), 0.5 * (ey0 + ey1), 0.5 * (ez0 + ez1 - tread_th),
+            ex1 - ex0, ey1 - ey0, max(0.12, (ez1 - ez0) - tread_th),
+            0.0, base_mats["stucco_cream"], col_main, bevel_m=0.010,
+        )
+        _add_beveled_box(
+            bpy, link_col, f"{sid_id}_LandingExtOakDeck",
+            0.5 * (ex0 + ex1), 0.5 * (ey0 + ey1), ez1 - tread_th * 0.5,
+            ex1 - ex0, ey1 - ey0, tread_th,
+            0.0, imats["wood_pri"], col_main, bevel_m=0.012,
+        )
+
     # 2. Monolithic Sloped Structural Waist Slabs (`Waist_1` & `Waist_2`)
     waist_drop = 0.165
     waist_bm = bmesh.new()

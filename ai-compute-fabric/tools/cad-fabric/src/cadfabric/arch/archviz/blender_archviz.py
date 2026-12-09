@@ -1150,6 +1150,11 @@ def run_archviz_job(job: dict) -> dict:
 
     # 1. Build base BIM-synchronized scene + setup Cycles GPU & AgX
     col_east_wall, col_mep, W, D = blender_arch.build_scene_from_spec(spec)
+    # measured inventory of the 3D model BEFORE asset replacement (gate G14 compares it with the geometry source)
+    try:
+        model_inventory = blender_arch.measure_model_inventory(spec)
+    except Exception as e_inv:
+        model_inventory = {"error": str(e_inv)}
     blender_arch.setup_cycles_sun_sky(W=W, samples=max(16, samples))
 
     # 2. Upgrade Koi Pond water + Carport Pergola + PBR Textures + Real-World Cubic UVs + CC0 3D Assets!
@@ -1161,6 +1166,7 @@ def run_archviz_job(job: dict) -> dict:
     _apply_world_cubic_uvs(pbr_stats["scale_by_bmat"])
     pbr_stats["cladding"] = _apply_cladding(spec, av_rules, material_mapping)
     inst_stats = _instantiate_cc0_3d_assets_and_people(scene_manifest, job, av_rules)
+    inst_stats["model_inventory"] = model_inventory
 
     # Snapshot baseline light energies & LED emission strengths for clean preset switching
     base_lights = {o.name: float(o.data.energy) for o in bpy.data.objects if o.type == "LIGHT" and o.name != "TropicalMorningSun"}

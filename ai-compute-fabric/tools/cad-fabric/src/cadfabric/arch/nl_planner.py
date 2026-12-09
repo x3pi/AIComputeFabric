@@ -640,8 +640,73 @@ def _fit_core_widths(W: int, atrium: bool, wc_x_end: int, R: dict = None) -> tup
     return {"wc_x_end_mm": 150, "atrium": atrium, "decisions": decisions}, True
 
 
+def _place_wet_shaft(spec: dict, step_mm: int = 50) -> None:
+    """A deeper core (stair sized for its landing) lengthens the WC: slide SHAFT-WET-01 along its own wall line
+    (same x, size) to the y that minimises the farthest sanitary fixture (gate A6 rule wet_fixture_to_shaft_max_mm),
+    never onto a fixture or a stair well. Only moves when the planned spot breaks the rule. In place."""
+    from .design_rules import load_design_rules
+    from .lib_store import load_catalog
+    sh = next((s for s in spec.get("mep_shafts") or [] if s.get("id") == "SHAFT-WET-01"), None)
+    if not sh:
+        return
+    cat = load_catalog()["items"]
+    far = float(load_design_rules()["wet_fixture_to_shaft_max_mm"])
+    wet = [fx for fx in spec.get("fixtures") or [] if (cat.get(fx.get("sku")) or {}).get("category") == "sanitary"]
+    if not wet:
+        return
+    x, y, w, d = (float(v) for v in sh["rect_mm"][:4])
+
+    def worst(yy):
+        cx, cy = x + w / 2.0, yy + d / 2.0
+        return max(math.hypot(fx["pos_mm"][0] - cx, fx["pos_mm"][1] - cy) for fx in wet)
+    if worst(y) <= far:
+        return
+    blocks = []
+    for fx in spec.get("fixtures") or []:
+        bb = (cat.get(fx.get("sku")) or {}).get("bbox_mm") or [600, 600, 750]
+        sx_, sy_ = (bb[1], bb[0]) if int(fx.get("rot_deg", 0)) % 180 == 90 else (bb[0], bb[1])
+        blocks.append((fx["pos_mm"][0] - sx_ / 2.0, fx["pos_mm"][1] - sy_ / 2.0, fx["pos_mm"][0] + sx_ / 2.0, fx["pos_mm"][1] + sy_ / 2.0))
+    for st in spec.get("stairs") or []:
+        r = st.get("rect_mm") or [0, 0, 0, 0]
+        blocks.append((r[0], r[1], r[0] + r[2], r[1] + r[3]))
+    ys = [fx["pos_mm"][1] for fx in wet]
+    best = None
+    yy = min(ys) - d
+    while yy <= max(ys):
+        if not any(x < b[2] and x + w > b[0] and yy < b[3] and yy + d > b[1] for b in blocks):
+            if best is None or worst(yy) < worst(best):
+                best = yy
+        yy += step_mm
+    if best is not None and worst(best) < worst(y):
+        sh["rect_mm"] = [int(x), int(best), int(w), int(d)]
+        spec.setdefault("vertical_circulation_summary", {})["wet_shaft_moved"] = {"from_y_mm": int(y), "to_y_mm": int(best),
+                                                                                  "farthest_fixture_mm": int(worst(best))}
+
+
 def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-01", adaptive_brief: dict = None) -> dict:
-    """Compile ANY compositional `BuildingProgram` dict into a complete, verified OpenBIM `DesignSpec`."""
+    """Compile ANY compositional `BuildingProgram` dict into a complete, verified OpenBIM `DesignSpec`.
+    If a stair mid-landing still blocks a door the stair pass could not fix (no unequal split / well extension
+    fits), compile again with the stair core sized for a landing above the door head (rule
+    stair_landing_clear_under_mm) and keep that plan when it leaves fewer such doors. Core depth is spent only
+    where needed (a wide u_turn_x hall never pays it)."""
+    import copy as _copy
+
+    def _unfixed(sp):
+        return sum(1 for x in ((sp.get("vertical_circulation_summary") or {}).get("landings_raised") or []) if not x.get("fixed"))
+    spec = _compile_building_program_to_spec(_copy.deepcopy(params), project_id, adaptive_brief, landing_reserve=False)
+    n0 = _unfixed(spec)
+    if n0 == 0:
+        return spec
+    spec2 = _compile_building_program_to_spec(_copy.deepcopy(params), project_id, adaptive_brief, landing_reserve=True)
+    n1 = _unfixed(spec2)
+    if n1 < n0:
+        spec2.setdefault("vertical_circulation_summary", {}).setdefault("core_fit_decisions", []).append("stair_core_lengthened_for_landing_over_door")
+        return spec2
+    return spec
+
+
+def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-01", adaptive_brief: dict = None,
+                                      landing_reserve: bool = False) -> dict:
     typ = resolve_typology(
         (adaptive_brief or {}).get("typology_id") or params.get("typology_id") or params.get("building_type") or params.get("building_use") or "",
         str(params.get("name") or ""),
@@ -762,7 +827,9 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         _hs = [_storey_height_mm(sp, i) for i, sp in enumerate(storey_plans[:-1], start=1)] or [3400]
         _fw = (min(2300, max(int(_R["stair_u_min_width_mm"]), W - 400 - int(_R["stair_side_corridor_min_mm"]))) - 120) // 2
         # + floor-level landing at the entry/arrival end + 100 (front, partition up to 200) / 100 (rear) gaps
-        core_d = max(core_d, max(required_u_stair_length_mm(h, _fw, _R["stair_landing_min_mm"]) for h in _hs)
+        # the landing sits beside the rear-room door: flight 1 lifts it over that door's head (+ margin), rules data
+        _clear = (float(_R.get("stair_landing_clear_under_mm", 0)) + float(_R.get("stair_door_head_margin_mm", 0))) if landing_reserve else 0.0
+        core_d = max(core_d, max(required_u_stair_length_mm(h, _fw, _R["stair_landing_min_mm"], _clear, _R["stair_landing_thickness_mm"]) for h in _hs)
                      + max(int(_R["stair_floor_landing_min_mm"]), _fw) + 200)
         core_d = int(math.ceil(core_d / 50.0) * 50)
     # rear room depth = y_b1 - core_d - y_mid1 - 250: keep it deep enough for the rear furniture presets
@@ -1487,6 +1554,8 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
         spec["subsystems"] = subs_list
     from .stair_studio import upgrade_spec_vertical_circulation
     spec = upgrade_spec_vertical_circulation(spec)
+    if not is_central_highrise:
+        _place_wet_shaft(spec)
     if core_fit and core_fit["decisions"]:
         spec.setdefault("vertical_circulation_summary", {})["core_fit_decisions"] = list(core_fit["decisions"])
     if params.get("interior_studio") or params.get("interior_style"):

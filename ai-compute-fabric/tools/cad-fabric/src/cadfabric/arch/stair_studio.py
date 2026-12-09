@@ -60,31 +60,51 @@ def u_stair_flight1(storey_h_mm: int) -> dict:
     return {"n_risers": n_risers, "riser_mm": h_r, "tread_mm": tread_mm, "n_f1_treads": n_f1_treads, "run_mm": n_f1_treads * tread_mm}
 
 
-def required_u_stair_length_mm(storey_h_mm: int, flight_w_mm: float, landing_min_mm: float = 900.0) -> int:
+def required_u_stair_length_mm(storey_h_mm: int, flight_w_mm: float, landing_min_mm: float = 900.0,
+                               landing_clear_under_mm: float = 0.0, landing_thickness_mm: float = 180.0) -> int:
     """Pure: stair-well length a straight-run U stair needs = flight-1 run at the declared tread + a landing
-    no shallower than max(landing_min, flight width)."""
-    return int(math.ceil(u_stair_flight1(storey_h_mm)["run_mm"] + max(float(landing_min_mm), float(flight_w_mm))))
+    no shallower than max(landing_min, flight width). With `landing_clear_under_mm` (a door head beside the
+    landing): flight 1 gets enough risers that the landing underside clears it (unequal flights)."""
+    f1 = u_stair_flight1(storey_h_mm)
+    n_t1 = f1["n_f1_treads"]
+    if landing_clear_under_mm > 0:
+        n1 = int(math.ceil((float(landing_clear_under_mm) + float(landing_thickness_mm)) / f1["riser_mm"] - 1e-9))
+        n_t1 = max(n_t1, min(f1["n_risers"] - 4, n1) - 1)
+    return int(math.ceil(n_t1 * f1["tread_mm"] + max(float(landing_min_mm), float(flight_w_mm))))
 
 
-def u_stair_geometry(st_item: dict) -> dict:
-    """Plan geometry of a 2-flight U stair as decompose_stair_3d builds it: flight-1 treads, available run,
-    effective tread, landing rectangle (x0, y0, x1, y1) and the landing top above the storey floor (mm)."""
+def u_stair_geometry(st_item: dict, building_w_mm: float = None) -> dict:
+    """Plan geometry of a 2-flight U stair AS BUILT: derived from decompose_stair_3d (the single geometry source
+    the 3D model, IFC, 2D plans and the gates all read) -> flight-1 treads, run, effective tread, landing
+    rectangle (x0, y0, x1, y1) and the landing top above the storey floor (mm)."""
     sx, sy, sw, sd = (float(v) for v in st_item["rect_mm"][:4])
-    layout = st_item.get("layout") or ("u_turn_x" if sw > sd * 1.15 else "u_turn_y")
     n_r = max(8, int(st_item.get("num_risers") or 21))
-    n_f1 = (n_r + 1) // 2
-    n_t1 = max(3, n_f1 - 1)
     hr = float(st_item.get("riser_height_mm") or (float(st_item.get("total_rise_mm") or 3600.0) / n_r))
-    if layout == "u_turn_x":
-        ld = float(st_item.get("landing_depth_mm") or min(1220.0, sw * 0.27))
-        run = max(1200.0, sw - ld)
-        east = (sx + sw * 0.5) >= 0.5 * float(st_item.get("_building_w_mm") or 1e9) if st_item.get("_building_w_mm") else True
-        land = (sx + sw - ld, sy, sx + sw, sy + sd) if east else (sx, sy, sx + ld, sy + sd)
+    W = building_w_mm or st_item.get("_building_w_mm") or 2.0 * (sx + sw)  # unknown width: east-anchored (old default)
+    dec = decompose_stair_3d(st_item, 0.0, hr * n_r, W_building_mm=float(W))
+    n_t1 = len(dec["f1_steps"])
+    lb = dec["landing_box"]
+    if dec["layout"] == "u_turn_x":
+        run = abs(dec["waist1"][1][0] - dec["waist1"][0][0]) * 1000.0
     else:
-        ld = float(st_item.get("landing_depth_mm") or min(1050.0, sd * 0.30))
-        run = max(1200.0, sd - ld)
-        land = (sx, sy + sd - ld, sx + sw, sy + sd)
-    return {"layout": layout, "n_t1": n_t1, "run_mm": run, "eff_tread_mm": run / n_t1, "landing": land, "landing_top_mm": n_f1 * hr}
+        run = abs(dec["waist1"][1][1] - dec["waist1"][0][1]) * 1000.0
+    return {"layout": dec["layout"], "n_t1": n_t1, "run_mm": run, "eff_tread_mm": run / n_t1,
+            "landing": (lb[0] * 1000.0, lb[1] * 1000.0, lb[3] * 1000.0, lb[4] * 1000.0), "landing_top_mm": lb[5] * 1000.0,
+            "flight1_risers": n_t1 + 1}
+
+
+def stair_plan_parts(st_item: dict, building_w_mm: float = None) -> dict:
+    """Plan rectangles (mm, x0, y0, x1, y1) of the stair AS BUILT (decompose_stair_3d): every tread of both
+    flights and every landing slab (main + flight-2 extension). 2D plans draw these, so plan = 3D model."""
+    sx, sy, sw, sd = (float(v) for v in st_item["rect_mm"][:4])
+    n_r = max(8, int(st_item.get("num_risers") or 21))
+    hr = float(st_item.get("riser_height_mm") or (float(st_item.get("total_rise_mm") or 3600.0) / n_r))
+    W = building_w_mm or st_item.get("_building_w_mm") or 2.0 * (sx + sw)
+    dec = decompose_stair_3d(st_item, 0.0, hr * n_r, W_building_mm=float(W))
+    mm = lambda t: (t[0] * 1000.0, t[1] * 1000.0, t[2] * 1000.0, t[3] * 1000.0)  # noqa: E731
+    lands = [dec["landing_box"]] + ([dec["landing_ext_box"]] if dec.get("landing_ext_box") else [])
+    return {"layout": dec["layout"], "treads": [mm(t) for t in dec["f1_steps"]] + [mm(t) for t in dec["f2_steps"]],
+            "landings": [(b[0] * 1000.0, b[1] * 1000.0, b[3] * 1000.0, b[4] * 1000.0) for b in lands]}
 
 
 def declare_built_treads(spec: dict) -> list:
@@ -202,7 +222,8 @@ def clear_doors_from_landings(spec: dict, R: dict = None, step_mm: int = 50) -> 
         if op.get("kind") != "door" or not door_swing_issues(spec, op, R):
             continue
         orig = int(op.get("offset_mm") or 0)
-        best = _slide_door(spec, op, lambda sp, op=op: not door_swing_issues(sp, op, R) and not _blocked_by_landing(op["id"]), step_mm)
+        best = _slide_door(spec, op, lambda sp, op=op: not door_swing_issues(sp, op, R) and not _blocked_by_landing(op["id"])
+                           and not _unreachable(op["id"]), step_mm)
         if best is not None:
             op["offset_mm"] = best
             log.append({"door": op["id"], "reason": "swing", "moved": True, "from_offset_mm": orig, "to_offset_mm": best})
@@ -318,7 +339,11 @@ def decompose_stair_3d(st_it: dict, z_base_mm: float, total_rise_mm: float, W_bu
     layout = str(st_it.get("layout") or ("u_turn_x" if sw > sd * 1.15 else "u_turn_y"))
     n_r = max(8, int(st_it.get("num_risers") or 21))
     hr = float(total_rise_mm) / n_r
-    n_f1 = (n_r + 1) // 2       # Risers to reach mid-landing (e.g. 13)
+    # Risers to reach the mid-landing: equal split, or `flight1_risers` (unequal flights: the planner raises the
+    # landing above a door head beside it). Clamped so each flight keeps >= 4 risers.
+    # (a split made for another riser count — the stair was re-planned since — is stale and ignored)
+    f1_req = st_it.get("flight1_risers") if int(st_it.get("flight1_risers_of") or n_r) == n_r else None
+    n_f1 = min(n_r - 4, max(4, int(f1_req or (n_r + 1) // 2)))
     n_t1 = max(3, n_f1 - 1)     # Intermediate treads in Flight 1 (e.g. 12)
     n_f2 = n_r - n_f1           # Risers from mid-landing to upper floor (e.g. 12)
     n_t2 = max(3, n_f2 - 1)     # Intermediate treads in Flight 2 (e.g. 11)
@@ -343,41 +368,38 @@ def decompose_stair_3d(st_it: dict, z_base_mm: float, total_rise_mm: float, W_bu
         y_inner1 = y1_b - 35.0
         y_inner2 = y2_a + 35.0
 
+        # flight 2 at the declared tread, anchored at its arrival edge (the start edge of flight 1); any gap between
+        # its top tread and the landing becomes a landing extension on the flight-2 band
+        z_top = z_base_mm + total_rise_mm
         if east_anchored:
             x_land0, x_land1 = sx + sw - land_d, sx + sw
-            for i in range(n_t1):
-                xa = sx + i * step_dx1
-                xb = sx + (i + 1) * step_dx1
-                f1_steps.append((xa / 1000.0, y1_a / 1000.0, xb / 1000.0, y1_b / 1000.0, (z_base_mm + (i + 1) * hr) / 1000.0))
-            for j in range(n_t2):
-                xb = x_land0 - j * step_dx2
-                xa = x_land0 - (j + 1) * step_dx2
-                f2_steps.append((xa / 1000.0, y2_a / 1000.0, xb / 1000.0, y2_b / 1000.0, (z_land + (j + 1) * hr) / 1000.0))
-            w1 = ((sx / 1000.0, 0.5 * (y1_a + y1_b) / 1000.0, z_base_mm / 1000.0), (x_land0 / 1000.0, 0.5 * (y1_a + y1_b) / 1000.0, (z_land - hr * 0.4) / 1000.0), fw / 1000.0)
-            w2 = ((x_land0 / 1000.0, 0.5 * (y2_a + y2_b) / 1000.0, z_land / 1000.0), ((x_land0 - run2) / 1000.0, 0.5 * (y2_a + y2_b) / 1000.0, (z_base_mm + total_rise_mm - hr * 0.4) / 1000.0), fw / 1000.0)
-            # Sloped inner & outer handrails (0.92m high)
-            rails.append(((sx / 1000.0, y_inner1 / 1000.0, z_base_mm / 1000.0), (x_land0 / 1000.0, y_inner1 / 1000.0, z_land / 1000.0)))
-            rails.append(((x_land0 / 1000.0, y_inner1 / 1000.0, z_land / 1000.0), (x_land0 / 1000.0, y_inner2 / 1000.0, z_land / 1000.0)))
-            rails.append(((x_land0 / 1000.0, y_inner2 / 1000.0, z_land / 1000.0), ((x_land0 - run2) / 1000.0, y_inner2 / 1000.0, (z_base_mm + total_rise_mm) / 1000.0)))
-            rails.append(((x_land0 / 1000.0, (y2_b - 35.0) / 1000.0, z_land / 1000.0), ((x_land0 - run2) / 1000.0, (y2_b - 35.0) / 1000.0, (z_base_mm + total_rise_mm) / 1000.0)))
+            x_f2, d2, arrive = sx + run2, -1.0, sx
+            x_land_edge = x_land0
         else:
             x_land0, x_land1 = sx, sx + land_d
-            for i in range(n_t1):
-                xb = sx + sw - i * step_dx1
-                xa = sx + sw - (i + 1) * step_dx1
-                f1_steps.append((xa / 1000.0, y1_a / 1000.0, xb / 1000.0, y1_b / 1000.0, (z_base_mm + (i + 1) * hr) / 1000.0))
-            for j in range(n_t2):
-                xa = x_land1 + j * step_dx2
-                xb = x_land1 + (j + 1) * step_dx2
-                f2_steps.append((xa / 1000.0, y2_a / 1000.0, xb / 1000.0, y2_b / 1000.0, (z_land + (j + 1) * hr) / 1000.0))
-            w1 = (((sx + sw) / 1000.0, 0.5 * (y1_a + y1_b) / 1000.0, z_base_mm / 1000.0), (x_land1 / 1000.0, 0.5 * (y1_a + y1_b) / 1000.0, (z_land - hr * 0.4) / 1000.0), fw / 1000.0)
-            w2 = ((x_land1 / 1000.0, 0.5 * (y2_a + y2_b) / 1000.0, z_land / 1000.0), ((x_land1 + run2) / 1000.0, 0.5 * (y2_a + y2_b) / 1000.0, (z_base_mm + total_rise_mm - hr * 0.4) / 1000.0), fw / 1000.0)
-            rails.append((((sx + sw) / 1000.0, y_inner1 / 1000.0, z_base_mm / 1000.0), (x_land1 / 1000.0, y_inner1 / 1000.0, z_land / 1000.0)))
-            rails.append(((x_land1 / 1000.0, y_inner1 / 1000.0, z_land / 1000.0), (x_land1 / 1000.0, y_inner2 / 1000.0, z_land / 1000.0)))
-            rails.append(((x_land1 / 1000.0, y_inner2 / 1000.0, z_land / 1000.0), ((x_land1 + run2) / 1000.0, y_inner2 / 1000.0, (z_base_mm + total_rise_mm) / 1000.0)))
+            x_f2, d2, arrive = sx + sw - run2, 1.0, sx + sw
+            x_land_edge = x_land1
+        x1_start, d1 = (sx, 1.0) if east_anchored else (sx + sw, -1.0)
+        for i in range(n_t1):
+            p0, p1 = x1_start + d1 * i * step_dx1, x1_start + d1 * (i + 1) * step_dx1
+            f1_steps.append((min(p0, p1) / 1000.0, y1_a / 1000.0, max(p0, p1) / 1000.0, y1_b / 1000.0, (z_base_mm + (i + 1) * hr) / 1000.0))
+        for j in range(n_t2):
+            p0, p1 = x_f2 + d2 * j * step_dx2, x_f2 + d2 * (j + 1) * step_dx2
+            f2_steps.append((min(p0, p1) / 1000.0, y2_a / 1000.0, max(p0, p1) / 1000.0, y2_b / 1000.0, (z_land + (j + 1) * hr) / 1000.0))
+        ym1, ym2 = 0.5 * (y1_a + y1_b) / 1000.0, 0.5 * (y2_a + y2_b) / 1000.0
+        w1 = ((x1_start / 1000.0, ym1, z_base_mm / 1000.0), (x_land_edge / 1000.0, ym1, (z_land - hr * 0.4) / 1000.0), fw / 1000.0)
+        w2 = ((x_f2 / 1000.0, ym2, z_land / 1000.0), (arrive / 1000.0, ym2, (z_top - hr * 0.4) / 1000.0), fw / 1000.0)
+        rails.append(((x1_start / 1000.0, y_inner1 / 1000.0, z_base_mm / 1000.0), (x_land_edge / 1000.0, y_inner1 / 1000.0, z_land / 1000.0)))
+        rails.append(((x_land_edge / 1000.0, y_inner1 / 1000.0, z_land / 1000.0), (x_land_edge / 1000.0, y_inner2 / 1000.0, z_land / 1000.0)))
+        if abs(x_land_edge - x_f2) > 1.0:
+            rails.append(((x_land_edge / 1000.0, y_inner2 / 1000.0, z_land / 1000.0), (x_f2 / 1000.0, y_inner2 / 1000.0, z_land / 1000.0)))
+        rails.append(((x_f2 / 1000.0, y_inner2 / 1000.0, z_land / 1000.0), (arrive / 1000.0, y_inner2 / 1000.0, z_top / 1000.0)))
+        ext = ((min(x_f2, x_land_edge) / 1000.0, y2_a / 1000.0, (z_land - 180.0) / 1000.0, max(x_f2, x_land_edge) / 1000.0, y2_b / 1000.0, z_land / 1000.0)
+               if abs(x_land_edge - x_f2) > 1.0 else None)
 
         landing_box = (x_land0 / 1000.0, sy / 1000.0, (z_land - 180.0) / 1000.0, x_land1 / 1000.0, (sy + sd) / 1000.0, z_land / 1000.0)
-        return {"layout": "u_turn_x", "east_anchored": east_anchored, "hr_m": hr / 1000.0, "f1_steps": f1_steps, "f2_steps": f2_steps, "landing_box": landing_box, "waist1": w1, "waist2": w2, "rails": rails}
+        return {"layout": "u_turn_x", "east_anchored": east_anchored, "hr_m": hr / 1000.0, "f1_steps": f1_steps, "f2_steps": f2_steps, "landing_box": landing_box,
+                "landing_ext_box": ext, "n_f1_risers": n_f1, "waist1": w1, "waist2": w2, "rails": rails}
 
     # `u_turn_y`: Flight 1 rises North (+Y) on West half, Mid-Landing at North end, Flight 2 rises South (-Y) on East half
     well = float(st_it.get("well_gap_mm") or max(120.0, sw * 0.08))
@@ -385,7 +407,9 @@ def decompose_stair_3d(st_it: dict, z_base_mm: float, total_rise_mm: float, W_bu
     land_d = float(st_it.get("landing_depth_mm") or min(1050.0, sd * 0.30))
     run1 = max(1200.0, sd - land_d)
     step_dy1 = run1 / n_t1
-    step_dy2 = run1 / n_t2
+    # flight 2 at the declared tread (it used to be stretched over flight 1's run: 3480/11 = 316 mm declared 290)
+    run2 = min(run1, n_t2 * float(st_it.get("tread_depth_mm") or step_dy1))
+    step_dy2 = run2 / n_t2
     x1_a, x1_b = sx, sx + fw
     x2_a, x2_b = sx + sw - fw, sx + sw
     y_land0, y_land1 = sy + sd - land_d, sy + sd
@@ -393,18 +417,211 @@ def decompose_stair_3d(st_it: dict, z_base_mm: float, total_rise_mm: float, W_bu
         ya = sy + i * step_dy1
         yb = sy + (i + 1) * step_dy1
         f1_steps.append((x1_a / 1000.0, ya / 1000.0, x1_b / 1000.0, yb / 1000.0, (z_base_mm + (i + 1) * hr) / 1000.0))
+    y_f2 = sy + run2  # flight 2 starts here so it arrives exactly at the upper-floor edge (sy)
     for j in range(n_t2):
-        yb = y_land0 - j * step_dy2
-        ya = y_land0 - (j + 1) * step_dy2
+        yb = y_f2 - j * step_dy2
+        ya = y_f2 - (j + 1) * step_dy2
         f2_steps.append((x2_a / 1000.0, ya / 1000.0, x2_b / 1000.0, yb / 1000.0, (z_land + (j + 1) * hr) / 1000.0))
     w1 = ((0.5 * (x1_a + x1_b) / 1000.0, sy / 1000.0, z_base_mm / 1000.0), (0.5 * (x1_a + x1_b) / 1000.0, y_land0 / 1000.0, (z_land - hr * 0.4) / 1000.0), fw / 1000.0)
-    w2 = ((0.5 * (x2_a + x2_b) / 1000.0, y_land0 / 1000.0, z_land / 1000.0), (0.5 * (x2_a + x2_b) / 1000.0, sy / 1000.0, (z_base_mm + total_rise_mm - hr * 0.4) / 1000.0), fw / 1000.0)
+    w2 = ((0.5 * (x2_a + x2_b) / 1000.0, y_f2 / 1000.0, z_land / 1000.0), (0.5 * (x2_a + x2_b) / 1000.0, sy / 1000.0, (z_base_mm + total_rise_mm - hr * 0.4) / 1000.0), fw / 1000.0)
     x_in1, x_in2 = (x1_b - 35.0) / 1000.0, (x2_a + 35.0) / 1000.0
     rails.append(((x_in1, sy / 1000.0, z_base_mm / 1000.0), (x_in1, y_land0 / 1000.0, z_land / 1000.0)))
     rails.append(((x_in1, y_land0 / 1000.0, z_land / 1000.0), (x_in2, y_land0 / 1000.0, z_land / 1000.0)))
-    rails.append(((x_in2, y_land0 / 1000.0, z_land / 1000.0), (x_in2, sy / 1000.0, (z_base_mm + total_rise_mm) / 1000.0)))
+    if y_land0 - y_f2 > 1.0:
+        rails.append(((x_in2, y_land0 / 1000.0, z_land / 1000.0), (x_in2, y_f2 / 1000.0, z_land / 1000.0)))
+    rails.append(((x_in2, y_f2 / 1000.0, z_land / 1000.0), (x_in2, sy / 1000.0, (z_base_mm + total_rise_mm) / 1000.0)))
     landing_box = (sx / 1000.0, y_land0 / 1000.0, (z_land - 180.0) / 1000.0, (sx + sw) / 1000.0, y_land1 / 1000.0, z_land / 1000.0)
-    return {"layout": "u_turn_y", "east_anchored": True, "hr_m": hr / 1000.0, "f1_steps": f1_steps, "f2_steps": f2_steps, "landing_box": landing_box, "waist1": w1, "waist2": w2, "rails": rails}
+    ext = (x2_a / 1000.0, y_f2 / 1000.0, (z_land - 180.0) / 1000.0, x2_b / 1000.0, y_land0 / 1000.0, z_land / 1000.0) if y_land0 - y_f2 > 1.0 else None
+    return {"layout": "u_turn_y", "east_anchored": True, "hr_m": hr / 1000.0, "f1_steps": f1_steps, "f2_steps": f2_steps, "landing_box": landing_box,
+            "landing_ext_box": ext, "n_f1_risers": n_f1, "waist1": w1, "waist2": w2, "rails": rails}
+
+
+def stair_solid_boxes_mm(st_item: dict, z_base_mm: float, total_rise_mm: float, building_w_mm: float, waist_mm: float = 150.0) -> dict:
+    """The stair as built (decompose_stair_3d — the geometry the 3D model draws), as solid boxes in absolute mm:
+    each tread is a block one riser high plus the waist slab under it (ASSUMED 150 mm: a block approximation of the
+    sloped waist), each landing slab is its exact slab. Used by the IFC body and the clash gate."""
+    dec = decompose_stair_3d(st_item, z_base_mm, total_rise_mm, W_building_mm=building_w_mm)
+    hr = dec["hr_m"] * 1000.0
+    waist = float(waist_mm)
+    treads = []
+    for fl, steps in (("f1", dec["f1_steps"]), ("f2", dec["f2_steps"])):
+        for (x0, y0, x1, y1, zt) in steps:
+            treads.append((fl, (x0 * 1000.0, y0 * 1000.0, max(float(z_base_mm), zt * 1000.0 - hr - waist), x1 * 1000.0, y1 * 1000.0, zt * 1000.0)))
+    lands = [dec["landing_box"]] + ([dec["landing_ext_box"]] if dec.get("landing_ext_box") else [])
+    return {"treads": treads, "landings": [tuple(v * 1000.0 for v in b) for b in lands]}
+
+
+
+def door_clear_volume_mm(op: dict, wall: dict, z_floor_mm: float, R: dict) -> tuple:
+    """Clear volume a door needs (absolute mm box x0, y0, z0, x1, y1, z1): the opening widened by
+    stair_door_side_clear_mm each side, stair_door_approach_mm deep on BOTH sides of the wall, from the floor up to
+    the door head + stair_door_head_margin_mm. Axis-aligned walls (the planner's) — a skewed wall gets its AABB."""
+    (ax, ay), (bx, by) = wall["start_mm"][:2], wall["end_mm"][:2]
+    L = math.hypot(bx - ax, by - ay) or 1.0
+    ux, uy = (bx - ax) / L, (by - ay) / L
+    side, appr = float(R.get("stair_door_side_clear_mm", 0)), float(R.get("stair_door_approach_mm", 600))
+    o0 = float(op.get("offset_mm") or 0.0) - side
+    o1 = float(op.get("offset_mm") or 0.0) + float(op.get("width_mm") or 900.0) + side
+    xs = [ax + ux * o - uy * n for o in (o0, o1) for n in (-appr, appr)]
+    ys = [ay + uy * o + ux * n for o in (o0, o1) for n in (-appr, appr)]
+    head = float(op.get("height_mm") or 2100.0) + float(op.get("sill_height_mm") or 0.0) + float(R.get("stair_door_head_margin_mm", 0))
+    return (min(xs), min(ys), float(z_floor_mm), max(xs), max(ys), float(z_floor_mm) + head)
+
+
+def _box_overlap(a: tuple, b: tuple):
+    d = [min(a[i + 3], b[i + 3]) - max(a[i], b[i]) for i in range(3)]
+    return d if all(v > 1.0 for v in d) else None
+
+
+def stair_door_clashes(st_item: dict, spec: dict, R: dict) -> list:
+    """Clash the stair AS BUILT (every tread block and landing slab, stair_solid_boxes_mm — the geometry the 3D
+    model, IFC and plans use) against the clear volume of every door in the building (3D, any storey).
+    Returns [{door, storey, part, overlap_mm: (dx, dy, dz)}]."""
+    if not st_item.get("rect_mm"):
+        return []
+    from .spec_schema import storey_elevations
+    elev = {k: float(v) for k, v in storey_elevations(spec).items()}
+    height = {s["id"]: float(s.get("height_mm") or 3600) for s in spec.get("storeys") or []}
+    sid = st_item.get("storey_id")
+    W = float((spec.get("site") or {}).get("width_mm") or 16000.0)
+    rise = float(st_item.get("total_rise_mm") or height.get(sid, 3600.0))
+    sb = stair_solid_boxes_mm(st_item, elev.get(sid, 0.0), rise, W, float(R.get("stair_waist_mm", 150)))
+    parts = [("chiếu nghỉ", b) for b in sb["landings"]] + [("vế " + fl[-1], b) for fl, b in sb["treads"]]
+    walls = {w["id"]: w for w in spec.get("walls") or []}
+    out = []
+    for op in spec.get("openings") or []:
+        if op.get("kind") != "door" or op.get("host_wall_id") not in walls:
+            continue
+        vol = door_clear_volume_mm(op, walls[op["host_wall_id"]], elev.get(op.get("storey_id"), 0.0), R)
+        for nm, b in parts:
+            d = _box_overlap(vol, b)
+            if d:
+                out.append({"door": op["id"], "storey": op.get("storey_id"), "part": nm, "underside_mm": b[2] - elev.get(op.get("storey_id"), 0.0),
+                            "overlap_mm": tuple(round(v) for v in d)})
+                break
+    return out
+
+
+def raise_landings_over_doors(spec: dict, R: dict = None, extend_step_mm: int = 10) -> list:
+    """A stair whose built geometry still enters a door clear volume (after clear_doors_from_landings): first raise
+    the mid-landing with unequal flights (more risers in flight 1; landing >= max(stair_landing_min_mm, flight width),
+    flight 2 at the declared tread); if no split clears it, also lengthen the well at its flight-1 start, at most
+    stair_well_extend_max_mm, keeping walls, floor landing and the stair-hall passage gates clear. Upper slab voids
+    follow the well. In place; returns a log. Generic (rules from data)."""
+    from .arch_checks import load_design_rules, stair_floor_landing_issues, stair_hall_passage_issues, stair_wall_clash_issues
+    R = R or load_design_rules()
+    log = []
+    ext_max = float(R.get("stair_well_extend_max_mm", 0))
+    occ = [s["id"] for s in (spec.get("storeys") or []) if not s.get("is_roof")]
+
+    def _split_ok(st, n1):
+        n_r = max(8, int(st.get("num_risers") or 21))
+        b = float(st.get("tread_depth_mm") or 0.0)
+        if b <= 0:
+            return False, 0.0
+        sd = float(st["rect_mm"][3] if (st.get("layout") or "u_turn_y") == "u_turn_y" else st["rect_mm"][2])
+        fw = float(st.get("flight_width_mm") or 0.0)
+        run1 = (n1 - 1) * b
+        land = sd - run1
+        return n1 <= n_r - 4 and land + 0.5 >= max(float(R.get("stair_landing_min_mm", 900)), fw) and (n_r - n1 - 1) * b <= run1 + 0.5, land
+
+    def _try_splits(st):
+        n_r = max(8, int(st.get("num_risers") or 21))
+        for n1 in range((n_r + 1) // 2, n_r - 3):
+            ok, land = _split_ok(st, n1)
+            if not ok:
+                continue
+            old = (st.get("flight1_risers"), st.get("landing_depth_mm"), st.get("flight1_risers_of"))
+            st["flight1_risers"], st["landing_depth_mm"], st["flight1_risers_of"] = int(n1), int(round(land)), n_r
+            if not stair_door_clashes(st, spec, R):
+                return n1
+            st["flight1_risers"], st["landing_depth_mm"], st["flight1_risers_of"] = old
+            for k, v in (("flight1_risers", old[0]), ("flight1_risers_of", old[2])):
+                if v is None:
+                    st.pop(k, None)
+        return None
+
+    def _set_rect(st, rect):
+        """Move the well of `st`; the void it cuts in the slab of the storey above follows (same offset from the well)."""
+        old = list(st["rect_mm"])
+        st["rect_mm"] = [int(v) for v in rect]
+        sid = st.get("storey_id")
+        nxt = occ[occ.index(sid) + 1] if sid in occ and occ.index(sid) + 1 < len(occ) else None
+        for sl in spec.get("slabs") or []:
+            if sl.get("storey_id") != nxt:
+                continue
+            for vr in sl.get("void_rects_mm") or []:
+                if vr[0] == old[0] and vr[2] == old[2] and old[1] <= vr[1] <= old[1] + old[3]:  # same well (y-run)
+                    vr[1] = int(vr[1] + rect[1] - old[1])
+                    vr[3] = int(vr[3] + rect[3] - old[3])
+                elif vr[1] == old[1] and vr[3] == old[3] and old[0] <= vr[0] <= old[0] + old[2]:  # same well (x-run)
+                    vr[0] = int(vr[0] + rect[0] - old[0])
+                    vr[2] = int(vr[2] + rect[2] - old[2])
+
+    for st in spec.get("stairs") or []:
+        if not stair_door_clashes(st, spec, R):
+            continue
+        before = {k: st.get(k) for k in ("rect_mm", "flight1_risers", "landing_depth_mm")}
+        n1 = _try_splits(st)
+        ext = 0.0
+        if n1 is None and ext_max > 0 and (st.get("layout") or "u_turn_y") == "u_turn_y":
+            # lengthen at flight-1 start (low y), the landing end stays against its wall
+            rect0 = list(st["rect_mm"])
+            base_issues = (set(stair_wall_clash_issues(st, spec)), set(stair_floor_landing_issues(st, spec, R)), set(stair_hall_passage_issues(spec, R)))
+            e = float(extend_step_mm)
+            while e <= ext_max and n1 is None:
+                _set_rect(st, [rect0[0], rect0[1] - e, rect0[2], rect0[3] + e])
+                worse = (set(stair_wall_clash_issues(st, spec)) - base_issues[0]) or (set(stair_floor_landing_issues(st, spec, R)) - base_issues[1]) \
+                    or (set(stair_hall_passage_issues(spec, R)) - base_issues[2])
+                if not worse:
+                    n1 = _try_splits(st)
+                    if n1 is not None:
+                        ext = e
+                        break
+                e += float(extend_step_mm)
+            if n1 is None:
+                _set_rect(st, rect0)
+        if n1 is None:
+            log.append({"stair": st["id"], "fixed": False, "clashes": stair_door_clashes(st, spec, R)})
+            continue
+        g = u_stair_geometry(st, float((spec.get("site") or {}).get("width_mm") or 0) or None)
+        log.append({"stair": st["id"], "fixed": True, "flight1_risers": n1, "landing_depth_mm": st["landing_depth_mm"], "well_extended_mm": int(ext),
+                    "landing_underside_mm": int(g["landing_top_mm"] - float(R.get("stair_landing_thickness_mm", 180))), "before": before})
+    return log
+
+
+def hinge_doors_away_from_stairs(spec: dict, R: dict = None) -> list:
+    """A swing door within stair_door_side_clear_mm + leaf width of a stair well gets its hinge on the jamb farther
+    from the well (the leaf never swings toward the flights / landing edge). In place; returns a log."""
+    walls = {w["id"]: w for w in spec.get("walls") or []}
+    R = R or {}
+    log = []
+    for op in spec.get("openings") or []:
+        if op.get("kind") != "door" or op.get("host_wall_id") not in walls or "hinge_side" in op:
+            continue
+        w = walls[op["host_wall_id"]]
+        (ax, ay), (bx, by) = w["start_mm"][:2], w["end_mm"][:2]
+        L = math.hypot(bx - ax, by - ay) or 1.0
+        ux, uy = (bx - ax) / L, (by - ay) / L
+        o0 = float(op.get("offset_mm") or 0.0)
+        o1 = o0 + float(op.get("width_mm") or 900.0)
+        p0, p1 = (ax + ux * o0, ay + uy * o0), (ax + ux * o1, ay + uy * o1)
+        reach = float(op.get("width_mm") or 900.0) + float(R.get("stair_door_side_clear_mm", 0)) + float(R.get("stair_door_approach_mm", 600))
+        for st in spec.get("stairs") or []:
+            if st.get("storey_id") != op.get("storey_id") or not st.get("rect_mm"):
+                continue
+            sx, sy, sw, sd = (float(v) for v in st["rect_mm"][:4])
+
+            def _dist(p):
+                return math.hypot(max(sx - p[0], 0.0, p[0] - sx - sw), max(sy - p[1], 0.0, p[1] - sy - sd))
+            d0, d1 = _dist(p0), _dist(p1)
+            if min(d0, d1) > reach or abs(d0 - d1) < 1.0:
+                continue
+            side = "end" if d0 < d1 else "start"  # hinge on the jamb farther from the well
+            op["hinge_side"] = side
+            log.append({"door": op["id"], "stair": st["id"], "hinge_side": side})
+            break
+    return log
 
 
 def upgrade_spec_vertical_circulation(spec: dict) -> dict:
@@ -479,6 +696,8 @@ def upgrade_spec_vertical_circulation(spec: dict) -> dict:
             layout_fix = st_it.get("layout") or ("u_turn_x" if sw_cur > sd_cur * 1.15 else "u_turn_y")
             st_it["layout"] = layout_fix
             st_it["num_risers"] = n_r
+            st_it.pop("flight1_risers", None)
+            st_it.pop("flight1_risers_of", None)
             if layout_fix == "u_turn_x":
                 wg = int(st_it.get("well_gap_mm") or 200)
                 st_it["well_gap_mm"] = wg
@@ -503,6 +722,10 @@ def upgrade_spec_vertical_circulation(spec: dict) -> dict:
             continue
 
         planned = plan_stair_for_hall(W, hx, hw, y_mid1, core_d, sh, elderly_friendly=elderly)
+        # re-planned from scratch: a split / well extension made for the old geometry no longer applies (the
+        # landing passes below decide again on this geometry)
+        st_it.pop("flight1_risers", None)
+        st_it.pop("flight1_risers_of", None)
         st_it["rect_mm"] = planned["rect_mm"]
         st_it["layout"] = planned["layout"]
         st_it["flight_width_mm"] = planned["flight_width_mm"]
@@ -666,16 +889,29 @@ def upgrade_spec_vertical_circulation(spec: dict) -> dict:
         "has_panoramic_home_lift": lift_xy is not None,
         "home_lift_pos_mm": list(lift_xy) if lift_xy else None,
     }
+    # Final riser counts first (propagate_spec would set them later: geometry must not be built on provisional ones)
+    from .spec_schema import finalise_stair_risers
+    finalise_stair_risers(spec)
     # Declared treads = what 3D builds; doors slid out from under mid-landings where a clear spot exists.
     tread_fix = declare_built_treads(spec)
     import importlib.util
     if importlib.util.find_spec("shapely") is not None:
+        # raise landings over the doors where they are, slide what still clashes / cannot be reached, then raise
+        # again for doors the slide had to put beside a landing (unequal flights, then a longer well)
+        landing_raises = raise_landings_over_doors(spec)
         door_moves = clear_doors_from_landings(spec)
+        landing_raises += raise_landings_over_doors(spec)
+        if landing_raises:
+            spec["vertical_circulation_summary"]["landings_raised"] = landing_raises
     else:  # host app without the geometry stack: say so; gates A1/A3 (sandbox build) still check the doors
         door_moves = []
         spec["vertical_circulation_summary"]["doors_adjust_skipped"] = "no shapely in this process"
     if tread_fix:
         spec["vertical_circulation_summary"]["treads_declared_as_built"] = tread_fix
+    from .design_rules import load_design_rules as _ldr_hinge
+    hinge_log = hinge_doors_away_from_stairs(spec, _ldr_hinge())
+    if hinge_log:
+        spec["vertical_circulation_summary"]["door_hinges_away_from_stair"] = hinge_log
     if door_moves:
         spec["vertical_circulation_summary"]["doors_adjusted"] = door_moves
     # Dining sets carry real chairs (catalog seating): keep them in the room, off furniture and out of door approaches.

@@ -271,6 +271,18 @@ with open(issues_path, "w", encoding="utf-8") as fi:
     json.dump({"project_id": spec["project_id"], "issues_count": len(unified_issues), "issues": unified_issues}, fi, ensure_ascii=False, indent=2)
 
 svg_files = generate_smart_svg_floorplans(spec, JOB["drawings_dir"])
+# Gate X2: the plan drawings show the same treads / landings as the built geometry
+from cadfabric.arch.model_consistency import expected_inventory, svg_compare, svg_inventory
+from cadfabric.arch.lib_store import load_catalog as _lc_x2
+x2_issues = svg_compare(expected_inventory(spec, _lc_x2()["items"]), svg_inventory(svg_files))
+chk_res["results"].append({"gate": "X2_model_consistency_plans", "title": "Bản vẽ mặt bằng = hình học dựng (bậc, chiếu nghỉ)",
+                           "ok": not x2_issues, "issues": x2_issues,
+                           "summary": "Mặt bằng khớp hình học dựng" if not x2_issues else "; ".join(x2_issues[:4])})
+chk_res["passed"] = sum(1 for r in chk_res["results"] if r["ok"])
+chk_res["total"] = len(chk_res["results"])
+chk_res["all_ok"] = chk_res["passed"] == chk_res["total"]
+with open(chk_path, "w", encoding="utf-8") as fc:
+    json.dump(chk_res, fc, ensure_ascii=False, indent=2)
 dxf_files = generate_dxf_drawings(spec, JOB["drawings_dir"])
 pdf_res = generate_pdf_and_png_sheets(spec, qto_res, est_res, chk_res, JOB["drawings_dir"])
 
@@ -460,13 +472,24 @@ def render_architectural_views(project_dir: str, rev: str = "rev1", blender_exe:
     marker = out_txt.split("ARCH_RENDERS_OK:", 1)[1].strip().splitlines()[0].strip()
     files = json.loads(marker)
     # provenance stamp: which design these quick renders were drawn from (checked by `package`)
+    # Gate X3: the 3D model the pictures were rendered from = the built geometry (stairs, real chairs)
+    from .lib_store import load_catalog
+    from .model_consistency import compare_inventory, expected_inventory
+    inv_p = os.path.join(rdir, "build", "model_inventory_blender.json")
+    if os.path.isfile(inv_p) and os.path.getmtime(inv_p) >= os.path.getmtime(spath) - 1:
+        with open(inv_p, encoding="utf-8") as f:
+            x3_issues = compare_inventory(expected_inventory(spec_r, load_catalog()["items"]), json.load(f), "mô hình 3D")
+    else:
+        x3_issues = ["mô hình 3D: không đo được kiểm kê (model_inventory_blender.json thiếu/cũ)"]
     stamp = {"kind": "quick_render", "design_spec_sha256": _sha256_file(os.path.join(rdir, "design_spec.json")),
              "design_ifc_sha256": _sha256_file(os.path.join(rdir, "build", "design.ifc")) if os.path.isfile(os.path.join(rdir, "build", "design.ifc")) else None,
-             "files": sorted(os.path.basename(f) for f in files)}
+             "files": sorted(os.path.basename(f) for f in files),
+             "model_consistency_issues": x3_issues}
     with open(os.path.join(renders_dir, "render_stamp.json"), "w", encoding="utf-8") as f:
         json.dump(stamp, f, ensure_ascii=False, indent=2)
     full_glb = os.path.join(rdir, "build", "building_visual_full.glb")
-    return {"renders": files, "blend": blend_out, "full_visual_glb": full_glb if os.path.isfile(full_glb) else None}
+    return {"renders": files, "blend": blend_out, "full_visual_glb": full_glb if os.path.isfile(full_glb) else None,
+            "model_consistency_issues": x3_issues}
 
 
 def render_architectural_video(
@@ -572,18 +595,29 @@ def render_provenance(rdir: str) -> dict:
         rec = (json.load(open(base_p, encoding="utf-8")).get("engineering_sha256") or {})
         now = _collect_engineering_hashes(rdir)
         stale = sorted(k for k in set(rec) | set(now) if rec.get(k) != now.get(k))
-        out["archviz"] = {"ok": out["build_current"] and bool(rec) and not stale and "design.ifc" in rec, "stale_files": stale,
+        # G14: the ArchViz scene was measured equal to the built geometry (stairs, real chairs)
+        qa_p = os.path.join(rdir, "archviz", "reports", "qa_report.json")
+        g14 = next((g for g in ((json.load(open(qa_p, encoding="utf-8")).get("gates") or {}).get("gates") or [])
+                    if g.get("gate") == "G14_model_consistency"), None) if os.path.isfile(qa_p) else None
+        g14_ok = bool(g14 and g14.get("status") == "PASS")
+        out["archviz"] = {"ok": out["build_current"] and bool(rec) and not stale and "design.ifc" in rec and g14_ok, "stale_files": stale,
+                          "g14_model_consistency": (g14 or {}).get("status", "MISSING"),
                           "dir": final_dir, "files": sorted(f for f in os.listdir(final_dir) if f.endswith(".png"))}
         if stale:
             out["reasons"].append("ảnh ArchViz dựng từ bản build cũ (khác: " + ", ".join(stale[:5]) + "): chạy lại archviz")
+        if not g14_ok:
+            out["reasons"].append("ảnh ArchViz chưa được chứng minh dựng từ đúng hình học (G14 " + (g14 or {}).get("status", "chưa chạy")
+                                  + "): chạy lại archviz")
     st_p = os.path.join(rdir, "renders", "render_stamp.json")
     if os.path.isfile(st_p):
         st = json.load(open(st_p, encoding="utf-8"))
-        ok = out["build_current"] and st.get("design_spec_sha256") == cur_spec and st.get("design_ifc_sha256") == cur_ifc
+        mc = st.get("model_consistency_issues")
+        ok = out["build_current"] and st.get("design_spec_sha256") == cur_spec and st.get("design_ifc_sha256") == cur_ifc and mc == []
         out["quick"] = {"ok": ok, "dir": os.path.join(rdir, "renders"), "files": [f for f in st.get("files") or []
                                                                                  if os.path.isfile(os.path.join(rdir, "renders", f))]}
         if not ok:
-            out["reasons"].append("ảnh dựng nhanh (render) không khớp thiết kế hiện tại: chạy lại render")
+            out["reasons"].append("ảnh dựng nhanh (render) không khớp thiết kế hiện tại: chạy lại render"
+                                  + (" — mô hình 3D lệch hình học dựng: " + "; ".join(mc[:3]) if mc else ""))
     elif os.path.isdir(os.path.join(rdir, "renders")):
         out["reasons"].append("ảnh dựng nhanh không có dấu nguồn gốc render_stamp.json (bản cũ): chạy lại render")
     return out

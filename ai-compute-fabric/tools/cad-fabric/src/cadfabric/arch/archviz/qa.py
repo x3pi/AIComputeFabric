@@ -590,6 +590,19 @@ def evaluate_g13_design_furniture(resolved_groups: list, rules: dict) -> dict:
     return _gate("G13_design_furniture_fidelity", status, summ, issues[:40], rows=rows, warnings=issues[:40] if status == "PASS" else [])
 
 
+def evaluate_g14_model_consistency(spec: dict, cat_items: dict, model_inventory: dict) -> dict:
+    """G14: the 3D model the pictures are rendered from carries the SAME built geometry as the single geometry
+    source (stair treads / landings / plan extent; real dining chairs per set), measured from the scene meshes."""
+    from ..model_consistency import compare_inventory, expected_inventory
+    if not model_inventory or model_inventory.get("error"):
+        return _gate("G14_model_consistency", "FAIL", "Không đo được kiểm kê mô hình 3D: " + str((model_inventory or {}).get("error", "thiếu")), [])
+    issues = compare_inventory(expected_inventory(spec, cat_items), model_inventory, "mô hình 3D")
+    exp = expected_inventory(spec, cat_items)
+    summ = (f"Mô hình 3D khớp hình học dựng: {len(exp['stairs'])} cầu thang, {sum(exp['chairs'].values())} ghế" if not issues
+            else f"{len(issues)} sai lệch giữa mô hình 3D và hình học dựng")
+    return _gate("G14_model_consistency", "FAIL" if issues else "PASS", summ, issues[:40])
+
+
 def append_gate(gates_res: dict, gate: dict) -> dict:
     gates = list(gates_res.get("gates") or []) + [gate]
     counts = {k: sum(1 for g in gates if g["status"] == k) for k in ("PASS", "FAIL", "UNKNOWN")}

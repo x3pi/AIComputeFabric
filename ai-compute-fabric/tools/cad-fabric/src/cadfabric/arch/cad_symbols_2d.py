@@ -111,6 +111,15 @@ def draw_level_marker_pdf(c, cx: float, cy: float, elev_str: str, f_bld: str, si
     c.restoreState()
 
 
+def door_hinge_frame(op: dict, p1: tuple, p2: tuple, ux: float, uy: float) -> tuple:
+    """(hinge point, far jamb, wall direction from the hinge, swing_dir) for drawing a leaf: hinge on the wall-start
+    jamb by default, on the far jamb when op["hinge_side"] == "end" (leaf still opens to the same side)."""
+    sw = op.get("swing_dir", "in_pos") or "in_pos"
+    if op.get("hinge_side") == "end":
+        return p2, p1, -ux, -uy, ("in_neg" if sw == "in_pos" else "in_pos")
+    return p1, p2, ux, uy, sw
+
+
 def draw_door_swing_pdf(
     c,
     ox1: float,

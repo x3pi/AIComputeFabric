@@ -123,39 +123,16 @@ def stair_floor_landing_issues(st_item: dict, spec: dict, R: dict) -> list:
 
 
 def stair_landing_door_issues(st_item: dict, spec: dict, R: dict) -> list:
-    """A mid-landing (underside = landing top - slab) must not hang over a door's approach zone on the same
-    storey lower than the door head (the landing cuts across the door)."""
-    if not st_item.get("rect_mm"):
-        return []
-    g = _u_stair_geometry(st_item)
-    x0, y0, x1, y1 = g["landing"]
-    under = g["landing_top_mm"] - float(R.get("stair_landing_thickness_mm", 180))
-    land = box(x0, y0, x1, y1)
-    appr = float(R.get("stair_door_approach_mm", 600))
-    walls = {w["id"]: w for w in (spec.get("walls") or [])}
+    """The stair AS BUILT (every tread block and landing slab — the same geometry the 3D model, IFC and plans use)
+    must stay out of every door's clear volume: opening + stair_door_side_clear_mm each side, stair_door_approach_mm
+    both sides of the wall, floor to door head (stair_studio.stair_door_clashes). Catches a landing hanging across
+    a door, a landing corner at the door jamb and a flight crossing a door's approach."""
+    from .stair_studio import stair_door_clashes
     out = []
-    for op in spec.get("openings") or []:
-        if op.get("kind") != "door" or op.get("storey_id") != st_item.get("storey_id"):
-            continue
-        w = walls.get(op.get("host_wall_id"))
-        if not w:
-            continue
-        (ax, ay), (bx, by) = w["start_mm"][:2], w["end_mm"][:2]
-        L = math.hypot(bx - ax, by - ay)
-        if L < 1.0:
-            continue
-        ux, uy = (bx - ax) / L, (by - ay) / L
-        o0 = float(op.get("offset_mm") or 0.0)
-        o1 = o0 + float(op.get("width_mm") or 900.0)
-        p0 = (ax + ux * o0, ay + uy * o0)
-        p1 = (ax + ux * o1, ay + uy * o1)
-        nx, ny = -uy * appr, ux * appr
-        zone = box(min(p0[0], p1[0]) - abs(nx), min(p0[1], p1[1]) - abs(ny), max(p0[0], p1[0]) + abs(nx), max(p0[1], p1[1]) + abs(ny))
-        head = float(op.get("height_mm") or 2100.0) + float(op.get("sill_height_mm") or 0.0)
-        ov = land.intersection(zone)
-        if ov.area > 1.0 and under < head:
-            out.append(f"[{op['storey_id']}] Chiếu nghỉ {st_item['id']} (mặt dưới +{under:.0f}mm) chắn cửa {op['id']} cao {head:.0f}mm "
-                       f"(chồng {ov.bounds[2] - ov.bounds[0]:.0f}×{ov.bounds[3] - ov.bounds[1]:.0f}mm vùng tiếp cận)")
+    for c in stair_door_clashes(st_item, spec, R):
+        dx, dy, dz = c["overlap_mm"]
+        out.append(f"[{c['storey']}] {c['part'].capitalize()} của {st_item['id']} (mặt dưới +{c['underside_mm']:.0f}mm) chắn cửa {c['door']} "
+                   f"(chồng {dx}×{dy}×{dz}mm vào khối thông thủy của cửa)")
     return out
 
 
@@ -497,6 +474,15 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
     a7_res = verify_interior_ergonomics_gate(spec, company_dir=company_dir)
     if a7_res is not None:
         results.append(a7_res)
+
+    # ---- Gate X1: the IFC carries the SAME built geometry as the single geometry source (stairs, dining chairs) ----
+    if ifc_path and os.path.isfile(ifc_path):
+        from .model_consistency import compare_inventory, expected_inventory, ifc_inventory
+        x1_issues = compare_inventory(expected_inventory(spec, cat_items), ifc_inventory(ifc_path), "IFC",
+                                      float(R.get("model_consistency_tol_mm", 30)))
+        results.append({"gate": "X1_model_consistency_ifc", "title": "IFC = hình học dựng (bậc, chiếu nghỉ, ghế thật)",
+                        "ok": not x1_issues, "issues": x1_issues,
+                        "summary": "IFC khớp hình học dựng" if not x1_issues else "; ".join(x1_issues[:4])})
 
     # ---- Domain Gates D1..D5 (for active modular subsystems / typology profiles) ----
     results.extend(verify_domain_gates(spec, company_dir=company_dir))
