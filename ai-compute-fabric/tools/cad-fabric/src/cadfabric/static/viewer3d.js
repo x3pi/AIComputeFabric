@@ -1034,26 +1034,20 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   navHint.className = "v3-navhint";
   navHint.style.cssText = "position:absolute;inset-block-start:8px;inset-inline-end:8px;z-index:5;display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:8px;background:rgba(24,25,28,.72);color:#fff;font:12px/1.35 system-ui,sans-serif;max-inline-size:calc(100% - 16px)";
   const navHintText = document.createElement("span");
-  navHintText.textContent = "Trái: xoay · Phải hoặc Shift+trái: di chuyển · Lăn: phóng tới con trỏ · Nháy đúp: lấy làm tâm xoay · Phím mũi tên: di chuyển";
+  navHintText.textContent = "Kéo trái: xoay quanh vật ở giữa màn hình · Kéo phải/Shift+kéo: trượt ngang · Lăn: tiến tới con trỏ (đi xuyên được) · W A S D / mũi tên: bay theo hướng nhìn · Q/E: xuống/lên · Shift: nhanh · Nháy đúp: bay tới chỗ đó";
   const navHintClose = document.createElement("button");
   navHintClose.type = "button";
   navHintClose.textContent = "×";
   navHintClose.title = "Ẩn hướng dẫn";
   navHintClose.style.cssText = "border:0;background:transparent;color:#fff;font:14px/1 system-ui,sans-serif;cursor:pointer;padding:0 2px";
-  const walkBtn = document.createElement("button");
-  walkBtn.type = "button";
-  walkBtn.textContent = "🚶 Đi vào trong";
-  walkBtn.title = "Đứng trong nhà ở tầm mắt người (1,6 m) để xem nội thất, cầu thang";
-  walkBtn.style.cssText = "border:1px solid #fff6;border-radius:6px;background:#ffffff1a;color:#fff;font:12px/1.4 system-ui,sans-serif;cursor:pointer;padding:1px 8px;white-space:nowrap";
+  const HUD_BTN_CSS = "border:1px solid #fff6;border-radius:6px;background:#ffffff1a;color:#fff;font:12px/1.4 system-ui,sans-serif;cursor:pointer;padding:1px 8px;white-space:nowrap";
   const navHintBox = document.createElement("span");
   navHintBox.style.cssText = "display:flex;align-items:center;gap:6px";
   navHintBox.append(navHintText, navHintClose);
-  navHint.append(navHintBox, walkBtn);
+  navHint.append(navHintBox);
   for (const evName of ["pointerdown", "pointerup", "click", "dblclick"]) {
     navHint.addEventListener(evName, (ev) => ev.stopPropagation());
   }
-  const ORBIT_HINT = navHintText.textContent;
-  const WALK_HINT = "Nháy đúp vào sàn/bậc: đứng tại đó · Kéo: nhìn quanh · W A S D / mũi tên: đi · Lăn: tiến/lùi · Q/E: xuống/lên · Shift: nhanh · Esc: thoát";
   let navHintOff = false;
   try { navHintOff = localStorage.getItem("cf.v3.navhint") === "off"; } catch (_) { /* storage blocked */ }
   navHintClose.addEventListener("click", () => {
@@ -1110,7 +1104,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     layerBtn.textContent = "👁 Ẩn/hiện";
     layerBtn.title = "Ẩn/hiện nhóm vật thể (bối cảnh render, MEP, kết cấu, nội thất)";
     layerBtn.setAttribute("aria-expanded", "false");
-    layerBtn.style.cssText = walkBtn.style.cssText;
+    layerBtn.style.cssText = HUD_BTN_CSS;
     const panel = document.createElement("div");
     panel.setAttribute("role", "group");
     panel.setAttribute("aria-label", "Nhóm vật thể hiển thị");
@@ -1133,7 +1127,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     const allBtn = document.createElement("button");
     allBtn.type = "button";
     allBtn.textContent = "Hiện tất cả";
-    allBtn.style.cssText = walkBtn.style.cssText + ";align-self:flex-start;margin-block-start:2px";
+    allBtn.style.cssText = HUD_BTN_CSS + ";align-self:flex-start;margin-block-start:2px";
     allBtn.addEventListener("click", () => {
       for (const [lid, cb] of boxes) { cb.checked = true; layerHidden[lid] = false; }
       try { localStorage.setItem("cf.v3.layers", JSON.stringify(layerHidden)); } catch (_) { /* storage blocked */ }
@@ -1176,7 +1170,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       panel.style.display = open ? "flex" : "none";
       layerBtn.setAttribute("aria-expanded", String(open));
     });
-    navHint.insertBefore(layerBtn, walkBtn);
+    navHint.appendChild(layerBtn);
     host.appendChild(panel);
     viewerLayerApi.sync = () => { for (const [lid, cb] of boxes) cb.checked = !layerHidden[lid]; };
   }
@@ -1607,140 +1601,138 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     if (performance.now() - lastUpAt <= 120) return;
     pickAt(ev.clientX, ev.clientY);
   };
-  // ---- walk mode: stand inside the model at eye height, look around, move with keys ----
+  // ---- one navigation for everything (no modes): orbit around what is in the middle of the screen, wheel that
+  // never gets stuck (flies through), keys fly along the view, double-click flies to a point ----
   const mm = (v) => v / unitScale;                       // millimetres -> scene units
   const upVec = zUp ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
-  const EYE = mm(1600), LOOK = mm(60), STEP = mm(250), CLIMB = mm(150);
-  let walkMode = false, walkSaved = null;
-  const horizFwd = () => {
+  perspCam.near = Math.min(perspCam.near, mm(50));       // get close to walls and furniture without clipping
+  perspCam.updateProjectionMatrix();
+  controls.stopListenToKeyEvents();                      // keys are ours (fly), not OrbitControls' pan
+  const viewDir = () => {
     const f = controls.target.clone().sub(camera.position);
-    f.addScaledVector(upVec, -f.dot(upVec));
-    if (f.lengthSq() < 1e-12) f.copy(zUp ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, -1));
+    if (f.lengthSq() < 1e-12) f.copy(homeDir).negate();
     return f.normalize();
   };
-  const placeEye = (eye, lookDir) => {
-    camera.position.copy(eye);
-    controls.target.copy(eye).addScaledVector(lookDir.clone().normalize(), LOOK);
+  // keep the view, move the pivot ALONG the view axis (the camera always looks at the target, so nothing jumps)
+  const setPivotDepth = (dist) => {
+    controls.target.copy(camera.position).addScaledVector(viewDir(), Math.max(dist, mm(100)));
     controls.update();
-    renderNow(true);
   };
-  const moveWalk = (fwd, side, up) => {
-    const f = horizFwd();
-    const r = new THREE.Vector3().crossVectors(f, upVec).normalize();
-    const d = new THREE.Vector3().addScaledVector(f, fwd).addScaledVector(r, side).addScaledVector(upVec, up);
-    camera.position.add(d);
-    controls.target.add(d);
-    controls.update();
-    kickLoop(120);
+  const centerHitDistance = () => {
+    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+    const h = castCurrentRay()[0];
+    return h ? h.distance : null;
   };
-  const firstBelow = (pt, maxMm) => {
-    const probe = pt.clone().addScaledVector(upVec, mm(300));
-    return castRay(probe, upVec.clone().negate()).find((h) => h.distance <= mm(300 + maxMm)) || null;
+  // left-drag: orbit around whatever is in the middle of the screen (a wall in a room, the whole building outside)
+  renderer.domElement.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || ev.shiftKey || ev.ctrlKey || ev.metaKey) return;
+    const d = centerHitDistance();
+    if (d !== null) setPivotDepth(d);
+  }, { capture: true });
+  // wheel in: when close to the pivot, push the pivot further along the view so the dolly keeps its pace and
+  // passes through (OrbitControls otherwise slows to a stop in front of the target)
+  renderer.domElement.addEventListener("wheel", (ev) => {
+    if (ev.deltaY >= 0) return;
+    const dist = camera.position.distanceTo(controls.target);
+    if (dist < Math.max(mm(3000), radius * 0.05)) setPivotDepth(dist + Math.max(mm(4000), radius * 0.08));
+  }, { capture: true, passive: true });
+  // keys: held = continuous flight along the view (W/S), sideways (A/D), down/up (Q/E); Shift = x4
+  const held = new Set();
+  let flyRaf = 0, flyLast = 0, flyBase = 0;
+  // speed follows what is ahead: slow in a room (wall 3 m away), fast outside; refreshed every ~0.3 s
+  let flySpeedAt = 0;
+  const refreshFlySpeed = () => {
+    const d = centerHitDistance();
+    const room = d === null ? radius * 0.12 : d * 0.6;
+    flyBase = Math.min(Math.max(mm(1200), room), Math.max(mm(1200), radius * 0.12));
+    flySpeedAt = performance.now();
   };
-  const standAt = (hit, rayDir) => {
-    // clicked a floor/tread top -> stand on it; clicked a wall/facade -> step THROUGH it into the room behind
-    // and drop onto that room's floor (else fall back to stepping back in front of it)
-    const horiz = rayDir.clone(); horiz.addScaledVector(upVec, -horiz.dot(upVec));
-    const hasHoriz = horiz.lengthSq() > 1e-12;
-    if (hasHoriz) horiz.normalize();
-    const look = hasHoriz ? horiz : horizFwd();
-    let floor = null;
-    // probe 5 mm on the viewer's side of the hit so a vertical ray never grazes the clicked wall face itself
-    const onTop = firstBelow(hasHoriz ? hit.clone().addScaledVector(horiz, -mm(5)) : hit, 60);
-    if (onTop) floor = onTop.point;
-    if (!floor && hasHoriz) {
-      const through = firstBelow(hit.clone().addScaledVector(horiz, mm(700)), 4500);
-      if (through) floor = through.point;
-    }
-    if (!floor && hasHoriz) {
-      const front = firstBelow(hit.clone().addScaledVector(horiz, -mm(500)), 60000);
-      if (front) floor = front.point;
-    }
-    placeEye((floor || hit).clone().addScaledVector(upVec, EYE), look);
-  };
-  const setWalkMode = (on) => {
-    on = !!on;
-    if (on === walkMode) return walkMode;
-    walkMode = on;
-    if (on) {
-      walkSaved = { pos: camera.position.clone(), target: controls.target.clone(), near: perspCam.near, proj: projMode };
-      if (projMode === "ortho") {
-        projMode = "persp"; camera = perspCam; camera.position.copy(walkSaved.pos); controls.object = camera;
-        perspCam.aspect = canvasW / Math.max(1, canvasH);
-      }
-      perspCam.near = mm(50);
-      perspCam.updateProjectionMatrix();
-      controls.enablePan = false;
-      controls.enableZoom = false;
-      controls.zoomToCursor = false;
-      controls.rotateSpeed = 0.45;
-      controls.stopListenToKeyEvents();
-      walkBtn.textContent = "✕ Thoát đi bộ";
-      navHintText.textContent = WALK_HINT;
-      navHintBox.style.display = "flex";
-      renderer.domElement.focus({ preventScroll: true });
-    } else {
-      const sv = walkSaved; walkSaved = null;
-      if (sv) {
-        perspCam.near = sv.near;
-        perspCam.updateProjectionMatrix();
-        camera.position.copy(sv.pos);
-        controls.target.copy(sv.target);
-      }
-      controls.enablePan = true;
-      controls.enableZoom = true;
-      controls.zoomToCursor = true;
-      controls.rotateSpeed = 1;
-      controls.listenToKeyEvents(renderer.domElement);
-      walkBtn.textContent = "🚶 Đi vào trong";
-      navHintText.textContent = ORBIT_HINT;
-      if (navHintOff) navHintBox.style.display = "none";
+  const FLY_KEYS = { w: 1, s: 1, a: 1, d: 1, q: 1, e: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1, PageUp: 1, PageDown: 1 };
+  const flyStep = () => {
+    flyRaf = 0;
+    if (!held.size || !alive) return;
+    const now = performance.now();               // one clock (rAF timestamps can precede performance.now())
+    const dt = Math.min(0.05, Math.max(0, (now - flyLast) / 1000));
+    flyLast = now;
+    if (now - flySpeedAt > 300) refreshFlySpeed();
+    const speed = flyBase * (held.has("Shift") ? 4 : 1);
+    const f = viewDir();
+    const r = new THREE.Vector3().crossVectors(f, upVec);
+    if (r.lengthSq() < 1e-12) r.set(1, 0, 0);
+    r.normalize();
+    const v = new THREE.Vector3();
+    if (held.has("w") || held.has("ArrowUp")) v.add(f);
+    if (held.has("s") || held.has("ArrowDown")) v.sub(f);
+    if (held.has("d") || held.has("ArrowRight")) v.add(r);
+    if (held.has("a") || held.has("ArrowLeft")) v.sub(r);
+    if (held.has("e") || held.has("PageUp")) v.add(upVec);
+    if (held.has("q") || held.has("PageDown")) v.sub(upVec);
+    if (v.lengthSq() > 0) {
+      v.normalize().multiplyScalar(speed * dt);
+      camera.position.add(v);
+      controls.target.add(v);
       controls.update();
+      kickLoop(120);
     }
-    renderNow(true);
-    if (typeof opts.onWalkMode === "function") opts.onWalkMode(walkMode);
-    return walkMode;
+    flyRaf = requestAnimationFrame(flyStep);
   };
-  walkBtn.addEventListener("click", () => setWalkMode(!walkMode));
-  const onWalkKey = (ev) => {
-    if (!walkMode) return;
-    const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
-    const m = ev.shiftKey ? 3 : 1;
-    let handled = true;
-    if (k === "Escape") setWalkMode(false);
-    else if (k === "w" || k === "ArrowUp") moveWalk(STEP * m, 0, 0);
-    else if (k === "s" || k === "ArrowDown") moveWalk(-STEP * m, 0, 0);
-    else if (k === "a" || k === "ArrowLeft") moveWalk(0, -STEP * m, 0);
-    else if (k === "d" || k === "ArrowRight") moveWalk(0, STEP * m, 0);
-    else if (k === "e" || k === "PageUp") moveWalk(0, 0, CLIMB * m);
-    else if (k === "q" || k === "PageDown") moveWalk(0, 0, -CLIMB * m);
-    else handled = false;
-    if (handled) { ev.preventDefault(); ev.stopPropagation(); }
-  };
-  const onWalkWheel = (ev) => {
-    if (!walkMode) return;
+  const keyName = (ev) => (ev.key.length === 1 ? ev.key.toLowerCase() : ev.key);
+  const onFlyKeyDown = (ev) => {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const k = keyName(ev);
+    if (k === "Shift") { held.add("Shift"); return; }
+    if (!FLY_KEYS[k]) return;
     ev.preventDefault();
-    ev.stopImmediatePropagation();
-    moveWalk((ev.deltaY < 0 ? 1 : -1) * STEP * (ev.shiftKey ? 3 : 1), 0, 0);
+    ev.stopPropagation();
+    if (ev.shiftKey) held.add("Shift");
+    held.add(k);
+    if (!flyRaf) { refreshFlySpeed(); flyLast = performance.now(); flyRaf = requestAnimationFrame(flyStep); }
   };
-  renderer.domElement.addEventListener("keydown", onWalkKey);
-  renderer.domElement.addEventListener("wheel", onWalkWheel, { capture: true, passive: false });
+  const onFlyKeyUp = (ev) => {
+    const k = keyName(ev);
+    held.delete(k);
+    if (k === "Shift" || !ev.shiftKey) held.delete("Shift");
+  };
+  const onFlyBlur = () => held.clear();
+  renderer.domElement.addEventListener("keydown", onFlyKeyDown);
+  renderer.domElement.addEventListener("keyup", onFlyKeyUp);
+  renderer.domElement.addEventListener("blur", onFlyBlur);
+  // double-click: fly smoothly to the clicked point (stop a short way in front of it, same heading)
+  let flyToRaf = 0;
+  const flyTo = (point) => {
+    const dir = point.clone().sub(camera.position);
+    const dist = dir.length();
+    if (dist < 1e-9) return;
+    dir.normalize();
+    const stopAt = Math.min(dist * 0.5, Math.max(mm(1500), dist * 0.25));
+    const p0 = camera.position.clone(), t0 = controls.target.clone();
+    const p1 = point.clone().addScaledVector(dir, -stopAt), t1 = point.clone();
+    const start = performance.now(), dur = 450;
+    if (flyToRaf) cancelAnimationFrame(flyToRaf);
+    const stepTo = () => {
+      const u = Math.min(1, Math.max(0, (performance.now() - start) / dur));
+      const e = u * u * (3 - 2 * u);
+      camera.position.lerpVectors(p0, p1, e);
+      controls.target.lerpVectors(t0, t1, e);
+      controls.update();
+      kickLoop(60);
+      flyToRaf = u < 1 ? requestAnimationFrame(stepTo) : 0;
+    };
+    flyToRaf = requestAnimationFrame(stepTo);
+  };
+  // kept for callers of the old API: there is no separate walk mode any more
+  const setWalkMode = () => false;
+  const walkMode = false;
 
   const onWinUp = () => { dragging = false; downBtn = -1; };
   const onDblClick = (ev) => {
-    if (walkMode) {
-      const { hits } = raycastParts(ev.clientX, ev.clientY);
-      if (hits.length) standAt(hits[0].point, raycaster.ray.direction.clone());
-      ev.preventDefault();
-      ev.stopPropagation();
-      return;
-    }
     const { hits } = raycastParts(ev.clientX, ev.clientY);
-    const ids = uniqueHitIds(hits);
-    if (!ids.length) return;
-    const pid = (selectedId && ids.includes(selectedId)) ? selectedId : ids[0];
-    selectPart(pid);
-    focusPart(pid);
+    if (!hits.length) return;
+    flyTo(hits[0].point);
+    const pid = hits[0].object?.userData?.partId;
+    if (pid) selectPart(pid);
+    ev.preventDefault();
+    ev.stopPropagation();
   };
   renderer.domElement.addEventListener("pointerdown", onDown, { capture: true });
   renderer.domElement.addEventListener("pointermove", onMove, { passive: true });
@@ -1953,8 +1945,11 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       renderer.domElement.removeEventListener("dblclick", onDblClick, { capture: true });
       window.removeEventListener("pointerup", onWinUp);
       controls.stopListenToKeyEvents();
-      renderer.domElement.removeEventListener("keydown", onWalkKey);
-      renderer.domElement.removeEventListener("wheel", onWalkWheel, { capture: true });
+      renderer.domElement.removeEventListener("keydown", onFlyKeyDown);
+      renderer.domElement.removeEventListener("keyup", onFlyKeyUp);
+      renderer.domElement.removeEventListener("blur", onFlyBlur);
+      if (flyRaf) cancelAnimationFrame(flyRaf);
+      if (flyToRaf) cancelAnimationFrame(flyToRaf);
       tip.remove();
       navHint.remove();
       selHud.remove();
