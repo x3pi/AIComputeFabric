@@ -5,6 +5,8 @@
   "items": {
     "DOOR-SHOP-4PANEL-4200x3000": {
       "id": "DOOR-SHOP-4PANEL-4200x3000",
+      "family": "shopfront",
+      "panels": 4,
       "category": "door",
       "ifc_class": "IfcDoor",
       "name": "Hệ vách kính mặt tiền 4 khoang (1 cánh mở quay trái + 3 vách cố định, nhôm xám đen, kính cường lực 10mm)",
@@ -18,8 +20,28 @@
       "bundled_accessories": ["Bản lề sàn thủy lực", "Khóa sàn", "Tay nắm inox chữ H", "Gioăng EPDM"],
       "price_vnd_demo": 26800000
     },
+    "DOOR-SHOP-3PANEL-4200x3000": {
+      "id": "DOOR-SHOP-3PANEL-4200x3000",
+      "family": "shopfront",
+      "panels": 3,
+      "_note": "2026-12-09: biến thể 3 khoang theo ảnh mẫu chủ đầu tư; cánh 1350 mm cần bản lề sàn tải >= 120 kg; giá tạm bằng bản 4 khoang, chờ báo giá",
+      "category": "door",
+      "ifc_class": "IfcDoor",
+      "name": "Hệ vách kính mặt tiền 3 khoang (1 cánh mở quay trái + 2 vách cố định, nhôm xám đen, kính cường lực 10mm)",
+      "width_mm": 4200,
+      "height_mm": 3000,
+      "depth_mm": 100,
+      "swing_leaf_width_mm": 1350,
+      "swing_side": "left",
+      "unit": "bộ",
+      "status": "ASSUMED",
+      "bundled_accessories": ["Bản lề sàn thủy lực", "Khóa sàn", "Tay nắm inox chữ H", "Gioăng EPDM"],
+      "price_vnd_demo": 26800000
+    },
     "WIN-SLIDE-3PANEL-4200x2100": {
       "id": "WIN-SLIDE-3PANEL-4200x2100",
+      "family": "front_slide_window",
+      "panels": 3,
       "category": "window",
       "ifc_class": "IfcWindow",
       "name": "Hệ cửa sổ lùa 3 khoang mặt tiền nhôm hệ + dải chớp thông gió phải (kính an toàn 8.38mm)",
@@ -33,6 +55,8 @@
     },
     "DOOR-SLIDE-LOGGIA-4200x2500": {
       "id": "DOOR-SLIDE-LOGGIA-4200x2500",
+      "family": "loggia_slide",
+      "panels": 4,
       "category": "door",
       "ifc_class": "IfcDoor",
       "name": "Cửa đi lùa 4 cánh ra ban công nhôm xám đen kính cường lực 10mm",
@@ -45,8 +69,26 @@
       "bundled_accessories": ["Bánh xe đôi chịu lực", "Khóa đa điểm", "Gioăng lông chống ồn"],
       "price_vnd_demo": 24200000
     },
+    "DOOR-SLIDE-LOGGIA-3P-4200x2500": {
+      "id": "DOOR-SLIDE-LOGGIA-3P-4200x2500",
+      "family": "loggia_slide",
+      "panels": 3,
+      "_note": "2026-12-09: biến thể 3 cánh; giá tạm bằng bản 4 cánh, chờ báo giá",
+      "category": "door",
+      "ifc_class": "IfcDoor",
+      "name": "Cửa đi lùa 3 cánh ra ban công nhôm xám đen kính cường lực 10mm",
+      "width_mm": 4200,
+      "height_mm": 2500,
+      "depth_mm": 100,
+      "swing_leaf_width_mm": 0,
+      "unit": "bộ",
+      "status": "ASSUMED",
+      "bundled_accessories": ["Bánh xe đôi chịu lực", "Khóa đa điểm", "Gioăng lông chống ồn"],
+      "price_vnd_demo": 24200000
+    },
     "DOOR-SLIDE-TERRACE-2000x2400": {
       "id": "DOOR-SLIDE-TERRACE-2000x2400",
+      "panels": 2,
       "category": "door",
       "ifc_class": "IfcDoor",
       "name": "Cửa đi lùa 2 cánh ra sân thượng nhôm hệ kính cường lực",
@@ -88,6 +130,7 @@
     },
     "DOOR-KITCHEN-VIEW-GLASS-900x2200": {
       "id": "DOOR-KITCHEN-VIEW-GLASS-900x2200",
+      "panels": 1,
       "category": "door",
       "ifc_class": "IfcDoor",
       "name": "Cửa đi bếp 1 cánh lò xo sàn, khung nhôm + kính cường lực 10mm trong suốt ngăn mùi (nhìn vào bếp mở)",
@@ -118,6 +161,7 @@
     },
     "WIN-REAR-2PANEL-1800x1400": {
       "id": "WIN-REAR-2PANEL-1800x1400",
+      "panels": 2,
       "category": "window",
       "ifc_class": "IfcWindow",
       "name": "Cửa sổ lùa 2 cánh mở ra sân sau / giếng trời thông gió",
@@ -131,6 +175,7 @@
     },
     "DOOR-REAR-ALU-900x2200": {
       "id": "DOOR-REAR-ALU-900x2200",
+      "panels": 1,
       "category": "door",
       "ifc_class": "IfcDoor",
       "name": "Cửa đi 1 cánh nhôm kính ra sân sau / sân phơi",
@@ -146,6 +191,7 @@
     },
     "DOOR-WOOD-1PANEL-900x2200": {
       "id": "DOOR-WOOD-1PANEL-900x2200",
+      "panels": 1,
       "category": "door",
       "ifc_class": "IfcDoor",
       "name": "Cửa đi phòng ngủ/phòng thờ gỗ công nghiệp chống ẩm phủ Laminate màu gỗ sồi ấm",
@@ -161,6 +207,7 @@
     },
     "DOOR-WC-ALU-750x2100": {
       "id": "DOOR-WC-ALU-750x2100",
+      "panels": 1,
       "category": "door",
       "ifc_class": "IfcDoor",
       "name": "Cửa đi WC nhôm hệ kính mờ trắng sữa chống nước",

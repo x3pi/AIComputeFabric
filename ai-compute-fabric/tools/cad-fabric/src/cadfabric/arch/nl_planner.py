@@ -12,6 +12,7 @@ import os
 import re
 from .estate_landscape import is_elderly_friendly_request, parse_lot_area_m2_from_text, synthesize_estate_landscape
 from .layout_strategies import compute_x_grid_axes, synthesize_typology_storey_plans
+from .glazing import bays_from_width, pick_sku
 from .lib_store import load_catalog
 from .prompts import ARCH_PATCH_SYSTEM, ARCH_PROGRAM_SYSTEM
 from .spec_schema import propagate_spec
@@ -988,7 +989,8 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
         # Front zone composition (`flush`, `recessed_balcony`, or `split_terrace_room`)
         fzone = str(sp_plan.get("facade_zone") or "flush").strip().lower()
         op_style = str(sp_plan.get("opening_style") or ("shopfront" if idx_f == 1 else "sliding_window")).strip().lower()
-        op_bays = max(1, min(6, int(sp_plan.get("opening_bays") or (4 if idx_f == 1 else 3))))
+        # pane count: the programme may state it; otherwise the data rule glazing_max_pane_width_mm decides (glazing.py)
+        op_bays_req = sp_plan.get("opening_bays")
         is_arched = (op_style == "arched_window")
         has_curtain = bool(sp_plan.get("sheer_curtain", False))
         n_side_lv = max(0, min(8, int(sp_plan.get("side_louvers") or 0)))
@@ -1010,6 +1012,7 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
         elif is_office_type and fr_furn == "bedroom_suite":
             fr_furn = "office_desks"
         max_front_w = int(W * 0.88) if is_central_highrise else (8800 if (typ["id"] == "villa" and W >= 10000) else 4200)
+        op_bays = max(1, min(6, int(op_bays_req or bays_from_width(min(max_front_w, W - 800)))))
         fw_open = min(max_front_w, W - 800)
         fw_off = (W - fw_open) // 2
 
@@ -1052,7 +1055,8 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
             fr_rect = [200, y_b0 + rec, W - 400, (y_mid1 - 50) - (y_b0 + rec)]
             spaces.append({"id": f"SP-{sid}-FRONT", "storey_id": sid, "name": fr_name, "kind": fr_kind, "rect_mm": fr_rect, "status": st_flag})
             walls.append({"id": f"W-{sid}-LOGGIA", "storey_id": sid, "start_mm": [0, y_b0 + rec - 50], "end_mm": [W, y_b0 + rec - 50], "thickness_mm": 200, "assembly_id": "WALL_EXT_200", "is_exterior": True})
-            openings.append({"id": f"D-{sid}-BALC", "storey_id": sid, "host_wall_id": f"W-{sid}-LOGGIA", "kind": "door", "sku": "DOOR-SLIDE-LOGGIA-4200x2500", "offset_mm": fw_off, "width_mm": fw_open, "height_mm": _loggia_door_height(h_st), "arch_top": is_arched, "bays": op_bays, "sheer_curtain": has_curtain})
+            _sku, _bays = pick_sku("DOOR-SLIDE-LOGGIA-4200x2500", op_bays, width_mm=fw_open)
+            openings.append({"id": f"D-{sid}-BALC", "storey_id": sid, "host_wall_id": f"W-{sid}-LOGGIA", "kind": "door", "sku": _sku, "offset_mm": fw_off, "width_mm": fw_open, "height_mm": _loggia_door_height(h_st), "arch_top": is_arched, **({"bays": _bays} if _bays else {}), "sheer_curtain": has_curtain})
             eff_rail = rail_style if rail_style != "none" else "tempered_glass"
             railings.append({"id": f"RAIL-{sid}-LOGGIA", "storey_id": sid, "start_mm": [350, y_b0 + 80], "end_mm": [W - 350, y_b0 + 80], "length_mm": W - 700, "height_mm": 1100, "style": eff_rail})
             _place_room_furniture(fixtures, sid, f"SP-{sid}-FRONT", fr_rect, z_fl, fr_furn)
@@ -1062,13 +1066,15 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
             spaces.append({"id": f"SP-{sid}-FRONT", "storey_id": sid, "name": fr_name, "kind": fr_kind, "rect_mm": fr_rect, "status": st_flag})
             walls.append({"id": f"W-{sid}-FRONT", "storey_id": sid, "start_mm": [0, wy_front], "end_mm": [W, wy_front], "thickness_mm": 200, "assembly_id": "WALL_EXT_200", "is_exterior": True})
             if idx_f == 1:
-                openings.append({"id": f"D-{sid}-FRONT", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT", "kind": "door", "sku": "DOOR-SHOP-4PANEL-4200x3000", "offset_mm": fw_off, "width_mm": fw_open, "height_mm": min(3000, h_st - 750), "arch_top": is_arched, "bays": op_bays})
+                _sku, _bays = pick_sku("DOOR-SHOP-4PANEL-4200x3000", op_bays, width_mm=fw_open)
+                openings.append({"id": f"D-{sid}-FRONT", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT", "kind": "door", "sku": _sku, "offset_mm": fw_off, "width_mm": fw_open, "height_mm": min(3000, h_st - 750), "arch_top": is_arched, **({"bays": _bays} if _bays else {})})
             else:
                 win_sku = "WIN-ARCHED-FRENCH-2400x2400" if is_arched else ("WIN-CURTAINWALL-BAY-4400x2800" if (op_style == "curtain_wall" or is_central_highrise) else "WIN-SLIDE-3PANEL-4200x2100")
                 win_w = min(2600 if is_arched else max_front_w, W - 800)
                 win_h = min(2850, h_st - 550) if is_central_highrise else (min(2400, h_st - 950) if (is_arched or op_style == "curtain_wall") else _front_window_height(h_st, 550))
                 win_sill = 250 if is_central_highrise else 550
-                openings.append({"id": f"W-{sid}-FRONT", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT", "kind": "window", "sku": win_sku, "offset_mm": (W - win_w) // 2, "width_mm": win_w, "height_mm": win_h, "sill_height_mm": win_sill, "arch_top": is_arched, "bays": op_bays, "sheer_curtain": has_curtain, "side_louvers": n_side_lv})
+                win_sku, _bays = pick_sku(win_sku, op_bays, width_mm=win_w)
+                openings.append({"id": f"W-{sid}-FRONT", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT", "kind": "window", "sku": win_sku, "offset_mm": (W - win_w) // 2, "width_mm": win_w, "height_mm": win_h, "sill_height_mm": win_sill, "arch_top": is_arched, **({"bays": _bays} if _bays else {}), "sheer_curtain": has_curtain, "side_louvers": n_side_lv})
             _place_room_furniture(fixtures, sid, f"SP-{sid}-FRONT", fr_rect, z_fl, fr_furn, is_ground_front=(idx_f == 1))
 
         # Detached garden villas & perimeter Curtain-Wall towers get East & West side windows for daylight & ventilation

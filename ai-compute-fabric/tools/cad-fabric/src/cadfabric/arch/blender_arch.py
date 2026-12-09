@@ -1395,7 +1395,8 @@ def build_scene_from_spec(spec: dict):
                     ((gx0 - 0.03, gy0 - 0.045, oz1 - 0.055), (gx1 + 0.03, gy1 + 0.045, oz1)),
                     ((gx0 - 0.03, gy0 - 0.045, oz0), (gx1 + 0.03, gy1 + 0.045, oz0 + 0.045)),
                 ]
-                n_bays = int(op.get("bays") or (4 if (ow >= 3.8 and w["storey_id"] == "F1") else (3 if ow >= 3.4 else (2 if ow >= 1.5 else 1))))
+                # pane count resolved on the host from the catalog SKU / bays / glazing_max_pane_width_mm (glazing.py)
+                n_bays = int((spec.get("_glazing_bays") or {}).get(op["id"]) or op.get("bays") or max(1, math.ceil(ow / 1.5 - 1e-6)))
                 for bi in range(n_bays + 1):
                     mx = gx0 + (gx1 - gx0) * (bi / max(1, n_bays))
                     my = gy0 + (gy1 - gy0) * (bi / max(1, n_bays))

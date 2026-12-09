@@ -23,6 +23,7 @@
     "stair_door_head_margin_mm": {"value": 0, "source": "khối thông thủy cửa cao tới đầu lỗ cửa + giá trị này", "status": "ASSUMED"},
     "stair_waist_mm": {"value": 150, "source": "bề dày bản thang dưới mỗi bậc khi dựng khối kiểm va chạm (xấp xỉ khối bậc)", "status": "ASSUMED"},
     "stair_well_extend_max_mm": {"value": 600, "source": "mức nối dài ô thang tối đa (về phía bậc đầu) mà bộ lập được tự làm để nâng chiếu nghỉ qua đầu cửa", "status": "ASSUMED"},
+    "glazing_max_pane_width_mm": {"value": 1500, "source": "2026-12-09: bề rộng tối đa một ô kính mặt tiền khi sản phẩm không quy định số khoang (số ô = trần(bề rộng / giá trị này)); kính cường lực 10 mm khổ 1400-1500 phổ biến", "status": "ASSUMED"},
     "model_consistency_tol_mm": {"value": 30, "source": "2026-12-09: dung sai khi so IFC / mô hình 3D / bản vẽ với lớp hình học dựng chung (đo)", "status": "ASSUMED"},
     "stair_door_approach_mm": {"value": 600, "source": "vùng tiếp cận trước/sau cửa không được bị chiếu nghỉ/bản thang hạ thấp hơn đầu cửa", "status": "ASSUMED"},
     "stair_headroom_default_deduction_mm": {"value": 350, "source": "khi spec không cho thông thủy: chiều cao tầng trừ bề dày sàn giả định", "status": "ASSUMED"},

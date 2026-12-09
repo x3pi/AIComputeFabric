@@ -450,6 +450,20 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
         "summary": ids_summary if not a6_errors else "; ".join(a6_errors),
     })
 
+    # ---- Gate X4: glazing divisions = the catalog product (single source for 3D / elevations / BOQ) ----
+    from .glazing import glazing_bay_issues, glazing_pane_warnings
+    x4 = glazing_bay_issues(spec, R, cat_items)
+    x4w = glazing_pane_warnings(spec, R, cat_items)
+    results.append({
+        "gate": "X4_glazing_divisions",
+        "title": "Số ô kính khớp sản phẩm trong danh mục (mô hình 3D, mặt đứng, dự toán cùng một nguồn)",
+        "ok": not x4,
+        "issues": x4,
+        "warnings": x4w,
+        "summary": ("; ".join(x4) if x4 else "Số ô kính mọi cửa khớp sản phẩm trong danh mục.")
+                   + (f" Cảnh báo: {'; '.join(x4w)}" if x4w else ""),
+    })
+
     # ---- Gate A8: load-based preliminary structural sizing (re-derived independently of the sizing step) ----
     from .struct_presize import verify_structural_presize
     if spec.get("columns"):

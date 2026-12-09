@@ -45,7 +45,9 @@ def render_spec_extras(spec: dict) -> dict:
     scene rules (base -> office -> spec overrides) and catalog `render_profile`s (+ bbox) by SKU."""
     items = load_catalog().get("items") or {}
     from .seating import seating_extras
+    from .glazing import opening_bays
     return {"_scene_rules": load_scene_build_rules(spec=spec), "_seating": seating_extras(items),
+            "_glazing_bays": {op["id"]: opening_bays(op, cat_items=items) for op in spec.get("openings") or [] if op.get("id")},
             "_render_profiles": {k: dict(v["render_profile"], bbox_mm=v.get("bbox_mm")) for k, v in items.items()
                                  if isinstance(v, dict) and isinstance(v.get("render_profile"), dict)}}
 

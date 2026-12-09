@@ -26,6 +26,7 @@ from .cad_symbols_2d import (
     wrap_text_lines_pdf,
 )
 from .drawings_mep_struct import append_mep_and_struct_pdf_sheets, generate_mep_and_struct_dxfs
+from .glazing import opening_bays
 from .lib_store import load_catalog, load_templates
 from .sheet_scale import denom_of, draw_scale_bar, scale_label, snap_scale
 from .stair_studio import stair_plan_parts
@@ -1287,7 +1288,7 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         c.setStrokeColor(colors.HexColor(pal.get("frame_hex") or "#1E293B"))
         c.setFillColor(colors.HexColor("#BAE6FD" if op["storey_id"] == "F1" else "#93C5FD"))
         c.rect(ex + ox0 * sc_el, ey + oz0 * sc_el, ow * sc_el, oh * sc_el, fill=1, stroke=1)
-        n_bays = max(1, int(op.get("bays") or (4 if ow >= 3800 else 3 if ow >= 3000 else 2)))
+        n_bays = opening_bays(op)
         for bi in range(1, n_bays):
             bx_m = ex + (ox0 + ow * bi / n_bays) * sc_el
             c.line(bx_m, ey + oz0 * sc_el, bx_m, ey + (oz0 + oh) * sc_el)

@@ -43,7 +43,7 @@ ALL_GATES = {
     "A1_topology_and_circulation", "A2_clearance_and_door_swing", "A3_stair_and_headroom",
     "A4_site_envelope", "A5_tropical_climate", "A6_ifc_ids_and_mep_ports", "A8_structural_presize",
     "D1_fire_safety_egress", "D2_lightning_and_earthing", "D3_hvac_ventilation",
-    "D4_plumbing_grease_pressure", "C1_cross_discipline_coordination", "H1_life_safety_occupancy", "P1_space_program",
+    "D4_plumbing_grease_pressure", "C1_cross_discipline_coordination", "H1_life_safety_occupancy", "P1_space_program", "X4_glazing_divisions",
 }
 
 _CACHE = {}
