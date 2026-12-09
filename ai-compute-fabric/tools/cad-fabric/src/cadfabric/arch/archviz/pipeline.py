@@ -109,6 +109,10 @@ def run_archviz_studio(
     scene_override = dict((rules_override or {}).get("scene_build_rules") or {})
     if rules_override:
         av_rules = director._deep_merge_rules(av_rules, {k: v for k, v in rules_override.items() if k != "scene_build_rules"})
+    # approved client reference (inputs/reference/look_target.json) -> G12 colour zones the tuner can move toward
+    from . import look_target as _look
+    look_approved = _look.load_approved(project_dir)
+    av_rules = _look.inject_look_zones(av_rules, project_dir)
     base_glb_path = os.path.join(rdir, "build", "building_visual_full.glb")
     if not os.path.isfile(base_glb_path):
         base_glb_path = os.path.join(rdir, "build", "building.glb")
@@ -351,12 +355,16 @@ def run_archviz_studio(
                                                                  evidence_dir=reports_dir))
     g12 = qa.evaluate_g12_scene(bl_res.get("scene_frames") or {}, scene_color_rows, sck, final_dir, reports_dir)
     gates_res = qa.append_gate(gates_res, g12)
+    if bl_res.get("look_probe"):
+        with open(os.path.join(reports_dir, "look_probe.json"), "w", encoding="utf-8") as f_lp:
+            json.dump(bl_res["look_probe"], f_lp, ensure_ascii=False)
     gates_res = qa.append_gate(gates_res, qa.evaluate_g13_design_furniture(scene_man.get("resolved_group_replacements") or [], av_rules))
     from ..lib_store import load_catalog as _lc_g14
     gates_res = qa.append_gate(gates_res, qa.evaluate_g14_model_consistency(
         post_spec, _lc_g14()["items"], (bl_res.get("instancing_stats") or {}).get("model_inventory")))
     g15 = qa.evaluate_g15_photoreal_edge_lock(photoreal_res, av_rules)
     gates_res = qa.append_gate(gates_res, g15)
+    gates_res = qa.append_gate(gates_res, _look.evaluate_g16_look(scene_color_rows, av_rules.get("look_target") or {}, look_approved))
 
     # One bounded Auto-Repair round: G11 failure codes -> rule overrides (data) -> re-render the hero slice only.
     repair_rec = None

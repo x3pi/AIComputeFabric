@@ -198,7 +198,20 @@ def _upgrade_materials_to_pbr(material_mapping: dict, rules: dict = None) -> dic
         if "Transmission Weight" in bsdf_g.inputs:
             bsdf_g.inputs["Transmission Weight"].default_value = float(gp.get("transmission", 0.94))
         bsdf_g.inputs["Alpha"].default_value = float(gp.get("alpha", 0.26))
-        nt_g.links.new(bsdf_g.outputs["BSDF"], out_g.inputs["Surface"])
+        if gp.get("specular_ior_level") is not None and "Specular IOR Level" in bsdf_g.inputs:
+            # < 0.5 = less mirror-like glass, so the lit interior reads through (look-target knob)
+            bsdf_g.inputs["Specular IOR Level"].default_value = float(gp["specular_ior_level"])
+        surf = bsdf_g.outputs["BSDF"]
+        if float(gp.get("translucency", 0.0)) > 0.0:
+            # sheer fabric: part of the light passes diffusely THROUGH it (lamps behind a voile make it glow)
+            tl_g = nt_g.nodes.new("ShaderNodeBsdfTranslucent")
+            tl_g.inputs["Color"].default_value = _hex_lin(gp.get("translucent_hex") or gp.get("base_hex") or "#FFF6E8")
+            mix_g = nt_g.nodes.new("ShaderNodeMixShader")
+            mix_g.inputs["Fac"].default_value = max(0.0, min(1.0, float(gp["translucency"])))
+            nt_g.links.new(bsdf_g.outputs["BSDF"], mix_g.inputs[1])
+            nt_g.links.new(tl_g.outputs["BSDF"], mix_g.inputs[2])
+            surf = mix_g.outputs["Shader"]
+        nt_g.links.new(surf, out_g.inputs["Surface"])
 
     # Add warm backlit 3D signage wash (`FAC-*-SIGNAGE_TEXT_3D`) so restaurant/brand lettering glows warmly in Blue Hour!
     sign_m = bpy.data.materials.get("SignWhite3D")
@@ -595,6 +608,46 @@ def _sample_material_pixels(sc, cam, mat_names: set, grid: tuple, through: set =
         if m is not None and (m.name in mat_names or any(c in m.name.lower() for c in contains)):
             pts.append([round(fx, 5), round(fy, 5)])
     return pts
+
+
+def _resolve_through(z: dict) -> set:
+    """Materials a zone is seen through: exact names + any material whose name contains `through_contains`
+    (glass materials get '.001' suffixes when assets are appended)."""
+    out = set(z.get("through") or [])
+    tc = tuple(str(c).lower() for c in (z.get("through_contains") or []))
+    if tc:
+        out |= {m.name for m in bpy.data.materials if any(c in m.name.lower() for c in tc)}
+    return out
+
+
+def _building_uv_box(spec: dict, sc, cam) -> list:
+    """[u0, v0, u1, v1] (0..1, v down) of the main building's FRONT face in this camera: x 0..site width, z 0..the
+    top of the tallest mesh on the plot (context/street objects excluded). Look targets map a reference image onto
+    this box, so the same facade parts are compared whatever the framing."""
+    from bpy_extras.object_utils import world_to_camera_view
+    W = float((spec.get("site") or {}).get("width_mm") or 0) / 1000.0
+    D = float((spec.get("site") or {}).get("depth_mm") or 0) / 1000.0
+    if W <= 0:
+        return None
+    zmax, ymin = 0.0, None
+    for ob in bpy.data.objects:
+        if ob.type != "MESH" or ob.hide_render or ob.name.startswith(("CTX_", "CF_", "STREET", "Street")):
+            continue
+        cs = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+        cx = sum(c.x for c in cs) / 8.0
+        cy = sum(c.y for c in cs) / 8.0
+        if not (-0.2 <= cx <= W + 0.2 and -1.0 <= cy <= (D or 60.0) + 0.2):
+            continue
+        if max(c.x for c in cs) - min(c.x for c in cs) > W * 1.6:
+            continue  # ground / street planes
+        zmax = max(zmax, max(c.z for c in cs))
+        ymin = min(ymin, min(c.y for c in cs)) if ymin is not None else min(c.y for c in cs)
+    if zmax <= 0:
+        return None
+    y0 = max(-0.5, ymin or 0.0)
+    pts = [world_to_camera_view(sc, cam, Vector((x, y0, z))) for x in (0.0, W) for z in (0.0, zmax)]
+    us, vs = [p.x for p in pts], [1.0 - p.y for p in pts]
+    return [round(min(us), 5), round(min(vs), 5), round(max(us), 5), round(max(vs), 5)]
 
 
 def _classify_frame(sc, cam, classes: list, grid: tuple) -> dict:
@@ -999,10 +1052,18 @@ def _configure_hdri_and_lighting_preset(preset_id: str, hdri_path: str, base_lig
         "blue_hour": {"hdri_str": 0.34, "sun_e": 0.0, "sun_rot": (85.0, 0.0, -40.0), "sun_col": (0.4, 0.5, 0.8), "int_mult": 2.65, "exp": 0.28},
         "interior_soft": {"hdri_str": 1.15, "sun_e": 2.6, "sun_rot": (54.0, 6.0, -34.0), "sun_col": (1.0, 0.95, 0.88), "int_mult": 1.15, "exp": 0.08},
     }
-    for k, v in (_LIGHTING_RULES.get("presets") or {}).items():  # data (archviz_rules.lighting) wins over defaults
-        if isinstance(v, dict):
+    presets_d = {k: v for k, v in (_LIGHTING_RULES.get("presets") or {}).items() if isinstance(v, dict)}
+    for k, v in presets_d.items():  # data (archviz_rules.lighting) wins over defaults; "base" = inherit another preset
+        if k not in cfg_map and not v.get("base"):
+            cfg_map[k] = dict(cfg_map["daylight"], **v)
+        elif not v.get("base"):
             cfg_map[k] = dict(cfg_map.get(k) or {}, **v)
-    p = cfg_map.get(preset_id, cfg_map["daylight"])
+    for k, v in presets_d.items():
+        if v.get("base"):
+            cfg_map[k] = dict(cfg_map.get(v["base"]) or cfg_map["daylight"], **{kk: vv for kk, vv in v.items() if kk != "base"})
+    if preset_id == "daylight":  # exterior day shots: a typology/project may choose a variant (e.g. daylight_glow)
+        preset_id = str(_LIGHTING_RULES.get("exterior_day_preset") or "daylight")
+    p = dict(cfg_map.get(preset_id, cfg_map["daylight"]))
     p.setdefault("view_transform", "AgX")
     p.setdefault("look", "AgX - Medium High Contrast")
     if p.get("world") in ("sky", "gradient"):
@@ -1201,6 +1262,7 @@ def run_archviz_job(job: dict) -> dict:
     rendered_files = []
     paint_masks: dict = {}
     scene_frames: dict = {}
+    look_probe: dict = {}
     passes_dir = os.path.join(out_dir, "renders", "passes")
     os.makedirs(passes_dir, exist_ok=True)
     rendered_passes: dict = {}
@@ -1302,12 +1364,26 @@ def run_archviz_job(job: dict) -> dict:
             hexv = z.get("albedo_hex") or pal.get(z.get("albedo_from_palette") or "")
             if not hexv:
                 continue
-            pts = _sample_material_pixels(sc, cam, set(z.get("materials") or []), sgrid, set(z.get("through") or []),
+            pts = _sample_material_pixels(sc, cam, set(z.get("materials") or []), sgrid, _resolve_through(z),
                                           tuple(str(c).lower() for c in (z.get("material_contains") or [])))
             paint_masks.setdefault(bname, []).append(
                 {"zone_id": z.get("zone_id"), "albedo_hex": hexv, "materials": sorted(z.get("materials") or []), "points_uv": pts,
                  "delta_c_warn": z.get("delta_c_warn"), "delta_c_fail": z.get("delta_c_fail"),
-                 "lightness_min_warn": z.get("lightness_min_warn"), "lightness_max_warn": z.get("lightness_max_warn"), "source": "scene"})
+                 "lightness_min_warn": z.get("lightness_min_warn"), "lightness_max_warn": z.get("lightness_max_warn"), "source": "scene",
+                 "look": bool(z.get("look"))})
+        # Look-target probe (archviz_rules.look_target): where each look zone is in this shot + the building's front
+        # box, so a client reference image can be sampled at the SAME facade parts (arch look-target).
+        lt = av_rules.get("look_target") or {}
+        if any(bname.startswith(p) for p in (lt.get("shots") or [])):
+            lgrid = tuple(lt.get("grid") or (64, 96))
+            probe = {"box_uv": _building_uv_box(spec, sc, cam), "zones": {},
+                     "res": [int(sc.render.resolution_x), int(sc.render.resolution_y)]}
+            for z in lt.get("zones") or []:
+                if isinstance(z, dict) and z.get("zone_id"):
+                    probe["zones"][z["zone_id"]] = _sample_material_pixels(
+                        sc, cam, set(z.get("materials") or []), lgrid, _resolve_through(z),
+                        tuple(str(c).lower() for c in (z.get("material_contains") or [])))
+            look_probe[bname] = probe
 
     # Data-driven recolouring (archviz_rules.material_color_overrides), after every material/model is in the scene.
     inst_stats["material_color_overrides"] = _apply_material_color_overrides(av_rules)
@@ -1515,6 +1591,7 @@ def run_archviz_job(job: dict) -> dict:
         "instancing_stats": inst_stats,
         "paint_masks": paint_masks,
         "scene_frames": scene_frames,
+        "look_probe": look_probe,
         "cladding_zones": cladding_zones(spec, av_rules),
     }
 

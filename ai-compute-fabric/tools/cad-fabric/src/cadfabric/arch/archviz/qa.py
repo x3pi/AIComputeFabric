@@ -389,7 +389,7 @@ def measure_paint_fidelity(paint_masks: dict, renders_dir: str, pc: dict) -> lis
         for z in zones:
             pts = z.get("points_uv") or []
             row = {"shot": shot, "zone_id": z.get("zone_id"), "albedo_hex": z.get("albedo_hex"), "samples": len(pts),
-                   "source": z.get("source") or "cladding"}
+                   "source": z.get("source") or "cladding", "look": bool(z.get("look"))}
             if len(pts) < int(pc.get("min_samples", 40)):
                 row["status"] = "UNKNOWN"
                 rows.append(row)

@@ -423,6 +423,30 @@ def cmd_tune(a):
     return 0
 
 
+def cmd_look_target(a):
+    """Client reference image -> measurable colour targets per facade part (inputs/reference/look_target.json).
+    Needs a previous `arch archviz` of --rev (it writes reports/look_probe.json). --approve marks it reviewed;
+    only an approved target is used by gate G16 and by `arch tune`."""
+    from .archviz import director, look_target
+    if a.approve:
+        rec = look_target.approve_look_target(a.project, a.approved_by or "KTS_CT")
+        print(json.dumps({k: rec.get(k) for k in ("status", "approved_by", "approved_at", "zones", "evidence")}, ensure_ascii=False, indent=2))
+        return 0
+    if not a.ref:
+        print("--ref <ảnh mẫu> là bắt buộc (hoặc --approve)", file=sys.stderr)
+        return 2
+    with open(os.path.join(a.project, "revisions", a.rev, "design_spec.json"), encoding="utf-8") as f:
+        spec = json.load(f)
+    cfg = director.load_archviz_rules(spec).get("look_target") or {}
+    box = [float(v) for v in a.ref_box.split(",")] if a.ref_box else None
+    if box is not None and len(box) != 4:
+        print("--ref-box dạng x0,y0,x1,y1 (tỉ lệ 0..1 của ảnh mẫu)", file=sys.stderr)
+        return 2
+    rec = look_target.extract_look_target(a.project, a.rev, a.ref, cfg, shot=a.shot or None, ref_box=box)
+    print(json.dumps(rec, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_asset_import(a):
     from .archviz import vault
     phys = None
@@ -690,6 +714,16 @@ def main(argv=None):
     p.add_argument("--approve-to-rev", default="", help="Duyệt đề xuất đã có: tạo revision mới (vd rev8) với ghi đè diễn hoạ")
     p.add_argument("--requested-by", default="")
     p.set_defaults(fn=cmd_tune)
+
+    p = sub.add_parser("look-target", help="Ảnh mẫu của chủ đầu tư -> màu đích theo từng phần mặt tiền (G16, arch tune); --approve để duyệt")
+    p.add_argument("--project", required=True)
+    p.add_argument("--rev", default="", help="revision đã chạy arch archviz (lấy reports/look_probe.json)")
+    p.add_argument("--ref", default="", help="ảnh mẫu (chụp/vẽ chính diện mặt tiền)")
+    p.add_argument("--ref-box", default="", help="khung nhà chính trên ảnh mẫu x0,y0,x1,y1 (0..1); bỏ trống = tự nhận theo nền trời")
+    p.add_argument("--shot", default="", help="tiền tố ảnh, vd 01_")
+    p.add_argument("--approve", action="store_true")
+    p.add_argument("--approved-by", default="")
+    p.set_defaults(fn=cmd_look_target)
 
     p = sub.add_parser("asset-import", help="Nhập model/vật liệu của văn phòng vào kho asset (chuẩn hoá Blender, giấy phép, duyệt)")
     p.add_argument("path", help=".glb/.gltf/.fbx/.obj/.blend (model_3d) hoặc thư mục/.zip map (pbr_texture)")

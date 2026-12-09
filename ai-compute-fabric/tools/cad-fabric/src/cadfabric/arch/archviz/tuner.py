@@ -80,7 +80,7 @@ def tune_scene(project_dir: str, rev: str, samples: int = 24, max_candidates: in
         tmp_zip = os.path.join(tempfile.gettempdir(), f"cf-tune-{os.getpid()}.zip")
         try:
             return pipeline.run_archviz_studio(project_dir, rev=rev, samples=samples, sync_assets=False, run_critic=False,
-                                               update_viewer_glb=False, out_zip=tmp_zip, shots=shots,
+                                               update_viewer_glb=False, out_zip=tmp_zip, shots=shots, photoreal=False,
                                                rules_override=dict(copy.deepcopy(ovr), auto_repair={"enabled": False}))
         finally:
             if os.path.isfile(tmp_zip):
