@@ -512,6 +512,8 @@
   "render_quality": {"_note": "Chất lượng ảnh tĩnh: res_percent > 100 = khung lớn và nét hơn (3200x2240 ở 200%). Ảnh AI photoreal chỉ làm việc ở ≤1344 px rồi phóng lại nên mất độ nét: khi res_percent > 100 nên chạy --no-photoreal.", "res_percent": 200, "extra_hero_shots": [{"file": "01g_facade_golden_hero.png", "preset": "golden_hero", "crop_y": 0.84}, {"file": "01h_facade_sunny_ref.png", "preset": "ref_sunny", "hdri": "daylight", "crop_y": 0.88}]},
   "postfx": {
     "_note": "Hậu kỳ ảnh tĩnh không dùng AI (arch/archviz/postfx.py): đường cong tương phản mềm, bão hoà, bloom ở nguồn sáng, làm nét theo cỡ ảnh, vignette nhẹ. Ghi ra <tên>_post.png cạnh bản gốc.",
+    "enabled": true,
+    "shots": {"01h_": "day", "01g_": "day", "01_": "day", "04b_": "day", "04_": "day", "10_": "night", "11_": "night"},
     "profiles": {
       "day": {"contrast": 0.1, "saturation": 1.05, "bloom": {"threshold": 0.95, "strength": 0.08}, "vignette": 0.1},
       "night": {"contrast": 0.14, "saturation": 1.08, "bloom": {"threshold": 0.82, "radius_frac": 0.016, "strength": 0.28}, "vignette": 0.16}

@@ -300,6 +300,25 @@ def run_archviz_studio(
         enabled=photoreal,
     )
 
+    # --- Post-fx (no AI; archviz_rules.postfx.shots maps a file-name prefix to a profile): graded copies go to
+    #     renders/post/ so the delivered renders/final set and the gates are untouched. ---
+    postfx_res = {"enabled": False}
+    try:
+        pfx = av_rules.get("postfx") or {}
+        if pfx.get("enabled") and pfx.get("shots"):
+            from . import postfx as _postfx
+            final_d, post_d = os.path.join(archviz_dir, "renders", "final"), os.path.join(archviz_dir, "renders", "post")
+            os.makedirs(post_d, exist_ok=True)
+            done = []
+            for fn in sorted(os.listdir(final_d)):
+                prof = next((pr for pre, pr in pfx["shots"].items() if fn.startswith(pre)), None)
+                if prof and fn.lower().endswith(".png"):
+                    _postfx.process(os.path.join(final_d, fn), os.path.join(post_d, fn), (pfx.get("profiles") or {}).get(prof) or {})
+                    done.append(fn)
+            postfx_res = {"enabled": True, "files": done}
+    except Exception as e:  # noqa: BLE001 - a grading problem never stops the delivery
+        postfx_res = {"enabled": True, "error": str(e)[:300]}
+
     # Build Before/After A/B Contact Sheet comparing `baseline_before` vs `renders/final`!
     crit_rules = av_rules.get("critic") or {}
     before_srcs = {"baseline": (baseline_renders_backup if os.path.isdir(baseline_renders_backup) else src_renders_dir, "BASELINE"),
@@ -605,6 +624,7 @@ def run_archviz_studio(
         "sync_report": sync_report,
         "auto_choices": auto_choices,
         "auto_fill": fill_report,
+        "postfx": postfx_res,
         "gates": gates_res,
         "asset_coverage": coverage,
         "asset_gaps": gap_reg["blocked"],
