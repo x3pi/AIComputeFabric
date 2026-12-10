@@ -758,10 +758,11 @@ def run_visual_critic_100pt(
 
 
 
-def aggregate_critic_panel(results: list, target: float = 85.0, previous: dict = None) -> dict:
+def aggregate_critic_panel(results: list, target: float = 85.0, previous: dict = None, min_delta: float = 0.0) -> dict:
     """Median of N independent critic runs (an LLM judgement drifts ~±3 between runs). The run whose total equals the
     median keeps its text; totals, per-rubric medians and the spread are recorded. With `previous` (last panel), the
-    change is called significant only when it exceeds the larger of the two spreads (and at least 1 point)."""
+    change is called significant only when it exceeds the larger of the two spreads, `min_delta` (data: critic.min_significant_delta,
+    the drift measured between panels on the same images) and 1 point."""
     import statistics
     scored = [r for r in results if isinstance(r, dict) and r.get("total_score_100") is not None]
     if not scored:
@@ -783,7 +784,7 @@ def aggregate_critic_panel(results: list, target: float = 85.0, previous: dict =
              "spread": round(totals[-1] - totals[0], 1), "aggregate": "median"}
     if previous and previous.get("median") is not None:
         delta = round(med - float(previous["median"]), 1)
-        band = max(1.0, float(previous.get("spread") or 0), panel["spread"])
+        band = max(1.0, float(min_delta or 0), float(previous.get("spread") or 0), panel["spread"])
         panel["previous_median"] = previous["median"]
         panel["delta_vs_previous"] = delta
         panel["significant"] = abs(delta) > band

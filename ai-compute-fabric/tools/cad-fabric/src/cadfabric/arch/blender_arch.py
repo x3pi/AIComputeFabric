@@ -1502,7 +1502,7 @@ def build_scene_from_spec(spec: dict):
 
         for st_i in occ_storeys[1:]:
             zb = st_i["elevation_mm"] / 1000.0
-            add_box(f"FAC_Spandrel_{st_i['id']}", (0.0, front_sb_m - 0.06, zb - 0.28), (W, front_sb_m + 0.24, zb + 0.12), mats["stucco_cream"], col_main)
+            add_box(f"FAC_Spandrel_{st_i['id']}", (0.0, front_sb_m - 0.052, zb - 0.28), (W, front_sb_m + 0.24, zb + 0.12), mats["stucco_cream"], col_main)
 
         if roof_style == "asymmetric_parapet":
             if crown_side == "right":

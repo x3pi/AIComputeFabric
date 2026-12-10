@@ -54,9 +54,43 @@
     ],
     "_scale_note": "Hệ số scale đều so với kích thước thật của mẫu; ngoài khoảng = méo tỷ lệ (doc §5: không scale méo để vừa chỗ)."
   },
+  "cinematic": {
+    "_note": "Video giới thiệu (arch cinematic). Mỗi cảnh quay là một chuyển động máy chậm kết thúc/bắt đầu ở đúng khung của một ảnh tĩnh (from = tiền tố tên ảnh). start/end = độ lệch máy tính bằng mét theo [phải, lên, tiến tới] so với vị trí ảnh tĩnh; look = keep (máy trượt giữ góc, kiểu slider) | target (luôn nhìn điểm đích của ảnh: quay quanh, cần cẩu); yaw_deg = lia ngang [đầu, cuối]; fstop = bật độ sâu trường ảnh. Ảnh AI (photoreal) KHÔNG áp cho video vì nhấp nháy giữa các khung.",
+    "res": [1920, 1080],
+    "fps": 24,
+    "samples": 128,
+    "motion_blur": true,
+    "shutter": 0.5,
+    "default_target_m": 8.0,
+    "crossfade_s": 0.6,
+    "crf": 17,
+    "title": {"enabled": true, "seconds": 3.5, "text_from": "signboard_text", "subtitle_from": "name", "font": "DejaVu Sans:bold"},
+    "post": {"glare": {"enabled": true, "type": "FOG_GLOW", "threshold": 1.2, "mix": -0.8, "size": 8},
+             "vignette": {"enabled": true, "strength": 0.22, "width": 1.0, "height": 0.95, "softness": 0.35}},
+    "shots": [
+      {"id": "s01_pho", "from": "04b_", "seconds": 6, "start": [-1.2, 0, -1.5], "end": [0, 0, 0], "look": "target"},
+      {"id": "s02_mattien", "from": "01_", "seconds": 6, "start": [0, 0, 0], "end": [0, 2.2, 4.5], "look": "keep", "_note": "lô 5 m: ở vị trí ảnh tĩnh nhà chỉ chiếm ~1/4 khung 16:9 -> máy tiến 4.5 m và nâng 2.2 m (tiến 6 m thì cắt mất pergola mái; đo trên bảng phân cảnh 12-10)"},
+      {"id": "s03_cuahang", "from": "04_", "seconds": 5, "start": [1.0, 0, 0], "end": [-0.6, 0, 0], "look": "target"},
+      {"id": "s04_sanh", "from": "05_", "seconds": 6, "start": [0, 0, -1.4], "end": [0, 0, 0], "look": "keep", "fstop": 5.6},
+      {"id": "s05_tang2", "from": "06_", "seconds": 5, "start": [0, 0, 0], "end": [0, 0, 0], "yaw_deg": [7, -5], "fstop": 5.6},
+      {"id": "s06_thang", "from": "09_", "seconds": 5, "start": [0, -0.6, 0], "end": [0, 0.5, 0], "look": "target"},
+      {"id": "s07_vip", "from": "08_", "seconds": 5, "start": [0, 0, -1.0], "end": [0, 0, 0.2], "look": "keep", "fstop": 5.6},
+      {"id": "s08_toancanh", "from": "02_", "seconds": 6, "start": [-4.0, 0, 0], "end": [4.0, 0, 0], "look": "target"},
+      {"id": "s09_hoanghon", "from": "10_", "seconds": 7, "start": [0, 0, 0], "end": [0, 0.3, -3.0], "look": "keep"}
+    ]
+  },
+  "health_score": {
+    "_note": "Điểm đo ảnh diễn họa = công thức cố định trên số đo (cổng G01–G16, màu vật liệu, bố cục & màu cảnh G12, photoreal bị loại, nhóm mẫu thiếu, đồ còn khối tự vẽ). Cùng ảnh -> cùng điểm (critic LLM lệch 7 điểm trên cùng bộ ảnh, đo 2026-12-10). Bắt đầu 100, trừ theo mức; mục chưa đo ghi 'chưa kiểm', không tính là đạt. Văn phòng chỉnh mức/trọng số ở đây.",
+    "start": 100,
+    "floor": 0,
+    "weights": {"high": 10, "medium": 4, "low": 1},
+    "severity": {"gate_fail": "high", "gate_unknown": "medium", "paint_fail": "medium", "paint_warn": "low", "scene_fail": "medium", "scene_warn": "low", "photoreal_fallback": "low", "asset_gap": "low", "fixture_drawn": "low"}
+  },
   "critic": {
     "_panel_note": "runs = số lần chấm độc lập, lấy trung vị (critic là phán đoán LLM, dao động ~±3). ab_before = thứ tự nguồn ảnh BEFORE. meaningful_ignores_gates = cổng có ngưỡng ASSUMED, trượt không làm mất ý nghĩa điểm.",
     "runs": 3,
+    "min_significant_delta": 8,
+    "_min_significant_delta_note": "2026-12-10 đo: cùng một bộ ảnh (chênh điểm ảnh trung bình <0.6/255) chấm 2 lượt: trung vị 72 (68/72/74) rồi 65 (63/65/69) -> trôi 7 điểm giữa các lượt dù độ chênh trong lượt chỉ 6. Thay đổi dưới 8 điểm không được gọi là đáng kể. Một lần đo; đo thêm thì sửa.",
     "ab_before": ["baseline", "previous_run", "parent_run"],
     "meaningful_ignores_gates": ["G12_scene_composition"],
     "target_score_100": 85,
@@ -472,7 +506,44 @@
     "enabled": false, "typology_not_in": ["high_rise_tower"], "exclude_tags": [],
     "items": [
       {"id": "Tree", "category": "context.street_tree", "from_facade_m": 5.2, "margin_m": 2.4, "pitch_m": 8.0, "per_side": 1, "height_m": 7.5, "height_jitter": [0.9, 1.1]},
-      {"id": "Lamp", "category": "context.street_lamp", "from_facade_m": 5.9, "margin_m": 0.9, "pitch_m": 8.0, "per_side": 1, "sides": ["right"], "rot_deg": 90.0}
+      {"id": "Lamp", "category": "context.street_lamp", "exclude_asset_ids": ["street_lamp_post_5eef57a2", "mod_street_lamp_01"], "from_facade_m": 5.9, "margin_m": 0.9, "pitch_m": 8.0, "per_side": 1, "sides": ["right"], "rot_deg": 90.0}
+    ]
+  },
+  "render_quality": {"_note": "Chất lượng ảnh tĩnh: res_percent > 100 = khung lớn và nét hơn (3200x2240 ở 200%). Ảnh AI photoreal chỉ làm việc ở ≤1344 px rồi phóng lại nên mất độ nét: khi res_percent > 100 nên chạy --no-photoreal.", "res_percent": 200, "extra_hero_shots": [{"file": "01g_facade_golden_hero.png", "preset": "golden_hero", "crop_y": 0.84}, {"file": "01h_facade_sunny_ref.png", "preset": "ref_sunny", "hdri": "daylight", "crop_y": 0.88}]},
+  "postfx": {
+    "_note": "Hậu kỳ ảnh tĩnh không dùng AI (arch/archviz/postfx.py): đường cong tương phản mềm, bão hoà, bloom ở nguồn sáng, làm nét theo cỡ ảnh, vignette nhẹ. Ghi ra <tên>_post.png cạnh bản gốc.",
+    "profiles": {
+      "day": {"contrast": 0.1, "saturation": 1.05, "bloom": {"threshold": 0.95, "strength": 0.08}, "vignette": 0.1},
+      "night": {"contrast": 0.14, "saturation": 1.08, "bloom": {"threshold": 0.82, "radius_frac": 0.016, "strength": 0.28}, "vignette": 0.16}
+    }
+  },
+  "context_glass": {
+    "_note": "Kính nhà bên cạnh (2026-12-10): ảnh tham chiếu thấy kính phản chiếu trời và cây, không đen đặc. refl_boost = sàn phản xạ gương (0.22 cũ -> cao hơn); shade_hex = màu mảng nền sau kính (cũ #110E0A gần đen).",
+    "enabled": true,
+    "materials": {"ContextGlazingDark": {"refl_boost": 0.46}},
+    "shade_hex": {"ContextInteriorShade": "#3A3F47"}
+  },
+  "weathering": {
+    "_note": "Cũ hoá có kiểm soát (2026-12-10): mảng sáng tối lớn trên tường, độ nhám thay đổi và bụi bẩn ở chân tường giảm dần theo độ cao (Z thế giới). Chỉ nhân lên màu/độ nhám sẵn có, không thay ảnh PBR. Tắt: enabled=false. Khoá = tên vật liệu Blender (fnmatch).",
+    "enabled": true,
+    "materials": {
+      "WallPrimary": {"scale": 0.7, "tone_var": 0.1, "rough_var": 0.15, "dirt": 0.0, "dirt_height_m": 1.0, "_note": "dùng chung trong nhà: không bẩn chân tường (2026-12-10 người duyệt chê tối tràn ở góc sàn-tường)"},
+      "ContextAdjacentFacade": {"scale": 0.5, "tone_var": 0.3, "rough_var": 0.25, "dirt": 0.42, "dirt_height_m": 2.2},
+      "ContextSlabBand": {"scale": 0.8, "tone_var": 0.25, "rough_var": 0.2, "dirt": 0.3, "dirt_height_m": 0.8},
+      "TrimStone": {"scale": 1.2, "tone_var": 0.2, "rough_var": 0.2, "dirt": 0.3, "dirt_height_m": 0.8},
+      "ContextGlazingDark": {"scale": 0.35, "tone_var": 0.0, "rough_var": 0.05, "dirt": 0.0, "dirt_height_m": 1.0}
+    }
+  },
+  "street_life": {
+    "_note": "Đời sống phố (2026-12-10): người và xe máy đặt theo DỮ LIỆU, không viết cứng trong director.py. Mỗi mục = một nhóm mẫu (category) + danh sách ô (slots). Ô: x_frac = vị trí theo bề rộng lô (0 = tường trái, 1 = tường phải), y_m = âm là phía phố (cách mặt tiền), rot_deg. Mẫu lấy từ kho đã duyệt, lọc theo tag loại trừ + kích thước thật (dims_m: [min,max] cho chiều cao người / chiều dài xe) nên nhân vật hoạt hình và phụ kiện xe không lọt vào. Mẫu xoay vòng qua các ô. Vai trò CONTEXT_ASSUMED, không vào BOQ. Thiếu mẫu: không dựng giả, nhóm vào sổ thiếu mẫu.",
+    "enabled": true, "min_gap_m": 0.3, "typology_not_in": [], "exclude_tags": ["fantasy", "anime", "cartoon", "stylized"],
+    "items": [
+      {"id": "Person", "category": "people.pedestrian", "dim": "height", "dims_m": [1.5, 1.95], "height_m": [1.6, 1.74], "max_models": 3,
+       "exclude_name_terms": ["arms up", "hands up", "waving", "sitting", "seated", "running", "jumping", "crouch", "kneeling", "dancing", "pointing", "t pose"],
+       "slots": [{"x_frac": -0.2, "y_m": -2.6, "rot_deg": 35.0}, {"x_frac": 1.45, "y_m": -3.0, "rot_deg": 215.0}]},
+      {"id": "Motorbike", "category": "vehicle.motorbike", "dim": "length", "dims_m": [1.6, 2.1],
+       "exclude_tags": ["accessory", "toy"], "exclude_asset_ids": ["scooter_79f39744"],
+       "slots": [{"x_frac": 0.1, "y_m": -3.8, "rot_deg": 80.0}, {"x_frac": 1.05, "y_m": -3.8, "rot_deg": 100.0}]}
     ]
   },
   "look_target": {"_note": "Ảnh mẫu của chủ đầu tư -> màu đích đo được theo từng phần mặt tiền (arch look-target). zones: vùng theo vật liệu Blender (tia từ camera, không đoán vùng); through/through_contains: vật liệu tia được phép xuyên (kính). Ngưỡng ASSUMED; enforce warn cho tới khi văn phòng duyệt.", "shots": ["01_"], "grid": [64, 96], "min_samples": 25, "trim": 0.2, "sample_radius_px": 2, "erode_cells": 1, "spread_max": 15.0, "align": "rows", "align_band": 0.2, "delta_c_warn": 5.0, "delta_c_fail": 15.0, "lightness_tol": 6.0, "delta_e_warn": 8.0, "delta_e_fail": 15.0, "enforce": "warn", "zones": [{"zone_id": "LOOK_WALL", "label_vi": "tường sơn mặt tiền", "materials": ["WallPrimary"]}, {"zone_id": "LOOK_WOOD", "label_vi": "gỗ mặt tiền (biển, trần hiên)", "materials": ["AccentWood", "WarmOakSoffit", "RoastedWalnut"]}, {"zone_id": "LOOK_GLASS_SHOP", "label_vi": "kính tầng 1 (thấy nội thất)", "material_contains": ["cleararchglass"]}, {"zone_id": "LOOK_GLASS_UPPER", "label_vi": "kính các tầng trên", "materials": ["UpperClearGlass"], "material_contains": ["upperreflectiveglass"]}, {"zone_id": "LOOK_CURTAIN", "label_vi": "rèm voan sau kính", "materials": ["SheerWhiteVoile", "IST_CurtainSheer", "IST_CurtainLinen"], "through_contains": ["glass"]}]},
@@ -547,9 +618,9 @@
     "_note": "Preset ánh sáng theo cảnh (ghi đè từng khoá lên mặc định trong code). world: hdri | sky (bầu trời Nishita thủ tục). view_transform/look: quản lý màu Blender (AgX...). exp = exposure. int_mult = nhân đèn nội thất; emission_mult = nhân LED/đèn phát sáng.",
     "presets": {
       "_calibration": "2026-12-08 quét 13 phương án trên nhà hàng (ảnh 01, G11): AgX làm mất ~50% sắc độ màu sơn kem (b* 6 vs 12); Khronos PBR Neutral giữ sắc độ (ΔC 6.1 -> 1.9).",
-      "daylight": {"view_transform": "Khronos PBR Neutral", "look": "None", "exp": 0.15, "sun_e": 5.2, "sun_rot": [46.0, 6.0, -38.0], "hdri_str": 0.68, "int_mult": 0.35, "emission_mult": 0.45},
+      "daylight": {"view_transform": "Khronos PBR Neutral", "look": "None", "exp": 0.05, "sun_e": 6.0, "sun_rot": [30.0, 0.0, -58.0], "hdri_str": 0.5, "int_mult": 0.35, "emission_mult": 0.45, "_note_sun": "2026-12-09: nắng cũ [46,6,-38] e5.2 sky0.68 exp0.15 chiếu thẳng từ sau máy ảnh vào mặt tiền -> phẳng, ô văng không đổ bóng (vùng tối L<25: 7.1% vs ảnh mẫu 15.4%). Nắng xiên trái, cao 60°: 15.4%, std L 25.1 (mẫu 26.5). Đo trên v037 ảnh 01, một dự án."},
       "interior_soft": {"view_transform": "Khronos PBR Neutral", "look": "None", "exp": 0.3, "int_mult": 1.15, "emission_mult": 1.0},
-      "daylight_highkey": {"base": "daylight", "exp": 0.5, "int_mult": 0.45, "emission_mult": 0.8, "_note": "2026-12-09: ảnh quảng cáo mặt tiền kiểu 'sáng ngoài, kính tối, đèn ấm điểm xuyết'. Giá trị = ứng viên đo tốt nhất trên nhà hàng rev13 (tune lượt 2: tường 5.0->2.2, gỗ 13.6->8.8, kính 37.9->33.7 điểm lệch so với ảnh mẫu đã duyệt). Một dự án đo; dự án khác chỉnh bằng arch tune."},
+      "golden_hero": {"world": "sky", "sky_sun_elevation_deg": 9.0, "exp": -0.45, "hdri_str": 0.45, "sun_e": 7.5, "sun_rot": [74.0, 0.0, -58.0], "sun_col": [1.0, 0.68, 0.4], "int_mult": 0.8, "emission_mult": 0.95, "view_transform": "Khronos PBR Neutral", "look": "None", "_note": "2026-12-10: ảnh giờ vàng đầu (HDRI xám, exp 0.1) bị chê sáng/nhạt. Nắng ấm xiên thấp, bầu trời thủ tục hoàng hôn, hạ phơi sáng 0.55 EV, đèn trong quán giữ sáng để nổi bật."}, "ref_sunny": {"base": "daylight", "exp": -0.05, "sun_e": 8.5, "hdri_str": 0.4, "sun_col": [1.0, 0.92, 0.78], "int_mult": 1.1, "emission_mult": 1.25, "_note": "2026-12-10: theo ảnh tham chiếu của người duyệt (nắng trong, trời xanh, tương phản cao, kính thấy đèn mây ấm). Đo thống kê: ảnh 01 daylight đã gần ảnh mẫu (sáng TB 0.56 vs 0.558, độ lệch 0.249 vs 0.259, vùng tối 19% vs 16.5%); thêm nắng ấm hơn và đèn trong quán rõ hơn, không tăng phơi sáng."}, "daylight_highkey": {"base": "daylight", "exp": 0.5, "int_mult": 0.45, "emission_mult": 0.8, "_note": "2026-12-09: ảnh quảng cáo mặt tiền kiểu 'sáng ngoài, kính tối, đèn ấm điểm xuyết'. Giá trị = ứng viên đo tốt nhất trên nhà hàng rev13 (tune lượt 2: tường 5.0->2.2, gỗ 13.6->8.8, kính 37.9->33.7 điểm lệch so với ảnh mẫu đã duyệt). Một dự án đo; dự án khác chỉnh bằng arch tune."},
       "daylight_glow": {"base": "daylight", "int_mult": 1.6, "emission_mult": 1.5, "_note": "2026-12-09: ban ngày nhưng đèn trong nhà sáng ấm (ảnh mặt tiền kiểu ảnh quảng cáo F&B: kính thấy rõ đèn mây, bàn ghế). Bật bằng lighting.exterior_day_preset; giá trị ASSUMED, arch tune chỉnh theo ảnh mẫu đã duyệt."},
       "blue_hour": {"world": "gradient", "hdri_str": 1.0, "int_mult": 1.7, "exp": 0.6,
                     "_decision": "2026-12-08: bầu trời Nishita mặt trời dưới chân trời tạo dải cam gắt + nền nâu (critic chê 'rất giả') -> gradient dữ liệu. int_mult 2.8 -> 1.7: các tầng sáng trắng đều.",
@@ -566,7 +637,8 @@
     "base_model": "SG161222/RealVisXL_V5.0",
     "depth_controlnet": "diffusers/controlnet-depth-sdxl-1.0-small",
     "canny_controlnet": "diffusers/controlnet-canny-sdxl-1.0-small",
-    "shots": ["01_", "04_", "04b_", "05_", "10_", "11_"],
+    "shots": ["01_", "04_", "04b_", "05_", "06_", "08_", "09_", "10_", "11_"],
+    "strength_by_shot": {"_note": "2026-12-09 đo trên v037: nội thất 0.50 qua cổng (edge_iou 0.74, ssim 0.88); mặt tiền 0.50 trượt cổng bảng hiệu (0.869 < 0.88) nên giữ 'strength'. Thử lại = mức này - 0.12.", "05_": 0.5, "06_": 0.5, "07_": 0.5, "08_": 0.5, "09_": 0.5},
     "strength": 0.34,
     "retry_strength": 0.22,
     "steps": 28,

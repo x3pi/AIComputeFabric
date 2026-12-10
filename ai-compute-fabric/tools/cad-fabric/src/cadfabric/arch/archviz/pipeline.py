@@ -18,6 +18,7 @@ import zipfile
 from ... import config as _cf_config, viewers
 from ...cq_backend import NOWIN
 from .. import engine as arch_engine
+from ..flow_record import recorded
 from . import director, photoreal as photoreal_mod, qa, registry
 
 
@@ -77,6 +78,7 @@ def _with_scene_override(spec_x: dict, scene_override: dict) -> dict:
     return spec_x
 
 
+@recorded("archviz", "rev3")
 def run_archviz_studio(
     project_dir: str,
     rev: str = "rev3",
@@ -147,6 +149,20 @@ def run_archviz_studio(
 
     # --- M1: SYNC VERIFIED CC0 ASSETS, QWEN ART DIRECTION & SCENE GRAPH COMPOSITION ---
     sync_report = registry.sync_curated_cc0_assets(cfg) if sync_assets else {"skipped_sync": True}
+    # Download before drawing: every furniture / plant / lamp type nobody chose for gets the best fitting real model
+    # (asset_search.fixture_choice.auto_choose). Runs before the registry is read so new downloads are in this scene.
+    from . import asset_search as _as
+    try:
+        auto_choices = _as.auto_choose(project_dir, rev, cfg=cfg, online=bool(sync_assets)) if not _repair_round else {"skipped": "repair round"}
+    except Exception as e:  # noqa: BLE001 - never stop the render over a catalog problem
+        auto_choices = {"error": str(e)[:300]}
+    # Then every category the data rules place (street trees / lamps, people, motorbikes) that still has no approved
+    # model: find, filter (name / tag / real size) and import one (asset_search.category_fill).
+    try:
+        fill_report = _as.auto_fill_categories(av_rules, spec.get("typology_id") or "", cfg=cfg, online=bool(sync_assets)) \
+            if not _repair_round else {"skipped": "repair round"}
+    except Exception as e:  # noqa: BLE001 - never stop the render over a catalog problem
+        fill_report = {"error": str(e)[:300]}
     # Render-only licensed assets (vault, redistribute_model = false) may be rendered but are stripped from the
     # delivered GLB/.blend inside Blender (render_only_asset_ids).
     approved_reg = registry.load_approved_registry(cfg, allow_redistribution_only=False)
@@ -158,7 +174,8 @@ def run_archviz_studio(
     ledger = director.TokenUsageLedger()
     art_dir = director.generate_art_direction(spec, approved_reg, ledger=ledger, cfg=cfg, use_qwen_worker=True)
     mat_map = director.build_material_mapping(approved_reg)
-    scene_man = director.compose_archviz_scene_manifest(spec, approved_reg, seed=seed)
+    from . import asset_search
+    scene_man = director.compose_archviz_scene_manifest(spec, approved_reg, seed=seed, choices=asset_search.load_choices(project_dir))
 
     with open(os.path.join(scene_dir, "art_direction.json"), "w", encoding="utf-8") as f:
         json.dump(art_dir, f, ensure_ascii=False, indent=2)
@@ -238,8 +255,13 @@ def run_archviz_studio(
                     "glb_strip_asset_ids": sorted(a for a, r in approved_reg.items()
                                                   if r.get("category") in set((av_rules.get("gates") or {}).get("glb_strip_categories") or [])),
                 }, fj, ensure_ascii=False)
+            try:   # the film (arch cinematic) is shot from the same scene inputs as these stills
+                shutil.copy2(job_json, os.path.join(scene_dir, "archviz_job.json"))
+            except OSError:
+                pass
             cmd = [blender_bin, "--background", "--python", script_path, "--", job_json, out_json]
-            r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=1200, **NOWIN)
+            from ...proc import oom_first
+            r = subprocess.run(oom_first(cmd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=1200, **NOWIN)
             if not os.path.isfile(out_json):
                 raise RuntimeError(f"Blender ArchViz engine failed (rc={r.returncode}):\n{(r.stdout or '')[-1500:]}")
             with open(out_json, encoding="utf-8") as fo:
@@ -416,7 +438,8 @@ def run_archviz_studio(
                                                    facade_path=next((p for p in all_renders if os.path.basename(p).startswith("01_")), ""),
                                                    cladding=bl_res.get("cladding_zones") or [], audit=bool(fid_rules.get("critic_audit")),
                                                    measured=measured))
-        critic_res = qa.aggregate_critic_panel(runs, float(crit_rules.get("target_score_100", 85)), prev_panel)
+        critic_res = qa.aggregate_critic_panel(runs, float(crit_rules.get("target_score_100", 85)), prev_panel,
+                                                  min_delta=float(crit_rules.get("min_significant_delta", 0)))
         critic_res["ab_before"] = ab_before
         if (critic_res.get("panel") or {}).get("scored"):
             with open(os.path.join(reports_dir, "critic_panel.json"), "w", encoding="utf-8") as f:
@@ -456,8 +479,15 @@ def run_archviz_studio(
         "auto_repair": repair_rec,
         "token_usage": usage_summary,
     }
+    try:  # measured, fixed-formula score (the critic is an opinion; see health.py)
+        from . import health
+        from .. import dashboard as _D
+        qa_full["health_score"] = health.score(qa_full, _D.asset_slots(project_dir, rev, cfg).get("fixtures"), av_rules)
+    except Exception as e:  # noqa: BLE001 - a scoring problem never loses the render
+        qa_full["health_score"] = {"score": None, "error": str(e)[:300]}
     with open(qa_json_path, "w", encoding="utf-8") as fq:
         json.dump(qa_full, fq, ensure_ascii=False, indent=2)
+    hsr = qa_full["health_score"]
 
     md_lines = [
         f"# ARCHVIZ QA & HARD GATE REPORT (`{rev}`)",
@@ -465,7 +495,10 @@ def run_archviz_studio(
         f"- **Phạm vi:** {'hero slice ' + ', '.join(shots) + ' (không panorama/video)' if shots else 'bộ đầy đủ'}",
         f"- **Hard Gates (`G01..G{gates_res['total']:02d}`):** PASS {gates_res['passed']} · FAIL {gates_res['failed']} · UNKNOWN {gates_res['unknown']} / {gates_res['total']}",
         f"- **GLB PBR Upgrade:** `{baseline_glb_info.get('textures_count', 0)}` textures → **`{archviz_glb_info.get('textures_count', 0)}` PBR textures / `{archviz_glb_info.get('images_count', 0)}` embedded images** (`{archviz_glb_info.get('size_mb')} MB`)",
-        f"- **External Visual Critic (`{critic_res.get('reviewer_model', 'N/A')}`):** **`{critic_res.get('total_score_100', 'N/A')}/100`** (mục tiêu {critic_res.get('target_score_100', 'N/A')}; đạt: {critic_res.get('meets_target', False)}; điểm có ý nghĩa: {critic_res.get('score_meaningful', 'N/A')})",
+        (f"- **Điểm đo (công thức cố định):** **{hsr['score']}/100** — {hsr['formula']}"
+         + (f"; chưa kiểm: {', '.join(hsr['not_checked'])}" if hsr.get("not_checked") else "")) if hsr.get("score") is not None
+        else f"- **Điểm đo:** không tính được ({hsr.get('error')})",
+        f"- **Nhận xét AI, tham khảo (dao động giữa các lượt đến ~7 điểm) — External Visual Critic (`{critic_res.get('reviewer_model', 'N/A')}`):** **`{critic_res.get('total_score_100', 'N/A')}/100`** (mục tiêu {critic_res.get('target_score_100', 'N/A')}; đạt: {critic_res.get('meets_target', False)}; điểm có ý nghĩa: {critic_res.get('score_meaningful', 'N/A')})",
         (f"- **Hội đồng critic:** {(critic_res.get('panel') or {}).get('runs')} lần chấm, điểm {(critic_res.get('panel') or {}).get('totals')}, "
          f"trung vị {(critic_res.get('panel') or {}).get('median')}, dao động {(critic_res.get('panel') or {}).get('spread')}"
          + (f"; so lần trước {critic_res['panel'].get('previous_median')}: {critic_res['panel'].get('delta_vs_previous'):+} "
@@ -570,6 +603,8 @@ def run_archviz_studio(
         "zip_path": zip_out,
         "zip_size_mb": round(os.path.getsize(zip_out) / (1024.0 * 1024.0), 2),
         "sync_report": sync_report,
+        "auto_choices": auto_choices,
+        "auto_fill": fill_report,
         "gates": gates_res,
         "asset_coverage": coverage,
         "asset_gaps": gap_reg["blocked"],

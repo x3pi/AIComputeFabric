@@ -336,14 +336,16 @@ def _run_worker(job: dict) -> dict:
             enh_full.save(out_p, quality=95)
             return verify_edge_lock(truth_p, out_p, signage_mask_path=mask_p, rules=rules)
 
-        ver = _infer(strength, [d_scale, c_scale], seed)
+        s_first = float(item.get("strength") or strength)
+        s_retry = min(retry_strength, s_first) if s_first <= strength else max(retry_strength, s_first - 0.12)
+        ver = _infer(s_first, [d_scale, c_scale], seed)
         retried = False
         fallback = False
-        used_strength = strength
+        used_strength = s_first
         if not ver["ok"]:
             retried = True
-            used_strength = retry_strength
-            ver = _infer(retry_strength, [min(0.95, d_scale + 0.13), min(0.95, c_scale + 0.17)], seed + 17)
+            used_strength = s_retry
+            ver = _infer(s_retry, [min(0.95, d_scale + 0.13), min(0.95, c_scale + 0.17)], seed + 17)
             if not ver["ok"]:
                 fallback = True
                 shutil.copy2(truth_p, out_p)
@@ -359,6 +361,14 @@ def _run_worker(job: dict) -> dict:
         })
 
     return {"ok": True, "model": base_model, "results": results}
+
+
+def shot_strength(pr_cfg: dict, shot_name: str) -> float:
+    """Strength for one shot: the longest matching prefix in `strength_by_shot` (data), else `strength`."""
+    base = float((pr_cfg or {}).get("strength") or 0.34)
+    by = {str(k): float(v) for k, v in ((pr_cfg or {}).get("strength_by_shot") or {}).items() if not str(k).startswith("_")}
+    hits = [k for k in by if os.path.basename(str(shot_name)).startswith(k)]
+    return by[max(hits, key=len)] if hits else base
 
 
 def run_photoreal_pass(
@@ -401,6 +411,7 @@ def run_photoreal_pass(
             "hero_path": os.path.join(photoreal_hero, bname),
             "depth_path": p_info.get("depth") or "",
             "signage_mask_path": p_info.get("signage_mask") or "",
+            "strength": shot_strength(pr_cfg, bname),
             "prompt": p_txt,
             "negative_prompt": n_txt,
         })
@@ -425,9 +436,13 @@ def run_photoreal_pass(
 
         pkg_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
         env = dict(os.environ)
-        env["PYTHONPATH"] = pkg_root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        # Only the cadfabric package, never the whole host site-packages: the app venv's numpy 2.x shadowed the GPU
+        # Python's own numpy 1.x and diffusers failed to import ("numpy.dtype size changed") -> photoreal silently skipped.
+        from ...warm_kernel import host_package_path
+        env["PYTHONPATH"] = host_package_path(pkg_root) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        from ...proc import oom_first
         r = subprocess.run(
-            [gpu_py, "-m", "cadfabric.arch.archviz.photoreal", job_p, out_p],
+            oom_first([gpu_py, "-m", "cadfabric.arch.archviz.photoreal", job_p, out_p]),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=1800, env=env, **NOWIN,
         )
         if r.returncode != 0 or not os.path.isfile(out_p):

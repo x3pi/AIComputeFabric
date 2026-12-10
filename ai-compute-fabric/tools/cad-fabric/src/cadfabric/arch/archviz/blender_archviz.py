@@ -22,7 +22,7 @@ import os
 import sys
 import bpy
 import bmesh
-from mathutils import Euler, Vector
+from mathutils import Euler, Quaternion, Vector
 
 _ARCHVIZ_DIR = os.path.dirname(os.path.abspath(__file__))
 _ARCH_DIR = os.path.dirname(_ARCHVIZ_DIR)
@@ -229,6 +229,105 @@ def _base_mat_name(name: str) -> str:
     """Blender names copies of a material 'Name.001', 'Name.002'...: rules written for 'Name' cover them too."""
     import re
     return re.sub(r"\.\d{3}$", "", name)
+
+
+def _apply_context_glass(rules: dict) -> dict:
+    """Neighbour glazing from data (archviz_rules.context_glass: material -> refl_boost / shade_hex): a higher mirror
+    floor (Fresnel max) so the glass reflects sky and trees like real glazing instead of a flat black pane, and a
+    lighter room behind it (the interior-shade panel colour). Works on the 'transparent + glossy' glass graph."""
+    cg = rules.get("context_glass") or {}
+    out = {"enabled": bool(cg.get("enabled")), "glass": [], "shade": []}
+    if not out["enabled"]:
+        return out
+    for name, cfg in (cg.get("materials") or {}).items():
+        m = bpy.data.materials.get(name)
+        if not m or not m.use_nodes:
+            continue
+        mx = next((n for n in m.node_tree.nodes if n.type == "MATH" and n.operation == "MAXIMUM"), None)
+        if mx is not None and cfg.get("refl_boost") is not None:
+            mx.inputs[1].default_value = float(cfg["refl_boost"])
+            out["glass"].append(name)
+    for name, hexc in (cg.get("shade_hex") or {}).items():
+        m = bpy.data.materials.get(name)
+        b = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if m and m.use_nodes else None
+        if b is not None:
+            b.inputs["Base Color"].default_value = _hex_lin(hexc)
+            out["shade"].append(name)
+    return out
+
+
+_WEATHERED: set = set()   # materials already aged in this Blender session
+
+
+def _apply_weathering(rules: dict) -> dict:
+    """Realistic ageing from data (archviz_rules.weathering.materials, fnmatch name -> knobs): large-scale tone patches
+    (noise multiplies the base colour), roughness variation, and dirt that is strongest at the ground and fades with
+    height (world Z). Works on whatever feeds the Principled BSDF (image or flat colour); never replaces a texture."""
+    import fnmatch
+    wr = rules.get("weathering") or {}
+    out = {"enabled": bool(wr.get("enabled")), "materials": []}
+    if not out["enabled"]:
+        return out
+    for pat, cfg in (wr.get("materials") or {}).items():
+        if pat.startswith("_") or not isinstance(cfg, dict):
+            continue
+        for m in list(bpy.data.materials):
+            if not fnmatch.fnmatch(m.name, pat) or not m.use_nodes or m.name in _WEATHERED:
+                continue
+            try:
+                nt = m.node_tree
+                bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+                if bsdf is None:
+                    continue
+                geo = nt.nodes.new("ShaderNodeNewGeometry")
+                noise = nt.nodes.new("ShaderNodeTexNoise")
+                noise.inputs["Scale"].default_value = float(cfg.get("scale", 0.9))
+                noise.inputs["Detail"].default_value = 9.0
+                noise.inputs["Roughness"].default_value = 0.6
+                nt.links.new(geo.outputs["Position"], noise.inputs["Vector"])
+                tone = nt.nodes.new("ShaderNodeMapRange")       # noise -> brightness 1-var .. 1
+                tone.inputs["From Min"].default_value, tone.inputs["From Max"].default_value = 0.35, 0.65
+                tone.inputs["To Min"].default_value, tone.inputs["To Max"].default_value = 1.0 - float(cfg.get("tone_var", 0.08)), 1.0
+                tone.clamp = True
+                nt.links.new(noise.outputs["Fac"], tone.inputs["Value"])
+                sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+                nt.links.new(geo.outputs["Position"], sep.inputs["Vector"])
+                dirt = nt.nodes.new("ShaderNodeMapRange")       # world Z: 0 = darkest .. dirt_height = clean
+                dirt.inputs["From Min"].default_value, dirt.inputs["From Max"].default_value = 0.0, float(cfg.get("dirt_height_m", 1.1))
+                dirt.inputs["To Min"].default_value, dirt.inputs["To Max"].default_value = 1.0 - float(cfg.get("dirt", 0.18)), 1.0
+                dirt.clamp = True
+                nt.links.new(sep.outputs["Z"], dirt.inputs["Value"])
+                # dirt also breaks up with the noise so the line at the base is not a clean gradient
+                mulv = nt.nodes.new("ShaderNodeMath"); mulv.operation = "MULTIPLY"
+                nt.links.new(tone.outputs["Result"], mulv.inputs[0]); nt.links.new(dirt.outputs["Result"], mulv.inputs[1])
+                inp = bsdf.inputs["Base Color"]
+                mix = nt.nodes.new("ShaderNodeMixRGB"); mix.blend_type = "MULTIPLY"; mix.inputs["Fac"].default_value = 1.0
+                if inp.is_linked:
+                    src = inp.links[0].from_socket
+                    nt.links.new(src, mix.inputs["Color1"])
+                else:
+                    mix.inputs["Color1"].default_value = inp.default_value
+                nt.links.new(mulv.outputs["Value"], mix.inputs["Color2"])
+                nt.links.new(mix.outputs["Color"], inp)
+                rv = float(cfg.get("rough_var", 0.12))
+                if rv > 0:
+                    rin = bsdf.inputs["Roughness"]
+                    sub = nt.nodes.new("ShaderNodeMath"); sub.operation = "SUBTRACT"; sub.inputs[1].default_value = 0.5
+                    nt.links.new(noise.outputs["Fac"], sub.inputs[0])
+                    mr = nt.nodes.new("ShaderNodeMath"); mr.operation = "MULTIPLY"; mr.inputs[1].default_value = rv
+                    nt.links.new(sub.outputs["Value"], mr.inputs[0])
+                    ad = nt.nodes.new("ShaderNodeMath"); ad.operation = "ADD"; ad.use_clamp = True
+                    nt.links.new(mr.outputs["Value"], ad.inputs[1])
+                    if rin.is_linked:
+                        nt.links.new(rin.links[0].from_socket, ad.inputs[0])
+                    else:
+                        ad.inputs[0].default_value = rin.default_value
+                    nt.links.new(ad.outputs["Value"], rin)
+                _WEATHERED.add(m.name)
+                out["materials"].append(m.name)
+            except Exception as e:  # noqa: BLE001 - one odd material never stops the render
+                out.setdefault("errors", []).append(f"{m.name}: {str(e)[:120]}")
+    return out
 
 
 def material_override_targets(names: list, rules: dict) -> dict:
@@ -948,16 +1047,42 @@ def _apply_group_replacements(scene_manifest: dict, templates: dict, col_templat
                    "parent_element_id": gr["parent_element_id"], "storey_id": gr.get("storey_id"), "space_id": gr.get("space_id"),
                    "relation": "REPLACES_PRIMITIVE_GROUP", "role": gr["role"], "boq_impact_vnd": 0,
                    "slot_m": [round(slot_w, 3), round(slot_d, 3), round(slot_h, 3)], "location_m": [round(cx, 4), round(cy, 4), round(z0, 4)]}
-            chosen = None
+            if gr.get("choice_key"):
+                rec.update({"choice_key": gr["choice_key"], "chosen_by": gr.get("chosen_by"), "stands_in_for_sku": gr.get("stands_in_for_sku")})
+            chosen, why = None, []
+            min_r = float(gr.get("min_footprint_ratio") or 0.0)
+            max_hr = float(gr.get("max_height_ratio") or 0.0)
+            min_hr = float(gr.get("min_height_ratio") or 0.0)
             for c in gr.get("candidate_assets") or []:
                 dw, dd, dh = [float(v) / 1000.0 for v in c["dimensions_mm"]]
                 sc = (slot_h / dh) if gr.get("fit") == "slot_height" else 1.0
+                if gr.get("fit") == "scale_within":
+                    # decor whose size the SKU fixes (pendant lamps): largest uniform scale with footprint <= slot and
+                    # height <= max_height_ratio x slot (same formula as asset_search.scale_within)
+                    s_fp = slot_fp / max(dw, dd, 1e-6)
+                    s_h = (max_hr * slot_h / dh) if (max_hr and slot_h > 0.05 and dh > 0) else 99.0
+                    sc = min(s_fp, s_h)
+                    lo, hi = (gr.get("scale_range") or [0.4, 1.6])[:2]
+                    if not (lo <= sc <= hi):
+                        why.append(f"{c['asset_id']}: scale {sc:.2f} outside {lo}-{hi}")
+                        continue
                 ratio = max(dw, dd) * sc / slot_fp
-                if ratio <= gr["max_footprint_ratio"]:
-                    chosen = (c, sc, ratio, dh)
-                    break
+                if ratio > gr["max_footprint_ratio"]:
+                    why.append(f"{c['asset_id']}: footprint {ratio:.2f} x slot > {gr['max_footprint_ratio']}")
+                    continue
+                if ratio < min_r:
+                    why.append(f"{c['asset_id']}: footprint {ratio:.2f} x slot < {min_r} (smaller than the design)")
+                    continue
+                if max_hr and slot_h > 0.05 and dh * sc / slot_h > max_hr:
+                    why.append(f"{c['asset_id']}: height {dh * sc / slot_h:.2f} x slot > {max_hr}")
+                    continue
+                if min_hr and slot_h > 0.05 and dh * sc / slot_h < min_hr:
+                    why.append(f"{c['asset_id']}: height {dh * sc / slot_h:.2f} x slot < {min_hr} (lower than the design)")
+                    continue
+                chosen = (c, sc, ratio, dh)
+                break
             if not chosen:
-                rec.update({"status": "KEPT_PLACEHOLDER", "reason": "no approved asset fits the slot footprint"})
+                rec.update({"status": "KEPT_PLACEHOLDER", "reason": ("; ".join(why) if why else "no approved asset fits the slot footprint")})
                 resolved.append(rec)
                 continue
             c, sc_fit, ratio, dh = chosen
@@ -969,7 +1094,9 @@ def _apply_group_replacements(scene_manifest: dict, templates: dict, col_templat
                 continue
             eff_sc = (dh * sc_fit) / raw_h
             rot_z = 0.0
-            if gr.get("face") == "parent_center":
+            if gr.get("face") == "fixture":
+                rot_z = math.radians(float(gr.get("fixture_rot_deg") or 0.0))
+            elif gr.get("face") == "parent_center":
                 bx, by = _template_back_dir(t_objs, pivot_w, raw_h)
                 tx, ty = pcx - cx, pcy - cy
                 if (bx or by) and (tx or ty):
@@ -978,6 +1105,19 @@ def _apply_group_replacements(scene_manifest: dict, templates: dict, col_templat
                 bpy.data.objects.remove(ob, do_unlink=True)
                 hidden += 1
             _spawn_instances(t_objs, pivot_w, eff_sc, rot_z, (cx, cy, z0), rec["object_id"], col_props)
+            if gr.get("rule_id") == "user_choice":
+                # A real model standing in for the whole element has its own top height: dressing placed ON it (tea sets,
+                # plates) was laid on the design's top, so lift/lower it by the difference instead of sinking/floating.
+                dz = (z0 + dh * sc_fit) - mx.z
+                moved = 0
+                if abs(dz) > 0.003:
+                    pref = tuple(f"{pl['object_id']}_" for pl in (scene_manifest.get("placements") or [])
+                                 if pl.get("parent_element_id") == gr["parent_element_id"] and pl.get("relation") == "ON_SURFACE")
+                    for ob in bpy.data.objects:
+                        if pref and ob.name.startswith(pref):
+                            ob.location.z += dz
+                            moved += 1
+                rec.update({"dressing_dz_m": round(dz, 4), "dressing_moved": moved})
             rec.update({"status": "REPLACED", "asset_id": c["asset_id"], "asset_revision": c["asset_revision"], "provenance": c["provenance"],
                         "rot_z_deg": round(math.degrees(rot_z) % 360.0, 1), "scale": round(eff_sc, 4),
                         "real_height_m": round(dh * sc_fit, 3), "footprint_ratio": round(ratio, 3)})
@@ -1103,8 +1243,14 @@ def _instantiate_cc0_3d_assets_and_people(scene_manifest: dict, job: dict = None
 _LIGHTING_RULES: dict = {}
 
 
+# Cinematic mode (job["cinematic"]): the still-shot code runs as usual but records each shot's camera and lighting
+# instead of rendering it; the film is then shot from those same framings (one source of truth for framing).
+_CINE = {"preset": None, "hdri": "", "last_tgt": None, "poses": {}}
+
+
 def _configure_hdri_and_lighting_preset(preset_id: str, hdri_path: str, base_light_energies: dict, base_emissions: dict):
     """Switch scene lighting cleanly between `daylight`, `golden_hour`, `blue_hour`, and `interior_soft`."""
+    _CINE["preset"], _CINE["hdri"] = preset_id, hdri_path
     sc = bpy.context.scene
     world = sc.world or bpy.data.worlds.new("ArchVizWorld")
     sc.world = world
@@ -1294,6 +1440,8 @@ def run_archviz_job(job: dict) -> dict:
     pbr_stats = _upgrade_materials_to_pbr(material_mapping, av_rules)
     _apply_world_cubic_uvs(pbr_stats["scale_by_bmat"])
     pbr_stats["cladding"] = _apply_cladding(spec, av_rules, material_mapping)
+    pbr_stats["weathering"] = _apply_weathering(av_rules)
+    pbr_stats["context_glass"] = _apply_context_glass(av_rules)   # after cladding: it multiplies the final colour/roughness
     inst_stats = _instantiate_cc0_3d_assets_and_people(scene_manifest, job, av_rules)
     inst_stats["model_inventory"] = model_inventory
 
@@ -1326,6 +1474,9 @@ def run_archviz_job(job: dict) -> dict:
         cam.location = loc
         direction = Vector(tgt) - Vector(loc)
         cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+        _CINE["last_tgt"] = tuple(float(v) for v in tgt)
+
+    cine = job.get("cinematic") if isinstance(job.get("cinematic"), dict) else None
 
     rendered_files = []
     paint_masks: dict = {}
@@ -1376,6 +1527,15 @@ def run_archviz_job(job: dict) -> dict:
     def _render_to(path: str) -> None:
         """Render one shot unless a shot filter (file-name prefixes) excludes it (hero-shot iteration mode)."""
         bname = os.path.basename(path)
+        if cine is not None:
+            _CINE["poses"][os.path.splitext(bname)[0]] = {
+                "loc": [float(v) for v in cam.location], "rot": [float(v) for v in cam.rotation_euler],
+                "lens": float(cam.data.lens), "shift_x": float(cam.data.shift_x), "shift_y": float(cam.data.shift_y),
+                "res": [int(sc.render.resolution_x), int(sc.render.resolution_y)], "tgt": _CINE["last_tgt"],
+                "preset": _CINE["preset"], "hdri": _CINE["hdri"],
+                "hidden": [c.name for c in bpy.data.collections if c.hide_render]}
+            _CINE["last_tgt"] = None
+            return
         if shot_filter and not any(bname.startswith(p) for p in shot_filter):
             return
         want_pass = bool(pass_fo is not None and pr_prefixes and any(bname.startswith(p) for p in pr_prefixes))
@@ -1391,6 +1551,8 @@ def run_archviz_job(job: dict) -> dict:
                 pass_fo.file_slots[1].path = f"{stem}_mask_"
         sc.frame_set(1)
         sc.render.filepath = path
+        # Still quality (data: archviz_rules.render_quality.res_percent): >100 = larger, sharper frame.
+        sc.render.resolution_percentage = int((av_rules.get("render_quality") or {}).get("res_percent", 100))
         bpy.ops.render.render(write_still=True)
         rendered_files.append(path)
         if want_pass:
@@ -1509,6 +1671,18 @@ def run_archviz_job(job: dict) -> dict:
         blender_arch.apply_camera_params(sc, cam, ab_cams["01"])
         p01 = os.path.join(renders_final, "01_facade_shift_lens.png")
         _render_to(p01)
+
+        # Extra facade hero shots (data: archviz_rules.render_quality.extra_hero_shots): same camera as 01, own lighting
+        # preset, frame trimmed top and bottom by crop_y so empty sky / road do not dominate.
+        ry0 = sc.render.resolution_y
+        for hs in (av_rules.get("render_quality") or {}).get("extra_hero_shots") or []:
+            if shot_filter and not any(str(hs.get("file", "")).startswith(p_) for p_ in shot_filter):
+                continue
+            _configure_hdri_and_lighting_preset(str(hs.get("preset") or "daylight"), hdri_paths.get(str(hs.get("hdri") or "golden_hour"), ""), base_lights, base_emiss)
+            sc.render.resolution_y = int(round(ry0 * float(hs.get("crop_y", 0.88)) / 2.0) * 2)
+            _render_to(os.path.join(renders_final, str(hs["file"])))
+        sc.render.resolution_y = ry0
+        _configure_hdri_and_lighting_preset("daylight", hdri_paths.get("daylight", ""), base_lights, base_emiss)
         cam.data.shift_y = 0.0
 
         sc.render.resolution_x, sc.render.resolution_y = 1600, 1200
@@ -1569,6 +1743,10 @@ def run_archviz_job(job: dict) -> dict:
         _look_at((-1.9, front_sb_m - max(8.8, W * 1.15), 1.62), (W * 0.54, front_sb_m + 1.6, 2.35))
         p11 = os.path.join(renders_final, "11_blue_hour_shopfront_street.png")
         _render_to(p11)
+
+    if cine is not None:
+        return {"cinematic": _render_cinematic(cine, sc, cam, hdri_paths, base_lights, base_emiss),
+                "instancing_stats": inst_stats, "pbr_stats": pbr_stats}
 
     # 3C. INTERACTIVE `360°` EQUIRECTANGULAR PANORAMA (`panorama/living_koi_360.png`, 2:1)
     pano_path = ""
@@ -1663,6 +1841,153 @@ def run_archviz_job(job: dict) -> dict:
         "look_probe": look_probe,
         "cladding_zones": cladding_zones(spec, av_rules),
     }
+
+
+def _ease(t: float, kind: str) -> float:
+    if kind == "linear":
+        return t
+    return t * t * (3.0 - 2.0 * t)          # smoothstep: starts and stops gently, like a slider/gimbal move
+
+
+def _cine_post(sc, post: dict) -> None:
+    """Compositor finishing that a visualiser adds in post: glow around lamps (fog glow), soft vignette."""
+    sc.use_nodes = True
+    nt = sc.node_tree
+    for n in list(nt.nodes):
+        if n.type == "OUTPUT_FILE":
+            n.mute = True
+    rl = next((n for n in nt.nodes if n.type == "R_LAYERS"), None) or nt.nodes.new("CompositorNodeRLayers")
+    comp = next((n for n in nt.nodes if n.type == "COMPOSITE"), None) or nt.nodes.new("CompositorNodeComposite")
+    cur = rl.outputs["Image"]
+    g = post.get("glare") or {}
+    if g.get("enabled", True):
+        gl = nt.nodes.new("CompositorNodeGlare")
+        gl.glare_type = str(g.get("type") or "FOG_GLOW")
+        gl.quality = "HIGH"
+        gl.threshold = float(g.get("threshold", 1.0))
+        gl.mix = float(g.get("mix", -0.75))
+        gl.size = int(g.get("size", 8))
+        nt.links.new(cur, gl.inputs["Image"])
+        cur = gl.outputs["Image"]
+    v = post.get("vignette") or {}
+    if v.get("enabled", True):
+        em = nt.nodes.new("CompositorNodeEllipseMask")
+        em.width, em.height = float(v.get("width", 0.95)), float(v.get("height", 0.9))
+        bl = nt.nodes.new("CompositorNodeBlur")
+        bl.filter_type = "FAST_GAUSS"
+        bl.use_relative = True
+        bl.factor_x = bl.factor_y = float(v.get("softness", 0.35)) * 100.0
+        nt.links.new(em.outputs["Mask"], bl.inputs["Image"])
+        mr = nt.nodes.new("CompositorNodeMapRange")
+        mr.inputs[3].default_value = 1.0 - float(v.get("strength", 0.28))
+        mr.inputs[4].default_value = 1.0
+        nt.links.new(bl.outputs["Image"], mr.inputs[0])
+        mx = nt.nodes.new("CompositorNodeMixRGB")
+        mx.blend_type = "MULTIPLY"
+        nt.links.new(cur, mx.inputs[1])
+        nt.links.new(mr.outputs[0], mx.inputs[2])
+        cur = mx.outputs["Image"]
+    nt.links.new(cur, comp.inputs["Image"])
+
+
+def _render_cinematic(cine: dict, sc, cam, hdri_paths: dict, base_lights: dict, base_emiss: dict) -> dict:
+    """Shoot each planned shot as a slow camera move that ENDS (or starts) on a still's framing.
+    Moves are data: start/end offsets in metres along the camera's right / world up / horizontal forward axes, an optional
+    yaw (pan) in degrees, and whether the camera keeps its angle (slider) or keeps looking at the still's target (orbit/crane).
+    Frames already on disk are skipped, so a stopped render resumes. `preview_frames`: render only those fractions of
+    each shot (e.g. [0.5]) to check framing and measure seconds per frame before the full film."""
+    import time as _t
+    frames_dir = cine["frames_dir"]
+    os.makedirs(frames_dir, exist_ok=True)
+    res = cine.get("res") or [1920, 1080]
+    fps = int(cine.get("fps") or 24)
+    sc.render.resolution_x, sc.render.resolution_y = int(res[0]), int(res[1])
+    sc.render.resolution_percentage = 100
+    sc.render.fps = fps
+    sc.cycles.samples = int(cine.get("samples") or 128)
+    sc.cycles.use_denoising = True
+    sc.render.use_motion_blur = bool(cine.get("motion_blur", True))
+    sc.render.motion_blur_shutter = float(cine.get("shutter", 0.5))
+    sc.render.image_settings.file_format = "PNG"
+    sc.render.image_settings.color_mode = "RGB"
+    sc.render.film_transparent = False
+    _cine_post(sc, cine.get("post") or {})
+    poses = _CINE["poses"]
+    out, log = [], []
+    preview = cine.get("preview_frames")
+    for shot in cine.get("shots") or []:
+        pre = str(shot.get("from") or "")
+        key = next((k for k in sorted(poses) if k.startswith(pre)), None) if pre else None
+        if not key:
+            out.append({"id": shot.get("id"), "skipped": f"không có góc ảnh tĩnh nào bắt đầu bằng {pre!r}"})
+            continue
+        P = poses[key]
+        for c in bpy.data.collections:
+            c.hide_render = c.name in set(P.get("hidden") or [])
+        preset = shot.get("preset") or P.get("preset") or "daylight"
+        hdri = {"blue_hour": hdri_paths.get("blue_hour"), "golden_hour": hdri_paths.get("golden_hour")}.get(preset) or P.get("hdri") or hdri_paths.get("daylight", "")
+        _configure_hdri_and_lighting_preset(preset, hdri, base_lights, base_emiss)
+        # keep the still's vertical framing in a wider frame: fit the sensor vertically, rescale the vertical shift
+        w0, h0 = P["res"]
+        cam.data.type = "PERSP"
+        cam.data.lens = float(shot.get("lens") or P["lens"])
+        cam.data.sensor_fit = "VERTICAL"
+        cam.data.sensor_height = 36.0 * h0 / max(w0, h0)
+        a0, a1 = w0 / h0, sc.render.resolution_x / sc.render.resolution_y
+        cam.data.shift_y = P["shift_y"] * (max(a0, 1.0) / max(a1, 1.0))
+        cam.data.shift_x = 0.0
+        L = Vector(P["loc"])
+        R0 = Euler(P["rot"], "XYZ")
+        fwd = (R0.to_quaternion() @ Vector((0.0, 0.0, -1.0))).normalized()
+        fh = Vector((fwd.x, fwd.y, 0.0)).normalized() if Vector((fwd.x, fwd.y)).length > 1e-6 else Vector((0.0, 1.0, 0.0))
+        right = fh.cross(Vector((0.0, 0.0, 1.0))).normalized()
+        T = Vector(P["tgt"]) if P.get("tgt") else L + fwd * float(cine.get("default_target_m", 8.0))
+        so, eo = Vector(shot.get("start") or (0, 0, 0)), Vector(shot.get("end") or (0, 0, 0))
+        yaw0, yaw1 = (shot.get("yaw_deg") or [0.0, 0.0])[:2]
+        n = max(2, int(round(float(shot.get("seconds") or 5.0) * fps)))
+        look = shot.get("look") or "keep"
+        dof = shot.get("fstop")
+        cam.data.dof.use_dof = bool(dof)
+        if dof:
+            cam.data.dof.aperture_fstop = float(dof)
+        cam.animation_data_clear()
+        cam.data.animation_data_clear()
+        for i in range(n):
+            e = _ease(i / (n - 1), str(shot.get("ease") or "smooth"))
+            off = so.lerp(eo, e)
+            loc = L + right * off.x + Vector((0.0, 0.0, 1.0)) * off.y + fh * off.z
+            cam.location = loc
+            if look == "target":
+                cam.rotation_euler = (T - loc).to_track_quat("-Z", "Y").to_euler()
+            else:
+                cam.rotation_euler = R0.copy()
+            yaw = math.radians(yaw0 + (yaw1 - yaw0) * e)
+            if yaw:
+                q = Quaternion((0.0, 0.0, 1.0), yaw) @ cam.rotation_euler.to_quaternion()
+                cam.rotation_euler = q.to_euler()
+            if dof:
+                cam.data.dof.focus_distance = max(0.5, (T - loc).length)
+                cam.data.dof.keyframe_insert("focus_distance", frame=i + 1)
+            cam.keyframe_insert("location", frame=i + 1)
+            cam.keyframe_insert("rotation_euler", frame=i + 1)
+        sc.frame_start, sc.frame_end = 1, n
+        want = sorted({max(1, min(n, int(round(f * (n - 1))) + 1)) for f in preview}) if preview else range(1, n + 1)
+        done = 0
+        for fr in want:
+            fp = os.path.join(frames_dir, f"{shot['id']}_{fr:04d}.png")
+            if os.path.isfile(fp) and os.path.getsize(fp) > 0:
+                continue
+            t0 = _t.time()
+            sc.frame_set(fr)
+            sc.render.filepath = fp
+            bpy.ops.render.render(write_still=True)
+            log.append(round(_t.time() - t0, 2))
+            done += 1
+            with open(os.path.join(frames_dir, "progress.json"), "w", encoding="utf-8") as f:
+                json.dump({"shot": shot["id"], "frame": fr, "of": n, "sec_per_frame": log[-20:]}, f)
+        out.append({"id": shot["id"], "from": key, "frames": n, "rendered": done, "preset": preset})
+    return {"frames_dir": frames_dir, "fps": fps, "res": [sc.render.resolution_x, sc.render.resolution_y],
+            "samples": sc.cycles.samples, "shots": out, "sec_per_frame": log, "poses": poses}
 
 
 def main():
