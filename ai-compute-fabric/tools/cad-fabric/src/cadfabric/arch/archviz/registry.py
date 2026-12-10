@@ -294,7 +294,50 @@ def _sync_one_ambientcg_item(item: dict, cache_dir: str, res_tier: str = "1k") -
     }
 
 
-PROVIDER_SYNCERS = {"polyhaven": _sync_one_polyhaven_item, "ambientcg": _sync_one_ambientcg_item}
+def _blenderkit_cfg() -> dict:
+    try:
+        from .asset_search import load_rules
+        return ((load_rules().get("providers") or {}).get("blenderkit") or {})
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _sync_one_blenderkit_item(item: dict, cache_dir: str, res_tier: str = "1k") -> dict:
+    """One free BlenderKit model as a single .glb (textures embedded). The download link comes from the asset's own
+    API record (`meta.bk_gltf_download`); the file host must be one of providers.blenderkit.download_hosts."""
+    import uuid
+    bk = _blenderkit_cfg()
+    hosts = set(bk.get("download_hosts") or [])
+    aid, pid, kind = item["asset_id"], item["provider_id"], item["kind"]
+    if kind != "model_3d":
+        raise ValueError("BlenderKit: chỉ nhập mẫu 3D")
+    dl = str(item.get("bk_gltf_download") or "")
+    if urllib.parse.urlparse(dl).scheme != "https" or urllib.parse.urlparse(dl).hostname not in hosts:
+        raise ValueError(f"BlenderKit {pid}: link tải không hợp lệ")
+    info = _http_get_json(dl + ("&" if "?" in dl else "?") + "scene_uuid=" + str(uuid.uuid4()), timeout=20)
+    url = str(info.get("filePath") or "")
+    u = urllib.parse.urlparse(url)
+    if u.scheme != "https" or u.hostname not in hosts or not u.path.lower().endswith(".glb"):
+        raise ValueError(f"BlenderKit {pid}: tệp tải không phải .glb trên máy chủ được phép")
+    adir = os.path.join(cache_dir, kind, aid)
+    os.makedirs(adir, exist_ok=True)
+    dst = os.path.join(adir, f"{aid}.glb")
+    sha, sz = _safe_download_file(url, dst, timeout=60)
+    with open(dst, "rb") as f:
+        if f.read(4) != b"glTF":
+            os.unlink(dst)
+            raise ValueError(f"BlenderKit {pid}: tệp tải về không phải GLB")
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    meta = {k: v for k, v in item.items() if k not in ("asset_id", "provider", "provider_id", "kind", "category", "tags")}
+    return {
+        "asset_id": aid, "revision": 1, "provider": "blenderkit", "provider_id": pid, "kind": kind,
+        "category": item["category"], "tags": item.get("tags") or [], "local_dir": adir, "entry_file": dst,
+        "files": {"glb": {"file": os.path.basename(dst), "sha256": sha, "bytes": sz, "url": url.split("?")[0]}},
+        "sha256": sha, "license": _license_record("blenderkit", pid), "retrieved_at": now_iso, "meta": meta,
+    }
+
+
+PROVIDER_SYNCERS = {"polyhaven": _sync_one_polyhaven_item, "ambientcg": _sync_one_ambientcg_item, "blenderkit": _sync_one_blenderkit_item}
 
 
 def _license_record(provider: str, pid: str) -> dict:
@@ -310,6 +353,30 @@ def _license_record(provider: str, pid: str) -> dict:
         "attribution": f"{provider} {lic['id']} ({pid} — {lic['asset_url'].format(pid=pid)})" if lic.get("asset_url") else f"{provider} {lic['id']} ({pid})",
         "review_status": "APPROVED",
     }
+
+
+def upsert_record(conn: sqlite3.Connection, rec: dict) -> None:
+    """Insert or replace one downloaded asset record (as returned by a PROVIDER_SYNCERS function)."""
+    conn.execute(
+        """
+        INSERT OR REPLACE INTO assets (
+            asset_id, revision, provider, provider_id, kind, category, tags_json,
+            local_dir, entry_file, files_json, sha256, license_id,
+            commercial_render, redistribute_model, review_status, retrieved_at, meta_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            rec["asset_id"], rec["revision"], rec["provider"], rec["provider_id"],
+            rec["kind"], rec["category"], json.dumps(rec["tags"], ensure_ascii=False),
+            rec["local_dir"], rec["entry_file"], json.dumps(rec["files"], ensure_ascii=False),
+            rec["sha256"], rec["license"]["id"],
+            1 if rec["license"]["commercial_render"] else 0,
+            1 if rec["license"]["redistribute_model"] else 0,
+            rec["license"]["review_status"], rec["retrieved_at"],
+            json.dumps({"license": rec["license"], **rec["meta"]}, ensure_ascii=False),
+        ),
+    )
+    conn.commit()
 
 
 def sync_curated_cc0_assets(cfg: dict = None, kinds: tuple = ("pbr_texture", "model_3d", "hdri_sky"), res_tier: str = "1k") -> dict:
@@ -335,26 +402,7 @@ def sync_curated_cc0_assets(cfg: dict = None, kinds: tuple = ("pbr_texture", "mo
             if syncer is None:
                 raise ValueError(f"no downloader for provider {item.get('provider')!r} (import it into the studio vault instead)")
             rec = syncer(item, cdir, res_tier=res_tier)
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO assets (
-                    asset_id, revision, provider, provider_id, kind, category, tags_json,
-                    local_dir, entry_file, files_json, sha256, license_id,
-                    commercial_render, redistribute_model, review_status, retrieved_at, meta_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    rec["asset_id"], rec["revision"], rec["provider"], rec["provider_id"],
-                    rec["kind"], rec["category"], json.dumps(rec["tags"], ensure_ascii=False),
-                    rec["local_dir"], rec["entry_file"], json.dumps(rec["files"], ensure_ascii=False),
-                    rec["sha256"], rec["license"]["id"],
-                    1 if rec["license"]["commercial_render"] else 0,
-                    1 if rec["license"]["redistribute_model"] else 0,
-                    rec["license"]["review_status"], rec["retrieved_at"],
-                    json.dumps({"license": rec["license"], **rec["meta"]}, ensure_ascii=False),
-                ),
-            )
-            conn.commit()
+            upsert_record(conn, rec)
             synced.append(item["asset_id"])
         except Exception as exc:  # noqa: BLE001
             errors.append({"asset_id": item["asset_id"], "provider_id": item["provider_id"], "error": str(exc)[:220]})

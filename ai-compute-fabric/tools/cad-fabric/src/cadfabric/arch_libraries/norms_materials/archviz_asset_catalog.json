@@ -19,6 +19,16 @@
           "redistribute_model": true,
           "asset_url": "https://ambientcg.com/view?id={pid}",
           "api_credit": "Vật liệu PBR từ ambientCG (CC0 1.0)"
+      },
+      "blenderkit": {
+          "id": "BlenderKit-Free-RF-CC0",
+          "url": "https://www.blendkit.com/docs/licenses/",
+          "terms_url": "https://www.blendkit.com/terms-and-conditions-2021/",
+          "commercial_render": true,
+          "redistribute_model": false,
+          "_note": "2026-12-10 đọc điều khoản: Royalty Free cho dùng thương mại không cần ghi tên tác giả, cấm bán/phát tán mẫu ở dạng nguyên bản; §5.4 cấm phát tán file mẫu tách khỏi dự án (áp dụng cả CC0 theo §5.9) -> chỉ render.",
+          "asset_url": "https://www.blenderkit.com/asset-gallery-detail/{pid}/",
+          "api_credit": "Mẫu 3D miễn phí từ BlenderKit (chỉ dùng để render, không kèm file mẫu)"
       }
   },
   "license_policies": {

@@ -83,7 +83,8 @@ def _normalize_model(src: str, out_glb: str, out_thumb: str, phys_size_mm, mount
             json.dump({"source": os.path.abspath(src), "out_glb": out_glb, "out_thumb": out_thumb, "phys_size_mm": phys_size_mm,
                        "mount_type": mount_type, "max_triangles": max_triangles}, f)
         # --disable-autoexec: never run Python embedded in an imported .blend
-        r = subprocess.run([_resolve_blender(), "-b", "--factory-startup", "--disable-autoexec", "--python", script, "--", jp, op],
+        from ...proc import oom_first
+        r = subprocess.run(oom_first([_resolve_blender(), "-b", "--factory-startup", "--disable-autoexec", "--python", script, "--", jp, op]),
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=600, **NOWIN)
         if not os.path.isfile(op):
             raise RuntimeError(f"Blender normalizer failed (rc={r.returncode}): {(r.stdout or '')[-600:]}")

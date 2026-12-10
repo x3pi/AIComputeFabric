@@ -74,6 +74,10 @@ def asset_gap_register(approved_reg: dict, rules: dict, coverage: dict = None) -
     sd_ex = [str(t).lower() for t in (sd.get("exclude_tags") or [])]
     wanted = [(it.get("category"), "street_dressing", frozenset(sd_ex + [str(t).lower() for t in (it.get("exclude_tags") or [])]))
               for it in (sd.get("items") or []) if sd.get("enabled")]
+    sl = rules.get("street_life") or {}
+    sl_ex = [str(t).lower() for t in (sl.get("exclude_tags") or [])]
+    wanted += [(it.get("category"), "street_life", frozenset(sl_ex + [str(t).lower() for t in (it.get("exclude_tags") or [])]))
+               for it in (sl.get("items") or []) if sl.get("enabled")]
     wanted += [(c, "asset_gaps", frozenset()) for c in notes]
     for cat, src, excl in wanted:
         if cat and cat not in seen and not _have(cat, excl):
@@ -355,13 +359,81 @@ def street_dressing_slots(W: float, item: dict) -> list:
     return out
 
 
-def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], seed: int = 42) -> dict:
+def _asset_dim_m(rec: dict, dim: str):
+    """Real size of an approved model in metres: 'height' = Z extent, 'length' = longer footprint side (None = unknown)."""
+    d = (rec.get("meta") or {}).get("dimensions_mm")
+    if not (isinstance(d, (list, tuple)) and len(d) == 3):
+        return None
+    return float(d[2]) / 1000.0 if dim == "height" else max(float(d[0]), float(d[1])) / 1000.0
+
+
+def street_life_candidates(approved_reg: dict, sl: dict, item: dict) -> list:
+    """Approved model ids for one street_life item (data: archviz_rules.street_life): right category, no excluded tag,
+    real size inside item.dims_m (so a 12 m 'person' or a 0.3 m scooter part never gets placed). Sorted for determinism."""
+    excl = {str(t).lower() for t in (list(sl.get("exclude_tags") or []) + list(item.get("exclude_tags") or []))}
+    lo_hi = item.get("dims_m")
+    out = []
+    for a, r in sorted(approved_reg.items()):
+        if r.get("kind") != "model_3d" or not str(r.get("category") or "").startswith(str(item.get("category") or "\0")):
+            continue
+        if excl & {str(t).lower() for t in (r.get("tags") or [])}:
+            continue
+        if any(str(x) in a for x in (item.get("exclude_asset_ids") or [])):
+            continue
+        if item.get("exclude_name_terms"):
+            nm = re.sub(r"[^a-z0-9]+", " ", str((r.get("meta") or {}).get("source_name") or a).lower())
+            if any(re.search(r"\b" + re.escape(str(t).lower()) + r"\b", nm) for t in item["exclude_name_terms"]):
+                continue
+        if lo_hi:
+            v = _asset_dim_m(r, item.get("dim") or "height")
+            if v is None or not (float(lo_hi[0]) <= v <= float(lo_hi[1])):
+                continue
+        out.append(a)
+    return out
+
+
+def street_life_placements(W: float, sl: dict, approved_reg: dict, rng) -> list:
+    """People / vehicles on the sidewalk from data: one placement per slot, models cycled across the slots. People are
+    scaled to item.height_m (a [min, max] range); vehicles keep their real size."""
+    out, taken = [], []   # taken = (x, y, radius) of what is already placed: nothing may overlap
+    for item in sl.get("items") or []:
+        cands = street_life_candidates(approved_reg, sl, item)
+        if not cands:
+            continue
+        for si, slot in enumerate(item.get("slots") or []):
+            aid = cands[si % len(cands)]
+            rec = approved_reg[aid]
+            if not rec.get("entry_file"):
+                continue
+            real = _asset_dim_m(rec, "height")
+            hr = item.get("height_m")
+            h = rng.uniform(float(hr[0]), float(hr[1])) if isinstance(hr, (list, tuple)) and len(hr) == 2 else (float(hr) if hr else real)
+            loc = [round(W * float(slot.get("x_frac", 0.5)), 3), float(slot.get("y_m", -3.0))]
+            fp = _asset_dim_m(rec, "length") or 0.6
+            rad = max(0.3, fp / 2.0) if item.get("dim") == "length" else 0.35
+            gap = float(sl.get("min_gap_m", 0.25))
+            if any(math.hypot(loc[0] - tx, loc[1] - ty) < rad + tr + gap for tx, ty, tr in taken):
+                continue   # would overlap something already on the sidewalk
+            taken.append((loc[0], loc[1], rad))
+            out.append({"id": f"AVZ_{item.get('id', 'Life')}_{si + 1}", "asset_id": aid, "entry_file": rec["entry_file"],
+                        "role": "CONTEXT_ASSUMED", "category": item.get("category"), "height_m": round(h or 1.66, 3),
+                        "location_m": [loc[0], loc[1], 0.0],
+                        "rot_z_deg": float(slot.get("rot_deg", rng.uniform(0, 360)))})
+    return out
+
+
+def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], seed: int = 42, choices: dict = None) -> dict:
     """Agent `A05_SceneComposer` + `A06_HumanLandscape`:
     Builds deterministic, reproducible `scene_manifest.json` with explicit `role` tags (`ENGINEERING`, `APPROVED_PRODUCT`,
     `VISUAL_ONLY`, `CONTEXT_ASSUMED`) and `ON_SURFACE` / `IN_CORNER` / `NO_COLLISION` spatial relationships!
     Zero `VISUAL_ONLY` or `CONTEXT_ASSUMED` object ever alters `boq.xlsx` or `design.ifc`!
+    `choices` (asset_search.load_choices: `<project>/inputs/asset_choices.json`): a person's pick per element / SKU /
+    dressing object -> swap the asset, remove a dressing object, keep the design's procedural mesh, or stand a real
+    asset in for the whole planned element (picture only; BOQ and IFC keep the SKU).
     """
+    from . import asset_search
     rng = random.Random(seed)
+    applied_choices: list[dict] = []
     storeys_by_id = {s["id"]: s for s in (spec.get("storeys") or [])}
     spaces_by_id = {sp["id"]: sp for sp in (spec.get("spaces") or [])}
     walls_by_id = {w["id"]: w for w in (spec.get("walls") or [])}
@@ -403,6 +475,21 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
     used_assets: set[str] = set()
 
     def _add_prop(obj_id: str, aid: str, role: str, rel: str, parent_id: str, sid: str, room_id: str, pos_m: tuple[float, float, float], rot_deg: float, target_h_m: float):
+        ck, ch = asset_search.choice_for(choices, object_id=obj_id)
+        if ch:
+            if ch.get("remove"):
+                applied_choices.append({"key": ck, "object_id": obj_id, "action": "removed", "by": ch.get("by")})
+                return
+            if ch.get("asset_id") and ch["asset_id"] != aid:
+                if ch["asset_id"] in approved_reg:
+                    aid = ch["asset_id"]
+                    target_h_m = clamp_to_scale_range(target_h_m, (approved_reg[aid].get("meta") or {}).get("dimensions_mm"),
+                                                      ((load_archviz_rules(spec).get("gates") or {}).get("scale_factor_range")))
+                    applied_choices.append({"key": ck, "object_id": obj_id, "action": "asset", "asset_id": aid, "by": ch.get("by")})
+                else:
+                    applied_choices.append({"key": ck, "object_id": obj_id, "action": "ignored", "reason": "asset not approved", "by": ch.get("by")})
+            if ch.get("yaw_deg") is not None:
+                rot_deg = float(ch["yaw_deg"])
         if aid not in approved_reg:
             return
         dims = (approved_reg[aid].get("meta") or {}).get("dimensions_mm")
@@ -447,6 +534,7 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
         px, py, pz = [float(v) / 1000.0 for v in fx["pos_mm"]]
         rot_rad = math.radians(float(fx.get("rot_deg") or 0.0))
         c_r, s_r = math.cos(rot_rad), math.sin(rot_rad)
+        ck_fx, ch_fx = asset_search.choice_for(choices, element_id=fid, sku=sku)
         rule = next((r for r in dress_rules if r["sku_contains"] in sku), None)
         if rule:
             for pr in rule.get("props") or []:
@@ -466,7 +554,7 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
                           (wx, wy, pz + float(pr["z_top_m"])), rot, None if pr.get("height_m") is None else float(pr["height_m"]))
             if rule.get("hide_parts_regex"):
                 hide_parts.append({"parent_element_id": fid, "regex": rule["hide_parts_regex"].replace("{fid}", re.escape(fid)), "reason": "replaced by surface dressing"})
-        for gr in group_rules:
+        for gr in ([] if (ch_fx or {}).get("keep_procedural") else group_rules):
             if gr["sku_contains"] not in sku:
                 continue
             cands = sorted((a for a, r in approved_reg.items() if r.get("kind") == "model_3d" and r.get("category") == gr["category"]
@@ -489,6 +577,34 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
             for a in cands:
                 used_assets.add(a)
             break
+        if ch_fx and ch_fx.get("keep_procedural"):
+            applied_choices.append({"key": ck_fx, "element_id": fid, "action": "keep_procedural", "by": ch_fx.get("by")})
+        elif ch_fx and ch_fx.get("asset_id"):
+            a = ch_fx["asset_id"]
+            rec_a = approved_reg.get(a) or {}
+            dims_a = (rec_a.get("meta") or {}).get("dimensions_mm")
+            if rec_a.get("kind") == "model_3d" and dims_a and rec_a.get("entry_file"):
+                as_rules = asset_search.load_rules()
+                fc = as_rules.get("fixture_choice") or {}
+                lim = asset_search.fixture_limits(asset_search.category_for_sku(sku, as_rules) or str(rec_a.get("category") or ""), as_rules)
+                excl = str(fc.get("exclude_parts_regex") or "")
+                yaw = float(ch_fx.get("yaw_deg") if ch_fx.get("yaw_deg") is not None else fc.get("default_yaw_deg") or 0.0)
+                group_replacements.append({
+                    "rule_id": "user_choice", "parent_element_id": fid, "storey_id": sid, "space_id": sp_id,
+                    "part_regex": "^" + re.escape(fid) + "()(?:$|_" + (f"(?!{excl})" if excl else "") + ")",
+                    "candidate_assets": [{"asset_id": a, "asset_revision": rec_a["revision"], "entry_file": rec_a["entry_file"], "dimensions_mm": dims_a,
+                                          "provenance": f"{rec_a.get('license_id')}:{rec_a['provider']}:{rec_a['provider_id']}"}],
+                    "face": "fixture", "fixture_rot_deg": float(fx.get("rot_deg") or 0.0) + yaw, "fit": lim.get("fit", "real_size"),
+                    "scale_range": lim.get("scale_range"),
+                    "max_footprint_ratio": lim.get("max_footprint_ratio", 1.10), "min_footprint_ratio": lim.get("min_footprint_ratio", 0.0),
+                    "max_height_ratio": lim.get("max_height_ratio", 0.0), "min_height_ratio": lim.get("min_height_ratio", 0.0),
+                    "role": "APPROVED_PRODUCT", "boq_impact_vnd": 0, "parent_center_m": [px, py, pz],
+                    "choice_key": ck_fx, "chosen_by": ch_fx.get("by"), "stands_in_for_sku": sku,
+                })
+                used_assets.add(a)
+                applied_choices.append({"key": ck_fx, "element_id": fid, "action": "stand_in", "asset_id": a, "by": ch_fx.get("by")})
+            else:
+                applied_choices.append({"key": ck_fx, "element_id": fid, "action": "ignored", "reason": "asset not an approved 3D model with real size", "by": ch_fx.get("by")})
 
     # 3. Replace Indoor Icosphere Plants & Populate Sunlit Terrace / Hallway Corners with Real CC0 Potted Botanicals!
     pot_rule = av_rules.get("floor_plants") or {}
@@ -553,7 +669,8 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
         for item in sd.get("items") or []:
             excl = {str(t).lower() for t in (list(sd.get("exclude_tags") or []) + list(item.get("exclude_tags") or []))}
             cands = sorted(a for a, r in approved_reg.items() if r.get("kind") == "model_3d" and r.get("category") == item.get("category")
-                           and not excl & {str(t).lower() for t in (r.get("tags") or [])})
+                           and not excl & {str(t).lower() for t in (r.get("tags") or [])}
+                           and not any(str(x) in a for x in (item.get("exclude_asset_ids") or [])))
             if not cands:
                 continue
             jit = item.get("height_jitter") or [1.0, 1.0]
@@ -566,14 +683,13 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
                 _add_prop(f"AVZ_CTX_{item.get('id', 'Street')}_{si}", aid, "CONTEXT_ASSUMED", "ON_SIDEWALK", "SITE", "F1", "STREET",
                           (sx, sy, 0.0), float(item.get("rot_deg", rng.uniform(0, 360))), th)
 
-    # 5. Human figures: strictly use verified 3D scanned human assets when registered (never spawn primitive toy cones in close-up hero renders!)
+    # 5. Street life (data: archviz_rules.street_life): people and motorbikes from verified 3D models only (never
+    #    cones / toy primitives); models filtered by tag + real size, slots from data, CONTEXT_ASSUMED.
     people_placements = []
-    human_assets = [k for k, r in approved_reg.items() if r["category"].startswith("people.")]
-    if human_assets:
-        W_m = float(spec["site"]["width_mm"]) / 1000.0
-        people_placements.append({"id": "AVZ_Person_1", "asset_id": human_assets[0], "entry_file": approved_reg[human_assets[0]].get("entry_file"),
-                                  "role": "CONTEXT_ASSUMED", "height_m": 1.66, "location_m": [round(W_m * 0.25, 3), -2.5, 0.0], "rot_z_deg": 35.0})
-        used_assets.add(human_assets[0])
+    sl = av_rules.get("street_life") or {}
+    if sl.get("enabled") and spec.get("typology_id") not in (sl.get("typology_not_in") or []):
+        people_placements = street_life_placements(float(spec["site"]["width_mm"]) / 1000.0, sl, approved_reg, rng)
+        used_assets.update(p["asset_id"] for p in people_placements)
 
     for k, rec in approved_reg.items():
         if rec["kind"] in ("pbr_texture", "hdri_sky"):
@@ -594,6 +710,7 @@ def compose_archviz_scene_manifest(spec: dict, approved_reg: dict[str, dict], se
         "people_figures": people_placements,
         "group_replacements": group_replacements,
         "hide_primitive_parts": hide_parts,
+        "applied_choices": applied_choices,
         "used_asset_ids": sorted(used_assets),
     }
 
