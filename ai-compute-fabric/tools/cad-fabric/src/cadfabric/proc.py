@@ -1,6 +1,6 @@
 """Outside programs (advisor command lines) that the Stop button can end at once, together with the programs they started.
 One process serves one window, so one registry is enough."""
-import contextlib, os, signal, subprocess, threading, time
+import contextlib, os, signal, subprocess, sys, threading, time
 from .cq_backend import NOWIN
 
 _lock = threading.Lock()
@@ -10,6 +10,17 @@ _running = {}                       # Popen -> {"stopped": bool}
 class Stopped(Exception):
     def __init__(self):
         super().__init__("stopped by user")
+
+
+def oom_first(argv):
+    """Linux: run `argv` so that, if the machine runs out of memory, the kernel kills THIS program (Blender,
+    a diffusion job) before the user's browser or desktop. Raises its own oom_score_adj to 1000 (allowed without
+    privileges) and execs the program, so the pid and the exit code are unchanged. Other systems: argv as is.
+    2026-12-09: a render ran the 30 GB machine out of RAM and the OOM killer took the user's Chrome instead."""
+    argv = [str(a) for a in argv]
+    if not sys.platform.startswith("linux") or not os.path.exists("/proc/self/oom_score_adj") or not os.path.exists("/bin/sh"):
+        return argv
+    return ["/bin/sh", "-c", 'echo 1000 > /proc/self/oom_score_adj 2>/dev/null; exec "$@"', "cadfabric-heavy"] + argv
 
 
 def _descendants(pid):

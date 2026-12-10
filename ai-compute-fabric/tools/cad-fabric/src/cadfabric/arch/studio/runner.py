@@ -14,6 +14,7 @@ import shutil
 
 from ..lib_store import _base_dir, office_dir
 from . import tools as T
+from ..flow_record import recorded
 
 PIPELINE_FILE = "studio_pipeline.json"
 
@@ -379,7 +380,13 @@ def _approved_ops(res):
 
 
 def _apply(project_dir, rev, rnd, ms, ops, approved_by, build):
-    from .. import engine as E
+    from .. import dashboard, engine as E
+    blocked = dashboard.locked_ops(project_dir, {"operations": ops})
+    if blocked:
+        bad = {b["index"] for b in blocked}
+        ops = [op for i, op in enumerate(ops) if i not in bad]
+        if not ops:
+            raise ValueError("mọi thao tác đã duyệt đều chạm phần tử đang bị khóa: " + "; ".join(", ".join(b["ids"]) for b in blocked))
     _, nxt = E.latest_and_next_rev(project_dir)
     patch = {"operations": copy.deepcopy(ops), "meta": {
         "reason": f"Họp phối hợp {rev} vòng {rnd}: " + "; ".join(f"{m['id']} {m['title_vi']}" for m in ms)[:600],
@@ -390,7 +397,8 @@ def _apply(project_dir, rev, rnd, ms, ops, approved_by, build):
         E.build_full_bim_package(project_dir, rev=nxt)
         built = True
     rec = {"ts": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "to_rev": nxt, "markups": [m["id"] for m in ms],
-           "operations": len(ops), "approved_by": approved_by, "built": built}
+           "operations": len(ops), "approved_by": approved_by, "built": built,
+           "skipped_locked": [{"op": b["op"], "ids": b["ids"]} for b in blocked]}
     with open(os.path.join(_round_dir(project_dir, rev, rnd), "applied.json"), "w", encoding="utf-8") as f:
         json.dump(rec, f, ensure_ascii=False, indent=2)
     return rec
@@ -408,6 +416,7 @@ def apply_round(project_dir: str, rev: str, rnd: int, build: bool = True) -> dic
     return _apply(project_dir, rev, rnd, ms, ops, by, build)
 
 
+@recorded("studio", "")
 def run_studio(project_dir: str, rev: str = None, apply: bool = None, max_rounds: int = None, build: bool = True) -> dict:
     """One or more rounds. apply=True is the explicit AUTO mode: machine patches are applied without a person's
     accept (recorded as such). The normal path is run -> decide(accept) -> apply_round."""

@@ -239,6 +239,7 @@ def _desktop_window(url, srv, title="CadFabric", report_drop=None):
                 return ""
         if srv is not None:
             srv.sess.picker = pick
+            srv.sess.opener = lambda path, title: _second_window(webview, url, path, title)
         if srv is not None:                                 # srv None = only show a window for an app that is already running
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             threading.Thread(target=lambda: _watch_quit(srv, win), daemon=True).start()
@@ -250,6 +251,28 @@ def _desktop_window(url, srv, title="CadFabric", report_drop=None):
     except Exception as e:                                 # noqa: BLE001
         print("desktop window failed (%s: %s); using the browser" % (type(e).__name__, str(e)[:120]), flush=True)
         return False
+    return True
+
+
+_WINDOWS = {}
+
+
+def _second_window(webview, url, path, title):
+    """Open (or bring forward) one more app window for a page of this app, e.g. /studio: same server, same login token.
+    A `_blank` link in the app window would go to the system browser, which has no login cookie."""
+    base, _, query = str(url).partition("?")
+    target = base.rstrip("/") + path + ("?" + query if query else "")
+    old = _WINDOWS.get(path)
+    if old is not None:
+        try:
+            old.restore(); old.show()
+            return True
+        except Exception:                                  # noqa: BLE001 - it was closed: open a new one
+            _WINDOWS.pop(path, None)
+    w = webview.create_window(title, target, width=1360, height=900, min_size=(820, 560))
+    _WINDOWS[path] = w
+    w.events.closed += lambda *_a: _WINDOWS.pop(path, None)
+    navguard.watch(w, target, paths=(path,))
     return True
 
 

@@ -329,7 +329,8 @@ def cmd_review(a):
     )
     auto_ops = (rev_res.get("auto_fix_patch") or {}).get("operations") or []
     if getattr(a, "auto_fix", False) and rev_res.get("verdict") == "AUTO_FIX" and auto_ops:
-        patched = engine.apply_patch_with_geometry(spec, {"operations": auto_ops}, backend=a.backend)
+        from . import dashboard
+        patched = engine.apply_patch_with_geometry(spec, {"operations": dashboard.drop_locked_ops(a.project, auto_ops)}, backend=a.backend)
         with open(os.path.join(rdir, "design_spec.json"), "w", encoding="utf-8") as fsp:
             json.dump(patched, fsp, ensure_ascii=False, indent=2)
         built = engine.build_full_bim_package(a.project, rev=a.rev, backend=a.backend)

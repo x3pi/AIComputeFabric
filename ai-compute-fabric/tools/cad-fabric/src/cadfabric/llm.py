@@ -1,6 +1,6 @@
 """OpenAI-compatible chat client (stdlib only) with JSON-Schema constrained decoding & prefix-cached Best-of-N batching."""
 import concurrent.futures, json, socket, time, urllib.error, urllib.request
-from . import activity, config
+from . import activity, config, trace
 
 
 class LLM:
@@ -40,6 +40,7 @@ class LLM:
                         else:
                             d = json.loads(r.read())
                             m, usage = d["choices"][0]["message"], d.get("usage", {})
+                    act.add_usage(m_use or "", usage)
                     break
                 except urllib.error.HTTPError as e:
                     msg = e.read()[:300]
@@ -85,8 +86,10 @@ class LLM:
             headers["Authorization"] = "Bearer " + self.key
         try:
             req = urllib.request.Request(self.url, json.dumps(body).encode(), headers)
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                d = json.loads(r.read())
+            with activity.track("Qwen", "model", self.timeout) as act:
+                with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                    d = json.loads(r.read())
+                act.add_usage(m_use or "", d.get("usage") or {})
             choices = d.get("choices") or []
             if len(choices) >= k:
                 usage = d.get("usage") or {}
@@ -99,13 +102,15 @@ class LLM:
                         "_usage": usage if idx == 0 else {},
                     })
                 return out
+        except trace.BudgetExceeded:
+            raise
         except Exception:  # noqa: BLE001 — fall back to concurrent single-choice calls (still prefix-cached by SGLang/llama.cpp)
             pass
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(k, 8)) as pool:
             futs = [
                 pool.submit(
-                    self.chat,
+                    trace.in_context(self.chat),
                     messages,
                     think=think,
                     max_tokens=max_tokens,

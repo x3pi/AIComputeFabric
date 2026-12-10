@@ -19,6 +19,17 @@ class Call:
         self.state = "wait" if kind == "model" else "run"
         self.written = self.thought = 0
         self.tail = self.note = ""
+        self.model, self.usage = "", None
+
+    def add_usage(self, model="", usage=None):
+        """The caller learned the model and token usage of this call: it goes into the run trace (trace.py)."""
+        if model:
+            self.model = str(model)
+        if isinstance(usage, dict) and usage:
+            from .trace import norm_usage
+            u, prev = norm_usage(usage), self.usage or {"input": 0, "output": 0, "usd": 0.0, "estimated": False}
+            self.usage = {"input": prev["input"] + u["input"], "output": prev["output"] + u["output"],
+                          "usd": prev["usd"] + u["usd"], "estimated": prev["estimated"] or u["estimated"]}
 
     def data(self, text="", thinking=""):
         """A piece of the answer arrived (empty strings: only a sign of life)."""
@@ -58,16 +69,29 @@ def track(who, kind="model", limit=0):
     if outer is not None:
         yield outer
         return
+    from . import trace
+    tr = trace.current()
+    if tr is not None and kind in ("model", "cli"):
+        tr.before_call(who, kind)                      # budget guard: may raise trace.BudgetExceeded
     c, i = Call(who, kind, limit), next(_ids)
     with _lock:
         _calls[i] = c
     _local.call = c
+    err = ""
     try:
         yield c
+    except BaseException as e:
+        err = "%s: %s" % (type(e).__name__, str(e)[:300])
+        raise
     finally:
         _local.call = None
         with _lock:
             _calls.pop(i, None)
+        if tr is not None and kind in ("model", "cli"):
+            try:
+                tr.after_call(who, kind, time.time() - c.start, c.model, c.usage, err)
+            except OSError:
+                pass
 
 
 def snapshot():

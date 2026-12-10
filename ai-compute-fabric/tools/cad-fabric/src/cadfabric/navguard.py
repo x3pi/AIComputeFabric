@@ -11,10 +11,10 @@ def outside(uri, home):
     return u.scheme in ("http", "https") and (u.scheme, u.netloc) != (h.scheme, h.netloc)
 
 
-def is_app_page(uri, home):
-    """May the window itself show this address? Only the app's one page."""
+def is_app_page(uri, home, paths=("", "/")):
+    """May the window itself show this address? Only the app's own page(s): `paths` (the main window: "/" only)."""
     u, h = urllib.parse.urlsplit(str(uri)), urllib.parse.urlsplit(str(home))
-    return str(uri) == "about:blank" or (u.scheme, u.netloc) == (h.scheme, h.netloc) and u.path in ("", "/")
+    return str(uri) == "about:blank" or (u.scheme, u.netloc) == (h.scheme, h.netloc) and u.path in paths
 
 
 def _open_outside(uri):
@@ -44,8 +44,8 @@ def webview2_starting(args, home, opener):
             opener(uri)
 
 
-def watch(win, home, opener=_open_outside):
-    """Guard a pywebview window that shows the app at `home`."""
+def watch(win, home, opener=_open_outside, paths=("", "/")):
+    """Guard a pywebview window that shows the app at `home` (a second window, e.g. the dashboard, passes its own `paths`)."""
     done = []
 
     def gtk_connect():
@@ -77,7 +77,7 @@ def watch(win, home, opener=_open_outside):
             print("link guard unavailable (%s)" % type(e).__name__, flush=True)
         try:                                                  # whatever got through: the window goes back to the app
             now = win.get_current_url()
-            if now and not is_app_page(now, home):
+            if now and not is_app_page(now, home, paths):
                 win.load_url(home)
         except Exception:                                     # noqa: BLE001 - the window is closing
             pass

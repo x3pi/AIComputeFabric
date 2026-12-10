@@ -51,6 +51,8 @@ class Session:
         self.lessons_given = set()              # lesson ids already in this conversation's prompt
         self.autofile = None                    # the STEP file this conversation keeps up to date in the project folder
         self.picker = None                      # set by the desktop window: () -> folder path or ''
+        self.opener = None                      # set by the desktop window: (path, title) -> opens one more app window
+        self.phase, self.busy_since = None, None    # last "phase" event of the running turn (dashboard: what the chat is doing)
         self.drops = dropbridge.Drops()         # files dragged into the desktop window (Linux)
         self.native_key = secrets.token_urlsafe(24)    # lets another window process of this app report its drags; never sent to the page
         self._backend = backend
@@ -78,6 +80,8 @@ class Session:
     def emit(self, kind, **kw):
         with self.lock:
             self.events.append(dict(kw, kind=kind, t=round(time.time(), 1)))
+            if kind == "phase":                        # the dashboard window shows what the chat is doing now
+                self.phase = {"what": kw.get("what"), "step": kw.get("step"), "total": kw.get("total"), "t": time.time()}
 
     def state(self, since):
         with self.lock:
@@ -406,6 +410,7 @@ class Session:
             if self.busy:
                 return False
             self.busy, self.stop = True, False
+            self.phase, self.busy_since = None, time.time()
         if not self.sid:
             self.sid, self.created, self.title = history_mod.new_id(), time.strftime("%Y-%m-%d %H:%M:%S"), " ".join(text.split())[:60]
             self.ledger = ledger_mod.Ledger(self._ledger_path(self.sid))
@@ -665,7 +670,8 @@ class Session:
 
     def _arch_turn(self, text, planner, block="", images=(), worker=None, planner_model="", planner_effort="", worker_model="", worker_effort=""):
         """Handle end-to-end architectural & OpenBIM design/edit turns in `cadfabric app` (Adaptive Research -> Vision/NL -> OpenBIM -> Cycles Render -> Adaptive Case Critique -> Full Handover Report)."""
-        from .arch import adaptive_advisor, engine as arch_engine, nl_planner, subsystems as arch_subsystems
+        from .arch import adaptive_advisor, engine as arch_engine, nl_planner, subsystems as arch_subsystems, flow_record
+        flow_record.set_origin("khung chat")            # steps run from here show in the dashboard as "từ khung chat"
         t0 = time.time()
         ws = (self.cfg.get("workspace") or "") if self.local else ""
         if not ws or not os.path.isdir(ws):
@@ -745,6 +751,16 @@ class Session:
             self.emit("phase", what="arch-research", step=1, total=5)
             rev = "rev1"
             rev1_dir = os.path.join(ws, "revisions", rev)
+            # The whole brief, word for word: the requirement matrix quotes it (12-10: only 300 chars were kept, the
+            # matrix lost half of v037's brief). Never overwrite a brief a person wrote.
+            try:
+                bp = os.path.join(ws, "inputs", "brief.txt")
+                if not os.path.isfile(bp) and str(text or "").strip():
+                    os.makedirs(os.path.dirname(bp), exist_ok=True)
+                    with open(bp, "w", encoding="utf-8") as fbr:
+                        fbr.write(str(text).strip() + "\n")
+            except OSError:
+                pass
             rctx = self._research_context(max_chars=4000)
             adaptive_brief = adaptive_advisor.run_pre_design_research(
                 text,
@@ -1024,7 +1040,8 @@ class Session:
                             f"🔎 Thẩm định độc lập bởi **{rev_label}** (vòng {eval_round + 1}/{max_fix_rounds}): "
                             f"phát hiện {len(auto_ops)} điểm cần tự động hiệu chỉnh → đang cập nhật BIM & kiểm định lại…"
                         ))
-                        patched_sp = arch_engine.apply_patch_with_geometry(spec_loaded, {"operations": auto_ops})
+                        from .arch import dashboard as _dash
+                        patched_sp = arch_engine.apply_patch_with_geometry(spec_loaded, {"operations": _dash.drop_locked_ops(ws, auto_ops)})
                         with open(os.path.join(rev_out_dir, "design_spec.json"), "w", encoding="utf-8") as fsp:
                             json.dump(patched_sp, fsp, ensure_ascii=False, indent=2)
                         built = arch_engine.build_full_bim_package(ws, rev=rev)
@@ -1136,6 +1153,18 @@ class Session:
         )
         self.emit("answer", text=msg, who=wmode if has_existing else eff_planner, sec=round(time.time() - t0, 1),
                   arch_report=arch_report, choices=arch_choices)
+        if not self.stop and self.local:
+            try:
+                from . import web_arch
+                fin = web_arch.chat_auto_finish(self, ws, rev, text)
+            except Exception as e:  # noqa: BLE001 - the design is done; going on is a bonus
+                fin = {"started": False, "error": str(e)[:300]}
+            if fin.get("started"):
+                self.emit("notice", ok=True, text=(
+                    "🎬 Đề bài có yêu cầu render: máy đang **làm tiếp** Nội thất → Dựng BIM → Ảnh nhanh → **Diễn họa** "
+                    "(tải mẫu cây, bàn ghế, đèn thật trước khi tự vẽ; Cycles + lượt photoreal). Xem tiến độ ở menu → 🏛 Bảng điều khiển thiết kế."))
+            elif fin.get("error"):
+                self.emit("notice", ok=False, text="Không tự làm tiếp diễn họa được: " + fin["error"] + " — bấm ▶ Làm tiếp ở Bảng điều khiển thiết kế.")
 
     def _docs_turn(self, docs, files, uploads, planner_model="", planner_effort=""):
         """Answer a question about the project's documents with one model: Qwen unless the user chose (and confirmed) the advisor."""
@@ -3361,6 +3390,16 @@ def make_handler(sess, token, hosts, data_dir):
                     self._send(200, f.read(), "text/html; charset=utf-8", cookie)
             elif u.path == "/api/arch/studio":
                 return self._send(*web_arch.studio_state(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
+            elif u.path in ("/api/arch/flow", "/api/arch/job", "/api/arch/locks", "/api/arch/assets", "/api/arch/assets/search", "/api/arch/roles",
+                            "/api/arch/runs", "/api/arch/runs/detail", "/api/arch/requirements"):
+                fn = {"/api/arch/flow": web_arch.flow_state, "/api/arch/job": web_arch.job_state, "/api/arch/locks": web_arch.locks_state,
+                      "/api/arch/assets": web_arch.assets_state, "/api/arch/assets/search": web_arch.assets_search, "/api/arch/roles": web_arch.roles_state,
+                      "/api/arch/runs": web_arch.runs_list, "/api/arch/runs/detail": web_arch.run_detail, "/api/arch/requirements": web_arch.requirements_state}[u.path]
+                return self._send(*fn(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
+            elif u.path in ("/api/arch/assets/thumb", "/api/arch/shot"):
+                fn = web_arch.assets_thumb if u.path == "/api/arch/assets/thumb" else web_arch.shot_image
+                code_t, body_t, ct_t = fn(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query))
+                return self._send(code_t, body_t, ct_t, (("Cache-Control", "private, max-age=86400"),) if code_t == 200 and u.path.endswith("thumb") else ())
             elif u.path == "/api/arch/element_map":
                 code_am, body_am = web_arch.element_map_action(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query))
                 return self._send(code_am, body_am)
@@ -4010,9 +4049,16 @@ def make_handler(sess, token, hosts, data_dir):
                                print_mode=str(body.get("print_mode") or "auto").strip().lower(), design_mode=d_mode, docs_flag=flag,
                                auto_eng=body.get("auto_eng"), web_search=body.get("web_search"))
                 self._send(200 if ok else 409, {"ok": True} if ok else {"error": "busy"})
-            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/mech/params", "/api/mech/export", "/api/mech/render", "/api/arch/build", "/api/arch/render", "/api/design_unit", "/api/select_model", "/api/pick_folder", "/api/take_drop", "/api/native_drop", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills", "/api/materials", "/api/save_note", "/api/arch/studio/pipeline", "/api/arch/studio/run", "/api/arch/studio/decide", "/api/arch/studio/apply"):
+            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/mech/params", "/api/mech/export", "/api/mech/render", "/api/arch/build", "/api/arch/render", "/api/design_unit", "/api/select_model", "/api/pick_folder", "/api/open_window", "/api/take_drop", "/api/native_drop", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills", "/api/materials", "/api/save_note", "/api/arch/studio/pipeline", "/api/arch/studio/run", "/api/arch/studio/decide", "/api/arch/studio/apply",
+                            "/api/arch/flow/save", "/api/arch/flow/run", "/api/arch/job/stop", "/api/arch/locks", "/api/arch/assets/import", "/api/arch/assets/choose", "/api/arch/roles", "/api/arch/flow/rerun"):
                 if not sess.local:
                     return self._send(403, {"error": "settings and quit are only available when the chat is bound to this computer (no --allow-remote)"})
+                _dash_post = {"/api/arch/flow/save": web_arch.flow_save, "/api/arch/flow/run": web_arch.flow_run, "/api/arch/job/stop": web_arch.job_stop,
+                              "/api/arch/locks": web_arch.locks_set, "/api/arch/assets/import": web_arch.assets_import,
+                              "/api/arch/assets/choose": web_arch.assets_choose, "/api/arch/roles": web_arch.roles_save,
+                              "/api/arch/flow/rerun": web_arch.flow_rerun}.get(u.path)
+                if _dash_post:
+                    return self._send(*_dash_post(sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
                 if u.path == "/api/arch/studio/pipeline":
                     return self._send(*web_arch.studio_save(sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
                 if u.path == "/api/arch/studio/decide":
@@ -4217,6 +4263,13 @@ def make_handler(sess, token, hosts, data_dir):
                     uris = body.get("uris") if isinstance(body, dict) else None
                     sess.drops.noted([x for x in uris if isinstance(x, str)] if isinstance(uris, list) else [])
                     return self._send(200, {"ok": True})
+                if u.path == "/api/open_window":
+                    page = {"/studio": "CadFabric — Bảng điều khiển thiết kế"}.get(str(body.get("path") or ""))
+                    if not page:
+                        return self._send(400, {"error": "unknown page"})
+                    if not sess.opener:
+                        return self._send(404, {"error": "no app window in this mode"})
+                    return self._send(200, {"ok": bool(sess.opener(str(body["path"]), page))})
                 if u.path == "/api/pick_folder":
                     if not sess.picker:
                         return self._send(404, {"error": "no native folder dialog in this mode"})

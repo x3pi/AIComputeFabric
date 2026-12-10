@@ -3,6 +3,7 @@
 Pre-loads heavy C++ extensions (`build123d`/`OCP`, `ifcopenshell`/`shapely`/`ezdxf`) once in a
 single-threaded parent process and forks isolated child workers in <5ms per candidate check.
 """
+import hashlib
 import atexit
 import importlib
 import io
@@ -56,7 +57,7 @@ def host_package_path(src_root: str) -> str:
     import shutil
     from . import __version__
     pkg = os.path.join(src_root, "cadfabric")
-    shim = os.path.join(os.path.expanduser("~"), ".cache", "cadfabric", "arch-pkg-" + __version__ + "-" + str(abs(hash(pkg)) % 10 ** 8))
+    shim = os.path.join(os.path.expanduser("~"), ".cache", "cadfabric", "arch-pkg-" + __version__ + "-" + hashlib.sha1(pkg.encode("utf-8")).hexdigest()[:8])   # hash() changes every run
     target = os.path.join(shim, "cadfabric")
     if not os.path.exists(target):
         os.makedirs(shim, exist_ok=True)

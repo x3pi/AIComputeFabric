@@ -6,6 +6,7 @@ import subprocess
 from .. import config as _cf_config, viewers
 from ..cq_backend import NOWIN
 from . import sandbox as arch_sandbox
+from .flow_record import recorded
 from .elec_router import route_building_electrical
 from .mep_router import route_building_mep
 from .spec_schema import apply_spec_patch, is_golden_demo_fixture, mirror_lot, propagate_spec, spec_sha256, validate_design_spec
@@ -191,6 +192,7 @@ def run_qto_and_estimate(project_dir: str, rev: str = "rev1", pricebook_path: st
     return _run_in_sandbox(code, {"spec": spec, "cost_dir": cost_dir, "pricebook": pricebook_path}, backend=backend)
 
 
+@recorded("build", "rev1")
 def build_full_bim_package(project_dir: str, rev: str = "rev1", mirror: bool = False, pricebook_path: str = None, backend: str = "auto") -> dict:
     """Compile `DesignSpec` -> `IFC4` + `STEP` details + 6 Gates (`A1..A6`) + `QTO/BOQ` + `GLB` + `Smart SVG / DXF / PDF` + `manifest.json`."""
     pricebook_path = project_pricebook(project_dir, pricebook_path)
@@ -402,6 +404,7 @@ OUT = {
     return res
 
 
+@recorded("scorecard", "rev1")
 def generate_project_scorecard(project_dir: str, rev: str = "rev1", pricebook_path: str = None, backend: str = "auto") -> dict:
     """Compute/refresh the 8-Stage Architectural Audit Scorecard (`S1–S8`) for an existing revision."""
     pricebook_path = project_pricebook(project_dir, pricebook_path)
@@ -445,6 +448,7 @@ def _resolve_blender(blender_exe: str = None) -> str:
     raise RuntimeError("Blender 4.x not found in config.json or PATH.")
 
 
+@recorded("render", "rev1")
 def render_architectural_views(project_dir: str, rev: str = "rev1", blender_exe: str = None, samples: int = 96) -> dict:
     blender = _resolve_blender(blender_exe)
     _, spath = load_spec(project_dir, rev)
@@ -465,7 +469,8 @@ def render_architectural_views(project_dir: str, rev: str = "rev1", blender_exe:
         json.dump(spec_r, f, ensure_ascii=False)
 
     cmd = [blender, "-b", "--factory-startup", "--python", script_path, "--", spath, renders_dir, blend_out, str(int(samples))]
-    r = subprocess.run(cmd, capture_output=True, timeout=900, **NOWIN)
+    from ..proc import oom_first
+    r = subprocess.run(oom_first(cmd), capture_output=True, timeout=900, **NOWIN)
     out_txt = (r.stdout + r.stderr).decode("utf-8", "replace")
     if r.returncode != 0 or "ARCH_RENDERS_OK:" not in out_txt:
         raise RuntimeError(f"Blender architectural render failed (rc={r.returncode}):\n{out_txt[-1200:]}")
@@ -525,7 +530,8 @@ def render_architectural_video(
         cmd.append("--factory-startup")
     cmd.extend(["--python", script_path, "--", spath, frames_dir, str(int(samples)), str(int(frames_per_act))])
 
-    r = subprocess.run(cmd, capture_output=True, timeout=2400, **NOWIN)
+    from ..proc import oom_first
+    r = subprocess.run(oom_first(cmd), capture_output=True, timeout=2400, **NOWIN)
     out_txt = (r.stdout + r.stderr).decode("utf-8", "replace")
     if r.returncode != 0 or "ARCH_VIDEO_ACTS_OK:" not in out_txt:
         raise RuntimeError(f"Blender architectural video failed (rc={r.returncode}):\n{out_txt[-1200:]}")
@@ -623,6 +629,7 @@ def render_provenance(rdir: str) -> dict:
     return out
 
 
+@recorded("package", "rev1")
 def package_handover_zip(project_dir: str, rev: str = "rev1", out_zip: str = None) -> dict:
     """Deterministically package and audit all 2D, 3D (visual GLB + Blend + IFC4 + STEP), and BOQ handover files."""
     import zipfile
@@ -721,6 +728,11 @@ def apply_patch_with_geometry(spec: dict, patch: dict, backend: str = "auto") ->
 
 
 def patch_and_diff(project_dir: str, from_rev: str, to_rev: str, patch: dict, pricebook_path: str = None, backend: str = "auto") -> dict:
+    from . import dashboard
+    blocked = dashboard.locked_ops(project_dir, patch)
+    if blocked:
+        raise ValueError("Bản sửa chạm phần tử đang bị khóa (mở khóa ở /studio → Luồng xử lý → Khóa phần tử, hoặc bỏ thao tác): "
+                         + "; ".join(f"thao tác #{b['index']} {b['op']} → {', '.join(b['ids'])} (khóa bởi {', '.join(x or '?' for x in b['locked_by'])})" for b in blocked))
     pricebook_path = project_pricebook(project_dir, pricebook_path)
     spec_a, _ = load_spec(project_dir, from_rev)
     spec_b = apply_patch_with_geometry(spec_a, patch, backend=backend)

@@ -967,7 +967,9 @@ def _run_agy(a, text, cfg=None, timeout=600, skills=False, images=None):
 
 def ask_metered(a, prompt, cfg=None, timeout=600, system=None, images=None, max_tokens=None, temperature=0.2):
     with _tracked(a, timeout) as act:
-        return _ask_metered(a, prompt, cfg, timeout, system, images, max_tokens, temperature, act=act)
+        res = _ask_metered(a, prompt, cfg, timeout, system, images, max_tokens, temperature, act=act)
+        act.add_usage(a.get("model") or a.get("preset") or a.get("id") or "", res[2] if len(res) > 2 else None)
+        return res
 
 
 def _ask_metered(a, prompt, cfg, timeout, system, images, max_tokens, temperature, act=None):
