@@ -60,6 +60,14 @@ button.big{font-size:15px;padding:9px 18px;border-radius:8px;font-weight:600}
 .fg .gn.CHƯA_CÓ_DỮ_LIỆU rect,.fg .gn.CHƯA_CHẠY rect{stroke:#475569}.fg .gn.TẮT{opacity:.45}.fg .gn.sub rect{fill:#0f1620}.fg .gn.sel rect{stroke:var(--acc);stroke-width:2}
 .fg .ge{fill:none;stroke:#475569;stroke-width:1.5}.fg .ge.sub{stroke-dasharray:3 3;stroke:#3b4a5e}.fg .gd{stroke:none}
 .fg .gn.ĐANG_CHẠY rect{animation:pulse 1.4s infinite}
+/* Đề bài của bạn: một trang yên tĩnh, một việc chính */
+.inp{margin:0 0 22px;padding:4px 2px}.inp .inh{font-size:21px;font-weight:600;margin:0;letter-spacing:-.2px}
+.inp textarea{width:100%;box-sizing:border-box;margin-top:10px;padding:14px 16px;font-size:15px;line-height:1.65;border-radius:12px;background:#0f151d;border:1px solid var(--line);resize:vertical;min-height:170px}
+.inp textarea:focus{outline:none;border-color:var(--acc)}.inp .ghost{border:none;background:none;color:var(--mut)}.inp .ghost:hover{color:var(--ink)}
+.inban{display:flex;align-items:center;gap:12px;margin-top:10px;padding:10px 14px;border-radius:10px;background:#0f1c33;border:1px solid #1e3a8a}.inban span{flex:1}
+.inimg{display:flex;align-items:center;gap:16px;margin-top:16px}.inimg img{width:150px;height:104px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+.inph{width:150px;height:104px;border-radius:10px;border:1px dashed var(--line);display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:12px}
+.inp .foot{margin:14px 0 0}
 .panel{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#121821;margin-bottom:12px}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-top:10px}.lbl{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin-bottom:4px}
 .ps label{display:block;font-size:12px;color:var(--mut);margin-bottom:4px}.ps input[type=number]{width:90px}
@@ -94,7 +102,7 @@ button.ghost{background:none;border-color:transparent;color:var(--mut)}button.gh
   <div id="msg"></div><div id="toast"></div>
   <div id="t-run"></div>
   <div id="t-assets" hidden></div>
-  <div id="t-req" hidden></div>
+  <div id="t-req" hidden><div id="reqIn"></div><div id="reqOut"></div></div>
   <div id="t-ai" hidden></div>
   <div id="t-flow" hidden><div class="flow" id="flow"></div><div class="row"><button id="bAdd">＋ Thêm bước</button><span class="mut small">Bấm một thẻ để sửa. Bước chỉ dùng được công cụ trong danh sách trắng — không chạy code tùy ý.</span></div></div>
   <div id="t-roles" hidden></div>
@@ -219,7 +227,7 @@ document.querySelectorAll(".tabs button[data-tab]").forEach(b=>b.onclick=()=>{cu
   document.querySelectorAll(".pl-only").forEach(e=>e.hidden=!PL_TABS.includes(curTab));document.querySelectorAll(".rd-only").forEach(e=>e.hidden=curTab!=="rounds");
   $("advTabs").hidden=!ADV.includes(curTab);$("advBtn").classList.toggle("on",ADV.includes(curTab));
   $("side").hidden=!(PL_TABS.includes(curTab)||(curTab==="assets"&&SR));
-  if(b.dataset.tab==="json")$("json").value=JSON.stringify(P,null,2);if(curTab==="run")loadRun();if(curTab==="assets")loadAssets();if(curTab==="req")loadReq();if(curTab==="ai")loadAI();history.replaceState(null,"","#"+curTab)});
+  if(b.dataset.tab==="json")$("json").value=JSON.stringify(P,null,2);if(curTab==="run")loadRun();if(curTab==="assets")loadAssets();if(curTab==="req"){loadInputs();loadReq()}if(curTab==="ai")loadAI();history.replaceState(null,"","#"+curTab)});
 $("bJson").onclick=()=>{try{P=JSON.parse($("json").value);sel=null;setDirty(true);render();validate()}catch(e){msg("JSON lỗi: "+esc(e.message),"err")}};
 $("bValidate").onclick=()=>{try{P=JSON.parse($("json").value)}catch(e){msg("JSON lỗi: "+esc(e.message),"err");return}validate()};
 $("bAdd").onclick=()=>{let i=1;while(P.steps.some(s=>s.id==="buoc_"+i))i++;const id="buoc_"+i;const [pn,pc]=Object.entries(S.checks||{})[0]||[null,{tool:Object.keys(S.tools)[0]}];P.steps.push({id,name_vi:"Bước mới",role:P.arbitration.chair,tool:pc.tool,params:pn?{preset:pn}:{},after:[],enabled:true});sel=id;setDirty(true);render()};
@@ -460,7 +468,32 @@ async function setLock(id,unlock){if(!needWho())return;const r=await api("/api/a
 /* ---------- thẻ Nội thất & cây ---------- */
 const AST={"KHỐI_VẼ":"khối vẽ","MỘT_PHẦN":"một phần là mẫu thật","MẪU_THẬT":"mẫu thật","MẪU_KHÔNG_VỪA":"mẫu đã chọn không vừa","CHƯA_DỰNG_CẢNH":"chưa dựng cảnh","ĐÃ_GỠ":"đã gỡ"};
 const REQ_CHIP={met:"ok",met_warn:"MỘT_PHẦN",not_met:"bad",conflict:"bad",unchecked:"CHƯA_CHẠY",assumed:"CŨ"};
-async function loadReq(){const el=$("t-req"),r=await api("/api/arch/requirements"+revQ());if(!r.ok){el.innerHTML=`<div class="err">${esc(r.d.error)}</div>`;return}
+/* ---------- Đề bài của bạn (đầu vào): sửa đề, ảnh mẫu; tự lưu, hoàn tác một chạm ---------- */
+let INP=null,inpT=null;
+async function loadInputs(){const el=$("reqIn");if(!el)return;const r=await api("/api/arch/inputs"+revQ());if(!r.ok){el.innerHTML="";return}INP=r.d;renderInputs()}
+function inSt(t){if($("inSt"))$("inSt").textContent=t}
+function inputsDyn(){const I=INP;if($("inUndoBox"))$("inUndoBox").innerHTML=I.can_undo?`<button class="ghost" id="inUndo">${I.redo?"↷ Làm lại":"↶ Hoàn tác"}</button>`:"";
+  if($("inBan"))$("inBan").innerHTML=I.needs_recheck?'<div class="inban"><span>Đề bài vừa đổi, hồ sơ chưa được đối chiếu lại.</span><button class="pri" id="inRe">Đối chiếu lại</button></div>':"";
+  if($("inUndo"))$("inUndo").onclick=async()=>{clearTimeout(inpT);const was=!!INP.redo,r=await api("/api/arch/inputs/save",{undo:true});if(!r.ok){msg(esc(r.d.error),"err");return}INP=r.d;INP.redo=!was;renderInputs();inSt(was?"Đã làm lại":"Đã quay lại bản trước")};
+  if($("inRe"))$("inRe").onclick=()=>startRun({only:["requirements"],params:RUN?runParams():{}})}
+function renderInputs(){const I=INP,img=I.images[0];
+  $("reqIn").innerHTML=`<div class="inp"><div class="row"><h2 class="inh">Đề bài của bạn</h2><span style="flex:1"></span><span id="inSt" class="mut small"></span><span id="inUndoBox"></span></div>
+  <textarea id="inBrief" placeholder="Bạn muốn xây gì? Công năng từng tầng, kích thước, phong cách, vật liệu…">${esc(I.brief)}</textarea><div id="inBan"></div>
+  <div class="inimg">${img?`<img src="/api/arch/inputs/image?name=${encodeURIComponent(img.name)}&v=${Math.round(img.mtime)}" alt="Ảnh mẫu">`:'<div class="inph">Chưa có ảnh mẫu</div>'}
+   <div><div>Ảnh mẫu</div><div class="mut small" style="margin:2px 0 8px">${img?esc(img.name):"Một ảnh mặt tiền bạn thích"}</div><button id="inImg">${img?"Đổi ảnh":"Thêm ảnh"}</button><input type="file" id="inFile" accept="image/png,image/jpeg,image/webp" hidden></div></div>
+  <p class="mut small foot">Đề bài dùng để đối chiếu hồ sơ bên dưới. Muốn thiết kế đổi theo đề mới, nhắn trong cửa sổ chat chính.</p></div>`;
+  inputsDyn();inSt(I.brief_mtime?"Đã lưu":"");
+  const ta=$("inBrief"),norm=x=>String(x).replace(/\r\n/g,"\n");
+  ta.oninput=()=>{INP.redo=false;inSt("Đang gõ…");clearTimeout(inpT);inpT=setTimeout(async()=>{const t=ta.value;
+    if(!t.trim()){inSt("Đề bài đang trống, chưa lưu");return}
+    if(norm(t)===norm(INP.brief)){inSt("Đã lưu");return}
+    inSt("Đang lưu…");const r=await api("/api/arch/inputs/save",{brief:t});if(!r.ok){inSt("Chưa lưu được");msg(esc(r.d.error),"err");return}
+    INP=r.d;inputsDyn();inSt("Đã lưu ✓")},1200)};
+  $("inImg").onclick=()=>$("inFile").click();
+  $("inFile").onchange=()=>{const f=$("inFile").files[0];if(!f)return;if(f.size>I.image_max_bytes){toast("Ảnh lớn quá, chọn ảnh dưới "+Math.floor(I.image_max_bytes/1e6)+" MB.");return}
+    const fr=new FileReader();fr.onload=async()=>{const b64=String(fr.result).split(",")[1]||"";inSt("Đang tải ảnh…");const r=await api("/api/arch/inputs/save",{image_name:f.name,image_b64:b64});
+      if(!r.ok){inSt("");msg(esc(r.d.error),"err");return}INP=r.d;renderInputs();inSt("Đã đổi ảnh ✓")};fr.readAsDataURL(f)}}
+async function loadReq(){const el=$("reqOut"),r=await api("/api/arch/requirements"+revQ());if(!r.ok){el.innerHTML=`<div class="err">${esc(r.d.error)}</div>`;return}
   const d=r.d,st=d.statuses||{};if(d.missing){el.innerHTML=`<div class="panel">Bản này chưa chạy bước <b>Đối chiếu đề bài</b>. Bấm chạy bước đó ở thẻ Luồng (AI tách đề một lần, code chấm).</div>`;return}
   if(d.error){el.innerHTML=`<div class="panel err">${esc(d.error)}</div>`;return}
   const chip=s=>`<span class="chip ${REQ_CHIP[s]||""}">${esc(st[s]||s)}</span>`;
@@ -584,7 +617,7 @@ function renderAI(){const U=AI.usage||{};
    <table><tr><th>Vai</th><th>Model</th><th>Vào</th><th>Ra</th><th>USD</th></tr>${U.calls.map(c=>`<tr><td>${esc(c.agent_role)}</td><td class="small">${esc(c.model)}</td><td>${c.input_tokens}</td><td>${c.output_tokens}</td><td>${c.usd}</td></tr>`).join("")}</table>`:'<p class="mut small">Chưa có usage.json cho revision này.</p>'}`;
   $("aiSave").onclick=async()=>{const vals={};document.querySelectorAll("[data-ai]").forEach(el=>{const k=el.dataset.ai;vals[k]=el.type==="checkbox"?el.checked:(el.type==="number"?Number(el.value):el.value)});
     const r=await api("/api/arch/roles",{values:vals});msg(r.ok?"Đã lưu cấu hình vai.":esc(r.d.error),r.ok?"okm":"err");if(r.ok)loadAI()}}
-$("rev").addEventListener("change",()=>{if(curTab==="run")loadRun(true);if(curTab==="assets")loadAssets();if(curTab==="req")loadReq();if(curTab==="ai")loadAI()});
+$("rev").addEventListener("change",()=>{if(curTab==="run")loadRun(true);if(curTab==="assets")loadAssets();if(curTab==="req"){loadInputs();loadReq()}if(curTab==="ai")loadAI()});
 pollJob();
 
 window.onbeforeunload=()=>dirty?"":undefined;

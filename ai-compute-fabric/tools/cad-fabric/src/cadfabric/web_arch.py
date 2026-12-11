@@ -296,6 +296,57 @@ def flow_state(sess, project_dir: str, query: dict):
     return 200, out
 
 
+def inputs_state(sess, project_dir: str, query: dict):
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd = _arch_project(project_dir)
+    if not pd:
+        return 400, {"error": "chưa mở dự án kiến trúc"}
+    from .arch import inputs
+    return 200, inputs.state(pd)
+
+
+def inputs_image(sess, project_dir: str, query: dict):
+    """-> (code, bytes|dict, ctype)"""
+    if not sess.local:
+        return 403, {"error": "local only"}, "application/json"
+    pd = _arch_project(project_dir)
+    if not pd:
+        return 400, {"error": "chưa mở dự án kiến trúc"}, "application/json"
+    from .arch import inputs
+    try:
+        data, ct = inputs.image_bytes(pd, _q(query, "name"))
+        return 200, data, ct
+    except (OSError, ValueError) as e:
+        return 404, {"error": str(e)[:200]}, "application/json"
+
+
+def inputs_save(sess, project_dir: str, body: dict):
+    """body: {brief: text} | {undo: true} | {image_name, image_b64}"""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd = _arch_project(project_dir)
+    if not pd:
+        return 400, {"error": "chưa mở dự án kiến trúc"}
+    from .arch import inputs
+    import base64
+    import binascii
+    try:
+        if body.get("undo"):
+            return 200, {"ok": True, **inputs.undo_brief(pd)}
+        if "brief" in body:
+            return 200, {"ok": True, **inputs.save_brief(pd, body.get("brief"))}
+        if body.get("image_b64"):
+            try:
+                raw = base64.b64decode(str(body["image_b64"]), validate=True)
+            except (binascii.Error, ValueError):
+                return 400, {"error": "ảnh gửi lên bị hỏng"}
+            return 200, {"ok": True, **inputs.save_image(pd, str(body.get("image_name") or ""), raw)}
+    except (OSError, ValueError) as e:
+        return 400, {"error": str(e)[:300]}
+    return 400, {"error": "không có gì để lưu"}
+
+
 def flow_graph(sess, project_dir: str, query: dict):
     """The flow as a graph (steps, ArchViz sub-steps with status and seconds) plus its Mermaid text, for the /studio diagram and its export."""
     if not sess.local:
