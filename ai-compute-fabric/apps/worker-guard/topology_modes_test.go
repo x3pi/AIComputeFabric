@@ -48,7 +48,7 @@ func TestLlamaEngineRPCWorkerArgs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	expected := []string{"-H", "0.0.0.0", "-p", "50052", "-c"}
+	expected := []string{"-H", "0.0.0.0", "-p", "50052"}
 	if strings.Join(args, " ") != strings.Join(expected, " ") {
 		t.Errorf("expected args %v, got %v", expected, args)
 	}
@@ -118,7 +118,7 @@ func TestConfigureOptionsEmptyModeResetsToStandalone(t *testing.T) {
 func TestRPCWorkerDefaultsToLoopback(t *testing.T) {
 	eng := &LlamaEngine{Bin: "x", Mode: "rpc-worker"}
 	args, _ := eng.Args()
-	if strings.Join(args, " ") != "-H 127.0.0.1 -p 50052 -c" {
+	if strings.Join(args, " ") != "-H 127.0.0.1 -p 50052" {
 		t.Errorf("got %v", args)
 	}
 }
@@ -337,7 +337,7 @@ func TestLlamaEngineCPUAffinityAndMutationChecks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rpc-worker Args() failed: %v", err)
 	}
-	if !reflect.DeepEqual(rpcArgs, []string{"-H", "127.0.0.1", "-p", "50052", "-c"}) {
+	if !reflect.DeepEqual(rpcArgs, []string{"-H", "127.0.0.1", "-p", "50052"}) {
 		t.Fatalf("CPU flags leaked into rpc-worker args: %v", rpcArgs)
 	}
 	eng.Mode = "smart_1gpu"
@@ -360,5 +360,22 @@ func TestLlamaEngineCPUAffinityAndMutationChecks(t *testing.T) {
 		if _, err := cp.Args(); err == nil {
 			t.Errorf("mutation #%d should have been rejected, but Args() succeeded", idx)
 		}
+	}
+}
+
+// The on-disk tensor cache is opt-in: a full disk leaves truncated cache files that ggml-rpc-server loads without checking.
+func TestRPCWorkerTensorCacheIsOptIn(t *testing.T) {
+	eng := &LlamaEngine{Mode: "rpc-worker"}
+	off, err := eng.Args()
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.RPCCache = true
+	on, err := eng.Args()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(off, " "), "-c") || !reflect.DeepEqual(on[len(on)-1], "-c") {
+		t.Fatalf("cache must be off by default and on only when asked: off=%v on=%v", off, on)
 	}
 }

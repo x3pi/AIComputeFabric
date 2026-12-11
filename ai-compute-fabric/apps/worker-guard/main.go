@@ -72,6 +72,7 @@ func serve(stop <-chan struct{}) {
 		workerID      = flag.String("worker-id", "", "worker id (default: hostname)")
 		rpcServerBin  = flag.String("rpc-server-bin", "", "path to ggml-rpc-server executable (default: search next to --llama-server)")
 		rpcPort       = flag.Int("rpc-port", 50052, "port for ggml-rpc-server when in rpc-worker mode")
+		rpcCache      = flag.Bool("rpc-cache", false, "let ggml-rpc-server cache tensors on disk (-c); unsafe when the disk can fill up")
 		rpcServers    = flag.String("rpc-servers", "", "default --rpc server address(es) for llama-server")
 		splitMode     = flag.String("split-mode", "layer", "--split-mode for llama-server (layer or row)")
 		tensorSplit   = flag.String("tensor-split", "", "--tensor-split for llama-server (e.g. 1,1)")
@@ -99,8 +100,8 @@ func serve(stop <-chan struct{}) {
 		Bin: *bin, Model: *model, Lora: *lora, Host: *engineHost, Port: *port, Ctx: *ctx, Parallel: *par, NGL: *ngl, FlashAttn: *fa, KVType: *kvType,
 		LogPath: *logPath, StartTimeout: *startTimeout, Grace: 500 * time.Millisecond,
 		Mode: *mode, NCpuMoe: *nCpuMoe, RPCServers: *rpcServers, SplitMode: *splitMode, TensorSplit: *tensorSplit, RPCPort: *rpcPort,
-		RPCServerBin: *rpcServerBin,
-		Threads:      *threads, ThreadsBatch: *threadsBatch, CPURange: *cpuRange, CPURangeBatch: *cpuRangeBatch, CPUStrict: *cpuStrict, LoadMode: *loadMode,
+		RPCServerBin: *rpcServerBin, RPCCache: *rpcCache,
+		Threads: *threads, ThreadsBatch: *threadsBatch, CPURange: *cpuRange, CPURangeBatch: *cpuRangeBatch, CPUStrict: *cpuStrict, LoadMode: *loadMode,
 	}
 	cfg := Config{HeadroomMiB: *headroom, ResumeStable: *stable, Poll: *poll, FastPoll: *fastPoll, NearMarginMiB: *near, StateFile: sf, HealthInterval: *healthEvery, HealthFailures: *healthFails}
 	if *slEvictURL != "" {

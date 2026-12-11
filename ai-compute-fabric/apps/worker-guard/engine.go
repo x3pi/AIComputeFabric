@@ -157,6 +157,10 @@ type LlamaEngine struct {
 	TensorSplit  string // --tensor-split (e.g. "1,1")
 	RPCPort      int    // port for ggml-rpc-server
 	RPCServerBin string // path to ggml-rpc-server executable
+	// RPCCache passes -c to ggml-rpc-server (tensor cache on disk). Off by default: when the disk fills, the server writes
+	// truncated cache files and later loads them without a size check, so the card silently runs half-written weights
+	// (2026-12-07, server1: garbage answers for days until the 54 GB cache was deleted).
+	RPCCache bool
 
 	// Host-specific CPU thread & affinity settings (Pha T6, KE_HOACH_TOI_UU_CPU_KV_NCMOE.md)
 	Threads       int    // -t (--threads)
@@ -272,7 +276,11 @@ func (e *LlamaEngine) Args() ([]string, error) {
 		if host == "" { // GGML RPC has no authentication: never listen on all interfaces unless the operator asked (--engine-host)
 			host = "127.0.0.1"
 		}
-		return []string{"-H", host, "-p", strconv.Itoa(port), "-c"}, nil
+		args := []string{"-H", host, "-p", strconv.Itoa(port)}
+		if e.RPCCache {
+			args = append(args, "-c")
+		}
+		return args, nil
 	}
 
 	fa, kv := e.FlashAttn, e.KVType
