@@ -53,6 +53,13 @@ button.big{font-size:15px;padding:9px 18px;border-radius:8px;font-weight:600}
 .node.XONG .nd{background:#22c55e}.node.CŨ .nd{background:#eab308}.node.LỖI .nd{background:#ef4444}.node.ĐANG_CHẠY .nd{background:#3b82f6;animation:pulse 1.2s infinite}.node.off{opacity:.45}
 .pz{display:inline-block;width:7px;height:9px;border-left:2px solid currentColor;border-right:2px solid currentColor;margin:0 2px;vertical-align:-1px}
 .node.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}@keyframes pulse{50%{opacity:.3}}
+/* sơ đồ luồng (SVG): bước + bước con, màu theo trạng thái */
+.fg{overflow:auto;border:1px solid var(--line);border-radius:10px;background:#0e131b;padding:6px 4px;margin-bottom:10px}.fgbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 6px}
+.fg svg{display:block}.fg .gn{cursor:pointer}.fg .gn rect{fill:#121821;stroke:#334155;stroke-width:1.2}.fg .gn text{fill:#e5e7eb;font-size:12px}.fg .gn .t2{fill:#94a3b8;font-size:10.5px}.fg .gn .tg{fill:#94a3b8;font-size:12px}
+.fg .gn.XONG rect{stroke:#22c55e}.fg .gn.CŨ rect{stroke:#eab308}.fg .gn.LỖI rect{stroke:#ef4444;fill:#2a1416}.fg .gn.ĐANG_CHẠY rect{stroke:#3b82f6;stroke-width:2}.fg .gn.CÓ_ĐẦU_RA rect{stroke:#15803d;stroke-dasharray:4 3}
+.fg .gn.CHƯA_CÓ_DỮ_LIỆU rect,.fg .gn.CHƯA_CHẠY rect{stroke:#475569}.fg .gn.TẮT{opacity:.45}.fg .gn.sub rect{fill:#0f1620}.fg .gn.sel rect{stroke:var(--acc);stroke-width:2}
+.fg .ge{fill:none;stroke:#475569;stroke-width:1.5}.fg .ge.sub{stroke-dasharray:3 3;stroke:#3b4a5e}.fg .gd{stroke:none}
+.fg .gn.ĐANG_CHẠY rect{animation:pulse 1.4s infinite}
 .panel{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#121821;margin-bottom:12px}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-top:10px}.lbl{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin-bottom:4px}
 .ps label{display:block;font-size:12px;color:var(--mut);margin-bottom:4px}.ps input[type=number]{width:90px}
@@ -282,7 +289,8 @@ async function startRun(body,url){if(!needWho())return;const r=await api(url||"/
 
 /* ---------- thẻ Luồng xử lý ---------- */
 async function loadRun(keepLog){const r=await api("/api/arch/flow"+revQ());if(!r.ok){$("t-run").innerHTML=`<div class="err">${esc(r.d.error)}</div>`;return}RUN=r.d;
-  const l=await api("/api/arch/locks"+revQ());LK=l.ok?l.d:{locks:{},elements:[]};renderRun(keepLog)}
+  const l=await api("/api/arch/locks"+revQ());LK=l.ok?l.d:{locks:{},elements:[]};
+   if(RUN.project&&!RUN.empty){const g=await api("/api/arch/flow/graph"+revQ());GR=g.ok?g.d:null}else GR=null;renderRun(keepLog)}
 function paramInputs(s){const ps=s.params||{},h=s.params_help||{};return Object.keys(ps).map(k=>{const v=ps[k],t=(RUN.param_spec||{})[k];let inp;
   if(t==="bool")inp=`<input type="checkbox" style="width:auto" data-p="${esc(s.id)}|${k}" ${v?"checked":""}>`;
   else if((RUN.flow.param_choices||{})[k])inp=`<select data-p="${esc(s.id)}|${k}">${Object.entries(RUN.flow.param_choices[k]).map(([o,l])=>`<option value="${esc(o)}" ${v===o?"selected":""}>${esc(l)}</option>`).join("")}</select>`;
@@ -291,6 +299,7 @@ function paramInputs(s){const ps=s.params||{},h=s.params_help||{};return Object.
   const L=(RUN.flow.param_labels||{})[k]||k;return t==="bool"?`<label title="${esc(h[k]||"")}">${inp} ${esc(L)}</label>`:`<label title="${esc(h[k]||"")}">${esc(L)}<br>${inp}</label>`}).join("")}
 const STS={"XONG":"xong","CŨ":"cũ","CHƯA_CHẠY":"chưa chạy","LỖI":"lỗi","ĐANG_CHẠY":"đang chạy","TẮT":"tắt"};
 let RSEL=null, JOB={status:"idle"}, saveT=null;
+let GR=null, GEXP={archviz:true};          // GR = sơ đồ luồng từ /api/arch/flow/graph; GEXP = bước nào đang mở rộng bước con
 const short=s=>s?(s.short_vi||s.name_vi||s.id):"";
 function heroState(){const R=RUN,en=R.steps.filter(s=>s.enabled!==false);const cur=en.find(s=>s.status==="ĐANG_CHẠY");
   const ch=JOB.status!=="running"?chatHero():null;if(ch){if(cur){ch.step=cur.id}return ch}
@@ -317,6 +326,43 @@ function budgetVal(){const n=(id,f)=>{const e=$(id);if(!e)return null;const v=e.
   const b={max_usd:n("bgUsd",parseFloat),max_model_calls:n("bgCalls",x=>parseInt(x,10)),keep_runs:n("bgKeep",x=>parseInt(x,10))};
   Object.keys(b).forEach(k=>{if(b[k]===null||isNaN(b[k]))delete b[k]});return b}
 const runParams=()=>{const o={};RUN.flow.steps.forEach(s=>o[s.id]=s.params||{});return o};
+/* ---------- sơ đồ luồng (SVG) ---------- */
+const GSUB={"CÓ_ĐẦU_RA":"có đầu ra","CHƯA_CÓ_DỮ_LIỆU":"chưa có nhật ký","XONG":"xong","ĐANG_CHẠY":"đang chạy","LỖI":"lỗi"};
+function fmtSec(s){if(s==null||s==="")return"";s=+s;return s<90?Math.round(s)+" s":s<5400?(s/60).toFixed(1)+" phút":(s/3600).toFixed(1)+" giờ"}
+function wrapTxt(t,n,k){const w=String(t).split(" "),L=[];let c="";w.forEach(x=>{if((c+" "+x).trim().length>n&&c){L.push(c);c=x}else c=(c+" "+x).trim()});if(c)L.push(c);return L.slice(0,k||2)}
+const subLines=m=>wrapTxt(m.label,19,3),subH=m=>41+14*(subLines(m).length-1);   // sub-step box grows with its label so the status line never collides
+function graphSvg(G){
+  const steps=G.nodes.filter(n=>n.kind==="step"),subs=p=>G.nodes.filter(n=>n.parent===p);
+  const W=160,H=58,GX=46,GY=12,X0=10,Y0=12,pos={};let maxY=Y0+H;
+  steps.forEach((s,i)=>{pos[s.id]={x:X0+i*(W+GX),y:Y0,w:W,h:H}});
+  steps.forEach(s=>{if(!GEXP[s.id])return;let y=Y0+H+26;subs(s.id).forEach(m=>{const h=subH(m);pos[m.id]={x:pos[s.id].x+6,y,w:W-12,h};y+=h+GY;maxY=Math.max(maxY,y)})});
+  const width=X0*2+steps.length*(W+GX)-GX,height=maxY+8,byId=Object.fromEntries(G.nodes.map(n=>[n.id,n]));
+  let o=`<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg"><defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#64748b"/></marker></defs>`;
+  G.edges.forEach(e=>{const a=pos[e.from],b=pos[e.to];if(!a||!b)return;
+    if(e.kind==="flow"){const x1=a.x+a.w,y1=a.y+a.h/2,x2=b.x,y2=b.y+b.h/2,dx=(x2-x1)/2;o+=`<path class="ge" d="M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}" marker-end="url(#ar)"/>`}
+    else{const x=a.x+a.w/2,y1=a.y+a.h,y2=b.y;o+=`<path class="ge sub" d="M${x},${y1} L${x},${y2}" marker-end="url(#ar)"/>`}});
+  G.nodes.forEach(n=>{const q=pos[n.id];if(!q)return;const sub=n.kind==="substep",lines=sub?subLines(n):wrapTxt(n.order+". "+n.label,21);
+    const st=sub?(GSUB[n.status]||n.status):(STS[n.status]||n.status),t2=[st,fmtSec(n.seconds)].filter(Boolean).join(" · ")+(n.pause_before?" · ⏸":"");
+    const dot={XONG:"#22c55e","CŨ":"#eab308","LỖI":"#ef4444","ĐANG_CHẠY":"#3b82f6","CÓ_ĐẦU_RA":"#15803d"}[n.status]||"#475569";
+    const attr=sub?`data-sub="${esc(n.id)}"`:`data-node="${esc(n.id)}"`,has=!sub&&subs(n.id).length;
+    o+=`<g class="gn ${esc(n.status)} ${sub?"sub":"step"}${!sub&&n.id===RSEL?" sel":""}" ${attr} transform="translate(${q.x},${q.y})"><title>${esc(n.title||n.label)}</title><rect width="${q.w}" height="${q.h}" rx="10"/><circle class="gd" cx="12" cy="13" r="4.5" fill="${dot}"/>`;
+    lines.forEach((l,i)=>{o+=`<text x="24" y="${17+i*14}">${esc(l)}</text>`});
+    o+=`<text class="t2" x="12" y="${q.h-8}">${esc(t2)}</text>`;
+    if(has)o+=`<text class="tg" x="${q.w-18}" y="17" data-gtoggle="${esc(n.id)}">${GEXP[n.id]?"▾":"▸"}</text>`;
+    o+=`</g>`});
+  return o+`</svg>`}
+function graphBlock(pipe){if(!GR||!GR.graph)return`<div class="pipe">${pipe}</div>`;
+  return`<div class="fgbar"><b>Sơ đồ luồng</b><span class="mut small">${esc(GR.graph.project||"")} · ${esc(GR.graph.rev||"")} · bấm ▸/▾ để mở các bước con · bấm nút để xem chi tiết</span><span style="flex:1"></span><button id="gExp">${Object.values(GEXP).some(v=>v)?"Thu gọn":"Mở rộng"} bước con</button><button id="gMm">⬇ Mermaid</button><button id="gJs">⬇ JSON</button></div><div class="fg" id="flowGraph">${graphSvg(GR.graph)}</div>`}
+function subDetail(id){const n=GR&&GR.graph.nodes.find(x=>x.id===id);if(!n)return"";
+  return`<div class="panel"><div class="row"><b>${esc(n.title)}</b><span class="chip ${esc(n.status)}">${esc(GSUB[n.status]||n.status)}</span><span class="mut small">bước con của ${esc(n.parent)}${n.seconds!=null?" · "+fmtSec(n.seconds):""}</span></div><p class="mut small" style="margin:6px 0 0">${n.status==="CHƯA_CÓ_DỮ_LIỆU"?"Chưa có lần chạy nào ghi lại bước con này (chạy bước qua trang này để có thời gian từng pha).":n.status==="CÓ_ĐẦU_RA"?"Có tệp đầu ra của pha này nhưng không có nhật ký thời gian (chạy bằng cách khác, hoặc trước khi có sơ đồ).":"Lấy từ nhật ký lần chạy gần nhất có ghi pha."}</p></div>`}
+function dlText(name,text,mime){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:mime}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+function bindGraph(){if(!GR||!GR.graph)return;const R=RUN;
+  document.querySelectorAll("[data-gtoggle]").forEach(t=>t.onclick=e=>{e.stopPropagation();GEXP[t.dataset.gtoggle]=!GEXP[t.dataset.gtoggle];renderRun(true)});
+  if($("gExp"))$("gExp").onclick=()=>{const open=Object.values(GEXP).some(v=>v);GR.graph.nodes.filter(n=>n.kind==="step").forEach(n=>{if(GR.graph.nodes.some(m=>m.parent===n.id))GEXP[n.id]=!open});renderRun(true)};
+  document.querySelectorAll("[data-sub]").forEach(g=>g.onclick=()=>{document.querySelectorAll("#flowGraph .gn").forEach(x=>x.classList.toggle("sel",x===g));$("nodeDetail").innerHTML=subDetail(g.dataset.sub)});
+  const base=(GR.graph.project||"flow")+"_"+(GR.graph.rev||"");
+  if($("gMm"))$("gMm").onclick=()=>dlText(base+"_flow.mmd",GR.mermaid,"text/plain");
+  if($("gJs"))$("gJs").onclick=()=>dlText(base+"_flow.json",GR.json,"application/json")}
 function renderRun(keepLog){const R=RUN,oldLog=keepLog&&$("jobLog")?$("jobLog").textContent:"";
   if(!R.project){$("t-run").innerHTML='<div class="hero"><div class="hl">Chưa mở dự án kiến trúc</div><div class="sub">Mở thư mục dự án (có thư mục <code>revisions/</code>) trong cửa sổ CadFabric chính, rồi quay lại trang này.</div></div>';return}
   const H0=heroState();if(!RSEL||!R.steps.some(s=>s.id===RSEL))RSEL=H0.step||R.steps[R.steps.length-1].id;
@@ -324,7 +370,7 @@ function renderRun(keepLog){const R=RUN,oldLog=keepLog&&$("jobLog")?$("jobLog").
     <span class="nd"></span><span class="nn">${i+1}. ${esc(short(s))}</span><span class="ns">${esc(STS[s.status]||s.status)}${s.pause_before?' · <span class="pz" title="dừng lại trước bước này"></span>':""}</span></button>`).join("");
   const locks=LK.locks||{},lockIds=Object.keys(locks),B=R.flow.budget||{},running=JOB.status==="running";
   $("t-run").innerHTML=`<div class="hero ${H0.cls}" id="hero"><div class="row"><span class="hicon">${H0.icon}</span><div style="flex:1;min-width:0"><div class="hl">${H0.hl}</div><div class="sub" id="heroSub">${H0.sub}</div></div>${H0.btn}</div></div>
-  <div class="pipe">${pipe}</div><div id="nodeDetail">${nodeDetail(R.steps.find(s=>s.id===RSEL))}</div>
+  ${graphBlock(pipe)}<div id="nodeDetail">${nodeDetail(R.steps.find(s=>s.id===RSEL))}</div>
   <details class="fold" id="dLog" ${running||oldLog?"open":""}><summary>Nhật ký việc đang chạy</summary><pre class="log" id="jobLog"></pre></details>
   <details class="fold" id="dHist"><summary>🕘 Lịch sử chạy <span class="mut" id="histSum"></span></summary>
    <p class="mut small">Mỗi lần chạy: bước nào chạy bao lâu, gọi AI nào (mô hình, token, USD), tệp đầu ra nào thật sự đổi so với lần trước.</p><div id="runsBox" class="small mut">Đang tải…</div><div id="runDetail"></div></details>
@@ -350,6 +396,7 @@ function renderRun(keepLog){const R=RUN,oldLog=keepLog&&$("jobLog")?$("jobLog").
   document.querySelectorAll("[data-unlock]").forEach(b=>b.onclick=()=>setLock(b.dataset.unlock,true));
   document.querySelectorAll("[data-node]").forEach(b=>b.onclick=()=>{RSEL=b.dataset.node;document.querySelectorAll("[data-node]").forEach(x=>x.classList.toggle("sel",x===b));$("nodeDetail").innerHTML=nodeDetail(R.steps.find(s=>s.id===RSEL));bindNode()});
   document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>startRun({start:b.dataset.go,params:runParams()}));
+  bindGraph();
   if($("hStop"))$("hStop").onclick=async()=>{const r=await api("/api/arch/job/stop",{});toast(esc(r.d.note||r.d.error||""))};
   bindNode();
   ["bgUsd","bgCalls","bgKeep"].forEach(id=>$(id).onchange=()=>autosave(false));

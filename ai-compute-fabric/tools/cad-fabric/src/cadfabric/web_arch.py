@@ -296,6 +296,21 @@ def flow_state(sess, project_dir: str, query: dict):
     return 200, out
 
 
+def flow_graph(sess, project_dir: str, query: dict):
+    """The flow as a graph (steps, ArchViz sub-steps with status and seconds) plus its Mermaid text, for the /studio diagram and its export."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd = _arch_project(project_dir)
+    if not pd:
+        return 400, {"error": "chưa mở dự án kiến trúc"}
+    from .arch import flow_graph as FG
+    try:
+        g = FG.graph_for(pd, _q(query, "rev"))
+    except (OSError, ValueError) as e:
+        return 400, {"error": str(e)[:400]}
+    return 200, {"graph": g, "mermaid": FG.to_mermaid(g), "json": FG.export_json(g)}
+
+
 def flow_save(sess, project_dir: str, body: dict):
     if not sess.local:
         return 403, {"error": "local only"}

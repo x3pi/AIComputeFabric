@@ -18,6 +18,7 @@ import zipfile
 from ... import config as _cf_config, viewers
 from ...cq_backend import NOWIN
 from .. import engine as arch_engine
+from .. import flow_graph as _fg
 from ..flow_record import recorded
 from . import director, photoreal as photoreal_mod, qa, registry
 
@@ -102,6 +103,7 @@ def run_archviz_studio(
     spec, _ = arch_engine.load_spec(project_dir, rev)
     base_spec_snapshot = json.loads(json.dumps(spec))
 
+    _fg.mark("baseline")
     # --- M0: BASELINE INVENTORY & IMMUTABLE ENGINEERING HASH SNAPSHOT ---
     pre_hashes = _collect_engineering_hashes(rdir)
     _iss_p = os.path.join(rdir, "build", "issues.json")
@@ -148,9 +150,11 @@ def run_archviz_studio(
         json.dump(baseline_report, fb, ensure_ascii=False, indent=2)
 
     # --- M1: SYNC VERIFIED CC0 ASSETS, QWEN ART DIRECTION & SCENE GRAPH COMPOSITION ---
+    _fg.mark("sync_assets")
     sync_report = registry.sync_curated_cc0_assets(cfg) if sync_assets else {"skipped_sync": True}
     # Download before drawing: every furniture / plant / lamp type nobody chose for gets the best fitting real model
     # (asset_search.fixture_choice.auto_choose). Runs before the registry is read so new downloads are in this scene.
+    _fg.mark("auto_choose")
     from . import asset_search as _as
     try:
         auto_choices = _as.auto_choose(project_dir, rev, cfg=cfg, online=bool(sync_assets)) if not _repair_round else {"skipped": "repair round"}
@@ -158,6 +162,7 @@ def run_archviz_studio(
         auto_choices = {"error": str(e)[:300]}
     # Then every category the data rules place (street trees / lamps, people, motorbikes) that still has no approved
     # model: find, filter (name / tag / real size) and import one (asset_search.category_fill).
+    _fg.mark("auto_fill")
     try:
         fill_report = _as.auto_fill_categories(av_rules, spec.get("typology_id") or "", cfg=cfg, online=bool(sync_assets)) \
             if not _repair_round else {"skipped": "repair round"}
@@ -165,6 +170,7 @@ def run_archviz_studio(
         fill_report = {"error": str(e)[:300]}
     # Render-only licensed assets (vault, redistribute_model = false) may be rendered but are stripped from the
     # delivered GLB/.blend inside Blender (render_only_asset_ids).
+    _fg.mark("compose_scene")
     approved_reg = registry.load_approved_registry(cfg, allow_redistribution_only=False)
     # Textures/HDRIs end up embedded in the GLB and cannot be stripped -> render-only applies to 3D models only.
     approved_reg = {a: r for a, r in approved_reg.items() if r.get("commercial_render") and (r.get("redistribute_model") or r.get("kind") == "model_3d")}
@@ -218,6 +224,7 @@ def run_archviz_studio(
         except (OSError, ValueError):
             pass
 
+    _fg.mark("blender_render")
     # --- M2: HEADLESS BLENDER ARCHVIZ RENDER, 360° PANORAMA, WALKTHROUGH FRAMES & PBR WEB GLB (with idempotent resume support!) ---
     cached_web_glb = os.path.join(archviz_dir, "viewer", "building_visual_web.glb")
     cached_pano = os.path.join(archviz_dir, "panorama", "living_lounge_360.png")
@@ -289,6 +296,7 @@ def run_archviz_studio(
     with open(os.path.join(reports_dir, "So_Thieu_Mau_3D.md"), "w", encoding="utf-8") as f:
         f.write(director.asset_gap_markdown(gap_reg, str(spec.get("project_id") or ""), rev))
 
+    _fg.mark("photoreal")
     # --- M2.5: STAGE-2 GEOMETRY-LOCKED PHOTOREAL STUDIO PASS (`renders/cycles_truth/` -> `renders/photoreal_hero/` -> `renders/final/`) ---
     photoreal_res = photoreal_mod.run_photoreal_pass(
         archviz_dir=archviz_dir,
@@ -300,6 +308,7 @@ def run_archviz_studio(
         enabled=photoreal,
     )
 
+    _fg.mark("postfx")
     # --- Post-fx (no AI; archviz_rules.postfx.shots maps a file-name prefix to a profile): graded copies go to
     #     renders/post/ so the delivered renders/final set and the gates are untouched. ---
     postfx_res = {"enabled": False}
@@ -336,6 +345,7 @@ def run_archviz_studio(
                 ab_before = key
                 break
 
+    _fg.mark("gates")
     # --- M3: VERIFY `G01..G10` HARD GATES, RUN EXTERNAL VISUAL CRITIC & WRITE `usage.json` ---
     post_hashes = _collect_engineering_hashes(rdir)
     post_spec, _ = arch_engine.load_spec(project_dir, rev)
@@ -562,6 +572,7 @@ def run_archviz_studio(
                 shutil.copy2(rf, os.path.join(src_renders_dir, os.path.basename(rf)))
 
     # --- PACKAGE `Ho_So_Ban_Giao_<rev>_ArchViz.zip` (Section 17 folder structure!) ---
+    _fg.mark("package")
     zip_out = out_zip or os.path.join(project_dir, f"Ho_So_Ban_Giao_{rev}_ArchViz.zip")
     manifest_entries = []
     with zipfile.ZipFile(zip_out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -616,6 +627,7 @@ def run_archviz_studio(
             json.dump(deliv_man, fd, ensure_ascii=False, indent=2)
         zf.write(deliv_path, "delivery_manifest.json")
 
+    _fg.mark(None)
     return {
         "revision": rev,
         "archviz_dir": archviz_dir,

@@ -1,0 +1,18 @@
+{
+  "schema": "cadfabric.flow_substeps.v1",
+  "_note": "Bước con của từng bước trong luồng (dữ liệu, không viết cứng trong mã). id = tên pha mà mã gọi flow_graph.mark(id) khi chạy; evidence = đường dẫn (tính từ thư mục archviz/ của revision) cho biết pha đã có đầu ra, dùng khi chưa có nhật ký chạy. Sơ đồ ở /studio (thẻ Luồng) và lệnh xuất Mermaid/JSON đọc tệp này.",
+  "substeps": {
+    "archviz": [
+      {"id": "baseline", "name_vi": "Kiểm kê bản gốc, khoá phần kỹ thuật", "evidence": "reports/baseline.json"},
+      {"id": "sync_assets", "name_vi": "Đồng bộ kho mẫu CC0", "evidence": null},
+      {"id": "auto_choose", "name_vi": "Tự chọn mẫu theo SKU", "evidence": null},
+      {"id": "auto_fill", "name_vi": "Tự lấp nhóm thiếu (cây, đèn, người, xe)", "evidence": null},
+      {"id": "compose_scene", "name_vi": "Dựng cảnh: nghệ thuật, người, xe, cây", "evidence": "scene/scene_manifest.json"},
+      {"id": "blender_render", "name_vi": "Render Blender (Cycles)", "evidence": "renders/final"},
+      {"id": "photoreal", "name_vi": "Hậu kỳ AI photoreal", "evidence": "renders/photoreal_hero"},
+      {"id": "postfx", "name_vi": "Hậu kỳ ảnh: tông, bloom, nét", "evidence": "renders/post"},
+      {"id": "gates", "name_vi": "Cổng kiểm tra G01–G16, chấm điểm", "evidence": "reports/qa_report.json"},
+      {"id": "package", "name_vi": "Đóng gói ZIP bàn giao", "evidence": "delivery_manifest.json"}
+    ]
+  }
+}
