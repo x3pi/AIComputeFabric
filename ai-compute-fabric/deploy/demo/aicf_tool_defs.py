@@ -36,8 +36,10 @@ class Result:
     ok: bool = True
 
 
-def now_vn() -> str:
-    return time.strftime("%H:%M %d/%m/%Y", time.localtime())
+def now_vn(fmt: str = "%H:%M %d/%m/%Y") -> str:
+    """Vietnam wall-clock time, whatever the host's timezone is (server1 runs in UTC)."""
+    from datetime import datetime
+    return datetime.now(TZ).strftime(fmt)
 
 
 # ---------------------------------------------------------------- tiny cache + http
@@ -220,7 +222,7 @@ def _weather(place: str, days: int, vn_only: bool = False) -> tuple[str, str]:
     for i in range(min(days, len(d["time"]))):
         lines.append(f"{d['time'][i]}: {WCODE.get(d['weather_code'][i], 'không rõ')}, {d['temperature_2m_min'][i]}–{d['temperature_2m_max'][i]}°C, "
                      f"xác suất mưa tối đa {d['precipitation_probability_max'][i]}%, lượng mưa {d['precipitation_sum'][i]} mm" + (" (ngày mai)" if i == 1 else " (hôm nay)" if i == 0 else ""))
-    return "\n".join(lines), time.strftime("%H:%M %d/%m/%Y")
+    return "\n".join(lines), now_vn()
 
 
 def _one_place(place: str, days: int) -> tuple[str, str, str]:
@@ -276,7 +278,7 @@ def match_rates(text: str):
 
 @cached(300)
 def _vcb() -> tuple[dict, str]:
-    d = http_json("https://www.vietcombank.com.vn/api/exchangerates?date=" + time.strftime("%Y-%m-%d"))
+    d = http_json("https://www.vietcombank.com.vn/api/exchangerates?date=" + now_vn("%Y-%m-%d"))
     return {x["currencyCode"]: x for x in d["Data"]}, d.get("UpdatedDate", "")[:16].replace("T", " ")
 
 
@@ -621,7 +623,7 @@ def html_to_text(h: str) -> str:
 def _page(url: str) -> tuple[str, str, str]:
     final, raw = fetch_public(url)
     t = html_to_text(raw) if "<" in raw[:2000] else raw
-    return final, t[:MAX_PAGE_CHARS], time.strftime("%H:%M %d/%m/%Y")
+    return final, t[:MAX_PAGE_CHARS], now_vn()
 
 
 def run_url(q: str) -> list[Result]:

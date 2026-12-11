@@ -100,6 +100,7 @@ class Config:
     flow_id = ""
     langflow_key = ""
     lookup_timeout = 40.0
+    router_keywords = False  # True: the router writes the search words itself and the flow has no LLM step (NEWS_ROUTER_KEYWORDS=1)
 
 
 _CACHE: dict[str, tuple[float, str, str]] = {}   # key -> (monotonic time, articles, wall-clock label)
@@ -133,7 +134,7 @@ def fetch_news(question: str, cfg: type[Config] = Config) -> tuple[str | None, s
     if news:
         if len(_CACHE) > 200:
             _CACHE.clear()
-        when = time.strftime("%H:%M %d/%m/%Y")
+        when = vn_now()
         _CACHE[key] = (time.monotonic(), news, when)
         return news, when
     if hit and time.monotonic() - hit[0] < STALE_MAX:
@@ -164,7 +165,7 @@ def refresh_loop(cfg: type[Config] = Config) -> None:
                 time.sleep(wait)
                 news = _fetch_news(question, cfg)
             if news:
-                _CACHE[key] = (time.monotonic(), news, time.strftime("%H:%M %d/%m/%Y"))
+                _CACHE[key] = (time.monotonic(), news, vn_now())
             print(f"news refresh: {'ok' if news else 'failed (kept old)'}", file=sys.stderr, flush=True)
             time.sleep(5)
 
@@ -174,10 +175,41 @@ def start_refresher(cfg: type[Config] = Config) -> None:
     threading.Thread(target=refresh_loop, args=(cfg,), daemon=True, name="news-refresh").start()
 
 
+_VN_TZ = None
+
+
+def vn_now() -> str:
+    """Vietnam wall-clock time for the 'lấy lúc' label, whatever the host's timezone is."""
+    global _VN_TZ
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    _VN_TZ = _VN_TZ or ZoneInfo("Asia/Ho_Chi_Minh")
+    return datetime.now(_VN_TZ).strftime("%H:%M %d/%m/%Y")
+
+
+GENERIC_NEWS_QUERY = "tin nóng"  # "hôm nay có tin gì?": no topic left -> today's top stories (searching the question itself finds horoscopes)
+# Words that ask FOR news but are not the topic. Longest first, so "tin tức mới nhất" goes before "tin tức".
+_KW_DROP = sorted([
+    "tin tức mới nhất", "tin mới nhất", "tin tức mới", "có tin gì mới", "có tin gì", "tin gì", "có gì", "tin gì mới", "có gì mới", "tin tức", "tin mới",
+    "thông tin", "cập nhật", "hot", "nóng hổi", "mới nhất", "hôm nay", "hiện nay", "bây giờ", "gần đây", "thế nào", "ra sao", "như thế nào", "cho tôi biết",
+    "cho mình biết", "cho tôi", "cho mình", "hãy", "giúp tôi", "giúp mình", "tóm tắt", "về việc", "về", "không", "nhé", "ạ", "vậy",
+    "latest news", "news about", "news on", "news", "latest", "today", "what is", "what are", "any", "about", "the",
+], key=len, reverse=True)
+_KW_RX = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in _KW_DROP) + r")(?!\w)", re.I)
+
+
+def news_keywords(question: str) -> str:
+    """Search words for Google News without an LLM: drop the 'tell me the news' wording, keep the topic. Falls back to the question."""
+    q = re.sub(r"[?!.,;:\"'“”]+", " ", question)
+    kw = " ".join(_KW_RX.sub(" ", q).split())
+    return kw if len(kw) >= 2 else GENERIC_NEWS_QUERY
+
+
 def _fetch_news(question: str, cfg: type[Config] = Config) -> str | None:
     try:
+        query = news_keywords(question) if cfg.router_keywords else question
         req = urllib.request.Request(f"{cfg.langflow}/api/v1/run/{cfg.flow_id}?stream=false", method="POST",
-                                     data=json.dumps({"input_value": question, "input_type": "chat", "output_type": "chat"}).encode(),
+                                     data=json.dumps({"input_value": query, "input_type": "chat", "output_type": "chat"}).encode(),
                                      headers={"Content-Type": "application/json", "x-api-key": cfg.langflow_key})
         with urllib.request.urlopen(req, timeout=cfg.lookup_timeout) as r:
             text = json.loads(r.read())["outputs"][0]["outputs"][0]["results"]["message"]["text"].strip()
@@ -250,6 +282,7 @@ def configure_from_env(upstream: tuple[str, int]) -> None:
     Config.langflow = os.environ.get("NEWS_LANGFLOW_URL", "http://127.0.0.1:7860").rstrip("/")
     Config.flow_id = open(os.environ.get("NEWS_FLOW_ID_FILE", "/mnt/Data/langflow/news_retrieve_flow.id")).read().strip()
     Config.langflow_key = open(os.environ.get("NEWS_LANGFLOW_KEY_FILE", "/mnt/Data/langflow/api.key")).read().strip()
+    Config.router_keywords = os.environ.get("NEWS_ROUTER_KEYWORDS") == "1"
     start_refresher()
 
 

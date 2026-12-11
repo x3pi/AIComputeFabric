@@ -127,3 +127,16 @@ def test_a_miss_is_logged_with_its_shape_but_never_its_words():
     assert "weatherish=0" in out
     out = log_of({"messages": [{"role": "user", "content": "x"}, {"role": "assistant", "content": "y"}], "tools": [{"type": "function"}]})
     assert "last=assistant" in out and "tools=1" in out
+
+
+def test_host_without_langflow_keeps_weather_and_drops_only_news(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEWS_FLOW_ID_FILE", str(tmp_path / "missing.id"))  # like server1: no Langflow flow on this host
+    monkeypatch.setattr(T, "NEWS_READY", True)
+    buf = io.StringIO()
+    with redirect_stderr(buf):
+        T.configure_from_env(("127.0.0.1", 9))
+    assert T.NEWS_READY is False and "news tool OFF" in buf.getvalue()
+    assert T.N.Config.upstream == ("127.0.0.1", 9)  # key checks still reach the gateway
+    names = [t.name for t, _ in T.plan(msgs(("user", "Thời tiết Hà Nội hôm nay thế nào?")))[0]]
+    assert "weather" in names
+    assert T.plan(msgs(("user", "/tin giá vàng hôm nay")))[0] == []  # forced news falls back to plain chat

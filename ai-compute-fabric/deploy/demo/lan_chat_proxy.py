@@ -32,6 +32,25 @@ STATIC = {"/chat.html", "/common.css", "/common.js", "/chat.js", "/favicon.ico",
 ADMIN_FLAG = Path(__file__).with_name("admin_remote.enabled")
 MAX_BODY = 32 * 1024 * 1024  # base64 images in chat requests
 
+# Answer-canary + disk results written by aicf_health_check.py (no secrets: booleans, GB free, times). Served read-only.
+HEALTH_FILE = os.environ.get("AICF_HEALTH_FILE", "/srv/aicf/demo/health/health.json")
+HEALTH_PAGE = """<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiểm tra sức khỏe model</title><style>body{font-family:system-ui,sans-serif;max-width:640px;margin:2em auto;padding:0 1em}
+.ok{color:#14702f}.bad{color:#b3261e}td{padding:.3em .8em;border-bottom:1px solid #ddd}</style></head><body>
+<h1>Kiểm tra sức khỏe model</h1><p id="s">Đang tải…</p><table id="t"></table>
+<p>Kiểm tra mỗi 2 phút: model trả lời câu có đáp án cố định ở nhiệt độ 0, và dung lượng ổ đĩa của 2 máy.</p>
+<script>
+const L={ok:"Bình thường",disk_low:"Ổ đĩa sắp đầy",answers_bad:"Model trả lời sai"};
+async function go(){try{const r=await fetch("/health.json",{cache:"no-store"});const d=await r.json();
+const s=document.getElementById("s");s.textContent=(L[d.status]||d.status)+" (kiểm tra lúc "+d.checked_at+")";s.className=d.status==="ok"?"ok":"bad";
+const rows=[["Câu trả lời",d.answers_ok?"Đúng":"SAI: "+d.problems.join("; ")],["Ổ đĩa server1",d.disk_free_gb.server1+" GB trống"],
+["Ổ C máy Windows",d.disk_free_gb.windows==null?"không đọc được":d.disk_free_gb.windows+" GB trống"],["Ngưỡng cảnh báo",d.disk_min_gb+" GB"],
+["Hành động tự động",d.action||"không"],["Lần sai gần nhất",d.last_bad||"chưa có"]];
+const t=document.getElementById("t");t.textContent="";for(const[k,v]of rows){const tr=t.insertRow();tr.insertCell().textContent=k;tr.insertCell().textContent=v;}}
+catch(e){document.getElementById("s").textContent="Chưa có kết quả kiểm tra";}}
+go();setInterval(go,30000);
+</script></body></html>"""
+
 # Optional news routing (enabled only when AICF_NEWS_ROUTER=1): chat requests that ask for news get fresh articles from the Langflow retrieval
 # flow put into their system context. Any failure here leaves the request exactly as the client sent it. See deploy/news-router in poly-agent.
 NEWS = None
@@ -185,6 +204,23 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
         self.close_connection = True
 
+    def _health(self, path: str) -> None:
+        if path == "/health.html":
+            body, ctype = HEALTH_PAGE.encode(), "text/html; charset=utf-8"
+        else:
+            try:
+                body = Path(HEALTH_FILE).read_bytes()
+            except OSError:
+                body = json.dumps({"status": "unknown", "problems": ["no check has run yet"]}).encode()
+            ctype = "application/json"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command == "GET":
+            self.wfile.write(body)
+
     def _handle(self) -> None:
         path = self.path.split("?", 1)[0]
         # "/" always lands on the chat page; the admin dashboard (/index.html) is reachable only while remote admin is on.
@@ -199,6 +235,8 @@ class Handler(BaseHTTPRequestHandler):
             self.path = "/"  # Go's file server 301-redirects /index.html to /; fetch the dashboard directly instead
         if admin_remote and LIMITER.blocked(self.client_address[0]):
             return self._deny(429, "Quá nhiều lần xác thực sai. Thử lại sau 15 phút.")
+        if self.command in ("GET", "HEAD") and path in ("/health.json", "/health.html"):
+            return self._health(path)
         upstream = self.upstream
         if is_gallery_path(path):
             if not admin_remote:
