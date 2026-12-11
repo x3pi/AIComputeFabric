@@ -68,6 +68,7 @@ button.big{font-size:15px;padding:9px 18px;border-radius:8px;font-weight:600}
 .inimg{display:flex;align-items:center;gap:16px;margin-top:16px}.inimg img{width:150px;height:104px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
 .inph{width:150px;height:104px;border-radius:10px;border:1px dashed var(--line);display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:12px}
 .inp .foot{margin:14px 0 0}
+.aib{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}.aib .air{display:flex;gap:6px;flex-wrap:wrap;margin:5px 0 2px}.aib select,.aib input{font-size:12.5px;padding:4px 7px;min-width:0}.aib input{width:200px}.aib .ar{margin-bottom:10px}
 .panel{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#121821;margin-bottom:12px}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-top:10px}.lbl{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin-bottom:4px}
 .ps label{display:block;font-size:12px;color:var(--mut);margin-bottom:4px}.ps input[type=number]{width:90px}
@@ -326,7 +327,7 @@ function nodeDetail(s){if(!s)return"";const lr=s.last_run||{},sum=lr.result?JSON
      ${lr.error?`<div class="err small">${esc(lr.error.slice(0,500))}</div>`:""}${sum?`<details class="el"><summary>kết quả</summary><pre class="small" style="white-space:pre-wrap">${esc(sum.slice(0,900))}</pre></details>`:""}</div>
     <div><div class="lbl">Thiết lập</div><div class="ps">${paramInputs(s)}</div>
      <label class="small"><input type="checkbox" style="width:auto" data-en="${esc(s.id)}" ${s.enabled!==false?"checked":""}> bật bước này</label><br>
-     <label class="small"><input type="checkbox" style="width:auto" data-pz="${esc(s.id)}" ${s.pause_before?"checked":""}> dừng lại trước bước này để tôi xem</label></div></div></div>`}
+     <label class="small"><input type="checkbox" style="width:auto" data-pz="${esc(s.id)}" ${s.pause_before?"checked":""}> dừng lại trước bước này để tôi xem</label>${aiBlock(s)}</div></div></div>`}
 function autosave(rerender){clearTimeout(saveT);saveT=setTimeout(async()=>{RUN.flow.budget=budgetVal();
   const r=await api("/api/arch/flow/save",{flow:RUN.flow,scope:"project"});
   if(r.ok){toast("Đã lưu cho dự án này.");if(rerender)loadRun(true)}else msg(esc(r.d.error||(r.d.errors||[]).join("; ")),"err")},rerender?50:700)}
@@ -412,10 +413,23 @@ function renderRun(keepLog){const R=RUN,oldLog=keepLog&&$("jobLog")?$("jobLog").
   $("rOffice").onclick=async()=>{if(!confirm("Dùng luồng này làm mặc định cho mọi dự án của văn phòng?"))return;RUN.flow.budget=budgetVal();const r=await api("/api/arch/flow/save",{flow:RUN.flow,scope:"office"});msg(r.ok?"Đã áp dụng cho cả văn phòng.":esc(r.d.error||(r.d.errors||[]).join("; ")),r.ok?"okm":"err")};
   $("rReset").onclick=async()=>{if(!confirm("Bỏ bản tùy chỉnh của dự án này và dùng lại luồng mặc định? (có giữ bản sao lưu)"))return;const r=await api("/api/arch/flow/save",{reset:true,scope:"project"});msg(r.ok?"Đã về luồng mặc định.":esc(r.d.error),r.ok?"okm":"err");loadRun(true)};
   $("dHist").ontoggle=()=>{if($("dHist").open)loadRuns()};loadRuns()}
+/* ---------- mô hình AI riêng của từng bước ---------- */
+function aiBlock(s){const A=(RUN&&RUN.ai_options)||{advisors:[],efforts:[""]},roles=s.ai||[];
+  if(!roles.length)return`<div class="aib"><div class="lbl">Mô hình AI</div><div class="small mut">Bước này không dùng AI.</div></div>`;
+  const cur=(s.llm||{});
+  const rows=roles.map(a=>{const v=cur[a.role]||{},k=x=>`data-llm="${esc(s.id)}|${esc(a.role)}|${x}"`;
+    const adv=a.kind==="advisor"?`<select ${k("advisor")} title="Mô hình cố vấn dùng cho việc này"><option value="">Mặc định${A.default_planner?" ("+esc(A.default_planner)+")":""}</option>${A.advisors.map(x=>`<option value="${esc(x)}" ${v.advisor===x?"selected":""}>${esc(x)}</option>`).join("")}</select>`:"";
+    const eff=a.kind==="advisor"?`<select ${k("effort")} title="Mức suy luận"><option value="">mức mặc định</option>${(A.efforts||[]).filter(x=>x).map(x=>`<option value="${esc(x)}" ${v.effort===x?"selected":""}>${esc(x)}</option>`).join("")}</select>`:"";
+    return`<div class="ar"><div>${esc(a.label_vi||a.role)}</div><div class="air">${adv}<input ${k("model")} value="${esc(v.model||"")}" placeholder="${a.kind==="gateway"?esc(A.default_model||"mô hình mặc định"):"tên mô hình (để trống = mặc định)"}" title="Tên mô hình cụ thể">${eff}</div><div class="small mut">${esc(a.help_vi||"")}</div></div>`}).join("");
+  return`<div class="aib"><div class="lbl">Mô hình AI</div>${rows}${roles.some(a=>a.kind==="advisor")&&A.ask_external?'<div class="small mut">Cố vấn ngoài chỉ được gọi khi bạn đã cho phép dùng dịch vụ ngoài (cài đặt chung), chọn ở đây không tự cho phép.</div>':""}</div>`}
 function bindNode(){const R=RUN;
   document.querySelectorAll("#nodeDetail [data-p]").forEach(el=>el.onchange=()=>{const [sid,k]=el.dataset.p.split("|");const st=R.flow.steps.find(x=>x.id===sid);const t=(R.param_spec||{})[k];
     st.params=st.params||{};st.params[k]=t==="bool"?el.checked:t==="int"?parseInt(el.value||"0",10):t==="list"?el.value.split(/[\s,]+/).filter(Boolean):el.value;
     const vs=R.steps.find(x=>x.id===sid);if(vs)vs.params=st.params;autosave(false)});
+  document.querySelectorAll("#nodeDetail [data-llm]").forEach(el=>el.onchange=()=>{const [sid,role,k]=el.dataset.llm.split("|"),st=R.flow.steps.find(x=>x.id===sid);
+    st.llm=st.llm||{};st.llm[role]=st.llm[role]||{};const v=el.value.trim();if(v)st.llm[role][k]=v;else delete st.llm[role][k];
+    if(!Object.keys(st.llm[role]).length)delete st.llm[role];if(!Object.keys(st.llm).length)delete st.llm;
+    const vs=R.steps.find(x=>x.id===sid);if(vs){vs.llm=st.llm;if(!st.llm)delete vs.llm}autosave(false)});
   document.querySelectorAll("#nodeDetail [data-en]").forEach(c=>c.onchange=()=>{R.flow.steps.find(x=>x.id===c.dataset.en).enabled=c.checked;autosave(true)});
   document.querySelectorAll("#nodeDetail [data-pz]").forEach(c=>c.onchange=()=>{R.flow.steps.find(x=>x.id===c.dataset.pz).pause_before=c.checked;autosave(true)});
   document.querySelectorAll("#nodeDetail [data-one]").forEach(b=>b.onclick=()=>startRun({only:[b.dataset.one],params:runParams()}));

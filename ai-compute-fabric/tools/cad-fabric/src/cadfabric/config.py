@@ -27,6 +27,22 @@ def config_path():
     return None
 
 
+import contextlib
+import contextvars
+
+_OVERRIDE = contextvars.ContextVar("cadfabric_cfg_override", default=None)
+
+
+@contextlib.contextmanager
+def override(values: dict):
+    """Settings that apply to every `load()` made inside the block (one flow step's own model choice). Nothing is written to disk."""
+    tok = _OVERRIDE.set({k: v for k, v in (values or {}).items() if v not in (None, "")} or None)
+    try:
+        yield
+    finally:
+        _OVERRIDE.reset(tok)
+
+
 def load():
     cfg = json.loads(json.dumps(DEFAULTS))
     path = config_path()
@@ -42,6 +58,7 @@ def load():
                    ("CADFABRIC_WORKER", "worker"), ("CADFABRIC_DATA_DIR", "data_dir")):
         if os.environ.get(env):
             cfg[k] = os.environ[env]
+    cfg.update(_OVERRIDE.get() or {})
     if not cfg.get("worker"):
         cfg["worker"] = "qwen"
     if cfg.get("design_mode") not in ("scene", "mech", "arch", "style"):

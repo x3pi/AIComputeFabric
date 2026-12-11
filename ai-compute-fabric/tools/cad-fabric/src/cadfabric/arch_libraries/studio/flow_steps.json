@@ -106,7 +106,21 @@
         "sync_assets": "tải/kiểm lại kho mẫu CC0 đã chọn trước khi dựng",
         "run_critic": "gọi mô hình ngoài chấm ảnh (tốn phí, cần cho phép)",
         "min_free_ram_gb": "RAM trống tối thiểu (GB) trước khi mở Blender; thiếu thì bước dừng ngay thay vì làm máy hết RAM (2026-12-09 render làm OOM killer giết Chrome). 6 là giá trị khởi điểm chọn tay, CHƯA đo đỉnh RAM của Blender; 0 = tắt kiểm tra."
-      }
+      },
+      "ai": [
+        {
+          "role": "art_director",
+          "kind": "gateway",
+          "label_vi": "Chọn phong cách, mẫu và vật liệu",
+          "help_vi": "Mô hình trong máy (cổng Qwen). Để trống = mô hình mặc định của cổng."
+        },
+        {
+          "role": "critic",
+          "kind": "advisor",
+          "label_vi": "Chấm ảnh 100 điểm",
+          "help_vi": "Cố vấn ngoài, chỉ chạy khi bật 'Cho AI chấm điểm ảnh' và bạn đã cho phép dùng dịch vụ ngoài. Tính phí."
+        }
+      ]
     },
     {
       "id": "scorecard",
@@ -140,9 +154,21 @@
       "role": "KTS_CT",
       "enabled": true,
       "pause_before": false,
-      "outputs": ["reports/requirement_matrix.json"],
+      "outputs": [
+        "reports/requirement_matrix.json"
+      ],
       "params": {},
-      "params_help": {"_": "AI tách đề thành từng dòng (chỉ gọi lại khi đề hoặc hồ sơ đổi); code chấm đạt/chưa đạt. Dòng chưa có phép kiểm ghi 'chưa kiểm', dữ kiện đất đề không nói ghi 'giả định tạm'."}
+      "params_help": {
+        "_": "AI tách đề thành từng dòng (chỉ gọi lại khi đề hoặc hồ sơ đổi); code chấm đạt/chưa đạt. Dòng chưa có phép kiểm ghi 'chưa kiểm', dữ kiện đất đề không nói ghi 'giả định tạm'."
+      },
+      "ai": [
+        {
+          "role": "req_split",
+          "kind": "advisor",
+          "label_vi": "Tách đề bài thành từng yêu cầu",
+          "help_vi": "Chạy một lần cho mỗi đề bài; kết quả được lưu lại. Để trống = như cài đặt chung."
+        }
+      ]
     },
     {
       "id": "package",
@@ -201,5 +227,6 @@
       "ảnh\\s+(?:nội|ngoại)\\s*thất",
       "nội\\s+ngoại\\s+thất"
     ]
-  }
+  },
+  "ai_note": "Bước nào dùng mô hình AI thì khai ở đây (ai: vai, loại gateway|advisor). Lựa chọn của người dùng lưu trong llm của bước (không nằm trong tệp gốc này). Bước không có ai = không gọi AI."
 }

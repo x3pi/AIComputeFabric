@@ -16,6 +16,7 @@ import time
 
 from . import engine as E
 from .. import trace as T
+from .. import config as _cfg
 from .lib_store import _base_dir, office_dir
 
 FLOW_FILE = "flow_steps.json"
@@ -68,8 +69,18 @@ def load_flow(project_dir: str = None) -> tuple:
     raise FileNotFoundError(cands[-1][1])
 
 
-_LABEL_KEYS = ("name_vi", "short_vi", "role", "outputs", "params_help")
-_TOP_LABEL_KEYS = ("budget_help", "param_labels", "param_choices", "chat_phases", "chat_auto_finish")
+_LABEL_KEYS = ("name_vi", "short_vi", "role", "outputs", "params_help", "ai")
+_TOP_LABEL_KEYS = ("budget_help", "param_labels", "param_choices", "chat_phases", "chat_auto_finish", "ai_note")
+
+
+def _advisor_ids():
+    """Known advisor ids, or None when the config cannot be read (then only the shape is checked)."""
+    try:
+        from .. import advisors, config as _c
+        cfg = _c.load()
+        return set(advisors.BUILTIN) | {a.get("id") for a in cfg.get("advisors") or []} | {""}
+    except BaseException:  # noqa: BLE001 - SystemExit from a bad config included
+        return None
 
 
 def _inherit_labels(doc: dict, base: dict) -> dict:
@@ -134,6 +145,78 @@ def _ram_guard(p: dict, log, what: str):
 _BUDGET_SPEC = {"max_usd": 1000, "max_model_calls": 100000, "keep_runs": 1000}
 
 
+# ---------------------------------------------------------------- the model each step uses (per-step AI settings)
+LLM_EFFORTS = ("", "auto", "minimal", "low", "medium", "high", "xhigh", "max")
+_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@\-]{0,79}$")
+
+
+def _ai_roles_of(step_id: str, doc: dict = None) -> dict:
+    """{role: {kind, label_vi, ...}} a step declares it uses a model for (flow_steps.json `ai`); the base file is the authority."""
+    base = _read_json(os.path.join(_base_dir(), "studio", FLOW_FILE), {}) or {}
+    for d in (base, doc or {}):
+        for s in d.get("steps") or []:
+            if isinstance(s, dict) and s.get("id") == step_id and isinstance(s.get("ai"), list):
+                return {a["role"]: a for a in s["ai"] if isinstance(a, dict) and a.get("role")}
+    return {}
+
+
+def validate_llm(step: dict, advisor_ids=None) -> list:
+    """A step's own model choice (`llm`: role -> {advisor, model, effort} or {model}). Unknown role / id / value is an error."""
+    errs, sid = [], step.get("id")
+    llm = step.get("llm")
+    if llm in (None, {}):
+        return errs
+    roles = _ai_roles_of(sid)
+    if not isinstance(llm, dict):
+        return [f"{sid}: llm phải là object"]
+    for role, v in llm.items():
+        decl = roles.get(role)
+        if not decl:
+            errs.append(f"{sid}: bước này không dùng AI cho vai {role!r}")
+            continue
+        if not isinstance(v, dict):
+            errs.append(f"{sid}.{role}: phải là object")
+            continue
+        allowed = {"advisor", "model", "effort"} if decl.get("kind") == "advisor" else {"model"}
+        for k, x in v.items():
+            if k not in allowed:
+                errs.append(f"{sid}.{role}: khóa {k!r} không được phép")
+            elif not isinstance(x, str):
+                errs.append(f"{sid}.{role}.{k}: phải là chuỗi")
+            elif k == "model" and x and not _MODEL_RE.match(x):
+                errs.append(f"{sid}.{role}.model: {x!r} không hợp lệ")
+            elif k == "effort" and x not in LLM_EFFORTS:
+                errs.append(f"{sid}.{role}.effort: {x!r} không hợp lệ")
+            elif k == "advisor" and x and advisor_ids is not None and x not in advisor_ids:
+                errs.append(f"{sid}.{role}.advisor: {x!r} không có trong danh sách cố vấn")
+    return errs
+
+
+def llm_overrides(step: dict) -> dict:
+    """Settings (for config.override) that make this step's model calls use the step's own choice. The privacy gate
+    `ask_external` is never touched: choosing an outside advisor here does not allow it to be called."""
+    out = {}
+    roles = _ai_roles_of(step.get("id"))
+    for role, v in (step.get("llm") or {}).items():
+        decl, v = roles.get(role) or {}, (v if isinstance(v, dict) else {})
+        if decl.get("kind") == "gateway":
+            if v.get("model"):
+                out["model"] = v["model"]
+        elif decl.get("kind") == "advisor":
+            for src, dst in (("advisor", "planner"), ("model", "planner_model"), ("effort", "planner_effort")):
+                if v.get(src):
+                    out[dst] = v[src]
+    return out
+
+
+def step_ai_options(cfg: dict) -> dict:
+    """What the page offers for the per-step model choice, and what 'default' means right now."""
+    from .. import advisors
+    ids = [a for a in list(advisors.BUILTIN) if a not in ("", "off")] + [a.get("id") for a in cfg.get("advisors") or [] if a.get("id")]
+    return {"advisors": ids, "efforts": list(LLM_EFFORTS), "default_planner": cfg.get("planner") or "",
+            "default_model": cfg.get("model") or "", "ask_external": bool(cfg.get("ask_external", True))}
+
+
 def validate_flow(doc) -> list:
     errs = []
     if not isinstance(doc, dict) or not isinstance(doc.get("steps"), list):
@@ -156,6 +239,7 @@ def validate_flow(doc) -> list:
         for k in ("enabled", "pause_before"):
             if k in s and not isinstance(s[k], bool):
                 errs.append(f"{sid}: {k} phải là true/false")
+        errs += validate_llm(s, _advisor_ids())
     b = doc.get("budget")
     if b is not None:
         if not isinstance(b, dict):
@@ -613,7 +697,12 @@ def run_flow(project_dir: str, rev: str = "", start: str = None, stop_after: str
             tr.emit("step_start", params=p)
             log(f"▶ {s['id']}: {s.get('name_vi', '')}")
             try:
-                res = STEP_FUNCS[s["id"]](project_dir, rev, p, log)
+                ov = llm_overrides(s)
+                if ov:
+                    log("🤖 " + s["id"] + ": dùng mô hình riêng của bước: " + ", ".join(f"{k}={v}" for k, v in ov.items()))
+                    tr.emit("llm_override", **{"settings": ov})
+                with _cfg.override(ov):
+                    res = STEP_FUNCS[s["id"]](project_dir, rev, p, log)
             except Exception as e:  # noqa: BLE001
                 state["steps"][s["id"]] = {"status": "error", "started": state["steps"][s["id"]]["started"], "ended": _now(), "run_id": run_id,
                                            "ended_ts": time.time(), "seconds": round(time.time() - t0, 1), "params": p, "error": str(e)[:1500]}

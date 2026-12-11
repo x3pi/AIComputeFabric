@@ -285,13 +285,15 @@ def flow_state(sess, project_dir: str, query: dict):
             flow, src = dashboard.load_flow(project_dir)
             return 200, {"project": project_dir, "empty": True, "rev": "", "revisions": [], "flow": flow, "source": src, "state": {},
                          "steps": [dict(s, status="CHƯA_CHẠY", outputs_info=[], last_run={}, newest_output=None) for s in flow["steps"]],
-                         "errors": dashboard.validate_flow(flow), "param_spec": {k: v[0].__name__ for k, v in dashboard._PARAM_SPEC.items()}}
+                         "errors": dashboard.validate_flow(flow), "param_spec": {k: v[0].__name__ for k, v in dashboard._PARAM_SPEC.items()},
+                         "ai_options": dashboard.step_ai_options(sess.cfg)}
         flow, src = dashboard.load_flow(None)
         return 200, {"project": "", "flow": flow, "source": src, "steps": [], "errors": dashboard.validate_flow(flow)}
     try:
         out = dashboard.flow_status(pd, _q(query, "rev"))
     except (OSError, ValueError) as e:
         return 400, {"error": str(e)[:400]}
+    out["ai_options"] = dashboard.step_ai_options(sess.cfg)
     out["project"] = pd
     return 200, out
 
