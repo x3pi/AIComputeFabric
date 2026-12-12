@@ -12,9 +12,6 @@
  "arch/sandbox.py": {
   "timeout": 1
  },
- "cli.py": {
-  "sleep": 2
- },
  "cq_backend.py": {
   "timeout": 1
  },
@@ -31,7 +28,6 @@
   "timeout": 1
  },
  "mech/agent.py": {
-  "sleep": 1,
   "timeout": 1
  },
  "mech/agent_tools.py": {
@@ -45,7 +41,6 @@
   "keywords": 6
  },
  "mech/engine.py": {
-  "sleep": 1,
   "timeout": 1
  },
  "mech/exporters.py": {

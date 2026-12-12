@@ -240,7 +240,7 @@ def _wait_quit(srv):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         while not srv.sess.quit:
-            time.sleep(0.3)
+            time.sleep(_tn.get("cli.serve_poll_s"))
     except KeyboardInterrupt:
         pass
     srv.shutdown(); srv.sess.close()
@@ -327,7 +327,7 @@ def _second_window(webview, url, path, title):
 def _watch_quit(srv, win):
     import time
     while not srv.sess.quit:
-        time.sleep(0.5)
+        time.sleep(_tn.get("cli.watch_quit_poll_s"))
     try:
         win.destroy()
     except Exception:                                      # noqa: BLE001

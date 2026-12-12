@@ -356,7 +356,7 @@ def talk(argv, prompt, cwd, env, on_event, should_stop, timeout):
                 if time.monotonic() > end:
                     got["error"] = "timed out after %d s" % timeout
                     break
-                time.sleep(0.3)
+                time.sleep(_tn.get("mech.agent.wait_poll_s"))
         finally:
             proc.kill_tree(p)
         for t in readers:

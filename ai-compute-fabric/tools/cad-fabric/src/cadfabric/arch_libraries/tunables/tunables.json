@@ -260,6 +260,20 @@
       "unit": "giây",
       "doc": "Giới hạn thời gian (giây) của lời gọi trong cli.py::post(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
     },
+    "cli.serve_poll_s": {
+      "value": 0.3,
+      "type": "float",
+      "min": 0.05,
+      "unit": "giây",
+      "doc": "Chu kỳ (giây) vòng chờ thoát của máy chủ web trong cli.py (chuyển 2026-12-13)."
+    },
+    "cli.watch_quit_poll_s": {
+      "value": 0.5,
+      "type": "float",
+      "min": 0.05,
+      "unit": "giây",
+      "doc": "Chu kỳ (giây) luồng theo dõi yêu cầu thoát cửa sổ trong cli.py (chuyển 2026-12-13)."
+    },
     "cli.worker_fn.timeout_s": {
       "value": 900,
       "type": "int",
@@ -343,6 +357,13 @@
       "unit": "giây",
       "doc": "Giới hạn thời gian (giây) của lời gọi trong mech/agent.py::remove_containers(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
     },
+    "mech.agent.wait_poll_s": {
+      "value": 0.3,
+      "type": "float",
+      "min": 0.05,
+      "unit": "giây",
+      "doc": "Chu kỳ (giây) vòng chờ kết quả trong mech/agent.py (chuyển 2026-12-13)."
+    },
     "mech.agent_tools.preview.timeout_s": {
       "value": 120,
       "type": "int",
@@ -363,6 +384,13 @@
       "min": 1,
       "unit": "giây",
       "doc": "Giới hạn thời gian (giây) của lời gọi trong mech/agent_tools.py::web_research(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "mech.engine.frames_poll_s": {
+      "value": 2.0,
+      "type": "float",
+      "min": 0.05,
+      "unit": "giây",
+      "doc": "Chu kỳ (giây) kiểm tra số khung hình khi dựng video trong mech/engine.py (chuyển 2026-12-13)."
     },
     "mech.engine.inspect_joints.timeout_s": {
       "value": 900,

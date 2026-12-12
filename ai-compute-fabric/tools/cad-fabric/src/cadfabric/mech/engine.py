@@ -2297,7 +2297,7 @@ def _run_watching_frames(argv, frames_dir, idle, log=print, env=None):
         proc = subprocess.Popen(argv, stdout=said, stderr=subprocess.STDOUT, env=env, **NOWIN)
         seen, last = -1, time.monotonic()
         while proc.poll() is None:
-            time.sleep(2)
+            time.sleep(_tn.get("mech.engine.frames_poll_s"))
             n = len(os.listdir(frames_dir)) if os.path.isdir(frames_dir) else 0
             if n != seen:
                 seen, last = n, time.monotonic()
