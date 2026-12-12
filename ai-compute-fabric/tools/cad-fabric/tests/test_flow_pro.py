@@ -184,6 +184,22 @@ class TestNeedsW1(_P):
         self.assertIn("Thiếu dữ liệu: Thủ tục hồ sơ của địa phương nộp", FP.build_decisions(self.pd, "rev1")["blockers"])
 
 
+class TestCoordinatesPaste(unittest.TestCase):
+    def test_common_pastes(self):
+        for txt, exp in (("21.03, 105.85", (21.03, 105.85)), ("21,03 105,85", (21.03, 105.85)), ("21.03N 105.85E", (21.03, 105.85)),
+                         ("https://www.google.com/maps/place/x/@21.0285,105.8542,17z/data=!3m1", (21.0285, 105.8542)),
+                         ("https://maps.google.com/?q=10.7769,106.7009", (10.7769, 106.7009)),
+                         ("21°1'48\"N 105°51'12\"E", (21.03, 105.853333)), ("10.5 S 120.25 W", (-10.5, -120.25))):
+            r = DN.parse_coordinates(txt)
+            self.assertAlmostEqual(r["latitude_deg"], exp[0], places=4, msg=txt)
+            self.assertAlmostEqual(r["longitude_deg"], exp[1], places=4, msg=txt)
+
+    def test_refuses_instead_of_guessing(self):
+        for bad in ("", "Hà Nội", "21.03", "1 2 3", "95.0, 105.0", "21.03, 205.85"):
+            with self.assertRaises(ValueError, msg=bad):
+                DN.parse_coordinates(bad)
+
+
 class TestCodecheck(_P):
     def _report(self, ok2=True):
         _j(os.path.join(self.rd, "build", "check_report.json"), {"results": [

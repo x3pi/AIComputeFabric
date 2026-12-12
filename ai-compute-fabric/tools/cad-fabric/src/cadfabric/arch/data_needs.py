@@ -262,7 +262,7 @@ def needs(project_dir: str, rev: str = "", compare: bool = False) -> list:
         vals = {}
     n = _need("norm_verification", "codecheck", "Xác nhận ngưỡng quy chuẩn theo điều khoản",
               "Các cổng kiểm đang dùng ngưỡng đánh dấu ASSUMED (thông lệ, chưa đối chiếu điều khoản). Kết quả 'đạt' chỉ có nghĩa đạt theo ngưỡng đó, đến khi một người có chuyên môn xác nhận từng ngưỡng.",
-              "Với mỗi ngưỡng: ghi điều khoản, văn bản, năm và đặt status VERIFIED trong design_rules.json của thư mục tiêu chuẩn văn phòng (office_standards).",
+              "Mở 'Xác nhận từng ngưỡng' bên dưới: với mỗi ngưỡng ghi họ tên, số chứng chỉ và điều khoản gốc rồi bấm Xác nhận. Chỉ người có chuyên môn làm việc này; làm một lần dùng cho mọi dự án của văn phòng.",
               "du" if src and not unv else "gia_dinh", "%d/%d ngưỡng đã xác nhận" % (len(src) - len(unv), len(src)),
               put_in="<thư mục văn phòng>/design_rules.json", accepts="JSON: {rules:{tên:{status:VERIFIED, source:'điều khoản…'}}}")
     n["unverified"] = unv
@@ -271,10 +271,20 @@ def needs(project_dir: str, rev: str = "", compare: bool = False) -> list:
 
     # 4. unit prices -> engine.project_pricebook reads <project>/pricebook.json
     st, det = _pricebook_state(pd)
-    out.append(_need("unit_prices", "build", "Đơn giá có nguồn và ngày hiệu lực",
-                     "Dự toán chỉ dùng được để chào giá khi đơn giá lấy từ nguồn công bố có ngày hiệu lực; bộ mẫu hiện nhãn DEMO.",
-                     "Tạo pricebook.json trong thư mục dự án (mẫu: work_rates_vnd có price_vnd, kèm source_id và effective_from).",
-                     st, det, put_in="pricebook.json", accepts="JSON theo mẫu base_norms_vn.json"))
+    n = _need("unit_prices", "build", "Đơn giá có nguồn và ngày hiệu lực",
+              "Dự toán chỉ dùng được để chào giá khi đơn giá lấy từ nguồn công bố có ngày hiệu lực; bộ mẫu hiện nhãn DEMO.",
+              "Nhập giá vào bảng bên dưới (hoặc tải mẫu Excel, điền cột đơn giá, rồi nhập lại). Ghi nguồn giá và ngày hiệu lực.",
+              st, det, put_in="pricebook.json (tự tạo khi bạn bấm Lưu)", accepts="bảng nhập trên trang, hoặc tệp .xlsx/.csv theo mẫu")
+    try:
+        from . import pricebook_io
+        n["table"] = pricebook_io.table(pd, rev)
+        t_ = n["table"]
+        if st == "du" and t_["from_estimate"] and t_["priced"] < t_["total"]:
+            n["status"] = "gia_dinh"
+            n["detail"] = "%s; mới %d/%d mã có giá của bạn, %d mã còn lại dùng giá mẫu DEMO (dự toán chưa chốt được)" % (det, t_["priced"], t_["total"], t_["total"] - t_["priced"])
+    except Exception:  # noqa: BLE001 - the panel must still open
+        n["table"] = None
+    out.append(n)
 
     # 5. structural calculation by a licensed engineer (the machine only pre-sizes)
     f = _files(pd, "structure_calc")
@@ -512,6 +522,40 @@ def save_context(project_dir: str, values: dict) -> dict:
         _backup_if_corrupt(p)
         _write_form(p, {"nguon": str(v["nguon"]).strip()[:300], "none": none, "blocks": blocks, "saved_at": datetime.datetime.now().isoformat(timespec="seconds")})
     return {"saved": True}
+
+
+def parse_coordinates(text: str) -> dict:
+    """Pull latitude/longitude out of what people actually copy: '21.03, 105.85', '21.03N 105.85E', '21°01'48"N 105°51'E',
+    a Google Maps link (.../@21.03,105.85,17z or ?q=21.03,105.85). Refuses when it cannot find exactly one plausible pair."""
+    import re
+    t = str(text or "")
+    m = re.search(r"@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)", t) or re.search(r"[?&](?:q|ll|query)=(-?\d+(?:\.\d+)?)(?:,|%2C)(-?\d+(?:\.\d+)?)", t)
+    if m:
+        lat, lon = float(m.group(1)), float(m.group(2))
+    else:
+        dms = re.findall(r"(\d{1,3})\s*[°º]\s*(\d{1,2})?\s*['′]?\s*(\d{1,2}(?:\.\d+)?)?\s*[\"″]?\s*([NSEWnsewĐB])?", t)
+        parts = [d for d in dms if d[0] and (d[1] or d[3])]
+        if len(parts) == 2:
+            def one(d):
+                v = float(d[0]) + float(d[1] or 0) / 60 + float(d[2] or 0) / 3600
+                return -v if d[3].upper() in ("S", "W") else v
+            lat, lon = one(parts[0]), one(parts[1])
+        else:
+            hemi = re.findall(r"(-?\d+(?:[.,]\d+)?)\s*°?\s*([NSEWnsew])\b", t)
+            if len(hemi) == 2:
+                v = {h[1].upper(): float(h[0].replace(",", ".")) * (-1 if h[1].upper() in "SW" else 1) for h in hemi}
+                if "N" in v or "S" in v:
+                    lat, lon = v.get("N", v.get("S")), v.get("E", v.get("W"))
+                else:
+                    raise ValueError("không tìm thấy vĩ độ (N/S)")
+            else:
+                nums = re.findall(r"-?\d+(?:[.,]\d+)?", t)
+                if len(nums) != 2:
+                    raise ValueError("không tìm thấy đúng hai số (vĩ độ, kinh độ) trong: %r. Ví dụ: 21.03, 105.85 hoặc dán liên kết Google Maps" % t[:60])
+                lat, lon = (float(x.replace(",", ".")) for x in nums)
+    if lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValueError("toạ độ ngoài khoảng hợp lệ (vĩ độ -90..90, kinh độ -180..180)")
+    return {"latitude_deg": round(lat, 6), "longitude_deg": round(lon, 6)}
 
 
 def save_signers(project_dir: str, values: dict) -> dict:

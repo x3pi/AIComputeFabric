@@ -66,7 +66,7 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
         resp = "owner_loose_furniture" if item.get("scope_default") == "owner_loose_furniture" else "contractor_or_owner_supply"
         price_lookup[sku] = {
             "unit": item.get("unit", "bộ"),
-            "unit_price_vnd": item.get("price_vnd_demo"),
+            "unit_price_vnd": (work_rates[sku].get("price_vnd") if (sku in set(norms.get("_user_priced_keys") or []) and isinstance(work_rates.get(sku), dict) and work_rates[sku].get("price_vnd") is not None) else item.get("price_vnd_demo")),
             "scope_responsibility": resp,
             "price_basis": "supply_and_install",
             "bundled_accessories": item.get("bundled_accessories", []),
@@ -175,7 +175,7 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
     # A closed total needs EVERY priced line to rest on a sourced price: demo book / catalog demo prices / base rows under a user book do not qualify.
     book_demo = pricebook_status.upper() in ("DEMO", "STALE") or bool(re.search(r"demo|not.?official", str(norms.get("source_id")), re.I))
     user_keys = set(norms.get("_user_priced_keys") or [])
-    unsourced = sorted({ln["work_code"] for ln in boq_lines if ln["line_total_vnd"] is not None and (book_demo or ln["work_code"] in cat or ln["work_code"] not in user_keys)})
+    unsourced = sorted({ln["work_code"] for ln in boq_lines if ln["line_total_vnd"] is not None and (book_demo or ln["work_code"] not in user_keys)})
     priced_count = sum(1 for ln in boq_lines if ln["line_total_vnd"] is not None)
     total_count = len(boq_lines)
 

@@ -419,6 +419,25 @@ def data_needs_save(sess, project_dir: str, body: dict):
             return 200, {"ok": True, **data_needs.save_location(pd, body["location"])}
         if isinstance(body.get("signers"), dict):
             return 200, {"ok": True, **data_needs.save_signers(pd, body["signers"])}
+        if isinstance(body.get("location_parse"), str):
+            return 200, {"ok": True, **data_needs.parse_coordinates(body["location_parse"])}
+        if isinstance(body.get("pricebook"), dict):
+            from .arch import pricebook_io
+            pb = body["pricebook"]
+            return 200, {"ok": True, **pricebook_io.save(pd, str(body.get("rev") or ""), pb.get("meta") or {}, pb.get("prices") or {})}
+        if isinstance(body.get("pricebook_upload"), dict):
+            from .arch import pricebook_io
+            up = body["pricebook_upload"]
+            try:
+                raw = base64.b64decode(str(up.get("b64") or ""), validate=True)
+            except (binascii.Error, ValueError):
+                return 400, {"error": "tệp gửi lên bị hỏng"}
+            if len(raw) > 2_000_000:
+                return 400, {"error": "tệp lớn hơn 2 MB"}
+            rd = pricebook_io.read_upload(str(up.get("name") or ""), raw)
+            known = {r["code"] for r in pricebook_io.table(pd, str(body.get("rev") or ""))["rows"]}
+            chk = pricebook_io.validate({"source_id": "x", "effective_from": "2000-01-01"}, rd["prices"], known or None)
+            return 200, {"ok": True, "prices": {k: v for k, v in rd["prices"].items() if k in chk["clean"]}, "problems": rd["problems"] + [e for e in chk["errors"] if e.get("row")] , "warnings": chk["warnings"]}
         if isinstance(body.get("rule"), dict):
             from .arch.design_rules import confirm_rule
             r = body["rule"]
