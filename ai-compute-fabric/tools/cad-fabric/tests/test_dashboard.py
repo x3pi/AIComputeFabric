@@ -209,8 +209,8 @@ class TestFlow(_Tmp):
             r = D.run_flow(pd, "rev1", params={"render": {"samples": 8}})
             self.assertEqual(r["outcome"], "paused")
             self.assertEqual(r["paused_before"], "package")
-            self.assertEqual([c[0] for c in calls], ["interior", "build", "render", "archviz", "scorecard", "studio", "requirements"])
-            self.assertEqual(calls[2][1]["samples"], 8)                       # run-only override
+            self.assertEqual([c[0] for c in calls], ["interior", "site", "build", "codecheck", "render", "archviz", "scorecard", "documents", "studio", "requirements", "decisions"])
+            self.assertEqual(dict(calls)["render"]["samples"], 8)                       # run-only override
             r2 = D.run_flow(pd, "rev1", start="package")                       # the step a run starts at is not paused
             self.assertEqual(r2["ran"], ["package"])
         st = _rj(os.path.join(pd, "revisions", "rev1", "flow", "state.json"))
@@ -222,7 +222,7 @@ class TestFlow(_Tmp):
         calls = []
         with mock.patch.dict(D.STEP_FUNCS, self._fake_steps(calls, fail="render")):
             r = D.run_flow(pd, "rev1")
-            self.assertEqual((r["outcome"], r["ran"]), ("error", ["interior", "build"]))
+            self.assertEqual((r["outcome"], r["ran"]), ("error", ["interior", "site", "build", "codecheck"]))
             calls.clear()
             r = D.run_flow(pd, "rev1", only=["archviz"])
             self.assertEqual([c[0] for c in calls], ["archviz"])
@@ -231,7 +231,7 @@ class TestFlow(_Tmp):
             self.assertEqual((r["outcome"], calls), ("stopped", []))
         st = _rj(os.path.join(pd, "revisions", "rev1", "flow", "state.json"))
         self.assertIn("boom", st["steps"]["render"]["error"])
-        self.assertEqual(D.flow_status(pd, "rev1")["steps"][2]["status"], "LỖI")
+        self.assertEqual({x["id"]: x["status"] for x in D.flow_status(pd, "rev1")["steps"]}["render"], "LỖI")
 
     def test_status_from_disk_marks_stale_steps(self):
         pd = _proj(self.td.name)
@@ -569,18 +569,19 @@ class TestUxDefaults(_Tmp):
         for st in old["steps"]:                                                # a flow saved before short_vi / min_free_ram_gb existed
             st.pop("short_vi", None)
             (st.get("params") or {}).pop("min_free_ram_gb", None)
-        old["steps"][3]["pause_before"] = True
-        old["steps"][3]["params"]["samples"] = 12
+        ai = [x["id"] for x in old["steps"]].index("archviz")
+        old["steps"][ai]["pause_before"] = True
+        old["steps"][ai]["params"]["samples"] = 12
         with open(os.path.join(pd, "flow_steps.json"), "w", encoding="utf-8") as f:
             json.dump(old, f)
         f2, src = D.load_flow(pd)
-        av = f2["steps"][3]
+        av = f2["steps"][ai]
         self.assertEqual((src, av["short_vi"], av["pause_before"], av["params"]["samples"], av["params"]["min_free_ram_gb"]),
                          ("project", "Diễn họa", True, 12, 6))
         D.save_flow(f2, "project", pd)
         saved = _rj(os.path.join(pd, "flow_steps.json"))
-        self.assertNotIn("short_vi", saved["steps"][3])                        # labels equal to base are not frozen into the copy
-        self.assertTrue(saved["steps"][3]["pause_before"])
+        self.assertNotIn("short_vi", saved["steps"][ai])                        # labels equal to base are not frozen into the copy
+        self.assertTrue(saved["steps"][ai]["pause_before"])
         custom = json.loads(json.dumps(f2))
         custom["steps"][0]["short_vi"] = "Nội thất riêng"
         D.save_flow(custom, "project", pd)

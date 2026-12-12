@@ -851,6 +851,19 @@ def hinge_doors_away_from_stairs(spec: dict, R: dict = None) -> list:
     return log
 
 
+def _clear_seating_pass(spec: dict) -> dict:
+    """Dining sets carry real chairs (catalog seating): keep them in the room, off furniture and out of door approaches.
+    Runs for every building: single-storey ones and ones without stairs used to return early and skipped it, so chairs stayed in
+    front of doors and gate A2 failed (12-12)."""
+    from .design_rules import load_design_rules as _ldr_seat
+    from .lib_store import load_catalog as _lc_seat
+    from .seating import clear_seating
+    seat_moves = clear_seating(spec, _lc_seat()["items"], _ldr_seat())
+    if seat_moves:
+        spec.setdefault("interior_layout_summary", {})["seating_adjusted"] = seat_moves
+    return spec
+
+
 def upgrade_spec_vertical_circulation(spec: dict) -> dict:
     """Self-healing architectural vertical circulation upgrade:
     - Upgrades legacy full-hall-width stairs (`st_w > 5200mm`) and over-cut `SLAB-F*` voids to ergonomic U-turn staircases,
@@ -861,14 +874,14 @@ def upgrade_spec_vertical_circulation(spec: dict) -> dict:
     from .spec_schema import deterministic_ifc_guid
     stairs = spec.get("stairs") or []
     if not stairs:
-        return spec
+        return _clear_seating_pass(spec)
 
     pid = str(spec.get("project_id") or "ARCH-001")
     W = int(spec["site"]["width_mm"])
     elderly = bool(spec.get("elderly_friendly"))
     occ_storeys = [s for s in (spec.get("storeys") or []) if not s.get("is_roof")]
     if len(occ_storeys) < 2:
-        return spec
+        return _clear_seating_pass(spec)
     storeys_by_id = {s["id"]: s for s in occ_storeys}
     halls_by_sid = {
         sp["storey_id"]: sp
@@ -1141,11 +1154,4 @@ def upgrade_spec_vertical_circulation(spec: dict) -> dict:
         spec["vertical_circulation_summary"]["door_hinges_away_from_stair"] = hinge_log
     if door_moves:
         spec["vertical_circulation_summary"]["doors_adjusted"] = door_moves
-    # Dining sets carry real chairs (catalog seating): keep them in the room, off furniture and out of door approaches.
-    from .design_rules import load_design_rules as _ldr_seat
-    from .lib_store import load_catalog as _lc_seat
-    from .seating import clear_seating
-    seat_moves = clear_seating(spec, _lc_seat()["items"], _ldr_seat())
-    if seat_moves:
-        spec.setdefault("interior_layout_summary", {})["seating_adjusted"] = seat_moves
-    return spec
+    return _clear_seating_pass(spec)

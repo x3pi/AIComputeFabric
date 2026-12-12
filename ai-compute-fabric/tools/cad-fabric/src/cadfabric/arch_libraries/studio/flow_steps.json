@@ -46,6 +46,18 @@
       }
     },
     {
+      "id": "site",
+      "name_vi": "Thu nhận dữ liệu khu đất & đối chiếu chỉ tiêu quy hoạch",
+      "short_vi": "Khu đất",
+      "role": "KTS_CT",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "site/site_intake.json"
+      ],
+      "params": {}
+    },
+    {
       "id": "build",
       "name_vi": "Dựng BIM: IFC, kiểm cổng, khối lượng & dự toán, bản vẽ",
       "short_vi": "Dựng BIM",
@@ -57,6 +69,18 @@
         "build/check_report.json",
         "cost/estimate.json",
         "build/element_map.json"
+      ],
+      "params": {}
+    },
+    {
+      "id": "codecheck",
+      "name_vi": "Rà soát tuân thủ theo cổng kiểm (có trạng thái ngưỡng)",
+      "short_vi": "Tuân thủ",
+      "role": "KCS",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "build/codecheck.json"
       ],
       "params": {}
     },
@@ -136,6 +160,19 @@
       "params": {}
     },
     {
+      "id": "documents",
+      "name_vi": "Danh mục bản vẽ & thuyết minh thiết kế",
+      "short_vi": "Hồ sơ",
+      "role": "CNDA",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "documents/danh_muc_ban_ve.csv",
+        "documents/thuyet_minh.md"
+      ],
+      "params": {}
+    },
+    {
       "id": "studio",
       "name_vi": "Họp phối hợp bộ môn (lập biên bản, không tự sửa)",
       "short_vi": "Họp bộ môn",
@@ -169,6 +206,18 @@
           "help_vi": "Chạy một lần cho mỗi đề bài; kết quả được lưu lại. Để trống = như cài đặt chung."
         }
       ]
+    },
+    {
+      "id": "decisions",
+      "name_vi": "Cổng quyết định của người (chọn phương án, chữ ký, điều kiện phát hành)",
+      "short_vi": "Duyệt",
+      "role": "CNDA",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "decisions.json"
+      ],
+      "params": {}
     },
     {
       "id": "package",

@@ -13,6 +13,17 @@
    "evidence": "dashboard._step_interior đọc E.load_spec; viết lại design_spec.json",
    "serves": []
   },
+  "site": {
+   "requires": [
+    "design_spec.json"
+   ],
+   "uses": [],
+   "produces": [
+    "site/site_intake.json"
+   ],
+   "evidence": "flow_pro.step_site đọc design_spec.json (site, slabs, storeys) và inputs/data/planning_cert/planning.json",
+   "serves": []
+  },
   "build": {
    "requires": [
     "design_spec.json"
@@ -38,6 +49,21 @@
     "S3.2",
     "S3.4"
    ]
+  },
+  "codecheck": {
+   "requires": [
+    "design_spec.json",
+    "build/check_report.json"
+   ],
+   "uses": [
+    "site/site_intake.json"
+   ],
+   "produces": [
+    "build/codecheck.json",
+    "build/codecheck.md"
+   ],
+   "evidence": "flow_pro.step_codecheck đọc build/check_report.json và design_rules_vn.json (status từng ngưỡng)",
+   "serves": []
   },
   "render": {
    "requires": [
@@ -91,6 +117,23 @@
     "S4.1"
    ]
   },
+  "documents": {
+   "requires": [
+    "design_spec.json"
+   ],
+   "uses": [
+    "drawings",
+    "site/site_intake.json",
+    "build/codecheck.json",
+    "cost/estimate.json"
+   ],
+   "produces": [
+    "documents/danh_muc_ban_ve.csv",
+    "documents/thuyet_minh.md"
+   ],
+   "evidence": "flow_pro.step_documents liệt kê drawings/ và dựng thuyết minh từ các tệp của revision",
+   "serves": []
+  },
   "studio": {
    "requires": [
     "design_spec.json"
@@ -122,6 +165,20 @@
    "serves": [
     "S0.1"
    ]
+  },
+  "decisions": {
+   "requires": [
+    "design_spec.json"
+   ],
+   "uses": [
+    "approvals.json",
+    "build/codecheck.json"
+   ],
+   "produces": [
+    "decisions.json"
+   ],
+   "evidence": "flow_pro.step_decisions đọc approvals.json (chữ ký theo spec_sha256) và inputs/data/signers/signers.json; không ký",
+   "serves": []
   },
   "package": {
    "requires": [

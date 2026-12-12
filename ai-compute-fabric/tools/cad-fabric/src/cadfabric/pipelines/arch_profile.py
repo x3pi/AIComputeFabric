@@ -36,5 +36,5 @@ def make() -> Profile:
         detect=lambda pd: os.path.isdir(os.path.join(pd, "revisions")),
         versions=_versions, valid_version=lambda v: bool(re.match(r"^rev\d{1,4}$", str(v or ""))),
         anchor="design_spec.json", unchained=("studio", "package"),
-        caps=("locks", "assets", "requirements", "rounds", "options", "brief", "graph"),
+        caps=("locks", "assets", "requirements", "rounds", "options", "brief", "graph", "needs"),
         inputs=("inputs",))

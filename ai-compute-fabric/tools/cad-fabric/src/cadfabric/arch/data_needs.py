@@ -1,0 +1,280 @@
+"""Data the flow cannot invent: what a step needs from the user, where to put it, and whether it is there.
+
+Each need names the step that wants it, the file the user supplies, and a check that reads that file (never a guess).
+Status: "du" (supplied and valid) | "thieu" (absent) | "gia_dinh" (a default is in use, labelled ASSUMED) | "loi" (supplied but invalid).
+`blocking` = without it the result must not be called professional-grade; it never stops a run (the run just says so).
+Drop folder for attachments: <project>/inputs/data/<need id>/ (surveys, certificates, calculation notes)."""
+import datetime
+import json
+import os
+import re
+
+DATA_DIR = os.path.join("inputs", "data")
+ATTACH_EXT = (".pdf", ".png", ".jpg", ".jpeg", ".dwg", ".dxf", ".csv", ".xlsx", ".txt", ".json", ".md", ".docx")
+ATTACH_MAX = 5_000_000   # web upload is capped by the request limit; bigger files go straight into the folder
+PLANNING_KEYS = {
+    "mat_do_xd_max_pct": "Mật độ xây dựng tối đa (%)",
+    "he_so_su_dung_max": "Hệ số sử dụng đất tối đa (lần)",
+    "tang_cao_max": "Số tầng tối đa",
+    "khoang_lui_truoc_mm": "Khoảng lùi phía trước tối thiểu (mm)",
+    "khoang_lui_sau_mm": "Khoảng lùi phía sau tối thiểu (mm)",
+    "nguon": "Nguồn (tên giấy tờ, số, ngày, cơ quan cấp)",
+}
+SIGNER_ROLES = ("architect", "structural", "mep", "qs")
+_FORM_FILES = ("planning.json", "signers.json")   # written by the forms, not attachments
+
+
+def _drop(pd: str, need_id: str) -> str:
+    return os.path.join(os.path.abspath(pd), DATA_DIR, need_id)
+
+
+def _files(pd: str, need_id: str) -> list:
+    d = _drop(pd, need_id)
+    if not os.path.isdir(d):
+        return []
+    return sorted(f for f in os.listdir(d) if not f.startswith(".") and f not in _FORM_FILES and os.path.isfile(os.path.join(d, f)))
+
+
+def _json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def planning_path(pd: str) -> str:
+    return os.path.join(_drop(pd, "planning_cert"), "planning.json")
+
+
+def signers_path(pd: str) -> str:
+    return os.path.join(_drop(pd, "signers"), "signers.json")
+
+
+def load_planning(pd: str) -> dict:
+    """The planning figures the user typed (only keys in PLANNING_KEYS, numbers as numbers); {} when absent/invalid."""
+    d = _json(planning_path(pd))
+    if not isinstance(d, dict):
+        return {}
+    out = {}
+    for k in PLANNING_KEYS:
+        v = d.get(k)
+        if k == "nguon":
+            if isinstance(v, str) and v.strip():
+                out[k] = v.strip()[:300]
+        elif isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0:
+            out[k] = v
+    return out
+
+
+def load_signers(pd: str) -> dict:
+    d = _json(signers_path(pd))
+    out = {}
+    if isinstance(d, dict):
+        for r in SIGNER_ROLES:
+            x = d.get(r)
+            if isinstance(x, dict) and str(x.get("name") or "").strip() and str(x.get("cert_no") or "").strip():
+                out[r] = {"name": str(x["name"]).strip()[:120], "cert_no": str(x["cert_no"]).strip()[:60]}
+    return out
+
+
+def _need(id_, step, title, why, how, status, detail="", blocking=True, put_in="", accepts=""):
+    return {"id": id_, "step": step, "title_vi": title, "why_vi": why, "how_vi": how, "status": status, "detail": detail,
+            "blocking": blocking, "put_in": put_in, "accepts": accepts, "files": []}
+
+
+def _pricebook_state(pd: str) -> tuple:
+    p = os.path.join(os.path.abspath(pd), "pricebook.json")
+    if not os.path.isfile(p):
+        return "thieu", "chưa có pricebook.json: dự toán đang dùng đơn giá mẫu nhãn DEMO"
+    d = _json(p)
+    if not isinstance(d, dict):
+        return "loi", "pricebook.json không đọc được"
+    rates = d.get("work_rates_vnd") or {}
+    n = sum(1 for v in rates.values() if isinstance(v, dict) and v.get("price_vnd") is not None)
+    miss = [k for k in ("source_id", "effective_from") if not d.get(k)]
+    if not n:
+        return "thieu", "pricebook.json chưa có dòng giá nào (price_vnd null)"
+    if miss:
+        return "loi", "thiếu " + ", ".join(miss) + " (giá phải có nguồn và ngày hiệu lực)"
+    if re.search(r"demo|not.?official", str(d.get("source_id")), re.I):
+        return "gia_dinh", "source_id vẫn mang nhãn DEMO"
+    return "du", "%d đơn giá, nguồn %s, hiệu lực %s" % (n, d["source_id"], d["effective_from"])
+
+
+def needs(project_dir: str, rev: str = "") -> list:
+    """All data needs of the architecture flow with their current status (reads files only)."""
+    pd = os.path.abspath(project_dir)
+    spec = None
+    if rev:
+        spec = _json(os.path.join(pd, "revisions", rev, "design_spec.json"))
+    spec = spec if isinstance(spec, dict) else {}
+    out = []
+
+    # 1. planning certificate -> checked against the design by step `site`
+    pl = load_planning(pd)
+    missing = [k for k in PLANNING_KEYS if k not in pl]
+    st = "du" if not missing else ("gia_dinh" if (spec.get("site") or {}).get("status") == "ASSUMED" and not pl else "thieu")
+    if pl and missing:
+        st = "thieu"
+    n = _need("planning_cert", "site", "Chỉ tiêu quy hoạch của khu đất",
+              "Mật độ xây dựng, hệ số sử dụng đất, số tầng, khoảng lùi phải lấy từ giấy tờ quy hoạch, không phải số mặc định. Bước `site` đối chiếu thiết kế với các số này.",
+              "Nhập các số bên dưới (kèm tên giấy tờ) hoặc đính kèm giấy tờ quy hoạch.", st,
+              ("còn thiếu: " + ", ".join(PLANNING_KEYS[k] for k in missing)) if missing else "đủ " + str(len(PLANNING_KEYS)) + " mục, nguồn: " + pl.get("nguon", ""),
+              put_in=os.path.join(DATA_DIR, "planning_cert", "planning.json"), accepts="planning.json + PDF/ảnh giấy tờ")
+    n["fields"] = [{"key": k, "label": v, "value": pl.get(k)} for k, v in PLANNING_KEYS.items()]
+    n["files"] = _files(pd, "planning_cert")
+    out.append(n)
+
+    # 2. ground survey -> foundations are only assumptions without it (S0.2)
+    f = _files(pd, "site_survey")
+    n = _need("site_survey", "site", "Khảo sát địa chất & địa hình",
+              "Không có báo cáo địa chất thì móng/cọc chỉ là giả định; không có đo đạc thì kích thước khu đất chưa xác thực (S0.2).",
+              "Đính kèm báo cáo khảo sát địa chất công trình và bản đo đạc hiện trạng (PDF, ảnh, DWG/DXF, bảng).",
+              "du" if f else "thieu", ("%d tệp" % len(f)) if f else "chưa có tệp; móng/cọc và ranh đất đang là giả định",
+              put_in=os.path.join(DATA_DIR, "site_survey") + "/", accepts="PDF, ảnh, DWG/DXF, CSV/XLSX")
+    n["files"] = f
+    out.append(n)
+
+    # 3. norms text -> rules marked ASSUMED stay ASSUMED until a person verifies them against the clause
+    try:
+        from .design_rules import load_design_rules
+        src = load_design_rules().get("_sources") or {}
+    except Exception:  # noqa: BLE001 - report instead of crash
+        src = {}
+    unv = sorted(k for k, (_s, st_) in src.items() if str(st_).upper() != "VERIFIED")
+    n = _need("norm_verification", "codecheck", "Xác nhận ngưỡng quy chuẩn theo điều khoản",
+              "Các cổng kiểm đang dùng ngưỡng đánh dấu ASSUMED (thông lệ, chưa đối chiếu điều khoản). Kết quả 'đạt' chỉ có nghĩa đạt theo ngưỡng đó, đến khi một người có chuyên môn xác nhận từng ngưỡng.",
+              "Với mỗi ngưỡng: ghi điều khoản, văn bản, năm và đặt status VERIFIED trong design_rules.json của thư mục tiêu chuẩn văn phòng (office_standards).",
+              "du" if src and not unv else "gia_dinh", "%d/%d ngưỡng đã xác nhận" % (len(src) - len(unv), len(src)),
+              put_in="<thư mục văn phòng>/design_rules.json", accepts="JSON: {rules:{tên:{status:VERIFIED, source:'điều khoản…'}}}")
+    n["unverified"] = unv
+    out.append(n)
+
+    # 4. unit prices -> engine.project_pricebook reads <project>/pricebook.json
+    st, det = _pricebook_state(pd)
+    out.append(_need("unit_prices", "build", "Đơn giá có nguồn và ngày hiệu lực",
+                     "Dự toán chỉ dùng được để chào giá khi đơn giá lấy từ nguồn công bố có ngày hiệu lực; bộ mẫu hiện nhãn DEMO.",
+                     "Tạo pricebook.json trong thư mục dự án (mẫu: work_rates_vnd có price_vnd, kèm source_id và effective_from).",
+                     st, det, put_in="pricebook.json", accepts="JSON theo mẫu base_norms_vn.json"))
+
+    # 5. structural calculation by a licensed engineer (the machine only pre-sizes)
+    f = _files(pd, "structure_calc")
+    n = _need("structure_calc", "build", "Kết quả tính kết cấu của kỹ sư",
+              "Kết cấu trong luồng chỉ là sơ bộ theo tải (giả định). Tiết diện, thép, móng cuối cùng do kỹ sư kết cấu có chứng chỉ tính và ký.",
+              "Đính kèm bản tính/kết quả mô hình kết cấu (PDF, bảng) khi có.", "du" if f else "thieu",
+              ("%d tệp" % len(f)) if f else "chưa có; kết cấu vẫn là sơ bộ", blocking=True,
+              put_in=os.path.join(DATA_DIR, "structure_calc") + "/", accepts="PDF, XLSX, CSV")
+    n["files"] = f
+    out.append(n)
+
+    # 6. who signs (name + licence number): the machine never signs
+    sg = load_signers(pd)
+    miss = [r for r in SIGNER_ROLES if r not in sg]
+    n = _need("signers", "decisions", "Người ký và số chứng chỉ hành nghề",
+              "Chữ ký phát hành phải gắn một người cụ thể có chứng chỉ; máy chỉ ghi lại, không ký thay.",
+              "Nhập tên và số chứng chỉ cho 4 vai: kiến trúc, kết cấu, cơ điện, định giá.", "du" if not miss else "thieu",
+              ("còn thiếu: " + ", ".join(miss)) if miss else "đủ 4 vai",
+              put_in=os.path.join(DATA_DIR, "signers", "signers.json"), accepts="signers.json")
+    n["fields"] = [{"key": r, "label": r, "value": sg.get(r)} for r in SIGNER_ROLES]
+    out.append(n)
+    return out
+
+
+def summary(items: list) -> dict:
+    c = {"du": 0, "thieu": 0, "gia_dinh": 0, "loi": 0}
+    for x in items:
+        c[x["status"]] = c.get(x["status"], 0) + 1
+    blocking = [x["id"] for x in items if x["blocking"] and x["status"] != "du"]
+    return {"counts": c, "total": len(items), "blocking_open": blocking, "professional_grade": not blocking}
+
+
+def for_step(items: list, step_id: str) -> list:
+    return [x for x in items if x["step"] == step_id and x["status"] != "du"]
+
+
+def save_planning(project_dir: str, values: dict) -> dict:
+    """Store the planning figures the user typed. Unknown keys are refused; numbers must be >= 0."""
+    clean = {}
+    for k, v in (values or {}).items():
+        if k not in PLANNING_KEYS:
+            raise ValueError("khóa không hợp lệ: %r" % k)
+        if k == "nguon":
+            if not str(v or "").strip():
+                raise ValueError("nguồn không được để trống: phải ghi giấy tờ nào")
+            clean[k] = str(v).strip()[:300]
+        else:
+            try:
+                x = float(v)
+            except (TypeError, ValueError):
+                raise ValueError("%s phải là số" % PLANNING_KEYS[k])
+            if x < 0:
+                raise ValueError("%s không được âm" % PLANNING_KEYS[k])
+            clean[k] = int(x) if x == int(x) else x
+    cur = load_planning(project_dir)
+    cur.update(clean)
+    cur["saved_at"] = datetime.datetime.now().isoformat(timespec="seconds")
+    p = planning_path(project_dir)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cur, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, p)
+    return {"saved": True}
+
+
+def save_signers(project_dir: str, values: dict) -> dict:
+    cur = load_signers(project_dir)
+    for r, x in (values or {}).items():
+        if r not in SIGNER_ROLES:
+            raise ValueError("vai không hợp lệ: %r" % r)
+        if not isinstance(x, dict):
+            raise ValueError("vai %s: cần {name, cert_no}" % r)
+        name, cert = str(x.get("name") or "").strip(), str(x.get("cert_no") or "").strip()
+        if bool(name) != bool(cert):
+            raise ValueError("vai %s: phải điền cả tên và số chứng chỉ" % r)
+        if name:
+            cur[r] = {"name": name[:120], "cert_no": cert[:60]}
+        else:
+            cur.pop(r, None)
+    p = signers_path(project_dir)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cur, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, p)
+    return {"saved": True}
+
+
+_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,100}$")
+
+
+def save_attachment(project_dir: str, need_id: str, name: str, data: bytes) -> dict:
+    if need_id not in ("planning_cert", "site_survey", "structure_calc"):
+        raise ValueError("mục này không nhận tệp đính kèm")
+    name = str(name or "")
+    if name in _FORM_FILES:
+        raise ValueError("tên tệp này dành cho biểu mẫu")
+    if name != os.path.basename(name) or "\\" in name or not _NAME.match(name) or not name.lower().endswith(ATTACH_EXT):
+        raise ValueError("tên/định dạng tệp không hợp lệ (nhận: %s)" % " ".join(ATTACH_EXT))
+    if not data or len(data) > ATTACH_MAX:
+        raise ValueError("tệp rỗng hoặc lớn hơn %d MB (tệp lớn hơn: chép thẳng vào thư mục)" % (ATTACH_MAX // 1_000_000))
+    d = _drop(project_dir, need_id)
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, name)
+    tmp = p + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, p)
+    return {"saved": name, "bytes": len(data)}
+
+
+def remove_attachment(project_dir: str, need_id: str, name: str) -> dict:
+    if need_id not in ("planning_cert", "site_survey", "structure_calc"):
+        raise ValueError("mục này không có tệp đính kèm")
+    name = str(name or "")
+    p = os.path.join(_drop(project_dir, need_id), name)
+    if not name or name in _FORM_FILES or name != os.path.basename(name) or "\\" in name or name.startswith(".") or not os.path.isfile(p):
+        raise ValueError("không có tệp " + name)
+    os.remove(p)
+    return {"removed": name}
