@@ -275,7 +275,28 @@ def step_documents(pd, rev, p, log):
     with open(os.path.join(out, "thuyet_minh.md"), "w", encoding="utf-8") as f:
         f.write(build_narrative(pd, rev))
     log("📑 danh mục %d tệp bản vẽ + thuyết minh nháp" % len(rows))
-    return {"drawings": len(rows), "numbered": sum(1 for r in rows if r["so_hieu"])}
+    sched = _ifc_schedule(pd, rev, out, log)
+    return {"drawings": len(rows), "numbered": sum(1 for r in rows if r["so_hieu"]), "ifc_schedule": sched}
+
+
+def _ifc_schedule(pd, rev, out, log):
+    """Quantity schedule from build/design.ifc (architecture Python). Missing IFC/Python is reported, never faked."""
+    import subprocess
+    from . import sandbox
+    ifc = os.path.join(_rdir(pd, rev), "build", "design.ifc")
+    if not os.path.isfile(ifc):
+        return {"status": "chua_co_ifc"}
+    try:
+        py = sandbox.local_arch_python()
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join([os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))] + [x for x in [os.environ.get("PYTHONPATH")] if x]))
+        r = subprocess.run([py, "-m", "cadfabric.arch.ifc_schedule", ifc, os.path.join(out, "bang_thong_ke_ifc.csv"), os.path.join(out, "bang_thong_ke_ifc.json")],
+                           capture_output=True, text=True, timeout=tunables.get("arch.ifc_schedule_timeout_s", pd), env=env)
+    except Exception as e:  # noqa: BLE001
+        log("⚠ bảng thống kê IFC không chạy được: %s" % str(e)[:200])
+        return {"status": "khong_chay_duoc", "error": str(e)[:200]}
+    ok = r.returncode == 0
+    log("📊 bảng thống kê IFC: %s" % ("khớp mô hình" if ok else "KHÔNG khớp mô hình: " + (r.stderr or r.stdout)[-200:]))
+    return {"status": "khop" if ok else "lech_hoac_loi"}
 
 
 # ================================================================ decisions

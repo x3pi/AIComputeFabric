@@ -183,6 +183,13 @@
       "unit": "giây",
       "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/engine.py::run_in_sandbox(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
     },
+    "arch.ifc_schedule_timeout_s": {
+      "value": 120,
+      "type": "int",
+      "min": 10,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) tạo bảng thống kê từ IFC trong flow_pro.step_documents (thêm 2026-12-13)."
+    },
     "arch.sandbox.ensure_arch_image.timeout_s": {
       "value": 1200,
       "type": "int",
