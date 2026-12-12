@@ -568,6 +568,10 @@ def run_flow(project_dir: str, rev: str = "", start: str = None, stop_after: str
         raise ValueError(f"không có bước {start}")
     if stop_after and stop_after not in ids:
         raise ValueError(f"không có bước {stop_after}")
+    for _lab, _lst in (("only", only), ("skip", skip)):
+        _bad = [x for x in (_lst or []) if x not in ids]
+        if _bad:
+            raise ValueError(f"không có bước {', '.join(map(str, _bad))} (--{_lab}); các bước hợp lệ: {', '.join(ids)}")
     i0 = ids.index(start) if start else 0
     i1 = ids.index(stop_after) if stop_after else len(ids) - 1
     ran, outcome, paused_at = [], "done", None

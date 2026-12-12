@@ -266,3 +266,17 @@ class TestWarehouseUse(unittest.TestCase):
         self.assertFalse(SP.floor_use_matched({"name": "Công trình X"}))
         S = SP._S({})
         self.assertGreater(SP._q_floor(S, "warehouse"), SP._q_floor(S, "residential"))
+
+
+class TestRunFlowBadStepNames(unittest.TestCase):
+    def test_only_unknown_step_is_an_error(self):
+        import json, os, tempfile
+        from cadfabric.arch import dashboard as D
+        with tempfile.TemporaryDirectory() as t:
+            rd = os.path.join(t, "revisions", "rev1"); os.makedirs(rd)
+            json.dump({"project_id": "x"}, open(os.path.join(rd, "design_spec.json"), "w"))
+            with self.assertRaises(ValueError) as c:
+                D.run_flow(t, "rev1", only=["khongco"])
+            self.assertIn("khongco", str(c.exception))
+            with self.assertRaises(ValueError):
+                D.run_flow(t, "rev1", skip=["khongco"])
