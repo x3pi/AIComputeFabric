@@ -1,0 +1,124 @@
+{
+ "schema": "cadfabric.flow_contract.v1",
+ "_note": "Hợp đồng vào/ra của đường ống cơ khí. Đường dẫn tính từ thư mục dự án (không có revisions/). Chỉ ghi điều đã đọc thấy trong mã mech/engine.py.",
+ "steps": {
+  "mech_plan": {
+   "requires": [],
+   "uses": [
+    "request.md",
+    "spec.md",
+    "hw.py"
+   ],
+   "produces": [
+    "spec.md",
+    "plan.py",
+    "plan.md"
+   ],
+   "evidence": "Project.plan: ghi work/request.md, spec.md, plan.py, plan.md; bước này lưu thêm request.md ở thư mục dự án"
+  },
+  "mech_requirements": {
+   "requires": [
+    "spec.md"
+   ],
+   "uses": [
+    "hw.py"
+   ],
+   "produces": [
+    "requirements.json"
+   ],
+   "evidence": "Project.requirements/make_requirements ghi requirements.json"
+  },
+  "mech_approve": {
+   "requires": [
+    "spec.md",
+    "plan.py"
+   ],
+   "uses": [
+    "requirements.json"
+   ],
+   "produces": [
+    "approval.json"
+   ],
+   "evidence": "Project.approve đóng dấu vân tay spec+plan+phép kiểm vào work/state.json; bước này ghi thêm approval.json để thấy được"
+  },
+  "mech_build": {
+   "requires": [
+    "spec.md",
+    "plan.py",
+    "approval.json"
+   ],
+   "uses": [
+    "requirements.json",
+    "hw.py"
+   ],
+   "produces": [
+    "out/model.py",
+    "out/stl.tar",
+    "out/meta.json",
+    "out/report.md"
+   ],
+   "evidence": "Project.run -> _assemble_and_deliver ghi out/model.py, stl.tar, meta.json, report.md"
+  },
+  "mech_check": {
+   "requires": [
+    "out/model.py"
+   ],
+   "uses": [
+    "requirements.json"
+   ],
+   "produces": [
+    "out/check_result.json"
+   ],
+   "evidence": "engine.check_project chấm lại không gọi AI; bước này ghi kết quả ra out/check_result.json"
+  },
+  "mech_audit": {
+   "requires": [
+    "out/model.py"
+   ],
+   "uses": [
+    "plan.py"
+   ],
+   "produces": [
+    "out/audit.json"
+   ],
+   "evidence": "engine.audit_project ghi out/audit.json"
+  },
+  "mech_export": {
+   "requires": [
+    "out/meta.json"
+   ],
+   "uses": [
+    "out/stl.tar"
+   ],
+   "produces": [
+    "out/bom.csv"
+   ],
+   "evidence": "engine.export_deliverables lưu exp_out/* vào out/ (bom.csv, bom.json, drawing.svg/dxf, assembly.3mf)"
+  },
+  "mech_render": {
+   "requires": [
+    "out/stl.tar"
+   ],
+   "uses": [
+    "out/meta.json"
+   ],
+   "produces": [
+    "out/renders",
+    "out/studio.blend"
+   ],
+   "evidence": "engine.render_studio ghi out/renders/ và out/studio.blend"
+  },
+  "mech_animate": {
+   "requires": [
+    "out/stl.tar"
+   ],
+   "uses": [
+    "out/meta.json"
+   ],
+   "produces": [
+    "out/animation.mp4"
+   ],
+   "evidence": "engine.animate ghi out/animation.mp4"
+  }
+ }
+}

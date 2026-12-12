@@ -1,0 +1,224 @@
+{
+ "schema": "cadfabric.flow_steps.v1",
+ "name": "Luồng cơ khí CadQuery (mặc định)",
+ "_note": "Các bước của đường ống cơ khí, là dữ liệu, cùng cơ chế với đường ống kiến trúc (/studio). Mỗi bước gọi đúng một hàm máy trong pipelines/mech_steps.py, tương ứng một lệnh `cadfabric mech <lệnh>`. mech_approve dừng chờ người: không duyệt thì không dựng. Sao chép riêng cho dự án (flow_steps.mech.json) hoặc văn phòng.",
+ "budget": {
+  "max_usd": null,
+  "max_model_calls": null,
+  "keep_runs": 100
+ },
+ "budget_help": {
+  "max_usd": "Trần USD mỗi lần chạy (cố vấn ngoài tính tiền; Qwen trong máy = 0 USD). null = không giới hạn.",
+  "max_model_calls": "Trần số lần gọi AI mỗi lần chạy. null = không giới hạn.",
+  "keep_runs": "Giữ bao nhiêu lần chạy gần nhất trong lịch sử."
+ },
+ "param_labels": {
+  "request": "Yêu cầu thiết kế",
+  "bon": "Số phương án song song cho mỗi chi tiết",
+  "mutation": "Đo độ chặt của bộ phép kiểm",
+  "strict": "Nghiêm ngặt",
+  "formats": "Định dạng xuất (bom,svg,dxf,3mf)",
+  "views": "Góc nhìn render",
+  "res": "Độ phân giải",
+  "frames": "Số khung hình (24 khung/giây)"
+ },
+ "param_choices": {},
+ "steps": [
+  {
+   "id": "mech_plan",
+   "name_vi": "Lập đặc tả và kế hoạch chi tiết (spec.md, plan.py)",
+   "short_vi": "Lập kế hoạch",
+   "role": "MECH",
+   "enabled": true,
+   "pause_before": false,
+   "outputs": [
+    "spec.md",
+    "plan.py",
+    "plan.md"
+   ],
+   "params": {
+    "request": ""
+   },
+   "params_help": {
+    "request": "Yêu cầu thiết kế bằng lời (máy, cụm, chi tiết: kích thước, vật liệu, tải, dung sai). Lưu vào request.md. Để trống nếu dự án đã có spec.md."
+   },
+   "ai": [
+    {
+     "role": "planner",
+     "kind": "advisor",
+     "label_vi": "Cố vấn lập đặc tả, kế hoạch và phép kiểm",
+     "help_vi": "Cố vấn ngoài chỉ được gọi khi bạn đã cho phép dùng dịch vụ ngoài (Cài đặt). Để trống = cố vấn mặc định."
+    }
+   ]
+  },
+  {
+   "id": "mech_requirements",
+   "name_vi": "Chuyển đặc tả thành phép kiểm đo được (requirements.json)",
+   "short_vi": "Phép kiểm",
+   "role": "MECH",
+   "enabled": true,
+   "pause_before": false,
+   "outputs": [
+    "requirements.json"
+   ],
+   "params": {},
+   "ai": [
+    {
+     "role": "planner",
+     "kind": "advisor",
+     "label_vi": "Cố vấn lập đặc tả, kế hoạch và phép kiểm",
+     "help_vi": "Cố vấn ngoài chỉ được gọi khi bạn đã cho phép dùng dịch vụ ngoài (Cài đặt). Để trống = cố vấn mặc định."
+    }
+   ]
+  },
+  {
+   "id": "mech_approve",
+   "name_vi": "Người duyệt kế hoạch và phép kiểm (không duyệt thì không dựng)",
+   "short_vi": "Người duyệt",
+   "role": "MECH",
+   "enabled": true,
+   "pause_before": true,
+   "outputs": [
+    "approval.json"
+   ],
+   "params": {}
+  },
+  {
+   "id": "mech_build",
+   "name_vi": "Dựng cụm lắp ráp từng chi tiết trong hộp cát, tự sửa tới khi đạt",
+   "short_vi": "Dựng cụm",
+   "role": "MECH",
+   "enabled": true,
+   "pause_before": false,
+   "outputs": [
+    "out/model.py",
+    "out/stl.tar",
+    "out/meta.json",
+    "out/report.md"
+   ],
+   "params": {
+    "bon": 1
+   },
+   "params_help": {
+    "bon": "số phương án chạy song song cho mỗi chi tiết (best-of-N); 1 = một lần"
+   },
+   "ai": [
+    {
+     "role": "worker",
+     "kind": "gateway",
+     "label_vi": "Viết từng chi tiết CadQuery",
+     "help_vi": "Mô hình trong máy (cổng Qwen). Để trống = mô hình mặc định của cổng."
+    },
+    {
+     "role": "planner",
+     "kind": "advisor",
+     "label_vi": "Cố vấn lập đặc tả, kế hoạch và phép kiểm",
+     "help_vi": "Cố vấn ngoài chỉ được gọi khi bạn đã cho phép dùng dịch vụ ngoài (Cài đặt). Để trống = cố vấn mặc định."
+    }
+   ]
+  },
+  {
+   "id": "mech_check",
+   "name_vi": "Kiểm tra lại bằng phép đo (không gọi AI, 0 USD)",
+   "short_vi": "Kiểm tra",
+   "role": "MECH",
+   "enabled": true,
+   "pause_before": false,
+   "outputs": [
+    "out/check_result.json"
+   ],
+   "params": {
+    "mutation": false
+   },
+   "params_help": {
+    "mutation": "đo thêm độ chặt của bộ phép kiểm bằng cách cố ý làm hỏng chi tiết (lâu hơn)"
+   }
+  },
+  {
+   "id": "mech_audit",
+   "name_vi": "Kiểm định lắp ráp B-Rep: 6 cổng (va chạm, hở, thể tích...)",
+   "short_vi": "Kiểm định lắp ráp",
+   "role": "MECH",
+   "enabled": true,
+   "pause_before": false,
+   "outputs": [
+    "out/audit.json"
+   ],
+   "params": {
+    "strict": true
+   },
+   "params_help": {
+    "strict": "nghiêm: một cổng trượt là không đạt"
+   }
+  },
+  {
+   "id": "mech_export",
+   "name_vi": "Xuất BOM, bản vẽ SVG/DXF, 3MF",
+   "short_vi": "Xuất hồ sơ",
+   "role": "MECH",
+   "enabled": true,
+   "pause_before": false,
+   "outputs": [
+    "out/bom.csv"
+   ],
+   "params": {
+    "formats": [
+     "bom",
+     "svg",
+     "dxf",
+     "3mf"
+    ]
+   },
+   "params_help": {
+    "formats": "các định dạng cần xuất: bom, svg, dxf, 3mf (bom luôn phải có)"
+   }
+  },
+  {
+   "id": "mech_render",
+   "name_vi": "Ảnh Cycles studio của cụm lắp ráp (Blender)",
+   "short_vi": "Render",
+   "role": "MECH",
+   "enabled": true,
+   "pause_before": false,
+   "outputs": [
+    "out/renders",
+    "out/studio.blend"
+   ],
+   "params": {
+    "views": [
+     "hero",
+     "wireframe"
+    ],
+    "res": "1920x1080",
+    "samples": 96,
+    "min_free_ram_gb": 6
+   },
+   "params_help": {
+    "views": "hero, front, top, side, wireframe",
+    "res": "độ phân giải RxC, vd 1920x1080",
+    "samples": "số mẫu Cycles",
+    "min_free_ram_gb": "RAM trống tối thiểu (GB) trước khi mở Blender; 0 = tắt kiểm tra"
+   }
+  },
+  {
+   "id": "mech_animate",
+   "name_vi": "Hoạt ảnh chuyển động (Blender + ffmpeg) → animation.mp4",
+   "short_vi": "Hoạt ảnh",
+   "role": "MECH",
+   "enabled": true,
+   "pause_before": false,
+   "outputs": [
+    "out/animation.mp4"
+   ],
+   "params": {
+    "frames": 144,
+    "min_free_ram_gb": 6
+   },
+   "params_help": {
+    "frames": "số khung hình ở 24 fps (144 = 6 giây)",
+    "min_free_ram_gb": "RAM trống tối thiểu (GB) trước khi mở Blender; 0 = tắt kiểm tra"
+   }
+  }
+ ],
+ "ai_note": "Bước nào dùng mô hình AI thì khai ở đây (ai: vai, loại gateway|advisor)."
+}

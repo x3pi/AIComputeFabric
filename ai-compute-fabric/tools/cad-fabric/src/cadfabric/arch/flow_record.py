@@ -30,7 +30,7 @@ class StepRecorder:
         if not self.pd or not os.path.isdir(os.path.join(self.pd, "revisions")):
             return
         rev = self.rev or E.latest_and_next_rev(self.pd)[0]
-        flow, src = D.load_flow(self.pd)
+        flow, src = D.load_flow(self.pd, D.ARCH())
         if not any(s.get("id") == self.sid for s in flow.get("steps") or []):
             return
         self.rev, self.rdir = rev, os.path.abspath(E.rev_dir(self.pd, rev))

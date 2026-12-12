@@ -783,8 +783,8 @@ def run_auto_studio(
       6) Multi-Role Studio Coordination Round (`/studio` markups + RACI minutes)
       7) Handover ZIP, stopping cleanly at the mandatory human sign-off gate.
     """
+    from . import dashboard as D
     from . import interior_studio as ist_mod
-    from .studio import runner as studio_runner
 
     revs_root = os.path.join(project_dir, "revisions")
     has_existing = os.path.isdir(revs_root) and any(
@@ -802,86 +802,74 @@ def run_auto_studio(
     else:
         active_rev = rev or latest_and_next_rev(project_dir)[0]
 
-    spec_cur, spath_cur = load_spec(project_dir, active_rev)
-    resolved_style = ist_mod.resolve_interior_style(style_hint=style, spec=spec_cur, request_text=brief or spec_cur.get("name", ""))
-    target_style_id = resolved_style["id"]
-    cur_ist = spec_cur.get("interior_studio") if isinstance(spec_cur.get("interior_studio"), dict) else {}
+    spec_cur, _spath = load_spec(project_dir, active_rev)
+    target_style_id = ist_mod.resolve_interior_style(style_hint=style, spec=spec_cur, request_text=brief or spec_cur.get("name", ""))["id"]
 
     diff_res = None
-    if to_rev and to_rev != active_rev:
+    if to_rev and to_rev != active_rev:                       # a new revision for the style change (revision log + learning loop)
         diff_res = patch_and_diff(
-            project_dir,
-            active_rev,
-            to_rev,
-            {
-                "operations": [{"op": "enable_interior_studio", "style_id": target_style_id}],
-                "meta": {
-                    "reason": f"Auto-Studio kích hoạt gói nội thất {target_style_id}",
-                    "requested_by": "CNDA",
-                    "source": "architect_review",
-                },
-            },
-            pricebook_path=pricebook_path,
-            backend=backend,
-        )
+            project_dir, active_rev, to_rev,
+            {"operations": [{"op": "enable_interior_studio", "style_id": target_style_id}],
+             "meta": {"reason": f"Auto-Studio kích hoạt gói nội thất {target_style_id}", "requested_by": "CNDA", "source": "architect_review"}},
+            pricebook_path=pricebook_path, backend=backend)
         active_rev = to_rev
-    elif not cur_ist.get("enabled") or (style and cur_ist.get("style_id") != target_style_id):
-        with open(spath_cur, encoding="utf-8") as fsp:
-            raw_sp = json.load(fsp)
-        raw_sp = ist_mod.synthesize_interior_studio(raw_sp, style_id=target_style_id, request_text=brief or raw_sp.get("name", ""))
-        with open(spath_cur, "w", encoding="utf-8") as fsp:
-            json.dump(raw_sp, fsp, ensure_ascii=False, indent=2)
 
-    built = build_full_bim_package(project_dir, rev=active_rev, pricebook_path=pricebook_path, backend=backend)
-    renders_res = render_architectural_views(project_dir, rev=active_rev, samples=samples)
+    # The steps themselves are the dashboard flow (one runner, one set of rules: contract, pauses, switched-off steps, history).
+    # Only what this command adds is decided here: which steps to leave out and the per-run parameters.
+    skip = set()
+    if archviz_mode not in ("hero", "full"):
+        skip.add("archviz")
+    if not package:
+        skip.add("package")
+    flow, _src = D.load_flow(project_dir, D.ARCH())
+    ids = [s["id"] for s in flow["steps"]]
+    params = {"interior": {"style": target_style_id}, "render": {"samples": int(samples)},
+              "archviz": {"samples": int(samples), "mode": archviz_mode if archviz_mode in ("hero", "full") else "hero",
+                          "sync_assets": not offline, "run_critic": bool(run_critic)},
+              "studio": {"apply": bool(studio_apply)}}
 
-    avz_res = None
-    if archviz_mode in ("hero", "full"):
-        from .archviz import pipeline as avz_pipeline
-        hero_shots = ["01_", "02_", "04_", "05_interior", "06_interior", "10_blue_hour"] if archviz_mode == "hero" else None
-        avz_res = avz_pipeline.run_archviz_studio(
-            project_dir=project_dir,
-            rev=active_rev,
-            samples=samples,
-            sync_assets=not offline,
-            run_critic=run_critic,
-            update_viewer_glb=False,
-            shots=hero_shots,
-        )
+    def _run(rev_, start=None, stop_after=None):
+        return D.run_flow(project_dir, rev=rev_, start=start, stop_after=stop_after, params=params,
+                          skip=sorted(skip), by="arch auto", profile=D.ARCH())
 
-    scorecard_res = generate_project_scorecard(project_dir, rev=active_rev, pricebook_path=pricebook_path, backend=backend)
-    studio_res = studio_runner.run_studio(project_dir, rev=active_rev, apply=studio_apply, build=studio_apply)
-    if isinstance(studio_res, dict) and studio_res.get("applied_to_rev"):
-        active_rev = studio_res["applied_to_rev"]
+    part1 = _run(active_rev, stop_after="studio" if "studio" in ids else None)
+    runs = [part1]
+    state = D._read_json(os.path.join(os.path.abspath(rev_dir(project_dir, active_rev)), "flow", "state.json"), {}) or {}
+    res_of = lambda sid: ((state.get("steps") or {}).get(sid) or {}).get("result") or {}  # noqa: E731
+    applied = res_of("studio").get("applied_to_rev")
+    if part1["outcome"] == "done" and "studio" in ids:        # steps after the studio round (requirements, package) run on the final revision
+        if applied:
+            active_rev = applied
+        if ids.index("studio") + 1 < len(ids):
+            runs.append(_run(active_rev, start=ids[ids.index("studio") + 1]))
+    failed = next((r for r in runs if r["outcome"] != "done"), None)
+    if failed:
+        state2 = D._read_json(os.path.join(os.path.abspath(rev_dir(project_dir, active_rev)), "flow", "state.json"), {}) or {}
+        bad = next((f"{k}: {v.get('error')}" for k, v in (state2.get("steps") or {}).items() if v.get("status") == "error" and v.get("run_id") == failed["run_id"]), "")
+        raise RuntimeError(f"luồng dừng ({failed['outcome']}) ở lần chạy {failed['run_id']}" + (f" — {bad}" if bad else ""))
 
-    zip_res = package_handover_zip(project_dir, rev=active_rev) if package else None
+    state = D._read_json(os.path.join(os.path.abspath(rev_dir(project_dir, active_rev)), "flow", "state.json"), {}) or {}
+    res_of = lambda sid: ((state.get("steps") or {}).get(sid) or {}).get("result") or {}  # noqa: E731
     manifest_p = os.path.join(os.path.abspath(rev_dir(project_dir, active_rev)), "manifest.json")
     manifest = json.load(open(manifest_p, encoding="utf-8")) if os.path.isfile(manifest_p) else {}
     ap_state = manifest.get("approvals") or {"missing_roles": list(REQUIRED_APPROVAL_ROLES), "is_construction_released": False}
-
+    bld, sc, st, av, pk = res_of("build"), res_of("scorecard"), res_of("studio"), res_of("archviz"), res_of("package")
     return {
-        "ok": bool((built.get("checks") or {}).get("all_ok")),
+        "ok": bool(bld.get("all_ok")),
         "active_rev": active_rev,
         "interior_style": target_style_id,
         "plan": plan_res,
         "diff": diff_res,
-        "checks": built.get("checks"),
-        "estimate_summary": built.get("estimate_summary"),
-        "renders": renders_res,
-        "archviz": {"gates": avz_res.get("gates"), "zip_path": avz_res.get("zip_path")} if avz_res else None,
-        "scorecard": {
-            "overall_score_100": (scorecard_res.get("scorecard") or {}).get("overall_score_100"),
-            "overall_status": (scorecard_res.get("scorecard") or {}).get("overall_status"),
-            "current_stage": scorecard_res.get("current_stage"),
-            "markdown_path": scorecard_res.get("markdown_path"),
-            "process_markdown_path": scorecard_res.get("process_markdown_path"),
-        },
-        "studio_round": {
-            "rounds_run": len((studio_res or {}).get("rounds") or []),
-            "summary": ((studio_res or {}).get("rounds") or [{}])[-1].get("summary"),
-        } if isinstance(studio_res, dict) else studio_res,
-        "handover_zip": zip_res,
+        "checks": {"all_ok": bld.get("all_ok"), "failed": bld.get("failed")},
+        "estimate_summary": bld.get("estimate_summary"),
+        "renders": res_of("render"),
+        "archviz": {"gates": av.get("gates")} if av else None,
+        "scorecard": {"overall_score_100": sc.get("overall_score_100"), "overall_status": sc.get("overall_status"),
+                      "current_stage": sc.get("current_stage")},
+        "studio_round": {"rounds_run": 1 if st else 0, "summary": st.get("summary")} if st else None,
+        "requirements": res_of("requirements") or None,
+        "handover_zip": pk or None,
+        "flow_runs": [r["run_id"] for r in runs],
         "human_signoff_required": not bool(ap_state.get("is_construction_released")),
         "pending_approval_roles": ap_state.get("missing_roles") or list(REQUIRED_APPROVAL_ROLES),
     }
-

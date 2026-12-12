@@ -102,18 +102,29 @@ class TestAutoStudioAutopilot(unittest.TestCase):
             with open(os.path.join(rev1_dir, "design_spec.json"), "w", encoding="utf-8") as f:
                 json.dump(spec, f, ensure_ascii=False, indent=2)
 
+            from cadfabric.arch import dashboard as _D
+            _flow, _ = _D.load_flow(td)
+            _flow["contract"] = "warn"                      # every stage below is mocked, so no file is written
+            _D.save_flow(_flow, "project", td)
+            def _fake_diff(project_dir, from_rev, to_rev, patch, **_k):      # the real one writes the new revision
+                os.makedirs(os.path.join(td, "revisions", to_rev), exist_ok=True)
+                with open(os.path.join(td, "revisions", to_rev, "design_spec.json"), "w", encoding="utf-8") as fo:
+                    json.dump(spec, fo)
+                return {"to_rev": to_rev}
+
             fake_build = {
                 "checks": {"all_ok": True, "passed": 16, "total": 16, "results": []},
                 "estimate_summary": {"missing_gates_count": 2},
             }
-            with mock.patch.object(engine, "patch_and_diff", return_value={"to_rev": "rev2"}) as p_diff, \
+            with mock.patch.object(engine, "patch_and_diff", side_effect=_fake_diff) as p_diff, \
                  mock.patch.object(engine, "build_full_bim_package", return_value=fake_build) as p_bld, \
                  mock.patch.object(engine, "render_architectural_views", return_value={"renders": ["01.png"]}) as p_rnd, \
                  mock.patch("cadfabric.arch.archviz.pipeline.run_archviz_studio", return_value={"gates": {"all_ok": True, "passed": 10, "total": 10}, "zip_path": "avz.zip"}) as p_avz, \
                  mock.patch.object(engine, "generate_project_scorecard", return_value={"scorecard": {"overall_score_100": 93.5, "overall_status": "TỐT"}, "current_stage": "G0", "markdown_path": "sc.md", "process_markdown_path": "proc.md"}) as p_sc, \
                  mock.patch("cadfabric.arch.studio.runner.run_studio", return_value={"rounds": [{"summary": {"waiting_for_people": 4}}]}) as p_st, \
                  mock.patch.object(engine, "package_handover_zip", return_value={"zip_path": "full.zip", "files_count": 12}) as p_zip:
-                res = engine.run_auto_studio(project_dir=td, rev="rev1", to_rev="rev2", samples=32, archviz_mode="hero", offline=True)
+                with mock.patch("cadfabric.arch.dashboard.mem_available_gb", return_value=64.0):
+                    res = engine.run_auto_studio(project_dir=td, rev="rev1", to_rev="rev2", samples=32, archviz_mode="hero", offline=True)
 
             self.assertTrue(res["ok"])
             self.assertEqual(res["active_rev"], "rev2")

@@ -50,6 +50,39 @@ def cmd_configure(a):
     return 0
 
 
+def cmd_pipeline(a):
+    """list | use <id> | status | run: the pipelines (architecture, mechanical...) a project can run, and the one it uses."""
+    from .pipelines import registry as PR
+    from .arch import dashboard
+    pd = os.path.abspath(a.project)
+    if a.action == "list":
+        d = PR.describe(pd)
+        for p in d["profiles"]:
+            print("%s %-5s %s%s" % ("*" if p["id"] == d["active"] else " ", p["id"], p["name_vi"], "  (thư mục có dữ liệu loại này)" if p["detected"] else ""))
+        return 0
+    if a.action == "use":
+        if not a.id:
+            print("cần id: cadfabric pipeline use <id>", file=sys.stderr); return 2
+        try:
+            print("đã chọn %s -> %s" % (a.id, PR.select(pd, a.id)))
+        except ValueError as e:
+            print("error: %s" % e, file=sys.stderr); return 2
+        return 0
+    prof = PR.for_project(pd)
+    if a.action == "status":
+        st = dashboard.flow_status(pd, a.rev or "", prof)
+        print("đường ống %s · bản %s" % (prof.id, st["rev"]))
+        for s in st["steps"]:
+            print("  %-18s %s%s" % (s["id"], s["status"], "  ⛔ thiếu " + ", ".join(b["path"] for b in s["blocked_by"]) if s["blocked_by"] else ""))
+        return 0
+    try:
+        r = dashboard.run_flow(pd, a.rev or "", start=a.start, stop_after=a.stop_after, only=a.only or None, by="cli", profile=prof, log=lambda m: print(m, flush=True))
+    except (ValueError, OSError) as e:
+        print("error: %s" % e, file=sys.stderr); return 2
+    print("kết quả: %s · đã chạy: %s%s" % (r["outcome"], ", ".join(r["ran"]) or "-", " · dừng trước " + r["paused_before"] if r["paused_before"] else ""))
+    return 0 if r["outcome"] in ("done", "paused") else 1
+
+
 def cmd_doctor(a):
     ok = True
     def line(good, what, detail=""):
@@ -239,6 +272,7 @@ def _desktop_window(url, srv, title="CadFabric", report_drop=None):
                 return ""
         if srv is not None:
             srv.sess.picker = pick
+            _WINDOWS["/"] = win                           # the chat window: "/" brings it forward instead of opening another
             srv.sess.opener = lambda path, title: _second_window(webview, url, path, title)
         if srv is not None:                                 # srv None = only show a window for an app that is already running
             threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -387,6 +421,9 @@ def main(argv=None):
     p.set_defaults(fn=cmd_init)
     p = sub.add_parser("configure"); p.add_argument("--url"); p.add_argument("--model"); p.add_argument("--planner"); p.add_argument("--worker"); p.add_argument("--advisor-cli", choices=sorted(advisors.CLI_PRESETS), help="add a CLI advisor; its id is <name>-cli (claude-cli, codex-cli)"); p.add_argument("--advisor-model"); p.add_argument("--advisor-effort"); p.add_argument("--advisor-fallback-model")
     p.add_argument("--relay-host"); p.add_argument("--relay-workdir"); p.add_argument("--relay-codex"); p.add_argument("--key-stdin", action="store_true"); p.set_defaults(fn=cmd_configure)
+    p = sub.add_parser("pipeline", help="list / use <id> / status / run: the pipelines of a project (architecture, mechanical)")
+    p.add_argument("action", choices=("list", "use", "status", "run")); p.add_argument("id", nargs="?"); p.add_argument("--project", default=".")
+    p.add_argument("--rev"); p.add_argument("--start"); p.add_argument("--stop-after", dest="stop_after"); p.add_argument("--only", action="append"); p.set_defaults(fn=cmd_pipeline)
     sub.add_parser("doctor").set_defaults(fn=cmd_doctor)
     sub.add_parser("models").set_defaults(fn=cmd_models)
     p = sub.add_parser("run"); p.add_argument("request", nargs="+"); p.add_argument("--planner"); p.add_argument("--planner-model"); p.add_argument("--planner-effort"); p.add_argument("--advisor-model"); p.add_argument("--advisor-effort"); p.add_argument("--worker"); p.add_argument("--worker-model"); p.add_argument("--worker-effort"); p.add_argument("--step"); p.set_defaults(fn=cmd_run)

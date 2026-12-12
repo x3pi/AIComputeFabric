@@ -34,6 +34,27 @@ def _proj(root, spec=None):
     return pd
 
 
+def _write_declared_outputs(pd, rev, sid):
+    """What a real step leaves behind, per the flow contract (fake steps in tests must keep the same contract)."""
+    from cadfabric.arch import flow_contract as FC
+    rdir = os.path.join(pd, "revisions", rev)
+    for rel in FC.load()[sid]["produces"]:
+        if rel == "@studio_round":
+            p = os.path.join(pd, "studio", rev, "round_1", "markups.json")
+        elif rel == "@package_zip":
+            p = os.path.join(pd, f"Ho_So_Ban_Giao_{rev}_Full.zip")
+        elif rel == "design_spec.json":
+            continue
+        else:
+            p = os.path.join(rdir, rel)
+            if rel in ("renders", "archviz/renders/final"):
+                p = os.path.join(p, "x.png")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        if not os.path.exists(p):
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("{}")
+
+
 class _Tmp(unittest.TestCase):
     def setUp(self):
         self.td = tempfile.TemporaryDirectory()
@@ -172,6 +193,7 @@ class TestFlow(_Tmp):
                 calls.append((sid, dict(p)))
                 if sid == fail:
                     raise RuntimeError("boom")
+                _write_declared_outputs(pd, rev, sid)             # a real step leaves what its contract says
                 return {"ok": sid}
             return fn
         return {k: mk(k) for k in D.STEP_FUNCS}
@@ -384,6 +406,7 @@ class TestTraceAndHistory(_Tmp):
         def build(pd, rev, p, log):
             log("dựng")
             self._fake_model(usage={"input": 7, "output": 3, "usd": 0})
+            _write_declared_outputs(pd, rev, "build")
             f = os.path.join(pd, "revisions", rev, "build", "design.ifc")
             with open(f, "w") as fh:
                 fh.write(content["ifc"])
@@ -407,7 +430,7 @@ class TestTraceAndHistory(_Tmp):
         runs = D.list_runs(pd, "rev1")["runs"]
         self.assertEqual([x["run_id"] for x in runs], [r3["run_id"], r2["run_id"], r1["run_id"]])
         by_id = {x["run_id"]: x for x in runs}
-        self.assertEqual(by_id[r1["run_id"]]["steps"][0]["changed"], 1)        # first run: the file is new
+        self.assertEqual(by_id[r1["run_id"]]["steps"][0]["changed"], 4)        # first run: the 4 files the flow tracks for build are new
         self.assertEqual(by_id[r2["run_id"]]["steps"][0]["changed"], 0)
         self.assertEqual(by_id[r3["run_id"]]["steps"][0]["changed"], 1)
         self.assertEqual((by_id[r1["run_id"]]["tokens_in"], by_id[r1["run_id"]]["model_calls"], by_id[r1["run_id"]]["by"]), (7, 1, "An"))

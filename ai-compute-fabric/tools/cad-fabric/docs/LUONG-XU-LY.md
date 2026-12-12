@@ -1,0 +1,115 @@
+# Luồng xử lý của cadfabric (kiến trúc) — bản đồ, hợp đồng vào/ra, cấu trúc module
+
+Tài liệu này mô tả **đúng mã hiện tại**; bảng hợp đồng bên dưới được sinh từ
+`src/cadfabric/arch_libraries/studio/flow_contract.json` và có test so khớp (`tests/test_flow_contract.py`).
+
+## 1. Ba cửa vào, một bộ chạy
+
+| Cửa vào | Cách chạy | Ghi lịch sử |
+|---|---|---|
+| Trang `/studio` (nút Chạy) | `dashboard.run_flow` — **bộ chạy duy nhất**, theo dữ liệu `flow_steps.json` | `<rev>/flow/state.json` + `flow/runs/<id>/events.jsonl` |
+| Khung chat / lệnh CLI lẻ (`arch build`, `arch render`…) | gọi thẳng hàm `engine.*` | decorator `@recorded` biến lời gọi thành "lần chạy 1 bước" cùng nhật ký |
+| `cadfabric arch auto` | `engine.run_auto_studio` = lập phương án (nếu cần) + tạo bản mới đổi phong cách + **gọi `run_flow`** (loại `archviz`/`package` theo tham số, truyền tham số từng bước) | như `/studio`, tên người chạy `arch auto` |
+
+Từ bản này `arch auto` tôn trọng cấu hình luồng (bước bị tắt, điểm dừng, hợp đồng vào/ra) và chạy thêm bước `requirements`. Khác biệt đã biết so với bản cũ: `checks` trong kết quả chỉ còn `{all_ok, failed}` (không còn toàn bộ báo cáo cổng); chạy gặp lỗi/điểm dừng thì `run_auto_studio` ném `RuntimeError` nêu bước lỗi thay vì trả kết quả dở; sau vòng họp có `apply` thì các bước sau (`requirements`, `package`) chạy lần hai trên bản mới.
+
+## 2. Dãy bước và hợp đồng vào/ra
+
+Thứ tự cố định (`dashboard.STEP_FUNCS`; `validate_flow` từ chối thứ tự khác). Mỗi bước nhận `(project_dir, rev, params, log)` và **phải trả về dict**.
+
+<!-- contract:begin -->
+| # | Bước | Bắt buộc có trước | Đọc nếu có | Phải tạo ra |
+|---|---|---|---|---|
+| 1 | **interior** — Nội thất | `design_spec.json` | — | `design_spec.json` |
+| 2 | **build** — Dựng BIM | `design_spec.json` | — | `build/design.ifc`<br>`build/check_report.json`<br>`cost/estimate.json`<br>`build/element_map.json`<br>`cost/boq.xlsx`<br>`drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf` |
+| 3 | **render** — Ảnh nhanh | `design_spec.json` | `build/design.ifc`<br>`build/model_inventory_blender.json` | `renders` |
+| 4 | **archviz** — Diễn họa | `design_spec.json` | `build/design.ifc`<br>`build/issues.json`<br>`build/building_visual_full.glb`<br>`renders` | `archviz/scene/scene_manifest.json`<br>`archviz/reports/qa_report.json`<br>`archviz/renders/final` |
+| 5 | **scorecard** — Bảng điểm | `design_spec.json` | `build/check_report.json`<br>`cost/estimate.json`<br>`build/visual_judge.json` | `build/stage_scorecard.json`<br>`build/quy_trinh_thiet_ke.json` |
+| 6 | **studio** — Họp bộ môn | `design_spec.json` | `build/check_report.json`<br>`archviz/reports/qa_report.json` | `@studio_round` |
+| 7 | **requirements** — Đối chiếu đề | `design_spec.json` | `archviz/reports/qa_report.json`<br>`build/check_report.json` | `reports/requirement_matrix.json` |
+| 8 | **package** — Đóng gói | `design_spec.json`<br>`build/design.ifc`<br>`cost/boq.xlsx`<br>`drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf` | `renders`<br>`archviz/renders/final`<br>`reports/requirement_matrix.json` | `@package_zip` |
+<!-- contract:end -->
+
+Quy tắc kiểm soát (chế độ `contract` trong tài liệu luồng: `enforce` mặc định, `warn`, `off`):
+
+1. **Trước bước** (`flow_contract.preflight`): thiếu tệp *Bắt buộc* → bước **không chạy**, lỗi ghi rõ tệp nào và bước nào tạo ra nó. Thiếu tệp *Đọc nếu có* → ghi cảnh báo "kết quả kém tin hơn", vẫn chạy.
+2. **Sau bước** (`flow_contract.postcheck`): bước báo xong mà thiếu tệp *Phải tạo ra* → tính là **LỖI** (trước đây hiện "XONG" cho đến khi trang đọc lại đĩa).
+3. Kết quả không phải dict → lỗi.
+4. Cả hai lần kiểm đều ghi sự kiện `contract_check` vào nhật ký lần chạy, nên xem lại được vì sao một lần chạy dừng.
+5. Hợp đồng chỉ khai điều đã đọc thấy trong mã (cột `evidence` trong JSON). Hợp đồng tự kiểm: `FC.validate` báo nếu một đầu vào bắt buộc không bước nào đứng trước tạo ra.
+
+Đầu vào do **người** cung cấp (không phải bước máy): `inputs/brief.txt`, `inputs/*.jpg|png|webp` (`arch/inputs.py`: giới hạn 20 000 ký tự / 5 MB mỗi ảnh, kiểm magic bytes, ghi nguyên tử, giữ 20 bản lịch sử), và `design_spec.json` do `nl_planner` sinh từ đề bài.
+
+## 3. Việc chưa kiểm chứng
+
+- Hợp đồng đã chạy qua test với bước giả (không Blender, không IFC). **Chưa chạy một lần dựng thật** sau thay đổi này; cần chạy `arch build` + một luồng đầy đủ trên một dự án thật để chắc `produces` khớp mọi trường hợp (ví dụ `renders` khi Blender trả 0 ảnh).
+- `uses` của `archviz` suy từ các chỗ `os.path.isfile` trong `pipeline.py`; chưa thử chạy archviz khi thiếu `build/`.
+
+## 4. Cấu trúc module `arch/` (luồng)
+
+| Module | Việc |
+|---|---|
+| `dashboard.py` | cấu hình luồng (nạp/kiểm/lưu), cài đặt 8 bước (`STEP_FUNCS`), trạng thái từ đĩa, `run_flow`, vai AI, mẫu 3D (`asset_slots`). Còn ~760 dòng (trước đây ~1130) |
+| `flow_contract.py` | hợp đồng vào/ra (mục 2) |
+| `flow_runs.py` | lịch sử chạy: nhật ký sự kiện, dấu vân tay đầu ra, run còn sống không, rerun, dọn |
+| `flow_locks.py` | khoá phần tử |
+| `flow_handover.py` | hồ sơ gọn bàn giao + sổ giả định |
+| `flow_io.py` | đọc/ghi JSON nguyên tử, thời gian |
+| `flow_graph.py`, `flow_record.py` | sơ đồ luồng; ghi lịch sử cho lời gọi ngoài `run_flow` |
+
+`dashboard.py` vẫn re-export mọi tên đã chuyển (`dashboard.set_lock`, `dashboard.list_runs`…) nên code và test cũ không đổi.
+
+## 5. Nợ cấu trúc còn lại
+
+| # | Vấn đề | Đề xuất |
+|---|---|---|
+| 1 | `dashboard.py` còn lẫn cài đặt bước (`_step_*`) với bộ chạy và trạng thái | tách `flow_steps_impl.py`; cần chuyển chỗ `mock.patch.dict(D.STEP_FUNCS…)` của 11 test |
+| 2 | `web.py` ~4440 dòng | tách route theo miền như `web_arch.py`, `web_mech.py`, `web_files.py` |
+| 3 | Ba miền (`arch`, `mech`, `style`) + 40+ tệp phẳng ở gốc `cadfabric/` | gom `core/`, `agents/`, `web/` (đụng rất nhiều import, làm riêng một đợt) |
+
+## 6. Đối chiếu chuẩn nghề và giao diện kiểm soát (2026-12-12)
+
+Tra cứu (nguồn thứ cấp, chưa đọc văn bản gốc của chuẩn): RIBA Plan of Work 2020 chia 8 giai đoạn (0 Strategic Definition … 7 Use), mỗi giai đoạn có kết quả, công việc cốt lõi và **trao đổi thông tin** cuối giai đoạn, có **cổng giai đoạn** để biết cần những việc và hồ sơ nào; ISO 19650 mô tả môi trường dữ liệu chung với 4 trạng thái thông tin (Work in progress, Shared, Published, Archive), chuyển trạng thái phải qua kiểm tra/phê duyệt; thực hành duyệt có người đặt điểm kiểm theo mức hậu quả và khả năng đảo ngược, cho người duyệt đủ ngữ cảnh để không đồng ý, và ghi lại quyết định. Chưa lấy được danh mục hồ sơ từng giai đoạn từ bản RIBA gốc.
+
+Áp dụng vào luồng:
+
+| Chuẩn | Trước | Nay |
+|---|---|---|
+| Trao đổi thông tin cuối giai đoạn | đầu vào ngầm hiểu | hợp đồng vào/ra từng bước (mục 2), hiện ✓/✗ ngay trên bước |
+| Cổng giai đoạn | cổng kỹ thuật nằm trong `build`/`archviz`, luồng không nói bước nào phục vụ bước chuẩn nào | `serves` trong hợp đồng: chip S0.3, S2.1… trên mỗi bước (kèm trạng thái từ `quy_trinh_thiet_ke.json` nếu đã chấm) |
+| 4 trạng thái thông tin | không có | thanh `Đang làm → Chia sẻ → Đã phát hành → Lưu trữ` suy từ tệp: có báo cáo cổng đạt = Chia sẻ; đủ chữ ký đúng bản thiết kế = Đã phát hành; có bản mới hơn = Lưu trữ. Đây là tên gọi trạng thái, **không phải chứng nhận** tuân thủ ISO 19650 |
+| Điểm kiểm có người | `pause_before` có sẵn | giữ; bổ sung lý do chặn/cũ ngay trên bước để người duyệt đủ ngữ cảnh |
+
+Giao diện `/studio` (tab Luồng và Đường ống): khung Vào/ra mỗi bước; khung đỏ "Chưa chạy được" nêu tệp thiếu, bước nào tạo ra, kèm nút chạy từ bước đó; khung vàng "Đầu ra cũ hơn <bước/bản thiết kế>" (`stale_because`); ⛔ / ⟳ trên nút bước; nút Chạy bước này / Chạy từ đây hỏi lại thay vì chạy rồi lỗi khi thiếu đầu vào.
+
+Chưa làm: bước người chọn phương án (S1.2) và ký phát hành (S4.2) vẫn nằm ngoài luồng máy (đã có ô chọn phương án và `approve` riêng); sửa trực tiếp tệp đầu ra của một bước (cố ý chưa làm: sửa thiết kế nên đi qua patch → bản mới có ghi sổ, để đảo ngược được).
+
+## 7. Nhiều loại đường ống trong một dự án (2026-12-12)
+
+Bộ chạy luồng (`arch/dashboard.py`: tệp bước nhiều lớp, lịch sử chạy, hợp đồng vào/ra, ngân sách, điểm dừng) dùng chung. Mỗi loại việc là một **hồ sơ đường ống** (`pipelines/`):
+
+| Hồ sơ | Bước (id duy nhất toàn hệ thống) | Tệp bước của dự án | Thư mục làm việc |
+|---|---|---|---|
+| `arch` Kiến trúc & BIM | `interior … package` (8 bước, mục 2) | `flow_steps.json` | `revisions/revN/` (trạng thái ở `revisions/revN/flow/`) |
+| `mech` Cơ khí (CadQuery) | `mech_plan`, `mech_requirements`, `mech_approve` (điểm dừng chờ người), `mech_build`, `mech_check`, `mech_audit`, `mech_export`, `mech_render`, `mech_animate` | `flow_steps.mech.json` | chính thư mục dự án (phiên bản duy nhất `main`; trạng thái ở `flow/`) |
+
+**Chọn đường ống:** `<dự án>/pipeline.json` `{"active": "mech"}`. Chưa có tệp thì nhận ra theo nội dung thư mục (`revisions/` → arch; `spec.md`/`plan.py`/`part.py`/`request.md` → mech); mơ hồ hoặc trống thì giữ mặc định cũ là arch. Đổi đường ống chỉ ghi tệp đó: bước, trạng thái và lịch sử của đường ống kia nằm riêng nên đổi lại là thấy nguyên. Cách đổi: ô chọn trên đầu `/studio`, `cadfabric pipeline use <id>`, hoặc `POST /api/pipelines/select`.
+
+**Bố cục module**
+```
+cadfabric/
+  pipelines/            hồ sơ đường ống (mới)
+    base.py             Profile: id, tệp bước, hợp đồng, hàm bước, cách nhận ra dự án, khả năng giao diện (caps)
+    registry.py         danh sách hồ sơ · pipeline.json · for_project / select / describe
+    arch_profile.py     hồ sơ kiến trúc (trỏ vào arch_libraries/studio/ như cũ)
+    mech_profile.py     hồ sơ cơ khí
+    mech_steps.py       hàm của từng bước cơ khí = một lệnh `cadfabric mech <lệnh>`
+    data/mech/          steps.json + contract.json của cơ khí
+  arch/                 nghiệp vụ kiến trúc + bộ chạy luồng dùng chung (dashboard, flow_*)
+  mech/                 nghiệp vụ cơ khí; runtime.py dựng Project từ cài đặt (CLI và đường ống dùng chung)
+```
+**Thêm một loại đường ống mới** (vd. điện, kết cấu): (1) `pipelines/data/<id>/steps.json` + `contract.json` với id bước có tiền tố riêng; (2) `pipelines/<id>_steps.py` có `FUNCS = {id: hàm(project_dir, rev, params, log) -> dict}`, hàm phải `raise` khi không làm được việc; (3) `pipelines/<id>_profile.py` rồi thêm vào `registry.all_profiles`; (4) tham số mới thêm vào `_PARAM_SPEC` (có kiểm giá trị). Không cần sửa bộ chạy, API hay trang.
+
+**Giao diện:** mục nào của hồ sơ không có (`caps`) thì ẩn: khóa phần tử, tab Nội thất & cây, đối chiếu đề bài, họp bộ môn, sơ đồ ArchViz chỉ có ở `arch`. "Chạy đường ống" của `mech` chạy tiếp từ bước chưa xong (bước tốn tiền cố vấn, không chạy lại từ đầu).
+
+**Chưa kiểm chứng / còn nợ:** các hàm bước cơ khí mới thử bằng giả lập (`tests/test_pipelines.py`) và qua giao diện trên một thư mục cơ khí chỉ có `spec.md`; chưa chạy thật `plan → build` (cần cố vấn AI và hộp cát CadQuery). Đề bài của cơ khí nhập ở ô "Yêu cầu thiết kế" của bước 1 (chưa có trình sửa ảnh/đề bài riêng như kiến trúc). `arch/` còn chứa bộ chạy dùng chung: nên tách sang `flow/` khi có loại thứ ba.

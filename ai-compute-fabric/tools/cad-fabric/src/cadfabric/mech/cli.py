@@ -1,7 +1,7 @@
 """cadfabric mech: the mechanical mode on the command line."""
 import argparse, os, shutil, subprocess, sys
 from .. import config, viewers
-from . import engine, models, params, quick, sandbox
+from . import engine, models, params, quick, runtime, sandbox
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -118,9 +118,6 @@ def main(argv=None):
     adv_model = a.advisor_model or cfg.get("planner_model") or None
     adv_effort = a.advisor_effort or cfg.get("planner_effort") or None
     fu_effort = a.followup_effort or cfg.get("followup_effort", "auto")
-    w_model = cfg.get("worker_model") or None
-    w_effort = cfg.get("worker_effort") or None
-    budget_usd = a.budget_usd if a.budget_usd is not None else cfg.get("mech_budget_usd", 10.0)
     if a.action == "quick":
         try:
             if a.request and not os.path.isfile(os.path.join(a.project, "part.py")):
@@ -133,19 +130,11 @@ def main(argv=None):
             return 0
         except (RuntimeError, OSError) as e:
             print("error: %s" % e, file=sys.stderr); return 2
-    use_auto_eng = bool(a.auto_eng or (cfg.get("mech_auto_eng", False) and not a.no_auto_eng))
-    use_web = bool(a.web or (cfg.get("mech_web_search", False) and not a.no_web))
-    bon_k = a.bon if a.bon is not None else int(cfg.get("mech_worker_bon") or 1)
-    p = engine.Project(a.project,
-                       worker=lambda s, u: models.worker(cfg, s, u, model=w_model, effort=w_effort),
-                       worker_batch=(lambda s, u, k: models.worker_batch(cfg, s, u, k=k, model=w_model, effort=w_effort)) if bon_k > 1 else None,
-                       strong=lambda s, u, st=None, web=False: models.strong(cfg, advisor, s, u, model=adv_model, effort=adv_effort, stage=st, followup_effort=fu_effort, web=web),
-                       box=box_cls, log=lambda m: print(m, flush=True), budget_usd=budget_usd, fix_rounds=a.fix_rounds,
-                       worker_bon=bon_k,
-                       requirements=not a.no_requirements, auto_check=(not a.no_requirements and not a.no_auto_check),
-                       auto_eng=use_auto_eng, web_search=use_web,
-                       local=lambda s, u, st=None: models.strong(cfg, "nothink", s, u, stage=st),
-                       route=(a.route or cfg.get("mech_route", "advisor")) if advisor not in ("qwen", "nothink", "think") else "advisor")
+    p = runtime.make_project(cfg, a.project, lambda m: print(m, flush=True), box_cls=box_cls, advisor=a.advisor, advisor_model=a.advisor_model,
+                             advisor_effort=a.advisor_effort, followup_effort=a.followup_effort, budget_usd=a.budget_usd, fix_rounds=a.fix_rounds,
+                             bon=a.bon, requirements=not a.no_requirements, auto_check=not a.no_auto_check,
+                             auto_eng=True if a.auto_eng else (False if a.no_auto_eng else None),
+                             web=True if a.web else (False if a.no_web else None), route=a.route)
     try:
         if a.action == "plan":
             tasks = p.plan(a.request)

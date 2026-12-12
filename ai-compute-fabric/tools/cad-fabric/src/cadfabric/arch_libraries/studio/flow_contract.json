@@ -1,0 +1,147 @@
+{
+ "schema": "cadfabric.flow_contract.v1",
+ "_note": "Hợp đồng vào/ra của từng bước máy (không phải phần người dùng sửa). requires = tệp BẮT BUỘC có trước khi bước chạy (thiếu thì luồng dừng ngay, nói rõ bước nào tạo ra nó). uses = tệp bước có đọc nhưng chịu được khi thiếu (thiếu thì ghi cảnh báo, kết quả kém tin hơn). produces = tệp bước PHẢI tạo ra (bước báo xong mà thiếu thì tính là LỖI). Đường dẫn tính từ thư mục revision; '@studio_round' và '@package_zip' là đường đặc biệt. Chỉ ghi điều đã đọc thấy trong mã, không đoán. serves = các bước của quy trình thiết kế chuẩn (design_process.py, theo RIBA/AIA) mà bước máy này cung cấp bằng chứng; chỉ ghi khi bước đó đã nêu đúng tệp/cổng do bước máy tạo ra, hoặc (studio→S3.1, requirements→S0.1, package→S4.2) khi mô tả việc khớp nhưng chưa có tệp chung. Chữ ký người vẫn là điều kiện cuối.",
+ "steps": {
+  "interior": {
+   "requires": [
+    "design_spec.json"
+   ],
+   "uses": [],
+   "produces": [
+    "design_spec.json"
+   ],
+   "evidence": "dashboard._step_interior đọc E.load_spec; viết lại design_spec.json",
+   "serves": []
+  },
+  "build": {
+   "requires": [
+    "design_spec.json"
+   ],
+   "uses": [],
+   "produces": [
+    "build/design.ifc",
+    "build/check_report.json",
+    "cost/estimate.json",
+    "build/element_map.json",
+    "cost/boq.xlsx",
+    "drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf"
+   ],
+   "evidence": "engine.build_full_bim_package: cost_vn.export_cost_deliverables ghi boq.xlsx, drawings_2d.generate_pdf_and_png_sheets ghi PDF A3",
+   "serves": [
+    "S0.3",
+    "S2.1",
+    "S2.2",
+    "S2.3",
+    "S2.4",
+    "S2.5",
+    "S3.1",
+    "S3.2",
+    "S3.4"
+   ]
+  },
+  "render": {
+   "requires": [
+    "design_spec.json"
+   ],
+   "uses": [
+    "build/design.ifc",
+    "build/model_inventory_blender.json"
+   ],
+   "produces": [
+    "renders"
+   ],
+   "evidence": "engine.render_architectural_views: thiếu design.ifc thì dấu sha = None; thiếu kiểm kê thì ghi lỗi X3",
+   "serves": [
+    "S1.3"
+   ]
+  },
+  "archviz": {
+   "requires": [
+    "design_spec.json"
+   ],
+   "uses": [
+    "build/design.ifc",
+    "build/issues.json",
+    "build/building_visual_full.glb",
+    "renders"
+   ],
+   "produces": [
+    "archviz/scene/scene_manifest.json",
+    "archviz/reports/qa_report.json",
+    "archviz/renders/final"
+   ],
+   "evidence": "archviz.pipeline: các tệp build/ đọc có điều kiện (os.path.isfile)",
+   "serves": []
+  },
+  "scorecard": {
+   "requires": [
+    "design_spec.json"
+   ],
+   "uses": [
+    "build/check_report.json",
+    "cost/estimate.json",
+    "build/visual_judge.json"
+   ],
+   "produces": [
+    "build/stage_scorecard.json",
+    "build/quy_trinh_thiet_ke.json"
+   ],
+   "evidence": "engine.generate_project_scorecard: thiếu check/estimate thì tự tính lại",
+   "serves": [
+    "S4.1"
+   ]
+  },
+  "studio": {
+   "requires": [
+    "design_spec.json"
+   ],
+   "uses": [
+    "build/check_report.json",
+    "archviz/reports/qa_report.json"
+   ],
+   "produces": [
+    "@studio_round"
+   ],
+   "evidence": "studio.runner.run_studio",
+   "serves": [
+    "S3.1"
+   ]
+  },
+  "requirements": {
+   "requires": [
+    "design_spec.json"
+   ],
+   "uses": [
+    "archviz/reports/qa_report.json",
+    "build/check_report.json"
+   ],
+   "produces": [
+    "reports/requirement_matrix.json"
+   ],
+   "evidence": "req_matrix.build: _load(..., {}) cho qa/check",
+   "serves": [
+    "S0.1"
+   ]
+  },
+  "package": {
+   "requires": [
+    "design_spec.json",
+    "build/design.ifc",
+    "cost/boq.xlsx",
+    "drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf"
+   ],
+   "uses": [
+    "renders",
+    "archviz/renders/final",
+    "reports/requirement_matrix.json"
+   ],
+   "produces": [
+    "@package_zip"
+   ],
+   "evidence": "engine.package_handover_zip ném FileNotFoundError khi thiếu tệp bắt buộc (danh sách `required`)",
+   "serves": [
+    "S4.2"
+   ]
+  }
+ }
+}

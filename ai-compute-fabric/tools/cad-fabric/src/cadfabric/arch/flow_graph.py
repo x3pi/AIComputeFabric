@@ -169,7 +169,7 @@ def _latest_events(project_dir: str, rev: str) -> list:
 
 def graph_for(project_dir: str, rev: str = "") -> dict:
     from . import dashboard as D, engine as E
-    st = D.flow_status(project_dir, rev)
+    st = D.flow_status(project_dir, rev, D.ARCH())
     rev = st["rev"]
     adir = os.path.join(os.path.abspath(E.rev_dir(project_dir, rev)), "archviz")
 
