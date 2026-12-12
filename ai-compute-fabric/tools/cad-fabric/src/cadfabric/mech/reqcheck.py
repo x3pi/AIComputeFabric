@@ -5,7 +5,8 @@ sandbox, where it is run as `python check_requirements.py out` and measures the 
 A requirement that no check here can measure stays in the list with "check": null and is reported as NOT checked, never as passed.
 
 requirements.json = {"requirements": [{"id": "R1", "text": "...", "check": <name or null>, ...fields of that check}]}"""
-import fnmatch, glob, itertools, json, math, os, re, sys
+import fnmatch
+import re, glob, itertools, json, math, os, re, sys
 
 AXES = {"x": 0, "y": 1, "z": 2}
 DEFAULT_TOL = 0.2                      # mm
@@ -268,7 +269,12 @@ def labels(run):
 def _select(parts, pattern):
     if pattern == WHOLE:
         return sorted(parts)
-    return sorted(n for n in parts if fnmatch.fnmatchcase(n, pattern))
+    hit = sorted(n for n in parts if fnmatch.fnmatchcase(n, pattern))
+    if hit:
+        return hit
+    # NOTE: this file is copied alone into the CAD sandbox: no package imports (tunables etc.) allowed here.
+    loose = lambda x: re.sub(r"[-_.\s]+", "", x).lower()
+    return sorted(n for n in parts if fnmatch.fnmatchcase(loose(n), loose(pattern)))
 
 
 def _box(shape):

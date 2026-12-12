@@ -140,3 +140,42 @@ class TestMechGradeOk(unittest.TestCase):
         for g in (None, {}, {"passed": None, "total": None}, {"passed": 0, "total": 0}, {"passed": 8, "total": 18}):
             self.assertFalse(grade_ok(g), g)
         self.assertTrue(grade_ok({"passed": 18, "total": 18}))
+
+
+class TestLooseMatch(unittest.TestCase):
+    def test_hyphen_case_insensitive_fallback(self):
+        from cadfabric.mech import reqcheck
+        parts = {"PLT01": 1, "BRK_02": 2}
+        self.assertEqual(reqcheck._select(parts, "PLT-01"), ["PLT01"])
+        self.assertEqual(reqcheck._select(parts, "brk-02"), ["BRK_02"])
+        self.assertEqual(reqcheck._select(parts, "PLT*"), ["PLT01"])          # exact wildcard still wins
+        self.assertEqual(reqcheck._select(parts, "XYZ-9"), [])
+
+
+class TestSandboxModulesStandalone(unittest.TestCase):
+    """The mech modules copied alone into the CAD sandbox must import with no package around them."""
+
+    def test_no_relative_or_package_imports(self):
+        import re
+        import cadfabric.mech as M
+        for name in ("reqcheck.py", "checklib.py", "assembly_audit.py", "check_generic.py", "cadlib.py", "exporters.py", "cad_diag.py"):
+            p = os.path.join(os.path.dirname(M.__file__), name)
+            if not os.path.isfile(p):
+                continue
+            src = open(p, encoding="utf-8").read()
+            bad = [m.group(0).strip() for m in re.finditer(r"^\s*(?:from\s+\.+\s*\w*\s+import|from\s+cadfabric\b|import\s+cadfabric\b)[^\n]*", src, re.M)
+                   if "except ImportError" not in src[m.end():m.end() + 220]]            # a guarded import (try/except ImportError) is fine
+            self.assertEqual(bad, [], name + " is copied alone into the sandbox: " + str(bad))
+
+    def test_reqcheck_runs_with_no_package(self):
+        import importlib.util
+        import cadfabric.mech as M
+        p = os.path.join(os.path.dirname(M.__file__), "reqcheck.py")
+        spec = importlib.util.spec_from_file_location("reqcheck_standalone", p)       # no parent package, like in the sandbox
+        mod = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(mod)
+        except ModuleNotFoundError as e:                       # build123d is only in the sandbox; anything else is a real error
+            self.assertIn(e.name.split(".")[0], ("build123d", "OCP", "cadquery"))
+        else:
+            self.assertEqual(mod._select({"PLT01": 1}, "PLT-01"), ["PLT01"])
