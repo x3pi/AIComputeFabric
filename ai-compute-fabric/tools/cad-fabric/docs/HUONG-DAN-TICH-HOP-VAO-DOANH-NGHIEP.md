@@ -8,6 +8,12 @@ Dành cho trưởng phòng thiết kế/chủ trì và người quản trị má
 - Thiếu dữ liệu → máy nói rõ cần gì và chặn "kết luận chuyên nghiệp"; không tự bịa số.
 - Dữ liệu của văn phòng (giá, người ký, ngưỡng đã xác nhận) nhập **một lần**, mọi dự án kế thừa.
 
+**Cách đọc các sơ đồ:** ô vàng = việc của **người**, ô xanh dương = việc của **máy**, ô đỏ = **cổng chặn** (chưa đạt thì không đi tiếp), ô xanh lá = chặng/kết quả. Mũi tên nét đứt là "chuyển giao" giữa người và máy.
+
+![Đường ống một dự án: 7 chặng](img/so-do-duong-ong-7-chang.svg)
+
+*Hình 1. Đường ống 7 chặng. Mỗi chặng có phần người làm, phần máy làm và một cổng ra.*
+
 ## 2. Cài đặt (ĐỌC từ README)
 
 | Máy | Cách |
@@ -31,6 +37,10 @@ Thư mục chuẩn văn phòng: `$CADFABRIC_OFFICE_DIR`, mặc định `<thư m�
 | Xác nhận ngưỡng quy chuẩn (43 ngưỡng) | người có chứng chỉ | `/studio` → "Xác nhận ngưỡng": tick nhóm cùng điều khoản, ghi họ tên, chứng chỉ, điều khoản, bấm xác nhận | `design_rules.json` |
 | Chuẩn riêng (kiểu nội thất, kịch bản…) | chủ trì | theo `docs/GIAI-PHAP-TRANH-HARDCODE.md` | các JSON trong thư mục |
 
+![Thiết lập văn phòng một lần, mọi dự án kế thừa](img/so-do-thiet-lap-van-phong.svg)
+
+*Hình 2. Thư mục chuẩn văn phòng nhập một lần; mỗi dự án kế thừa và chỉ nhập phần khác biệt.*
+
 Quy tắc: bảng giá phải có **nguồn và ngày hiệu lực**, nhãn DEMO bị từ chối; dự án có thể sửa riêng từng mã (giá dự án thắng giá văn phòng; nguồn của cả hai được ghi, ngày lấy cái cũ hơn). Đặt chu kỳ rà lại bảng giá (ĐỀ XUẤT: mỗi quý).
 
 ## 4. Luồng một dự án
@@ -44,6 +54,10 @@ Quy tắc: bảng giá phải có **nguồn và ngày hiệu lực**, nhãn DEMO
 | 5. Dự toán | QS nhập/kiểm giá còn thiếu | Dự toán; không có tổng chốt nếu giá chưa có nguồn | Tổng chốt chỉ khi đủ giá có nguồn và hết hạng mục chờ kỹ sư |
 | 6. Hồ sơ xin phép | Đối chiếu danh mục thủ tục địa phương (ghi tên + chứng chỉ) | Gói hồ sơ, bảng thống kê khớp IFC | "Sẵn sàng nộp" chỉ khi đối chiếu địa phương xong |
 | 7. Ký và phát hành | 4 vai ký (kiến trúc, kết cấu, cơ điện, dự toán) | Gắn chữ ký vào mã băm của bản thiết kế; sửa thiết kế sau đó làm chữ ký không còn khớp | Gói bàn giao kiểm byte |
+
+![Cái gì chặn cái gì](img/so-do-cong-chan.svg)
+
+*Hình 3. Bảy mục dữ liệu chặn kết luận; hai mục còn lại không chặn nhưng ghi "chưa xét". Phát hành cần 4 chữ ký có chứng chỉ.*
 
 **ĐO**: ở 9 loại công trình chạy thử, luồng tới bước 7 luôn dừng ở 12 việc chặn (chưa chọn phương án, chưa ký, 7 mục dữ liệu) — đúng thiết kế khi chưa có người nhập.
 
@@ -73,6 +87,10 @@ Quy tắc: bảng giá phải có **nguồn và ngày hiệu lực**, nhãn DEMO
 2. **Tuần 3–4, thiết lập văn phòng.** Nhập bảng giá chung, danh bạ người ký; người có chứng chỉ xác nhận các ngưỡng đang dùng thật.
 3. **Tuần 5–8, 1–2 dự án thật song song với cách làm cũ.** Dùng `arch compare` (hồ sơ máy vs hồ sơ người, chấm mù) để có số thật. Ghi: thời gian tiết kiệm, lỗi máy bắt được, lỗi máy bỏ sót, chỗ người dùng vấp.
 4. **Quyết định mở rộng** theo ngưỡng chấp nhận ở mục 8.
+
+![Triển khai theo giai đoạn](img/so-do-trien-khai.svg)
+
+*Hình 4. Bốn giai đoạn triển khai; chỉ mở rộng khi đạt tiêu chí ở mục 8.*
 
 ## 8. Tiêu chí chấp nhận trước khi dùng cho hồ sơ thật (ĐỀ XUẤT, doanh nghiệp tự chỉnh)
 
