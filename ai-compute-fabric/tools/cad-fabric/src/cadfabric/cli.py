@@ -83,6 +83,19 @@ def cmd_pipeline(a):
     return 0 if r["outcome"] in ("done", "paused") else 1
 
 
+def cmd_tunables(a):
+    from . import tunables
+    pd = os.path.abspath(a.project)
+    rows = tunables.describe(pd if os.path.isdir(pd) else None)
+    if a.key:
+        rows = [r for r in rows if r["key"] == a.key]
+        if not rows:
+            print("error: tunable chưa đăng ký: %s" % a.key, file=sys.stderr); return 2
+    for r in rows:
+        print("%-34s %-14s %s%s\n    %s  [env %s]" % (r["key"], r["value"], r["unit"], "" if r["value"] == r["default"] else "  (khác mặc định %s)" % r["default"], r["doc"], r["env"]))
+    return 0
+
+
 def cmd_doctor(a):
     ok = True
     def line(good, what, detail=""):
@@ -424,6 +437,7 @@ def main(argv=None):
     p = sub.add_parser("pipeline", help="list / use <id> / status / run: the pipelines of a project (architecture, mechanical)")
     p.add_argument("action", choices=("list", "use", "status", "run")); p.add_argument("id", nargs="?"); p.add_argument("--project", default=".")
     p.add_argument("--rev"); p.add_argument("--start"); p.add_argument("--stop-after", dest="stop_after"); p.add_argument("--only", action="append"); p.set_defaults(fn=cmd_pipeline)
+    p = sub.add_parser("tunables", help="list the operational tunables (timeouts, retries, limits) and where each value comes from"); p.add_argument("key", nargs="?"); p.add_argument("--project", default="."); p.set_defaults(fn=cmd_tunables)
     sub.add_parser("doctor").set_defaults(fn=cmd_doctor)
     sub.add_parser("models").set_defaults(fn=cmd_models)
     p = sub.add_parser("run"); p.add_argument("request", nargs="+"); p.add_argument("--planner"); p.add_argument("--planner-model"); p.add_argument("--planner-effort"); p.add_argument("--advisor-model"); p.add_argument("--advisor-effort"); p.add_argument("--worker"); p.add_argument("--worker-model"); p.add_argument("--worker-effort"); p.add_argument("--step"); p.set_defaults(fn=cmd_run)

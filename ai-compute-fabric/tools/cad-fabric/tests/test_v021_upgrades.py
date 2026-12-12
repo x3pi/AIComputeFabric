@@ -80,7 +80,7 @@ class P0WarmKernelAndBestOfNTests(unittest.TestCase):
         urllib_err = lambda code, fp: urllib.error.HTTPError("http://local/v1/chat/completions", code, "Bad Request", {}, fp)
 
         client = llm.LLM({"url": "http://local/v1/chat/completions", "model": "qwen-coder", "key_file": None})
-        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen), mock.patch("cadfabric.llm.tcp_probe"):
             res = client.chat(
                 [{"role": "user", "content": "hi"}],
                 tools=[{"type": "function"}],

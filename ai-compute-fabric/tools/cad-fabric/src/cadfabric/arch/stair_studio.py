@@ -47,15 +47,23 @@ def split_rect_around_voids(base_rect: list[float], void_rects: list[list[float]
     return pieces
 
 
+def _tread_mm(storey_h_mm, h_r: float) -> int:
+    """Tread depth from the 2h+b comfort rule; every number is data (`stairs` in engineering_presize_vn.json)."""
+    from .lib_store import load_engineering_rules
+    R = load_engineering_rules()["stairs"]
+    tread = R["tread_tall_mm"] if storey_h_mm >= R["tall_storey_h_mm"] else R["tread_default_mm"]
+    if not (R["comfort_min_mm"] <= 2.0 * h_r + tread <= R["comfort_max_mm"]):
+        tread = int(round(R["comfort_target_mm"] - 2.0 * h_r))
+    return tread
+
+
 def u_stair_flight1(storey_h_mm: int) -> dict:
     """Pure: risers / tread / flight-1 treads and run of a 2-flight U stair for one storey height — the SAME
     numbers plan_stair_for_hall and decompose_stair_3d use (Sinh risers, tread 290/280, 2h+b fallback)."""
     from .spec_schema import choose_sinh_risers
     n_risers = choose_sinh_risers(int(storey_h_mm))
     h_r = float(storey_h_mm) / max(1, n_risers)
-    tread_mm = 290 if storey_h_mm >= 3800 else 280
-    if not (595.0 <= 2.0 * h_r + tread_mm <= 650.0):
-        tread_mm = int(round(620.0 - 2.0 * h_r))
+    tread_mm = _tread_mm(storey_h_mm, h_r)
     n_f1_treads = max(5, (n_risers + 1) // 2 - 1)
     return {"n_risers": n_risers, "riser_mm": h_r, "tread_mm": tread_mm, "n_f1_treads": n_f1_treads, "run_mm": n_f1_treads * tread_mm}
 
@@ -252,9 +260,7 @@ def plan_stair_for_hall(
     from .spec_schema import choose_sinh_risers
     n_risers = choose_sinh_risers(int(storey_h_mm))
     h_r = float(storey_h_mm) / max(1, n_risers)
-    tread_mm = 290 if storey_h_mm >= 3800 else 280
-    if not (595.0 <= 2.0 * h_r + tread_mm <= 650.0):
-        tread_mm = int(round(620.0 - 2.0 * h_r))
+    tread_mm = _tread_mm(storey_h_mm, h_r)
     n_f1_risers = (n_risers + 1) // 2  # e.g., 13 risers (12 treads + landing)
     n_f1_treads = max(5, n_f1_risers - 1)
     n_f2_risers = n_risers - n_f1_risers  # e.g., 12 risers (11 treads + upper slab arrival)

@@ -24,14 +24,10 @@ from . import director, photoreal as photoreal_mod, qa, registry
 
 
 
-def blender_timeout_s() -> int:
-    """Wall-clock limit for the whole Blender stills job. Measured: 9 of 11 stills took ~18 min on the RTX 3060
-    machine, so the old fixed 1200 s cut real runs; default 3600 s, override with CADFABRIC_ARCHVIZ_TIMEOUT."""
-    try:
-        v = int(os.environ.get("CADFABRIC_ARCHVIZ_TIMEOUT", "3600"))
-    except ValueError:
-        v = 3600
-    return max(60, v)
+def blender_timeout_s(project_dir: str = None) -> int:
+    """Wall-clock limit for the Blender stills job: tunable `archviz.blender_timeout_s` (default, config, project, env)."""
+    from ... import tunables
+    return tunables.get("archviz.blender_timeout_s", project_dir)
 
 def _collect_engineering_hashes(rdir: str) -> dict[str, str]:
     targets = {
@@ -278,7 +274,7 @@ def run_archviz_studio(
                 pass
             cmd = [blender_bin, "--background", "--python", script_path, "--", job_json, out_json]
             from ...proc import oom_first
-            tmo = blender_timeout_s()
+            tmo = blender_timeout_s(project_dir)
             try:
                 r = subprocess.run(oom_first(cmd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=tmo, **NOWIN)
             except subprocess.TimeoutExpired as e:

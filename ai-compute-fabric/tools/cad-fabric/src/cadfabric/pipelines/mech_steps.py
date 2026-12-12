@@ -85,28 +85,36 @@ def step_approve(pd, rev, p, log):
     return {"approved": True, "fingerprint": fp[:12]}
 
 
+def grade_ok(g) -> bool:
+    """A grade counts as passing only when checks actually ran (total > 0) and every one passed. An empty grade ({} / None: the model
+    could not be built so nothing was measured) is NOT a pass — `None == None` used to report it as all_ok."""
+    return bool(g) and bool(g.get("total")) and g.get("passed") == g.get("total")
+
+
 def step_build(pd, rev, p, log):
     proj = _project(pd, log, bon=int(p.get("bon") or 1) or None)
     r = proj.run()
     if r.get("stopped"):
         raise RuntimeError("dựng chưa xong: " + str(r["stopped"])[:600])
     g = r.get("grade") or {}
-    return {"passed": g.get("passed"), "total": g.get("total"), "all_ok": bool(g) and g.get("passed") == g.get("total"),
+    return {"passed": g.get("passed"), "total": g.get("total"), "all_ok": grade_ok(g),
             "usd": round(proj.state.get("usd", 0), 3)}
 
 
 def step_check(pd, rev, p, log):
     r = engine.check_project(pd, _box(log), log=log, mutation=bool(p.get("mutation")))
     g = r.get("grade") or {}
-    ok = (g.get("passed") == g.get("total")) if "report" in r else bool(r.get("ok"))
+    ok = grade_ok(g) if "report" in r else bool(r.get("ok"))
     out = {"passed": g.get("passed"), "total": g.get("total"), "all_ok": ok}
+    if "report" in r and not g.get("total"):
+        out["note"] = "không có phép kiểm nào chạy được (mô hình chưa dựng được); KHÔNG phải đạt"
     _write(pd, CHECK_RESULT, json.dumps(dict(out, at=_now()), indent=1))
     return out
 
 
 def step_audit(pd, rev, p, log):
     r = engine.audit_project(pd, _box(log), strict=p.get("strict", True) is not False, log=log)
-    return {"passed": r["passed"], "total": r["total"], "all_ok": r["passed"] == r["total"]}
+    return {"passed": r["passed"], "total": r["total"], "all_ok": bool(r.get("total")) and r["passed"] == r["total"]}
 
 
 def step_export(pd, rev, p, log):

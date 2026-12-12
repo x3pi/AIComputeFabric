@@ -375,7 +375,7 @@ class TestTraceAndHistory(_Tmp):
             def __exit__(self, *a):
                 return False
         tr = T.Trace(os.path.join(self.td.name, "ev.jsonl"))
-        with T.active(tr), mock.patch.object(llm.urllib.request, "urlopen", return_value=R()):
+        with T.active(tr), mock.patch.object(llm.urllib.request, "urlopen", return_value=R()), mock.patch.object(llm, "tcp_probe"):
             out = llm.LLM({"url": "http://127.0.0.1:1/v1/chat/completions", "model": "qwen-x"}).chat([{"role": "user", "content": "hi"}], tools=[{"type": "function"}])
         self.assertEqual(out["content"], "ok")
         c = [e for e in _jl(tr.path) if e["type"] == "model_call"][0]

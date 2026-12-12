@@ -1,12 +1,23 @@
 """OpenAI-compatible chat client (stdlib only) with JSON-Schema constrained decoding & prefix-cached Best-of-N batching."""
 import concurrent.futures, json, socket, time, urllib.error, urllib.request
-from . import activity, config, trace
+from . import activity, config, trace, tunables
+
+
+def tcp_probe(url: str, timeout: float = None) -> None:
+    """Open (and close) a TCP connection with its own short timeout, so a dead host fails in seconds, not after the read timeout."""
+    import urllib.parse
+    u = urllib.parse.urlparse(url)
+    host, port = u.hostname, u.port or (443 if u.scheme == "https" else 80)
+    try:
+        socket.create_connection((host, port), timeout=timeout if timeout is not None else tunables.get("llm.connect_timeout_s")).close()
+    except OSError as e:
+        raise urllib.error.URLError(e)
 
 
 class LLM:
-    def __init__(self, cfg=None, timeout=900):
+    def __init__(self, cfg=None, timeout=None):
         self.cfg = cfg or config.load()
-        self.url, self.model, self.key, self.timeout = self.cfg["url"], self.cfg["model"], config.read_key(self.cfg), timeout
+        self.url, self.model, self.key, self.timeout = self.cfg["url"], self.cfg["model"], config.read_key(self.cfg), (timeout if timeout is not None else tunables.get("llm.request_timeout_s"))
 
     def chat(self, messages, tools=None, think=False, max_tokens=4000, temperature=0.3, model=None, response_format=None):
         """-> assistant message dict (content, tool_calls, _usage). Retries 429/502/503 and degrades unsupported response_format."""
@@ -22,7 +33,8 @@ class LLM:
             headers["Authorization"] = "Bearer " + self.key
         stream = not tools                                  # answers in pieces show that the model is alive; tool calls stay in one piece
         with activity.track("Qwen", "model", self.timeout) as act:
-            for attempt in range(10):
+            retry_max = tunables.get("llm.retry_max")
+            for attempt in range(retry_max):
                 if rf is not None:
                     body["response_format"] = rf
                 else:
@@ -34,6 +46,7 @@ class LLM:
                 req = urllib.request.Request(self.url, json.dumps(body).encode(), headers)
                 try:
                     act.waiting()
+                    tcp_probe(self.url)
                     with urllib.request.urlopen(req, timeout=self.timeout) as r:
                         if stream and "text/event-stream" in (r.headers.get("Content-Type") or ""):
                             m, usage = read_stream(r, act)
@@ -51,10 +64,11 @@ class LLM:
                     if e.code == 400 and stream and b"stream" in low_msg:       # a server without streaming: ask again the plain way
                         stream = False
                         continue
-                    if e.code not in (429, 502, 503) or attempt == 9:
-                        raise RuntimeError("LLM HTTP %d: %r" % (e.code, msg))
-                    pause = int(e.headers.get("Retry-After") or 5) + 2 * attempt
-                    act.retry("máy chủ bận (HTTP %d), tự thử lại sau %d s (lần %d/10)" % (e.code, pause, attempt + 2))
+                    permanent = any(str(mk).lower().encode() in low_msg for mk in tunables.get("llm.permanent_503_markers"))
+                    if e.code not in (429, 502, 503) or attempt == retry_max - 1 or permanent:
+                        raise RuntimeError("LLM HTTP %d: %r%s" % (e.code, msg, " (lỗi vĩnh viễn: không có máy chủ mô hình phục vụ — không thử lại)" if permanent else ""))
+                    pause = int(e.headers.get("Retry-After") or tunables.get("llm.retry_base_pause_s")) + tunables.get("llm.retry_step_pause_s") * attempt
+                    act.retry("máy chủ bận (HTTP %d), tự thử lại sau %d s (lần %d/%d)" % (e.code, pause, attempt + 2, retry_max))
                     time.sleep(pause)
                 except urllib.error.URLError as e:
                     raise RuntimeError("cannot reach the LLM at %s: %s" % (self.url, e.reason))

@@ -9,7 +9,7 @@ def worker(cfg, system, user, max_tokens=12000, temperature=0.2, model=None, eff
     eff_s = str(effort if effort is not None else (cfg.get("worker_effort") or "")).strip().lower()
     use_model = str((model if model is not None else (cfg.get("worker_model") or cfg.get("model"))) or "").strip()
     if wid not in ("qwen", "nothink", "think", ""):
-        txt, u = advisors.chat_model(cfg, wid, None, system, user, timeout=900, max_tokens=max_tokens, temperature=temperature,
+        txt, u = advisors.chat_model(cfg, wid, None, system, user, timeout=__import__("cadfabric.tunables", fromlist=["x"]).get("llm.request_timeout_s"), max_tokens=max_tokens, temperature=temperature,
                                      submodel=use_model or None, effort=eff_s or None)
         u = u or {}
         return txt or "", {"input": u.get("input", 0), "cache_read": u.get("cache_read", 0),
@@ -28,12 +28,17 @@ def worker(cfg, system, user, max_tokens=12000, temperature=0.2, model=None, eff
         headers["Authorization"] = "Bearer " + key
     req = urllib.request.Request(cfg["url"], json.dumps(body).encode(), headers)
     is_loopback = (urllib.parse.urlparse(cfg["url"]).hostname or "").lower() in ("127.0.0.1", "localhost", "::1")
-    with activity.track("Qwen", "model", 900) as act:
-        for attempt in range(30):
+    from .. import tunables
+    rmax, rstep, rcap = tunables.get("mech.worker_retry_max"), tunables.get("mech.worker_retry_step_pause_s"), tunables.get("mech.worker_retry_max_pause_s")
+    tmo = tunables.get("llm.request_timeout_s")
+    with activity.track("Qwen", "model", tmo) as act:
+        for attempt in range(rmax):
             try:
                 text, usage, finish = [], {}, None
                 act.waiting()
-                with urllib.request.urlopen(req, timeout=900) as r:
+                from .. import llm as _llm
+                _llm.tcp_probe(cfg["url"])
+                with urllib.request.urlopen(req, timeout=tmo) as r:
                     for raw in r:
                         if not raw.startswith(b"data:") or raw[5:].strip() == b"[DONE]":
                             act.data()
@@ -44,24 +49,26 @@ def worker(cfg, system, user, max_tokens=12000, temperature=0.2, model=None, eff
                             text.append(delta.get("content") or ""); finish = c.get("finish_reason") or finish
                             act.data(delta.get("content") or "", delta.get("reasoning_content") or "")
                 if not finish:
-                    if not is_loopback and attempt < 29:
-                        wait_s = min(30, 5 * (attempt + 1))
-                        act.retry("luồng trả lời bị ngắt giữa chừng, tự thử lại sau %d s (lần %d/30)" % (wait_s, attempt + 2))
+                    if not is_loopback and attempt < rmax - 1:
+                        wait_s = min(rcap, max(1, rstep // 2) * (attempt + 1))
+                        act.retry("luồng trả lời bị ngắt giữa chừng, tự thử lại sau %d s (lần %d/%d)" % (wait_s, attempt + 2, rmax))
                         time.sleep(wait_s)
                         continue
                     raise RuntimeError("the local model's answer stopped without a finish reason")
                 return "".join(text), {"input": usage.get("prompt_tokens", 0), "output": usage.get("completion_tokens", 0), "usd": 0, "finish": finish}
             except urllib.error.HTTPError as e:                                  # 429 / 502 / 503: a shared server is busy
-                if e.code not in (408, 429, 500, 502, 503, 504) or attempt == 29:
-                    raise RuntimeError("local model HTTP %d" % e.code)
-                wait_s = min(60, 10 * (attempt + 1))
-                act.retry("máy chủ bận (HTTP %d), tự thử lại sau %d s (lần %d/30)" % (e.code, wait_s, attempt + 2))
+                body_low = (e.read()[:300] or b"").lower()
+                permanent = any(str(mk).lower().encode() in body_low for mk in tunables.get("llm.permanent_503_markers"))
+                if e.code not in (408, 429, 500, 502, 503, 504) or attempt == rmax - 1 or permanent:
+                    raise RuntimeError("local model HTTP %d%s" % (e.code, " (không có máy chủ mô hình phục vụ — không thử lại)" if permanent else ""))
+                wait_s = min(rcap, rstep * (attempt + 1))
+                act.retry("máy chủ bận (HTTP %d), tự thử lại sau %d s (lần %d/%d)" % (e.code, wait_s, attempt + 2, rmax))
                 time.sleep(wait_s)
             except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-                if is_loopback or attempt == 29:
+                if is_loopback or attempt >= min(rmax, tunables.get("mech.worker_connect_retry_max")) - 1:
                     raise RuntimeError("local model connection error: %s" % (getattr(e, "reason", None) or e))
-                wait_s = min(30, 5 * (attempt + 1))
-                act.retry("mất kết nối máy chủ, tự thử lại sau %d s (lần %d/30)" % (wait_s, attempt + 2))
+                wait_s = min(rcap, max(1, rstep // 2) * (attempt + 1))
+                act.retry("mất kết nối máy chủ, tự thử lại sau %d s (lần %d/%d)" % (wait_s, attempt + 2, rmax))
                 time.sleep(wait_s)
 
 
@@ -73,7 +80,7 @@ def worker_batch(cfg, system, user, k=4, max_tokens=12000, temperature=0.55, mod
     use_model = str((model if model is not None else (cfg.get("worker_model") or cfg.get("model"))) or "").strip()
     if wid in ("qwen", "nothink", "think", ""):
         think = (wid == "think" and not eff_s) or eff_s in ("think", "medium", "high", "xhigh", "max")
-        client = llm_mod.LLM(cfg, timeout=900)
+        client = llm_mod.LLM(cfg)
         m_pass = use_model if (use_model and not advisors.foreign_to_gateway(use_model)) else (cfg.get("model") or None)
         msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         outs = client.chat_batch(msgs, n=k, think=think, max_tokens=max_tokens, temperature=temperature, model=m_pass)

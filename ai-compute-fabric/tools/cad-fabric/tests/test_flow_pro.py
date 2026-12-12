@@ -237,25 +237,6 @@ class TestWebApi(_P):
             self.assertTrue(os.path.isfile(os.path.join(self.rd, rel)), rel)
 
 
-class TestArchvizTimeout(unittest.TestCase):
-    def test_default_and_override(self):
-        import os
-        from cadfabric.arch.archviz import pipeline as P
-        old = os.environ.pop("CADFABRIC_ARCHVIZ_TIMEOUT", None)
-        try:
-            self.assertEqual(P.blender_timeout_s(), 3600)
-            os.environ["CADFABRIC_ARCHVIZ_TIMEOUT"] = "7200"
-            self.assertEqual(P.blender_timeout_s(), 7200)
-            os.environ["CADFABRIC_ARCHVIZ_TIMEOUT"] = "abc"
-            self.assertEqual(P.blender_timeout_s(), 3600)
-            os.environ["CADFABRIC_ARCHVIZ_TIMEOUT"] = "5"
-            self.assertEqual(P.blender_timeout_s(), 60)
-        finally:
-            os.environ.pop("CADFABRIC_ARCHVIZ_TIMEOUT", None)
-            if old is not None:
-                os.environ["CADFABRIC_ARCHVIZ_TIMEOUT"] = old
-
-
 class TestWarehouseUse(unittest.TestCase):
     def test_warehouse_not_residential(self):
         from cadfabric.arch import struct_presize as SP

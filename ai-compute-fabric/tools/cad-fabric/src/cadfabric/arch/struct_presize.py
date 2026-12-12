@@ -48,31 +48,27 @@ def concrete_rb_mpa(n_floors: int, S: dict = None) -> tuple:
     return grade, float(rb)
 
 
+def _use_text(spec: dict) -> str:
+    return " ".join(str(spec.get(k) or "") for k in ("typology_id", "building_type", "name")).lower()
+
+
 def floor_use(spec: dict) -> str:
-    txt = " ".join(str(spec.get(k) or "") for k in ("typology_id", "building_type", "name")).lower()
-    if any(t in txt for t in ("fnb", "restaurant", "nhà hàng", "nha hang", "café", "cafe", "bánh")):
-        return "fnb"
-    if any(t in txt for t in ("office", "văn phòng", "van phong", "high_rise", "tower")):
-        return "office"
-    if any(t in txt for t in ("hội trường", "assembly", "theatre", "nhà hát")):
-        return "assembly"
-    if any(t in txt for t in ("villa", "biệt thự", "biet thu", "resort", "nghỉ dưỡng")):
-        return "villa"
-    if any(t in txt for t in ("warehouse", "nhà kho", "nha kho", "kho ", "logistics", "industrial", "nhà xưởng", "nha xuong", "factory")):
-        return "warehouse"
-    if any(t in txt for t in ("shop", "commercial", "thương mại", "retail")):
-        return "commercial"
-    return "residential"
+    """Occupancy class from the name/typology: the keyword table is DATA (structure.use_keywords in engineering_presize_vn.json,
+    first class in structure.use_keywords_order that matches wins; add your own via engineering_overrides)."""
+    S = _S(spec)
+    txt = _use_text(spec)
+    kw = S.get("use_keywords") or {}
+    for use in S.get("use_keywords_order") or list(kw):
+        if any(t in txt for t in kw.get(use, ())):
+            return use
+    return S.get("use_fallback", "residential")
 
 
 def floor_use_matched(spec: dict) -> bool:
-    """False when no keyword matched and floor_use() fell back to 'residential' — the report must say so."""
-    txt = " ".join(str(spec.get(k) or "") for k in ("typology_id", "building_type", "name")).lower()
-    keys = ("fnb", "restaurant", "nhà hàng", "nha hang", "café", "cafe", "bánh", "office", "văn phòng", "van phong", "high_rise",
-            "tower", "hội trường", "assembly", "theatre", "nhà hát", "villa", "biệt thự", "biet thu", "resort", "nghỉ dưỡng",
-            "warehouse", "nhà kho", "nha kho", "kho ", "logistics", "industrial", "nhà xưởng", "nha xuong", "factory",
-            "shop", "commercial", "thương mại", "retail", "residential", "nhà ở", "nha o", "house", "townhouse", "nhà phố")
-    return any(t in txt for t in keys)
+    """False when no keyword matched and floor_use() fell back — the report must say so."""
+    S = _S(spec)
+    txt = _use_text(spec)
+    return any(t in txt for ts in (S.get("use_keywords") or {}).values() for t in ts)
 
 
 def _occupied_storeys(spec: dict) -> list:
@@ -91,10 +87,11 @@ def _footprint(spec: dict, sid: str) -> tuple:
             max(r[0] + r[2] for r in rects), max(r[1] + r[3] for r in rects))
 
 
-def _axis_vals(vals: list) -> list:
+def _axis_vals(vals: list, tol: float = None) -> list:
+    tol = tol if tol is not None else _S()["axis_merge_tol_mm"]
     out = []
     for v in sorted(vals):
-        if not out or abs(v - out[-1]) > 300:
+        if not out or abs(v - out[-1]) > tol:
             out.append(v)
     return out
 
@@ -129,11 +126,12 @@ def column_demands(spec: dict) -> dict:
         x0, y0, x1, y1 = _footprint(spec, st["id"])
         xs = _axis_vals([c["center_mm"][0] for c in sc])
         ys = _axis_vals([c["center_mm"][1] for c in sc])
+        band = _S(spec)["edge_band_mm"]
         for c in sc:
             cx, cy = c["center_mm"]
             a_m2 = _half_span(cx, xs, x0, x1) * _half_span(cy, ys, y0, y1) / 1e6
-            edge_x = abs(cx - x0) < 700 or abs(cx - x1) < 700
-            edge_y = abs(cy - y0) < 700 or abs(cy - y1) < 700
+            edge_x = abs(cx - x0) < band or abs(cx - x1) < band
+            edge_y = abs(cy - y0) < band or abs(cy - y1) < band
             pos = "corner" if (edge_x and edge_y) else ("edge" if (edge_x or edge_y) else "interior")
             trib[(si, round(cx, -2), round(cy, -2))] = (a_m2, pos)
 
@@ -182,12 +180,13 @@ def _keepouts(spec: dict, sid: str) -> list:
     return out
 
 
-def _fit_column(cx, cy, area, pos, fp, keepouts, cur):
+def _fit_column(cx, cy, area, pos, fp, keepouts, cur, S=None):
     """Choose (cx, cy, bx, by) with bx*by >= area, flush to the facade, avoiding stairs/lifts if possible."""
     x0, y0, x1, y1 = fp
     side = max(250, _ceil50(math.sqrt(area)))
-    on_x_edge = abs(cx - x0) < 700 or abs(cx - x1) < 700
-    on_y_edge = abs(cy - y0) < 700 or abs(cy - y1) < 700
+    band = (S or _S())["edge_band_mm"]
+    on_x_edge = abs(cx - x0) < band or abs(cx - x1) < band
+    on_y_edge = abs(cy - y0) < band or abs(cy - y1) < band
     shapes = [(side, side)]
     for perp in (400, 450, 500, 600, 700, 800):
         par = _ceil50(area / perp)
@@ -272,7 +271,7 @@ def _size_columns(spec, occ, sid_idx, dem):
             log_cols.append({"id": c["id"], **d, "size_mm": [int(cur[0]), int(cur[1])], "changed": False})
             continue
         fp = _footprint(spec, c["storey_id"])
-        nx, ny, bx, by, hits = _fit_column(c["center_mm"][0], c["center_mm"][1], a_req, d["position"], fp, _keepouts(spec, c["storey_id"]), cur)
+        nx, ny, bx, by, hits = _fit_column(c["center_mm"][0], c["center_mm"][1], a_req, d["position"], fp, _keepouts(spec, c["storey_id"]), cur, S=_S(spec))
         c["center_mm"] = [int(round(nx)), int(round(ny))]
         c["size_mm"] = [int(bx), int(by)]
         c["presized"] = True

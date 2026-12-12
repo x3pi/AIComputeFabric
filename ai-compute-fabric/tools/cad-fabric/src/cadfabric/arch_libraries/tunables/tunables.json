@@ -1,0 +1,92 @@
+{
+  "_readme": "Sổ đăng ký thông số vận hành (thời gian chờ, số lần thử lại, giới hạn). Mã KHÔNG được viết số cố định cho các việc này: gọi tunables.get('khóa'). Ghi đè theo lớp: mặc định (tệp này) < cadfabric config.json mục 'tunables' < <dự án>/tunables.json < biến môi trường CADFABRIC_TUNE_<KHÓA_VIẾT_HOA_THAY_._BẰNG__>. Thêm thông số mới: thêm dòng ở đây (có type, doc) rồi dùng get().",
+  "params": {
+    "archviz.blender_timeout_s": {
+      "value": 3600,
+      "type": "int",
+      "min": 60,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian cả lượt dựng ảnh diễn họa bằng Blender. Đo: 11 ảnh ở 2400 px mất 2748 s trên RTX 3060."
+    },
+    "llm.retry_max": {
+      "value": 10,
+      "type": "int",
+      "min": 1,
+      "max": 50,
+      "unit": "lần",
+      "doc": "Số lần thử gọi mô hình khi máy chủ báo bận tạm thời (429/502/503)."
+    },
+    "llm.retry_base_pause_s": {
+      "value": 5,
+      "type": "int",
+      "min": 0,
+      "max": 300,
+      "unit": "giây",
+      "doc": "Thời gian chờ nền giữa các lần thử lại (cộng thêm hệ số lần thử)."
+    },
+    "llm.retry_step_pause_s": {
+      "value": 2,
+      "type": "int",
+      "min": 0,
+      "max": 60,
+      "unit": "giây",
+      "doc": "Mỗi lần thử lại chờ thêm bấy nhiêu giây."
+    },
+    "llm.permanent_503_markers": {
+      "value": [
+        "no worker serves this model",
+        "model not found",
+        "no such model"
+      ],
+      "type": "list",
+      "doc": "Nếu thân phản hồi 429/502/503 chứa một trong các cụm này thì coi là lỗi vĩnh viễn: dừng ngay, không thử lại (tránh treo hàng phút khi không có máy chủ mô hình)."
+    },
+    "llm.request_timeout_s": {
+      "value": 900,
+      "type": "int",
+      "min": 10,
+      "unit": "giây",
+      "doc": "Thời gian chờ tối đa của MỘT lần gọi mô hình (đọc phản hồi)."
+    },
+    "mech.worker_retry_max": {
+      "value": 30,
+      "type": "int",
+      "min": 1,
+      "max": 200,
+      "unit": "lần",
+      "doc": "Số lần thử gọi mô hình worker cục bộ khi máy chủ dùng chung bận hoặc ngắt kết nối (không áp dụng cho lỗi vĩnh viễn)."
+    },
+    "mech.worker_retry_step_pause_s": {
+      "value": 10,
+      "type": "int",
+      "min": 0,
+      "max": 120,
+      "unit": "giây",
+      "doc": "Mỗi lần thử lại chờ thêm bấy nhiêu giây (HTTP bận); ngắt luồng/kết nối dùng 1/2 giá trị này."
+    },
+    "mech.worker_retry_max_pause_s": {
+      "value": 60,
+      "type": "int",
+      "min": 1,
+      "max": 600,
+      "unit": "giây",
+      "doc": "Trần thời gian chờ giữa hai lần thử lại của worker."
+    },
+    "llm.connect_timeout_s": {
+      "value": 10,
+      "type": "int",
+      "min": 1,
+      "max": 120,
+      "unit": "giây",
+      "doc": "Thời gian chờ tối đa để MỞ kết nối TCP tới máy chủ mô hình (tách khỏi thời gian chờ đọc phản hồi). Máy chủ tắt sẽ báo lỗi sau bấy nhiêu giây thay vì chờ hàng phút."
+    },
+    "mech.worker_connect_retry_max": {
+      "value": 6,
+      "type": "int",
+      "min": 1,
+      "max": 200,
+      "unit": "lần",
+      "doc": "Số lần thử lại riêng cho lỗi KẾT NỐI (máy chủ mô hình tắt/không với tới); lỗi bận HTTP dùng mech.worker_retry_max."
+    }
+  }
+}
