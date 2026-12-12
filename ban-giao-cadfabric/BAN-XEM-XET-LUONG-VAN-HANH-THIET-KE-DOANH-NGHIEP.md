@@ -11,7 +11,7 @@ Luồng chuẩn của một đơn vị thiết kế–xây dựng nhỏ–vừa 
 | 1 | Tiếp nhận nhu cầu, đề bài | Một phần | \`arch plan\` (lập chương trình từ mô tả, ảnh tham chiếu), \`requirements\` | Hiểu chủ nhà, chốt ngân sách, gu |
 | 2 | Khảo sát hiện trạng, pháp lý đất | Chỉ ghi nhận | \`site\` + khung "Cần bạn cung cấp" (chỉ tiêu quy hoạch, khảo sát, toạ độ, bối cảnh) | Đi khảo sát, lấy giấy tờ, xin chứng chỉ quy hoạch |
 | 3 | Phương án/concept | Mạnh | \`optioneering\` (so phương án), \`interior\`, \`archviz\`, \`look-target\` | Chọn phương án, quyết định thẩm mỹ với chủ nhà |
-| 4 | Triển khai kiến trúc | Mạnh (bản nháp) | \`build\`: IFC4, bản vẽ A3/DXF mặt bằng–mặt cắt, bảng thống kê cửa/cấu kiện | Chi tiết nút, bản vẽ thi công chi tiết, ký |
+| 4 | Triển khai kiến trúc | Mạnh (bản nháp) | \`build\`: IFC4, bản vẽ A3/DXF mặt bằng, **4 mặt đứng, mặt cắt dọc + 2 mặt cắt ngang, sơ đồ thoát nạn sơ bộ (từ 13/12)**, bảng thống kê cửa/cấu kiện | Chi tiết nút, bản vẽ thi công chi tiết, ký |
 | 5 | Kết cấu | Sơ bộ + đối chiếu | \`struct_presize\`, \`structure\` (nhập kết quả kỹ sư, so với mô hình) | Tính, thẩm tra, ký (có chủ đích) |
 | 6 | Cơ điện nước/PCCC | Sơ bộ | định tuyến điện, thoát nước, thoát nạn (\`life_safety\`) | KS cơ điện tính và ký |
 | 7 | Phối hợp bộ môn | Mạnh nhưng cần phân loại | \`coordination\` (va chạm 3D KT–KC–MEP, ghép nhiều IFC) | Quyết định ca nào là lỗi thật |
