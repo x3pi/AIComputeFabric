@@ -511,7 +511,25 @@ def save_local(project_dir: str, values: dict) -> dict:
     return {"saved": True}
 
 
-def save_context(project_dir: str, values: dict) -> dict:
+SIDES = {"front": "phía trước (mặt tiền)", "rear": "phía sau", "left": "bên trái", "right": "bên phải"}
+
+
+def neighbour_rect(side: str, gap_mm: float, depth_mm: float, site_w_mm: float, site_d_mm: float) -> list:
+    """Rectangle [x0,y0,x1,y1] (model mm) of a building on `side` of the lot, `gap_mm` from the boundary and `depth_mm` thick,
+    as wide as the lot edge it faces. Model convention: the lot is [0,W]x[0,D]; the front (street) side is y<0."""
+    if side not in SIDES:
+        raise ValueError("phía không hợp lệ: %r (front, rear, left, right)" % side)
+    W, D = float(site_w_mm), float(site_d_mm)
+    if side == "front":
+        return [0.0, -(gap_mm + depth_mm), W, -gap_mm]
+    if side == "rear":
+        return [0.0, D + gap_mm, W, D + gap_mm + depth_mm]
+    if side == "left":
+        return [-(gap_mm + depth_mm), 0.0, -gap_mm, D]
+    return [W + gap_mm, 0.0, W + gap_mm + depth_mm, D]
+
+
+def save_context(project_dir: str, values: dict, site: dict = None) -> dict:
     """Store neighbouring masses: {nguon, none?, blocks:[{id?, rect_mm:[x0,y0,x1,y1], height_mm, z0_mm?}]}. The source must be named."""
     v = values or {}
     if not str(v.get("nguon") or "").strip():
@@ -519,11 +537,25 @@ def save_context(project_dir: str, values: dict) -> dict:
     blocks = []
     for i, b in enumerate(v.get("blocks") or []):
         try:
+            if "side" in b:                                            # easy form: which side, how far, how tall, how thick
+                if not (site and site.get("width_mm") and site.get("depth_mm")):
+                    raise ValueError("chưa biết kích thước lô đất của thiết kế để đặt khối theo phía")
+                try:
+                    gap = float(str(b["gap_m"]).replace(",", ".")) * 1000.0
+                    dep = float(str(b.get("depth_m") or 8).replace(",", ".")) * 1000.0
+                    hgt = float(str(b["height_m"]).replace(",", ".")) * 1000.0
+                except ValueError:
+                    raise ValueError("khoảng cách, bề dày và chiều cao phải là số (mét, ví dụ 6 hoặc 6,5)")
+                if gap < 0 or dep <= 0 or hgt <= 0:
+                    raise ValueError("khoảng cách phải >= 0, bề dày và chiều cao phải > 0")
+                b = dict(b, rect_mm=neighbour_rect(b["side"], gap, dep, site["width_mm"], site["depth_mm"]), height_mm=hgt)
             r = [float(x) for x in b["rect_mm"]]
             h = float(b["height_mm"])
             z0 = float(b.get("z0_mm", 0.0))
-        except (KeyError, TypeError, ValueError):
-            raise ValueError("khối %d: cần rect_mm [x0,y0,x1,y1] và height_mm là số" % (i + 1))
+        except (KeyError, TypeError) as e:
+            raise ValueError("khối %d: thiếu hoặc sai %s (cần phía + khoảng cách + chiều cao, hoặc rect_mm + height_mm)" % (i + 1, e))
+        except ValueError as e:
+            raise ValueError("khối %d: %s" % (i + 1, e))
         if len(r) != 4 or r[2] <= r[0] or r[3] <= r[1] or h <= 0:
             raise ValueError("khối %d: kích thước không hợp lệ (x1>x0, y1>y0, chiều cao>0)" % (i + 1))
         blocks.append({"id": str(b.get("id") or "N%d" % (i + 1))[:40], "rect_mm": r, "height_mm": h, "z0_mm": z0})

@@ -445,7 +445,14 @@ def data_needs_save(sess, project_dir: str, body: dict):
         if isinstance(body.get("local"), dict):
             return 200, {"ok": True, **data_needs.save_local(pd, body["local"])}
         if isinstance(body.get("context"), dict):
-            return 200, {"ok": True, **data_needs.save_context(pd, body["context"])}
+            site = {}
+            try:
+                revs = sorted(os.listdir(os.path.join(pd, "revisions")))
+                rv = str(body.get("rev") or (revs[-1] if revs else ""))
+                site = (json.load(open(os.path.join(pd, "revisions", os.path.basename(rv), "design_spec.json"), encoding="utf-8")).get("site") or {}) if rv else {}
+            except (OSError, ValueError):
+                site = {}
+            return 200, {"ok": True, **data_needs.save_context(pd, body["context"], site)}
         if body.get("b64"):
             try:
                 raw = base64.b64decode(str(body["b64"]), validate=True)

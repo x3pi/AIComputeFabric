@@ -164,6 +164,21 @@ class TestNeedsW1(_P):
             f.write("{")
         self.assertEqual(self._st("site_context")["status"], "loi")
 
+    def test_neighbour_by_side_gap_height(self):
+        site = {"width_mm": 10000, "depth_mm": 20000}
+        self.assertEqual(DN.neighbour_rect("front", 6000, 8000, 10000, 20000), [0.0, -14000.0, 10000.0, -6000.0])
+        self.assertEqual(DN.neighbour_rect("rear", 1000, 5000, 10000, 20000), [0.0, 21000.0, 10000.0, 26000.0])
+        self.assertEqual(DN.neighbour_rect("left", 0, 5000, 10000, 20000), [-5000.0, 0.0, 0.0, 20000.0])
+        self.assertEqual(DN.neighbour_rect("right", 0, 5000, 10000, 20000), [10000.0, 0.0, 15000.0, 20000.0])
+        DN.save_context(self.pd, {"nguon": "khảo sát", "blocks": [{"side": "front", "gap_m": "6", "height_m": "9", "depth_m": "8"}]}, site)
+        b = DN.load_context(self.pd)["blocks"][0]
+        self.assertEqual((b["rect_mm"], b["height_mm"]), ([0.0, -14000.0, 10000.0, -6000.0], 9000.0))
+        for bad in ({"side": "up", "gap_m": 1, "height_m": 3}, {"side": "front", "gap_m": -1, "height_m": 3}, {"side": "front", "gap_m": "abc", "height_m": 3}, {"side": "front", "gap_m": 1}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                DN.save_context(self.pd, {"nguon": "x", "blocks": [bad]}, site)
+        with self.assertRaises(ValueError):                                    # no lot size known -> refuse, never guess
+            DN.save_context(self.pd, {"nguon": "x", "blocks": [{"side": "front", "gap_m": 1, "height_m": 3}]}, {})
+
     def test_peer_package_only_in_compare_mode(self):
         self.assertNotIn("peer_package", {x["id"] for x in DN.needs(self.pd, "rev1")})
         n = self._st("peer_package", compare=True)
