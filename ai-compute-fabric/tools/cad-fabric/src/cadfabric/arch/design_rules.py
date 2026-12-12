@@ -31,6 +31,23 @@ def verification_ratio(company_dir=None) -> dict:
     return {"verified": ver, "total": len(src), "label": "ngưỡng xác nhận %d/%d" % (ver, len(src))}
 
 
+def confirm_rules(names, status: str, person: str, cert_no: str, clause: str, company_dir=None) -> dict:
+    """Confirm several thresholds that share ONE source (e.g. the same code clause/table). Same demands as confirm_rule — a named person, a
+    certificate and the clause — and all-or-nothing: if any name is unknown nothing is written."""
+    names = [str(n) for n in (names or [])]
+    if not names:
+        raise ValueError("chưa chọn ngưỡng nào")
+    known = load_design_rules(company_dir).get("_sources") or {}
+    bad = [n for n in names if n not in known]
+    if bad:
+        raise ValueError("không có quy tắc tên: " + ", ".join(bad[:5]))
+    if status == "VERIFIED" and not str(clause or "").strip():
+        raise ValueError("xác nhận phải ghi điều khoản/văn bản gốc")
+    for n in names:
+        confirm_rule(n, status, person, cert_no, clause, company_dir)
+    return {"confirmed": len(names), **verification_ratio(company_dir)}
+
+
 def confirm_rule(name: str, status: str, person: str, cert_no: str, clause: str, company_dir=None) -> dict:
     """Record a person's decision on one threshold in <office>/design_rules.json: VERIFIED (clause cited) or REJECTED.
     Needs a real name, a certificate number and (for VERIFIED) the clause; stamps the date. The machine never calls this on its own."""

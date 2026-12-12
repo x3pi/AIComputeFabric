@@ -418,7 +418,10 @@ def data_needs_save(sess, project_dir: str, body: dict):
         if isinstance(body.get("location"), dict):
             return 200, {"ok": True, **data_needs.save_location(pd, body["location"])}
         if isinstance(body.get("signers"), dict):
-            return 200, {"ok": True, **data_needs.save_signers(pd, body["signers"])}
+            res = data_needs.save_signers(pd, body["signers"])
+            if body.get("remember"):
+                res.update(data_needs.remember_signers(body["signers"]))
+            return 200, {"ok": True, **res}
         if isinstance(body.get("location_parse"), str):
             return 200, {"ok": True, **data_needs.parse_coordinates(body["location_parse"])}
         if isinstance(body.get("pricebook"), dict):
@@ -438,6 +441,10 @@ def data_needs_save(sess, project_dir: str, body: dict):
             known = {r["code"] for r in pricebook_io.table(pd, str(body.get("rev") or ""))["rows"]}
             chk = pricebook_io.validate({"source_id": "x", "effective_from": "2000-01-01"}, rd["prices"], known or None)
             return 200, {"ok": True, "prices": {k: v for k, v in rd["prices"].items() if k in chk["clean"]}, "problems": rd["problems"] + [e for e in chk["errors"] if e.get("row")] , "warnings": chk["warnings"]}
+        if isinstance(body.get("rules"), dict):                 # several thresholds, one shared source
+            from .arch.design_rules import confirm_rules
+            r = body["rules"]
+            return 200, {"ok": True, **confirm_rules(r.get("names"), str(r.get("status") or ""), r.get("person"), r.get("cert_no"), r.get("clause"))}
         if isinstance(body.get("rule"), dict):
             from .arch.design_rules import confirm_rule
             r = body["rule"]

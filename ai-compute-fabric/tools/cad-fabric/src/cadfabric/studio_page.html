@@ -757,7 +757,9 @@ const NDHINT={mat_do_xd_max_pct:"VD: 60",he_so_su_dung_max:"VD: 3.5",tang_cao_ma
   dia_phuong:"VD: Quận Cầu Giấy, Hà Nội",nguon_danh_muc:"VD: Quyết định số 45/2026/QĐ-UBND ngày 01/03/2026",nguoi_doi_chieu:"Họ tên đầy đủ",chung_chi:"VD: HAN-12345"};
 const NDST={du:["ok","✓ đủ"],thieu:["bad","✗ thiếu"],gia_dinh:["warn","~ đang giả định"],loi:["bad","! sai"]};
 function ndField(n,f){const v=f.value;
-  if(n.id==="signers")return `<div class="ndrow"><b>${esc(f.label)}</b><input data-sg="${esc(f.key)}:name" placeholder="Họ tên" value="${esc((v||{}).name||"")}"><input data-sg="${esc(f.key)}:cert_no" placeholder="Số chứng chỉ hành nghề" value="${esc((v||{}).cert_no||"")}"></div>`;
+  if(n.id==="signers"){const dir=(n.directory||{})[f.key]||[];
+    return `<div class="ndrow"><b>${esc(f.label)}</b>${dir.length?`<select data-sgpick="${esc(f.key)}"><option value="">— chọn từ danh bạ văn phòng —</option>${dir.map((p,i)=>`<option value="${i}">${esc(p.name)} · ${esc(p.cert_no)}</option>`).join("")}</select>`:""}<input data-sg="${esc(f.key)}:name" placeholder="Họ tên" value="${esc((v||{}).name||"")}"><input data-sg="${esc(f.key)}:cert_no" placeholder="Số chứng chỉ hành nghề" value="${esc((v||{}).cert_no||"")}"></div>`}
+  if(false)return `<div class="ndrow"><b>${esc(f.label)}</b><input data-sg="${esc(f.key)}:name" placeholder="Họ tên" value="${esc((v||{}).name||"")}"><input data-sg="${esc(f.key)}:cert_no" placeholder="Số chứng chỉ hành nghề" value="${esc((v||{}).cert_no||"")}"></div>`;
   if(n.id==="permit_local")return `<label class="ndrow"><span>${esc(f.label)}</span><input data-lo="${esc(f.key)}" placeholder="${esc(NDHINT[f.key]||"")}" value="${v==null?"":esc(v)}"></label>`;
   if(n.id==="site_location"&&f.key==="latitude_deg")return `<label class="ndrow"><span><b>Dán toạ độ hoặc liên kết Google Maps</b> (tự điền hai ô dưới)</span><input id="lcPaste" placeholder="VD: 21.03, 105.85 hoặc liên kết bản đồ"></label><div id="lcMsg" class="small"></div>`+`<label class="ndrow"><span>${esc(f.label)}</span><input data-lc="${esc(f.key)}" type="number" step="any" value="${v==null?"":esc(v)}"></label>`;
   if(n.id==="site_location")return `<label class="ndrow"><span>${esc(f.label)}</span><input data-lc="${esc(f.key)}" placeholder="${esc(NDHINT[f.key]||"")}" ${f.key==="nguon"?'':'type="number" step="any" '}value="${v==null?"":esc(v)}"></label>`;
@@ -794,11 +796,12 @@ function ndRules(n){const rs=(n.rules||[]);if(!rs.length)return"";
   return `<details class="ndrules"><summary>Xác nhận từng ngưỡng (${rs.filter(r=>r.status==="VERIFIED").length}/${rs.length} đã xác nhận)</summary>
    <div class="small mut">Chỉ người có chuyên môn: ghi họ tên, số chứng chỉ và điều khoản gốc. Máy không tự xác nhận.</div>
    <div class="ndr0"><input id="rcPerson" placeholder="Họ tên người xác nhận"> <input id="rcCert" placeholder="Số chứng chỉ"></div>
-   ${rs.map(r=>`<div class="ndrow"><b>${esc(r.name)}</b> <code>${esc(JSON.stringify(r.value))}</code> <span class="chip ${r.status==="VERIFIED"?"ok":r.status==="REJECTED"?"bad":"warn"}">${esc(r.status)}</span>
+   <div class="ndr0" style="margin:6px 0"><b>Xác nhận nhiều ngưỡng cùng một điều khoản:</b> tick các ngưỡng ở dưới, ghi điều khoản chung, bấm nút. <input id="rcClause" placeholder="Điều khoản/văn bản gốc chung (VD: QCVN 06:2022, Bảng 5)" style="min-width:320px"> <button id="rcBatch" type="button">Xác nhận các ngưỡng đã tick</button></div>
+   ${rs.map(r=>`<div class="ndrow">${r.status==="VERIFIED"?"":`<input type="checkbox" data-rcsel="${esc(r.name)}">`} <b>${esc(r.name)}</b> <code>${esc(JSON.stringify(r.value))}</code> <span class="chip ${r.status==="VERIFIED"?"ok":r.status==="REJECTED"?"bad":"warn"}">${esc(r.status)}</span>
      <div class="small mut">${esc(r.source)}</div><input data-rcc="${esc(r.name)}" placeholder="Điều khoản/văn bản gốc (bắt buộc khi xác nhận)">
      <button data-rc="${esc(r.name)}:VERIFIED">Xác nhận</button> <button data-rc="${esc(r.name)}:REJECTED">Từ chối</button></div>`).join("")}</details>`}
 function ndCard(n){const st=NDST[n.status]||["",n.status];
-  const form=n.id==="unit_prices"?ndPrices(n):n.id==="site_context"?ndCtx(n):(n.fields||[]).length?`<div class="ndform">${n.fields.map(f=>ndField(n,f)).join("")}<button data-save="${esc(n.id)}">Lưu</button></div>`:"";
+  const form=n.id==="unit_prices"?ndPrices(n):n.id==="site_context"?ndCtx(n):(n.fields||[]).length?`<div class="ndform">${n.fields.map(f=>ndField(n,f)).join("")}${n.id==="signers"?`<label class="ndrow"><span><input id="sgRem" type="checkbox" checked> Nhớ những người này vào danh bạ văn phòng (lần sau chỉ cần chọn)</span></label>`:""}<button data-save="${esc(n.id)}">Lưu</button></div>`:"";
   const up=/^(planning_cert|site_survey|structure_calc|permit_local|site_context|peer_package)$/.test(n.id)?`<div class="ndup"><button data-up="${esc(n.id)}">📎 Đính kèm tệp</button> <span class="mut small">${esc(n.accepts)} · tối đa 5 MB mỗi tệp</span>${(n.files||[]).map(f=>`<div class="ndf">${esc(f)} <a data-del="${esc(n.id)}:${esc(f)}" title="Xóa tệp">✕</a></div>`).join("")}</div>`:"";
   return `<div class="ndc ${st[0]}"><div class="ndh"><span class="chip ${st[0]}">${st[1]}</span> <b>${esc(n.title_vi)}</b> <span class="mut small">· bước ${esc(n.step)}</span></div>
    <div class="small">${esc(n.why_vi)}</div><div class="small mut" style="margin-top:3px">${esc(n.detail)}</div>
@@ -811,7 +814,7 @@ async function loadNeeds(){const box=$("needsBox");if(!box)return;const r=await 
   const nxt=d.needs.find(n=>n.blocking&&n.status!=="du");
   box.innerHTML=(nxt?`<div class="small" style="margin:0 0 8px;padding:6px 8px;border-left:3px solid var(--bad)"><b>Việc tiếp theo:</b> ${esc(nxt.title_vi)} — ${esc(nxt.how_vi)}</div>`:"")+`<p class="small mut" style="margin:0 0 8px">Luồng không tự bịa các số liệu này. Thiếu mục nào thì bước liên quan vẫn chạy nhưng ghi rõ "giả định", và hồ sơ không được coi là đạt chuẩn chuyên nghiệp.</p>`+d.needs.map(ndCard).join("");
   box.querySelectorAll("[data-save]").forEach(b=>b.onclick=async()=>{const id=b.dataset.save,body={};
-    if(id==="signers"){const o={};box.querySelectorAll("[data-sg]").forEach(i=>{const[k,f]=i.dataset.sg.split(":");(o[k]=o[k]||{})[f]=i.value});body.signers=o}
+    if(id==="signers"){const o={};box.querySelectorAll("[data-sg]").forEach(i=>{const[k,f]=i.dataset.sg.split(":");(o[k]=o[k]||{})[f]=i.value});body.signers=o;body.remember=!!($("sgRem")&&$("sgRem").checked)}
     else if(id==="unit_prices"){const prices={};box.querySelectorAll("[data-pc]").forEach(i=>{if(i.value.trim()!==""&&i.value!==i.dataset.o)prices[i.dataset.pc]=i.value});   /* only what you typed: inherited/unchanged prices are not copied into the project */
       const meta={source_id:$("pbSrc").value,effective_from:$("pbEff").value,vat_included:$("pbVat").checked};
       const x=await api("/api/arch/data_needs/save",{rev:REV_NOW(),pricebook:{meta,prices,scope:$("pbOff").checked?"office":"project"}});box.querySelectorAll(".ndprice").forEach(i=>i.classList.remove("bad"));
@@ -840,6 +843,11 @@ async function loadNeeds(){const box=$("needsBox");if(!box)return;const r=await 
   const lp=$("lcPaste");if(lp)lp.onchange=async()=>{const x=await api("/api/arch/data_needs/save",{location_parse:lp.value});
     if(!x.ok){$("lcMsg").innerHTML=`<div class="err">✗ ${esc(x.d.error)}</div>`;return}
     box.querySelector('[data-lc="latitude_deg"]').value=x.d.latitude_deg;box.querySelector('[data-lc="longitude_deg"]').value=x.d.longitude_deg;$("lcMsg").innerHTML=`<div class="ok">✓ Vĩ độ ${x.d.latitude_deg}, kinh độ ${x.d.longitude_deg}. Nhớ ghi nguồn rồi bấm Lưu.</div>`};
+  box.querySelectorAll("[data-sgpick]").forEach(sel=>sel.onchange=()=>{const n=d.needs.find(x=>x.id==="signers"),p=((n.directory||{})[sel.dataset.sgpick]||[])[+sel.value];if(!p)return;
+    box.querySelector('[data-sg="'+sel.dataset.sgpick+':name"]').value=p.name;box.querySelector('[data-sg="'+sel.dataset.sgpick+':cert_no"]').value=p.cert_no});
+  const rb=$("rcBatch");if(rb)rb.onclick=async()=>{const names=[...box.querySelectorAll("[data-rcsel]:checked")].map(i=>i.dataset.rcsel);
+    const x=await api("/api/arch/data_needs/save",{rules:{names,status:"VERIFIED",person:$("rcPerson").value,cert_no:$("rcCert").value,clause:$("rcClause").value}});
+    if(!x.ok){msg(esc(x.d.error||"không lưu được"),"err");return}toast("Đã xác nhận "+x.d.confirmed+" ngưỡng ✓");loadNeeds()};
   box.querySelectorAll("[data-rc]").forEach(b=>b.onclick=async()=>{const[name,status]=b.dataset.rc.split(":");const g=sel=>box.querySelector(sel);
     const x=await api("/api/arch/data_needs/save",{rule:{name,status,person:g("#rcPerson").value,cert_no:g("#rcCert").value,clause:g('[data-rcc="'+name+'"]').value}});
     if(!x.ok){msg(esc(x.d.error||"không lưu được"),"err");return}toast("Đã ghi ✓");loadNeeds()});

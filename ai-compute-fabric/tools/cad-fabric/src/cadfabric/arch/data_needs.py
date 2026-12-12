@@ -35,6 +35,7 @@ LOCAL_KEYS = {
     "chung_chi": "Số chứng chỉ/chức danh của người đối chiếu",
 }
 SIGNER_ROLES = ("architect", "structural", "mep", "qs")
+SIGNER_LABELS = {"architect": "Kiến trúc", "structural": "Kết cấu", "mep": "Cơ điện", "qs": "Dự toán (định giá)"}
 ATTACH_NEEDS = ("planning_cert", "site_survey", "structure_calc", "permit_local", "site_context", "peer_package")
 _FORM_FILES = ("planning.json", "signers.json", "location.json", "local.json", "context.json")   # written by the forms, not attachments
 
@@ -166,6 +167,48 @@ def load_signers(pd: str) -> dict:
             if isinstance(x, dict) and str(x.get("name") or "").strip() and str(x.get("cert_no") or "").strip():
                 out[r] = {"name": str(x["name"]).strip()[:120], "cert_no": str(x["cert_no"]).strip()[:60]}
     return out
+
+
+def office_signers_path() -> str:
+    from .lib_store import office_dir
+    d = office_dir()
+    return os.path.join(d, "signers.json") if d else ""
+
+
+def office_signers() -> dict:
+    """{role: [{name, cert_no}]}: people the office has entered before, offered as choices (never auto-assigned to a project)."""
+    d = _json(office_signers_path()) if office_signers_path() else None
+    out = {}
+    if isinstance(d, dict):
+        for r in SIGNER_ROLES:
+            for x in (d.get(r) or []):
+                if isinstance(x, dict) and str(x.get("name") or "").strip() and str(x.get("cert_no") or "").strip():
+                    out.setdefault(r, []).append({"name": str(x["name"]).strip()[:120], "cert_no": str(x["cert_no"]).strip()[:60]})
+    return out
+
+
+def remember_signers(values: dict) -> dict:
+    """Add the given {role:{name,cert_no}} to <office>/signers.json (dedupe by name+cert). Only entries a person typed; refuses half entries."""
+    from .lib_store import office_dir
+    d = office_dir(create=True)
+    if not d:
+        raise ValueError("máy này chưa có thư mục tiêu chuẩn văn phòng để lưu danh bạ")
+    with _LOCK:
+        cur = office_signers()
+        for r, x in (values or {}).items():
+            if r not in SIGNER_ROLES or not isinstance(x, dict):
+                continue
+            name, cert = str(x.get("name") or "").strip(), str(x.get("cert_no") or "").strip()
+            if not name or not cert:
+                continue
+            if not any(y["name"] == name and y["cert_no"] == cert for y in cur.get(r, [])):
+                cur.setdefault(r, []).append({"name": name[:120], "cert_no": cert[:60]})
+        p = os.path.join(d, "signers.json")
+        tmp = p + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cur, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, p)
+    return {"directory_saved": True}
 
 
 def _need(id_, step, title, why, how, status, detail="", blocking=True, put_in="", accepts=""):
@@ -357,7 +400,8 @@ def needs(project_dir: str, rev: str = "", compare: bool = False) -> list:
               "signers.json bị hỏng (không đọc được): sửa hoặc xóa tệp rồi nhập lại" if _is_corrupt(signers_path(pd)) else
               (("còn thiếu: " + ", ".join(miss)) if miss else "đủ 4 vai"),
               put_in=os.path.join(DATA_DIR, "signers", "signers.json"), accepts="signers.json")
-    n["fields"] = [{"key": r, "label": r, "value": sg.get(r)} for r in SIGNER_ROLES]
+    n["fields"] = [{"key": r, "label": SIGNER_LABELS[r], "value": sg.get(r)} for r in SIGNER_ROLES]
+    n["directory"] = office_signers()
     out.append(n)
 
     if compare:

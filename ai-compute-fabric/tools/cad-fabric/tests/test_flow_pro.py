@@ -264,6 +264,28 @@ class TestCodecheck(_P):
             R.confirm_rule(name, "REJECTED", "Người A", "CC-1", "", company_dir=off)
             self.assertEqual(R.verification_ratio(off)["verified"], 0)
 
+    def test_confirm_rules_batch_is_all_or_nothing_and_needs_person(self):
+        from cadfabric.arch import design_rules as R
+        with tempfile.TemporaryDirectory() as off:
+            names = sorted(R.load_design_rules(off)["_sources"])[:3]
+            for args in (([], "A", "1", "c"), (names, "", "1", "c"), (names, "A", "", "c"), (names, "A", "1", ""), (names + ["khong_co"], "A", "1", "c")):
+                with self.assertRaises(ValueError, msg=str(args)):
+                    R.confirm_rules(args[0], "VERIFIED", args[1], args[2], args[3], company_dir=off)
+                self.assertEqual(R.verification_ratio(off)["verified"], 0, "nothing may be written on a refused batch")
+            r = R.confirm_rules(names, "VERIFIED", "Người A", "CC-1", "QCVN 06 Bảng 5", company_dir=off)
+            self.assertEqual((r["confirmed"], r["verified"]), (3, 3))
+
+    def test_office_signer_directory(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as off, mock.patch.dict(os.environ, {"CADFABRIC_OFFICE_DIR": off}):
+            self.assertEqual(DN.office_signers(), {})
+            DN.remember_signers({"architect": {"name": "Nguyễn A", "cert_no": "HAN-1"}, "mep": {"name": "Chỉ tên", "cert_no": ""}, "bogus": {"name": "x", "cert_no": "y"}})
+            DN.remember_signers({"architect": {"name": "Nguyễn A", "cert_no": "HAN-1"}})          # duplicate ignored
+            self.assertEqual(DN.office_signers(), {"architect": [{"name": "Nguyễn A", "cert_no": "HAN-1"}]})
+            n = {x["id"]: x for x in DN.needs(self.pd, "rev1")}["signers"]
+            self.assertEqual(n["directory"]["architect"][0]["cert_no"], "HAN-1")
+            self.assertEqual(n["status"], "thieu")                                                # a directory never signs for a project
+
     def test_missing_report_is_an_error_not_a_pass(self):
         with self.assertRaises(ValueError):
             FP.build_codecheck(self.pd, "rev1")
