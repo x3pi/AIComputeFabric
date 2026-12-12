@@ -361,6 +361,7 @@ def step_coordination(pd, rev, p, log):
     py = sandbox.local_arch_python()
     out = os.path.join(rd, "build")
     rules = load_clash_rules(spec=_spec(pd, rev))
+    rules["max_reported"] = max(int(rules.get("max_reported", 0)), int(tunables.get("arch.clash_report_max", pd)))   # triage needs the whole list, not the first 500
     with tempfile.TemporaryDirectory(prefix="cf-clash-") as t:
         rp = os.path.join(t, "rules.json")
         with open(rp, "w", encoding="utf-8") as f:
@@ -381,7 +382,17 @@ def step_coordination(pd, rev, p, log):
     rep = _rd(os.path.join(out, "clash_report.json")) or {}
     c = rep.get("counts") or {}
     log("💥 va chạm 3D: %s cứng (hard), %s thiết bị gắn bề mặt (soft), %s chưa chứng minh được (unverified: lưới không kín), %s cấu kiện, %ss" % (c.get("hard"), c.get("soft"), c.get("unverified", 0), c.get("elements"), rep.get("seconds")))
-    return {"hard": c.get("hard"), "soft": c.get("soft"), "unverified": c.get("unverified", 0), "total": c.get("total"), "by_pair": c.get("by_pair"), "elements": c.get("elements"), "seconds": rep.get("seconds")}
+    tri = {}
+    try:
+        from . import clash_triage
+        tri = clash_triage.triage(rep.get("clashes") or [])
+        tri["partial"] = len(rep.get("clashes") or []) < int(c.get("total") or 0)
+        _wr(os.path.join(out, "clash_triage.json"), tri)
+        log("🧭 phân loại: " + ", ".join("%s %d" % (k, v) for k, v in sorted(tri["by_verdict"].items())) + (" (CHỈ MỘT PHẦN: báo cáo bị cắt)" if tri["partial"] else ""))
+    except Exception as e:  # noqa: BLE001 - triage must never fail the clash step
+        log("⚠ không phân loại được va chạm: %s" % str(e)[:200])
+    return {"hard": c.get("hard"), "soft": c.get("soft"), "unverified": c.get("unverified", 0), "total": c.get("total"), "by_pair": c.get("by_pair"), "elements": c.get("elements"), "seconds": rep.get("seconds"),
+            "triage": tri.get("by_verdict")}
 
 
 def step_sun(pd, rev, p, log):

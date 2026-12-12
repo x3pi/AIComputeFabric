@@ -199,6 +199,7 @@ def _core(meshes: dict, disc: dict, parent: dict, rules: dict, exact: bool) -> d
     min_vol = float(rules["min_volume_mm3"])
     for gi, gj, ov in cand:
         method, vol = "aabb", float(np.prod(ov))
+        fa = fb = None                                                    # share of each element's own volume that lies inside the other
         if exact:
             for g in (gi, gj):
                 if g not in solids:
@@ -208,6 +209,9 @@ def _core(meshes: dict, disc: dict, parent: dict, rules: dict, exact: bool) -> d
                 lim = min(_volume(solids[gi]), _volume(solids[gj]))
                 if v_ex <= lim * 1.001:                                # an intersection can never exceed the smaller solid; otherwise the boolean failed
                     vol, method = v_ex, "exact"
+                    va, vb = _volume(solids[gi]), _volume(solids[gj])
+                    fa = round(v_ex / va, 3) if va > 0 else None
+                    fb = round(v_ex / vb, 3) if vb > 0 else None
                 else:
                     vol, method = min(vol, lim), "aabb_boolean_failed"
         if vol < min_vol:
@@ -217,7 +221,7 @@ def _core(meshes: dict, disc: dict, parent: dict, rules: dict, exact: bool) -> d
             "a_model": meshes[gi].get("model"), "b_model": meshes[gj].get("model"), "a_guid": gi, "a_name": meshes[gi]["name"], "a_class": meshes[gi]["cls"], "a_discipline": disc[gi],
             "b_guid": gj, "b_name": meshes[gj]["name"], "b_class": meshes[gj]["cls"], "b_discipline": disc[gj],
             "severity": ("unverified" if (exact and method != "exact") else "soft" if frozenset((meshes[gi]["cls"], meshes[gj]["cls"])) in soft else "hard"),
-            "volume_mm3": round(vol, 1), "depth_mm": round(float(ov.min()), 1), "method": method,
+            "volume_mm3": round(vol, 1), "depth_mm": round(float(ov.min()), 1), "method": method, "a_inside_frac": fa, "b_inside_frac": fb,
             "point_mm": [round(float(x), 1) for x in (lo + hi) / 2]})
     clashes.sort(key=lambda c: ({"hard": 0, "soft": 1}.get(c["severity"], 2), -c["volume_mm3"]))          # hard, soft, unverified; biggest first
     by = {}

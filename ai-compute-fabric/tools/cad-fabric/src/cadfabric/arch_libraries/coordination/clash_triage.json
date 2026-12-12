@@ -1,0 +1,29 @@
+{
+  "library": "clash_triage",
+  "version": "2026.12.13",
+  "status": "ASSUMED_TRIAGE_RULES",
+  "_fields": "min_linear_inside_frac: tỉ lệ thể tích của đoạn MEP nằm trong cấu kiện kia (chỉ có khi hình giao tính chính xác); nhỏ = cắt ngang (cần lỗ chờ), lớn = nằm trong",
+  "disclaimer": "Quy tắc phân loại sơ bộ theo ý nghĩa vật lý của cặp cấu kiện (ống/dây/ống gió xuyên vách–sàn thường chỉ cần lỗ chờ; xuyên dầm–cột phải có kỹ sư kết cấu duyệt; thiết bị trùng dầm/cột là lỗi bố trí). Đây là sàng lọc để người phối hợp xem trước, KHÔNG phải kết luận lỗi thiết kế. Ghi đè: truyền rules khác vào triage().",
+  "classes": {
+    "linear_mep": ["IfcPipeSegment", "IfcPipeFitting", "IfcDuctSegment", "IfcDuctFitting", "IfcCableCarrierSegment", "IfcCableSegment", "IfcCableCarrierFitting"],
+    "device": ["IfcLightFixture", "IfcOutlet", "IfcElectricDistributionBoard", "IfcSanitaryTerminal", "IfcUnitaryEquipment", "IfcSwitchingDevice", "IfcAlarmDevice", "IfcSensor", "IfcFireSuppressionTerminal"],
+    "plate": ["IfcWall", "IfcSlab"],
+    "frame": ["IfcBeam", "IfcColumn"],
+    "opening": ["IfcWindow", "IfcDoor"],
+    "guard": ["IfcRailing"],
+    "stair": ["IfcStairFlight", "IfcStair"],
+    "foundation": ["IfcFooting", "IfcPile"]
+  },
+  "rules": [
+    {"id": "chua_chung_minh", "when": {"severity": ["unverified"]}, "verdict": "can_xem", "priority": 3, "action": "Lưới không kín nên không chứng minh được giao khối: người phối hợp xem trực tiếp trên mô hình."},
+    {"id": "xuyen_mong", "a": "linear_mep", "b": "foundation", "verdict": "can_ks_ket_cau", "priority": 1, "action": "Ống xuyên móng: kỹ sư kết cấu duyệt vị trí và chi tiết ống lồng."},
+    {"id": "xuyen_dam_cot", "a": "linear_mep", "b": "frame", "verdict": "can_ks_ket_cau", "priority": 1, "action": "Ống/dây xuyên dầm–cột: kỹ sư kết cấu duyệt vị trí lỗ (không khoét tùy tiện), hoặc dời tuyến."},
+    {"id": "thiet_bi_trung_dam_cot", "a": "device", "b": "frame", "verdict": "loi_bo_tri_kha_nang_cao", "priority": 1, "action": "Thiết bị nằm trong dầm/cột: dời thiết bị hoặc đổi cao độ."},
+    {"id": "kien_truc_trung_ket_cau", "a": ["opening", "guard"], "b": "frame", "verdict": "loi_bo_tri_kha_nang_cao", "priority": 1, "action": "Cửa/lan can va dầm–cột: chỉnh cao độ đầu cửa hoặc vị trí dầm/cột."},
+    {"id": "day_xuyen_cua", "a": "linear_mep", "b": "opening", "verdict": "loi_bo_tri_kha_nang_cao", "priority": 2, "action": "Tuyến dây/ống đi xuyên khung cửa: đổi tuyến."},
+    {"id": "nam_trong_vach_san", "a": "linear_mep", "b": "plate", "min_linear_inside_frac": 0.8, "verdict": "can_xem", "priority": 2, "action": "Gần như cả đoạn ống/dây nằm TRONG tường–sàn (không chỉ cắt ngang): đi âm có chủ ý (rãnh/ống chôn) hay tuyến vẽ sai? Người phối hợp xác định."},
+    {"id": "xuyen_vach_san", "a": "linear_mep", "b": "plate", "verdict": "can_lo_cho", "priority": 3, "action": "Ống/dây xuyên tường–sàn: cần lỗ chờ hoặc ống lồng (chống cháy lan nếu là vách ngăn cháy); mô hình chưa khoét lỗ."},
+    {"id": "thiet_bi_trong_vach_san", "a": "device", "b": "plate", "verdict": "can_xem", "priority": 3, "action": "Thiết bị cắm vào tường–sàn: có thể là lắp âm hợp lệ; kiểm tra chi tiết lắp."},
+    {"id": "khac", "verdict": "can_xem", "priority": 3, "action": "Chưa có quy tắc cho cặp này: người phối hợp xem."}
+  ]
+}

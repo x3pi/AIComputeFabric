@@ -113,6 +113,13 @@
       "unit": "giây",
       "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/archviz/vault.py::normalize_model(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
     },
+    "arch.clash_report_max": {
+      "value": 20000,
+      "type": "int",
+      "min": 500,
+      "unit": "va chạm",
+      "doc": "Số va chạm tối đa ghi vào clash_report.json khi chạy bước coordination (để phân loại đủ danh sách; mặc định cũ của clash_rules là 500). Thêm 2026-12-13."
+    },
     "arch.clash_timeout_s": {
       "value": 900,
       "type": "int",
