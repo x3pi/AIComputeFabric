@@ -208,7 +208,7 @@ def save(pd: str, rev: str, meta: dict, prices: dict, scope: str = "project") ->
     """Validate, then write the book (atomic): <project>/pricebook.json, or with scope="office" the shared <office>/pricebook.json that every
     project inherits. Existing prices not in `prices` are kept; a blank cell removes nothing."""
     t = table(pd, rev)
-    known = {r["code"] for r in t["rows"]} if scope != "office" else {k for k in _reference()}
+    known = {r["code"] for r in t["rows"]} | ({k for k in _reference()} if scope == "office" else set())
     res = validate(meta, prices, known or None)
     if res["errors"]:
         raise ValueError(json.dumps(res["errors"], ensure_ascii=False))
