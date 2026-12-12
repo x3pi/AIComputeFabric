@@ -28,8 +28,15 @@ LOCATION_KEYS = {
     "utc_offset_h": "Múi giờ (giờ so với UTC; bỏ trống để máy tự suy từ kinh độ)",
     "nguon": "Nguồn toạ độ (bản đồ, sổ đỏ, khảo sát… ghi rõ)",
 }
+LOCAL_KEYS = {
+    "dia_phuong": "Địa phương nộp hồ sơ (tỉnh/thành, quận/huyện)",
+    "nguon_danh_muc": "Văn bản/danh mục thủ tục địa phương đã đối chiếu (tên, số, ngày)",
+    "nguoi_doi_chieu": "Họ tên người đối chiếu danh mục với thủ tục địa phương",
+    "chung_chi": "Số chứng chỉ/chức danh của người đối chiếu",
+}
 SIGNER_ROLES = ("architect", "structural", "mep", "qs")
-_FORM_FILES = ("planning.json", "signers.json", "location.json")   # written by the forms, not attachments
+ATTACH_NEEDS = ("planning_cert", "site_survey", "structure_calc", "permit_local", "site_context", "peer_package")
+_FORM_FILES = ("planning.json", "signers.json", "location.json", "local.json", "context.json")   # written by the forms, not attachments
 
 
 def _drop(pd: str, need_id: str) -> str:
@@ -107,6 +114,49 @@ def load_location(pd: str) -> dict:
     return out if ("latitude_deg" in out and "longitude_deg" in out and "nguon" in out) else {}
 
 
+def local_path(pd: str) -> str:
+    return os.path.join(_drop(pd, "permit_local"), "local.json")
+
+
+def load_local(pd: str) -> dict:
+    """Who matched the permit checklist against the local procedure: {} unless all LOCAL_KEYS are non-empty strings."""
+    d = _json(local_path(pd))
+    if not isinstance(d, dict):
+        return {}
+    out = {k: str(d[k]).strip()[:300] for k in LOCAL_KEYS if isinstance(d.get(k), str) and d[k].strip()}
+    if len(out) != len(LOCAL_KEYS):
+        return {}
+    if isinstance(d.get("saved_at"), str):
+        out["saved_at"] = d["saved_at"]
+    return out
+
+
+def context_path(pd: str) -> str:
+    return os.path.join(_drop(pd, "site_context"), "context.json")
+
+
+def load_context(pd: str) -> dict:
+    """Neighbouring masses the user entered: {nguon, blocks:[{id, rect_mm:[x0,y0,x1,y1], height_mm, z0_mm}], none:bool}.
+    {} unless a source is named AND (at least one valid block OR the user declared 'no neighbours')."""
+    d = _json(context_path(pd))
+    if not isinstance(d, dict) or not (isinstance(d.get("nguon"), str) and d["nguon"].strip()):
+        return {}
+    blocks = []
+    for i, b in enumerate(d.get("blocks") or []):
+        try:
+            r = [float(v) for v in b["rect_mm"]]
+            h = float(b["height_mm"])
+            z0 = float(b.get("z0_mm", 0.0))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if len(r) == 4 and r[2] > r[0] and r[3] > r[1] and h > 0:
+            blocks.append({"id": str(b.get("id") or "N%d" % (i + 1))[:40], "rect_mm": r, "height_mm": h, "z0_mm": z0})
+    none = d.get("none") is True
+    if not blocks and not none:
+        return {}
+    return {"nguon": d["nguon"].strip()[:300], "blocks": blocks, "none": none and not blocks}
+
+
 def load_signers(pd: str) -> dict:
     d = _json(signers_path(pd))
     out = {}
@@ -142,8 +192,8 @@ def _pricebook_state(pd: str) -> tuple:
     return "du", "%d đơn giá, nguồn %s, hiệu lực %s" % (n, d["source_id"], d["effective_from"])
 
 
-def needs(project_dir: str, rev: str = "") -> list:
-    """All data needs of the architecture flow with their current status (reads files only)."""
+def needs(project_dir: str, rev: str = "", compare: bool = False) -> list:
+    """All data needs of the architecture flow with their current status (reads files only). `compare` adds the optional peer_package need."""
     pd = os.path.abspath(project_dir)
     spec = None
     if rev:
@@ -223,12 +273,48 @@ def needs(project_dir: str, rev: str = "") -> list:
 
     # 5. structural calculation by a licensed engineer (the machine only pre-sizes)
     f = _files(pd, "structure_calc")
+    assumed_load = _assumed_load_text(spec) if not f else ""
     n = _need("structure_calc", "build", "Kết quả tính kết cấu của kỹ sư",
               "Kết cấu trong luồng chỉ là sơ bộ theo tải (giả định). Tiết diện, thép, móng cuối cùng do kỹ sư kết cấu có chứng chỉ tính và ký.",
               "Đính kèm bản tính/kết quả mô hình kết cấu (PDF, bảng) khi có.", "du" if f else "thieu",
-              ("%d tệp" % len(f)) if f else "chưa có; kết cấu vẫn là sơ bộ", blocking=True,
+              ("%d tệp" % len(f)) if f else ("chưa có; kết cấu vẫn là sơ bộ" + (" — " + assumed_load if assumed_load else "")), blocking=True,
               put_in=os.path.join(DATA_DIR, "structure_calc") + "/", accepts="PDF, XLSX, CSV")
     n["files"] = f
+    n["assumed_load"] = assumed_load
+    out.append(n)
+
+    # 5b. local permit procedure -> `permit` may never say "ready to submit" until a named person matched the checklist to it
+    lc = load_local(pd)
+    lf = _files(pd, "permit_local")
+    bad = _is_corrupt(local_path(pd))
+    n = _need("permit_local", "permit", "Thủ tục hồ sơ của địa phương nộp",
+              "Danh mục hồ sơ trong luồng là bản tham khảo chung của công ty, không phải thủ tục của cơ quan cấp phép nơi bạn nộp. Chưa đối chiếu thì hồ sơ không được ghi 'sẵn sàng nộp'.",
+              "Ghi địa phương, văn bản/danh mục thủ tục đã dùng, và người đã đối chiếu (kèm số chứng chỉ); đính kèm danh mục của địa phương nếu có.",
+              "loi" if bad else ("du" if lc else "thieu"),
+              "local.json bị hỏng (không đọc được): sửa hoặc xóa tệp rồi nhập lại" if bad else
+              (("%s — đối chiếu bởi %s (%s), lưu %s" % (lc["dia_phuong"], lc["nguoi_doi_chieu"], lc["chung_chi"], lc.get("saved_at", "?"))) if lc
+               else "chưa đối chiếu: danh mục hồ sơ đang là bản tham khảo chung"),
+              put_in=os.path.join(DATA_DIR, "permit_local", "local.json"), accepts="local.json + PDF/ảnh danh mục thủ tục")
+    n["fields"] = [{"key": k, "label": v, "value": lc.get(k)} for k, v in LOCAL_KEYS.items()]
+    n["files"] = lf
+    out.append(n)
+
+    # 5c. neighbouring buildings / trees -> sun study treats them as shading masses when present
+    cx = load_context(pd)
+    bad = _is_corrupt(context_path(pd))
+    if bad:
+        cst, cdet = "loi", "context.json bị hỏng (không đọc được): sửa hoặc xóa tệp rồi nhập lại"
+    elif cx:
+        cst = "du"
+        cdet = ("khai báo KHÔNG có công trình lân cận — nguồn: " + cx["nguon"]) if cx["none"] else ("%d khối lân cận — nguồn: %s" % (len(cx["blocks"]), cx["nguon"]))
+    else:
+        cst, cdet = "thieu", "chưa có: phân tích nắng là cận trên, chưa xét bối cảnh (nhà bên cạnh/đối diện, cây)"
+    n = _need("site_context", "sun", "Nhà bên cạnh, đối diện và cây",
+              "Công trình lân cận và cây che nắng; không có thì số giờ nắng chỉ là cận trên.",
+              "Nhập từng khối (hình chữ nhật trong toạ độ mô hình, mm, và chiều cao) kèm nguồn, hoặc xác nhận không có công trình lân cận.",
+              cst, cdet, blocking=False, put_in=os.path.join(DATA_DIR, "site_context", "context.json"), accepts="context.json + ảnh/bản đồ hiện trạng")
+    n["blocks"] = cx.get("blocks", [])
+    n["files"] = _files(pd, "site_context")
     out.append(n)
 
     # 6. who signs (name + licence number): the machine never signs
@@ -243,7 +329,42 @@ def needs(project_dir: str, rev: str = "") -> list:
               put_in=os.path.join(DATA_DIR, "signers", "signers.json"), accepts="signers.json")
     n["fields"] = [{"key": r, "label": r, "value": sg.get(r)} for r in SIGNER_ROLES]
     out.append(n)
+
+    if compare:
+        pf = _files(pd, "peer_package")
+        n = _need("peer_package", "compare", "Bản của người làm cho cùng đề bài (để so)",
+                  "Chế độ so máy–người cần bản của người thật (KTS/đơn vị thiết kế) cho cùng đề bài. Không có thì không có phép so.",
+                  "Đính kèm bộ hồ sơ của người làm (PDF, ảnh, bảng).", "du" if pf else "thieu",
+                  ("%d tệp" % len(pf)) if pf else "chưa có bản của người làm", blocking=False,
+                  put_in=os.path.join(DATA_DIR, "peer_package") + "/", accepts="PDF, ảnh, DWG/DXF, XLSX")
+        n["files"] = pf
+        n["optional"] = True
+        out.append(n)
+    for x in out:   # who/when/which bytes: attachments are fingerprinted so a silent swap shows
+        x["file_hashes"] = {f: _sha8(os.path.join(_drop(pd, x["id"]), f)) for f in x.get("files", [])}
     return out
+
+
+def _sha8(path: str) -> str:
+    import hashlib
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()[:8]
+    except OSError:
+        return ""
+
+
+def _assumed_load_text(spec: dict) -> str:
+    """The floor load the structure presize assumes when no engineer's calculation is attached (visible, not buried in code)."""
+    try:
+        from .struct_presize import _S, _q_floor, floor_use, floor_use_matched
+        S = _S(spec or {})
+        use = floor_use(spec or {})
+        q = _q_floor(S, use)
+        txt = "GIẢ ĐỊNH tải sàn %g kN/m² (loại %s%s)" % (q, use, "" if floor_use_matched(spec or {}) else ", không nhận ra loại công trình nên dùng mặc định")
+        return txt + (": số kho là giá trị tạm, chưa có nguồn" if use == "warehouse" else "")
+    except Exception:  # noqa: BLE001 - never break the panel
+        return ""
 
 
 def summary(items: list) -> dict:
@@ -333,6 +454,61 @@ def save_location(project_dir: str, values: dict) -> dict:
     return {"saved": True}
 
 
+def _write_form(p: str, doc: dict) -> None:
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, p)
+
+
+def save_local(project_dir: str, values: dict) -> dict:
+    """Store who matched the checklist to the local procedure. All four fields are required together; none may be blank."""
+    clean = {}
+    for k, v in (values or {}).items():
+        if k not in LOCAL_KEYS:
+            raise ValueError("khóa không hợp lệ: %r" % k)
+        if not str(v or "").strip():
+            raise ValueError("%s không được để trống" % LOCAL_KEYS[k])
+        clean[k] = str(v).strip()[:300]
+    with _LOCK:
+        p = local_path(project_dir)
+        _backup_if_corrupt(p)
+        cur = {k: v for k, v in (_json(p) if isinstance(_json(p), dict) else {}).items() if k in LOCAL_KEYS}
+        cur.update(clean)
+        cur["saved_at"] = datetime.datetime.now().isoformat(timespec="seconds")
+        _write_form(p, cur)
+    return {"saved": True}
+
+
+def save_context(project_dir: str, values: dict) -> dict:
+    """Store neighbouring masses: {nguon, none?, blocks:[{id?, rect_mm:[x0,y0,x1,y1], height_mm, z0_mm?}]}. The source must be named."""
+    v = values or {}
+    if not str(v.get("nguon") or "").strip():
+        raise ValueError("nguồn không được để trống: phải ghi lấy số liệu từ đâu")
+    blocks = []
+    for i, b in enumerate(v.get("blocks") or []):
+        try:
+            r = [float(x) for x in b["rect_mm"]]
+            h = float(b["height_mm"])
+            z0 = float(b.get("z0_mm", 0.0))
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("khối %d: cần rect_mm [x0,y0,x1,y1] và height_mm là số" % (i + 1))
+        if len(r) != 4 or r[2] <= r[0] or r[3] <= r[1] or h <= 0:
+            raise ValueError("khối %d: kích thước không hợp lệ (x1>x0, y1>y0, chiều cao>0)" % (i + 1))
+        blocks.append({"id": str(b.get("id") or "N%d" % (i + 1))[:40], "rect_mm": r, "height_mm": h, "z0_mm": z0})
+    none = v.get("none") is True
+    if not blocks and not none:
+        raise ValueError("cần ít nhất một khối, hoặc xác nhận không có công trình lân cận (none=true)")
+    if blocks and none:
+        raise ValueError("không thể vừa có khối lân cận vừa khai báo không có")
+    with _LOCK:
+        p = context_path(project_dir)
+        _backup_if_corrupt(p)
+        _write_form(p, {"nguon": str(v["nguon"]).strip()[:300], "none": none, "blocks": blocks, "saved_at": datetime.datetime.now().isoformat(timespec="seconds")})
+    return {"saved": True}
+
+
 def save_signers(project_dir: str, values: dict) -> dict:
     with _LOCK:
         return _save_signers(project_dir, values)
@@ -366,7 +542,7 @@ _NAME = re.compile(r"^[^\W_][\w. -]{0,100}$")   # unicode letters/digits (Vietna
 
 
 def save_attachment(project_dir: str, need_id: str, name: str, data: bytes) -> dict:
-    if need_id not in ("planning_cert", "site_survey", "structure_calc"):
+    if need_id not in ATTACH_NEEDS:
         raise ValueError("mục này không nhận tệp đính kèm")
     name = str(name or "")
     if name in _FORM_FILES:
@@ -386,7 +562,7 @@ def save_attachment(project_dir: str, need_id: str, name: str, data: bytes) -> d
 
 
 def remove_attachment(project_dir: str, need_id: str, name: str) -> dict:
-    if need_id not in ("planning_cert", "site_survey", "structure_calc"):
+    if need_id not in ATTACH_NEEDS:
         raise ValueError("mục này không có tệp đính kèm")
     name = str(name or "")
     p = os.path.join(_drop(project_dir, need_id), name)

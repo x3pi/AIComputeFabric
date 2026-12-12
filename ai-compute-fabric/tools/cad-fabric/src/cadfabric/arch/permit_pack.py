@@ -69,9 +69,12 @@ def assess(pd: str, rev: str, rules: dict, needs: list, approvals: dict, spec_sh
     c = {}
     for i in items:
         c[i["status"]] = c.get(i["status"], 0) + 1
-    ready = all(i["status"] == "co_san" for i in items)
-    return {"schema": "cadfabric.permit_pack.v1", "revision": rev, "spec_sha256": spec_sha, "stamp": "BẢN NHÁP: không phải hồ sơ nộp cho tới khi người có thẩm quyền rà soát và ký",
-            "checklist_status": rules.get("status"), "disclaimer": rules.get("disclaimer"), "counts": c, "ready_to_submit": ready, "items": items}
+    local = nstat.get("permit_local")
+    local_ok = bool(local) and local.get("status") == "du"   # absent need counts as NOT matched: never "ready" on the generic checklist
+    ready = all(i["status"] == "co_san" for i in items) and local_ok
+    return {"local_procedure_matched": local_ok, "local_procedure_detail": (local or {}).get("detail", "không có mục permit_local"),
+            **{"schema": "cadfabric.permit_pack.v1", "revision": rev, "spec_sha256": spec_sha, "stamp": "BẢN NHÁP: không phải hồ sơ nộp cho tới khi người có thẩm quyền rà soát và ký",
+            "checklist_status": rules.get("status"), "disclaimer": rules.get("disclaimer"), "counts": c, "ready_to_submit": ready, "items": items}}
 
 
 def build(pd: str, rev: str, report: dict, out_dir: str) -> dict:
@@ -96,6 +99,7 @@ def build(pd: str, rev: str, report: dict, out_dir: str) -> dict:
          "Vân tay thiết kế (spec sha256): `%s`" % report["spec_sha256"][:16], "", "| # | Mục | Trạng thái | Tệp | Ghi chú |", "|---|---|---|---|---|"]
     for k, it in enumerate(report["items"], 1):
         L.append("| %d | %s | **%s** | %s | %s |" % (k, it["label"], lab.get(it["status"], it["status"]), "<br>".join("`%s`" % os.path.basename(x) for x in it["files"]) or "—", "<br>".join(it["notes"]) or ""))
-    L += ["", "Tổng: " + ", ".join("%s %d" % (lab.get(s, s), v) for s, v in sorted(report["counts"].items())), "Sẵn sàng nộp: **%s**" % ("CÓ" if report["ready_to_submit"] else "CHƯA")]
+    L += ["", "Tổng: " + ", ".join("%s %d" % (lab.get(s, s), v) for s, v in sorted(report["counts"].items())), "Sẵn sàng nộp: **%s**" % ("CÓ" if report["ready_to_submit"] else "CHƯA"),
+          "Đối chiếu thủ tục địa phương: **%s** — %s" % ("ĐÃ" if report.get("local_procedure_matched") else "CHƯA", report.get("local_procedure_detail", ""))]
     open(os.path.join(out_dir, "INDEX.md"), "w", encoding="utf-8").write("\n".join(L) + "\n")
     return {"copied": n, "bytes": tot}

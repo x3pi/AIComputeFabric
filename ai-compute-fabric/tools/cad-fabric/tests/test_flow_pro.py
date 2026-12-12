@@ -120,6 +120,70 @@ class TestNeeds(_P):
         self.assertIn("planning_cert", s["blocking_open"])
 
 
+class TestNeedsW1(_P):
+    """W1 (13-12): permit_local, site_context, peer_package, assumed structure load, fingerprints."""
+    def _st(self, i, **kw):
+        return {x["id"]: x for x in DN.needs(self.pd, "rev1", **kw)}[i]
+
+    def test_permit_local_needs_all_fields_and_named_person(self):
+        self.assertEqual(self._st("permit_local")["status"], "thieu")
+        with self.assertRaises(ValueError):
+            DN.save_local(self.pd, {"dia_phuong": "Hà Nội", "nguon_danh_muc": " "})
+        DN.save_local(self.pd, {"dia_phuong": "Hà Nội", "nguon_danh_muc": "QĐ 1/2026"})
+        self.assertEqual(self._st("permit_local")["status"], "thieu")            # partial is not enough
+        DN.save_local(self.pd, {"nguoi_doi_chieu": "Người A", "chung_chi": "CC-9"})
+        n = self._st("permit_local")
+        self.assertEqual(n["status"], "du")
+        self.assertTrue(n["blocking"])
+        self.assertIn("Người A", n["detail"])
+
+    def test_permit_never_ready_without_local_match(self):
+        from cadfabric.arch import permit_pack as PP
+        rules = {"items": [], "user_docs_dir": "inputs/data/permit_docs"}   # empty checklist: everything else trivially complete
+        rep = PP.assess(self.pd, "rev1", rules, DN.needs(self.pd, "rev1"), {}, "x", {})
+        self.assertFalse(rep["ready_to_submit"])
+        self.assertFalse(rep["local_procedure_matched"])
+        DN.save_local(self.pd, {k: "v" for k in DN.LOCAL_KEYS})
+        rep = PP.assess(self.pd, "rev1", rules, DN.needs(self.pd, "rev1"), {}, "x", {})
+        self.assertTrue(rep["ready_to_submit"])
+        self.assertFalse(PP.assess(self.pd, "rev1", rules, [], {}, "x", {})["ready_to_submit"])   # need list without the item = not matched
+
+    def test_site_context_validation_and_states(self):
+        self.assertEqual(self._st("site_context")["status"], "thieu")
+        for bad in ({"nguon": "", "none": True}, {"nguon": "x"}, {"nguon": "x", "blocks": [{"rect_mm": [0, 0, -5, 5], "height_mm": 9}]},
+                    {"nguon": "x", "none": True, "blocks": [{"rect_mm": [0, 0, 5, 5], "height_mm": 9}]}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                DN.save_context(self.pd, bad)
+        DN.save_context(self.pd, {"nguon": "khảo sát", "none": True})
+        self.assertEqual(self._st("site_context")["status"], "du")
+        DN.save_context(self.pd, {"nguon": "khảo sát", "blocks": [{"rect_mm": [0, -9000, 10000, -6000], "height_mm": 12000}]})
+        n = self._st("site_context")
+        self.assertEqual((n["status"], len(n["blocks"])), ("du", 1))
+        self.assertFalse(n["blocking"])
+        with open(DN.context_path(self.pd), "w") as f:
+            f.write("{")
+        self.assertEqual(self._st("site_context")["status"], "loi")
+
+    def test_peer_package_only_in_compare_mode(self):
+        self.assertNotIn("peer_package", {x["id"] for x in DN.needs(self.pd, "rev1")})
+        n = self._st("peer_package", compare=True)
+        self.assertEqual((n["status"], n["blocking"], n["optional"]), ("thieu", False, True))
+        self.assertNotIn("peer_package", DN.summary(DN.needs(self.pd, "rev1", compare=True))["blocking_open"])
+
+    def test_assumed_structure_load_is_visible_and_hashes_recorded(self):
+        n = self._st("structure_calc")
+        self.assertIn("GIẢ ĐỊNH tải sàn", n["detail"])
+        DN.save_attachment(self.pd, "structure_calc", "tinh.pdf", b"%PDF-1")
+        n = self._st("structure_calc")
+        self.assertEqual(n["status"], "du")
+        self.assertEqual(len(n["file_hashes"]["tinh.pdf"]), 8)
+        DN.save_attachment(self.pd, "structure_calc", "tinh.pdf", b"%PDF-2")
+        self.assertNotEqual(self._st("structure_calc")["file_hashes"]["tinh.pdf"], n["file_hashes"]["tinh.pdf"])
+
+    def test_release_blocked_by_open_permit_local(self):
+        self.assertIn("Thiếu dữ liệu: Thủ tục hồ sơ của địa phương nộp", FP.build_decisions(self.pd, "rev1")["blockers"])
+
+
 class TestCodecheck(_P):
     def _report(self, ok2=True):
         _j(os.path.join(self.rd, "build", "check_report.json"), {"results": [

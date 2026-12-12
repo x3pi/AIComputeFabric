@@ -147,6 +147,19 @@ def _openings(spec):
     return out
 
 
+def context_meshes(spec):
+    """Neighbouring masses the user entered (spec["site_context"]["blocks"], model mm) as box meshes in the shading class."""
+    out = {}
+    cls = "IfcBuildingElementProxy"
+    for i, b in enumerate(((spec.get("site_context") or {}).get("blocks")) or []):
+        x0, y0, x1, y1 = [float(v) for v in b["rect_mm"]]
+        z0 = float(b.get("z0_mm", 0.0)); z1 = z0 + float(b["height_mm"])
+        v = np.array([[x, y, z] for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)], dtype=float)
+        f = np.array([[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]])
+        out["ctx%d" % i] = {"cls": cls, "verts": v, "faces": f, "min": v.min(0), "max": v.max(0)}
+    return out
+
+
 def run(spec, rules, meshes=None, ifc_path=None):
     n = float((spec.get("site") or {}).get("north_angle_deg") or 0.0)
     loc = resolve_location(spec, rules)
@@ -155,12 +168,20 @@ def run(spec, rules, meshes=None, ifc_path=None):
     if meshes is None and ifc_path:
         from .clash3d import _meshes
         meshes, _ = _meshes(ifc_path, set(rules["shade_classes"]))
+    ctx = context_meshes(spec)
+    if ctx:
+        meshes = dict(meshes or {})
+        meshes.update(ctx)
     if meshes is not None:
-        occ = Occluders(meshes, set(rules["shade_classes"]))
+        occ = Occluders(meshes, set(rules["shade_classes"]) | ({"IfcBuildingElementProxy"} if ctx else set()))
+    sc = spec.get("site_context") or {}
+    ctx_status = ("da_xet: %d khối lân cận (%s)" % (len(ctx), sc.get("nguon", "")) if ctx else
+                  ("da_khai_bao_khong_co_cong_trinh_lan_can (%s)" % sc.get("nguon", "") if sc.get("none") else "chua_xet: cận trên, chưa có số liệu nhà bên cạnh/cây"))
     step = int(rules["step_minutes"]); emin = float(rules["min_sun_elevation_deg"]); off = float(rules["sample_offset_mm"])
     lo, hi = rules["west_facing_deg"]
     res = {"location": loc, "north_angle_deg": n, "self_shading": occ is not None,
-           "not_modelled": ["nhà bên cạnh/đối diện", "cây", "mây", "độ truyền sáng của kính", "ánh sáng khuếch tán"], "dates": [], "openings": []}
+           "context_status": ctx_status,
+           "not_modelled": ([] if (ctx or sc.get("none")) else ["nhà bên cạnh/đối diện"]) + ["cây", "mây", "độ truyền sáng của kính", "ánh sáng khuếch tán"], "dates": [], "openings": []}
     per = {o["id"]: {"id": o["id"], "kind": o["kind"], "storey": o["storey"], "host": o["host"], "bearing_deg": o["bearing_deg"],
                      "width_mm": o["width_mm"], "height_mm": o["height_mm"], "sun_hours": {}, "afternoon_hours": {}} for o in ops}
     for dd in rules["dates"]:

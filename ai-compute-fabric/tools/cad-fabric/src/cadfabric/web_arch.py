@@ -398,12 +398,12 @@ def data_needs_state(sess, project_dir: str, query: dict):
     rev = _q(query, "rev") or (vs[-1] if vs else "")
     if rev and not PR.get("arch").valid_version(rev):
         return 400, {"error": "phiên bản không hợp lệ"}
-    items = data_needs.needs(pd, rev)
+    items = data_needs.needs(pd, rev, compare=_q(query, "compare") == "1")
     return 200, {"rev": rev, "needs": items, "summary": data_needs.summary(items), "drop_dir": data_needs.DATA_DIR}
 
 
 def data_needs_save(sess, project_dir: str, body: dict):
-    """body: {planning:{…}} | {location:{latitude_deg,longitude_deg,[utc_offset_h],nguon}} | {signers:{role:{name,cert_no}}} | {need, name, b64} (attach) | {need, delete: name}"""
+    """body: {planning:{…}} | {location:{latitude_deg,longitude_deg,[utc_offset_h],nguon}} | {signers:{role:{name,cert_no}}} | {local:{dia_phuong,nguon_danh_muc,nguoi_doi_chieu,chung_chi}} | {context:{nguon,none|blocks}} | {need, name, b64} (attach) | {need, delete: name}"""
     if not sess.local:
         return 403, {"error": "local only"}
     pd = _arch_project(project_dir)
@@ -419,6 +419,10 @@ def data_needs_save(sess, project_dir: str, body: dict):
             return 200, {"ok": True, **data_needs.save_location(pd, body["location"])}
         if isinstance(body.get("signers"), dict):
             return 200, {"ok": True, **data_needs.save_signers(pd, body["signers"])}
+        if isinstance(body.get("local"), dict):
+            return 200, {"ok": True, **data_needs.save_local(pd, body["local"])}
+        if isinstance(body.get("context"), dict):
+            return 200, {"ok": True, **data_needs.save_context(pd, body["context"])}
         if body.get("b64"):
             try:
                 raw = base64.b64decode(str(body["b64"]), validate=True)

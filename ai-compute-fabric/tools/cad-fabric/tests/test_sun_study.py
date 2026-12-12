@@ -76,6 +76,39 @@ class TestSun(unittest.TestCase):
         wall = {"w": _box(-5000, 15000, -3000, -500, 0, 10000)}                                    # tall wall in front blocks everything
         self.assertEqual(S.run(spec, rules, meshes=wall)["openings"][0]["sun_hours"]["dc"], 0.0)
 
+    def test_user_entered_neighbour_matches_closed_form(self):
+        rules = load_sun_rules(spec={"sun_overrides": {"dates": [{"id": "dc", "label": "dc", "month": 12, "day": 21}], "step_minutes": 5}})
+        spec = _spec(north=0.0)
+        free = S.run(spec, rules, meshes={})
+        self.assertIn("chua_xet", free["context_status"])
+        self.assertIn("nhà bên cạnh/đối diện", free["not_modelled"])
+        # neighbour across a 6 m street: wall x -5..15 m, y -9..-6 m, 9 m tall; window centre z=1500 at y=0 (+offset)
+        spec["site_context"] = {"nguon": "t", "blocks": [{"rect_mm": [-5000, -9000, 15000, -6000], "height_mm": 9000}]}
+        r = S.run(spec, rules, meshes={})
+        self.assertIn("da_xet", r["context_status"])
+        self.assertNotIn("nhà bên cạnh/đối diện", r["not_modelled"])
+        off = rules["sample_offset_mm"]
+        exp = 0
+        for m in range(0, 1440, 5):
+            az, el = S.solar_position(LAT, LON, datetime.date(2026, 12, 21), m, 7.0)
+            if el < rules["min_sun_elevation_deg"]:
+                continue
+            dx, dy, dz = S.sun_vector_model(az, el, 0.0)
+            if dy >= -1e-9:
+                continue                                                          # sun behind the south facade
+            blocked = False
+            for yface in (-6000.0, -9000.0):                                       # near face, then far face of the neighbour
+                t = (yface + off) / dy                                            # ray starts at y = -off
+                x, z = 5000.0 + dx * t, 1500.0 + dz * t
+                if -5000.0 <= x <= 15000.0 and z < 9000.0:
+                    blocked = True
+            if not blocked:
+                exp += 5 / 60
+        self.assertAlmostEqual(r["openings"][0]["sun_hours"]["dc"], exp, delta=0.2)
+        self.assertLess(r["openings"][0]["sun_hours"]["dc"], free["openings"][0]["sun_hours"]["dc"])
+        spec["site_context"] = {"nguon": "t", "none": True, "blocks": []}
+        self.assertIn("khong_co", S.run(spec, rules, meshes={})["context_status"])
+
     def test_north_facade_gets_no_winter_sun_and_summer_morning_sun(self):
         rules = load_sun_rules(spec={"sun_overrides": {"dates": [{"id": "dc", "label": "dc", "month": 12, "day": 21}], "step_minutes": 10}})
         spec = _spec(north=180.0)                       # front wall now faces north

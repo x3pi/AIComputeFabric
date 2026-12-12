@@ -124,7 +124,9 @@ class TestPermit(unittest.TestCase):
         rep = PP.assess(self.pd, "rev1", rules, [], {}, "S", {})
         self.assertEqual(rep["counts"], {"co_san": 1, "cho_nguoi_dung": 1}); self.assertFalse(rep["ready_to_submit"])
         self._touch("u_don.pdf", base=os.path.join(self.pd, "inputs", "data", "permit_docs"))
-        self.assertTrue(PP.assess(self.pd, "rev1", rules, [], {}, "S", {})["ready_to_submit"])
+        self.assertFalse(PP.assess(self.pd, "rev1", rules, [], {}, "S", {})["ready_to_submit"])     # all files there, local procedure not matched
+        matched = [{"id": "permit_local", "status": "du", "detail": "đã đối chiếu"}]
+        self.assertTrue(PP.assess(self.pd, "rev1", rules, matched, {}, "S", {})["ready_to_submit"])
         o = load_permit_requirements(spec={"permit_overrides": {"items": rules["items"]}})
         self.assertEqual([i["id"] for i in o["items"]], ["a", "u"])                    # lists replace
 

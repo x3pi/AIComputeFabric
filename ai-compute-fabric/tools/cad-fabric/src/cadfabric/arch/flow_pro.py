@@ -387,6 +387,10 @@ def step_sun(pd, rev, p, log):
                 site_["utc_offset_h"] = loc["utc_offset_h"]
             else:
                 site_.pop("utc_offset_h", None)
+        cx = DN.load_context(pd)                         # neighbours the user entered shade the openings; none entered = labelled upper bound
+        if cx:
+            spec = json.loads(json.dumps(spec))
+            spec["site_context"] = cx
         json.dump(load_sun_rules(spec=spec), open(rp, "w", encoding="utf-8")); json.dump(spec, open(sp, "w", encoding="utf-8"))
         env = dict(os.environ, PYTHONPATH=os.pathsep.join([os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))] + [x for x in [os.environ.get("PYTHONPATH")] if x]))
         r = subprocess.run([py, "-m", "cadfabric.arch.sun_study", sp, ifc, out, "--rules", rp], capture_output=True, text=True,
@@ -396,7 +400,7 @@ def step_sun(pd, rev, p, log):
     rep = _rd(out) or {}
     loc = rep.get("location") or {}
     log("☀️ nắng: %d cửa ngoài, vị trí %s (%s), %s cảnh báo nắng chiều" % (len(rep.get("openings") or []), loc.get("name"), loc.get("status"), len(rep.get("west_sun_warnings") or [])))
-    return {"openings": len(rep.get("openings") or []), "location": loc.get("name"), "location_status": loc.get("status"), "west_sun_warnings": len(rep.get("west_sun_warnings") or [])}
+    return {"openings": len(rep.get("openings") or []), "location": loc.get("name"), "location_status": loc.get("status"), "west_sun_warnings": len(rep.get("west_sun_warnings") or []), "context_status": rep.get("context_status")}
 
 
 # ================================================================ structure + permit
