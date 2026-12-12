@@ -1,0 +1,18 @@
+{
+  "library": "compare_rubric",
+  "version": "2026.12.13",
+  "status": "PRELIMINARY_COMPANY_RUBRIC",
+  "disclaimer": "Biểu mẫu chấm do công ty đặt trước; người chấm là người thật có tên và chứng chỉ. Máy không chấm, không điền điểm. Ghi đè: truyền rubric riêng khi tạo bộ so.",
+  "criteria": [
+    {"id": "tai_lieu_du", "label": "Đủ/thiếu tài liệu so với yêu cầu hồ sơ", "scale": "0-5"},
+    {"id": "dung_quy_chuan", "label": "Đúng quy chuẩn (theo đánh giá của người chấm)", "scale": "0-5"},
+    {"id": "kha_thi_thi_cong", "label": "Khả thi thi công", "scale": "0-5"},
+    {"id": "dap_ung_de_bai", "label": "Đáp ứng đề bài", "scale": "0-5"},
+    {"id": "so_loi_phai_sua", "label": "Số lỗi phải sửa trước khi ký", "scale": "count"}
+  ],
+  "extra_fields": [
+    {"id": "gio_cong_nguoi_nhap", "label": "Giờ công làm bản (do người làm tự khai)", "scale": "hours"},
+    {"id": "bao_gia_nguoi_nhap", "label": "Báo giá dịch vụ (do người nhập)", "scale": "vnd"},
+    {"id": "thoi_gian_sua_lai_gio", "label": "Thời gian người rà soát phải sửa lại bản này", "scale": "hours"}
+  ]
+}

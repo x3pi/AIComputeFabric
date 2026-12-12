@@ -90,6 +90,27 @@ def cmd_needs(a):
     return 0 if sm["professional_grade"] else 1
 
 
+def cmd_compare(a):
+    """Machine-vs-person comparison: pack (blind), scan, template, score, table, backlog. Never scores by itself."""
+    from . import compare_mode as C
+    try:
+        if a.action == "pack":
+            res = C.blind_pack(a.machine, a.peer, a.out, trial=a.trial)
+        elif a.action == "scan":
+            res = C.scan_blind(a.out)
+        elif a.action == "score":
+            res = C.record_scores(a.out, a.scores, a.scorer, a.cert, a.code, dict(kv.split("=", 1) for kv in (a.value or [])))
+        elif a.action == "table":
+            res = C.results_table(a.out, a.out.rstrip("/\\") + ".KEY.json", a.scores)
+        else:
+            return 2
+    except (ValueError, OSError, KeyError) as e:
+        print("KHÔNG THỰC HIỆN ĐƯỢC:", e, file=sys.stderr)
+        return 2
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_render(a):
     res = engine.render_architectural_views(a.project, rev=a.rev, samples=a.samples)
     print(json.dumps(res, ensure_ascii=False, indent=2))
@@ -636,6 +657,11 @@ def main(argv=None):
     p.add_argument("--planning", nargs="*", metavar="KEY=VALUE", help="planning figures, e.g. mat_do_xd_max_pct=60 nguon='CCQH số 12'")
     p.add_argument("--attach", nargs="*", metavar="NEED=FILE", help="attach a file, e.g. site_survey=dia_chat.pdf")
     p.set_defaults(fn=cmd_needs)
+    p = sub.add_parser("compare", help="Machine-vs-person comparison tooling: blind pack, leak scan, scores by named people, unsealed table (never scores itself)")
+    p.add_argument("action", choices=["pack", "scan", "score", "table"]); p.add_argument("--machine"); p.add_argument("--peer"); p.add_argument("--out", required=True)
+    p.add_argument("--trial", action="store_true", help="mark synthetic packages: every file is labelled as flow-test data"); p.add_argument("--scores", default="scores.csv")
+    p.add_argument("--scorer"); p.add_argument("--cert"); p.add_argument("--code"); p.add_argument("--value", action="append", help="criterion=number, repeatable")
+    p.set_defaults(fn=cmd_compare)
 
     p = sub.add_parser("render", help="Render architectural views via Blender 4.x Cycles GPU + AgX")
     p.add_argument("--project", required=True)
