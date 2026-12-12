@@ -83,6 +83,12 @@ def load_norms_and_prices(pricebook_path=None):
             miss = [k_ for k_ in ("source_id", "effective_from") if not override.get(k_)]
             if miss:
                 raise ValueError(f"Bảng giá {pricebook_path} thiếu {', '.join(miss)}: giá phải có nguồn & ngày hiệu lực")
+        keys = set()
+        for k in ("wall_assemblies", "work_rates_vnd"):          # rows whose price came from the user's sourced pricebook
+            for k_, v in (override.get(k) or {}).items():
+                if not k_.startswith("_") and isinstance(v, dict) and (v.get("price_vnd") is not None or v.get("work_unit_price_vnd_m2") is not None):
+                    keys.add(k_)
+        base["_user_priced_keys"] = sorted(keys)
         for k in ("area_contract_factors", "wall_assemblies", "work_rates_vnd"):
             if isinstance(override.get(k), dict):
                 # a template row left blank (price_vnd null) stays Null: it never erases a base price

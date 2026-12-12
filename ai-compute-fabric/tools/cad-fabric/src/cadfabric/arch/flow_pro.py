@@ -154,7 +154,7 @@ def build_codecheck(pd: str, rev: str) -> dict:
         verdict = "Đạt theo ngưỡng đã được người xác nhận (VERIFIED); chữ ký người vẫn là điều kiện phát hành"
     return {"schema": "cadfabric.codecheck.v1", "revision": rev, "spec_sha256": spec_sha(spec), "gates_total": len(rows),
             "gates_passed": len(rows) - len(failed), "rows": rows, "applicable_codes_vn": codes, "standards_cited_in_gates": cited,
-            "rules": {"total": len(src), "verified": sorted(ver), "unverified": unver},
+            "rules": {"total": len(src), "verified": sorted(ver), "unverified": unver}, "threshold_verification": "ngưỡng xác nhận %d/%d" % (len(ver), len(src)),
             "verdict": verdict, "compliant_claim": (not failed and not unver) and "chỉ khi người có chuyên môn ký",
             "note": "Máy không chứng nhận tuân thủ. Số hiệu quy chuẩn lấy từ tiêu đề cổng và hồ sơ loại công trình; người có thẩm quyền kiểm lại phiên bản hiện hành."}
 
@@ -163,7 +163,7 @@ def _codecheck_md(doc):
     L = ["# Rà soát tuân thủ theo cổng kiểm", "", "**Kết luận:** " + doc["verdict"], "",
          "| Cổng | Nội dung | Quy chuẩn nêu trong cổng | Kết quả |", "|---|---|---|---|"]
     for x in doc["rows"]:
-        L.append("| %s | %s | %s | %s |" % (x["gate"], x["title"].replace("|", "/"), "; ".join(x["standards"]) or "—", "đạt" if x["ok"] else "TRƯỢT (%d lỗi)" % x["issues_total"]))
+        L.append("| %s | %s | %s | %s |" % (x["gate"], x["title"].replace("|", "/"), "; ".join(x["standards"]) or "—", ("đạt theo ngưỡng (%s)" % doc.get("threshold_verification", "?")) if x["ok"] else "TRƯỢT (%d lỗi)" % x["issues_total"]))
     for x in doc["rows"]:
         if not x["ok"]:
             L += ["", "**%s**" % x["gate"]] + ["- " + i for i in x["issues"]]
@@ -177,10 +177,10 @@ def step_codecheck(pd, rev, p, log):
     _wr(os.path.join(rd, "build", "codecheck.json"), doc)
     with open(os.path.join(rd, "build", "codecheck.md"), "w", encoding="utf-8") as f:
         f.write(_codecheck_md(doc))
-    log("⚖ %d/%d cổng đạt — %s" % (doc["gates_passed"], doc["gates_total"], doc["verdict"]))
+    log("⚖ %d/%d cổng đạt (%s) — %s" % (doc["gates_passed"], doc["gates_total"], doc["threshold_verification"], doc["verdict"]))
     for x in DN.for_step(DN.needs(pd, rev), "codecheck"):
         log("📥 cần dữ liệu: %s — %s" % (x["title_vi"], x["detail"]))
-    return {"verdict": doc["verdict"], "gates_passed": doc["gates_passed"], "gates_total": doc["gates_total"],
+    return {"verdict": doc["verdict"], "gates_passed": doc["gates_passed"], "gates_total": doc["gates_total"], "threshold_verification": doc["threshold_verification"],
             "failed": [x["gate"] for x in doc["rows"] if not x["ok"]], "unverified_rules": len(doc["rules"]["unverified"])}
 
 
@@ -249,7 +249,7 @@ def build_narrative(pd: str, rev: str) -> str:
           "- Hệ thống riêng: %s — nguồn: design_spec.json › subsystems." % (", ".join(str(x.get("id") or x.get("name")) for x in spec.get("subsystems") or []) or "không có"), "",
           "## 5. Tuân thủ"]
     if chk:
-        L.append("- %d/%d cổng kiểm đạt. **%s** — nguồn: build/codecheck.json." % (chk["gates_passed"], chk["gates_total"], chk["verdict"]))
+        L.append("- %d/%d cổng kiểm đạt (%s). **%s** — nguồn: build/codecheck.json." % (chk["gates_passed"], chk["gates_total"], chk.get("threshold_verification", "ngưỡng xác nhận: chưa rõ"), chk["verdict"]))
         if chk.get("applicable_codes_vn"):
             L.append("- Quy chuẩn áp dụng theo loại công trình: " + "; ".join(chk["applicable_codes_vn"]))
     else:

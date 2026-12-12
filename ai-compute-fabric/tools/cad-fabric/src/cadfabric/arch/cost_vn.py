@@ -1,6 +1,7 @@
 """4-Layer Cost Estimation (`Decimal` VND), `Scope Ledger`, `Null != 0` & Excel/CSV Exporters."""
 import csv
 from datetime import date
+import re
 from decimal import Decimal, ROUND_HALF_UP
 import json
 import os
@@ -171,6 +172,10 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
             if ln["line_total_vnd"] is not None:
                 g["total_vnd"] += ln["line_total_vnd"]
 
+    # A closed total needs EVERY priced line to rest on a sourced price: demo book / catalog demo prices / base rows under a user book do not qualify.
+    book_demo = pricebook_status.upper() in ("DEMO", "STALE") or bool(re.search(r"demo|not.?official", str(norms.get("source_id")), re.I))
+    user_keys = set(norms.get("_user_priced_keys") or [])
+    unsourced = sorted({ln["work_code"] for ln in boq_lines if ln["line_total_vnd"] is not None and (book_demo or ln["work_code"] in cat or ln["work_code"] not in user_keys)})
     priced_count = sum(1 for ln in boq_lines if ln["line_total_vnd"] is not None)
     total_count = len(boq_lines)
 
@@ -180,7 +185,8 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
         "pricebook_source_id": norms["source_id"],
         "pricebook_status": pricebook_status,
         "vat_included": bool(norms.get("vat_included", False)),
-        "estimate_status": "INCOMPLETE_HAS_UNSPECIFIED_GATES" if missing_lines else "COMPLETE_PRICED_SCOPE",
+        "estimate_status": "INCOMPLETE_HAS_UNSPECIFIED_GATES" if missing_lines else ("UNSOURCED_PRICES_NOT_QUOTABLE" if unsourced else "COMPLETE_PRICED_SCOPE"),
+        "unsourced_price_codes": unsourced,
         "coverage": {
             "priced_lines": priced_count,
             "total_lines": total_count,
@@ -196,7 +202,7 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
             "known_construction_and_mep_subtotal_vnd": int(known_construction_vnd),
             "known_loose_furniture_subtotal_vnd": int(known_loose_furniture_vnd),
             "known_combined_subtotal_vnd": int(known_construction_vnd + known_loose_furniture_vnd),
-            "final_closed_total_vnd": None if missing_lines else int(known_construction_vnd + known_loose_furniture_vnd),
+            "final_closed_total_vnd": None if (missing_lines or unsourced) else int(known_construction_vnd + known_loose_furniture_vnd),
             "by_wbs_known_vnd": by_wbs,
             "missing_or_unapproved_items": missing_lines,
         },

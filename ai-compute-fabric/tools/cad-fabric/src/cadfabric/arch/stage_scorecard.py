@@ -295,9 +295,18 @@ def evaluate_8_stage_scorecard(
             "net_usable_m2": round(net_m2, 2),
             "nla_gfa_ratio_pct": nla_ratio,
             "gates_passed": f"{passed_g}/{total_g}",
+            "threshold_verification": _thr_label(),
         },
         "stages": stages,
     }
+
+
+def _thr_label() -> str:
+    try:
+        from .design_rules import verification_ratio
+        return verification_ratio()["label"]
+    except Exception:  # noqa: BLE001
+        return "ngưỡng xác nhận: không đọc được"
 
 
 def render_scorecard_markdown(scorecard: dict) -> str:
@@ -307,7 +316,7 @@ def render_scorecard_markdown(scorecard: dict) -> str:
         f"# Báo Cáo Thẩm Định 8 Bước Thiết Kế Kiến Trúc — `{scorecard.get('project_name', '')}` (`{scorecard.get('revision', 'rev1')}`)",
         "",
         f"- **Mã dự án:** `{scorecard.get('project_id')}` · **Loại hình:** `{scorecard.get('typology_id')}` · **Chế độ đường ống:** `{scorecard.get('workflow_profile')}` · **Chiến lược lõi:** `{scorecard.get('core_strategy')}`",
-        f"- **Quy mô:** `{m.get('storeys_occupied', 0)}` tầng sử dụng · **GFA:** `{m.get('gfa_m2', 0):,.1f} m²` · **Hiệu suất NLA/GFA:** `{m.get('nla_gfa_ratio_pct', 0):.1f}%` · **Cổng kiểm định:** `{m.get('gates_passed', '0/0')}`",
+        f"- **Quy mô:** `{m.get('storeys_occupied', 0)}` tầng sử dụng · **GFA:** `{m.get('gfa_m2', 0):,.1f} m²` · **Hiệu suất NLA/GFA:** `{m.get('nla_gfa_ratio_pct', 0):.1f}%` · **Cổng kiểm định:** `{m.get('gates_passed', '0/0')}` ({m.get('threshold_verification', 'ngưỡng xác nhận: chưa rõ')})",
         f"- **Điểm máy tự chấm theo bộ quy tắc của chính CadFabric (chưa phải thẩm định của người):** **`{scorecard.get('overall_score_100', 0):.1f} / 100`** — **{scorecard.get('overall_status', '')}**",
         "- Trạng thái thiết kế thật (bước nào xong, ai phải ký) xem `Quy_Trinh_Thiet_Ke_Phan_Vai.md`.",
         "",

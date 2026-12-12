@@ -419,6 +419,10 @@ def data_needs_save(sess, project_dir: str, body: dict):
             return 200, {"ok": True, **data_needs.save_location(pd, body["location"])}
         if isinstance(body.get("signers"), dict):
             return 200, {"ok": True, **data_needs.save_signers(pd, body["signers"])}
+        if isinstance(body.get("rule"), dict):
+            from .arch.design_rules import confirm_rule
+            r = body["rule"]
+            return 200, {"ok": True, **confirm_rule(str(r.get("name") or ""), str(r.get("status") or ""), r.get("person"), r.get("cert_no"), r.get("clause"))}
         if isinstance(body.get("local"), dict):
             return 200, {"ok": True, **data_needs.save_local(pd, body["local"])}
         if isinstance(body.get("context"), dict):

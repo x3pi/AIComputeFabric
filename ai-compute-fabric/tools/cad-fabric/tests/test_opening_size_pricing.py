@@ -68,5 +68,32 @@ class CostIntegrationTest(unittest.TestCase):
                 self.assertEqual(b["total_vnd"], b["unit_price_vnd"] * b["total_qty"], b["sku"])
 
 
+class QuotableTest(unittest.TestCase):
+    """W3.3: a closed total needs sourced prices on every priced line; demo / catalog-demo / base rows never make a 'complete' estimate."""
+    def _est(self, pricebook=None):
+        from cadfabric.arch import cost_vn, nl_planner, qto_engine
+        import copy
+        spec = nl_planner.synthesize_shophouse_spec({"width_mm": 5000, "depth_mm": 17000, "floors": 3})
+        return cost_vn.estimate_project_cost(spec, qto_engine.compute_project_qto(copy.deepcopy(spec)), pricebook_path=pricebook)
+
+    def test_demo_book_has_no_closed_total(self):
+        est = self._est()
+        self.assertNotEqual(est["estimate_status"], "COMPLETE_PRICED_SCOPE")
+        self.assertTrue(est["unsourced_price_codes"])
+        self.assertIsNone(est["mode_2_detailed_boq_summary"]["final_closed_total_vnd"])
+
+    def test_sourced_book_alone_does_not_close_catalog_demo_rows(self):
+        base = load_norms_and_prices()
+        rates = {k: dict(v, price_vnd=v["price_vnd"]) for k, v in base["work_rates_vnd"].items() if v.get("price_vnd") is not None}
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "pricebook.json")
+            with open(p, "w") as fh:
+                json.dump({"source_id": "SXD-2026-Q4", "status": "OFFICIAL", "effective_from": "2026-10-01", "effective_to": "2099-01-01", "work_rates_vnd": rates}, fh)
+            est = self._est(p)
+        self.assertEqual(est["pricebook_status"], "OFFICIAL")
+        self.assertIsNone(est["mode_2_detailed_boq_summary"]["final_closed_total_vnd"])
+        self.assertTrue(all(c not in rates for c in est["unsourced_price_codes"]))   # work-rate rows are sourced now; only catalog/base rows remain
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -203,6 +203,36 @@ class TestCodecheck(_P):
         self.assertIn("CHƯA XÁC NHẬN", doc["verdict"])
         self.assertTrue(doc["rules"]["unverified"])
 
+    def test_every_pass_line_carries_threshold_ratio(self):
+        self._report(True)
+        doc = FP.build_codecheck(self.pd, "rev1")
+        self.assertIn("ngưỡng xác nhận 0/", doc["threshold_verification"])
+        for row in FP._codecheck_md(doc).splitlines():
+            if "| đạt" in row:
+                self.assertIn("ngưỡng xác nhận", row)                  # no bare 'đạt' in the table
+        logs = []
+        _j(os.path.join(self.rd, "build", "check_report.json"), json.load(open(os.path.join(self.rd, "build", "check_report.json"))))
+        FP.step_codecheck(self.pd, "rev1", {}, logs.append)
+        self.assertTrue(any("ngưỡng xác nhận" in x for x in logs))
+        self.assertIn("ngưỡng xác nhận", FP.build_narrative(self.pd, "rev1"))
+
+    def test_confirm_rule_needs_named_person_clause_and_changes_ratio(self):
+        from cadfabric.arch import design_rules as R
+        with tempfile.TemporaryDirectory() as off:
+            name = sorted(R.load_design_rules(off)["_sources"])[0]
+            for args in (("", "x", "y"), ("A", "", "y"), ("A", "x", "")):
+                with self.assertRaises(ValueError):
+                    R.confirm_rule(name, "VERIFIED", args[0], args[1], args[2], company_dir=off)
+            with self.assertRaises(ValueError):
+                R.confirm_rule("khong_co", "VERIFIED", "A", "1", "c", company_dir=off)
+            with self.assertRaises(ValueError):
+                R.confirm_rule(name, "VERIFIED", "A", "1", "", company_dir=off)
+            self.assertEqual(R.verification_ratio(off)["verified"], 0)
+            R.confirm_rule(name, "VERIFIED", "Người A", "CC-1", "QCVN 06 điều 3.2", company_dir=off)
+            self.assertEqual(R.verification_ratio(off)["verified"], 1)
+            R.confirm_rule(name, "REJECTED", "Người A", "CC-1", "", company_dir=off)
+            self.assertEqual(R.verification_ratio(off)["verified"], 0)
+
     def test_missing_report_is_an_error_not_a_pass(self):
         with self.assertRaises(ValueError):
             FP.build_codecheck(self.pd, "rev1")
