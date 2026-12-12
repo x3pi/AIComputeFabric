@@ -54,6 +54,7 @@ class Endpoints(Folder):
     def setUp(self):
         super().setUp()
         self.srv = web.serve(None, dict(config.DEFAULTS, workspace=self.dir, data_dir=os.path.join(self.dir, "data")), port=0, token="tok", quiet=True)
+        self.srv.sess.cfg["require_token"] = True          # these tests are about the access token: switch it on (the local default is off)
         self.srv.hosts.add("127.0.0.1:%d" % self.srv.port); threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.addCleanup(self.srv.sess.close); self.addCleanup(self.srv.shutdown)
         self.auth = {"Cookie": web.cookie_name(self.srv.port) + "=tok", "X-Requested-With": "cadfabric", "Content-Type": "application/json"}

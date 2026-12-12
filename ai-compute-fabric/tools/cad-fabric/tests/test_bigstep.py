@@ -21,6 +21,7 @@ class Served(unittest.TestCase):
             f.write("outside")
         cfg = dict(config.DEFAULTS, workspace=cls.ws, data_dir=os.path.join(cls.dir, "data"))
         cls.srv = web.serve(None, cfg, port=0, token="tok", quiet=True); cls.port = cls.srv.port; cls.srv.hosts.add("127.0.0.1:%d" % cls.port)
+        cls.srv.sess.cfg["require_token"] = True          # these tests are about the access token: switch it on (the local default is off)
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
 
     @classmethod

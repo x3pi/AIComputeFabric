@@ -1586,6 +1586,32 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
 synthesize_shophouse_spec = compile_building_program_to_spec
 
 
+def recompile_program_with_strategy(program: dict, strategy: str, adaptive_brief: dict = None, project_id: str = "ARCH-AUTO-01") -> dict:
+    """Recompile the saved `building_program.json` with a different `core_strategy` — no LLM call, deterministic.
+    Used when the user picks a non-winning optioneering candidate; the result lands in a new revision."""
+    from .optioneering import evaluate_design_option
+    params = dict(program or {})
+    params["core_strategy"] = str(strategy or "").strip().lower()
+    if params["core_strategy"] not in ("split_core", "side_core", "rear_core", "central_highrise_core"):
+        raise ValueError("core_strategy không hợp lệ: " + str(params["core_strategy"]))
+    spec = compile_building_program_to_spec(params, project_id=project_id, adaptive_brief=adaptive_brief)
+    spec["core_strategy"] = params["core_strategy"]
+    spec["chosen_by"] = "user"
+    try:
+        ev = evaluate_design_option(spec, "Option_chosen", params["core_strategy"])
+        spec["optioneering_summary"] = {
+            "profile": spec.get("workflow_profile") or "studio_pro",
+            "winner_option_id": "Option_chosen",
+            "winner_strategy": params["core_strategy"],
+            "winner_score_100": (ev.get("scores") or {}).get("pareto_total_100"),
+            "candidates_tested": 1,
+            "chosen_by_user": True,
+        }
+    except Exception:
+        pass
+    return spec
+
+
 def _compile_program_in_process(params: dict, adaptive_brief: dict, prof: dict) -> tuple[dict, dict | None]:
     from .optioneering import run_computational_optioneering
     if prof["optioneering_candidates"] > 1:

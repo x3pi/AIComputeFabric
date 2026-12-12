@@ -1250,6 +1250,7 @@ class HolisticCadEngineTests(unittest.TestCase):
                 fake_be.measure.return_value = None
                 fake_be.history = []
                 srv = web.serve(None, cfg, "127.0.0.1", 0, token="tok", backend=fake_be, quiet=True)
+                srv.sess.cfg["require_token"] = True          # these tests are about the access token: switch it on (the local default is off)
                 srv.hosts.add("127.0.0.1:%d" % srv.port)
                 threading.Thread(target=srv.serve_forever, daemon=True).start()
                 try:

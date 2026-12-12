@@ -79,6 +79,7 @@ class Server(unittest.TestCase):
         for i in range(41):
             put(cls.dir, "docs/f%02d.md" % i, "line %d\n" % i)
         cls.srv = web.serve(None, dict(config.DEFAULTS, workspace=cls.dir, data_dir=os.path.join(cls.dir, ".data")), port=0, token="tok", quiet=True)
+        cls.srv.sess.cfg["require_token"] = True          # these tests are about the access token: switch it on (the local default is off)
         cls.port = cls.srv.port; cls.srv.hosts.add("127.0.0.1:%d" % cls.port)
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
 

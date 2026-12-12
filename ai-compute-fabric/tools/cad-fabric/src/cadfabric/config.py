@@ -221,6 +221,8 @@ def validate_settings(s):
     out["mech_auto_library"] = s.get("mech_auto_library", True) is not False
     out["mech_library_web"] = s.get("mech_library_web", True) is not False
     out["ask_external"] = s.get("ask_external", True) is not False
+    if isinstance(s.get("require_token"), bool):                          # unset = default: off on this computer, on when other computers can connect
+        out["require_token"] = s["require_token"]
     try:
         ah = float(s.get("advisor_hours") if s.get("advisor_hours") not in (None, "") else DEFAULTS["advisor_hours"])
         out["advisor_hours"] = max(1, min(4, int(round(ah))))

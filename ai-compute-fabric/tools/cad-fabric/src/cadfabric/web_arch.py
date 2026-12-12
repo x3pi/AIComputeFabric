@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import urllib.parse
 from .arch import engine as arch_engine
 
@@ -216,6 +217,39 @@ def _arch_project(project_dir: str) -> str:
     return project_dir if project_dir and os.path.isdir(os.path.join(project_dir, "revisions")) else ""
 
 
+def _flow_project(project_dir: str):
+    """-> (folder, profile): the project folder the flow runs in and its pipeline. Folder '' = nothing to run yet (an architecture folder with
+    no revisions/, or no folder at all)."""
+    from .pipelines import registry as PR
+    if not project_dir or not os.path.isdir(project_dir):
+        return "", PR.default()
+    prof = PR.for_project(project_dir)
+    return (_arch_project(project_dir) if prof.id == "arch" else project_dir), prof
+
+
+def pipelines_state(sess, project_dir: str, query: dict):
+    """The pipelines on offer, the one this project uses, and which ones the folder looks like."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    from .pipelines import registry as PR
+    return 200, dict(PR.describe(project_dir if project_dir and os.path.isdir(project_dir) else ""), project=project_dir or "")
+
+
+def pipelines_select(sess, project_dir: str, body: dict):
+    """Switch the project to another pipeline. Only pipeline.json changes: each pipeline keeps its own step file, state and history."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    from .pipelines import registry as PR
+    with _JOB_LOCK:
+        if _JOB["status"] == "running":
+            return 409, {"error": "đang chạy một việc; chờ xong hoặc bấm Dừng rồi hãy đổi đường ống"}
+    try:
+        path = PR.select(project_dir, str(body.get("id") or ""))
+    except ValueError as e:
+        return 400, {"error": str(e)}
+    return 200, dict(PR.describe(project_dir), ok=True, path=path)
+
+
 def job_state(sess, project_dir: str = "", query: dict = None):
     if not sess.local:
         return 403, {"error": "local only"}
@@ -278,19 +312,19 @@ def job_stop(sess, project_dir: str, body: dict):
 def flow_state(sess, project_dir: str, query: dict):
     if not sess.local:
         return 403, {"error": "local only"}
-    pd = _arch_project(project_dir)
+    pd, prof = _flow_project(project_dir)
     from .arch import dashboard
     if not pd:
         if project_dir and os.path.isdir(project_dir):     # a project folder with no design yet: show the flow, every step not run
-            flow, src = dashboard.load_flow(project_dir)
-            return 200, {"project": project_dir, "empty": True, "rev": "", "revisions": [], "flow": flow, "source": src, "state": {},
+            flow, src = dashboard.load_flow(project_dir, prof)
+            return 200, {"project": project_dir, "empty": True, "rev": "", "revisions": [], "flow": flow, "source": src, "state": {}, "profile": prof.brief(),
                          "steps": [dict(s, status="CHƯA_CHẠY", outputs_info=[], last_run={}, newest_output=None) for s in flow["steps"]],
-                         "errors": dashboard.validate_flow(flow), "param_spec": {k: v[0].__name__ for k, v in dashboard._PARAM_SPEC.items()},
+                         "errors": dashboard.validate_flow(flow, prof), "param_spec": {k: v[0].__name__ for k, v in dashboard._PARAM_SPEC.items()},
                          "ai_options": dashboard.step_ai_options(sess.cfg)}
         flow, src = dashboard.load_flow(None)
-        return 200, {"project": "", "flow": flow, "source": src, "steps": [], "errors": dashboard.validate_flow(flow)}
+        return 200, {"project": "", "flow": flow, "source": src, "steps": [], "errors": dashboard.validate_flow(flow), "profile": prof.brief()}
     try:
-        out = dashboard.flow_status(pd, _q(query, "rev"))
+        out = dashboard.flow_status(pd, _q(query, "rev"), prof)
     except (OSError, ValueError) as e:
         return 400, {"error": str(e)[:400]}
     out["ai_options"] = dashboard.step_ai_options(sess.cfg)
@@ -324,7 +358,7 @@ def inputs_image(sess, project_dir: str, query: dict):
 
 
 def inputs_save(sess, project_dir: str, body: dict):
-    """body: {brief: text} | {undo: true} | {image_name, image_b64}"""
+    """body: {brief: text} | {undo: true} | {image_name, image_b64} | {image_delete: name}"""
     if not sess.local:
         return 403, {"error": "local only"}
     pd = _arch_project(project_dir)
@@ -344,6 +378,8 @@ def inputs_save(sess, project_dir: str, body: dict):
             except (binascii.Error, ValueError):
                 return 400, {"error": "ảnh gửi lên bị hỏng"}
             return 200, {"ok": True, **inputs.save_image(pd, str(body.get("image_name") or ""), raw)}
+        if body.get("image_delete"):
+            return 200, {"ok": True, **inputs.delete_image(pd, str(body["image_delete"]))}
     except (OSError, ValueError) as e:
         return 400, {"error": str(e)[:300]}
     return 400, {"error": "không có gì để lưu"}
@@ -364,19 +400,89 @@ def flow_graph(sess, project_dir: str, query: dict):
     return 200, {"graph": g, "mermaid": FG.to_mermaid(g), "json": FG.export_json(g)}
 
 
+def options_state(sess, project_dir: str, query: dict):
+    """The optioneering round of a revision: candidates with Pareto scores, for the "chọn phương án" step in /studio."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd = _arch_project(project_dir)
+    if not pd:
+        return 400, {"error": "chưa mở dự án kiến trúc"}
+    import json as _json
+    from .arch import engine as E
+    rev = _q(query, "rev") or E.latest_and_next_rev(pd)[0]
+    p = os.path.join(E.rev_dir(pd, rev), "options_comparison.json")
+    if not os.path.isfile(p):
+        return 200, {"rev": rev, "missing": True}
+    try:
+        with open(p, encoding="utf-8") as f:
+            doc = _json.load(f)
+    except (OSError, ValueError) as e:
+        return 400, {"error": str(e)[:200]}
+    return 200, {"rev": rev, "missing": False, "winner_option_id": doc.get("winner_option_id"),
+                 "winner_strategy": doc.get("winner_strategy"), "candidates": doc.get("candidates") or []}
+
+
+def options_choose(sess, project_dir: str, body: dict):
+    """User picks a non-winning optioneering candidate: recompile the saved building program with that core_strategy
+    into a NEW revision (no LLM), so the pipeline continues on the design the user actually chose."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd = _arch_project(project_dir)
+    if not pd:
+        return 400, {"error": "chưa mở dự án kiến trúc"}
+    import json as _json
+    from .arch import engine as E
+    from .arch import nl_planner
+    strategy = str(body.get("strategy") or "").strip().lower()
+    from_rev = str(body.get("rev") or "") or E.latest_and_next_rev(pd)[0]
+    src_dir = E.rev_dir(pd, from_rev)
+    prog_p = os.path.join(src_dir, "building_program.json")
+    if not os.path.isfile(prog_p):
+        return 400, {"error": "revision này không có building_program.json để dịch lại phương án"}
+    try:
+        with open(prog_p, encoding="utf-8") as f:
+            program = _json.load(f)
+    except (OSError, ValueError) as e:
+        return 400, {"error": str(e)[:200]}
+    brief_p = os.path.join(src_dir, "adaptive_brief.json")
+    brief = None
+    if os.path.isfile(brief_p):
+        try:
+            with open(brief_p, encoding="utf-8") as f:
+                brief = _json.load(f)
+        except (OSError, ValueError):
+            brief = None
+    try:
+        spec = nl_planner.recompile_program_with_strategy(program, strategy, adaptive_brief=brief)
+    except ValueError as e:
+        return 400, {"error": str(e)}
+    except Exception as e:  # noqa: BLE001
+        return 400, {"error": "dịch phương án thất bại: " + str(e)[:300]}
+    _, next_rev = E.latest_and_next_rev(pd)
+    to_dir = os.path.join(pd, "revisions", next_rev)
+    os.makedirs(to_dir, exist_ok=True)
+    with open(os.path.join(to_dir, "design_spec.json"), "w", encoding="utf-8") as f:
+        _json.dump(spec, f, ensure_ascii=False, indent=2)
+    for name in ("building_program.json", "adaptive_brief.json", "options_comparison.json"):
+        src = os.path.join(src_dir, name)
+        if os.path.isfile(src):
+            shutil.copy2(src, os.path.join(to_dir, name))
+    return 200, {"ok": True, "to_rev": next_rev, "strategy": strategy}
+
+
 def flow_save(sess, project_dir: str, body: dict):
     if not sess.local:
         return 403, {"error": "local only"}
     from .arch import dashboard
-    pd = _arch_project(project_dir)
+    pd, prof = _flow_project(project_dir)
     scope = str(body.get("scope") or "office")
     try:
         if body.get("reset"):
-            return 200, {"ok": True, "removed": dashboard.reset_flow(scope, pd or None)}
-        errs = dashboard.validate_flow(body.get("flow"))
+            return 200, {"ok": True, "removed": dashboard.reset_flow(scope, pd or None, prof)}
+        errs = dashboard.validate_flow(body.get("flow"), prof)
         if body.get("validate_only") or errs:
             return (200 if body.get("validate_only") else 400), {"ok": not errs, "errors": errs, "error": "; ".join(errs) if errs else None}
-        return 200, {"ok": True, "path": dashboard.save_flow(body["flow"], scope, pd or None)}
+        return 200, {"ok": True, "path": dashboard.save_flow(body["flow"], scope, pd or None, prof)}
     except (ValueError, OSError) as e:
         return 400, {"error": str(e)[:400]}
 
@@ -384,9 +490,9 @@ def flow_save(sess, project_dir: str, body: dict):
 def flow_run(sess, project_dir: str, body: dict):
     if not sess.local:
         return 403, {"error": "local only"}
-    pd = _arch_project(project_dir)
+    pd, prof = _flow_project(project_dir)
     if not pd:
-        return 400, {"error": "Thư mục làm việc không phải dự án kiến trúc (thiếu revisions/)."}
+        return 400, {"error": "Thư mục làm việc không phải dự án kiến trúc (thiếu revisions/)." if prof.id == "arch" else "chưa mở thư mục dự án"}
     from .arch import dashboard
     rev = str(body.get("rev") or "")
     start, stop_after = (str(body.get("start") or "") or None), (str(body.get("stop_after") or "") or None)
@@ -394,20 +500,20 @@ def flow_run(sess, project_dir: str, body: dict):
     params = body.get("params") if isinstance(body.get("params"), dict) else None
     if params:
         probe = {"steps": [{"id": k, "params": v} for k, v in params.items() if isinstance(v, dict)]}
-        errs = [e for e in dashboard.validate_flow(probe) if "thứ tự" not in e]
+        errs = [e for e in dashboard.validate_flow(probe, prof) if "thứ tự" not in e]
         if errs:
             return 400, {"error": "; ".join(errs)}
     by = str(body.get("by") or "")[:80]
     rerun_of = str(body.get("rerun_of") or "")
     return _start_job("flow", lambda log, stop: dashboard.run_flow(pd, rev, start=start, stop_after=stop_after, params=params,
-                                                                  only=only, should_stop=stop, log=log, by=by, rerun_of=rerun_of),
+                                                                  only=only, should_stop=stop, log=log, by=by, rerun_of=rerun_of, profile=prof),
                       {"rev": rev, "start": start, "stop_after": stop_after, "only": only})
 
 
 def runs_list(sess, project_dir: str, query: dict):
     if not sess.local:
         return 403, {"error": "local only"}
-    pd = _arch_project(project_dir)
+    pd, prof = _flow_project(project_dir)
     if not pd:
         return 200, {"rev": "", "runs": []}
     from .arch import dashboard
@@ -420,15 +526,46 @@ def runs_list(sess, project_dir: str, query: dict):
 def run_detail(sess, project_dir: str, query: dict):
     if not sess.local:
         return 403, {"error": "local only"}
-    pd = _arch_project(project_dir)
+    pd, prof = _flow_project(project_dir)
     from .arch import dashboard
     rev = _q(query, "rev")
-    if not pd or not re.match(r"^rev\d{1,4}$", rev):
+    if not pd or not prof.valid_version(rev):
         return 400, {"error": "bad request"}
     try:
         return 200, dashboard.run_detail(pd, rev, _q(query, "id"))
     except (OSError, ValueError) as e:
         return 400, {"error": str(e)[:400]}
+
+
+def step_files(sess, project_dir: str, query: dict):
+    """The real files behind a step's inputs and outputs (folders opened), so /studio can show them in place."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd, prof = _flow_project(project_dir)
+    from .arch import dashboard, flow_files
+    rev = _q(query, "rev") or (dashboard._default_rev(pd, prof) if pd else "")
+    step = _q(query, "step")
+    if not pd or not prof.valid_version(rev) or not re.match(r"^[a-z_0-9]{1,40}$", step):
+        return 400, {"error": "bad request"}
+    try:
+        return 200, flow_files.step_files(pd, rev, step)
+    except OSError as e:
+        return 400, {"error": str(e)[:300]}
+
+
+def renders_state(sess, project_dir: str, query: dict):
+    """All pictures and videos made so far by any step of the project's pipeline (shown on the pipeline page without opening a step)."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd, prof = _flow_project(project_dir)
+    from .arch import dashboard, flow_files
+    rev = _q(query, "rev") or (dashboard._default_rev(pd, prof) if pd else "")
+    if not pd or not prof.valid_version(rev):
+        return 200, {"rev": rev, "groups": [], "count": 0}
+    try:
+        return 200, flow_files.renders(pd, rev)
+    except OSError as e:
+        return 400, {"error": str(e)[:300]}
 
 
 def requirements_state(sess, project_dir: str, query: dict):
@@ -455,10 +592,10 @@ def flow_rerun(sess, project_dir: str, body: dict):
     """Rewind & replay: run again exactly what an earlier run asked for (same steps and per-run params)."""
     if not sess.local:
         return 403, {"error": "local only"}
-    pd = _arch_project(project_dir)
+    pd, prof = _flow_project(project_dir)
     from .arch import dashboard
     rev = str(body.get("rev") or "")
-    if not pd or not re.match(r"^rev\d{1,4}$", rev):
+    if not pd or not prof.valid_version(rev):
         return 400, {"error": "bad request"}
     try:
         req = dashboard.rerun_request(pd, rev, str(body.get("id") or ""))
@@ -541,6 +678,8 @@ def assets_import(sess, project_dir: str, body: dict):
     if not sess.local:
         return 403, {"error": "local only"}
     from .arch.archviz import asset_search
+    if not _IMPORT_LOCK.acquire(blocking=False):
+        return 409, {"error": "đang tải một mẫu khác — chờ xong rồi tải tiếp"}
     try:
         res = asset_search.import_online(str(body.get("provider") or ""), str(body.get("provider_id") or ""), str(body.get("kind") or "model_3d"),
                                          str(body.get("category") or ""), str(body.get("by") or ""),
@@ -548,6 +687,44 @@ def assets_import(sess, project_dir: str, body: dict):
         return 200, {"ok": True, **res}
     except Exception as e:  # noqa: BLE001
         return 400, {"error": str(e)[:400]}
+    finally:
+        _IMPORT_LOCK.release()
+
+
+def library_state(sess, project_dir: str, query: dict):
+    """The user's own collection of downloaded assets + the categories a download can be filed under."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    from .arch.archviz import asset_search, library
+    kind = _q(query, "kind")
+    if kind and kind not in library.KINDS:
+        return 400, {"error": "kind không hợp lệ"}
+    status = _q(query, "status", "all")
+    if status not in ("all",) + library.ALLOWED_STATUS:
+        return 400, {"error": "status không hợp lệ"}
+    try:
+        res = library.list_library(sess.cfg, kind=kind, q=_q(query, "q")[:100], status=status)
+    except (OSError, ValueError) as e:
+        return 400, {"error": str(e)[:400]}
+    for r in res["assets"]:
+        if r.get("thumbnail_url"):
+            r["thumb"] = "/api/arch/assets/thumb?u=" + urllib.parse.quote(r["thumbnail_url"], safe="")
+    res["categories"] = library.categories(asset_search.load_rules())
+    res["providers"] = [p for p in (asset_search.load_rules().get("providers", {}).get("order") or []) if p != "local"]
+    return 200, res
+
+
+def library_set(sess, project_dir: str, body: dict):
+    if not sess.local:
+        return 403, {"error": "local only"}
+    from .arch.archviz import library
+    try:
+        return 200, {"ok": True, **library.set_status(str(body.get("asset_id") or ""), str(body.get("status") or ""), str(body.get("by") or ""), cfg=sess.cfg)}
+    except (ValueError, OSError) as e:
+        return 400, {"error": str(e)[:300]}
+
+
+_IMPORT_LOCK = threading.Lock()
 
 
 def assets_choose(sess, project_dir: str, body: dict):
@@ -620,7 +797,7 @@ def chat_auto_finish(sess, project_dir: str, rev: str, text: str) -> dict:
     pd = _arch_project(project_dir)
     if not pd:
         return {"started": False, "reason": "không phải dự án kiến trúc"}
-    flow, _src = dashboard.load_flow(pd)
+    flow, _src = dashboard.load_flow(pd, dashboard.ARCH())
     af = flow.get("chat_auto_finish") or {}
     if not af.get("enabled"):
         return {"started": False, "reason": "tắt trong luồng (chat_auto_finish.enabled)"}

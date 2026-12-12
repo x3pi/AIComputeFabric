@@ -236,6 +236,7 @@ class Api(Folder):
         web.advisors.chat_model, web.advisors.availability = chat_model, lambda c: {}
         self.addCleanup(lambda: (setattr(web.advisors, "chat_model", real_chat), setattr(web.advisors, "availability", real_av)))
         self.srv = web.serve(Llm(), cfg, port=0, token="t", backend=CadQueryBackend(timeout=20), quiet=True)
+        self.srv.sess.cfg["require_token"] = True          # these tests are about the access token: switch it on (the local default is off)
         self.srv.hosts.add("127.0.0.1:%d" % self.srv.port)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.addCleanup(lambda: (self.srv.shutdown(), self.srv.server_close(), self.srv.sess.close()))

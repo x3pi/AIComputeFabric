@@ -3144,6 +3144,9 @@ class Session:
             self.backend.close()
 
 
+_ACCESS = {"url": "", "local": True}        # the link with the token, set by serve(); shown in Cài đặt only while a token is required
+
+
 def public_settings(cfg):
     """What the settings dialog may see. The key is never sent back, only whether one is set."""
     try:
@@ -3162,6 +3165,8 @@ def public_settings(cfg):
             "mech_auto_library": cfg.get("mech_auto_library", True) is not False,
             "mech_library_web": cfg.get("mech_library_web", True) is not False,
             "ask_external": cfg.get("ask_external", True) is not False,
+            "require_token": cfg.get("require_token") if isinstance(cfg.get("require_token"), bool) else not _ACCESS["local"],
+            "access_url": _ACCESS["url"] if (cfg.get("require_token") if isinstance(cfg.get("require_token"), bool) else not _ACCESS["local"]) else "",
             "advisor_hours": config.advisor_seconds(cfg) // 3600,
             "agent_hours": config.agent_seconds(cfg) // 3600,
             "auto_rounds": config.auto_rounds(cfg), "auto_review_usd": config.auto_usd(cfg),
@@ -3175,6 +3180,19 @@ def public_settings(cfg):
 def cookie_name(port):
     """Browsers share cookies between all ports of 127.0.0.1, so each window's server needs its own cookie name."""
     return "cft%d" % port
+
+
+_NEED_TOKEN_PAGE = """<!doctype html><meta charset="utf-8"><title>CadFabric</title><body style="font:16px system-ui;max-width:560px;margin:12vh auto;padding:0 20px;color:#1f2328;background:#fffaf3">
+<h2>Cần liên kết truy cập</h2><p>Trang này đang bật <b>yêu cầu mã truy cập</b>. Mở app bằng liên kết có kèm mã:</p>
+<ul><li>trên máy chạy app: Cài đặt → <i>Yêu cầu mã truy cập</i> hiện liên kết để sao chép;</li><li>hoặc dòng <code>cadfabric app: http://…/?t=…</code> in ra khi khởi động.</li></ul>
+<p style="color:#5f6b7a;font-size:14px">Không muốn dùng mã khi chỉ chạy trên máy này: bỏ chọn ở Cài đặt (hoặc <code>"require_token": false</code> trong tệp cấu hình).</p></body>"""
+
+
+def token_required(sess) -> bool:
+    """One setting for every machine (Cài đặt → Truy cập). Unset: no token when the app listens on this computer only, token when other
+    computers can connect (--allow-remote). Once the user saves a choice it is honoured in both cases. Read on every request."""
+    v = sess.cfg.get("require_token")
+    return v if isinstance(v, bool) else (not sess.local)
 
 
 def make_handler(sess, token, hosts, data_dir):
@@ -3285,11 +3303,21 @@ def make_handler(sess, token, hosts, data_dir):
             host = (self.headers.get("Host") or "").lower()
             if host not in hosts:
                 self._send(403, {"error": "bad host"}); return None
+            if not token_required(sess):
+                # No token: this app listens on this computer only. What still protects it: the Host allow-list above (DNS rebinding),
+                # X-Requested-With + Origin on every POST (_csrf), and here: a page of another site may open the app (a click)
+                # but may not make the browser fetch its data in the background.
+                sf, mode = (self.headers.get("Sec-Fetch-Site") or "").lower(), (self.headers.get("Sec-Fetch-Mode") or "").lower()
+                if sf == "cross-site" and mode not in ("navigate", ""):
+                    self._send(403, {"error": "cross-site request refused"}); return None
+                return False
             c = cookies.SimpleCookie(self.headers.get("Cookie") or "")
             name = cookie_name(self.server.server_address[1])
             given = (query.get("t") or [None])[0] or (c[name].value if name in c else "")
             if not given or not hmac.compare_digest(given, token):
-                self._send(401, {"error": "access token required: open the URL printed by `cadfabric serve`"}); return None
+                if "text/html" in (self.headers.get("Accept") or ""):
+                    self._send(401, _NEED_TOKEN_PAGE.encode("utf-8"), "text/html; charset=utf-8"); return None
+                self._send(401, {"error": "access token required: the access link is in Cài đặt → Truy cập (or the URL printed by `cadfabric serve`)"}); return None
             return "t" in query
 
         def _csrf(self):
@@ -3391,10 +3419,10 @@ def make_handler(sess, token, hosts, data_dir):
             elif u.path == "/api/arch/studio":
                 return self._send(*web_arch.studio_state(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
             elif u.path in ("/api/arch/flow", "/api/arch/job", "/api/arch/locks", "/api/arch/assets", "/api/arch/assets/search", "/api/arch/roles",
-                            "/api/arch/runs", "/api/arch/runs/detail", "/api/arch/requirements", "/api/arch/flow/graph", "/api/arch/inputs"):
+                            "/api/arch/runs", "/api/arch/runs/detail", "/api/arch/requirements", "/api/arch/flow/graph", "/api/arch/inputs", "/api/arch/options", "/api/arch/library", "/api/arch/step_files", "/api/arch/renders", "/api/pipelines"):
                 fn = {"/api/arch/flow": web_arch.flow_state, "/api/arch/job": web_arch.job_state, "/api/arch/locks": web_arch.locks_state,
                       "/api/arch/assets": web_arch.assets_state, "/api/arch/assets/search": web_arch.assets_search, "/api/arch/roles": web_arch.roles_state,
-                      "/api/arch/runs": web_arch.runs_list, "/api/arch/runs/detail": web_arch.run_detail, "/api/arch/requirements": web_arch.requirements_state, "/api/arch/flow/graph": web_arch.flow_graph, "/api/arch/inputs": web_arch.inputs_state}[u.path]
+                      "/api/arch/runs": web_arch.runs_list, "/api/arch/runs/detail": web_arch.run_detail, "/api/arch/requirements": web_arch.requirements_state, "/api/arch/flow/graph": web_arch.flow_graph, "/api/arch/inputs": web_arch.inputs_state, "/api/arch/options": web_arch.options_state, "/api/arch/library": web_arch.library_state, "/api/arch/step_files": web_arch.step_files, "/api/arch/renders": web_arch.renders_state, "/api/pipelines": web_arch.pipelines_state}[u.path]
                 return self._send(*fn(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
             elif u.path in ("/api/arch/assets/thumb", "/api/arch/shot", "/api/arch/inputs/image"):
                 fn = {"/api/arch/assets/thumb": web_arch.assets_thumb, "/api/arch/shot": web_arch.shot_image, "/api/arch/inputs/image": web_arch.inputs_image}[u.path]
@@ -4050,13 +4078,14 @@ def make_handler(sess, token, hosts, data_dir):
                                auto_eng=body.get("auto_eng"), web_search=body.get("web_search"))
                 self._send(200 if ok else 409, {"ok": True} if ok else {"error": "busy"})
             elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/mech/params", "/api/mech/export", "/api/mech/render", "/api/arch/build", "/api/arch/render", "/api/design_unit", "/api/select_model", "/api/pick_folder", "/api/open_window", "/api/take_drop", "/api/native_drop", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills", "/api/materials", "/api/save_note", "/api/arch/studio/pipeline", "/api/arch/studio/run", "/api/arch/studio/decide", "/api/arch/studio/apply",
-                            "/api/arch/flow/save", "/api/arch/flow/run", "/api/arch/job/stop", "/api/arch/locks", "/api/arch/assets/import", "/api/arch/assets/choose", "/api/arch/roles", "/api/arch/flow/rerun", "/api/arch/inputs/save"):
+                            "/api/arch/flow/save", "/api/arch/flow/run", "/api/arch/job/stop", "/api/pipelines/select", "/api/arch/locks", "/api/arch/assets/import", "/api/arch/assets/choose", "/api/arch/roles", "/api/arch/flow/rerun", "/api/arch/inputs/save", "/api/arch/options/choose", "/api/arch/library/status"):
                 if not sess.local:
                     return self._send(403, {"error": "settings and quit are only available when the chat is bound to this computer (no --allow-remote)"})
                 _dash_post = {"/api/arch/flow/save": web_arch.flow_save, "/api/arch/flow/run": web_arch.flow_run, "/api/arch/job/stop": web_arch.job_stop,
                               "/api/arch/locks": web_arch.locks_set, "/api/arch/assets/import": web_arch.assets_import,
                               "/api/arch/assets/choose": web_arch.assets_choose, "/api/arch/roles": web_arch.roles_save,
-                              "/api/arch/flow/rerun": web_arch.flow_rerun, "/api/arch/inputs/save": web_arch.inputs_save}.get(u.path)
+                              "/api/arch/flow/rerun": web_arch.flow_rerun, "/api/arch/inputs/save": web_arch.inputs_save,
+                              "/api/arch/options/choose": web_arch.options_choose, "/api/arch/library/status": web_arch.library_set, "/api/pipelines/select": web_arch.pipelines_select}.get(u.path)
                 if _dash_post:
                     return self._send(*_dash_post(sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
                 if u.path == "/api/arch/studio/pipeline":
@@ -4264,7 +4293,7 @@ def make_handler(sess, token, hosts, data_dir):
                     sess.drops.noted([x for x in uris if isinstance(x, str)] if isinstance(uris, list) else [])
                     return self._send(200, {"ok": True})
                 if u.path == "/api/open_window":
-                    page = {"/studio": "CadFabric — Bảng điều khiển thiết kế"}.get(str(body.get("path") or ""))
+                    page = {"/studio": "CadFabric — Bảng điều khiển thiết kế", "/": "CadFabric"}.get(str(body.get("path") or ""))
                     if not page:
                         return self._send(400, {"error": "unknown page"})
                     if not sess.opener:
@@ -4372,6 +4401,7 @@ def make_handler(sess, token, hosts, data_dir):
                                                        "mech_auto_library": body.get("mech_auto_library", cur.get("mech_auto_library", True)),
                                                        "mech_library_web": body.get("mech_library_web", cur.get("mech_library_web", True)),
                                                        "ask_external": body.get("ask_external", cur.get("ask_external", True)),
+                                                       "require_token": body.get("require_token", cur.get("require_token")),
                                                        "advisor_hours": body.get("advisor_hours", cur.get("advisor_hours")),
                                                        "agent_hours": body.get("agent_hours", cur.get("agent_hours")),
                                                        "auto_rounds": body.get("auto_rounds", cur.get("auto_rounds")),
@@ -4433,6 +4463,8 @@ def serve(llm, cfg, host="127.0.0.1", port=8765, token=None, backend=None, quiet
     srv = Server((host, port), make_handler(sess, token, hosts, config.data_dir(cfg)))
     srv.sess, srv.token, srv.port = sess, token, srv.server_address[1]
     srv.hosts = hosts
+    _ACCESS["url"] = "http://127.0.0.1:%d/?t=%s" % (srv.port, token)
+    _ACCESS["local"] = sess.local
     if not quiet:
         print("cadfabric web chat: http://%s:%d/?t=%s" % ("127.0.0.1" if host in ("0.0.0.0", "") else host, srv.port, token), flush=True)
     return srv

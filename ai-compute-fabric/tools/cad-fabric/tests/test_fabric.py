@@ -197,6 +197,7 @@ class Web(unittest.TestCase):
         cls.llm = FakeLLM([[("execute_cadquery", {"code": CYL})], "xong"])
         import tempfile; cls.ddir = tempfile.mkdtemp()
         cls.srv = web.serve(cls.llm, {"planner": "off", "relay": {}, "data_dir": cls.ddir}, port=0, token="tok123", backend=CadQueryBackend(timeout=20), quiet=True)
+        cls.srv.sess.cfg["require_token"] = True          # these tests are about the access token: switch it on (the local default is off)
         cls.port = cls.srv.port; cls.srv.hosts.add("127.0.0.1:%d" % cls.port); cls.srv.hosts.add("localhost:%d" % cls.port)
         cls.AUTH = {"Cookie": _ck(cls.port, "tok123"), "X-Requested-With": "cadfabric", "Content-Type": "application/json"}
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()

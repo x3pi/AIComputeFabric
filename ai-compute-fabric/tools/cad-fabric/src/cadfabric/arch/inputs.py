@@ -158,6 +158,16 @@ def save_image(project_dir: str, name: str, data: bytes) -> dict:
     return state(project_dir)
 
 
+def delete_image(project_dir: str, name: str) -> dict:
+    name = os.path.basename(str(name or ""))
+    if not _NAME.match(name) or not name.lower().endswith(_IMG_EXT):
+        raise ValueError("tên ảnh không hợp lệ")
+    p = os.path.join(_inputs(project_dir), name)
+    if os.path.isfile(p):
+        os.remove(p)
+    return state(project_dir)
+
+
 def image_bytes(project_dir: str, name: str) -> tuple:
     name = os.path.basename(str(name or ""))
     if not _NAME.match(name) or not name.lower().endswith(_IMG_EXT):
