@@ -134,6 +134,13 @@
       "unit": "giây",
       "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/cli.py::ask_worker(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
     },
+    "arch.cli.import_ifc.timeout_s": {
+      "value": 900,
+      "type": "int",
+      "min": 30,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian lệnh nhập IFC (đo: 941 cấu kiện = vài giây)."
+    },
     "arch.engine.build_full_bim_package.timeout_s": {
       "value": 600,
       "type": "int",

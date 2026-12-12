@@ -28,7 +28,7 @@ def discipline_of(ifc_class: str, rules: dict):
     return None
 
 
-def _meshes(ifc_path: str, wanted_classes: set):
+def _meshes(ifc_path: str, wanted_classes: set, base_type: str = "IfcElement"):
     """-> {guid: {name, cls, verts(Nx3 mm), faces(Mx3), min, max}} for the wanted IFC classes."""
     import ifcopenshell
     import ifcopenshell.geom as geom
@@ -36,7 +36,7 @@ def _meshes(ifc_path: str, wanted_classes: set):
     st = geom.settings()
     st.set("use-world-coords", True)
     out = {}
-    els = [e for e in f.by_type("IfcElement") if e.is_a() in wanted_classes]
+    els = [e for e in list(f.by_type(base_type)) + (list(f.by_type("IfcSpace")) if "IfcSpace" in wanted_classes else []) if e.is_a() in wanted_classes]
     it = geom.iterator(st, f, 1, include=els)
     if it.initialize():
         while True:

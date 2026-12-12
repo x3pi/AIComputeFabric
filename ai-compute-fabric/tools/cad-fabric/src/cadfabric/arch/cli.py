@@ -181,6 +181,19 @@ def cmd_prices_template(a):
     return 0
 
 
+def cmd_import_ifc(a):
+    """Import an external IFC as a new revision (runs in the architecture Python: needs ifcopenshell)."""
+    import subprocess
+    from . import sandbox
+    from ..cq_backend import NOWIN
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join([root] + [x for x in [os.environ.get("PYTHONPATH")] if x]))
+    argv = [sandbox.local_arch_python(), "-m", "cadfabric.arch.ifc_import", a.ifc, a.project, "--rev", a.rev] + (["--name", a.name] if a.name else [])
+    r = subprocess.run(argv, capture_output=True, text=True, env=env, timeout=_tn.get("arch.cli.import_ifc.timeout_s"), **NOWIN)
+    print((r.stdout or r.stderr).strip())
+    return r.returncode
+
+
 def cmd_geotech(a):
     from .inputs_intake import geotech_template, validate_geotech
     if a.template:
@@ -685,6 +698,13 @@ def main(argv=None):
     p.add_argument("--rev", default="rev1")
     p.add_argument("--out", default="")
     p.set_defaults(fn=cmd_prices_template)
+
+    p = sub.add_parser("import-ifc", help="Import an external IFC model as a new revision (design_spec + build/design.ifc + ifc_import_report.json); nothing is marked verified")
+    p.add_argument("ifc")
+    p.add_argument("--project", required=True)
+    p.add_argument("--rev", default="rev1")
+    p.add_argument("--name", default="")
+    p.set_defaults(fn=cmd_import_ifc)
 
     p = sub.add_parser("geotech", help="Enter a signed geotechnical report as a new revision (or write a blank template)")
     p.add_argument("--project", required=True)

@@ -35,7 +35,7 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 
 <div class="kpi">
 <div><b>74.603</b><span>dòng mã Python (190 tệp)</span></div>
-<div><b>1.263</b><span>test trên môi trường kiến trúc</span></div>
+<div><b>1.270</b><span>test trên môi trường kiến trúc</span></div>
 <div><b>18/18</b><span>cổng kiểm đạt ở dự án <code>v037</code></span></div>
 <div><b>46 phút</b><span>một lần chạy đủ 12 bước</span></div>
 </div>
@@ -101,7 +101,7 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <tr><th>Môi trường</th><th>Lỗi trước (mã cũ)</th><th>Lỗi sau</th><th>Lỗi do thay đổi mới</th></tr>
 <tr><td>Python máy chủ</td><td>51</td><td>52 (gồm 1 test thứ tự bước; đã sửa, chạy riêng: OK)</td><td class="ok">0</td></tr>
 <tr><td><code>.venv-arch</code></td><td>38 / 1.209 test</td><td>33 / 1.247 test (sau khi thêm <code>pypdf</code>); lần chạy đủ cuối cùng: tập lỗi giống hệt tập lỗi có sẵn</td><td class="ok">0</td></tr>
-<tr><td colspan="4">Sau khi thêm bước va chạm, lần chạy đủ thấy 3 lỗi mới do chính bước này; đã sửa. Sau khi thêm các bước nắng, kết cấu, hồ sơ phép chạy đủ lại: <b>.venv-arch 33 lỗi / 1.263 test, .venv 20 lỗi / 1.141 test, đúng bằng tập lỗi có sẵn, 0 lỗi mới</b>.</td></tr>
+<tr><td colspan="4">Sau khi thêm bước va chạm, lần chạy đủ thấy 3 lỗi mới do chính bước này; đã sửa. Sau khi thêm các bước nắng, kết cấu, hồ sơ phép chạy đủ lại: <b>.venv-arch 33 lỗi / 1.270 test, .venv 20 lỗi / 1.148 test, đúng bằng tập lỗi có sẵn, 0 lỗi mới</b> (kể cả sau đợt nhập IFC và chuyển timeout).</td></tr>
 <tr><td><code>.venv</code></td><td>20</td><td>20 / 1.125 test; tập lỗi giống hệt trước đợt thay đổi</td><td class="ok">0</td></tr>
 </table>
 <p>Lỗi còn lại có sẵn từ trước, nguyên nhân thấy trong log: thiếu <code>cadquery</code> trong môi trường kiến trúc (5), CAD worker bị crash/hết bộ nhớ (3), xung đột phiên bản thư viện OCP (1), và các test <code>fabric</code>, <code>materials_3d</code>, <code>scene3d</code> phụ thuộc môi trường/mạng. Tôi không cài <code>cadquery</code> vào môi trường kiến trúc vì sẽ xung đột với thư viện OCP đang dùng.</p>
@@ -164,6 +164,16 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <li><b>structure</b>: đọc <code>structure_results.csv/.json</code> do kỹ sư kết cấu cung cấp (thả vào <code>inputs/data/structure_calc/</code>), so từng cột, dầm, móng với mô hình: mô hình nhỏ hơn bản tính, cấu kiện vượt khả năng theo kỹ sư (hệ số sử dụng &gt; 1), cấu kiện chỉ có một phía. Ngưỡng và sai số nằm trong dữ liệu. <b>Máy không thẩm tra bản tính và không xác nhận kết cấu an toàn</b>; chưa có tệp thì ghi “chờ dữ liệu”. Kiểm bằng bảng có đáp án biết trước (6 cấu kiện, 2 nhỏ hơn, 1 vượt, 1 lạ, 1 thiếu) và đột biến làm test đỏ; thử trên bản sao dự án thật với bảng giả lập (cài lệch 1 cột, 1 vượt khả năng, 1 cấu kiện lạ): báo đúng cả ba, 127/129 khớp. <b>Bảng đó chỉ để thử, không phải số liệu kỹ sư.</b></li>
 <li><b>permit</b>: ghép sẵn thư mục <code>documents/ho_so_xin_phep/</code> (mục lục <code>INDEX.md</code>, <code>index.csv</code> có băm tệp, các tệp được chép theo từng mục) theo danh mục 13 mục trong <code>permit_requirements.json</code>. Mỗi mục có một trạng thái: có sẵn, có nhưng dựa trên giả định (tệp có mà dữ liệu đầu vào chưa đủ), thiếu, chờ người dùng, chờ ký. Chữ ký phải khớp đúng vân tay thiết kế hiện tại. Máy không lập đơn, không ký, và bản mục lục đóng dấu “BẢN NHÁP”. Danh mục là <b>bản tham khảo của công ty, chưa đối chiếu với thủ tục của địa phương nào</b>.</li>
 <li>Trên dự án thật (rev2): 13 mục = 4 có sẵn, 5 có nhưng dựa trên giả định (quy hoạch, khảo sát, 0/43 ngưỡng quy chuẩn, đơn giá mẫu), 3 chờ người dùng (đơn đề nghị, giấy tờ đất, kết quả kết cấu), 1 chờ ký; <b>sẵn sàng nộp: CHƯA</b>. Lần đầu bộ này ghi “có sẵn” cho cả mục dựa trên giả định; lỗi đó bị phát hiện khi đọc kết quả và đã sửa, có test.</li>
+</ul>
+<p>Số bước chạy đủ ở mục 2 vẫn là 12 bước đã đo; các bước mới được đo riêng.</p>
+
+<h2>7b-5. Nhập IFC ngoài, kiểm IFC đầy đủ và giảm hardcode đợt hai <span class="tag">ĐO</span></h2>
+<ul>
+<li><b>Module nhập IFC</b> (<code>cadfabric arch import-ifc &lt;tệp.ifc&gt; --project … --rev rev1</code>): đọc tầng, tường, cột, dầm, sàn, móng, phòng, cửa/cửa đi từ một IFC bất kỳ, dựng <code>design_spec.json</code> theo cấu trúc của hệ thống, giữ nguyên tệp gốc làm <code>build/design.ifc</code> và ghi <code>ifc_import_report.json</code> (đã đọc gì, suy gì, bỏ gì). Mọi phần tử mang trạng thái <b>IMPORTED</b> (chưa ai xác nhận); không ghi đè revision có sẵn. Vĩ độ/kinh độ và hướng bắc lấy từ IFC nếu có, giúp phân tích nắng không phải đoán. Quy tắc suy luận ở <code>ifc_import_rules.json</code>.</li>
+<li><b>Kiểm vòng tròn trên thiết kế thật</b> (nhập lại chính IFC của dự án rồi so với design_spec gốc): số lượng khớp hết (5 tầng, 32 tường, 64 cột, 64 dầm, 5 sàn, 16 móng, 19 phòng, 21 cửa); sai lệch hình học 0 mm với tường, cột, dầm, sàn, phòng, cửa (sau khi trừ phép dịch gốc tọa độ được ghi trong báo cáo); cửa gán đúng tường chủ 21/21. Bản nhập vượt kiểm cấu trúc design_spec (0 lỗi) và chạy được các bước va chạm, nắng, kết cấu, hồ sơ phép.</li>
+<li><b>Điểm yếu đã đo:</b> khi IFC không có Pset IsExternal, tường ngoài được suy từ chu vi sàn+tường; đúng 25/32 tường (7 tường sai đều là tường ngoài bị gán là tường trong: tường sau lùi vào, sân thượng, lô gia). Cách suy theo phòng kề đạt 23/32 nên không dùng mặc định. Không khôi phục: cầu thang, lan can, hệ MEP, ốp mặt dựng, cấu tạo tường, ranh đất (suy từ khối nhà, ghi ASSUMED). Mới thử trên IFC do chính hệ thống tạo; <b>chưa thử trên IFC của phần mềm khác</b>.</li>
+<li><b>Kiểm IFC đầy đủ luật EXPRESS</b> (trước đây bỏ qua vì thiếu <code>pytest</code>): tải <code>pytest</code> ra thư mục tạm (không cài vào môi trường), mô hình thật <b>0 vi phạm</b> sau 2,2 giây; bộ kiểm bắt được lỗi cố ý (độ dài âm), có test (tự bỏ qua nếu máy không có <code>pytest</code>). Mở bằng FreeCAD: <b>không làm được</b> vì bản FreeCAD trên máy thiếu mô-đun nhập IFC.</li>
+<li><b>Hardcode đợt hai:</b> chuyển 84 giá trị <code>timeout=</code> trong lời gọi hàm của 25 tệp sang thanh ghi tunables bằng công cụ phân tích cú pháp (chỉ thay lời gọi thật, không đụng chuỗi mã chạy trong Blender/Docker); giá trị mặc định giữ nguyên, nay chỉnh được theo cấu hình/dự án/biến môi trường. Mốc chặn hạ từ 106 xuống <b>22</b> (còn lại là giá trị mặc định tham số hàm, người gọi vẫn ghi đè được). 37 danh sách từ khóa còn lại là khớp thông báo lỗi và mã chạy trong Blender nên giữ. Cách này chưa chạy lại các tác vụ dài thật (render, build mech) sau khi đổi; chỉ chạy bộ test.</li>
 </ul>
 <p>Số bước chạy đủ ở mục 2 vẫn là 12 bước đã đo; các bước mới được đo riêng.</p>
 
