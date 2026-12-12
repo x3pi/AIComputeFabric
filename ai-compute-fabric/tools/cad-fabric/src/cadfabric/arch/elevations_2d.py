@@ -227,7 +227,7 @@ def elevation_scene(spec, side, cls=None) -> dict:
         z0 = s["elevation_mm"] + float(op.get("sill_height_mm") or 0)
         z1 = z0 + float(op["height_mm"])
         door = op.get("kind") == "door"
-        fill = COLOR["door"] if (door and "GLASS" not in str(op.get("sku", "")).upper() and "SHOP" not in str(op.get("sku", "")).upper()) else (COLOR["glass_f1"] if s["elevation_mm"] == 0 else COLOR["glass_up"])
+        fill = COLOR["door"] if (door and "WOOD" in str(op.get("sku", "")).upper()) else (COLOR["glass_f1"] if s["elevation_mm"] == 0 else COLOR["glass_up"])   # only wooden leaves are drawn solid
         prims.append(_prim_poly([(lo, z0), (hi, z0), (hi, z1), (lo, z1)], "A-DOOR" if door else "A-WIND", fill, frame, 14.0, op["id"]))
         n = max(1, int(opening_bays(op)))
         for i in range(1, n):
@@ -262,6 +262,28 @@ def elevation_scene(spec, side, cls=None) -> dict:
             t = str(fe.get("text") or "").strip()
             if t and side == "front":
                 prims.append(_prim_text(((lo + hi) / 2, (z0 + z1) / 2 - 60), t, 200.0, "m", "A-FACADE", True, "#FFFFFF"))
+    # railings parallel to this face and near it (balconies, terraces)
+    r_axis = "x" if side in ("front", "rear") else "y"
+    for rl in spec.get("railings") or []:
+        s_r = storeys.get(rl.get("storey_id"))
+        (ax, ay), (bx, by) = rl["start_mm"], rl["end_mm"]
+        if not s_r or abs((by - ay) if r_axis == "x" else (bx - ax)) > AXIS_EPS_MM or abs((bx - ax) if r_axis == "x" else (by - ay)) < 250:
+            continue
+        coord = ay if r_axis == "x" else ax
+        d = {"front": coord - gminy, "rear": gmaxy - coord, "left": coord - gminx, "right": gmaxx - coord}[side]
+        if d > NEAR_FACE_MM:
+            continue
+        ua, ub = uf(ax, ay) - u0, uf(bx, by) - u0
+        lo, hi = min(ua, ub), max(ua, ub)
+        z0, z1 = s_r["elevation_mm"], s_r["elevation_mm"] + float(rl.get("height_mm") or 1100)
+        iron = rl.get("style") == "iron_baluster"
+        prims.append(_prim_poly([(lo, z0), (hi, z0), (hi, z1), (lo, z1)], "A-RAIL", None if iron else "#E0F2FE", "#0284C7" if not iron else "#1E293B", 8.0))
+        if iron:
+            for i in range(1, 14):
+                x = lo + (hi - lo) * i / 14.0
+                prims.append(_prim_line((x, z0), (x, z1), "A-RAIL", "#1E293B", 5.0))
+    if not drawn:
+        prims.append(_prim_text((span / 2, top / 2), "Không có lỗ mở trên mặt này (tường giáp ranh / tường kín)", 200.0, "m", "A-TEXT", False, "#64748B"))
     # levels (left) and overall dimension (right)
     for sid, s in sorted(storeys.items(), key=lambda kv: kv[1]["elevation_mm"]):
         z = s["elevation_mm"]
@@ -481,7 +503,7 @@ def to_dxf(scenes, path, gap=6000.0) -> str:
     for sc in scenes:
         for p in sc["prims"]:
             layers.setdefault(p["layer"], 7)
-    pal = {"A-WALL": 7, "A-WALL-CUT": 7, "A-SLAB-CUT": 7, "A-WIND": 5, "A-DOOR": 30, "A-ROOF": 1, "A-FACADE": 40, "A-GRID": 8, "A-DIMS": 3, "A-TEXT": 7, "A-TITL": 7, "A-GRND": 8, "A-COLS": 8, "A-BEAM": 8, "A-STRS": 30}
+    pal = {"A-WALL": 7, "A-WALL-CUT": 7, "A-SLAB-CUT": 7, "A-WIND": 5, "A-DOOR": 30, "A-ROOF": 1, "A-FACADE": 40, "A-GRID": 8, "A-DIMS": 3, "A-TEXT": 7, "A-TITL": 7, "A-GRND": 8, "A-COLS": 8, "A-BEAM": 8, "A-STRS": 30, "A-RAIL": 4}
     for name in layers:
         doc.layers.add(name=name, color=pal.get(name, 7))
     msp = doc.modelspace()
