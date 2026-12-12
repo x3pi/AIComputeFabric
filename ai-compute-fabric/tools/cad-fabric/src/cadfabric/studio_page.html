@@ -755,14 +755,26 @@ async function loadShow(){const box=$("showBox");if(!box)return;const r=await ap
 const NDST={du:["ok","✓ đủ"],thieu:["bad","✗ thiếu"],gia_dinh:["warn","~ đang giả định"],loi:["bad","! sai"]};
 function ndField(n,f){const v=f.value;
   if(n.id==="signers")return `<div class="ndrow"><b>${esc(f.label)}</b><input data-sg="${esc(f.key)}:name" placeholder="Họ tên" value="${esc((v||{}).name||"")}"><input data-sg="${esc(f.key)}:cert_no" placeholder="Số chứng chỉ hành nghề" value="${esc((v||{}).cert_no||"")}"></div>`;
+  if(n.id==="permit_local")return `<label class="ndrow"><span>${esc(f.label)}</span><input data-lo="${esc(f.key)}" value="${v==null?"":esc(v)}"></label>`;
   if(n.id==="site_location")return `<label class="ndrow"><span>${esc(f.label)}</span><input data-lc="${esc(f.key)}" ${f.key==="nguon"?'':'type="number" step="any" '}value="${v==null?"":esc(v)}"></label>`;
   return `<label class="ndrow"><span>${esc(f.label)}</span><input data-pl="${esc(f.key)}" ${f.key==="nguon"?'':'type="number" min="0" step="any" '}value="${v==null?"":esc(v)}"></label>`}
+function ndCtx(n){const bl=(n.blocks||[]).map(b=>b.rect_mm.join(",")+","+b.height_mm).join("\n");
+  return `<div class="ndform"><label class="ndrow"><span>Nguồn số liệu (bản đồ, khảo sát, ảnh hiện trạng…)</span><input data-cx="nguon" value=""></label>
+   <label class="ndrow"><span>Mỗi dòng một khối lân cận: x0,y0,x1,y1,cao (mm, toạ độ mô hình)</span><textarea data-cx="blocks" rows="3" style="width:100%">${esc(bl)}</textarea></label>
+   <label class="ndrow"><span><input type="checkbox" data-cx="none"> Xác nhận KHÔNG có công trình lân cận</span></label><button data-save="site_context">Lưu</button></div>`}
+function ndRules(n){const rs=(n.rules||[]);if(!rs.length)return"";
+  return `<details class="ndrules"><summary>Xác nhận từng ngưỡng (${rs.filter(r=>r.status==="VERIFIED").length}/${rs.length} đã xác nhận)</summary>
+   <div class="small mut">Chỉ người có chuyên môn: ghi họ tên, số chứng chỉ và điều khoản gốc. Máy không tự xác nhận.</div>
+   <div class="ndr0"><input id="rcPerson" placeholder="Họ tên người xác nhận"> <input id="rcCert" placeholder="Số chứng chỉ"></div>
+   ${rs.map(r=>`<div class="ndrow"><b>${esc(r.name)}</b> <code>${esc(JSON.stringify(r.value))}</code> <span class="chip ${r.status==="VERIFIED"?"ok":r.status==="REJECTED"?"bad":"warn"}">${esc(r.status)}</span>
+     <div class="small mut">${esc(r.source)}</div><input data-rcc="${esc(r.name)}" placeholder="Điều khoản/văn bản gốc (bắt buộc khi xác nhận)">
+     <button data-rc="${esc(r.name)}:VERIFIED">Xác nhận</button> <button data-rc="${esc(r.name)}:REJECTED">Từ chối</button></div>`).join("")}</details>`}
 function ndCard(n){const st=NDST[n.status]||["",n.status];
-  const form=(n.fields||[]).length?`<div class="ndform">${n.fields.map(f=>ndField(n,f)).join("")}<button data-save="${esc(n.id)}">Lưu</button></div>`:"";
-  const up=/^(planning_cert|site_survey|structure_calc)$/.test(n.id)?`<div class="ndup"><button data-up="${esc(n.id)}">📎 Đính kèm tệp</button> <span class="mut small">${esc(n.accepts)} · tối đa 5 MB mỗi tệp</span>${(n.files||[]).map(f=>`<div class="ndf">${esc(f)} <a data-del="${esc(n.id)}:${esc(f)}" title="Xóa tệp">✕</a></div>`).join("")}</div>`:"";
+  const form=n.id==="site_context"?ndCtx(n):(n.fields||[]).length?`<div class="ndform">${n.fields.map(f=>ndField(n,f)).join("")}<button data-save="${esc(n.id)}">Lưu</button></div>`:"";
+  const up=/^(planning_cert|site_survey|structure_calc|permit_local|site_context|peer_package)$/.test(n.id)?`<div class="ndup"><button data-up="${esc(n.id)}">📎 Đính kèm tệp</button> <span class="mut small">${esc(n.accepts)} · tối đa 5 MB mỗi tệp</span>${(n.files||[]).map(f=>`<div class="ndf">${esc(f)} <a data-del="${esc(n.id)}:${esc(f)}" title="Xóa tệp">✕</a></div>`).join("")}</div>`:"";
   return `<div class="ndc ${st[0]}"><div class="ndh"><span class="chip ${st[0]}">${st[1]}</span> <b>${esc(n.title_vi)}</b> <span class="mut small">· bước ${esc(n.step)}</span></div>
    <div class="small">${esc(n.why_vi)}</div><div class="small mut" style="margin-top:3px">${esc(n.detail)}</div>
-   ${n.status!=="du"?`<div class="small" style="margin-top:4px"><b>Cần:</b> ${esc(n.how_vi)}${n.put_in?` <code>${esc(n.put_in)}</code>`:""}</div>`:""}${form}${up}</div>`}
+   ${n.status!=="du"?`<div class="small" style="margin-top:4px"><b>Cần:</b> ${esc(n.how_vi)}${n.put_in?` <code>${esc(n.put_in)}</code>`:""}</div>`:""}${form}${n.id==="norm_verification"?ndRules(n):""}${up}</div>`}
 async function loadNeeds(){const box=$("needsBox");if(!box)return;const r=await api("/api/arch/data_needs"+revQ());if(!$("needsBox"))return;
   if(!r.ok){box.innerHTML=`<div class="err small">${esc(r.d.error||"không đọc được")}</div>`;return}
   const d=r.d,sm=d.summary,open=sm.blocking_open.length;
@@ -771,9 +783,15 @@ async function loadNeeds(){const box=$("needsBox");if(!box)return;const r=await 
   box.innerHTML=`<p class="small mut" style="margin:0 0 8px">Luồng không tự bịa các số liệu này. Thiếu mục nào thì bước liên quan vẫn chạy nhưng ghi rõ "giả định", và hồ sơ không được coi là đạt chuẩn chuyên nghiệp.</p>`+d.needs.map(ndCard).join("");
   box.querySelectorAll("[data-save]").forEach(b=>b.onclick=async()=>{const id=b.dataset.save,body={};
     if(id==="signers"){const o={};box.querySelectorAll("[data-sg]").forEach(i=>{const[k,f]=i.dataset.sg.split(":");(o[k]=o[k]||{})[f]=i.value});body.signers=o}
+    else if(id==="permit_local"){const o={};box.querySelectorAll("[data-lo]").forEach(i=>{o[i.dataset.lo]=i.value});body.local=o}
+    else if(id==="site_context"){const g=k=>box.querySelector('[data-cx="'+k+'"]');const bl=g("blocks").value.split("\n").map(l=>l.trim()).filter(Boolean).map((l,i)=>{const v=l.split(",").map(Number);return{id:"N"+(i+1),rect_mm:v.slice(0,4),height_mm:v[4]}});
+      body.context={nguon:g("nguon").value,none:g("none").checked,blocks:bl}}
     else if(id==="site_location"){const o={};box.querySelectorAll("[data-lc]").forEach(i=>{o[i.dataset.lc]=i.value});body.location=o}
     else{const o={};box.querySelectorAll("[data-pl]").forEach(i=>{if(i.value!=="")o[i.dataset.pl]=i.value});body.planning=o}
     const x=await api("/api/arch/data_needs/save",body);if(!x.ok){msg(esc(x.d.error||"không lưu được"),"err");return}toast("Đã lưu ✓");loadNeeds()});
+  box.querySelectorAll("[data-rc]").forEach(b=>b.onclick=async()=>{const[name,status]=b.dataset.rc.split(":");const g=sel=>box.querySelector(sel);
+    const x=await api("/api/arch/data_needs/save",{rule:{name,status,person:g("#rcPerson").value,cert_no:g("#rcCert").value,clause:g('[data-rcc="'+name+'"]').value}});
+    if(!x.ok){msg(esc(x.d.error||"không lưu được"),"err");return}toast("Đã ghi ✓");loadNeeds()});
   box.querySelectorAll("[data-up]").forEach(b=>b.onclick=()=>{const id=b.dataset.up,inp=document.createElement("input");inp.type="file";inp.multiple=true;
     inp.onchange=async()=>{for(const f of inp.files){if(f.size>5e6){toast("Bỏ qua "+f.name+": lớn hơn 5 MB (chép thẳng vào thư mục dự án).");continue}
       const b64=await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result).split(",")[1]||"");fr.readAsDataURL(f)});

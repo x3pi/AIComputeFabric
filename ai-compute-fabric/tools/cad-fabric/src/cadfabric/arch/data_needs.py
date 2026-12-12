@@ -256,12 +256,17 @@ def needs(project_dir: str, rev: str = "", compare: bool = False) -> list:
     except Exception:  # noqa: BLE001 - report instead of crash
         src = {}
     unv = sorted(k for k, (_s, st_) in src.items() if str(st_).upper() != "VERIFIED")
+    try:
+        vals = {k: v for k, v in load_design_rules().items() if k != "_sources"}
+    except Exception:  # noqa: BLE001
+        vals = {}
     n = _need("norm_verification", "codecheck", "Xác nhận ngưỡng quy chuẩn theo điều khoản",
               "Các cổng kiểm đang dùng ngưỡng đánh dấu ASSUMED (thông lệ, chưa đối chiếu điều khoản). Kết quả 'đạt' chỉ có nghĩa đạt theo ngưỡng đó, đến khi một người có chuyên môn xác nhận từng ngưỡng.",
               "Với mỗi ngưỡng: ghi điều khoản, văn bản, năm và đặt status VERIFIED trong design_rules.json của thư mục tiêu chuẩn văn phòng (office_standards).",
               "du" if src and not unv else "gia_dinh", "%d/%d ngưỡng đã xác nhận" % (len(src) - len(unv), len(src)),
               put_in="<thư mục văn phòng>/design_rules.json", accepts="JSON: {rules:{tên:{status:VERIFIED, source:'điều khoản…'}}}")
     n["unverified"] = unv
+    n["rules"] = [{"name": k, "value": vals.get(k), "source": src[k][0], "status": str(src[k][1]).upper()} for k in sorted(src)]
     out.append(n)
 
     # 4. unit prices -> engine.project_pricebook reads <project>/pricebook.json

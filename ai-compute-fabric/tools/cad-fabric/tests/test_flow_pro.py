@@ -307,6 +307,27 @@ class TestWebApi(_P):
     class _S:
         local = True
 
+    def test_new_forms_via_api(self):
+        from unittest import mock
+        from cadfabric import web_arch as W
+        S = self._S()
+        code, d = W.data_needs_save(S, self.pd, {"local": {"dia_phuong": "HN", "nguon_danh_muc": "QĐ", "nguoi_doi_chieu": "A", "chung_chi": ""}})
+        self.assertEqual(code, 400)
+        code, d = W.data_needs_save(S, self.pd, {"local": {k: "v" for k in DN.LOCAL_KEYS}})
+        self.assertEqual(code, 200)
+        code, d = W.data_needs_save(S, self.pd, {"context": {"nguon": "kh", "none": True, "blocks": []}})
+        self.assertEqual(code, 200)
+        by = {x["id"]: x["status"] for x in W.data_needs_state(S, self.pd, {})[1]["needs"]}
+        self.assertEqual((by["permit_local"], by["site_context"]), ("du", "du"))
+        self.assertIn("peer_package", {x["id"] for x in W.data_needs_state(S, self.pd, {"compare": ["1"]})[1]["needs"]})
+        with tempfile.TemporaryDirectory() as off, mock.patch.dict(os.environ, {"CADFABRIC_OFFICE_DIR": off}):
+            nv = {x["id"]: x for x in W.data_needs_state(S, self.pd, {})[1]["needs"]}["norm_verification"]
+            name = nv["rules"][0]["name"]
+            self.assertEqual(W.data_needs_save(S, self.pd, {"rule": {"name": name, "status": "VERIFIED", "person": "A", "cert_no": "1", "clause": ""}})[0], 400)
+            self.assertEqual(W.data_needs_save(S, self.pd, {"rule": {"name": name, "status": "VERIFIED", "person": "A", "cert_no": "1", "clause": "điều 3"}})[0], 200)
+            nv = {x["id"]: x for x in W.data_needs_state(S, self.pd, {})[1]["needs"]}["norm_verification"]
+            self.assertEqual(nv["detail"], "1/%d ngưỡng đã xác nhận" % len(nv["rules"]))
+
     def test_state_save_and_refuse_remote(self):
         from cadfabric import web_arch as W
         code, d = W.data_needs_state(self._S(), self.pd, {})
