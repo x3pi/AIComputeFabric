@@ -228,6 +228,7 @@ from cadfabric.arch.cost_vn import estimate_project_cost, export_cost_deliverabl
 from cadfabric.arch.viewer_bridge import export_glb_and_element_map
 from cadfabric.arch.drawings_2d import generate_smart_svg_floorplans, generate_dxf_drawings, generate_pdf_and_png_sheets
 from cadfabric.arch.stage_scorecard import write_stage_scorecard
+from cadfabric.arch.elevations_2d import generate_elevation_section_set
 from cadfabric.visual_judge import items_from_arch_spec, run_visual_judge, check_drawing_sheet_margins
 
 spec = JOB["spec"]
@@ -292,6 +293,7 @@ with open(chk_path, "w", encoding="utf-8") as fc:
     json.dump(chk_res, fc, ensure_ascii=False, indent=2)
 dxf_files = generate_dxf_drawings(spec, JOB["drawings_dir"])
 pdf_res = generate_pdf_and_png_sheets(spec, qto_res, est_res, chk_res, JOB["drawings_dir"])
+elev_res = generate_elevation_section_set(spec, JOB["drawings_dir"])          # 4 elevations + transverse sections, tied to the same spec
 
 som_png = os.path.join(JOB["build_dir"], "som_visual_judge.png")
 vj_res = run_visual_judge(items_from_arch_spec(spec), som_png, check_connectivity=False)
@@ -328,7 +330,8 @@ OUT = {
     "viewer": glb_res,
     "drawings": {
         "svgs": svg_files,
-        "dxfs": dxf_files,
+        "dxfs": dxf_files + [f for f in elev_res["files"] if f.endswith(".dxf")],
+        "elevation_check": elev_res["check"],
         "pdf": pdf_res["pdf_path"],
         "sheet_pngs": pdf_res["sheet_pngs"],
     },
