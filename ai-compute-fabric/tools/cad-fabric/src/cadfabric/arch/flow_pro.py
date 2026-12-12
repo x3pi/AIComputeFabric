@@ -345,14 +345,22 @@ def step_coordination(pd, rev, p, log):
         with open(rp, "w", encoding="utf-8") as f:
             json.dump(rules, f)
         env = dict(os.environ, PYTHONPATH=os.pathsep.join([os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))] + [x for x in [os.environ.get("PYTHONPATH")] if x]))
-        r = subprocess.run([py, "-m", "cadfabric.arch.clash3d", ifc, out, "--rules", rp, "--name", str(_spec(pd, rev).get("project_id") or "cadfabric")],
+        extra = []                                     # other disciplines' IFC files of the same project: inputs/data/federated_models/federation.json
+        fed = _rd(os.path.join(os.path.abspath(pd), "inputs", "data", "federated_models", "federation.json")) or {}
+        for md in fed.get("models") or []:
+            fp = os.path.join(os.path.abspath(pd), "inputs", "data", "federated_models", os.path.basename(str(md.get("file") or "")))
+            if os.path.isfile(fp):
+                extra += ["--model", "%s:%s:%s" % (str(md.get("label") or os.path.splitext(os.path.basename(fp))[0]).replace(":", "_"), md.get("discipline") or "-", fp)]
+            else:
+                log("⚠ federation.json nêu tệp không có: %s" % md.get("file"))
+        r = subprocess.run([py, "-m", "cadfabric.arch.clash3d", ifc, out, "--rules", rp, "--name", str(_spec(pd, rev).get("project_id") or "cadfabric")] + extra,
                            capture_output=True, text=True, timeout=tunables.get("arch.clash_timeout_s", pd), env=env, **NOWIN)
     if r.returncode != 0:
         raise RuntimeError("kiểm va chạm lỗi (%s): %s" % (py, (r.stderr or r.stdout)[-600:]))
     rep = _rd(os.path.join(out, "clash_report.json")) or {}
     c = rep.get("counts") or {}
-    log("💥 va chạm 3D: %s cứng (hard), %s thiết bị gắn bề mặt (soft), %s cấu kiện, %ss" % (c.get("hard"), c.get("soft"), c.get("elements"), rep.get("seconds")))
-    return {"hard": c.get("hard"), "soft": c.get("soft"), "total": c.get("total"), "by_pair": c.get("by_pair"), "elements": c.get("elements"), "seconds": rep.get("seconds")}
+    log("💥 va chạm 3D: %s cứng (hard), %s thiết bị gắn bề mặt (soft), %s chưa chứng minh được (unverified: lưới không kín), %s cấu kiện, %ss" % (c.get("hard"), c.get("soft"), c.get("unverified", 0), c.get("elements"), rep.get("seconds")))
+    return {"hard": c.get("hard"), "soft": c.get("soft"), "unverified": c.get("unverified", 0), "total": c.get("total"), "by_pair": c.get("by_pair"), "elements": c.get("elements"), "seconds": rep.get("seconds")}
 
 
 def step_sun(pd, rev, p, log):

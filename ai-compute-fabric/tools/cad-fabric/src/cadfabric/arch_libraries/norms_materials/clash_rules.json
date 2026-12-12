@@ -106,6 +106,22 @@
     [
       "IfcWall",
       "IfcStairFlight"
+    ],
+    [
+      "IfcWallStandardCase",
+      "IfcStairFlight"
+    ],
+    [
+      "IfcWallStandardCase",
+      "IfcColumn"
+    ],
+    [
+      "IfcWallStandardCase",
+      "IfcFooting"
+    ],
+    [
+      "IfcWallStandardCase",
+      "IfcBeam"
     ]
   ],
   "tolerance_mm": 5.0,
@@ -179,5 +195,17 @@
       "IfcWallStandardCase"
     ]
   ],
-  "_note_soft": "soft = thiết bị gắn/âm vào bề mặt (đèn, ổ cắm, công tắc, tủ điện × sàn/trần/tường): thường chủ ý nhưng vẫn liệt kê để KS phối hợp xác nhận chi tiết lắp; hard = còn lại."
+  "_note_soft": "soft = thiết bị gắn/âm vào bề mặt (đèn, ổ cắm, công tắc, tủ điện × sàn/trần/tường): thường chủ ý nhưng vẫn liệt kê để KS phối hợp xác nhận chi tiết lắp; hard = còn lại.",
+  "federation": {
+    "skip_classes": [
+      "IfcOpeningElement",
+      "IfcVirtualElement",
+      "IfcSpace",
+      "IfcAnnotation",
+      "IfcGrid",
+      "IfcFurnishingElement",
+      "IfcFurniture"
+    ],
+    "_note": "Khi ghép nhiều tệp: tệp có discipline cố định thì mọi cấu kiện của tệp thuộc bộ môn đó, trừ các lớp trong skip_classes."
+  }
 }

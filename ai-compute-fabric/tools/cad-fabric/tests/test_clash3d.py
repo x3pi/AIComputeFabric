@@ -92,6 +92,15 @@ class TestClash3D(unittest.TestCase):
         rules = load_clash_rules(spec={"clash_overrides": {"tolerance_mm": 150}})        # duct penetration is 100/200/100 mm: below 150 on two axes
         self.assertEqual(clash3d.detect(self.ifc, rules)["counts"]["total"], 0)
 
+    def test_ignore_pairs_cover_the_standard_case_twin(self):
+        """Revit exports IfcWallStandardCase; every intended-contact rule written for IfcWall must exist for it too."""
+        from cadfabric.arch.lib_store import load_clash_rules
+        pairs = {frozenset(p) for p in load_clash_rules()["ignore_ifc_pairs"]}
+        for p in list(pairs):
+            if "IfcWall" in p:
+                twin = frozenset("IfcWallStandardCase" if x == "IfcWall" else x for x in p)
+                self.assertIn(twin, pairs, sorted(p))
+
     def test_csv_and_bcf(self):
         from cadfabric.arch import clash3d
         r = clash3d.detect(self.ifc)
@@ -105,6 +114,62 @@ class TestClash3D(unittest.TestCase):
         import xml.dom.minidom
         for n in z.namelist():
             xml.dom.minidom.parseString(z.read(n))                                       # well-formed
+
+
+def _model_file(path, items):
+    """items: [(cls, name, x0,x1,y0,y1,z0,z1)] -> small IFC4 file (mm)."""
+    api = ifcopenshell.api
+    f = ifcopenshell.file(schema="IFC4")
+    api.run("root.create_entity", f, ifc_class="IfcProject", name="p")
+    api.run("unit.assign_unit", f, length={"is_metric": True, "raw": "MILLIMETERS"})
+    ctx = api.run("context.add_context", f, context_type="Model")
+    body = api.run("context.add_context", f, context_type="Model", context_identifier="Body", target_view="MODEL_VIEW", parent=ctx)
+    site = api.run("root.create_entity", f, ifc_class="IfcSite", name="s"); bld = api.run("root.create_entity", f, ifc_class="IfcBuilding", name="b")
+    st = api.run("root.create_entity", f, ifc_class="IfcBuildingStorey", name="L1")
+    api.run("aggregate.assign_object", f, products=[site], relating_object=f.by_type("IfcProject")[0]); api.run("aggregate.assign_object", f, products=[bld], relating_object=site)
+    api.run("aggregate.assign_object", f, products=[st], relating_object=bld)
+    for it in items:
+        _box(f, body, it[0], it[1], *it[2:], st, None)
+    f.write(path)
+
+
+@unittest.skipUnless(HAVE, "needs ifcopenshell + OCP (use .venv-arch)")
+class TestFederated(unittest.TestCase):
+    def test_three_files_cross_discipline_only(self):
+        from cadfabric.arch import clash3d
+        with tempfile.TemporaryDirectory() as td:
+            a, s_, m = (os.path.join(td, n) for n in ("arc.ifc", "str.ifc", "mep.ifc"))
+            _model_file(a, [("IfcWall", "WALL", 0, 4000, 0, 200, 0, 3000), ("IfcWall", "WALL2", 0, 4000, 5000, 5200, 0, 3000)])
+            _model_file(s_, [("IfcBeam", "BEAM", 0, 4000, 1000, 1200, 2500, 2800), ("IfcColumn", "COL_IN_WALL2", 1000, 1300, 5000, 5200, 0, 3000)])
+            _model_file(m, [("IfcPipeSegment", "PIPE_WALL", 1000, 1100, -500, 700, 1000, 1100), ("IfcPipeSegment", "PIPE_BEAM", 2000, 2100, 900, 1500, 2600, 2700),
+                            ("IfcPipeSegment", "PIPE_CLEAR", 3000, 3100, 3000, 3500, 1000, 1100)])
+            models = [{"label": "ARC", "path": a, "discipline": "ARC"}, {"label": "STR", "path": s_, "discipline": "STR"}, {"label": "MEP", "path": m, "discipline": "MEP"}]
+            r = clash3d.detect_federated(models)
+            got = {(c["a_model"], c["a_name"], c["b_model"], c["b_name"]) for c in r["clashes"]}
+            pairs = {frozenset((x[1], x[3])) for x in got}
+            self.assertEqual(pairs, {frozenset(("WALL", "PIPE_WALL")), frozenset(("BEAM", "PIPE_BEAM"))})      # column inside WALL2 is an intended wall-column contact: ignored by rule
+            self.assertTrue(all(c["method"] == "exact" for c in r["clashes"]))
+            vol = {frozenset((c["a_name"], c["b_name"])): c["volume_mm3"] for c in r["clashes"]}
+            self.assertAlmostEqual(vol[frozenset(("WALL", "PIPE_WALL"))], 100 * 200 * 100, delta=20)
+            self.assertAlmostEqual(vol[frozenset(("BEAM", "PIPE_BEAM"))], 100 * 200 * 100, delta=20)         # beam y 1000..1200 inside pipe y 900..1500 -> 200 deep
+            self.assertEqual([m_["elements"] for m_ in r["models"]], [2, 2, 3])
+            # files that do not share coordinates are flagged
+            far = os.path.join(td, "far.ifc"); _model_file(far, [("IfcPipeSegment", "FAR", 900000, 900100, 900000, 900100, 0, 100)])
+            r2 = clash3d.detect_federated([models[0], {"label": "FAR", "path": far, "discipline": "MEP"}])
+            self.assertTrue(r2["coordinate_warnings"])
+
+    def test_inside_out_mesh_still_gives_the_right_volume_and_failed_boolean_is_never_inflated(self):
+        import numpy as np
+        from cadfabric.arch import clash3d
+        v = np.array([[x, y, z] for x in (0., 1000.) for y in (0., 1000.) for z in (0., 1000.)])
+        f = np.array([[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]])
+        mk = lambda faces, off: {"cls": "IfcWall", "name": "x", "verts": v + off, "faces": faces, "min": (v + off).min(0), "max": (v + off).max(0), "model": None}
+        sol_a, sol_b = clash3d._solid(mk(f, 0)), clash3d._solid(mk(f[:, ::-1], 0))          # b has flipped orientation
+        self.assertIsNotNone(sol_a); self.assertIsNotNone(sol_b)
+        self.assertAlmostEqual(clash3d._signed_volume(sol_b), 1e9, delta=1e6)
+        sol_c = clash3d._solid(mk(f[:, ::-1], 500.0))
+        self.assertAlmostEqual(clash3d._common_volume(sol_a, sol_c), 500.0 ** 3, delta=1e6)  # 500^3 overlap
+        self.assertIsNone(clash3d._solid(mk(f[:6], 0)))                                      # open shell (half the faces): no trustworthy solid
 
 
 if __name__ == "__main__":

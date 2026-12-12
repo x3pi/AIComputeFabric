@@ -28,7 +28,7 @@ def discipline_of(ifc_class: str, rules: dict):
     return None
 
 
-def _meshes(ifc_path: str, wanted_classes: set, base_type: str = "IfcElement"):
+def _meshes(ifc_path: str, wanted_classes, base_type: str = "IfcElement", skip_classes=()):
     """-> {guid: {name, cls, verts(Nx3 mm), faces(Mx3), min, max}} for the wanted IFC classes."""
     import ifcopenshell
     import ifcopenshell.geom as geom
@@ -36,7 +36,10 @@ def _meshes(ifc_path: str, wanted_classes: set, base_type: str = "IfcElement"):
     st = geom.settings()
     st.set("use-world-coords", True)
     out = {}
-    els = [e for e in list(f.by_type(base_type)) + (list(f.by_type("IfcSpace")) if "IfcSpace" in wanted_classes else []) if e.is_a() in wanted_classes]
+    if wanted_classes is None:                                   # every element of a whole-discipline model, except the skipped classes
+        els = [e for e in f.by_type(base_type) if e.is_a() not in skip_classes]
+    else:
+        els = [e for e in list(f.by_type(base_type)) + (list(f.by_type("IfcSpace")) if "IfcSpace" in wanted_classes else []) if e.is_a() in wanted_classes]
     it = geom.iterator(st, f, 1, include=els)
     if it.initialize():
         while True:
@@ -78,7 +81,23 @@ def _solid(mesh: dict):
     if not ex.More():
         return None
     mk = BRepBuilderAPI_MakeSolid((getattr(TopoDS, 'Shell_s', None) or TopoDS.Shell)(ex.Current()))
-    return mk.Solid() if mk.IsDone() else None
+    if not mk.IsDone():
+        return None
+    sol = mk.Solid()
+    from OCP.BRepCheck import BRepCheck_Analyzer
+    if _signed_volume(sol) < 0:                                   # inside-out shell (common in exported meshes): flip it
+        sol = sol.Reversed()
+    if not BRepCheck_Analyzer(sol).IsValid() or _signed_volume(sol) <= 0:
+        return None                                               # open/non-manifold mesh: no trustworthy solid
+    return sol
+
+
+def _signed_volume(shape) -> float:
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+    p = GProp_GProps()
+    (getattr(BRepGProp, 'VolumeProperties_s', None) or BRepGProp.VolumeProperties)(shape, p)
+    return p.Mass()
 
 
 def _volume(shape) -> float:
@@ -102,13 +121,58 @@ def detect(ifc_path: str, rules: dict = None, exact: bool = True) -> dict:
         rules = load_clash_rules()
     wanted = {c for cl in rules["disciplines"].values() for c in cl}
     meshes, f = _meshes(ifc_path, wanted)
-    guids = list(meshes)
-    disc = {g: discipline_of(meshes[g]["cls"], rules) for g in guids}
-    # elements of one aggregate / assembly never clash with each other
+    for m in meshes.values():
+        m["model"] = None
+    disc = {g: discipline_of(meshes[g]["cls"], rules) for g in meshes}
     parent = {}
-    for rel in f.by_type("IfcRelAggregates"):
+    for rel in f.by_type("IfcRelAggregates"):                    # elements of one aggregate / assembly never clash with each other
         for ch in rel.RelatedObjects:
             parent[ch.GlobalId] = rel.RelatingObject.GlobalId
+    return _core(meshes, disc, parent, rules, exact)
+
+
+def detect_federated(models: list, rules: dict = None, exact: bool = True) -> dict:
+    """Clash detection across several IFC files of one project (same coordinate system assumed).
+    models: [{"label": "STR", "path": "...ifc", "discipline": "STR" (optional: force every element of the file into that discipline)}]
+    A file without a forced discipline is split by IFC class like `detect`. Pairs are only checked ACROSS the disciplines listed in rules["pairs"]."""
+    if rules is None:
+        from .lib_store import load_clash_rules
+        rules = load_clash_rules()
+    wanted = {c for cl in rules["disciplines"].values() for c in cl}
+    skip = tuple((rules.get("federation") or {}).get("skip_classes", []))
+    meshes, disc, parent, per_model = {}, {}, {}, []
+    for md in models:
+        label = md.get("label") or os.path.splitext(os.path.basename(md["path"]))[0]
+        forced = md.get("discipline")
+        ms, f = _meshes(md["path"], None if forced else wanted, skip_classes=skip)
+        for rel in f.by_type("IfcRelAggregates"):
+            for ch in rel.RelatedObjects:
+                parent[label + ":" + ch.GlobalId] = label + ":" + rel.RelatingObject.GlobalId
+        for g, m in ms.items():
+            k = label + ":" + g
+            m["model"] = label; meshes[k] = m
+            disc[k] = forced or discipline_of(m["cls"], rules)
+        per_model.append({"label": label, "file": os.path.basename(md["path"]), "discipline": forced, "elements": len(ms)})
+    res = _core(meshes, disc, parent, rules, exact)
+    res["models"] = per_model
+    if len(per_model) > 1:                                       # warn when files clearly do not share coordinates
+        boxes = []
+        for md in per_model:
+            ms = [m for m in meshes.values() if m["model"] == md["label"]]
+            if ms:
+                boxes.append((md["label"], np.min([m["min"] for m in ms], 0), np.max([m["max"] for m in ms], 0)))
+        warns = []
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                ov = np.minimum(boxes[i][2], boxes[j][2]) - np.maximum(boxes[i][1], boxes[j][1])
+                if (ov[:2] <= 0).any():
+                    warns.append("%s và %s không chồng lấn trên mặt bằng: có thể hai tệp KHÔNG chung hệ toạ độ, kết quả va chạm vô nghĩa" % (boxes[i][0], boxes[j][0]))
+        res["coordinate_warnings"] = warns
+    return res
+
+
+def _core(meshes: dict, disc: dict, parent: dict, rules: dict, exact: bool) -> dict:
+    guids = list(meshes)
     ignore = {frozenset(p) for p in rules.get("ignore_ifc_pairs", [])}
     soft = {frozenset(p) for p in rules.get("soft_ifc_pairs", [])}
     pairs_ok = {frozenset(p) for p in rules["pairs"]}
@@ -140,29 +204,34 @@ def detect(ifc_path: str, rules: dict = None, exact: bool = True) -> dict:
                 if g not in solids:
                     solids[g] = _solid(meshes[g])
             if solids[gi] is not None and solids[gj] is not None:
-                vol, method = _common_volume(solids[gi], solids[gj]), "exact"
+                v_ex = _common_volume(solids[gi], solids[gj])
+                lim = min(_volume(solids[gi]), _volume(solids[gj]))
+                if v_ex <= lim * 1.001:                                # an intersection can never exceed the smaller solid; otherwise the boolean failed
+                    vol, method = v_ex, "exact"
+                else:
+                    vol, method = min(vol, lim), "aabb_boolean_failed"
         if vol < min_vol:
             continue
         lo = np.maximum(meshes[gi]["min"], meshes[gj]["min"]); hi = np.minimum(meshes[gi]["max"], meshes[gj]["max"])
         clashes.append({
-            "a_guid": gi, "a_name": meshes[gi]["name"], "a_class": meshes[gi]["cls"], "a_discipline": disc[gi],
+            "a_model": meshes[gi].get("model"), "b_model": meshes[gj].get("model"), "a_guid": gi, "a_name": meshes[gi]["name"], "a_class": meshes[gi]["cls"], "a_discipline": disc[gi],
             "b_guid": gj, "b_name": meshes[gj]["name"], "b_class": meshes[gj]["cls"], "b_discipline": disc[gj],
-            "severity": "soft" if frozenset((meshes[gi]["cls"], meshes[gj]["cls"])) in soft else "hard",
+            "severity": ("unverified" if (exact and method != "exact") else "soft" if frozenset((meshes[gi]["cls"], meshes[gj]["cls"])) in soft else "hard"),
             "volume_mm3": round(vol, 1), "depth_mm": round(float(ov.min()), 1), "method": method,
             "point_mm": [round(float(x), 1) for x in (lo + hi) / 2]})
-    clashes.sort(key=lambda c: (c["severity"] != "hard", -c["volume_mm3"]))          # hard first, biggest first
+    clashes.sort(key=lambda c: ({"hard": 0, "soft": 1}.get(c["severity"], 2), -c["volume_mm3"]))          # hard, soft, unverified; biggest first
     by = {}
     for c in clashes:
         k = "%s-%s" % tuple(sorted((c["a_discipline"], c["b_discipline"])))
         by[k] = by.get(k, 0) + 1
     shown = clashes[: int(rules["max_reported"])]
-    return {"clashes": shown, "counts": {"total": len(clashes), "hard": sum(c["severity"] == "hard" for c in clashes), "soft": sum(c["severity"] == "soft" for c in clashes), "reported": len(shown), "by_pair": by, "elements": len(guids),
+    return {"clashes": shown, "counts": {"total": len(clashes), "hard": sum(c["severity"] == "hard" for c in clashes), "soft": sum(c["severity"] == "soft" for c in clashes), "unverified": sum(c["severity"] == "unverified" for c in clashes), "reported": len(shown), "by_pair": by, "elements": len(guids),
                                          "candidates": len(cand), "candidates_truncated": truncated},
             "rules_used": {k: rules[k] for k in ("tolerance_mm", "min_volume_mm3")}}
 
 
 def write_csv(result: dict, path: str) -> str:
-    cols = ["severity", "a_guid", "a_name", "a_class", "a_discipline", "b_guid", "b_name", "b_class", "b_discipline", "volume_mm3", "depth_mm", "method", "point_mm"]
+    cols = ["severity", "a_model", "b_model", "a_guid", "a_name", "a_class", "a_discipline", "b_guid", "b_name", "b_class", "b_discipline", "volume_mm3", "depth_mm", "method", "point_mm"]
     with open(path, "w", newline="", encoding="utf-8-sig") as fh:
         w = csv.writer(fh)
         w.writerow(cols)
@@ -198,10 +267,18 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="clash3d")
     ap.add_argument("ifc"); ap.add_argument("out_dir"); ap.add_argument("--rules"); ap.add_argument("--no-exact", action="store_true")
     ap.add_argument("--name", default="cadfabric")
+    ap.add_argument("--model", action="append", default=[], help="extra IFC file of another discipline: LABEL:DISC:path (DISC = ARC|STR|MEP or - to split by IFC class); the main ifc is class-split unless it is `-`")
     a = ap.parse_args(argv)
     rules = json.load(open(a.rules, encoding="utf-8")) if a.rules else None
     t0 = time.time()
-    res = detect(a.ifc, rules, exact=not a.no_exact)
+    if a.model:
+        models = ([] if a.ifc == "-" else [{"label": "MODEL", "path": a.ifc}])
+        for spec in a.model:
+            label, disc, path = spec.split(":", 2)
+            models.append({"label": label, "path": path, "discipline": None if disc in ("-", "") else disc})
+        res = detect_federated(models, rules, exact=not a.no_exact)
+    else:
+        res = detect(a.ifc, rules, exact=not a.no_exact)
     res["seconds"] = round(time.time() - t0, 1)
     os.makedirs(a.out_dir, exist_ok=True)
     with open(os.path.join(a.out_dir, "clash_report.json"), "w", encoding="utf-8") as f:
