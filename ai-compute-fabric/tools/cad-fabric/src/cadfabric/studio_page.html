@@ -33,7 +33,7 @@ textarea.json{width:100%;min-height:62vh;font:12px/1.4 ui-monospace,Menlo,Consol
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.mut{color:var(--mut)}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
 .chip{display:inline-block;padding:1px 7px;border-radius:9px;font-size:11px;font-weight:700;background:#e2e8f0;color:#334155;white-space:nowrap}
 .chip.XONG,.chip.MẪU_THẬT,.chip.ok{background:#d1fae5;color:#047857}.chip.CŨ,.chip.MỘT_PHẦN,.chip.MẪU_KHÔNG_VỪA{background:#fef3c7;color:#92400e}
-.chip.LỖI,.chip.KHỐI_VẼ,.chip.bad{background:#fee2e2;color:#b91c1c}.chip.ĐANG_CHẠY{background:#dbeafe;color:#1d4ed8}.chip.CHƯA_CHẠY,.chip.TẮT,.chip.CHƯA_DỰNG_CẢNH,.chip.ĐÃ_GỠ{background:#e2e8f0}
+.chip.warn{background:#fef3c7;color:#92400e}.chip.LỖI,.chip.KHỐI_VẼ,.chip.bad{background:#fee2e2;color:#b91c1c}.chip.ĐANG_CHẠY{background:#dbeafe;color:#1d4ed8}.chip.CHƯA_CHẠY,.chip.TẮT,.chip.CHƯA_DỰNG_CẢNH,.chip.ĐÃ_GỠ{background:#e2e8f0}
 .steps{display:flex;gap:10px;overflow-x:auto;padding-bottom:8px;align-items:stretch}.step{min-width:230px;max-width:260px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#ffffff;display:flex;flex-direction:column;gap:5px}
 .step .t{font-weight:600}.step .arrow{color:var(--mut)}.step.off{opacity:.62}.step input[type=number]{width:80px}.step .ps label{display:block;font-size:12px;color:var(--mut)}
 pre.log{background:#fff1e3;border:1px solid var(--line);border-radius:6px;padding:8px;max-height:240px;overflow:auto;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;margin:6px 0}
@@ -73,6 +73,10 @@ button.big{font-size:15px;padding:9px 18px;border-radius:8px;font-weight:600}
 .panel{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#ffffff;margin-bottom:12px}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-top:10px}.lbl{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin-bottom:4px}
 .ps label{display:block;font-size:12px;color:var(--mut);margin-bottom:4px}.ps input[type=number]{width:90px}
+details.needs .ndc{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:6px 0;background:var(--panel)}
+details.needs .ndc.bad{border-left:4px solid var(--bad)}details.needs .ndc.warn{border-left:4px solid var(--warn)}details.needs .ndc.ok{border-left:4px solid var(--ok)}
+.ndrow{display:flex;gap:8px;align-items:center;margin:3px 0}.ndrow>span,.ndrow>b{min-width:230px}.ndrow input{flex:1;min-width:0}
+.ndform{margin-top:6px}.ndup{margin-top:6px}.ndf{display:inline-block;margin:2px 8px 0 0;padding:1px 8px;border:1px solid var(--line);border-radius:10px;font-size:12px}.ndf a{cursor:pointer;color:var(--bad);margin-left:4px}
 details.fold{border-top:1px solid var(--line);padding:10px 0}details.fold>summary{cursor:pointer;font-weight:600;list-style:none}details.fold>summary::before{content:"▸ ";color:var(--mut)}details.fold[open]>summary::before{content:"▾ "}
 .frow{display:flex;gap:8px;align-items:center;padding:2px 0}.fname{cursor:pointer;flex:1;min-width:0}.fname:hover{color:var(--accent)}.fsrc{font-size:11px;color:#64748b;white-space:nowrap}.fdl{color:var(--mut);text-decoration:none;font-size:12px}.fdl:hover{color:var(--accent)}
 #t-run>.cde,#t-run>.hero{display:none}#pipeMore{margin-top:14px}
@@ -658,6 +662,7 @@ function pipeRefresh(){const R=RUN;if(!R||!R.project){$("pipeMain").innerHTML='<
    :done===en.length?{cls:"ok",icon:"✓",hl:`Hồ sơ ${esc(rev)} đã hoàn thành cả ${en.length} bước`,sub:"Muốn làm lại bước nào, bấm bước đó rồi chọn Chạy riêng / Chạy từ đây.",btn:'<button class="big" id="pipeRerun">↻ Chạy lại từ đầu</button>'}
    :{cls:"next",icon:"🚰",hl:`Đường ống ${en.length} bước · mới xong ${done}/${en.length}`,sub:(R.profile&&R.profile.id!=="arch")?"① Điền yêu cầu ở bước 1 ② Bấm từng bước để chỉnh tham số ③ Bấm Chạy — máy dừng ở bước có điểm dừng (Người duyệt) chờ bạn quyết, rồi bấm Chạy tiếp.":"① Đề bài đã có phương án ② Bấm từng bước để chỉnh tham số ③ Bấm Chạy — máy đi lần lượt từng bước.",btn:'<button class="pri big" id="pipeGo">▶ Chạy đường ống</button>'};
   let h=cdeStrip()+`<div class="hero ${hero.cls}"><div class="row"><span class="hicon">${hero.icon}</span><div style="flex:1;min-width:0"><div class="hl">${hero.hl}</div><div class="sub">${hero.sub}</div></div>${hero.btn}</div></div>`;
+  if(CAP("needs"))h+=`<details class="fold needs" id="dNeeds"><summary>📥 Cần bạn cung cấp <span class="mut" id="ndCount"></span></summary><div id="needsBox"><p class="mut small">Đang kiểm tra…</p></div></details>`;
   h+=`<details class="fold show" id="dShow" open><summary>🖼 Ảnh &amp; video đã render <span class="mut" id="shCount"></span></summary><div id="showBox"><p class="mut small">Đang tìm ảnh…</p></div></details>`;
   if(CAP("brief"))h+=`<details class="fold" id="dBrief"><summary>① Đề bài &amp; ảnh mẫu đầu vào <span class="mut">· sửa ở đây cũng được, tự lưu</span></summary><div id="pipeIn"></div></details>`;
   if(CAP("options"))h+=`<div id="pipeOptions"></div>`;
@@ -668,7 +673,7 @@ function pipeRefresh(){const R=RUN;if(!R||!R.project){$("pipeMain").innerHTML='<
   if($("pipeRerun"))$("pipeRerun").onclick=()=>startRun({params:runParams()});
   if($("pipeStop"))$("pipeStop").onclick=async()=>{const r=await api("/api/arch/job/stop",{});toast(esc(r.d.note||r.d.error||""))};
   document.querySelectorAll("#pipeMain [data-node]").forEach(b=>b.onclick=()=>{RSEL=b.dataset.node;document.querySelectorAll("#pipeMain [data-node]").forEach(x=>x.classList.toggle("sel",x===b));$("pipeDetail").innerHTML=pipeDetail(RUN.steps.find(s=>s.id===b.dataset.node),running);bindPipeDetail(running)});
-  bindPipeDetail(running);if(CAP("options"))loadPipeOptions(rev);loadShow()}
+  bindPipeDetail(running);if(CAP("options"))loadPipeOptions(rev);loadShow();if(CAP("needs"))loadNeeds()}
 /* ---------- vòng nhiều phương án: máy đã thử 3 chiến lược lõi và chấm Pareto — người dùng xem bảng và đổi ý được ---------- */
 async function loadPipeOptions(rev){const el=$("pipeOptions");if(!el)return;el.innerHTML="";
   const r=await api("/api/arch/options?rev="+encodeURIComponent(rev||""));
@@ -746,6 +751,34 @@ async function loadShow(){const box=$("showBox");if(!box)return;const r=await ap
      ${im.length?`<div class="gal">${im.map((f,i)=>`<a class="gi" data-sh="${gi}:${i}" title="${esc(f.name)} · bấm để xem lớn"><img loading="lazy" src="/api/raw?path=${encodeURIComponent(f.rel)}" alt="${esc(f.name)}"><span>${esc(f.name)}</span></a>`).join("")}</div>`:""}
      ${vd.map(f=>`<div><video controls preload="metadata" src="/api/raw?path=${encodeURIComponent(f.rel)}"></video><div class="mut small">${esc(f.name)} · ${fsz(f.size)} · <a class="fdl" href="/api/download?path=${encodeURIComponent(f.rel)}" download>⬇ tải</a></div></div>`).join("")}`}).join("");
   box.querySelectorAll("[data-sh]").forEach(a=>a.onclick=()=>{const [gi,i]=a.dataset.sh.split(":").map(Number);openLb(SHOW.groups[gi],i)})}
+/* ---------- dữ liệu luồng cần người cung cấp (khảo sát, chỉ tiêu quy hoạch, đơn giá, người ký…) ---------- */
+const NDST={du:["ok","✓ đủ"],thieu:["bad","✗ thiếu"],gia_dinh:["warn","~ đang giả định"],loi:["bad","! sai"]};
+function ndField(n,f){const v=f.value;
+  if(n.id==="signers")return `<div class="ndrow"><b>${esc(f.label)}</b><input data-sg="${esc(f.key)}:name" placeholder="Họ tên" value="${esc((v||{}).name||"")}"><input data-sg="${esc(f.key)}:cert_no" placeholder="Số chứng chỉ hành nghề" value="${esc((v||{}).cert_no||"")}"></div>`;
+  return `<label class="ndrow"><span>${esc(f.label)}</span><input data-pl="${esc(f.key)}" ${f.key==="nguon"?'':'type="number" min="0" step="any" '}value="${v==null?"":esc(v)}"></label>`}
+function ndCard(n){const st=NDST[n.status]||["",n.status];
+  const form=(n.fields||[]).length?`<div class="ndform">${n.fields.map(f=>ndField(n,f)).join("")}<button data-save="${esc(n.id)}">Lưu</button></div>`:"";
+  const up=/^(planning_cert|site_survey|structure_calc)$/.test(n.id)?`<div class="ndup"><button data-up="${esc(n.id)}">📎 Đính kèm tệp</button> <span class="mut small">${esc(n.accepts)} · tối đa 5 MB mỗi tệp</span>${(n.files||[]).map(f=>`<div class="ndf">${esc(f)} <a data-del="${esc(n.id)}:${esc(f)}" title="Xóa tệp">✕</a></div>`).join("")}</div>`:"";
+  return `<div class="ndc ${st[0]}"><div class="ndh"><span class="chip ${st[0]}">${st[1]}</span> <b>${esc(n.title_vi)}</b> <span class="mut small">· bước ${esc(n.step)}</span></div>
+   <div class="small">${esc(n.why_vi)}</div><div class="small mut" style="margin-top:3px">${esc(n.detail)}</div>
+   ${n.status!=="du"?`<div class="small" style="margin-top:4px"><b>Cần:</b> ${esc(n.how_vi)}${n.put_in?` <code>${esc(n.put_in)}</code>`:""}</div>`:""}${form}${up}</div>`}
+async function loadNeeds(){const box=$("needsBox");if(!box)return;const r=await api("/api/arch/data_needs"+revQ());if(!$("needsBox"))return;
+  if(!r.ok){box.innerHTML=`<div class="err small">${esc(r.d.error||"không đọc được")}</div>`;return}
+  const d=r.d,sm=d.summary,open=sm.blocking_open.length;
+  $("ndCount").textContent=`· đủ ${sm.counts.du}/${sm.total}`+(open?` · còn ${open} mục chặn kết luận chuyên nghiệp`:" · đủ điều kiện");
+  const det=$("dNeeds");if(det&&!det.dataset.seen){det.dataset.seen="1";if(open)det.open=true}
+  box.innerHTML=`<p class="small mut" style="margin:0 0 8px">Luồng không tự bịa các số liệu này. Thiếu mục nào thì bước liên quan vẫn chạy nhưng ghi rõ "giả định", và hồ sơ không được coi là đạt chuẩn chuyên nghiệp.</p>`+d.needs.map(ndCard).join("");
+  box.querySelectorAll("[data-save]").forEach(b=>b.onclick=async()=>{const id=b.dataset.save,body={};
+    if(id==="signers"){const o={};box.querySelectorAll("[data-sg]").forEach(i=>{const[k,f]=i.dataset.sg.split(":");(o[k]=o[k]||{})[f]=i.value});body.signers=o}
+    else{const o={};box.querySelectorAll("[data-pl]").forEach(i=>{if(i.value!=="")o[i.dataset.pl]=i.value});body.planning=o}
+    const x=await api("/api/arch/data_needs/save",body);if(!x.ok){msg(esc(x.d.error||"không lưu được"),"err");return}toast("Đã lưu ✓");loadNeeds()});
+  box.querySelectorAll("[data-up]").forEach(b=>b.onclick=()=>{const id=b.dataset.up,inp=document.createElement("input");inp.type="file";inp.multiple=true;
+    inp.onchange=async()=>{for(const f of inp.files){if(f.size>5e6){toast("Bỏ qua "+f.name+": lớn hơn 5 MB (chép thẳng vào thư mục dự án).");continue}
+      const b64=await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result).split(",")[1]||"");fr.readAsDataURL(f)});
+      const x=await api("/api/arch/data_needs/save",{need:id,name:f.name,b64});if(!x.ok)msg(esc(x.d.error||"không tải được"),"err")}
+      loadNeeds()};inp.click()});
+  box.querySelectorAll("[data-del]").forEach(a=>a.onclick=async()=>{const[id,...n]=a.dataset.del.split(":");if(!confirm("Xóa tệp "+n.join(":")+"?"))return;
+    const x=await api("/api/arch/data_needs/save",{need:id,delete:n.join(":")});if(!x.ok)msg(esc(x.d.error||"không xóa được"),"err");loadNeeds()})}
 let IOF=null;
 async function loadIoFiles(sid){const box=$("ioFiles");if(!box||!sid)return;
   const r=await api("/api/arch/step_files?step="+encodeURIComponent(sid)+"&rev="+encodeURIComponent($("rev").value||(RUN&&RUN.rev)||""));
