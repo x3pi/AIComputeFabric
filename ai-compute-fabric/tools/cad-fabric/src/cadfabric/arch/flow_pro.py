@@ -355,4 +355,30 @@ def step_coordination(pd, rev, p, log):
     return {"hard": c.get("hard"), "soft": c.get("soft"), "total": c.get("total"), "by_pair": c.get("by_pair"), "elements": c.get("elements"), "seconds": rep.get("seconds")}
 
 
-FUNCS = {"site": step_site, "codecheck": step_codecheck, "coordination": step_coordination, "documents": step_documents, "decisions": step_decisions}
+def step_sun(pd, rev, p, log):
+    """Sun study (arch/sun_study.py) in the architecture Python: direct-sun hours per exterior opening with self-shading."""
+    import subprocess
+    import tempfile
+    from . import sandbox
+    from ..cq_backend import NOWIN
+    from .lib_store import load_sun_rules
+    rd = _rdir(pd, rev)
+    spec = _spec(pd, rev)
+    py = sandbox.local_arch_python()
+    out = os.path.join(rd, "build", "sun_study.json")
+    ifc = os.path.join(rd, "build", "design.ifc")
+    with tempfile.TemporaryDirectory(prefix="cf-sun-") as t:
+        rp = os.path.join(t, "rules.json"); sp = os.path.join(t, "spec.json")
+        json.dump(load_sun_rules(spec=spec), open(rp, "w", encoding="utf-8")); json.dump(spec, open(sp, "w", encoding="utf-8"))
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join([os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))] + [x for x in [os.environ.get("PYTHONPATH")] if x]))
+        r = subprocess.run([py, "-m", "cadfabric.arch.sun_study", sp, ifc, out, "--rules", rp], capture_output=True, text=True,
+                           timeout=tunables.get("arch.sun_timeout_s", pd), env=env, **NOWIN)
+    if r.returncode != 0:
+        raise RuntimeError("phân tích nắng lỗi (%s): %s" % (py, (r.stderr or r.stdout)[-600:]))
+    rep = _rd(out) or {}
+    loc = rep.get("location") or {}
+    log("☀️ nắng: %d cửa ngoài, vị trí %s (%s), %s cảnh báo nắng chiều" % (len(rep.get("openings") or []), loc.get("name"), loc.get("status"), len(rep.get("west_sun_warnings") or [])))
+    return {"openings": len(rep.get("openings") or []), "location": loc.get("name"), "location_status": loc.get("status"), "west_sun_warnings": len(rep.get("west_sun_warnings") or [])}
+
+
+FUNCS = {"site": step_site, "codecheck": step_codecheck, "coordination": step_coordination, "sun": step_sun, "documents": step_documents, "decisions": step_decisions}

@@ -94,6 +94,13 @@
       "min": 30,
       "unit": "giây",
       "doc": "Giới hạn thời gian bước kiểm va chạm 3D (đo: 941 cấu kiện, 557 cặp ứng viên = 3,8 s)."
+    },
+    "arch.sun_timeout_s": {
+      "value": 900,
+      "type": "int",
+      "min": 30,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian bước phân tích nắng (đo: 12 cửa, 3 ngày, bước 15 phút = 0,9 s)."
     }
   }
 }

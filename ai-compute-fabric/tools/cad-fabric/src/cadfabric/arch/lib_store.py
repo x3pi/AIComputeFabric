@@ -161,6 +161,19 @@ def load_clash_rules(company_dir=None, spec=None):
     return rules
 
 
+def load_sun_rules(company_dir=None, spec=None):
+    """Sun-study rules (dates, step, thresholds, city table, shading classes): data. Layers: base <- <company_dir>/sun_rules.json <- spec["sun_overrides"]."""
+    company_dir = office_dir(company_dir)
+    with open(os.path.join(_base_dir(), "norms_materials", "sun_rules.json"), encoding="utf-8") as f:
+        rules = json.load(f)
+    if company_dir and os.path.isfile(os.path.join(company_dir, "sun_rules.json")):
+        with open(os.path.join(company_dir, "sun_rules.json"), encoding="utf-8") as f:
+            rules = _deep_merge(rules, json.load(f))
+    if spec and isinstance(spec.get("sun_overrides"), dict):
+        rules = _deep_merge(rules, spec["sun_overrides"])
+    return rules
+
+
 _ENG_BASE = None
 
 

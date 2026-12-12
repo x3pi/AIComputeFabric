@@ -81,6 +81,20 @@
    "evidence": "flow_pro.step_coordination chạy arch/clash3d.py (ifcopenshell + OCP) trên build/design.ifc theo clash_rules.json",
    "serves": []
   },
+  "sun": {
+   "requires": [
+    "design_spec.json"
+   ],
+   "uses": [
+    "build/design.ifc",
+    "site/site_intake.json"
+   ],
+   "produces": [
+    "build/sun_study.json"
+   ],
+   "evidence": "flow_pro.step_sun chạy arch/sun_study.py: vị trí mặt trời NOAA + bắn tia qua mô hình IFC để tính tự che nắng",
+   "serves": []
+  },
   "render": {
    "requires": [
     "design_spec.json"

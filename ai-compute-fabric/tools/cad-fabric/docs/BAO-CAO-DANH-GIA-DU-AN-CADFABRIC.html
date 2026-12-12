@@ -35,7 +35,7 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 
 <div class="kpi">
 <div><b>74.603</b><span>dòng mã Python (190 tệp)</span></div>
-<div><b>1.251</b><span>test trên môi trường kiến trúc</span></div>
+<div><b>1.256</b><span>test trên môi trường kiến trúc</span></div>
 <div><b>18/18</b><span>cổng kiểm đạt ở dự án <code>v037</code></span></div>
 <div><b>46 phút</b><span>một lần chạy đủ 12 bước</span></div>
 </div>
@@ -101,7 +101,7 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <tr><th>Môi trường</th><th>Lỗi trước (mã cũ)</th><th>Lỗi sau</th><th>Lỗi do thay đổi mới</th></tr>
 <tr><td>Python máy chủ</td><td>51</td><td>52 (gồm 1 test thứ tự bước; đã sửa, chạy riêng: OK)</td><td class="ok">0</td></tr>
 <tr><td><code>.venv-arch</code></td><td>38 / 1.209 test</td><td>33 / 1.247 test (sau khi thêm <code>pypdf</code>); lần chạy đủ cuối cùng: tập lỗi giống hệt tập lỗi có sẵn</td><td class="ok">0</td></tr>
-<tr><td colspan="4">Sau khi thêm bước 13, lần chạy đủ thấy 3 lỗi mới do chính bước này (2 test cứng danh sách bước, 1 test cấm chạy tiến trình có cửa sổ); đã sửa, 115 test liên quan đạt; <b>chưa chạy lại toàn bộ lần cuối</b>.</td></tr>
+<tr><td colspan="4">Sau khi thêm bước va chạm, lần chạy đủ thấy 3 lỗi mới do chính bước này; đã sửa. Sau khi thêm bước nắng chạy đủ lại: <b>.venv-arch 33 lỗi / 1.256 test, .venv 20 lỗi / 1.134 test, đúng bằng tập lỗi có sẵn, 0 lỗi mới</b>.</td></tr>
 <tr><td><code>.venv</code></td><td>20</td><td>20 / 1.125 test; tập lỗi giống hệt trước đợt thay đổi</td><td class="ok">0</td></tr>
 </table>
 <p>Lỗi còn lại có sẵn từ trước, nguyên nhân thấy trong log: thiếu <code>cadquery</code> trong môi trường kiến trúc (5), CAD worker bị crash/hết bộ nhớ (3), xung đột phiên bản thư viện OCP (1), và các test <code>fabric</code>, <code>materials_3d</code>, <code>scene3d</code> phụ thuộc môi trường/mạng. Tôi không cài <code>cadquery</code> vào môi trường kiến trúc vì sẽ xung đột với thư viện OCP đang dùng.</p>
@@ -148,6 +148,15 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <li>Chạy được từ bản cài của ứng dụng (venv của app không có <code>ifcopenshell</code>) vì bước gọi Python kiến trúc riêng. Giới hạn thời gian chỉnh được (<code>arch.clash_timeout_s</code>).</li>
 </ul>
 <p>Số bước chạy đo đủ ở mục 2 là 12 bước; bước 13 mới được đo riêng như trên, chưa chạy lại trọn 13 bước.</p>
+
+<h2>7b-3. Bước mới: phân tích nắng <span class="tag">ĐO</span></h2>
+<p>Đường ống nay có <b>14 bước</b> (thêm <code>sun</code> sau <code>coordination</code>). Với từng cửa/cửa đi ngoài nhà, bước tính số giờ nắng trực tiếp trong 3 ngày (đông chí, xuân phân, hạ chí), bước 15 phút: vị trí mặt trời theo thuật toán NOAA, rồi bắn tia từ ngoài cửa về phía mặt trời xuyên qua mô hình IFC (tường, sàn, dầm, lam, lan can…) để tính phần tự che. Ra <code>build/sun_study.json</code>; ngưỡng cảnh báo nắng chiều hướng tây và danh sách thành phố nằm trong <code>sun_rules.json</code> (dữ liệu, ghi đè được).</p>
+<ul>
+<li><b>Kiểm bằng đáp án độc lập</b> (5 test): đông chí cao độ trưa = 90° − vĩ độ − 23,44° (sai ≤ 0,3°), xuân phân mặt trời mọc đúng đông, lặn đúng tây (±2°), hạ chí giữa trưa hướng bắc; ca mái hiên có lời giải giải tích khớp số giờ trong ±0,2 giờ; bức tường chắn kín cho 0 giờ. Thử đột biến (bỏ che, hoán vị trục) làm test đỏ.</li>
+<li><b>Trên thiết kế thật</b> (12 cửa ngoài, 0,9 giây): mặt trước hướng ~200° (nam-tây nam) nhận 10 giờ nắng đông chí và chỉ 0,75–3,75 giờ hạ chí; cửa hậu hướng 20° hầu như không có nắng trực tiếp. Các cửa mặt trước tầng 4 ra 0 giờ vì mái bê tông tầng thượng phủ sâu 6,7 m trên sân thượng (do mô hình, không phải lỗi tính). Không có cảnh báo nắng chiều.</li>
+<li><b>Giới hạn cần biết:</b> thiết kế <b>chưa có vĩ độ</b>; hệ thống đoán “Cao Bằng” theo tên dự án và gắn nhãn <b>giả định</b> (22,67°N; 106,25°E, làm tròn). Chưa tính nhà bên cạnh/đối diện, cây, mây, độ truyền sáng của kính; kết quả là <b>giới hạn trên</b> của giờ nắng trực tiếp. Chưa so với phần mềm phân tích nắng khác.</li>
+</ul>
+<p>Số bước chạy đủ đã đo ở mục 2 vẫn là 12 bước; hai bước mới (va chạm, nắng) được đo riêng.</p>
 
 <h2>7c. Hardcode: khảo sát và giải pháp <span class="tag">ĐO</span></h2>
 <p>Quét 190 tệp mã theo 5 mẫu hardcode. <b>Không có</b> địa chỉ IP, đường dẫn <code>/mnt</code> hay <code>/home/&lt;người dùng&gt;</code> của máy nào trong mã (4 chỗ khớp mẫu đều là đường dẫn bên trong container Docker). URL, mô hình, khóa, đường dẫn Blender đi qua <code>config.py</code>; luật nghiệp vụ kiến trúc nằm trong 37 tệp JSON có ghi đè theo lớp.</p>

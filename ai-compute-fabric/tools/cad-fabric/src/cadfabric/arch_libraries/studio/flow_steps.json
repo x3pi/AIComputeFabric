@@ -102,6 +102,21 @@
       }
     },
     {
+      "id": "sun",
+      "name_vi": "Phân tích nắng: giờ nắng trực tiếp từng cửa theo mùa, có tự che",
+      "short_vi": "Nắng",
+      "role": "KCS",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "build/sun_study.json"
+      ],
+      "params": {},
+      "params_help": {
+        "_": "Vị trí lấy từ site.latitude_deg/longitude_deg; nếu thiếu thì ĐOÁN theo tên dự án và ghi rõ 'giả định'. Chưa tính nhà bên cạnh, cây, mây. Quy tắc ở sun_rules.json."
+      }
+    },
+    {
       "id": "render",
       "name_vi": "Ảnh kiểm tra nhanh (Cycles, khối thiết kế)",
       "short_vi": "Ảnh nhanh",
