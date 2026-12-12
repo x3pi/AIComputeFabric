@@ -280,3 +280,50 @@ class TestRunFlowBadStepNames(unittest.TestCase):
             self.assertIn("khongco", str(c.exception))
             with self.assertRaises(ValueError):
                 D.run_flow(t, "rev1", skip=["khongco"])
+
+
+class TestAttachmentNames(unittest.TestCase):
+    def test_vietnamese_names_ok_paths_rejected(self):
+        import tempfile
+        from cadfabric.arch import data_needs as DN
+        with tempfile.TemporaryDirectory() as t:
+            r = DN.save_attachment(t, "site_survey", "ảnh khảo sát số 1.pdf", b"%PDF-1.4")
+            self.assertEqual(r["saved"], "ảnh khảo sát số 1.pdf")
+            for bad in ("../x.pdf", "/etc/x.pdf", "a\\b.pdf", ".hidden.pdf", " lead.pdf", "x.exe", "a/b.pdf", "x\x00.pdf", "_x.pdf"):
+                with self.assertRaises(ValueError, msg=bad):
+                    DN.save_attachment(t, "site_survey", bad, b"x")
+
+
+class TestDataNeedsRobust(unittest.TestCase):
+    def test_corrupt_json_is_error_and_backed_up(self):
+        import os, tempfile, glob
+        from cadfabric.arch import data_needs as DN
+        with tempfile.TemporaryDirectory() as t:
+            for p in (DN.planning_path(t), DN.signers_path(t)):
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                open(p, "w").write("{broken")
+            st = {n["id"]: n["status"] for n in DN.needs(t)}
+            self.assertEqual(st["planning_cert"], "loi")
+            self.assertEqual(st["signers"], "loi")
+            DN.save_planning(t, {"nguon": "GP 12/2026"})
+            self.assertTrue(glob.glob(DN.planning_path(t) + ".corrupt-*"))
+            self.assertEqual(DN.load_planning(t)["nguon"], "GP 12/2026")
+
+    def test_concurrent_saves_keep_valid_json(self):
+        import json, tempfile, threading
+        from cadfabric.arch import data_needs as DN
+        with tempfile.TemporaryDirectory() as t:
+            keys = [k for k in DN.PLANNING_KEYS if k != "nguon"]
+            errs = []
+
+            def w(k, i):
+                try:
+                    DN.save_planning(t, {k: i})
+                except Exception as e:   # noqa
+                    errs.append(e)
+            th = [threading.Thread(target=w, args=(k, i + 1)) for i, k in enumerate(keys * 3)]
+            [x.start() for x in th]; [x.join() for x in th]
+            self.assertEqual(errs, [])
+            d = json.load(open(DN.planning_path(t)))
+            for k in keys:
+                self.assertIn(k, d)        # no tab's field was lost

@@ -8,6 +8,8 @@ import datetime
 import json
 import os
 import re
+import shutil
+import threading
 
 DATA_DIR = os.path.join("inputs", "data")
 ATTACH_EXT = (".pdf", ".png", ".jpg", ".jpeg", ".dwg", ".dxf", ".csv", ".xlsx", ".txt", ".json", ".md", ".docx")
@@ -41,6 +43,19 @@ def _json(path):
             return json.load(f)
     except (OSError, ValueError):
         return None
+
+
+_LOCK = threading.RLock()   # two browser tabs saving the same form must not lose each other's update
+
+
+def _is_corrupt(path: str) -> bool:
+    """File exists but is not valid JSON (hand-edited or half-written)."""
+    return os.path.isfile(path) and _json(path) is None
+
+
+def _backup_if_corrupt(path: str) -> None:
+    if _is_corrupt(path):
+        shutil.copy2(path, path + ".corrupt-" + datetime.datetime.now().strftime("%Y%m%d%H%M%S"))
 
 
 def planning_path(pd: str) -> str:
@@ -117,10 +132,14 @@ def needs(project_dir: str, rev: str = "") -> list:
     st = "du" if not missing else ("gia_dinh" if (spec.get("site") or {}).get("status") == "ASSUMED" and not pl else "thieu")
     if pl and missing:
         st = "thieu"
+    bad_pl = _is_corrupt(planning_path(pd))
+    if bad_pl:
+        st = "loi"
     n = _need("planning_cert", "site", "Chỉ tiêu quy hoạch của khu đất",
               "Mật độ xây dựng, hệ số sử dụng đất, số tầng, khoảng lùi phải lấy từ giấy tờ quy hoạch, không phải số mặc định. Bước `site` đối chiếu thiết kế với các số này.",
               "Nhập các số bên dưới (kèm tên giấy tờ) hoặc đính kèm giấy tờ quy hoạch.", st,
-              ("còn thiếu: " + ", ".join(PLANNING_KEYS[k] for k in missing)) if missing else "đủ " + str(len(PLANNING_KEYS)) + " mục, nguồn: " + pl.get("nguon", ""),
+              ("planning.json bị hỏng (không đọc được): sửa hoặc xóa tệp rồi nhập lại" if bad_pl else
+               ("còn thiếu: " + ", ".join(PLANNING_KEYS[k] for k in missing)) if missing else "đủ " + str(len(PLANNING_KEYS)) + " mục, nguồn: " + pl.get("nguon", "")),
               put_in=os.path.join(DATA_DIR, "planning_cert", "planning.json"), accepts="planning.json + PDF/ảnh giấy tờ")
     n["fields"] = [{"key": k, "label": v, "value": pl.get(k)} for k, v in PLANNING_KEYS.items()]
     n["files"] = _files(pd, "planning_cert")
@@ -173,8 +192,10 @@ def needs(project_dir: str, rev: str = "") -> list:
     miss = [r for r in SIGNER_ROLES if r not in sg]
     n = _need("signers", "decisions", "Người ký và số chứng chỉ hành nghề",
               "Chữ ký phát hành phải gắn một người cụ thể có chứng chỉ; máy chỉ ghi lại, không ký thay.",
-              "Nhập tên và số chứng chỉ cho 4 vai: kiến trúc, kết cấu, cơ điện, định giá.", "du" if not miss else "thieu",
-              ("còn thiếu: " + ", ".join(miss)) if miss else "đủ 4 vai",
+              "Nhập tên và số chứng chỉ cho 4 vai: kiến trúc, kết cấu, cơ điện, định giá.",
+              "loi" if _is_corrupt(signers_path(pd)) else ("du" if not miss else "thieu"),
+              "signers.json bị hỏng (không đọc được): sửa hoặc xóa tệp rồi nhập lại" if _is_corrupt(signers_path(pd)) else
+              (("còn thiếu: " + ", ".join(miss)) if miss else "đủ 4 vai"),
               put_in=os.path.join(DATA_DIR, "signers", "signers.json"), accepts="signers.json")
     n["fields"] = [{"key": r, "label": r, "value": sg.get(r)} for r in SIGNER_ROLES]
     out.append(n)
@@ -211,19 +232,27 @@ def save_planning(project_dir: str, values: dict) -> dict:
             if x < 0:
                 raise ValueError("%s không được âm" % PLANNING_KEYS[k])
             clean[k] = int(x) if x == int(x) else x
-    cur = load_planning(project_dir)
-    cur.update(clean)
-    cur["saved_at"] = datetime.datetime.now().isoformat(timespec="seconds")
-    p = planning_path(project_dir)
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    tmp = p + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cur, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, p)
+    with _LOCK:
+        p = planning_path(project_dir)
+        _backup_if_corrupt(p)
+        cur = load_planning(project_dir)
+        cur.update(clean)
+        cur["saved_at"] = datetime.datetime.now().isoformat(timespec="seconds")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        tmp = p + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cur, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, p)
     return {"saved": True}
 
 
 def save_signers(project_dir: str, values: dict) -> dict:
+    with _LOCK:
+        return _save_signers(project_dir, values)
+
+
+def _save_signers(project_dir: str, values: dict) -> dict:
+    _backup_if_corrupt(signers_path(project_dir))
     cur = load_signers(project_dir)
     for r, x in (values or {}).items():
         if r not in SIGNER_ROLES:
@@ -246,7 +275,7 @@ def save_signers(project_dir: str, values: dict) -> dict:
     return {"saved": True}
 
 
-_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,100}$")
+_NAME = re.compile(r"^[^\W_][\w. -]{0,100}$")   # unicode letters/digits (Vietnamese names), no slashes, no leading dot/space
 
 
 def save_attachment(project_dir: str, need_id: str, name: str, data: bytes) -> dict:

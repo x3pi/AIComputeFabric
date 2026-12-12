@@ -396,6 +396,8 @@ def data_needs_state(sess, project_dir: str, query: dict):
     from .pipelines import registry as PR
     vs = PR.get("arch").versions(pd)
     rev = _q(query, "rev") or (vs[-1] if vs else "")
+    if rev and not PR.get("arch").valid_version(rev):
+        return 400, {"error": "phiên bản không hợp lệ"}
     items = data_needs.needs(pd, rev)
     return 200, {"rev": rev, "needs": items, "summary": data_needs.summary(items), "drop_dir": data_needs.DATA_DIR}
 
