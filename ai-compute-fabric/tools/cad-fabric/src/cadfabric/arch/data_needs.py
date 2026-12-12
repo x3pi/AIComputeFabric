@@ -174,22 +174,37 @@ def _need(id_, step, title, why, how, status, detail="", blocking=True, put_in="
 
 
 def _pricebook_state(pd: str) -> tuple:
-    p = os.path.join(os.path.abspath(pd), "pricebook.json")
-    if not os.path.isfile(p):
-        return "thieu", "chưa có pricebook.json: dự toán đang dùng đơn giá mẫu nhãn DEMO"
-    d = _json(p)
-    if not isinstance(d, dict):
+    from . import pricebook_io
+    pj, off = os.path.join(os.path.abspath(pd), "pricebook.json"), pricebook_io.office_book_path()
+    if os.path.isfile(pj) and not isinstance(_json(pj), dict):
         return "loi", "pricebook.json không đọc được"
-    rates = d.get("work_rates_vnd") or {}
-    n = sum(1 for v in rates.values() if isinstance(v, dict) and v.get("price_vnd") is not None)
-    miss = [k for k in ("source_id", "effective_from") if not d.get(k)]
-    if not n:
-        return "thieu", "pricebook.json chưa có dòng giá nào (price_vnd null)"
-    if miss:
-        return "loi", "thiếu " + ", ".join(miss) + " (giá phải có nguồn và ngày hiệu lực)"
-    if re.search(r"demo|not.?official", str(d.get("source_id")), re.I):
+    if os.path.isfile(pj):
+        d = _json(pj)
+        n0 = sum(1 for v in (d.get("work_rates_vnd") or {}).values() if isinstance(v, dict) and v.get("price_vnd") is not None)
+        miss0 = [k for k in ("source_id", "effective_from") if not d.get(k)]
+        if n0 and miss0:
+            return "loi", "thiếu " + ", ".join(miss0) + " (giá phải có nguồn và ngày hiệu lực)"
+    if off and os.path.isfile(off):
+        d = _json(off)
+        n1 = sum(1 for v in ((d or {}).get("work_rates_vnd") or {}).values() if isinstance(v, dict) and v.get("price_vnd") is not None)
+        miss1 = [k for k in ("source_id", "effective_from") if not (d or {}).get(k)]
+        if n1 and miss1:
+            return "loi", "bảng giá văn phòng thiếu " + ", ".join(miss1)
+    b = pricebook_io.effective_book(pd)
+    rates = b["work_rates_vnd"]
+    if not rates:
+        return "thieu", "chưa có giá nào (dự án hay văn phòng): dự toán đang dùng đơn giá mẫu nhãn DEMO"
+    if re.search(r"demo|not.?official", str(b.get("source_id")), re.I):
         return "gia_dinh", "source_id vẫn mang nhãn DEMO"
-    return "du", "%d đơn giá, nguồn %s, hiệu lực %s" % (n, d["source_id"], d["effective_from"])
+    org = collections_count(b["_origin"])
+    return "du", "%d đơn giá (%s), nguồn %s, hiệu lực %s" % (len(rates), ", ".join("%d từ %s" % (v, "văn phòng" if k == "office" else "dự án") for k, v in org.items()), b["source_id"], b["effective_from"])
+
+
+def collections_count(d: dict) -> dict:
+    out = {}
+    for v in d.values():
+        out[v] = out.get(v, 0) + 1
+    return out
 
 
 def needs(project_dir: str, rev: str = "", compare: bool = False) -> list:

@@ -767,11 +767,13 @@ function fmtVnd(v){const d=String(v==null?"":v).replace(/[^0-9]/g,"");return d?d
 function ndPrices(n){const t=n.table;if(!t)return"";const m=t.meta||{};
   const rows=t.rows.map(r=>`<tr data-pr="${esc(r.code)}"><td><b>${esc(r.code)}</b><div class="mut small">${esc(r.name)}</div></td><td>${esc(r.unit||"")}</td><td class="mut">${r.qty==null?"":esc(String(r.qty))}</td>
     <td class="mut small" title="Giá mẫu DEMO chỉ để so cỡ số, không dùng để chào">${r.demo_price_vnd?fmtVnd(r.demo_price_vnd):""}</td>
-    <td><input class="ndprice" inputmode="numeric" data-pc="${esc(r.code)}" value="${fmtVnd(r.price_vnd)}" placeholder="chưa có giá"></td></tr>`).join("");
+    <td><input class="ndprice" inputmode="numeric" data-pc="${esc(r.code)}" data-o="${fmtVnd(r.price_vnd)}" value="${fmtVnd(r.price_vnd)}" placeholder="chưa có giá">${r.origin==="office"?'<div class="mut small">từ văn phòng</div>':""}</td></tr>`).join("");
   return `<div class="ndform"><div class="small">Đã có giá <b>${t.priced}/${t.total}</b> mã${t.from_estimate?"":" (chưa dựng dự toán: bảng liệt kê mọi mã mẫu; chạy bước build để chỉ còn mã dự án dùng)"}.</div>
    <label class="ndrow"><span>Nguồn giá (báo giá/hợp đồng/đơn giá công ty: tên, số, ngày)</span><input id="pbSrc" value="${esc(m.source_id||"")}" placeholder="VD: Báo giá Công ty ABC số 12 ngày 01/10/2026"></label>
    <label class="ndrow"><span>Ngày hiệu lực</span><input id="pbEff" type="date" value="${esc(m.effective_from||"")}"></label>
    <label class="ndrow"><span><input id="pbVat" type="checkbox" ${m.vat_included?"checked":""}> Giá đã gồm VAT</span></label>
+   <label class="ndrow"><span><input id="pbOff" type="checkbox"> Lưu vào <b>bảng giá chung của văn phòng</b> (mọi dự án dùng lại; dự án vẫn sửa riêng được)</span></label>
+   ${t.office&&t.office.exists?`<div class="small mut">Văn phòng đã có ${t.office.priced} giá dùng cho dự án này (nguồn: ${esc(t.office.source_id||"?")}). Cột "Đơn giá" ghi rõ giá nào kế thừa.</div>`:""}
    <div style="margin:6px 0"><button id="pbTpl">⬇ Tải mẫu Excel/CSV</button> <button id="pbUp">📎 Nhập từ Excel/CSV đã điền</button> <span class="mut small">Có thể gõ 1.700.000, 1700000 hoặc 1,700,000.</span></div>
    <div id="pbMsg" class="small"></div>
    <div style="max-height:340px;overflow:auto"><table class="ndtab"><thead><tr><th>Mã công việc</th><th>ĐV</th><th>KL</th><th>Giá mẫu (DEMO)</th><th>Đơn giá của bạn (VND)</th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -803,9 +805,9 @@ async function loadNeeds(){const box=$("needsBox");if(!box)return;const r=await 
   box.innerHTML=(nxt?`<div class="small" style="margin:0 0 8px;padding:6px 8px;border-left:3px solid var(--bad)"><b>Việc tiếp theo:</b> ${esc(nxt.title_vi)} — ${esc(nxt.how_vi)}</div>`:"")+`<p class="small mut" style="margin:0 0 8px">Luồng không tự bịa các số liệu này. Thiếu mục nào thì bước liên quan vẫn chạy nhưng ghi rõ "giả định", và hồ sơ không được coi là đạt chuẩn chuyên nghiệp.</p>`+d.needs.map(ndCard).join("");
   box.querySelectorAll("[data-save]").forEach(b=>b.onclick=async()=>{const id=b.dataset.save,body={};
     if(id==="signers"){const o={};box.querySelectorAll("[data-sg]").forEach(i=>{const[k,f]=i.dataset.sg.split(":");(o[k]=o[k]||{})[f]=i.value});body.signers=o}
-    else if(id==="unit_prices"){const prices={};box.querySelectorAll("[data-pc]").forEach(i=>{if(i.value.trim()!=="")prices[i.dataset.pc]=i.value});
+    else if(id==="unit_prices"){const prices={};box.querySelectorAll("[data-pc]").forEach(i=>{if(i.value.trim()!==""&&i.value!==i.dataset.o)prices[i.dataset.pc]=i.value});   /* only what you typed: inherited/unchanged prices are not copied into the project */
       const meta={source_id:$("pbSrc").value,effective_from:$("pbEff").value,vat_included:$("pbVat").checked};
-      const x=await api("/api/arch/data_needs/save",{rev:REV_NOW(),pricebook:{meta,prices}});box.querySelectorAll(".ndprice").forEach(i=>i.classList.remove("bad"));
+      const x=await api("/api/arch/data_needs/save",{rev:REV_NOW(),pricebook:{meta,prices,scope:$("pbOff").checked?"office":"project"}});box.querySelectorAll(".ndprice").forEach(i=>i.classList.remove("bad"));
       if(!x.ok){let errs=[];try{errs=JSON.parse(x.d.error)}catch(e){errs=[{msg:x.d.error||"không lưu được"}]}
         errs.forEach(e=>{if(e.row){const i=box.querySelector('[data-pc="'+e.row+'"]');if(i)i.classList.add("bad")}if(e.field==="source_id")$("pbSrc").classList.add("bad");if(e.field==="effective_from")$("pbEff").classList.add("bad")});
         $("pbMsg").innerHTML=errs.map(e=>`<div class="err">✗ ${esc(e.msg)}</div>`).join("");return}

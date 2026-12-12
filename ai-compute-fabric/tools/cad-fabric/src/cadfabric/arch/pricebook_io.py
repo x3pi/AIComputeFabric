@@ -74,13 +74,61 @@ def book_path(pd: str) -> str:
     return os.path.join(os.path.abspath(pd), "pricebook.json")
 
 
-def load_book(pd: str) -> dict:
+def _read(path: str) -> dict:
     try:
-        with open(book_path(pd), encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             d = json.load(f)
         return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def load_book(pd: str) -> dict:
+    return _read(book_path(pd))
+
+
+def office_book_path() -> str:
+    """<office standards>/pricebook.json, or '' when the machine has no office folder."""
+    from .lib_store import office_dir
+    d = office_dir()
+    return os.path.join(d, "pricebook.json") if d else ""
+
+
+def effective_book(pd: str) -> dict:
+    """The book the estimate really uses: the office book, with the project's own prices on top (per code). Each row remembers where it came
+    from; meta names both sources (never one source for prices that came from two), and the date is the OLDER of the two."""
+    off = _read(office_book_path()) if office_book_path() else {}
+    prj = load_book(pd)
+
+    def rates(b):
+        return {k: v for k, v in (b.get("work_rates_vnd") or {}).items() if isinstance(v, dict) and v.get("price_vnd") is not None}
+    ro, rp = rates(off), rates(prj)
+    merged = dict(ro)
+    merged.update(rp)
+    srcs = [x for x in ((off.get("source_id") if ro else None), (prj.get("source_id") if rp else None)) if x]
+    effs = [x for x in ((off.get("effective_from") if ro else None), (prj.get("effective_from") if rp else None)) if x]
+    return {"source_id": " + ".join(srcs) if srcs else None, "effective_from": min(effs) if effs else None, "status": "COMPANY_PRICES" if merged else None,
+            "vat_included": bool(prj.get("vat_included") if rp else off.get("vat_included")), "work_rates_vnd": merged,
+            "_origin": {**{k: "office" for k in ro}, **{k: "project" for k in rp}}}
+
+
+def write_effective(pd: str) -> str:
+    """Write the merged book to <project>/.cache/pricebook.effective.json and return its path ('' when there is nothing to merge). Called by
+    the engine before every estimate; the file is derived, never edited by hand."""
+    off = office_book_path()
+    if not (off and os.path.isfile(off)):
+        return ""
+    b = effective_book(pd)
+    if not b["work_rates_vnd"]:
+        return ""
+    out = {k: v for k, v in b.items() if not k.startswith("_")}
+    p = os.path.join(os.path.abspath(pd), ".cache", "pricebook.effective.json")
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, p)
+    return p
 
 
 def table(pd: str, rev: str = "") -> dict:
@@ -94,7 +142,8 @@ def table(pd: str, rev: str = "") -> dict:
             est = json.load(open(p, encoding="utf-8"))
         except (OSError, ValueError):
             est = None
-    book = load_book(pd)
+    book = effective_book(pd)
+    origin = book["_origin"]
     mine = {k: v.get("price_vnd") for k, v in (book.get("work_rates_vnd") or {}).items() if isinstance(v, dict)}
     used, engineer = {}, {}
     if est:
@@ -111,8 +160,11 @@ def table(pd: str, rev: str = "") -> dict:
     for wc in sorted(used):
         r = ref.get(wc, (used[wc]["unit"], wc, None))
         rows.append({"code": wc, "name": r[1], "unit": used[wc]["unit"] or r[0], "qty": None if used[wc]["qty"] is None else round(used[wc]["qty"], 2),
-                     "price_vnd": mine.get(wc), "demo_price_vnd": r[2]})
-    return {"meta": {"source_id": book.get("source_id") or "", "effective_from": book.get("effective_from") or "", "vat_included": book.get("vat_included")},
+                     "price_vnd": mine.get(wc), "demo_price_vnd": r[2], "origin": origin.get(wc, "")})
+    prj_meta = load_book(pd)
+    return {"meta": {"source_id": prj_meta.get("source_id") or "", "effective_from": prj_meta.get("effective_from") or "", "vat_included": prj_meta.get("vat_included")},
+            "office": {"exists": bool(office_book_path() and os.path.isfile(office_book_path())), "priced": sum(1 for v in origin.values() if v == "office"),
+                       "source_id": _read(office_book_path()).get("source_id") if office_book_path() else None},
             "rows": rows, "engineer_items": sorted(engineer), "from_estimate": bool(est),
             "priced": sum(1 for r in rows if r["price_vnd"]), "total": len(rows)}
 
@@ -152,14 +204,24 @@ def validate(meta: dict, prices: dict, known: set = None) -> dict:
     return {"errors": errors, "warnings": warnings, "clean": clean}
 
 
-def save(pd: str, rev: str, meta: dict, prices: dict) -> dict:
-    """Validate, then write <project>/pricebook.json (atomic). Existing prices not in `prices` are kept; a blank cell removes nothing."""
+def save(pd: str, rev: str, meta: dict, prices: dict, scope: str = "project") -> dict:
+    """Validate, then write the book (atomic): <project>/pricebook.json, or with scope="office" the shared <office>/pricebook.json that every
+    project inherits. Existing prices not in `prices` are kept; a blank cell removes nothing."""
     t = table(pd, rev)
-    known = {r["code"] for r in t["rows"]}
+    known = {r["code"] for r in t["rows"]} if scope != "office" else {k for k in _reference()}
     res = validate(meta, prices, known or None)
     if res["errors"]:
         raise ValueError(json.dumps(res["errors"], ensure_ascii=False))
-    book = load_book(pd)
+    if scope == "office":
+        from .lib_store import office_dir
+        od = office_dir(create=True)
+        if not od:
+            raise ValueError(json.dumps([{"msg": "máy này chưa có thư mục tiêu chuẩn văn phòng để lưu bảng giá chung"}], ensure_ascii=False))
+        target = os.path.join(od, "pricebook.json")
+        book = _read(target)
+    else:
+        target = book_path(pd)
+        book = load_book(pd)
     rates = {k: v for k, v in (book.get("work_rates_vnd") or {}).items() if isinstance(v, dict)}
     ref = _reference()
     for code, p in res["clean"].items():
@@ -168,7 +230,7 @@ def save(pd: str, rev: str, meta: dict, prices: dict) -> dict:
                        "price_vnd": p, "scope": old.get("scope") or "work_installed", "name": old.get("name") or (ref.get(code) or (0, code))[1]}
     out = {"source_id": str(meta["source_id"]).strip(), "status": "COMPANY_PRICES", "effective_from": parse_date(meta["effective_from"]),
            "vat_included": bool(meta.get("vat_included")), "work_rates_vnd": rates, "saved_at": datetime.datetime.now().isoformat(timespec="seconds")}
-    p = book_path(pd)
+    p = target
     os.makedirs(os.path.dirname(p), exist_ok=True)
     if os.path.isfile(p):
         import shutil
@@ -177,7 +239,7 @@ def save(pd: str, rev: str, meta: dict, prices: dict) -> dict:
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
     os.replace(tmp, p)
-    return {"saved": True, "priced": len(rates), "warnings": res["warnings"]}
+    return {"saved": True, "priced": len(rates), "scope": scope, "warnings": res["warnings"]}
 
 
 def template_csv(pd: str, rev: str) -> bytes:

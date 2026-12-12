@@ -94,6 +94,43 @@ class TestFlow(unittest.TestCase):
         up = P.read_upload("g.xlsx", b.getvalue())
         self.assertEqual(up["prices"], {"CONCRETE_C25_READYMIX_M3": 1700000})
 
+    def test_office_book_is_inherited_and_project_overrides(self):
+        from unittest import mock
+        from cadfabric.arch import data_needs as DN
+        with tempfile.TemporaryDirectory() as off, mock.patch.dict(os.environ, {"CADFABRIC_OFFICE_DIR": off}):
+            P.save(self.pd, "rev1", {"source_id": "BG văn phòng 2026-Q4", "effective_from": "01/10/2026"},
+                   {"CONCRETE_C25_READYMIX_M3": "1.700.000", "FORMWORK_TIMBER_FILM_M2": "220.000"}, scope="office")
+            self.assertTrue(os.path.isfile(os.path.join(off, "pricebook.json")))
+            self.assertFalse(os.path.exists(os.path.join(self.pd, "pricebook.json")))              # nothing written into the project
+            t = P.table(self.pd, "rev1")
+            self.assertEqual((t["priced"], t["total"], t["office"]["priced"]), (2, 2, 2))
+            self.assertEqual({r["origin"] for r in t["rows"]}, {"office"})
+            n = {x["id"]: x for x in DN.needs(self.pd, "rev1")}["unit_prices"]
+            self.assertEqual(n["status"], "du")
+            self.assertIn("2 từ văn phòng", n["detail"])
+            # a project-only deviation: one code overridden, source of BOTH is kept, date = the older one
+            P.save(self.pd, "rev1", {"source_id": "BG riêng dự án A", "effective_from": "15/11/2026"}, {"CONCRETE_C25_READYMIX_M3": "1.800.000"})
+            b = P.effective_book(self.pd)
+            self.assertEqual(b["work_rates_vnd"]["CONCRETE_C25_READYMIX_M3"]["price_vnd"], 1800000)
+            self.assertEqual(b["work_rates_vnd"]["FORMWORK_TIMBER_FILM_M2"]["price_vnd"], 220000)
+            self.assertEqual(b["_origin"], {"CONCRETE_C25_READYMIX_M3": "project", "FORMWORK_TIMBER_FILM_M2": "office"})
+            self.assertIn("BG văn phòng", b["source_id"])
+            self.assertIn("BG riêng", b["source_id"])
+            self.assertEqual(b["effective_from"], "2026-10-01")
+            from cadfabric.arch import engine
+            path = engine.project_pricebook(self.pd)
+            self.assertTrue(path.endswith("pricebook.effective.json"))
+            self.assertEqual(json.load(open(path))["work_rates_vnd"]["FORMWORK_TIMBER_FILM_M2"]["price_vnd"], 220000)
+            self.assertEqual(engine.project_pricebook(self.pd, "/x/explicit.json"), "/x/explicit.json")     # explicit path still wins
+
+    def test_without_office_nothing_changes(self):
+        from unittest import mock
+        from cadfabric.arch import engine
+        with tempfile.TemporaryDirectory() as empty, mock.patch.dict(os.environ, {"CADFABRIC_OFFICE_DIR": empty}):
+            self.assertIsNone(engine.project_pricebook(self.pd))
+            P.save(self.pd, "rev1", {"source_id": "BG A", "effective_from": "01/10/2026"}, {"CONCRETE_C25_READYMIX_M3": "1.700.000"})
+            self.assertEqual(engine.project_pricebook(self.pd), os.path.join(self.pd, "pricebook.json"))
+
     def test_web_upload_preview_and_save(self):
         from cadfabric import web_arch as W
         S = type("S", (), {"local": True})()

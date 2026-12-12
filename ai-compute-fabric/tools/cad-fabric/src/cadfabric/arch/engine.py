@@ -165,9 +165,13 @@ def validate_project(project_dir: str, rev: str = "rev1") -> dict:
 
 
 def project_pricebook(project_dir: str, pricebook_path: str = None):
-    """Explicit --pricebook wins; else the project's own `pricebook.json` (company prices entered once per project)."""
+    """Explicit --pricebook wins; else the office pricebook merged with the project's own `pricebook.json` (project prices win per code)."""
     if pricebook_path:
         return pricebook_path
+    from . import pricebook_io
+    eff = pricebook_io.write_effective(project_dir)          # office book (if any) + the project's own prices on top
+    if eff:
+        return eff
     p = os.path.join(os.path.abspath(project_dir), "pricebook.json")
     return p if os.path.isfile(p) else None
 

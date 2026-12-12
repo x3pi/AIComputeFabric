@@ -424,7 +424,7 @@ def data_needs_save(sess, project_dir: str, body: dict):
         if isinstance(body.get("pricebook"), dict):
             from .arch import pricebook_io
             pb = body["pricebook"]
-            return 200, {"ok": True, **pricebook_io.save(pd, str(body.get("rev") or ""), pb.get("meta") or {}, pb.get("prices") or {})}
+            return 200, {"ok": True, **pricebook_io.save(pd, str(body.get("rev") or ""), pb.get("meta") or {}, pb.get("prices") or {}, "office" if pb.get("scope") == "office" else "project")}
         if isinstance(body.get("pricebook_upload"), dict):
             from .arch import pricebook_io
             up = body["pricebook_upload"]
