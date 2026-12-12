@@ -6,8 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CadFabric</title>
 <style>
-:root{--bg:#f7f6f3;--panel:#fff;--ink:#1f2328;--mute:#6b7280;--line:#e3e1db;--accent:#c96442;--m1:#c96442;--m2:#a8502f;--m3:#8f3b21;--accent-ink:#fff;--ok:#18794e;--bad:#c4321f;--warn:#9a6700;--warn-bg:#fff6dc;--user:#ece9e1;--code:#f1efe9;--side-w:360px;--prev-h:260px;color-scheme:light}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1c1b19;--panel:#252320;--ink:#ece9e2;--mute:#9a968c;--line:#38352f;--accent:#d97757;--m1:#d97757;--m2:#b9593a;--m3:#98452a;--accent-ink:#1c1b19;--ok:#5cc693;--bad:#ff8a78;--warn:#f0b24c;--warn-bg:#352c16;--user:#2f2c27;--code:#1f1d1a;color-scheme:dark}}
+:root{/*cf-theme*/--bg:#fffaf3;--panel:#ffffff;--ink:#1f2328;--mute:#5f6b7a;--line:#f0e1cf;--accent:#c2410c;--accent-2:#9a3412;--accent-bright:#f26a2e;--accent-ink:#ffffff;--soft:#fff1e3;--ok:#0f7a45;--bad:#c2301c;--warn:#935f00;--info:#2563eb;/*/cf-theme*/--m1:#f26a2e;--m2:#e0551a;--m3:#c24410;--warn-bg:#fff3cf;--user:#ffe8d2;--code:#fff2e3;--side-w:360px;--prev-h:260px;color-scheme:light}
+@media all{:root[data-theme=dark]{--bg:#1c1b19;--panel:#252320;--ink:#ece9e2;--mute:#9a968c;--line:#38352f;--accent:#d97757;--m1:#d97757;--m2:#b9593a;--m3:#98452a;--accent-ink:#1c1b19;--ok:#5cc693;--bad:#ff8a78;--warn:#f0b24c;--warn-bg:#352c16;--user:#2f2c27;--code:#1f1d1a;color-scheme:dark}}
 *{box-sizing:border-box}html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,"Segoe UI",sans-serif;display:flex;flex-direction:column;accent-color:var(--accent)}
 button,select,input,textarea{font:inherit;color:inherit}
@@ -16,6 +16,7 @@ header{display:flex;align-items:center;gap:10px;padding:8px 16px;border-bottom:1
 .dot{width:8px;height:8px;border-radius:50%;background:var(--ok)}.dot.busy{background:var(--accent);animation:p 1s infinite}@keyframes p{50%{opacity:.3}}
 header .sp{flex:1}.mute{color:var(--mute)}.small{font-size:13px}
 .btn{white-space:nowrap;border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:6px 11px;cursor:pointer}.btn:hover{border-color:var(--mute)}.btn:disabled{opacity:.45;cursor:default}
+.btn.studio-btn{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}.btn.studio-btn:hover{background:var(--accent-2)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
 .layout{flex:1;display:flex;min-height:0}
 .layout.noside #side,.layout.noside #vsplit{display:none}
@@ -159,7 +160,7 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
 .row{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap}#tst{flex:1;font-size:13px;min-width:160px}
 #dropov{position:fixed;inset:0;background:#0b6bcb33;border:3px dashed var(--accent);display:flex;align-items:center;justify-content:center;font-size:18px;z-index:50;pointer-events:none}#dropov>div{background:var(--panel,#fff);color:var(--ink,#222);border-radius:12px;padding:18px 26px;text-align:center;max-width:80vw}#dropov[hidden]{display:none}
 .tabs{display:flex;border-bottom:1px solid var(--line)}.tabs button{flex:1;border:0;background:none;padding:10px 4px;white-space:nowrap;font-size:11px;letter-spacing:.02em;text-transform:uppercase;color:var(--mute);cursor:pointer;border-bottom:2px solid transparent}.tabs button.on{color:var(--ink);border-bottom-color:var(--accent)}
-#sflist .opt{padding:7px 14px;cursor:pointer;border-bottom:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}#sflist .opt:hover{background:var(--bg)}#sflist .opt.dim{opacity:.5;cursor:default}
+#sflist .opt{padding:7px 14px;cursor:pointer;border-bottom:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}#sflist .opt:hover{background:var(--bg)}#sflist .opt.dim{opacity:.62;cursor:default}
 .sfhead{display:flex;gap:6px;align-items:center;padding:8px 14px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel)}.sfhead b{font-size:13px;overflow-wrap:anywhere}
 #sfimg{display:block;max-width:100%;margin:10px auto;background:#fff;border:1px solid var(--line)}#sftext{margin:0;padding:10px 14px;font:12px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 #tabbar{display:flex;gap:2px;padding:6px 12px 0;border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden;background:var(--panel);scrollbar-width:none}#tabbar::-webkit-scrollbar{display:none}#tabbar[hidden]{display:none}
@@ -199,12 +200,13 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
 .skpick{position:absolute;left:12px;bottom:58px;background:var(--bg2,#fff);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px #0002;display:flex;flex-direction:column;max-width:80%;z-index:5}.skpick button{border:0;background:none;text-align:left;padding:7px 12px;font-size:13px;cursor:pointer}.skpick button:hover{background:var(--line)}
 </style>
 <link rel="stylesheet" href="/static/vendor/katex.min.css"><style>.katex{font-size:1.12em}.katex-display{overflow-x:auto;overflow-y:hidden;padding:3px 0;margin:.6em 0}</style><script src="/static/vendor/katex.min.js"></script>
-<link rel="stylesheet" href="/static/vendor/hljs-light.css" media="(prefers-color-scheme: light)"><link rel="stylesheet" href="/static/vendor/hljs-dark.css" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="/static/vendor/hljs-light.css">
 </head>
 <body>
 <header>
  <span class="logo"><svg class="mk" viewBox="4 4 56 56" aria-hidden="true"><path d="M7.75 18.00 L32.00 32.00 L32.00 60.00 L7.75 46.00 Z" fill="var(--m2)"/><path d="M32.00 32.00 L56.25 18.00 L56.25 46.00 L32.00 60.00 Z" fill="var(--m3)"/><path d="M32.00 4.00 L56.25 18.00 L32.00 32.00 L7.75 18.00 Z M19.12 18.00 a12.88 7.44 0 1 0 25.76 0 a12.88 7.44 0 1 0 -25.76 0 Z" fill="var(--m1)" fill-rule="evenodd"/></svg><span>Cad<i>Fabric</i></span></span><span class="mute small" id="ver"></span><span class="dot" id="dot"></span><span class="mute small" id="status">sẵn sàng</span>
  <span class="sp"></span>
+ <button class="btn small studio-btn" id="studiobtn" title="Mở bảng điều khiển luồng (chế độ Studio): xem sơ đồ từng bước, chạy / dừng / chạy lại, sửa tham số, tìm &amp; tải mẫu 3D">🏛 Studio</button>
  <button class="btn small" id="projbtn" title="Dự án = thư mục làm việc. Model chỉ nhận tệp bạn đính kèm, hoặc tài liệu được đọc khi dùng Hỏi tài liệu">📁 Chọn dự án</button>
  <button class="btn small" id="partbtn" title="Ẩn / hiện khung 3D, Tệp &amp; Skill bên phải">📐 Khung phải</button>
  <button class="btn small" id="histbtn" title="Lịch sử trò chuyện &amp; thiết kế">Lịch sử</button>
@@ -448,6 +450,8 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
   <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_mweb" type="checkbox"><span>Cho phép tìm kiếm công khai trên internet khi bước tự nghiên cứu được bật (chỉ gửi từ khóa kỹ thuật chung, không gửi tệp dự án)</span></label>
   <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_mautolib" type="checkbox" checked><span>Tự động đối chiếu &amp; đánh giá yêu cầu thiết kế với Thư viện vật liệu và chi tiết tiêu chuẩn (có thể chèn <code>@mat:id</code> vào prompt)</span></label>
   <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_mlibweb" type="checkbox" checked><span>Tự tìm từ Internet &amp; tự lưu bổ sung vào thư viện khi gặp mác vật liệu / chi tiết tiêu chuẩn mới chưa có trong kho</span></label>
+  <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_reqtok" type="checkbox"><span>Yêu cầu mã truy cập (token) để mở app. Chưa chỉnh thì: tắt khi app chỉ chạy trên máy này (mở thẳng, không cần mã), bật khi cho máy khác truy cập (--allow-remote). Bật nếu máy có nhiều người dùng; tắt khi cho máy khác truy cập nghĩa là ai cùng mạng cũng dùng được app.</span></label>
+  <div id="s_acc" class="mute small" style="margin:0 0 6px 26px" hidden>Liên kết truy cập: <code id="s_accurl" style="user-select:all"></code> <button type="button" class="btn small" id="s_acccp">Sao chép</button></div>
   <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_askext" type="checkbox" checked><span>Hỏi xác nhận trước khi gửi yêu cầu, tài liệu hoặc ảnh cho dịch vụ bên ngoài (bỏ chọn: gửi ngay, khung chat vẫn ghi đã gửi những gì)</span></label>
   <label class="f">Vai trò Thực thi (viết từng chi tiết &amp; tự sửa)<select id="s_worker"></select></label>
   <div class="row">
@@ -1883,7 +1887,7 @@ function advDesc(a){if(a.builtin&&ADV[a.id])return ADV[a.id][1]+(a.url?" · "+a.
  return"CLI trên máy này · "+(a.preset==="custom"?a.command:({claude:"Claude Code",codex:"Codex",agy:"Antigravity CLI"})[a.preset]+(a.model?" · model "+a.model:"")+(a.effort?" · suy nghĩ "+a.effort:"")+(a.fallback_model?" · dự phòng "+a.fallback_model:"")+(a.web?" · tra internet":""))}
 function relist(){const keepP=$("s_planner").value||"nothink",keepW=$("s_worker").value||"qwen";setAdvisors(ADVS.filter(a=>a.builtin).concat(custom));if($("s_planner").querySelector('option[value="'+keepP+'"]'))$("s_planner").value=keepP;pick($("s_planner").value);if($("s_worker").querySelector('option[value="'+keepW+'"]'))$("s_worker").value=keepW}
 function buildAdv(pool){const a=$("adv");a.replaceChildren();a.appendChild(el("div","mute small","Danh sách Model có sẵn (chọn linh hoạt cho Cố vấn và Thực thi):"));
- for(const x of (pool||ADVS.filter(z=>z.id!=="off"))){const st=providerStatus(x.id);const l=el("div","opt");l.style.cursor="default";if(!st.ok)l.style.opacity=".7";const d=el("div");const b=el("b",0,x.label);b.appendChild(el("span","tag "+st.cls,st.badge));if(x.external)b.appendChild(el("span","tag","gửi ra ngoài"));d.appendChild(b);d.appendChild(el("span",0,(!st.ok||st.warn)?st.reason:advDesc(x)));l.appendChild(d);
+ for(const x of (pool||ADVS.filter(z=>z.id!=="off"))){const st=providerStatus(x.id);const l=el("div","opt");l.style.cursor="default";if(!st.ok)l.style.background="var(--soft)";const d=el("div");const b=el("b",0,x.label);b.appendChild(el("span","tag "+st.cls,st.badge));if(x.external)b.appendChild(el("span","tag","gửi ra ngoài"));d.appendChild(b);d.appendChild(el("span",0,(!st.ok||st.warn)?st.reason:advDesc(x)));l.appendChild(d);
   const ac=el("div","acts");if(local&&x.id!=="codex-relay"){const tb=el("button","btn small","Kiểm tra");tb.type="button";tb.onclick=ev=>{ev.preventDefault();probeModel(x.id,"p")};ac.appendChild(tb)}
   if(!x.builtin){const e=el("button","btn small","Sửa");e.type="button";e.onclick=ev=>{ev.preventDefault();openAdvForm(x)};const r=el("button","btn small","Xoá");r.type="button";r.onclick=ev=>{ev.preventDefault();delAdv(x.id)};ac.append(e,r)}
   if(ac.children.length)l.appendChild(ac);
@@ -1972,7 +1976,7 @@ if($("modebtn"))$("modebtn").onclick=e=>{e.stopPropagation();const cur=($("s_mod
   {label:(cur==="arch"?"✔ ":"")+"🏛 Kiến trúc & OpenBIM (IFC4 + PDF + BOQ)",fn:()=>setModeChoice("arch")},
   {label:(cur==="scene"?"✔ ":"")+"🎨 Cảnh & Mô hình 3D (Blender / .3mf)",fn:()=>setModeChoice("scene")},
   "-",
-  {label:"🏛 Bảng điều khiển thiết kế (luồng, nội thất & cây, họp bộ môn)…",fn:async()=>{if(window.PICKER){const {d}=await api("/api/open_window",{path:"/studio"});if(d&&d.ok)return}window.open("/studio","_blank","noopener")}},
+  {label:"🏛 Bảng điều khiển thiết kế (luồng, nội thất & cây, họp bộ môn)…",fn:()=>openStudio("pipe")},
   {label:"⚙ Cấu hình vai trò Agent trong Cài đặt…",fn:openSettings}
  ])};
 function delAdv(id){if(!confirm("Xoá model này khỏi danh sách? (có hiệu lực sau khi bấm Lưu)"))return;custom=custom.filter(a=>a.id!==id);delete advKeys[id];if($("s_planner").value===id)$("s_planner").value="nothink";if($("s_worker").value===id)$("s_worker").value="qwen";relist()}
@@ -2026,7 +2030,7 @@ function setViewerLabel(l){$("openbtn").textContent="Mở trong "+l}
 async function openViewer(){$("openst").textContent="đang mở…";const rel=$("openbtn").dataset.rel;   // a file of the project, or the part of this chat
  const r=rel?await api("/api/open_cad",{path:rel}):await api("/api/open",{});$("openst").textContent=r.ok?((r.d.ok?"✓ ":"✗ ")+r.d.detail+(r.d.path?" — "+r.d.path:"")):("✗ "+(r.d.error||r.d.detail||r.status))}
 $("openbtn").onclick=openViewer;
-function loadSettings(s){ASKEXT=s.ask_external!==false;if($("s_askext"))$("s_askext").checked=ASKEXT;$("s_lauto").checked=s.lessons_auto!==false;$("w_dir").value=s.workspace||"";setWs(s.workspace||"");const vw=s.viewer||{};$("v_kind").value=vw.kind||"auto";$("v_cmd").value=vw.command||"";VW=s.viewers_detected||VW;viewerSync();setViewerLabel(s.viewer_label||"CAD");cfgd=cfgd||{};cfgd.configured=s.configured;$("s_url").value=s.url;$("s_model").value=s.model;$("s_key").value="";$("keystate").textContent=s.has_key?"(đã lưu một khoá)":"(chưa có khoá)";
+function loadSettings(s){ASKEXT=s.ask_external!==false;if($("s_askext"))$("s_askext").checked=ASKEXT;if($("s_reqtok")){$("s_reqtok").checked=s.require_token===true;$("s_acc").hidden=!(s.require_token&&s.access_url);$("s_accurl").textContent=s.access_url||"";$("s_acccp").onclick=()=>{try{navigator.clipboard.writeText(s.access_url)}catch(e){}}}$("s_lauto").checked=s.lessons_auto!==false;$("w_dir").value=s.workspace||"";setWs(s.workspace||"");const vw=s.viewer||{};$("v_kind").value=vw.kind||"auto";$("v_cmd").value=vw.command||"";VW=s.viewers_detected||VW;viewerSync();setViewerLabel(s.viewer_label||"CAD");cfgd=cfgd||{};cfgd.configured=s.configured;$("s_url").value=s.url;$("s_model").value=s.model;$("s_key").value="";$("keystate").textContent=s.has_key?"(đã lưu một khoá)":"(chưa có khoá)";
  if($("s_mode"))$("s_mode").value=(s.design_mode==="scene"?"scene":(s.design_mode==="arch"?"arch":"mech"));if($("s_pmodel"))$("s_pmodel").value=s.planner_model||"";if($("s_peffort"))$("s_peffort").value=s.planner_effort||"";
  if($("s_fueffort"))$("s_fueffort").value=s.followup_effort||"auto";if($("s_wmodel"))$("s_wmodel").value=s.worker_model||"";if($("s_weffort"))$("s_weffort").value=s.worker_effort||"";
  if($("s_mbudget"))$("s_mbudget").value=String(s.mech_budget_usd||10);if($("s_mauto"))$("s_mauto").checked=s.mech_auto_run!==false;if($("s_magent"))$("s_magent").checked=s.mech_agent_edit!==false;if($("s_ebudget"))$("s_ebudget").value=String(s.mech_edit_budget_usd||5);{let aeL=null,mwL=null;try{aeL=localStorage.getItem("cf_autoeng");mwL=localStorage.getItem("cf_mweb")}catch(e){}const aeOn=aeL!==null?aeL==="1":Boolean(s.mech_auto_eng);const mwOn=mwL!==null?mwL==="1":Boolean(s.mech_web_search);if($("s_mautoeng"))$("s_mautoeng").checked=aeOn;if($("s_mweb"))$("s_mweb").checked=mwOn;if($("autoeng"))$("autoeng").checked=aeOn}if($("s_mautolib"))$("s_mautolib").checked=s.mech_auto_library!==false;if($("s_mlibweb"))$("s_mlibweb").checked=s.mech_library_web!==false;if($("s_ahours"))$("s_ahours").value=String(s.advisor_hours||2);if($("s_agenthours"))$("s_agenthours").value=String(s.agent_hours||6);if($("s_autorounds"))$("s_autorounds").value=String(s.auto_rounds??2);if($("s_autousd"))$("s_autousd").value=String(s.auto_review_usd||10);
@@ -2038,7 +2042,7 @@ function form(){const p=$("s_planner").value||"nothink",w=$("s_worker").value||"
  return{url:$("s_url").value.trim(),model:$("s_model").value.trim(),key:$("s_key").value,planner:p,worker:w,
   design_mode:$("s_mode")?$("s_mode").value:"mech",planner_model:$("s_pmodel")?$("s_pmodel").value.trim():"",planner_effort:$("s_peffort")?$("s_peffort").value:"",
   followup_effort:$("s_fueffort")?$("s_fueffort").value:"auto",worker_model:$("s_wmodel")?$("s_wmodel").value.trim():"",worker_effort:$("s_weffort")?$("s_weffort").value:"",
-  mech_budget_usd:$("s_mbudget")?Number($("s_mbudget").value||10):10,mech_auto_run:$("s_mauto")?$("s_mauto").checked:true,mech_agent_edit:$("s_magent")?$("s_magent").checked:true,mech_edit_budget_usd:$("s_ebudget")?Number($("s_ebudget").value||5):5,mech_auto_eng:$("s_mautoeng")?$("s_mautoeng").checked:false,mech_web_search:$("s_mweb")?$("s_mweb").checked:false,mech_auto_library:$("s_mautolib")?$("s_mautolib").checked:true,mech_library_web:$("s_mlibweb")?$("s_mlibweb").checked:true,ask_external:$("s_askext")?$("s_askext").checked:true,advisor_hours:$("s_ahours")?Number($("s_ahours").value):2,agent_hours:$("s_agenthours")?Number($("s_agenthours").value):6,auto_rounds:$("s_autorounds")?Number($("s_autorounds").value):2,auto_review_usd:$("s_autousd")?Number($("s_autousd").value||10):10,
+  require_token:$("s_reqtok")?$("s_reqtok").checked:false,mech_budget_usd:$("s_mbudget")?Number($("s_mbudget").value||10):10,mech_auto_run:$("s_mauto")?$("s_mauto").checked:true,mech_agent_edit:$("s_magent")?$("s_magent").checked:true,mech_edit_budget_usd:$("s_ebudget")?Number($("s_ebudget").value||5):5,mech_auto_eng:$("s_mautoeng")?$("s_mautoeng").checked:false,mech_web_search:$("s_mweb")?$("s_mweb").checked:false,mech_auto_library:$("s_mautolib")?$("s_mautolib").checked:true,mech_library_web:$("s_mlibweb")?$("s_mlibweb").checked:true,ask_external:$("s_askext")?$("s_askext").checked:true,advisor_hours:$("s_ahours")?Number($("s_ahours").value):2,agent_hours:$("s_agenthours")?Number($("s_agenthours").value):6,auto_rounds:$("s_autorounds")?Number($("s_autorounds").value):2,auto_review_usd:$("s_autousd")?Number($("s_autousd").value||10):10,
   relay:{host:$("r_host").value.trim(),workdir:$("r_dir").value.trim(),codex:$("r_codex").value.trim()||"codex"},lessons_auto:$("s_lauto").checked,advisors:custom.map(strip),advisor_keys:advKeys,viewer:{kind:$("v_kind").value,command:$("v_cmd").value.trim()}}}
 function chip(){const roleText=(role,selId)=>{const id=$(selId).value,sp=roleSpec(id),ov=roleOver[role][id]||{},m=ov.model||sp.defModel,e=ov.effort||sp.defEffort,st=providerStatus(id,m);
   if(id==="off")return{txt:"Tắt",tip:"Không cố vấn",ok:true};
@@ -2643,7 +2647,10 @@ function quickAsk(q){if(busy||reading.length)return;if($("text").value.trim()){$
  forceDocs=$("docs_mode")&&$("docs_mode").value==="advisor"?"advisor":"qwen";$("text").value=q;grow();submit()}
 $("bcancel").onclick=()=>{bmode=null;$("bdlg").close()};$("bok").onclick=()=>{$("bdlg").close();if(bmode)bmode(bcur);bmode=null};
 $("histbtn").onclick=openHistory;$("hclose").onclick=()=>$("hdlg").close();$("hall").onclick=()=>{hall=!hall;openHistory()};$("hclear").onclick=async()=>{if(!confirm(hall?"Xoá lịch sử của TẤT CẢ dự án?":"Xoá lịch sử của dự án này?"))return;await api("/api/history/clear",hall?{all:true}:{});openHistory()};
-$("setbtn").onclick=openSettings;$("cbtn").onclick=()=>$("dlg").close();
+async function openStudio(tab){try{localStorage.setItem("cf_studio_tab",tab||"run")}catch(x){}
+ if(window.PICKER){const {d}=await api("/api/open_window",{path:"/studio"});if(d&&d.ok)return}
+ window.open("/studio#"+(tab||"run"),"_blank","noopener")}
+$("studiobtn").onclick=()=>openStudio("run");$("setbtn").onclick=openSettings;$("cbtn").onclick=()=>$("dlg").close();
 $("tbtn").onclick=async()=>{$("tst").textContent="đang kiểm tra…";const r=await api("/api/test",form());if(!r.ok){$("tst").textContent=r.d.error||("lỗi "+r.status);return}
  $("tst").textContent=(r.d.ok?"✓ ":"✗ ")+r.d.detail;DISC.gateway=r.d.models||[];const dl=$("models");dl.replaceChildren();(r.d.models||[]).forEach(m=>{const o=el("option");o.value=m;dl.appendChild(o)});
  if(r.d.ok&&!$("s_model").value&&r.d.models&&r.d.models.length===1)$("s_model").value=r.d.models[0];chip()}
