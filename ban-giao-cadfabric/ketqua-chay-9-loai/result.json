@@ -1,0 +1,1378 @@
+{
+ "clinic": {
+  "params": {
+   "w": 9400,
+   "d": 21000,
+   "floors": 4
+  },
+  "steps": {
+   "build": {
+    "ok": true,
+    "s": 10.3,
+    "res": {
+     "all_ok": true,
+     "failed": [],
+     "estimate_summary": {
+      "status": "INCOMPLETE_HAS_UNSPECIFIED_GATES",
+      "coverage": {
+       "priced_lines": 550,
+       "total_lines": 561,
+       "coverage_pct": 98.0
+      },
+      "mode_1_quick_m2_vnd": 5953604000,
+      "mode_2_known_subtotal_vnd": 2530419419,
+      "missing_gates_count": 11,
+      "material_tiers": [
+       {
+        "tier": "economy",
+        "label": "Gói Tiết Kiệm (Economy — Tối ưu ngân sách đầu tư ban đầu)",
+        "warranty_months": 12,
+        "known_subtotal_vnd": 2183125084,
+        "delta_vs_standard_vnd": -347294335,
+        "missing_gates_preserved": 11,
+        "note": "Thiết bị sứ tiêu chuẩn nội địa, gạch Porcelain 600x600 phổ thông, sơn tiêu chuẩn, giữ nguyên 100% kết cấu chịu lực."
+       },
+       {
+        "tier": "standard",
+        "label": "Gói Tiêu Chuẩn (Standard — Cân bằng thẩm mỹ & độ bền nhà hàng)",
+        "warranty_months": 24,
+        "known_subtotal_vnd": 2530419419,
+        "delta_vs_standard_vnd": 0,
+        "missing_gates_preserved": 11,
+        "note": "Cấu hình cơ sở theo DesignSpec hiện hành (nhôm hệ cách âm, sứ vệ sinh liền khối, gỗ sồi/mây đan tiêu chuẩn)."
+       },
+       {
+        "tier": "premium",
+        "label": "Gói Cao Cấp (Premium — Flagship sang trọng & thiết bị thương hiệu cao cấp)",
+        "warranty_months": 36,
+        "known_subtotal_vnd": 3010306505,
+        "delta_vs_standard_vnd": 479887086,
+        "missing_gates_preserved": 11,
+        "note": "Kính hộp Low-E cách nhiệt, gỗ sồi tự nhiên chọn vân phủ dầu lau Osmo, thiết bị vệ sinh & phụ kiện tủ bếp giảm chấn cao cấp; giữ nguyên 100% kết cấu chịu lực."
+       }
+      ]
+     }
+    }
+   },
+   "codecheck": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "verdict": "Đạt theo ngưỡng CHƯA XÁC NHẬN (43/43 ngưỡng còn ASSUMED): chưa phải kết luận tuân thủ quy chuẩn",
+     "gates_passed": 15,
+     "gates_total": 15,
+     "threshold_verification": "ngưỡng xác nhận 0/43",
+     "failed": [],
+     "unverified_rules": 43
+    }
+   },
+   "coordination": {
+    "ok": true,
+    "s": 5.5,
+    "res": {
+     "hard": 245,
+     "soft": 251,
+     "unverified": 26,
+     "total": 522,
+     "by_pair": {
+      "MEP-STR": 89,
+      "ARC-STR": 7,
+      "ARC-MEP": 426
+     },
+     "elements": 1420,
+     "seconds": 4.6
+    }
+   },
+   "sun": {
+    "ok": true,
+    "s": 1.9,
+    "res": {
+     "openings": 13,
+     "location": "Hà Nội",
+     "location_status": "ASSUMED",
+     "west_sun_warnings": 0,
+     "context_status": "chua_xet: cận trên, chưa có số liệu nhà bên cạnh/cây"
+    }
+   },
+   "structure": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "status": "cho_du_lieu",
+     "counts": null
+    }
+   },
+   "documents": {
+    "ok": true,
+    "s": 0.9,
+    "res": {
+     "drawings": 18,
+     "numbered": 5,
+     "ifc_schedule": {
+      "status": "khop"
+     }
+    }
+   },
+   "permit": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "counts": {
+      "cho_nguoi_dung": 3,
+      "co_san_gia_dinh": 4,
+      "co_san": 4,
+      "thieu": 1,
+      "cho_ky": 1
+     },
+     "ready_to_submit": false,
+     "copied": 15
+    }
+   },
+   "decisions": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "release_ready": false,
+     "blockers": [
+      "Chưa có người chọn phương án (đang dùng phương án máy xếp hạng đầu)",
+      "Vai architect chưa ký đúng bản thiết kế hiện tại",
+      "Vai structural chưa ký đúng bản thiết kế hiện tại",
+      "Vai mep chưa ký đúng bản thiết kế hiện tại",
+      "Vai qs chưa ký đúng bản thiết kế hiện tại",
+      "Thiếu dữ liệu: Chỉ tiêu quy hoạch của khu đất",
+      "Thiếu dữ liệu: Khảo sát địa chất & địa hình",
+      "Thiếu dữ liệu: Xác nhận ngưỡng quy chuẩn theo điều khoản",
+      "Thiếu dữ liệu: Đơn giá có nguồn và ngày hiệu lực",
+      "Thiếu dữ liệu: Kết quả tính kết cấu của kỹ sư",
+      "Thiếu dữ liệu: Thủ tục hồ sơ của địa phương nộp",
+      "Thiếu dữ liệu: Người ký và số chứng chỉ hành nghề"
+     ]
+    }
+   }
+  },
+  "spec_s": 0.6
+ },
+ "fnb_shophouse": {
+  "params": {
+   "w": 8100,
+   "d": 21000,
+   "floors": 3
+  },
+  "steps": {
+   "build": {
+    "ok": true,
+    "s": 8.7,
+    "res": {
+     "all_ok": true,
+     "failed": [],
+     "estimate_summary": {
+      "status": "INCOMPLETE_HAS_UNSPECIFIED_GATES",
+      "coverage": {
+       "priced_lines": 499,
+       "total_lines": 507,
+       "coverage_pct": 98.4
+      },
+      "mode_1_quick_m2_vnd": 4094688000,
+      "mode_2_known_subtotal_vnd": 2105962150,
+      "missing_gates_count": 8,
+      "material_tiers": [
+       {
+        "tier": "economy",
+        "label": "Gói Tiết Kiệm (Economy — Tối ưu ngân sách đầu tư ban đầu)",
+        "warranty_months": 12,
+        "known_subtotal_vnd": 1785046916,
+        "delta_vs_standard_vnd": -320915234,
+        "missing_gates_preserved": 8,
+        "note": "Thiết bị sứ tiêu chuẩn nội địa, gạch Porcelain 600x600 phổ thông, sơn tiêu chuẩn, giữ nguyên 100% kết cấu chịu lực."
+       },
+       {
+        "tier": "standard",
+        "label": "Gói Tiêu Chuẩn (Standard — Cân bằng thẩm mỹ & độ bền nhà hàng)",
+        "warranty_months": 24,
+        "known_subtotal_vnd": 2105962150,
+        "delta_vs_standard_vnd": 0,
+        "missing_gates_preserved": 8,
+        "note": "Cấu hình cơ sở theo DesignSpec hiện hành (nhôm hệ cách âm, sứ vệ sinh liền khối, gỗ sồi/mây đan tiêu chuẩn)."
+       },
+       {
+        "tier": "premium",
+        "label": "Gói Cao Cấp (Premium — Flagship sang trọng & thiết bị thương hiệu cao cấp)",
+        "warranty_months": 36,
+        "known_subtotal_vnd": 2555085969,
+        "delta_vs_standard_vnd": 449123819,
+        "missing_gates_preserved": 8,
+        "note": "Kính hộp Low-E cách nhiệt, gỗ sồi tự nhiên chọn vân phủ dầu lau Osmo, thiết bị vệ sinh & phụ kiện tủ bếp giảm chấn cao cấp; giữ nguyên 100% kết cấu chịu lực."
+       }
+      ]
+     }
+    }
+   },
+   "codecheck": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "verdict": "Đạt theo ngưỡng CHƯA XÁC NHẬN (43/43 ngưỡng còn ASSUMED): chưa phải kết luận tuân thủ quy chuẩn",
+     "gates_passed": 16,
+     "gates_total": 16,
+     "threshold_verification": "ngưỡng xác nhận 0/43",
+     "failed": [],
+     "unverified_rules": 43
+    }
+   },
+   "coordination": {
+    "ok": true,
+    "s": 4.7,
+    "res": {
+     "hard": 218,
+     "soft": 176,
+     "unverified": 15,
+     "total": 409,
+     "by_pair": {
+      "MEP-STR": 85,
+      "ARC-MEP": 320,
+      "ARC-STR": 4
+     },
+     "elements": 1127,
+     "seconds": 3.7
+    }
+   },
+   "sun": {
+    "ok": true,
+    "s": 1.5,
+    "res": {
+     "openings": 9,
+     "location": "Hà Nội",
+     "location_status": "ASSUMED",
+     "west_sun_warnings": 0,
+     "context_status": "chua_xet: cận trên, chưa có số liệu nhà bên cạnh/cây"
+    }
+   },
+   "structure": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "status": "cho_du_lieu",
+     "counts": null
+    }
+   },
+   "documents": {
+    "ok": true,
+    "s": 0.9,
+    "res": {
+     "drawings": 16,
+     "numbered": 5,
+     "ifc_schedule": {
+      "status": "khop"
+     }
+    }
+   },
+   "permit": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "counts": {
+      "cho_nguoi_dung": 3,
+      "co_san_gia_dinh": 4,
+      "co_san": 4,
+      "thieu": 1,
+      "cho_ky": 1
+     },
+     "ready_to_submit": false,
+     "copied": 14
+    }
+   },
+   "decisions": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "release_ready": false,
+     "blockers": [
+      "Chưa có người chọn phương án (đang dùng phương án máy xếp hạng đầu)",
+      "Vai architect chưa ký đúng bản thiết kế hiện tại",
+      "Vai structural chưa ký đúng bản thiết kế hiện tại",
+      "Vai mep chưa ký đúng bản thiết kế hiện tại",
+      "Vai qs chưa ký đúng bản thiết kế hiện tại",
+      "Thiếu dữ liệu: Chỉ tiêu quy hoạch của khu đất",
+      "Thiếu dữ liệu: Khảo sát địa chất & địa hình",
+      "Thiếu dữ liệu: Xác nhận ngưỡng quy chuẩn theo điều khoản",
+      "Thiếu dữ liệu: Đơn giá có nguồn và ngày hiệu lực",
+      "Thiếu dữ liệu: Kết quả tính kết cấu của kỹ sư",
+      "Thiếu dữ liệu: Thủ tục hồ sơ của địa phương nộp",
+      "Thiếu dữ liệu: Người ký và số chứng chỉ hành nghề"
+     ]
+    }
+   }
+  },
+  "spec_s": 0.2
+ },
+ "high_rise_tower": {
+  "params": {
+   "w": 25000,
+   "d": 30000,
+   "floors": 9
+  },
+  "steps": {
+   "build": {
+    "ok": true,
+    "s": 34.7,
+    "res": {
+     "all_ok": true,
+     "failed": [],
+     "estimate_summary": {
+      "status": "INCOMPLETE_HAS_UNSPECIFIED_GATES",
+      "coverage": {
+       "priced_lines": 2087,
+       "total_lines": 2115,
+       "coverage_pct": 98.7
+      },
+      "mode_1_quick_m2_vnd": 48411240000,
+      "mode_2_known_subtotal_vnd": 22305822839,
+      "missing_gates_count": 28,
+      "material_tiers": [
+       {
+        "tier": "economy",
+        "label": "Gói Tiết Kiệm (Economy — Tối ưu ngân sách đầu tư ban đầu)",
+        "warranty_months": 12,
+        "known_subtotal_vnd": 19046608630,
+        "delta_vs_standard_vnd": -3259214209,
+        "missing_gates_preserved": 28,
+        "note": "Thiết bị sứ tiêu chuẩn nội địa, gạch Porcelain 600x600 phổ thông, sơn tiêu chuẩn, giữ nguyên 100% kết cấu chịu lực."
+       },
+       {
+        "tier": "standard",
+        "label": "Gói Tiêu Chuẩn (Standard — Cân bằng thẩm mỹ & độ bền nhà hàng)",
+        "warranty_months": 24,
+        "known_subtotal_vnd": 22305822839,
+        "delta_vs_standard_vnd": 0,
+        "missing_gates_preserved": 28,
+        "note": "Cấu hình cơ sở theo DesignSpec hiện hành (nhôm hệ cách âm, sứ vệ sinh liền khối, gỗ sồi/mây đan tiêu chuẩn)."
+       },
+       {
+        "tier": "premium",
+        "label": "Gói Cao Cấp (Premium — Flagship sang trọng & thiết bị thương hiệu cao cấp)",
+        "warranty_months": 36,
+        "known_subtotal_vnd": 26914738887,
+        "delta_vs_standard_vnd": 4608916048,
+        "missing_gates_preserved": 28,
+        "note": "Kính hộp Low-E cách nhiệt, gỗ sồi tự nhiên chọn vân phủ dầu lau Osmo, thiết bị vệ sinh & phụ kiện tủ bếp giảm chấn cao cấp; giữ nguyên 100% kết cấu chịu lực."
+       }
+      ]
+     }
+    }
+   },
+   "codecheck": {
+    "ok": true,
+    "s": 0.1,
+    "res": {
+     "verdict": "Đạt theo ngưỡng CHƯA XÁC NHẬN (43/43 ngưỡng còn ASSUMED): chưa phải kết luận tuân thủ quy chuẩn",
+     "gates_passed": 18,
+     "gates_total": 18,
+     "threshold_verification": "ngưỡng xác nhận 0/43",
+     "failed": [],
+     "unverified_rules": 43
+    }
+   },
+   "coordination": {
+    "ok": true,
+    "s": 37.3,
+    "res": {
+     "hard": 1974,
+     "soft": 1976,
+     "unverified": 185,
+     "total": 4135,
+     "by_pair": {
+      "ARC-STR": 100,
+      "ARC-MEP": 3172,
+      "MEP-STR": 863
+     },
+     "elements": 10141,
+     "seconds": 36.3
+    }
+   },
+   "sun": {
+    "ok": true,
+    "s": 16.2,
+    "res": {
+     "openings": 55,
+     "location": "Hà Nội",
+     "location_status": "ASSUMED",
+     "west_sun_warnings": 18,
+     "context_status": "chua_xet: cận trên, chưa có số liệu nhà bên cạnh/cây"
+    }
+   },
+   "structure": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "status": "cho_du_lieu",
+     "counts": null
+    }
+   },
+   "documents": {
+    "ok": true,
+    "s": 1.5,
+    "res": {
+     "drawings": 28,
+     "numbered": 5,
+     "ifc_schedule": {
+      "status": "khop"
+     }
+    }
+   },
+   "permit": {
+    "ok": true,
+    "s": 0.1,
+    "res": {
+     "counts": {
+      "cho_nguoi_dung": 3,
+      "co_san_gia_dinh": 4,
+      "co_san": 4,
+      "thieu": 1,
+      "cho_ky": 1
+     },
+     "ready_to_submit": false,
+     "copied": 20
+    }
+   },
+   "decisions": {
+    "ok": true,
+    "s": 0.1,
+    "res": {
+     "release_ready": false,
+     "blockers": [
+      "Chưa có người chọn phương án (đang dùng phương án máy xếp hạng đầu)",
+      "Vai architect chưa ký đúng bản thiết kế hiện tại",
+      "Vai structural chưa ký đúng bản thiết kế hiện tại",
+      "Vai mep chưa ký đúng bản thiết kế hiện tại",
+      "Vai qs chưa ký đúng bản thiết kế hiện tại",
+      "Thiếu dữ liệu: Chỉ tiêu quy hoạch của khu đất",
+      "Thiếu dữ liệu: Khảo sát địa chất & địa hình",
+      "Thiếu dữ liệu: Xác nhận ngưỡng quy chuẩn theo điều khoản",
+      "Thiếu dữ liệu: Đơn giá có nguồn và ngày hiệu lực",
+      "Thiếu dữ liệu: Kết quả tính kết cấu của kỹ sư",
+      "Thiếu dữ liệu: Thủ tục hồ sơ của địa phương nộp",
+      "Thiếu dữ liệu: Người ký và số chứng chỉ hành nghề"
+     ]
+    }
+   }
+  },
+  "spec_s": 3.4
+ },
+ "kindergarten": {
+  "params": {
+   "w": 13000,
+   "d": 23500,
+   "floors": 2
+  },
+  "steps": {
+   "build": {
+    "ok": true,
+    "s": 9.6,
+    "res": {
+     "all_ok": true,
+     "failed": [],
+     "estimate_summary": {
+      "status": "INCOMPLETE_HAS_UNSPECIFIED_GATES",
+      "coverage": {
+       "priced_lines": 389,
+       "total_lines": 394,
+       "coverage_pct": 98.7
+      },
+      "mode_1_quick_m2_vnd": 5706220000,
+      "mode_2_known_subtotal_vnd": 2023167360,
+      "missing_gates_count": 5,
+      "material_tiers": [
+       {
+        "tier": "economy",
+        "label": "Gói Tiết Kiệm (Economy — Tối ưu ngân sách đầu tư ban đầu)",
+        "warranty_months": 12,
+        "known_subtotal_vnd": 1759842403,
+        "delta_vs_standard_vnd": -263324957,
+        "missing_gates_preserved": 5,
+        "note": "Thiết bị sứ tiêu chuẩn nội địa, gạch Porcelain 600x600 phổ thông, sơn tiêu chuẩn, giữ nguyên 100% kết cấu chịu lực."
+       },
+       {
+        "tier": "standard",
+        "label": "Gói Tiêu Chuẩn (Standard — Cân bằng thẩm mỹ & độ bền nhà hàng)",
+        "warranty_months": 24,
+        "known_subtotal_vnd": 2023167360,
+        "delta_vs_standard_vnd": 0,
+        "missing_gates_preserved": 5,
+        "note": "Cấu hình cơ sở theo DesignSpec hiện hành (nhôm hệ cách âm, sứ vệ sinh liền khối, gỗ sồi/mây đan tiêu chuẩn)."
+       },
+       {
+        "tier": "premium",
+        "label": "Gói Cao Cấp (Premium — Flagship sang trọng & thiết bị thương hiệu cao cấp)",
+        "warranty_months": 36,
+        "known_subtotal_vnd": 2388148908,
+        "delta_vs_standard_vnd": 364981548,
+        "missing_gates_preserved": 5,
+        "note": "Kính hộp Low-E cách nhiệt, gỗ sồi tự nhiên chọn vân phủ dầu lau Osmo, thiết bị vệ sinh & phụ kiện tủ bếp giảm chấn cao cấp; giữ nguyên 100% kết cấu chịu lực."
+       }
+      ]
+     }
+    }
+   },
+   "codecheck": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "verdict": "Đạt theo ngưỡng CHƯA XÁC NHẬN (43/43 ngưỡng còn ASSUMED): chưa phải kết luận tuân thủ quy chuẩn",
+     "gates_passed": 15,
+     "gates_total": 15,
+     "threshold_verification": "ngưỡng xác nhận 0/43",
+     "failed": [],
+     "unverified_rules": 43
+    }
+   },
+   "coordination": {
+    "ok": true,
+    "s": 4.2,
+    "res": {
+     "hard": 172,
+     "soft": 202,
+     "unverified": 0,
+     "total": 374,
+     "by_pair": {
+      "ARC-MEP": 308,
+      "ARC-STR": 5,
+      "MEP-STR": 61
+     },
+     "elements": 1144,
+     "seconds": 3.3
+    }
+   },
+   "sun": {
+    "ok": true,
+    "s": 1.3,
+    "res": {
+     "openings": 7,
+     "location": "Hà Nội",
+     "location_status": "ASSUMED",
+     "west_sun_warnings": 0,
+     "context_status": "chua_xet: cận trên, chưa có số liệu nhà bên cạnh/cây"
+    }
+   },
+   "structure": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "status": "cho_du_lieu",
+     "counts": null
+    }
+   },
+   "documents": {
+    "ok": true,
+    "s": 0.9,
+    "res": {
+     "drawings": 14,
+     "numbered": 5,
+     "ifc_schedule": {
+      "status": "khop"
+     }
+    }
+   },
+   "permit": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "counts": {
+      "cho_nguoi_dung": 3,
+      "co_san_gia_dinh": 4,
+      "co_san": 4,
+      "thieu": 1,
+      "cho_ky": 1
+     },
+     "ready_to_submit": false,
+     "copied": 13
+    }
+   },
+   "decisions": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "release_ready": false,
+     "blockers": [
+      "Chưa có người chọn phương án (đang dùng phương án máy xếp hạng đầu)",
+      "Vai architect chưa ký đúng bản thiết kế hiện tại",
+      "Vai structural chưa ký đúng bản thiết kế hiện tại",
+      "Vai mep chưa ký đúng bản thiết kế hiện tại",
+      "Vai qs chưa ký đúng bản thiết kế hiện tại",
+      "Thiếu dữ liệu: Chỉ tiêu quy hoạch của khu đất",
+      "Thiếu dữ liệu: Khảo sát địa chất & địa hình",
+      "Thiếu dữ liệu: Xác nhận ngưỡng quy chuẩn theo điều khoản",
+      "Thiếu dữ liệu: Đơn giá có nguồn và ngày hiệu lực",
+      "Thiếu dữ liệu: Kết quả tính kết cấu của kỹ sư",
+      "Thiếu dữ liệu: Thủ tục hồ sơ của địa phương nộp",
+      "Thiếu dữ liệu: Người ký và số chứng chỉ hành nghề"
+     ]
+    }
+   }
+  },
+  "spec_s": 0.1
+ },
+ "light_industrial": {
+  "params": {
+   "w": 16500,
+   "d": 25000,
+   "floors": 2
+  },
+  "steps": {
+   "build": {
+    "ok": true,
+    "s": 9.4,
+    "res": {
+     "all_ok": true,
+     "failed": [],
+     "estimate_summary": {
+      "status": "INCOMPLETE_HAS_UNSPECIFIED_GATES",
+      "coverage": {
+       "priced_lines": 283,
+       "total_lines": 290,
+       "coverage_pct": 97.6
+      },
+      "mode_1_quick_m2_vnd": 7738400000,
+      "mode_2_known_subtotal_vnd": 2167392656,
+      "missing_gates_count": 7,
+      "material_tiers": [
+       {
+        "tier": "economy",
+        "label": "Gói Tiết Kiệm (Economy — Tối ưu ngân sách đầu tư ban đầu)",
+        "warranty_months": 12,
+        "known_subtotal_vnd": 1926648966,
+        "delta_vs_standard_vnd": -240743690,
+        "missing_gates_preserved": 7,
+        "note": "Thiết bị sứ tiêu chuẩn nội địa, gạch Porcelain 600x600 phổ thông, sơn tiêu chuẩn, giữ nguyên 100% kết cấu chịu lực."
+       },
+       {
+        "tier": "standard",
+        "label": "Gói Tiêu Chuẩn (Standard — Cân bằng thẩm mỹ & độ bền nhà hàng)",
+        "warranty_months": 24,
+        "known_subtotal_vnd": 2167392656,
+        "delta_vs_standard_vnd": 0,
+        "missing_gates_preserved": 7,
+        "note": "Cấu hình cơ sở theo DesignSpec hiện hành (nhôm hệ cách âm, sứ vệ sinh liền khối, gỗ sồi/mây đan tiêu chuẩn)."
+       },
+       {
+        "tier": "premium",
+        "label": "Gói Cao Cấp (Premium — Flagship sang trọng & thiết bị thương hiệu cao cấp)",
+        "warranty_months": 36,
+        "known_subtotal_vnd": 2494016616,
+        "delta_vs_standard_vnd": 326623960,
+        "missing_gates_preserved": 7,
+        "note": "Kính hộp Low-E cách nhiệt, gỗ sồi tự nhiên chọn vân phủ dầu lau Osmo, thiết bị vệ sinh & phụ kiện tủ bếp giảm chấn cao cấp; giữ nguyên 100% kết cấu chịu lực."
+       }
+      ]
+     }
+    }
+   },
+   "codecheck": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "verdict": "Đạt theo ngưỡng CHƯA XÁC NHẬN (43/43 ngưỡng còn ASSUMED): chưa phải kết luận tuân thủ quy chuẩn",
+     "gates_passed": 16,
+     "gates_total": 16,
+     "threshold_verification": "ngưỡng xác nhận 0/43",
+     "failed": [],
+     "unverified_rules": 43
+    }
+   },
+   "coordination": {
+    "ok": true,
+    "s": 4.7,
+    "res": {
+     "hard": 275,
+     "soft": 240,
+     "unverified": 0,
+     "total": 515,
+     "by_pair": {
+      "ARC-MEP": 450,
+      "ARC-STR": 4,
+      "MEP-STR": 61
+     },
+     "elements": 1102,
+     "seconds": 3.8
+    }
+   },
+   "sun": {
+    "ok": true,
+    "s": 1.3,
+    "res": {
+     "openings": 7,
+     "location": "Hà Nội",
+     "location_status": "ASSUMED",
+     "west_sun_warnings": 0,
+     "context_status": "chua_xet: cận trên, chưa có số liệu nhà bên cạnh/cây"
+    }
+   },
+   "structure": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "status": "cho_du_lieu",
+     "counts": null
+    }
+   },
+   "documents": {
+    "ok": true,
+    "s": 0.9,
+    "res": {
+     "drawings": 14,
+     "numbered": 5,
+     "ifc_schedule": {
+      "status": "khop"
+     }
+    }
+   },
+   "permit": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "counts": {
+      "cho_nguoi_dung": 3,
+      "co_san_gia_dinh": 4,
+      "co_san": 4,
+      "thieu": 1,
+      "cho_ky": 1
+     },
+     "ready_to_submit": false,
+     "copied": 13
+    }
+   },
+   "decisions": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "release_ready": false,
+     "blockers": [
+      "Chưa có người chọn phương án (đang dùng phương án máy xếp hạng đầu)",
+      "Vai architect chưa ký đúng bản thiết kế hiện tại",
+      "Vai structural chưa ký đúng bản thiết kế hiện tại",
+      "Vai mep chưa ký đúng bản thiết kế hiện tại",
+      "Vai qs chưa ký đúng bản thiết kế hiện tại",
+      "Thiếu dữ liệu: Chỉ tiêu quy hoạch của khu đất",
+      "Thiếu dữ liệu: Khảo sát địa chất & địa hình",
+      "Thiếu dữ liệu: Xác nhận ngưỡng quy chuẩn theo điều khoản",
+      "Thiếu dữ liệu: Đơn giá có nguồn và ngày hiệu lực",
+      "Thiếu dữ liệu: Kết quả tính kết cấu của kỹ sư",
+      "Thiếu dữ liệu: Thủ tục hồ sơ của địa phương nộp",
+      "Thiếu dữ liệu: Người ký và số chứng chỉ hành nghề"
+     ]
+    }
+   }
+  },
+  "spec_s": 0.1
+ },
+ "mini_hotel": {
+  "params": {
+   "w": 10500,
+   "d": 23500,
+   "floors": 5
+  },
+  "steps": {
+   "build": {
+    "ok": true,
+    "s": 12.0,
+    "res": {
+     "all_ok": true,
+     "failed": [],
+     "estimate_summary": {
+      "status": "INCOMPLETE_HAS_UNSPECIFIED_GATES",
+      "coverage": {
+       "priced_lines": 804,
+       "total_lines": 812,
+       "coverage_pct": 99.0
+      },
+      "mode_1_quick_m2_vnd": 9051956000,
+      "mode_2_known_subtotal_vnd": 4126455116,
+      "missing_gates_count": 8,
+      "material_tiers": [
+       {
+        "tier": "economy",
+        "label": "Gói Tiết Kiệm (Economy — Tối ưu ngân sách đầu tư ban đầu)",
+        "warranty_months": 12,
+        "known_subtotal_vnd": 3538202738,
+        "delta_vs_standard_vnd": -588252378,
+        "missing_gates_preserved": 8,
+        "note": "Thiết bị sứ tiêu chuẩn nội địa, gạch Porcelain 600x600 phổ thông, sơn tiêu chuẩn, giữ nguyên 100% kết cấu chịu lực."
+       },
+       {
+        "tier": "standard",
+        "label": "Gói Tiêu Chuẩn (Standard — Cân bằng thẩm mỹ & độ bền nhà hàng)",
+        "warranty_months": 24,
+        "known_subtotal_vnd": 4126455116,
+        "delta_vs_standard_vnd": 0,
+        "missing_gates_preserved": 8,
+        "note": "Cấu hình cơ sở theo DesignSpec hiện hành (nhôm hệ cách âm, sứ vệ sinh liền khối, gỗ sồi/mây đan tiêu chuẩn)."
+       },
+       {
+        "tier": "premium",
+        "label": "Gói Cao Cấp (Premium — Flagship sang trọng & thiết bị thương hiệu cao cấp)",
+        "warranty_months": 36,
+        "known_subtotal_vnd": 4945644216,
+        "delta_vs_standard_vnd": 819189100,
+        "missing_gates_preserved": 8,
+        "note": "Kính hộp Low-E cách nhiệt, gỗ sồi tự nhiên chọn vân phủ dầu lau Osmo, thiết bị vệ sinh & phụ kiện tủ bếp giảm chấn cao cấp; giữ nguyên 100% kết cấu chịu lực."
+       }
+      ]
+     }
+    }
+   },
+   "codecheck": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "verdict": "Đạt theo ngưỡng CHƯA XÁC NHẬN (43/43 ngưỡng còn ASSUMED): chưa phải kết luận tuân thủ quy chuẩn",
+     "gates_passed": 16,
+     "gates_total": 16,
+     "threshold_verification": "ngưỡng xác nhận 0/43",
+     "failed": [],
+     "unverified_rules": 43
+    }
+   },
+   "coordination": {
+    "ok": true,
+    "s": 8.4,
+    "res": {
+     "hard": 497,
+     "soft": 350,
+     "unverified": 0,
+     "total": 847,
+     "by_pair": {
+      "MEP-STR": 175,
+      "ARC-MEP": 662,
+      "ARC-STR": 10
+     },
+     "elements": 2388,
+     "seconds": 7.5
+    }
+   },
+   "sun": {
+    "ok": true,
+    "s": 2.4,
+    "res": {
+     "openings": 16,
+     "location": "Hà Nội",
+     "location_status": "ASSUMED",
+     "west_sun_warnings": 0,
+     "context_status": "chua_xet: cận trên, chưa có số liệu nhà bên cạnh/cây"
+    }
+   },
+   "structure": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "status": "cho_du_lieu",
+     "counts": null
+    }
+   },
+   "documents": {
+    "ok": true,
+    "s": 1.0,
+    "res": {
+     "drawings": 20,
+     "numbered": 5,
+     "ifc_schedule": {
+      "status": "khop"
+     }
+    }
+   },
+   "permit": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "counts": {
+      "cho_nguoi_dung": 3,
+      "co_san_gia_dinh": 4,
+      "co_san": 4,
+      "thieu": 1,
+      "cho_ky": 1
+     },
+     "ready_to_submit": false,
+     "copied": 16
+    }
+   },
+   "decisions": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "release_ready": false,
+     "blockers": [
+      "Chưa có người chọn phương án (đang dùng phương án máy xếp hạng đầu)",
+      "Vai architect chưa ký đúng bản thiết kế hiện tại",
+      "Vai structural chưa ký đúng bản thiết kế hiện tại",
+      "Vai mep chưa ký đúng bản thiết kế hiện tại",
+      "Vai qs chưa ký đúng bản thiết kế hiện tại",
+      "Thiếu dữ liệu: Chỉ tiêu quy hoạch của khu đất",
+      "Thiếu dữ liệu: Khảo sát địa chất & địa hình",
+      "Thiếu dữ liệu: Xác nhận ngưỡng quy chuẩn theo điều khoản",
+      "Thiếu dữ liệu: Đơn giá có nguồn và ngày hiệu lực",
+      "Thiếu dữ liệu: Kết quả tính kết cấu của kỹ sư",
+      "Thiếu dữ liệu: Thủ tục hồ sơ của địa phương nộp",
+      "Thiếu dữ liệu: Người ký và số chứng chỉ hành nghề"
+     ]
+    }
+   }
+  },
+  "spec_s": 0.3
+ },
+ "office": {
+  "params": {
+   "w": 11500,
+   "d": 23000,
+   "floors": 4
+  },
+  "steps": {
+   "build": {
+    "ok": true,
+    "s": 11.6,
+    "res": {
+     "all_ok": true,
+     "failed": [],
+     "estimate_summary": {
+      "status": "INCOMPLETE_HAS_UNSPECIFIED_GATES",
+      "coverage": {
+       "priced_lines": 653,
+       "total_lines": 670,
+       "coverage_pct": 97.5
+      },
+      "mode_1_quick_m2_vnd": 8118452000,
+      "mode_2_known_subtotal_vnd": 3006923253,
+      "missing_gates_count": 17,
+      "material_tiers": [
+       {
+        "tier": "economy",
+        "label": "Gói Tiết Kiệm (Economy — Tối ưu ngân sách đầu tư ban đầu)",
+        "warranty_months": 12,
+        "known_subtotal_vnd": 2617294841,
+        "delta_vs_standard_vnd": -389628412,
+        "missing_gates_preserved": 17,
+        "note": "Thiết bị sứ tiêu chuẩn nội địa, gạch Porcelain 600x600 phổ thông, sơn tiêu chuẩn, giữ nguyên 100% kết cấu chịu lực."
+       },
+       {
+        "tier": "standard",
+        "label": "Gói Tiêu Chuẩn (Standard — Cân bằng thẩm mỹ & độ bền nhà hàng)",
+        "warranty_months": 24,
+        "known_subtotal_vnd": 3006923253,
+        "delta_vs_standard_vnd": 0,
+        "missing_gates_preserved": 17,
+        "note": "Cấu hình cơ sở theo DesignSpec hiện hành (nhôm hệ cách âm, sứ vệ sinh liền khối, gỗ sồi/mây đan tiêu chuẩn)."
+       },
+       {
+        "tier": "premium",
+        "label": "Gói Cao Cấp (Premium — Flagship sang trọng & thiết bị thương hiệu cao cấp)",
+        "warranty_months": 36,
+        "known_subtotal_vnd": 3543578444,
+        "delta_vs_standard_vnd": 536655191,
+        "missing_gates_preserved": 17,
+        "note": "Kính hộp Low-E cách nhiệt, gỗ sồi tự nhiên chọn vân phủ dầu lau Osmo, thiết bị vệ sinh & phụ kiện tủ bếp giảm chấn cao cấp; giữ nguyên 100% kết cấu chịu lực."
+       }
+      ]
+     }
+    }
+   },
+   "codecheck": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "verdict": "Đạt theo ngưỡng CHƯA XÁC NHẬN (43/43 ngưỡng còn ASSUMED): chưa phải kết luận tuân thủ quy chuẩn",
+     "gates_passed": 15,
+     "gates_total": 15,
+     "threshold_verification": "ngưỡng xác nhận 0/43",
+     "failed": [],
+     "unverified_rules": 43
+    }
+   },
+   "coordination": {
+    "ok": true,
+    "s": 6.3,
+    "res": {
+     "hard": 281,
+     "soft": 290,
+     "unverified": 28,
+     "total": 599,
+     "by_pair": {
+      "ARC-STR": 14,
+      "ARC-MEP": 505,
+      "MEP-STR": 80
+     },
+     "elements": 1823,
+     "seconds": 5.4
+    }
+   },
+   "sun": {
+    "ok": true,
+    "s": 2.2,
+    "res": {
+     "openings": 13,
+     "location": "Hà Nội",
+     "location_status": "ASSUMED",
+     "west_sun_warnings": 0,
+     "context_status": "chua_xet: cận trên, chưa có số liệu nhà bên cạnh/cây"
+    }
+   },
+   "structure": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "status": "cho_du_lieu",
+     "counts": null
+    }
+   },
+   "documents": {
+    "ok": true,
+    "s": 1.0,
+    "res": {
+     "drawings": 18,
+     "numbered": 5,
+     "ifc_schedule": {
+      "status": "khop"
+     }
+    }
+   },
+   "permit": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "counts": {
+      "cho_nguoi_dung": 3,
+      "co_san_gia_dinh": 4,
+      "co_san": 4,
+      "thieu": 1,
+      "cho_ky": 1
+     },
+     "ready_to_submit": false,
+     "copied": 15
+    }
+   },
+   "decisions": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "release_ready": false,
+     "blockers": [
+      "Chưa có người chọn phương án (đang dùng phương án máy xếp hạng đầu)",
+      "Vai architect chưa ký đúng bản thiết kế hiện tại",
+      "Vai structural chưa ký đúng bản thiết kế hiện tại",
+      "Vai mep chưa ký đúng bản thiết kế hiện tại",
+      "Vai qs chưa ký đúng bản thiết kế hiện tại",
+      "Thiếu dữ liệu: Chỉ tiêu quy hoạch của khu đất",
+      "Thiếu dữ liệu: Khảo sát địa chất & địa hình",
+      "Thiếu dữ liệu: Xác nhận ngưỡng quy chuẩn theo điều khoản",
+      "Thiếu dữ liệu: Đơn giá có nguồn và ngày hiệu lực",
+      "Thiếu dữ liệu: Kết quả tính kết cấu của kỹ sư",
+      "Thiếu dữ liệu: Thủ tục hồ sơ của địa phương nộp",
+      "Thiếu dữ liệu: Người ký và số chứng chỉ hành nghề"
+     ]
+    }
+   }
+  },
+  "spec_s": 0.2
+ },
+ "townhouse": {
+  "params": {
+   "w": 5650,
+   "d": 18000,
+   "floors": 3
+  },
+  "steps": {
+   "build": {
+    "ok": true,
+    "s": 7.4,
+    "res": {
+     "all_ok": true,
+     "failed": [],
+     "estimate_summary": {
+      "status": "INCOMPLETE_HAS_UNSPECIFIED_GATES",
+      "coverage": {
+       "priced_lines": 317,
+       "total_lines": 324,
+       "coverage_pct": 97.8
+      },
+      "mode_1_quick_m2_vnd": 2366196000,
+      "mode_2_known_subtotal_vnd": 1393953338,
+      "missing_gates_count": 7,
+      "material_tiers": [
+       {
+        "tier": "economy",
+        "label": "Gói Tiết Kiệm (Economy — Tối ưu ngân sách đầu tư ban đầu)",
+        "warranty_months": 12,
+        "known_subtotal_vnd": 1190944210,
+        "delta_vs_standard_vnd": -203009128,
+        "missing_gates_preserved": 7,
+        "note": "Thiết bị sứ tiêu chuẩn nội địa, gạch Porcelain 600x600 phổ thông, sơn tiêu chuẩn, giữ nguyên 100% kết cấu chịu lực."
+       },
+       {
+        "tier": "standard",
+        "label": "Gói Tiêu Chuẩn (Standard — Cân bằng thẩm mỹ & độ bền nhà hàng)",
+        "warranty_months": 24,
+        "known_subtotal_vnd": 1393953338,
+        "delta_vs_standard_vnd": 0,
+        "missing_gates_preserved": 7,
+        "note": "Cấu hình cơ sở theo DesignSpec hiện hành (nhôm hệ cách âm, sứ vệ sinh liền khối, gỗ sồi/mây đan tiêu chuẩn)."
+       },
+       {
+        "tier": "premium",
+        "label": "Gói Cao Cấp (Premium — Flagship sang trọng & thiết bị thương hiệu cao cấp)",
+        "warranty_months": 36,
+        "known_subtotal_vnd": 1675729188,
+        "delta_vs_standard_vnd": 281775850,
+        "missing_gates_preserved": 7,
+        "note": "Kính hộp Low-E cách nhiệt, gỗ sồi tự nhiên chọn vân phủ dầu lau Osmo, thiết bị vệ sinh & phụ kiện tủ bếp giảm chấn cao cấp; giữ nguyên 100% kết cấu chịu lực."
+       }
+      ]
+     }
+    }
+   },
+   "codecheck": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "verdict": "Đạt theo ngưỡng CHƯA XÁC NHẬN (43/43 ngưỡng còn ASSUMED): chưa phải kết luận tuân thủ quy chuẩn",
+     "gates_passed": 13,
+     "gates_total": 13,
+     "threshold_verification": "ngưỡng xác nhận 0/43",
+     "failed": [],
+     "unverified_rules": 43
+    }
+   },
+   "coordination": {
+    "ok": true,
+    "s": 3.5,
+    "res": {
+     "hard": 148,
+     "soft": 83,
+     "unverified": 29,
+     "total": 260,
+     "by_pair": {
+      "ARC-STR": 2,
+      "ARC-MEP": 255,
+      "MEP-STR": 3
+     },
+     "elements": 676,
+     "seconds": 2.6
+    }
+   },
+   "sun": {
+    "ok": true,
+    "s": 1.3,
+    "res": {
+     "openings": 7,
+     "location": "Hà Nội",
+     "location_status": "ASSUMED",
+     "west_sun_warnings": 0,
+     "context_status": "chua_xet: cận trên, chưa có số liệu nhà bên cạnh/cây"
+    }
+   },
+   "structure": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "status": "cho_du_lieu",
+     "counts": null
+    }
+   },
+   "documents": {
+    "ok": true,
+    "s": 0.9,
+    "res": {
+     "drawings": 16,
+     "numbered": 5,
+     "ifc_schedule": {
+      "status": "khop"
+     }
+    }
+   },
+   "permit": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "counts": {
+      "cho_nguoi_dung": 3,
+      "co_san_gia_dinh": 4,
+      "co_san": 4,
+      "thieu": 1,
+      "cho_ky": 1
+     },
+     "ready_to_submit": false,
+     "copied": 14
+    }
+   },
+   "decisions": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "release_ready": false,
+     "blockers": [
+      "Chưa có người chọn phương án (đang dùng phương án máy xếp hạng đầu)",
+      "Vai architect chưa ký đúng bản thiết kế hiện tại",
+      "Vai structural chưa ký đúng bản thiết kế hiện tại",
+      "Vai mep chưa ký đúng bản thiết kế hiện tại",
+      "Vai qs chưa ký đúng bản thiết kế hiện tại",
+      "Thiếu dữ liệu: Chỉ tiêu quy hoạch của khu đất",
+      "Thiếu dữ liệu: Khảo sát địa chất & địa hình",
+      "Thiếu dữ liệu: Xác nhận ngưỡng quy chuẩn theo điều khoản",
+      "Thiếu dữ liệu: Đơn giá có nguồn và ngày hiệu lực",
+      "Thiếu dữ liệu: Kết quả tính kết cấu của kỹ sư",
+      "Thiếu dữ liệu: Thủ tục hồ sơ của địa phương nộp",
+      "Thiếu dữ liệu: Người ký và số chứng chỉ hành nghề"
+     ]
+    }
+   }
+  },
+  "spec_s": 0.1
+ },
+ "villa": {
+  "params": {
+   "w": 16000,
+   "d": 23000,
+   "floors": 2
+  },
+  "steps": {
+   "build": {
+    "ok": true,
+    "s": 9.5,
+    "res": {
+     "all_ok": true,
+     "failed": [],
+     "estimate_summary": {
+      "status": "INCOMPLETE_HAS_UNSPECIFIED_GATES",
+      "coverage": {
+       "priced_lines": 354,
+       "total_lines": 359,
+       "coverage_pct": 98.6
+      },
+      "mode_1_quick_m2_vnd": 6871536000,
+      "mode_2_known_subtotal_vnd": 2602860587,
+      "missing_gates_count": 5,
+      "material_tiers": [
+       {
+        "tier": "economy",
+        "label": "Gói Tiết Kiệm (Economy — Tối ưu ngân sách đầu tư ban đầu)",
+        "warranty_months": 12,
+        "known_subtotal_vnd": 2219230839,
+        "delta_vs_standard_vnd": -383629748,
+        "missing_gates_preserved": 5,
+        "note": "Thiết bị sứ tiêu chuẩn nội địa, gạch Porcelain 600x600 phổ thông, sơn tiêu chuẩn, giữ nguyên 100% kết cấu chịu lực."
+       },
+       {
+        "tier": "standard",
+        "label": "Gói Tiêu Chuẩn (Standard — Cân bằng thẩm mỹ & độ bền nhà hàng)",
+        "warranty_months": 24,
+        "known_subtotal_vnd": 2602860587,
+        "delta_vs_standard_vnd": 0,
+        "missing_gates_preserved": 5,
+        "note": "Cấu hình cơ sở theo DesignSpec hiện hành (nhôm hệ cách âm, sứ vệ sinh liền khối, gỗ sồi/mây đan tiêu chuẩn)."
+       },
+       {
+        "tier": "premium",
+        "label": "Gói Cao Cấp (Premium — Flagship sang trọng & thiết bị thương hiệu cao cấp)",
+        "warranty_months": 36,
+        "known_subtotal_vnd": 3141140517,
+        "delta_vs_standard_vnd": 538279930,
+        "missing_gates_preserved": 5,
+        "note": "Kính hộp Low-E cách nhiệt, gỗ sồi tự nhiên chọn vân phủ dầu lau Osmo, thiết bị vệ sinh & phụ kiện tủ bếp giảm chấn cao cấp; giữ nguyên 100% kết cấu chịu lực."
+       }
+      ]
+     }
+    }
+   },
+   "codecheck": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "verdict": "Đạt theo ngưỡng CHƯA XÁC NHẬN (43/43 ngưỡng còn ASSUMED): chưa phải kết luận tuân thủ quy chuẩn",
+     "gates_passed": 14,
+     "gates_total": 14,
+     "threshold_verification": "ngưỡng xác nhận 0/43",
+     "failed": [],
+     "unverified_rules": 43
+    }
+   },
+   "coordination": {
+    "ok": true,
+    "s": 4.8,
+    "res": {
+     "hard": 230,
+     "soft": 216,
+     "unverified": 10,
+     "total": 456,
+     "by_pair": {
+      "ARC-MEP": 447,
+      "MEP-STR": 9
+     },
+     "elements": 1210,
+     "seconds": 3.8
+    }
+   },
+   "sun": {
+    "ok": true,
+    "s": 1.6,
+    "res": {
+     "openings": 15,
+     "location": "Hà Nội",
+     "location_status": "ASSUMED",
+     "west_sun_warnings": 0,
+     "context_status": "chua_xet: cận trên, chưa có số liệu nhà bên cạnh/cây"
+    }
+   },
+   "structure": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "status": "cho_du_lieu",
+     "counts": null
+    }
+   },
+   "documents": {
+    "ok": true,
+    "s": 0.9,
+    "res": {
+     "drawings": 14,
+     "numbered": 5,
+     "ifc_schedule": {
+      "status": "khop"
+     }
+    }
+   },
+   "permit": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "counts": {
+      "cho_nguoi_dung": 3,
+      "co_san_gia_dinh": 4,
+      "co_san": 4,
+      "thieu": 1,
+      "cho_ky": 1
+     },
+     "ready_to_submit": false,
+     "copied": 13
+    }
+   },
+   "decisions": {
+    "ok": true,
+    "s": 0.0,
+    "res": {
+     "release_ready": false,
+     "blockers": [
+      "Chưa có người chọn phương án (đang dùng phương án máy xếp hạng đầu)",
+      "Vai architect chưa ký đúng bản thiết kế hiện tại",
+      "Vai structural chưa ký đúng bản thiết kế hiện tại",
+      "Vai mep chưa ký đúng bản thiết kế hiện tại",
+      "Vai qs chưa ký đúng bản thiết kế hiện tại",
+      "Thiếu dữ liệu: Chỉ tiêu quy hoạch của khu đất",
+      "Thiếu dữ liệu: Khảo sát địa chất & địa hình",
+      "Thiếu dữ liệu: Xác nhận ngưỡng quy chuẩn theo điều khoản",
+      "Thiếu dữ liệu: Đơn giá có nguồn và ngày hiệu lực",
+      "Thiếu dữ liệu: Kết quả tính kết cấu của kỹ sư",
+      "Thiếu dữ liệu: Thủ tục hồ sơ của địa phương nộp",
+      "Thiếu dữ liệu: Người ký và số chứng chỉ hành nghề"
+     ]
+    }
+   }
+  },
+  "spec_s": 0.0
+ }
+}

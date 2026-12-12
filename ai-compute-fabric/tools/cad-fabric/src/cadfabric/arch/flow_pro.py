@@ -283,6 +283,7 @@ def _ifc_schedule(pd, rev, out, log):
     """Quantity schedule from build/design.ifc (architecture Python). Missing IFC/Python is reported, never faked."""
     import subprocess
     from . import sandbox
+    from ..cq_backend import NOWIN
     ifc = os.path.join(_rdir(pd, rev), "build", "design.ifc")
     if not os.path.isfile(ifc):
         return {"status": "chua_co_ifc"}
@@ -290,7 +291,7 @@ def _ifc_schedule(pd, rev, out, log):
         py = sandbox.local_arch_python()
         env = dict(os.environ, PYTHONPATH=os.pathsep.join([os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))] + [x for x in [os.environ.get("PYTHONPATH")] if x]))
         r = subprocess.run([py, "-m", "cadfabric.arch.ifc_schedule", ifc, os.path.join(out, "bang_thong_ke_ifc.csv"), os.path.join(out, "bang_thong_ke_ifc.json")],
-                           capture_output=True, text=True, timeout=tunables.get("arch.ifc_schedule_timeout_s", pd), env=env)
+                           capture_output=True, text=True, timeout=tunables.get("arch.ifc_schedule_timeout_s", pd), env=env, **NOWIN)
     except Exception as e:  # noqa: BLE001
         log("⚠ bảng thống kê IFC không chạy được: %s" % str(e)[:200])
         return {"status": "khong_chay_duoc", "error": str(e)[:200]}

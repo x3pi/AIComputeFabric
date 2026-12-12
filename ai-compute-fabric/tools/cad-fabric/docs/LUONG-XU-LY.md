@@ -124,7 +124,7 @@ cadfabric/
 
 ## 8. Bước chuẩn nghề và dữ liệu cần người cung cấp (2026-12-12)
 
-Kế hoạch: `docs/KE-HOACH-HOAN-THIEN-LUONG-KIEN-TRUC.md`. Luồng kiến trúc từ 8 lên 12 bước; nguyên tắc: **máy chuẩn bị và kiểm, người quyết và ký**; thiếu số liệu thì ghi "thiếu/giả định", không tự điền.
+Đánh giá hiện trạng: `docs/DANH-GIA-DU-AN-13-12-2026.md` (kế hoạch cũ đã thực hiện, xem lịch sử git). Luồng kiến trúc từ 8 lên 12 bước; nguyên tắc: **máy chuẩn bị và kiểm, người quyết và ký**; thiếu số liệu thì ghi "thiếu/giả định", không tự điền.
 
 | Bước | Việc | Đầu ra |
 |---|---|---|
