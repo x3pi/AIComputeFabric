@@ -143,6 +143,8 @@
       "fnb": 1.5,
       "residential": 20.0
     },
+    "egress_straight_line_max_m": null,
+    "_egress_note": "Khoảng cách chim bay tối đa từ phòng tới lối thoát (m) để sàng sơ bộ. CỐ Ý ĐỂ TRỐNG: KS PCCC điền từ văn bản gốc (phụ thuộc công năng, bậc chịu lửa). Trống = bản vẽ PC-01 không kết luận đạt/không đạt.",
     "people_per_wc": 25,
     "wc_single_max_people": 10,
     "wc_layout": {

@@ -152,3 +152,19 @@ Chưa nối được: bản tính kết cấu và khảo sát địa chất ch�
 
 **Còn thiếu so với kế hoạch** (chưa làm): phân tích môi trường định lượng (nắng, bóng đổ, ánh sáng ngày), kiểm va chạm 3D tổng quát KT-KC-MEP, gói hồ sơ xin phép theo mẫu, bộ đối chiếu với KTS thật, kiểm IFC bằng phần mềm ngoài.
 
+## Bộ bản vẽ kiến trúc do bước `build` sinh (cập nhật 13/12/2026)
+
+Tất cả sinh từ **cùng một `design_spec.json`** với IFC; thư mục `revisions/<rev>/drawings/`.
+
+| Số hiệu | Nội dung | Định dạng | Mô-đun |
+|---|---|---|---|
+| KT-00, KT-01, KT-03, KT-04, NT-01 | tổng mặt bằng, mặt bằng tầng, **mặt đứng chính trục 1 + mặt cắt dọc A-A**, chi tiết, nội thất | PDF A3 (`Ho_So_Ban_Ve_Kien_Truc_A3.pdf`) | `drawings_2d.py` |
+| A01, A02 | mặt bằng; mặt đứng/mặt cắt A-A (DXF **sơ lược**: khung, cao độ, mảng mặt tiền, không có cửa) | DXF | `drawings_2d.py` |
+| **KT-05** / `MD01–MD04` / **A03** | **4 mặt đứng** (trước, phải, sau, trái): cửa theo kích thước thật, mái, cấu kiện mặt tiền, cao độ, trục | PDF A3, SVG, DXF | `elevations_2d.py` |
+| **KT-06** / `MC01–MC02` / **A04** | **mặt cắt ngang B-B (qua cầu thang) và C-C (qua phòng lớn nhất)**: sàn, tường cắt, ô cửa, cột, dầm, cầu thang sơ đồ | PDF A3, SVG, DXF | `elevations_2d.py` |
+| **PC-01** | **sơ đồ thoát nạn sơ bộ** từng tầng: lối ra, thang, khoảng cách chim bay từ phòng tới lối gần nhất | PDF A3, SVG | `egress_2d.py` |
+| KC-01…03, ME-01…07 | kết cấu, cấp thoát nước, điện | PDF/DXF | `drawings_mep_struct.py` |
+| `elevation_check.json` | mỗi cửa trong spec nằm trên đúng **một** mặt đứng, hoặc trong nhà (`inside`), hoặc tường chéo (`skew_not_drawn`, không vẽ, có báo) | JSON | `elevations_2d.check_drawings` |
+| `egress_check.json` | khoảng cách thoát nạn từng phòng; ngưỡng đọc từ `engineering_presize_vn.json › life_safety › egress_straight_line_max_m`, **để trống có chủ ý** → không kết luận đạt/không đạt cho tới khi KS PCCC điền | JSON | `egress_2d.py` |
+
+**Chưa vẽ** (ghi cả trên bản vẽ): phần nhìn thấy phía sau mặt cắt, kết cấu mái, chi tiết cầu thang (chỉ có sơ đồ), cửa trên tường chéo. Khoảng cách thoát nạn là đường chim bay: **cận dưới** của đường đi thực.
