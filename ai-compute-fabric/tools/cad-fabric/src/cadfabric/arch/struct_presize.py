@@ -58,9 +58,21 @@ def floor_use(spec: dict) -> str:
         return "assembly"
     if any(t in txt for t in ("villa", "biệt thự", "biet thu", "resort", "nghỉ dưỡng")):
         return "villa"
+    if any(t in txt for t in ("warehouse", "nhà kho", "nha kho", "kho ", "logistics", "industrial", "nhà xưởng", "nha xuong", "factory")):
+        return "warehouse"
     if any(t in txt for t in ("shop", "commercial", "thương mại", "retail")):
         return "commercial"
     return "residential"
+
+
+def floor_use_matched(spec: dict) -> bool:
+    """False when no keyword matched and floor_use() fell back to 'residential' — the report must say so."""
+    txt = " ".join(str(spec.get(k) or "") for k in ("typology_id", "building_type", "name")).lower()
+    keys = ("fnb", "restaurant", "nhà hàng", "nha hang", "café", "cafe", "bánh", "office", "văn phòng", "van phong", "high_rise",
+            "tower", "hội trường", "assembly", "theatre", "nhà hát", "villa", "biệt thự", "biet thu", "resort", "nghỉ dưỡng",
+            "warehouse", "nhà kho", "nha kho", "kho ", "logistics", "industrial", "nhà xưởng", "nha xuong", "factory",
+            "shop", "commercial", "thương mại", "retail", "residential", "nhà ở", "nha o", "house", "townhouse", "nhà phố")
+    return any(t in txt for t in keys)
 
 
 def _occupied_storeys(spec: dict) -> list:
@@ -375,7 +387,10 @@ def _report(spec, use, grade, rb, log_cols, log_beams, log_slabs, log_fdn, issue
     return {
         "method": f"Sơ bộ kết cấu theo tải (A = k·N/Rb; dầm h ≥ L/{S['beam_span_ratio']:g}; sàn t ≥ L/{S['slab_span_ratio']:g}) — giả định khái niệm, KS kết cấu phải tính lại",
         "assumptions": {
-            "floor_use": use, "q_floor_kN_m2": _q_floor(S, use), "q_roof_kN_m2": S["q_roof_kN_m2"],
+            "floor_use": use, "floor_use_matched": floor_use_matched(spec),
+            "q_floor_kN_m2": _q_floor(S, use), "q_roof_kN_m2": S["q_roof_kN_m2"],
+            "load_note": ("tải sàn kho là GIẢ ĐỊNH — tải hàng hóa thật do chủ đầu tư/KS kết cấu cung cấp" if use == "warehouse"
+                          else ("không nhận ra loại công trình từ tên/kiểu — đang dùng mặc định nhà ở" if not floor_use_matched(spec) else "")),
             "concrete": grade, "Rb_MPa": rb, "k": S["k_by_position"],
             "soil_allowable_kPa": S["soil_allowable_kPa"], "pile_types": S["pile_types"],
             "rules_source": "engineering_presize_vn.json",

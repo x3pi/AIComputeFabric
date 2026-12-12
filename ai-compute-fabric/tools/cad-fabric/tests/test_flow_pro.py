@@ -235,3 +235,34 @@ class TestWebApi(_P):
         self.assertEqual((r["outcome"], r["ran"]), ("done", ["site", "codecheck", "documents", "decisions"]), r)
         for rel in ("site/site_intake.json", "build/codecheck.json", "documents/thuyet_minh.md", "decisions.json"):
             self.assertTrue(os.path.isfile(os.path.join(self.rd, rel)), rel)
+
+
+class TestArchvizTimeout(unittest.TestCase):
+    def test_default_and_override(self):
+        import os
+        from cadfabric.arch.archviz import pipeline as P
+        old = os.environ.pop("CADFABRIC_ARCHVIZ_TIMEOUT", None)
+        try:
+            self.assertEqual(P.blender_timeout_s(), 3600)
+            os.environ["CADFABRIC_ARCHVIZ_TIMEOUT"] = "7200"
+            self.assertEqual(P.blender_timeout_s(), 7200)
+            os.environ["CADFABRIC_ARCHVIZ_TIMEOUT"] = "abc"
+            self.assertEqual(P.blender_timeout_s(), 3600)
+            os.environ["CADFABRIC_ARCHVIZ_TIMEOUT"] = "5"
+            self.assertEqual(P.blender_timeout_s(), 60)
+        finally:
+            os.environ.pop("CADFABRIC_ARCHVIZ_TIMEOUT", None)
+            if old is not None:
+                os.environ["CADFABRIC_ARCHVIZ_TIMEOUT"] = old
+
+
+class TestWarehouseUse(unittest.TestCase):
+    def test_warehouse_not_residential(self):
+        from cadfabric.arch import struct_presize as SP
+        for nm in ("Nhà kho logistics A", "Warehouse 2", "nhà xưởng may"):
+            self.assertEqual(SP.floor_use({"name": nm}), "warehouse", nm)
+        self.assertEqual(SP.floor_use({"name": "Nhà phố 4 tầng"}), "residential")
+        self.assertTrue(SP.floor_use_matched({"name": "Nhà phố 4 tầng"}))
+        self.assertFalse(SP.floor_use_matched({"name": "Công trình X"}))
+        S = SP._S({})
+        self.assertGreater(SP._q_floor(S, "warehouse"), SP._q_floor(S, "residential"))

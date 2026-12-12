@@ -4,7 +4,8 @@
   "status": "PRELIMINARY_DESIGN_RULES",
   "disclaimer": "Thông số sơ bộ (tải, cấp bê tông, tỷ lệ nhịp, nền, cọc, ngưỡng PCCC, mật độ người) là quy tắc công ty để dựng phương án; KS kết cấu / KS PCCC phải tính toán & ký. Ngưỡng 28 m/50 m theo cách đọc phổ biến QCVN 06:2022/BXD — cần đối chiếu văn bản gốc. Ghi đè: <company_dir>/engineering_presize.json hoặc spec['engineering_overrides'].",
   "structure": {
-    "q_floor_kN_m2_by_use": {"residential": 11.0, "villa": 11.0, "office": 12.0, "fnb": 13.0, "commercial": 13.0, "assembly": 14.0},
+    "q_floor_kN_m2_by_use": {"residential": 11.0, "villa": 11.0, "office": 12.0, "fnb": 13.0, "commercial": 13.0, "assembly": 14.0, "warehouse": 20.0},
+    "q_floor_warehouse_note": "ASSUMED placeholder — chưa có tải hàng hóa thật; KS kết cấu thay bằng số liệu thật qua engineering_overrides",
     "q_floor_default_kN_m2": 11.0,
     "q_roof_kN_m2": 9.0,
     "concrete_by_max_floors": [[8, "B25", 14.5], [15, "B30", 17.0], [999, "B35", 19.5]],

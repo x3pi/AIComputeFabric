@@ -23,6 +23,16 @@ from ..flow_record import recorded
 from . import director, photoreal as photoreal_mod, qa, registry
 
 
+
+def blender_timeout_s() -> int:
+    """Wall-clock limit for the whole Blender stills job. Measured: 9 of 11 stills took ~18 min on the RTX 3060
+    machine, so the old fixed 1200 s cut real runs; default 3600 s, override with CADFABRIC_ARCHVIZ_TIMEOUT."""
+    try:
+        v = int(os.environ.get("CADFABRIC_ARCHVIZ_TIMEOUT", "3600"))
+    except ValueError:
+        v = 3600
+    return max(60, v)
+
 def _collect_engineering_hashes(rdir: str) -> dict[str, str]:
     targets = {
         "design.ifc": os.path.join(rdir, "build", "design.ifc"),
@@ -268,7 +278,12 @@ def run_archviz_studio(
                 pass
             cmd = [blender_bin, "--background", "--python", script_path, "--", job_json, out_json]
             from ...proc import oom_first
-            r = subprocess.run(oom_first(cmd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=1200, **NOWIN)
+            tmo = blender_timeout_s()
+            try:
+                r = subprocess.run(oom_first(cmd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=tmo, **NOWIN)
+            except subprocess.TimeoutExpired as e:
+                raise RuntimeError(f"Blender ArchViz bị dừng sau {tmo} giây (quá giới hạn thời gian, KHÔNG phải lỗi dựng). "
+                                   f"Tăng CADFABRIC_ARCHVIZ_TIMEOUT (giây) hoặc giảm --samples / số góc ảnh rồi chạy lại.") from e
             if not os.path.isfile(out_json):
                 raise RuntimeError(f"Blender ArchViz engine failed (rc={r.returncode}):\n{(r.stdout or '')[-1500:]}")
             with open(out_json, encoding="utf-8") as fo:
