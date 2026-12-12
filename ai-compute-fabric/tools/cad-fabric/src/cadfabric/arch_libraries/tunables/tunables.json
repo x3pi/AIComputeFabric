@@ -50,6 +50,13 @@
       "unit": "giây",
       "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/archviz/director.py::generate_art_direction(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
     },
+    "arch.archviz.min_free_disk_gb": {
+      "value": 2.0,
+      "type": "float",
+      "min": 0,
+      "unit": "GB",
+      "doc": "Dung lượng đĩa trống tối thiểu (GB) nơi chứa dự án trước khi diễn họa; một lần chạy đã ghi hàng chục ảnh 7–11 MB và gói 94 MB (13-12). 0 = tắt kiểm tra."
+    },
     "arch.archviz.photoreal.probe_python_gpu.timeout_s": {
       "value": 15,
       "type": "int",

@@ -467,6 +467,16 @@ class TestTraceAndHistory(_Tmp):
 class TestHeavyJobSafety(_Tmp):
     """2026-12-09: a render ran the machine out of RAM; the OOM killer took the user's Chrome and the run."""
 
+    def test_disk_guard_refuses_when_nearly_full(self):
+        logs = []
+        with self.assertRaises(RuntimeError) as cm:
+            D._disk_guard(self.td.name, logs.append, "diễn họa", free_gb=0.8)
+        self.assertIn("0.8 GB trống < 2 GB", str(cm.exception))
+        D._disk_guard(self.td.name, logs.append, "diễn họa", free_gb=50)
+        self.assertTrue(any("đĩa trống 50" in x for x in logs))
+        with mock.patch.dict(os.environ, {"CADFABRIC_TUNE_ARCH__ARCHVIZ__MIN_FREE_DISK_GB": "0"}):
+            D._disk_guard(self.td.name, logs.append, "diễn họa", free_gb=0.1)       # 0 = off
+
     def test_ram_guard_refuses_before_blender_and_records_it(self):
         from cadfabric import trace as T
         logs = []

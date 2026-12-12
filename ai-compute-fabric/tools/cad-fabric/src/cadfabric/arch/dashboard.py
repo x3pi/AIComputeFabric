@@ -15,6 +15,7 @@ import shutil
 import time
 
 from . import engine as E
+from .. import tunables
 from . import flow_contract as FC
 from .flow_io import (  # noqa: F401 - re-exported: callers and tests still use dashboard.<name>
     _now,
@@ -177,6 +178,25 @@ def _ram_guard(p: dict, log, what: str):
         raise RuntimeError(f"RAM trống {have} GB < {need} GB cần cho {what}: đóng bớt chương trình (trình duyệt, IDE) rồi chạy lại, "
                            f"hoặc hạ min_free_ram_gb của bước nếu chắc chắn đủ")
     log(f"RAM trống {have} GB ≥ {need} GB — bắt đầu {what}")
+
+
+def _disk_guard(pd: str, log, what: str, free_gb=None):
+    """Refuse to start a render that writes many large images when the project's disk is nearly full (a half-written run is worse than none)."""
+    need = float(tunables.get("arch.archviz.min_free_disk_gb", pd))
+    if need <= 0:
+        return
+    if free_gb is None:
+        import shutil
+        try:
+            free_gb = shutil.disk_usage(pd).free / 1e9
+        except OSError:
+            log(f"⚠ không đọc được dung lượng đĩa; bỏ qua kiểm tra trước {what}")
+            return
+    free_gb = round(free_gb, 1)
+    T.emit("disk_check", need_gb=need, free_gb=free_gb, ok=free_gb >= need)
+    if free_gb < need:
+        raise RuntimeError(f"đĩa chỉ còn {free_gb} GB trống < {need:g} GB cần cho {what}: dọn bớt (ảnh render cũ, gói bàn giao cũ) rồi chạy lại")
+    log(f"đĩa trống {free_gb} GB ≥ {need:g} GB — bắt đầu {what}")
 
 
 _BUDGET_SPEC = {"max_usd": 1000, "max_model_calls": 100000, "keep_runs": 1000}
@@ -379,6 +399,7 @@ def _step_render(pd, rev, p, log):
 def _step_archviz(pd, rev, p, log):
     from .archviz import pipeline as avz
     _ram_guard(p, log, "diễn họa (Blender)")
+    _disk_guard(pd, log, "diễn họa (Blender)")
     shots = list(p.get("shots") or []) or (HERO_SHOTS if p.get("mode", "hero") == "hero" else None)
     res = avz.run_archviz_studio(project_dir=pd, rev=rev, samples=int(p.get("samples") or 48), sync_assets=bool(p.get("sync_assets", True)),
                                  run_critic=bool(p.get("run_critic", False)), update_viewer_glb=False, shots=shots)
