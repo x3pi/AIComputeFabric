@@ -5,6 +5,7 @@
   cadfabric run "request"   build a multi-part Blender scene from a request (director + local worker); --planner overrides the config
   cadfabric app             the desktop app: starts the web chat on a free local port and opens your browser (reuses a running one)
   cadfabric serve           web chat on http://127.0.0.1:8765 (prints a one-time access URL); --open also opens the browser"""
+from . import tunables as _tn
 import sys, argparse, json, os, time
 from . import __version__, advisors, config, dropbridge, navguard, userpath
 
@@ -111,7 +112,7 @@ def cmd_doctor(a):
     except Exception as e:                                                  # noqa: BLE001
         line(False, "cadquery", "%s: %s -- pip install cadquery" % (type(e).__name__, e)); return 1
     from .cq_backend import CadQueryBackend
-    be = CadQueryBackend(timeout=60)
+    be = CadQueryBackend(timeout=_tn.get("cli.cmd_doctor_3.timeout_s"))
     try:
         r = be.execute("result = cq.Workplane('XY').box(10, 10, 10)")
         line(bool(r.ok and r.measure and abs(r.measure.volume - 1000) < 1e-6), "worker + kernel", "box 10x10x10 -> %s" % (r.measure.text()[:40] if r.measure else r.error))
@@ -121,7 +122,7 @@ def cmd_doctor(a):
         be.close()
     from .llm import LLM
     try:
-        m = LLM(cfg, timeout=120).chat([{"role": "user", "content": "Reply with the single word OK."}], max_tokens=20)
+        m = LLM(cfg, timeout=_tn.get("cli.cmd_doctor_2.timeout_s")).chat([{"role": "user", "content": "Reply with the single word OK."}], max_tokens=20)
         line(True, "gateway", "%s -> %r" % (cfg["url"], m["content"][:20]))
     except Exception as e:                                                  # noqa: BLE001
         line(False, "gateway", str(e)[:160])
@@ -131,7 +132,7 @@ def cmd_doctor(a):
     elif cfg["planner"] == "agy":
         exe = advisors.find_exe("agy", cfg); line(bool(exe), "agy (local)", exe or "not found; install Antigravity CLI and log in")
     elif cfg["planner"] == "codex-relay":
-        t, e = planners.ask_relay("Reply with the single word OK.", cfg, timeout=90); line(bool(t), "codex relay", (t or e)[:100])
+        t, e = planners.ask_relay("Reply with the single word OK.", cfg, timeout=_tn.get("cli.cmd_doctor.timeout_s")); line(bool(t), "codex relay", (t or e)[:100])
     else:
         line(True, "planner", cfg["planner"])
     return 0 if ok else 1
@@ -166,13 +167,13 @@ def cmd_run_scene(a):
 
     def director(prompt, system, images=None):
         try:
-            return advisors.chat_model(cfg, mode, llm, system, prompt, timeout=900, max_tokens=8192, temperature=0.2,
+            return advisors.chat_model(cfg, mode, llm, system, prompt, timeout=_tn.get("cli.director.timeout_s"), max_tokens=8192, temperature=0.2,
                                        images=images, submodel=p_model or None, effort=p_effort or None)
         except RuntimeError as e:
             raise RuntimeError("advisor: " + str(e)) from e
 
     def worker_fn(system, user, temperature=0.3):
-        return advisors.chat_model(cfg, wmode, llm, system, user, timeout=900, max_tokens=3000, temperature=temperature,
+        return advisors.chat_model(cfg, wmode, llm, system, user, timeout=_tn.get("cli.worker_fn.timeout_s"), max_tokens=3000, temperature=temperature,
                                    submodel=w_model or None, effort=w_effort or None)
 
     r = scene3d.run(" ".join(a.request), wd, blender, director, worker_fn, log=print, on_event=lambda k, **kw: print("[%s] %s" % (k, kw.get("what") or kw.get("describe", "")[:80] or kw.get("n", ""))))
@@ -254,7 +255,7 @@ def _drop_reporter(port, token, key):
         rq = urllib.request.Request("http://127.0.0.1:%d/api/native_drop" % port, data=json.dumps({"uris": uris}).encode(),
                                     headers={"Cookie": web.cookie_name(port) + "=" + token, "X-Requested-With": "cadfabric", "X-CadFabric-Native": key, "Content-Type": "application/json"})
         try:
-            urllib.request.urlopen(rq, timeout=5).read()
+            urllib.request.urlopen(rq, timeout=_tn.get("cli.post.timeout_s")).read()
         except OSError:
             pass
     return lambda uris: threading.Thread(target=post, args=(uris,), daemon=True).start()
@@ -361,13 +362,13 @@ def cmd_app(a):
         with open(state, encoding="utf-8") as f:
             st = json.load(f)
         rq = urllib.request.Request("http://127.0.0.1:%d/api/config" % st["port"], headers={"Cookie": web.cookie_name(st["port"]) + "=" + st["token"]})
-        urllib.request.urlopen(rq, timeout=3).read()
+        urllib.request.urlopen(rq, timeout=_tn.get("cli.cmd_app_2.timeout_s")).read()
         old = "http://127.0.0.1:%d/?t=%s%s" % (st["port"], st["token"], vq)
         if getattr(a, "session", None):                      # open that saved conversation in the running window of this project
             try:
                 rq2 = urllib.request.Request(old.split("?")[0] + "api/history/load", data=json.dumps({"id": a.session}).encode(),
                                              headers={"Cookie": web.cookie_name(st["port"]) + "=" + st["token"], "X-Requested-With": "cadfabric", "Content-Type": "application/json"})
-                urllib.request.urlopen(rq2, timeout=60).read()
+                urllib.request.urlopen(rq2, timeout=_tn.get("cli.cmd_app.timeout_s")).read()
             except OSError:
                 pass
         report = _drop_reporter(st["port"], st["token"], st.get("native_key") or "")

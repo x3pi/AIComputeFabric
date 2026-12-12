@@ -1,6 +1,7 @@
 """The pipeline:  plan (advisor) -> approve (user) -> per task: local model -> check -> advice -> local model -> advisor writes it -> assembly -> check -> advisor fixes.
 
 Project folder:  spec.md, [hw.py], [check.py]  |  plan.py, plan.md  |  work/ (state, accepted task code, every model reply)  |  out/ (STEP, parts, report)."""
+from .. import tunables as _tn
 import ast, concurrent.futures, fnmatch, hashlib, inspect, json, os, pprint, re, shutil, subprocess, tempfile, time, tarfile
 from . import assembly_audit, cad_diag, cadlib, checklib, englib, exporters, mutate, params, prompts, reqcheck, video
 from .. import activity, advisors, config as _cf_config, idioms as idioms_mod, materials as materials_mod
@@ -896,7 +897,7 @@ class Project:
                 queries = []
             if not queries and clean_req:
                 queries = [clean_req[:160]]
-            web_hits = advisors.public_web_search(queries, max_results=4, timeout=8)
+            web_hits = advisors.public_web_search(queries, max_results=4, timeout=_tn.get("mech.engine.research_and_verify.timeout_s"))
         hits_md = ("\n".join("- [%s](%s): %s" % (h["title"], h["url"], h["snippet"]) for h in web_hits)
                    if web_hits else "(no external search snippets used or network unavailable)")
         mat_blk = self._resolve_materials(clean_req)
@@ -2581,7 +2582,7 @@ def render_studio(project_dir, blender_exe, views=("hero", "wireframe"), res="19
         r = subprocess.run(
             [blender_exe, "-b", "--factory-startup", "--python", script, "--",
              stl_tar, meta_json if os.path.isfile(meta_json) else "", renders_dir, blend_out, str(res), str(int(samples)), ",".join(views_list)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, **NOWIN,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=_tn.get("mech.engine.render_studio.timeout_s"), **NOWIN,
         )
     if r.returncode != 0 or "STUDIO_RENDER_OK" not in (r.stdout or ""):
         raise RuntimeError("Cycles studio render failed (exit %d): %s" % (r.returncode, ((r.stderr or r.stdout or "")[-1000:]).strip()))
@@ -2650,7 +2651,7 @@ def inspect_joints(project_dir, blender_exe, res="1280x960", samples=64, log=pri
         r = subprocess.run(
             [blender_exe, "-b", "--factory-startup", "--python", script, "--",
              stl_tar, meta_json if os.path.isfile(meta_json) else "", renders_dir, str(res), str(int(samples))],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, **NOWIN,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=_tn.get("mech.engine.inspect_joints.timeout_s"), **NOWIN,
         )
     out = r.stdout or ""
     if r.returncode != 0 or "INSPECT_JOINTS_OK" not in out:

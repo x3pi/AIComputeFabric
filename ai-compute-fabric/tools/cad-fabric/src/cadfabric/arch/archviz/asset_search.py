@@ -7,6 +7,7 @@ Rules kept from the registry: only a provider with a reviewed license record (`a
 can be imported; every import and every choice records the person who made it; a choice only changes the picture
 (BOQ / IFC keep the SKU).
 """
+from ... import tunables as _tn
 import datetime
 import json
 import os
@@ -549,7 +550,7 @@ def thumbnail(url: str, cfg: dict = None) -> tuple:
     if not os.path.isfile(fp):
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         cap = int(prov.get("thumbnail_max_kb") or 600) * 1024
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with urllib.request.urlopen(req, timeout=_tn.get("arch.archviz.asset_search.thumbnail.timeout_s")) as r:
             data = r.read(cap + 1)
         if len(data) > cap:
             raise ValueError("ảnh quá lớn")

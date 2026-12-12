@@ -1,4 +1,5 @@
 """Orchestrator for `cadfabric arch` projects (runs deterministic kernel inside `.venv-arch` / `cadfabric-arch` sandbox)."""
+from .. import tunables as _tn
 import hashlib
 import json
 import os
@@ -142,7 +143,7 @@ def _run_in_sandbox(py_code: str, payload: dict, backend: str = "auto", timeout:
         if tmp_out and os.path.isfile(tmp_out):
             with open(tmp_out, encoding="utf-8") as f:
                 return json.load(f)
-        rc2, raw_json = box.run(["python3", "-c", "print(open('job_output.json', encoding='utf-8').read())"], timeout=30)
+        rc2, raw_json = box.run(["python3", "-c", "print(open('job_output.json', encoding='utf-8').read())"], timeout=_tn.get("arch.engine.run_in_sandbox.timeout_s"))
         if rc2 != 0:
             raise RuntimeError(raw_json)
         return json.loads(raw_json)
@@ -343,7 +344,7 @@ OUT = {
             "pricebook": pricebook_path,
         },
         backend=backend,
-        timeout=600,
+        timeout=_tn.get("arch.engine.build_full_bim_package.timeout_s"),
     )
 
     # Write `manifest.json` with SHA-256 checksums, explicit `not_generated` registry & role `approvals` status
@@ -470,7 +471,7 @@ def render_architectural_views(project_dir: str, rev: str = "rev1", blender_exe:
 
     cmd = [blender, "-b", "--factory-startup", "--python", script_path, "--", spath, renders_dir, blend_out, str(int(samples))]
     from ..proc import oom_first
-    r = subprocess.run(oom_first(cmd), capture_output=True, timeout=900, **NOWIN)
+    r = subprocess.run(oom_first(cmd), capture_output=True, timeout=_tn.get("arch.engine.render_architectural_views.timeout_s"), **NOWIN)
     out_txt = (r.stdout + r.stderr).decode("utf-8", "replace")
     if r.returncode != 0 or "ARCH_RENDERS_OK:" not in out_txt:
         raise RuntimeError(f"Blender architectural render failed (rc={r.returncode}):\n{out_txt[-1200:]}")
@@ -531,7 +532,7 @@ def render_architectural_video(
     cmd.extend(["--python", script_path, "--", spath, frames_dir, str(int(samples)), str(int(frames_per_act))])
 
     from ..proc import oom_first
-    r = subprocess.run(oom_first(cmd), capture_output=True, timeout=2400, **NOWIN)
+    r = subprocess.run(oom_first(cmd), capture_output=True, timeout=_tn.get("arch.engine.render_architectural_video_2.timeout_s"), **NOWIN)
     out_txt = (r.stdout + r.stderr).decode("utf-8", "replace")
     if r.returncode != 0 or "ARCH_VIDEO_ACTS_OK:" not in out_txt:
         raise RuntimeError(f"Blender architectural video failed (rc={r.returncode}):\n{out_txt[-1200:]}")
@@ -564,7 +565,7 @@ def render_architectural_video(
         "-movflags", "+faststart",
         mp4_path,
     ]
-    rf = subprocess.run(ff_cmd, capture_output=True, timeout=300, **NOWIN)
+    rf = subprocess.run(ff_cmd, capture_output=True, timeout=_tn.get("arch.engine.render_architectural_video.timeout_s"), **NOWIN)
     if rf.returncode != 0:
         raise RuntimeError("ffmpeg encode failed:\n" + (rf.stdout + rf.stderr).decode("utf-8", "replace")[-800:])
 

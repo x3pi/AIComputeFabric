@@ -1,4 +1,5 @@
 """Quantitative `G01..G10` Hard Gates, Binary GLB PBR Inspector, Before/After A/B Contact Sheet & 100-Pt Visual Critic (`qa.py`)."""
+from ... import tunables as _tn
 import json
 import math
 import os
@@ -733,9 +734,9 @@ def run_visual_critic_100pt(
     }, ensure_ascii=False)
 
     try:
-        llm = LLM(c, timeout=180)
+        llm = LLM(c, timeout=_tn.get("arch.archviz.qa.run_visual_critic_100pt_2.timeout_s"))
         reply, u = advisors.chat_model(
-            c, use_id, llm, sys_p, usr_p, timeout=240, max_tokens=2600 if (audit and refs) else 1200, temperature=0.15,
+            c, use_id, llm, sys_p, usr_p, timeout=_tn.get("arch.archviz.qa.run_visual_critic_100pt.timeout_s"), max_tokens=2600 if (audit and refs) else 1200, temperature=0.15,
             images=imgs if (imgs and (ext_vis if ext_id else True)) else None,
             vision=bool(imgs),
             submodel=ext_mod or None, effort=ext_eff or None,

@@ -8,6 +8,7 @@ Usage:
 """
 from __future__ import annotations
 
+from .. import tunables as _tn
 import argparse
 import json
 import os
@@ -145,7 +146,7 @@ def _run_external_style_review(proj: str, advisor_override: str | None = None) -
     )
     usr_p = json.dumps({"metrology_summary": mrep.get("summary"), "gates": mrep.get("gates"), "style_report": srep}, ensure_ascii=False, indent=2)[:12000]
     reply, usage = advisors.chat_model(
-        cfg, use_id, llm_mod.LLM(cfg), sys_p, usr_p, timeout=300, max_tokens=2000, temperature=0.15,
+        cfg, use_id, llm_mod.LLM(cfg), sys_p, usr_p, timeout=_tn.get("style.cli.run_external_style_review.timeout_s"), max_tokens=2000, temperature=0.15,
         images=imgs or None, vision=bool(imgs),
         submodel=(ext_mod or None) if ext_id else None,
         effort=(ext_eff or None) if ext_id else None,

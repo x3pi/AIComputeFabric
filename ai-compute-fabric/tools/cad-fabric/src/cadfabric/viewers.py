@@ -5,6 +5,7 @@
   blender     Blender: the STEP is converted to STL (Blender has no STEP reader) and imported into a fresh scene
   custom      your own command (no shell; `{file}` is replaced by the path, otherwise the path is appended)
 Local use only: the web layer refuses this when the app is reachable from other computers."""
+from . import tunables as _tn
 import glob, os, re, shlex, shutil, subprocess, sys, urllib.parse
 
 KINDS = ("auto", "solidworks", "default", "blender", "custom")
@@ -64,7 +65,7 @@ def open_blender(path):
         target = os.path.join(d, "%s-%s.stl" % (re.sub(r"[^A-Za-z0-9_-]+", "_", os.path.splitext(os.path.basename(path))[0])[:40], hashlib.sha1(os.path.realpath(path).encode()).hexdigest()[:8]))
         try:
             from .cq_backend import worker_env, NOWIN
-            r = subprocess.run([sys.executable, "-I", os.path.join(here, "stepconvert.py"), path, target], capture_output=True, timeout=120, env=worker_env(), **NOWIN)
+            r = subprocess.run([sys.executable, "-I", os.path.join(here, "stepconvert.py"), path, target], capture_output=True, timeout=_tn.get("viewers.open_blender.timeout_s"), env=worker_env(), **NOWIN)
         except subprocess.TimeoutExpired:
             return {"ok": False, "viewer": label, "detail": "converting the STEP file took too long"}
         if r.returncode != 0 or not os.path.isfile(target):
@@ -119,7 +120,7 @@ def no_cad_program(path):
 
     def ask(*args):
         try:
-            r = subprocess.run(["xdg-mime", *args], capture_output=True, text=True, timeout=5, **NOWIN)
+            r = subprocess.run(["xdg-mime", *args], capture_output=True, text=True, timeout=_tn.get("viewers.ask.timeout_s"), **NOWIN)
         except (OSError, subprocess.SubprocessError):
             return None
         return r.stdout.strip() if r.returncode == 0 else None
@@ -182,7 +183,7 @@ def reveal(path):
             if os.path.isfile(path) and shutil.which("dbus-send"):
                 r = subprocess.run(["dbus-send", "--session", "--print-reply", "--dest=org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
                                     "org.freedesktop.FileManager1.ShowItems", "array:string:file://" + urllib.parse.quote(path), "string:"],
-                                   stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
+                                   stdin=subprocess.DEVNULL, capture_output=True, timeout=_tn.get("viewers.reveal.timeout_s"))
                 if r.returncode == 0:
                     return {"ok": True, "detail": "shown in the file manager"}
             _spawn(["xdg-open", os.path.dirname(path) if os.path.isfile(path) else path])

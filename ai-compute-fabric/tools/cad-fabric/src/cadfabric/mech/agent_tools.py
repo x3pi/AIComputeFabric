@@ -5,6 +5,7 @@ in the throw-away Docker sandbox, and looks at rendered frames. check.py, the of
 
     python -m cadfabric.mech.agent_tools PROJECT_DIR RUN_ID
 """
+from .. import tunables as _tn
 import ast, base64, difflib, fnmatch, glob, json, os, posixpath, re, shutil, subprocess, sys, tempfile, time
 
 from . import cad_diag, cadlib, engine, sandbox
@@ -92,7 +93,7 @@ def web_research(exe, question, model="", budget=1.0):
     argv = [exe, "-p", "--output-format", "json", "--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch", "--setting-sources", "",
             "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--max-budget-usd", "%.2f" % budget] + (["--model", model] if model else [])
     with tempfile.TemporaryDirectory(prefix="cadfabric-research-") as wd:
-        r = subprocess.run(argv, input=RESEARCH_PROMPT + question, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=wd, timeout=600, **NOWIN)
+        r = subprocess.run(argv, input=RESEARCH_PROMPT + question, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=wd, timeout=_tn.get("mech.agent_tools.web_research.timeout_s"), **NOWIN)
     try:
         d = json.loads(r.stdout.strip().split("\n")[-1])
     except ValueError:
@@ -539,7 +540,7 @@ class Tools:
             meta = _styled_meta(self.dir, meta, tmp)
             r = subprocess.run([self.blender, "-b", "--factory-startup", "--python", os.path.join(HERE, "blender_anim.py"), "--", stl, meta,
                                 os.path.join(tmp, "p.blend"), os.path.join(tmp, "p.glb"), tmp, "144"], capture_output=True, text=True, encoding="utf-8",
-                               errors="replace", timeout=600, env=dict(os.environ, CADFABRIC_ANIM_PREVIEW=",".join(map(str, wanted))), **NOWIN)
+                               errors="replace", timeout=_tn.get("mech.agent_tools.preview_2.timeout_s"), env=dict(os.environ, CADFABRIC_ANIM_PREVIEW=",".join(map(str, wanted))), **NOWIN)
             shots = sorted(glob.glob(os.path.join(glob.escape(tmp), "frame_*.png")))
             if r.returncode or not shots:
                 raise ToolError("Blender failed (exit %d): %s" % (r.returncode, ((r.stderr or "") + (r.stdout or ""))[-1500:]))
@@ -549,7 +550,7 @@ class Tools:
             sheet = os.path.join(tmp, "sheet.jpg")
             r = subprocess.run([self.ffmpeg, "-y", "-loglevel", "error", "-i", os.path.join(tmp, "view_%03d.png"), "-vf",
                                 "scale=%d:-1,tile=%dx%d" % (1280 // columns, columns, (len(shots) + columns - 1) // columns), "-frames:v", "1", "-q:v", "4", sheet],
-                               capture_output=True, text=True, timeout=120, **NOWIN)
+                               capture_output=True, text=True, timeout=_tn.get("mech.agent_tools.preview.timeout_s"), **NOWIN)
             if r.returncode or not os.path.isfile(sheet):
                 raise ToolError("ffmpeg failed: " + (r.stderr or "")[-400:])
             with open(sheet, "rb") as f:

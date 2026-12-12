@@ -1,4 +1,5 @@
 """CLI entry point for `cadfabric arch`."""
+from .. import tunables as _tn
 import argparse
 import json
 import os
@@ -231,7 +232,7 @@ def cmd_plan(a):
 
     def ask_fn(system, user, **_kw):
         reply, usage = advisors.chat_model(
-            cfg, eff_mode, llm, system, user, timeout=600, max_tokens=8192, temperature=0.1,
+            cfg, eff_mode, llm, system, user, timeout=_tn.get("arch.cli.ask_fn.timeout_s"), max_tokens=8192, temperature=0.1,
             images=imgs or None, vision=bool(imgs), submodel=p_mod or None, effort=p_eff or None,
         )
         return reply, usage or {}
@@ -266,7 +267,7 @@ def cmd_edit(a):
 
     def ask_worker(system, user, **_kw):
         reply, usage = advisors.chat_model(
-            cfg, wmode, llm, system, user, timeout=300, max_tokens=2048, temperature=0.1,
+            cfg, wmode, llm, system, user, timeout=_tn.get("arch.cli.ask_worker.timeout_s"), max_tokens=2048, temperature=0.1,
             submodel=w_mod or None, effort=w_eff or None,
         )
         return reply, usage or {}
@@ -341,7 +342,7 @@ def cmd_review(a):
 
     def ask_eval(system, user, images=None, **_kw):
         reply, usage = advisors.chat_model(
-            cfg, use_id, llm, system, user, timeout=300, max_tokens=2500, temperature=0.15,
+            cfg, use_id, llm, system, user, timeout=_tn.get("arch.cli.ask_eval.timeout_s"), max_tokens=2500, temperature=0.15,
             images=images or None, vision=bool(images),
             submodel=(ext_mod or None) if ext_id else None,
             effort=(ext_eff or None) if ext_id else None,
@@ -546,7 +547,7 @@ def cmd_auto_studio(a):
 
         def ask_fn(system, user, **_kw):
             reply, usage = advisors.chat_model(
-                cfg, eff_mode, llm, system, user, timeout=600, max_tokens=8192, temperature=0.1,
+                cfg, eff_mode, llm, system, user, timeout=_tn.get("arch.cli.ask_fn.timeout_s"), max_tokens=8192, temperature=0.1,
                 images=imgs or None, vision=bool(imgs), submodel=p_mod or None, effort=p_eff or None,
             )
             return reply, usage or {}

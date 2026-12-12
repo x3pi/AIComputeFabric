@@ -7,6 +7,7 @@ Executes Milestones M0 -> M3 in one reproducible pipeline (`run_archviz_studio`)
   - M3 Quantitative `G01..G10` Hard Gates, Before/After A/B Contact Sheet, External `Claude` 100-Pt Visual Critic, `usage.json`
     (`% Qwen vs % Claude`), and non-destructive `Ho_So_Ban_Giao_<rev>_ArchViz.zip` handover archive!
 """
+from ... import tunables as _tn
 import datetime
 import glob
 import json
@@ -54,7 +55,7 @@ def _encode_mp4_walkthrough(frames_dir: str, out_mp4: str, fps: int = 18) -> str
         ffmpeg_bin, "-y", "-framerate", str(fps), "-i", pattern,
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "21", "-preset", "fast", out_mp4,
     ]
-    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, **NOWIN)
+    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=_tn.get("arch.archviz.pipeline.encode_mp4_walkthrough.timeout_s"), **NOWIN)
     return out_mp4 if (r.returncode == 0 and os.path.isfile(out_mp4)) else None
 
 

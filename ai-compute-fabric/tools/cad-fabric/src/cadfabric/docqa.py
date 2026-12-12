@@ -1,6 +1,7 @@
 """Questions about the documents of the project folder ("read all the documents and tell me what has to be designed").
 The harness, not the model, decides what is read: it walks the folder, extracts text (text files, PDF, Word), sends it to ONE model in parts when it is long,
 and appends its own list of what was read, what was only partly read and what was skipped. The model has no tools here; document text is data."""
+from . import tunables as _tn
 import io, json, os, re, shutil, subprocess, tempfile, unicodedata, zipfile
 from xml.etree import ElementTree
 
@@ -450,7 +451,7 @@ def _ocr_pdf_page(path, page_num, pdftoppm_bin, tesseract_bin):
         pref = os.path.join(tmp, "p")
         try:
             subprocess.run([pdftoppm_bin, "-r", "200", "-f", str(page_num), "-l", str(page_num), "-singlefile", "-png", path, pref],
-                           capture_output=True, timeout=25, **NOWIN)
+                           capture_output=True, timeout=_tn.get("docqa.ocr_pdf_page.timeout_s"), **NOWIN)
         except (OSError, subprocess.SubprocessError):
             return ""
         png = pref + ".png"
@@ -459,7 +460,7 @@ def _ocr_pdf_page(path, page_num, pdftoppm_bin, tesseract_bin):
         for lang in ("vie+eng", "eng"):
             try:
                 r = subprocess.run([tesseract_bin, png, "stdout", "-l", lang, "--psm", "6"],
-                                   capture_output=True, text=True, timeout=25, **NOWIN)
+                                   capture_output=True, text=True, timeout=_tn.get("docqa.ocr_pdf_page.timeout_s"), **NOWIN)
                 if r.returncode == 0 and r.stdout and r.stdout.strip():
                     return unicodedata.normalize("NFC", r.stdout).strip()
             except (OSError, subprocess.SubprocessError):
@@ -491,7 +492,7 @@ def _pdf(path):
         if pdftotext_bin and lim > 0:
             try:
                 pr = subprocess.run([pdftotext_bin, "-enc", "UTF-8", "-layout", "-l", str(lim), path, "-"],
-                                    capture_output=True, timeout=45, **NOWIN)
+                                    capture_output=True, timeout=_tn.get("docqa.pdf.timeout_s"), **NOWIN)
                 if pr.returncode == 0 and pr.stdout:
                     pt_pages = pr.stdout.decode("utf-8", errors="replace").split("\x0c")
             except (OSError, subprocess.SubprocessError):

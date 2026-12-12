@@ -3,6 +3,7 @@
 Pre-loads heavy C++ extensions (`build123d`/`OCP`, `ifcopenshell`/`shapely`/`ezdxf`) once in a
 single-threaded parent process and forks isolated child workers in <5ms per candidate check.
 """
+from . import tunables as _tn
 import hashlib
 import atexit
 import importlib
@@ -155,7 +156,7 @@ class _WarmHandle:
             except OSError:
                 pass
             try:
-                self.proc.wait(timeout=2.0)
+                self.proc.wait(timeout=_tn.get("warm_kernel.close.timeout_s"))
             except subprocess.TimeoutExpired:
                 self.proc.kill()
         self.proc = None

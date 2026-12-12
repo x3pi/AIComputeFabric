@@ -92,6 +92,44 @@ class TestLlmFailFast(unittest.TestCase):
         self.assertEqual(hits, 4)
 
 
+class TestMigratedTimeouts(unittest.TestCase):
+    """The 84 timeouts moved out of code on 2026-12-12 keep their old value by default and can be overridden."""
+
+    def test_defaults_equal_old_values_and_env_overrides(self):
+        import os
+        from cadfabric import tunables as T
+        reg = T.registry()
+        mig = [k for k, v in reg.items() if "chuyển ngày 2026-12-12" in v.get("doc", "")]
+        self.assertGreaterEqual(len(mig), 60)
+        key = "proc.kill_tree.timeout_s"
+        self.assertEqual(T.get(key), 15)                                     # was timeout=15 in proc.py
+        os.environ[T.env_name(key)] = "40"
+        try:
+            self.assertEqual(T.get(key), 40)
+            os.environ[T.env_name(key)] = "0"                                # below min -> clamped, never 0 (0 would mean "no wait")
+            self.assertEqual(T.get(key), 1)
+        finally:
+            del os.environ[T.env_name(key)]
+
+    def test_no_literal_timeout_left_in_calls(self):
+        import ast
+        import os
+        root = os.path.join(os.path.dirname(__file__), "..", "src", "cadfabric")
+        skip = {"tunables.py", "checklib.py", "reqcheck.py", "assembly_audit.py", "mutate.py", "export_parts.py", "cadlib.py", "dfm_audit.py", "exporters.py",
+                "blender_anim.py", "blender_studio.py", "stepmesh.py"}
+        left = []
+        for d, _, fs in os.walk(root):
+            for f in fs:
+                if f.endswith(".py") and f not in skip:
+                    t = ast.parse(open(os.path.join(d, f), encoding="utf-8").read())
+                    for n in ast.walk(t):
+                        if isinstance(n, ast.Call):
+                            for kw in n.keywords:
+                                if kw.arg == "timeout" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, (int, float)):
+                                    left.append("%s:%d" % (f, n.lineno))
+        self.assertEqual(left, [], "timeout viết cứng trong lời gọi: dùng tunables.get(...)")
+
+
 if __name__ == "__main__":
     unittest.main()
 

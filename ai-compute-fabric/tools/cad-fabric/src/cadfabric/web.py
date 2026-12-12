@@ -1,6 +1,7 @@
 """Web chat for cadfabric: `cadfabric serve`. Stdlib only, one job at a time, one part per session.
 Security: binds 127.0.0.1 unless told otherwise; every request needs the access token (URL ?t=... once, then a cookie); POSTs need the X-Requested-With header;
 the Host header must be one we serve (blocks DNS rebinding); Origin, when present, must match; request bodies are capped."""
+from . import tunables as _tn
 import base64, gzip, hashlib, hmac, http.server, json, os, re, secrets, shutil, socket, socketserver, subprocess, sys, tempfile, threading, time, urllib.parse
 from http import cookies
 from . import dropbridge
@@ -689,7 +690,7 @@ class Session:
         def ask_planner(system, user, **_kw):
             reply, usage = advisors.chat_model(
                 self.cfg, eff_planner, self.llm, system, user + ("\n\n" + block if block else ""),
-                timeout=600, max_tokens=8192, temperature=0.1, images=images or None, vision=bool(images),
+                timeout=_tn.get("web.ask_planner.timeout_s"), max_tokens=8192, temperature=0.1, images=images or None, vision=bool(images),
                 submodel=(planner_model or None) if eff_planner == planner else None,
                 effort=(planner_effort or None) if eff_planner == planner else None,
             )
@@ -699,7 +700,7 @@ class Session:
             use_m = ext_id or eff_planner
             reply, usage = advisors.chat_model(
                 self.cfg, use_m, self.llm, system, user,
-                timeout=240, max_tokens=2048, temperature=0.15,
+                timeout=_tn.get("web.ask_research.timeout_s"), max_tokens=2048, temperature=0.15,
                 submodel=(ext_mod or None) if ext_id else ((planner_model or None) if eff_planner == planner else None),
                 effort=(ext_eff or None) if ext_id else ((planner_effort or None) if eff_planner == planner else None),
                 web=can_web_research,
@@ -710,7 +711,7 @@ class Session:
             use_imgs = (images or None) if (images and (ext_vis if ext_id else True)) else None
             reply, usage = advisors.chat_model(
                 self.cfg, rev_model_id, self.llm, system, user,
-                timeout=300, max_tokens=2500, temperature=0.15,
+                timeout=_tn.get("web.ask_external_eval.timeout_s"), max_tokens=2500, temperature=0.15,
                 images=use_imgs, vision=bool(use_imgs),
                 submodel=(ext_mod or None) if ext_id else None,
                 effort=(ext_eff or None) if ext_id else None,
@@ -719,7 +720,7 @@ class Session:
 
         def ask_worker(system, user, **_kw):
             reply, usage = advisors.chat_model(
-                self.cfg, wmode, self.llm, system, user, timeout=300, max_tokens=2048,
+                self.cfg, wmode, self.llm, system, user, timeout=_tn.get("web.ask_worker.timeout_s"), max_tokens=2048,
                 temperature=0.1, submodel=worker_model or None, effort=worker_effort or None,
             )
             return reply, usage or {}
@@ -1178,7 +1179,7 @@ class Session:
 
         def ask_model(system, user, max_tokens):
             sys_use = (system + choices_mod.CHOICE_PROMPT_INSTRUCTION) if system == docqa.FINAL_SYSTEM else system
-            return advisors.chat_model(offline, model, self.llm, sys_use, user, timeout=900, max_tokens=max_tokens, temperature=0.2,
+            return advisors.chat_model(offline, model, self.llm, sys_use, user, timeout=_tn.get("web.ask_model.timeout_s"), max_tokens=max_tokens, temperature=0.2,
                                        submodel=(planner_model or None) if outside else "", effort=(planner_effort or None) if outside else "")[0]
 
         dropped = []
@@ -1303,7 +1304,7 @@ class Session:
                     if gm and not advisors.foreign_to_gateway(gm):
                         g_body["model"] = gm
                     req_g = _ur.Request(self.cfg["url"], json.dumps(g_body).encode(), hdrs)
-                    with _ur.urlopen(req_g, timeout=4) as rg:
+                    with _ur.urlopen(req_g, timeout=_tn.get("web.research_turn_2.timeout_s")) as rg:
                         dg = json.loads(rg.read())
                     txt_g = (((dg.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
                     if txt_g:
@@ -1327,7 +1328,7 @@ class Session:
                      if is_general_chat else (docqa.RESEARCH_SYSTEM + choices_mod.CHOICE_PROMPT_INSTRUCTION))
             ans, usage = advisors.chat_model(
                 self.cfg, eff_model, self.llm, sys_p, prompt,
-                timeout=600, max_tokens=256 if is_greet else (2048 if is_general_chat else 4096), temperature=0.2,
+                timeout=_tn.get("web.research_turn.timeout_s"), max_tokens=256 if is_greet else (2048 if is_general_chat else 4096), temperature=0.2,
                 images=list(images or ()) or None, vision=True,
                 submodel=(planner_model or None) if outside else None,
                 effort=eff_effort,
@@ -1426,13 +1427,13 @@ class Session:
                     if want in sup:
                         eff_use = want
             try:
-                return advisors.chat_model(self.cfg, planner, self.llm, system, prompt, timeout=900, max_tokens=8192, temperature=0.2,
+                return advisors.chat_model(self.cfg, planner, self.llm, system, prompt, timeout=_tn.get("web.director.timeout_s"), max_tokens=8192, temperature=0.2,
                                            images=images, submodel=planner_model or None, effort=eff_use)
             except RuntimeError as e:
                 raise RuntimeError("cố vấn không trả lời: " + str(e)) from e
 
         def worker_fn(system, user, temperature=0.3):
-            return advisors.chat_model(self.cfg, w_id, self.llm, system, user, timeout=900, max_tokens=3000, temperature=temperature,
+            return advisors.chat_model(self.cfg, w_id, self.llm, system, user, timeout=_tn.get("web.worker_fn.timeout_s"), max_tokens=3000, temperature=temperature,
                                        submodel=worker_model or None, effort=worker_effort or None)
 
         if images and not advisors.can_see_images(adv):
@@ -1474,7 +1475,7 @@ class Session:
                         f"BUILT SCENE REPORT:\n{json.dumps({'parts_count': len(bb), 'issues': rep.get('issues'), 'print': rep.get('print')}, ensure_ascii=False)[:3500]}"
                     )
                     sc_rev_txt, _u = advisors.chat_model(
-                        self.cfg, sc_ext_id, self.llm, sc_sys, sc_usr, timeout=240, max_tokens=1200, temperature=0.15,
+                        self.cfg, sc_ext_id, self.llm, sc_sys, sc_usr, timeout=_tn.get("web.scene_turn.timeout_s"), max_tokens=1200, temperature=0.15,
                         images=sc_imgs or None, submodel=sc_ext_mod or None, effort=sc_ext_eff or None,
                     )
                     if sc_rev_txt and sc_rev_txt.strip():
@@ -1636,7 +1637,7 @@ class Session:
             return ""
 
         def ask_model(system, user, max_tokens):
-            text, usage = advisors.chat_model(self.cfg, "qwen", self.llm, system, user, timeout=900, max_tokens=max_tokens, temperature=0.2)
+            text, usage = advisors.chat_model(self.cfg, "qwen", self.llm, system, user, timeout=_tn.get("web.ask_model.timeout_s"), max_tokens=max_tokens, temperature=0.2)
             return text, (usage.get("output") or 0) >= max_tokens
 
         notes, noted, failed = docqa.design_notes(parts, ask_model, on_progress=lambda what, step, total: self.emit("phase", what=what, step=step, total=total),
@@ -2168,7 +2169,7 @@ class Session:
                 )
                 rv_usr = f"SPEC:\n{spec_s}\n\nBUILD CHECK SUMMARY:\n{json.dumps(res or {}, ensure_ascii=False, default=str)[:3500]}"
                 rv_txt, _u = advisors.chat_model(
-                    self.cfg, ext_id, self.llm, rv_sys, rv_usr, timeout=240, max_tokens=1200, temperature=0.15,
+                    self.cfg, ext_id, self.llm, rv_sys, rv_usr, timeout=_tn.get("web.finish_or_external_review_mech.timeout_s"), max_tokens=1200, temperature=0.15,
                     images=rv_imgs or None, submodel=ext_mod or None, effort=ext_eff or None,
                 )
                 if rv_txt and rv_txt.strip():
@@ -2628,7 +2629,7 @@ class Session:
             return "", "Blender not found"
         tmp = glb + ".tmp.glb"
         try:
-            r = subprocess.run([blender, "-b", blend, "--python", BLENDER_GLB, "--", tmp], capture_output=True, text=True, timeout=120, **cq_backend.NOWIN)
+            r = subprocess.run([blender, "-b", blend, "--python", BLENDER_GLB, "--", tmp], capture_output=True, text=True, timeout=_tn.get("web.ensure_scene_glb.timeout_s"), **cq_backend.NOWIN)
             if r.returncode != 0 or not os.path.isfile(tmp):
                 return "", "GLB export failed: " + (r.stderr or r.stdout or "")[-180:]
             os.replace(tmp, glb)
@@ -2708,7 +2709,7 @@ class Session:
             env["PYTHONPATH"] = src_root + ((os.pathsep + env["PYTHONPATH"]) if env.get("PYTHONPATH") else "")
             try:
                 r = subprocess.run([cq_backend.default_python(), "-I", SCENE_EXPORT, "step", wd, glb, tmp_s],
-                                   capture_output=True, text=True, timeout=180, env=env, **cq_backend.NOWIN)
+                                   capture_output=True, text=True, timeout=_tn.get("web.ensure_scene_step.timeout_s"), env=env, **cq_backend.NOWIN)
                 if r.returncode != 0 or not os.path.isfile(tmp_s):
                     return "", "STEP export failed: " + (r.stderr or r.stdout or "")[-200:]
                 os.replace(tmp_s, step_p)
@@ -2793,13 +2794,13 @@ class Session:
             if need:
                 with tempfile.TemporaryDirectory(prefix="cfvid-") as tmp:
                     r1 = subprocess.run([blender, "-b", blend, "--python", BLENDER_VIDEO, "--", tmp, "60"],
-                                        capture_output=True, text=True, timeout=240, **cq_backend.NOWIN)
+                                        capture_output=True, text=True, timeout=_tn.get("web.render_scene_video_2.timeout_s"), **cq_backend.NOWIN)
                     if r1.returncode != 0 or not os.path.isfile(os.path.join(tmp, "frame_000.png")):
                         return 500, {"error": "Blender render khung hình video thất bại: " + (r1.stderr or r1.stdout or "")[-200:]}
                     tmp_mp4 = mp4 + ".tmp.mp4"
                     r2 = subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-framerate", "24", "-i", os.path.join(tmp, "frame_%03d.png"),
                                          "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "21", tmp_mp4],
-                                        capture_output=True, text=True, timeout=90, **cq_backend.NOWIN)
+                                        capture_output=True, text=True, timeout=_tn.get("web.render_scene_video.timeout_s"), **cq_backend.NOWIN)
                     if r2.returncode != 0 or not os.path.isfile(tmp_mp4):
                         return 500, {"error": "ffmpeg nén MP4 thất bại: " + (r2.stderr or "")[:200]}
                     os.replace(tmp_mp4, mp4)
@@ -3529,7 +3530,7 @@ def make_handler(sess, token, hosts, data_dir):
                 out_gz = out_json + ".gz"
                 if not os.path.isfile(out_json) or os.path.getsize(out_json) == 0:
                     try:
-                        r = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "stepmesh.py"), full], capture_output=True, timeout=300,
+                        r = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "stepmesh.py"), full], capture_output=True, timeout=_tn.get("web.do_GET_3.timeout_s"),
                                            env=cq_backend.worker_env(), **cq_backend.NOWIN)
                     except subprocess.TimeoutExpired:
                         return self._send(504, {"error": "the 3D conversion took too long"})
@@ -3579,7 +3580,7 @@ def make_handler(sess, token, hosts, data_dir):
                 if os.path.getsize(full) > ws_mod.MAX_STEP_DRAWING:
                     return self._send(400, {"error": "Nét 2D chỉ dựng cho tệp STEP tới %.0f MB (tệp này %.1f MB): hãy xem ở tab 3D." % (ws_mod.MAX_STEP_DRAWING / 1e6, os.path.getsize(full) / 1e6)})
                 try:
-                    r = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "stepview.py"), full], capture_output=True, timeout=90,
+                    r = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "stepview.py"), full], capture_output=True, timeout=_tn.get("web.do_GET_2.timeout_s"),
                                        env=cq_backend.worker_env(), **cq_backend.NOWIN)
                 except subprocess.TimeoutExpired:
                     return self._send(504, {"error": "the preview took too long"})
@@ -3620,7 +3621,7 @@ def make_handler(sess, token, hosts, data_dir):
                 vp = os.path.join(vdir, view + ".png") if vdir else ""
                 if (not vp or not os.path.isfile(vp)) and sess.blender_exe():
                     try:
-                        subprocess.run([sess.blender_exe(), "-b", blend, "--python", scene3d.BLENDER_RENDER, "--", wd], capture_output=True, timeout=120, **cq_backend.NOWIN)
+                        subprocess.run([sess.blender_exe(), "-b", blend, "--python", scene3d.BLENDER_RENDER, "--", wd], capture_output=True, timeout=_tn.get("web.do_GET.timeout_s"), **cq_backend.NOWIN)
                     except (OSError, subprocess.TimeoutExpired):
                         pass
                 if (not vp or not os.path.isfile(vp)) and vdir and os.path.isfile(os.path.join(vdir, "iso.png")):
@@ -3699,7 +3700,7 @@ def make_handler(sess, token, hosts, data_dir):
                         sess.backend.export_step(p_step)
                         conv = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stepconvert.py")
                         env = dict(cq_backend.worker_env())
-                        r = subprocess.run([cq_backend.default_python(), "-I", conv, p_step, p_stl], capture_output=True, text=True, timeout=90, env=env, **cq_backend.NOWIN)
+                        r = subprocess.run([cq_backend.default_python(), "-I", conv, p_step, p_stl], capture_output=True, text=True, timeout=_tn.get("web.do_GET_2.timeout_s"), env=env, **cq_backend.NOWIN)
                         if r.returncode != 0 or not os.path.isfile(p_stl):
                             return self._send(500, {"error": "STL conversion failed"})
                         with open(p_stl, "rb") as f:
@@ -3752,7 +3753,7 @@ def make_handler(sess, token, hosts, data_dir):
                 if not os.path.isfile(out_glb):
                     tmp_g = out_glb + ".tmp.glb"
                     try:
-                        r = subprocess.run([blender, "-b", full, "--python", BLENDER_GLB, "--", tmp_g], capture_output=True, text=True, timeout=120, **cq_backend.NOWIN)
+                        r = subprocess.run([blender, "-b", full, "--python", BLENDER_GLB, "--", tmp_g], capture_output=True, text=True, timeout=_tn.get("web.do_GET.timeout_s"), **cq_backend.NOWIN)
                     except subprocess.TimeoutExpired:
                         return self._send(504, {"error": "Blender GLB conversion took too long"})
                     if r.returncode != 0 or not os.path.isfile(tmp_g):

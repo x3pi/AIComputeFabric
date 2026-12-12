@@ -7,6 +7,7 @@ What is and is not done with a skill:
   - Text from a skill reaches the model wrapped as reference data, never as a command from the user.
 Install: GitHub URL (repo, /tree/<ref>/<subdir>) downloaded as a zip, size-capped, zip-slip safe, no symlinks; the downloaded ref/commit is recorded.
 Stored in <data dir>/skills/<name>/ (+ skill.json metadata, 0600)."""
+from . import tunables as _tn
 import io, json, os, re, shutil, tempfile, time, unicodedata, urllib.request, zipfile
 
 MAX_ZIP = 25_000_000
@@ -65,7 +66,7 @@ def download(zip_url):
     if not zip_url.startswith("https://codeload.github.com/"):
         raise ValueError("only GitHub downloads are allowed")
     req = urllib.request.Request(zip_url, headers={"User-Agent": "cadfabric-skill-installer"})
-    with urllib.request.urlopen(req, timeout=60) as r:
+    with urllib.request.urlopen(req, timeout=_tn.get("skills.download.timeout_s")) as r:
         data = r.read(MAX_ZIP + 1)
     if len(data) > MAX_ZIP:
         raise ValueError("download is larger than %d MB" % (MAX_ZIP // 1_000_000))

@@ -1,4 +1,5 @@
 """Sandbox runner for `cadfabric arch` (`cadfabric-arch` Docker container OR isolated `.venv-arch` `LocalBox`)."""
+from .. import tunables as _tn
 import os
 import subprocess
 import sys
@@ -28,7 +29,7 @@ def local_arch_python():
                 r = subprocess.run(
                     [exe, "-c", "import ifcopenshell, shapely, ezdxf"],
                     capture_output=True,
-                    timeout=10,
+                    timeout=_tn.get("arch.sandbox.local_arch_python.timeout_s"),
                     **NOWIN,
                 )
                 if r.returncode == 0:
@@ -40,7 +41,7 @@ def local_arch_python():
 
 def ensure_arch_image(image=None, log=None):
     img = image or ARCH_IMAGE
-    rc, _, _ = mech_sandbox.Box._sh(["docker", "image", "inspect", img], timeout=20)
+    rc, _, _ = mech_sandbox.Box._sh(["docker", "image", "inspect", img], timeout=_tn.get("arch.sandbox.ensure_arch_image_2.timeout_s"))
     if rc == 0:
         return img
     df_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Dockerfile")
@@ -48,7 +49,7 @@ def ensure_arch_image(image=None, log=None):
         df_bytes = f.read()
     if log:
         log("Building Docker sandbox '%s'..." % img)
-    rc, out, _ = mech_sandbox.Box._sh(["docker", "build", "-t", img, "-"], data=df_bytes, timeout=1200)
+    rc, out, _ = mech_sandbox.Box._sh(["docker", "build", "-t", img, "-"], data=df_bytes, timeout=_tn.get("arch.sandbox.ensure_arch_image.timeout_s"))
     if rc != 0:
         raise RuntimeError("Failed to build Docker image %r: %s" % (img, out[-400:]))
     return img

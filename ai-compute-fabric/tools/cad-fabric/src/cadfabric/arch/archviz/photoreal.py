@@ -9,6 +9,7 @@ strictly preserving structural geometry, window divisions, cladding direction, a
 - Every enhanced frame is checked by `verify_edge_lock` (Canny Edge IoU, luminance SSIM, and signage region SSIM);
   drifted frames are retried once at low strength (`retry_strength`) and fall back to Cycles truth if still out of bounds.
 """
+from ... import tunables as _tn
 import json
 import os
 import shutil
@@ -223,7 +224,7 @@ def _probe_python_gpu(py_bin: str) -> bool:
     try:
         r = subprocess.run(
             [py_bin, "-c", "import torch, diffusers, transformers, accelerate; assert torch.cuda.is_available()"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15, **NOWIN,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=_tn.get("arch.archviz.photoreal.probe_python_gpu.timeout_s"), **NOWIN,
         )
         return r.returncode == 0
     except Exception:  # noqa: BLE001
@@ -443,7 +444,7 @@ def run_photoreal_pass(
         from ...proc import oom_first
         r = subprocess.run(
             oom_first([gpu_py, "-m", "cadfabric.arch.archviz.photoreal", job_p, out_p]),
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=1800, env=env, **NOWIN,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=_tn.get("arch.archviz.photoreal.run_photoreal_pass.timeout_s"), env=env, **NOWIN,
         )
         if r.returncode != 0 or not os.path.isfile(out_p):
             return {

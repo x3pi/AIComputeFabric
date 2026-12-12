@@ -2,6 +2,7 @@
 
 Claude Code runs headless with no built-in tools; everything it does goes through mech/agent_tools.py. Before it starts the sources are copied aside ("hoàn tác"
 restores them). Afterwards cadfabric itself builds and measures again, and reports which checks were changed: the agent's own account is never the only evidence."""
+from .. import tunables as _tn
 import difflib, hashlib, json, os, re, shutil, subprocess, sys, tempfile, threading, time, uuid
 
 from . import agent_tools, engine, sandbox
@@ -291,10 +292,10 @@ def describe(name, args):
 def remove_containers(run_id):
     """A stopped or killed run leaves its sandbox containers behind: remove them."""
     try:
-        r = subprocess.run(["docker", "ps", "-aq", "--filter", "name=cfmech-ag" + run_id], capture_output=True, text=True, timeout=30, **NOWIN)
+        r = subprocess.run(["docker", "ps", "-aq", "--filter", "name=cfmech-ag" + run_id], capture_output=True, text=True, timeout=_tn.get("mech.agent.remove_containers_2.timeout_s"), **NOWIN)
         ids = r.stdout.split()
         if ids:
-            subprocess.run(["docker", "rm", "-f"] + ids, capture_output=True, timeout=60, **NOWIN)
+            subprocess.run(["docker", "rm", "-f"] + ids, capture_output=True, timeout=_tn.get("mech.agent.remove_containers.timeout_s"), **NOWIN)
     except (OSError, subprocess.TimeoutExpired):
         pass
 

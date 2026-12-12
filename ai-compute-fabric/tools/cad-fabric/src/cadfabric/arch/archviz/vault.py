@@ -7,6 +7,7 @@
   (e.g. STUDIO_PROPRIETARY, 3dsky-style) are usable in renders but never embedded in delivered GLB/.blend.
 - An asset is APPROVED only when a named person approves it (`approved_by`); otherwise PENDING_REVIEW.
 """
+from ... import tunables as _tn
 import datetime
 import hashlib
 import json
@@ -85,7 +86,7 @@ def _normalize_model(src: str, out_glb: str, out_thumb: str, phys_size_mm, mount
         # --disable-autoexec: never run Python embedded in an imported .blend
         from ...proc import oom_first
         r = subprocess.run(oom_first([_resolve_blender(), "-b", "--factory-startup", "--disable-autoexec", "--python", script, "--", jp, op]),
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=600, **NOWIN)
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=_tn.get("arch.archviz.vault.normalize_model.timeout_s"), **NOWIN)
         if not os.path.isfile(op):
             raise RuntimeError(f"Blender normalizer failed (rc={r.returncode}): {(r.stdout or '')[-600:]}")
         with open(op, encoding="utf-8") as f:

@@ -7,6 +7,7 @@ Enforces Gate `G04_asset_license`:
     and blocked from embedding into client handover `.glb` / `.blend` deliverables.
   - Safe download & path-traversal protection (`<= 80 MB` per file, zero `.blend` auto-execute Python scripts).
 """
+from ... import tunables as _tn
 import datetime
 import hashlib
 import json
@@ -314,7 +315,7 @@ def _sync_one_blenderkit_item(item: dict, cache_dir: str, res_tier: str = "1k") 
     dl = str(item.get("bk_gltf_download") or "")
     if urllib.parse.urlparse(dl).scheme != "https" or urllib.parse.urlparse(dl).hostname not in hosts:
         raise ValueError(f"BlenderKit {pid}: link tải không hợp lệ")
-    info = _http_get_json(dl + ("&" if "?" in dl else "?") + "scene_uuid=" + str(uuid.uuid4()), timeout=20)
+    info = _http_get_json(dl + ("&" if "?" in dl else "?") + "scene_uuid=" + str(uuid.uuid4()), timeout=_tn.get("arch.archviz.registry.sync_one_blenderkit_item_2.timeout_s"))
     url = str(info.get("filePath") or "")
     u = urllib.parse.urlparse(url)
     if u.scheme != "https" or u.hostname not in hosts or not u.path.lower().endswith(".glb"):
@@ -322,7 +323,7 @@ def _sync_one_blenderkit_item(item: dict, cache_dir: str, res_tier: str = "1k") 
     adir = os.path.join(cache_dir, kind, aid)
     os.makedirs(adir, exist_ok=True)
     dst = os.path.join(adir, f"{aid}.glb")
-    sha, sz = _safe_download_file(url, dst, timeout=60)
+    sha, sz = _safe_download_file(url, dst, timeout=_tn.get("arch.archviz.registry.sync_one_blenderkit_item.timeout_s"))
     with open(dst, "rb") as f:
         if f.read(4) != b"glTF":
             os.unlink(dst)

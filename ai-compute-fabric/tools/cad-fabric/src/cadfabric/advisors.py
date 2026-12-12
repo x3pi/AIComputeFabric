@@ -3,6 +3,7 @@
   cli  a command line program on THIS machine. Presets: Codex CLI, Claude Code CLI (flags checked against the real CLIs), or a custom command.
        Run without a shell, in an EMPTY temporary directory, prompt on stdin (or in a {prompt} argument), with a timeout.
 An advisor flagged `external` sends the request text to a third party, so the UI asks for confirmation before every use."""
+from . import tunables as _tn
 import base64, json, os, re, shlex, shutil, subprocess, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 from . import activity, proc
 from .cq_backend import NOWIN
@@ -224,7 +225,7 @@ def discover_codex_models(cfg=None, home=None, probe_rpc=False):
                 {"jsonrpc": "2.0", "id": 2, "method": "model/list", "params": {}},
             ]
             r = subprocess.run([exe, "app-server"], input="\n".join(json.dumps(x) for x in msgs) + "\n",
-                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=4, **NOWIN)
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=_tn.get("advisors.discover_codex_models.timeout_s"), **NOWIN)
             rpc_ok = (r.returncode == 0)
             for ln in (r.stdout or "").splitlines():
                 try:
@@ -386,7 +387,7 @@ def discover_agy_models(cfg=None, home=None, probe_cli=False):
             return {"models": [c["id"] for c in catalog], "efforts": efforts, "catalog": catalog,
                     "callable": False, "badge": "chưa cài", "reason": "Chưa cài lệnh agy trên máy này."}
         try:
-            r = subprocess.run([exe, "models"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=12, **NOWIN)
+            r = subprocess.run([exe, "models"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=_tn.get("advisors.discover_agy_models.timeout_s"), **NOWIN)
             agy_ok = (r.returncode == 0)
             clean = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", r.stdout or "")
             base_effs, base_labels, variants, plain_mains = {}, {}, [], []

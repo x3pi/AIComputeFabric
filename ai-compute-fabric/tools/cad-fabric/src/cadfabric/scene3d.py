@@ -10,6 +10,7 @@ Roles (cost lives here):
 Models are injected as callables so the loop is testable without Blender or an LLM:
   director(prompt, system) -> (text, usage)       worker(system, user) -> (text, usage)       usage = {input, output, usd, ...}
 """
+from . import tunables as _tn
 import ast
 from concurrent.futures import ThreadPoolExecutor
 import inspect
@@ -976,7 +977,7 @@ class Scene:
         except OSError:
             pass
         with activity.track("Blender dựng cả cảnh", "tool", 900):
-            r = subprocess.run([self.blender, "-b", "--python", BLENDER_BUILD, "--", self.dir], capture_output=True, text=True, timeout=900, **(dict(preexec_fn=_mem_cap) if os.name != "nt" else {}), **NOWIN)
+            r = subprocess.run([self.blender, "-b", "--python", BLENDER_BUILD, "--", self.dir], capture_output=True, text=True, timeout=_tn.get("scene3d.build.timeout_s"), **(dict(preexec_fn=_mem_cap) if os.name != "nt" else {}), **NOWIN)
         try:
             with open(rp, encoding="utf-8") as f:
                 return json.load(f)
@@ -993,7 +994,7 @@ class Scene:
             return []
         try:
             with activity.track("Blender chụp ảnh để duyệt", "tool", 300):
-                subprocess.run([self.blender, "-b", blend, "--python", BLENDER_RENDER, "--", self.dir], capture_output=True, text=True, timeout=300, **NOWIN)
+                subprocess.run([self.blender, "-b", blend, "--python", BLENDER_RENDER, "--", self.dir], capture_output=True, text=True, timeout=_tn.get("scene3d.render_views.timeout_s"), **NOWIN)
         except (subprocess.TimeoutExpired, OSError):
             return []
         out = []
@@ -1122,7 +1123,7 @@ class Scene:
             pass
         try:
             with activity.track("Blender thử chi tiết " + str(pid), "tool", 120):
-                r = subprocess.run([self.blender, "-b", "--python", BLENDER_BUILD, "--", self.dir, pid], capture_output=True, text=True, timeout=120,
+                r = subprocess.run([self.blender, "-b", "--python", BLENDER_BUILD, "--", self.dir, pid], capture_output=True, text=True, timeout=_tn.get("scene3d.probe.timeout_s"),
                                    **(dict(preexec_fn=_part_cap) if os.name != "nt" else {}), **NOWIN)
         except subprocess.TimeoutExpired:
             return "build() took longer than 120 s: the geometry is far too heavy; use fewer segments and no whole-mesh bevel/subdivide in a loop"

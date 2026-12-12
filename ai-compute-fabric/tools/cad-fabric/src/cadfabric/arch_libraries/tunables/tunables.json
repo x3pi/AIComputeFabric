@@ -1,6 +1,202 @@
 {
   "_readme": "Sổ đăng ký thông số vận hành (thời gian chờ, số lần thử lại, giới hạn). Mã KHÔNG được viết số cố định cho các việc này: gọi tunables.get('khóa'). Ghi đè theo lớp: mặc định (tệp này) < cadfabric config.json mục 'tunables' < <dự án>/tunables.json < biến môi trường CADFABRIC_TUNE_<KHÓA_VIẾT_HOA_THAY_._BẰNG__>. Thêm thông số mới: thêm dòng ở đây (có type, doc) rồi dùng get().",
   "params": {
+    "advisors.discover_agy_models.timeout_s": {
+      "value": 12,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong advisors.py::discover_agy_models(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "advisors.discover_codex_models.timeout_s": {
+      "value": 4,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong advisors.py::discover_codex_models(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.archviz.asset_search.thumbnail.timeout_s": {
+      "value": 15,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/archviz/asset_search.py::thumbnail(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.archviz.cinematic.encode.timeout_s": {
+      "value": 3600,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/archviz/cinematic.py::encode(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.archviz.cinematic.font.timeout_s": {
+      "value": 20,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/archviz/cinematic.py::font(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.archviz.director.generate_art_direction.timeout_s": {
+      "value": 35,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/archviz/director.py::generate_art_direction(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.archviz.director.generate_art_direction_2.timeout_s": {
+      "value": 45,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/archviz/director.py::generate_art_direction(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.archviz.photoreal.probe_python_gpu.timeout_s": {
+      "value": 15,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/archviz/photoreal.py::probe_python_gpu(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.archviz.photoreal.run_photoreal_pass.timeout_s": {
+      "value": 1800,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/archviz/photoreal.py::run_photoreal_pass(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.archviz.pipeline.encode_mp4_walkthrough.timeout_s": {
+      "value": 120,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/archviz/pipeline.py::encode_mp4_walkthrough(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.archviz.qa.run_visual_critic_100pt.timeout_s": {
+      "value": 240,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/archviz/qa.py::run_visual_critic_100pt(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.archviz.qa.run_visual_critic_100pt_2.timeout_s": {
+      "value": 180,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/archviz/qa.py::run_visual_critic_100pt(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.archviz.registry.sync_one_blenderkit_item.timeout_s": {
+      "value": 60,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/archviz/registry.py::sync_one_blenderkit_item(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.archviz.registry.sync_one_blenderkit_item_2.timeout_s": {
+      "value": 20,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/archviz/registry.py::sync_one_blenderkit_item(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.archviz.vault.normalize_model.timeout_s": {
+      "value": 600,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/archviz/vault.py::normalize_model(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.clash_timeout_s": {
+      "value": 900,
+      "type": "int",
+      "min": 30,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian bước kiểm va chạm 3D (đo: 941 cấu kiện, 557 cặp ứng viên = 3,8 s)."
+    },
+    "arch.cli.ask_eval.timeout_s": {
+      "value": 300,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/cli.py::ask_eval(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.cli.ask_fn.timeout_s": {
+      "value": 600,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/cli.py::ask_fn(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.cli.ask_worker.timeout_s": {
+      "value": 300,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/cli.py::ask_worker(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.engine.build_full_bim_package.timeout_s": {
+      "value": 600,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/engine.py::build_full_bim_package(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.engine.render_architectural_video.timeout_s": {
+      "value": 300,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/engine.py::render_architectural_video(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.engine.render_architectural_video_2.timeout_s": {
+      "value": 2400,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/engine.py::render_architectural_video(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.engine.render_architectural_views.timeout_s": {
+      "value": 900,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/engine.py::render_architectural_views(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.engine.run_in_sandbox.timeout_s": {
+      "value": 30,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/engine.py::run_in_sandbox(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.sandbox.ensure_arch_image.timeout_s": {
+      "value": 1200,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/sandbox.py::ensure_arch_image(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.sandbox.ensure_arch_image_2.timeout_s": {
+      "value": 20,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/sandbox.py::ensure_arch_image(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.sandbox.local_arch_python.timeout_s": {
+      "value": 10,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong arch/sandbox.py::local_arch_python(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.sun_timeout_s": {
+      "value": 900,
+      "type": "int",
+      "min": 30,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian bước phân tích nắng (đo: 12 cửa, 3 ngày, bước 15 phút = 0,9 s)."
+    },
     "archviz.blender_timeout_s": {
       "value": 3600,
       "type": "int",
@@ -8,29 +204,83 @@
       "unit": "giây",
       "doc": "Giới hạn thời gian cả lượt dựng ảnh diễn họa bằng Blender. Đo: 11 ảnh ở 2400 px mất 2748 s trên RTX 3060."
     },
-    "llm.retry_max": {
+    "cli.cmd_app.timeout_s": {
+      "value": 60,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong cli.py::cmd_app(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "cli.cmd_app_2.timeout_s": {
+      "value": 3,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong cli.py::cmd_app(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "cli.cmd_doctor.timeout_s": {
+      "value": 90,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong cli.py::cmd_doctor(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "cli.cmd_doctor_2.timeout_s": {
+      "value": 120,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong cli.py::cmd_doctor(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "cli.cmd_doctor_3.timeout_s": {
+      "value": 60,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong cli.py::cmd_doctor(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "cli.director.timeout_s": {
+      "value": 900,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong cli.py::director(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "cli.post.timeout_s": {
+      "value": 5,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong cli.py::post(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "cli.worker_fn.timeout_s": {
+      "value": 900,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong cli.py::worker_fn(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "docqa.ocr_pdf_page.timeout_s": {
+      "value": 25,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong docqa.py::ocr_pdf_page(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "docqa.pdf.timeout_s": {
+      "value": 45,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong docqa.py::pdf(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "llm.connect_timeout_s": {
       "value": 10,
       "type": "int",
       "min": 1,
-      "max": 50,
-      "unit": "lần",
-      "doc": "Số lần thử gọi mô hình khi máy chủ báo bận tạm thời (429/502/503)."
-    },
-    "llm.retry_base_pause_s": {
-      "value": 5,
-      "type": "int",
-      "min": 0,
-      "max": 300,
+      "max": 120,
       "unit": "giây",
-      "doc": "Thời gian chờ nền giữa các lần thử lại (cộng thêm hệ số lần thử)."
-    },
-    "llm.retry_step_pause_s": {
-      "value": 2,
-      "type": "int",
-      "min": 0,
-      "max": 60,
-      "unit": "giây",
-      "doc": "Mỗi lần thử lại chờ thêm bấy nhiêu giây."
+      "doc": "Thời gian chờ tối đa để MỞ kết nối TCP tới máy chủ mô hình (tách khỏi thời gian chờ đọc phản hồi). Máy chủ tắt sẽ báo lỗi sau bấy nhiêu giây thay vì chờ hàng phút."
     },
     "llm.permanent_503_markers": {
       "value": [
@@ -48,37 +298,113 @@
       "unit": "giây",
       "doc": "Thời gian chờ tối đa của MỘT lần gọi mô hình (đọc phản hồi)."
     },
-    "mech.worker_retry_max": {
-      "value": 30,
-      "type": "int",
-      "min": 1,
-      "max": 200,
-      "unit": "lần",
-      "doc": "Số lần thử gọi mô hình worker cục bộ khi máy chủ dùng chung bận hoặc ngắt kết nối (không áp dụng cho lỗi vĩnh viễn)."
-    },
-    "mech.worker_retry_step_pause_s": {
-      "value": 10,
+    "llm.retry_base_pause_s": {
+      "value": 5,
       "type": "int",
       "min": 0,
-      "max": 120,
+      "max": 300,
       "unit": "giây",
-      "doc": "Mỗi lần thử lại chờ thêm bấy nhiêu giây (HTTP bận); ngắt luồng/kết nối dùng 1/2 giá trị này."
+      "doc": "Thời gian chờ nền giữa các lần thử lại (cộng thêm hệ số lần thử)."
     },
-    "mech.worker_retry_max_pause_s": {
+    "llm.retry_max": {
+      "value": 10,
+      "type": "int",
+      "min": 1,
+      "max": 50,
+      "unit": "lần",
+      "doc": "Số lần thử gọi mô hình khi máy chủ báo bận tạm thời (429/502/503)."
+    },
+    "llm.retry_step_pause_s": {
+      "value": 2,
+      "type": "int",
+      "min": 0,
+      "max": 60,
+      "unit": "giây",
+      "doc": "Mỗi lần thử lại chờ thêm bấy nhiêu giây."
+    },
+    "mech.agent.remove_containers.timeout_s": {
       "value": 60,
       "type": "int",
       "min": 1,
-      "max": 600,
       "unit": "giây",
-      "doc": "Trần thời gian chờ giữa hai lần thử lại của worker."
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong mech/agent.py::remove_containers(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
     },
-    "llm.connect_timeout_s": {
+    "mech.agent.remove_containers_2.timeout_s": {
+      "value": 30,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong mech/agent.py::remove_containers(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "mech.agent_tools.preview.timeout_s": {
+      "value": 120,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong mech/agent_tools.py::preview(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "mech.agent_tools.preview_2.timeout_s": {
+      "value": 600,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong mech/agent_tools.py::preview(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "mech.agent_tools.web_research.timeout_s": {
+      "value": 600,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong mech/agent_tools.py::web_research(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "mech.engine.inspect_joints.timeout_s": {
+      "value": 900,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong mech/engine.py::inspect_joints(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "mech.engine.render_studio.timeout_s": {
+      "value": 900,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong mech/engine.py::render_studio(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "mech.engine.research_and_verify.timeout_s": {
+      "value": 8,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong mech/engine.py::research_and_verify(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "mech.sandbox.docker_available.timeout_s": {
+      "value": 6,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong mech/sandbox.py::docker_available(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "mech.sandbox.ensure_image.timeout_s": {
+      "value": 900,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong mech/sandbox.py::ensure_image(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "mech.sandbox.ensure_image_2.timeout_s": {
+      "value": 30,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong mech/sandbox.py::ensure_image(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "mech.sandbox.local_build123d_available.timeout_s": {
       "value": 10,
       "type": "int",
       "min": 1,
-      "max": 120,
       "unit": "giây",
-      "doc": "Thời gian chờ tối đa để MỞ kết nối TCP tới máy chủ mô hình (tách khỏi thời gian chờ đọc phản hồi). Máy chủ tắt sẽ báo lỗi sau bấy nhiêu giây thay vì chờ hàng phút."
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong mech/sandbox.py::local_build123d_available(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
     },
     "mech.worker_connect_retry_max": {
       "value": 6,
@@ -88,19 +414,225 @@
       "unit": "lần",
       "doc": "Số lần thử lại riêng cho lỗi KẾT NỐI (máy chủ mô hình tắt/không với tới); lỗi bận HTTP dùng mech.worker_retry_max."
     },
-    "arch.clash_timeout_s": {
-      "value": 900,
+    "mech.worker_retry_max": {
+      "value": 30,
       "type": "int",
-      "min": 30,
-      "unit": "giây",
-      "doc": "Giới hạn thời gian bước kiểm va chạm 3D (đo: 941 cấu kiện, 557 cặp ứng viên = 3,8 s)."
+      "min": 1,
+      "max": 200,
+      "unit": "lần",
+      "doc": "Số lần thử gọi mô hình worker cục bộ khi máy chủ dùng chung bận hoặc ngắt kết nối (không áp dụng cho lỗi vĩnh viễn)."
     },
-    "arch.sun_timeout_s": {
+    "mech.worker_retry_max_pause_s": {
+      "value": 60,
+      "type": "int",
+      "min": 1,
+      "max": 600,
+      "unit": "giây",
+      "doc": "Trần thời gian chờ giữa hai lần thử lại của worker."
+    },
+    "mech.worker_retry_step_pause_s": {
+      "value": 10,
+      "type": "int",
+      "min": 0,
+      "max": 120,
+      "unit": "giây",
+      "doc": "Mỗi lần thử lại chờ thêm bấy nhiêu giây (HTTP bận); ngắt luồng/kết nối dùng 1/2 giá trị này."
+    },
+    "proc.kill_tree.timeout_s": {
+      "value": 15,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong proc.py::kill_tree(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "scene3d.build.timeout_s": {
       "value": 900,
       "type": "int",
-      "min": 30,
+      "min": 1,
       "unit": "giây",
-      "doc": "Giới hạn thời gian bước phân tích nắng (đo: 12 cửa, 3 ngày, bước 15 phút = 0,9 s)."
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong scene3d.py::build(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "scene3d.probe.timeout_s": {
+      "value": 120,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong scene3d.py::probe(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "scene3d.render_views.timeout_s": {
+      "value": 300,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong scene3d.py::render_views(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "skills.download.timeout_s": {
+      "value": 60,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong skills.py::download(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "style.cli.run_external_style_review.timeout_s": {
+      "value": 300,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong style/cli.py::run_external_style_review(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "viewers.ask.timeout_s": {
+      "value": 5,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong viewers.py::ask(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "viewers.open_blender.timeout_s": {
+      "value": 120,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong viewers.py::open_blender(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "viewers.reveal.timeout_s": {
+      "value": 5,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong viewers.py::reveal(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "warm_kernel.close.timeout_s": {
+      "value": 2.0,
+      "type": "float",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong warm_kernel.py::close(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.ask_external_eval.timeout_s": {
+      "value": 300,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::ask_external_eval(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.ask_model.timeout_s": {
+      "value": 900,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::ask_model(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.ask_planner.timeout_s": {
+      "value": 600,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::ask_planner(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.ask_research.timeout_s": {
+      "value": 240,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::ask_research(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.ask_worker.timeout_s": {
+      "value": 300,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::ask_worker(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.director.timeout_s": {
+      "value": 900,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::director(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.do_GET.timeout_s": {
+      "value": 120,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::do_GET(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.do_GET_2.timeout_s": {
+      "value": 90,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::do_GET(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.do_GET_3.timeout_s": {
+      "value": 300,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::do_GET(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.ensure_scene_glb.timeout_s": {
+      "value": 120,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::ensure_scene_glb(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.ensure_scene_step.timeout_s": {
+      "value": 180,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::ensure_scene_step(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.finish_or_external_review_mech.timeout_s": {
+      "value": 240,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::finish_or_external_review_mech(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.render_scene_video.timeout_s": {
+      "value": 90,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::render_scene_video(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.render_scene_video_2.timeout_s": {
+      "value": 240,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::render_scene_video(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.research_turn.timeout_s": {
+      "value": 600,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::research_turn(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.research_turn_2.timeout_s": {
+      "value": 4,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::research_turn(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.scene_turn.timeout_s": {
+      "value": 240,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::scene_turn(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "web.worker_fn.timeout_s": {
+      "value": 900,
+      "type": "int",
+      "min": 1,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::worker_fn(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
     }
   }
 }

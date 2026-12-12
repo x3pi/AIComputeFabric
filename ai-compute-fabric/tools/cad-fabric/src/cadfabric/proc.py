@@ -1,5 +1,6 @@
 """Outside programs (advisor command lines) that the Stop button can end at once, together with the programs they started.
 One process serves one window, so one registry is enough."""
+from . import tunables as _tn
 import contextlib, os, signal, subprocess, sys, threading, time
 from .cq_backend import NOWIN
 
@@ -51,7 +52,7 @@ def kill_tree(p):
         return
     if os.name == "nt":                                     # a .cmd launcher leaves its node child behind if only it is killed
         try:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, timeout=15, **NOWIN)
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, timeout=_tn.get("proc.kill_tree.timeout_s"), **NOWIN)
         except (OSError, subprocess.TimeoutExpired):
             pass
     else:

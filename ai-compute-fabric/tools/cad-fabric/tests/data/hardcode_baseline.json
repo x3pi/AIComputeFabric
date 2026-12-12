@@ -1,56 +1,22 @@
 {
  "advisors.py": {
   "keywords": 1,
-  "timeout": 10
- },
- "arch/archviz/asset_search.py": {
-  "timeout": 1
- },
- "arch/archviz/cinematic.py": {
-  "timeout": 3
- },
- "arch/archviz/director.py": {
-  "timeout": 4
- },
- "arch/archviz/photoreal.py": {
-  "timeout": 2
- },
- "arch/archviz/pipeline.py": {
-  "timeout": 1
- },
- "arch/archviz/qa.py": {
-  "timeout": 2
- },
- "arch/archviz/registry.py": {
-  "timeout": 2
- },
- "arch/archviz/vault.py": {
-  "timeout": 1
+  "timeout": 8
  },
  "arch/blender_arch.py": {
   "keywords": 1
- },
- "arch/cli.py": {
-  "timeout": 4
- },
- "arch/engine.py": {
-  "timeout": 5
  },
  "arch/material_tiers.py": {
   "keywords": 1
  },
  "arch/sandbox.py": {
-  "timeout": 4
+  "timeout": 1
  },
  "cli.py": {
-  "sleep": 2,
-  "timeout": 8
+  "sleep": 2
  },
  "cq_backend.py": {
   "timeout": 1
- },
- "docqa.py": {
-  "timeout": 3
  },
  "lessons.py": {
   "keywords": 1
@@ -66,10 +32,10 @@
  },
  "mech/agent.py": {
   "sleep": 1,
-  "timeout": 3
+  "timeout": 1
  },
  "mech/agent_tools.py": {
-  "timeout": 4
+  "timeout": 1
  },
  "mech/blender_anim.py": {
   "keywords": 9,
@@ -80,7 +46,7 @@
  },
  "mech/engine.py": {
   "sleep": 1,
-  "timeout": 4
+  "timeout": 1
  },
  "mech/exporters.py": {
   "keywords": 4
@@ -88,34 +54,15 @@
  "mech/sandbox.py": {
   "keywords": 1,
   "machine": 4,
-  "timeout": 7
+  "timeout": 3
  },
  "planners.py": {
   "timeout": 2
  },
- "proc.py": {
-  "timeout": 1
- },
  "scene3d.py": {
-  "keywords": 1,
-  "timeout": 3
- },
- "skills.py": {
-  "timeout": 1
+  "keywords": 1
  },
  "stepmesh.py": {
   "keywords": 12
- },
- "style/cli.py": {
-  "timeout": 1
- },
- "viewers.py": {
-  "timeout": 3
- },
- "warm_kernel.py": {
-  "timeout": 1
- },
- "web.py": {
-  "timeout": 21
  }
 }

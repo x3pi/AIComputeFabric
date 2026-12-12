@@ -1,4 +1,5 @@
 """Throw-away Docker sandbox OR optional LocalBox Python runner for mechanical CAD mode."""
+from .. import tunables as _tn
 import importlib.util, io, os, shutil, subprocess, sys, tarfile, tempfile, time, uuid
 from .. import activity
 from ..cq_backend import NOWIN
@@ -12,7 +13,7 @@ def docker_available():
     if not shutil.which("docker"):
         return False
     try:
-        r = subprocess.run(["docker", "info"], capture_output=True, timeout=6, **NOWIN)
+        r = subprocess.run(["docker", "info"], capture_output=True, timeout=_tn.get("mech.sandbox.docker_available.timeout_s"), **NOWIN)
         return r.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -31,7 +32,7 @@ def local_build123d_available(python_exe=None):
     if exe == sys.executable:
         return bool(importlib.util.find_spec("build123d"))
     try:
-        r = subprocess.run([exe, "-c", "import build123d"], capture_output=True, timeout=10, **NOWIN)
+        r = subprocess.run([exe, "-c", "import build123d"], capture_output=True, timeout=_tn.get("mech.sandbox.local_build123d_available.timeout_s"), **NOWIN)
         return r.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -64,7 +65,7 @@ def ensure_image(image=None, log=None):
         return img
     if not shutil.which("docker"):
         raise RuntimeError("Chưa cài Docker trên máy này. Chế độ Cơ khí (`mech`) cần Docker đang chạy (Ubuntu: cài docker.io; Windows: bật Docker Desktop Linux containers).")
-    rc, out, _ = Box._sh(["docker", "image", "inspect", img], timeout=30)
+    rc, out, _ = Box._sh(["docker", "image", "inspect", img], timeout=_tn.get("mech.sandbox.ensure_image_2.timeout_s"))
     if rc == 0:
         _READY_IMAGES.add(img)
         return img
@@ -77,7 +78,7 @@ def ensure_image(image=None, log=None):
     with open(df_path, "rb") as f:
         df_bytes = f.read()
     with activity.track("Docker tạo sandbox (chỉ lần đầu, cần mạng)", "tool", 900):
-        rc, out, _ = Box._sh(["docker", "build", "-t", img, "-"], data=df_bytes, timeout=900)
+        rc, out, _ = Box._sh(["docker", "build", "-t", img, "-"], data=df_bytes, timeout=_tn.get("mech.sandbox.ensure_image.timeout_s"))
     if rc != 0:
         raise RuntimeError("Không khởi tạo được ảnh sandbox Docker '%s' (cần mạng ở lần chạy đầu tiên): %s" % (img, out[-400:]))
     _READY_IMAGES.add(img)

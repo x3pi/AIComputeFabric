@@ -8,6 +8,7 @@ Implements Sections 3, 5, 6, 11 & 12 of `CLAUDE.md — ARCHVIZ ENGINE`:
     and `ON_SURFACE` / `NO_COLLISION` spatial constraints in `scene_manifest.json` so `boq.xlsx` and `design.ifc`
     remain 100% byte-identical!
 """
+from ... import tunables as _tn
 import hashlib
 import json
 import math
@@ -202,8 +203,8 @@ def generate_art_direction(
             "approved_hdris": hdri_ids,
         }, ensure_ascii=False)
         try:
-            llm = LLM(c, timeout=45)
-            txt, u = advisors.chat_model(c, "qwen", llm, sys_p, usr_p, timeout=45, max_tokens=1400, temperature=0.2)
+            llm = LLM(c, timeout=_tn.get("arch.archviz.director.generate_art_direction_2.timeout_s"))
+            txt, u = advisors.chat_model(c, "qwen", llm, sys_p, usr_p, timeout=_tn.get("arch.archviz.director.generate_art_direction_2.timeout_s"), max_tokens=1400, temperature=0.2)
             if ledger is not None:
                 ledger.record("A02_ArtDirector_Qwen", "qwen", c.get("model") or "Qwen-Local", u)
             parsed = _extract_json_obj(txt)
@@ -219,8 +220,8 @@ def generate_art_direction(
         )
         usr_m = json.dumps({"style_id": style_id, "pbr_assets": pbr_ids, "elderly_friendly": bool(spec.get("elderly_friendly"))}, ensure_ascii=False)
         try:
-            llm2 = LLM(c, timeout=35)
-            txt2, u2 = advisors.chat_model(c, "qwen", llm2, sys_m, usr_m, timeout=35, max_tokens=700, temperature=0.15)
+            llm2 = LLM(c, timeout=_tn.get("arch.archviz.director.generate_art_direction.timeout_s"))
+            txt2, u2 = advisors.chat_model(c, "qwen", llm2, sys_m, usr_m, timeout=_tn.get("arch.archviz.director.generate_art_direction.timeout_s"), max_tokens=700, temperature=0.15)
             if ledger is not None:
                 ledger.record("A04_MaterialDesigner_Qwen", "qwen", c.get("model") or "Qwen-Local", u2)
             pm2 = _extract_json_obj(txt2)

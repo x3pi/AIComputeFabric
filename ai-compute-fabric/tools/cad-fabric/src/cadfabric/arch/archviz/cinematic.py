@@ -8,6 +8,7 @@ How a visualisation studio makes one, done by the machine with the same scene as
 The AI photoreal pass of the stills is NOT applied: frame-by-frame diffusion flickers.
 `preview=True` renders one frame per shot: a storyboard to check framing, and the measured seconds per frame.
 """
+from ... import tunables as _tn
 import glob, json, os, shutil, subprocess, tempfile, time
 
 from ...cq_backend import NOWIN
@@ -66,7 +67,7 @@ def plan(job: dict, override: dict = None) -> dict:
 
 def _font(name: str) -> str:
     try:
-        return subprocess.run(["fc-match", "-f", "%{file}", name], capture_output=True, text=True, timeout=20, **NOWIN).stdout.strip()
+        return subprocess.run(["fc-match", "-f", "%{file}", name], capture_output=True, text=True, timeout=_tn.get("arch.archviz.cinematic.font.timeout_s"), **NOWIN).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -85,7 +86,7 @@ def encode(frames_dir: str, shots: list, out_mp4: str, p: dict, title: str = "",
                 continue                                           # a shot not fully rendered is left out, not cut short
             c = os.path.join(td, f"{s['id']}.mp4")
             subprocess.run([ff, "-y", "-loglevel", "error", "-framerate", str(fps), "-i", os.path.join(frames_dir, f"{s['id']}_%04d.png"),
-                            "-c:v", "libx264", "-crf", str(crf), "-preset", "slow", "-pix_fmt", "yuv420p", c], check=True, timeout=3600, **NOWIN)
+                            "-c:v", "libx264", "-crf", str(crf), "-preset", "slow", "-pix_fmt", "yuv420p", c], check=True, timeout=_tn.get("arch.archviz.cinematic.encode.timeout_s"), **NOWIN)
             clips.append(c)
             durs.append(len(files) / fps)
         if not clips:
@@ -120,7 +121,7 @@ def encode(frames_dir: str, shots: list, out_mp4: str, p: dict, title: str = "",
         if fc:
             args += ["-filter_complex", ";".join(fc), "-map", last]
         args += ["-c:v", "libx264", "-crf", str(crf), "-preset", "slow", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out_mp4]
-        subprocess.run(args, check=True, timeout=3600, **NOWIN)
+        subprocess.run(args, check=True, timeout=_tn.get("arch.archviz.cinematic.encode.timeout_s"), **NOWIN)
     return {"mp4": out_mp4, "shots": len(clips), "seconds": round(t, 2)}
 
 
