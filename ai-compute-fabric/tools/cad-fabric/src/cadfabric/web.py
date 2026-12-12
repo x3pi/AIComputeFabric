@@ -3419,10 +3419,10 @@ def make_handler(sess, token, hosts, data_dir):
             elif u.path == "/api/arch/studio":
                 return self._send(*web_arch.studio_state(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
             elif u.path in ("/api/arch/flow", "/api/arch/job", "/api/arch/locks", "/api/arch/assets", "/api/arch/assets/search", "/api/arch/roles",
-                            "/api/arch/runs", "/api/arch/runs/detail", "/api/arch/requirements", "/api/arch/flow/graph", "/api/arch/inputs", "/api/arch/options", "/api/arch/library", "/api/arch/step_files", "/api/arch/renders", "/api/pipelines"):
+                            "/api/arch/runs", "/api/arch/runs/detail", "/api/arch/requirements", "/api/arch/flow/graph", "/api/arch/inputs", "/api/arch/options", "/api/arch/library", "/api/arch/step_files", "/api/arch/renders", "/api/arch/data_needs", "/api/pipelines"):
                 fn = {"/api/arch/flow": web_arch.flow_state, "/api/arch/job": web_arch.job_state, "/api/arch/locks": web_arch.locks_state,
                       "/api/arch/assets": web_arch.assets_state, "/api/arch/assets/search": web_arch.assets_search, "/api/arch/roles": web_arch.roles_state,
-                      "/api/arch/runs": web_arch.runs_list, "/api/arch/runs/detail": web_arch.run_detail, "/api/arch/requirements": web_arch.requirements_state, "/api/arch/flow/graph": web_arch.flow_graph, "/api/arch/inputs": web_arch.inputs_state, "/api/arch/options": web_arch.options_state, "/api/arch/library": web_arch.library_state, "/api/arch/step_files": web_arch.step_files, "/api/arch/renders": web_arch.renders_state, "/api/pipelines": web_arch.pipelines_state}[u.path]
+                      "/api/arch/runs": web_arch.runs_list, "/api/arch/runs/detail": web_arch.run_detail, "/api/arch/requirements": web_arch.requirements_state, "/api/arch/flow/graph": web_arch.flow_graph, "/api/arch/inputs": web_arch.inputs_state, "/api/arch/options": web_arch.options_state, "/api/arch/library": web_arch.library_state, "/api/arch/step_files": web_arch.step_files, "/api/arch/renders": web_arch.renders_state, "/api/arch/data_needs": web_arch.data_needs_state, "/api/pipelines": web_arch.pipelines_state}[u.path]
                 return self._send(*fn(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
             elif u.path in ("/api/arch/assets/thumb", "/api/arch/shot", "/api/arch/inputs/image"):
                 fn = {"/api/arch/assets/thumb": web_arch.assets_thumb, "/api/arch/shot": web_arch.shot_image, "/api/arch/inputs/image": web_arch.inputs_image}[u.path]
@@ -3945,7 +3945,7 @@ def make_handler(sess, token, hosts, data_dir):
             n = int(self.headers.get("Content-Length") or 0)
             if u.path == "/api/upload_doc":
                 return self._upload_doc(urllib.parse.parse_qs(u.query), n)
-            if n > {"/api/send": MAX_BODY_SEND, "/api/docs_check": MAX_BODY_TEXT, "/api/materials": MAX_BODY_TEXT, "/api/arch/inputs/save": MAX_BODY_SEND}.get(u.path, MAX_BODY):
+            if n > {"/api/send": MAX_BODY_SEND, "/api/docs_check": MAX_BODY_TEXT, "/api/materials": MAX_BODY_TEXT, "/api/arch/inputs/save": MAX_BODY_SEND, "/api/arch/data_needs/save": MAX_BODY_SEND}.get(u.path, MAX_BODY):
                 return self._send(413, {"error": "request too large"})
             try:
                 body = json.loads(self.rfile.read(n) or b"{}")
@@ -4078,14 +4078,14 @@ def make_handler(sess, token, hosts, data_dir):
                                auto_eng=body.get("auto_eng"), web_search=body.get("web_search"))
                 self._send(200 if ok else 409, {"ok": True} if ok else {"error": "busy"})
             elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/mech/params", "/api/mech/export", "/api/mech/render", "/api/arch/build", "/api/arch/render", "/api/design_unit", "/api/select_model", "/api/pick_folder", "/api/open_window", "/api/take_drop", "/api/native_drop", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills", "/api/materials", "/api/save_note", "/api/arch/studio/pipeline", "/api/arch/studio/run", "/api/arch/studio/decide", "/api/arch/studio/apply",
-                            "/api/arch/flow/save", "/api/arch/flow/run", "/api/arch/job/stop", "/api/pipelines/select", "/api/arch/locks", "/api/arch/assets/import", "/api/arch/assets/choose", "/api/arch/roles", "/api/arch/flow/rerun", "/api/arch/inputs/save", "/api/arch/options/choose", "/api/arch/library/status"):
+                            "/api/arch/flow/save", "/api/arch/flow/run", "/api/arch/job/stop", "/api/pipelines/select", "/api/arch/locks", "/api/arch/assets/import", "/api/arch/assets/choose", "/api/arch/roles", "/api/arch/flow/rerun", "/api/arch/inputs/save", "/api/arch/options/choose", "/api/arch/library/status", "/api/arch/data_needs/save"):
                 if not sess.local:
                     return self._send(403, {"error": "settings and quit are only available when the chat is bound to this computer (no --allow-remote)"})
                 _dash_post = {"/api/arch/flow/save": web_arch.flow_save, "/api/arch/flow/run": web_arch.flow_run, "/api/arch/job/stop": web_arch.job_stop,
                               "/api/arch/locks": web_arch.locks_set, "/api/arch/assets/import": web_arch.assets_import,
                               "/api/arch/assets/choose": web_arch.assets_choose, "/api/arch/roles": web_arch.roles_save,
                               "/api/arch/flow/rerun": web_arch.flow_rerun, "/api/arch/inputs/save": web_arch.inputs_save,
-                              "/api/arch/options/choose": web_arch.options_choose, "/api/arch/library/status": web_arch.library_set, "/api/pipelines/select": web_arch.pipelines_select}.get(u.path)
+                              "/api/arch/options/choose": web_arch.options_choose, "/api/arch/library/status": web_arch.library_set, "/api/arch/data_needs/save": web_arch.data_needs_save, "/api/pipelines/select": web_arch.pipelines_select}.get(u.path)
                 if _dash_post:
                     return self._send(*_dash_post(sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
                 if u.path == "/api/arch/studio/pipeline":

@@ -63,6 +63,30 @@ def cmd_approve(a):
     return 0
 
 
+def cmd_needs(a):
+    """List the data the flow needs from the user and its status; --planning/--attach fill it in."""
+    from . import data_needs as DN
+    import shutil
+    try:
+        if a.planning:
+            DN.save_planning(a.project, dict(kv.split("=", 1) for kv in a.planning))
+        for need, path in (x.split("=", 1) for x in (a.attach or [])):
+            with open(path, "rb") as f:
+                print(json.dumps(DN.save_attachment(a.project, need, os.path.basename(path), f.read()), ensure_ascii=False))
+    except (ValueError, OSError) as e:
+        print("KHÔNG LƯU ĐƯỢC:", e, file=sys.stderr)
+        return 2
+    items = DN.needs(a.project, a.rev)
+    mark = {"du": "✓", "thieu": "✗", "gia_dinh": "~", "loi": "!"}
+    for x in items:
+        print("%s %-18s [%s] %s — %s" % (mark.get(x["status"], "?"), x["id"], x["step"], x["title_vi"], x["detail"]))
+        if x["status"] != "du":
+            print("    cần: " + x["how_vi"] + "  → " + x["put_in"])
+    sm = DN.summary(items)
+    print("\nđủ %d/%d; còn mở (chặn kết luận chuyên nghiệp): %s" % (sm["counts"]["du"], sm["total"], ", ".join(sm["blocking_open"]) or "không"))
+    return 0 if sm["professional_grade"] else 1
+
+
 def cmd_render(a):
     res = engine.render_architectural_views(a.project, rev=a.rev, samples=a.samples)
     print(json.dumps(res, ensure_ascii=False, indent=2))
@@ -588,6 +612,13 @@ def main(argv=None):
     p.add_argument("--license-id", default="")
     p.add_argument("--note", default="")
     p.set_defaults(fn=cmd_approve)
+
+    p = sub.add_parser("needs", help="Data the flow needs from you (survey, planning figures, prices, signers) and what is missing; exit 1 while any blocking item is open")
+    p.add_argument("--project", required=True)
+    p.add_argument("--rev", default="rev1")
+    p.add_argument("--planning", nargs="*", metavar="KEY=VALUE", help="planning figures, e.g. mat_do_xd_max_pct=60 nguon='CCQH số 12'")
+    p.add_argument("--attach", nargs="*", metavar="NEED=FILE", help="attach a file, e.g. site_survey=dia_chat.pdf")
+    p.set_defaults(fn=cmd_needs)
 
     p = sub.add_parser("render", help="Render architectural views via Blender 4.x Cycles GPU + AgX")
     p.add_argument("--project", required=True)

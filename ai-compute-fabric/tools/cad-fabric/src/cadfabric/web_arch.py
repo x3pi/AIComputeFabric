@@ -385,6 +385,49 @@ def inputs_save(sess, project_dir: str, body: dict):
     return 400, {"error": "không có gì để lưu"}
 
 
+def data_needs_state(sess, project_dir: str, query: dict):
+    """What the flow needs from the user (survey, planning figures, prices, signers…) and what is already there."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd = _arch_project(project_dir)
+    if not pd:
+        return 400, {"error": "chưa mở dự án kiến trúc"}
+    from .arch import data_needs
+    from .pipelines import registry as PR
+    vs = PR.get("arch").versions(pd)
+    rev = _q(query, "rev") or (vs[-1] if vs else "")
+    items = data_needs.needs(pd, rev)
+    return 200, {"rev": rev, "needs": items, "summary": data_needs.summary(items), "drop_dir": data_needs.DATA_DIR}
+
+
+def data_needs_save(sess, project_dir: str, body: dict):
+    """body: {planning:{…}} | {signers:{role:{name,cert_no}}} | {need, name, b64} (attach) | {need, delete: name}"""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd = _arch_project(project_dir)
+    if not pd:
+        return 400, {"error": "chưa mở dự án kiến trúc"}
+    from .arch import data_needs
+    import base64
+    import binascii
+    try:
+        if isinstance(body.get("planning"), dict):
+            return 200, {"ok": True, **data_needs.save_planning(pd, body["planning"])}
+        if isinstance(body.get("signers"), dict):
+            return 200, {"ok": True, **data_needs.save_signers(pd, body["signers"])}
+        if body.get("b64"):
+            try:
+                raw = base64.b64decode(str(body["b64"]), validate=True)
+            except (binascii.Error, ValueError):
+                return 400, {"error": "tệp gửi lên bị hỏng"}
+            return 200, {"ok": True, **data_needs.save_attachment(pd, str(body.get("need") or ""), str(body.get("name") or ""), raw)}
+        if body.get("delete"):
+            return 200, {"ok": True, **data_needs.remove_attachment(pd, str(body.get("need") or ""), str(body["delete"]))}
+    except (OSError, ValueError) as e:
+        return 400, {"error": str(e)[:300]}
+    return 400, {"error": "không có gì để lưu"}
+
+
 def flow_graph(sess, project_dir: str, query: dict):
     """The flow as a graph (steps, ArchViz sub-steps with status and seconds) plus its Mermaid text, for the /studio diagram and its export."""
     if not sess.local:
