@@ -45,19 +45,31 @@ def bearing_of(dx, dy, north_deg):
     return (north_deg + math.degrees(math.atan2(dx, dy))) % 360
 
 
+def _utc_offset(site, lon, rules):
+    """Clock offset only shifts the printed hours, but the day's shape depends on it: spec.site.utc_offset_h, else the rule's default
+    inside the default country's longitude band, else the nearest 15-degree meridian."""
+    if site.get("utc_offset_h") is not None:
+        return float(site["utc_offset_h"])
+    lo, hi = rules.get("default_lon_band", [102.0, 110.0])
+    return float(rules["utc_offset_h"]) if lo <= lon <= hi else float(round(lon / 15.0))
+
+
 def resolve_location(spec, rules):
     s = (spec or {}).get("site") or {}
     if s.get("latitude_deg") is not None and s.get("longitude_deg") is not None:
-        return {"lat": float(s["latitude_deg"]), "lon": float(s["longitude_deg"]), "name": s.get("name") or "toạ độ do người dùng nhập",
-                "status": "USER_CONFIRMED", "note": "toạ độ nhập trong design_spec.site"}
+        lon = float(s["longitude_deg"])
+        from_ifc = str(s.get("location_source") or "").upper().startswith("IFC")
+        return {"lat": float(s["latitude_deg"]), "lon": lon, "name": (spec or {}).get("name") or s.get("name") or "toạ độ trong design_spec",
+                "status": "FROM_IFC" if from_ifc else "USER_CONFIRMED", "utc_offset_h": _utc_offset(s, lon, rules),
+                "note": "toạ độ lấy từ IfcSite của tệp IFC nhập (chưa ai xác nhận)" if from_ifc else "toạ độ nhập trong design_spec.site"}
     L = rules["locations"]
     hay = " ".join(str(x) for x in (s.get("city"), s.get("name"), (spec or {}).get("name"), (spec or {}).get("project_id")) if x).lower().replace("-", " ").replace("_", " ")
     for key, c in L["cities"].items():
         if any(k in hay for k in c["keywords"]):
-            return {"lat": c["lat"], "lon": c["lon"], "name": c["name"], "status": "ASSUMED",
+            return {"lat": c["lat"], "lon": c["lon"], "name": c["name"], "status": "ASSUMED", "utc_offset_h": float(rules["utc_offset_h"]),
                     "note": "đoán theo tên dự án/lô đất là %s (tâm thành phố, làm tròn 0,01°); nhập site.latitude_deg/longitude_deg để thay" % c["name"]}
     c = L["cities"][L["default"]]
-    return {"lat": c["lat"], "lon": c["lon"], "name": c["name"], "status": "ASSUMED",
+    return {"lat": c["lat"], "lon": c["lon"], "name": c["name"], "status": "ASSUMED", "utc_offset_h": float(rules["utc_offset_h"]),
             "note": "KHÔNG có vị trí trong dữ liệu; tạm dùng %s. Kết quả chỉ để minh hoạ cho tới khi nhập toạ độ thật" % c["name"]}
 
 
@@ -154,7 +166,7 @@ def run(spec, rules, meshes=None, ifc_path=None):
         samples = []
         counts = {o["id"]: 0 for o in ops}; aft = {o["id"]: 0 for o in ops}
         for m in range(0, 1440, step):
-            az, el = solar_position(loc["lat"], loc["lon"], date, m, rules["utc_offset_h"])
+            az, el = solar_position(loc["lat"], loc["lon"], date, m, loc["utc_offset_h"])
             if el < emin:
                 continue
             samples.append((m, round(az, 1), round(el, 1)))

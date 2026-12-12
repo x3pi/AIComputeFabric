@@ -81,6 +81,17 @@ class TestSun(unittest.TestCase):
         spec = _spec(north=180.0)                       # front wall now faces north
         self.assertEqual(S.run(spec, rules, meshes={})["openings"][0]["sun_hours"]["dc"], 0.0)
 
+    def test_chicago_winter_day_matches_published_times(self):
+        """Timezone follows longitude outside the default band; Chicago 21 Dec sunrise ~07:16, sunset ~16:23 (CST), noon elevation 90-41.87-23.44."""
+        rules = load_sun_rules(spec={"sun_overrides": {"dates": [{"id": "dc", "label": "dc", "month": 12, "day": 21}], "step_minutes": 5, "min_sun_elevation_deg": 0.0}})
+        spec = _spec(); spec["site"].update(latitude_deg=41.8744, longitude_deg=-87.6394, location_source="IFC (x)")
+        loc = S.resolve_location(spec, rules)
+        self.assertEqual(loc["utc_offset_h"], -6.0); self.assertEqual(loc["status"], "FROM_IFC")
+        r = S.run(spec, rules, meshes={})["dates"][0]
+        self.assertAlmostEqual(r["sunrise_h"], 7.27, delta=0.2); self.assertAlmostEqual(r["sunset_h"], 16.40, delta=0.2)
+        self.assertAlmostEqual(r["noon_elevation_deg"], 90 - 41.8744 - 23.44, delta=0.5)
+        self.assertEqual(S.resolve_location({"site": {"latitude_deg": 21, "longitude_deg": 105.8}}, rules)["utc_offset_h"], 7.0)
+
     def test_location_is_labelled_not_silently_invented(self):
         rules = load_sun_rules()
         self.assertEqual(S.resolve_location({"site": {"latitude_deg": 10, "longitude_deg": 106}}, rules)["status"], "USER_CONFIRMED")

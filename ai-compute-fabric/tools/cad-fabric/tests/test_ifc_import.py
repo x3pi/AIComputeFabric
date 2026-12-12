@@ -32,6 +32,7 @@ def build(path):
     w = box("IfcWall", "WFRONT", 0, 6000, 0, 200, 0, 3000, st1)                 # exterior (on the perimeter)
     box("IfcWall", "WMID", 0, 6000, 3000, 3100, 0, 3000, st1)                    # interior-ish (not on the perimeter once the slab spans to y=6000)
     box("IfcWall", "WBACK", 0, 6000, 5800, 6000, 0, 3000, st1)
+    box("IfcWall", "STUB", 100, 200, 4000, 4200, 0, 3000, st1)                    # 100 mm long piece: dropped, and the report must say so
     box("IfcColumn", "COL", 2000, 2300, 2000, 2400, 0, 3000, st1)
     box("IfcColumn", "COL_OUT", -300, -100, -500, -300, 0, 3000, st1)               # sticks out: model origin shifts by (-300, -500), x != y
     box("IfcBeam", "BEAM", 0, 6000, 1000, 1200, 2600, 3000, st1)
@@ -72,6 +73,9 @@ class TestIfcImport(unittest.TestCase):
         self.assertTrue(all(x["status"] == "IMPORTED" for k in ("walls", "columns", "beams", "slabs") for x in spec[k]))     # nothing is verified
         self.assertEqual(spec["site"]["status"], "ASSUMED")
         self.assertIn("cầu thang", rep["not_recovered"])
+        self.assertEqual(rep["in_file"]["wall"], 4)
+        self.assertEqual(rep["not_imported"]["wall"]["missing"], 1); self.assertIn("ngắn hơn", rep["not_imported"]["wall"]["why"][0])
+        self.assertTrue(any("wall 3/4" in w for w in rep["warnings"]))
 
     def test_import_to_project_and_no_overwrite(self):
         from cadfabric.arch import ifc_import as II

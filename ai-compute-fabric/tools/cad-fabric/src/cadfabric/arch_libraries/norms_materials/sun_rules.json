@@ -93,5 +93,10 @@
     "IfcMember",
     "IfcPlate",
     "IfcCurtainWall"
-  ]
+  ],
+  "default_lon_band": [
+    102.0,
+    110.0
+  ],
+  "_note_tz": "utc_offset_h áp cho vị trí nằm trong default_lon_band; ngoài dải đó dùng kinh tuyến 15° gần nhất (hoặc site.utc_offset_h)."
 }

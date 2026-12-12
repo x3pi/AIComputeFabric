@@ -155,10 +155,12 @@ def run(ifc_path: str, rules: dict, project_name: str = None):
                 out += 1
         return out >= 1
     wall_geo = {}
+    short_walls = []
     for g, m in byk.get("wall", []):
         xy = m["verts"][:, :2]
         c, u, v, L, T, mu, mv = _oriented(xy)
         if L < rules["min_wall_length_mm"]:
+            short_walls.append(g)
             continue
         mid = c + u * mu + v * mv
         a = mid - u * L / 2; b = mid + u * L / 2
@@ -236,6 +238,7 @@ def run(ifc_path: str, rules: dict, project_name: str = None):
             "front_setback_mm": 0, "rear_setback_mm": 0, "north_angle_deg": n, "status": "ASSUMED"}
     if lat is not None:
         site["latitude_deg"], site["longitude_deg"] = lat, lon
+        site["location_source"] = "IFC (IfcSite.RefLatitude/RefLongitude), chưa xác nhận"
     pid = _slug(project_name or (f.by_type("IfcProject")[0].Name if f.by_type("IfcProject") else None) or os.path.splitext(os.path.basename(ifc_path))[0], "ifc-import").lower()
     spec = {"project_id": pid, "name": project_name or (f.by_type("IfcProject")[0].Name if f.by_type("IfcProject") else pid), "currency": rules["currency"], "source_id": "IFC_IMPORT",
             "site": site, "grids": {"x_axes": [], "y_axes": []}, "storeys": storeys, "mep_shafts": [], "slabs": slabs, "spaces": spaces, "columns": columns, "beams": beams,
@@ -248,6 +251,26 @@ def run(ifc_path: str, rules: dict, project_name: str = None):
             last["height_mm"] = R(max(zs) - elev[-1])
             warnings[:] = [w for w in warnings if "tầng trên cùng" not in w]
             warnings.append("chiều cao tầng trên cùng suy từ phần tử cao nhất thuộc tầng (%d mm)" % last["height_mm"])
+    in_file = {}
+    for kind, cl in rules["classes"].items():
+        n_ = len({e.GlobalId for c_ in cl for e in f.by_type(c_)})
+        in_file[kind] = n_
+    imported_n = {"wall": len(walls), "column": len(columns), "beam": len(beams), "slab": len(slabs), "footing": len(footings), "space": len(spaces), "door": sum(1 for o in openings if o["kind"] == "door"), "window": sum(1 for o in openings if o["kind"] == "window")}
+    not_imported = {}
+    for kind, n_ in in_file.items():
+        miss = n_ - imported_n.get(kind, 0)
+        if miss > 0:
+            why = []
+            if kind == "wall" and short_walls:
+                why.append("%d tường ngắn hơn %d mm (mảnh/đầu tường)" % (len(short_walls), rules["min_wall_length_mm"]))
+            if kind in ("door", "window") and skipped_open:
+                why.append("%d không gán được vào tường chủ" % skipped_open)
+            rest = miss - (len(short_walls) if kind == "wall" else 0) - (skipped_open if kind in ("door", "window") else 0)
+            if rest > 0:
+                why.append("%d không có hình học đọc được hoặc bị loại" % rest)
+            not_imported[kind] = {"in_file": n_, "imported": imported_n.get(kind, 0), "missing": miss, "why": why}
+    if not_imported:
+        warnings.append("đã nhập ít hơn trong tệp: " + "; ".join("%s %d/%d" % (k, v["imported"], v["in_file"]) for k, v in not_imported.items()))
     unmapped = {}
     for e in f.by_type("IfcElement"):
         if e.GlobalId not in meshes:
@@ -256,6 +279,7 @@ def run(ifc_path: str, rules: dict, project_name: str = None):
               "ifc_schema": f.schema, "length_unit_to_mm": k, "origin_shift_mm": [R(ox), R(oy)],
               "counts": {"storeys": len(storeys), "walls": len(walls), "columns": len(columns), "beams": len(beams), "slabs": len(slabs), "footings": len(footings),
                          "spaces": len(spaces), "openings": len(openings)},
+              "in_file": in_file, "not_imported": not_imported,
               "location": {"latitude_deg": lat, "longitude_deg": lon, "from_ifc": lat is not None}, "north_angle_deg": n,
               "not_recovered": ["cầu thang", "lan can", "hệ MEP", "ốp/mặt dựng", "vật liệu/cấu tạo tường (dùng cấu tạo chung)", "ranh đất (suy từ khối công trình, status ASSUMED)"],
               "other_element_classes_left_out": dict(sorted(unmapped.items(), key=lambda x: -x[1])), "warnings": warnings,
