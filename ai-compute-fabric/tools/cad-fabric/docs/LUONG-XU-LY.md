@@ -21,13 +21,17 @@ Thứ tự cố định (`dashboard.STEP_FUNCS`; `validate_flow` từ chối th�
 | # | Bước | Bắt buộc có trước | Đọc nếu có | Phải tạo ra |
 |---|---|---|---|---|
 | 1 | **interior** — Nội thất | `design_spec.json` | — | `design_spec.json` |
-| 2 | **build** — Dựng BIM | `design_spec.json` | — | `build/design.ifc`<br>`build/check_report.json`<br>`cost/estimate.json`<br>`build/element_map.json`<br>`cost/boq.xlsx`<br>`drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf` |
-| 3 | **render** — Ảnh nhanh | `design_spec.json` | `build/design.ifc`<br>`build/model_inventory_blender.json` | `renders` |
-| 4 | **archviz** — Diễn họa | `design_spec.json` | `build/design.ifc`<br>`build/issues.json`<br>`build/building_visual_full.glb`<br>`renders` | `archviz/scene/scene_manifest.json`<br>`archviz/reports/qa_report.json`<br>`archviz/renders/final` |
-| 5 | **scorecard** — Bảng điểm | `design_spec.json` | `build/check_report.json`<br>`cost/estimate.json`<br>`build/visual_judge.json` | `build/stage_scorecard.json`<br>`build/quy_trinh_thiet_ke.json` |
-| 6 | **studio** — Họp bộ môn | `design_spec.json` | `build/check_report.json`<br>`archviz/reports/qa_report.json` | `@studio_round` |
-| 7 | **requirements** — Đối chiếu đề | `design_spec.json` | `archviz/reports/qa_report.json`<br>`build/check_report.json` | `reports/requirement_matrix.json` |
-| 8 | **package** — Đóng gói | `design_spec.json`<br>`build/design.ifc`<br>`cost/boq.xlsx`<br>`drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf` | `renders`<br>`archviz/renders/final`<br>`reports/requirement_matrix.json` | `@package_zip` |
+| 2 | **site** — Khu đất | `design_spec.json` | — | `site/site_intake.json` |
+| 3 | **build** — Dựng BIM | `design_spec.json` | — | `build/design.ifc`<br>`build/check_report.json`<br>`cost/estimate.json`<br>`build/element_map.json`<br>`cost/boq.xlsx`<br>`drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf` |
+| 4 | **codecheck** — Tuân thủ | `design_spec.json`<br>`build/check_report.json` | `site/site_intake.json` | `build/codecheck.json`<br>`build/codecheck.md` |
+| 5 | **render** — Ảnh nhanh | `design_spec.json` | `build/design.ifc`<br>`build/model_inventory_blender.json` | `renders` |
+| 6 | **archviz** — Diễn họa | `design_spec.json` | `build/design.ifc`<br>`build/issues.json`<br>`build/building_visual_full.glb`<br>`renders` | `archviz/scene/scene_manifest.json`<br>`archviz/reports/qa_report.json`<br>`archviz/renders/final` |
+| 7 | **scorecard** — Bảng điểm | `design_spec.json` | `build/check_report.json`<br>`cost/estimate.json`<br>`build/visual_judge.json` | `build/stage_scorecard.json`<br>`build/quy_trinh_thiet_ke.json` |
+| 8 | **documents** — Hồ sơ | `design_spec.json` | `drawings`<br>`site/site_intake.json`<br>`build/codecheck.json`<br>`cost/estimate.json` | `documents/danh_muc_ban_ve.csv`<br>`documents/thuyet_minh.md` |
+| 9 | **studio** — Họp bộ môn | `design_spec.json` | `build/check_report.json`<br>`archviz/reports/qa_report.json` | `@studio_round` |
+| 10 | **requirements** — Đối chiếu đề | `design_spec.json` | `archviz/reports/qa_report.json`<br>`build/check_report.json` | `reports/requirement_matrix.json` |
+| 11 | **decisions** — Duyệt | `design_spec.json` | `approvals.json`<br>`build/codecheck.json` | `decisions.json` |
+| 12 | **package** — Đóng gói | `design_spec.json`<br>`build/design.ifc`<br>`cost/boq.xlsx`<br>`drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf` | `renders`<br>`archviz/renders/final`<br>`reports/requirement_matrix.json` | `@package_zip` |
 <!-- contract:end -->
 
 Quy tắc kiểm soát (chế độ `contract` trong tài liệu luồng: `enforce` mặc định, `warn`, `off`):
@@ -49,7 +53,7 @@ Quy tắc kiểm soát (chế độ `contract` trong tài liệu luồng: `enfor
 
 | Module | Việc |
 |---|---|
-| `dashboard.py` | cấu hình luồng (nạp/kiểm/lưu), cài đặt 8 bước (`STEP_FUNCS`), trạng thái từ đĩa, `run_flow`, vai AI, mẫu 3D (`asset_slots`). Còn ~760 dòng (trước đây ~1130) |
+| `dashboard.py` | cấu hình luồng (nạp/kiểm/lưu), cài đặt các bước (`STEP_FUNCS`, 12 bước từ 2026-12-12), trạng thái từ đĩa, `run_flow`, vai AI, mẫu 3D (`asset_slots`). Còn ~760 dòng (trước đây ~1130) |
 | `flow_contract.py` | hợp đồng vào/ra (mục 2) |
 | `flow_runs.py` | lịch sử chạy: nhật ký sự kiện, dấu vân tay đầu ra, run còn sống không, rerun, dọn |
 | `flow_locks.py` | khoá phần tử |
@@ -90,7 +94,7 @@ Bộ chạy luồng (`arch/dashboard.py`: tệp bước nhiều lớp, lịch s�
 
 | Hồ sơ | Bước (id duy nhất toàn hệ thống) | Tệp bước của dự án | Thư mục làm việc |
 |---|---|---|---|
-| `arch` Kiến trúc & BIM | `interior … package` (8 bước, mục 2) | `flow_steps.json` | `revisions/revN/` (trạng thái ở `revisions/revN/flow/`) |
+| `arch` Kiến trúc & BIM | `interior … package` (12 bước, mục 2) | `flow_steps.json` | `revisions/revN/` (trạng thái ở `revisions/revN/flow/`) |
 | `mech` Cơ khí (CadQuery) | `mech_plan`, `mech_requirements`, `mech_approve` (điểm dừng chờ người), `mech_build`, `mech_check`, `mech_audit`, `mech_export`, `mech_render`, `mech_animate` | `flow_steps.mech.json` | chính thư mục dự án (phiên bản duy nhất `main`; trạng thái ở `flow/`) |
 
 **Chọn đường ống:** `<dự án>/pipeline.json` `{"active": "mech"}`. Chưa có tệp thì nhận ra theo nội dung thư mục (`revisions/` → arch; `spec.md`/`plan.py`/`part.py`/`request.md` → mech); mơ hồ hoặc trống thì giữ mặc định cũ là arch. Đổi đường ống chỉ ghi tệp đó: bước, trạng thái và lịch sử của đường ống kia nằm riêng nên đổi lại là thấy nguyên. Cách đổi: ô chọn trên đầu `/studio`, `cadfabric pipeline use <id>`, hoặc `POST /api/pipelines/select`.
@@ -113,3 +117,34 @@ cadfabric/
 **Giao diện:** mục nào của hồ sơ không có (`caps`) thì ẩn: khóa phần tử, tab Nội thất & cây, đối chiếu đề bài, họp bộ môn, sơ đồ ArchViz chỉ có ở `arch`. "Chạy đường ống" của `mech` chạy tiếp từ bước chưa xong (bước tốn tiền cố vấn, không chạy lại từ đầu).
 
 **Chưa kiểm chứng / còn nợ:** các hàm bước cơ khí mới thử bằng giả lập (`tests/test_pipelines.py`) và qua giao diện trên một thư mục cơ khí chỉ có `spec.md`; chưa chạy thật `plan → build` (cần cố vấn AI và hộp cát CadQuery). Đề bài của cơ khí nhập ở ô "Yêu cầu thiết kế" của bước 1 (chưa có trình sửa ảnh/đề bài riêng như kiến trúc). `arch/` còn chứa bộ chạy dùng chung: nên tách sang `flow/` khi có loại thứ ba.
+
+## 8. Bước chuẩn nghề và dữ liệu cần người cung cấp (2026-12-12)
+
+Kế hoạch: `docs/KE-HOACH-HOAN-THIEN-LUONG-KIEN-TRUC.md`. Luồng kiến trúc từ 8 lên 12 bước; nguyên tắc: **máy chuẩn bị và kiểm, người quyết và ký**; thiếu số liệu thì ghi "thiếu/giả định", không tự điền.
+
+| Bước | Việc | Đầu ra |
+|---|---|---|
+| `site` (sau `interior`) | tính diện tích đất, mật độ, hệ số sử dụng, số tầng, khoảng lùi từ `design_spec` và đối chiếu với chỉ tiêu quy hoạch **người nhập**; không có chỉ tiêu thì từng mục ghi `chua_co_chi_tieu` | `site/site_intake.json` |
+| `codecheck` (sau `build`) | bảng cổng → quy chuẩn nêu trong tiêu đề cổng → kết quả; đếm ngưỡng `VERIFIED`/`ASSUMED`; kết luận "đạt theo ngưỡng chưa xác nhận" khác "đạt đã xác nhận" | `build/codecheck.json`, `.md` |
+| `documents` (trước `studio`) | danh mục bản vẽ (số hiệu, định dạng, ngày, sha256, bản thiết kế) và thuyết minh nháp, mỗi mục ghi tệp nguồn, không gọi mô hình | `documents/danh_muc_ban_ve.csv`, `thuyet_minh.md` |
+| `decisions` (trước `package`) | tổng hợp việc người còn phải làm: chọn phương án, chữ ký đúng bản thiết kế (chữ ký cũ lệch bản bị nêu), số chứng chỉ, cổng trượt, dữ liệu thiếu; **không ký** | `decisions.json` |
+
+`decisions` mặc định **không dừng** luồng (giữ quyết định 12-09 "chạy trọn quy trình"); bật `pause_before` trong `flow_steps.json` nếu muốn dừng chờ người.
+
+**Dữ liệu cần cung cấp** (`arch/data_needs.py`, API `/api/arch/data_needs`, lệnh `cadfabric arch needs --project …`, khung "📥 Cần bạn cung cấp" ở tab Đường ống). Mỗi mục nối vào tệp mà luồng thật sự đọc:
+
+| Mục | Tệp | Dùng ở |
+|---|---|---|
+| Chỉ tiêu quy hoạch | `inputs/data/planning_cert/planning.json` (+ giấy tờ đính kèm) | `site` |
+| Khảo sát địa chất/địa hình | `inputs/data/site_survey/` | `site`, báo cáo S0.2 |
+| Xác nhận ngưỡng quy chuẩn | `design_rules.json` của thư mục văn phòng (đặt `status: VERIFIED` + điều khoản) | `codecheck` |
+| Đơn giá có nguồn | `<dự án>/pricebook.json` (đã có cơ chế nạp; thiếu `source_id`/`effective_from` bị từ chối) | `build` (dự toán) |
+| Bản tính kết cấu của kỹ sư | `inputs/data/structure_calc/` | thuyết minh, `decisions` |
+| Người ký + số chứng chỉ | `inputs/data/signers/signers.json` | `decisions` |
+
+Chưa nối được: bản tính kết cấu và khảo sát địa chất chỉ **được ghi nhận và nêu trong hồ sơ**; máy chưa đọc nội dung chúng để đổi móng/cọc hay tiết diện. Danh mục `norm_verification` chỉ hiện trạng thái; việc xác nhận từng ngưỡng với điều khoản là việc của người có chuyên môn.
+
+**Đã sửa cùng đợt:** cổng A2 trượt trên nhà một tầng: `upgrade_spec_vertical_circulation` thoát sớm khi không có cầu thang/chỉ một tầng nên bước dời bộ bàn ghế chắn cửa không bao giờ chạy; nay chạy cho mọi công trình (`stair_studio._clear_seating_pass`).
+
+**Còn thiếu so với kế hoạch** (chưa làm): phân tích môi trường định lượng (nắng, bóng đổ, ánh sáng ngày), kiểm va chạm 3D tổng quát KT-KC-MEP, gói hồ sơ xin phép theo mẫu, bộ đối chiếu với KTS thật, kiểm IFC bằng phần mềm ngoài.
+
