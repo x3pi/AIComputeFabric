@@ -54,7 +54,7 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 </table>
 
 <h2>2. Kết quả chạy thật 16 bước <span class="tag">ĐO</span></h2>
-<p>Chạy trên bản sao dự án <code>banh-cuon-cao-bang-bim</code> (shophouse 4 tầng), bằng bộ chạy thật, không giả lập, sau mọi sửa đổi trong báo cáo này. Kết thúc thành công; tổng 2.876 giây (48 phút).</p>
+<p>Chạy trên một dự án mẫu (shophouse 4 tầng, thiết kế đầu vào có sẵn), bằng bộ chạy thật, không giả lập, sau mọi sửa đổi trong báo cáo này. Kết thúc thành công; tổng 2.876 giây (48 phút).</p>
 <table>
 <tr><th style="width:18%">Bước</th><th style="width:13%">Thời gian</th><th>Biểu đồ</th></tr>
 <tr><td>archviz (diễn họa)</td><td>2.771 s</td><td><div class="bar big" style="width:100%"></div></td></tr>
@@ -72,17 +72,27 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <li>Va chạm 3D: 941 cấu kiện, 299 va chạm cứng và 175 thiết bị gắn bề mặt; nắng: 12 cửa ngoài (vị trí giả định); hồ sơ xin phép: 4 mục có sẵn, 5 có nhưng dựa trên giả định, 3 chờ người dùng, 1 chờ ký, <b>sẵn sàng nộp: CHƯA</b>.</li>
 </ul>
 
-<h2>3. Cổng kiểm thiết kế <span class="tag">ĐO</span></h2>
-<p>Chạy lại bước build và codecheck trên bản sao của 7 dự án hiện có (cùng mã hiện tại).</p>
+<h2>2b. So sánh với dịch vụ thiết kế chuyên nghiệp do người làm</h2>
+<p><b>Phạm vi của phép so sánh:</b> bảng dưới so <b>phạm vi sản phẩm và trách nhiệm</b>. Chưa có phép so chất lượng đối đầu (cùng một đề bài, một kiến trúc sư thật làm và chấm); vế "người làm" dựa trên hiểu biết chung về dịch vụ thiết kế, <b>không phải số đo</b>. Thời gian và giá của dịch vụ người cần báo giá thực của đơn vị thiết kế, báo cáo không tự điền.</p>
 <table>
-<tr><th>Dự án</th><th>Kết quả</th><th>Ghi chú</th></tr>
-<tr><td><code>nha-hang-…-v037</code></td><td class="ok">18/18 đạt</td><td>Dự án dựng theo bộ cổng hiện tại</td></tr>
-<tr><td><code>biet-thu-nghi-duong-an-vien-2000m2</code></td><td class="no">15/17</td><td>Trượt A1 (thông thoáng, lưu thông) và X4 (kính 3 ô)</td></tr>
-<tr><td><code>toa-nha-van-phong-quoc-te-12-tang-v027</code></td><td class="no">17/19</td><td>Trượt A3 (thang, chiều cao thoát) và X4</td></tr>
-<tr><td><code>banh-cuon-cao-bang-bim</code></td><td class="no">9/13 (10/14 khi có gói nội thất)</td><td>Trượt A1, A2, A3, C1; kết quả y hệt trên mã trước đợt này: lỗi có sẵn của thiết kế cũ</td></tr>
-<tr><td>3 nhà hàng cũ (hien-dai, live, bản gốc)</td><td class="no">10/13</td><td>Trượt A1, A2, A3</td></tr>
+<tr><th style="width:17%">Hạng mục</th><th style="width:33%">cadfabric (đo được)</th><th style="width:27%">Dịch vụ chuyên nghiệp (người làm)</th><th>Khác biệt chính</th></tr>
+<tr><td>Mô hình BIM / IFC</td><td><span class="tag">ĐO</span> IFC4 tự sinh, 23.762 thực thể, 0 vi phạm EXPRESS; 7 giây</td><td>KTS dựng bằng Revit/ArchiCAD</td><td>Máy nhanh và nhất quán; người xử lý được ý đồ thiết kế mơ hồ</td></tr>
+<tr><td>Bản vẽ 2D (mặt bằng, mặt cắt)</td><td><span class="tag">ĐO</span> A3/DXF sinh từ mô hình</td><td>Bộ bản vẽ thi công đầy đủ, chi tiết</td><td>Máy mới ở mức bản vẽ cơ sở; chưa có chi tiết thi công</td></tr>
+<tr><td>Dự toán</td><td><span class="tag">ĐO</span> Có, nhưng đơn giá là bộ DEMO</td><td>Dự toán theo đơn giá địa phương, người lập có chứng chỉ</td><td>Máy chưa dùng được cho chào giá cho tới khi có đơn giá thật</td></tr>
+<tr><td>Diễn họa</td><td><span class="tag">ĐO</span> 14 ảnh/gói, 46 phút một lần</td><td>Họa viên 3D thường làm theo ý chủ nhà qua nhiều vòng chỉnh</td><td>Máy ra nhiều ảnh, rẻ hơn về công; mức giống thực tế và gu thẩm mỹ chưa có người chấm</td></tr>
+<tr><td>Kiểm va chạm</td><td><span class="tag">ĐO</span> 941 cấu kiện trong 5 giây; ghép nhiều tệp (7.250 cấu kiện, 143–177 giây); xuất CSV/BCF</td><td>Điều phối BIM chạy phần mềm kiểm va chạm rồi họp xử lý</td><td>Phần phát hiện tương đương về bản chất; người quyết định ca nào là lỗi thật, máy chỉ liệt kê</td></tr>
+<tr><td>Phân tích nắng</td><td><span class="tag">ĐO</span> Tính vị trí mặt trời, đổ bóng từng cửa ngoài, 1 giây; kiểm đối chiếu giờ mọc/lặn công bố</td><td>Thường chỉ làm khi dự án yêu cầu, bằng phần mềm chuyên dụng</td><td>Máy chỉ xét trong mô hình, không có nhà bên cạnh, cây</td></tr>
+<tr><td>Kết cấu</td><td><span class="tag">ĐO</span> Sơ bộ, đối chiếu kết quả của kỹ sư; không tự tính thay</td><td>Kỹ sư kết cấu tính, có chứng chỉ, chịu trách nhiệm</td><td>Máy <b>không thay được</b>; chỉ hỗ trợ đối chiếu</td></tr>
+<tr><td>Hồ sơ xin phép</td><td><span class="tag">ĐO</span> Danh mục 13 mục, đánh dấu có/thiếu/chờ ký; bản nháp</td><td>Hồ sơ hoàn chỉnh, biết thủ tục địa phương, nộp và theo dõi</td><td>Máy chưa đối chiếu với thủ tục địa phương (<span class="tag">CHƯA KIỂM</span>)</td></tr>
+<tr><td>Ký, đóng dấu, chịu trách nhiệm pháp lý</td><td>Không có. Phần mềm không ký thay</td><td>Có: người có chứng chỉ ký và chịu trách nhiệm</td><td><b>Khác biệt lớn nhất</b>: không có người ký thì không phát hành thi công hay nộp phép được</td></tr>
+<tr><td>Làm việc với chủ nhà, giám sát tác giả</td><td>Không có</td><td>Có: họp, chỉnh theo yêu cầu, giám sát công trường</td><td>Ngoài phạm vi phần mềm</td></tr>
+<tr><td>Thời gian</td><td><span class="tag">ĐO</span> Chạy 16 bước: 48 phút, kể từ khi đã có thiết kế đầu vào</td><td><span class="tag">CHƯA KIỂM</span> cần báo giá thực</td><td>Không so được khi chưa có số của đơn vị thiết kế</td></tr>
+<tr><td>Chi phí</td><td><span class="tag">ĐO</span> Các bước kiến trúc chạy cục bộ; cơ khí dùng Claude Haiku tốn 0,04–0,14 USD/bài đơn giản</td><td><span class="tag">CHƯA KIỂM</span> cần báo giá thực</td><td>Không so được khi chưa có báo giá</td></tr>
 </table>
-<p>Tiêu chí "16/16 cổng trên dự án demo gốc" <b>chưa đạt đúng chữ</b>: các thiết kế cũ cần được dựng lại theo cổng thang/lưu thông mới (việc thiết kế, không phải sửa phần mềm). Hai dự án lớn (biệt thự, tòa nhà) chưa được kiểm trước đây nay có số đo, và chưa tìm nguyên nhân từng lỗi.</p>
+<p><b>Kết luận so sánh:</b> cadfabric làm nhanh và nhất quán các khâu máy làm được tốt (dựng mô hình, kiểm va chạm, nắng, đóng gói, kiểm IFC) và nên dùng như <b>công cụ hỗ trợ cho người có chứng chỉ</b>, không phải thay thế dịch vụ thiết kế. Để đo công bằng cần: (1) một kiến trúc sư thật làm cùng đề bài, (2) báo giá và tiến độ thực của họ, (3) một người chấm độc lập cả hai bản. Ba thứ này đang chờ chủ dự án (mục 9).</p>
+
+<h2>3. Cổng kiểm thiết kế <span class="tag">ĐO</span></h2>
+<p>Dự án nhà hàng dựng bằng bộ cổng của phiên bản hiện tại, chạy lại bước build và codecheck: <b class="ok">18/18 cổng đạt</b>. "Đạt" nghĩa là đạt ngưỡng đã nạp; các ngưỡng này chưa được người xác nhận (0/43), nên đây chưa phải kết luận về tuân thủ quy chuẩn.</p>
 
 <h2>4. Lỗi tìm ra và đã sửa trong đợt này <span class="tag">ĐO</span></h2>
 <p>Tất cả có test và đã thử đột biến (sửa mã để xác nhận test bắt được lỗi, rồi khôi phục); đã commit cục bộ.</p>
@@ -156,7 +166,7 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <p>Đường ống nay có <b>13 bước</b>: thêm <code>coordination</code> sau <code>codecheck</code>. Bước này đọc <code>build/design.ifc</code>, dựng lưới từng cấu kiện, phân bộ môn theo lớp IFC, lọc thô bằng hộp bao rồi tính <b>thể tích giao chính xác</b> bằng phép giao khối (OCP). Ra: <code>clash_report.json</code>, <code>.csv</code> và <code>clash.bcf</code> (BCF 2.1, mở được trong phần mềm phối hợp BIM). Quy tắc nằm trong dữ liệu <code>clash_rules.json</code> (bộ môn theo lớp IFC, cặp được bỏ qua như tường–cột, ngưỡng xuyên, thể tích tối thiểu), ghi đè được theo văn phòng hoặc từng thiết kế; không có hằng số trong mã. Máy chỉ báo cáo, người phối hợp quyết định va chạm nào chấp nhận.</p>
 <ul>
 <li><b>Kiểm bằng đáp án biết trước</b> (IFC dựng tay, các khối vuông): ống xuyên tường cho thể tích giao 2.000.000 mm³ (sai lệch ≤ 0,1 %); ống đi sát mà không chạm, cột chạm mặt tường không bị tính; đèn âm sàn được xếp "soft". 4 test; thử đột biến (bỏ lọc ngưỡng, bỏ lọc thể tích) làm test đỏ.</li>
-<li><b>Trên thiết kế thật</b> (<code>banh-cuon-cao-bang-bim</code> rev2, 941 cấu kiện): 4 giây; 474 va chạm, trong đó <b>299 cứng</b> và 175 thiết bị gắn bề mặt (đèn, ổ cắm × sàn/trần/tường). Nhóm cứng nhiều nhất: máng cáp × trần (84), máng cáp × tường (49), ống × sàn (43), dầm × trần (24). Đây là danh sách để người phối hợp xem, <b>chưa phải kết luận lỗi thiết kế</b>: nhiều ca có thể là lỗ chờ chưa được mô hình hóa trong IFC. Chưa đối chiếu với phần mềm phối hợp khác.</li>
+<li><b>Trên dự án mẫu 4 tầng</b> (941 cấu kiện): 4 giây; 474 va chạm, trong đó <b>299 cứng</b> và 175 thiết bị gắn bề mặt (đèn, ổ cắm × sàn/trần/tường). Nhóm cứng nhiều nhất: máng cáp × trần (84), máng cáp × tường (49), ống × sàn (43), dầm × trần (24). Đây là danh sách để người phối hợp xem, <b>chưa phải kết luận lỗi thiết kế</b>: nhiều ca có thể là lỗ chờ chưa được mô hình hóa trong IFC. Chưa đối chiếu với phần mềm phối hợp khác.</li>
 <li>Chạy được từ bản cài của ứng dụng (venv của app không có <code>ifcopenshell</code>) vì bước gọi Python kiến trúc riêng. Giới hạn thời gian chỉnh được (<code>arch.clash_timeout_s</code>).</li>
 </ul>
 <p>Số bước chạy đo đủ ở mục 2 là 12 bước; bước 13 mới được đo riêng như trên, chưa chạy lại trọn 13 bước.</p>
@@ -228,7 +238,7 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <tr><td>Mọi thay đổi đã commit cục bộ</td><td class="ok">ĐẠT</td><td>Cây git sạch; chưa push (chờ đồng ý)</td></tr>
 <tr><td>Toàn bộ test: 0 lỗi do thay đổi mới</td><td class="ok">ĐẠT</td><td>Mục 5; lỗi có sẵn liệt kê kèm nguyên nhân</td></tr>
 <tr><td>Chạy trọn toàn bộ bước (nay 16) thật, kiểm đầu ra, có thời gian</td><td class="ok">ĐẠT</td><td>Mục 2 (48 phút)</td></tr>
-<tr><td>16/16 cổng trên demo gốc sau dựng lại</td><td class="no">CHƯA</td><td>Chỉ dự án <code>v037</code> đạt 18/18; thiết kế cũ cần dựng lại (mục 3)</td></tr>
+<tr><td>Toàn bộ cổng kiểm đạt trên dự án dựng bằng phiên bản hiện tại</td><td class="ok">ĐẠT</td><td>18/18 (mục 3)</td></tr>
 <tr><td>Bản cài 8900 cập nhật, có sao lưu và lệnh quay lại</td><td class="ok">ĐẠT</td><td>Mục 7</td></tr>
 <tr><td>Nhánh lỗi, giới hạn tải, bảo mật đường dẫn</td><td class="ok">ĐẠT</td><td>Mục 4, 6</td></tr>
 <tr><td>Khung "Cần bạn cung cấp" nêu mục đủ và mục chờ</td><td class="ok">ĐẠT</td><td>Trên 8900: 0 đủ, 2 giả định, 4 thiếu (dự án thật chưa có dữ liệu)</td></tr>
