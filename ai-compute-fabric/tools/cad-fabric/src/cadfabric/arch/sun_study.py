@@ -61,7 +61,9 @@ def resolve_location(spec, rules):
         from_ifc = str(s.get("location_source") or "").upper().startswith("IFC")
         return {"lat": float(s["latitude_deg"]), "lon": lon, "name": (spec or {}).get("name") or s.get("name") or "toạ độ trong design_spec",
                 "status": "FROM_IFC" if from_ifc else "USER_CONFIRMED", "utc_offset_h": _utc_offset(s, lon, rules),
-                "note": "toạ độ lấy từ IfcSite của tệp IFC nhập (chưa ai xác nhận)" if from_ifc else "toạ độ nhập trong design_spec.site"}
+                "note": "toạ độ lấy từ IfcSite của tệp IFC nhập (chưa ai xác nhận)" if from_ifc else
+                        ("toạ độ do người dùng nhập; nguồn: " + str(s["location_source"])[5:].strip()) if str(s.get("location_source") or "").startswith("USER:")
+                        else "toạ độ nhập trong design_spec.site"}
     L = rules["locations"]
     hay = " ".join(str(x) for x in (s.get("city"), s.get("name"), (spec or {}).get("name"), (spec or {}).get("project_id")) if x).lower().replace("-", " ").replace("_", " ")
     for key, c in L["cities"].items():

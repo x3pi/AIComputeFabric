@@ -377,6 +377,16 @@ def step_sun(pd, rev, p, log):
     ifc = os.path.join(rd, "build", "design.ifc")
     with tempfile.TemporaryDirectory(prefix="cf-sun-") as t:
         rp = os.path.join(t, "rules.json"); sp = os.path.join(t, "spec.json")
+        loc = DN.load_location(pd)                       # what the user typed beats IFC-derived or guessed coordinates
+        if loc:
+            spec = json.loads(json.dumps(spec))
+            site_ = spec.setdefault("site", {})
+            site_["latitude_deg"], site_["longitude_deg"] = loc["latitude_deg"], loc["longitude_deg"]
+            site_["location_source"] = "USER: " + loc["nguon"]
+            if "utc_offset_h" in loc:
+                site_["utc_offset_h"] = loc["utc_offset_h"]
+            else:
+                site_.pop("utc_offset_h", None)
         json.dump(load_sun_rules(spec=spec), open(rp, "w", encoding="utf-8")); json.dump(spec, open(sp, "w", encoding="utf-8"))
         env = dict(os.environ, PYTHONPATH=os.pathsep.join([os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))] + [x for x in [os.environ.get("PYTHONPATH")] if x]))
         r = subprocess.run([py, "-m", "cadfabric.arch.sun_study", sp, ifc, out, "--rules", rp], capture_output=True, text=True,

@@ -755,6 +755,7 @@ async function loadShow(){const box=$("showBox");if(!box)return;const r=await ap
 const NDST={du:["ok","✓ đủ"],thieu:["bad","✗ thiếu"],gia_dinh:["warn","~ đang giả định"],loi:["bad","! sai"]};
 function ndField(n,f){const v=f.value;
   if(n.id==="signers")return `<div class="ndrow"><b>${esc(f.label)}</b><input data-sg="${esc(f.key)}:name" placeholder="Họ tên" value="${esc((v||{}).name||"")}"><input data-sg="${esc(f.key)}:cert_no" placeholder="Số chứng chỉ hành nghề" value="${esc((v||{}).cert_no||"")}"></div>`;
+  if(n.id==="site_location")return `<label class="ndrow"><span>${esc(f.label)}</span><input data-lc="${esc(f.key)}" ${f.key==="nguon"?'':'type="number" step="any" '}value="${v==null?"":esc(v)}"></label>`;
   return `<label class="ndrow"><span>${esc(f.label)}</span><input data-pl="${esc(f.key)}" ${f.key==="nguon"?'':'type="number" min="0" step="any" '}value="${v==null?"":esc(v)}"></label>`}
 function ndCard(n){const st=NDST[n.status]||["",n.status];
   const form=(n.fields||[]).length?`<div class="ndform">${n.fields.map(f=>ndField(n,f)).join("")}<button data-save="${esc(n.id)}">Lưu</button></div>`:"";
@@ -770,6 +771,7 @@ async function loadNeeds(){const box=$("needsBox");if(!box)return;const r=await 
   box.innerHTML=`<p class="small mut" style="margin:0 0 8px">Luồng không tự bịa các số liệu này. Thiếu mục nào thì bước liên quan vẫn chạy nhưng ghi rõ "giả định", và hồ sơ không được coi là đạt chuẩn chuyên nghiệp.</p>`+d.needs.map(ndCard).join("");
   box.querySelectorAll("[data-save]").forEach(b=>b.onclick=async()=>{const id=b.dataset.save,body={};
     if(id==="signers"){const o={};box.querySelectorAll("[data-sg]").forEach(i=>{const[k,f]=i.dataset.sg.split(":");(o[k]=o[k]||{})[f]=i.value});body.signers=o}
+    else if(id==="site_location"){const o={};box.querySelectorAll("[data-lc]").forEach(i=>{o[i.dataset.lc]=i.value});body.location=o}
     else{const o={};box.querySelectorAll("[data-pl]").forEach(i=>{if(i.value!=="")o[i.dataset.pl]=i.value});body.planning=o}
     const x=await api("/api/arch/data_needs/save",body);if(!x.ok){msg(esc(x.d.error||"không lưu được"),"err");return}toast("Đã lưu ✓");loadNeeds()});
   box.querySelectorAll("[data-up]").forEach(b=>b.onclick=()=>{const id=b.dataset.up,inp=document.createElement("input");inp.type="file";inp.multiple=true;

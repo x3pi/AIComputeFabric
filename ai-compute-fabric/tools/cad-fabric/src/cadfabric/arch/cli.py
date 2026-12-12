@@ -71,6 +71,8 @@ def cmd_needs(a):
     try:
         if a.planning:
             DN.save_planning(a.project, dict(kv.split("=", 1) for kv in a.planning))
+        if a.location:
+            DN.save_location(a.project, dict(kv.split("=", 1) for kv in a.location))
         for need, path in (x.split("=", 1) for x in (a.attach or [])):
             with open(path, "rb") as f:
                 print(json.dumps(DN.save_attachment(a.project, need, os.path.basename(path), f.read()), ensure_ascii=False))
@@ -630,6 +632,7 @@ def main(argv=None):
     p = sub.add_parser("needs", help="Data the flow needs from you (survey, planning figures, prices, signers) and what is missing; exit 1 while any blocking item is open")
     p.add_argument("--project", required=True)
     p.add_argument("--rev", default="rev1")
+    p.add_argument("--location", nargs="*", metavar="KEY=VALUE", help="site coordinates, e.g. latitude_deg=21.03 longitude_deg=105.85 nguon='Google Maps'")
     p.add_argument("--planning", nargs="*", metavar="KEY=VALUE", help="planning figures, e.g. mat_do_xd_max_pct=60 nguon='CCQH số 12'")
     p.add_argument("--attach", nargs="*", metavar="NEED=FILE", help="attach a file, e.g. site_survey=dia_chat.pdf")
     p.set_defaults(fn=cmd_needs)

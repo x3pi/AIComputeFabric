@@ -22,8 +22,14 @@ PLANNING_KEYS = {
     "khoang_lui_sau_mm": "Khoảng lùi phía sau tối thiểu (mm)",
     "nguon": "Nguồn (tên giấy tờ, số, ngày, cơ quan cấp)",
 }
+LOCATION_KEYS = {
+    "latitude_deg": "Vĩ độ của lô đất (độ, Bắc là dương, ví dụ 21.03)",
+    "longitude_deg": "Kinh độ của lô đất (độ, Đông là dương, ví dụ 105.85)",
+    "utc_offset_h": "Múi giờ (giờ so với UTC; bỏ trống để máy tự suy từ kinh độ)",
+    "nguon": "Nguồn toạ độ (bản đồ, sổ đỏ, khảo sát… ghi rõ)",
+}
 SIGNER_ROLES = ("architect", "structural", "mep", "qs")
-_FORM_FILES = ("planning.json", "signers.json")   # written by the forms, not attachments
+_FORM_FILES = ("planning.json", "signers.json", "location.json")   # written by the forms, not attachments
 
 
 def _drop(pd: str, need_id: str) -> str:
@@ -80,6 +86,25 @@ def load_planning(pd: str) -> dict:
         elif isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0:
             out[k] = v
     return out
+
+
+def location_path(pd: str) -> str:
+    return os.path.join(_drop(pd, "site_location"), "location.json")
+
+
+def load_location(pd: str) -> dict:
+    """The site coordinates the user typed: {latitude_deg, longitude_deg, [utc_offset_h], nguon}; {} unless latitude, longitude and source are all valid."""
+    d = _json(location_path(pd))
+    if not isinstance(d, dict):
+        return {}
+    out = {}
+    for k, lo, hi in (("latitude_deg", -90.0, 90.0), ("longitude_deg", -180.0, 180.0), ("utc_offset_h", -12.0, 14.0)):
+        v = d.get(k)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi:
+            out[k] = float(v)
+    if isinstance(d.get("nguon"), str) and d["nguon"].strip():
+        out["nguon"] = d["nguon"].strip()[:300]
+    return out if ("latitude_deg" in out and "longitude_deg" in out and "nguon" in out) else {}
 
 
 def load_signers(pd: str) -> dict:
@@ -143,6 +168,25 @@ def needs(project_dir: str, rev: str = "") -> list:
               put_in=os.path.join(DATA_DIR, "planning_cert", "planning.json"), accepts="planning.json + PDF/ảnh giấy tờ")
     n["fields"] = [{"key": k, "label": v, "value": pl.get(k)} for k, v in PLANNING_KEYS.items()]
     n["files"] = _files(pd, "planning_cert")
+    out.append(n)
+
+    # 1b. site coordinates -> sun study (step `sun`) uses them instead of guessing a city
+    loc = load_location(pd)
+    bad_loc = _is_corrupt(location_path(pd))
+    site_ = spec.get("site") or {}
+    if bad_loc:
+        lst, ldet = "loi", "location.json bị hỏng (không đọc được): sửa hoặc xóa tệp rồi nhập lại"
+    elif loc:
+        lst, ldet = "du", "%.5f, %.5f — nguồn: %s" % (loc["latitude_deg"], loc["longitude_deg"], loc["nguon"])
+    elif site_.get("latitude_deg") is not None and site_.get("longitude_deg") is not None:
+        lst, ldet = "gia_dinh", "đang dùng toạ độ có sẵn trong thiết kế/IFC nhập (%s, %s), chưa ai xác nhận" % (site_["latitude_deg"], site_["longitude_deg"])
+    else:
+        lst, ldet = "thieu", "chưa có toạ độ: phân tích nắng đang đoán theo tên dự án (ghi 'giả định')"
+    n = _need("site_location", "sun", "Vị trí lô đất (vĩ độ, kinh độ)",
+              "Hướng và độ cao mặt trời phụ thuộc vĩ độ/kinh độ; không có thì phân tích nắng chỉ minh họa.",
+              "Nhập vĩ độ, kinh độ và ghi nguồn lấy toạ độ (bản đồ số, sổ đỏ, khảo sát).", lst, ldet, blocking=False,
+              put_in=os.path.join(DATA_DIR, "site_location", "location.json"), accepts="location.json")
+    n["fields"] = [{"key": k, "label": v, "value": (loc or {}).get(k)} for k, v in LOCATION_KEYS.items()]
     out.append(n)
 
     # 2. ground survey -> foundations are only assumptions without it (S0.2)
@@ -237,6 +281,49 @@ def save_planning(project_dir: str, values: dict) -> dict:
         _backup_if_corrupt(p)
         cur = load_planning(project_dir)
         cur.update(clean)
+        cur["saved_at"] = datetime.datetime.now().isoformat(timespec="seconds")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        tmp = p + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cur, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, p)
+    return {"saved": True}
+
+
+def save_location(project_dir: str, values: dict) -> dict:
+    """Store the site coordinates the user typed. Latitude -90..90, longitude -180..180, offset -12..14 h; the source must be named."""
+    rng = {"latitude_deg": (-90.0, 90.0), "longitude_deg": (-180.0, 180.0), "utc_offset_h": (-12.0, 14.0)}
+    clean = {}
+    for k, v in (values or {}).items():
+        if k not in LOCATION_KEYS:
+            raise ValueError("khóa không hợp lệ: %r" % k)
+        if k == "nguon":
+            if not str(v or "").strip():
+                raise ValueError("nguồn toạ độ không được để trống: phải ghi lấy từ đâu")
+            clean[k] = str(v).strip()[:300]
+        else:
+            if v is None or str(v).strip() == "":
+                if k == "utc_offset_h":
+                    clean[k] = None                      # clear: let the machine derive it from longitude
+                    continue
+                raise ValueError("%s không được để trống" % LOCATION_KEYS[k])
+            try:
+                x = float(str(v).replace(",", "."))
+            except (TypeError, ValueError):
+                raise ValueError("%s phải là số" % LOCATION_KEYS[k])
+            if not (rng[k][0] <= x <= rng[k][1]):
+                raise ValueError("%s ngoài khoảng %g đến %g" % (LOCATION_KEYS[k], rng[k][0], rng[k][1]))
+            clean[k] = x
+    with _LOCK:
+        p = location_path(project_dir)
+        _backup_if_corrupt(p)
+        cur = _json(p) if isinstance(_json(p), dict) else {}
+        cur = {k: v for k, v in cur.items() if k in LOCATION_KEYS and v is not None}
+        for k, v in clean.items():
+            if v is None:
+                cur.pop(k, None)
+            else:
+                cur[k] = v
         cur["saved_at"] = datetime.datetime.now().isoformat(timespec="seconds")
         os.makedirs(os.path.dirname(p), exist_ok=True)
         tmp = p + ".tmp"

@@ -403,7 +403,7 @@ def data_needs_state(sess, project_dir: str, query: dict):
 
 
 def data_needs_save(sess, project_dir: str, body: dict):
-    """body: {planning:{…}} | {signers:{role:{name,cert_no}}} | {need, name, b64} (attach) | {need, delete: name}"""
+    """body: {planning:{…}} | {location:{latitude_deg,longitude_deg,[utc_offset_h],nguon}} | {signers:{role:{name,cert_no}}} | {need, name, b64} (attach) | {need, delete: name}"""
     if not sess.local:
         return 403, {"error": "local only"}
     pd = _arch_project(project_dir)
@@ -415,6 +415,8 @@ def data_needs_save(sess, project_dir: str, body: dict):
     try:
         if isinstance(body.get("planning"), dict):
             return 200, {"ok": True, **data_needs.save_planning(pd, body["planning"])}
+        if isinstance(body.get("location"), dict):
+            return 200, {"ok": True, **data_needs.save_location(pd, body["location"])}
         if isinstance(body.get("signers"), dict):
             return 200, {"ok": True, **data_needs.save_signers(pd, body["signers"])}
         if body.get("b64"):
