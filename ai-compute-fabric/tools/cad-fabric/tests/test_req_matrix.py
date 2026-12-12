@@ -145,7 +145,7 @@ class TestRequirementMatrix(_Tmp):
     def test_step_whitelisted_before_package_and_shipped(self):
         self.assertIn("requirements", D.STEP_FUNCS)
         ids = list(D.STEP_FUNCS)
-        self.assertEqual(ids.index("requirements") + 1, ids.index("package"))
+        self.assertEqual(ids[ids.index("requirements") + 1:ids.index("package")], ["decisions"])   # requirements -> decisions -> package
         flow, _ = D.load_flow(None)
         self.assertEqual(D.validate_flow(flow), [])
         self.assertIn("requirements", [s["id"] for s in flow["steps"]])
