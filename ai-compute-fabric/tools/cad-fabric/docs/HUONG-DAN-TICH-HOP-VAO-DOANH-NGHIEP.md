@@ -49,7 +49,7 @@ Quy tắc: bảng giá phải có **nguồn và ngày hiệu lực**, nhãn DEMO
 |---|---|---|---|
 | 1. Tiếp nhận | Nhập đề bài (brief), chọn loại công trình | Lập chương trình, sinh phương án | Người **chọn phương án** (ghi lại) |
 | 2. Dữ liệu đầu vào | Mở `/studio` mục "Cần bạn cung cấp": chỉ tiêu quy hoạch (6 số), toạ độ lô (dán link bản đồ), khảo sát địa chất (đính kèm), nhà lân cận (phía/khoảng cách/cao) | Hiện "Việc tiếp theo"; kiểm số hợp lệ; ghi nguồn | 9 mục `needs`; mục chặn phải "đủ" |
-| 3. Dựng và kiểm | Xem kết quả, sửa đề bài/rev mới nếu cần | Dựng IFC, bản vẽ, dự toán nháp, kiểm cổng quy chuẩn, phối hợp 3D, nắng, kết cấu sơ bộ | Cổng đạt **kèm nhãn "ngưỡng xác nhận X/43"** |
+| 3. Dựng và kiểm | Xem kết quả, sửa đề bài/rev mới nếu cần | Dựng IFC, bản vẽ (mặt bằng, **4 mặt đứng, mặt cắt dọc và ngang, sơ đồ thoát nạn sơ bộ**), dự toán nháp, kiểm cổng quy chuẩn, phối hợp 3D, nắng, kết cấu sơ bộ | Cổng đạt **kèm nhãn "ngưỡng xác nhận X/43"** |
 | 4. Rà bộ môn | KTS/kỹ sư xem va chạm đã phân loại (cần lỗ chờ / lỗi bố trí), đưa **bản tính kết cấu** | Phân loại va chạm; đối chiếu bản tính | Kết cấu chuyển từ "chờ dữ liệu" khi có bản tính của kỹ sư |
 | 5. Dự toán | QS nhập/kiểm giá còn thiếu | Dự toán; không có tổng chốt nếu giá chưa có nguồn | Tổng chốt chỉ khi đủ giá có nguồn và hết hạng mục chờ kỹ sư |
 | 6. Hồ sơ xin phép | Đối chiếu danh mục thủ tục địa phương (ghi tên + chứng chỉ) | Gói hồ sơ, bảng thống kê khớp IFC | "Sẵn sàng nộp" chỉ khi đối chiếu địa phương xong |
@@ -99,11 +99,16 @@ Quy tắc: bảng giá phải có **nguồn và ngày hiệu lực**, nhãn DEMO
 - Mọi dự án phát hành có 4 chữ ký đúng người, đúng chứng chỉ, và gói bàn giao kiểm byte đạt.
 - Không có trường hợp bản nháp bị gửi ra ngoài thiếu nhãn BẢN NHÁP.
 
+## 8b. Xem một dự án mẫu trước khi dùng
+
+`cadfabric-showcase/TRUNG-BAY-CADFABRIC.pdf`: một khách sạn 5 tầng dựng từ thư mục trống, kèm ảnh, bản vẽ, số đo và cả những chỗ chưa đạt. Dùng nó để nhân viên biết "bản nháp tốt" trông thế nào và đâu là phần người phải làm. Tái tạo bằng hai lệnh ở cuối tài liệu đó.
+
 ## 9. Điều cadfabric không làm (nói rõ với nhân viên và khách)
 
 - Không thay chữ ký hay trách nhiệm pháp lý của người hành nghề.
 - Không tính kết cấu, cơ điện chi tiết thay kỹ sư; chỉ sơ bộ và đối chiếu bản tính.
 - Không đưa ra đơn giá; chỉ dùng giá văn phòng nhập, có nguồn và ngày.
+- Không kết luận khoảng cách thoát nạn: sơ đồ PC-01 chỉ đo đường chim bay; ngưỡng do KS PCCC nhập.
 - Không bảo đảm tuân thủ quy chuẩn: "đạt cổng" chỉ có nghĩa đạt theo ngưỡng đang dùng; chỉ ngưỡng đã xác nhận mới có giá trị tham chiếu.
 
 ## 10. Xử lý sự cố nhanh

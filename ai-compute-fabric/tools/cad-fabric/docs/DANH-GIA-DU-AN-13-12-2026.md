@@ -1,6 +1,6 @@
 # Đánh giá dự án cadfabric (13/12/2026)
 
-Phiên bản `0.36.0`, nhánh `feat/cadfabric-mech-mode`, **14 commit cục bộ chưa push**. Nhãn: **ĐO** = đã chạy/đếm trong đợt này · **ĐỌC** = đọc từ mã/tài liệu · **CHƯA KIỂM** = chưa kiểm chứng. Tài liệu này thay các báo cáo tổng kết cũ (đã xóa; còn trong lịch sử git).
+Phiên bản `0.36.0`, nhánh `feat/cadfabric-mech-mode`, đã push đến `42cfd78`; các commit sau đó (bộ bản vẽ mặt đứng/mặt cắt/thoát nạn, trưng bày) **chưa push**. Nhãn: **ĐO** = đã chạy/đếm trong đợt này · **ĐỌC** = đọc từ mã/tài liệu · **CHƯA KIỂM** = chưa kiểm chứng. Tài liệu này thay các báo cáo tổng kết cũ (đã xóa; còn trong lịch sử git).
 
 ## 1. Kết luận
 
@@ -13,15 +13,34 @@ Phiên bản `0.36.0`, nhánh `feat/cadfabric-mech-mode`, **14 commit cục bộ
 | Chỉ số | Giá trị | Nhãn |
 |---|---|---|
 | Mã nguồn Python (`src`) | ~77.000 dòng | ĐO |
-| Số test | 1.186 (37 bỏ qua) | ĐO |
-| Test lỗi trên môi trường hệ thống | 52 (22 fail + 30 error) | ĐO |
-| — trong đó do đợt này | 1 (đã sửa: lệnh con IFC thiếu cờ không-cửa-sổ, `test_nowindow` nay đạt) | ĐO |
-| — còn lại | 51, danh sách tên giống hệt trước đợt này; nguyên nhân gộp: thiếu thư viện trong Python hệ thống (ifcopenshell, cadquery, reportlab, shapely, OCP, ezdxf, pypdf), CAD worker hết RAM, cấu hình web/CLI | ĐO |
+| Số test | 1.200 (37 bỏ qua) | ĐO |
+| Test lỗi trên môi trường hệ thống | 51 (21 fail + 30 error) | ĐO |
+| — do thay đổi của đợt này | 0 (một lỗi do tôi gây ra giữa chừng, lệnh con IFC thiếu cờ không-cửa-sổ, đã sửa) | ĐO |
+| — đều có từ trước | 51, danh sách tên giống hệt trước đợt này; nguyên nhân gộp: thiếu thư viện trong Python hệ thống (ifcopenshell, cadquery, reportlab, shapely, OCP, ezdxf, pypdf), CAD worker hết RAM, cấu hình web/CLI | ĐO |
 | Test của phần đợt này | đạt: `test_flow_pro`, `test_pricebook_io`, `test_clash_triage`, `test_compare_mode`, `test_sun_study`, `test_ifc_schedule`, `test_clash3d`, `test_opening_size_pricing`, `test_dashboard`, `test_tunables`, `test_hardcode_budget` | ĐO |
 | Kiểm đột biến (cố ý làm hỏng mã, xem test có bắt không) | đã làm cho các sửa chính; **biết yếu**: `final_closed_total` của dự toán sống sót, bài kiểm cửa/cửa sổ theo kích thước yếu | ĐO |
 | Chưa chạy trên Windows | bộ cài Windows kiểm lần cuối ở bản 0.18 | CHƯA KIỂM |
 
 Cách chạy test: `PYTHONPATH=src python3 -m unittest discover -s tests -t .` (hệ thống) và `.venv-arch/bin/python` cho test cần ifcopenshell/cadquery.
+
+## 2b. Rà soát bộ bản vẽ so với bộ hồ sơ cơ bản (13/12/2026)
+
+Phát hiện: bộ bản vẽ tự sinh chỉ có **một** mặt đứng (trục 1) và **một** mặt cắt dọc; thiếu 3 mặt đứng còn lại và mặt cắt ngang. Đã bổ sung và đo:
+
+| Việc | Trạng thái | Nhãn |
+|---|---|---|
+| 4 mặt đứng (trước, phải, sau, trái) từ cùng `DesignSpec`, SVG + DXF + PDF A3 (KT-05) | **Đã làm**, có trong bước `build` | ĐO: 14 test mới + kiểm đột biến 5/5 bị bắt |
+| Mặt cắt ngang B-B (qua cầu thang), C-C (qua phòng lớn nhất) (KT-06) | **Đã làm**; sàn, tường cắt, ô cửa, cột, dầm, cầu thang sơ đồ | ĐO |
+| Mỗi cửa của mô hình nằm trên đúng một mặt đứng hoặc trong nhà (`elevation_check.json`) | **Đã làm**; tường chéo được báo, không đoán | ĐO: 9 loại công trình + dự án trưng bày `khop` |
+| Sơ đồ thoát nạn sơ bộ từng tầng (PC-01), khoảng cách chim bay | **Đã làm** nhưng **không kết luận đạt/không đạt**: ngưỡng cố ý để trống cho KS PCCC | ĐO |
+| Phần nhìn thấy phía sau mặt cắt, kết cấu mái, chi tiết cầu thang | **Chưa**, ghi cả trên bản vẽ | — |
+| Thang máy cho khách sạn 5 tầng; quầy lễ tân | **Chưa**: bộ sinh phương án không đặt; đề bài nhắc tới sẽ bị `đối chiếu đề bài` đánh dấu chưa đạt | ĐO (lần chạy thử đầu) |
+| Bản DXF mặt đứng/cắt cũ `A02` | còn sơ lược (không cửa); thay bằng `A03`, `A04` | ĐỌC |
+| Đối chiếu mặt đứng với IFC ở mức vị trí từng cửa (hiện chỉ so với spec) | **Chưa** | — |
+
+## 2c. Dự án trưng bày dựng từ thư mục trống (ĐO)
+
+Khách sạn boutique 5 tầng, lô 8 × 26 m, từ bốn tham số: dựng, kiểm, phối hợp, nắng, kết cấu sơ bộ, hồ sơ xin phép, 4 ảnh Cycles (242 s) và gói bàn giao trong khoảng 5 phút trên một máy; IFC 3,55 MB, 39 tệp bản vẽ, 16/16 cổng đạt theo ngưỡng chưa xác nhận. Cũng ghi rõ điều không đẹp: điểm đo ảnh 62/100, 3/16 cổng ảnh không đạt, không có thang máy, không có tổng dự toán chốt, 12 việc chặn phát hành. Chi tiết và ảnh: `cadfabric-showcase/TRUNG-BAY-CADFABRIC.pdf`.
 
 ## 3. Chạy 9 loại công trình — ĐO
 
