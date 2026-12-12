@@ -31,11 +31,11 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <div class="box"><b>Kết luận.</b> Hệ thống chạy trọn được đường ống 12 bước trên dự án thật và tạo ra mô hình IFC, bản vẽ A3/DXF, dự toán, ảnh diễn họa, gói bàn giao.
 <br><b>Dùng cho bản nháp / hồ sơ đề xuất nội bộ: <span class="ok">ĐẠT có điều kiện.</span></b>
 <br><b>Dùng cho phát hành thi công / chào giá: <span class="no">CHƯA ĐẠT</span></b>: chưa có quy chuẩn được người xác nhận (0/43 ngưỡng), đơn giá còn nhãn DEMO, chưa có bản tính của kỹ sư kết cấu, chưa có người ký.
-<br><small>Máy không chứng nhận tuân thủ quy chuẩn; mọi kết luận pháp lý thuộc người có chứng chỉ.</small></div>
+<br><br><b>Hardcode:</b> không có địa chỉ/đường dẫn riêng của máy trong mã; thông số vận hành chưa có chỗ đặt nên đã xây một sổ đăng ký thống nhất (mục 9) và một chốt chặn chống hardcode mới. Còn nợ có kế hoạch (106 thời gian chờ, 37 danh sách từ khóa).<br><small>Máy không chứng nhận tuân thủ quy chuẩn; mọi kết luận pháp lý thuộc người có chứng chỉ.</small></div>
 
 <div class="kpi">
 <div><b>74.603</b><span>dòng mã Python (190 tệp)</span></div>
-<div><b>1.235</b><span>test chạy trên môi trường kiến trúc</span></div>
+<div><b>1.244</b><span>test trên môi trường kiến trúc</span></div>
 <div><b>18/18</b><span>cổng kiểm đạt ở dự án <code>v037</code></span></div>
 <div><b>46 phút</b><span>một lần chạy đủ 12 bước</span></div>
 </div>
@@ -45,7 +45,7 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <tr><th style="width:42%">Hạng mục</th><th>Số liệu</th></tr>
 <tr><td>Mã nguồn <code>src/</code></td><td>74.603 dòng, 190 tệp Python; 71 mô-đun kiến trúc</td></tr>
 <tr><td>Thư viện luật/dữ liệu (JSON)</td><td>37 tệp (quy chuẩn, vật liệu, thang, ánh sáng, studio…)</td></tr>
-<tr><td>Kiểm thử</td><td>80 tệp, 20.803 dòng</td></tr>
+<tr><td>Kiểm thử</td><td>82 tệp (thêm test thông số, chốt chặn hardcode), hơn 21.000 dòng</td></tr>
 <tr><td>Lịch sử</td><td>451 commit; nhánh hiện tại hơn <code>main</code> 115 commit; chưa push</td></tr>
 <tr><td>Sản phẩm</td><td>Ứng dụng web cục bộ (chat + trang <code>/studio</code>), CLI <code>cadfabric</code>, bộ cài Windows/Ubuntu ngoại tuyến</td></tr>
 </table>
@@ -67,7 +67,7 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <li>IFC4: 23.762 thực thể, 5 tầng, 19 không gian, 32 tường; kiểm bằng <code>ifcopenshell.validate</code> (cú pháp, thuộc tính, kiểu) cho <b>0 vấn đề</b>. Luật EXPRESS chưa chạy được vì máy thiếu <code>pytest</code> mà thư viện cần.</li>
 <li>PDF bản vẽ A3, 9 trang, mở được. Danh mục bản vẽ có mã băm từng tệp.</li>
 <li>Gói bàn giao gọn 32 tệp (94,4 MB), kiểm zip không lỗi, không lẫn ảnh nháp.</li>
-<li>Hai ảnh diễn họa xem bằng mắt khớp thiết kế (4 tầng, bồn cây tầng 2, cầu thang). Chưa tự đối chiếu mã băm từng ảnh.</li>
+<li>14/14 ảnh trong gói bàn giao giống từng byte (SHA-256) với bản render của rev này; mã băm thiết kế trong manifest khớp giá trị tính lại. Hai ảnh xem bằng mắt khớp thiết kế (4 tầng, bồn cây tầng 2, cầu thang).</li>
 </ul>
 
 <h2>3. Cổng kiểm thiết kế <span class="tag">ĐO</span></h2>
@@ -75,7 +75,7 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <tr><th>Dự án</th><th>Kết quả</th><th>Ghi chú</th></tr>
 <tr><td><code>nha-hang-…-v037</code></td><td class="ok">18/18 đạt</td><td>Dự án dựng theo bộ cổng hiện tại</td></tr>
 <tr><td><code>banh-cuon-cao-bang-bim</code></td><td class="no">9/13</td><td>Trượt A1, A2, A3, C1. Chạy lại trên mã trước đợt này cho kết quả y hệt: lỗi có sẵn của thiết kế cũ, không phải hồi quy</td></tr>
-<tr><td>3 nhà hàng cũ (hien-dai, live, bản gốc)</td><td class="no">10/13</td><td>Trượt A1, A2, A3 (thang, lưu thông). Chưa chạy trên mã trước đợt này</td></tr>
+<tr><td>3 nhà hàng cũ (hien-dai, live, bản gốc)</td><td class="no">10/13</td><td>Trượt A1, A2, A3 (thang, lưu thông). Đã chạy lại cả 3 trên mã trước đợt này: kết quả y hệt (lỗi có sẵn của thiết kế cũ)</td></tr>
 </table>
 <p>Tiêu chí "16/16 cổng trên dự án demo gốc" <b>chưa đạt đúng chữ</b>: các thiết kế cũ cần được dựng lại theo cổng thang/lưu thông mới (việc thiết kế, không phải sửa phần mềm).</p>
 
@@ -91,15 +91,17 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <tr><td>6</td><td>Tệp JSON hỏng bị báo "thiếu"</td><td>Nay báo "lỗi" và sao lưu tệp hỏng trước khi ghi đè.</td></tr>
 <tr><td>7</td><td>Nhà kho/xưởng bị tính như nhà ở (11 kN/m²)</td><td>Có nhóm riêng cho kho; loại công trình không nhận ra được ghi rõ trong báo cáo kết cấu. <b>Lưu ý:</b> 20 kN/m² cho kho là số giả định tạm, không có nguồn; kỹ sư kết cấu phải thay bằng tải hàng hóa thật.</td></tr>
 <tr><td>8</td><td>Test thứ tự bước sau khi thêm bước <code>decisions</code></td><td>Cập nhật test.</td></tr>
+<tr><td>9</td><td>Máy chủ mô hình tắt: bước <code>mech_build</code> treo ≥ 5 phút, không báo lỗi</td><td>Do hai vòng thử lại trùng lặp (10 và 30 lần), coi lỗi 503 "no worker serves this model" là tạm thời, và dùng chung 900 s cho cả kết nối lẫn đọc. Nay: timeout kết nối riêng (10 s), lỗi vĩnh viễn dừng ngay, số lần thử chỉnh được; kết quả đo: báo lỗi rõ sau 79 s (6 lần thử) thay vì treo.</td></tr>
+<tr><td>10</td><td>Bước <code>mech_check</code> báo <code>all_ok: True</code> khi chưa kiểm được gì</td><td>Lỗi so sánh <code>None == None</code> khi mô hình không dựng được. Nay một kết quả chỉ là "đạt" khi có phép kiểm và tất cả đều qua (có test).</td></tr>
 </table>
 
 <h2>5. Kiểm thử toàn bộ <span class="tag">ĐO</span></h2>
-<p>So sánh danh sách test lỗi trước (mã <code>3e64bff</code>) và sau đợt thay đổi, trên cùng máy. Bản đo toàn bộ chạy trước các sửa cuối (#2, #5, #6); các test liên quan đến các sửa đó chạy riêng đều OK.</p>
+<p>So sánh danh sách test lỗi trước (mã <code>3e64bff</code>) và sau đợt thay đổi, trên cùng máy. Bản đo toàn bộ chạy trước các sửa cuối (#2, #5, #6); các test liên quan đến các sửa đó chạy riêng đều OK. Sau lần chạy đủ cuối tôi chỉ chạy lại các module đã sửa (74 test, đều OK), chưa chạy lại toàn bộ lần thứ ba.</p>
 <table>
 <tr><th>Môi trường</th><th>Lỗi trước (mã cũ)</th><th>Lỗi sau</th><th>Lỗi do thay đổi mới</th></tr>
 <tr><td>Python máy chủ</td><td>51</td><td>52 (gồm 1 test thứ tự bước; đã sửa, chạy riêng: OK)</td><td class="ok">0</td></tr>
-<tr><td><code>.venv-arch</code></td><td>38 / 1.209 test</td><td>33 / 1.235 test (sau khi thêm <code>pypdf</code>)</td><td class="ok">0</td></tr>
-<tr><td><code>.venv</code></td><td>20</td><td>20</td><td class="ok">0</td></tr>
+<tr><td><code>.venv-arch</code></td><td>38 / 1.209 test</td><td>33 / 1.235 test (sau khi thêm <code>pypdf</code>); lần chạy đủ cuối: 35 / 1.244, trong đó 2 do tôi gây ra (test giả lập mạng) và đã sửa</td><td class="ok">0 sau sửa</td></tr>
+<tr><td><code>.venv</code></td><td>20</td><td>lần chạy đủ cuối: 22 / 1.122, 2 lỗi nêu trên đã sửa</td><td class="ok">0 sau sửa</td></tr>
 </table>
 <p>Lỗi còn lại có sẵn từ trước, nguyên nhân thấy trong log: thiếu <code>cadquery</code> trong môi trường kiến trúc (5), CAD worker bị crash/hết bộ nhớ (3), xung đột phiên bản thư viện OCP (1), và các test <code>fabric</code>, <code>materials_3d</code>, <code>scene3d</code> phụ thuộc môi trường/mạng. Tôi không cài <code>cadquery</code> vào môi trường kiến trúc vì sẽ xung đột với thư viện OCP đang dùng.</p>
 
@@ -117,10 +119,34 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <h2>7. Cài đặt và vận hành</h2>
 <ul>
 <li><span class="tag">ĐO</span> Bản cài ở cổng 8900 là cài dạng liên kết thẳng vào mã nguồn. Đã sao lưu mã cũ vào <code>~/.local/share/cadfabric-app/backup-before-0.36.1-20261212</code> (kèm danh sách thư viện và lệnh quay lại trong <code>README.txt</code>), khởi động lại tiến trình, kiểm: trang chủ, <code>/studio</code>, khung "Cần bạn cung cấp", <code>data_needs</code>, <code>/api/pipelines</code> đều trả 200 (≤ 12 ms); token đang tắt trên localhost đúng cấu hình.</li>
+<li><span class="tag">ĐO</span> Đã khởi động lại 8900 lần thứ hai sau các thay đổi cuối (cùng bản sao lưu để quay lại); các API chính vẫn 200.</li>
 <li><span class="tag">CHƯA KIỂM</span> Không chạy thử một bước trên ứng dụng 8900 vì sẽ ghi vào dự án thật <code>duong-ong-thu</code> của người dùng; các bước đã được chạy thật trên bản sao.</li>
 <li><span class="tag">CHƯA KIỂM</span> Windows (máy .33): SSH bị từ chối (không có khóa đăng nhập từ máy này) nên chưa thử cài, "Khung chat", đường dẫn tiếng Việt, dừng tiến trình trên Windows.</li>
-<li>Máy chủ mô hình ngôn ngữ <code>192.168.1.70:18080</code> đang tắt trong lần chạy; hai lệnh gọi chấm điểm bằng mô hình ở bước diễn họa báo lỗi kết nối, các bước vẫn hoàn thành nhưng thiếu điểm phê bình mô hình.</li>
+<li>Máy chủ mô hình ngôn ngữ <code>192.168.1.70:18080</code> đang tắt, và mô hình cục bộ trên máy này ở trạng thái dừng;  hai lệnh gọi chấm điểm bằng mô hình ở bước diễn họa báo lỗi kết nối, các bước vẫn hoàn thành nhưng thiếu điểm phê bình mô hình.</li>
 </ul>
+
+<h2>7b. Đường ống cơ khí chạy thật <span class="tag">ĐO</span></h2>
+<p>Yêu cầu: "Tấm chữ nhật 60×40×5 mm, 4 lỗ xuyên Ø6 ở 4 góc cách mép 8 mm". Cố vấn và worker đều là Claude Haiku (mô hình cục bộ đang dừng), trần chi phí 1 USD, chạy trong thư mục tạm.</p>
+<table>
+<tr><th style="width:26%">Chạy</th><th>Kết quả</th></tr>
+<tr><td><code>mech quick</code></td><td class="ok">PASS trong 12 s, 0,002 USD. Thể tích 11.434,51 mm³ = đúng công thức 60·40·5 − 4·π·3²·5 (sai số 0), 4 mặt trụ</td></tr>
+<tr><td><code>mech_plan</code> + <code>mech_requirements</code></td><td class="ok">xong, 109 s, 22 yêu cầu đo được, khoảng 0,02 USD</td></tr>
+<tr><td><code>mech_approve</code></td><td class="ok">điểm dừng chờ người hoạt động; sau duyệt có vân tay đặc tả</td></tr>
+<tr><td><code>mech_build</code> → <code>mech_check</code></td><td class="no">KHÔNG đạt: 8/18 phép kiểm sau 5 vòng tự sửa (161 s, tổng khoảng 0,04 USD). Nguyên nhân thấy trong báo cáo: yêu cầu ghi tên chi tiết <code>PLT-01</code> còn mô hình tạo <code>PLT01</code>, mã sửa của Haiku sau đó làm mất <code>task_plate</code></td></tr>
+<tr><td><code>mech_audit</code></td><td class="no">lỗi (mô hình không dựng được). Chưa chạy được <code>export</code>, <code>render</code></td></tr>
+</table>
+<p><b>Kết luận:</b> khung đường ống cơ khí chạy thật được từ kế hoạch đến kiểm định và dừng đúng chỗ, tổng chi phí khoảng 0,04 USD (đọc từ bộ đếm của công cụ). Với worker là Haiku, bài tấm đơn giản này <b>chưa tạo ra mô hình đạt</b>; chất lượng worker không phải lỗi hạ tầng và chưa được đo lặp lại nhiều lần nên không kết luận chung về độ tin cậy. Hai lỗi của chính hệ thống được tìm ra qua lần chạy này và đã sửa (mục 4, #9 và #10).</p>
+
+<h2>7c. Hardcode: khảo sát và giải pháp <span class="tag">ĐO</span></h2>
+<p>Quét 190 tệp mã theo 5 mẫu hardcode. <b>Không có</b> địa chỉ IP, đường dẫn <code>/mnt</code> hay <code>/home/&lt;người dùng&gt;</code> của máy nào trong mã (4 chỗ khớp mẫu đều là đường dẫn bên trong container Docker). URL, mô hình, khóa, đường dẫn Blender đi qua <code>config.py</code>; luật nghiệp vụ kiến trúc nằm trong 37 tệp JSON có ghi đè theo lớp.</p>
+<table>
+<tr><th>Loại hardcode còn lại (mốc ghi nhận)</th><th style="width:14%">Số chỗ</th><th>Hướng xử lý</th></tr>
+<tr><td>Thời gian chờ <code>timeout=&lt;số&gt;</code></td><td>106</td><td>chuyển dần sang sổ đăng ký thông số, ưu tiên gọi mạng/mô hình</td></tr>
+<tr><td>Danh sách từ khóa trong mã</td><td>37</td><td>bảng JSON phân loại</td></tr>
+<tr><td><code>time.sleep(&lt;số&gt;)</code></td><td>4</td><td>sổ đăng ký thông số</td></tr>
+<tr><td>Ngưỡng hình học trong <code>nl_planner</code>, <code>interior_studio</code>, <code>stair_studio</code> (ước tính theo số phép so sánh với hằng số: 145 chỗ)</td><td>chưa phân loại</td><td>tách "định nghĩa hình học" (giữ) khỏi "luật/chuẩn" (chuyển JSON); cần người xác nhận số nào là quy chuẩn</td></tr>
+</table>
+<p><b>Giải pháp tổng thể (đã triển khai):</b> mỗi loại giá trị có đúng một nơi và một chuỗi ghi đè: (1) luật nghiệp vụ → JSON, ghi đè theo văn phòng và theo thiết kế; (2) thông số vận hành (timeout, thử lại, giới hạn) → <b>sổ đăng ký</b> <code>tunables.json</code>, mỗi mục có kiểu, giới hạn, đơn vị, mô tả, ghi đè theo cấu hình người dùng, dự án, biến môi trường; xem bằng <code>cadfabric tunables</code>; (3) cài đặt máy/người dùng → <code>config.py</code>. Khóa chưa đăng ký là lỗi, giá trị ghi đè hỏng không làm sập lần chạy. Một <b>chốt chặn</b> bằng test đếm hardcode theo từng tệp và thất bại nếu có tệp tăng so với mốc, nên nợ chỉ đi một chiều. Đã chuyển: giới hạn Blender, hai vòng thử lại mô hình, timeout kết nối/đọc, phân loại công trình, dải mép cột, công thức bậc thang. Chi tiết: <code>docs/GIAI-PHAP-TRANH-HARDCODE.md</code>.</p>
 
 <h2>8. Tiêu chí hoàn thành của kế hoạch production</h2>
 <table>
@@ -133,7 +159,8 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <tr><td>Đã thử trên Windows</td><td class="no">CHƯA KIỂM</td><td>Không truy cập được máy .33</td></tr>
 <tr><td>Nhánh lỗi, giới hạn tải, bảo mật đường dẫn</td><td class="ok">ĐẠT</td><td>Mục 4, 6</td></tr>
 <tr><td>Khung "Cần bạn cung cấp" nêu mục đủ và mục chờ</td><td class="ok">ĐẠT</td><td>Trên 8900: 0 đủ, 2 giả định, 4 thiếu (dự án thật chưa có dữ liệu)</td></tr>
-<tr><td>Đường ống cơ khí chạy thật</td><td class="wait">CHƯA KIỂM</td><td>Cần cố vấn AI trả phí; mới test bằng đối tượng giả</td></tr>
+<tr><td>Đường ống cơ khí chạy thật</td><td class="wait">MỘT PHẦN</td><td>Chạy thật plan→approve→build→check→audit (mục 7b); mô hình chưa đạt 18/18, chưa chạy export/render. <code>mech quick</code> PASS, thể tích khớp công thức</td></tr>
+<tr><td>Không hardcode, có giải pháp tổng thể</td><td class="ok">ĐẠT một phần</td><td>Sổ đăng ký + chốt chặn đã chạy; còn nợ có kế hoạch (mục 7c)</td></tr>
 <tr><td>Bước mới: kiểm va chạm 3D, phân tích nắng, gói xin phép, nhập kết quả kết cấu, bộ đối chiếu có KTS chấm</td><td class="wait">CHƯA LÀM</td><td>Cần dữ liệu/chuyên gia từ chủ dự án hoặc phát triển mới; không giả lập</td></tr>
 <tr><td>Phát hành thi công / chào giá</td><td class="no">CHƯA ĐẠT</td><td>Cần mục (a)–(e) ở mục 9</td></tr>
 </table>
@@ -146,7 +173,7 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <li><b>Bản tính kết cấu của kỹ sư có chứng chỉ</b>, kèm tải hàng hóa thật cho nhà kho. <small>Thay giả định 20 kN/m² (mục 4, #7).</small></li>
 <li><b>Tên và số chứng chỉ của 4 người ký</b> (kiến trúc, kết cấu, cơ điện, định giá); ký bằng lệnh <code>cadfabric arch approve</code>. Phần mềm không ký thay.</li>
 <li><b>Một kiến trúc sư chấm 10–20 ca đối chiếu</b> để đo tỉ lệ đồng thuận giữa máy và người.</li>
-<li><b>Quyết định vận hành:</b> bật lại máy chủ mô hình <code>192.168.1.70</code>; cấp khóa SSH tới máy Windows .33 để thử cài; cho phép chạy đường ống cơ khí thật (có chi phí); cho phép push nhánh sau khi xem lại (nhánh dài, nên cân nhắc tách thành nhiều yêu cầu hợp nhất).</li>
+<li><b>Quyết định vận hành:</b> bật lại máy chủ mô hình <code>192.168.1.70</code> hoặc khởi động mô hình cục bộ (nay đang dừng) để chạy đường ống cơ khí với worker Qwen; cấp khóa SSH tới máy Windows .33 để thử cài; cho phép chạy đường ống cơ khí thật (có chi phí); cho phép push nhánh sau khi xem lại (nhánh dài, nên cân nhắc tách thành nhiều yêu cầu hợp nhất).</li>
 </ol>
 
 <h2>10. Rủi ro còn lại</h2>
