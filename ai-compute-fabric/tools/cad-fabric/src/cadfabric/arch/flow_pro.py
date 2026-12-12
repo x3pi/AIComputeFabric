@@ -381,4 +381,35 @@ def step_sun(pd, rev, p, log):
     return {"openings": len(rep.get("openings") or []), "location": loc.get("name"), "location_status": loc.get("status"), "west_sun_warnings": len(rep.get("west_sun_warnings") or [])}
 
 
-FUNCS = {"site": step_site, "codecheck": step_codecheck, "coordination": step_coordination, "sun": step_sun, "documents": step_documents, "decisions": step_decisions}
+# ================================================================ structure + permit
+def step_structure(pd, rev, p, log):
+    """Compare a structural engineer's results (inputs/data/structure_calc) with the model. Waits for data; never certifies."""
+    from . import struct_import as SI
+    from .lib_store import load_engineering_rules
+    spec = _spec(pd, rev)
+    rep = SI.build_report(pd, rev, spec, load_engineering_rules(spec=spec)["structure_import"], DN.load_signers(pd))
+    out = os.path.join(_rdir(pd, rev), "build", "structure_check.json")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(rep, f, ensure_ascii=False, indent=1)
+    log("🏗️ kết cấu: %s — %s" % (rep["status"], rep.get("message")))
+    return {"status": rep["status"], "counts": rep.get("counts")}
+
+
+def step_permit(pd, rev, p, log):
+    """Permit pack folder documents/ho_so_xin_phep/ with INDEX.md: what exists, what is missing, what waits for a person."""
+    from . import permit_pack as PP
+    from .lib_store import load_permit_requirements
+    spec = _spec(pd, rev)
+    ap = (_rd(os.path.join(_rdir(pd, rev), "approvals.json")) or {}).get("approvals") or {}
+    rep = PP.assess(pd, rev, load_permit_requirements(spec=spec), DN.needs(pd, rev), ap, spec_sha(spec), DN.load_signers(pd))
+    out = os.path.join(_rdir(pd, rev), "documents")
+    os.makedirs(out, exist_ok=True)
+    b = PP.build(pd, rev, rep, os.path.join(out, "ho_so_xin_phep"))
+    with open(os.path.join(out, "ho_so_xin_phep.json"), "w", encoding="utf-8") as f:
+        json.dump(rep, f, ensure_ascii=False, indent=1)
+    log("📋 hồ sơ xin phép: %s; sẵn sàng nộp: %s; chép %d tệp" % (rep["counts"], "CÓ" if rep["ready_to_submit"] else "CHƯA", b["copied"]))
+    return {"counts": rep["counts"], "ready_to_submit": rep["ready_to_submit"], "copied": b["copied"]}
+
+
+FUNCS = {"site": step_site, "structure": step_structure, "permit": step_permit, "codecheck": step_codecheck, "coordination": step_coordination, "sun": step_sun, "documents": step_documents, "decisions": step_decisions}

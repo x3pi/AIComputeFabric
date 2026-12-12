@@ -112,7 +112,7 @@ class TestAutoStudioAutopilot(unittest.TestCase):
                     json.dump(spec, fo)
                 return {"to_rev": to_rev}
 
-            _new = mock.patch.dict(_D.STEP_FUNCS, {k: (lambda pd, rev, p, log: {}) for k in ("site", "codecheck", "coordination", "sun", "documents", "decisions")})
+            _new = mock.patch.dict(_D.STEP_FUNCS, {k: (lambda pd, rev, p, log: {}) for k in ("site", "codecheck", "coordination", "sun", "structure", "documents", "permit", "decisions")})
             _new.start()                                   # the 12-12 steps read real files; this test mocks every file-writing stage
             self.addCleanup(_new.stop)
             fake_build = {

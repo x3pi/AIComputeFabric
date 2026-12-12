@@ -208,5 +208,11 @@
     "comfort_target_mm": 620,
     "comfort_max_mm": 650,
     "_note": "công thức bậc thang 2h+b (mm): bậc cao mặc định 290 khi tầng ≥ tall_storey_h_mm, ngoài khoảng comfort thì tính lại theo comfort_target"
+  },
+  "structure_import": {
+    "utilization_limit": 1.0,
+    "size_tolerance_mm": 0.5,
+    "list_limit": 200,
+    "_note": "utilization_limit: hệ số sử dụng (nhu cầu/khả năng) của bản tính kỹ sư; >limit thì ghi vượt khả năng. size_tolerance_mm: sai số làm tròn khi so tiết diện."
   }
 }

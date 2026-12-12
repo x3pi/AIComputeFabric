@@ -95,6 +95,19 @@
    "evidence": "flow_pro.step_sun chạy arch/sun_study.py: vị trí mặt trời NOAA + bắn tia qua mô hình IFC để tính tự che nắng",
    "serves": []
   },
+  "structure": {
+   "requires": [
+    "design_spec.json"
+   ],
+   "uses": [
+    "inputs/data/structure_calc"
+   ],
+   "produces": [
+    "build/structure_check.json"
+   ],
+   "evidence": "flow_pro.step_structure chạy arch/struct_import.py: so bảng kết quả của kỹ sư với cột/dầm/móng trong design_spec",
+   "serves": []
+  },
   "render": {
    "requires": [
     "design_spec.json"
@@ -162,6 +175,25 @@
     "documents/thuyet_minh.md"
    ],
    "evidence": "flow_pro.step_documents liệt kê drawings/ và dựng thuyết minh từ các tệp của revision",
+   "serves": []
+  },
+  "permit": {
+   "requires": [
+    "design_spec.json"
+   ],
+   "uses": [
+    "drawings",
+    "build/structure_check.json",
+    "build/codecheck.md",
+    "site/site_intake.json",
+    "cost/estimate.json",
+    "approvals.json"
+   ],
+   "produces": [
+    "documents/ho_so_xin_phep.json",
+    "documents/ho_so_xin_phep/INDEX.md"
+   ],
+   "evidence": "flow_pro.step_permit chạy arch/permit_pack.py theo permit_requirements.json",
    "serves": []
   },
   "studio": {

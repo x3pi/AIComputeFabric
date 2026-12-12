@@ -117,6 +117,21 @@
       }
     },
     {
+      "id": "structure",
+      "name_vi": "Đối chiếu kết quả tính kết cấu của kỹ sư với mô hình (không thẩm tra)",
+      "short_vi": "Kết cấu KS",
+      "role": "KCS",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "build/structure_check.json"
+      ],
+      "params": {},
+      "params_help": {
+        "_": "Đọc inputs/data/structure_calc/structure_results.csv|json do kỹ sư cung cấp. Chưa có thì ghi 'chờ dữ liệu'. Máy không xác nhận kết cấu an toàn."
+      }
+    },
+    {
       "id": "render",
       "name_vi": "Ảnh kiểm tra nhanh (Cycles, khối thiết kế)",
       "short_vi": "Ảnh nhanh",
@@ -203,6 +218,22 @@
         "documents/thuyet_minh.md"
       ],
       "params": {}
+    },
+    {
+      "id": "permit",
+      "name_vi": "Bộ hồ sơ xin phép: mục lục, tệp có sẵn, phần còn thiếu/chờ ký",
+      "short_vi": "Hồ sơ phép",
+      "role": "CNDA",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "documents/ho_so_xin_phep.json",
+        "documents/ho_so_xin_phep/INDEX.md"
+      ],
+      "params": {},
+      "params_help": {
+        "_": "Danh mục là bản tham khảo của công ty (permit_requirements.json), đối chiếu với thủ tục địa phương. Máy không lập đơn, không ký."
+      }
     },
     {
       "id": "studio",

@@ -174,6 +174,20 @@ def load_sun_rules(company_dir=None, spec=None):
     return rules
 
 
+def load_permit_requirements(company_dir=None, spec=None):
+    """Permit-pack checklist (items, file patterns, owner data needs, sign roles): data. Layers: base <- <company_dir>/permit_requirements.json <- spec["permit_overrides"].
+    Lists replace (not merge) so an office can drop or reorder items."""
+    company_dir = office_dir(company_dir)
+    with open(os.path.join(_base_dir(), "norms_materials", "permit_requirements.json"), encoding="utf-8") as f:
+        rules = json.load(f)
+    if company_dir and os.path.isfile(os.path.join(company_dir, "permit_requirements.json")):
+        with open(os.path.join(company_dir, "permit_requirements.json"), encoding="utf-8") as f:
+            rules = _deep_merge(rules, json.load(f))
+    if spec and isinstance(spec.get("permit_overrides"), dict):
+        rules = _deep_merge(rules, spec["permit_overrides"])
+    return rules
+
+
 _ENG_BASE = None
 
 
