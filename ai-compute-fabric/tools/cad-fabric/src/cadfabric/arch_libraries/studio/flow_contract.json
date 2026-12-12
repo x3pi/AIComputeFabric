@@ -65,6 +65,22 @@
    "evidence": "flow_pro.step_codecheck đọc build/check_report.json và design_rules_vn.json (status từng ngưỡng)",
    "serves": []
   },
+  "coordination": {
+   "requires": [
+    "build/design.ifc"
+   ],
+   "uses": [
+    "design_spec.json",
+    "build/check_report.json"
+   ],
+   "produces": [
+    "build/clash_report.json",
+    "build/clash_report.csv",
+    "build/clash.bcf"
+   ],
+   "evidence": "flow_pro.step_coordination chạy arch/clash3d.py (ifcopenshell + OCP) trên build/design.ifc theo clash_rules.json",
+   "serves": []
+  },
   "render": {
    "requires": [
     "design_spec.json"

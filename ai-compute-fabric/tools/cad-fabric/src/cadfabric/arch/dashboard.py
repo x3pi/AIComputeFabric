@@ -434,7 +434,7 @@ def _step_package(pd, rev, p, log):
 from . import flow_pro as _FP  # noqa: E402 - professional-grade steps (site, codecheck, documents, decisions)
 
 # Canonical order (validate_flow keeps it): each step uses the outputs of the ones before it.
-STEP_FUNCS = {"interior": _step_interior, "site": _FP.step_site, "build": _step_build, "codecheck": _FP.step_codecheck,
+STEP_FUNCS = {"interior": _step_interior, "site": _FP.step_site, "build": _step_build, "codecheck": _FP.step_codecheck, "coordination": _FP.step_coordination,
               "render": _step_render, "archviz": _step_archviz, "scorecard": _step_scorecard, "documents": _FP.step_documents,
               "studio": _step_studio, "requirements": _step_requirements, "decisions": _FP.step_decisions, "package": _step_package}
 

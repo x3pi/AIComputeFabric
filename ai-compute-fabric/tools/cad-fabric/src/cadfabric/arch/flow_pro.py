@@ -9,6 +9,7 @@ import json
 import os
 import re
 
+from .. import tunables
 from . import data_needs as DN
 
 _STD = re.compile(r"(?:TCVN|QCVN)\s?\d+(?:[.-]\d+)*(?::\d{4})?(?:/[A-Za-zĐđ]+)?(?:\s?SĐ\s?\d+:\d{4})?")
@@ -323,4 +324,35 @@ def step_decisions(pd, rev, p, log):
     return {"release_ready": doc["release_ready"], "blockers": doc["blockers"]}
 
 
-FUNCS = {"site": step_site, "codecheck": step_codecheck, "documents": step_documents, "decisions": step_decisions}
+# ================================================================ coordination
+def step_coordination(pd, rev, p, log):
+    """3D clash report KT–KC–MEP on build/design.ifc. Runs in the architecture Python (ifcopenshell + OCP), so it works from any host venv."""
+    import subprocess
+    import sys
+    import tempfile
+    from . import sandbox
+    from ..cq_backend import NOWIN
+    from .lib_store import load_clash_rules
+    rd = _rdir(pd, rev)
+    ifc = os.path.join(rd, "build", "design.ifc")
+    if not os.path.isfile(ifc):
+        raise RuntimeError("chưa có build/design.ifc: chạy bước build trước")
+    py = sandbox.local_arch_python()
+    out = os.path.join(rd, "build")
+    rules = load_clash_rules(spec=_spec(pd, rev))
+    with tempfile.TemporaryDirectory(prefix="cf-clash-") as t:
+        rp = os.path.join(t, "rules.json")
+        with open(rp, "w", encoding="utf-8") as f:
+            json.dump(rules, f)
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join([os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))] + [x for x in [os.environ.get("PYTHONPATH")] if x]))
+        r = subprocess.run([py, "-m", "cadfabric.arch.clash3d", ifc, out, "--rules", rp, "--name", str(_spec(pd, rev).get("project_id") or "cadfabric")],
+                           capture_output=True, text=True, timeout=tunables.get("arch.clash_timeout_s", pd), env=env, **NOWIN)
+    if r.returncode != 0:
+        raise RuntimeError("kiểm va chạm lỗi (%s): %s" % (py, (r.stderr or r.stdout)[-600:]))
+    rep = _rd(os.path.join(out, "clash_report.json")) or {}
+    c = rep.get("counts") or {}
+    log("💥 va chạm 3D: %s cứng (hard), %s thiết bị gắn bề mặt (soft), %s cấu kiện, %ss" % (c.get("hard"), c.get("soft"), c.get("elements"), rep.get("seconds")))
+    return {"hard": c.get("hard"), "soft": c.get("soft"), "total": c.get("total"), "by_pair": c.get("by_pair"), "elements": c.get("elements"), "seconds": rep.get("seconds")}
+
+
+FUNCS = {"site": step_site, "codecheck": step_codecheck, "coordination": step_coordination, "documents": step_documents, "decisions": step_decisions}

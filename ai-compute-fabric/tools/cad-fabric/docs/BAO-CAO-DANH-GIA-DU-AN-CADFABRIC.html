@@ -35,7 +35,7 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 
 <div class="kpi">
 <div><b>74.603</b><span>dòng mã Python (190 tệp)</span></div>
-<div><b>1.247</b><span>test trên môi trường kiến trúc</span></div>
+<div><b>1.251</b><span>test trên môi trường kiến trúc</span></div>
 <div><b>18/18</b><span>cổng kiểm đạt ở dự án <code>v037</code></span></div>
 <div><b>46 phút</b><span>một lần chạy đủ 12 bước</span></div>
 </div>
@@ -101,6 +101,7 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <tr><th>Môi trường</th><th>Lỗi trước (mã cũ)</th><th>Lỗi sau</th><th>Lỗi do thay đổi mới</th></tr>
 <tr><td>Python máy chủ</td><td>51</td><td>52 (gồm 1 test thứ tự bước; đã sửa, chạy riêng: OK)</td><td class="ok">0</td></tr>
 <tr><td><code>.venv-arch</code></td><td>38 / 1.209 test</td><td>33 / 1.247 test (sau khi thêm <code>pypdf</code>); lần chạy đủ cuối cùng: tập lỗi giống hệt tập lỗi có sẵn</td><td class="ok">0</td></tr>
+<tr><td colspan="4">Sau khi thêm bước 13, lần chạy đủ thấy 3 lỗi mới do chính bước này (2 test cứng danh sách bước, 1 test cấm chạy tiến trình có cửa sổ); đã sửa, 115 test liên quan đạt; <b>chưa chạy lại toàn bộ lần cuối</b>.</td></tr>
 <tr><td><code>.venv</code></td><td>20</td><td>20 / 1.125 test; tập lỗi giống hệt trước đợt thay đổi</td><td class="ok">0</td></tr>
 </table>
 <p>Lỗi còn lại có sẵn từ trước, nguyên nhân thấy trong log: thiếu <code>cadquery</code> trong môi trường kiến trúc (5), CAD worker bị crash/hết bộ nhớ (3), xung đột phiên bản thư viện OCP (1), và các test <code>fabric</code>, <code>materials_3d</code>, <code>scene3d</code> phụ thuộc môi trường/mạng. Tôi không cài <code>cadquery</code> vào môi trường kiến trúc vì sẽ xung đột với thư viện OCP đang dùng.</p>
@@ -121,7 +122,7 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <li><span class="tag">ĐO</span> Bản cài ở cổng 8900 là cài dạng liên kết thẳng vào mã nguồn. Đã sao lưu mã cũ vào <code>~/.local/share/cadfabric-app/backup-before-0.36.1-20261212</code> (kèm danh sách thư viện và lệnh quay lại trong <code>README.txt</code>), khởi động lại tiến trình, kiểm: trang chủ, <code>/studio</code>, khung "Cần bạn cung cấp", <code>data_needs</code>, <code>/api/pipelines</code> đều trả 200 (≤ 12 ms); token đang tắt trên localhost đúng cấu hình.</li>
 <li><span class="tag">ĐO</span> Đã khởi động lại 8900 lần thứ hai sau các thay đổi cuối (cùng bản sao lưu để quay lại); các API chính vẫn 200.</li>
 <li><span class="tag">CHƯA KIỂM</span> Không chạy thử một bước trên ứng dụng 8900 vì sẽ ghi vào dự án thật <code>duong-ong-thu</code> của người dùng; các bước đã được chạy thật trên bản sao.</li>
-<li><span class="tag">CHƯA KIỂM</span> Windows (máy .33): SSH bị từ chối (không có khóa đăng nhập từ máy này) nên chưa thử cài, "Khung chat", đường dẫn tiếng Việt, dừng tiến trình trên Windows.</li>
+<li>Thử trên Windows: <b>đã bỏ khỏi phạm vi</b> theo yêu cầu của chủ dự án (không phải tiêu chí).</li>
 <li>Máy chủ mô hình ngôn ngữ <code>192.168.1.70:18080</code> đang tắt, và mô hình cục bộ trên máy này ở trạng thái dừng;  hai lệnh gọi chấm điểm bằng mô hình ở bước diễn họa báo lỗi kết nối, các bước vẫn hoàn thành nhưng thiếu điểm phê bình mô hình.</li>
 </ul>
 
@@ -138,6 +139,15 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 </table>
 <p>Kiểm độc lập bằng CadQuery trên file STEP: hộp bao 60×40×5, đúng 4 mặt trụ Ø6,0 ở tâm (8,8), (8,32), (52,8), (52,32). Thể tích 11.415,76 mm³ thấp hơn công thức thô 11.434,51 mm³ là 18,75 mm³ do vát mép 0,3 mm có trong kế hoạch. Tổng chi phí cố vấn khoảng 0,04 USD (đọc từ bộ đếm của công cụ). Một lần chạy chưa đủ để kết luận chung về độ tin cậy của Haiku làm worker.</p>
 <p><b>Lần chạy đầu thất bại và tìm ra 3 lỗi của chính hệ thống</b> (đều đã sửa, có test): (1) khi máy chủ mô hình tắt thì treo hơn 5 phút không báo lỗi (hai vòng thử lại trùng lặp, không có timeout kết nối riêng); (2) <code>mech_check</code> báo đạt khi chưa kiểm được gì (<code>None == None</code>); (3) yêu cầu ghi <code>PLT-01</code> còn mô hình đặt tên <code>PLT01</code> làm trượt oan nên nay có khớp tên lỏng. Trong lúc sửa (3) tôi làm hỏng nhất thời mọi phép đo (module <code>reqcheck</code> được chép đơn lẻ vào hộp cát nên không được phép import theo package); lỗi đó bị lần chạy thật bắt được, đã sửa, và có test bảo vệ để không lặp lại.</p>
+
+<h2>7b-2. Bước mới: kiểm va chạm 3D Kiến trúc–Kết cấu–MEP <span class="tag">ĐO</span></h2>
+<p>Đường ống nay có <b>13 bước</b>: thêm <code>coordination</code> sau <code>codecheck</code>. Bước này đọc <code>build/design.ifc</code>, dựng lưới từng cấu kiện, phân bộ môn theo lớp IFC, lọc thô bằng hộp bao rồi tính <b>thể tích giao chính xác</b> bằng phép giao khối (OCP). Ra: <code>clash_report.json</code>, <code>.csv</code> và <code>clash.bcf</code> (BCF 2.1, mở được trong phần mềm phối hợp BIM). Quy tắc nằm trong dữ liệu <code>clash_rules.json</code> (bộ môn theo lớp IFC, cặp được bỏ qua như tường–cột, ngưỡng xuyên, thể tích tối thiểu), ghi đè được theo văn phòng hoặc từng thiết kế; không có hằng số trong mã. Máy chỉ báo cáo, người phối hợp quyết định va chạm nào chấp nhận.</p>
+<ul>
+<li><b>Kiểm bằng đáp án biết trước</b> (IFC dựng tay, các khối vuông): ống xuyên tường cho thể tích giao 2.000.000 mm³ (sai lệch ≤ 0,1 %); ống đi sát mà không chạm, cột chạm mặt tường không bị tính; đèn âm sàn được xếp "soft". 4 test; thử đột biến (bỏ lọc ngưỡng, bỏ lọc thể tích) làm test đỏ.</li>
+<li><b>Trên thiết kế thật</b> (<code>banh-cuon-cao-bang-bim</code> rev2, 941 cấu kiện): 4 giây; 474 va chạm, trong đó <b>299 cứng</b> và 175 thiết bị gắn bề mặt (đèn, ổ cắm × sàn/trần/tường). Nhóm cứng nhiều nhất: máng cáp × trần (84), máng cáp × tường (49), ống × sàn (43), dầm × trần (24). Đây là danh sách để người phối hợp xem, <b>chưa phải kết luận lỗi thiết kế</b>: nhiều ca có thể là lỗ chờ chưa được mô hình hóa trong IFC. Chưa đối chiếu với phần mềm phối hợp khác.</li>
+<li>Chạy được từ bản cài của ứng dụng (venv của app không có <code>ifcopenshell</code>) vì bước gọi Python kiến trúc riêng. Giới hạn thời gian chỉnh được (<code>arch.clash_timeout_s</code>).</li>
+</ul>
+<p>Số bước chạy đo đủ ở mục 2 là 12 bước; bước 13 mới được đo riêng như trên, chưa chạy lại trọn 13 bước.</p>
 
 <h2>7c. Hardcode: khảo sát và giải pháp <span class="tag">ĐO</span></h2>
 <p>Quét 190 tệp mã theo 5 mẫu hardcode. <b>Không có</b> địa chỉ IP, đường dẫn <code>/mnt</code> hay <code>/home/&lt;người dùng&gt;</code> của máy nào trong mã (4 chỗ khớp mẫu đều là đường dẫn bên trong container Docker). URL, mô hình, khóa, đường dẫn Blender đi qua <code>config.py</code>; luật nghiệp vụ kiến trúc nằm trong 37 tệp JSON có ghi đè theo lớp.</p>
@@ -158,7 +168,6 @@ Cách đọc: <span class="tag">ĐO</span> đã chạy/đếm trong đợt này 
 <tr><td>Chạy trọn 12 bước thật, kiểm đầu ra, có thời gian</td><td class="ok">ĐẠT</td><td>Mục 2</td></tr>
 <tr><td>16/16 cổng trên demo gốc sau dựng lại</td><td class="no">CHƯA</td><td>Chỉ dự án <code>v037</code> đạt 18/18; thiết kế cũ cần dựng lại (mục 3)</td></tr>
 <tr><td>Bản cài 8900 cập nhật, có sao lưu và lệnh quay lại</td><td class="ok">ĐẠT</td><td>Mục 7</td></tr>
-<tr><td>Đã thử trên Windows</td><td class="no">CHƯA KIỂM</td><td>Không truy cập được máy .33</td></tr>
 <tr><td>Nhánh lỗi, giới hạn tải, bảo mật đường dẫn</td><td class="ok">ĐẠT</td><td>Mục 4, 6</td></tr>
 <tr><td>Khung "Cần bạn cung cấp" nêu mục đủ và mục chờ</td><td class="ok">ĐẠT</td><td>Trên 8900: 0 đủ, 2 giả định, 4 thiếu (dự án thật chưa có dữ liệu)</td></tr>
 <tr><td>Đường ống cơ khí chạy thật</td><td class="ok">ĐẠT</td><td>9/9 bước xong, 19/19 phép kiểm, 6/6 cổng B-Rep; kiểm độc lập hình học khớp (mục 7b). Mới thử một bài đơn giản</td></tr>

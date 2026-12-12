@@ -85,6 +85,23 @@
       "params": {}
     },
     {
+      "id": "coordination",
+      "name_vi": "Phối hợp 3D: va chạm KT–KC–MEP trên IFC (báo cáo, không tự sửa)",
+      "short_vi": "Va chạm 3D",
+      "role": "BIM_C",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "build/clash_report.json",
+        "build/clash_report.csv",
+        "build/clash.bcf"
+      ],
+      "params": {},
+      "params_help": {
+        "_": "Quy tắc (bộ môn theo lớp IFC, cặp bỏ qua, ngưỡng) ở clash_rules.json, ghi đè theo văn phòng/thiết kế. hard = va chạm thật cần xử lý; soft = thiết bị gắn/âm vào bề mặt (đèn, ổ cắm…). Máy chỉ báo cáo, người phối hợp quyết định."
+      }
+    },
+    {
       "id": "render",
       "name_vi": "Ảnh kiểm tra nhanh (Cycles, khối thiết kế)",
       "short_vi": "Ảnh nhanh",

@@ -87,6 +87,13 @@
       "max": 200,
       "unit": "lần",
       "doc": "Số lần thử lại riêng cho lỗi KẾT NỐI (máy chủ mô hình tắt/không với tới); lỗi bận HTTP dùng mech.worker_retry_max."
+    },
+    "arch.clash_timeout_s": {
+      "value": 900,
+      "type": "int",
+      "min": 30,
+      "unit": "giây",
+      "doc": "Giới hạn thời gian bước kiểm va chạm 3D (đo: 941 cấu kiện, 557 cặp ứng viên = 3,8 s)."
     }
   }
 }

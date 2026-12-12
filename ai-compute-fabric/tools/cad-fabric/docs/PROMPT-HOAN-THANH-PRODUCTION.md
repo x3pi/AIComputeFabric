@@ -38,11 +38,11 @@
 5. Thử các nhánh lỗi: thiếu `design_spec`, thiếu `check_report`, dừng giữa chừng bằng nút Dừng, chạy lại từ giữa. Mỗi nhánh phải báo lỗi rõ, không treo, không để trạng thái nửa vời.
 6. Đường ống cơ khí: chạy thật `plan → build → check → export` trên một yêu cầu đơn giản (cần cố vấn AI và hộp cát CadQuery). Nếu cố vấn AI tốn tiền thì nêu chi phí ước và hỏi chủ dự án trước khi chạy. Không chạy được thì ghi "chưa kiểm chứng".
 
-## GIAI ĐOẠN 4 — Cài đặt và Windows
+## GIAI ĐOẠN 4 — Cài đặt (phạm vi Windows đã bỏ theo yêu cầu chủ dự án 2026-12-12)
 
 1. Sao lưu bản cài ở cổng 8900 (đường dẫn + checksum) và ghi lệnh quay lại.
 2. Dựng gói cài (cùng cách đã dùng cho bộ cài Windows ngoại tuyến), cài lên bản 8900, kiểm: trang chủ, `/studio`, khung "Cần bạn cung cấp", chạy một bước, token tắt trên localhost.
-3. Thử trên máy Windows .33 theo quy trình cũ: cài, mở, chạy một dự án; kiểm nút "Khung chat" (cửa sổ pywebview), đường dẫn có dấu tiếng Việt, dừng tiến trình đúng. Không với tới Windows thì ghi "chưa kiểm chứng trên Windows".
+3. ~~Thử trên máy Windows .33~~ — ĐÃ BỎ khỏi phạm vi (không còn là tiêu chí).
 4. Có lỗi thì quay lại bản sao lưu và báo.
 
 ## GIAI ĐOẠN 5 — Độ bền vận hành
@@ -85,7 +85,7 @@ Làm theo thứ tự; mỗi bước có hợp đồng vào/ra, test, và MỘT c
 - [ ] Toàn bộ test: 0 lỗi do thay đổi mới; lỗi có sẵn được liệt kê kèm nguyên nhân.
 - [ ] Đã chạy trọn 12 bước thật trên một dự án thật, đầu ra kiểm bằng mắt/công cụ, có số đo thời gian.
 - [ ] 16/16 cổng đạt trên dự án demo gốc sau dựng lại.
-- [ ] Bản cài 8900 đã cập nhật, có sao lưu và lệnh quay lại; Windows đã thử hoặc ghi rõ chưa thử.
+- [ ] Bản cài 8900 đã cập nhật, có sao lưu và lệnh quay lại (Windows ngoài phạm vi).
 - [ ] Các nhánh lỗi, giới hạn tải lên, bảo mật đường dẫn đã được thử.
 - [ ] Khung "Cần bạn cung cấp" nêu mục đã đủ và mục còn chờ chủ dự án.
 - [ ] Kết luận cuối ghi riêng 2 mức:

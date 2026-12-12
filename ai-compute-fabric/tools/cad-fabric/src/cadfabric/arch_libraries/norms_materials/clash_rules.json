@@ -1,0 +1,183 @@
+{
+  "library": "clash_rules",
+  "version": "2026.12.12",
+  "status": "PRELIMINARY_DESIGN_RULES",
+  "disclaimer": "Bảng bộ môn và cặp bỏ qua là quy tắc công ty để rà va chạm phương án; KS phối hợp BIM quyết định va chạm nào chấp nhận. Ghi đè: <company_dir>/clash_rules.json hoặc spec['clash_overrides'].",
+  "disciplines": {
+    "ARC": [
+      "IfcWall",
+      "IfcWallStandardCase",
+      "IfcSlab",
+      "IfcDoor",
+      "IfcWindow",
+      "IfcCovering",
+      "IfcRailing",
+      "IfcStairFlight",
+      "IfcStair",
+      "IfcRoof",
+      "IfcCurtainWall",
+      "IfcPlate"
+    ],
+    "STR": [
+      "IfcColumn",
+      "IfcBeam",
+      "IfcFooting",
+      "IfcPile",
+      "IfcMember"
+    ],
+    "MEP": [
+      "IfcPipeSegment",
+      "IfcPipeFitting",
+      "IfcDuctSegment",
+      "IfcDuctFitting",
+      "IfcCableCarrierSegment",
+      "IfcCableCarrierFitting",
+      "IfcCableSegment",
+      "IfcFlowSegment",
+      "IfcFlowFitting",
+      "IfcFlowTerminal",
+      "IfcUnitaryEquipment",
+      "IfcSanitaryTerminal",
+      "IfcElectricDistributionBoard",
+      "IfcSwitchingDevice",
+      "IfcLightFixture",
+      "IfcOutlet"
+    ]
+  },
+  "pairs": [
+    [
+      "ARC",
+      "STR"
+    ],
+    [
+      "ARC",
+      "MEP"
+    ],
+    [
+      "STR",
+      "MEP"
+    ]
+  ],
+  "ignore_ifc_pairs": [
+    [
+      "IfcWall",
+      "IfcDoor"
+    ],
+    [
+      "IfcWall",
+      "IfcWindow"
+    ],
+    [
+      "IfcWallStandardCase",
+      "IfcDoor"
+    ],
+    [
+      "IfcWallStandardCase",
+      "IfcWindow"
+    ],
+    [
+      "IfcSlab",
+      "IfcColumn"
+    ],
+    [
+      "IfcSlab",
+      "IfcBeam"
+    ],
+    [
+      "IfcSlab",
+      "IfcFooting"
+    ],
+    [
+      "IfcSlab",
+      "IfcStairFlight"
+    ],
+    [
+      "IfcWall",
+      "IfcColumn"
+    ],
+    [
+      "IfcWall",
+      "IfcBeam"
+    ],
+    [
+      "IfcWall",
+      "IfcFooting"
+    ],
+    [
+      "IfcWall",
+      "IfcStairFlight"
+    ]
+  ],
+  "tolerance_mm": 5.0,
+  "min_volume_mm3": 500.0,
+  "max_candidate_pairs": 20000,
+  "max_reported": 500,
+  "_note": "tolerance_mm: độ xuyên tối thiểu trên MỌI trục để tính là va chạm cứng (chạm mặt/sai số < ngưỡng không tính). min_volume_mm3: thể tích giao tối thiểu. Cặp trong ignore_ifc_pairs là liên kết có chủ ý (tường-cột, sàn-dầm…); xóa dòng để kiểm.",
+  "soft_ifc_pairs": [
+    [
+      "IfcLightFixture",
+      "IfcSlab"
+    ],
+    [
+      "IfcLightFixture",
+      "IfcCovering"
+    ],
+    [
+      "IfcLightFixture",
+      "IfcWall"
+    ],
+    [
+      "IfcLightFixture",
+      "IfcWallStandardCase"
+    ],
+    [
+      "IfcOutlet",
+      "IfcSlab"
+    ],
+    [
+      "IfcOutlet",
+      "IfcCovering"
+    ],
+    [
+      "IfcOutlet",
+      "IfcWall"
+    ],
+    [
+      "IfcOutlet",
+      "IfcWallStandardCase"
+    ],
+    [
+      "IfcSwitchingDevice",
+      "IfcSlab"
+    ],
+    [
+      "IfcSwitchingDevice",
+      "IfcCovering"
+    ],
+    [
+      "IfcSwitchingDevice",
+      "IfcWall"
+    ],
+    [
+      "IfcSwitchingDevice",
+      "IfcWallStandardCase"
+    ],
+    [
+      "IfcElectricDistributionBoard",
+      "IfcSlab"
+    ],
+    [
+      "IfcElectricDistributionBoard",
+      "IfcCovering"
+    ],
+    [
+      "IfcElectricDistributionBoard",
+      "IfcWall"
+    ],
+    [
+      "IfcElectricDistributionBoard",
+      "IfcWallStandardCase"
+    ]
+  ],
+  "_note_soft": "soft = thiết bị gắn/âm vào bề mặt (đèn, ổ cắm, công tắc, tủ điện × sàn/trần/tường): thường chủ ý nhưng vẫn liệt kê để KS phối hợp xác nhận chi tiết lắp; hard = còn lại."
+}
