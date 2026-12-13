@@ -181,11 +181,11 @@ function applyBasket3d(){removedIds=new Set();for(const it of BK.items||[])for(c
  GH_BASE=gh;if(H3){if(H3.setPartOffsets)H3.setPartOffsets(off);if(H3.setGhosts)H3.setGhosts(gh);floors3d();$("vnote").textContent=editable()?"Kéo một món trên sàn để dời · bấm để chọn · sửa là thấy ngay (viền cam = món mới), xong thì bấm 💾 Lưu.":"Bấm vào một món hoặc cửa trong mô hình 3D để xem."}}
 async function quickApply(body,label,done,selId){if(SAVING){note("Đang lưu bản mới, đợi vài giây rồi sửa tiếp.",1);return}body.rev=S.rev;
  const r=await api("/api/arch/furnish/propose",body),d=r.d||{},pv=d.preview||{};
- const bad=!r.ok||d.ok===false||(pv.errors||[]).length||(pv.new_failures||[]).length||(pv.warnings||[]).length;
+ const bad=!r.ok||d.ok===false||(pv.errors||[]).length||(pv.new_failures||[]).length;      // warnings (overlap, stair...) never block: shown in the toast
  if(bad){applyBasket3d();const b2=Object.assign({},body);delete b2.rev;propose(b2,label);return}      // back to the built state; the dialog says why
  const a=await api("/api/arch/basket/add",{rev:S.rev,patch:d.patch,label,by:whoName(),price_delta_vnd:d.price_delta_vnd||0});
  if(!a.ok||a.d.error){applyBasket3d();note(esc((a.d&&a.d.error)||"không áp dụng được"),1);return}
- note(esc((done||"Đã áp dụng: "))+esc(label)+(d.zone?" — "+esc(zoneTxt(d.zone)):"")+(ROLE==="staff"?" — tự lưu sau vài giây.":" — xong thì gửi đề xuất."),0,a.d.last);await load(S.rev);if(selId&&H3)quiet(()=>H3.selectPart(selId,false));scheduleAuto()}
+ note(esc((done||"Đã áp dụng: "))+esc(label)+(d.zone?" — "+esc(zoneTxt(d.zone)):"")+(ROLE==="staff"?" — tự lưu sau vài giây.":" — xong thì gửi đề xuất.")+((pv.warnings||[]).length?'<div class="small" style="color:var(--warn)">'+pv.warnings.slice(0,2).map(w=>esc(w.text||w)).join("<br>")+"</div>":""),0,a.d.last);await load(S.rev);if(selId&&H3)quiet(()=>H3.selectPart(selId,false));scheduleAuto()}
 function quickMove(id,dx,dy,info){const f=findAny(id),name=shortName(f?f.it.name:id),p=f&&f.it.pos_mm||[0,0],dz=info&&info.dz||0;
  const b={kind:"move",target_id:id,dx_mm:dx,dy_mm:dy,pos_mm:[p[0]+dx,p[1]+dy],snap:!(info&&info.alt)&&!(dz&&!dx&&!dy)};if(dz)b.z_mm=(p[2]||0)+dz;
  return quickApply(b,(dz?(dx||dy?"Dời và nâng: ":dz>0?"Nâng lên: ":"Hạ xuống: "):"Dời: ")+name+(dz?" ("+(dz>0?"+":"")+dz/10+" cm)":""),"Đã dời: ",id)}

@@ -200,8 +200,9 @@ def _step(spec: dict, op: dict) -> None:
         pass
 
 
-def validate_patch(spec: dict, patch: dict) -> list:
-    """-> [{index, op, error}] in Vietnamese; empty = every operation is applicable."""
+def validate_patch(spec: dict, patch: dict, soft: list = None) -> list:
+    """-> [{index, op, error}] in Vietnamese; empty = every operation is applicable. Overlapping another item or a stair does not block (free placement):
+    those notes go to `soft` when a list is given, and are dropped otherwise."""
     errs = []
     cat = None
     ops = (patch or {}).get("operations")
@@ -216,6 +217,10 @@ def validate_patch(spec: dict, patch: dict) -> list:
 
         def bad(msg):
             errs.append({"index": i, "op": k, "error": msg})
+
+        def note_(msg):
+            if soft is not None:
+                soft.append(msg)
         if k not in OPS and k not in LEGACY_OPS:
             bad("thao tác không có trong danh sách cho phép")
             continue
@@ -237,11 +242,11 @@ def validate_patch(spec: dict, patch: dict) -> list:
                     z = _mount_z(st, cat[op["sku"]])
                     hit = clash_ids(spec, st["id"], [pos[0], pos[1], z], op["sku"], op.get("rot_deg"), cat=cat)
                     if hit:
-                        bad("đồ mới đè lên %s tại vị trí (%d, %d)" % (", ".join(sorted(hit)[:3]), pos[0], pos[1]))
+                        note_("đồ mới đè lên %s tại vị trí (%d, %d)" % (", ".join(sorted(hit)[:3]), pos[0], pos[1]))
                     else:
                         why = outside_room(spec, st["id"], [pos[0], pos[1], z], op["sku"], op.get("rot_deg"), cat, check_room=False)
                         if why:
-                            bad("đồ mới %s" % why)
+                            note_("đồ mới %s" % why)
         elif k == "remove_element":
             coll, it = _find(spec, op.get("target_id"))
             if it is None:
@@ -278,12 +283,12 @@ def validate_patch(spec: dict, patch: dict) -> list:
                     before = clash_ids(spec, it["storey_id"], it["pos_mm"], it["sku"], it.get("rot_deg"), it["id"], cat)
                     now = clash_ids(spec, it["storey_id"], [nx, ny, z], it["sku"], rot, it["id"], cat) - before
                     if now:
-                        bad("chỗ mới đè lên %s" % ", ".join(sorted(now)[:3]))
+                        note_("chỗ mới đè lên %s" % ", ".join(sorted(now)[:3]))
                     else:
                         was = outside_room(spec, it["storey_id"], it["pos_mm"], it["sku"], it.get("rot_deg"), cat, check_room=False)
                         why = outside_room(spec, it["storey_id"], [nx, ny, z], it["sku"], rot, cat, check_room=False)
                         if why and not was:                      # a layout that already did not fit is not made a reason to refuse an unrelated move
-                            bad("chỗ mới %s" % why)
+                            note_("chỗ mới %s" % why)
             else:
                 w = next((w for w in spec.get("walls") or [] if w["id"] == it["host_wall_id"]), None)
                 off = _num(op.get("offset_mm")) if op.get("offset_mm") is not None else (float(it["offset_mm"]) + (_num(op.get("dx_mm")) or 0))
@@ -477,11 +482,12 @@ def warnings_for(spec: dict, patch: dict) -> list:
 
 def preview(spec: dict, patch: dict, project_dir: str = "") -> dict:
     """Validate and dry-run: nothing is written. -> {ok, errors, changes, gates_before/after, new_failures, fixed, locked, provisions}."""
-    errs = validate_patch(spec, patch)
+    soft = []
+    errs = validate_patch(spec, patch, soft)
     out = {"ok": False, "errors": errs, "changes": [], "new_failures": [], "fixed": [], "locked": [], "provisions": {}, "warnings": []}
     if errs:
         return out
-    out["warnings"] = warnings_for(spec, patch)
+    out["warnings"] = warnings_for(spec, patch) + [{"text": "⚠ " + m} for m in soft]
     out["changes"] = describe_patch(spec, patch)
     if project_dir:
         from .flow_locks import locked_ops

@@ -75,10 +75,13 @@ class TestGuards(unittest.TestCase):
         spec["fixtures"][-1]["pos_mm"] = [3500, 2000, 0]
         self.assertEqual(chat_edit.validate_patch(spec, furnish.swap_patch("FX-BED", "FURN-BED-KING-2000")), [])
 
-    def test_add_on_top_of_an_existing_item_is_refused(self):
+    def test_add_on_top_of_an_existing_item_is_allowed_but_noted(self):
         spec = make_spec()
         patch = {"operations": [{"op": "add_fixture", "sku": "FURN-BED-SINGLE-1200", "storey_id": "F1", "pos_mm": [1000, 2000], "rot_deg": 0}]}
-        self.assertTrue(any("đè lên" in e["error"] for e in chat_edit.validate_patch(spec, patch)))
+        soft = []
+        self.assertEqual(chat_edit.validate_patch(spec, patch, soft), [])
+        self.assertTrue(any("đè lên" in m for m in soft), soft)
+        self.assertTrue(any("đè lên" in w["text"] for w in chat_edit.preview(spec, patch)["warnings"]))   # the user is told in the preview
 
     def test_wall_hung_items_are_placed_at_their_mount_height(self):
         spec = make_spec()
@@ -227,13 +230,14 @@ class TestPlanAndRoomEdge(unittest.TestCase):
         bed0 = [f for f in furnish.state(rot)["storeys"][0]["plan"]["fixtures"] if f["id"] == "FX-BED"][0]
         self.assertEqual((bed0["w"], bed0["d"]), (bed["d"], bed["w"]))              # a quarter turn swaps the footprint
 
-    def test_dragging_an_item_anywhere_is_free_but_onto_the_stair_is_refused(self):
+    def test_dragging_an_item_anywhere_is_free_and_the_stair_is_only_noted(self):
         spec = make_spec()
         spec["stairs"] = [{"id": "ST", "storey_id": "F1", "rect_mm": [2800, 3000, 1200, 2500]}]
         self.assertEqual(chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", -800, 0)), [])      # leaves its room: allowed
         self.assertEqual(chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", -50, 0)), [])
-        onst = chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", 1800, 1500))
-        self.assertTrue(onst and "thang" in onst[0]["error"], onst)
+        soft = []
+        self.assertEqual(chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", 1800, 1500), soft), [])
+        self.assertTrue(any("thang" in m for m in soft), soft)
         self.assertEqual(chat_edit.validate_patch(spec, {"operations": [{"op": "add_fixture", "sku": "FURN-BED-KING-2000", "storey_id": "F1", "pos_mm": [100, 5000], "rot_deg": 0}]}), [])
 
     def test_the_zone_follows_the_item_wherever_it_is_put_as_a_label_only(self):
@@ -309,7 +313,9 @@ class TestDetailEditing(unittest.TestCase):
         spec = make_spec()
         spec["fixtures"].append({"id": "FX-WARD", "storey_id": "F1", "space_id": "SP-BED", "sku": "FURN-WARDROBE-SWING-1600", "pos_mm": [2800, 2000, 0], "rot_deg": 90})
         into = furnish.move_patch("FX-BED", 1000, 0)                    # bed spans 0..2025: +1000 reaches the wardrobe (x 2500..3100)
-        self.assertTrue(any("đè lên" in e["error"] for e in chat_edit.validate_patch(spec, into)))
+        soft = []
+        self.assertEqual(chat_edit.validate_patch(spec, into, soft), [])         # overlap does not block: it is only noted
+        self.assertTrue(any("đè lên" in m for m in soft), soft)
         ok = furnish.move_patch("FX-BED", 100, 0, 180)
         self.assertEqual(chat_edit.validate_patch(spec, ok), [])
         self.assertIn("xoay thành 180°", chat_edit.describe_patch(spec, ok)[0])

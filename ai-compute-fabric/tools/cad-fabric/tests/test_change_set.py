@@ -38,7 +38,12 @@ class TestSequentialValidation(unittest.TestCase):
         spec["fixtures"].append({"id": "FX-WARD", "storey_id": "F1", "space_id": "SP-BED", "sku": "FURN-WARDROBE-SWING-1600", "pos_mm": [3300, 2000, 0], "rot_deg": 90})
         step = {"op": "move_element", "target_id": "FX-BED", "dx_mm": 500, "dy_mm": 0}
         self.assertEqual(chat_edit.validate_patch(spec, {"operations": [step]}), [])
-        self.assertTrue(chat_edit.validate_patch(spec, {"operations": [step, step, step]}))   # 3 x 500 reaches the wardrobe only if the steps add up
+        soft = []
+        self.assertEqual(chat_edit.validate_patch(spec, {"operations": [step, step, step]}, soft), [])
+        self.assertTrue(any("đè lên" in m for m in soft), soft)    # 3 x 500 reaches the wardrobe only if the steps add up (noted, not refused)
+        soft = []
+        chat_edit.validate_patch(spec, {"operations": [step]}, soft)
+        self.assertEqual(soft, [])
 
 
 class TestBasket(unittest.TestCase):
@@ -54,9 +59,9 @@ class TestBasket(unittest.TestCase):
         self.assertEqual([x["label"] for x in C.load(self.pd)["items"]], ["Giường king", "Thêm tivi"])
         spot = tv["operations"][0]["pos_mm"]
         again = {"operations": [{"op": "add_fixture", "sku": "FURN-TV-65", "storey_id": "F1", "pos_mm": spot, "rot_deg": tv["operations"][0]["rot_deg"]}]}
-        with self.assertRaises(ValueError) as cm:
-            C.add(self.pd, "rev1", again, "Tivi chồng", "Lan")
-        self.assertIn("đè lên", str(cm.exception))
+        soft = []
+        self.assertEqual(chat_edit.validate_patch(C.working_spec(self.pd, "rev1"), again, soft), [])   # judged against the basket's design; overlap is only noted
+        self.assertTrue(any("đè lên" in m for m in soft), soft)
 
     def test_removing_an_item_that_a_later_one_needs_is_refused_and_an_independent_one_is_removable(self):
         C.add(self.pd, "rev1", add_tv(None), "Thêm tivi", "Lan")
