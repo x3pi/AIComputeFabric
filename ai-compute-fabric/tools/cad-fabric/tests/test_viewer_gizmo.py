@@ -53,7 +53,9 @@ class TestNoBasketForStaff(unittest.TestCase):
         self.assertIn("Không thực hiện được", self.h)
         self.assertNotIn("propose(b2,label)", self.h)
 
-    def test_staff_edits_are_saved_by_themselves_and_can_be_undone(self):
-        for needle in ("function scheduleAuto()", "async function autoSave()", "scheduleAuto();await load(S.rev)", 'id="undosv"', '"/api/arch/revert"'):
+    def test_staff_edits_stay_pending_until_the_user_presses_save(self):
+        self.assertNotIn("scheduleAuto", self.h)
+        self.assertNotIn("autoSave", self.h)
+        for needle in ("async function saveNow()", 'id="savebtn"', 'id="dropall"', 'id="undosv"', '"/api/arch/revert"'):
             self.assertIn(needle, self.h)
         self.assertIn("if(SAVING){note(", self.h)                      # no editing while the new revision is being built

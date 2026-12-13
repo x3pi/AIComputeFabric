@@ -1861,7 +1861,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   const ghostGroup = new THREE.Group();
   ghostGroup.name = "__ghosts";
   scene.add(ghostGroup);
-  const ghostMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.55, depthWrite: false });
+  const ghostMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.85, depthWrite: true });
   const ghostEdge = new THREE.LineBasicMaterial({ color: 0xb45309 });
   const ghostOk = new THREE.MeshStandardMaterial({ color: 0x22c55e, transparent: true, opacity: 0.6, depthWrite: false });
   const ghostBad = new THREE.MeshStandardMaterial({ color: 0xef4444, transparent: true, opacity: 0.6, depthWrite: false });
