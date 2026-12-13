@@ -378,7 +378,19 @@ async function drawBasket(){const items=BK.items||[];
   $("cm").disabled=true;$("res").innerHTML='<p class="mut">Đang tạo bản mới và dựng lại hồ sơ…</p>';
   const a=await api("/api/arch/basket/commit",{title:$("ttl").value,by,why:$("why").value,ack_warnings:!!($("ackw")&&$("ackw").checked)});
   if(!a.ok||a.d.error){$("res").innerHTML='<p class="err">'+esc(a.d.error||"lỗi")+"</p>";$("cm").disabled=false;return}
-  note("Đã tạo bản mới <b>"+esc(a.d.rev)+"</b> từ "+a.d.items+" thay đổi."+(a.d.build_ok===false?" Dựng lại có cổng trượt.":""));MT="edit";VIEW="";await load()}}
+  note("Đã tạo bản mới <b>"+esc(a.d.rev)+"</b> từ "+a.d.items+" thay đổi."+(a.d.build_ok===false?" Dựng lại có cổng trượt.":"")+(ROLE==="staff"?' <button id="runon">Chạy tiếp kiểm tra &amp; hồ sơ</button>':""));
+  const ro=$("runon");if(ro)ro.onclick=()=>runDown(a.d.rev);MT="edit";VIEW="";await load()}}
+// run the rest of the pipeline on a revision (codecheck -> structure: checks, no render/model), with live progress
+const DOWN_STEPS={codecheck:"Kiểm quy chuẩn",coordination:"Phối hợp MEP/kết cấu",sun:"Nắng/bóng",structure:"Kết cấu"};
+async function runDown(rev){const r=await api("/api/arch/flow/run",{rev,start:"codecheck",stop_after:"structure",by:whoName()});
+ if(!r.ok||r.d.error){note(esc((r.d&&r.d.error)||"Không chạy được (chỉ chạy được trên máy chủ).")+"",1);return}
+ open_("Chạy tiếp các bước sau bản "+rev,'<p class="small mut">Kiểm quy chuẩn → phối hợp → nắng → kết cấu. Chưa dựng ảnh render.</p><pre id="dlog" style="max-height:260px;overflow:auto;font-size:12px;background:#f6f7f9;padding:8px;border-radius:8px"></pre><p><button id="dstop">Dừng</button> <button id="dclose" hidden>Đóng</button></p>');
+ $("dstop").onclick=()=>api("/api/arch/job/stop",{});$("dclose").onclick=()=>$("dlg").close();
+ let since=0;const tick=async()=>{const j=await api("/api/arch/job?since="+since);const d=j.d||{};if(d.log&&d.log.length){$("dlog").textContent+=d.log.join("\n")+"\n";$("dlog").scrollTop=1e9;since=d.log_len}
+  if(d.status==="running"){setTimeout(tick,1500);return}
+  $("dstop").hidden=true;$("dclose").hidden=false;
+  $("dlog").textContent+=d.status==="done"?"✔ Xong.":(d.status==="stopped"?"■ Đã dừng.":"✖ "+(d.error||"lỗi"))}
+ setTimeout(tick,800)}
 // ---------------------------------------------------------------- revisions tab
 async function drawRevs(){const r=await api("/api/arch/revisions");const L=(r.d.revisions||[]).slice().reverse(),latest=r.d.latest;
  let h=(r.d.busy?'<div class="msg old">Đang có người tạo bản mới, danh sách sẽ cập nhật khi xong.</div>':"")+'<div class="room"><h3>Các bản của dự án <small>bản cũ luôn được giữ</small></h3><table class="rv">'+L.map(v=>`<tr><td><b>${esc(v.rev)}</b>${v.rev==latest?' <span class="pill ok">mới nhất</span>':""}${v.rev==S.rev?' <span class="pill">đang xem</span>':""}</td><td class="small">${esc(v.by||"")}<br><span class="mut">${esc((v.reason||"").slice(0,160)||(v.rev=="rev1"?"Bản gốc":""))}</span></td>
