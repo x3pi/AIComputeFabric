@@ -51,6 +51,25 @@ def _space_at(spec, sid, x, y):
     return best[0] if best else None
 
 
+def save_problems(spec: dict, ids=None) -> list:
+    """What stops a design from being SAVED (editing is free): an item whose position is outside the lot. `ids` limits the check to the items
+    the user touched. -> [{id, name, kind, message}]"""
+    W, D = _lot(spec)
+    out = []
+    if not W:
+        return out
+    cat = _catalog()
+    for f in spec.get("fixtures") or []:
+        if ids is not None and f.get("id") not in ids:
+            continue
+        p = f.get("pos_mm") or [0, 0]
+        if not (0 <= float(p[0]) <= W and 0 <= float(p[1]) <= D):
+            nm = (cat.get(f.get("sku")) or {}).get("name") or f.get("sku") or f.get("id")
+            out.append({"id": f["id"], "name": str(nm)[:60], "kind": "outside_lot",
+                        "message": "%s nằm ngoài lô đất (%d, %d)" % (str(nm)[:40], p[0], p[1])})
+    return out
+
+
 def zone_near(spec, sid, x, y):
     """The zone label of a point, always: the room containing it, else the nearest room of the storey however far (None only when the storey has no room).
     The zone is a statistic computed from the position; it never limits where an item may be put."""
@@ -200,6 +219,9 @@ def _step(spec: dict, op: dict) -> None:
         pass
 
 
+LOT_MARGIN_MM = 50000          # beyond this a position is a typo, not a placement
+
+
 def validate_patch(spec: dict, patch: dict, soft: list = None) -> list:
     """-> [{index, op, error}] in Vietnamese; empty = every operation is applicable. Overlapping another item or a stair does not block (free placement):
     those notes go to `soft` when a list is given, and are dropped otherwise."""
@@ -236,9 +258,12 @@ def validate_patch(spec: dict, patch: dict, soft: list = None) -> list:
                 bad("thiếu vị trí pos_mm [x, y] bằng số")
             else:
                 W, D = _lot(spec)
-                if W and not (0 <= float(pos[0]) <= W and 0 <= float(pos[1]) <= D):
-                    bad("vị trí (%d, %d) nằm ngoài lô đất %d × %d mm" % (pos[0], pos[1], W, D))
+                far_out = W and not (-LOT_MARGIN_MM <= float(pos[0]) <= W + LOT_MARGIN_MM and -LOT_MARGIN_MM <= float(pos[1]) <= D + LOT_MARGIN_MM)
+                if far_out:                                  # a typo-sized coordinate is refused; just outside the lot is allowed and noted
+                    bad("vị trí (%d, %d) cách lô đất %d × %d mm quá xa (hơn %d m)" % (pos[0], pos[1], W, D, LOT_MARGIN_MM // 1000))
                 else:
+                    if W and not (0 <= float(pos[0]) <= W and 0 <= float(pos[1]) <= D):
+                        note_("vị trí (%d, %d) nằm ngoài lô đất %d × %d mm" % (pos[0], pos[1], W, D))
                     z = _mount_z(st, cat[op["sku"]])
                     hit = clash_ids(spec, st["id"], [pos[0], pos[1], z], op["sku"], op.get("rot_deg"), cat=cat)
                     if hit:

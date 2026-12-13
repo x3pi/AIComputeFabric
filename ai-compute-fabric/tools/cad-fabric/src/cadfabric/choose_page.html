@@ -87,7 +87,12 @@ function hydrate(S){const mk=(o)=>{const set=S.alt_sets[o.alt_set]||[],cur=set.f
 async function load(rev){const q=rev||VIEW||"";const r=await api("/api/arch/furnish"+(q?"?rev="+q:""));if(!r.ok||r.d.error){$("main").innerHTML='<p class="err">'+esc(r.d.error||"không tải được")+'</p>';return}
  S=r.d;hydrate(S);numbering(S);ROLE=S.role||ROLE;VIEW=S.rev;$("proj").textContent=S.project||"";$("revl").textContent="bản "+S.rev+(editable()?"":" (bản cũ — chỉ xem)");await loadBasket();draw3d();render()}
 async function loadBasket(){const r=await api("/api/arch/basket");if(r.ok)BK=r.d;applyBasket3d()}
+let BLK=[];
 const gPending=()=>(BK.items||[]).filter(x=>x.guest);
+function blockBoxHtml(){if(ROLE!=="staff"||!BLK.length)return"";
+ return`<div class="room" id="blkbox" style="border:2px solid #c0392b"><h3>⚠ Chưa lưu được — ${BLK.length} món cần xử lý</h3><p class="small mut">Bạn kéo thả tự do, nhưng khi lưu thì mỗi món phải nằm trong lô đất. Kéo món vào trong hoặc xoá nó, hệ thống sẽ tự lưu lại.</p>`+BLK.map(b=>`<div class="bk"><div class="t"><b>${esc(b.message)}</b></div><button data-bs="${esc(b.id)}">🎯 Chọn</button> <button data-bd="${esc(b.id)}">✕ Xoá</button></div>`).join("")+"</div>"}
+function bindBlockBox(){const box=$("blkbox");if(!box)return;box.querySelectorAll("[data-bs]").forEach(b=>b.onclick=()=>{const id=b.dataset.bs;pick3d(id);if(H3)quiet(()=>H3.selectPart(id,true))});
+ box.querySelectorAll("[data-bd]").forEach(b=>b.onclick=()=>{const id=b.dataset.bd,f=findAny(id);quickApply({kind:"remove",target_id:id},"Bỏ: "+shortName(f?f.it.name:id),"Đã bỏ: ")})}
 function barHtml(){const all=BK.items||[],mine=ROLE==="staff"?all.filter(x=>!x.guest):all,n=mine.length;
  if(SAVING&&ROLE==="staff")return`<div class="bar"><b>⏳ Đang lưu bản mới và dựng lại mô hình…</b></div>`;if(!n)return"";
  if(ROLE==="staff")return`<div class="bar"><b id="autotxt">✎ ${n} thay đổi · tự lưu sau vài giây</b><button id="savebtn" class="pri">💾 Lưu ngay</button></div>`;
@@ -150,7 +155,7 @@ function render(){tellParent();wireDrop();roleSetup();const mt=$("mtabs");mt.inn
  mt.querySelectorAll("button").forEach(b=>b.onclick=()=>{MT=b.dataset.k;render()});
  $("sel").innerHTML=MT=="edit"?selCard():"";bindSel();
  if(MT=="edit")drawEdit();else if(MT=="lib")drawLib();else drawRevs();
- drawPlan();{const gx=guestBoxHtml();if(gx&&MT==="edit"){$("main").insertAdjacentHTML("afterbegin",gx);bindGuestBox()}const b=barHtml();if(b){$("main").insertAdjacentHTML("beforeend",b);const gu=$("gundo");if(gu)gu.onclick=undoLast;const sb=$("savebtn");if(sb)sb.onclick=()=>{clearTimeout(AUTO_T);autoSave()}}}}
+ drawPlan();{const gx=guestBoxHtml()+blockBoxHtml();if(gx&&MT==="edit"){$("main").insertAdjacentHTML("afterbegin",gx);bindGuestBox();bindBlockBox()}const b=barHtml();if(b){$("main").insertAdjacentHTML("beforeend",b);const gu=$("gundo");if(gu)gu.onclick=undoLast;const sb=$("savebtn");if(sb)sb.onclick=()=>{clearTimeout(AUTO_T);autoSave()}}}}
 function note(h,old,undo){$("msg").innerHTML=h?`<div class="msg toast ${old?"old":""}">${h}${undo?'<button id="undo">Hoàn tác</button>':""}</div>`:"";const u=$("undo");if(u)u.onclick=async()=>{const a=await api("/api/arch/basket/remove",{id:undo});note(a.ok?"Đã hoàn tác.":esc(a.d.error),!a.ok);await load(S.rev)}}
 // ---------------------------------------------------------------- 3D
 const floorOf=id=>{const m=String(id||"").match(/(?:^|[-_])(F\d+|ROOF)(?:[-_]|$)/);return m?m[1]:""};
@@ -202,8 +207,10 @@ function rotateSel(){if(!editable()||!SEL)return;const f=findAny(SEL.id);if(!f||
 /* Nhân viên: sửa là áp dụng ngay; vài giây sau khi ngừng sửa thì tự lưu thành bản mới. Có cảnh báo/trượt cổng thì mới hỏi. */
 function scheduleAuto(){if(ROLE!=="staff")return;clearTimeout(AUTO_T);AUTO_T=setTimeout(()=>{if($("dlg").open||(H3&&H3.gizmoInfo&&H3.gizmoInfo().dragging)){scheduleAuto();return}autoSave()},AUTO_MS)}
 async function autoSave(){const items=BK.items||[];if(!items.length||SAVING||gPending().length)return;const by=whoName()||"Kiến trúc sư";SAVING=true;render();
- const prev=S.rev,r=await api("/api/arch/basket?preview=1"),d=r.d||{},pv=d.preview||{},nf=pv.new_failures||[];
+ BLK=[];const prev=S.rev,r=await api("/api/arch/basket?preview=1"),d=r.d||{},pv=d.preview||{},nf=pv.new_failures||[];
  if(d.busy){SAVING=false;render();scheduleAuto();return}
+ BLK=d.blockers||pv.blockers||[];
+ if(BLK.length){SAVING=false;render();note("⚠ Chưa lưu được: "+esc(BLK.map(b=>b.message).join("; "))+" — kéo vào trong lô đất hoặc xoá.",1);return}
  if(!r.ok||(pv.errors||[]).length){SAVING=false;render();note("✕ Chưa lưu được: "+esc((pv.errors||[]).map(e=>e.error).join("; ")||(d&&d.error)||"lỗi kiểm tra")+" — chỉnh lại rồi sẽ tự lưu.",1);return}
  const labels=items.map(x=>x.label);let t=labels.join("; ");if(t.length>90)t=labels.length+" thay đổi: "+labels.slice(0,2).join("; ")+"…";
  const a=await api("/api/arch/basket/commit",{title:t,by,why:"",ack_warnings:true});SAVING=false;

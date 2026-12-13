@@ -177,6 +177,22 @@ def _clear_unlocked(pd: str) -> dict:
     return d
 
 
+def blockers(pd: str, draft: dict = None) -> list:
+    """What would stop the basket from being saved as a revision (editing itself is free): items the user touched that are outside the lot."""
+    draft = draft or load(pd)
+    if not draft["items"]:
+        return []
+    try:
+        spec = _spec(pd, draft["base_rev"])
+        cur = _evolve(spec, combined(draft))
+    except Exception:  # noqa: BLE001
+        return []
+    before = {f.get("id") for f in spec.get("fixtures") or []}
+    touched = {op.get("target_id") for it in draft["items"] for op in it["patch"].get("operations") or [] if op.get("target_id")}
+    touched |= {f.get("id") for f in cur.get("fixtures") or []} - before
+    return chat_edit.save_problems(cur, touched)
+
+
 def preview(pd: str) -> dict:
     """The whole basket together: gates on the final design, who-sees-what warnings, price total, and any item that no longer applies."""
     draft = load(pd)
@@ -185,7 +201,7 @@ def preview(pd: str) -> dict:
     spec = _spec(pd, draft["base_rev"])
     bad = check_sequence(spec, draft["items"])
     out = {"base_rev": draft["base_rev"], "latest": _latest(pd), "stale": draft["base_rev"] != _latest(pd), "items": len(draft["items"]),
-           "price_delta_vnd": sum(int(x.get("price_delta_vnd") or 0) for x in draft["items"]), "conflicts": bad}
+           "price_delta_vnd": sum(int(x.get("price_delta_vnd") or 0) for x in draft["items"]), "conflicts": bad, "blockers": blockers(pd, draft)}
     cat = chat_edit._catalog()
     out["unpriced"] = sorted({(cat[sk].get("name") or sk) for x in draft["items"] for op in x["patch"].get("operations") or []
                               for sk in [op.get("sku") or op.get("new_sku")] if op.get("op") in ("add_fixture", "swap_sku") and sk in cat
@@ -212,6 +228,9 @@ def commit(pd: str, title: str, by: str, why: str = "", ack_warnings: bool = Fal
         raise ValueError("cần đặt tên cho đợt thay đổi (ví dụ: Họp chủ nhà 14/12)")
     if draft["base_rev"] != _latest(pd):
         raise ValueError("giỏ dựa trên bản %s nhưng bản mới nhất là %s" % (draft["base_rev"], _latest(pd)))
+    stop = blockers(pd, draft)
+    if stop:
+        raise ValueError("chưa lưu được, hãy kéo vào trong lô đất hoặc xoá: " + "; ".join(b["message"] for b in stop[:5]))
     patch = combined(draft)
     reason = "%s — %s%s" % (title.strip(), "; ".join(x["label"] for x in draft["items"]), ("; " + why.strip()) if str(why or "").strip() else "")
     res = chat_edit.commit(pd, draft["base_rev"], patch, build=build, ack_warnings=ack_warnings, by=by, request=reason[:480])

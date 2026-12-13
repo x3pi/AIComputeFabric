@@ -57,7 +57,7 @@ class Validate(unittest.TestCase):
         far = P({"op": "move_element", "target_id": self.fx["id"], "pos_mm": [-50000, 100]})
         self.assertEqual([x["error"] for x in C.validate_patch(self.s, far) if "quá xa" in x["error"] or "ra ngoài phòng" in x["error"]], [])
         self.assertTrue(any("không có trong danh sách" in x for x in e) and any("không tìm thấy" in x for x in e) and any("không xóa tường" in x for x in e))
-        self.assertTrue(any("ngoài lô" in x for x in e) and any("vượt khỏi tường" in x for x in e) and any("chiều cao tầng" in x for x in e))
+        self.assertTrue(any("quá xa" in x for x in e) and any("vượt khỏi tường" in x for x in e) and any("chiều cao tầng" in x for x in e))
 
     def test_empty_patch_is_an_error_not_a_pass(self):
         self.assertTrue(C.validate_patch(self.s, {"operations": []}))

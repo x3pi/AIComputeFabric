@@ -108,6 +108,25 @@ class TestBasket(unittest.TestCase):
             code, out = web_arch.basket_state(mock.Mock(), "", {})
         self.assertEqual((code, out["items"][0]["guest"]), (200, True))
 
+    def test_an_item_dropped_outside_the_lot_is_accepted_while_editing_but_stops_the_save(self):
+        out = {"operations": [{"op": "add_fixture", "sku": "FURN-TV-55", "storey_id": "F1", "pos_mm": [-1400, 3000], "rot_deg": 0}]}
+        soft = []
+        self.assertEqual(chat_edit.validate_patch(make_spec(), out, soft), [])           # free while editing
+        self.assertTrue(any("ngoài lô đất" in m for m in soft), soft)
+        C.add(self.pd, "rev1", out, "Tivi ngoài lô", "Lan")
+        stop = C.blockers(self.pd)
+        self.assertEqual([b["kind"] for b in stop], ["outside_lot"])
+        self.assertEqual(C.preview(self.pd)["blockers"], stop)
+        with self.assertRaises(ValueError) as cm:
+            C.commit(self.pd, "Đợt", "KTS Lan", build=False)
+        self.assertIn("kéo vào trong lô đất hoặc xoá", str(cm.exception))
+        C.remove_item(self.pd, C.load(self.pd)["items"][0]["id"])                        # removing it clears the blocker
+        self.assertEqual(C.blockers(self.pd), [])
+
+    def test_a_typo_sized_position_is_still_refused_at_once(self):
+        far = {"operations": [{"op": "add_fixture", "sku": "FURN-TV-55", "storey_id": "F1", "pos_mm": [-99999, 3000], "rot_deg": 0}]}
+        self.assertTrue(chat_edit.validate_patch(make_spec(), far))
+
     def test_approving_only_some_ids_leaves_the_others_pending(self):
         C.add(self.pd, "rev1", furnish.swap_patch("FX-BED", "FURN-BED-KING-2000"), "Giường king", "Khách An", 0, guest=True)
         C.add(self.pd, "rev1", furnish.palette_patch("wall_hex", "#E8E4DA"), "Màu tường", "Khách An", 0, guest=True)
