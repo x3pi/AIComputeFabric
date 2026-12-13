@@ -247,6 +247,22 @@ class TestFlow(_Tmp):
         self.assertEqual(st["archviz"], "CHƯA_CHẠY")
         self.assertEqual(st["interior"], "CHƯA_CHẠY")
 
+    def test_a_person_changing_a_step_input_makes_its_output_old(self):
+        pd = _proj(self.td.name)
+        rd = os.path.join(pd, "revisions", "rev1")
+        os.makedirs(os.path.join(rd, "site"), exist_ok=True)
+        open(os.path.join(rd, "site", "site_intake.json"), "w").write("{}")
+        old = time.time() - 100
+        os.utime(os.path.join(rd, "site", "site_intake.json"), (old, old))
+        os.utime(os.path.join(rd, "design_spec.json"), (old - 100, old - 100))          # the design is older than the output: not the reason
+        st = lambda: {s["id"]: s for s in D.flow_status(pd, "rev1")["steps"]}["site"]   # noqa: E731
+        self.assertEqual(st()["status"], "XONG")
+        os.makedirs(os.path.join(pd, "inputs", "data", "planning_cert"), exist_ok=True)
+        open(os.path.join(pd, "inputs", "data", "planning_cert", "planning.json"), "w").write("{}")      # typed now, after the output
+        self.assertEqual((st()["status"], st()["stale_because"]), ("CŨ", os.path.join("inputs", "data", "planning_cert", "planning.json")))
+        os.makedirs(os.path.join(pd, "inputs", "data", "unit_prices"), exist_ok=True)                    # a folder no step reads
+        self.assertEqual({s["id"]: s["status"] for s in D.flow_status(pd, "rev1")["steps"]}["codecheck"], "CHƯA_CHẠY")
+
     def test_saved_layer_wins(self):
         pd = _proj(self.td.name)
         flow, _ = D.load_flow(pd)

@@ -456,6 +456,7 @@ from . import flow_pro as _FP  # noqa: E402 - professional-grade steps (site, co
 
 # Canonical order (validate_flow keeps it): each step uses the outputs of the ones before it.
 from . import edit_stage as _ES  # noqa: E402
+from . import data_needs as _DN  # noqa: E402
 
 STEP_FUNCS = {"interior": _step_interior, "site": _FP.step_site, "build": _step_build, "edit": _ES.step, "codecheck": _FP.step_codecheck, "coordination": _FP.step_coordination, "sun": _FP.step_sun, "structure": _FP.step_structure,
               "render": _step_render, "archviz": _step_archviz, "scorecard": _step_scorecard, "documents": _FP.step_documents, "permit": _FP.step_permit,
@@ -519,6 +520,9 @@ def flow_status(project_dir: str, rev: str = "", profile=None) -> dict:
         elif s["id"] != "interior" and upstream and oldest and oldest + 1 < upstream:
             st = "CŨ"
             stale_because = upstream_src
+        elif oldest and _DN.step_input_mtime(project_dir, s["id"])[0] and oldest + 1 < _DN.step_input_mtime(project_dir, s["id"])[0]:
+            st = "CŨ"                                    # a person changed this step's own input (planning, prices, signers…) after the output was made
+            stale_because = _DN.step_input_mtime(project_dir, s["id"])[1]
         else:
             st = "XONG"
         io = FC.io_status(contract, s["id"], project_dir, rev)

@@ -40,6 +40,30 @@ ATTACH_NEEDS = ("planning_cert", "site_survey", "structure_calc", "permit_local"
 _FORM_FILES = ("planning.json", "signers.json", "location.json", "local.json", "context.json")   # written by the forms, not attachments
 
 
+STEP_INPUT_DIRS = {"site": ("planning_cert", "site_survey"), "build": ("structure_calc",), "sun": ("site_location", "site_context"),
+                   "permit": ("permit_local",), "decisions": ("signers",)}   # which drop folders (inputs/data/<id>) a step reads
+STEP_INPUT_FILES = {"build": ("pricebook.json",)}
+
+
+def step_input_mtime(pd: str, step_id: str):
+    """(mtime, path) of the newest human-supplied input of a step, or (None, ""): lets the dashboard call a step's output OLD once its inputs changed."""
+    best, where = None, ""
+    root = os.path.abspath(pd)
+    for need in STEP_INPUT_DIRS.get(step_id, ()):
+        for dp, _dn, fn in os.walk(os.path.join(root, DATA_DIR, need)):
+            for f in fn:
+                if f.startswith(".") or ".corrupt-" in f:
+                    continue
+                m = os.path.getmtime(os.path.join(dp, f))
+                if best is None or m > best:
+                    best, where = m, os.path.relpath(os.path.join(dp, f), root)
+    for f in STEP_INPUT_FILES.get(step_id, ()):
+        p = os.path.join(root, f)
+        if os.path.isfile(p) and (best is None or os.path.getmtime(p) > best):
+            best, where = os.path.getmtime(p), f
+    return best, where
+
+
 def _drop(pd: str, need_id: str) -> str:
     return os.path.join(os.path.abspath(pd), DATA_DIR, need_id)
 
