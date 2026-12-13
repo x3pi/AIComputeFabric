@@ -742,17 +742,16 @@ function pipeRefresh(){const R=RUN;if(!R||!R.project){$("pipeMain").innerHTML='<
    :done===en.length?{cls:"ok",icon:"✓",hl:`Hồ sơ ${esc(rev)} đã hoàn thành cả ${en.length} bước`,sub:"Muốn làm lại bước nào, bấm bước đó rồi chọn Chạy riêng / Chạy từ đây.",btn:'<button class="big" id="pipeRerun">↻ Chạy lại từ đầu</button>'}
    :{cls:"next",icon:"🚰",hl:`Đường ống ${en.length} bước · mới xong ${done}/${en.length}`,sub:(R.profile&&R.profile.id!=="arch")?"① Điền yêu cầu ở bước 1 ② Bấm từng bước để chỉnh tham số ③ Bấm Chạy — máy dừng ở bước có điểm dừng (Người duyệt) chờ bạn quyết, rồi bấm Chạy tiếp.":"① Đề bài đã có phương án ② Bấm từng bước để chỉnh tham số ③ Bấm Chạy — máy đi lần lượt từng bước.",btn:'<button class="pri big" id="pipeGo">▶ Chạy đường ống</button>'};
   let h=cdeStrip()+`<div class="hero ${hero.cls}"><div class="row"><span class="hicon">${hero.icon}</span><div style="flex:1;min-width:0"><div class="hl">${hero.hl}</div><div class="sub">${hero.sub}</div></div>${hero.btn}</div></div>`;
-  if(CAP("needs"))h+=`<details class="fold needs" id="dNeeds"><summary>📥 Cần bạn cung cấp <span class="mut" id="ndCount"></span></summary><div id="needsBox"><p class="mut small">Đang kiểm tra…</p></div></details>`;
   h+=`<details class="fold show" id="dShow" open><summary>🖼 Ảnh &amp; video đã render <span class="mut" id="shCount"></span></summary><div id="showBox"><p class="mut small">Đang tìm ảnh…</p></div></details>`;
-  if(CAP("brief"))h+=`<details class="fold" id="dBrief"><summary>① Đề bài &amp; ảnh mẫu đầu vào <span class="mut">· sửa ở đây cũng được, tự lưu</span></summary><div id="pipeIn"></div></details>`;
   if(CAP("options"))h+=`<div id="pipeOptions"></div>`;
   h+=`<div class="pipe">${en.map((s,i)=>`${i?'<span class="link"></span>':""}<button class="node ${esc(s.status)}${s.id===RSEL?" sel":""}${s.open_url?" human":""}" data-node="${esc(s.id)}" title="${esc(s.name_vi||"")}"><span class="nd"></span><span class="nn">${i+1}. ${esc(short(s))}</span><span class="ns">${s.open_url?"✋ người làm · ":""}${esc(STS[s.status]||s.status)}${nodeBadge(s)}${s.pause_before?' · <span class="pz" title="dừng lại trước bước này"></span>':""}</span></button>`).join("")}</div>`;
   h+=`<div id="pipeDetail">${pipeDetail(R.steps.find(s=>s.id===RSEL),running)}</div>`;
+  h+=stepInputsHtml();
   $("pipeMain").innerHTML=h;
   if($("pipeGo"))$("pipeGo").onclick=()=>{const nx=(RUN.profile||{}).resume?en.find(s=>s.status!=="XONG"):null;startRun(nx?{start:nx.id,params:runParams()}:{params:runParams()})};
   if($("pipeRerun"))$("pipeRerun").onclick=()=>startRun({params:runParams()});
   if($("pipeStop"))$("pipeStop").onclick=async()=>{const r=await api("/api/arch/job/stop",{});toast(esc(r.d.note||r.d.error||""))};
-  document.querySelectorAll("#pipeMain [data-node]").forEach(b=>b.onclick=()=>{RSEL=b.dataset.node;document.querySelectorAll("#pipeMain [data-node]").forEach(x=>x.classList.toggle("sel",x===b));$("pipeDetail").innerHTML=pipeDetail(RUN.steps.find(s=>s.id===b.dataset.node),running);bindPipeDetail(running)});
+  document.querySelectorAll("#pipeMain [data-node]").forEach(b=>b.onclick=()=>{RSEL=b.dataset.node;document.querySelectorAll("#pipeMain [data-node]").forEach(x=>x.classList.toggle("sel",x===b));$("pipeDetail").innerHTML=pipeDetail(RUN.steps.find(s=>s.id===b.dataset.node),running);bindPipeDetail(running);syncStepInputs()});
   bindPipeDetail(running);if(CAP("options"))loadPipeOptions(rev);loadShow();if(CAP("needs"))loadNeeds()}
 /* ---------- vòng nhiều phương án: máy đã thử 3 chiến lược lõi và chấm Pareto — người dùng xem bảng và đổi ý được ---------- */
 async function loadPipeOptions(rev){const el=$("pipeOptions");if(!el)return;el.innerHTML="";
@@ -803,6 +802,12 @@ function pipeFirst(R){const running=!!((JOB.chat||{}).busy)||JOB.status==="runni
     if(!r.ok){$("pipeFirst").disabled=false;$("pipeFirst").textContent="✨ Tạo phương án từ đề bài";msg(esc(r.d.error||"Không gửi được yêu cầu"),"err");return}
     msg("Đang tạo phương án… theo dõi ở khung chat chính; trang này tự cập nhật khi xong.");
     pollJob()}}
+/* Đầu vào của bước đang chọn: dữ liệu do người cung cấp (chỉ tiêu, bảng giá, chữ ký, đề bài…) hiện ngay dưới bước, không gom một chỗ chung */
+function stepInputsHtml(){let h="";
+  if(CAP("needs"))h+=`<details class="fold needs" id="dNeeds" open><summary>✎ Đầu vào của bước này <span class="mut" id="ndCount"></span></summary><div id="needsBox"><p class="mut small">Đang kiểm tra…</p></div></details>`;
+  if(CAP("brief"))h+=`<details class="fold" id="dBrief" ${RSEL==="interior"?"open":"hidden"}><summary>Đề bài &amp; ảnh mẫu <span class="mut">· sửa ở đây cũng được, tự lưu</span></summary><div id="pipeIn"></div></details>`;
+  return h}
+function syncStepInputs(){const b=$("dBrief");if(b){b.hidden=RSEL!=="interior";if(RSEL==="interior")b.open=true}if(CAP("needs"))loadNeeds()}
 function pipeDetail(s,running){if(!s)return"";
   return humanBanner(s)+`<div class="panel"><div class="row"><b>${esc(s.name_vi||s.id)}</b><span class="chip ${esc(s.status)}">${esc(STS[s.status]||s.status)}</span><span class="mut small">${esc(ROLE_VI[s.role]||s.role||"")}</span>
    <span style="flex:1"></span>${running?"":`<button class="pri" data-one="${esc(s.id)}">▶ Chạy riêng bước này</button><button data-from="${esc(s.id)}">⏩ Chạy từ đây tới hết</button>`}</div>${ioPanel(s)}
@@ -889,10 +894,11 @@ function ndCard(n){const st=NDST[n.status]||["",n.status];
 async function loadNeeds(){const box=$("needsBox");if(!box)return;const r=await api("/api/arch/data_needs"+revQ());if(!$("needsBox"))return;
   if(!r.ok){box.innerHTML=`<div class="err small">${esc(r.d.error||"không đọc được")}</div>`;return}
   const d=r.d,sm=d.summary,open=sm.blocking_open.length;
-  $("ndCount").textContent=`· đủ ${sm.counts.du}/${sm.total}`+(open?` · còn ${open} mục chặn kết luận chuyên nghiệp`:" · đủ điều kiện");
-  const det=$("dNeeds");if(det&&!det.dataset.seen){det.dataset.seen="1";if(open)det.open=true}
-  const nxt=d.needs.find(n=>n.blocking&&n.status!=="du");
-  box.innerHTML=(nxt?`<div class="small" style="margin:0 0 8px;padding:6px 8px;border-left:3px solid var(--bad)"><b>Việc tiếp theo:</b> ${esc(nxt.title_vi)} — ${esc(nxt.how_vi)}</div>`:"")+`<p class="small mut" style="margin:0 0 8px">Luồng không tự bịa các số liệu này. Thiếu mục nào thì bước liên quan vẫn chạy nhưng ghi rõ "giả định", và hồ sơ không được coi là đạt chuẩn chuyên nghiệp.</p>`+d.needs.map(ndCard).join("");
+  const mine=d.needs.filter(n=>n.step===RSEL),lack=mine.filter(n=>n.status!=="du").length;
+  $("ndCount").textContent=mine.length?`· ${mine.length-lack}/${mine.length} đủ`+(lack?` · còn thiếu ${lack}`:""):"· không cần dữ liệu riêng";
+  document.querySelectorAll("#pipeMain [data-node]").forEach(b=>{const m=d.needs.filter(n=>n.step===b.dataset.node&&n.status!=="du").length;let t=b.querySelector(".nbadge");if(m){if(!t){t=document.createElement("span");t.className="nbadge";t.style.cssText="font-size:11px;color:#b45309;margin-left:4px";b.appendChild(t)}t.textContent="📥"+m;t.title=m+" mục dữ liệu bước này còn thiếu"}else if(t)t.remove()});
+  const nxt=mine.find(n=>n.blocking&&n.status!=="du");
+  box.innerHTML=(nxt?`<div class="small" style="margin:0 0 8px;padding:6px 8px;border-left:3px solid var(--bad)"><b>Việc tiếp theo:</b> ${esc(nxt.title_vi)} — ${esc(nxt.how_vi)}</div>`:"")+`<p class="small mut" style="margin:0 0 8px">Luồng không tự bịa các số liệu này. Thiếu mục nào thì bước liên quan vẫn chạy nhưng ghi rõ "giả định", và hồ sơ không được coi là đạt chuẩn chuyên nghiệp.</p>`+(mine.length?mine.map(ndCard).join(""):'<p class="small mut">Bước này không cần dữ liệu do người cung cấp (ngoài các tham số ở trên'+(RSEL==="interior"?"; đề bài và ảnh mẫu ở khung bên dưới":"")+").</p>");
   box.querySelectorAll("[data-save]").forEach(b=>b.onclick=async()=>{const id=b.dataset.save,body={};
     if(id==="signers"){const o={};box.querySelectorAll("[data-sg]").forEach(i=>{const[k,f]=i.dataset.sg.split(":");(o[k]=o[k]||{})[f]=i.value});body.signers=o;body.remember=!!($("sgRem")&&$("sgRem").checked)}
     else if(id==="unit_prices"){const prices={};box.querySelectorAll("[data-pc]").forEach(i=>{if(i.value.trim()!==""&&i.value!==i.dataset.o)prices[i.dataset.pc]=i.value});   /* only what you typed: inherited/unchanged prices are not copied into the project */
