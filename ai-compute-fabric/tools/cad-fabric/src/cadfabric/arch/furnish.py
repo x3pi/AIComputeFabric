@@ -72,7 +72,7 @@ def state(spec: dict) -> dict:
                 g = by_sku.get(fx["sku"])
                 members = (g["members"] if g else _similar(fx["sku"], cat))
                 items.append({"id": fx["id"], "sku": fx["sku"], "group": g["id"] if g else "", "group_name": g.get("name_vi", g["id"]) if g else CATEGORY_VI.get(cat[fx["sku"]].get("category"), cat[fx["sku"]].get("category") or ""),
-                              "name": cat[fx["sku"]].get("name", fx["sku"]), "pos_mm": fx.get("pos_mm"), "rot_deg": fx.get("rot_deg", 0),
+                              "name": cat[fx["sku"]].get("name", fx["sku"]), "pos_mm": fx.get("pos_mm"), "rot_deg": fx.get("rot_deg", 0), "qty": int(fx.get("qty", 1)),
                               "alternatives": [_card(m, cat, fx["sku"], int(fx.get("qty", 1))) for m in members if m in cat]})
             addable = [g["id"] for g in groups if sp.get("kind") in (g.get("rooms") or [])]
             rooms.append({"id": sp["id"], "name": sp.get("name", sp["id"]), "kind": sp.get("kind"), "items": items, "addable": addable})
@@ -127,6 +127,48 @@ def _plan(spec: dict, storey_id: str, cat: dict, editable: set) -> dict:
             "rooms": [{"id": sp["id"], "name": sp.get("name", sp["id"]), "rect": sp["rect_mm"]} for sp in spec.get("spaces") or [] if sp.get("storey_id") == storey_id and sp.get("rect_mm") and sp.get("kind") not in SKIP_KINDS],
             "stairs": [st["rect_mm"] for st in spec.get("stairs") or [] if st.get("storey_id") == storey_id and st.get("rect_mm")],
             "fixtures": fx, "openings": ops}
+
+
+def compact(st: dict) -> dict:
+    """Wire format for big buildings: every item used to carry its own copy of the same list of alternative cards (a 12-storey tower: 1 MB of 1.5 MB). Items and openings keep
+    `alt_set` (key into `alt_sets`) and `qty`; the page rebuilds `alternatives` with is_current and the price difference from the current sku. Pure function, input untouched."""
+    import copy
+    st = copy.deepcopy(st)
+    sets = {}
+
+    def pack(obj, qty):
+        cards = obj.pop("alternatives", [])
+        key = "|".join(c["sku"] for c in cards)
+        sets.setdefault(key, [{k: v for k, v in c.items() if k not in ("is_current", "delta_vnd")} for c in cards])
+        obj["alt_set"], obj["qty"] = key, qty
+    qty_of = {}
+    for s_ in st["storeys"]:
+        for r in s_["rooms"]:
+            for it in r["items"]:
+                q = int(it.get("qty") or 1)
+                pack(it, q)
+        for o in s_["openings"]:
+            pack(o, 1)
+    st["alt_sets"] = sets
+    return st
+
+
+def fit_check(spec: dict, target_id: str) -> dict:
+    """For the swap dialog: which alternatives of one fixture would NOT fit where it stands (clash with a neighbour, out of the room, on the stair) -> {sku: reason}.
+    Fast (no gates): the same validation the real proposal runs first."""
+    from . import chat_edit
+    st = state(spec)
+    item = next((i for s_ in st["storeys"] for r in s_["rooms"] for i in r["items"] if i["id"] == target_id), None)
+    if item is None:
+        return {}
+    out = {}
+    for a in item["alternatives"]:
+        if a["is_current"]:
+            continue
+        errs = chat_edit.validate_patch(spec, swap_patch(target_id, a["sku"]))
+        if errs:
+            out[a["sku"]] = errs[0]["error"]
+    return out
 
 
 def swap_patch(target_id: str, new_sku: str) -> dict:

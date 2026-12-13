@@ -15,7 +15,7 @@ from . import chat_edit
 from .. import tunables
 
 REL = os.path.join("inputs", "guest_links.json")
-GUEST_GET = ("/choose", "/api/arch/furnish", "/api/arch/basket", "/api/arch/glb")
+GUEST_GET = ("/choose", "/api/arch/furnish", "/api/arch/furnish/fit", "/api/arch/basket", "/api/arch/glb")
 GUEST_POST = ("/api/arch/furnish/propose", "/api/arch/basket/add", "/api/arch/basket/remove")
 
 

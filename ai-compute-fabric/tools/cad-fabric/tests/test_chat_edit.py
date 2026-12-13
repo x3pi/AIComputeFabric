@@ -35,7 +35,7 @@ class Validate(unittest.TestCase):
 
     def test_good_operations_have_no_errors(self):
         self.assertEqual(self.errs({"op": "move_element", "target_id": self.fx["id"], "dx_mm": 100},
-                                   {"op": "swap_sku", "target_id": self.fx["id"], "new_sku": "FURN-SOFA-LIVING-SET"}, {"op": "remove_element", "target_id": self.fx["id"]},
+                                   {"op": "swap_sku", "target_id": self.fx["id"], "new_sku": "FURN-TEA-LOWTABLE-6SEAT"}, {"op": "remove_element", "target_id": self.fx["id"]},
                                    {"op": "set_storey_height", "storey_id": "F1", "height_mm": 3600},
                                    {"op": "provide_lift"}, {"op": "provide_reception"}), [])
 

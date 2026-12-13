@@ -1049,7 +1049,7 @@ def furnish_state(sess, project_dir: str, query: dict):
     from .arch import furnish
     from .arch import change_set
     d = change_set.load(pd)
-    return 200, {"ok": True, "rev": rev, "latest": change_set._latest(pd), "role": role_of(sess), "project": spec.get("name") or spec.get("project_id"), "basket": len(d["items"]) if d["base_rev"] == rev else 0, **furnish.state(spec)}
+    return 200, {"ok": True, "rev": rev, "latest": change_set._latest(pd), "role": role_of(sess), "project": spec.get("name") or spec.get("project_id"), "basket": len(d["items"]) if d["base_rev"] == rev else 0, **furnish.compact(furnish.state(spec))}
 
 
 def _num_or0(v):
@@ -1057,6 +1057,18 @@ def _num_or0(v):
         return int(round(float(v)))
     except (TypeError, ValueError):
         return 0
+
+
+def furnish_fit(sess, project_dir: str, query: dict):
+    """Alternatives of one item that do not fit its place (reason each), for the swap dialog."""
+    _e = _any_editor_role(sess)
+    if _e:
+        return _e
+    pd, rev, spec, err = _furnish_spec(project_dir, (query.get("rev") or [""])[0])
+    if err:
+        return err
+    from .arch import furnish
+    return 200, {"ok": True, "no_fit": furnish.fit_check(spec, (query.get("id") or [""])[0])}
 
 
 def furnish_propose(sess, project_dir: str, body: dict):

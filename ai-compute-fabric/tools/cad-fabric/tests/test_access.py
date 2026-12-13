@@ -47,7 +47,7 @@ class TestLinks(unittest.TestCase):
                 access.create(self.pd, *bad)
 
     def test_a_guest_may_reach_only_the_furnishing_editor(self):
-        ok = [("GET", "/choose"), ("GET", "/static/viewer3d.js"), ("GET", "/api/arch/furnish"), ("GET", "/api/arch/basket"), ("GET", "/api/arch/glb"),
+        ok = [("GET", "/choose"), ("GET", "/static/viewer3d.js"), ("GET", "/api/arch/furnish"), ("GET", "/api/arch/furnish/fit"), ("GET", "/api/arch/basket"), ("GET", "/api/arch/glb"),
               ("POST", "/api/arch/furnish/propose"), ("POST", "/api/arch/basket/add"), ("POST", "/api/arch/basket/remove")]
         no = [("GET", "/"), ("GET", "/studio"), ("GET", "/api/arch/revisions"), ("GET", "/api/arch/compare"), ("GET", "/api/arch/access"), ("GET", "/api/state"),
               ("POST", "/api/arch/basket/commit"), ("POST", "/api/arch/basket/clear"), ("POST", "/api/arch/revert"), ("POST", "/api/arch/edit/apply"), ("POST", "/api/send"),

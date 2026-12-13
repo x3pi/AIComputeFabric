@@ -166,6 +166,11 @@ class TestCompareAndRevert(unittest.TestCase):
         json.dump({"from_rev": "rev1", "requested_by": "Lan", "reason": "Họp", "ts": "t"}, open(os.path.join(self.pd, "revisions", "rev2", "revision_log.json"), "w"))
         d = C.compare(self.pd, "rev1", "rev2")
         self.assertEqual((d["gates"]["a"], d["gates"]["b"], d["gates"]["now_failing"]), ("14/14", "13/14", ["A2"]))
+        r2 = json.load(open(os.path.join(self.pd, "revisions", "rev2", "build", "check_report.json")))
+        r2["results"].append({"gate": "X9_new", "ok": False})                       # a gate the older build never ran
+        json.dump(r2, open(os.path.join(self.pd, "revisions", "rev2", "build", "check_report.json"), "w"))
+        g = C.compare(self.pd, "rev1", "rev2")["gates"]
+        self.assertEqual((g["now_failing"], g["new_checks_failing"]), (["A2"], ["X9_new"]))
         self.assertEqual(d["cost"]["delta"], 50)
         self.assertEqual(d["log"]["by"], "Lan")
 

@@ -274,6 +274,10 @@ def validate_patch(spec: dict, patch: dict) -> list:
                     now = clash_ids(spec, it["storey_id"], it["pos_mm"], op["new_sku"], it.get("rot_deg"), it["id"], cat) - before
                     if now:
                         bad("món mới to hơn chỗ cũ và đè lên %s" % ", ".join(sorted(now)[:3]))
+                    else:
+                        why = outside_room(spec, it["storey_id"], it["pos_mm"], op["new_sku"], it.get("rot_deg"), cat)
+                        if why and not outside_room(spec, it["storey_id"], it["pos_mm"], it["sku"], it.get("rot_deg"), cat):
+                            bad("món mới to hơn chỗ cũ và %s" % why)
         elif k == "update_element":
             coll, it = _find(spec, op.get("target_id"))
             if it is None:
@@ -435,7 +439,8 @@ def preview(spec: dict, patch: dict, project_dir: str = "") -> dict:
             out["new_failures"].append({"gate": g, "issues": new[:5]})
         elif not b["ok"] and a["ok"]:
             out["fixed"].append(g)
-    out["gates"] = {"status": "da_kiem", "before_passed": sum(v["ok"] for v in before_g.values()), "after_passed": sum(v["ok"] for v in after_g.values()), "total": len(after_g)}
+    out["gates"] = {"status": "da_kiem", "before_passed": sum(v["ok"] for v in before_g.values()), "after_passed": sum(v["ok"] for v in after_g.values()), "total": len(after_g),
+                      "already_failing": sorted(g for g, v in before_g.items() if not v["ok"])}
     out["ok"] = not out["locked"]
     for prov in out["provisions"].values():
         if prov.get("status") == "khong_vua":

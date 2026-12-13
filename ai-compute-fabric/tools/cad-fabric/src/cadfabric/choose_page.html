@@ -47,14 +47,15 @@ table.rv{width:100%;border-collapse:collapse;font-size:13.5px}table.rv td{paddin
 .item .nm b{font-weight:600}.item .nm span{display:block}.cat{font-size:11.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.03em}
 .guide{background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;padding:8px 12px;margin:0 0 10px;font-size:13.5px;display:flex;gap:10px;align-items:flex-start}.guide ol{margin:2px 0;padding-left:18px}.guide button{margin-left:auto;font-size:12px;padding:2px 8px}
 .bar{position:sticky;bottom:0;background:#1f2328;color:#fff;border-radius:12px;padding:8px 12px;margin:10px 0 0;display:flex;gap:10px;align-items:center;box-shadow:0 -4px 16px #0002;z-index:5}.bar b{flex:1}.bar button{background:#c2410c;border-color:#c2410c;color:#fff}
+.card.nofit{opacity:.5;cursor:not-allowed;background:#f8fafc}.card.nofit:hover{border-color:var(--line)}
 .toast button{margin-left:8px;padding:1px 8px;font-size:12.5px}
 @media(max-width:900px){header{padding:6px 10px}header .mut{display:none}.side{padding:8px 10px 70px}.item .acts button{padding:8px 12px}.chips button{padding:8px 12px}}
 .vmode{position:absolute;left:8px;top:8px;z-index:4;display:flex;gap:0}.vmode button{border-radius:0;padding:5px 14px;background:#ffffffee}.vmode button:first-child{border-radius:8px 0 0 8px}.vmode button:last-child{border-radius:0 8px 8px 0}.vmode button.on{background:#1f2328;color:#fff;border-color:#1f2328}
-#plan{position:absolute;inset:0;background:#faf7f1;display:none;touch-action:none}#plan svg{width:100%;height:100%;display:block}
-#plan .fx{cursor:grab}#plan .fx.ro{cursor:default}#plan .fx rect{fill:#e8d3b1;stroke:#8a6d3b;stroke-width:14}#plan .fx.ro rect{fill:#e5e7eb;stroke:#9ca3af}#plan .fx.sel rect{fill:#fdba74;stroke:#c2410c;stroke-width:30}#plan .fx.pend rect{stroke:#ea580c;stroke-dasharray:60 40;stroke-width:26}
+#plan{position:absolute;inset:0;padding-top:46px;box-sizing:border-box;background:#faf7f1;display:none;touch-action:none}#plan svg{width:100%;height:100%;display:block}
+#plan .fx{cursor:grab}#plan .fx.ro{cursor:default}#plan .fx rect{fill:#e8d3b1;stroke:#8a6d3b;stroke-width:14}#plan .fx.ro rect{fill:#e5e7eb;stroke:#9ca3af}#plan .fx.sel rect{fill:#fdba74;stroke:#c2410c;stroke-width:30}#plan .fx.hl rect{fill:#fde68a;stroke:#b45309;stroke-width:34}#plan .fx.pend rect{stroke:#ea580c;stroke-dasharray:60 40;stroke-width:26}
 #plan .fx.drag rect{fill:#fed7aa;opacity:.85}#plan .fx text{font-size:120px;fill:#3b2f1a;pointer-events:none}#plan .rm{fill:#fff;stroke:#e5ded3;stroke-width:10}#plan .rmt{font-size:150px;fill:#9aa0a6;pointer-events:none;font-weight:600}
 #plan .wl{stroke:#6b7280;stroke-linecap:butt}#plan .wl.ext{stroke:#374151}#plan .st{fill:url(#hatch);stroke:#9ca3af;stroke-width:12}#plan .op{cursor:pointer}#plan .op.sel line.cl{stroke:#c2410c}
-#plan .hint{position:absolute;left:190px;top:8px;right:8px;font-size:12.5px;background:#ffffffe6;border-radius:6px;padding:3px 8px;color:#444}#plan .dd{font-size:130px;fill:#c2410c;font-weight:600;pointer-events:none}
+#plan .hint{position:absolute;left:190px;top:6px;right:8px;font-size:12.5px;background:#ffffffe6;border-radius:6px;padding:3px 8px;color:#444}#plan .dd{font-size:130px;fill:#c2410c;font-weight:600;pointer-events:none}
 </style></head><body>
 <header><h1>🏛 Chỉnh sửa thiết kế</h1><span id="proj" class="mut small"></span><span class="sp"></span>
 <span id="sharebtn"></span><label class="small" id="wholab">Tên người chỉnh <input id="who" placeholder="vd: KTS Lan" size="13"></label><span class="mut small" id="revl"></span></header>
@@ -72,8 +73,13 @@ let VM='3d',ROLE='',FQ='',S=null,tab=0,MT="edit",VIEW=null,H3=null,BK={items:[]}
 $("who").value=localStorage.getItem("cf_who")||"";$("who").oninput=()=>localStorage.setItem("cf_who",whoName());
 async function api(p,body){const r=await fetch(p,body===undefined?{}:{method:"POST",headers:H,body:JSON.stringify(body)});let d={};try{d=await r.json()}catch(e){}return{ok:r.ok,d}}
 const editable=()=>S&&S.rev===S.latest;
+let NUM={};
+function numbering(S){NUM={};S.storeys.forEach(st=>st.rooms.forEach(r=>{const by={};r.items.forEach(it=>{(by[shortName(it.name)]=by[shortName(it.name)]||[]).push(it)});
+ Object.values(by).forEach(L=>{if(L.length<2)return;L.slice().sort((a,b)=>(b.pos_mm[1]-a.pos_mm[1])||(a.pos_mm[0]-b.pos_mm[0])).forEach((it,i)=>NUM[it.id]=i+1)})}))}
+function hydrate(S){const mk=(o)=>{const set=S.alt_sets[o.alt_set]||[],cur=set.find(c=>c.sku===o.sku),q=o.qty||1;o.alternatives=set.map(c=>Object.assign({},c,{is_current:c.sku===o.sku,delta_vnd:(c.price_vnd==null||!cur||cur.price_vnd==null)?null:(c.price_vnd-cur.price_vnd)*q}))};
+ S.storeys.forEach(s=>{s.rooms.forEach(r=>r.items.forEach(mk));s.openings.forEach(mk)})}
 async function load(rev){const q=rev||VIEW||"";const r=await api("/api/arch/furnish"+(q?"?rev="+q:""));if(!r.ok||r.d.error){$("main").innerHTML='<p class="err">'+esc(r.d.error||"không tải được")+'</p>';return}
- S=r.d;ROLE=S.role||ROLE;VIEW=S.rev;$("proj").textContent=S.project||"";$("revl").textContent="bản "+S.rev+(editable()?"":" (bản cũ — chỉ xem)");await loadBasket();draw3d();render()}
+ S=r.d;hydrate(S);numbering(S);ROLE=S.role||ROLE;VIEW=S.rev;$("proj").textContent=S.project||"";$("revl").textContent="bản "+S.rev+(editable()?"":" (bản cũ — chỉ xem)");await loadBasket();draw3d();render()}
 async function loadBasket(){const r=await api("/api/arch/basket");if(r.ok)BK=r.d;applyBasket3d()}
 function barHtml(){const n=(BK.items||[]).length;if(!n||MT=="basket")return"";const tot=(BK.items||[]).reduce((a,x)=>a+(x.price_delta_vnd||0),0);return`<div class="bar"><b>🧺 ${n} thay đổi chờ tạo bản · ${dlt(tot).replace(/class="(up|down)"/g,'style="color:#fff"')}</b><button id="gob">Xem giỏ và tạo bản</button></div>`}
 const isGuest=()=>ROLE==="guest";
@@ -82,6 +88,7 @@ let PV={key:"",box:null};const NS="http://www.w3.org/2000/svg",SNAP=50;
 function setVM(m){VM=m;document.querySelectorAll("#vmode button").forEach(b=>b.classList.toggle("on",b.dataset.m===m));$("plan").style.display=m==="plan"?"block":"none";$("view").style.visibility=m==="plan"?"hidden":"visible";$("vbar").style.display=m==="plan"?"none":"flex";$("vsec").style.display=m==="plan"?"none":"flex";$("vnote").style.display=m==="plan"?"none":"block";drawPlan()}
 document.querySelectorAll("#vmode button").forEach(b=>b.onclick=()=>setVM(b.dataset.m));
 function pendingIds(){const ids=new Set();for(const it of BK.items||[])for(const op of it.ops||[])if(op.target_id)ids.add(op.target_id);return ids}
+function hlPlan(id,on){const e=document.querySelector('#plan .fx[data-id="'+CSS.escape(id)+'"]');if(e)e.classList.toggle('hl',!!on)}
 function drawPlan(){if(VM!=="plan"||!S)return;const st=S.storeys[Math.min(tab,S.storeys.length-1)];const pl=st.plan,host=$("plan");
  const xs=[],ys=[];pl.walls.forEach(w=>{xs.push(w.p1[0],w.p2[0]);ys.push(w.p1[1],w.p2[1])});pl.rooms.forEach(r=>{xs.push(r.rect[0],r.rect[0]+r.rect[2]);ys.push(r.rect[1],r.rect[1]+r.rect[3])});
  if(!xs.length){host.innerHTML='<p class="mut" style="padding:20px">Tầng này chưa có mặt bằng.</p>';return}
@@ -98,7 +105,7 @@ function drawPlan(){if(VM!=="plan"||!S)return;const st=S.storeys[Math.min(tab,S.
   g.appendChild(el("title",{},(o.kind==="window"?"Cửa sổ ":"Cửa ")+o.id));g.onclick=e=>{e.stopPropagation();SEL={id:o.id};MT="edit";render()};svg.appendChild(g)});
  pl.fixtures.forEach(f=>{const g=el("g",{class:"fx"+(f.editable?"":" ro")+(SEL&&SEL.id==f.id?" sel":"")+(pend.has(f.id)||f.id.includes("-ADD-")?" pend":""),"data-id":f.id});
   g.appendChild(el("rect",{x:X(f.cx)-f.w/2,y:Y(f.cy)-f.d/2,width:f.w,height:f.d,rx:30}));
-  if(f.w>=420&&f.d>=300)g.appendChild(el("text",{x:X(f.cx),y:Y(f.cy)+40,"text-anchor":"middle"},shortName(f.name).split(" ").slice(0,2).join(" ")));
+  if(f.w>=420&&f.d>=300)g.appendChild(el("text",{x:X(f.cx),y:Y(f.cy)+40,"text-anchor":"middle"},shortName(f.name).split(" ").slice(0,2).join(" ")+(NUM[f.id]?" "+NUM[f.id]:"")));
   g.appendChild(el("title",{},f.name));if(f.editable)bindDrag(g,f,svg,X,Y);else g.onclick=e=>{e.stopPropagation()};svg.appendChild(g)});
  svg.onwheel=e=>{e.preventDefault();const r=svg.getBoundingClientRect(),b=svg.viewBox.baseVal,k=Math.min(r.width/b.width,r.height/b.height),f=e.deltaY<0?0.8:1.25;
   const ox=(r.width-b.width*k)/2,oy=(r.height-b.height*k)/2,mx=b.x+(e.clientX-r.left-ox)/k,my=b.y+(e.clientY-r.top-oy)/k;let w=Math.min(full[2]*1.2,Math.max(1500,b.width*f)),h=w*b.height/b.width;
@@ -163,8 +170,8 @@ function drawEdit(){const n=S.storeys.length;const T=S.storeys.map((s,i)=>`<butt
  if(tab>=n){$("main").innerHTML=h+palHtml();bindMain();return}
  const st=S.storeys[tab],G=Object.fromEntries(S.groups.map(g=>[g.id,g]));
  h+=st.rooms.map(r=>`<div class="room"><h3>${esc(r.name)} <small>${esc(r.id)}</small></h3>`+
-  (r.items.length?(()=>{const q=FQ.trim().toLowerCase(),seen={};const list=r.items.filter(it=>!q||(it.name+" "+it.group_name).toLowerCase().includes(q));const tot={};r.items.forEach(it=>{const k=shortName(it.name);tot[k]=(tot[k]||0)+1});
-   return list.length?list.map(it=>{const k=shortName(it.name);seen[k]=(seen[k]||0)+1;const num=tot[k]>1?" · số "+seen[k]:"";
+  (r.items.length?(()=>{const q=FQ.trim().toLowerCase();const list=r.items.filter(it=>!q||(it.name+" "+it.group_name).toLowerCase().includes(q)).map((it,i)=>[it,i]).sort((x,y)=>(shortName(x[0].name)<shortName(y[0].name)?-1:shortName(x[0].name)>shortName(y[0].name)?1:0)||((NUM[x[0].id]||0)-(NUM[y[0].id]||0))||(x[1]-y[1])).map(x=>x[0]);const tot={};r.items.forEach(it=>{const k=shortName(it.name);tot[k]=(tot[k]||0)+1});
+   return list.length?list.map(it=>{const k=shortName(it.name);const num=NUM[it.id]?" · số "+NUM[it.id]:"";
     return `<div class="item ${SEL&&SEL.id==it.id?"sel":""}" data-item="${esc(it.id)}"><div class="nm"><span class="cat">${esc(it.group_name)}</span><b title="${esc(it.name)}">${esc(k)}${num}</b></div>
     <div class="acts"><button title="Xem món này trong hình 3D" data-v="${esc(it.id)}">Xem 3D</button>${editable()?`<button data-a="swap" data-id="${esc(it.id)}">Đổi</button><button data-a="move" data-id="${esc(it.id)}" title="Dời hoặc xoay">Dời</button><button class="dng" data-a="remove" data-id="${esc(it.id)}">Bỏ</button>`:""}</div></div>`}).join(""):'<div class="empty">Không có món khớp “'+esc(FQ)+'”.</div>'})():'<div class="empty">Phòng này chưa có món nào.</div>')+
   (editable()?`<div class="adds"><span class="small mut" style="align-self:center">Thêm:</span>${r.addable.map(g=>`<button data-a="add" data-room="${esc(r.id)}" data-g="${esc(g)}">＋ ${esc(G[g].name_vi)}</button>`).join("")}<button data-a="addany" data-room="${esc(r.id)}">＋ Khác…</button></div>`:"")+`</div>`).join("")||'<p class="mut">Tầng này chưa có phòng nào.</p>';
@@ -174,7 +181,7 @@ function drawEdit(){const n=S.storeys.length;const T=S.storeys.map((s,i)=>`<butt
 function bindMain(){const m=$("main");m.querySelectorAll("#ftabs button").forEach(b=>b.onclick=()=>{tab=+b.dataset.i;const st=S.storeys[tab];if(st&&H3&&FLOOR!==st.id){FLOOR=st.id;$("vbar").querySelectorAll("button[data-f]").forEach(x=>x.classList.toggle("on",x.dataset.f===FLOOR));floors3d()}render()});
  const fl=$("flt");if(fl)fl.oninput=()=>{FQ=fl.value;const pos=fl.selectionStart;drawEdit();const f2=$("flt");f2.focus();f2.setSelectionRange(pos,pos)};
  const gx=$("gx");if(gx)gx.onclick=()=>{localStorage.setItem("cf_guide","0");render()};
- m.querySelectorAll(".item[data-item]").forEach(e=>{e.onmouseenter=()=>{if(H3&&!SEL)quiet(()=>H3.selectPart(e.dataset.item,false))};e.onmouseleave=()=>{if(H3&&!SEL)quiet(()=>H3.selectPart(null))}});
+ m.querySelectorAll(".item[data-item]").forEach(e=>{e.onmouseenter=()=>{hlPlan(e.dataset.item,1);if(H3&&!SEL&&VM==="3d")quiet(()=>H3.selectPart(e.dataset.item,false))};e.onmouseleave=()=>{hlPlan(e.dataset.item,0);if(H3&&!SEL&&VM==="3d")quiet(()=>H3.selectPart(null))}});
  m.querySelectorAll("button[data-a]").forEach(b=>b.onclick=()=>act(b.dataset));
  m.querySelectorAll("button[data-v]").forEach(b=>b.onclick=()=>{SEL={id:b.dataset.v};if(H3){H3.selectPart(b.dataset.v,true);H3.focusPart(b.dataset.v)}render()});
  m.querySelectorAll(".sw[data-k]").forEach(e=>e.onclick=()=>propose({kind:"palette",key:e.dataset.k,hex:e.dataset.h},"Đổi màu "+e.title));
@@ -190,7 +197,8 @@ function cards(list){return '<div class="cards">'+list.map((c,i)=>`<div class="c
   <div class="p">${vnd(c.price_vnd)} <span class="pill">giá tạm</span></div>${c.is_current?'<span class="pill">đang dùng</span>':(c.delta_vnd!=null?'<div class="small">so với hiện tại: '+dlt(c.delta_vnd)+'</div>':"")}</div>`).join("")+'</div>'}
 function act(d){if(!editable())return;
  if(d.a=="swap"){const f=findAny(d.id),it=f.it;open_("Đổi: "+it.group_name,'<p class="small mut">Đang dùng: '+esc(it.name)+'</p>'+(it.alternatives.length>1?cards(it.alternatives):'<p class="mut">Không có mẫu khác phù hợp'+(d.op?' cùng kích thước lỗ mở':"")+'.</p>'));
-  $("db").querySelectorAll(".card:not(.cur)").forEach(c=>c.onclick=()=>propose({kind:"swap",target_id:d.id,sku:it.alternatives[+c.dataset.i].sku},it.alternatives[+c.dataset.i].name))}
+  $("db").querySelectorAll(".card:not(.cur)").forEach(c=>c.onclick=()=>{if(c.classList.contains("nofit"))return;propose({kind:"swap",target_id:d.id,sku:it.alternatives[+c.dataset.i].sku},it.alternatives[+c.dataset.i].name)});
+  if(!d.op)api("/api/arch/furnish/fit?rev="+S.rev+"&id="+encodeURIComponent(d.id)).then(r=>{const nf=(r.d&&r.d.no_fit)||{};$("db").querySelectorAll(".card").forEach(c=>{const a=it.alternatives[+c.dataset.i];if(a&&nf[a.sku]){c.classList.add("nofit");c.insertAdjacentHTML("beforeend",'<div class="small err">Không vừa chỗ: '+esc(nf[a.sku])+"</div>")}})})}
  else if(d.a=="move")moveDlg(d.id,!!d.op);
  else if(d.a=="rot"){const f=findAny(d.id);const cur=Math.round(f.it.rot_deg||0);propose({kind:"move",target_id:d.id,dx_mm:0,dy_mm:0,rot_deg:((cur+90+180)%360)-180},"Xoay: "+shortName(f.it.name))}
  else if(d.a=="addany")anyDlg(d.room);
@@ -214,7 +222,7 @@ async function propose(body,label,into){body.rev=S.rev;const box=into?$(into):$(
  if(!r.ok||d.ok===false){box.innerHTML='<p class="err">'+esc(d.error||(d.preview&&d.preview.errors&&d.preview.errors.map(e=>e.error).join("; "))||"không áp dụng được")+'</p>'+(into?"":'<button id="bk">Chọn món khác</button>');if(!into)$("bk").onclick=()=>$("dlg").close();return}
  const pv=d.preview||{},nf=pv.new_failures||[],errs=pv.errors||[],g=pv.gates||{},okk=pv.ok&&!nf.length&&!errs.length,first=(BK.items||[]).length==0;
  box.innerHTML='<div class="pv"><h4>Sẽ thay đổi</h4><ul>'+(pv.changes||[]).map(c=>"<li>"+esc(c)+"</li>").join("")+"</ul>"+
-  '<h4>Kiểm tra với thiết kế</h4><p>'+(errs.length?"":(g.status=="da_kiem"?`<span class="pill ${nf.length?"bad":"ok"}">Cổng quy chuẩn ${g.after_passed}/${g.total} đạt</span>`:'<span class="pill warn">chưa kiểm được cổng</span>'))+(nf.length?" "+nf.map(x=>`<br><span class="err">Trượt ${esc(x.gate)}: ${esc((x.issues||[]).join("; "))}</span>`).join(""):"")+"</p>"+
+  '<h4>Kiểm tra với thiết kế</h4><p>'+(errs.length?"":(g.status=="da_kiem"?`<span class="pill ${nf.length?"bad":"ok"}">Cổng quy chuẩn ${g.after_passed}/${g.total} đạt</span>`:'<span class="pill warn">chưa kiểm được cổng</span>'))+(nf.length?" "+nf.map(x=>`<br><span class="err">Trượt ${esc(x.gate)}: ${esc((x.issues||[]).join("; "))}</span>`).join(""):"")+((g.already_failing||[]).length&&!nf.length?'<br><span class="small" style="color:var(--warn)">Thiết kế hiện tại đã trượt '+g.already_failing.length+" cổng trước khi sửa ("+g.already_failing.map(esc).join(", ")+"). Thay đổi này không làm trượt thêm cổng nào.</span>":"")+"</p>"+
   (errs.length?'<p class="err">'+errs.map(e=>esc(e.error)).join("<br>")+"</p>":"")+
   ((d.advice||[]).length?"<h4>Gợi ý</h4><ul>"+d.advice.map(a=>"<li>"+esc(a)+"</li>").join("")+"</ul>":"")+
   ((pv.warnings||[]).length?'<p class="small" style="color:var(--warn)">⚠ '+pv.warnings.map(w=>esc(w.text||w)).join("<br>⚠ ")+"</p>":"")+
@@ -273,7 +281,7 @@ async function drawRevs(){const r=await api("/api/arch/revisions");const L=(r.d.
 async function cmp(a,b){const r=await api("/api/arch/compare?a="+a+"&b="+b);const d=r.d;if(!r.ok){$("cmp").innerHTML='<p class="err">'+esc(d.error)+"</p>";return}
  const c=d.counts||{};$("cmp").innerHTML=`<div class="room"><h3>${esc(a)} → ${esc(b)}</h3><p class="small">Thêm ${c.added||0} · Bỏ ${c.removed||0} · Sửa ${c.changed||0}</p>`+
   (d.lines.length?d.lines.map(l=>`<div class="cl ${l.kind}">${esc(l.text)}</div>`).join(""):'<p class="mut">Hai bản có cùng nội dung thiết kế.</p>')+
-  (d.gates?`<p class="small">Cổng quy chuẩn: ${esc(d.gates.a)} → ${esc(d.gates.b)}${d.gates.now_failing.length?' · <span class="err">mới trượt: '+d.gates.now_failing.map(esc).join(", ")+"</span>":""}${d.gates.now_passing.length?" · mới đạt: "+d.gates.now_passing.map(esc).join(", "):""}</p>`:"")+
+  (d.gates?`<p class="small">Cổng quy chuẩn: ${esc(d.gates.a)} → ${esc(d.gates.b)}${d.gates.now_failing.length?' · <span class="err">mới trượt: '+d.gates.now_failing.map(esc).join(", ")+"</span>":""}${(d.gates.new_checks_failing||[]).length?'<br><span class="small" style="color:var(--warn)">Phép kiểm mới mà bản cũ chưa chạy và đang trượt (không do thay đổi này): '+d.gates.new_checks_failing.map(esc).join(", ")+"</span>":""}${d.gates.now_passing.length?" · mới đạt: "+d.gates.now_passing.map(esc).join(", "):""}</p>`:"")+
   (d.cost?`<p class="small">Chi phí đã có giá: ${dlt(d.cost.delta)} <span class="mut">(${esc(d.cost.note)})</span></p>`:"")+
   (d.impact&&d.impact.needs.length?`<h4 style="margin:10px 0 4px;font-size:14px">Cần phát hành lại <span class="pill">gợi ý</span></h4><ul class="small">${d.impact.needs.map(n=>"<li>"+esc(n)+"</li>").join("")}</ul>`:"")+
   (d.log?`<p class="small mut">Bản ${esc(b)}: ${esc(d.log.by||"")} — ${esc(d.log.reason||"")}</p>`:"")+`</div>`}

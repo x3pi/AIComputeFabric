@@ -177,6 +177,41 @@ class TestWebRoutes(unittest.TestCase):
         self.assertEqual(web_arch.furnish_propose(mock.Mock(local=False), "x", {})[0], 403)
 
 
+class TestFitCheck(unittest.TestCase):
+    def test_alternatives_that_do_not_fit_are_named_with_a_reason(self):
+        spec = make_spec()
+        spec["fixtures"][0]["pos_mm"] = [1500, 5090, 0]        # bed at the far end: a bigger bed sticks out of the room
+        spec["fixtures"][0]["rot_deg"] = 0
+        nf = furnish.fit_check(spec, "FX-BED")
+        self.assertTrue(nf and all(isinstance(v, str) and v for v in nf.values()))
+        cat = load_catalog()["items"]
+        for sku in nf:
+            self.assertIn(sku, cat)
+        self.assertNotIn("FURN-BED-DOUBLE-1800", nf)                                        # the current one is not an alternative
+        spec["fixtures"][0]["pos_mm"] = [1500, 3000, 0]
+        self.assertEqual(furnish.fit_check(spec, "FX-BED"), {})                            # plenty of room: everything fits
+        self.assertEqual(furnish.fit_check(spec, "NOPE"), {})
+
+
+class TestCompactWire(unittest.TestCase):
+    def test_compact_is_smaller_and_rebuilds_the_same_alternatives(self):
+        spec = make_spec()
+        for i in range(30):
+            spec["fixtures"].append({"id": "FX-B%d" % i, "storey_id": "F1", "space_id": "SP-BED", "sku": "FURN-BED-DOUBLE-1800", "pos_mm": [1000, 2000, 0], "rot_deg": 0, "qty": 2 if i == 5 else 1})
+        full = furnish.state(spec)
+        small = furnish.compact(full)
+        import json
+        self.assertLess(len(json.dumps(small)), len(json.dumps(full)) * 0.75)
+        self.assertTrue(all("alternatives" not in i for s in small["storeys"] for r in s["rooms"] for i in r["items"]))
+        self.assertIn("alternatives", full["storeys"][0]["rooms"][0]["items"][0])          # input untouched
+        for r0, r1 in zip(full["storeys"][0]["rooms"], small["storeys"][0]["rooms"]):
+            for i0, i1 in zip(r0["items"], r1["items"]):
+                cards = small["alt_sets"][i1["alt_set"]]
+                cur = next(c for c in cards if c["sku"] == i1["sku"])
+                rebuilt = [dict(c, is_current=c["sku"] == i1["sku"], delta_vnd=None if c["price_vnd"] is None or cur["price_vnd"] is None else (c["price_vnd"] - cur["price_vnd"]) * i1["qty"]) for c in cards]
+                self.assertEqual(rebuilt, i0["alternatives"], i0["id"])
+
+
 class TestPlanAndRoomEdge(unittest.TestCase):
     def test_plan_data_has_walls_rooms_fixtures_with_footprint_and_openings_on_their_wall(self):
         spec = make_spec()
@@ -241,7 +276,7 @@ class TestDetailEditing(unittest.TestCase):
 
     def test_items_in_no_group_swap_only_inside_their_category(self):
         spec = make_spec()
-        spec["fixtures"].append({"id": "FX-TBL", "storey_id": "F1", "space_id": "SP-BED", "sku": "FURN-DINING-TABLE-8SEAT", "pos_mm": [2800, 4800, 0], "rot_deg": 0})
+        spec["fixtures"].append({"id": "FX-TBL", "storey_id": "F1", "space_id": "SP-BED", "sku": "FURN-OFFICE-DESK-WORKSTATION", "pos_mm": [2800, 4800, 0], "rot_deg": 0})
         st = furnish.state(spec)
         item = [i for r in st["storeys"][0]["rooms"] for i in r["items"] if i["id"] == "FX-TBL"][0]
         self.assertEqual(item["group"], "")

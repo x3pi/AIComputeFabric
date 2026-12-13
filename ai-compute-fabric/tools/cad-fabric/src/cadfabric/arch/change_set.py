@@ -245,7 +245,8 @@ def compare(pd: str, rev_a: str, rev_b: str) -> dict:
         ga = {r.get("gate"): r.get("ok") for r in ca.get("results") or []}
         gb = {r.get("gate"): r.get("ok") for r in cb.get("results") or []}
         out["gates"] = {"a": "%s/%s" % (ca.get("passed"), ca.get("total")), "b": "%s/%s" % (cb.get("passed"), cb.get("total")),
-                        "now_failing": sorted(g for g in gb if gb[g] is False and ga.get(g) is not False), "now_passing": sorted(g for g in gb if gb[g] and ga.get(g) is False)}
+                        "now_failing": sorted(g for g in gb if gb[g] is False and ga.get(g) is True), "now_passing": sorted(g for g in gb if gb[g] and ga.get(g) is False),
+                        "new_checks_failing": sorted(g for g in gb if gb[g] is False and g not in ga)}      # gates the older build never ran: not caused by this change
     ea, eb = read(rev_a, "cost/estimate.json"), read(rev_b, "cost/estimate.json")
     if ea and eb:
         k = "known_combined_subtotal_vnd"

@@ -1,742 +1,770 @@
 {
- "library": "AL1_interior_options",
- "version": "1.0.0",
- "note": "Mẫu đồ để khách chọn/thêm. GIÁ LÀ GIÁ TẠM (DEMO_PLACEHOLDER), kích thước theo cỡ phổ biến, chưa phải hàng của nhà cung cấp cụ thể: thay bằng bảng giá thật qua catalog.json của văn phòng.",
- "items": {
-  "FURN-BED-SINGLE-1200": {
-   "id": "FURN-BED-SINGLE-1200",
-   "category": "furniture_loose",
-   "ifc_class": "IfcFurniture",
-   "name": "Giường đơn gỗ 1200x2000mm kèm 1 táp đầu giường",
-   "bbox_mm": [
-    1300,
-    2050,
-    900
-   ],
-   "clearance_front_mm": 550,
-   "unit": "bộ",
-   "status": "VERIFIED",
-   "price_vnd_demo": 9500000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "scope_default": "owner_loose_furniture"
-  },
-  "FURN-BED-QUEEN-1600": {
-   "id": "FURN-BED-QUEEN-1600",
-   "category": "furniture_loose",
-   "ifc_class": "IfcFurniture",
-   "name": "Giường đôi 1600x2000mm bọc đầu giường kèm 2 táp đầu giường",
-   "bbox_mm": [
-    1700,
-    2050,
-    950
-   ],
-   "clearance_front_mm": 550,
-   "unit": "bộ",
-   "status": "VERIFIED",
-   "price_vnd_demo": 14000000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "scope_default": "owner_loose_furniture"
-  },
-  "FURN-BED-KING-2000": {
-   "id": "FURN-BED-KING-2000",
-   "category": "furniture_loose",
-   "ifc_class": "IfcFurniture",
-   "name": "Giường king 2000x2000mm bọc đầu giường kèm 2 táp đầu giường",
-   "bbox_mm": [
-    2100,
-    2100,
-    980
-   ],
-   "clearance_front_mm": 550,
-   "unit": "bộ",
-   "status": "VERIFIED",
-   "price_vnd_demo": 23000000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "scope_default": "owner_loose_furniture"
-  },
-  "FURN-WARDROBE-SWING-1600": {
-   "id": "FURN-WARDROBE-SWING-1600",
-   "category": "furniture_loose",
-   "ifc_class": "IfcFurniture",
-   "name": "Tủ quần áo gỗ công nghiệp 1600mm cánh mở",
-   "bbox_mm": [
-    1600,
-    600,
-    2200
-   ],
-   "clearance_front_mm": 800,
-   "unit": "bộ",
-   "status": "VERIFIED",
-   "price_vnd_demo": 8500000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "scope_default": "contractor_or_owner_supply"
-  },
-  "FURN-WARDROBE-SLIDING-2000": {
-   "id": "FURN-WARDROBE-SLIDING-2000",
-   "category": "furniture_loose",
-   "ifc_class": "IfcFurniture",
-   "name": "Tủ quần áo cánh lùa 2000mm",
-   "bbox_mm": [
-    2000,
-    650,
-    2300
-   ],
-   "clearance_front_mm": 500,
-   "unit": "bộ",
-   "status": "VERIFIED",
-   "price_vnd_demo": 13500000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "scope_default": "contractor_or_owner_supply"
-  },
-  "FURN-WARDROBE-FULLWALL-3000": {
-   "id": "FURN-WARDROBE-FULLWALL-3000",
-   "category": "furniture_loose",
-   "ifc_class": "IfcFurniture",
-   "name": "Tủ quần áo âm tường 3000mm cao tới trần",
-   "bbox_mm": [
-    3000,
-    600,
-    2600
-   ],
-   "clearance_front_mm": 800,
-   "unit": "bộ",
-   "status": "VERIFIED",
-   "price_vnd_demo": 27000000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "scope_default": "contractor_or_owner_supply"
-  },
-  "FURN-TV-55": {
-   "id": "FURN-TV-55",
-   "category": "furniture_loose",
-   "ifc_class": "IfcElectricAppliance",
-   "name": "Tivi 55 inch treo tường",
-   "bbox_mm": [
-    1230,
-    70,
-    720
-   ],
-   "clearance_front_mm": 0,
-   "unit": "cái",
-   "status": "VERIFIED",
-   "price_vnd_demo": 11000000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "power_w": 130,
-   "mount_height_mm": 900,
-   "scope_default": "owner_loose_furniture"
-  },
-  "FURN-TV-65": {
-   "id": "FURN-TV-65",
-   "category": "furniture_loose",
-   "ifc_class": "IfcElectricAppliance",
-   "name": "Tivi 65 inch treo tường",
-   "bbox_mm": [
-    1450,
-    80,
-    840
-   ],
-   "clearance_front_mm": 0,
-   "unit": "cái",
-   "status": "VERIFIED",
-   "price_vnd_demo": 17000000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "power_w": 190,
-   "mount_height_mm": 900,
-   "scope_default": "owner_loose_furniture"
-  },
-  "FURN-TV-75": {
-   "id": "FURN-TV-75",
-   "category": "furniture_loose",
-   "ifc_class": "IfcElectricAppliance",
-   "name": "Tivi 75 inch treo tường",
-   "bbox_mm": [
-    1680,
-    80,
-    960
-   ],
-   "clearance_front_mm": 0,
-   "unit": "cái",
-   "status": "VERIFIED",
-   "price_vnd_demo": 27000000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "power_w": 250,
-   "mount_height_mm": 900,
-   "scope_default": "owner_loose_furniture"
-  },
-  "FURN-TV-85": {
-   "id": "FURN-TV-85",
-   "category": "furniture_loose",
-   "ifc_class": "IfcElectricAppliance",
-   "name": "Tivi 85 inch treo tường",
-   "bbox_mm": [
-    1900,
-    90,
-    1090
-   ],
-   "clearance_front_mm": 0,
-   "unit": "cái",
-   "status": "VERIFIED",
-   "price_vnd_demo": 55000000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "power_w": 330,
-   "mount_height_mm": 900,
-   "scope_default": "owner_loose_furniture"
-  },
-  "FURN-FRIDGE-2DOOR-300L": {
-   "id": "FURN-FRIDGE-2DOOR-300L",
-   "category": "furniture_loose",
-   "ifc_class": "IfcElectricAppliance",
-   "name": "Tủ lạnh 2 cánh 300 lít (ngăn đá trên)",
-   "bbox_mm": [
-    600,
-    650,
-    1700
-   ],
-   "clearance_front_mm": 900,
-   "unit": "cái",
-   "status": "VERIFIED",
-   "price_vnd_demo": 9500000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "power_w": 120,
-   "ports": [
-    {
-     "kind": "power_in",
-     "diameter_mm": 20,
-     "medium": "electric_220v"
+  "library": "AL1_interior_options",
+  "version": "1.0.0",
+  "note": "Mẫu đồ để khách chọn/thêm. GIÁ LÀ GIÁ TẠM (DEMO_PLACEHOLDER), kích thước theo cỡ phổ biến, chưa phải hàng của nhà cung cấp cụ thể: thay bằng bảng giá thật qua catalog.json của văn phòng.",
+  "items": {
+    "FURN-BED-SINGLE-1200": {
+      "id": "FURN-BED-SINGLE-1200",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Giường đơn gỗ 1200x2000mm kèm 1 táp đầu giường",
+      "bbox_mm": [
+        1300,
+        2050,
+        900
+      ],
+      "clearance_front_mm": 550,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 9500000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "scope_default": "owner_loose_furniture"
+    },
+    "FURN-BED-QUEEN-1600": {
+      "id": "FURN-BED-QUEEN-1600",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Giường đôi 1600x2000mm bọc đầu giường kèm 2 táp đầu giường",
+      "bbox_mm": [
+        1700,
+        2050,
+        950
+      ],
+      "clearance_front_mm": 550,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 14000000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "scope_default": "owner_loose_furniture"
+    },
+    "FURN-BED-KING-2000": {
+      "id": "FURN-BED-KING-2000",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Giường king 2000x2000mm bọc đầu giường kèm 2 táp đầu giường",
+      "bbox_mm": [
+        2100,
+        2100,
+        980
+      ],
+      "clearance_front_mm": 550,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 23000000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "scope_default": "owner_loose_furniture"
+    },
+    "FURN-WARDROBE-SWING-1600": {
+      "id": "FURN-WARDROBE-SWING-1600",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Tủ quần áo gỗ công nghiệp 1600mm cánh mở",
+      "bbox_mm": [
+        1600,
+        600,
+        2200
+      ],
+      "clearance_front_mm": 800,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 8500000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "scope_default": "contractor_or_owner_supply"
+    },
+    "FURN-WARDROBE-SLIDING-2000": {
+      "id": "FURN-WARDROBE-SLIDING-2000",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Tủ quần áo cánh lùa 2000mm",
+      "bbox_mm": [
+        2000,
+        650,
+        2300
+      ],
+      "clearance_front_mm": 500,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 13500000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "scope_default": "contractor_or_owner_supply"
+    },
+    "FURN-WARDROBE-FULLWALL-3000": {
+      "id": "FURN-WARDROBE-FULLWALL-3000",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Tủ quần áo âm tường 3000mm cao tới trần",
+      "bbox_mm": [
+        3000,
+        600,
+        2600
+      ],
+      "clearance_front_mm": 800,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 27000000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "scope_default": "contractor_or_owner_supply"
+    },
+    "FURN-TV-55": {
+      "id": "FURN-TV-55",
+      "category": "furniture_loose",
+      "ifc_class": "IfcElectricAppliance",
+      "name": "Tivi 55 inch treo tường",
+      "bbox_mm": [
+        1230,
+        70,
+        720
+      ],
+      "clearance_front_mm": 0,
+      "unit": "cái",
+      "status": "VERIFIED",
+      "price_vnd_demo": 11000000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "power_w": 130,
+      "mount_height_mm": 900,
+      "scope_default": "owner_loose_furniture"
+    },
+    "FURN-TV-65": {
+      "id": "FURN-TV-65",
+      "category": "furniture_loose",
+      "ifc_class": "IfcElectricAppliance",
+      "name": "Tivi 65 inch treo tường",
+      "bbox_mm": [
+        1450,
+        80,
+        840
+      ],
+      "clearance_front_mm": 0,
+      "unit": "cái",
+      "status": "VERIFIED",
+      "price_vnd_demo": 17000000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "power_w": 190,
+      "mount_height_mm": 900,
+      "scope_default": "owner_loose_furniture"
+    },
+    "FURN-TV-75": {
+      "id": "FURN-TV-75",
+      "category": "furniture_loose",
+      "ifc_class": "IfcElectricAppliance",
+      "name": "Tivi 75 inch treo tường",
+      "bbox_mm": [
+        1680,
+        80,
+        960
+      ],
+      "clearance_front_mm": 0,
+      "unit": "cái",
+      "status": "VERIFIED",
+      "price_vnd_demo": 27000000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "power_w": 250,
+      "mount_height_mm": 900,
+      "scope_default": "owner_loose_furniture"
+    },
+    "FURN-TV-85": {
+      "id": "FURN-TV-85",
+      "category": "furniture_loose",
+      "ifc_class": "IfcElectricAppliance",
+      "name": "Tivi 85 inch treo tường",
+      "bbox_mm": [
+        1900,
+        90,
+        1090
+      ],
+      "clearance_front_mm": 0,
+      "unit": "cái",
+      "status": "VERIFIED",
+      "price_vnd_demo": 55000000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "power_w": 330,
+      "mount_height_mm": 900,
+      "scope_default": "owner_loose_furniture"
+    },
+    "FURN-FRIDGE-2DOOR-300L": {
+      "id": "FURN-FRIDGE-2DOOR-300L",
+      "category": "furniture_loose",
+      "ifc_class": "IfcElectricAppliance",
+      "name": "Tủ lạnh 2 cánh 300 lít (ngăn đá trên)",
+      "bbox_mm": [
+        600,
+        650,
+        1700
+      ],
+      "clearance_front_mm": 900,
+      "unit": "cái",
+      "status": "VERIFIED",
+      "price_vnd_demo": 9500000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "power_w": 120,
+      "ports": [
+        {
+          "kind": "power_in",
+          "diameter_mm": 20,
+          "medium": "electric_220v"
+        }
+      ],
+      "scope_default": "owner_loose_furniture"
+    },
+    "FURN-FRIDGE-SBS-600L": {
+      "id": "FURN-FRIDGE-SBS-600L",
+      "category": "furniture_loose",
+      "ifc_class": "IfcElectricAppliance",
+      "name": "Tủ lạnh side-by-side 600 lít",
+      "bbox_mm": [
+        910,
+        730,
+        1780
+      ],
+      "clearance_front_mm": 1000,
+      "unit": "cái",
+      "status": "VERIFIED",
+      "price_vnd_demo": 24000000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "power_w": 180,
+      "ports": [
+        {
+          "kind": "power_in",
+          "diameter_mm": 20,
+          "medium": "electric_220v"
+        }
+      ],
+      "scope_default": "owner_loose_furniture"
+    },
+    "FURN-FRIDGE-4DOOR-500L": {
+      "id": "FURN-FRIDGE-4DOOR-500L",
+      "category": "furniture_loose",
+      "ifc_class": "IfcElectricAppliance",
+      "name": "Tủ lạnh 4 cánh 500 lít",
+      "bbox_mm": [
+        900,
+        740,
+        1800
+      ],
+      "clearance_front_mm": 1000,
+      "unit": "cái",
+      "status": "VERIFIED",
+      "price_vnd_demo": 32000000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "power_w": 170,
+      "ports": [
+        {
+          "kind": "power_in",
+          "diameter_mm": 20,
+          "medium": "electric_220v"
+        }
+      ],
+      "scope_default": "owner_loose_furniture"
+    },
+    "HVAC-AC-WALL-1HP": {
+      "id": "HVAC-AC-WALL-1HP",
+      "category": "mep_equipment",
+      "ifc_class": "IfcUnitaryEquipment",
+      "name": "Máy lạnh treo tường inverter 1 HP (2,6 kW lạnh)",
+      "bbox_mm": [
+        850,
+        220,
+        290
+      ],
+      "clearance_front_mm": 0,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 8500000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "cooling_kw": 2.6,
+      "power_w": 800,
+      "ports": [
+        {
+          "kind": "power_in",
+          "diameter_mm": 20,
+          "medium": "electric_220v"
+        },
+        {
+          "kind": "condensate_drain_out",
+          "diameter_mm": 16,
+          "medium": "condensate"
+        }
+      ],
+      "mount_height_mm": 2100,
+      "scope_default": "contractor_or_owner_supply"
+    },
+    "HVAC-AC-WALL-1_5HP": {
+      "id": "HVAC-AC-WALL-1_5HP",
+      "category": "mep_equipment",
+      "ifc_class": "IfcUnitaryEquipment",
+      "name": "Máy lạnh treo tường inverter 1,5 HP (3,5 kW lạnh)",
+      "bbox_mm": [
+        900,
+        230,
+        300
+      ],
+      "clearance_front_mm": 0,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 10500000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "cooling_kw": 3.5,
+      "power_w": 1100,
+      "ports": [
+        {
+          "kind": "power_in",
+          "diameter_mm": 20,
+          "medium": "electric_220v"
+        },
+        {
+          "kind": "condensate_drain_out",
+          "diameter_mm": 16,
+          "medium": "condensate"
+        }
+      ],
+      "mount_height_mm": 2100,
+      "scope_default": "contractor_or_owner_supply"
+    },
+    "HVAC-AC-WALL-2HP": {
+      "id": "HVAC-AC-WALL-2HP",
+      "category": "mep_equipment",
+      "ifc_class": "IfcUnitaryEquipment",
+      "name": "Máy lạnh treo tường inverter 2 HP (5,3 kW lạnh)",
+      "bbox_mm": [
+        1000,
+        250,
+        330
+      ],
+      "clearance_front_mm": 0,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 15500000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "cooling_kw": 5.3,
+      "power_w": 1650,
+      "ports": [
+        {
+          "kind": "power_in",
+          "diameter_mm": 20,
+          "medium": "electric_220v"
+        },
+        {
+          "kind": "condensate_drain_out",
+          "diameter_mm": 16,
+          "medium": "condensate"
+        }
+      ],
+      "mount_height_mm": 2100,
+      "scope_default": "contractor_or_owner_supply"
+    },
+    "HVAC-AC-CASSETTE-2HP": {
+      "id": "HVAC-AC-CASSETTE-2HP",
+      "category": "mep_equipment",
+      "ifc_class": "IfcUnitaryEquipment",
+      "name": "Máy lạnh âm trần cassette 2 HP (5,3 kW lạnh)",
+      "bbox_mm": [
+        840,
+        840,
+        250
+      ],
+      "clearance_front_mm": 0,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 24000000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "cooling_kw": 5.3,
+      "power_w": 1700,
+      "ports": [
+        {
+          "kind": "power_in",
+          "diameter_mm": 20,
+          "medium": "electric_220v"
+        },
+        {
+          "kind": "condensate_drain_out",
+          "diameter_mm": 25,
+          "medium": "condensate"
+        }
+      ],
+      "mount_top_from_ceiling_mm": 0,
+      "scope_default": "contractor_or_owner_supply"
+    },
+    "KIT-HOME-CABINET-2000": {
+      "id": "KIT-HOME-CABINET-2000",
+      "category": "kitchen",
+      "ifc_class": "IfcFurniture",
+      "name": "Tủ bếp gia đình chữ I dài 2.0m (thùng MDF chống ẩm, mặt đá thạch anh, chậu vòi + bếp từ đôi + hút mùi)",
+      "bbox_mm": [
+        2000,
+        600,
+        860
+      ],
+      "clearance_front_mm": 900,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 27000000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "ports": [
+        {
+          "kind": "cold_water_in",
+          "diameter_mm": 21,
+          "medium": "water"
+        },
+        {
+          "kind": "waste_drain_out",
+          "diameter_mm": 60,
+          "medium": "kitchen_waste"
+        },
+        {
+          "kind": "power_in",
+          "diameter_mm": 20,
+          "medium": "electric_220v_4kw"
+        }
+      ],
+      "scope_default": "contractor_or_owner_supply"
+    },
+    "KIT-HOME-L-2400x1800": {
+      "id": "KIT-HOME-L-2400x1800",
+      "category": "kitchen",
+      "ifc_class": "IfcFurniture",
+      "name": "Tủ bếp gia đình chữ L 2.4m x 1.8m (mặt đá thạch anh, chậu vòi + bếp từ đôi + hút mùi)",
+      "bbox_mm": [
+        2400,
+        1800,
+        860
+      ],
+      "clearance_front_mm": 900,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 48000000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "ports": [
+        {
+          "kind": "cold_water_in",
+          "diameter_mm": 21,
+          "medium": "water"
+        },
+        {
+          "kind": "waste_drain_out",
+          "diameter_mm": 60,
+          "medium": "kitchen_waste"
+        },
+        {
+          "kind": "power_in",
+          "diameter_mm": 20,
+          "medium": "electric_220v_4kw"
+        }
+      ],
+      "scope_default": "contractor_or_owner_supply"
+    },
+    "SAN-TOILET-WALLHUNG-360": {
+      "id": "SAN-TOILET-WALLHUNG-360",
+      "category": "sanitary",
+      "ifc_class": "IfcSanitaryTerminal",
+      "name": "Bồn cầu treo tường kèm hộp âm tường và nút xả đôi",
+      "bbox_mm": [
+        360,
+        540,
+        400
+      ],
+      "clearance_front_mm": 0,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 6800000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "ports": [
+        {
+          "kind": "cold_water_in",
+          "diameter_mm": 21,
+          "medium": "water"
+        },
+        {
+          "kind": "soil_drain_out",
+          "diameter_mm": 110,
+          "medium": "soil"
+        }
+      ],
+      "mount_height_mm": 0,
+      "scope_default": "contractor_or_owner_supply"
+    },
+    "SAN-TOILET-SMART-1PC": {
+      "id": "SAN-TOILET-SMART-1PC",
+      "category": "sanitary",
+      "ifc_class": "IfcSanitaryTerminal",
+      "name": "Bồn cầu thông minh 1 khối nắp rửa điện tử",
+      "bbox_mm": [
+        400,
+        730,
+        520
+      ],
+      "clearance_front_mm": 0,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 14500000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "power_w": 1000,
+      "ports": [
+        {
+          "kind": "cold_water_in",
+          "diameter_mm": 21,
+          "medium": "water"
+        },
+        {
+          "kind": "soil_drain_out",
+          "diameter_mm": 110,
+          "medium": "soil"
+        },
+        {
+          "kind": "power_in",
+          "diameter_mm": 20,
+          "medium": "electric_220v"
+        }
+      ],
+      "scope_default": "contractor_or_owner_supply"
+    },
+    "SAN-BASIN-CABINET-800": {
+      "id": "SAN-BASIN-CABINET-800",
+      "category": "sanitary",
+      "ifc_class": "IfcSanitaryTerminal",
+      "name": "Tủ chậu Lavabo 800mm + vòi nóng lạnh + gương LED",
+      "bbox_mm": [
+        800,
+        460,
+        820
+      ],
+      "clearance_front_mm": 0,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 5200000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "ports": [
+        {
+          "kind": "cold_water_in",
+          "diameter_mm": 21,
+          "medium": "water"
+        },
+        {
+          "kind": "waste_drain_out",
+          "diameter_mm": 60,
+          "medium": "grey_water"
+        }
+      ],
+      "scope_default": "contractor_or_owner_supply"
+    },
+    "SAN-BASIN-CABINET-1000-DOUBLE": {
+      "id": "SAN-BASIN-CABINET-1000-DOUBLE",
+      "category": "sanitary",
+      "ifc_class": "IfcSanitaryTerminal",
+      "name": "Tủ chậu đôi 1000mm + 2 vòi nóng lạnh + gương LED",
+      "bbox_mm": [
+        1000,
+        480,
+        820
+      ],
+      "clearance_front_mm": 0,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 9800000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "ports": [
+        {
+          "kind": "cold_water_in",
+          "diameter_mm": 21,
+          "medium": "water"
+        },
+        {
+          "kind": "waste_drain_out",
+          "diameter_mm": 60,
+          "medium": "grey_water"
+        }
+      ],
+      "scope_default": "contractor_or_owner_supply"
+    },
+    "SAN-BATHTUB-1700": {
+      "id": "SAN-BATHTUB-1700",
+      "category": "sanitary",
+      "ifc_class": "IfcSanitaryTerminal",
+      "name": "Bồn tắm nằm acrylic 1700x750mm + vòi sen kèm",
+      "bbox_mm": [
+        1700,
+        750,
+        580
+      ],
+      "clearance_front_mm": 0,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 12500000,
+      "price_status": "DEMO_PLACEHOLDER",
+      "ports": [
+        {
+          "kind": "cold_water_in",
+          "diameter_mm": 21,
+          "medium": "water"
+        },
+        {
+          "kind": "hot_water_in",
+          "diameter_mm": 21,
+          "medium": "hot_water"
+        },
+        {
+          "kind": "floor_drain_out",
+          "diameter_mm": 60,
+          "medium": "grey_water"
+        }
+      ],
+      "scope_default": "contractor_or_owner_supply"
     }
-   ],
-   "scope_default": "owner_loose_furniture"
   },
-  "FURN-FRIDGE-SBS-600L": {
-   "id": "FURN-FRIDGE-SBS-600L",
-   "category": "furniture_loose",
-   "ifc_class": "IfcElectricAppliance",
-   "name": "Tủ lạnh side-by-side 600 lít",
-   "bbox_mm": [
-    910,
-    730,
-    1780
-   ],
-   "clearance_front_mm": 1000,
-   "unit": "cái",
-   "status": "VERIFIED",
-   "price_vnd_demo": 24000000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "power_w": 180,
-   "ports": [
+  "groups": [
     {
-     "kind": "power_in",
-     "diameter_mm": 20,
-     "medium": "electric_220v"
+      "id": "bed",
+      "name_vi": "Giường ngủ",
+      "customer": true,
+      "rooms": [
+        "bedroom"
+      ],
+      "members": [
+        "FURN-BED-SINGLE-1200",
+        "FURN-BED-QUEEN-1600",
+        "FURN-BED-DOUBLE-1800",
+        "FURN-BED-KING-2000"
+      ]
+    },
+    {
+      "id": "wardrobe",
+      "name_vi": "Tủ quần áo",
+      "customer": true,
+      "rooms": [
+        "bedroom"
+      ],
+      "members": [
+        "FURN-WARDROBE-SWING-1600",
+        "FURN-WARDROBE-SLIDING-2000",
+        "FURN-WARDROBE-GLASS-2400",
+        "FURN-WARDROBE-FULLWALL-3000"
+      ]
+    },
+    {
+      "id": "tv",
+      "name_vi": "Tivi",
+      "customer": true,
+      "rooms": [
+        "living",
+        "bedroom",
+        "dining_shop"
+      ],
+      "members": [
+        "FURN-TV-55",
+        "FURN-TV-65",
+        "FURN-TV-75",
+        "FURN-TV-85"
+      ]
+    },
+    {
+      "id": "fridge",
+      "name_vi": "Tủ lạnh",
+      "customer": true,
+      "rooms": [
+        "kitchen_dining",
+        "living"
+      ],
+      "members": [
+        "FURN-FRIDGE-2DOOR-300L",
+        "FURN-FRIDGE-4DOOR-500L",
+        "FURN-FRIDGE-SBS-600L"
+      ]
+    },
+    {
+      "id": "ac",
+      "name_vi": "Máy lạnh",
+      "customer": true,
+      "rooms": [
+        "living",
+        "bedroom",
+        "dining_shop",
+        "kitchen_dining"
+      ],
+      "members": [
+        "HVAC-AC-WALL-1HP",
+        "HVAC-AC-WALL-1_5HP",
+        "HVAC-AC-WALL-2HP",
+        "HVAC-AC-CASSETTE-2HP"
+      ]
+    },
+    {
+      "id": "kitchen",
+      "name_vi": "Tủ bếp gia đình",
+      "customer": true,
+      "rooms": [
+        "kitchen_dining"
+      ],
+      "members": [
+        "KIT-HOME-CABINET-2000",
+        "KIT-HOME-CABINET-2800",
+        "KIT-HOME-L-2400x1800"
+      ]
+    },
+    {
+      "id": "toilet",
+      "name_vi": "Bồn cầu",
+      "customer": true,
+      "rooms": [
+        "wc"
+      ],
+      "members": [
+        "SAN-TOILET-WALLHUNG-360",
+        "SAN-TOILET-1PC-305",
+        "SAN-TOILET-SMART-1PC"
+      ]
+    },
+    {
+      "id": "basin",
+      "name_vi": "Lavabo",
+      "customer": true,
+      "rooms": [
+        "wc"
+      ],
+      "members": [
+        "SAN-BASIN-CABINET-600",
+        "SAN-BASIN-CABINET-800",
+        "SAN-BASIN-CABINET-1000-DOUBLE"
+      ]
+    },
+    {
+      "id": "shower_bath",
+      "name_vi": "Khu tắm",
+      "customer": true,
+      "rooms": [
+        "wc"
+      ],
+      "members": [
+        "SAN-SHOWER-RAIN-900",
+        "SAN-SHOWER-GLASS-PARTITION",
+        "SAN-BATHTUB-1700"
+      ]
+    },
+    {
+      "id": "sofa",
+      "name_vi": "Ghế sofa / ghế bành",
+      "customer": true,
+      "rooms": [
+        "living"
+      ],
+      "members": [
+        "FURN-ARMCHAIR-LOUNGE",
+        "FURN-SOFA-LIVING-SET",
+        "FURN-LOBBY-LOUNGE-SET"
+      ]
+    },
+    {
+      "id": "dining_table",
+      "name_vi": "Bàn ăn / bàn trà",
+      "customer": true,
+      "rooms": [
+        "dining_shop",
+        "kitchen_dining"
+      ],
+      "members": [
+        "FURN-TEA-LOWTABLE-6SEAT",
+        "FURN-DINING-TABLE-4SEAT",
+        "FURN-DINING-TABLE-8SEAT",
+        "FURN-VIP-ROUND-10SEAT"
+      ]
     }
-   ],
-   "scope_default": "owner_loose_furniture"
-  },
-  "FURN-FRIDGE-4DOOR-500L": {
-   "id": "FURN-FRIDGE-4DOOR-500L",
-   "category": "furniture_loose",
-   "ifc_class": "IfcElectricAppliance",
-   "name": "Tủ lạnh 4 cánh 500 lít",
-   "bbox_mm": [
-    900,
-    740,
-    1800
-   ],
-   "clearance_front_mm": 1000,
-   "unit": "cái",
-   "status": "VERIFIED",
-   "price_vnd_demo": 32000000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "power_w": 170,
-   "ports": [
-    {
-     "kind": "power_in",
-     "diameter_mm": 20,
-     "medium": "electric_220v"
-    }
-   ],
-   "scope_default": "owner_loose_furniture"
-  },
-  "HVAC-AC-WALL-1HP": {
-   "id": "HVAC-AC-WALL-1HP",
-   "category": "mep_equipment",
-   "ifc_class": "IfcUnitaryEquipment",
-   "name": "Máy lạnh treo tường inverter 1 HP (2,6 kW lạnh)",
-   "bbox_mm": [
-    850,
-    220,
-    290
-   ],
-   "clearance_front_mm": 0,
-   "unit": "bộ",
-   "status": "VERIFIED",
-   "price_vnd_demo": 8500000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "cooling_kw": 2.6,
-   "power_w": 800,
-   "ports": [
-    {
-     "kind": "power_in",
-     "diameter_mm": 20,
-     "medium": "electric_220v"
-    },
-    {
-     "kind": "condensate_drain_out",
-     "diameter_mm": 16,
-     "medium": "condensate"
-    }
-   ],
-   "mount_height_mm": 2100,
-   "scope_default": "contractor_or_owner_supply"
-  },
-  "HVAC-AC-WALL-1_5HP": {
-   "id": "HVAC-AC-WALL-1_5HP",
-   "category": "mep_equipment",
-   "ifc_class": "IfcUnitaryEquipment",
-   "name": "Máy lạnh treo tường inverter 1,5 HP (3,5 kW lạnh)",
-   "bbox_mm": [
-    900,
-    230,
-    300
-   ],
-   "clearance_front_mm": 0,
-   "unit": "bộ",
-   "status": "VERIFIED",
-   "price_vnd_demo": 10500000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "cooling_kw": 3.5,
-   "power_w": 1100,
-   "ports": [
-    {
-     "kind": "power_in",
-     "diameter_mm": 20,
-     "medium": "electric_220v"
-    },
-    {
-     "kind": "condensate_drain_out",
-     "diameter_mm": 16,
-     "medium": "condensate"
-    }
-   ],
-   "mount_height_mm": 2100,
-   "scope_default": "contractor_or_owner_supply"
-  },
-  "HVAC-AC-WALL-2HP": {
-   "id": "HVAC-AC-WALL-2HP",
-   "category": "mep_equipment",
-   "ifc_class": "IfcUnitaryEquipment",
-   "name": "Máy lạnh treo tường inverter 2 HP (5,3 kW lạnh)",
-   "bbox_mm": [
-    1000,
-    250,
-    330
-   ],
-   "clearance_front_mm": 0,
-   "unit": "bộ",
-   "status": "VERIFIED",
-   "price_vnd_demo": 15500000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "cooling_kw": 5.3,
-   "power_w": 1650,
-   "ports": [
-    {
-     "kind": "power_in",
-     "diameter_mm": 20,
-     "medium": "electric_220v"
-    },
-    {
-     "kind": "condensate_drain_out",
-     "diameter_mm": 16,
-     "medium": "condensate"
-    }
-   ],
-   "mount_height_mm": 2100,
-   "scope_default": "contractor_or_owner_supply"
-  },
-  "HVAC-AC-CASSETTE-2HP": {
-   "id": "HVAC-AC-CASSETTE-2HP",
-   "category": "mep_equipment",
-   "ifc_class": "IfcUnitaryEquipment",
-   "name": "Máy lạnh âm trần cassette 2 HP (5,3 kW lạnh)",
-   "bbox_mm": [
-    840,
-    840,
-    250
-   ],
-   "clearance_front_mm": 0,
-   "unit": "bộ",
-   "status": "VERIFIED",
-   "price_vnd_demo": 24000000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "cooling_kw": 5.3,
-   "power_w": 1700,
-   "ports": [
-    {
-     "kind": "power_in",
-     "diameter_mm": 20,
-     "medium": "electric_220v"
-    },
-    {
-     "kind": "condensate_drain_out",
-     "diameter_mm": 25,
-     "medium": "condensate"
-    }
-   ],
-   "mount_top_from_ceiling_mm": 0,
-   "scope_default": "contractor_or_owner_supply"
-  },
-  "KIT-HOME-CABINET-2000": {
-   "id": "KIT-HOME-CABINET-2000",
-   "category": "kitchen",
-   "ifc_class": "IfcFurniture",
-   "name": "Tủ bếp gia đình chữ I dài 2.0m (thùng MDF chống ẩm, mặt đá thạch anh, chậu vòi + bếp từ đôi + hút mùi)",
-   "bbox_mm": [
-    2000,
-    600,
-    860
-   ],
-   "clearance_front_mm": 900,
-   "unit": "hệ",
-   "status": "VERIFIED",
-   "price_vnd_demo": 27000000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "ports": [
-    {
-     "kind": "cold_water_in",
-     "diameter_mm": 21,
-     "medium": "water"
-    },
-    {
-     "kind": "waste_drain_out",
-     "diameter_mm": 60,
-     "medium": "kitchen_waste"
-    },
-    {
-     "kind": "power_in",
-     "diameter_mm": 20,
-     "medium": "electric_220v_4kw"
-    }
-   ],
-   "scope_default": "contractor_or_owner_supply"
-  },
-  "KIT-HOME-L-2400x1800": {
-   "id": "KIT-HOME-L-2400x1800",
-   "category": "kitchen",
-   "ifc_class": "IfcFurniture",
-   "name": "Tủ bếp gia đình chữ L 2.4m x 1.8m (mặt đá thạch anh, chậu vòi + bếp từ đôi + hút mùi)",
-   "bbox_mm": [
-    2400,
-    1800,
-    860
-   ],
-   "clearance_front_mm": 900,
-   "unit": "hệ",
-   "status": "VERIFIED",
-   "price_vnd_demo": 48000000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "ports": [
-    {
-     "kind": "cold_water_in",
-     "diameter_mm": 21,
-     "medium": "water"
-    },
-    {
-     "kind": "waste_drain_out",
-     "diameter_mm": 60,
-     "medium": "kitchen_waste"
-    },
-    {
-     "kind": "power_in",
-     "diameter_mm": 20,
-     "medium": "electric_220v_4kw"
-    }
-   ],
-   "scope_default": "contractor_or_owner_supply"
-  },
-  "SAN-TOILET-WALLHUNG-360": {
-   "id": "SAN-TOILET-WALLHUNG-360",
-   "category": "sanitary",
-   "ifc_class": "IfcSanitaryTerminal",
-   "name": "Bồn cầu treo tường kèm hộp âm tường và nút xả đôi",
-   "bbox_mm": [
-    360,
-    540,
-    400
-   ],
-   "clearance_front_mm": 0,
-   "unit": "bộ",
-   "status": "VERIFIED",
-   "price_vnd_demo": 6800000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "ports": [
-    {
-     "kind": "cold_water_in",
-     "diameter_mm": 21,
-     "medium": "water"
-    },
-    {
-     "kind": "soil_drain_out",
-     "diameter_mm": 110,
-     "medium": "soil"
-    }
-   ],
-   "mount_height_mm": 0,
-   "scope_default": "contractor_or_owner_supply"
-  },
-  "SAN-TOILET-SMART-1PC": {
-   "id": "SAN-TOILET-SMART-1PC",
-   "category": "sanitary",
-   "ifc_class": "IfcSanitaryTerminal",
-   "name": "Bồn cầu thông minh 1 khối nắp rửa điện tử",
-   "bbox_mm": [
-    400,
-    730,
-    520
-   ],
-   "clearance_front_mm": 0,
-   "unit": "bộ",
-   "status": "VERIFIED",
-   "price_vnd_demo": 14500000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "power_w": 1000,
-   "ports": [
-    {
-     "kind": "cold_water_in",
-     "diameter_mm": 21,
-     "medium": "water"
-    },
-    {
-     "kind": "soil_drain_out",
-     "diameter_mm": 110,
-     "medium": "soil"
-    },
-    {
-     "kind": "power_in",
-     "diameter_mm": 20,
-     "medium": "electric_220v"
-    }
-   ],
-   "scope_default": "contractor_or_owner_supply"
-  },
-  "SAN-BASIN-CABINET-800": {
-   "id": "SAN-BASIN-CABINET-800",
-   "category": "sanitary",
-   "ifc_class": "IfcSanitaryTerminal",
-   "name": "Tủ chậu Lavabo 800mm + vòi nóng lạnh + gương LED",
-   "bbox_mm": [
-    800,
-    460,
-    820
-   ],
-   "clearance_front_mm": 0,
-   "unit": "bộ",
-   "status": "VERIFIED",
-   "price_vnd_demo": 5200000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "ports": [
-    {
-     "kind": "cold_water_in",
-     "diameter_mm": 21,
-     "medium": "water"
-    },
-    {
-     "kind": "waste_drain_out",
-     "diameter_mm": 60,
-     "medium": "grey_water"
-    }
-   ],
-   "scope_default": "contractor_or_owner_supply"
-  },
-  "SAN-BASIN-CABINET-1000-DOUBLE": {
-   "id": "SAN-BASIN-CABINET-1000-DOUBLE",
-   "category": "sanitary",
-   "ifc_class": "IfcSanitaryTerminal",
-   "name": "Tủ chậu đôi 1000mm + 2 vòi nóng lạnh + gương LED",
-   "bbox_mm": [
-    1000,
-    480,
-    820
-   ],
-   "clearance_front_mm": 0,
-   "unit": "bộ",
-   "status": "VERIFIED",
-   "price_vnd_demo": 9800000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "ports": [
-    {
-     "kind": "cold_water_in",
-     "diameter_mm": 21,
-     "medium": "water"
-    },
-    {
-     "kind": "waste_drain_out",
-     "diameter_mm": 60,
-     "medium": "grey_water"
-    }
-   ],
-   "scope_default": "contractor_or_owner_supply"
-  },
-  "SAN-BATHTUB-1700": {
-   "id": "SAN-BATHTUB-1700",
-   "category": "sanitary",
-   "ifc_class": "IfcSanitaryTerminal",
-   "name": "Bồn tắm nằm acrylic 1700x750mm + vòi sen kèm",
-   "bbox_mm": [
-    1700,
-    750,
-    580
-   ],
-   "clearance_front_mm": 0,
-   "unit": "bộ",
-   "status": "VERIFIED",
-   "price_vnd_demo": 12500000,
-   "price_status": "DEMO_PLACEHOLDER",
-   "ports": [
-    {
-     "kind": "cold_water_in",
-     "diameter_mm": 21,
-     "medium": "water"
-    },
-    {
-     "kind": "hot_water_in",
-     "diameter_mm": 21,
-     "medium": "hot_water"
-    },
-    {
-     "kind": "floor_drain_out",
-     "diameter_mm": 60,
-     "medium": "grey_water"
-    }
-   ],
-   "scope_default": "contractor_or_owner_supply"
-  }
- },
- "groups": [
-  {
-   "id": "bed",
-   "name_vi": "Giường ngủ",
-   "customer": true,
-   "rooms": [
-    "bedroom"
-   ],
-   "members": [
-    "FURN-BED-SINGLE-1200",
-    "FURN-BED-QUEEN-1600",
-    "FURN-BED-DOUBLE-1800",
-    "FURN-BED-KING-2000"
-   ]
-  },
-  {
-   "id": "wardrobe",
-   "name_vi": "Tủ quần áo",
-   "customer": true,
-   "rooms": [
-    "bedroom"
-   ],
-   "members": [
-    "FURN-WARDROBE-SWING-1600",
-    "FURN-WARDROBE-SLIDING-2000",
-    "FURN-WARDROBE-GLASS-2400",
-    "FURN-WARDROBE-FULLWALL-3000"
-   ]
-  },
-  {
-   "id": "tv",
-   "name_vi": "Tivi",
-   "customer": true,
-   "rooms": [
-    "living",
-    "bedroom",
-    "dining_shop"
-   ],
-   "members": [
-    "FURN-TV-55",
-    "FURN-TV-65",
-    "FURN-TV-75",
-    "FURN-TV-85"
-   ]
-  },
-  {
-   "id": "fridge",
-   "name_vi": "Tủ lạnh",
-   "customer": true,
-   "rooms": [
-    "kitchen_dining",
-    "living"
-   ],
-   "members": [
-    "FURN-FRIDGE-2DOOR-300L",
-    "FURN-FRIDGE-4DOOR-500L",
-    "FURN-FRIDGE-SBS-600L"
-   ]
-  },
-  {
-   "id": "ac",
-   "name_vi": "Máy lạnh",
-   "customer": true,
-   "rooms": [
-    "living",
-    "bedroom",
-    "dining_shop",
-    "kitchen_dining"
-   ],
-   "members": [
-    "HVAC-AC-WALL-1HP",
-    "HVAC-AC-WALL-1_5HP",
-    "HVAC-AC-WALL-2HP",
-    "HVAC-AC-CASSETTE-2HP"
-   ]
-  },
-  {
-   "id": "kitchen",
-   "name_vi": "Tủ bếp gia đình",
-   "customer": true,
-   "rooms": [
-    "kitchen_dining"
-   ],
-   "members": [
-    "KIT-HOME-CABINET-2000",
-    "KIT-HOME-CABINET-2800",
-    "KIT-HOME-L-2400x1800"
-   ]
-  },
-  {
-   "id": "toilet",
-   "name_vi": "Bồn cầu",
-   "customer": true,
-   "rooms": [
-    "wc"
-   ],
-   "members": [
-    "SAN-TOILET-WALLHUNG-360",
-    "SAN-TOILET-1PC-305",
-    "SAN-TOILET-SMART-1PC"
-   ]
-  },
-  {
-   "id": "basin",
-   "name_vi": "Lavabo",
-   "customer": true,
-   "rooms": [
-    "wc"
-   ],
-   "members": [
-    "SAN-BASIN-CABINET-600",
-    "SAN-BASIN-CABINET-800",
-    "SAN-BASIN-CABINET-1000-DOUBLE"
-   ]
-  },
-  {
-   "id": "shower_bath",
-   "name_vi": "Khu tắm",
-   "customer": true,
-   "rooms": [
-    "wc"
-   ],
-   "members": [
-    "SAN-SHOWER-RAIN-900",
-    "SAN-SHOWER-GLASS-PARTITION",
-    "SAN-BATHTUB-1700"
-   ]
-  }
- ]
+  ]
 }
