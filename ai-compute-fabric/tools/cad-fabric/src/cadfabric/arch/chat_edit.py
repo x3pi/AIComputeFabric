@@ -1,0 +1,286 @@
+"""Edit a built design by saying what to change, review exactly what would change, then make a new revision.
+
+  propose -> (model turns the sentence into typed operations, OR the caller sends operations directly)
+          -> validate (ids exist, SKUs are in the catalog, positions are inside the storey, openings fit their wall)
+          -> preview (readable list of changes + the code gates before/after; NOTHING is written)
+  commit  -> new revision through the same path as `arch edit` (locks respected, cost diff, revision log), optional rebuild.
+
+The model never writes the design: it can only emit operations from a fixed list, and every operation is checked here before it can be applied.
+"""
+import copy
+import json
+import math
+import os
+import re
+
+OPS = ("add_fixture", "remove_element", "move_element", "provide_lift", "provide_reception")
+LEGACY_OPS = ("set_storey_height", "swap_sku", "update_element", "enable_subsystem", "disable_subsystem", "set_typology_profile",
+              "enable_interior_studio", "disable_interior_studio", "apply_open_kitchen", "merge_render_overrides", "set_geotech")
+STOREY_H_MIN_MM, STOREY_H_MAX_MM = 2400, 6000
+MOVABLE = ("fixtures", "openings")
+
+
+def _storey(spec, sid):
+    return next((s for s in spec.get("storeys") or [] if s["id"] == sid), None)
+
+
+def _find(spec, target_id):
+    for coll in ("fixtures", "openings", "walls", "spaces", "stairs", "slabs", "columns", "beams"):
+        for it in spec.get(coll) or []:
+            if it.get("id") == target_id or it.get("ifc_guid") == target_id:
+                return coll, it
+    return None, None
+
+
+def _lot(spec):
+    s = spec.get("site") or {}
+    return float(s.get("width_mm") or 0), float(s.get("depth_mm") or 0)
+
+
+def _space_at(spec, sid, x, y):
+    best = None
+    for sp in spec.get("spaces") or []:
+        if sp.get("storey_id") != sid or sp.get("kind") in ("void",):
+            continue
+        rx, ry, rw, rd = (float(v) for v in sp["rect_mm"][:4])
+        if rx <= x <= rx + rw and ry <= y <= ry + rd:
+            if best is None or rw * rd < best[1]:
+                best = (sp, rw * rd)
+    return best[0] if best else None
+
+
+def _catalog():
+    from .lib_store import load_catalog
+    return load_catalog()["items"]
+
+
+def _num(v):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def validate_patch(spec: dict, patch: dict) -> list:
+    """-> [{index, op, error}] in Vietnamese; empty = every operation is applicable."""
+    errs = []
+    cat = None
+    ops = (patch or {}).get("operations")
+    if not isinstance(ops, list) or not ops:
+        return [{"index": -1, "op": "", "error": "không có thao tác nào"}]
+    for i, op in enumerate(ops):
+        k = (op or {}).get("op")
+
+        def bad(msg):
+            errs.append({"index": i, "op": k, "error": msg})
+        if k not in OPS and k not in LEGACY_OPS:
+            bad("thao tác không có trong danh sách cho phép")
+            continue
+        if k == "add_fixture":
+            cat = cat or _catalog()
+            st = _storey(spec, op.get("storey_id"))
+            pos = op.get("pos_mm")
+            if not st:
+                bad("tầng '%s' không tồn tại" % op.get("storey_id"))
+            elif op.get("sku") not in cat:
+                bad("mã SKU '%s' không có trong danh mục" % op.get("sku"))
+            elif not (isinstance(pos, list) and len(pos) >= 2 and all(_num(v) is not None for v in pos[:2])):
+                bad("thiếu vị trí pos_mm [x, y] bằng số")
+            else:
+                W, D = _lot(spec)
+                if W and not (0 <= float(pos[0]) <= W and 0 <= float(pos[1]) <= D):
+                    bad("vị trí (%d, %d) nằm ngoài lô đất %d × %d mm" % (pos[0], pos[1], W, D))
+                elif _space_at(spec, st["id"], float(pos[0]), float(pos[1])) is None:
+                    bad("vị trí (%d, %d) không nằm trong phòng nào của tầng %s" % (pos[0], pos[1], st["id"]))
+        elif k == "remove_element":
+            coll, it = _find(spec, op.get("target_id"))
+            if it is None:
+                bad("không tìm thấy phần tử '%s'" % op.get("target_id"))
+            elif coll not in MOVABLE:
+                bad("chỉ xóa được đồ nội thất và cửa (không xóa tường/sàn/thang bằng câu lệnh)")
+        elif k == "move_element":
+            coll, it = _find(spec, op.get("target_id"))
+            if it is None:
+                bad("không tìm thấy phần tử '%s'" % op.get("target_id"))
+            elif coll not in MOVABLE:
+                bad("chỉ dời được đồ nội thất và cửa")
+            elif coll == "fixtures":
+                p = it["pos_mm"]
+                nx = _num(op["pos_mm"][0]) if op.get("pos_mm") else (p[0] + (_num(op.get("dx_mm")) or 0))
+                ny = _num(op["pos_mm"][1]) if op.get("pos_mm") else (p[1] + (_num(op.get("dy_mm")) or 0))
+                if nx is None or ny is None:
+                    bad("vị trí mới phải là số")
+                elif _space_at(spec, it["storey_id"], nx, ny) is None:
+                    bad("vị trí mới (%d, %d) không nằm trong phòng nào của tầng %s" % (nx, ny, it["storey_id"]))
+            else:
+                w = next((w for w in spec.get("walls") or [] if w["id"] == it["host_wall_id"]), None)
+                off = _num(op.get("offset_mm")) if op.get("offset_mm") is not None else (float(it["offset_mm"]) + (_num(op.get("dx_mm")) or 0))
+                if w and off is not None:
+                    L = math.hypot(w["end_mm"][0] - w["start_mm"][0], w["end_mm"][1] - w["start_mm"][1])
+                    if off < 0 or off + float(it["width_mm"]) > L:
+                        bad("cửa rộng %d mm đặt tại %d mm sẽ vượt khỏi tường dài %d mm" % (it["width_mm"], off, L))
+        elif k == "set_storey_height":
+            h = _num(op.get("height_mm"))
+            if not _storey(spec, op.get("storey_id")):
+                bad("tầng '%s' không tồn tại" % op.get("storey_id"))
+            elif h is None or not (STOREY_H_MIN_MM <= h <= STOREY_H_MAX_MM):
+                bad("chiều cao tầng phải trong %d–%d mm" % (STOREY_H_MIN_MM, STOREY_H_MAX_MM))
+        elif k == "swap_sku":
+            cat = cat or _catalog()
+            coll, it = _find(spec, op.get("target_id"))
+            if it is None or coll not in MOVABLE:
+                bad("không tìm thấy đồ/cửa '%s'" % op.get("target_id"))
+            elif op.get("new_sku") not in cat:
+                bad("mã SKU '%s' không có trong danh mục" % op.get("new_sku"))
+        elif k == "update_element":
+            coll, it = _find(spec, op.get("target_id"))
+            if it is None:
+                bad("không tìm thấy phần tử '%s'" % op.get("target_id"))
+            elif not isinstance(op.get("fields"), dict) or not op["fields"]:
+                bad("thiếu trường cần sửa")
+    return errs
+
+
+def apply_op(spec: dict, op: dict) -> dict:
+    """Apply one validated typed operation to `spec` IN PLACE (the caller works on a copy) and return it."""
+    from .spec_schema import deterministic_ifc_guid
+    k = op["op"]
+    pid = spec.get("project_id") or "P"
+    if k == "add_fixture":
+        st = _storey(spec, op["storey_id"])
+        x, y = float(op["pos_mm"][0]), float(op["pos_mm"][1])
+        sp = _space_at(spec, st["id"], x, y)
+        n = 1 + sum(1 for f in spec.get("fixtures") or [] if "-ADD-" in str(f.get("id")))
+        fid = str(op.get("id") or "FX-%s-ADD-%d" % (st["id"], n))
+        spec.setdefault("fixtures", []).append({"id": fid, "ifc_guid": deterministic_ifc_guid(pid, "FIX:" + fid), "storey_id": st["id"], "space_id": sp["id"],
+                                                "sku": op["sku"], "pos_mm": [int(x), int(y), int(st.get("elevation_mm") or 0)], "rot_deg": int(op.get("rot_deg") or 0),
+                                                "include_boq": True})
+    elif k == "remove_element":
+        coll, it = _find(spec, op["target_id"])
+        spec[coll] = [x for x in spec[coll] if x is not it]
+    elif k == "move_element":
+        coll, it = _find(spec, op["target_id"])
+        if coll == "fixtures":
+            p = it["pos_mm"]
+            if op.get("pos_mm"):
+                nx, ny = float(op["pos_mm"][0]), float(op["pos_mm"][1])
+            else:
+                nx, ny = p[0] + float(op.get("dx_mm") or 0), p[1] + float(op.get("dy_mm") or 0)
+            it["pos_mm"] = [int(nx), int(ny), p[2] if len(p) > 2 else 0]
+            sp = _space_at(spec, it["storey_id"], nx, ny)
+            if sp:
+                it["space_id"] = sp["id"]
+            if op.get("rot_deg") is not None:
+                it["rot_deg"] = int(op["rot_deg"])
+        else:
+            it["offset_mm"] = int(float(op["offset_mm"]) if op.get("offset_mm") is not None else float(it["offset_mm"]) + float(op.get("dx_mm") or 0))
+    elif k == "provide_lift":
+        from .lift_reception import provide_lift
+        provide_lift(spec, op.get("sku") or "LIFT-PASSENGER-1000KG")
+    elif k == "provide_reception":
+        from .lift_reception import provide_reception
+        provide_reception(spec, op.get("sku") or "FURN-LOBBY-RECEPTION-3200")
+    return spec
+
+
+def describe_patch(spec: dict, patch: dict) -> list:
+    """Readable Vietnamese lines, one per operation, using the names the design already has."""
+    out = []
+    cat = None
+    for op in (patch or {}).get("operations") or []:
+        k = op.get("op")
+        coll, it = _find(spec, op.get("target_id")) if op.get("target_id") else (None, None)
+        if k in ("add_fixture", "swap_sku") or op.get("sku"):
+            cat = cat or _catalog()
+        name = lambda sku: (cat or {}).get(sku, {}).get("name", sku) if cat else sku  # noqa: E731
+        if k == "add_fixture":
+            out.append("Thêm “%s” tại tầng %s, vị trí (%d, %d)" % (name(op.get("sku")), op.get("storey_id"), op["pos_mm"][0], op["pos_mm"][1]))
+        elif k == "remove_element":
+            out.append("Xóa %s %s%s" % ("cửa" if coll == "openings" else "đồ", op.get("target_id"), " (%s)" % name(it.get("sku")) if it and it.get("sku") else ""))
+        elif k == "move_element":
+            if coll == "fixtures":
+                p = it["pos_mm"]
+                nx = op["pos_mm"][0] if op.get("pos_mm") else p[0] + (op.get("dx_mm") or 0)
+                ny = op["pos_mm"][1] if op.get("pos_mm") else p[1] + (op.get("dy_mm") or 0)
+                out.append("Dời %s từ (%d, %d) sang (%d, %d)" % (op["target_id"], p[0], p[1], nx, ny))
+            else:
+                off = op["offset_mm"] if op.get("offset_mm") is not None else it["offset_mm"] + (op.get("dx_mm") or 0)
+                out.append("Dời cửa %s dọc tường %s: %d → %d mm" % (op["target_id"], it["host_wall_id"], it["offset_mm"], off))
+        elif k == "swap_sku":
+            out.append("Đổi %s: %s → %s" % (op["target_id"], name(it.get("sku")) if it else "?", name(op["new_sku"])))
+        elif k == "set_storey_height":
+            st = _storey(spec, op["storey_id"])
+            out.append("Tầng %s: cao %s → %s mm" % (op["storey_id"], st["height_mm"] if st else "?", op["height_mm"]))
+        elif k == "provide_lift":
+            out.append("Đặt thang máy khách xếp chồng các tầng (tìm chỗ trống thật; không vừa thì báo, không đặt bừa)")
+        elif k == "provide_reception":
+            out.append("Đặt quầy lễ tân trong sảnh tầng 1 (tìm chỗ trống thật)")
+        else:
+            out.append("%s %s" % (k, json.dumps({a: b for a, b in op.items() if a != "op"}, ensure_ascii=False)[:160]))
+    return out
+
+
+def _gate_map(spec):
+    from .arch_checks import run_all_arch_checks
+    r = run_all_arch_checks(spec)
+    return {x["gate"]: {"ok": bool(x["ok"]), "issues": list(x.get("issues") or [])} for x in r["results"]}
+
+
+def preview(spec: dict, patch: dict, project_dir: str = "") -> dict:
+    """Validate and dry-run: nothing is written. -> {ok, errors, changes, gates_before/after, new_failures, fixed, locked, provisions}."""
+    errs = validate_patch(spec, patch)
+    out = {"ok": False, "errors": errs, "changes": [], "new_failures": [], "fixed": [], "locked": [], "provisions": {}}
+    if errs:
+        return out
+    out["changes"] = describe_patch(spec, patch)
+    if project_dir:
+        from .flow_locks import locked_ops
+        out["locked"] = locked_ops(project_dir, patch)
+    from .spec_schema import apply_spec_patch
+    after = apply_spec_patch(spec, patch)
+    for key in ("lift_provision", "reception_provision"):
+        if after.get(key) and after[key] != spec.get(key):
+            out["provisions"][key] = after[key]
+    try:
+        before_g, after_g = _gate_map(spec), _gate_map(after)
+    except ImportError as e:                                  # shapely etc. missing: say we could not judge instead of passing silently
+        out["gates"] = {"status": "khong_kiem", "reason": str(e)}
+        out["ok"] = not out["locked"]
+        return out
+    for g, a in after_g.items():
+        b = before_g.get(g) or {"ok": True, "issues": []}
+        new = [x for x in a["issues"] if x not in b["issues"]]
+        if (b["ok"] and not a["ok"]) or (not a["ok"] and new):
+            out["new_failures"].append({"gate": g, "issues": new[:5]})
+        elif not b["ok"] and a["ok"]:
+            out["fixed"].append(g)
+    out["gates"] = {"status": "da_kiem", "before_passed": sum(v["ok"] for v in before_g.values()), "after_passed": sum(v["ok"] for v in after_g.values()), "total": len(after_g)}
+    out["ok"] = not out["locked"]
+    for prov in out["provisions"].values():
+        if prov.get("status") == "khong_vua":
+            out["ok"] = False
+            out["errors"].append({"index": -1, "op": "provide", "error": prov.get("why") or "không đủ chỗ"})
+    return out
+
+
+def next_rev(project_dir: str) -> str:
+    d = os.path.join(project_dir, "revisions")
+    nums = [int(m.group(1)) for n in (os.listdir(d) if os.path.isdir(d) else []) for m in [re.fullmatch(r"rev(\d+)", n)] if m]
+    return "rev%d" % (max(nums or [0]) + 1)
+
+
+def commit(project_dir: str, from_rev: str, patch: dict, build: bool = True, backend: str = "auto") -> dict:
+    """Re-validate against the CURRENT spec, then create the next revision (engine.patch_and_diff: locks, cost diff, revision log) and optionally rebuild."""
+    from . import engine
+    spec, _ = engine.load_spec(project_dir, from_rev)
+    errs = validate_patch(spec, patch)
+    if errs:
+        raise ValueError("; ".join("#%d %s: %s" % (e["index"] + 1, e["op"], e["error"]) for e in errs))
+    to_rev = next_rev(project_dir)
+    diff = engine.patch_and_diff(project_dir, from_rev, to_rev, patch, backend=backend)
+    res = {"rev": to_rev, "from": from_rev, "diff_file": diff.get("diff_file"), "cost_delta": {k: diff.get(k) for k in ("delta_known_subtotal_vnd", "delta_vnd") if k in diff}}
+    if build:
+        built = engine.build_full_bim_package(project_dir, rev=to_rev, backend=backend)
+        res["build_ok"] = bool((built.get("checks") or {}).get("all_ok"))
+    return res

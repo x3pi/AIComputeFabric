@@ -9,6 +9,12 @@ output ONLY a single valid JSON object matching this exact `SpecPatch` schema (n
     {"op": "set_storey_height", "storey_id": "F1", "height_mm": 4100},
     {"op": "swap_sku", "target_id": "FX-F1-WC-T", "new_sku": "SAN-TOILET-1PC-305"},
     {"op": "update_element", "target_id": "W-F1-FRONT", "fields": {"thickness_mm": 200}},
+    {"op": "add_fixture", "storey_id": "F2", "sku": "FURN-BED-DOUBLE-1800", "pos_mm": [3000, 5000], "rot_deg": 0},
+    {"op": "move_element", "target_id": "FX-F1-REAR-PT2", "dx_mm": 300, "dy_mm": 0},
+    {"op": "move_element", "target_id": "D-F2-WC1", "offset_mm": 1500},
+    {"op": "remove_element", "target_id": "FX-F1-REAR-PT9"},
+    {"op": "provide_lift"},
+    {"op": "provide_reception"},
     {"op": "enable_subsystem", "subsystem_id": "fire_alarm_exit"},
     {"op": "disable_subsystem", "subsystem_id": "elv_network_cctv"}
   ],
@@ -25,6 +31,10 @@ Available modular `subsystem_id` values:
 - `universal_elderly_access`: Tiếp cận không rào cản & an toàn người cao tuổi (Thanh vịn + ghế tắm WC, nút gọi khẩn SOS IP65, đèn dẫn hướng đêm)
 
 Rules:
+- To change a fixture or door, copy its exact `id` from the summary (fixtures/openings lists). `pos_mm` is [x, y] in the same plan coordinates as `rect_mm` of spaces; a new or moved fixture must land INSIDE a space of its storey. `move_element` takes either an absolute `pos_mm` / `offset_mm` or a relative `dx_mm` / `dy_mm`.
+- Only fixtures and doors/windows can be added, moved or removed. Never try to move walls, slabs or stairs; if asked, leave `operations` empty and explain in `note`.
+- `provide_lift` / `provide_reception` search free space themselves: give no coordinates.
+- If the request is unclear or cannot be done with these operations, return `"operations": []` and say why in `note`. Do not guess ids.
 - Dimensions MUST be positive integers in millimeters (`mm`). Never use floats for mm.
 - Never invent catalog SKUs outside the provided `AL1` catalog list.
 - Never coerce missing structural rebar or piling prices to 0.

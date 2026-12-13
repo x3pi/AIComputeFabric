@@ -154,6 +154,7 @@ aside{background:linear-gradient(180deg,#ffffff,#fff8f0)}
   <div id="msg"></div><div id="toast"></div>
   <div id="t-pipe" hidden><div id="pipeMain"></div>
    <div id="pipeMore">
+    <details class="fold" id="fEdit"><summary>💬 Sửa thiết kế bằng lời <span class="mut">· gõ điều cần đổi, xem trước thay đổi và kiểm quy chuẩn, rồi mới tạo revision mới</span></summary><div id="t-edit"></div></details>
     <details class="fold" id="fRun"><summary>🕘 Sơ đồ chi tiết · lịch sử chạy · khóa phần tử · tùy chỉnh luồng</summary><div id="t-run"></div></details>
     <details class="fold" id="fReq"><summary>✅ Đối chiếu đề bài <span class="mut">· từng yêu cầu đã đạt chưa, đo trên hồ sơ</span></summary><div id="t-req"><div id="reqOut"></div></div></details>
     <details class="fold" id="fRounds"><summary>🧑‍💼 Họp bộ môn <span class="mut">· các vai rà hồ sơ, duyệt/bác phiếu, áp dụng patch</span></summary><div id="t-rounds"></div></details>
@@ -358,15 +359,16 @@ async function startRun(body,url){if(!needWho())return;const r=await api(url||"/
   if(curTab==="pipe"&&RUN){renderRun(false);if($("dLog"))$("dLog").open=true}pollJob()}
 
 /* ---------- 🧰 Công cụ: danh mục công cụ; tìm & tải mẫu 3D; bộ sưu tập của tôi ---------- */
-const TB={view:"home",find:{q:"",kind:"model_3d",cat:"",online:true,res:null,busy:false,dl:{}},mine:{q:"",kind:"",status:"APPROVED",data:null}};
+const TB={view:"home",find:{q:"",kind:"model_3d",cat:"",online:true,res:null,busy:false,dl:{}},mine:{q:"",kind:"",status:"APPROVED",data:null},up:{busy:false,res:null,err:""}};
 const KIND_L={model_3d:"Mẫu 3D",pbr_texture:"Vật liệu (PBR)",hdri_sky:"Bầu trời (HDRI)"};
 const nice=n=>String(n||"").replace(/^(mod|pbr|hdri)_/,"").replace(/_/g," ").replace(/\b\w/g,c=>c.toUpperCase());
 const mbf=b=>b>=1e6?(b/1e6).toFixed(1)+" MB":Math.max(1,Math.round(b/1e3))+" KB";
 function tbOpen(v){TB.view=v||"home";const el=$("t-toolbox");
-  if(TB.view==="find")return tbFind();if(TB.view==="mine")return tbMine();
+  if(TB.view==="find")return tbFind();if(TB.view==="mine")return tbMine();if(TB.view==="up")return tbUpload();
   const card=(ic,t,d,go)=>`<button class="tbc" data-tb="${go}"><div class="ic">${ic}</div><div class="tt">${t}</div><div class="ds">${d}</div></button>`;
   el.innerHTML=`<div class="tbh">Thư viện mẫu</div><div class="tbg">
    ${card("🔎","Tìm &amp; tải mẫu 3D","Tự tìm mẫu đồ nội thất, cây, vật liệu, bầu trời trên các kho có giấy phép (Poly Haven, BlenderKit, ambientCG) rồi tải về bộ sưu tập.","find")}
+   ${card("⬆","Thêm mẫu 3D của tôi","Tự đưa mẫu của văn phòng (GLB, FBX, OBJ, Blend) vào bộ sưu tập: máy chuẩn hóa về kích thước thật, ghi giấy phép, chờ người có tên duyệt rồi mới dùng khi dựng cảnh.","up")}
    ${card("📦","Bộ sưu tập của tôi","Những gì đã tải: xem, tìm lại, gỡ khỏi dùng (không xoá tệp) và khôi phục.","mine")}</div>
    <div class="tbh">Thiết kế</div><div class="tbg">
    ${card("🪑","Gán mẫu cho từng món đồ","Chọn mẫu thật cho bàn, ghế, đèn… trong thiết kế hiện tại.","tab:assets")}
@@ -408,6 +410,32 @@ function tbResults(){const F=TB.find,box=$("fres");if(!F.res){box.innerHTML=F.bu
     F.dl[key]="busy";tbResults();
     const x=await api("/api/arch/assets/import",{provider:r.provider,provider_id:r.provider_id,kind:F.kind,category:cat,by:who(),tags:r.tags||[]});
     F.dl[key]=x.ok?"ok":(x.d.error||"tải lỗi");if(x.ok)toast("✓ Đã tải về bộ sưu tập: "+esc(r.name||r.provider_id));tbResults()})}
+const UP_MAX=40*1000*1000;
+async function tbUpload(){const U=TB.up,el=$("t-toolbox");
+  if(!TB.lic){const r=await api("/api/arch/library?status=APPROVED&limit=1");if(r.ok){TB.cats=r.d.categories||[];TB.lic=r.d.licenses||[];TB.mnt=r.d.mount_types||["floor"]}else{TB.lic=[];TB.mnt=["floor"]}}
+  const MN={floor:"đặt sàn",ceiling_hang:"treo trần",wall_mount:"gắn tường",on_table:"đặt trên bàn"};
+  const res=U.res?`<div class="stl ${U.res.review_status==="QUARANTINED"?"err":""}" style="margin:8px 0"><b>${esc(U.res.asset_id)}</b> · ${esc(U.res.review_status==="PENDING_REVIEW"?"đã nhận, chờ người có tên duyệt giấy phép":U.res.review_status==="QUARANTINED"?"giấy phép không có trong danh sách của văn phòng nên bị cách ly, chưa dùng được":U.res.review_status)}${(U.res.dimensions_mm||[]).length===3?" · "+U.res.dimensions_mm.map(v=>Math.round(v)).join("×")+" mm":""}
+    ${U.res.review_status==="PENDING_REVIEW"?`<button class="pri" id="upOk">✔ Tôi duyệt giấy phép (ghi tên: ${esc(who()||"?")})</button>`:""}</div>`:"";
+  el.innerHTML=`<div class="row">${tbBack()}<h3 style="margin:0">⬆ Thêm mẫu 3D của tôi</h3></div>
+   <p class="mut small">Mẫu do văn phòng tự dựng hoặc đã mua. Máy đưa về mét thật, <b>không bao giờ kéo méo</b>: nếu kích thước bạn khai lệch tỉ lệ mẫu quá 25% thì từ chối. Mẫu chỉ dùng được sau khi một người có tên duyệt giấy phép; giấy phép lạ bị cách ly.</p>
+   <div class="tbbar"><input type="file" id="upF" accept=".glb,.gltf,.fbx,.obj,.blend" style="max-width:260px">
+    <select id="upC"><option value="">— nhóm —</option>${(TB.cats||[]).filter(c=>!/^(material|sky)/.test(c)).map(c=>`<option>${esc(c)}</option>`).join("")}</select>
+    <select id="upL">${(TB.lic||[]).map(l=>`<option value="${esc(l.id)}" title="${esc(l.note||"")}">${esc(l.id)}${l.requires_attribution?" (phải ghi tác giả)":""}${l.redistribute_model?"":" (chỉ dùng render)"}</option>`).join("")}</select></div>
+   <div class="tbbar"><input id="upS" placeholder="Kích thước thật Dài×Rộng×Cao mm, vd 450x520x820 (nên khai)" style="min-width:300px">
+    <select id="upM">${(TB.mnt||[]).map(m=>`<option value="${esc(m)}">${esc(MN[m]||m)}</option>`).join("")}</select>
+    <input id="upN" placeholder="Tác giả / nguồn (bắt buộc với CC-BY)" style="min-width:240px"></div>
+   <div class="tbbar"><input id="upT" placeholder="Từ khóa, cách nhau bằng dấu phẩy: ghế, gỗ, ăn" style="min-width:300px">
+    <button class="pri" id="upGo" ${U.busy?"disabled":""}>${U.busy?"Đang chuẩn hóa mẫu… (có thể mất vài chục giây)":"Thêm vào bộ sưu tập"}</button></div>
+   ${U.err?`<div class="err">${esc(U.err)}</div>`:""}${res}<p class="mut small">Tối đa 40 MB một tệp. Định dạng: GLB, GLTF, FBX, OBJ, BLEND.</p>`;
+  $("tbBack").onclick=()=>tbOpen("home");
+  if(U.res&&$("upOk"))$("upOk").onclick=async()=>{if(!needWho())return;const x=await api("/api/arch/assets/approve",{asset_id:U.res.asset_id,by:who()});if(!x.ok){msg(esc(x.d.error),"err");return}toast("✓ Đã duyệt: "+esc(U.res.asset_id));U.res=null;TB.mine.status="all";tbOpen("mine")};
+  $("upGo").onclick=async()=>{if(!needWho())return;const f=$("upF").files[0];U.err="";
+    if(!f){U.err="Chọn một tệp mẫu 3D.";return tbUpload()}if(f.size>UP_MAX){U.err="Tệp lớn hơn 40 MB.";return tbUpload()}
+    if(!$("upC").value){U.err="Chọn nhóm cho mẫu (vd furniture.storage).";return tbUpload()}
+    U.busy=true;U.res=null;const keep={c:$("upC").value,l:$("upL").value,s:$("upS").value,m:$("upM").value,n:$("upN").value,t:$("upT").value};tbUpload().then(()=>{});
+    const b64=await new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(",")[1]||"");fr.onerror=no;fr.readAsDataURL(f)});
+    const r=await api("/api/arch/assets/upload",{filename:f.name,data_b64:b64,category:keep.c,license_id:keep.l,phys_size_mm:keep.s,mount_type:keep.m,source_note:keep.n,tags:keep.t.split(",").map(x=>x.trim()).filter(Boolean),by:who()});
+    U.busy=false;if(r.ok){U.res=r.d;U.err=""}else{U.err=r.d.error||"Không thêm được mẫu"}tbUpload()}}
 async function tbMine(){const M=TB.mine,el=$("t-toolbox");
   const r=await api(`/api/arch/library?kind=${M.kind}&status=${M.status}&q=${encodeURIComponent(M.q)}`);
   if(!r.ok){el.innerHTML=`<div class="row">${tbBack()}</div><div class="err">${esc(r.d.error||"Không tải được bộ sưu tập")}</div>`;$("tbBack").onclick=()=>tbOpen("home");return}
@@ -416,17 +444,47 @@ async function tbMine(){const M=TB.mine,el=$("t-toolbox");
    <div style="margin:6px 0">${Object.entries(D.counts||{}).map(([k,n])=>`<span class="stat">${esc(KIND_L[k]||k)}: ${n}</span>`).join("")}<span class="stat">${mbf(D.bytes||0)} trên đĩa</span>${D.removed?`<span class="stat">${D.removed} đã gỡ</span>`:""}</div>
    <div class="tbbar"><input id="mq" placeholder="Tìm trong bộ sưu tập…" value="${esc(M.q)}"><select id="mk"><option value="">mọi loại</option>${Object.entries(KIND_L).map(([k,l])=>`<option value="${k}" ${M.kind===k?"selected":""}>${l}</option>`).join("")}</select>
     <select id="ms"><option value="APPROVED" ${M.status==="APPROVED"?"selected":""}>đang dùng</option><option value="REMOVED" ${M.status==="REMOVED"?"selected":""}>đã gỡ</option><option value="all" ${M.status==="all"?"selected":""}>tất cả</option></select>
-    <button id="mgo">Lọc</button><button class="pri" id="mfind">🔎 Tìm thêm mẫu</button></div>
+    <button id="mgo">Lọc</button><button class="pri" id="mfind">🔎 Tìm thêm mẫu</button><button id="mup">⬆ Thêm mẫu của tôi</button></div>
    <div class="mut small" title="${esc(D.cache_dir||"")}">Thư mục lưu: ${esc(D.cache_dir||"")}</div>
    <div class="lib">${(D.assets||[]).map(a=>`<div class="lc ${a.status==="REMOVED"?"rm":""}"><div class="im">${a.thumb?`<img loading="lazy" src="${esc(a.thumb)}" alt="">`:"🧊"}</div>
-     <div class="bd2"><div class="nm">${esc(a.name)}</div><div class="mt">${esc(a.category)} · ${esc(a.provider)}</div><div class="mt">${esc(a.license_id||"")} · ${mbf(a.bytes)}${(a.dimensions_mm||[]).length===3?" · "+a.dimensions_mm.map(v=>Math.round(v)).join("×")+" mm":""}</div>${a.present?"":'<div class="err small">thiếu tệp trên đĩa</div>'}</div>
-     <div class="bt"><button data-st="${esc(a.asset_id)}|${a.status==="APPROVED"?"REMOVED":"APPROVED"}">${a.status==="APPROVED"?"Gỡ khỏi bộ sưu tập":"↺ Khôi phục"}</button></div></div>`).join("")||'<p class="mut">Chưa có mẫu nào — bấm "Tìm thêm mẫu" để tải về.</p>'}</div>
+     <div class="bd2"><div class="nm">${esc(a.name)}</div><div class="mt">${esc(a.category)} · ${esc(a.provider)}</div><div class="mt">${esc(a.license_id||"")}${a.status==="PENDING_REVIEW"?" · <b>chờ duyệt giấy phép</b>":a.status==="QUARANTINED"?" · <b class=\"err\">cách ly (giấy phép lạ)</b>":""} · ${mbf(a.bytes)}${(a.dimensions_mm||[]).length===3?" · "+a.dimensions_mm.map(v=>Math.round(v)).join("×")+" mm":""}</div>${a.present?"":'<div class="err small">thiếu tệp trên đĩa</div>'}</div>
+     <div class="bt">${a.status==="PENDING_REVIEW"?`<button class="pri" data-ap="${esc(a.asset_id)}">✔ Duyệt giấy phép</button>`:a.status==="QUARANTINED"?"":`<button data-st="${esc(a.asset_id)}|${a.status==="APPROVED"?"REMOVED":"APPROVED"}">${a.status==="APPROVED"?"Gỡ khỏi bộ sưu tập":"↺ Khôi phục"}</button>`}</div></div>`).join("")||'<p class="mut">Chưa có mẫu nào — bấm "Tìm thêm mẫu" để tải về.</p>'}</div>
    ${D.total>(D.assets||[]).length?`<p class="mut small">Hiện ${D.assets.length}/${D.total} mẫu — lọc để thu hẹp.</p>`:""}`;
-  $("tbBack").onclick=()=>tbOpen("home");$("mfind").onclick=()=>tbOpen("find");
+  $("tbBack").onclick=()=>tbOpen("home");$("mfind").onclick=()=>tbOpen("find");$("mup").onclick=()=>tbOpen("up");el.querySelectorAll("[data-ap]").forEach(b=>b.onclick=async()=>{if(!needWho())return;const x=await api("/api/arch/assets/approve",{asset_id:b.dataset.ap,by:who()});if(!x.ok){msg(esc(x.d.error),"err");return}toast("✓ Đã duyệt giấy phép");tbMine()});
   const f=()=>{M.q=$("mq").value.trim();M.kind=$("mk").value;M.status=$("ms").value;tbMine()};$("mgo").onclick=f;$("mq").onkeydown=e=>{if(e.key==="Enter")f()};$("mk").onchange=f;$("ms").onchange=f;
   el.querySelectorAll("[data-st]").forEach(b=>b.onclick=async()=>{const [id,st]=b.dataset.st.split("|");if(!needWho())return;
     if(st==="REMOVED"&&!confirm("Gỡ mẫu này khỏi bộ sưu tập? Tệp không bị xoá, khôi phục được bất cứ lúc nào."))return;
     const x=await api("/api/arch/library/status",{asset_id:id,status:st,by:who()});if(!x.ok){msg(esc(x.d.error),"err");return}tbMine()})}
+/* ---------- sửa thiết kế bằng lời ---------- */
+const ED={busy:false,res:null,err:"",text:""};
+const ED_EX=["dời bàn ăn FX-F1-REAR-PT2 sang phải 30 cm","thêm một thang máy","thêm quầy lễ tân ở sảnh tầng 1","bỏ bàn FX-F1-REAR-PT9","tầng 2 cao 3,6 m"];
+function edRender(){const el=$("t-edit");if(!el)return;const R=ED.res,pv=R&&R.preview;
+  const errs=pv?(pv.errors||[]).map(e=>`<li class="err">${e.index>=0?"Thao tác "+(e.index+1)+": ":""}${esc(e.error)}</li>`).join(""):"";
+  const gate=pv&&pv.gates&&pv.gates.status==="da_kiem"?`<div class="small">Cổng quy chuẩn: ${pv.gates.before_passed}/${pv.gates.total} → <b>${pv.gates.after_passed}/${pv.gates.total}</b> đạt${(pv.new_failures||[]).length?` · <span class="err">trượt mới: ${pv.new_failures.map(f=>esc(f.gate)+(f.issues[0]?" — "+esc(f.issues[0]):"")).join("; ")}</span>`:" · không có cổng nào bị trượt thêm"}${(pv.fixed||[]).length?` · sửa được: ${pv.fixed.map(esc).join(", ")}`:""}</div>`:pv&&pv.gates?`<div class="stl small">⚠ Chưa kiểm được cổng quy chuẩn trên máy này (${esc(pv.gates.reason||"")}).</div>`:"";
+  const lock=pv&&(pv.locked||[]).length?`<div class="err small">🔒 Chạm phần tử đang khóa: ${pv.locked.map(l=>esc(l.ids.join(", "))).join("; ")} — mở khóa ở "Khóa phần tử" trước.</div>`:"";
+  el.innerHTML=`<p class="mut small">Nói điều cần đổi bằng tiếng Việt. Máy chỉ được dùng các thao tác có sẵn (thêm/dời/bỏ đồ và cửa, đổi mẫu, đổi chiều cao tầng, thêm thang máy hoặc quầy lễ tân), mỗi thao tác được kiểm lại với thiết kế trước khi áp dụng. Chưa có gì bị ghi cho tới khi bạn bấm "Tạo revision mới".</p>
+   <textarea id="edT" rows="2" style="width:100%" placeholder="vd: dời bàn ăn FX-F1-REAR-PT2 sang phải 30 cm">${esc(ED.text)}</textarea>
+   <div class="row small" style="margin:4px 0">${ED_EX.map(x=>`<button class="ghost" data-ex="${esc(x)}">${esc(x)}</button>`).join("")}</div>
+   <div class="row"><button class="pri" id="edGo" ${ED.busy?"disabled":""}>${ED.busy?"Đang hiểu câu…":"Xem trước thay đổi"}</button><span class="mut small">Tên các đồ/cửa (mã FX-…, D-…) xem ở bảng “Nội thất & cây” hoặc bản vẽ.</span></div>
+   ${ED.err?`<div class="err">${esc(ED.err)}</div>`:""}
+   ${R?`<div class="stl" style="margin-top:8px"><b>Sẽ thay đổi (bản ${esc(R.rev)}):</b>${R.note?`<div class="mut small">${esc(R.note)}</div>`:""}
+     ${(pv.changes||[]).length?`<ol>${pv.changes.map(c=>`<li>${esc(c)}</li>`).join("")}</ol>`:""}${errs?`<ul>${errs}</ul>`:""}
+     ${Object.values(pv.provisions||{}).map(v=>`<div class="small">${v.status==="da_dat"?"✓ đã tìm được chỗ trống":"✗ "+esc(v.why||"không vừa")}</div>`).join("")}
+     ${gate}${lock}
+     <div class="row" style="margin-top:6px"><button class="pri" id="edOk" ${pv.ok?"":"disabled"}>✔ Tạo revision mới và dựng lại</button><button id="edNo">Bỏ</button></div></div>`:""}`;
+  el.querySelectorAll("[data-ex]").forEach(b=>b.onclick=()=>{ED.text=b.dataset.ex;edRender()});
+  $("edT").oninput=e=>{ED.text=e.target.value};
+  $("edGo").onclick=async()=>{ED.text=$("edT").value.trim();if(!ED.text){ED.err="Hãy gõ điều cần sửa.";return edRender()}
+    ED.busy=true;ED.err="";ED.res=null;edRender();
+    const r=await api("/api/arch/edit/propose",{request:ED.text,rev:$("rev")?$("rev").value||"":""});
+    ED.busy=false;if(r.ok)ED.res=r.d;else ED.err=r.d.error||"Không hiểu được câu này";edRender()};
+  if($("edNo"))$("edNo").onclick=()=>{ED.res=null;edRender()};
+  if($("edOk"))$("edOk").onclick=async()=>{if(!confirm("Tạo revision mới từ bản "+R.rev+" với các thay đổi trên rồi dựng lại? Bản "+R.rev+" giữ nguyên."))return;
+    ED.busy=true;edRender();toast("Đang tạo revision mới và dựng lại…");
+    const r=await api("/api/arch/edit/apply",{rev:R.rev,patch:R.patch});ED.busy=false;
+    if(!r.ok){ED.err=r.d.error||"Không áp dụng được";edRender();return}
+    ED.res=null;ED.text="";ED.err="";toast("✓ Đã tạo "+esc(r.d.rev)+(r.d.build_ok===false?" (dựng có cổng trượt, xem Đối chiếu đề bài)":""));edRender();if(typeof load==="function")load()}}
+document.addEventListener("DOMContentLoaded",()=>{const d=$("fEdit");if(d)d.addEventListener("toggle",()=>{if(d.open)edRender()})});
 /* ---------- thẻ Luồng xử lý ---------- */
 const CAP=c=>!RUN||!RUN.profile||(RUN.profile.caps||[]).includes(c);
 async function loadPipelines(){const r=await api("/api/pipelines"),sel=$("plsel");if(!r.ok||!r.d.project){sel.hidden=true;return}

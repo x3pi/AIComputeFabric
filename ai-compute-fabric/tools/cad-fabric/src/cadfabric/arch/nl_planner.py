@@ -32,7 +32,7 @@ SPEC_PATCH_RESPONSE_FORMAT = {
                     "items": {
                         "type": "object",
                         "properties": {
-                            "op": {"type": "string", "enum": ["mirror_lot", "set_storey_height", "apply_open_kitchen", "merge_render_overrides", "swap_sku", "update_element", "add_element", "remove_element", "enable_subsystem", "disable_subsystem", "set_typology_profile", "enable_interior_studio", "disable_interior_studio"]},
+                            "op": {"type": "string", "enum": ["mirror_lot", "set_storey_height", "apply_open_kitchen", "merge_render_overrides", "swap_sku", "update_element", "add_element", "remove_element", "enable_subsystem", "disable_subsystem", "set_typology_profile", "enable_interior_studio", "disable_interior_studio", "add_fixture", "move_element", "provide_lift", "provide_reception"]},
                             "style_id": {"type": "string"},
                             "storey_id": {"type": "string"},
                             "height_mm": {"type": "integer"},
@@ -42,6 +42,12 @@ SPEC_PATCH_RESPONSE_FORMAT = {
                             "id": {"type": "string"},
                             "subsystem_id": {"type": "string"},
                             "typology_id": {"type": "string"},
+                            "sku": {"type": "string"},
+                            "pos_mm": {"type": "array", "items": {"type": "number"}},
+                            "dx_mm": {"type": "number"},
+                            "dy_mm": {"type": "number"},
+                            "offset_mm": {"type": "number"},
+                            "rot_deg": {"type": "number"},
                         },
                         "required": ["op"],
                         "additionalProperties": True,
@@ -1755,10 +1761,12 @@ def plan_from_nl(request_text: str, project_dir: str, ask_fn, has_reference_imag
 def patch_from_nl(request_text: str, spec: dict, ask_worker_fn) -> tuple[dict, dict]:
     """Use Local Qwen Worker `ask_worker_fn(system, user)` to translate a Vietnamese edit into a validated `SpecPatch`."""
     cat = load_catalog()["items"]
+    sp_of = {sp["id"]: sp for sp in spec.get("spaces") or []}
     compact_ctx = {
         "storeys": [{"id": s["id"], "name": s.get("name"), "height_mm": s["height_mm"]} for s in spec.get("storeys") or []],
-        "openings": [{"id": o["id"], "storey": o["storey_id"], "sku": o["sku"]} for o in (spec.get("openings") or [])[:30]],
-        "fixtures": [{"id": fx["id"], "storey": fx["storey_id"], "sku": fx["sku"]} for fx in (spec.get("fixtures") or [])[:30]],
+        "spaces": [{"id": sp["id"], "storey": sp["storey_id"], "name": sp.get("name"), "kind": sp.get("kind"), "rect_mm": sp["rect_mm"]} for sp in (spec.get("spaces") or [])[:80]],
+        "openings": [{"id": o["id"], "storey": o["storey_id"], "sku": o["sku"], "wall": o.get("host_wall_id"), "offset_mm": o.get("offset_mm"), "width_mm": o.get("width_mm")} for o in (spec.get("openings") or [])[:60]],
+        "fixtures": [{"id": fx["id"], "storey": fx["storey_id"], "space": fx.get("space_id"), "sku": fx["sku"], "pos_mm": fx["pos_mm"][:2], "rot_deg": fx.get("rot_deg", 0)} for fx in (spec.get("fixtures") or [])[:120]],
         "available_catalog_skus": sorted(cat.keys()),
     }
     user_prompt = f"EXISTING DESIGNSPEC SUMMARY:\n{json.dumps(compact_ctx, ensure_ascii=False)}\n\nUSER EDIT REQUEST:\n{request_text}"

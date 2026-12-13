@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import urllib.parse
+from . import tunables as _tn
 from .arch import engine as arch_engine
 
 
@@ -798,6 +799,11 @@ def library_state(sess, project_dir: str, query: dict):
         if r.get("thumbnail_url"):
             r["thumb"] = "/api/arch/assets/thumb?u=" + urllib.parse.quote(r["thumbnail_url"], safe="")
     res["categories"] = library.categories(asset_search.load_rules())
+    from .arch.archviz import vault
+    res["licenses"] = [{"id": k, "commercial_render": bool(v.get("commercial_render")), "redistribute_model": bool(v.get("redistribute_model")),
+                        "requires_attribution": bool(v.get("requires_attribution")), "note": v.get("_note", "")}
+                       for k, v in (vault._catalog().get("license_policies") or {}).items() if isinstance(v, dict)]
+    res["mount_types"] = list(vault.MOUNT_TYPES)
     res["providers"] = [p for p in (asset_search.load_rules().get("providers", {}).get("order") or []) if p != "local"]
     return 200, res
 
@@ -813,6 +819,70 @@ def library_set(sess, project_dir: str, body: dict):
 
 
 _IMPORT_LOCK = threading.Lock()
+UPLOAD_MAX_BYTES = 40_000_000
+_SAFE_NAME = re.compile(r"^[A-Za-z0-9_\-. ()]{1,120}$")
+
+
+def assets_upload(sess, project_dir: str, body: dict):
+    """The user's OWN 3D model into the collection (studio vault): normalised to real metres in headless Blender, licence taken from the office's
+    licence list, never approved without a named person. An unknown licence is quarantined."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    import base64
+    import binascii
+    import tempfile
+    from .arch.archviz import vault
+    name = os.path.basename(str(body.get("filename") or ""))
+    if not _SAFE_NAME.match(name) or not name.lower().endswith(vault.MODEL_EXTS):
+        return 400, {"error": "tên tệp không hợp lệ hoặc định dạng không hỗ trợ (cho phép %s)" % ", ".join(vault.MODEL_EXTS)}
+    try:
+        raw = base64.b64decode(str(body.get("data_b64") or ""), validate=True)
+    except (binascii.Error, ValueError):
+        return 400, {"error": "dữ liệu tệp không đọc được"}
+    if not raw:
+        return 400, {"error": "tệp rỗng"}
+    if len(raw) > UPLOAD_MAX_BYTES:
+        return 400, {"error": "tệp lớn hơn %d MB" % (UPLOAD_MAX_BYTES // 1_000_000)}
+    phys = None
+    ps = str(body.get("phys_size_mm") or "").strip()
+    if ps:
+        try:
+            phys = [int(float(v)) for v in re.split(r"[x×*, ]+", ps.lower()) if v]
+            assert len(phys) == 3 and all(0 < v < 50000 for v in phys)
+        except (ValueError, AssertionError):
+            return 400, {"error": "kích thước thật phải dạng DàixRộngxCao theo mm, ví dụ 450x520x820"}
+    if not _IMPORT_LOCK.acquire(blocking=False):
+        return 409, {"error": "đang xử lý một mẫu khác — chờ xong rồi thêm tiếp"}
+    try:
+        with tempfile.TemporaryDirectory(prefix="cf-upload-") as td:
+            src = os.path.join(td, name)
+            with open(src, "wb") as f:
+                f.write(raw)
+            res = vault.import_asset(src, "model_3d", str(body.get("category") or ""), str(body.get("license_id") or ""),
+                                     tags=[str(t)[:40] for t in (body.get("tags") or [])][:20], phys_size_mm=phys,
+                                     mount_type=str(body.get("mount_type") or "floor"), approved_by=None,
+                                     source_note=str(body.get("source_note") or "")[:300], cfg=sess.cfg)
+        from .arch.archviz import asset_search
+        asset_search._log_event(sess.cfg, {"ts": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(), "event": "upload",
+                                           "asset_id": res["asset_id"], "by": str(body.get("by") or "").strip(), "license": res["license"]["id"], "status": res["review_status"]})
+        return 200, {"ok": True, **{k: res[k] for k in ("asset_id", "category", "review_status", "dimensions_mm")}, "license_id": res["license"]["id"]}
+    except (ValueError, FileNotFoundError, RuntimeError, OSError) as e:
+        return 400, {"error": str(e)[:400]}
+    finally:
+        _IMPORT_LOCK.release()
+
+
+def assets_approve(sess, project_dir: str, body: dict):
+    """A named person accepts the licence of an uploaded model (PENDING_REVIEW -> APPROVED). The machine never approves."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    from .arch.archviz import vault
+    try:
+        return 200, {"ok": True, **vault.approve_asset(str(body.get("asset_id") or ""), str(body.get("by") or ""), cfg=sess.cfg)}
+    except KeyError:
+        return 400, {"error": "không có mẫu này"}
+    except (ValueError, OSError) as e:
+        return 400, {"error": str(e)[:300]}
 
 
 def assets_choose(sess, project_dir: str, body: dict):
@@ -871,6 +941,71 @@ def roles_save(sess, project_dir: str, body: dict):
     except Exception:  # noqa: BLE001
         pass
     return 200, {"ok": True, "saved": clean}
+
+
+def _latest_rev(pd: str) -> str:
+    d = os.path.join(pd, "revisions")
+    revs = sorted((n for n in (os.listdir(d) if os.path.isdir(d) else []) if re.fullmatch(r"rev\d+", n)), key=lambda n: int(n[3:]))
+    return revs[-1] if revs else "rev1"
+
+
+def edit_propose(sess, project_dir: str, body: dict):
+    """Say what to change -> readable preview (nothing is written). `patch` may be sent directly (no model); otherwise `request` goes to the worker model,
+    which can only answer with the fixed list of operations; every operation is then validated against the design."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd = _arch_project(project_dir)
+    if not pd:
+        return 400, {"error": "chưa mở dự án kiến trúc"}
+    from .arch import chat_edit, engine, nl_planner
+    rev = str(body.get("rev") or "") or _latest_rev(pd)
+    if not re.fullmatch(r"rev\d+", rev):
+        return 400, {"error": "revision không hợp lệ"}
+    try:
+        spec, _ = engine.load_spec(pd, rev)
+    except (OSError, ValueError) as e:
+        return 400, {"error": str(e)[:300]}
+    patch, usage, note = body.get("patch"), {}, ""
+    if not isinstance(patch, dict):
+        text = str(body.get("request") or "").strip()
+        if not text:
+            return 400, {"error": "hãy gõ điều cần sửa"}
+        if len(text) > 1200:
+            return 400, {"error": "câu quá dài (tối đa 1200 ký tự)"}
+        from . import advisors
+        wmode, w_mod, w_eff = advisors.parse_model_spec(sess.cfg.get("worker") or "qwen", sess.cfg)
+
+        def ask(system, user, **_kw):
+            reply, u = advisors.chat_model(sess.cfg, wmode, sess.llm, system, user, timeout=_tn.get("arch.cli.ask_worker.timeout_s"), max_tokens=2048, temperature=0.1,
+                                           submodel=w_mod or None, effort=w_eff or None)
+            return reply, u or {}
+        try:
+            patch, usage = nl_planner.patch_from_nl(text, spec, ask)
+        except Exception as e:  # noqa: BLE001
+            return 502, {"error": "mô hình không trả được bản sửa hợp lệ: " + str(e)[:300]}
+        note = str(patch.get("note") or patch.get("summary") or "")
+    pv = chat_edit.preview(spec, patch, pd)
+    return 200, {"ok": True, "rev": rev, "patch": patch, "note": note, "preview": pv, "usage": usage or {}}
+
+
+def edit_apply(sess, project_dir: str, body: dict):
+    """Make the next revision from a previewed patch (checks again against the current design; locks respected) and rebuild."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd = _arch_project(project_dir)
+    if not pd:
+        return 400, {"error": "chưa mở dự án kiến trúc"}
+    patch = body.get("patch")
+    rev = str(body.get("rev") or "")
+    if not isinstance(patch, dict) or not re.fullmatch(r"rev\d+", rev):
+        return 400, {"error": "thiếu bản sửa hoặc revision"}
+    from .arch import chat_edit
+    try:
+        return 200, {"ok": True, **chat_edit.commit(pd, rev, patch, build=body.get("build", True) is not False)}
+    except (ValueError, OSError) as e:
+        return 400, {"error": str(e)[:600]}
+    except Exception as e:  # noqa: BLE001
+        return 500, {"error": "lỗi khi tạo revision: " + str(e)[:300]}
 
 
 AUTO_FINISH_REL = os.path.join("inputs", "auto_finish.json")
