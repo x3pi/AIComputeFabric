@@ -1038,6 +1038,13 @@ def _furnish_spec(project_dir: str, rev_q: str):
     return pd, rev, spec, None
 
 
+def _with_base(furnish, change_set, pd, rev, draft, spec):
+    st = furnish.state(spec)
+    if draft["items"] and draft["base_rev"] == rev:
+        furnish.annotate_base(st, change_set._spec(pd, rev))
+    return st
+
+
 def furnish_state(sess, project_dir: str, query: dict):
     """What a customer may swap or add, room by room (read-only)."""
     _e = _any_editor_role(sess)
@@ -1049,7 +1056,7 @@ def furnish_state(sess, project_dir: str, query: dict):
     from .arch import furnish
     from .arch import change_set
     d = change_set.load(pd)
-    return 200, {"ok": True, "rev": rev, "latest": change_set._latest(pd), "role": role_of(sess), "project": spec.get("name") or spec.get("project_id"), "basket": len(d["items"]) if d["base_rev"] == rev else 0, **furnish.compact(furnish.state(spec))}
+    return 200, {"ok": True, "rev": rev, "latest": change_set._latest(pd), "role": role_of(sess), "project": spec.get("name") or spec.get("project_id"), "basket": len(d["items"]) if d["base_rev"] == rev else 0, **furnish.compact(_with_base(furnish, change_set, pd, rev, d, spec))}
 
 
 def _num_or0(v):

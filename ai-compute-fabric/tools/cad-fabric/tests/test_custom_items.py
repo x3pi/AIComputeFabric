@@ -109,3 +109,37 @@ class TestBasketPrice(Base):
         with mock.patch.object(C, "check_sequence", lambda s, i: []):
             pv = C.preview(self.pd)
         self.assertEqual(pv["unpriced"], [chat_edit._catalog()[r["sku"]]["name"]])
+
+
+class TestBasketIn3d(Base):
+    """The 3D view draws the built model; these notes tell it what the basket has moved, added or swapped."""
+
+    def _st(self, patch):
+        from cadfabric.arch import change_set as C
+        base = json.load(open(os.path.join(self.pd, "revisions/rev1/design_spec.json")))
+        working = chat_edit.apply_spec_patch(base, patch) if hasattr(chat_edit, "apply_spec_patch") else None
+        if working is None:
+            from cadfabric.arch import spec_schema
+            working = spec_schema.apply_spec_patch(base, patch)
+        return furnish.annotate_base(furnish.state(working), base), base
+
+    def _items(self, st):
+        return {i["id"]: i for s in st["storeys"] for r in s["rooms"] for i in r["items"]}
+
+    def test_moved_added_and_swapped_items_are_marked_against_the_built_revision(self):
+        base = json.load(open(os.path.join(self.pd, "revisions/rev1/design_spec.json")))
+        fx = base["fixtures"][0]
+        st, _ = self._st({"operations": [{"op": "move_element", "target_id": fx["id"], "dx_mm": 100, "dy_mm": 0}]})
+        it = self._items(st)[fx["id"]]
+        self.assertEqual(it["base_pos_mm"], fx["pos_mm"][:2])
+        self.assertNotEqual(it["pos_mm"][:2], it["base_pos_mm"])
+        self.assertTrue(it["bbox_mm"])
+        st, _ = self._st({"operations": [{"op": "add_fixture", "sku": "FURN-TV-55", "storey_id": "F1", "pos_mm": [2000, 3200], "rot_deg": 0}]})
+        added = [i for i in self._items(st).values() if i.get("added")]
+        self.assertEqual([i["sku"] for i in added], ["FURN-TV-55"])
+        self.assertEqual([i for i in self._items(st).values() if i.get("base_pos_mm") or i.get("base_sku")], [])
+
+    def test_state_without_a_basket_carries_no_marks(self):
+        base = json.load(open(os.path.join(self.pd, "revisions/rev1/design_spec.json")))
+        st = furnish.state(base)
+        self.assertTrue(all("added" not in i and "base_pos_mm" not in i for s in st["storeys"] for r in s["rooms"] for i in r["items"]))

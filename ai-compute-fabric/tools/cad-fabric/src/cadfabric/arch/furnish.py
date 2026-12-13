@@ -129,6 +129,26 @@ def _plan(spec: dict, storey_id: str, cat: dict, editable: set) -> dict:
             "fixtures": fx, "openings": ops}
 
 
+def annotate_base(st: dict, base: dict) -> dict:
+    """What the basket changes, item by item, against the BUILT revision (`base`): `base_pos_mm` (moved), `base_sku` (swapped), `added` (new), and the
+    item's `bbox_mm`. The 3D view draws the built model, so it needs these to show the pending moves and additions. Modifies `st`."""
+    cat = _items()
+    built = {f["id"]: f for f in base.get("fixtures") or []}
+    for s_ in st["storeys"]:
+        for r in s_["rooms"]:
+            for it in r["items"]:
+                it["bbox_mm"] = (cat.get(it["sku"]) or {}).get("bbox_mm")
+                b = built.get(it["id"])
+                if b is None:
+                    it["added"] = True
+                    continue
+                if b.get("pos_mm") and it.get("pos_mm") and list(b["pos_mm"][:2]) != list(it["pos_mm"][:2]):
+                    it["base_pos_mm"] = list(b["pos_mm"][:2])
+                if b.get("sku") != it["sku"]:
+                    it["base_sku"] = b["sku"]
+    return st
+
+
 def compact(st: dict) -> dict:
     """Wire format for big buildings: every item used to carry its own copy of the same list of alternative cards (a 12-storey tower: 1 MB of 1.5 MB). Items and openings keep
     `alt_set` (key into `alt_sets`) and `qty`; the page rebuilds `alternatives` with is_current and the price difference from the current sku. Pure function, input untouched."""

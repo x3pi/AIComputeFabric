@@ -81,7 +81,7 @@ function hydrate(S){const mk=(o)=>{const set=S.alt_sets[o.alt_set]||[],cur=set.f
 async function load(rev){const q=rev||VIEW||"";const r=await api("/api/arch/furnish"+(q?"?rev="+q:""));if(!r.ok||r.d.error){$("main").innerHTML='<p class="err">'+esc(r.d.error||"không tải được")+'</p>';return}
  S=r.d;hydrate(S);numbering(S);ROLE=S.role||ROLE;VIEW=S.rev;$("proj").textContent=S.project||"";$("revl").textContent="bản "+S.rev+(editable()?"":" (bản cũ — chỉ xem)");await loadBasket();draw3d();render()}
 async function loadBasket(){const r=await api("/api/arch/basket");if(r.ok)BK=r.d;applyBasket3d()}
-function barHtml(){const n=(BK.items||[]).length;if(!n||MT=="basket")return"";const tot=(BK.items||[]).reduce((a,x)=>a+(x.price_delta_vnd||0),0);return`<div class="bar"><b>🧺 ${n} thay đổi chờ tạo bản · ${dlt(tot).replace(/class="(up|down)"/g,'style="color:#fff"')}</b><button id="gob">Xem giỏ và tạo bản</button></div>`}
+function barHtml(){const n=(BK.items||[]).length;if(!n||MT=="basket")return"";const tot=(BK.items||[]).reduce((a,x)=>a+(x.price_delta_vnd||0),0);return`<div class="bar"><b>🧺 ${n} thay đổi chờ tạo bản · ${dlt(tot).replace(/class="(up|down)"/g,'style="color:#fff"')}</b>${ROLE==="staff"?'<button id="savebtn" class="pri">💾 Lưu</button>':""}<button id="gob">Xem giỏ</button></div>`}
 const isGuest=()=>ROLE==="guest";
 // ---------------------------------------------------------------- plan view: see the design as it WILL be (basket applied), pick and drag to move
 let PV={key:"",box:null};const NS="http://www.w3.org/2000/svg",SNAP=50;
@@ -130,7 +130,7 @@ function render(){roleSetup();const mt=$("mtabs");mt.innerHTML=[["edit","✏️ 
  mt.querySelectorAll("button").forEach(b=>b.onclick=()=>{MT=b.dataset.k;render()});
  $("sel").innerHTML=MT=="edit"?selCard():"";bindSel();
  if(MT=="edit")drawEdit();else if(MT=="basket")drawBasket();else drawRevs();
- drawPlan();if(MT!="basket"){const b=barHtml();if(b){$("main").insertAdjacentHTML("beforeend",b);$("gob").onclick=()=>{MT="basket";render()}}}}
+ drawPlan();if(MT!="basket"){const b=barHtml();if(b){$("main").insertAdjacentHTML("beforeend",b);$("gob").onclick=()=>{MT="basket";render()};const sb=$("savebtn");if(sb)sb.onclick=saveDlg}}}
 function note(h,old,undo){$("msg").innerHTML=h?`<div class="msg toast ${old?"old":""}">${h}${undo?'<button id="undo">Hoàn tác</button>':""}</div>`:"";const u=$("undo");if(u)u.onclick=async()=>{const a=await api("/api/arch/basket/remove",{id:undo});note(a.ok?"Đã hoàn tác.":esc(a.d.error),!a.ok);await load(S.rev)}}
 // ---------------------------------------------------------------- 3D
 const floorOf=id=>{const m=String(id||"").match(/(?:^|[-_])(F\d+|ROOF)(?:[-_]|$)/);return m?m[1]:""};
@@ -138,7 +138,7 @@ async function draw3d(){const host=$("view");if(!S)return;
  if(H3&&H3._rev===S.rev)return;if(H3){try{H3.dispose()}catch(e){}H3=null;host.innerHTML=""}
  const r=await fetch("/api/arch/glb?rev="+S.rev);if(!r.ok){$("vnote").textContent="Chưa có mô hình 3D của bản này (chạy bước Dựng BIM).";return}
  const buf=await r.arrayBuffer();const V=await import("/static/viewer3d.js");
- H3=await V.showGlb(host,buf,{unitScale:1,onSelect:id=>pick3d(id),batch:!/[?&]nobatch\b/.test(location.search)});H3._rev=S.rev;
+ H3=await V.showGlb(host,buf,{unitScale:1,onSelect:id=>pick3d(id),batch:!/[?&]nobatch\b/.test(location.search)});H3._rev=S.rev;H3.setMoveMode&&H3.setMoveMode({snap_mm:50,canMove:id=>{if(!editable())return false;const f=findAny(id);return !!f&&f.kind==="fixture"},onMove:quickMove});
  $("vbar").innerHTML=`<button data-f="" class="on">Tất cả tầng</button>`+S.storeys.map(s=>`<button data-f="${esc(s.id)}">${esc(s.id)}</button>`).join("")+`<button id="vx">X-quang</button><button id="vr">Góc nhìn gốc</button>`;
  $("vbar").querySelectorAll("button[data-f]").forEach(b=>b.onclick=()=>{FLOOR=b.dataset.f;$("vbar").querySelectorAll("button[data-f]").forEach(x=>x.classList.toggle("on",x===b));floors3d();if(FLOOR){const i=S.storeys.findIndex(s=>s.id==FLOOR);if(i>=0&&MT=="edit"){tab=i;render()}}});
  $("vx").onclick=()=>{XRAY=!XRAY;H3.setShadingMode&&H3.setShadingMode(XRAY?"xray":"shaded");$("vx").classList.toggle("on",XRAY)};
@@ -148,7 +148,33 @@ async function draw3d(){const host=$("view");if(!S)return;
 function floors3d(){if(!H3)return;const f=FLOOR;H3.setPartsHiddenBatch(id=>{if(removedIds.has(id))return true;if(!f)return false;const s=floorOf(id);return !!(s&&s!==f)})}
 let removedIds=new Set();
 function applyBasket3d(){removedIds=new Set();for(const it of BK.items||[])for(const op of it.ops||[])if(op.op=="remove_element")removedIds.add(op.target_id);
- if(H3){floors3d();$("vnote").textContent=(BK.items||[]).length?"Hình 3D chỉ vẽ lại món bị bỏ; các thay đổi khác trong giỏ xem ở tab Giỏ.":"Bấm vào một món hoặc cửa trong mô hình 3D để sửa."}}
+ const off={},gh=[];if(S&&(BK.items||[]).length)for(const st of S.storeys)for(const r of st.rooms)for(const it of r.items){
+  if(it.base_sku)removedIds.add(it.id);
+  if(it.base_pos_mm&&it.pos_mm)off[it.id]={dx:it.pos_mm[0]-it.base_pos_mm[0],dy:it.pos_mm[1]-it.base_pos_mm[1]};
+  if((it.added||it.base_sku)&&it.bbox_mm&&it.pos_mm)gh.push({id:it.id,x:it.pos_mm[0],y:it.pos_mm[1],z:it.pos_mm[2]||0,w:it.bbox_mm[0],d:it.bbox_mm[1],h:it.bbox_mm[2],rot:it.rot_deg||0})}
+ if(H3){if(H3.setPartOffsets)H3.setPartOffsets(off);if(H3.setGhosts)H3.setGhosts(gh);floors3d();$("vnote").textContent=editable()?"Kéo một món trên sàn để dời · bấm để chọn · thay đổi nằm trong giỏ (viền cam = món mới), bấm Lưu để tạo bản.":"Bấm vào một món hoặc cửa trong mô hình 3D để xem."}}
+async function quickMove(id,dx,dy){const f=findAny(id),name=shortName(f?f.it.name:id),label="Dời: "+name+" ("+(dx?Math.abs(dx/10)+" cm "+(dx>0?"đông":"tây"):"")+(dx&&dy?", ":"")+(dy?Math.abs(dy/10)+" cm "+(dy>0?"bắc":"nam"):"")+")";
+ const body={kind:"move",target_id:id,dx_mm:dx,dy_mm:dy};body.rev=S.rev;
+ const r=await api("/api/arch/furnish/propose",body),d=r.d||{},pv=d.preview||{};
+ const bad=!r.ok||d.ok===false||(pv.errors||[]).length||(pv.new_failures||[]).length||(pv.warnings||[]).length;
+ if(bad){applyBasket3d();propose({kind:"move",target_id:id,dx_mm:dx,dy_mm:dy},label);return}      // back to the built position; the dialog says why
+ const a=await api("/api/arch/basket/add",{rev:S.rev,patch:d.patch,label,by:whoName(),price_delta_vnd:d.price_delta_vnd||0});
+ if(!a.ok||a.d.error){applyBasket3d();note(esc((a.d&&a.d.error)||"không thêm được vào giỏ"),1);return}
+ note("Đã dời vào giỏ: "+esc(label)+" — bấm Lưu để tạo bản.",0,a.d.last);await load(S.rev);if(H3)quiet(()=>H3.selectPart(id,false))}
+async function saveDlg(){open_("Lưu thay đổi",'<p class="mut">Đang kiểm tra cả giỏ…</p>');
+ const r=await api("/api/arch/basket?preview=1"),d=r.d||{},pv=d.preview||{},g=pv.gates||{},nf=pv.new_failures||[];
+ const labels=(BK.items||[]).map(x=>x.label);let t=labels.join("; ");if(t.length>90)t=labels.length+" thay đổi: "+labels.slice(0,2).join("; ")+"…";
+ $("db").innerHTML='<ul class="small">'+(BK.items||[]).map(x=>"<li>"+esc(x.label)+"</li>").join("")+"</ul><p>"+(g.status=="da_kiem"?`<span class="pill ${nf.length?"bad":"ok"}">Cổng quy chuẩn ${g.after_passed}/${g.total} đạt</span>`:'<span class="pill warn">chưa kiểm được cổng</span>')+"</p>"+
+  nf.map(x=>`<p class="err">Trượt ${esc(x.gate)}: ${esc((x.issues||[]).join("; "))}</p>`).join("")+((pv.errors||[]).length?'<p class="err">'+pv.errors.map(e=>esc(e.error)).join("<br>")+"</p>":"")+
+  ((pv.warnings||[]).length?'<p class="small" style="color:var(--warn)">⚠ '+pv.warnings.map(w=>esc(w.text)).join("<br>⚠ ")+'</p><label class="small"><input type="checkbox" id="ackw"> Tôi đã đọc các cảnh báo trên</label>':"")+
+  ((pv.unpriced||[]).length?'<p class="small" style="color:var(--warn)">Chưa có giá: '+pv.unpriced.map(esc).join("; ")+"</p>":"")+
+  `<p><input id="ttl" value="${esc(t)}" style="width:100%"></p><p><input id="why" placeholder="Lý do / ghi chú (tuỳ chọn)" style="width:100%"></p>${d.busy?'<p class="err">Đang có người khác tạo bản mới. Đợi xong rồi thử lại.</p>':""}<p><button class="pri" id="svg" ${pv.ok&&!d.busy?"":"disabled"}>💾 Lưu và tạo bản mới</button> <button id="svn">Để sau</button></p><div id="res"></div>`;
+ $("svn").onclick=()=>$("dlg").close();
+ $("svg").onclick=async()=>{const by=whoName();if(!by){$("res").innerHTML='<p class="err">Hãy điền tên người chỉnh ở đầu trang.</p>';return}
+  $("svg").disabled=true;$("res").innerHTML='<p class="mut">Đang tạo bản mới và dựng lại hồ sơ (khoảng 20 giây)…</p>';
+  const a=await api("/api/arch/basket/commit",{title:$("ttl").value,by,why:$("why").value,ack_warnings:!!($("ackw")&&$("ackw").checked)});
+  if(!a.ok||a.d.error){$("res").innerHTML='<p class="err">'+esc(a.d.error||"lỗi")+"</p>";$("svg").disabled=false;return}
+  $("dlg").close();note("Đã lưu: bản <b>"+esc(a.d.rev)+"</b> từ "+a.d.items+" thay đổi."+(a.d.build_ok===false?" Dựng lại có cổng trượt.":""));MT="edit";VIEW="";await load()}}
 function findAny(id){for(const s of S.storeys){for(const r of s.rooms)for(const it of r.items)if(it.id==id)return{it,room:r,st:s,kind:"fixture"};for(const o of s.openings)if(o.id==id)return{it:Object.assign({group_name:o.kind==="window"?"Cửa sổ":"Cửa"},o),room:null,st:s,kind:"opening"}}return null}
 let QUIET=0;const quiet=fn=>{QUIET++;try{fn()}catch(x){}QUIET--};
 function pick3d(id){if(QUIET)return;if(!id){SEL=null;if(MT=="edit")render();return}SEL={id};const f=findAny(id);if(f){const i=S.storeys.findIndex(s=>s.id==f.st.id);if(i>=0)tab=i}MT="edit";render();
