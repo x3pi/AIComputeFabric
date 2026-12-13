@@ -1,6 +1,7 @@
 """Export synchronized colored glTF 2.0 (`building.glb`) & `element_map.json` for `viewer3d.js`."""
 import json
 import os
+import re
 import struct
 import ifcopenshell
 import ifcopenshell.geom
@@ -69,6 +70,7 @@ def export_glb_and_element_map(ifc_path: str, spec: dict, est_data: dict, out_gl
     )
 
     mat_index_by_cls = {}
+    finish_mats = {}
     for cls_name, rgba in CATEGORY_COLORS_RGBA.items():
         idx = len(gltf.materials)
         mat_index_by_cls[cls_name] = idx
@@ -216,6 +218,7 @@ def export_glb_and_element_map(ifc_path: str, spec: dict, est_data: dict, out_gl
                 "collection": coll,
                 "name": item.get("name") or item.get("label") or item.get("cable_spec") or item.get("kind") or item["id"],
                 "sku": item.get("sku"),
+                "finish_hex": item.get("finish_hex") if coll == "fixtures" else None,
                 "system": item.get("system") or item.get("circuit_type") or item.get("subsystem_id") or "",
                 "status": item.get("status", "VERIFIED"),
                 "tech_specs": _fmt_tech_specs(coll, item),
@@ -301,6 +304,14 @@ def export_glb_and_element_map(ifc_path: str, spec: dict, est_data: dict, out_gl
             else:
                 mat_key = "IfcCableCarrierSegment_POWER"
         mat_idx = mat_index_by_cls.get(mat_key, mat_index_by_cls.get(cls_name, 0))
+        fh = m_info.get("finish_hex")
+        if fh and re.fullmatch(r"#[0-9A-Fa-f]{6}", str(fh)):                      # a colour chosen for this one fixture (set_finish)
+            if (mat_idx, fh) not in finish_mats:
+                rgb = [int(str(fh)[i:i + 2], 16) / 255.0 for i in (1, 3, 5)]
+                finish_mats[(mat_idx, fh)] = len(gltf.materials)
+                gltf.materials.append(pygltflib.Material(name="finish_" + str(fh)[1:], doubleSided=True, alphaMode=pygltflib.OPAQUE,
+                                                         pbrMetallicRoughness=pygltflib.PbrMetallicRoughness(baseColorFactor=rgb + [1.0], metallicFactor=0.04, roughnessFactor=0.68)))
+            mat_idx = finish_mats[(mat_idx, fh)]
         node_name = m_info["element_id"]
 
         mesh_idx = len(gltf.meshes)

@@ -6,9 +6,25 @@
       "label_vi": "Đổi đối tượng",
       "help_vi": "Thay chi tiết này bằng chi tiết khác (giữ nguyên vị trí và hướng). Ví dụ: tivi 55 inch sang 65 inch, giường đôi sang giường king.",
       "modes": {
-        "same_group": {"label_vi": "Mẫu cùng nhóm", "implemented": true, "patch": "swap_sku", "help_vi": "Các mẫu cùng nhóm lựa chọn của khách (kèm giá và chênh lệch)."},
-        "price_step": {"label_vi": "Rẻ hơn / đắt hơn", "implemented": true, "patch": "swap_sku", "needs": "same_group", "help_vi": "Sang mẫu kế bên theo giá."},
-        "collection": {"label_vi": "Từ bộ sưu tập", "implemented": true, "patch": "replace", "help_vi": "Tìm trong cả danh mục và kho mẫu 3D, thay vào đúng vị trí này."}
+        "same_group": {
+          "label_vi": "Mẫu cùng nhóm",
+          "implemented": true,
+          "patch": "swap_sku",
+          "help_vi": "Các mẫu cùng nhóm lựa chọn của khách (kèm giá và chênh lệch)."
+        },
+        "price_step": {
+          "label_vi": "Rẻ hơn / đắt hơn",
+          "implemented": true,
+          "patch": "swap_sku",
+          "needs": "same_group",
+          "help_vi": "Sang mẫu kế bên theo giá."
+        },
+        "collection": {
+          "label_vi": "Từ bộ sưu tập",
+          "implemented": true,
+          "patch": "replace",
+          "help_vi": "Tìm trong cả danh mục và kho mẫu 3D, thay vào đúng vị trí này."
+        }
       }
     },
     "attribute": {
@@ -17,24 +33,170 @@
     }
   },
   "attributes": {
-    "pos_x": {"label_vi": "X", "type": "number", "unit": "cm", "mm_per_unit": 10, "step": 5, "target": "pos_mm.0", "op": "move_element", "implemented": true, "help_vi": "Vị trí ngang trên mặt bằng"},
-    "pos_y": {"label_vi": "Y", "type": "number", "unit": "cm", "mm_per_unit": 10, "step": 5, "target": "pos_mm.1", "op": "move_element", "implemented": true, "help_vi": "Vị trí dọc trên mặt bằng"},
-    "rot_deg": {"label_vi": "Xoay", "type": "number", "unit": "°", "mm_per_unit": 1, "step": 15, "min": -180, "max": 180, "wrap": 360, "target": "rot_deg", "op": "move_element", "implemented": true, "help_vi": "Hướng của món (0 = lưng quay về phía nam)"},
-    "offset_mm": {"label_vi": "Cách đầu tường", "type": "number", "unit": "cm", "mm_per_unit": 10, "step": 5, "min": 0, "target": "offset_mm", "op": "move_element", "implemented": true, "help_vi": "Vị trí của cửa dọc theo tường"}
+    "pos_x": {
+      "label_vi": "X",
+      "type": "number",
+      "unit": "cm",
+      "mm_per_unit": 10,
+      "step": 5,
+      "target": "pos_mm.0",
+      "op": "move_element",
+      "implemented": true,
+      "help_vi": "Vị trí ngang trên mặt bằng"
+    },
+    "pos_y": {
+      "label_vi": "Y",
+      "type": "number",
+      "unit": "cm",
+      "mm_per_unit": 10,
+      "step": 5,
+      "target": "pos_mm.1",
+      "op": "move_element",
+      "implemented": true,
+      "help_vi": "Vị trí dọc trên mặt bằng"
+    },
+    "rot_deg": {
+      "label_vi": "Xoay",
+      "type": "number",
+      "unit": "°",
+      "mm_per_unit": 1,
+      "step": 15,
+      "min": -180,
+      "max": 180,
+      "wrap": 360,
+      "target": "rot_deg",
+      "op": "move_element",
+      "implemented": true,
+      "help_vi": "Hướng của món (0 = lưng quay về phía nam)"
+    },
+    "offset_mm": {
+      "label_vi": "Cách đầu tường",
+      "type": "number",
+      "unit": "cm",
+      "mm_per_unit": 10,
+      "step": 5,
+      "min": 0,
+      "target": "offset_mm",
+      "op": "move_element",
+      "implemented": true,
+      "help_vi": "Vị trí của cửa dọc theo tường"
+    },
+    "finish_hex": {
+      "label_vi": "Màu hoàn thiện",
+      "type": "color",
+      "unit": "",
+      "target": "finish_hex",
+      "op": "set_finish",
+      "implemented": true,
+      "help_vi": "Màu của riêng món này trong mô hình 3D sau khi lưu (không đổi bảng màu chung của công trình; chưa vào ảnh render ArchViz)"
+    }
   },
   "by_category": {
-    "_default": {"object": [], "attributes": []},
-    "furniture_loose": {"object": ["same_group", "price_step", "collection"], "attributes": ["pos_x", "pos_y", "rot_deg"]},
-    "kitchen": {"object": ["same_group", "price_step", "collection"], "attributes": ["pos_x", "pos_y", "rot_deg"]},
-    "sanitary": {"object": ["same_group", "price_step", "collection"], "attributes": ["pos_x", "pos_y", "rot_deg"]},
-    "millwork_builtin": {"object": ["same_group", "price_step", "collection"], "attributes": ["pos_x", "pos_y", "rot_deg"]},
-    "mep_equipment": {"object": ["same_group", "price_step", "collection"], "attributes": ["pos_x", "pos_y", "rot_deg"]},
-    "lighting": {"object": ["same_group"], "attributes": ["pos_x", "pos_y"]},
-    "door": {"object": ["same_group", "price_step"], "attributes": ["offset_mm"]},
-    "window": {"object": ["same_group", "price_step"], "attributes": ["offset_mm"]}
+    "_default": {
+      "object": [],
+      "attributes": []
+    },
+    "furniture_loose": {
+      "object": [
+        "same_group",
+        "price_step",
+        "collection"
+      ],
+      "attributes": [
+        "pos_x",
+        "pos_y",
+        "rot_deg",
+        "finish_hex"
+      ]
+    },
+    "kitchen": {
+      "object": [
+        "same_group",
+        "price_step",
+        "collection"
+      ],
+      "attributes": [
+        "pos_x",
+        "pos_y",
+        "rot_deg",
+        "finish_hex"
+      ]
+    },
+    "sanitary": {
+      "object": [
+        "same_group",
+        "price_step",
+        "collection"
+      ],
+      "attributes": [
+        "pos_x",
+        "pos_y",
+        "rot_deg",
+        "finish_hex"
+      ]
+    },
+    "millwork_builtin": {
+      "object": [
+        "same_group",
+        "price_step",
+        "collection"
+      ],
+      "attributes": [
+        "pos_x",
+        "pos_y",
+        "rot_deg",
+        "finish_hex"
+      ]
+    },
+    "mep_equipment": {
+      "object": [
+        "same_group",
+        "price_step",
+        "collection"
+      ],
+      "attributes": [
+        "pos_x",
+        "pos_y",
+        "rot_deg",
+        "finish_hex"
+      ]
+    },
+    "lighting": {
+      "object": [
+        "same_group"
+      ],
+      "attributes": [
+        "pos_x",
+        "pos_y"
+      ]
+    },
+    "door": {
+      "object": [
+        "same_group",
+        "price_step"
+      ],
+      "attributes": [
+        "offset_mm"
+      ]
+    },
+    "window": {
+      "object": [
+        "same_group",
+        "price_step"
+      ],
+      "attributes": [
+        "offset_mm"
+      ]
+    }
   },
   "by_sku": {},
   "project_attributes": [
-    {"id": "palette", "label_vi": "Màu sơn & vật liệu của công trình", "type": "color_set", "implemented": true, "applies_when": "selection_is_not_an_item"}
+    {
+      "id": "palette",
+      "label_vi": "Màu sơn & vật liệu của công trình",
+      "type": "color_set",
+      "implemented": true,
+      "applies_when": "selection_is_not_an_item"
+    }
   ]
 }

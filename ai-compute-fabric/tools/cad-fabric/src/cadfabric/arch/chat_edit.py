@@ -13,7 +13,7 @@ import math
 import os
 import re
 
-OPS = ("add_fixture", "remove_element", "move_element", "provide_lift", "provide_reception", "set_palette")
+OPS = ("add_fixture", "remove_element", "move_element", "provide_lift", "provide_reception", "set_palette", "set_finish")
 PALETTE_KEYS = {"wall_hex": "tường ngoài", "trim_hex": "gờ chỉ và viền", "frame_hex": "khung cửa", "wood_hex": "gỗ ốp mặt tiền", "roof_hex": "mái"}
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 LEGACY_OPS = ("set_storey_height", "swap_sku", "update_element", "enable_subsystem", "disable_subsystem", "set_typology_profile",
@@ -264,6 +264,12 @@ def validate_patch(spec: dict, patch: dict) -> list:
                     L = math.hypot(w["end_mm"][0] - w["start_mm"][0], w["end_mm"][1] - w["start_mm"][1])
                     if off < 0 or off + float(it["width_mm"]) > L:
                         bad("cửa rộng %d mm đặt tại %d mm sẽ vượt khỏi tường dài %d mm" % (it["width_mm"], off, L))
+        elif k == "set_finish":                                      # colour of ONE fixture (not the project palette)
+            coll, it = _find(spec, op.get("target_id"))
+            if it is None or coll != "fixtures":
+                bad("chỉ đổi được màu hoàn thiện của đồ nội thất (không tìm thấy '%s')" % op.get("target_id"))
+            elif str(op.get("hex") or "") != "" and not _HEX.fullmatch(str(op.get("hex"))):
+                bad("màu phải ở dạng #RRGGBB, ví dụ #F5EEDF (để trống = màu mặc định)")
         elif k == "set_palette":
             if op.get("key") not in PALETTE_KEYS:
                 bad("chỉ đổi được màu: " + ", ".join("%s (%s)" % (a, b) for a, b in PALETTE_KEYS.items()))
@@ -344,6 +350,12 @@ def apply_op(spec: dict, op: dict) -> dict:
                 it["rot_deg"] = int(op["rot_deg"])
         else:
             it["offset_mm"] = int(float(op["offset_mm"]) if op.get("offset_mm") is not None else float(it["offset_mm"]) + float(op.get("dx_mm") or 0))
+    elif k == "set_finish":
+        coll, it = _find(spec, op["target_id"])
+        if op.get("hex"):
+            it["finish_hex"] = str(op["hex"]).upper()
+        else:
+            it.pop("finish_hex", None)
     elif k == "set_palette":
         spec.setdefault("palette", {})[op["key"]] = str(op["hex"]).upper()
     elif k == "provide_lift":
@@ -382,6 +394,9 @@ def describe_patch(spec: dict, patch: dict) -> list:
             else:
                 off = op["offset_mm"] if op.get("offset_mm") is not None else it["offset_mm"] + (op.get("dx_mm") or 0)
                 out.append("Dời cửa %s dọc tường %s: %d → %d mm" % (op["target_id"], it["host_wall_id"], it["offset_mm"], off))
+        elif k == "set_finish":
+            coll_, it_ = _find(spec, op["target_id"])
+            out.append("Màu hoàn thiện %s: %s → %s" % (op["target_id"], (it_ or {}).get("finish_hex") or "mặc định", str(op.get("hex") or "").upper() or "mặc định"))
         elif k == "set_palette":
             out.append("Màu %s: %s → %s" % (PALETTE_KEYS.get(op.get("key"), op.get("key")), (spec.get("palette") or {}).get(op.get("key"), "chưa đặt"), str(op.get("hex")).upper()))
         elif k == "swap_sku":

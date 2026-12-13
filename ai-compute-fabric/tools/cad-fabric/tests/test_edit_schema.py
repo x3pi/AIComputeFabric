@@ -43,7 +43,7 @@ class TestDescribeAndPatch(unittest.TestCase):
     def test_a_fixture_offers_both_kinds_of_change_from_the_data(self):
         d = E.describe(self.spec["fixtures"][0], "furniture_loose")
         self.assertEqual([m["id"] for m in d["object"]], ["same_group", "price_step", "collection"])
-        self.assertEqual([(a["id"], a["value"], a["unit"]) for a in d["attributes"]], [("pos_x", 100.0, "cm"), ("pos_y", 200.0, "cm"), ("rot_deg", -90, "°")])
+        self.assertEqual([(a["id"], a["value"], a["unit"]) for a in d["attributes"]], [("pos_x", 100.0, "cm"), ("pos_y", 200.0, "cm"), ("rot_deg", -90, "°"), ("finish_hex", "", "")])
 
     def test_the_rule_depends_on_the_category_and_a_sku_override_wins(self):
         light = E.describe({"sku": "X", "pos_mm": [0, 0, 0], "rot_deg": 0}, "lighting")
@@ -94,6 +94,48 @@ class TestDescribeAndPatch(unittest.TestCase):
             for it in r["items"]:
                 self.assertTrue(it["edit"]["attributes"], it["id"])
         self.assertEqual([a["id"] for a in st["openings"][0]["edit"]["attributes"]], ["offset_mm"])
+
+
+class TestFinishColour(unittest.TestCase):
+    """A colour of ONE fixture (finish_hex), not the project palette."""
+
+    def setUp(self):
+        self.pd = make_project()
+        self.addCleanup(lambda: shutil.rmtree(self.pd, ignore_errors=True))
+        self.spec = json.load(open(os.path.join(self.pd, "revisions/rev1/design_spec.json")))
+
+    def test_the_colour_is_offered_for_furniture_with_the_default_when_unset(self):
+        d = E.describe(self.spec["fixtures"][0], "furniture_loose")
+        c = [a for a in d["attributes"] if a["id"] == "finish_hex"]
+        self.assertEqual((len(c), c[0]["type"], c[0]["value"]), (1, "color", ""))
+        self.assertNotIn("finish_hex", [a["id"] for a in E.describe({"sku": "X", "pos_mm": [0, 0]}, "lighting")["attributes"]])
+
+    def test_a_colour_edit_is_its_own_operation_next_to_a_move(self):
+        p = E.attribute_patch(self.spec, "FX-BED", {"finish_hex": "#aa3322", "pos_x": 150})
+        self.assertEqual([o["op"] for o in p["operations"]], ["move_element", "set_finish"])
+        self.assertEqual(p["operations"][1]["hex"], "#AA3322")
+        self.assertEqual(E.attribute_patch(self.spec, "FX-BED", {"finish_hex": ""})["operations"], [{"op": "set_finish", "target_id": "FX-BED", "hex": ""}])
+        with self.assertRaises(ValueError):
+            E.attribute_patch(self.spec, "FX-BED", {"finish_hex": "red"})
+
+    def test_the_operation_is_validated_applied_described_and_clearable(self):
+        from cadfabric.arch import chat_edit
+        ok = {"operations": [{"op": "set_finish", "target_id": "FX-BED", "hex": "#AA3322"}]}
+        self.assertEqual(chat_edit.validate_patch(self.spec, ok), [])
+        self.assertTrue(chat_edit.validate_patch(self.spec, {"operations": [{"op": "set_finish", "target_id": "FX-BED", "hex": "xyz"}]}))
+        self.assertTrue(chat_edit.validate_patch(self.spec, {"operations": [{"op": "set_finish", "target_id": "NOPE", "hex": "#AA3322"}]}))
+        self.assertIn("#AA3322", " ".join(chat_edit.describe_patch(self.spec, ok)))
+        after = chat_edit.apply_op(copy.deepcopy(self.spec), {"op": "set_finish", "target_id": "FX-BED", "hex": "#aa3322"})
+        self.assertEqual(next(f for f in after["fixtures"] if f["id"] == "FX-BED")["finish_hex"], "#AA3322")
+        cleared = chat_edit.apply_op(after, {"op": "set_finish", "target_id": "FX-BED", "hex": ""})
+        self.assertNotIn("finish_hex", next(f for f in cleared["fixtures"] if f["id"] == "FX-BED"))
+
+    def test_the_colour_reaches_the_3d_file_materials(self):
+        import inspect
+        from cadfabric.arch import viewer_bridge
+        src = inspect.getsource(viewer_bridge.export_glb_and_element_map)
+        self.assertIn('"finish_hex": item.get("finish_hex")', src)
+        self.assertIn("finish_mats", src)
 
 
 class TestProposeAttr(unittest.TestCase):

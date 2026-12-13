@@ -134,7 +134,7 @@ aside{background:linear-gradient(180deg,#ffffff,#fff8f0)}
 <body>
 <header>
   <h1>🏛 Bảng điều khiển</h1>
-  <button id="bChat" class="ghost" title="Quay lại khung chat">💬 Khung chat</button>
+  <button id="bChat" class="ghost" title="Quay lại khung chat">🏠 Home · Khung chat</button><button id="bEditGo" class="ghost" title="Mở bước Chỉnh sửa trong đường ống">✎ Chỉnh sửa</button>
   <span id="proj" class="badge">—</span>
   <span id="src" class="badge pl-only">—</span>
   <span class="mut small" id="dirty"></span>
@@ -301,7 +301,7 @@ $("bRun").onclick=()=>run();
 async function toChat(){const r=await fetch("/api/open_window",{method:"POST",headers:H,body:JSON.stringify({path:"/"})}).catch(()=>null);
   let ok=false;try{ok=r&&r.ok&&(await r.json()).ok}catch(e){}
   if(!ok)window.open("/","cf_chat")}
-$("bChat").onclick=toChat;
+$("bChat").onclick=toChat;$("bEditGo").onclick=()=>{const t=document.querySelector('.tabs button[data-tab="pipe"]');if(t&&curTab!=="pipe")t.click();setTimeout(()=>{const n=document.querySelector("#pipeMain button[data-node='edit']");if(n){n.click();n.scrollIntoView({block:"center",behavior:"smooth"})}},400)};
 const LS={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 $("who").value=LS.get("cf_studio_who")||"";$("who").onchange=()=>LS.set("cf_studio_who",$("who").value.trim());
 async function decide(id,decision){const by=$("who").value.trim();if(!by){msg("Nhập tên người quyết định (ô trên cùng) trước.","err");$("who").focus();return}

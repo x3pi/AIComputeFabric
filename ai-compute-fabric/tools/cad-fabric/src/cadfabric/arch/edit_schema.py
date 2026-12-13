@@ -5,12 +5,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 from . import lib_store
 
 FILE = "editable_attributes.json"
-KNOWN_OPS = ("move_element",)
-KNOWN_TARGETS = ("pos_mm.0", "pos_mm.1", "rot_deg", "offset_mm")
+KNOWN_OPS = ("move_element", "set_finish")
+KNOWN_TARGETS = ("pos_mm.0", "pos_mm.1", "rot_deg", "offset_mm", "finish_hex")
 
 
 def load(company_dir=None) -> dict:
@@ -57,6 +58,9 @@ def describe(item: dict, category: str, schema: dict = None) -> dict:
         if not d or not d.get("implemented"):
             continue
         raw = _value(item, d["target"])
+        if d.get("type") == "color":                      # a colour is always offered; "" = the default colour of the category
+            attrs.append({"id": a, "label_vi": d["label_vi"], "type": "color", "unit": "", "help_vi": d.get("help_vi", ""), "value": str(raw or "")})
+            continue
         if raw is None:
             continue
         k = float(d.get("mm_per_unit") or 1)
@@ -79,10 +83,19 @@ def attribute_patch(spec: dict, target_id: str, changes: dict, schema: dict = No
     pos_touched = False
     if not isinstance(changes, dict) or not changes:
         raise ValueError("chưa có thuộc tính nào để đổi")
+    extra = []
     for aid, val in changes.items():
         d = (schema.get("attributes") or {}).get(aid)
         if aid not in (rule.get("attributes") or []) or not d or not d.get("implemented"):
             raise ValueError("chi tiết này không cho đổi thuộc tính “%s”" % (d or {}).get("label_vi", aid))
+        if d.get("type") == "color":
+            if coll != "fixtures":
+                raise ValueError("chi tiết này không có màu riêng")
+            v = str(val or "").strip()
+            if v and not re.fullmatch(r"#[0-9A-Fa-f]{6}", v):
+                raise ValueError("màu phải ở dạng #RRGGBB, ví dụ #F5EEDF")
+            extra.append({"op": d["op"], "target_id": target_id, "hex": v.upper()})
+            continue
         try:
             v = float(val)
         except (TypeError, ValueError):
@@ -101,7 +114,8 @@ def attribute_patch(spec: dict, target_id: str, changes: dict, schema: dict = No
             op[t] = int(round(mm))
     if pos_touched:
         op["pos_mm"] = pos
-    return {"operations": [op], "note": "Đổi thuộc tính: " + ", ".join(sorted(changes))}
+    ops = ([op] if len(op) > 2 else []) + extra
+    return {"operations": ops, "note": "Đổi thuộc tính: " + ", ".join(sorted(changes))}
 
 
 def validate(schema: dict = None, catalog: dict = None) -> list:
