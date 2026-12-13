@@ -28,6 +28,8 @@ def _card(sku, cat, current=None, qty=1):
 
 ADD_CATEGORIES = ("furniture_loose", "kitchen", "sanitary", "millwork_builtin", "mep_equipment")
 SWAP_LIMIT = 14
+CATEGORY_VI = {"furniture_loose": "Đồ nội thất", "kitchen": "Bếp", "sanitary": "Thiết bị vệ sinh", "lighting": "Đèn", "millwork_builtin": "Tủ / kệ làm sẵn", "mep_equipment": "Thiết bị cơ điện",
+               "door": "Cửa", "window": "Cửa sổ", "elevator": "Thang máy", "tile": "Gạch"}
 
 
 def _area(it):
@@ -69,7 +71,7 @@ def state(spec: dict) -> dict:
                     continue
                 g = by_sku.get(fx["sku"])
                 members = (g["members"] if g else _similar(fx["sku"], cat))
-                items.append({"id": fx["id"], "sku": fx["sku"], "group": g["id"] if g else "", "group_name": g.get("name_vi", g["id"]) if g else (cat[fx["sku"]].get("category") or ""),
+                items.append({"id": fx["id"], "sku": fx["sku"], "group": g["id"] if g else "", "group_name": g.get("name_vi", g["id"]) if g else CATEGORY_VI.get(cat[fx["sku"]].get("category"), cat[fx["sku"]].get("category") or ""),
                               "name": cat[fx["sku"]].get("name", fx["sku"]), "pos_mm": fx.get("pos_mm"), "rot_deg": fx.get("rot_deg", 0),
                               "alternatives": [_card(m, cat, fx["sku"], int(fx.get("qty", 1))) for m in members if m in cat]})
             addable = [g["id"] for g in groups if sp.get("kind") in (g.get("rooms") or [])]

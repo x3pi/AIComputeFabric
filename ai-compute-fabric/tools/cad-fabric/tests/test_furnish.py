@@ -176,6 +176,22 @@ class TestWebRoutes(unittest.TestCase):
         self.assertEqual(web_arch.furnish_propose(mock.Mock(local=False), "x", {})[0], 403)
 
 
+class TestRealRevisionKeepsTheEdit(unittest.TestCase):
+    def test_every_typed_op_survives_the_path_the_real_revision_takes(self):
+        # preview used chat_edit directly while the revision goes through spec_schema.apply_spec_patch: a typed op missing there is silently dropped
+        from cadfabric.arch.spec_schema import apply_spec_patch
+        spec = make_spec()
+        spec["palette"] = {"wall_hex": "#F5EEDF"}
+        out = apply_spec_patch(spec, furnish.palette_patch("wall_hex", "#D9D9D6"))
+        self.assertEqual(out["palette"]["wall_hex"], "#D9D9D6")
+        out = apply_spec_patch(spec, furnish.move_patch("FX-BED", 100, 0, 180))
+        self.assertEqual((out["fixtures"][0]["pos_mm"][0], out["fixtures"][0]["rot_deg"]), (1100, 180))
+        out = apply_spec_patch(spec, {"operations": [{"op": "add_fixture", "sku": "FURN-TV-55", "storey_id": "F1", "pos_mm": [2000, 3800], "rot_deg": 180}]})
+        self.assertTrue([f for f in out["fixtures"] if "-ADD-" in f["id"]])
+        for op in chat_edit.OPS:                                  # a new typed op must be handled by apply_spec_patch too
+            self.assertIn('"%s"' % op, open(__import__("cadfabric.arch.spec_schema", fromlist=["x"]).__file__, encoding="utf-8").read())
+
+
 class TestDetailEditing(unittest.TestCase):
     def test_palette_op_validates_key_and_hex_applies_and_describes(self):
         spec = make_spec()

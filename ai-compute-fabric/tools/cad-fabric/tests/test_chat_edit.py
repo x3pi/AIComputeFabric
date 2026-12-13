@@ -34,9 +34,13 @@ class Validate(unittest.TestCase):
         return [e["error"] for e in C.validate_patch(self.s, P(*ops))]
 
     def test_good_operations_have_no_errors(self):
-        self.assertEqual(self.errs({"op": "move_element", "target_id": self.fx["id"], "dx_mm": 100}, {"op": "remove_element", "target_id": self.fx["id"]},
-                                   {"op": "swap_sku", "target_id": self.fx["id"], "new_sku": "FURN-SOFA-LIVING-SET"}, {"op": "set_storey_height", "storey_id": "F1", "height_mm": 3600},
+        self.assertEqual(self.errs({"op": "move_element", "target_id": self.fx["id"], "dx_mm": 100},
+                                   {"op": "swap_sku", "target_id": self.fx["id"], "new_sku": "FURN-SOFA-LIVING-SET"}, {"op": "remove_element", "target_id": self.fx["id"]},
+                                   {"op": "set_storey_height", "storey_id": "F1", "height_mm": 3600},
                                    {"op": "provide_lift"}, {"op": "provide_reception"}), [])
+
+    def test_using_an_element_after_an_earlier_op_removed_it_is_an_error(self):
+        self.assertTrue(self.errs({"op": "remove_element", "target_id": self.fx["id"]}, {"op": "move_element", "target_id": self.fx["id"], "dx_mm": 100}))
 
     def test_each_kind_of_mistake_is_named(self):
         e = self.errs({"op": "fly"}, {"op": "remove_element", "target_id": "NOPE"}, {"op": "remove_element", "target_id": "W-F1-FRONT"},

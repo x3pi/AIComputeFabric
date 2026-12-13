@@ -768,6 +768,31 @@ def patch_and_diff(project_dir: str, from_rev: str, to_rev: str, patch: dict, pr
     return diff
 
 
+def restore_revision(project_dir: str, from_rev: str, to_rev: str, target_rev: str, meta: dict = None, pricebook_path: str = None, backend: str = "auto") -> dict:
+    """Make `to_rev` whose design is the design of `target_rev` ("go back to that version"): nothing is deleted, history only grows; cost diff and revision log are written like for a patch."""
+    import copy
+    spec_a, _ = load_spec(project_dir, from_rev)
+    spec_t, _ = load_spec(project_dir, target_rev)
+    spec_b = copy.deepcopy(spec_t)
+    pricebook_path = project_pricebook(project_dir, pricebook_path)
+    to_dir = os.path.join(project_dir, "revisions", to_rev)
+    os.makedirs(to_dir, exist_ok=True)
+    with open(os.path.join(to_dir, "design_spec.json"), "w", encoding="utf-8") as f:
+        json.dump(spec_b, f, ensure_ascii=False, indent=2)
+    code = ("from cadfabric.arch.cost_vn import diff_revisions\n"
+            "OUT = diff_revisions(JOB['spec_a'], JOB['spec_b'], pricebook_path=JOB.get('pricebook'))\n")
+    diff = _run_in_sandbox(code, {"spec_a": spec_a, "spec_b": spec_b, "pricebook": pricebook_path}, backend=backend)
+    os.makedirs(os.path.join(project_dir, "diffs"), exist_ok=True)
+    diff_path = os.path.join(project_dir, "diffs", f"{from_rev}_vs_{to_rev}.json")
+    with open(diff_path, "w", encoding="utf-8") as fd:
+        json.dump(diff, fd, ensure_ascii=False, indent=2)
+    diff["diff_file"] = diff_path
+    from . import practice_learning
+    patch = {"operations": [{"op": "restore_revision", "target_prefix": "REV", "fields": [target_rev]}], "meta": dict(meta or {})}
+    diff["revision_log"] = practice_learning.record_revision(project_dir, from_rev, to_rev, patch, spec_a, spec_b)
+    return diff
+
+
 def run_auto_studio(
     project_dir: str,
     rev: str = "",

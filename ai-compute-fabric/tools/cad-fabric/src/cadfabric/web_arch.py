@@ -1000,7 +1000,8 @@ def _furnish_spec(project_dir: str, rev_q: str):
     if not re.fullmatch(r"rev\d+", rev):
         return None, None, None, (400, {"error": "revision không hợp lệ"})
     try:
-        spec, _ = engine.load_spec(pd, rev)
+        from .arch import change_set
+        spec = change_set.working_spec(pd, rev)               # with the basket applied: the next proposal is checked against what the design will be
     except (OSError, ValueError) as e:
         return None, None, None, (400, {"error": str(e)[:300]})
     return pd, rev, spec, None
@@ -1012,7 +1013,9 @@ def furnish_state(sess, project_dir: str, query: dict):
     if err:
         return err
     from .arch import furnish
-    return 200, {"ok": True, "rev": rev, "project": spec.get("name") or spec.get("project_id"), **furnish.state(spec)}
+    from .arch import change_set
+    d = change_set.load(pd)
+    return 200, {"ok": True, "rev": rev, "latest": change_set._latest(pd), "project": spec.get("name") or spec.get("project_id"), "basket": len(d["items"]) if d["base_rev"] == rev else 0, **furnish.state(spec)}
 
 
 def _num_or0(v):
@@ -1122,3 +1125,116 @@ def chat_auto_finish(sess, project_dir: str, rev: str, text: str) -> dict:
                                     "by": "khung chat (tự làm tiếp)"})
     return {"started": code == 200, **({"error": out.get("error")} if code != 200 else {}),
             "start": af.get("start"), "stop_after": af.get("stop_after")}
+
+
+# ------------------------------------------------------------------ basket, compare, go back, 3D file
+def _pd_or_err(project_dir):
+    pd = _arch_project(project_dir)
+    return (pd, None) if pd else (None, (400, {"error": "chưa mở dự án kiến trúc"}))
+
+
+def basket_state(sess, project_dir: str, query: dict):
+    pd, err = _pd_or_err(project_dir)
+    if err:
+        return err
+    from .arch import change_set
+    d = change_set.load(pd)
+    out = {"ok": True, "base_rev": d["base_rev"], "latest": change_set._latest(pd), "items": [dict({k: x.get(k) for k in ("id", "label", "by", "ts", "price_delta_vnd")}, ops=x["patch"].get("operations") or []) for x in d["items"]]}
+    if (query.get("preview") or [""])[0] == "1" and d["items"]:
+        out["preview"] = change_set.preview(pd)
+    return 200, out
+
+
+def basket_post(sess, project_dir: str, body: dict, action: str):
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd, err = _pd_or_err(project_dir)
+    if err:
+        return err
+    from .arch import change_set
+    try:
+        if action == "add":
+            patch = body.get("patch")
+            if not isinstance(patch, dict):
+                return 400, {"error": "thiếu bản sửa"}
+            d = change_set.add(pd, str(body.get("rev") or ""), patch, str(body.get("label") or ""), str(body.get("by") or ""), int(body.get("price_delta_vnd") or 0))
+            return 200, {"ok": True, "items": len(d["items"])}
+        if action == "remove":
+            d = change_set.remove_item(pd, str(body.get("id") or ""))
+            return 200, {"ok": True, "items": len(d["items"])}
+        if action == "clear":
+            change_set.clear(pd)
+            return 200, {"ok": True, "items": 0}
+        if action == "commit":
+            return 200, {"ok": True, **change_set.commit(pd, str(body.get("title") or ""), str(body.get("by") or ""), str(body.get("why") or ""), ack_warnings=body.get("ack_warnings") is True)}
+    except (ValueError, OSError) as e:
+        return 400, {"error": str(e)[:600]}
+    except Exception as e:  # noqa: BLE001
+        return 500, {"error": "lỗi: " + str(e)[:300]}
+    return 400, {"error": "hành động không có"}
+
+
+def basket_add(sess, project_dir, body):
+    return basket_post(sess, project_dir, body, "add")
+
+
+def basket_remove(sess, project_dir, body):
+    return basket_post(sess, project_dir, body, "remove")
+
+
+def basket_clear(sess, project_dir, body):
+    return basket_post(sess, project_dir, body, "clear")
+
+
+def basket_commit(sess, project_dir, body):
+    return basket_post(sess, project_dir, body, "commit")
+
+
+def revisions_state(sess, project_dir: str, query: dict):
+    pd, err = _pd_or_err(project_dir)
+    if err:
+        return err
+    from .arch import change_set
+    return 200, {"ok": True, "revisions": change_set.revisions(pd), "latest": change_set._latest(pd)}
+
+
+def compare_state(sess, project_dir: str, query: dict):
+    pd, err = _pd_or_err(project_dir)
+    if err:
+        return err
+    from .arch import change_set
+    a, b = (query.get("a") or [""])[0], (query.get("b") or [""])[0]
+    if not (re.fullmatch(r"rev\d+", a) and re.fullmatch(r"rev\d+", b)):
+        return 400, {"error": "a và b phải là revision (rev1, rev2…)"}
+    try:
+        return 200, {"ok": True, **change_set.compare(pd, a, b)}
+    except (OSError, ValueError) as e:
+        return 400, {"error": str(e)[:300]}
+
+
+def revert_post(sess, project_dir: str, body: dict):
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd, err = _pd_or_err(project_dir)
+    if err:
+        return err
+    from .arch import change_set
+    try:
+        return 200, {"ok": True, **change_set.revert(pd, str(body.get("to") or ""), str(body.get("by") or ""), str(body.get("why") or ""))}
+    except (ValueError, OSError) as e:
+        return 400, {"error": str(e)[:600]}
+    except Exception as e:  # noqa: BLE001
+        return 500, {"error": "lỗi khi quay lại bản: " + str(e)[:300]}
+
+
+def glb_file(sess, project_dir: str, query: dict):
+    """The 3D model of a revision for the editor: (code, bytes, content type)."""
+    pd = _arch_project(project_dir)
+    rev = (query.get("rev") or [""])[0]
+    if not pd or not re.fullmatch(r"rev\d+", rev):
+        return 400, b"bad request", "text/plain"
+    p = os.path.join(pd, "revisions", rev, "build", "building.glb")
+    if not os.path.isfile(p):
+        return 404, b"no model yet", "text/plain"
+    with open(p, "rb") as f:
+        return 200, f.read(), "model/gltf-binary"

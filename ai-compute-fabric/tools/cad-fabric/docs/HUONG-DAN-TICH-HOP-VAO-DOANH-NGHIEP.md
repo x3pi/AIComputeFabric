@@ -146,6 +146,15 @@ Mỗi lựa chọn đi qua **xem trước** (thay đổi, cổng quy chuẩn tr�
 4. Trang này **chưa có đăng nhập và phân quyền theo người**: ai mở được trang đều đổi được. Muốn mở cho khách bên ngoài phải đặt sau đăng nhập của văn phòng.
 5. Sau mỗi lần xác nhận, máy dựng lại IFC, bản vẽ và dự toán của revision mới; **ảnh diễn họa không tự dựng lại** (chạy bước Diễn họa).
 
+## 8e. Sửa trực tiếp trên mô hình 3D, giỏ thay đổi, so sánh và quay lại bản cũ (có từ 13/12/2026)
+
+Trang `/choose` nay là trang chỉnh sửa có hai nửa: bên trái là mô hình 3D của bản hiện tại, bên phải là danh sách để sửa.
+
+- **Bấm vào mô hình 3D.** Bấm vào một món nội thất hoặc một cánh cửa, thẻ “Đang chọn” hiện ở bên phải với các nút Đổi / Dời-xoay / Bỏ. Bấm vào tường, sàn, cột hay thang thì trang chỉ báo là chưa sửa được bằng cách bấm (sửa bằng lời ở /studio). Nút chọn tầng, cắt lớp và X-quang giúp thấy được món nằm trong nhà.
+- **Giỏ thay đổi.** Mỗi lần sửa, máy kiểm với thiết kế (cổng quy chuẩn, đè lên đồ khác, giá chênh) rồi bạn chọn “Thêm vào giỏ”. Máy kiểm món mới dựa trên thiết kế đã gồm các món trước trong giỏ, nên thêm tivi rồi dời tivi là hợp lệ. Tab Giỏ kiểm lại cả giỏ một lần, cộng chênh lệch giá, và tạo **một** bản mới có tên đợt thay đổi, tên người và lý do (ghi vào nhật ký bản). Muốn tạo bản ngay cho thay đổi lẻ vẫn có nút “Tạo bản mới ngay” khi giỏ trống. Món bỏ khỏi giỏ bị từ chối nếu món sau trong giỏ cần nó. Giỏ nằm ở `drafts/current.json` trong thư mục dự án, và chỉ gắn với bản mới nhất.
+- **Các bản.** Tab Các bản liệt kê mọi bản kèm người tạo và lý do. “So với bản mới nhất” cho danh sách thêm/bỏ/sửa theo từng phần tử, màu, chiều cao tầng, số cổng đạt và chênh lệch chi phí đã có giá. “Quay lại” tạo một bản **mới** có nội dung của bản cũ; không xóa bản nào. Việc quay lại bị từ chối nếu nó đổi một phần tử đang bị khóa.
+- **Còn hạn chế (nói thẳng với khách).** Hình 3D chỉ ẩn món bị bỏ trong giỏ; các thay đổi khác thấy ở tab Giỏ và khi đã tạo bản mới (dựng lại mô hình sau khi tạo bản). Chưa có phân quyền theo người dùng cho trang này. Giá là giá tạm (DEMO).
+
 ## 9. Điều cadfabric không làm (nói rõ với nhân viên và khách)
 
 - Không thay chữ ký hay trách nhiệm pháp lý của người hành nghề.

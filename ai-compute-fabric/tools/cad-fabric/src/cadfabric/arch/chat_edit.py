@@ -113,6 +113,21 @@ def group_of(sku: str, groups=None):
     return None
 
 
+def _step(spec: dict, op: dict) -> None:
+    """Apply one already-validated operation to a private copy, so the next operation of the same patch sees its result (add a TV, then move it)."""
+    try:
+        k = (op or {}).get("op")
+        if k in OPS:
+            apply_op(spec, op)
+        elif k == "swap_sku":
+            for coll in ("openings", "fixtures"):
+                for it in spec.get(coll) or []:
+                    if it.get("id") == op.get("target_id"):
+                        it["sku"] = str(op.get("new_sku"))
+    except Exception:  # noqa: BLE001 - a step that cannot be simulated must not hide the real error of the next one
+        pass
+
+
 def validate_patch(spec: dict, patch: dict) -> list:
     """-> [{index, op, error}] in Vietnamese; empty = every operation is applicable."""
     errs = []
@@ -120,7 +135,11 @@ def validate_patch(spec: dict, patch: dict) -> list:
     ops = (patch or {}).get("operations")
     if not isinstance(ops, list) or not ops:
         return [{"index": -1, "op": "", "error": "không có thao tác nào"}]
+    if len(ops) > 1:
+        import copy
+        spec = copy.deepcopy(spec)                     # each operation is checked against the design left by the ones before it
     for i, op in enumerate(ops):
+        n_before = len(errs)
         k = (op or {}).get("op")
 
         def bad(msg):
@@ -222,6 +241,8 @@ def validate_patch(spec: dict, patch: dict) -> list:
                 bad("không tìm thấy phần tử '%s'" % op.get("target_id"))
             elif not isinstance(op.get("fields"), dict) or not op["fields"]:
                 bad("thiếu trường cần sửa")
+        if len(errs) == n_before and len(ops) > 1:
+            _step(spec, op)
     return errs
 
 
@@ -273,7 +294,11 @@ def describe_patch(spec: dict, patch: dict) -> list:
     """Readable Vietnamese lines, one per operation, using the names the design already has."""
     out = []
     cat = None
-    for op in (patch or {}).get("operations") or []:
+    ops_all = (patch or {}).get("operations") or []
+    if len(ops_all) > 1:
+        import copy
+        spec = copy.deepcopy(spec)
+    for op in ops_all:
         k = op.get("op")
         coll, it = _find(spec, op.get("target_id")) if op.get("target_id") else (None, None)
         if k in ("add_fixture", "swap_sku") or op.get("sku"):
@@ -305,6 +330,8 @@ def describe_patch(spec: dict, patch: dict) -> list:
             out.append("Đặt quầy lễ tân trong sảnh tầng 1 (tìm chỗ trống thật)")
         else:
             out.append("%s %s" % (k, json.dumps({a: b for a, b in op.items() if a != "op"}, ensure_ascii=False)[:160]))
+        if len(ops_all) > 1:
+            _step(spec, op)
     return out
 
 
