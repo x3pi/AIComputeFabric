@@ -77,7 +77,8 @@ const dlt=n=>n==null?"":(n===0?'<span class="mut">cùng giá</span>':n>0?'<span 
 let VM='3d',ROLE='',FQ='',S=null,tab=0,MT="edit",VIEW=null,H3=null,BK={items:[]},SEL=null,FLOOR="",XRAY=false,RV=null;
 $("who").value=localStorage.getItem("cf_who")||"";$("who").oninput=()=>localStorage.setItem("cf_who",whoName());
 async function api(p,body){const r=await fetch(p,body===undefined?{}:{method:"POST",headers:H,body:JSON.stringify(body)});let d={};try{d=await r.json()}catch(e){}return{ok:r.ok,d}}
-const editable=()=>S&&S.rev===S.latest;
+let SAVING=false,AUTO_T=0;const AUTO_MS=4000;
+const editable=()=>S&&S.rev===S.latest&&!SAVING;
 let NUM={};
 function numbering(S){NUM={};S.storeys.forEach(st=>st.rooms.forEach(r=>{const by={};r.items.forEach(it=>{(by[shortName(it.name)]=by[shortName(it.name)]||[]).push(it)});
  Object.values(by).forEach(L=>{if(L.length<2)return;L.slice().sort((a,b)=>(b.pos_mm[1]-a.pos_mm[1])||(a.pos_mm[0]-b.pos_mm[0])).forEach((it,i)=>NUM[it.id]=i+1)})}))}
@@ -86,7 +87,9 @@ function hydrate(S){const mk=(o)=>{const set=S.alt_sets[o.alt_set]||[],cur=set.f
 async function load(rev){const q=rev||VIEW||"";const r=await api("/api/arch/furnish"+(q?"?rev="+q:""));if(!r.ok||r.d.error){$("main").innerHTML='<p class="err">'+esc(r.d.error||"không tải được")+'</p>';return}
  S=r.d;hydrate(S);numbering(S);ROLE=S.role||ROLE;VIEW=S.rev;$("proj").textContent=S.project||"";$("revl").textContent="bản "+S.rev+(editable()?"":" (bản cũ — chỉ xem)");await loadBasket();draw3d();render()}
 async function loadBasket(){const r=await api("/api/arch/basket");if(r.ok)BK=r.d;applyBasket3d()}
-function barHtml(){const n=(BK.items||[]).length;if(!n||MT=="basket")return"";const tot=(BK.items||[]).reduce((a,x)=>a+(x.price_delta_vnd||0),0);return`<div class="bar"><b>✎ ${n} thay đổi chưa lưu · ${dlt(tot).replace(/class="(up|down)"/g,'style="color:#fff"')}</b>${ROLE==="staff"?'<button id="savebtn" class="pri">💾 Lưu</button>':""}<button id="gob">Xem danh sách</button></div>`}
+function barHtml(){const n=(BK.items||[]).length;if(SAVING&&ROLE==="staff")return`<div class="bar"><b>⏳ Đang lưu bản mới và dựng lại mô hình…</b></div>`;if(!n||MT=="basket")return"";const tot=(BK.items||[]).reduce((a,x)=>a+(x.price_delta_vnd||0),0);
+ if(ROLE==="staff")return`<div class="bar"><b id="autotxt">✎ ${n} thay đổi · tự lưu sau vài giây</b><button id="savebtn" class="pri">💾 Lưu ngay</button></div>`;
+ return`<div class="bar"><b>✎ ${n} đề xuất · ${dlt(tot).replace(/class="(up|down)"/g,'style="color:#fff"')}</b><button id="gob">Xem đề xuất</button></div>`}
 const isGuest=()=>ROLE==="guest";
 // ---------------------------------------------------------------- plan view: see the design as it WILL be (basket applied), pick and drag to move
 let PV={key:"",box:null};const NS="http://www.w3.org/2000/svg",SNAP=50;
@@ -134,11 +137,11 @@ function roleSetup(){if(ROLE==="staff"&&!$("pipenav").innerHTML)$("pipenav").inn
  if(isGuest()){$("wholab").innerHTML='<span class="pill">Khách xem và đề xuất</span>';$("sharebtn").innerHTML=""}else if(ROLE==="staff"&&!$("shbtn")){$("sharebtn").innerHTML='<button id="shbtn">👥 Chia sẻ cho khách</button>';$("shbtn").onclick=shareDlg}else if(ROLE==="remote")$("sharebtn").innerHTML=""}
 const EMBED=new URLSearchParams(location.search).get('embed')==='1';let NOTIFIED=null;if(EMBED)document.documentElement.classList.add('embed');
 function tellParent(){if(!EMBED||!S||!S.latest||window.parent===window)return;if(NOTIFIED===null){NOTIFIED=S.latest;return}if(NOTIFIED!==S.latest){NOTIFIED=S.latest;window.parent.postMessage({type:'cadfabric-edit-saved',rev:S.latest},location.origin)}}
-function render(){tellParent();wireDrop();roleSetup();const mt=$("mtabs");mt.innerHTML=[["edit","✏️ Chỉnh"],...(editable()?[["lib","➕ Thêm món"]]:[]),["basket",(isGuest()?"🧺 Đề xuất của tôi (":"🧺 Giỏ (")+(BK.items||[]).length+")"],...(isGuest()?[]:[["revs","🕘 Các bản"]])].map(([k,t])=>`<button class="${MT==k?"on":""}" data-k="${k}">${t}</button>`).join("");
+function render(){tellParent();wireDrop();roleSetup();const mt=$("mtabs");mt.innerHTML=[["edit","✏️ Chỉnh"],...(editable()?[["lib","➕ Thêm món"]]:[]),...(isGuest()?[["basket","🧺 Đề xuất của tôi ("+(BK.items||[]).length+")"]]:[]),...(isGuest()?[]:[["revs","🕘 Các bản"]])].map(([k,t])=>`<button class="${MT==k?"on":""}" data-k="${k}">${t}</button>`).join("");
  mt.querySelectorAll("button").forEach(b=>b.onclick=()=>{MT=b.dataset.k;render()});
  $("sel").innerHTML=MT=="edit"?selCard():"";bindSel();
  if(MT=="edit")drawEdit();else if(MT=="basket")drawBasket();else if(MT=="lib")drawLib();else drawRevs();
- drawPlan();if(MT!="basket"){const b=barHtml();if(b){$("main").insertAdjacentHTML("beforeend",b);$("gob").onclick=()=>{MT="basket";render()};const sb=$("savebtn");if(sb)sb.onclick=()=>saveDlg(true)}}}
+ drawPlan();if(MT!="basket"){const b=barHtml();if(b){$("main").insertAdjacentHTML("beforeend",b);const gb=$("gob");if(gb)gb.onclick=()=>{MT="basket";render()};const sb=$("savebtn");if(sb)sb.onclick=()=>{clearTimeout(AUTO_T);autoSave()}}}}
 function note(h,old,undo){$("msg").innerHTML=h?`<div class="msg toast ${old?"old":""}">${h}${undo?'<button id="undo">Hoàn tác</button>':""}</div>`:"";const u=$("undo");if(u)u.onclick=async()=>{const a=await api("/api/arch/basket/remove",{id:undo});note(a.ok?"Đã hoàn tác.":esc(a.d.error),!a.ok);await load(S.rev)}}
 // ---------------------------------------------------------------- 3D
 const floorOf=id=>{const m=String(id||"").match(/(?:^|[-_])(F\d+|ROOF)(?:[-_]|$)/);return m?m[1]:""};
@@ -167,13 +170,13 @@ function applyBasket3d(){removedIds=new Set();for(const it of BK.items||[])for(c
   if((it.base_pos_mm&&it.pos_mm)||it.base_rot_deg!==undefined||it.base_z_mm!==undefined)off[it.id]={dz:it.base_z_mm!==undefined?(it.pos_mm[2]||0)-it.base_z_mm:0,dx:it.base_pos_mm?it.pos_mm[0]-it.base_pos_mm[0]:0,dy:it.base_pos_mm?it.pos_mm[1]-it.base_pos_mm[1]:0,drot:it.base_rot_deg!==undefined?((it.rot_deg||0)-it.base_rot_deg):0};
   if((it.added||it.base_sku)&&it.bbox_mm&&it.pos_mm)gh.push({id:it.id,x:it.pos_mm[0],y:it.pos_mm[1],z:it.pos_mm[2]||0,w:it.bbox_mm[0],d:it.bbox_mm[1],h:it.bbox_mm[2],rot:it.rot_deg||0})}
  GH_BASE=gh;if(H3){if(H3.setPartOffsets)H3.setPartOffsets(off);if(H3.setGhosts)H3.setGhosts(gh);floors3d();$("vnote").textContent=editable()?"Kéo một món trên sàn để dời · bấm để chọn · sửa là thấy ngay (viền cam = món mới), xong thì bấm 💾 Lưu.":"Bấm vào một món hoặc cửa trong mô hình 3D để xem."}}
-async function quickApply(body,label,done,selId){body.rev=S.rev;
+async function quickApply(body,label,done,selId){if(SAVING){note("Đang lưu bản mới, đợi vài giây rồi sửa tiếp.",1);return}body.rev=S.rev;
  const r=await api("/api/arch/furnish/propose",body),d=r.d||{},pv=d.preview||{};
  const bad=!r.ok||d.ok===false||(pv.errors||[]).length||(pv.new_failures||[]).length||(pv.warnings||[]).length;
  if(bad){applyBasket3d();const b2=Object.assign({},body);delete b2.rev;propose(b2,label);return}      // back to the built state; the dialog says why
  const a=await api("/api/arch/basket/add",{rev:S.rev,patch:d.patch,label,by:whoName(),price_delta_vnd:d.price_delta_vnd||0});
  if(!a.ok||a.d.error){applyBasket3d();note(esc((a.d&&a.d.error)||"không áp dụng được"),1);return}
- note(esc((done||"Đã áp dụng: ").replace(/ vào giỏ/,""))+esc(label)+(d.zone?" — "+esc(zoneTxt(d.zone)):"")+" — xong thì bấm 💾 Lưu.",0,a.d.last);await load(S.rev);if(selId&&H3)quiet(()=>H3.selectPart(selId,false))}
+ note(esc((done||"Đã áp dụng: ").replace(/ vào giỏ/,""))+esc(label)+(d.zone?" — "+esc(zoneTxt(d.zone)):"")+(ROLE==="staff"?" — tự lưu sau vài giây.":" — xong thì gửi đề xuất."),0,a.d.last);await load(S.rev);if(selId&&H3)quiet(()=>H3.selectPart(selId,false));scheduleAuto()}
 function quickMove(id,dx,dy,info){const f=findAny(id),name=shortName(f?f.it.name:id),p=f&&f.it.pos_mm||[0,0],dz=info&&info.dz||0;
  const b={kind:"move",target_id:id,dx_mm:dx,dy_mm:dy,pos_mm:[p[0]+dx,p[1]+dy],snap:!(info&&info.alt)&&!(dz&&!dx&&!dy)};if(dz)b.z_mm=(p[2]||0)+dz;
  return quickApply(b,(dz?(dx||dy?"Dời và nâng: ":dz>0?"Nâng lên: ":"Hạ xuống: "):"Dời: ")+name+(dz?" ("+(dz>0?"+":"")+dz/10+" cm)":""),"Đã dời: ",id)}
@@ -186,6 +189,18 @@ const GZL={translate:"↔ Tay nắm: dời",rotate:"⟲ Tay nắm: xoay",off:"�
 function cycleGizmo(){if(!H3||!H3.setGizmo)return;const o=["translate","rotate","off"],n=o[(o.indexOf(H3.getGizmo())+1)%3];H3.setGizmo(n);const b=document.querySelector('#ftool [data-a="gizmo"]');if(b)b.textContent=GZL[n]}
 function rotateSel(){if(!editable()||!SEL)return;const f=findAny(SEL.id);if(!f||f.kind!=="fixture")return;
  quickApply({kind:"move",target_id:SEL.id,dx_mm:0,dy_mm:0,rot_deg:normRot((f.it.rot_deg||0)+90+180-180)},"Xoay: "+shortName(f.it.name),"Đã xoay vào giỏ: ",SEL.id)}
+/* Nhân viên: sửa là áp dụng ngay; vài giây sau khi ngừng sửa thì tự lưu thành bản mới (không có "giỏ"). Có cảnh báo/trượt cổng thì mới hỏi. */
+function scheduleAuto(){if(ROLE!=="staff")return;clearTimeout(AUTO_T);AUTO_T=setTimeout(()=>{if($("dlg").open||(H3&&H3.gizmoInfo&&H3.gizmoInfo().dragging)){scheduleAuto();return}autoSave()},AUTO_MS)}
+async function autoSave(){const items=BK.items||[];if(!items.length||SAVING)return;const by=whoName()||"Kiến trúc sư";SAVING=true;render();
+ const prev=S.rev,r=await api("/api/arch/basket?preview=1"),d=r.d||{},pv=d.preview||{},nf=pv.new_failures||[];
+ const clean=r.ok&&pv.ok&&!d.busy&&!nf.length&&!(pv.errors||[]).length&&!(pv.warnings||[]).length;
+ if(!clean){SAVING=false;render();saveDlg(false);return}
+ const labels=items.map(x=>x.label);let t=labels.join("; ");if(t.length>90)t=labels.length+" thay đổi: "+labels.slice(0,2).join("; ")+"…";
+ const a=await api("/api/arch/basket/commit",{title:t,by,why:"",ack_warnings:false});SAVING=false;
+ if(!a.ok||a.d.error){note(esc((a.d&&a.d.error)||"không lưu được"),1);render();return}
+ MT="edit";VIEW="";await load();
+ $("msg").innerHTML=`<div class="msg toast">✔ Đã lưu bản <b>${esc(a.d.rev)}</b> (${a.d.items} thay đổi)${a.d.build_ok===false?" — dựng lại có cổng trượt":""} <button id="undosv">↶ Hoàn tác</button></div>`;
+ $("undosv").onclick=async()=>{SAVING=true;render();const x=await api("/api/arch/revert",{to:prev,by,why:"Hoàn tác "+a.d.rev});SAVING=false;if(!x.ok||x.d.error){note(esc((x.d&&x.d.error)||"không hoàn tác được"),1)}else{VIEW="";await load();note("Đã quay về nội dung bản "+esc(prev)+" (tạo bản "+esc(x.d.rev||"mới")+").")}render()}}
 async function saveDlg(auto){open_("Lưu thay đổi",'<p class="mut">Đang kiểm tra các thay đổi…</p>');
  const r=await api("/api/arch/basket?preview=1"),d=r.d||{},pv=d.preview||{},g=pv.gates||{},nf=pv.new_failures||[];
  const labels=(BK.items||[]).map(x=>x.label);let t=labels.join("; ");if(t.length>90)t=labels.length+" thay đổi: "+labels.slice(0,2).join("; ")+"…";
@@ -399,7 +414,7 @@ async function propose(body,label,into){body.rev=S.rev;const box=into?$(into):$(
  $("no").onclick=()=>$("dlg").close();
  $("tobk").onclick=async()=>{const a=await api("/api/arch/basket/add",{rev:S.rev,patch:d.patch,label,by:whoName(),price_delta_vnd:d.price_delta_vnd||0});
   if(!a.ok||a.d.error){$("res").innerHTML='<p class="err">'+esc(a.d.error||"lỗi")+"</p>";return}
-  $("dlg").close();note("Đã áp dụng ("+a.d.items+" thay đổi): "+esc(label),0,a.d.last);await load(S.rev);if(d.patch.operations[0].target_id&&H3)H3.selectPart(d.patch.operations[0].target_id,true)};
+  $("dlg").close();note("Đã áp dụng ("+a.d.items+" thay đổi): "+esc(label),0,a.d.last);scheduleAuto();await load(S.rev);if(d.patch.operations[0].target_id&&H3)H3.selectPart(d.patch.operations[0].target_id,true)};
  const nowb=$("now");if(nowb)nowb.onclick=async()=>{const by=whoName();if(!by){$("res").innerHTML='<p class="err">Hãy điền tên người chỉnh ở đầu trang.</p>';return}
   nowb.disabled=true;$("res").innerHTML='<p class="mut">Đang tạo bản mới và dựng lại hồ sơ…</p>';
   const a=await api("/api/arch/edit/apply",{rev:S.rev,patch:d.patch,by,request:label,ack_warnings:true});

@@ -35,3 +35,19 @@ class TestGizmoBundled(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestNoBasketForStaff(unittest.TestCase):
+    """Staff edit directly: edits apply at once and save by themselves; the 'basket' tab exists only for guests (who can only propose)."""
+
+    def setUp(self):
+        self.h = _read("..", "choose_page.html")
+
+    def test_basket_tab_is_guest_only(self):
+        self.assertIn('...(isGuest()?[["basket"', self.h)
+        self.assertNotIn('"🧺 Giỏ (', self.h)
+
+    def test_staff_edits_are_saved_by_themselves_and_can_be_undone(self):
+        for needle in ("function scheduleAuto()", "async function autoSave()", "scheduleAuto();await load(S.rev)", 'id="undosv"', '"/api/arch/revert"'):
+            self.assertIn(needle, self.h)
+        self.assertIn("if(SAVING){note(", self.h)                      # no editing while the new revision is being built
