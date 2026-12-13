@@ -49,11 +49,17 @@ table.rv{width:100%;border-collapse:collapse;font-size:13.5px}table.rv td{paddin
 .bar{position:sticky;bottom:0;background:#1f2328;color:#fff;border-radius:12px;padding:8px 12px;margin:10px 0 0;display:flex;gap:10px;align-items:center;box-shadow:0 -4px 16px #0002;z-index:5}.bar b{flex:1}.bar button{background:#c2410c;border-color:#c2410c;color:#fff}
 .toast button{margin-left:8px;padding:1px 8px;font-size:12.5px}
 @media(max-width:900px){header{padding:6px 10px}header .mut{display:none}.side{padding:8px 10px 70px}.item .acts button{padding:8px 12px}.chips button{padding:8px 12px}}
+.vmode{position:absolute;left:8px;top:8px;z-index:4;display:flex;gap:0}.vmode button{border-radius:0;padding:5px 14px;background:#ffffffee}.vmode button:first-child{border-radius:8px 0 0 8px}.vmode button:last-child{border-radius:0 8px 8px 0}.vmode button.on{background:#1f2328;color:#fff;border-color:#1f2328}
+#plan{position:absolute;inset:0;background:#faf7f1;display:none;touch-action:none}#plan svg{width:100%;height:100%;display:block}
+#plan .fx{cursor:grab}#plan .fx.ro{cursor:default}#plan .fx rect{fill:#e8d3b1;stroke:#8a6d3b;stroke-width:14}#plan .fx.ro rect{fill:#e5e7eb;stroke:#9ca3af}#plan .fx.sel rect{fill:#fdba74;stroke:#c2410c;stroke-width:30}#plan .fx.pend rect{stroke:#ea580c;stroke-dasharray:60 40;stroke-width:26}
+#plan .fx.drag rect{fill:#fed7aa;opacity:.85}#plan .fx text{font-size:120px;fill:#3b2f1a;pointer-events:none}#plan .rm{fill:#fff;stroke:#e5ded3;stroke-width:10}#plan .rmt{font-size:150px;fill:#9aa0a6;pointer-events:none;font-weight:600}
+#plan .wl{stroke:#6b7280;stroke-linecap:butt}#plan .wl.ext{stroke:#374151}#plan .st{fill:url(#hatch);stroke:#9ca3af;stroke-width:12}#plan .op{cursor:pointer}#plan .op.sel line.cl{stroke:#c2410c}
+#plan .hint{position:absolute;left:190px;top:8px;right:8px;font-size:12.5px;background:#ffffffe6;border-radius:6px;padding:3px 8px;color:#444}#plan .dd{font-size:130px;fill:#c2410c;font-weight:600;pointer-events:none}
 </style></head><body>
 <header><h1>🏛 Chỉnh sửa thiết kế</h1><span id="proj" class="mut small"></span><span class="sp"></span>
 <span id="sharebtn"></span><label class="small" id="wholab">Tên người chỉnh <input id="who" placeholder="vd: KTS Lan" size="13"></label><span class="mut small" id="revl"></span></header>
 <div class="wrap">
- <div class="left"><div id="view"></div><div class="vbar" id="vbar"></div><div class="vsec" id="vsec" hidden><span>Cắt</span><input type="range" id="vsl" min="0" max="1000" value="1000"></div><div class="vnote" id="vnote">Bấm vào một món hoặc cửa trong mô hình 3D để sửa.</div></div>
+ <div class="left"><div id="view"></div><div id="plan"></div><div class="vmode" id="vmode"><button data-m="3d" class="on">Hình 3D</button><button data-m="plan">Mặt bằng</button></div><div class="vbar" id="vbar"></div><div class="vsec" id="vsec" hidden><span>Cắt</span><input type="range" id="vsl" min="0" max="1000" value="1000"></div><div class="vnote" id="vnote">Bấm vào một món hoặc cửa trong mô hình 3D để sửa.</div></div>
  <div class="side"><div id="msg"></div><div class="tabs mtabs" id="mtabs"></div><div id="sel"></div><div id="main"></div></div>
 </div>
 <dialog id="dlg"><div class="dh"><h2 id="dt"></h2><button id="dx">Đóng</button></div><div class="db" id="db"></div></dialog>
@@ -62,7 +68,7 @@ const H={"X-Requested-With":"cadfabric","Content-Type":"application/json"};
 const $=i=>document.getElementById(i),esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const vnd=n=>n==null?"—":new Intl.NumberFormat("vi-VN").format(Math.round(n))+" ₫";
 const dlt=n=>n==null?"":(n===0?'<span class="mut">cùng giá</span>':n>0?'<span class="up">+'+vnd(n)+'</span>':'<span class="down">−'+vnd(-n)+'</span>');
-let ROLE='',FQ='',S=null,tab=0,MT="edit",VIEW=null,H3=null,BK={items:[]},SEL=null,FLOOR="",XRAY=false,RV=null;
+let VM='3d',ROLE='',FQ='',S=null,tab=0,MT="edit",VIEW=null,H3=null,BK={items:[]},SEL=null,FLOOR="",XRAY=false,RV=null;
 $("who").value=localStorage.getItem("cf_who")||"";$("who").oninput=()=>localStorage.setItem("cf_who",whoName());
 async function api(p,body){const r=await fetch(p,body===undefined?{}:{method:"POST",headers:H,body:JSON.stringify(body)});let d={};try{d=await r.json()}catch(e){}return{ok:r.ok,d}}
 const editable=()=>S&&S.rev===S.latest;
@@ -71,13 +77,53 @@ async function load(rev){const q=rev||VIEW||"";const r=await api("/api/arch/furn
 async function loadBasket(){const r=await api("/api/arch/basket");if(r.ok)BK=r.d;applyBasket3d()}
 function barHtml(){const n=(BK.items||[]).length;if(!n||MT=="basket")return"";const tot=(BK.items||[]).reduce((a,x)=>a+(x.price_delta_vnd||0),0);return`<div class="bar"><b>🧺 ${n} thay đổi chờ tạo bản · ${dlt(tot).replace(/class="(up|down)"/g,'style="color:#fff"')}</b><button id="gob">Xem giỏ và tạo bản</button></div>`}
 const isGuest=()=>ROLE==="guest";
+// ---------------------------------------------------------------- plan view: see the design as it WILL be (basket applied), pick and drag to move
+let PV={key:"",box:null};const NS="http://www.w3.org/2000/svg",SNAP=50;
+function setVM(m){VM=m;document.querySelectorAll("#vmode button").forEach(b=>b.classList.toggle("on",b.dataset.m===m));$("plan").style.display=m==="plan"?"block":"none";$("view").style.visibility=m==="plan"?"hidden":"visible";$("vbar").style.display=m==="plan"?"none":"flex";$("vsec").style.display=m==="plan"?"none":"flex";$("vnote").style.display=m==="plan"?"none":"block";drawPlan()}
+document.querySelectorAll("#vmode button").forEach(b=>b.onclick=()=>setVM(b.dataset.m));
+function pendingIds(){const ids=new Set();for(const it of BK.items||[])for(const op of it.ops||[])if(op.target_id)ids.add(op.target_id);return ids}
+function drawPlan(){if(VM!=="plan"||!S)return;const st=S.storeys[Math.min(tab,S.storeys.length-1)];const pl=st.plan,host=$("plan");
+ const xs=[],ys=[];pl.walls.forEach(w=>{xs.push(w.p1[0],w.p2[0]);ys.push(w.p1[1],w.p2[1])});pl.rooms.forEach(r=>{xs.push(r.rect[0],r.rect[0]+r.rect[2]);ys.push(r.rect[1],r.rect[1]+r.rect[3])});
+ if(!xs.length){host.innerHTML='<p class="mut" style="padding:20px">Tầng này chưa có mặt bằng.</p>';return}
+ const m=700,minx=Math.min(...xs)-m,maxx=Math.max(...xs)+m,miny=Math.min(...ys)-m,maxy=Math.max(...ys)+m,X=x=>x-minx,Y=y=>maxy-y;
+ const pend=pendingIds(),el=(n,a,t)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(t!=null)e.textContent=t;return e};
+ const full=[0,0,maxx-minx,maxy-miny];if(PV.key!==st.id){PV={key:st.id,box:null}}const vb=PV.box||full;
+ const svg=el("svg",{viewBox:vb.join(" "),preserveAspectRatio:"xMidYMid meet"});svg._full=full;
+ const defs=el("defs",{});const pt=el("pattern",{id:"hatch",width:120,height:120,patternUnits:"userSpaceOnUse",patternTransform:"rotate(45)"});pt.appendChild(el("line",{x1:0,y1:0,x2:0,y2:120,stroke:"#c4c9d0","stroke-width":18}));defs.appendChild(pt);svg.appendChild(defs);
+ pl.rooms.forEach(r=>{const [x,y,w,h]=r.rect;svg.appendChild(el("rect",{class:"rm",x:X(x),y:Y(y+h),width:w,height:h}));svg.appendChild(el("text",{class:"rmt",x:X(x)+80,y:Y(y+h)+200},r.name.length>26?r.name.slice(0,24)+"…":r.name))});
+ pl.stairs.forEach(([x,y,w,h])=>svg.appendChild(el("rect",{class:"st",x:X(x),y:Y(y+h),width:w,height:h})));
+ pl.walls.forEach(w=>svg.appendChild(el("line",{class:"wl"+(w.ext?" ext":""),x1:X(w.p1[0]),y1:Y(w.p1[1]),x2:X(w.p2[0]),y2:Y(w.p2[1]),"stroke-width":w.t})));
+ pl.openings.forEach(o=>{const g=el("g",{class:"op"+(SEL&&SEL.id==o.id?" sel":""),"data-id":o.id});const a=[X(o.p1[0]),Y(o.p1[1]),X(o.p2[0]),Y(o.p2[1])];
+  g.appendChild(el("line",{x1:a[0],y1:a[1],x2:a[2],y2:a[3],stroke:"#faf7f1","stroke-width":o.t+20}));g.appendChild(el("line",{class:"cl",x1:a[0],y1:a[1],x2:a[2],y2:a[3],stroke:o.kind==="window"?"#38bdf8":"#a16207","stroke-width":o.kind==="window"?60:90}));
+  g.appendChild(el("title",{},(o.kind==="window"?"Cửa sổ ":"Cửa ")+o.id));g.onclick=e=>{e.stopPropagation();SEL={id:o.id};MT="edit";render()};svg.appendChild(g)});
+ pl.fixtures.forEach(f=>{const g=el("g",{class:"fx"+(f.editable?"":" ro")+(SEL&&SEL.id==f.id?" sel":"")+(pend.has(f.id)||f.id.includes("-ADD-")?" pend":""),"data-id":f.id});
+  g.appendChild(el("rect",{x:X(f.cx)-f.w/2,y:Y(f.cy)-f.d/2,width:f.w,height:f.d,rx:30}));
+  if(f.w>=420&&f.d>=300)g.appendChild(el("text",{x:X(f.cx),y:Y(f.cy)+40,"text-anchor":"middle"},shortName(f.name).split(" ").slice(0,2).join(" ")));
+  g.appendChild(el("title",{},f.name));if(f.editable)bindDrag(g,f,svg,X,Y);else g.onclick=e=>{e.stopPropagation()};svg.appendChild(g)});
+ svg.onwheel=e=>{e.preventDefault();const r=svg.getBoundingClientRect(),b=svg.viewBox.baseVal,k=Math.min(r.width/b.width,r.height/b.height),f=e.deltaY<0?0.8:1.25;
+  const ox=(r.width-b.width*k)/2,oy=(r.height-b.height*k)/2,mx=b.x+(e.clientX-r.left-ox)/k,my=b.y+(e.clientY-r.top-oy)/k;let w=Math.min(full[2]*1.2,Math.max(1500,b.width*f)),h=w*b.height/b.width;
+  PV.box=[mx-(mx-b.x)*w/b.width,my-(my-b.y)*h/b.height,w,h];svg.setAttribute("viewBox",PV.box.join(" "))};
+ let pan=null;svg.onpointerdown=e=>{pan={x:e.clientX,y:e.clientY,b:[svg.viewBox.baseVal.x,svg.viewBox.baseVal.y]}};
+ svg.onpointermove=e=>{if(!pan||e.buttons!==1)return;const r=svg.getBoundingClientRect(),b=svg.viewBox.baseVal,k=Math.min(r.width/b.width,r.height/b.height);PV.box=[pan.b[0]-(e.clientX-pan.x)/k,pan.b[1]-(e.clientY-pan.y)/k,b.width,b.height];svg.setAttribute("viewBox",PV.box.join(" "));pan.moved=true};
+ svg.onpointerup=()=>{setTimeout(()=>{pan=null},0)};
+ svg.onclick=()=>{if(pan&&pan.moved)return;if(SEL){SEL=null;if(H3)quiet(()=>H3.selectPart(null));render()}};
+ host.innerHTML="";host.appendChild(svg);host.insertAdjacentHTML("beforeend",'<div class="hint">Kéo món để dời (5 cm/bước) · lăn chuột để phóng to, kéo nền để di chuyển · viền cam đứt nét = có trong giỏ · hình vẽ là thiết kế <b>sau khi áp dụng giỏ</b> <button id="pfit" style="padding:1px 8px;font-size:12px">Vừa khung</button></div>');$("pfit").onclick=()=>{PV.box=null;drawPlan()}}
+function bindDrag(g,f,svg,X,Y){let sx,sy,drag=false,moved=false,lab=null;
+ const toMm=e=>{const r=svg.getBoundingClientRect(),vb=svg.viewBox.baseVal,k=Math.min(r.width/vb.width,r.height/vb.height);return[e.clientX/k,e.clientY/k]};
+ g.onpointerdown=e=>{e.stopPropagation();SEL={id:f.id};if(H3)quiet(()=>H3.selectPart(f.id,false));const[a,b]=toMm(e);sx=a;sy=b;drag=editable();moved=false;try{g.setPointerCapture(e.pointerId)}catch(x){}
+  document.querySelectorAll("#plan .fx.sel").forEach(x=>x.classList.remove("sel"));g.classList.add("sel");if(MT=="edit"){$("sel").innerHTML=selCard();bindSel()}};
+ g.onpointermove=e=>{if(!drag)return;const[a,b]=toMm(e);let dx=Math.round((a-sx)/SNAP)*SNAP,dy=Math.round((sy-b)/SNAP)*SNAP;if(!moved&&Math.abs(dx)<SNAP&&Math.abs(dy)<SNAP)return;moved=true;g.classList.add("drag");g.setAttribute("transform",`translate(${dx} ${-dy})`);
+  if(!lab){lab=document.createElementNS(NS,"text");lab.setAttribute("class","dd");svg.appendChild(lab)}lab.setAttribute("x",X(f.cx)+f.w/2+60);lab.setAttribute("y",Y(f.cy)-f.d/2-60);lab.textContent=(dx?Math.abs(dx/10)+" cm "+(dx>0?"sang đông":"sang tây"):"")+(dx&&dy?", ":"")+(dy?Math.abs(dy/10)+" cm "+(dy>0?"lên bắc":"xuống nam"):"");g._d=[dx,dy]};
+ g.onpointerup=e=>{if(!drag)return;drag=false;if(lab){lab.remove();lab=null}g.classList.remove("drag");if(!moved){render();return}const[dx,dy]=g._d||[0,0];g.removeAttribute("transform");
+  if(!dx&&!dy){render();return}const name=findAny(f.id)?findAny(f.id).it.name:f.name;propose({kind:"move",target_id:f.id,dx_mm:dx,dy_mm:dy},"Dời: "+shortName(name))};
+ g.onclick=e=>{e.stopPropagation();if(!moved)render()}}
 const whoName=()=>{const e=$("who");return e?e.value.trim():""};
 function roleSetup(){if(isGuest()){$("wholab").innerHTML='<span class="pill">Khách xem và đề xuất</span>';$("sharebtn").innerHTML=""}else if(ROLE==="staff"&&!$("shbtn")){$("sharebtn").innerHTML='<button id="shbtn">👥 Chia sẻ cho khách</button>';$("shbtn").onclick=shareDlg}else if(ROLE==="remote")$("sharebtn").innerHTML=""}
 function render(){roleSetup();const mt=$("mtabs");mt.innerHTML=[["edit","✏️ Chỉnh"],["basket",(isGuest()?"🧺 Đề xuất của tôi (":"🧺 Giỏ (")+(BK.items||[]).length+")"],...(isGuest()?[]:[["revs","🕘 Các bản"]])].map(([k,t])=>`<button class="${MT==k?"on":""}" data-k="${k}">${t}</button>`).join("");
  mt.querySelectorAll("button").forEach(b=>b.onclick=()=>{MT=b.dataset.k;render()});
  $("sel").innerHTML=MT=="edit"?selCard():"";bindSel();
  if(MT=="edit")drawEdit();else if(MT=="basket")drawBasket();else drawRevs();
- if(MT!="basket"){const b=barHtml();if(b){$("main").insertAdjacentHTML("beforeend",b);$("gob").onclick=()=>{MT="basket";render()}}}}
+ drawPlan();if(MT!="basket"){const b=barHtml();if(b){$("main").insertAdjacentHTML("beforeend",b);$("gob").onclick=()=>{MT="basket";render()}}}}
 function note(h,old,undo){$("msg").innerHTML=h?`<div class="msg toast ${old?"old":""}">${h}${undo?'<button id="undo">Hoàn tác</button>':""}</div>`:"";const u=$("undo");if(u)u.onclick=async()=>{const a=await api("/api/arch/basket/remove",{id:undo});note(a.ok?"Đã hoàn tác.":esc(a.d.error),!a.ok);await load(S.rev)}}
 // ---------------------------------------------------------------- 3D
 const floorOf=id=>{const m=String(id||"").match(/(?:^|[-_])(F\d+|ROOF)(?:[-_]|$)/);return m?m[1]:""};
@@ -97,13 +143,14 @@ let removedIds=new Set();
 function applyBasket3d(){removedIds=new Set();for(const it of BK.items||[])for(const op of it.ops||[])if(op.op=="remove_element")removedIds.add(op.target_id);
  if(H3){floors3d();$("vnote").textContent=(BK.items||[]).length?"Hình 3D chỉ vẽ lại món bị bỏ; các thay đổi khác trong giỏ xem ở tab Giỏ.":"Bấm vào một món hoặc cửa trong mô hình 3D để sửa."}}
 function findAny(id){for(const s of S.storeys){for(const r of s.rooms)for(const it of r.items)if(it.id==id)return{it,room:r,st:s,kind:"fixture"};for(const o of s.openings)if(o.id==id)return{it:Object.assign({group_name:o.kind==="window"?"Cửa sổ":"Cửa"},o),room:null,st:s,kind:"opening"}}return null}
-function pick3d(id){if(!id){SEL=null;if(MT=="edit")render();return}SEL={id};const f=findAny(id);if(f){const i=S.storeys.findIndex(s=>s.id==f.st.id);if(i>=0)tab=i}MT="edit";render();
+let QUIET=0;const quiet=fn=>{QUIET++;try{fn()}catch(x){}QUIET--};
+function pick3d(id){if(QUIET)return;if(!id){SEL=null;if(MT=="edit")render();return}SEL={id};const f=findAny(id);if(f){const i=S.storeys.findIndex(s=>s.id==f.st.id);if(i>=0)tab=i}MT="edit";render();
  const el=document.querySelector('[data-item="'+CSS.escape(id)+'"]');if(el)el.scrollIntoView({block:"center",behavior:"smooth"})}
 function selCard(){if(!SEL)return"";const f=findAny(SEL.id);
  if(!f)return`<div class="selcard"><b>${esc(SEL.id)}</b><div class="small mut">Cấu kiện này (tường, sàn, cột, thang…) chưa sửa được bằng cách bấm. Có thể sửa bằng lời ở /studio.</div></div>`;
  const it=f.it,op=f.kind=="opening";
  return`<div class="selcard"><div class="small mut">Đang chọn trong 3D${f.room?" · "+esc(f.room.name):""}</div><b>${esc(it.group_name)}</b> <span class="small">${esc(it.name)}</span><div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
- <button data-a="swap" data-id="${esc(it.id)}" ${op?'data-op="1"':""}>${op?"Đổi mẫu":"Đổi món"}</button><button data-a="move" data-id="${esc(it.id)}" ${op?'data-op="1"':""}>${op?"⇆ Dời":"⤧ Dời/xoay"}</button><button data-a="remove" data-id="${esc(it.id)}">Bỏ</button></div></div>`}
+ <button data-a="swap" data-id="${esc(it.id)}" ${op?'data-op="1"':""}>${op?"Đổi mẫu":"Đổi món"}</button><button data-a="move" data-id="${esc(it.id)}" ${op?'data-op="1"':""}>${op?"⇆ Dời":"⤧ Dời/xoay"}</button>${op?"":`<button data-a="rot" data-id="${esc(it.id)}" title="Xoay 90°">⟳ Xoay</button>`}<button data-a="remove" data-id="${esc(it.id)}">Bỏ</button></div></div>`}
 function bindSel(){$("sel").querySelectorAll("button[data-a]").forEach(b=>b.onclick=()=>act(b.dataset))}
 // ---------------------------------------------------------------- edit tab
 const shortSt=s=>{const m=String(s.id).match(/^F(\d+)$/);return m?"Tầng "+m[1]:(s.id=="ROOF"?"Mái":s.id)};
@@ -127,7 +174,7 @@ function drawEdit(){const n=S.storeys.length;const T=S.storeys.map((s,i)=>`<butt
 function bindMain(){const m=$("main");m.querySelectorAll("#ftabs button").forEach(b=>b.onclick=()=>{tab=+b.dataset.i;const st=S.storeys[tab];if(st&&H3&&FLOOR!==st.id){FLOOR=st.id;$("vbar").querySelectorAll("button[data-f]").forEach(x=>x.classList.toggle("on",x.dataset.f===FLOOR));floors3d()}render()});
  const fl=$("flt");if(fl)fl.oninput=()=>{FQ=fl.value;const pos=fl.selectionStart;drawEdit();const f2=$("flt");f2.focus();f2.setSelectionRange(pos,pos)};
  const gx=$("gx");if(gx)gx.onclick=()=>{localStorage.setItem("cf_guide","0");render()};
- m.querySelectorAll(".item[data-item]").forEach(e=>{e.onmouseenter=()=>{if(H3&&!SEL)try{H3.selectPart(e.dataset.item,false)}catch(x){}};e.onmouseleave=()=>{if(H3&&!SEL)try{H3.selectPart(null)}catch(x){}}});
+ m.querySelectorAll(".item[data-item]").forEach(e=>{e.onmouseenter=()=>{if(H3&&!SEL)quiet(()=>H3.selectPart(e.dataset.item,false))};e.onmouseleave=()=>{if(H3&&!SEL)quiet(()=>H3.selectPart(null))}});
  m.querySelectorAll("button[data-a]").forEach(b=>b.onclick=()=>act(b.dataset));
  m.querySelectorAll("button[data-v]").forEach(b=>b.onclick=()=>{SEL={id:b.dataset.v};if(H3){H3.selectPart(b.dataset.v,true);H3.focusPart(b.dataset.v)}render()});
  m.querySelectorAll(".sw[data-k]").forEach(e=>e.onclick=()=>propose({kind:"palette",key:e.dataset.k,hex:e.dataset.h},"Đổi màu "+e.title));
@@ -137,7 +184,7 @@ function palHtml(){return`<div class="room"><h3>Màu sắc công trình <small>v
   <input type="color" value="${esc(p.hex||"#ffffff")}" data-pk="${esc(p.key)}" title="Chọn màu khác"></div>`).join("")+`</div>`}
 // ---------------------------------------------------------------- dialogs
 function open_(t,h){$("dt").textContent=t;$("db").innerHTML=h;$("dlg").showModal()}
-$("dx").onclick=()=>$("dlg").close();
+$("dx").onclick=()=>$("dlg").close();$("dlg").addEventListener("close",()=>{if(VM==="plan")drawPlan()});
 function cards(list){return '<div class="cards">'+list.map((c,i)=>`<div class="card ${c.is_current?"cur":""}" data-i="${i}"><div class="t">${esc(c.name)}</div>
   <div class="small mut">${(c.bbox_mm||[]).join(" × ")} mm${c.cooling_kw?" · lạnh "+c.cooling_kw+" kW":""}</div>
   <div class="p">${vnd(c.price_vnd)} <span class="pill">giá tạm</span></div>${c.is_current?'<span class="pill">đang dùng</span>':(c.delta_vnd!=null?'<div class="small">so với hiện tại: '+dlt(c.delta_vnd)+'</div>':"")}</div>`).join("")+'</div>'}
@@ -145,6 +192,7 @@ function act(d){if(!editable())return;
  if(d.a=="swap"){const f=findAny(d.id),it=f.it;open_("Đổi: "+it.group_name,'<p class="small mut">Đang dùng: '+esc(it.name)+'</p>'+(it.alternatives.length>1?cards(it.alternatives):'<p class="mut">Không có mẫu khác phù hợp'+(d.op?' cùng kích thước lỗ mở':"")+'.</p>'));
   $("db").querySelectorAll(".card:not(.cur)").forEach(c=>c.onclick=()=>propose({kind:"swap",target_id:d.id,sku:it.alternatives[+c.dataset.i].sku},it.alternatives[+c.dataset.i].name))}
  else if(d.a=="move")moveDlg(d.id,!!d.op);
+ else if(d.a=="rot"){const f=findAny(d.id);const cur=Math.round(f.it.rot_deg||0);propose({kind:"move",target_id:d.id,dx_mm:0,dy_mm:0,rot_deg:((cur+90+180)%360)-180},"Xoay: "+shortName(f.it.name))}
  else if(d.a=="addany")anyDlg(d.room);
  else if(d.a=="remove"){const f=findAny(d.id);propose({kind:"remove",target_id:d.id},"Bỏ: "+f.it.name)}
  else if(d.a=="add"){const g=S.groups.find(x=>x.id==d.g);open_("Thêm: "+g.name_vi,cards(g.members));$("db").querySelectorAll(".card").forEach(c=>c.onclick=()=>propose({kind:"add",space_id:d.room,sku:g.members[+c.dataset.i].sku},g.members[+c.dataset.i].name))}}
@@ -166,7 +214,7 @@ async function propose(body,label,into){body.rev=S.rev;const box=into?$(into):$(
  if(!r.ok||d.ok===false){box.innerHTML='<p class="err">'+esc(d.error||(d.preview&&d.preview.errors&&d.preview.errors.map(e=>e.error).join("; "))||"không áp dụng được")+'</p>'+(into?"":'<button id="bk">Chọn món khác</button>');if(!into)$("bk").onclick=()=>$("dlg").close();return}
  const pv=d.preview||{},nf=pv.new_failures||[],errs=pv.errors||[],g=pv.gates||{},okk=pv.ok&&!nf.length&&!errs.length,first=(BK.items||[]).length==0;
  box.innerHTML='<div class="pv"><h4>Sẽ thay đổi</h4><ul>'+(pv.changes||[]).map(c=>"<li>"+esc(c)+"</li>").join("")+"</ul>"+
-  '<h4>Kiểm tra với thiết kế</h4><p>'+(g.status=="da_kiem"?`<span class="pill ${nf.length?"bad":"ok"}">Cổng quy chuẩn ${g.after_passed}/${g.total} đạt</span>`:'<span class="pill warn">chưa kiểm được cổng</span>')+(nf.length?" "+nf.map(x=>`<br><span class="err">Trượt ${esc(x.gate)}: ${esc((x.issues||[]).join("; "))}</span>`).join(""):"")+"</p>"+
+  '<h4>Kiểm tra với thiết kế</h4><p>'+(errs.length?"":(g.status=="da_kiem"?`<span class="pill ${nf.length?"bad":"ok"}">Cổng quy chuẩn ${g.after_passed}/${g.total} đạt</span>`:'<span class="pill warn">chưa kiểm được cổng</span>'))+(nf.length?" "+nf.map(x=>`<br><span class="err">Trượt ${esc(x.gate)}: ${esc((x.issues||[]).join("; "))}</span>`).join(""):"")+"</p>"+
   (errs.length?'<p class="err">'+errs.map(e=>esc(e.error)).join("<br>")+"</p>":"")+
   ((d.advice||[]).length?"<h4>Gợi ý</h4><ul>"+d.advice.map(a=>"<li>"+esc(a)+"</li>").join("")+"</ul>":"")+
   ((pv.warnings||[]).length?'<p class="small" style="color:var(--warn)">⚠ '+pv.warnings.map(w=>esc(w.text||w)).join("<br>⚠ ")+"</p>":"")+

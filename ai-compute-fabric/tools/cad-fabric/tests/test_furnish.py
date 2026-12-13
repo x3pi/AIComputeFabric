@@ -2,6 +2,7 @@
 import json
 import os
 import tempfile
+import copy
 import unittest
 from unittest import mock
 
@@ -174,6 +175,40 @@ class TestWebRoutes(unittest.TestCase):
 
     def test_remote_session_cannot_propose(self):
         self.assertEqual(web_arch.furnish_propose(mock.Mock(local=False), "x", {})[0], 403)
+
+
+class TestPlanAndRoomEdge(unittest.TestCase):
+    def test_plan_data_has_walls_rooms_fixtures_with_footprint_and_openings_on_their_wall(self):
+        spec = make_spec()
+        spec["openings"] = [{"id": "D1", "storey_id": "F1", "host_wall_id": "W-S", "kind": "door", "sku": "DOOR-SHOP-3PANEL-4200x3000", "offset_mm": 500, "width_mm": 1000, "height_mm": 2100}]
+        pl = furnish.state(spec)["storeys"][0]["plan"]
+        self.assertEqual((len(pl["walls"]), len(pl["rooms"])), (1, 2))
+        bed = [f for f in pl["fixtures"] if f["id"] == "FX-BED"][0]
+        self.assertEqual((bed["cx"], bed["cy"], bed["editable"]), (1000, 2000, True))
+        self.assertEqual(pl["openings"][0]["p1"], [500, 0])                       # placed along the wall by its offset
+        self.assertEqual(pl["openings"][0]["p2"], [1500, 0])
+        rot = copy.deepcopy(spec)
+        rot["fixtures"][0]["rot_deg"] = 0
+        bed0 = [f for f in furnish.state(rot)["storeys"][0]["plan"]["fixtures"] if f["id"] == "FX-BED"][0]
+        self.assertEqual((bed0["w"], bed0["d"]), (bed["d"], bed["w"]))              # a quarter turn swaps the footprint
+
+    def test_dragging_an_item_out_of_its_room_or_onto_the_stair_is_refused_but_against_the_wall_is_fine(self):
+        spec = make_spec()
+        spec["stairs"] = [{"id": "ST", "storey_id": "F1", "rect_mm": [2800, 3000, 1200, 2500]}]
+        far = chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", -800, 0))
+        self.assertTrue(far and "ra ngoài phòng" in far[0]["error"], far)
+        self.assertEqual(chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", -50, 0)), [])
+        onst = chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", 1800, 1500))
+        self.assertTrue(onst and "thang" in onst[0]["error"], onst)
+        add = chat_edit.validate_patch(spec, {"operations": [{"op": "add_fixture", "sku": "FURN-BED-KING-2000", "storey_id": "F1", "pos_mm": [100, 5000], "rot_deg": 0}]})
+        self.assertTrue(add and "ra ngoài phòng" in add[0]["error"], add)
+
+    def test_an_item_that_already_did_not_fit_can_still_be_moved_inside(self):
+        spec = make_spec()
+        spec["fixtures"][0]["pos_mm"] = [100, 2000, 0]                               # legacy layout: sticks out of the room
+        self.assertTrue(chat_edit.outside_room(spec, "F1", spec["fixtures"][0]["pos_mm"], spec["fixtures"][0]["sku"], -90))
+        self.assertEqual(chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", 100, 0)), [])
+        self.assertEqual(chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", -100, 0)), [])   # not made a reason to refuse an unrelated nudge
 
 
 class TestRealRevisionKeepsTheEdit(unittest.TestCase):

@@ -100,6 +100,36 @@ def clash_ids(spec: dict, storey_id: str, pos, sku: str, rot=0, ignore_id: str =
     return out
 
 
+def outside_room(spec: dict, storey_id: str, pos, sku: str, rot=0, cat: dict = None, tol: float = None) -> str:
+    """Why a floor or wall item placed at `pos` does not fit: its footprint leaves the room it stands in (more than `tol` mm, wall thickness) or lands on a stair. "" when it fits.
+    Ceiling lights are not checked."""
+    from .. import tunables
+    cat = cat or _catalog()
+    it = cat.get(sku) or {}
+    if it.get("category") == "lighting" or not it.get("bbox_mm"):
+        return ""
+    tol = float(tunables.get("edit.room_edge_tolerance_mm") if tol is None else tol)
+    b = _box3(pos, it["bbox_mm"], rot)
+    sp = _space_at(spec, storey_id, float(pos[0]), float(pos[1]))
+    if sp is None:
+        return ""
+    rx, ry, rw, rd = (float(v) for v in sp["rect_mm"][:4])
+    if b[0] < rx - tol or b[1] < ry - tol or b[3] > rx + rw + tol or b[4] > ry + rd + tol:
+        return "ra ngoài phòng “%s” (món rộng %d × %d mm)" % (sp.get("name", sp["id"]), b[3] - b[0], b[4] - b[1])
+    if float(pos[2] if len(pos) > 2 else 0) - _storey_base(spec, storey_id) < 1000:      # a floor-standing item may not stand on the stair
+        for st in spec.get("stairs") or []:
+            if st.get("storey_id") == storey_id and st.get("rect_mm"):
+                sx, sy, sw, sd = (float(v) for v in st["rect_mm"][:4])
+                if b[0] < sx + sw - 1 and sx < b[3] - 1 and b[1] < sy + sd - 1 and sy < b[4] - 1:
+                    return "đè lên thang"
+    return ""
+
+
+def _storey_base(spec: dict, storey_id: str) -> float:
+    st = next((x for x in spec.get("storeys") or [] if x["id"] == storey_id), None)
+    return float((st or {}).get("elevation_mm") or 0)
+
+
 def same_opening_size(item: dict, opening: dict) -> bool:
     """A door or window can be swapped only for one of the same width and height: the hole in the wall stays the same."""
     return (int(item.get("width_mm") or 0), int(item.get("height_mm") or 0)) == (int(opening.get("width_mm") or 0), int(opening.get("height_mm") or 0))
@@ -168,6 +198,10 @@ def validate_patch(spec: dict, patch: dict) -> list:
                     hit = clash_ids(spec, st["id"], [pos[0], pos[1], z], op["sku"], op.get("rot_deg"), cat=cat)
                     if hit:
                         bad("đồ mới đè lên %s tại vị trí (%d, %d)" % (", ".join(sorted(hit)[:3]), pos[0], pos[1]))
+                    else:
+                        why = outside_room(spec, st["id"], [pos[0], pos[1], z], op["sku"], op.get("rot_deg"), cat)
+                        if why:
+                            bad("đồ mới %s" % why)
         elif k == "remove_element":
             coll, it = _find(spec, op.get("target_id"))
             if it is None:
@@ -196,6 +230,11 @@ def validate_patch(spec: dict, patch: dict) -> list:
                     now = clash_ids(spec, it["storey_id"], [nx, ny, z], it["sku"], rot, it["id"], cat) - before
                     if now:
                         bad("chỗ mới đè lên %s" % ", ".join(sorted(now)[:3]))
+                    else:
+                        was = outside_room(spec, it["storey_id"], it["pos_mm"], it["sku"], it.get("rot_deg"), cat)
+                        why = outside_room(spec, it["storey_id"], [nx, ny, z], it["sku"], rot, cat)
+                        if why and not was:                      # a layout that already did not fit is not made a reason to refuse an unrelated move
+                            bad("chỗ mới %s" % why)
             else:
                 w = next((w for w in spec.get("walls") or [] if w["id"] == it["host_wall_id"]), None)
                 off = _num(op.get("offset_mm")) if op.get("offset_mm") is not None else (float(it["offset_mm"]) + (_num(op.get("dx_mm")) or 0))

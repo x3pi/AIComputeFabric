@@ -731,6 +731,13 @@
       "min": 1,
       "unit": "mục",
       "doc": "Số mục tối đa một người khách được để trong giỏ thay đổi (chống làm đầy giỏ)."
+    },
+    "edit.room_edge_tolerance_mm": {
+      "value": 120,
+      "type": "int",
+      "min": 0,
+      "unit": "mm",
+      "doc": "Sai số cho phép khi một món nội thất sát tường: phần món nhô ra ngoài khung phòng không quá giá trị này (bề dày tường) thì vẫn coi là nằm trong phòng (arch/chat_edit.py::outside_room)."
     }
   }
 }

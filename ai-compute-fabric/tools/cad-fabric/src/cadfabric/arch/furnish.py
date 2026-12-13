@@ -87,7 +87,7 @@ def state(spec: dict) -> dict:
             openings.append({"id": op["id"], "sku": op["sku"], "kind": op.get("kind"), "host_wall_id": op.get("host_wall_id"), "name": cat[op["sku"]].get("name", op["sku"]),
                              "width_mm": op.get("width_mm"), "offset_mm": op.get("offset_mm"), "wall_len_mm": round(wall_len.get(op.get("host_wall_id"), 0)),
                              "alternatives": [_card(k, cat, op["sku"]) for k in ([op["sku"]] + [x for x in same if x != op["sku"]][:SWAP_LIMIT])]})
-        storeys.append({"id": st["id"], "name": st.get("name", st["id"]), "rooms": rooms, "openings": openings})
+        storeys.append({"id": st["id"], "name": st.get("name", st["id"]), "rooms": rooms, "openings": openings, "plan": _plan(spec, st["id"], cat, {i["id"] for r in rooms for i in r["items"]})})
     from .chat_edit import PALETTE_KEYS
     import json as _json
     import os as _os
@@ -97,6 +97,36 @@ def state(spec: dict) -> dict:
     palette = [{"key": k, "label": lab, "hex": (spec.get("palette") or {}).get(k) or ""} for k, lab in PALETTE_KEYS.items()]
     catalog = [dict(_card(k, cat), category=v.get("category")) for k, v in cat.items() if v.get("category") in ADD_CATEGORIES and v.get("bbox_mm")]
     return {"groups": out_groups, "catalog": catalog, "palette": palette, "palette_presets": presets, "storeys": storeys}
+
+
+def _plan(spec: dict, storey_id: str, cat: dict, editable: set) -> dict:
+    """Drawing data for the plan view of one storey (millimetres, y up like the model): walls, rooms, stairs, fixtures with their footprint, openings placed along their wall."""
+    walls = {w["id"]: w for w in spec.get("walls") or [] if w.get("storey_id") == storey_id}
+    ops = []
+    for o in spec.get("openings") or []:
+        w = walls.get(o.get("host_wall_id"))
+        if not w:
+            continue
+        (x1, y1), (x2, y2) = w["start_mm"], w["end_mm"]
+        ln = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5 or 1
+        ux, uy = (x2 - x1) / ln, (y2 - y1) / ln
+        a, b = float(o.get("offset_mm") or 0), float(o.get("offset_mm") or 0) + float(o.get("width_mm") or 0)
+        ops.append({"id": o["id"], "kind": o.get("kind"), "p1": [round(x1 + ux * a), round(y1 + uy * a)], "p2": [round(x1 + ux * b), round(y1 + uy * b)], "t": w.get("thickness_mm") or 200,
+                    "editable": o.get("sku") in cat})
+    fx = []
+    for f in spec.get("fixtures") or []:
+        if f.get("storey_id") != storey_id or not f.get("pos_mm"):
+            continue
+        bb = (cat.get(f.get("sku")) or {}).get("bbox_mm") or [400, 400, 400]
+        w, d = float(bb[0]), float(bb[1])
+        if int(round(float(f.get("rot_deg") or 0))) % 180 != 0:
+            w, d = d, w
+        fx.append({"id": f["id"], "sku": f.get("sku"), "cx": f["pos_mm"][0], "cy": f["pos_mm"][1], "z": (f["pos_mm"][2] if len(f["pos_mm"]) > 2 else 0), "w": round(w), "d": round(d),
+                   "rot": int(round(float(f.get("rot_deg") or 0))), "name": (cat.get(f.get("sku")) or {}).get("name", f.get("sku")), "editable": f["id"] in editable})
+    return {"walls": [{"id": w["id"], "p1": w["start_mm"], "p2": w["end_mm"], "t": w.get("thickness_mm") or 200, "ext": bool(w.get("is_exterior"))} for w in walls.values()],
+            "rooms": [{"id": sp["id"], "name": sp.get("name", sp["id"]), "rect": sp["rect_mm"]} for sp in spec.get("spaces") or [] if sp.get("storey_id") == storey_id and sp.get("rect_mm") and sp.get("kind") not in SKIP_KINDS],
+            "stairs": [st["rect_mm"] for st in spec.get("stairs") or [] if st.get("storey_id") == storey_id and st.get("rect_mm")],
+            "fixtures": fx, "openings": ops}
 
 
 def swap_patch(target_id: str, new_sku: str) -> dict:
