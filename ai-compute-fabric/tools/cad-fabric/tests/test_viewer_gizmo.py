@@ -59,3 +59,14 @@ class TestNoBasketForStaff(unittest.TestCase):
         for needle in ("async function saveNow()", 'id="savebtn"', 'id="dropall"', 'id="undosv"', '"/api/arch/revert"'):
             self.assertIn(needle, self.h)
         self.assertIn("if(SAVING){note(", self.h)                      # no editing while the new revision is being built
+
+
+class TestPendingItemsAreRealParts(unittest.TestCase):
+    """A dropped item (pending until saved) is a virtual part the user can click, drag and turn - not a dead outline."""
+
+    def test_ghost_boxes_are_registered_as_pickable_parts(self):
+        js = _read("..", "static", "viewer3d.js")
+        a = js.index("setGhosts(list)")
+        body = js[a:js.index("setPartHidden(id, hidden)")]
+        for needle in ("parsed.partsMap.set(g.id, entry)", "ghost: true", "mesh.userData.partId = g.id", "heldId"):
+            self.assertIn(needle, body)

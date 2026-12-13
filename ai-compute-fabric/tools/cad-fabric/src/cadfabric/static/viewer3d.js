@@ -2128,21 +2128,56 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       gizSync();
     },
     setGhosts(list) {                           // [{id, x, y, z, w, d, h, rot}] mm: x,y = centre on the plan, z = floor level
-      for (const g of ghostGroup.children.slice()) { ghostGroup.remove(g); g.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+      // a pending ("virtual") item is a real, pickable and draggable part of the scene: click it, drag it or use the handles, until the user saves
+      const heldId = dragState ? dragState.id : (typeof gizState !== "undefined" && gizState && gizBusy() ? gizState.id : null);   // the one being dragged keeps its box
+      for (const g of ghostGroup.children.slice()) {
+        if (heldId && g.userData && g.userData.ghostId === heldId) continue;
+        ghostGroup.remove(g);
+        const gid = g.userData && g.userData.ghostId;
+        if (gid) { const ent = parsed.partsMap.get(gid); if (ent && ent.ghost) parsed.partsMap.delete(gid); }
+        g.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.userData && o.userData.ownMat) o.material.dispose(); });
+      }
       const k = 1 / unitScale;
       for (const g of list || []) {
+        if (heldId && g.id === heldId && !g.state) continue;
         const geo = new THREE.BoxGeometry(g.w * k, g.h * k, g.d * k);
-        const mesh = new THREE.Mesh(geo, g.state === "ok" ? ghostOk : g.state === "bad" ? ghostBad : ghostMat);
+        const shared = g.state === "ok" || g.state === "bad";
+        const mat = shared ? (g.state === "ok" ? ghostOk : ghostBad) : ghostMat.clone();
+        const mesh = new THREE.Mesh(geo, mat);
         const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), g.state === "ok" ? ghostOkEdge : g.state === "bad" ? ghostBadEdge : ghostEdge);
-        const grp = new THREE.Group();
-        grp.add(mesh); grp.add(edges);
-        grp.name = "ghost:" + g.id;
-        grp.position.set(g.x * k, (g.z + g.h / 2) * k, -g.y * k);
-        grp.rotation.y = (g.rot || 0) * Math.PI / 180;
-        if (zUp) { grp.position.set(g.x * k, g.y * k, (g.z + g.h / 2) * k); grp.rotation.set(Math.PI / 2, 0, (g.rot || 0) * Math.PI / 180); }
-        mesh.raycast = () => {}; edges.raycast = () => {};
-        ghostGroup.add(grp);
+        const node = new THREE.Group();           // at the item's centre, never turned
+        const wrap = new THREE.Group();           // the part's offset while it is dragged
+        const body = new THREE.Group();           // the item's own turn
+        node.name = "ghost:" + g.id;
+        node.userData.ghostId = g.id;
+        node.position.set(g.x * k, (g.z + g.h / 2) * k, -g.y * k);
+        body.rotation.y = (g.rot || 0) * Math.PI / 180;
+        if (zUp) { node.position.set(g.x * k, g.y * k, (g.z + g.h / 2) * k); body.rotation.set(Math.PI / 2, 0, (g.rot || 0) * Math.PI / 180); }
+        body.add(mesh); body.add(edges); wrap.add(body); node.add(wrap);
+        edges.raycast = () => {};
+        if (!shared) mesh.userData.ownMat = true;
+        ghostGroup.add(node);
+        node.updateMatrixWorld(true);
+        if (g.id && !g.state && !parsed.partsMap.has(g.id)) {
+          mesh.name = g.id;
+          mesh.userData.partId = g.id;
+          mesh.userData.baseMat = mat;
+          mesh.userData.origEm = mat.emissive ? mat.emissive.clone() : new THREE.Color(0x000000);
+          mesh.userData.origEmI = mat.emissiveIntensity || 0;
+          const entry = { id: g.id, node, wrap, meshes: [mesh], edges: [edges], hidden: false, ghost: true, localExplodeDir: new THREE.Vector3(),
+                          restCenterWorld: new THREE.Vector3(), restSizeMm: [g.w, g.d, g.h] };
+          const inv = new THREE.Matrix4().copy(wrap.matrixWorld).invert();
+          geo.computeBoundingBox();
+          entry.localBox = geo.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld));
+          entry.worldBox = entry.localBox.clone().applyMatrix4(wrap.matrixWorld);
+          entry.worldBoxVer = worldVersion;
+          entry.worldBox.getCenter(entry.restCenterWorld);
+          parsed.partsMap.set(g.id, entry);
+        } else { mesh.raycast = () => {}; }
       }
+      worldVersion++; helperBoxesDirty = true;
+      if (selectedId && !parsed.partsMap.has(selectedId)) selectedId = null;
+      if (gizSyncHook) gizSyncHook();
       kickLoop(0);
     },
     setPartHidden(id, hidden) {
