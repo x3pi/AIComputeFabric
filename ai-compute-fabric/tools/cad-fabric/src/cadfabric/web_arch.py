@@ -724,6 +724,22 @@ def flow_rerun(sess, project_dir: str, body: dict):
     return flow_run(sess, project_dir, {**req, "rev": rev, "by": body.get("by"), "rerun_of": str(body.get("id"))})
 
 
+def edit_summary_state(sess, project_dir: str, query: dict):
+    """What the pipeline's 'edit' stage recorded for a revision (edit/edit_summary.json), plus how many changes wait in the basket."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd = _arch_project(project_dir)
+    rev = _q(query, "rev")
+    if not pd or not re.fullmatch(r"rev\d{1,4}", rev or ""):
+        return 400, {"error": "bad request"}
+    from .arch import edit_stage
+    p = os.path.join(pd, "revisions", rev, edit_stage.REL)
+    if not os.path.isfile(p):
+        return 200, {"rev": rev, "missing": True}
+    with open(p, encoding="utf-8") as f:
+        return 200, json.load(f)
+
+
 def locks_state(sess, project_dir: str, query: dict):
     if not sess.local:
         return 403, {"error": "local only"}

@@ -45,5 +45,18 @@ class TestEditStage(unittest.TestCase):
         self.assertEqual(edit_stage.summarize(self.pd, "rev1")["basket_waiting"], 1)
 
 
+    def test_the_studio_endpoint_reads_the_recorded_summary_and_says_when_there_is_none(self):
+        from types import SimpleNamespace
+        from cadfabric import web_arch
+        sess = SimpleNamespace(local=True, cfg={"workspace": self.pd})
+        code, d = web_arch.edit_summary_state(sess, self.pd, {"rev": ["rev1"]})
+        self.assertEqual((code, d.get("missing")), (200, True))
+        edit_stage.summarize(self.pd, "rev1", by="Lan")
+        code, d = web_arch.edit_summary_state(sess, self.pd, {"rev": ["rev1"]})
+        self.assertEqual((d["by"], d.get("missing")), ("Lan", None))
+        self.assertEqual(web_arch.edit_summary_state(sess, self.pd, {"rev": ["../x"]})[0], 400)
+        self.assertEqual(web_arch.edit_summary_state(SimpleNamespace(local=False), self.pd, {"rev": ["rev1"]})[0], 403)
+
+
 if __name__ == "__main__":
     unittest.main()

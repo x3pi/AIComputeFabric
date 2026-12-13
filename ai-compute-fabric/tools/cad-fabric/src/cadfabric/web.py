@@ -3467,8 +3467,8 @@ def make_handler(sess, token, hosts, data_dir):
             elif u.path == "/api/arch/studio":
                 return self._send(*web_arch.studio_state(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
             elif u.path in ("/api/arch/flow", "/api/arch/job", "/api/arch/locks", "/api/arch/assets", "/api/arch/assets/search", "/api/arch/roles",
-                            "/api/arch/runs", "/api/arch/runs/detail", "/api/arch/requirements", "/api/arch/flow/graph", "/api/arch/inputs", "/api/arch/options", "/api/arch/library", "/api/arch/step_files", "/api/arch/renders", "/api/arch/data_needs", "/api/pipelines"):
-                fn = {"/api/arch/flow": web_arch.flow_state, "/api/arch/job": web_arch.job_state, "/api/arch/locks": web_arch.locks_state,
+                            "/api/arch/runs", "/api/arch/runs/detail", "/api/arch/requirements", "/api/arch/flow/graph", "/api/arch/inputs", "/api/arch/options", "/api/arch/library", "/api/arch/step_files", "/api/arch/renders", "/api/arch/data_needs", "/api/arch/edit_summary", "/api/pipelines"):
+                fn = {"/api/arch/edit_summary": web_arch.edit_summary_state, "/api/arch/flow": web_arch.flow_state, "/api/arch/job": web_arch.job_state, "/api/arch/locks": web_arch.locks_state,
                       "/api/arch/assets": web_arch.assets_state, "/api/arch/assets/search": web_arch.assets_search, "/api/arch/roles": web_arch.roles_state,
                       "/api/arch/runs": web_arch.runs_list, "/api/arch/runs/detail": web_arch.run_detail, "/api/arch/requirements": web_arch.requirements_state, "/api/arch/flow/graph": web_arch.flow_graph, "/api/arch/inputs": web_arch.inputs_state, "/api/arch/options": web_arch.options_state, "/api/arch/library": web_arch.library_state, "/api/arch/step_files": web_arch.step_files, "/api/arch/renders": web_arch.renders_state, "/api/arch/data_needs": web_arch.data_needs_state, "/api/pipelines": web_arch.pipelines_state}[u.path]
                 return self._send(*fn(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
