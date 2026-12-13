@@ -876,12 +876,11 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   };
 
   let highlightedIds = new Set();
-  let allShown = true;
+  let visVersion = 0;
   const applyVisibility = () => {
-    allShown = !isolatedId;
+    visVersion++;
     for (const entry of parsed.partsMap.values()) {
       entry.wrap.visible = isolatedId ? (entry.id === isolatedId) : (!entry.hidden && !entry.layerHidden);
-      if (!entry.wrap.visible) allShown = false;
     }
     helperBoxesDirty = true;
   };
@@ -923,11 +922,13 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   // no animation) the OPAQUE parts are drawn as one merged mesh per material (about 40 draw calls). Picking, hover and selection boxes keep using the
   // per-part data (they never look at mesh.visible); a selected/hovered part is drawn over the merged copy with its highlight material.
   const BATCH_MIN_PARTS = 300;
-  const proxy = (() => {
-    if (hasAnimation || opts.batch === false || parsed.partsMap.size <= BATCH_MIN_PARTS) return null;
+  const batchable = !(hasAnimation || opts.batch === false || parsed.partsMap.size <= BATCH_MIN_PARTS);
+  // Rebuilt only from the parts that are shown (floor filter / layers / hidden parts), whenever that set changes.
+  const buildProxy = () => {
     scene.updateMatrixWorld(true);
     const groups = new Map();
     for (const entry of parsed.partsMap.values()) {
+      if (!entry.wrap.visible) continue;
       for (const m of entry.meshes) {
         const bm = m.userData.baseMat;
         if (!bm || bm.transparent || !m.geometry.attributes.position) continue;      // glass keeps its own order: merged transparency would sort wrongly
@@ -968,20 +969,30 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       mesh.raycast = () => {};
       group.add(mesh);
     }
-    if (!group.children.length) return null;
     group.visible = false;
     scene.add(group);
-    return { group, merged };
-  })();
-  let proxyKey = "";
-  const syncProxy = () => {
+    return { group, merged, ver: visVersion };
+  };
+  let proxy = null, proxyKey = "";
+  const dropProxy = () => {
     if (!proxy) return;
-    const on = !isolatedId && allShown && explodeAmt === 0 && shadingMode === "shaded";
-    const key = (on ? "1" : "0") + "|" + [...highlightedIds].join(",");
-    if (key === proxyKey) return;
+    for (const m of proxy.merged) m.visible = true;
+    scene.remove(proxy.group);
+    for (const c of proxy.group.children) c.geometry.dispose();
+    proxy = null; proxyKey = "";
+  };
+  const syncProxy = () => {
+    if (!batchable) return;
+    const on = !isolatedId && explodeAmt === 0 && shadingMode === "shaded";
+    if (!on) { if (proxy && proxy.group.visible) { dropProxy(); } return; }
+    if (proxy && proxy.ver !== visVersion) dropProxy();
+    if (!proxy) proxy = buildProxy();
+    if (!proxy) return;
+    const key = [...highlightedIds].join(",");
+    if (key === proxyKey && proxy.group.visible) return;
     proxyKey = key;
-    proxy.group.visible = on;
-    for (const m of proxy.merged) m.visible = !on || highlightedIds.has(m.userData.partId);
+    proxy.group.visible = true;
+    for (const m of proxy.merged) m.visible = highlightedIds.has(m.userData.partId);
   };
 
   const hasOpenDialog = () => typeof document !== "undefined" && !!document.querySelector("dialog[open]");
