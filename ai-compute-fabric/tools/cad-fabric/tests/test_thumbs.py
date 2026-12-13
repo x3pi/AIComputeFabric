@@ -42,6 +42,11 @@ class TestThumbs(unittest.TestCase):
         low = extent({"id": "FURN-WARDROBE-X", "bbox_mm": [600, 600, 700]})
         self.assertGreater(tall[1] / tall[0], low[1] / low[0] * 1.5)         # taller item -> taller picture
 
+    def test_picture_always_fits_the_canvas(self):
+        for bb in ([600, 600, 2700], [3000, 500, 400], [2200, 2300, 2800]):
+            pts = [tuple(map(float, m)) for m in re.findall(r"([\d.]+),([\d.]+)", thumbs.svg({"id": "FURN-WARDROBE-X", "bbox_mm": bb}))]
+            self.assertTrue(all(0 <= x <= thumbs.W and 0 <= y <= thumbs.H for x, y in pts), bb)
+
     def test_colours_from_data_are_checked_and_office_shapes_come_first(self):
         od = tempfile.mkdtemp()
         self.addCleanup(lambda: shutil.rmtree(od, ignore_errors=True))
