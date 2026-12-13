@@ -47,6 +47,7 @@ table.rv{width:100%;border-collapse:collapse;font-size:13.5px}table.rv td{paddin
 .item .nm b{font-weight:600}.item .nm span{display:block}.cat{font-size:11.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.03em}
 .guide{background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;padding:8px 12px;margin:0 0 10px;font-size:13.5px;display:flex;gap:10px;align-items:flex-start}.guide ol{margin:2px 0;padding-left:18px}.guide button{margin-left:auto;font-size:12px;padding:2px 8px}
 .ftool,#ftool{position:absolute;z-index:7;display:flex;gap:4px;background:#1f2328;border-radius:10px;padding:4px;box-shadow:0 6px 18px #0004}#ftool[hidden]{display:none}#ftool button{background:transparent;color:#fff;border:0;padding:6px 10px;font-size:13px;border-radius:7px}#ftool button:hover{background:#ffffff26}
+#insp{position:absolute;right:56px;top:48px;z-index:6;width:230px;background:#fff;border:1px solid #d0d5dd;border-radius:12px;padding:10px 12px;box-shadow:0 6px 18px #0002;font-size:13px}#insp[hidden]{display:none}#insp h4{margin:0 0 2px;font-size:14px}#insp .row{display:flex;gap:6px;margin:8px 0 0}#insp label{flex:1;font-size:11px;color:#667085}#insp input{width:100%;box-sizing:border-box;padding:4px 6px;font-size:13px}#insp button{flex:1;padding:6px 4px;font-size:12px}
 .dropt{outline:3px dashed var(--acc);outline-offset:-6px}body.dnd #view,body.dnd #plan{outline:2px dashed #94a3b8;outline-offset:-6px}.bar{position:sticky;bottom:0;background:#1f2328;color:#fff;border-radius:12px;padding:8px 12px;margin:10px 0 0;display:flex;gap:10px;align-items:center;box-shadow:0 -4px 16px #0002;z-index:5}.bar b{flex:1}.bar button{background:#c2410c;border-color:#c2410c;color:#fff}
 .card.nofit{opacity:.5;cursor:not-allowed;background:#f8fafc}.card.nofit:hover{border-color:var(--line)}
 .toast button{margin-left:8px;padding:1px 8px;font-size:12.5px}
@@ -266,6 +267,29 @@ function drawLib(){const arch=ROLE==="staff";let ML=[],T=0,seq=0;
   ML=((r.d&&r.d.results)||[]).map(m=>Object.assign({kind:"model",nofit:!m.usable&&!m.sku},m));$("lst").textContent=r.ok?(ML.length?"("+ML.length+")":"(không có kết quả)"):"";
   $("lm").innerHTML=ML.map((m,i)=>`<div class="card ${m.nofit?"nofit":""}" data-i="${i}">${m.thumb?`<img src="${esc(m.thumb)}" alt="" loading="lazy" draggable="false" style="width:100%;height:84px;object-fit:contain;background:#f6f7f9;border-radius:6px" onerror="this.remove()">`:""}<div class="t">${esc(m.name||m.asset_id)}</div><div class="small mut">${m.dimensions_mm?m.dimensions_mm.join(" × ")+" mm":"không có kích thước thật"} · ${m.in_library?"trong kho":esc(m.provider||"internet")}</div></div>`).join("");bindDrag($("lm"),i=>ML[i])};
  $("lq").oninput=()=>{draw();clearTimeout(T);T=setTimeout(()=>models(false),350)};draw();if(arch){models(false);$("lnet").onclick=()=>{$("lnet").disabled=true;models(true).then(()=>{$("lnet").disabled=false})}}}
+let INSP_SIG="";
+function inspTick(){let box=$("insp");const f=SEL&&S&&VM==="3d"&&editable()?findAny(SEL.id):null,ok=f&&f.kind==="fixture"&&!$("dlg").open;
+ if(!ok){if(box&&!box.hidden){box.hidden=true;INSP_SIG=""}return}
+ const it=f.it,p=it.pos_mm||[0,0],sig=[it.id,S.rev,p[0],p[1],it.rot_deg,it.sku,(BK.items||[]).length].join("|");
+ if(!box){box=document.createElement("div");box.id="insp";$("view").parentElement.appendChild(box)}
+ if(sig===INSP_SIG&&!box.hidden)return;if(box.contains(document.activeElement)&&!box.hidden&&box.dataset.id===it.id&&sig.split("|")[2]===INSP_SIG.split("|")[2])return;
+ INSP_SIG=sig;box.hidden=false;box.dataset.id=it.id;const b=it.bbox_mm||((S.catalog||[]).find(c=>c.sku===it.sku)||{}).bbox_mm||(it.alternatives||[]).map(x=>x.sku===it.sku?x.bbox_mm:0).find(Boolean)||[0,0,0],cm=v=>Math.round(v/10);
+ box.innerHTML=`<h4>${esc(shortName(it.name))}</h4><div class="mut small">${esc(it.sku||"")} · ${b[0]/10}×${b[1]/10}×${b[2]/10} cm${it.added?" · món mới":""}</div>
+  <div class="row"><label>X<input id="ix" type="number" step="5" value="${cm(p[0])}"></label><label>Y<input id="iy" type="number" step="5" value="${cm(p[1])}"></label><label>Xoay<input id="ir" type="number" step="15" value="${it.rot_deg||0}"></label></div>
+  <div class="mut small">đơn vị cm · Enter để áp dụng vào giỏ</div>
+  <div class="row"><button id="idup" title="Nhân bản (Ctrl+D)">⧉ Nhân bản</button><button id="irep">⇄ Thay</button><button id="idel">✕ Bỏ</button></div>`;
+ const apply=()=>{const x=+$("ix").value*10,y=+$("iy").value*10,r=+$("ir").value;if([x,y,r].some(v=>!isFinite(v)))return;
+  const nx=Math.round(x/10)*10,ny=Math.round(y/10)*10;if(nx===p[0]&&ny===p[1]&&normRot(r)===normRot(it.rot_deg||0))return;
+  quickApply({kind:"move",target_id:it.id,dx_mm:nx-p[0],dy_mm:ny-p[1],rot_deg:normRot(r),pos_mm:[nx,ny],snap:false},"Chỉnh: "+shortName(it.name),"Đã chỉnh vào giỏ: ",it.id)};
+ ["ix","iy","ir"].forEach(i=>{$(i).onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();apply()}};$(i).onchange=apply});
+ $("idup").onclick=()=>dupSel();$("irep").onclick=()=>anyDlg(null,it.id);$("idel").onclick=()=>quickApply({kind:"remove",target_id:it.id},"Bỏ: "+shortName(it.name),"Đã bỏ vào giỏ: ")}
+async function dupSel(){if(!editable()||!SEL)return;const f=findAny(SEL.id);if(!f||f.kind!=="fixture"||!f.it.pos_mm)return;
+ const b=f.it.bbox_mm||((S.catalog||[]).find(c=>c.sku===f.it.sku)||{}).bbox_mm||(f.it.alternatives||[]).map(x=>x.sku===f.it.sku?x.bbox_mm:0).find(Boolean)||[600,600,0],r=((f.it.rot_deg||0)%180)?[b[1],b[0]]:[b[0],b[1]],p=f.it.pos_mm,
+  tries=[[r[0]+100,0],[-(r[0]+100),0],[0,r[1]+100],[0,-(r[1]+100)]];
+ for(const [dx,dy] of tries){const q=await api("/api/arch/furnish/snap?"+new URLSearchParams({rev:S.rev,sku:f.it.sku,storey_id:f.st.id,x:p[0]+dx,y:p[1]+dy,rot:f.it.rot_deg||0,snap:0}));
+  if(q.d&&q.d.ok){return quickApply({kind:"add",storey_id:f.st.id,pos_mm:[p[0]+dx,p[1]+dy],sku:f.it.sku,rot_deg:f.it.rot_deg||0,snap:false},"Nhân bản: "+shortName(f.it.name),"Đã nhân bản vào giỏ: ")}}
+ note("Không còn chỗ cạnh món này để nhân bản; kéo món từ tab Thêm món.",1)}
+async function undoLast(){const it=(BK.items||[]).slice(-1)[0];if(!it)return;const a=await api("/api/arch/basket/remove",{id:it.id});note(a.ok?"Đã hoàn tác: "+esc(it.label):esc((a.d&&a.d.error)||"không hoàn tác được"),!a.ok);await load(S.rev)}
 function startTool(){const host=$("view").parentElement;let t=$("ftool");if(!t){t=document.createElement("div");t.id="ftool";t.hidden=true;
  t.innerHTML='<button data-a="replace" title="Thay bằng món khác từ bộ sưu tập">⇄ Thay món</button><button data-a="rotate" title="Xoay 90° (phím R)">⟳ Xoay</button><button data-a="remove" title="Bỏ món này">✕ Bỏ</button>';host.appendChild(t);
  t.onpointerdown=e=>e.stopPropagation();
@@ -273,7 +297,7 @@ function startTool(){const host=$("view").parentElement;let t=$("ftool");if(!t){
  if(window.__toolLoop)return;window.__toolLoop=1;const tick=()=>{const t=$("ftool");let show=false;
   if(t&&H3&&VM==="3d"&&SEL&&editable()&&H3.partScreenPos&&!$("dlg").open){const f=findAny(SEL.id);if(f&&f.kind==="fixture"){const p=H3.partScreenPos(SEL.id);if(p){const r=t.parentElement.getBoundingClientRect(),w=t.offsetWidth||230;
     t.style.left=Math.max(6,Math.min(r.width-w-6,p.x-r.left-w/2))+"px";t.style.top=Math.max(44,p.y-r.top-58)+"px";show=true}}}
-  if(t&&t.hidden===show)t.hidden=!show;requestAnimationFrame(tick)};requestAnimationFrame(tick)}
+  if(t&&t.hidden===show)t.hidden=!show;inspTick();requestAnimationFrame(tick)};requestAnimationFrame(tick)}
 function armNote(){if(!ARM){return}note("Bấm vào sàn trong hình 3D hoặc mặt bằng để đặt: <b>"+esc(ARM.name)+"</b> · Esc để huỷ")}
 async function skuFor(x){if(x.kind==="sku"||x.sku)return x.sku;const by=whoName();if(!by){note("Hãy điền tên người chỉnh ở đầu trang.",1);return null}
  note(x.in_library?"Đang thêm mẫu vào danh mục…":"Đang tải mẫu về kho…");
@@ -413,6 +437,8 @@ async function revert(to){const by=whoName();if(!by){note("Hãy điền tên ng�
   if(!a.ok||a.d.error){$("res").innerHTML='<p class="err">'+esc(a.d.error||"lỗi")+"</p>";$("go").disabled=false;return}
   $("dlg").close();note("Đã tạo bản mới <b>"+esc(a.d.rev)+"</b> có nội dung của "+esc(to)+".");VIEW="";MT="edit";await load()}}
 document.addEventListener("keydown",e=>{if(e.target.matches("input,textarea,select")||$("dlg").open)return;
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()=="z"&&editable()){e.preventDefault();undoLast();return}
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()=="d"&&SEL&&editable()){e.preventDefault();dupSel();return}
  if(e.key=="Escape"&&SEL){SEL=null;if(H3)H3.selectPart(null);render()}
  else if((e.key=="Delete"||e.key=="Backspace")&&SEL&&editable()&&findAny(SEL.id)){e.preventDefault();act({a:"remove",id:SEL.id})}});
 async function sync(){if(!S||$("dlg").open)return;const r=isGuest()?await api("/api/arch/basket"):await api("/api/arch/revisions");if(!r.ok)return;
