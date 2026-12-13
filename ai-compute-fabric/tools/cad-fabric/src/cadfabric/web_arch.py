@@ -1015,6 +1015,13 @@ def furnish_state(sess, project_dir: str, query: dict):
     return 200, {"ok": True, "rev": rev, "project": spec.get("name") or spec.get("project_id"), **furnish.state(spec)}
 
 
+def _num_or0(v):
+    try:
+        return int(round(float(v)))
+    except (TypeError, ValueError):
+        return 0
+
+
 def furnish_propose(sess, project_dir: str, body: dict):
     """Turn a customer's click into a patch and preview it (nothing written): body {rev, kind: swap|add|remove, target_id | space_id, sku}."""
     if not sess.local:
@@ -1031,13 +1038,22 @@ def furnish_propose(sess, project_dir: str, body: dict):
         elif kind == "remove":
             patch = furnish.remove_patch(str(body.get("target_id") or ""))
             pv = chat_edit.preview(spec, patch, pd)
+        elif kind == "move":
+            rot = body.get("rot_deg")
+            patch = furnish.move_patch(str(body.get("target_id") or ""), _num_or0(body.get("dx_mm")), _num_or0(body.get("dy_mm")), None if rot is None else _num_or0(rot))
+            pv = chat_edit.preview(spec, patch, pd)
+        elif kind == "palette":
+            patch = furnish.palette_patch(str(body.get("key") or ""), str(body.get("hex") or ""))
+            pv = chat_edit.preview(spec, patch, pd)
         elif kind == "add":
+            if (furnish._items().get(str(body.get("sku") or "")) or {}).get("category") not in furnish.ADD_CATEGORIES:
+                return 200, {"ok": False, "error": "món này không thêm vào phòng được"}
             r = furnish.propose_add(spec, str(body.get("space_id") or ""), str(body.get("sku") or ""), pd)
             patch, pv = r["patch"], r["preview"]
             if r.get("note"):
                 pv["warnings"] = list(pv.get("warnings") or []) + [r["note"]]
         else:
-            return 400, {"error": "kind phải là swap, add hoặc remove"}
+            return 400, {"error": "kind phải là swap, add, remove, move hoặc palette"}
     except ValueError as e:
         return 200, {"ok": False, "error": str(e)}
     cat = furnish._items()

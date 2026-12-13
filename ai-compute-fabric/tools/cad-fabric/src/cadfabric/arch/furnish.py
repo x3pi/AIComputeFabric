@@ -26,8 +26,30 @@ def _card(sku, cat, current=None, qty=1):
             "delta_vnd": (None if price is None or cur_price is None else (price - cur_price) * qty), "is_current": sku == current}
 
 
+ADD_CATEGORIES = ("furniture_loose", "kitchen", "sanitary", "millwork_builtin", "mep_equipment")
+SWAP_LIMIT = 14
+
+
+def _area(it):
+    bb = it.get("bbox_mm") or [0, 0]
+    return float(bb[0]) * float(bb[1] or 1)
+
+
+def _in_any_group(sku):
+    return any(sku in (g.get("members") or []) for g in load_option_groups())
+
+
+def _similar(sku, cat):
+    """Same-category alternatives for an item that is in no option group, nearest in footprint first (the current one first)."""
+    me = cat.get(sku) or {}
+    pool = [k for k, v in cat.items() if v.get("category") == me.get("category") and k != sku and not _in_any_group(k) and v.get("bbox_mm")]
+    pool.sort(key=lambda k: abs(_area(cat[k]) - _area(me)))
+    return [sku] + pool[:SWAP_LIMIT]
+
+
 def state(spec: dict) -> dict:
-    """{groups:[{id,name_vi,members:[card]}], storeys:[{id,name,rooms:[{id,name,kind,items:[{id,sku,group,name,alternatives}],addable:[group ids]}]}]}"""
+    """What can be changed, room by room: {groups, catalog, palette, storeys:[{id,name,rooms:[{id,name,kind,items,addable}],openings}]}.
+    Every fixture is listed; it swaps inside its option group, or to the nearest same-category catalog items when it is in none."""
     cat = _items()
     groups = [g for g in load_option_groups() if g.get("customer")]
     by_sku = {m: g for g in groups for m in g.get("members") or []}
@@ -43,20 +65,51 @@ def state(spec: dict) -> dict:
                 continue
             items = []
             for fx in fixtures.get(sp["id"], []):
-                g = by_sku.get(fx.get("sku"))
-                if not g or fx["sku"] not in cat:
+                if fx.get("sku") not in cat:
                     continue
-                items.append({"id": fx["id"], "sku": fx["sku"], "group": g["id"], "group_name": g.get("name_vi", g["id"]), "name": cat[fx["sku"]].get("name", fx["sku"]),
-                              "alternatives": [_card(m, cat, fx["sku"], int(fx.get("qty", 1))) for m in g["members"] if m in cat]})
+                g = by_sku.get(fx["sku"])
+                members = (g["members"] if g else _similar(fx["sku"], cat))
+                items.append({"id": fx["id"], "sku": fx["sku"], "group": g["id"] if g else "", "group_name": g.get("name_vi", g["id"]) if g else (cat[fx["sku"]].get("category") or ""),
+                              "name": cat[fx["sku"]].get("name", fx["sku"]), "pos_mm": fx.get("pos_mm"), "rot_deg": fx.get("rot_deg", 0),
+                              "alternatives": [_card(m, cat, fx["sku"], int(fx.get("qty", 1))) for m in members if m in cat]})
             addable = [g["id"] for g in groups if sp.get("kind") in (g.get("rooms") or [])]
-            if items or addable:
-                rooms.append({"id": sp["id"], "name": sp.get("name", sp["id"]), "kind": sp.get("kind"), "items": items, "addable": addable})
-        storeys.append({"id": st["id"], "name": st.get("name", st["id"]), "rooms": rooms})
-    return {"groups": out_groups, "storeys": storeys}
+            rooms.append({"id": sp["id"], "name": sp.get("name", sp["id"]), "kind": sp.get("kind"), "items": items, "addable": addable})
+        wall_len = {}
+        for w in spec.get("walls") or []:
+            wall_len[w["id"]] = ((w["end_mm"][0] - w["start_mm"][0]) ** 2 + (w["end_mm"][1] - w["start_mm"][1]) ** 2) ** 0.5
+        openings = []
+        for op in spec.get("openings") or []:
+            if op.get("storey_id") != st["id"] or op.get("sku") not in cat:
+                continue
+            same = [k for k, v in cat.items() if v.get("category") == cat[op["sku"]].get("category") and chat_edit.same_opening_size(v, op)]
+            openings.append({"id": op["id"], "sku": op["sku"], "kind": op.get("kind"), "host_wall_id": op.get("host_wall_id"), "name": cat[op["sku"]].get("name", op["sku"]),
+                             "width_mm": op.get("width_mm"), "offset_mm": op.get("offset_mm"), "wall_len_mm": round(wall_len.get(op.get("host_wall_id"), 0)),
+                             "alternatives": [_card(k, cat, op["sku"]) for k in ([op["sku"]] + [x for x in same if x != op["sku"]][:SWAP_LIMIT])]})
+        storeys.append({"id": st["id"], "name": st.get("name", st["id"]), "rooms": rooms, "openings": openings})
+    from .chat_edit import PALETTE_KEYS
+    import json as _json
+    import os as _os
+    from .lib_store import _base_dir
+    pre_path = _os.path.join(_base_dir(), "catalog", "palette_presets.json")
+    presets = _json.load(open(pre_path, encoding="utf-8")).get("presets", []) if _os.path.isfile(pre_path) else []
+    palette = [{"key": k, "label": lab, "hex": (spec.get("palette") or {}).get(k) or ""} for k, lab in PALETTE_KEYS.items()]
+    catalog = [dict(_card(k, cat), category=v.get("category")) for k, v in cat.items() if v.get("category") in ADD_CATEGORIES and v.get("bbox_mm")]
+    return {"groups": out_groups, "catalog": catalog, "palette": palette, "palette_presets": presets, "storeys": storeys}
 
 
 def swap_patch(target_id: str, new_sku: str) -> dict:
     return {"operations": [{"op": "swap_sku", "target_id": target_id, "new_sku": new_sku}], "note": "Khách chọn đổi món"}
+
+
+def move_patch(target_id: str, dx_mm=0, dy_mm=0, rot_deg=None) -> dict:
+    op = {"op": "move_element", "target_id": target_id, "dx_mm": int(dx_mm or 0), "dy_mm": int(dy_mm or 0)}
+    if rot_deg is not None:
+        op["rot_deg"] = int(rot_deg)
+    return {"operations": [op], "note": "Khách chỉnh vị trí"}
+
+
+def palette_patch(key: str, hex_: str) -> dict:
+    return {"operations": [{"op": "set_palette", "key": key, "hex": hex_}], "note": "Khách đổi màu"}
 
 
 def remove_patch(target_id: str) -> dict:

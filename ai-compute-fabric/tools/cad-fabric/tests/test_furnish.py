@@ -176,5 +176,72 @@ class TestWebRoutes(unittest.TestCase):
         self.assertEqual(web_arch.furnish_propose(mock.Mock(local=False), "x", {})[0], 403)
 
 
+class TestDetailEditing(unittest.TestCase):
+    def test_palette_op_validates_key_and_hex_applies_and_describes(self):
+        spec = make_spec()
+        spec["palette"] = {"wall_hex": "#F5EEDF"}
+        ok = furnish.palette_patch("wall_hex", "#d9d9d6")
+        self.assertEqual(chat_edit.validate_patch(spec, ok), [])
+        self.assertTrue(chat_edit.validate_patch(spec, furnish.palette_patch("sky_hex", "#d9d9d6")))
+        self.assertTrue(chat_edit.validate_patch(spec, furnish.palette_patch("wall_hex", "xám")))
+        self.assertTrue(chat_edit.validate_patch(spec, furnish.palette_patch("wall_hex", "#12345")))
+        self.assertIn("#F5EEDF → #D9D9D6", chat_edit.describe_patch(spec, ok)[0])
+        self.assertEqual(chat_edit.apply_op(spec, ok["operations"][0])["palette"]["wall_hex"], "#D9D9D6")
+
+    def test_items_in_no_group_swap_only_inside_their_category(self):
+        spec = make_spec()
+        spec["fixtures"].append({"id": "FX-TBL", "storey_id": "F1", "space_id": "SP-BED", "sku": "FURN-DINING-TABLE-8SEAT", "pos_mm": [2800, 4800, 0], "rot_deg": 0})
+        st = furnish.state(spec)
+        item = [i for r in st["storeys"][0]["rooms"] for i in r["items"] if i["id"] == "FX-TBL"][0]
+        self.assertEqual(item["group"], "")
+        self.assertGreater(len(item["alternatives"]), 1)
+        cats = {load_catalog()["items"][a["sku"]]["category"] for a in item["alternatives"]}
+        self.assertEqual(cats, {"furniture_loose"})
+        self.assertTrue(chat_edit.validate_patch(spec, furnish.swap_patch("FX-TBL", "LIGHT-RATTAN-PENDANT-420")))   # other category, in no group
+
+    def test_door_swaps_only_to_the_same_hole_size(self):
+        spec = make_spec()
+        spec["openings"] = [{"id": "D1", "storey_id": "F1", "host_wall_id": "W-S", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": 500, "width_mm": 900, "height_mm": 2200}]
+        cat = load_catalog()["items"]
+        other = [k for k, v in cat.items() if v.get("category") == "door" and (v.get("width_mm"), v.get("height_mm")) != (900, 2200)][0]
+        same = [k for k, v in cat.items() if v.get("category") == "door" and k != "DOOR-WOOD-1PANEL-900x2200" and (v.get("width_mm"), v.get("height_mm")) == (900, 2200)]
+        self.assertTrue(chat_edit.validate_patch(spec, furnish.swap_patch("D1", other)))
+        for k in same:
+            self.assertEqual(chat_edit.validate_patch(spec, furnish.swap_patch("D1", k)), [])
+        alts = [o for o in furnish.state(spec)["storeys"][0]["openings"] if o["id"] == "D1"][0]["alternatives"]
+        for a in alts:
+            self.assertEqual((cat[a["sku"]].get("width_mm"), cat[a["sku"]].get("height_mm")), (900, 2200))
+
+    def test_moving_or_turning_into_a_neighbour_is_refused_and_a_turn_is_described(self):
+        spec = make_spec()
+        spec["fixtures"].append({"id": "FX-WARD", "storey_id": "F1", "space_id": "SP-BED", "sku": "FURN-WARDROBE-SWING-1600", "pos_mm": [2800, 2000, 0], "rot_deg": 90})
+        into = furnish.move_patch("FX-BED", 1000, 0)                    # bed spans 0..2025: +1000 reaches the wardrobe (x 2500..3100)
+        self.assertTrue(any("đè lên" in e["error"] for e in chat_edit.validate_patch(spec, into)))
+        ok = furnish.move_patch("FX-BED", 100, 0, 180)
+        self.assertEqual(chat_edit.validate_patch(spec, ok), [])
+        self.assertIn("xoay thành 180°", chat_edit.describe_patch(spec, ok)[0])
+        self.assertEqual(chat_edit.apply_op(spec, ok["operations"][0])["fixtures"][0]["rot_deg"], 180)
+
+    def test_state_has_catalog_palette_presets_and_openings_and_propose_handles_move_and_palette(self):
+        spec = make_spec()
+        st = furnish.state(spec)
+        self.assertGreater(len(st["catalog"]), 30)
+        self.assertEqual([p["key"] for p in st["palette"]], list(chat_edit.PALETTE_KEYS))
+        self.assertGreaterEqual(len(st["palette_presets"]), 10)
+        td = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(td, ignore_errors=True))
+        os.makedirs(os.path.join(td, "revisions", "rev1"))
+        json.dump(spec, open(os.path.join(td, "revisions", "rev1", "design_spec.json"), "w"))
+        sess = mock.Mock(local=True)
+        fake = {"ok": True, "errors": [], "changes": ["x"], "new_failures": [], "fixed": [], "locked": [], "provisions": {}, "warnings": []}
+        with mock.patch.object(web_arch, "_arch_project", lambda p: td), mock.patch.object(chat_edit, "preview", lambda *a, **k: dict(fake)):
+            c, r = web_arch.furnish_propose(sess, td, {"rev": "rev1", "kind": "move", "target_id": "FX-BED", "dx_mm": 100, "rot_deg": 90})
+            self.assertEqual(r["patch"]["operations"][0], {"op": "move_element", "target_id": "FX-BED", "dx_mm": 100, "dy_mm": 0, "rot_deg": 90})
+            c, r = web_arch.furnish_propose(sess, td, {"rev": "rev1", "kind": "palette", "key": "wall_hex", "hex": "#D9D9D6"})
+            self.assertEqual(r["price_delta_vnd"], 0)
+            c, r = web_arch.furnish_propose(sess, td, {"rev": "rev1", "kind": "add", "space_id": "SP-BED", "sku": "DOOR-WOOD-1PANEL-900x2200"})
+            self.assertFalse(r["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()

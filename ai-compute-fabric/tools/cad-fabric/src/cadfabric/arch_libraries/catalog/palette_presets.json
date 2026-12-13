@@ -1,0 +1,61 @@
+{
+ "note": "Màu quen dùng cho khách chọn nhanh; mã màu là gần đúng, khách vẫn nhập mã #RRGGBB bất kỳ.",
+ "presets": [
+  {
+   "name_vi": "Trắng ngà",
+   "hex": "#FCFBF8"
+  },
+  {
+   "name_vi": "Kem",
+   "hex": "#F5EEDF"
+  },
+  {
+   "name_vi": "Be sáng",
+   "hex": "#E9DCC3"
+  },
+  {
+   "name_vi": "Be đậm",
+   "hex": "#C9B28F"
+  },
+  {
+   "name_vi": "Xám nhạt",
+   "hex": "#D9D9D6"
+  },
+  {
+   "name_vi": "Xám trung",
+   "hex": "#A3A3A0"
+  },
+  {
+   "name_vi": "Xám đậm",
+   "hex": "#5F6368"
+  },
+  {
+   "name_vi": "Đen than",
+   "hex": "#23262B"
+  },
+  {
+   "name_vi": "Nâu gỗ sáng",
+   "hex": "#D9A672"
+  },
+  {
+   "name_vi": "Nâu gỗ óc chó",
+   "hex": "#633D22"
+  },
+  {
+   "name_vi": "Xanh rêu",
+   "hex": "#6B7F5C"
+  },
+  {
+   "name_vi": "Xanh ngọc lục bảo",
+   "hex": "#28594B"
+  },
+  {
+   "name_vi": "Xanh dương nhạt",
+   "hex": "#B8CBD9"
+  },
+  {
+   "name_vi": "Đỏ gạch",
+   "hex": "#A9502F"
+  }
+ ]
+}

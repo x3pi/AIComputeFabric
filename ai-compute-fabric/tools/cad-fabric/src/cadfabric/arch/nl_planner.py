@@ -33,7 +33,7 @@ SPEC_PATCH_RESPONSE_FORMAT = {
                     "items": {
                         "type": "object",
                         "properties": {
-                            "op": {"type": "string", "enum": ["mirror_lot", "set_storey_height", "apply_open_kitchen", "merge_render_overrides", "swap_sku", "update_element", "add_element", "remove_element", "enable_subsystem", "disable_subsystem", "set_typology_profile", "enable_interior_studio", "disable_interior_studio", "add_fixture", "move_element", "provide_lift", "provide_reception"]},
+                            "op": {"type": "string", "enum": ["mirror_lot", "set_storey_height", "apply_open_kitchen", "merge_render_overrides", "swap_sku", "update_element", "add_element", "remove_element", "enable_subsystem", "disable_subsystem", "set_typology_profile", "enable_interior_studio", "disable_interior_studio", "add_fixture", "move_element", "provide_lift", "provide_reception", "set_palette"]},
                             "style_id": {"type": "string"},
                             "storey_id": {"type": "string"},
                             "height_mm": {"type": "integer"},
@@ -49,6 +49,8 @@ SPEC_PATCH_RESPONSE_FORMAT = {
                             "dy_mm": {"type": "number"},
                             "offset_mm": {"type": "number"},
                             "rot_deg": {"type": "number"},
+                            "key": {"type": "string"},
+                            "hex": {"type": "string"},
                         },
                         "required": ["op"],
                         "additionalProperties": True,

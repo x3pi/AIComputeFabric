@@ -13,7 +13,9 @@ import math
 import os
 import re
 
-OPS = ("add_fixture", "remove_element", "move_element", "provide_lift", "provide_reception")
+OPS = ("add_fixture", "remove_element", "move_element", "provide_lift", "provide_reception", "set_palette")
+PALETTE_KEYS = {"wall_hex": "tường ngoài", "trim_hex": "gờ chỉ và viền", "frame_hex": "khung cửa", "wood_hex": "gỗ ốp mặt tiền", "roof_hex": "mái"}
+_HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 LEGACY_OPS = ("set_storey_height", "swap_sku", "update_element", "enable_subsystem", "disable_subsystem", "set_typology_profile",
               "enable_interior_studio", "disable_interior_studio", "apply_open_kitchen", "merge_render_overrides", "set_geotech")
 STOREY_H_MIN_MM, STOREY_H_MAX_MM = 2400, 6000
@@ -98,6 +100,11 @@ def clash_ids(spec: dict, storey_id: str, pos, sku: str, rot=0, ignore_id: str =
     return out
 
 
+def same_opening_size(item: dict, opening: dict) -> bool:
+    """A door or window can be swapped only for one of the same width and height: the hole in the wall stays the same."""
+    return (int(item.get("width_mm") or 0), int(item.get("height_mm") or 0)) == (int(opening.get("width_mm") or 0), int(opening.get("height_mm") or 0))
+
+
 def group_of(sku: str, groups=None):
     from .lib_store import load_option_groups
     for g in groups if groups is not None else load_option_groups():
@@ -162,6 +169,14 @@ def validate_patch(spec: dict, patch: dict) -> list:
                     bad("vị trí mới phải là số")
                 elif _space_at(spec, it["storey_id"], nx, ny) is None:
                     bad("vị trí mới (%d, %d) không nằm trong phòng nào của tầng %s" % (nx, ny, it["storey_id"]))
+                else:
+                    cat = cat or _catalog()
+                    rot = _num(op.get("rot_deg")) if op.get("rot_deg") is not None else it.get("rot_deg")
+                    z = it["pos_mm"][2] if len(it["pos_mm"]) > 2 else 0
+                    before = clash_ids(spec, it["storey_id"], it["pos_mm"], it["sku"], it.get("rot_deg"), it["id"], cat)
+                    now = clash_ids(spec, it["storey_id"], [nx, ny, z], it["sku"], rot, it["id"], cat) - before
+                    if now:
+                        bad("chỗ mới đè lên %s" % ", ".join(sorted(now)[:3]))
             else:
                 w = next((w for w in spec.get("walls") or [] if w["id"] == it["host_wall_id"]), None)
                 off = _num(op.get("offset_mm")) if op.get("offset_mm") is not None else (float(it["offset_mm"]) + (_num(op.get("dx_mm")) or 0))
@@ -169,6 +184,11 @@ def validate_patch(spec: dict, patch: dict) -> list:
                     L = math.hypot(w["end_mm"][0] - w["start_mm"][0], w["end_mm"][1] - w["start_mm"][1])
                     if off < 0 or off + float(it["width_mm"]) > L:
                         bad("cửa rộng %d mm đặt tại %d mm sẽ vượt khỏi tường dài %d mm" % (it["width_mm"], off, L))
+        elif k == "set_palette":
+            if op.get("key") not in PALETTE_KEYS:
+                bad("chỉ đổi được màu: " + ", ".join("%s (%s)" % (a, b) for a, b in PALETTE_KEYS.items()))
+            elif not _HEX.fullmatch(str(op.get("hex") or "")):
+                bad("màu phải ở dạng #RRGGBB, ví dụ #F5EEDF")
         elif k == "set_storey_height":
             h = _num(op.get("height_mm"))
             if not _storey(spec, op.get("storey_id")):
@@ -184,8 +204,13 @@ def validate_patch(spec: dict, patch: dict) -> list:
                 bad("mã SKU '%s' không có trong danh mục" % op.get("new_sku"))
             else:
                 ga, gb = group_of(it.get("sku")), group_of(op["new_sku"])
+                ca, cb = (cat.get(it.get("sku")) or {}).get("category"), (cat.get(op["new_sku"]) or {}).get("category")
                 if (ga or gb) and ga != gb:
                     bad("chỉ đổi được sang món cùng nhóm (%s → %s không cùng nhóm)" % (it.get("sku"), op["new_sku"]))
+                elif not (ga or gb) and ca != cb:
+                    bad("chỉ đổi được sang món cùng loại (%s → %s khác loại)" % (ca, cb))
+                elif coll == "openings" and not same_opening_size(cat[op["new_sku"]], it):
+                    bad("cửa/cửa sổ mới khác kích thước lỗ mở hiện tại (%s × %s mm)" % (it.get("width_mm"), it.get("height_mm")))
                 elif coll == "fixtures":
                     before = clash_ids(spec, it["storey_id"], it["pos_mm"], it["sku"], it.get("rot_deg"), it["id"], cat)
                     now = clash_ids(spec, it["storey_id"], it["pos_mm"], op["new_sku"], it.get("rot_deg"), it["id"], cat) - before
@@ -233,6 +258,8 @@ def apply_op(spec: dict, op: dict) -> dict:
                 it["rot_deg"] = int(op["rot_deg"])
         else:
             it["offset_mm"] = int(float(op["offset_mm"]) if op.get("offset_mm") is not None else float(it["offset_mm"]) + float(op.get("dx_mm") or 0))
+    elif k == "set_palette":
+        spec.setdefault("palette", {})[op["key"]] = str(op["hex"]).upper()
     elif k == "provide_lift":
         from .lift_reception import provide_lift
         provide_lift(spec, op.get("sku") or "LIFT-PASSENGER-1000KG")
@@ -261,10 +288,12 @@ def describe_patch(spec: dict, patch: dict) -> list:
                 p = it["pos_mm"]
                 nx = op["pos_mm"][0] if op.get("pos_mm") else p[0] + (op.get("dx_mm") or 0)
                 ny = op["pos_mm"][1] if op.get("pos_mm") else p[1] + (op.get("dy_mm") or 0)
-                out.append("Dời %s từ (%d, %d) sang (%d, %d)" % (op["target_id"], p[0], p[1], nx, ny))
+                out.append("Dời %s từ (%d, %d) sang (%d, %d)" % (op["target_id"], p[0], p[1], nx, ny) + ((" và xoay thành %d°" % int(op["rot_deg"])) if op.get("rot_deg") is not None and int(op["rot_deg"]) != int(it.get("rot_deg") or 0) else ""))
             else:
                 off = op["offset_mm"] if op.get("offset_mm") is not None else it["offset_mm"] + (op.get("dx_mm") or 0)
                 out.append("Dời cửa %s dọc tường %s: %d → %d mm" % (op["target_id"], it["host_wall_id"], it["offset_mm"], off))
+        elif k == "set_palette":
+            out.append("Màu %s: %s → %s" % (PALETTE_KEYS.get(op.get("key"), op.get("key")), (spec.get("palette") or {}).get(op.get("key"), "chưa đặt"), str(op.get("hex")).upper()))
         elif k == "swap_sku":
             out.append("Đổi %s: %s → %s" % (op["target_id"], name(it.get("sku")) if it else "?", name(op["new_sku"])))
         elif k == "set_storey_height":

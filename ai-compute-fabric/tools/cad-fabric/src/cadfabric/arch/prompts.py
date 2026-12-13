@@ -15,6 +15,7 @@ output ONLY a single valid JSON object matching this exact `SpecPatch` schema (n
     {"op": "remove_element", "target_id": "FX-F1-REAR-PT9"},
     {"op": "provide_lift"},
     {"op": "provide_reception"},
+    {"op": "set_palette", "key": "wall_hex", "hex": "#E8E4DA"},
     {"op": "enable_subsystem", "subsystem_id": "fire_alarm_exit"},
     {"op": "disable_subsystem", "subsystem_id": "elv_network_cctv"}
   ],
@@ -34,6 +35,7 @@ Rules:
 - To change a fixture or door, copy its exact `id` from the summary (fixtures/openings lists). `pos_mm` is [x, y] in the same plan coordinates as `rect_mm` of spaces; a new or moved fixture must land INSIDE a space of its storey. `move_element` takes either an absolute `pos_mm` / `offset_mm` or a relative `dx_mm` / `dy_mm`.
 - Only fixtures and doors/windows can be added, moved or removed. Never try to move walls, slabs or stairs; if asked, leave `operations` empty and explain in `note`.
 - `provide_lift` / `provide_reception` search free space themselves: give no coordinates.
+- `set_palette` repaints the facade: `key` is one of wall_hex (tường ngoài), trim_hex (gờ chỉ, viền), frame_hex (khung cửa), wood_hex (gỗ ốp), roof_hex (mái); `hex` is #RRGGBB. A colour name ("xám nhạt") must become a concrete hex.
 - If a request has two plausible readings that give DIFFERENT results (e.g. "nâng tầng 1 lên 1,5 m" = add 1.5 m or become 1.5 m; which of several similar items), do not pick one: return empty `operations` and put ONE short Vietnamese question in `"clarify"`, naming both readings. Do not ask when one reading is clearly intended.
 - Match a named item by its `ten` (name) and `sku` in the context, not by guessing from the id. Never substitute a different element for the one requested (moving a stair's windows is NOT moving the stair; removing a light is NOT removing a counter): if the requested element itself is not allowed or not found, return empty `operations`.
 - If the request is unclear or cannot be done with these operations, return `"operations": []` and say why in `note`. Do not guess ids.

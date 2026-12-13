@@ -129,6 +129,14 @@ Mở `http://<máy chủ>:<cổng>/choose` (cùng phiên đăng nhập với `/s
 - **Thêm món**: nút "＋ Giường ngủ / Tivi / Máy lạnh…" của phòng. Máy tự tìm chỗ trống sát tường (lưng đồ quay vào tường, tránh cửa và đồ khác; tivi và máy lạnh treo ở độ cao riêng), thử tối đa 6 chỗ qua các cổng quy chuẩn rồi mới đưa ra. Hết chỗ thì báo, không đặt bừa.
 - **Bỏ món**.
 
+Ngoài ra trang cho chỉnh **từng chi tiết**, không chỉ các nhóm đồ trên:
+- **Mọi món trong phòng** đều đổi được: món thuộc nhóm thì đổi trong nhóm; món không thuộc nhóm thì đổi sang món cùng loại có kích thước gần nhất.
+- **Dời / xoay**: mũi tên Bắc–Nam–Đông–Tây theo bước 5, 10 hoặc 50 cm và nút xoay 90°; mỗi lần bấm máy kiểm lại ngay (không đè lên đồ khác, không ra khỏi phòng).
+- **Cửa và cửa sổ** của tầng: đổi mẫu (chỉ mẫu **cùng kích thước lỗ mở**, vì lỗ trên tường không đổi), dời dọc tường, bỏ.
+- **Thêm món khác**: ô tìm kiếm trong toàn danh mục (đồ rời, tủ bếp, thiết bị vệ sinh, tủ âm tường, thiết bị cơ điện).
+- **Màu sắc**: đổi màu tường ngoài, gờ chỉ, khung cửa, gỗ ốp, mái bằng bảng 14 màu quen dùng hoặc chọn màu bất kỳ; màu vào ảnh phối cảnh, mặt đứng và bản vẽ khi dựng lại. **Gạch lát chưa đổi được** vì mô hình hiện dùng một vật liệu sàn chung, chưa có vật liệu theo từng phòng.
+- Cùng các thao tác này gõ bằng lời ở `/studio` cũng được (thêm thao tác `set_palette`).
+
 Mỗi lựa chọn đi qua **xem trước** (thay đổi, cổng quy chuẩn trước/sau, gợi ý, chênh lệch giá) và chỉ ghi khi người có **tên** bấm xác nhận; kết quả là revision mới, revision cũ giữ nguyên, nhật ký ghi ai chọn và lý do. Sau khi hồ sơ đã chốt, đổi đồ vẫn được và tạo revision mới; việc ký lại các vai bị ảnh hưởng (ví dụ đổi máy lạnh thì cơ điện) là **quy trình của văn phòng, phần mềm chưa tự bắt buộc** (CHƯA KIỂM).
 
 Điều cần biết:
