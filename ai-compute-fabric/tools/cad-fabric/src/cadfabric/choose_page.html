@@ -51,7 +51,7 @@ table.rv{width:100%;border-collapse:collapse;font-size:13.5px}table.rv td{paddin
 @media(max-width:900px){header{padding:6px 10px}header .mut{display:none}.side{padding:8px 10px 70px}.item .acts button{padding:8px 12px}.chips button{padding:8px 12px}}
 </style></head><body>
 <header><h1>🏛 Chỉnh sửa thiết kế</h1><span id="proj" class="mut small"></span><span class="sp"></span>
-<label class="small">Tên người chỉnh <input id="who" placeholder="vd: KTS Lan" size="13"></label><span class="mut small" id="revl"></span></header>
+<span id="sharebtn"></span><label class="small" id="wholab">Tên người chỉnh <input id="who" placeholder="vd: KTS Lan" size="13"></label><span class="mut small" id="revl"></span></header>
 <div class="wrap">
  <div class="left"><div id="view"></div><div class="vbar" id="vbar"></div><div class="vsec" id="vsec" hidden><span>Cắt</span><input type="range" id="vsl" min="0" max="1000" value="1000"></div><div class="vnote" id="vnote">Bấm vào một món hoặc cửa trong mô hình 3D để sửa.</div></div>
  <div class="side"><div id="msg"></div><div class="tabs mtabs" id="mtabs"></div><div id="sel"></div><div id="main"></div></div>
@@ -62,15 +62,18 @@ const H={"X-Requested-With":"cadfabric","Content-Type":"application/json"};
 const $=i=>document.getElementById(i),esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const vnd=n=>n==null?"—":new Intl.NumberFormat("vi-VN").format(Math.round(n))+" ₫";
 const dlt=n=>n==null?"":(n===0?'<span class="mut">cùng giá</span>':n>0?'<span class="up">+'+vnd(n)+'</span>':'<span class="down">−'+vnd(-n)+'</span>');
-let FQ='',S=null,tab=0,MT="edit",VIEW=null,H3=null,BK={items:[]},SEL=null,FLOOR="",XRAY=false,RV=null;
-$("who").value=localStorage.getItem("cf_who")||"";$("who").oninput=()=>localStorage.setItem("cf_who",$("who").value.trim());
+let ROLE='',FQ='',S=null,tab=0,MT="edit",VIEW=null,H3=null,BK={items:[]},SEL=null,FLOOR="",XRAY=false,RV=null;
+$("who").value=localStorage.getItem("cf_who")||"";$("who").oninput=()=>localStorage.setItem("cf_who",whoName());
 async function api(p,body){const r=await fetch(p,body===undefined?{}:{method:"POST",headers:H,body:JSON.stringify(body)});let d={};try{d=await r.json()}catch(e){}return{ok:r.ok,d}}
 const editable=()=>S&&S.rev===S.latest;
 async function load(rev){const q=rev||VIEW||"";const r=await api("/api/arch/furnish"+(q?"?rev="+q:""));if(!r.ok||r.d.error){$("main").innerHTML='<p class="err">'+esc(r.d.error||"không tải được")+'</p>';return}
- S=r.d;VIEW=S.rev;$("proj").textContent=S.project||"";$("revl").textContent="bản "+S.rev+(editable()?"":" (bản cũ — chỉ xem)");await loadBasket();draw3d();render()}
+ S=r.d;ROLE=S.role||ROLE;VIEW=S.rev;$("proj").textContent=S.project||"";$("revl").textContent="bản "+S.rev+(editable()?"":" (bản cũ — chỉ xem)");await loadBasket();draw3d();render()}
 async function loadBasket(){const r=await api("/api/arch/basket");if(r.ok)BK=r.d;applyBasket3d()}
 function barHtml(){const n=(BK.items||[]).length;if(!n||MT=="basket")return"";const tot=(BK.items||[]).reduce((a,x)=>a+(x.price_delta_vnd||0),0);return`<div class="bar"><b>🧺 ${n} thay đổi chờ tạo bản · ${dlt(tot).replace(/class="(up|down)"/g,'style="color:#fff"')}</b><button id="gob">Xem giỏ và tạo bản</button></div>`}
-function render(){const mt=$("mtabs");mt.innerHTML=[["edit","✏️ Chỉnh"],["basket","🧺 Giỏ ("+(BK.items||[]).length+")"],["revs","🕘 Các bản"]].map(([k,t])=>`<button class="${MT==k?"on":""}" data-k="${k}">${t}</button>`).join("");
+const isGuest=()=>ROLE==="guest";
+const whoName=()=>{const e=$("who");return e?e.value.trim():""};
+function roleSetup(){if(isGuest()){$("wholab").innerHTML='<span class="pill">Khách xem và đề xuất</span>';$("sharebtn").innerHTML=""}else if(ROLE==="staff"&&!$("shbtn")){$("sharebtn").innerHTML='<button id="shbtn">👥 Chia sẻ cho khách</button>';$("shbtn").onclick=shareDlg}else if(ROLE==="remote")$("sharebtn").innerHTML=""}
+function render(){roleSetup();const mt=$("mtabs");mt.innerHTML=[["edit","✏️ Chỉnh"],["basket",(isGuest()?"🧺 Đề xuất của tôi (":"🧺 Giỏ (")+(BK.items||[]).length+")"],...(isGuest()?[]:[["revs","🕘 Các bản"]])].map(([k,t])=>`<button class="${MT==k?"on":""}" data-k="${k}">${t}</button>`).join("");
  mt.querySelectorAll("button").forEach(b=>b.onclick=()=>{MT=b.dataset.k;render()});
  $("sel").innerHTML=MT=="edit"?selCard():"";bindSel();
  if(MT=="edit")drawEdit();else if(MT=="basket")drawBasket();else drawRevs();
@@ -168,19 +171,33 @@ async function propose(body,label,into){body.rev=S.rev;const box=into?$(into):$(
   ((d.advice||[]).length?"<h4>Gợi ý</h4><ul>"+d.advice.map(a=>"<li>"+esc(a)+"</li>").join("")+"</ul>":"")+
   ((pv.warnings||[]).length?'<p class="small" style="color:var(--warn)">⚠ '+pv.warnings.map(w=>esc(w.text||w)).join("<br>⚠ ")+"</p>":"")+
   '<h4>Chênh lệch giá</h4><p>'+dlt(d.price_delta_vnd)+' <span class="small mut">'+esc(d.price_note||"")+'</span></p></div>'+
-  `<p><button class="pri" id="tobk" ${okk?"":"disabled"}>🧺 Thêm vào giỏ</button> ${first?`<button id="now" ${okk?"":"disabled"}>Tạo bản mới ngay</button>`:""} <button id="no">Huỷ</button></p><div id="res"></div>`;
+  `<p><button class="pri" id="tobk" ${okk?"":"disabled"}>🧺 Thêm vào giỏ</button> ${first&&ROLE==="staff"?`<button id="now" ${okk?"":"disabled"}>Tạo bản mới ngay</button>`:""} <button id="no">Huỷ</button></p><div id="res"></div>`;
  $("no").onclick=()=>$("dlg").close();
- $("tobk").onclick=async()=>{const a=await api("/api/arch/basket/add",{rev:S.rev,patch:d.patch,label,by:$("who").value.trim(),price_delta_vnd:d.price_delta_vnd||0});
+ $("tobk").onclick=async()=>{const a=await api("/api/arch/basket/add",{rev:S.rev,patch:d.patch,label,by:whoName(),price_delta_vnd:d.price_delta_vnd||0});
   if(!a.ok||a.d.error){$("res").innerHTML='<p class="err">'+esc(a.d.error||"lỗi")+"</p>";return}
   $("dlg").close();note("Đã thêm vào giỏ ("+a.d.items+" mục): "+esc(label),0,a.d.last);await load(S.rev);if(d.patch.operations[0].target_id&&H3)H3.selectPart(d.patch.operations[0].target_id,true)};
- const nowb=$("now");if(nowb)nowb.onclick=async()=>{const by=$("who").value.trim();if(!by){$("res").innerHTML='<p class="err">Hãy điền tên người chỉnh ở đầu trang.</p>';return}
+ const nowb=$("now");if(nowb)nowb.onclick=async()=>{const by=whoName();if(!by){$("res").innerHTML='<p class="err">Hãy điền tên người chỉnh ở đầu trang.</p>';return}
   nowb.disabled=true;$("res").innerHTML='<p class="mut">Đang tạo bản mới và dựng lại hồ sơ…</p>';
   const a=await api("/api/arch/edit/apply",{rev:S.rev,patch:d.patch,by,request:label,ack_warnings:true});
   if(!a.ok||a.d.error){$("res").innerHTML='<p class="err">'+esc(a.d.error||"lỗi")+"</p>";nowb.disabled=false;return}
   $("dlg").close();note("Đã tạo bản mới "+esc(a.d.rev)+" — "+esc(label));VIEW="";await load()}}
+// ---------------------------------------------------------------- share links (architect only)
+async function shareDlg(){const r=await api("/api/arch/access");const d=r.d;
+ let h='<p class="small">Link cho khách chỉ mở trang chỉnh nội thất: khách xem, thử thay đổi và <b>đề xuất</b> vào giỏ. Khách không tạo được bản mới, không quay lại bản cũ, không vào được phần còn lại của ứng dụng. Bạn xem và quyết định.</p>';
+ if(!r.ok||!d.can_share)h+='<p class="err">'+esc(d.error||"Cần bật yêu cầu mã truy cập (Cài đặt → Truy cập) và mở máy chủ cho mạng để khách vào được.")+'</p>';
+ h+='<div class="prow"><input id="gn" placeholder="Tên người nhận, vd: Anh Tuấn - chủ nhà" style="flex:1;min-width:200px"><select id="gd"><option value="7">7 ngày</option><option value="14" selected>14 ngày</option><option value="30">30 ngày</option></select><button class="pri" id="gc">Tạo link</button></div><div id="gres"></div>';
+ const L=(d.links||[]);h+=L.length?'<table class="rv">'+L.map(x=>`<tr><td><b>${esc(x.name)}</b><div class="small mut">tạo ${esc((x.created||"").slice(0,10))}${x.created_by?" bởi "+esc(x.created_by):""} · ${x.revoked?"đã thu hồi":(x.active?"còn hiệu lực đến "+new Date(x.expires*1000).toLocaleDateString("vi-VN"):"hết hạn")}</div></td><td>${x.active?`<button data-rv="${esc(x.id)}">Thu hồi</button>`:""}</td></tr>`).join("")+"</table>":'<p class="mut small">Chưa có link nào.</p>';
+ open_("Chia sẻ cho khách",h);
+ $("gc").onclick=async()=>{const a=await api("/api/arch/access/create",{name:$("gn").value,days:+$("gd").value,by:whoName()});
+  if(!a.ok||a.d.error){$("gres").innerHTML='<p class="err">'+esc(a.d.error||"lỗi")+"</p>";return}
+  const url=location.origin+"/choose?t="+a.d.token;$("gres").innerHTML='<div class="msg">Link cho <b>'+esc(a.d.name)+'</b> (chỉ hiện một lần, hãy chép ngay):<br><input id="gl" readonly value="'+esc(url)+'" style="width:100%;margin:6px 0"><button id="gcp">Chép link</button></div>';
+  $("gl").select();$("gcp").onclick=()=>{$("gl").select();navigator.clipboard&&navigator.clipboard.writeText(url);$("gcp").textContent="Đã chép"}};
+ $("db").querySelectorAll("button[data-rv]").forEach(b=>b.onclick=async()=>{await api("/api/arch/access/revoke",{id:b.dataset.rv});shareDlg()})}
 // ---------------------------------------------------------------- basket tab
 async function drawBasket(){const items=BK.items||[];
  if(!items.length){$("main").innerHTML='<div class="room"><b>Giỏ thay đổi đang trống.</b><p class="small mut">Mỗi lần bạn chọn đổi, thêm, bỏ, dời hay đổi màu và bấm “Thêm vào giỏ”, thay đổi nằm ở đây. Khi xong cả đợt (ví dụ sau buổi họp với chủ nhà), kiểm tra tổng thể rồi tạo <b>một</b> bản mới có tên và lý do, thay vì nhiều bản rời rạc.</p></div>';return}
+ if(isGuest()){$("main").innerHTML='<div class="room"><h3>Đề xuất của bạn</h3>'+items.map(it=>`<div class="bk"><div class="t"><b>${esc(it.label)}</b><div class="small mut">${it.price_delta_vnd?dlt(it.price_delta_vnd):""}</div></div><button data-rm="${esc(it.id)}" title="Bỏ đề xuất này">✕</button></div>`).join("")+'<p class="small mut">Các đề xuất đã gửi cho kiến trúc sư. Kiến trúc sư sẽ kiểm tra với thiết kế và tạo bản mới; bạn không cần làm gì thêm.</p></div>';
+  $("main").querySelectorAll("button[data-rm]").forEach(b=>b.onclick=async()=>{const a=await api("/api/arch/basket/remove",{id:b.dataset.rm});if(!a.ok){note(esc(a.d.error),1);return}await load(S.rev)});return}
  $("main").innerHTML='<div class="room"><div class="mut">Đang kiểm tra cả giỏ…</div></div>';
  const r=await api("/api/arch/basket?preview=1");const d=r.d,pv=d.preview||{},g=pv.gates||{},nf=pv.new_failures||[];
  let h=`<div class="room"><h3>Giỏ thay đổi <small>dựa trên ${esc(d.base_rev)}</small></h3>`+items.map(it=>`<div class="bk"><div class="t"><b>${esc(it.label)}</b><div class="small mut">${esc(it.by||"")} ${it.price_delta_vnd?" · "+dlt(it.price_delta_vnd):""}</div></div><button data-rm="${esc(it.id)}" title="Bỏ khỏi giỏ">✕</button></div>`).join("")+`</div>`;
@@ -192,7 +209,7 @@ async function drawBasket(){const items=BK.items||[];
  $("main").innerHTML=h;
  $("main").querySelectorAll("button[data-rm]").forEach(b=>b.onclick=async()=>{const a=await api("/api/arch/basket/remove",{id:b.dataset.rm});if(!a.ok){note(esc(a.d.error),1);return}await load(S.rev)});
  $("cl").onclick=async()=>{await api("/api/arch/basket/clear",{});note("Đã xoá giỏ.");await load(S.rev)};
- $("cm").onclick=async()=>{const by=$("who").value.trim();if(!by){$("res").innerHTML='<p class="err">Hãy điền tên người chỉnh ở đầu trang.</p>';return}
+ $("cm").onclick=async()=>{const by=whoName();if(!by){$("res").innerHTML='<p class="err">Hãy điền tên người chỉnh ở đầu trang.</p>';return}
   $("cm").disabled=true;$("res").innerHTML='<p class="mut">Đang tạo bản mới và dựng lại hồ sơ…</p>';
   const a=await api("/api/arch/basket/commit",{title:$("ttl").value,by,why:$("why").value,ack_warnings:!!($("ackw")&&$("ackw").checked)});
   if(!a.ok||a.d.error){$("res").innerHTML='<p class="err">'+esc(a.d.error||"lỗi")+"</p>";$("cm").disabled=false;return}
@@ -212,7 +229,7 @@ async function cmp(a,b){const r=await api("/api/arch/compare?a="+a+"&b="+b);cons
   (d.cost?`<p class="small">Chi phí đã có giá: ${dlt(d.cost.delta)} <span class="mut">(${esc(d.cost.note)})</span></p>`:"")+
   (d.impact&&d.impact.needs.length?`<h4 style="margin:10px 0 4px;font-size:14px">Cần phát hành lại <span class="pill">gợi ý</span></h4><ul class="small">${d.impact.needs.map(n=>"<li>"+esc(n)+"</li>").join("")}</ul>`:"")+
   (d.log?`<p class="small mut">Bản ${esc(b)}: ${esc(d.log.by||"")} — ${esc(d.log.reason||"")}</p>`:"")+`</div>`}
-async function revert(to){const by=$("who").value.trim();if(!by){note("Hãy điền tên người chỉnh ở đầu trang.",1);return}
+async function revert(to){const by=whoName();if(!by){note("Hãy điền tên người chỉnh ở đầu trang.",1);return}
  open_("Quay lại bản "+to,`<p>Tạo bản mới có nội dung của <b>${esc(to)}</b>. Không xoá gì: các bản hiện có vẫn còn.</p><p><input id="why" placeholder="Lý do (vd: chủ nhà đổi ý)" style="width:100%"></p><p><button class="pri" id="go">Quay lại ${esc(to)}</button> <button id="no">Huỷ</button></p><div id="res"></div>`);
  $("no").onclick=()=>$("dlg").close();
  $("go").onclick=async()=>{$("go").disabled=true;$("res").innerHTML='<p class="mut">Đang tạo bản mới và dựng lại…</p>';const a=await api("/api/arch/revert",{to,by,why:$("why").value});
@@ -221,7 +238,7 @@ async function revert(to){const by=$("who").value.trim();if(!by){note("Hãy đi�
 document.addEventListener("keydown",e=>{if(e.target.matches("input,textarea,select")||$("dlg").open)return;
  if(e.key=="Escape"&&SEL){SEL=null;if(H3)H3.selectPart(null);render()}
  else if((e.key=="Delete"||e.key=="Backspace")&&SEL&&editable()&&findAny(SEL.id)){e.preventDefault();act({a:"remove",id:SEL.id})}});
-async function sync(){if(!S||$("dlg").open)return;const r=await api("/api/arch/revisions");if(!r.ok)return;
+async function sync(){if(!S||$("dlg").open)return;const r=isGuest()?await api("/api/arch/basket"):await api("/api/arch/revisions");if(!r.ok)return;
  if(r.d.latest&&S.latest&&r.d.latest!==S.latest&&VIEW===S.latest){VIEW="";await load();note("Có người vừa tạo bản <b>"+esc(r.d.latest)+"</b>; trang đã chuyển sang bản mới nhất.",1)}
  else await loadBasket().then(()=>{if(MT=="edit"||MT=="basket")render()})}
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync()});window.addEventListener("focus",sync);setInterval(()=>{if(!document.hidden)sync()},30000);

@@ -3197,7 +3197,12 @@ def token_required(sess) -> bool:
     return v if isinstance(v, bool) else (not sess.local)
 
 
+_EDITOR_POST_NAMES = {'/api/arch/edit/propose': 'edit_propose', '/api/arch/edit/apply': 'edit_apply', '/api/arch/furnish/propose': 'furnish_propose', '/api/arch/basket/add': 'basket_add', '/api/arch/basket/remove': 'basket_remove', '/api/arch/basket/clear': 'basket_clear', '/api/arch/basket/commit': 'basket_commit', '/api/arch/revert': 'revert_post', '/api/arch/access/create': 'access_create', '/api/arch/access/revoke': 'access_revoke'}
+
+
 def make_handler(sess, token, hosts, data_dir):
+    _EDITOR_POST = {k: getattr(web_arch, v) for k, v in _EDITOR_POST_NAMES.items()}   # role checks are inside each handler (guest / remote / staff)
+
     class H(http.server.BaseHTTPRequestHandler):
         server_version = "cadfabric"
 
@@ -3303,9 +3308,13 @@ def make_handler(sess, token, hosts, data_dir):
 
         def _auth(self, query):
             host = (self.headers.get("Host") or "").lower()
+            self._guest = None
+            self._cookie_val = token
+            web_arch.set_request_role("")
             if host not in hosts:
                 self._send(403, {"error": "bad host"}); return None
             if not token_required(sess):
+                web_arch.set_request_role("staff")
                 # No token: this app listens on this computer only. What still protects it: the Host allow-list above (DNS rebinding),
                 # X-Requested-With + Origin on every POST (_csrf), and here: a page of another site may open the app (a click)
                 # but may not make the browser fetch its data in the background.
@@ -3316,11 +3325,27 @@ def make_handler(sess, token, hosts, data_dir):
             c = cookies.SimpleCookie(self.headers.get("Cookie") or "")
             name = cookie_name(self.server.server_address[1])
             given = (query.get("t") or [None])[0] or (c[name].value if name in c else "")
+            if given and not hmac.compare_digest(given, token):
+                from .arch import access as _access
+                g = _access.verify(web_arch._arch_project(sess.cfg.get("workspace") or ""), given)
+                if g:                                                       # a customer link: its own cookie, a small part of the app
+                    self._guest, self._cookie_val = g, given
+                    web_arch.set_request_role("guest", g["name"])
+                    return "t" in query
             if not given or not hmac.compare_digest(given, token):
                 if "text/html" in (self.headers.get("Accept") or ""):
                     self._send(401, _NEED_TOKEN_PAGE.encode("utf-8"), "text/html; charset=utf-8"); return None
                 self._send(401, {"error": "access token required: the access link is in Cài đặt → Truy cập (or the URL printed by `cadfabric serve`)"}); return None
+            ip = (self.client_address[0] if self.client_address else "")
+            web_arch.set_request_role(web_arch.staff_or_remote(sess.local, ip))
             return "t" in query
+
+        def _guest_gate(self, method, path):
+            """A customer link opens only the furnishing editor: anything else is refused here, before any handler runs."""
+            from .arch import access as _access
+            if self._guest and not _access.allowed(method, path):
+                self._send(403, {"error": "link của khách chỉ mở trang chỉnh nội thất"}); return False
+            return True
 
         def _csrf(self):
             if self.headers.get("X-Requested-With") != "cadfabric":
@@ -3335,7 +3360,9 @@ def make_handler(sess, token, hosts, data_dir):
             fresh = self._auth(q)
             if fresh is None:
                 return
-            cookie = [("Set-Cookie", "%s=%s; HttpOnly; SameSite=Strict; Path=/" % (cookie_name(self.server.server_address[1]), token))] if fresh else []
+            if not self._guest_gate("GET", u.path):
+                return
+            cookie = [("Set-Cookie", "%s=%s; HttpOnly; SameSite=Strict; Path=/" % (cookie_name(self.server.server_address[1]), self._cookie_val))] if fresh else []
             if u.path.startswith("/static/"):
                 return self._static(u.path[len("/static/"):])
             if u.path == "/api/dropped":
@@ -3424,6 +3451,8 @@ def make_handler(sess, token, hosts, data_dir):
             elif u.path in ("/api/arch/basket", "/api/arch/revisions", "/api/arch/compare"):
                 fn = {"/api/arch/basket": web_arch.basket_state, "/api/arch/revisions": web_arch.revisions_state, "/api/arch/compare": web_arch.compare_state}[u.path]
                 return self._send(*fn(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
+            elif u.path == "/api/arch/access":
+                return self._send(*web_arch.access_state(sess, sess.cfg.get("workspace") or "", q))
             elif u.path == "/api/arch/glb":
                 code_g, body_g, ct_g = web_arch.glb_file(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query))
                 return self._send(code_g, body_g, ct_g, (("Cache-Control", "private, max-age=3600"),) if code_g == 200 else ())
@@ -3953,7 +3982,7 @@ def make_handler(sess, token, hosts, data_dir):
 
         def do_POST(self):
             u = urllib.parse.urlparse(self.path)
-            if self._auth({}) is None or not self._csrf():
+            if self._auth({}) is None or not self._csrf() or not self._guest_gate("POST", u.path):
                 return
             n = int(self.headers.get("Content-Length") or 0)
             if u.path == "/api/upload_doc":
@@ -4090,15 +4119,17 @@ def make_handler(sess, token, hosts, data_dir):
                                print_mode=str(body.get("print_mode") or "auto").strip().lower(), design_mode=d_mode, docs_flag=flag,
                                auto_eng=body.get("auto_eng"), web_search=body.get("web_search"))
                 self._send(200 if ok else 409, {"ok": True} if ok else {"error": "busy"})
+            elif u.path in _EDITOR_POST:
+                return self._send(*_EDITOR_POST[u.path](sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
             elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/mech/params", "/api/mech/export", "/api/mech/render", "/api/arch/build", "/api/arch/render", "/api/design_unit", "/api/select_model", "/api/pick_folder", "/api/open_window", "/api/take_drop", "/api/native_drop", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills", "/api/materials", "/api/save_note", "/api/arch/studio/pipeline", "/api/arch/studio/run", "/api/arch/studio/decide", "/api/arch/studio/apply",
-                            "/api/arch/flow/save", "/api/arch/flow/run", "/api/arch/job/stop", "/api/pipelines/select", "/api/arch/locks", "/api/arch/assets/import", "/api/arch/assets/choose", "/api/arch/roles", "/api/arch/flow/rerun", "/api/arch/inputs/save", "/api/arch/options/choose", "/api/arch/library/status", "/api/arch/data_needs/save", "/api/arch/assets/upload", "/api/arch/assets/approve", "/api/arch/edit/propose", "/api/arch/edit/apply", "/api/arch/furnish/propose", "/api/arch/basket/add", "/api/arch/basket/remove", "/api/arch/basket/clear", "/api/arch/basket/commit", "/api/arch/revert"):
+                            "/api/arch/flow/save", "/api/arch/flow/run", "/api/arch/job/stop", "/api/pipelines/select", "/api/arch/locks", "/api/arch/assets/import", "/api/arch/assets/choose", "/api/arch/roles", "/api/arch/flow/rerun", "/api/arch/inputs/save", "/api/arch/options/choose", "/api/arch/library/status", "/api/arch/data_needs/save", "/api/arch/assets/upload", "/api/arch/assets/approve"):
                 if not sess.local:
                     return self._send(403, {"error": "settings and quit are only available when the chat is bound to this computer (no --allow-remote)"})
                 _dash_post = {"/api/arch/flow/save": web_arch.flow_save, "/api/arch/flow/run": web_arch.flow_run, "/api/arch/job/stop": web_arch.job_stop,
                               "/api/arch/locks": web_arch.locks_set, "/api/arch/assets/import": web_arch.assets_import,
                               "/api/arch/assets/choose": web_arch.assets_choose, "/api/arch/roles": web_arch.roles_save,
                               "/api/arch/flow/rerun": web_arch.flow_rerun, "/api/arch/inputs/save": web_arch.inputs_save,
-                              "/api/arch/options/choose": web_arch.options_choose, "/api/arch/library/status": web_arch.library_set, "/api/arch/data_needs/save": web_arch.data_needs_save, "/api/arch/assets/upload": web_arch.assets_upload, "/api/arch/assets/approve": web_arch.assets_approve, "/api/arch/edit/propose": web_arch.edit_propose, "/api/arch/edit/apply": web_arch.edit_apply, "/api/arch/furnish/propose": web_arch.furnish_propose, "/api/arch/basket/add": web_arch.basket_add, "/api/arch/basket/remove": web_arch.basket_remove, "/api/arch/basket/clear": web_arch.basket_clear, "/api/arch/basket/commit": web_arch.basket_commit, "/api/arch/revert": web_arch.revert_post, "/api/pipelines/select": web_arch.pipelines_select}.get(u.path)
+                              "/api/arch/options/choose": web_arch.options_choose, "/api/arch/library/status": web_arch.library_set, "/api/arch/data_needs/save": web_arch.data_needs_save, "/api/arch/assets/upload": web_arch.assets_upload, "/api/arch/assets/approve": web_arch.assets_approve, "/api/pipelines/select": web_arch.pipelines_select}.get(u.path)
                 if _dash_post:
                     return self._send(*_dash_post(sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
                 if u.path == "/api/arch/studio/pipeline":

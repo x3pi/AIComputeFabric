@@ -710,6 +710,27 @@
       "min": 60,
       "unit": "giây",
       "doc": "Thời gian tối đa (giây) cho pip cài các thư viện kiến trúc; tải qua mạng chậm cần nhiều hơn (arch/env_check.py::install)."
+    },
+    "access.guest_link_days": {
+      "value": 14,
+      "type": "int",
+      "min": 1,
+      "unit": "ngày",
+      "doc": "Số ngày hiệu lực mặc định của link khách (arch/access.py)."
+    },
+    "access.guest_link_max_days": {
+      "value": 90,
+      "type": "int",
+      "min": 1,
+      "unit": "ngày",
+      "doc": "Số ngày tối đa cho một link khách."
+    },
+    "access.guest_max_basket_items": {
+      "value": 40,
+      "type": "int",
+      "min": 1,
+      "unit": "mục",
+      "doc": "Số mục tối đa một người khách được để trong giỏ thay đổi (chống làm đầy giỏ)."
     }
   }
 }

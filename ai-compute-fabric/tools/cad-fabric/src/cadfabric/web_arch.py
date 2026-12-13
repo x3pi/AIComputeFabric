@@ -4,9 +4,38 @@ import os
 import re
 import shutil
 import urllib.parse
+import threading
 from . import tunables as _tn
 from .arch import engine as arch_engine
 from .arch import chat_edit as _chat_edit
+
+
+_ctx = threading.local()
+
+
+def set_request_role(role: str, name: str = "") -> None:
+    """Called by the web handler at the start of every request: who is asking (staff = the architect at the machine, remote = a staff token over the network, guest = a customer link)."""
+    _ctx.role, _ctx.name = role, name
+
+
+def staff_or_remote(server_is_local: bool, client_ip: str) -> str:
+    """A staff token used from this machine is the architect (even when the server is open to the network for customers); from elsewhere it may propose but not create revisions."""
+    return "staff" if (server_is_local or client_ip in ("127.0.0.1", "::1")) else "remote"
+
+
+def role_of(sess) -> str:
+    r = getattr(_ctx, "role", None)
+    if r:
+        return r
+    return "staff" if sess.local else ""
+
+
+def _staff_only(sess):
+    return None if role_of(sess) == "staff" else (403, {"error": "chỉ kiến trúc sư (tại máy chủ) làm được việc này; khách và người truy cập từ xa chỉ xem và đưa đề xuất vào giỏ"})
+
+
+def _any_editor_role(sess):
+    return None if role_of(sess) in ("staff", "remote", "guest") else (403, {"error": "không có quyền"})
 
 
 def element_map_action(sess, project_dir: str, query: dict):
@@ -954,8 +983,9 @@ def _latest_rev(pd: str) -> str:
 def edit_propose(sess, project_dir: str, body: dict):
     """Say what to change -> readable preview (nothing is written). `patch` may be sent directly (no model); otherwise `request` goes to the worker model,
     which can only answer with the fixed list of operations; every operation is then validated against the design."""
-    if not sess.local:
-        return 403, {"error": "local only"}
+    _e = _staff_only(sess)
+    if _e:
+        return _e
     pd = _arch_project(project_dir)
     if not pd:
         return 400, {"error": "chưa mở dự án kiến trúc"}
@@ -1010,13 +1040,16 @@ def _furnish_spec(project_dir: str, rev_q: str):
 
 def furnish_state(sess, project_dir: str, query: dict):
     """What a customer may swap or add, room by room (read-only)."""
+    _e = _any_editor_role(sess)
+    if _e:
+        return _e
     pd, rev, spec, err = _furnish_spec(project_dir, (query.get("rev") or [""])[0])
     if err:
         return err
     from .arch import furnish
     from .arch import change_set
     d = change_set.load(pd)
-    return 200, {"ok": True, "rev": rev, "latest": change_set._latest(pd), "project": spec.get("name") or spec.get("project_id"), "basket": len(d["items"]) if d["base_rev"] == rev else 0, **furnish.state(spec)}
+    return 200, {"ok": True, "rev": rev, "latest": change_set._latest(pd), "role": role_of(sess), "project": spec.get("name") or spec.get("project_id"), "basket": len(d["items"]) if d["base_rev"] == rev else 0, **furnish.state(spec)}
 
 
 def _num_or0(v):
@@ -1028,8 +1061,9 @@ def _num_or0(v):
 
 def furnish_propose(sess, project_dir: str, body: dict):
     """Turn a customer's click into a patch and preview it (nothing written): body {rev, kind: swap|add|remove, target_id | space_id, sku}."""
-    if not sess.local:
-        return 403, {"error": "local only"}
+    _e = _any_editor_role(sess)
+    if _e:
+        return _e
     pd, rev, spec, err = _furnish_spec(project_dir, str(body.get("rev") or ""))
     if err:
         return err
@@ -1077,8 +1111,9 @@ def furnish_propose(sess, project_dir: str, body: dict):
 
 def edit_apply(sess, project_dir: str, body: dict):
     """Make the next revision from a previewed patch (checks again against the current design; locks respected) and rebuild."""
-    if not sess.local:
-        return 403, {"error": "local only"}
+    _e = _staff_only(sess)
+    if _e:
+        return _e
     pd = _arch_project(project_dir)
     if not pd:
         return 400, {"error": "chưa mở dự án kiến trúc"}
@@ -1135,32 +1170,46 @@ def _pd_or_err(project_dir):
 
 
 def basket_state(sess, project_dir: str, query: dict):
+    _e = _any_editor_role(sess)
+    if _e:
+        return _e
     pd, err = _pd_or_err(project_dir)
     if err:
         return err
     from .arch import change_set
     d = change_set.load(pd)
-    out = {"ok": True, "busy": _chat_edit.is_busy(pd), "base_rev": d["base_rev"], "latest": change_set._latest(pd), "items": [dict({k: x.get(k) for k in ("id", "label", "by", "ts", "price_delta_vnd")}, ops=x["patch"].get("operations") or []) for x in d["items"]]}
+    out = {"ok": True, "busy": _chat_edit.is_busy(pd), "base_rev": d["base_rev"], "latest": change_set._latest(pd), "items": [dict({k: x.get(k) for k in ("id", "label", "by", "ts", "price_delta_vnd")}, ops=x["patch"].get("operations") or []) for x in d["items"] if role_of(sess) != "guest" or x.get("by") == _ctx.name], "role": role_of(sess), "total_items": len(d["items"])}
     if (query.get("preview") or [""])[0] == "1" and d["items"]:
         out["preview"] = change_set.preview(pd)
     return 200, out
 
 
 def basket_post(sess, project_dir: str, body: dict, action: str):
-    if not sess.local:
-        return 403, {"error": "local only"}
+    _e = _any_editor_role(sess)
+    if _e:
+        return _e
     pd, err = _pd_or_err(project_dir)
     if err:
         return err
     from .arch import change_set
+    guest = role_of(sess) == "guest"
+    if action in ("commit", "clear") and role_of(sess) != "staff":
+        return 403, {"error": "chỉ kiến trúc sư tạo bản mới hoặc xoá giỏ; đề xuất của bạn nằm trong giỏ để kiến trúc sư xem"}
     try:
         if action == "add":
             patch = body.get("patch")
             if not isinstance(patch, dict):
                 return 400, {"error": "thiếu bản sửa"}
-            d = change_set.add(pd, str(body.get("rev") or ""), patch, str(body.get("label") or ""), str(body.get("by") or ""), int(body.get("price_delta_vnd") or 0))
+            who = _ctx.name if guest else str(body.get("by") or "")
+            if guest and sum(1 for x in change_set.load(pd)["items"] if x.get("by") == who) >= int(_tn.get("access.guest_max_basket_items")):
+                return 400, {"error": "giỏ của bạn đã đầy; hãy liên hệ kiến trúc sư để xử lý các đề xuất trước"}
+            d = change_set.add(pd, str(body.get("rev") or ""), patch, str(body.get("label") or ""), who, int(body.get("price_delta_vnd") or 0))
             return 200, {"ok": True, "items": len(d["items"]), "last": d["items"][-1]["id"]}
         if action == "remove":
+            if guest:
+                mine = [x["id"] for x in change_set.load(pd)["items"] if x.get("by") == _ctx.name]
+                if str(body.get("id") or "") not in mine:
+                    return 403, {"error": "bạn chỉ bỏ được đề xuất của chính mình"}
             d = change_set.remove_item(pd, str(body.get("id") or ""))
             return 200, {"ok": True, "items": len(d["items"])}
         if action == "clear":
@@ -1192,6 +1241,9 @@ def basket_commit(sess, project_dir, body):
 
 
 def revisions_state(sess, project_dir: str, query: dict):
+    _e = _staff_only(sess) if role_of(sess) == "guest" else None
+    if _e:
+        return _e
     pd, err = _pd_or_err(project_dir)
     if err:
         return err
@@ -1200,6 +1252,9 @@ def revisions_state(sess, project_dir: str, query: dict):
 
 
 def compare_state(sess, project_dir: str, query: dict):
+    _e = _staff_only(sess) if role_of(sess) == "guest" else None
+    if _e:
+        return _e
     pd, err = _pd_or_err(project_dir)
     if err:
         return err
@@ -1214,8 +1269,9 @@ def compare_state(sess, project_dir: str, query: dict):
 
 
 def revert_post(sess, project_dir: str, body: dict):
-    if not sess.local:
-        return 403, {"error": "local only"}
+    _e = _staff_only(sess)
+    if _e:
+        return _e
     pd, err = _pd_or_err(project_dir)
     if err:
         return err
@@ -1230,6 +1286,8 @@ def revert_post(sess, project_dir: str, body: dict):
 
 def glb_file(sess, project_dir: str, query: dict):
     """The 3D model of a revision for the editor: (code, bytes, content type)."""
+    if _any_editor_role(sess):
+        return 403, b"forbidden", "text/plain"
     pd = _arch_project(project_dir)
     rev = (query.get("rev") or [""])[0]
     if not pd or not re.fullmatch(r"rev\d+", rev):
@@ -1239,3 +1297,48 @@ def glb_file(sess, project_dir: str, query: dict):
         return 404, b"no model yet", "text/plain"
     with open(p, "rb") as f:
         return 200, f.read(), "model/gltf-binary"
+
+
+# ------------------------------------------------------------------ guest links (staff only)
+def access_state(sess, project_dir: str, query: dict):
+    e = _staff_only(sess)
+    if e:
+        return e
+    pd, err = _pd_or_err(project_dir)
+    if err:
+        return err
+    from .arch import access
+    from .web import token_required
+    return 200, {"ok": True, "links": access.listing(pd), "can_share": bool(token_required(sess))}
+
+
+def access_create(sess, project_dir: str, body: dict):
+    e = _staff_only(sess)
+    if e:
+        return e
+    pd, err = _pd_or_err(project_dir)
+    if err:
+        return err
+    from .arch import access
+    from .web import token_required
+    if not token_required(sess):
+        return 400, {"error": "link cho khách cần bật yêu cầu mã truy cập (Cài đặt → Truy cập) và mở máy chủ cho mạng (--allow-remote); hiện ứng dụng chỉ chạy trên máy này"}
+    try:
+        return 200, {"ok": True, **access.create(pd, str(body.get("name") or ""), int(body.get("days") or 0), str(body.get("by") or ""))}
+    except (ValueError, OSError) as ex:
+        return 400, {"error": str(ex)[:300]}
+
+
+def access_revoke(sess, project_dir: str, body: dict):
+    e = _staff_only(sess)
+    if e:
+        return e
+    pd, err = _pd_or_err(project_dir)
+    if err:
+        return err
+    from .arch import access
+    try:
+        access.revoke(pd, str(body.get("id") or ""))
+    except ValueError as ex:
+        return 400, {"error": str(ex)}
+    return 200, {"ok": True}
