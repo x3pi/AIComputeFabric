@@ -279,6 +279,7 @@ class TestWebRoutes(unittest.TestCase):
         self.assertEqual(web_arch.basket_add(mock.Mock(local=False), "x", {"rev": "rev1", "patch": patch})[0], 403)
         c, r = web_arch.basket_add(self.sess, "x", {"rev": "rev1", "patch": patch, "label": "Màu", "by": "Lan"})
         self.assertEqual((c, r["items"]), (200, 1))
+        self.assertTrue(r["last"].startswith("c"))                      # the page uses it for "Hoàn tác"
         c, r = web_arch.basket_state(self.sess, "x", {})
         self.assertEqual(r["items"][0]["ops"][0]["op"], "set_palette")
         self.assertEqual(web_arch.basket_add(self.sess, "x", {"rev": "rev1"})[0], 400)

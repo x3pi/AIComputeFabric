@@ -1159,7 +1159,7 @@ def basket_post(sess, project_dir: str, body: dict, action: str):
             if not isinstance(patch, dict):
                 return 400, {"error": "thiếu bản sửa"}
             d = change_set.add(pd, str(body.get("rev") or ""), patch, str(body.get("label") or ""), str(body.get("by") or ""), int(body.get("price_delta_vnd") or 0))
-            return 200, {"ok": True, "items": len(d["items"])}
+            return 200, {"ok": True, "items": len(d["items"]), "last": d["items"][-1]["id"]}
         if action == "remove":
             d = change_set.remove_item(pd, str(body.get("id") or ""))
             return 200, {"ok": True, "items": len(d["items"])}
