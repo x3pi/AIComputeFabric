@@ -1,0 +1,132 @@
+"""The standard of what can be changed on a detail (editable_attributes.json): two kinds of change - swap the OBJECT, or change an ATTRIBUTE of it."""
+import copy
+import json
+import os
+import tempfile
+import shutil
+import unittest
+from unittest import mock
+
+from cadfabric import web_arch
+from cadfabric.arch import edit_schema as E, furnish
+from tests.test_change_set import make_project
+
+
+class TestStandard(unittest.TestCase):
+    def test_the_standard_agrees_with_the_code_and_the_catalogue(self):
+        self.assertEqual(E.validate(), [])
+
+    def test_a_broken_standard_is_reported(self):
+        bad = copy.deepcopy(E.load())
+        bad["by_category"]["no_such_category"] = {"object": ["fly"], "attributes": ["spin"]}
+        bad["by_category"]["door"]["object"].append("collection_v2")
+        bad["attributes"]["pos_x"]["target"] = "pos_mm.7"
+        e = " | ".join(E.validate(bad))
+        for needle in ("no_such_category", "fly", "spin", "collection_v2", "pos_x"):
+            self.assertIn(needle, e)
+
+    def test_every_catalogue_category_used_in_the_editor_has_a_rule(self):
+        from cadfabric.arch import chat_edit
+        sch = E.load()
+        cats = {v.get("category") for v in chat_edit._catalog().values()}
+        for c in furnish.ADD_CATEGORIES + ("door", "window"):
+            self.assertIn(c, sch["by_category"], c)
+            self.assertIn(c, cats, c)
+
+
+class TestDescribeAndPatch(unittest.TestCase):
+    def setUp(self):
+        self.pd = make_project()
+        self.addCleanup(lambda: shutil.rmtree(self.pd, ignore_errors=True))
+        self.spec = json.load(open(os.path.join(self.pd, "revisions/rev1/design_spec.json")))
+
+    def test_a_fixture_offers_both_kinds_of_change_from_the_data(self):
+        d = E.describe(self.spec["fixtures"][0], "furniture_loose")
+        self.assertEqual([m["id"] for m in d["object"]], ["same_group", "price_step", "collection"])
+        self.assertEqual([(a["id"], a["value"], a["unit"]) for a in d["attributes"]], [("pos_x", 100.0, "cm"), ("pos_y", 200.0, "cm"), ("rot_deg", -90, "°")])
+
+    def test_the_rule_depends_on_the_category_and_a_sku_override_wins(self):
+        light = E.describe({"sku": "X", "pos_mm": [0, 0, 0], "rot_deg": 0}, "lighting")
+        self.assertEqual([a["id"] for a in light["attributes"]], ["pos_x", "pos_y"])
+        self.assertEqual(E.describe({"sku": "X", "pos_mm": [0, 0]}, "unknown_category"), {"object": [], "attributes": []})
+        sch = copy.deepcopy(E.load())
+        sch["by_sku"]["FURN-BED-DOUBLE-1800"] = {"object": [], "attributes": ["rot_deg"]}
+        d = E.describe(self.spec["fixtures"][0], "furniture_loose", sch)
+        self.assertEqual(([a["id"] for a in d["attributes"]], d["object"]), (["rot_deg"], []))
+
+    def test_unfinished_modes_and_attributes_are_not_offered(self):
+        sch = copy.deepcopy(E.load())
+        sch["attributes"]["rot_deg"]["implemented"] = False
+        sch["change_kinds"]["object"]["modes"]["collection"]["implemented"] = False
+        d = E.describe(self.spec["fixtures"][0], "furniture_loose", sch)
+        self.assertNotIn("rot_deg", [a["id"] for a in d["attributes"]])
+        self.assertNotIn("collection", [m["id"] for m in d["object"]])
+
+    def test_an_attribute_edit_becomes_the_same_move_operation_as_a_drag(self):
+        p = E.attribute_patch(self.spec, "FX-BED", {"pos_x": 300, "rot_deg": 270})
+        self.assertEqual(p["operations"], [{"op": "move_element", "target_id": "FX-BED", "rot_deg": -90, "pos_mm": [3000, 2000]}])
+        p = E.attribute_patch(self.spec, "FX-BED", {"pos_y": 250.5})
+        self.assertEqual(p["operations"][0]["pos_mm"], [1000, 2505])
+
+    def test_an_attribute_the_standard_does_not_allow_for_this_detail_is_refused(self):
+        with self.assertRaises(ValueError):
+            E.attribute_patch(self.spec, "FX-BED", {"offset_mm": 10})
+        with self.assertRaises(ValueError):
+            E.attribute_patch(self.spec, "FX-BED", {"nonsense": 1})
+        with self.assertRaises(ValueError):
+            E.attribute_patch(self.spec, "FX-BED", {"pos_x": "abc"})
+        with self.assertRaises(ValueError):
+            E.attribute_patch(self.spec, "NOPE", {"pos_x": 1})
+        with self.assertRaises(ValueError):
+            E.attribute_patch(self.spec, "FX-BED", {})
+
+    def test_a_value_outside_the_allowed_range_is_refused(self):
+        sch = copy.deepcopy(E.load())
+        sch["attributes"]["pos_x"]["max"] = 500
+        with self.assertRaises(ValueError):
+            E.attribute_patch(self.spec, "FX-BED", {"pos_x": 900}, sch)
+
+    def test_the_editor_state_carries_the_panel_of_every_item_and_opening(self):
+        spec = copy.deepcopy(self.spec)
+        spec["openings"] = [{"id": "OP-D", "storey_id": "F1", "host_wall_id": "W-S", "kind": "door", "sku": "DOOR-SHOP-4PANEL-4200x3000", "width_mm": 4200, "height_mm": 3000, "offset_mm": 500}]
+        st = furnish.state(spec)["storeys"][0]
+        for r in st["rooms"]:
+            for it in r["items"]:
+                self.assertTrue(it["edit"]["attributes"], it["id"])
+        self.assertEqual([a["id"] for a in st["openings"][0]["edit"]["attributes"]], ["offset_mm"])
+
+
+class TestProposeAttr(unittest.TestCase):
+    def setUp(self):
+        self.pd = make_project()
+        self.office = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(self.pd, ignore_errors=True))
+        self.addCleanup(lambda: shutil.rmtree(self.office, ignore_errors=True))
+        for p in (mock.patch.dict(os.environ, {"CADFABRIC_OFFICE_DIR": self.office}), mock.patch.object(web_arch, "_arch_project", lambda x: self.pd)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(lambda: web_arch.set_request_role(""))
+        web_arch.set_request_role("staff")
+
+    def _sess(self):
+        from types import SimpleNamespace
+        return SimpleNamespace(local=True, cfg={"workspace": self.pd})
+
+    def test_propose_attr_previews_through_the_same_gates(self):
+        code, d = web_arch.furnish_propose(self._sess(), self.pd, {"rev": "rev1", "kind": "attr", "target_id": "FX-BED", "changes": {"pos_x": 150}})
+        self.assertEqual((code, d["ok"]), (200, True))
+        self.assertEqual(d["patch"]["operations"][0]["pos_mm"], [1500, 2000])
+
+    def test_propose_attr_refuses_what_the_standard_does_not_allow(self):
+        code, d = web_arch.furnish_propose(self._sess(), self.pd, {"rev": "rev1", "kind": "attr", "target_id": "FX-BED", "changes": {"offset_mm": 5}})
+        self.assertEqual(d["ok"], False)
+        self.assertIn("không cho đổi", d["error"])
+
+    def test_an_office_file_overrides_the_standard(self):
+        json.dump({"by_sku": {"FURN-BED-DOUBLE-1800": {"object": [], "attributes": ["rot_deg"]}}}, open(os.path.join(self.office, E.FILE), "w"))
+        code, d = web_arch.furnish_propose(self._sess(), self.pd, {"rev": "rev1", "kind": "attr", "target_id": "FX-BED", "changes": {"pos_x": 150}})
+        self.assertEqual(d["ok"], False)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -52,6 +52,8 @@ def _similar(sku, cat):
 def state(spec: dict) -> dict:
     """What can be changed, room by room: {groups, catalog, palette, storeys:[{id,name,rooms:[{id,name,kind,items,addable}],openings}]}.
     Every fixture is listed; it swaps inside its option group, or to the nearest same-category catalog items when it is in none."""
+    from . import edit_schema
+    schema = edit_schema.load()
     cat = _items()
     groups = [g for g in load_option_groups() if g.get("customer")]
     by_sku = {m: g for g in groups for m in g.get("members") or []}
@@ -74,6 +76,7 @@ def state(spec: dict) -> dict:
                 items.append({"outside": chat_edit._space_at(spec, fx.get("storey_id") or sp["storey_id"], float((fx.get("pos_mm") or [0, 0])[0]), float((fx.get("pos_mm") or [0, 0])[1])) is None,
                               "id": fx["id"], "sku": fx["sku"], "group": g["id"] if g else "", "group_name": g.get("name_vi", g["id"]) if g else CATEGORY_VI.get(cat[fx["sku"]].get("category"), cat[fx["sku"]].get("category") or ""),
                               "name": cat[fx["sku"]].get("name", fx["sku"]), "pos_mm": fx.get("pos_mm"), "rot_deg": fx.get("rot_deg", 0), "qty": int(fx.get("qty", 1)),
+                              "edit": edit_schema.describe(fx, cat[fx["sku"]].get("category") or "", schema),
                               "alternatives": [_card(m, cat, fx["sku"], int(fx.get("qty", 1))) for m in members if m in cat]})
             addable = [g["id"] for g in groups if sp.get("kind") in (g.get("rooms") or [])]
             rooms.append({"id": sp["id"], "name": sp.get("name", sp["id"]), "kind": sp.get("kind"), "items": items, "addable": addable})
@@ -87,6 +90,7 @@ def state(spec: dict) -> dict:
             same = [k for k, v in cat.items() if v.get("category") == cat[op["sku"]].get("category") and chat_edit.same_opening_size(v, op)]
             openings.append({"id": op["id"], "sku": op["sku"], "kind": op.get("kind"), "host_wall_id": op.get("host_wall_id"), "name": cat[op["sku"]].get("name", op["sku"]),
                              "width_mm": op.get("width_mm"), "offset_mm": op.get("offset_mm"), "wall_len_mm": round(wall_len.get(op.get("host_wall_id"), 0)),
+                             "edit": edit_schema.describe(op, cat[op["sku"]].get("category") or "", schema),
                              "alternatives": [_card(k, cat, op["sku"]) for k in ([op["sku"]] + [x for x in same if x != op["sku"]][:SWAP_LIMIT])]})
         storeys.append({"id": st["id"], "elevation_mm": st.get("elevation_mm") or 0, "name": st.get("name", st["id"]), "rooms": rooms, "openings": openings, "plan": _plan(spec, st["id"], cat, {i["id"] for r in rooms for i in r["items"]})})
     from .chat_edit import PALETTE_KEYS

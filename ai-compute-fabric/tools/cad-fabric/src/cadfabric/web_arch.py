@@ -1209,6 +1209,10 @@ def furnish_propose(sess, project_dir: str, body: dict):
                 rot = body["rot_deg"]
             patch = furnish.move_patch(str(body.get("target_id") or ""), _num_or0(body.get("dx_mm")), _num_or0(body.get("dy_mm")), None if rot is None else _num_or0(rot))
             pv = chat_edit.preview(spec, patch, pd)
+        elif kind == "attr":                                    # change an attribute of the same object; which ones is the standard's decision (edit_schema)
+            from .arch import edit_schema
+            patch = edit_schema.attribute_patch(spec, str(body.get("target_id") or ""), body.get("changes"))
+            pv = chat_edit.preview(spec, patch, pd)
         elif kind == "replace":
             if (furnish._items().get(str(body.get("sku") or "")) or {}).get("category") not in furnish.ADD_CATEGORIES:
                 return 200, {"ok": False, "error": "món này không đặt vào phòng được"}
@@ -1240,7 +1244,7 @@ def furnish_propose(sess, project_dir: str, body: dict):
             if r.get("note"):
                 pv["warnings"] = list(pv.get("warnings") or []) + [r["note"]]
         else:
-            return 400, {"error": "kind phải là swap, add, remove, move hoặc palette"}
+            return 400, {"error": "kind phải là swap, add, remove, move, attr, replace hoặc palette"}
     except ValueError as e:
         return 200, {"ok": False, "error": str(e)}
     cat = furnish._items()

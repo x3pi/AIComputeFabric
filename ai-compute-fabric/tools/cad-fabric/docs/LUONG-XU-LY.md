@@ -178,3 +178,12 @@ Chỉnh sửa bằng tay (trang `/choose`: kéo thả, tìm món trong bộ sưu
 - Việc sửa thật vẫn đi qua giỏ → 💾 Lưu (`change_set.commit`): tạo bản mới, dựng lại (`build`) và **ghi luôn `edit_summary.json` của bản mới**, nên trên `/studio` bước Chỉnh sửa hiện đã xong cho bản đó.
 - Sau Lưu, nút "Chạy tiếp kiểm tra & hồ sơ" chạy tiếp từ `codecheck` (không dựng ảnh).
 - Trên `/studio`, thẻ bước có nút "Mở trình chỉnh sửa" (`open_url` trong `flow_steps.json`).
+
+### Tiêu chuẩn "chi tiết nào sửa được gì" (13/12/2026)
+
+`arch_libraries/catalog/editable_attributes.json` (văn phòng ghi đè bằng tệp cùng tên trong `office_standards/`; module `arch/edit_schema.py`). Có **hai loại thay đổi** cho mọi chi tiết:
+
+1. **Đổi đối tượng**: thay bằng chi tiết khác trong danh mục, giữ vị trí và hướng (mẫu cùng nhóm, rẻ hơn/đắt hơn, tìm từ bộ sưu tập). Đổi tivi 55 sang 65 cũng như đổi giường, cửa.
+2. **Đổi thuộc tính**: chỉnh thông số của chính chi tiết (X, Y, xoay; cửa: vị trí trên tường).
+
+Mỗi loại chi tiết (`by_category`) hoặc từng mã (`by_sku`) khai nó có những kiểu đổi đối tượng và thuộc tính nào; thêm loại mới là thêm một dòng dữ liệu. Trình chỉnh sửa vẽ bảng từ dữ liệu này (`furnish.state` gắn `edit` cho từng món/cửa), việc áp dụng đi qua `POST /api/arch/furnish/propose` với `kind: "attr"` rồi cùng cổng kiểm với kéo thả. Chỉ khai điều mã đã làm được (`implemented`); `tests/test_edit_schema.py` kiểm tệp khớp với mã và danh mục. Chưa có thuộc tính màu/vật liệu riêng từng chi tiết (màu sơn vẫn là bảng màu chung của công trình).
