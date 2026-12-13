@@ -221,9 +221,20 @@ def describe_patch(spec: dict, patch: dict) -> list:
     return out
 
 
-def _gate_map(spec):
-    from .arch_checks import run_all_arch_checks
-    r = run_all_arch_checks(spec)
+def _gate_map(spec, backend: str = "auto"):
+    """Run every regulation gate. In-process when shapely is importable; otherwise in the architecture environment (the same place `arch build`
+    runs them), so a machine that only has the mechanical install still gets a real answer instead of 'chưa kiểm'."""
+    import importlib.util
+    if importlib.util.find_spec("shapely") is not None:
+        from .arch_checks import run_all_arch_checks
+        r = run_all_arch_checks(spec)
+    else:
+        from . import engine
+        r = engine._run_in_sandbox(
+            "from cadfabric.arch.arch_checks import run_all_arch_checks\n"
+            "_r = run_all_arch_checks(JOB['spec'])\n"
+            "OUT = {'results': [{'gate': x['gate'], 'ok': bool(x['ok']), 'issues': list(x.get('issues') or [])} for x in _r['results']]}\n",
+            {"spec": spec}, backend=backend)
     return {x["gate"]: {"ok": bool(x["ok"]), "issues": list(x.get("issues") or [])} for x in r["results"]}
 
 
@@ -253,8 +264,8 @@ def preview(spec: dict, patch: dict, project_dir: str = "") -> dict:
     if project_dir:
         from .flow_locks import locked_ops
         out["locked"] = locked_ops(project_dir, patch)
-    from .spec_schema import apply_spec_patch
-    after = apply_spec_patch(spec, patch)
+    from . import engine
+    after = engine.apply_patch_with_geometry(spec, patch)        # same call the real revision makes: geometry-aware even without shapely in this process
     for key in ("lift_provision", "reception_provision"):
         if after.get(key) and after[key] != spec.get(key):
             out["provisions"][key] = after[key]

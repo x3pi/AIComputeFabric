@@ -262,5 +262,29 @@ class Guards(unittest.TestCase):
         self.assertFalse(os.path.isdir(os.path.join(self.d, "revisions", "rev2")))
 
 
+class GatesWithoutShapelyHere(unittest.TestCase):
+    """A machine with only the mechanical install has no shapely in the app process: the gates must still be judged, in the architecture environment."""
+
+    def test_gates_run_in_the_sandbox_when_shapely_is_not_importable(self):
+        from unittest import mock
+        seen = {}
+
+        def fake_sandbox(code, payload, backend="auto", timeout=600):
+            seen["code"], seen["has_spec"] = code, "spec" in payload
+            return {"results": [{"gate": "G1", "ok": True, "issues": []}, {"gate": "G2", "ok": False, "issues": ["x"]}]}
+        with mock.patch("importlib.util.find_spec", lambda name, *a, **k: None if name == "shapely" else object()), \
+                mock.patch("cadfabric.arch.engine._run_in_sandbox", fake_sandbox):
+            m = C._gate_map(spec())
+        self.assertEqual(m, {"G1": {"ok": True, "issues": []}, "G2": {"ok": False, "issues": ["x"]}})
+        self.assertIn("run_all_arch_checks", seen["code"])
+        self.assertTrue(seen["has_spec"])
+
+    @unittest.skipUnless(HAVE_GATES, "needs shapely in-process")
+    def test_with_shapely_nothing_leaves_the_process(self):
+        from unittest import mock
+        with mock.patch("cadfabric.arch.engine._run_in_sandbox", side_effect=AssertionError("must not use the sandbox")):
+            self.assertTrue(C._gate_map(spec()))
+
+
 if __name__ == "__main__":
     unittest.main()

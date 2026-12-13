@@ -689,6 +689,27 @@
       "min": 1,
       "unit": "giây",
       "doc": "Giới hạn thời gian (giây) của lời gọi trong web.py::worker_fn(); mặc định = giá trị cũ trong mã (chuyển ngày 2026-12-12)."
+    },
+    "arch.env_check.probe_timeout_s": {
+      "value": 90,
+      "type": "int",
+      "min": 5,
+      "unit": "giây",
+      "doc": "Thời gian tối đa (giây) để thử import mọi thư viện kiến trúc trong môi trường Python riêng (arch/env_check.py::probe)."
+    },
+    "arch.env_check.venv_timeout_s": {
+      "value": 300,
+      "type": "int",
+      "min": 10,
+      "unit": "giây",
+      "doc": "Thời gian tối đa (giây) để tạo môi trường ảo cho chế độ kiến trúc (arch/env_check.py::install)."
+    },
+    "arch.env_check.pip_timeout_s": {
+      "value": 3600,
+      "type": "int",
+      "min": 60,
+      "unit": "giây",
+      "doc": "Thời gian tối đa (giây) cho pip cài các thư viện kiến trúc; tải qua mạng chậm cần nhiều hơn (arch/env_check.py::install)."
     }
   }
 }

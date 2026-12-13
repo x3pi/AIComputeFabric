@@ -22,6 +22,11 @@ def local_arch_python():
     venv_name = "Scripts/python.exe" if os.name == "nt" else "bin/python"
     candidates.append(os.path.join(_pkg_root(), ".venv-arch", venv_name))
     candidates.append(os.path.expanduser(os.path.join("~/.local/share/cadfabric-arch", venv_name)))
+    try:                                                                  # the folder `cadfabric arch setup --install` creates (differs from the line above on Windows)
+        from . import env_check
+        candidates.append(os.path.join(env_check.default_target(), venv_name))
+    except Exception:  # noqa: BLE001
+        pass
     candidates.append(sys.executable)
     for exe in candidates:
         if exe and os.path.isfile(exe):

@@ -16,6 +16,12 @@ CÀI HÀNG LOẠT (cấu hình sẵn, người dùng khỏi phải điền)
   powershell -ExecutionPolicy Bypass -File install.ps1 -Url http://192.168.1.40:18080/v1/chat/completions -Model <tên model> -KeyFile \\server\share\key.txt -Planner nothink
   (khoá được đọc từ file, lưu riêng cho từng người dùng, không bao giờ nằm trên dòng lệnh hay trong file cấu hình)
 
+KIẾN TRÚC / BIM TRÊN WINDOWS: CHƯA CÓ TRONG BỘ CÀI NÀY
+  Bộ cài này chỉ cài chế độ cơ khí (CadQuery). Chế độ kiến trúc cần một môi trường Python đầy đủ (ifcopenshell, shapely, ...)
+  mà Python đi kèm bộ cài (bản embeddable) không tạo được. Cách làm hiện có: cài Python 3.10+ đầy đủ rồi chạy
+      cadfabric arch setup --install        (xem kết quả bằng: cadfabric arch setup)
+  hoặc dùng sandbox Docker: cadfabric arch setup --backend docker. CHƯA KIỂM trên Windows.
+
 DÙNG DÒNG LỆNH
   %LOCALAPPDATA%\CadFabric\cadfabric.cmd doctor | run "mô tả" | tasks | bench
 

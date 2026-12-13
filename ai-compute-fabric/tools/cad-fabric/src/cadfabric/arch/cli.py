@@ -9,13 +9,25 @@ from .render_views import find_main_interior_render
 
 
 def cmd_setup(a):
-    py = sandbox.local_arch_python()
-    if py and a.backend != "docker":
-        print(f"OK  local arch sandbox: {py}")
+    """Check the architecture environment for real (every library imported, Blender found); --install builds it; --backend docker builds the sandbox image."""
+    from . import env_check
+    if a.backend == "docker":
+        img = sandbox.ensure_arch_image(log=print)
+        print(f"OK  docker arch image: {img}")
         return 0
-    img = sandbox.ensure_arch_image(log=print)
-    print(f"OK  docker arch image: {img}")
-    return 0
+    if a.install:
+        try:
+            rep = env_check.install(target=a.target, wheelhouse=a.wheelhouse)
+        except Exception as e:  # noqa: BLE001
+            print("FAIL install: %s" % e)
+            return 1
+        print("installed into %s" % rep["target"])
+    else:
+        rep = env_check.check()
+    rc = env_check.report(rep)
+    if rc == 0 and a.backend != "local" and rep["python"] is None:
+        return 1
+    return rc
 
 
 def cmd_validate(a):
@@ -617,6 +629,9 @@ def main(argv=None):
 
     p = sub.add_parser("setup", help="Verify `.venv-arch` or build `cadfabric-arch` Docker sandbox")
     p.add_argument("--backend", default="auto", choices=("auto", "local", "docker"))
+    p.add_argument("--install", action="store_true", help="create the architecture Python environment and install every required library")
+    p.add_argument("--target", default=None, help="folder of the environment to create (default: the folder the app already searches)")
+    p.add_argument("--wheelhouse", default=None, help="folder of .whl files: install offline (no Internet)")
     p.set_defaults(fn=cmd_setup)
 
     p = sub.add_parser("validate", help="Validate DesignSpec or Golden Fixture JSON")

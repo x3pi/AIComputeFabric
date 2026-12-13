@@ -110,16 +110,28 @@ def cmd_doctor(a):
         import cadquery
         line(True, "cadquery", cadquery.__version__)
     except Exception as e:                                                  # noqa: BLE001
-        line(False, "cadquery", "%s: %s -- pip install cadquery" % (type(e).__name__, e)); return 1
-    from .cq_backend import CadQueryBackend
-    be = CadQueryBackend(timeout=_tn.get("cli.cmd_doctor_3.timeout_s"))
-    try:
-        r = be.execute("result = cq.Workplane('XY').box(10, 10, 10)")
-        line(bool(r.ok and r.measure and abs(r.measure.volume - 1000) < 1e-6), "worker + kernel", "box 10x10x10 -> %s" % (r.measure.text()[:40] if r.measure else r.error))
-        r = be.execute("import os")
-        line(not r.ok, "sandbox", "import of os is blocked" if not r.ok else "import os was NOT blocked")
-    finally:
-        be.close()
+        line(False, "cadquery", "%s: %s -- pip install cadquery (mechanical mode only)" % (type(e).__name__, e))
+        cq_ok = False
+    else:
+        cq_ok = True
+    if cq_ok:
+        from .cq_backend import CadQueryBackend
+        be = CadQueryBackend(timeout=_tn.get("cli.cmd_doctor_3.timeout_s"))
+        try:
+            r = be.execute("result = cq.Workplane('XY').box(10, 10, 10)")
+            line(bool(r.ok and r.measure and abs(r.measure.volume - 1000) < 1e-6), "worker + kernel", "box 10x10x10 -> %s" % (r.measure.text()[:40] if r.measure else r.error))
+            r = be.execute("import os")
+            line(not r.ok, "sandbox", "import of os is blocked" if not r.ok else "import os was NOT blocked")
+        finally:
+            be.close()
+    try:                                                                    # architecture mode lives in its own Python: check it too, never stop on it
+        from .arch import env_check
+        rep = env_check.check()
+        line(rep["ok_hard"], "architecture", ("all %d required libraries import (%s)" % (sum(r["hard"] for r in rep["modules"]), rep["python"])) if rep["ok_hard"]
+             else "missing: %s -- run `cadfabric arch setup --install`" % ", ".join(rep["missing_hard"]))
+        print("%s %-22s %s" % ("OK  " if rep["blender"] else "WARN", "blender", rep["blender"] or "not found (renders/video need Blender 4.x)"))
+    except Exception as e:                                                  # noqa: BLE001
+        line(False, "architecture", "check failed: %s" % str(e)[:120])
     from .llm import LLM
     try:
         m = LLM(cfg, timeout=_tn.get("cli.cmd_doctor_2.timeout_s")).chat([{"role": "user", "content": "Reply with the single word OK."}], max_tokens=20)

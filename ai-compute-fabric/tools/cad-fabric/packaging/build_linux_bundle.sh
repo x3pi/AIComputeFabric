@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Build the offline Ubuntu bundle: dist/cadfabric-linux-<version>.tar.gz  (x86_64; wheels for Python 3.10 = Ubuntu 22.04 and 3.12 = Ubuntu 24.04)
+# Env: ARCH_WHEELS=1 also bundles the architecture/BIM libraries (arch-wheelhouse/, a few hundred MB) so --with-arch installs offline
 # Env: WHEELHOUSE=<dir with cp310/ and cp312/ subfolders> to reuse downloads (~250 MB each)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/.." && pwd)"
@@ -15,6 +16,13 @@ for v in 310 312; do
   "$PYTHON" -m pip download --quiet --only-binary=:all: "${PL[@]}" --python-version "${v:0:1}.${v:1}" --implementation cp --abi "cp$v" -d "$D" --find-links "$D" "cadfabric[desktop]"
   cp -n "$D"/*.whl "$B/wheelhouse/" 2>/dev/null || true
 done
+if [ "${ARCH_WHEELS:-0}" = "1" ]; then
+  mkdir -p "$B/arch-wheelhouse"
+  mapfile -t ARCHREQ < <(PYTHONPATH="$ROOT/src" "$PYTHON" -c "from cadfabric.arch.env_check import REQUIRED; print(*[r[1] for r in REQUIRED], sep='\n')")
+  for v in 310 312; do
+    "$PYTHON" -m pip download --quiet --only-binary=:all: "${PL[@]}" --python-version "${v:0:1}.${v:1}" --implementation cp --abi "cp$v" -d "$B/arch-wheelhouse" "${ARCHREQ[@]}"
+  done
+fi
 cp "$ROOT/assets/cadfabric-icon.svg" "$B/cadfabric.svg"; cp "$HERE/linux/install.sh" "$HERE/linux/uninstall.sh" "$B/"; chmod +x "$B/install.sh" "$B/uninstall.sh"
 cp "$ROOT/docs/HUONG-DAN-CAI-DAT-UBUNTU.md" "$B/HUONG-DAN-CAI-DAT-UBUNTU.md"
 ( cd "$B" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS )

@@ -24,7 +24,12 @@ Dành cho trưởng phòng thiết kế/chủ trì và người quản trị má
 
 Mã nguồn hiện là bản 0.36.0 (ĐỌC `pyproject.toml`); bộ cài đóng gói sẵn có thể cũ hơn (trước đây ở 0.18), cần dựng lại (`packaging/build_linux_bundle.sh`) trước khi triển khai. **CHƯA KIỂM** cài 0.36 trên Windows.
 
-Kiến trúc/BIM cần môi trường `.venv-arch` (ifcopenshell, cadquery…): chạy `cadfabric arch setup` để kiểm.
+**Chế độ kiến trúc/BIM nằm trong một môi trường Python riêng** (ifcopenshell, shapely, ezdxf, reportlab…, tổng 9 thư viện bắt buộc và 2 tùy chọn), không đi kèm mặc định trong bộ cài cơ khí.
+- Kiểm: `cadfabric arch setup` (import thử từng thư viện, tìm Blender; thoát mã 1 nếu thiếu thư viện bắt buộc). `cadfabric doctor` cũng báo mục "architecture".
+- Cài (Linux, ĐO: 30 s qua mạng, 16 s offline từ wheelhouse 328 MB): `cadfabric arch setup --install` (thêm `--wheelhouse <thư mục>` để cài không cần mạng). Khi cài ứng dụng bằng `install.sh`, thêm `--with-arch`; dựng bộ cài kèm thư viện kiến trúc bằng `ARCH_WHEELS=1 bash packaging/build_linux_bundle.sh`.
+- Môi trường tạo ở `~/.local/share/cadfabric-arch` (Windows: `%LOCALAPPDATA%\cadfabric-arch`) và ứng dụng tự tìm ở đó; có thể trỏ nơi khác bằng biến `CADFABRIC_ARCH_PYTHON`.
+- Blender 4.x (diễn họa, video) cài riêng và khai ở `blender` trong cấu hình; thiếu Blender thì phần dựng IFC, bản vẽ, dự toán vẫn chạy (ĐO: dự án thử dựng xong trong ~10 s).
+- **Windows:** bộ cài hiện chỉ cài chế độ cơ khí; Python đi kèm (embeddable) không tạo được môi trường ảo. Cài Python 3.10+ đầy đủ rồi chạy `cadfabric arch setup --install`, hoặc dùng Docker (`cadfabric arch setup --backend docker`). **CHƯA KIỂM trên Windows.**
 
 ## 3. Thiết lập văn phòng một lần (người quản trị + trưởng phòng)
 
@@ -128,7 +133,7 @@ Mô hình dùng là mô hình **worker** trong cấu hình (`worker`, `worker_mo
 
 | Hiện tượng | Nguyên nhân thường gặp | Xử lý |
 |---|---|---|
-| Bước báo thiếu thư viện (ifcopenshell, cadquery…) | chạy bằng Python hệ thống | `cadfabric arch setup`, dùng `.venv-arch` |
+| Bước báo thiếu thư viện (ifcopenshell, shapely…) | chưa cài môi trường kiến trúc, hoặc cài thiếu | `cadfabric arch setup` cho biết thư viện nào thiếu; `cadfabric arch setup --install` cài đủ |
 | Báo hết RAM/đĩa khi diễn họa | mô hình lớn / đĩa đầy | giải phóng, chạy lại; có kiểm trước khi chạy |
 | "Sẵn sàng nộp" không bật | còn mục chặn | `arch needs` hoặc xem khung "Việc tiếp theo" |
 | Chữ ký "không còn khớp" | thiết kế đã đổi sau khi ký | tạo rev mới và ký lại; không sửa tay |
@@ -147,7 +152,7 @@ Phần này là **quy trình** (ai làm gì, khi nào, ghi lại ở đâu). Nh�
 | # | Việc | Cách kiểm đã xong |
 |---|---|---|
 | 1 | Cài cadfabric (mục 2) trên **một** máy làm máy chủ của văn phòng | mở được `/studio`, không báo lỗi |
-| 2 | Chạy `cadfabric arch setup` | báo đủ ifcopenshell, cadquery, shapely, Blender |
+| 2 | Chạy `cadfabric arch setup` (nếu thiếu: `cadfabric arch setup --install`) | mọi dòng OK (9 thư viện bắt buộc); Blender OK nếu cần diễn họa |
 | 3 | Đặt thư mục chuẩn văn phòng trên ổ chung: biến `CADFABRIC_OFFICE_DIR` (mặc định `<thư mục dữ liệu>/office_standards`) | thư mục tồn tại, có quyền ghi cho đúng nhóm |
 | 4 | Ghi lại **4 chỗ** cần sao lưu (mục 11.3) và đặt lịch sao lưu | có một bản sao thử mở được |
 | 5 | Cấu hình mô hình (mục 11.5) và chính sách gửi dữ liệu ra ngoài | có người trưởng phòng ký chấp thuận bằng văn bản |
@@ -261,7 +266,7 @@ R = làm; A = chịu trách nhiệm cuối; C = được hỏi; I = được bá
 | Hiện tượng | Nguyên nhân thường gặp | Xử lý |
 |---|---|---|
 | "Sửa bằng lời" báo lỗi mô hình (ví dụ 401, 503, không kết nối) | khóa hết hạn, máy chủ mô hình tắt, mất mạng | kiểm cấu hình `worker`, khóa và địa chỉ; trong lúc chờ vẫn làm được bằng cách sửa đề bài; **không** sửa tay tệp thiết kế |
-| Xem trước báo "chưa kiểm được cổng quy chuẩn" | thiếu thư viện kiểm (shapely) trong môi trường đang chạy | chạy bằng môi trường kiến trúc (`cadfabric arch setup`); không áp dụng các sửa quan trọng khi cổng chưa kiểm |
+| Xem trước báo "chưa kiểm được cổng quy chuẩn" hoặc lỗi sandbox | chưa cài môi trường kiến trúc (xem trước chạy các cổng trong môi trường đó, như `arch build`; ĐO: ~2 s trên dự án thử) | `cadfabric arch setup --install`, rồi `cadfabric arch setup` phải báo OK; không áp dụng các sửa quan trọng khi cổng chưa kiểm |
 | Nút "Tạo revision" bị khóa | có lỗi, phần tử khóa, hoặc còn cảnh báo chưa tích | đọc từng dòng trong khung xem trước |
 | Thang máy báo "không có chỗ" | lô hẹp, sảnh không đủ khoảng trống (ĐO: lô 8 m không vừa thang 1000 kg) | đổi tải trọng/loại thang hoặc chỉnh mặt bằng; không ép |
 | Tải mẫu 3D bị từ chối do kích thước | kích thước khai lệch tỉ lệ mẫu quá 25% | kiểm lại đơn vị của tệp; khai đúng kích thước thật |

@@ -4,17 +4,18 @@
 # It uses the system python3 to create a private virtual environment under --prefix; nothing else on the system is touched.
 #
 #   ./install.sh [--prefix DIR] [--url URL] [--model NAME] [--planner off|nothink|think|codex|codex-relay] [--key-file FILE]
-#                [--advisor-cli claude|codex] [--no-shortcuts] [--online]
+#                [--advisor-cli claude|codex] [--no-shortcuts] [--online] [--with-arch]
 #   --key-file   file holding the API key (read, then stored in the user's config folder; never put on a command line)
+#   --with-arch  also create the architecture/BIM environment (ifcopenshell, shapely, ...). Offline when this bundle has arch-wheelhouse/, else needs --online
 #   --online     allow pip to download from the internet when no bundled wheel fits this Python (e.g. Python 3.11)
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PREFIX="${XDG_DATA_HOME:-$HOME/.local/share}/cadfabric-app"; URL=""; MODEL=""; PLANNER=""; KEYFILE=""; ADV=""; SHORTCUTS=1; ONLINE=0
+PREFIX="${XDG_DATA_HOME:-$HOME/.local/share}/cadfabric-app"; URL=""; MODEL=""; PLANNER=""; KEYFILE=""; ADV=""; SHORTCUTS=1; ONLINE=0; WITHARCH=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --prefix) PREFIX="$2"; shift 2;; --url) URL="$2"; shift 2;; --model) MODEL="$2"; shift 2;; --planner) PLANNER="$2"; shift 2;;
-    --key-file) KEYFILE="$2"; shift 2;; --advisor-cli) ADV="$2"; shift 2;; --no-shortcuts) SHORTCUTS=0; shift;; --online) ONLINE=1; shift;;
-    -h|--help) sed -n 2,11p "$0"; exit 0;; *) echo "unknown option: $1" >&2; exit 2;;
+    --key-file) KEYFILE="$2"; shift 2;; --advisor-cli) ADV="$2"; shift 2;; --no-shortcuts) SHORTCUTS=0; shift;; --online) ONLINE=1; shift;; --with-arch) WITHARCH=1; shift;;
+    -h|--help) sed -n 2,13p "$0"; exit 0;; *) echo "unknown option: $1" >&2; exit 2;;
   esac
 done
 step() { printf '\n== %s\n' "$1"; }
@@ -118,8 +119,16 @@ step "App window (optional)"
 if "$PYBIN" -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('WebKit2','4.1')" 2>/dev/null; then echo "GTK + WebKit found: CadFabric opens in its own window"
 else echo "No GTK/WebKit for Python: CadFabric will open in your web browser instead. For its own window run: sudo apt install python3-gi gir1.2-webkit2-4.1"; fi
 
-step "Self-check (CadQuery kernel + sandbox)"
+if [ $WITHARCH -eq 1 ]; then
+  step "Architecture / BIM environment"
+  AW=(); if [ -d "$HERE/arch-wheelhouse" ]; then AW=(--wheelhouse "$HERE/arch-wheelhouse")
+  elif [ $ONLINE -eq 0 ]; then die "this bundle has no arch-wheelhouse/: add --online (needs Internet), or use a bundle built with ARCH_WHEELS=1"; fi
+  "$PYBIN" -m cadfabric arch setup --install "${AW[@]}" || die "architecture environment failed (see above); the mechanical part is installed. Retry: cadfabric arch setup --install"
+fi
+
+step "Self-check (CadQuery kernel + sandbox + architecture)"
 "$PYBIN" -m cadfabric doctor || true
 printf '\nInstalled. Start CadFabric from the applications menu, or run: %s app\n' "$HOME/.local/bin/cadfabric"
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "note: $HOME/.local/bin is not on your PATH yet (log out and in, or use the full path)";; esac
+[ $WITHARCH -eq 1 ] || echo "Architecture / BIM mode is NOT installed by default: run  cadfabric arch setup --install  (or re-run this installer with --with-arch)"
 echo "Uninstall: $PREFIX/uninstall.sh"
