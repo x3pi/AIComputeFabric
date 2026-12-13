@@ -89,6 +89,19 @@
       "op": "set_finish",
       "implemented": true,
       "help_vi": "Màu của riêng món này trong mô hình 3D sau khi lưu (không đổi bảng màu chung của công trình; chưa vào ảnh render ArchViz)"
+    },
+    "elev_cm": {
+      "label_vi": "Cao so với sàn",
+      "type": "number",
+      "unit": "cm",
+      "mm_per_unit": 10,
+      "step": 5,
+      "min": 0,
+      "max": 600,
+      "target": "z_rel_mm",
+      "op": "move_element",
+      "implemented": true,
+      "help_vi": "Độ cao của chân món so với sàn tầng (món treo tường, đặt trên bàn…). Không vượt trần tầng."
     }
   },
   "by_category": {
@@ -106,6 +119,7 @@
         "pos_x",
         "pos_y",
         "rot_deg",
+        "elev_cm",
         "finish_hex"
       ]
     },
@@ -119,6 +133,7 @@
         "pos_x",
         "pos_y",
         "rot_deg",
+        "elev_cm",
         "finish_hex"
       ]
     },
@@ -132,6 +147,7 @@
         "pos_x",
         "pos_y",
         "rot_deg",
+        "elev_cm",
         "finish_hex"
       ]
     },
@@ -145,6 +161,7 @@
         "pos_x",
         "pos_y",
         "rot_deg",
+        "elev_cm",
         "finish_hex"
       ]
     },
@@ -158,6 +175,7 @@
         "pos_x",
         "pos_y",
         "rot_deg",
+        "elev_cm",
         "finish_hex"
       ]
     },

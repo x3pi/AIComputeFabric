@@ -164,7 +164,7 @@ async function liveSnap(q,bbox){const my=++PVQ,r=await api("/api/arch/furnish/sn
 function applyBasket3d(){removedIds=new Set();for(const it of BK.items||[])for(const op of it.ops||[])if(op.op=="remove_element")removedIds.add(op.target_id);
  const off={},gh=[];if(S&&(BK.items||[]).length)for(const st of S.storeys)for(const r of st.rooms)for(const it of r.items){
   if(it.base_sku)removedIds.add(it.id);
-  if((it.base_pos_mm&&it.pos_mm)||it.base_rot_deg!==undefined)off[it.id]={dx:it.base_pos_mm?it.pos_mm[0]-it.base_pos_mm[0]:0,dy:it.base_pos_mm?it.pos_mm[1]-it.base_pos_mm[1]:0,drot:it.base_rot_deg!==undefined?((it.rot_deg||0)-it.base_rot_deg):0};
+  if((it.base_pos_mm&&it.pos_mm)||it.base_rot_deg!==undefined||it.base_z_mm!==undefined)off[it.id]={dz:it.base_z_mm!==undefined?(it.pos_mm[2]||0)-it.base_z_mm:0,dx:it.base_pos_mm?it.pos_mm[0]-it.base_pos_mm[0]:0,dy:it.base_pos_mm?it.pos_mm[1]-it.base_pos_mm[1]:0,drot:it.base_rot_deg!==undefined?((it.rot_deg||0)-it.base_rot_deg):0};
   if((it.added||it.base_sku)&&it.bbox_mm&&it.pos_mm)gh.push({id:it.id,x:it.pos_mm[0],y:it.pos_mm[1],z:it.pos_mm[2]||0,w:it.bbox_mm[0],d:it.bbox_mm[1],h:it.bbox_mm[2],rot:it.rot_deg||0})}
  GH_BASE=gh;if(H3){if(H3.setPartOffsets)H3.setPartOffsets(off);if(H3.setGhosts)H3.setGhosts(gh);floors3d();$("vnote").textContent=editable()?"Kéo một món trên sàn để dời · bấm để chọn · sửa là thấy ngay (viền cam = món mới), xong thì bấm 💾 Lưu.":"Bấm vào một món hoặc cửa trong mô hình 3D để xem."}}
 async function quickApply(body,label,done,selId){body.rev=S.rev;
@@ -174,8 +174,9 @@ async function quickApply(body,label,done,selId){body.rev=S.rev;
  const a=await api("/api/arch/basket/add",{rev:S.rev,patch:d.patch,label,by:whoName(),price_delta_vnd:d.price_delta_vnd||0});
  if(!a.ok||a.d.error){applyBasket3d();note(esc((a.d&&a.d.error)||"không áp dụng được"),1);return}
  note(esc((done||"Đã áp dụng: ").replace(/ vào giỏ/,""))+esc(label)+(d.zone?" — "+esc(zoneTxt(d.zone)):"")+" — xong thì bấm 💾 Lưu.",0,a.d.last);await load(S.rev);if(selId&&H3)quiet(()=>H3.selectPart(selId,false))}
-function quickMove(id,dx,dy,info){const f=findAny(id),name=shortName(f?f.it.name:id),p=f&&f.it.pos_mm||[0,0];
- return quickApply({kind:"move",target_id:id,dx_mm:dx,dy_mm:dy,pos_mm:[p[0]+dx,p[1]+dy],snap:!(info&&info.alt)},"Dời: "+name,"Đã dời vào giỏ: ",id)}
+function quickMove(id,dx,dy,info){const f=findAny(id),name=shortName(f?f.it.name:id),p=f&&f.it.pos_mm||[0,0],dz=info&&info.dz||0;
+ const b={kind:"move",target_id:id,dx_mm:dx,dy_mm:dy,pos_mm:[p[0]+dx,p[1]+dy],snap:!(info&&info.alt)&&!(dz&&!dx&&!dy)};if(dz)b.z_mm=(p[2]||0)+dz;
+ return quickApply(b,(dz?(dx||dy?"Dời và nâng: ":dz>0?"Nâng lên: ":"Hạ xuống: "):"Dời: ")+name+(dz?" ("+(dz>0?"+":"")+dz/10+" cm)":""),"Đã dời: ",id)}
 function onLive(id,dx,dy,info){if(info&&info.end){PVQ++;setPrev(null);return}const now=performance.now();if(now-PVT<100)return;PVT=now;const f=findAny(id);if(!f||!f.it.pos_mm)return;
  liveSnap(Object.assign({rev:S.rev,move_id:id,x:f.it.pos_mm[0]+dx,y:f.it.pos_mm[1]+dy,snap:info&&info.alt?0:1},ROT!=null?{rot:ROT}:{}),f.it.bbox_mm)}
 const normRot=v=>((Math.round(v)%360)+540)%360-180;
@@ -291,7 +292,7 @@ function objHtml(it){const L=altsSorted(it),G=hasMode(it,"same_group"),P=hasMode
  else if(G||P)h+='<div class="mut small">Không có mẫu cùng nhóm để đổi nhanh.</div>';
  if(C)h+='<div class="row"><button id="irep" title="Tìm trong bộ sưu tập, thay vào đúng vị trí này">⇄ Thay từ bộ sưu tập…</button></div>';return h}
 function attrHtml(it){const A=(it.edit&&it.edit.attributes)||[];if(!A.length)return"";
- return '<div class="sec"><b>② Đổi thuộc tính</b><span class="mut small"> chỉnh chính chi tiết này</span></div><div class="row">'+A.filter(a=>a.type!=="color").map(a=>`<label title="${esc(a.help_vi||"")}">${esc(a.label_vi)} <i>${esc(a.unit)}</i><input data-attr="${esc(a.id)}" type="number" step="${a.step}"${a.min!=null?` min="${a.min}"`:""}${a.max!=null?` max="${a.max}"`:""} value="${a.value}"></label>`).join("")+'</div><div class="mut small">Enter để áp dụng</div>'+A.filter(a=>a.type==="color").map(a=>`<div class="prow2" title="${esc(a.help_vi||"")}"><span>${esc(a.label_vi)}${a.value?"":' <i>(mặc định)</i>'}</span><span><input type="color" data-attr="${esc(a.id)}" data-color="1" value="${esc(a.value||"#b08968")}">${a.value?` <button data-clear="${esc(a.id)}" title="Về màu mặc định">✕</button>`:""}</span></div>`).join("")}
+ return '<div class="sec"><b>② Đổi thuộc tính</b><span class="mut small"> chỉnh chính chi tiết này</span></div><div class="row">'+A.filter(a=>a.type!=="color").map(a=>`<label title="${esc(a.help_vi||"")}">${esc(a.label_vi)} <i>${esc(a.unit)}</i><input data-attr="${esc(a.id)}" type="number" step="${a.step}"${a.min!=null?` min="${a.min}"`:""}${a.max!=null?` max="${a.max}"`:""} value="${a.value}"></label>`).join("")+'</div><div class="mut small">Enter để áp dụng</div>'+A.filter(a=>a.warn_vi).map(a=>`<div class="small" style="color:var(--bad)">⚠ ${esc(a.warn_vi)}</div>`).join("")+A.filter(a=>a.type==="color").map(a=>`<div class="prow2" title="${esc(a.help_vi||"")}"><span>${esc(a.label_vi)}${a.value?"":' <i>(mặc định)</i>'}</span><span><input type="color" data-attr="${esc(a.id)}" data-color="1" value="${esc(a.value||"#b08968")}">${a.value?` <button data-clear="${esc(a.id)}" title="Về màu mặc định">✕</button>`:""}</span></div>`).join("")}
 function bindObj(it,id){const go=sku=>{const a=(it.alternatives||[]).find(x=>x.sku===sku);if(!a||sku===it.sku)return;quickApply({kind:"swap",target_id:id,sku},"Đổi: "+shortName(it.name)+" → "+shortName(a.name),"Đã đổi vào giỏ: ",id)};
  const sel=$("isw");if(sel)sel.onchange=()=>go(sel.value);
  const L=altsSorted(it),cur=L.find(a=>a.is_current||a.sku===it.sku),pr=L.filter(a=>a.price_vnd!=null);

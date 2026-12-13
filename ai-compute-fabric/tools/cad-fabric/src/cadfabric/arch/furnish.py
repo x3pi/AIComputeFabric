@@ -77,7 +77,7 @@ def state(spec: dict) -> dict:
                 items.append({"outside": chat_edit._space_at(spec, fx.get("storey_id") or sp["storey_id"], float((fx.get("pos_mm") or [0, 0])[0]), float((fx.get("pos_mm") or [0, 0])[1])) is None,
                               "id": fx["id"], "sku": fx["sku"], "group": g["id"] if g else "", "group_name": g.get("name_vi", g["id"]) if g else CATEGORY_VI.get(cat[fx["sku"]].get("category"), cat[fx["sku"]].get("category") or ""),
                               "name": cat[fx["sku"]].get("name", fx["sku"]), "pos_mm": fx.get("pos_mm"), "rot_deg": fx.get("rot_deg", 0), "qty": int(fx.get("qty", 1)),
-                              "edit": edit_schema.describe(fx, cat[fx["sku"]].get("category") or "", schema),
+                              "edit": edit_schema.describe(fx, cat[fx["sku"]].get("category") or "", schema, float(st.get("elevation_mm") or 0)),
                               "alternatives": [_card(m, cat, fx["sku"], int(fx.get("qty", 1))) for m in members if m in cat]})
             addable = [g["id"] for g in groups if sp.get("kind") in (g.get("rooms") or [])]
             rooms.append({"id": sp["id"], "name": sp.get("name", sp["id"]), "kind": sp.get("kind"), "items": items, "addable": addable})
@@ -150,6 +150,9 @@ def annotate_base(st: dict, base: dict) -> dict:
                     continue
                 if b.get("pos_mm") and it.get("pos_mm") and list(b["pos_mm"][:2]) != list(it["pos_mm"][:2]):
                     it["base_pos_mm"] = list(b["pos_mm"][:2])
+                zb = lambda q: int(q[2]) if q and len(q) > 2 else 0   # noqa: E731
+                if zb(b.get("pos_mm")) != zb(it.get("pos_mm")):
+                    it["base_z_mm"] = zb(b.get("pos_mm"))
                 if b.get("sku") != it["sku"]:
                     it["base_sku"] = b["sku"]
                 if int(b.get("rot_deg") or 0) != int(it.get("rot_deg") or 0):
@@ -203,8 +206,10 @@ def swap_patch(target_id: str, new_sku: str) -> dict:
     return {"operations": [{"op": "swap_sku", "target_id": target_id, "new_sku": new_sku}], "note": "Khách chọn đổi món"}
 
 
-def move_patch(target_id: str, dx_mm=0, dy_mm=0, rot_deg=None) -> dict:
+def move_patch(target_id: str, dx_mm=0, dy_mm=0, rot_deg=None, z_mm=None) -> dict:
     op = {"op": "move_element", "target_id": target_id, "dx_mm": int(dx_mm or 0), "dy_mm": int(dy_mm or 0)}
+    if z_mm is not None:
+        op["z_mm"] = int(z_mm)
     if rot_deg is not None:
         op["rot_deg"] = int(rot_deg)
     return {"operations": [op], "note": "Khách chỉnh vị trí"}

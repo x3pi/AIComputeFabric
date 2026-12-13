@@ -1218,7 +1218,7 @@ def furnish_propose(sess, project_dir: str, body: dict):
                 pose = furnish.snap_pose(spec, fx["storey_id"], fx["sku"], float(body["pos_mm"][0]), float(body["pos_mm"][1]), rot if rot is not None else fx.get("rot_deg"), fx["id"])
                 body = dict(body, dx_mm=pose["pos_mm"][0] - fx["pos_mm"][0], dy_mm=pose["pos_mm"][1] - fx["pos_mm"][1], rot_deg=pose["rot_deg"])
                 rot = body["rot_deg"]
-            patch = furnish.move_patch(str(body.get("target_id") or ""), _num_or0(body.get("dx_mm")), _num_or0(body.get("dy_mm")), None if rot is None else _num_or0(rot))
+            patch = furnish.move_patch(str(body.get("target_id") or ""), _num_or0(body.get("dx_mm")), _num_or0(body.get("dy_mm")), None if rot is None else _num_or0(rot), None if body.get("z_mm") is None else _num_or0(body.get("z_mm")))
             pv = chat_edit.preview(spec, patch, pd)
         elif kind == "attr":                                    # change an attribute of the same object; which ones is the standard's decision (edit_schema)
             from .arch import edit_schema

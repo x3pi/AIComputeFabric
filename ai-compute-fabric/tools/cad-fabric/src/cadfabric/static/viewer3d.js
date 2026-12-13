@@ -1961,7 +1961,8 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     gizPivot.updateMatrixWorld(true);
     g.setMode(gizMode);
     g.setSpace("world");
-    g.showX = gizMode === "translate"; g.showY = gizMode === "translate" ? zUp : !zUp; g.showZ = gizMode === "translate" ? !zUp : zUp;
+    g.showX = g.showY = g.showZ = gizMode === "translate";            // move: floor axes + the vertical one (height above the floor)
+    if (gizMode !== "translate") { g.showY = !zUp; g.showZ = zUp; }   // turn: only the vertical ring
     g.translationSnap = (Number(moveCfg.snap_mm) || 50) / unitScale;
     g.rotationSnap = Math.PI / 12;
     g.attach(gizPivot);
@@ -1971,7 +1972,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     const id = selectedId, entry = id && parsed.partsMap.get(id);
     if (!entry) return;
     if (!entry.userOff) entry.userOff = new THREE.Vector3();
-    gizState = { id, entry, p0: gizPivot.position.clone(), base: entry.userOff.clone(), rot0: zUp ? entry.wrap.rotation.z : entry.wrap.rotation.y, dx: 0, dy: 0, rot: 0, moved: false };
+    gizState = { id, entry, p0: gizPivot.position.clone(), base: entry.userOff.clone(), rot0: zUp ? entry.wrap.rotation.z : entry.wrap.rotation.y, dx: 0, dy: 0, dz: 0, rot: 0, moved: false };
     helperBoxesDirty = true;
   };
   const gizChange = () => {
@@ -1981,9 +1982,10 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     if (gizMode === "translate") {
       const dxm = (gizPivot.position.x - d.p0.x) * unitScale;
       const dym = zUp ? (gizPivot.position.y - d.p0.y) * unitScale : -(gizPivot.position.z - d.p0.z) * unitScale;
-      d.dx = Math.round(dxm / snap) * snap; d.dy = Math.round(dym / snap) * snap;
+      const dzm = (zUp ? gizPivot.position.z - d.p0.z : gizPivot.position.y - d.p0.y) * unitScale;
+      d.dx = Math.round(dxm / snap) * snap; d.dy = Math.round(dym / snap) * snap; d.dz = Math.round(dzm / snap) * snap;
       d.entry.userOff.copy(d.base);
-      if (zUp) d.entry.userOff.x += d.dx * k, d.entry.userOff.y += d.dy * k; else d.entry.userOff.x += d.dx * k, d.entry.userOff.z -= d.dy * k;
+      if (zUp) d.entry.userOff.x += d.dx * k, d.entry.userOff.y += d.dy * k, d.entry.userOff.z += d.dz * k; else d.entry.userOff.x += d.dx * k, d.entry.userOff.z -= d.dy * k, d.entry.userOff.y += d.dz * k;
       d.entry.wrap.position.copy(d.entry.localExplodeDir).multiplyScalar(explodeAmt * 0.9).add(d.entry.userOff);
     } else {
       const r = zUp ? gizPivot.rotation.z : gizPivot.rotation.y;
@@ -2003,7 +2005,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     visVersion++;
     if (gizMode === "translate") {
       if (typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, 0, 0, { end: true });
-      if (d.moved && (d.dx || d.dy) && typeof moveCfg.onMove === "function") moveCfg.onMove(d.id, d.dx, d.dy, { alt: false, gizmo: true });
+      if (d.moved && (d.dx || d.dy || d.dz) && typeof moveCfg.onMove === "function") moveCfg.onMove(d.id, d.dx, d.dy, { alt: false, gizmo: true, dz: d.dz });
       else { d.entry.userOff.copy(d.base); d.entry.wrap.position.copy(d.entry.localExplodeDir).multiplyScalar(explodeAmt * 0.9).add(d.entry.userOff); updateSceneMatrices(); }
     } else if (d.moved && d.rot && typeof moveCfg.onRotate === "function") moveCfg.onRotate(d.id, d.rot);
     else { if (zUp) d.entry.wrap.rotation.z = d.rot0; else d.entry.wrap.rotation.y = d.rot0; updateSceneMatrices(); }
@@ -2113,8 +2115,8 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       for (const [id, entry] of parsed.partsMap) {
         const o = (map && map[id]) || null;
         if (!entry.userOff) entry.userOff = new THREE.Vector3();
-        const dx = o ? o.dx * k : 0, dy = o ? o.dy * k : 0;
-        if (zUp) entry.userOff.set(dx, dy, 0); else entry.userOff.set(dx, 0, -dy);
+        const dx = o ? o.dx * k : 0, dy = o ? o.dy * k : 0, dz = o ? (o.dz || 0) * k : 0;
+        if (zUp) entry.userOff.set(dx, dy, dz); else entry.userOff.set(dx, dz, -dy);
         const rr = ((o && o.drot) || 0) * Math.PI / 180;
         if (zUp) entry.wrap.rotation.z = rr; else entry.wrap.rotation.y = rr;
         entry.userRotated = rr !== 0;

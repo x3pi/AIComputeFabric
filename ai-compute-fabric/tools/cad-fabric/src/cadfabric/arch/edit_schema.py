@@ -11,7 +11,7 @@ from . import lib_store
 
 FILE = "editable_attributes.json"
 KNOWN_OPS = ("move_element", "set_finish")
-KNOWN_TARGETS = ("pos_mm.0", "pos_mm.1", "rot_deg", "offset_mm", "finish_hex")
+KNOWN_TARGETS = ("pos_mm.0", "pos_mm.1", "rot_deg", "offset_mm", "finish_hex", "z_rel_mm")
 
 
 def load(company_dir=None) -> dict:
@@ -36,7 +36,10 @@ def rule_for(schema: dict, category: str, sku: str = "") -> dict:
     return by_sku or cat.get(category) or cat.get("_default") or {"object": [], "attributes": []}
 
 
-def _value(item: dict, target: str):
+def _value(item: dict, target: str, base_z_mm: float = 0.0):
+    if target == "z_rel_mm":                                   # height above the floor of its storey (pos_mm[2] is absolute)
+        p = item.get("pos_mm") or []
+        return (float(p[2]) if len(p) > 2 else 0.0) - float(base_z_mm)
     if target.startswith("pos_mm."):
         p = item.get("pos_mm") or []
         i = int(target.split(".")[1])
@@ -44,7 +47,7 @@ def _value(item: dict, target: str):
     return item.get(target)
 
 
-def describe(item: dict, category: str, schema: dict = None) -> dict:
+def describe(item: dict, category: str, schema: dict = None, base_z_mm: float = 0.0) -> dict:
     """The panel for one detail (a fixture or an opening dict): {object: [modes], attributes: [{id,label_vi,unit,step,min,max,value,help_vi}]}.
     Values are in the attribute's unit (cm for lengths)."""
     schema = schema or load()
@@ -57,15 +60,18 @@ def describe(item: dict, category: str, schema: dict = None) -> dict:
         d = (schema.get("attributes") or {}).get(a)
         if not d or not d.get("implemented"):
             continue
-        raw = _value(item, d["target"])
+        raw = _value(item, d["target"], base_z_mm)
         if d.get("type") == "color":                      # a colour is always offered; "" = the default colour of the category
             attrs.append({"id": a, "label_vi": d["label_vi"], "type": "color", "unit": "", "help_vi": d.get("help_vi", ""), "value": str(raw or "")})
             continue
         if raw is None:
             continue
         k = float(d.get("mm_per_unit") or 1)
-        attrs.append({"id": a, "label_vi": d["label_vi"], "unit": d.get("unit", ""), "step": d.get("step", 1), "min": d.get("min"), "max": d.get("max"),
-                      "help_vi": d.get("help_vi", ""), "value": round(float(raw) / k, 2) if k != 1 else int(round(float(raw)))})
+        row = {"id": a, "label_vi": d["label_vi"], "unit": d.get("unit", ""), "step": d.get("step", 1), "min": d.get("min"), "max": d.get("max"),
+               "help_vi": d.get("help_vi", ""), "value": round(float(raw) / k, 2) if k != 1 else int(round(float(raw)))}
+        if d.get("min") is not None and float(raw) / k < float(d["min"]):
+            row["warn_vi"] = "Dữ liệu đang đặt món thấp hơn sàn tầng (%.0f %s): sửa lại về 0 hoặc cao hơn" % (float(raw) / k, d.get("unit", ""))
+        attrs.append(row)
     return {"object": objs, "attributes": attrs}
 
 
@@ -107,7 +113,11 @@ def attribute_patch(spec: dict, target_id: str, changes: dict, schema: dict = No
             raise ValueError("“%s” phải trong khoảng %s đến %s" % (d["label_vi"], d.get("min"), d.get("max")))
         mm = v * float(d.get("mm_per_unit") or 1)
         t = d["target"]
-        if t.startswith("pos_mm."):
+        if t == "z_rel_mm":
+            if coll != "fixtures":
+                raise ValueError("chỉ đồ nội thất mới có độ cao riêng")
+            op["z_mm"] = int(round(mm + chat_edit._storey_base(spec, it.get("storey_id"))))
+        elif t.startswith("pos_mm."):
             pos[int(t.split(".")[1])] = int(round(mm))
             pos_touched = True
         else:

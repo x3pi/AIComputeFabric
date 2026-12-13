@@ -43,7 +43,7 @@ class TestDescribeAndPatch(unittest.TestCase):
     def test_a_fixture_offers_both_kinds_of_change_from_the_data(self):
         d = E.describe(self.spec["fixtures"][0], "furniture_loose")
         self.assertEqual([m["id"] for m in d["object"]], ["same_group", "price_step", "collection"])
-        self.assertEqual([(a["id"], a["value"], a["unit"]) for a in d["attributes"]], [("pos_x", 100.0, "cm"), ("pos_y", 200.0, "cm"), ("rot_deg", -90, "°"), ("finish_hex", "", "")])
+        self.assertEqual([(a["id"], a["value"], a["unit"]) for a in d["attributes"]], [("pos_x", 100.0, "cm"), ("pos_y", 200.0, "cm"), ("rot_deg", -90, "°"), ("elev_cm", 0.0, "cm"), ("finish_hex", "", "")])
 
     def test_the_rule_depends_on_the_category_and_a_sku_override_wins(self):
         light = E.describe({"sku": "X", "pos_mm": [0, 0, 0], "rot_deg": 0}, "lighting")
@@ -94,6 +94,46 @@ class TestDescribeAndPatch(unittest.TestCase):
             for it in r["items"]:
                 self.assertTrue(it["edit"]["attributes"], it["id"])
         self.assertEqual([a["id"] for a in st["openings"][0]["edit"]["attributes"]], ["offset_mm"])
+
+
+class TestHeightAboveFloor(unittest.TestCase):
+    """elev_cm: height of the item's foot above the floor of its storey (pos_mm[2] is absolute)."""
+
+    def setUp(self):
+        self.spec = {"project_id": "T", "storeys": [{"id": "F1", "elevation_mm": 0, "height_mm": 3300}, {"id": "F2", "elevation_mm": 3300, "height_mm": 3300}],
+                     "spaces": [{"id": "S2", "storey_id": "F2", "kind": "bedroom", "rect_mm": [0, 0, 5000, 5000]}],
+                     "fixtures": [{"id": "FX-1", "sku": "FURN-TV-55", "storey_id": "F2", "space_id": "S2", "pos_mm": [1000, 1000, 3300 + 900], "rot_deg": 0}]}
+
+    def test_value_is_relative_to_the_storey_and_below_floor_is_flagged(self):
+        d = E.describe(self.spec["fixtures"][0], "millwork_builtin", base_z_mm=3300)
+        a = [x for x in d["attributes"] if x["id"] == "elev_cm"][0]
+        self.assertEqual(a["value"], 90.0)
+        self.assertNotIn("warn_vi", a)
+        low = dict(self.spec["fixtures"][0], pos_mm=[1000, 1000, 0])                # z=0 on an upper storey: modelled under the floor
+        self.assertIn("warn_vi", [x for x in E.describe(low, "millwork_builtin", base_z_mm=3300)["attributes"] if x["id"] == "elev_cm"][0])
+
+    def test_patch_is_absolute_and_bounded_by_the_storey(self):
+        from cadfabric.arch import chat_edit
+        p = E.attribute_patch(self.spec, "FX-1", {"elev_cm": 120})
+        self.assertEqual(p["operations"], [{"op": "move_element", "target_id": "FX-1", "z_mm": 3300 + 1200}])
+        self.assertEqual(chat_edit.validate_patch(self.spec, p), [])
+        after = chat_edit.apply_op(copy.deepcopy(self.spec), p["operations"][0])
+        self.assertEqual(after["fixtures"][0]["pos_mm"], [1000, 1000, 4500])
+        high = E.attribute_patch(self.spec, "FX-1", {"elev_cm": 330})                # item 500+ mm tall would pass the ceiling
+        self.assertTrue(chat_edit.validate_patch(self.spec, high))
+        with self.assertRaises(ValueError):
+            E.attribute_patch(self.spec, "FX-1", {"elev_cm": -5})
+
+    def test_move_keeps_height_unless_told(self):
+        from cadfabric.arch import chat_edit
+        after = chat_edit.apply_op(copy.deepcopy(self.spec), {"op": "move_element", "target_id": "FX-1", "dx_mm": 100, "dy_mm": 0})
+        self.assertEqual(after["fixtures"][0]["pos_mm"][2], 4200)
+        self.assertEqual(furnish_patch_z(), 5000)
+
+
+def furnish_patch_z():
+    from cadfabric.arch import furnish
+    return furnish.move_patch("X", 0, 0, None, 5000)["operations"][0]["z_mm"]
 
 
 class TestFinishColour(unittest.TestCase):
