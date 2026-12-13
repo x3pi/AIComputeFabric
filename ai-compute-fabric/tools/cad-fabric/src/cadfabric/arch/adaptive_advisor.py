@@ -133,6 +133,7 @@ def run_pre_design_research(
         "layout_strategy": base_typ.get("layout_strategy", "tube_3zone"),
         "lot_area_m2": inferred_lot_m2,
         "elderly_friendly": elderly_flag,
+        **__import__("cadfabric.arch.lift_reception", fromlist=["wants_from_text"]).wants_from_text(request_text),
         "mixed_use": False,
         "storey_typologies": {},
         "applicable_codes_vn": list(base_typ.get("applicable_codes_vn") or []),

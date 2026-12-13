@@ -684,6 +684,26 @@ def _place_wet_shaft(spec: dict, step_mm: int = 50) -> None:
                                                                                   "farthest_fixture_mm": int(worst(best))}
 
 
+def _drop_atrium_if_it_blocks_the_hall(spec, params, project_id, adaptive_brief, _copy):
+    """The core-width fit assumes the stair is as narrow as the rule minimum, but the stair studio may lengthen it. When the finished plan leaves
+    the stair hall's doors unreachable from each other (gate A1 helper) and an atrium void takes width, recompile without the atrium and keep that
+    plan only if it has fewer such problems. The decision is recorded in the spec."""
+    try:
+        from .arch_checks import stair_hall_passage_issues
+    except ImportError:                       # shapely not installed here: cannot judge, keep the plan as compiled
+        return spec
+    n0 = len(stair_hall_passage_issues(spec, {}))
+    if n0 == 0 or params.get("no_atrium") or not any(sp.get("kind") == "void" for sp in spec.get("spaces") or []):
+        return spec
+    p2 = _copy.deepcopy(params)
+    p2["no_atrium"] = True
+    alt = _compile_building_program_to_spec(p2, project_id, adaptive_brief, landing_reserve=False)
+    if len(stair_hall_passage_issues(alt, {})) < n0:
+        alt.setdefault("vertical_circulation_summary", {}).setdefault("core_fit_decisions", []).append("atrium_dropped_for_hall_passage")
+        return alt
+    return spec
+
+
 def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-01", adaptive_brief: dict = None) -> dict:
     """Compile ANY compositional `BuildingProgram` dict into a complete, verified OpenBIM `DesignSpec`.
     If a stair mid-landing still blocks a door the stair pass could not fix (no unequal split / well extension
@@ -695,6 +715,7 @@ def compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO-
     def _unfixed(sp):
         return sum(1 for x in ((sp.get("vertical_circulation_summary") or {}).get("landings_raised") or []) if not x.get("fixed"))
     spec = _compile_building_program_to_spec(_copy.deepcopy(params), project_id, adaptive_brief, landing_reserve=False)
+    spec = _drop_atrium_if_it_blocks_the_hall(spec, params, project_id, adaptive_brief, _copy)
     n0 = _unfixed(spec)
     if n0 == 0:
         return spec
@@ -860,7 +881,7 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
         hall_w_upper = hr_hall_w
     else:
         wc_x_end = min(2200, max(1450, int(round(W * 0.42 / 50.0) * 50)))
-        has_atrium = (floors >= 3 and build_d >= 13000 and W >= 4500)
+        has_atrium = (floors >= 3 and build_d >= 13000 and W >= 4500 and not params.get("no_atrium"))
         # A continuous corridor beside the stair (front divider -> rear divider) must stay walkable: the WC, the
         # atrium void (upper floors) and the stair share the width. Shrink the WC, then drop the atrium, then move
         # the WC behind the stair -- all thresholds are rules (stair_side_corridor_min_mm, wc_min_clear_width_mm).
@@ -1568,11 +1589,13 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
         from .interior_studio import synthesize_interior_studio
         st_hint = str(params.get("interior_style") or (params["interior_studio"].get("style_id") if isinstance(params.get("interior_studio"), dict) else "") or "")
         spec = synthesize_interior_studio(spec, style_id=st_hint, request_text=proj_name)
-    if params.get("has_lift") or params.get("has_reception"):
+    _want_lift = params.get("has_lift") if params.get("has_lift") is not None else (adaptive_brief or {}).get("has_lift")
+    _want_recep = params.get("has_reception") if params.get("has_reception") is not None else (adaptive_brief or {}).get("has_reception")
+    if _want_lift or _want_recep:
         from .lift_reception import provide_lift, provide_reception
-        if params.get("has_reception"):
+        if _want_recep:
             provide_reception(spec)
-        if params.get("has_lift"):
+        if _want_lift:
             provide_lift(spec)
     spec = propagate_spec(spec)
     # Load-based member sizes from the first compile (the planner used to hand out 200x300 columns everywhere)

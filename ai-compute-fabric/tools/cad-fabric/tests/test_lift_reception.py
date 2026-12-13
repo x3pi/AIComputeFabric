@@ -68,8 +68,27 @@ if __name__ == "__main__":
 
 class Passage(unittest.TestCase):
     def test_lift_never_adds_a_walkability_failure(self):
-        from cadfabric.arch.arch_checks import stair_hall_passage_issues
+        try:
+            from cadfabric.arch.arch_checks import stair_hall_passage_issues
+        except ImportError:
+            self.skipTest('needs shapely')
         for w in (10000, 12000):
             a = len(stair_hall_passage_issues(hotel(w), {}))
             b = len(stair_hall_passage_issues(hotel(w, has_lift=True), {}))
             self.assertLessEqual(b, a, w)
+
+
+class FromText(unittest.TestCase):
+    def test_words(self):
+        from cadfabric.arch.lift_reception import wants_from_text as w
+        self.assertEqual(w("Khách sạn 5 tầng có thang máy và quầy lễ tân"), {"has_lift": True, "has_reception": True})
+        self.assertEqual(w("nhà phố 4 tầng, không có thang máy"), {"has_lift": False, "has_reception": False})
+        self.assertEqual(w("nhà phố 4 tầng"), {"has_lift": False, "has_reception": False})
+        self.assertEqual(w("Hotel with elevator"), {"has_lift": True, "has_reception": False})
+
+    def test_brief_drives_the_planner_but_params_win(self):
+        p = {"building_type": "mini_hotel", "name": "h", "width_mm": 10000, "depth_mm": 26000, "floors": 5}
+        s = N.compile_building_program_to_spec(dict(p), project_id="T", adaptive_brief={"has_lift": True})
+        self.assertEqual(s["lift_provision"]["status"], "da_dat")
+        s = N.compile_building_program_to_spec(dict(p, has_lift=False), project_id="T", adaptive_brief={"has_lift": True})
+        self.assertNotIn("lift_provision", s)

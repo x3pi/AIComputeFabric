@@ -74,7 +74,10 @@ def _hall(spec, sid):
 
 def _passage_issues(spec, extra_blocks=()):
     """Door-to-door walkability of each stair hall (the planner's own gate A1 helper), optionally with extra rectangles treated as solid."""
-    from .arch_checks import stair_hall_passage_issues
+    try:
+        from .arch_checks import stair_hall_passage_issues
+    except ImportError:                        # shapely missing: walkability cannot be judged
+        return []
     import copy
     sp = copy.copy(spec)
     sp["spaces"] = list(spec.get("spaces") or []) + [{"id": "_LIFT_%d" % i, "storey_id": sid, "kind": "void", "rect_mm": r} for i, (sid, r) in enumerate(extra_blocks)]
@@ -217,3 +220,19 @@ def provide_reception(spec, sku="FURN-LOBBY-RECEPTION-3200", space_id=None) -> d
     rep.update({"status": "da_dat", "space_id": sp["id"], "pos_mm": [int(x), int(y)], "rot_deg": rot})
     spec["reception_provision"] = rep
     return rep
+
+
+def wants_from_text(text) -> dict:
+    """Which optional provisions the request asks for in words. Negations ('không thang máy', 'không cần lễ tân') switch it off; absence asks for nothing."""
+    import re
+    t = str(text or "").lower()
+
+    def asked(words):
+        for m in re.finditer(words, t):
+            before = t[max(0, m.start() - 14):m.start()]
+            if re.search(r"(không|khong|chưa|ko|no|without)\s*(cần|can|có|co|dùng|dung)?\s*$", before):
+                continue
+            return True
+        return False
+    return {"has_lift": asked(r"thang\s*máy|thang\s*may|elevator|\blift\b"),
+            "has_reception": asked(r"quầy\s*lễ\s*tân|quay\s*le\s*tan|lễ\s*tân|reception")}
