@@ -3456,6 +3456,8 @@ def make_handler(sess, token, hosts, data_dir):
             elif u.path == "/api/arch/glb":
                 code_g, body_g, ct_g = web_arch.glb_file(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query))
                 return self._send(code_g, body_g, ct_g, (("Cache-Control", "private, max-age=3600"),) if code_g == 200 else ())
+            elif u.path == "/api/arch/furnish/snap":
+                return self._send(*web_arch.furnish_snap(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
             elif u.path == "/api/arch/furnish/models":
                 return self._send(*web_arch.furnish_models(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
             elif u.path == "/api/arch/furnish/fit":

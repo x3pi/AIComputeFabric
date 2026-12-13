@@ -1123,6 +1123,47 @@ def furnish_use_model(sess, project_dir: str, body: dict):
     return 200, {"ok": True, **res}
 
 
+def furnish_snap(sess, project_dir: str, query: dict):
+    """Live preview while dragging: where would the item land, and is that allowed? (fast: positions only, no gates). Query: rev, x, y, and either
+    sku + storey_id (adding) or move_id (moving an existing item); optional rot, snap=0 to switch snapping off."""
+    _e = _any_editor_role(sess)
+    if _e:
+        return _e
+    pd, rev, spec, err = _furnish_spec(project_dir, (query.get("rev") or [""])[0])
+    if err:
+        return err
+    from .arch import chat_edit, furnish
+    q = lambda k, d="": (query.get(k) or [d])[0]
+    try:
+        x, y = float(q("x")), float(q("y"))
+    except ValueError:
+        return 400, {"error": "toạ độ không hợp lệ"}
+    rot = q("rot")
+    rot = int(float(rot)) if rot not in ("",) else None
+    mid = q("move_id")
+    if mid:
+        fx = next((f for f in spec.get("fixtures") or [] if f.get("id") == mid), None)
+        if fx is None:
+            return 200, {"ok": False, "errors": ["không tìm thấy món"]}
+        sku, storey = fx["sku"], fx["storey_id"]
+        rot = rot if rot is not None else fx.get("rot_deg")
+    else:
+        sku, storey = q("sku"), q("storey_id")
+        if sku not in furnish._items():
+            return 200, {"ok": False, "errors": ["không có món này trong danh mục"]}
+    pose = furnish.snap_pose(spec, storey, sku, x, y, rot) if q("snap", "1") != "0" else {"pos_mm": [round(x / 50) * 50, round(y / 50) * 50], "rot_deg": int(rot or 0), "snapped": ""}
+    sp = chat_edit._space_at(spec, storey, pose["pos_mm"][0], pose["pos_mm"][1])
+    if sp is None:
+        return 200, {"ok": False, "errors": ["ngoài phòng"], **pose}
+    if mid:
+        patch = {"operations": [{"op": "move_element", "target_id": mid, "pos_mm": pose["pos_mm"], "rot_deg": pose["rot_deg"]}]}
+    else:
+        patch = furnish.add_patch(spec, sp["id"], sku, pose["pos_mm"], pose["rot_deg"])
+    errs = [e["error"] for e in chat_edit.validate_patch(spec, patch)]
+    fp = (furnish._items().get(sku) or {}).get("bbox_mm")
+    return 200, {"ok": not errs, "errors": errs[:3], "bbox_mm": fp, "z": (spec.get("storeys") and next((s_.get("elevation_mm") or 0 for s_ in spec["storeys"] if s_["id"] == storey), 0)) or 0, **pose}
+
+
 def furnish_propose(sess, project_dir: str, body: dict):
     """Turn a customer's click into a patch and preview it (nothing written): body {rev, kind: swap|add|remove, target_id | space_id, sku}."""
     _e = _any_editor_role(sess)
@@ -1142,7 +1183,19 @@ def furnish_propose(sess, project_dir: str, body: dict):
             pv = chat_edit.preview(spec, patch, pd)
         elif kind == "move":
             rot = body.get("rot_deg")
+            if body.get("snap") and body.get("pos_mm"):            # dragged: land where the snap says (against a wall, back to it)
+                fx = next((f for f in spec.get("fixtures") or [] if f.get("id") == str(body.get("target_id") or "")), None)
+                if fx is None:
+                    return 200, {"ok": False, "error": "không tìm thấy món cần dời"}
+                pose = furnish.snap_pose(spec, fx["storey_id"], fx["sku"], float(body["pos_mm"][0]), float(body["pos_mm"][1]), rot if rot is not None else fx.get("rot_deg"))
+                body = dict(body, dx_mm=pose["pos_mm"][0] - fx["pos_mm"][0], dy_mm=pose["pos_mm"][1] - fx["pos_mm"][1], rot_deg=pose["rot_deg"])
+                rot = body["rot_deg"]
             patch = furnish.move_patch(str(body.get("target_id") or ""), _num_or0(body.get("dx_mm")), _num_or0(body.get("dy_mm")), None if rot is None else _num_or0(rot))
+            pv = chat_edit.preview(spec, patch, pd)
+        elif kind == "replace":
+            if (furnish._items().get(str(body.get("sku") or "")) or {}).get("category") not in furnish.ADD_CATEGORIES:
+                return 200, {"ok": False, "error": "món này không đặt vào phòng được"}
+            patch = furnish.replace_patch(spec, str(body.get("target_id") or ""), str(body.get("sku") or ""))
             pv = chat_edit.preview(spec, patch, pd)
         elif kind == "palette":
             patch = furnish.palette_patch(str(body.get("key") or ""), str(body.get("hex") or ""))
@@ -1158,7 +1211,10 @@ def furnish_propose(sess, project_dir: str, body: dict):
                 sp = _chat_edit._space_at(spec, str(body.get("storey_id") or ""), px, py)
                 if sp is None:
                     return 200, {"ok": False, "error": "chỗ bạn thả không nằm trong phòng nào của tầng này"}
-                patch = furnish.add_patch(spec, sp["id"], str(body.get("sku") or ""), (round(px / 50) * 50, round(py / 50) * 50), int(body.get("rot_deg") or 0))
+                rot_in = body.get("rot_deg")
+                pose = (furnish.snap_pose(spec, str(body.get("storey_id") or ""), str(body.get("sku") or ""), px, py, rot_in) if body.get("snap", True)
+                        else {"pos_mm": [round(px / 50) * 50, round(py / 50) * 50], "rot_deg": int(rot_in or 0)})
+                patch = furnish.add_patch(spec, sp["id"], str(body.get("sku") or ""), pose["pos_mm"], pose["rot_deg"])
                 r = {"patch": patch, "preview": chat_edit.preview(spec, patch, pd)}
             else:
                 r = furnish.propose_add(spec, str(body.get("space_id") or ""), str(body.get("sku") or ""), pd)

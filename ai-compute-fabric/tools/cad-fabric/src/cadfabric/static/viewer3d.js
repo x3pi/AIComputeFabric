@@ -928,7 +928,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     scene.updateMatrixWorld(true);
     const groups = new Map();
     for (const entry of parsed.partsMap.values()) {
-      if (!entry.wrap.visible || (entry.userOff && entry.userOff.lengthSq() > 0) || entry === (dragState && dragState.entry)) continue;
+      if (!entry.wrap.visible || (entry.userOff && entry.userOff.lengthSq() > 0) || entry.userRotated || entry === (dragState && dragState.entry)) continue;
       for (const m of entry.meshes) {
         const bm = m.userData.baseMat;
         if (!bm || bm.transparent || !m.geometry.attributes.position) continue;      // glass keeps its own order: merged transparency would sort wrongly
@@ -1860,6 +1860,10 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   scene.add(ghostGroup);
   const ghostMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.55, depthWrite: false });
   const ghostEdge = new THREE.LineBasicMaterial({ color: 0xb45309 });
+  const ghostOk = new THREE.MeshStandardMaterial({ color: 0x22c55e, transparent: true, opacity: 0.6, depthWrite: false });
+  const ghostBad = new THREE.MeshStandardMaterial({ color: 0xef4444, transparent: true, opacity: 0.6, depthWrite: false });
+  const ghostOkEdge = new THREE.LineBasicMaterial({ color: 0x15803d });
+  const ghostBadEdge = new THREE.LineBasicMaterial({ color: 0xb91c1c });
   const dragPlane = new THREE.Plane();
   const dragPt = new THREE.Vector3(), dragStart = new THREE.Vector3();
   const groundAt = (clientX, clientY, out) => {
@@ -1907,6 +1911,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     showTip(d.id, ev.clientX, ev.clientY, getCanvasRect(), (d.dx || d.dy) ? `· dời ${Math.abs(d.dx / 10)} cm ${d.dx >= 0 ? "đông" : "tây"}, ${Math.abs(d.dy / 10)} cm ${d.dy >= 0 ? "bắc" : "nam"}` : "");
     tip.hidden = false;
     kickLoop(80);
+    if (typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, d.dx, d.dy, { alt: !!ev.altKey, x: ev.clientX, y: ev.clientY });
     ev.stopImmediatePropagation();
   };
   const onMoveUp = (ev) => {
@@ -1920,7 +1925,8 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     tip.hidden = true;
     noClickUntil = performance.now() + 400;
     visVersion++;
-    if (d.dx || d.dy) { if (typeof moveCfg.onMove === "function") moveCfg.onMove(d.id, d.dx, d.dy); }
+    if (typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, 0, 0, { end: true });
+    if (d.dx || d.dy) { if (typeof moveCfg.onMove === "function") moveCfg.onMove(d.id, d.dx, d.dy, { alt: !!ev.altKey }); }
     else { d.entry.userOff.copy(d.base); d.entry.wrap.position.copy(d.entry.localExplodeDir).multiplyScalar(explodeAmt * 0.9).add(d.entry.userOff); updateSceneMatrices(); }
     kickLoop(80);
     ev.stopImmediatePropagation();
@@ -2027,6 +2033,9 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
         if (!entry.userOff) entry.userOff = new THREE.Vector3();
         const dx = o ? o.dx * k : 0, dy = o ? o.dy * k : 0;
         if (zUp) entry.userOff.set(dx, dy, 0); else entry.userOff.set(dx, 0, -dy);
+        const rr = ((o && o.drot) || 0) * Math.PI / 180;
+        if (zUp) entry.wrap.rotation.z = rr; else entry.wrap.rotation.y = rr;
+        entry.userRotated = rr !== 0;
         entry.wrap.position.copy(entry.localExplodeDir).multiplyScalar(explodeAmt * 0.9).add(entry.userOff);
       }
       visVersion++;
@@ -2038,8 +2047,8 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       const k = 1 / unitScale;
       for (const g of list || []) {
         const geo = new THREE.BoxGeometry(g.w * k, g.h * k, g.d * k);
-        const mesh = new THREE.Mesh(geo, ghostMat);
-        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), ghostEdge);
+        const mesh = new THREE.Mesh(geo, g.state === "ok" ? ghostOk : g.state === "bad" ? ghostBad : ghostMat);
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), g.state === "ok" ? ghostOkEdge : g.state === "bad" ? ghostBadEdge : ghostEdge);
         const grp = new THREE.Group();
         grp.add(mesh); grp.add(edges);
         grp.name = "ghost:" + g.id;

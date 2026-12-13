@@ -170,3 +170,73 @@ class TestDropToAdd(Base):
     def test_storeys_carry_their_elevation_for_the_3d_drop(self):
         base = json.load(open(os.path.join(self.pd, "revisions/rev1/design_spec.json")))
         self.assertTrue(all("elevation_mm" in s for s in furnish.state(base)["storeys"]))
+
+
+class TestSnapAndReplace(Base):
+    """Room SP-BED is [0, 0, 4000, 6000] on F1; WALL_GAP is 60 mm; a bed is [1300, 2050, 900] (FURN-BED-SINGLE-1200)."""
+
+    def _spec(self):
+        return json.load(open(os.path.join(self.pd, "revisions/rev1/design_spec.json")))
+
+    def test_an_item_dropped_near_a_wall_goes_against_it_back_to_the_wall(self):
+        spec = self._spec()
+        p = furnish.snap_pose(spec, "F1", "FURN-BED-SINGLE-1200", 2013, 1230)            # south wall: y = 0; back edge is ~200 mm away
+        self.assertEqual((p["snapped"], p["rot_deg"], p["pos_mm"]), ("wall:south", 0, [2000, 1100]))
+        p = furnish.snap_pose(spec, "F1", "FURN-BED-SINGLE-1200", 2013, 4700)            # north wall (y = 6000)
+        self.assertEqual((p["snapped"], p["rot_deg"]), ("wall:north", 180))
+        p = furnish.snap_pose(spec, "F1", "FURN-BED-SINGLE-1200", 1000, 3000)            # west wall: x = 0
+        self.assertEqual((p["snapped"], p["rot_deg"]), ("wall:west", -90))
+
+    def test_far_from_every_wall_it_only_snaps_to_the_grid_and_keeps_its_rotation(self):
+        spec = self._spec()
+        p = furnish.snap_pose(spec, "F1", "FURN-TV-55", 2013, 3187, rot=90)
+        self.assertEqual((p["snapped"], p["rot_deg"], p["pos_mm"]), ("", 90, [2000, 3200]))
+
+    def test_a_point_outside_every_room_is_only_rounded_and_never_raises(self):
+        p = furnish.snap_pose(self._spec(), "F1", "FURN-TV-55", 90000, 90000)
+        self.assertEqual(p["snapped"], "")
+
+    def test_replace_puts_the_new_item_in_the_same_place_and_direction(self):
+        spec = self._spec()
+        fx = spec["fixtures"][0]
+        patch = furnish.replace_patch(spec, fx["id"], "FURN-TV-55")
+        self.assertEqual([o["op"] for o in patch["operations"]], ["remove_element", "add_fixture"])
+        self.assertEqual(patch["operations"][1]["pos_mm"], fx["pos_mm"][:2])
+        self.assertEqual(patch["operations"][1]["rot_deg"], int(fx.get("rot_deg") or 0))
+        with self.assertRaises(ValueError):
+            furnish.replace_patch(spec, "FX-NOPE", "FURN-TV-55")
+
+    def test_live_preview_endpoint_says_where_it_lands_and_why_it_cannot(self):
+        web_arch.set_request_role("guest", "Khách")
+        s = mock.Mock(local=False, cfg={})
+        ok = web_arch.furnish_snap(s, self.pd, {"rev": ["rev1"], "sku": ["FURN-BED-SINGLE-1200"], "storey_id": ["F1"], "x": ["2013"], "y": ["1230"]})[1]
+        self.assertEqual((ok["snapped"], ok["pos_mm"], ok["rot_deg"]), ("wall:south", [2000, 1100], 0))
+        out = web_arch.furnish_snap(s, self.pd, {"rev": ["rev1"], "sku": ["FURN-BED-SINGLE-1200"], "storey_id": ["F1"], "x": ["90000"], "y": ["1"]})[1]
+        self.assertFalse(out["ok"])
+        off = web_arch.furnish_snap(s, self.pd, {"rev": ["rev1"], "sku": ["FURN-BED-SINGLE-1200"], "storey_id": ["F1"], "x": ["2013"], "y": ["1230"], "snap": ["0"]})[1]
+        self.assertEqual(off["snapped"], "")
+
+    def test_replace_goes_through_propose_and_snap_through_move(self):
+        web_arch.set_request_role("staff", "KTS")
+        s = mock.Mock(local=True, cfg={})
+        spec = self._spec()
+        fx = spec["fixtures"][0]
+        code, d = web_arch.furnish_propose(s, self.pd, {"rev": "rev1", "kind": "replace", "target_id": fx["id"], "sku": "FURN-TV-55"})
+        self.assertEqual(code, 200, d)
+        self.assertEqual([o["op"] for o in d["patch"]["operations"]], ["remove_element", "add_fixture"])
+        code, d = web_arch.furnish_propose(s, self.pd, {"rev": "rev1", "kind": "move", "target_id": fx["id"], "snap": True, "pos_mm": [2013, 1230]})
+        self.assertEqual(code, 200, d)
+        op = d["patch"]["operations"][0]
+        self.assertEqual(op["op"], "move_element")
+        self.assertIn("rot_deg", op)
+
+
+class TestRotationMark(Base):
+    def test_a_rotated_item_is_marked_with_its_built_rotation(self):
+        base = json.load(open(os.path.join(self.pd, "revisions/rev1/design_spec.json")))
+        fx = base["fixtures"][0]
+        from cadfabric.arch import spec_schema
+        working = spec_schema.apply_spec_patch(base, {"operations": [{"op": "move_element", "target_id": fx["id"], "dx_mm": 0, "dy_mm": 0, "rot_deg": 90}]})
+        st = furnish.annotate_base(furnish.state(working), base)
+        it = next(i for s in st["storeys"] for r in s["rooms"] for i in r["items"] if i["id"] == fx["id"])
+        self.assertEqual((it["rot_deg"], it["base_rot_deg"]), (90, int(fx.get("rot_deg") or 0)))

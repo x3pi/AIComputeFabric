@@ -146,6 +146,8 @@ def annotate_base(st: dict, base: dict) -> dict:
                     it["base_pos_mm"] = list(b["pos_mm"][:2])
                 if b.get("sku") != it["sku"]:
                     it["base_sku"] = b["sku"]
+                if int(b.get("rot_deg") or 0) != int(it.get("rot_deg") or 0):
+                    it["base_rot_deg"] = int(b.get("rot_deg") or 0)
     return st
 
 
@@ -265,6 +267,52 @@ def candidates(spec: dict, space_id: str, sku: str) -> list:
             out.append((rank, abs(c - mid), int(x), int(y), rot))
     out.sort()
     return [(x, y, rot) for _r, _c, x, y, rot in out]
+
+
+def snap_pose(spec: dict, storey_id: str, sku: str, x: float, y: float, rot=None) -> dict:
+    """Where an item dropped / dragged at (x, y) really goes: when its back would be within `edit.snap_wall_mm` of a wall of the room it is in, it is
+    put against that wall with its back to it (same convention as `candidates`); otherwise it stays where it is (5 cm grid) with the rotation it has.
+    -> {pos_mm: [x, y], rot_deg, snapped: '' | 'wall:<south|north|west|east>'}. Pure; a point outside every room is only rounded."""
+    from .. import tunables
+    cat = _items()
+    sp = chat_edit._space_at(spec, storey_id, x, y)
+    it = cat.get(sku) or {}
+    bb = it.get("bbox_mm")
+    rot0 = int(rot) if rot is not None else 0
+    plain = {"pos_mm": [int(round(x / 50) * 50), int(round(y / 50) * 50)], "rot_deg": rot0, "snapped": ""}
+    if sp is None or not bb:
+        return plain
+    reach = float(tunables.get("edit.snap_wall_mm"))
+    rx, ry, rw, rd = [float(v) for v in sp["rect_mm"]]
+    w0, d0 = float(bb[0]), float(bb[1])
+    best = None
+    for side, r in (("south", 0), ("north", 180), ("west", -90), ("east", 90)):
+        dist = {"south": y - ry, "north": ry + rd - y, "west": x - rx, "east": rx + rw - x}[side]
+        gap = dist - d0 / 2 - WALL_GAP_MM
+        if gap <= reach and (best is None or gap < best[0]):
+            best = (gap, side, r)
+    if best is None:
+        return plain
+    _g, side, r = best
+    off = WALL_GAP_MM + d0 / 2
+    clamp = lambda v, lo, hi: (lo + hi) / 2 if lo > hi else min(max(v, lo), hi)
+    if side in ("south", "north"):
+        cx = clamp(x, rx + WALL_GAP_MM + w0 / 2, rx + rw - WALL_GAP_MM - w0 / 2)
+        pos = (cx, ry + off if side == "south" else ry + rd - off)
+    else:
+        cy = clamp(y, ry + WALL_GAP_MM + w0 / 2, ry + rd - WALL_GAP_MM - w0 / 2)
+        pos = (rx + off if side == "west" else rx + rw - off, cy)
+    return {"pos_mm": [int(round(pos[0] / 50) * 50), int(round(pos[1] / 50) * 50)], "rot_deg": r, "snapped": "wall:" + side}
+
+
+def replace_patch(spec: dict, target_id: str, sku: str) -> dict:
+    """Put another catalog item exactly where `target_id` stands (same place, same direction): remove, then add. Works across categories."""
+    fx = next((f for f in spec.get("fixtures") or [] if f.get("id") == target_id), None)
+    if fx is None:
+        raise ValueError("không tìm thấy món '%s'" % target_id)
+    return {"operations": [{"op": "remove_element", "target_id": target_id},
+                           {"op": "add_fixture", "sku": sku, "storey_id": fx["storey_id"], "pos_mm": [int(fx["pos_mm"][0]), int(fx["pos_mm"][1])],
+                            "rot_deg": int(fx.get("rot_deg") or 0)}], "note": "Khách thay món bằng món khác"}
 
 
 def add_patch(spec: dict, space_id: str, sku: str, pos=None, rot=0) -> dict:
