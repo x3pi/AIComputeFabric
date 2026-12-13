@@ -189,12 +189,37 @@ class TestSnapAndReplace(Base):
 
     def test_far_from_every_wall_it_only_snaps_to_the_grid_and_keeps_its_rotation(self):
         spec = self._spec()
+        spec["fixtures"] = []                                                              # no neighbour to line up with
         p = furnish.snap_pose(spec, "F1", "FURN-TV-55", 2013, 3187, rot=90)
         self.assertEqual((p["snapped"], p["rot_deg"], p["pos_mm"]), ("", 90, [2000, 3200]))
 
     def test_a_point_outside_every_room_is_only_rounded_and_never_raises(self):
         p = furnish.snap_pose(self._spec(), "F1", "FURN-TV-55", 90000, 90000)
         self.assertEqual(p["snapped"], "")
+
+    def _with_neighbour(self, x=2000, y=3000, rot=0, sku="FURN-TV-55"):
+        spec = self._spec()
+        spec["fixtures"] = [{"id": "NB", "storey_id": "F1", "sku": sku, "pos_mm": [x, y], "rot_deg": rot}]
+        return spec
+
+    def test_an_item_near_a_neighbour_lines_up_with_its_centre_line(self):
+        spec = self._with_neighbour(2000, 3000)                                            # neighbour centre x = 2000
+        p = furnish.snap_pose(spec, "F1", "FURN-TV-55", 2100, 4200)                        # 100 mm off -> within 150
+        self.assertEqual(p["pos_mm"][0], 2000)
+        self.assertEqual(p["aligned"][0]["with"], "NB")
+        p = furnish.snap_pose(spec, "F1", "FURN-TV-55", 2300, 4200)                        # 300 mm off -> grid only
+        self.assertEqual((p["pos_mm"][0], p["aligned"]), (2300, []))
+
+    def test_the_moved_item_does_not_line_up_with_itself(self):
+        spec = self._with_neighbour(2000, 3000)
+        p = furnish.snap_pose(spec, "F1", "FURN-TV-55", 2100, 4200, None, "NB")
+        self.assertEqual((p["pos_mm"][0], p["aligned"]), (2100, []))
+
+    def test_alignment_never_moves_an_item_off_the_wall_it_is_against(self):
+        spec = self._with_neighbour(2000, 3000, sku="FURN-BED-SINGLE-1200")
+        p = furnish.snap_pose(spec, "F1", "FURN-BED-SINGLE-1200", 2060, 1230)              # south wall; along-wall x may align, y stays on the wall
+        self.assertEqual((p["snapped"], p["pos_mm"][1]), ("wall:south", 1100))
+        self.assertEqual(p["pos_mm"][0], 2000)
 
     def test_replace_puts_the_new_item_in_the_same_place_and_direction(self):
         spec = self._spec()

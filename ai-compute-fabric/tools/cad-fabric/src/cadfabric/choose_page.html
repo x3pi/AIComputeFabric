@@ -152,7 +152,7 @@ let GH_BASE=[],GH_PREV=null,PVQ=0,PVT=0,ROT=null,LASTDRAG=null;
 function setPrev(g){GH_PREV=g;if(H3&&H3.setGhosts)H3.setGhosts(GH_BASE.concat(g?[g]:[]))}
 async function liveSnap(q,bbox){const my=++PVQ,r=await api("/api/arch/furnish/snap?"+new URLSearchParams(q)),d=r.d||{};if(my!==PVQ)return null;
  if(d.pos_mm&&(d.bbox_mm||bbox)){const b=d.bbox_mm||bbox;setPrev({id:"preview",x:d.pos_mm[0],y:d.pos_mm[1],z:d.z||0,w:b[0],d:b[1],h:b[2],rot:d.rot_deg||0,state:d.ok?"ok":"bad"})}else setPrev(null);
- if($("vnote"))$("vnote").textContent=d.ok?(d.snapped?"Sát tường, quay lưng vào tường · giữ Alt để không hút · R để xoay":"Thả để đặt · R để xoay · Alt tắt hút tường"):(d.errors&&d.errors[0]?"Chưa đặt được: "+d.errors[0]:"");return d}
+ if($("vnote"))$("vnote").textContent=d.ok?((d.snapped?"Sát tường, quay lưng vào tường":"Thả để đặt")+((d.aligned||[]).length?" · thẳng hàng "+d.aligned.map(g=>(g.axis=="x"?"cột":"hàng")+" "+g.on+" với "+g.with).join(", "):"")+" · R xoay · Alt tắt hút"):(d.errors&&d.errors[0]?"Chưa đặt được: "+d.errors[0]:"");return d}
 function applyBasket3d(){removedIds=new Set();for(const it of BK.items||[])for(const op of it.ops||[])if(op.op=="remove_element")removedIds.add(op.target_id);
  const off={},gh=[];if(S&&(BK.items||[]).length)for(const st of S.storeys)for(const r of st.rooms)for(const it of r.items){
   if(it.base_sku)removedIds.add(it.id);

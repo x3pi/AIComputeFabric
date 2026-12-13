@@ -745,6 +745,13 @@
       "min": 0,
       "unit": "mm",
       "doc": "Khi kéo/thả một món, nếu mặt lưng của món cách tường không quá giá trị này thì tự hút sát tường và quay lưng vào tường (arch/furnish.py::snap_pose). Giữ phím Alt khi kéo để tắt."
+    },
+    "edit.snap_align_mm": {
+      "value": 150,
+      "type": "int",
+      "min": 0,
+      "unit": "mm",
+      "doc": "Khi kéo/thả một món, nếu tâm hoặc mép của món cách tâm/mép của món bên cạnh không quá giá trị này thì tự căn thẳng hàng (arch/furnish.py::_align). Đặt 0 để tắt. Giữ Alt khi kéo để tắt."
     }
   }
 }

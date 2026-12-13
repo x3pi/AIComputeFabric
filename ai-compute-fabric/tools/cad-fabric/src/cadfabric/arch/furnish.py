@@ -269,17 +269,18 @@ def candidates(spec: dict, space_id: str, sku: str) -> list:
     return [(x, y, rot) for _r, _c, x, y, rot in out]
 
 
-def snap_pose(spec: dict, storey_id: str, sku: str, x: float, y: float, rot=None) -> dict:
+def snap_pose(spec: dict, storey_id: str, sku: str, x: float, y: float, rot=None, exclude_id: str = "") -> dict:
     """Where an item dropped / dragged at (x, y) really goes: when its back would be within `edit.snap_wall_mm` of a wall of the room it is in, it is
     put against that wall with its back to it (same convention as `candidates`); otherwise it stays where it is (5 cm grid) with the rotation it has.
-    -> {pos_mm: [x, y], rot_deg, snapped: '' | 'wall:<south|north|west|east>'}. Pure; a point outside every room is only rounded."""
+    Then, on the axes the wall does not fix, its centre or an edge lines up with a neighbour's within `edit.snap_align_mm` (`exclude_id` = the item being moved).
+    -> {pos_mm: [x, y], rot_deg, snapped: '' | 'wall:<side>', aligned: [{axis, with, mm}]}. Pure; a point outside every room is only rounded."""
     from .. import tunables
     cat = _items()
     sp = chat_edit._space_at(spec, storey_id, x, y)
     it = cat.get(sku) or {}
     bb = it.get("bbox_mm")
     rot0 = int(rot) if rot is not None else 0
-    plain = {"pos_mm": [int(round(x / 50) * 50), int(round(y / 50) * 50)], "rot_deg": rot0, "snapped": ""}
+    plain = {"pos_mm": [int(round(x / 50) * 50), int(round(y / 50) * 50)], "rot_deg": rot0, "snapped": "", "aligned": []}
     if sp is None or not bb:
         return plain
     reach = float(tunables.get("edit.snap_wall_mm"))
@@ -292,7 +293,7 @@ def snap_pose(spec: dict, storey_id: str, sku: str, x: float, y: float, rot=None
         if gap <= reach and (best is None or gap < best[0]):
             best = (gap, side, r)
     if best is None:
-        return plain
+        return _align(spec, storey_id, plain, bb, exclude_id, free=("x", "y"), fx=(x, y))
     _g, side, r = best
     off = WALL_GAP_MM + d0 / 2
     clamp = lambda v, lo, hi: (lo + hi) / 2 if lo > hi else min(max(v, lo), hi)
@@ -302,7 +303,41 @@ def snap_pose(spec: dict, storey_id: str, sku: str, x: float, y: float, rot=None
     else:
         cy = clamp(y, ry + WALL_GAP_MM + w0 / 2, ry + rd - WALL_GAP_MM - w0 / 2)
         pos = (rx + off if side == "west" else rx + rw - off, cy)
-    return {"pos_mm": [int(round(pos[0] / 50) * 50), int(round(pos[1] / 50) * 50)], "rot_deg": r, "snapped": "wall:" + side}
+    out = {"pos_mm": [int(round(pos[0] / 50) * 50), int(round(pos[1] / 50) * 50)], "rot_deg": r, "snapped": "wall:" + side, "aligned": []}
+    return _align(spec, storey_id, out, bb, exclude_id, free=("x",) if side in ("south", "north") else ("y",), fx=(x, y))
+
+
+def _align(spec, storey_id, pose, bb, exclude_id, free, fx):
+    """Pull the free axes of `pose` onto a neighbour's centre line or edge (guide lines), if one is within `edit.snap_align_mm` of where the item
+    really is (`fx`, not the 5 cm rounded spot). Footprints turn with the item's rotation. Nearest guide wins per axis."""
+    from .. import tunables
+    reach = float(tunables.get("edit.snap_align_mm"))
+    if reach <= 0:
+        return pose
+    half = lambda b, r: ((b[1] / 2, b[0] / 2) if int(r or 0) % 180 else (b[0] / 2, b[1] / 2))
+    mw, md = half(bb, pose["rot_deg"])
+    for axis, i in (("x", 0), ("y", 1)):
+        if axis not in free:
+            continue
+        me = (mw, md)[i]
+        best = None
+        for f in spec.get("fixtures") or []:
+            if f.get("storey_id") != storey_id or f.get("id") == exclude_id:
+                continue
+            nb = (_items().get(f.get("sku")) or {}).get("bbox_mm")
+            if not nb or not f.get("pos_mm"):
+                continue
+            nh = half(nb, f.get("rot_deg"))[i]
+            c = float(f["pos_mm"][i])
+            for kind, target, mine in (("tâm", c, 0.0), ("mép −", c - nh, -me), ("mép +", c + nh, me)):
+                d = abs((target - mine) - fx[i])
+                if d <= reach and (best is None or d < best[0]):
+                    best = (d, target - mine, f["id"], kind)
+        if best:
+            v = int(round(best[1]))
+            pose = dict(pose, pos_mm=[v, pose["pos_mm"][1]] if i == 0 else [pose["pos_mm"][0], v],
+                        aligned=pose["aligned"] + [{"axis": axis, "with": best[2], "on": best[3], "mm": v}])
+    return pose
 
 
 def replace_patch(spec: dict, target_id: str, sku: str) -> dict:
