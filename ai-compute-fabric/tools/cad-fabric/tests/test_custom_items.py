@@ -1,0 +1,111 @@
+"""Library 3D models in the furnishing editor: a model becomes a catalog item with its real size, goes through the same checks, and only the architect can add it."""
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from unittest import mock
+
+from cadfabric import web_arch
+from cadfabric.arch import custom_items as CI, chat_edit, furnish
+from cadfabric.arch.archviz import registry
+from tests.test_change_set import make_project
+
+REC = {"mod_armchair_01": {"asset_id": "mod_armchair_01", "category": "furniture.armchair", "kind": "model_3d", "license_id": "CC0", "provider": "polyhaven",
+                           "provider_id": "armchair_01", "tags": ["armchair"], "meta": {"dimensions_mm": [800, 900, 850]}},
+       "mod_no_size": {"asset_id": "mod_no_size", "category": "prop.x", "kind": "model_3d", "license_id": "CC0", "meta": {}}}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.office = tempfile.mkdtemp()
+        self.pd = make_project()
+        self.addCleanup(lambda: shutil.rmtree(self.office, ignore_errors=True))
+        self.addCleanup(lambda: shutil.rmtree(self.pd, ignore_errors=True))
+        for p in (mock.patch.dict(os.environ, {"CADFABRIC_OFFICE_DIR": self.office}),
+                  mock.patch.object(registry, "load_approved_registry", lambda cfg=None, allow_redistribution_only=True: dict(REC)),
+                  mock.patch.object(web_arch, "_arch_project", lambda x: self.pd)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(lambda: web_arch.set_request_role(""))
+
+
+class TestRegister(Base):
+    def test_a_library_model_becomes_a_catalog_item_with_its_real_size_and_no_invented_price(self):
+        r = CI.register("mod_armchair_01", "KTS Lan", {}, self.pd)
+        self.assertEqual(r["sku"], "USR-MOD-ARMCHAIR-01")
+        it = chat_edit._catalog()[r["sku"]]
+        self.assertEqual(it["bbox_mm"], [800, 900, 850])
+        self.assertEqual(it["category"], "furniture_loose")
+        self.assertNotIn("price_vnd_demo", it)
+        self.assertEqual(it["asset_id"], "mod_armchair_01")
+        self.assertIn(r["sku"], [c["sku"] for c in furnish.state(json.load(open(os.path.join(self.pd, "revisions/rev1/design_spec.json"))))["catalog"]])
+
+    def test_registering_twice_changes_nothing_and_the_render_choice_is_saved(self):
+        CI.register("mod_armchair_01", "KTS Lan", {}, self.pd)
+        r = CI.register("mod_armchair_01", "Ai đó", {}, self.pd)
+        self.assertTrue(r["existed"])
+        self.assertEqual(chat_edit._catalog()[r["sku"]]["asset_by"], "KTS Lan")
+        ch = json.load(open(os.path.join(self.pd, "inputs", "asset_choices.json"))) if os.path.isfile(os.path.join(self.pd, "inputs", "asset_choices.json")) else None
+        self.assertTrue(ch is None or "sku:" + r["sku"] in json.dumps(ch))
+
+    def test_refuses_unknown_model_missing_size_missing_name_and_bad_id(self):
+        for args in (("mod_nope_99", "A"), ("mod_no_size", "A"), ("mod_armchair_01", "  "), ("../x", "A")):
+            with self.assertRaises(ValueError, msg=args):
+                CI.register(*args, {}, self.pd)
+        self.assertFalse(os.path.isfile(os.path.join(self.office, "catalog.json")))
+
+    def test_the_added_model_goes_through_the_same_room_checks(self):
+        r = CI.register("mod_armchair_01", "KTS Lan", {}, self.pd)
+        spec = json.load(open(os.path.join(self.pd, "revisions/rev1/design_spec.json")))
+        inside = {"operations": [{"op": "add_fixture", "sku": r["sku"], "storey_id": "F1", "pos_mm": [2000, 3800], "rot_deg": 0}]}
+        outside = {"operations": [{"op": "add_fixture", "sku": r["sku"], "storey_id": "F1", "pos_mm": [90000, 3800], "rot_deg": 0}]}
+        self.assertEqual(chat_edit.validate_patch(spec, inside), [])
+        self.assertTrue(chat_edit.validate_patch(spec, outside))
+
+
+class TestEndpoints(Base):
+    def _sess(self, role, local=True):
+        web_arch.set_request_role(role, "x")
+        return mock.Mock(local=local, cfg={})
+
+    def test_only_the_architect_can_make_a_model_usable_and_only_the_architect_sees_the_library(self):
+        for role in ("guest", "remote"):
+            s = self._sess(role)
+            self.assertEqual(web_arch.furnish_use_model(s, self.pd, {"asset_id": "mod_armchair_01", "by": "A"})[0], 403)
+            self.assertEqual(web_arch.furnish_models(s, self.pd, {"q": ["armchair"]})[1]["results"], [])
+        self.assertFalse(os.path.isfile(os.path.join(self.office, "catalog.json")))
+        s = self._sess("staff")
+        code, d = web_arch.furnish_use_model(s, self.pd, {"asset_id": "mod_armchair_01", "by": "KTS Lan"})
+        self.assertEqual((code, d["sku"]), (200, "USR-MOD-ARMCHAIR-01"))
+        self.assertEqual(web_arch.furnish_use_model(s, self.pd, {"asset_id": "mod_no_size", "by": "A"})[0], 400)
+
+    def test_a_guest_can_then_propose_the_item_the_architect_made_available(self):
+        CI.register("mod_armchair_01", "KTS Lan", {}, self.pd)
+        s = self._sess("guest")
+        code, d = web_arch.furnish_propose(s, self.pd, {"rev": "rev1", "kind": "add", "space_id": "SP-BED", "sku": "USR-MOD-ARMCHAIR-01"})
+        self.assertEqual(code, 200, d)
+        self.assertTrue(d["preview"]["ok"], d["preview"])
+        self.assertIsNone(d["price_delta_vnd"])
+
+    def test_online_download_is_refused_away_from_the_server(self):
+        s = self._sess("staff", local=False)
+        code, d = web_arch.furnish_use_model(s, self.pd, {"provider": "polyhaven", "provider_id": "x", "by": "A"})
+        self.assertEqual(code, 403)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestBasketPrice(Base):
+    def test_the_basket_total_names_the_items_that_have_no_price(self):
+        from cadfabric.arch import change_set as C
+        r = CI.register("mod_armchair_01", "KTS Lan", {}, self.pd)
+        spec = json.load(open(os.path.join(self.pd, "revisions/rev1/design_spec.json")))
+        patch = {"operations": [{"op": "add_fixture", "sku": r["sku"], "storey_id": "F1", "pos_mm": [2000, 3800], "rot_deg": 0}]}
+        C.add(self.pd, "rev1", patch, "ghế", "KTS Lan", 0)
+        C.add(self.pd, "rev1", {"operations": [{"op": "add_fixture", "sku": "FURN-TV-55", "storey_id": "F1", "pos_mm": [2000, 3200], "rot_deg": 180}]}, "tv", "KTS Lan", 0)
+        with mock.patch.object(C, "check_sequence", lambda s, i: []):
+            pv = C.preview(self.pd)
+        self.assertEqual(pv["unpriced"], [chat_edit._catalog()[r["sku"]]["name"]])

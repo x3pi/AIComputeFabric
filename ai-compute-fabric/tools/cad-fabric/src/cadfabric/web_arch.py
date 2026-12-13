@@ -1071,6 +1071,51 @@ def furnish_fit(sess, project_dir: str, query: dict):
     return 200, {"ok": True, "no_fit": furnish.fit_check(spec, (query.get("id") or [""])[0])}
 
 
+def furnish_models(sess, project_dir: str, query: dict):
+    """The editor's model search. Library models not yet in the catalog are listed for the architect only (a guest can only pick what
+    is already a catalog item); the online providers are searched only from the server itself (like the studio's own search)."""
+    _e = _any_editor_role(sess)
+    if _e:
+        return _e
+    if role_of(sess) != "staff":
+        return 200, {"results": [], "can_use_library": False}
+    from .arch import custom_items
+    online = (query.get("online") or ["0"])[0] == "1" and sess.local
+    try:
+        rows = custom_items.find((query.get("q") or [""])[0], sess.cfg, online=online)
+    except (OSError, ValueError) as e:
+        return 400, {"error": str(e)[:300]}
+    for r in rows:
+        if r.get("thumbnail_url"):
+            r["thumb"] = "/api/arch/assets/thumb?u=" + urllib.parse.quote(r["thumbnail_url"], safe="")
+    return 200, {"results": rows, "can_use_library": True, "online": online}
+
+
+def furnish_use_model(sess, project_dir: str, body: dict):
+    """Make a library model a catalog item (downloading it first when it is an online result); the page then proposes adding it."""
+    _e = _staff_only(sess)
+    if _e:
+        return _e
+    from .arch import custom_items
+    pd = _arch_project(project_dir)
+    by = str(body.get("by") or "").strip()
+    try:
+        if body.get("asset_id"):
+            res = custom_items.register(str(body["asset_id"]), by, sess.cfg, pd, name=str(body.get("name") or ""))
+        else:
+            if not sess.local:
+                return 403, {"error": "tải mẫu từ internet chỉ làm được tại máy chủ"}
+            if not _IMPORT_LOCK.acquire(blocking=False):
+                return 409, {"error": "đang tải một mẫu khác — chờ xong rồi thử lại"}
+            try:
+                res = custom_items.use_online(str(body.get("provider") or ""), str(body.get("provider_id") or ""), str(body.get("category") or ""), by, sess.cfg, pd)
+            finally:
+                _IMPORT_LOCK.release()
+    except Exception as e:  # noqa: BLE001 - network / provider errors are reported, never crash the handler
+        return 400, {"error": str(e)[:400]}
+    return 200, {"ok": True, **res}
+
+
 def furnish_propose(sess, project_dir: str, body: dict):
     """Turn a customer's click into a patch and preview it (nothing written): body {rev, kind: swap|add|remove, target_id | space_id, sku}."""
     _e = _any_editor_role(sess)
@@ -1117,8 +1162,14 @@ def furnish_propose(sess, project_dir: str, body: dict):
         elif op["op"] == "swap_sku":
             fx = next((f for f in spec.get("fixtures") or [] if f["id"] == op["target_id"]), None)
             delta += int((cat.get(op["new_sku"]) or {}).get("price_vnd_demo") or 0) - int((cat.get((fx or {}).get("sku")) or {}).get("price_vnd_demo") or 0)
-    return 200, {"ok": True, "rev": rev, "patch": patch, "preview": pv, "advice": furnish.advice(spec, patch), "price_delta_vnd": delta,
-                 "price_note": "Giá là giá tạm (DEMO), chưa phải báo giá của nhà cung cấp."}
+    unpriced = [(cat.get(op.get("sku") or op.get("new_sku")) or {}).get("name") or op.get("sku") or op.get("new_sku") for op in patch["operations"]
+                if op["op"] in ("add_fixture", "swap_sku") and (cat.get(op.get("sku") or op.get("new_sku")) or {}).get("price_vnd_demo") is None
+                and (op.get("sku") or op.get("new_sku")) in cat]
+    note = "Giá là giá tạm (DEMO), chưa phải báo giá của nhà cung cấp."
+    if unpriced:
+        note = "Chưa có giá cho: " + "; ".join(unpriced[:3]) + " — chưa tính vào chênh lệch. " + note
+    return 200, {"ok": True, "rev": rev, "patch": patch, "preview": pv, "advice": furnish.advice(spec, patch),
+                 "price_delta_vnd": (None if unpriced and delta == 0 else delta), "price_note": note}
 
 
 def edit_apply(sess, project_dir: str, body: dict):

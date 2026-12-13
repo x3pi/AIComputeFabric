@@ -3197,7 +3197,7 @@ def token_required(sess) -> bool:
     return v if isinstance(v, bool) else (not sess.local)
 
 
-_EDITOR_POST_NAMES = {'/api/arch/edit/propose': 'edit_propose', '/api/arch/edit/apply': 'edit_apply', '/api/arch/furnish/propose': 'furnish_propose', '/api/arch/basket/add': 'basket_add', '/api/arch/basket/remove': 'basket_remove', '/api/arch/basket/clear': 'basket_clear', '/api/arch/basket/commit': 'basket_commit', '/api/arch/revert': 'revert_post', '/api/arch/access/create': 'access_create', '/api/arch/access/revoke': 'access_revoke'}
+_EDITOR_POST_NAMES = {'/api/arch/edit/propose': 'edit_propose', '/api/arch/edit/apply': 'edit_apply', '/api/arch/furnish/propose': 'furnish_propose', '/api/arch/furnish/use_model': 'furnish_use_model', '/api/arch/basket/add': 'basket_add', '/api/arch/basket/remove': 'basket_remove', '/api/arch/basket/clear': 'basket_clear', '/api/arch/basket/commit': 'basket_commit', '/api/arch/revert': 'revert_post', '/api/arch/access/create': 'access_create', '/api/arch/access/revoke': 'access_revoke'}
 
 
 def make_handler(sess, token, hosts, data_dir):
@@ -3456,6 +3456,8 @@ def make_handler(sess, token, hosts, data_dir):
             elif u.path == "/api/arch/glb":
                 code_g, body_g, ct_g = web_arch.glb_file(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query))
                 return self._send(code_g, body_g, ct_g, (("Cache-Control", "private, max-age=3600"),) if code_g == 200 else ())
+            elif u.path == "/api/arch/furnish/models":
+                return self._send(*web_arch.furnish_models(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
             elif u.path == "/api/arch/furnish/fit":
                 return self._send(*web_arch.furnish_fit(sess, sess.cfg.get("workspace") or "", q))
             elif u.path == "/api/arch/furnish":

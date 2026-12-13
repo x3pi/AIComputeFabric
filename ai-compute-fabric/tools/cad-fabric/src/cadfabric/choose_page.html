@@ -138,7 +138,7 @@ async function draw3d(){const host=$("view");if(!S)return;
  if(H3&&H3._rev===S.rev)return;if(H3){try{H3.dispose()}catch(e){}H3=null;host.innerHTML=""}
  const r=await fetch("/api/arch/glb?rev="+S.rev);if(!r.ok){$("vnote").textContent="Chưa có mô hình 3D của bản này (chạy bước Dựng BIM).";return}
  const buf=await r.arrayBuffer();const V=await import("/static/viewer3d.js");
- H3=await V.showGlb(host,buf,{onSelect:id=>pick3d(id),batch:!/[?&]nobatch\b/.test(location.search)});H3._rev=S.rev;
+ H3=await V.showGlb(host,buf,{unitScale:1,onSelect:id=>pick3d(id),batch:!/[?&]nobatch\b/.test(location.search)});H3._rev=S.rev;
  $("vbar").innerHTML=`<button data-f="" class="on">Tất cả tầng</button>`+S.storeys.map(s=>`<button data-f="${esc(s.id)}">${esc(s.id)}</button>`).join("")+`<button id="vx">X-quang</button><button id="vr">Góc nhìn gốc</button>`;
  $("vbar").querySelectorAll("button[data-f]").forEach(b=>b.onclick=()=>{FLOOR=b.dataset.f;$("vbar").querySelectorAll("button[data-f]").forEach(x=>x.classList.toggle("on",x===b));floors3d();if(FLOOR){const i=S.storeys.findIndex(s=>s.id==FLOOR);if(i>=0&&MT=="edit"){tab=i;render()}}});
  $("vx").onclick=()=>{XRAY=!XRAY;H3.setShadingMode&&H3.setShadingMode(XRAY?"xray":"shaded");$("vx").classList.toggle("on",XRAY)};
@@ -194,7 +194,7 @@ function open_(t,h){$("dt").textContent=t;$("db").innerHTML=h;$("dlg").showModal
 $("dx").onclick=()=>$("dlg").close();$("dlg").addEventListener("close",()=>{if(VM==="plan")drawPlan()});
 function cards(list){return '<div class="cards">'+list.map((c,i)=>`<div class="card ${c.is_current?"cur":""}" data-i="${i}"><div class="t">${esc(c.name)}</div>
   <div class="small mut">${(c.bbox_mm||[]).join(" × ")} mm${c.cooling_kw?" · lạnh "+c.cooling_kw+" kW":""}</div>
-  <div class="p">${vnd(c.price_vnd)} <span class="pill">giá tạm</span></div>${c.is_current?'<span class="pill">đang dùng</span>':(c.delta_vnd!=null?'<div class="small">so với hiện tại: '+dlt(c.delta_vnd)+'</div>':"")}</div>`).join("")+'</div>'}
+  <div class="p">${c.price_vnd==null?'<span class="mut small">chưa có giá</span>':vnd(c.price_vnd)+' <span class="pill">giá tạm</span>'}</div>${c.is_current?'<span class="pill">đang dùng</span>':(c.delta_vnd!=null?'<div class="small">so với hiện tại: '+dlt(c.delta_vnd)+'</div>':"")}</div>`).join("")+'</div>'}
 function act(d){if(!editable())return;
  if(d.a=="swap"){const f=findAny(d.id),it=f.it;open_("Đổi: "+it.group_name,'<p class="small mut">Đang dùng: '+esc(it.name)+'</p>'+(it.alternatives.length>1?cards(it.alternatives):'<p class="mut">Không có mẫu khác phù hợp'+(d.op?' cùng kích thước lỗ mở':"")+'.</p>'));
   $("db").querySelectorAll(".card:not(.cur)").forEach(c=>c.onclick=()=>{if(c.classList.contains("nofit"))return;propose({kind:"swap",target_id:d.id,sku:it.alternatives[+c.dataset.i].sku},it.alternatives[+c.dataset.i].name)});
@@ -213,10 +213,27 @@ function moveDlg(id,isOpening){const it=findAny(id).it;MV={dx:0,dy:0,rot:null,st
  const run=()=>propose({kind:"move",target_id:id,dx_mm:MV.dx,dy_mm:MV.dy,rot_deg:MV.rot},"Chỉnh "+(it.name||id),"mvpv");
  $("db").querySelectorAll("button[data-d]").forEach(b=>b.onclick=()=>{const [a,c]=b.dataset.d.split(",").map(Number);MV.dx+=a*MV.step;MV.dy+=c*MV.step;run()});
  $("db").querySelectorAll("button[data-rot]").forEach(b=>b.onclick=()=>{MV.rot=(((MV.rot==null?(it.rot_deg||0):MV.rot)+90+180)%360)-180;run()})}
-function anyDlg(room){open_("Thêm món khác",`<p><input id="q" placeholder="Tìm: tủ, bàn, sofa, ghế, bếp, sen…" style="width:100%"></p><div id="cl"></div>`);
- const draw=()=>{const q=($("q").value||"").toLowerCase();const list=S.catalog.filter(c=>!q||(c.name+" "+c.sku+" "+(c.category||"")).toLowerCase().includes(q)).slice(0,60);
-  $("cl").innerHTML=cards(list);$("cl").querySelectorAll(".card").forEach(c=>c.onclick=()=>propose({kind:"add",space_id:room,sku:list[+c.dataset.i].sku},list[+c.dataset.i].name))};
- $("q").oninput=draw;draw()}
+function anyDlg(room){const arch=ROLE==="staff";
+ open_("Thêm món khác",`<p><input id="q" placeholder="Tìm: tủ, bàn, sofa, ghế, bếp, sen, cây, đèn…" style="width:100%"></p><div id="cl"></div>`+(arch?`<h4 style="margin:14px 0 4px">Mẫu 3D từ kho <span class="small mut" id="mst"></span></h4><div id="ml" class="cards"></div><p id="mnet" class="small"><button id="mnb">🌐 Tìm thêm trên internet (Poly Haven, BlenderKit)</button> <span class="mut">mẫu được tải về kho, có ghi giấy phép</span></p>`:""));
+ const draw=()=>{const q=($("q").value||"").toLowerCase();const list=S.catalog.filter(c=>!q||(c.name+" "+c.sku+" "+(c.category||"")).toLowerCase().includes(q)).slice(0,30);
+  $("cl").innerHTML=list.length?cards(list):'<p class="mut small">Không có món nào trong danh mục khớp.</p>';$("cl").querySelectorAll(".card").forEach(c=>c.onclick=()=>propose({kind:"add",space_id:room,sku:list[+c.dataset.i].sku},list[+c.dataset.i].name))};
+ let T=0,ML=[],seq=0;
+ const models=async(online)=>{if(!arch)return;const my=++seq,q=$("q").value.trim();$("mst").textContent="đang tìm…";
+  const r=await api("/api/arch/furnish/models?q="+encodeURIComponent(q)+"&online="+(online?1:0));if(my!==seq||!$("ml"))return;
+  ML=(r.d&&r.d.results)||[];$("mst").textContent=r.ok?(ML.length?"("+ML.length+")":"(không có kết quả)"):"";
+  if(online&&r.ok&&!r.d.online)$("mst").textContent="(tìm internet chỉ làm được tại máy chủ)";
+  $("ml").innerHTML=ML.map((m,i)=>`<div class="card ${m.usable?"":"nofit"}" data-i="${i}">${m.thumb?`<img src="${esc(m.thumb)}" alt="" loading="lazy" style="width:100%;height:84px;object-fit:contain;background:#f6f7f9;border-radius:6px" onerror="this.remove()">`:""}<div class="t">${esc(m.name||m.asset_id)}</div>
+   <div class="small mut">${m.dimensions_mm?m.dimensions_mm.join(" × ")+" mm":"không có kích thước thật"} · ${m.in_library?"trong kho":esc(m.provider||"internet")}</div>${m.sku?'<span class="pill ok">đã có trong danh mục</span>':(m.usable?"":'<div class="small err">'+esc(m.why_not)+"</div>")}</div>`).join("");
+  $("ml").querySelectorAll(".card").forEach(c=>c.onclick=()=>useModel(ML[+c.dataset.i]))};
+ const useModel=async m=>{if(!m.usable&&!m.sku)return;const by=whoName();if(!by){note("Hãy điền tên người chỉnh ở đầu trang.",0);$("who")&&$("who").focus();return}
+  if(m.sku)return propose({kind:"add",space_id:room,sku:m.sku},m.name);
+  $("mst").textContent=m.in_library?"đang thêm vào danh mục…":"đang tải mẫu về kho…";
+  const r=await api("/api/arch/furnish/use_model",m.in_library?{asset_id:m.asset_id,by,name:m.name}:{provider:m.provider,provider_id:m.provider_id,category:m.category,by});
+  if(!r.ok||r.d.error){$("mst").innerHTML='<span class="err">'+esc(r.d.error||"lỗi")+"</span>";return}
+  S.catalog.push({sku:r.d.sku,name:r.d.name,bbox_mm:r.d.bbox_mm,price_vnd:null,category:"furniture_loose"});
+  propose({kind:"add",space_id:room,sku:r.d.sku},m.name)};
+ $("q").oninput=()=>{draw();clearTimeout(T);T=setTimeout(()=>models(false),350)};draw();
+ if(arch){models(false);$("mnb").onclick=()=>{$("mnb").disabled=true;models(true).then(()=>{$("mnb").disabled=false})}}}
 async function propose(body,label,into){body.rev=S.rev;const box=into?$(into):$("db");box.innerHTML='<p class="mut">Đang kiểm tra với thiết kế…</p>';if(!$("dlg").open)open_(label,"");
  const r=await api("/api/arch/furnish/propose",body);const d=r.d;
  if(!r.ok||d.ok===false){box.innerHTML='<p class="err">'+esc(d.error||(d.preview&&d.preview.errors&&d.preview.errors.map(e=>e.error).join("; "))||"không áp dụng được")+'</p>'+(into?"":'<button id="bk">Chọn món khác</button>');if(!into)$("bk").onclick=()=>$("dlg").close();return}
@@ -259,7 +276,7 @@ async function drawBasket(){const items=BK.items||[];
  $("main").innerHTML='<div class="room"><div class="mut">Đang kiểm tra cả giỏ…</div></div>';
  const r=await api("/api/arch/basket?preview=1");const d=r.d,pv=d.preview||{},g=pv.gates||{},nf=pv.new_failures||[];
  let h=`<div class="room"><h3>Giỏ thay đổi <small>dựa trên ${esc(d.base_rev)}</small></h3>`+items.map(it=>`<div class="bk"><div class="t"><b>${esc(it.label)}</b><div class="small mut">${esc(it.by||"")} ${it.price_delta_vnd?" · "+dlt(it.price_delta_vnd):""}</div></div><button data-rm="${esc(it.id)}" title="Bỏ khỏi giỏ">✕</button></div>`).join("")+`</div>`;
- h+=`<div class="room"><h3>Kiểm tra cả giỏ</h3><p>`+(g.status=="da_kiem"?`<span class="pill ${nf.length?"bad":"ok"}">Cổng quy chuẩn ${g.after_passed}/${g.total} đạt</span>`:'<span class="pill warn">chưa kiểm được cổng</span>')+` Tổng chênh lệch giá: ${dlt(pv.price_delta_vnd)} <span class="small mut">(giá tạm)</span></p>`+
+ h+=`<div class="room"><h3>Kiểm tra cả giỏ</h3><p>`+(g.status=="da_kiem"?`<span class="pill ${nf.length?"bad":"ok"}">Cổng quy chuẩn ${g.after_passed}/${g.total} đạt</span>`:'<span class="pill warn">chưa kiểm được cổng</span>')+` Tổng chênh lệch giá: ${dlt(pv.price_delta_vnd)} <span class="small mut">(giá tạm)</span></p>`+((pv.unpriced||[]).length?`<p class="small" style="color:var(--warn)">Chưa có giá, chưa tính vào tổng: ${pv.unpriced.map(esc).join("; ")}</p>`:"")+
   nf.map(x=>`<p class="err">Trượt ${esc(x.gate)}: ${esc((x.issues||[]).join("; "))}</p>`).join("")+((pv.errors||[]).length?'<p class="err">'+pv.errors.map(e=>esc(e.error)).join("<br>")+"</p>":"")+(pv.stale?'<p class="err">Giỏ dựa trên bản cũ hơn bản mới nhất.</p>':"")+
   ((pv.warnings||[]).length?'<p class="small" style="color:var(--warn)">⚠ '+pv.warnings.map(w=>esc(w.text)).join("<br>⚠ ")+'</p><label class="small"><input type="checkbox" id="ackw"> Tôi đã đọc các cảnh báo trên</label>':"")+
   `<h4 style="margin:10px 0 4px;font-size:14px">Tạo bản mới từ cả giỏ</h4><p><input id="ttl" placeholder="Tên đợt thay đổi, vd: Họp chủ nhà 14/12" style="width:100%"></p><p><input id="why" placeholder="Lý do / ghi chú (tuỳ chọn)" style="width:100%"></p>

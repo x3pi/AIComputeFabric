@@ -167,6 +167,10 @@ def preview(pd: str) -> dict:
     bad = check_sequence(spec, draft["items"])
     out = {"base_rev": draft["base_rev"], "latest": _latest(pd), "stale": draft["base_rev"] != _latest(pd), "items": len(draft["items"]),
            "price_delta_vnd": sum(int(x.get("price_delta_vnd") or 0) for x in draft["items"]), "conflicts": bad}
+    cat = chat_edit._catalog()
+    out["unpriced"] = sorted({(cat[sk].get("name") or sk) for x in draft["items"] for op in x["patch"].get("operations") or []
+                              for sk in [op.get("sku") or op.get("new_sku")] if op.get("op") in ("add_fixture", "swap_sku") and sk in cat
+                              and cat[sk].get("price_vnd_demo") is None})
     if bad:
         out.update({"ok": False, "errors": [{"error": "mục %d: %s" % (b["item"], "; ".join(b["errors"]))} for b in bad], "changes": []})
         return out
