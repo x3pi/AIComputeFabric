@@ -53,6 +53,17 @@ def pick(item: dict, company_dir=None) -> dict:
     return next((s for s in lst if s.get("id") == "box"), {"id": "box", "parts": [[0, 0, 0, 1, 1, 1, "#b8bfc7"]]})
 
 
+def parts3d(item: dict, company_dir=None) -> list:
+    """The same boxes as the picture, for a 3D preview: [[x0,y0,z0,x1,y1,z1,colour]] in 0..1 of the item's size (front = y max)."""
+    out = []
+    for p in pick(item, company_dir).get("parts") or []:
+        try:
+            out.append([round(float(v), 3) for v in p[:6]] + [p[6] if len(p) > 6 and _HEX.fullmatch(str(p[6])) else "#b8bfc7"])
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 def _shade(hex_: str, k: float) -> str:
     h = hex_ if _HEX.fullmatch(str(hex_)) else "#b8bfc7"
     return "#%02x%02x%02x" % tuple(max(0, min(255, int(int(h[i:i + 2], 16) * k))) for i in (1, 3, 5))

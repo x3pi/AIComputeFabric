@@ -24,7 +24,15 @@ def _card(sku, cat, current=None, qty=1):
     return {"sku": sku, "name": it.get("name", sku), "bbox_mm": it.get("bbox_mm"), "price_vnd": price, "price_status": it.get("price_status", ""),
             "unit": it.get("unit", "bộ"), "cooling_kw": it.get("cooling_kw"), "power_w": it.get("power_w"),
             "delta_vnd": (None if price is None or cur_price is None else (price - cur_price) * qty), "is_current": sku == current,
-            "thumb": "/api/arch/furnish/thumb?sku=" + sku}
+            "thumb": "/api/arch/furnish/thumb?sku=" + sku, "shape": _shape3d(it)}
+
+
+def _shape3d(it):
+    from . import thumbs
+    try:
+        return thumbs.parts3d(it)
+    except Exception:  # noqa: BLE001
+        return []
 
 
 ADD_CATEGORIES = ("furniture_loose", "kitchen", "sanitary", "millwork_builtin", "mep_equipment")

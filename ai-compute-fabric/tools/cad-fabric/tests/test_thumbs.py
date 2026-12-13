@@ -80,3 +80,16 @@ class TestThumbEndpoint(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestParts3d(unittest.TestCase):
+    def test_parts_for_the_3d_preview_follow_the_same_shape_as_the_picture(self):
+        from cadfabric.arch import thumbs, furnish
+        sofa = {"id": "FURN-SOFA-LIVING-SET", "sku": "FURN-SOFA-LIVING-SET", "name": "Bộ sofa", "category": "furniture_loose", "bbox_mm": [2600, 1650, 820]}
+        parts = thumbs.parts3d(sofa)
+        self.assertGreaterEqual(len(parts), 3)
+        for p in parts:
+            self.assertEqual(len(p), 7)
+            self.assertTrue(all(0 <= v <= 1.0001 for v in p[:6]) and p[0] < p[3] and p[1] < p[4] and p[2] < p[5], p)
+            self.assertRegex(p[6], r"^#[0-9a-fA-F]{6}$")
+        self.assertEqual(furnish._shape3d(sofa), parts)                      # the catalog card carries them

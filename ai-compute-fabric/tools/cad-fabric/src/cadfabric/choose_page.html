@@ -174,15 +174,16 @@ function floors3d(){if(!H3)return;const f=FLOOR;H3.setPartsHiddenBatch(id=>{if(r
 let removedIds=new Set();
 let GH_BASE=[],GH_PREV=null,PVQ=0,PVT=0,ROT=null,LASTDRAG=null;
 const zoneTxt=z=>z?(z.inside?"Vùng: "+z.name:"Ngoài phòng, thuộc vùng gần “"+z.name+"” (cách "+Math.round(z.dist_mm/10)/100+" m)"):"";
+function shapeOf(sku){const c=(S&&S.catalog||[]).find(x=>x.sku===sku);return c&&c.shape||null}
 function setPrev(g){GH_PREV=g;if(H3&&H3.setGhosts)H3.setGhosts(GH_BASE.concat(g?[g]:[]))}
 async function liveSnap(q,bbox){const my=++PVQ,r=await api("/api/arch/furnish/snap?"+new URLSearchParams(q)),d=r.d||{};if(my!==PVQ)return null;
- if(d.pos_mm&&(d.bbox_mm||bbox)){const b=d.bbox_mm||bbox;setPrev({id:"preview",x:d.pos_mm[0],y:d.pos_mm[1],z:d.z||0,w:b[0],d:b[1],h:b[2],rot:d.rot_deg||0,state:d.ok?"ok":"bad"})}else setPrev(null);
+ if(d.pos_mm&&(d.bbox_mm||bbox)){const b=d.bbox_mm||bbox;setPrev({id:"preview",parts:shapeOf(q.sku),x:d.pos_mm[0],y:d.pos_mm[1],z:d.z||0,w:b[0],d:b[1],h:b[2],rot:d.rot_deg||0,state:d.ok?"ok":"bad"})}else setPrev(null);
  if($("vnote"))$("vnote").textContent=d.ok?((d.zone?zoneTxt(d.zone)+" · ":"")+(d.snapped?"Sát tường, quay lưng vào tường":"Thả để đặt")+((d.aligned||[]).length?" · thẳng hàng "+d.aligned.map(g=>(g.axis=="x"?"cột":"hàng")+" "+g.on+" với "+g.with).join(", "):"")+" · R xoay · Alt tắt hút"):(d.errors&&d.errors[0]?"Chưa đặt được: "+d.errors[0]:"");return d}
 function applyBasket3d(){removedIds=new Set();for(const it of BK.items||[])for(const op of it.ops||[])if(op.op=="remove_element")removedIds.add(op.target_id);
  const off={},gh=[];if(S&&(BK.items||[]).length)for(const st of S.storeys)for(const r of st.rooms)for(const it of r.items){
   if(it.base_sku)removedIds.add(it.id);
   if((it.base_pos_mm&&it.pos_mm)||it.base_rot_deg!==undefined||it.base_z_mm!==undefined)off[it.id]={dz:it.base_z_mm!==undefined?(it.pos_mm[2]||0)-it.base_z_mm:0,dx:it.base_pos_mm?it.pos_mm[0]-it.base_pos_mm[0]:0,dy:it.base_pos_mm?it.pos_mm[1]-it.base_pos_mm[1]:0,drot:it.base_rot_deg!==undefined?((it.rot_deg||0)-it.base_rot_deg):0};
-  if((it.added||it.base_sku)&&it.bbox_mm&&it.pos_mm)gh.push({id:it.id,x:it.pos_mm[0],y:it.pos_mm[1],z:it.pos_mm[2]||0,w:it.bbox_mm[0],d:it.bbox_mm[1],h:it.bbox_mm[2],rot:it.rot_deg||0})}
+  if((it.added||it.base_sku)&&it.bbox_mm&&it.pos_mm)gh.push({parts:shapeOf(it.sku),id:it.id,x:it.pos_mm[0],y:it.pos_mm[1],z:it.pos_mm[2]||0,w:it.bbox_mm[0],d:it.bbox_mm[1],h:it.bbox_mm[2],rot:it.rot_deg||0})}
  GH_BASE=gh;if(H3){if(H3.setPartOffsets)H3.setPartOffsets(off);if(H3.setGhosts)H3.setGhosts(gh);floors3d();$("vnote").textContent=editable()?"Kéo một món trên sàn để dời · bấm để chọn · sửa là thấy ngay (viền cam = món mới), xong thì bấm 💾 Lưu.":"Bấm vào một món hoặc cửa trong mô hình 3D để xem."}}
 async function quickApply(body,label,done,selId){if(SAVING){note("⏳ Đang lưu bản mới — thao tác của bạn sẽ được áp dụng ngay sau đó…",0);for(let k=0;k<400&&SAVING;k++)await new Promise(r=>setTimeout(r,300));if(SAVING){note("Lưu quá lâu, thử lại sau.",1);return}if(body.pos_mm&&body.kind==="move"&&body.target_id){const f=findAny(body.target_id);if(f&&f.it.pos_mm&&body.dx_mm!=null){body.pos_mm=[f.it.pos_mm[0]+body.dx_mm,f.it.pos_mm[1]+(body.dy_mm||0)]}}}body.rev=S.rev;
  const r=await api("/api/arch/furnish/propose",body),d=r.d||{},pv=d.preview||{};
@@ -303,7 +304,7 @@ let ARM=null;
 function drawLib(){const arch=ROLE==="staff";let ML=[],T=0,seq=0;
  $("main").innerHTML='<div class="room"><h3>Thêm món</h3><p class="small mut">Kéo một món vào hình 3D hoặc mặt bằng để đặt đúng chỗ bạn thả. Trên điện thoại: bấm món, rồi bấm vào sàn.</p><p style="display:flex;gap:6px"><input id="lq" placeholder="Tìm: tủ, bàn, sofa, ghế, bếp, sen, cây, đèn…" style="flex:1;min-width:0">'+(arch?'<button id="lnet" title="Tìm mẫu 3D trên internet (Poly Haven, BlenderKit) bằng từ khoá tiếng Anh; mẫu được tải về kho kèm giấy phép">🌐 Tìm internet</button>':"")+'</p>'+(arch?'<p class="small mut" style="margin:-6px 0 8px">Tìm trên internet cần gõ <b>tiếng Anh</b> (vd: sofa, wardrobe, armchair, plant, lamp); kho nội bộ tìm được tiếng Việt.</p>':"")+'<div id="lc"></div>'+(arch?'<h4 style="margin:14px 0 4px">Mẫu 3D từ kho <span class="small mut" id="lst"></span></h4><div id="lm" class="cards"></div>':"")+"</div>";
  const bindDrag=(root,get)=>root.querySelectorAll(".card").forEach(c=>{const it=()=>get(+c.dataset.i);c.draggable=true;
-  c.ondragstart=e=>{const x=it();if(!x||x.nofit){e.preventDefault();return}ARM=null;e.dataTransfer.setData("text/plain",x.name||"");e.dataTransfer.effectAllowed="copy";window.__DRAG=x;document.body.classList.add("dnd")};
+  c.ondragstart=e=>{const x=it();if(!x||x.nofit){e.preventDefault();return}ARM=null;e.dataTransfer.setData("text/plain",x.name||"");if(VM==="3d"){const im=new Image();im.src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";try{e.dataTransfer.setDragImage(im,0,0)}catch(_){}}e.dataTransfer.effectAllowed="copy";window.__DRAG=x;document.body.classList.add("dnd")};
   c.ondragend=()=>{document.body.classList.remove("dnd");PVQ++;setPrev(null);ROT=null;setTimeout(()=>{window.__DRAG=null},50)};
   c.onclick=()=>{const x=it();if(!x||x.nofit)return;ARM=x;armNote()}});
  const draw=()=>{const q=($("lq").value||"").toLowerCase();const list=S.catalog.filter(c=>!q||(c.name+" "+c.sku+" "+(c.category||"")).toLowerCase().includes(q)).slice(0,30).map(c=>({kind:"sku",sku:c.sku,name:c.name,c}));

@@ -2140,11 +2140,8 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       const k = 1 / unitScale;
       for (const g of list || []) {
         if (heldId && g.id === heldId && !g.state) continue;
-        const geo = new THREE.BoxGeometry(g.w * k, g.h * k, g.d * k);
-        const shared = g.state === "ok" || g.state === "bad";
-        const mat = shared ? (g.state === "ok" ? ghostOk : ghostBad) : ghostMat.clone();
-        const mesh = new THREE.Mesh(geo, mat);
-        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), g.state === "ok" ? ghostOkEdge : g.state === "bad" ? ghostBadEdge : ghostEdge);
+        const tint = g.state === "ok" ? 0x22c55e : g.state === "bad" ? 0xef4444 : 0;
+        const parts = Array.isArray(g.parts) && g.parts.length ? g.parts : [[0, 0, 0, 1, 1, 1, "#f59e0b"]];
         const node = new THREE.Group();           // at the item's centre, never turned
         const wrap = new THREE.Group();           // the part's offset while it is dragged
         const body = new THREE.Group();           // the item's own turn
@@ -2153,27 +2150,38 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
         node.position.set(g.x * k, (g.z + g.h / 2) * k, -g.y * k);
         body.rotation.y = (g.rot || 0) * Math.PI / 180;
         if (zUp) { node.position.set(g.x * k, g.y * k, (g.z + g.h / 2) * k); body.rotation.set(Math.PI / 2, 0, (g.rot || 0) * Math.PI / 180); }
-        body.add(mesh); body.add(edges); wrap.add(body); node.add(wrap);
-        edges.raycast = () => {};
-        if (!shared) mesh.userData.ownMat = true;
+        const meshes = [], edgesL = [];
+        for (const p of parts) {                  // a small model made of coloured boxes in the item's real proportions
+          const [x0, y0, z0, x1, y1, z1] = p.map(Number);
+          const geo = new THREE.BoxGeometry(Math.max(x1 - x0, 0.01) * g.w * k, Math.max(z1 - z0, 0.01) * g.h * k, Math.max(y1 - y0, 0.01) * g.d * k);
+          const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(String(p[6] || "#b8bfc7")), roughness: 0.7, metalness: 0.05, transparent: !!tint, opacity: tint ? 0.78 : 1 });
+          if (tint) { mat.emissive = new THREE.Color(tint); mat.emissiveIntensity = 0.35; }
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.position.set(((x0 + x1) / 2 - 0.5) * g.w * k, ((z0 + z1) / 2 - 0.5) * g.h * k, -((y0 + y1) / 2 - 0.5) * g.d * k);
+          mesh.userData.ownMat = true;
+          const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), tint ? (g.state === "ok" ? ghostOkEdge : ghostBadEdge) : ghostEdge);
+          edges.position.copy(mesh.position); edges.raycast = () => {};
+          body.add(mesh); body.add(edges); meshes.push(mesh); edgesL.push(edges);
+        }
+        wrap.add(body); node.add(wrap);
         ghostGroup.add(node);
         node.updateMatrixWorld(true);
         if (g.id && !g.state && !parsed.partsMap.has(g.id)) {
-          mesh.name = g.id;
-          mesh.userData.partId = g.id;
-          mesh.userData.baseMat = mat;
-          mesh.userData.origEm = mat.emissive ? mat.emissive.clone() : new THREE.Color(0x000000);
-          mesh.userData.origEmI = mat.emissiveIntensity || 0;
-          const entry = { id: g.id, node, wrap, meshes: [mesh], edges: [edges], hidden: false, ghost: true, localExplodeDir: new THREE.Vector3(),
+          const entry = { id: g.id, node, wrap, meshes, edges: edgesL, hidden: false, ghost: true, localExplodeDir: new THREE.Vector3(),
                           restCenterWorld: new THREE.Vector3(), restSizeMm: [g.w, g.d, g.h] };
           const inv = new THREE.Matrix4().copy(wrap.matrixWorld).invert();
-          geo.computeBoundingBox();
-          entry.localBox = geo.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld));
+          entry.localBox = new THREE.Box3();
+          for (const m of meshes) {
+            m.name = g.id; m.userData.partId = g.id; m.userData.baseMat = m.material;
+            m.userData.origEm = m.material.emissive.clone(); m.userData.origEmI = m.material.emissiveIntensity || 0;
+            m.geometry.computeBoundingBox();
+            entry.localBox.union(m.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)));
+          }
           entry.worldBox = entry.localBox.clone().applyMatrix4(wrap.matrixWorld);
           entry.worldBoxVer = worldVersion;
           entry.worldBox.getCenter(entry.restCenterWorld);
           parsed.partsMap.set(g.id, entry);
-        } else { mesh.raycast = () => {}; }
+        } else { for (const m of meshes) m.raycast = () => {}; }
       }
       worldVersion++; helperBoxesDirty = true;
       if (selectedId && !parsed.partsMap.has(selectedId)) selectedId = null;
