@@ -179,13 +179,14 @@ function applyBasket3d(){removedIds=new Set();for(const it of BK.items||[])for(c
   if((it.base_pos_mm&&it.pos_mm)||it.base_rot_deg!==undefined||it.base_z_mm!==undefined)off[it.id]={dz:it.base_z_mm!==undefined?(it.pos_mm[2]||0)-it.base_z_mm:0,dx:it.base_pos_mm?it.pos_mm[0]-it.base_pos_mm[0]:0,dy:it.base_pos_mm?it.pos_mm[1]-it.base_pos_mm[1]:0,drot:it.base_rot_deg!==undefined?((it.rot_deg||0)-it.base_rot_deg):0};
   if((it.added||it.base_sku)&&it.bbox_mm&&it.pos_mm)gh.push({id:it.id,x:it.pos_mm[0],y:it.pos_mm[1],z:it.pos_mm[2]||0,w:it.bbox_mm[0],d:it.bbox_mm[1],h:it.bbox_mm[2],rot:it.rot_deg||0})}
  GH_BASE=gh;if(H3){if(H3.setPartOffsets)H3.setPartOffsets(off);if(H3.setGhosts)H3.setGhosts(gh);floors3d();$("vnote").textContent=editable()?"Kéo một món trên sàn để dời · bấm để chọn · sửa là thấy ngay (viền cam = món mới), xong thì bấm 💾 Lưu.":"Bấm vào một món hoặc cửa trong mô hình 3D để xem."}}
-async function quickApply(body,label,done,selId){if(SAVING){note("Đang lưu bản mới, đợi vài giây rồi sửa tiếp.",1);return}body.rev=S.rev;
+async function quickApply(body,label,done,selId){if(SAVING){note("⏳ Đang lưu bản mới — thao tác của bạn sẽ được áp dụng ngay sau đó…",0);for(let k=0;k<400&&SAVING;k++)await new Promise(r=>setTimeout(r,300));if(SAVING){note("Lưu quá lâu, thử lại sau.",1);return}if(body.pos_mm&&body.kind==="move"&&body.target_id){const f=findAny(body.target_id);if(f&&f.it.pos_mm&&body.dx_mm!=null){body.pos_mm=[f.it.pos_mm[0]+body.dx_mm,f.it.pos_mm[1]+(body.dy_mm||0)]}}}body.rev=S.rev;
  const r=await api("/api/arch/furnish/propose",body),d=r.d||{},pv=d.preview||{};
- const bad=!r.ok||d.ok===false||(pv.errors||[]).length||(pv.new_failures||[]).length;      // warnings (overlap, stair...) never block: shown in the toast
- if(bad){applyBasket3d();const b2=Object.assign({},body);delete b2.rev;propose(b2,label);return}      // back to the built state; the dialog says why
+ const why=(d&&d.error)||(pv.errors||[]).map(e=>e.error).join("; ")||(d&&d.errors||[]).join("; ");
+ const bad=!r.ok||d.ok===false||(pv.errors||[]).length;      // only a hard refusal stops an edit; warnings and failed gates never open a dialog, they are told in the toast
+ if(bad){applyBasket3d();note("✕ Không thực hiện được: "+esc(why||"thay đổi không hợp lệ")+" — món giữ nguyên chỗ cũ.",1);return}
  const a=await api("/api/arch/basket/add",{rev:S.rev,patch:d.patch,label,by:whoName(),price_delta_vnd:d.price_delta_vnd||0});
  if(!a.ok||a.d.error){applyBasket3d();note(esc((a.d&&a.d.error)||"không áp dụng được"),1);return}
- note(esc((done||"Đã áp dụng: "))+esc(label)+(d.zone?" — "+esc(zoneTxt(d.zone)):"")+(ROLE==="staff"?" — tự lưu sau vài giây.":" — xong thì gửi đề xuất.")+((pv.warnings||[]).length?'<div class="small" style="color:var(--warn)">'+pv.warnings.slice(0,2).map(w=>esc(w.text||w)).join("<br>")+"</div>":""),0,a.d.last);await load(S.rev);if(selId&&H3)quiet(()=>H3.selectPart(selId,false));scheduleAuto()}
+ note(esc((done||"Đã áp dụng: "))+esc(label)+(d.zone?" — "+esc(zoneTxt(d.zone)):"")+(ROLE==="staff"?" — tự lưu sau vài giây.":" — xong thì gửi đề xuất.")+((pv.warnings||[]).length||(pv.new_failures||[]).length?'<div class="small" style="color:var(--warn)">'+(pv.new_failures||[]).map(x=>"⚠ làm rớt cổng "+esc(x.gate)).concat((pv.warnings||[]).slice(0,2).map(w=>esc(w.text||w))).join("<br>")+"</div>":""),0,a.d.last);await load(S.rev);if(selId&&H3)quiet(()=>H3.selectPart(selId,false));scheduleAuto()}
 function quickMove(id,dx,dy,info){const f=findAny(id),name=shortName(f?f.it.name:id),p=f&&f.it.pos_mm||[0,0],dz=info&&info.dz||0;
  const b={kind:"move",target_id:id,dx_mm:dx,dy_mm:dy,pos_mm:[p[0]+dx,p[1]+dy],snap:!(info&&info.alt)&&!(dz&&!dx&&!dy)};if(dz)b.z_mm=(p[2]||0)+dz;
  return quickApply(b,(dz?(dx||dy?"Dời và nâng: ":dz>0?"Nâng lên: ":"Hạ xuống: "):"Dời: ")+name+(dz?" ("+(dz>0?"+":"")+dz/10+" cm)":""),"Đã dời: ",id)}
@@ -202,13 +203,13 @@ function rotateSel(){if(!editable()||!SEL)return;const f=findAny(SEL.id);if(!f||
 function scheduleAuto(){if(ROLE!=="staff")return;clearTimeout(AUTO_T);AUTO_T=setTimeout(()=>{if($("dlg").open||(H3&&H3.gizmoInfo&&H3.gizmoInfo().dragging)){scheduleAuto();return}autoSave()},AUTO_MS)}
 async function autoSave(){const items=BK.items||[];if(!items.length||SAVING||gPending().length)return;const by=whoName()||"Kiến trúc sư";SAVING=true;render();
  const prev=S.rev,r=await api("/api/arch/basket?preview=1"),d=r.d||{},pv=d.preview||{},nf=pv.new_failures||[];
- const clean=r.ok&&pv.ok&&!d.busy&&!nf.length&&!(pv.errors||[]).length&&!(pv.warnings||[]).length;
- if(!clean){SAVING=false;render();saveDlg(false);return}
+ if(d.busy){SAVING=false;render();scheduleAuto();return}
+ if(!r.ok||(pv.errors||[]).length){SAVING=false;render();note("✕ Chưa lưu được: "+esc((pv.errors||[]).map(e=>e.error).join("; ")||(d&&d.error)||"lỗi kiểm tra")+" — chỉnh lại rồi sẽ tự lưu.",1);return}
  const labels=items.map(x=>x.label);let t=labels.join("; ");if(t.length>90)t=labels.length+" thay đổi: "+labels.slice(0,2).join("; ")+"…";
- const a=await api("/api/arch/basket/commit",{title:t,by,why:"",ack_warnings:false});SAVING=false;
+ const a=await api("/api/arch/basket/commit",{title:t,by,why:"",ack_warnings:true});SAVING=false;
  if(!a.ok||a.d.error){note(esc((a.d&&a.d.error)||"không lưu được"),1);render();return}
  MT="edit";VIEW="";await load();
- $("msg").innerHTML=`<div class="msg toast">✔ Đã lưu bản <b>${esc(a.d.rev)}</b> (${a.d.items} thay đổi)${a.d.build_ok===false?" — dựng lại có cổng trượt":""} <button id="undosv">↶ Hoàn tác</button></div>`;
+ $("msg").innerHTML=`<div class="msg toast">✔ Đã lưu bản <b>${esc(a.d.rev)}</b> (${a.d.items} thay đổi)${nf.length?" — ⚠ rớt cổng "+esc(nf.map(x=>x.gate).join(", ")):""}${a.d.build_ok===false?" — dựng lại có cổng trượt":""} <button id="undosv">↶ Hoàn tác</button></div>`;
  $("undosv").onclick=async()=>{SAVING=true;render();const x=await api("/api/arch/revert",{to:prev,by,why:"Hoàn tác "+a.d.rev});SAVING=false;if(!x.ok||x.d.error){note(esc((x.d&&x.d.error)||"không hoàn tác được"),1)}else{VIEW="";await load();note("Đã quay về nội dung bản "+esc(prev)+" (tạo bản "+esc(x.d.rev||"mới")+").")}render()}}
 async function saveDlg(auto){open_("Lưu thay đổi",'<p class="mut">Đang kiểm tra các thay đổi…</p>');
  const r=await api("/api/arch/basket?preview=1"),d=r.d||{},pv=d.preview||{},g=pv.gates||{},nf=pv.new_failures||[];
