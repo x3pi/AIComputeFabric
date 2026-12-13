@@ -109,7 +109,7 @@ Quy tắc: bảng giá phải có **nguồn và ngày hiệu lực**, nhãn DEMO
 1. Mô hình chỉ được trả lời bằng các thao tác có sẵn: thêm, dời, bỏ đồ và cửa; đổi mẫu; đổi chiều cao tầng; thêm thang máy hoặc quầy lễ tân. Mọi thao tác được kiểm lại với thiết kế (mã có thật, SKU có trong danh mục, vị trí nằm trong một phòng của tầng, cửa nằm trong tường, chiều cao 2,4–6 m); câu không hiểu thì trả về rỗng, không đoán.
 2. Màn hình **xem trước** liệt kê từng thay đổi, số cổng quy chuẩn trước/sau và cổng nào bị trượt thêm. Chưa có gì được ghi.
 3. Bấm "Tạo revision mới": máy kiểm lại lần nữa rồi tạo revision kế tiếp từ bản đang xem (bản cũ giữ nguyên), tôn trọng khóa phần tử, ghi nhật ký revision và chênh lệch chi phí, rồi dựng lại.
-Không có mô hình thì chỗ này báo lỗi rõ; phần kiểm và áp dụng vẫn dùng được khi gửi thao tác trực tiếp.
+Mô hình dùng là mô hình **worker** trong cấu hình (`worker`, `worker_model`, `worker_effort`; ví dụ Claude Haiku). Câu mơ hồ được **hỏi lại** thay vì đoán; thao tác dễ hiểu nhầm (cửa của giếng thang, đổi từ 4 phần tử trở lên) phải tích "Tôi đã đọc" mới áp dụng được, và máy chủ kiểm lại dấu này. Số đo độ chính xác với Haiku nằm ở `eval/chat_edit/README.md` (29 + 14 câu; chạy lại bằng `eval/chat_edit/run_eval.py cf:claude:haiku`). Không có mô hình thì chỗ này báo lỗi rõ; phần kiểm và áp dụng vẫn dùng được khi gửi thao tác trực tiếp.
 
 **Thêm mẫu 3D của văn phòng** (`/studio` → Công cụ → "Thêm mẫu 3D của tôi"): chọn tệp GLB, GLTF, FBX, OBJ hoặc BLEND (≤ 40 MB), chọn nhóm và giấy phép trong danh sách của văn phòng, khai kích thước thật nếu có.
 - Máy đưa mẫu về mét thật bằng Blender và **không kéo méo**: kích thước khai lệch tỉ lệ mẫu quá 25% thì từ chối.

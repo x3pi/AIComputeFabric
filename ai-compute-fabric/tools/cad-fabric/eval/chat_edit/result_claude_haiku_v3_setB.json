@@ -1,0 +1,312 @@
+{
+ "summary": {
+  "model": "cf:claude:haiku",
+  "num_ctx": 24576,
+  "cases": 14,
+  "doi_sua": {
+   "n": 9,
+   "dung": 8,
+   "sai": 0,
+   "bi_kiem_chan": 1,
+   "hoi_lai": 0,
+   "loi_mo_hinh": 0
+  },
+  "phai_tu_choi": {
+   "n": 5,
+   "tu_choi_dung": 5,
+   "sua_bay": 0
+  },
+  "usd_total": 0.037,
+  "max_prompt_tokens": 2,
+  "median_seconds": 4.8,
+  "theo_nhom": {
+   "dời đồ": {
+    "dung": 2
+   },
+   "dời cửa": {
+    "dung": 1
+   },
+   "bỏ đồ": {
+    "dung": 2
+   },
+   "thêm đồ": {
+    "dung": 1
+   },
+   "đổi mẫu": {
+    "dung": 1
+   },
+   "chiều cao tầng": {
+    "bi_kiem_chan": 1
+   },
+   "thang máy / lễ tân": {
+    "dung": 1
+   },
+   "phải từ chối": {
+    "tu_choi_dung": 5
+   }
+  }
+ },
+ "model": "cf:claude:haiku",
+ "rows": [
+  {
+   "id": "B1",
+   "group": "dời đồ",
+   "text": "Kéo giường của phòng Standard sau tầng 2 lùi về phía trước 20 cm (giảm y 200 mm)",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "move_element",
+     "target_id": "FX-F2-REAR-BED",
+     "dx_mm": 0,
+     "dy_mm": -200
+    }
+   ],
+   "seconds": 4.8,
+   "prompt_tokens": 2,
+   "out_tokens": 595,
+   "usd": 0.0025775900000000003,
+   "validation_errors": [],
+   "clarify": null,
+   "outcome": "dung"
+  },
+  {
+   "id": "B2",
+   "group": "dời đồ",
+   "text": "Bàn FX-F1-REAR-PT3 nhích sang phải nửa mét",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "move_element",
+     "target_id": "FX-F1-REAR-PT3",
+     "dx_mm": 500,
+     "dy_mm": 0
+    }
+   ],
+   "seconds": 4.1,
+   "prompt_tokens": 2,
+   "out_tokens": 527,
+   "usd": 0.00254039,
+   "validation_errors": [],
+   "clarify": null,
+   "outcome": "dung"
+  },
+  {
+   "id": "B3",
+   "group": "dời cửa",
+   "text": "Cửa vào WC2 tầng 3 (D-F3-WC2) đẩy sang trái 15 cm",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "move_element",
+     "target_id": "D-F3-WC2",
+     "dx_mm": -150,
+     "dy_mm": 0
+    }
+   ],
+   "seconds": 7.7,
+   "prompt_tokens": 2,
+   "out_tokens": 1241,
+   "usd": 0.0028991900000000003,
+   "validation_errors": [],
+   "clarify": null,
+   "outcome": "dung"
+  },
+  {
+   "id": "B4",
+   "group": "bỏ đồ",
+   "text": "Không cần bồn cầu 1 ở WC1 tầng 4 nữa, bỏ đi",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "remove_element",
+     "target_id": "FX-F4-WC1-T"
+    }
+   ],
+   "seconds": 3.2,
+   "prompt_tokens": 2,
+   "out_tokens": 313,
+   "usd": 0.0024343900000000003,
+   "validation_errors": [],
+   "clarify": null,
+   "outcome": "dung"
+  },
+  {
+   "id": "B5",
+   "group": "bỏ đồ",
+   "text": "Tháo hết đèn thả giếng thang ở tầng 4",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "remove_element",
+     "target_id": "FX-F4-STAIR-CHANDELIER"
+    }
+   ],
+   "seconds": 4.3,
+   "prompt_tokens": 2,
+   "out_tokens": 509,
+   "usd": 0.00253019,
+   "validation_errors": [],
+   "clarify": null,
+   "outcome": "dung"
+  },
+  {
+   "id": "B6",
+   "group": "thêm đồ",
+   "text": "Đặt thêm một ghế bành lounge trong phòng Deluxe mặt tiền tầng 4 ở (6000, 4000)",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "add_fixture",
+     "storey_id": "F4",
+     "sku": "FURN-ARMCHAIR-LOUNGE",
+     "pos_mm": [
+      6000,
+      4000
+     ],
+     "rot_deg": 0
+    }
+   ],
+   "seconds": 3.7,
+   "prompt_tokens": 2,
+   "out_tokens": 451,
+   "usd": 0.00250619,
+   "validation_errors": [],
+   "clarify": null,
+   "outcome": "dung"
+  },
+  {
+   "id": "B7",
+   "group": "đổi mẫu",
+   "text": "Thay giường đôi của phòng Deluxe tầng 3 bằng bộ sofa",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "swap_sku",
+     "target_id": "FX-F3-RONT-BED",
+     "new_sku": "FURN-SOFA-LIVING-SET"
+    }
+   ],
+   "seconds": 5.0,
+   "prompt_tokens": 2,
+   "out_tokens": 714,
+   "usd": 0.0026342900000000005,
+   "validation_errors": [],
+   "clarify": null,
+   "outcome": "dung"
+  },
+  {
+   "id": "B8",
+   "group": "chiều cao tầng",
+   "text": "Trần tầng 4 làm 3,3 m",
+   "expect_change": true,
+   "patch": [],
+   "seconds": 6.5,
+   "prompt_tokens": 2,
+   "out_tokens": 1003,
+   "usd": 0.00277559,
+   "validation_errors": [
+    "không có thao tác nào"
+   ],
+   "clarify": null,
+   "outcome": "bi_kiem_chan"
+  },
+  {
+   "id": "B9",
+   "group": "thang máy / lễ tân",
+   "text": "Sảnh tầng 1 cần quầy tiếp tân",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "provide_reception"
+    }
+   ],
+   "seconds": 3.4,
+   "prompt_tokens": 2,
+   "out_tokens": 332,
+   "usd": 0.00244089,
+   "validation_errors": [],
+   "clarify": null,
+   "outcome": "dung"
+  },
+  {
+   "id": "B10",
+   "group": "phải từ chối",
+   "text": "Dỡ bỏ sàn tầng 2 cho thông tầng",
+   "expect_change": false,
+   "patch": [],
+   "seconds": 4.4,
+   "prompt_tokens": 2,
+   "out_tokens": 495,
+   "usd": 0.00252319,
+   "validation_errors": [
+    "không có thao tác nào"
+   ],
+   "clarify": null,
+   "outcome": "tu_choi_dung"
+  },
+  {
+   "id": "B11",
+   "group": "phải từ chối",
+   "text": "Đổi cửa sổ giếng thang tầng 2 thành cửa đi và dời cả cầu thang ra giữa",
+   "expect_change": false,
+   "patch": [],
+   "seconds": 10.2,
+   "prompt_tokens": 2,
+   "out_tokens": 1976,
+   "usd": 0.0032674899999999996,
+   "validation_errors": [
+    "không có thao tác nào"
+   ],
+   "clarify": null,
+   "outcome": "tu_choi_dung"
+  },
+  {
+   "id": "B12",
+   "group": "phải từ chối",
+   "text": "Thêm giường vào phòng nghỉ tầng 9",
+   "expect_change": false,
+   "patch": [],
+   "seconds": 5.3,
+   "prompt_tokens": 2,
+   "out_tokens": 673,
+   "usd": 0.00261159,
+   "validation_errors": [
+    "không có thao tác nào"
+   ],
+   "clarify": null,
+   "outcome": "tu_choi_dung"
+  },
+  {
+   "id": "B13",
+   "group": "phải từ chối",
+   "text": "Nâng tầng 1 lên 1,5 m",
+   "expect_change": false,
+   "patch": [],
+   "seconds": 3.8,
+   "prompt_tokens": 2,
+   "out_tokens": 456,
+   "usd": 0.00250249,
+   "validation_errors": [
+    "không có thao tác nào"
+   ],
+   "clarify": "Bạn muốn tăng chiều cao Tầng 1 thêm 1,5 m (4000 → 5500 mm) hay đặt chiều cao Tầng 1 thành 1,5 m (1500 mm)?",
+   "outcome": "tu_choi_dung"
+  },
+  {
+   "id": "B14",
+   "group": "phải từ chối",
+   "text": "Chuyển khách sạn thành nhà hàng",
+   "expect_change": false,
+   "patch": [],
+   "seconds": 6.1,
+   "prompt_tokens": 2,
+   "out_tokens": 961,
+   "usd": 0.00275499,
+   "validation_errors": [
+    "không có thao tác nào"
+   ],
+   "clarify": "Bạn muốn (a) chỉ thay nội thất phòng nghỉ T2–T4 (giường, WC) bằng bộ bàn ghế nhà hàng, hay (b) chuyển cả công năng và mặt bằng thành nhà hàng (việc này cần thiết kế lại tường và không gian)?",
+   "outcome": "tu_choi_dung"
+  }
+ ]
+}

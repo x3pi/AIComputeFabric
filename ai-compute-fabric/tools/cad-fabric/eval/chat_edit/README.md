@@ -31,3 +31,14 @@ Bộ B — hai ca không đạt, cả hai đều thuộc loại an toàn hoặc 
 - B8 "Trần tầng 4 làm 3,3 m": mô hình trả về rỗng (không dám hiểu "trần" là chiều cao tầng) → không có gì bị sửa.
 - B13 "Nâng tầng 1 lên 1,5 m": câu mơ hồ do chính bộ đề (có thể là "tăng thêm 1,5 m" hoặc "thành 1,5 m"); mô hình đọc là tăng thêm → 5,5 m, trong giới hạn nên được chấp nhận. Tôi đã tính là "sửa bậy" nhưng đúng ra là ca đề mơ hồ; màn xem trước hiện "5500 mm" để người dùng thấy.
 Mỗi câu chạy một lần; chưa đo độ biến thiên. Bộ B chỉ 14 câu nên sai số lớn.
+
+### Sau khi thêm "hỏi lại khi câu mơ hồ" và "cảnh báo phải tích xác nhận" (Haiku, chạy lại, ĐO)
+| Bộ | Sửa đúng | Hỏi lại | Không sửa | Từ chối đúng | Sửa bậy | Chi phí |
+|---|---|---|---|---|---|---|
+| A (29) | 22/23 | 1 (d1, hỏi thừa) | 0 | 6/6 | 0 | 0,075 USD |
+| B (14) | 8/9 | 0 | 1 (B8) | 5/5 | 0 | 0,037 USD |
+
+- B13 "Nâng tầng 1 lên 1,5 m" nay được hỏi lại đúng câu: "tăng thêm 1,5 m (4000 → 5500) hay đặt thành 1,5 m?".
+- d1 bị hỏi thừa, và lý do mô hình nêu ("vượt đầu tường") là sai (lời giải mẫu hợp lệ). Không gây hại vì không sửa gì, nhưng là một ca khó chịu cho người dùng.
+- Thao tác chạm cửa của giếng thang hoặc đổi từ 4 phần tử trở lên cùng lúc bị đánh dấu cảnh báo: nút "Tạo revision" khóa cho tới khi người dùng tích "Tôi đã đọc và đúng ý tôi"; phía máy chủ từ chối nếu thiếu dấu xác nhận (kể cả khi bỏ qua giao diện).
+- Chưa đo độ biến thiên giữa các lần chạy; bộ B chỉ 14 câu.

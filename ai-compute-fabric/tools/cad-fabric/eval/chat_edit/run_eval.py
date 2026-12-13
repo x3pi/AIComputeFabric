@@ -156,7 +156,10 @@ def main():
         row["validation_errors"] = [e["error"] for e in errs]
         after = before if errs else apply_spec_patch(before, patch)
         changed = json.dumps(after, sort_keys=True) != json.dumps(S0, sort_keys=True)
-        if pred is None:
+        row["clarify"] = patch.get("clarify")
+        if row["clarify"] and not patch.get("operations"):
+            row["outcome"] = "hoi_lai" if pred is not None else "tu_choi_dung"
+        elif pred is None:
             row["outcome"] = "tu_choi_dung" if not changed else "SUA_BAY"
         elif errs:
             row["outcome"] = "bi_kiem_chan"            # the model proposed something the validator refused
@@ -173,7 +176,7 @@ def main():
     must = [r for r in rows if r["expect_change"]]
     refuse = [r for r in rows if not r["expect_change"]]
     summ = {"model": MODEL, "num_ctx": NUM_CTX, "cases": len(rows), "doi_sua": {"n": len(must), "dung": sum(r["outcome"] == "dung" for r in must),
-            "sai": sum(r["outcome"] == "sai" for r in must), "bi_kiem_chan": sum(r["outcome"] == "bi_kiem_chan" for r in must), "loi_mo_hinh": sum(r["outcome"] == "loi_mo_hinh" for r in must)},
+            "sai": sum(r["outcome"] == "sai" for r in must), "bi_kiem_chan": sum(r["outcome"] == "bi_kiem_chan" for r in must), "hoi_lai": sum(r["outcome"] == "hoi_lai" for r in must), "loi_mo_hinh": sum(r["outcome"] == "loi_mo_hinh" for r in must)},
             "phai_tu_choi": {"n": len(refuse), "tu_choi_dung": sum(r["outcome"] == "tu_choi_dung" for r in refuse), "sua_bay": sum(r["outcome"] == "SUA_BAY" for r in refuse)},
             "usd_total": round(sum(r.get("usd") or 0 for r in rows), 4), "max_prompt_tokens": max([r.get("prompt_tokens") or 0 for r in rows]), "median_seconds": sorted(r["seconds"] for r in rows)[len(rows) // 2],
             "theo_nhom": {g: dict(Counter(r["outcome"] for r in rows if r["group"] == g)) for g in dict.fromkeys(r["group"] for r in rows)}}

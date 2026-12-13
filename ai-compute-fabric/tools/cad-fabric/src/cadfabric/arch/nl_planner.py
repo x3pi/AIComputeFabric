@@ -27,6 +27,7 @@ SPEC_PATCH_RESPONSE_FORMAT = {
             "type": "object",
             "properties": {
                 "summary": {"type": "string"},
+                "clarify": {"type": "string"},
                 "operations": {
                     "type": "array",
                     "items": {

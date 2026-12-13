@@ -227,12 +227,28 @@ def _gate_map(spec):
     return {x["gate"]: {"ok": bool(x["ok"]), "issues": list(x.get("issues") or [])} for x in r["results"]}
 
 
+def warnings_for(spec: dict, patch: dict) -> list:
+    """Operations that are valid but easy to misread: the person must tick 'tôi hiểu' before applying. -> [{index, text}]"""
+    out = []
+    ops = (patch or {}).get("operations") or []
+    openings = {o["id"]: o for o in spec.get("openings") or []}
+    for i, op in enumerate(ops):
+        o = openings.get((op or {}).get("target_id"))
+        if o and (op.get("op") in ("move_element", "remove_element")) and "STAIR" in (str(o["id"]) + str(o.get("host_wall_id") or "")).upper():
+            out.append({"index": i, "text": "%s là cửa của giếng thang: %s nó KHÔNG làm dời hay bỏ cầu thang." % (o["id"], "dời" if op.get("op") == "move_element" else "bỏ")})
+    movers = [op for op in ops if (op or {}).get("op") in ("move_element", "remove_element")]
+    if len(movers) >= 4:
+        out.append({"index": -1, "text": "Câu này làm thay đổi %d phần tử cùng lúc — kiểm lại danh sách có đúng ý không." % len(movers)})
+    return out
+
+
 def preview(spec: dict, patch: dict, project_dir: str = "") -> dict:
     """Validate and dry-run: nothing is written. -> {ok, errors, changes, gates_before/after, new_failures, fixed, locked, provisions}."""
     errs = validate_patch(spec, patch)
-    out = {"ok": False, "errors": errs, "changes": [], "new_failures": [], "fixed": [], "locked": [], "provisions": {}}
+    out = {"ok": False, "errors": errs, "changes": [], "new_failures": [], "fixed": [], "locked": [], "provisions": {}, "warnings": []}
     if errs:
         return out
+    out["warnings"] = warnings_for(spec, patch)
     out["changes"] = describe_patch(spec, patch)
     if project_dir:
         from .flow_locks import locked_ops
@@ -270,13 +286,16 @@ def next_rev(project_dir: str) -> str:
     return "rev%d" % (max(nums or [0]) + 1)
 
 
-def commit(project_dir: str, from_rev: str, patch: dict, build: bool = True, backend: str = "auto") -> dict:
+def commit(project_dir: str, from_rev: str, patch: dict, build: bool = True, backend: str = "auto", ack_warnings: bool = False) -> dict:
     """Re-validate against the CURRENT spec, then create the next revision (engine.patch_and_diff: locks, cost diff, revision log) and optionally rebuild."""
     from . import engine
     spec, _ = engine.load_spec(project_dir, from_rev)
     errs = validate_patch(spec, patch)
     if errs:
         raise ValueError("; ".join("#%d %s: %s" % (e["index"] + 1, e["op"], e["error"]) for e in errs))
+    warns = warnings_for(spec, patch)
+    if warns and not ack_warnings:
+        raise ValueError("cần xác nhận cảnh báo trước: " + "; ".join(w["text"] for w in warns))
     to_rev = next_rev(project_dir)
     diff = engine.patch_and_diff(project_dir, from_rev, to_rev, patch, backend=backend)
     res = {"rev": to_rev, "from": from_rev, "diff_file": diff.get("diff_file"), "cost_delta": {k: diff.get(k) for k in ("delta_known_subtotal_vnd", "delta_vnd") if k in diff}}

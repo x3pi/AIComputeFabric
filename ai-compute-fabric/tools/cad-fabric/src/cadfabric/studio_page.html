@@ -467,21 +467,24 @@ function edRender(){const el=$("t-edit");if(!el)return;const R=ED.res,pv=R&&R.pr
    <div class="row small" style="margin:4px 0">${ED_EX.map(x=>`<button class="ghost" data-ex="${esc(x)}">${esc(x)}</button>`).join("")}</div>
    <div class="row"><button class="pri" id="edGo" ${ED.busy?"disabled":""}>${ED.busy?"Đang hiểu câu…":"Xem trước thay đổi"}</button><span class="mut small">Tên các đồ/cửa (mã FX-…, D-…) xem ở bảng “Nội thất & cây” hoặc bản vẽ.</span></div>
    ${ED.err?`<div class="err">${esc(ED.err)}</div>`:""}
-   ${R?`<div class="stl" style="margin-top:8px"><b>Sẽ thay đổi (bản ${esc(R.rev)}):</b>${R.note?`<div class="mut small">${esc(R.note)}</div>`:""}
+   ${R&&R.clarify?`<div class="stl" style="margin-top:8px"><b>Máy cần hỏi lại:</b> ${esc(R.clarify)}<div class="mut small">Sửa câu ở trên cho rõ rồi bấm "Xem trước" lại. Chưa có gì bị thay đổi.</div></div>`:""}
+   ${R&&!R.clarify?`<div class="stl" style="margin-top:8px"><b>Sẽ thay đổi (bản ${esc(R.rev)}):</b>${R.note?`<div class="mut small">${esc(R.note)}</div>`:""}
      ${(pv.changes||[]).length?`<ol>${pv.changes.map(c=>`<li>${esc(c)}</li>`).join("")}</ol>`:""}${errs?`<ul>${errs}</ul>`:""}
      ${Object.values(pv.provisions||{}).map(v=>`<div class="small">${v.status==="da_dat"?"✓ đã tìm được chỗ trống":"✗ "+esc(v.why||"không vừa")}</div>`).join("")}
      ${gate}${lock}
-     <div class="row" style="margin-top:6px"><button class="pri" id="edOk" ${pv.ok?"":"disabled"}>✔ Tạo revision mới và dựng lại</button><button id="edNo">Bỏ</button></div></div>`:""}`;
+     ${(pv.warnings||[]).length?`<div class="stl small" style="border-color:#c80"><b>⚠ Đọc kỹ:</b><ul>${pv.warnings.map(w=>`<li>${esc(w.text)}</li>`).join("")}</ul><label><input type="checkbox" id="edAck"> Tôi đã đọc và đúng ý tôi</label></div>`:""}
+     <div class="row" style="margin-top:6px"><button class="pri" id="edOk" ${pv.ok&&!(pv.warnings||[]).length?"":"disabled"}>✔ Tạo revision mới và dựng lại</button><button id="edNo">Bỏ</button></div></div>`:""}`;
   el.querySelectorAll("[data-ex]").forEach(b=>b.onclick=()=>{ED.text=b.dataset.ex;edRender()});
   $("edT").oninput=e=>{ED.text=e.target.value};
   $("edGo").onclick=async()=>{ED.text=$("edT").value.trim();if(!ED.text){ED.err="Hãy gõ điều cần sửa.";return edRender()}
     ED.busy=true;ED.err="";ED.res=null;edRender();
     const r=await api("/api/arch/edit/propose",{request:ED.text,rev:$("rev")?$("rev").value||"":""});
     ED.busy=false;if(r.ok)ED.res=r.d;else ED.err=r.d.error||"Không hiểu được câu này";edRender()};
+  if($("edAck"))$("edAck").onchange=e=>{$("edOk").disabled=!(e.target.checked&&pv.ok)};
   if($("edNo"))$("edNo").onclick=()=>{ED.res=null;edRender()};
   if($("edOk"))$("edOk").onclick=async()=>{if(!confirm("Tạo revision mới từ bản "+R.rev+" với các thay đổi trên rồi dựng lại? Bản "+R.rev+" giữ nguyên."))return;
     ED.busy=true;edRender();toast("Đang tạo revision mới và dựng lại…");
-    const r=await api("/api/arch/edit/apply",{rev:R.rev,patch:R.patch});ED.busy=false;
+    const r=await api("/api/arch/edit/apply",{rev:R.rev,patch:R.patch,ack_warnings:!!($("edAck")&&$("edAck").checked)});ED.busy=false;
     if(!r.ok){ED.err=r.d.error||"Không áp dụng được";edRender();return}
     ED.res=null;ED.text="";ED.err="";toast("✓ Đã tạo "+esc(r.d.rev)+(r.d.build_ok===false?" (dựng có cổng trượt, xem Đối chiếu đề bài)":""));edRender();if(typeof load==="function")load()}}
 document.addEventListener("DOMContentLoaded",()=>{const d=$("fEdit");if(d)d.addEventListener("toggle",()=>{if(d.open)edRender()})});

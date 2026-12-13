@@ -197,7 +197,7 @@ def studio_apply(sess, project_dir: str, body: dict):
     pd = _studio_project(project_dir)
     from .arch.studio import runner
     try:
-        return 200, {"ok": True, "applied": runner.apply_round(pd, str(body.get("rev") or ""), int(body.get("round") or 0), build=body.get("build", True) is not False)}
+        return 200, {"ok": True, "applied": runner.apply_round(pd, str(body.get("rev") or ""), int(body.get("round") or 0), build=body.get("build", True) is not False, ack_warnings=body.get("ack_warnings") is True)}
     except Exception as e:  # noqa: BLE001
         return 400, {"error": str(e)[:400]}
 
@@ -984,6 +984,8 @@ def edit_propose(sess, project_dir: str, body: dict):
         except Exception as e:  # noqa: BLE001
             return 502, {"error": "mô hình không trả được bản sửa hợp lệ: " + str(e)[:300]}
         note = str(patch.get("note") or patch.get("summary") or "")
+    if patch.get("clarify") and not patch.get("operations"):
+        return 200, {"ok": True, "rev": rev, "clarify": str(patch["clarify"])[:400], "patch": patch, "usage": usage or {}}
     pv = chat_edit.preview(spec, patch, pd)
     return 200, {"ok": True, "rev": rev, "patch": patch, "note": note, "preview": pv, "usage": usage or {}}
 
@@ -1001,7 +1003,7 @@ def edit_apply(sess, project_dir: str, body: dict):
         return 400, {"error": "thiếu bản sửa hoặc revision"}
     from .arch import chat_edit
     try:
-        return 200, {"ok": True, **chat_edit.commit(pd, rev, patch, build=body.get("build", True) is not False)}
+        return 200, {"ok": True, **chat_edit.commit(pd, rev, patch, build=body.get("build", True) is not False, ack_warnings=body.get("ack_warnings") is True)}
     except (ValueError, OSError) as e:
         return 400, {"error": str(e)[:600]}
     except Exception as e:  # noqa: BLE001

@@ -200,5 +200,57 @@ class Web(unittest.TestCase):
         self.assertEqual(web_arch.edit_apply(s, self.d, {"rev": "rev1", "patch": P({"op": "provide_lift"})})[0], 403)
 
 
+class Guards(unittest.TestCase):
+    def setUp(self):
+        self.s = spec()
+        self.stair_win = next(o for o in self.s["openings"] if "STAIR" in o["id"])
+        self.d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.d, "revisions", "rev1"))
+        json.dump(self.s, open(os.path.join(self.d, "revisions", "rev1", "design_spec.json"), "w"), ensure_ascii=False)
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def test_stair_window_move_warns_and_commit_needs_ack(self):
+        patch = P({"op": "move_element", "target_id": self.stair_win["id"], "offset_mm": self.stair_win["offset_mm"] - 100})
+        w = C.warnings_for(self.s, patch)
+        self.assertEqual(len(w), 1)
+        self.assertIn("KHÔNG làm dời", w[0]["text"])
+        with self.assertRaises(ValueError):
+            C.commit(self.d, "rev1", patch, build=False)
+        self.assertFalse(os.path.isdir(os.path.join(self.d, "revisions", "rev2")))
+        self.assertEqual(C.commit(self.d, "rev1", patch, build=False, ack_warnings=True)["rev"], "rev2")
+
+    def test_ordinary_edit_has_no_warning(self):
+        fx = next(f for f in self.s["fixtures"] if "DINING-TABLE" in f["sku"])
+        self.assertEqual(C.warnings_for(self.s, P({"op": "move_element", "target_id": fx["id"], "dx_mm": 50})), [])
+
+    def test_many_elements_at_once_warns(self):
+        ids = [f["id"] for f in self.s["fixtures"] if "DINING-TABLE" in f["sku"]][:4]
+        self.assertEqual(len(C.warnings_for(self.s, P(*[{"op": "remove_element", "target_id": i} for i in ids]))), 1)
+        self.assertEqual(C.warnings_for(self.s, P(*[{"op": "remove_element", "target_id": i} for i in ids[:3]])), [])
+
+    def test_web_apply_requires_ack_flag_to_be_exactly_true(self):
+        patch = P({"op": "move_element", "target_id": self.stair_win["id"], "offset_mm": self.stair_win["offset_mm"] - 100})
+        S = Web.S
+        self.assertEqual(web_arch.edit_apply(S, self.d, {"rev": "rev1", "patch": patch, "build": False})[0], 400)
+        self.assertEqual(web_arch.edit_apply(S, self.d, {"rev": "rev1", "patch": patch, "build": False, "ack_warnings": "yes"})[0], 400)
+        r = web_arch.edit_apply(S, self.d, {"rev": "rev1", "patch": patch, "build": False, "ack_warnings": True})
+        self.assertEqual(r[0], 200, r)
+
+    def test_ambiguous_request_returns_the_question_and_writes_nothing(self):
+        from unittest import mock
+
+        def fake(cfg, mode, llm, system, user, **kw):
+            return json.dumps({"operations": [], "clarify": "Ý bạn là tăng thêm 1,5 m hay đặt chiều cao còn 1,5 m?"}), {}
+        s = Web.S()
+        with mock.patch("cadfabric.advisors.chat_model", fake):
+            code, r = web_arch.edit_propose(s, self.d, {"request": "Nâng tầng 1 lên 1,5 m"})
+        self.assertEqual(code, 200)
+        self.assertIn("1,5 m", r["clarify"])
+        self.assertNotIn("preview", r)
+        self.assertFalse(os.path.isdir(os.path.join(self.d, "revisions", "rev2")))
+
+
 if __name__ == "__main__":
     unittest.main()
