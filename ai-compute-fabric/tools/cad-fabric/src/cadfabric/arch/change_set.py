@@ -37,6 +37,23 @@ def load(pd: str) -> dict:
     return {"base_rev": "", "items": []}
 
 
+class _basket_lock:
+    """Short blocking lock so two people adding to the basket at the same moment do not overwrite each other."""
+
+    def __init__(self, pd):
+        self.path = os.path.join(pd, "drafts", ".basket.lock")
+
+    def __enter__(self):
+        import fcntl
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        self.fd = open(self.path, "a+")
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *a):
+        self.fd.close()
+
+
 def _save(pd, d):
     os.makedirs(os.path.dirname(_path(pd)), exist_ok=True)
     tmp = _path(pd) + ".tmp"
@@ -87,6 +104,11 @@ def check_sequence(spec: dict, items: list) -> list:
 
 
 def add(pd: str, base_rev: str, patch: dict, label: str, by: str = "", price_delta_vnd: int = 0) -> dict:
+    with _basket_lock(pd):
+        return _add_unlocked(pd, base_rev, patch, label, by, price_delta_vnd)
+
+
+def _add_unlocked(pd: str, base_rev: str, patch: dict, label: str, by: str = "", price_delta_vnd: int = 0) -> dict:
     """Put a previewed patch in the basket. Refused when it clashes with what is already in the basket or the basket belongs to another base revision."""
     draft = load(pd)
     if draft["items"] and draft["base_rev"] != base_rev:
@@ -106,6 +128,11 @@ def add(pd: str, base_rev: str, patch: dict, label: str, by: str = "", price_del
 
 
 def remove_item(pd: str, item_id: str) -> dict:
+    with _basket_lock(pd):
+        return _remove_item_unlocked(pd, item_id)
+
+
+def _remove_item_unlocked(pd: str, item_id: str) -> dict:
     draft = load(pd)
     rest = [x for x in draft["items"] if x["id"] != item_id]
     if len(rest) == len(draft["items"]):
@@ -121,6 +148,11 @@ def remove_item(pd: str, item_id: str) -> dict:
 
 
 def clear(pd: str) -> dict:
+    with _basket_lock(pd):
+        return _clear_unlocked(pd)
+
+
+def _clear_unlocked(pd: str) -> dict:
     d = {"base_rev": "", "items": []}
     _save(pd, d)
     return d
@@ -207,7 +239,7 @@ def compare(pd: str, rev_a: str, rev_b: str) -> dict:
                 return json.load(f)
         except (OSError, ValueError):
             return None
-    out = {"a": rev_a, "b": rev_b, "counts": counts, "lines": lines}
+    out = {"a": rev_a, "b": rev_b, "counts": counts, "lines": lines, "impact": impact(a, b, lines)}
     ca, cb = read(rev_a, "build/check_report.json"), read(rev_b, "build/check_report.json")
     if ca and cb:
         ga = {r.get("gate"): r.get("ok") for r in ca.get("results") or []}
@@ -224,6 +256,33 @@ def compare(pd: str, rev_a: str, rev_b: str) -> dict:
     if log and log.get("from_rev") == rev_a:
         out["log"] = {"by": log.get("requested_by"), "reason": log.get("reason"), "ts": log.get("ts")}
     return out
+
+
+def impact(a: dict, b: dict, lines: list) -> dict:
+    """Which deliverables an office has to re-issue after these changes: a rule of thumb read from what changed, not a guarantee (ĐỀ XUẤT)."""
+    home, cats = {}, {}
+    cat = chat_edit._catalog()
+    for spec in (a, b):
+        for coll in ("fixtures", "openings", "walls", "stairs"):
+            for x in spec.get(coll) or []:
+                home.setdefault(x["id"], x.get("storey_id"))
+                cats.setdefault(x["id"], (cat.get(x.get("sku")) or {}).get("category") or coll)
+        for st in spec.get("storeys") or []:
+            home.setdefault(st["id"], st["id"])
+    storeys = sorted({home[l["id"]] for l in lines if home.get(l["id"])})
+    ids = [l["id"] for l in lines]
+    needs = []
+    if storeys:
+        needs.append("Mặt bằng và mặt cắt các tầng: " + ", ".join(storeys))
+    if any(i.startswith("palette.") for i in ids):
+        needs.append("Phối cảnh, mặt đứng (đổi màu) — dựng lại ảnh")
+    if any(cats.get(i) in ("door", "window") or i.startswith("O-") for i in ids) or any(cats.get(i) in ("door", "window") for i in ids):
+        needs.append("Bảng thống kê cửa và mặt đứng")
+    if any(cats.get(i) in ("mep_equipment", "sanitary", "kitchen") for i in ids):
+        needs.append("Bản vẽ cơ điện, cấp thoát nước và tải điện")
+    if lines:
+        needs.append("Dự toán và bảng khối lượng")
+    return {"storeys": storeys, "needs": needs, "note": "gợi ý theo loại thay đổi; người phụ trách vẫn phải xác nhận"}
 
 
 def revisions(pd: str) -> list:
@@ -256,6 +315,12 @@ def revert(pd: str, target_rev: str, by: str, why: str = "", build: bool = True)
     hit = sorted(l["id"] for l in compare(pd, latest, target_rev)["lines"] if l["id"] in locked)
     if hit:
         raise ValueError("quay lại sẽ đổi phần tử đang bị khóa: " + ", ".join(hit[:5]))
+    with chat_edit.project_lock(pd, "quay lại bản cũ"):
+        return _revert_locked(pd, target_rev, by, why, build, latest)
+
+
+def _revert_locked(pd, target_rev, by, why, build, latest):
+    from . import engine
     to_rev = chat_edit.next_rev(pd)
     meta = {"requested_by": str(by).strip()[:120], "reason": ("Quay lại nội dung %s. %s" % (target_rev, why or "")).strip()[:500], "source": "other"}
     diff = engine.restore_revision(pd, latest, to_rev, target_rev, meta)

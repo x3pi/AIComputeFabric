@@ -170,7 +170,7 @@ async function drawBasket(){const items=BK.items||[];
   nf.map(x=>`<p class="err">Trượt ${esc(x.gate)}: ${esc((x.issues||[]).join("; "))}</p>`).join("")+((pv.errors||[]).length?'<p class="err">'+pv.errors.map(e=>esc(e.error)).join("<br>")+"</p>":"")+(pv.stale?'<p class="err">Giỏ dựa trên bản cũ hơn bản mới nhất.</p>':"")+
   ((pv.warnings||[]).length?'<p class="small" style="color:var(--warn)">⚠ '+pv.warnings.map(w=>esc(w.text)).join("<br>⚠ ")+'</p><label class="small"><input type="checkbox" id="ackw"> Tôi đã đọc các cảnh báo trên</label>':"")+
   `<h4 style="margin:10px 0 4px;font-size:14px">Tạo bản mới từ cả giỏ</h4><p><input id="ttl" placeholder="Tên đợt thay đổi, vd: Họp chủ nhà 14/12" style="width:100%"></p><p><input id="why" placeholder="Lý do / ghi chú (tuỳ chọn)" style="width:100%"></p>
-  <p><button class="pri" id="cm" ${pv.ok?"":"disabled"}>✔ Tạo bản mới từ giỏ</button> <button id="cl">Xoá giỏ</button></p><div id="res"></div></div>`;
+  ${d.busy?'<p class="err">Đang có người khác tạo bản mới cho dự án này. Đợi xong rồi tải lại trang.</p>':""}<p><button class="pri" id="cm" ${pv.ok&&!d.busy?"":"disabled"}>✔ Tạo bản mới từ giỏ</button> <button id="cl">Xoá giỏ</button></p><div id="res"></div></div>`;
  $("main").innerHTML=h;
  $("main").querySelectorAll("button[data-rm]").forEach(b=>b.onclick=async()=>{const a=await api("/api/arch/basket/remove",{id:b.dataset.rm});if(!a.ok){note(esc(a.d.error),1);return}await load(S.rev)});
  $("cl").onclick=async()=>{await api("/api/arch/basket/clear",{});note("Đã xoá giỏ.");await load(S.rev)};
@@ -181,7 +181,7 @@ async function drawBasket(){const items=BK.items||[];
   note("Đã tạo bản mới <b>"+esc(a.d.rev)+"</b> từ "+a.d.items+" thay đổi."+(a.d.build_ok===false?" Dựng lại có cổng trượt.":""));MT="edit";VIEW="";await load()}}
 // ---------------------------------------------------------------- revisions tab
 async function drawRevs(){const r=await api("/api/arch/revisions");const L=(r.d.revisions||[]).slice().reverse(),latest=r.d.latest;
- let h='<div class="room"><h3>Các bản của dự án <small>bản cũ luôn được giữ</small></h3><table class="rv">'+L.map(v=>`<tr><td><b>${esc(v.rev)}</b>${v.rev==latest?' <span class="pill ok">mới nhất</span>':""}${v.rev==S.rev?' <span class="pill">đang xem</span>':""}</td><td class="small">${esc(v.by||"")}<br><span class="mut">${esc((v.reason||"").slice(0,160))}</span></td>
+ let h=(r.d.busy?'<div class="msg old">Đang có người tạo bản mới, danh sách sẽ cập nhật khi xong.</div>':"")+'<div class="room"><h3>Các bản của dự án <small>bản cũ luôn được giữ</small></h3><table class="rv">'+L.map(v=>`<tr><td><b>${esc(v.rev)}</b>${v.rev==latest?' <span class="pill ok">mới nhất</span>':""}${v.rev==S.rev?' <span class="pill">đang xem</span>':""}</td><td class="small">${esc(v.by||"")}<br><span class="mut">${esc((v.reason||"").slice(0,160))}</span></td>
   <td style="white-space:nowrap"><button data-v="${esc(v.rev)}">Xem 3D</button>${v.rev!=latest?` <button data-c="${esc(v.rev)}">So với ${esc(latest)}</button> <button data-r="${esc(v.rev)}">Quay lại</button>`:""}</td></tr>`).join("")+'</table></div><div id="cmp"></div>';
  $("main").innerHTML=h;
  $("main").querySelectorAll("button[data-v]").forEach(b=>b.onclick=async()=>{VIEW=b.dataset.v;await load(VIEW);MT="revs";render()});
@@ -192,6 +192,7 @@ async function cmp(a,b){const r=await api("/api/arch/compare?a="+a+"&b="+b);cons
   (d.lines.length?d.lines.map(l=>`<div class="cl ${l.kind}">${esc(l.text)}</div>`).join(""):'<p class="mut">Hai bản có cùng nội dung thiết kế.</p>')+
   (d.gates?`<p class="small">Cổng quy chuẩn: ${esc(d.gates.a)} → ${esc(d.gates.b)}${d.gates.now_failing.length?' · <span class="err">mới trượt: '+d.gates.now_failing.map(esc).join(", ")+"</span>":""}${d.gates.now_passing.length?" · mới đạt: "+d.gates.now_passing.map(esc).join(", "):""}</p>`:"")+
   (d.cost?`<p class="small">Chi phí đã có giá: ${dlt(d.cost.delta)} <span class="mut">(${esc(d.cost.note)})</span></p>`:"")+
+  (d.impact&&d.impact.needs.length?`<h4 style="margin:10px 0 4px;font-size:14px">Cần phát hành lại <span class="pill">gợi ý</span></h4><ul class="small">${d.impact.needs.map(n=>"<li>"+esc(n)+"</li>").join("")}</ul>`:"")+
   (d.log?`<p class="small mut">Bản ${esc(b)}: ${esc(d.log.by||"")} — ${esc(d.log.reason||"")}</p>`:"")+`</div>`}
 async function revert(to){const by=$("who").value.trim();if(!by){note("Hãy điền tên người chỉnh ở đầu trang.",1);return}
  open_("Quay lại bản "+to,`<p>Tạo bản mới có nội dung của <b>${esc(to)}</b>. Không xoá gì: các bản hiện có vẫn còn.</p><p><input id="why" placeholder="Lý do (vd: chủ nhà đổi ý)" style="width:100%"></p><p><button class="pri" id="go">Quay lại ${esc(to)}</button> <button id="no">Huỷ</button></p><div id="res"></div>`);
@@ -199,5 +200,12 @@ async function revert(to){const by=$("who").value.trim();if(!by){note("Hãy đi�
  $("go").onclick=async()=>{$("go").disabled=true;$("res").innerHTML='<p class="mut">Đang tạo bản mới và dựng lại…</p>';const a=await api("/api/arch/revert",{to,by,why:$("why").value});
   if(!a.ok||a.d.error){$("res").innerHTML='<p class="err">'+esc(a.d.error||"lỗi")+"</p>";$("go").disabled=false;return}
   $("dlg").close();note("Đã tạo bản mới <b>"+esc(a.d.rev)+"</b> có nội dung của "+esc(to)+".");VIEW="";MT="edit";await load()}}
+document.addEventListener("keydown",e=>{if(e.target.matches("input,textarea,select")||$("dlg").open)return;
+ if(e.key=="Escape"&&SEL){SEL=null;if(H3)H3.selectPart(null);render()}
+ else if((e.key=="Delete"||e.key=="Backspace")&&SEL&&editable()&&findAny(SEL.id)){e.preventDefault();act({a:"remove",id:SEL.id})}});
+async function sync(){if(!S||$("dlg").open)return;const r=await api("/api/arch/revisions");if(!r.ok)return;
+ if(r.d.latest&&S.latest&&r.d.latest!==S.latest&&VIEW===S.latest){VIEW="";await load();note("Có người vừa tạo bản <b>"+esc(r.d.latest)+"</b>; trang đã chuyển sang bản mới nhất.",1)}
+ else await loadBasket().then(()=>{if(MT=="edit"||MT=="basket")render()})}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync()});window.addEventListener("focus",sync);setInterval(()=>{if(!document.hidden)sync()},30000);
 load();
 </script></body></html>

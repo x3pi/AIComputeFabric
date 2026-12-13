@@ -206,6 +206,65 @@ class TestCompareAndRevert(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.pd, "diffs", "rev2_vs_rev3.json")))
 
 
+class TestTwoPeopleAtOnce(unittest.TestCase):
+    def setUp(self):
+        self.pd = make_project()
+        self.addCleanup(lambda: shutil.rmtree(self.pd, ignore_errors=True))
+
+    def test_second_writer_is_told_at_once_while_the_first_is_still_building(self):
+        with chat_edit.project_lock(self.pd):
+            self.assertTrue(chat_edit.is_busy(self.pd) is False)            # same process re-enters
+            import subprocess, sys, textwrap
+            code = textwrap.dedent("""
+                import sys
+                from cadfabric.arch import chat_edit
+                sys.exit(7 if chat_edit.is_busy(sys.argv[1]) else 0)""")
+            r = subprocess.run([sys.executable, "-c", code, self.pd], env=dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path)))
+            self.assertEqual(r.returncode, 7)                                   # another process sees it busy
+        r = subprocess.run([sys.executable, "-c", code, self.pd], env=dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path)))
+        self.assertEqual(r.returncode, 0)                                       # released afterwards
+
+    def test_commit_from_a_revision_that_is_no_longer_the_latest_is_refused(self):
+        shutil.rmtree(self.pd)
+        self.pd = make_project(make_spec(), make_spec())
+        with self.assertRaises(ValueError) as cm:
+            chat_edit.commit(self.pd, "rev1", furnish.palette_patch("wall_hex", "#D9D9D6"), build=False, by="Lan")
+        self.assertIn("không còn là bản mới nhất", str(cm.exception))
+        self.assertFalse(os.path.isdir(os.path.join(self.pd, "revisions", "rev3")))
+
+    def test_basket_survives_many_simultaneous_adds(self):
+        import threading
+        errs = []
+
+        def worker(i):
+            try:
+                C.add(self.pd, "rev1", furnish.palette_patch("wall_hex", "#D9D9D%d" % i), "m%d" % i, "Lan")
+            except Exception as e:  # noqa: BLE001
+                errs.append(e)
+        ts = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual((errs, len(C.load(self.pd)["items"])), ([], 8))
+        self.assertEqual(len({x["id"] for x in C.load(self.pd)["items"]}), 8)
+
+
+class TestImpact(unittest.TestCase):
+    def test_what_has_to_be_re_issued_follows_the_kind_of_change(self):
+        a = make_spec()
+        b = copy.deepcopy(a)
+        b["palette"] = {"wall_hex": "#D9D9D6"}
+        b["fixtures"][0]["pos_mm"] = [1200, 2000, 0]
+        pd = make_project(a, b)
+        self.addCleanup(lambda: shutil.rmtree(pd, ignore_errors=True))
+        d = C.compare(pd, "rev1", "rev2")["impact"]
+        self.assertEqual(d["storeys"], ["F1"])
+        text = " | ".join(d["needs"])
+        for needle in ("F1", "Phối cảnh", "Dự toán"):
+            self.assertIn(needle, text)
+        self.assertNotIn("cơ điện", text)
+        self.assertEqual(C.compare(pd, "rev1", "rev1")["impact"]["needs"], [])
+
+
 class TestWebRoutes(unittest.TestCase):
     def setUp(self):
         self.pd = make_project()

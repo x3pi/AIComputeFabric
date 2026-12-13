@@ -411,8 +411,59 @@ def next_rev(project_dir: str) -> str:
     return "rev%d" % (max(nums or [0]) + 1)
 
 
+_HELD = set()
+
+
+class project_lock:
+    """One writer at a time per project (a second person pressing "create revision" while the first is still building would otherwise make two revisions from the same base,
+    one silently overwriting the other's intent). Not waiting: the second person is told at once. Re-entrant inside one process; works across server processes (flock)."""
+
+    def __init__(self, project_dir: str, what: str = "tạo bản mới"):
+        self.path = os.path.join(project_dir, "drafts", ".lock")
+        self.what = what
+        self.fd = None
+
+    def __enter__(self):
+        key = os.path.abspath(self.path)
+        if key in _HELD:
+            return self
+        import fcntl
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        self.fd = open(self.path, "a+")
+        try:
+            fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            self.fd.close()
+            self.fd = None
+            raise ValueError("đang có người khác %s cho dự án này (dựng hồ sơ mất khoảng nửa phút); đợi xong rồi tải lại trang" % self.what)
+        _HELD.add(key)
+        return self
+
+    def __exit__(self, *a):
+        if self.fd is not None:
+            _HELD.discard(os.path.abspath(self.path))
+            self.fd.close()
+            self.fd = None
+
+
+def is_busy(project_dir: str) -> bool:
+    try:
+        with project_lock(project_dir):
+            return False
+    except ValueError:
+        return True
+
+
 def commit(project_dir: str, from_rev: str, patch: dict, build: bool = True, backend: str = "auto", ack_warnings: bool = False, by: str = "", request: str = "") -> dict:
     """Re-validate against the CURRENT spec, then create the next revision (engine.patch_and_diff: locks, cost diff, revision log) and optionally rebuild."""
+    with project_lock(project_dir):
+        latest = "rev%d" % (int(next_rev(project_dir)[3:]) - 1)
+        if from_rev != latest and os.path.isdir(os.path.join(project_dir, "revisions", latest)):
+            raise ValueError("%s không còn là bản mới nhất (đã có %s, có thể do người khác vừa tạo): tải lại trang rồi sửa trên %s" % (from_rev, latest, latest))
+        return _commit_locked(project_dir, from_rev, patch, build, backend, ack_warnings, by, request)
+
+
+def _commit_locked(project_dir, from_rev, patch, build, backend, ack_warnings, by, request):
     from . import engine
     spec, _ = engine.load_spec(project_dir, from_rev)
     errs = validate_patch(spec, patch)

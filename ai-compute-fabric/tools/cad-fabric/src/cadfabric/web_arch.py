@@ -6,6 +6,7 @@ import shutil
 import urllib.parse
 from . import tunables as _tn
 from .arch import engine as arch_engine
+from .arch import chat_edit as _chat_edit
 
 
 def element_map_action(sess, project_dir: str, query: dict):
@@ -1139,7 +1140,7 @@ def basket_state(sess, project_dir: str, query: dict):
         return err
     from .arch import change_set
     d = change_set.load(pd)
-    out = {"ok": True, "base_rev": d["base_rev"], "latest": change_set._latest(pd), "items": [dict({k: x.get(k) for k in ("id", "label", "by", "ts", "price_delta_vnd")}, ops=x["patch"].get("operations") or []) for x in d["items"]]}
+    out = {"ok": True, "busy": _chat_edit.is_busy(pd), "base_rev": d["base_rev"], "latest": change_set._latest(pd), "items": [dict({k: x.get(k) for k in ("id", "label", "by", "ts", "price_delta_vnd")}, ops=x["patch"].get("operations") or []) for x in d["items"]]}
     if (query.get("preview") or [""])[0] == "1" and d["items"]:
         out["preview"] = change_set.preview(pd)
     return 200, out
@@ -1195,7 +1196,7 @@ def revisions_state(sess, project_dir: str, query: dict):
     if err:
         return err
     from .arch import change_set
-    return 200, {"ok": True, "revisions": change_set.revisions(pd), "latest": change_set._latest(pd)}
+    return 200, {"ok": True, "revisions": change_set.revisions(pd), "latest": change_set._latest(pd), "busy": _chat_edit.is_busy(pd)}
 
 
 def compare_state(sess, project_dir: str, query: dict):
