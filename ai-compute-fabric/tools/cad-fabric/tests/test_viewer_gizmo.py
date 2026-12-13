@@ -68,5 +68,5 @@ class TestPendingItemsAreRealParts(unittest.TestCase):
         js = _read("..", "static", "viewer3d.js")
         a = js.index("setGhosts(list)")
         body = js[a:js.index("setPartHidden(id, hidden)")]
-        for needle in ("parsed.partsMap.set(g.id, entry)", "ghost: true", "mesh.userData.partId = g.id", "heldId"):
+        for needle in ("parsed.partsMap.set(g.id, entry)", "ghost: true", "m.userData.partId = g.id", "heldId", "g.parts"):
             self.assertIn(needle, body)
