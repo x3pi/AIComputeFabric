@@ -142,6 +142,24 @@ class TestAutoStudioAutopilot(unittest.TestCase):
             p_st.assert_called_once()
             p_zip.assert_called_once()
 
+    def test_brief_is_kept_in_inputs_before_planning_and_a_person_written_one_is_not_overwritten(self):
+        class Stop(Exception):
+            pass
+        for existing in (None, "đề bài viết tay của người"):
+            with tempfile.TemporaryDirectory() as td:
+                bp = os.path.join(td, "inputs", "brief.txt")
+                if existing:
+                    os.makedirs(os.path.dirname(bp))
+                    open(bp, "w", encoding="utf-8").write(existing)
+                seen = {}
+
+                def plan(brief, project_dir, profile):
+                    seen["text"] = open(bp, encoding="utf-8").read().strip()
+                    raise Stop()
+                with self.assertRaises(Stop):
+                    engine.run_auto_studio(project_dir=td, brief="Nhà hàng bánh cuốn 3 tầng", plan_fn=plan)
+                self.assertEqual(seen["text"], existing or "Nhà hàng bánh cuốn 3 tầng")
+
     def test_cli_auto_studio_subcommand_parses_and_invokes(self):
         with mock.patch.object(engine, "run_auto_studio", return_value={"ok": True, "active_rev": "rev3"}) as m_run:
             rc = arch_cli.main(["auto-studio", "--project", "/tmp/demo_p", "--rev", "rev2", "--to-rev", "rev3", "--style", "grade_a_office", "--archviz", "hero", "--offline"])

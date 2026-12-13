@@ -808,6 +808,11 @@ def run_auto_studio(
             raise ValueError("Dự án chưa có `design_spec.json`; cần truyền `--brief` hoặc tạo `rev1` trước.")
         if plan_fn is None:
             raise ValueError("Cần `plan_fn` để khởi tạo `rev1` từ `--brief`.")
+        _bp = os.path.join(project_dir, "inputs", "brief.txt")        # keep the person's words: the requirement check and the handover read them from here
+        if not os.path.isfile(_bp):
+            os.makedirs(os.path.dirname(_bp), exist_ok=True)
+            with open(_bp, "w", encoding="utf-8") as _f:
+                _f.write(brief.strip() + "\n")
         plan_res = plan_fn(brief, project_dir, profile)
         active_rev = "rev1"
     else:
