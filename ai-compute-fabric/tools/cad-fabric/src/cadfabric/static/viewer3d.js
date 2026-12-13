@@ -2,6 +2,7 @@
 // Everything is served from this app (/static), nothing is loaded from the internet.
 import * as THREE from "./vendor/three.module.js";
 import { OrbitControls } from "./vendor/OrbitControls.js";
+import { TransformControls } from "./vendor/TransformControls.js";
 import {
   buildStepPartsData,
   buildStlData,
@@ -1336,9 +1337,11 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     selHud.style.display = "flex";
   };
 
+  let gizSyncHook = null;
   selectPart = (id, silent = false) => {
     selectedId = (id && parsed.partsMap.has(id)) ? id : null;
     applyHighlight();
+    if (gizSyncHook) gizSyncHook();
     updateSelHud();
     renderNow(true);
     if (!silent && typeof opts.onSelect === "function") opts.onSelect(selectedId);
@@ -1875,7 +1878,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     return raycaster.ray.intersectPlane(dragPlane, out);
   };
   const onMoveDown = (ev) => {
-    if (!moveCfg || ev.button !== 0 || measureMode || dragState) return;
+    if (!moveCfg || ev.button !== 0 || measureMode || dragState || gizBusy()) return;
     const { hits } = raycastParts(ev.clientX, ev.clientY);
     const ids = uniqueHitIds(hits);
     // the selected part can be dragged even when glass or a wall is in front of it; otherwise the part under the pointer
@@ -1930,6 +1933,82 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     else { d.entry.userOff.copy(d.base); d.entry.wrap.position.copy(d.entry.localExplodeDir).multiplyScalar(explodeAmt * 0.9).add(d.entry.userOff); updateSceneMatrices(); }
     kickLoop(80);
     ev.stopImmediatePropagation();
+  };
+  // ---- handles for the selected part: arrows (move on the floor) / ring (turn) = three.js TransformControls (MIT), snapped like the floor drag
+  let gizmo = null, gizPivot = null, gizMode = "translate", gizState = null;
+  gizSyncHook = () => gizSync();
+  const gizBusy = () => !!(gizmo && (gizmo.axis || gizmo.dragging));
+  const gizEnsure = () => {
+    if (gizmo) return gizmo;
+    gizPivot = new THREE.Object3D();
+    scene.add(gizPivot);
+    gizmo = new TransformControls(camera, renderer.domElement);
+    gizmo.setSize(0.85);
+    scene.add(gizmo.getHelper());
+    gizmo.addEventListener("dragging-changed", (e) => { controls.enabled = !e.value; if (e.value) gizBegin(); else gizEnd(); });
+    gizmo.addEventListener("objectChange", gizChange);
+    gizmo.addEventListener("change", () => kickLoop(80));
+    return gizmo;
+  };
+  const gizSync = () => {
+    const entry = moveCfg && selectedId && gizMode !== "off" && moveCfg.canMove(selectedId) ? parsed.partsMap.get(selectedId) : null;
+    if (!entry) { if (gizmo) { gizmo.detach(); kickLoop(40); } return; }
+    if (gizmo && gizmo.dragging) return;
+    const g = gizEnsure();
+    const wb = getEntryWorldBox(entry), c = wb.getCenter(new THREE.Vector3());
+    gizPivot.position.set(c.x, zUp ? c.y : wb.min.y, zUp ? wb.min.z : c.z);
+    gizPivot.rotation.set(0, 0, 0);
+    gizPivot.updateMatrixWorld(true);
+    g.setMode(gizMode);
+    g.setSpace("world");
+    g.showX = gizMode === "translate"; g.showY = gizMode === "translate" ? zUp : !zUp; g.showZ = gizMode === "translate" ? !zUp : zUp;
+    g.translationSnap = (Number(moveCfg.snap_mm) || 50) / unitScale;
+    g.rotationSnap = Math.PI / 12;
+    g.attach(gizPivot);
+    kickLoop(40);
+  };
+  const gizBegin = () => {
+    const id = selectedId, entry = id && parsed.partsMap.get(id);
+    if (!entry) return;
+    if (!entry.userOff) entry.userOff = new THREE.Vector3();
+    gizState = { id, entry, p0: gizPivot.position.clone(), base: entry.userOff.clone(), rot0: zUp ? entry.wrap.rotation.z : entry.wrap.rotation.y, dx: 0, dy: 0, rot: 0, moved: false };
+    helperBoxesDirty = true;
+  };
+  const gizChange = () => {
+    const d = gizState;
+    if (!d) return;
+    const snap = Number(moveCfg && moveCfg.snap_mm) || 50, k = 1 / unitScale;
+    if (gizMode === "translate") {
+      const dxm = (gizPivot.position.x - d.p0.x) * unitScale;
+      const dym = zUp ? (gizPivot.position.y - d.p0.y) * unitScale : -(gizPivot.position.z - d.p0.z) * unitScale;
+      d.dx = Math.round(dxm / snap) * snap; d.dy = Math.round(dym / snap) * snap;
+      d.entry.userOff.copy(d.base);
+      if (zUp) d.entry.userOff.x += d.dx * k, d.entry.userOff.y += d.dy * k; else d.entry.userOff.x += d.dx * k, d.entry.userOff.z -= d.dy * k;
+      d.entry.wrap.position.copy(d.entry.localExplodeDir).multiplyScalar(explodeAmt * 0.9).add(d.entry.userOff);
+    } else {
+      const r = zUp ? gizPivot.rotation.z : gizPivot.rotation.y;
+      d.rot = Math.round(r * 180 / Math.PI / 15) * 15;
+      if (zUp) d.entry.wrap.rotation.z = d.rot * Math.PI / 180 + d.rot0; else d.entry.wrap.rotation.y = d.rot * Math.PI / 180 + d.rot0;
+    }
+    d.moved = true;
+    updateSceneMatrices();
+    kickLoop(80);
+    if (gizMode === "translate" && typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, d.dx, d.dy, { alt: false, gizmo: true });
+  };
+  const gizEnd = () => {
+    const d = gizState;
+    gizState = null;
+    if (!d) return;
+    noClickUntil = performance.now() + 400;
+    visVersion++;
+    if (gizMode === "translate") {
+      if (typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, 0, 0, { end: true });
+      if (d.moved && (d.dx || d.dy) && typeof moveCfg.onMove === "function") moveCfg.onMove(d.id, d.dx, d.dy, { alt: false, gizmo: true });
+      else { d.entry.userOff.copy(d.base); d.entry.wrap.position.copy(d.entry.localExplodeDir).multiplyScalar(explodeAmt * 0.9).add(d.entry.userOff); updateSceneMatrices(); }
+    } else if (d.moved && d.rot && typeof moveCfg.onRotate === "function") moveCfg.onRotate(d.id, d.rot);
+    else { if (zUp) d.entry.wrap.rotation.z = d.rot0; else d.entry.wrap.rotation.y = d.rot0; updateSceneMatrices(); }
+    setTimeout(gizSync, 0);
+    kickLoop(80);
   };
   renderer.domElement.addEventListener("pointerdown", onDown, { capture: true });
   renderer.domElement.addEventListener("pointerdown", onMoveDown, { capture: true });
@@ -2025,7 +2104,10 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       return zUp ? { x: out.x * unitScale, y: out.y * unitScale } : { x: out.x * unitScale, y: -out.z * unitScale };
     },
     setPickGate(fn) { pickGate = typeof fn === "function" ? fn : null; },
-    setMoveMode(cfg) { moveCfg = cfg && typeof cfg.canMove === "function" ? cfg : null; },
+    setMoveMode(cfg) { moveCfg = cfg && typeof cfg.canMove === "function" ? cfg : null; gizSync(); },
+    setGizmo(mode) { gizMode = mode === "rotate" || mode === "off" ? mode : "translate"; gizSync(); return gizMode; },     // handles on the selected part: "translate" | "rotate" | "off"
+    getGizmo() { return gizMode; },
+    gizmoInfo() { return { mode: gizMode, attached: !!(gizmo && gizmo.object), axis: gizmo ? gizmo.axis : null, dragging: !!(gizmo && gizmo.dragging) }; },
     setPartOffsets(map) {                       // {id: {dx, dy}} in mm, plan axes (x east, y north) from the part's built position
       const k = 1 / unitScale;
       for (const [id, entry] of parsed.partsMap) {
@@ -2041,6 +2123,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       visVersion++;
       updateSceneMatrices();
       kickLoop(0);
+      gizSync();
     },
     setGhosts(list) {                           // [{id, x, y, z, w, d, h, rot}] mm: x,y = centre on the plan, z = floor level
       for (const g of ghostGroup.children.slice()) { ghostGroup.remove(g); g.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }

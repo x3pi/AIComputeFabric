@@ -146,7 +146,7 @@ async function draw3d(){const host=$("view");if(!S)return;
  if(H3&&H3._rev===S.rev)return;if(H3){try{H3.dispose()}catch(e){}H3=null;host.innerHTML=""}
  const r=await fetch("/api/arch/glb?rev="+S.rev);if(!r.ok){$("vnote").textContent="Chưa có mô hình 3D của bản này (chạy bước Dựng BIM).";return}
  const buf=await r.arrayBuffer();const V=await import("/static/viewer3d.js");
- H3=await V.showGlb(host,buf,{unitScale:1,onSelect:id=>pick3d(id),batch:!/[?&]nobatch\b/.test(location.search)});H3._rev=S.rev;H3.setPickGate&&H3.setPickGate(()=>!!ARM);H3.setMoveMode&&H3.setMoveMode({snap_mm:50,canMove:id=>{if(!editable())return false;const f=findAny(id);return !!f&&f.kind==="fixture"},onMove:quickMove,onLive});startTool();
+ H3=await V.showGlb(host,buf,{unitScale:1,onSelect:id=>pick3d(id),batch:!/[?&]nobatch\b/.test(location.search)});H3._rev=S.rev;H3.setPickGate&&H3.setPickGate(()=>!!ARM);H3.setMoveMode&&H3.setMoveMode({snap_mm:50,canMove:id=>{if(!editable())return false;const f=findAny(id);return !!f&&f.kind==="fixture"},onMove:quickMove,onRotate:rotateBy,onLive});startTool();
  $("vbar").innerHTML=`<button data-f="" class="on">Tất cả tầng</button>`+S.storeys.map(s=>`<button data-f="${esc(s.id)}">${esc(s.id)}</button>`).join("")+`<button id="vx">X-quang</button><button id="vr">Góc nhìn gốc</button>`;
  $("vbar").querySelectorAll("button[data-f]").forEach(b=>b.onclick=()=>{FLOOR=b.dataset.f;$("vbar").querySelectorAll("button[data-f]").forEach(x=>x.classList.toggle("on",x===b));floors3d();if(FLOOR){const i=S.storeys.findIndex(s=>s.id==FLOOR);if(i>=0&&MT=="edit"){tab=i;render()}}});
  $("vx").onclick=()=>{XRAY=!XRAY;H3.setShadingMode&&H3.setShadingMode(XRAY?"xray":"shaded");$("vx").classList.toggle("on",XRAY)};
@@ -179,6 +179,10 @@ function quickMove(id,dx,dy,info){const f=findAny(id),name=shortName(f?f.it.name
 function onLive(id,dx,dy,info){if(info&&info.end){PVQ++;setPrev(null);return}const now=performance.now();if(now-PVT<100)return;PVT=now;const f=findAny(id);if(!f||!f.it.pos_mm)return;
  liveSnap(Object.assign({rev:S.rev,move_id:id,x:f.it.pos_mm[0]+dx,y:f.it.pos_mm[1]+dy,snap:info&&info.alt?0:1},ROT!=null?{rot:ROT}:{}),f.it.bbox_mm)}
 const normRot=v=>((Math.round(v)%360)+540)%360-180;
+function rotateBy(id,deg){if(!editable())return;const f=findAny(id);if(!f||f.kind!=="fixture")return;
+ quickApply({kind:"move",target_id:id,dx_mm:0,dy_mm:0,rot_deg:normRot((f.it.rot_deg||0)+deg)},"Xoay: "+shortName(f.it.name),"Đã xoay: ",id)}
+const GZL={translate:"↔ Tay nắm: dời",rotate:"⟲ Tay nắm: xoay",off:"○ Tay nắm: tắt"};
+function cycleGizmo(){if(!H3||!H3.setGizmo)return;const o=["translate","rotate","off"],n=o[(o.indexOf(H3.getGizmo())+1)%3];H3.setGizmo(n);const b=document.querySelector('#ftool [data-a="gizmo"]');if(b)b.textContent=GZL[n]}
 function rotateSel(){if(!editable()||!SEL)return;const f=findAny(SEL.id);if(!f||f.kind!=="fixture")return;
  quickApply({kind:"move",target_id:SEL.id,dx_mm:0,dy_mm:0,rot_deg:normRot((f.it.rot_deg||0)+90+180-180)},"Xoay: "+shortName(f.it.name),"Đã xoay vào giỏ: ",SEL.id)}
 async function saveDlg(auto){open_("Lưu thay đổi",'<p class="mut">Đang kiểm tra các thay đổi…</p>');
@@ -198,7 +202,7 @@ async function saveDlg(auto){open_("Lưu thay đổi",'<p class="mut">Đang ki�
   $("dlg").close();note("Đã lưu: bản <b>"+esc(a.d.rev)+"</b> từ "+a.d.items+" thay đổi."+(a.d.build_ok===false?" Dựng lại có cổng trượt.":""));MT="edit";VIEW="";await load()}}
 function findAny(id){for(const s of S.storeys){for(const r of s.rooms)for(const it of r.items)if(it.id==id)return{it,room:r,st:s,kind:"fixture"};for(const o of s.openings)if(o.id==id)return{it:Object.assign({group_name:o.kind==="window"?"Cửa sổ":"Cửa"},o),room:null,st:s,kind:"opening"}}return null}
 let QUIET=0;const quiet=fn=>{QUIET++;try{fn()}catch(x){}QUIET--};
-function pick3d(id){if(QUIET)return;if(!id){SEL=null;if(MT=="edit")render();return}SEL={id};const f=findAny(id);if(f){const i=S.storeys.findIndex(s=>s.id==f.st.id);if(i>=0)tab=i}MT="edit";render();
+function pick3d(id){if(QUIET)return;if(!id){SEL=null;if(MT=="edit")render();return}SEL={id};const f=findAny(id);if(f){const i=S.storeys.findIndex(s=>s.id==f.st.id);if(i>=0)tab=i}MT="edit";if(H3&&H3.selectPart)quiet(()=>H3.selectPart(id,true));render();
  const el=document.querySelector('[data-item="'+CSS.escape(id)+'"]');if(el)el.scrollIntoView({block:"center",behavior:"smooth"})}
 function selCard(){if(!SEL)return"";const f=findAny(SEL.id);
  if(!f)return`<div class="selcard"><b>${esc(SEL.id)}</b><div class="small mut">Cấu kiện này (tường, sàn, cột, thang…) chưa sửa được bằng cách bấm. Có thể sửa bằng lời ở /studio.</div></div>`;
@@ -323,9 +327,9 @@ async function dupSel(){if(!editable()||!SEL)return;const f=findAny(SEL.id);if(!
  note("Không còn chỗ cạnh món này để nhân bản; kéo món từ tab Thêm món.",1)}
 async function undoLast(){const it=(BK.items||[]).slice(-1)[0];if(!it)return;const a=await api("/api/arch/basket/remove",{id:it.id});note(a.ok?"Đã hoàn tác: "+esc(it.label):esc((a.d&&a.d.error)||"không hoàn tác được"),!a.ok);await load(S.rev)}
 function startTool(){const host=$("view").parentElement;let t=$("ftool");if(!t){t=document.createElement("div");t.id="ftool";t.hidden=true;
- t.innerHTML='<button data-a="replace" title="Thay bằng món khác từ bộ sưu tập">⇄ Thay món</button><button data-a="rotate" title="Xoay 90° (phím R)">⟳ Xoay</button><button data-a="remove" title="Bỏ món này">✕ Bỏ</button>';host.appendChild(t);
+ t.innerHTML='<button data-a="replace" title="Thay bằng món khác từ bộ sưu tập">⇄ Thay món</button><button data-a="rotate" title="Xoay 90° (phím R)">⟳ Xoay</button><button data-a="gizmo" title="Đổi tay nắm trên món: mũi tên dời / vòng xoay 15° / tắt">↔ Tay nắm: dời</button><button data-a="remove" title="Bỏ món này">✕ Bỏ</button>';host.appendChild(t);
  t.onpointerdown=e=>e.stopPropagation();
- t.onclick=e=>{const b=e.target.closest("button");if(!b||!SEL)return;const f=findAny(SEL.id);if(!f)return;if(b.dataset.a=="replace")anyDlg(null,SEL.id);else if(b.dataset.a=="rotate")rotateSel();else quickApply({kind:"remove",target_id:SEL.id},"Bỏ: "+shortName(f.it.name),"Đã bỏ vào giỏ: ")}}
+ t.onclick=e=>{const b=e.target.closest("button");if(!b||!SEL)return;const f=findAny(SEL.id);if(!f)return;if(b.dataset.a=="replace")anyDlg(null,SEL.id);else if(b.dataset.a=="rotate")rotateSel();else if(b.dataset.a=="gizmo")cycleGizmo();else quickApply({kind:"remove",target_id:SEL.id},"Bỏ: "+shortName(f.it.name),"Đã bỏ vào giỏ: ")}}
  if(window.__toolLoop)return;window.__toolLoop=1;const tick=()=>{const t=$("ftool");let show=false;
   if(t&&H3&&VM==="3d"&&SEL&&editable()&&H3.partScreenPos&&!$("dlg").open){const f=findAny(SEL.id);if(f&&f.kind==="fixture"){const p=H3.partScreenPos(SEL.id);if(p){const r=t.parentElement.getBoundingClientRect(),w=t.offsetWidth||230;
     t.style.left=Math.max(6,Math.min(r.width-w-6,p.x-r.left-w/2))+"px";t.style.top=Math.max(44,p.y-r.top-58)+"px";show=true}}}
