@@ -51,6 +51,28 @@ def _space_at(spec, sid, x, y):
     return best[0] if best else None
 
 
+def zone_at(spec, sid, x, y):
+    """The zone a point on storey `sid` belongs to: the smallest room that contains it, else (free placement) the nearest room within
+    `edit.free_place_mm` of it (a corridor, balcony, yard...). -> {space_id, name, kind, inside, dist_mm} or None when no room is near enough."""
+    import math
+    from .. import tunables
+    sp = _space_at(spec, sid, x, y)
+    if sp is not None:
+        return {"space_id": sp["id"], "name": sp.get("name", sp["id"]), "kind": sp.get("kind"), "inside": True, "dist_mm": 0}
+    reach = float(tunables.get("edit.free_place_mm"))
+    best = None
+    for s_ in spec.get("spaces") or []:
+        if s_.get("storey_id") != sid or s_.get("kind") in ("void",):
+            continue
+        rx, ry, rw, rd = (float(v) for v in s_["rect_mm"][:4])
+        d = math.hypot(max(rx - x, 0, x - (rx + rw)), max(ry - y, 0, y - (ry + rd)))
+        if d <= reach and (best is None or d < best[0]):
+            best = (d, s_)
+    if best is None:
+        return None
+    return {"space_id": best[1]["id"], "name": best[1].get("name", best[1]["id"]), "kind": best[1].get("kind"), "inside": False, "dist_mm": int(best[0])}
+
+
 def _catalog():
     from .lib_store import load_catalog
     return load_catalog()["items"]
@@ -191,8 +213,8 @@ def validate_patch(spec: dict, patch: dict) -> list:
                 W, D = _lot(spec)
                 if W and not (0 <= float(pos[0]) <= W and 0 <= float(pos[1]) <= D):
                     bad("vị trí (%d, %d) nằm ngoài lô đất %d × %d mm" % (pos[0], pos[1], W, D))
-                elif _space_at(spec, st["id"], float(pos[0]), float(pos[1])) is None:
-                    bad("vị trí (%d, %d) không nằm trong phòng nào của tầng %s" % (pos[0], pos[1], st["id"]))
+                elif zone_at(spec, st["id"], float(pos[0]), float(pos[1])) is None:
+                    bad("vị trí (%d, %d) quá xa mọi phòng của tầng %s" % (pos[0], pos[1], st["id"]))
                 else:
                     z = _mount_z(st, cat[op["sku"]])
                     hit = clash_ids(spec, st["id"], [pos[0], pos[1], z], op["sku"], op.get("rot_deg"), cat=cat)
@@ -220,8 +242,8 @@ def validate_patch(spec: dict, patch: dict) -> list:
                 ny = _num(op["pos_mm"][1]) if op.get("pos_mm") else (p[1] + (_num(op.get("dy_mm")) or 0))
                 if nx is None or ny is None:
                     bad("vị trí mới phải là số")
-                elif _space_at(spec, it["storey_id"], nx, ny) is None:
-                    bad("vị trí mới (%d, %d) không nằm trong phòng nào của tầng %s" % (nx, ny, it["storey_id"]))
+                elif zone_at(spec, it["storey_id"], nx, ny) is None:
+                    bad("vị trí mới (%d, %d) quá xa mọi phòng của tầng %s" % (nx, ny, it["storey_id"]))
                 else:
                     cat = cat or _catalog()
                     rot = _num(op.get("rot_deg")) if op.get("rot_deg") is not None else it.get("rot_deg")
@@ -297,7 +319,7 @@ def apply_op(spec: dict, op: dict) -> dict:
     if k == "add_fixture":
         st = _storey(spec, op["storey_id"])
         x, y = float(op["pos_mm"][0]), float(op["pos_mm"][1])
-        sp = _space_at(spec, st["id"], x, y)
+        sp = {"id": zone_at(spec, st["id"], x, y)["space_id"]}
         n = 1 + sum(1 for f in spec.get("fixtures") or [] if "-ADD-" in str(f.get("id")))
         fid = str(op.get("id") or "FX-%s-ADD-%d" % (st["id"], n))
         spec.setdefault("fixtures", []).append({"id": fid, "ifc_guid": deterministic_ifc_guid(pid, "FIX:" + fid), "storey_id": st["id"], "space_id": sp["id"],
@@ -315,9 +337,9 @@ def apply_op(spec: dict, op: dict) -> dict:
             else:
                 nx, ny = p[0] + float(op.get("dx_mm") or 0), p[1] + float(op.get("dy_mm") or 0)
             it["pos_mm"] = [int(nx), int(ny), p[2] if len(p) > 2 else 0]
-            sp = _space_at(spec, it["storey_id"], nx, ny)
-            if sp:
-                it["space_id"] = sp["id"]
+            z = zone_at(spec, it["storey_id"], nx, ny)
+            if z:
+                it["space_id"] = z["space_id"]
             if op.get("rot_deg") is not None:
                 it["rot_deg"] = int(op["rot_deg"])
         else:

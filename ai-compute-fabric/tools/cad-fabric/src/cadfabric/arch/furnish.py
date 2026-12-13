@@ -71,7 +71,8 @@ def state(spec: dict) -> dict:
                     continue
                 g = by_sku.get(fx["sku"])
                 members = (g["members"] if g else _similar(fx["sku"], cat))
-                items.append({"id": fx["id"], "sku": fx["sku"], "group": g["id"] if g else "", "group_name": g.get("name_vi", g["id"]) if g else CATEGORY_VI.get(cat[fx["sku"]].get("category"), cat[fx["sku"]].get("category") or ""),
+                items.append({"outside": chat_edit._space_at(spec, fx.get("storey_id") or sp["storey_id"], float((fx.get("pos_mm") or [0, 0])[0]), float((fx.get("pos_mm") or [0, 0])[1])) is None,
+                              "id": fx["id"], "sku": fx["sku"], "group": g["id"] if g else "", "group_name": g.get("name_vi", g["id"]) if g else CATEGORY_VI.get(cat[fx["sku"]].get("category"), cat[fx["sku"]].get("category") or ""),
                               "name": cat[fx["sku"]].get("name", fx["sku"]), "pos_mm": fx.get("pos_mm"), "rot_deg": fx.get("rot_deg", 0), "qty": int(fx.get("qty", 1)),
                               "alternatives": [_card(m, cat, fx["sku"], int(fx.get("qty", 1))) for m in members if m in cat]})
             addable = [g["id"] for g in groups if sp.get("kind") in (g.get("rooms") or [])]

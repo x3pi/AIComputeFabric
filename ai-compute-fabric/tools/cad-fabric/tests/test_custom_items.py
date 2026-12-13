@@ -156,10 +156,28 @@ class TestDropToAdd(Base):
         op = d["patch"]["operations"][0]
         self.assertEqual((op["op"], op["sku"], op["pos_mm"]), ("add_fixture", "FURN-TV-55", [2000, 3200]))
 
+    def test_a_drop_just_outside_a_room_is_allowed_and_belongs_to_the_nearest_zone(self):
+        code, d = self._propose(pos_mm=[4400, 3000])                       # room SP-BED is [0, 0, 4000, 6000]: 400 mm outside its east wall
+        self.assertEqual((code, d["ok"]), (200, True))
+        self.assertEqual((d["zone"]["space_id"], d["zone"]["inside"], d["zone"]["dist_mm"]), ("SP-BED", False, 400))
+        from cadfabric.arch import chat_edit
+        spec = json.load(open(os.path.join(self.pd, "revisions/rev1/design_spec.json")))
+        import copy
+        after = chat_edit.apply_op(copy.deepcopy(spec), d["patch"]["operations"][0])
+        fx = [f for f in after["fixtures"] if "-ADD-" in f["id"]][-1]
+        self.assertEqual(fx["space_id"], "SP-BED")
+
+    def test_zone_at_names_the_room_inside_or_the_nearest_one_and_none_when_far(self):
+        from cadfabric.arch import chat_edit
+        spec = json.load(open(os.path.join(self.pd, "revisions/rev1/design_spec.json")))
+        self.assertEqual(chat_edit.zone_at(spec, "F1", 2000, 3000)["inside"], True)
+        self.assertEqual(chat_edit.zone_at(spec, "F1", 5000, 3000)["space_id"], "SP-BED")
+        self.assertIsNone(chat_edit.zone_at(spec, "F1", 60000, 3000))
+
     def test_a_drop_outside_every_room_is_refused_with_a_reason_and_nothing_is_added(self):
         code, d = self._propose(pos_mm=[90000, 3800])
         self.assertEqual((code, d["ok"]), (200, False))
-        self.assertIn("không nằm trong phòng nào", d["error"])
+        self.assertIn("quá xa mọi phòng", d["error"])
         code, d = self._propose(pos_mm=["x", 1])
         self.assertEqual(code, 400)
 

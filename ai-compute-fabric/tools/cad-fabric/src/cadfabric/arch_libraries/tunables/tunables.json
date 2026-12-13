@@ -752,6 +752,13 @@
       "min": 0,
       "unit": "mm",
       "doc": "Khi kéo/thả một món, nếu tâm hoặc mép của món cách tâm/mép của món bên cạnh không quá giá trị này thì tự căn thẳng hàng (arch/furnish.py::_align). Đặt 0 để tắt. Giữ Alt khi kéo để tắt."
+    },
+    "edit.free_place_mm": {
+      "value": 3000,
+      "type": "int",
+      "min": 0,
+      "unit": "mm",
+      "doc": "Cho phép kéo thả đặt món ra ngoài phòng (hành lang, ban công, sân…) miễn là cách một phòng của tầng không quá giá trị này; món được gán vào vùng/phòng gần nhất (arch/chat_edit.py::zone_at). Đặt 0 để bắt buộc phải nằm trong một phòng."
     }
   }
 }
