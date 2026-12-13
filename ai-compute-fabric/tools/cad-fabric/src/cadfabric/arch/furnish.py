@@ -87,7 +87,7 @@ def state(spec: dict) -> dict:
             openings.append({"id": op["id"], "sku": op["sku"], "kind": op.get("kind"), "host_wall_id": op.get("host_wall_id"), "name": cat[op["sku"]].get("name", op["sku"]),
                              "width_mm": op.get("width_mm"), "offset_mm": op.get("offset_mm"), "wall_len_mm": round(wall_len.get(op.get("host_wall_id"), 0)),
                              "alternatives": [_card(k, cat, op["sku"]) for k in ([op["sku"]] + [x for x in same if x != op["sku"]][:SWAP_LIMIT])]})
-        storeys.append({"id": st["id"], "name": st.get("name", st["id"]), "rooms": rooms, "openings": openings, "plan": _plan(spec, st["id"], cat, {i["id"] for r in rooms for i in r["items"]})})
+        storeys.append({"id": st["id"], "elevation_mm": st.get("elevation_mm") or 0, "name": st.get("name", st["id"]), "rooms": rooms, "openings": openings, "plan": _plan(spec, st["id"], cat, {i["id"] for r in rooms for i in r["items"]})})
     from .chat_edit import PALETTE_KEYS
     import json as _json
     import os as _os

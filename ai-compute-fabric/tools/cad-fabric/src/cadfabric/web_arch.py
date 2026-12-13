@@ -1150,7 +1150,18 @@ def furnish_propose(sess, project_dir: str, body: dict):
         elif kind == "add":
             if (furnish._items().get(str(body.get("sku") or "")) or {}).get("category") not in furnish.ADD_CATEGORIES:
                 return 200, {"ok": False, "error": "món này không thêm vào phòng được"}
-            r = furnish.propose_add(spec, str(body.get("space_id") or ""), str(body.get("sku") or ""), pd)
+            if body.get("pos_mm"):                 # dropped at a point (drag and drop / tap to place): that spot, not a search
+                try:
+                    px, py = float(body["pos_mm"][0]), float(body["pos_mm"][1])
+                except (TypeError, ValueError, IndexError, KeyError):
+                    return 400, {"error": "vị trí thả không hợp lệ"}
+                sp = _chat_edit._space_at(spec, str(body.get("storey_id") or ""), px, py)
+                if sp is None:
+                    return 200, {"ok": False, "error": "chỗ bạn thả không nằm trong phòng nào của tầng này"}
+                patch = furnish.add_patch(spec, sp["id"], str(body.get("sku") or ""), (round(px / 50) * 50, round(py / 50) * 50), int(body.get("rot_deg") or 0))
+                r = {"patch": patch, "preview": chat_edit.preview(spec, patch, pd)}
+            else:
+                r = furnish.propose_add(spec, str(body.get("space_id") or ""), str(body.get("sku") or ""), pd)
             patch, pv = r["patch"], r["preview"]
             if r.get("note"):
                 pv["warnings"] = list(pv.get("warnings") or []) + [r["note"]]

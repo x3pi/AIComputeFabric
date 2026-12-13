@@ -1570,6 +1570,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   let hoverRaf = 0, lastHoverAt = 0;
   const moveTol = (ev) => (ev && ev.pointerType === "touch" ? 14 : 9);
   const pickAt = (clientX, clientY) => {
+    if (pickGate && pickGate()) return;            // the app is waiting for a tap on the floor (tap to place)
     const { hits, rect } = raycastParts(clientX, clientY);
     if (measureMode) {
       if (hits.length && hits[0].point) {
@@ -1853,7 +1854,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     ev.stopPropagation();
   };
   // ---- direct manipulation (drag a part on the floor; ghosts for pending additions)
-  let moveCfg = null;
+  let moveCfg = null, pickGate = null;
   const ghostGroup = new THREE.Group();
   ghostGroup.name = "__ghosts";
   scene.add(ghostGroup);
@@ -1999,6 +2000,25 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       const r = getCanvasRect();
       return { x: r.left + (c.x + 1) / 2 * r.width, y: r.top + (1 - c.y) / 2 * r.height };
     },
+    pickPoint(clientX, clientY) {               // first surface under the pointer, in mm with plan axes (x east, y north, z up), or null
+      const { hits } = raycastParts(clientX, clientY);
+      const h = hits.find((x) => x.point);
+      if (!h) return null;
+      const p = h.point, k = unitScale;
+      return zUp ? { x: p.x * k, y: p.y * k, z: p.z * k } : { x: p.x * k, y: -p.z * k, z: p.y * k };
+    },
+    floorPoint(clientX, clientY, zmm) {         // where the pointer's ray meets the horizontal plane at height zmm (mm), plan axes
+      const rect = getCanvasRect();
+      ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      camera.updateMatrixWorld();
+      raycaster.setFromCamera(ndc, camera);
+      const pl = new THREE.Plane(upVec, -(zmm / unitScale));
+      const out = new THREE.Vector3();
+      if (!raycaster.ray.intersectPlane(pl, out)) return null;
+      return zUp ? { x: out.x * unitScale, y: out.y * unitScale } : { x: out.x * unitScale, y: -out.z * unitScale };
+    },
+    setPickGate(fn) { pickGate = typeof fn === "function" ? fn : null; },
     setMoveMode(cfg) { moveCfg = cfg && typeof cfg.canMove === "function" ? cfg : null; },
     setPartOffsets(map) {                       // {id: {dx, dy}} in mm, plan axes (x east, y north) from the part's built position
       const k = 1 / unitScale;

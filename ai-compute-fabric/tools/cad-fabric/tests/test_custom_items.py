@@ -143,3 +143,30 @@ class TestBasketIn3d(Base):
         base = json.load(open(os.path.join(self.pd, "revisions/rev1/design_spec.json")))
         st = furnish.state(base)
         self.assertTrue(all("added" not in i and "base_pos_mm" not in i for s in st["storeys"] for r in s["rooms"] for i in r["items"]))
+
+
+class TestDropToAdd(Base):
+    def _propose(self, **kw):
+        web_arch.set_request_role("staff", "KTS")
+        return web_arch.furnish_propose(mock.Mock(local=True, cfg={}), self.pd, dict({"rev": "rev1", "kind": "add", "sku": "FURN-TV-55", "storey_id": "F1"}, **kw))
+
+    def test_a_drop_inside_a_room_adds_exactly_there_snapped_to_5_cm(self):
+        code, d = self._propose(pos_mm=[2013, 3187])
+        self.assertEqual(code, 200, d)
+        op = d["patch"]["operations"][0]
+        self.assertEqual((op["op"], op["sku"], op["pos_mm"]), ("add_fixture", "FURN-TV-55", [2000, 3200]))
+
+    def test_a_drop_outside_every_room_is_refused_with_a_reason_and_nothing_is_added(self):
+        code, d = self._propose(pos_mm=[90000, 3800])
+        self.assertEqual((code, d["ok"]), (200, False))
+        self.assertIn("không nằm trong phòng nào", d["error"])
+        code, d = self._propose(pos_mm=["x", 1])
+        self.assertEqual(code, 400)
+
+    def test_a_drop_on_a_wrong_storey_is_refused(self):
+        code, d = self._propose(pos_mm=[2000, 3200], storey_id="F9")
+        self.assertFalse(d["ok"])
+
+    def test_storeys_carry_their_elevation_for_the_3d_drop(self):
+        base = json.load(open(os.path.join(self.pd, "revisions/rev1/design_spec.json")))
+        self.assertTrue(all("elevation_mm" in s for s in furnish.state(base)["storeys"]))
