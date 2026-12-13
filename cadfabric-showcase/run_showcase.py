@@ -1,4 +1,4 @@
-"""Showcase: an EMPTY folder -> a 5-storey boutique hotel on an 8 x 26 m lot, built only from a few parameters.
+"""Showcase: an EMPTY folder -> a 5-storey boutique hotel on a 10 x 26 m lot (lift + reception desk), built only from a few parameters.
 Run:  PYTHONPATH=src .venv-arch/bin/python run_showcase.py <project_dir> [steps...]
 No model/LLM call and no Blender in these steps. Inputs a person would normally supply are entered here as ILLUSTRATIVE and say so."""
 import json, os, sys, time
@@ -6,7 +6,7 @@ from cadfabric.arch import nl_planner, dashboard as D, data_needs as DN
 PD = os.path.abspath(sys.argv[1]); RD = os.path.join(PD, "revisions", "rev1"); os.makedirs(RD, exist_ok=True)
 steps = sys.argv[2:] or ["site", "build", "codecheck", "coordination", "sun", "structure", "scorecard", "documents", "permit", "requirements", "decisions", "package"]
 if not os.path.isfile(os.path.join(RD, "design_spec.json")):
-    spec = nl_planner.compile_building_program_to_spec({"building_type": "mini_hotel", "name": "Khách sạn boutique 5 tầng — phố cổ", "width_mm": 8000, "depth_mm": 26000, "floors": 5}, project_id="SHOWCASE-HOTEL-01")
+    spec = nl_planner.compile_building_program_to_spec({"building_type": "mini_hotel", "name": "Khách sạn boutique 5 tầng — phố cổ", "width_mm": 10000, "depth_mm": 26000, "floors": 5, "has_lift": True, "has_reception": True}, project_id="SHOWCASE-HOTEL-01")
     json.dump(spec, open(os.path.join(RD, "design_spec.json"), "w"), ensure_ascii=False)
     # illustrative inputs (clearly labelled; NOT real documents)
     DN.save_location(PD, {"latitude_deg": 21.0285, "longitude_deg": 105.8542, "nguon": "MINH HỌA: toạ độ khu Hồ Gươm, Hà Nội (không phải lô đất thật)"}) if hasattr(DN, "save_location") else None

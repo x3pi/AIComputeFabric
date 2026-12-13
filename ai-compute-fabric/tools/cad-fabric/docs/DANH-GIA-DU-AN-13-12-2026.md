@@ -29,18 +29,20 @@ Phát hiện: bộ bản vẽ tự sinh chỉ có **một** mặt đứng (trụ
 
 | Việc | Trạng thái | Nhãn |
 |---|---|---|
-| 4 mặt đứng (trước, phải, sau, trái) từ cùng `DesignSpec`, SVG + DXF + PDF A3 (KT-05) | **Đã làm**, có trong bước `build` | ĐO: 14 test mới + kiểm đột biến 5/5 bị bắt |
+| 4 mặt đứng (trước, phải, sau, trái) từ cùng `DesignSpec`, SVG + DXF + PDF A3 (KT-05) | **Đã làm**, có trong bước `build` | ĐO: 25 test mới + kiểm đột biến 5/5 bị bắt |
 | Mặt cắt ngang B-B (qua cầu thang), C-C (qua phòng lớn nhất) (KT-06) | **Đã làm**; sàn, tường cắt, ô cửa, cột, dầm, cầu thang sơ đồ | ĐO |
 | Mỗi cửa của mô hình nằm trên đúng một mặt đứng hoặc trong nhà (`elevation_check.json`) | **Đã làm**; tường chéo được báo, không đoán | ĐO: 9 loại công trình + dự án trưng bày `khop` |
 | Sơ đồ thoát nạn sơ bộ từng tầng (PC-01), khoảng cách chim bay | **Đã làm** nhưng **không kết luận đạt/không đạt**: ngưỡng cố ý để trống cho KS PCCC | ĐO |
-| Phần nhìn thấy phía sau mặt cắt, kết cấu mái, chi tiết cầu thang | **Chưa**, ghi cả trên bản vẽ | — |
-| Thang máy cho khách sạn 5 tầng; quầy lễ tân | **Chưa**: bộ sinh phương án không đặt; đề bài nhắc tới sẽ bị `đối chiếu đề bài` đánh dấu chưa đạt | ĐO (lần chạy thử đầu) |
+| Tường, cửa, cột nhìn thấy phía sau mặt cắt (nét mảnh nhạt, vẽ từ xa tới gần) | **Đã làm** | ĐO: test thứ tự vẽ, kiểm đột biến |
+| Dầm, sàn, cầu thang phía sau mặt cắt; kết cấu mái; chi tiết cầu thang | **Chưa**, ghi cả trên bản vẽ | — |
+| Thang máy khách và quầy lễ tân (tùy chọn `has_lift`, `has_reception`) | **Đã làm** bằng tìm chỗ trống thật: thang xếp chồng mọi tầng, khoét sàn, chừa chỗ đứng trước cửa, không chặn lối đi sảnh thang. Lô 8 m không đủ chỗ: báo `khong_vua`, không đặt bừa. Chưa tự suy ra từ câu chữ đề bài; thang chỉ là khối, giếng/pit/phòng máy do kỹ sư thang máy. Ảnh quầy lễ tân vẫn là khối tự vẽ (chưa có mẫu 3D) nên yêu cầu "quầy lễ tân" ở trưng bày chưa đạt | ĐO |
+| Lô 9 m của loại khách sạn trượt cổng lưu thông A1 | **Phát hiện, chưa sửa** (lỗi có sẵn của bộ sinh phương án; 8 m và 10 m đạt) | ĐO |
 | Bản DXF mặt đứng/cắt cũ `A02` | còn sơ lược (không cửa); thay bằng `A03`, `A04` | ĐỌC |
-| Đối chiếu mặt đứng với IFC ở mức vị trí từng cửa (hiện chỉ so với spec) | **Chưa** | — |
+| Đối chiếu từng cửa với IFC đã dựng: có mặt, kích thước, tầng, vị trí (≤ 50 mm) | **Đã làm** (`elevation_check.json › ifc`); dự án trưng bày 34/34 khớp | ĐO: 5 test, kiểm đột biến 3/3 bị bắt |
 
 ## 2c. Dự án trưng bày dựng từ thư mục trống (ĐO)
 
-Khách sạn boutique 5 tầng, lô 8 × 26 m, từ bốn tham số: dựng, kiểm, phối hợp, nắng, kết cấu sơ bộ, hồ sơ xin phép, 4 ảnh Cycles (242 s) và gói bàn giao trong khoảng 5 phút trên một máy; IFC 3,55 MB, 39 tệp bản vẽ, 16/16 cổng đạt theo ngưỡng chưa xác nhận. Cũng ghi rõ điều không đẹp: điểm đo ảnh 62/100, 3/16 cổng ảnh không đạt, không có thang máy, không có tổng dự toán chốt, 12 việc chặn phát hành. Chi tiết và ảnh: `cadfabric-showcase/TRUNG-BAY-CADFABRIC.pdf`.
+Khách sạn boutique 5 tầng, lô 10 × 26 m, có thang máy và quầy lễ tân, từ vài tham số: dựng, kiểm, phối hợp, nắng, kết cấu sơ bộ, hồ sơ xin phép, 4 ảnh Cycles (236 s) và gói bàn giao trong khoảng 5 phút trên một máy; IFC 4,09 MB, 39 tệp bản vẽ, 16/16 cổng đạt theo ngưỡng chưa xác nhận. Cũng ghi rõ điều không đẹp: điểm đo ảnh 71/100, 2/16 cổng ảnh không đạt, đề bài 7/8 (quầy lễ tân chưa có mẫu 3D thật), không có tổng dự toán chốt, 12 việc chặn phát hành, cửa sổ thang đặt ở tường phải sát nhà liền kề giả định. Chi tiết và ảnh: `cadfabric-showcase/TRUNG-BAY-CADFABRIC.pdf`.
 
 ## 3. Chạy 9 loại công trình — ĐO
 
