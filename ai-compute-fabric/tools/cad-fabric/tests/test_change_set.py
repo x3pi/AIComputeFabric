@@ -96,6 +96,13 @@ class TestBasket(unittest.TestCase):
         with mock.patch.object(chat_edit, "commit", return_value={"rev": "rev2"}):
             self.assertEqual(C.commit(self.pd, "Đợt 1", "KTS Lan", build=False)["rev"], "rev2")
 
+    def test_the_basket_listing_tells_which_items_are_guest_proposals(self):
+        C.add(self.pd, "rev1", furnish.swap_patch("FX-BED", "FURN-BED-KING-2000"), "Giường king", "Khách An", 0, guest=True)
+        with mock.patch.object(web_arch, "role_of", return_value="staff"), mock.patch.object(web_arch, "_any_editor_role", return_value=None), \
+                mock.patch.object(web_arch, "_pd_or_err", return_value=(self.pd, None)):
+            code, out = web_arch.basket_state(mock.Mock(), "", {})
+        self.assertEqual((code, out["items"][0]["guest"]), (200, True))
+
     def test_approving_only_some_ids_leaves_the_others_pending(self):
         C.add(self.pd, "rev1", furnish.swap_patch("FX-BED", "FURN-BED-KING-2000"), "Giường king", "Khách An", 0, guest=True)
         C.add(self.pd, "rev1", furnish.palette_patch("wall_hex", "#E8E4DA"), "Màu tường", "Khách An", 0, guest=True)
