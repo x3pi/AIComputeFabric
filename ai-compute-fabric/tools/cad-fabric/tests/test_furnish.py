@@ -227,16 +227,23 @@ class TestPlanAndRoomEdge(unittest.TestCase):
         bed0 = [f for f in furnish.state(rot)["storeys"][0]["plan"]["fixtures"] if f["id"] == "FX-BED"][0]
         self.assertEqual((bed0["w"], bed0["d"]), (bed["d"], bed["w"]))              # a quarter turn swaps the footprint
 
-    def test_dragging_an_item_out_of_its_room_or_onto_the_stair_is_refused_but_against_the_wall_is_fine(self):
+    def test_dragging_an_item_anywhere_is_free_but_onto_the_stair_is_refused(self):
         spec = make_spec()
         spec["stairs"] = [{"id": "ST", "storey_id": "F1", "rect_mm": [2800, 3000, 1200, 2500]}]
-        far = chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", -800, 0))
-        self.assertTrue(far and "ra ngoài phòng" in far[0]["error"], far)
+        self.assertEqual(chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", -800, 0)), [])      # leaves its room: allowed
         self.assertEqual(chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", -50, 0)), [])
         onst = chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", 1800, 1500))
         self.assertTrue(onst and "thang" in onst[0]["error"], onst)
-        add = chat_edit.validate_patch(spec, {"operations": [{"op": "add_fixture", "sku": "FURN-BED-KING-2000", "storey_id": "F1", "pos_mm": [100, 5000], "rot_deg": 0}]})
-        self.assertTrue(add and "ra ngoài phòng" in add[0]["error"], add)
+        self.assertEqual(chat_edit.validate_patch(spec, {"operations": [{"op": "add_fixture", "sku": "FURN-BED-KING-2000", "storey_id": "F1", "pos_mm": [100, 5000], "rot_deg": 0}]}), [])
+
+    def test_the_zone_follows_the_item_wherever_it_is_put_as_a_label_only(self):
+        spec = make_spec()
+        near = chat_edit.zone_near(spec, "F1", 60000, 3000)
+        self.assertIsNotNone(near)
+        self.assertFalse(near["inside"])
+        self.assertIsNone(chat_edit.zone_at(spec, "F1", 60000, 3000))
+        out = chat_edit.apply_op(copy.deepcopy(spec), furnish.move_patch("FX-BED", -800, 0)["operations"][0])
+        self.assertTrue(next(f for f in out["fixtures"] if f["id"] == "FX-BED")["space_id"])
 
     def test_an_item_that_already_did_not_fit_can_still_be_moved_inside(self):
         spec = make_spec()

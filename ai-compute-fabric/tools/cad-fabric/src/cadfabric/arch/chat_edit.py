@@ -51,6 +51,26 @@ def _space_at(spec, sid, x, y):
     return best[0] if best else None
 
 
+def zone_near(spec, sid, x, y):
+    """The zone label of a point, always: the room containing it, else the nearest room of the storey however far (None only when the storey has no room).
+    The zone is a statistic computed from the position; it never limits where an item may be put."""
+    import math
+    z = zone_at(spec, sid, x, y)
+    if z is not None:
+        return z
+    best = None
+    for s_ in spec.get("spaces") or []:
+        if s_.get("storey_id") != sid or s_.get("kind") in ("void",) or not s_.get("rect_mm"):
+            continue
+        rx, ry, rw, rd = (float(v) for v in s_["rect_mm"][:4])
+        d = math.hypot(max(rx - x, 0, x - (rx + rw)), max(ry - y, 0, y - (ry + rd)))
+        if best is None or d < best[0]:
+            best = (d, s_)
+    if best is None:
+        return None
+    return {"space_id": best[1]["id"], "name": best[1].get("name", best[1]["id"]), "kind": best[1].get("kind"), "inside": False, "dist_mm": int(best[0])}
+
+
 def zone_at(spec, sid, x, y):
     """The zone a point on storey `sid` belongs to: the smallest room that contains it, else (free placement) the nearest room within
     `edit.free_place_mm` of it (a corridor, balcony, yard...). -> {space_id, name, kind, inside, dist_mm} or None when no room is near enough."""
@@ -122,7 +142,7 @@ def clash_ids(spec: dict, storey_id: str, pos, sku: str, rot=0, ignore_id: str =
     return out
 
 
-def outside_room(spec: dict, storey_id: str, pos, sku: str, rot=0, cat: dict = None, tol: float = None) -> str:
+def outside_room(spec: dict, storey_id: str, pos, sku: str, rot=0, cat: dict = None, tol: float = None, check_room: bool = True) -> str:
     """Why a floor or wall item placed at `pos` does not fit: its footprint leaves the room it stands in (more than `tol` mm, wall thickness) or lands on a stair. "" when it fits.
     Ceiling lights are not checked."""
     from .. import tunables
@@ -136,7 +156,7 @@ def outside_room(spec: dict, storey_id: str, pos, sku: str, rot=0, cat: dict = N
     if sp is None:
         return ""
     rx, ry, rw, rd = (float(v) for v in sp["rect_mm"][:4])
-    if b[0] < rx - tol or b[1] < ry - tol or b[3] > rx + rw + tol or b[4] > ry + rd + tol:
+    if check_room and (b[0] < rx - tol or b[1] < ry - tol or b[3] > rx + rw + tol or b[4] > ry + rd + tol):
         return "ra ngoài phòng “%s” (món rộng %d × %d mm)" % (sp.get("name", sp["id"]), b[3] - b[0], b[4] - b[1])
     if float(pos[2] if len(pos) > 2 else 0) - _storey_base(spec, storey_id) < 1000:      # a floor-standing item may not stand on the stair
         for st in spec.get("stairs") or []:
@@ -213,15 +233,13 @@ def validate_patch(spec: dict, patch: dict) -> list:
                 W, D = _lot(spec)
                 if W and not (0 <= float(pos[0]) <= W and 0 <= float(pos[1]) <= D):
                     bad("vị trí (%d, %d) nằm ngoài lô đất %d × %d mm" % (pos[0], pos[1], W, D))
-                elif zone_at(spec, st["id"], float(pos[0]), float(pos[1])) is None:
-                    bad("vị trí (%d, %d) quá xa mọi phòng của tầng %s" % (pos[0], pos[1], st["id"]))
                 else:
                     z = _mount_z(st, cat[op["sku"]])
                     hit = clash_ids(spec, st["id"], [pos[0], pos[1], z], op["sku"], op.get("rot_deg"), cat=cat)
                     if hit:
                         bad("đồ mới đè lên %s tại vị trí (%d, %d)" % (", ".join(sorted(hit)[:3]), pos[0], pos[1]))
                     else:
-                        why = outside_room(spec, st["id"], [pos[0], pos[1], z], op["sku"], op.get("rot_deg"), cat)
+                        why = outside_room(spec, st["id"], [pos[0], pos[1], z], op["sku"], op.get("rot_deg"), cat, check_room=False)
                         if why:
                             bad("đồ mới %s" % why)
         elif k == "remove_element":
@@ -242,8 +260,6 @@ def validate_patch(spec: dict, patch: dict) -> list:
                 ny = _num(op["pos_mm"][1]) if op.get("pos_mm") else (p[1] + (_num(op.get("dy_mm")) or 0))
                 if nx is None or ny is None:
                     bad("vị trí mới phải là số")
-                elif zone_at(spec, it["storey_id"], nx, ny) is None:
-                    bad("vị trí mới (%d, %d) quá xa mọi phòng của tầng %s" % (nx, ny, it["storey_id"]))
                 else:
                     cat = cat or _catalog()
                     rot = _num(op.get("rot_deg")) if op.get("rot_deg") is not None else it.get("rot_deg")
@@ -264,8 +280,8 @@ def validate_patch(spec: dict, patch: dict) -> list:
                     if now:
                         bad("chỗ mới đè lên %s" % ", ".join(sorted(now)[:3]))
                     else:
-                        was = outside_room(spec, it["storey_id"], it["pos_mm"], it["sku"], it.get("rot_deg"), cat)
-                        why = outside_room(spec, it["storey_id"], [nx, ny, z], it["sku"], rot, cat)
+                        was = outside_room(spec, it["storey_id"], it["pos_mm"], it["sku"], it.get("rot_deg"), cat, check_room=False)
+                        why = outside_room(spec, it["storey_id"], [nx, ny, z], it["sku"], rot, cat, check_room=False)
                         if why and not was:                      # a layout that already did not fit is not made a reason to refuse an unrelated move
                             bad("chỗ mới %s" % why)
             else:
@@ -336,7 +352,8 @@ def apply_op(spec: dict, op: dict) -> dict:
     if k == "add_fixture":
         st = _storey(spec, op["storey_id"])
         x, y = float(op["pos_mm"][0]), float(op["pos_mm"][1])
-        sp = {"id": zone_at(spec, st["id"], x, y)["space_id"]}
+        _z = zone_near(spec, st["id"], x, y)
+        sp = {"id": _z["space_id"] if _z else ""}
         n = 1 + sum(1 for f in spec.get("fixtures") or [] if "-ADD-" in str(f.get("id")))
         fid = str(op.get("id") or "FX-%s-ADD-%d" % (st["id"], n))
         spec.setdefault("fixtures", []).append({"id": fid, "ifc_guid": deterministic_ifc_guid(pid, "FIX:" + fid), "storey_id": st["id"], "space_id": sp["id"],
@@ -354,7 +371,7 @@ def apply_op(spec: dict, op: dict) -> dict:
             else:
                 nx, ny = p[0] + float(op.get("dx_mm") or 0), p[1] + float(op.get("dy_mm") or 0)
             it["pos_mm"] = [int(nx), int(ny), int(float(op["z_mm"])) if op.get("z_mm") is not None else (p[2] if len(p) > 2 else 0)]
-            z = zone_at(spec, it["storey_id"], nx, ny)
+            z = zone_near(spec, it["storey_id"], nx, ny)        # the zone follows the item (a label for statistics), whatever the distance
             if z:
                 it["space_id"] = z["space_id"]
             if op.get("rot_deg") is not None:

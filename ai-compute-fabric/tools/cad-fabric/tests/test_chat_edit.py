@@ -44,23 +44,18 @@ class Validate(unittest.TestCase):
 
     def test_each_kind_of_mistake_is_named(self):
         e = self.errs({"op": "fly"}, {"op": "remove_element", "target_id": "NOPE"}, {"op": "remove_element", "target_id": "W-F1-FRONT"},
-                      {"op": "move_element", "target_id": self.fx["id"], "pos_mm": [-50000, 100]},
                       {"op": "add_fixture", "storey_id": "F9", "sku": "FURN-SOFA-LIVING-SET", "pos_mm": [1000, 1000]},
                       {"op": "add_fixture", "storey_id": "F1", "sku": "NOT-A-SKU", "pos_mm": [1000, 1000]},
                       {"op": "add_fixture", "storey_id": "F1", "sku": "FURN-SOFA-LIVING-SET", "pos_mm": [99999, 99999]},
                       {"op": "move_element", "target_id": self.op["id"], "offset_mm": 99999},
                       {"op": "set_storey_height", "storey_id": "F1", "height_mm": 50},
                       {"op": "swap_sku", "target_id": self.fx["id"], "new_sku": "NOT-A-SKU"})
-        self.assertEqual(len(e), 10, e)
-        # inside the lot but in no room (the corner of the lot): free placement allows it near a room; with the reach set to 0 it is refused for its own reason
+        self.assertEqual(len(e), 9, e)
+        # the zone is a label computed from the position, never a limit: a point in no room is accepted and gets the nearest room as its label
         add0 = P({"op": "add_fixture", "storey_id": "F1", "sku": "FURN-SOFA-LIVING-SET", "pos_mm": [0, 0]})
-        self.assertEqual([x["error"] for x in C.validate_patch(self.s, add0) if "quá xa" in x["error"]], [])
-        from unittest import mock
-        from cadfabric import tunables as _T
-        real = _T.get
-        with mock.patch.object(_T, "get", lambda k, *a, **kw: 0 if k == "edit.free_place_mm" else real(k, *a, **kw)):
-            strict = C.validate_patch(self.s, add0)
-        self.assertEqual([x["error"][:23] for x in strict], ["vị trí (0, 0) quá xa mọ"])
+        self.assertEqual(C.validate_patch(self.s, add0), [])
+        far = P({"op": "move_element", "target_id": self.fx["id"], "pos_mm": [-50000, 100]})
+        self.assertEqual([x["error"] for x in C.validate_patch(self.s, far) if "quá xa" in x["error"] or "ra ngoài phòng" in x["error"]], [])
         self.assertTrue(any("không có trong danh sách" in x for x in e) and any("không tìm thấy" in x for x in e) and any("không xóa tường" in x for x in e))
         self.assertTrue(any("ngoài lô" in x for x in e) and any("vượt khỏi tường" in x for x in e) and any("chiều cao tầng" in x for x in e))
 

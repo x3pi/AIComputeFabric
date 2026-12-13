@@ -1179,10 +1179,8 @@ def furnish_snap(sess, project_dir: str, query: dict):
         if sku not in furnish._items():
             return 200, {"ok": False, "errors": ["không có món này trong danh mục"]}
     pose = furnish.snap_pose(spec, storey, sku, x, y, rot, mid or "") if q("snap", "1") != "0" else {"pos_mm": [round(x / 50) * 50, round(y / 50) * 50], "rot_deg": int(rot or 0), "snapped": ""}
-    zone = chat_edit.zone_at(spec, storey, pose["pos_mm"][0], pose["pos_mm"][1])
-    if zone is None:
-        return 200, {"ok": False, "errors": ["chỗ này quá xa mọi phòng của tầng"], "zone": None, **pose}
-    sp = {"id": zone["space_id"]}
+    zone = chat_edit.zone_near(spec, storey, pose["pos_mm"][0], pose["pos_mm"][1])
+    sp = {"id": zone["space_id"] if zone else ""}
     if mid:
         patch = {"operations": [{"op": "move_element", "target_id": mid, "pos_mm": pose["pos_mm"], "rot_deg": pose["rot_deg"]}]}
     else:
@@ -1240,10 +1238,8 @@ def furnish_propose(sess, project_dir: str, body: dict):
                     px, py = float(body["pos_mm"][0]), float(body["pos_mm"][1])
                 except (TypeError, ValueError, IndexError, KeyError):
                     return 400, {"error": "vị trí thả không hợp lệ"}
-                zone = _chat_edit.zone_at(spec, str(body.get("storey_id") or ""), px, py)
-                if zone is None:
-                    return 200, {"ok": False, "error": "chỗ bạn thả quá xa mọi phòng của tầng này"}
-                sp = {"id": zone["space_id"]}
+                zone = _chat_edit.zone_near(spec, str(body.get("storey_id") or ""), px, py)
+                sp = {"id": zone["space_id"] if zone else ""}
                 rot_in = body.get("rot_deg")
                 pose = (furnish.snap_pose(spec, str(body.get("storey_id") or ""), str(body.get("sku") or ""), px, py, rot_in) if body.get("snap", True)
                         else {"pos_mm": [round(px / 50) * 50, round(py / 50) * 50], "rot_deg": int(rot_in or 0)})
@@ -1279,7 +1275,7 @@ def furnish_propose(sess, project_dir: str, body: dict):
     for op_ in patch.get("operations") or []:
         if op_.get("op") in ("add_fixture", "move_element") and op_.get("pos_mm"):
             sid_ = op_.get("storey_id") or next((f.get("storey_id") for f in spec.get("fixtures") or [] if f.get("id") == op_.get("target_id")), "")
-            zone = _chat_edit.zone_at(spec, sid_, float(op_["pos_mm"][0]), float(op_["pos_mm"][1]))
+            zone = _chat_edit.zone_near(spec, sid_, float(op_["pos_mm"][0]), float(op_["pos_mm"][1]))
     return 200, {"ok": True, "rev": rev, "patch": patch, "preview": pv, "advice": furnish.advice(spec, patch), "zone": zone,
                  "price_delta_vnd": (None if unpriced and delta == 0 else delta), "price_note": note}
 
@@ -1368,7 +1364,7 @@ def basket_post(sess, project_dir: str, body: dict, action: str):
         return err
     from .arch import change_set
     guest = role_of(sess) == "guest"
-    if action in ("commit", "clear") and role_of(sess) != "staff":
+    if action in ("commit", "clear", "approve") and role_of(sess) != "staff":
         return 403, {"error": "chỉ kiến trúc sư tạo bản mới hoặc xoá giỏ; đề xuất của bạn nằm trong giỏ để kiến trúc sư xem"}
     try:
         if action == "add":
@@ -1378,7 +1374,7 @@ def basket_post(sess, project_dir: str, body: dict, action: str):
             who = _ctx.name if guest else str(body.get("by") or "")
             if guest and sum(1 for x in change_set.load(pd)["items"] if x.get("by") == who) >= int(_tn.get("access.guest_max_basket_items")):
                 return 400, {"error": "giỏ của bạn đã đầy; hãy liên hệ kiến trúc sư để xử lý các đề xuất trước"}
-            d = change_set.add(pd, str(body.get("rev") or ""), patch, str(body.get("label") or ""), who, int(body.get("price_delta_vnd") or 0))
+            d = change_set.add(pd, str(body.get("rev") or ""), patch, str(body.get("label") or ""), who, int(body.get("price_delta_vnd") or 0), guest=guest)
             return 200, {"ok": True, "items": len(d["items"]), "last": d["items"][-1]["id"]}
         if action == "remove":
             if guest:
@@ -1387,6 +1383,9 @@ def basket_post(sess, project_dir: str, body: dict, action: str):
                     return 403, {"error": "bạn chỉ bỏ được đề xuất của chính mình"}
             d = change_set.remove_item(pd, str(body.get("id") or ""))
             return 200, {"ok": True, "items": len(d["items"])}
+        if action == "approve":
+            ids = body.get("ids")
+            return 200, {"ok": True, **change_set.approve(pd, set(map(str, ids)) if isinstance(ids, list) else None, str(body.get("by") or ""))}
         if action == "clear":
             change_set.clear(pd)
             return 200, {"ok": True, "items": 0}
@@ -1409,6 +1408,10 @@ def basket_remove(sess, project_dir, body):
 
 def basket_clear(sess, project_dir, body):
     return basket_post(sess, project_dir, body, "clear")
+
+
+def basket_approve(sess, project_dir, body):
+    return basket_post(sess, project_dir, body, "approve")
 
 
 def basket_commit(sess, project_dir, body):

@@ -103,12 +103,12 @@ def check_sequence(spec: dict, items: list) -> list:
     return out
 
 
-def add(pd: str, base_rev: str, patch: dict, label: str, by: str = "", price_delta_vnd: int = 0) -> dict:
+def add(pd: str, base_rev: str, patch: dict, label: str, by: str = "", price_delta_vnd: int = 0, guest: bool = False) -> dict:
     with _basket_lock(pd):
-        return _add_unlocked(pd, base_rev, patch, label, by, price_delta_vnd)
+        return _add_unlocked(pd, base_rev, patch, label, by, price_delta_vnd, guest)
 
 
-def _add_unlocked(pd: str, base_rev: str, patch: dict, label: str, by: str = "", price_delta_vnd: int = 0) -> dict:
+def _add_unlocked(pd: str, base_rev: str, patch: dict, label: str, by: str = "", price_delta_vnd: int = 0, guest: bool = False) -> dict:
     """Put a previewed patch in the basket. Refused when it clashes with what is already in the basket or the basket belongs to another base revision."""
     draft = load(pd)
     if draft["items"] and draft["base_rev"] != base_rev:
@@ -122,9 +122,28 @@ def _add_unlocked(pd: str, base_rev: str, patch: dict, label: str, by: str = "",
         raise ValueError("; ".join(e["error"] for e in errs))
     draft["base_rev"] = base_rev
     draft["items"].append({"id": "c%d" % (max([int(x["id"][1:]) for x in draft["items"]] or [0]) + 1), "label": str(label or chat_edit.describe_patch(spec, patch)[0])[:300],
-                           "patch": {k: v for k, v in patch.items() if k != "meta"}, "by": str(by or "")[:120], "ts": _now(), "price_delta_vnd": int(price_delta_vnd or 0)})
+                           "patch": {k: v for k, v in patch.items() if k != "meta"}, "by": str(by or "")[:120], "ts": _now(), "price_delta_vnd": int(price_delta_vnd or 0), **({"guest": True} if guest else {})})
     _save(pd, draft)
     return draft
+
+
+def pending_guest(draft: dict) -> list:
+    """Changes proposed through a guest link that the architect has not accepted yet: they never become a revision by themselves."""
+    return [x for x in draft.get("items") or [] if x.get("guest")]
+
+
+def approve(pd: str, ids=None, by: str = "") -> dict:
+    """The architect accepts guest proposals (all, or the given ids): they become ordinary changes and are saved with the next revision."""
+    with _basket_lock(pd):
+        draft = load(pd)
+        n = 0
+        for x in draft["items"]:
+            if x.get("guest") and (ids is None or x["id"] in ids):
+                x.pop("guest", None)
+                x["approved_by"] = str(by or "")[:120]
+                n += 1
+        _save(pd, draft)
+        return {"approved": n, "items": len(draft["items"])}
 
 
 def remove_item(pd: str, item_id: str) -> dict:
@@ -184,7 +203,9 @@ def commit(pd: str, title: str, by: str, why: str = "", ack_warnings: bool = Fal
     """One revision from the whole basket; the basket is emptied only when the revision was made."""
     draft = load(pd)
     if not draft["items"]:
-        raise ValueError("giỏ trống")
+        raise ValueError("không có thay đổi nào để lưu")
+    if pending_guest(draft):
+        raise ValueError("còn %d đề xuất của khách chưa được kiến trúc sư chấp nhận hoặc từ chối" % len(pending_guest(draft)))
     if not str(by or "").strip():
         raise ValueError("cần ghi tên người tạo revision")
     if not str(title or "").strip():

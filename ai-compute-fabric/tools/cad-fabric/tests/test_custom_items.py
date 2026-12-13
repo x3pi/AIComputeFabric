@@ -174,10 +174,10 @@ class TestDropToAdd(Base):
         self.assertEqual(chat_edit.zone_at(spec, "F1", 5000, 3000)["space_id"], "SP-BED")
         self.assertIsNone(chat_edit.zone_at(spec, "F1", 60000, 3000))
 
-    def test_a_drop_outside_every_room_is_refused_with_a_reason_and_nothing_is_added(self):
-        code, d = self._propose(pos_mm=[90000, 3800])
-        self.assertEqual((code, d["ok"]), (200, False))
-        self.assertIn("quá xa mọi phòng", d["error"])
+    def test_a_drop_outside_every_room_is_accepted_and_only_labelled_with_the_nearest_zone(self):
+        code, d = self._propose(pos_mm=[9000, 3800])
+        self.assertEqual((code, d["ok"]), (200, True), d)
+        self.assertTrue(d["zone"] and d["zone"]["inside"] is False)
         code, d = self._propose(pos_mm=["x", 1])
         self.assertEqual(code, 400)
 

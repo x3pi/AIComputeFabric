@@ -80,6 +80,36 @@ class TestBasket(unittest.TestCase):
         with self.assertRaises(ValueError):
             C.add(self.pd, "rev1", furnish.palette_patch("wall_hex", "#D9D9D7"), "y", "Lan")
 
+    def test_guest_proposals_cannot_become_a_revision_until_the_architect_accepts_them(self):
+        sw = furnish.swap_patch("FX-BED", "FURN-BED-KING-2000")
+        C.add(self.pd, "rev1", sw, "Giường king", "Khách An", 4500000, guest=True)
+        d = C.load(self.pd)
+        self.assertTrue(d["items"][0]["guest"])
+        self.assertEqual(len(C.pending_guest(d)), 1)
+        with self.assertRaises(ValueError) as cm:
+            C.commit(self.pd, "Đợt 1", "KTS Lan", build=False)
+        self.assertIn("chưa được kiến trúc sư", str(cm.exception))
+        self.assertEqual(C.approve(self.pd, None, "KTS Lan")["approved"], 1)
+        item = C.load(self.pd)["items"][0]
+        self.assertNotIn("guest", item)
+        self.assertEqual(item["approved_by"], "KTS Lan")
+        with mock.patch.object(chat_edit, "commit", return_value={"rev": "rev2"}):
+            self.assertEqual(C.commit(self.pd, "Đợt 1", "KTS Lan", build=False)["rev"], "rev2")
+
+    def test_approving_only_some_ids_leaves_the_others_pending(self):
+        C.add(self.pd, "rev1", furnish.swap_patch("FX-BED", "FURN-BED-KING-2000"), "Giường king", "Khách An", 0, guest=True)
+        C.add(self.pd, "rev1", furnish.palette_patch("wall_hex", "#E8E4DA"), "Màu tường", "Khách An", 0, guest=True)
+        C.approve(self.pd, {"c1"}, "KTS")
+        self.assertEqual([x["id"] for x in C.pending_guest(C.load(self.pd))], ["c2"])
+
+    def test_only_staff_may_approve_through_the_route(self):
+        C.add(self.pd, "rev1", furnish.swap_patch("FX-BED", "FURN-BED-KING-2000"), "Giường king", "Khách An", 0, guest=True)
+        guest = mock.Mock(local=False)
+        with mock.patch.object(web_arch, "role_of", return_value="guest"), mock.patch.object(web_arch, "_any_editor_role", return_value=None), \
+                mock.patch.object(web_arch, "_pd_or_err", return_value=(self.pd, None)):
+            self.assertEqual(web_arch.basket_approve(guest, "", {"by": "x"})[0], 403)
+        self.assertEqual(len(C.pending_guest(C.load(self.pd))), 1)
+
     def test_commit_makes_one_revision_with_title_names_and_reasons_and_empties_the_basket(self):
         C.add(self.pd, "rev1", furnish.palette_patch("wall_hex", "#D9D9D6"), "Màu tường", "Lan")
         C.add(self.pd, "rev1", furnish.swap_patch("FX-BED", "FURN-BED-KING-2000"), "Giường king", "Lan")

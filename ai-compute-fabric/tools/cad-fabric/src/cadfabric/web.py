@@ -3197,7 +3197,7 @@ def token_required(sess) -> bool:
     return v if isinstance(v, bool) else (not sess.local)
 
 
-_EDITOR_POST_NAMES = {'/api/arch/edit/propose': 'edit_propose', '/api/arch/edit/apply': 'edit_apply', '/api/arch/furnish/propose': 'furnish_propose', '/api/arch/furnish/use_model': 'furnish_use_model', '/api/arch/basket/add': 'basket_add', '/api/arch/basket/remove': 'basket_remove', '/api/arch/basket/clear': 'basket_clear', '/api/arch/basket/commit': 'basket_commit', '/api/arch/revert': 'revert_post', '/api/arch/access/create': 'access_create', '/api/arch/access/revoke': 'access_revoke'}
+_EDITOR_POST_NAMES = {'/api/arch/edit/propose': 'edit_propose', '/api/arch/edit/apply': 'edit_apply', '/api/arch/furnish/propose': 'furnish_propose', '/api/arch/furnish/use_model': 'furnish_use_model', '/api/arch/basket/add': 'basket_add', '/api/arch/basket/remove': 'basket_remove', '/api/arch/basket/clear': 'basket_clear', '/api/arch/basket/commit': 'basket_commit', '/api/arch/basket/approve': 'basket_approve', '/api/arch/revert': 'revert_post', '/api/arch/access/create': 'access_create', '/api/arch/access/revoke': 'access_revoke'}
 
 
 def make_handler(sess, token, hosts, data_dir):
