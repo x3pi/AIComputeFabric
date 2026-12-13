@@ -13,7 +13,7 @@ if not os.path.isfile(os.path.join(RD, "design_spec.json")):
     open(os.path.join(PD, "inputs", "brief.txt"), "w", encoding="utf-8").write(BRIEF + "\n")
     brief = wants_from_text(BRIEF)
     print("đề bài ->", brief, flush=True)
-    spec = nl_planner.compile_building_program_to_spec({"building_type": "mini_hotel", "name": "Khách sạn boutique 6 tầng — lô phố 9 m", "width_mm": 9000, "depth_mm": 26000, "floors": 6},
+    spec = nl_planner.compile_building_program_to_spec({"building_type": "mini_hotel", "name": "Khách sạn boutique 6 tầng — lô phố 9 m", "width_mm": 9000, "depth_mm": 26000, "floors": 6, **({"interior_style": os.environ["SHOWCASE_STYLE"]} if os.environ.get("SHOWCASE_STYLE") else {})},
                                                        project_id="SHOWCASE-HOTEL-02", adaptive_brief=brief)
     DN.save_location(PD, {"latitude_deg": 21.0285, "longitude_deg": 105.8542, "nguon": "MINH HỌA: toạ độ khu Hồ Gươm, Hà Nội (không phải lô đất thật)"})
     DN.save_context(PD, {"nguon": "MINH HỌA: nhà liền kề giả định", "blocks": [{"side": "left", "gap_m": 0, "height_m": 12, "depth_m": 8}, {"side": "right", "gap_m": 0, "height_m": 15, "depth_m": 8}]}, spec.get("site") or {})
