@@ -196,6 +196,11 @@ def commit(pd: str, title: str, by: str, why: str = "", ack_warnings: bool = Fal
     res = chat_edit.commit(pd, draft["base_rev"], patch, build=build, ack_warnings=ack_warnings, by=by, request=reason[:480])
     res["items"] = len(draft["items"])
     clear(pd)
+    try:                                                    # the pipeline's 'edit' stage is done for this revision: record what the hands changed
+        from . import edit_stage
+        res["edit_summary"] = edit_stage.summarize(pd, res["rev"], by=by, title=title.strip())["counts"] if res.get("rev") else None
+    except (OSError, ValueError, KeyError):
+        pass
     return res
 
 

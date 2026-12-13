@@ -59,7 +59,7 @@ class TestEnforcement(_Tmp):
         calls = []
         with mock.patch.dict(D.STEP_FUNCS, self._fakes(calls, skip_outputs=("build",))):
             r = D.run_flow(pd, "rev1", stop_after="render")
-        self.assertEqual((r["outcome"], r["ran"], calls), ("error", ["interior", "site"], ["interior", "site", "build"]))
+        self.assertEqual((r["outcome"], r["ran"], calls), ("error", ["interior", "edit", "site"], ["interior", "edit", "site", "build"]))
         err = _rj(os.path.join(pd, "revisions", "rev1", "flow", "state.json"))["steps"]["build"]["error"]
         self.assertIn("không tạo ra", err)
         self.assertIn("build/design.ifc", err)
@@ -93,7 +93,7 @@ class TestEnforcement(_Tmp):
         calls = []
         with mock.patch.dict(D.STEP_FUNCS, self._fakes(calls)):
             r = D.run_flow(pd, "rev1", skip=["render", "archviz"])
-            self.assertEqual((r["outcome"], r["paused_before"], calls), ("paused", "scorecard", ["interior", "site", "build", "codecheck", "coordination", "sun", "structure"]))
+            self.assertEqual((r["outcome"], r["paused_before"], calls), ("paused", "scorecard", ["interior", "edit", "site", "build", "codecheck", "coordination", "sun", "structure"]))
             with self.assertRaises(ValueError):
                 D.run_flow(pd, "rev1", contract="nope")
             calls.clear()

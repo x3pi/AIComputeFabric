@@ -46,6 +46,19 @@
       }
     },
     {
+      "id": "edit",
+      "name_vi": "Chỉnh sửa thiết kế bằng tay: kéo thả, tìm món trong bộ sưu tập, thay, bỏ",
+      "short_vi": "Chỉnh sửa",
+      "role": "KTS_CT",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "edit/edit_summary.json"
+      ],
+      "params": {},
+      "open_url": "/choose"
+    },
+    {
       "id": "site",
       "name_vi": "Thu nhận dữ liệu khu đất & đối chiếu chỉ tiêu quy hoạch",
       "short_vi": "Khu đất",

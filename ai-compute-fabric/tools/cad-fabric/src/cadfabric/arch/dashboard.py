@@ -97,7 +97,7 @@ def load_flow(project_dir: str = None, profile=None) -> tuple:
     raise FileNotFoundError(cands[-1][1])
 
 
-_LABEL_KEYS = ("name_vi", "short_vi", "role", "outputs", "params_help", "ai")
+_LABEL_KEYS = ("name_vi", "short_vi", "role", "outputs", "params_help", "ai", "open_url")
 _TOP_LABEL_KEYS = ("budget_help", "param_labels", "param_choices", "chat_phases", "chat_auto_finish", "ai_note")
 
 
@@ -455,7 +455,9 @@ def _step_package(pd, rev, p, log):
 from . import flow_pro as _FP  # noqa: E402 - professional-grade steps (site, codecheck, documents, decisions)
 
 # Canonical order (validate_flow keeps it): each step uses the outputs of the ones before it.
-STEP_FUNCS = {"interior": _step_interior, "site": _FP.step_site, "build": _step_build, "codecheck": _FP.step_codecheck, "coordination": _FP.step_coordination, "sun": _FP.step_sun, "structure": _FP.step_structure,
+from . import edit_stage as _ES  # noqa: E402
+
+STEP_FUNCS = {"interior": _step_interior, "edit": _ES.step, "site": _FP.step_site, "build": _step_build, "codecheck": _FP.step_codecheck, "coordination": _FP.step_coordination, "sun": _FP.step_sun, "structure": _FP.step_structure,
               "render": _step_render, "archviz": _step_archviz, "scorecard": _step_scorecard, "documents": _FP.step_documents, "permit": _FP.step_permit,
               "studio": _step_studio, "requirements": _step_requirements, "decisions": _FP.step_decisions, "package": _step_package}
 
