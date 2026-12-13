@@ -2154,7 +2154,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
         for (const p of parts) {                  // a small model made of coloured boxes in the item's real proportions
           const [x0, y0, z0, x1, y1, z1] = p.map(Number);
           const geo = new THREE.BoxGeometry(Math.max(x1 - x0, 0.01) * g.w * k, Math.max(z1 - z0, 0.01) * g.h * k, Math.max(y1 - y0, 0.01) * g.d * k);
-          const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(String(p[6] || "#b8bfc7")), roughness: 0.7, metalness: 0.05, transparent: !!tint, opacity: tint ? 0.78 : 1 });
+          const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(String(p[6] || "#b8bfc7")), roughness: 0.7, metalness: 0.05, transparent: !!tint || g.id === "preview", opacity: g.id === "preview" ? 0.5 : tint ? 0.78 : 1 });
           if (tint) { mat.emissive = new THREE.Color(tint); mat.emissiveIntensity = 0.35; }
           const mesh = new THREE.Mesh(geo, mat);
           mesh.position.set(((x0 + x1) / 2 - 0.5) * g.w * k, ((z0 + z1) / 2 - 0.5) * g.h * k, -((y0 + y1) / 2 - 0.5) * g.d * k);

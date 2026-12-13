@@ -95,7 +95,7 @@ function bindBlockBox(){const box=$("blkbox");if(!box)return;box.querySelectorAl
  box.querySelectorAll("[data-bd]").forEach(b=>b.onclick=()=>{const id=b.dataset.bd,f=findAny(id);quickApply({kind:"remove",target_id:id},"Bỏ: "+shortName(f?f.it.name:id),"Đã bỏ: ")})}
 function barHtml(){const all=BK.items||[],mine=ROLE==="staff"?all.filter(x=>!x.guest):all,n=mine.length;
  if(SAVING&&ROLE==="staff")return`<div class="bar"><b>⏳ Đang lưu bản mới và dựng lại mô hình…</b></div>`;if(!n)return"";
- if(ROLE==="staff")return`<div class="bar"><b id="autotxt">✎ ${n} thay đổi chưa lưu — sửa xong thì bấm Lưu để tạo bản mới</b><button id="savebtn" class="pri">💾 Lưu thành bản mới</button><button id="dropall">Bỏ các thay đổi</button></div>`;
+ if(ROLE==="staff")return`<div class="bar"><b id="autotxt">✎ Bản nháp: ${n} thay đổi (đã nhớ tạm${mine[0]&&mine[0].ts?" từ "+esc(String(mine[0].ts).slice(11,16)):""} — đóng trang, mở lại vẫn còn)</b><button id="savebtn" class="pri" title="Tạo bản mới từ các thay đổi trong bản nháp">✔ Chốt phiên bản mới</button><button id="dropall">Bỏ bản nháp</button></div>`;
  return`<div class="bar"><b>✎ Đã gửi ${n} đề xuất cho kiến trúc sư xem</b><button id="gundo">↶ Hoàn tác</button></div>`}
 function guestBoxHtml(){const g=gPending();if(ROLE!=="staff"||!g.length)return"";
  return`<div class="room" id="gbox" style="border:2px solid var(--warn)"><h3>👥 Khách đề xuất ${g.length} thay đổi</h3>`+g.map(x=>`<div class="bk"><div class="t"><b>${esc(x.label)}</b><div class="small mut">${esc(x.by||"khách")}${x.price_delta_vnd?" · "+dlt(x.price_delta_vnd):""}</div></div><button data-ga="${esc(x.id)}" class="pri">✓ Chấp nhận</button> <button data-gr="${esc(x.id)}">✕ Từ chối</button></div>`).join("")+`<p><button id="gaall" class="pri">✓ Chấp nhận hết</button> <button id="grall">✕ Từ chối hết</button></p><p class="small mut">Chấp nhận thì thay đổi được lưu cùng bản mới tiếp theo. Chưa chấp nhận thì không vào bản nào.</p></div>`}
@@ -155,7 +155,7 @@ function render(){tellParent();wireDrop();roleSetup();const mt=$("mtabs");mt.inn
  mt.querySelectorAll("button").forEach(b=>b.onclick=()=>{MT=b.dataset.k;render()});
  $("sel").innerHTML=MT=="edit"?selCard():"";bindSel();
  if(MT=="edit")drawEdit();else if(MT=="lib")drawLib();else drawRevs();
- drawPlan();{const gx=guestBoxHtml()+blockBoxHtml();if(gx&&MT==="edit"){$("main").insertAdjacentHTML("afterbegin",gx);bindGuestBox();bindBlockBox()}const b=barHtml();if(b){$("main").insertAdjacentHTML("beforeend",b);const gu=$("gundo");if(gu)gu.onclick=undoLast;const sb=$("savebtn");if(sb)sb.onclick=saveNow;const da=$("dropall");if(da)da.onclick=async()=>{await api("/api/arch/basket/clear",{});BLK=[];note("Đã bỏ các thay đổi chưa lưu.");await load(S.rev)}}}}
+ drawPlan();{const gx=guestBoxHtml()+blockBoxHtml();if(gx&&MT==="edit"){$("main").insertAdjacentHTML("afterbegin",gx);bindGuestBox();bindBlockBox()}const b=barHtml();if(b){$("main").insertAdjacentHTML("beforeend",b);const gu=$("gundo");if(gu)gu.onclick=undoLast;const sb=$("savebtn");if(sb)sb.onclick=saveNow;const da=$("dropall");if(da)da.onclick=async()=>{await api("/api/arch/basket/clear",{});BLK=[];note("Đã bỏ bản nháp.");await load(S.rev)}}}}
 function note(h,old,undo){$("msg").innerHTML=h?`<div class="msg toast ${old?"old":""}">${h}${undo?'<button id="undo">Hoàn tác</button>':""}</div>`:"";const u=$("undo");if(u)u.onclick=async()=>{const a=await api("/api/arch/basket/remove",{id:undo});note(a.ok?"Đã hoàn tác.":esc(a.d.error),!a.ok);await load(S.rev)}}
 // ---------------------------------------------------------------- 3D
 const floorOf=id=>{const m=String(id||"").match(/(?:^|[-_])(F\d+|ROOF)(?:[-_]|$)/);return m?m[1]:""};
@@ -185,7 +185,7 @@ function applyBasket3d(){removedIds=new Set();for(const it of BK.items||[])for(c
   if((it.base_pos_mm&&it.pos_mm)||it.base_rot_deg!==undefined||it.base_z_mm!==undefined)off[it.id]={dz:it.base_z_mm!==undefined?(it.pos_mm[2]||0)-it.base_z_mm:0,dx:it.base_pos_mm?it.pos_mm[0]-it.base_pos_mm[0]:0,dy:it.base_pos_mm?it.pos_mm[1]-it.base_pos_mm[1]:0,drot:it.base_rot_deg!==undefined?((it.rot_deg||0)-it.base_rot_deg):0};
   if((it.added||it.base_sku)&&it.bbox_mm&&it.pos_mm)gh.push({parts:shapeOf(it.sku),id:it.id,x:it.pos_mm[0],y:it.pos_mm[1],z:it.pos_mm[2]||0,w:it.bbox_mm[0],d:it.bbox_mm[1],h:it.bbox_mm[2],rot:it.rot_deg||0})}
  GH_BASE=gh;if(H3){if(H3.setPartOffsets)H3.setPartOffsets(off);if(H3.setGhosts)H3.setGhosts(gh);floors3d();$("vnote").textContent=editable()?"Kéo một món trên sàn để dời · bấm để chọn · sửa là thấy ngay (viền cam = món mới), xong thì bấm 💾 Lưu.":"Bấm vào một món hoặc cửa trong mô hình 3D để xem."}}
-async function quickApply(body,label,done,selId){if(SAVING){note("⏳ Đang lưu bản mới — thao tác của bạn sẽ được áp dụng ngay sau đó…",0);for(let k=0;k<400&&SAVING;k++)await new Promise(r=>setTimeout(r,300));if(SAVING){note("Lưu quá lâu, thử lại sau.",1);return}if(body.pos_mm&&body.kind==="move"&&body.target_id){const f=findAny(body.target_id);if(f&&f.it.pos_mm&&body.dx_mm!=null){body.pos_mm=[f.it.pos_mm[0]+body.dx_mm,f.it.pos_mm[1]+(body.dy_mm||0)]}}}body.rev=S.rev;
+async function quickApply(body,label,done,selId){body.quick=true;if(SAVING){note("⏳ Đang lưu bản mới — thao tác của bạn sẽ được áp dụng ngay sau đó…",0);for(let k=0;k<400&&SAVING;k++)await new Promise(r=>setTimeout(r,300));if(SAVING){note("Lưu quá lâu, thử lại sau.",1);return}if(body.pos_mm&&body.kind==="move"&&body.target_id){const f=findAny(body.target_id);if(f&&f.it.pos_mm&&body.dx_mm!=null){body.pos_mm=[f.it.pos_mm[0]+body.dx_mm,f.it.pos_mm[1]+(body.dy_mm||0)]}}}body.rev=S.rev;
  const r=await api("/api/arch/furnish/propose",body),d=r.d||{},pv=d.preview||{};
  const why=(d&&d.error)||(pv.errors||[]).map(e=>e.error).join("; ")||(d&&d.errors||[]).join("; ");
  const bad=!r.ok||d.ok===false||(pv.errors||[]).length;      // only a hard refusal stops an edit; warnings and failed gates never open a dialog, they are told in the toast
@@ -375,13 +375,18 @@ async function skuFor(x){if(x.kind==="sku"||x.sku)return x.sku;const by=whoName(
  const r=await api("/api/arch/furnish/use_model",x.in_library?{asset_id:x.asset_id,by,name:x.name}:{provider:x.provider,provider_id:x.provider_id,category:x.category,by});
  if(!r.ok||r.d.error){note(esc((r.d&&r.d.error)||"lỗi"),1);return null}
  S.catalog.push({sku:r.d.sku,name:r.d.name,bbox_mm:r.d.bbox_mm,price_vnd:null,category:"furniture_loose"});return r.d.sku}
-async function dropAt(x,storey,px,py,alt){const sku=await skuFor(x);if(!sku)return;ARM=null;note("");PVQ++;setPrev(null);
+async function dropAt(x,storey,px,py,alt){const sku=await skuFor(x);if(!sku){setPrev(null);return}ARM=null;note("");PVQ++;      // the translucent model stays where it was dropped until the real one replaces it
+ 
  quickApply(Object.assign({kind:"add",storey_id:storey,pos_mm:[Math.round(px),Math.round(py)],sku,snap:!alt},ROT!=null?{rot_deg:ROT}:{}),"Thêm: "+shortName(x.name),"Đã thêm: ")}
 function floorUnder(cx,cy){if(!H3||!H3.floorPoint)return null;let st=FLOOR?S.storeys.find(s=>s.id===FLOOR):null;
  if(!st){const p=H3.pickPoint(cx,cy);if(!p)return null;st=S.storeys.slice().sort((a,b)=>b.elevation_mm-a.elevation_mm).find(s=>s.elevation_mm<=p.z+50)||S.storeys[0]}
  const f=H3.floorPoint(cx,cy,st.elevation_mm);return f?{st,f}:null}
 function drop3d(x,cx,cy,alt){const u=floorUnder(cx,cy);if(!u){note("Thả vào bên trong toà nhà.",1);return}dropAt(x,u.st.id,u.f.x,u.f.y,alt)}
-function previewDrop(x,cx,cy,alt){const now=performance.now();if(now-PVT<90)return;PVT=now;const u=floorUnder(cx,cy);if(!u){setPrev(null);return}
+let PVI=0;
+function previewDrop(x,cx,cy,alt){const t0=performance.now(),u=floorUnder(cx,cy);if(!u){setPrev(null);return}
+ const bb=x.sku?(x.c&&x.c.bbox_mm)||x.bbox_mm:x.dimensions_mm;      // the model follows the pointer at once; the server then refines it (snap to wall, validity)
+ if(bb&&t0-PVI>=25){PVI=t0;setPrev({id:"preview",parts:x.sku?shapeOf(x.sku):null,x:u.f.x,y:u.f.y,z:u.st.elevation_mm,w:bb[0],d:bb[1],h:bb[2],rot:ROT||0,state:GH_PREV&&GH_PREV.state||undefined})}
+ const now=performance.now();if(now-PVT<90)return;PVT=now;
  if(!x.sku){const b=x.dimensions_mm;if(b)setPrev({id:"preview",x:u.f.x,y:u.f.y,z:u.st.elevation_mm,w:b[0],d:b[1],h:b[2],rot:ROT||0});return}
  liveSnap(Object.assign({rev:S.rev,sku:x.sku,storey_id:u.st.id,x:u.f.x,y:u.f.y,snap:alt?0:1},ROT!=null?{rot:ROT}:{}),null)}
 function dropPlan(x,e){ROT=null;const svg=e.currentTarget.querySelector("svg");if(!svg)return;const st=S.storeys[Math.min(tab,S.storeys.length-1)],pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const q=pt.matrixTransform(svg.getScreenCTM().inverse());

@@ -17,12 +17,25 @@ _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 W, H, PAD = 160, 120, 8
 
 
+_CACHE = {}
+
+
 def _read(path):
+    """Shape file, re-read only when it changes (the catalog cards ask for hundreds of shapes per page load)."""
+    try:
+        mt = os.path.getmtime(path)
+    except OSError:
+        return []
+    hit = _CACHE.get(path)
+    if hit and hit[0] == mt:
+        return hit[1]
     try:
         with open(path, encoding="utf-8") as f:
-            return json.load(f).get("shapes") or []
+            data = json.load(f).get("shapes") or []
     except (OSError, ValueError, AttributeError):
-        return []
+        data = []
+    _CACHE[path] = (mt, data)
+    return data
 
 
 def shapes(company_dir=None) -> list:

@@ -505,7 +505,7 @@ def warnings_for(spec: dict, patch: dict) -> list:
     return out
 
 
-def preview(spec: dict, patch: dict, project_dir: str = "") -> dict:
+def preview(spec: dict, patch: dict, project_dir: str = "", quick: bool = False) -> dict:
     """Validate and dry-run: nothing is written. -> {ok, errors, changes, gates_before/after, new_failures, fixed, locked, provisions}."""
     soft = []
     errs = validate_patch(spec, patch, soft)
@@ -517,6 +517,10 @@ def preview(spec: dict, patch: dict, project_dir: str = "") -> dict:
     if project_dir:
         from .flow_locks import locked_ops
         out["locked"] = locked_ops(project_dir, patch)
+    if quick:                                                  # while editing: only "can it be done"; the gates are judged when the user saves
+        out["ok"] = not out["locked"]
+        out["gates"] = {"status": "chua_kiem", "reason": "kiểm cổng khi lưu"}
+        return out
     from . import engine
     after = engine.apply_patch_with_geometry(spec, patch)        # same call the real revision makes: geometry-aware even without shapely in this process
     for key in ("lift_provision", "reception_provision"):

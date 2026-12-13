@@ -293,3 +293,16 @@ class GatesWithoutShapelyHere(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestQuickPreview(unittest.TestCase):
+    def test_quick_preview_skips_the_gates_but_still_validates(self):
+        from tests.test_furnish import make_spec
+        spec = make_spec()
+        ok = {"operations": [{"op": "add_fixture", "sku": "FURN-TV-55", "storey_id": "F1", "pos_mm": [2000, 3800], "rot_deg": 180}]}
+        q = C.preview(spec, ok, quick=True)
+        self.assertTrue(q["ok"])
+        self.assertEqual(q["gates"]["status"], "chua_kiem")
+        self.assertEqual(q["new_failures"], [])
+        bad = {"operations": [{"op": "add_fixture", "sku": "NOT-A-SKU", "storey_id": "F1", "pos_mm": [2000, 3800]}]}
+        self.assertFalse(C.preview(spec, bad, quick=True)["ok"])

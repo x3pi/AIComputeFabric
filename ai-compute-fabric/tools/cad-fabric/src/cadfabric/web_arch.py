@@ -1203,10 +1203,10 @@ def furnish_propose(sess, project_dir: str, body: dict):
     try:
         if kind == "swap":
             patch = furnish.swap_patch(str(body.get("target_id") or ""), str(body.get("sku") or ""))
-            pv = chat_edit.preview(spec, patch, pd)
+            pv = chat_edit.preview(spec, patch, pd, quick=body.get("quick") is True)
         elif kind == "remove":
             patch = furnish.remove_patch(str(body.get("target_id") or ""))
-            pv = chat_edit.preview(spec, patch, pd)
+            pv = chat_edit.preview(spec, patch, pd, quick=body.get("quick") is True)
         elif kind == "move":
             rot = body.get("rot_deg")
             if body.get("snap") and body.get("pos_mm"):            # dragged: land where the snap says (against a wall, back to it)
@@ -1217,19 +1217,19 @@ def furnish_propose(sess, project_dir: str, body: dict):
                 body = dict(body, dx_mm=pose["pos_mm"][0] - fx["pos_mm"][0], dy_mm=pose["pos_mm"][1] - fx["pos_mm"][1], rot_deg=pose["rot_deg"])
                 rot = body["rot_deg"]
             patch = furnish.move_patch(str(body.get("target_id") or ""), _num_or0(body.get("dx_mm")), _num_or0(body.get("dy_mm")), None if rot is None else _num_or0(rot), None if body.get("z_mm") is None else _num_or0(body.get("z_mm")))
-            pv = chat_edit.preview(spec, patch, pd)
+            pv = chat_edit.preview(spec, patch, pd, quick=body.get("quick") is True)
         elif kind == "attr":                                    # change an attribute of the same object; which ones is the standard's decision (edit_schema)
             from .arch import edit_schema
             patch = edit_schema.attribute_patch(spec, str(body.get("target_id") or ""), body.get("changes"))
-            pv = chat_edit.preview(spec, patch, pd)
+            pv = chat_edit.preview(spec, patch, pd, quick=body.get("quick") is True)
         elif kind == "replace":
             if (furnish._items().get(str(body.get("sku") or "")) or {}).get("category") not in furnish.ADD_CATEGORIES:
                 return 200, {"ok": False, "error": "món này không đặt vào phòng được"}
             patch = furnish.replace_patch(spec, str(body.get("target_id") or ""), str(body.get("sku") or ""))
-            pv = chat_edit.preview(spec, patch, pd)
+            pv = chat_edit.preview(spec, patch, pd, quick=body.get("quick") is True)
         elif kind == "palette":
             patch = furnish.palette_patch(str(body.get("key") or ""), str(body.get("hex") or ""))
-            pv = chat_edit.preview(spec, patch, pd)
+            pv = chat_edit.preview(spec, patch, pd, quick=body.get("quick") is True)
         elif kind == "add":
             if (furnish._items().get(str(body.get("sku") or "")) or {}).get("category") not in furnish.ADD_CATEGORIES:
                 return 200, {"ok": False, "error": "món này không thêm vào phòng được"}
@@ -1244,7 +1244,7 @@ def furnish_propose(sess, project_dir: str, body: dict):
                 pose = (furnish.snap_pose(spec, str(body.get("storey_id") or ""), str(body.get("sku") or ""), px, py, rot_in) if body.get("snap", True)
                         else {"pos_mm": [round(px / 50) * 50, round(py / 50) * 50], "rot_deg": int(rot_in or 0)})
                 patch = furnish.add_patch(spec, sp["id"], str(body.get("sku") or ""), pose["pos_mm"], pose["rot_deg"])
-                r = {"patch": patch, "preview": chat_edit.preview(spec, patch, pd)}
+                r = {"patch": patch, "preview": chat_edit.preview(spec, patch, pd, quick=body.get("quick") is True)}
             else:
                 r = furnish.propose_add(spec, str(body.get("space_id") or ""), str(body.get("sku") or ""), pd)
             patch, pv = r["patch"], r["preview"]
