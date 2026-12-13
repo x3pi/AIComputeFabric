@@ -286,7 +286,7 @@ def next_rev(project_dir: str) -> str:
     return "rev%d" % (max(nums or [0]) + 1)
 
 
-def commit(project_dir: str, from_rev: str, patch: dict, build: bool = True, backend: str = "auto", ack_warnings: bool = False) -> dict:
+def commit(project_dir: str, from_rev: str, patch: dict, build: bool = True, backend: str = "auto", ack_warnings: bool = False, by: str = "", request: str = "") -> dict:
     """Re-validate against the CURRENT spec, then create the next revision (engine.patch_and_diff: locks, cost diff, revision log) and optionally rebuild."""
     from . import engine
     spec, _ = engine.load_spec(project_dir, from_rev)
@@ -296,6 +296,8 @@ def commit(project_dir: str, from_rev: str, patch: dict, build: bool = True, bac
     warns = warnings_for(spec, patch)
     if warns and not ack_warnings:
         raise ValueError("cần xác nhận cảnh báo trước: " + "; ".join(w["text"] for w in warns))
+    if str(by or "").strip():                                  # WHO/WHY go into the revision log (practice_learning.record_revision reads patch.meta)
+        patch = dict(patch, meta=dict((patch or {}).get("meta") or {}, requested_by=str(by).strip()[:120], reason=str(request or "sửa bằng lời").strip()[:500], source="other"))
     to_rev = next_rev(project_dir)
     diff = engine.patch_and_diff(project_dir, from_rev, to_rev, patch, backend=backend)
     res = {"rev": to_rev, "from": from_rev, "diff_file": diff.get("diff_file"), "cost_delta": {k: diff.get(k) for k in ("delta_known_subtotal_vnd", "delta_vnd") if k in diff}}

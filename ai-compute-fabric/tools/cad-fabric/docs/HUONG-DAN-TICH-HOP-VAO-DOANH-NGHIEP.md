@@ -22,7 +22,7 @@ Dành cho trưởng phòng thiết kế/chủ trì và người quản trị má
 | Windows (nhiều máy, offline, không cần quản trị) | bộ cài `cadfabric-windows-<ver>.zip` mang sẵn Python riêng |
 | Máy chủ nội bộ | `cadfabric serve --port 8765`; mặc định nghe `127.0.0.1`, mỗi lần chạy in một URL có mã truy cập |
 
-Hiện bộ cài đóng gói còn ở bản 0.18; bản 0.36 cần dựng lại (`packaging/build_linux_bundle.sh`) trước khi triển khai. **CHƯA KIỂM** cài 0.36 trên Windows.
+Mã nguồn hiện là bản 0.36.0 (ĐỌC `pyproject.toml`); bộ cài đóng gói sẵn có thể cũ hơn (trước đây ở 0.18), cần dựng lại (`packaging/build_linux_bundle.sh`) trước khi triển khai. **CHƯA KIỂM** cài 0.36 trên Windows.
 
 Kiến trúc/BIM cần môi trường `.venv-arch` (ifcopenshell, cadquery…): chạy `cadfabric arch setup` để kiểm.
 
@@ -79,7 +79,7 @@ Quy tắc: bảng giá phải có **nguồn và ngày hiệu lực**, nhãn DEMO
 - Phân quyền theo người dùng **chưa có** trong cadfabric: ai vào được máy chủ là thấy và sửa được mọi dự án. Hãy phân quyền ở mức thư mục/ổ chung của doanh nghiệp (ĐỀ XUẤT).
 - Sao lưu: thư mục văn phòng + thư mục dự án hằng ngày (ĐỀ XUẤT). Lưu bảng giá khi đã có tệp cũ sẽ tạo bản `.bak-<giờ>` (ĐỌC từ mã); các tệp khác nên sao lưu như trên.
 - Bảo mật: mặc định chỉ `127.0.0.1`. Mở cho mạng nội bộ cần đặt rõ máy chủ/cổng và mã truy cập; đừng đưa ra internet. **ĐỌC** từ `web.py`: mọi yêu cầu cần mã, yêu cầu ghi cần tiêu đề chống giả mạo.
-- Chi phí: các bước dùng mô hình hoặc Blender (diễn họa, video) tốn thời gian/tiền; không bật tự động cho mọi dự án.
+- Chi phí: các bước dùng mô hình hoặc Blender (diễn họa, video) tốn thời gian/tiền; không bật tự động cho mọi dự án. Quy trình vận hành chi tiết (sao lưu, nâng cấp, mô hình, trách nhiệm, sự cố) ở **Phần II, mục 11–13**.
 
 ## 7. Triển khai theo giai đoạn (ĐỀ XUẤT)
 
@@ -133,3 +133,165 @@ Mô hình dùng là mô hình **worker** trong cấu hình (`worker`, `worker_mo
 | "Sẵn sàng nộp" không bật | còn mục chặn | `arch needs` hoặc xem khung "Việc tiếp theo" |
 | Chữ ký "không còn khớp" | thiết kế đã đổi sau khi ký | tạo rev mới và ký lại; không sửa tay |
 | Bảng giá báo lỗi | thiếu nguồn/ngày, số sai | sửa theo thông báo nêu đúng dòng; DEMO bị từ chối |
+
+---
+
+# Phần II. Quy trình vận hành cadfabric trong doanh nghiệp
+
+Phần này là **quy trình** (ai làm gì, khi nào, ghi lại ở đâu). Nhãn: **ĐỌC** = đọc từ mã; **ĐO** = đã chạy và có số; **ĐỀ XUẤT** = quy trình tôi đề nghị, chưa thử ở doanh nghiệp thật (doanh nghiệp chỉnh theo thực tế).
+
+## 11. Quy trình vận hành
+
+### 11.1 Ngày đầu: checklist cho người quản trị máy (ĐỀ XUẤT)
+
+| # | Việc | Cách kiểm đã xong |
+|---|---|---|
+| 1 | Cài cadfabric (mục 2) trên **một** máy làm máy chủ của văn phòng | mở được `/studio`, không báo lỗi |
+| 2 | Chạy `cadfabric arch setup` | báo đủ ifcopenshell, cadquery, shapely, Blender |
+| 3 | Đặt thư mục chuẩn văn phòng trên ổ chung: biến `CADFABRIC_OFFICE_DIR` (mặc định `<thư mục dữ liệu>/office_standards`) | thư mục tồn tại, có quyền ghi cho đúng nhóm |
+| 4 | Ghi lại **4 chỗ** cần sao lưu (mục 11.3) và đặt lịch sao lưu | có một bản sao thử mở được |
+| 5 | Cấu hình mô hình (mục 11.5) và chính sách gửi dữ liệu ra ngoài | có người trưởng phòng ký chấp thuận bằng văn bản |
+| 6 | Chạy một dự án mẫu (mục 8b) và so với kết quả đã công bố | cùng số cổng đạt, cùng danh sách mục chặn |
+| 7 | Tạo danh bạ người ký và nhập bảng giá (mục 3) | `arch needs` không còn báo thiếu giá và người ký |
+| 8 | Phổ biến mục 9 ("điều cadfabric không làm") cho cả nhóm | có biên bản |
+
+### 11.2 Nhịp vận hành (ĐỀ XUẤT)
+
+| Chu kỳ | Việc | Người |
+|---|---|---|
+| Mỗi dự án, đầu dự án | mở thư mục dự án riêng; nhập đề bài; chạy `cadfabric arch needs <dự án>` để biết còn thiếu gì | kiến trúc sư |
+| Mỗi dự án, mỗi lần đổi | luôn tạo `rev` mới (sửa tay tệp thiết kế là **không được**); xem chênh lệch bằng `arch diff` | kiến trúc sư |
+| Mỗi dự án, trước khi ký | chạy lại toàn bộ cổng, xem "Đối chiếu đề bài" và danh sách mục chặn | chủ trì |
+| Hằng ngày | sao lưu tự động (11.3); xem nhật ký lỗi của máy chủ nếu có người báo sự cố | quản trị máy |
+| Hằng tuần | rà các mẫu 3D "chờ duyệt giấy phép" (11.7); rà các ghi chép chạy thử (mục 13) | trưởng phòng |
+| Hằng quý | rà bảng giá (hạn hiệu lực, nguồn); thử **khôi phục** từ bản sao lưu; xem lại ngưỡng quy chuẩn đã xác nhận có văn bản mới | QS; quản trị máy; người có chứng chỉ |
+| Khi có phiên bản mới | làm theo 11.4 | quản trị máy |
+
+### 11.3 Sao lưu và khôi phục
+
+Bốn nơi chứa dữ liệu của văn phòng (ĐỌC từ mã):
+
+| Nơi | Chứa gì | Mặc định |
+|---|---|---|
+| Thư mục dự án | thiết kế, các `rev`, bản vẽ, IFC, chữ ký, nhật ký chênh lệch, lựa chọn mẫu 3D theo dự án (`inputs/asset_choices.json`) | thư mục bạn tự chọn cho từng dự án |
+| Thư mục chuẩn văn phòng | bảng giá, danh bạ người ký, ngưỡng đã xác nhận, chuẩn riêng | `<thư mục dữ liệu>/office_standards` hoặc `CADFABRIC_OFFICE_DIR` |
+| Thư mục dữ liệu | **kho mẫu 3D** (`archviz_cache`: mẫu tải về và mẫu của văn phòng, kèm giấy phép và người duyệt), lịch sử hội thoại | Linux `~/.local/share/cadfabric`; Windows `%LOCALAPPDATA%\cadfabric` |
+| Tệp cấu hình | mô hình dùng, ngân sách, cờ gửi ra ngoài | Linux `~/.config/cadfabric/config.json`; Windows `%APPDATA%\cadfabric` |
+
+Quy trình (ĐỀ XUẤT):
+1. Sao lưu hằng ngày cả bốn nơi sang ổ khác máy chủ; giữ tối thiểu 30 bản ngày và 12 bản tháng.
+2. **Tệp khóa mô hình** (`key_file`) không đưa vào bản sao lưu chung; để trong kho bí mật của doanh nghiệp.
+3. Hằng quý khôi phục thử vào một máy trống và mở một dự án cũ; chỉ coi sao lưu là dùng được sau lần thử đó.
+4. Dự án đã phát hành: lưu bản nén bất biến (chỉ đọc) của thư mục dự án cùng gói bàn giao; mã băm trong chữ ký giúp phát hiện sửa đổi sau khi ký.
+
+Khôi phục mẫu 3D đã gỡ: "Bộ sưu tập của tôi" chỉ **đánh dấu** gỡ chứ không xóa tệp (ĐỌC), nên có thể đưa mẫu trở lại trạng thái dùng.
+
+### 11.4 Nâng cấp phiên bản (ĐỀ XUẤT; CHƯA KIỂM trên Windows của doanh nghiệp)
+
+1. Sao lưu (11.3) rồi mới nâng cấp. Giữ bộ cài cũ để quay lại.
+2. Nâng cấp **trên một máy thử trước**, không phải máy chủ đang dùng.
+3. Mở dự án mẫu (8b) và một dự án thật đã xong; so số cổng đạt và danh sách mục chặn với trước khi nâng cấp. Khác nhau thì dừng và ghi lại.
+4. Chạy `cadfabric arch setup` để chắc môi trường kiến trúc đủ.
+5. Chỉ sau đó mới nâng cấp máy chủ chính, ngoài giờ làm việc. Nhớ: bản mã hiện tại là 0.36.0 nhưng bộ cài đóng gói sẵn có thể cũ hơn (mục 2); dựng lại bộ cài trước khi triển khai.
+6. Mỗi `rev` không bị ghi đè, nhưng việc dự án cũ mở được dưới phiên bản mới là **CHƯA KIỂM** cho mọi phiên bản: luôn thử bước 3.
+
+### 11.5 Mô hình, chi phí, dữ liệu gửi ra ngoài
+
+Cấu hình (`config.json` hoặc hộp thoại cài đặt): `worker`, `worker_model`, `worker_effort` cho việc "sửa bằng lời" và các bước phụ; `planner`, `planner_model` cho việc lập kế hoạch; `ask_external`.
+
+- `ask_external` mặc định **bật**: máy hỏi trước khi gửi nội dung ra dịch vụ ngoài (ĐỌC). Doanh nghiệp quyết định tắt hay giữ theo chính sách bảo mật; **đừng tắt** khi dự án có thông tin khách hàng mà chưa có chấp thuận.
+- Cái được gửi ra khi dùng mô hình ngoài: bản tóm tắt thiết kế (mã phần tử, SKU, tên và hình chữ nhật các phòng, vị trí đồ) và câu người dùng gõ. Không có tệp IFC hay ảnh. (ĐỌC từ `patch_from_nl`.) Câu gõ không nên chứa thông tin cá nhân.
+- Chi phí đo cho "sửa bằng lời" với Claude Haiku: khoảng **0,003–0,004 USD một câu** (ĐO: 0,087 USD / 29 câu; 0,061 USD / 14 câu). Mô hình cục bộ (Qwen/Ollama) không tốn tiền nhưng chậm hơn (trung vị 18–33 s một câu với bản 14B, ĐO). Hãy đặt ngân sách tháng cho dịch vụ ngoài và xem hóa đơn hằng tháng.
+- Độ chính xác: xem `eval/chat_edit/README.md`. Mô hình có thể hiểu sai; vì vậy **không có sửa nào được ghi nếu người dùng chưa xem trước và bấm xác nhận**, và có những thao tác bắt buộc tích "Tôi đã đọc".
+- Đổi mô hình hoặc nâng phiên bản mô hình: chạy lại bộ đo (`eval/chat_edit/run_eval.py cf:<mô hình>`) rồi mới đổi cho cả văn phòng.
+
+### 11.6 Quy trình "sửa thiết kế bằng lời" (SOP cho nhân viên)
+
+1. **Khi nào dùng:** chỉnh nội thất, cửa, chiều cao tầng, thêm thang máy hoặc quầy lễ tân trên một `rev` **chưa ký**. Đổi hình khối, số tầng, lô đất: sửa đề bài và dựng lại, không dùng chức năng này.
+2. **Sau khi đã ký:** mọi sửa đổi tạo `rev` mới và **ký lại**; chữ ký cũ không còn khớp là đúng thiết kế.
+3. Gõ câu ngắn, nêu **mã phần tử** (FX-…, D-…) nếu biết; nêu rõ hướng và đơn vị ("sang phải 30 cm").
+4. Đọc màn hình xem trước: danh sách thay đổi, cổng quy chuẩn trước/sau, cổng nào trượt thêm, cảnh báo. Có "Máy cần hỏi lại" thì sửa câu cho rõ rồi xem trước lại; máy chưa đổi gì.
+5. Có cảnh báo (cửa của giếng thang, từ 4 phần tử trở lên) thì đọc từng dòng; chỉ tích khi đúng ý.
+6. Cổng trượt thêm: không áp dụng cho tới khi hiểu vì sao; phần tử đang khóa: người khóa mở khóa hoặc xin ý kiến.
+7. Điền **ô tên đầu trang** (bắt buộc: máy từ chối nếu thiếu) rồi bấm "Tạo revision mới": chờ dựng xong (dự án thử mất cỡ chục giây; dự án lớn lâu hơn, chưa đo), xem lại bản vẽ và "Đối chiếu đề bài".
+8. Sai thì không "hoàn tác" trên chỗ cũ; mở lại `rev` trước và tạo `rev` mới từ đó.
+9. Chức năng này chỉ chạy khi mở `/studio` **trên chính máy chủ** (ĐỌC: bị từ chối khi chạy với `--allow-remote`). Người ở máy khác dùng điều khiển từ xa (RDP) vào máy chủ hoặc dùng chung một máy làm việc.
+
+### 11.7 Quy trình mẫu 3D riêng của văn phòng
+
+1. **Ai tải:** nhân viên thiết kế, ở `/studio` → Công cụ → "Thêm mẫu 3D của tôi". Khai đúng nhóm, giấy phép, kích thước thật, tác giả/nguồn.
+2. **Ai duyệt giấy phép:** một người **có tên** được trưởng phòng chỉ định (thường người quản lý thư viện), đối chiếu giấy phép gốc rồi bấm "Tôi duyệt giấy phép". Máy không tự duyệt; người tải và người duyệt nên là hai người (ĐỀ XUẤT).
+3. **Loại giấy phép:** CC0, CC-BY (phải ghi tác giả), tự sở hữu, độc quyền, chỉ dùng render. Mẫu "chỉ dùng render" **không** nằm trong tệp 3D bàn giao khách. Giấy phép lạ bị cách ly, không dùng được.
+4. **Đưa vào dự án:** mẫu đã duyệt chưa tự dùng. Ở tab **"Nội thất & cây"**, dòng của SKU cần đổi (ví dụ giường đôi) có nút "🔎 Tìm mẫu" và ô "Gợi ý"; mẫu của văn phòng hiện là "có sẵn trong máy". Người có tên (ô tên đầu trang) bấm dùng để gán; mỗi lần gán ghi tên người chọn (ĐO: giường tải lên được dùng cho cả 6 giường trong cảnh thử).
+5. **Gỡ mẫu:** "Gỡ khỏi bộ sưu tập" (đánh dấu, không xóa). Từ lần dựng sau, mẫu không còn được dùng (ảnh đã dựng trước đó không tự đổi).
+6. **Hằng tuần:** rà danh sách "chờ duyệt"; mẫu để quá 30 ngày thì hỏi người tải hoặc gỡ (ĐỀ XUẤT).
+
+### 11.8 Truy vết: cái gì được ghi và cái gì chưa
+
+| Được ghi (ĐỌC) | Ở đâu |
+|---|---|
+| Mỗi `rev`: **ai yêu cầu, lý do, các thao tác**, mã băm trước/sau, chênh lệch diện tích và chi phí. Với "sửa bằng lời": người = tên ở đầu trang, lý do = câu đã gõ (ĐO bằng test) | `revisions/<rev>/revision_log.json`; `arch diff` |
+| Chữ ký 4 vai, gắn với mã băm của `rev` | gói bàn giao |
+| Người xác nhận ngưỡng quy chuẩn, chứng chỉ, điều khoản | `design_rules.json` |
+| Người duyệt giấy phép mẫu 3D | sổ đăng ký kho mẫu |
+| Người gán mẫu cho phần tử/SKU | `inputs/asset_choices.json` (có lịch sử) |
+| Thao tác khóa/mở khóa phần tử | tệp khóa của dự án (kèm tên) |
+
+**Chưa có:** phân quyền theo người dùng và nhật ký "ai mở dự án nào" của cả máy chủ; ai vào được máy chủ là thấy mọi dự án. Doanh nghiệp bù bằng phân quyền thư mục/ổ chung và nhật ký của hệ điều hành (ĐỀ XUẤT). Ghi tên trong các ô "ghi họ tên" do người dùng tự gõ, **chưa có xác thực danh tính**: nên quy định bằng nội quy, và kiểm lại bằng chữ ký trên hồ sơ giấy.
+
+### 11.9 Ai chịu trách nhiệm việc gì (ĐỀ XUẤT)
+
+R = làm; A = chịu trách nhiệm cuối; C = được hỏi; I = được báo.
+
+| Việc | Trưởng phòng | KTS | Kỹ sư KC/CĐ | QS | Người chứng chỉ | Quản trị máy |
+|---|---|---|---|---|---|---|
+| Cài đặt, nâng cấp, sao lưu | A | I | I | I | I | R |
+| Bảng giá chung | A | C | I | R | I | I |
+| Xác nhận ngưỡng quy chuẩn | A | C | C | I | R | I |
+| Chọn phương án, nhập đề bài | A | R | C | I | I | I |
+| Sửa thiết kế (bằng lời hoặc sửa đề bài) | A | R | C | I | I | I |
+| Bản tính kết cấu, cơ điện | A | C | R | I | I | I |
+| Dự toán | A | C | I | R | I | I |
+| Duyệt giấy phép mẫu 3D | A | C | I | I | R (hoặc người được chỉ định) | I |
+| Ký và phát hành | A | R | R | R | C | I |
+| Cấu hình mô hình, ngân sách, chính sách gửi ra ngoài | A | I | I | I | I | R |
+
+### 11.10 Sự cố và cách xử lý bổ sung
+
+| Hiện tượng | Nguyên nhân thường gặp | Xử lý |
+|---|---|---|
+| "Sửa bằng lời" báo lỗi mô hình (ví dụ 401, 503, không kết nối) | khóa hết hạn, máy chủ mô hình tắt, mất mạng | kiểm cấu hình `worker`, khóa và địa chỉ; trong lúc chờ vẫn làm được bằng cách sửa đề bài; **không** sửa tay tệp thiết kế |
+| Xem trước báo "chưa kiểm được cổng quy chuẩn" | thiếu thư viện kiểm (shapely) trong môi trường đang chạy | chạy bằng môi trường kiến trúc (`cadfabric arch setup`); không áp dụng các sửa quan trọng khi cổng chưa kiểm |
+| Nút "Tạo revision" bị khóa | có lỗi, phần tử khóa, hoặc còn cảnh báo chưa tích | đọc từng dòng trong khung xem trước |
+| Thang máy báo "không có chỗ" | lô hẹp, sảnh không đủ khoảng trống (ĐO: lô 8 m không vừa thang 1000 kg) | đổi tải trọng/loại thang hoặc chỉnh mặt bằng; không ép |
+| Tải mẫu 3D bị từ chối do kích thước | kích thước khai lệch tỉ lệ mẫu quá 25% | kiểm lại đơn vị của tệp; khai đúng kích thước thật |
+| Mẫu đã duyệt nhưng không thấy trong cảnh | chưa ai gán cho SKU | gán ở tab "Nội thất & cây" (11.7 bước 4) |
+| Chức năng sửa/tải bị từ chối "local only" | máy chủ mở với `--allow-remote` | mở `/studio` trên chính máy chủ |
+| Dữ liệu dự án mất | không có sao lưu | khôi phục theo 11.3; nếu chưa có, ghi nhận để đưa vào bài học |
+
+**Khi nào dừng và báo:** nếu máy chỉ ra một lỗi chuyên môn (cổng quy chuẩn trượt, va chạm) mà nhóm không đồng ý hoặc không hiểu, **không** bỏ qua bằng cách đổi ngưỡng. Báo người chứng chỉ; ngưỡng chỉ đổi bằng xác nhận có tên (mục 3).
+
+## 12. Chạy thử 4–8 tuần (ĐỀ XUẤT) và điều kiện kết luận
+
+| Tuần | Làm | Ghi lại |
+|---|---|---|
+| 1 | checklist 11.1; một dự án đã xong chạy lại bằng cadfabric | số cổng đạt, số mục chặn, điều khó hiểu |
+| 2–3 | thiết lập văn phòng (mục 3); người chứng chỉ xác nhận các ngưỡng đang dùng | số ngưỡng đã xác nhận / 43 |
+| 4–7 | 1–2 dự án thật chạy song song cách làm cũ; dùng `arch compare` chấm mù | mẫu ở mục 13 mỗi dự án |
+| 8 | họp kết luận theo mục 8 | quyết định: mở rộng / giữ thử / dừng |
+
+**Dừng hoặc quay lại** nếu: có hồ sơ gửi ra ngoài thiếu nhãn BẢN NHÁP; có chữ ký gắn nhầm bản; hoặc một lỗi quy chuẩn máy "đạt" mà người chứng chỉ chỉ ra là sai (ghi lại và dừng việc dùng cổng đó cho tới khi sửa).
+
+## 13. Mẫu ghi chép trong lúc chạy thử
+
+Tệp `docs/mau-ghi-chep-chay-thu.csv` (mở bằng Excel). Mỗi dòng một sự việc:
+
+| Cột | Ý nghĩa |
+|---|---|
+| ngày, dự án, rev, người | khi nào, dự án nào, bản nào, ai |
+| loại | `tiet_kiem` (máy nhanh hơn) / `bat_duoc_loi` / `bo_sot_loi` / `vap` (khó dùng) / `su_co` / `sua_bang_loi` |
+| mô tả | nêu cụ thể; với `sua_bang_loi` chép nguyên câu đã gõ |
+| phút_tiết_kiệm hoặc mất | ước tính của người dùng, ghi rõ là ước tính |
+| kết_quả_câu_sửa | `dung` / `sai` / `hoi_lai` / `bi_chan` (chỉ cho `sua_bang_loi`) |
+
+Các câu `sua_bang_loi` thật của nhân viên là **bộ đo độc lập** (bộ C) tốt nhất: cuối đợt chạy thử, chạy chúng qua `eval/chat_edit/run_eval.py` để biết độ chính xác trên cách nói thật của văn phòng, thay vì dựa vào số của người viết phần mềm.

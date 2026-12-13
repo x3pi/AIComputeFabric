@@ -169,7 +169,7 @@ class Web(unittest.TestCase):
         code, r = web_arch.edit_propose(self.S, self.d, {"patch": patch})
         self.assertEqual((code, r["rev"], r["patch"]), (200, "rev1", patch))
         self.assertTrue(r["preview"]["changes"])
-        code, a = web_arch.edit_apply(self.S, self.d, {"rev": "rev1", "patch": patch, "build": False})
+        code, a = web_arch.edit_apply(self.S, self.d, {"rev": "rev1", "patch": patch, "build": False, "by": "A"})
         self.assertEqual((code, a["rev"]), (200, "rev2"))
 
     def test_model_request_uses_configured_worker_model_and_effort(self):
@@ -188,16 +188,26 @@ class Web(unittest.TestCase):
         self.assertEqual((seen["mode"], seen["submodel"], seen["effort"]), ("claude", "haiku", "low"))
         self.assertEqual(r["patch"]["operations"][0]["target_id"], fx["id"])
 
+    def test_apply_records_who_and_why_in_the_revision_log(self):
+        fx = next(f for f in spec()["fixtures"] if "DINING-TABLE" in f["sku"])
+        patch = P({"op": "move_element", "target_id": fx["id"], "dx_mm": 200})
+        self.assertEqual(web_arch.edit_apply(self.S, self.d, {"rev": "rev1", "patch": patch, "build": False})[0], 400)       # no name -> refused
+        self.assertFalse(os.path.isdir(os.path.join(self.d, "revisions", "rev2")))
+        code, r = web_arch.edit_apply(self.S, self.d, {"rev": "rev1", "patch": patch, "build": False, "by": "Nguyễn A", "request": "dời bàn sang phải 20 cm"})
+        self.assertEqual(code, 200, r)
+        log = json.load(open(os.path.join(self.d, "revisions", "rev2", "revision_log.json")))
+        self.assertEqual((log["requested_by"], log["reason"], log["reason_recorded"]), ("Nguyễn A", "dời bàn sang phải 20 cm", True))
+
     def test_bad_requests(self):
         self.assertEqual(web_arch.edit_propose(self.S, self.d, {})[0], 400)
         self.assertEqual(web_arch.edit_propose(self.S, self.d, {"request": "x" * 1300})[0], 400)
         self.assertEqual(web_arch.edit_propose(self.S, self.d, {"patch": P({"op": "remove_element", "target_id": "NOPE"})})[1]["preview"]["ok"], False)
-        self.assertEqual(web_arch.edit_apply(self.S, self.d, {"rev": "../x", "patch": P({"op": "provide_lift"})})[0], 400)
-        self.assertEqual(web_arch.edit_apply(self.S, self.d, {"rev": "rev1", "patch": P({"op": "remove_element", "target_id": "NOPE"}), "build": False})[0], 400)
+        self.assertEqual(web_arch.edit_apply(self.S, self.d, {"rev": "../x", "patch": P({"op": "provide_lift"}), "by": "A"})[0], 400)
+        self.assertEqual(web_arch.edit_apply(self.S, self.d, {"rev": "rev1", "patch": P({"op": "remove_element", "target_id": "NOPE"}), "build": False, "by": "A"})[0], 400)
         s = self.S()
         s.local = False
         self.assertEqual(web_arch.edit_propose(s, self.d, {"patch": P({"op": "provide_lift"})})[0], 403)
-        self.assertEqual(web_arch.edit_apply(s, self.d, {"rev": "rev1", "patch": P({"op": "provide_lift"})})[0], 403)
+        self.assertEqual(web_arch.edit_apply(s, self.d, {"rev": "rev1", "patch": P({"op": "provide_lift"}), "by": "A"})[0], 403)
 
 
 class Guards(unittest.TestCase):
@@ -233,9 +243,9 @@ class Guards(unittest.TestCase):
     def test_web_apply_requires_ack_flag_to_be_exactly_true(self):
         patch = P({"op": "move_element", "target_id": self.stair_win["id"], "offset_mm": self.stair_win["offset_mm"] - 100})
         S = Web.S
-        self.assertEqual(web_arch.edit_apply(S, self.d, {"rev": "rev1", "patch": patch, "build": False})[0], 400)
-        self.assertEqual(web_arch.edit_apply(S, self.d, {"rev": "rev1", "patch": patch, "build": False, "ack_warnings": "yes"})[0], 400)
-        r = web_arch.edit_apply(S, self.d, {"rev": "rev1", "patch": patch, "build": False, "ack_warnings": True})
+        self.assertEqual(web_arch.edit_apply(S, self.d, {"rev": "rev1", "patch": patch, "build": False, "by": "A"})[0], 400)
+        self.assertEqual(web_arch.edit_apply(S, self.d, {"rev": "rev1", "patch": patch, "build": False, "ack_warnings": "yes", "by": "A"})[0], 400)
+        r = web_arch.edit_apply(S, self.d, {"rev": "rev1", "patch": patch, "build": False, "ack_warnings": True, "by": "A"})
         self.assertEqual(r[0], 200, r)
 
     def test_ambiguous_request_returns_the_question_and_writes_nothing(self):

@@ -197,7 +197,8 @@ def studio_apply(sess, project_dir: str, body: dict):
     pd = _studio_project(project_dir)
     from .arch.studio import runner
     try:
-        return 200, {"ok": True, "applied": runner.apply_round(pd, str(body.get("rev") or ""), int(body.get("round") or 0), build=body.get("build", True) is not False, ack_warnings=body.get("ack_warnings") is True)}
+        return 200, {"ok": True, "applied": runner.apply_round(pd, str(body.get("rev") or ""), int(body.get("round") or 0), build=body.get("build", True) is not False, ack_warnings=body.get("ack_warnings") is True,
+                                                          by=str(body.get("by") or ""), request=str(body.get("request") or ""))}
     except Exception as e:  # noqa: BLE001
         return 400, {"error": str(e)[:400]}
 
@@ -1001,9 +1002,12 @@ def edit_apply(sess, project_dir: str, body: dict):
     rev = str(body.get("rev") or "")
     if not isinstance(patch, dict) or not re.fullmatch(r"rev\d+", rev):
         return 400, {"error": "thiếu bản sửa hoặc revision"}
+    if not str(body.get("by") or "").strip():
+        return 400, {"error": "cần ghi tên người yêu cầu sửa (ô tên ở đầu trang)"}
     from .arch import chat_edit
     try:
-        return 200, {"ok": True, **chat_edit.commit(pd, rev, patch, build=body.get("build", True) is not False, ack_warnings=body.get("ack_warnings") is True)}
+        return 200, {"ok": True, **chat_edit.commit(pd, rev, patch, build=body.get("build", True) is not False, ack_warnings=body.get("ack_warnings") is True,
+                                                          by=str(body.get("by") or ""), request=str(body.get("request") or ""))}
     except (ValueError, OSError) as e:
         return 400, {"error": str(e)[:600]}
     except Exception as e:  # noqa: BLE001

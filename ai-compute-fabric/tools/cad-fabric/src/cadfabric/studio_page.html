@@ -482,9 +482,9 @@ function edRender(){const el=$("t-edit");if(!el)return;const R=ED.res,pv=R&&R.pr
     ED.busy=false;if(r.ok)ED.res=r.d;else ED.err=r.d.error||"Không hiểu được câu này";edRender()};
   if($("edAck"))$("edAck").onchange=e=>{$("edOk").disabled=!(e.target.checked&&pv.ok)};
   if($("edNo"))$("edNo").onclick=()=>{ED.res=null;edRender()};
-  if($("edOk"))$("edOk").onclick=async()=>{if(!confirm("Tạo revision mới từ bản "+R.rev+" với các thay đổi trên rồi dựng lại? Bản "+R.rev+" giữ nguyên."))return;
+  if($("edOk"))$("edOk").onclick=async()=>{if(!needWho())return;if(!confirm("Tạo revision mới từ bản "+R.rev+" với các thay đổi trên rồi dựng lại? Bản "+R.rev+" giữ nguyên."))return;
     ED.busy=true;edRender();toast("Đang tạo revision mới và dựng lại…");
-    const r=await api("/api/arch/edit/apply",{rev:R.rev,patch:R.patch,ack_warnings:!!($("edAck")&&$("edAck").checked)});ED.busy=false;
+    const r=await api("/api/arch/edit/apply",{rev:R.rev,patch:R.patch,by:who(),request:ED.text||R.note||"",ack_warnings:!!($("edAck")&&$("edAck").checked)});ED.busy=false;
     if(!r.ok){ED.err=r.d.error||"Không áp dụng được";edRender();return}
     ED.res=null;ED.text="";ED.err="";toast("✓ Đã tạo "+esc(r.d.rev)+(r.d.build_ok===false?" (dựng có cổng trượt, xem Đối chiếu đề bài)":""));edRender();if(typeof load==="function")load()}}
 document.addEventListener("DOMContentLoaded",()=>{const d=$("fEdit");if(d)d.addEventListener("toggle",()=>{if(d.open)edRender()})});
