@@ -734,10 +734,11 @@ def edit_summary_state(sess, project_dir: str, query: dict):
         return 400, {"error": "bad request"}
     from .arch import edit_stage
     p = os.path.join(pd, "revisions", rev, edit_stage.REL)
+    ready = edit_stage.model_ready(pd, rev)
     if not os.path.isfile(p):
-        return 200, {"rev": rev, "missing": True}
+        return 200, {"rev": rev, "missing": True, "model_ready": ready}
     with open(p, encoding="utf-8") as f:
-        return 200, json.load(f)
+        return 200, dict(json.load(f), model_ready=ready)
 
 
 def locks_state(sess, project_dir: str, query: dict):

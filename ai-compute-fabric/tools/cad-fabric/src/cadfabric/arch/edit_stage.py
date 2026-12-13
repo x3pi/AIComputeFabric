@@ -21,6 +21,11 @@ def _prev_rev(pd: str, rev: str):
     return None
 
 
+def model_ready(pd: str, rev: str) -> bool:
+    """The drag-and-drop editor works ON a 3D model: true when this revision has its built model (building.glb)."""
+    return os.path.isfile(os.path.join(pd, "revisions", str(rev), "build", "building.glb"))
+
+
 def summarize(pd: str, rev: str, by: str = "", title: str = "") -> dict:
     """What changed by hand from the previous revision to `rev` (empty counts for the first one) + the basket still waiting. Writes the file."""
     from . import change_set
@@ -48,6 +53,8 @@ def summarize(pd: str, rev: str, by: str = "", title: str = "") -> dict:
 def step(pd: str, rev: str, p: dict, log) -> dict:
     """Pipeline step: records the hand edits of this revision. It changes nothing in the design (no hidden edits)."""
     doc = summarize(pd, rev)
+    if not model_ready(pd, rev):
+        raise RuntimeError("chưa có mô hình 3D của %s - chạy bước Dựng BIM trước rồi mới chỉnh sửa kéo thả" % rev)
     c = doc["counts"]
     log("✎ chỉnh sửa tay so với %s: thêm %d · bỏ %d · sửa %d%s" % (doc["base_rev"] or "—", c["added"], c["removed"], c["changed"],
                                                                  (" · còn %d thay đổi trong giỏ chưa lưu" % doc["basket_waiting"]) if doc["basket_waiting"] else ""))

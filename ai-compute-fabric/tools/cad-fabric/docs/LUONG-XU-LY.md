@@ -21,9 +21,9 @@ Thứ tự cố định (`dashboard.STEP_FUNCS`; `validate_flow` từ chối th�
 | # | Bước | Bắt buộc có trước | Đọc nếu có | Phải tạo ra |
 |---|---|---|---|---|
 | 1 | **interior** — Nội thất | `design_spec.json` | — | `design_spec.json` |
-| 2 | **edit** — Chỉnh sửa | `design_spec.json` | — | `edit/edit_summary.json` |
-| 3 | **site** — Khu đất | `design_spec.json` | — | `site/site_intake.json` |
-| 4 | **build** — Dựng BIM | `design_spec.json` | — | `build/design.ifc`<br>`build/check_report.json`<br>`cost/estimate.json`<br>`build/element_map.json`<br>`cost/boq.xlsx`<br>`drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf` |
+| 2 | **site** — Khu đất | `design_spec.json` | — | `site/site_intake.json` |
+| 3 | **build** — Dựng BIM | `design_spec.json` | — | `build/design.ifc`<br>`build/check_report.json`<br>`cost/estimate.json`<br>`build/element_map.json`<br>`cost/boq.xlsx`<br>`drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf` |
+| 4 | **edit** — Chỉnh sửa | `design_spec.json`<br>`build/design.ifc`<br>`build/element_map.json` | — | `edit/edit_summary.json` |
 | 5 | **codecheck** — Tuân thủ | `design_spec.json`<br>`build/check_report.json` | `site/site_intake.json` | `build/codecheck.json`<br>`build/codecheck.md` |
 | 6 | **coordination** — Va chạm 3D | `build/design.ifc` | `design_spec.json`<br>`build/check_report.json` | `build/clash_report.json`<br>`build/clash_report.csv`<br>`build/clash.bcf` |
 | 7 | **sun** — Nắng | `design_spec.json` | `build/design.ifc`<br>`site/site_intake.json` | `build/sun_study.json` |
@@ -172,7 +172,7 @@ Tất cả sinh từ **cùng một `design_spec.json`** với IFC; thư mục `r
 
 ## Giai đoạn "Chỉnh sửa" (edit) trong đường ống (13/12/2026)
 
-Chỉnh sửa bằng tay (trang `/choose`: kéo thả, tìm món trong bộ sưu tập, thay, bỏ, xoay) là **một bước của đường ống**, đứng sau `interior` và trước `site`.
+Chỉnh sửa bằng tay (trang `/choose`: kéo thả, tìm món trong bộ sưu tập, thay, bỏ, xoay) là **một bước của đường ống**, đứng **sau `build`** (Dựng BIM): kéo thả cần có mô hình 3D để tương tác, nên bước này chỉ chạy được khi bản đó đã có `build/building.glb`; chưa có thì bước báo lỗi rõ "chạy Dựng BIM trước" và nút mở trình chỉnh sửa trên /studio bị khoá.
 
 - Bước `edit` (`arch/edit_stage.py`) **không sửa thiết kế**: nó ghi `edit/edit_summary.json` (thêm/bỏ/sửa gì so với bản trước, ai sửa, còn bao nhiêu thay đổi trong giỏ chưa lưu). Chạy cả luồng thì bước này chỉ ghi nhận.
 - Việc sửa thật vẫn đi qua giỏ → 💾 Lưu (`change_set.commit`): tạo bản mới, dựng lại (`build`) và **ghi luôn `edit_summary.json` của bản mới**, nên trên `/studio` bước Chỉnh sửa hiện đã xong cho bản đó.

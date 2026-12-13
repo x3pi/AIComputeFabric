@@ -18,13 +18,19 @@ class TestEditStage(unittest.TestCase):
     def _spec_bytes(self, rev):
         return open(os.path.join(self.pd, "revisions", rev, "design_spec.json"), "rb").read()
 
-    def test_the_step_is_in_the_flow_between_interior_and_site_and_has_a_function(self):
+    def test_the_step_is_in_the_flow_right_after_the_3d_model_is_built_and_has_a_function(self):
         ids = [s["id"] for s in D.load_flow(None)[0]["steps"]]
-        self.assertEqual(ids[ids.index("interior") + 1], "edit")
+        self.assertEqual(ids[ids.index("build") + 1], "edit")
         self.assertIn("edit", D.STEP_FUNCS)
 
     def test_first_revision_has_nothing_to_compare_and_the_step_does_not_touch_the_design(self):
         before, logs = self._spec_bytes("rev1"), []
+        with self.assertRaises(RuntimeError):                      # no 3D model yet -> nothing to drag on
+            edit_stage.step(self.pd, "rev1", {}, logs.append)
+        self.assertFalse(edit_stage.model_ready(self.pd, "rev1"))
+        os.makedirs(os.path.join(self.pd, "revisions", "rev1", "build"), exist_ok=True)
+        open(os.path.join(self.pd, "revisions", "rev1", "build", "building.glb"), "wb").write(b"glTF")
+        self.assertTrue(edit_stage.model_ready(self.pd, "rev1"))
         res = edit_stage.step(self.pd, "rev1", {}, logs.append)
         self.assertEqual((res["base_rev"], res["counts"]), (None, {"added": 0, "removed": 0, "changed": 0}))
         self.assertTrue(os.path.isfile(os.path.join(self.pd, "revisions", "rev1", edit_stage.REL)))
