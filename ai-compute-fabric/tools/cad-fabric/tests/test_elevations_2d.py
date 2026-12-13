@@ -90,3 +90,79 @@ class T(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BeyondPlane(unittest.TestCase):
+    def _spec(self):
+        return {"storeys": [{"id": "F1", "elevation_mm": 0, "height_mm": 3000}],
+                "walls": [{"id": "WA", "storey_id": "F1", "start_mm": [0, 2000], "end_mm": [6000, 2000], "thickness_mm": 200, "height_mm": 3000},
+                          {"id": "WB", "storey_id": "F1", "start_mm": [0, 5000], "end_mm": [6000, 5000], "thickness_mm": 200, "height_mm": 3000},
+                          {"id": "WC", "storey_id": "F1", "start_mm": [0, -1000], "end_mm": [6000, -1000], "thickness_mm": 200, "height_mm": 3000}],
+                "openings": [{"id": "OB", "host_wall_id": "WB", "kind": "window", "offset_mm": 1000, "width_mm": 1200, "height_mm": 1200, "sill_height_mm": 900}],
+                "slabs": [], "columns": [{"id": "C1", "storey_id": "F1", "center_mm": [3000, 4000], "size_mm": [300, 300]}], "spaces": [], "stairs": [], "beams": [], "grids": {}}
+
+    def test_walls_past_plane_are_drawn_thin_with_openings_and_nearer_hides_farther(self):
+        sc = E.section_scene(self._spec(), 0.0, "T")
+        be = [p for p in sc["prims"] if p["layer"] == "A-BEYOND"]
+        self.assertEqual(len(be), 4)                       # far wall, its window, column, near wall -- the wall behind the viewer (y=-1000) is absent
+        w = lambda p: max(q[0] for q in p["pts"]) - min(q[0] for q in p["pts"])
+        self.assertEqual([w(p) for p in be], [6000, 1200, 300, 6000])   # farthest wall, its window, then the column, then the nearest wall
+
+    def test_wall_cut_by_the_plane_is_cut_not_beyond(self):
+        sc = E.section_scene(self._spec(), 2000.0, "T")
+        self.assertTrue([p for p in sc["prims"] if p["layer"] == "A-WALL-CUT"])
+        self.assertEqual(len([p for p in sc["prims"] if p["layer"] == "A-BEYOND" and max(q[1] for q in p["pts"]) == 3000 and min(q[0] for q in p["pts"]) == 0]), 1)
+
+
+try:
+    import ifcopenshell  # noqa: F401
+    HAVE_IFC = True
+except ImportError:
+    HAVE_IFC = False
+
+
+@unittest.skipUnless(HAVE_IFC, "needs ifcopenshell")
+class IfcOpeningCheck(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import copy
+        from cadfabric.arch import nl_planner
+        from cadfabric.arch.ifc_builder import compile_ifc4
+        cls.tmp = tempfile.mkdtemp()
+        cls.spec = nl_planner.compile_building_program_to_spec({"building_type": "mini_hotel", "name": "h", "width_mm": 9000, "depth_mm": 26000, "floors": 3}, project_id="T")
+        cls.ifc = os.path.join(cls.tmp, "d.ifc")
+        compile_ifc4(cls.spec, cls.ifc)
+        cls.copy = copy
+
+    def test_matching_ifc_passes(self):
+        r = E.check_ifc_openings(self.spec, self.ifc)
+        self.assertEqual(r["status"], "khop", r["problems"][:3])
+        self.assertEqual(r["matched"], len(self.spec["openings"]))
+
+    def test_moved_opening_is_caught(self):
+        sp = self.copy.deepcopy(self.spec)
+        sp["openings"][0]["offset_mm"] += 400
+        r = E.check_ifc_openings(sp, self.ifc)
+        self.assertEqual(r["status"], "lech")
+        self.assertEqual([p["id"] for p in r["problems"]], [sp["openings"][0]["id"]])
+        self.assertIn("vị trí", r["problems"][0]["problem"])
+
+    def test_resized_missing_and_extra(self):
+        sp = self.copy.deepcopy(self.spec)
+        sp["openings"][1]["width_mm"] += 100
+        gone = sp["openings"].pop(2)
+        sp["openings"].append(dict(sp["openings"][0], id="GHOST"))
+        ids = {p["id"]: p["problem"] for p in E.check_ifc_openings(sp, self.ifc)["problems"]}
+        self.assertIn("kích thước", ids[sp["openings"][1]["id"]])
+        self.assertIn("có trong IFC nhưng không có trong spec", ids[gone["id"]])
+        self.assertEqual(ids["GHOST"], "không có trong IFC")
+
+    def test_wrong_storey_is_caught(self):
+        sp = self.copy.deepcopy(self.spec)
+        op = next(o for o in sp["openings"] if o["storey_id"] == "F2")
+        op["storey_id"] = "F3"
+        ids = {p["id"]: p["problem"] for p in E.check_ifc_openings(sp, self.ifc)["problems"]}
+        self.assertIn("tầng IFC", ids[op["id"]])
+
+    def test_no_file_is_not_a_pass(self):
+        self.assertEqual(E.check_ifc_openings(self.spec, "/nonexistent.ifc")["status"], "khong_kiem")

@@ -4,11 +4,12 @@ One neutral scene per view (primitives in view-plane millimetres: u across, z up
 A consistency check ties the drawings to the model: every opening of the spec is either drawn on exactly one elevation or listed as interior,
 and the counts are written next to the drawings. Nothing here invents geometry: a wall that is not axis-parallel is reported, not guessed.
 
-Not drawn (stated on the sheet): elements seen beyond the cutting plane in sections, roof structure, stair detail (a schematic profile only).
+Not drawn (stated on the sheet): beams, slabs and stairs seen beyond the cutting plane in sections (walls, openings, columns are drawn thin), roof structure, stair detail (a schematic profile only).
 """
 import json
 import math
 import os
+import textwrap
 
 FACE_TOL_MM = 600.0          # a wall counts as "on the face" when it is within this distance of the storey's outermost wall
 LOW_WALL_RATIO = 0.6         # walls lower than this share of the storey height (yard walls) do not define the building face
@@ -304,8 +305,55 @@ def elevation_scene(spec, side, cls=None) -> dict:
     return {"title": SIDE_TITLE[side], "prims": prims, "bounds": _bounds(prims), "drawn_openings": drawn, "side": side}
 
 
+BEYOND_FILL = "#F1F5F9"
+BEYOND_STROKE = "#94A3B8"
+
+
+def _beyond_prims(spec, storeys, y_cut, ops_by_wall):
+    """What is seen past the plane (looking toward +y): walls across the view as thin outlined faces with their openings, walls along the view as
+    edge lines, columns as thin outlines. Painted far-to-near so a nearer face hides a farther one. A wall the plane crosses is NOT here (it is cut)."""
+    items = []                                                    # (distance past the plane, [prims])
+    for w in spec.get("walls") or []:
+        s = storeys.get(w.get("storey_id"))
+        if not s or _poly_interval(_wall_poly(w), "y", y_cut):
+            continue
+        poly = _wall_poly(w)
+        ys = [p[1] for p in poly]
+        if min(ys) <= y_cut:
+            continue
+        z0, wh = s["elevation_mm"], float(w.get("height_mm") or s["height_mm"])
+        dx, dy, L = _wall_dir(w)
+        xs = [p[0] for p in poly]
+        near = min(ys) - y_cut
+        if abs(dy) <= 1e-6:                                       # runs along x: a face across the view
+            x0, x1 = min(xs), max(xs)
+            ps = [_prim_poly([(x0, z0), (x1, z0), (x1, z0 + wh), (x0, z0 + wh)], "A-BEYOND", BEYOND_FILL, BEYOND_STROKE, 4.0)]
+            p0 = w["start_mm"]
+            for op in ops_by_wall.get(w["id"], []):
+                a, b = float(op["offset_mm"]), float(op["offset_mm"]) + float(op["width_mm"])
+                ua, ub = sorted([p0[0] + a * dx, p0[0] + b * dx])
+                zs = z0 + float(op.get("sill_height_mm") or 0)
+                ze = zs + float(op["height_mm"])
+                ps.append(_prim_poly([(ua, zs), (ub, zs), (ub, ze), (ua, ze)], "A-BEYOND", "#DBEAFE" if op.get("kind") == "window" or "GLASS" in str(op.get("sku", "")).upper() else "#E7D8C4", BEYOND_STROKE, 4.0))
+            items.append((near, ps))
+        elif abs(dx) <= 1e-6:                                     # runs along y: only its edge is visible
+            xm = (min(xs) + max(xs)) / 2.0
+            items.append((near + 1.0, [_prim_line((xm, z0), (xm, z0 + wh), "A-BEYOND", BEYOND_STROKE, 4.0)]))
+    for col in spec.get("columns") or []:
+        s = storeys.get(col.get("storey_id"))
+        if not s:
+            continue
+        cx, cy = col["center_mm"]
+        sx, sy = col["size_mm"]
+        if cy - sy / 2.0 > y_cut:
+            z0, h = s["elevation_mm"], s["height_mm"]
+            items.append((cy - y_cut, [_prim_poly([(cx - sx / 2, z0), (cx + sx / 2, z0), (cx + sx / 2, z0 + h), (cx - sx / 2, z0 + h)], "A-BEYOND", "#E2E8F0", BEYOND_STROKE, 4.0)]))
+    items.sort(key=lambda it: -it[0])
+    return [p for _d, ps in items for p in ps]
+
+
 def section_scene(spec, y_cut, label, note="") -> dict:
-    """Transverse section: plane y = y_cut, looking toward +y, u = x. Cut elements are filled; what lies beyond the plane is not drawn."""
+    """Transverse section: plane y = y_cut, looking toward +y, u = x. Cut elements are filled; what lies beyond the plane is drawn thin and light behind them (walls, openings, columns)."""
     storeys, top = _storey_maps(spec)
     walls = spec.get("walls") or []
     prims = []
@@ -318,6 +366,7 @@ def section_scene(spec, y_cut, label, note="") -> dict:
     ops_by_wall = {}
     for op in spec.get("openings") or []:
         ops_by_wall.setdefault(op.get("host_wall_id"), []).append(op)
+    prims.extend(_beyond_prims(spec, storeys, y_cut, ops_by_wall))
     for sid, s in sorted(storeys.items(), key=lambda kv: kv[1]["elevation_mm"]):
         z0, h = s["elevation_mm"], s["height_mm"]
         for sl in spec.get("slabs") or []:
@@ -582,7 +631,7 @@ def to_pdf(scenes, path, title, code, spec, cols=2, note="") -> str:
     for j, line in enumerate(title.split("\n")):
         c.drawString(tx, ph - 70 - j * 12, line)
     c.setFont(f_reg, 7.5)
-    info = [str(spec.get("name") or spec.get("project_id") or ""), "Tỷ lệ 1:%d (mọi hình trên tờ)" % den, "Đơn vị: mm; cao độ: m", "BẢN NHÁP — chưa ký, chưa thẩm tra", "Sinh từ cùng DesignSpec với mặt bằng và IFC"] + ([note] if note else [])
+    info = [str(spec.get("name") or spec.get("project_id") or ""), "Tỷ lệ 1:%d (mọi hình trên tờ)" % den, "Đơn vị: mm; cao độ: m", "BẢN NHÁP — chưa ký, chưa thẩm tra", "Sinh từ cùng DesignSpec với mặt bằng và IFC"] + (textwrap.wrap(note, 44) if note else [])
     for j, line in enumerate(info):
         c.drawString(tx, ph - 110 - j * 11, line[:44])
     c.showPage()
@@ -590,7 +639,65 @@ def to_pdf(scenes, path, title, code, spec, cols=2, note="") -> str:
     return path
 
 
-def generate_elevation_section_set(spec, out_dir) -> dict:
+IFC_POS_TOL_MM = 50.0
+IFC_SIZE_TOL_MM = 1.0
+
+
+def check_ifc_openings(spec, ifc_path) -> dict:
+    """Compare every door/window of the spec with the IFC that was built from it: present, same size, same storey, same position.
+    Position = the element's local origin, expected at the wall start + offset along the wall (either end of the leaf accepted: the IFC
+    origin follows the wall direction) at storey elevation + sill. Reads the IFC; never writes it. Needs ifcopenshell (status 'khong_kiem' without)."""
+    out = {"status": "khong_kiem", "reason": None, "pos_tol_mm": IFC_POS_TOL_MM}
+    try:
+        import ifcopenshell
+        import ifcopenshell.util.placement as PL
+    except ImportError:
+        out["reason"] = "thiếu ifcopenshell"
+        return out
+    if not ifc_path or not os.path.isfile(ifc_path):
+        out["reason"] = "không có tệp IFC"
+        return out
+    f = ifcopenshell.open(ifc_path)
+    ifc = {}
+    for cls in ("IfcDoor", "IfcWindow"):
+        for e in f.by_type(cls):
+            st = [r.RelatingStructure.Name for r in (e.ContainedInStructure or [])]
+            m = PL.get_local_placement(e.ObjectPlacement)
+            ifc[e.Name] = {"cls": cls, "w": e.OverallWidth, "h": e.OverallHeight, "xyz": (float(m[0][3]), float(m[1][3]), float(m[2][3])), "storey": st[0] if st else None}
+    storeys, _top = _storey_maps(spec)
+    walls = {w["id"]: w for w in spec.get("walls") or []}
+    problems, matched = [], 0
+    for op in spec.get("openings") or []:
+        oid = op["id"]
+        e = ifc.pop(oid, None)
+        if e is None:
+            problems.append({"id": oid, "problem": "không có trong IFC"})
+            continue
+        w = walls.get(op.get("host_wall_id"))
+        s = storeys.get(op.get("storey_id"))
+        bad = []
+        if abs((e["w"] or 0) - float(op["width_mm"])) > IFC_SIZE_TOL_MM or abs((e["h"] or 0) - float(op["height_mm"])) > IFC_SIZE_TOL_MM:
+            bad.append("kích thước IFC %sx%s ≠ spec %sx%s" % (e["w"], e["h"], op["width_mm"], op["height_mm"]))
+        if s is not None and e["storey"] != s.get("name"):
+            bad.append("tầng IFC '%s' ≠ spec '%s'" % (e["storey"], s.get("name")))
+        if w is not None and s is not None:
+            dx, dy, _L = _wall_dir(w)
+            p0 = w["start_mm"]
+            z = float(s["elevation_mm"]) + float(op.get("sill_height_mm") or 0)
+            best = min(math.hypot(e["xyz"][0] - (p0[0] + dx * a), e["xyz"][1] - (p0[1] + dy * a)) for a in (float(op["offset_mm"]), float(op["offset_mm"]) + float(op["width_mm"])))
+            if best > IFC_POS_TOL_MM or abs(e["xyz"][2] - z) > IFC_POS_TOL_MM:
+                bad.append("vị trí IFC lệch %.0f mm (mặt bằng) / %.0f mm (cao độ) so với spec" % (best, abs(e["xyz"][2] - z)))
+        if bad:
+            problems.append({"id": oid, "problem": "; ".join(bad)})
+        else:
+            matched += 1
+    for oid in sorted(ifc):
+        problems.append({"id": oid, "problem": "có trong IFC nhưng không có trong spec"})
+    out.update({"status": "khop" if not problems else "lech", "matched": matched, "problems": problems, "spec_openings": len(spec.get("openings") or [])})
+    return out
+
+
+def generate_elevation_section_set(spec, out_dir, ifc_path=None) -> dict:
     """Write SVG per view, one DXF per group, an A3 PDF per group, and drawings/elevation_check.json. Returns the file list and the check."""
     os.makedirs(out_dir, exist_ok=True)
     files, skipped = [], []
@@ -607,7 +714,7 @@ def generate_elevation_section_set(spec, out_dir) -> dict:
         open(p, "w", encoding="utf-8").write(to_svg(sc))
         files.append(p)
     groups = [("A03_Bon_Mat_Dung", "KT05_Mat_Dung_4_Huong", "KT-05", "MẶT ĐỨNG 4 HƯỚNG\n(trước, phải, sau, trái)", [el[s] for s in SIDES], "Mở: %d cửa; trong nhà: %d" % (chk["openings_total"] - chk["inside"], chk["inside"])),
-              ("A04_Mat_Cat_Ngang", "KT06_Mat_Cat_Ngang", "KT-06", "MẶT CẮT NGANG\n" + ", ".join(s["label"] for s in secs), secs, "Phần nhìn thấy phía sau mặt cắt: chưa vẽ")]
+              ("A04_Mat_Cat_Ngang", "KT06_Mat_Cat_Ngang", "KT-06", "MẶT CẮT NGANG\n" + ", ".join(s["label"] for s in secs), secs, "Nét mảnh nhạt = tường, cửa, cột nhìn thấy phía sau mặt cắt (không có dầm, mái, chi tiết thang)")]
     for dxf, pdf, code, title, scenes, note in groups:
         if not scenes:
             continue
@@ -620,8 +727,10 @@ def generate_elevation_section_set(spec, out_dir) -> dict:
         except ImportError:
             skipped.append(pdf + ".pdf (thiếu reportlab)")
     chk["sections"] = [{"label": s["label"], "y_cut_mm": s["y_cut_mm"]} for s in secs]
-    chk["not_drawn"] = ["phần nhìn thấy phía sau mặt cắt", "kết cấu mái", "chi tiết cầu thang (chỉ có sơ đồ)", "cửa trên tường chéo"]
+    chk["not_drawn"] = ["dầm, sàn, cầu thang nhìn thấy phía sau mặt cắt", "kết cấu mái", "chi tiết cầu thang (chỉ có sơ đồ)", "cửa trên tường chéo"]
     chk["skipped_formats"] = skipped
+    if ifc_path:
+        chk["ifc"] = check_ifc_openings(spec, ifc_path)
     with open(os.path.join(out_dir, "elevation_check.json"), "w", encoding="utf-8") as f:
         json.dump(chk, f, ensure_ascii=False, indent=1)
     return {"files": files, "check": chk}

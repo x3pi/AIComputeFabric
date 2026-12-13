@@ -1568,6 +1568,12 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
         from .interior_studio import synthesize_interior_studio
         st_hint = str(params.get("interior_style") or (params["interior_studio"].get("style_id") if isinstance(params.get("interior_studio"), dict) else "") or "")
         spec = synthesize_interior_studio(spec, style_id=st_hint, request_text=proj_name)
+    if params.get("has_lift") or params.get("has_reception"):
+        from .lift_reception import provide_lift, provide_reception
+        if params.get("has_reception"):
+            provide_reception(spec)
+        if params.get("has_lift"):
+            provide_lift(spec)
     spec = propagate_spec(spec)
     # Load-based member sizes from the first compile (the planner used to hand out 200x300 columns everywhere)
     from .struct_builder import ensure_structural_framing

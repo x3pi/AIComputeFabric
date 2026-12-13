@@ -294,7 +294,7 @@ with open(chk_path, "w", encoding="utf-8") as fc:
     json.dump(chk_res, fc, ensure_ascii=False, indent=2)
 dxf_files = generate_dxf_drawings(spec, JOB["drawings_dir"])
 pdf_res = generate_pdf_and_png_sheets(spec, qto_res, est_res, chk_res, JOB["drawings_dir"])
-elev_res = generate_elevation_section_set(spec, JOB["drawings_dir"])          # 4 elevations + transverse sections, tied to the same spec
+elev_res = generate_elevation_section_set(spec, JOB["drawings_dir"], ifc_path)          # 4 elevations + transverse sections, tied to the same spec
 egress_res = generate_egress_sheet(spec, JOB["drawings_dir"])                   # PC-01 preliminary escape diagram (no limit invented)
 
 som_png = os.path.join(JOB["build_dir"], "som_visual_judge.png")
