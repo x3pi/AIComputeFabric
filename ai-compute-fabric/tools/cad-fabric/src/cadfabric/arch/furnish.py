@@ -23,7 +23,8 @@ def _card(sku, cat, current=None, qty=1):
     cur_price = (cat.get(current) or {}).get("price_vnd_demo") if current else None
     return {"sku": sku, "name": it.get("name", sku), "bbox_mm": it.get("bbox_mm"), "price_vnd": price, "price_status": it.get("price_status", ""),
             "unit": it.get("unit", "bộ"), "cooling_kw": it.get("cooling_kw"), "power_w": it.get("power_w"),
-            "delta_vnd": (None if price is None or cur_price is None else (price - cur_price) * qty), "is_current": sku == current}
+            "delta_vnd": (None if price is None or cur_price is None else (price - cur_price) * qty), "is_current": sku == current,
+            "thumb": "/api/arch/furnish/thumb?sku=" + sku}
 
 
 ADD_CATEGORIES = ("furniture_loose", "kitchen", "sanitary", "millwork_builtin", "mep_equipment")

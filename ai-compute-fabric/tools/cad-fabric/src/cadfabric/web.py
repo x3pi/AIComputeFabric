@@ -3472,6 +3472,9 @@ def make_handler(sess, token, hosts, data_dir):
                       "/api/arch/assets": web_arch.assets_state, "/api/arch/assets/search": web_arch.assets_search, "/api/arch/roles": web_arch.roles_state,
                       "/api/arch/runs": web_arch.runs_list, "/api/arch/runs/detail": web_arch.run_detail, "/api/arch/requirements": web_arch.requirements_state, "/api/arch/flow/graph": web_arch.flow_graph, "/api/arch/inputs": web_arch.inputs_state, "/api/arch/options": web_arch.options_state, "/api/arch/library": web_arch.library_state, "/api/arch/step_files": web_arch.step_files, "/api/arch/renders": web_arch.renders_state, "/api/arch/data_needs": web_arch.data_needs_state, "/api/pipelines": web_arch.pipelines_state}[u.path]
                 return self._send(*fn(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
+            elif u.path == "/api/arch/furnish/thumb":
+                code_t, body_t, ct_t = web_arch.furnish_thumb(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query))
+                return self._send(code_t, body_t, ct_t, (("Cache-Control", "private, max-age=3600"), ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")) if code_t == 200 else ())
             elif u.path in ("/api/arch/assets/thumb", "/api/arch/shot", "/api/arch/inputs/image"):
                 fn = {"/api/arch/assets/thumb": web_arch.assets_thumb, "/api/arch/shot": web_arch.shot_image, "/api/arch/inputs/image": web_arch.inputs_image}[u.path]
                 code_t, body_t, ct_t = fn(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query))

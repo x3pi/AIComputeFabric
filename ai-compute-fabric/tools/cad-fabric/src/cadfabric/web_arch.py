@@ -799,6 +799,16 @@ def assets_search(sess, project_dir: str, query: dict):
     return 200, res
 
 
+def furnish_thumb(sess, project_dir: str, query: dict):
+    """Illustration of a catalog item that has no model file (arch/thumbs.py). Read-only catalog data, so guests of the editor may load it."""
+    from .arch import furnish, thumbs
+    sku = _q(query, "sku")
+    it = furnish._items().get(sku) if re.fullmatch(r"[A-Za-z0-9_.\-]{1,80}", sku or "") else None
+    if not it:
+        return 404, {"error": "không có món này"}, "application/json"
+    return 200, thumbs.svg(dict(it, id=sku)).encode("utf-8"), "image/svg+xml"
+
+
 def assets_thumb(sess, project_dir: str, query: dict):
     """-> (code, bytes|dict, ctype)"""
     if not sess.local:

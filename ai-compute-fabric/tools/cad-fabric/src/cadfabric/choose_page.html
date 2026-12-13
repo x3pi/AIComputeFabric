@@ -29,6 +29,7 @@ dialog{border:0;border-radius:14px;padding:0;max-width:880px;width:94vw;box-shad
 .dh{padding:12px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}.dh h2{font-size:16px;margin:0;flex:1}
 .db{padding:14px 18px;max-height:72vh;overflow:auto}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.cth{width:100%;height:84px;object-fit:contain;background:#f6f7f9;border-radius:8px}.cth.sm{width:96px;height:72px;float:right;margin:0 0 4px 8px}
 .card{border:1px solid var(--line);border-radius:10px;padding:10px;background:#fff;cursor:pointer;display:flex;flex-direction:column;gap:3px}
 .card:hover{border-color:var(--acc)}.card.cur{background:#f1f5f9;cursor:default;opacity:.8}.card .t{font-weight:600;font-size:13.5px}.card .p{font-size:14px}
 .up{color:var(--bad)}.down{color:var(--ok)}
@@ -238,7 +239,7 @@ function palHtml(){return`<div class="room"><h3>Màu sắc công trình <small>v
 // ---------------------------------------------------------------- dialogs
 function open_(t,h){$("dt").textContent=t;$("db").innerHTML=h;$("dlg").showModal()}
 $("dx").onclick=()=>$("dlg").close();$("dlg").addEventListener("close",()=>{if(VM==="plan")drawPlan()});
-function cards(list){return '<div class="cards">'+list.map((c,i)=>`<div class="card ${c.is_current?"cur":""}" data-i="${i}"><div class="t">${esc(c.name)}</div>
+function cards(list){return '<div class="cards">'+list.map((c,i)=>`<div class="card ${c.is_current?"cur":""}" data-i="${i}">${c.thumb?`<img class="cth" src="${esc(c.thumb)}${esc(location.search.replace("?","&"))}" alt="" loading="lazy" draggable="false" title="Hình minh hoạ theo tỉ lệ thật, không phải ảnh đúng sản phẩm">`:""}<div class="t">${esc(c.name)}</div>
   <div class="small mut">${(c.bbox_mm||[]).join(" × ")} mm${c.cooling_kw?" · lạnh "+c.cooling_kw+" kW":""}</div>
   <div class="p">${c.price_vnd==null?'<span class="mut small">chưa có giá</span>':vnd(c.price_vnd)+' <span class="pill">giá tạm</span>'}</div>${c.is_current?'<span class="pill">đang dùng</span>':(c.delta_vnd!=null?'<div class="small">so với hiện tại: '+dlt(c.delta_vnd)+'</div>':"")}</div>`).join("")+'</div>'}
 function act(d){if(!editable())return;
@@ -310,7 +311,7 @@ function inspTick(){let box=$("insp");const f=SEL&&S&&VM==="3d"&&editable()?find
  INSP_SIG=sig;box.hidden=false;box.dataset.id=it.id;
  if(kind==="other"){box.innerHTML=palInspHtml("Màu sơn · "+it.id);box.querySelectorAll("input[data-pk]").forEach(e=>e.onchange=()=>quickApply({kind:"palette",key:e.dataset.pk,hex:e.value.toUpperCase()},"Đổi màu "+((S.palette.find(x=>x.key===e.dataset.pk)||{}).label||e.dataset.pk)+" → "+e.value.toUpperCase(),"Đã đổi màu: "));return}
  const b=it.bbox_mm||((S.catalog||[]).find(c=>c.sku===it.sku)||{}).bbox_mm||(it.alternatives||[]).map(x=>x.sku===it.sku?x.bbox_mm:0).find(Boolean)||null,sz=b?` · ${b[0]/10}×${b[1]/10}×${b[2]/10} cm`:(it.width_mm?` · rộng ${it.width_mm/10} cm`:"");
- box.innerHTML=`<h4>${esc(shortName(it.name))}</h4>${f&&f.room?`<div class="mut small">vùng: ${esc(f.room.name)}${it.outside?" (ngoài phòng)":""}</div>`:""}<div class="mut small">${esc(it.sku||"")}${sz}${it.added?" · món mới":""}</div>`+objHtml(it)+attrHtml(it)+
+ box.innerHTML=`${it.sku?`<img class="cth sm" src="/api/arch/furnish/thumb?sku=${encodeURIComponent(it.sku)}${esc(location.search.replace("?","&"))}" alt="" title="Hình minh hoạ theo tỉ lệ thật">`:""}<h4>${esc(shortName(it.name))}</h4>${f&&f.room?`<div class="mut small">vùng: ${esc(f.room.name)}${it.outside?" (ngoài phòng)":""}</div>`:""}<div class="mut small">${esc(it.sku||"")}${sz}${it.added?" · món mới":""}</div>`+objHtml(it)+attrHtml(it)+
   `<div class="row" style="margin-top:10px">${kind==="fixture"?'<button id="idup" title="Nhân bản (Ctrl+D)">⧉ Nhân bản</button>':""}<button id="idel">✕ Bỏ</button></div>`;
  bindObj(it,it.id);bindAttr(it,it.id);if($("idup"))$("idup").onclick=()=>dupSel();
  $("idel").onclick=()=>quickApply({kind:"remove",target_id:it.id},"Bỏ: "+shortName(it.name),"Đã bỏ vào giỏ: ")}
