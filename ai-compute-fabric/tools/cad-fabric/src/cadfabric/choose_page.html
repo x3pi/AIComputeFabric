@@ -49,7 +49,7 @@ table.rv{width:100%;border-collapse:collapse;font-size:13.5px}table.rv td{paddin
 .bar{position:sticky;bottom:0;background:#1f2328;color:#fff;border-radius:12px;padding:8px 12px;margin:10px 0 0;display:flex;gap:10px;align-items:center;box-shadow:0 -4px 16px #0002;z-index:5}.bar b{flex:1}.bar button{background:#c2410c;border-color:#c2410c;color:#fff}
 .card.nofit{opacity:.5;cursor:not-allowed;background:#f8fafc}.card.nofit:hover{border-color:var(--line)}
 .toast button{margin-left:8px;padding:1px 8px;font-size:12.5px}
-@media(max-width:900px){header{padding:6px 10px}header .mut{display:none}.side{padding:8px 10px 70px}.item .acts button{padding:8px 12px}.chips button{padding:8px 12px}}
+@media(max-width:900px){#plan .hint,.guide{display:none}#sharebtn button{padding:4px 8px;font-size:13px}.left{min-height:0}header{padding:6px 10px}header .mut{display:none}.side{padding:8px 10px 70px}.item .acts button{padding:8px 12px}.chips button{padding:8px 12px}}
 .vmode{position:absolute;left:8px;top:8px;z-index:4;display:flex;gap:0}.vmode button{border-radius:0;padding:5px 14px;background:#ffffffee}.vmode button:first-child{border-radius:8px 0 0 8px}.vmode button:last-child{border-radius:0 8px 8px 0}.vmode button.on{background:#1f2328;color:#fff;border-color:#1f2328}
 #plan{position:absolute;inset:0;padding-top:46px;box-sizing:border-box;background:#faf7f1;display:none;touch-action:none}#plan svg{width:100%;height:100%;display:block}
 #plan .fx{cursor:grab}#plan .fx.ro{cursor:default}#plan .fx rect{fill:#e8d3b1;stroke:#8a6d3b;stroke-width:14}#plan .fx.ro rect{fill:#e5e7eb;stroke:#9ca3af}#plan .fx.sel rect{fill:#fdba74;stroke:#c2410c;stroke-width:30}#plan .fx.hl rect{fill:#fde68a;stroke:#b45309;stroke-width:34}#plan .fx.pend rect{stroke:#ea580c;stroke-dasharray:60 40;stroke-width:26}
@@ -242,13 +242,15 @@ async function shareDlg(){const r=await api("/api/arch/access");const d=r.d;
  let h='<p class="small">Link cho khách chỉ mở trang chỉnh nội thất: khách xem, thử thay đổi và <b>đề xuất</b> vào giỏ. Khách không tạo được bản mới, không quay lại bản cũ, không vào được phần còn lại của ứng dụng. Bạn xem và quyết định.</p>';
  if(!r.ok||!d.can_share)h+='<p class="err">'+esc(d.error||"Cần bật yêu cầu mã truy cập (Cài đặt → Truy cập) và mở máy chủ cho mạng để khách vào được.")+'</p>';
  h+='<div class="prow"><input id="gn" placeholder="Tên người nhận, vd: Anh Tuấn - chủ nhà" style="flex:1;min-width:200px"><select id="gd"><option value="7">7 ngày</option><option value="14" selected>14 ngày</option><option value="30">30 ngày</option></select><button class="pri" id="gc">Tạo link</button></div><div id="gres"></div>';
- const L=(d.links||[]);h+=L.length?'<table class="rv">'+L.map(x=>`<tr><td><b>${esc(x.name)}</b><div class="small mut">tạo ${esc((x.created||"").slice(0,10))}${x.created_by?" bởi "+esc(x.created_by):""} · ${x.revoked?"đã thu hồi":(x.active?"còn hiệu lực đến "+new Date(x.expires*1000).toLocaleDateString("vi-VN"):"hết hạn")}</div></td><td>${x.active?`<button data-rv="${esc(x.id)}">Thu hồi</button>`:""}</td></tr>`).join("")+"</table>":'<p class="mut small">Chưa có link nào.</p>';
+ const listHtml=L=>L.length?'<table class="rv">'+L.map(x=>`<tr><td><b>${esc(x.name)}</b><div class="small mut">tạo ${esc((x.created||"").slice(0,10))}${x.created_by?" bởi "+esc(x.created_by):""} · ${x.revoked?"đã thu hồi":(x.active?"còn hiệu lực đến "+new Date(x.expires*1000).toLocaleDateString("vi-VN"):"hết hạn")}</div></td><td>${x.active?`<button data-rv="${esc(x.id)}">Thu hồi</button>`:""}</td></tr>`).join("")+"</table>":'<p class="mut small">Chưa có link nào.</p>';
+ h+='<div id="glist">'+listHtml(d.links||[])+"</div>";
  open_("Chia sẻ cho khách",h);
  $("gc").onclick=async()=>{const a=await api("/api/arch/access/create",{name:$("gn").value,days:+$("gd").value,by:whoName()});
   if(!a.ok||a.d.error){$("gres").innerHTML='<p class="err">'+esc(a.d.error||"lỗi")+"</p>";return}
   const url=location.origin+"/choose?t="+a.d.token;$("gres").innerHTML='<div class="msg">Link cho <b>'+esc(a.d.name)+'</b> (chỉ hiện một lần, hãy chép ngay):<br><input id="gl" readonly value="'+esc(url)+'" style="width:100%;margin:6px 0"><button id="gcp">Chép link</button></div>';
+  const l2=await api("/api/arch/access");if(l2.ok){$("glist").innerHTML=listHtml(l2.d.links||[]);bindRv()}
   $("gl").select();$("gcp").onclick=()=>{$("gl").select();navigator.clipboard&&navigator.clipboard.writeText(url);$("gcp").textContent="Đã chép"}};
- $("db").querySelectorAll("button[data-rv]").forEach(b=>b.onclick=async()=>{await api("/api/arch/access/revoke",{id:b.dataset.rv});shareDlg()})}
+ const bindRv=()=>$("db").querySelectorAll("button[data-rv]").forEach(b=>b.onclick=async()=>{await api("/api/arch/access/revoke",{id:b.dataset.rv});shareDlg()});bindRv()}
 // ---------------------------------------------------------------- basket tab
 async function drawBasket(){const items=BK.items||[];
  if(!items.length){$("main").innerHTML='<div class="room"><b>Giỏ thay đổi đang trống.</b><p class="small mut">Mỗi lần bạn chọn đổi, thêm, bỏ, dời hay đổi màu và bấm “Thêm vào giỏ”, thay đổi nằm ở đây. Khi xong cả đợt (ví dụ sau buổi họp với chủ nhà), kiểm tra tổng thể rồi tạo <b>một</b> bản mới có tên và lý do, thay vì nhiều bản rời rạc.</p></div>';return}
@@ -272,7 +274,7 @@ async function drawBasket(){const items=BK.items||[];
   note("Đã tạo bản mới <b>"+esc(a.d.rev)+"</b> từ "+a.d.items+" thay đổi."+(a.d.build_ok===false?" Dựng lại có cổng trượt.":""));MT="edit";VIEW="";await load()}}
 // ---------------------------------------------------------------- revisions tab
 async function drawRevs(){const r=await api("/api/arch/revisions");const L=(r.d.revisions||[]).slice().reverse(),latest=r.d.latest;
- let h=(r.d.busy?'<div class="msg old">Đang có người tạo bản mới, danh sách sẽ cập nhật khi xong.</div>':"")+'<div class="room"><h3>Các bản của dự án <small>bản cũ luôn được giữ</small></h3><table class="rv">'+L.map(v=>`<tr><td><b>${esc(v.rev)}</b>${v.rev==latest?' <span class="pill ok">mới nhất</span>':""}${v.rev==S.rev?' <span class="pill">đang xem</span>':""}</td><td class="small">${esc(v.by||"")}<br><span class="mut">${esc((v.reason||"").slice(0,160))}</span></td>
+ let h=(r.d.busy?'<div class="msg old">Đang có người tạo bản mới, danh sách sẽ cập nhật khi xong.</div>':"")+'<div class="room"><h3>Các bản của dự án <small>bản cũ luôn được giữ</small></h3><table class="rv">'+L.map(v=>`<tr><td><b>${esc(v.rev)}</b>${v.rev==latest?' <span class="pill ok">mới nhất</span>':""}${v.rev==S.rev?' <span class="pill">đang xem</span>':""}</td><td class="small">${esc(v.by||"")}<br><span class="mut">${esc((v.reason||"").slice(0,160)||(v.rev=="rev1"?"Bản gốc":""))}</span></td>
   <td style="white-space:nowrap"><button data-v="${esc(v.rev)}">Xem 3D</button>${v.rev!=latest?` <button data-c="${esc(v.rev)}">So với ${esc(latest)}</button> <button data-r="${esc(v.rev)}">Quay lại</button>`:""}</td></tr>`).join("")+'</table></div><div id="cmp"></div>';
  $("main").innerHTML=h;
  $("main").querySelectorAll("button[data-v]").forEach(b=>b.onclick=async()=>{VIEW=b.dataset.v;await load(VIEW);MT="revs";render()});
