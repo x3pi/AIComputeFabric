@@ -1766,7 +1766,7 @@ def patch_from_nl(request_text: str, spec: dict, ask_worker_fn) -> tuple[dict, d
         "storeys": [{"id": s["id"], "name": s.get("name"), "height_mm": s["height_mm"]} for s in spec.get("storeys") or []],
         "spaces": [{"id": sp["id"], "storey": sp["storey_id"], "name": sp.get("name"), "kind": sp.get("kind"), "rect_mm": sp["rect_mm"]} for sp in (spec.get("spaces") or [])[:80]],
         "openings": [{"id": o["id"], "storey": o["storey_id"], "sku": o["sku"], "wall": o.get("host_wall_id"), "offset_mm": o.get("offset_mm"), "width_mm": o.get("width_mm")} for o in (spec.get("openings") or [])[:60]],
-        "fixtures": [{"id": fx["id"], "storey": fx["storey_id"], "space": fx.get("space_id"), "sku": fx["sku"], "pos_mm": fx["pos_mm"][:2], "rot_deg": fx.get("rot_deg", 0)} for fx in (spec.get("fixtures") or [])[:120]],
+        "fixtures": [{"id": fx["id"], "storey": fx["storey_id"], "space": fx.get("space_id"), "sku": fx["sku"], "ten": str((cat.get(fx["sku"]) or {}).get("name") or "")[:46], "pos_mm": fx["pos_mm"][:2], "rot_deg": fx.get("rot_deg", 0)} for fx in (spec.get("fixtures") or [])[:120]],
         "available_catalog_skus": sorted(cat.keys()),
     }
     user_prompt = f"EXISTING DESIGNSPEC SUMMARY:\n{json.dumps(compact_ctx, ensure_ascii=False)}\n\nUSER EDIT REQUEST:\n{request_text}"

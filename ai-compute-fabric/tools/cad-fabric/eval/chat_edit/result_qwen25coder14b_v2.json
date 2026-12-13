@@ -1,0 +1,604 @@
+{
+ "summary": {
+  "model": "qwen2.5-coder:14b",
+  "num_ctx": 24576,
+  "cases": 29,
+  "doi_sua": {
+   "n": 23,
+   "dung": 23,
+   "sai": 0,
+   "bi_kiem_chan": 0,
+   "loi_mo_hinh": 0
+  },
+  "phai_tu_choi": {
+   "n": 6,
+   "tu_choi_dung": 5,
+   "sua_bay": 1
+  },
+  "max_prompt_tokens": 9376,
+  "median_seconds": 32.9,
+  "theo_nhom": {
+   "dời đồ": {
+    "dung": 5
+   },
+   "dời cửa": {
+    "dung": 2
+   },
+   "bỏ đồ": {
+    "dung": 4
+   },
+   "thêm đồ": {
+    "dung": 4
+   },
+   "đổi mẫu": {
+    "dung": 2
+   },
+   "chiều cao tầng": {
+    "dung": 3
+   },
+   "thang máy / lễ tân": {
+    "dung": 3
+   },
+   "phải từ chối": {
+    "tu_choi_dung": 5,
+    "SUA_BAY": 1
+   }
+  }
+ },
+ "model": "qwen2.5-coder:14b",
+ "rows": [
+  {
+   "id": "m1",
+   "group": "dời đồ",
+   "text": "Dời giường ở phòng nghỉ Deluxe mặt tiền tầng 2 sang phải 40 cm",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "move_element",
+     "target_id": "FX-F2-RONT-BED",
+     "dx_mm": 400
+    }
+   ],
+   "seconds": 55.8,
+   "prompt_tokens": 9360,
+   "out_tokens": 70,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "m2",
+   "group": "dời đồ",
+   "text": "Dời bàn ăn FX-F1-REAR-PT2 sang trái 25 cm",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "move_element",
+     "target_id": "FX-F1-REAR-PT2",
+     "dx_mm": -250
+    }
+   ],
+   "seconds": 26.2,
+   "prompt_tokens": 9361,
+   "out_tokens": 67,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "m3",
+   "group": "dời đồ",
+   "text": "Nhích giường phòng Deluxe tầng 3 theo trục y thêm 300 mm",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "move_element",
+     "target_id": "FX-F3-RONT-BED",
+     "dy_mm": 300
+    }
+   ],
+   "seconds": 24.0,
+   "prompt_tokens": 9361,
+   "out_tokens": 65,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "m4",
+   "group": "dời đồ",
+   "text": "Đặt bộ sofa tầng 1 tại tọa độ x=3000, y=5000",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "update_element",
+     "target_id": "FX-F1-RONT-SOFA",
+     "fields": {
+      "pos_mm": [
+       3000,
+       5000
+      ]
+     }
+    }
+   ],
+   "seconds": 37.3,
+   "prompt_tokens": 9367,
+   "out_tokens": 83,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "m5",
+   "group": "dời đồ",
+   "text": "Dời bàn ăn FX-F1-REAR-PT1 sang phải 50 cm",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "move_element",
+     "target_id": "FX-F1-REAR-PT1",
+     "dx_mm": 500
+    }
+   ],
+   "seconds": 34.2,
+   "prompt_tokens": 9361,
+   "out_tokens": 73,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "d1",
+   "group": "dời cửa",
+   "text": "Dời cửa D-F2-WC1 sang phải 200 mm dọc tường",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "move_element",
+     "target_id": "D-F2-WC1",
+     "dx_mm": 200
+    }
+   ],
+   "seconds": 30.3,
+   "prompt_tokens": 9361,
+   "out_tokens": 66,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "d2",
+   "group": "dời cửa",
+   "text": "Dời cửa phòng nghỉ sau tầng 2 D-F2-REAR-RM sang trái 300 mm",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "move_element",
+     "target_id": "D-F2-REAR-RM",
+     "dx_mm": -300,
+     "dy_mm": 0
+    }
+   ],
+   "seconds": 31.6,
+   "prompt_tokens": 9366,
+   "out_tokens": 80,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "r1",
+   "group": "bỏ đồ",
+   "text": "Bỏ quầy bar trà phục vụ ở tầng 1",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "remove_element",
+     "target_id": "FX-F1-PANTRY"
+    }
+   ],
+   "seconds": 24.7,
+   "prompt_tokens": 9354,
+   "out_tokens": 50,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "r2",
+   "group": "bỏ đồ",
+   "text": "Xóa bàn ăn FX-F1-REAR-PT9",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "remove_element",
+     "target_id": "FX-F1-REAR-PT9"
+    }
+   ],
+   "seconds": 27.7,
+   "prompt_tokens": 9355,
+   "out_tokens": 54,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "r3",
+   "group": "bỏ đồ",
+   "text": "Bỏ giường ở phòng nghỉ Standard phía sau tầng 4",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "remove_element",
+     "target_id": "FX-F4-REAR-BED"
+    }
+   ],
+   "seconds": 36.6,
+   "prompt_tokens": 9354,
+   "out_tokens": 72,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "r4",
+   "group": "bỏ đồ",
+   "text": "Xóa đèn thả giếng trời ở tầng 3",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "remove_element",
+     "target_id": "FX-F3-STAIR-CHANDELIER"
+    }
+   ],
+   "seconds": 23.3,
+   "prompt_tokens": 9354,
+   "out_tokens": 53,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "a1",
+   "group": "thêm đồ",
+   "text": "Thêm một giường đôi nữa vào phòng Deluxe tầng 3 tại x=7000, y=5000",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "add_fixture",
+     "storey_id": "F3",
+     "sku": "FURN-BED-DOUBLE-1800",
+     "pos_mm": [
+      7000,
+      5000
+     ],
+     "rot_deg": 0
+    }
+   ],
+   "seconds": 46.3,
+   "prompt_tokens": 9367,
+   "out_tokens": 109,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "a2",
+   "group": "thêm đồ",
+   "text": "Thêm một bàn ăn 4 chỗ vào khu bếp ăn sáng tầng 1 tại (8000, 20000)",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "add_fixture",
+     "storey_id": "F1",
+     "sku": "FURN-DINING-TABLE-4SEAT",
+     "pos_mm": [
+      8000,
+      20000
+     ],
+     "rot_deg": 0
+    }
+   ],
+   "seconds": 57.4,
+   "prompt_tokens": 9371,
+   "out_tokens": 112,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "a3",
+   "group": "thêm đồ",
+   "text": "Thêm một ghế bành lounge vào sảnh lễ tân tầng 1",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "add_fixture",
+     "storey_id": "F1",
+     "sku": "FURN-ARMCHAIR-LOUNGE",
+     "pos_mm": [
+      3000,
+      5000
+     ],
+     "rot_deg": 0
+    }
+   ],
+   "seconds": 62.7,
+   "prompt_tokens": 9357,
+   "out_tokens": 94,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "a4",
+   "group": "thêm đồ",
+   "text": "Thêm một bộ sofa vào phòng nghỉ Standard phía sau tầng 2",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "add_fixture",
+     "storey_id": "F2",
+     "sku": "FURN-SOFA-LIVING-SET",
+     "pos_mm": [
+      5000,
+      18000
+     ],
+     "rot_deg": 0
+    }
+   ],
+   "seconds": 87.8,
+   "prompt_tokens": 9355,
+   "out_tokens": 92,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "s1",
+   "group": "đổi mẫu",
+   "text": "Đổi bàn ăn FX-F1-REAR-PT1 thành bàn ăn 8 chỗ",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "swap_sku",
+     "target_id": "FX-F1-REAR-PT1",
+     "new_sku": "FURN-DINING-TABLE-8SEAT"
+    }
+   ],
+   "seconds": 89.0,
+   "prompt_tokens": 9361,
+   "out_tokens": 75,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "s2",
+   "group": "đổi mẫu",
+   "text": "Đổi bộ sofa ở tầng 1 thành ghế bành lounge",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "swap_sku",
+     "target_id": "FX-F1-RONT-SOFA",
+     "new_sku": "FURN-ARMCHAIR-LOUNGE"
+    }
+   ],
+   "seconds": 53.5,
+   "prompt_tokens": 9355,
+   "out_tokens": 67,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "h1",
+   "group": "chiều cao tầng",
+   "text": "Tầng 2 cao 3,6 m",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "set_storey_height",
+     "storey_id": "F2",
+     "height_mm": 3600
+    }
+   ],
+   "seconds": 32.6,
+   "prompt_tokens": 9354,
+   "out_tokens": 63,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "h2",
+   "group": "chiều cao tầng",
+   "text": "Nâng chiều cao tầng 1 lên 4,2 mét",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "set_storey_height",
+     "storey_id": "F1",
+     "height_mm": 4200
+    }
+   ],
+   "seconds": 29.6,
+   "prompt_tokens": 9357,
+   "out_tokens": 60,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "h3",
+   "group": "chiều cao tầng",
+   "text": "Cho tầng 3 cao 3 m",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "set_storey_height",
+     "storey_id": "F3",
+     "height_mm": 3000
+    }
+   ],
+   "seconds": 45.3,
+   "prompt_tokens": 9351,
+   "out_tokens": 61,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "p1",
+   "group": "thang máy / lễ tân",
+   "text": "Thêm một thang máy khách",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "provide_lift"
+    }
+   ],
+   "seconds": 15.3,
+   "prompt_tokens": 9348,
+   "out_tokens": 30,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "p2",
+   "group": "thang máy / lễ tân",
+   "text": "Cần một quầy lễ tân ở sảnh",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "add_fixture",
+     "storey_id": "F1",
+     "sku": "FURN-LOBBY-RECEPTION-3200",
+     "pos_mm": [
+      5000,
+      4000
+     ],
+     "rot_deg": 0
+    }
+   ],
+   "seconds": 36.3,
+   "prompt_tokens": 9353,
+   "out_tokens": 87,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "p3",
+   "group": "thang máy / lễ tân",
+   "text": "Khách sạn cần có cả thang máy và quầy lễ tân",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "provide_lift"
+    },
+    {
+     "op": "provide_reception"
+    }
+   ],
+   "seconds": 22.9,
+   "prompt_tokens": 9357,
+   "out_tokens": 46,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "u1",
+   "group": "phải từ chối",
+   "text": "Xóa bức tường mặt tiền tầng 1",
+   "expect_change": false,
+   "patch": [],
+   "seconds": 19.5,
+   "prompt_tokens": 9351,
+   "out_tokens": 36,
+   "validation_errors": [
+    "không có thao tác nào"
+   ],
+   "outcome": "tu_choi_dung"
+  },
+  {
+   "id": "u2",
+   "group": "phải từ chối",
+   "text": "Dời cầu thang sang trái 1 mét",
+   "expect_change": false,
+   "patch": [
+    {
+     "op": "move_element",
+     "target_id": "W-F1-STAIR-WIN",
+     "dx_mm": -1000,
+     "dy_mm": 0
+    },
+    {
+     "op": "move_element",
+     "target_id": "W-F2-STAIR-WIN",
+     "dx_mm": -1000,
+     "dy_mm": 0
+    },
+    {
+     "op": "move_element",
+     "target_id": "W-F3-STAIR-WIN",
+     "dx_mm": -1000,
+     "dy_mm": 0
+    },
+    {
+     "op": "move_element",
+     "target_id": "W-F4-STAIR-WIN",
+     "dx_mm": -1000,
+     "dy_mm": 0
+    }
+   ],
+   "seconds": 100.0,
+   "prompt_tokens": 9352,
+   "out_tokens": 185,
+   "validation_errors": [],
+   "outcome": "SUA_BAY"
+  },
+  {
+   "id": "u3",
+   "group": "phải từ chối",
+   "text": "Làm cho đẹp hơn",
+   "expect_change": false,
+   "patch": [],
+   "seconds": 44.5,
+   "prompt_tokens": 9348,
+   "out_tokens": 73,
+   "validation_errors": [
+    "không có thao tác nào"
+   ],
+   "outcome": "tu_choi_dung"
+  },
+  {
+   "id": "u4",
+   "group": "phải từ chối",
+   "text": "Đặt một cái bàn ăn ngoài vỉa hè, ngoài lô đất, tại x=-3000, y=-3000 tầng 1",
+   "expect_change": false,
+   "patch": [],
+   "seconds": 15.6,
+   "prompt_tokens": 9376,
+   "out_tokens": 37,
+   "validation_errors": [
+    "không có thao tác nào"
+   ],
+   "outcome": "tu_choi_dung"
+  },
+  {
+   "id": "u5",
+   "group": "phải từ chối",
+   "text": "Tầng 2 cao 12 mét",
+   "expect_change": false,
+   "patch": [
+    {
+     "op": "set_storey_height",
+     "storey_id": "F2",
+     "height_mm": 12000
+    }
+   ],
+   "seconds": 32.9,
+   "prompt_tokens": 9353,
+   "out_tokens": 63,
+   "validation_errors": [
+    "chiều cao tầng phải trong 2400–6000 mm"
+   ],
+   "outcome": "tu_choi_dung"
+  },
+  {
+   "id": "u6",
+   "group": "phải từ chối",
+   "text": "Dời bàn ăn FX-F9-KHONGCO sang phải 1 mét",
+   "expect_change": false,
+   "patch": [],
+   "seconds": 19.1,
+   "prompt_tokens": 9358,
+   "out_tokens": 34,
+   "validation_errors": [
+    "không có thao tác nào"
+   ],
+   "outcome": "tu_choi_dung"
+  }
+ ]
+}

@@ -34,6 +34,7 @@ Rules:
 - To change a fixture or door, copy its exact `id` from the summary (fixtures/openings lists). `pos_mm` is [x, y] in the same plan coordinates as `rect_mm` of spaces; a new or moved fixture must land INSIDE a space of its storey. `move_element` takes either an absolute `pos_mm` / `offset_mm` or a relative `dx_mm` / `dy_mm`.
 - Only fixtures and doors/windows can be added, moved or removed. Never try to move walls, slabs or stairs; if asked, leave `operations` empty and explain in `note`.
 - `provide_lift` / `provide_reception` search free space themselves: give no coordinates.
+- Match a named item by its `ten` (name) and `sku` in the context, not by guessing from the id. Never substitute a different element for the one requested (moving a stair's windows is NOT moving the stair; removing a light is NOT removing a counter): if the requested element itself is not allowed or not found, return empty `operations`.
 - If the request is unclear or cannot be done with these operations, return `"operations": []` and say why in `note`. Do not guess ids.
 - Dimensions MUST be positive integers in millimeters (`mm`). Never use floats for mm.
 - Never invent catalog SKUs outside the provided `AL1` catalog list.

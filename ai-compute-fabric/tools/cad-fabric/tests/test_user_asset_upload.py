@@ -91,5 +91,51 @@ class Upload(unittest.TestCase):
         self.assertEqual(c2, 400)
 
 
+@unittest.skipUnless(_blender(), "needs Blender")
+class UsedInScene(unittest.TestCase):
+    """The office's own model reaches the rendered scene only after a named person approves the licence AND a named person assigns it to a SKU."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.pd = tempfile.mkdtemp()
+        self.s = Sess(self.d)
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+        shutil.rmtree(self.pd, ignore_errors=True)
+
+    def _manifest(self, spec, choices=None):
+        from cadfabric.arch.archviz import director, registry
+        reg = registry.load_approved_registry(self.s.cfg, allow_redistribution_only=False)
+        return director.compose_archviz_scene_manifest(spec, reg, seed=1, choices=choices), reg
+
+    def test_pending_is_ignored_approved_is_found_and_chosen_is_used(self):
+        from cadfabric.arch import nl_planner as N
+        from cadfabric.arch.archviz import asset_search
+        spec = N.compile_building_program_to_spec({"building_type": "mini_hotel", "name": "h", "width_mm": 10000, "depth_mm": 26000, "floors": 4}, project_id="T")
+        code, r = web_arch.assets_upload(self.s, "", _body(filename="giuong.obj", category="furniture.bed", phys_size_mm="1800x2000x600",
+                                                           data_b64=base64.b64encode(_box_obj(1.8, 2.0, 0.6)).decode()))
+        self.assertEqual(code, 200, r)
+        aid = r["asset_id"]
+        sku = "FURN-BED-DOUBLE-1800"
+        with self.assertRaises(ValueError):                                             # not approved yet: cannot even be chosen
+            asset_search.set_choice(self.pd, "sku:" + sku, "Nguyễn A", asset_id=aid, cfg=self.s.cfg)
+        m, reg = self._manifest(spec)
+        self.assertNotIn(aid, reg)
+        self.assertNotIn(aid, m["used_asset_ids"])
+        self.assertEqual(web_arch.assets_approve(self.s, "", {"asset_id": aid, "by": "Nguyễn A"})[0], 200)
+        m, reg = self._manifest(spec)
+        self.assertIn(aid, reg)
+        self.assertNotIn(aid, m["used_asset_ids"])                                        # approved but nobody assigned it: not silently used
+        found = asset_search.search("", kind="model_3d", category="furniture.bed", online=False, cfg=self.s.cfg)
+        self.assertIn(aid, [x.get("asset_id") for x in (found.get("results") if isinstance(found, dict) else found)])
+        asset_search.set_choice(self.pd, "sku:" + sku, "Nguyễn A", asset_id=aid, cfg=self.s.cfg)
+        m, _ = self._manifest(spec, asset_search.load_choices(self.pd))
+        self.assertIn(aid, m["used_asset_ids"])
+        beds = [c for c in m["applied_choices"] if c["action"] == "stand_in" and c["asset_id"] == aid]
+        self.assertEqual(len(beds), len([f for f in spec["fixtures"] if f["sku"] == sku]))
+        self.assertTrue(all(c["by"] == "Nguyễn A" for c in beds))
+
+
 if __name__ == "__main__":
     unittest.main()
