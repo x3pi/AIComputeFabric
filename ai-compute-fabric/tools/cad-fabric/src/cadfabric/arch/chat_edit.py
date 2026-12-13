@@ -62,6 +62,50 @@ def _num(v):
     return f if math.isfinite(f) else None
 
 
+def _mount_z(st, item) -> int:
+    """Height of the item's underside above the storey floor: wall-hung things (TV, split AC) sit at `mount_height_mm`; a ceiling cassette hangs `mount_top_from_ceiling_mm` below the slab."""
+    z = int(st.get("elevation_mm") or 0)
+    if item.get("mount_top_from_ceiling_mm") is not None:
+        return z + int(st.get("height_mm") or 0) - int(item["mount_top_from_ceiling_mm"]) - int((item.get("bbox_mm") or [0, 0, 0])[2])
+    return z + int(item.get("mount_height_mm") or 0)
+
+
+def _box3(pos, bbox, rot):
+    w, d, h = (float(v) for v in (list(bbox) + [0, 0, 0])[:3])
+    if int(round(float(rot or 0))) % 180 == 90:
+        w, d = d, w
+    x, y = float(pos[0]), float(pos[1])
+    z = float(pos[2]) if len(pos) > 2 else 0.0
+    return (x - w / 2, y - d / 2, z, x + w / 2, y + d / 2, z + h)
+
+
+def clash_ids(spec: dict, storey_id: str, pos, sku: str, rot=0, ignore_id: str = "", cat: dict = None) -> set:
+    """Ids of other fixtures on the storey whose 3D box overlaps the box of `sku` placed at `pos`; ceiling lights and items without a size are ignored."""
+    cat = cat or _catalog()
+    me = _box3(pos, (cat.get(sku) or {}).get("bbox_mm") or [0, 0, 0], rot)
+    if me[3] <= me[0] or me[4] <= me[1] or me[5] <= me[2]:
+        return set()
+    out = set()
+    for fx in spec.get("fixtures") or []:
+        if fx.get("id") == ignore_id or fx.get("storey_id") != storey_id:
+            continue
+        it = cat.get(fx.get("sku")) or {}
+        if it.get("category") == "lighting" or not it.get("bbox_mm"):
+            continue
+        b = _box3(fx["pos_mm"], it["bbox_mm"], fx.get("rot_deg"))
+        if me[0] < b[3] - 1 and b[0] < me[3] - 1 and me[1] < b[4] - 1 and b[1] < me[4] - 1 and me[2] < b[5] - 1 and b[2] < me[5] - 1:
+            out.add(fx.get("id"))
+    return out
+
+
+def group_of(sku: str, groups=None):
+    from .lib_store import load_option_groups
+    for g in groups if groups is not None else load_option_groups():
+        if sku in (g.get("members") or []):
+            return g["id"]
+    return None
+
+
 def validate_patch(spec: dict, patch: dict) -> list:
     """-> [{index, op, error}] in Vietnamese; empty = every operation is applicable."""
     errs = []
@@ -93,6 +137,11 @@ def validate_patch(spec: dict, patch: dict) -> list:
                     bad("vị trí (%d, %d) nằm ngoài lô đất %d × %d mm" % (pos[0], pos[1], W, D))
                 elif _space_at(spec, st["id"], float(pos[0]), float(pos[1])) is None:
                     bad("vị trí (%d, %d) không nằm trong phòng nào của tầng %s" % (pos[0], pos[1], st["id"]))
+                else:
+                    z = _mount_z(st, cat[op["sku"]])
+                    hit = clash_ids(spec, st["id"], [pos[0], pos[1], z], op["sku"], op.get("rot_deg"), cat=cat)
+                    if hit:
+                        bad("đồ mới đè lên %s tại vị trí (%d, %d)" % (", ".join(sorted(hit)[:3]), pos[0], pos[1]))
         elif k == "remove_element":
             coll, it = _find(spec, op.get("target_id"))
             if it is None:
@@ -133,6 +182,15 @@ def validate_patch(spec: dict, patch: dict) -> list:
                 bad("không tìm thấy đồ/cửa '%s'" % op.get("target_id"))
             elif op.get("new_sku") not in cat:
                 bad("mã SKU '%s' không có trong danh mục" % op.get("new_sku"))
+            else:
+                ga, gb = group_of(it.get("sku")), group_of(op["new_sku"])
+                if (ga or gb) and ga != gb:
+                    bad("chỉ đổi được sang món cùng nhóm (%s → %s không cùng nhóm)" % (it.get("sku"), op["new_sku"]))
+                elif coll == "fixtures":
+                    before = clash_ids(spec, it["storey_id"], it["pos_mm"], it["sku"], it.get("rot_deg"), it["id"], cat)
+                    now = clash_ids(spec, it["storey_id"], it["pos_mm"], op["new_sku"], it.get("rot_deg"), it["id"], cat) - before
+                    if now:
+                        bad("món mới to hơn chỗ cũ và đè lên %s" % ", ".join(sorted(now)[:3]))
         elif k == "update_element":
             coll, it = _find(spec, op.get("target_id"))
             if it is None:
@@ -154,7 +212,7 @@ def apply_op(spec: dict, op: dict) -> dict:
         n = 1 + sum(1 for f in spec.get("fixtures") or [] if "-ADD-" in str(f.get("id")))
         fid = str(op.get("id") or "FX-%s-ADD-%d" % (st["id"], n))
         spec.setdefault("fixtures", []).append({"id": fid, "ifc_guid": deterministic_ifc_guid(pid, "FIX:" + fid), "storey_id": st["id"], "space_id": sp["id"],
-                                                "sku": op["sku"], "pos_mm": [int(x), int(y), int(st.get("elevation_mm") or 0)], "rot_deg": int(op.get("rot_deg") or 0),
+                                                "sku": op["sku"], "pos_mm": [int(x), int(y), int(_mount_z(st, _catalog().get(op["sku"]) or {}))], "rot_deg": int(op.get("rot_deg") or 0),
                                                 "include_boq": True})
     elif k == "remove_element":
         coll, it = _find(spec, op["target_id"])

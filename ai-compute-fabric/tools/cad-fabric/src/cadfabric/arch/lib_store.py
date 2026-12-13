@@ -31,6 +31,11 @@ def load_catalog(company_dir=None):
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     items = dict(data.get("items") or {})
+    opt = os.path.join(_base_dir(), "catalog", "interior_options.json")      # customer-choosable variants (beds, TVs, fridges, AC, kitchens, bathroom)
+    if os.path.isfile(opt):
+        with open(opt, encoding="utf-8") as f:
+            for k, v in (json.load(f).get("items") or {}).items():
+                items.setdefault(k, v)
     if company_dir:
         cpath = os.path.join(company_dir, "catalog.json")
         if os.path.isfile(cpath):
@@ -256,3 +261,20 @@ def search_catalog(query="", category=None, company_dir=None):
             out.append(item)
     return out
 
+
+
+def load_option_groups(company_dir=None) -> list:
+    """Groups of interchangeable items a customer may pick from: [{id, name_vi, customer, rooms:[space kinds], members:[sku]}]; the office's catalog.json may add/replace groups by id."""
+    out = {}
+    path = os.path.join(_base_dir(), "catalog", "interior_options.json")
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as f:
+            for g in json.load(f).get("groups") or []:
+                out[g["id"]] = g
+    cdir = office_dir(company_dir)
+    cpath = os.path.join(cdir, "catalog.json") if cdir else ""
+    if cpath and os.path.isfile(cpath):
+        with open(cpath, encoding="utf-8") as f:
+            for g in json.load(f).get("option_groups") or []:
+                out[g["id"]] = g
+    return list(out.values())

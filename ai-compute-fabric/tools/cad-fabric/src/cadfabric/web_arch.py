@@ -991,6 +991,70 @@ def edit_propose(sess, project_dir: str, body: dict):
     return 200, {"ok": True, "rev": rev, "patch": patch, "note": note, "preview": pv, "usage": usage or {}}
 
 
+def _furnish_spec(project_dir: str, rev_q: str):
+    pd = _arch_project(project_dir)
+    if not pd:
+        return None, None, None, (400, {"error": "chưa mở dự án kiến trúc"})
+    from .arch import engine
+    rev = str(rev_q or "") or _latest_rev(pd)
+    if not re.fullmatch(r"rev\d+", rev):
+        return None, None, None, (400, {"error": "revision không hợp lệ"})
+    try:
+        spec, _ = engine.load_spec(pd, rev)
+    except (OSError, ValueError) as e:
+        return None, None, None, (400, {"error": str(e)[:300]})
+    return pd, rev, spec, None
+
+
+def furnish_state(sess, project_dir: str, query: dict):
+    """What a customer may swap or add, room by room (read-only)."""
+    pd, rev, spec, err = _furnish_spec(project_dir, (query.get("rev") or [""])[0])
+    if err:
+        return err
+    from .arch import furnish
+    return 200, {"ok": True, "rev": rev, "project": spec.get("name") or spec.get("project_id"), **furnish.state(spec)}
+
+
+def furnish_propose(sess, project_dir: str, body: dict):
+    """Turn a customer's click into a patch and preview it (nothing written): body {rev, kind: swap|add|remove, target_id | space_id, sku}."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd, rev, spec, err = _furnish_spec(project_dir, str(body.get("rev") or ""))
+    if err:
+        return err
+    from .arch import chat_edit, furnish
+    kind = str(body.get("kind") or "")
+    try:
+        if kind == "swap":
+            patch = furnish.swap_patch(str(body.get("target_id") or ""), str(body.get("sku") or ""))
+            pv = chat_edit.preview(spec, patch, pd)
+        elif kind == "remove":
+            patch = furnish.remove_patch(str(body.get("target_id") or ""))
+            pv = chat_edit.preview(spec, patch, pd)
+        elif kind == "add":
+            r = furnish.propose_add(spec, str(body.get("space_id") or ""), str(body.get("sku") or ""), pd)
+            patch, pv = r["patch"], r["preview"]
+            if r.get("note"):
+                pv["warnings"] = list(pv.get("warnings") or []) + [r["note"]]
+        else:
+            return 400, {"error": "kind phải là swap, add hoặc remove"}
+    except ValueError as e:
+        return 200, {"ok": False, "error": str(e)}
+    cat = furnish._items()
+    delta = 0
+    for op in patch["operations"]:
+        if op["op"] == "add_fixture":
+            delta += int((cat.get(op["sku"]) or {}).get("price_vnd_demo") or 0)
+        elif op["op"] == "remove_element":
+            fx = next((f for f in spec.get("fixtures") or [] if f["id"] == op["target_id"]), None)
+            delta -= int((cat.get((fx or {}).get("sku")) or {}).get("price_vnd_demo") or 0)
+        elif op["op"] == "swap_sku":
+            fx = next((f for f in spec.get("fixtures") or [] if f["id"] == op["target_id"]), None)
+            delta += int((cat.get(op["new_sku"]) or {}).get("price_vnd_demo") or 0) - int((cat.get((fx or {}).get("sku")) or {}).get("price_vnd_demo") or 0)
+    return 200, {"ok": True, "rev": rev, "patch": patch, "preview": pv, "advice": furnish.advice(spec, patch), "price_delta_vnd": delta,
+                 "price_note": "Giá là giá tạm (DEMO), chưa phải báo giá của nhà cung cấp."}
+
+
 def edit_apply(sess, project_dir: str, body: dict):
     """Make the next revision from a previewed patch (checks again against the current design; locks respected) and rebuild."""
     if not sess.local:

@@ -121,6 +121,23 @@ Mô hình dùng là mô hình **worker** trong cấu hình (`worker`, `worker_mo
 - Giấy phép lạ bị cách ly; giấy phép bắt buộc ghi tác giả thì phải điền nguồn; mẫu mua chỉ-dùng-render sẽ không bị đưa vào tệp 3D bàn giao.
 - Mẫu mới ở trạng thái "chờ duyệt giấy phép" cho tới khi **một người có tên** bấm duyệt; máy không tự duyệt. Sau đó mẫu nằm trong "Bộ sưu tập của tôi" cùng mẫu tải từ Internet và được dùng khi dựng cảnh.
 
+## 8d. Trang "Chọn nội thất" cho khách: đổi, thêm, bỏ đồ theo từng phòng (có từ 13/12/2026)
+
+Mở `http://<máy chủ>:<cổng>/choose` (cùng phiên đăng nhập với `/studio`). Khách thấy từng tầng, từng phòng, và với mỗi món có thể đổi:
+
+- **Đổi món**: giường (đơn, 1m6, 1m8, king), tủ quần áo, tivi (55–85 inch), tủ lạnh, máy lạnh (treo tường 1–2 HP, âm trần), tủ bếp gia đình, bồn cầu, lavabo, khu tắm (sen, vách kính, bồn tắm). Chỉ đổi được sang món **cùng nhóm**; kích thước, giá và chênh lệch giá hiện ngay trên từng thẻ.
+- **Thêm món**: nút "＋ Giường ngủ / Tivi / Máy lạnh…" của phòng. Máy tự tìm chỗ trống sát tường (lưng đồ quay vào tường, tránh cửa và đồ khác; tivi và máy lạnh treo ở độ cao riêng), thử tối đa 6 chỗ qua các cổng quy chuẩn rồi mới đưa ra. Hết chỗ thì báo, không đặt bừa.
+- **Bỏ món**.
+
+Mỗi lựa chọn đi qua **xem trước** (thay đổi, cổng quy chuẩn trước/sau, gợi ý, chênh lệch giá) và chỉ ghi khi người có **tên** bấm xác nhận; kết quả là revision mới, revision cũ giữ nguyên, nhật ký ghi ai chọn và lý do. Sau khi hồ sơ đã chốt, đổi đồ vẫn được và tạo revision mới; việc ký lại các vai bị ảnh hưởng (ví dụ đổi máy lạnh thì cơ điện) là **quy trình của văn phòng, phần mềm chưa tự bắt buộc** (CHƯA KIỂM).
+
+Điều cần biết:
+1. **Giá trong danh mục mới là giá tạm** (`DEMO_PLACEHOLDER`), kích thước theo cỡ phổ biến, không phải hàng của nhà cung cấp nào. Văn phòng thay bằng giá và mẫu thật qua `office_standards/catalog.json` (cùng mã SKU thì bản của văn phòng thắng; nhóm đổi được khai trong `option_groups`).
+2. Máy lạnh khách chọn được so với **tải lạnh tính toán của phòng** (thiếu hoặc dư hơn gấp đôi thì có ghi chú). Cổng M1 vẫn tự tính các thiết bị điều hòa của nó; hai thứ này chưa được nối làm một.
+3. Chỗ đặt tự động chỉ xét tường, cửa, đồ khác; vẫn cần nhìn lại trên bản vẽ/ảnh. Đồ mới nằm trong chuẩn: không đè lên đồ khác (kiểm cả độ cao nên tivi treo được phía trên ghế thấp).
+4. Trang này **chưa có đăng nhập và phân quyền theo người**: ai mở được trang đều đổi được. Muốn mở cho khách bên ngoài phải đặt sau đăng nhập của văn phòng.
+5. Sau mỗi lần xác nhận, máy dựng lại IFC, bản vẽ và dự toán của revision mới; **ảnh diễn họa không tự dựng lại** (chạy bước Diễn họa).
+
 ## 9. Điều cadfabric không làm (nói rõ với nhân viên và khách)
 
 - Không thay chữ ký hay trách nhiệm pháp lý của người hành nghề.

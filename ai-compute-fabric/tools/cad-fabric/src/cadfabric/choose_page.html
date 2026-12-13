@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CadFabric — Chọn nội thất</title>
+<style>
+:root{--ink:#1f2328;--mut:#6b7280;--line:#e5ded3;--bg:#fdf9f3;--acc:#c2410c;--ok:#15803d;--bad:#b91c1c;--warn:#a16207}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 "Noto Sans","Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+header{display:flex;gap:12px;align-items:center;padding:10px 18px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+header h1{font-size:17px;margin:0}header .sp{flex:1}
+input,select,button{font:inherit}input{padding:7px 10px;border:1px solid #cfc7b8;border-radius:8px}
+button{padding:7px 14px;border-radius:8px;border:1px solid #cfc7b8;background:#fff;cursor:pointer}button:hover{background:#f6efe4}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}button.pri:hover{background:#9a3412}button:disabled{opacity:.5;cursor:not-allowed}
+main{max-width:1100px;margin:0 auto;padding:16px 18px 80px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 14px}.tabs button.on{background:#1f2328;color:#fff;border-color:#1f2328}
+.room{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 12px}
+.room h3{margin:0 0 8px;font-size:15px}.room h3 small{color:var(--mut);font-weight:400}
+.item{display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px dashed var(--line)}.item:first-of-type{border-top:0}
+.item .nm{flex:1}.item .nm b{display:block}.item .nm span{color:var(--mut);font-size:13px}
+.adds{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.adds button{font-size:13px;padding:5px 10px}
+.empty{color:var(--mut);font-size:13px;margin:4px 0}
+.mut{color:var(--mut)}.small{font-size:13px}
+dialog{border:0;border-radius:14px;padding:0;max-width:880px;width:94vw;box-shadow:0 20px 60px #0005}dialog::backdrop{background:#0006}
+.dh{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}.dh h2{font-size:16px;margin:0;flex:1}
+.db{padding:14px 18px;max-height:72vh;overflow:auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px;background:#fff;cursor:pointer;display:flex;flex-direction:column;gap:3px}
+.card:hover{border-color:var(--acc)}.card.cur{background:#f1f5f9;cursor:default;opacity:.8}.card .t{font-weight:600;font-size:13.5px}
+.card .p{font-size:14px}.up{color:var(--bad)}.down{color:var(--ok)}
+.pv h4{margin:12px 0 4px;font-size:14px}.pv ul{margin:4px 0;padding-left:20px}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:#eee}.pill.ok{background:#dcfce7;color:#166534}.pill.bad{background:#fee2e2;color:#991b1b}.pill.warn{background:#fef3c7;color:#92400e}
+.err{color:var(--bad)}.msg{padding:8px 12px;border-radius:8px;background:#ecfdf5;color:#065f46;margin:8px 0}
+</style></head><body>
+<header><h1>🛋 Chọn nội thất</h1><span id="proj" class="mut small"></span><span class="sp"></span>
+<label class="small">Tên người chọn <input id="who" placeholder="vd: Anh Tuấn" size="14"></label>
+<span class="mut small" id="revl"></span></header>
+<main><div id="note" class="small mut">Chọn món cần đổi hoặc thêm ở từng phòng. Mỗi lần chọn sẽ được kiểm tra lại với thiết kế (khoảng thông, kích thước, tải lạnh…) trước khi áp dụng, và <b>không ghi đè</b>: kết quả là một bản (revision) mới, bản cũ vẫn còn.</div>
+<div id="msg"></div><div class="tabs" id="tabs"></div><div id="rooms"></div></main>
+<dialog id="dlg"><div class="dh"><h2 id="dt"></h2><button id="dx">Đóng</button></div><div class="db" id="db"></div></dialog>
+<script>
+const H={"X-Requested-With":"cadfabric","Content-Type":"application/json"};
+const $=i=>document.getElementById(i),esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const vnd=n=>n==null?"—":new Intl.NumberFormat("vi-VN").format(Math.round(n))+" ₫";
+const dlt=n=>n==null?"":(n===0?'<span class="mut">cùng giá</span>':n>0?'<span class="up">+'+vnd(n)+'</span>':'<span class="down">−'+vnd(-n)+'</span>');
+let S=null,tab=0;
+$("who").value=localStorage.getItem("cf_who")||"";$("who").oninput=()=>localStorage.setItem("cf_who",$("who").value.trim());
+async function api(p,body){const r=await fetch(p,body===undefined?{}:{method:"POST",headers:H,body:JSON.stringify(body)});let d={};try{d=await r.json()}catch(e){}return{ok:r.ok,d}}
+async function load(){const r=await api("/api/arch/furnish");if(!r.ok||r.d.error){$("rooms").innerHTML='<p class="err">'+esc(r.d.error||"không tải được")+'</p>';return}
+ S=r.d;$("proj").textContent=S.project||"";$("revl").textContent="bản "+S.rev;draw()}
+function draw(){const T=$("tabs");T.innerHTML=S.storeys.map((s,i)=>`<button class="${i==tab?"on":""}" data-i="${i}">${esc(s.name||s.id)}</button>`).join("");
+ T.querySelectorAll("button").forEach(b=>b.onclick=()=>{tab=+b.dataset.i;draw()});
+ const st=S.storeys[tab],G=Object.fromEntries(S.groups.map(g=>[g.id,g]));
+ $("rooms").innerHTML=st.rooms.map(r=>`<div class="room"><h3>${esc(r.name)} <small>${esc(r.id)}</small></h3>`+
+  (r.items.length?r.items.map(it=>`<div class="item"><div class="nm"><b>${esc(it.group_name)}</b><span>${esc(it.name)}</span></div>
+    <button data-a="swap" data-id="${esc(it.id)}">Đổi món</button><button data-a="remove" data-id="${esc(it.id)}">Bỏ</button></div>`).join(""):'<div class="empty">Chưa có món nào có thể đổi trong phòng này.</div>')+
+  (r.addable.length?`<div class="adds"><span class="small mut" style="align-self:center">Thêm:</span>${r.addable.map(g=>`<button data-a="add" data-room="${esc(r.id)}" data-g="${esc(g)}">＋ ${esc(G[g].name_vi)}</button>`).join("")}</div>`:"")+`</div>`).join("")||'<p class="mut">Tầng này chưa có phòng nào.</p>';
+ $("rooms").querySelectorAll("button[data-a]").forEach(b=>b.onclick=()=>act(b.dataset));}
+function open_(t,h){$("dt").textContent=t;$("db").innerHTML=h;$("dlg").showModal()}
+$("dx").onclick=()=>$("dlg").close();
+function findItem(id){for(const s of S.storeys)for(const r of s.rooms)for(const it of r.items)if(it.id==id)return it}
+function cards(list,onpick){return '<div class="cards">'+list.map((c,i)=>`<div class="card ${c.is_current?"cur":""}" data-i="${i}"><div class="t">${esc(c.name)}</div>
+  <div class="small mut">${(c.bbox_mm||[]).join(" × ")} mm${c.cooling_kw?" · lạnh "+c.cooling_kw+" kW":""}</div>
+  <div class="p">${vnd(c.price_vnd)} <span class="pill">giá tạm</span></div>${c.is_current?'<span class="pill">đang dùng</span>':(c.delta_vnd!=null?'<div class="small">so với hiện tại: '+dlt(c.delta_vnd)+'</div>':"")}</div>`).join("")+'</div>'}
+function act(d){
+ if(d.a=="swap"){const it=findItem(d.id);open_("Đổi: "+it.group_name,'<p class="small mut">Đang dùng: '+esc(it.name)+'</p>'+cards(it.alternatives));
+  $("db").querySelectorAll(".card:not(.cur)").forEach(c=>c.onclick=()=>propose({kind:"swap",target_id:d.id,sku:it.alternatives[+c.dataset.i].sku},it.alternatives[+c.dataset.i].name))}
+ else if(d.a=="remove"){const it=findItem(d.id);propose({kind:"remove",target_id:d.id},"Bỏ: "+it.name)}
+ else{const g=S.groups.find(x=>x.id==d.g);open_("Thêm: "+g.name_vi,cards(g.members));
+  $("db").querySelectorAll(".card").forEach(c=>c.onclick=()=>propose({kind:"add",space_id:d.room,sku:g.members[+c.dataset.i].sku},g.members[+c.dataset.i].name))}}
+async function propose(body,label){body.rev=S.rev;$("db").innerHTML='<p class="mut">Đang kiểm tra với thiết kế…</p>';if(!$("dlg").open)open_(label,"");
+ const r=await api("/api/arch/furnish/propose",body);const d=r.d;
+ if(!r.ok||d.ok===false){$("db").innerHTML='<p class="err">'+esc(d.error||(d.preview&&d.preview.errors&&d.preview.errors.map(e=>e.error).join("; "))||"không áp dụng được")+'</p><button id="bk">Chọn món khác</button>';$("bk").onclick=()=>$("dlg").close();return}
+ const pv=d.preview||{},nf=pv.new_failures||[],errs=pv.errors||[],g=pv.gates||{},okk=pv.ok&&!nf.length&&!errs.length;
+ let h='<div class="pv"><h4>Sẽ thay đổi</h4><ul>'+(pv.changes||[]).map(c=>"<li>"+esc(c)+"</li>").join("")+"</ul>"+
+  '<h4>Kiểm tra với thiết kế</h4><p>'+(g.status=="da_kiem"?`<span class="pill ${nf.length?"bad":"ok"}">Cổng quy chuẩn ${g.after_passed}/${g.total} đạt</span>`:'<span class="pill warn">chưa kiểm được cổng</span>')+(nf.length?" "+nf.map(x=>`<br><span class="err">Trượt ${esc(x.gate)}: ${esc((x.issues||[]).join("; "))}</span>`).join(""):"")+"</p>"+
+  (errs.length?'<p class="err">'+errs.map(e=>esc(e.error)).join("<br>")+"</p>":"")+
+  ((d.advice||[]).length?"<h4>Gợi ý</h4><ul>"+d.advice.map(a=>"<li>"+esc(a)+"</li>").join("")+"</ul>":"")+
+  ((pv.warnings||[]).length?'<p class="small" style="color:var(--warn)">⚠ '+pv.warnings.map(esc).join("<br>⚠ ")+"</p>":"")+
+  '<h4>Chênh lệch giá</h4><p>'+dlt(d.price_delta_vnd)+' <span class="small mut">'+esc(d.price_note||"")+'</span></p></div>'+
+  `<p><label class="small">Ghi chú / lý do (tuỳ chọn) <input id="why" size="40" placeholder="vd: khách muốn tivi lớn hơn"></label></p><p><button class="pri" id="ok" ${okk?"":"disabled"}>✔ Xác nhận — tạo bản mới</button> <button id="no">Huỷ</button></p><div id="res"></div>`;
+ $("db").innerHTML=h;$("no").onclick=()=>$("dlg").close();
+ $("ok").onclick=async()=>{const by=$("who").value.trim();if(!by){$("res").innerHTML='<p class="err">Hãy điền tên người chọn ở đầu trang.</p>';return}
+  $("ok").disabled=true;$("res").innerHTML='<p class="mut">Đang tạo bản mới và dựng lại hồ sơ…</p>';
+  const a=await api("/api/arch/edit/apply",{rev:S.rev,patch:d.patch,by,request:($("why").value.trim()||label),ack_warnings:true});
+  if(!a.ok||a.d.error){$("res").innerHTML='<p class="err">'+esc(a.d.error||"lỗi")+"</p>";$("ok").disabled=false;return}
+  $("dlg").close();$("msg").innerHTML='<div class="msg">Đã tạo bản mới '+esc(a.d.new_rev||a.d.rev||a.d.to_rev||"")+" — "+esc(label)+".</div>";await load()}}
+load();
+</script></body></html>

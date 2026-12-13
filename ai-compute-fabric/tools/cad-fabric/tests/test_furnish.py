@@ -1,0 +1,180 @@
+"""Customer furnishing: option groups, wall-hugging free-spot search, same-group swaps, overlap and cooling-power guards, the /api/arch/furnish routes."""
+import json
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from cadfabric import web_arch
+from cadfabric.arch import chat_edit, furnish
+from cadfabric.arch.lib_store import load_catalog, load_option_groups
+
+
+def make_spec():
+    return {
+        "project_id": "T", "name": "Nhà thử", "site": {"width_mm": 8000, "depth_mm": 12000, "lot_width_mm": 8000, "lot_depth_mm": 12000},
+        "storeys": [{"id": "F1", "name": "Tầng 1", "elevation_mm": 0, "height_mm": 3300}],
+        "spaces": [{"id": "SP-BED", "storey_id": "F1", "kind": "bedroom", "name": "Phòng ngủ", "rect_mm": [0, 0, 4000, 6000]},
+                   {"id": "SP-WC", "storey_id": "F1", "kind": "wc", "name": "WC", "rect_mm": [4000, 0, 1500, 2000]}],
+        "walls": [{"id": "W-S", "storey_id": "F1", "start_mm": [0, 0], "end_mm": [4000, 0], "thickness_mm": 200, "height_mm": 3300}],
+        "openings": [], "fixtures": [
+            {"id": "FX-BED", "storey_id": "F1", "space_id": "SP-BED", "sku": "FURN-BED-DOUBLE-1800", "pos_mm": [1000, 2000, 0], "rot_deg": -90},
+            {"id": "FX-WC-T", "storey_id": "F1", "space_id": "SP-WC", "sku": "SAN-TOILET-1PC-305", "pos_mm": [4500, 500, 0], "rot_deg": 0}]}
+
+
+class TestCatalogAndGroups(unittest.TestCase):
+    def test_every_group_member_exists_and_has_size_and_demo_price(self):
+        cat = load_catalog()["items"]
+        groups = load_option_groups()
+        self.assertGreaterEqual(len(groups), 9)
+        for g in groups:
+            self.assertGreaterEqual(len(g["members"]), 3, g["id"])
+            for m in g["members"]:
+                self.assertIn(m, cat, m)
+                self.assertTrue(cat[m].get("bbox_mm"), m)
+                self.assertIsNotNone(cat[m].get("price_vnd_demo"), m)
+        placeholder = [k for k, v in cat.items() if v.get("price_status") == "DEMO_PLACEHOLDER"]
+        self.assertGreaterEqual(len(placeholder), 20)
+
+    def test_a_sku_belongs_to_one_group(self):
+        seen = {}
+        for g in load_option_groups():
+            for m in g["members"]:
+                self.assertNotIn(m, seen, m)
+                seen[m] = g["id"]
+
+    def test_state_lists_swappable_items_with_price_delta_and_addable_groups(self):
+        st = furnish.state(make_spec())
+        rooms = {r["id"]: r for s in st["storeys"] for r in s["rooms"]}
+        bed = rooms["SP-BED"]["items"][0]
+        self.assertEqual(bed["group"], "bed")
+        cur = [a for a in bed["alternatives"] if a["is_current"]][0]
+        king = [a for a in bed["alternatives"] if a["sku"] == "FURN-BED-KING-2000"][0]
+        self.assertEqual(cur["sku"], "FURN-BED-DOUBLE-1800")
+        self.assertEqual(king["delta_vnd"], 23000000 - 18500000)
+        self.assertIn("tv", rooms["SP-BED"]["addable"])
+        self.assertNotIn("bed", rooms["SP-WC"]["addable"])
+        self.assertIn("shower_bath", rooms["SP-WC"]["addable"])
+
+
+class TestGuards(unittest.TestCase):
+    def test_swap_only_inside_the_same_group(self):
+        spec = make_spec()
+        ok = chat_edit.validate_patch(spec, furnish.swap_patch("FX-BED", "FURN-BED-QUEEN-1600"))
+        self.assertEqual(ok, [])
+        bad = chat_edit.validate_patch(spec, furnish.swap_patch("FX-BED", "FURN-TV-65"))
+        self.assertTrue(bad and "cùng nhóm" in bad[0]["error"])
+
+    def test_bigger_swap_that_runs_into_a_neighbour_is_refused(self):
+        spec = make_spec()
+        spec["fixtures"].append({"id": "FX-WARD", "storey_id": "F1", "space_id": "SP-BED", "sku": "FURN-WARDROBE-SWING-1600", "pos_mm": [2340, 2000, 0], "rot_deg": 90})
+        # bed (rot -90: 2050 along x) centred at x=1000 spans 0..2050+; king is 2100 wide -> reaches the wardrobe's box
+        bad = chat_edit.validate_patch(spec, furnish.swap_patch("FX-BED", "FURN-BED-KING-2000"))
+        self.assertTrue(any("đè lên" in e["error"] for e in bad), bad)
+        spec["fixtures"][-1]["pos_mm"] = [3500, 2000, 0]
+        self.assertEqual(chat_edit.validate_patch(spec, furnish.swap_patch("FX-BED", "FURN-BED-KING-2000")), [])
+
+    def test_add_on_top_of_an_existing_item_is_refused(self):
+        spec = make_spec()
+        patch = {"operations": [{"op": "add_fixture", "sku": "FURN-BED-SINGLE-1200", "storey_id": "F1", "pos_mm": [1000, 2000], "rot_deg": 0}]}
+        self.assertTrue(any("đè lên" in e["error"] for e in chat_edit.validate_patch(spec, patch)))
+
+    def test_wall_hung_items_are_placed_at_their_mount_height(self):
+        spec = make_spec()
+        tv = chat_edit.apply_op(spec, {"op": "add_fixture", "sku": "FURN-TV-65", "storey_id": "F1", "pos_mm": [2000, 3800], "rot_deg": 180})
+        z = [f for f in tv["fixtures"] if "-ADD-" in f["id"]][0]["pos_mm"][2]
+        self.assertEqual(z, 900)
+        spec2 = make_spec()
+        ac = chat_edit.apply_op(spec2, {"op": "add_fixture", "sku": "HVAC-AC-CASSETTE-2HP", "storey_id": "F1", "pos_mm": [2000, 3000], "rot_deg": 0})
+        self.assertEqual([f for f in ac["fixtures"] if "-ADD-" in f["id"]][0]["pos_mm"][2], 3300 - 0 - 250)
+
+    def test_a_tv_can_hang_above_a_floor_item_but_not_through_it(self):
+        spec = make_spec()
+        spec["fixtures"].append({"id": "FX-LOW", "storey_id": "F1", "space_id": "SP-BED", "sku": "FURN-ARMCHAIR-LOUNGE", "pos_mm": [2000, 3800, 0], "rot_deg": 0})
+        hung = {"operations": [{"op": "add_fixture", "sku": "FURN-TV-65", "storey_id": "F1", "pos_mm": [2000, 3800], "rot_deg": 180}]}
+        self.assertEqual(chat_edit.validate_patch(spec, hung), [])        # armchair is lower than 900 mm: TV hangs over it
+        self.assertTrue(chat_edit.clash_ids(spec, "F1", [2000, 3800, 0], "FURN-TV-65", 0))   # the same TV standing on the floor would go through it
+
+
+class TestFreeSpot(unittest.TestCase):
+    def test_candidates_hug_a_wall_with_the_back_to_it_and_do_not_overlap(self):
+        spec = make_spec()
+        cand = furnish.candidates(spec, "SP-BED", "FURN-WARDROBE-SWING-1600")
+        self.assertTrue(cand)
+        x, y, rot = cand[0]
+        self.assertEqual(rot, 0)                                       # south wall first, back at south
+        self.assertAlmostEqual(y, 0 + furnish.WALL_GAP_MM + 300, delta=1)    # half the 600 depth + gap
+        for x, y, rot in cand:
+            self.assertFalse(chat_edit.clash_ids(spec, "F1", [x, y, 0], "FURN-WARDROBE-SWING-1600", rot))
+
+    def test_spans_in_front_of_a_door_are_skipped(self):
+        spec = make_spec()
+        spec["fixtures"] = [f for f in spec["fixtures"] if f["id"] != "FX-BED"]
+        spec["openings"] = [{"id": "D1", "storey_id": "F1", "host_wall_id": "W-S", "kind": "door", "sku": "X", "offset_mm": 1500, "width_mm": 1000}]
+        for x, y, rot in furnish.candidates(spec, "SP-BED", "FURN-WARDROBE-SWING-1600"):
+            if rot == 0:
+                self.assertFalse(x + 800 > 1500 - 150 and x - 800 < 2500 + 150, (x, y, rot))
+
+    def test_a_room_with_no_room_says_so(self):
+        spec = make_spec()
+        self.assertEqual(furnish.candidates(spec, "SP-WC", "SAN-BATHTUB-1700"), [])
+        with self.assertRaises(ValueError):
+            furnish.add_patch(spec, "SP-WC", "SAN-BATHTUB-1700")
+
+    def test_propose_add_tries_spots_until_the_gates_are_clean(self):
+        spec = make_spec()
+        calls = []
+
+        def fake_preview(sp, patch, pd=""):
+            calls.append(patch["operations"][0]["pos_mm"])
+            return {"ok": True, "new_failures": [{"gate": "A2"}] if len(calls) < 3 else [], "errors": []}
+        with mock.patch.object(chat_edit, "preview", fake_preview):
+            r = furnish.propose_add(spec, "SP-BED", "FURN-TV-55")
+        self.assertEqual(r["tried"], 3)
+        self.assertEqual(len(set(map(tuple, calls))), 3)
+
+
+class TestAdvice(unittest.TestCase):
+    def test_small_ac_in_a_big_room_is_flagged_and_a_fitting_one_is_not(self):
+        spec = make_spec()
+        small = furnish.advice(spec, furnish.add_patch(spec, "SP-BED", "HVAC-AC-WALL-1HP"))
+        big = furnish.advice(spec, furnish.add_patch(spec, "SP-BED", "HVAC-AC-WALL-1_5HP"))
+        self.assertTrue(small and ("thiếu" in small[0] or "phù hợp" in small[0] or "dư" in small[0]))
+        self.assertNotEqual(small[0].split("—")[1], big[0].split("—")[1])
+        self.assertEqual(furnish.advice(spec, furnish.add_patch(spec, "SP-BED", "FURN-TV-55")), [])
+
+
+class TestWebRoutes(unittest.TestCase):
+    def _project(self):
+        td = tempfile.mkdtemp()
+        os.makedirs(os.path.join(td, "revisions", "rev1"))
+        json.dump(make_spec(), open(os.path.join(td, "revisions", "rev1", "design_spec.json"), "w"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(td, ignore_errors=True))
+        return td
+
+    def test_state_and_propose_return_price_delta_for_swap_add_remove(self):
+        td = self._project()
+        sess = mock.Mock(local=True)
+        fake = {"ok": True, "errors": [], "changes": ["x"], "new_failures": [], "fixed": [], "locked": [], "provisions": {}, "warnings": []}
+        with mock.patch.object(web_arch, "_arch_project", lambda p: td), mock.patch.object(chat_edit, "preview", lambda *a, **k: dict(fake)):
+            code, st = web_arch.furnish_state(sess, td, {})
+            self.assertEqual(code, 200)
+            self.assertEqual(st["rev"], "rev1")
+            c, r = web_arch.furnish_propose(sess, td, {"rev": "rev1", "kind": "swap", "target_id": "FX-BED", "sku": "FURN-BED-KING-2000"})
+            self.assertEqual(r["price_delta_vnd"], 4500000)
+            c, r = web_arch.furnish_propose(sess, td, {"rev": "rev1", "kind": "remove", "target_id": "FX-BED"})
+            self.assertEqual(r["price_delta_vnd"], -18500000)
+            c, r = web_arch.furnish_propose(sess, td, {"rev": "rev1", "kind": "add", "space_id": "SP-BED", "sku": "FURN-TV-65"})
+            self.assertEqual(r["price_delta_vnd"], 17000000)
+            self.assertEqual(r["patch"]["operations"][0]["op"], "add_fixture")
+            c, r = web_arch.furnish_propose(sess, td, {"rev": "rev1", "kind": "add", "space_id": "SP-WC", "sku": "SAN-BATHTUB-1700"})
+            self.assertFalse(r["ok"])
+            c, r = web_arch.furnish_propose(sess, td, {"rev": "rev1", "kind": "bogus"})
+            self.assertEqual(c, 400)
+
+    def test_remote_session_cannot_propose(self):
+        self.assertEqual(web_arch.furnish_propose(mock.Mock(local=False), "x", {})[0], 403)
+
+
+if __name__ == "__main__":
+    unittest.main()

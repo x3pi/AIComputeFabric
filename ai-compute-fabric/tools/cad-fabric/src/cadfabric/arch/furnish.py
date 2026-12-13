@@ -1,0 +1,192 @@
+"""Customer-facing furnishing: what can be swapped or added room by room, and a ready-made patch for either.
+
+Reads the catalog's option groups (arch_libraries/catalog/interior_options.json, office catalog.json may replace them). Never writes:
+every change goes through chat_edit.preview / commit, so the same gates, locks, who/why log and revision history apply.
+"""
+from . import chat_edit
+from .lib_store import load_catalog, load_option_groups
+
+SKIP_KINDS = ("void", "courtyard", "stair_hall")
+WALL_GAP_MM = 60          # items are put this far from the wall
+STEP_MM = 100             # candidate grid step when searching a free spot
+MAX_TRIES = 6             # candidates sent through the full gates for one "add"
+MIN_BED_SIDE_MM = 0
+
+
+def _items():
+    return load_catalog()["items"]
+
+
+def _card(sku, cat, current=None, qty=1):
+    it = cat[sku]
+    price = it.get("price_vnd_demo")
+    cur_price = (cat.get(current) or {}).get("price_vnd_demo") if current else None
+    return {"sku": sku, "name": it.get("name", sku), "bbox_mm": it.get("bbox_mm"), "price_vnd": price, "price_status": it.get("price_status", ""),
+            "unit": it.get("unit", "bộ"), "cooling_kw": it.get("cooling_kw"), "power_w": it.get("power_w"),
+            "delta_vnd": (None if price is None or cur_price is None else (price - cur_price) * qty), "is_current": sku == current}
+
+
+def state(spec: dict) -> dict:
+    """{groups:[{id,name_vi,members:[card]}], storeys:[{id,name,rooms:[{id,name,kind,items:[{id,sku,group,name,alternatives}],addable:[group ids]}]}]}"""
+    cat = _items()
+    groups = [g for g in load_option_groups() if g.get("customer")]
+    by_sku = {m: g for g in groups for m in g.get("members") or []}
+    out_groups = [{"id": g["id"], "name_vi": g.get("name_vi", g["id"]), "members": [_card(m, cat) for m in g["members"] if m in cat]} for g in groups]
+    fixtures = {}
+    for fx in spec.get("fixtures") or []:
+        fixtures.setdefault(fx.get("space_id"), []).append(fx)
+    storeys = []
+    for st in spec.get("storeys") or []:
+        rooms = []
+        for sp in spec.get("spaces") or []:
+            if sp.get("storey_id") != st["id"] or sp.get("kind") in SKIP_KINDS:
+                continue
+            items = []
+            for fx in fixtures.get(sp["id"], []):
+                g = by_sku.get(fx.get("sku"))
+                if not g or fx["sku"] not in cat:
+                    continue
+                items.append({"id": fx["id"], "sku": fx["sku"], "group": g["id"], "group_name": g.get("name_vi", g["id"]), "name": cat[fx["sku"]].get("name", fx["sku"]),
+                              "alternatives": [_card(m, cat, fx["sku"], int(fx.get("qty", 1))) for m in g["members"] if m in cat]})
+            addable = [g["id"] for g in groups if sp.get("kind") in (g.get("rooms") or [])]
+            if items or addable:
+                rooms.append({"id": sp["id"], "name": sp.get("name", sp["id"]), "kind": sp.get("kind"), "items": items, "addable": addable})
+        storeys.append({"id": st["id"], "name": st.get("name", st["id"]), "rooms": rooms})
+    return {"groups": out_groups, "storeys": storeys}
+
+
+def swap_patch(target_id: str, new_sku: str) -> dict:
+    return {"operations": [{"op": "swap_sku", "target_id": target_id, "new_sku": new_sku}], "note": "Khách chọn đổi món"}
+
+
+def remove_patch(target_id: str) -> dict:
+    return {"operations": [{"op": "remove_element", "target_id": target_id}], "note": "Khách bỏ món"}
+
+
+def _opening_spans(spec: dict, storey_id: str) -> list:
+    """[(axis, fixed_coord, lo, hi)] world intervals of doors/windows on axis-aligned walls: axis 'x' = wall runs along x at y=fixed_coord."""
+    walls = {w["id"]: w for w in spec.get("walls") or [] if w.get("storey_id") == storey_id}
+    out = []
+    for op in spec.get("openings") or []:
+        w = walls.get(op.get("host_wall_id"))
+        if not w:
+            continue
+        (x1, y1), (x2, y2) = w["start_mm"][:2], w["end_mm"][:2]
+        off, wd = float(op.get("offset_mm") or 0), float(op.get("width_mm") or 0)
+        if abs(y1 - y2) < 1:
+            lo = min(x1, x2) + off
+            out.append(("x", y1, lo, lo + wd))
+        elif abs(x1 - x2) < 1:
+            lo = min(y1, y2) + off
+            out.append(("y", x1, lo, lo + wd))
+    return out
+
+
+def candidates(spec: dict, space_id: str, sku: str) -> list:
+    """Free wall-hugging spots for `sku` in the room, best first: [(x, y, rot_deg)] with the item's back to the wall (local -Y is the back:
+    rot 0 = back at south, 180 = north, -90 = west, 90 = east). Skips spans in front of doors/windows and anything overlapping another fixture;
+    door swing and clearances are judged by the gates when the patch is previewed."""
+    cat = _items()
+    sp = next((s for s in spec.get("spaces") or [] if s.get("id") == space_id), None)
+    st = next((s for s in spec.get("storeys") or [] if s.get("id") == (sp or {}).get("storey_id")), None)
+    it = cat.get(sku)
+    if not sp or not st or not it or not it.get("bbox_mm"):
+        return []
+    rx, ry, rw, rd = [float(v) for v in sp["rect_mm"]]
+    z = chat_edit._mount_z(st, it)
+    w0, d0 = float(it["bbox_mm"][0]), float(it["bbox_mm"][1])
+    spans = _opening_spans(spec, st["id"])
+    out = []
+    for rank, (side, rot) in enumerate((("south", 0), ("north", 180), ("west", -90), ("east", 90))):
+        along_x = side in ("south", "north")
+        length, depth = (w0, d0) if along_x else (w0, d0)             # the item's width runs along the wall, its depth into the room
+        room_len, room_dep = (rw, rd) if along_x else (rd, rw)
+        if length + 2 * WALL_GAP_MM > room_len or depth + 2 * WALL_GAP_MM > room_dep:
+            continue
+        wall_line = {"south": ry, "north": ry + rd, "west": rx, "east": rx + rw}[side]
+        for k in range(int((room_len - length - 2 * WALL_GAP_MM) // STEP_MM) + 1):
+            a0 = (rx if along_x else ry) + WALL_GAP_MM + k * STEP_MM            # start of the span along the wall
+            a1 = a0 + length
+            if any(ax == ("x" if along_x else "y") and abs(fc - wall_line) < 350 and lo < a1 + 150 and a0 - 150 < hi for ax, fc, lo, hi in spans):
+                continue
+            c = a0 + length / 2
+            off = WALL_GAP_MM + depth / 2
+            x, y = {"south": (c, ry + off), "north": (c, ry + rd - off), "west": (rx + off, c), "east": (rx + rw - off, c)}[side]
+            if chat_edit.clash_ids(spec, st["id"], [x, y, z], sku, rot, cat=cat):
+                continue
+            mid = (rx + rw / 2) if along_x else (ry + rd / 2)
+            out.append((rank, abs(c - mid), int(x), int(y), rot))
+    out.sort()
+    return [(x, y, rot) for _r, _c, x, y, rot in out]
+
+
+def add_patch(spec: dict, space_id: str, sku: str, pos=None, rot=0) -> dict:
+    sp = next((s for s in spec.get("spaces") or [] if s.get("id") == space_id), None)
+    if not sp:
+        raise ValueError("không có phòng '%s'" % space_id)
+    if pos is None:
+        cand = candidates(spec, space_id, sku)
+        if not cand:
+            raise ValueError("không còn chỗ trống trong phòng này cho món đã chọn")
+        pos, rot = cand[0][:2], cand[0][2]
+    return {"operations": [{"op": "add_fixture", "sku": sku, "storey_id": sp["storey_id"], "pos_mm": [int(pos[0]), int(pos[1])], "rot_deg": int(rot)}],
+            "note": "Khách thêm món vào phòng"}
+
+
+def propose_add(spec: dict, space_id: str, sku: str, project_dir: str = "") -> dict:
+    """Try the best free spots through the full gates until one is clean; -> {patch, preview, tried}. Raises ValueError when none fits."""
+    cand = candidates(spec, space_id, sku)
+    if not cand:
+        raise ValueError("không còn chỗ trống trong phòng này cho món đã chọn")
+    sp = next(s for s in spec["spaces"] if s["id"] == space_id)
+    last = None
+    for n, (x, y, rot) in enumerate(cand[:MAX_TRIES], 1):
+        patch = add_patch(spec, space_id, sku, (x, y), rot)
+        pv = chat_edit.preview(spec, patch, project_dir)
+        last = {"patch": patch, "preview": pv, "tried": n}
+        if pv.get("ok") and not pv.get("new_failures"):
+            return last
+    last["note"] = "chưa tìm được chỗ đạt mọi cổng; đây là phương án thử gần nhất (xem cổng trượt)"
+    return last
+
+
+def advice(spec: dict, patch: dict) -> list:
+    """Plain-language notes the gates do not give: cooling power of the AC units chosen for a room against the room's design cooling load.
+    (Gate M1 still sizes its own auto-placed AC devices; units picked here are the customer's choice and are costed, drawn and checked here.)"""
+    from . import mep_loads
+    from .lib_store import load_mep_design_loads
+    cat = _items()
+    import copy
+    after = copy.deepcopy(spec)
+    for op in patch.get("operations") or []:
+        if op.get("op") == "swap_sku":
+            for fx in after.get("fixtures") or []:
+                if fx["id"] == op["target_id"]:
+                    fx["sku"] = op["new_sku"]
+        elif op.get("op") in chat_edit.OPS:
+            chat_edit.apply_op(after, op)
+    rooms = set()
+    for op in patch.get("operations") or []:
+        fx = next((f for f in after.get("fixtures") or [] if f["id"] == op.get("target_id")), None)
+        sku = op.get("sku") or (fx or {}).get("sku")
+        if (cat.get(sku) or {}).get("cooling_kw"):
+            if fx:
+                rooms.add(fx.get("space_id"))
+            elif op.get("op") == "add_fixture":
+                sp = chat_edit._space_at(after, op["storey_id"], float(op["pos_mm"][0]), float(op["pos_mm"][1]))
+                rooms.add((sp or {}).get("id"))
+    notes = []
+    rules = load_mep_design_loads(None, spec)
+    for rid in sorted(r for r in rooms if r):
+        sp = next(s for s in after["spaces"] if s["id"] == rid)
+        load = mep_loads.design_space(sp, after, rules)["cooling"]["load_kw"]
+        have = sum(float((cat.get(f["sku"]) or {}).get("cooling_kw") or 0) for f in after.get("fixtures") or [] if f.get("space_id") == rid)
+        if load <= 0:
+            continue
+        if have < 0.95 * load:
+            notes.append("%s: tải lạnh tính toán %.1f kW, máy đã chọn chỉ %.1f kW — thiếu, nên chọn máy lớn hơn hoặc thêm một máy." % (sp.get("name", rid), load, have))
+        elif have > 2.0 * load:
+            notes.append("%s: máy đã chọn %.1f kW, hơn gấp đôi tải tính toán %.1f kW — dư công suất, tốn điện và chạy ngắt quãng." % (sp.get("name", rid), have, load))
+        else:
+            notes.append("%s: máy đã chọn %.1f kW, tải tính toán %.1f kW — phù hợp." % (sp.get("name", rid), have, load))
+    return notes
