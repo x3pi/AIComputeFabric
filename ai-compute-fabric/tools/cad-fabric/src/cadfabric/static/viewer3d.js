@@ -789,6 +789,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   }
 
   let selectedId = null, hoveredId = null, isolatedId = null, explodeAmt = 0;
+  let shadingMode = "shaded";
   const selEdgeMat = new THREE.LineBasicMaterial({ color: 0xff9f1c, transparent: true, opacity: 1.0 });
   const hovEdgeMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 });
   const hlMeshMats = new Map(); // cached highlight material clones keyed by baseMat.uuid + mode
@@ -875,9 +876,12 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   };
 
   let highlightedIds = new Set();
+  let allShown = true;
   const applyVisibility = () => {
+    allShown = !isolatedId;
     for (const entry of parsed.partsMap.values()) {
       entry.wrap.visible = isolatedId ? (entry.id === isolatedId) : (!entry.hidden && !entry.layerHidden);
+      if (!entry.wrap.visible) allShown = false;
     }
     helperBoxesDirty = true;
   };
@@ -912,6 +916,72 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     }
     highlightedIds = nextIds;
     helperBoxesDirty = true;
+  };
+
+  // ---- Static batching. A building is thousands of tiny parts (one mesh each): a 12-storey tower is 136k triangles but ~11,800 draw calls per frame, so the
+  // frame cost is the draw calls, not the triangles. While nothing part-specific is going on (all parts shown, nothing isolated, not exploded, normal shading,
+  // no animation) the OPAQUE parts are drawn as one merged mesh per material (about 40 draw calls). Picking, hover and selection boxes keep using the
+  // per-part data (they never look at mesh.visible); a selected/hovered part is drawn over the merged copy with its highlight material.
+  const BATCH_MIN_PARTS = 300;
+  const proxy = (() => {
+    if (hasAnimation || opts.batch === false || parsed.partsMap.size <= BATCH_MIN_PARTS) return null;
+    scene.updateMatrixWorld(true);
+    const groups = new Map();
+    for (const entry of parsed.partsMap.values()) {
+      for (const m of entry.meshes) {
+        const bm = m.userData.baseMat;
+        if (!bm || bm.transparent || !m.geometry.attributes.position) continue;      // glass keeps its own order: merged transparency would sort wrongly
+        if (!groups.has(bm)) groups.set(bm, []);
+        groups.get(bm).push(m);
+      }
+    }
+    const group = new THREE.Group();
+    group.name = "__batched";
+    const merged = [];
+    const nrm = new THREE.Matrix3(), v = new THREE.Vector3();
+    for (const [bm, list] of groups) {
+      if (list.length < 2) continue;
+      let nv = 0, ni = 0;
+      for (const m of list) { const g = m.geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
+      const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), idx = new Uint32Array(ni);
+      let vo = 0, io = 0;
+      for (const m of list) {
+        const g = m.geometry, pa = g.attributes.position, na = g.attributes.normal, n = pa.count;
+        nrm.getNormalMatrix(m.matrixWorld);
+        for (let i = 0; i < n; i++) {
+          v.fromBufferAttribute(pa, i).applyMatrix4(m.matrixWorld);
+          pos[(vo + i) * 3] = v.x; pos[(vo + i) * 3 + 1] = v.y; pos[(vo + i) * 3 + 2] = v.z;
+          if (na) { v.fromBufferAttribute(na, i).applyMatrix3(nrm).normalize(); nor[(vo + i) * 3] = v.x; nor[(vo + i) * 3 + 1] = v.y; nor[(vo + i) * 3 + 2] = v.z; }
+        }
+        if (g.index) { const ia = g.index.array; for (let i = 0; i < ia.length; i++) idx[io++] = ia[i] + vo; }
+        else for (let i = 0; i < n; i++) idx[io++] = vo + i;
+        vo += n;
+        merged.push(m);
+      }
+      const mg = new THREE.BufferGeometry();
+      mg.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      mg.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+      mg.setIndex(new THREE.BufferAttribute(idx, 1));
+      mg.computeBoundingSphere();
+      const mesh = new THREE.Mesh(mg, bm);
+      mesh.name = "__batch";
+      mesh.raycast = () => {};
+      group.add(mesh);
+    }
+    if (!group.children.length) return null;
+    group.visible = false;
+    scene.add(group);
+    return { group, merged };
+  })();
+  let proxyKey = "";
+  const syncProxy = () => {
+    if (!proxy) return;
+    const on = !isolatedId && allShown && explodeAmt === 0 && shadingMode === "shaded";
+    const key = (on ? "1" : "0") + "|" + [...highlightedIds].join(",");
+    if (key === proxyKey) return;
+    proxyKey = key;
+    proxy.group.visible = on;
+    for (const m of proxy.merged) m.visible = !on || highlightedIds.has(m.userData.partId);
   };
 
   const hasOpenDialog = () => typeof document !== "undefined" && !!document.querySelector("dialog[open]");
@@ -969,6 +1039,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       setDpr(baseDpr);
     }
     syncHelperBoxes();
+    syncProxy();
     const t0 = performance.now();
     renderer.render(scene, camera);
     avgRenderMs = avgRenderMs * 0.8 + (performance.now() - t0) * 0.2;
@@ -1337,7 +1408,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
 
   // --- Engineering CAD tools: Section Plane, Shading, Standard Views, Ortho, Point-to-Point Measure ---
   const clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e9);
-  let secAxis = "off", secNorm = 0.5, shadingMode = "shaded";
+  let secAxis = "off", secNorm = 0.5;
   const secHelperMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false });
   const secHelperGeo = new THREE.PlaneGeometry(radius * 2.4, radius * 2.4);
   const secHelper = new THREE.Mesh(secHelperGeo, secHelperMat);
@@ -1800,6 +1871,8 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   return {
     size: cfg.sizeOverride || [size.x * unitScale, (zUp ? size.y : size.z) * unitScale, (zUp ? size.z : size.y) * unitScale],
     isZUp: !!zUp,
+    get batched() { return !!(proxy && proxy.group.visible); },
+    get drawCalls() { return renderer.info.render.calls; },
     parts: parsed.partCount,
     partIds: [...parsed.partsMap.keys()],
     hasAnimation,

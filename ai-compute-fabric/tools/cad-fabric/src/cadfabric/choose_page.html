@@ -138,7 +138,7 @@ async function draw3d(){const host=$("view");if(!S)return;
  if(H3&&H3._rev===S.rev)return;if(H3){try{H3.dispose()}catch(e){}H3=null;host.innerHTML=""}
  const r=await fetch("/api/arch/glb?rev="+S.rev);if(!r.ok){$("vnote").textContent="Chưa có mô hình 3D của bản này (chạy bước Dựng BIM).";return}
  const buf=await r.arrayBuffer();const V=await import("/static/viewer3d.js");
- H3=await V.showGlb(host,buf,{onSelect:id=>pick3d(id)});H3._rev=S.rev;
+ H3=await V.showGlb(host,buf,{onSelect:id=>pick3d(id),batch:!/[?&]nobatch\b/.test(location.search)});H3._rev=S.rev;
  $("vbar").innerHTML=`<button data-f="" class="on">Tất cả tầng</button>`+S.storeys.map(s=>`<button data-f="${esc(s.id)}">${esc(s.id)}</button>`).join("")+`<button id="vx">X-quang</button><button id="vr">Góc nhìn gốc</button>`;
  $("vbar").querySelectorAll("button[data-f]").forEach(b=>b.onclick=()=>{FLOOR=b.dataset.f;$("vbar").querySelectorAll("button[data-f]").forEach(x=>x.classList.toggle("on",x===b));floors3d();if(FLOOR){const i=S.storeys.findIndex(s=>s.id==FLOOR);if(i>=0&&MT=="edit"){tab=i;render()}}});
  $("vx").onclick=()=>{XRAY=!XRAY;H3.setShadingMode&&H3.setShadingMode(XRAY?"xray":"shaded");$("vx").classList.toggle("on",XRAY)};
