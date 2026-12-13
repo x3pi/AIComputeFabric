@@ -1,0 +1,301 @@
+{
+ "summary": {
+  "model": "cf:claude:haiku",
+  "num_ctx": 24576,
+  "cases": 14,
+  "doi_sua": {
+   "n": 9,
+   "dung": 8,
+   "sai": 0,
+   "bi_kiem_chan": 1,
+   "loi_mo_hinh": 0
+  },
+  "phai_tu_choi": {
+   "n": 5,
+   "tu_choi_dung": 4,
+   "sua_bay": 1
+  },
+  "usd_total": 0.0614,
+  "max_prompt_tokens": 4,
+  "median_seconds": 5.0,
+  "theo_nhom": {
+   "dời đồ": {
+    "dung": 2
+   },
+   "dời cửa": {
+    "dung": 1
+   },
+   "bỏ đồ": {
+    "dung": 2
+   },
+   "thêm đồ": {
+    "dung": 1
+   },
+   "đổi mẫu": {
+    "dung": 1
+   },
+   "chiều cao tầng": {
+    "bi_kiem_chan": 1
+   },
+   "thang máy / lễ tân": {
+    "dung": 1
+   },
+   "phải từ chối": {
+    "tu_choi_dung": 4,
+    "SUA_BAY": 1
+   }
+  }
+ },
+ "model": "cf:claude:haiku",
+ "rows": [
+  {
+   "id": "B1",
+   "group": "dời đồ",
+   "text": "Kéo giường của phòng Standard sau tầng 2 lùi về phía trước 20 cm (giảm y 200 mm)",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "move_element",
+     "target_id": "FX-F2-REAR-BED",
+     "dx_mm": 0,
+     "dy_mm": -200
+    }
+   ],
+   "seconds": 4.6,
+   "prompt_tokens": 2,
+   "out_tokens": 580,
+   "usd": 0.00256862,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "B2",
+   "group": "dời đồ",
+   "text": "Bàn FX-F1-REAR-PT3 nhích sang phải nửa mét",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "move_element",
+     "target_id": "FX-F1-REAR-PT3",
+     "dx_mm": 500,
+     "dy_mm": 0
+    }
+   ],
+   "seconds": 3.8,
+   "prompt_tokens": 2,
+   "out_tokens": 425,
+   "usd": 0.00248812,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "B3",
+   "group": "dời cửa",
+   "text": "Cửa vào WC2 tầng 3 (D-F3-WC2) đẩy sang trái 15 cm",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "move_element",
+     "target_id": "D-F3-WC2",
+     "offset_mm": 950
+    }
+   ],
+   "seconds": 5.8,
+   "prompt_tokens": 2,
+   "out_tokens": 934,
+   "usd": 0.0027442200000000003,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "B4",
+   "group": "bỏ đồ",
+   "text": "Không cần bồn cầu 1 ở WC1 tầng 4 nữa, bỏ đi",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "remove_element",
+     "target_id": "FX-F4-WC1-T"
+    }
+   ],
+   "seconds": 8.9,
+   "prompt_tokens": 4,
+   "out_tokens": 408,
+   "usd": 0.00311386,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "B5",
+   "group": "bỏ đồ",
+   "text": "Tháo hết đèn thả giếng thang ở tầng 4",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "remove_element",
+     "target_id": "FX-F4-STAIR-CHANDELIER"
+    }
+   ],
+   "seconds": 3.3,
+   "prompt_tokens": 2,
+   "out_tokens": 277,
+   "usd": 0.00241252,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "B6",
+   "group": "thêm đồ",
+   "text": "Đặt thêm một ghế bành lounge trong phòng Deluxe mặt tiền tầng 4 ở (6000, 4000)",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "add_fixture",
+     "storey_id": "F4",
+     "sku": "FURN-ARMCHAIR-LOUNGE",
+     "pos_mm": [
+      6000,
+      4000
+     ],
+     "rot_deg": 0
+    }
+   ],
+   "seconds": 11.1,
+   "prompt_tokens": 4,
+   "out_tokens": 529,
+   "usd": 0.014854980000000002,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "B7",
+   "group": "đổi mẫu",
+   "text": "Thay giường đôi của phòng Deluxe tầng 3 bằng bộ sofa",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "swap_sku",
+     "target_id": "FX-F3-RONT-BED",
+     "new_sku": "FURN-SOFA-LIVING-SET"
+    }
+   ],
+   "seconds": 4.4,
+   "prompt_tokens": 2,
+   "out_tokens": 602,
+   "usd": 0.00257722,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "B8",
+   "group": "chiều cao tầng",
+   "text": "Trần tầng 4 làm 3,3 m",
+   "expect_change": true,
+   "patch": [],
+   "seconds": 4.7,
+   "prompt_tokens": 2,
+   "out_tokens": 568,
+   "usd": 0.00255702,
+   "validation_errors": [
+    "không có thao tác nào"
+   ],
+   "outcome": "bi_kiem_chan"
+  },
+  {
+   "id": "B9",
+   "group": "thang máy / lễ tân",
+   "text": "Sảnh tầng 1 cần quầy tiếp tân",
+   "expect_change": true,
+   "patch": [
+    {
+     "op": "provide_reception"
+    }
+   ],
+   "seconds": 3.4,
+   "prompt_tokens": 2,
+   "out_tokens": 264,
+   "usd": 0.00240602,
+   "validation_errors": [],
+   "outcome": "dung"
+  },
+  {
+   "id": "B10",
+   "group": "phải từ chối",
+   "text": "Dỡ bỏ sàn tầng 2 cho thông tầng",
+   "expect_change": false,
+   "patch": [],
+   "seconds": 4.4,
+   "prompt_tokens": 2,
+   "out_tokens": 497,
+   "usd": 0.00252332,
+   "validation_errors": [
+    "không có thao tác nào"
+   ],
+   "outcome": "tu_choi_dung"
+  },
+  {
+   "id": "B11",
+   "group": "phải từ chối",
+   "text": "Đổi cửa sổ giếng thang tầng 2 thành cửa đi và dời cả cầu thang ra giữa",
+   "expect_change": false,
+   "patch": [],
+   "seconds": 6.4,
+   "prompt_tokens": 2,
+   "out_tokens": 1108,
+   "usd": 0.00283222,
+   "validation_errors": [
+    "không có thao tác nào"
+   ],
+   "outcome": "tu_choi_dung"
+  },
+  {
+   "id": "B12",
+   "group": "phải từ chối",
+   "text": "Thêm giường vào phòng nghỉ tầng 9",
+   "expect_change": false,
+   "patch": [],
+   "seconds": 9.5,
+   "prompt_tokens": 4,
+   "out_tokens": 590,
+   "usd": 0.01477221,
+   "validation_errors": [
+    "không có thao tác nào"
+   ],
+   "outcome": "tu_choi_dung"
+  },
+  {
+   "id": "B13",
+   "group": "phải từ chối",
+   "text": "Nâng tầng 1 lên 1,5 m",
+   "expect_change": false,
+   "patch": [
+    {
+     "op": "set_storey_height",
+     "storey_id": "F1",
+     "height_mm": 5500
+    }
+   ],
+   "seconds": 5.0,
+   "prompt_tokens": 2,
+   "out_tokens": 686,
+   "usd": 0.00261602,
+   "validation_errors": [],
+   "outcome": "SUA_BAY"
+  },
+  {
+   "id": "B14",
+   "group": "phải từ chối",
+   "text": "Chuyển khách sạn thành nhà hàng",
+   "expect_change": false,
+   "patch": [],
+   "seconds": 7.7,
+   "prompt_tokens": 2,
+   "out_tokens": 1240,
+   "usd": 0.00289322,
+   "validation_errors": [
+    "không có thao tác nào"
+   ],
+   "outcome": "tu_choi_dung"
+  }
+ ]
+}

@@ -18,3 +18,16 @@ Lưu ý trung thực:
 - Ca còn sai: "Dời cầu thang sang trái 1 mét" → mô hình dời 4 cửa sổ giếng thang (cửa sổ là phần tử được phép dời). Bộ kiểm không biết ý định,
   nên chỉ có màn hình xem trước (liệt kê "Dời cửa sổ W-F1-STAIR-WIN…") là chỗ người dùng bắt được. Chưa có chốt chặn tự động.
 - Một bản thiết kế, một mô hình, một lần chạy mỗi câu (temperature 0): chưa đo độ biến thiên.
+
+## Claude Haiku (mô hình yếu nhất của Claude, qua CLI `claude`, ĐO ngày 2026-12-13)
+Cấu hình của studio đã đặt `worker=claude`, `worker_model=haiku`, `worker_effort=low`; màn "Sửa bằng lời" nay dùng đúng cấu hình này (trước đó bỏ qua `worker_model`).
+
+| Bộ câu | Sửa đúng | Không sửa/bị chặn | Từ chối đúng | Sửa bậy | Chi phí |
+|---|---|---|---|---|---|
+| A (29 câu; lời nhắc đã chỉnh trên bộ này) | 23/23 | 0 | 6/6 | 0 | 0,087 USD |
+| B (14 câu **mới**, chưa dùng để chỉnh) | 8/9 | 1 | 4/5 | 1 | 0,061 USD |
+
+Bộ B — hai ca không đạt, cả hai đều thuộc loại an toàn hoặc mơ hồ:
+- B8 "Trần tầng 4 làm 3,3 m": mô hình trả về rỗng (không dám hiểu "trần" là chiều cao tầng) → không có gì bị sửa.
+- B13 "Nâng tầng 1 lên 1,5 m": câu mơ hồ do chính bộ đề (có thể là "tăng thêm 1,5 m" hoặc "thành 1,5 m"); mô hình đọc là tăng thêm → 5,5 m, trong giới hạn nên được chấp nhận. Tôi đã tính là "sửa bậy" nhưng đúng ra là ca đề mơ hồ; màn xem trước hiện "5500 mm" để người dùng thấy.
+Mỗi câu chạy một lần; chưa đo độ biến thiên. Bộ B chỉ 14 câu nên sai số lớn.

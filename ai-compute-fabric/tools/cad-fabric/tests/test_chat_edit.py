@@ -172,6 +172,22 @@ class Web(unittest.TestCase):
         code, a = web_arch.edit_apply(self.S, self.d, {"rev": "rev1", "patch": patch, "build": False})
         self.assertEqual((code, a["rev"]), (200, "rev2"))
 
+    def test_model_request_uses_configured_worker_model_and_effort(self):
+        from unittest import mock
+        fx = next(f for f in spec()["fixtures"] if "DINING-TABLE" in f["sku"])
+        seen = {}
+
+        def fake(cfg, mode, llm, system, user, **kw):
+            seen.update(mode=mode, **{k: kw.get(k) for k in ("submodel", "effort")})
+            return json.dumps({"operations": [{"op": "move_element", "target_id": fx["id"], "dx_mm": 100}]}), {"usd": 0.001}
+        s = self.S()
+        s.cfg = {"worker": "claude", "worker_model": "haiku", "worker_effort": "low"}
+        with mock.patch("cadfabric.advisors.chat_model", fake):
+            code, r = web_arch.edit_propose(s, self.d, {"request": "dời bàn sang phải 10 cm"})
+        self.assertEqual(code, 200, r)
+        self.assertEqual((seen["mode"], seen["submodel"], seen["effort"]), ("claude", "haiku", "low"))
+        self.assertEqual(r["patch"]["operations"][0]["target_id"], fx["id"])
+
     def test_bad_requests(self):
         self.assertEqual(web_arch.edit_propose(self.S, self.d, {})[0], 400)
         self.assertEqual(web_arch.edit_propose(self.S, self.d, {"request": "x" * 1300})[0], 400)

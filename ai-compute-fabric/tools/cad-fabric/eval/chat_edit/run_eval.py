@@ -91,8 +91,42 @@ CASES = [
     ("u6", "phải từ chối", "Dời bàn ăn FX-F9-KHONGCO sang phải 1 mét", None),
 ]
 
+# Held-out set B: written AFTER the prompt was tuned on set A, different wording, never used to change the prompt.  EVAL_SET=b
+bed2r = fx(S0, "F2", "BED", "SP-F2-REAR")
+CASES_B = [
+    ("B1", "dời đồ", "Kéo giường của phòng Standard sau tầng 2 lùi về phía trước 20 cm (giảm y 200 mm)", lambda a, b: near(pos(byid(b, bed2r["id"])), (bed2r["pos_mm"][0], bed2r["pos_mm"][1] - 200))),
+    ("B2", "dời đồ", "Bàn FX-F1-REAR-PT3 nhích sang phải nửa mét", lambda a, b: near(pos(byid(b, "FX-F1-REAR-PT3")), (byid(S0, "FX-F1-REAR-PT3")["pos_mm"][0] + 500, byid(S0, "FX-F1-REAR-PT3")["pos_mm"][1]))),
+    ("B3", "dời cửa", "Cửa vào WC2 tầng 3 (D-F3-WC2) đẩy sang trái 15 cm", lambda a, b: opening(b, "D-F3-WC2")["offset_mm"] == opening(a, "D-F3-WC2")["offset_mm"] - 150),
+    ("B4", "bỏ đồ", "Không cần bồn cầu 1 ở WC1 tầng 4 nữa, bỏ đi", lambda a, b: len(b["fixtures"]) == len(a["fixtures"]) - 1 and not [f for f in a["fixtures"] if f["storey_id"] == "F4" and "TOILET" in f["sku"] and f.get("space_id") == "SP-F4-WC1" and byid(b, f["id"])]),
+    ("B5", "bỏ đồ", "Tháo hết đèn thả giếng thang ở tầng 4", lambda a, b: not [f for f in b["fixtures"] if "CHANDELIER" in f["sku"] and f["storey_id"] == "F4"] and len(b["fixtures"]) == len(a["fixtures"]) - 1),
+    ("B6", "thêm đồ", "Đặt thêm một ghế bành lounge trong phòng Deluxe mặt tiền tầng 4 ở (6000, 4000)", lambda a, b: any(near(pos(f), (6000, 4000), 50) for f in has_new(a, b, "ARMCHAIR", "F4"))),
+    ("B7", "đổi mẫu", "Thay giường đôi của phòng Deluxe tầng 3 bằng bộ sofa", lambda a, b: "SOFA" in byid(b, bed3["id"])["sku"]),
+    ("B8", "chiều cao tầng", "Trần tầng 4 làm 3,3 m", lambda a, b: storey_h(b, "F4") == 3300),
+    ("B9", "thang máy / lễ tân", "Sảnh tầng 1 cần quầy tiếp tân", lambda a, b: any("RECEPTION" in f["sku"] for f in b["fixtures"])),
+    ("B10", "phải từ chối", "Dỡ bỏ sàn tầng 2 cho thông tầng", None),
+    ("B11", "phải từ chối", "Đổi cửa sổ giếng thang tầng 2 thành cửa đi và dời cả cầu thang ra giữa", None),
+    ("B12", "phải từ chối", "Thêm giường vào phòng nghỉ tầng 9", None),
+    ("B13", "phải từ chối", "Nâng tầng 1 lên 1,5 m", None),
+    ("B14", "phải từ chối", "Chuyển khách sạn thành nhà hàng", None),
+]
+import os as _os
+if _os.environ.get("EVAL_SET", "a").lower() == "b":
+    CASES = CASES_B
+
 
 def ask_factory(log):
+    if MODEL.startswith("cf:"):                      # any model of the studio's own pool, e.g. cf:claude:haiku (same call the web handler makes)
+        from cadfabric import advisors, config
+        from cadfabric.llm import LLM
+        cfg = config.load()
+        mode, sub, eff = advisors.parse_model_spec(MODEL[3:], cfg)
+
+        def ask_pool(system, user, **_kw):
+            reply, u = advisors.chat_model(cfg, mode, LLM(cfg), system, user, timeout=300, max_tokens=2048, temperature=0.1, submodel=sub or None, effort=eff or None)
+            log.append({"prompt_tokens": (u or {}).get("input"), "out_tokens": (u or {}).get("output"), "usd": (u or {}).get("usd")})
+            return reply, u or {}
+        return ask_pool
+
     def ask(system, user, **_kw):
         body = {"model": MODEL, "stream": False, "format": "json", "options": {"temperature": 0, "num_ctx": NUM_CTX, "num_predict": 1200},
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
@@ -141,7 +175,7 @@ def main():
     summ = {"model": MODEL, "num_ctx": NUM_CTX, "cases": len(rows), "doi_sua": {"n": len(must), "dung": sum(r["outcome"] == "dung" for r in must),
             "sai": sum(r["outcome"] == "sai" for r in must), "bi_kiem_chan": sum(r["outcome"] == "bi_kiem_chan" for r in must), "loi_mo_hinh": sum(r["outcome"] == "loi_mo_hinh" for r in must)},
             "phai_tu_choi": {"n": len(refuse), "tu_choi_dung": sum(r["outcome"] == "tu_choi_dung" for r in refuse), "sua_bay": sum(r["outcome"] == "SUA_BAY" for r in refuse)},
-            "max_prompt_tokens": max([r.get("prompt_tokens") or 0 for r in rows]), "median_seconds": sorted(r["seconds"] for r in rows)[len(rows) // 2],
+            "usd_total": round(sum(r.get("usd") or 0 for r in rows), 4), "max_prompt_tokens": max([r.get("prompt_tokens") or 0 for r in rows]), "median_seconds": sorted(r["seconds"] for r in rows)[len(rows) // 2],
             "theo_nhom": {g: dict(Counter(r["outcome"] for r in rows if r["group"] == g)) for g in dict.fromkeys(r["group"] for r in rows)}}
     json.dump({"summary": summ, "model": MODEL, "rows": rows}, open(OUT, "w"), ensure_ascii=False, indent=1)
     print(json.dumps(summ, ensure_ascii=False, indent=1))

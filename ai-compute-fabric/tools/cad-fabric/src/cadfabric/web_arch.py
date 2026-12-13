@@ -977,7 +977,7 @@ def edit_propose(sess, project_dir: str, body: dict):
 
         def ask(system, user, **_kw):
             reply, u = advisors.chat_model(sess.cfg, wmode, sess.llm, system, user, timeout=_tn.get("arch.cli.ask_worker.timeout_s"), max_tokens=2048, temperature=0.1,
-                                           submodel=w_mod or None, effort=w_eff or None)
+                                           submodel=(w_mod or sess.cfg.get("worker_model") or None), effort=(w_eff or sess.cfg.get("worker_effort") or None))
             return reply, u or {}
         try:
             patch, usage = nl_planner.patch_from_nl(text, spec, ask)
