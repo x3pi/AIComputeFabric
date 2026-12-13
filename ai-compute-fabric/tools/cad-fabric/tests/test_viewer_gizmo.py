@@ -43,9 +43,15 @@ class TestNoBasketForStaff(unittest.TestCase):
     def setUp(self):
         self.h = _read("..", "choose_page.html")
 
-    def test_basket_tab_is_guest_only(self):
-        self.assertIn('...(isGuest()?[["basket"', self.h)
-        self.assertNotIn('"🧺 Giỏ (', self.h)
+    def test_there_is_no_basket_tab_or_basket_wording_for_anyone(self):
+        self.assertNotIn('"🧺', self.h)
+        self.assertNotIn("function drawBasket", self.h)
+        self.assertNotIn("giỏ", self.h)
+        self.assertIn("function guestBoxHtml()", self.h)                 # guests' proposals are accepted/rejected by the architect in a box
+
+    def test_a_refused_edit_is_a_toast_not_a_dialog(self):
+        self.assertIn("Không thực hiện được", self.h)
+        self.assertNotIn("propose(b2,label)", self.h)
 
     def test_staff_edits_are_saved_by_themselves_and_can_be_undone(self):
         for needle in ("function scheduleAuto()", "async function autoSave()", "scheduleAuto();await load(S.rev)", 'id="undosv"', '"/api/arch/revert"'):
