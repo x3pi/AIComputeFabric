@@ -1,6 +1,7 @@
-"""The 'edit' stage of the pipeline: placed right after ArchViz rendering (`archviz`) so people refine the completed 3D
-model & interior by hand (drag/drop, search the collection, replace, delete). Saving from the editor creates a new
-revision; the stage itself only records what the hands changed (`edit/edit_summary.json`) so later steps can cite it."""
+"""The 'edit' stage of the pipeline: placed immediately after BIM build (`build`) so people refine the 3D model
+& interior by hand (drag/drop, search the collection, replace, delete) before automated compliance/clash/sun/structure
+checks and ArchViz rendering. Saving from the editor creates a new revision; the stage itself only records what the
+hands changed (`edit/edit_summary.json`) so later steps can cite it."""
 from __future__ import annotations
 
 import json

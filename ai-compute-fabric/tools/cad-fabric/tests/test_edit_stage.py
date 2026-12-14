@@ -18,10 +18,10 @@ class TestEditStage(unittest.TestCase):
     def _spec_bytes(self, rev):
         return open(os.path.join(self.pd, "revisions", rev, "design_spec.json"), "rb").read()
 
-    def test_the_step_is_in_the_flow_right_after_archviz_and_has_a_function(self):
+    def test_the_step_is_in_the_flow_right_after_build_and_has_a_function(self):
         ids = [s["id"] for s in D.load_flow(None)[0]["steps"]]
-        self.assertEqual(ids[ids.index("archviz") + 1], "edit")
-        self.assertLess(ids.index("build"), ids.index("archviz"))
+        self.assertEqual(ids[ids.index("build") + 1], "edit")
+        self.assertLess(ids.index("edit"), ids.index("codecheck"))
         self.assertIn("edit", D.STEP_FUNCS)
 
     def test_first_revision_has_nothing_to_compare_and_the_step_does_not_touch_the_design(self):

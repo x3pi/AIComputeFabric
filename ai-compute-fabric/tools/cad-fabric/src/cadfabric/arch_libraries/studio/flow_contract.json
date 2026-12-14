@@ -50,6 +50,19 @@
         "S3.4"
       ]
     },
+    "edit": {
+      "requires": [
+        "design_spec.json",
+        "build/design.ifc",
+        "build/element_map.json"
+      ],
+      "uses": [],
+      "produces": [
+        "edit/edit_summary.json"
+      ],
+      "evidence": "arch/edit_stage.py cần mô hình 3D đã dựng (build/building.glb sinh từ build/design.ifc) để kéo thả ngay sau Dựng BIM; đọc design_spec.json của revision và bản trước (change_set.compare); chỉ ghi edit/edit_summary.json, không sửa thiết kế",
+      "serves": []
+    },
     "codecheck": {
       "requires": [
         "design_spec.json",
@@ -140,19 +153,6 @@
         "archviz/renders/final"
       ],
       "evidence": "archviz.pipeline: các tệp build/ đọc có điều kiện (os.path.isfile)",
-      "serves": []
-    },
-    "edit": {
-      "requires": [
-        "design_spec.json",
-        "build/design.ifc",
-        "build/element_map.json"
-      ],
-      "uses": [],
-      "produces": [
-        "edit/edit_summary.json"
-      ],
-      "evidence": "arch/edit_stage.py cần mô hình 3D đã dựng (build/building.glb sinh từ build/design.ifc) để kéo thả; đọc design_spec.json của revision và bản trước (change_set.compare); chỉ ghi edit/edit_summary.json, không sửa thiết kế",
       "serves": []
     },
     "scorecard": {
