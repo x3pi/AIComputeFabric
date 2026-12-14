@@ -76,7 +76,7 @@ ENGINE_SPECS: dict[str, dict[str, Any]] = {
         "id": "hunyuan3d_2mv",
         "mode": "opensource_image",
         "label": "Hunyuan3D-2mini (GitHub Tencent — 1 ảnh → hình khối chi tiết, GPU)",
-        "description": "Mã nguồn mở của Tencent: hình khối sạch và chi tiết hơn TripoSR (đã so trên cùng ảnh ghế), chưa có texture; chạy ~2 phút/ảnh trên RTX 3060 12 GB. Giấy phép loại trừ EU, Anh, Hàn Quốc.",
+        "description": "Mã nguồn mở của Tencent: hình khối sạch và chi tiết hơn TripoSR (đã so trên cùng ảnh ghế), tự động chiếu màu từ ảnh mẫu (0 VRAM phụ); chạy ~2 phút/ảnh trên RTX 3060 12 GB. Giấy phép loại trừ EU, Anh, Hàn Quốc.",
         "supports_prompt": False,
         "supports_ref_image": False,
         "supports_multiview": False,
@@ -1114,6 +1114,23 @@ def _run_external_engine(engine_id: str, images_b64: dict[str, str], size_mm: li
         im.save(buf, format="PNG")
         views_clean_b64[k] = base64.b64encode(buf.getvalue()).decode("ascii")
 
+    raw_front = _decode_image_b64(images_b64["front"])
+
+    def _finish_glb(path: Path) -> Path:
+        if path.suffix.lower() != ".glb":
+            return path
+        if engine_id == "triposr":
+            yup = out_dir / "triposr_yup.glb"
+            zup_glb_to_yup(path, yup)
+            path = yup
+        colored = path.with_name(path.stem + "_colored.glb")
+        try:
+            if project_photo_colors_to_glb(path, colored, raw_front):
+                return colored
+        except Exception:  # noqa: BLE001
+            pass
+        return path
+
     out_glb = out_dir / f"{engine_id}_out.glb"
     if ext["kind"] == "http":
         req_url = ext["url"].rstrip("/")
@@ -1129,12 +1146,12 @@ def _run_external_engine(engine_id: str, images_b64: dict[str, str], size_mm: li
             raise RuntimeError(f"không kết nối được máy chủ {engine_id}: {exc}") from exc
         if raw[:4] == b"glTF":
             out_glb.write_bytes(raw)
-            return out_glb
+            return _finish_glb(out_glb)
         try:
             doc = json.loads(raw.decode("utf-8"))
             if doc.get("glb_base64"):
                 out_glb.write_bytes(base64.b64decode(doc["glb_base64"]))
-                return out_glb
+                return _finish_glb(out_glb)
         except Exception:  # noqa: BLE001
             pass
         raise RuntimeError(f"máy chủ {engine_id} không trả về tệp .glb hợp lệ")
@@ -1169,14 +1186,148 @@ def _run_external_engine(engine_id: str, images_b64: dict[str, str], size_mm: li
     if proc.returncode != 0:
         raise RuntimeError(f"{engine_id} lỗi (rc={proc.returncode}): {(proc.stderr or proc.stdout or '')[-300:]}")
     if out_glb.is_file():
-        return out_glb
+        return _finish_glb(out_glb)
     for cand in sorted(sub_out.rglob("*.glb")) + sorted(sub_out.rglob("*.obj")):
-        if engine_id == "triposr" and cand.suffix == ".glb":     # Z-up -> Y-up
-            fixed = out_dir / "triposr_yup.glb"
-            zup_glb_to_yup(cand, fixed)
-            return fixed
-        return cand
+        return _finish_glb(cand)
     raise RuntimeError(f"{engine_id} chạy xong nhưng không xuất tệp .glb/.obj")
+
+
+def project_photo_colors_to_glb(src: Path, dst: Path, rgba_img) -> bool:
+    """Orthographically project segmented front-photo colors onto untextured `.glb` vertex `COLOR_0`.
+    Leaves models that already ship `COLOR_0` vertex colors or `baseColorTexture` materials untouched."""
+    import numpy as np
+    from PIL import Image
+    from scipy import ndimage
+
+    raw = Path(src).read_bytes()
+    if raw[:4] != b"glTF" or len(raw) < 20:
+        Path(dst).write_bytes(raw)
+        return False
+    jlen, jtype = struct.unpack_from("<II", raw, 12)
+    if jtype != 0x4E4F534A:
+        Path(dst).write_bytes(raw)
+        return False
+    doc = json.loads(raw[20:20 + jlen].decode("utf-8"))
+    off = 20 + jlen
+    bin_chunk = None
+    if off + 8 <= len(raw):
+        blen, btype = struct.unpack_from("<II", raw, off)
+        if btype == 0x004E4942:
+            bin_chunk = bytearray(raw[off + 8:off + 8 + blen])
+    if bin_chunk is None:
+        Path(dst).write_bytes(raw)
+        return False
+
+    mats = doc.get("materials") or []
+    prims_to_paint = []
+    for mesh in doc.get("meshes") or []:
+        for prim in mesh.get("primitives") or []:
+            attrs = prim.get("attributes") or {}
+            if "POSITION" not in attrs:
+                continue
+            if "COLOR_0" in attrs:
+                Path(dst).write_bytes(raw)
+                return False
+            mi = prim.get("material")
+            if mi is not None and 0 <= mi < len(mats):
+                btex = ((mats[mi].get("pbrMetallicRoughness") or {}).get("baseColorTexture"))
+                if btex is not None:
+                    Path(dst).write_bytes(raw)
+                    return False
+            prims_to_paint.append(prim)
+
+    if not prims_to_paint:
+        Path(dst).write_bytes(raw)
+        return False
+
+    crop_rgb, mask_grid = _extract_silhouette(rgba_img, grid_n=128)
+    arr_rgb = np.asarray(crop_rgb, dtype=np.float32)
+    fg_256 = np.asarray(
+        Image.fromarray(mask_grid.astype(np.uint8) * 255, mode="L").resize((crop_rgb.width, crop_rgb.height), Image.Resampling.NEAREST),
+        dtype=np.uint8,
+    ) > 127
+    if not np.any(fg_256):
+        fg_256 = np.ones((crop_rgb.height, crop_rgb.width), dtype=bool)
+    nn_idx = ndimage.distance_transform_edt(~fg_256, return_distances=False, return_indices=True)
+    sampled_rgb = arr_rgb[nn_idx[0], nn_idx[1]]
+
+    # Overall mesh bounds across all primitives so multi-primitive models align cohesively
+    bmin = [1e30, 1e30, 1e30]
+    bmax = [-1e30, -1e30, -1e30]
+    accessors = doc.setdefault("accessors", [])
+    buffer_views = doc.setdefault("bufferViews", [])
+    prim_verts = []
+    for prim in prims_to_paint:
+        acc = accessors[prim["attributes"]["POSITION"]]
+        if acc.get("componentType") != 5126 or acc.get("type") != "VEC3":
+            continue
+        bv = buffer_views[acc["bufferViewIndex"] if "bufferViewIndex" in acc else acc["bufferView"]]
+        base = int(bv.get("byteOffset", 0)) + int(acc.get("byteOffset", 0))
+        stride = int(bv.get("byteStride") or 12)
+        cnt = int(acc["count"])
+        pts = [struct.unpack_from("<3f", bin_chunk, base + i * stride) for i in range(cnt)]
+        for x, y, z in pts:
+            if x < bmin[0]: bmin[0] = x
+            if y < bmin[1]: bmin[1] = y
+            if z < bmin[2]: bmin[2] = z
+            if x > bmax[0]: bmax[0] = x
+            if y > bmax[1]: bmax[1] = y
+            if z > bmax[2]: bmax[2] = z
+        prim_verts.append((prim, pts))
+
+    if not prim_verts:
+        Path(dst).write_bytes(raw)
+        return False
+
+    span_x = max(1e-5, bmax[0] - bmin[0])
+    span_y = max(1e-5, bmax[1] - bmin[1])
+    span_z = max(1e-5, bmax[2] - bmin[2])
+    ih, iw = sampled_rgb.shape[:2]
+
+    # Ensure neutral material so baseColorFactor preserves vertex colors accurately
+    neutral_mat = {
+        "name": "CADFabric_PhotoProjected",
+        "pbrMetallicRoughness": {"baseColorFactor": [1.0, 1.0, 1.0, 1.0], "metallicFactor": 0.06, "roughnessFactor": 0.64},
+        "doubleSided": True,
+    }
+    mat_idx = len(mats)
+    mats.append(neutral_mat)
+    doc["materials"] = mats
+
+    for prim, pts in prim_verts:
+        while len(bin_chunk) % 4:
+            bin_chunk.append(0)
+        bv_off = len(bin_chunk)
+        col_bytes = bytearray(len(pts) * 12)
+        for i, (x, y, z) in enumerate(pts):
+            u = min(1.0, max(0.0, (x - bmin[0]) / span_x))
+            v = min(1.0, max(0.0, 1.0 - (y - bmin[1]) / span_y))
+            px = min(iw - 1, max(0, int(round(u * (iw - 1)))))
+            py = min(ih - 1, max(0, int(round(v * (ih - 1)))))
+            r, g, b = sampled_rgb[py, px]
+            shade = 0.88 + 0.12 * min(1.0, max(0.0, (z - bmin[2]) / span_z))
+            lr = min(1.0, max(0.0, (float(r) / 255.0) ** 2.2 * shade))
+            lg = min(1.0, max(0.0, (float(g) / 255.0) ** 2.2 * shade))
+            lb = min(1.0, max(0.0, (float(b) / 255.0) ** 2.2 * shade))
+            struct.pack_into("<3f", col_bytes, i * 12, lr, lg, lb)
+        bin_chunk.extend(col_bytes)
+        bv_idx = len(buffer_views)
+        buffer_views.append({"buffer": 0, "byteOffset": bv_off, "byteLength": len(col_bytes), "target": 34962})
+        acc_idx = len(accessors)
+        accessors.append({"bufferView": bv_idx, "componentType": 5126, "count": len(pts), "type": "VEC3"})
+        prim.setdefault("attributes", {})["COLOR_0"] = acc_idx
+        prim["material"] = mat_idx
+
+    while len(bin_chunk) % 4:
+        bin_chunk.append(0)
+    if doc.get("buffers"):
+        doc["buffers"][0]["byteLength"] = len(bin_chunk)
+    new_json = json.dumps(doc, separators=(",", ":")).encode("utf-8")
+    new_json += b" " * ((4 - len(new_json) % 4) % 4)
+    total = 12 + 8 + len(new_json) + 8 + len(bin_chunk)
+    out = struct.pack("<4sII", b"glTF", 2, total) + struct.pack("<II", len(new_json), 0x4E4F534A) + new_json + struct.pack("<II", len(bin_chunk), 0x004E4942) + bytes(bin_chunk)
+    Path(dst).write_bytes(out)
+    return True
 
 
 # ---------------------------------------------------------------- Unified Save-to-Collection Pipeline

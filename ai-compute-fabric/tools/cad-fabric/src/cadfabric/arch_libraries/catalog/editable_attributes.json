@@ -88,7 +88,7 @@
       "target": "finish_hex",
       "op": "set_finish",
       "implemented": true,
-      "help_vi": "Màu của riêng món này trong mô hình 3D sau khi lưu (không đổi bảng màu chung của công trình; chưa vào ảnh render ArchViz)"
+      "help_vi": "Màu hoàn thiện của riêng món này — hiện trực tiếp trong 3D và áp dụng vào cả ảnh diễn họa ArchViz (không đổi bảng màu chung của công trình)"
     },
     "elev_cm": {
       "label_vi": "Cao so với sàn",

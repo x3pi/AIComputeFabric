@@ -58,7 +58,7 @@ Quy tắc kiểm soát (chế độ `contract` trong tài liệu luồng: `enfor
 
 | Module | Việc |
 |---|---|
-| `dashboard.py` | cấu hình luồng (nạp/kiểm/lưu), cài đặt các bước (`STEP_FUNCS`, 12 bước từ 2026-12-12), trạng thái từ đĩa, `run_flow`, vai AI, mẫu 3D (`asset_slots`). Còn ~760 dòng (trước đây ~1130) |
+| `dashboard.py` | cấu hình luồng (nạp/kiểm/lưu), cài đặt các bước (`STEP_FUNCS`, 17 bước cập nhật 2026-12-14), trạng thái từ đĩa, `run_flow`, vai AI, mẫu 3D (`asset_slots`). Còn ~760 dòng (trước đây ~1130) |
 | `flow_contract.py` | hợp đồng vào/ra (mục 2) |
 | `flow_runs.py` | lịch sử chạy: nhật ký sự kiện, dấu vân tay đầu ra, run còn sống không, rerun, dọn |
 | `flow_locks.py` | khoá phần tử |
@@ -99,7 +99,7 @@ Bộ chạy luồng (`arch/dashboard.py`: tệp bước nhiều lớp, lịch s�
 
 | Hồ sơ | Bước (id duy nhất toàn hệ thống) | Tệp bước của dự án | Thư mục làm việc |
 |---|---|---|---|
-| `arch` Kiến trúc & BIM | `interior … package` (12 bước, mục 2) | `flow_steps.json` | `revisions/revN/` (trạng thái ở `revisions/revN/flow/`) |
+| `arch` Kiến trúc & BIM | `interior … package` (17 bước, mục 2) | `flow_steps.json` | `revisions/revN/` (trạng thái ở `revisions/revN/flow/`) |
 | `mech` Cơ khí (CadQuery) | `mech_plan`, `mech_requirements`, `mech_approve` (điểm dừng chờ người), `mech_build`, `mech_check`, `mech_audit`, `mech_export`, `mech_render`, `mech_animate` | `flow_steps.mech.json` | chính thư mục dự án (phiên bản duy nhất `main`; trạng thái ở `flow/`) |
 
 **Chọn đường ống:** `<dự án>/pipeline.json` `{"active": "mech"}`. Chưa có tệp thì nhận ra theo nội dung thư mục (`revisions/` → arch; `spec.md`/`plan.py`/`part.py`/`request.md` → mech); mơ hồ hoặc trống thì giữ mặc định cũ là arch. Đổi đường ống chỉ ghi tệp đó: bước, trạng thái và lịch sử của đường ống kia nằm riêng nên đổi lại là thấy nguyên. Cách đổi: ô chọn trên đầu `/studio`, `cadfabric pipeline use <id>`, hoặc `POST /api/pipelines/select`.
@@ -170,9 +170,9 @@ Tất cả sinh từ **cùng một `design_spec.json`** với IFC; thư mục `r
 
 **Chưa vẽ** (ghi cả trên bản vẽ): phần nhìn thấy phía sau mặt cắt, kết cấu mái, chi tiết cầu thang (chỉ có sơ đồ), cửa trên tường chéo. Khoảng cách thoát nạn là đường chim bay: **cận dưới** của đường đi thực.
 
-## Giai đoạn "Chỉnh sửa" (edit) trong đường ống (13/12/2026)
+## Giai đoạn "Chỉnh sửa" (edit) trong đường ống (cập nhật 14/12/2026)
 
-Chỉnh sửa bằng tay (trang `/choose`: kéo thả, tìm món trong bộ sưu tập, thay, bỏ, xoay) là **một bước của đường ống**, đứng **sau `archviz`** (Diễn họa), khi mô hình 3D và phối cảnh máy dựng đã hoàn thiện; vẫn cần `build/building.glb` từ bước Dựng BIM, nên bước này chỉ chạy được khi bản đó đã có `build/building.glb`; chưa có thì bước báo lỗi rõ "chạy Dựng BIM trước" và nút mở trình chỉnh sửa trên /studio bị khoá.
+Chỉnh sửa bằng tay (trang `/choose`: kéo thả, tìm món trong bộ sưu tập, thay, bỏ, xoay, cao độ sàn, chuyển tầng, màu hoàn thiện riêng) là **Bước 4 của đường ống**, đứng **ngay sau `build` (Dựng BIM)** và **trước các bước tự kiểm tra (`codecheck`, `coordination`, `sun`, `structure`) + diễn họa (`render`, `archviz`)**. Khi người dùng sửa xong và chốt bản mới, chuỗi kiểm tra kỹ thuật và diễn họa tự động chạy trên đúng bố cục đã sửa; nếu bản đó chưa có `build/building.glb` thì bước báo lỗi rõ "chạy Dựng BIM trước" và nút mở trình chỉnh sửa trên `/studio` bị khoá.
 
 - Bước `edit` (`arch/edit_stage.py`) **không sửa thiết kế**: nó ghi `edit/edit_summary.json` (thêm/bỏ/sửa gì so với bản trước, ai sửa, còn bao nhiêu thay đổi trong giỏ chưa lưu). Chạy cả luồng thì bước này chỉ ghi nhận.
 - Việc sửa thật vẫn đi qua giỏ → 💾 Lưu (`change_set.commit`): tạo bản mới, dựng lại (`build`) và **ghi luôn `edit_summary.json` của bản mới**, nên trên `/studio` bước Chỉnh sửa hiện đã xong cho bản đó.
@@ -186,4 +186,4 @@ Chỉnh sửa bằng tay (trang `/choose`: kéo thả, tìm món trong bộ sưu
 1. **Đổi đối tượng**: thay bằng chi tiết khác trong danh mục, giữ vị trí và hướng (mẫu cùng nhóm, rẻ hơn/đắt hơn, tìm từ bộ sưu tập). Đổi tivi 55 sang 65 cũng như đổi giường, cửa.
 2. **Đổi thuộc tính**: chỉnh thông số của chính chi tiết (X, Y, xoay; cửa: vị trí trên tường).
 
-Mỗi loại chi tiết (`by_category`) hoặc từng mã (`by_sku`) khai nó có những kiểu đổi đối tượng và thuộc tính nào; thêm loại mới là thêm một dòng dữ liệu. Trình chỉnh sửa vẽ bảng từ dữ liệu này (`furnish.state` gắn `edit` cho từng món/cửa), việc áp dụng đi qua `POST /api/arch/furnish/propose` với `kind: "attr"` rồi cùng cổng kiểm với kéo thả. Chỉ khai điều mã đã làm được (`implemented`); `tests/test_edit_schema.py` kiểm tệp khớp với mã và danh mục. Chưa có thuộc tính màu/vật liệu riêng từng chi tiết (màu sơn vẫn là bảng màu chung của công trình).
+Mỗi loại chi tiết (`by_category`) hoặc từng mã (`by_sku`) khai nó có những kiểu đổi đối tượng và thuộc tính nào; thêm loại mới là thêm một dòng dữ liệu. Trình chỉnh sửa vẽ bảng từ dữ liệu này (`furnish.state` gắn `edit` cho từng món/cửa), việc áp dụng đi qua `POST /api/arch/furnish/propose` với `kind: "attr"` rồi cùng cổng kiểm với kéo thả. Chỉ khai điều mã đã làm được (`implemented`); `tests/test_edit_schema.py` kiểm tệp khớp với mã và danh mục. Đã hỗ trợ đầy đủ **độ cao so với sàn (`elev_cm`)**, **chuyển tầng trực tiếp**, và **màu hoàn thiện riêng từng món (`finish_hex`)** (xem trực tiếp trong 3D và áp dụng vào ảnh diễn họa ArchViz; màu tường/mái tổng thể vẫn theo bảng màu công trình).

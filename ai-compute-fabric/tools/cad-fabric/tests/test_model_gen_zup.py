@@ -88,3 +88,61 @@ class TestHunyuanWiring(unittest.TestCase):
             with mock.patch.dict("os.environ", {"CADFABRIC_HUNYUAN3D_DIR": str(d)}):
                 ext = model_gen._resolve_external_engine("hunyuan3d_2mv", {})
             self.assertTrue(ext is None or ext["kind"] == "repo_dir")
+
+
+class TestPhotoColorProjection(unittest.TestCase):
+    def test_projects_top_and_bottom_photo_colors_onto_untextured_glb(self):
+        from PIL import Image
+        im = Image.new("RGBA", (64, 64), (255, 255, 255, 0))
+        for y in range(10, 54):
+            for x in range(14, 50):
+                im.putpixel((x, y), (220, 40, 30, 255) if y < 32 else (30, 90, 210, 255))
+        pts = [(0.0, 0.9, 0.0), (0.5, 0.9, 0.2), (0.0, 0.1, 0.0), (0.5, 0.1, 0.2)]
+        with tempfile.TemporaryDirectory() as td:
+            src, dst = Path(td) / "clay.glb", Path(td) / "painted.glb"
+            src.write_bytes(_glb(pts))
+            changed = model_gen.project_photo_colors_to_glb(src, dst, im)
+            self.assertTrue(changed)
+            raw = dst.read_bytes()
+            jlen = struct.unpack_from("<I", raw, 12)[0]
+            doc = json.loads(raw[20:20 + jlen])
+            prim = doc["meshes"][0]["primitives"][0]
+            self.assertIn("COLOR_0", prim["attributes"])
+            cacc = doc["accessors"][prim["attributes"]["COLOR_0"]]
+            bv = doc["bufferViews"][cacc["bufferView"]]
+            boff = 20 + jlen + 8 + bv["byteOffset"]
+            top_c = struct.unpack_from("<3f", raw, boff)
+            bot_c = struct.unpack_from("<3f", raw, boff + 2 * 12)
+            self.assertGreater(top_c[0], top_c[2])
+            self.assertGreater(bot_c[2], bot_c[0])
+
+    def test_leaves_existing_color0_glb_untouched(self):
+        from PIL import Image
+        im = Image.new("RGBA", (32, 32), (10, 200, 10, 255))
+        pts = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
+        bin_ = b"".join(struct.pack("<3f", *p) for p in pts) + b"".join(struct.pack("<3f", 1.0, 1.0, 1.0) for _ in pts)
+        doc = {
+            "asset": {"version": "2.0"},
+            "buffers": [{"byteLength": len(bin_)}],
+            "bufferViews": [
+                {"buffer": 0, "byteOffset": 0, "byteLength": 36},
+                {"buffer": 0, "byteOffset": 36, "byteLength": 36},
+            ],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]},
+                {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
+            ],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "COLOR_0": 1}}]}],
+            "nodes": [{"mesh": 0}],
+            "scenes": [{"nodes": [0]}],
+            "scene": 0,
+        }
+        j = json.dumps(doc).encode()
+        j += b" " * ((4 - len(j) % 4) % 4)
+        b = bin_ + b"\x00" * ((4 - len(bin_) % 4) % 4)
+        raw_colored = struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(j) + 8 + len(b)) + struct.pack("<II", len(j), 0x4E4F534A) + j + struct.pack("<II", len(b), 0x004E4942) + b
+        with tempfile.TemporaryDirectory() as td:
+            src, dst = Path(td) / "colored.glb", Path(td) / "out.glb"
+            src.write_bytes(raw_colored)
+            self.assertFalse(model_gen.project_photo_colors_to_glb(src, dst, im))
+            self.assertEqual(dst.read_bytes(), raw_colored)

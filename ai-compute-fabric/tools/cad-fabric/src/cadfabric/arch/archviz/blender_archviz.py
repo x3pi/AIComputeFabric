@@ -397,6 +397,44 @@ def _apply_asset_finishes(material_mapping: dict, rules: dict) -> list:
     return sorted(done)
 
 
+def _apply_fixture_finishes(spec: dict) -> list:
+    """Apply per-fixture custom `finish_hex` (#RRGGBB) colours from `design_spec.json` onto scene objects cleanly."""
+    import re as _re
+    want = {}
+    for fx in (spec or {}).get("fixtures") or []:
+        fid = str(fx.get("id") or "").strip()
+        hx = str(fx.get("finish_hex") or "").strip()
+        if fid and _re.fullmatch(r"#[0-9A-Fa-f]{6}", hx):
+            want[fid] = hx.upper()
+    if not want:
+        return []
+    done = []
+    for fid, hx in want.items():
+        r_s, g_s, b_s = int(hx[1:3], 16) / 255.0, int(hx[3:5], 16) / 255.0, int(hx[5:7], 16) / 255.0
+        lin = (pow(r_s, 2.2), pow(g_s, 2.2), pow(b_s, 2.2), 1.0)
+        matched = [ob for ob in bpy.data.objects if ob.type == "MESH" and (ob.name == fid or ob.name.startswith(fid + "_"))]
+        if not matched:
+            continue
+        cloned_mats = {}
+        for ob in matched:
+            for idx, mat in enumerate(ob.data.materials):
+                if not mat or not mat.use_nodes:
+                    continue
+                nm = cloned_mats.get(mat.name)
+                if nm is None:
+                    nm = mat.copy()
+                    nm.name = f"{mat.name}__{fid}"
+                    for n in nm.node_tree.nodes:
+                        if n.type == "BSDF_PRINCIPLED":
+                            for lk in list(n.inputs["Base Color"].links):
+                                nm.node_tree.links.remove(lk)
+                            n.inputs["Base Color"].default_value = lin
+                    cloned_mats[mat.name] = nm
+                ob.data.materials[idx] = nm
+        done.append(f"{fid}: {hx}")
+    return sorted(done)
+
+
 def _apply_material_color_overrides(rules: dict) -> list:
     """Recolour materials (incl. downloaded 3D models) from data: HSV (hue shift, saturation, value multipliers)
     then an optional mix toward `mix_hex` by `mix`. Works on a texture-driven Base Color (node chain) or a flat one."""
@@ -1617,6 +1655,7 @@ def run_archviz_job(job: dict) -> dict:
 
     # Data-driven recolouring (archviz_rules.material_color_overrides), after every material/model is in the scene.
     inst_stats["asset_finishes"] = _apply_asset_finishes(material_mapping, av_rules)
+    inst_stats["fixture_finishes"] = _apply_fixture_finishes(spec)
     inst_stats["material_color_overrides"] = _apply_material_color_overrides(av_rules)
 
     # 3A. DAYLIGHT SUITE (`01..09`) — Exact pixel-identical cameras to baseline for true A/B comparison!

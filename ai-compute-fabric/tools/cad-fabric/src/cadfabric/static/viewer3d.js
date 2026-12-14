@@ -222,6 +222,8 @@ export function parseGlb(buffer, opts = {}) {
     return new THREE.MeshStandardMaterial(matOpts);
   });
   const defaultMat = new THREE.MeshStandardMaterial({ color: 0x8d9db0, metalness: 0.15, roughness: 0.55, side: THREE.DoubleSide });
+  const defaultVtxMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.08, roughness: 0.62, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const vtxMatCache = new Map();
   const dark = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
   const edgeMat = new THREE.LineBasicMaterial({ color: dark ? 0x0b0c0e : 0x1e2228, transparent: true, opacity: 0.32 });
 
@@ -254,6 +256,17 @@ export function parseGlb(buffer, opts = {}) {
         const uv = _readAccessor(gltf, ab, binOff, binLen, attrs.TEXCOORD_0);
         if (uv) g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
       }
+      let hasVtxColor = false;
+      if (attrs.COLOR_0 !== undefined) {
+        const cAcc = (gltf.accessors || [])[attrs.COLOR_0];
+        const col = _readAccessor(gltf, ab, binOff, binLen, attrs.COLOR_0);
+        if (col && cAcc) {
+          const itemSize = cAcc.type === "VEC4" ? 4 : 3;
+          const isInt = col instanceof Uint8Array || col instanceof Uint16Array;
+          g.setAttribute("color", new THREE.BufferAttribute(col, itemSize, isInt));
+          hasVtxColor = true;
+        }
+      }
       g.computeBoundingBox();
       g.computeBoundingSphere();
       g.userData.bvh = bvh;
@@ -269,7 +282,20 @@ export function parseGlb(buffer, opts = {}) {
           edgeGeom.boundingSphere = g.boundingSphere ? g.boundingSphere.clone() : null;
         }
       }
-      const mat = pr.material !== undefined && materials[pr.material] ? materials[pr.material] : defaultMat;
+      let mat = pr.material !== undefined && materials[pr.material] ? materials[pr.material] : defaultMat;
+      if (hasVtxColor) {
+        if (mat === defaultMat) {
+          mat = defaultVtxMat;
+        } else {
+          let vc = vtxMatCache.get(pr.material);
+          if (!vc) {
+            vc = mat.clone();
+            vc.vertexColors = true;
+            vtxMatCache.set(pr.material, vc);
+          }
+          mat = vc;
+        }
+      }
       prims.push({ geometry: g, edgeGeom, material: mat, vCount, triCount });
     }
     return prims;
@@ -377,7 +403,7 @@ export function parseGlb(buffer, opts = {}) {
   }
   const clip = tracks.length ? new THREE.AnimationClip("motion", maxDuration || 1, tracks) : null;
   const partCount = partsMap.size || (gltf.meshes || []).length;
-  return { root, clip, partCount, partsMap, materials, edgeMat, defaultMat, totalTris, textures };
+  return { root, clip, partCount, partsMap, materials, edgeMat, defaultMat, extraMaterials: [defaultVtxMat, ...vtxMatCache.values()], totalTris, textures };
 }
 
 function _geometryFromStlData(data) {
@@ -871,8 +897,9 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   const hlMeshMats = new Map(); // cached highlight material clones keyed by baseMat.uuid + mode
 
   const getHighlightMat = (m, isSel) => {
-    const baseMat = m.userData.baseMat || m.material;
-    const key = baseMat.uuid + (isSel ? ":s" : ":h");
+    const baseMat = m.userData.colorMat || m.userData.baseMat || m.material;
+    const hexKey = m.userData.colorHex || "";
+    const key = baseMat.uuid + ":" + hexKey + (isSel ? ":s" : ":h");
     let hm = hlMeshMats.get(key);
     if (!hm) {
       hm = baseMat.clone();
@@ -970,7 +997,8 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
         const entry = parsed.partsMap.get(pid);
         if (!entry) continue;
         for (const m of entry.meshes) {
-          if (m.userData.baseMat) m.material = m.userData.baseMat;
+          const restMat = m.userData.colorMat || m.userData.baseMat;
+          if (restMat) m.material = restMat;
         }
         for (const e of entry.edges) {
           if (e.userData.baseMat) e.material = e.userData.baseMat;
@@ -1004,7 +1032,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     scene.updateMatrixWorld(true);
     const groups = new Map();
     for (const entry of parsed.partsMap.values()) {
-      if (!entry.wrap.visible || (entry.userOff && entry.userOff.lengthSq() > 0) || entry.userRotated || entry === (dragState && dragState.entry)) continue;
+      if (!entry.wrap.visible || (entry.userOff && entry.userOff.lengthSq() > 0) || entry.userRotated || entry.userColor || entry === (dragState && dragState.entry)) continue;
       for (const m of entry.meshes) {
         const bm = m.userData.baseMat;
         if (!bm || bm.transparent || !m.geometry.attributes.position) continue;      // glass keeps its own order: merged transparency would sort wrongly
@@ -2850,7 +2878,8 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
         const tint = g.state === "ok" ? 0x22c55e : g.state === "bad" ? 0xef4444 : 0;
         const parts = Array.isArray(g.parts) && g.parts.length ? g.parts : [[0, 0, 0, 1, 1, 1, "#f59e0b"]];
         const glbUrl = g.glb_url ? String(g.glb_url) : "";
-        const sig = JSON.stringify([Math.round(g.w), Math.round(g.d), Math.round(g.h), parts, glbUrl, String(g.state || "")]);
+        const gColor = g.color ? String(g.color).toUpperCase() : "";
+        const sig = JSON.stringify([Math.round(g.w), Math.round(g.d), Math.round(g.h), parts, glbUrl, String(g.state || ""), gColor]);
         const prevNode = g.id ? existingById.get(g.id) : null;
         if (prevNode && prevNode.userData && prevNode.userData.ghostSig === sig && (!g.id || g.id === "preview" || g.state || parsed.partsMap.has(g.id))) {
           const prevBody = prevNode.userData.body;
@@ -2890,11 +2919,14 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
           const vis = buildGlbVisual(readyProto, g.w, g.d, g.h, k, { transparent: !!tint, opacity: tint ? 0.78 : 1.0, depthWrite: !tint });
           body.add(vis.grp);
           meshes = vis.meshes;
+          if (gColor) {
+            for (const m of meshes) { if (m.material && m.material.color) m.material.color.set(gColor); }
+          }
         } else {
           for (const p of parts) {                  // a small model made of coloured boxes in the item's real proportions
             const [x0, y0, z0, x1, y1, z1] = p.map(Number);
             const geo = new THREE.BoxGeometry(Math.max(x1 - x0, 0.01) * g.w * k, Math.max(z1 - z0, 0.01) * g.h * k, Math.max(y1 - y0, 0.01) * g.d * k);
-            const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(String(p[6] || "#b8bfc7")), roughness: 0.7, metalness: 0.05, transparent: !!tint || g.id === "preview", opacity: g.id === "preview" ? 0.5 : tint ? 0.78 : 1 });
+            const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(gColor || String(p[6] || "#b8bfc7")), roughness: 0.7, metalness: 0.05, transparent: !!tint || g.id === "preview", opacity: g.id === "preview" ? 0.5 : tint ? 0.78 : 1 });
             if (tint) { mat.emissive = new THREE.Color(tint); mat.emissiveIntensity = 0.35; }
             const mesh = new THREE.Mesh(geo, mat);
             mesh.position.set(((x0 + x1) / 2 - 0.5) * g.w * k, ((z0 + z1) / 2 - 0.5) * g.h * k, -((y0 + y1) / 2 - 0.5) * g.d * k);
@@ -2940,13 +2972,24 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
               }
               const vis = buildGlbVisual(proto, gItem.w, gItem.d, gItem.h, k, { transparent: !!tint, opacity: tint ? 0.78 : 1.0, depthWrite: !tint });
               for (const m of vis.meshes) {
-                m.name = gItem.id; m.userData.partId = gItem.id; m.userData.baseMat = m.material;
+                m.name = gItem.id; m.userData.partId = gItem.id;
+                if (gItem.color && m.material && m.material.color) m.material.color.set(String(gItem.color));
+                m.userData.baseMat = m.material;
                 m.userData.origEm = m.material.emissive ? m.material.emissive.clone() : new THREE.Color(0);
                 m.userData.origEmI = m.material.emissiveIntensity || 0;
               }
               body.add(vis.grp);
               entry.meshes = vis.meshes;
               entry.edges = [];
+              if (entry.userColor) {
+                for (const m of entry.meshes) {
+                  const cm = m.userData.baseMat.clone();
+                  cm.color.set(entry.userColor);
+                  m.userData.colorMat = cm;
+                  m.userData.colorHex = entry.userColor;
+                  m.material = cm;
+                }
+              }
               applyVisibility();
               applyHighlight();
               worldVersion++; helperBoxesDirty = true;
@@ -2958,6 +3001,33 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       worldVersion++; visVersion++; helperBoxesDirty = true;
       if (selectedId && !parsed.partsMap.has(selectedId)) selectedId = null;
       if (gizSyncHook) gizSyncHook();
+      kickLoop(0);
+    },
+    setPartColors(map) {                        // {id: "#RRGGBB"} per-part finish color override ("" clears)
+      let changed = false;
+      const m = map && typeof map === "object" ? map : {};
+      for (const [id, entry] of parsed.partsMap) {
+        const raw = Object.prototype.hasOwnProperty.call(m, id) ? String(m[id] || "").trim().toUpperCase() : "";
+        const hex = /^#[0-9A-F]{6}$/.test(raw) ? raw : "";
+        if ((entry.userColor || "") === hex) continue;
+        entry.userColor = hex;
+        changed = true;
+        for (const mesh of entry.meshes) {
+          if (hex) {
+            if (!mesh.userData.colorMat) mesh.userData.colorMat = mesh.userData.baseMat.clone();
+            mesh.userData.colorMat.color.set(hex);
+            mesh.userData.colorHex = hex;
+            mesh.material = mesh.userData.colorMat;
+          } else {
+            if (mesh.userData.colorMat) { mesh.userData.colorMat.dispose(); mesh.userData.colorMat = null; }
+            mesh.userData.colorHex = "";
+            mesh.material = mesh.userData.baseMat;
+          }
+        }
+      }
+      if (!changed) return;
+      visVersion++;
+      applyHighlight();
       kickLoop(0);
     },
     setPartHidden(id, hidden) {
@@ -3180,10 +3250,11 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       for (const hm of hlMeshMats.values()) hm.dispose();
       hlMeshMats.clear();
       renderer.dispose();
-      parsed.root.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+      parsed.root.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.userData && o.userData.colorMat) o.userData.colorMat.dispose(); });
       grid.geometry.dispose();
       grid.material.dispose();
       parsed.materials.forEach((m) => m.dispose());
+      if (parsed.extraMaterials) parsed.extraMaterials.forEach((m) => m && m.dispose && m.dispose());
       if (parsed.textures) parsed.textures.forEach((t) => t && t.dispose && t.dispose());
       parsed.edgeMat.dispose();
       parsed.defaultMat.dispose();

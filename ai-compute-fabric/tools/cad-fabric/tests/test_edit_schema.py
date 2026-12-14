@@ -172,10 +172,15 @@ class TestFinishColour(unittest.TestCase):
 
     def test_the_colour_reaches_the_3d_file_materials(self):
         import inspect
+        from pathlib import Path
         from cadfabric.arch import viewer_bridge
         src = inspect.getsource(viewer_bridge.export_glb_and_element_map)
         self.assertIn('"finish_hex": item.get("finish_hex")', src)
         self.assertIn("finish_mats", src)
+        av_path = Path(__file__).resolve().parents[1] / "src" / "cadfabric" / "arch" / "archviz" / "blender_archviz.py"
+        av_src = av_path.read_text(encoding="utf-8")
+        self.assertIn("def _apply_fixture_finishes", av_src)
+        self.assertIn("_apply_fixture_finishes(spec)", av_src)
 
 
 class TestProposeAttr(unittest.TestCase):

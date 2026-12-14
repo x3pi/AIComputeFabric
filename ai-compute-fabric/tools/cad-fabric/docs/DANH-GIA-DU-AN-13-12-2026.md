@@ -87,3 +87,12 @@ Khách sạn boutique 5 tầng, lô 10 × 26 m, có thang máy và quầy lễ t
 3. 2–3 người trong văn phòng làm thử một dự án thật; ghi lại chỗ họ vấp (không phỏng vấn trước).
 4. Kiểm tay giao diện `/studio` trên trình duyệt thật và trên Windows.
 5. Chạy 16/16 bước và tách PR theo chủ đề; push **chỉ khi chủ dự án đồng ý**.
+
+## 8. Cập nhật kiểm chứng (14/12/2026)
+
+| Hạng mục tồn đọng (13/12) | Trạng thái 14/12/2026 | Bằng chứng ĐO |
+|---|---|---|
+| Lô 9 m của `mini_hotel` trượt cổng lưu thông A1 | **Đã khắc phục** (`atrium_dropped_for_hall_passage`) | Đạt 8 m / 9 m / 10 m (`all_ok=True`; `test_party_walls_and_hall.py`, `test_lift_reception.py` 16/16 OK) |
+| Thiếu mẫu 3D thật cho quầy lễ tân | **Đã có** mẫu đóng gói `furn_lobby_reception_3200.glb` | Đã gắn `bundled_glb` trong `base_catalog.json` cho `FURN-LOBBY-RECEPTION-3200` |
+| Thứ tự đường ống & nhãn Bước 1 | **Đã hoàn thiện 17 bước**: Bước 1 `Đề bài & phong cách`, Bước 4 `Chỉnh sửa 3D` ngay sau `Dựng BIM` | `105/105` unit + `4/4` Playwright E2E OK; tài liệu hợp đồng khớp tự động |
+| Tạo mẫu 3D & tùy biến vật liệu | **Đã tích hợp** TripoSR, Hunyuan3D-2mini (+ chiếu màu ảnh `COLOR_0`), xem 3D xoay 360°, đổi màu hoàn thiện từng món sống trong 3D & ArchViz | Kiểm thử tự động + xác minh trực tiếp trên Chrome (RTX 3060 12 GB) |
