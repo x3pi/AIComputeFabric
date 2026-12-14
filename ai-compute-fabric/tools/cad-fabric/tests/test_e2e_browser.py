@@ -586,6 +586,16 @@ class EditorAndStudioE2ETests(unittest.TestCase):
             self.assertGreater(cbox["width"], 200)
             self.assertGreater(cbox["height"], 200)
             page.locator('#dlg3d [data-v3v="front"]').click()
+            # Drag-rotate smoothly inside open dialog (no RAF block), toggle auto-rotate & adjust brightness
+            page.mouse.move(cbox["x"] + cbox["width"] * 0.5, cbox["y"] + cbox["height"] * 0.5)
+            page.mouse.down()
+            page.mouse.move(cbox["x"] + cbox["width"] * 0.72, cbox["y"] + cbox["height"] * 0.42, steps=6)
+            page.mouse.up()
+            page.locator("#dlg3d #v3dSpin").click()
+            self.assertIn("on", page.locator("#dlg3d #v3dSpin").get_attribute("class") or "")
+            page.wait_for_timeout(160)
+            page.locator("#dlg3d #v3dBright").fill("1.7")
+            page.locator("#dlg3d #v3dBright").dispatch_event("input")
             page.locator('#dlg3d [data-v3s="wireframe"]').click()
             page.locator("#dlg3d #v3dClose").click()
 

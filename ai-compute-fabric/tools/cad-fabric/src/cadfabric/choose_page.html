@@ -953,10 +953,12 @@ function bindPv3d(root){if(!root)return;root.querySelectorAll("[data-pv3a]").for
  b.onclick=e=>{e.stopPropagation();previewModel3d(b.dataset.pv3a,b.dataset.pv3t||b.dataset.pv3a)}})}
 async function previewModel3d(assetId,title){
  stopPv3d();const seq=++PV3_SEQ;
- open_("🧊 "+(title||assetId),`<div class="v3dbar"><span class="small mut">Góc nhìn:</span><button type="button" data-pv="iso">Phối cảnh</button><button type="button" data-pv="front">Mặt trước</button><button type="button" data-pv="right">Mặt bên</button><button type="button" data-pv="top">Mặt trên</button><button type="button" id="pv_rst">↺ Đặt lại</button><span style="flex:1"></span><button type="button" data-ps="shaded" class="on">Mượt</button><button type="button" data-ps="wireframe">Khung dây</button><button type="button" data-ps="xray">X-quang</button></div><div id="pv3_host" class="v3dhost">⏳ Đang tải mô hình 3D…</div>`);
+ open_("🧊 "+(title||assetId),`<div class="v3dbar"><span class="small mut">Góc nhìn:</span><button type="button" data-pv="iso">Phối cảnh</button><button type="button" data-pv="front">Mặt trước</button><button type="button" data-pv="right">Mặt bên</button><button type="button" data-pv="top">Mặt trên</button><button type="button" id="pv_rst">↺ Đặt lại</button><button type="button" id="pv_spin">🔄 Tự xoay</button><span style="flex:1"></span><label class="small mut" style="display:flex;align-items:center;gap:4px">☀️ Sáng<input id="pv_bright" type="range" min="0.8" max="2.2" step="0.1" value="1.35" style="width:72px"></label><button type="button" data-ps="shaded" class="on">Mượt</button><button type="button" data-ps="wireframe">Khung dây</button><button type="button" data-ps="xray">X-quang</button></div><div id="pv3_host" class="v3dhost">⏳ Đang tải mô hình 3D…</div>`);
  $("dlg").addEventListener("close",stopPv3d,{once:true});
  $("db").querySelectorAll("[data-pv]").forEach(b=>b.onclick=()=>PV3_H&&PV3_H.setStandardView(b.dataset.pv));
  $("pv_rst").onclick=()=>PV3_H&&PV3_H.resetView();
+ $("pv_spin").onclick=()=>{if(!PV3_H)return;const on=PV3_H.setAutoRotate(!$("pv_spin").classList.contains("on"));$("pv_spin").classList.toggle("on",on)};
+ $("pv_bright").oninput=e=>{if(PV3_H&&PV3_H.setExposure)PV3_H.setExposure(e.target.value)};
  $("db").querySelectorAll("[data-ps]").forEach(b=>b.onclick=()=>{if(!PV3_H)return;PV3_H.setShadingMode(b.dataset.ps);$("db").querySelectorAll("[data-ps]").forEach(x=>x.classList.toggle("on",x===b))});
  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
  if(seq!==PV3_SEQ||!$("dlg").open||!$("pv3_host"))return;
@@ -967,7 +969,7 @@ async function previewModel3d(assetId,title){
   const buf=await resp.arrayBuffer();
   if(seq!==PV3_SEQ||!$("dlg").open||!$("pv3_host"))return;
   $("pv3_host").textContent="";
-  PV3_H=await mod.showGlb($("pv3_host"),buf,{isAsset:true,unitScale:1000});
+  PV3_H=await mod.showGlb($("pv3_host"),buf,{isAsset:true,unitScale:1000,exposure:1.35});
  }catch(err){
   if(seq===PV3_SEQ&&$("pv3_host"))$("pv3_host").innerHTML='<div class="err">'+esc((err&&err.message)||"Không mở được 3D")+"</div>";
  }

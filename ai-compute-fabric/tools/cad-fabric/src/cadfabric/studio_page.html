@@ -1375,18 +1375,21 @@ function dispose3dPreview(){if(V3_HANDLE){try{V3_HANDLE.dispose()}catch(_){}V3_H
 async function open3dPreview(assetId,title,dims,meta){
   let dlg=$("dlg3d");
   if(!dlg){
-    document.body.insertAdjacentHTML("beforeend",`<dialog id="dlg3d"><div class="v3dh"><h3 id="v3dTitle"></h3><span class="mut small" id="v3dMeta"></span><button type="button" id="v3dClose">✕ Đóng</button></div><div class="v3dbar"><span class="small mut">Góc nhìn:</span><button type="button" data-v3v="iso">Phối cảnh</button><button type="button" data-v3v="front">Mặt trước</button><button type="button" data-v3v="right">Mặt bên</button><button type="button" data-v3v="top">Mặt trên</button><button type="button" id="v3dReset">↺ Đặt lại</button><span style="flex:1"></span><span class="small mut">Hiển thị:</span><button type="button" data-v3s="shaded" class="on">Mượt</button><button type="button" data-v3s="wireframe">Khung dây</button><button type="button" data-v3s="xray">X-quang</button></div><div id="v3dHost" class="v3dhost"></div></dialog>`);
+    document.body.insertAdjacentHTML("beforeend",`<dialog id="dlg3d"><div class="v3dh"><h3 id="v3dTitle"></h3><span class="mut small" id="v3dMeta"></span><button type="button" id="v3dClose">✕ Đóng</button></div><div class="v3dbar"><span class="small mut">Góc nhìn:</span><button type="button" data-v3v="iso">Phối cảnh</button><button type="button" data-v3v="front">Mặt trước</button><button type="button" data-v3v="right">Mặt bên</button><button type="button" data-v3v="top">Mặt trên</button><button type="button" id="v3dReset">↺ Đặt lại</button><button type="button" id="v3dSpin" title="Bật/tắt tự động xoay 360°">🔄 Tự xoay</button><span style="flex:1"></span><label class="small mut" style="display:flex;align-items:center;gap:4px">☀️ Sáng<input id="v3dBright" type="range" min="0.8" max="2.2" step="0.1" value="1.35" style="width:72px"></label><button type="button" data-v3s="shaded" class="on">Mượt</button><button type="button" data-v3s="wireframe">Khung dây</button><button type="button" data-v3s="xray">X-quang</button></div><div id="v3dHost" class="v3dhost"></div></dialog>`);
     dlg=$("dlg3d");
     $("v3dClose").onclick=()=>dlg.close();
     dlg.addEventListener("close",dispose3dPreview);
     dlg.querySelectorAll("[data-v3v]").forEach(b=>b.onclick=()=>V3_HANDLE&&V3_HANDLE.setStandardView(b.dataset.v3v));
     $("v3dReset").onclick=()=>V3_HANDLE&&V3_HANDLE.resetView();
+    $("v3dSpin").onclick=()=>{if(!V3_HANDLE)return;const on=V3_HANDLE.setAutoRotate(!$("v3dSpin").classList.contains("on"));$("v3dSpin").classList.toggle("on",on)};
+    $("v3dBright").oninput=e=>{if(V3_HANDLE&&V3_HANDLE.setExposure)V3_HANDLE.setExposure(e.target.value)};
     dlg.querySelectorAll("[data-v3s]").forEach(b=>b.onclick=()=>{if(!V3_HANDLE)return;V3_HANDLE.setShadingMode(b.dataset.v3s);dlg.querySelectorAll("[data-v3s]").forEach(x=>x.classList.toggle("on",x===b))});
   }
   dispose3dPreview();
   const seq=++V3_SEQ;
   $("v3dTitle").textContent="🧊 "+(title||assetId);
   $("v3dMeta").textContent=meta||dims||"";
+  $("v3dSpin").classList.remove("on");$("v3dBright").value="1.35";
   dlg.querySelectorAll("[data-v3s]").forEach(x=>x.classList.toggle("on",x.dataset.v3s==="shaded"));
   $("v3dHost").textContent="⏳ Đang tải mô hình 3D…";
   dlg.showModal();
@@ -1399,7 +1402,7 @@ async function open3dPreview(assetId,title,dims,meta){
     const buf=await resp.arrayBuffer();
     if(seq!==V3_SEQ||!dlg.open)return;
     $("v3dHost").textContent="";
-    V3_HANDLE=await V3_MOD.showGlb($("v3dHost"),buf,{isAsset:true,unitScale:1000});
+    V3_HANDLE=await V3_MOD.showGlb($("v3dHost"),buf,{isAsset:true,unitScale:1000,exposure:1.35});
   }catch(err){
     if(seq===V3_SEQ&&$("v3dHost"))$("v3dHost").innerHTML=`<div class="err">${esc((err&&err.message)||"Không mở được mô hình 3D")}</div>`;
   }

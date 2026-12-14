@@ -442,7 +442,12 @@ export async function showStl(host, buffer) {
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.copy(center); controls.enableDamping = true; controls.update();
 
-  const hasOpenDialog = () => typeof document !== "undefined" && !!document.querySelector("dialog[open]");
+  const hostDialog = (host && typeof host.closest === "function") ? host.closest("dialog") : null;
+  const hasOpenDialog = () => {
+    if (typeof document === "undefined") return false;
+    for (const d of document.querySelectorAll("dialog[open]")) if (d !== hostDialog) return true;
+    return false;
+  };
   let alive = true, paused = false, raf = 0, interacting = false, activeUntil = performance.now() + 200;
   let inControlsUpdate = false;
   let canvasW = 300, canvasH = 300;
@@ -712,17 +717,18 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   renderer.localClippingEnabled = true;
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-  renderer.setClearColor(dark ? 0x1b1d21 : 0xf4f5f7, 1);
+  const isAssetView = !!opts.isAsset;
+  renderer.setClearColor(isAssetView ? (dark ? 0x262b33 : 0xf6f7fb) : (dark ? 0x1b1d21 : 0xf4f5f7), 1);
   const baseDpr = Math.min(devicePixelRatio || 1, 2);
   let curDpr = baseDpr;
   renderer.setPixelRatio(baseDpr);
   if ("outputColorSpace" in renderer && THREE.SRGBColorSpace) renderer.outputColorSpace = THREE.SRGBColorSpace;
   // Five lights + studio env summed linearly clipped light walls to white (glare). Neutral tone mapping compresses
-  // highlights while keeping material colours; exposure is adjustable (opts.exposure / localStorage cf.v3.exposure).
+  // highlights while keeping material colours; asset previews default brighter so timber/leather/metal read clearly.
   if (THREE.NeutralToneMapping !== undefined) {
     renderer.toneMapping = THREE.NeutralToneMapping;
-    const storedExp = parseFloat((() => { try { return localStorage.getItem("cf.v3.exposure"); } catch (_) { return null; } })());
-    renderer.toneMappingExposure = Number.isFinite(opts.exposure) ? opts.exposure : (Number.isFinite(storedExp) ? storedExp : 0.8);
+    const storedExp = isAssetView ? NaN : parseFloat((() => { try { return localStorage.getItem("cf.v3.exposure"); } catch (_) { return null; } })());
+    renderer.toneMappingExposure = Number.isFinite(opts.exposure) ? opts.exposure : (Number.isFinite(storedExp) ? storedExp : (isAssetView ? 1.32 : 0.8));
   }
   host.replaceChildren(renderer.domElement);
   renderer.domElement.style.cssText = "display:block;width:100%;height:100%";
@@ -733,12 +739,20 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   const envRT = _createStudioEnv(renderer);
   if (envRT) {
     scene.environment = envRT.texture;
-    if ("environmentIntensity" in scene) scene.environmentIntensity = 0.9;
+    if ("environmentIntensity" in scene) scene.environmentIntensity = isAssetView ? 1.45 : 0.9;
   }
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x6f7580, 1.35));
-  const key = new THREE.DirectionalLight(0xffffff, 1.85); key.position.set(zUp ? 2.5 : 2.5, zUp ? -3.5 : 4.0, zUp ? 4.5 : 3.0); scene.add(key);
-  const fill = new THREE.DirectionalLight(0xffffff, 0.95); fill.position.set(-3.0, 2.0, zUp ? 2.0 : -2.0); scene.add(fill);
-  const rim = new THREE.DirectionalLight(0xffffff, 0.75); rim.position.set(0.0, zUp ? 3.5 : 1.5, -4.0); scene.add(rim);
+  if (isAssetView) {
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xc8d0dc, 2.0));
+    const key = new THREE.DirectionalLight(0xffffff, 2.35); key.position.set(zUp ? 2.8 : 2.8, zUp ? -3.6 : 4.2, zUp ? 4.6 : 3.2); scene.add(key);
+    const fill = new THREE.DirectionalLight(0xffffff, 1.65); fill.position.set(-3.2, 2.6, zUp ? 2.4 : -2.2); scene.add(fill);
+    const rim = new THREE.DirectionalLight(0xffffff, 1.55); rim.position.set(0.0, zUp ? 3.8 : 2.6, -4.0); scene.add(rim);
+    const bounce = new THREE.DirectionalLight(0xfffaf2, 1.05); bounce.position.set(0.5, zUp ? -2.2 : -1.8, zUp ? -1.5 : 3.0); scene.add(bounce);
+  } else {
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x6f7580, 1.35));
+    const key = new THREE.DirectionalLight(0xffffff, 1.85); key.position.set(zUp ? 2.5 : 2.5, zUp ? -3.5 : 4.0, zUp ? 4.5 : 3.0); scene.add(key);
+    const fill = new THREE.DirectionalLight(0xffffff, 0.95); fill.position.set(-3.0, 2.0, zUp ? 2.0 : -2.0); scene.add(fill);
+    const rim = new THREE.DirectionalLight(0xffffff, 0.75); rim.position.set(0.0, zUp ? 3.5 : 1.5, -4.0); scene.add(rim);
+  }
   scene.add(parsed.root);
   scene.updateMatrixWorld(true);
 
@@ -807,9 +821,13 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   const homeDir = (zUp ? new THREE.Vector3(1.0, -1.25, 0.9) : new THREE.Vector3(1.15, 0.72, 1.35)).normalize();
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
+  controls.dampingFactor = isAssetView ? 0.08 : 0.055;
+  controls.rotateSpeed = isAssetView ? 0.9 : 1.0;
+  controls.autoRotate = !!opts.autoRotate;
+  controls.autoRotateSpeed = 2.2;
   // navigation: wheel zooms toward the point under the cursor (not the orbit centre), arrow keys pan
   // (Shift/Ctrl + arrows orbit) once the canvas has focus
-  controls.zoomToCursor = true;
+  controls.zoomToCursor = !isAssetView;
   controls.keyPanSpeed = 28;
   renderer.domElement.tabIndex = 0;
   renderer.domElement.style.outline = "none";
@@ -1056,7 +1074,12 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     for (const m of proxy.merged) m.visible = highlightedIds.has(m.userData.partId);
   };
 
-  const hasOpenDialog = () => typeof document !== "undefined" && !!document.querySelector("dialog[open]");
+  const hostDialog = (host && typeof host.closest === "function") ? host.closest("dialog") : null;
+  const hasOpenDialog = () => {
+    if (typeof document === "undefined") return false;
+    for (const d of document.querySelectorAll("dialog[open]")) if (d !== hostDialog) return true;
+    return false;
+  };
   let alive = true, visPaused = false, raf = 0, lastT = performance.now(), activeUntil = performance.now() + 200;
   let interacting = false, camMoving = false, inControlsUpdate = false;
   let avgRenderMs = 8;
@@ -1130,7 +1153,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       emitTick();
     }
     const moved = renderNow(false);
-    if ((mixer && playing) || moved || interacting || curNow < activeUntil) {
+    if ((mixer && playing) || controls.autoRotate || moved || interacting || curNow < activeUntil) {
       raf = requestAnimationFrame(loop);
     } else {
       camMoving = false;
@@ -1152,9 +1175,9 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       raf = requestAnimationFrame(loop);
     }
   };
-  const onStart = () => { interacting = true; camMoving = true; closeDepthMenu(); kickLoop(80); };
-  const onEnd = () => { interacting = false; kickLoop(80); };
-  const onCtrl = () => { if (!inControlsUpdate) kickLoop(80); };
+  const onStart = () => { interacting = true; camMoving = true; closeDepthMenu(); kickLoop(180); };
+  const onEnd = () => { interacting = false; kickLoop(220); };
+  const onCtrl = () => { if (!inControlsUpdate) kickLoop(180); };
   controls.addEventListener("start", onStart);
   controls.addEventListener("end", onEnd);
   controls.addEventListener("change", onCtrl);
@@ -1177,7 +1200,9 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   navHint.className = "v3-navhint";
   navHint.style.cssText = "position:absolute;inset-block-start:8px;inset-inline-end:8px;z-index:5;display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:8px;background:rgba(24,25,28,.72);color:#fff;font:12px/1.35 system-ui,sans-serif;max-inline-size:calc(100% - 16px)";
   const navHintText = document.createElement("span");
-  navHintText.textContent = "Kéo trái: xoay quanh vật ở giữa màn hình · Kéo phải/Shift+kéo: trượt ngang · Lăn: tiến tới con trỏ (đi xuyên được) · W A S D / mũi tên: bay theo hướng nhìn · Q/E: xuống/lên · Shift: nhanh · Nháy đúp: bay tới chỗ đó";
+  navHintText.textContent = isAssetView
+    ? "Kéo trái: xoay 360° · Lăn: phóng to/nhỏ · Kéo phải: dịch chuyển"
+    : "Kéo trái: xoay quanh vật ở giữa màn hình · Kéo phải/Shift+kéo: trượt ngang · Lăn: tiến tới con trỏ (đi xuyên được) · W A S D / mũi tên: bay theo hướng nhìn · Q/E: xuống/lên · Shift: nhanh · Nháy đúp: bay tới chỗ đó";
   const navHintClose = document.createElement("button");
   navHintClose.type = "button";
   navHintClose.textContent = "×";
@@ -3060,6 +3085,19 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     get section() { return { axis: secAxis, norm: secNorm }; },
     setShadingMode(mode) { setShadingMode(mode); },
     get shadingMode() { return shadingMode; },
+    setExposure(val) {
+      const next = Math.max(0.4, Math.min(2.5, Number(val) || 1.3));
+      renderer.toneMappingExposure = next;
+      renderNow(true);
+      return next;
+    },
+    setAutoRotate(on) {
+      controls.autoRotate = !!on;
+      controls.autoRotateSpeed = 2.2;
+      if (controls.autoRotate) kickLoop(120);
+      else renderNow(true);
+      return controls.autoRotate;
+    },
     setMeasureMode(on) {
       measureMode = !!on;
       if (!measureMode) measPts.length = 0;
