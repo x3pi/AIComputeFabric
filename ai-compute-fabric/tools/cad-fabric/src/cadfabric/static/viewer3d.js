@@ -2447,12 +2447,13 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     d.moved = true;
     updateSceneMatrices();
     kickLoop(80);
-    if (gizMode === "translate" && typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, d.dx, d.dy, { alt: true, gizmo: true });
+    if (gizMode === "translate" && typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, d.dx, d.dy, { alt: true, gizmo: true, dz: d.dz });
   };
   const gizEnd = () => {
     const d = gizState;
     gizState = null;
     if (!d) return;
+    tip.hidden = true;
     noClickUntil = performance.now() + 400;
     visVersion++;
     if (gizMode === "translate") {

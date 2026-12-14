@@ -1220,14 +1220,15 @@ def furnish_propose(sess, project_dir: str, body: dict):
             pv = chat_edit.preview(spec, patch, pd, quick=body.get("quick") is True)
         elif kind == "move":
             rot = body.get("rot_deg")
+            target_sid = str(body.get("storey_id") or "").strip() or None
             if body.get("snap") and body.get("pos_mm"):            # dragged: land where the snap says (against a wall, back to it)
                 fx = next((f for f in spec.get("fixtures") or [] if f.get("id") == str(body.get("target_id") or "")), None)
                 if fx is None:
                     return 200, {"ok": False, "error": "không tìm thấy món cần dời"}
-                pose = furnish.snap_pose(spec, fx["storey_id"], fx["sku"], float(body["pos_mm"][0]), float(body["pos_mm"][1]), rot if rot is not None else fx.get("rot_deg"), fx["id"])
+                pose = furnish.snap_pose(spec, target_sid or fx["storey_id"], fx["sku"], float(body["pos_mm"][0]), float(body["pos_mm"][1]), rot if rot is not None else fx.get("rot_deg"), fx["id"])
                 body = dict(body, dx_mm=pose["pos_mm"][0] - fx["pos_mm"][0], dy_mm=pose["pos_mm"][1] - fx["pos_mm"][1], rot_deg=pose["rot_deg"])
                 rot = body["rot_deg"]
-            patch = furnish.move_patch(str(body.get("target_id") or ""), _num_or0(body.get("dx_mm")), _num_or0(body.get("dy_mm")), None if rot is None else _num_or0(rot), None if body.get("z_mm") is None else _num_or0(body.get("z_mm")))
+            patch = furnish.move_patch(str(body.get("target_id") or ""), _num_or0(body.get("dx_mm")), _num_or0(body.get("dy_mm")), None if rot is None else _num_or0(rot), None if body.get("z_mm") is None else _num_or0(body.get("z_mm")), storey_id=target_sid)
             pv = chat_edit.preview(spec, patch, pd, quick=body.get("quick") is True)
         elif kind == "attr":                                    # change an attribute of the same object; which ones is the standard's decision (edit_schema)
             from .arch import edit_schema
@@ -1249,12 +1250,14 @@ def furnish_propose(sess, project_dir: str, body: dict):
                     px, py = float(body["pos_mm"][0]), float(body["pos_mm"][1])
                 except (TypeError, ValueError, IndexError, KeyError):
                     return 400, {"error": "vị trí thả không hợp lệ"}
-                zone = _chat_edit.zone_near(spec, str(body.get("storey_id") or ""), px, py)
+                sid_in = str(body.get("storey_id") or "")
+                z_in = None if body.get("z_mm") is None else _num_or0(body.get("z_mm"))
+                zone = _chat_edit.zone_near(spec, sid_in, px, py)
                 sp = {"id": zone["space_id"] if zone else ""}
                 rot_in = body.get("rot_deg")
-                pose = (furnish.snap_pose(spec, str(body.get("storey_id") or ""), str(body.get("sku") or ""), px, py, rot_in) if body.get("snap", True)
+                pose = (furnish.snap_pose(spec, sid_in, str(body.get("sku") or ""), px, py, rot_in) if body.get("snap", True)
                         else {"pos_mm": [int(round(px)), int(round(py))], "rot_deg": int(rot_in or 0)})
-                patch = furnish.add_patch(spec, sp["id"], str(body.get("sku") or ""), pose["pos_mm"], pose["rot_deg"])
+                patch = furnish.add_patch(spec, sp["id"], str(body.get("sku") or ""), pose["pos_mm"], pose["rot_deg"], z_mm=z_in, storey_id=sid_in or None)
                 r = {"patch": patch, "preview": chat_edit.preview(spec, patch, pd, quick=body.get("quick") is True)}
             else:
                 r = furnish.propose_add(spec, str(body.get("space_id") or ""), str(body.get("sku") or ""), pd)

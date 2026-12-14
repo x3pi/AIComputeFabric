@@ -388,6 +388,40 @@ class EditorAndStudioE2ETests(unittest.TestCase):
                 }""",
                 timeout=10000,
             )
+            # 3c. Dynamic elev_cm max + quick elevation presets + cross-storey transfer (#istorey + vertical gizmo dz)
+            max_elev = int(elev_inp.get_attribute("max"))
+            self.assertLess(max_elev, 600)
+            page.locator('#insp button[data-elevd="10"]').click()
+            page.wait_for_function("() => { const el = document.querySelector('#insp input[data-attr=\"elev_cm\"]'); return typeof APPLYING === 'number' && APPLYING === 0 && el && Number(el.value) === 90; }", timeout=10000)
+            page.locator('#insp button[data-elevq="0"]').click()
+            page.wait_for_function("() => { const el = document.querySelector('#insp input[data-attr=\"elev_cm\"]'); return typeof APPLYING === 'number' && APPLYING === 0 && el && Number(el.value) === 0; }", timeout=10000)
+
+            sel_info = page.evaluate("() => { const f = findAny(SEL.id); return { id: SEL.id, sid: f.st.id, all: S.storeys.map(s => s.id) }; }")
+            old_sid = sel_info["sid"]
+            other_sid = next(s for s in sel_info["all"] if s != old_sid)
+            page.select_option("#istorey", other_sid)
+            page.wait_for_function(
+                "([id, sid]) => { const f = findAny(id); return typeof APPLYING === 'number' && APPLYING === 0 && f && f.st.id === sid && floorOf(id) === sid; }",
+                arg=[sel_info["id"], other_sid],
+                timeout=10000,
+            )
+            page.locator(f'#vbar button[data-f="{other_sid}"]').click()
+            self.assertFalse(page.evaluate("(id) => H3.isPartHidden(id)", sel_info["id"]))
+            page.locator(f'#vbar button[data-f="{old_sid}"]').click()
+            self.assertTrue(page.evaluate("(id) => H3.isPartHidden(id)", sel_info["id"]))
+
+            # Vertical gizmo drag back to old storey
+            dz_back = page.evaluate(
+                "([id, oldSid]) => { const f = findAny(id); const os = S.storeys.find(s => s.id === oldSid); return (os.elevation_mm || 0) - (f.it.pos_mm[2] || 0); }",
+                [sel_info["id"], old_sid],
+            )
+            back_ok = page.evaluate(
+                "([id, dz]) => quickMove(id, 0, 0, { dz, alt: true, exact: true, gizmo: true })",
+                [sel_info["id"], dz_back],
+            )
+            self.assertTrue(back_ok)
+            self.assertEqual(page.evaluate("(id) => findAny(id).st.id", sel_info["id"]), old_sid)
+            page.locator('#vbar button[data-f=""]').click()
             page.wait_for_timeout(150)
 
             # Clean draft so other E2E tests start with a fresh basket on rev1

@@ -265,6 +265,8 @@ def annotate_base(st: dict, base: dict) -> dict:
                 zb = lambda q: int(q[2]) if q and len(q) > 2 else 0   # noqa: E731
                 if zb(b.get("pos_mm")) != zb(it.get("pos_mm")):
                     it["base_z_mm"] = zb(b.get("pos_mm"))
+                if b.get("storey_id") != s_["id"]:
+                    it["base_storey_id"] = b["storey_id"]
                 if b.get("sku") != it["sku"]:
                     it["base_sku"] = b["sku"]
                 if int(b.get("rot_deg") or 0) != int(it.get("rot_deg") or 0):
@@ -318,12 +320,14 @@ def swap_patch(target_id: str, new_sku: str) -> dict:
     return {"operations": [{"op": "swap_sku", "target_id": target_id, "new_sku": new_sku}], "note": "Khách chọn đổi món"}
 
 
-def move_patch(target_id: str, dx_mm=0, dy_mm=0, rot_deg=None, z_mm=None) -> dict:
+def move_patch(target_id: str, dx_mm=0, dy_mm=0, rot_deg=None, z_mm=None, storey_id=None) -> dict:
     op = {"op": "move_element", "target_id": target_id, "dx_mm": int(dx_mm or 0), "dy_mm": int(dy_mm or 0)}
     if z_mm is not None:
         op["z_mm"] = int(z_mm)
     if rot_deg is not None:
         op["rot_deg"] = int(rot_deg)
+    if storey_id:
+        op["storey_id"] = str(storey_id)
     return {"operations": [op], "note": "Khách chỉnh vị trí"}
 
 
@@ -473,17 +477,23 @@ def replace_patch(spec: dict, target_id: str, sku: str) -> dict:
                             "rot_deg": int(fx.get("rot_deg") or 0)}], "note": "Khách thay món bằng món khác"}
 
 
-def add_patch(spec: dict, space_id: str, sku: str, pos=None, rot=0) -> dict:
+def add_patch(spec: dict, space_id: str, sku: str, pos=None, rot=0, z_mm=None, storey_id=None) -> dict:
     sp = next((s for s in spec.get("spaces") or [] if s.get("id") == space_id), None)
-    if not sp:
-        raise ValueError("không có phòng '%s'" % space_id)
+    sid = str(storey_id or (sp or {}).get("storey_id") or "")
+    st_ok = any(s.get("id") == sid for s in spec.get("storeys") or [])
     if pos is None:
+        if not sp:
+            raise ValueError("không có phòng '%s'" % space_id)
         cand = candidates(spec, space_id, sku)
         if not cand:
             raise ValueError("không còn chỗ trống trong phòng này cho món đã chọn")
         pos, rot = cand[0][:2], cand[0][2]
-    return {"operations": [{"op": "add_fixture", "sku": sku, "storey_id": sp["storey_id"], "pos_mm": [int(pos[0]), int(pos[1])], "rot_deg": int(rot)}],
-            "note": "Khách thêm món vào phòng"}
+    elif not sid or not st_ok:
+        raise ValueError("không có tầng '%s'" % sid if sid else "không có phòng '%s'" % space_id)
+    op = {"op": "add_fixture", "sku": sku, "storey_id": sid, "pos_mm": [int(pos[0]), int(pos[1])], "rot_deg": int(rot)}
+    if z_mm is not None:
+        op["z_mm"] = int(round(float(z_mm)))
+    return {"operations": [op], "note": "Khách thêm món vào phòng"}
 
 
 def propose_add(spec: dict, space_id: str, sku: str, project_dir: str = "") -> dict:

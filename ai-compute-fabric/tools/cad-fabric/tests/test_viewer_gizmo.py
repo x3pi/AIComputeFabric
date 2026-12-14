@@ -106,7 +106,7 @@ class TestPendingItemsAreRealParts(unittest.TestCase):
             self.assertIn('inputmode="decimal"', txt)
         ch = open(os.path.join(os.path.dirname(os.path.dirname(__file__)), "src", "cadfabric", "choose_page.html"), encoding="utf-8").read()
         self.assertNotIn("giỏ", ch.lower())
-        for tok in ("LOAD_SEQ", "STATE_GEN", "patchLibChrome", "PLACER.active", "upsertCatalogModel", "replaceBim"):
+        for tok in ("LOAD_SEQ", "STATE_GEN", "patchLibChrome", "PLACER.active", "upsertCatalogModel", "replaceBim", "istorey", "moveToStorey", "storeyAtAbsZ", "data-elevq", 'id="pbelev"'):
             self.assertIn(tok, ch)
-        for tok in ("glbProtoReady", "ghostSig", "ghostNodeUuid", "isBusy()", "TEXCOORD_0", "baseColorTexture", "alphaTest", "skipEdges", "replacedBimParts", "ghostMeshInfo"):
+        for tok in ("glbProtoReady", "ghostSig", "ghostNodeUuid", "isBusy()", "TEXCOORD_0", "baseColorTexture", "alphaTest", "skipEdges", "replacedBimParts", "ghostMeshInfo", "dz: d.dz"):
             self.assertIn(tok, vjs)

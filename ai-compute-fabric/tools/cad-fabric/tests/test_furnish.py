@@ -542,6 +542,60 @@ class TestDetailEditing(unittest.TestCase):
             self.assertTrue(os.path.isfile(out_bk))
             self.assertFalse(viewer_glb.glb_uses_draco(out_bk))
 
+    def test_cross_storey_move_and_custom_elevation_add(self):
+        from cadfabric.arch.spec_schema import apply_spec_patch
+        spec = make_spec()
+        spec["storeys"].append({"id": "F2", "name": "Tầng 2", "elevation_mm": 3300, "height_mm": 3200})
+        spec["spaces"].append({"id": "SP-F2-BED", "storey_id": "F2", "name": "Phòng ngủ 2", "kind": "bedroom", "rect_mm": [0, 0, 4000, 6000]})
+        spec["fixtures"][0]["pos_mm"] = [1000, 2000, 500]  # 50 cm above F1 floor
+
+        # Move to F2 without explicit z_mm: preserves 500 mm above floor -> 3300 + 500 = 3800
+        p = furnish.move_patch("FX-BED", storey_id="F2")
+        self.assertEqual(chat_edit.validate_patch(spec, p), [])
+        self.assertIn("sang tầng F2", chat_edit.describe_patch(spec, p)[0])
+        out = apply_spec_patch(spec, p)
+        fx2 = next(f for f in out["fixtures"] if f["id"] == "FX-BED")
+        self.assertEqual(fx2["storey_id"], "F2")
+        self.assertEqual(fx2["space_id"], "SP-F2-BED")
+        self.assertEqual(fx2["pos_mm"][2], 3800)
+
+        # annotate_base records base_storey_id and base_z_mm
+        ann = furnish.annotate_base(furnish.state(out), spec)
+        by_id = {it["id"]: it for s in ann["storeys"] for r in s["rooms"] for it in r["items"]}
+        self.assertEqual(by_id["FX-BED"].get("base_storey_id"), "F1")
+        self.assertEqual(by_id["FX-BED"].get("base_z_mm"), 500)
+
+        # Reject invalid storey or out-of-range z_mm on target storey
+        self.assertTrue(chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", storey_id="F99")))
+        self.assertTrue(chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", storey_id="F2", z_mm=200)))
+        self.assertTrue(chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", storey_id="F2", z_mm=7000)))
+
+        # Custom z_mm on add_fixture validates and applies exact height
+        ap = furnish.add_patch(spec, "SP-F2-BED", "FURN-TV-55", pos=(1200, 1200), rot=0, z_mm=4400, storey_id="F2")
+        self.assertEqual(chat_edit.validate_patch(spec, ap), [])
+        out_add = apply_spec_patch(spec, ap)
+        added = [f for f in out_add["fixtures"] if "-ADD-" in f["id"]][0]
+        self.assertEqual((added["storey_id"], added["pos_mm"][2]), ("F2", 4400))
+        bad_add = furnish.add_patch(spec, "SP-F2-BED", "FURN-TV-55", pos=(1200, 1200), rot=0, z_mm=100, storey_id="F2")
+        self.assertTrue(chat_edit.validate_patch(spec, bad_add))
+
+        # API route furnish_propose wires storey_id & z_mm for move and z_mm for add
+        td = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(td, ignore_errors=True))
+        os.makedirs(os.path.join(td, "revisions", "rev1"))
+        json.dump(spec, open(os.path.join(td, "revisions", "rev1", "design_spec.json"), "w"))
+        sess = mock.Mock(local=True)
+        with mock.patch.object(web_arch, "_arch_project", lambda p: td):
+            cm, rm = web_arch.furnish_propose(sess, td, {"rev": "rev1", "kind": "move", "target_id": "FX-BED", "dx_mm": 0, "dy_mm": 0, "storey_id": "F2", "z_mm": 4000, "quick": True})
+            self.assertEqual(cm, 200)
+            self.assertTrue(rm["ok"])
+            self.assertEqual(rm["patch"]["operations"][0]["storey_id"], "F2")
+            self.assertEqual(rm["patch"]["operations"][0]["z_mm"], 4000)
+            ca, ra = web_arch.furnish_propose(sess, td, {"rev": "rev1", "kind": "add", "storey_id": "F2", "pos_mm": [1500, 1500], "z_mm": 4100, "sku": "FURN-TV-55", "rot_deg": 0, "snap": False, "quick": True})
+            self.assertEqual(ca, 200)
+            self.assertTrue(ra["ok"])
+            self.assertEqual(ra["patch"]["operations"][0]["z_mm"], 4100)
+
 
 if __name__ == "__main__":
     unittest.main()
