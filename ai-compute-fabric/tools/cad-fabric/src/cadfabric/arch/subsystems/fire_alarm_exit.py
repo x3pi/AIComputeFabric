@@ -137,10 +137,23 @@ def synthesize(spec: dict, params: dict) -> dict:
                 det_pts.append((int(cx), int(cy), z_ceil))
                 smoke_count += 1
 
-        # Extra EXIT sign over F1 main street exit
+        # Extra EXIT sign over F1 main street exit, offset clear of any front structural column
         if sid == f1["id"]:
+            x_exit = float(W_mm) * 0.5
+            y_exit = float(spec["site"].get("front_setback_mm", 0)) + 260.0
+            for col in spec.get("columns") or []:
+                if col.get("storey_id") != sid:
+                    continue
+                cx_c, cy_c = [float(v) for v in col["center_mm"][:2]]
+                sw_c, sd_c = [float(v) for v in col["size_mm"][:2]]
+                if abs(cy_c - y_exit) <= sd_c * 0.5 + 120.0 and abs(cx_c - x_exit) <= sw_c * 0.5 + 220.0:
+                    cands = [cx_c - sw_c * 0.5 - 260.0, cx_c + sw_c * 0.5 + 260.0]
+                    valid = [xc for xc in cands if 500.0 <= xc <= float(W_mm) - 500.0]
+                    if valid:
+                        x_exit = min(valid, key=lambda xc: abs(xc - float(W_mm) * 0.5))
+                    break
             add_dev(sid, "", "EXIT_LIGHT", "IfcLightFixture", "FIRE_EXIT_EMERG_LIGHT_PC", "bộ",
-                    "Đèn chỉ dẫn EXIT cửa thoát nạn chính T1", [W_mm * 0.5, float(spec["site"].get("front_setback_mm", 0)) + 260.0, z_fl + 2850.0], size_mm=(360, 60, 160))
+                    "Đèn chỉ dẫn EXIT cửa thoát nạn chính T1", [x_exit, y_exit, z_fl + 2850.0], size_mm=(360, 60, 160))
             exit_count += 1
 
         # Daisy-chain fire signal conduit from riser to detectors

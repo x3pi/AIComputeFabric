@@ -429,45 +429,42 @@ def generate_dxf_drawings(spec: dict, out_dir: str, company_dir: str = None) -> 
     dxf1_path = os.path.join(out_dir, "A01_Mat_Bang_Cac_Tang.dxf")
     doc1.saveas(dxf1_path)
 
-    # ---- File 2: Front Elevation & Longitudinal Section A-A in 1:1 mm (100% Spec-Driven) ----
+    # ---- File 2: Front Elevation & Section A-A in 1:1 mm (100% Spec-Driven via elevations_2d) ----
+    from . import elevations_2d as _e2d
     doc2 = _init_doc()
     msp2 = doc2.modelspace()
-    pal_dxf = spec.get("palette") or {}
-    roof_h_mm = max(s["elevation_mm"] + s["height_mm"] for s in (spec.get("storeys") or []))
-    crown_s = str(pal_dxf.get("crown_side") or "full")
-    if pal_dxf.get("roof_style") == "asymmetric_parapet" and crown_s == "right":
-        outline_pts = [(0, 0), (W, 0), (W, roof_h_mm), (W * 0.48, roof_h_mm), (W * 0.48, roof_h_mm - 450), (0, roof_h_mm - 450)]
-    elif pal_dxf.get("roof_style") == "asymmetric_parapet" and crown_s == "left":
-        outline_pts = [(0, 0), (W, 0), (W, roof_h_mm - 450), (W * 0.52, roof_h_mm - 450), (W * 0.52, roof_h_mm), (0, roof_h_mm)]
-    else:
-        outline_pts = [(0, 0), (W, 0), (W, roof_h_mm), (0, roof_h_mm)]
-    msp2.add_lwpolyline(outline_pts, close=True, dxfattribs={"layer": "A-WALL-CUT"})
-    for st in spec.get("storeys") or []:
-        z = st["elevation_mm"]
-        msp2.add_line((-800, z), (W + 600, z), dxfattribs={"layer": "A-GRID"})
-        msp2.add_text(f"{st.get('name', st['id'])} {_fmt_elev(z)}", dxfattribs={"layer": "A-DIMS", "height": 160}).set_placement((-1900, z + 60))
-    for fe in spec.get("facade_elements") or []:
-        mn, mx = fe["bbox_min_mm"], fe["bbox_max_mm"]
-        if fe.get("kind") == "pitched_roof":
-            msp2.add_lwpolyline([(mn[0], mn[2]), ((mn[0] + mx[0]) * 0.5, mx[2]), (mx[0], mn[2])], close=True, dxfattribs={"layer": "A-SHAD"})
-        else:
-            msp2.add_lwpolyline([(mn[0], mn[2]), (mx[0], mn[2]), (mx[0], mx[2]), (mn[0], mx[2])], close=True, dxfattribs={"layer": "A-SHAD"})
-        sb_label = str(fe.get("text") or "").strip()
-        if sb_label:
-            msp2.add_text(sb_label, dxfattribs={"layer": "A-TITL", "height": 210}).set_placement((mn[0] + 450, (mn[2] + mx[2]) * 0.5 - 80))
-    msp2.add_text("MAT DUNG CHINH (TRUC 1)", dxfattribs={"layer": "A-TITL", "height": 260}).set_placement((400, -800))
+    elev_front = _e2d.elevation_scene(spec, "front")
+    sec_planes = _e2d.section_planes(spec)
+    sec_y = sec_planes[0][1] if sec_planes else (D * 0.5)
+    sec_aa = _e2d.section_scene(spec, sec_y, "A-A")
+    sec_ox = W + 6500.0
 
-    # Longitudinal Section A-A at X offset = W + 4500
-    sec_ox = W + 4500.0
-    build_d = D - float(site.get("rear_setback_mm", 1500))
-    msp2.add_line((sec_ox - 600, 0), (sec_ox + D + 600, 0), dxfattribs={"layer": "A-SITE"})
-    for st in spec.get("storeys") or []:
-        z = st["elevation_mm"]
-        t_sl = 120.0
-        msp2.add_lwpolyline([(sec_ox, z - t_sl), (sec_ox + build_d, z - t_sl), (sec_ox + build_d, z), (sec_ox, z)], close=True, dxfattribs={"layer": "A-COLS"})
-        msp2.add_line((sec_ox, z), (sec_ox, z + st["height_mm"]), dxfattribs={"layer": "A-WALL-CUT"})
-        msp2.add_line((sec_ox + build_d, z), (sec_ox + build_d, z + st["height_mm"]), dxfattribs={"layer": "A-WALL-CUT"})
-    msp2.add_text("MAT CAT DOC A-A (QUA CUNG THANG & GIENG TROI)", dxfattribs={"layer": "A-TITL", "height": 260}).set_placement((sec_ox + 1500, -800))
+    def _emit_scene_dxf(scene_dict: dict, ox_shift: float) -> None:
+        layer_colors = {
+            "A-WALL": 7, "A-WALL-CUT": 7, "A-SLAB-CUT": 7, "A-BEYOND": 9,
+            "A-WIND": 5, "A-DOOR": 30, "A-ROOF": 1, "A-FACADE": 40,
+            "A-GRID": 8, "A-DIMS": 3, "A-TEXT": 7, "A-TITL": 7,
+            "A-GRND": 8, "A-COLS": 8, "A-BEAM": 8, "A-STRS": 30, "A-RAIL": 4,
+        }
+        for prim in scene_dict.get("prims") or []:
+            lyr = prim.get("layer") or "A-WALL"
+            if lyr not in doc2.layers:
+                doc2.layers.add(name=lyr, color=layer_colors.get(lyr, 7))
+            if prim["t"] == "poly":
+                pts = [(a + ox_shift, b) for a, b in prim["pts"]]
+                if len(pts) >= 2:
+                    msp2.add_lwpolyline(pts, close=bool(prim.get("closed", True)), dxfattribs={"layer": lyr})
+            elif prim["t"] == "line":
+                a, b = prim["a"], prim["b"]
+                msp2.add_line((a[0] + ox_shift, a[1]), (b[0] + ox_shift, b[1]), dxfattribs={"layer": lyr})
+            elif prim["t"] == "text":
+                t_ent = msp2.add_text(str(prim["s"]), dxfattribs={"layer": lyr, "height": float(prim["size"])})
+                t_ent.set_placement((prim["p"][0] + ox_shift, prim["p"][1]))
+
+    _emit_scene_dxf(elev_front, 0.0)
+    _emit_scene_dxf(sec_aa, sec_ox)
+    msp2.add_text("MAT DUNG CHINH (TRUC 1)", dxfattribs={"layer": "A-TITL", "height": 240}).set_placement((400, -1250))
+    msp2.add_text("MAT CAT DOC A-A (QUA CUNG THANG & GIENG TROI)", dxfattribs={"layer": "A-TITL", "height": 240}).set_placement((sec_ox + 400, -1250))
 
     dxf2_path = os.path.join(out_dir, "A02_Mat_Dung_Va_Mat_Cat_AA.dxf")
     doc2.saveas(dxf2_path)

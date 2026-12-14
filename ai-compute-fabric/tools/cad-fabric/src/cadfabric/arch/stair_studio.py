@@ -57,11 +57,12 @@ def _tread_mm(storey_h_mm, h_r: float) -> int:
     return tread
 
 
-def u_stair_flight1(storey_h_mm: int) -> dict:
+def u_stair_flight1(storey_h_mm: int, riser_bounds: tuple[float, float, float] | None = None) -> dict:
     """Pure: risers / tread / flight-1 treads and run of a 2-flight U stair for one storey height — the SAME
     numbers plan_stair_for_hall and decompose_stair_3d use (Sinh risers, tread 290/280, 2h+b fallback)."""
     from .spec_schema import choose_sinh_risers
-    n_risers = choose_sinh_risers(int(storey_h_mm))
+    min_r, max_r, tgt_r = riser_bounds or (145.0, 178.0, 160.0)
+    n_risers = choose_sinh_risers(int(storey_h_mm), tgt_r, min_r, max_r)
     h_r = float(storey_h_mm) / max(1, n_risers)
     tread_mm = _tread_mm(storey_h_mm, h_r)
     n_f1_treads = max(5, (n_risers + 1) // 2 - 1)
@@ -69,11 +70,12 @@ def u_stair_flight1(storey_h_mm: int) -> dict:
 
 
 def required_u_stair_length_mm(storey_h_mm: int, flight_w_mm: float, landing_min_mm: float = 900.0,
-                               landing_clear_under_mm: float = 0.0, landing_thickness_mm: float = 180.0) -> int:
+                               landing_clear_under_mm: float = 0.0, landing_thickness_mm: float = 180.0,
+                               riser_bounds: tuple[float, float, float] | None = None) -> int:
     """Pure: stair-well length a straight-run U stair needs = flight-1 run at the declared tread + a landing
     no shallower than max(landing_min, flight width). With `landing_clear_under_mm` (a door head beside the
     landing): flight 1 gets enough risers that the landing underside clears it (unequal flights)."""
-    f1 = u_stair_flight1(storey_h_mm)
+    f1 = u_stair_flight1(storey_h_mm, riser_bounds=riser_bounds)
     n_t1 = f1["n_f1_treads"]
     if landing_clear_under_mm > 0:
         n1 = int(math.ceil((float(landing_clear_under_mm) + float(landing_thickness_mm)) / f1["riser_mm"] - 1e-9))
@@ -255,10 +257,12 @@ def plan_stair_for_hall(
     core_d_mm: int,
     storey_h_mm: int,
     elderly_friendly: bool = False,
+    riser_bounds: tuple[float, float, float] | None = None,
 ) -> dict:
     """Compute realistic architectural U-stair `rect_mm`, orientation (`u_turn_x` or `u_turn_y`), landing depth, and upper slab void."""
     from .spec_schema import choose_sinh_risers
-    n_risers = choose_sinh_risers(int(storey_h_mm))
+    min_r, max_r, tgt_r = riser_bounds or (145.0, 178.0, 160.0)
+    n_risers = choose_sinh_risers(int(storey_h_mm), tgt_r, min_r, max_r)
     h_r = float(storey_h_mm) / max(1, n_risers)
     tread_mm = _tread_mm(storey_h_mm, h_r)
     n_f1_risers = (n_risers + 1) // 2  # e.g., 13 risers (12 treads + landing)
@@ -311,13 +315,13 @@ def plan_stair_for_hall(
         flight_w = int((st_w - well_gap) // 2)
         st_x = (W_mm - 200) - st_w
         landing_d = int(max(float(R.get("stair_landing_min_mm", 900)), flight_w))
-        need = required_u_stair_length_mm(storey_h_mm, flight_w, landing_d)
+        need = required_u_stair_length_mm(storey_h_mm, flight_w, landing_d, riser_bounds=riser_bounds)
         # floor-level landing (entry + arrival of stacked U stairs) in front of the first tread, hall starts 50 mm
         # after the front core partition; the well runs to 100 mm before the rear partition and never squeezes treads
         floor_land = max(int(R.get("stair_floor_landing_min_mm", 900)), flight_w)
         st_y = y_mid1_mm + 100 + floor_land  # front partition up to 200 thick (roof-floor MID-FRONT wall)
         st_d = max(2400, (y_mid1_mm + core_d_mm - 100) - st_y, need)
-        landing_d = int(st_d - u_stair_flight1(storey_h_mm)["run_mm"]) if st_d > need else landing_d
+        landing_d = int(st_d - u_stair_flight1(storey_h_mm, riser_bounds=riser_bounds)["run_mm"]) if st_d > need else landing_d
         slab_void = [int(st_x), int(st_y + tread_mm), int(st_w), int(st_d - tread_mm)]
         return {
             "rect_mm": [int(st_x), int(st_y), int(st_w), int(st_d)],
@@ -967,7 +971,8 @@ def upgrade_spec_vertical_circulation(spec: dict) -> dict:
                 slab_voids_for_next.setdefault(up_sid_f, []).append(planned["slab_void_mm"])
             continue
 
-        planned = plan_stair_for_hall(W, hx, hw, y_mid1, core_d, sh, elderly_friendly=elderly)
+        from .spec_schema import _stair_riser_bounds
+        planned = plan_stair_for_hall(W, hx, hw, y_mid1, core_d, sh, elderly_friendly=elderly, riser_bounds=_stair_riser_bounds(spec))
         # re-planned from scratch: a split / well extension made for the old geometry no longer applies (the
         # landing passes below decide again on this geometry)
         st_it.pop("flight1_risers", None)
@@ -978,6 +983,7 @@ def upgrade_spec_vertical_circulation(spec: dict) -> dict:
         st_it["well_gap_mm"] = planned["well_gap_mm"]
         st_it["landing_depth_mm"] = planned["landing_depth_mm"]
         st_it["tread_depth_mm"] = planned["tread_depth_mm"]
+        st_it["num_risers"] = planned["num_risers"]
         st_it["clear_headroom_mm"] = planned["clear_headroom_mm"]
 
         # Identify upper storey above `sid`

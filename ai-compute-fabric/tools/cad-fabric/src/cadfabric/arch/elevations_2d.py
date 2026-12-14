@@ -3,8 +3,7 @@
 One neutral scene per view (primitives in view-plane millimetres: u across, z up), then three writers: SVG, DXF (layers) and an A3 PDF sheet.
 A consistency check ties the drawings to the model: every opening of the spec is either drawn on exactly one elevation or listed as interior,
 and the counts are written next to the drawings. Nothing here invents geometry: a wall that is not axis-parallel is reported, not guessed.
-
-Not drawn (stated on the sheet): beams, slabs and stairs seen beyond the cutting plane in sections (walls, openings, columns are drawn thin), roof structure, stair detail (a schematic profile only).
+Sections include structural beams, slabs and stairs both at the cutting plane and beyond it, plus roof structure (parapet/coping or pitched truss rafters).
 """
 import json
 import math
@@ -348,6 +347,54 @@ def _beyond_prims(spec, storeys, y_cut, ops_by_wall):
         if cy - sy / 2.0 > y_cut:
             z0, h = s["elevation_mm"], s["height_mm"]
             items.append((cy - y_cut, [_prim_poly([(cx - sx / 2, z0), (cx + sx / 2, z0), (cx + sx / 2, z0 + h), (cx - sx / 2, z0 + h)], "A-BEYOND", "#E2E8F0", BEYOND_STROKE, 4.0)]))
+    for sl in spec.get("slabs") or []:
+        s = storeys.get(sl.get("storey_id"))
+        if not s:
+            continue
+        sx, sy, sw, sh = sl["rect_mm"]
+        if sy > y_cut:
+            z0 = s["elevation_mm"]
+            t = float(sl.get("thickness_mm") or 120.0)
+            items.append((sy - y_cut, [_prim_poly([(sx, z0 - t), (sx + sw, z0 - t), (sx + sw, z0), (sx, z0)], "A-BEYOND", BEYOND_FILL, BEYOND_STROKE, 4.0)]))
+    for bm in spec.get("beams") or []:
+        s = storeys.get(bm.get("storey_id"))
+        if not s:
+            continue
+        (bx0, by0), (bx1, by1) = bm["start_mm"], bm["end_mm"]
+        bw, bd = bm["size_mm"]
+        if min(by0, by1) - bw * 0.5 > y_cut:
+            z_top = s["elevation_mm"] + s["height_mm"]
+            xa, xb = (bx0 - bw / 2.0, bx0 + bw / 2.0) if abs(bx1 - bx0) <= AXIS_EPS_MM else (min(bx0, bx1), max(bx0, bx1))
+            items.append((min(by0, by1) - y_cut, [_prim_poly([(xa, z_top - bd), (xb, z_top - bd), (xb, z_top), (xa, z_top)], "A-BEYOND", "#E2E8F0", BEYOND_STROKE, 4.0)]))
+    for st in spec.get("stairs") or []:
+        s = storeys.get(st.get("storey_id"))
+        if not s:
+            continue
+        sx, sy, sw, sh = st["rect_mm"]
+        if sy > y_cut:
+            z0, h = s["elevation_mm"], s["height_mm"]
+            n = int(st.get("num_risers") or 0)
+            rise = float(st.get("total_rise_mm") or h)
+            if n >= 2:
+                half = max(1, n // 2)
+                rh = rise / n
+                run = sw / half
+                pts = [(sx, z0)]
+                zc, xc = z0, sx
+                for _i in range(half):
+                    zc += rh
+                    pts += [(xc, zc), (xc + run, zc)]
+                    xc += run
+                for _i in range(n - half):
+                    zc += rh
+                    pts += [(xc, zc), (xc - run, zc)]
+                    xc -= run
+                ps = [
+                    _prim_poly(pts, "A-BEYOND", None, BEYOND_STROKE, 4.5, closed=False),
+                    _prim_line((sx, z0 + 950.0), (sx + sw, z0 + rise * 0.5 + 950.0), "A-BEYOND", BEYOND_STROKE, 3.5, dash=True),
+                    _prim_text((sx + sw * 0.5, z0 + rise + 140.0), f"Thang {n} bậc", 110.0, "m", "A-BEYOND", False, BEYOND_STROKE),
+                ]
+                items.append((sy - y_cut, ps))
     items.sort(key=lambda it: -it[0])
     return [p for _d, ps in items for p in ps]
 
@@ -456,14 +503,35 @@ def section_scene(spec, y_cut, label, note="") -> dict:
                 zc += rh
                 pts += [(xc, zc), (xc - run, zc)]
                 xc -= run
-            prims.append(_prim_poly(pts, "A-STRS", None, "#B45309", 8.0, closed=False))
-            prims.append(_prim_text((x + w / 2, z0 + rise + 160), "cầu thang (sơ đồ)", 130.0, "m", "A-STRS", False, "#B45309"))
-    # roof slab over the top storey and level marks
+            prims.append(_prim_poly(pts, "A-STRS", None, "#B45309", 9.0, closed=False))
+            # Waist soffit & handrail + stair specification callout
+            prims.append(_prim_line((x + 120.0, z0), (x + w, z0 + rise * 0.5 - 140.0), "A-STRS", "#78350F", 6.0))
+            prims.append(_prim_line((x, z0 + 950.0), (x + w, z0 + rise * 0.5 + 950.0), "A-RAIL", "#0284C7", 6.0))
+            prims.append(_prim_line((x + w, z0 + rise * 0.5 + 950.0), (x, z0 + rise + 950.0), "A-RAIL", "#0284C7", 6.0))
+            b_tread = float(st.get("tread_depth_mm") or run)
+            prims.append(_prim_text((x + w / 2, z0 + rise + 180), f"Thang {n} bậc · h={rh:.0f} × b={b_tread:.0f}mm", 130.0, "m", "A-STRS", False, "#B45309"))
+    # roof slab, waterproofing screed, parapets/coping or pitched roof structure over the top storey
+    pitched = [fe for fe in (spec.get("facade_elements") or []) if fe.get("kind") == "pitched_roof"]
+    if pitched:
+        for fe in pitched:
+            mn, mx = fe["bbox_min_mm"], fe["bbox_max_mm"]
+            rx0, rx1 = float(mn[0]), float(mx[0])
+            rz0, rz1 = float(mn[2]), max(float(mx[2]), float(top) + 1200.0)
+            rmid = (rx0 + rx1) * 0.5
+            prims.append(_prim_poly([(rx0, rz0), (rmid, rz1), (rx1, rz0)], "A-ROOF", None, "#9A3412", 12.0))
+            prims.append(_prim_line((rx0 + 400.0, rz0), (rx1 - 400.0, rz0), "A-ROOF", "#7C2D12", 8.0))
+            prims.append(_prim_line((rmid, rz0), (rmid, rz1), "A-ROOF", "#7C2D12", 8.0))
     for sid, s in storeys.items():
         if s["elevation_mm"] + s["height_mm"] == top:
             e = _storey_extent(spec, sid)
             if e and e[1] - 1 <= y_cut <= e[3] + 1:
-                prims.append(_prim_poly([(e[0], top - 120), (e[2], top - 120), (e[2], top), (e[0], top)], "A-SLAB-CUT", cut, cut, 6.0))
+                prims.append(_prim_poly([(e[0], top - 140), (e[2], top - 140), (e[2], top), (e[0], top)], "A-SLAB-CUT", cut, cut, 6.0))
+                prims.append(_prim_poly([(e[0] + 200, top), (e[2] - 200, top), (e[2] - 200, top + 60), (e[0] + 200, top + 60)], "A-ROOF", "#CBD5E1", "#475569", 5.0))
+                if not pitched:
+                    # Left and right roof parapets with stone/RC coping caps
+                    for px0, px1 in ((e[0], e[0] + 200.0), (e[2] - 200.0, e[2])):
+                        prims.append(_prim_poly([(px0, top), (px1, top), (px1, top + 900.0), (px0, top + 900.0)], "A-ROOF", "#9CA3AF", cut, 7.0))
+                        prims.append(_prim_poly([(px0 - 25.0, top + 900.0), (px1 + 25.0, top + 900.0), (px1 + 25.0, top + 980.0), (px0 - 25.0, top + 980.0)], "A-ROOF", "#475569", cut, 6.0))
     x_left = gminx - 900
     for sid, s in sorted(storeys.items(), key=lambda kv: kv[1]["elevation_mm"]):
         prims.append(_prim_line((x_left, s["elevation_mm"]), (x_left + 750, s["elevation_mm"]), "A-DIMS", "#475569", 8.0))
@@ -552,7 +620,7 @@ def to_dxf(scenes, path, gap=6000.0) -> str:
     for sc in scenes:
         for p in sc["prims"]:
             layers.setdefault(p["layer"], 7)
-    pal = {"A-WALL": 7, "A-WALL-CUT": 7, "A-SLAB-CUT": 7, "A-WIND": 5, "A-DOOR": 30, "A-ROOF": 1, "A-FACADE": 40, "A-GRID": 8, "A-DIMS": 3, "A-TEXT": 7, "A-TITL": 7, "A-GRND": 8, "A-COLS": 8, "A-BEAM": 8, "A-STRS": 30, "A-RAIL": 4}
+    pal = {"A-WALL": 7, "A-WALL-CUT": 7, "A-SLAB-CUT": 7, "A-BEYOND": 9, "A-WIND": 5, "A-DOOR": 30, "A-ROOF": 1, "A-FACADE": 40, "A-GRID": 8, "A-DIMS": 3, "A-TEXT": 7, "A-TITL": 7, "A-GRND": 8, "A-COLS": 8, "A-BEAM": 8, "A-STRS": 30, "A-RAIL": 4}
     for name in layers:
         doc.layers.add(name=name, color=pal.get(name, 7))
     msp = doc.modelspace()

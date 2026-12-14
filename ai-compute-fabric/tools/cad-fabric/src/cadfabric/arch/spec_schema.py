@@ -23,19 +23,42 @@ def storey_elevations(spec: dict) -> dict:
     return out
 
 
+def _stair_riser_bounds(spec: dict | None) -> tuple[float, float, float]:
+    """Return `(min_mm, max_mm, target_mm)` for stair risers, honoring typology overrides (e.g. kindergarten [135, 160])."""
+    min_r, max_r, target_r = 145.0, 178.0, 160.0
+    if not isinstance(spec, dict) or not spec.get("typology_id"):
+        return min_r, max_r, target_r
+    try:
+        from .design_rules import load_design_rules
+        from .typology_registry import get_effective_rules_for_typology, resolve_typology
+        typ = resolve_typology(spec.get("typology_id"), spec.get("name", ""))
+        eff = get_effective_rules_for_typology(load_design_rules(), typ)
+        rh = eff.get("stair_riser_mm")
+        if isinstance(rh, dict):
+            lo = float(rh.get("min") or min_r)
+            hi = float(rh.get("max") or max_r)
+            if 120.0 <= lo < hi <= 200.0:
+                min_r, max_r = lo, min(max_r, hi)
+                target_r = max(min_r, min(max_r, (min_r + max_r) * 0.5))
+    except Exception:
+        pass
+    return min_r, max_r, target_r
+
+
 def finalise_stair_risers(spec: dict, storey_map: dict = None) -> None:
-    """Riser count / rise / tread of each stair from its storey height (Sinh risers, riser 145-178, 2h+b) — the
+    """Riser count / rise / tread of each stair from its storey height (Sinh risers, typology riser bounds, 2h+b) — the
     values propagate_spec settles on. In place; idempotent. Passes that build stair geometry call it first so they
     never work on provisional numbers."""
     storey_map = storey_map or {s["id"]: s for s in spec.get("storeys") or []}
+    min_r, max_r, target_r = _stair_riser_bounds(spec)
     for stair in spec.get("stairs") or []:
         base_st = storey_map.get(stair.get("storey_id"))
         if base_st and stair.get("auto_risers", True):
             sh = int(base_st.get("height_mm") or 3400)
-            n_risers = int(stair.get("num_risers") or choose_sinh_risers(sh))
-            # If storey height changed so riser goes out of [145, 178], recompute Sinh risers
-            if not (145.0 <= (sh / max(1, n_risers)) <= 178.0):
-                n_risers = choose_sinh_risers(sh)
+            n_risers = int(stair.get("num_risers") or choose_sinh_risers(sh, target_r, min_r, max_r))
+            # If storey height changed or typology tightens riser bounds, recompute Sinh risers within [min_r, max_r]
+            if not (min_r <= (sh / max(1, n_risers)) <= max_r):
+                n_risers = choose_sinh_risers(sh, target_r, min_r, max_r)
             stair["num_risers"] = n_risers
             stair["total_rise_mm"] = sh
             stair["riser_height_mm"] = round(sh / n_risers, 3)
@@ -91,13 +114,20 @@ def validate_golden_demo(data: dict) -> list:
     return issues
 
 
-def choose_sinh_risers(height_mm: int, target_riser_mm: float = 160.0) -> int:
-    """Choose odd / Vietnamese `4n+1` (Cung Sinh) step count keeping riser in [148, 175] mm where possible."""
-    best_n = max(1, round(height_mm / target_riser_mm))
+def choose_sinh_risers(
+    height_mm: int,
+    target_riser_mm: float = 160.0,
+    min_riser_mm: float = 145.0,
+    max_riser_mm: float = 178.0,
+) -> int:
+    """Choose odd / Vietnamese `4n+1` (Cung Sinh) step count keeping riser in `[min_riser_mm, max_riser_mm]`."""
+    best_n = max(3, int(round(height_mm / max(1.0, target_riser_mm))))
+    lo_n = max(3, int(math.floor(height_mm / max(1.0, max_riser_mm))) - 2)
+    hi_n = max(lo_n + 4, int(math.ceil(height_mm / max(1.0, min_riser_mm))) + 2)
     candidates = []
-    for n in range(max(3, best_n - 4), best_n + 5):
+    for n in range(lo_n, hi_n + 1):
         h = height_mm / n
-        if 145.0 <= h <= 178.0:
+        if min_riser_mm <= h <= max_riser_mm:
             is_sinh = (n % 4 == 1)
             is_odd = (n % 2 == 1)
             score = (0 if is_sinh else (1 if is_odd else 2), abs(h - target_riser_mm))

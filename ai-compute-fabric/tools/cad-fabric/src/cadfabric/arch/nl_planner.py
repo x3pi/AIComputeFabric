@@ -15,7 +15,7 @@ from .layout_strategies import compute_x_grid_axes, synthesize_typology_storey_p
 from .glazing import bays_from_width, pick_sku
 from .lib_store import load_catalog
 from .prompts import ARCH_PATCH_SYSTEM, ARCH_PROGRAM_SYSTEM
-from .spec_schema import propagate_spec
+from .spec_schema import deterministic_ifc_guid, propagate_spec
 from .typology_registry import resolve_typology
 
 SPEC_PATCH_RESPONSE_FORMAT = {
@@ -173,6 +173,155 @@ def _loggia_door_height(h_st: int) -> int:
         x = r.get(k)
         return int((x.get("value") if isinstance(x, dict) else x) or d)
     return int(max(2100, min(_v("loggia_door_max_height_mm", 3400), h_st - _v("loggia_door_head_gap_mm", 360))))
+
+
+def _trim_railings_clear_of_columns(spec: dict, clearance_mm: float = 35.0) -> None:
+    """Trim or split railing runs so no IfcRailing touches/intersects an IfcColumn."""
+    rails = spec.get("railings") or []
+    cols = spec.get("columns") or []
+    if not rails or not cols:
+        return
+    cols_by_sid: dict[str, list[tuple[float, float, float, float]]] = {}
+    for c in cols:
+        sid = c.get("storey_id")
+        cx, cy = [float(v) for v in c["center_mm"][:2]]
+        sw, sd = [float(v) for v in c["size_mm"][:2]]
+        pad = 15.0 + float(clearance_mm)
+        cols_by_sid.setdefault(sid, []).append((cx - sw * 0.5 - pad, cy - sd * 0.5 - pad, cx + sw * 0.5 + pad, cy + sd * 0.5 + pad))
+
+    pid = str(spec.get("project_id") or "ARCH-PROJ")
+    new_rails = []
+    for rl in rails:
+        sid = rl.get("storey_id")
+        boxes = cols_by_sid.get(sid) or []
+        p1, p2 = [float(v) for v in rl["start_mm"][:2]], [float(v) for v in rl["end_mm"][:2]]
+        dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+        L = math.hypot(dx, dy)
+        if L < 300.0 or not boxes:
+            new_rails.append(rl)
+            continue
+        ux, uy = dx / L, dy / L
+        blocked = []
+        for x0, y0, x1, y1 in boxes:
+            tmin, tmax = 0.0, L
+            hit = True
+            for origin, d_val, lo_b, hi_b in ((p1[0], ux, x0, x1), (p1[1], uy, y0, y1)):
+                if abs(d_val) <= 1e-9:
+                    if origin < lo_b or origin > hi_b:
+                        hit = False
+                        break
+                else:
+                    t_a = (lo_b - origin) / d_val
+                    t_b = (hi_b - origin) / d_val
+                    if t_a > t_b:
+                        t_a, t_b = t_b, t_a
+                    tmin = max(tmin, t_a)
+                    tmax = min(tmax, t_b)
+                    if tmin > tmax:
+                        hit = False
+                        break
+            if hit and tmax > tmin + 1.0:
+                blocked.append((tmin, tmax))
+        if not blocked:
+            new_rails.append(rl)
+            continue
+        blocked.sort()
+        merged = []
+        for a, b in blocked:
+            if not merged or a > merged[-1][1]:
+                merged.append([a, b])
+            else:
+                merged[-1][1] = max(merged[-1][1], b)
+        free = []
+        cur = 0.0
+        for a, b in merged:
+            if a - cur >= 300.0:
+                free.append((cur, a))
+            cur = max(cur, b)
+        if L - cur >= 300.0:
+            free.append((cur, L))
+        if len(free) == 1:
+            ta, tb = free[0]
+            rl["start_mm"] = [round(p1[0] + ux * ta, 1), round(p1[1] + uy * ta, 1)]
+            rl["end_mm"] = [round(p1[0] + ux * tb, 1), round(p1[1] + uy * tb, 1)]
+            rl["length_mm"] = int(round(tb - ta))
+            new_rails.append(rl)
+        else:
+            for idx_seg, (ta, tb) in enumerate(free, start=1):
+                seg = dict(rl)
+                seg_id = f"{rl['id']}-S{idx_seg}"
+                seg["id"] = seg_id
+                seg["ifc_guid"] = deterministic_ifc_guid(pid, f"RAIL:{seg_id}")
+                seg["start_mm"] = [round(p1[0] + ux * ta, 1), round(p1[1] + uy * ta, 1)]
+                seg["end_mm"] = [round(p1[0] + ux * tb, 1), round(p1[1] + uy * tb, 1)]
+                seg["length_mm"] = int(round(tb - ta))
+                new_rails.append(seg)
+    spec["railings"] = new_rails
+
+
+def _nudge_fixtures_clear_of_columns(spec: dict, cat_items: dict, clearance_mm: float = 35.0) -> None:
+    """Shift any placed fixture that overlaps a structural column cleanly clear within its room."""
+    cols = spec.get("columns") or []
+    if not cols or not (spec.get("fixtures") or []):
+        return
+    spaces = {sp["id"]: sp for sp in (spec.get("spaces") or []) if sp.get("rect_mm")}
+    storeys = {s["id"]: s for s in (spec.get("storeys") or [])}
+    cols_by_sid: dict[str, list[tuple[float, float, float, float]]] = {}
+    for c in cols:
+        cx, cy = [float(v) for v in c["center_mm"][:2]]
+        sw, sd = [float(v) for v in c["size_mm"][:2]]
+        cols_by_sid.setdefault(c.get("storey_id"), []).append((cx - sw * 0.5, cy - sd * 0.5, cx + sw * 0.5, cy + sd * 0.5))
+
+    def _fbox(fx: dict) -> tuple[float, float, float, float] | None:
+        bb = (cat_items.get(fx.get("sku")) or {}).get("bbox_mm")
+        if not bb or not fx.get("pos_mm"):
+            return None
+        w0, d0 = float(bb[0]), float(bb[1])
+        if int(round(float(fx.get("rot_deg") or 0))) % 180 != 0:
+            w0, d0 = d0, w0
+        px, py = float(fx["pos_mm"][0]), float(fx["pos_mm"][1])
+        return (px - w0 * 0.5, py - d0 * 0.5, px + w0 * 0.5, py + d0 * 0.5)
+
+    for fx in spec.get("fixtures") or []:
+        sid = fx.get("storey_id")
+        cboxes = cols_by_sid.get(sid) or []
+        fb = _fbox(fx)
+        if not cboxes or not fb:
+            continue
+        hits = [cb for cb in cboxes if fb[0] < cb[2] + clearance_mm and fb[2] > cb[0] - clearance_mm and fb[1] < cb[3] + clearance_mm and fb[3] > cb[1] - clearance_mm]
+        if not hits:
+            continue
+        px, py = float(fx["pos_mm"][0]), float(fx["pos_mm"][1])
+        hw, hd = (fb[2] - fb[0]) * 0.5, (fb[3] - fb[1]) * 0.5
+        sp = spaces.get(fx.get("space_id"))
+        rx, ry, rw, rd = [float(v) for v in sp["rect_mm"]] if sp else (0.0, 0.0, float(spec["site"]["width_mm"]), float(spec["site"]["depth_mm"]))
+        cx_c, cy_c, cw_x0, cy_y0, cw_x1, cy_y1 = (hits[0][0] + hits[0][2]) * 0.5, (hits[0][1] + hits[0][3]) * 0.5, hits[0][0], hits[0][1], hits[0][2], hits[0][3]
+        cands = [
+            (cw_x0 - hw - clearance_mm, py),
+            (cw_x1 + hw + clearance_mm, py),
+            (px, cy_y0 - hd - clearance_mm),
+            (px, cy_y1 + hd + clearance_mm),
+        ]
+        other_boxes = [_fbox(o) for o in (spec.get("fixtures") or []) if o is not fx and o.get("storey_id") == sid]
+        st_z = float((storeys.get(sid) or {}).get("elevation_mm") or 0.0)
+        z_fx = float(fx["pos_mm"][2]) if len(fx["pos_mm"]) > 2 else st_z
+        if z_fx - st_z > 1800:  # wall/ceiling fixture
+            continue
+        best = None
+        for nx, ny in cands:
+            nb = (nx - hw, ny - hd, nx + hw, ny + hd)
+            if nb[0] < rx + 20 or nb[2] > rx + rw - 20 or nb[1] < ry + 20 or nb[3] > ry + rd - 20:
+                continue
+            if any(nb[0] < cb[2] + clearance_mm and nb[2] > cb[0] - clearance_mm and nb[1] < cb[3] + clearance_mm and nb[3] > cb[1] - clearance_mm for cb in cboxes):
+                continue
+            if any(ob and nb[0] < ob[2] + 40 and nb[2] > ob[0] - 40 and nb[1] < ob[3] + 40 and nb[3] > ob[1] - 40 for ob in other_boxes):
+                continue
+            dist = math.hypot(nx - px, ny - py)
+            if best is None or dist < best[0]:
+                best = (dist, nx, ny)
+        if best is not None:
+            fx["pos_mm"][0] = round(best[1], 1)
+            fx["pos_mm"][1] = round(best[2], 1)
 
 
 def _clamp_openings_below_beams(storey_openings: list, storey_walls: dict, storey_beams: list, h_st: int):
@@ -883,13 +1032,15 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
         core_d = 2400 if floors == 1 else 3400
         y_mid1 = y_b0 + int(round((build_d - core_d) * 0.515 / 50.0) * 50)
     core_fit, wc_behind_stair = None, False
+    _rh_ov = (typ.get("rule_overrides") or {}).get("stair_riser_mm")
+    _stair_rbounds = (float(_rh_ov["min"]), float(_rh_ov["max"]), (float(_rh_ov["min"]) + float(_rh_ov["max"])) * 0.5) if isinstance(_rh_ov, dict) and _rh_ov.get("min") and _rh_ov.get("max") else None
     if is_central_highrise and floors > 1:
         # Fixed core stairs are [.., core_d - 1500] deep, 2550 wide (well 120): size the core so they fit too.
         from .design_rules import load_design_rules
         from .stair_studio import required_u_stair_length_mm
         _R = load_design_rules()
         _hs = [_storey_height_mm(sp, i) for i, sp in enumerate(storey_plans[:-1], start=1)] or [3400]
-        core_d = max(core_d, max(required_u_stair_length_mm(h, (2550 - 120) // 2, _R["stair_landing_min_mm"]) for h in _hs) + 1500)
+        core_d = max(core_d, max(required_u_stair_length_mm(h, (2550 - 120) // 2, _R["stair_landing_min_mm"], riser_bounds=_stair_rbounds) for h in _hs) + 1500)
         core_d = int(math.ceil(core_d / 50.0) * 50)
     if not is_central_highrise and floors > 1:
         # The U stair (u_turn_y) must fit the core at its declared tread for the TALLEST storey it serves
@@ -902,7 +1053,7 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
         # + floor-level landing at the entry/arrival end + 100 (front, partition up to 200) / 100 (rear) gaps
         # the landing sits beside the rear-room door: flight 1 lifts it over that door's head (+ margin), rules data
         _clear = (float(_R.get("stair_landing_clear_under_mm", 0)) + float(_R.get("stair_door_head_margin_mm", 0))) if landing_reserve else 0.0
-        core_d = max(core_d, max(required_u_stair_length_mm(h, _fw, _R["stair_landing_min_mm"], _clear, _R["stair_landing_thickness_mm"]) for h in _hs)
+        core_d = max(core_d, max(required_u_stair_length_mm(h, _fw, _R["stair_landing_min_mm"], _clear, _R["stair_landing_thickness_mm"], riser_bounds=_stair_rbounds) for h in _hs)
                      + max(int(_R["stair_floor_landing_min_mm"]), _fw) + 200)
         core_d = int(math.ceil(core_d / 50.0) * 50)
     # rear room depth = y_b1 - core_d - y_mid1 - 250: keep it deep enough for the rear furniture presets
@@ -1710,12 +1861,14 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
         for fx in spec.get("fixtures") or []:
             if fx.get("storey_id") == sid_c and str(fx.get("id") or "").endswith("-PENDANTS"):
                 fx["pos_mm"][2] = min(float(fx["pos_mm"][2]), z_top_c - max_bh_c - 390.0)
+    _trim_railings_clear_of_columns(spec)
+    _nudge_fixtures_clear_of_columns(spec, _cat_items)
     from .life_safety import apply_life_safety_provisions
     spec = apply_life_safety_provisions(spec)
     if spec.get("subsystems") and spec.get("auto_subsystems") is not False:
         from .subsystems import synthesize_all_subsystems
         spec = synthesize_all_subsystems(spec)
-        spec = propagate_spec(spec)
+    spec = propagate_spec(spec)
     return spec
 
 

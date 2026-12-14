@@ -78,6 +78,35 @@ class T(unittest.TestCase):
         self.assertEqual([p[0] for p in pl], ["B-B", "C-C"])
         self.assertEqual(len({round(p[1], -2) for p in pl}), 2)
 
+    def test_section_includes_beyond_beams_slabs_stairs_and_roof_structure(self):
+        s = _spec()
+        s["beams"] = [{"id": "B-FAR", "storey_id": "F1", "start_mm": [0, 6000], "end_mm": [10000, 6000], "size_mm": [220, 450]}]
+        s["slabs"].append({"id": "SL-FAR", "storey_id": "F1", "rect_mm": [0, 5000, 10000, 3000], "thickness_mm": 120})
+        s["stairs"] = [{"id": "ST-1", "storey_id": "F1", "rect_mm": [2000, 3000, 2000, 2200], "num_risers": 21, "total_rise_mm": 3000, "tread_depth_mm": 280}]
+        sc = E.section_scene(s, 1000.0, "A-A")
+        layers = {p["layer"] for p in sc["prims"]}
+        self.assertIn("A-BEYOND", layers)
+        self.assertIn("A-ROOF", layers)
+        beyond_texts = [p["s"] for p in sc["prims"] if p["layer"] == "A-BEYOND" and p["t"] == "text"]
+        self.assertTrue(any("21 bậc" in t for t in beyond_texts), beyond_texts)
+        sc_cut = E.section_scene(s, 3500.0, "B-B")
+        strs_texts = [p["s"] for p in sc_cut["prims"] if p["layer"] == "A-STRS" and p["t"] == "text"]
+        self.assertTrue(any("21 bậc" in t and "b=280" in t for t in strs_texts), strs_texts)
+
+    def test_a02_dxf_has_openings_stairs_beams_and_roof(self):
+        import ezdxf
+        from cadfabric.arch import drawings_2d, nl_planner
+        spec = nl_planner.compile_building_program_to_spec(
+            {"building_type": "townhouse", "name": "dxf check", "width_mm": 5000, "depth_mm": 16000, "floors": 2},
+            project_id="DXF-T",
+        )
+        with tempfile.TemporaryDirectory() as d:
+            files = drawings_2d.generate_dxf_drawings(spec, d)
+            a02 = next(p for p in files if os.path.basename(p) == "A02_Mat_Dung_Va_Mat_Cat_AA.dxf")
+            doc = ezdxf.readfile(a02)
+            layers_used = {e.dxf.layer for e in doc.modelspace()}
+            self.assertTrue({"A-WIND", "A-DOOR", "A-ROOF", "A-WALL-CUT", "A-BEYOND"} <= layers_used, layers_used)
+
     def test_writers_produce_files(self):
         with tempfile.TemporaryDirectory() as d:
             r = E.generate_elevation_section_set(_spec(), d)

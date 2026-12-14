@@ -72,6 +72,32 @@ class ClashAvoidanceTests(unittest.TestCase):
                         if pair & {"IfcBeam", "IfcColumn"}:
                             self.fail(f"Pendant/structure clash in {kw['building_type']}: {c}")
 
+    def test_zero_layout_bugs_and_all_ok_across_typologies(self):
+        cases = (
+            {"building_type": "townhouse", "name": "t", "width_mm": 5000, "depth_mm": 18000, "floors": 3},
+            {"building_type": "villa", "name": "v", "width_mm": 12000, "depth_mm": 20000, "floors": 3},
+            {"building_type": "mini_hotel", "name": "m", "width_mm": 9000, "depth_mm": 26000, "floors": 4},
+            {"building_type": "office", "name": "o", "width_mm": 8000, "depth_mm": 20000, "floors": 4},
+            {"building_type": "kindergarten", "name": "k", "width_mm": 12000, "depth_mm": 20000, "floors": 3},
+            {"building_type": "light_industrial", "name": "l", "width_mm": 12000, "depth_mm": 24000, "floors": 2},
+        )
+        for kw in cases:
+            spec = nl_planner.compile_building_program_to_spec(kw, project_id="T")
+            chk = arch_checks.run_all_arch_checks(spec)
+            self.assertTrue(
+                chk["all_ok"],
+                f"{kw['building_type']} failed gates: {[g['gate'] for g in chk['results'] if not g['ok']]}",
+            )
+            with tempfile.TemporaryDirectory() as td:
+                ifc_path = os.path.join(td, "design.ifc")
+                ifc_builder.compile_ifc4(spec, ifc_path)
+                rules = lib_store.load_clash_rules(spec=spec)
+                rules["max_reported"] = 5000
+                rep = clash3d.detect(ifc_path, rules=rules, exact=False)
+                tri = clash_triage.triage(rep.get("clashes") or [])
+                bugs = [c for c in tri["categories"] if c["verdict"] == "loi_bo_tri_kha_nang_cao"]
+                self.assertEqual([], bugs, f"Layout bugs in {kw['building_type']}: {bugs}")
+
 
 if __name__ == "__main__":
     unittest.main()
