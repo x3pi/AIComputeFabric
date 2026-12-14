@@ -1961,6 +1961,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       mat.depthWrite = opts.depthWrite !== undefined ? opts.depthWrite : !opts.transparent;
       o.material = mat;
       o.userData.ownMat = true;
+      o.userData.sharedGeo = true;
       o.userData.baseColor = mat.color ? mat.color.clone() : new THREE.Color(0xb8bfc7);
       if (opts.noRaycast) o.raycast = () => {};
       if (opts.renderOrder) o.renderOrder = opts.renderOrder;
@@ -2008,12 +2009,12 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       const ch = previewBody.children[0];
       if (ch === previewMeshGroup) break;
       previewBody.remove(ch);
-      ch.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+      ch.traverse((o) => { if (o.geometry && !o.userData.sharedGeo) o.geometry.dispose(); if (o.material) o.material.dispose(); });
     }
     for (const ch of previewBody.children.slice()) {
       if (ch === previewMeshGroup) continue;
       previewBody.remove(ch);
-      ch.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+      ch.traverse((o) => { if (o.geometry && !o.userData.sharedGeo) o.geometry.dispose(); if (o.material) o.material.dispose(); });
     }
     previewFootprint = null; previewDropLine = null; previewSig = ""; previewGlbUrl = ""; previewLastSpec = null;
   };
@@ -2085,7 +2086,6 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
           if (!proto || !alive || previewSig !== sig || previewGlbUrl !== glbUrl) return;
           clearPreviewMeshes();
           const vis = buildGlbVisual(proto, w, d, h, k, { transparent: true, opacity: 0.62, depthWrite: false, noRaycast: true, renderOrder: 3 });
-          vis.grp.traverse((o) => { if (o.isMesh) o.userData.sharedGeo = false; });
           previewMeshGroup.add(vis.grp);
           previewParts = vis.mats;
           previewGlbApplied = true;
@@ -2515,7 +2515,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
         ghostGroup.remove(g);
         const gid = g.userData && g.userData.ghostId;
         if (gid) { const ent = parsed.partsMap.get(gid); if (ent && ent.ghost) parsed.partsMap.delete(gid); }
-        g.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.userData && o.userData.ownMat) o.material.dispose(); });
+        g.traverse((o) => { if (o.geometry && !o.userData.sharedGeo) o.geometry.dispose(); if (o.userData && o.userData.ownMat) o.material.dispose(); });
       }
       const k = 1 / unitScale;
       for (const g of list || []) {
@@ -2569,7 +2569,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
               while (body.children.length) {
                 const ch = body.children[0];
                 body.remove(ch);
-                ch.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.userData && o.userData.ownMat && o.material) o.material.dispose(); });
+                ch.traverse((o) => { if (o.geometry && !o.userData.sharedGeo) o.geometry.dispose(); if (o.userData && o.userData.ownMat && o.material) o.material.dispose(); });
               }
               const vis = buildGlbVisual(proto, gItem.w, gItem.d, gItem.h, k, { transparent: !!tint, opacity: tint ? 0.78 : 0.94, depthWrite: !tint });
               for (const m of vis.meshes) {
@@ -2580,6 +2580,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
               body.add(vis.grp);
               entry.meshes = vis.meshes;
               entry.edges = [];
+              applyVisibility();
               applyHighlight();
               worldVersion++; helperBoxesDirty = true;
               kickLoop(40);
@@ -2764,7 +2765,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       scene.remove(snapGuideGroup);
       for (const g of ghostGroup.children.slice()) {
         ghostGroup.remove(g);
-        g.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.userData && o.userData.ownMat) o.material.dispose(); });
+        g.traverse((o) => { if (o.geometry && !o.userData.sharedGeo) o.geometry.dispose(); if (o.userData && o.userData.ownMat) o.material.dispose(); });
       }
       scene.remove(ghostGroup);
       ghostMat.dispose(); ghostEdge.dispose(); ghostOk.dispose(); ghostBad.dispose(); ghostOkEdge.dispose(); ghostBadEdge.dispose();

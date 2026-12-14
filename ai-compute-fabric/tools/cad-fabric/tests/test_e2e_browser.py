@@ -195,8 +195,38 @@ class EditorAndStudioE2ETests(unittest.TestCase):
             }""")
             self.assertTrue(glb_ok)
 
-            # 2. Multi-select 2 fixtures on F1 with Shift+click -> Align X -> Copy -> switch to F2 -> Paste
+            # 1b. Drag-drop two consecutive items of the same bundled GLB SKU + a third SKU and assert all stay mounted in 3D
             page.fill("#who", "KTS E2E")
+            page.locator('#mtabs button[data-k="lib"]').click()
+            page.wait_for_selector("#lc .card.place-card", timeout=8000)
+            vbox = page.locator("#view").bounding_box()
+            placed_ids = []
+            for idx_drop, drop_dx in ((0, -40), (0, 60), (1, 10)):
+                card = page.locator('#lc .card.place-card').nth(idx_drop)
+                cbox = card.bounding_box()
+                page.mouse.move(cbox["x"] + cbox["width"] / 2, cbox["y"] + cbox["height"] / 2)
+                page.mouse.down()
+                page.mouse.move(vbox["x"] + vbox["width"] * 0.5 + drop_dx, vbox["y"] + vbox["height"] * 0.55, steps=8)
+                page.wait_for_timeout(120)
+                page.mouse.up()
+                page.wait_for_function(
+                    "(n) => (BK.items || []).length === n",
+                    arg=len(placed_ids) + 1,
+                    timeout=8000,
+                )
+                placed_ids.append(page.evaluate("() => SEL && SEL.id"))
+                page.wait_for_timeout(180)
+            kept_ok = page.evaluate("""(ids) => {
+                if (!H3 || !ids || ids.length !== 3) return false;
+                return ids.every(id => !!id && H3.partScreenPos(id) !== null);
+            }""", placed_ids)
+            self.assertTrue(kept_ok, f"Some placed ghosts vanished from 3D scene: {placed_ids}")
+            page.locator("#dropall").click()
+            page.wait_for_function("() => !document.querySelector('#savebtn')", timeout=8000)
+            page.locator('#mtabs button[data-k="edit"]').click()
+            page.wait_for_selector('#main .item[data-item]', timeout=8000)
+
+            # 2. Multi-select 2 fixtures on F1 with Shift+click -> Align X -> Copy -> switch to F2 -> Paste
             items = page.locator('#main .item[data-item]')
             n_items = items.count()
             self.assertGreaterEqual(n_items, 2)

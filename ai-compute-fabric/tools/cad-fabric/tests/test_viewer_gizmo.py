@@ -89,3 +89,6 @@ class TestPendingItemsAreRealParts(unittest.TestCase):
         vjs = _read("..", "static", "viewer3d.js")
         self.assertIn("setMultiSelected", vjs)
         self.assertIn("getGroupIds", vjs)
+        self.assertIn("o.userData.sharedGeo = true", vjs)
+        self.assertNotIn("sharedGeo = false", vjs)
+        self.assertIn("if (o.geometry && !o.userData.sharedGeo) o.geometry.dispose()", vjs)

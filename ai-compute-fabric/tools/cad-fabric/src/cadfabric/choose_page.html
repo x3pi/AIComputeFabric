@@ -559,7 +559,8 @@ function refreshPlacement(){if(PLACER.active&&PLACER.lastXY)applyPlacementAt(PLA
 function startPlacement(item,mode,ev){
  if(!editable()||!item||item.nofit)return;
  const sts=(S&&S.storeys)||[];
- const curSt=FLOOR||(sts[Math.min(tab,sts.length-1)]&&sts[Math.min(tab,sts.length-1)].id)||"";
+ const fallbackSt=sts.find(s=>(s.rooms||[]).length)||sts[0];
+ const curSt=FLOOR||(sts[tab]&&sts[tab].id)||(fallbackSt&&fallbackSt.id)||"";
  PLACER.active=true;PLACER.mode=mode;PLACER.item=item;PLACER.rot=null;PLACER.manualRot=false;PLACER.noSnap=false;PLACER.storeyId=curSt;PLACER.lastPose=null;PLACER.saving=false;
  document.body.classList.add("dnd");
  syncCardHighlight();renderPlaceBar();
@@ -611,7 +612,7 @@ function wirePlaceEvents(){
    const p=PLACER.pending;PLACER.pending=null;
    if(e.button===0){startPlacement(p.item,"sticky",e)}return}
   if(PLACER.active&&PLACER.mode==="drag"&&!PLACER.saving){
-   if(overCanvas(e.clientX,e.clientY)&&evalPlacement(e.clientX,e.clientY,e.altKey))commitPlacement(e);
+   if(overCanvas(e.clientX,e.clientY)&&(evalPlacement(e.clientX,e.clientY,e.altKey)||PLACER.lastPose))commitPlacement(e);
    else cancelPlacement()}
  },true);
  document.addEventListener("pointercancel",()=>{if(PLACER.pending||PLACER.mode==="drag")cancelPlacement()});
