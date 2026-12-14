@@ -204,6 +204,11 @@ def build_full_bim_package(project_dir: str, rev: str = "rev1", mirror: bool = F
     spec, spath = load_spec(project_dir, rev)
     if mirror:
         spec = mirror_lot(spec)
+    from . import data_needs, party_walls
+    ctx = data_needs.load_context(project_dir) or {}
+    blocks = ctx.get("blocks") or ((spec.get("site_context") or {}).get("blocks") if isinstance(spec.get("site_context"), dict) else None) or []
+    if blocks:
+        party_walls.drop_party_wall_openings(spec, blocks)
     issues = validate_design_spec(spec)
     if any(i["severity"] == "ERROR" for i in issues):
         raise ValueError(f"DesignSpec validation failed: {issues}")

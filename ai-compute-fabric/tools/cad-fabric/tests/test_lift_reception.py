@@ -92,3 +92,35 @@ class FromText(unittest.TestCase):
         self.assertEqual(s["lift_provision"]["status"], "da_dat")
         s = N.compile_building_program_to_spec(dict(p, has_lift=False), project_id="T", adaptive_brief={"has_lift": True})
         self.assertNotIn("lift_provision", s)
+
+    def test_bedroom_suite_places_bed_wardrobe_and_desk_without_clashes(self):
+        from cadfabric.arch import arch_checks
+        for w in (7000, 8000, 9000, 10000):
+            s = hotel(w)
+            chk = arch_checks.run_all_arch_checks(s)
+            self.assertTrue(chk["all_ok"], w)
+            f2_beds = [sp["id"] for sp in s["spaces"] if sp["storey_id"] == "F2" and sp["kind"] == "bedroom"]
+            skus = {fx["sku"] for fx in s["fixtures"] if fx.get("space_id") in f2_beds}
+            self.assertIn("FURN-BED-DOUBLE-1800", skus)
+            self.assertTrue(any("WARDROBE" in k for k in skus), skus)
+            self.assertIn("FURN-BEDROOM-DESK-1200", skus)
+
+    def test_reception_counter_exports_multipart_glb(self):
+        import os, tempfile, pygltflib
+        from cadfabric.arch import cost_vn, ifc_builder, qto_engine, viewer_bridge
+        s = N.compile_building_program_to_spec(
+            {"building_type": "mini_hotel", "name": "h", "width_mm": 9000, "depth_mm": 20000, "floors": 2, "has_reception": True},
+            project_id="T",
+        )
+        with tempfile.TemporaryDirectory() as td:
+            ifc_p = os.path.join(td, "d.ifc")
+            glb_p = os.path.join(td, "b.glb")
+            map_p = os.path.join(td, "m.json")
+            ifc_builder.compile_ifc4(s, ifc_p)
+            qto = qto_engine.compute_project_qto(s)
+            est = cost_vn.estimate_project_cost(s, qto)
+            viewer_bridge.export_glb_and_element_map(ifc_p, s, est, glb_p, map_p)
+            g = pygltflib.GLTF2().load_binary(glb_p)
+        rec = [n for n in g.nodes if "RECEPTION" in (n.name or "")]
+        self.assertTrue(rec)
+        self.assertGreaterEqual(len(g.meshes[rec[0].mesh].primitives), 5)

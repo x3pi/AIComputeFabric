@@ -52,6 +52,36 @@ CATEGORY_COLORS_RGBA = {
 }
 
 
+def _load_bundled_glb_primitives(sku: str, cat_items: dict):
+    """If catalog `sku` provides a `bundled_glb` under arch_libraries/models/, return parsed glTF2 + binary blob."""
+    it = cat_items.get(sku or "") if cat_items else None
+    rel = (it or {}).get("bundled_glb")
+    if not rel or "/" in str(rel) or "\\" in str(rel):
+        return None
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "arch_libraries", "models", str(rel))
+    if not os.path.isfile(p):
+        return None
+    try:
+        return pygltflib.GLTF2().load_binary(p)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _accessor_array(gltf_src, acc_idx: int, dtype_chr: str, comps: int):
+    acc = gltf_src.accessors[acc_idx]
+    bv = gltf_src.bufferViews[acc.bufferView]
+    blob = gltf_src.binary_blob()
+    start = (bv.byteOffset or 0) + (acc.byteOffset or 0)
+    stride = bv.byteStride or (struct.calcsize("<" + dtype_chr * comps))
+    out = []
+    sz = struct.calcsize("<" + dtype_chr * comps)
+    for i in range(acc.count):
+        off = start + i * stride
+        vals = struct.unpack_from("<" + dtype_chr * comps, blob, off)
+        out.append(vals if comps > 1 else vals[0])
+    return out
+
+
 def export_glb_and_element_map(ifc_path: str, spec: dict, est_data: dict, out_glb_path: str, out_map_path: str) -> dict:
     """Tessellate `design.ifc` with `ifcopenshell.geom`, preserving exact `element_id` & `ifc_guid` per node."""
     f = ifcopenshell.open(ifc_path)
@@ -204,6 +234,10 @@ def export_glb_and_element_map(ifc_path: str, spec: dict, est_data: dict, out_gl
                 out.append(str(ts))
         return out
 
+    from .lib_store import load_catalog
+    cat_items = load_catalog()["items"]
+    fx_rot_by_guid = {fx["ifc_guid"]: float(fx.get("rot_deg") or 0.0) for fx in (spec.get("fixtures") or []) if fx.get("ifc_guid")}
+
     meta_by_guid = {}
     for coll in (
         "walls", "slabs", "columns", "beams", "footings", "openings", "stairs", "railings",
@@ -313,12 +347,77 @@ def export_glb_and_element_map(ifc_path: str, spec: dict, est_data: dict, out_gl
                                                          pbrMetallicRoughness=pygltflib.PbrMetallicRoughness(baseColorFactor=rgb + [1.0], metallicFactor=0.04, roughnessFactor=0.68)))
             mat_idx = finish_mats[(mat_idx, fh)]
         node_name = m_info["element_id"]
-
         mesh_idx = len(gltf.meshes)
-        gltf.meshes.append(pygltflib.Mesh(
-            name=node_name,
-            primitives=[pygltflib.Primitive(attributes=pygltflib.Attributes(POSITION=v_acc), indices=i_acc, material=mat_idx)],
-        ))
+        src_glb = _load_bundled_glb_primitives(m_info.get("sku"), cat_items) if cls_name == "IfcFurniture" else None
+        if src_glb and src_glb.meshes:
+            import math
+            cx_g = 0.5 * (min_v[0] + max_v[0])
+            cy_g = min_v[1]
+            cz_g = 0.5 * (min_v[2] + max_v[2])
+            yaw = math.radians(fx_rot_by_guid.get(guid, 0.0))
+            cos_y, sin_y = math.cos(yaw), math.sin(yaw)
+            new_prims = []
+            for s_prim in src_glb.meshes[0].primitives:
+                if s_prim.attributes.POSITION is None or s_prim.indices is None:
+                    continue
+                s_pos = _accessor_array(src_glb, s_prim.attributes.POSITION, "f", 3)
+                s_idx_acc = src_glb.accessors[s_prim.indices]
+                i_chr = "I" if s_idx_acc.componentType == pygltflib.UNSIGNED_INT else "H"
+                s_idx = _accessor_array(src_glb, s_prim.indices, i_chr, 1)
+                pv_bytes = bytearray()
+                pmin, pmax = [1e18, 1e18, 1e18], [-1e18, -1e18, -1e18]
+                for lx, ly, lz in s_pos:
+                    # src glb is metres Y-up centered at bottom (0, 0, 0) -> scale to mm and apply IFC rot_deg around +Y
+                    gx = cx_g + (lx * cos_y + lz * sin_y) * 1000.0
+                    gy = cy_g + ly * 1000.0
+                    gz = cz_g + (-lx * sin_y + lz * cos_y) * 1000.0
+                    pv_bytes.extend(struct.pack("<3f", gx, gy, gz))
+                    for k, val in enumerate((gx, gy, gz)):
+                        pmin[k] = min(pmin[k], val)
+                        pmax[k] = max(pmax[k], val)
+                pi_bytes = bytearray()
+                for iv in s_idx:
+                    pi_bytes.extend(struct.pack("<I", int(iv)))
+                while len(blob) % 4:
+                    blob.append(0)
+                pv_off = len(blob); blob.extend(pv_bytes)
+                pv_bv = len(gltf.bufferViews)
+                gltf.bufferViews.append(pygltflib.BufferView(buffer=0, byteOffset=pv_off, byteLength=len(pv_bytes), target=pygltflib.ARRAY_BUFFER))
+                pv_acc = len(gltf.accessors)
+                gltf.accessors.append(pygltflib.Accessor(bufferView=pv_bv, byteOffset=0, componentType=pygltflib.FLOAT, count=len(s_pos), type=pygltflib.VEC3, min=pmin, max=pmax))
+                while len(blob) % 4:
+                    blob.append(0)
+                pi_off = len(blob); blob.extend(pi_bytes)
+                pi_bv = len(gltf.bufferViews)
+                gltf.bufferViews.append(pygltflib.BufferView(buffer=0, byteOffset=pi_off, byteLength=len(pi_bytes), target=pygltflib.ELEMENT_ARRAY_BUFFER))
+                pi_acc = len(gltf.accessors)
+                gltf.accessors.append(pygltflib.Accessor(bufferView=pi_bv, byteOffset=0, componentType=pygltflib.UNSIGNED_INT, count=len(s_idx), type=pygltflib.SCALAR))
+                p_mat_idx = mat_idx
+                if s_prim.material is not None and src_glb.materials and s_prim.material < len(src_glb.materials):
+                    sm = src_glb.materials[s_prim.material]
+                    m_key = ("bundled", m_info.get("sku"), s_prim.material)
+                    if m_key not in finish_mats:
+                        finish_mats[m_key] = len(gltf.materials)
+                        pbr = sm.pbrMetallicRoughness
+                        gltf.materials.append(pygltflib.Material(
+                            name=sm.name or f"{m_info.get('sku')}_{s_prim.material}",
+                            doubleSided=True,
+                            alphaMode=pygltflib.OPAQUE,
+                            emissiveFactor=list(sm.emissiveFactor or [0.0, 0.0, 0.0]),
+                            pbrMetallicRoughness=pygltflib.PbrMetallicRoughness(
+                                baseColorFactor=list((pbr.baseColorFactor if pbr and pbr.baseColorFactor else [0.7, 0.7, 0.7, 1.0])),
+                                metallicFactor=float(pbr.metallicFactor if pbr and pbr.metallicFactor is not None else 0.1),
+                                roughnessFactor=float(pbr.roughnessFactor if pbr and pbr.roughnessFactor is not None else 0.6),
+                            ),
+                        ))
+                    p_mat_idx = finish_mats[m_key]
+                new_prims.append(pygltflib.Primitive(attributes=pygltflib.Attributes(POSITION=pv_acc), indices=pi_acc, material=p_mat_idx))
+            gltf.meshes.append(pygltflib.Mesh(name=node_name, primitives=new_prims))
+        else:
+            gltf.meshes.append(pygltflib.Mesh(
+                name=node_name,
+                primitives=[pygltflib.Primitive(attributes=pygltflib.Attributes(POSITION=v_acc), indices=i_acc, material=mat_idx)],
+            ))
         node_idx = len(gltf.nodes)
         gltf.nodes.append(pygltflib.Node(
             name=node_name,

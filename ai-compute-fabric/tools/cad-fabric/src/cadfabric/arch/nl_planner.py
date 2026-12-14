@@ -174,6 +174,48 @@ def _loggia_door_height(h_st: int) -> int:
         return int((x.get("value") if isinstance(x, dict) else x) or d)
     return int(max(2100, min(_v("loggia_door_max_height_mm", 3400), h_st - _v("loggia_door_head_gap_mm", 360))))
 
+
+def _clamp_openings_below_beams(storey_openings: list, storey_walls: dict, storey_beams: list, h_st: int):
+    """Ensure every opening on a storey clears any intersecting structural beam soffit by >= 20 mm."""
+    if not storey_openings or not storey_beams:
+        return
+    beam_boxes = []
+    for bm in storey_beams:
+        bx1, by1 = float(bm["start_mm"][0]), float(bm["start_mm"][1])
+        bx2, by2 = float(bm["end_mm"][0]), float(bm["end_mm"][1])
+        bw = float((bm.get("size_mm") or [200, 350])[0]) * 0.5 + 25.0
+        bh = int((bm.get("size_mm") or [200, 350])[1])
+        beam_boxes.append((min(bx1, bx2) - bw, min(by1, by2) - bw, max(bx1, bx2) + bw, max(by1, by2) + bw, bh))
+    for op in storey_openings:
+        w = storey_walls.get(op.get("host_wall_id"))
+        if not w:
+            continue
+        x1, y1 = float(w["start_mm"][0]), float(w["start_mm"][1])
+        x2, y2 = float(w["end_mm"][0]), float(w["end_mm"][1])
+        L = math.hypot(x2 - x1, y2 - y1)
+        if L < 1.0:
+            continue
+        ux, uy = (x2 - x1) / L, (y2 - y1) / L
+        off = float(op.get("offset_mm") or 0.0)
+        ow = float(op.get("width_mm") or 900.0)
+        wt = float(w.get("thickness_mm") or 200.0) * 0.6 + 20.0
+        ox0, oy0 = x1 + ux * off, y1 + uy * off
+        ox1, oy1 = x1 + ux * (off + ow), y1 + uy * (off + ow)
+        ax0, ay0, ax1, ay1 = min(ox0, ox1) - wt, min(oy0, oy1) - wt, max(ox0, ox1) + wt, max(oy0, oy1) + wt
+        max_bh = 0
+        for bx0, by0, bx1, by1, bh in beam_boxes:
+            if ax0 < bx1 and ax1 > bx0 and ay0 < by1 and ay1 > by0:
+                if bh > max_bh:
+                    max_bh = bh
+        if max_bh <= 0:
+            continue
+        sill = int(op.get("sill_height_mm") or (0 if op.get("kind") == "door" else 900))
+        max_top = int(h_st) - max_bh - 25
+        if sill + int(op["height_mm"]) > max_top:
+            min_h = 2050 if op.get("kind") == "door" else 1200
+            op["height_mm"] = int(max(min_h, max_top - sill))
+
+
 def _norm_space_kind(k: str, fallback: str = "living") -> str:
     s = str(k or "").strip().lower()
     if s in _VALID_SPACE_KINDS:
@@ -1357,15 +1399,20 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
         n_lamps = max(0, min(6, int(sp_plan.get("pendant_lamps") or 0)))
         if n_lamps > 0:
             sp_target = f"SP-{sid}-BALCONY" if fzone in ("recessed_balcony", "recessed_loggia") else f"SP-{sid}-FRONT"
-            z_lamp = (z_top - 940) if (idx_f == 1 and sb_txt) else (z_top - 380)
-            y_lamp = y_b0 + (560 if fzone in ("recessed_balcony", "recessed_loggia") else 280)
+            st_beams_now = [b for b in beams if b.get("storey_id") == sid]
+            max_st_bh = max([int((b.get("size_mm") or [200, 350])[1]) for b in st_beams_now] + [350])
+            z_lamp = min((z_top - 940) if (idx_f == 1 and sb_txt) else (z_top - 380), z_top - max_st_bh - 390)
+            y_lamp = y_b0 + (580 if fzone in ("recessed_balcony", "recessed_loggia") else 420)
+            x_lamp = W // 2
+            if any(abs(x_lamp - int(xa["coord_mm"])) < 380 for xa in x_axes) and len(x_axes) >= 2:
+                x_lamp = (int(x_axes[0]["coord_mm"]) + int(x_axes[1]["coord_mm"])) // 2
             fixtures.append({
                 "id": f"FX-{sid}-PENDANTS",
                 "storey_id": sid,
                 "space_id": sp_target,
                 "sku": "LIGHT-RATTAN-PENDANT-420",
                 "qty": n_lamps,
-                "pos_mm": [W // 2, y_lamp, z_lamp],
+                "pos_mm": [x_lamp, y_lamp, z_lamp],
                 "rot_deg": 0,
             })
 
@@ -1607,10 +1654,58 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
         if _want_lift:
             provide_lift(spec)
     spec = propagate_spec(spec)
+    # Furnish bedrooms with wardrobe + desk (placed safely using wall-flush clash-free candidates)
+    from . import arch_checks as _ac, furnish as _fn
+    from .design_rules import load_design_rules as _ldr_bed
+    _cat_items = load_catalog()["items"]
+    _r_bed = _ldr_bed()
+    for sp in spec.get("spaces") or []:
+        if sp.get("kind") != "bedroom":
+            continue
+        sp_fx = [fx for fx in (spec.get("fixtures") or []) if fx.get("space_id") == sp["id"]]
+        if not any("BED" in str(fx.get("sku") or "") for fx in sp_fx):
+            continue
+        rx_b, ry_b, rw_b, rd_b = [float(v) for v in sp["rect_mm"]]
+        if rw_b < 3600 or rd_b < 3400:
+            continue
+        st_b = next((s for s in (spec.get("storeys") or []) if s["id"] == sp["storey_id"]), None)
+        z_b = float((st_b or {}).get("elevation_mm") or 0.0)
+        for tag, cand_sku in (("WARDROBE", "FURN-WARDROBE-SLIDING-2000" if rw_b >= 4500 else "FURN-WARDROBE-SWING-1600"),
+                              ("DESK", "FURN-BEDROOM-DESK-1200")):
+            if any(tag in str(fx.get("id") or "") or tag in str(fx.get("sku") or "") for fx in sp_fx):
+                continue
+            for cx_c, cy_c, rot_c in _fn.candidates(spec, sp["id"], cand_sku):
+                fx_new = {"id": f"FX-{sp['id']}-{tag}", "storey_id": sp["storey_id"], "space_id": sp["id"],
+                          "sku": cand_sku, "pos_mm": [cx_c, cy_c, z_b], "rot_deg": rot_c}
+                spec["fixtures"].append(fx_new)
+                if _ac.seating_issues(spec, _r_bed, cat_items=_cat_items) or any(
+                    _ac.door_swing_issues(spec, op, _r_bed, cat_items=_cat_items)
+                    for op in (spec.get("openings") or []) if op.get("storey_id") == sp["storey_id"] and op.get("kind") == "door"
+                ):
+                    spec["fixtures"].pop()
+                    continue
+                sp_fx.append(fx_new)
+                break
     # Load-based member sizes from the first compile (the planner used to hand out 200x300 columns everywhere)
     from .struct_builder import ensure_structural_framing
     from .struct_presize import presize_structure
     spec = presize_structure(ensure_structural_framing(spec))
+    for st in spec.get("storeys") or []:
+        if st.get("is_roof"):
+            continue
+        sid_c = st["id"]
+        st_beams = [b for b in (spec.get("beams") or []) if b.get("storey_id") == sid_c]
+        _clamp_openings_below_beams(
+            [o for o in (spec.get("openings") or []) if o.get("storey_id") == sid_c],
+            {w["id"]: w for w in (spec.get("walls") or []) if w.get("storey_id") == sid_c},
+            st_beams,
+            int(st.get("height_mm") or 3300),
+        )
+        max_bh_c = max([int((b.get("size_mm") or [200, 350])[1]) for b in st_beams] + [350])
+        z_top_c = int(st.get("elevation_mm") or 0) + int(st.get("height_mm") or 3300)
+        for fx in spec.get("fixtures") or []:
+            if fx.get("storey_id") == sid_c and str(fx.get("id") or "").endswith("-PENDANTS"):
+                fx["pos_mm"][2] = min(float(fx["pos_mm"][2]), z_top_c - max_bh_c - 390.0)
     from .life_safety import apply_life_safety_provisions
     spec = apply_life_safety_provisions(spec)
     if spec.get("subsystems") and spec.get("auto_subsystems") is not False:

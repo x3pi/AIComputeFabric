@@ -15,6 +15,98 @@ from .mep_router import _astar_2d_rectilinear, _column_obstacle_cells, _to_grid
 from .spec_schema import deterministic_ifc_guid
 
 
+def _merge_intervals(ivs: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    if not ivs:
+        return []
+    ivs = sorted(ivs)
+    out = [list(ivs[0])]
+    for a, b in ivs[1:]:
+        if a <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return [(a, b) for a, b in out]
+
+
+def _wall_opening_spans_for_room(spec: dict, sid: str, rect_mm: list, margin_mm: float = 150.0) -> list[tuple[float, float]]:
+    """Return merged blocked intervals `[t0, t1]` along room perimeter `[0, 2*(rw+rd))` where doors/windows sit."""
+    rx, ry, rw, rd = [float(v) for v in rect_mm]
+    per = 2.0 * (rw + rd)
+    walls = {w["id"]: w for w in spec.get("walls") or [] if w.get("storey_id") == sid}
+    cat = load_catalog()["items"]
+    blocked = []
+    for op in spec.get("openings") or []:
+        if op.get("storey_id") != sid:
+            continue
+        w = walls.get(op.get("host_wall_id"))
+        if not w:
+            continue
+        x1, y1 = float(w["start_mm"][0]), float(w["start_mm"][1])
+        x2, y2 = float(w["end_mm"][0]), float(w["end_mm"][1])
+        L = math.hypot(x2 - x1, y2 - y1)
+        if L < 1.0:
+            continue
+        ux, uy = (x2 - x1) / L, (y2 - y1) / L
+        off = float(op.get("offset_mm") or 0.0)
+        ow = float(op.get("width_mm") or (cat.get(op.get("sku") or "", {}) or {}).get("width_mm") or 900.0)
+        ox0, oy0 = x1 + ux * off, y1 + uy * off
+        ox1, oy1 = x1 + ux * (off + ow), y1 + uy * (off + ow)
+        x_lo, x_hi = min(ox0, ox1), max(ox0, ox1)
+        y_lo, y_hi = min(oy0, oy1), max(oy0, oy1)
+        tol = float(w.get("thickness_mm") or 200.0) * 0.5 + 160.0
+        if abs(uy) < 0.15 and abs(x_hi - x_lo) > 10.0:
+            if abs(y1 - ry) <= tol and x_hi > rx and x_lo < rx + rw:
+                a = max(0.0, (x_lo - rx) - margin_mm)
+                b = min(rw, (x_hi - rx) + margin_mm)
+                if b > a:
+                    blocked.append((a, b))
+            if abs(y1 - (ry + rd)) <= tol and x_hi > rx and x_lo < rx + rw:
+                a = rw + rd + max(0.0, (rx + rw - x_hi) - margin_mm)
+                b = rw + rd + min(rw, (rx + rw - x_lo) + margin_mm)
+                if b > a:
+                    blocked.append((a, b))
+        elif abs(ux) < 0.15 and abs(y_hi - y_lo) > 10.0:
+            if abs(x1 - (rx + rw)) <= tol and y_hi > ry and y_lo < ry + rd:
+                a = rw + max(0.0, (y_lo - ry) - margin_mm)
+                b = rw + min(rd, (y_hi - ry) + margin_mm)
+                if b > a:
+                    blocked.append((a, b))
+            if abs(x1 - rx) <= tol and y_hi > ry and y_lo < ry + rd:
+                a = 2.0 * rw + rd + max(0.0, (ry + rd - y_hi) - margin_mm)
+                b = 2.0 * rw + rd + min(rd, (ry + rd - y_lo) + margin_mm)
+                if b > a:
+                    blocked.append((a, b))
+    return _merge_intervals([(max(0.0, a), min(per, b)) for a, b in blocked if b > a])
+
+
+def _nudge_perimeter_point(per: float, t: float, blocked: list[tuple[float, float]]) -> float:
+    """Shift perimeter coordinate `t` outside any blocked opening span, choosing nearest clear wall point."""
+    t = t % per
+    if not blocked or not any(a <= t <= b for a, b in blocked):
+        return t
+    candidates = []
+    for a, b in blocked:
+        for edge in (a - 20.0, b + 20.0):
+            cand = edge % per
+            if not any(ia <= cand <= ib for ia, ib in blocked):
+                dist = min(abs(cand - t), per - abs(cand - t))
+                candidates.append((dist, cand))
+    return min(candidates, key=lambda x: x[0])[1] if candidates else t
+
+
+def _perimeter_xy(rect_mm: list, t: float) -> tuple[float, float]:
+    rx, ry, rw, rd = [float(v) for v in rect_mm]
+    per = 2.0 * (rw + rd)
+    t = t % per
+    if t < rw:
+        return rx + t, ry + 120.0
+    if t < rw + rd:
+        return rx + rw - 120.0, ry + (t - rw)
+    if t < 2.0 * rw + rd:
+        return rx + rw - (t - rw - rd), ry + rd - 120.0
+    return rx + 120.0, ry + rd - (t - 2.0 * rw - rd)
+
+
 def route_building_electrical(spec: dict) -> dict:
     """Populate `elec_panels`, `elec_devices`, `elec_runs`, and `elec_schedule` on `spec` in place."""
     if spec.get("auto_elec") is False:
@@ -193,33 +285,33 @@ def route_building_electrical(spec: dict) -> dict:
                 light_pts.append((int(round(lx)), int(round(ly)), d_l["pos_mm"][2]))
                 st_light_w += int(lum["watt"])
 
-            # Wall Switch near room entry
+            blocked_per = _wall_opening_spans_for_room(spec, sid, sp["rect_mm"])
+            per = 2.0 * (rw + rd)
+
+            # Wall Switch near room entry (avoid door/window leaf)
             sw_x = rx + 250.0 if cx > W_mm * 0.5 else rx + rw - 250.0
             sw_y = ry + rd - 200.0 if ry < 6800 else ry + 200.0
+            sw_t_approx = (rw + rd + (rx + rw - sw_x)) if ry < 6800 else (sw_x - rx)
+            if any(a <= sw_t_approx <= b for a, b in blocked_per):
+                sw_x, sw_y = _perimeter_xy(sp["rect_mm"], _nudge_perimeter_point(per, sw_t_approx, blocked_per))
             _add_dev(sid, sp["id"], "SWITCH", "ELEC_OUTLET_SWITCH_SET", f"Công tắc {sp['id']}", [sw_x, sw_y, z_fl + 1250.0], 0)
             light_pts.append((int(round(sw_x)), int(round(sw_y)), z_fl + 1250.0))
 
-            # 2b. Socket outlets: density from the rules, spread along the room perimeter (wet rooms: IP44)
+            # 2b. Socket outlets: density from the rules, spread along the room perimeter avoiding doors/windows
             btype_lc = str(spec.get("typology_id") or spec.get("building_type") or "").lower()
             outlet_z = z_fl + (1500.0 if btype_lc == "kindergarten" else 400.0)
             if sp_use == "wc" or k == "laundry":
-                ox, oy, oz = rx + 120.0, cy, z_fl + 1150.0
+                t_ip = _nudge_perimeter_point(per, 2.0 * rw + 1.5 * rd, blocked_per)
+                ox, oy = _perimeter_xy(sp["rect_mm"], t_ip)
+                oz = z_fl + 1150.0
                 _add_dev(sid, sp["id"], "OUTLET_IP44", "ELEC_OUTLET_SWITCH_SET", "Ổ cắm chống nước IP44", [ox, oy, oz], 300)
                 power_pts.append((int(round(ox)), int(round(oy)), oz))
                 st_socket_w += 300
             elif ds["sockets"] > 0:
                 n_out = max(2, ds["sockets"])
-                per = 2.0 * (rw + rd)
                 for oi in range(n_out):
-                    t = (oi + 0.5) * per / n_out
-                    if t < rw:
-                        ox, oy = rx + t, ry + 120.0
-                    elif t < rw + rd:
-                        ox, oy = rx + rw - 120.0, ry + (t - rw)
-                    elif t < 2 * rw + rd:
-                        ox, oy = rx + rw - (t - rw - rd), ry + rd - 120.0
-                    else:
-                        ox, oy = rx + 120.0, ry + rd - (t - 2 * rw - rd)
+                    t = _nudge_perimeter_point(per, (oi + 0.5) * per / n_out, blocked_per)
+                    ox, oy = _perimeter_xy(sp["rect_mm"], t)
                     _add_dev(sid, sp["id"], "OUTLET_16A", "ELEC_OUTLET_SWITCH_SET",
                              "Ổ cắm đôi 16A an toàn trẻ em (1.5m)" if btype_lc == "kindergarten" else "Ổ cắm đôi 16A",
                              [ox, oy, outlet_z], 350)
@@ -234,7 +326,11 @@ def route_building_electrical(spec: dict) -> dict:
                     upts = _mep.grid_points(sp["rect_mm"], len(units), inset_frac=0.25)
                     zc = z_fl + h_st - 300.0
                 else:
-                    upts = [(rx + rw - 180.0, ry + (ui + 0.5) * rd / len(units)) for ui in range(len(units))]
+                    upts = []
+                    for ui in range(len(units)):
+                        t_ac = _nudge_perimeter_point(per, rw + (ui + 0.5) * rd / len(units), blocked_per)
+                        ax, ay = _perimeter_xy(sp["rect_mm"], t_ac)
+                        upts.append((ax, ay))
                     zc = z_fl + h_st - 450.0
                 for (ux_, uy_), u in zip(upts, units):
                     ac_w = int(round(u["kw"] * 1000.0 / float(mep_rules["cooling_calc"]["cop"])))

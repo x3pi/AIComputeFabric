@@ -655,6 +655,7 @@
       "name": "Quầy lễ tân đại sảnh tòa nhà Hạng A ốp đá thạch anh vân mây & lam gỗ hắt LED 3200x900mm",
       "bbox_mm": [3200, 900, 1050],
       "clearance_front_mm": 1200,
+      "bundled_glb": "furn_lobby_reception_3200.glb",
       "unit": "hệ",
       "status": "VERIFIED",
       "scope_default": "contractor_or_owner_supply",
@@ -671,6 +672,18 @@
       "status": "VERIFIED",
       "scope_default": "owner_loose_furniture",
       "price_vnd_demo": 32000000
+    },
+    "FURN-BEDROOM-DESK-1200": {
+      "id": "FURN-BEDROOM-DESK-1200",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Bàn làm việc / bàn trang điểm phòng ngủ gỗ sồi 1200x600mm kèm ghế tựa",
+      "bbox_mm": [1200, 600, 750],
+      "clearance_front_mm": 750,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 7800000
     }
   }
 }
