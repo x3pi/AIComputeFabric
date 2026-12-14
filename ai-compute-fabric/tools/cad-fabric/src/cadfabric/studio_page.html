@@ -134,8 +134,11 @@ aside{background:linear-gradient(180deg,#ffffff,#fff8f0)}
 .gm-chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 8px}.gm-chips button{padding:3px 10px;font-size:12px;border-radius:99px;background:#f1f5f9}
 .gm-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:8px}.gm-row2{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:10px;margin-top:8px}
 .gm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px}
-.gm-slot{border:1px dashed #cbd5e1;border-radius:10px;padding:8px 10px;background:#f8fafc;display:flex;flex-direction:column;gap:5px;font-size:12.5px}
+.gm-slot{border:1px dashed #cbd5e1;border-radius:10px;padding:8px 10px;background:#f8fafc;display:flex;flex-direction:column;gap:5px;font-size:12.5px;outline:none;transition:border-color .15s,box-shadow .15s}
 .gm-slot.ok{border-style:solid;border-color:#16a34a;background:#f0fdf4}
+.gm-slot.paste-target{border-color:#2563eb;box-shadow:0 0 0 2px #bfdbfe}
+.gm-slot.dragover{border-color:#ea580c;background:#fff7ed}
+.gm-slot .sact{display:flex;gap:5px;align-items:center;flex-wrap:wrap}.gm-slot .sact button{padding:2px 7px;font-size:12px}
 .gm-slot img{width:100%;height:84px;object-fit:contain;background:#fff;border-radius:6px;border:1px solid #e2e8f0}
 .gm-hint{background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:8px 12px;font-size:12.5px;margin-top:6px;line-height:1.45}
 .gm-hint code{display:block;background:#fff;border:1px solid #dbeafe;border-radius:6px;padding:5px 8px;margin-top:4px;font-size:11.5px;word-break:break-all}
@@ -371,7 +374,7 @@ const TB={view:"home",find:{q:"",kind:"model_3d",cat:"",online:true,res:null,bus
 const KIND_L={model_3d:"Mẫu 3D",pbr_texture:"Vật liệu (PBR)",hdri_sky:"Bầu trời (HDRI)"};
 const nice=n=>String(n||"").replace(/^(mod|pbr|hdri)_/,"").replace(/_/g," ").replace(/\b\w/g,c=>c.toUpperCase());
 const mbf=b=>b>=1e6?(b/1e6).toFixed(1)+" MB":Math.max(1,Math.round(b/1e3))+" KB";
-function tbOpen(v){TB.view=v||"home";if(TB.view!=="assets"&&$("side")&&!PL_TABS.includes(curTab))$("side").hidden=true;const el=$("t-toolbox");
+function tbOpen(v){if(window.__sgmCleanupPaste){window.__sgmCleanupPaste();window.__sgmCleanupPaste=null}TB.view=v||"home";if(TB.view!=="assets"&&$("side")&&!PL_TABS.includes(curTab))$("side").hidden=true;const el=$("t-toolbox");
   if(TB.view==="find")return tbFind();if(TB.view==="mine")return tbMine();if(TB.view==="up")return tbUpload();if(TB.view==="gen")return tbGen();if(TB.view==="assets")return tbAssets();
   const card=(ic,t,d,go)=>`<button class="tbc" data-tb="${go}"><div class="ic">${ic}</div><div class="tt">${t}</div><div class="ds">${d}</div></button>`;
   el.innerHTML=`<div class="tbh">Thư viện mẫu</div><div class="tbg">
@@ -402,8 +405,8 @@ function readPhotoUrl(file,maxDim=960){return new Promise((ok,fail)=>{const fr=n
       cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);ok(cv.toDataURL("image/png"))};
     img.onerror=()=>ok(raw);img.src=raw};
   fr.readAsDataURL(file)})}
-function tbGen(){const el=$("t-toolbox");
-  const slots={front:"",left:"",back:"",top:""};let refImg="",engines=[],gpu={available:false},activeTab="ai";
+function tbGen(){if(window.__sgmCleanupPaste){window.__sgmCleanupPaste();window.__sgmCleanupPaste=null}const el=$("t-toolbox");
+  const slots={front:"",left:"",back:"",top:""};let refImg="",engines=[],gpu={available:false},activeTab="ai",activeSlot="front";
   const PRESETS=[
     {label:"Ghế armchair da",name:"Ghế armchair bọc da",prompt:"Ghế armchair gỗ óc chó bọc da bò hiện đại",cat:"seating",w:78,d:82,h:84},
     {label:"Bàn trà mặt đá",name:"Bàn trà mặt đá tròn",prompt:"Bàn trà mặt đá marble chân sắt đen",cat:"table",w:90,d:90,h:42},
@@ -419,18 +422,18 @@ function tbGen(){const el=$("t-toolbox");
      <label class="small" style="display:block;font-weight:600">Mô tả vật thể / nội thất muốn tạo (Prompt)</label>
      <textarea id="sgm_prompt" rows="2" placeholder="Ví dụ: Ghế armchair gỗ óc chó bọc da bò, chân thon hiện đại..." style="width:100%;box-sizing:border-box;padding:7px 9px;margin-top:4px;font-family:inherit;font-size:13.5px"></textarea>
      <div class="gm-chips">${PRESETS.map((p,i)=>`<button type="button" data-sgp="${i}">${esc(p.label)}</button>`).join("")}</div>
-     <div class="gm-slot" id="sgm_ref_box"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b>Ảnh tham chiếu màu / kiểu (tuỳ chọn)</b><span style="display:flex;gap:6px;align-items:center"><input type="file" id="sgm_ref_file" accept="image/*" style="max-width:230px"><button type="button" id="sgm_ref_clr" hidden>✕</button></span></div><img id="sgm_ref_img" hidden alt=""></div>
+     <div class="gm-slot" id="sgm_ref_box" tabindex="0"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b>Ảnh tham chiếu màu / kiểu (tuỳ chọn · chọn tệp, kéo thả hoặc Ctrl+V)</b><span class="sact"><input type="file" id="sgm_ref_file" accept="image/*" style="max-width:210px"><button type="button" id="sgm_ref_paste" title="Dán ảnh đang copy trong clipboard (hoặc Ctrl+V)">📋 Dán</button><button type="button" id="sgm_ref_clr" hidden>✕</button></span></div><img id="sgm_ref_img" hidden alt=""></div>
     </div>
     <div id="sgm_pane_mv" hidden>
      <label class="small" style="display:block;font-weight:600">Chọn công cụ mã nguồn mở tái tạo 3D từ ảnh</label>
      <select id="sgm_engine" style="width:100%;padding:6px 8px;margin-top:4px;font-size:13.5px"></select>
      <div id="sgm_hint" class="gm-hint" hidden></div>
-     <p class="small mut" style="margin:8px 0 4px">Tải lên <b>1 ảnh Mặt trước</b> (hoặc 2–4 góc chụp: trước, bên, sau, trên) — nền sáng/trơn giúp tách vật thể sắc nét hơn.</p>
+     <p class="small mut" style="margin:8px 0 4px">Chọn tệp, kéo thả ảnh vào ô, hoặc bấm chọn ô rồi nhấn <b>Ctrl+V</b> / nút <b>📋 Dán</b> để dán ảnh vừa copy (tự chuyển lần lượt Mặt trước → Trái → Sau → Trên).</p>
      <div class="gm-grid">
-      <div class="gm-slot" data-v="front"><b>Mặt trước <span class="err">*</span></b><input type="file" id="sgm_img_front" accept="image/*"><img id="sgm_pv_front" hidden alt=""><button type="button" data-sclr="front" hidden>✕ Xoá ảnh</button></div>
-      <div class="gm-slot" data-v="left"><b>Mặt bên trái / ngang</b><input type="file" id="sgm_img_left" accept="image/*"><img id="sgm_pv_left" hidden alt=""><button type="button" data-sclr="left" hidden>✕ Xoá ảnh</button></div>
-      <div class="gm-slot" data-v="back"><b>Mặt sau</b><input type="file" id="sgm_img_back" accept="image/*"><img id="sgm_pv_back" hidden alt=""><button type="button" data-sclr="back" hidden>✕ Xoá ảnh</button></div>
-      <div class="gm-slot" data-v="top"><b>Mặt trên</b><input type="file" id="sgm_img_top" accept="image/*"><img id="sgm_pv_top" hidden alt=""><button type="button" data-sclr="top" hidden>✕ Xoá ảnh</button></div>
+      <div class="gm-slot paste-target" data-v="front" tabindex="0"><b>Mặt trước <span class="err">*</span></b><div class="sact"><input type="file" id="sgm_img_front" accept="image/*" style="flex:1;min-width:0"><button type="button" data-spaste="front" title="Dán ảnh vào Mặt trước (Ctrl+V)">📋 Dán</button></div><img id="sgm_pv_front" hidden alt=""><button type="button" data-sclr="front" hidden>✕ Xoá ảnh</button></div>
+      <div class="gm-slot" data-v="left" tabindex="0"><b>Mặt bên trái / ngang</b><div class="sact"><input type="file" id="sgm_img_left" accept="image/*" style="flex:1;min-width:0"><button type="button" data-spaste="left" title="Dán ảnh vào Mặt bên trái (Ctrl+V)">📋 Dán</button></div><img id="sgm_pv_left" hidden alt=""><button type="button" data-sclr="left" hidden>✕ Xoá ảnh</button></div>
+      <div class="gm-slot" data-v="back" tabindex="0"><b>Mặt sau</b><div class="sact"><input type="file" id="sgm_img_back" accept="image/*" style="flex:1;min-width:0"><button type="button" data-spaste="back" title="Dán ảnh vào Mặt sau (Ctrl+V)">📋 Dán</button></div><img id="sgm_pv_back" hidden alt=""><button type="button" data-sclr="back" hidden>✕ Xoá ảnh</button></div>
+      <div class="gm-slot" data-v="top" tabindex="0"><b>Mặt trên</b><div class="sact"><input type="file" id="sgm_img_top" accept="image/*" style="flex:1;min-width:0"><button type="button" data-spaste="top" title="Dán ảnh vào Mặt trên (Ctrl+V)">📋 Dán</button></div><img id="sgm_pv_top" hidden alt=""><button type="button" data-sclr="top" hidden>✕ Xoá ảnh</button></div>
      </div>
     </div>
     <div class="gm-row2" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">
@@ -448,20 +451,44 @@ function tbGen(){const el=$("t-toolbox");
     <div class="row" style="margin-top:12px"><button type="button" id="sgm_go" class="pri">✨ Tạo mẫu 3D &amp; Lưu bộ sưu tập</button></div>
    </div>`;
   $("tbBack").onclick=()=>tbOpen("home");
+  const VIEWS=["front","left","back","top"],VLAB={front:"Mặt trước",left:"Mặt bên trái",back:"Mặt sau",top:"Mặt trên"};
+  const setSlotTarget=v=>{activeSlot=v;el.querySelectorAll(".gm-slot[data-v]").forEach(n=>n.classList.toggle("paste-target",n.dataset.v===v))};
+  const applyRefFile=async blob=>{if(!blob)return;try{refImg=await readPhotoUrl(blob);$("sgm_ref_img").src=refImg;$("sgm_ref_img").hidden=false;$("sgm_ref_clr").hidden=false;$("sgm_ref_box").classList.add("ok");$("sgm_err").textContent=""}catch(err){$("sgm_err").textContent=err.message||"Không đọc được ảnh"}};
+  const applySlotFile=async(v,blob,adv)=>{if(!blob)return;const inp=$("sgm_img_"+v),pv=$("sgm_pv_"+v),clr=el.querySelector(`[data-sclr="${v}"]`),box=inp.closest(".gm-slot");
+    try{const u=await readPhotoUrl(blob);slots[v]=u;pv.src=u;pv.hidden=false;clr.hidden=false;box.classList.add("ok");$("sgm_err").textContent="";
+      if(adv){const nxt=VIEWS.find(k=>k!==v&&!slots[k]);if(nxt)setSlotTarget(nxt)}}
+    catch(err){$("sgm_err").textContent=err.message||"Không đọc được ảnh"}};
+  const wireDropZone=(node,onFile)=>{if(!node)return;
+    node.addEventListener("dragover",e=>{e.preventDefault();node.classList.add("dragover")});
+    node.addEventListener("dragleave",()=>node.classList.remove("dragover"));
+    node.addEventListener("drop",e=>{e.preventDefault();node.classList.remove("dragover");const f=[...(e.dataTransfer&&e.dataTransfer.files||[])].find(x=>!x.type||x.type.startsWith("image/"));if(f)onFile(f)})};
+  const readClipboardImg=async(onBlob,focusEl,hint)=>{if(navigator.clipboard&&navigator.clipboard.read){
+    try{const items=await navigator.clipboard.read();for(const it of items){const tp=it.types.find(t=>t.startsWith("image/"));if(tp){const b=await it.getType(tp);await onBlob(b);return}}}catch(_){}}
+    if(focusEl)focusEl.focus();$("sgm_err").textContent=hint||"Đã chọn ô — nhấn Ctrl+V (hoặc Cmd+V) để dán ảnh vừa copy."};
   const sw=t=>{activeTab=t;$("sgm_tab_ai").classList.toggle("on",t==="ai");$("sgm_tab_mv").classList.toggle("on",t==="mv");
     $("sgm_pane_ai").hidden=t!=="ai";$("sgm_pane_mv").hidden=t!=="mv";$("sgm_err").textContent=""};
   $("sgm_tab_ai").onclick=()=>sw("ai");$("sgm_tab_mv").onclick=()=>sw("mv");
   el.querySelectorAll("[data-sgp]").forEach(b=>b.onclick=()=>{const p=PRESETS[+b.dataset.sgp];if(!p)return;
     $("sgm_prompt").value=p.prompt;$("sgm_name").value=p.name;$("sgm_cat").value=p.cat;$("sgm_w").value=p.w;$("sgm_d").value=p.d;$("sgm_h").value=p.h});
-  $("sgm_ref_file").onchange=async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;
-    try{refImg=await readPhotoUrl(f);$("sgm_ref_img").src=refImg;$("sgm_ref_img").hidden=false;$("sgm_ref_clr").hidden=false;$("sgm_ref_box").classList.add("ok")}
-    catch(err){$("sgm_err").textContent=err.message||"Không đọc được ảnh"}};
+  $("sgm_ref_file").onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)applyRefFile(f)};
+  $("sgm_ref_paste").onclick=()=>readClipboardImg(b=>applyRefFile(b),$("sgm_ref_box"),"Đã chọn ô Ảnh tham chiếu — nhấn Ctrl+V để dán ảnh.");
+  wireDropZone($("sgm_ref_box"),applyRefFile);
   $("sgm_ref_clr").onclick=()=>{refImg="";$("sgm_ref_file").value="";$("sgm_ref_img").hidden=true;$("sgm_ref_clr").hidden=true;$("sgm_ref_box").classList.remove("ok")};
-  ["front","left","back","top"].forEach(v=>{const inp=$("sgm_img_"+v),pv=$("sgm_pv_"+v),clr=el.querySelector(`[data-sclr="${v}"]`),box=inp.closest(".gm-slot");
-    inp.onchange=async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;
-      try{const u=await readPhotoUrl(f);slots[v]=u;pv.src=u;pv.hidden=false;clr.hidden=false;box.classList.add("ok");$("sgm_err").textContent=""}
-      catch(err){$("sgm_err").textContent=err.message||"Không đọc được ảnh"}};
-    clr.onclick=()=>{slots[v]="";inp.value="";pv.hidden=true;clr.hidden=true;box.classList.remove("ok")}});
+  VIEWS.forEach(v=>{const inp=$("sgm_img_"+v),pv=$("sgm_pv_"+v),clr=el.querySelector(`[data-sclr="${v}"]`),pbtn=el.querySelector(`[data-spaste="${v}"]`),box=inp.closest(".gm-slot");
+    box.addEventListener("click",e=>{if(e.target.tagName!=="INPUT")setSlotTarget(v)});
+    inp.onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)applySlotFile(v,f,false)};
+    pbtn.onclick=e=>{e.stopPropagation();setSlotTarget(v);readClipboardImg(b=>applySlotFile(v,b,true),box,`Đã chọn ${VLAB[v]} — nhấn Ctrl+V để dán ảnh.`)};
+    wireDropZone(box,f=>applySlotFile(v,f,false));
+    clr.onclick=e=>{e.stopPropagation();slots[v]="";inp.value="";pv.hidden=true;clr.hidden=true;box.classList.remove("ok");setSlotTarget(v)}});
+  const onPaste=e=>{if(!$("sgm_pane_ai")||curTab!=="toolbox"||TB.view!=="gen")return;const cd=e.clipboardData;if(!cd)return;
+    let blob=null;if(cd.items){for(const it of cd.items){if(it.type&&it.type.startsWith("image/")){blob=it.getAsFile();break}}}
+    if(!blob&&cd.files){for(const f of cd.files){if(!f.type||f.type.startsWith("image/")){blob=f;break}}}
+    if(!blob)return;
+    e.preventDefault();
+    if(activeTab==="ai"){applyRefFile(blob);toast("📋 Đã dán ảnh tham chiếu")}
+    else{const tgt=activeSlot||(VIEWS.find(k=>!slots[k])||"front");applySlotFile(tgt,blob,true);toast("📋 Đã dán ảnh vào "+VLAB[tgt])}};
+  document.addEventListener("paste",onPaste);
+  window.__sgmCleanupPaste=()=>document.removeEventListener("paste",onPaste);
   const syncHint=()=>{const eid=$("sgm_engine").value,eng=engines.find(x=>x.id===eid),h=$("sgm_hint");if(!eng){h.hidden=true;return}
     h.hidden=false;const st=eng.ready?'<span class="chip ok">⚡ Sẵn sàng</span>':'<span class="chip warn">Chưa cài đặt</span>';
     h.innerHTML=`<div>${st} <b>${esc(eng.license||"")}</b>${eng.vram_gb?` · ~${eng.vram_gb} GB VRAM`:""}${eng.repo_url?` · <span class="small">${esc(eng.repo_url)}</span>`:""}</div><div class="small mut" style="margin-top:3px">${esc(eng.description||"")}</div>`+(!eng.ready&&eng.install_hint?`<div class="small" style="margin-top:5px">Cài mã nguồn mở GitHub theo lệnh:<code>${esc(eng.install_hint)}</code><button type="button" id="sgm_use_builtin" style="margin-top:5px">Dùng ngay bộ dựng 3D tích hợp sẵn (Offline)</button></div>`:"");

@@ -553,8 +553,21 @@ class EditorAndStudioE2ETests(unittest.TestCase):
             page.locator('#t-toolbox #t-assets').wait_for(timeout=5000)
             page.locator('#tbBack').click()
             page.locator('[data-tb="gen"]').click()
+            # Test Ctrl+V clipboard image paste in AI mode (#sgm_ref_img) & Multi-View auto-advance (#sgm_pv_front -> #sgm_pv_left)
+            _paste_js = """() => {
+                const raw = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAADklEQVR4nGNgGAWjABAAAUQAAX2S8lIAAAAASUVORK5CYII="), c => c.charCodeAt(0));
+                const dt = new DataTransfer();
+                dt.items.add(new File([raw], "paste.png", { type: "image/png" }));
+                document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+            }"""
+            page.evaluate(_paste_js)
+            page.locator("#sgm_ref_img:not([hidden])").wait_for(timeout=5000)
             page.locator('#sgm_tab_mv').click()
             page.wait_for_function("() => document.querySelectorAll('#sgm_engine option').length >= 4", timeout=8000)
+            page.evaluate(_paste_js)
+            page.locator("#sgm_pv_front:not([hidden])").wait_for(timeout=5000)
+            page.evaluate(_paste_js)
+            page.locator("#sgm_pv_left:not([hidden])").wait_for(timeout=5000)
             page.locator('#sgm_tab_ai').click()
             page.fill("#who", "KTS Studio")
             page.fill("#sgm_name", "Ghế studio tạo mẫu")
@@ -609,6 +622,16 @@ class EditorAndStudioE2ETests(unittest.TestCase):
             page.locator("#lgen").wait_for(timeout=8000)
             page.locator("#lgen").click()
             page.locator("#gm_prompt").wait_for(timeout=5000)
+
+            # Verify Ctrl+V clipboard image paste populates #gm_ref_img on /choose too
+            page.evaluate("""() => {
+                const raw = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAADklEQVR4nGNgGAWjABAAAUQAAX2S8lIAAAAASUVORK5CYII="), c => c.charCodeAt(0));
+                const dt = new DataTransfer();
+                dt.items.add(new File([raw], "paste_ref.png", { type: "image/png" }));
+                document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+            }""")
+            page.locator("#gm_ref_img:not([hidden])").wait_for(timeout=5000)
+            page.locator("#gm_ref_clr").click()
 
             # 1) Create via AI Prompt -> verify saved to collection + place directly into 3D
             page.fill("#gm_name", "Armchair E2E AI")
