@@ -130,6 +130,17 @@ aside{background:linear-gradient(180deg,#ffffff,#fff8f0)}
 .tbbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.tbbar input:not([type=checkbox]){min-width:240px;flex:1}
 .stat{display:inline-block;padding:2px 10px;border-radius:10px;background:#fff1e3;font-size:12px;margin-right:6px;color:#9a3412}
 .hero .hicon,.hero.next .hicon{background:var(--soft)}.hero.run .hicon{background:#dbeafe}
+.gm-tabs{display:flex;gap:8px;margin-bottom:10px}.gm-tabs button{flex:1;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:#fff;font-weight:600;font-size:13.5px}.gm-tabs button.on{background:#1f2328;color:#fff;border-color:#1f2328}
+.gm-chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 8px}.gm-chips button{padding:3px 10px;font-size:12px;border-radius:99px;background:#f1f5f9}
+.gm-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:8px}.gm-row2{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:10px;margin-top:8px}
+.gm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px}
+.gm-slot{border:1px dashed #cbd5e1;border-radius:10px;padding:8px 10px;background:#f8fafc;display:flex;flex-direction:column;gap:5px;font-size:12.5px}
+.gm-slot.ok{border-style:solid;border-color:#16a34a;background:#f0fdf4}
+.gm-slot img{width:100%;height:84px;object-fit:contain;background:#fff;border-radius:6px;border:1px solid #e2e8f0}
+.gm-hint{background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:8px 12px;font-size:12.5px;margin-top:6px;line-height:1.45}
+.gm-hint code{display:block;background:#fff;border:1px solid #dbeafe;border-radius:6px;padding:5px 8px;margin-top:4px;font-size:11.5px;word-break:break-all}
+.gm-done{display:flex;gap:12px;align-items:center;background:#ecfdf5;border:1px solid #86efac;border-radius:12px;padding:10px 14px;margin-top:10px}
+.gm-done img{width:92px;height:92px;object-fit:contain;background:#fff;border-radius:8px;border:1px solid #bbf7d0;flex:0 0 auto}
 </style>
 </head>
 <body>
@@ -150,12 +161,11 @@ aside{background:linear-gradient(180deg,#ffffff,#fff8f0)}
 </header>
 <main>
 <section>
-  <div class="tabs row"><button data-tab="pipe" class="on">🚰 Đường ống</button><button data-tab="assets">Nội thất &amp; cây</button><button data-tab="toolbox">🧰 Công cụ</button><span style="flex:1"></span><button id="advBtn" class="ghost">⚙ Nâng cao</button></div>
+  <div class="tabs row"><button data-tab="pipe" class="on">🚰 Đường ống</button><button data-tab="toolbox">🧰 Công cụ</button><span style="flex:1"></span><button id="advBtn" class="ghost">⚙ Nâng cao</button></div>
   <div class="tabs sub row" id="advTabs" hidden><span class="mut small">Nâng cao:</span><button data-tab="sys">🕘 Lịch sử &amp; luồng</button><button data-tab="ai">Vai AI</button><button data-tab="flow">Sơ đồ quy trình họp</button><button data-tab="roles">Vai &amp; phân xử</button><button data-tab="checks">Thư viện phép kiểm</button><button data-tab="tools">Công cụ của vai</button><button data-tab="json">JSON</button></div>
   <div id="msg"></div><div id="toast"></div>
   <div id="t-pipe" hidden><div id="pipeMain"></div></div>
   <div id="t-sys" hidden></div>
-  <div id="t-assets" hidden></div>
   <div id="t-toolbox" hidden></div>
   <div id="t-ai" hidden></div>
   <div id="t-flow" hidden><div class="flow" id="flow"></div><div class="row"><button id="bAdd">＋ Thêm bước</button><span class="mut small">Bấm một thẻ để sửa. Bước chỉ dùng được công cụ trong danh sách trắng — không chạy code tùy ý.</span></div></div>
@@ -186,8 +196,8 @@ async function load(q){
   if(S.errors&&S.errors.length)msg("Quy trình hiện tại có lỗi:\n"+S.errors.map(esc).join("\n"),"err");
   curRound=S.round_detail||null;render();
   const raw0=location.hash.slice(1)||(()=>{const t=LS.get("cf_studio_tab");LS.set("cf_studio_tab","");return t})()||"pipe";
-  if(raw0.startsWith("pipe:")){RSEL=raw0.slice(5)}else if(raw0==="req"){RSEL="requirements"}else if(raw0==="rounds"){RSEL="studio"}else if(raw0==="edit"){RSEL="edit"}
-  const tb=raw0.startsWith("pipe:")||["run","req","rounds","edit"].includes(raw0)?"pipe":raw0;
+  if(raw0.startsWith("pipe:")){RSEL=raw0.slice(5)}else if(raw0==="req"){RSEL="requirements"}else if(raw0==="rounds"){RSEL="studio"}else if(raw0==="edit"){RSEL="edit"}else if(raw0==="assets"){TB.view="assets"}else if(raw0==="gen"){TB.view="gen"}
+  const tb=raw0.startsWith("pipe:")||["run","req","rounds","edit"].includes(raw0)?"pipe":(["assets","gen"].includes(raw0)?"toolbox":raw0);
   if(!load.did){load.did=1;loadPipelines();const bt=document.querySelector(`[data-tab="${tb}"]`)||document.querySelector('[data-tab="pipe"]');bt.click()}
 }
 function levels(){const by={},lv={};(P.steps||[]).forEach(s=>by[s.id]=s);
@@ -282,8 +292,8 @@ $("advBtn").onclick=()=>{$("advTabs").hidden=!$("advTabs").hidden;if(!$("advTabs
 document.querySelectorAll(".tabs button[data-tab]").forEach(b=>b.onclick=()=>{curTab=b.dataset.tab;document.querySelectorAll(".tabs button[data-tab]").forEach(x=>{x.classList.toggle("on",x===b);$("t-"+x.dataset.tab).hidden=x!==b});
   document.querySelectorAll(".pl-only").forEach(e=>e.hidden=!PL_TABS.includes(curTab));document.querySelectorAll(".rd-only").forEach(e=>e.hidden=curTab!=="pipe");
   $("advTabs").hidden=!ADV.includes(curTab);$("advBtn").classList.toggle("on",ADV.includes(curTab));
-  $("side").hidden=!(PL_TABS.includes(curTab)||(curTab==="assets"&&SR));
-  if(b.dataset.tab==="json")$("json").value=JSON.stringify(P,null,2);if(curTab==="pipe")loadPipe();if(curTab==="sys")loadSys();if(curTab==="toolbox")tbOpen(TB.view);if(curTab==="assets")loadAssets();if(curTab==="ai")loadAI();history.replaceState(null,"","#"+curTab)});
+  $("side").hidden=!(PL_TABS.includes(curTab)||(curTab==="toolbox"&&TB.view==="assets"&&SR));
+  if(b.dataset.tab==="json")$("json").value=JSON.stringify(P,null,2);if(curTab==="pipe")loadPipe();if(curTab==="sys")loadSys();if(curTab==="toolbox")tbOpen(TB.view);if(curTab==="ai")loadAI();history.replaceState(null,"","#"+curTab)});
 $("bJson").onclick=()=>{try{P=JSON.parse($("json").value);sel=null;setDirty(true);render();validate()}catch(e){msg("JSON lỗi: "+esc(e.message),"err")}};
 $("bValidate").onclick=()=>{try{P=JSON.parse($("json").value)}catch(e){msg("JSON lỗi: "+esc(e.message),"err");return}validate()};
 $("bAdd").onclick=()=>{let i=1;while(P.steps.some(s=>s.id==="buoc_"+i))i++;const id="buoc_"+i;const [pn,pc]=Object.entries(S.checks||{})[0]||[null,{tool:Object.keys(S.tools)[0]}];P.steps.push({id,name_vi:"Bước mới",role:P.arbitration.chair,tool:pc.tool,params:pn?{preset:pn}:{},after:[],enabled:true});sel=id;setDirty(true);render()};
@@ -329,7 +339,7 @@ async function pollJob(){const r=await api("/api/arch/job?since="+jobSince);if(!
   const lg=$("jobLog");if(lg&&j.log&&j.log.length){lg.textContent+=(lg.textContent?"\n":"")+j.log.join("\n");lg.scrollTop=lg.scrollHeight}
   jobSince=j.log_len||jobSince;
   if(was!=="running"&&j.status==="running"&&RUN){if(curTab==="sys")renderSys(true);if(curTab==="pipe")pipeRefresh()}
-  if(lastJobStatus==="running"&&j.status!=="running"){if(curTab==="pipe"||curTab==="sys")await loadRun(true);if(curTab==="assets")loadAssets()}
+  if(lastJobStatus==="running"&&j.status!=="running"){if(curTab==="pipe"||curTab==="sys")await loadRun(true);if(curTab==="toolbox"&&TB.view==="assets")loadAssets()}
   const cb=!!(j.chat&&j.chat.busy);
   if(cb||chatWas){if(Date.now()-flowAt>5000||cb!==chatWas)await followChat(cb)}
   chatWas=cb;if(curTab==="pipe"&&RUN&&cb)drawHero();
@@ -342,7 +352,7 @@ async function followChat(busy){flowAt=Date.now();const r=await api("/api/arch/s
   const revChg=nv.join()!==old.join();
   if(revChg){$("rev").innerHTML=nv.map(v=>`<option>${esc(v)}</option>`).join("");if(atNewest&&nv.length)$("rev").value=nv[nv.length-1]}
   if((curTab==="pipe"||curTab==="sys")&&(revChg||!busy))await loadRun(true);
-  else if(!busy&&curTab==="assets")loadAssets()}
+  else if(!busy&&curTab==="toolbox"&&TB.view==="assets")loadAssets()}
 const PH=()=>((RUN&&RUN.flow&&RUN.flow.chat_phases)||{});
 function chatHero(){const c=JOB.chat||{};if(!c.busy)return null;const ph=c.phase||{},meta=PH()[ph.what]||{};
   const name=meta.vi||(ph.what?ph.what:"đang xử lý yêu cầu"),cnt=ph.step&&ph.total?` (bước ${ph.step}/${ph.total})`:"";
@@ -361,21 +371,129 @@ const TB={view:"home",find:{q:"",kind:"model_3d",cat:"",online:true,res:null,bus
 const KIND_L={model_3d:"Mẫu 3D",pbr_texture:"Vật liệu (PBR)",hdri_sky:"Bầu trời (HDRI)"};
 const nice=n=>String(n||"").replace(/^(mod|pbr|hdri)_/,"").replace(/_/g," ").replace(/\b\w/g,c=>c.toUpperCase());
 const mbf=b=>b>=1e6?(b/1e6).toFixed(1)+" MB":Math.max(1,Math.round(b/1e3))+" KB";
-function tbOpen(v){TB.view=v||"home";const el=$("t-toolbox");
-  if(TB.view==="find")return tbFind();if(TB.view==="mine")return tbMine();if(TB.view==="up")return tbUpload();
+function tbOpen(v){TB.view=v||"home";if(TB.view!=="assets"&&$("side")&&!PL_TABS.includes(curTab))$("side").hidden=true;const el=$("t-toolbox");
+  if(TB.view==="find")return tbFind();if(TB.view==="mine")return tbMine();if(TB.view==="up")return tbUpload();if(TB.view==="gen")return tbGen();if(TB.view==="assets")return tbAssets();
   const card=(ic,t,d,go)=>`<button class="tbc" data-tb="${go}"><div class="ic">${ic}</div><div class="tt">${t}</div><div class="ds">${d}</div></button>`;
   el.innerHTML=`<div class="tbh">Thư viện mẫu</div><div class="tbg">
+   ${card("✨","Tạo mẫu 3D (AI / Ảnh nhiều góc)","Tạo nội thất hoặc vật thể 3D bằng AI (từ mô tả/ảnh) hoặc mã nguồn mở (từ 1–4 ảnh chụp các góc) và lưu ngay vào bộ sưu tập.","gen")}
    ${card("🔎","Tìm &amp; tải mẫu 3D","Tự tìm mẫu đồ nội thất, cây, vật liệu, bầu trời trên các kho có giấy phép (Poly Haven, BlenderKit, ambientCG) rồi tải về bộ sưu tập.","find")}
    ${card("⬆","Thêm mẫu 3D của tôi","Tự đưa mẫu của văn phòng (GLB, FBX, OBJ, Blend) vào bộ sưu tập: máy chuẩn hóa về kích thước thật, ghi giấy phép, chờ người có tên duyệt rồi mới dùng khi dựng cảnh.","up")}
-   ${card("📦","Bộ sưu tập của tôi","Những gì đã tải: xem, tìm lại, gỡ khỏi dùng (không xoá tệp) và khôi phục.","mine")}</div>
+   ${card("📦","Bộ sưu tập của tôi","Những gì đã tải hoặc tạo: xem, tìm lại, gỡ khỏi dùng (không xoá tệp) và khôi phục.","mine")}</div>
    <div class="tbh">Thiết kế</div><div class="tbg">
-   ${card("🪑","Gán mẫu cho từng món đồ","Chọn mẫu thật cho bàn, ghế, đèn… trong thiết kế hiện tại.","tab:assets")}
+   ${CAP("assets")?card("🪑","Gán mẫu cho từng món đồ","Chọn mẫu thật cho bàn, ghế, đèn, cây… trong thiết kế hiện tại.","assets"):""}
    ${card("📝","Đề bài &amp; đối chiếu","Sửa đề bài, ảnh mẫu và xem từng yêu cầu đã đạt chưa.","tab:req")}</div>
    <div class="tbh">Hệ thống</div><div class="tbg">
    ${card("🤖","Vai AI","Chọn mô hình AI cho từng vai và xem chi phí.","tab:ai")}
    ${card("🕘","Lịch sử &amp; luồng","Xem sơ đồ luồng, nhật ký chạy, khóa phần tử và ngân sách.","tab:sys")}</div>`;
   el.querySelectorAll("[data-tb]").forEach(b=>b.onclick=()=>{const g=b.dataset.tb;if(g.startsWith("tab:")){const t=g.slice(4);if(t==="req")return goStep("requirements");if(t==="rounds")return goStep("studio");if(t==="run")return document.querySelector('.tabs button[data-tab="sys"]').click();const bt=document.querySelector(`.tabs button[data-tab="${t}"]`);if(bt)bt.click()}else tbOpen(g)})}
 const tbBack=()=>`<button class="ghost" id="tbBack">← Công cụ</button>`;
+function tbAssets(){const el=$("t-toolbox");
+  el.innerHTML=`<div class="row">${tbBack()}<h3 style="margin:0">🪑 Gán mẫu cho từng món đồ (Nội thất &amp; cây)</h3></div><div id="t-assets"><p class="mut">Đang tải…</p></div>`;
+  $("tbBack").onclick=()=>{closeSearch();tbOpen("home")};
+  loadAssets()}
+function readPhotoUrl(file,maxDim=960){return new Promise((ok,fail)=>{const fr=new FileReader();
+  fr.onerror=()=>fail(new Error("không đọc được tệp ảnh"));
+  fr.onload=()=>{const raw=String(fr.result||"");const img=new Image();
+    img.onload=()=>{const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
+      if(!w||!h){ok(raw);return}
+      if(w<=maxDim&&h<=maxDim&&raw.length<1_400_000){ok(raw);return}
+      const sc=Math.min(1,maxDim/Math.max(w,h));const cv=document.createElement("canvas");
+      cv.width=Math.max(1,Math.round(w*sc));cv.height=Math.max(1,Math.round(h*sc));
+      cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);ok(cv.toDataURL("image/png"))};
+    img.onerror=()=>ok(raw);img.src=raw};
+  fr.readAsDataURL(file)})}
+function tbGen(){const el=$("t-toolbox");
+  const slots={front:"",left:"",back:"",top:""};let refImg="",engines=[],gpu={available:false},activeTab="ai";
+  const PRESETS=[
+    {label:"Ghế armchair da",name:"Ghế armchair bọc da",prompt:"Ghế armchair gỗ óc chó bọc da bò hiện đại",cat:"seating",w:78,d:82,h:84},
+    {label:"Bàn trà mặt đá",name:"Bàn trà mặt đá tròn",prompt:"Bàn trà mặt đá marble chân sắt đen",cat:"table",w:90,d:90,h:42},
+    {label:"Kệ TV gỗ sồi",name:"Kệ tivi gỗ sồi",prompt:"Kệ tivi tối giản gỗ sồi 3 ngăn",cat:"storage",w:200,d:42,h:52},
+    {label:"Đèn cây đứng",name:"Đèn cây đứng phòng khách",prompt:"Đèn cây đứng chụp vải kem chân đồng",cat:"lighting",w:42,d:42,h:158},
+    {label:"Chậu cây trang trí",name:"Chậu cây nội thất",prompt:"Chậu cây nội thất chậu gốm trắng",cat:"decor",w:46,d:46,h:120},
+  ];
+  el.innerHTML=`<div class="row">${tbBack()}<h3 style="margin:0">✨ Tạo mẫu 3D mới &amp; lưu vào Bộ sưu tập</h3></div>
+   <div id="sgm_gpu" class="small mut" style="margin:8px 0">Đang kiểm tra công cụ tạo 3D…</div>
+   <div class="panel" style="max-width:860px">
+    <div class="gm-tabs"><button type="button" id="sgm_tab_ai" class="on">🤖 AI tạo từ Prompt / Ảnh</button><button type="button" id="sgm_tab_mv">📷 Mã nguồn mở từ ảnh nhiều góc</button></div>
+    <div id="sgm_pane_ai">
+     <label class="small" style="display:block;font-weight:600">Mô tả vật thể / nội thất muốn tạo (Prompt)</label>
+     <textarea id="sgm_prompt" rows="2" placeholder="Ví dụ: Ghế armchair gỗ óc chó bọc da bò, chân thon hiện đại..." style="width:100%;box-sizing:border-box;padding:7px 9px;margin-top:4px;font-family:inherit;font-size:13.5px"></textarea>
+     <div class="gm-chips">${PRESETS.map((p,i)=>`<button type="button" data-sgp="${i}">${esc(p.label)}</button>`).join("")}</div>
+     <div class="gm-slot" id="sgm_ref_box"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b>Ảnh tham chiếu màu / kiểu (tuỳ chọn)</b><span style="display:flex;gap:6px;align-items:center"><input type="file" id="sgm_ref_file" accept="image/*" style="max-width:230px"><button type="button" id="sgm_ref_clr" hidden>✕</button></span></div><img id="sgm_ref_img" hidden alt=""></div>
+    </div>
+    <div id="sgm_pane_mv" hidden>
+     <label class="small" style="display:block;font-weight:600">Chọn công cụ mã nguồn mở tái tạo 3D từ ảnh</label>
+     <select id="sgm_engine" style="width:100%;padding:6px 8px;margin-top:4px;font-size:13.5px"></select>
+     <div id="sgm_hint" class="gm-hint" hidden></div>
+     <p class="small mut" style="margin:8px 0 4px">Tải lên <b>1 ảnh Mặt trước</b> (hoặc 2–4 góc chụp: trước, bên, sau, trên) — nền sáng/trơn giúp tách vật thể sắc nét hơn.</p>
+     <div class="gm-grid">
+      <div class="gm-slot" data-v="front"><b>Mặt trước <span class="err">*</span></b><input type="file" id="sgm_img_front" accept="image/*"><img id="sgm_pv_front" hidden alt=""><button type="button" data-sclr="front" hidden>✕ Xoá ảnh</button></div>
+      <div class="gm-slot" data-v="left"><b>Mặt bên trái / ngang</b><input type="file" id="sgm_img_left" accept="image/*"><img id="sgm_pv_left" hidden alt=""><button type="button" data-sclr="left" hidden>✕ Xoá ảnh</button></div>
+      <div class="gm-slot" data-v="back"><b>Mặt sau</b><input type="file" id="sgm_img_back" accept="image/*"><img id="sgm_pv_back" hidden alt=""><button type="button" data-sclr="back" hidden>✕ Xoá ảnh</button></div>
+      <div class="gm-slot" data-v="top"><b>Mặt trên</b><input type="file" id="sgm_img_top" accept="image/*"><img id="sgm_pv_top" hidden alt=""><button type="button" data-sclr="top" hidden>✕ Xoá ảnh</button></div>
+     </div>
+    </div>
+    <div class="gm-row2" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">
+     <label class="small"><b>Tên mẫu (lưu Bộ sưu tập) *</b><input id="sgm_name" type="text" placeholder="Ví dụ: Ghế bành da óc chó" style="width:100%;box-sizing:border-box;padding:6px 8px;margin-top:3px"></label>
+     <label class="small"><b>Nhóm đồ</b><select id="sgm_cat" style="width:100%;padding:6px 8px;margin-top:3px"><option value="furniture">Nội thất</option><option value="seating">Ghế / Sofa</option><option value="table">Bàn</option><option value="storage">Tủ / Kệ</option><option value="lighting">Đèn</option><option value="decor">Cây / Trang trí</option><option value="sanitary">Vệ sinh</option></select></label>
+     <label class="small"><b>Kiểu đặt</b><select id="sgm_mount" style="width:100%;padding:6px 8px;margin-top:3px"><option value="floor">Đặt sàn</option><option value="on_table">Trên bàn / kệ</option><option value="wall_mount">Treo tường</option><option value="ceiling_hang">Treo trần</option></select></label>
+    </div>
+    <div class="gm-row">
+     <label class="small"><b>Rộng (cm)</b><div class="unit-wrap"><input id="sgm_w" type="number" inputmode="decimal" min="5" max="1000" step="1" value="78"><span class="unit-tag">cm</span></div></label>
+     <label class="small"><b>Sâu (cm)</b><div class="unit-wrap"><input id="sgm_d" type="number" inputmode="decimal" min="5" max="1000" step="1" value="80"><span class="unit-tag">cm</span></div></label>
+     <label class="small"><b>Cao (cm)</b><div class="unit-wrap"><input id="sgm_h" type="number" inputmode="decimal" min="5" max="1000" step="1" value="84"><span class="unit-tag">cm</span></div></label>
+    </div>
+    <div id="sgm_err" class="small err" style="margin-top:8px"></div>
+    <div id="sgm_done"></div>
+    <div class="row" style="margin-top:12px"><button type="button" id="sgm_go" class="pri">✨ Tạo mẫu 3D &amp; Lưu bộ sưu tập</button></div>
+   </div>`;
+  $("tbBack").onclick=()=>tbOpen("home");
+  const sw=t=>{activeTab=t;$("sgm_tab_ai").classList.toggle("on",t==="ai");$("sgm_tab_mv").classList.toggle("on",t==="mv");
+    $("sgm_pane_ai").hidden=t!=="ai";$("sgm_pane_mv").hidden=t!=="mv";$("sgm_err").textContent=""};
+  $("sgm_tab_ai").onclick=()=>sw("ai");$("sgm_tab_mv").onclick=()=>sw("mv");
+  el.querySelectorAll("[data-sgp]").forEach(b=>b.onclick=()=>{const p=PRESETS[+b.dataset.sgp];if(!p)return;
+    $("sgm_prompt").value=p.prompt;$("sgm_name").value=p.name;$("sgm_cat").value=p.cat;$("sgm_w").value=p.w;$("sgm_d").value=p.d;$("sgm_h").value=p.h});
+  $("sgm_ref_file").onchange=async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;
+    try{refImg=await readPhotoUrl(f);$("sgm_ref_img").src=refImg;$("sgm_ref_img").hidden=false;$("sgm_ref_clr").hidden=false;$("sgm_ref_box").classList.add("ok")}
+    catch(err){$("sgm_err").textContent=err.message||"Không đọc được ảnh"}};
+  $("sgm_ref_clr").onclick=()=>{refImg="";$("sgm_ref_file").value="";$("sgm_ref_img").hidden=true;$("sgm_ref_clr").hidden=true;$("sgm_ref_box").classList.remove("ok")};
+  ["front","left","back","top"].forEach(v=>{const inp=$("sgm_img_"+v),pv=$("sgm_pv_"+v),clr=el.querySelector(`[data-sclr="${v}"]`),box=inp.closest(".gm-slot");
+    inp.onchange=async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;
+      try{const u=await readPhotoUrl(f);slots[v]=u;pv.src=u;pv.hidden=false;clr.hidden=false;box.classList.add("ok");$("sgm_err").textContent=""}
+      catch(err){$("sgm_err").textContent=err.message||"Không đọc được ảnh"}};
+    clr.onclick=()=>{slots[v]="";inp.value="";pv.hidden=true;clr.hidden=true;box.classList.remove("ok")}});
+  const syncHint=()=>{const eid=$("sgm_engine").value,eng=engines.find(x=>x.id===eid),h=$("sgm_hint");if(!eng){h.hidden=true;return}
+    h.hidden=false;const st=eng.ready?'<span class="chip ok">⚡ Sẵn sàng</span>':'<span class="chip warn">Chưa cài đặt</span>';
+    h.innerHTML=`<div>${st} <b>${esc(eng.license||"")}</b>${eng.vram_gb?` · ~${eng.vram_gb} GB VRAM`:""}${eng.repo_url?` · <span class="small">${esc(eng.repo_url)}</span>`:""}</div><div class="small mut" style="margin-top:3px">${esc(eng.description||"")}</div>`+(!eng.ready&&eng.install_hint?`<div class="small" style="margin-top:5px">Cài mã nguồn mở GitHub theo lệnh:<code>${esc(eng.install_hint)}</code><button type="button" id="sgm_use_builtin" style="margin-top:5px">Dùng ngay bộ dựng 3D tích hợp sẵn (Offline)</button></div>`:"");
+    if($("sgm_use_builtin"))$("sgm_use_builtin").onclick=()=>{$("sgm_engine").value="multiview_hull";syncHint()}};
+  api("/api/arch/furnish/gen_engines").then(r=>{if(!$("sgm_engine"))return;
+    if(r.ok&&r.d){gpu=r.d.gpu||{};engines=r.d.engines||[]}
+    const mv=engines.filter(e=>e.mode==="opensource_image");
+    $("sgm_gpu").innerHTML=gpu.available?`<span class="chip ĐANG_CHẠY">GPU: ${esc(gpu.name)} (${Math.round((gpu.vram_mb||0)/1024)} GB VRAM)</span> — Sẵn sàng tạo mẫu 3D &amp; lưu vào Bộ sưu tập`:`<span class="chip">Chế độ CPU / Offline</span> — AI tạo mẫu &amp; dựng ảnh nhiều góc đều hoạt động ngay.`;
+    $("sgm_engine").innerHTML=(mv.length?mv:[{id:"multiview_hull",label:"Dựng 3D từ ảnh nhiều góc (Tích hợp — Offline)",ready:true}]).map(e=>`<option value="${esc(e.id)}">${e.ready?"⚡ ":"○ "}${esc(e.label)}</option>`).join("");
+    $("sgm_engine").onchange=syncHint;syncHint()});
+  $("sgm_go").onclick=async()=>{
+    $("sgm_err").textContent="";if(!needWho())return;
+    const eng=activeTab==="ai"?"ai_prompt":($("sgm_engine").value||"multiview_hull");
+    const prompt=$("sgm_prompt").value.trim(),name=$("sgm_name").value.trim()||(activeTab==="ai"?prompt.slice(0,48):"");
+    if(!name){$("sgm_err").textContent="Hãy nhập tên mẫu để lưu vào Bộ sưu tập.";$("sgm_name").focus();return}
+    if(activeTab==="ai"&&!prompt&&!refImg){$("sgm_err").textContent="Hãy nhập mô tả (prompt) hoặc chọn ảnh tham chiếu.";$("sgm_prompt").focus();return}
+    if(activeTab==="mv"&&!slots.front){$("sgm_err").textContent="Hãy chọn ít nhất ảnh Mặt trước.";return}
+    const rd=(id,lb)=>{const n=$(id);if(FUX)return FUX.parseFieldNum(n,{min:5,max:1000,required:true,unit:"cm",label:lb});const v=Number(n.value);return(!Number.isFinite(v)||v<5||v>1000)?{ok:false,error:lb+" phải từ 5–1000 cm"}:{ok:true,value:v}};
+    const pw=rd("sgm_w","Chiều rộng"),pd=rd("sgm_d","Chiều sâu"),ph=rd("sgm_h","Chiều cao");
+    if(!pw.ok){$("sgm_err").textContent=pw.error;return}if(!pd.ok){$("sgm_err").textContent=pd.error;return}if(!ph.ok){$("sgm_err").textContent=ph.error;return}
+    const btn=$("sgm_go"),oldTxt=btn.textContent;btn.disabled=true;btn.textContent="⏳ Đang tạo 3D & lưu bộ sưu tập…";
+    const r=await api("/api/arch/furnish/generate_model",{
+      engine:eng,name,prompt,ref_image:activeTab==="ai"?refImg:"",
+      images:activeTab==="mv"?Object.fromEntries(Object.entries(slots).filter(([,v])=>v)):{},
+      category:$("sgm_cat").value,mount_type:$("sgm_mount").value,
+      size_mm:[Math.round(pw.value*10),Math.round(pd.value*10),Math.round(ph.value*10)],by:who()});
+    btn.disabled=false;btn.textContent=oldTxt;
+    if(!r.ok||!r.d||r.d.error){$("sgm_err").textContent=(r.d&&r.d.error)||"Không tạo được mẫu 3D.";return}
+    const d=r.d;toast("✓ Đã tạo & lưu vào Bộ sưu tập: "+esc(d.sku));
+    $("sgm_done").innerHTML=`<div class="gm-done">${d.thumb?`<img src="${esc(d.thumb)}" alt="">`:""}<div style="flex:1;min-width:0"><div class="chip XONG">✅ Đã lưu vào Bộ sưu tập &amp; Kho mẫu 3D</div><div style="font-weight:700;margin-top:4px">${esc(d.name)}</div><div class="small mut">Mã: <code>${esc(d.sku)}</code> · ${(d.bbox_mm||[]).join(" × ")} mm</div>${d.note?`<div class="small mut">${esc(d.note)}</div>`:""}<div class="row" style="margin-top:8px"><button type="button" id="sgm_mine" class="pri">📦 Mở Bộ sưu tập của tôi</button><button type="button" id="sgm_edit">✎ Sang bước Chỉnh sửa 3D</button></div></div></div>`;
+    $("sgm_mine").onclick=()=>tbOpen("mine");
+    $("sgm_edit").onclick=()=>goStep("edit")}}
 function tbFind(){const F=TB.find,el=$("t-toolbox");
   el.innerHTML=`<div class="row">${tbBack()}<h3 style="margin:0">🔎 Tìm &amp; tải mẫu 3D</h3></div>
    <p class="mut small">Chỉ nguồn có giấy phép đã duyệt mới tải được. Tải xong, mẫu nằm trong bộ sưu tập của bạn và được dùng khi dựng cảnh. Có thể tìm tiếng Việt (vd "bàn gỗ tròn", "đèn mây", "cây cảnh").</p>
@@ -446,13 +564,13 @@ async function tbMine(){const M=TB.mine,el=$("t-toolbox");
    <div style="margin:6px 0">${Object.entries(D.counts||{}).map(([k,n])=>`<span class="stat">${esc(KIND_L[k]||k)}: ${n}</span>`).join("")}<span class="stat">${mbf(D.bytes||0)} trên đĩa</span>${D.removed?`<span class="stat">${D.removed} đã gỡ</span>`:""}</div>
    <div class="tbbar"><input id="mq" placeholder="Tìm trong bộ sưu tập…" value="${esc(M.q)}"><select id="mk"><option value="">mọi loại</option>${Object.entries(KIND_L).map(([k,l])=>`<option value="${k}" ${M.kind===k?"selected":""}>${l}</option>`).join("")}</select>
     <select id="ms"><option value="APPROVED" ${M.status==="APPROVED"?"selected":""}>đang dùng</option><option value="REMOVED" ${M.status==="REMOVED"?"selected":""}>đã gỡ</option><option value="all" ${M.status==="all"?"selected":""}>tất cả</option></select>
-    <button id="mgo">Lọc</button><button class="pri" id="mfind">🔎 Tìm thêm mẫu</button><button id="mup">⬆ Thêm mẫu của tôi</button></div>
+    <button id="mgo">Lọc</button><button class="pri" id="mgen">✨ Tạo mẫu 3D</button><button id="mfind">🔎 Tìm thêm mẫu</button><button id="mup">⬆ Thêm mẫu của tôi</button></div>
    <div class="mut small" title="${esc(D.cache_dir||"")}">Thư mục lưu: ${esc(D.cache_dir||"")}</div>
    <div class="lib">${(D.assets||[]).map(a=>`<div class="lc ${a.status==="REMOVED"?"rm":""}"><div class="im">${a.thumb?`<img loading="lazy" src="${esc(a.thumb)}" alt="">`:"🧊"}</div>
      <div class="bd2"><div class="nm">${esc(a.name)}</div><div class="mt">${esc(a.category)} · ${esc(a.provider)}</div><div class="mt">${esc(a.license_id||"")}${a.status==="PENDING_REVIEW"?" · <b>chờ duyệt giấy phép</b>":a.status==="QUARANTINED"?" · <b class=\"err\">cách ly (giấy phép lạ)</b>":""} · ${mbf(a.bytes)}${(a.dimensions_mm||[]).length===3?" · "+a.dimensions_mm.map(v=>Math.round(v)).join("×")+" mm":""}</div>${a.present?"":'<div class="err small">thiếu tệp trên đĩa</div>'}</div>
      <div class="bt">${a.status==="PENDING_REVIEW"?`<button class="pri" data-ap="${esc(a.asset_id)}">✔ Duyệt giấy phép</button>`:a.status==="QUARANTINED"?"":`<button data-st="${esc(a.asset_id)}|${a.status==="APPROVED"?"REMOVED":"APPROVED"}">${a.status==="APPROVED"?"Gỡ khỏi bộ sưu tập":"↺ Khôi phục"}</button>`}</div></div>`).join("")||'<p class="mut">Chưa có mẫu nào — bấm "Tìm thêm mẫu" để tải về.</p>'}</div>
    ${D.total>(D.assets||[]).length?`<p class="mut small">Hiện ${D.assets.length}/${D.total} mẫu — lọc để thu hẹp.</p>`:""}`;
-  $("tbBack").onclick=()=>tbOpen("home");$("mfind").onclick=()=>tbOpen("find");$("mup").onclick=()=>tbOpen("up");el.querySelectorAll("[data-ap]").forEach(b=>b.onclick=async()=>{if(!needWho())return;const x=await api("/api/arch/assets/approve",{asset_id:b.dataset.ap,by:who()});if(!x.ok){msg(esc(x.d.error),"err");return}toast("✓ Đã duyệt giấy phép");tbMine()});
+  $("tbBack").onclick=()=>tbOpen("home");$("mgen").onclick=()=>tbOpen("gen");$("mfind").onclick=()=>tbOpen("find");$("mup").onclick=()=>tbOpen("up");el.querySelectorAll("[data-ap]").forEach(b=>b.onclick=async()=>{if(!needWho())return;const x=await api("/api/arch/assets/approve",{asset_id:b.dataset.ap,by:who()});if(!x.ok){msg(esc(x.d.error),"err");return}toast("✓ Đã duyệt giấy phép");tbMine()});
   const f=()=>{M.q=$("mq").value.trim();M.kind=$("mk").value;M.status=$("ms").value;tbMine()};$("mgo").onclick=f;$("mq").onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing&&e.keyCode!==229)f()};$("mk").onchange=f;$("ms").onchange=f;
   el.querySelectorAll("[data-st]").forEach(b=>b.onclick=async()=>{const [id,st]=b.dataset.st.split("|");if(!needWho())return;
     if(st==="REMOVED"&&!confirm("Gỡ mẫu này khỏi bộ sưu tập? Tệp không bị xoá, khôi phục được bất cứ lúc nào."))return;
@@ -498,9 +616,8 @@ async function loadPipelines(){const r=await api("/api/pipelines"),sel=$("plsel"
     const x=await api("/api/pipelines/select",{id:to});if(!x.ok){msg(esc(x.d.error||"Không đổi được"),"err");sel.value=r.d.active;return}
     LS.set("cf_studio_tab","pipe");location.hash="pipe";location.reload()}}
 function applyProfile(){if(!RUN||!RUN.profile)return;const a=RUN.profile.id==="arch";
-  document.querySelector('.tabs button[data-tab="assets"]').hidden=!CAP("assets");
   $("rev").hidden=a?false:true;document.querySelectorAll(".rd-only").forEach(e=>{if(!CAP("rounds"))e.hidden=true});
-  if(!CAP("assets")&&curTab==="assets")document.querySelector('.tabs button[data-tab="pipe"]').click()}
+  if(!CAP("assets")&&curTab==="toolbox"&&TB.view==="assets")tbOpen("home")}
 async function loadRun(keepLog){const r=await api("/api/arch/flow"+revQ());if(!r.ok){if($("pipeMain"))$("pipeMain").innerHTML=`<div class="err">${esc(r.d.error)}</div>`;if($("t-sys"))$("t-sys").innerHTML=`<div class="err">${esc(r.d.error)}</div>`;return}RUN=r.d;
   const l=await api("/api/arch/locks"+revQ());LK=l.ok?l.d:{locks:{},elements:[]};
    if(RUN.project&&!RUN.empty&&CAP("graph")){const g=await api("/api/arch/flow/graph"+revQ());GR=g.ok?g.d:null}else GR=null;applyProfile();if(curTab==="pipe")pipeRefresh();if(curTab==="sys")renderSys(keepLog)}
@@ -807,7 +924,7 @@ function pipeDetail(s,running){if(!s)return"";
   }else if(s.id==="requirements"&&CAP("requirements")){
     extra+=`<div class="step-sec"><div class="lbl">✅ Đối chiếu đề bài</div><div id="t-req"><div id="reqOut"><p class="mut small">Đang tải…</p></div></div></div>`;
   }else if(s.id==="archviz"&&CAP("assets")){
-    extra+=`<div class="step-sec row small"><span class="mut">Gán mẫu 3D thật (Poly Haven / bộ sưu tập) cho các món đồ ở bước Diễn họa:</span><button id="goAssets">🪴 Mở tab Nội thất &amp; cây</button></div>`;
+    extra+=`<div class="step-sec row small"><span class="mut">Gán mẫu 3D thật (Poly Haven / bộ sưu tập) cho các món đồ ở bước Diễn họa:</span><button id="goAssets">🪑 Mở Gán mẫu trong Công cụ</button></div>`;
   }
   return `<div class="panel step-stage" data-step-stage="${esc(s.id)}">
    <div class="step-hd">
@@ -1025,7 +1142,7 @@ function bindPipeDetail(s,running){if(!s)return;
   const steps=RUN.steps||[],idx=steps.findIndex(x=>x.id===s.id);
   if($("stepPrev"))$("stepPrev").onclick=()=>{if(idx>0)selectStep(steps[idx-1].id,running)};
   if($("stepNext"))$("stepNext").onclick=()=>{if(idx>=0&&idx+1<steps.length)selectStep(steps[idx+1].id,running)};
-  if($("goAssets"))$("goAssets").onclick=()=>document.querySelector('.tabs button[data-tab="assets"]').click();
+  if($("goAssets"))$("goAssets").onclick=()=>{TB.view="assets";document.querySelector('.tabs button[data-tab="toolbox"]').click()};
   if($("goLocks"))$("goLocks").onclick=()=>{document.querySelector('.tabs button[data-tab="sys"]').click();setTimeout(()=>{if($("dLocks")){$("dLocks").open=true;$("dLocks").scrollIntoView({behavior:"smooth",block:"start"})}},80)};
   if($("bRun"))$("bRun").onclick=()=>run();
   if(!running){
@@ -1094,7 +1211,7 @@ async function loadReq(){const el=$("reqOut");if(!el)return;const r=await api("/
   +((d.site_assumed||[]).length?`<div class="panel"><div class="lbl">Dữ kiện khu đất đề không nói — máy tự đặt</div>${d.site_assumed.map(a=>`<div>${chip("assumed")} ${esc(a.label)}: ${esc(a.evidence)}</div>`).join("")}</div>`:"")
   +((d.conflicts||[]).length?`<div class="panel"><div class="lbl">Xung đột — cần người quyết</div>${d.conflicts.map(c=>`<div>${chip("conflict")} ${esc(c.rows.join(", "))}: ${esc(c.why)} <span class="mut small">(${esc(c.by)})</span></div>`).join("")}</div>`:"")
   +`<table class="tbl"><thead><tr><th>#</th><th>Trạng thái</th><th>Yêu cầu</th><th>Trích đề</th><th>Đo trên hồ sơ</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${esc(x.id)}</td><td>${chip(x.status)}</td><td>${esc(x.requirement)}<div class="mut small">${esc(x.type)}${x.check?" · "+esc(x.check.kind):""}</div></td><td class="small">“${esc(x.quote)}”${x.source!=="đề bài"?`<div class="err small">${esc(x.source)}</div>`:""}</td><td class="small">${esc(x.evidence)}</td></tr>`).join("")}</tbody></table>`}
-async function loadAssets(){const r=await api("/api/arch/assets"+revQ());if(!r.ok){$("t-assets").innerHTML=`<div class="err">${esc(r.d.error)}</div>`;return}AS=r.d;renderAssets()}
+async function loadAssets(){if(!$("t-assets"))return;const r=await api("/api/arch/assets"+revQ());if(!$("t-assets"))return;if(!r.ok){$("t-assets").innerHTML=`<div class="err">${esc(r.d.error)}</div>`;return}AS=r.d;renderAssets()}
 let SUG={},SUG_BUSY=false;
 function sugCell(sku){const g=SUG[sku];if(!g)return"";if(g.busy)return'<div class="sug small mut">đang tìm mẫu vừa kích thước…</div>';
   if(g.none)return'<div class="small mut" style="margin-top:4px" title="Đã tìm trong máy và Poly Haven: không mẫu nào vừa kích thước và đúng loại. Bấm 🔎 Tìm mẫu để tự xem.">· không có mẫu CC0 vừa — giữ khối vẽ</div>';
@@ -1109,7 +1226,7 @@ async function useSug(sku){const g=SUG[sku];if(!g||!g.x||!needWho())return;const
     if(!r.ok){msg(esc(r.d.error),"err");return}aid=r.d.asset_id}
   delete SUG[sku];await choose({key:"sku:"+sku,asset_id:aid})}
 function thumbOf(u){return u?`/api/arch/assets/thumb?u=${encodeURIComponent(u)}`:""}
-function renderAssets(){const A=AS;if(!A.fixtures){$("t-assets").innerHTML=`<p class="mut">${esc(A.note||"")}</p>`;return}
+function renderAssets(){if(!$("t-assets"))return;const A=AS;if(!A.fixtures){$("t-assets").innerHTML=`<p class="mut">${esc(A.note||"")}</p>`;return}
   const bySku={};A.fixtures.forEach(f=>(bySku[f.sku]=bySku[f.sku]||[]).push(f));
   const stale=A.choices_mtime&&A.scene_manifest_mtime&&A.choices_mtime>A.scene_manifest_mtime;
   const sm=A.summary.fixtures||{};
@@ -1209,7 +1326,7 @@ function renderAI(){const U=AI.usage||{};
    <table><tr><th>Vai</th><th>Model</th><th>Vào</th><th>Ra</th><th>USD</th></tr>${U.calls.map(c=>`<tr><td>${esc(c.agent_role)}</td><td class="small">${esc(c.model)}</td><td>${c.input_tokens}</td><td>${c.output_tokens}</td><td>${c.usd}</td></tr>`).join("")}</table>`:'<p class="mut small">Chưa có usage.json cho revision này.</p>'}`;
   $("aiSave").onclick=async()=>{const vals={};document.querySelectorAll("[data-ai]").forEach(el=>{const k=el.dataset.ai;vals[k]=el.type==="checkbox"?el.checked:(el.type==="number"?Number(el.value):el.value)});
     const r=await api("/api/arch/roles",{values:vals});msg(r.ok?"Đã lưu cấu hình vai.":esc(r.d.error),r.ok?"okm":"err");if(r.ok)loadAI()}}
-$("rev").addEventListener("change",()=>{if(curTab==="pipe"||curTab==="sys")loadRun(true);if(curTab==="assets")loadAssets();if(curTab==="ai")loadAI()});
+$("rev").addEventListener("change",()=>{if(curTab==="pipe"||curTab==="sys")loadRun(true);if(curTab==="toolbox"&&TB.view==="assets")loadAssets();if(curTab==="ai")loadAI()});
 pollJob();
 
 let FUX=null;import("/static/form_ux.js").then(m=>{FUX=m;FUX.initFormAria(document)}).catch(()=>{});

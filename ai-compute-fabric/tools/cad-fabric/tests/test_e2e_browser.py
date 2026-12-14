@@ -544,6 +544,25 @@ class EditorAndStudioE2ETests(unittest.TestCase):
             self.assertEqual(page.locator("#t-rounds").count(), 0)
             self.assertTrue(page.locator("#stepNeeds").is_hidden())
 
+            # Top tab bar: redundant 'assets' tab removed; 'toolbox' holds both Gán mẫu & Tạo mẫu 3D
+            self.assertEqual(page.locator('button[data-tab="assets"]').count(), 0)
+            page.locator('button[data-tab="toolbox"]').click()
+            page.locator('[data-tb="gen"]').wait_for(timeout=5000)
+            page.locator('[data-tb="assets"]').wait_for(timeout=5000)
+            page.locator('[data-tb="assets"]').click()
+            page.locator('#t-toolbox #t-assets').wait_for(timeout=5000)
+            page.locator('#tbBack').click()
+            page.locator('[data-tb="gen"]').click()
+            page.locator('#sgm_tab_mv').click()
+            page.wait_for_function("() => document.querySelectorAll('#sgm_engine option').length >= 4", timeout=8000)
+            page.locator('#sgm_tab_ai').click()
+            page.fill("#who", "KTS Studio")
+            page.fill("#sgm_name", "Ghế studio tạo mẫu")
+            page.fill("#sgm_prompt", "Ghế armchair gỗ sồi")
+            page.locator("#sgm_go").click()
+            page.locator("#sgm_done .gm-done").wait_for(timeout=20000)
+            self.assertIn("USR-", page.locator("#sgm_done code").inner_text())
+
             # Switch across top-level tabs without errors
             tabs = page.locator("button[data-tab]").all()
             for btn in tabs[:4]:
