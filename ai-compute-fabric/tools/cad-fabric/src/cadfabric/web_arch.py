@@ -1178,6 +1178,43 @@ def furnish_use_model(sess, project_dir: str, body: dict):
     return 200, {"ok": True, **res}
 
 
+def furnish_gen_engines(sess, project_dir: str, query: dict):
+    """List available AI prompt & open-source multi-view image-to-3D engines."""
+    _e = _any_editor_role(sess)
+    if _e:
+        return _e
+    if role_of(sess) != "staff":
+        return 200, {"ok": True, "can_generate": False, "gpu": {"available": False}, "engines": []}
+    from .arch import model_gen
+    return 200, {"ok": True, "can_generate": True, **model_gen.list_engines(getattr(sess, "cfg", None))}
+
+
+def furnish_generate_model(sess, project_dir: str, body: dict):
+    """Generate a 3D `.glb` from an AI prompt/reference photo or open-source multi-view photos and save it into the collection."""
+    _e = _staff_only(sess)
+    if _e:
+        return _e
+    if not isinstance(body, dict):
+        return 400, {"error": "dữ liệu không hợp lệ"}
+    if not _IMPORT_LOCK.acquire(blocking=False):
+        return 409, {"error": "đang xử lý một mẫu 3D khác — chờ xong rồi thử lại"}
+    from .arch import model_gen
+    pd = _arch_project(project_dir)
+    by = str(body.get("by") or "").strip()
+    try:
+        res = model_gen.generate_and_save(body, by, getattr(sess, "cfg", None), pd)
+    except ValueError as e:
+        return 400, {"error": str(e)[:300]}
+    except Exception as e:  # noqa: BLE001
+        return 500, {"error": str(e)[:300]}
+    finally:
+        _IMPORT_LOCK.release()
+    thumb_path = res.pop("thumb_path", "")
+    res["glb_url"] = "/api/arch/furnish/model_glb?sku=" + urllib.parse.quote(str(res["sku"]), safe="")
+    res["thumb"] = ("/api/arch/assets/thumb?u=" + urllib.parse.quote("file:" + thumb_path, safe="")) if thumb_path else ""
+    return 200, res
+
+
 def furnish_snap(sess, project_dir: str, query: dict):
     """Live preview while dragging: where would the item land, and is that allowed? (fast: positions only, no gates). Query: rev, x, y, and either
     sku + storey_id (adding) or move_id (moving an existing item); optional rot, snap=0 to switch snapping off."""

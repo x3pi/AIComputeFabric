@@ -3681,7 +3681,7 @@ def make_handler(sess, token, hosts, data_dir):
             n = int(self.headers.get("Content-Length") or 0)
             if u.path == "/api/upload_doc":
                 return self._upload_doc(urllib.parse.parse_qs(u.query), n)
-            if n > {"/api/send": MAX_BODY_SEND, "/api/docs_check": MAX_BODY_TEXT, "/api/materials": MAX_BODY_TEXT, "/api/arch/inputs/save": MAX_BODY_SEND, "/api/arch/data_needs/save": MAX_BODY_SEND, "/api/arch/assets/upload": 56_000_000}.get(u.path, MAX_BODY):
+            if n > {"/api/send": MAX_BODY_SEND, "/api/docs_check": MAX_BODY_TEXT, "/api/materials": MAX_BODY_TEXT, "/api/arch/inputs/save": MAX_BODY_SEND, "/api/arch/data_needs/save": MAX_BODY_SEND, "/api/arch/assets/upload": 56_000_000, "/api/arch/furnish/generate_model": 24_000_000}.get(u.path, MAX_BODY):
                 return self._send(413, {"error": "request too large"})
             try:
                 body = json.loads(self.rfile.read(n) or b"{}")

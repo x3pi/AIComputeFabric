@@ -552,6 +552,111 @@ class EditorAndStudioE2ETests(unittest.TestCase):
         finally:
             ctx.close()
 
+    def test_z_generate_3d_models_and_save_to_collection(self):
+        from PIL import Image, ImageDraw
+
+        ctx = self.browser.new_context(viewport={"width": 1366, "height": 840})
+        page = ctx.new_page()
+        errors = []
+        bad_urls = []
+        page.on("pageerror", lambda err: errors.append(str(err)))
+        page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+        page.on("response", lambda resp: bad_urls.append((resp.status, resp.url)) if resp.status >= 400 and "thumb" not in resp.url else None)
+
+        img_dir = os.path.join(self.tmp, "mv_imgs")
+        os.makedirs(img_dir, exist_ok=True)
+        for fname, is_side in (("front.png", False), ("left.png", True)):
+            im = Image.new("RGB", (96, 96), (250, 250, 250))
+            dr = ImageDraw.Draw(im)
+            if not is_side:
+                dr.rectangle([28, 16, 68, 86], fill=(45, 110, 145))
+            else:
+                dr.rectangle([32, 16, 64, 86], fill=(45, 110, 145))
+            im.save(os.path.join(img_dir, fname))
+
+        try:
+            page.goto(f"{self.base_url}/choose?t=e2etok", wait_until="domcontentloaded")
+            page.wait_for_selector("#view canvas", timeout=15000)
+            page.wait_for_selector("#vbar button", timeout=10000)
+            page.wait_for_function("() => typeof S !== 'undefined' && S && typeof H3 !== 'undefined' && H3", timeout=15000)
+            page.locator("#vtop").click()
+            page.wait_for_timeout(150)
+            page.fill("#who", "KTS Gen")
+
+            # Open Library tab -> click '✨ Tạo mẫu 3D'
+            page.locator('#mtabs button[data-k="lib"]').click()
+            page.locator("#lgen").wait_for(timeout=8000)
+            page.locator("#lgen").click()
+            page.locator("#gm_prompt").wait_for(timeout=5000)
+
+            # 1) Create via AI Prompt -> verify saved to collection + place directly into 3D
+            page.fill("#gm_name", "Armchair E2E AI")
+            page.fill("#gm_prompt", "Ghế armchair gỗ óc chó bọc da bò")
+            page.fill("#gm_w", "75")
+            page.fill("#gm_d", "80")
+            page.fill("#gm_h", "85")
+            page.locator("#gm_go").click()
+            page.locator("#gm_done .gm-done").wait_for(timeout=20000)
+            ai_sku = page.locator("#gm_done code").inner_text().strip()
+            self.assertTrue(ai_sku.startswith("USR-"))
+            self.assertTrue(page.evaluate("(s) => S.catalog.some(c => c.sku === s)", ai_sku))
+            # Place into 3D scene inside a valid listed room
+            page.locator("#gm_place_now").click()
+            page.wait_for_selector("#placebar.on", timeout=5000)
+            vbox = page.locator("#view canvas").bounding_box()
+            cx = vbox["x"] + vbox["width"] * 0.5
+            cy = vbox["y"] + vbox["height"] * 0.5
+            drop_xy = (cx, cy)
+            for oy in (110, -110, 70, -70, 140, -140, 0):
+                for ox in (0, -30, 30):
+                    tx, ty = cx + ox, cy + oy
+                    page.mouse.move(tx, ty)
+                    page.wait_for_timeout(80)
+                    if page.evaluate("() => { const n = document.querySelector('#vnote')?.textContent || ''; return n.includes('Vùng:') && !n.includes('Ngoài') && !n.includes('cầu thang'); }"):
+                        drop_xy = (tx, ty)
+                        break
+                else:
+                    continue
+                break
+            page.mouse.click(drop_xy[0], drop_xy[1])
+            page.wait_for_function("(s) => (BK.items || []).some(b => (b.ops || []).some(o => o.sku === s))", arg=ai_sku, timeout=10000)
+            placed_id = page.evaluate("() => SEL && SEL.id")
+            self.assertTrue(placed_id)
+            page.wait_for_function(
+                "(id) => { const i = H3.ghostMeshInfo(id); return i && i.exists && i.sharedGeoCount > 0; }",
+                arg=placed_id,
+                timeout=10000,
+            )
+            page.keyboard.press("Escape")
+
+            # 2) Open again -> switch to Open-Source Multi-View Photos tab -> verify 4 open-source engines + reconstruct from front+left
+            page.locator("#lgen").click()
+            page.locator("#gm_tab_mv").click()
+            page.wait_for_function("() => document.querySelectorAll('#gm_engine option').length >= 4", timeout=8000)
+            opts = page.evaluate("() => Array.from(document.querySelectorAll('#gm_engine option')).map(o => o.value)")
+            for req_eng in ("multiview_hull", "hunyuan3d_2mv", "triposr", "instantmesh"):
+                self.assertIn(req_eng, opts)
+            page.set_input_files("#gm_img_front", os.path.join(img_dir, "front.png"))
+            page.set_input_files("#gm_img_left", os.path.join(img_dir, "left.png"))
+            page.fill("#gm_name", "Bình E2E Đa Góc")
+            page.fill("#gm_w", "42")
+            page.fill("#gm_d", "42")
+            page.fill("#gm_h", "70")
+            page.locator("#gm_go").click()
+            page.locator("#gm_done .gm-done").wait_for(timeout=20000)
+            mv_sku = page.locator("#gm_done code").inner_text().strip()
+            self.assertTrue(mv_sku.startswith("USR-"))
+            self.assertTrue(page.evaluate("(s) => S.catalog.some(c => c.sku === s)", mv_sku))
+            page.locator("#gm_cancel").click()
+            # Item stays visible inside Collection (#lc + #lm)
+            page.fill("#lq", "E2E")
+            page.wait_for_timeout(450)
+            self.assertGreaterEqual(page.locator("#lc .card").count(), 2)
+            self.assertEqual(errors, [], f"Uncaught browser errors: {errors}")
+            self.assertEqual(bad_urls, [], f"HTTP >=400 errors: {bad_urls}")
+        finally:
+            ctx.close()
+
 
 if __name__ == "__main__":
     unittest.main()

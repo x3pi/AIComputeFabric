@@ -57,7 +57,7 @@ def find(query: str, cfg: dict, online: bool = False, limit: int = 30) -> list:
     return out[:limit]
 
 
-def register(asset_id: str, by: str, cfg: dict, project_dir: str = "", name: str = "") -> dict:
+def register(asset_id: str, by: str, cfg: dict, project_dir: str = "", name: str = "", suffix: str = " (mẫu 3D từ kho)") -> dict:
     """Make an approved library model a catalog item. Idempotent. -> {sku, name, bbox_mm, existed}."""
     from .archviz import registry
     if not _ASSET.match(str(asset_id or "")):
@@ -82,8 +82,11 @@ def register(asset_id: str, by: str, cfg: dict, project_dir: str = "", name: str
         items = doc.setdefault("items", {})
         existed = sku in items
         if not existed:
+            base_name = str(name).strip()[:120] or _pretty(asset_id)
+            suf = str(suffix or "")
+            disp_name = base_name if (not suf or base_name.endswith(suf)) else (base_name + suf)
             items[sku] = {"id": sku, "category": "furniture_loose", "ifc_class": "IfcFurniture",
-                          "name": (str(name).strip()[:120] or _pretty(asset_id)) + " (mẫu 3D từ kho)",
+                          "name": disp_name,
                           "bbox_mm": [int(round(float(x))) for x in dims], "unit": "cái", "status": "USER_ASSET", "scope_default": "owner_loose_furniture",
                           "asset_id": asset_id, "asset_by": str(by).strip()[:80], "asset_license": rec.get("license_id") or "",
                           "asset_category": rec.get("category") or ""}

@@ -63,6 +63,17 @@ header #pipenav{display:flex;align-items:center;gap:10px;margin-right:12px}.pbk.
 .bar{position:sticky;bottom:0;background:#1f2328;color:#fff;border-radius:12px;padding:8px 12px;margin:10px 0 0;display:flex;gap:10px;align-items:center;box-shadow:0 -4px 16px #0002;z-index:5}.bar b{flex:1}.bar button{background:#c2410c;border-color:#c2410c;color:#fff}
 .card.nofit{opacity:.5;cursor:not-allowed;background:#f8fafc}.card.nofit:hover{border-color:var(--line)}
 .progbox{display:flex;flex-direction:column;gap:5px}.proghd{display:flex;justify-content:space-between;font-size:12.5px;font-weight:600;gap:10px}.progbar{width:100%;height:7px;background:#e2e8f0;border-radius:99px;overflow:hidden}.progfill{height:100%;background:linear-gradient(90deg,#ea580c,#16a34a);border-radius:99px;transition:width .25s ease}
+.gm-tabs{display:flex;gap:8px;margin-bottom:10px}.gm-tabs button{flex:1;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:#f8fafc;font-weight:600;font-size:13.5px}.gm-tabs button.on{background:#1f2328;color:#fff;border-color:#1f2328}
+.gm-chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 8px}.gm-chips button{padding:3px 9px;font-size:12px;border-radius:99px;background:#f1f5f9}
+.gm-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}.gm-row2{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:8px;margin-top:8px}
+.gm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+.gm-slot{border:1px dashed #cbd5e1;border-radius:10px;padding:8px;background:#f8fafc;display:flex;flex-direction:column;gap:5px;font-size:12.5px}
+.gm-slot.ok{border-style:solid;border-color:#16a34a;background:#f0fdf4}
+.gm-slot img{width:100%;height:78px;object-fit:contain;background:#fff;border-radius:6px;border:1px solid #e2e8f0}
+.gm-hint{background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:8px 10px;font-size:12.5px;margin-top:6px;line-height:1.45}
+.gm-hint code{display:block;background:#fff;border:1px solid #dbeafe;border-radius:6px;padding:5px 7px;margin-top:4px;font-size:11.5px;word-break:break-all}
+.gm-done{display:flex;gap:12px;align-items:center;background:#ecfdf5;border:1px solid #86efac;border-radius:12px;padding:10px 12px;margin-top:8px}
+.gm-done img{width:88px;height:88px;object-fit:contain;background:#fff;border-radius:8px;border:1px solid #bbf7d0;flex:0 0 auto}
 .sz-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}#hiddenpop{position:absolute;left:8px;bottom:70px;z-index:8;width:min(320px,calc(100% - 16px));max-height:240px;overflow:auto;background:rgba(24,25,28,.95);color:#fff;border-radius:10px;padding:8px;font-size:12.5px;box-shadow:0 8px 24px #0006;border:1px solid rgba(255,255,255,.16)}#hiddenpop[hidden]{display:none}#hiddenpop .hphd{display:flex;align-items:center;gap:6px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.14);margin-bottom:4px}#hiddenpop .hprow{display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px dashed rgba(255,255,255,.1)}#hiddenpop .hprow:last-child{border-bottom:0}#hiddenpop .hprow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#hiddenpop button{background:#ffffff1a;color:#fff;border:1px solid #ffffff30;border-radius:6px;padding:2px 8px;font-size:12px;cursor:pointer}#hiddenpop button:hover{background:#ffffff30}
 .toast button{margin-left:8px;padding:1px 8px;font-size:12.5px}
 @media(max-width:900px){#plan .hint,.guide{display:none}#sharebtn button{padding:4px 8px;font-size:13px}.left{min-height:0}header{padding:6px 10px}header .mut{display:none}.side{padding:8px 10px 70px}.item .acts button{padding:8px 12px}.chips button{padding:8px 12px}}
@@ -759,7 +770,7 @@ function wirePlaceEvents(){
   h.addEventListener("contextmenu",e=>{if(PLACER.active&&PLACER.mode==="sticky")e.preventDefault()})}
 }
 function drawLib(){const arch=ROLE==="staff";let ML=[],T=0,seq=0;
- $("main").innerHTML='<div class="room"><h3>Thêm món</h3><p class="small mut">Kéo thẳng một món vào hình 3D hoặc Mặt bằng để đặt, hoặc bấm chọn món rồi rê vào vị trí và bấm chuột để đặt (giữ Shift để đặt liên tiếp).</p><p style="display:flex;gap:6px"><input id="lq" type="search" autocomplete="off" spellcheck="false" placeholder="Tìm: tủ, bàn, sofa, ghế, bếp, sen, cây, đèn…" style="flex:1;min-width:0">'+(arch?'<button id="lnet" title="Tìm mẫu 3D trên internet (Poly Haven, BlenderKit) bằng từ khoá tiếng Anh; mẫu được tải về kho kèm giấy phép">🌐 Tìm internet</button>':"")+'</p>'+(arch?'<p class="small mut" style="margin:-6px 0 8px">Tìm trên internet cần gõ <b>tiếng Anh</b> (vd: sofa, wardrobe, armchair, plant, lamp); kho nội bộ tìm được tiếng Việt.</p>':"")+'<div id="lc"></div>'+(arch?'<h4 style="margin:14px 0 4px">Mẫu 3D từ kho <span class="small mut" id="lst"></span></h4><div id="lm" class="cards"></div>':"")+"</div>";
+ $("main").innerHTML='<div class="room"><h3>Thêm món</h3><p class="small mut">Kéo thẳng một món vào hình 3D hoặc Mặt bằng để đặt, hoặc bấm chọn món rồi rê vào vị trí và bấm chuột để đặt (giữ Shift để đặt liên tiếp).</p><p style="display:flex;gap:6px;flex-wrap:wrap"><input id="lq" type="search" autocomplete="off" spellcheck="false" placeholder="Tìm: tủ, bàn, sofa, ghế, bếp, sen, cây, đèn…" style="flex:1;min-width:150px">'+(arch?'<button id="lnet" title="Tìm mẫu 3D trên internet (Poly Haven, BlenderKit) bằng từ khoá tiếng Anh; mẫu được tải về kho kèm giấy phép">🌐 Tìm internet</button><button id="lgen" class="pri" title="Tạo mẫu 3D mới bằng AI (từ mô tả/ảnh) hoặc mã nguồn mở (từ ảnh nhiều góc chụp) và lưu vào bộ sưu tập">✨ Tạo mẫu 3D</button>':"")+'</p>'+(arch?'<p class="small mut" style="margin:-6px 0 8px">Tìm trên internet cần gõ <b>tiếng Anh</b> (vd: sofa, wardrobe, armchair, plant, lamp); kho nội bộ tìm được tiếng Việt, hoặc bấm <b>✨ Tạo mẫu 3D</b> để tự tạo và lưu vào bộ sưu tập.</p>':"")+'<div id="lc"></div>'+(arch?'<h4 style="margin:14px 0 4px">Mẫu 3D từ kho <span class="small mut" id="lst"></span></h4><div id="lm" class="cards"></div>':"")+"</div>";
  const bindPlace=(root,get)=>root.querySelectorAll(".card").forEach(c=>{const x=get(+c.dataset.i);if(!x||x.nofit)return;
   c.classList.add("place-card");c.dataset.pk=cardKey(x);
   c.onpointerdown=e=>{if(e.button!==0||!editable())return;
@@ -775,7 +786,7 @@ function drawLib(){const arch=ROLE==="staff";let ML=[],T=0,seq=0;
   $("lst").textContent=r.ok?(ML.length?"("+ML.length+(coldCount?" · đang chuẩn bị "+coldCount+" mẫu 3D nền…":"")+")":"(không có kết quả)"):"";
   if(r.ok&&coldCount>0&&!window.__prewarmStarted){window.__prewarmStarted=true;api("/api/arch/furnish/prewarm",{}).catch(()=>{})}
   $("lm").innerHTML=ML.map((m,i)=>`<div class="card ${m.nofit?"nofit":""}" data-i="${i}">${m.thumb?`<img src="${esc(m.thumb)}" alt="" loading="lazy" draggable="false" style="width:100%;height:84px;object-fit:contain;background:#f6f7f9;border-radius:6px" onerror="this.remove()">`:""}<div class="t">${m.warm?'<span title="Mẫu 3D đã sẵn sàng hiển thị ngay">⚡</span> ':""}${esc(m.name||m.asset_id)}</div><div class="small mut">${m.dimensions_mm?m.dimensions_mm.join(" × ")+" mm":"không có kích thước thật"} · ${m.in_library?"trong kho":esc(m.provider||"internet")}</div></div>`).join("");bindPlace($("lm"),i=>ML[i]);syncCardHighlight()};
- $("lq").oninput=()=>{draw();clearTimeout(T);T=setTimeout(()=>models(false),350)};draw();if(arch){models(false);$("lnet").onclick=()=>{$("lnet").disabled=true;models(true).then(()=>{$("lnet").disabled=false})}}}
+ $("lq").oninput=()=>{draw();clearTimeout(T);T=setTimeout(()=>models(false),350)};draw();if(arch){models(false);$("lnet").onclick=()=>{$("lnet").disabled=true;models(true).then(()=>{$("lnet").disabled=false})};if($("lgen"))$("lgen").onclick=()=>openGenModelDlg(()=>{draw();models(false)})}}
 let INSP_SIG="";
 const palHex=()=>(S.palette||[]).map(p=>p.hex).join("");
 function altsSorted(it){return (it.alternatives||[]).filter(a=>a.sku).slice().sort((a,b)=>(a.price_vnd==null)-(b.price_vnd==null)||(a.price_vnd||0)-(b.price_vnd||0))}
@@ -927,8 +938,111 @@ function startTool(){const host=$("view").parentElement;let t=$("ftool");if(!t){
  t.onclick=e=>{const b=e.target.closest("button");if(!b||!SEL)return;const f=findAny(SEL.id);if(!f)return;if(b.dataset.a=="replace")anyDlg(null,SEL.id);else if(b.dataset.a=="rotate")rotateSel();else if(b.dataset.a=="gizmo")cycleGizmo();else if(b.dataset.a=="focus")H3&&H3.focusPart&&H3.focusPart(SEL.id);else quickApply({kind:"remove",target_id:SEL.id},"Bỏ: "+shortName(f.it.name),"Đã bỏ: ")}}
  syncFtool()}
 function upsertCatalogModel(d){if(!S||!d||!d.sku)return;const ex=S.catalog.find(c=>c.sku===d.sku);
- if(ex){if(d.glb_url&&!ex.glb_url)ex.glb_url=d.glb_url;if(d.bbox_mm&&!ex.bbox_mm)ex.bbox_mm=d.bbox_mm;return}
- S.catalog.push({sku:d.sku,name:d.name,bbox_mm:d.bbox_mm,glb_url:d.glb_url||"",price_vnd:null,category:"furniture_loose"})}
+ if(ex){if(d.glb_url&&!ex.glb_url)ex.glb_url=d.glb_url;if(d.bbox_mm&&!ex.bbox_mm)ex.bbox_mm=d.bbox_mm;if(d.thumb&&!ex.thumb)ex.thumb=d.thumb;return}
+ S.catalog.push({sku:d.sku,name:d.name,bbox_mm:d.bbox_mm,glb_url:d.glb_url||"",thumb:d.thumb||"",price_vnd:null,category:"furniture_loose"})}
+function readPhotoDataUrl(file,maxDim=960){return new Promise((ok,fail)=>{const fr=new FileReader();
+ fr.onerror=()=>fail(new Error("không đọc được tệp ảnh"));
+ fr.onload=()=>{const raw=String(fr.result||"");const img=new Image();
+  img.onload=()=>{const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
+   if(!w||!h){ok(raw);return}
+   if(w<=maxDim&&h<=maxDim&&raw.length<1_400_000){ok(raw);return}
+   const sc=Math.min(1,maxDim/Math.max(w,h));const cv=document.createElement("canvas");
+   cv.width=Math.max(1,Math.round(w*sc));cv.height=Math.max(1,Math.round(h*sc));
+   cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);
+   ok(cv.toDataURL("image/png"))};
+  img.onerror=()=>ok(raw);img.src=raw};
+ fr.readAsDataURL(file)})}
+async function openGenModelDlg(onCreated){
+ const slots={front:"",left:"",back:"",top:"",right:""};let refImg="",engines=[],gpu={available:false};let activeTab="ai";
+ const PRESETS=[
+  {label:"Ghế armchair da",name:"Ghế armchair bọc da",prompt:"Ghế armchair gỗ óc chó bọc da bò hiện đại",cat:"seating",w:78,d:82,h:84},
+  {label:"Bàn trà mặt đá",name:"Bàn trà mặt đá tròn",prompt:"Bàn trà mặt đá marble chân sắt đen",cat:"table",w:90,d:90,h:42},
+  {label:"Kệ TV gỗ sồi",name:"Kệ tivi gỗ sồi",prompt:"Kệ tivi tối giản gỗ sồi 3 ngăn",cat:"storage",w:200,d:42,h:52},
+  {label:"Đèn cây đứng",name:"Đèn cây đứng phòng khách",prompt:"Đèn cây đứng chụp vải kem chân đồng",cat:"lighting",w:42,d:42,h:158},
+  {label:"Chậu cây trang trí",name:"Chậu cây nội thất",prompt:"Chậu cây nội thất chậu gốm trắng",cat:"decor",w:46,d:46,h:120},
+ ];
+ open_("✨ Tạo mẫu 3D mới & lưu vào Bộ sưu tập",
+  `<div id="gm_gpu" class="small mut" style="margin-bottom:8px">Đang kiểm tra công cụ tạo 3D…</div>
+   <div class="gm-tabs"><button type="button" id="gm_tab_ai" class="on">🤖 AI tạo từ Prompt / Ảnh</button><button type="button" id="gm_tab_mv">📷 Mã nguồn mở từ ảnh nhiều góc</button></div>
+   <div id="gm_pane_ai">
+    <label class="small" style="display:block;font-weight:600">Mô tả vật thể / nội thất muốn tạo (Prompt)</label>
+    <textarea id="gm_prompt" rows="2" placeholder="Ví dụ: Ghế armchair gỗ óc chó bọc da bò, chân thon hiện đại..." style="width:100%;box-sizing:border-box;padding:7px 9px;margin-top:3px;font-family:inherit;font-size:13.5px"></textarea>
+    <div class="gm-chips">${PRESETS.map((p,i)=>`<button type="button" data-gp="${i}">${esc(p.label)}</button>`).join("")}</div>
+    <div class="gm-slot" id="gm_ref_box" style="margin-top:6px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>Ảnh tham chiếu màu / kiểu (tuỳ chọn)</b><span style="display:flex;gap:6px;align-items:center"><input type="file" id="gm_ref_file" accept="image/*" style="max-width:210px"><button type="button" id="gm_ref_clr" hidden>✕</button></span></div><img id="gm_ref_img" hidden alt=""></div>
+   </div>
+   <div id="gm_pane_mv" hidden>
+    <label class="small" style="display:block;font-weight:600">Chọn công cụ mã nguồn mở tái tạo 3D từ ảnh</label>
+    <select id="gm_engine" style="width:100%;padding:6px 8px;margin-top:3px;font-size:13.5px"></select>
+    <div id="gm_hint" class="gm-hint" hidden></div>
+    <p class="small mut" style="margin:8px 0 4px">Tải lên <b>1 ảnh Mặt trước</b> (hoặc 2–4 góc chụp: trước, bên, sau, trên) — nền trơn hoặc sáng giúp tách vật thể sắc nét hơn.</p>
+    <div class="gm-grid">
+     <div class="gm-slot" data-v="front"><b>Mặt trước <span class="err">*</span></b><input type="file" id="gm_img_front" accept="image/*"><img id="gm_pv_front" hidden alt=""><button type="button" data-clr="front" hidden>✕ Xoá ảnh</button></div>
+     <div class="gm-slot" data-v="left"><b>Mặt bên trái / ngang</b><input type="file" id="gm_img_left" accept="image/*"><img id="gm_pv_left" hidden alt=""><button type="button" data-clr="left" hidden>✕ Xoá ảnh</button></div>
+     <div class="gm-slot" data-v="back"><b>Mặt sau</b><input type="file" id="gm_img_back" accept="image/*"><img id="gm_pv_back" hidden alt=""><button type="button" data-clr="back" hidden>✕ Xoá ảnh</button></div>
+     <div class="gm-slot" data-v="top"><b>Mặt trên</b><input type="file" id="gm_img_top" accept="image/*"><img id="gm_pv_top" hidden alt=""><button type="button" data-clr="top" hidden>✕ Xoá ảnh</button></div>
+    </div>
+   </div>
+   <div class="gm-row2" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">
+    <label class="small"><b>Tên mẫu (lưu Bộ sưu tập) *</b><input id="gm_name" type="text" placeholder="Ví dụ: Ghế bành da óc chó" style="width:100%;box-sizing:border-box;padding:6px 8px;margin-top:2px"></label>
+    <label class="small"><b>Nhóm đồ</b><select id="gm_cat" style="width:100%;padding:6px 8px;margin-top:2px"><option value="furniture">Nội thất</option><option value="seating">Ghế / Sofa</option><option value="table">Bàn</option><option value="storage">Tủ / Kệ</option><option value="lighting">Đèn</option><option value="decor">Cây / Trang trí</option><option value="sanitary">Vệ sinh</option></select></label>
+    <label class="small"><b>Kiểu đặt</b><select id="gm_mount" style="width:100%;padding:6px 8px;margin-top:2px"><option value="floor">Đặt sàn</option><option value="on_table">Trên bàn / kệ</option><option value="wall_mount">Treo tường</option><option value="ceiling_hang">Treo trần</option></select></label>
+   </div>
+   <div class="gm-row">
+    <label class="small"><b>Rộng (cm)</b><div class="unit-wrap"><input id="gm_w" type="number" inputmode="decimal" min="5" max="1000" step="1" value="78"><span class="unit-tag">cm</span></div></label>
+    <label class="small"><b>Sâu (cm)</b><div class="unit-wrap"><input id="gm_d" type="number" inputmode="decimal" min="5" max="1000" step="1" value="80"><span class="unit-tag">cm</span></div></label>
+    <label class="small"><b>Cao (cm)</b><div class="unit-wrap"><input id="gm_h" type="number" inputmode="decimal" min="5" max="1000" step="1" value="84"><span class="unit-tag">cm</span></div></label>
+   </div>
+   <div id="gm_err" class="small err" style="margin-top:8px"></div>
+   <div id="gm_done"></div>
+   <p style="display:flex;gap:8px;margin:12px 0 0;flex-wrap:wrap"><button type="button" id="gm_go" class="pri">✨ Tạo mẫu 3D &amp; Lưu bộ sưu tập</button><button type="button" id="gm_cancel">Đóng</button></p>`);
+ const switchTab=t=>{activeTab=t;$("gm_tab_ai").classList.toggle("on",t==="ai");$("gm_tab_mv").classList.toggle("on",t==="mv");
+  $("gm_pane_ai").hidden=t!=="ai";$("gm_pane_mv").hidden=t!=="mv";$("gm_err").textContent=""};
+ $("gm_tab_ai").onclick=()=>switchTab("ai");$("gm_tab_mv").onclick=()=>switchTab("mv");$("gm_cancel").onclick=()=>$("dlg").close();
+ $("db").querySelectorAll("[data-gp]").forEach(b=>b.onclick=()=>{const p=PRESETS[+b.dataset.gp];if(!p)return;
+  $("gm_prompt").value=p.prompt;$("gm_name").value=p.name;$("gm_cat").value=p.cat;$("gm_w").value=p.w;$("gm_d").value=p.d;$("gm_h").value=p.h});
+ $("gm_ref_file").onchange=async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;
+  try{refImg=await readPhotoDataUrl(f);$("gm_ref_img").src=refImg;$("gm_ref_img").hidden=false;$("gm_ref_clr").hidden=false;$("gm_ref_box").classList.add("ok")}
+  catch(err){$("gm_err").textContent=err.message||"Không đọc được ảnh"}};
+ $("gm_ref_clr").onclick=()=>{refImg="";$("gm_ref_file").value="";$("gm_ref_img").hidden=true;$("gm_ref_clr").hidden=true;$("gm_ref_box").classList.remove("ok")};
+ ["front","left","back","top"].forEach(v=>{const inp=$("gm_img_"+v),pv=$("gm_pv_"+v),clr=$("db").querySelector(`[data-clr="${v}"]`),box=inp.closest(".gm-slot");
+  inp.onchange=async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;
+   try{const url=await readPhotoDataUrl(f);slots[v]=url;pv.src=url;pv.hidden=false;clr.hidden=false;box.classList.add("ok");$("gm_err").textContent=""}
+   catch(err){$("gm_err").textContent=err.message||"Không đọc được ảnh"}};
+  clr.onclick=()=>{slots[v]="";inp.value="";pv.hidden=true;clr.hidden=true;box.classList.remove("ok")}});
+ const syncHint=()=>{const eid=$("gm_engine").value,eng=engines.find(x=>x.id===eid);const h=$("gm_hint");if(!eng){h.hidden=true;return}
+  h.hidden=false;const st=eng.ready?'<span class="pill ok">⚡ Sẵn sàng</span>':'<span class="pill warn">Chưa cài đặt</span>';
+  h.innerHTML=`<div>${st} <b>${esc(eng.license||"")}</b>${eng.vram_gb?` · ~${eng.vram_gb} GB VRAM`:""}${eng.repo_url?` · <span class="small">${esc(eng.repo_url)}</span>`:""}</div><div class="small mut" style="margin-top:3px">${esc(eng.description||"")}</div>`+(!eng.ready&&eng.install_hint?`<div class="small" style="margin-top:5px">Để chạy model GPU này trên máy chủ, cài mã nguồn mở GitHub theo lệnh:<code>${esc(eng.install_hint)}</code><button type="button" id="gm_use_builtin" style="margin-top:5px">Dùng ngay bộ dựng 3D tích hợp sẵn (Offline)</button></div>`:"");
+  if($("gm_use_builtin"))$("gm_use_builtin").onclick=()=>{$("gm_engine").value="multiview_hull";syncHint()}};
+ api("/api/arch/furnish/gen_engines").then(r=>{if(!$("gm_engine"))return;
+  if(r.ok&&r.d){gpu=r.d.gpu||{};engines=r.d.engines||[]}
+  const mv=engines.filter(e=>e.mode==="opensource_image");
+  $("gm_gpu").innerHTML=gpu.available?`<span class="pill ok">GPU: ${esc(gpu.name)} (${Math.round((gpu.vram_mb||0)/1024)} GB VRAM)</span> — Sẵn sàng tạo mẫu 3D &amp; lưu vào Bộ sưu tập`:`<span class="pill">Chế độ CPU / Offline</span> — AI tạo mẫu &amp; dựng ảnh nhiều góc đều hoạt động ngay.`;
+  $("gm_engine").innerHTML=(mv.length?mv:[{id:"multiview_hull",label:"Dựng 3D từ ảnh nhiều góc (Tích hợp — Offline)",ready:true}]).map(e=>`<option value="${esc(e.id)}">${e.ready?"⚡ ":"○ "}${esc(e.label)}</option>`).join("");
+  $("gm_engine").onchange=syncHint;syncHint()});
+ $("gm_go").onclick=async()=>{
+  $("gm_err").textContent="";const by=whoName();
+  if(!by){$("gm_err").textContent="Hãy điền tên người chỉnh ở đầu trang trước.";if(FUX)FUX.setFieldError($("who"),"Nhập tên người chỉnh");return}
+  const eng=activeTab==="ai"?"ai_prompt":($("gm_engine").value||"multiview_hull");
+  const prompt=$("gm_prompt").value.trim(),name=$("gm_name").value.trim()||(activeTab==="ai"?prompt.slice(0,48):"");
+  if(!name){$("gm_err").textContent="Hãy nhập tên mẫu để lưu vào Bộ sưu tập.";$("gm_name").focus();return}
+  if(activeTab==="ai"&&!prompt&&!refImg){$("gm_err").textContent="Hãy nhập mô tả (prompt) hoặc chọn ảnh tham chiếu.";$("gm_prompt").focus();return}
+  if(activeTab==="mv"&&!slots.front){$("gm_err").textContent="Hãy chọn ít nhất ảnh Mặt trước.";return}
+  const rd=(id,lb)=>{const el=$(id);if(FUX)return FUX.parseFieldNum(el,{min:5,max:1000,required:true,unit:"cm",label:lb});const v=Number(el.value);return(!Number.isFinite(v)||v<5||v>1000)?{ok:false,error:lb+" phải từ 5–1000 cm"}:{ok:true,value:v}};
+  const pw=rd("gm_w","Chiều rộng"),pd=rd("gm_d","Chiều sâu"),ph=rd("gm_h","Chiều cao");
+  if(!pw.ok){$("gm_err").textContent=pw.error;return}if(!pd.ok){$("gm_err").textContent=pd.error;return}if(!ph.ok){$("gm_err").textContent=ph.error;return}
+  const btn=$("gm_go"),oldTxt=btn.textContent;btn.disabled=true;btn.textContent="⏳ Đang tạo 3D & lưu bộ sưu tập…";
+  const r=await api("/api/arch/furnish/generate_model",{
+   engine:eng,name,prompt,ref_image:activeTab==="ai"?refImg:"",
+   images:activeTab==="mv"?Object.fromEntries(Object.entries(slots).filter(([,v])=>v)):{},
+   category:$("gm_cat").value,mount_type:$("gm_mount").value,
+   size_mm:[Math.round(pw.value*10),Math.round(pd.value*10),Math.round(ph.value*10)],by});
+  btn.disabled=false;btn.textContent=oldTxt;
+  if(!r.ok||!r.d||r.d.error){$("gm_err").textContent=(r.d&&r.d.error)||"Không tạo được mẫu 3D.";return}
+  const d=r.d;upsertCatalogModel(d);if(onCreated)onCreated();
+  $("gm_done").innerHTML=`<div class="gm-done">${d.thumb?`<img src="${esc(d.thumb)}" alt="">`:""}<div style="flex:1;min-width:0"><div class="pill ok">✅ Đã lưu vào Bộ sưu tập &amp; Kho mẫu 3D</div><div style="font-weight:700;margin-top:4px">${esc(d.name)}</div><div class="small mut">Mã: <code>${esc(d.sku)}</code> · ${(d.bbox_mm||[]).join(" × ")} mm</div>${d.note?`<div class="small mut">${esc(d.note)}</div>`:""}<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button type="button" id="gm_place_now" class="pri">📍 Đặt ngay vào 3D</button></div></div></div>`;
+  $("gm_place_now").onclick=()=>{$("dlg").close();const item={kind:"sku",sku:d.sku,name:d.name,glb_url:d.glb_url,bbox_mm:d.bbox_mm,c:{sku:d.sku,name:d.name,bbox_mm:d.bbox_mm,glb_url:d.glb_url,thumb:d.thumb||""}};startPlacement(item,"sticky",{x:innerWidth*0.55,y:innerHeight*0.48})};
+  note("Đã tạo & lưu mẫu 3D: "+d.sku,1)};
+}
 async function skuFor(x){if(x.kind==="sku"||x.sku)return x.sku;const by=whoName();if(!by){note("Hãy điền tên người chỉnh ở đầu trang.",1);if(FUX)FUX.setFieldError($("who"),"Nhập tên người chỉnh");$("who")&&$("who").focus();return null}
  note(x.in_library?"Đang thêm mẫu vào danh mục…":"Đang tải mẫu về kho…");
  const r=await api("/api/arch/furnish/use_model",x.in_library?{asset_id:x.asset_id,by,name:x.name}:{provider:x.provider,provider_id:x.provider_id,category:x.category,by});
