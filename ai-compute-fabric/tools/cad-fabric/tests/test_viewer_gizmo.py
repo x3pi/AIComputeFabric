@@ -73,11 +73,12 @@ class TestPendingItemsAreRealParts(unittest.TestCase):
 
     def test_viewer_has_live_preview_snap_guides_pivot_rotation_and_cleanup(self):
         js = _read("..", "static", "viewer3d.js")
-        for needle in ("setPreview(spec)", "setSnapGuides(guides)", "entry.localCenter", "applyEntryTransform", "gizmo.camera = camera", "gizmo.dispose()", "clearPreviewGeo()", "opts.hideSelHud", "resolveMove", "translationSnap = null"):
+        for needle in ("setPreview(spec)", "setSnapGuides(guides)", "entry.localCenter", "applyEntryTransform", "gizmo.camera = camera", "gizmo.dispose()", "clearPreviewGeo()", "opts.hideSelHud", "resolveMove", "translationSnap = null", "glbProtoCache", "buildGlbVisual"):
             self.assertIn(needle, js)
 
     def test_editor_has_pointer_placement_client_snap_and_redo(self):
         h = _read("..", "choose_page.html")
-        for needle in ("const PLACER=", "function clientSnap(", "id=\"placebar\"", "function redoLast()", "hideSelHud:true", "updatePlanGhost(", "function drawDetail()", "function resolveLiveMove(", "APPLYING"):
+        for needle in ("const PLACER=", "function clientSnap(", "id=\"placebar\"", "function redoLast()", "hideSelHud:true", "updatePlanGhost(", "function drawDetail()", "function resolveLiveMove(", "APPLYING", "function glbUrlOf(", "function startProgPoll(", "/api/arch/basket/progress"):
             self.assertIn(needle, h)
         self.assertNotIn('$("view").parentElement.appendChild(box)', h)
+        self.assertNotIn("giỏ", h.lower())

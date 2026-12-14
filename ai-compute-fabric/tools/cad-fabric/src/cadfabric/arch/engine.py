@@ -198,8 +198,10 @@ def run_qto_and_estimate(project_dir: str, rev: str = "rev1", pricebook_path: st
 
 
 @recorded("build", "rev1")
-def build_full_bim_package(project_dir: str, rev: str = "rev1", mirror: bool = False, pricebook_path: str = None, backend: str = "auto") -> dict:
+def build_full_bim_package(project_dir: str, rev: str = "rev1", mirror: bool = False, pricebook_path: str = None, backend: str = "auto", progress_cb=None, progress_file: str = None) -> dict:
     """Compile `DesignSpec` -> `IFC4` + `STEP` details + 6 Gates (`A1..A6`) + `QTO/BOQ` + `GLB` + `Smart SVG / DXF / PDF` + `manifest.json`."""
+    if callable(progress_cb):
+        progress_cb("validate", 35, "Đang kiểm tra thiết kế và chuẩn bị dựng hồ sơ…")
     pricebook_path = project_pricebook(project_dir, pricebook_path)
     spec, spath = load_spec(project_dir, rev)
     if mirror:
@@ -245,7 +247,22 @@ glb_path = os.path.join(JOB["build_dir"], "building.glb")
 map_path = os.path.join(JOB["build_dir"], "element_map.json")
 chk_path = os.path.join(JOB["build_dir"], "check_report.json")
 
+def _emit_prog(stage, pct, msg):
+    pf = JOB.get("progress_file")
+    if not pf:
+        return
+    try:
+        import time as _tm
+        tmp = pf + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as _fp:
+            json.dump({"active": True, "stage": stage, "pct": int(pct), "message": msg, "rev": JOB.get("revision", ""), "error": "", "updated_at": round(_tm.time(), 2)}, _fp, ensure_ascii=False)
+        os.replace(tmp, pf)
+    except OSError:
+        pass
+
+_emit_prog("ifc", 45, "Đang biên dịch mô hình IFC4…")
 ifc_res = compile_ifc4(spec, ifc_path)
+_emit_prog("details", 58, "Đang tạo chi tiết STEP và kiểm tra cổng quy chuẩn…")
 step_res = build_architectural_step_details(spec, JOB["details_dir"])
 chk_res = run_all_arch_checks(spec, ifc_path=ifc_path)
 with open(chk_path, "w", encoding="utf-8") as fc:
@@ -261,9 +278,11 @@ if (spec.get("life_safety_strategy") or {}).get("wc_shortfall"):
         with open(os.path.join(JOB["build_dir"], "de_xuat_mo_rong_wc_patch.json"), "w", encoding="utf-8") as fw:
             json.dump({"operations": wc_prop["operations"]}, fw, ensure_ascii=False, indent=2)
 
+_emit_prog("qto", 68, "Đang bóc khối lượng và tính dự toán…")
 qto_res = compute_project_qto(spec, pricebook_path=JOB.get("pricebook"))
 est_res = estimate_project_cost(spec, qto_res, pricebook_path=JOB.get("pricebook"))
 cost_files = export_cost_deliverables(qto_res, est_res, JOB["cost_dir"])
+_emit_prog("glb", 78, "Đang xuất mô hình 3D GLB cho trình xem…")
 glb_res = export_glb_and_element_map(ifc_path, spec, est_res, glb_path, map_path)
 
 # Export unified `issues.json` per AI-House-BIM Section 07 & 08
@@ -284,6 +303,7 @@ issues_path = os.path.join(JOB["build_dir"], "issues.json")
 with open(issues_path, "w", encoding="utf-8") as fi:
     json.dump({"project_id": spec["project_id"], "issues_count": len(unified_issues), "issues": unified_issues}, fi, ensure_ascii=False, indent=2)
 
+_emit_prog("drawings", 88, "Đang xuất bản vẽ 2D SVG / DXF / PDF…")
 svg_files = generate_smart_svg_floorplans(spec, JOB["drawings_dir"])
 # Gate X2: the plan drawings show the same treads / landings as the built geometry
 from cadfabric.arch.model_consistency import expected_inventory, svg_compare, svg_inventory
@@ -357,10 +377,13 @@ OUT = {
             "drawings_dir": drawings_dir,
             "cost_dir": cost_dir,
             "pricebook": pricebook_path,
+            "progress_file": os.path.abspath(progress_file) if progress_file else "",
         },
         backend=backend,
         timeout=_tn.get("arch.engine.build_full_bim_package.timeout_s"),
     )
+    if callable(progress_cb):
+        progress_cb("manifest", 96, "Đang niêm phong manifest phiên bản mới…")
 
     # Write `manifest.json` with SHA-256 checksums, explicit `not_generated` registry & role `approvals` status
     artifacts = []

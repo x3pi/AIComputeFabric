@@ -3448,14 +3448,17 @@ def make_handler(sess, token, hosts, data_dir):
             elif u.path == "/choose":
                 with open(CHOOSE_PAGE, "rb") as f:
                     self._send(200, f.read(), "text/html; charset=utf-8", cookie)
-            elif u.path in ("/api/arch/basket", "/api/arch/revisions", "/api/arch/compare"):
-                fn = {"/api/arch/basket": web_arch.basket_state, "/api/arch/revisions": web_arch.revisions_state, "/api/arch/compare": web_arch.compare_state}[u.path]
+            elif u.path in ("/api/arch/basket", "/api/arch/basket/progress", "/api/arch/revisions", "/api/arch/compare"):
+                fn = {"/api/arch/basket": web_arch.basket_state, "/api/arch/basket/progress": web_arch.basket_progress, "/api/arch/revisions": web_arch.revisions_state, "/api/arch/compare": web_arch.compare_state}[u.path]
                 return self._send(*fn(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
             elif u.path == "/api/arch/access":
                 return self._send(*web_arch.access_state(sess, sess.cfg.get("workspace") or "", q))
             elif u.path == "/api/arch/glb":
                 code_g, body_g, ct_g = web_arch.glb_file(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query))
                 return self._send(code_g, body_g, ct_g, (("Cache-Control", "private, max-age=3600"),) if code_g == 200 else ())
+            elif u.path == "/api/arch/furnish/model_glb":
+                code_m, body_m, ct_m = web_arch.furnish_model_glb(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query))
+                return self._send(code_m, body_m, ct_m, (("Cache-Control", "private, max-age=300"),) if code_m == 200 else ())
             elif u.path == "/api/arch/furnish/snap":
                 return self._send(*web_arch.furnish_snap(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
             elif u.path == "/api/arch/furnish/models":

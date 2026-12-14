@@ -215,7 +215,43 @@ def preview(pd: str) -> dict:
     return out
 
 
-def commit(pd: str, title: str, by: str, why: str = "", ack_warnings: bool = False, build: bool = True) -> dict:
+def _progress_path(pd: str) -> str:
+    return os.path.join(pd, ".commit_progress.json")
+
+
+def _write_progress(pd: str, active: bool, stage: str, pct: int, message: str, rev: str = "", error: str = ""):
+    if not pd:
+        return
+    p = _progress_path(pd)
+    try:
+        os.makedirs(pd, exist_ok=True)
+        tmp = p + ".tmp"
+        doc = {"active": bool(active), "stage": str(stage), "pct": max(0, min(100, int(pct))),
+               "message": str(message), "rev": str(rev or ""), "error": str(error or ""), "updated_at": round(time.time(), 2)}
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(doc, f, ensure_ascii=False)
+        os.replace(tmp, p)
+    except OSError:
+        pass
+
+
+def commit_progress(pd: str) -> dict:
+    if not pd:
+        return {"active": False, "stage": "", "pct": 0, "message": "", "rev": "", "error": ""}
+    p = _progress_path(pd)
+    if not os.path.isfile(p):
+        return {"active": False, "stage": "", "pct": 0, "message": "", "rev": "", "error": ""}
+    try:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+        if not isinstance(d, dict):
+            return {"active": False, "stage": "", "pct": 0, "message": "", "rev": "", "error": ""}
+        return d
+    except (OSError, ValueError):
+        return {"active": False, "stage": "", "pct": 0, "message": "", "rev": "", "error": ""}
+
+
+def commit(pd: str, title: str, by: str, why: str = "", ack_warnings: bool = False, build: bool = True, progress_cb=None) -> dict:
     """One revision from the whole basket; the basket is emptied only when the revision was made."""
     draft = load(pd)
     if not draft["items"]:
@@ -233,15 +269,40 @@ def commit(pd: str, title: str, by: str, why: str = "", ack_warnings: bool = Fal
         raise ValueError("chưa lưu được, hãy kéo vào trong lô đất hoặc xoá: " + "; ".join(b["message"] for b in stop[:5]))
     patch = combined(draft)
     reason = "%s — %s%s" % (title.strip(), "; ".join(x["label"] for x in draft["items"]), ("; " + why.strip()) if str(why or "").strip() else "")
-    res = chat_edit.commit(pd, draft["base_rev"], patch, build=build, ack_warnings=ack_warnings, by=by, request=reason[:480])
-    res["items"] = len(draft["items"])
-    clear(pd)
-    try:                                                    # the pipeline's 'edit' stage is done for this revision: record what the hands changed
-        from . import edit_stage
-        res["edit_summary"] = edit_stage.summarize(pd, res["rev"], by=by, title=title.strip())["counts"] if res.get("rev") else None
-    except (OSError, ValueError, KeyError):
-        pass
-    return res
+
+    def _on_prog(stage: str, pct: int, message: str):
+        _write_progress(pd, True, stage, pct, message)
+        if callable(progress_cb):
+            progress_cb(stage, pct, message)
+
+    _on_prog("start", 5, "Đang chuẩn bị tạo phiên bản mới…")
+    pf = _progress_path(pd)
+    rev_done = ""
+    err_msg = ""
+    try:
+        res = chat_edit.commit(pd, draft["base_rev"], patch, build=build, ack_warnings=ack_warnings, by=by, request=reason[:480], progress_cb=_on_prog, progress_file=pf)
+        res["items"] = len(draft["items"])
+        clear(pd)
+        try:                                                    # the pipeline's 'edit' stage is done for this revision: record what the hands changed
+            from . import edit_stage
+            res["edit_summary"] = edit_stage.summarize(pd, res["rev"], by=by, title=title.strip())["counts"] if res.get("rev") else None
+        except (OSError, ValueError, KeyError):
+            pass
+        rev_done = str(res.get("rev") or "")
+        return res
+    except Exception as exc:
+        err_msg = str(exc)[:300]
+        raise
+    finally:
+        _write_progress(
+            pd,
+            False,
+            "error" if err_msg else "done",
+            0 if err_msg else 100,
+            err_msg or ("Đã hoàn tất " + rev_done if rev_done else "Hoàn tất"),
+            rev=rev_done,
+            error=err_msg,
+        )
 
 
 # ----------------------------------------------------------------------------------------------- compare and go back

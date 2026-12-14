@@ -1886,11 +1886,70 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   const ghostOkEdge = new THREE.LineBasicMaterial({ color: 0x15803d });
   const ghostBadEdge = new THREE.LineBasicMaterial({ color: 0xb91c1c });
 
+  // Offline glTF .glb prototype cache for instant box -> real 3D mesh upgrade during drag/drop & draft ghosts
+  const glbProtoCache = new Map();
+  const disposeGlbProto = (proto) => {
+    if (!proto || !proto.wrap) return;
+    proto.wrap.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m && m.dispose && m.dispose());
+    });
+  };
+  const loadGlbProto = (url) => {
+    if (!url || typeof fetch !== "function") return Promise.resolve(null);
+    if (glbProtoCache.has(url)) return glbProtoCache.get(url);
+    const p = fetch(url, { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then((ab) => {
+        if (!ab || !alive) return null;
+        const parsedGlb = parseGlb(ab);
+        const box = new THREE.Box3().setFromObject(parsedGlb.root);
+        if (box.isEmpty()) return null;
+        const size = box.getSize(new THREE.Vector3());
+        const ctr = box.getCenter(new THREE.Vector3());
+        const wrap = new THREE.Group();
+        parsedGlb.root.position.set(-ctr.x, -ctr.y, -ctr.z);
+        wrap.add(parsedGlb.root);
+        wrap.updateMatrixWorld(true);
+        return { wrap, size };
+      })
+      .catch(() => null);
+    glbProtoCache.set(url, p);
+    return p;
+  };
+  const buildGlbVisual = (proto, wMm, dMm, hMm, k, opts = {}) => {
+    const grp = proto.wrap.clone(true);
+    const sx = Math.max(proto.size.x, 1e-4);
+    const sy = Math.max(proto.size.y, 1e-4);
+    const sz = Math.max(proto.size.z, 1e-4);
+    grp.scale.set((wMm * k) / sx, (hMm * k) / sy, (dMm * k) / sz);
+    const mats = [];
+    const meshes = [];
+    grp.traverse((o) => {
+      if (!o.isMesh) return;
+      const baseMat = Array.isArray(o.material) ? o.material[0] : o.material;
+      const mat = baseMat && baseMat.clone ? baseMat.clone() : new THREE.MeshStandardMaterial({ color: 0xb8bfc7, roughness: 0.6 });
+      mat.transparent = !!opts.transparent;
+      if (opts.opacity !== undefined) mat.opacity = opts.opacity;
+      mat.depthWrite = opts.depthWrite !== undefined ? opts.depthWrite : !opts.transparent;
+      o.material = mat;
+      o.userData.ownMat = true;
+      o.userData.baseColor = mat.color ? mat.color.clone() : new THREE.Color(0xb8bfc7);
+      if (opts.noRaycast) o.raycast = () => {};
+      if (opts.renderOrder) o.renderOrder = opts.renderOrder;
+      mats.push({ mat, eMat: null, baseColor: o.userData.baseColor });
+      meshes.push(o);
+    });
+    return { grp, mats, meshes };
+  };
+
   // Reusable 60fps placement/drag preview hologram + floor footprint + front arrow + snap guide lines
   const previewRoot = new THREE.Group();
   previewRoot.name = "__preview";
   previewRoot.visible = false;
   const previewBody = new THREE.Group();
+  const previewMeshGroup = new THREE.Group();
+  previewBody.add(previewMeshGroup);
   previewRoot.add(previewBody);
   scene.add(previewRoot);
   const snapGuideGroup = new THREE.Group();
@@ -1898,6 +1957,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   snapGuideGroup.visible = false;
   scene.add(snapGuideGroup);
   let previewSig = "", previewFootprint = null, previewDropLine = null, previewParts = [], previewSpecH = 0;
+  let previewGlbUrl = "", previewGlbApplied = false, previewLastSpec = null;
   const PREVIEW_TINTS = {
     ok: { tint: 0x16a34a, edge: 0x15803d, op: 0.56, em: 0.28 },
     snapped: { tint: 0x16a34a, edge: 0x15803d, op: 0.56, em: 0.28 },
@@ -1906,13 +1966,47 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     saving: { tint: 0xea580c, edge: 0xc2410c, op: 0.72, em: 0.26 },
     placing: { tint: 0x0284c7, edge: 0x0369a1, op: 0.52, em: 0.22 },
   };
+  const clearPreviewMeshes = () => {
+    while (previewMeshGroup.children.length) {
+      const ch = previewMeshGroup.children[0];
+      previewMeshGroup.remove(ch);
+      ch.traverse((o) => { if (o.geometry && !o.userData.sharedGeo) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+    }
+    previewParts = [];
+    previewGlbApplied = false;
+  };
   const clearPreviewGeo = () => {
+    clearPreviewMeshes();
     while (previewBody.children.length) {
       const ch = previewBody.children[0];
+      if (ch === previewMeshGroup) break;
       previewBody.remove(ch);
       ch.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
     }
-    previewParts = []; previewFootprint = null; previewDropLine = null; previewSig = "";
+    for (const ch of previewBody.children.slice()) {
+      if (ch === previewMeshGroup) continue;
+      previewBody.remove(ch);
+      ch.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+    }
+    previewFootprint = null; previewDropLine = null; previewSig = ""; previewGlbUrl = ""; previewLastSpec = null;
+  };
+  const tintPreviewParts = (spec) => {
+    const style = PREVIEW_TINTS[(spec && spec.state)] || PREVIEW_TINTS.placing;
+    const tintCol = new THREE.Color(style.tint);
+    for (const pr of previewParts) {
+      pr.mat.color.copy(pr.baseColor).lerp(tintCol, spec && spec.state === "saving" ? 0.35 : 0.45);
+      pr.mat.emissive.setHex(style.tint);
+      pr.mat.emissiveIntensity = style.em;
+      pr.mat.opacity = spec && spec.ghostOnly ? 0.0 : style.op;
+      if (pr.eMat) pr.eMat.color.setHex(style.edge);
+    }
+    if (previewFootprint) {
+      const u = previewFootprint.userData;
+      u.fLineMat.color.setHex(style.edge);
+      u.fQuadMat.color.setHex(style.tint);
+      u.arrMat.color.setHex(style.edge);
+    }
+    if (previewDropLine) previewDropLine.userData.dMat.color.setHex(style.edge);
   };
   const clearSnapGuides = () => {
     while (snapGuideGroup.children.length) {
@@ -1925,19 +2019,23 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   };
   const applyPreview = (spec) => {
     if (!spec) {
+      previewLastSpec = null;
       previewRoot.visible = false;
       clearSnapGuides();
       kickLoop(0);
       return;
     }
+    previewLastSpec = spec;
     const k = 1 / unitScale;
     const w = Math.max(Number(spec.w) || 400, 10), d = Math.max(Number(spec.d) || 400, 10), h = Math.max(Number(spec.h) || 400, 10);
     const parts = Array.isArray(spec.parts) && spec.parts.length ? spec.parts : [[0, 0, 0, 1, 1, 1, "#94a3b8"]];
-    const sig = JSON.stringify([Math.round(w), Math.round(d), Math.round(h), parts]);
+    const glbUrl = String(spec.glb_url || "");
+    const sig = JSON.stringify([Math.round(w), Math.round(d), Math.round(h), parts, glbUrl]);
     if (sig !== previewSig) {
       clearPreviewGeo();
       previewSig = sig;
       previewSpecH = h;
+      previewGlbUrl = glbUrl;
       for (const p of parts) {
         const [x0, y0, z0, x1, y1, z1] = p.map(Number);
         const geo = new THREE.BoxGeometry(Math.max(x1 - x0, 0.01) * w * k, Math.max(z1 - z0, 0.01) * h * k, Math.max(y1 - y0, 0.01) * d * k);
@@ -1952,8 +2050,22 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
         edges.position.copy(mesh.position);
         edges.renderOrder = 4;
         edges.raycast = () => {};
-        previewBody.add(mesh); previewBody.add(edges);
+        previewMeshGroup.add(mesh); previewMeshGroup.add(edges);
         previewParts.push({ mat, eMat, baseColor: new THREE.Color(baseHex) });
+      }
+      if (glbUrl) {
+        loadGlbProto(glbUrl).then((proto) => {
+          if (!proto || !alive || previewSig !== sig || previewGlbUrl !== glbUrl) return;
+          clearPreviewMeshes();
+          const vis = buildGlbVisual(proto, w, d, h, k, { transparent: true, opacity: 0.62, depthWrite: false, noRaycast: true, renderOrder: 3 });
+          vis.grp.traverse((o) => { if (o.isMesh) o.userData.sharedGeo = false; });
+          previewMeshGroup.add(vis.grp);
+          previewParts = vis.mats;
+          previewGlbApplied = true;
+          tintPreviewParts(previewLastSpec);
+          previewRoot.updateMatrixWorld(true);
+          kickLoop(40);
+        });
       }
       // Floor footprint outline + front-direction chevron (front is -z in previewBody local space)
       previewFootprint = new THREE.Group();
@@ -2011,22 +2123,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
         previewDropLine.visible = false;
       }
     }
-    const style = PREVIEW_TINTS[spec.state] || PREVIEW_TINTS.placing;
-    const tintCol = new THREE.Color(style.tint);
-    for (const pr of previewParts) {
-      pr.mat.color.copy(pr.baseColor).lerp(tintCol, spec.state === "saving" ? 0.35 : 0.45);
-      pr.mat.emissive.setHex(style.tint);
-      pr.mat.emissiveIntensity = style.em;
-      pr.mat.opacity = spec.ghostOnly ? 0.0 : style.op;
-      pr.eMat.color.setHex(style.edge);
-    }
-    if (previewFootprint) {
-      const u = previewFootprint.userData;
-      u.fLineMat.color.setHex(style.edge);
-      u.fQuadMat.color.setHex(style.tint);
-      u.arrMat.color.setHex(style.edge);
-    }
-    if (previewDropLine) previewDropLine.userData.dMat.color.setHex(style.edge);
+    tintPreviewParts(spec);
     previewRoot.visible = true;
     previewRoot.updateMatrixWorld(true);
     kickLoop(40);
@@ -2415,6 +2512,29 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
           entry.worldBoxVer = worldVersion;
           entry.worldBox.getCenter(entry.restCenterWorld);
           parsed.partsMap.set(g.id, entry);
+          if (g.glb_url) {
+            const gUrl = String(g.glb_url), gItem = g;
+            loadGlbProto(gUrl).then((proto) => {
+              if (!proto || !alive || node.parent !== ghostGroup) return;
+              while (body.children.length) {
+                const ch = body.children[0];
+                body.remove(ch);
+                ch.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.userData && o.userData.ownMat && o.material) o.material.dispose(); });
+              }
+              const vis = buildGlbVisual(proto, gItem.w, gItem.d, gItem.h, k, { transparent: !!tint, opacity: tint ? 0.78 : 0.94, depthWrite: !tint });
+              for (const m of vis.meshes) {
+                m.name = gItem.id; m.userData.partId = gItem.id; m.userData.baseMat = m.material;
+                m.userData.origEm = m.material.emissive ? m.material.emissive.clone() : new THREE.Color(0);
+                m.userData.origEmI = m.material.emissiveIntensity || 0;
+              }
+              body.add(vis.grp);
+              entry.meshes = vis.meshes;
+              entry.edges = [];
+              applyHighlight();
+              worldVersion++; helperBoxesDirty = true;
+              kickLoop(40);
+            });
+          }
         } else { for (const m of meshes) m.raycast = () => {}; }
       }
       worldVersion++; helperBoxesDirty = true;
@@ -2584,6 +2704,10 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       }
       clearPreviewGeo();
       clearSnapGuides();
+      for (const pr of glbProtoCache.values()) {
+        if (pr && typeof pr.then === "function") pr.then(disposeGlbProto).catch(() => {});
+      }
+      glbProtoCache.clear();
       scene.remove(previewRoot);
       scene.remove(snapGuideGroup);
       for (const g of ghostGroup.children.slice()) {

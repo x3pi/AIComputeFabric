@@ -1065,8 +1065,8 @@ def _furnish_spec(project_dir: str, rev_q: str):
     return pd, rev, spec, None
 
 
-def _with_base(furnish, change_set, pd, rev, draft, spec):
-    st = furnish.state(spec)
+def _with_base(furnish, change_set, pd, rev, draft, spec, cfg=None):
+    st = furnish.state(spec, cfg=cfg, project_dir=pd)
     if draft["items"] and draft["base_rev"] == rev:
         furnish.annotate_base(st, change_set._spec(pd, rev))
     return st
@@ -1083,7 +1083,7 @@ def furnish_state(sess, project_dir: str, query: dict):
     from .arch import furnish
     from .arch import change_set
     d = change_set.load(pd)
-    return 200, {"ok": True, "rev": rev, "latest": change_set._latest(pd), "role": role_of(sess), "project": spec.get("name") or spec.get("project_id"), "basket": len(d["items"]) if d["base_rev"] == rev else 0, **furnish.compact(_with_base(furnish, change_set, pd, rev, d, spec))}
+    return 200, {"ok": True, "rev": rev, "latest": change_set._latest(pd), "role": role_of(sess), "project": spec.get("name") or spec.get("project_id"), "basket": len(d["items"]) if d["base_rev"] == rev else 0, **furnish.compact(_with_base(furnish, change_set, pd, rev, d, spec, cfg=getattr(sess, "cfg", None)))}
 
 
 def _num_or0(v):
@@ -1418,6 +1418,32 @@ def basket_approve(sess, project_dir, body):
 
 def basket_commit(sess, project_dir, body):
     return basket_post(sess, project_dir, body, "commit")
+
+
+def basket_progress(sess, project_dir: str, query: dict):
+    _e = _staff_only(sess)
+    if _e:
+        return _e
+    pd, err = _pd_or_err(project_dir)
+    if err:
+        return err
+    from .arch import change_set
+    return 200, {"ok": True, **change_set.commit_progress(pd)}
+
+
+def furnish_model_glb(sess, project_dir: str, query: dict):
+    if _any_editor_role(sess):
+        return 403, b"forbidden", "text/plain"
+    sku = (query.get("sku") or [""])[0].strip()
+    if not sku or not re.fullmatch(r"[A-Za-z0-9_.-]{1,120}", sku):
+        return 400, b"bad sku", "text/plain"
+    from .arch import furnish
+    pd = _arch_project(project_dir) or ""
+    p = furnish.model_glb_path(sku, cfg=getattr(sess, "cfg", None), project_dir=pd)
+    if not p or not os.path.isfile(p):
+        return 404, b"no model", "text/plain"
+    with open(p, "rb") as f:
+        return 200, f.read(), "model/gltf-binary"
 
 
 def revisions_state(sess, project_dir: str, query: dict):

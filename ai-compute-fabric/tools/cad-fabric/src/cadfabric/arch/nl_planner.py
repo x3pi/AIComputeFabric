@@ -1653,9 +1653,12 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
             provide_reception(spec)
         if _want_lift:
             provide_lift(spec)
-    spec = propagate_spec(spec)
     # Furnish bedrooms with wardrobe + desk (placed safely using wall-flush clash-free candidates)
-    from . import arch_checks as _ac, furnish as _fn
+    from . import furnish as _fn
+    try:
+        from . import arch_checks as _ac
+    except ImportError:
+        _ac = None
     from .design_rules import load_design_rules as _ldr_bed
     _cat_items = load_catalog()["items"]
     _r_bed = _ldr_bed()
@@ -1678,14 +1681,15 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
                 fx_new = {"id": f"FX-{sp['id']}-{tag}", "storey_id": sp["storey_id"], "space_id": sp["id"],
                           "sku": cand_sku, "pos_mm": [cx_c, cy_c, z_b], "rot_deg": rot_c}
                 spec["fixtures"].append(fx_new)
-                if _ac.seating_issues(spec, _r_bed, cat_items=_cat_items) or any(
+                if _ac is not None and (_ac.seating_issues(spec, _r_bed, cat_items=_cat_items) or any(
                     _ac.door_swing_issues(spec, op, _r_bed, cat_items=_cat_items)
                     for op in (spec.get("openings") or []) if op.get("storey_id") == sp["storey_id"] and op.get("kind") == "door"
-                ):
+                )):
                     spec["fixtures"].pop()
                     continue
                 sp_fx.append(fx_new)
                 break
+    spec = propagate_spec(spec)
     # Load-based member sizes from the first compile (the planner used to hand out 200x300 columns everywhere)
     from .struct_builder import ensure_structural_framing
     from .struct_presize import presize_structure

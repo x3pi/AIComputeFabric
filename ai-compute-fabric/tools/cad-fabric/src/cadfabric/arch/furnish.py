@@ -5,6 +5,9 @@ every change goes through chat_edit.preview / commit, so the same gates, locks, 
 """
 from . import chat_edit
 from .lib_store import load_catalog, load_option_groups
+import json
+import os
+import urllib.parse
 
 SKIP_KINDS = ("void", "courtyard", "stair_hall")
 WALL_GAP_MM = 60          # items are put this far from the wall
@@ -17,14 +20,86 @@ def _items():
     return load_catalog()["items"]
 
 
-def _card(sku, cat, current=None, qty=1):
+def _models_dir() -> str:
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "arch_libraries", "models")
+
+
+def _asset_choices(project_dir: str) -> dict:
+    if not project_dir:
+        return {}
+    p = os.path.join(project_dir, "asset_choices.json")
+    if not os.path.isfile(p):
+        return {}
+    try:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+        return d.get("choices") or d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def model_glb_path(sku: str, cfg: dict = None, project_dir: str = "") -> str | None:
+    """Resolve a real `.glb` mesh for catalog `sku` (bundled model, registered asset_id, or project sku:<SKU> choice)."""
+    if not sku:
+        return None
+    cat = _items()
+    it = cat.get(sku) or {}
+    rel = it.get("bundled_glb")
+    if rel and "/" not in str(rel) and "\\" not in str(rel) and ".." not in str(rel):
+        p = os.path.join(_models_dir(), str(rel))
+        if os.path.isfile(p) and p.lower().endswith(".glb"):
+            return p
+    aid = it.get("asset_id")
+    if not aid and project_dir:
+        ch = _asset_choices(project_dir).get("sku:" + sku)
+        if isinstance(ch, dict):
+            aid = ch.get("asset_id")
+        elif isinstance(ch, str):
+            aid = ch
+    if aid and cfg:
+        try:
+            from .archviz import registry, vault
+            rec = registry.load_approved_registry(cfg, allow_redistribution_only=False).get(aid)
+            if rec:
+                adir = os.path.join(vault.root_dir(cfg), vault.ASSETS_DIR, aid) if hasattr(vault, "ASSETS_DIR") else ""
+                p = rec.get("glb_path") or (os.path.join(adir, aid + ".glb") if adir else "")
+                if not p:
+                    # vault stores <aid>/<aid>.glb inside models root
+                    mroot = os.path.join(os.path.dirname(vault._registry_path(cfg) if hasattr(vault, "_registry_path") else ""), aid, aid + ".glb")
+                    p = mroot
+                if p and os.path.isfile(p) and p.lower().endswith(".glb"):
+                    return p
+        except Exception:  # noqa: BLE001
+            pass
+    return None
+
+
+def _glb_skus_set(cat: dict, cfg: dict = None, project_dir: str = "") -> set:
+    out = set()
+    for sku, it in (cat or {}).items():
+        if isinstance(it, dict) and (it.get("bundled_glb") or it.get("asset_id")):
+            if model_glb_path(sku, cfg=cfg, project_dir=project_dir):
+                out.add(sku)
+    if project_dir and cfg:
+        for k in _asset_choices(project_dir):
+            if str(k).startswith("sku:"):
+                sku = str(k)[4:]
+                if sku in cat and sku not in out and model_glb_path(sku, cfg=cfg, project_dir=project_dir):
+                    out.add(sku)
+    return out
+
+
+def _card(sku, cat, current=None, qty=1, glb_skus=None):
     it = cat[sku]
     price = it.get("price_vnd_demo")
     cur_price = (cat.get(current) or {}).get("price_vnd_demo") if current else None
+    has_glb = (sku in glb_skus) if glb_skus is not None else bool(it.get("bundled_glb"))
     out = {"sku": sku, "name": it.get("name", sku), "bbox_mm": it.get("bbox_mm"), "price_vnd": price, "price_status": it.get("price_status", ""),
            "unit": it.get("unit", "bộ"), "cooling_kw": it.get("cooling_kw"), "power_w": it.get("power_w"),
            "delta_vnd": (None if price is None or cur_price is None else (price - cur_price) * qty), "is_current": sku == current,
            "thumb": "/api/arch/furnish/thumb?sku=" + sku, "shape": _shape3d(it)}
+    if has_glb:
+        out["glb_url"] = "/api/arch/furnish/model_glb?sku=" + urllib.parse.quote(sku, safe="")
     if it.get("mount_height_mm") is not None:
         out["mount_height_mm"] = it.get("mount_height_mm")
     if it.get("mount_top_from_ceiling_mm") is not None:
@@ -63,15 +138,16 @@ def _similar(sku, cat):
     return [sku] + pool[:SWAP_LIMIT]
 
 
-def state(spec: dict) -> dict:
+def state(spec: dict, cfg: dict = None, project_dir: str = "") -> dict:
     """What can be changed, room by room: {groups, catalog, palette, storeys:[{id,name,rooms:[{id,name,kind,items,addable}],openings}]}.
     Every fixture is listed; it swaps inside its option group, or to the nearest same-category catalog items when it is in none."""
     from . import edit_schema
     schema = edit_schema.load()
     cat = _items()
+    glb_skus = _glb_skus_set(cat, cfg=cfg, project_dir=project_dir)
     groups = [g for g in load_option_groups() if g.get("customer")]
     by_sku = {m: g for g in groups for m in g.get("members") or []}
-    out_groups = [{"id": g["id"], "name_vi": g.get("name_vi", g["id"]), "members": [_card(m, cat) for m in g["members"] if m in cat]} for g in groups]
+    out_groups = [{"id": g["id"], "name_vi": g.get("name_vi", g["id"]), "members": [_card(m, cat, glb_skus=glb_skus) for m in g["members"] if m in cat]} for g in groups]
     fixtures = {}
     for fx in spec.get("fixtures") or []:
         fixtures.setdefault(fx.get("space_id"), []).append(fx)
@@ -91,7 +167,7 @@ def state(spec: dict) -> dict:
                               "id": fx["id"], "sku": fx["sku"], "group": g["id"] if g else "", "group_name": g.get("name_vi", g["id"]) if g else CATEGORY_VI.get(cat[fx["sku"]].get("category"), cat[fx["sku"]].get("category") or ""),
                               "name": cat[fx["sku"]].get("name", fx["sku"]), "pos_mm": fx.get("pos_mm"), "rot_deg": fx.get("rot_deg", 0), "qty": int(fx.get("qty", 1)),
                               "edit": edit_schema.describe(fx, cat[fx["sku"]].get("category") or "", schema, float(st.get("elevation_mm") or 0)),
-                              "alternatives": [_card(m, cat, fx["sku"], int(fx.get("qty", 1))) for m in members if m in cat]})
+                              "alternatives": [_card(m, cat, fx["sku"], int(fx.get("qty", 1)), glb_skus=glb_skus) for m in members if m in cat]})
             addable = [g["id"] for g in groups if sp.get("kind") in (g.get("rooms") or [])]
             rooms.append({"id": sp["id"], "name": sp.get("name", sp["id"]), "kind": sp.get("kind"), "items": items, "addable": addable})
         wall_len = {}
@@ -105,7 +181,7 @@ def state(spec: dict) -> dict:
             openings.append({"id": op["id"], "sku": op["sku"], "kind": op.get("kind"), "host_wall_id": op.get("host_wall_id"), "name": cat[op["sku"]].get("name", op["sku"]),
                              "width_mm": op.get("width_mm"), "offset_mm": op.get("offset_mm"), "wall_len_mm": round(wall_len.get(op.get("host_wall_id"), 0)),
                              "edit": edit_schema.describe(op, cat[op["sku"]].get("category") or "", schema),
-                             "alternatives": [_card(k, cat, op["sku"]) for k in ([op["sku"]] + [x for x in same if x != op["sku"]][:SWAP_LIMIT])]})
+                             "alternatives": [_card(k, cat, op["sku"], glb_skus=glb_skus) for k in ([op["sku"]] + [x for x in same if x != op["sku"]][:SWAP_LIMIT])]})
         storeys.append({"id": st["id"], "elevation_mm": st.get("elevation_mm") or 0, "height_mm": st.get("height_mm") or 3300, "name": st.get("name", st["id"]), "rooms": rooms, "openings": openings, "plan": _plan(spec, st["id"], cat, {i["id"] for r in rooms for i in r["items"]})})
     from .. import tunables
     from .chat_edit import PALETTE_KEYS
@@ -115,7 +191,7 @@ def state(spec: dict) -> dict:
     pre_path = _os.path.join(_base_dir(), "catalog", "palette_presets.json")
     presets = _json.load(open(pre_path, encoding="utf-8")).get("presets", []) if _os.path.isfile(pre_path) else []
     palette = [{"key": k, "label": lab, "hex": (spec.get("palette") or {}).get(k) or ""} for k, lab in PALETTE_KEYS.items()]
-    catalog = [dict(_card(k, cat), category=v.get("category")) for k, v in cat.items() if v.get("category") in ADD_CATEGORIES and v.get("bbox_mm")]
+    catalog = [dict(_card(k, cat, glb_skus=glb_skus), category=v.get("category")) for k, v in cat.items() if v.get("category") in ADD_CATEGORIES and v.get("bbox_mm")]
     return {"groups": out_groups, "catalog": catalog, "palette": palette, "palette_presets": presets, "storeys": storeys,
             "lot_mm": [int(round(v)) for v in chat_edit._lot(spec)],
             "snap": {"wall_mm": float(tunables.get("edit.snap_wall_mm")), "align_mm": float(tunables.get("edit.snap_align_mm")), "wall_gap_mm": WALL_GAP_MM}}

@@ -1,0 +1,194 @@
+"""Real headless Chrome E2E browser tests for /choose 3D editor & /studio."""
+import json
+import os
+import shutil
+import tempfile
+import threading
+import unittest
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
+
+CHROME_BIN = "/usr/bin/google-chrome"
+HAS_CHROME = os.path.isfile(CHROME_BIN) and os.access(CHROME_BIN, os.X_OK)
+
+
+class FakeLLM:
+    model = "fake"
+
+    def chat(self, *a, **k):
+        return {"choices": [{"message": {"content": "ok"}}]}
+
+
+@unittest.skipUnless(sync_playwright is not None and HAS_CHROME, "needs playwright and google-chrome")
+class EditorAndStudioE2ETests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from cadfabric import web
+        from cadfabric.arch import cost_vn, ifc_builder, nl_planner, qto_engine, viewer_bridge
+
+        cls.tmp = tempfile.mkdtemp(prefix="cf-e2e-")
+        cls.cfg_dir = os.path.join(cls.tmp, "cfg")
+        cls.ws = os.path.join(cls.tmp, "proj")
+        os.makedirs(cls.cfg_dir, exist_ok=True)
+        rev1 = os.path.join(cls.ws, "revisions", "rev1")
+        bdir = os.path.join(rev1, "build")
+        os.makedirs(bdir, exist_ok=True)
+        os.environ["CADFABRIC_CONFIG"] = os.path.join(cls.cfg_dir, "config.json")
+        os.environ["XDG_DATA_HOME"] = cls.cfg_dir
+        os.environ["XDG_CONFIG_HOME"] = cls.cfg_dir
+
+        spec = nl_planner.compile_building_program_to_spec(
+            {"building_type": "townhouse", "name": "Nhà phố E2E", "width_mm": 5000, "depth_mm": 17000, "floors": 2},
+            project_id="E2E-01",
+        )
+        with open(os.path.join(rev1, "design_spec.json"), "w", encoding="utf-8") as f:
+            json.dump(spec, f, ensure_ascii=False)
+        ifc_p = os.path.join(bdir, "design.ifc")
+        glb_p = os.path.join(bdir, "building.glb")
+        map_p = os.path.join(bdir, "element_map.json")
+        ifc_builder.compile_ifc4(spec, ifc_p)
+        qto = qto_engine.compute_project_qto(spec)
+        est = cost_vn.estimate_project_cost(spec, qto)
+        viewer_bridge.export_glb_and_element_map(ifc_p, spec, est, glb_p, map_p)
+
+        cfg = {"design_mode": "arch", "workspace": cls.ws, "planner": "off", "relay": {}, "data_dir": cls.cfg_dir, "require_token": False}
+        with open(os.environ["CADFABRIC_CONFIG"], "w", encoding="utf-8") as f:
+            json.dump(cfg, f)
+        cls.srv = web.serve(FakeLLM(), cfg, port=0, token="e2etok", quiet=True)
+        cls.port = cls.srv.port
+        cls.srv.hosts.add(f"127.0.0.1:{cls.port}")
+        cls.srv.hosts.add(f"localhost:{cls.port}")
+        cls.base_url = f"http://127.0.0.1:{cls.port}"
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+        cls._pw = sync_playwright().start()
+        cls.browser = cls._pw.chromium.launch(
+            executable_path=CHROME_BIN,
+            headless=True,
+            args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-sandbox"],
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            cls.browser.close()
+        finally:
+            cls._pw.stop()
+            cls.srv.shutdown()
+            cls.srv.sess.close()
+            shutil.rmtree(cls.tmp, ignore_errors=True)
+            for k in ("CADFABRIC_CONFIG", "XDG_DATA_HOME", "XDG_CONFIG_HOME"):
+                os.environ.pop(k, None)
+
+    def test_choose_3d_place_rotate_undo_redo_detail_tab_and_commit(self):
+        ctx = self.browser.new_context(viewport={"width": 1366, "height": 840})
+        page = ctx.new_page()
+        errors = []
+        bad_urls = []
+        page.on("pageerror", lambda err: errors.append(f"pageerror: {err}"))
+        page.on("response", lambda resp: bad_urls.append(f"{resp.status} {resp.url}") if resp.status >= 400 else None)
+        page.on("console", lambda msg: errors.append(f"console.{msg.type}: {msg.text}") if msg.type == "error" and "404" not in msg.text else None)
+
+        try:
+            page.goto(f"{self.base_url}/choose", wait_until="domcontentloaded")
+            page.wait_for_selector("#view canvas", timeout=15000)
+            # Wait for 3D scene & furnish state to finish initial load
+            page.wait_for_selector("#vbar button", timeout=10000)
+            canvas_box = page.locator("#view canvas").bounding_box()
+            self.assertIsNotNone(canvas_box)
+            self.assertGreater(canvas_box["width"], 300)
+            self.assertGreater(canvas_box["height"], 300)
+
+            # Switch to top-down view so the building center sits squarely under the canvas center
+            page.locator("#vtop").click()
+            page.wait_for_timeout(200)
+
+            # Switch to "➕ Thêm món" tab and click a compact catalog item (triggers sticky placement preview)
+            page.locator('#mtabs button[data-k="lib"]').click()
+            page.wait_for_selector('#lc .place-card', timeout=8000)
+            page.fill("#lq", "FURN-BEDROOM-DESK-1200")
+            page.wait_for_timeout(150)
+            card = page.locator('#lc .place-card').first
+            card.click()
+            page.wait_for_selector("#placebar.on", timeout=5000)
+
+            # Sweep over front/rear room areas (avoiding center stair_hall & exterior) until inside a listed room
+            cx = canvas_box["x"] + canvas_box["width"] * 0.5
+            cy = canvas_box["y"] + canvas_box["height"] * 0.5
+            drop_xy = (cx, cy)
+            for oy in (110, -110, 70, -70, 140, -140, 0):
+                for ox in (0, -30, 30):
+                    tx, ty = cx + ox, cy + oy
+                    page.mouse.move(tx, ty)
+                    page.wait_for_timeout(80)
+                    st_ok = page.evaluate("() => { const n = document.querySelector('#vnote')?.textContent || ''; return n.includes('Vùng:') && !n.includes('Ngoài') && !n.includes('cầu thang'); }")
+                    if st_ok:
+                        drop_xy = (tx, ty)
+                        break
+                else:
+                    continue
+                break
+            page.mouse.click(drop_xy[0], drop_xy[1])
+
+            # Wait for pending bar to show 1 change, then switch to 🔍 Chi tiết tab and verify #insp is in the right sidebar
+            page.wait_for_selector("#savebtn", timeout=10000)
+            page.locator('#mtabs button[data-k="detail"]').click()
+            page.wait_for_selector("#insp", timeout=8000)
+            insp_box = page.locator("#insp").bounding_box()
+            view_box = page.locator("#view").bounding_box()
+            self.assertIsNotNone(insp_box)
+            self.assertGreaterEqual(insp_box["x"], view_box["x"] + view_box["width"] - 2, "Detail panel overlapped 3D view!")
+
+            # Press R to rotate (+1 change = 2), Ctrl+Z twice to undo rotate then add (= 0), Ctrl+Y to redo add (= 1)
+            page.keyboard.press("r")
+            page.wait_for_function("() => (document.querySelector('.bar')?.innerText || '').includes('2 thay đổi')", timeout=8000)
+            page.keyboard.press("Control+z")
+            page.wait_for_function("() => (document.querySelector('.bar')?.innerText || '').includes('1 thay đổi')", timeout=8000)
+            page.keyboard.press("Control+z")
+            page.wait_for_function("() => !document.querySelector('#savebtn')", timeout=8000)
+            page.keyboard.press("Control+y")
+            page.wait_for_selector("#savebtn", timeout=8000)
+
+            # Fill architect name & commit to rev2
+            page.fill("#who", "KTS E2E")
+            page.locator("#savebtn").click()
+            try:
+                page.wait_for_function(
+                    "() => document.body.innerText.includes('rev2') || (window.S && window.S.rev === 'rev2')",
+                    timeout=90000,
+                )
+            except Exception as ex:
+                msg_txt = page.locator("#msg").inner_text() if page.locator("#msg").count() else ""
+                raise AssertionError(f"Commit timeout; #msg={msg_txt!r}; errors={errors!r}") from ex
+            self.assertTrue(os.path.isdir(os.path.join(self.ws, "revisions", "rev2")))
+            non_fav_4xx = [u for u in bad_urls if not u.endswith("/favicon.ico")]
+            self.assertEqual(non_fav_4xx, [], f"Unexpected 4xx/5xx responses on /choose: {non_fav_4xx}")
+            self.assertEqual(errors, [], f"Uncaught browser errors on /choose: {errors}")
+        finally:
+            ctx.close()
+
+    def test_studio_loads_and_switches_tabs_without_errors(self):
+        ctx = self.browser.new_context(viewport={"width": 1366, "height": 840})
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda err: errors.append(f"pageerror: {err}"))
+        page.on("console", lambda msg: errors.append(f"console.{msg.type}: {msg.text}") if msg.type == "error" else None)
+
+        try:
+            page.goto(f"{self.base_url}/studio", wait_until="domcontentloaded")
+            page.wait_for_timeout(1200)
+            tabs = page.locator("button[data-tab], .tabs button, .nav button").all()
+            for btn in tabs[:4]:
+                if btn.is_visible() and btn.is_enabled():
+                    btn.click()
+                    page.wait_for_timeout(150)
+            self.assertEqual(errors, [], f"Uncaught browser errors on /studio: {errors}")
+        finally:
+            ctx.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

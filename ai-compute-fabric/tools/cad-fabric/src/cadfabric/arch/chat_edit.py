@@ -598,17 +598,19 @@ def is_busy(project_dir: str) -> bool:
         return True
 
 
-def commit(project_dir: str, from_rev: str, patch: dict, build: bool = True, backend: str = "auto", ack_warnings: bool = False, by: str = "", request: str = "") -> dict:
+def commit(project_dir: str, from_rev: str, patch: dict, build: bool = True, backend: str = "auto", ack_warnings: bool = False, by: str = "", request: str = "", progress_cb=None, progress_file: str = None) -> dict:
     """Re-validate against the CURRENT spec, then create the next revision (engine.patch_and_diff: locks, cost diff, revision log) and optionally rebuild."""
     with project_lock(project_dir):
         latest = "rev%d" % (int(next_rev(project_dir)[3:]) - 1)
         if from_rev != latest and os.path.isdir(os.path.join(project_dir, "revisions", latest)):
             raise ValueError("%s không còn là bản mới nhất (đã có %s, có thể do người khác vừa tạo): tải lại trang rồi sửa trên %s" % (from_rev, latest, latest))
-        return _commit_locked(project_dir, from_rev, patch, build, backend, ack_warnings, by, request)
+        return _commit_locked(project_dir, from_rev, patch, build, backend, ack_warnings, by, request, progress_cb=progress_cb, progress_file=progress_file)
 
 
-def _commit_locked(project_dir, from_rev, patch, build, backend, ack_warnings, by, request):
+def _commit_locked(project_dir, from_rev, patch, build, backend, ack_warnings, by, request, progress_cb=None, progress_file=None):
     from . import engine
+    if callable(progress_cb):
+        progress_cb("validate", 10, "Đang kiểm tra lại các thao tác…")
     spec, _ = engine.load_spec(project_dir, from_rev)
     errs = validate_patch(spec, patch)
     if errs:
@@ -619,9 +621,11 @@ def _commit_locked(project_dir, from_rev, patch, build, backend, ack_warnings, b
     if str(by or "").strip():                                  # WHO/WHY go into the revision log (practice_learning.record_revision reads patch.meta)
         patch = dict(patch, meta=dict((patch or {}).get("meta") or {}, requested_by=str(by).strip()[:120], reason=str(request or "sửa bằng lời").strip()[:500], source="other"))
     to_rev = next_rev(project_dir)
+    if callable(progress_cb):
+        progress_cb("patch", 25, f"Đang tạo bản {to_rev} và tính chênh lệch chi phí…")
     diff = engine.patch_and_diff(project_dir, from_rev, to_rev, patch, backend=backend)
     res = {"rev": to_rev, "from": from_rev, "diff_file": diff.get("diff_file"), "cost_delta": {k: diff.get(k) for k in ("delta_known_subtotal_vnd", "delta_vnd") if k in diff}}
     if build:
-        built = engine.build_full_bim_package(project_dir, rev=to_rev, backend=backend)
+        built = engine.build_full_bim_package(project_dir, rev=to_rev, backend=backend, progress_cb=progress_cb, progress_file=progress_file)
         res["build_ok"] = bool((built.get("checks") or {}).get("all_ok"))
     return res

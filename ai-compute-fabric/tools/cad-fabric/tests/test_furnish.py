@@ -365,6 +365,29 @@ class TestDetailEditing(unittest.TestCase):
                 self.assertEqual(c2, 200)
                 self.assertEqual(r2["patch"]["operations"][0]["pos_mm"], [1230, 2410])
 
+    def test_bundled_model_glb_and_commit_progress_routes(self):
+        spec = make_spec()
+        st = furnish.state(spec)
+        rec = [c for c in st["catalog"] if c["sku"] == "FURN-LOBBY-RECEPTION-3200"][0]
+        self.assertEqual(rec.get("glb_url"), "/api/arch/furnish/model_glb?sku=FURN-LOBBY-RECEPTION-3200")
+        td = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(td, ignore_errors=True))
+        os.makedirs(os.path.join(td, "revisions", "rev1"))
+        json.dump(spec, open(os.path.join(td, "revisions", "rev1", "design_spec.json"), "w"))
+        sess = mock.Mock(local=True, cfg={})
+        with mock.patch.object(web_arch, "_arch_project", lambda p: td):
+            c, body, ct = web_arch.furnish_model_glb(sess, td, {"sku": ["FURN-LOBBY-RECEPTION-3200"]})
+            self.assertEqual((c, ct), (200, "model/gltf-binary"))
+            self.assertEqual(body[:4], b"glTF")
+            self.assertEqual(web_arch.furnish_model_glb(sess, td, {"sku": ["../evil"]})[0], 400)
+            self.assertEqual(web_arch.furnish_model_glb(sess, td, {"sku": ["NO-SUCH-SKU"]})[0], 404)
+            from cadfabric.arch import change_set
+            change_set._write_progress(td, True, "ifc", 45, "Đang biên dịch…")
+            cp, rp = web_arch.basket_progress(sess, td, {})
+            self.assertEqual(cp, 200)
+            self.assertTrue(rp["active"])
+            self.assertEqual(rp["pct"], 45)
+
 
 if __name__ == "__main__":
     unittest.main()

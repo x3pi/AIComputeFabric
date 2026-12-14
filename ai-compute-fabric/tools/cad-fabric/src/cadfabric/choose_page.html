@@ -61,6 +61,7 @@ header #pipenav{display:flex;align-items:center;gap:10px;margin-right:12px}.pbk.
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .bar{position:sticky;bottom:0;background:#1f2328;color:#fff;border-radius:12px;padding:8px 12px;margin:10px 0 0;display:flex;gap:10px;align-items:center;box-shadow:0 -4px 16px #0002;z-index:5}.bar b{flex:1}.bar button{background:#c2410c;border-color:#c2410c;color:#fff}
 .card.nofit{opacity:.5;cursor:not-allowed;background:#f8fafc}.card.nofit:hover{border-color:var(--line)}
+.progbox{display:flex;flex-direction:column;gap:5px}.proghd{display:flex;justify-content:space-between;font-size:12.5px;font-weight:600;gap:10px}.progbar{width:100%;height:7px;background:#e2e8f0;border-radius:99px;overflow:hidden}.progfill{height:100%;background:linear-gradient(90deg,#ea580c,#16a34a);border-radius:99px;transition:width .25s ease}
 .toast button{margin-left:8px;padding:1px 8px;font-size:12.5px}
 @media(max-width:900px){#plan .hint,.guide{display:none}#sharebtn button{padding:4px 8px;font-size:13px}.left{min-height:0}header{padding:6px 10px}header .mut{display:none}.side{padding:8px 10px 70px}.item .acts button{padding:8px 12px}.chips button{padding:8px 12px}}
 .vmode{position:absolute;left:8px;top:8px;z-index:4;display:flex;gap:0}.vmode button{border-radius:0;padding:5px 14px;background:#ffffffee}.vmode button:first-child{border-radius:8px 0 0 8px}.vmode button:last-child{border-radius:0 8px 8px 0}.vmode button.on{background:#1f2328;color:#fff;border-color:#1f2328}
@@ -202,6 +203,7 @@ let removedIds=new Set();
 let GH_BASE=[];
 const zoneTxt=z=>z?(z.inside?"Vùng: "+z.name:"Ngoài phòng, thuộc vùng gần “"+z.name+"” (cách "+Math.round(z.dist_mm/10)/100+" m)"):"";
 function shapeOf(sku){const c=(S&&S.catalog||[]).find(x=>x.sku===sku);return c&&c.shape||null}
+function glbUrlOf(sku){if(!sku||!S)return"";const c=(S.catalog||[]).find(x=>x.sku===sku);if(c&&c.glb_url)return c.glb_url;for(const k in(S.alt_sets||{})){const m=(S.alt_sets[k]||[]).find(x=>x.sku===sku&&x.glb_url);if(m)return m.glb_url}for(const g of(S.groups||[])){const m=(g.members||[]).find(x=>x.sku===sku&&x.glb_url);if(m)return m.glb_url}return""}
 function mountZFor(st,it,h0){const base=Number(st&&st.elevation_mm)||0,sh=Number(st&&st.height_mm)||3300;
  if(it&&it.mount_top_from_ceiling_mm!=null)return base+sh-Number(it.mount_top_from_ceiling_mm)-(Number(h0)||0);
  return base+(Number(it&&it.mount_height_mm)||0)}
@@ -261,7 +263,7 @@ function applyBasket3d(){removedIds=new Set();for(const it of BK.items||[])for(c
  const off={},gh=[];if(S&&(BK.items||[]).length)for(const st of S.storeys)for(const r of st.rooms)for(const it of r.items){
   if(it.base_sku)removedIds.add(it.id);
   if((it.base_pos_mm&&it.pos_mm)||it.base_rot_deg!==undefined||it.base_z_mm!==undefined)off[it.id]={dz:it.base_z_mm!==undefined?(it.pos_mm[2]||0)-it.base_z_mm:0,dx:it.base_pos_mm?it.pos_mm[0]-it.base_pos_mm[0]:0,dy:it.base_pos_mm?it.pos_mm[1]-it.base_pos_mm[1]:0,drot:it.base_rot_deg!==undefined?((it.rot_deg||0)-it.base_rot_deg):0};
-  if((it.added||it.base_sku)&&it.bbox_mm&&it.pos_mm)gh.push({parts:shapeOf(it.sku),id:it.id,x:it.pos_mm[0],y:it.pos_mm[1],z:it.pos_mm[2]||0,w:it.bbox_mm[0],d:it.bbox_mm[1],h:it.bbox_mm[2],rot:it.rot_deg||0})}
+  if((it.added||it.base_sku)&&it.bbox_mm&&it.pos_mm)gh.push({parts:shapeOf(it.sku),glb_url:glbUrlOf(it.sku),id:it.id,x:it.pos_mm[0],y:it.pos_mm[1],z:it.pos_mm[2]||0,w:it.bbox_mm[0],d:it.bbox_mm[1],h:it.bbox_mm[2],rot:it.rot_deg||0})}
  GH_BASE=gh;if(H3){if(H3.setPartOffsets)H3.setPartOffsets(off);if(H3.setGhosts)H3.setGhosts(gh);floors3d();$("vnote").textContent=editable()?"Kéo một món trên sàn để dời · bấm để chọn · R xoay · G dời / T xoay tay nắm · xong bấm ✔ Chốt phiên bản mới.":"Bấm vào một món hoặc cửa trong mô hình 3D để xem."}}
 async function quickApply(body,label,done,selId,fromRedo){APPLYING++;try{body.quick=true;if(SAVING){note("⏳ Đang lưu bản mới — thao tác của bạn sẽ được áp dụng ngay sau đó…",0);for(let k=0;k<400&&SAVING;k++)await new Promise(r=>setTimeout(r,300));if(SAVING){note("Lưu quá lâu, thử lại sau.",1);return false}if(body.pos_mm&&body.kind==="move"&&body.target_id){const f=findAny(body.target_id);if(f&&f.it.pos_mm&&body.dx_mm!=null){body.pos_mm=[f.it.pos_mm[0]+body.dx_mm,f.it.pos_mm[1]+(body.dy_mm||0)]}}}body.rev=S.rev;
  const r=await api("/api/arch/furnish/propose",body),d=r.d||{},pv=d.preview||{};
@@ -328,6 +330,8 @@ const GZL={translate:"↔ Tay nắm: dời",rotate:"⟲ Tay nắm: xoay",off:"�
 function cycleGizmo(){if(!H3||!H3.setGizmo)return;const o=["translate","rotate","off"],n=o[(o.indexOf(H3.getGizmo())+1)%3];H3.setGizmo(n);document.querySelectorAll('[data-a="gizmo"]').forEach(b=>{b.textContent=GZL[n]})}
 function rotateSel(deg=90){if(!editable()||!SEL)return;const f=findAny(SEL.id);if(!f||f.kind!=="fixture")return;
  quickApply({kind:"move",target_id:SEL.id,dx_mm:0,dy_mm:0,rot_deg:normRot((f.it.rot_deg||0)+deg)},"Xoay: "+shortName(f.it.name),"Đã xoay: ",SEL.id)}
+function renderProgHtml(pct,msg){const p=Math.max(0,Math.min(100,Number(pct)||0));return`<div class="progbox"><div class="proghd"><span>⏳ ${esc(msg||"Đang tạo phiên bản mới và dựng lại hồ sơ…")}</span><b>${p}%</b></div><div class="progbar"><div class="progfill" style="width:${p}%"></div></div></div>`}
+function startProgPoll(onTick){let busy=false,last=-1;const run=async()=>{if(busy)return;busy=true;try{const r=await fetch("/api/arch/basket/progress");if(r.ok){const d=await r.json();if(d&&d.active&&typeof d.pct==="number"&&d.pct>=last){last=d.pct;onTick(d.pct,d.message)}}}catch(e){}finally{busy=false}};const tm=setInterval(run,600);setTimeout(run,80);return()=>clearInterval(tm)}
 /* Nhân viên: sửa là áp dụng ngay và thấy ngay trong 3D; chỉ khi bấm «Chốt phiên bản mới» mới kiểm tra và tạo bản mới (không hộp thoại: lỗi chặn thì hiện hộp danh sách để sửa/xoá). */
 async function saveNow(){const items=BK.items||[];if(!items.length||SAVING||gPending().length)return;const by=whoName()||"Kiến trúc sư";SAVING=true;render();
  BLK=[];const prev=S.rev,r=await api("/api/arch/basket?preview=1"),d=r.d||{},pv=d.preview||{},nf=pv.new_failures||[];
@@ -336,7 +340,9 @@ async function saveNow(){const items=BK.items||[];if(!items.length||SAVING||gPen
  if(BLK.length){SAVING=false;render();note("⚠ Chưa lưu được: "+esc(BLK.map(b=>b.message).join("; "))+" — kéo vào trong lô đất hoặc xoá.",1);return}
  if(!r.ok||(pv.errors||[]).length){SAVING=false;render();note("✕ Chưa lưu được: "+esc((pv.errors||[]).map(e=>e.error).join("; ")||(d&&d.error)||"lỗi kiểm tra")+" — chỉnh lại rồi sẽ tự lưu.",1);return}
  const labels=items.map(x=>x.label);let t=labels.join("; ");if(t.length>90)t=labels.length+" thay đổi: "+labels.slice(0,2).join("; ")+"…";
- const a=await api("/api/arch/basket/commit",{title:t,by,why:"",ack_warnings:true});SAVING=false;
+ $("msg").innerHTML=`<div class="msg toast">${renderProgHtml(5,"Đang tạo bản mới và dựng lại hồ sơ…")}</div>`;
+ const stopPoll=startProgPoll((pct,m)=>{if(SAVING)$("msg").innerHTML=`<div class="msg toast">${renderProgHtml(pct,m)}</div>`});
+ let a;try{a=await api("/api/arch/basket/commit",{title:t,by,why:"",ack_warnings:true})}finally{stopPoll();SAVING=false}
  if(!a.ok||a.d.error){note(esc((a.d&&a.d.error)||"không lưu được"),1);render();return}
  REDO_STACK=[];MT="edit";VIEW="";await load();
  $("msg").innerHTML=`<div class="msg toast">✔ Đã lưu bản <b>${esc(a.d.rev)}</b> (${a.d.items} thay đổi)${nf.length?" — ⚠ rớt cổng "+esc(nf.map(x=>x.gate).join(", ")):""}${a.d.build_ok===false?" — dựng lại có cổng trượt":""} <button id="undosv">↶ Hoàn tác</button></div>`;
@@ -352,8 +358,9 @@ async function saveDlg(auto){open_("Lưu thay đổi",'<p class="mut">Đang ki�
  if(auto&&pv.ok&&!d.busy&&!nf.length&&!(pv.errors||[]).length&&!(pv.warnings||[]).length&&whoName())setTimeout(()=>$("svg")&&$("svg").click(),0)
  $("svn").onclick=()=>$("dlg").close();
  $("svg").onclick=async()=>{const by=whoName();if(!by){$("res").innerHTML='<p class="err">Hãy điền tên người chỉnh ở đầu trang.</p>';return}
-  $("svg").disabled=true;$("res").innerHTML='<p class="mut">Đang tạo bản mới và dựng lại hồ sơ (khoảng 20 giây)…</p>';
-  const a=await api("/api/arch/basket/commit",{title:$("ttl").value,by,why:$("why").value,ack_warnings:!!($("ackw")&&$("ackw").checked)});
+  $("svg").disabled=true;$("res").innerHTML=renderProgHtml(5,"Đang tạo bản mới và dựng lại hồ sơ…");
+  const stopPoll=startProgPoll((pct,m)=>{if($("res"))$("res").innerHTML=renderProgHtml(pct,m)});
+  let a;try{a=await api("/api/arch/basket/commit",{title:$("ttl").value,by,why:$("why").value,ack_warnings:!!($("ackw")&&$("ackw").checked)})}finally{stopPoll()}
   if(!a.ok||a.d.error){$("res").innerHTML='<p class="err">'+esc(a.d.error||"lỗi")+"</p>";$("svg").disabled=false;return}
   $("dlg").close();note("Đã lưu: bản <b>"+esc(a.d.rev)+"</b> từ "+a.d.items+" thay đổi."+(a.d.build_ok===false?" Dựng lại có cổng trượt.":""));MT="edit";VIEW="";await load()}}
 function findAny(id){for(const s of S.storeys){for(const r of s.rooms)for(const it of r.items)if(it.id==id)return{it,room:r,st:s,kind:"fixture"};for(const o of s.openings)if(o.id==id)return{it:Object.assign({group_name:o.kind==="window"?"Cửa sổ":"Cửa"},o),room:null,st:s,kind:"opening"}}return null}
@@ -496,7 +503,7 @@ function applyPlacementAt(cx,cy,alt){
  PLACER.lastPose=pose;
  if(!pose){if(H3&&H3.setPreview)H3.setPreview(null);updatePlanGhost(null);return}
  if(VM==="3d"){
-  if(H3&&H3.setPreview)H3.setPreview({parts:PLACER.item.sku?shapeOf(PLACER.item.sku):null,x:pose.x,y:pose.y,z:pose.z,floorZ:pose.floorZ,w:pose.w,d:pose.d,h:pose.h,rot:pose.rot,state:pose.state});
+  if(H3&&H3.setPreview)H3.setPreview({parts:PLACER.item.sku?shapeOf(PLACER.item.sku):null,glb_url:PLACER.item.glb_url||glbUrlOf(PLACER.item.sku),x:pose.x,y:pose.y,z:pose.z,floorZ:pose.floorZ,w:pose.w,d:pose.d,h:pose.h,rot:pose.rot,state:pose.state});
   if(H3&&H3.setSnapGuides)H3.setSnapGuides(pose.guides);
  }else{updatePlanGhost(pose)}
  if($("vnote"))$("vnote").textContent=(pose.msg?pose.msg+" · ":"")+(pose.zone?zoneTxt(pose.zone)+" · ":"")+(pose.aligned.length?"thẳng hàng "+pose.aligned.map(g=>(g.axis=="x"?"cột":"hàng")+" "+g.on+" với "+g.with).join(", ")+" · ":"")+(PLACER.mode==="drag"?"Thả chuột để đặt":"Bấm vào sàn để đặt")+" · R xoay · Alt tắt hút · Esc huỷ"}
@@ -528,7 +535,7 @@ async function commitPlacement(ev){
  const keepMulti=PLACER.mode==="sticky"&&(PLACER.multi||ev.shiftKey);
  const item=PLACER.item,manualRot=PLACER.manualRot,noSnap=PLACER.noSnap;
  PLACER.saving=true;
- if(VM==="3d"&&H3&&H3.setPreview)H3.setPreview({parts:item.sku?shapeOf(item.sku):null,x:pose.x,y:pose.y,z:pose.z,floorZ:pose.floorZ,w:pose.w,d:pose.d,h:pose.h,rot:pose.rot,state:"saving"});
+ if(VM==="3d"&&H3&&H3.setPreview)H3.setPreview({parts:item.sku?shapeOf(item.sku):null,glb_url:item.glb_url||glbUrlOf(item.sku),x:pose.x,y:pose.y,z:pose.z,floorZ:pose.floorZ,w:pose.w,d:pose.d,h:pose.h,rot:pose.rot,state:"saving"});
  if(VM==="plan")updatePlanGhost(Object.assign({},pose,{state:"saving"}));
  const sku=await skuFor(item);
  if(!sku){PLACER.saving=false;if(!keepMulti)cancelPlacement(true);else refreshPlacement();return}
