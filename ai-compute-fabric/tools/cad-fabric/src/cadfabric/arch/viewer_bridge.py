@@ -348,7 +348,7 @@ def export_glb_and_element_map(ifc_path: str, spec: dict, est_data: dict, out_gl
             mat_idx = finish_mats[(mat_idx, fh)]
         node_name = m_info["element_id"]
         mesh_idx = len(gltf.meshes)
-        src_glb = _load_bundled_glb_primitives(m_info.get("sku"), cat_items) if cls_name == "IfcFurniture" else None
+        src_glb = _load_bundled_glb_primitives(m_info.get("sku"), cat_items) if cls_name in ("IfcFurniture", "IfcSanitaryTerminal") else None
         if src_glb and src_glb.meshes:
             import math
             cx_g = 0.5 * (min_v[0] + max_v[0])

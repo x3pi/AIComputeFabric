@@ -388,6 +388,25 @@ class TestDetailEditing(unittest.TestCase):
             self.assertTrue(rp["active"])
             self.assertEqual(rp["pct"], 45)
 
+    def test_all_13_bundled_glbs_and_opening_wall_axes(self):
+        from cadfabric.arch.bundled_models import MODEL_BUILDERS
+        all_skus = list(MODEL_BUILDERS.keys()) + ["FURN-LOBBY-RECEPTION-3200"]
+        for sku in all_skus:
+            p = furnish.model_glb_path(sku)
+            self.assertIsNotNone(p, sku)
+            with open(p, "rb") as f:
+                self.assertEqual(f.read(4), b"glTF", sku)
+        spec = make_spec()
+        spec["openings"] = [{"id": "D1", "storey_id": "F1", "host_wall_id": "W-S", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": 500, "width_mm": 900, "height_mm": 2200}]
+        st = furnish.state(spec)
+        op = st["storeys"][0]["openings"][0]
+        self.assertEqual(op["wall_p1"], [0, 0])
+        self.assertEqual(op["wall_p2"], [4000, 0])
+        moved_spec = copy.deepcopy(spec)
+        moved_spec["openings"][0]["offset_mm"] = 1200
+        st2 = furnish.annotate_base(furnish.state(moved_spec), spec)
+        self.assertEqual(st2["storeys"][0]["openings"][0]["base_offset_mm"], 500)
+
 
 if __name__ == "__main__":
     unittest.main()

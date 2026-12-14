@@ -171,15 +171,20 @@ def state(spec: dict, cfg: dict = None, project_dir: str = "") -> dict:
             addable = [g["id"] for g in groups if sp.get("kind") in (g.get("rooms") or [])]
             rooms.append({"id": sp["id"], "name": sp.get("name", sp["id"]), "kind": sp.get("kind"), "items": items, "addable": addable})
         wall_len = {}
+        wall_ends = {}
         for w in spec.get("walls") or []:
-            wall_len[w["id"]] = ((w["end_mm"][0] - w["start_mm"][0]) ** 2 + (w["end_mm"][1] - w["start_mm"][1]) ** 2) ** 0.5
+            p1, p2 = list(w["start_mm"][:2]), list(w["end_mm"][:2])
+            wall_len[w["id"]] = ((p2[0] - p1[0]) ** 2 + (p2[1] - p1[1]) ** 2) ** 0.5
+            wall_ends[w["id"]] = (p1, p2)
         openings = []
         for op in spec.get("openings") or []:
             if op.get("storey_id") != st["id"] or op.get("sku") not in cat:
                 continue
             same = [k for k, v in cat.items() if v.get("category") == cat[op["sku"]].get("category") and chat_edit.same_opening_size(v, op)]
+            wp1, wp2 = wall_ends.get(op.get("host_wall_id"), ([0, 0], [0, 0]))
             openings.append({"id": op["id"], "sku": op["sku"], "kind": op.get("kind"), "host_wall_id": op.get("host_wall_id"), "name": cat[op["sku"]].get("name", op["sku"]),
                              "width_mm": op.get("width_mm"), "offset_mm": op.get("offset_mm"), "wall_len_mm": round(wall_len.get(op.get("host_wall_id"), 0)),
+                             "wall_p1": wp1, "wall_p2": wp2,
                              "edit": edit_schema.describe(op, cat[op["sku"]].get("category") or "", schema),
                              "alternatives": [_card(k, cat, op["sku"], glb_skus=glb_skus) for k in ([op["sku"]] + [x for x in same if x != op["sku"]][:SWAP_LIMIT])]})
         storeys.append({"id": st["id"], "elevation_mm": st.get("elevation_mm") or 0, "height_mm": st.get("height_mm") or 3300, "name": st.get("name", st["id"]), "rooms": rooms, "openings": openings, "plan": _plan(spec, st["id"], cat, {i["id"] for r in rooms for i in r["items"]})})
@@ -232,7 +237,12 @@ def annotate_base(st: dict, base: dict) -> dict:
     item's `bbox_mm`. The 3D view draws the built model, so it needs these to show the pending moves and additions. Modifies `st`."""
     cat = _items()
     built = {f["id"]: f for f in base.get("fixtures") or []}
+    built_ops = {o["id"]: o for o in base.get("openings") or []}
     for s_ in st["storeys"]:
+        for op in s_.get("openings") or []:
+            bo = built_ops.get(op["id"])
+            if bo is not None and int(round(float(bo.get("offset_mm") or 0))) != int(round(float(op.get("offset_mm") or 0))):
+                op["base_offset_mm"] = int(round(float(bo.get("offset_mm") or 0)))
         for r in s_["rooms"]:
             for it in r["items"]:
                 it["bbox_mm"] = (cat.get(it["sku"]) or {}).get("bbox_mm")

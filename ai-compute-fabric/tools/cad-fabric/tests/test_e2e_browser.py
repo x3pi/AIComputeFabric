@@ -157,9 +157,10 @@ class EditorAndStudioE2ETests(unittest.TestCase):
             page.locator("#savebtn").click()
             try:
                 page.wait_for_function(
-                    "() => document.body.innerText.includes('rev2') || (window.S && window.S.rev === 'rev2')",
+                    "() => typeof S !== 'undefined' && S && S.rev === 'rev2' && !SAVING",
                     timeout=90000,
                 )
+                page.wait_for_selector("#view canvas", timeout=15000)
             except Exception as ex:
                 msg_txt = page.locator("#msg").inner_text() if page.locator("#msg").count() else ""
                 raise AssertionError(f"Commit timeout; #msg={msg_txt!r}; errors={errors!r}") from ex
@@ -167,6 +168,88 @@ class EditorAndStudioE2ETests(unittest.TestCase):
             non_fav_4xx = [u for u in bad_urls if not u.endswith("/favicon.ico")]
             self.assertEqual(non_fav_4xx, [], f"Unexpected 4xx/5xx responses on /choose: {non_fav_4xx}")
             self.assertEqual(errors, [], f"Uncaught browser errors on /choose: {errors}")
+        finally:
+            ctx.close()
+
+    def test_choose_bundled_glb_opening_slide_multiselect_align_and_copypaste(self):
+        ctx = self.browser.new_context(viewport={"width": 1366, "height": 840})
+        page = ctx.new_page()
+        errors = []
+        bad_urls = []
+        page.on("pageerror", lambda err: errors.append(f"pageerror: {err}"))
+        page.on("response", lambda resp: bad_urls.append(f"{resp.status} {resp.url}") if resp.status >= 400 else None)
+        page.on("console", lambda msg: errors.append(f"console.{msg.type}: {msg.text}") if msg.type == "error" and "404" not in msg.text else None)
+
+        try:
+            page.goto(f"{self.base_url}/choose", wait_until="domcontentloaded")
+            page.wait_for_selector("#view canvas", timeout=15000)
+            page.wait_for_selector('#main .item[data-item]', timeout=10000)
+            page.wait_for_function("() => typeof H3 !== 'undefined' && !!H3", timeout=10000)
+
+            # 1. Verify bundled procedural .glb route serves glTF for core furniture SKU
+            glb_ok = page.evaluate("""async () => {
+                const r = await fetch('/api/arch/furnish/model_glb?sku=FURN-SOFA-LIVING-SET');
+                const buf = await r.arrayBuffer();
+                const hdr = new TextDecoder().decode(new Uint8Array(buf, 0, 4));
+                return r.status === 200 && hdr === 'glTF';
+            }""")
+            self.assertTrue(glb_ok)
+
+            # 2. Multi-select 2 fixtures on F1 with Shift+click -> Align X -> Copy -> switch to F2 -> Paste
+            page.fill("#who", "KTS E2E")
+            items = page.locator('#main .item[data-item]')
+            n_items = items.count()
+            self.assertGreaterEqual(n_items, 2)
+            first_id = items.nth(0).get_attribute("data-item")
+            second_id = None
+            for i in range(1, n_items):
+                cand = items.nth(i).get_attribute("data-item")
+                if not str(cand).startswith(("D-", "W-")):
+                    second_id = cand
+                    idx2 = i
+                    break
+            self.assertIsNotNone(second_id)
+            items.nth(0).click()
+            page.wait_for_selector("#sel .selbar", timeout=5000)
+            page.locator('#main .item[data-item]').nth(idx2).click(modifiers=["Shift"])
+            page.wait_for_selector("#mbar #malx", timeout=5000)
+
+            # Align X
+            page.locator("#malx").click()
+            page.wait_for_selector("#savebtn", timeout=8000)
+
+            # Copy & Paste onto F2
+            page.keyboard.press("Control+c")
+            page.wait_for_selector("#mpaste", timeout=5000)
+            page.locator('#vbar button[data-f="F2"]').click()
+            page.wait_for_timeout(150)
+            before_f2 = page.evaluate("() => (S.storeys.find(s => s.id === 'F2')?.rooms || []).reduce((n, r) => n + r.items.length, 0)")
+            page.keyboard.press("Control+v")
+            page.wait_for_function(
+                "(prev) => (S.storeys.find(s => s.id === 'F2')?.rooms || []).reduce((n, r) => n + r.items.length, 0) === prev + 2",
+                arg=before_f2,
+                timeout=10000,
+            )
+
+            # 3. Verify opening slide along host wall updates base_offset_mm via quickApply
+            slid = page.evaluate("""async () => {
+                const st = S.storeys[0];
+                const op = (st.openings || []).find(o => Number(o.wall_len_mm) > Number(o.width_mm || 900) + 400);
+                if (!op) return false;
+                const nextOff = op.offset_mm > 300 ? op.offset_mm - 100 : op.offset_mm + 100;
+                const ok = await quickApply({kind: 'attr', target_id: op.id, changes: {offset_mm: nextOff / 10}}, 'Dời cửa test', 'Đã dời: ', op.id);
+                if (!ok) return false;
+                const op2 = S.storeys[0].openings.find(o => o.id === op.id);
+                return op2 && op2.offset_mm === nextOff && op2.base_offset_mm !== undefined;
+            }""")
+            self.assertTrue(slid)
+
+            # Clean draft so other E2E tests start with a fresh basket on rev1
+            page.locator("#dropall").click()
+            page.wait_for_function("() => !document.querySelector('#savebtn')", timeout=8000)
+            non_fav_4xx = [u for u in bad_urls if not u.endswith("/favicon.ico")]
+            self.assertEqual(non_fav_4xx, [], f"Unexpected 4xx/5xx responses: {non_fav_4xx}")
+            self.assertEqual(errors, [], f"Uncaught browser errors: {errors}")
         finally:
             ctx.close()
 

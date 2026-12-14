@@ -78,7 +78,14 @@ class TestPendingItemsAreRealParts(unittest.TestCase):
 
     def test_editor_has_pointer_placement_client_snap_and_redo(self):
         h = _read("..", "choose_page.html")
-        for needle in ("const PLACER=", "function clientSnap(", "id=\"placebar\"", "function redoLast()", "hideSelHud:true", "updatePlanGhost(", "function drawDetail()", "function resolveLiveMove(", "APPLYING", "function glbUrlOf(", "function startProgPoll(", "/api/arch/basket/progress"):
+        for needle in ("const PLACER=", "function clientSnap(", "id=\"placebar\"", "function redoLast()", "hideSelHud:true", "updatePlanGhost(", "function drawDetail()", "function resolveLiveMove(", "APPLYING", "function glbUrlOf(", "function startProgPoll(", "/api/arch/basket/progress", "/static/choose_tools.js", "getGroupIds", "copyMulti", "alignMulti"):
             self.assertIn(needle, h)
         self.assertNotIn('$("view").parentElement.appendChild(box)', h)
         self.assertNotIn("giỏ", h.lower())
+        tools = _read("..", "static", "choose_tools.js")
+        for needle in ("export function canSlideOpening(", "export function resolveOpeningSlide(", "export function openingOffsetDelta(", "export async function applyCombinedProposals(", "export function multiBarHtml("):
+            self.assertIn(needle, tools)
+        self.assertNotIn("giỏ", tools.lower())
+        vjs = _read("..", "static", "viewer3d.js")
+        self.assertIn("setMultiSelected", vjs)
+        self.assertIn("getGroupIds", vjs)

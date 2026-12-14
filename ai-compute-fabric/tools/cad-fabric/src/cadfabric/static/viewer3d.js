@@ -1339,14 +1339,41 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   };
 
   let gizSyncHook = null;
-  selectPart = (id, silent = false) => {
+  selectPart = (id, silent = false, meta = null) => {
     selectedId = (id && parsed.partsMap.has(id)) ? id : null;
     applyHighlight();
     if (gizSyncHook) gizSyncHook();
     updateSelHud();
     renderNow(true);
-    if (!silent && typeof opts.onSelect === "function") opts.onSelect(selectedId);
+    if (!silent && typeof opts.onSelect === "function") opts.onSelect(selectedId, meta || { shiftKey: false });
     return selectedId;
+  };
+
+  const multiBoxGroup = new THREE.Group();
+  multiBoxGroup.name = "__multi_sel";
+  scene.add(multiBoxGroup);
+  const clearMultiBoxes = () => {
+    for (const c of multiBoxGroup.children.slice()) {
+      multiBoxGroup.remove(c);
+      if (c.geometry) c.geometry.dispose();
+      if (c.material) c.material.dispose();
+    }
+  };
+  const setMultiSelected = (ids) => {
+    clearMultiBoxes();
+    if (!Array.isArray(ids)) { renderNow(true); return; }
+    for (const id of ids) {
+      if (!id || id === selectedId) continue;
+      const entry = parsed.partsMap.get(id);
+      if (!entry || !entry.wrap.visible) continue;
+      const box = getEntryWorldBox(entry);
+      if (box.isEmpty()) continue;
+      const h = new THREE.Box3Helper(box, 0x06b6d4);
+      h.renderOrder = 6;
+      h.raycast = () => {};
+      multiBoxGroup.add(h);
+    }
+    renderNow(true);
   };
 
   const raycaster = new THREE.Raycaster();
@@ -1573,7 +1600,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   let lastClickX = 0, lastClickY = 0;
   let hoverRaf = 0, lastHoverAt = 0;
   const moveTol = (ev) => (ev && ev.pointerType === "touch" ? 14 : 9);
-  const pickAt = (clientX, clientY) => {
+  const pickAt = (clientX, clientY, ev) => {
     if (pickGate && pickGate()) return;            // the app is waiting for a tap on the floor (tap to place)
     const { hits, rect } = raycastParts(clientX, clientY);
     if (measureMode) {
@@ -1586,7 +1613,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     }
     const ids = uniqueHitIds(hits);
     if (!ids.length) {
-      selectPart(null);
+      selectPart(null, false, { shiftKey: !!(ev && ev.shiftKey) });
       tip.hidden = true;
       return;
     }
@@ -1599,7 +1626,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     lastClickX = clientX;
     lastClickY = clientY;
     hoveredId = pid;
-    selectPart(pid);
+    selectPart(pid, false, { shiftKey: !!(ev && ev.shiftKey) });
     renderer.domElement.style.cursor = "pointer";
     const idx = ids.indexOf(pid);
     const depthInfo = ids.length > 1 ? `[${idx + 1}/${ids.length}]` : "";
@@ -1685,13 +1712,13 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       return;
     }
     lastUpAt = performance.now();
-    pickAt(ev.clientX, ev.clientY);
+    pickAt(ev.clientX, ev.clientY, ev);
   };
   let noClickUntil = 0;
   const onClick = (ev) => {
     if (performance.now() < noClickUntil) return;           // the click that ends a part drag is not a selection
     if (performance.now() - lastUpAt <= 120) return;
-    pickAt(ev.clientX, ev.clientY);
+    pickAt(ev.clientX, ev.clientY, ev);
   };
   // ---- one navigation for everything (no modes): orbit around what is in the middle of the screen, wheel that
   // never gets stuck (flies through), keys fly along the view, double-click flies to a point ----
@@ -2170,7 +2197,14 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     const wb = getEntryWorldBox(entry);
     dragPlane.setFromNormalAndCoplanarPoint(upVec, zUp ? new THREE.Vector3(0, 0, wb.min.z) : new THREE.Vector3(0, wb.min.y, 0));
     if (!groundAt(ev.clientX, ev.clientY, dragStart)) return;
-    dragState = { id: pid, entry, base: (entry.userOff || new THREE.Vector3()).clone(), rot0: entry.userRot || 0, moved: false, dx: 0, dy: 0, dz: 0, drot: 0, manualDrot: 0, rawDx: 0, rawDy: 0, x0: ev.clientX, y0: ev.clientY, lastClientX: ev.clientX, lastClientY: ev.clientY, lastAlt: !!ev.altKey, pointerId: ev.pointerId };
+    const rawPeers = (typeof moveCfg.getGroupIds === "function") ? (moveCfg.getGroupIds(pid) || []) : [];
+    const peers = [];
+    for (const oid of rawPeers) {
+      if (!oid || oid === pid || !moveCfg.canMove(oid)) continue;
+      const oe = parsed.partsMap.get(oid);
+      if (oe) peers.push({ id: oid, entry: oe, base: (oe.userOff || new THREE.Vector3()).clone() });
+    }
+    dragState = { id: pid, entry, base: (entry.userOff || new THREE.Vector3()).clone(), rot0: entry.userRot || 0, peers, moved: false, dx: 0, dy: 0, dz: 0, drot: 0, manualDrot: 0, rawDx: 0, rawDy: 0, x0: ev.clientX, y0: ev.clientY, lastClientX: ev.clientX, lastClientY: ev.clientY, lastAlt: !!ev.altKey, pointerId: ev.pointerId };
     try { renderer.domElement.setPointerCapture(ev.pointerId); } catch (_) { /* synthetic pointer */ }
     ev.stopImmediatePropagation();               // the orbit controls must not start a camera drag
   };
@@ -2192,6 +2226,13 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     else { d.entry.userOff.x += d.dx * k; d.entry.userOff.z -= d.dy * k; d.entry.userOff.y += d.dz * k; }
     d.entry.userRot = d.rot0 + (d.drot * Math.PI / 180);
     applyEntryTransform(d.entry);
+    for (const p of d.peers || []) {
+      if (!p.entry.userOff) p.entry.userOff = new THREE.Vector3();
+      p.entry.userOff.copy(p.base);
+      if (zUp) { p.entry.userOff.x += d.dx * k; p.entry.userOff.y += d.dy * k; p.entry.userOff.z += d.dz * k; }
+      else { p.entry.userOff.x += d.dx * k; p.entry.userOff.z -= d.dy * k; p.entry.userOff.y += d.dz * k; }
+      applyEntryTransform(p.entry);
+    }
     updateSceneMatrices();
     renderer.domElement.style.cursor = "grabbing";
     showTip(d.id, clientX, clientY, getCanvasRect(), (d.dx || d.dy) ? `· dời ${Math.abs(Math.round(d.dx) / 10)} cm ${d.dx >= 0 ? "đông" : "tây"}, ${Math.abs(Math.round(d.dy) / 10)} cm ${d.dy >= 0 ? "bắc" : "nam"}` : "");
@@ -2230,6 +2271,10 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       d.entry.userOff.copy(d.base);
       d.entry.userRot = d.rot0;
       applyEntryTransform(d.entry);
+      for (const p of d.peers || []) {
+        p.entry.userOff.copy(p.base);
+        applyEntryTransform(p.entry);
+      }
       updateSceneMatrices();
     }
     kickLoop(80);
@@ -2244,6 +2289,10 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       d.entry.userOff.copy(d.base);
       d.entry.userRot = d.rot0;
       applyEntryTransform(d.entry);
+      for (const p of d.peers || []) {
+        p.entry.userOff.copy(p.base);
+        applyEntryTransform(p.entry);
+      }
       updateSceneMatrices();
       tip.hidden = true;
       renderer.domElement.style.cursor = "grab";
@@ -2391,6 +2440,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       return e ? e.restSizeMm : null;
     },
     selectPart,
+    setMultiSelected,
     focusPart,
     getCameraState() {
       return { pos: camera.position.toArray(), target: controls.target.toArray() };
@@ -2704,6 +2754,8 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       }
       clearPreviewGeo();
       clearSnapGuides();
+      clearMultiBoxes();
+      scene.remove(multiBoxGroup);
       for (const pr of glbProtoCache.values()) {
         if (pr && typeof pr.then === "function") pr.then(disposeGlbProto).catch(() => {});
       }
