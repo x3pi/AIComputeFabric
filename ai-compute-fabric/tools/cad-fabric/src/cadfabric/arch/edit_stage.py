@@ -1,6 +1,6 @@
-"""The 'edit' stage of the pipeline: people change the design by hand (drag/drop, search the collection, replace, delete) between the
-interior pack and the checks. The editor (choose page) saves a revision = this stage's result; the stage itself only records what the
-hands changed so the pipeline shows it like any other step (outputs/edit/edit_summary.json) and later steps can cite it."""
+"""The 'edit' stage of the pipeline: placed right after ArchViz rendering (`archviz`) so people refine the completed 3D
+model & interior by hand (drag/drop, search the collection, replace, delete). Saving from the editor creates a new
+revision; the stage itself only records what the hands changed (`edit/edit_summary.json`) so later steps can cite it."""
 from __future__ import annotations
 
 import json

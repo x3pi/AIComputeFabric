@@ -458,8 +458,8 @@ from . import flow_pro as _FP  # noqa: E402 - professional-grade steps (site, co
 from . import edit_stage as _ES  # noqa: E402
 from . import data_needs as _DN  # noqa: E402
 
-STEP_FUNCS = {"interior": _step_interior, "site": _FP.step_site, "build": _step_build, "edit": _ES.step, "codecheck": _FP.step_codecheck, "coordination": _FP.step_coordination, "sun": _FP.step_sun, "structure": _FP.step_structure,
-              "render": _step_render, "archviz": _step_archviz, "scorecard": _step_scorecard, "documents": _FP.step_documents, "permit": _FP.step_permit,
+STEP_FUNCS = {"interior": _step_interior, "site": _FP.step_site, "build": _step_build, "codecheck": _FP.step_codecheck, "coordination": _FP.step_coordination, "sun": _FP.step_sun, "structure": _FP.step_structure,
+              "render": _step_render, "archviz": _step_archviz, "edit": _ES.step, "scorecard": _step_scorecard, "documents": _FP.step_documents, "permit": _FP.step_permit,
               "studio": _step_studio, "requirements": _step_requirements, "decisions": _FP.step_decisions, "package": _step_package}
 
 

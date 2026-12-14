@@ -509,7 +509,9 @@ class EditorAndStudioE2ETests(unittest.TestCase):
             self.assertEqual(page.locator("#t-req").count(), 0)
             self.assertEqual(page.locator("#t-rounds").count(), 0)
 
-            # 3) Step 'edit': 3D editor banner + verbal edit only; no brief/req/rounds/needs
+            # 3) Step 'edit': positioned immediately after 'archviz'; 3D editor banner + verbal edit only; no brief/req/rounds/needs
+            order = page.evaluate("() => Array.from(document.querySelectorAll('#pipeMain [data-node]')).map(n => n.dataset.node)")
+            self.assertEqual(order[order.index("archviz") + 1], "edit")
             page.locator("#pipeMain [data-node='edit']").click()
             page.locator("#editOpen").wait_for(timeout=5000)
             page.locator("#edT").wait_for(timeout=5000)

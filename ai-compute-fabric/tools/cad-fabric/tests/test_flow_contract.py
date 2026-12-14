@@ -93,7 +93,7 @@ class TestEnforcement(_Tmp):
         calls = []
         with mock.patch.dict(D.STEP_FUNCS, self._fakes(calls)):
             r = D.run_flow(pd, "rev1", skip=["render", "archviz"])
-            self.assertEqual((r["outcome"], r["paused_before"], calls), ("paused", "scorecard", ["interior", "site", "build", "edit", "codecheck", "coordination", "sun", "structure"]))
+            self.assertEqual((r["outcome"], r["paused_before"], calls), ("paused", "scorecard", ["interior", "site", "build", "codecheck", "coordination", "sun", "structure", "edit"]))
             with self.assertRaises(ValueError):
                 D.run_flow(pd, "rev1", contract="nope")
             calls.clear()

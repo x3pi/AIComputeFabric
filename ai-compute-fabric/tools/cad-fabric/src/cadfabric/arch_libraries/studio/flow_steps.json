@@ -73,19 +73,6 @@
       "params": {}
     },
     {
-      "id": "edit",
-      "name_vi": "Chỉnh sửa thiết kế trên mô hình 3D: kéo thả, tìm món trong bộ sưu tập, thay, bỏ",
-      "short_vi": "Chỉnh sửa",
-      "role": "KTS_CT",
-      "enabled": true,
-      "pause_before": false,
-      "outputs": [
-        "edit/edit_summary.json"
-      ],
-      "params": {},
-      "open_url": "/choose"
-    },
-    {
       "id": "codecheck",
       "name_vi": "Rà soát tuân thủ theo cổng kiểm (có trạng thái ngưỡng)",
       "short_vi": "Tuân thủ",
@@ -205,6 +192,19 @@
           "help_vi": "Cố vấn ngoài, chỉ chạy khi bật 'Cho AI chấm điểm ảnh' và bạn đã cho phép dùng dịch vụ ngoài. Tính phí."
         }
       ]
+    },
+    {
+      "id": "edit",
+      "name_vi": "Chỉnh sửa thiết kế trên mô hình 3D: kéo thả, tìm món trong bộ sưu tập, thay, bỏ",
+      "short_vi": "Chỉnh sửa",
+      "role": "KTS_CT",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "edit/edit_summary.json"
+      ],
+      "params": {},
+      "open_url": "/choose"
     },
     {
       "id": "scorecard",

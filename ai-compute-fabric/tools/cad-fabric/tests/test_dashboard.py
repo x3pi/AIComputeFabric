@@ -209,7 +209,7 @@ class TestFlow(_Tmp):
             r = D.run_flow(pd, "rev1", params={"render": {"samples": 8}})
             self.assertEqual(r["outcome"], "paused")
             self.assertEqual(r["paused_before"], "package")
-            self.assertEqual([c[0] for c in calls], ["interior", "site", "build", "edit", "codecheck", "coordination", "sun", "structure", "render", "archviz", "scorecard", "documents", "permit", "studio", "requirements", "decisions"])
+            self.assertEqual([c[0] for c in calls], ["interior", "site", "build", "codecheck", "coordination", "sun", "structure", "render", "archviz", "edit", "scorecard", "documents", "permit", "studio", "requirements", "decisions"])
             self.assertEqual(dict(calls)["render"]["samples"], 8)                       # run-only override
             r2 = D.run_flow(pd, "rev1", start="package")                       # the step a run starts at is not paused
             self.assertEqual(r2["ran"], ["package"])
@@ -222,7 +222,7 @@ class TestFlow(_Tmp):
         calls = []
         with mock.patch.dict(D.STEP_FUNCS, self._fake_steps(calls, fail="render")):
             r = D.run_flow(pd, "rev1")
-            self.assertEqual((r["outcome"], r["ran"]), ("error", ["interior", "site", "build", "edit", "codecheck", "coordination", "sun", "structure"]))
+            self.assertEqual((r["outcome"], r["ran"]), ("error", ["interior", "site", "build", "codecheck", "coordination", "sun", "structure"]))
             calls.clear()
             r = D.run_flow(pd, "rev1", only=["archviz"])
             self.assertEqual([c[0] for c in calls], ["archviz"])
