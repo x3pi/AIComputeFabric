@@ -341,6 +341,30 @@ class TestDetailEditing(unittest.TestCase):
             c, r = web_arch.furnish_propose(sess, td, {"rev": "rev1", "kind": "add", "space_id": "SP-BED", "sku": "DOOR-WOOD-1PANEL-900x2200"})
             self.assertFalse(r["ok"])
 
+    def test_state_exposes_lot_snap_height_and_snap_route_uses_mount_height(self):
+        spec = make_spec()
+        st = furnish.state(spec)
+        self.assertEqual(st["lot_mm"], [8000, 12000])
+        self.assertIn("wall_mm", st["snap"])
+        self.assertIn("align_mm", st["snap"])
+        self.assertEqual(st["storeys"][0]["height_mm"], 3300)
+        tv = [c for c in st["catalog"] if c["sku"] == "FURN-TV-65"][0]
+        self.assertEqual(tv.get("mount_height_mm"), 900)
+        td = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(td, ignore_errors=True))
+        os.makedirs(os.path.join(td, "revisions", "rev1"))
+        json.dump(spec, open(os.path.join(td, "revisions", "rev1", "design_spec.json"), "w"))
+        sess = mock.Mock(local=True)
+        with mock.patch.object(web_arch, "_arch_project", lambda p: td):
+            c, r = web_arch.furnish_snap(sess, td, {"rev": ["rev1"], "sku": ["FURN-TV-65"], "storey_id": ["F1"], "x": ["2000"], "y": ["3800"]})
+            self.assertEqual(c, 200)
+            self.assertEqual(r["z"], 900)
+            fake = {"ok": True, "errors": [], "changes": ["x"], "new_failures": [], "fixed": [], "locked": [], "provisions": {}, "warnings": []}
+            with mock.patch.object(chat_edit, "preview", lambda *a, **k: dict(fake)):
+                c2, r2 = web_arch.furnish_propose(sess, td, {"rev": "rev1", "kind": "add", "storey_id": "F1", "sku": "FURN-TV-65", "pos_mm": [1230, 2410], "rot_deg": 0, "snap": False})
+                self.assertEqual(c2, 200)
+                self.assertEqual(r2["patch"]["operations"][0]["pos_mm"], [1230, 2410])
+
 
 if __name__ == "__main__":
     unittest.main()

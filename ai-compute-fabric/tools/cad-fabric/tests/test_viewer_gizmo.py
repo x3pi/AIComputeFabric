@@ -70,3 +70,14 @@ class TestPendingItemsAreRealParts(unittest.TestCase):
         body = js[a:js.index("setPartHidden(id, hidden)")]
         for needle in ("parsed.partsMap.set(g.id, entry)", "ghost: true", "m.userData.partId = g.id", "heldId", "g.parts"):
             self.assertIn(needle, body)
+
+    def test_viewer_has_live_preview_snap_guides_pivot_rotation_and_cleanup(self):
+        js = _read("..", "static", "viewer3d.js")
+        for needle in ("setPreview(spec)", "setSnapGuides(guides)", "entry.localCenter", "applyEntryTransform", "gizmo.camera = camera", "gizmo.dispose()", "clearPreviewGeo()", "opts.hideSelHud", "resolveMove", "translationSnap = null"):
+            self.assertIn(needle, js)
+
+    def test_editor_has_pointer_placement_client_snap_and_redo(self):
+        h = _read("..", "choose_page.html")
+        for needle in ("const PLACER=", "function clientSnap(", "id=\"placebar\"", "function redoLast()", "hideSelHud:true", "updatePlanGhost(", "function drawDetail()", "function resolveLiveMove(", "APPLYING"):
+            self.assertIn(needle, h)
+        self.assertNotIn('$("view").parentElement.appendChild(box)', h)

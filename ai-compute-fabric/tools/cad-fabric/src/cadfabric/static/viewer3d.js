@@ -709,6 +709,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
         }
       }
     }
+    entry.localCenter = entry.localBox.isEmpty() ? new THREE.Vector3() : entry.localBox.getCenter(new THREE.Vector3());
     entry.worldBox = entry.localBox.clone().applyMatrix4(entry.wrap.matrixWorld);
     entry.worldBoxVer = worldVersion;
     if (!entry.worldBox.isEmpty()) sceneBox.union(entry.worldBox);
@@ -1267,7 +1268,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   const selHud = document.createElement("div");
   selHud.className = "v3-sel";
   selHud.hidden = true;
-  selHud.style.cssText = "position:absolute;inset-block-start:8px;inset-inline-start:8px;z-index:5;display:none;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 8px;border-radius:8px;background:rgba(24,25,28,.86);color:#fff;font:12px/1.35 system-ui,sans-serif;max-inline-size:calc(100% - 16px);box-shadow:0 3px 10px #0004";
+  selHud.style.cssText = `position:absolute;inset-block-start:${opts.selHudTop || "8px"};inset-inline-start:8px;z-index:5;display:none;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 8px;border-radius:8px;background:rgba(24,25,28,.86);color:#fff;font:12px/1.35 system-ui,sans-serif;max-inline-size:calc(100% - 16px);box-shadow:0 3px 10px #0004`;
   for (const evName of ["pointerdown", "pointerup", "click", "dblclick"]) {
     selHud.addEventListener(evName, (ev) => ev.stopPropagation());
   }
@@ -1304,7 +1305,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     return b;
   };
   const updateSelHud = () => {
-    if (!selectedId) {
+    if (opts.hideSelHud || !selectedId) {
       selHud.hidden = true;
       selHud.style.display = "none";
       return;
@@ -1618,7 +1619,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       kickLoop(0);
       if (typeof opts.onHover === "function") opts.onHover(hoveredId);
     }
-    renderer.domElement.style.cursor = hid ? "pointer" : "grab";
+    renderer.domElement.style.cursor = (moveCfg && hid && moveCfg.canMove(hid)) ? "move" : (hid ? "pointer" : "grab");
     const depthInfo = (hid && ids.length > 1) ? `[1/${ids.length}]` : "";
     showTip(hid, lastPointerX, lastPointerY, rect, depthInfo);
   };
@@ -1856,8 +1857,25 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     ev.preventDefault();
     ev.stopPropagation();
   };
-  // ---- direct manipulation (drag a part on the floor; ghosts for pending additions)
+  // ---- direct manipulation (drag a part on the floor; ghosts for pending additions; 60fps reusable preview & snap guides)
   let moveCfg = null, pickGate = null;
+  const applyEntryTransform = (entry) => {
+    const rr = entry.userRot || 0;
+    if (zUp) { entry.wrap.rotation.set(0, 0, rr); }
+    else { entry.wrap.rotation.set(0, rr, 0); }
+    let px = 0, py = 0, pz = 0;
+    if (rr !== 0 && entry.localCenter) {
+      const c = Math.cos(rr), s = Math.sin(rr);
+      const lx = entry.localCenter.x, ly = entry.localCenter.y, lz = entry.localCenter.z;
+      if (zUp) { px = lx - (lx * c - ly * s); py = ly - (lx * s + ly * c); }
+      else { px = lx - (lx * c + lz * s); pz = lz - (-lx * s + lz * c); }
+    }
+    entry.wrap.position.copy(entry.localExplodeDir).multiplyScalar(explodeAmt * 0.9);
+    entry.wrap.position.x += px;
+    entry.wrap.position.y += py;
+    entry.wrap.position.z += pz;
+    if (entry.userOff) entry.wrap.position.add(entry.userOff);
+  };
   const ghostGroup = new THREE.Group();
   ghostGroup.name = "__ghosts";
   scene.add(ghostGroup);
@@ -1867,6 +1885,172 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   const ghostBad = new THREE.MeshStandardMaterial({ color: 0xef4444, transparent: true, opacity: 0.6, depthWrite: false });
   const ghostOkEdge = new THREE.LineBasicMaterial({ color: 0x15803d });
   const ghostBadEdge = new THREE.LineBasicMaterial({ color: 0xb91c1c });
+
+  // Reusable 60fps placement/drag preview hologram + floor footprint + front arrow + snap guide lines
+  const previewRoot = new THREE.Group();
+  previewRoot.name = "__preview";
+  previewRoot.visible = false;
+  const previewBody = new THREE.Group();
+  previewRoot.add(previewBody);
+  scene.add(previewRoot);
+  const snapGuideGroup = new THREE.Group();
+  snapGuideGroup.name = "__snap_guides";
+  snapGuideGroup.visible = false;
+  scene.add(snapGuideGroup);
+  let previewSig = "", previewFootprint = null, previewDropLine = null, previewParts = [], previewSpecH = 0;
+  const PREVIEW_TINTS = {
+    ok: { tint: 0x16a34a, edge: 0x15803d, op: 0.56, em: 0.28 },
+    snapped: { tint: 0x16a34a, edge: 0x15803d, op: 0.56, em: 0.28 },
+    warn: { tint: 0xf59e0b, edge: 0xb45309, op: 0.56, em: 0.30 },
+    bad: { tint: 0xef4444, edge: 0xb91c1c, op: 0.56, em: 0.35 },
+    saving: { tint: 0xea580c, edge: 0xc2410c, op: 0.72, em: 0.26 },
+    placing: { tint: 0x0284c7, edge: 0x0369a1, op: 0.52, em: 0.22 },
+  };
+  const clearPreviewGeo = () => {
+    while (previewBody.children.length) {
+      const ch = previewBody.children[0];
+      previewBody.remove(ch);
+      ch.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+    }
+    previewParts = []; previewFootprint = null; previewDropLine = null; previewSig = "";
+  };
+  const clearSnapGuides = () => {
+    while (snapGuideGroup.children.length) {
+      const ch = snapGuideGroup.children[0];
+      snapGuideGroup.remove(ch);
+      if (ch.geometry) ch.geometry.dispose();
+      if (ch.material) ch.material.dispose();
+    }
+    snapGuideGroup.visible = false;
+  };
+  const applyPreview = (spec) => {
+    if (!spec) {
+      previewRoot.visible = false;
+      clearSnapGuides();
+      kickLoop(0);
+      return;
+    }
+    const k = 1 / unitScale;
+    const w = Math.max(Number(spec.w) || 400, 10), d = Math.max(Number(spec.d) || 400, 10), h = Math.max(Number(spec.h) || 400, 10);
+    const parts = Array.isArray(spec.parts) && spec.parts.length ? spec.parts : [[0, 0, 0, 1, 1, 1, "#94a3b8"]];
+    const sig = JSON.stringify([Math.round(w), Math.round(d), Math.round(h), parts]);
+    if (sig !== previewSig) {
+      clearPreviewGeo();
+      previewSig = sig;
+      previewSpecH = h;
+      for (const p of parts) {
+        const [x0, y0, z0, x1, y1, z1] = p.map(Number);
+        const geo = new THREE.BoxGeometry(Math.max(x1 - x0, 0.01) * w * k, Math.max(z1 - z0, 0.01) * h * k, Math.max(y1 - y0, 0.01) * d * k);
+        const baseHex = String(p[6] || "#94a3b8");
+        const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(baseHex), roughness: 0.55, metalness: 0.05, transparent: true, opacity: 0.54, depthWrite: false });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(((x0 + x1) / 2 - 0.5) * w * k, ((z0 + z1) / 2 - 0.5) * h * k, -((y0 + y1) / 2 - 0.5) * d * k);
+        mesh.renderOrder = 3;
+        mesh.raycast = () => {};
+        const eMat = new THREE.LineBasicMaterial({ color: 0x0369a1, transparent: true, opacity: 0.9, depthWrite: false });
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), eMat);
+        edges.position.copy(mesh.position);
+        edges.renderOrder = 4;
+        edges.raycast = () => {};
+        previewBody.add(mesh); previewBody.add(edges);
+        previewParts.push({ mat, eMat, baseColor: new THREE.Color(baseHex) });
+      }
+      // Floor footprint outline + front-direction chevron (front is -z in previewBody local space)
+      previewFootprint = new THREE.Group();
+      const hw = (w * k) * 0.5, hd = (d * k) * 0.5;
+      const rectPts = [
+        new THREE.Vector3(-hw, 0, -hd), new THREE.Vector3(hw, 0, -hd),
+        new THREE.Vector3(hw, 0, hd), new THREE.Vector3(-hw, 0, hd),
+      ];
+      const fLineMat = new THREE.LineBasicMaterial({ color: 0x0369a1, transparent: true, opacity: 0.95, depthTest: false });
+      const fLine = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(rectPts), fLineMat);
+      fLine.renderOrder = 5; fLine.raycast = () => {};
+      const fQuadMat = new THREE.MeshBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false });
+      const fQuad = new THREE.Mesh(new THREE.PlaneGeometry(w * k, d * k), fQuadMat);
+      fQuad.rotation.x = -Math.PI / 2; fQuad.renderOrder = 3; fQuad.raycast = () => {};
+      const arrSpan = Math.min(hw * 0.6, Math.max(80 * k, hd * 0.35));
+      const arrTip = -hd - Math.max(120 * k, hd * 0.25);
+      const arrPts = [
+        new THREE.Vector3(-arrSpan * 0.7, 0, -hd),
+        new THREE.Vector3(0, 0, arrTip),
+        new THREE.Vector3(arrSpan * 0.7, 0, -hd),
+      ];
+      const arrMat = new THREE.LineBasicMaterial({ color: 0x0369a1, transparent: true, opacity: 0.98, depthTest: false });
+      const arrLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(arrPts), arrMat);
+      arrLine.renderOrder = 6; arrLine.raycast = () => {};
+      previewFootprint.add(fLine, fQuad, arrLine);
+      previewFootprint.userData = { fLineMat, fQuadMat, arrMat };
+      previewBody.add(previewFootprint);
+
+      const dMat = new THREE.LineBasicMaterial({ color: 0x0369a1, transparent: true, opacity: 0.65, depthWrite: false });
+      previewDropLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, -1, 0)]), dMat);
+      previewDropLine.visible = false; previewDropLine.renderOrder = 4; previewDropLine.raycast = () => {};
+      previewDropLine.userData = { dMat };
+      previewBody.add(previewDropLine);
+    }
+
+    const zVal = Number(spec.z) || 0;
+    const floorZ = spec.floorZ !== undefined ? Number(spec.floorZ) : zVal;
+    const dropGap = Math.max(0, zVal - floorZ);
+    if (zUp) {
+      previewRoot.position.set(spec.x * k, spec.y * k, (zVal + previewSpecH / 2) * k);
+      previewBody.rotation.set(Math.PI / 2, 0, (spec.rot || 0) * Math.PI / 180);
+    } else {
+      previewRoot.position.set(spec.x * k, (zVal + previewSpecH / 2) * k, -spec.y * k);
+      previewBody.rotation.set(0, (spec.rot || 0) * Math.PI / 180, 0);
+    }
+    if (previewFootprint) {
+      previewFootprint.position.y = -(previewSpecH / 2 + dropGap - 4) * k;
+    }
+    if (previewDropLine) {
+      if (dropGap > 40) {
+        previewDropLine.position.y = -(previewSpecH / 2) * k;
+        previewDropLine.scale.y = dropGap * k;
+        previewDropLine.visible = true;
+      } else {
+        previewDropLine.visible = false;
+      }
+    }
+    const style = PREVIEW_TINTS[spec.state] || PREVIEW_TINTS.placing;
+    const tintCol = new THREE.Color(style.tint);
+    for (const pr of previewParts) {
+      pr.mat.color.copy(pr.baseColor).lerp(tintCol, spec.state === "saving" ? 0.35 : 0.45);
+      pr.mat.emissive.setHex(style.tint);
+      pr.mat.emissiveIntensity = style.em;
+      pr.mat.opacity = spec.ghostOnly ? 0.0 : style.op;
+      pr.eMat.color.setHex(style.edge);
+    }
+    if (previewFootprint) {
+      const u = previewFootprint.userData;
+      u.fLineMat.color.setHex(style.edge);
+      u.fQuadMat.color.setHex(style.tint);
+      u.arrMat.color.setHex(style.edge);
+    }
+    if (previewDropLine) previewDropLine.userData.dMat.color.setHex(style.edge);
+    previewRoot.visible = true;
+    previewRoot.updateMatrixWorld(true);
+    kickLoop(40);
+  };
+  const applySnapGuides = (guides) => {
+    clearSnapGuides();
+    if (!Array.isArray(guides) || !guides.length) { kickLoop(0); return; }
+    const k = 1 / unitScale;
+    for (const g of guides) {
+      const zMm = (Number(g.z) || 0) + 18;
+      const p1 = zUp ? new THREE.Vector3(g.x1 * k, g.y1 * k, zMm * k) : new THREE.Vector3(g.x1 * k, zMm * k, -g.y1 * k);
+      const p2 = zUp ? new THREE.Vector3(g.x2 * k, g.y2 * k, zMm * k) : new THREE.Vector3(g.x2 * k, zMm * k, -g.y2 * k);
+      const geom = new THREE.BufferGeometry().setFromPoints([p1, p2]);
+      const mat = new THREE.LineBasicMaterial({ color: new THREE.Color(g.color || "#10b981"), transparent: true, opacity: 0.92, depthTest: false });
+      const line = new THREE.Line(geom, mat);
+      line.renderOrder = 7;
+      line.raycast = () => {};
+      snapGuideGroup.add(line);
+    }
+    snapGuideGroup.visible = true;
+    snapGuideGroup.updateMatrixWorld(true);
+    kickLoop(40);
+  };
+
   const dragPlane = new THREE.Plane();
   const dragPt = new THREE.Vector3(), dragStart = new THREE.Vector3();
   const groundAt = (clientX, clientY, out) => {
@@ -1878,7 +2062,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     return raycaster.ray.intersectPlane(dragPlane, out);
   };
   const onMoveDown = (ev) => {
-    if (!moveCfg || ev.button !== 0 || measureMode || dragState || gizBusy()) return;
+    if (!moveCfg || ev.button !== 0 || measureMode || dragState || gizBusy() || (pickGate && pickGate())) return;
     const { hits } = raycastParts(ev.clientX, ev.clientY);
     const ids = uniqueHitIds(hits);
     // the selected part can be dragged even when glass or a wall is in front of it; otherwise the part under the pointer
@@ -1889,32 +2073,46 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     const wb = getEntryWorldBox(entry);
     dragPlane.setFromNormalAndCoplanarPoint(upVec, zUp ? new THREE.Vector3(0, 0, wb.min.z) : new THREE.Vector3(0, wb.min.y, 0));
     if (!groundAt(ev.clientX, ev.clientY, dragStart)) return;
-    dragState = { id: pid, entry, base: (entry.userOff || new THREE.Vector3()).clone(), moved: false, dx: 0, dy: 0, x0: ev.clientX, y0: ev.clientY, pointerId: ev.pointerId };
+    dragState = { id: pid, entry, base: (entry.userOff || new THREE.Vector3()).clone(), rot0: entry.userRot || 0, moved: false, dx: 0, dy: 0, dz: 0, drot: 0, manualDrot: 0, rawDx: 0, rawDy: 0, x0: ev.clientX, y0: ev.clientY, lastClientX: ev.clientX, lastClientY: ev.clientY, lastAlt: !!ev.altKey, pointerId: ev.pointerId };
     try { renderer.domElement.setPointerCapture(ev.pointerId); } catch (_) { /* synthetic pointer */ }
     ev.stopImmediatePropagation();               // the orbit controls must not start a camera drag
+  };
+  const applyFloorDrag = (d, clientX, clientY, altKey) => {
+    const k = 1 / unitScale;
+    if (typeof moveCfg.resolveMove === "function") {
+      const r = moveCfg.resolveMove(d.id, d.rawDx, d.rawDy, 0, { alt: !!altKey, rotDelta: d.manualDrot || 0 });
+      d.dx = r.dx; d.dy = r.dy; d.dz = r.dz || 0; d.drot = r.drot || 0;
+    } else {
+      const snap = Number(moveCfg && moveCfg.snap_mm) || 10;
+      d.dx = Math.round(d.rawDx / snap) * snap;
+      d.dy = Math.round(d.rawDy / snap) * snap;
+      d.dz = 0;
+      d.drot = d.manualDrot || 0;
+    }
+    if (!d.entry.userOff) d.entry.userOff = new THREE.Vector3();
+    d.entry.userOff.copy(d.base);
+    if (zUp) { d.entry.userOff.x += d.dx * k; d.entry.userOff.y += d.dy * k; d.entry.userOff.z += d.dz * k; }
+    else { d.entry.userOff.x += d.dx * k; d.entry.userOff.z -= d.dy * k; d.entry.userOff.y += d.dz * k; }
+    d.entry.userRot = d.rot0 + (d.drot * Math.PI / 180);
+    applyEntryTransform(d.entry);
+    updateSceneMatrices();
+    renderer.domElement.style.cursor = "grabbing";
+    showTip(d.id, clientX, clientY, getCanvasRect(), (d.dx || d.dy) ? `· dời ${Math.abs(Math.round(d.dx) / 10)} cm ${d.dx >= 0 ? "đông" : "tây"}, ${Math.abs(Math.round(d.dy) / 10)} cm ${d.dy >= 0 ? "bắc" : "nam"}` : "");
+    tip.hidden = false;
+    kickLoop(80);
+    if (typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, d.dx, d.dy, { alt: !!altKey, x: clientX, y: clientY });
   };
   const onMoveMove = (ev) => {
     if (!dragState) return;
     const d = dragState;
-    if (!d.moved && Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) < moveTol(ev)) return;
+    const tol = (ev && ev.pointerType === "touch") ? 10 : 4;
+    if (!d.moved && Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) < tol) return;
     if (!groundAt(ev.clientX, ev.clientY, dragPt)) return;
-    const snap = Number(moveCfg && moveCfg.snap_mm) || 50;
-    const dxm = (dragPt.x - dragStart.x) * unitScale;
-    const dym = (zUp ? dragPt.y - dragStart.y : -(dragPt.z - dragStart.z)) * unitScale;
-    d.dx = Math.round(dxm / snap) * snap;
-    d.dy = Math.round(dym / snap) * snap;
+    d.rawDx = (dragPt.x - dragStart.x) * unitScale;
+    d.rawDy = (zUp ? dragPt.y - dragStart.y : -(dragPt.z - dragStart.z)) * unitScale;
+    d.lastClientX = ev.clientX; d.lastClientY = ev.clientY; d.lastAlt = !!ev.altKey;
     if (!d.moved) { d.moved = true; helperBoxesDirty = true; if (selectedId !== d.id) selectPart(d.id); }
-    const k = 1 / unitScale;
-    if (!d.entry.userOff) d.entry.userOff = new THREE.Vector3();
-    d.entry.userOff.copy(d.base);
-    if (zUp) d.entry.userOff.x += d.dx * k, d.entry.userOff.y += d.dy * k; else d.entry.userOff.x += d.dx * k, d.entry.userOff.z -= d.dy * k;
-    d.entry.wrap.position.copy(d.entry.localExplodeDir).multiplyScalar(explodeAmt * 0.9).add(d.entry.userOff);
-    updateSceneMatrices();
-    renderer.domElement.style.cursor = "grabbing";
-    showTip(d.id, ev.clientX, ev.clientY, getCanvasRect(), (d.dx || d.dy) ? `· dời ${Math.abs(d.dx / 10)} cm ${d.dx >= 0 ? "đông" : "tây"}, ${Math.abs(d.dy / 10)} cm ${d.dy >= 0 ? "bắc" : "nam"}` : "");
-    tip.hidden = false;
-    kickLoop(80);
-    if (typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, d.dx, d.dy, { alt: !!ev.altKey, x: ev.clientX, y: ev.clientY });
+    applyFloorDrag(d, ev.clientX, ev.clientY, !!ev.altKey);
     ev.stopImmediatePropagation();
   };
   const onMoveUp = (ev) => {
@@ -1929,12 +2127,42 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     noClickUntil = performance.now() + 400;
     visVersion++;
     if (typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, 0, 0, { end: true });
-    if (d.dx || d.dy) { if (typeof moveCfg.onMove === "function") moveCfg.onMove(d.id, d.dx, d.dy, { alt: !!ev.altKey }); }
-    else { d.entry.userOff.copy(d.base); d.entry.wrap.position.copy(d.entry.localExplodeDir).multiplyScalar(explodeAmt * 0.9).add(d.entry.userOff); updateSceneMatrices(); }
+    if (d.dx || d.dy || d.dz || d.drot) {
+      if (typeof moveCfg.onMove === "function") moveCfg.onMove(d.id, d.dx, d.dy, { alt: true, exact: true, dz: d.dz, drot: d.drot });
+    } else {
+      d.entry.userOff.copy(d.base);
+      d.entry.userRot = d.rot0;
+      applyEntryTransform(d.entry);
+      updateSceneMatrices();
+    }
     kickLoop(80);
     ev.stopImmediatePropagation();
   };
-  // ---- handles for the selected part: arrows (move on the floor) / ring (turn) = three.js TransformControls (MIT), snapped like the floor drag
+  const onDragKey = (ev) => {
+    if (!dragState) return;
+    const d = dragState;
+    if (ev.key === "Escape") {
+      dragState = null;
+      try { renderer.domElement.releasePointerCapture(d.pointerId); } catch (_) {}
+      d.entry.userOff.copy(d.base);
+      d.entry.userRot = d.rot0;
+      applyEntryTransform(d.entry);
+      updateSceneMatrices();
+      tip.hidden = true;
+      renderer.domElement.style.cursor = "grab";
+      if (moveCfg && typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, 0, 0, { end: true });
+      kickLoop(40);
+      ev.stopPropagation();
+      return;
+    }
+    if ((ev.key === "r" || ev.key === "R") && d.moved && !ev.ctrlKey && !ev.metaKey) {
+      d.manualDrot = (d.manualDrot || 0) + (ev.shiftKey ? 15 : 90);
+      applyFloorDrag(d, d.lastClientX, d.lastClientY, d.lastAlt);
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+  };
+  // ---- handles for the selected part: arrows (move on the floor) / ring (turn) = three.js TransformControls (MIT), smooth continuous move
   let gizmo = null, gizPivot = null, gizMode = "translate", gizState = null;
   gizSyncHook = () => gizSync();
   const gizBusy = () => !!(gizmo && (gizmo.axis || gizmo.dragging));
@@ -1963,8 +2191,8 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     g.setSpace("world");
     g.showX = g.showY = g.showZ = gizMode === "translate";            // move: floor axes + the vertical one (height above the floor)
     if (gizMode !== "translate") { g.showY = !zUp; g.showZ = zUp; }   // turn: only the vertical ring
-    g.translationSnap = (Number(moveCfg.snap_mm) || 50) / unitScale;
-    g.rotationSnap = Math.PI / 12;
+    g.translationSnap = null;
+    g.rotationSnap = Math.PI / 36;
     g.attach(gizPivot);
     kickLoop(40);
   };
@@ -1972,13 +2200,13 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     const id = selectedId, entry = id && parsed.partsMap.get(id);
     if (!entry) return;
     if (!entry.userOff) entry.userOff = new THREE.Vector3();
-    gizState = { id, entry, p0: gizPivot.position.clone(), base: entry.userOff.clone(), rot0: zUp ? entry.wrap.rotation.z : entry.wrap.rotation.y, dx: 0, dy: 0, dz: 0, rot: 0, moved: false };
+    gizState = { id, entry, p0: gizPivot.position.clone(), base: entry.userOff.clone(), rot0: entry.userRot || 0, dx: 0, dy: 0, dz: 0, rot: 0, moved: false };
     helperBoxesDirty = true;
   };
   const gizChange = () => {
     const d = gizState;
     if (!d) return;
-    const snap = Number(moveCfg && moveCfg.snap_mm) || 50, k = 1 / unitScale;
+    const snap = 10, k = 1 / unitScale;
     if (gizMode === "translate") {
       const dxm = (gizPivot.position.x - d.p0.x) * unitScale;
       const dym = zUp ? (gizPivot.position.y - d.p0.y) * unitScale : -(gizPivot.position.z - d.p0.z) * unitScale;
@@ -1986,16 +2214,16 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       d.dx = Math.round(dxm / snap) * snap; d.dy = Math.round(dym / snap) * snap; d.dz = Math.round(dzm / snap) * snap;
       d.entry.userOff.copy(d.base);
       if (zUp) d.entry.userOff.x += d.dx * k, d.entry.userOff.y += d.dy * k, d.entry.userOff.z += d.dz * k; else d.entry.userOff.x += d.dx * k, d.entry.userOff.z -= d.dy * k, d.entry.userOff.y += d.dz * k;
-      d.entry.wrap.position.copy(d.entry.localExplodeDir).multiplyScalar(explodeAmt * 0.9).add(d.entry.userOff);
     } else {
       const r = zUp ? gizPivot.rotation.z : gizPivot.rotation.y;
-      d.rot = Math.round(r * 180 / Math.PI / 15) * 15;
-      if (zUp) d.entry.wrap.rotation.z = d.rot * Math.PI / 180 + d.rot0; else d.entry.wrap.rotation.y = d.rot * Math.PI / 180 + d.rot0;
+      d.rot = Math.round(r * 180 / Math.PI / 5) * 5;
+      d.entry.userRot = d.rot * Math.PI / 180 + d.rot0;
     }
+    applyEntryTransform(d.entry);
     d.moved = true;
     updateSceneMatrices();
     kickLoop(80);
-    if (gizMode === "translate" && typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, d.dx, d.dy, { alt: false, gizmo: true });
+    if (gizMode === "translate" && typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, d.dx, d.dy, { alt: true, gizmo: true });
   };
   const gizEnd = () => {
     const d = gizState;
@@ -2005,10 +2233,10 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     visVersion++;
     if (gizMode === "translate") {
       if (typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, 0, 0, { end: true });
-      if (d.moved && (d.dx || d.dy || d.dz) && typeof moveCfg.onMove === "function") moveCfg.onMove(d.id, d.dx, d.dy, { alt: false, gizmo: true, dz: d.dz });
-      else { d.entry.userOff.copy(d.base); d.entry.wrap.position.copy(d.entry.localExplodeDir).multiplyScalar(explodeAmt * 0.9).add(d.entry.userOff); updateSceneMatrices(); }
+      if (d.moved && (d.dx || d.dy || d.dz) && typeof moveCfg.onMove === "function") moveCfg.onMove(d.id, d.dx, d.dy, { alt: true, exact: true, gizmo: true, dz: d.dz });
+      else { d.entry.userOff.copy(d.base); applyEntryTransform(d.entry); updateSceneMatrices(); }
     } else if (d.moved && d.rot && typeof moveCfg.onRotate === "function") moveCfg.onRotate(d.id, d.rot);
-    else { if (zUp) d.entry.wrap.rotation.z = d.rot0; else d.entry.wrap.rotation.y = d.rot0; updateSceneMatrices(); }
+    else { d.entry.userRot = d.rot0; applyEntryTransform(d.entry); updateSceneMatrices(); }
     setTimeout(gizSync, 0);
     kickLoop(80);
   };
@@ -2022,6 +2250,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   renderer.domElement.addEventListener("click", onClick);
   renderer.domElement.addEventListener("dblclick", onDblClick, { capture: true });
   window.addEventListener("pointerup", onWinUp);
+  window.addEventListener("keydown", onDragKey);
   renderNow(true);
 
   let thumbCanvas = null, thumbCtx = null;
@@ -2096,6 +2325,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     },
     floorPoint(clientX, clientY, zmm) {         // where the pointer's ray meets the horizontal plane at height zmm (mm), plan axes
       const rect = getCanvasRect();
+      if (!rect.width || !rect.height) return null;
       ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       camera.updateMatrixWorld();
@@ -2103,8 +2333,11 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       const pl = new THREE.Plane(upVec, -(zmm / unitScale));
       const out = new THREE.Vector3();
       if (!raycaster.ray.intersectPlane(pl, out)) return null;
+      if (out.distanceTo(center) > Math.max(radius * 12, mm(250000))) return null;   // reject grazing rays to infinity
       return zUp ? { x: out.x * unitScale, y: out.y * unitScale } : { x: out.x * unitScale, y: -out.z * unitScale };
     },
+    setPreview(spec) { applyPreview(spec); },
+    setSnapGuides(guides) { applySnapGuides(guides); },
     setPickGate(fn) { pickGate = typeof fn === "function" ? fn : null; },
     setMoveMode(cfg) { moveCfg = cfg && typeof cfg.canMove === "function" ? cfg : null; gizSync(); },
     setGizmo(mode) { gizMode = mode === "rotate" || mode === "off" ? mode : "translate"; gizSync(); return gizMode; },     // handles on the selected part: "translate" | "rotate" | "off"
@@ -2118,9 +2351,9 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
         const dx = o ? o.dx * k : 0, dy = o ? o.dy * k : 0, dz = o ? (o.dz || 0) * k : 0;
         if (zUp) entry.userOff.set(dx, dy, dz); else entry.userOff.set(dx, dz, -dy);
         const rr = ((o && o.drot) || 0) * Math.PI / 180;
-        if (zUp) entry.wrap.rotation.z = rr; else entry.wrap.rotation.y = rr;
+        entry.userRot = rr;
         entry.userRotated = rr !== 0;
-        entry.wrap.position.copy(entry.localExplodeDir).multiplyScalar(explodeAmt * 0.9).add(entry.userOff);
+        applyEntryTransform(entry);
       }
       visVersion++;
       updateSceneMatrices();
@@ -2166,7 +2399,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
         wrap.add(body); node.add(wrap);
         ghostGroup.add(node);
         node.updateMatrixWorld(true);
-        if (g.id && !g.state && !parsed.partsMap.has(g.id)) {
+        if (g.id && g.id !== "preview" && !g.state && !parsed.partsMap.has(g.id)) {
           const entry = { id: g.id, node, wrap, meshes, edges: edgesL, hidden: false, ghost: true, localExplodeDir: new THREE.Vector3(),
                           restCenterWorld: new THREE.Vector3(), restSizeMm: [g.w, g.d, g.h] };
           const inv = new THREE.Matrix4().copy(wrap.matrixWorld).invert();
@@ -2177,6 +2410,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
             m.geometry.computeBoundingBox();
             entry.localBox.union(m.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)));
           }
+          entry.localCenter = entry.localBox.isEmpty() ? new THREE.Vector3() : entry.localBox.getCenter(new THREE.Vector3());
           entry.worldBox = entry.localBox.clone().applyMatrix4(wrap.matrixWorld);
           entry.worldBoxVer = worldVersion;
           entry.worldBox.getCenter(entry.restCenterWorld);
@@ -2235,8 +2469,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     setExplode(norm) {
       explodeAmt = Math.max(0, Math.min(1, Number(norm) || 0));
       for (const entry of parsed.partsMap.values()) {
-        entry.wrap.position.copy(entry.localExplodeDir).multiplyScalar(explodeAmt * 0.9);
-        if (entry.userOff) entry.wrap.position.add(entry.userOff);
+        applyEntryTransform(entry);
       }
       updateSceneMatrices();
       kickLoop(0);
@@ -2297,6 +2530,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       controls.target.copy(oldTgt);
       if (projMode === "ortho") updateOrthoFrustum();
       else { perspCam.aspect = canvasW / Math.max(1, canvasH); perspCam.updateProjectionMatrix(); }
+      if (gizmo) gizmo.camera = camera;
       controls.update();
       renderNow(true);
       return projMode;
@@ -2332,12 +2566,32 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       controls.removeEventListener("end", onEnd);
       controls.removeEventListener("change", onCtrl);
       renderer.domElement.removeEventListener("pointerdown", onDown, { capture: true });
+      renderer.domElement.removeEventListener("pointerdown", onMoveDown, { capture: true });
+      renderer.domElement.removeEventListener("pointermove", onMoveMove, { capture: true });
+      renderer.domElement.removeEventListener("pointerup", onMoveUp, { capture: true });
       renderer.domElement.removeEventListener("pointermove", onMove, { passive: true });
       renderer.domElement.removeEventListener("pointerleave", onLeave);
       renderer.domElement.removeEventListener("pointerup", onUp, { capture: true });
       renderer.domElement.removeEventListener("click", onClick);
       renderer.domElement.removeEventListener("dblclick", onDblClick, { capture: true });
       window.removeEventListener("pointerup", onWinUp);
+      window.removeEventListener("keydown", onDragKey);
+      if (gizmo) {
+        gizmo.detach();
+        scene.remove(gizmo.getHelper());
+        gizmo.dispose();
+        gizmo = null;
+      }
+      clearPreviewGeo();
+      clearSnapGuides();
+      scene.remove(previewRoot);
+      scene.remove(snapGuideGroup);
+      for (const g of ghostGroup.children.slice()) {
+        ghostGroup.remove(g);
+        g.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.userData && o.userData.ownMat) o.material.dispose(); });
+      }
+      scene.remove(ghostGroup);
+      ghostMat.dispose(); ghostEdge.dispose(); ghostOk.dispose(); ghostBad.dispose(); ghostOkEdge.dispose(); ghostBadEdge.dispose();
       controls.stopListenToKeyEvents();
       renderer.domElement.removeEventListener("keydown", onFlyKeyDown);
       renderer.domElement.removeEventListener("keyup", onFlyKeyUp);

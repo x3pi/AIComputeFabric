@@ -21,10 +21,15 @@ def _card(sku, cat, current=None, qty=1):
     it = cat[sku]
     price = it.get("price_vnd_demo")
     cur_price = (cat.get(current) or {}).get("price_vnd_demo") if current else None
-    return {"sku": sku, "name": it.get("name", sku), "bbox_mm": it.get("bbox_mm"), "price_vnd": price, "price_status": it.get("price_status", ""),
-            "unit": it.get("unit", "bộ"), "cooling_kw": it.get("cooling_kw"), "power_w": it.get("power_w"),
-            "delta_vnd": (None if price is None or cur_price is None else (price - cur_price) * qty), "is_current": sku == current,
-            "thumb": "/api/arch/furnish/thumb?sku=" + sku, "shape": _shape3d(it)}
+    out = {"sku": sku, "name": it.get("name", sku), "bbox_mm": it.get("bbox_mm"), "price_vnd": price, "price_status": it.get("price_status", ""),
+           "unit": it.get("unit", "bộ"), "cooling_kw": it.get("cooling_kw"), "power_w": it.get("power_w"),
+           "delta_vnd": (None if price is None or cur_price is None else (price - cur_price) * qty), "is_current": sku == current,
+           "thumb": "/api/arch/furnish/thumb?sku=" + sku, "shape": _shape3d(it)}
+    if it.get("mount_height_mm") is not None:
+        out["mount_height_mm"] = it.get("mount_height_mm")
+    if it.get("mount_top_from_ceiling_mm") is not None:
+        out["mount_top_from_ceiling_mm"] = it.get("mount_top_from_ceiling_mm")
+    return out
 
 
 def _shape3d(it):
@@ -101,7 +106,8 @@ def state(spec: dict) -> dict:
                              "width_mm": op.get("width_mm"), "offset_mm": op.get("offset_mm"), "wall_len_mm": round(wall_len.get(op.get("host_wall_id"), 0)),
                              "edit": edit_schema.describe(op, cat[op["sku"]].get("category") or "", schema),
                              "alternatives": [_card(k, cat, op["sku"]) for k in ([op["sku"]] + [x for x in same if x != op["sku"]][:SWAP_LIMIT])]})
-        storeys.append({"id": st["id"], "elevation_mm": st.get("elevation_mm") or 0, "name": st.get("name", st["id"]), "rooms": rooms, "openings": openings, "plan": _plan(spec, st["id"], cat, {i["id"] for r in rooms for i in r["items"]})})
+        storeys.append({"id": st["id"], "elevation_mm": st.get("elevation_mm") or 0, "height_mm": st.get("height_mm") or 3300, "name": st.get("name", st["id"]), "rooms": rooms, "openings": openings, "plan": _plan(spec, st["id"], cat, {i["id"] for r in rooms for i in r["items"]})})
+    from .. import tunables
     from .chat_edit import PALETTE_KEYS
     import json as _json
     import os as _os
@@ -110,7 +116,9 @@ def state(spec: dict) -> dict:
     presets = _json.load(open(pre_path, encoding="utf-8")).get("presets", []) if _os.path.isfile(pre_path) else []
     palette = [{"key": k, "label": lab, "hex": (spec.get("palette") or {}).get(k) or ""} for k, lab in PALETTE_KEYS.items()]
     catalog = [dict(_card(k, cat), category=v.get("category")) for k, v in cat.items() if v.get("category") in ADD_CATEGORIES and v.get("bbox_mm")]
-    return {"groups": out_groups, "catalog": catalog, "palette": palette, "palette_presets": presets, "storeys": storeys}
+    return {"groups": out_groups, "catalog": catalog, "palette": palette, "palette_presets": presets, "storeys": storeys,
+            "lot_mm": [int(round(v)) for v in chat_edit._lot(spec)],
+            "snap": {"wall_mm": float(tunables.get("edit.snap_wall_mm")), "align_mm": float(tunables.get("edit.snap_align_mm")), "wall_gap_mm": WALL_GAP_MM}}
 
 
 def _plan(spec: dict, storey_id: str, cat: dict, editable: set) -> dict:

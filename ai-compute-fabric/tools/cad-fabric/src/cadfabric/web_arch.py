@@ -1187,7 +1187,9 @@ def furnish_snap(sess, project_dir: str, query: dict):
         patch = furnish.add_patch(spec, sp["id"], sku, pose["pos_mm"], pose["rot_deg"])
     errs = [e["error"] for e in chat_edit.validate_patch(spec, patch)]
     fp = (furnish._items().get(sku) or {}).get("bbox_mm")
-    return 200, {"ok": not errs, "errors": errs[:3], "zone": zone, "bbox_mm": fp, "z": (spec.get("storeys") and next((s_.get("elevation_mm") or 0 for s_ in spec["storeys"] if s_["id"] == storey), 0)) or 0, **pose}
+    st_obj = next((s_ for s_ in (spec.get("storeys") or []) if s_["id"] == storey), None) or {"elevation_mm": 0, "height_mm": 3300}
+    z_mm = chat_edit._mount_z(st_obj, furnish._items().get(sku) or {})
+    return 200, {"ok": not errs, "errors": errs[:3], "zone": zone, "bbox_mm": fp, "z": z_mm, **pose}
 
 
 def furnish_propose(sess, project_dir: str, body: dict):
@@ -1242,7 +1244,7 @@ def furnish_propose(sess, project_dir: str, body: dict):
                 sp = {"id": zone["space_id"] if zone else ""}
                 rot_in = body.get("rot_deg")
                 pose = (furnish.snap_pose(spec, str(body.get("storey_id") or ""), str(body.get("sku") or ""), px, py, rot_in) if body.get("snap", True)
-                        else {"pos_mm": [round(px / 50) * 50, round(py / 50) * 50], "rot_deg": int(rot_in or 0)})
+                        else {"pos_mm": [int(round(px)), int(round(py))], "rot_deg": int(rot_in or 0)})
                 patch = furnish.add_patch(spec, sp["id"], str(body.get("sku") or ""), pose["pos_mm"], pose["rot_deg"])
                 r = {"patch": patch, "preview": chat_edit.preview(spec, patch, pd, quick=body.get("quick") is True)}
             else:
