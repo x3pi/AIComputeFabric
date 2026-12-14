@@ -29,7 +29,9 @@ NOWIN = {"creationflags": 0x08000000} if os.name == "nt" else {}                
 class CadQueryBackend(Backend):
     name = "cadquery"
 
-    def __init__(self, python=None, timeout=120):
+    def __init__(self, python=None, timeout=None):
+        from . import tunables as _tn
+        timeout = _tn.get("cq_backend.timeout_s") if timeout is None else timeout
         self.python, self.timeout = python or default_python(), timeout
         self.history = []                       # successful cells, in order
         self.proc = None

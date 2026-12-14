@@ -70,7 +70,12 @@ def infer_material(label, materials_map=None):
                 dens = lib_dens.get(mname.lower()) or MATERIALS_DENSITY_G_CM3.get(mname.lower(), 7.85)
                 return mname, dens
     up = str(label or "").upper()
-    if any(k in up for k in ("PED", "FLOOR", "SLAB", "CONCRETE")):
+    try:
+        from .. import tunables as _tn
+        _has_kw = _tn.has_keyword
+    except ImportError:
+        _has_kw = lambda _s, _g: False  # noqa: E731
+    if _has_kw(up, "mech.exporter.concrete"):
         return "concrete", MATERIALS_DENSITY_G_CM3["concrete"]
     if "BUSH" in up or "BRONZE" in up:
         return "bronze", MATERIALS_DENSITY_G_CM3["bronze"]
@@ -78,11 +83,11 @@ def infer_material(label, materials_map=None):
         return "brass", MATERIALS_DENSITY_G_CM3["brass"]
     if "GLASS" in up:
         return "glass", MATERIALS_DENSITY_G_CM3["glass"]
-    if any(k in up for k in ("EXTRUSION", "ALU", "HEATSINK")):
+    if _has_kw(up, "mech.exporter.aluminum"):
         return "aluminum", MATERIALS_DENSITY_G_CM3["aluminum"]
-    if any(k in up for k in ("RUBBER", "TIRE", "GASKET", "SEAL")):
+    if _has_kw(up, "mech.exporter.rubber"):
         return "rubber", MATERIALS_DENSITY_G_CM3["rubber"]
-    if any(k in up for k in ("PIN", "SHAFT", "LOCK")):
+    if _has_kw(up, "mech.exporter.alloy_pin"):
         return "40Cr", MATERIALS_DENSITY_G_CM3["40cr"]
     low = str(label or "").lower()
     for mk in sorted((k for k in lib_dens if len(k) >= 4), key=len, reverse=True):

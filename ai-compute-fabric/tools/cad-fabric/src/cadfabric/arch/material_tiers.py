@@ -212,7 +212,8 @@ def compute_cabinet_cutlist(spec: dict, company_dir: str = None) -> dict:
 
     for fx in spec.get("fixtures") or []:
         sku = fx["sku"]
-        if not any(k in sku for k in ("CABINET", "PANTRY", "DISPLAY", "WARDROBE", "CONSOLE", "ISLAND", "ALTAR")):
+        from .. import tunables as _tn
+        if not _tn.has_keyword(sku, "arch.material_tiers_casework"):
             continue
         citem = cat.get(sku, {})
         W, D, H = [float(x) for x in citem.get("bbox_mm", [1800, 600, 850])]

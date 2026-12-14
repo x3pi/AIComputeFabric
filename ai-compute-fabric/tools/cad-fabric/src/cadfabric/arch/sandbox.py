@@ -78,8 +78,9 @@ class ArchLocalBox(mech_sandbox.LocalBox):
         # Works identically whether running from repo `src/cadfabric` or installed wheel `site-packages/cadfabric`
         self.src_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-    def run(self, args, timeout=600):
+    def run(self, args, timeout=None):
         from .. import warm_kernel
+        timeout = _tn.get("arch.sandbox.run.timeout_s") if timeout is None else timeout
         argv = list(args)
         is_py = bool(argv and argv[0] in ("python", "python3"))
         if is_py:

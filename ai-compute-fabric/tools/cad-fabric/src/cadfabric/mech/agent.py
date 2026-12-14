@@ -370,10 +370,12 @@ def talk(argv, prompt, cwd, env, on_event, should_stop, timeout):
 
 
 def run(project_dir, request, exe, data_dir, model="", effort="", budget=5.0, blender="", ffmpeg="", box_cls=None, on_event=lambda *a, **k: None,
-        should_stop=lambda: False, timeout=3600, converse=talk, mode="edit", web=False, worker=None, review=False):
+        should_stop=lambda: False, timeout=None, converse=talk, mode="edit", web=False, worker=None, review=False):
     """One chat message -> one agent session on the project. -> report dict (see keys at the end).
     mode "edit": change directly; "assess": answer, small change, or a plan to approve; "execute": carry out the proposed plan.
     web: allow research. worker: (id, model, effort) of the local model that may write part files."""
+    from .. import tunables as _tn
+    timeout = _tn.get("mech.agent.run.timeout_s") if timeout is None else timeout
     project_dir = os.path.realpath(project_dir)
     box_cls = box_cls or sandbox.Box
     run_id = uuid.uuid4().hex[:6]

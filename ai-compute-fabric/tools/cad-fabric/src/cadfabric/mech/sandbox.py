@@ -70,7 +70,7 @@ def ensure_image(image=None, log=None):
         _READY_IMAGES.add(img)
         return img
     low = out.lower()
-    if any(k in low for k in ("cannot connect to the docker daemon", "is the docker daemon running", "permission denied", "error during connect")):
+    if _tn.has_keyword(low, "mech.docker_conn_errors"):
         raise RuntimeError("Không kết nối được Docker daemon (hãy bật Docker hoặc kiểm tra quyền nhóm docker): " + out[-300:])
     if log:
         log("Đang khởi tạo ảnh sandbox Docker '%s' (chỉ chạy 1 lần đầu, mất ~1–2 phút)..." % img)
@@ -107,7 +107,8 @@ class Box:
             raise RuntimeError("cannot start the sandbox (is Docker running and the image built? `cadfabric mech setup`): " + out[-400:])
 
     @staticmethod
-    def _sh(argv, data=None, timeout=600):
+    def _sh(argv, data=None, timeout=None):
+        timeout = _tn.get("mech.sandbox.sh.timeout_s") if timeout is None else timeout
         try:
             r = subprocess.run(argv, input=data, capture_output=True, timeout=timeout, **NOWIN)
         except subprocess.TimeoutExpired:
@@ -115,25 +116,30 @@ class Box:
         return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace"), r.stdout
 
     def put(self, name, text):
-        rc, out, _ = self._sh(["docker", "exec", "-i", self.name, "sh", "-c", 'cat > "/home/cad/work/$1"', "sh", name], text.encode("utf-8"))
+        wd = _tn.get("mech.sandbox.workdir")
+        rc, out, _ = self._sh(["docker", "exec", "-i", self.name, "sh", "-c", f'cat > "{wd}/$1"', "sh", name], text.encode("utf-8"))
         if rc:
             raise RuntimeError(out)
 
-    def run(self, args, timeout=600):
+    def run(self, args, timeout=None):
         """args: argv list run in the work folder -> (returncode, combined output)."""
+        timeout = _tn.get("mech.sandbox.run.timeout_s") if timeout is None else timeout
+        wd = _tn.get("mech.sandbox.workdir")
         with activity.track("Sandbox đang dựng và kiểm tra", "tool", timeout):
             started = time.monotonic()
-            rc, out, _ = self._sh(["docker", "exec", "-w", "/home/cad/work", self.name, "timeout", "-k", "5", str(timeout)] + list(args), timeout=timeout + 30)
+            rc, out, _ = self._sh(["docker", "exec", "-w", wd, self.name, "timeout", "-k", "5", str(timeout)] + list(args), timeout=timeout + 30)
         return rc, out + stop_note(rc, time.monotonic() - started, timeout)
 
     def pull_tar(self, folder):
-        rc, out, data = self._sh(["docker", "exec", self.name, "tar", "-C", "/home/cad/work", "-cf", "-", folder])
+        wd = _tn.get("mech.sandbox.workdir")
+        rc, out, data = self._sh(["docker", "exec", self.name, "tar", "-C", wd, "-cf", "-", folder])
         if rc:
             raise RuntimeError(out[-400:])
         return data
 
     def push_tar(self, data):
-        rc, out, _ = self._sh(["docker", "exec", "-i", self.name, "tar", "-C", "/home/cad/work", "-xf", "-"], data)
+        wd = _tn.get("mech.sandbox.workdir")
+        rc, out, _ = self._sh(["docker", "exec", "-i", self.name, "tar", "-C", wd, "-xf", "-"], data)
         if rc:
             raise RuntimeError(out[-400:])
 
@@ -168,8 +174,9 @@ class LocalBox:
         with open(dest, "w", encoding="utf-8") as f:
             f.write(text)
 
-    def run(self, args, timeout=600):
+    def run(self, args, timeout=None):
         from .. import warm_kernel
+        timeout = _tn.get("mech.sandbox.local_run.timeout_s") if timeout is None else timeout
         argv = list(args)
         is_py = bool(argv and argv[0] in ("python", "python3"))
         if is_py:

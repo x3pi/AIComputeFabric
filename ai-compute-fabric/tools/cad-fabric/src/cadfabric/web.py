@@ -6,10 +6,17 @@ import base64, gzip, hashlib, hmac, http.server, json, os, re, secrets, shutil, 
 from http import cookies
 from . import dropbridge
 from . import activity, advisors, choices as choices_mod, config, history as history_mod, llm as llm_mod, proc, viewers, workspace as ws_mod
-from . import cq_backend, docqa, lessons as lessons_mod, materials as materials_mod, materials_3d, materials_preview, skills as skills_mod, ledger as ledger_mod, skillq, scene3d, scene_export, web_arch, web_files, web_mech
+from . import (
+    cq_backend, docqa, lessons as lessons_mod, materials as materials_mod,
+    materials_3d, materials_preview, skills as skills_mod, ledger as ledger_mod,
+    scene3d, scene_export, skillq, web_arch, web_auth, web_files, web_mech,
+    web_routes_arch, web_routes_extra,
+)
 from .cq_backend import CadQueryBackend
 from .mech import agent as mech_agent, commands as mech_commands, engine as mech_engine, models as mech_models, params as mech_params, sandbox as mech_sandbox
 from .mech import video as mech_video
+from .web_auth import _ACCESS, _NEED_TOKEN_PAGE, cookie_name, public_settings, token_required
+from .web_routes_arch import _EDITOR_POST_NAMES, ARCH_LOCAL_POST_PATHS
 from .web_files import (
     _browse_shortcuts, _DESIGN_STOP_WORDS, _dir_has_skill, _file_pins,
     _is_pinned_dir, _set_file_pin, _SKIP_BROWSE_DIRS, _slugify_design,
@@ -3146,63 +3153,7 @@ class Session:
             self.backend.close()
 
 
-_ACCESS = {"url": "", "local": True}        # the link with the token, set by serve(); shown in Cài đặt only while a token is required
-
-
-def public_settings(cfg):
-    """What the settings dialog may see. The key is never sent back, only whether one is set."""
-    try:
-        has_key = bool(config.read_key(cfg))
-    except SystemExit:
-        has_key = False
-    return {"url": cfg["url"], "model": cfg["model"], "planner": cfg["planner"], "worker": cfg.get("worker") or "qwen",
-            "design_mode": cfg.get("design_mode") or "mech", "planner_model": cfg.get("planner_model") or "",
-            "planner_effort": cfg.get("planner_effort") or "", "followup_effort": cfg.get("followup_effort") or "auto",
-            "worker_model": cfg.get("worker_model") or "", "worker_effort": cfg.get("worker_effort") or "",
-            "mech_budget_usd": float(cfg.get("mech_budget_usd") if cfg.get("mech_budget_usd") is not None else 10.0),
-            "mech_auto_run": cfg.get("mech_auto_run", True) is not False,
-            "mech_auto_eng": bool(cfg.get("mech_auto_eng", False)),
-            "mech_route": cfg.get("mech_route", "advisor"),
-            "mech_web_search": bool(cfg.get("mech_web_search", False)),
-            "mech_auto_library": cfg.get("mech_auto_library", True) is not False,
-            "mech_library_web": cfg.get("mech_library_web", True) is not False,
-            "ask_external": cfg.get("ask_external", True) is not False,
-            "require_token": cfg.get("require_token") if isinstance(cfg.get("require_token"), bool) else not _ACCESS["local"],
-            "access_url": _ACCESS["url"] if (cfg.get("require_token") if isinstance(cfg.get("require_token"), bool) else not _ACCESS["local"]) else "",
-            "advisor_hours": config.advisor_seconds(cfg) // 3600,
-            "agent_hours": config.agent_seconds(cfg) // 3600,
-            "auto_rounds": config.auto_rounds(cfg), "auto_review_usd": config.auto_usd(cfg),
-            "mech_agent_edit": cfg.get("mech_agent_edit", True) is not False,
-            "mech_edit_budget_usd": float(cfg.get("mech_edit_budget_usd") or 5.0),
-            "relay": cfg.get("relay") or {}, "has_key": has_key, "advisors": advisors.meta(cfg), "models": advisors.models_meta(cfg), "availability": advisors.availability(cfg),
-            "viewer": cfg.get("viewer") or {"kind": "auto", "command": ""}, "viewer_label": viewers.resolve(cfg)[1], "viewers_detected": viewers.detected(), "workspace": cfg.get("workspace") or "", "lessons_auto": bool(cfg.get("lessons_auto", True)),
-            "configured": bool(cfg.get("_path")), "config_path": cfg.get("_path") or config.user_config_path()}
-
-
-def cookie_name(port):
-    """Browsers share cookies between all ports of 127.0.0.1, so each window's server needs its own cookie name."""
-    return "cft%d" % port
-
-
-_NEED_TOKEN_PAGE = """<!doctype html><meta charset="utf-8"><title>CadFabric</title><body style="font:16px system-ui;max-width:560px;margin:12vh auto;padding:0 20px;color:#1f2328;background:#fffaf3">
-<h2>Cần liên kết truy cập</h2><p>Trang này đang bật <b>yêu cầu mã truy cập</b>. Mở app bằng liên kết có kèm mã:</p>
-<ul><li>trên máy chạy app: Cài đặt → <i>Yêu cầu mã truy cập</i> hiện liên kết để sao chép;</li><li>hoặc dòng <code>cadfabric app: http://…/?t=…</code> in ra khi khởi động.</li></ul>
-<p style="color:#5f6b7a;font-size:14px">Không muốn dùng mã khi chỉ chạy trên máy này: bỏ chọn ở Cài đặt (hoặc <code>"require_token": false</code> trong tệp cấu hình).</p></body>"""
-
-
-def token_required(sess) -> bool:
-    """One setting for every machine (Cài đặt → Truy cập). Unset: no token when the app listens on this computer only, token when other
-    computers can connect (--allow-remote). Once the user saves a choice it is honoured in both cases. Read on every request."""
-    v = sess.cfg.get("require_token")
-    return v if isinstance(v, bool) else (not sess.local)
-
-
-_EDITOR_POST_NAMES = {'/api/arch/edit/propose': 'edit_propose', '/api/arch/edit/apply': 'edit_apply', '/api/arch/furnish/propose': 'furnish_propose', '/api/arch/furnish/use_model': 'furnish_use_model', '/api/arch/basket/add': 'basket_add', '/api/arch/basket/remove': 'basket_remove', '/api/arch/basket/clear': 'basket_clear', '/api/arch/basket/commit': 'basket_commit', '/api/arch/basket/approve': 'basket_approve', '/api/arch/revert': 'revert_post', '/api/arch/access/create': 'access_create', '/api/arch/access/revoke': 'access_revoke'}
-
-
 def make_handler(sess, token, hosts, data_dir):
-    _EDITOR_POST = {k: getattr(web_arch, v) for k, v in _EDITOR_POST_NAMES.items()}   # role checks are inside each handler (guest / remote / staff)
-
     class H(http.server.BaseHTTPRequestHandler):
         server_version = "cadfabric"
 
@@ -3307,53 +3258,13 @@ def make_handler(sess, token, hosts, data_dir):
                 shutil.copyfileobj(f, self.wfile, 1 << 20)
 
         def _auth(self, query):
-            host = (self.headers.get("Host") or "").lower()
-            self._guest = None
-            self._cookie_val = token
-            web_arch.set_request_role("")
-            if host not in hosts:
-                self._send(403, {"error": "bad host"}); return None
-            if not token_required(sess):
-                web_arch.set_request_role("staff")
-                # No token: this app listens on this computer only. What still protects it: the Host allow-list above (DNS rebinding),
-                # X-Requested-With + Origin on every POST (_csrf), and here: a page of another site may open the app (a click)
-                # but may not make the browser fetch its data in the background.
-                sf, mode = (self.headers.get("Sec-Fetch-Site") or "").lower(), (self.headers.get("Sec-Fetch-Mode") or "").lower()
-                if sf == "cross-site" and mode not in ("navigate", ""):
-                    self._send(403, {"error": "cross-site request refused"}); return None
-                return False
-            c = cookies.SimpleCookie(self.headers.get("Cookie") or "")
-            name = cookie_name(self.server.server_address[1])
-            given = (query.get("t") or [None])[0] or (c[name].value if name in c else "")
-            if given and not hmac.compare_digest(given, token):
-                from .arch import access as _access
-                g = _access.verify(web_arch._arch_project(sess.cfg.get("workspace") or ""), given)
-                if g:                                                       # a customer link: its own cookie, a small part of the app
-                    self._guest, self._cookie_val = g, given
-                    web_arch.set_request_role("guest", g["name"])
-                    return "t" in query
-            if not given or not hmac.compare_digest(given, token):
-                if "text/html" in (self.headers.get("Accept") or ""):
-                    self._send(401, _NEED_TOKEN_PAGE.encode("utf-8"), "text/html; charset=utf-8"); return None
-                self._send(401, {"error": "access token required: the access link is in Cài đặt → Truy cập (or the URL printed by `cadfabric serve`)"}); return None
-            ip = (self.client_address[0] if self.client_address else "")
-            web_arch.set_request_role(web_arch.staff_or_remote(sess.local, ip))
-            return "t" in query
+            return web_auth.authenticate_request(self, sess, token, hosts, query, token_required_fn=lambda s: token_required(s))
 
         def _guest_gate(self, method, path):
-            """A customer link opens only the furnishing editor: anything else is refused here, before any handler runs."""
-            from .arch import access as _access
-            if self._guest and not _access.allowed(method, path):
-                self._send(403, {"error": "link của khách chỉ mở trang chỉnh nội thất"}); return False
-            return True
+            return web_auth.check_guest_gate(self, method, path)
 
         def _csrf(self):
-            if self.headers.get("X-Requested-With") != "cadfabric":
-                self._send(403, {"error": "missing X-Requested-With"}); return False
-            o = self.headers.get("Origin")
-            if o and urllib.parse.urlparse(o).netloc.lower() not in hosts:
-                self._send(403, {"error": "bad origin"}); return False
-            return True
+            return web_auth.check_csrf(self, hosts)
 
         def do_GET(self):
             u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query)
@@ -3383,108 +3294,16 @@ def make_handler(sess, token, hosts, data_dir):
                 every = (q.get("all") or [""])[0] == "1"
                 self._send(200, {"sessions": history_mod.list_sessions(data_dir, None if every else sess.cfg.get("workspace") or "") if sess.local else [], "current": sess.sid,
                                  "project": sess.cfg.get("workspace") or "", "all": every}, extra=cookie)
-            elif u.path == "/api/skills":
-                if not sess.local:
-                    return self._send(403, {"error": "skills are only available when the chat is bound to this computer"})
-                ws = sess.cfg.get("workspace") or ""
-                sess.sync_skills(emit_events=False)
-                q = urllib.parse.parse_qs(u.query)
-                if q.get("pack_map"):
-                    pm = skills_mod.read_pack_map(data_dir, ws, q["pack_map"][0])
-                    return self._send(404 if not pm else 200, {"error": "no such pack map"} if not pm else {"pack_map": pm})
-                if q.get("name"):                                                   # view one skill (any status) so the user can read it before approving
-                    t, files, err = skills_mod.read_text(data_dir, ws, q["name"][0], (q.get("file") or ["SKILL.md"])[0], approved_only=False)
-                    return self._send(404 if err else 200, {"error": err} if err else {"text": t, "files": files})
-                self._send(200, {"skills": skills_mod.list_for(data_dir, ws), "pack_maps": skills_mod.list_pack_maps(data_dir, ws), "project": ws})
-            elif u.path == "/api/lessons":
-                if not sess.local:
-                    return self._send(403, {"error": "lessons are only available when the chat is bound to this computer"})
-                ws = sess.cfg.get("workspace") or ""
-                self._send(200, {"lessons": lessons_mod.list_for(data_dir, ws), "project": ws, "reflecting": sess.reflecting, "auto": bool(sess.cfg.get("lessons_auto", True))})
-            elif u.path == "/api/materials/preview.svg":
-                if not sess.local:
-                    return self._send(403, {"error": "materials library is only available when the chat is bound to this computer"})
-                ws = sess.cfg.get("workspace") or ""
-                iid = (q.get("id") or [""])[0]
-                it = materials_mod.get_item(data_dir, ws, iid)
-                if not it:
-                    return self._send(404, {"error": "not found"})
-                return self._send(200, materials_preview.render_preview_svg(it), "image/svg+xml; charset=utf-8")
-            elif u.path == "/api/materials/mesh":
-                if not sess.local:
-                    return self._send(403, {"error": "materials library is only available when the chat is bound to this computer"})
-                it = materials_mod.get_item(data_dir, sess.cfg.get("workspace") or "", (q.get("id") or [""])[0])
-                if not it:
-                    return self._send(404, {"error": "not found"})
-                code, body = materials_3d.mesh_for_item(data_dir, it, variant=((q.get("v") or [""])[0][:60] or None))
-                return self._send(code, body, "application/json", [("Cache-Control", "private, max-age=300")] if code == 200 else ())
-            elif u.path == "/api/materials":
-                if not sess.local:
-                    return self._send(403, {"error": "materials library is only available when the chat is bound to this computer"})
-                ws = sess.cfg.get("workspace") or ""
-                q = urllib.parse.parse_qs(u.query)
-                if q.get("id"):
-                    it = materials_mod.get_item(data_dir, ws, q["id"][0])
-                    return self._send(404 if not it else 200, {"error": "not found"} if not it else {"item": it})
-                all_items = materials_mod.list_items(data_dir, ws)
-                filtered = materials_mod.list_items(
-                    data_dir, ws,
-                    kind=(q.get("kind") or [""])[0],
-                    query=(q.get("q") or [""])[0],
-                    origin=(q.get("origin") or [""])[0],
-                    category=(q.get("category") or [""])[0],
-                )
-                counts = {
-                    "total": len(all_items),
-                    "material": sum(1 for x in all_items if x.get("kind") == "material"),
-                    "standard_part": sum(1 for x in all_items if x.get("kind") == "standard_part"),
-                    "web_auto": sum(1 for x in all_items if x.get("origin") == "web_auto"),
-                }
-                cats = sorted({x["category"] for x in all_items if x.get("category")})
-                self._send(200, {"items": filtered, "counts": counts, "categories": cats, "project": ws})
+            elif web_routes_extra.dispatch_library_get(self, sess, data_dir, u.path, q):
+                return
             elif u.path == "/studio":
                 with open(STUDIO_PAGE, "rb") as f:
                     self._send(200, f.read(), "text/html; charset=utf-8", cookie)
             elif u.path == "/choose":
                 with open(CHOOSE_PAGE, "rb") as f:
                     self._send(200, f.read(), "text/html; charset=utf-8", cookie)
-            elif u.path in ("/api/arch/basket", "/api/arch/basket/progress", "/api/arch/revisions", "/api/arch/compare"):
-                fn = {"/api/arch/basket": web_arch.basket_state, "/api/arch/basket/progress": web_arch.basket_progress, "/api/arch/revisions": web_arch.revisions_state, "/api/arch/compare": web_arch.compare_state}[u.path]
-                return self._send(*fn(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
-            elif u.path == "/api/arch/access":
-                return self._send(*web_arch.access_state(sess, sess.cfg.get("workspace") or "", q))
-            elif u.path == "/api/arch/glb":
-                code_g, body_g, ct_g = web_arch.glb_file(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query))
-                return self._send(code_g, body_g, ct_g, (("Cache-Control", "private, max-age=3600"),) if code_g == 200 else ())
-            elif u.path == "/api/arch/furnish/model_glb":
-                code_m, body_m, ct_m = web_arch.furnish_model_glb(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query))
-                return self._send(code_m, body_m, ct_m, (("Cache-Control", "private, max-age=300"),) if code_m == 200 else ())
-            elif u.path == "/api/arch/furnish/snap":
-                return self._send(*web_arch.furnish_snap(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
-            elif u.path == "/api/arch/furnish/models":
-                return self._send(*web_arch.furnish_models(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
-            elif u.path == "/api/arch/furnish/fit":
-                return self._send(*web_arch.furnish_fit(sess, sess.cfg.get("workspace") or "", q))
-            elif u.path == "/api/arch/furnish":
-                return self._send(*web_arch.furnish_state(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
-            elif u.path == "/api/arch/studio":
-                return self._send(*web_arch.studio_state(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
-            elif u.path in ("/api/arch/flow", "/api/arch/job", "/api/arch/locks", "/api/arch/assets", "/api/arch/assets/search", "/api/arch/roles",
-                            "/api/arch/runs", "/api/arch/runs/detail", "/api/arch/requirements", "/api/arch/flow/graph", "/api/arch/inputs", "/api/arch/options", "/api/arch/library", "/api/arch/step_files", "/api/arch/renders", "/api/arch/data_needs", "/api/arch/edit_summary", "/api/pipelines"):
-                fn = {"/api/arch/edit_summary": web_arch.edit_summary_state, "/api/arch/flow": web_arch.flow_state, "/api/arch/job": web_arch.job_state, "/api/arch/locks": web_arch.locks_state,
-                      "/api/arch/assets": web_arch.assets_state, "/api/arch/assets/search": web_arch.assets_search, "/api/arch/roles": web_arch.roles_state,
-                      "/api/arch/runs": web_arch.runs_list, "/api/arch/runs/detail": web_arch.run_detail, "/api/arch/requirements": web_arch.requirements_state, "/api/arch/flow/graph": web_arch.flow_graph, "/api/arch/inputs": web_arch.inputs_state, "/api/arch/options": web_arch.options_state, "/api/arch/library": web_arch.library_state, "/api/arch/step_files": web_arch.step_files, "/api/arch/renders": web_arch.renders_state, "/api/arch/data_needs": web_arch.data_needs_state, "/api/pipelines": web_arch.pipelines_state}[u.path]
-                return self._send(*fn(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query)))
-            elif u.path == "/api/arch/furnish/thumb":
-                code_t, body_t, ct_t = web_arch.furnish_thumb(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query))
-                return self._send(code_t, body_t, ct_t, (("Cache-Control", "private, max-age=3600"), ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")) if code_t == 200 else ())
-            elif u.path in ("/api/arch/assets/thumb", "/api/arch/shot", "/api/arch/inputs/image"):
-                fn = {"/api/arch/assets/thumb": web_arch.assets_thumb, "/api/arch/shot": web_arch.shot_image, "/api/arch/inputs/image": web_arch.inputs_image}[u.path]
-                code_t, body_t, ct_t = fn(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query))
-                return self._send(code_t, body_t, ct_t, (("Cache-Control", "private, max-age=86400"),) if code_t == 200 and u.path.endswith("thumb") else ())
-            elif u.path == "/api/arch/element_map":
-                code_am, body_am = web_arch.element_map_action(sess, sess.cfg.get("workspace") or "", urllib.parse.parse_qs(u.query))
-                return self._send(code_am, body_am)
+            elif web_routes_arch.dispatch_arch_get(self, sess, u.path, q):
+                return
             elif u.path == "/api/models":
                 if not sess.local:
                     return self._send(403, {"error": "project models are only available when the chat is bound to this computer"})
@@ -3841,156 +3660,19 @@ def make_handler(sess, token, hosts, data_dir):
                 self._send(404, {"error": "not found"})
 
         def _send_docs(self, body, text, question, flag, planner, p_model, p_effort):
-            """A question about documents. Qwen answers unless docs_model == "advisor"; an outside advisor needs its own confirmation every time."""
-            if not sess.local:
-                return self._send(403, {"error": "questions about documents are only available when the chat is bound to this computer"})
-            files, ups = body.get("files") or [], body.get("uploads") or []
-            if not isinstance(files, list) or not isinstance(ups, list) or len(files) + len(ups) > ws_mod.MAX_ATTACH or not all(isinstance(x, str) and len(x) < 300 for x in files):
-                return self._send(400, {"error": "at most %d attached or dropped files" % ws_mod.MAX_ATTACH})
-            if body.get("images"):
-                return self._send(400, {"error": "Hỏi tài liệu chưa đọc được ảnh: bỏ ảnh đính kèm rồi gửi lại."})
-            if not sess.cfg.get("workspace") and not ups:
-                return self._send(400, {"error": "Chưa chọn dự án: bấm 📁 Chọn dự án (thư mục chứa tài liệu) rồi hỏi lại."})
-            if ups:
-                _b, _n, uerr = ws_mod.uploads(ups)
-                if uerr:
-                    return self._send(400, {"error": uerr})
-            model = "qwen"
-            if body.get("docs_model") == "advisor" and planner not in ("off", "qwen", "nothink", "think"):
-                if planner == "codex-relay" or planner not in advisors.worker_names(sess.cfg):
-                    return self._send(400, {"error": "Cố vấn '%s' chưa dùng được để hỏi tài liệu" % planner})
-                if sess.cfg.get("ask_external", True) is not False and advisors.is_external(sess.cfg, planner) and body.get("confirm_docs_external") is not True:
-                    return self._send(409, {"error": "the documents would be sent to an external service; confirm_docs_external is required"})
-                av = advisors.availability(sess.cfg)
-                if av.get(planner) and not av[planner]["ok"]:
-                    return self._send(400, {"error": "Cố vấn '%s' hiện không dùng được: %s" % (planner, av[planner]["reason"])})
-                if not advisors.valid_model_override(p_model) or not advisors.valid_effort_override(p_effort, sess.cfg):
-                    return self._send(400, {"error": "invalid model or reasoning effort"})
-                model = planner
-            ok = sess.send(text, planner if model != "qwen" else "off", files, ups, planner_model=p_model if model != "qwen" else "",
-                           planner_effort=p_effort if model != "qwen" else "", docs={"model": model, "question": question, "auto": flag == "auto" and not text.startswith("/")})
-            self._send(200 if ok else 409, {"ok": True} if ok else {"error": "busy"})
+            return web_routes_extra.send_docs_action(self, sess, body, text, question, flag, planner, p_model, p_effort)
 
         def _sees(self, model):
-            """Can the model that answers a question look at pictures? The internal Qwen can."""
-            if model in ("off", "qwen", "nothink", "think"):
-                return True
-            a = {"id": model, "type": "cli", "preset": model} if model in ("codex", "agy") else advisors.find(sess.cfg, model)
-            return advisors.can_see_images(a)
+            return web_routes_extra.can_see_images(sess, model)
 
         def _send_research(self, body, text, question, flag, planner, p_model, p_effort):
-            """Pre-design search, standard lookup, or technical option consultation before CAD planning."""
-            if docqa.is_greeting(question) and not (body.get("files") or body.get("uploads") or body.get("images")) and sess.cfg.get("url"):
-                planner, model, p_model, p_effort = "nothink", "nothink", "", ""
-            else:
-                if planner not in advisors.names(sess.cfg):
-                    return self._send(400, {"error": "unknown planner"})
-                if planner == "codex-relay":
-                    return self._send(400, {"error": "Cố vấn 'codex-relay' chưa dùng được cho Tra cứu & Thảo luận. Chọn Claude, Codex, Antigravity hoặc Qwen."})
-                model = "qwen" if planner == "off" else planner
-            if body.get("images") and not self._sees(model):                  # this advisor cannot look at pictures: the internal Qwen does
-                model, planner, p_model, p_effort = "qwen", "off", "", ""
-            outside = model not in ("qwen", "nothink", "think")
-            if sess.cfg.get("ask_external", True) is not False and outside and advisors.is_external(sess.cfg, model) and not body.get("confirm_external"):
-                return self._send(409, {"error": "selected advisor sends your research question to an external service; confirm_external is required"})
-            av = advisors.availability(sess.cfg)
-            if av.get(model) and not av[model]["ok"]:
-                return self._send(400, {"error": "Cố vấn '%s' hiện không dùng được: %s" % (model, av[model]["reason"])})
-            if not advisors.valid_model_override(p_model) or not advisors.valid_effort_override(p_effort, sess.cfg):
-                return self._send(400, {"error": "invalid model or reasoning effort"})
-            files = body.get("files") or []
-            if files and (not sess.local or not isinstance(files, list) or len(files) > ws_mod.MAX_ATTACH or not all(isinstance(x, str) and len(x) < 300 for x in files)):
-                return self._send(400, {"error": "attached files are only available locally (at most %d)" % ws_mod.MAX_ATTACH})
-            _b, _u, ferr = ws_mod.attachments(sess.cfg.get("workspace") or "", files) if files else ("", [], "")
-            if ferr:
-                return self._send(400, {"error": ferr})
-            ups = body.get("uploads") or []
-            if ups:
-                if not sess.local or len(files) + len(ups) > ws_mod.MAX_ATTACH:
-                    return self._send(400, {"error": "dropped files are only available locally (at most %d files in total)" % ws_mod.MAX_ATTACH})
-                _b, _u, uerr = ws_mod.uploads(ups)
-                if uerr:
-                    return self._send(400, {"error": uerr})
-            imgs = body.get("images") or []
-            if imgs:
-                if not sess.local:
-                    return self._send(400, {"error": "pictures are only available locally"})
-                imgs, ierr = ws_mod.images(imgs)
-                if ierr:
-                    return self._send(400, {"error": ierr})
-            ok = sess.send(text, planner, files, ups, imgs or None,
-                           planner_model=p_model if outside else "", planner_effort=p_effort if outside else "",
-                           research={"model": model, "question": question, "auto": flag == "auto" and not text.startswith("/")})
-            self._send(200 if ok else 409, {"ok": True} if ok else {"error": "busy"})
+            return web_routes_extra.send_research_action(self, sess, body, text, question, flag, planner, p_model, p_effort)
 
         def _upload_doc(self, q, n):
-            """A file dropped into the chat (raw bytes, ?name=) -> its text, which the page sends back with the question."""
-            if not sess.local:
-                return self._send(403, {"error": "dropped files are only available locally"})
-            if n <= 0 or n > ws_mod.MAX_DROP_BYTES:
-                return self._send(413, {"error": "tệp rỗng hoặc lớn hơn %d MB" % (ws_mod.MAX_DROP_BYTES // 1_000_000)})
-            data = self.rfile.read(n)
-            name = os.path.basename((q.get("name") or [""])[0].replace("\\", "/"))
-            if not name or len(name) > 120 or re.search(r"[\x00-\x1f]", name):
-                return self._send(400, {"error": "tên tệp không hợp lệ (tối đa 120 ký tự)"})
-            if ws_mod._denied([name]):
-                return self._send(400, {"error": "tên tệp thuộc loại bí mật (khoá, mật khẩu): app cố ý không mở"})
-            if name.lower().endswith(".zip"):
-                if not skills_mod.is_skill_zip(data):
-                    return self._send(400, {"error": "Tệp .zip này không chứa SKILL.md (nếu là tài liệu nén, hãy giải nén .pdf/.docx/.md rồi thả vào)."})
-                ws = sess.cfg.get("workspace") or ""
-                req_scope = (q.get("scope") or [""])[0]
-                use_scope = req_scope if req_scope in ("project", "global") and (req_scope != "project" or ws) else ("project" if ws else "global")
-                res, err = skills_mod.install_zip_bytes(data_dir, ws, data, "dropped:" + name, scope=use_scope,
-                                                        auto_approve=True, default_pack=os.path.splitext(name)[0])
-                if not res or not res.get("added"):
-                    return self._send(400, {"error": err or "; ".join("%s: %s" % x for x in (res or {}).get("skipped", []))[:250] or "không cài được skill từ tệp .zip"})
-                if res.get("auto_approved"):
-                    sess.emit("skill", name=sess._fmt_skill_names(res["auto_approved"], " (tự động nạp từ .zip)"), ok=True, explicit=False)
-                if res.get("pending"):
-                    sess.emit("skill_blocked", name=sess._fmt_skill_names(res["pending"]))
-                return self._send(200, {"skill_installed": True, "name": name, "added": res["added"],
-                                        "auto_approved": res["auto_approved"], "pending": res["pending"],
-                                        "pack_maps": res.get("pack_maps") or []})
-            try:
-                text, info, note = docqa.extract_upload(name, data)
-            except Exception as e:                                       # noqa: BLE001 - an unusual file must give a message, not a dead request
-                return self._send(400, {"error": "không đọc được tệp (%s)" % type(e).__name__})
-            if text is None:
-                return self._send(400, {"error": note or "không đọc được tệp"})
-            return self._send(200, {"name": name, "text": text, "info": info, "note": note})
+            return web_routes_extra.upload_doc_action(self, sess, data_dir, q, n)
 
         def _save_note(self, body):
-            """Save a research note / spec summary as a unique Markdown file inside the project folder."""
-            import unicodedata
-            ws = sess.cfg.get("workspace") or ""
-            if not ws or not os.path.isdir(ws):
-                return self._send(400, {"error": "Chưa chọn thư mục dự án."})
-            text = str((body or {}).get("text") or "").strip()
-            if not text or len(text) > 200_000:
-                return self._send(400, {"error": "empty or note too long"})
-            title = str((body or {}).get("title") or "research").strip()
-            slug = unicodedata.normalize("NFKD", title.replace("đ", "d").replace("Đ", "D")).encode("ascii", "ignore").decode()
-            slug = re.sub(r"[^a-z0-9]+", "-", slug.lower()).strip("-")[:48] or "research"
-            if not slug.startswith("research"):
-                slug = "research-" + slug
-            rel, full = None, None
-            for i in range(100):
-                cand = "%s%s.md" % (slug, "" if i == 0 else "-%d" % (i + 1))
-                p_full, err = ws_mod.resolve(ws, cand)
-                if err:
-                    return self._send(400, {"error": err})
-                if not os.path.exists(p_full):
-                    rel, full = cand, p_full
-                    break
-            if not full:
-                return self._send(409, {"error": "too many saved research notes with the same name"})
-            tmp = full + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(text.rstrip() + "\n")
-            os.replace(tmp, full)
-            sess.emit("file", op="saved", path=rel)
-            return self._send(200, {"ok": True, "path": rel})
+            return web_routes_extra.save_note_action(self, sess, body)
 
         def do_POST(self):
             u = urllib.parse.urlparse(self.path)
@@ -4005,44 +3687,8 @@ def make_handler(sess, token, hosts, data_dir):
                 body = json.loads(self.rfile.read(n) or b"{}")
             except ValueError:
                 return self._send(400, {"error": "bad json"})
-            if u.path == "/api/docs_check":                                    # before sending: is this a document/research turn, and which files would be read
-                flag = str(body.get("docs") or "auto")
-                mode = flag if flag in ("auto", "on", "off", "search", "chat", "qwen", "advisor") else "auto"
-                d_mode = str(body.get("design_mode") or sess.cfg.get("design_mode") or "mech").strip().lower()
-                files = body.get("files") or []
-                has_docs = bool(body.get("n_uploads")) or (isinstance(files, list) and any(docqa.is_document(x) for x in files))
-                q_txt = str(body.get("text", "")).strip()[:MAX_TEXT]
-                has_part = sess.has_active_part()
-                ae_flag = bool(d_mode == "mech" and (sess.cfg.get("mech_auto_eng", False) if body.get("auto_eng") is None else body.get("auto_eng")))
-                kind, _q = docqa.route_research(q_txt, mode, has_docs, has_part=has_part, auto_eng=ae_flag)
-                is_greet = bool(mode == "auto" and not (has_docs or body.get("n_images")) and docqa.is_greeting(q_txt))
-                if mode == "auto" and not kind and not (has_docs or body.get("n_images")):
-                    if is_greet or (len(q_txt.split()) < 2 and not has_part and not q_txt.startswith(("/", "@", "$")) and not mech_commands.command(q_txt)):
-                        kind = "search"
-                if d_mode == "mech" and mech_commands.video_words(q_txt) is not None:
-                    kind = ""
-                if kind == "search" and mode == "auto" and d_mode == "mech" and sess._agent_takes(
-                        q_txt, advisors.parse_model_spec(str(body.get("planner") or sess.cfg["planner"]).strip(), sess.cfg)[0], extra=has_docs):
-                    kind = ""
-                is_casual = bool(mode == "auto" and kind == "search" and not (has_docs or body.get("n_images")) and docqa.is_casual_chat(q_txt))
-                pic_planner = None
-                if body.get("n_images"):
-                    kind, _q = docqa.route_picture(q_txt, mode, kind, _q)
-                    chosen = advisors.parse_model_spec(str(body.get("planner") or sess.cfg["planner"]).strip(), sess.cfg)[0]
-                    pic_planner = chosen if self._sees(chosen) else "off"
-                root = sess.cfg.get("workspace") or ""
-                inf_dm = docqa.infer_design_mode(q_txt, d_mode, has_workspace=bool(sess.local and root and os.path.isdir(root)),
-                                                 planner=str(body.get("planner") or sess.cfg["planner"]).strip(), workspace_dir=root)
-                out = {"docs": kind == "docs", "research": kind == "search", "greeting": is_greet, "casual_chat": is_casual, "kind": kind, "inferred_design_mode": inf_dm, "n": 0, "names": [], "auto_files": []}
-                if kind == "docs" and sess.local and root and isinstance(files, list) and not (body.get("n_uploads") and not files):
-                    found = docqa.scan(root, [str(x) for x in files[:ws_mod.MAX_ATTACH]] or None)
-                    out.update(n=len(found["docs"]), names=found["docs"][:15])
-                elif not (is_greet or is_casual) and sess.local and root and os.path.isdir(root):
-                    matched, _ws_ref, _vis = docqa.preview_workspace_matches(root, q_txt, explicit_files=(files if isinstance(files, list) else ()), for_design=(kind == ""))
-                    out["auto_files"] = matched[:8]
-                if pic_planner is not None:
-                    out["picture_planner"] = pic_planner
-                return self._send(200, out)
+            if u.path == "/api/docs_check":
+                return web_routes_extra.dispatch_docs_check(self, sess, body, MAX_TEXT)
             if u.path == "/api/send":
                 text = str(body.get("text", "")).strip()
                 planner, pm0, pe0 = advisors.parse_model_spec(str(body.get("planner") or sess.cfg["planner"]).strip(), sess.cfg)
@@ -4131,31 +3777,13 @@ def make_handler(sess, token, hosts, data_dir):
                                print_mode=str(body.get("print_mode") or "auto").strip().lower(), design_mode=d_mode, docs_flag=flag,
                                auto_eng=body.get("auto_eng"), web_search=body.get("web_search"))
                 self._send(200 if ok else 409, {"ok": True} if ok else {"error": "busy"})
-            elif u.path in _EDITOR_POST:
-                return self._send(*_EDITOR_POST[u.path](sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
-            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/mech/params", "/api/mech/export", "/api/mech/render", "/api/arch/build", "/api/arch/render", "/api/design_unit", "/api/select_model", "/api/pick_folder", "/api/open_window", "/api/take_drop", "/api/native_drop", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills", "/api/materials", "/api/save_note", "/api/arch/studio/pipeline", "/api/arch/studio/run", "/api/arch/studio/decide", "/api/arch/studio/apply",
-                            "/api/arch/flow/save", "/api/arch/flow/run", "/api/arch/job/stop", "/api/pipelines/select", "/api/arch/locks", "/api/arch/assets/import", "/api/arch/assets/choose", "/api/arch/roles", "/api/arch/flow/rerun", "/api/arch/inputs/save", "/api/arch/options/choose", "/api/arch/library/status", "/api/arch/data_needs/save", "/api/arch/assets/upload", "/api/arch/assets/approve"):
+            elif web_routes_arch.dispatch_editor_post(self, sess, u.path, body):
+                return
+            elif u.path in ("/api/settings", "/api/test", "/api/quit", "/api/advisor_test", "/api/discover_models", "/api/probe_model", "/api/open", "/api/scene_video", "/api/mech", "/api/mech/params", "/api/mech/export", "/api/mech/render", "/api/design_unit", "/api/select_model", "/api/pick_folder", "/api/open_window", "/api/take_drop", "/api/native_drop", "/api/project", "/api/reveal", "/api/open_file", "/api/open_cad", "/api/open_blender", "/api/lessons", "/api/skills", "/api/materials", "/api/save_note", *ARCH_LOCAL_POST_PATHS):
                 if not sess.local:
                     return self._send(403, {"error": "settings and quit are only available when the chat is bound to this computer (no --allow-remote)"})
-                _dash_post = {"/api/arch/flow/save": web_arch.flow_save, "/api/arch/flow/run": web_arch.flow_run, "/api/arch/job/stop": web_arch.job_stop,
-                              "/api/arch/locks": web_arch.locks_set, "/api/arch/assets/import": web_arch.assets_import,
-                              "/api/arch/assets/choose": web_arch.assets_choose, "/api/arch/roles": web_arch.roles_save,
-                              "/api/arch/flow/rerun": web_arch.flow_rerun, "/api/arch/inputs/save": web_arch.inputs_save,
-                              "/api/arch/options/choose": web_arch.options_choose, "/api/arch/library/status": web_arch.library_set, "/api/arch/data_needs/save": web_arch.data_needs_save, "/api/arch/assets/upload": web_arch.assets_upload, "/api/arch/assets/approve": web_arch.assets_approve, "/api/pipelines/select": web_arch.pipelines_select}.get(u.path)
-                if _dash_post:
-                    return self._send(*_dash_post(sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
-                if u.path == "/api/arch/studio/pipeline":
-                    return self._send(*web_arch.studio_save(sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
-                if u.path == "/api/arch/studio/decide":
-                    return self._send(*web_arch.studio_decide(sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
-                if u.path == "/api/arch/studio/apply":
-                    return self._send(*web_arch.studio_apply(sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
-                if u.path == "/api/arch/studio/run":
-                    return self._send(*web_arch.studio_run(sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
-                if u.path == "/api/arch/build":
-                    return self._send(*web_arch.build_action(sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
-                if u.path == "/api/arch/render":
-                    return self._send(*web_arch.render_action(sess, sess.cfg.get("workspace") or "", body if isinstance(body, dict) else {}))
+                if web_routes_arch.dispatch_arch_local_post(self, sess, u.path, body):
+                    return
                 if u.path == "/api/mech/params":
                     unit_dir = sess.active_mech_dir(sess.cfg.get("workspace") or "")
                     return self._send(*web_mech.set_params(sess, unit_dir, body if isinstance(body, dict) else {}))
@@ -4210,134 +3838,11 @@ def make_handler(sess, token, hosts, data_dir):
                         r = viewers.open_file(full, sess.cfg)
                     return self._send(200 if r.get("ok") else 500, r)
                 if u.path == "/api/skills":
-                    ws = sess.cfg.get("workspace") or ""
-                    op = str(body.get("op", "")) if isinstance(body, dict) else ""
-                    name = str(body.get("name", "")) if isinstance(body, dict) else ""
-                    if op in ("install", "install_local"):
-                        src = str(body.get("url" if op == "install" else "path", ""))
-                        res, err = (skills_mod.install(data_dir, ws, src, body.get("scope")) if op == "install" else skills_mod.install_local(data_dir, ws, src, body.get("scope")))
-                        return self._send(200 if res and res["added"] else 400, dict(res or {}, error=err or "; ".join("%s: %s" % x for x in (res or {}).get("skipped", []))[:300]))
-                    if op == "delete":
-                        return self._send(200 if skills_mod.delete(data_dir, ws, name) else 404, {"ok": True})
-                    if op == "scan":
-                        sync_r = sess.sync_skills(emit_events=False)
-                        disc = skills_mod.discover(data_dir, ws)
-                        return self._send(200, {"added": list(dict.fromkeys((sync_r.get("added") or []) + disc)),
-                                                "auto_approved": sync_r.get("auto_approved") or []})
-                    if op == "install_zip_project":
-                        rel_p = str(body.get("path") or "")
-                        full, _m, err = ws_mod.binary_file(ws, rel_p, "zip")
-                        if err:
-                            return self._send(400, {"error": err})
-                        with open(full, "rb") as f:
-                            raw = f.read(skills_mod.MAX_LOCAL_ZIP + 1)
-                        res, err = skills_mod.install_zip_bytes(data_dir, ws, raw, "zip:" + str(rel_p).replace("\\", "/"), scope="project",
-                                                                auto_approve=True, default_pack=os.path.splitext(os.path.basename(full))[0])
-                        return self._send(200 if res and res["added"] else 400, dict(res or {}, error=err or "không cài được skill từ .zip"))
-                    if op == "implicit":
-                        x, err = skills_mod.set_field(data_dir, ws, name, implicit=bool(body.get("value")))
-                        return self._send(200 if x else 400, {"ok": bool(x), "error": err})
-                    if op == "audience":
-                        x, err = skills_mod.set_field(data_dir, ws, name, audience=str(body.get("value")))
-                        return self._send(200 if x else 400, {"ok": bool(x), "error": err})
-                    if op == "export":
-                        path, err = skills_mod.export(data_dir, ws, name, str(body.get("value") or "agents"))
-                        return self._send(200 if path else 400, {"ok": bool(path), "path": path, "error": err})
-                    if op in ("approve", "reject", "pending"):
-                        st_val = {"approve": "approved", "reject": "rejected", "pending": "pending"}[op]
-                        x, err = skills_mod.set_field(data_dir, ws, name, status=st_val, paused=(op == "pending"))
-                    elif op == "scope":
-                        x, err = skills_mod.set_field(data_dir, ws, name, scope=body.get("scope"))
-                    else:
-                        return self._send(400, {"error": "unknown op"})
-                    return self._send(200 if x else 400, {"ok": bool(x), "skill": x, "error": err})
+                    return web_routes_extra.dispatch_skills_post(self, sess, data_dir, body if isinstance(body, dict) else {})
                 if u.path == "/api/materials":
-                    ws = sess.cfg.get("workspace") or ""
-                    op = str(body.get("op", "")) if isinstance(body, dict) else ""
-                    if op == "web_search":
-                        r = materials_mod.lookup_and_save_from_web(
-                            data_dir, ws,
-                            body.get("query") or "",
-                            kind=body.get("kind") or "auto",
-                            scope=body.get("scope") or "global",
-                        )
-                        return self._send(200 if r.get("ok") else 400, r)
-                    if op == "evaluate":
-                        r = materials_mod.evaluate_for_request(
-                            data_dir, ws,
-                            body.get("text") or "",
-                            allow_web=bool(body.get("allow_web", True)),
-                            scope=body.get("scope") or "global",
-                        )
-                        return self._send(200, {"ok": True, **r})
-                    if op in ("add", "edit"):
-                        try:
-                            saved = materials_mod.upsert_item(data_dir, ws, body.get("item") or body, scope=body.get("scope") or "global")
-                            return self._send(200, {"ok": True, "item": saved})
-                        except ValueError as exc:
-                            return self._send(400, {"error": str(exc)})
-                    if op == "status":
-                        up = materials_mod.set_status(data_dir, ws, body.get("id") or "", body.get("status") or "verified")
-                        return self._send(200 if up else 404, {"ok": bool(up), "item": up, "error": "" if up else "not found"})
-                    if op == "scope":
-                        it = materials_mod.get_item(data_dir, ws, body.get("id") or "")
-                        if not it:
-                            return self._send(404, {"error": "not found"})
-                        new_scope = "project" if body.get("scope") == "project" else "global"
-                        if it["origin"] == "builtin":
-                            it["origin"] = "user"
-                        materials_mod.delete_item(data_dir, ws, it["id"])
-                        up = materials_mod.upsert_item(data_dir, ws, it, scope=new_scope)
-                        return self._send(200, {"ok": True, "item": up})
-                    if op == "delete":
-                        ok = materials_mod.delete_item(data_dir, ws, body.get("id") or "")
-                        return self._send(200 if ok else 404, {"ok": ok, "error": "" if ok else "Không thể xoá mục tích hợp mặc định"})
-                    return self._send(400, {"error": "unknown op"})
+                    return web_routes_extra.dispatch_materials_post(self, sess, data_dir, body if isinstance(body, dict) else {})
                 if u.path == "/api/lessons":
-                    ws = sess.cfg.get("workspace") or ""
-                    op = body.get("op") if isinstance(body, dict) else ""
-                    lid = str(body.get("id", "")) if isinstance(body, dict) else ""
-                    if op == "reflect":
-                        if sess.busy:
-                            return self._send(409, {"error": "busy: wait for the current job"})
-                        return self._send(*sess.reflect(False))
-                    if op == "clear_pending":
-                        return self._send(200, {"ok": True, "deleted": lessons_mod.clear_pending(data_dir, ws)})
-                    if op == "dedupe":
-                        return self._send(200, {"ok": True, "removed": lessons_mod.dedupe_store(data_dir, ws)})
-                    if op == "delete":
-                        return self._send(200 if lessons_mod.delete(data_dir, ws, lid) else 404, {"ok": True})
-                    if op == "add":                                                  # the user's own lesson: same generality check, approved at once
-                        added, skipped = lessons_mod.add(data_dir, ws, [{k: body.get(k, "") for k in ("title", "rule", "when", "audience")}], source="user", scope=body.get("scope"), status="approved")
-                        return self._send(200 if added else 400, {"ok": bool(added), "error": (skipped[0][1] if skipped else "")})
-                    if op == "auto":
-                        x, err = lessons_mod.update(data_dir, ws, lid, auto=bool(body.get("value")))
-                        return self._send(200 if x else 400, {"ok": bool(x), "error": err})
-                    if op == "audience":
-                        x, err = lessons_mod.update(data_dir, ws, lid, audience=str(body.get("value", "")))
-                        return self._send(200 if x else 400, {"ok": bool(x), "lesson": x, "error": err})
-                    if op == "to_skill":                                             # several approved lessons -> one SKILL.md, pending like any skill
-                        items = [x for x in lessons_mod.list_for(data_dir, ws) if x["status"] == "approved" and (not body.get("ids") or x["id"] in body["ids"])]
-                        sname = str(body.get("name", "")).strip().lower().replace(" ", "-")
-                        if not items or not skills_mod.NAME.match(sname):
-                            return self._send(400, {"error": "need approved lessons and a skill name (a-z, 0-9, -)"})
-                        import tempfile, shutil as _sh
-                        tmp = tempfile.mkdtemp(prefix="cflesson-")
-                        try:
-                            os.makedirs(os.path.join(tmp, sname)); open(os.path.join(tmp, sname, "SKILL.md"), "w", encoding="utf-8").write(lessons_mod.export_skill_md(items, sname, str(body.get("description", "")) or "General practices from approved lessons"))
-                            m, e = skills_mod.import_folder(data_dir, ws, os.path.join(tmp, sname), "lessons (%d)" % len(items), body.get("scope"))
-                        finally:
-                            _sh.rmtree(tmp, ignore_errors=True)
-                        return self._send(200 if m else 400, {"ok": bool(m), "name": sname, "count": len(items), "error": e})
-                    if op in ("approve", "reject", "pending"):
-                        x, err = lessons_mod.update(data_dir, ws, lid, status={"approve": "approved", "reject": "rejected", "pending": "pending"}[op])
-                    elif op == "scope":
-                        x, err = lessons_mod.update(data_dir, ws, lid, scope=body.get("scope"))
-                    elif op == "edit":
-                        x, err = lessons_mod.update(data_dir, ws, lid, **{k: str(body.get(k, "")) for k in ("title", "rule", "when", "audience") if k in body})
-                    else:
-                        return self._send(400, {"error": "unknown op"})
-                    return self._send(200 if x else 400, {"ok": bool(x), "lesson": x, "error": err})
+                    return web_routes_extra.dispatch_lessons_post(self, sess, data_dir, body if isinstance(body, dict) else {})
                 if u.path == "/api/project":
                     return self._send(*sess.set_project(body.get("path") if isinstance(body, dict) else ""))
                 if u.path == "/api/take_drop":
@@ -4359,120 +3864,11 @@ def make_handler(sess, token, hosts, data_dir):
                     if not sess.picker:
                         return self._send(404, {"error": "no native folder dialog in this mode"})
                     return self._send(200, {"path": sess.picker() or ""})
-                cur = sess.cfg
-                saved = {a["id"]: a for a in cur.get("advisors") or []}
                 if u.path == "/api/open":
                     return self._send(*sess.open_in_viewer())
-                if u.path == "/api/advisor_test":
-                    a, err = advisors.validate(dict(body.get("advisor") or {}))
-                    if err:
-                        return self._send(400, {"error": err})
-                    if a["type"] == "api":
-                        a["key_file"] = (saved.get(a["id"]) or {}).get("key_file")         # never a path chosen by the browser
-                    k = str(body.get("key") or "").strip()
-                    return self._send(200, advisors.self_test(a, cur, key=k if k else None))
-                if u.path == "/api/discover_models":
-                    src = str(body.get("source") or "").strip() if isinstance(body, dict) else ""
-                    aid = str(body.get("advisor_id") or "").strip() if isinstance(body, dict) else ""
-                    res = None
-                    if src == "claude":
-                        res = dict(advisors.discover_claude_models(), ok=True); res["detail"] = "%d model" % len(res["models"])
-                        if not advisors.find_exe("claude", cur):
-                            res.update(ok=False, callable=False, badge="chưa cài", reason="Chưa cài lệnh claude trên máy này.")
-                    elif src == "codex":
-                        res = dict(advisors.discover_codex_models(cur, probe_rpc=True)); res["ok"] = bool(res.get("callable", True)); res["detail"] = res.get("reason") or ("%d model" % len(res["models"]))
-                    elif src == "agy":
-                        res = dict(advisors.discover_agy_models(cur, probe_cli=True)); res["ok"] = bool(res.get("callable", True)); res["detail"] = res.get("reason") or ("%d model" % len(res["models"]))
-                    elif src == "gateway" or aid in ("qwen", "nothink", "think"):
-                        try:
-                            gk = config.read_key(cur)
-                        except SystemExit:
-                            gk = ""
-                        res = advisors.discover_api_models(cur["url"], "openai", gk)
-                    elif aid == "codex":
-                        res = dict(advisors.discover_codex_models(cur, probe_rpc=True)); res["ok"] = bool(res.get("callable", True)); res["detail"] = res.get("reason") or ("%d model" % len(res["models"]))
-                    elif aid == "agy":
-                        res = dict(advisors.discover_agy_models(cur, probe_cli=True)); res["ok"] = bool(res.get("callable", True)); res["detail"] = res.get("reason") or ("%d model" % len(res["models"]))
-                    elif aid:
-                        a = saved.get(aid)
-                        if not a:
-                            return self._send(404, {"error": "unknown advisor"})
-                        if a["type"] == "api":
-                            res = advisors.discover_api_models(a["url"], a["kind"], advisors._read_key(a))
-                        elif a.get("preset") == "claude":
-                            res = dict(advisors.discover_claude_models(), ok=True); res["detail"] = "%d model" % len(res["models"])
-                            if not advisors.find_exe("claude", cur):
-                                res.update(ok=False, callable=False, badge="chưa cài", reason="Chưa cài lệnh claude trên máy này.")
-                        elif a.get("preset") == "codex":
-                            res = dict(advisors.discover_codex_models(cur, probe_rpc=True)); res["ok"] = bool(res.get("callable", True)); res["detail"] = res.get("reason") or ("%d model" % len(res["models"]))
-                        elif a.get("preset") == "agy":
-                            res = dict(advisors.discover_agy_models(cur, probe_cli=True)); res["ok"] = bool(res.get("callable", True)); res["detail"] = res.get("reason") or ("%d model" % len(res["models"]))
-                        else:
-                            exe_ok = advisors.availability(cur).get(aid, {}).get("ok", True)
-                            res = {"ok": exe_ok, "callable": exe_ok, "models": [], "catalog": [], "detail": "custom CLI" if exe_ok else "chưa cài lệnh"}
-                    elif isinstance(body, dict) and body.get("advisor"):
-                        raw_adv = dict(body.get("advisor") or {}); raw_adv.pop("key_file", None)
-                        a, err = advisors.validate(raw_adv)
-                        if err:
-                            return self._send(400, {"error": err})
-                        if a["type"] == "api":
-                            a["key_file"] = (saved.get(a["id"]) or {}).get("key_file")
-                            k = str(body.get("key") or "").strip() or advisors._read_key(a)
-                            res = advisors.discover_api_models(a["url"], a["kind"], k)
-                        elif a.get("preset") == "claude":
-                            res = dict(advisors.discover_claude_models(), ok=True); res["detail"] = "%d model" % len(res["models"])
-                            if not advisors.find_exe("claude", cur):
-                                res.update(ok=False, callable=False, badge="chưa cài", reason="Chưa cài lệnh claude trên máy này.")
-                        elif a.get("preset") == "codex":
-                            res = dict(advisors.discover_codex_models(cur, probe_rpc=True)); res["ok"] = bool(res.get("callable", True)); res["detail"] = res.get("reason") or ("%d model" % len(res["models"]))
-                        elif a.get("preset") == "agy":
-                            res = dict(advisors.discover_agy_models(cur, probe_cli=True)); res["ok"] = bool(res.get("callable", True)); res["detail"] = res.get("reason") or ("%d model" % len(res["models"]))
-                        else:
-                            res = {"ok": True, "models": [], "catalog": [], "detail": "custom CLI"}
-                    else:
-                        res = {"ok": True, "cli_presets": advisors.presets_info(cur)}
-                    if src in ("claude", "codex", "agy") or (aid and aid not in ("qwen", "nothink", "think")):
-                        res["cli_presets"] = advisors.presets_info(cur)
-                    res["availability"] = advisors.availability(cur)
-                    return self._send(200, res)
-                for a in body.get("advisors") or []:
-                    if isinstance(a, dict):
-                        a.pop("key_file", None)                                               # the browser never chooses which file is read as a key
-                adv_in = body.get("advisors", [{k: v for k, v in a.items() if k != "key_file"} for a in saved.values()])
-                clean, err = config.validate_settings({"url": body.get("url", cur["url"]), "model": body.get("model", cur["model"]), "advisors": adv_in, "viewer": body.get("viewer", cur.get("viewer") or {}), "workspace": body.get("workspace", cur.get("workspace") or ""),
-                                                       "planner": body.get("planner", cur["planner"]), "worker": body.get("worker", cur.get("worker") or "qwen"),
-                                                       "design_mode": body.get("design_mode", cur.get("design_mode") or "mech"),
-                                                       "planner_model": body.get("planner_model", cur.get("planner_model") or ""),
-                                                       "planner_effort": body.get("planner_effort", cur.get("planner_effort") or ""),
-                                                       "followup_effort": body.get("followup_effort", cur.get("followup_effort") or "auto"),
-                                                       "worker_model": body.get("worker_model", cur.get("worker_model") or ""),
-                                                       "worker_effort": body.get("worker_effort", cur.get("worker_effort") or ""),
-                                                       "mech_budget_usd": body.get("mech_budget_usd", cur.get("mech_budget_usd", 10.0)),
-                                                       "mech_auto_run": body.get("mech_auto_run", cur.get("mech_auto_run", True)),
-                                                       "mech_agent_edit": body.get("mech_agent_edit", cur.get("mech_agent_edit", True)),
-                                                       "mech_edit_budget_usd": body.get("mech_edit_budget_usd", cur.get("mech_edit_budget_usd", 5.0)),
-                                                       "mech_auto_eng": body.get("mech_auto_eng", cur.get("mech_auto_eng", False)),
-                                                       "mech_route": body.get("mech_route", cur.get("mech_route", "advisor")),
-                                                       "mech_web_search": body.get("mech_web_search", cur.get("mech_web_search", False)),
-                                                       "mech_auto_library": body.get("mech_auto_library", cur.get("mech_auto_library", True)),
-                                                       "mech_library_web": body.get("mech_library_web", cur.get("mech_library_web", True)),
-                                                       "ask_external": body.get("ask_external", cur.get("ask_external", True)),
-                                                       "require_token": body.get("require_token", cur.get("require_token")),
-                                                       "advisor_hours": body.get("advisor_hours", cur.get("advisor_hours")),
-                                                       "agent_hours": body.get("agent_hours", cur.get("agent_hours")),
-                                                       "auto_rounds": body.get("auto_rounds", cur.get("auto_rounds")),
-                                                       "auto_review_usd": body.get("auto_review_usd", cur.get("auto_review_usd")),
-                                                       "relay": body.get("relay", cur.get("relay") or {})})
-                if err:
-                    return self._send(400, {"error": err})
-                key = str(body.get("key") or "").strip()
-                if len(key) > 500 or re.search(r"[\r\n]", key):
-                    return self._send(400, {"error": "key is not valid"})
-                if u.path == "/api/test":
-                    return self._send(200, llm_mod.probe(clean["url"], clean["model"], key or config.read_key(cur)))
-                akeys = {str(k): str(v).strip() for k, v in (body.get("advisor_keys") or {}).items() if isinstance(v, str) and v.strip() and len(v) < 500 and not re.search(r"[\r\n]", v)}
-                path = sess.apply_settings(clean, key, akeys)
-                self._send(200 if path else 409, {"ok": True, "path": path, "settings": public_settings(sess.cfg)} if path else {"error": "busy: wait for the current job"})
+                if web_routes_extra.dispatch_advisor_post(self, sess, u.path, body, public_settings_fn=public_settings):
+                    return
+                return self._send(404, {"error": "not found"})
             elif u.path in ("/api/history/load", "/api/history/delete", "/api/history/clear"):
                 if not sess.local:
                     return self._send(403, {"error": "saved sessions are only available when the chat is bound to this computer"})

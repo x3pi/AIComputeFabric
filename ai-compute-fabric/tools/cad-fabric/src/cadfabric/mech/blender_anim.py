@@ -13,6 +13,26 @@ import tempfile
 import bpy
 from mathutils import Quaternion, Vector
 
+_TUNABLES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "arch_libraries", "tunables")
+_KW_CACHE = None
+_TN_CACHE = None
+
+
+def _has_kw(text: str, group: str) -> bool:
+    global _KW_CACHE
+    if _KW_CACHE is None:
+        with open(os.path.join(_TUNABLES_DIR, "keyword_rules.json"), encoding="utf-8") as f:
+            _KW_CACHE = (json.load(f).get("groups") or {})
+    return any(k in text for k in (_KW_CACHE.get(group) or ()))
+
+
+def _tune_int(key: str, fallback: int) -> int:
+    global _TN_CACHE
+    if _TN_CACHE is None:
+        with open(os.path.join(_TUNABLES_DIR, "tunables.json"), encoding="utf-8") as f:
+            _TN_CACHE = (json.load(f).get("params") or {})
+    return int((_TN_CACHE.get(key) or {}).get("value", fallback))
+
 
 def _material(name, rgba, metallic=0.2, roughness=0.45):
     mat = bpy.data.materials.get(name)
@@ -157,25 +177,25 @@ def _part_material(part_name, custom_colors=None):
         return _material("mat_servo", (0.11, 0.12, 0.14, 1.0), 0.05, 0.45)
     if part_name.startswith("horn_"):
         return _material("mat_horn", (0.75, 0.16, 0.16, 1.0), 0.80, 0.28)
-    if any(k in low for k in ("pier_rc", "floor_slab", "floor_perimeter", "access_ramp", "grout_pad")):
+    if _has_kw(low, "mech.part.concrete"):
         return _material("mat_concrete", (0.73, 0.75, 0.77, 1.0), 0.0, 0.88)
     if "col_stage" in low:
         return _material("mat_col_slate", (0.23, 0.36, 0.50, 1.0), 0.52, 0.38)
-    if any(k in low for k in ("roof_skylight", "skylight")):
+    if _has_kw(low, "mech.part.skylight"):
         return _material("mat_skylight", (0.46, 0.73, 0.91, 1.0), 0.05, 0.18)
-    if any(k in low for k in ("roof_deck", "gable_fascia", "eave_fascia", "cladding")):
+    if _has_kw(low, "mech.part.cladding"):
         return _material("mat_cladding", (0.87, 0.89, 0.92, 1.0), 0.28, 0.42)
-    if any(k in low for k in ("roof_space_truss", "roof_purlin")):
+    if _has_kw(low, "mech.part.truss"):
         return _material("mat_galv_truss", (0.76, 0.80, 0.84, 1.0), 0.72, 0.30)
-    if any(k in low for k in ("pin_flag", "erection_", "gin_pole", "snub_strut", "safety_curb")):
+    if _has_kw(low, "mech.part.safety_flag"):
         return _material("mat_safety_orange", (0.89, 0.44, 0.14, 1.0), 0.25, 0.38)
-    if any(k in low for k in ("wear_pad", "antirot_key")):
+    if _has_kw(low, "mech.part.bronze_pad"):
         return _material("mat_bronze_pad", (0.78, 0.56, 0.22, 1.0), 0.32, 0.40)
-    if any(k in low for k in ("hyd_cyl", "winch_unit")):
+    if _has_kw(low, "mech.part.hydraulic"):
         return _material("mat_hyd_teal", (0.15, 0.30, 0.40, 1.0), 0.58, 0.32)
-    if any(k in low for k in ("col_baseplate", "base_stiffener", "collar_upper", "col_top_cap", "guy_collar", "spreader_arm", "pier_stay_bracket", "shear_lug", "girt_")):
+    if _has_kw(low, "mech.part.gunmetal_anim"):
         return _material("mat_gunmetal", (0.20, 0.23, 0.27, 1.0), 0.62, 0.36)
-    if any(k in low for k in ("cable_", "turnbuckle", "lock_pin", "anchor_bolt")):
+    if _has_kw(low, "mech.part.alloy_anim"):
         return _material("mat_alloy_steel", (0.83, 0.86, 0.90, 1.0), 0.88, 0.24)
     if "pallet_cargo" in low:
         return _material("mat_cardboard", (0.76, 0.54, 0.34, 1.0), 0.0, 0.85)
@@ -601,7 +621,7 @@ def _burn_overlay(frame_png, ass_text):
         f.write(ass_text)
     NOWIN = {"creationflags": 0x08000000} if os.name == "nt" else {}          # this script runs inside Blender: it cannot import cadfabric
     r = subprocess.run([exe, "-y", "-loglevel", "error", "-i", name, "-vf", "ass=overlay.ass", "-frames:v", "1", "overlay.png"],
-                       cwd=folder, capture_output=True, timeout=60, **NOWIN)
+                       cwd=folder, capture_output=True, timeout=_tune_int("mech.blender_anim.overlay.timeout_s", 60), **NOWIN)
     if r.returncode:
         return False
     os.replace(os.path.join(folder, "overlay.png"), frame_png)

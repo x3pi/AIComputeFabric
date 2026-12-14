@@ -158,8 +158,10 @@ def read_stream(r, act):
     return {"content": "".join(text)}, usage
 
 
-def probe(url, model="", key="", timeout=60):
+def probe(url, model="", key="", timeout=None):
     """Check an OpenAI-compatible endpoint without saving anything. -> {ok, models, detail}. Never raises."""
+    from . import tunables as _tn
+    timeout = _tn.get("llm.probe.timeout_s") if timeout is None else timeout
     base = url.split("/chat/completions")[0].rstrip("/")
     hdr = {"Authorization": "Bearer " + key} if key else {}
     models, detail = [], ""

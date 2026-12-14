@@ -223,7 +223,8 @@ def update(data_dir, project, lid, **kw):
         if kw["audience"] not in AUDIENCES:
             return None, "bad audience"
         x["audience"] = kw["audience"]
-    if any(k in kw for k in ("title", "rule", "when")):
+    from . import tunables as _tn
+    if any(k in kw for k in _tn.keywords("lessons.required_keys")):
         ok, why = check({"title": kw.get("title", x["title"]), "rule": kw.get("rule", x["rule"]), "when": kw.get("when", x.get("when", "")), "evidence": x.get("evidence", "")})
         if not ok:
             return None, why

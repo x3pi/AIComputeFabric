@@ -399,7 +399,8 @@ def apply_patch(plan, act):
     for q in act.get("parts") or []:
         if not isinstance(q, dict) or q.get("id") not in parts:
             errs.append("patch_plan: unknown part %r (use add_parts for a new one)" % (q.get("id") if isinstance(q, dict) else q)); continue
-        if "mirror_of" not in q and any(k in q for k in ("ops", "center_mm", "size_mm", "spec", "shape")):
+        from . import tunables as _tn
+        if "mirror_of" not in q and any(k in q for k in _tn.keywords("scene3d.non_derived_fields")):
             for dk in ("_derived_kind", "_mirror_from", "_offset_from"):
                 parts[q["id"]].pop(dk, None)
         for k, v in q.items():

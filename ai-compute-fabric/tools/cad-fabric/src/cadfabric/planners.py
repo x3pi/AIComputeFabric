@@ -34,8 +34,10 @@ def find_codex(cfg):
     return None
 
 
-def ask_codex(prompt, cfg, timeout=300, raw=False):
+def ask_codex(prompt, cfg, timeout=None, raw=False):
     """-> (text, err). Codex local."""
+    from . import tunables as _tn
+    timeout = _tn.get("planners.ask_codex.timeout_s") if timeout is None else timeout
     exe = find_codex(cfg)
     if not exe:
         return "", "codex CLI not found (install it and log in, or set codex_bin)"
@@ -52,8 +54,10 @@ def ask_codex(prompt, cfg, timeout=300, raw=False):
     return _result(r)
 
 
-def ask_relay(prompt, cfg, timeout=300):
+def ask_relay(prompt, cfg, timeout=None):
     """-> (text, err). Codex on another machine: `ssh host <codex> exec ... -` with the prompt on stdin (no files copied, nothing stored remotely)."""
+    from . import tunables as _tn
+    timeout = _tn.get("planners.ask_relay.timeout_s") if timeout is None else timeout
     rel = cfg.get("relay") or {}
     if not rel.get("host") or not rel.get("workdir"):
         return "", "relay.host and relay.workdir (an EMPTY folder on the remote machine, so Codex has nothing to read) must be configured"

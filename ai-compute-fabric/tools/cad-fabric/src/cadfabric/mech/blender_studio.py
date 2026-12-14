@@ -14,6 +14,17 @@ import tempfile
 import bpy
 from mathutils import Vector
 
+_KW_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "arch_libraries", "tunables", "keyword_rules.json")
+_KW_GROUPS = None
+
+
+def _has_kw(text: str, group: str) -> bool:
+    global _KW_GROUPS
+    if _KW_GROUPS is None:
+        with open(_KW_PATH, encoding="utf-8") as f:
+            _KW_GROUPS = (json.load(f).get("groups") or {})
+    return any(k in text for k in (_KW_GROUPS.get(group) or ()))
+
 
 def _hex(h):
     h = str(h or "#5E6873").lstrip("#")
@@ -38,17 +49,17 @@ def make_pbr_material(name, hex_c, mat_hint=""):
     bsdf = nt.nodes.get("Principled BSDF")
     up = (mat_hint or name).upper()
     metallic, roughness, transmission = 0.72, 0.36, 0.0
-    if any(k in up for k in ("GLASS", "TRANSP", "ACRYLIC")):
+    if _has_kw(up, "mech.studio.glass"):
         metallic, roughness, transmission = 0.0, 0.03, 0.90
-    elif any(k in up for k in ("CONCRETE", "FLOOR", "PED", "SLAB")):
+    elif _has_kw(up, "mech.studio.concrete"):
         metallic, roughness = 0.0, 0.82
-    elif any(k in up for k in ("PIN", "40CR", "CHROME", "SHAFT")):
+    elif _has_kw(up, "mech.studio.alloy_pin"):
         metallic, roughness = 1.0, 0.16
-    elif any(k in up for k in ("BRONZE", "BUSH", "BRASS", "COPPER")):
+    elif _has_kw(up, "mech.studio.bronze"):
         metallic, roughness = 0.95, 0.22
-    elif any(k in up for k in ("PLA", "PETG", "ABS", "NYLON", "RUBBER", "SAFETY", "YELLOW", "FLAG")):
+    elif _has_kw(up, "mech.studio.polymer_safety"):
         metallic, roughness = 0.05, 0.40
-    elif any(k in up for k in ("PV_", "SOLAR")):
+    elif _has_kw(up, "mech.studio.solar"):
         metallic, roughness = 0.08, 0.05
 
     bsdf.inputs["Base Color"].default_value = _hex(hex_c)

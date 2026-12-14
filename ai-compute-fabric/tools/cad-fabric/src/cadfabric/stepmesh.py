@@ -2,7 +2,18 @@
 Run as a separate process (`python -I stepmesh.py FILE`):
 prints JSON {size, faces:[{p:[x,y,z,...], i:[a,b,c,...], part:idx}], parts:[{id, color, size}]}.
 The browser draws it with three.js; no CAD code runs in the page (CSP forbids eval)."""
-import json, re, sys, zlib
+import json, os, re, sys, zlib
+
+_KW_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "arch_libraries", "tunables", "keyword_rules.json")
+_KW_GROUPS = None
+
+
+def _has_kw(text: str, group: str) -> bool:
+    global _KW_GROUPS
+    if _KW_GROUPS is None:
+        with open(_KW_PATH, encoding="utf-8") as f:
+            _KW_GROUPS = (json.load(f).get("groups") or {})
+    return any(k in text for k in (_KW_GROUPS.get(group) or ()))
 
 MAX_TRIANGLES = 280_000
 LEVELS = ((1.0, 0.30), (1.6, 0.50), (2.5, 0.85), (4.5, 1.5))  # (factor on chord tolerance, angular deflection): coarsen only if triangle budget exceeded
@@ -14,33 +25,33 @@ def _part_color(pid, xcaf_color):
         r, g, b = xcaf_color.toTuple()[:3]
         return "#%02x%02x%02x" % (max(0, min(255, int(round(r * 255)))), max(0, min(255, int(round(g * 255)))), max(0, min(255, int(round(b * 255)))))
     base = re.sub(r"_[lr]\d+.*$|_\d+$", "", pid.lower())
-    if any(k in base for k in ("servo", "motor")):
+    if _has_kw(base, "mech.part.servo"):
         return "#2f3542"
-    if any(k in base for k in ("pier_rc", "floor_slab", "floor_perimeter", "access_ramp", "grout_pad")):
+    if _has_kw(base, "mech.part.concrete"):
         return "#b9bec4"
     if "col_stage" in base:
         return "#3b5d80"
-    if any(k in base for k in ("roof_skylight", "skylight")):
+    if _has_kw(base, "mech.part.skylight"):
         return "#73b8e8"
-    if any(k in base for k in ("roof_deck", "gable_fascia", "eave_fascia", "cladding")):
+    if _has_kw(base, "mech.part.cladding"):
         return "#dde2e8"
-    if any(k in base for k in ("roof_space_truss", "roof_purlin")):
+    if _has_kw(base, "mech.part.truss"):
         return "#c2c9d1"
-    if any(k in base for k in ("wear_pad", "antirot_key")):
+    if _has_kw(base, "mech.part.bronze_pad"):
         return "#c78e38"
-    if any(k in base for k in ("pin_flag", "erection_", "gin_pole", "snub_strut", "safety_curb")):
+    if _has_kw(base, "mech.part.safety_flag"):
         return "#e27024"
-    if any(k in base for k in ("hyd_cyl", "winch")):
+    if _has_kw(base, "mech.part.hyd_short"):
         return "#274d66"
-    if any(k in base for k in ("col_baseplate", "base_stiffener", "collar_upper", "col_top_cap", "guy_collar", "spreader_arm", "stay_bracket", "shear_lug")):
+    if _has_kw(base, "mech.part.gunmetal_step"):
         return "#353c45"
-    if any(k in base for k in ("cable_", "turnbuckle", "screw", "bolt", "nut", "washer", "pin", "shaft", "bearing", "standoff")):
+    if _has_kw(base, "mech.part.alloy_step"):
         return "#b8c2cc"
-    if any(k in base for k in ("pcb", "regulator", "board")):
+    if _has_kw(base, "mech.part.pcb"):
         return "#216e4e"
     if "battery" in base:
         return "#2563eb"
-    if any(k in base for k in ("sensor", "cam")):
+    if _has_kw(base, "mech.part.sensor"):
         return "#0d9488"
     return PALETTE[zlib.crc32(base.encode("utf-8")) % len(PALETTE)]
 

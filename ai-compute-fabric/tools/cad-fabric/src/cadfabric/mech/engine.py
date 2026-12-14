@@ -2428,7 +2428,7 @@ def animate(project_dir, blender_exe, ffmpeg_exe, box_cls, frames=144, log=print
         r2 = subprocess.run([ffmpeg_exe, "-y", "-loglevel", "error", "-framerate", "24",
                              "-i", os.path.join(frames_dir, "frame_%04d.png"),
                              "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "19", "-movflags", "+faststart", mp4_tmp],
-                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300 + 2 * frames, **NOWIN)
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=_tn.get("mech.engine.animate_encode_base_s") + _tn.get("mech.engine.animate_encode_per_frame_s") * frames, **NOWIN)
         if r2.returncode != 0 or not os.path.isfile(mp4_tmp):
             raise RuntimeError("ffmpeg encoding failed: " + (r2.stderr or "")[-400:])
         os.replace(mp4_tmp, mp4_path)

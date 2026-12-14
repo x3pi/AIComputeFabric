@@ -149,9 +149,11 @@ def spec_for_item(item, variant=None):
     return spec
 
 
-def mesh_for_item(data_dir, item, timeout=120, variant=None):
+def mesh_for_item(data_dir, item, timeout=None, variant=None):
     """Host side: item -> (http_code, body). body = stepmesh JSON bytes (same format as /api/stepmesh) or {"error"}.
     Built once per (spec, builder version) and cached in <data_dir>/exports/matmesh-<hash>.json."""
+    from . import tunables as _tn
+    timeout = _tn.get("materials_3d.mesh_for_item.timeout_s") if timeout is None else timeout
     import hashlib
     import os
     import subprocess

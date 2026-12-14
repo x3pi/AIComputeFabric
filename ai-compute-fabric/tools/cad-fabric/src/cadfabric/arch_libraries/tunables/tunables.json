@@ -759,6 +759,30 @@
       "min": 0,
       "unit": "mm",
       "doc": "Cho phép kéo thả đặt món ra ngoài phòng (hành lang, ban công, sân…) miễn là cách một phòng của tầng không quá giá trị này; món được gán vào vùng/phòng gần nhất (arch/chat_edit.py::zone_at). Đặt 0 để bắt buộc phải nằm trong một phòng."
-    }
+    },
+    "advisors.discover_api_models.timeout_s": {"value": 15, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định cho discover_api_models()."},
+    "advisors.probe_id.timeout_s": {"value": 20, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định cho probe_id()."},
+    "advisors.ask.timeout_s": {"value": 300, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định cho advisors.ask()."},
+    "advisors.run_agy.timeout_s": {"value": 600, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định cho _run_agy()."},
+    "advisors.ask_metered.timeout_s": {"value": 600, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định cho ask_metered()."},
+    "advisors.chat_model.timeout_s": {"value": 900, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định cho chat_model()."},
+    "advisors.self_test.timeout_s": {"value": 90, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định cho self_test()."},
+    "advisors.public_web_search.timeout_s": {"value": 8, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định cho public_web_search()."},
+    "arch.sandbox.run.timeout_s": {"value": 600, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định cho ArchLocalBox.run()."},
+    "cq_backend.timeout_s": {"value": 120, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định cho CqWorker.__init__()."},
+    "llm.probe.timeout_s": {"value": 60, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định cho llm.probe()."},
+    "materials.web_search.timeout_s": {"value": 8, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định tìm vật liệu qua web."},
+    "materials_3d.mesh_for_item.timeout_s": {"value": 120, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định dựng mesh vật liệu 3D."},
+    "mech.agent.run.timeout_s": {"value": 3600, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định phiên làm việc mech/agent.py::run()."},
+    "mech.agent_tools.probe.timeout_s": {"value": 600, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định công cụ probe trong mech."},
+    "mech.blender_anim.overlay.timeout_s": {"value": 60, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout render phụ đề ffmpeg cho frame đầu blender_anim."},
+    "mech.engine.animate_encode_base_s": {"value": 300, "type": "int", "min": 10, "unit": "giây", "doc": "Thời gian cơ bản ffmpeg mã hóa video hoạt ảnh cơ khí."},
+    "mech.engine.animate_encode_per_frame_s": {"value": 2, "type": "int", "min": 0, "unit": "giây/khung", "doc": "Thời gian cộng thêm mỗi khung hình khi mã hóa video hoạt ảnh."},
+    "mech.sandbox.sh.timeout_s": {"value": 600, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định cho Box._sh()."},
+    "mech.sandbox.run.timeout_s": {"value": 600, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định cho Box.run()."},
+    "mech.sandbox.local_run.timeout_s": {"value": 600, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định cho LocalBox.run()."},
+    "mech.sandbox.workdir": {"value": "/home/cad/work", "type": "str", "doc": "Thư mục làm việc bên trong container Docker sandbox."},
+    "planners.ask_codex.timeout_s": {"value": 300, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định cho planners.ask_codex()."},
+    "planners.ask_relay.timeout_s": {"value": 300, "type": "int", "min": 1, "unit": "giây", "doc": "Timeout mặc định cho planners.ask_relay()."}
   }
 }

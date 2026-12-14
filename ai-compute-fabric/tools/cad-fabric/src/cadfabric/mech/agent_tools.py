@@ -523,8 +523,10 @@ class Tools:
             text += "\n  invalid: " + ", ".join(d["invalid"])
         return dict(d, text=text)
 
-    def probe(self, script, timeout=600):
-        rc, out = self._sandbox(str(script), "probe", max(10, min(900, int(timeout or 600))))
+    def probe(self, script, timeout=None):
+        from .. import tunables as _tn
+        t_val = _tn.get("mech.agent_tools.probe.timeout_s") if timeout is None else int(timeout)
+        rc, out = self._sandbox(str(script), "probe", max(10, min(900, int(t_val))))
         return "exit %d\n%s" % (rc, out[-9000:] or "(no output: print() what you want to see)")
 
     def preview(self, frames):

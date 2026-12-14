@@ -9,6 +9,28 @@ import json
 import os
 
 _REG = None
+_KW = None
+
+
+def keyword_groups() -> dict:
+    global _KW
+    if _KW is None:
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "arch_libraries", "tunables", "keyword_rules.json")
+        with open(p, encoding="utf-8") as f:
+            _KW = {k: tuple(v) for k, v in (json.load(f).get("groups") or {}).items()}
+    return _KW
+
+
+def keywords(group: str) -> tuple:
+    return keyword_groups()[group]
+
+
+def has_keyword(text: str, group: str) -> bool:
+    s = str(text or "")
+    for kw in keywords(group):
+        if kw in s:
+            return True
+    return False
 
 
 def registry() -> dict:

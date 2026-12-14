@@ -254,8 +254,10 @@ def discover_codex_models(cfg=None, home=None, probe_rpc=False):
     return out
 
 
-def discover_api_models(url, kind="openai", key="", timeout=15):
+def discover_api_models(url, kind="openai", key="", timeout=None):
     """Query `GET /models` on an OpenAI-compatible or Anthropic Messages API endpoint. Never raises."""
+    from . import tunables as _tn
+    timeout = _tn.get("advisors.discover_api_models.timeout_s") if timeout is None else timeout
     u = str(url or "").strip()
     if not re.match(r"^https?://[^\s\"'<>]{1,300}$", u):
         return {"ok": False, "models": [], "catalog": [], "detail": "invalid URL", "callable": False, "badge": "chưa cấu hình", "reason": "Chưa cấu hình URL API hợp lệ."}
@@ -537,8 +539,10 @@ def availability(cfg=None, home=None, scene_mode=True):
     return out
 
 
-def probe_id(cfg, llm, model_id, timeout=20):
+def probe_id(cfg, llm, model_id, timeout=None):
     """Run a live callability check for a single configured/built-in model id. -> {ok, callable, badge, detail, sec, availability}."""
+    from . import tunables as _tn
+    timeout = _tn.get("advisors.probe_id.timeout_s") if timeout is None else timeout
     av_all = availability(cfg)
     av = av_all.get(model_id)
     if av and not av.get("ok"):
@@ -567,7 +571,7 @@ def probe_id(cfg, llm, model_id, timeout=20):
         badge = "sẵn sàng"
     elif "not found" in low:
         badge = "chưa cài"
-    elif any(k in low for k in ("401", "403", "auth", "login", "unauthorized", "key")):
+    elif _tn.has_keyword(low, "advisors.auth_error"):
         badge = "lỗi đăng nhập / khoá"
     else:
         badge = "không gọi được"
@@ -721,8 +725,10 @@ def _read_key(a):
         return ""
 
 
-def ask(a, prompt, cfg=None, timeout=300, key=None, raw=False, skills=False):
+def ask(a, prompt, cfg=None, timeout=None, key=None, raw=False, skills=False):
     """-> (text, error). Never raises."""
+    from . import tunables as _tn
+    timeout = _tn.get("advisors.ask.timeout_s") if timeout is None else timeout
     try:
         with _tracked(a, timeout):
             if a["type"] == "api":
@@ -913,8 +919,10 @@ def clip_prompt(prompt, limit):
     return prompt[:head] + ("\n...[middle truncated (%d chars) to fit advisor limit]...\n" % omitted) + prompt[-tail:]
 
 
-def _run_agy(a, text, cfg=None, timeout=600, skills=False, images=None):
+def _run_agy(a, text, cfg=None, timeout=None, skills=False, images=None):
     """Run Antigravity CLI (`agy`) over NDJSON stream-json in an empty permission-locked tempdir. -> (text, error, usage)."""
+    from . import tunables as _tn
+    timeout = _tn.get("advisors.run_agy.timeout_s") if timeout is None else timeout
     try:
         with tempfile.TemporaryDirectory(prefix="cadfabric-agy-") as wd:
             argv, _ = cli_argv(a, cfg, wd, skills=skills)
@@ -966,7 +974,9 @@ def _run_agy(a, text, cfg=None, timeout=600, skills=False, images=None):
         return "", "%s: %s" % (type(e).__name__, str(e)[:160]), {}
 
 
-def ask_metered(a, prompt, cfg=None, timeout=600, system=None, images=None, max_tokens=None, temperature=0.2):
+def ask_metered(a, prompt, cfg=None, timeout=None, system=None, images=None, max_tokens=None, temperature=0.2):
+    from . import tunables as _tn
+    timeout = _tn.get("advisors.ask_metered.timeout_s") if timeout is None else timeout
     with _tracked(a, timeout) as act:
         res = _ask_metered(a, prompt, cfg, timeout, system, images, max_tokens, temperature, act=act)
         act.add_usage(a.get("model") or a.get("preset") or a.get("id") or "", res[2] if len(res) > 2 else None)
@@ -1150,8 +1160,10 @@ def can_search_web(cfg, model_id):
     return bool(adv and adv.get("type") == "cli" and adv.get("preset") in ("codex", "claude", "agy"))
 
 
-def chat_model(cfg, model_id, llm, system, user, timeout=900, max_tokens=4000, temperature=0.2, images=None, submodel=None, effort=None, web=None, vision=False):
+def chat_model(cfg, model_id, llm, system, user, timeout=None, max_tokens=4000, temperature=0.2, images=None, submodel=None, effort=None, web=None, vision=False):
     """Run any model from the unified pool (default Qwen gateway, custom API/CLI, Codex CLI) -> (text, usage)."""
+    from . import tunables as _tn
+    timeout = _tn.get("advisors.chat_model.timeout_s") if timeout is None else timeout
     base_id, sp_model, sp_eff = parse_model_spec(model_id, cfg) if isinstance(model_id, str) else (model_id, "", "")
     m_over = str((sp_model if submodel is None else submodel) or "").strip()
     e_over = str((sp_eff if effort is None else effort) or "").strip()
@@ -1419,8 +1431,10 @@ def _ask_cli(a, prompt, cfg, timeout, raw=False, skills=False):
     return out, ""
 
 
-def self_test(a, cfg=None, key=None, timeout=90):
+def self_test(a, cfg=None, key=None, timeout=None):
     """Ask the advisor a trivial question. -> {ok, detail, sec}."""
+    from . import tunables as _tn
+    timeout = _tn.get("advisors.self_test.timeout_s") if timeout is None else timeout
     t = time.time()
     text, err = ask(a, "Reply with the single word OK.", cfg, timeout, key)
     return {"ok": bool(text), "detail": ("answered: %r" % text[:40]) if text else err, "sec": round(time.time() - t, 1)}
@@ -1430,12 +1444,14 @@ def _strip_html(s):
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", urllib.parse.unquote(s or ""))).strip()
 
 
-def public_web_search(queries, max_results=4, timeout=8):
+def public_web_search(queries, max_results=4, timeout=None):
     """Fetch public engineering/patent/standard search snippets via urllib (no files/PII).
 
     Tries DuckDuckGo HTML results and falls back to English Wikipedia search API
     so callers always get clean `{query, title, url, snippet}` records without failing.
     """
+    from . import tunables as _tn
+    timeout = _tn.get("advisors.public_web_search.timeout_s") if timeout is None else timeout
     if isinstance(queries, str):
         queries = [queries]
     out, seen_urls = [], set()

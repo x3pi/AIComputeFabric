@@ -1021,9 +1021,11 @@ def lookup_and_save_from_web(
     kind="auto",
     scope="global",
     search_fn: Callable | None = None,
-    timeout=8,
+    timeout=None,
 ):
     """Search the Internet for a material or standard part, parse properties, and auto-save locally."""
+    from . import tunables as _tn
+    timeout = _tn.get("materials.web_search.timeout_s") if timeout is None else timeout
     q = str(query or "").strip()
     if not q:
         return {"ok": False, "error": "empty query"}
