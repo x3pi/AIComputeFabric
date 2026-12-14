@@ -19,7 +19,7 @@
     "sync_assets": "Cập nhật kho mẫu trước khi dựng",
     "run_critic": "Cho AI chấm điểm ảnh (tốn phí cố vấn ngoài)",
     "min_free_ram_gb": "RAM trống tối thiểu (GB) trước khi mở Blender",
-    "style": "Phong cách nội thất (để trống = theo hồ sơ)"
+    "style": "Phong cách thiết kế & nội thất (để trống = tự chọn theo hồ sơ)"
   },
   "param_choices": {
     "mode": {
@@ -30,8 +30,8 @@
   "steps": [
     {
       "id": "interior",
-      "name_vi": "Gói nội thất theo phong cách",
-      "short_vi": "Nội thất",
+      "name_vi": "Đề bài, phương án & phong cách thiết kế",
+      "short_vi": "Đề bài & phong cách",
       "role": "KTS_CT",
       "enabled": true,
       "pause_before": false,
@@ -42,7 +42,7 @@
         "style": ""
       },
       "params_help": {
-        "style": "id phong cách nội thất (trống = tự chọn theo loại công trình); chỉ chạy khi dự án chưa bật gói nội thất hoặc đổi phong cách"
+        "style": "Mã phong cách thiết kế & nội thất (để trống = tự chọn theo loại công trình); áp dụng gói phong cách & nội thất lên design_spec.json khi chưa bật hoặc khi đổi phong cách"
       }
     },
     {
@@ -340,7 +340,7 @@
     }
   },
   "chat_auto_finish": {
-    "_help": "Khi đề bài trong khung chat có yêu cầu render/diễn họa, chat chỉ làm ảnh nhanh (khối vẽ). Bật mục này thì xong phương án máy tự chạy tiếp các bước của luồng (từ start tới stop_after; mặc định cả quy trình tới Đóng gói) trên bảng điều khiển: nội thất, tải mẫu thật, diễn họa Cycles + photoreal. Đề bài đầu tiên đã yêu cầu thì các lượt chỉnh sau của dự án cũng tự làm tiếp.",
+    "_help": "Khi đề bài trong khung chat có yêu cầu render/diễn họa, chat chỉ làm ảnh nhanh (khối vẽ). Bật mục này thì xong phương án máy tự chạy tiếp các bước của luồng (từ start tới stop_after; mặc định cả quy trình tới Đóng gói) trên bảng điều khiển: áp dụng phong cách, dựng hồ sơ, tải mẫu thật, diễn họa Cycles + photoreal. Đề bài đầu tiên đã yêu cầu thì các lượt chỉnh sau của dự án cũng tự làm tiếp.",
     "enabled": true,
     "start": "interior",
     "stop_after": "package",

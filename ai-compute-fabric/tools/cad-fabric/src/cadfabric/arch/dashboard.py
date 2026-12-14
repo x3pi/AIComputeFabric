@@ -373,7 +373,7 @@ def _step_interior(pd, rev, p, log):
     cur = spec.get("interior_studio") if isinstance(spec.get("interior_studio"), dict) else {}
     style = ist.resolve_interior_style(style_hint=p.get("style") or "", spec=spec, request_text=spec.get("name", ""))["id"]
     if cur.get("enabled") and (not p.get("style") or cur.get("style_id") == style):
-        return {"style": cur.get("style_id"), "changed": False, "note": "gói nội thất đã bật, giữ nguyên"}
+        return {"style": cur.get("style_id"), "changed": False, "note": "đã áp dụng gói phong cách & nội thất, giữ nguyên"}
     raw = _read_json(spath)
     # Same path as the chat: where the host has no shapely (the app), the patch runs in the arch sandbox. In-process,
     # the stair upgrade skipped raising landings over doors and gate A3 failed (12-09, v036 rev2: 17/18).

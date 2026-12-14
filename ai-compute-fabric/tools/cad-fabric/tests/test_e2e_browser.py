@@ -489,10 +489,15 @@ class EditorAndStudioE2ETests(unittest.TestCase):
             self.assertEqual(page.locator("#pipeMore").count(), 0)
             self.assertEqual(page.locator("#dShow").count(), 0)
 
-            # 1) Step 'interior': brief & design options only
-            page.locator("#pipeMain [data-node='interior']").click()
+            # 1) Step 'interior': brief, options & style label (not just 'Nội thất')
+            node1 = page.locator("#pipeMain [data-node='interior']")
+            node1_text = node1.inner_text()
+            self.assertIn("Đề bài & phong cách", node1_text)
+            self.assertNotIn("1. Nội thất", node1_text)
+            node1.click()
             page.locator("#inBrief").wait_for(timeout=5000)
             self.assertEqual(page.locator("[data-step-stage='interior']").count(), 1)
+            self.assertIn("Đề bài, phương án & phong cách thiết kế", page.locator("[data-step-stage='interior'] .step-hd").inner_text())
             self.assertEqual(page.locator("#t-edit").count(), 0)
             self.assertEqual(page.locator("#t-req").count(), 0)
             self.assertEqual(page.locator("#t-rounds").count(), 0)

@@ -20,7 +20,7 @@ Thứ tự cố định (`dashboard.STEP_FUNCS`; `validate_flow` từ chối th�
 <!-- contract:begin -->
 | # | Bước | Bắt buộc có trước | Đọc nếu có | Phải tạo ra |
 |---|---|---|---|---|
-| 1 | **interior** — Nội thất | `design_spec.json` | — | `design_spec.json` |
+| 1 | **interior** — Đề bài & phong cách | `design_spec.json` | — | `design_spec.json` |
 | 2 | **site** — Khu đất | `design_spec.json` | — | `site/site_intake.json` |
 | 3 | **build** — Dựng BIM | `design_spec.json` | — | `build/design.ifc`<br>`build/check_report.json`<br>`cost/estimate.json`<br>`build/element_map.json`<br>`cost/boq.xlsx`<br>`drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf` |
 | 4 | **codecheck** — Tuân thủ | `design_spec.json`<br>`build/check_report.json` | `site/site_intake.json` | `build/codecheck.json`<br>`build/codecheck.md` |

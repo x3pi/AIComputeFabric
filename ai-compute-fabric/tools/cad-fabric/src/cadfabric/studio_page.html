@@ -724,7 +724,7 @@ window.addEventListener("message",e=>{if(e.origin!==location.origin||!e.data||e.
 async function fillHuman(s){const el=$("editSum");if(!el)return;const rev=$("rev").value||"";const r=await api("/api/arch/edit_summary?rev="+encodeURIComponent(rev)).catch(()=>null);const d=r&&r.d;if(!$("editSum"))return;
   if(!d||d.error){$("editSum").textContent="";return}
   const eb=$("editOpen");if(eb&&d.model_ready===false){eb.disabled=true;eb.title="Chưa có mô hình 3D";$("editSum").innerHTML='<b style="color:#b45309">⚠ Bản '+esc(rev)+' chưa có mô hình 3D để kéo thả.</b> Chạy bước <b>Dựng BIM</b> trước (▶ Chạy bước này ở bước Dựng BIM), rồi quay lại đây chỉnh sửa.';return}
-  if(d.missing){$("editSum").innerHTML="Bản <b>"+esc(rev)+"</b> chưa có chỉnh sửa tay nào được ghi: đây là bản gốc từ bước Nội thất (hoặc bản này tạo ngoài trình chỉnh sửa).";return}
+  if(d.missing){$("editSum").innerHTML="Bản <b>"+esc(rev)+"</b> chưa có chỉnh sửa tay nào được ghi: đây là bản gốc từ bước Đề bài & phong cách (hoặc bản này tạo ngoài trình chỉnh sửa).";return}
   const c=d.counts||{};$("editSum").innerHTML=`Bản <b>${esc(rev)}</b> so với ${esc(d.base_rev||"—")}: thêm <b>${c.added||0}</b> · bỏ <b>${c.removed||0}</b> · sửa <b>${c.changed||0}</b>${d.by?" · người sửa "+esc(d.by):""}${d.title?" · "+esc(d.title):""}${d.basket_waiting?` · <span style="color:#b45309">còn ${d.basket_waiting} thay đổi trong giỏ chưa lưu</span>`:""}`+(d.lines&&d.lines.length?`<details><summary>chi tiết</summary><div class="small">${d.lines.slice(0,12).map(esc).join("<br>")}${d.lines.length>12?"<br>…":""}</div></details>`:"")}
 function autosave(rerender){clearTimeout(saveT);saveT=setTimeout(async()=>{RUN.flow.budget=budgetVal();
   const r=await api("/api/arch/flow/save",{flow:RUN.flow,scope:"project"});
@@ -926,7 +926,7 @@ function pipeFirst(R){const running=!!((JOB.chat||{}).busy)||JOB.status==="runni
   $("pipeMain").innerHTML=`<div class="hero ${running?"run":"next"}"><div class="row"><span class="hicon">${running?"⏳":"🚰"}</span><div style="flex:1;min-width:0"><div class="hl">${running?"Đang tạo phương án từ đề bài… (5 pha, vài phút)":"Dự án mới — làm theo 3 bước"}</div>
    <div class="sub">${running?"Đang nghiên cứu đề bài và lập phương án kiến trúc. Xong sẽ tự quay lại đây.":"① Nhập đề bài bên dưới → ② bấm “Tạo phương án” (AI lập phương án từ đề, vài phút) → ③ chỉnh tham số từng bước rồi “Chạy đường ống”."}</div></div></div></div>
    <div id="pipeIn"></div>
-   ${running?"":`<div class="row" style="margin-top:12px"><button class="pri big" id="pipeFirst">✨ Tạo phương án từ đề bài</button><span class="mut small">Bước ② — AI đọc đề (+ ảnh mẫu nếu có) rồi viết phương án kiến trúc đầu tiên. Sau đó 8 bước dưới mới có việc để làm.</span></div>
+   ${running?"":`<div class="row" style="margin-top:12px"><button class="pri big" id="pipeFirst">✨ Tạo phương án từ đề bài</button><span class="mut small">Bước ② — AI đọc đề (+ ảnh mẫu nếu có) rồi viết phương án kiến trúc đầu tiên. Sau đó các bước dưới mới có việc để làm.</span></div>
    <div class="pipe" style="opacity:.55">${R.steps.filter(s=>s.enabled!==false).map((s,i)=>`${i?'<span class="link"></span>':""}<button class="node CHƯA_CHẠY" data-node="${esc(s.id)}" title="${esc(s.name_vi||"")}"><span class="nd"></span><span class="nn">${i+1}. ${esc(short(s))}</span><span class="ns">chưa chạy</span></button>`).join("")}</div>`}`;
   if(running)return;
   $("pipeFirst").onclick=async()=>{
