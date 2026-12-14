@@ -42,15 +42,22 @@ def _import(path: str) -> list:
 
 
 def _bbox(objs) -> tuple:
+    """World-space box from the real vertices (Object.bound_box is cached and stays stale after the vertices are edited in place)."""
+    import numpy as np
     mn = Vector((1e18, 1e18, 1e18))
     mx = Vector((-1e18, -1e18, -1e18))
     for o in objs:
-        if o.type != "MESH":
+        if o.type != "MESH" or not len(o.data.vertices):
             continue
-        for c in o.bound_box:
-            w = o.matrix_world @ Vector(c)
-            mn = Vector((min(mn.x, w.x), min(mn.y, w.y), min(mn.z, w.z)))
-            mx = Vector((max(mx.x, w.x), max(mx.y, w.y), max(mx.z, w.z)))
+        n = len(o.data.vertices)
+        co = np.empty(n * 3, dtype=np.float32)
+        o.data.vertices.foreach_get("co", co)
+        co = co.reshape(n, 3)
+        m = np.array(o.matrix_world, dtype=np.float64)
+        w = co @ m[:3, :3].T + m[:3, 3]
+        lo, hi = w.min(axis=0), w.max(axis=0)
+        mn = Vector((min(mn.x, float(lo[0])), min(mn.y, float(lo[1])), min(mn.z, float(lo[2]))))
+        mx = Vector((max(mx.x, float(hi[0])), max(mx.y, float(hi[1])), max(mx.z, float(hi[2]))))
     return mn, mx
 
 

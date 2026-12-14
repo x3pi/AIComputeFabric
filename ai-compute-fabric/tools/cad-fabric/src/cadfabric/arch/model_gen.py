@@ -169,7 +169,7 @@ def _detect_gpu() -> dict:
         try:
             r = subprocess.run(
                 [smi, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
-                capture_output=True, text=True, timeout=3, check=False, creationflags=NOWIN,
+                capture_output=True, text=True, timeout=3, check=False, **NOWIN,
             )
             line = (r.stdout or "").strip().splitlines()[0] if (r.returncode == 0 and r.stdout.strip()) else ""
             if "," in line:
@@ -192,6 +192,10 @@ def _engine_data_dirs(cfg: dict | None, spec: dict) -> list[str]:
         dirs.append(str(mg[spec["id"] + "_dir"]))
     if spec.get("dir_name"):
         dirs.append(os.path.join(base, "engines", spec["dir_name"]))
+        try:                                                  # <workspace>/engines/<name> next to the checkout (engines are big: kept outside the git tree's tracked files)
+            dirs.append(os.path.join(str(Path(__file__).resolve().parents[6]), "engines", spec["dir_name"]))
+        except IndexError:
+            pass
     return dirs
 
 
@@ -1147,17 +1151,84 @@ def _run_external_engine(engine_id: str, images_b64: dict[str, str], size_mm: li
         argv = [subs.get(str(tok), str(tok)) for tok in ext["cmd"]]
         cwd = str(out_dir)
 
-    proc = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=300, check=False, creationflags=NOWIN)
+    env = dict(os.environ)
+    if ext["kind"] == "repo_cli":                              # weights / temp files stay inside the engine folder (the home partition is small)
+        hf = os.path.join(ext["dir"], ".hf")
+        if os.path.isdir(hf):
+            env.setdefault("HF_HOME", hf)
+        tmp = os.path.join(ext["dir"], ".tmp")
+        if os.path.isdir(tmp):
+            env.setdefault("TMPDIR", tmp)
+    proc = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=300, check=False, **NOWIN, env=env)
     if proc.returncode != 0:
         raise RuntimeError(f"{engine_id} lỗi (rc={proc.returncode}): {(proc.stderr or proc.stdout or '')[-300:]}")
     if out_glb.is_file():
         return out_glb
     for cand in sorted(sub_out.rglob("*.glb")) + sorted(sub_out.rglob("*.obj")):
+        if engine_id == "triposr" and cand.suffix == ".glb":     # Z-up -> Y-up
+            fixed = out_dir / "triposr_yup.glb"
+            zup_glb_to_yup(cand, fixed)
+            return fixed
         return cand
     raise RuntimeError(f"{engine_id} chạy xong nhưng không xuất tệp .glb/.obj")
 
 
 # ---------------------------------------------------------------- Unified Save-to-Collection Pipeline
+def zup_glb_to_yup(src: Path, dst: Path) -> None:
+    """TripoSR writes its mesh with Z up; glTF (and the vault / viewer) want Y up. Bake the quarter turn into the vertex data
+    ((x, y, z) -> (x, z, -y), normals too) so no reader has to honour a node rotation. Pure Python; a file that is not a GLB with float VEC3 positions is copied unchanged."""
+    raw = Path(src).read_bytes()
+    if raw[:4] != b"glTF" or len(raw) < 20:
+        Path(dst).write_bytes(raw)
+        return
+    jlen, jtype = struct.unpack_from("<II", raw, 12)
+    if jtype != 0x4E4F534A:
+        Path(dst).write_bytes(raw)
+        return
+    doc = json.loads(raw[20:20 + jlen].decode("utf-8"))
+    off = 20 + jlen
+    bin_chunk = None
+    if off + 8 <= len(raw):
+        blen, btype = struct.unpack_from("<II", raw, off)
+        if btype == 0x004E4942:
+            bin_chunk = bytearray(raw[off + 8:off + 8 + blen])
+    if bin_chunk is None:
+        Path(dst).write_bytes(raw)
+        return
+    done = set()
+    for mesh in doc.get("meshes") or []:
+        for prim in mesh.get("primitives") or []:
+            for name in ("POSITION", "NORMAL"):
+                ai = (prim.get("attributes") or {}).get(name)
+                if ai is None or ai in done:
+                    continue
+                acc = doc["accessors"][ai]
+                if acc.get("componentType") != 5126 or acc.get("type") != "VEC3":
+                    continue
+                bv = doc["bufferViews"][acc["bufferViewIndex"] if "bufferViewIndex" in acc else acc["bufferView"]]
+                base = int(bv.get("byteOffset", 0)) + int(acc.get("byteOffset", 0))
+                stride = int(bv.get("byteStride") or 12)
+                mn = [1e30] * 3
+                mx = [-1e30] * 3
+                for i in range(int(acc["count"])):
+                    o = base + i * stride
+                    x, y, z = struct.unpack_from("<3f", bin_chunk, o)
+                    nx, ny, nz = x, z, -y
+                    struct.pack_into("<3f", bin_chunk, o, nx, ny, nz)
+                    for k, v in enumerate((nx, ny, nz)):
+                        mn[k] = min(mn[k], v)
+                        mx[k] = max(mx[k], v)
+                if name == "POSITION":
+                    acc["min"], acc["max"] = mn, mx
+                done.add(ai)
+    new_json = json.dumps(doc, separators=(",", ":")).encode("utf-8")
+    new_json += b" " * ((4 - len(new_json) % 4) % 4)
+    bin_bytes = bytes(bin_chunk) + b"\x00" * ((4 - len(bin_chunk) % 4) % 4)
+    total = 12 + 8 + len(new_json) + 8 + len(bin_bytes)
+    out = struct.pack("<4sII", b"glTF", 2, total) + struct.pack("<II", len(new_json), 0x4E4F534A) + new_json + struct.pack("<II", len(bin_bytes), 0x004E4942) + bin_bytes
+    Path(dst).write_bytes(out)
+
+
 def _slug_vi(s: str) -> str:
     tr = str.maketrans("àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ"
                        "ÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴĐ",

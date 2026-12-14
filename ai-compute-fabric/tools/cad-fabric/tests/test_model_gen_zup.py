@@ -1,0 +1,66 @@
+"""TripoSR output is Z-up; the vault wants glTF Y-up. The quarter turn is baked into the vertices."""
+import json
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+
+from cadfabric.arch import model_gen
+
+
+def _glb(positions):
+    bin_ = b"".join(struct.pack("<3f", *p) for p in positions)
+    doc = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(bin_)}], "bufferViews": [{"buffer": 0, "byteLength": len(bin_)}],
+           "accessors": [{"bufferView": 0, "componentType": 5126, "count": len(positions), "type": "VEC3",
+                          "min": [min(p[i] for p in positions) for i in range(3)], "max": [max(p[i] for p in positions) for i in range(3)]}],
+           "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}], "nodes": [{"mesh": 0}], "scenes": [{"nodes": [0]}], "scene": 0}
+    j = json.dumps(doc).encode()
+    j += b" " * ((4 - len(j) % 4) % 4)
+    b = bin_ + b"\x00" * ((4 - len(bin_) % 4) % 4)
+    return struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(j) + 8 + len(b)) + struct.pack("<II", len(j), 0x4E4F534A) + j + struct.pack("<II", len(b), 0x004E4942) + b
+
+
+def _read(path):
+    raw = Path(path).read_bytes()
+    jlen = struct.unpack_from("<I", raw, 12)[0]
+    doc = json.loads(raw[20:20 + jlen])
+    off = 20 + jlen + 8
+    n = doc["accessors"][0]["count"]
+    return doc, [struct.unpack_from("<3f", raw, off + 12 * i) for i in range(n)]
+
+
+class TestZupToYup(unittest.TestCase):
+    def test_height_moves_from_z_to_y_and_the_accessor_bounds_follow(self):
+        pts = [(0, 0, 0), (0.6, 0, 0), (0, 0.5, 0), (0, 0, 1.0)]       # a chair 1.0 tall along Z
+        with tempfile.TemporaryDirectory() as td:
+            src, dst = Path(td) / "a.glb", Path(td) / "b.glb"
+            src.write_bytes(_glb(pts))
+            model_gen.zup_glb_to_yup(src, dst)
+            doc, out = _read(dst)
+        self.assertEqual(out[3], (0.0, 1.0, -0.0))                      # (0,0,1) -> (0,1,0)
+        self.assertEqual(out[2], (0.0, 0.0, -0.5))                      # y becomes -z
+        acc = doc["accessors"][0]
+        self.assertAlmostEqual(acc["max"][1] - acc["min"][1], 1.0)      # the tall extent is now Y
+        self.assertAlmostEqual(acc["max"][2] - acc["min"][2], 0.5)
+
+    def test_a_file_that_is_not_a_glb_is_copied_unchanged(self):
+        with tempfile.TemporaryDirectory() as td:
+            src, dst = Path(td) / "a.obj", Path(td) / "b.obj"
+            src.write_bytes(b"v 0 0 0\n")
+            model_gen.zup_glb_to_yup(src, dst)
+            self.assertEqual(dst.read_bytes(), b"v 0 0 0\n")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestEngineDiscovery(unittest.TestCase):
+    def test_the_workspace_engines_folder_is_searched_and_the_env_var_wins(self):
+        from unittest import mock
+        import os
+        spec = model_gen.ENGINE_SPECS["triposr"]
+        dirs = model_gen._engine_data_dirs({"data_dir": tempfile.mkdtemp()}, spec)
+        self.assertTrue(any(d.replace(os.sep, "/").endswith("/engines/TripoSR") for d in dirs), dirs)
+        with mock.patch.dict(os.environ, {"CADFABRIC_TRIPOSR_DIR": "/opt/tsr"}):
+            self.assertEqual(model_gen._engine_data_dirs({"data_dir": tempfile.mkdtemp()}, spec)[0], "/opt/tsr")

@@ -170,7 +170,8 @@ class ModelGenTests(unittest.TestCase):
                 {"engine": "ai_prompt", "name": "Too small", "prompt": "ghế", "size_mm": [10, 500, 500]},
                 "Tester", self.cfg,
             )
-        with self.assertRaises(ValueError) as ctx:
+        from unittest import mock
+        with mock.patch.object(model_gen, "_engine_data_dirs", return_value=[]), self.assertRaises(ValueError) as ctx:   # whatever is installed on this machine
             model_gen.generate_and_save(
                 {"engine": "triposr", "name": "TripoSR Test", "images": {"front": _make_png_b64()}},
                 "Tester", self.cfg,
