@@ -53,6 +53,7 @@ html.embed header{padding:4px 10px}html.embed header h1{font-size:15px}html.embe
 header #pipenav{display:flex;align-items:center;gap:10px;margin-right:12px}.pbk.home{background:#475467}.pbk{background:#2563eb;color:#fff;text-decoration:none;padding:6px 12px;border-radius:8px;font-size:13px;font-weight:600}.pcr{font-size:12px;color:var(--mut,#667085)}
 .vbar .sep{width:1px;height:20px;background:#cbd5e1;margin:0 2px;align-self:center}
 #insp{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 10px;font-size:13.5px}#insp h4{margin:0 0 4px;font-size:15px}#insp .ihd{display:flex;align-items:flex-start;gap:8px}#insp .row{display:flex;gap:6px;margin:8px 0 0;flex-wrap:wrap}#insp .attr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}#insp label{display:block;font-size:12px;color:#475467}#insp input{width:100%;box-sizing:border-box;padding:5px 8px;font-size:13px;margin-top:2px}#insp button{flex:1;padding:6px 8px;font-size:12.5px}#insp .sec{margin-top:12px;padding-top:8px;border-top:1px solid #eaecf0}#insp label i{font-style:normal;color:#98a2b3}#insp .prow2{display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:13px}#insp .prow2 input{width:46px;height:26px;padding:0;border:1px solid #d0d5dd}#insp button:disabled{opacity:.4}
+.unit-wrap{position:relative;display:flex;align-items:center;margin-top:2px}.unit-wrap input{padding-right:38px !important;margin-top:0 !important}.unit-tag{position:absolute;right:8px;font-size:11.5px;color:#64748b;pointer-events:none;font-weight:600}.field-hint{display:block;font-size:11px;color:#64748b;margin-top:2px}.field-err{display:none;font-size:11.5px;color:#b91c1c;margin-top:3px;line-height:1.3}.rot-quick{display:flex;gap:4px;margin-top:6px}.rot-quick button{padding:3px 6px !important;font-size:11.5px !important}:is(input,select,textarea):is(:user-invalid,.is-invalid){border-color:#d93025 !important;background:#fff1f2 !important}:is(input,select,textarea):focus-visible{outline:2px solid #0b57d0;outline-offset:1px}.visually-hidden{position:absolute;clip-path:inset(50%);overflow:hidden;width:1px;height:1px;margin:-1px;padding:0;border:0;white-space:nowrap}
 .selbar{background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:7px 10px;margin:0 0 10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px}.selbar b{flex:1;min-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.selbar button{padding:3px 8px;font-size:12.5px}
 .tab-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--acc);vertical-align:middle;margin-left:3px}.tabs button.on .tab-dot{background:#fb923c}
 .dropt{outline:3px solid var(--acc);outline-offset:-6px}body.dnd #view,body.dnd #plan{outline:2px dashed #0284c7;outline-offset:-6px}.card.place-card{cursor:grab;-webkit-user-select:none;user-select:none;touch-action:pan-y}.card.place-card.armed{border-color:var(--acc);background:#fff7ed;box-shadow:0 0 0 2px #fed7aa}
@@ -73,7 +74,7 @@ header #pipenav{display:flex;align-items:center;gap:10px;margin-right:12px}.pbk.
 #plan .ghost-prev{pointer-events:none}#plan .ghost-prev rect{fill:#0284c738;stroke:#0369a1;stroke-width:26;stroke-dasharray:60 35}#plan .ghost-prev.ok rect{fill:#16a34a38;stroke:#15803d}#plan .ghost-prev.warn rect{fill:#f59e0b38;stroke:#b45309}#plan .ghost-prev.bad rect{fill:#ef444438;stroke:#b91c1c}#plan .ghost-prev.saving rect{fill:#ea580c55;stroke:#c2410c;stroke-dasharray:none}#plan .ghost-prev .ghost-dir{fill:none;stroke:#0369a1;stroke-width:26;stroke-linecap:round;stroke-linejoin:round}#plan .ghost-prev.ok .ghost-dir{stroke:#15803d}#plan .ghost-prev.warn .ghost-dir{stroke:#b45309}#plan .ghost-prev.bad .ghost-dir{stroke:#b91c1c}#plan .snap-g{stroke-width:18;stroke-dasharray:70 45;pointer-events:none}
 </style></head><body>
 <header><span id="pipenav"></span><h1>🏛 Chỉnh sửa thiết kế</h1><span id="proj" class="mut small"></span><span class="sp"></span>
-<span id="sharebtn"></span><label class="small" id="wholab">Tên người chỉnh <input id="who" placeholder="vd: KTS Lan" size="13"></label><span class="mut small" id="revl"></span></header>
+<span id="sharebtn"></span><label class="small" id="wholab">Tên người chỉnh <input id="who" placeholder="vd: KTS Lan" size="13" maxlength="40" autocomplete="name"></label><span class="mut small" id="revl"></span></header>
 <div class="wrap">
  <div class="left"><div id="view"></div><div id="plan"></div><div class="vmode" id="vmode"><button data-m="3d" class="on">Hình 3D</button><button data-m="plan">Mặt bằng</button></div><div id="placebar"></div><div class="vbar" id="vbar"></div><div class="vsec" id="vsec" hidden><span>Cắt</span><input type="range" id="vsl" min="0" max="1000" value="1000"></div><div class="vnote" id="vnote">Bấm vào một món hoặc cửa trong mô hình 3D để sửa.</div></div>
  <div class="side"><div id="msg"></div><div class="tabs mtabs" id="mtabs"></div><div id="sel"></div><div id="main"></div></div>
@@ -86,8 +87,9 @@ const H={"X-Requested-With":"cadfabric","Content-Type":"application/json"};
 const $=i=>document.getElementById(i),esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const vnd=n=>n==null?"—":new Intl.NumberFormat("vi-VN").format(Math.round(n))+" ₫";
 const dlt=n=>n==null?"":(n===0?'<span class="mut">cùng giá</span>':n>0?'<span class="up">+'+vnd(n)+'</span>':'<span class="down">−'+vnd(-n)+'</span>');
-let VM='3d',ROLE='',FQ='',S=null,tab=0,MT="edit",VIEW=null,H3=null,BK={items:[]},SEL=null,FLOOR="",XRAY=false,RV=null,TOOLS=null,MULTI=new Set(),CLIP=[];
+let VM='3d',ROLE='',FQ='',S=null,tab=0,MT="edit",VIEW=null,H3=null,BK={items:[]},SEL=null,FLOOR="",XRAY=false,RV=null,TOOLS=null,FUX=null,MULTI=new Set(),CLIP=[];
 import("/static/choose_tools.js").then(m=>{TOOLS=m;if(S){applyBasket3d();syncMulti3d();render()}}).catch(()=>{});
+import("/static/form_ux.js").then(m=>{FUX=m;FUX.initFormAria(document)}).catch(()=>{});
 $("who").value=localStorage.getItem("cf_who")||"";$("who").oninput=()=>localStorage.setItem("cf_who",whoName());
 async function api(p,body){const r=await fetch(p,body===undefined?{}:{method:"POST",headers:H,body:JSON.stringify(body)});let d={};try{d=await r.json()}catch(e){}return{ok:r.ok,d}}
 let SAVING=false;
@@ -396,13 +398,14 @@ async function saveDlg(auto){open_("Lưu thay đổi",'<p class="mut">Đang ki�
   nf.map(x=>`<p class="err">Trượt ${esc(x.gate)}: ${esc((x.issues||[]).join("; "))}</p>`).join("")+((pv.errors||[]).length?'<p class="err">'+pv.errors.map(e=>esc(e.error)).join("<br>")+"</p>":"")+
   ((pv.warnings||[]).length?'<p class="small" style="color:var(--warn)">⚠ '+pv.warnings.map(w=>esc(w.text)).join("<br>⚠ ")+'</p><label class="small"><input type="checkbox" id="ackw"> Tôi đã đọc các cảnh báo trên</label>':"")+
   ((pv.unpriced||[]).length?'<p class="small" style="color:var(--warn)">Chưa có giá: '+pv.unpriced.map(esc).join("; ")+"</p>":"")+
-  `<p><input id="ttl" value="${esc(t)}" style="width:100%"></p><p><input id="why" placeholder="Lý do / ghi chú (tuỳ chọn)" style="width:100%"></p>${d.busy?'<p class="err">Đang có người khác tạo bản mới. Đợi xong rồi thử lại.</p>':""}<p><button class="pri" id="svg" ${pv.ok&&!d.busy?"":"disabled"}>💾 Lưu và tạo bản mới</button> <button id="svn">Để sau</button></p><div id="res"></div>`;
+  `<p><input id="ttl" value="${esc(t)}" style="width:100%" maxlength="140" required placeholder="Tên bản lưu (bắt buộc)"></p><p><input id="why" placeholder="Lý do / ghi chú (tuỳ chọn)" style="width:100%" maxlength="240"></p>${d.busy?'<p class="err">Đang có người khác tạo bản mới. Đợi xong rồi thử lại.</p>':""}<p><button class="pri" id="svg" ${pv.ok&&!d.busy?"":"disabled"}>💾 Lưu và tạo bản mới</button> <button id="svn">Để sau</button></p><div id="res"></div>`;
  if(auto&&pv.ok&&!d.busy&&!nf.length&&!(pv.errors||[]).length&&!(pv.warnings||[]).length&&whoName())setTimeout(()=>$("svg")&&$("svg").click(),0)
  $("svn").onclick=()=>$("dlg").close();
- $("svg").onclick=async()=>{const by=whoName();if(!by){$("res").innerHTML='<p class="err">Hãy điền tên người chỉnh ở đầu trang.</p>';return}
+ $("svg").onclick=async()=>{const by=whoName();if(!by){$("res").innerHTML='<p class="err">Hãy điền tên người chỉnh ở đầu trang.</p>';if(FUX)FUX.setFieldError($("who"),"Nhập tên người chỉnh");if($("who"))$("who").focus();return}
+  const ttl=$("ttl").value.trim();if(!ttl){if(FUX)FUX.setFieldError($("ttl"),"Nhập tiêu đề cho bản mới");$("ttl").focus();return}
   $("svg").disabled=true;$("res").innerHTML=renderProgHtml(5,"Đang tạo bản mới và dựng lại hồ sơ…");
   const stopPoll=startProgPoll((pct,m)=>{if($("res"))$("res").innerHTML=renderProgHtml(pct,m)});
-  let a;try{a=await api("/api/arch/basket/commit",{title:$("ttl").value,by,why:$("why").value,ack_warnings:!!($("ackw")&&$("ackw").checked)})}finally{stopPoll()}
+  let a;try{a=await api("/api/arch/basket/commit",{title:ttl,by,why:$("why").value.trim(),ack_warnings:!!($("ackw")&&$("ackw").checked)})}finally{stopPoll()}
   if(!a.ok||a.d.error){$("res").innerHTML='<p class="err">'+esc(a.d.error||"lỗi")+"</p>";$("svg").disabled=false;return}
   $("dlg").close();note("Đã lưu: bản <b>"+esc(a.d.rev)+"</b> từ "+a.d.items+" thay đổi."+(a.d.build_ok===false?" Dựng lại có cổng trượt.":""));MT="edit";VIEW="";await load()}}
 function findAny(id){for(const s of S.storeys){for(const r of s.rooms)for(const it of r.items)if(it.id==id)return{it,room:r,st:s,kind:"fixture"};for(const o of s.openings)if(o.id==id)return{it:Object.assign({group_name:o.kind==="window"?"Cửa sổ":"Cửa"},o),room:null,st:s,kind:"opening"}}return null}
@@ -421,7 +424,7 @@ function shortName(n){n=String(n||"");let t=n.split(/ kèm | gồm | - | bọc |
 function guideHtml(){if(localStorage.getItem("cf_guide")==="0")return"";return`<div class="guide"><div><b>Cách làm nhanh</b><ol><li>Bấm vào món hoặc cửa trong hình 3D (hoặc chọn trong danh sách)</li><li>Chọn Đổi, Dời hoặc Bỏ — máy kiểm tra ngay với thiết kế</li><li>Bấm “✔ Áp dụng” (kéo thả, đổi nhanh thì áp dụng ngay); xong cả đợt bấm 💾 Lưu — một cú bấm là ra bản mới</li></ol></div><button id="gx">Ẩn</button></div>`}
 function drawEdit(){const n=S.storeys.length;const T=S.storeys.map((s,i)=>`<button class="${i==tab?"on":""}" data-i="${i}" title="${esc(s.name||s.id)}">${esc(shortSt(s))}</button>`).join("")+`<button class="${tab==n?"on":""}" data-i="${n}">🎨 Màu</button>`;
  let h=guideHtml()+`<div class="chips" id="ftabs">${T}</div>`;
- if(tab<n)h+=`<input class="flt" id="flt" placeholder="Tìm món trong tầng này…" value="${esc(FQ)}"><div class="small mut" style="margin:-4px 0 8px">${esc(S.storeys[tab].name||S.storeys[tab].id)}</div>`;
+ if(tab<n)h+=`<input class="flt" id="flt" type="search" autocomplete="off" spellcheck="false" placeholder="Tìm món trong tầng này…" value="${esc(FQ)}"><div class="small mut" style="margin:-4px 0 8px">${esc(S.storeys[tab].name||S.storeys[tab].id)}</div>`;
  if(!editable())h+='<p class="small err">Đây là bản cũ, chỉ xem. Mở bản mới nhất để sửa.</p>';
  if(tab>=n){$("main").innerHTML=h+palHtml();bindMain();return}
  const st=S.storeys[tab],G=Object.fromEntries(S.groups.map(g=>[g.id,g]));
@@ -633,7 +636,7 @@ function wirePlaceEvents(){
   h.addEventListener("contextmenu",e=>{if(PLACER.active&&PLACER.mode==="sticky")e.preventDefault()})}
 }
 function drawLib(){const arch=ROLE==="staff";let ML=[],T=0,seq=0;
- $("main").innerHTML='<div class="room"><h3>Thêm món</h3><p class="small mut">Kéo thẳng một món vào hình 3D hoặc Mặt bằng để đặt, hoặc bấm chọn món rồi rê vào vị trí và bấm chuột để đặt (giữ Shift để đặt liên tiếp).</p><p style="display:flex;gap:6px"><input id="lq" placeholder="Tìm: tủ, bàn, sofa, ghế, bếp, sen, cây, đèn…" style="flex:1;min-width:0">'+(arch?'<button id="lnet" title="Tìm mẫu 3D trên internet (Poly Haven, BlenderKit) bằng từ khoá tiếng Anh; mẫu được tải về kho kèm giấy phép">🌐 Tìm internet</button>':"")+'</p>'+(arch?'<p class="small mut" style="margin:-6px 0 8px">Tìm trên internet cần gõ <b>tiếng Anh</b> (vd: sofa, wardrobe, armchair, plant, lamp); kho nội bộ tìm được tiếng Việt.</p>':"")+'<div id="lc"></div>'+(arch?'<h4 style="margin:14px 0 4px">Mẫu 3D từ kho <span class="small mut" id="lst"></span></h4><div id="lm" class="cards"></div>':"")+"</div>";
+ $("main").innerHTML='<div class="room"><h3>Thêm món</h3><p class="small mut">Kéo thẳng một món vào hình 3D hoặc Mặt bằng để đặt, hoặc bấm chọn món rồi rê vào vị trí và bấm chuột để đặt (giữ Shift để đặt liên tiếp).</p><p style="display:flex;gap:6px"><input id="lq" type="search" autocomplete="off" spellcheck="false" placeholder="Tìm: tủ, bàn, sofa, ghế, bếp, sen, cây, đèn…" style="flex:1;min-width:0">'+(arch?'<button id="lnet" title="Tìm mẫu 3D trên internet (Poly Haven, BlenderKit) bằng từ khoá tiếng Anh; mẫu được tải về kho kèm giấy phép">🌐 Tìm internet</button>':"")+'</p>'+(arch?'<p class="small mut" style="margin:-6px 0 8px">Tìm trên internet cần gõ <b>tiếng Anh</b> (vd: sofa, wardrobe, armchair, plant, lamp); kho nội bộ tìm được tiếng Việt.</p>':"")+'<div id="lc"></div>'+(arch?'<h4 style="margin:14px 0 4px">Mẫu 3D từ kho <span class="small mut" id="lst"></span></h4><div id="lm" class="cards"></div>':"")+"</div>";
  const bindPlace=(root,get)=>root.querySelectorAll(".card").forEach(c=>{const x=get(+c.dataset.i);if(!x||x.nofit)return;
   c.classList.add("place-card");c.dataset.pk=cardKey(x);
   c.onpointerdown=e=>{if(e.button!==0||!editable())return;
@@ -658,19 +661,57 @@ function objHtml(it){const L=altsSorted(it),G=hasMode(it,"same_group"),P=hasMode
   if(P)h+=`<div class="row"><button id="idn" ${dn?"":"disabled"} title="${dn?esc(dn.name):"không có mẫu rẻ hơn"}">⬇ Rẻ hơn</button><button id="iup" ${up?"":"disabled"} title="${up?esc(up.name):"không có mẫu đắt hơn"}">⬆ Đắt hơn</button></div>`}
  else if(G||P)h+='<div class="mut small">Không có mẫu cùng nhóm để đổi nhanh.</div>';
  if(C)h+='<div class="row"><button id="irep" title="Tìm trong bộ sưu tập, thay vào đúng vị trí này">⇄ Thay từ bộ sưu tập…</button></div>';return h}
+function attrBounds(it,a){
+ let min=a.min!=null?Number(a.min):null,max=a.max!=null?Number(a.max):null;
+ const lot=S&&S.lot_mm;
+ if(a.id==="pos_x"&&lot&&lot[0]>0){if(min==null)min=0;if(max==null)max=Math.round(lot[0]/10)}
+ if(a.id==="pos_y"&&lot&&lot[1]>0){if(min==null)min=0;if(max==null)max=Math.round(lot[1]/10)}
+ if(a.id==="offset_mm"&&Number(it&&it.wall_len_mm)>0){min=min!=null?min:0;max=Math.max(0,Math.round((Number(it.wall_len_mm)-Number(it.width_mm||0))/10))}
+ return{min,max}}
 function attrHtml(it){const A=(it.edit&&it.edit.attributes)||[];if(!A.length)return"";
- return '<div class="sec"><b>② Đổi thuộc tính</b><span class="mut small"> chỉnh chính chi tiết này</span></div><div class="attr-grid">'+A.filter(a=>a.type!=="color").map(a=>`<label title="${esc(a.help_vi||"")}">${esc(a.label_vi)} <i>${esc(a.unit)}</i><input data-attr="${esc(a.id)}" type="number" step="${a.step}"${a.min!=null?` min="${a.min}"`:""}${a.max!=null?` max="${a.max}"`:""} value="${a.value}"></label>`).join("")+'</div><div class="mut small">Enter để áp dụng</div>'+A.filter(a=>a.warn_vi).map(a=>`<div class="small" style="color:var(--bad)">⚠ ${esc(a.warn_vi)}</div>`).join("")+A.filter(a=>a.type==="color").map(a=>`<div class="prow2" title="${esc(a.help_vi||"")}"><span>${esc(a.label_vi)}${a.value?"":' <i>(mặc định)</i>'}</span><span><input type="color" data-attr="${esc(a.id)}" data-color="1" value="${esc(a.value||"#b08968")}">${a.value?` <button data-clear="${esc(a.id)}" title="Về màu mặc định">✕</button>`:""}</span></div>`).join("")}
+ const hasRot=A.some(a=>a.id==="rot_deg");
+ return '<div class="sec"><b>② Đổi thuộc tính</b><span class="mut small"> chỉnh chính chi tiết này</span></div><div class="attr-grid">'+A.filter(a=>a.type!=="color").map(a=>{
+  const {min,max}=attrBounds(it,a);
+  const rng=(min!=null&&max!=null)?`${min}–${max}`:(min!=null?`≥ ${min}`:(max!=null?`≤ ${max}`:""));
+  return `<label title="${esc(a.help_vi||"")}"><span>${esc(a.label_vi)}</span>${rng?` <span class="mut">(${esc(rng)}${a.unit?" "+esc(a.unit):""})</span>`:""}<div class="unit-wrap"><input data-attr="${esc(a.id)}" type="number" inputmode="decimal" step="${a.step}"${min!=null?` min="${min}"`:""}${max!=null?` max="${max}"`:""} value="${a.value}" placeholder="${esc(String(a.value))}">${a.unit?`<span class="unit-tag">${esc(a.unit)}</span>`:""}</div></label>`}).join("")+'</div>'+(hasRot?'<div class="rot-quick"><button type="button" data-rotq="0">0°</button><button type="button" data-rotq="90">90°</button><button type="button" data-rotq="180">180°</button><button type="button" data-rotq="-90">-90°</button></div>':"")+'<div class="row"><button type="button" id="attrapply" class="pri">✔ Áp dụng</button><button type="button" id="attrreset">↺ Đặt lại</button></div><div class="mut small" style="margin-top:4px">Nhập số rồi nhấn Enter hoặc bấm Áp dụng</div>'+A.filter(a=>a.warn_vi).map(a=>`<div class="small" style="color:var(--bad)">⚠ ${esc(a.warn_vi)}</div>`).join("")+A.filter(a=>a.type==="color").map(a=>`<div class="prow2" title="${esc(a.help_vi||"")}"><span>${esc(a.label_vi)}${a.value?"":' <i>(mặc định)</i>'}</span><span><input type="color" data-attr="${esc(a.id)}" data-color="1" value="${esc(a.value||"#b08968")}">${a.value?` <button data-clear="${esc(a.id)}" title="Về màu mặc định">✕</button>`:""}</span></div>`).join("")}
 function bindObj(it,id){const go=sku=>{const a=(it.alternatives||[]).find(x=>x.sku===sku);if(!a||sku===it.sku)return;quickApply({kind:"swap",target_id:id,sku},"Đổi: "+shortName(it.name)+" → "+shortName(a.name),"Đã đổi: ",id)};
  const sel=$("isw");if(sel)sel.onchange=()=>go(sel.value);
  const L=altsSorted(it),cur=L.find(a=>a.is_current||a.sku===it.sku),pr=L.filter(a=>a.price_vnd!=null);
  if($("iup"))$("iup").onclick=()=>{const t=cur&&pr.find(a=>a.price_vnd>cur.price_vnd);if(t)go(t.sku)};
  if($("idn"))$("idn").onclick=()=>{const t=cur&&pr.slice().reverse().find(a=>a.price_vnd<cur.price_vnd);if(t)go(t.sku)};
  if($("irep"))$("irep").onclick=()=>anyDlg(null,id)}
+function parseAttrInput(e,a,bounds){
+ if(FUX)return FUX.parseFieldNum(e,{min:bounds.min,max:bounds.max,required:true,unit:a.unit,label:a.label_vi});
+ const raw=String(e.value||"").trim().replace(",",".");
+ if(e.validity&&e.validity.badInput)return{ok:false,value:null,error:a.label_vi+": chỉ nhập số"};
+ if(!raw)return{ok:false,value:null,error:"Nhập "+a.label_vi};
+ const v=Number(raw);if(!Number.isFinite(v))return{ok:false,value:null,error:a.label_vi+": số không hợp lệ"};
+ if(bounds.min!=null&&v<bounds.min)return{ok:false,value:null,error:a.label_vi+": tối thiểu "+bounds.min+(a.unit?" "+a.unit:"")};
+ if(bounds.max!=null&&v>bounds.max)return{ok:false,value:null,error:a.label_vi+": tối đa "+bounds.max+(a.unit?" "+a.unit:"")};
+ return{ok:true,value:v,error:""}}
 function bindAttr(it,id){const box=$("insp"),inputs=[...box.querySelectorAll("input[data-attr]")];if(!inputs.length)return;
- const apply=()=>{const ch={};inputs.forEach(e=>{const a=it.edit.attributes.find(x=>x.id===e.dataset.attr);if(!a||e.dataset.color)return;if(e.value!==""&&+e.value!==+a.value)ch[a.id]=+e.value});if(!Object.keys(ch).length)return;
-  quickApply({kind:"attr",target_id:id,changes:ch},"Đổi thuộc tính: "+shortName(it.name)+" ("+Object.keys(ch).map(k=>it.edit.attributes.find(x=>x.id===k).label_vi).join(", ")+")","Đã đổi: ",id)};
- const colorGo=(id,val)=>{const a=it.edit.attributes.find(x=>x.id===id);quickApply({kind:"attr",target_id:id0(),changes:{[id]:val}},"Đổi "+a.label_vi.toLowerCase()+": "+shortName(it.name)+(val?" → "+val.toUpperCase():" (mặc định)"),"Đã đổi: ",id0())};const id0=()=>id;
- inputs.forEach(e=>{if(e.dataset.color){e.onchange=()=>colorGo(e.dataset.attr,e.value);return}e.onkeydown=ev=>{if(ev.key==="Enter"){ev.preventDefault();apply()}};e.onchange=apply});
+ const validateAll=(changedOnly)=>{const ch={};let firstBad=null;
+  inputs.forEach(e=>{
+   if(e.dataset.color)return;
+   const a=it.edit.attributes.find(x=>x.id===e.dataset.attr);if(!a)return;
+   const bounds=attrBounds(it,a),res=parseAttrInput(e,a,bounds);
+   if(!res.ok){if(FUX)FUX.setFieldError(e,res.error,!firstBad);else e.classList.add("is-invalid");if(!firstBad)firstBad=e;return}
+   if(FUX)FUX.clearFieldError(e);else e.classList.remove("is-invalid");
+   if(!changedOnly||res.value!==+a.value)ch[a.id]=res.value});
+  return{ok:!firstBad,firstBad,ch}};
+ let lastSig="";
+ const apply=()=>{const r=validateAll(true);if(!r.ok){if(r.firstBad)r.firstBad.focus();return}if(!Object.keys(r.ch).length)return;
+  const sig=JSON.stringify(r.ch);if(sig===lastSig)return;lastSig=sig;
+  quickApply({kind:"attr",target_id:id,changes:r.ch},"Đổi thuộc tính: "+shortName(it.name)+" ("+Object.keys(r.ch).map(k=>it.edit.attributes.find(x=>x.id===k).label_vi).join(", ")+")","Đã đổi: ",id).then(ok=>{if(!ok)lastSig=""})};
+ const colorGo=(idAttr,val)=>{const a=it.edit.attributes.find(x=>x.id===idAttr);quickApply({kind:"attr",target_id:id,changes:{[idAttr]:val}},"Đổi "+a.label_vi.toLowerCase()+": "+shortName(it.name)+(val?" → "+val.toUpperCase():" (mặc định)"),"Đã đổi: ",id)};
+ inputs.forEach(e=>{
+  if(e.dataset.color){e.onchange=()=>colorGo(e.dataset.attr,e.value);return}
+  e.oninput=()=>{if(FUX)FUX.clearFieldError(e);else e.classList.remove("is-invalid")};
+  e.onkeydown=ev=>{const okEnter=FUX?FUX.isImeEnter(ev):(ev.key==="Enter"&&!ev.isComposing&&ev.keyCode!==229);if(okEnter){ev.preventDefault();apply()}};
+  e.onchange=()=>{const a=it.edit.attributes.find(x=>x.id===e.dataset.attr);if(!a)return;const r=parseAttrInput(e,a,attrBounds(it,a));if(!r.ok){if(FUX)FUX.setFieldError(e,r.error);return}apply()}});
+ if($("attrapply"))$("attrapply").onclick=apply;
+ if($("attrreset"))$("attrreset").onclick=()=>{inputs.forEach(e=>{if(e.dataset.color)return;const a=it.edit.attributes.find(x=>x.id===e.dataset.attr);if(a){e.value=String(a.value);if(FUX)FUX.clearFieldError(e)}})};
+ box.querySelectorAll("[data-rotq]").forEach(b=>b.onclick=()=>{const re=box.querySelector('input[data-attr="rot_deg"]');if(!re)return;re.value=b.dataset.rotq;if(FUX)FUX.clearFieldError(re);apply()});
  box.querySelectorAll("button[data-clear]").forEach(b=>b.onclick=()=>colorGo(b.dataset.clear,""))}
 function palInspHtml(title){return `<div class="ihd"><h4 style="flex:1">${esc(title)}</h4><button id="ifocus" title="Phóng tới trong 3D">🎯</button><button id="iclear" title="Bỏ chọn">✕</button></div><div class="mut small">Màu sơn &amp; vật liệu của cả công trình (đổi là thấy ngay, xong thì bấm ✔ Chốt phiên bản mới)</div>`+
  (S.palette||[]).map(p=>`<div class="prow2"><span>${esc(p.label)}</span><input type="color" value="${esc(p.hex||"#ffffff")}" data-pk="${esc(p.key)}"></div>`).join("")}
@@ -774,7 +815,8 @@ async function shareDlg(){const r=await api("/api/arch/access");const d=r.d;
  const listHtml=L=>L.length?'<table class="rv">'+L.map(x=>`<tr><td><b>${esc(x.name)}</b><div class="small mut">tạo ${esc((x.created||"").slice(0,10))}${x.created_by?" bởi "+esc(x.created_by):""} · ${x.revoked?"đã thu hồi":(x.active?"còn hiệu lực đến "+new Date(x.expires*1000).toLocaleDateString("vi-VN"):"hết hạn")}</div></td><td>${x.active?`<button data-rv="${esc(x.id)}">Thu hồi</button>`:""}</td></tr>`).join("")+"</table>":'<p class="mut small">Chưa có link nào.</p>';
  h+='<div id="glist">'+listHtml(d.links||[])+"</div>";
  open_("Chia sẻ cho khách",h);
- $("gc").onclick=async()=>{const a=await api("/api/arch/access/create",{name:$("gn").value,days:+$("gd").value,by:whoName()});
+ $("gc").onclick=async()=>{const nm=$("gn").value.trim();if(!nm){if(FUX)FUX.setFieldError($("gn"),"Nhập tên người nhận");$("gn").focus();return}
+  const a=await api("/api/arch/access/create",{name:nm,days:+$("gd").value,by:whoName()});
   if(!a.ok||a.d.error){$("gres").innerHTML='<p class="err">'+esc(a.d.error||"lỗi")+"</p>";return}
   const url=location.origin+"/choose?t="+a.d.token;$("gres").innerHTML='<div class="msg">Link cho <b>'+esc(a.d.name)+'</b> (chỉ hiện một lần, hãy chép ngay):<br><input id="gl" readonly value="'+esc(url)+'" style="width:100%;margin:6px 0"><button id="gcp">Chép link</button></div>';
   const l2=await api("/api/arch/access");if(l2.ok){$("glist").innerHTML=listHtml(l2.d.links||[]);bindRv()}

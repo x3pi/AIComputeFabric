@@ -198,6 +198,7 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
 .vh{position:absolute;clip-path:inset(50%);overflow:hidden;width:1px;height:1px;margin:-1px;padding:0;border:0;white-space:nowrap}
 .lsearch{display:block;padding:0 14px 8px}.lsearch input{width:100%;box-sizing:border-box;padding:5px 9px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit;font-size:12.5px}
 .skpick{position:absolute;left:12px;bottom:58px;background:var(--bg2,#fff);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px #0002;display:flex;flex-direction:column;max-width:80%;z-index:5}.skpick button{border:0;background:none;text-align:left;padding:7px 12px;font-size:13px;cursor:pointer}.skpick button:hover{background:var(--line)}
+.unit-wrap{position:relative;display:flex;align-items:center}.unit-wrap input{width:100%;padding-right:54px !important}.unit-tag{position:absolute;right:9px;font-size:11.5px;color:var(--mute);pointer-events:none;font-weight:600}.field-err{display:none;font-size:11.5px;color:var(--bad);margin-top:3px;line-height:1.3}:is(input,select,textarea):is(:user-invalid,.is-invalid){border-color:var(--bad) !important;background:color-mix(in srgb,var(--bad) 10%,var(--bg)) !important}:is(input,select,textarea):focus-visible{outline:2px solid var(--accent);outline-offset:1px}.visually-hidden{position:absolute;clip-path:inset(50%);overflow:hidden;width:1px;height:1px;margin:-1px;padding:0;border:0;white-space:nowrap}
 </style>
 <link rel="stylesheet" href="/static/vendor/katex.min.css"><style>.katex{font-size:1.12em}.katex-display{overflow-x:auto;overflow-y:hidden;padding:3px 0;margin:.6em 0}</style><script src="/static/vendor/katex.min.js"></script>
 <link rel="stylesheet" href="/static/vendor/hljs-light.css">
@@ -330,14 +331,14 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
   <label class="f">Nhóm<input id="m_cat" autocomplete="off" placeholder="Vòng bi &amp; Dẫn hướng / Động cơ / Thép…"></label>
   <label class="f">Tiêu chuẩn<input id="m_std" autocomplete="off" placeholder="HIWIN MGN / NEMA 17 / ISO 4762"></label>
   <label class="f">Kiểu hình vẽ kỹ thuật SVG<select id="m_ptype"><option value="">Tự nhận diện theo tên/mã</option><option value="shcs_bolt">Bu-lông lục giác chìm</option><option value="hex_bolt">Bu-lông lục giác ngoài</option><option value="csunk_screw">Vít đầu côn 90°</option><option value="hex_nut">Đai ốc / Tự hãm</option><option value="washer">Long đen phẳng / vênh</option><option value="dowel_pin">Chốt định vị / Phanh hãm</option><option value="heat_insert">Ốc cấy đồng thau ren nhiệt</option><option value="t_nut">Đai ốc rãnh T</option><option value="anchor_bolt">Neo cấy bê tông</option><option value="bearing">Vòng bi / Gối đỡ</option><option value="bushing">Bạc lót đồng</option><option value="linear_rail">Ray &amp; Con trượt vuông</option><option value="linear_shaft">Vít me bi / Bạc trượt tròn</option><option value="stepper_motor">Động cơ NEMA / Servo</option><option value="gear_pulley">Puly đai răng / Bánh răng</option><option value="coupling">Khớp nối mềm</option><option value="spring">Lò xo nén</option><option value="structural_hollow">Thép hộp SHS / RHS</option><option value="structural_beam">Thép chữ H / Thép góc L</option><option value="tslot_extrusion">Nhôm định hình T-Slot</option><option value="corner_bracket">Ke góc 90°</option><option value="pneumatic_cyl">Xi-lanh khí nén</option><option value="fitting_coupling">Cút / Khớp nối nhanh khí-nước</option><option value="oring_seal">O-Ring / Phớt dầu</option><option value="wire_rope">Cáp thép</option><option value="din_rail">DIN Rail TS35</option><option value="sensor_cyl">Cảm biến trụ</option><option value="limit_switch">Công tắc hành trình</option><option value="cooling_fan">Quạt tản nhiệt</option><option value="electrical_conn">Nguồn / Giắc cắm điện</option><option value="pcb_board">Bo mạch nhúng PCB</option><option value="enclosure_hw">Bản lề / Chân máy / Bánh xe / Tay nắm</option><option value="material_swatch">Khối mẫu vật liệu</option></select></label>
-  <label class="f">Hàm cadlib gợi ý (linh kiện)<input id="m_helper" autocomplete="off" placeholder="cadlib.nema_motor(17, 40, 24)"></label>
-  <label class="f">Mật độ ρ (g/cm³)<input id="m_rho" autocomplete="off" placeholder="ví dụ: 7.85"></label>
-  <label class="f">Giới hạn chảy σ_y (MPa)<input id="m_sy" autocomplete="off" placeholder="ví dụ: 355"></label>
-  <label class="f">Độ bền kéo σ_u (MPa)<input id="m_su" autocomplete="off" placeholder="ví dụ: 510"></label>
-  <label class="f">Mô-đun E (GPa)<input id="m_e" autocomplete="off" placeholder="ví dụ: 210"></label>
-  <label class="f">Hệ số Poisson ν<input id="m_nu" autocomplete="off" placeholder="ví dụ: 0.30"></label>
-  <label class="f">Nhiệt độ làm việc / nóng chảy<input id="m_temp" autocomplete="off" placeholder="-40..250 °C"></label>
-  <label class="f">Kích thước / Dải mã (linh kiện)<input id="m_dims" autocomplete="off" placeholder="M3, M4, M5 hoặc 42×42×40"></label>
+  <label class="f" data-part-only>Hàm cadlib gợi ý (linh kiện)<input id="m_helper" autocomplete="off" spellcheck="false" placeholder="cadlib.nema_motor(17, 40, 24)"></label>
+  <label class="f" data-mat-only><span>Mật độ ρ <span class="small mute">(0.01–30 g/cm³)</span></span><div class="unit-wrap"><input id="m_rho" type="number" inputmode="decimal" min="0.01" max="30" step="any" autocomplete="off" placeholder="ví dụ: 7.85"><span class="unit-tag">g/cm³</span></div></label>
+  <label class="f" data-mat-only><span>Giới hạn chảy σ_y <span class="small mute">(0–5000 MPa)</span></span><div class="unit-wrap"><input id="m_sy" type="number" inputmode="decimal" min="0" max="5000" step="any" autocomplete="off" placeholder="ví dụ: 355"><span class="unit-tag">MPa</span></div></label>
+  <label class="f" data-mat-only><span>Độ bền kéo σ_u <span class="small mute">(0–6000 MPa)</span></span><div class="unit-wrap"><input id="m_su" type="number" inputmode="decimal" min="0" max="6000" step="any" autocomplete="off" placeholder="ví dụ: 510"><span class="unit-tag">MPa</span></div></label>
+  <label class="f" data-mat-only><span>Mô-đun đàn hồi E <span class="small mute">(0.001–1500 GPa)</span></span><div class="unit-wrap"><input id="m_e" type="number" inputmode="decimal" min="0.001" max="1500" step="any" autocomplete="off" placeholder="ví dụ: 210"><span class="unit-tag">GPa</span></div></label>
+  <label class="f" data-mat-only><span>Hệ số Poisson ν <span class="small mute">(-1 đến 0.5)</span></span><input id="m_nu" type="number" inputmode="decimal" min="-1" max="0.5" step="0.01" autocomplete="off" placeholder="ví dụ: 0.30"></label>
+  <label class="f" data-mat-only><span>Nhiệt độ làm việc tối đa <span class="small mute">(-273 đến 4000 °C)</span></span><div class="unit-wrap"><input id="m_temp" type="number" inputmode="decimal" min="-273" max="4000" step="any" autocomplete="off" placeholder="ví dụ: 250"><span class="unit-tag">°C</span></div></label>
+  <label class="f"><span id="m_dimslbl">Kích thước / Dải mã (linh kiện)</span><input id="m_dims" autocomplete="off" placeholder="M3, M4, M5 hoặc 42×42×40"></label>
   <label class="f">Phạm vi lưu<select id="m_scope"><option value="global">Mọi dự án</option><option value="project">Chỉ dự án này</option></select></label>
  </div>
  <label class="f">Ghi chú kỹ thuật / Ứng dụng<input id="m_notes" autocomplete="off" placeholder="Hàn tốt, chống ăn mòn, khuyến nghị bước ren…"></label>
@@ -438,14 +439,14 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
   </div>
   <div class="row">
    <label class="f" style="flex:1">Suy nghĩ các bước phụ / sửa lỗi (tiết kiệm token)<select id="s_fueffort"><option value="auto">Tự động hạ effort (Khuyên dùng · tiết kiệm 50–70%)</option></select></label>
-   <label class="f" style="width:150px">Ngân sách Cơ khí (USD)<input id="s_mbudget" type="number" min="0.5" max="200" step="0.5" value="10"></label>
+   <label class="f" style="width:155px"><span>Ngân sách Cơ khí <span class="small mute">(0.5–200 USD)</span></span><input id="s_mbudget" type="number" inputmode="decimal" min="0.5" max="200" step="0.5" value="10"></label>
    <label class="f" style="width:150px" title="Chế độ Cơ khí: một lần gọi cố vấn được chạy lâu nhất bao lâu">Cố vấn: tối đa mỗi lần<select id="s_ahours"><option value="1">1 giờ</option><option value="2" selected>2 giờ</option><option value="3">3 giờ</option><option value="4">4 giờ</option></select></label>
    <label class="f" style="width:170px" title="Trợ lý sửa thiết kế (Claude): một lượt sửa / thực hiện kế hoạch được chạy lâu nhất bao lâu. Chi phí vẫn theo ngân sách sửa; hết giờ thì việc đã làm được giữ, gõ tiếp tục để làm nốt">Trợ lý sửa: tối đa mỗi lượt<select id="s_agenthours"><option value="2">2 giờ</option><option value="4">4 giờ</option><option value="6" selected>6 giờ</option><option value="8">8 giờ</option><option value="12">12 giờ</option></select></label>
    <label class="f" style="width:170px" title="Sau khi thực hiện xong một kế hoạch đã duyệt: một phiên Claude độc lập rà lại và tự đo, rồi tự lập và tự duyệt kế hoạch sửa tiếp. Dừng khi không còn lỗi, khi có việc chỉ bạn quyết định được, khi một phép kiểm bị bỏ, hoặc khi hết số vòng / tiền. Gõ `tự hoàn thiện` để chạy bất cứ lúc nào">Tự hoàn thiện: số vòng<select id="s_autorounds"><option value="0">Tắt</option><option value="1">1 vòng</option><option value="2" selected>2 vòng</option><option value="3">3 vòng</option><option value="5">5 vòng</option></select></label>
-   <label class="f" style="width:150px" title="Tổng chi phí Claude tối đa cho các vòng tự hoàn thiện sau một lần duyệt">Tự hoàn thiện: tối đa USD<input id="s_autousd" type="number" min="0.5" max="200" step="0.5" value="10"></label>
+   <label class="f" style="width:165px" title="Tổng chi phí Claude tối đa cho các vòng tự hoàn thiện sau một lần duyệt"><span>Tự hoàn thiện: tối đa <span class="small mute">(0.5–200 USD)</span></span><input id="s_autousd" type="number" inputmode="decimal" min="0.5" max="200" step="0.5" value="10"></label>
   </div>
   <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_mauto" type="checkbox" checked><span>Cơ khí: lập kế hoạch xong thì tự duyệt và cho Qwen dựng ngay (vẫn theo ngân sách ở trên; bấm Dừng để ngắt)</span></label>
-  <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_magent" type="checkbox" checked><span>Cơ khí: khi dự án đã dựng, <b>Claude tự đánh giá yêu cầu</b>: hỏi thì trả lời, sửa nhỏ thì làm ngay, việc lớn thì lập kế hoạch kèm tiêu chí để bạn gõ <code>duyệt</code> (cố vấn phải là Claude Code CLI; tệp CAD được gửi tới Claude; gõ <code>hoàn tác</code> để trả lại). Tối đa mỗi tin nhắn <input id="s_ebudget" type="number" min="0.5" max="50" step="0.5" value="5" style="width:70px"> USD</span></label>
+  <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_magent" type="checkbox" checked><span>Cơ khí: khi dự án đã dựng, <b>Claude tự đánh giá yêu cầu</b>: hỏi thì trả lời, sửa nhỏ thì làm ngay, việc lớn thì lập kế hoạch kèm tiêu chí để bạn gõ <code>duyệt</code> (cố vấn phải là Claude Code CLI; tệp CAD được gửi tới Claude; gõ <code>hoàn tác</code> để trả lại). Tối đa mỗi tin nhắn <input id="s_ebudget" type="number" inputmode="decimal" min="0.5" max="50" step="0.5" value="5" style="width:70px"> USD</span></label>
   <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_mautoeng" type="checkbox"><span>Tùy chọn: chạy bước nghiên cứu tiêu chuẩn/tính chất vật lý &amp; tính kiểm chứng Python (<code>calc.py</code>) trong Docker trước khi lập kế hoạch CAD (cũng tự bật khi gọi skill tính toán như <code>$structural-eurocode</code>)</span></label>
   <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_mweb" type="checkbox"><span>Cho phép tìm kiếm công khai trên internet khi bước tự nghiên cứu được bật (chỉ gửi từ khóa kỹ thuật chung, không gửi tệp dự án)</span></label>
   <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input id="s_mautolib" type="checkbox" checked><span>Tự động đối chiếu &amp; đánh giá yêu cầu thiết kế với Thư viện vật liệu và chi tiết tiêu chuẩn (có thể chèn <code>@mat:id</code> vào prompt)</span></label>
@@ -468,7 +469,8 @@ label.f select{border:1px solid var(--line);background:var(--bg);border-radius:8
 
 <script>
 "use strict";
-const $=s=>document.getElementById(s);let since=0,busy=false,sending=false,okExt=new Set(),ext=[],local=true,lastVol=null,cfgd=null,cfgInit=null,workEl=null;
+const $=s=>document.getElementById(s);let since=0,busy=false,sending=false,okExt=new Set(),ext=[],local=true,lastVol=null,cfgd=null,cfgInit=null,workEl=null,FUX=null;
+import("/static/form_ux.js").then(m=>{FUX=m;FUX.initFormAria(document)}).catch(()=>{});
 const H={"X-Requested-With":"cadfabric","Content-Type":"application/json"};
 const ADV={off:["Không cố vấn","Tắt bước lập kế hoạch riêng; model thực thi làm trực tiếp."],qwen:["Qwen API (gateway mặc định)","Gateway OpenAI-compatible mặc định, dùng được cho cả Cố vấn lẫn Thực thi."],nothink:["Qwen lập kế hoạch (nhanh)","Qwen viết kế hoạch rồi hệ thống tự tính thể tích để đối chiếu. Dữ liệu ở lại máy chủ của bạn."],
  think:["Qwen suy nghĩ sâu (chậm)","Kế hoạch kỹ hơn nhưng có thể quá hạn trên máy chủ với đề khó."],codex:["Codex trên máy này","Dùng Codex CLI chạy trên máy này cho Cố vấn hoặc Thực thi. Nội dung yêu cầu được gửi ra dịch vụ ngoài."],
@@ -724,7 +726,7 @@ function appendInteractiveChoices(hostEl,ev){
   wrap.classList.add("done");goBtn.disabled=true;forceDocs="off";submit();
  }
  noteInp.oninput=updCount;
- noteInp.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();doSubmitChoices(false)}};
+ noteInp.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();doSubmitChoices(false)}};
  goBtn.onclick=()=>doSubmitChoices(false);
  draftBtn.onclick=()=>doSubmitChoices(true);
  updCount();
@@ -1167,18 +1169,29 @@ async function refreshMechCadPanels(m){
    if(L&&ps.length){
     L.replaceChildren();
     for(const p of ps){
-     const row=el("div");row.style.cssText="display:flex;align-items:center;gap:6px;font-size:12px";
+     const row=el("div");row.style.cssText="display:flex;align-items:center;gap:6px;font-size:12px;flex-wrap:wrap";
      const lbl=el("span",0,p.label+(p.unit?" ("+p.unit+")":""));lbl.style.flex="1";
-     const inp=document.createElement("input");inp.dataset.pname=p.name;inp.value=String(p.value);
-     inp.style.cssText="width:76px;padding:3px 6px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--ink);font-size:12px";
-     row.appendChild(lbl);row.appendChild(inp);L.appendChild(row);
+     const wrap=document.createElement("div");wrap.className="unit-wrap";wrap.style.flex="0 0 112px";
+     const inp=document.createElement("input");inp.dataset.pname=p.name;inp.dataset.plabel=p.label;inp.dataset.punit=p.unit||"";inp.type="number";inp.step="any";inp.setAttribute("inputmode","decimal");inp.value=String(p.value);
+     inp.style.cssText="padding:3px 6px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--ink);font-size:12px";
+     inp.onkeydown=ev=>{const okEnter=FUX?FUX.isImeEnter(ev):(ev.key==="Enter"&&!ev.isComposing&&ev.keyCode!==229);if(okEnter){ev.preventDefault();$("mparams_apply")&&$("mparams_apply").click()}};
+     wrap.appendChild(inp);if(p.unit){const u=el("span","unit-tag",p.unit);u.style.fontSize="10.5px";wrap.appendChild(u)}
+     row.appendChild(lbl);row.appendChild(wrap);L.appendChild(row);
     }
    }
   }else pb.hidden=true;
  }
 }
 if($("mparams_apply"))$("mparams_apply").onclick=async()=>{
- const vals={};document.querySelectorAll("#mparams_list input[data-pname]").forEach(i=>{vals[i.dataset.pname]=i.value});
+ const vals={};let firstBad=null;
+ document.querySelectorAll("#mparams_list input[data-pname]").forEach(i=>{
+  const sp={required:true,label:i.dataset.plabel||i.dataset.pname,unit:i.dataset.punit||""};
+  const pr=FUX?FUX.parseFieldNum(i,sp):{ok:!i.validity.badInput&&String(i.value).trim()!=="",value:Number(i.value),error:"Nhập số hợp lệ"};
+  if(!pr.ok){if(FUX)FUX.setFieldError(i,pr.error,!firstBad);else i.classList.add("is-invalid");if(!firstBad)firstBad=i;return}
+  if(FUX)FUX.clearFieldError(i);else i.classList.remove("is-invalid");
+  vals[i.dataset.pname]=pr.value;
+ });
+ if(firstBad){firstBad.focus();return}
  $("mparams_apply").disabled=true;$("mparams_apply").textContent="Đang dựng…";
  const r=await api("/api/mech/params",{values:vals,rebuild:true});
  $("mparams_apply").disabled=false;$("mparams_apply").textContent="Dựng lại";
@@ -1710,7 +1723,7 @@ async function submitDocs(text,dflag,useAdvisor,planner,found){
 const MAXT=60000,num=n=>n.toLocaleString("vi-VN"),tooLong=n=>"Tin nhắn dài "+num(n)+" ký tự, tối đa "+num(MAXT)+": rút ngắn, hoặc lưu thành tệp rồi kéo vào khung chat";
 function grow(){const t=$("text");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,200)+"px";
  const n=t.value.length,c=$("count");c.hidden=n<MAXT*.8;c.classList.toggle("over",n>MAXT);c.textContent=c.hidden?"":n>MAXT?"✗ "+tooLong(n):num(n)+" / "+num(MAXT)+" ký tự"}
-$("text").oninput=grow;$("text").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&!e.repeat){e.preventDefault();submit()}};
+$("text").oninput=grow;$("text").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229&&!e.repeat){e.preventDefault();submit()}};
 $("send").onclick=submit;$("stop").onclick=()=>{userStopped=true;api("/api/stop",{})};try{$("autocont").checked=localStorage.getItem("cf_autocont")==="1";const aeL=localStorage.getItem("cf_autoeng");if(aeL!==null&&$("autoeng"))$("autoeng").checked=aeL==="1";const pm=localStorage.getItem("cf_print_mode");if(pm&&$("print_mode")&&$("print_mode").querySelector('option[value="'+pm+'"]'))$("print_mode").value=pm}catch(e){}$("autocont").onchange=()=>{try{localStorage.setItem("cf_autocont",$("autocont").checked?"1":"0")}catch(e){}autoN=0};if($("autoeng"))$("autoeng").onchange=()=>{try{localStorage.setItem("cf_autoeng",$("autoeng").checked?"1":"0")}catch(e){}};if($("print_mode"))$("print_mode").onchange=()=>{try{localStorage.setItem("cf_print_mode",$("print_mode").value)}catch(e){}};$("newbtn").onclick=newPart;
 $("partbtn").onclick=()=>{if(innerWidth<=900){$("side").classList.toggle("open")}else{const ly=document.querySelector(".layout");if(ly)ly.classList.toggle("noside")}};
 let ADVS=[],DET={},PRESETS={},custom=[],advKeys={},editId=null,DISC={},roleOver={p:{},w:{}},AGY_PROBED=false,AVAIL={},PROBE={},PROBING={};
@@ -1791,7 +1804,7 @@ function ensureRolePop(role){const pop=rolePopEl(role);if(!pop||pop._init)return
  const hd=el("div","mpop-hd"),sr=el("input","msearch"),rf=el("button","mico","↻"),st=el("button","mico","⚙");
  sr.placeholder="Tìm hoặc gõ tên model mới…";sr.autocomplete="off";rf.type="button";rf.title="Quét model mới nhất";st.type="button";st.title="Cài đặt model";
  sr.oninput=()=>renderRoleTree(role);
- sr.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();const q=sr.value.trim(),cur=$(role==="p"?"planner":"worker").value,sp=roleSpec(cur);
+ sr.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing&&e.keyCode!==229){e.preventDefault();const q=sr.value.trim(),cur=$(role==="p"?"planner":"worker").value,sp=roleSpec(cur);
   if(q&&sp.showModel&&/^[A-Za-z0-9][A-Za-z0-9._:/@\-]{0,79}$/.test(q)){selectRoleChoice(role,cur,q,true)}}};
  rf.onclick=()=>refreshRoleModels(role);st.onclick=()=>{closeRolePop(role);openSettings()};
  hd.append(sr,rf,st);const tr=el("div","mpop-tree"),ft=el("div","mpop-ft");pop.append(hd,tr,ft);pop._sr=sr;pop._tr=tr;pop._ft=ft;return pop}
@@ -2213,6 +2226,12 @@ function viewMaterial(x){
  $("mv_body").textContent=lines.join("\n");$("matview").showModal();
 }
 function syncMatImgPrev(){const pv=$("m_imgprev"),cl=$("m_imgclear");if(pv){pv.src=matEditImg||"";pv.hidden=!matEditImg}if(cl)cl.hidden=!matEditImg}
+function syncMatKindUi(){const isPart=$("m_kind")&&$("m_kind").value==="standard_part";
+ $("matdlg").querySelectorAll("[data-mat-only]").forEach(e=>e.hidden=isPart);
+ $("matdlg").querySelectorAll("[data-part-only]").forEach(e=>e.hidden=!isPart);
+ if($("m_dimslbl"))$("m_dimslbl").textContent=isPart?"Kích thước / Dải mã (linh kiện, mm hoặc M3, M4…)":"Mác tương đương / Cấp bền (vd S355J2, SAE 1045)";
+ if($("m_dims"))$("m_dims").placeholder=isPart?"M3, M4, M5 hoặc 42×42×40 mm":"S355J2 / 6061-T6"}
+if($("m_kind"))$("m_kind").onchange=syncMatKindUi;
 function openMatDlg(x){
  matEditId=x?x.id:null;matEditImg=(x&&x.image_data)||"";
  $("m_title").textContent=x?"Sửa mục thư viện":"Thêm vật liệu / linh kiện tiêu chuẩn";
@@ -2231,7 +2250,8 @@ function openMatDlg(x){
  $("m_scope").querySelector("option[value=project]").disabled=!WS;
  $("m_notes").value=x?(x.notes||""):"";
  $("m_aliases").value=x?(x.equivalents||[]).join(", "):"";
- if($("m_imgfile"))$("m_imgfile").value="";syncMatImgPrev();
+ if($("m_imgfile"))$("m_imgfile").value="";syncMatImgPrev();syncMatKindUi();
+ $("matdlg").querySelectorAll("input,select").forEach(el=>FUX&&FUX.clearFieldError(el));
  $("m_err").textContent="";$("matdlg").showModal();
 }
 if($("m_imgfile"))$("m_imgfile").onchange=()=>{
@@ -2259,8 +2279,8 @@ if($("mw_go"))$("mw_go").onclick=async()=>{
 };
 if($("m_cancel"))$("m_cancel").onclick=()=>$("matdlg").close();
 if($("m_save"))$("m_save").onclick=async()=>{
- const name=$("m_name").value.trim();if(!name){$("m_err").textContent="Nhập tên / ký hiệu";return}
- const num=v=>{const s=String(v||"").trim();if(!s)return null;const n=Number(s.replace(",","."));return Number.isFinite(n)?n:null};
+ const name=$("m_name").value.trim();if(!name){if(FUX)FUX.setFieldError($("m_name"),"Nhập tên hoặc ký hiệu vật liệu / linh kiện");$("m_err").textContent="Nhập tên / ký hiệu";$("m_name").focus();return}
+ if(FUX)FUX.clearFieldError($("m_name"));
  const kind=$("m_kind").value==="standard_part"?"standard_part":"material";
  const eq=$("m_aliases").value.split(",").map(s=>s.trim()).filter(Boolean);
  const dims=$("m_dims").value.trim();
@@ -2272,7 +2292,22 @@ if($("m_save"))$("m_save").onclick=async()=>{
   origin:"user",status:"verified",
  };
  if(kind==="material"){
-  Object.assign(item,{density_g_cm3:num($("m_rho").value),yield_MPa:num($("m_sy").value),uts_MPa:num($("m_su").value),E_GPa:num($("m_e").value),poisson:num($("m_nu").value),max_temp_C:num($("m_temp").value)});
+  const matSpecs=[
+   ["m_rho","density_g_cm3",{min:0.01,max:30,unit:"g/cm³",label:"Mật độ ρ"}],
+   ["m_sy","yield_MPa",{min:0,max:5000,unit:"MPa",label:"Giới hạn chảy σ_y"}],
+   ["m_su","uts_MPa",{min:0,max:6000,unit:"MPa",label:"Độ bền kéo σ_u"}],
+   ["m_e","E_GPa",{min:0.001,max:1500,unit:"GPa",label:"Mô-đun E"}],
+   ["m_nu","poisson",{min:-1,max:0.5,unit:"",label:"Hệ số Poisson ν"}],
+   ["m_temp","max_temp_C",{min:-273,max:4000,unit:"°C",label:"Nhiệt độ làm việc tối đa"}],
+  ];
+  let firstBad=null,firstErr="";
+  for(const [id,key,sp] of matSpecs){
+   const el=$(id);if(!el)continue;
+   const pr=FUX?FUX.parseFieldNum(el,sp):{ok:!el.validity.badInput,value:(el.value.trim()===""?null:Number(el.value)),error:"Số không hợp lệ"};
+   if(!pr.ok){if(FUX)FUX.setFieldError(el,pr.error,!firstBad);if(!firstBad){firstBad=el;firstErr=pr.error}}
+   else{if(FUX)FUX.clearFieldError(el);item[key]=pr.value}
+  }
+  if(firstBad){$("m_err").textContent=firstErr;firstBad.focus();return}
  }else{
   item.sizes=dims?dims.split(",").map(s=>s.trim()).filter(Boolean):[];
   item.cadlib_helper=$("m_helper")?$("m_helper").value.trim():"";

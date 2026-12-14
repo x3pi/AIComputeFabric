@@ -92,3 +92,15 @@ class TestPendingItemsAreRealParts(unittest.TestCase):
         self.assertIn("o.userData.sharedGeo = true", vjs)
         self.assertNotIn("sharedGeo = false", vjs)
         self.assertIn("if (o.geometry && !o.userData.sharedGeo) o.geometry.dispose()", vjs)
+
+        fux_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "src", "cadfabric", "static", "form_ux.js")
+        self.assertTrue(os.path.isfile(fux_path))
+        fux = open(fux_path, encoding="utf-8").read()
+        self.assertIn("parseFieldNum", fux)
+        self.assertIn("isImeEnter", fux)
+        self.assertNotIn("giỏ", fux.lower())
+        for pg in ("choose_page.html", "studio_page.html", "web_page.html"):
+            p = os.path.join(os.path.dirname(os.path.dirname(__file__)), "src", "cadfabric", pg)
+            txt = open(p, encoding="utf-8").read()
+            self.assertIn("/static/form_ux.js", txt)
+            self.assertIn('inputmode="decimal"', txt)

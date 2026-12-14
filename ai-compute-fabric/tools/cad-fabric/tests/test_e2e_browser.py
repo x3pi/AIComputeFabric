@@ -274,6 +274,28 @@ class EditorAndStudioE2ETests(unittest.TestCase):
             }""")
             self.assertTrue(slid)
 
+            # 3b. Inline input validation: invalid elev_cm (999 > max 600) shows .field-err + aria-invalid without sending; valid 80 clears and applies
+            page.locator('#main .item[data-item]').nth(0).click()
+            page.locator('#mtabs button[data-k="detail"]').click()
+            elev_inp = page.locator('#insp input[data-attr="elev_cm"]')
+            elev_inp.wait_for(timeout=5000)
+            elev_inp.fill("999")
+            page.locator("#attrapply").click()
+            self.assertEqual(elev_inp.get_attribute("aria-invalid"), "true")
+            err_id = elev_inp.get_attribute("data-error")
+            self.assertTrue(bool(err_id))
+            self.assertTrue(page.locator(f"#{err_id}").is_visible())
+            elev_inp.fill("80")
+            elev_inp.press("Enter")
+            page.wait_for_function(
+                """() => {
+                    const el = document.querySelector('#insp input[data-attr="elev_cm"]');
+                    return typeof APPLYING === 'number' && APPLYING === 0 && el && el.getAttribute('aria-invalid') !== 'true' && Number(el.value) === 80;
+                }""",
+                timeout=10000,
+            )
+            page.wait_for_timeout(150)
+
             # Clean draft so other E2E tests start with a fresh basket on rev1
             page.locator("#dropall").click()
             page.wait_for_function("() => !document.querySelector('#savebtn')", timeout=8000)
