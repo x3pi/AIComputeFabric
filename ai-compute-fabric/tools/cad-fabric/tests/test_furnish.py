@@ -407,6 +407,26 @@ class TestDetailEditing(unittest.TestCase):
         st2 = furnish.annotate_base(furnish.state(moved_spec), spec)
         self.assertEqual(st2["storeys"][0]["openings"][0]["base_offset_mm"], 500)
 
+    def test_state_and_annotate_keep_fixtures_in_skipped_spaces_and_roof(self):
+        base = make_spec()
+        base["storeys"].append({"id": "ROOF", "name": "Mái", "elevation_mm": 3400, "height_mm": 2800})
+        base["spaces"].extend([
+            {"id": "SP-F1-HALL", "storey_id": "F1", "name": "Sảnh thang", "kind": "stair_hall", "rect_mm": [2200, 0, 1800, 4000]},
+            {"id": "SP-F1-YARD", "storey_id": "F1", "name": "Sân sau", "kind": "courtyard", "rect_mm": [0, 4000, 4000, 1000]},
+        ])
+        working = copy.deepcopy(base)
+        working["fixtures"].extend([
+            {"id": "FX-F1-ADD-HALL", "storey_id": "F1", "space_id": "SP-F1-HALL", "sku": "FURN-DINING-TABLE-4SEAT", "pos_mm": [2800, 1500, 0], "rot_deg": 0},
+            {"id": "FX-F1-ADD-YARD", "storey_id": "F1", "space_id": "SP-F1-YARD", "sku": "FURN-DINING-TABLE-4SEAT", "pos_mm": [1500, 4400, 0], "rot_deg": 0},
+            {"id": "FX-ROOF-ADD-1", "storey_id": "ROOF", "space_id": "", "sku": "FURN-DINING-TABLE-4SEAT", "pos_mm": [1200, 1200, 3400], "rot_deg": 0},
+        ])
+        st = furnish.annotate_base(furnish.state(working), base)
+        by_id = {it["id"]: it for s in st["storeys"] for r in s["rooms"] for it in r["items"]}
+        for fid in ("FX-F1-ADD-HALL", "FX-F1-ADD-YARD", "FX-ROOF-ADD-1"):
+            self.assertIn(fid, by_id)
+            self.assertTrue(by_id[fid].get("added"))
+            self.assertTrue(by_id[fid].get("bbox_mm"))
+
 
 if __name__ == "__main__":
     unittest.main()

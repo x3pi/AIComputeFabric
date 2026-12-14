@@ -195,12 +195,15 @@ class EditorAndStudioE2ETests(unittest.TestCase):
             }""")
             self.assertTrue(glb_ok)
 
-            # 1b. Drag-drop two consecutive items of the same bundled GLB SKU + a third SKU and assert all stay mounted in 3D
+            # 1b. Drag-drop consecutive items without wiping #lq filter or rebuilding unchanged ghosts + place inside stair_hall
             page.fill("#who", "KTS E2E")
             page.locator('#mtabs button[data-k="lib"]').click()
             page.wait_for_selector("#lc .card.place-card", timeout=8000)
+            page.fill("#lq", "FURN-")
+            page.wait_for_timeout(120)
             vbox = page.locator("#view").bounding_box()
             placed_ids = []
+            first_uuid = None
             for idx_drop, drop_dx in ((0, -40), (0, 60), (1, 10)):
                 card = page.locator('#lc .card.place-card').nth(idx_drop)
                 cbox = card.bounding_box()
@@ -214,11 +217,27 @@ class EditorAndStudioE2ETests(unittest.TestCase):
                     arg=len(placed_ids) + 1,
                     timeout=8000,
                 )
-                placed_ids.append(page.evaluate("() => SEL && SEL.id"))
-                page.wait_for_timeout(180)
+                nid = page.evaluate("() => SEL && SEL.id")
+                placed_ids.append(nid)
+                if len(placed_ids) == 1:
+                    first_uuid = page.evaluate("(id) => H3.ghostNodeUuid(id)", nid)
+                else:
+                    # Existing ghost node UUID must remain identical (no teardown/recreate flicker)
+                    self.assertEqual(page.evaluate("(id) => H3.ghostNodeUuid(id)", placed_ids[0]), first_uuid)
+                page.wait_for_timeout(150)
+            # Search filter must remain intact in "➕ Thêm món" (no full drawLib() wipe on drop)
+            self.assertEqual(page.input_value("#lq"), "FURN-")
+            # Also drop an item into stair_hall coordinates and verify it stays in S + 3D ghosts
+            hall_ok = page.evaluate("""async () => {
+                const st = S.storeys[0];
+                const ok = await quickApply({kind: 'add', storey_id: st.id, pos_mm: [2800, 7600], sku: 'FURN-DINING-TABLE-4SEAT', rot_deg: 0, snap: false}, 'Thêm sảnh test', 'Đã thêm: ');
+                return ok && SEL && SEL.id && H3.ghostIds().includes(SEL.id) && !H3.isPartHidden(SEL.id);
+            }""")
+            self.assertTrue(hall_ok, "Item placed inside stair_hall vanished from S or H3.ghostIds()")
             kept_ok = page.evaluate("""(ids) => {
                 if (!H3 || !ids || ids.length !== 3) return false;
-                return ids.every(id => !!id && H3.partScreenPos(id) !== null);
+                const gids = new Set(H3.ghostIds());
+                return ids.every(id => !!id && gids.has(id) && !H3.isPartHidden(id) && H3.partScreenPos(id) !== null);
             }""", placed_ids)
             self.assertTrue(kept_ok, f"Some placed ghosts vanished from 3D scene: {placed_ids}")
             page.locator("#dropall").click()

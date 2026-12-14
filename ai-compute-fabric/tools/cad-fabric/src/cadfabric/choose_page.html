@@ -99,9 +99,20 @@ function numbering(S){NUM={};S.storeys.forEach(st=>st.rooms.forEach(r=>{const by
  Object.values(by).forEach(L=>{if(L.length<2)return;L.slice().sort((a,b)=>(b.pos_mm[1]-a.pos_mm[1])||(a.pos_mm[0]-b.pos_mm[0])).forEach((it,i)=>NUM[it.id]=i+1)})}))}
 function hydrate(S){const mk=(o)=>{const set=S.alt_sets[o.alt_set]||[],cur=set.find(c=>c.sku===o.sku),q=o.qty||1;o.alternatives=set.map(c=>Object.assign({},c,{is_current:c.sku===o.sku,delta_vnd:(c.price_vnd==null||!cur||cur.price_vnd==null)?null:(c.price_vnd-cur.price_vnd)*q}))};
  S.storeys.forEach(s=>{s.rooms.forEach(r=>r.items.forEach(mk));s.openings.forEach(mk)})}
-async function load(rev){const q=rev||VIEW||"";const r=await api("/api/arch/furnish"+(q?"?rev="+q:""));if(!r.ok||r.d.error){$("main").innerHTML='<p class="err">'+esc(r.d.error||"không tải được")+'</p>';return}
- S=r.d;hydrate(S);numbering(S);ROLE=S.role||ROLE;VIEW=S.rev;$("proj").textContent=S.project||"";$("revl").textContent="bản "+S.rev+(editable()?"":" (bản cũ — chỉ xem)");await loadBasket();draw3d();render()}
-async function loadBasket(){const r=await api("/api/arch/basket");if(r.ok)BK=r.d;applyBasket3d()}
+let LOAD_SEQ=0,STATE_GEN=0;
+async function load(rev,opts){opts=opts||{};const q=rev||VIEW||"",seq=++LOAD_SEQ;STATE_GEN++;
+ const [r,rb]=await Promise.all([api("/api/arch/furnish"+(q?"?rev="+q:"")),api("/api/arch/basket")]);
+ if(seq!==LOAD_SEQ)return{ok:false,stale:true};
+ if(!r.ok||r.d.error){$("main").innerHTML='<p class="err">'+esc(r.d.error||"không tải được")+'</p>';return{ok:false}}
+ S=r.d;hydrate(S);numbering(S);ROLE=S.role||ROLE;VIEW=S.rev;$("proj").textContent=S.project||"";$("revl").textContent="bản "+S.rev+(editable()?"":" (bản cũ — chỉ xem)");
+ if(rb.ok)BK=rb.d;
+ let addedId=null;
+ if(opts.selectAddedFrom){for(const st of S.storeys)for(const r2 of st.rooms)for(const it of r2.items)if(!opts.selectAddedFrom.has(it.id))addedId=it.id;
+  if(addedId){SEL={id:addedId};const f=findAny(addedId);if(f){const i=S.storeys.findIndex(s=>s.id==f.st.id);if(i>=0)tab=i}}}
+ if(H3&&H3._rev===S.rev){applyBasket3d();syncVbar()}else{await draw3d()}
+ if(opts.soft&&MT==="lib")patchLibChrome();else render();
+ return{ok:true,addedId}}
+async function loadBasket(){const gen=STATE_GEN,r=await api("/api/arch/basket");if(!r.ok||gen!==STATE_GEN)return false;BK=r.d;applyBasket3d();return true}
 let BLK=[];
 const gPending=()=>(BK.items||[]).filter(x=>x.guest);
 function blockBoxHtml(){if(ROLE!=="staff"||!BLK.length)return"";
@@ -170,11 +181,19 @@ function roleSetup(){if(ROLE==="staff"&&!$("pipenav").innerHTML)$("pipenav").inn
  if(isGuest()){$("wholab").innerHTML='<span class="pill">Khách xem và đề xuất</span>';$("sharebtn").innerHTML=""}else if(ROLE==="staff"&&!$("shbtn")){$("sharebtn").innerHTML='<button id="shbtn">👥 Chia sẻ cho khách</button>';$("shbtn").onclick=shareDlg}else if(ROLE==="remote")$("sharebtn").innerHTML=""}
 const EMBED=new URLSearchParams(location.search).get('embed')==='1';let NOTIFIED=null;if(EMBED)document.documentElement.classList.add('embed');
 function tellParent(){if(!EMBED||!S||!S.latest||window.parent===window)return;if(NOTIFIED===null){NOTIFIED=S.latest;return}if(NOTIFIED!==S.latest){NOTIFIED=S.latest;window.parent.postMessage({type:'cadfabric-edit-saved',rev:S.latest},location.origin)}}
+function bindBottomBar(){const gu=$("gundo");if(gu)gu.onclick=undoLast;const sb=$("savebtn");if(sb)sb.onclick=saveNow;const da=$("dropall");if(da)da.onclick=async()=>{STATE_GEN++;await api("/api/arch/basket/clear",{});REDO_STACK=[];BLK=[];note("Đã bỏ bản nháp.");await load(S.rev,{soft:true})}}
 function render(){tellParent();wireDrop();roleSetup();const mt=$("mtabs");mt.innerHTML=[["edit","✏️ Chỉnh"],["detail","🔍 Chi tiết"+(SEL?'<span class="tab-dot"></span>':"")],...(editable()?[["lib","➕ Thêm món"]]:[]),...(isGuest()?[]:[["revs","🕘 Các bản"]])].map(([k,t])=>`<button class="${MT==k?"on":""}" data-k="${k}">${t}</button>`).join("");
  mt.querySelectorAll("button").forEach(b=>b.onclick=()=>{MT=b.dataset.k;render()});
  $("sel").innerHTML=(TOOLS?TOOLS.multiBarHtml([...MULTI],CLIP,activeStorey()&&shortSt(activeStorey()),esc):"")+((MT=="edit"&&SEL)?selCompactHtml():"");bindSel();bindMultiBar();
  if(MT=="edit")drawEdit();else if(MT=="detail")drawDetail();else if(MT=="lib")drawLib();else drawRevs();
- drawPlan();{const gx=guestBoxHtml()+blockBoxHtml();if(gx&&MT==="edit"){$("main").insertAdjacentHTML("afterbegin",gx);bindGuestBox();bindBlockBox()}const b=barHtml();if(b){$("main").insertAdjacentHTML("beforeend",b);const gu=$("gundo");if(gu)gu.onclick=undoLast;const sb=$("savebtn");if(sb)sb.onclick=saveNow;const da=$("dropall");if(da)da.onclick=async()=>{await api("/api/arch/basket/clear",{});REDO_STACK=[];BLK=[];note("Đã bỏ bản nháp.");await load(S.rev)}}}syncVbar();syncFtool()}
+ drawPlan();{const gx=guestBoxHtml()+blockBoxHtml();if(gx&&MT==="edit"){$("main").insertAdjacentHTML("afterbegin",gx);bindGuestBox();bindBlockBox()}const b=barHtml();if(b){$("main").insertAdjacentHTML("beforeend",b);bindBottomBar()}}syncVbar();syncFtool()}
+function patchLibChrome(){tellParent();roleSetup();
+ const det=$("mtabs").querySelector('button[data-k="detail"]');if(det)det.innerHTML="🔍 Chi tiết"+(SEL?'<span class="tab-dot"></span>':"");
+ $("sel").innerHTML=(TOOLS?TOOLS.multiBarHtml([...MULTI],CLIP,activeStorey()&&shortSt(activeStorey()),esc):"");bindMultiBar();
+ const m=$("main"),oldBar=m.querySelector(":scope > .bar");if(oldBar)oldBar.remove();
+ const b=barHtml();if(b){m.insertAdjacentHTML("beforeend",b);bindBottomBar()}
+ if(VM==="plan")drawPlan();
+ syncVbar();syncFtool();syncCardHighlight()}
 function note(h,old,undo){$("msg").innerHTML=h?`<div class="msg toast ${old?"old":""}">${h}${undo?'<button id="undo">Hoàn tác</button>':""}</div>`:"";const u=$("undo");if(u)u.onclick=()=>undoById(undo)}
 // ---------------------------------------------------------------- 3D
 const floorOf=id=>{const m=String(id||"").match(/(?:^|[-_])(F\d+|ROOF)(?:[-_]|$)/);return m?m[1]:""};
@@ -263,14 +282,15 @@ function clientSnap(st,bbox,x,y,rotOverride,noSnap,excludeId,itemObj,manualRot){
  const msg=outLot?"Ngoài lô đất (kéo vào trong để lưu được)":(stairHit?"Đang đè lên cầu thang (sẽ cảnh báo)":(clashName?"Đang chồng lên "+clashName+" (sẽ cảnh báo)":(snapped?"Hút sát tường, quay lưng vào tường":"")));
  return{x:px,y:py,z,floorZ,rot,snapped,aligned,guides,zone,state,msg,w:w0,d:d0,h:h0}}
 function applyBasket3d(){removedIds=new Set();for(const it of BK.items||[])for(const op of it.ops||[])if(op.op=="remove_element")removedIds.add(op.target_id);
- const off={},gh=[];if(S&&(BK.items||[]).length)for(const st of S.storeys){
+ const off={},gh=[];if(S)for(const st of S.storeys){
   for(const op of st.openings||[]){const d=TOOLS&&TOOLS.openingOffsetDelta(op);if(d)off[op.id]=d}
   for(const r of st.rooms)for(const it of r.items){
    if(it.base_sku)removedIds.add(it.id);
    if((it.base_pos_mm&&it.pos_mm)||it.base_rot_deg!==undefined||it.base_z_mm!==undefined)off[it.id]={dz:it.base_z_mm!==undefined?(it.pos_mm[2]||0)-it.base_z_mm:0,dx:it.base_pos_mm?it.pos_mm[0]-it.base_pos_mm[0]:0,dy:it.base_pos_mm?it.pos_mm[1]-it.base_pos_mm[1]:0,drot:it.base_rot_deg!==undefined?((it.rot_deg||0)-it.base_rot_deg):0};
-   if((it.added||it.base_sku)&&it.bbox_mm&&it.pos_mm)gh.push({parts:shapeOf(it.sku),glb_url:glbUrlOf(it.sku),id:it.id,x:it.pos_mm[0],y:it.pos_mm[1],z:it.pos_mm[2]||0,w:it.bbox_mm[0],d:it.bbox_mm[1],h:it.bbox_mm[2],rot:it.rot_deg||0})}}
- GH_BASE=gh;if(H3){if(H3.setPartOffsets)H3.setPartOffsets(off);if(H3.setGhosts)H3.setGhosts(gh);syncMulti3d();floors3d();$("vnote").textContent=editable()?"Kéo món hoặc cửa dọc tường để dời · Shift+bấm chọn nhiều món · R xoay · Ctrl+C/V chép dán · xong bấm ✔ Chốt phiên bản mới.":"Bấm vào một món hoặc cửa trong mô hình 3D để xem."}}
-async function quickApply(body,label,done,selId,fromRedo){APPLYING++;try{body.quick=true;if(SAVING){note("⏳ Đang lưu bản mới — thao tác của bạn sẽ được áp dụng ngay sau đó…",0);for(let k=0;k<400&&SAVING;k++)await new Promise(r=>setTimeout(r,300));if(SAVING){note("Lưu quá lâu, thử lại sau.",1);return false}if(body.pos_mm&&body.kind==="move"&&body.target_id){const f=findAny(body.target_id);if(f&&f.it.pos_mm&&body.dx_mm!=null){body.pos_mm=[f.it.pos_mm[0]+body.dx_mm,f.it.pos_mm[1]+(body.dy_mm||0)]}}}body.rev=S.rev;
+   if((it.added||it.base_sku)&&it.pos_mm){const bb=it.bbox_mm||((S.catalog||[]).find(c=>c.sku===it.sku)||{}).bbox_mm||[600,600,600];
+    gh.push({parts:shapeOf(it.sku),glb_url:glbUrlOf(it.sku),id:it.id,x:it.pos_mm[0],y:it.pos_mm[1],z:it.pos_mm[2]||0,w:bb[0],d:bb[1],h:bb[2],rot:it.rot_deg||0})}}}
+ GH_BASE=gh;if(H3){if(H3.setGhosts)H3.setGhosts(gh);if(H3.setPartOffsets)H3.setPartOffsets(off);syncMulti3d();floors3d();$("vnote").textContent=editable()?"Kéo món hoặc cửa dọc tường để dời · Shift+bấm chọn nhiều món · R xoay · Ctrl+C/V chép dán · xong bấm ✔ Chốt phiên bản mới.":"Bấm vào một món hoặc cửa trong mô hình 3D để xem."}}
+async function quickApply(body,label,done,selId,fromRedo){APPLYING++;STATE_GEN++;try{body.quick=true;if(SAVING){note("⏳ Đang lưu bản mới — thao tác của bạn sẽ được áp dụng ngay sau đó…",0);for(let k=0;k<400&&SAVING;k++)await new Promise(r=>setTimeout(r,300));if(SAVING){note("Lưu quá lâu, thử lại sau.",1);return false}if(body.pos_mm&&body.kind==="move"&&body.target_id){const f=findAny(body.target_id);if(f&&f.it.pos_mm&&body.dx_mm!=null){body.pos_mm=[f.it.pos_mm[0]+body.dx_mm,f.it.pos_mm[1]+(body.dy_mm||0)]}}}body.rev=S.rev;
  const r=await api("/api/arch/furnish/propose",body),d=r.d||{},pv=d.preview||{};
  const why=(d&&d.error)||(pv.errors||[]).map(e=>e.error).join("; ")||(d&&d.errors||[]).join("; ");
  const bad=!r.ok||d.ok===false||(pv.errors||[]).length;      // only a hard refusal stops an edit; warnings and failed gates never open a dialog, they are told in the toast
@@ -279,8 +299,10 @@ async function quickApply(body,label,done,selId,fromRedo){APPLYING++;try{body.qu
  const a=await api("/api/arch/basket/add",{rev:S.rev,patch:d.patch,label,by:whoName(),price_delta_vnd:d.price_delta_vnd||0});
  if(!a.ok||a.d.error){applyBasket3d();note(esc((a.d&&a.d.error)||"không áp dụng được"),1);return false}
  if(!fromRedo)REDO_STACK=[];
- note(esc((done||"Đã áp dụng: "))+esc(label)+(d.zone?" — "+esc(zoneTxt(d.zone)):"")+(ROLE==="staff"?"":" — xong thì gửi đề xuất.")+((pv.warnings||[]).length||(pv.new_failures||[]).length?'<div class="small" style="color:var(--warn)">'+(pv.new_failures||[]).map(x=>"⚠ làm rớt cổng "+esc(x.gate)).concat((pv.warnings||[]).slice(0,2).map(w=>esc(w.text||w))).join("<br>")+"</div>":""),0,a.d.last);await load(S.rev);if(selId&&H3)quiet(()=>H3.selectPart(selId,false));
- if(body.kind==="add"){let nid=null;for(const st of S.storeys)for(const r of st.rooms)for(const it of r.items)if(!knownIds.has(it.id))nid=it.id;if(nid){SEL={id:nid};const f=findAny(nid);if(f){const i=S.storeys.findIndex(s=>s.id==f.st.id);if(i>=0)tab=i}render();if(H3&&H3.selectPart)quiet(()=>H3.selectPart(nid,true));const el=document.querySelector('[data-item="'+CSS.escape(nid)+'"]');if(el)el.scrollIntoView({block:"center",behavior:"smooth"})}}
+ note(esc((done||"Đã áp dụng: "))+esc(label)+(d.zone?" — "+esc(zoneTxt(d.zone)):"")+(ROLE==="staff"?"":" — xong thì gửi đề xuất.")+((pv.warnings||[]).length||(pv.new_failures||[]).length?'<div class="small" style="color:var(--warn)">'+(pv.new_failures||[]).map(x=>"⚠ làm rớt cổng "+esc(x.gate)).concat((pv.warnings||[]).slice(0,2).map(w=>esc(w.text||w))).join("<br>")+"</div>":""),0,a.d.last);
+ const res=await load(S.rev,{soft:true,selectAddedFrom:body.kind==="add"?knownIds:null});
+ if(selId&&H3)quiet(()=>H3.selectPart(selId,false));
+ if(body.kind==="add"&&res&&res.addedId){if(H3&&H3.selectPart)quiet(()=>H3.selectPart(res.addedId,false));if(MT==="edit"){const el=document.querySelector('[data-item="'+CSS.escape(res.addedId)+'"]');if(el)el.scrollIntoView({block:"center",behavior:"smooth"})}}
  return true}finally{APPLYING=Math.max(0,APPLYING-1)}}
 function activeStorey(){const sts=(S&&S.storeys)||[];return sts.find(s=>s.id===FLOOR)||sts[Math.min(tab,sts.length-1)]||null}
 function syncMulti3d(){if(H3&&H3.setMultiSelected)H3.setMultiSelected([...MULTI])}
@@ -292,7 +314,7 @@ async function pasteMulti(){if(!editable()||!CLIP.length||!TOOLS)return;const st
   return{kind:"add",storey_id:st.id,pos_mm:p,sku:it.sku,rot_deg:it.rot_deg||0,snap:false}});
  const res=await TOOLS.applyCombinedProposals(api,S.rev,whoName(),specs,"Dán "+specs.length+" món sang "+shortSt(st),findAny);
  if(!res.ok){note("✕ "+esc(res.error||"không dán được"),1);return}
- REDO_STACK=[];note("📌 Đã dán "+specs.length+" món sang "+esc(shortSt(st)),0,res.last);await load(S.rev)}
+ REDO_STACK=[];note("📌 Đã dán "+specs.length+" món sang "+esc(shortSt(st)),0,res.last);await load(S.rev,{soft:true})}
 async function alignMulti(axis){if(!editable()||MULTI.size<2||!TOOLS)return;const anchor=SEL&&MULTI.has(SEL.id)?findAny(SEL.id):null;
  const list=[...MULTI].map(id=>findAny(id)).filter(f=>f&&f.kind==="fixture"&&f.it.pos_mm);if(list.length<2)return;
  const targetVal=(anchor&&anchor.kind==="fixture")?anchor.it.pos_mm[axis==="x"?0:1]:Math.round(list.reduce((s,f)=>s+f.it.pos_mm[axis==="x"?0:1],0)/list.length);
@@ -301,7 +323,7 @@ async function alignMulti(axis){if(!editable()||MULTI.size<2||!TOOLS)return;cons
  if(!specs.length){note("Các món đã thẳng hàng "+axis.toUpperCase()+" rồi.");return}
  const res=await TOOLS.applyCombinedProposals(api,S.rev,whoName(),specs,"Căn thẳng "+axis.toUpperCase()+" ("+specs.length+" món)",findAny);
  if(!res.ok){note("✕ "+esc(res.error||"không căn được"),1);return}
- REDO_STACK=[];note("✔ Đã căn thẳng "+axis.toUpperCase()+" cho "+specs.length+" món.",0,res.last);await load(S.rev)}
+ REDO_STACK=[];note("✔ Đã căn thẳng "+axis.toUpperCase()+" cho "+specs.length+" món.",0,res.last);await load(S.rev,{soft:true})}
 function bindMultiBar(){const c=$("mclear");if(c)c.onclick=()=>{MULTI.clear();syncMulti3d();render()};
  if($("malx"))$("malx").onclick=()=>alignMulti("x");if($("maly"))$("maly").onclick=()=>alignMulti("y");
  if($("mcopy"))$("mcopy").onclick=()=>copyMulti();if($("mpaste"))$("mpaste").onclick=()=>pasteMulti()}
@@ -743,12 +765,12 @@ async function dupSel(){if(!editable()||!SEL)return;const f=findAny(SEL.id);if(!
  note("Không còn chỗ cạnh món này để nhân bản; kéo món từ tab Thêm món.",1)}
 async function undoById(id){const it=(BK.items||[]).find(x=>x.id===id);const a=await api("/api/arch/basket/remove",{id});
  if(a.ok&&it){REDO_STACK.push({rev:S.rev,patch:{operations:it.ops||[],note:it.label},label:it.label,price_delta_vnd:it.price_delta_vnd||0})}
- note(a.ok?"Đã hoàn tác"+(it?": "+esc(it.label):""):esc((a.d&&a.d.error)||"không hoàn tác được"),!a.ok);await load(S.rev)}
+ note(a.ok?"Đã hoàn tác"+(it?": "+esc(it.label):""):esc((a.d&&a.d.error)||"không hoàn tác được"),!a.ok);await load(S.rev,{soft:true})}
 async function undoLast(){const it=(BK.items||[]).slice(-1)[0];if(!it)return;return undoById(it.id)}
 async function redoLast(){if(!editable()||!REDO_STACK.length)return;const it=REDO_STACK.pop();if(it.rev!==S.rev){REDO_STACK=[];syncVbar();return}
  const a=await api("/api/arch/basket/add",{rev:S.rev,patch:it.patch,label:it.label,by:whoName(),price_delta_vnd:it.price_delta_vnd||0});
  if(!a.ok||a.d.error){note(esc((a.d&&a.d.error)||"không làm lại được"),1);syncVbar();return}
- note("Đã làm lại: "+esc(it.label),0,a.d.last);await load(S.rev)}
+ note("Đã làm lại: "+esc(it.label),0,a.d.last);await load(S.rev,{soft:true})}
 function syncFtool(){const t=$("ftool");if(!t)return;
  const f=SEL&&S?findAny(SEL.id):null;
  const show=!!(H3&&VM==="3d"&&SEL&&editable()&&!PLACER.active&&f&&f.kind==="fixture"&&!$("dlg").open);
@@ -759,7 +781,7 @@ function startTool(){const host=$("view").parentElement;let t=$("ftool");if(!t){
  t.onpointerdown=e=>e.stopPropagation();
  t.onclick=e=>{const b=e.target.closest("button");if(!b||!SEL)return;const f=findAny(SEL.id);if(!f)return;if(b.dataset.a=="replace")anyDlg(null,SEL.id);else if(b.dataset.a=="rotate")rotateSel();else if(b.dataset.a=="gizmo")cycleGizmo();else if(b.dataset.a=="focus")H3&&H3.focusPart&&H3.focusPart(SEL.id);else quickApply({kind:"remove",target_id:SEL.id},"Bỏ: "+shortName(f.it.name),"Đã bỏ: ")}}
  syncFtool()}
-async function skuFor(x){if(x.kind==="sku"||x.sku)return x.sku;const by=whoName();if(!by){note("Hãy điền tên người chỉnh ở đầu trang.",1);return null}
+async function skuFor(x){if(x.kind==="sku"||x.sku)return x.sku;const by=whoName();if(!by){note("Hãy điền tên người chỉnh ở đầu trang.",1);if(FUX)FUX.setFieldError($("who"),"Nhập tên người chỉnh");$("who")&&$("who").focus();return null}
  note(x.in_library?"Đang thêm mẫu vào danh mục…":"Đang tải mẫu về kho…");
  const r=await api("/api/arch/furnish/use_model",x.in_library?{asset_id:x.asset_id,by,name:x.name}:{provider:x.provider,provider_id:x.provider_id,category:x.category,by});
  if(!r.ok||r.d.error){note(esc((r.d&&r.d.error)||"lỗi"),1);return null}
@@ -873,9 +895,11 @@ document.addEventListener("keydown",e=>{if(e.target.matches("input,textarea,sele
  if(k=="f"&&!e.ctrlKey&&!e.metaKey&&SEL&&VM=="3d"&&H3&&H3.focusPart){H3.focusPart(SEL.id);e.preventDefault();return}
  if(e.key=="Escape"){if(PLACER.active){cancelPlacement();return}if(SEL){SEL=null;if(H3)H3.selectPart(null);render();return}}
  if((e.key=="Delete"||e.key=="Backspace")&&SEL&&editable()&&findAny(SEL.id)){e.preventDefault();act({a:"remove",id:SEL.id})}});
-async function sync(){if(!S||$("dlg").open||APPLYING>0)return;const r=isGuest()?await api("/api/arch/basket"):await api("/api/arch/revisions");if(!r.ok)return;
+async function sync(){if(!S||$("dlg").open||APPLYING>0||SAVING||PLACER.active||PLACER.saving||PLACER.pending||(H3&&H3.isBusy&&H3.isBusy()))return;
+ const gen=STATE_GEN,r=isGuest()?await api("/api/arch/basket"):await api("/api/arch/revisions");
+ if(!r.ok||gen!==STATE_GEN||APPLYING>0||SAVING||PLACER.active||PLACER.saving||(H3&&H3.isBusy&&H3.isBusy()))return;
  if(r.d.latest&&S.latest&&r.d.latest!==S.latest&&VIEW===S.latest){VIEW="";await load();note("Có người vừa tạo bản <b>"+esc(r.d.latest)+"</b>; trang đã chuyển sang bản mới nhất.",1)}
- else await loadBasket().then(()=>{if(MT=="edit"||MT=="detail")render()})}
+ else{const ok=await loadBasket();if(ok){if(MT=="edit"||MT=="detail")render();else if(MT=="lib")patchLibChrome()}}}
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync()});window.addEventListener("focus",sync);setInterval(()=>{if(!document.hidden)sync()},30000);
 load();
 </script></body></html>

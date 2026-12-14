@@ -148,11 +148,23 @@ def state(spec: dict, cfg: dict = None, project_dir: str = "") -> dict:
     groups = [g for g in load_option_groups() if g.get("customer")]
     by_sku = {m: g for g in groups for m in g.get("members") or []}
     out_groups = [{"id": g["id"], "name_vi": g.get("name_vi", g["id"]), "members": [_card(m, cat, glb_skus=glb_skus) for m in g["members"] if m in cat]} for g in groups]
+    def _item_dict(fx, st_elev: float, fallback_sid: str) -> dict:
+        g = by_sku.get(fx["sku"])
+        members = (g["members"] if g else _similar(fx["sku"], cat))
+        return {"outside": chat_edit._space_at(spec, fx.get("storey_id") or fallback_sid, float((fx.get("pos_mm") or [0, 0])[0]), float((fx.get("pos_mm") or [0, 0])[1])) is None,
+                "id": fx["id"], "sku": fx["sku"], "group": g["id"] if g else "", "group_name": g.get("name_vi", g["id"]) if g else CATEGORY_VI.get(cat[fx["sku"]].get("category"), cat[fx["sku"]].get("category") or ""),
+                "name": cat[fx["sku"]].get("name", fx["sku"]), "pos_mm": fx.get("pos_mm"), "rot_deg": fx.get("rot_deg", 0), "qty": int(fx.get("qty", 1)),
+                "edit": edit_schema.describe(fx, cat[fx["sku"]].get("category") or "", schema, st_elev),
+                "alternatives": [_card(m, cat, fx["sku"], int(fx.get("qty", 1)), glb_skus=glb_skus) for m in members if m in cat]}
+
     fixtures = {}
     for fx in spec.get("fixtures") or []:
         fixtures.setdefault(fx.get("space_id"), []).append(fx)
     storeys = []
     for st in spec.get("storeys") or []:
+        st_elev = float(st.get("elevation_mm") or 0)
+        spaces_by_id = {sp["id"]: sp for sp in spec.get("spaces") or [] if sp.get("storey_id") == st["id"]}
+        placed_ids = set()
         rooms = []
         for sp in spec.get("spaces") or []:
             if sp.get("storey_id") != st["id"] or sp.get("kind") in SKIP_KINDS:
@@ -161,15 +173,23 @@ def state(spec: dict, cfg: dict = None, project_dir: str = "") -> dict:
             for fx in fixtures.get(sp["id"], []):
                 if fx.get("sku") not in cat:
                     continue
-                g = by_sku.get(fx["sku"])
-                members = (g["members"] if g else _similar(fx["sku"], cat))
-                items.append({"outside": chat_edit._space_at(spec, fx.get("storey_id") or sp["storey_id"], float((fx.get("pos_mm") or [0, 0])[0]), float((fx.get("pos_mm") or [0, 0])[1])) is None,
-                              "id": fx["id"], "sku": fx["sku"], "group": g["id"] if g else "", "group_name": g.get("name_vi", g["id"]) if g else CATEGORY_VI.get(cat[fx["sku"]].get("category"), cat[fx["sku"]].get("category") or ""),
-                              "name": cat[fx["sku"]].get("name", fx["sku"]), "pos_mm": fx.get("pos_mm"), "rot_deg": fx.get("rot_deg", 0), "qty": int(fx.get("qty", 1)),
-                              "edit": edit_schema.describe(fx, cat[fx["sku"]].get("category") or "", schema, float(st.get("elevation_mm") or 0)),
-                              "alternatives": [_card(m, cat, fx["sku"], int(fx.get("qty", 1)), glb_skus=glb_skus) for m in members if m in cat]})
+                placed_ids.add(fx["id"])
+                items.append(_item_dict(fx, st_elev, sp["storey_id"]))
             addable = [g["id"] for g in groups if sp.get("kind") in (g.get("rooms") or [])]
             rooms.append({"id": sp["id"], "name": sp.get("name", sp["id"]), "kind": sp.get("kind"), "items": items, "addable": addable})
+        extra_by_space = {}
+        for fx in spec.get("fixtures") or []:
+            if fx.get("storey_id") != st["id"] or fx.get("id") in placed_ids or fx.get("sku") not in cat:
+                continue
+            placed_ids.add(fx["id"])
+            sid = fx.get("space_id") or ""
+            extra_by_space.setdefault(sid, []).append(_item_dict(fx, st_elev, st["id"]))
+        for sid, items in extra_by_space.items():
+            sp = spaces_by_id.get(sid)
+            if sp is not None:
+                rooms.append({"id": sp["id"], "name": sp.get("name", sp["id"]), "kind": sp.get("kind"), "items": items, "addable": []})
+            else:
+                rooms.append({"id": f"SP-{st['id']}-OTHER", "name": f"Khu vực khác ({st['id']})", "kind": "other", "items": items, "addable": []})
         wall_len = {}
         wall_ends = {}
         for w in spec.get("walls") or []:
