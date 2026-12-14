@@ -13,7 +13,7 @@
 param(
     [string]$Prefix = (Join-Path $env:LOCALAPPDATA 'CadFabric'),
     [string]$Url, [string]$Model, [string]$Planner, [string]$AdvisorCli, [string]$KeyFile, [string]$RelayHost, [string]$RelayWorkdir,
-    [switch]$NoDesktopShortcut, [switch]$NoShortcuts
+    [switch]$NoDesktopShortcut, [switch]$NoShortcuts, [switch]$WithArch, [switch]$Online
 )
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -111,7 +111,22 @@ if (-not $NoShortcuts) {
     }
 }
 
-Step 'Self-check (CadQuery kernel + sandbox; the model URL is only checked if it is already configured)'
+if ($WithArch) {
+    Step 'Architecture / BIM environment'
+    $archWh = Join-Path $here 'arch-wheelhouse'
+    if (Test-Path $archWh) {
+        Run $py @('-m', 'cadfabric', 'arch', 'setup', '--install', '--wheelhouse', $archWh)
+    } elseif ($Online) {
+        Run $py @('-m', 'cadfabric', 'arch', 'setup', '--install')
+    } else {
+        throw 'this bundle has no arch-wheelhouse\: pass -Online (needs Internet), or build the bundle with ARCH_WHEELS=1'
+    }
+}
+
+Step 'Self-check (CadQuery kernel + sandbox + architecture; the model URL is only checked if it is already configured)'
 & $py -m cadfabric doctor
 Write-Host ("`nInstalled. Start it from the Start Menu / Desktop shortcut 'CadFabric', or run: " + (Join-Path $Prefix 'cadfabric.cmd') + ' app') -ForegroundColor Green
+if (-not $WithArch) {
+    Write-Host 'Architecture / BIM mode is NOT installed by default: run  cadfabric.cmd arch setup --install  (or re-run install.ps1 -WithArch)' -ForegroundColor Yellow
+}
 Write-Host ('Uninstall: powershell -ExecutionPolicy Bypass -File "' + (Join-Path $Prefix 'uninstall.ps1') + '"')

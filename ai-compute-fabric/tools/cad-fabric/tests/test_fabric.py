@@ -805,7 +805,18 @@ class WorkspaceWeb(Settings):
             c = self.http.HTTPConnection("127.0.0.1", self.port); c.request("GET", "/static/" + name, headers={"Cookie": _ck(self.port, "tok")}); r = c.getresponse(); r.read(); self.assertEqual((r.status, r.getheader("Content-Type").split(";")[0]), (200, ctype), name)
         for bad in ("../web.py", "%2e%2e/web.py", "vendor/../../web.py", "nope.js", "vendor"):
             c = self.http.HTTPConnection("127.0.0.1", self.port); c.request("GET", "/static/" + bad, headers={"Cookie": _ck(self.port, "tok")}); r = c.getresponse(); r.read(); self.assertEqual(r.status, 404, bad)
-        c = self.http.HTTPConnection("127.0.0.1", self.port); c.request("GET", "/static/viewer3d.js"); r = c.getresponse(); r.read(); self.assertEqual(r.status, 401 if r.status == 401 else 403)      # token still required
+        # local default has require_token off; when switched on, unauthenticated /static/ is refused
+        prev_rt = self.srv.sess.cfg.get("require_token")
+        try:
+            self.srv.sess.cfg["require_token"] = False
+            c = self.http.HTTPConnection("127.0.0.1", self.port); c.request("GET", "/static/viewer3d.js"); r = c.getresponse(); r.read(); self.assertEqual(r.status, 200)
+            self.srv.sess.cfg["require_token"] = True
+            c = self.http.HTTPConnection("127.0.0.1", self.port); c.request("GET", "/static/viewer3d.js"); r = c.getresponse(); r.read(); self.assertIn(r.status, (401, 403))
+        finally:
+            if prev_rt is None:
+                self.srv.sess.cfg.pop("require_token", None)
+            else:
+                self.srv.sess.cfg["require_token"] = prev_rt
         seen = []; real = (viewers.reveal, viewers.open_default, viewers.open_file)
         viewers.reveal = lambda p: seen.append(("reveal", p)) or {"ok": True, "detail": "r"}; viewers.open_default = lambda p: seen.append(("open", p)) or {"ok": True, "detail": "o"}; viewers.open_file = lambda p, cfg: seen.append(("cad", p)) or {"ok": True, "detail": "c"}
         try:

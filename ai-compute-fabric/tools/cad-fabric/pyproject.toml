@@ -12,6 +12,30 @@ dependencies = ["cadquery>=2.4", "pypdf>=4"]
 
 [project.optional-dependencies]
 desktop = ["pywebview>=5.3"]
+arch = [
+    "ifcopenshell>=0.8.0",
+    "ifctester>=0.8.0",
+    "shapely>=2.0",
+    "ezdxf>=1.3",
+    "numpy>=1.26",
+    "openpyxl>=3.1",
+    "reportlab>=4.0",
+    "pillow>=10.0",
+    "pygltflib>=1.16",
+]
+arch-full = [
+    "ifcopenshell>=0.8.0",
+    "ifctester>=0.8.0",
+    "shapely>=2.0",
+    "ezdxf>=1.3",
+    "numpy>=1.26",
+    "openpyxl>=3.1",
+    "reportlab>=4.0",
+    "pillow>=10.0",
+    "pygltflib>=1.16",
+    "ortools>=9.10",
+    "build123d>=0.13.0",
+]
 
 [project.scripts]
 cadfabric = "cadfabric.cli:main"
