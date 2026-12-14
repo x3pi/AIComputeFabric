@@ -49,8 +49,8 @@ details.el summary{cursor:pointer;color:var(--mut);font-size:12px}
 .hero.bad{border-color:#fee2e2}.hero.ok{border-color:#d1fae5}
 button.big{font-size:15px;padding:9px 18px;border-radius:8px;font-weight:600}
 .pipe{display:flex;align-items:center;gap:0;overflow-x:auto;padding:4px 2px 10px}.pipe .link{flex:1 0 14px;height:2px;background:var(--line);min-width:14px}
-.node{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:112px;padding:8px 10px;border-radius:10px;background:#ffffff;border:1px solid var(--line);text-align:left}
-.node .nd{width:10px;height:10px;border-radius:50%;background:#94a3b8;margin-bottom:3px}.node .nn{font-weight:600;font-size:13px;white-space:nowrap}.node .ns{font-size:11px;color:var(--mut)}
+.node{display:flex;flex-direction:column;align-items:flex-start;gap:1px;flex:0 0 auto;min-width:112px;padding:8px 12px;border-radius:10px;background:#ffffff;border:1px solid var(--line);text-align:left}
+.node .nd{width:10px;height:10px;border-radius:50%;background:#94a3b8;margin-bottom:3px}.node .nn{font-weight:600;font-size:13px;white-space:nowrap}.node .ns{font-size:11px;color:var(--mut);white-space:nowrap}
 .node.XONG .nd{background:#16a34a}.node.CŨ .nd{background:#f59e0b}.node.LỖI .nd{background:#e11d48}.node.ĐANG_CHẠY .nd{background:#2563eb;animation:pulse 1.2s infinite}.node.off{opacity:.62}
 .pz{display:inline-block;width:7px;height:9px;border-left:2px solid currentColor;border-right:2px solid currentColor;margin:0 2px;vertical-align:-1px}
 .node.human{border:2px dashed #2563eb;background:#eff6ff}.node.human .nn::before{content:'✎ '}.human-banner{display:flex;gap:16px;align-items:center;justify-content:space-between;margin:10px 0;padding:14px 16px;border:2px solid #2563eb;border-radius:12px;background:#eff6ff}.human-banner .gos{display:flex;flex-direction:column;gap:6px;align-items:center}.human-banner .alt{font-size:12px;color:#2563eb}.human-banner .go{flex:none;border:0;cursor:pointer;font:inherit;text-align:center;background:#2563eb;color:#fff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:10px}.human-banner .go span{font-weight:400;font-size:11px;opacity:.9}.human-banner details{margin-top:4px}
@@ -740,7 +740,7 @@ function wrapTxt(t,n,k){const w=String(t).split(" "),L=[];let c="";w.forEach(x=>
 const subLines=m=>wrapTxt(m.label,19,3),subH=m=>41+14*(subLines(m).length-1);   // sub-step box grows with its label so the status line never collides
 function graphSvg(G){
   const steps=G.nodes.filter(n=>n.kind==="step"),subs=p=>G.nodes.filter(n=>n.parent===p);
-  const W=160,H=58,GX=46,GY=12,X0=10,Y0=12,pos={};let maxY=Y0+H;
+  const W=176,H=62,GX=46,GY=12,X0=10,Y0=12,pos={};let maxY=Y0+H;
   steps.forEach((s,i)=>{pos[s.id]={x:X0+i*(W+GX),y:Y0,w:W,h:H}});
   steps.forEach(s=>{if(!GEXP[s.id])return;let y=Y0+H+26;subs(s.id).forEach(m=>{const h=subH(m);pos[m.id]={x:pos[s.id].x+6,y,w:W-12,h};y+=h+GY;maxY=Math.max(maxY,y)})});
   const width=X0*2+steps.length*(W+GX)-GX,height=maxY+8,byId=Object.fromEntries(G.nodes.map(n=>[n.id,n]));
@@ -748,7 +748,7 @@ function graphSvg(G){
   G.edges.forEach(e=>{const a=pos[e.from],b=pos[e.to];if(!a||!b)return;
     if(e.kind==="flow"){const x1=a.x+a.w,y1=a.y+a.h/2,x2=b.x,y2=b.y+b.h/2,dx=(x2-x1)/2;o+=`<path class="ge" d="M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}" marker-end="url(#ar)"/>`}
     else{const x=a.x+a.w/2,y1=a.y+a.h,y2=b.y;o+=`<path class="ge sub" d="M${x},${y1} L${x},${y2}" marker-end="url(#ar)"/>`}});
-  G.nodes.forEach(n=>{const q=pos[n.id];if(!q)return;const sub=n.kind==="substep",lines=sub?subLines(n):wrapTxt(n.order+". "+n.label,21);
+  G.nodes.forEach(n=>{const q=pos[n.id];if(!q)return;const sub=n.kind==="substep",lines=sub?subLines(n):wrapTxt(n.order+". "+n.label,18);
     const st=sub?(GSUB[n.status]||n.status):(STS[n.status]||n.status),t2=[st,fmtSec(n.seconds)].filter(Boolean).join(" · ")+(n.pause_before?" · ⏸":"");
     const dot={XONG:"#16a34a","CŨ":"#f59e0b","LỖI":"#e11d48","ĐANG_CHẠY":"#2563eb","CÓ_ĐẦU_RA":"#16a34a"}[n.status]||"#94a3b8";
     const attr=sub?`data-sub="${esc(n.id)}"`:`data-node="${esc(n.id)}"`,has=!sub&&subs(n.id).length;

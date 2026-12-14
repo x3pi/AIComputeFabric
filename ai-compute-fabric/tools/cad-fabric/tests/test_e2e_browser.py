@@ -494,6 +494,22 @@ class EditorAndStudioE2ETests(unittest.TestCase):
             node1_text = node1.inner_text()
             self.assertIn("Đề bài & phong cách", node1_text)
             self.assertNotIn("1. Nội thất", node1_text)
+            overflows = page.evaluate("""() => {
+                const bad = [];
+                document.querySelectorAll('#pipeMain .node').forEach(node => {
+                    const r = node.getBoundingClientRect();
+                    const nn = node.querySelector('.nn');
+                    const ns = node.querySelector('.ns');
+                    if (node.scrollWidth > node.clientWidth + 1)
+                        bad.push({id: node.dataset.node, reason: 'scrollWidth', sw: node.scrollWidth, cw: node.clientWidth});
+                    if (nn && nn.getBoundingClientRect().right > r.right + 1)
+                        bad.push({id: node.dataset.node, reason: 'nn_right', text: nn.textContent});
+                    if (ns && ns.getBoundingClientRect().right > r.right + 1)
+                        bad.push({id: node.dataset.node, reason: 'ns_right', text: ns.textContent});
+                });
+                return bad;
+            }""")
+            self.assertEqual(overflows, [], f"Pipeline pill text overflowed: {overflows}")
             node1.click()
             page.locator("#inBrief").wait_for(timeout=5000)
             self.assertEqual(page.locator("[data-step-stage='interior']").count(), 1)
