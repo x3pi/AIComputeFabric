@@ -424,6 +424,34 @@ class EditorAndStudioE2ETests(unittest.TestCase):
             page.locator('#vbar button[data-f=""]').click()
             page.wait_for_timeout(150)
 
+            # 3d. Depth-pick menu for occluded parts behind front walls/slabs + Temp Hide (#ihide / H) & Restore (#vunhide)
+            pt = page.evaluate("""() => {
+                const r = document.querySelector('#view canvas').getBoundingClientRect();
+                for (let fx = 0.3; fx <= 0.72; fx += 0.06) {
+                    for (let fy = 0.28; fy <= 0.72; fy += 0.06) {
+                        const x = r.left + r.width * fx, y = r.top + r.height * fy;
+                        const ids = H3.raycastIdsAt(x, y);
+                        if (ids.length >= 2) return { x, y, ids };
+                    }
+                }
+                return null;
+            }""")
+            self.assertIsNotNone(pt, "Expected at least one overlapping multi-layer raycast hit in 3D view")
+            page.mouse.click(pt["x"], pt["y"], button="right")
+            page.wait_for_selector(".v3-depth-menu", state="visible", timeout=5000)
+            self.assertGreaterEqual(page.locator('.v3-depth-menu [role="menuitem"]').count(), 2)
+            # Pick the 2nd (occluded!) object behind the front object
+            page.locator('.v3-depth-menu [role="menuitem"]').nth(1).locator("button").first.click()
+            page.wait_for_function("(id) => SEL && SEL.id === id && H3.selected === id", arg=pt["ids"][1], timeout=5000)
+            # Hide the 1st (blocking) object via depth menu inline hide OR #ihide, then restore via #vunhide
+            page.mouse.click(pt["x"], pt["y"], button="right")
+            page.wait_for_selector(".v3-depth-menu", state="visible", timeout=5000)
+            front_id = page.locator('.v3-depth-menu [role="menuitem"]').first.get_attribute("data-pid")
+            page.locator('.v3-depth-menu [role="menuitem"]').first.locator("button").nth(1).click()
+            page.wait_for_function("(id) => H3.isPartHidden(id) && !document.querySelector('#vunhide').hidden", arg=front_id, timeout=5000)
+            page.locator("#vunhide").click()
+            page.wait_for_function("(id) => !H3.isPartHidden(id) && document.querySelector('#vunhide').hidden", arg=front_id, timeout=5000)
+
             # Clean draft so other E2E tests start with a fresh basket on rev1
             page.locator("#dropall").click()
             page.wait_for_function("() => !document.querySelector('#savebtn')", timeout=8000)

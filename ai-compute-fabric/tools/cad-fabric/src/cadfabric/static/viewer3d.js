@@ -1152,7 +1152,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       raf = requestAnimationFrame(loop);
     }
   };
-  const onStart = () => { interacting = true; camMoving = true; kickLoop(80); };
+  const onStart = () => { interacting = true; camMoving = true; closeDepthMenu(); kickLoop(80); };
   const onEnd = () => { interacting = false; kickLoop(80); };
   const onCtrl = () => { if (!inControlsUpdate) kickLoop(80); };
   controls.addEventListener("start", onStart);
@@ -1492,9 +1492,10 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     return ids;
   };
   let lastTipText = "";
+  const labelOf = (pid) => (typeof opts.labelFor === "function" ? opts.labelFor(pid) : null) || opts.partLabels?.[pid] || pid;
   const showTip = (pid, clientX, clientY, _rect, depthInfo = "") => {
     if (!pid) { tip.hidden = true; return; }
-    const base = opts.partLabels?.[pid] || pid;
+    const base = labelOf(pid);
     const text = depthInfo ? `${base} ${depthInfo}` : base;
     if (text !== lastTipText) {
       tip.textContent = text;
@@ -1502,9 +1503,129 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     }
     tip.hidden = false;
     const hr = getHostRect();
-    const x = Math.round(Math.min(Math.max(8, clientX - hr.left), Math.max(8, hr.width - 150)));
+    const x = Math.round(Math.min(Math.max(8, clientX - hr.left), Math.max(8, hr.width - 180)));
     const y = Math.round(Math.max(28, clientY - hr.top));
     tip.style.transform = `translate3d(${x}px,${y}px,0) translate(10px,-115%)`;
+  };
+
+  // Depth-pick popup menu for occluded objects (Right-click or Alt+Click)
+  const depthMenu = document.createElement("div");
+  depthMenu.className = "v3-depth-menu";
+  depthMenu.setAttribute("role", "menu");
+  depthMenu.hidden = true;
+  depthMenu.style.cssText = "position:absolute;left:0;top:0;z-index:8;display:none;flex-direction:column;gap:2px;min-width:220px;max-width:300px;max-height:260px;overflow:auto;padding:5px;border-radius:8px;background:rgba(24,25,28,.94);color:#fff;font:12.5px/1.35 system-ui,sans-serif;box-shadow:0 8px 24px #0006;border:1px solid rgba(255,255,255,.16)";
+  for (const evName of ["pointerdown", "pointerup", "click", "dblclick", "wheel", "contextmenu"]) {
+    depthMenu.addEventListener(evName, (ev) => {
+      if (evName === "contextmenu") ev.preventDefault();
+      ev.stopPropagation();
+    });
+  }
+  host.appendChild(depthMenu);
+  let suppressCtxUntil = 0;
+  let lastClickX = 0, lastClickY = 0, noClickUntil = 0;
+  let hoverDepthIdx = 0, lastHoverIds = [], lastHoverSig = "", pointerInCanvas = false;
+  const closeDepthMenu = () => {
+    if (depthMenu.hidden) return;
+    depthMenu.hidden = true;
+    depthMenu.style.display = "none";
+    depthMenu.replaceChildren();
+    if (hoveredId !== null) {
+      hoveredId = null;
+      applyHighlight();
+      kickLoop(0);
+    }
+  };
+  const openDepthMenu = (ids, clientX, clientY, ev) => {
+    if (!Array.isArray(ids) || !ids.length) {
+      closeDepthMenu();
+      return false;
+    }
+    const list = ids.slice(0, 12);
+    depthMenu.replaceChildren();
+    const hd = document.createElement("div");
+    hd.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 6px 5px;border-bottom:1px solid rgba(255,255,255,.14);font-size:11.5px;color:#cbd5e1";
+    const hTitle = document.createElement("span");
+    hTitle.textContent = `Chọn theo chiều sâu (${ids.length} lớp)`;
+    const hClose = document.createElement("button");
+    hClose.type = "button";
+    hClose.textContent = "✕";
+    hClose.setAttribute("aria-label", "Đóng danh sách");
+    hClose.style.cssText = "border:0;background:transparent;color:#cbd5e1;cursor:pointer;font:13px/1 system-ui,sans-serif;padding:0 2px";
+    hClose.onclick = () => closeDepthMenu();
+    hd.append(hTitle, hClose);
+    depthMenu.appendChild(hd);
+
+    list.forEach((pid, i) => {
+      const row = document.createElement("div");
+      row.setAttribute("role", "menuitem");
+      row.dataset.pid = pid;
+      const isSel = pid === selectedId;
+      row.style.cssText = `display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:6px;cursor:pointer;background:${isSel ? "rgba(255,159,28,.22)" : "transparent"}`;
+      const num = document.createElement("span");
+      num.textContent = String(i + 1);
+      num.style.cssText = "display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;border-radius:4px;background:rgba(255,255,255,.14);font-size:11px;font-weight:700;color:#7dd3fc";
+      const pickBtn = document.createElement("button");
+      pickBtn.type = "button";
+      pickBtn.style.cssText = "flex:1;min-width:0;border:0;background:transparent;color:#fff;text-align:left;cursor:pointer;padding:0;font:inherit";
+      const lbl = labelOf(pid);
+      const tDiv = document.createElement("div");
+      tDiv.textContent = lbl;
+      tDiv.style.cssText = "font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
+      pickBtn.appendChild(tDiv);
+      if (lbl !== pid) {
+        const sub = document.createElement("div");
+        sub.textContent = pid;
+        sub.style.cssText = "font:10.5px ui-monospace,Consolas,monospace;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
+        pickBtn.appendChild(sub);
+      }
+      const doPick = () => {
+        closeDepthMenu();
+        hoveredId = pid;
+        selectPart(pid, false, { shiftKey: !!(ev && ev.shiftKey) });
+        tip.hidden = true;
+      };
+      pickBtn.onclick = doPick;
+      const hideBtn = document.createElement("button");
+      hideBtn.type = "button";
+      hideBtn.textContent = "🙈";
+      hideBtn.title = "Tạm ẩn vật này để thấy vật phía sau";
+      hideBtn.style.cssText = "border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:#fff;border-radius:5px;padding:2px 6px;cursor:pointer;font-size:12px";
+      hideBtn.onclick = (e) => {
+        e.stopPropagation();
+        closeDepthMenu();
+        if (typeof opts.onTempHide === "function") {
+          opts.onTempHide(pid);
+        } else {
+          const ent = parsed.partsMap.get(pid);
+          if (ent) { ent.hidden = true; if (selectedId === pid) selectPart(null, true); applyVisibility(); applyHighlight(); renderNow(true); }
+        }
+      };
+      row.addEventListener("pointerenter", () => {
+        row.style.background = isSel ? "rgba(255,159,28,.32)" : "rgba(56,189,248,.18)";
+        hoveredId = pid;
+        applyHighlight();
+        kickLoop(0);
+      });
+      row.addEventListener("pointerleave", () => {
+        row.style.background = isSel ? "rgba(255,159,28,.22)" : "transparent";
+      });
+      row.onclick = (e) => { if (e.target === row || e.target === num) doPick(); };
+      row.append(num, pickBtn, hideBtn);
+      depthMenu.appendChild(row);
+    });
+
+    depthMenu.hidden = false;
+    depthMenu.style.display = "flex";
+    const hr = getHostRect();
+    const mw = depthMenu.offsetWidth || 240;
+    const mh = depthMenu.offsetHeight || 180;
+    const px = Math.round(Math.min(Math.max(8, clientX - hr.left), Math.max(8, hr.width - mw - 8)));
+    const py = Math.round(Math.min(Math.max(8, clientY - hr.top), Math.max(8, hr.height - mh - 8)));
+    depthMenu.style.transform = `translate3d(${px}px,${py}px,0)`;
+    hoveredId = list[0];
+    applyHighlight();
+    kickLoop(0);
+    return true;
   };
 
   // --- Engineering CAD tools: Section Plane, Shading, Standard Views, Ortho, Point-to-Point Measure ---
@@ -1653,7 +1774,6 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   };
 
   let downX = 0, downY = 0, downBtn = -1, dragging = false, lastUpAt = 0;
-  let lastClickX = 0, lastClickY = 0;
   let hoverRaf = 0, lastHoverAt = 0;
   const moveTol = (ev) => (ev && ev.pointerType === "touch" ? 14 : 9);
   const pickAt = (clientX, clientY, ev) => {
@@ -1669,16 +1789,21 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     }
     const ids = uniqueHitIds(hits);
     if (!ids.length) {
+      hoverDepthIdx = 0;
       selectPart(null, false, { shiftKey: !!(ev && ev.shiftKey) });
       tip.hidden = true;
       return;
     }
-    // Same-spot repeat clicks cycle cleanly through occluded parts behind the front mesh.
+    // Same-spot repeat clicks (or Tab-preselected depth) cycle cleanly through occluded parts behind the front mesh.
+    const tabTarget = hoverDepthIdx > 0 && Math.hypot(clientX - lastPointerX, clientY - lastPointerY) < 12 ? lastHoverIds[hoverDepthIdx] : null;
     const sameSpot = Math.hypot(clientX - lastClickX, clientY - lastClickY) < 10;
     let pid = ids[0];
-    if (sameSpot && selectedId && ids.includes(selectedId) && ids.length > 1) {
+    if (tabTarget && ids.includes(tabTarget)) {
+      pid = tabTarget;
+    } else if (sameSpot && selectedId && ids.includes(selectedId) && ids.length > 1) {
       pid = ids[(ids.indexOf(selectedId) + 1) % ids.length];
     }
+    hoverDepthIdx = 0;
     lastClickX = clientX;
     lastClickY = clientY;
     hoveredId = pid;
@@ -1692,10 +1817,17 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   const runHoverPick = () => {
     hoverRaf = 0;
     if (!alive || dragging || camMoving) return;
+    if (!depthMenu.hidden) return;
     lastHoverAt = performance.now();
     const { hits, rect } = raycastParts(lastPointerX, lastPointerY);
     const ids = uniqueHitIds(hits);
-    const hid = ids.length ? ids[0] : null;
+    const sig = ids.join("|");
+    if (sig !== lastHoverSig) {
+      lastHoverSig = sig;
+      lastHoverIds = ids;
+      hoverDepthIdx = 0;
+    }
+    const hid = ids.length ? ids[Math.min(hoverDepthIdx, ids.length - 1)] : null;
     if (hid !== hoveredId) {
       hoveredId = hid;
       applyHighlight();
@@ -1703,17 +1835,17 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       if (typeof opts.onHover === "function") opts.onHover(hoveredId);
     }
     renderer.domElement.style.cursor = (moveCfg && hid && moveCfg.canMove(hid)) ? "move" : (hid ? "pointer" : "grab");
-    const depthInfo = (hid && ids.length > 1) ? `[1/${ids.length}]` : "";
+    const depthInfo = (hid && ids.length > 1) ? `[${Math.min(hoverDepthIdx, ids.length - 1) + 1}/${ids.length}] · Tab / Chuột phải` : "";
     showTip(hid, lastPointerX, lastPointerY, rect, depthInfo);
   };
   const hoverMinMs = parsed.partsMap.size > 400 ? 90 : 32;
   scheduleHoverPick = () => {
-    if (hoverRaf || dragging || camMoving) return;
+    if (hoverRaf || dragging || camMoving || !depthMenu.hidden) return;
     const due = Math.max(0, hoverMinMs - (performance.now() - lastHoverAt));
     if (due > 0) {
       hoverRaf = requestAnimationFrame(() => {
         hoverRaf = 0;
-        if (!alive || dragging || camMoving) return;
+        if (!alive || dragging || camMoving || !depthMenu.hidden) return;
         if (performance.now() - lastHoverAt >= hoverMinMs - 4) runHoverPick();
         else scheduleHoverPick();
       });
@@ -1723,6 +1855,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   };
 
   const onDown = (ev) => {
+    if (!depthMenu.hidden && !depthMenu.contains(ev.target)) closeDepthMenu();
     if (document.activeElement !== renderer.domElement) renderer.domElement.focus({ preventScroll: true });
     downX = ev.clientX; downY = ev.clientY; downBtn = ev.button;
     dragging = ev.button === 0 || ev.button === 2;
@@ -1730,6 +1863,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     if (hoverRaf) { cancelAnimationFrame(hoverRaf); hoverRaf = 0; }
   };
   const onMove = (ev) => {
+    pointerInCanvas = true;
     lastPointerX = ev.clientX;
     lastPointerY = ev.clientY;
     if (dragging) {
@@ -1747,12 +1881,13 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     scheduleHoverPick();
   };
   const onLeave = () => {
+    pointerInCanvas = false;
     dragging = false;
     pendingHoverMove = false;
     if (hoverRaf) { cancelAnimationFrame(hoverRaf); hoverRaf = 0; }
     tip.hidden = true;
     renderer.domElement.style.cursor = "grab";
-    if (hoveredId !== null) {
+    if (depthMenu.hidden && hoveredId !== null) {
       hoveredId = null;
       applyHighlight();
       kickLoop(0);
@@ -1763,16 +1898,55 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     const wasBtn = downBtn;
     dragging = false;
     downBtn = -1;
-    if (wasBtn !== 0 || Math.hypot(ev.clientX - downX, ev.clientY - downY) >= moveTol(ev)) {
+    const dist = Math.hypot(ev.clientX - downX, ev.clientY - downY);
+    if (wasBtn === 2 && dist < 6 && !(pickGate && pickGate()) && !measureMode) {
+      const { hits } = raycastParts(ev.clientX, ev.clientY);
+      const ids = uniqueHitIds(hits);
+      if (ids.length && openDepthMenu(ids, ev.clientX, ev.clientY, ev)) {
+        suppressCtxUntil = performance.now() + 450;
+        noClickUntil = performance.now() + 400;
+        return;
+      }
+    }
+    if (wasBtn === 0 && ev.altKey && dist < moveTol(ev) && !(pickGate && pickGate()) && !measureMode) {
+      const { hits } = raycastParts(ev.clientX, ev.clientY);
+      const ids = uniqueHitIds(hits);
+      if (ids.length && openDepthMenu(ids, ev.clientX, ev.clientY, ev)) {
+        noClickUntil = performance.now() + 400;
+        return;
+      }
+    }
+    if (wasBtn !== 0 || dist >= moveTol(ev)) {
       renderer.domElement.style.cursor = hoveredId ? "pointer" : "grab";
       return;
     }
     lastUpAt = performance.now();
     pickAt(ev.clientX, ev.clientY, ev);
   };
-  let noClickUntil = 0;
+  const onContextMenu = (ev) => {
+    if (performance.now() < suppressCtxUntil || !depthMenu.hidden) ev.preventDefault();
+  };
+  const onDepthKey = (ev) => {
+    if (!alive) return;
+    if (ev.key === "Escape" && !depthMenu.hidden) {
+      closeDepthMenu();
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
+    if (ev.key === "Tab" && pointerInCanvas && lastHoverIds.length > 1 && !(pickGate && pickGate()) && !(ev.target && ev.target.matches && ev.target.matches("input,textarea,select,button"))) {
+      ev.preventDefault();
+      hoverDepthIdx = (hoverDepthIdx + (ev.shiftKey ? lastHoverIds.length - 1 : 1)) % lastHoverIds.length;
+      const pid = lastHoverIds[hoverDepthIdx];
+      hoveredId = pid;
+      applyHighlight();
+      kickLoop(0);
+      showTip(pid, lastPointerX, lastPointerY, getCanvasRect(), `[${hoverDepthIdx + 1}/${lastHoverIds.length}] · Bấm chọn · Tab tiếp`);
+    }
+  };
   const onClick = (ev) => {
     if (performance.now() < noClickUntil) return;           // the click that ends a part drag is not a selection
+    if (!depthMenu.hidden) { closeDepthMenu(); return; }
     if (performance.now() - lastUpAt <= 120) return;
     pickAt(ev.clientX, ev.clientY, ev);
   };
@@ -2473,9 +2647,11 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   renderer.domElement.addEventListener("pointerleave", onLeave);
   renderer.domElement.addEventListener("pointerup", onUp, { capture: true });
   renderer.domElement.addEventListener("click", onClick);
+  renderer.domElement.addEventListener("contextmenu", onContextMenu);
   renderer.domElement.addEventListener("dblclick", onDblClick, { capture: true });
   window.addEventListener("pointerup", onWinUp);
   window.addEventListener("keydown", onDragKey);
+  window.addEventListener("keydown", onDepthKey, { capture: true });
   renderNow(true);
 
   let thumbCanvas = null, thumbCtx = null;
@@ -2521,6 +2697,15 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     selectPart,
     setMultiSelected,
     focusPart,
+    raycastIdsAt(clientX, clientY) {
+      return uniqueHitIds(raycastParts(clientX, clientY).hits);
+    },
+    openDepthMenuAt(clientX, clientY) {
+      const ids = uniqueHitIds(raycastParts(clientX, clientY).hits);
+      return openDepthMenu(ids, clientX, clientY, null);
+    },
+    closeDepthMenu,
+    isDepthMenuOpen() { return !depthMenu.hidden; },
     getCameraState() {
       return { pos: camera.position.toArray(), target: controls.target.toArray() };
     },
@@ -2901,9 +3086,11 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       renderer.domElement.removeEventListener("pointerleave", onLeave);
       renderer.domElement.removeEventListener("pointerup", onUp, { capture: true });
       renderer.domElement.removeEventListener("click", onClick);
+      renderer.domElement.removeEventListener("contextmenu", onContextMenu);
       renderer.domElement.removeEventListener("dblclick", onDblClick, { capture: true });
       window.removeEventListener("pointerup", onWinUp);
       window.removeEventListener("keydown", onDragKey);
+      window.removeEventListener("keydown", onDepthKey, { capture: true });
       if (gizmo) {
         gizmo.detach();
         scene.remove(gizmo.getHelper());
@@ -2934,6 +3121,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       if (flyRaf) cancelAnimationFrame(flyRaf);
       if (flyToRaf) cancelAnimationFrame(flyToRaf);
       tip.remove();
+      depthMenu.remove();
       navHint.remove();
       selHud.remove();
       measHud.remove();
