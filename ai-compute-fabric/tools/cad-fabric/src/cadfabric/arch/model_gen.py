@@ -75,21 +75,23 @@ ENGINE_SPECS: dict[str, dict[str, Any]] = {
     "hunyuan3d_2mv": {
         "id": "hunyuan3d_2mv",
         "mode": "opensource_image",
-        "label": "Hunyuan3D-2mv (GitHub Tencent-Hunyuan — 1–4 góc ảnh, GPU)",
-        "description": "Mã nguồn mở chuyên tạo vật thể 3D PBR chi tiết cao từ ảnh nhiều góc chụp (trước, sau, trái, phải). Phù hợp GPU >= 12 GB VRAM.",
+        "label": "Hunyuan3D-2mini (GitHub Tencent — 1 ảnh → hình khối chi tiết, GPU)",
+        "description": "Mã nguồn mở của Tencent: hình khối sạch và chi tiết hơn TripoSR (đã so trên cùng ảnh ghế), chưa có texture; chạy ~2 phút/ảnh trên RTX 3060 12 GB. Giấy phép loại trừ EU, Anh, Hàn Quốc.",
         "supports_prompt": False,
         "supports_ref_image": False,
-        "supports_multiview": True,
-        "views": ["front", "back", "left", "right"],
-        "license": "Tencent Hunyuan Community License",
-        "repo_url": "https://github.com/Tencent-Hunyuan/Hunyuan3D-2",
-        "vram_gb": 12,
+        "supports_multiview": False,
+        "views": ["front"],
+        "license": "Tencent Hunyuan Community License (không dùng ở EU/Anh/Hàn Quốc)",
+        "repo_url": "https://github.com/Tencent/Hunyuan3D-2",
+        "vram_gb": 8,
         "dir_name": "Hunyuan3D-2",
         "env_var": "CADFABRIC_HUNYUAN3D_DIR",
         "install_hint": (
-            "git clone https://github.com/Tencent-Hunyuan/Hunyuan3D-2 && "
-            "cd Hunyuan3D-2 && pip install -r requirements.txt && "
-            "# Sau đó cấu hình model_gen.hunyuan3d_url hoặc biến CADFABRIC_HUNYUAN3D_DIR"
+            "git clone https://github.com/Tencent/Hunyuan3D-2 && cd Hunyuan3D-2 && python3 -m venv .venv && "
+            ".venv/bin/pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121 && "
+            ".venv/bin/pip install transformers==4.46.3 accelerate==1.1.1 diffusers==0.31.0 'huggingface_hub<1.0' einops omegaconf trimesh pymeshlab xatlas 'rembg[cpu]' onnxruntime opencv-python-headless && "
+            "# tải trọng số tencent/Hunyuan3D-2mini (thư mục hunyuan3d-dit-v2-mini-turbo) vào models/tencent/Hunyuan3D-2mini; "
+            "# đặt thư mục vào <workspace>/engines/Hunyuan3D-2 hoặc biến CADFABRIC_HUNYUAN3D_DIR"
         ),
     },
     "triposr": {
@@ -221,6 +223,10 @@ def _resolve_external_engine(engine_id: str, cfg: dict | None) -> dict | None:
             if not os.path.isfile(py):
                 py = shutil.which("python3") or "python3"
             return {"kind": "repo_cli", "dir": d, "python": py, "script": run_py}
+        if engine_id == "hunyuan3d_2mv" and os.path.isdir(os.path.join(d, "hy3dgen")) and os.path.isfile(os.path.join(d, ".venv", "bin", "python")):
+            # Hunyuan3D-2mini shape model, driven by our own wrapper (the repo ships no run.py)
+            return {"kind": "repo_cli", "dir": d, "python": os.path.join(d, ".venv", "bin", "python"),
+                    "script": os.path.join(os.path.dirname(os.path.abspath(__file__)), "engine_scripts", "hunyuan_run.py")}
         if os.path.isfile(gradio_py) or os.path.isdir(os.path.join(d, "hy3dgen")):
             return {"kind": "repo_dir", "dir": d}
     return None

@@ -64,3 +64,27 @@ class TestEngineDiscovery(unittest.TestCase):
         self.assertTrue(any(d.replace(os.sep, "/").endswith("/engines/TripoSR") for d in dirs), dirs)
         with mock.patch.dict(os.environ, {"CADFABRIC_TRIPOSR_DIR": "/opt/tsr"}):
             self.assertEqual(model_gen._engine_data_dirs({"data_dir": tempfile.mkdtemp()}, spec)[0], "/opt/tsr")
+
+
+class TestHunyuanWiring(unittest.TestCase):
+    def test_a_hunyuan_checkout_with_its_own_venv_is_driven_by_our_wrapper(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "Hunyuan3D-2"
+            (d / "hy3dgen").mkdir(parents=True)
+            (d / ".venv" / "bin").mkdir(parents=True)
+            (d / ".venv" / "bin" / "python").write_text("")
+            from unittest import mock
+            with mock.patch.dict("os.environ", {"CADFABRIC_HUNYUAN3D_DIR": str(d)}):
+                ext = model_gen._resolve_external_engine("hunyuan3d_2mv", {})
+            self.assertEqual(ext["kind"], "repo_cli")
+            self.assertTrue(ext["script"].endswith("engine_scripts/hunyuan_run.py") and Path(ext["script"]).is_file())
+            self.assertEqual(ext["dir"], str(d))
+
+    def test_without_a_venv_it_is_not_reported_ready(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "Hunyuan3D-2"
+            (d / "hy3dgen").mkdir(parents=True)
+            from unittest import mock
+            with mock.patch.dict("os.environ", {"CADFABRIC_HUNYUAN3D_DIR": str(d)}):
+                ext = model_gen._resolve_external_engine("hunyuan3d_2mv", {})
+            self.assertTrue(ext is None or ext["kind"] == "repo_dir")

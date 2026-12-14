@@ -44,7 +44,7 @@ cadfabric = "cadfabric.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-cadfabric = ["web_page.html", "studio_page.html", "choose_page.html", "blender/*.py", "builtin_skills/*/*.md", "static/*.js", "static/*.png", "static/*.ico", "static/*.svg", "static/vendor/*", "static/vendor/fonts/*", "static/licenses/*", "mech/Dockerfile", "arch/Dockerfile", "arch_libraries/*/*", "pipelines/data/*/*.json"]
+cadfabric = ["web_page.html", "studio_page.html", "choose_page.html", "blender/*.py", "builtin_skills/*/*.md", "static/*.js", "static/*.png", "static/*.ico", "static/*.svg", "static/vendor/*", "static/vendor/fonts/*", "static/licenses/*", "mech/Dockerfile", "arch/Dockerfile", "arch/engine_scripts/*.py", "arch_libraries/*/*", "pipelines/data/*/*.json"]
 
 [project.gui-scripts]
 cadfabric-app = "cadfabric.cli:app_main"

@@ -71,7 +71,7 @@ class ModelGenTests(unittest.TestCase):
         self.assertTrue(by_id["ai_prompt"]["ready"])
         self.assertTrue(by_id["multiview_hull"]["ready"])
         self.assertEqual(by_id["triposr"]["license"], "MIT")
-        self.assertTrue(by_id["hunyuan3d_2mv"]["supports_multiview"])
+        self.assertFalse(by_id["hunyuan3d_2mv"]["supports_multiview"])   # the mini wrapper takes the front photo only
 
     def test_generate_ai_glb_prompts_and_reference_image(self):
         from cadfabric.arch import model_gen
