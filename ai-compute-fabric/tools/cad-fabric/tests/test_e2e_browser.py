@@ -313,9 +313,65 @@ class EditorAndStudioE2ETests(unittest.TestCase):
         page.on("console", lambda msg: errors.append(f"console.{msg.type}: {msg.text}") if msg.type == "error" else None)
 
         try:
-            page.goto(f"{self.base_url}/studio", wait_until="domcontentloaded")
-            page.wait_for_timeout(1200)
-            tabs = page.locator("button[data-tab], .tabs button, .nav button").all()
+            page.goto(f"{self.base_url}/studio#pipe", wait_until="domcontentloaded")
+            page.wait_for_selector("#pipeMain [data-node='interior']", timeout=8000)
+
+            # Pipeline uses steps as root anchor: no overlapping #pipeMore or global #dShow
+            self.assertEqual(page.locator("#pipeMore").count(), 0)
+            self.assertEqual(page.locator("#dShow").count(), 0)
+
+            # 1) Step 'interior': brief & design options only
+            page.locator("#pipeMain [data-node='interior']").click()
+            page.locator("#inBrief").wait_for(timeout=5000)
+            self.assertEqual(page.locator("[data-step-stage='interior']").count(), 1)
+            self.assertEqual(page.locator("#t-edit").count(), 0)
+            self.assertEqual(page.locator("#t-req").count(), 0)
+            self.assertEqual(page.locator("#t-rounds").count(), 0)
+
+            # 2) Step 'site': step-specific planning/survey data_needs only
+            page.locator("#pipeMain [data-node='site']").click()
+            page.wait_for_function("() => { const s = document.querySelector('#stepNeeds'); return s && !s.hidden; }", timeout=5000)
+            self.assertEqual(page.locator("[data-step-stage='site']").count(), 1)
+            self.assertEqual(page.locator("#inBrief").count(), 0)
+            self.assertEqual(page.locator("#t-edit").count(), 0)
+            self.assertEqual(page.locator("#t-req").count(), 0)
+            self.assertEqual(page.locator("#t-rounds").count(), 0)
+
+            # 3) Step 'edit': 3D editor banner + verbal edit only; no brief/req/rounds/needs
+            page.locator("#pipeMain [data-node='edit']").click()
+            page.locator("#editOpen").wait_for(timeout=5000)
+            page.locator("#edT").wait_for(timeout=5000)
+            self.assertEqual(page.locator("#inBrief").count(), 0)
+            self.assertEqual(page.locator("#t-req").count(), 0)
+            self.assertEqual(page.locator("#t-rounds").count(), 0)
+            self.assertTrue(page.locator("#stepNeeds").is_hidden())
+
+            # 4) Step 'studio': coordination rounds + run button only
+            page.locator("#pipeMain [data-node='studio']").click()
+            page.locator("#t-rounds").wait_for(timeout=5000)
+            page.locator("#bRun").wait_for(timeout=5000)
+            self.assertEqual(page.locator("#inBrief").count(), 0)
+            self.assertEqual(page.locator("#edT").count(), 0)
+            self.assertEqual(page.locator("#t-req").count(), 0)
+
+            # 5) Step 'requirements': requirement matrix only
+            page.locator("#pipeMain [data-node='requirements']").click()
+            page.locator("#reqOut").wait_for(timeout=5000)
+            self.assertEqual(page.locator("#inBrief").count(), 0)
+            self.assertEqual(page.locator("#edT").count(), 0)
+            self.assertEqual(page.locator("#t-rounds").count(), 0)
+
+            # 6) Step 'render': parameters + files only
+            page.locator("#pipeMain [data-node='render']").click()
+            page.wait_for_selector("[data-step-stage='render'] #ioFiles", timeout=5000)
+            self.assertEqual(page.locator("#inBrief").count(), 0)
+            self.assertEqual(page.locator("#edT").count(), 0)
+            self.assertEqual(page.locator("#t-req").count(), 0)
+            self.assertEqual(page.locator("#t-rounds").count(), 0)
+            self.assertTrue(page.locator("#stepNeeds").is_hidden())
+
+            # Switch across top-level tabs without errors
+            tabs = page.locator("button[data-tab]").all()
             for btn in tabs[:4]:
                 if btn.is_visible() and btn.is_enabled():
                     btn.click()
