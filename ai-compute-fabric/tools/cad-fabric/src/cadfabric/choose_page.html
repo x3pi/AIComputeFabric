@@ -285,10 +285,10 @@ function applyBasket3d(){removedIds=new Set();for(const it of BK.items||[])for(c
  const off={},gh=[];if(S)for(const st of S.storeys){
   for(const op of st.openings||[]){const d=TOOLS&&TOOLS.openingOffsetDelta(op);if(d)off[op.id]=d}
   for(const r of st.rooms)for(const it of r.items){
-   if(it.base_sku)removedIds.add(it.id);
-   if((it.base_pos_mm&&it.pos_mm)||it.base_rot_deg!==undefined||it.base_z_mm!==undefined)off[it.id]={dz:it.base_z_mm!==undefined?(it.pos_mm[2]||0)-it.base_z_mm:0,dx:it.base_pos_mm?it.pos_mm[0]-it.base_pos_mm[0]:0,dy:it.base_pos_mm?it.pos_mm[1]-it.base_pos_mm[1]:0,drot:it.base_rot_deg!==undefined?((it.rot_deg||0)-it.base_rot_deg):0};
-   if((it.added||it.base_sku)&&it.pos_mm){const bb=it.bbox_mm||((S.catalog||[]).find(c=>c.sku===it.sku)||{}).bbox_mm||[600,600,600];
-    gh.push({parts:shapeOf(it.sku),glb_url:glbUrlOf(it.sku),id:it.id,x:it.pos_mm[0],y:it.pos_mm[1],z:it.pos_mm[2]||0,w:bb[0],d:bb[1],h:bb[2],rot:it.rot_deg||0})}}}
+   const gUrl=glbUrlOf(it.sku),useGhost=!!(it.pos_mm&&(it.added||it.base_sku||(it.sku&&it.sku.startsWith("USR-")&&gUrl)));
+   if(!useGhost&&((it.base_pos_mm&&it.pos_mm)||it.base_rot_deg!==undefined||it.base_z_mm!==undefined))off[it.id]={dz:it.base_z_mm!==undefined?(it.pos_mm[2]||0)-it.base_z_mm:0,dx:it.base_pos_mm?it.pos_mm[0]-it.base_pos_mm[0]:0,dy:it.base_pos_mm?it.pos_mm[1]-it.base_pos_mm[1]:0,drot:it.base_rot_deg!==undefined?((it.rot_deg||0)-it.base_rot_deg):0};
+   if(useGhost){const bb=it.bbox_mm||((S.catalog||[]).find(c=>c.sku===it.sku)||{}).bbox_mm||[600,600,600];
+    gh.push({parts:shapeOf(it.sku),glb_url:gUrl,id:it.id,replaceBim:!it.added,x:it.pos_mm[0],y:it.pos_mm[1],z:it.pos_mm[2]||0,w:bb[0],d:bb[1],h:bb[2],rot:it.rot_deg||0})}}}
  GH_BASE=gh;if(H3){if(H3.setGhosts)H3.setGhosts(gh);if(H3.setPartOffsets)H3.setPartOffsets(off);syncMulti3d();floors3d();$("vnote").textContent=editable()?"Kéo món hoặc cửa dọc tường để dời · Shift+bấm chọn nhiều món · R xoay · Ctrl+C/V chép dán · xong bấm ✔ Chốt phiên bản mới.":"Bấm vào một món hoặc cửa trong mô hình 3D để xem."}}
 async function quickApply(body,label,done,selId,fromRedo){APPLYING++;STATE_GEN++;try{body.quick=true;if(SAVING){note("⏳ Đang lưu bản mới — thao tác của bạn sẽ được áp dụng ngay sau đó…",0);for(let k=0;k<400&&SAVING;k++)await new Promise(r=>setTimeout(r,300));if(SAVING){note("Lưu quá lâu, thử lại sau.",1);return false}if(body.pos_mm&&body.kind==="move"&&body.target_id){const f=findAny(body.target_id);if(f&&f.it.pos_mm&&body.dx_mm!=null){body.pos_mm=[f.it.pos_mm[0]+body.dx_mm,f.it.pos_mm[1]+(body.dy_mm||0)]}}}body.rev=S.rev;
  const r=await api("/api/arch/furnish/propose",body),d=r.d||{},pv=d.preview||{};
@@ -781,11 +781,14 @@ function startTool(){const host=$("view").parentElement;let t=$("ftool");if(!t){
  t.onpointerdown=e=>e.stopPropagation();
  t.onclick=e=>{const b=e.target.closest("button");if(!b||!SEL)return;const f=findAny(SEL.id);if(!f)return;if(b.dataset.a=="replace")anyDlg(null,SEL.id);else if(b.dataset.a=="rotate")rotateSel();else if(b.dataset.a=="gizmo")cycleGizmo();else if(b.dataset.a=="focus")H3&&H3.focusPart&&H3.focusPart(SEL.id);else quickApply({kind:"remove",target_id:SEL.id},"Bỏ: "+shortName(f.it.name),"Đã bỏ: ")}}
  syncFtool()}
+function upsertCatalogModel(d){if(!S||!d||!d.sku)return;const ex=S.catalog.find(c=>c.sku===d.sku);
+ if(ex){if(d.glb_url&&!ex.glb_url)ex.glb_url=d.glb_url;if(d.bbox_mm&&!ex.bbox_mm)ex.bbox_mm=d.bbox_mm;return}
+ S.catalog.push({sku:d.sku,name:d.name,bbox_mm:d.bbox_mm,glb_url:d.glb_url||"",price_vnd:null,category:"furniture_loose"})}
 async function skuFor(x){if(x.kind==="sku"||x.sku)return x.sku;const by=whoName();if(!by){note("Hãy điền tên người chỉnh ở đầu trang.",1);if(FUX)FUX.setFieldError($("who"),"Nhập tên người chỉnh");$("who")&&$("who").focus();return null}
  note(x.in_library?"Đang thêm mẫu vào danh mục…":"Đang tải mẫu về kho…");
  const r=await api("/api/arch/furnish/use_model",x.in_library?{asset_id:x.asset_id,by,name:x.name}:{provider:x.provider,provider_id:x.provider_id,category:x.category,by});
  if(!r.ok||r.d.error){note(esc((r.d&&r.d.error)||"lỗi"),1);return null}
- S.catalog.push({sku:r.d.sku,name:r.d.name,bbox_mm:r.d.bbox_mm,price_vnd:null,category:"furniture_loose"});return r.d.sku}
+ upsertCatalogModel(r.d);x.sku=r.d.sku;if(r.d.glb_url)x.glb_url=r.d.glb_url;return r.d.sku}
 function wireDrop(){wirePlaceEvents()}
 function anyDlg(room,rep){const arch=ROLE==="staff";
  const pickSku=(sku,name)=>rep?propose({kind:"replace",target_id:rep,sku},"Thay: "+shortName(name)):propose({kind:"add",space_id:room,sku},name);
@@ -805,7 +808,7 @@ function anyDlg(room,rep){const arch=ROLE==="staff";
   $("mst").textContent=m.in_library?"đang thêm vào danh mục…":"đang tải mẫu về kho…";
   const r=await api("/api/arch/furnish/use_model",m.in_library?{asset_id:m.asset_id,by,name:m.name}:{provider:m.provider,provider_id:m.provider_id,category:m.category,by});
   if(!r.ok||r.d.error){$("mst").innerHTML='<span class="err">'+esc(r.d.error||"lỗi")+"</span>";return}
-  S.catalog.push({sku:r.d.sku,name:r.d.name,bbox_mm:r.d.bbox_mm,price_vnd:null,category:"furniture_loose"});
+  upsertCatalogModel(r.d);
   pickSku(r.d.sku,m.name)};
  $("q").oninput=()=>{draw();clearTimeout(T);T=setTimeout(()=>models(false),350)};draw();
  if(arch){models(false);$("mnb").onclick=()=>{$("mnb").disabled=true;models(true).then(()=>{$("mnb").disabled=false})}}}

@@ -242,6 +242,81 @@ class EditorAndStudioE2ETests(unittest.TestCase):
             self.assertTrue(kept_ok, f"Some placed ghosts vanished from 3D scene: {placed_ids}")
             page.locator("#dropall").click()
             page.wait_for_function("() => !document.querySelector('#savebtn')", timeout=8000)
+
+            # 1c. Verify seeded 3D library model (.gltf + external .bin + PNG texture) loads via #lm,
+            # previews on drag, drops into 3D scene with sharedGeoCount > 0 & texturedCount > 0 (NOT a box fallback!)
+            import base64
+            import struct
+            from cadfabric.arch.archviz import registry as _reg
+            lib_dir = os.path.join(_reg.archviz_cache_dir({"data_dir": self.cfg_dir}), "assets", "mod_e2e_sofa")
+            os.makedirs(lib_dir, exist_ok=True)
+            png_b = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+            with open(os.path.join(lib_dir, "tex.png"), "wb") as f:
+                f.write(png_b)
+            with open(os.path.join(lib_dir, "thumbnail.png"), "wb") as f:
+                f.write(png_b)
+            verts = struct.pack("<12f", -0.5, 0, -0.5, 0.5, 0, -0.5, 0.5, 0.8, 0.5, -0.5, 0.8, 0.5)
+            uvs = struct.pack("<8f", 0, 0, 1, 0, 1, 1, 0, 1)
+            inds = struct.pack("<6H", 0, 1, 2, 0, 2, 3)
+            bin_b = verts + uvs + inds
+            with open(os.path.join(lib_dir, "mesh.bin"), "wb") as f:
+                f.write(bin_b)
+            gltf_p = os.path.join(lib_dir, "mod_e2e_sofa.gltf")
+            with open(gltf_p, "w", encoding="utf-8") as f:
+                json.dump({
+                    "asset": {"version": "2.0"},
+                    "buffers": [{"uri": "mesh.bin", "byteLength": len(bin_b)}],
+                    "bufferViews": [
+                        {"buffer": 0, "byteOffset": 0, "byteLength": len(verts)},
+                        {"buffer": 0, "byteOffset": len(verts), "byteLength": len(uvs)},
+                        {"buffer": 0, "byteOffset": len(verts) + len(uvs), "byteLength": len(inds)},
+                    ],
+                    "accessors": [
+                        {"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3"},
+                        {"bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC2"},
+                        {"bufferView": 2, "componentType": 5123, "count": 6, "type": "SCALAR"},
+                    ],
+                    "images": [{"uri": "tex.png"}],
+                    "textures": [{"source": 0}],
+                    "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+                    "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2, "material": 0}]}],
+                    "nodes": [{"mesh": 0, "name": "E2ESofa"}],
+                    "scenes": [{"nodes": [0]}],
+                    "scene": 0,
+                }, f)
+            conn = _reg.init_registry_db(_reg.archviz_cache_dir({"data_dir": self.cfg_dir}))
+            conn.execute(
+                "INSERT OR REPLACE INTO assets VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    "mod_e2e_sofa", 1, "vault", "e2e_sofa", "model_3d", "furniture.sofa",
+                    json.dumps(["sofa", "e2e"]), lib_dir, gltf_p, json.dumps({"gltf": gltf_p}),
+                    "e2e00001", "CC0-1.0", 1, 1, "APPROVED", "2026-12-14T00:00:00Z",
+                    json.dumps({"dimensions_mm": [1800, 900, 800]}),
+                ),
+            )
+            conn.commit()
+            conn.close()
+
+            page.fill("#lq", "e2e")
+            page.wait_for_selector("#lm .card.place-card", timeout=8000)
+            mcard = page.locator("#lm .card.place-card").first
+            mbox = mcard.bounding_box()
+            page.mouse.move(mbox["x"] + mbox["width"] / 2, mbox["y"] + mbox["height"] / 2)
+            page.mouse.down()
+            page.mouse.move(vbox["x"] + vbox["width"] * 0.45, vbox["y"] + vbox["height"] * 0.52, steps=8)
+            page.wait_for_timeout(200)
+            page.mouse.up()
+            page.wait_for_function("() => (BK.items || []).length === 1", timeout=10000)
+            added_id = page.evaluate("() => SEL && SEL.id")
+            self.assertTrue(added_id)
+            page.wait_for_function(
+                "(id) => { const i = H3.ghostMeshInfo(id); return i && i.exists && i.sharedGeoCount > 0 && i.texturedCount > 0; }",
+                arg=added_id,
+                timeout=10000,
+            )
+            page.locator("#dropall").click()
+            page.wait_for_function("() => !document.querySelector('#savebtn')", timeout=8000)
+
             page.locator('#mtabs button[data-k="edit"]').click()
             page.wait_for_selector('#main .item[data-item]', timeout=8000)
 

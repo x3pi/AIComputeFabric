@@ -1119,9 +1119,16 @@ def furnish_models(sess, project_dir: str, query: dict):
         rows = custom_items.find((query.get("q") or [""])[0], sess.cfg, online=online)
     except (OSError, ValueError) as e:
         return 400, {"error": str(e)[:300]}
+    from .arch.archviz import viewer_glb
+    cfg = getattr(sess, "cfg", None)
     for r in rows:
         if r.get("thumbnail_url"):
             r["thumb"] = "/api/arch/assets/thumb?u=" + urllib.parse.quote(r["thumbnail_url"], safe="")
+        if r.get("sku"):
+            r["glb_url"] = "/api/arch/furnish/model_glb?sku=" + urllib.parse.quote(str(r["sku"]), safe="")
+        elif r.get("in_library") and r.get("asset_id"):
+            if viewer_glb.resolve_asset_glb(str(r["asset_id"]), cfg=cfg, allow_convert=False):
+                r["glb_url"] = "/api/arch/furnish/model_glb?asset_id=" + urllib.parse.quote(str(r["asset_id"]), safe="")
     return 200, {"results": rows, "can_use_library": True, "online": online}
 
 
@@ -1147,6 +1154,8 @@ def furnish_use_model(sess, project_dir: str, body: dict):
                 _IMPORT_LOCK.release()
     except Exception as e:  # noqa: BLE001 - network / provider errors are reported, never crash the handler
         return 400, {"error": str(e)[:400]}
+    if res.get("sku") and not res.get("glb_url"):
+        res["glb_url"] = "/api/arch/furnish/model_glb?sku=" + urllib.parse.quote(str(res["sku"]), safe="")
     return 200, {"ok": True, **res}
 
 
@@ -1435,11 +1444,22 @@ def furnish_model_glb(sess, project_dir: str, query: dict):
     if _any_editor_role(sess):
         return 403, b"forbidden", "text/plain"
     sku = (query.get("sku") or [""])[0].strip()
-    if not sku or not re.fullmatch(r"[A-Za-z0-9_.-]{1,120}", sku):
+    asset_id = (query.get("asset_id") or [""])[0].strip()
+    p = None
+    cfg = getattr(sess, "cfg", None)
+    if sku:
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,120}", sku):
+            return 400, b"bad sku", "text/plain"
+        from .arch import furnish
+        pd = _arch_project(project_dir) or ""
+        p = furnish.model_glb_path(sku, cfg=cfg, project_dir=pd, allow_convert=True)
+    elif asset_id:
+        if not re.fullmatch(r"[a-z0-9_]{3,80}", asset_id):
+            return 400, b"bad asset_id", "text/plain"
+        from .arch.archviz import viewer_glb
+        p = viewer_glb.resolve_asset_glb(asset_id, cfg=cfg, allow_convert=True)
+    else:
         return 400, b"bad sku", "text/plain"
-    from .arch import furnish
-    pd = _arch_project(project_dir) or ""
-    p = furnish.model_glb_path(sku, cfg=getattr(sess, "cfg", None), project_dir=pd)
     if not p or not os.path.isfile(p):
         return 404, b"no model", "text/plain"
     with open(p, "rb") as f:

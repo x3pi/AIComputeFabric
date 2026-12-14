@@ -117,7 +117,7 @@ function _readAccessor(gltf, binBuf, binOff, binLen, idx) {
   return arr;
 }
 
-export function parseGlb(buffer) {
+export function parseGlb(buffer, opts = {}) {
   const ab = buffer instanceof ArrayBuffer ? buffer : buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
   if (ab.byteLength < 12) throw new Error("Invalid GLB file (too short)");
   const dv = new DataView(ab);
@@ -145,28 +145,79 @@ export function parseGlb(buffer) {
   }
   if (!gltf) throw new Error("GLB missing JSON chunk");
 
+  const wrapMode = (w) => (w === 33071 ? THREE.ClampToEdgeWrapping : w === 33648 ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping);
+  const textures = new Set();
+  const texCache = new Map();
+  const getTexture = (texIdx, isSRGB) => {
+    const key = `${texIdx}:${isSRGB ? 1 : 0}`;
+    if (texCache.has(key)) return texCache.get(key);
+    const texDef = (gltf.textures || [])[texIdx];
+    if (!texDef) return null;
+    const srcIdx = texDef.source !== undefined ? texDef.source : texDef.extensions?.EXT_texture_webp?.source;
+    const imgDef = srcIdx !== undefined ? (gltf.images || [])[srcIdx] : null;
+    if (!imgDef || imgDef.bufferView === undefined) return null;
+    const bv = (gltf.bufferViews || [])[imgDef.bufferView];
+    if (!bv) return null;
+    const absOff = binOff + (bv.byteOffset || 0);
+    const byteLen = bv.byteLength || 0;
+    if (absOff < binOff || byteLen <= 0 || absOff + byteLen > binOff + binLen) return null;
+    const tex = new THREE.Texture();
+    tex.flipY = false;
+    tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    const smp = texDef.sampler !== undefined ? (gltf.samplers || [])[texDef.sampler] : null;
+    tex.wrapS = wrapMode(smp && smp.wrapS);
+    tex.wrapT = wrapMode(smp && smp.wrapT);
+    textures.add(tex);
+    texCache.set(key, tex);
+    const blob = new Blob([new Uint8Array(ab, absOff, byteLen)], { type: imgDef.mimeType || "image/png" });
+    const applyBmp = (img) => {
+      tex.image = img;
+      tex.needsUpdate = true;
+      if (typeof opts.onTextureLoad === "function") opts.onTextureLoad(tex);
+    };
+    if (typeof createImageBitmap === "function") {
+      createImageBitmap(blob).then(applyBmp).catch(() => {});
+    } else if (typeof Image !== "undefined" && typeof URL !== "undefined" && URL.createObjectURL) {
+      const u = URL.createObjectURL(blob);
+      const im = new Image();
+      im.onload = () => { try { URL.revokeObjectURL(u); } catch (_) {} applyBmp(im); };
+      im.onerror = () => { try { URL.revokeObjectURL(u); } catch (_) {} };
+      im.src = u;
+    }
+    return tex;
+  };
+
   const materials = (gltf.materials || []).map((m) => {
     const pbr = m.pbrMetallicRoughness || {};
-    const bcf = Array.isArray(pbr.baseColorFactor) ? pbr.baseColorFactor : [0.78, 0.80, 0.84, 1];
-    const col = new THREE.Color().setRGB(bcf[0] ?? 0.78, bcf[1] ?? 0.80, bcf[2] ?? 0.84, THREE.LinearSRGBColorSpace);
-    const rawMetal = pbr.metallicFactor !== undefined ? pbr.metallicFactor : 1.0;
+    const hasBaseTex = pbr.baseColorTexture && pbr.baseColorTexture.index !== undefined;
+    const defBcf = hasBaseTex ? [1, 1, 1, 1] : [0.78, 0.80, 0.84, 1];
+    const bcf = Array.isArray(pbr.baseColorFactor) ? pbr.baseColorFactor : defBcf;
+    const col = new THREE.Color().setRGB(bcf[0] ?? defBcf[0], bcf[1] ?? defBcf[1], bcf[2] ?? defBcf[2], THREE.LinearSRGBColorSpace);
+    const rawMetal = pbr.metallicFactor !== undefined ? pbr.metallicFactor : (opts.isAsset || hasBaseTex ? (pbr.metallicRoughnessTexture ? 0.0 : 0.1) : 1.0);
+    const rawRough = pbr.roughnessFactor !== undefined ? pbr.roughnessFactor : (opts.isAsset || hasBaseTex ? 0.72 : 1.0);
     const matOpts = {
       color: col,
-      metalness: Math.min(rawMetal, 0.58),
-      roughness: pbr.roughnessFactor !== undefined ? pbr.roughnessFactor : 1.0,
+      metalness: (opts.isAsset || hasBaseTex) ? Math.min(rawMetal, 0.28) : Math.min(rawMetal, 0.58),
+      roughness: (opts.isAsset || hasBaseTex) ? Math.max(rawRough, 0.25) : rawRough,
       side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
     };
+    if (hasBaseTex) {
+      const tex = getTexture(pbr.baseColorTexture.index, true);
+      if (tex) matOpts.map = tex;
+    }
     const em = m.emissiveFactor;
     if (Array.isArray(em) && (em[0] > 0 || em[1] > 0 || em[2] > 0)) {
       matOpts.emissive = new THREE.Color().setRGB(em[0] || 0, em[1] || 0, em[2] || 0, THREE.LinearSRGBColorSpace);
       matOpts.emissiveIntensity = 1.5;
     }
-    if (m.alphaMode === "BLEND" && (bcf[3] ?? 1) < 1) {
+    if (m.alphaMode === "MASK") {
+      matOpts.alphaTest = m.alphaCutoff !== undefined ? m.alphaCutoff : 0.5;
+    } else if (m.alphaMode === "BLEND") {
       matOpts.transparent = true;
-      matOpts.opacity = bcf[3];
+      matOpts.opacity = bcf[3] ?? 1.0;
     }
     return new THREE.MeshStandardMaterial(matOpts);
   });
@@ -178,6 +229,7 @@ export function parseGlb(buffer) {
   const meshData = (gltf.meshes || []).map((meshDef) => {
     const prims = [];
     for (const pr of (meshDef.primitives || [])) {
+      if (pr.mode !== undefined && pr.mode !== 4) continue;
       const attrs = pr.attributes || {};
       if (attrs.POSITION === undefined) continue;
       const g = new THREE.BufferGeometry();
@@ -189,7 +241,7 @@ export function parseGlb(buffer) {
       g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
       const vCount = (pos.length / 3) | 0;
       const triCount = idxArr ? ((idxArr.length / 3) | 0) : ((vCount / 3) | 0);
-      const bvh = (isLargeScene && triCount <= 64) ? null : buildMeshBvh(pos, idxArr);
+      const bvh = (opts.skipBvh || (isLargeScene && triCount <= 64)) ? null : buildMeshBvh(pos, idxArr);
       if (idxArr) {
         g.setIndex(new THREE.BufferAttribute(idxArr, 1));
       }
@@ -198,12 +250,16 @@ export function parseGlb(buffer) {
       } else {
         g.computeVertexNormals();
       }
+      if (attrs.TEXCOORD_0 !== undefined) {
+        const uv = _readAccessor(gltf, ab, binOff, binLen, attrs.TEXCOORD_0);
+        if (uv) g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+      }
       g.computeBoundingBox();
       g.computeBoundingSphere();
       g.userData.bvh = bvh;
 
       let edgeGeom = null;
-      if (!isLargeScene && vCount > 0 && vCount <= 25000 && g.boundingBox) {
+      if (!opts.skipEdges && !isLargeScene && vCount > 0 && vCount <= 25000 && g.boundingBox) {
         const b = g.boundingBox;
         const edgeArr = buildCreaseEdges(pos, idxArr, [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z], 34);
         if (edgeArr.length) {
@@ -321,7 +377,7 @@ export function parseGlb(buffer) {
   }
   const clip = tracks.length ? new THREE.AnimationClip("motion", maxDuration || 1, tracks) : null;
   const partCount = partsMap.size || (gltf.meshes || []).length;
-  return { root, clip, partCount, partsMap, materials, edgeMat, defaultMat, totalTris };
+  return { root, clip, partCount, partsMap, materials, edgeMat, defaultMat, totalTris, textures };
 }
 
 function _geometryFromStlData(data) {
@@ -1916,12 +1972,17 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   // Offline glTF .glb prototype cache for instant box -> real 3D mesh upgrade during drag/drop & draft ghosts
   const glbProtoCache = new Map();
   const glbProtoReady = new Map();
+  const replacedBimParts = new Map();
   const disposeGlbProto = (proto) => {
     if (!proto || !proto.wrap) return;
     proto.wrap.traverse((o) => {
       if (o.geometry) o.geometry.dispose();
       if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m && m.dispose && m.dispose());
     });
+    if (proto.textures) {
+      proto.textures.forEach((t) => t && t.dispose && t.dispose());
+      proto.textures.clear();
+    }
   };
   const loadGlbProto = (url) => {
     if (!url || typeof fetch !== "function") return Promise.resolve(null);
@@ -1930,7 +1991,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       .then((r) => (r.ok ? r.arrayBuffer() : null))
       .then((ab) => {
         if (!ab || !alive) return null;
-        const parsedGlb = parseGlb(ab);
+        const parsedGlb = parseGlb(ab, { skipEdges: true, skipBvh: true, isAsset: true, onTextureLoad: () => { if (alive) kickLoop(40); } });
         const box = new THREE.Box3().setFromObject(parsedGlb.root);
         if (box.isEmpty()) return null;
         const size = box.getSize(new THREE.Vector3());
@@ -1939,7 +2000,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
         parsedGlb.root.position.set(-ctr.x, -ctr.y, -ctr.z);
         wrap.add(parsedGlb.root);
         wrap.updateMatrixWorld(true);
-        const proto = { wrap, size };
+        const proto = { wrap, size, textures: parsedGlb.textures };
         glbProtoReady.set(url, proto);
         return proto;
       })
@@ -1959,9 +2020,15 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       if (!o.isMesh) return;
       const baseMat = Array.isArray(o.material) ? o.material[0] : o.material;
       const mat = baseMat && baseMat.clone ? baseMat.clone() : new THREE.MeshStandardMaterial({ color: 0xb8bfc7, roughness: 0.6 });
-      mat.transparent = !!opts.transparent;
-      if (opts.opacity !== undefined) mat.opacity = opts.opacity;
-      mat.depthWrite = opts.depthWrite !== undefined ? opts.depthWrite : !opts.transparent;
+      if (opts.transparent) {
+        mat.transparent = true;
+        mat.opacity = Math.min(baseMat && baseMat.opacity !== undefined ? baseMat.opacity : 1, opts.opacity !== undefined ? opts.opacity : 0.62);
+        mat.depthWrite = opts.depthWrite !== undefined ? opts.depthWrite : false;
+      } else {
+        mat.transparent = !!(baseMat && baseMat.transparent);
+        mat.opacity = mat.transparent ? (baseMat.opacity ?? 1) : 1.0;
+        mat.depthWrite = opts.depthWrite !== undefined ? opts.depthWrite : !mat.transparent;
+      }
       o.material = mat;
       o.userData.ownMat = true;
       o.userData.sharedGeo = true;
@@ -2504,11 +2571,23 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     isBusy() { return !!(dragState || gizBusy()); },
     ghostIds() { return ghostGroup.children.map((c) => c.userData && c.userData.ghostId).filter(Boolean); },
     ghostNodeUuid(id) { const n = ghostGroup.children.find((c) => c.userData && c.userData.ghostId === id); return n ? n.uuid : null; },
+    ghostMeshInfo(id) {
+      const ent = id ? parsed.partsMap.get(id) : null;
+      if (!ent) return { exists: false, ghost: false, meshCount: 0, sharedGeoCount: 0, texturedCount: 0 };
+      const ms = ent.meshes || [];
+      return {
+        exists: true,
+        ghost: !!ent.ghost,
+        meshCount: ms.length,
+        sharedGeoCount: ms.filter((m) => m.userData && m.userData.sharedGeo).length,
+        texturedCount: ms.filter((m) => m.material && m.material.map).length,
+      };
+    },
     setPartOffsets(map) {                       // {id: {dx, dy}} in mm, plan axes (x east, y north) from the part's built position
       const k = 1 / unitScale;
       const heldId = dragState ? dragState.id : (typeof gizState !== "undefined" && gizState && gizBusy() ? gizState.id : null);
       for (const [id, entry] of parsed.partsMap) {
-        if (heldId && id === heldId) continue;
+        if (entry.ghost || (heldId && id === heldId)) continue;
         const o = (map && map[id]) || null;
         if (!entry.userOff) entry.userOff = new THREE.Vector3();
         const dx = o ? o.dx * k : 0, dy = o ? o.dy * k : 0, dz = o ? (o.dz || 0) * k : 0;
@@ -2531,7 +2610,20 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       const disposeGhostNode = (node) => {
         ghostGroup.remove(node);
         const gid = node.userData && node.userData.ghostId;
-        if (gid) { const ent = parsed.partsMap.get(gid); if (ent && ent.ghost) parsed.partsMap.delete(gid); }
+        if (gid) {
+          const ent = parsed.partsMap.get(gid);
+          if (ent && ent.ghost) {
+            parsed.partsMap.delete(gid);
+            const orig = replacedBimParts.get(gid);
+            if (orig) {
+              replacedBimParts.delete(gid);
+              orig.node.visible = true;
+              parsed.partsMap.set(gid, orig);
+              applyVisibility();
+              applyHighlight();
+            }
+          }
+        }
         node.traverse((o) => { if (o.geometry && !o.userData.sharedGeo) o.geometry.dispose(); if (o.userData && o.userData.ownMat && o.material) o.material.dispose(); });
       };
       for (const g of ghostGroup.children.slice()) {
@@ -2584,7 +2676,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
         let meshes = [], edgesL = [];
         const readyProto = glbUrl ? glbProtoReady.get(glbUrl) : null;
         if (readyProto && g.id && g.id !== "preview" && !g.state) {
-          const vis = buildGlbVisual(readyProto, g.w, g.d, g.h, k, { transparent: !!tint, opacity: tint ? 0.78 : 0.94, depthWrite: !tint });
+          const vis = buildGlbVisual(readyProto, g.w, g.d, g.h, k, { transparent: !!tint, opacity: tint ? 0.78 : 1.0, depthWrite: !tint });
           body.add(vis.grp);
           meshes = vis.meshes;
         } else {
@@ -2604,7 +2696,12 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
         wrap.add(body); node.add(wrap);
         ghostGroup.add(node);
         node.updateMatrixWorld(true);
-        if (g.id && g.id !== "preview" && !g.state && !parsed.partsMap.has(g.id)) {
+        if (g.id && g.id !== "preview" && !g.state && (!parsed.partsMap.has(g.id) || (g.replaceBim && !parsed.partsMap.get(g.id).ghost))) {
+          if (g.replaceBim && parsed.partsMap.has(g.id) && !parsed.partsMap.get(g.id).ghost) {
+            const orig = parsed.partsMap.get(g.id);
+            orig.node.visible = false;
+            replacedBimParts.set(g.id, orig);
+          }
           const entry = { id: g.id, node, wrap, meshes, edges: edgesL, hidden: false, ghost: true, localExplodeDir: new THREE.Vector3(),
                           restCenterWorld: new THREE.Vector3(), restSizeMm: [g.w, g.d, g.h] };
           const inv = new THREE.Matrix4().copy(wrap.matrixWorld).invert();
@@ -2630,7 +2727,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
                 body.remove(ch);
                 ch.traverse((o) => { if (o.geometry && !o.userData.sharedGeo) o.geometry.dispose(); if (o.userData && o.userData.ownMat && o.material) o.material.dispose(); });
               }
-              const vis = buildGlbVisual(proto, gItem.w, gItem.d, gItem.h, k, { transparent: !!tint, opacity: tint ? 0.78 : 0.94, depthWrite: !tint });
+              const vis = buildGlbVisual(proto, gItem.w, gItem.d, gItem.h, k, { transparent: !!tint, opacity: tint ? 0.78 : 1.0, depthWrite: !tint });
               for (const m of vis.meshes) {
                 m.name = gItem.id; m.userData.partId = gItem.id; m.userData.baseMat = m.material;
                 m.userData.origEm = m.material.emissive ? m.material.emissive.clone() : new THREE.Color(0);
@@ -2647,7 +2744,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
           }
         } else { for (const m of meshes) m.raycast = () => {}; }
       }
-      worldVersion++; helperBoxesDirty = true;
+      worldVersion++; visVersion++; helperBoxesDirty = true;
       if (selectedId && !parsed.partsMap.has(selectedId)) selectedId = null;
       if (gizSyncHook) gizSyncHook();
       kickLoop(0);
@@ -2860,6 +2957,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       grid.geometry.dispose();
       grid.material.dispose();
       parsed.materials.forEach((m) => m.dispose());
+      if (parsed.textures) parsed.textures.forEach((t) => t && t.dispose && t.dispose());
       parsed.edgeMat.dispose();
       parsed.defaultMat.dispose();
       renderer.domElement.remove();

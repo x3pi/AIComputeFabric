@@ -38,7 +38,7 @@ def _asset_choices(project_dir: str) -> dict:
         return {}
 
 
-def model_glb_path(sku: str, cfg: dict = None, project_dir: str = "") -> str | None:
+def model_glb_path(sku: str, cfg: dict = None, project_dir: str = "", *, allow_convert: bool = True) -> str | None:
     """Resolve a real `.glb` mesh for catalog `sku` (bundled model, registered asset_id, or project sku:<SKU> choice)."""
     if not sku:
         return None
@@ -56,21 +56,11 @@ def model_glb_path(sku: str, cfg: dict = None, project_dir: str = "") -> str | N
             aid = ch.get("asset_id")
         elif isinstance(ch, str):
             aid = ch
-    if aid and cfg:
-        try:
-            from .archviz import registry, vault
-            rec = registry.load_approved_registry(cfg, allow_redistribution_only=False).get(aid)
-            if rec:
-                adir = os.path.join(vault.root_dir(cfg), vault.ASSETS_DIR, aid) if hasattr(vault, "ASSETS_DIR") else ""
-                p = rec.get("glb_path") or (os.path.join(adir, aid + ".glb") if adir else "")
-                if not p:
-                    # vault stores <aid>/<aid>.glb inside models root
-                    mroot = os.path.join(os.path.dirname(vault._registry_path(cfg) if hasattr(vault, "_registry_path") else ""), aid, aid + ".glb")
-                    p = mroot
-                if p and os.path.isfile(p) and p.lower().endswith(".glb"):
-                    return p
-        except Exception:  # noqa: BLE001
-            pass
+    if aid:
+        from .archviz import viewer_glb
+        p = viewer_glb.resolve_asset_glb(str(aid), cfg=cfg or None, allow_convert=allow_convert)
+        if p:
+            return p
     return None
 
 
@@ -78,13 +68,13 @@ def _glb_skus_set(cat: dict, cfg: dict = None, project_dir: str = "") -> set:
     out = set()
     for sku, it in (cat or {}).items():
         if isinstance(it, dict) and (it.get("bundled_glb") or it.get("asset_id")):
-            if model_glb_path(sku, cfg=cfg, project_dir=project_dir):
+            if model_glb_path(sku, cfg=cfg, project_dir=project_dir, allow_convert=False):
                 out.add(sku)
-    if project_dir and cfg:
+    if project_dir:
         for k in _asset_choices(project_dir):
             if str(k).startswith("sku:"):
                 sku = str(k)[4:]
-                if sku in cat and sku not in out and model_glb_path(sku, cfg=cfg, project_dir=project_dir):
+                if sku in cat and sku not in out and model_glb_path(sku, cfg=cfg, project_dir=project_dir, allow_convert=False):
                     out.add(sku)
     return out
 

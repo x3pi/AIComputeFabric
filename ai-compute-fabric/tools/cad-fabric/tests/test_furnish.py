@@ -427,6 +427,121 @@ class TestDetailEditing(unittest.TestCase):
             self.assertTrue(by_id[fid].get("added"))
             self.assertTrue(by_id[fid].get("bbox_mm"))
 
+    def test_viewer_glb_pack_gltf_security_and_asset_id_route(self):
+        import base64
+        import json
+        import struct
+        from cadfabric.arch.archviz import registry, viewer_glb
+
+        td = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(td, ignore_errors=True))
+        tex_dir = os.path.join(td, "textures")
+        os.makedirs(tex_dir, exist_ok=True)
+        # 1x1 red PNG
+        png_bytes = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+        with open(os.path.join(tex_dir, "albedo.png"), "wb") as f:
+            f.write(png_bytes)
+        with open(os.path.join(tex_dir, "rough.png"), "wb") as f:
+            f.write(png_bytes)
+
+        # Single triangle: 3 positions (vec3), 3 UVs (vec2), 3 ushort indices (6 bytes)
+        verts = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
+        uvs = struct.pack("<6f", 0, 0, 1, 0, 0, 1)
+        inds = struct.pack("<3H", 0, 1, 2) + b"\x00\x00"
+        bin_bytes = verts + uvs + inds
+        with open(os.path.join(td, "sofa.bin"), "wb") as f:
+            f.write(bin_bytes)
+
+        gltf_doc = {
+            "asset": {"version": "2.0"},
+            "buffers": [{"uri": "sofa.bin", "byteLength": len(bin_bytes)}],
+            "bufferViews": [
+                {"buffer": 0, "byteOffset": 0, "byteLength": len(verts)},
+                {"buffer": 0, "byteOffset": len(verts), "byteLength": len(uvs)},
+                {"buffer": 0, "byteOffset": len(verts) + len(uvs), "byteLength": 6},
+            ],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+                {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"},
+                {"bufferView": 2, "componentType": 5123, "count": 3, "type": "SCALAR"},
+            ],
+            "images": [
+                {"uri": "textures/albedo.png"},
+                {"uri": "textures/rough.png"},
+            ],
+            "textures": [{"source": 0}, {"source": 1}],
+            "materials": [{
+                "name": "Fabric",
+                "pbrMetallicRoughness": {
+                    "baseColorTexture": {"index": 0},
+                    "metallicRoughnessTexture": {"index": 1},
+                },
+            }],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2, "material": 0}]}],
+            "nodes": [{"mesh": 0, "name": "Sofa"}],
+            "scenes": [{"nodes": [0]}],
+            "scene": 0,
+        }
+        gltf_path = os.path.join(td, "sofa.gltf")
+        out_glb = os.path.join(td, "mod_test_sofa.viewer.glb")
+        with open(gltf_path, "w", encoding="utf-8") as f:
+            json.dump(gltf_doc, f)
+
+        viewer_glb.pack_gltf_to_glb(gltf_path, out_glb)
+        self.assertFalse(viewer_glb.glb_uses_draco(out_glb))
+        doc = viewer_glb._read_glb_json(out_glb)
+        self.assertIsNotNone(doc)
+        self.assertEqual(len(doc["images"]), 1)
+        self.assertEqual(doc["images"][0]["mimeType"], "image/png")
+        self.assertIn("bufferView", doc["images"][0])
+        self.assertNotIn("uri", doc["images"][0])
+        self.assertEqual(doc["materials"][0]["pbrMetallicRoughness"].get("metallicFactor"), 0.0)
+        self.assertNotIn("metallicRoughnessTexture", doc["materials"][0]["pbrMetallicRoughness"])
+
+        # Path traversal must be blocked
+        bad_gltf = os.path.join(td, "evil.gltf")
+        bad_doc = dict(gltf_doc, buffers=[{"uri": "../etc/passwd", "byteLength": 10}])
+        with open(bad_gltf, "w", encoding="utf-8") as f:
+            json.dump(bad_doc, f)
+        with self.assertRaises(ValueError):
+            viewer_glb.pack_gltf_to_glb(bad_gltf, os.path.join(td, "evil.glb"))
+
+        # Registry resolution + web_arch route with ?asset_id=
+        fake_reg = {
+            "mod_test_sofa": {
+                "asset_id": "mod_test_sofa",
+                "kind": "model_3d",
+                "local_dir": td,
+                "entry_file": gltf_path,
+                "meta": {"dimensions_mm": [2000, 900, 800]},
+            }
+        }
+        sess = mock.Mock(local=True, cfg={})
+        with mock.patch.object(registry, "load_approved_registry", lambda *a, **k: fake_reg):
+            self.assertEqual(viewer_glb.resolve_asset_glb("mod_test_sofa", allow_convert=False), gltf_path)
+            resolved = viewer_glb.resolve_asset_glb("mod_test_sofa", allow_convert=True)
+            self.assertEqual(resolved, out_glb)
+            c, body, ct = web_arch.furnish_model_glb(sess, td, {"asset_id": ["mod_test_sofa"]})
+            self.assertEqual((c, ct), (200, "model/gltf-binary"))
+            self.assertEqual(body[:4], b"glTF")
+            self.assertEqual(web_arch.furnish_model_glb(sess, td, {"asset_id": ["../evil"]})[0], 400)
+            self.assertEqual(web_arch.furnish_model_glb(sess, td, {"asset_id": ["mod_missing_999"]})[0], 404)
+
+    def test_real_local_polyhaven_and_blenderkit_models_resolve_if_present(self):
+        from cadfabric.arch.archviz import registry, viewer_glb
+        reg = registry.load_approved_registry(None, allow_redistribution_only=False)
+        if "mod_chinese_sofa" in reg:
+            out = viewer_glb.resolve_asset_glb("mod_chinese_sofa", allow_convert=True)
+            self.assertIsNotNone(out)
+            self.assertTrue(os.path.isfile(out))
+            self.assertFalse(viewer_glb.glb_uses_draco(out))
+        draco_aids = [k for k, v in reg.items() if v.get("kind") == "model_3d" and str(v.get("entry_file", "")).lower().endswith(".glb") and viewer_glb.glb_uses_draco(v["entry_file"])]
+        if draco_aids:
+            out_bk = viewer_glb.resolve_asset_glb(draco_aids[0], allow_convert=True)
+            self.assertIsNotNone(out_bk)
+            self.assertTrue(os.path.isfile(out_bk))
+            self.assertFalse(viewer_glb.glb_uses_draco(out_bk))
+
 
 if __name__ == "__main__":
     unittest.main()
