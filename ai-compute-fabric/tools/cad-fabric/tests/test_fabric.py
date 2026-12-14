@@ -423,7 +423,7 @@ class Advisors(unittest.TestCase):
         ok = lambda a: A.validate(dict({"id": "x", "type": "cli"}, **a))[1] == ""
         self.assertTrue(ok({"preset": "claude", "model": "claude-sonnet-4-5", "effort": "max"})); self.assertTrue(ok({"preset": "codex", "model": "gpt-5.1", "effort": "high"}))
         self.assertTrue(ok({"preset": "codex", "model": "gpt-5.1", "effort": "xhigh"})); self.assertTrue(ok({"preset": "codex", "effort": "max"}))
-        for bad in ({"preset": "claude", "model": "-rm"}, {"preset": "claude", "model": "a b"}, {"preset": "claude", "model": 'x"y'}, {"preset": "claude", "effort": "ultra"}, {"preset": "codex", "effort": "ultra"}):
+        for bad in ({"preset": "claude", "model": "-rm"}, {"preset": "claude", "model": "a b"}, {"preset": "claude", "model": 'x"y'}, {"preset": "claude", "effort": "ultra"}, {"preset": "codex", "effort": "bogus-effort"}):
             self.assertFalse(ok(bad), bad)
         self.assertIn("haiku", A.presets_info()["claude"]["models"])
         self.assertEqual(A.presets_info()["claude"]["efforts"][:5], ["low", "medium", "high", "xhigh", "max"])

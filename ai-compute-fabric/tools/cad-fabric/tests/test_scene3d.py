@@ -406,11 +406,11 @@ class WebSession(unittest.TestCase):
             with open(os.path.join(self.wd, f), "w") as fh: fh.write(c)
         cfg = dict(config.DEFAULTS, workspace=self.ws, data_dir=os.path.join(self.d, "data"), advisors=[])
         self.sess = self.web.Session(object(), cfg, backend=type("B", (), {"measure": lambda s: None, "reset": lambda s: None, "close": lambda s: None, "history": []})(), local=True)
-        self._run, self._bp = S.run, self.web.viewers.blender_path
+        self._run, self._bp, self._spawn = S.run, self.web.viewers.blender_path, self.web.viewers._spawn
         self.web.viewers.blender_path = lambda: "/bin/true"
         self.sess.sid, self.sess.title = "sid1", "My scene"
     def tearDown(self):
-        S.run = self._run; self.web.viewers.blender_path = self._bp; shutil.rmtree(self.d, ignore_errors=True)
+        S.run = self._run; self.web.viewers.blender_path = self._bp; self.web.viewers._spawn = self._spawn; shutil.rmtree(self.d, ignore_errors=True)
 
     def fake_run(self, **over):
         rep = {"ok": True, "parts_bbox_mm": {"a": [[0, 0, 0], [10, 20, 30]], "b": [[5, 5, 5], [15, 25, 35]]}, "totals": {"volume_mm3": 123.0, "faces": 6, "edges": 12, "vertices": 8}}
@@ -789,7 +789,7 @@ class AdaptiveScaling(Loop):
             try:
                 conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
                 hdr = {"Cookie": _ck(srv.port, "t1"), "X-Requested-With": "cadfabric", "Content-Type": "application/json"}
-                conn.request("POST", "/api/send", json.dumps({"text": "hi", "planner": "nothink", "worker": "m2"}), hdr)
+                conn.request("POST", "/api/send", json.dumps({"text": "hi", "docs": "off", "planner": "nothink", "worker": "m2"}), hdr)
                 self.assertEqual(conn.getresponse().status, 409)
             finally:
                 srv.shutdown(); srv.sess.close()
@@ -963,8 +963,8 @@ class AdaptiveScaling(Loop):
                     srv.sess.local = True
 
                 # /api/send validates overrides and confirm_external
-                self.assertEqual(call("/api/send", {"text": "hi", "planner": "nothink", "planner_model": "-badflag"})[0], 400)
-                self.assertEqual(call("/api/send", {"text": "hi", "planner": "claude", "planner_model": "fable", "planner_effort": "high"})[0], 409)
+                self.assertEqual(call("/api/send", {"text": "hi", "docs": "off", "planner": "nothink", "planner_model": "-badflag"})[0], 400)
+                self.assertEqual(call("/api/send", {"text": "hi", "docs": "off", "planner": "claude", "planner_model": "fable", "planner_effort": "high"})[0], 409)
             finally:
                 srv.shutdown(); srv.sess.close()
         finally:
@@ -1054,7 +1054,7 @@ class AdaptiveScaling(Loop):
 
                     st, d_res = wcall("/api/discover_models", {"advisor_id": "agy"})
                     self.assertEqual(st, 200); self.assertIn("gemini-4-neon-xhigh", d_res["models"])
-                    self.assertEqual(wcall("/api/send", {"text": "hi", "planner": "agy"})[0], 409)
+                    self.assertEqual(wcall("/api/send", {"text": "hi", "docs": "off", "planner": "agy"})[0], 409)
                 finally:
                     srv.shutdown(); srv.sess.close()
             finally:
@@ -1309,7 +1309,7 @@ class AdaptiveScaling(Loop):
                 sp2, dp2 = call_p("/api/probe_model", {"id": "cl"})
                 self.assertEqual((sp2, dp2["callable"], dp2["badge"]), (200, True, "sẵn sàng"))
 
-                ss_bad, ds_bad = call_p("/api/send", {"text": "hi", "planner": "codex", "worker": "qwen", "confirm_external": True})
+                ss_bad, ds_bad = call_p("/api/send", {"text": "hi", "docs": "off", "planner": "codex", "worker": "qwen", "confirm_external": True})
                 self.assertEqual(ss_bad, 400); self.assertIn("Chưa cài", ds_bad["error"])
             finally:
                 wsrv.shutdown(); wsrv.sess.close()
@@ -1506,7 +1506,7 @@ class AdaptiveScaling(Loop):
                 c.request("GET", "/static/viewer3d.js", headers={"Cookie": _ck(srv.port, "t17")})
                 rv = c.getresponse(); bv = rv.read().decode("utf-8")
                 self.assertEqual((rv.status, rv.getheader("Cache-Control")), (200, "no-cache"))
-                for tok in ("THREE.DoubleSide", "playing = hasAnimation && !!opts.autoplay", "PMREMGenerator", "Math.min(rawMetal, 0.58)", "selEdgeColor", "getCameraState", "setCameraState", "Box3Helper", "v3-sel", "partColors", "catch (_e) {"):
+                for tok in ("THREE.DoubleSide", "playing = hasAnimation && !!opts.autoplay", "PMREMGenerator", "Math.min(rawMetal, 0.58)", "selEdgeMat", "getCameraState", "setCameraState", "Box3Helper", "v3-sel", "partColors", "catch (_e) {"):
                     self.assertIn(tok, bv)
 
                 c.request("GET", "/static/vendor/three.module.js", headers={"Cookie": _ck(srv.port, "t17")})
