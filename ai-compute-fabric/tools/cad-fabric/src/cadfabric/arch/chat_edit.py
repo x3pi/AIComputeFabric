@@ -142,10 +142,17 @@ def _box3(pos, bbox, rot):
     return (x - w / 2, y - d / 2, z, x + w / 2, y + d / 2, z + h)
 
 
-def clash_ids(spec: dict, storey_id: str, pos, sku: str, rot=0, ignore_id: str = "", cat: dict = None) -> set:
+def _fx_bbox(fx: dict, cat: dict) -> list:
+    sz = fx.get("size_mm") if isinstance(fx, dict) else None
+    if isinstance(sz, list) and len(sz) == 3 and all(_num(v) and float(v) > 0 for v in sz):
+        return [float(v) for v in sz]
+    return ((cat or {}).get((fx or {}).get("sku")) or {}).get("bbox_mm") or [0, 0, 0]
+
+
+def clash_ids(spec: dict, storey_id: str, pos, sku: str, rot=0, ignore_id: str = "", cat: dict = None, bbox_override=None) -> set:
     """Ids of other fixtures on the storey whose 3D box overlaps the box of `sku` placed at `pos`; ceiling lights and items without a size are ignored."""
     cat = cat or _catalog()
-    me = _box3(pos, (cat.get(sku) or {}).get("bbox_mm") or [0, 0, 0], rot)
+    me = _box3(pos, bbox_override or (cat.get(sku) or {}).get("bbox_mm") or [0, 0, 0], rot)
     if me[3] <= me[0] or me[4] <= me[1] or me[5] <= me[2]:
         return set()
     out = set()
@@ -153,24 +160,26 @@ def clash_ids(spec: dict, storey_id: str, pos, sku: str, rot=0, ignore_id: str =
         if fx.get("id") == ignore_id or fx.get("storey_id") != storey_id:
             continue
         it = cat.get(fx.get("sku")) or {}
-        if it.get("category") == "lighting" or not it.get("bbox_mm"):
+        f_bb = _fx_bbox(fx, cat)
+        if it.get("category") == "lighting" or not f_bb or not any(f_bb):
             continue
-        b = _box3(fx["pos_mm"], it["bbox_mm"], fx.get("rot_deg"))
+        b = _box3(fx["pos_mm"], f_bb, fx.get("rot_deg"))
         if me[0] < b[3] - 1 and b[0] < me[3] - 1 and me[1] < b[4] - 1 and b[1] < me[4] - 1 and me[2] < b[5] - 1 and b[2] < me[5] - 1:
             out.add(fx.get("id"))
     return out
 
 
-def outside_room(spec: dict, storey_id: str, pos, sku: str, rot=0, cat: dict = None, tol: float = None, check_room: bool = True) -> str:
+def outside_room(spec: dict, storey_id: str, pos, sku: str, rot=0, cat: dict = None, tol: float = None, check_room: bool = True, bbox_override=None) -> str:
     """Why a floor or wall item placed at `pos` does not fit: its footprint leaves the room it stands in (more than `tol` mm, wall thickness) or lands on a stair. "" when it fits.
     Ceiling lights are not checked."""
     from .. import tunables
     cat = cat or _catalog()
     it = cat.get(sku) or {}
-    if it.get("category") == "lighting" or not it.get("bbox_mm"):
+    eff_bb = bbox_override or it.get("bbox_mm")
+    if it.get("category") == "lighting" or not eff_bb or not any(eff_bb):
         return ""
     tol = float(tunables.get("edit.room_edge_tolerance_mm") if tol is None else tol)
-    b = _box3(pos, it["bbox_mm"], rot)
+    b = _box3(pos, eff_bb, rot)
     sp = _space_at(spec, storey_id, float(pos[0]), float(pos[1]))
     if sp is None:
         return ""
@@ -316,30 +325,45 @@ def validate_patch(spec: dict, patch: dict, soft: list = None) -> list:
                     new_base = float(st_.get("elevation_mm") or 0)
                     st_h = float(st_.get("height_mm") or 1e9)
                     top = new_base + st_h
-                    h_ = float((cat.get(it["sku"]) or {}).get("bbox_mm", [0, 0, 0])[2] or 0)
-                    z = p[2] if len(p) > 2 else old_base
-                    if op.get("z_mm") is not None:
-                        nz = _num(op["z_mm"])
-                        if nz is None:
-                            bad("độ cao mới phải là số")
-                        elif nz < new_base or nz + h_ > top:
-                            bad("độ cao mới đưa món lọt ra ngoài tầng %s (cao so với sàn từ 0 đến %d cm, món cao %d cm)" % (target_sid, max(0, int((top - new_base - h_) // 10)), int(round(h_ / 10))))
+                    old_bb = _fx_bbox(it, cat)
+                    eff_bb = old_bb
+                    size_err = False
+                    if op.get("size_mm") is not None:
+                        raw_sz = op.get("size_mm")
+                        if raw_sz == []:
+                            eff_bb = (cat.get(it["sku"]) or {}).get("bbox_mm") or [0, 0, 0]
+                        elif isinstance(raw_sz, list) and len(raw_sz) == 3 and all(_num(v) is not None and 100 <= float(v) <= 10000 for v in raw_sz):
+                            eff_bb = [float(v) for v in raw_sz]
                         else:
-                            z = nz
-                    elif target_sid != old_sid:
-                        old_z = float(p[2]) if len(p) > 2 else old_base
-                        rel_z = max(0.0, old_z - old_base)
-                        max_rel = max(0.0, st_h - h_)
-                        z = new_base + min(rel_z, max_rel)
-                    before = clash_ids(spec, old_sid, it["pos_mm"], it["sku"], it.get("rot_deg"), it["id"], cat) if target_sid == old_sid else set()
-                    now = clash_ids(spec, target_sid, [nx, ny, z], it["sku"], rot, it["id"], cat) - before
-                    if now:
-                        note_("chỗ mới đè lên %s" % ", ".join(sorted(now)[:3]))
-                    else:
-                        was = outside_room(spec, old_sid, it["pos_mm"], it["sku"], it.get("rot_deg"), cat, check_room=False) if target_sid == old_sid else ""
-                        why = outside_room(spec, target_sid, [nx, ny, z], it["sku"], rot, cat, check_room=False)
-                        if why and not was:                      # a layout that already did not fit is not made a reason to refuse an unrelated move
-                            note_("chỗ mới %s" % why)
+                            bad("kích thước phải gồm 3 số [Rộng, Sâu, Cao] trong khoảng 10–1000 cm")
+                            size_err = True
+                    if not size_err:
+                        h_ = float(eff_bb[2] or 0)
+                        z = p[2] if len(p) > 2 else old_base
+                        if op.get("z_mm") is not None:
+                            nz = _num(op["z_mm"])
+                            if nz is None:
+                                bad("độ cao mới phải là số")
+                            elif nz < new_base or nz + h_ > top:
+                                bad("độ cao mới đưa món lọt ra ngoài tầng %s (cao so với sàn từ 0 đến %d cm, món cao %d cm)" % (target_sid, max(0, int((top - new_base - h_) // 10)), int(round(h_ / 10))))
+                            else:
+                                z = nz
+                        elif target_sid != old_sid:
+                            old_z = float(p[2]) if len(p) > 2 else old_base
+                            rel_z = max(0.0, old_z - old_base)
+                            max_rel = max(0.0, st_h - h_)
+                            z = new_base + min(rel_z, max_rel)
+                        elif op.get("size_mm") is not None and float(z) + h_ > top:
+                            bad("kích thước cao %d cm vượt trần tầng %s (tối đa %d cm)" % (int(round(h_ / 10)), target_sid, max(0, int((top - float(z)) // 10))))
+                        before = clash_ids(spec, old_sid, it["pos_mm"], it["sku"], it.get("rot_deg"), it["id"], cat, bbox_override=old_bb) if target_sid == old_sid else set()
+                        now = clash_ids(spec, target_sid, [nx, ny, z], it["sku"], rot, it["id"], cat, bbox_override=eff_bb) - before
+                        if now:
+                            note_("chỗ mới đè lên %s" % ", ".join(sorted(now)[:3]))
+                        else:
+                            was = outside_room(spec, old_sid, it["pos_mm"], it["sku"], it.get("rot_deg"), cat, check_room=False, bbox_override=old_bb) if target_sid == old_sid else ""
+                            why = outside_room(spec, target_sid, [nx, ny, z], it["sku"], rot, cat, check_room=False, bbox_override=eff_bb)
+                            if why and not was:                      # a layout that already did not fit is not made a reason to refuse an unrelated move
+                                note_("chỗ mới %s" % why)
             else:
                 w = next((w for w in spec.get("walls") or [] if w["id"] == it["host_wall_id"]), None)
                 off = _num(op.get("offset_mm")) if op.get("offset_mm") is not None else (float(it["offset_mm"]) + (_num(op.get("dx_mm")) or 0))
@@ -437,10 +461,14 @@ def apply_op(spec: dict, op: dict) -> dict:
             old_base = _storey_base(spec, old_sid)
             new_st = _storey(spec, new_sid) or {}
             new_base = float(new_st.get("elevation_mm") or 0)
+            if op.get("size_mm") == []:
+                it.pop("size_mm", None)
+            elif isinstance(op.get("size_mm"), list) and len(op["size_mm"]) == 3:
+                it["size_mm"] = [int(round(float(v))) for v in op["size_mm"]]
             if op.get("z_mm") is not None:
                 nz = int(round(float(op["z_mm"])))
             elif new_sid != old_sid:
-                cat_h = float((_catalog().get(it.get("sku")) or {}).get("bbox_mm", [0, 0, 0])[2] or 0)
+                cat_h = float(_fx_bbox(it, _catalog())[2] or 0)
                 st_h = float(new_st.get("height_mm") or 1e9)
                 old_z = float(p[2]) if len(p) > 2 else old_base
                 rel_z = max(0.0, old_z - old_base)
@@ -497,7 +525,8 @@ def describe_patch(spec: dict, patch: dict) -> list:
                 nx = op["pos_mm"][0] if op.get("pos_mm") else p[0] + (op.get("dx_mm") or 0)
                 ny = op["pos_mm"][1] if op.get("pos_mm") else p[1] + (op.get("dy_mm") or 0)
                 st_note = (" sang tầng %s" % op["storey_id"]) if op.get("storey_id") and op.get("storey_id") != it.get("storey_id") else ""
-                out.append("Dời %s%s từ (%d, %d) sang (%d, %d)" % (op["target_id"], st_note, p[0], p[1], nx, ny) + ((", độ cao %d → %d mm" % ((p[2] if len(p) > 2 else 0), int(float(op["z_mm"])))) if op.get("z_mm") is not None else "") + ((" và xoay thành %d°" % int(op["rot_deg"])) if op.get("rot_deg") is not None and int(op["rot_deg"]) != int(it.get("rot_deg") or 0) else ""))
+                sz_note = (", khôi phục kích thước gốc" if op.get("size_mm") == [] else (", kích thước %d×%d×%d cm" % tuple(round(float(v) / 10) for v in op["size_mm"]) if isinstance(op.get("size_mm"), list) and len(op["size_mm"]) == 3 else ""))
+                out.append("Dời %s%s từ (%d, %d) sang (%d, %d)" % (op["target_id"], st_note, p[0], p[1], nx, ny) + ((", độ cao %d → %d mm" % ((p[2] if len(p) > 2 else 0), int(float(op["z_mm"])))) if op.get("z_mm") is not None else "") + sz_note + ((" và xoay thành %d°" % int(op["rot_deg"])) if op.get("rot_deg") is not None and int(op["rot_deg"]) != int(it.get("rot_deg") or 0) else ""))
             else:
                 off = op["offset_mm"] if op.get("offset_mm") is not None else it["offset_mm"] + (op.get("dx_mm") or 0)
                 out.append("Dời cửa %s dọc tường %s: %d → %d mm" % (op["target_id"], it["host_wall_id"], it["offset_mm"], off))

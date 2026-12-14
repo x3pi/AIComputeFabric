@@ -1124,12 +1124,31 @@ def furnish_models(sess, project_dir: str, query: dict):
     for r in rows:
         if r.get("thumbnail_url"):
             r["thumb"] = "/api/arch/assets/thumb?u=" + urllib.parse.quote(r["thumbnail_url"], safe="")
+        if r.get("in_library") and r.get("asset_id"):
+            r["warm"] = viewer_glb.is_asset_warm(str(r["asset_id"]), cfg=cfg)
         if r.get("sku"):
             r["glb_url"] = "/api/arch/furnish/model_glb?sku=" + urllib.parse.quote(str(r["sku"]), safe="")
         elif r.get("in_library") and r.get("asset_id"):
             if viewer_glb.resolve_asset_glb(str(r["asset_id"]), cfg=cfg, allow_convert=False):
                 r["glb_url"] = "/api/arch/furnish/model_glb?asset_id=" + urllib.parse.quote(str(r["asset_id"]), safe="")
     return 200, {"results": rows, "can_use_library": True, "online": online}
+
+
+def furnish_prewarm_state(sess, project_dir: str, query: dict):
+    _e = _any_editor_role(sess)
+    if _e:
+        return _e
+    from .arch.archviz import viewer_glb
+    return 200, {"ok": True, **viewer_glb.prewarm_status()}
+
+
+def furnish_prewarm(sess, project_dir: str, body: dict):
+    _e = _staff_only(sess)
+    if _e:
+        return _e
+    from .arch.archviz import viewer_glb
+    aids = body.get("asset_ids") if isinstance(body, dict) and isinstance(body.get("asset_ids"), list) else None
+    return 200, {"ok": True, **viewer_glb.start_prewarm(getattr(sess, "cfg", None), aids)}
 
 
 def furnish_use_model(sess, project_dir: str, body: dict):
@@ -1228,7 +1247,7 @@ def furnish_propose(sess, project_dir: str, body: dict):
                 pose = furnish.snap_pose(spec, target_sid or fx["storey_id"], fx["sku"], float(body["pos_mm"][0]), float(body["pos_mm"][1]), rot if rot is not None else fx.get("rot_deg"), fx["id"])
                 body = dict(body, dx_mm=pose["pos_mm"][0] - fx["pos_mm"][0], dy_mm=pose["pos_mm"][1] - fx["pos_mm"][1], rot_deg=pose["rot_deg"])
                 rot = body["rot_deg"]
-            patch = furnish.move_patch(str(body.get("target_id") or ""), _num_or0(body.get("dx_mm")), _num_or0(body.get("dy_mm")), None if rot is None else _num_or0(rot), None if body.get("z_mm") is None else _num_or0(body.get("z_mm")), storey_id=target_sid)
+            patch = furnish.move_patch(str(body.get("target_id") or ""), _num_or0(body.get("dx_mm")), _num_or0(body.get("dy_mm")), None if rot is None else _num_or0(rot), None if body.get("z_mm") is None else _num_or0(body.get("z_mm")), storey_id=target_sid, size_mm=body.get("size_mm"))
             pv = chat_edit.preview(spec, patch, pd, quick=body.get("quick") is True)
         elif kind == "attr":                                    # change an attribute of the same object; which ones is the standard's decision (edit_schema)
             from .arch import edit_schema

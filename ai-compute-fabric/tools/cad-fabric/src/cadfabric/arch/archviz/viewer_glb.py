@@ -402,3 +402,103 @@ def resolve_asset_glb(asset_id: str, cfg: dict | None = None, *, allow_convert: 
         except Exception as exc:  # noqa: BLE001
             _LOG.warning("resolve_asset_glb failed for %s (%s): %s", asset_id, entry, exc)
             return None
+
+
+_PREWARM_LOCK = threading.Lock()
+_PREWARM_STATE = {"running": False, "total": 0, "done": 0, "failed": 0, "current": ""}
+
+
+def is_asset_warm(asset_id: str, cfg: dict | None = None, *, _rec: dict | None = None) -> bool:
+    """Return True iff `asset_id` already has a viewer-ready non-Draco `.glb` (direct or cached)."""
+    if not asset_id:
+        return False
+    rec = _rec
+    if rec is None:
+        try:
+            from . import registry
+            rec = registry.load_approved_registry(cfg or None, allow_redistribution_only=False).get(asset_id)
+        except Exception:  # noqa: BLE001
+            return False
+    if not rec or rec.get("kind") != "model_3d":
+        return False
+    entry = rec.get("entry_file") or ""
+    if not entry or not os.path.isfile(entry):
+        return False
+    ext = os.path.splitext(entry)[1].lower()
+    if ext not in (".glb", ".gltf"):
+        return False
+    if ext == ".glb" and not glb_uses_draco(entry):
+        return True
+    out = os.path.join(os.path.dirname(entry), f"{asset_id}.viewer.glb")
+    return (
+        os.path.isfile(out)
+        and os.path.getsize(out) > 20
+        and os.path.getmtime(out) >= os.path.getmtime(entry)
+        and not glb_uses_draco(out)
+    )
+
+
+def prewarm_status() -> dict:
+    """Thread-safe snapshot of background library pre-warming progress."""
+    with _PREWARM_LOCK:
+        return dict(_PREWARM_STATE)
+
+
+def start_prewarm(cfg: dict | None = None, asset_ids: list[str] | None = None) -> dict:
+    """Warm cold approved `model_3d` assets in a background daemon thread (fast `.gltf` first, then Draco)."""
+    from . import registry
+
+    with _PREWARM_LOCK:
+        if _PREWARM_STATE["running"]:
+            return dict(_PREWARM_STATE)
+        try:
+            reg = registry.load_approved_registry(cfg or None, allow_redistribution_only=False)
+        except Exception:  # noqa: BLE001
+            return dict(_PREWARM_STATE)
+        wanted = set(str(x) for x in asset_ids) if asset_ids else None
+        cold_gltf: list[str] = []
+        cold_draco: list[str] = []
+        for aid, rec in reg.items():
+            if wanted is not None and aid not in wanted:
+                continue
+            if not rec or rec.get("kind") != "model_3d":
+                continue
+            entry = rec.get("entry_file") or ""
+            if not entry or not os.path.isfile(entry):
+                continue
+            ext = os.path.splitext(entry)[1].lower()
+            if ext not in (".glb", ".gltf"):
+                continue
+            if is_asset_warm(aid, cfg=cfg, _rec=rec):
+                continue
+            if ext == ".gltf" and not _gltf_uses_draco(entry):
+                cold_gltf.append(aid)
+            else:
+                cold_draco.append(aid)
+        queue = sorted(cold_gltf) + sorted(cold_draco)
+        if not queue:
+            _PREWARM_STATE.update({"running": False, "total": 0, "done": 0, "failed": 0, "current": ""})
+            return dict(_PREWARM_STATE)
+        _PREWARM_STATE.update({"running": True, "total": len(queue), "done": 0, "failed": 0, "current": queue[0]})
+
+        def _worker():
+            try:
+                for aid in queue:
+                    with _PREWARM_LOCK:
+                        _PREWARM_STATE["current"] = aid
+                    ok = False
+                    try:
+                        ok = bool(resolve_asset_glb(aid, cfg=cfg, allow_convert=True))
+                    except Exception:  # noqa: BLE001
+                        ok = False
+                    with _PREWARM_LOCK:
+                        _PREWARM_STATE["done"] += 1
+                        if not ok:
+                            _PREWARM_STATE["failed"] += 1
+            finally:
+                with _PREWARM_LOCK:
+                    _PREWARM_STATE["running"] = False
+                    _PREWARM_STATE["current"] = ""
+
+        threading.Thread(target=_worker, name="cf-viewer-prewarm", daemon=True).start()
+        return dict(_PREWARM_STATE)

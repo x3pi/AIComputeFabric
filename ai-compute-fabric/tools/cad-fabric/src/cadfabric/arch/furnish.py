@@ -128,6 +128,13 @@ def _similar(sku, cat):
     return [sku] + pool[:SWAP_LIMIT]
 
 
+def _fx_bbox(fx: dict, cat: dict):
+    sz = fx.get("size_mm") if isinstance(fx, dict) else None
+    if isinstance(sz, list) and len(sz) == 3 and all(isinstance(v, (int, float)) and v > 0 for v in sz):
+        return [int(round(float(v))) for v in sz]
+    return ((cat or {}).get((fx or {}).get("sku")) or {}).get("bbox_mm")
+
+
 def state(spec: dict, cfg: dict = None, project_dir: str = "") -> dict:
     """What can be changed, room by room: {groups, catalog, palette, storeys:[{id,name,rooms:[{id,name,kind,items,addable}],openings}]}.
     Every fixture is listed; it swaps inside its option group, or to the nearest same-category catalog items when it is in none."""
@@ -144,6 +151,7 @@ def state(spec: dict, cfg: dict = None, project_dir: str = "") -> dict:
         return {"outside": chat_edit._space_at(spec, fx.get("storey_id") or fallback_sid, float((fx.get("pos_mm") or [0, 0])[0]), float((fx.get("pos_mm") or [0, 0])[1])) is None,
                 "id": fx["id"], "sku": fx["sku"], "group": g["id"] if g else "", "group_name": g.get("name_vi", g["id"]) if g else CATEGORY_VI.get(cat[fx["sku"]].get("category"), cat[fx["sku"]].get("category") or ""),
                 "name": cat[fx["sku"]].get("name", fx["sku"]), "pos_mm": fx.get("pos_mm"), "rot_deg": fx.get("rot_deg", 0), "qty": int(fx.get("qty", 1)),
+                "bbox_mm": _fx_bbox(fx, cat), "default_bbox_mm": cat[fx["sku"]].get("bbox_mm"),
                 "edit": edit_schema.describe(fx, cat[fx["sku"]].get("category") or "", schema, st_elev),
                 "alternatives": [_card(m, cat, fx["sku"], int(fx.get("qty", 1)), glb_skus=glb_skus) for m in members if m in cat]}
 
@@ -230,7 +238,7 @@ def _plan(spec: dict, storey_id: str, cat: dict, editable: set) -> dict:
     for f in spec.get("fixtures") or []:
         if f.get("storey_id") != storey_id or not f.get("pos_mm"):
             continue
-        bb = (cat.get(f.get("sku")) or {}).get("bbox_mm") or [400, 400, 400]
+        bb = _fx_bbox(f, cat) or [400, 400, 400]
         w, d = float(bb[0]), float(bb[1])
         if int(round(float(f.get("rot_deg") or 0))) % 180 != 0:
             w, d = d, w
@@ -255,7 +263,7 @@ def annotate_base(st: dict, base: dict) -> dict:
                 op["base_offset_mm"] = int(round(float(bo.get("offset_mm") or 0)))
         for r in s_["rooms"]:
             for it in r["items"]:
-                it["bbox_mm"] = (cat.get(it["sku"]) or {}).get("bbox_mm")
+                it["bbox_mm"] = it.get("bbox_mm") or (cat.get(it["sku"]) or {}).get("bbox_mm")
                 b = built.get(it["id"])
                 if b is None:
                     it["added"] = True
@@ -267,6 +275,8 @@ def annotate_base(st: dict, base: dict) -> dict:
                     it["base_z_mm"] = zb(b.get("pos_mm"))
                 if b.get("storey_id") != s_["id"]:
                     it["base_storey_id"] = b["storey_id"]
+                if _fx_bbox(b, cat) != it["bbox_mm"]:
+                    it["base_size_mm"] = _fx_bbox(b, cat)
                 if b.get("sku") != it["sku"]:
                     it["base_sku"] = b["sku"]
                 if int(b.get("rot_deg") or 0) != int(it.get("rot_deg") or 0):
@@ -320,7 +330,7 @@ def swap_patch(target_id: str, new_sku: str) -> dict:
     return {"operations": [{"op": "swap_sku", "target_id": target_id, "new_sku": new_sku}], "note": "Khách chọn đổi món"}
 
 
-def move_patch(target_id: str, dx_mm=0, dy_mm=0, rot_deg=None, z_mm=None, storey_id=None) -> dict:
+def move_patch(target_id: str, dx_mm=0, dy_mm=0, rot_deg=None, z_mm=None, storey_id=None, size_mm=None) -> dict:
     op = {"op": "move_element", "target_id": target_id, "dx_mm": int(dx_mm or 0), "dy_mm": int(dy_mm or 0)}
     if z_mm is not None:
         op["z_mm"] = int(z_mm)
@@ -328,6 +338,8 @@ def move_patch(target_id: str, dx_mm=0, dy_mm=0, rot_deg=None, z_mm=None, storey
         op["rot_deg"] = int(rot_deg)
     if storey_id:
         op["storey_id"] = str(storey_id)
+    if size_mm is not None:
+        op["size_mm"] = [] if size_mm == [] else [int(round(float(v))) for v in size_mm]
     return {"operations": [op], "note": "Khách chỉnh vị trí"}
 
 

@@ -106,7 +106,7 @@ class TestPendingItemsAreRealParts(unittest.TestCase):
             self.assertIn('inputmode="decimal"', txt)
         ch = open(os.path.join(os.path.dirname(os.path.dirname(__file__)), "src", "cadfabric", "choose_page.html"), encoding="utf-8").read()
         self.assertNotIn("giỏ", ch.lower())
-        for tok in ("LOAD_SEQ", "STATE_GEN", "patchLibChrome", "PLACER.active", "upsertCatalogModel", "replaceBim", "istorey", "moveToStorey", "storeyAtAbsZ", "data-elevq", 'id="pbelev"', "partLabelOf", "tempHiddenIds", "tempHidePart", "clearTempHidden", 'id="vunhide"', 'id="ihide"'):
+        for tok in ("LOAD_SEQ", "STATE_GEN", "patchLibChrome", "PLACER.active", "upsertCatalogModel", "replaceBim", "istorey", "moveToStorey", "storeyAtAbsZ", "data-elevq", 'id="pbelev"', "partLabelOf", "tempHiddenIds", "tempHidePart", "clearTempHidden", 'id="vunhide"', 'id="ihide"', 'id="szw"', 'id="szlock"', 'id="szapply"', 'id="szreset"', 'id="hiddenpop"', "tempUnhidePart", "/api/arch/furnish/prewarm"):
             self.assertIn(tok, ch)
         for tok in ("glbProtoReady", "ghostSig", "ghostNodeUuid", "isBusy()", "TEXCOORD_0", "baseColorTexture", "alphaTest", "skipEdges", "replacedBimParts", "ghostMeshInfo", "dz: d.dz", "v3-depth-menu", "openDepthMenu", "openDepthMenuAt", "raycastIdsAt", "onDepthKey", "labelFor", "onTempHide"):
             self.assertIn(tok, vjs)

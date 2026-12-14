@@ -596,6 +596,69 @@ class TestDetailEditing(unittest.TestCase):
             self.assertTrue(ra["ok"])
             self.assertEqual(ra["patch"]["operations"][0]["z_mm"], 4100)
 
+    def test_prewarm_and_fixture_resize_and_ifc_export(self):
+        import json as _json
+        import struct as _st
+        import time as _t
+        from cadfabric.arch import ifc_builder
+        from cadfabric.arch.archviz import registry, viewer_glb
+        from cadfabric.arch.spec_schema import apply_spec_patch
+
+        # 1. Background prewarm on a cold synthetic .gltf
+        td = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(td, ignore_errors=True))
+        verts = _st.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
+        with open(os.path.join(td, "m.bin"), "wb") as f:
+            f.write(verts)
+        gp = os.path.join(td, "m.gltf")
+        with open(gp, "w", encoding="utf-8") as f:
+            _json.dump({
+                "asset": {"version": "2.0"},
+                "buffers": [{"uri": "m.bin", "byteLength": len(verts)}],
+                "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(verts)}],
+                "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
+                "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+                "nodes": [{"mesh": 0}], "scenes": [{"nodes": [0]}], "scene": 0,
+            }, f)
+        fake_reg = {"mod_pw": {"asset_id": "mod_pw", "kind": "model_3d", "local_dir": td, "entry_file": gp, "meta": {"dimensions_mm": [1000, 1000, 1000]}}}
+        sess = mock.Mock(local=True, cfg={})
+        with mock.patch.object(registry, "load_approved_registry", lambda *a, **k: fake_reg):
+            self.assertFalse(viewer_glb.is_asset_warm("mod_pw"))
+            c, st0 = web_arch.furnish_prewarm(sess, td, {})
+            self.assertEqual(c, 200)
+            self.assertEqual(st0["total"], 1)
+            for _ in range(40):
+                if viewer_glb.is_asset_warm("mod_pw") and not viewer_glb.prewarm_status()["running"]:
+                    break
+                _t.sleep(0.05)
+            self.assertTrue(viewer_glb.is_asset_warm("mod_pw"))
+            cg, sg = web_arch.furnish_prewarm_state(sess, td, {})
+            self.assertEqual(cg, 200)
+            self.assertEqual(sg["done"], 1)
+
+        # 2. Fixture resize + validation + annotate_base + reset + IFC build
+        spec = make_spec()
+        rp = furnish.move_patch("FX-BED", size_mm=[1600, 1900, 500])
+        self.assertEqual(chat_edit.validate_patch(spec, rp), [])
+        self.assertIn("160×190×50 cm", chat_edit.describe_patch(spec, rp)[0])
+        # Out-of-range or too-tall exceeding storey height rejected
+        self.assertTrue(chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", size_mm=[50, 500, 500])))
+        self.assertTrue(chat_edit.validate_patch(spec, furnish.move_patch("FX-BED", size_mm=[1600, 1900, 4500])))
+
+        out = apply_spec_patch(spec, rp)
+        st_ann = furnish.annotate_base(furnish.state(out), spec)
+        it = next(i for s in st_ann["storeys"] for r in s["rooms"] for i in r["items"] if i["id"] == "FX-BED")
+        self.assertEqual(it["bbox_mm"], [1600, 1900, 500])
+        self.assertEqual(it["base_size_mm"], it["default_bbox_mm"])
+        ifc_p = os.path.join(td, "resized.ifc")
+        ifc_builder.compile_ifc4(out, ifc_p)
+        self.assertTrue(os.path.isfile(ifc_p))
+
+        rst = furnish.move_patch("FX-BED", size_mm=[])
+        self.assertEqual(chat_edit.validate_patch(out, rst), [])
+        out2 = apply_spec_patch(out, rst)
+        self.assertNotIn("size_mm", out2["fixtures"][0])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -334,7 +334,7 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         sid = fx["storey_id"]
         sku_d = cat.get(fx["sku"], {})
         ifc_cls = sku_d.get("ifc_class", "IfcFurniture")
-        bb = sku_d.get("bbox_mm", [600, 600, 750])
+        bb = fx["size_mm"] if (isinstance(fx.get("size_mm"), list) and len(fx["size_mm"]) == 3 and all(float(v) > 0 for v in fx["size_mm"])) else sku_d.get("bbox_mm", [600, 600, 750])
         sx, sy, sz = bb[0] / 1000.0, bb[1] / 1000.0, bb[2] / 1000.0
         px, py, pz = [v / 1000.0 for v in fx["pos_mm"]]
         yaw = math.radians(float(fx.get("rot_deg", 0.0)))

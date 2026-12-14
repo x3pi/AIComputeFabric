@@ -63,6 +63,7 @@ header #pipenav{display:flex;align-items:center;gap:10px;margin-right:12px}.pbk.
 .bar{position:sticky;bottom:0;background:#1f2328;color:#fff;border-radius:12px;padding:8px 12px;margin:10px 0 0;display:flex;gap:10px;align-items:center;box-shadow:0 -4px 16px #0002;z-index:5}.bar b{flex:1}.bar button{background:#c2410c;border-color:#c2410c;color:#fff}
 .card.nofit{opacity:.5;cursor:not-allowed;background:#f8fafc}.card.nofit:hover{border-color:var(--line)}
 .progbox{display:flex;flex-direction:column;gap:5px}.proghd{display:flex;justify-content:space-between;font-size:12.5px;font-weight:600;gap:10px}.progbar{width:100%;height:7px;background:#e2e8f0;border-radius:99px;overflow:hidden}.progfill{height:100%;background:linear-gradient(90deg,#ea580c,#16a34a);border-radius:99px;transition:width .25s ease}
+.sz-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}#hiddenpop{position:absolute;left:8px;bottom:70px;z-index:8;width:min(320px,calc(100% - 16px));max-height:240px;overflow:auto;background:rgba(24,25,28,.95);color:#fff;border-radius:10px;padding:8px;font-size:12.5px;box-shadow:0 8px 24px #0006;border:1px solid rgba(255,255,255,.16)}#hiddenpop[hidden]{display:none}#hiddenpop .hphd{display:flex;align-items:center;gap:6px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.14);margin-bottom:4px}#hiddenpop .hprow{display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px dashed rgba(255,255,255,.1)}#hiddenpop .hprow:last-child{border-bottom:0}#hiddenpop .hprow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#hiddenpop button{background:#ffffff1a;color:#fff;border:1px solid #ffffff30;border-radius:6px;padding:2px 8px;font-size:12px;cursor:pointer}#hiddenpop button:hover{background:#ffffff30}
 .toast button{margin-left:8px;padding:1px 8px;font-size:12.5px}
 @media(max-width:900px){#plan .hint,.guide{display:none}#sharebtn button{padding:4px 8px;font-size:13px}.left{min-height:0}header{padding:6px 10px}header .mut{display:none}.side{padding:8px 10px 70px}.item .acts button{padding:8px 12px}.chips button{padding:8px 12px}}
 .vmode{position:absolute;left:8px;top:8px;z-index:4;display:flex;gap:0}.vmode button{border-radius:0;padding:5px 14px;background:#ffffffee}.vmode button:first-child{border-radius:8px 0 0 8px}.vmode button:last-child{border-radius:0 8px 8px 0}.vmode button.on{background:#1f2328;color:#fff;border-color:#1f2328}
@@ -76,7 +77,7 @@ header #pipenav{display:flex;align-items:center;gap:10px;margin-right:12px}.pbk.
 <header><span id="pipenav"></span><h1>🏛 Chỉnh sửa thiết kế</h1><span id="proj" class="mut small"></span><span class="sp"></span>
 <span id="sharebtn"></span><label class="small" id="wholab">Tên người chỉnh <input id="who" placeholder="vd: KTS Lan" size="13" maxlength="40" autocomplete="name"></label><span class="mut small" id="revl"></span></header>
 <div class="wrap">
- <div class="left"><div id="view"></div><div id="plan"></div><div class="vmode" id="vmode"><button data-m="3d" class="on">Hình 3D</button><button data-m="plan">Mặt bằng</button></div><div id="placebar"></div><div class="vbar" id="vbar"></div><div class="vsec" id="vsec" hidden><span>Cắt</span><input type="range" id="vsl" min="0" max="1000" value="1000"></div><div class="vnote" id="vnote">Bấm vào một món hoặc cửa trong mô hình 3D để sửa.</div></div>
+ <div class="left"><div id="view"></div><div id="plan"></div><div class="vmode" id="vmode"><button data-m="3d" class="on">Hình 3D</button><button data-m="plan">Mặt bằng</button></div><div id="placebar"></div><div id="hiddenpop" hidden></div><div class="vbar" id="vbar"></div><div class="vsec" id="vsec" hidden><span>Cắt</span><input type="range" id="vsl" min="0" max="1000" value="1000"></div><div class="vnote" id="vnote">Bấm vào một món hoặc cửa trong mô hình 3D để sửa.</div></div>
  <div class="side"><div id="msg"></div><div class="tabs mtabs" id="mtabs"></div><div id="sel"></div><div id="main"></div></div>
 </div>
 <div id="dragpill" class="drag-pill"></div>
@@ -225,11 +226,20 @@ function partLabelOf(id){
  else return s;
  return base+(stTxt?" · "+stTxt:"")+" ("+s+")"}
 let tempHiddenIds=new Set();
+function renderHiddenPop(){const p=$("hiddenpop");if(!p)return;
+ if(!tempHiddenIds.size){p.hidden=true;p.innerHTML="";return}
+ const ids=[...tempHiddenIds].reverse();
+ p.innerHTML=`<div class="hphd"><b style="flex:1">Vật đang ẩn tạm (${ids.length})</b><button id="unhideall" type="button">👁 Hiện tất cả</button><button id="hpclose" type="button" title="Đóng">✕</button></div>`+
+  ids.map(id=>`<div class="hprow"><span title="${esc(partLabelOf(id))}">${esc(partLabelOf(id))}</span><button type="button" data-unhide="${esc(id)}">👁 Hiện</button></div>`).join("");
+ if($("unhideall"))$("unhideall").onclick=()=>clearTempHidden();
+ if($("hpclose"))$("hpclose").onclick=()=>{p.hidden=true};
+ p.querySelectorAll("[data-unhide]").forEach(b=>b.onclick=()=>tempUnhidePart(b.dataset.unhide))}
 function tempHidePart(id){if(!id)return;tempHiddenIds.add(id);
  if(SEL&&SEL.id===id){SEL=null;if(H3)H3.selectPart(null,true)}
- floors3d();syncVbar();render();
+ floors3d();syncVbar();if($("hiddenpop")&&!$("hiddenpop").hidden)renderHiddenPop();render();
  note("🙈 Đã tạm ẩn <b>"+esc(partLabelOf(id))+"</b> (chỉ ẩn để chọn phía sau, không xoá khỏi thiết kế) — bấm <b>Hiện vật ẩn</b> hoặc Shift+H.")}
-function clearTempHidden(){if(!tempHiddenIds.size)return;tempHiddenIds.clear();floors3d();syncVbar();render();note("👁 Đã hiện lại tất cả các vật đang ẩn tạm.")}
+function tempUnhidePart(id){if(!id||!tempHiddenIds.has(id))return;tempHiddenIds.delete(id);floors3d();syncVbar();renderHiddenPop();note("👁 Đã hiện lại <b>"+esc(partLabelOf(id))+"</b>.")}
+function clearTempHidden(){if(!tempHiddenIds.size)return;tempHiddenIds.clear();if($("hiddenpop"))$("hiddenpop").hidden=true;floors3d();syncVbar();render();note("👁 Đã hiện lại tất cả các vật đang ẩn tạm.")}
 let REDO_STACK=[],APPLYING=0;
 function syncVbar(){const vu=$("vundo"),vr2=$("vredo"),vo=$("vortho"),vm=$("vmeas"),vh=$("vunhide");
  if(vu)vu.disabled=!editable()||!(BK.items||[]).length;
@@ -237,6 +247,7 @@ function syncVbar(){const vu=$("vundo"),vr2=$("vredo"),vo=$("vortho"),vm=$("vmea
  if(vo&&H3)vo.classList.toggle("on",H3.projection==="ortho");
  if(vm&&H3)vm.classList.toggle("on",!!H3.measureMode);
  if(vh){vh.hidden=!tempHiddenIds.size;vh.textContent="👁 Hiện "+tempHiddenIds.size+" vật ẩn"}
+ if(!tempHiddenIds.size&&$("hiddenpop"))$("hiddenpop").hidden=true;
  $("vbar").querySelectorAll("button[data-f]").forEach(x=>x.classList.toggle("on",x.dataset.f===FLOOR))}
 async function draw3d(){const host=$("view");if(!S)return;
  if(H3&&H3._rev===S.rev){syncVbar();return}if(H3){try{H3.dispose()}catch(e){}H3=null;host.innerHTML=""}
@@ -250,7 +261,7 @@ async function draw3d(){const host=$("view");if(!S)return;
  $("vortho").onclick=()=>{if(!H3.setProjection)return;H3.setProjection(H3.projection==="ortho"?"persp":"ortho");syncVbar()};
  $("vmeas").onclick=()=>{if(!H3.setMeasureMode)return;H3.setMeasureMode(!H3.measureMode);syncVbar()};
  $("vx").onclick=()=>{XRAY=!XRAY;H3.setShadingMode&&H3.setShadingMode(XRAY?"xray":"shaded");$("vx").classList.toggle("on",XRAY)};
- $("vunhide").onclick=()=>clearTempHidden();
+ $("vunhide").onclick=()=>{const p=$("hiddenpop");if(!p)return;if(p.hidden){renderHiddenPop();p.hidden=false}else p.hidden=true};
  $("vr").onclick=()=>H3.resetView&&H3.resetView();
  $("vundo").onclick=()=>undoLast();
  $("vredo").onclick=()=>redoLast();
@@ -323,7 +334,7 @@ function applyBasket3d(){removedIds=new Set();for(const it of BK.items||[])for(c
  const off={},gh=[];if(S)for(const st of S.storeys){
   for(const op of st.openings||[]){const d=TOOLS&&TOOLS.openingOffsetDelta(op);if(d)off[op.id]=d}
   for(const r of st.rooms)for(const it of r.items){
-   const gUrl=glbUrlOf(it.sku),useGhost=!!(it.pos_mm&&(it.added||it.base_sku||(it.sku&&it.sku.startsWith("USR-")&&gUrl)));
+   const gUrl=glbUrlOf(it.sku),useGhost=!!(it.pos_mm&&(it.added||it.base_sku||it.base_size_mm||(it.sku&&it.sku.startsWith("USR-")&&gUrl)));
    if(!useGhost&&((it.base_pos_mm&&it.pos_mm)||it.base_rot_deg!==undefined||it.base_z_mm!==undefined))off[it.id]={dz:it.base_z_mm!==undefined?(it.pos_mm[2]||0)-it.base_z_mm:0,dx:it.base_pos_mm?it.pos_mm[0]-it.base_pos_mm[0]:0,dy:it.base_pos_mm?it.pos_mm[1]-it.base_pos_mm[1]:0,drot:it.base_rot_deg!==undefined?((it.rot_deg||0)-it.base_rot_deg):0};
    if(useGhost){const bb=it.bbox_mm||((S.catalog||[]).find(c=>c.sku===it.sku)||{}).bbox_mm||[600,600,600];
     gh.push({parts:shapeOf(it.sku),glb_url:gUrl,id:it.id,replaceBim:!it.added,x:it.pos_mm[0],y:it.pos_mm[1],z:it.pos_mm[2]||0,w:bb[0],d:bb[1],h:bb[2],rot:it.rot_deg||0})}}}
@@ -759,8 +770,11 @@ function drawLib(){const arch=ROLE==="staff";let ML=[],T=0,seq=0;
   $("lc").innerHTML=list.length?cards(list.map(x=>x.c)):'<p class="mut small">Không có món nào trong danh mục khớp.</p>';bindPlace($("lc"),i=>list[i]);syncCardHighlight()};
  const models=async online=>{if(!arch)return;const my=++seq;$("lst").textContent="đang tìm…";
   const r=await api("/api/arch/furnish/models?q="+encodeURIComponent($("lq").value.trim())+"&online="+(online?1:0));if(my!==seq||!$("lm"))return;
-  ML=((r.d&&r.d.results)||[]).map(m=>Object.assign({kind:"model",nofit:!m.usable&&!m.sku},m));$("lst").textContent=r.ok?(ML.length?"("+ML.length+")":"(không có kết quả)"):"";
-  $("lm").innerHTML=ML.map((m,i)=>`<div class="card ${m.nofit?"nofit":""}" data-i="${i}">${m.thumb?`<img src="${esc(m.thumb)}" alt="" loading="lazy" draggable="false" style="width:100%;height:84px;object-fit:contain;background:#f6f7f9;border-radius:6px" onerror="this.remove()">`:""}<div class="t">${esc(m.name||m.asset_id)}</div><div class="small mut">${m.dimensions_mm?m.dimensions_mm.join(" × ")+" mm":"không có kích thước thật"} · ${m.in_library?"trong kho":esc(m.provider||"internet")}</div></div>`).join("");bindPlace($("lm"),i=>ML[i]);syncCardHighlight()};
+  ML=((r.d&&r.d.results)||[]).map(m=>Object.assign({kind:"model",nofit:!m.usable&&!m.sku},m));
+  const coldCount=ML.filter(m=>m.in_library&&m.warm===false).length;
+  $("lst").textContent=r.ok?(ML.length?"("+ML.length+(coldCount?" · đang chuẩn bị "+coldCount+" mẫu 3D nền…":"")+")":"(không có kết quả)"):"";
+  if(r.ok&&coldCount>0&&!window.__prewarmStarted){window.__prewarmStarted=true;api("/api/arch/furnish/prewarm",{}).catch(()=>{})}
+  $("lm").innerHTML=ML.map((m,i)=>`<div class="card ${m.nofit?"nofit":""}" data-i="${i}">${m.thumb?`<img src="${esc(m.thumb)}" alt="" loading="lazy" draggable="false" style="width:100%;height:84px;object-fit:contain;background:#f6f7f9;border-radius:6px" onerror="this.remove()">`:""}<div class="t">${m.warm?'<span title="Mẫu 3D đã sẵn sàng hiển thị ngay">⚡</span> ':""}${esc(m.name||m.asset_id)}</div><div class="small mut">${m.dimensions_mm?m.dimensions_mm.join(" × ")+" mm":"không có kích thước thật"} · ${m.in_library?"trong kho":esc(m.provider||"internet")}</div></div>`).join("");bindPlace($("lm"),i=>ML[i]);syncCardHighlight()};
  $("lq").oninput=()=>{draw();clearTimeout(T);T=setTimeout(()=>models(false),350)};draw();if(arch){models(false);$("lnet").onclick=()=>{$("lnet").disabled=true;models(true).then(()=>{$("lnet").disabled=false})}}}
 let INSP_SIG="";
 const palHex=()=>(S.palette||[]).map(p=>p.hex).join("");
@@ -830,6 +844,36 @@ function bindAttr(it,id){const box=$("insp"),inputs=[...box.querySelectorAll("in
  box.querySelectorAll("button[data-clear]").forEach(b=>b.onclick=()=>colorGo(b.dataset.clear,""))}
 function palInspHtml(title){return `<div class="ihd"><h4 style="flex:1">${esc(title)}</h4><button id="ifocus" title="Phóng tới trong 3D">🎯</button><button id="ihide" title="Tạm ẩn vật đang che (phím H)">🙈 Ẩn tạm</button><button id="iclear" title="Bỏ chọn">✕</button></div><div class="mut small">Màu sơn &amp; vật liệu của cả công trình (đổi là thấy ngay, xong thì bấm ✔ Chốt phiên bản mới)</div>`+
  (S.palette||[]).map(p=>`<div class="prow2"><span>${esc(p.label)}</span><input type="color" value="${esc(p.hex||"#ffffff")}" data-pk="${esc(p.key)}"></div>`).join("")}
+function sizeHtml(it,b,curSt,relCm){if(!b||!b.length)return"";
+ const stH=Math.round(((Number(curSt&&curSt.height_mm)||3300)-(Math.max(0,Number(relCm)||0)*10))/10);
+ const defB=it.default_bbox_mm||((S.catalog||[]).find(c=>c.sku===it.sku)||{}).bbox_mm||b;
+ const isDef=Math.abs(defB[0]-b[0])<2&&Math.abs(defB[1]-b[1])<2&&Math.abs(defB[2]-b[2])<2;
+ const w0=Math.round((Number(b[0])||600)/10*10)/10,d0=Math.round((Number(b[1])||600)/10*10)/10,h0=Math.round((Number(b[2])||600)/10*10)/10;
+ const maxH=Math.max(10,Math.min(1000,stH>10?stH:1000));
+ return `<div class="sec"><b>③ Đổi kích thước</b><span class="mut small"> phóng to / thu nhỏ riêng món này</span></div><div class="sz-grid">`+
+  `<label><span>Rộng (10–1000 cm)</span><div class="unit-wrap"><input id="szw" type="number" inputmode="decimal" min="10" max="1000" step="5" value="${w0}"><span class="unit-tag">cm</span></div></label>`+
+  `<label><span>Sâu (10–1000 cm)</span><div class="unit-wrap"><input id="szd" type="number" inputmode="decimal" min="10" max="1000" step="5" value="${d0}"><span class="unit-tag">cm</span></div></label>`+
+  `<label><span>Cao (10–${maxH} cm)</span><div class="unit-wrap"><input id="szh" type="number" inputmode="decimal" min="10" max="${maxH}" step="5" value="${h0}"><span class="unit-tag">cm</span></div></label>`+
+  `</div><label class="small" style="display:flex;align-items:center;gap:6px;margin-top:6px;cursor:pointer"><input id="szlock" type="checkbox" checked style="width:auto;margin:0"><span>🔗 Giữ tỉ lệ gốc (${Math.round(defB[0]/10)}×${Math.round(defB[1]/10)}×${Math.round(defB[2]/10)} cm)</span></label>`+
+  `<div class="row"><button type="button" id="szapply" class="pri">✔ Đổi kích thước</button><button type="button" id="szreset" ${isDef?"disabled":""} title="Khôi phục kích thước gốc">↺ Mặc định</button></div>`}
+function bindSize(it,b,curSt,relCm){const ew=$("szw"),ed=$("szd"),eh=$("szh"),lk=$("szlock");if(!ew||!ed||!eh)return;
+ const ref=[Number(b[0])||600,Number(b[1])||600,Number(b[2])||600];
+ const stH=Math.round(((Number(curSt&&curSt.height_mm)||3300)-(Math.max(0,Number(relCm)||0)*10))/10);
+ const maxH=Math.max(10,Math.min(1000,stH>10?stH:1000));
+ const readOne=(el,mx)=>{const s=String(el.value||"").trim().replace(",",".");const v=Number(s);if(!s||!Number.isFinite(v)||v<10||v>mx)return null;return Math.round(v*10)/10};
+ const scaleFrom=(idx,el)=>{const mx=idx===2?maxH:1000;if(FUX)FUX.clearFieldError(el);if(!lk||!lk.checked)return;
+  const v=readOne(el,mx);if(v==null)return;const ratio=(v*10)/ref[idx];
+  [[0,ew,1000],[1,ed,1000],[2,eh,maxH]].forEach(([j,inEl,mJ])=>{if(j===idx)return;inEl.value=String(Math.min(mJ,Math.max(10,Math.round((ref[j]*ratio/10)*2)/2)));if(FUX)FUX.clearFieldError(inEl)})};
+ ew.oninput=()=>scaleFrom(0,ew);ed.oninput=()=>scaleFrom(1,ed);eh.oninput=()=>scaleFrom(2,eh);
+ const applySize=()=>{const w=readOne(ew,1000),d=readOne(ed,1000),h=readOne(eh,maxH);
+  if(w==null){if(FUX)FUX.setFieldError(ew,"Rộng: 10–1000 cm");ew.focus();return}
+  if(d==null){if(FUX)FUX.setFieldError(ed,"Sâu: 10–1000 cm");ed.focus();return}
+  if(h==null){if(FUX)FUX.setFieldError(eh,"Cao: 10–"+maxH+" cm");eh.focus();return}
+  const mm=[Math.round(w*10),Math.round(d*10),Math.round(h*10)];
+  quickApply({kind:"move",target_id:it.id,dx_mm:0,dy_mm:0,size_mm:mm,snap:false},"Đổi kích thước: "+shortName(it.name)+" ("+w+"×"+d+"×"+h+" cm)","Đã đổi kích thước: ",it.id)};
+ [ew,ed,eh].forEach(el=>{el.onkeydown=ev=>{const okE=FUX?FUX.isImeEnter(ev):(ev.key==="Enter"&&!ev.isComposing&&ev.keyCode!==229);if(okE){ev.preventDefault();applySize()}}});
+ if($("szapply"))$("szapply").onclick=applySize;
+ if($("szreset"))$("szreset").onclick=()=>quickApply({kind:"move",target_id:it.id,dx_mm:0,dy_mm:0,size_mm:[],snap:false},"Khôi phục kích thước: "+shortName(it.name),"Đã khôi phục: ",it.id)}
 function drawDetail(){
  if(!SEL){$("main").innerHTML='<div class="room"><h3>Thông tin chi tiết</h3><p class="small mut">Bấm vào một món đồ, cửa hoặc tường trong hình 3D (hoặc Mặt bằng) để xem và chỉnh thông số tại đây — Chuột phải / Alt+bấm (hoặc bấm Tab) để chọn nhanh vật bị khuất phía sau.</p></div>'+(editable()?palHtml():"");bindMain();return}
  const f=findAny(SEL.id),kind=f?f.kind:"other",it=f?f.it:{id:SEL.id};
@@ -847,7 +891,7 @@ function drawDetail(){
  const stBar=(kind==="fixture"&&editable()&&sts.length>1&&curSt)?`<div class="row" style="margin-top:6px;align-items:center"><span class="small"><b>Tầng:</b></span><select id="istorey" title="Chuyển món này sang tầng khác" style="flex:1;min-width:110px;font-size:12.5px">${sts.map(s=>`<option value="${esc(s.id)}"${s.id===curSt.id?" selected":""}>${esc(shortSt(s))} (sàn ${Math.round((s.elevation_mm||0)/10)} cm)</option>`).join("")}</select><button id="istdn" type="button" ${stIdx<=0?"disabled":""} title="Chuyển xuống tầng dưới">⬇ Tầng dưới</button><button id="istup" type="button" ${stIdx<0||stIdx>=sts.length-1?"disabled":""} title="Chuyển lên tầng trên">⬆ Tầng trên</button></div>`:"";
  $("main").innerHTML=`<div id="insp"><div class="ihd"><div style="flex:1"><h4>${esc(shortName(it.name))}</h4>${curSt?`<div class="mut small">${esc(shortSt(curSt))}${f&&f.room?" · "+esc(f.room.name):""}${it.outside?" (ngoài phòng)":""}${relCm!=null?" · cao sàn "+relCm+" cm":""}</div>`:""}<div class="mut small">${esc(it.sku||"")}${sz}${it.added?" · món mới":""}</div></div>${it.sku?`<img class="cth sm" src="/api/arch/furnish/thumb?sku=${encodeURIComponent(it.sku)}${esc(location.search.replace("?","&"))}" alt="" title="Hình minh hoạ theo tỉ lệ thật" style="float:none;margin:0">`:""}</div>`+
   `<div class="row"><button id="ifocus" title="Phóng tới (F)">🎯 Phóng tới</button>${kind==="fixture"?`<button id="irot" title="Xoay 90° (R)">⟳ Xoay 90°</button><button data-a="gizmo">${GZL[gz]}</button>`:""}<button id="ihide" title="Tạm ẩn món này để thấy vật phía sau (phím H)">🙈 Ẩn tạm</button><button id="iclear">✕ Bỏ chọn</button></div>`+stBar+
-  (editable()?objHtml(it)+attrHtml(it)+`<div class="row" style="margin-top:12px">${kind==="fixture"?'<button id="idup" title="Nhân bản (Ctrl+D)">⧉ Nhân bản</button>':""}<button id="idel" style="color:var(--bad)">✕ Bỏ món</button></div>`:'<p class="small mut" style="margin-top:10px">Đang xem bản cũ (chỉ đọc).</p>')+
+  (editable()?objHtml(it)+attrHtml(it)+(kind==="fixture"?sizeHtml(it,b,curSt,relCm):"")+`<div class="row" style="margin-top:12px">${kind==="fixture"?'<button id="idup" title="Nhân bản (Ctrl+D)">⧉ Nhân bản</button>':""}<button id="idel" style="color:var(--bad)">✕ Bỏ món</button></div>`:'<p class="small mut" style="margin-top:10px">Đang xem bản cũ (chỉ đọc).</p>')+
   `</div>`;
  if($("ifocus"))$("ifocus").onclick=()=>H3&&H3.focusPart&&H3.focusPart(it.id);
  if($("ihide"))$("ihide").onclick=()=>tempHidePart(it.id);
@@ -857,7 +901,7 @@ function drawDetail(){
  if($("istdn"))$("istdn").onclick=()=>{if(stIdx>0)moveToStorey(it.id,sts[stIdx-1].id)};
  if($("istup"))$("istup").onclick=()=>{if(stIdx>=0&&stIdx<sts.length-1)moveToStorey(it.id,sts[stIdx+1].id)};
  const gb=$("main").querySelector('[data-a="gizmo"]');if(gb)gb.onclick=()=>cycleGizmo();
- if(editable()){bindObj(it,it.id);bindAttr(it,it.id);if($("idup"))$("idup").onclick=()=>dupSel();if($("idel"))$("idel").onclick=()=>quickApply({kind:"remove",target_id:it.id},"Bỏ: "+shortName(it.name),"Đã bỏ: ")}}
+ if(editable()){bindObj(it,it.id);bindAttr(it,it.id);if(kind==="fixture")bindSize(it,b,curSt,relCm);if($("idup"))$("idup").onclick=()=>dupSel();if($("idel"))$("idel").onclick=()=>quickApply({kind:"remove",target_id:it.id},"Bỏ: "+shortName(it.name),"Đã bỏ: ")}}
 async function dupSel(){if(!editable()||!SEL)return;const f=findAny(SEL.id);if(!f||f.kind!=="fixture"||!f.it.pos_mm)return;
  const b=f.it.bbox_mm||((S.catalog||[]).find(c=>c.sku===f.it.sku)||{}).bbox_mm||(f.it.alternatives||[]).map(x=>x.sku===f.it.sku?x.bbox_mm:0).find(Boolean)||[600,600,0],r=((f.it.rot_deg||0)%180)?[b[1],b[0]]:[b[0],b[1]],p=f.it.pos_mm,
   tries=[[r[0]+100,0],[-(r[0]+100),0],[0,r[1]+100],[0,-(r[1]+100)]];
@@ -998,7 +1042,7 @@ document.addEventListener("keydown",e=>{if(e.target.matches("input,textarea,sele
  if(k=="t"&&!e.ctrlKey&&!e.metaKey&&SEL&&VM=="3d"&&H3&&H3.setGizmo){H3.setGizmo("rotate");document.querySelectorAll('[data-a="gizmo"]').forEach(b=>{b.textContent=GZL.rotate});e.preventDefault();return}
  if(k=="f"&&!e.ctrlKey&&!e.metaKey&&SEL&&VM=="3d"&&H3&&H3.focusPart){H3.focusPart(SEL.id);e.preventDefault();return}
  if(k=="h"&&!e.ctrlKey&&!e.metaKey&&VM=="3d"){if(e.shiftKey){if(tempHiddenIds.size){clearTempHidden();e.preventDefault()}return}if(SEL){tempHidePart(SEL.id);e.preventDefault();return}}
- if(e.key=="Escape"){if(PLACER.active){cancelPlacement();return}if(SEL){SEL=null;if(H3)H3.selectPart(null);render();return}}
+ if(e.key=="Escape"){if($("hiddenpop")&&!$("hiddenpop").hidden){$("hiddenpop").hidden=true;return}if(PLACER.active){cancelPlacement();return}if(SEL){SEL=null;if(H3)H3.selectPart(null);render();return}}
  if((e.key=="Delete"||e.key=="Backspace")&&SEL&&editable()&&findAny(SEL.id)){e.preventDefault();act({a:"remove",id:SEL.id})}});
 async function sync(){if(!S||$("dlg").open||APPLYING>0||SAVING||PLACER.active||PLACER.saving||PLACER.pending||(H3&&H3.isBusy&&H3.isBusy()))return;
  const gen=STATE_GEN,r=isGuest()?await api("/api/arch/basket"):await api("/api/arch/revisions");

@@ -424,7 +424,17 @@ class EditorAndStudioE2ETests(unittest.TestCase):
             page.locator('#vbar button[data-f=""]').click()
             page.wait_for_timeout(150)
 
-            # 3d. Depth-pick menu for occluded parts behind front walls/slabs + Temp Hide (#ihide / H) & Restore (#vunhide)
+            # 3d. Depth-pick menu + Hidden items popover (#hiddenpop: individual & restore-all) + Fixture resize (#szw/#szlock/#szapply/#szreset) + prewarm API
+            pre_ok = page.evaluate("async () => { const r = await fetch('/api/arch/furnish/prewarm', { method: 'POST', headers: {'X-Requested-With':'cadfabric','Content-Type':'application/json'}, body: '{}' }); return r.ok; }")
+            self.assertTrue(pre_ok)
+            # Resize the currently selected fixture proportionally, verify bbox_mm updates, then reset to default
+            page.locator("#szw").fill("140")
+            page.locator("#szapply").click()
+            page.wait_for_function("() => typeof APPLYING === 'number' && APPLYING === 0 && Number(document.querySelector('#szw')?.value) === 140", timeout=10000)
+            self.assertEqual(page.evaluate("() => findAny(SEL.id).it.bbox_mm[0]"), 1400)
+            page.locator("#szreset").click()
+            page.wait_for_function("() => typeof APPLYING === 'number' && APPLYING === 0 && document.querySelector('#szreset')?.disabled === true", timeout=10000)
+
             pt = page.evaluate("""() => {
                 const r = document.querySelector('#view canvas').getBoundingClientRect();
                 for (let fx = 0.3; fx <= 0.72; fx += 0.06) {
@@ -443,14 +453,17 @@ class EditorAndStudioE2ETests(unittest.TestCase):
             # Pick the 2nd (occluded!) object behind the front object
             page.locator('.v3-depth-menu [role="menuitem"]').nth(1).locator("button").first.click()
             page.wait_for_function("(id) => SEL && SEL.id === id && H3.selected === id", arg=pt["ids"][1], timeout=5000)
-            # Hide the 1st (blocking) object via depth menu inline hide OR #ihide, then restore via #vunhide
-            page.mouse.click(pt["x"], pt["y"], button="right")
-            page.wait_for_selector(".v3-depth-menu", state="visible", timeout=5000)
-            front_id = page.locator('.v3-depth-menu [role="menuitem"]').first.get_attribute("data-pid")
-            page.locator('.v3-depth-menu [role="menuitem"]').first.locator("button").nth(1).click()
-            page.wait_for_function("(id) => H3.isPartHidden(id) && !document.querySelector('#vunhide').hidden", arg=front_id, timeout=5000)
+            # Hide BOTH the 1st and 2nd hit parts, open #hiddenpop, restore ONLY 1, then restore all via #unhideall
+            front_id, back_id = pt["ids"][0], pt["ids"][1]
+            page.evaluate("([a, b]) => { tempHidePart(a); tempHidePart(b); }", [front_id, back_id])
+            page.wait_for_function("([a, b]) => H3.isPartHidden(a) && H3.isPartHidden(b) && !document.querySelector('#vunhide').hidden", arg=[front_id, back_id], timeout=5000)
             page.locator("#vunhide").click()
-            page.wait_for_function("(id) => !H3.isPartHidden(id) && document.querySelector('#vunhide').hidden", arg=front_id, timeout=5000)
+            page.wait_for_selector("#hiddenpop", state="visible", timeout=5000)
+            self.assertEqual(page.locator("#hiddenpop .hprow").count(), 2)
+            page.locator(f'#hiddenpop [data-unhide="{front_id}"]').click()
+            page.wait_for_function("([a, b]) => !H3.isPartHidden(a) && H3.isPartHidden(b) && document.querySelectorAll('#hiddenpop .hprow').length === 1", arg=[front_id, back_id], timeout=5000)
+            page.locator("#unhideall").click()
+            page.wait_for_function("(b) => !H3.isPartHidden(b) && document.querySelector('#vunhide').hidden", arg=back_id, timeout=5000)
 
             # Clean draft so other E2E tests start with a fresh basket on rev1
             page.locator("#dropall").click()
