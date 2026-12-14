@@ -359,17 +359,28 @@ def unpack_draco_glb_via_blender(src_path: str, out_glb: str, max_tris: int = 45
     return out_glb
 
 
-def resolve_asset_glb(asset_id: str, cfg: dict | None = None, *, allow_convert: bool = True) -> str | None:
-    """Resolve an approved registry `model_3d` asset to a browser-ready uncompressed `.glb` path.
+def resolve_asset_glb(asset_id: str, cfg: dict | None = None, *, allow_convert: bool = True, allow_unapproved: bool = False) -> str | None:
+    """Resolve a registry `model_3d` asset to a browser-ready uncompressed `.glb` path.
 
     When `allow_convert=False`, performs an O(1) file-existence check only (safe inside fast listing endpoints).
     When `allow_convert=True`, packs `.gltf` or unpacks Draco `.glb` once to `<local_dir>/<asset_id>.viewer.glb`.
+    When `allow_unapproved=True` (preview-only for studio staff), also falls back to unapproved/removed DB rows.
     """
     if not asset_id:
         return None
     try:
         from . import registry
         rec = registry.load_approved_registry(cfg or None, allow_redistribution_only=False).get(asset_id)
+        if not rec and allow_unapproved:
+            conn = registry.init_registry_db(registry.archviz_cache_dir(cfg or None))
+            try:
+                row = conn.execute(
+                    "SELECT asset_id, kind, entry_file FROM assets WHERE asset_id = ?",
+                    (str(asset_id),),
+                ).fetchone()
+                rec = dict(row) if row else None
+            finally:
+                conn.close()
     except Exception:  # noqa: BLE001
         return None
     if not rec or rec.get("kind") != "model_3d":

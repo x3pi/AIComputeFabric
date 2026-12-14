@@ -209,6 +209,11 @@ class ModelGenTests(unittest.TestCase):
         self.assertTrue(d2["glb_url"].startswith("/api/arch/furnish/model_glb?sku="))
         self.assertTrue(d2["thumb"].startswith("/api/arch/assets/thumb?u="))
 
+        # Preview GLB endpoint (including staff-only preview=1 mode)
+        c3, raw3, ct3 = web_arch.furnish_model_glb(staff, "", {"asset_id": [d2["asset_id"]], "preview": ["1"]})
+        self.assertEqual((c3, ct3), (200, "model/gltf-binary"))
+        self.assertEqual(raw3[:4], b"glTF")
+
 
 if __name__ == "__main__":
     unittest.main()

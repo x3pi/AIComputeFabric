@@ -144,6 +144,12 @@ aside{background:linear-gradient(180deg,#ffffff,#fff8f0)}
 .gm-hint code{display:block;background:#fff;border:1px solid #dbeafe;border-radius:6px;padding:5px 8px;margin-top:4px;font-size:11.5px;word-break:break-all}
 .gm-done{display:flex;gap:12px;align-items:center;background:#ecfdf5;border:1px solid #86efac;border-radius:12px;padding:10px 14px;margin-top:10px}
 .gm-done img{width:92px;height:92px;object-fit:contain;background:#fff;border-radius:8px;border:1px solid #bbf7d0;flex:0 0 auto}
+.lc .im.can3d{cursor:pointer;position:relative}.lc .im.can3d:hover{outline:2px solid #2563eb;outline-offset:-2px}
+.v3tag{position:absolute;right:6px;bottom:6px;background:#1f2328cc;color:#fff;font-size:11px;font-weight:600;padding:2px 7px;border-radius:99px;pointer-events:none}
+dialog#dlg3d{border:0;border-radius:14px;padding:0;max-width:860px;width:92vw;box-shadow:0 20px 60px #0006}dialog#dlg3d::backdrop{background:#0007}
+.v3dh{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);background:#fff}.v3dh h3{margin:0;font-size:15px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v3dbar{display:flex;gap:6px;flex-wrap:wrap;padding:8px 14px;background:#f8fafc;border-bottom:1px solid var(--line);align-items:center}.v3dbar button{padding:4px 9px;font-size:12px}.v3dbar button.on{background:#1f2328;color:#fff;border-color:#1f2328}
+.v3dhost{width:100%;height:460px;position:relative;background:#f4f5f7;display:grid;place-items:center;color:var(--mut);font-size:13px}
 </style>
 </head>
 <body>
@@ -518,7 +524,8 @@ function tbGen(){if(window.__sgmCleanupPaste){window.__sgmCleanupPaste();window.
     btn.disabled=false;btn.textContent=oldTxt;
     if(!r.ok||!r.d||r.d.error){$("sgm_err").textContent=(r.d&&r.d.error)||"Không tạo được mẫu 3D.";return}
     const d=r.d;toast("✓ Đã tạo & lưu vào Bộ sưu tập: "+esc(d.sku));
-    $("sgm_done").innerHTML=`<div class="gm-done">${d.thumb?`<img src="${esc(d.thumb)}" alt="">`:""}<div style="flex:1;min-width:0"><div class="chip XONG">✅ Đã lưu vào Bộ sưu tập &amp; Kho mẫu 3D</div><div style="font-weight:700;margin-top:4px">${esc(d.name)}</div><div class="small mut">Mã: <code>${esc(d.sku)}</code> · ${(d.bbox_mm||[]).join(" × ")} mm</div>${d.note?`<div class="small mut">${esc(d.note)}</div>`:""}<div class="row" style="margin-top:8px"><button type="button" id="sgm_mine" class="pri">📦 Mở Bộ sưu tập của tôi</button><button type="button" id="sgm_edit">✎ Sang bước Chỉnh sửa 3D</button></div></div></div>`;
+    $("sgm_done").innerHTML=`<div class="gm-done">${d.thumb?`<img src="${esc(d.thumb)}" alt="">`:""}<div style="flex:1;min-width:0"><div class="chip XONG">✅ Đã lưu vào Bộ sưu tập &amp; Kho mẫu 3D</div><div style="font-weight:700;margin-top:4px">${esc(d.name)}</div><div class="small mut">Mã: <code>${esc(d.sku)}</code> · ${(d.bbox_mm||[]).join(" × ")} mm</div>${d.note?`<div class="small mut">${esc(d.note)}</div>`:""}<div class="row" style="margin-top:8px"><button type="button" id="sgm_v3d">🧊 Xem 3D</button><button type="button" id="sgm_mine" class="pri">📦 Mở Bộ sưu tập của tôi</button><button type="button" id="sgm_edit">✎ Sang bước Chỉnh sửa 3D</button></div></div></div>`;
+    $("sgm_v3d").onclick=()=>open3dPreview(d.asset_id,d.name,(d.bbox_mm||[]).join(" × ")+" mm","");
     $("sgm_mine").onclick=()=>tbOpen("mine");
     $("sgm_edit").onclick=()=>goStep("edit")}}
 function tbFind(){const F=TB.find,el=$("t-toolbox");
@@ -544,10 +551,13 @@ function tbResults(){const F=TB.find,box=$("fres");if(!F.res){box.innerHTML=F.bu
   box.innerHTML=(F.res.errors||[]).map(e=>`<div class="stl small">⚠ ${esc(e)}</div>`).join("")+`<div class="mut small">${L.length} kết quả cho "${esc(F.res.query||"")}"</div>`+
    `<div class="lib">${L.map((r,i)=>{const key=r.provider+"|"+r.provider_id,dl=F.dl[key];const dims=(r.dimensions_mm||[]).length===3?r.dimensions_mm.map(v=>Math.round(v)).join("×")+" mm":"";
      const cats=F.kind==="model_3d"?(TB.cats||[]):F.kind==="pbr_texture"?["material"]:["sky"];
-     const btn=dl==="ok"||r.source==="local"?`<button disabled>✓ Đã trong bộ sưu tập</button>`:dl==="busy"?`<button disabled>Đang tải…</button>`:r.importable===false?`<button disabled title="nguồn chưa có giấy phép đã duyệt">Không tải được</button>`
+     const can3d=F.kind==="model_3d"&&r.source==="local"&&r.asset_id;
+     const nm=r.source==="local"?nice(r.name||r.asset_id):(r.name||r.asset_id);
+     const btn=dl==="ok"||r.source==="local"?(can3d?`<button data-v3d="${esc(r.asset_id)}" data-vnm="${esc(nm)}" data-vdm="${esc(dims)}" data-vmt="${esc(r.license_id||"")}">🧊 Xem 3D</button>`:"")+'<button disabled>✓ Đã trong bộ sưu tập</button>':dl==="busy"?`<button disabled>Đang tải…</button>`:r.importable===false?`<button disabled title="nguồn chưa có giấy phép đã duyệt">Không tải được</button>`
        :`<select data-fc="${i}">${cats.map(c=>`<option ${c===defCat(F,r)?"selected":""}>${esc(c)}</option>`).join("")}</select><button class="pri" data-dl="${i}">⬇ Tải về bộ sưu tập</button>`;
-     return `<div class="lc"><div class="im">${r.thumb?`<img loading="lazy" src="${esc(r.thumb)}" alt="">`:"🧊"}</div><div class="bd2"><div class="nm">${esc(r.source==="local"?nice(r.name||r.asset_id):(r.name||r.asset_id))}</div>
+     return `<div class="lc"><div class="im ${can3d?"can3d":""}"${can3d?` data-v3d="${esc(r.asset_id)}" data-vnm="${esc(nm)}" data-vdm="${esc(dims)}" data-vmt="${esc(r.license_id||"")}" title="Bấm để xem mô hình 3D xoay 360°"`:""}>${r.thumb?`<img loading="lazy" src="${esc(r.thumb)}" alt="">`:"🧊"}${can3d?'<span class="v3tag">🧊 3D</span>':""}</div><div class="bd2"><div class="nm">${esc(nm)}</div>
        <div class="mt">${esc(r.source==="local"?"trong máy":r.provider)} ${r.license_id?"· "+esc(r.license_id):""}</div>${dims?`<div class="mt">${esc(dims)}</div>`:""}${dl&&dl!=="ok"&&dl!=="busy"?`<div class="err small">${esc(dl)}</div>`:""}</div><div class="bt">${btn}</div></div>`}).join("")||'<p class="mut">Không có kết quả — thử từ khoá khác hoặc bật "cả trực tuyến".</p>'}</div>`;
+  box.querySelectorAll("[data-v3d]").forEach(b=>b.onclick=()=>open3dPreview(b.dataset.v3d,b.dataset.vnm,b.dataset.vdm,b.dataset.vmt));
   box.querySelectorAll("[data-dl]").forEach(b=>b.onclick=async()=>{const i=+b.dataset.dl,r=L[i],cat=box.querySelector(`[data-fc="${i}"]`).value,key=r.provider+"|"+r.provider_id;
     if(!needWho())return;if(!cat){msg("Chọn nhóm để lưu mẫu.","err");return}
     F.dl[key]="busy";tbResults();
@@ -593,10 +603,12 @@ async function tbMine(){const M=TB.mine,el=$("t-toolbox");
     <select id="ms"><option value="APPROVED" ${M.status==="APPROVED"?"selected":""}>đang dùng</option><option value="REMOVED" ${M.status==="REMOVED"?"selected":""}>đã gỡ</option><option value="all" ${M.status==="all"?"selected":""}>tất cả</option></select>
     <button id="mgo">Lọc</button><button class="pri" id="mgen">✨ Tạo mẫu 3D</button><button id="mfind">🔎 Tìm thêm mẫu</button><button id="mup">⬆ Thêm mẫu của tôi</button></div>
    <div class="mut small" title="${esc(D.cache_dir||"")}">Thư mục lưu: ${esc(D.cache_dir||"")}</div>
-   <div class="lib">${(D.assets||[]).map(a=>`<div class="lc ${a.status==="REMOVED"?"rm":""}"><div class="im">${a.thumb?`<img loading="lazy" src="${esc(a.thumb)}" alt="">`:"🧊"}</div>
-     <div class="bd2"><div class="nm">${esc(a.name)}</div><div class="mt">${esc(a.category)} · ${esc(a.provider)}</div><div class="mt">${esc(a.license_id||"")}${a.status==="PENDING_REVIEW"?" · <b>chờ duyệt giấy phép</b>":a.status==="QUARANTINED"?" · <b class=\"err\">cách ly (giấy phép lạ)</b>":""} · ${mbf(a.bytes)}${(a.dimensions_mm||[]).length===3?" · "+a.dimensions_mm.map(v=>Math.round(v)).join("×")+" mm":""}</div>${a.present?"":'<div class="err small">thiếu tệp trên đĩa</div>'}</div>
-     <div class="bt">${a.status==="PENDING_REVIEW"?`<button class="pri" data-ap="${esc(a.asset_id)}">✔ Duyệt giấy phép</button>`:a.status==="QUARANTINED"?"":`<button data-st="${esc(a.asset_id)}|${a.status==="APPROVED"?"REMOVED":"APPROVED"}">${a.status==="APPROVED"?"Gỡ khỏi bộ sưu tập":"↺ Khôi phục"}</button>`}</div></div>`).join("")||'<p class="mut">Chưa có mẫu nào — bấm "Tìm thêm mẫu" để tải về.</p>'}</div>
+   <div class="lib">${(D.assets||[]).map(a=>{const dims=(a.dimensions_mm||[]).length===3?a.dimensions_mm.map(v=>Math.round(v)).join("×")+" mm":"";const can3d=a.kind==="model_3d"&&a.present;const meta=[a.category,a.license_id,dims].filter(Boolean).join(" · ");
+     return `<div class="lc ${a.status==="REMOVED"?"rm":""}"><div class="im ${can3d?"can3d":""}"${can3d?` data-v3d="${esc(a.asset_id)}" data-vnm="${esc(a.name)}" data-vdm="${esc(dims)}" data-vmt="${esc(meta)}" title="Bấm để xem mô hình 3D xoay 360°"`:""}>${a.thumb?`<img loading="lazy" src="${esc(a.thumb)}" alt="">`:"🧊"}${can3d?'<span class="v3tag">🧊 3D</span>':""}</div>
+     <div class="bd2"><div class="nm">${esc(a.name)}</div><div class="mt">${esc(a.category)} · ${esc(a.provider)}</div><div class="mt">${esc(a.license_id||"")}${a.status==="PENDING_REVIEW"?" · <b>chờ duyệt giấy phép</b>":a.status==="QUARANTINED"?" · <b class=\"err\">cách ly (giấy phép lạ)</b>":""} · ${mbf(a.bytes)}${dims?" · "+esc(dims):""}</div>${a.present?"":'<div class="err small">thiếu tệp trên đĩa</div>'}</div>
+     <div class="bt">${can3d?`<button data-v3d="${esc(a.asset_id)}" data-vnm="${esc(a.name)}" data-vdm="${esc(dims)}" data-vmt="${esc(meta)}">🧊 Xem 3D</button>`:""}${a.status==="PENDING_REVIEW"?`<button class="pri" data-ap="${esc(a.asset_id)}">✔ Duyệt giấy phép</button>`:a.status==="QUARANTINED"?"":`<button data-st="${esc(a.asset_id)}|${a.status==="APPROVED"?"REMOVED":"APPROVED"}">${a.status==="APPROVED"?"Gỡ khỏi bộ sưu tập":"↺ Khôi phục"}</button>`}</div></div>`}).join("")||'<p class="mut">Chưa có mẫu nào — bấm "✨ Tạo mẫu 3D" hoặc "Tìm thêm mẫu".</p>'}</div>
    ${D.total>(D.assets||[]).length?`<p class="mut small">Hiện ${D.assets.length}/${D.total} mẫu — lọc để thu hẹp.</p>`:""}`;
+  el.querySelectorAll("[data-v3d]").forEach(b=>b.onclick=()=>open3dPreview(b.dataset.v3d,b.dataset.vnm,b.dataset.vdm,b.dataset.vmt));
   $("tbBack").onclick=()=>tbOpen("home");$("mgen").onclick=()=>tbOpen("gen");$("mfind").onclick=()=>tbOpen("find");$("mup").onclick=()=>tbOpen("up");el.querySelectorAll("[data-ap]").forEach(b=>b.onclick=async()=>{if(!needWho())return;const x=await api("/api/arch/assets/approve",{asset_id:b.dataset.ap,by:who()});if(!x.ok){msg(esc(x.d.error),"err");return}toast("✓ Đã duyệt giấy phép");tbMine()});
   const f=()=>{M.q=$("mq").value.trim();M.kind=$("mk").value;M.status=$("ms").value;tbMine()};$("mgo").onclick=f;$("mq").onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing&&e.keyCode!==229)f()};$("mk").onchange=f;$("ms").onchange=f;
   el.querySelectorAll("[data-st]").forEach(b=>b.onclick=async()=>{const [id,st]=b.dataset.st.split("|");if(!needWho())return;
@@ -1358,6 +1370,40 @@ pollJob();
 
 let FUX=null;import("/static/form_ux.js").then(m=>{FUX=m;FUX.initFormAria(document)}).catch(()=>{});
 window.onbeforeunload=()=>dirty?"":undefined;
+let V3_MOD=null,V3_HANDLE=null,V3_SEQ=0;
+function dispose3dPreview(){if(V3_HANDLE){try{V3_HANDLE.dispose()}catch(_){}V3_HANDLE=null}if($("v3dHost"))$("v3dHost").innerHTML=""}
+async function open3dPreview(assetId,title,dims,meta){
+  let dlg=$("dlg3d");
+  if(!dlg){
+    document.body.insertAdjacentHTML("beforeend",`<dialog id="dlg3d"><div class="v3dh"><h3 id="v3dTitle"></h3><span class="mut small" id="v3dMeta"></span><button type="button" id="v3dClose">✕ Đóng</button></div><div class="v3dbar"><span class="small mut">Góc nhìn:</span><button type="button" data-v3v="iso">Phối cảnh</button><button type="button" data-v3v="front">Mặt trước</button><button type="button" data-v3v="right">Mặt bên</button><button type="button" data-v3v="top">Mặt trên</button><button type="button" id="v3dReset">↺ Đặt lại</button><span style="flex:1"></span><span class="small mut">Hiển thị:</span><button type="button" data-v3s="shaded" class="on">Mượt</button><button type="button" data-v3s="wireframe">Khung dây</button><button type="button" data-v3s="xray">X-quang</button></div><div id="v3dHost" class="v3dhost"></div></dialog>`);
+    dlg=$("dlg3d");
+    $("v3dClose").onclick=()=>dlg.close();
+    dlg.addEventListener("close",dispose3dPreview);
+    dlg.querySelectorAll("[data-v3v]").forEach(b=>b.onclick=()=>V3_HANDLE&&V3_HANDLE.setStandardView(b.dataset.v3v));
+    $("v3dReset").onclick=()=>V3_HANDLE&&V3_HANDLE.resetView();
+    dlg.querySelectorAll("[data-v3s]").forEach(b=>b.onclick=()=>{if(!V3_HANDLE)return;V3_HANDLE.setShadingMode(b.dataset.v3s);dlg.querySelectorAll("[data-v3s]").forEach(x=>x.classList.toggle("on",x===b))});
+  }
+  dispose3dPreview();
+  const seq=++V3_SEQ;
+  $("v3dTitle").textContent="🧊 "+(title||assetId);
+  $("v3dMeta").textContent=meta||dims||"";
+  dlg.querySelectorAll("[data-v3s]").forEach(x=>x.classList.toggle("on",x.dataset.v3s==="shaded"));
+  $("v3dHost").textContent="⏳ Đang tải mô hình 3D…";
+  dlg.showModal();
+  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+  if(seq!==V3_SEQ||!dlg.open)return;
+  try{
+    if(!V3_MOD)V3_MOD=await import("/static/viewer3d.js");
+    const resp=await fetch(`/api/arch/furnish/model_glb?asset_id=${encodeURIComponent(assetId)}&preview=1`);
+    if(!resp.ok)throw new Error("Không tải được tệp 3D (HTTP "+resp.status+")");
+    const buf=await resp.arrayBuffer();
+    if(seq!==V3_SEQ||!dlg.open)return;
+    $("v3dHost").textContent="";
+    V3_HANDLE=await V3_MOD.showGlb($("v3dHost"),buf,{isAsset:true,unitScale:1000});
+  }catch(err){
+    if(seq===V3_SEQ&&$("v3dHost"))$("v3dHost").innerHTML=`<div class="err">${esc((err&&err.message)||"Không mở được mô hình 3D")}</div>`;
+  }
+}
 load();
 </script>
 </body>

@@ -702,7 +702,7 @@ function _createStudioEnv(renderer) {
 }
 
 export async function showGlb(host, buffer, opts = {}) {
-  const parsed = parseGlb(buffer);
+  const parsed = parseGlb(buffer, opts);
   return _mountInteractiveScene(host, parsed, opts, { zUp: false, unitScale: Number(opts.unitScale) > 0 ? Number(opts.unitScale) : 1000 });   // opts.unitScale = millimetres per model unit (project GLBs are already in mm -> 1)
 }
 

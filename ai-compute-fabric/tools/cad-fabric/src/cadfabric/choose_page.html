@@ -77,6 +77,9 @@ header #pipenav{display:flex;align-items:center;gap:10px;margin-right:12px}.pbk.
 .gm-hint code{display:block;background:#fff;border:1px solid #dbeafe;border-radius:6px;padding:5px 7px;margin-top:4px;font-size:11.5px;word-break:break-all}
 .gm-done{display:flex;gap:12px;align-items:center;background:#ecfdf5;border:1px solid #86efac;border-radius:12px;padding:10px 12px;margin-top:8px}
 .gm-done img{width:88px;height:88px;object-fit:contain;background:#fff;border-radius:8px;border:1px solid #bbf7d0;flex:0 0 auto}
+.v3dbar{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px;align-items:center}.v3dbar button{padding:4px 9px;font-size:12px}.v3dbar button.on{background:#1f2328;color:#fff;border-color:#1f2328}
+.v3dhost{width:100%;height:420px;position:relative;background:#f4f5f7;border-radius:10px;overflow:hidden;display:grid;place-items:center;color:var(--mut);font-size:13px}
+.card .pv3btn{position:absolute;top:6px;right:6px;padding:2px 7px;font-size:11px;border-radius:99px;background:#1f2328cc;color:#fff;border:0;cursor:pointer}.card{position:relative}
 .sz-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}#hiddenpop{position:absolute;left:8px;bottom:70px;z-index:8;width:min(320px,calc(100% - 16px));max-height:240px;overflow:auto;background:rgba(24,25,28,.95);color:#fff;border-radius:10px;padding:8px;font-size:12.5px;box-shadow:0 8px 24px #0006;border:1px solid rgba(255,255,255,.16)}#hiddenpop[hidden]{display:none}#hiddenpop .hphd{display:flex;align-items:center;gap:6px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.14);margin-bottom:4px}#hiddenpop .hprow{display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px dashed rgba(255,255,255,.1)}#hiddenpop .hprow:last-child{border-bottom:0}#hiddenpop .hprow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#hiddenpop button{background:#ffffff1a;color:#fff;border:1px solid #ffffff30;border-radius:6px;padding:2px 8px;font-size:12px;cursor:pointer}#hiddenpop button:hover{background:#ffffff30}
 .toast button{margin-left:8px;padding:1px 8px;font-size:12.5px}
 @media(max-width:900px){#plan .hint,.guide{display:none}#sharebtn button{padding:4px 8px;font-size:13px}.left{min-height:0}header{padding:6px 10px}header .mut{display:none}.side{padding:8px 10px 70px}.item .acts button{padding:8px 12px}.chips button{padding:8px 12px}}
@@ -575,7 +578,7 @@ function palHtml(){return`<div class="room"><h3>Màu sắc công trình <small>v
 // ---------------------------------------------------------------- dialogs
 function open_(t,h){$("dt").textContent=t;$("db").innerHTML=h;$("dlg").showModal()}
 $("dx").onclick=()=>$("dlg").close();$("dlg").addEventListener("close",()=>{if(VM==="plan")drawPlan()});
-function cards(list){return '<div class="cards">'+list.map((c,i)=>`<div class="card ${c.is_current?"cur":""}" data-i="${i}">${c.thumb?`<img class="cth" src="${esc(c.thumb)}${esc(location.search.replace("?","&"))}" alt="" loading="lazy" draggable="false" title="Hình minh hoạ theo tỉ lệ thật, không phải ảnh đúng sản phẩm">`:""}<div class="t">${esc(c.name)}</div>
+function cards(list){return '<div class="cards">'+list.map((c,i)=>`<div class="card ${c.is_current?"cur":""}" data-i="${i}">${c.asset_id?`<button type="button" class="pv3btn" data-pv3a="${esc(c.asset_id)}" data-pv3t="${esc(c.name)}" title="Xem 3D xoay 360°">🧊 3D</button>`:""}${c.thumb?`<img class="cth" src="${esc(c.thumb)}${esc(location.search.replace("?","&"))}" alt="" loading="lazy" draggable="false" title="Hình minh hoạ theo tỉ lệ thật, không phải ảnh đúng sản phẩm">`:""}<div class="t">${esc(c.name)}</div>
   <div class="small mut">${(c.bbox_mm||[]).join(" × ")} mm${c.cooling_kw?" · lạnh "+c.cooling_kw+" kW":""}</div>
   <div class="p">${c.price_vnd==null?'<span class="mut small">chưa có giá</span>':vnd(c.price_vnd)+' <span class="pill">giá tạm</span>'}</div>${c.is_current?'<span class="pill">đang dùng</span>':(c.delta_vnd!=null?'<div class="small">so với hiện tại: '+dlt(c.delta_vnd)+'</div>':"")}</div>`).join("")+'</div>'}
 function act(d){if(!editable())return;
@@ -781,14 +784,14 @@ function drawLib(){const arch=ROLE==="staff";let ML=[],T=0,seq=0;
    if(e.pointerType!=="touch")e.preventDefault();
    PLACER.pending={item:x,x:e.clientX,y:e.clientY,pointerType:e.pointerType}}});
  const draw=()=>{const q=($("lq").value||"").toLowerCase();const list=S.catalog.filter(c=>!q||(c.name+" "+c.sku+" "+(c.category||"")).toLowerCase().includes(q)).slice(0,30).map(c=>({kind:"sku",sku:c.sku,name:c.name,c}));
-  $("lc").innerHTML=list.length?cards(list.map(x=>x.c)):'<p class="mut small">Không có món nào trong danh mục khớp.</p>';bindPlace($("lc"),i=>list[i]);syncCardHighlight()};
+  $("lc").innerHTML=list.length?cards(list.map(x=>x.c)):'<p class="mut small">Không có món nào trong danh mục khớp.</p>';bindPlace($("lc"),i=>list[i]);bindPv3d($("lc"));syncCardHighlight()};
  const models=async online=>{if(!arch)return;const my=++seq;$("lst").textContent="đang tìm…";
   const r=await api("/api/arch/furnish/models?q="+encodeURIComponent($("lq").value.trim())+"&online="+(online?1:0));if(my!==seq||!$("lm"))return;
   ML=((r.d&&r.d.results)||[]).map(m=>Object.assign({kind:"model",nofit:!m.usable&&!m.sku},m));
   const coldCount=ML.filter(m=>m.in_library&&m.warm===false).length;
   $("lst").textContent=r.ok?(ML.length?"("+ML.length+(coldCount?" · đang chuẩn bị "+coldCount+" mẫu 3D nền…":"")+")":"(không có kết quả)"):"";
   if(r.ok&&coldCount>0&&!window.__prewarmStarted){window.__prewarmStarted=true;api("/api/arch/furnish/prewarm",{}).catch(()=>{})}
-  $("lm").innerHTML=ML.map((m,i)=>`<div class="card ${m.nofit?"nofit":""}" data-i="${i}">${m.thumb?`<img src="${esc(m.thumb)}" alt="" loading="lazy" draggable="false" style="width:100%;height:84px;object-fit:contain;background:#f6f7f9;border-radius:6px" onerror="this.remove()">`:""}<div class="t">${m.warm?'<span title="Mẫu 3D đã sẵn sàng hiển thị ngay">⚡</span> ':""}${esc(m.name||m.asset_id)}</div><div class="small mut">${m.dimensions_mm?m.dimensions_mm.join(" × ")+" mm":"không có kích thước thật"} · ${m.in_library?"trong kho":esc(m.provider||"internet")}</div></div>`).join("");bindPlace($("lm"),i=>ML[i]);syncCardHighlight()};
+  $("lm").innerHTML=ML.map((m,i)=>`<div class="card ${m.nofit?"nofit":""}" data-i="${i}">${m.in_library&&m.asset_id?`<button type="button" class="pv3btn" data-pv3a="${esc(m.asset_id)}" data-pv3t="${esc(m.name||m.asset_id)}" title="Xem 3D xoay 360°">🧊 3D</button>`:""}${m.thumb?`<img src="${esc(m.thumb)}" alt="" loading="lazy" draggable="false" style="width:100%;height:84px;object-fit:contain;background:#f6f7f9;border-radius:6px" onerror="this.remove()">`:""}<div class="t">${m.warm?'<span title="Mẫu 3D đã sẵn sàng hiển thị ngay">⚡</span> ':""}${esc(m.name||m.asset_id)}</div><div class="small mut">${m.dimensions_mm?m.dimensions_mm.join(" × ")+" mm":"không có kích thước thật"} · ${m.in_library?"trong kho":esc(m.provider||"internet")}</div></div>`).join("");bindPlace($("lm"),i=>ML[i]);bindPv3d($("lm"));syncCardHighlight()};
  $("lq").oninput=()=>{draw();clearTimeout(T);T=setTimeout(()=>models(false),350)};draw();if(arch){models(false);$("lnet").onclick=()=>{$("lnet").disabled=true;models(true).then(()=>{$("lnet").disabled=false})};if($("lgen"))$("lgen").onclick=()=>openGenModelDlg(()=>{draw();models(false)})}}
 let INSP_SIG="";
 const palHex=()=>(S.palette||[]).map(p=>p.hex).join("");
@@ -941,8 +944,34 @@ function startTool(){const host=$("view").parentElement;let t=$("ftool");if(!t){
  t.onclick=e=>{const b=e.target.closest("button");if(!b||!SEL)return;const f=findAny(SEL.id);if(!f)return;if(b.dataset.a=="replace")anyDlg(null,SEL.id);else if(b.dataset.a=="rotate")rotateSel();else if(b.dataset.a=="gizmo")cycleGizmo();else if(b.dataset.a=="focus")H3&&H3.focusPart&&H3.focusPart(SEL.id);else quickApply({kind:"remove",target_id:SEL.id},"Bỏ: "+shortName(f.it.name),"Đã bỏ: ")}}
  syncFtool()}
 function upsertCatalogModel(d){if(!S||!d||!d.sku)return;const ex=S.catalog.find(c=>c.sku===d.sku);
- if(ex){if(d.glb_url&&!ex.glb_url)ex.glb_url=d.glb_url;if(d.bbox_mm&&!ex.bbox_mm)ex.bbox_mm=d.bbox_mm;if(d.thumb&&!ex.thumb)ex.thumb=d.thumb;return}
- S.catalog.push({sku:d.sku,name:d.name,bbox_mm:d.bbox_mm,glb_url:d.glb_url||"",thumb:d.thumb||"",price_vnd:null,category:"furniture_loose"})}
+ if(ex){if(d.glb_url&&!ex.glb_url)ex.glb_url=d.glb_url;if(d.bbox_mm&&!ex.bbox_mm)ex.bbox_mm=d.bbox_mm;if(d.thumb&&!ex.thumb)ex.thumb=d.thumb;if(d.asset_id&&!ex.asset_id)ex.asset_id=d.asset_id;return}
+ S.catalog.push({sku:d.sku,name:d.name,bbox_mm:d.bbox_mm,asset_id:d.asset_id||"",glb_url:d.glb_url||"",thumb:d.thumb||"",price_vnd:null,category:"furniture_loose"})}
+let PV3_H=null,PV3_SEQ=0;
+function stopPv3d(){if(PV3_H){try{PV3_H.dispose()}catch(_){}PV3_H=null}}
+function bindPv3d(root){if(!root)return;root.querySelectorAll("[data-pv3a]").forEach(b=>{
+ b.onpointerdown=e=>e.stopPropagation();
+ b.onclick=e=>{e.stopPropagation();previewModel3d(b.dataset.pv3a,b.dataset.pv3t||b.dataset.pv3a)}})}
+async function previewModel3d(assetId,title){
+ stopPv3d();const seq=++PV3_SEQ;
+ open_("🧊 "+(title||assetId),`<div class="v3dbar"><span class="small mut">Góc nhìn:</span><button type="button" data-pv="iso">Phối cảnh</button><button type="button" data-pv="front">Mặt trước</button><button type="button" data-pv="right">Mặt bên</button><button type="button" data-pv="top">Mặt trên</button><button type="button" id="pv_rst">↺ Đặt lại</button><span style="flex:1"></span><button type="button" data-ps="shaded" class="on">Mượt</button><button type="button" data-ps="wireframe">Khung dây</button><button type="button" data-ps="xray">X-quang</button></div><div id="pv3_host" class="v3dhost">⏳ Đang tải mô hình 3D…</div>`);
+ $("dlg").addEventListener("close",stopPv3d,{once:true});
+ $("db").querySelectorAll("[data-pv]").forEach(b=>b.onclick=()=>PV3_H&&PV3_H.setStandardView(b.dataset.pv));
+ $("pv_rst").onclick=()=>PV3_H&&PV3_H.resetView();
+ $("db").querySelectorAll("[data-ps]").forEach(b=>b.onclick=()=>{if(!PV3_H)return;PV3_H.setShadingMode(b.dataset.ps);$("db").querySelectorAll("[data-ps]").forEach(x=>x.classList.toggle("on",x===b))});
+ await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+ if(seq!==PV3_SEQ||!$("dlg").open||!$("pv3_host"))return;
+ try{
+  const mod=await import("/static/viewer3d.js");
+  const resp=await fetch("/api/arch/furnish/model_glb?asset_id="+encodeURIComponent(assetId)+"&preview=1");
+  if(!resp.ok)throw new Error("HTTP "+resp.status);
+  const buf=await resp.arrayBuffer();
+  if(seq!==PV3_SEQ||!$("dlg").open||!$("pv3_host"))return;
+  $("pv3_host").textContent="";
+  PV3_H=await mod.showGlb($("pv3_host"),buf,{isAsset:true,unitScale:1000});
+ }catch(err){
+  if(seq===PV3_SEQ&&$("pv3_host"))$("pv3_host").innerHTML='<div class="err">'+esc((err&&err.message)||"Không mở được 3D")+"</div>";
+ }
+}
 function readPhotoDataUrl(file,maxDim=960){return new Promise((ok,fail)=>{const fr=new FileReader();
  fr.onerror=()=>fail(new Error("không đọc được tệp ảnh"));
  fr.onload=()=>{const raw=String(fr.result||"");const img=new Image();
@@ -1066,8 +1095,9 @@ async function openGenModelDlg(onCreated){
   btn.disabled=false;btn.textContent=oldTxt;
   if(!r.ok||!r.d||r.d.error){$("gm_err").textContent=(r.d&&r.d.error)||"Không tạo được mẫu 3D.";return}
   const d=r.d;upsertCatalogModel(d);if(onCreated)onCreated();
-  $("gm_done").innerHTML=`<div class="gm-done">${d.thumb?`<img src="${esc(d.thumb)}" alt="">`:""}<div style="flex:1;min-width:0"><div class="pill ok">✅ Đã lưu vào Bộ sưu tập &amp; Kho mẫu 3D</div><div style="font-weight:700;margin-top:4px">${esc(d.name)}</div><div class="small mut">Mã: <code>${esc(d.sku)}</code> · ${(d.bbox_mm||[]).join(" × ")} mm</div>${d.note?`<div class="small mut">${esc(d.note)}</div>`:""}<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button type="button" id="gm_place_now" class="pri">📍 Đặt ngay vào 3D</button></div></div></div>`;
-  $("gm_place_now").onclick=()=>{$("dlg").close();const item={kind:"sku",sku:d.sku,name:d.name,glb_url:d.glb_url,bbox_mm:d.bbox_mm,c:{sku:d.sku,name:d.name,bbox_mm:d.bbox_mm,glb_url:d.glb_url,thumb:d.thumb||""}};startPlacement(item,"sticky",{x:innerWidth*0.55,y:innerHeight*0.48})};
+  $("gm_done").innerHTML=`<div class="gm-done">${d.thumb?`<img src="${esc(d.thumb)}" alt="">`:""}<div style="flex:1;min-width:0"><div class="pill ok">✅ Đã lưu vào Bộ sưu tập &amp; Kho mẫu 3D</div><div style="font-weight:700;margin-top:4px">${esc(d.name)}</div><div class="small mut">Mã: <code>${esc(d.sku)}</code> · ${(d.bbox_mm||[]).join(" × ")} mm</div>${d.note?`<div class="small mut">${esc(d.note)}</div>`:""}<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button type="button" id="gm_v3d">🧊 Xem 3D</button><button type="button" id="gm_place_now" class="pri">📍 Đặt ngay vào 3D</button></div></div></div>`;
+  $("gm_v3d").onclick=()=>previewModel3d(d.asset_id,d.name);
+  $("gm_place_now").onclick=()=>{$("dlg").close();const item={kind:"sku",sku:d.sku,name:d.name,glb_url:d.glb_url,bbox_mm:d.bbox_mm,c:{sku:d.sku,name:d.name,asset_id:d.asset_id||"",bbox_mm:d.bbox_mm,glb_url:d.glb_url,thumb:d.thumb||""}};startPlacement(item,"sticky",{x:innerWidth*0.55,y:innerHeight*0.48})};
   note("Đã tạo & lưu mẫu 3D: "+d.sku,1)};
 }
 async function skuFor(x){if(x.kind==="sku"||x.sku)return x.sku;const by=whoName();if(!by){note("Hãy điền tên người chỉnh ở đầu trang.",1);if(FUX)FUX.setFieldError($("who"),"Nhập tên người chỉnh");$("who")&&$("who").focus();return null}

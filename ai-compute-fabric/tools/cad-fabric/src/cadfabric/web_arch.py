@@ -1516,7 +1516,8 @@ def furnish_model_glb(sess, project_dir: str, query: dict):
         if not re.fullmatch(r"[a-z0-9_]{3,80}", asset_id):
             return 400, b"bad asset_id", "text/plain"
         from .arch.archviz import viewer_glb
-        p = viewer_glb.resolve_asset_glb(asset_id, cfg=cfg, allow_convert=True)
+        preview = (query.get("preview") or ["0"])[0] == "1" and role_of(sess) == "staff"
+        p = viewer_glb.resolve_asset_glb(asset_id, cfg=cfg, allow_convert=True, allow_unapproved=preview)
     else:
         return 400, b"bad sku", "text/plain"
     if not p or not os.path.isfile(p):

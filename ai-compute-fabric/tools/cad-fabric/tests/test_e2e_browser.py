@@ -576,6 +576,19 @@ class EditorAndStudioE2ETests(unittest.TestCase):
             page.locator("#sgm_done .gm-done").wait_for(timeout=20000)
             self.assertIn("USR-", page.locator("#sgm_done code").inner_text())
 
+            # Open '📦 Bộ sưu tập của tôi' -> click a 3D model card to spin & inspect in the 3D modal (#dlg3d)
+            page.locator("#sgm_mine").click()
+            page.locator(".lc .im.can3d").first.wait_for(timeout=8000)
+            page.locator(".lc .bt [data-v3d]").first.click()
+            page.locator("#dlg3d #v3dHost canvas").wait_for(timeout=10000)
+            cbox = page.locator("#dlg3d #v3dHost canvas").bounding_box()
+            self.assertIsNotNone(cbox)
+            self.assertGreater(cbox["width"], 200)
+            self.assertGreater(cbox["height"], 200)
+            page.locator('#dlg3d [data-v3v="front"]').click()
+            page.locator('#dlg3d [data-v3s="wireframe"]').click()
+            page.locator("#dlg3d #v3dClose").click()
+
             # Switch across top-level tabs without errors
             tabs = page.locator("button[data-tab]").all()
             for btn in tabs[:4]:
