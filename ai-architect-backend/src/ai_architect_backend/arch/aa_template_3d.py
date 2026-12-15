@@ -1516,7 +1516,8 @@ def _build_bungalow_modular_flat(ctx: dict[str, Any]) -> list[dict[str, Any]]:
     fh = _clamp(ctx["floor_h"], 3.1, 4.0)
     if rk != "flat":
         elems = [e for e in elems if e.get("tag") not in ("cantilever_slab", "wood_soffit", "roof_gable", "roof_hip")]
-        _add_user_rooftop(elems, 0.0, 0.36 + fh, 0.0, w + 0.3, d + 0.5, rk, overhang=0.55, ridge_h=2.1)
+        bungalow_floors = max(1, min(4, int(ctx.get("floors") or 1)))
+        _add_user_rooftop(elems, 0.0, 0.36 + fh * bungalow_floors, 0.0, w + 0.3, d + 0.5, rk, overhang=0.55, ridge_h=2.1)
     return elems
 
 
@@ -1583,8 +1584,9 @@ def _build_shophouse_3bay_awnings(ctx: dict[str, Any]) -> list[dict[str, Any]]:
 
     for b in range(bays):
         bx = -w * 0.5 + (b + 0.5) * bay_w
-        # F1 glazed commercial storefront + angled dark awning
+        # F1 glazed commercial storefront + F1 ceiling slab + angled dark awning
         elems.append(_box("wall", "wall", bx, 0.16, -0.25, bay_w - 0.24, fh - 0.22, d - 0.3, floor=1))
+        elems.append(_box("slab", "slab", bx, 0.16 + fh - 0.22, 0.05, bay_w - 0.10, 0.22, d + 0.3, floor=1))
         _add_facade_glazing_bay(elems, bx, 0.16, d * 0.5 - 0.35, bay_w * 0.82, fh * 0.84, floor=1, door=True)
         elems.append(_box("roof", "roof", bx, 0.16 + fh * 0.78, d * 0.5 + 0.65, bay_w - 0.26, 0.10, 1.35, floor=1, rot_x=0.22, tag="shop_awning", intrinsic=True))
         # Upper recessed balconies with warm wood soffit & right oak louver column
@@ -1749,6 +1751,7 @@ def _build_boarding_corridor_5bay_tank(ctx: dict[str, Any]) -> list[dict[str, An
     for f in range(1, floors + 1):
         y0 = 0.16 + (f - 1) * fh
         elems.append(_box("wall", "wall", 0.0, y0, -0.45, w, fh - 0.18, d * 0.72, floor=f))
+        elems.append(_box("slab", "slab", 0.0, y0 + fh - 0.18, -0.45, w + 0.14, 0.18, d * 0.72 + 0.14, floor=f))
         for b in range(bays):
             bx = -w * 0.5 + (b + 0.5) * bay_w
             # Grey steel room door + small barred window per bay
@@ -1889,11 +1892,14 @@ def _build_custom_analyzed_facade(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             )
             if has_arches:
                 _add_arched_header_trim(elems, bx, y0, glaze_z + 0.02, glaze_w, glaze_h, floor=f, with_pilasters=has_pilasters)
+            slab_z = z_off + (0.35 if f >= 2 else 0.0)
+            slab_d = (d + 0.5) if f >= 2 else (d - 0.25)
+            slab_w = sub_w if (curved and f >= 2) else (sub_w + 0.10 if f >= 2 else sub_w + 0.04)
+            if curved and f >= 2:
+                elems.append(_curved_slab("slab", "slab", bx, y0 + fh - 0.22, slab_z, slab_w, 0.22, slab_d, floor=f, corner_r=min(0.95, sub_w * 0.22), right_front=True, right_back=False))
+            else:
+                elems.append(_box("slab", "slab", bx, y0 + fh - 0.22, slab_z, slab_w, 0.22, slab_d, floor=f))
             if f >= 2:
-                if curved:
-                    elems.append(_curved_slab("slab", "slab", bx, y0 + fh - 0.22, z_off + 0.35, sub_w, 0.22, d + 0.5, floor=f, corner_r=min(0.95, sub_w * 0.22), right_front=True, right_back=False))
-                else:
-                    elems.append(_box("slab", "slab", bx, y0 + fh - 0.22, z_off + 0.32, sub_w + 0.10, 0.22, d + 0.45, floor=f))
                 if has_warm_soffit:
                     elems.append(_box("soffit", "soffit", bx, y0 + fh - 0.26, z_off + d * 0.5 + 0.15, sub_w, 0.05, 0.72, floor=f, tag="wood_soffit"))
                 _add_railing(elems, bx, y0, z_off + d * 0.5 + 0.34, sub_w * 0.86, floor=f, style=rail_style)
@@ -2634,6 +2640,77 @@ def _build_bim_alignment_and_extras(
     )
 
 
+def _seal_vertical_gaps(elems: list[dict[str, Any]], floors: int) -> None:
+    """Guarantee zero vertical air gaps between consecutive storeys and beneath the rooftop."""
+    ignore_tags = {
+        "veranda_awning",
+        "sloped_awning",
+        "left_blade_fin",
+        "party_wall",
+        "yard_turf",
+        "front_court",
+        "driveway",
+    }
+    max_fl = max([int(e.get("floor") or 1) for e in elems if 1 <= int(e.get("floor") or 1) < 99] or [max(1, floors)])
+
+    for f in range(1, max_fl):
+        prev_top = -1e9
+        next_bot = 1e9
+        for el in elems:
+            fl = int(el.get("floor") or 1)
+            pid = str(el.get("partId") or "")
+            if pid not in ("wall", "slab") or str(el.get("tag") or "") in ignore_tags:
+                continue
+            pos = el.get("pos") or [0.0, 0.0, 0.0]
+            sz = el.get("size") or [0.0, 0.0, 0.0]
+            if len(sz) < 2:
+                continue
+            py, sy = float(pos[1]), float(sz[1])
+            if fl == f:
+                prev_top = max(prev_top, py + sy * 0.5)
+            elif fl == f + 1:
+                next_bot = min(next_bot, py - sy * 0.5)
+        gap = next_bot - prev_top
+        if prev_top > -1e8 and next_bot < 1e8 and 0.015 < gap < 0.40:
+            for el in elems:
+                if int(el.get("floor") or 1) != f or str(el.get("partId") or "") != "wall":
+                    continue
+                if str(el.get("tag") or "") in ignore_tags:
+                    continue
+                pos = el.get("pos")
+                sz = el.get("size")
+                if not isinstance(pos, list) or not isinstance(sz, list) or len(sz) < 2:
+                    continue
+                py, sy = float(pos[1]), float(sz[1])
+                if py + sy * 0.5 >= prev_top - 0.05:
+                    sz[1] = round(sy + gap, 4)
+                    pos[1] = round(py + gap * 0.5, 4)
+
+    top_struct_y = -1e9
+    min_roof_y = 1e9
+    for el in elems:
+        fl = int(el.get("floor") or 1)
+        pid = str(el.get("partId") or "")
+        tag = str(el.get("tag") or "")
+        if tag in ignore_tags:
+            continue
+        pos = el.get("pos") or [0.0, 0.0, 0.0]
+        sz = el.get("size") or [0.0, 0.0, 0.0]
+        if fl < 99 and pid in ("wall", "slab", "cornice") and len(sz) >= 2:
+            top_struct_y = max(top_struct_y, float(pos[1]) + float(sz[1]) * 0.5)
+        elif fl >= 99 and pid in ("roof", "cornice"):
+            k = str(el.get("kind") or "")
+            py = float(pos[1])
+            sy = float(sz[1]) if len(sz) >= 2 else 0.0
+            ymin = py if k in ("hip_roof", "gable_roof") else (py - sy * 0.5)
+            min_roof_y = min(min_roof_y, ymin)
+    roof_gap = min_roof_y - top_struct_y
+    if top_struct_y > -1e8 and min_roof_y < 1e8 and 0.015 < roof_gap < 0.65:
+        for el in elems:
+            if int(el.get("floor") or 1) >= 99 and isinstance(el.get("pos"), list) and len(el["pos"]) >= 2:
+                el["pos"][1] = round(float(el["pos"][1]) - roof_gap, 4)
+
+
 def compile_template_3d_blueprint(
     spec: dict[str, Any],
     context: dict[str, Any] | None = None,
@@ -2938,6 +3015,7 @@ def compile_template_3d_blueprint(
                 else:
                     elems.append(_box("wall", "wall", (wx1 + wx2) * 0.5, y_base + 0.16, (wz1 + wz2) * 0.5, seg_l, max(1.8, fh_cur - 0.18), th_m, floor=fl_n, tag="interior_partition"))
 
+    _seal_vertical_gaps(elems, floors)
     bounds = _compute_bounds(elems)
     span_x = bounds["max"][0] - bounds["min"][0]
     span_y = bounds["max"][1] - bounds["min"][1]

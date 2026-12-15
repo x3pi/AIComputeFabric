@@ -851,6 +851,8 @@ export function initWorkspaceController(els, showcaseController) {
       const partMeta = STUDIO_PARTS.find((p) => p.id === partId) || STUDIO_PARTS[0];
       els.studioStageHud.innerHTML = `
         <div class="studio-quick-dock">
+          <button type="button" class="studio-dock-chip is-active" data-debug-replay-3d="${stId}" title="Trình diễn lại quá trình dựng 3D tuần tự (0 credit)">▶ Trình diễn lại 3D</button>
+          <span class="studio-dock-sep" aria-hidden="true"></span>
           <span class="studio-dock-lbl">Đang chỉnh: <strong>${escapeHtml(partMeta.label)}</strong> · Nhấp trực tiếp lên mô hình 3D để đổi đối tượng</span>
         </div>
       `;
@@ -871,6 +873,8 @@ export function initWorkspaceController(els, showcaseController) {
       const bim = state.bim;
       els.studioStageHud.innerHTML = `
         <div class="studio-quick-dock">
+          <button type="button" class="studio-dock-chip is-active" data-debug-replay-3d="${stId}" title="Trình diễn lại quá trình dựng 3D tuần tự (0 credit)">▶ Trình diễn lại 3D</button>
+          <span class="studio-dock-sep" aria-hidden="true"></span>
           <button type="button" class="studio-dock-chip ${bim.exploded ? 'is-active' : ''}" data-s5-exploded>Tách tầng 3D</button>
           <button type="button" class="studio-dock-chip ${bim.sectionCut ? 'is-active' : ''}" data-s5-section>Mặt cắt A-A</button>
           <button type="button" class="studio-dock-chip ${bim.hideRoof ? 'is-active' : ''}" data-s5-hide-roof>${bim.hideRoof ? 'Hiện mái' : 'Ẩn mái'}</button>
@@ -882,6 +886,8 @@ export function initWorkspaceController(els, showcaseController) {
       const st = state.structure;
       els.studioStageHud.innerHTML = `
         <div class="studio-quick-dock">
+          <button type="button" class="studio-dock-chip is-active" data-debug-replay-3d="${stId}" title="Trình diễn lại quá trình dựng 3D tuần tự (0 credit)">▶ Trình diễn lại 3D</button>
+          <span class="studio-dock-sep" aria-hidden="true"></span>
           <span class="studio-dock-lbl">Kết cấu X-Ray:</span>
           ${STRUCTURAL_LAYERS.map(
             (l) => `
@@ -901,6 +907,8 @@ export function initWorkspaceController(els, showcaseController) {
       const systems = buildStage08MepSystems(state);
       els.studioStageHud.innerHTML = `
         <div class="studio-quick-dock">
+          <button type="button" class="studio-dock-chip is-active" data-debug-replay-3d="${stId}" title="Trình diễn lại quá trình dựng 3D tuần tự (0 credit)">▶ Trình diễn lại 3D</button>
+          <span class="studio-dock-sep" aria-hidden="true"></span>
           ${systems
             .map(
               (sys) => `
@@ -4083,6 +4091,12 @@ export function initWorkspaceController(els, showcaseController) {
     if (target.closest('[data-s5-exploded]')) {
       const bim = architectStore.getState().bim;
       architectStore.setState({ bim: { ...bim, exploded: !bim.exploded } });
+      return;
+    }
+    const debugReplayBtn = target.closest('[data-debug-replay-3d]');
+    if (debugReplayBtn) {
+      const stageId = Number(debugReplayBtn.dataset.debugReplay3d) || architectStore.getState().currentStage || 2;
+      aiStageRunner.replayLocalStagePresentation(stageId);
       return;
     }
     if (target.closest('[data-s5-hide-roof]')) {

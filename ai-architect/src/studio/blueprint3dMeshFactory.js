@@ -196,6 +196,70 @@ export function sanitizeExteriorTreesInBlueprint(bp) {
     });
   });
 
+  // Runtime vertical gap sealer for legacy saved blueprints (floor-to-floor & top-floor-to-roof)
+  const ignoreGapTags = new Set(['veranda_awning', 'sloped_awning', 'left_blade_fin', 'party_wall', 'yard_turf', 'front_court', 'driveway']);
+  let maxFloorNum = 1;
+  cloned.forEach((el) => {
+    const fl = Number(el.floor ?? 1);
+    if (fl >= 1 && fl < 99 && fl > maxFloorNum) maxFloorNum = fl;
+  });
+
+  for (let f = 1; f < maxFloorNum; f += 1) {
+    let prevTop = -Infinity;
+    let nextBot = Infinity;
+    cloned.forEach((el) => {
+      const fl = Number(el.floor ?? 1);
+      const pid = String(el.partId || '');
+      if ((pid !== 'wall' && pid !== 'slab') || ignoreGapTags.has(String(el.tag || ''))) return;
+      if (!Array.isArray(el.size) || el.size.length < 3) return;
+      const py = Number(el.pos?.[1] || 0);
+      const sy = Number(el.size[1] || 0);
+      if (fl === f) prevTop = Math.max(prevTop, py + sy * 0.5);
+      else if (fl === f + 1) nextBot = Math.min(nextBot, py - sy * 0.5);
+    });
+    const flGap = nextBot - prevTop;
+    if (Number.isFinite(prevTop) && Number.isFinite(nextBot) && flGap > 0.015 && flGap < 0.4) {
+      cloned.forEach((el) => {
+        if (Number(el.floor ?? 1) !== f || String(el.partId || '') !== 'wall') return;
+        if (ignoreGapTags.has(String(el.tag || '')) || !Array.isArray(el.size) || el.size.length < 3) return;
+        const py = Number(el.pos?.[1] || 0);
+        const sy = Number(el.size[1] || 0);
+        if (py + sy * 0.5 >= prevTop - 0.05) {
+          el.size[1] = Number((sy + flGap).toFixed(4));
+          el.pos[1] = Number((py + flGap * 0.5).toFixed(4));
+        }
+      });
+    }
+  }
+
+  let topStructY = -Infinity;
+  let minRoofY = Infinity;
+  cloned.forEach((el) => {
+    const fl = Number(el.floor ?? 1);
+    const pid = String(el.partId || '');
+    const tag = String(el.tag || '');
+    if (ignoreGapTags.has(tag)) return;
+    if (fl < 99 && (pid === 'wall' || pid === 'slab' || pid === 'cornice')) {
+      if (Array.isArray(el.size) && el.size.length >= 2) {
+        topStructY = Math.max(topStructY, Number(el.pos?.[1] || 0) + Number(el.size[1] || 0) * 0.5);
+      }
+    } else if (fl >= 99 && (pid === 'roof' || pid === 'cornice')) {
+      const k = String(el.kind || '');
+      const py = Number(el.pos?.[1] || 0);
+      const sy = Array.isArray(el.size) && el.size.length >= 2 ? Number(el.size[1] || 0) : 0;
+      const ymin = k === 'hip_roof' || k === 'gable_roof' ? py : py - sy * 0.5;
+      minRoofY = Math.min(minRoofY, ymin);
+    }
+  });
+  const roofGap = minRoofY - topStructY;
+  if (Number.isFinite(topStructY) && Number.isFinite(minRoofY) && roofGap > 0.015 && roofGap < 0.65) {
+    cloned.forEach((el) => {
+      if (Number(el.floor ?? 1) >= 99 && Array.isArray(el.pos)) {
+        el.pos[1] = Number((Number(el.pos[1] || 0) - roofGap).toFixed(4));
+      }
+    });
+  }
+
   return cloned;
 }
 
@@ -410,7 +474,7 @@ export function buildJapaneseHipRoofGroup(
   const eaveL = spanL + 1.05;
   const { geo, rA, rB, fl, fr, br, bl } = createTrueHipRoofGeometry(eaveW, eaveL, ridgeH);
   const mainRoof = new THREE.Mesh(geo, roofMat);
-  mainRoof.position.y = 0.24;
+  mainRoof.position.y = 0.08;
   mainRoof.castShadow = true;
   mainRoof.receiveShadow = true;
   reg('roof', mainRoof, true);
@@ -420,13 +484,13 @@ export function buildJapaneseHipRoofGroup(
     new THREE.BoxGeometry(eaveW - 0.14, 0.08, eaveL - 0.14),
     new THREE.MeshStandardMaterial({ color: 0xba8856, roughness: 0.56, metalness: 0.04 })
   );
-  soffitMesh.position.y = 0.16;
+  soffitMesh.position.y = 0.04;
   reg('facade', soffitMesh, true);
   targetGroup.add(soffitMesh);
 
   const fasciaMat = new THREE.MeshStandardMaterial({ color: 0x2c323b, roughness: 0.42, metalness: 0.35 });
   const fascia = new THREE.Mesh(new THREE.BoxGeometry(eaveW + 0.08, 0.16, eaveL + 0.08), fasciaMat);
-  fascia.position.y = 0.22;
+  fascia.position.y = 0.08;
   reg('roof', fascia, true, true);
   targetGroup.add(fascia);
 
@@ -434,15 +498,15 @@ export function buildJapaneseHipRoofGroup(
     new THREE.BoxGeometry(eaveW - 0.36, 0.04, eaveL - 0.36),
     new THREE.MeshBasicMaterial({ color: 0xffd79c })
   );
-  ledRim.position.y = 0.11;
+  ledRim.position.y = 0.02;
   reg('roof', ledRim, false, true);
   targetGroup.add(ledRim);
 
   const capMat = new THREE.MeshStandardMaterial({ color: 0x323942, roughness: 0.38, metalness: 0.42 });
   const addRidgeSeg = (p1, p2, rad = 0.08) => {
     const segGeo = makeSegmentCylinderGeo(
-      new THREE.Vector3(p1[0], p1[1] + 0.25, p1[2]),
-      new THREE.Vector3(p2[0], p2[1] + 0.25, p2[2]),
+      new THREE.Vector3(p1[0], p1[1] + 0.09, p1[2]),
+      new THREE.Vector3(p2[0], p2[1] + 0.09, p2[2]),
       rad,
       8
     );
@@ -471,7 +535,7 @@ export function buildJapaneseHipRoofGroup(
     const subL = spanL * 0.44;
     const sub = createTrueHipRoofGeometry(subW + 0.65, subL + 0.65, ridgeH * 0.66);
     const subMesh = new THREE.Mesh(sub.geo, roofMat.clone());
-    subMesh.position.set(spanW * 0.18, 0.08, spanL * 0.3);
+    subMesh.position.set(spanW * 0.18, 0.0, spanL * 0.3);
     subMesh.castShadow = true;
     reg('roof', subMesh, true);
     targetGroup.add(subMesh);
@@ -504,7 +568,7 @@ export function buildPitchedGableRoofGroup(
   wallShape.lineTo(spanW * 0.5, 0);
   wallShape.closePath();
   const gableWallGeo = new THREE.ExtrudeGeometry(wallShape, { depth: spanL, bevelEnabled: false });
-  gableWallGeo.translate(0, 0.14, -spanL * 0.5);
+  gableWallGeo.translate(0, 0, -spanL * 0.5);
   const gableWall = new THREE.Mesh(
     gableWallGeo,
     new THREE.MeshStandardMaterial({ color: 0xf2eee7, roughness: 0.76, metalness: 0.02 })
@@ -516,7 +580,7 @@ export function buildPitchedGableRoofGroup(
   const soffitMat = new THREE.MeshStandardMaterial({ color: 0xb98654, roughness: 0.54, metalness: 0.04 });
   [-1, 1].forEach((side) => {
     const slopeWing = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.13, totalDepth), roofMat.clone());
-    slopeWing.position.set(side * halfSpan * 0.5, ridgeH * 0.5 + 0.14, 0);
+    slopeWing.position.set(side * halfSpan * 0.5, ridgeH * 0.5 + 0.02, 0);
     slopeWing.rotation.z = -side * slopeAngle;
     slopeWing.castShadow = true;
     slopeWing.receiveShadow = true;
@@ -524,7 +588,7 @@ export function buildPitchedGableRoofGroup(
     targetGroup.add(slopeWing);
 
     const soffit = new THREE.Mesh(new THREE.BoxGeometry(slopeLen - 0.12, 0.05, totalDepth - 0.12), soffitMat);
-    soffit.position.set(side * halfSpan * 0.5, ridgeH * 0.5 + 0.07, 0);
+    soffit.position.set(side * halfSpan * 0.5, ridgeH * 0.5 - 0.04, 0);
     soffit.rotation.z = -side * slopeAngle;
     reg('facade', soffit, true);
     targetGroup.add(soffit);
@@ -534,7 +598,7 @@ export function buildPitchedGableRoofGroup(
     for (let r = 0; r < ribCount; r += 1) {
       const rz = -totalDepth * 0.44 + (r / Math.max(1, ribCount - 1)) * (totalDepth * 0.88);
       const rib = new THREE.Mesh(new THREE.BoxGeometry(slopeLen - 0.06, 0.045, 0.065), ribMat);
-      rib.position.set(side * halfSpan * 0.5, ridgeH * 0.5 + 0.22, rz);
+      rib.position.set(side * halfSpan * 0.5, ridgeH * 0.5 + 0.10, rz);
       rib.rotation.z = -side * slopeAngle;
       reg('roof', rib, true, true);
       targetGroup.add(rib);
@@ -546,7 +610,7 @@ export function buildPitchedGableRoofGroup(
     new THREE.MeshStandardMaterial({ color: 0x2c333c, roughness: 0.36, metalness: 0.45 })
   );
   ridgeCap.rotation.x = Math.PI / 2;
-  ridgeCap.position.set(0, ridgeH + 0.18, 0);
+  ridgeCap.position.set(0, ridgeH + 0.06, 0);
   reg('roof', ridgeCap, true, true);
   targetGroup.add(ridgeCap);
 
@@ -565,7 +629,7 @@ export function buildPitchedGableRoofGroup(
     subWallShape.lineTo(subW * 0.5, 0);
     subWallShape.closePath();
     const subWallGeo = new THREE.ExtrudeGeometry(subWallShape, { depth: subDepth * 0.86, bevelEnabled: false });
-    subWallGeo.translate(0, 0.14, subZ - (subDepth * 0.86) * 0.5);
+    subWallGeo.translate(0, 0, subZ - (subDepth * 0.86) * 0.5);
     const subWall = new THREE.Mesh(
       subWallGeo,
       new THREE.MeshStandardMaterial({ color: 0xf2eee7, roughness: 0.76, metalness: 0.02 })
@@ -576,14 +640,14 @@ export function buildPitchedGableRoofGroup(
 
     [-1, 1].forEach((side) => {
       const wing = new THREE.Mesh(new THREE.BoxGeometry(subSlopeLen, 0.12, subDepth), roofMat.clone());
-      wing.position.set(side * subHalf * 0.5, subH * 0.5 + 0.14, subZ);
+      wing.position.set(side * subHalf * 0.5, subH * 0.5 + 0.02, subZ);
       wing.rotation.z = -side * subAngle;
       wing.castShadow = true;
       reg('roof', wing, true);
       targetGroup.add(wing);
 
       const subSoffit = new THREE.Mesh(new THREE.BoxGeometry(subSlopeLen - 0.1, 0.045, subDepth - 0.1), soffitMat);
-      subSoffit.position.set(side * subHalf * 0.5, subH * 0.5 + 0.075, subZ);
+      subSoffit.position.set(side * subHalf * 0.5, subH * 0.5 - 0.04, subZ);
       subSoffit.rotation.z = -side * subAngle;
       reg('facade', subSoffit, true);
       targetGroup.add(subSoffit);
@@ -594,7 +658,7 @@ export function buildPitchedGableRoofGroup(
       new THREE.MeshStandardMaterial({ color: 0x2c333c, roughness: 0.36, metalness: 0.45 })
     );
     subRidge.rotation.x = Math.PI / 2;
-    subRidge.position.set(0, subH + 0.17, subZ);
+    subRidge.position.set(0, subH + 0.05, subZ);
     reg('roof', subRidge, true, true);
     targetGroup.add(subRidge);
   }

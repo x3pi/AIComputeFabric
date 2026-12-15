@@ -1150,6 +1150,56 @@ class AIStageRunner {
     architectStore.setState({ pendingPaidStage: null });
   }
 
+  /**
+   * Debug/Showcase replay: runs the client sequential 3D CAD presentation from the
+   * already-hydrated server bundle at 0 credit cost and returns cleanly to 3D editing.
+   */
+  replayLocalStagePresentation(stageId) {
+    const clamped = Math.max(2, Math.min(9, Number(stageId) || 2));
+    const stageMeta = WORKFLOW_STAGES[clamped - 1];
+    if (!stageMeta) return false;
+
+    this.cancel();
+    const cur = architectStore.getState();
+    this.runningStageId = clamped;
+    this.progress = 0;
+    this.lastTimestamp = 0;
+    this.awaitingRealResult = false;
+    this.cadSequenceFinished = false;
+    this.pendingResultData = { replayOnly: true };
+    this.pendingCompletionHandler = () => {
+      const latest = architectStore.getState();
+      architectStore.setState({
+        stageMode: 'editing',
+        rightViewTab: '3d',
+        designProgress: 100,
+        studio: {
+          ...latest.studio,
+          awaitingAiSynthesis: false,
+          isBuilding3D: false,
+        },
+      });
+    };
+
+    architectStore.setState({
+      activeTopNav: 'chat',
+      currentStage: clamped,
+      stageMode: 'designing',
+      rightViewTab: '3d',
+      designProgress: 0,
+      designStepIndex: 0,
+      designSpeed: cur.designSpeed || 1,
+      exterior: clamped === 2 ? { ...cur.exterior, phase: '3d' } : cur.exterior,
+      studio: {
+        ...cur.studio,
+        awaitingAiSynthesis: false,
+        isBuilding3D: false,
+        cadPresentationNonce: (cur.studio?.cadPresentationNonce || 0) + 1,
+      },
+    });
+    return true;
+  }
+
   startDesigning(stageId, { gatedByAsyncResult = false, targetTab = null } = {}) {
     if (stageId >= 3 && !architectStore.isAuthenticated()) {
       architectStore.postStageLoginPrompt({ stageId });

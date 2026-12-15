@@ -56,6 +56,9 @@ export class CadWorkspaceController {
 
     this.cmdIndex = 0;
     this.cmdElapsedMs = 0;
+    this.cmdCursorStartX = 160;
+    this.cmdCursorStartY = 140;
+    this.cmdNeedsToolVisit = true;
     this.speed = state.designSpeed || 1;
     this.paused = false;
     this.sequenceDone = false;
@@ -345,8 +348,12 @@ export class CadWorkspaceController {
 
   _initEngine() {
     this.engine = new CadGeometryEngine(this.webglMountEl, {});
-    const firstCam = this.plan.commands[0]?.cameraPreset || 'topPlan';
-    this.engine.setCameraPreset(firstCam, true);
+    const firstCmd = this.plan.commands[0];
+    if (firstCmd?.cameraGoal) {
+      this.engine.setCameraGoal(firstCmd.cameraGoal.pos, firstCmd.cameraGoal.target, true);
+    } else {
+      this.engine.setCameraPreset(firstCmd?.cameraPreset || 'topPlan', true);
+    }
   }
 
   _bindEvents() {
@@ -522,7 +529,14 @@ export class CadWorkspaceController {
     }
     this.cmdIndex = this.plan.commands.length;
     this.sequenceDone = true;
-    this.engine?.setCameraPreset('isoFinal', false);
+    const lastCmd = this.plan.commands[this.plan.commands.length - 1];
+    if (lastCmd?.cameraGoal) {
+      this.engine?.setCameraGoal(lastCmd.cameraGoal.pos, lastCmd.cameraGoal.target, false);
+    } else if (lastCmd?.params?.cameraPos && lastCmd?.params?.cameraTarget) {
+      this.engine?.setCameraGoal(lastCmd.params.cameraPos, lastCmd.params.cameraTarget, false);
+    } else {
+      this.engine?.setCameraPreset('isoFinal', false);
+    }
     this.activeDrawer = null;
     this._renderSideDrawer();
     if (this.calloutEl) this.calloutEl.hidden = true;
@@ -601,6 +615,9 @@ export class CadWorkspaceController {
 
         // Start-of-command setup: switch ribbon tab, log command, switch camera & drawers
         if (this.cmdElapsedMs === 0) {
+          this.cmdCursorStartX = this.cursorX;
+          this.cmdCursorStartY = this.cursorY;
+          this.cmdNeedsToolVisit = this.activeToolId !== cmd.toolId || this.cmdIndex === 0;
           const toolMeta = CAD_TOOLS_BY_ID[cmd.toolId];
           if (toolMeta && toolMeta.group !== this.activeGroupId) {
             this.activeGroupId = toolMeta.group;
@@ -609,7 +626,9 @@ export class CadWorkspaceController {
             });
             this._renderToolStrip();
           }
-          if (cmd.cameraPreset) {
+          if (cmd.cameraGoal) {
+            this.engine?.setCameraGoal(cmd.cameraGoal.pos, cmd.cameraGoal.target, false);
+          } else if (cmd.cameraPreset) {
             this.engine?.setCameraPreset(cmd.cameraPreset, false);
           }
           if (cmd.openMaterialDrawer) {
@@ -630,12 +649,6 @@ export class CadWorkspaceController {
         const dur = Math.max(450, cmd.durationMs || 1800);
         const u = clamp(this.cmdElapsedMs / dur, 0, 1);
 
-        // Realistic 4-substep human CAD choreography per command:
-        // [0.00..0.22] Move cursor to toolbar icon
-        // [0.22..0.28] Click icon -> highlight active tool & log CAD command
-        // [0.28..0.42] Move cursor from toolbar to start world point on canvas
-        // [0.42..0.94] Execute geometry creation / drag / extrude with live cursor tracking
-        // [0.94..1.00] Brief confirmation pause before next command
         const toolMeta = CAD_TOOLS_BY_ID[cmd.toolId] || CAD_TOOLS_BY_ID.line;
         const toolPt = this._getToolButtonCenter(cmd.toolId);
         const startPt = this._worldToRootCoords(cmd.worldStart || [0, 0, 0]);
@@ -644,46 +657,78 @@ export class CadWorkspaceController {
         let targetX = this.cursorX;
         let targetY = this.cursorY;
         let clicking = false;
+        let inGeomPhase = false;
+        let geomT = 0;
 
-        if (u < 0.22) {
-          this._setCursorMode('select');
-          const f = easeInOutCubic(u / 0.22);
-          targetX = lerp(this.cursorX, toolPt.x, Math.min(1, f * 0.45 + 0.14));
-          targetY = lerp(this.cursorY, toolPt.y, Math.min(1, f * 0.45 + 0.14));
-        } else if (u < 0.28) {
-          targetX = toolPt.x;
-          targetY = toolPt.y;
-          clicking = true;
-          if (this.activeToolId !== cmd.toolId) {
-            this.activeToolId = cmd.toolId;
-            this._renderToolStrip();
+        if (this.cmdNeedsToolVisit) {
+          if (u < 0.11) {
+            this._setCursorMode('select');
+            const f = easeInOutCubic(u / 0.11);
+            targetX = lerp(this.cmdCursorStartX, toolPt.x, f);
+            targetY = lerp(this.cmdCursorStartY, toolPt.y, f);
+          } else if (u < 0.15) {
+            targetX = toolPt.x;
+            targetY = toolPt.y;
+            clicking = true;
+            if (this.activeToolId !== cmd.toolId) {
+              this.activeToolId = cmd.toolId;
+              this._renderToolStrip();
+            }
+            if (!this.loggedCmdIds.has(cmd.id)) {
+              this.loggedCmdIds.add(cmd.id);
+              this._appendCommandLines(cmd.promptLines || [`Command: ${cmd.commandName}`]);
+            }
+          } else if (u < 0.22) {
+            this._setCursorMode(toolMeta.cursor || 'crosshair');
+            const f = easeInOutCubic((u - 0.15) / 0.07);
+            targetX = lerp(toolPt.x, startPt.x, f);
+            targetY = lerp(toolPt.y, startPt.y, f);
+          } else {
+            inGeomPhase = true;
+            geomT = clamp((u - 0.22) / 0.74, 0, 1);
           }
-          if (!this.loggedCmdIds.has(cmd.id)) {
+        } else {
+          if (u >= 0.02 && !this.loggedCmdIds.has(cmd.id)) {
             this.loggedCmdIds.add(cmd.id);
             this._appendCommandLines(cmd.promptLines || [`Command: ${cmd.commandName}`]);
           }
-        } else if (u < 0.42) {
-          this._setCursorMode(toolMeta.cursor || 'crosshair');
-          const f = easeInOutCubic((u - 0.28) / 0.14);
-          targetX = lerp(toolPt.x, startPt.x, f);
-          targetY = lerp(toolPt.y, startPt.y, f);
-        } else {
-          this._setCursorMode(toolMeta.cursor || 'crosshair');
-          const geomT = clamp((u - 0.42) / 0.5, 0, 1);
-          const easedG = easeInOutCubic(geomT);
-          targetX = lerp(startPt.x, endPt.x, easedG);
-          targetY = lerp(startPt.y, endPt.y, easedG);
-          clicking = geomT < 0.12 || geomT > 0.92;
+          if (u < 0.10) {
+            this._setCursorMode(toolMeta.cursor || 'crosshair');
+            const f = easeInOutCubic(u / 0.10);
+            targetX = lerp(this.cmdCursorStartX, startPt.x, f);
+            targetY = lerp(this.cmdCursorStartY, startPt.y, f);
+          } else {
+            inGeomPhase = true;
+            geomT = clamp((u - 0.10) / 0.86, 0, 1);
+          }
+        }
 
-          // Drive real Three.js CAD geometry creation in lockstep with cursor drag!
+        if (inGeomPhase) {
+          this._setCursorMode(toolMeta.cursor || 'crosshair');
+          const easedG = easeInOutCubic(geomT);
+
+          // Drive real Three.js CAD geometry creation first so activeCommandWorldPos updates for this frame
           this.engine?.applyCommandProgress(cmd, geomT);
+
+          const activeW = this.engine?.getActiveWorldPoint?.(cmd.id);
+          let desiredX = lerp(startPt.x, endPt.x, easedG);
+          let desiredY = lerp(startPt.y, endPt.y, easedG);
+          if (activeW) {
+            const pt = this._worldToRootCoords(activeW);
+            desiredX = pt.x;
+            desiredY = pt.y;
+          }
+          const followK = 1 - Math.exp(-11 * (dtMs / 1000));
+          targetX = lerp(this.cursorX, desiredX, followK);
+          targetY = lerp(this.cursorY, desiredY, followK);
+          clicking = geomT < 0.08 || (geomT > 0.94 && geomT < 0.99);
 
           // Live coordinate readout in mm (throttled to ~10Hz)
           if (this.coordsEl && ts - this._lastCoordsUpdateTs >= 100) {
             this._lastCoordsUpdateTs = ts;
-            const wx = lerp(cmd.worldStart?.[0] || 0, cmd.worldEnd?.[0] || 0, easedG);
-            const wy = lerp(cmd.worldStart?.[2] || 0, cmd.worldEnd?.[2] || 0, easedG);
-            const wz = lerp(cmd.worldStart?.[1] || 0, cmd.worldEnd?.[1] || 0, easedG);
+            const wx = activeW ? activeW[0] : lerp(cmd.worldStart?.[0] || 0, cmd.worldEnd?.[0] || 0, easedG);
+            const wy = activeW ? activeW[2] : lerp(cmd.worldStart?.[2] || 0, cmd.worldEnd?.[2] || 0, easedG);
+            const wz = activeW ? activeW[1] : lerp(cmd.worldStart?.[1] || 0, cmd.worldEnd?.[1] || 0, easedG);
             this.coordsEl.textContent = `X: ${Math.round(wx * 1000)}  Y: ${Math.round(wy * 1000)}  Z: ${Math.round(wz * 1000)} mm · OSNAP: ON`;
           }
 
@@ -708,7 +753,7 @@ export class CadWorkspaceController {
         this.cursorY = targetY;
         if (this.cursorEl) {
           this.cursorEl.style.opacity = '1';
-          this.cursorEl.style.transform = `translate3d(${Math.round(this.cursorX)}px, ${Math.round(this.cursorY)}px, 0)`;
+          this.cursorEl.style.transform = `translate3d(${this.cursorX.toFixed(1)}px, ${this.cursorY.toFixed(1)}px, 0)`;
           this.cursorEl.classList.toggle('is-clicking', clicking);
         }
 

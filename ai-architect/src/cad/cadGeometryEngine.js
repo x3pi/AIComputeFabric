@@ -74,6 +74,7 @@ export class CadGeometryEngine {
     this.layerGroups = new Map();
     this.layerVisibility = {};
     this.commandEntities = new Map(); // cmdId -> { group, layer, animFn, cmd }
+    this.activeCommandWorldPos = new Map(); // cmdId -> [x, y, z]
     this.executedOrder = [];
     this.undoneStack = [];
     this.materialTargets = {
@@ -267,6 +268,7 @@ export class CadGeometryEngine {
       entry.group.parent?.remove(entry.group);
     });
     this.commandEntities.clear();
+    this.activeCommandWorldPos.clear();
     this.executedOrder = [];
     this.undoneStack = [];
     this.materialTargets = { walls: [], facade: [], roof: [], windows: [] };
@@ -333,6 +335,25 @@ export class CadGeometryEngine {
     } else {
       this.cameraGoalActive = true;
     }
+  }
+
+  setCameraGoal(posArr, targetArr, instant = false) {
+    if (!Array.isArray(posArr) || !Array.isArray(targetArr)) return;
+    this.autoInspectOrbit = false;
+    _camGoalPos.set(Number(posArr[0]) || 0, Number(posArr[1]) || 8, Number(posArr[2]) || 14);
+    _camGoalTarget.set(Number(targetArr[0]) || 0, Number(targetArr[1]) || 1, Number(targetArr[2]) || 0);
+    if (instant) {
+      this.camera.position.copy(_camGoalPos);
+      this.controls.target.copy(_camGoalTarget);
+      this.controls.update();
+      this.cameraGoalActive = false;
+    } else {
+      this.cameraGoalActive = true;
+    }
+  }
+
+  getActiveWorldPoint(cmdId) {
+    return this.activeCommandWorldPos.get(cmdId) || null;
   }
 
   /**
@@ -1838,20 +1859,13 @@ export class CadGeometryEngine {
           return mat;
         };
 
-        const pivot = new THREE.Group();
-        if (animMode === 'extrudeUp') {
-          pivot.position.y = baseY;
-        }
-        group.add(pivot);
-
+        let fpLine = null;
         if (Array.isArray(p.footprintPts) && p.footprintPts.length >= 3) {
           const fpVecs = p.footprintPts.map(([x, z]) => new THREE.Vector3(x, 0.04, z));
           fpVecs.push(fpVecs[0].clone());
-          const fpLine = new THREE.Line(
-            new THREE.BufferGeometry().setFromPoints(fpVecs),
-            new THREE.LineBasicMaterial({ color: 0xf4d9ae, transparent: true, opacity: 0.78 })
-          );
-          pivot.add(fpLine);
+          fpLine = this._createProgressivePolyline(fpVecs, 0xf4d9ae, 0.78);
+          fpLine.visible = false;
+          group.add(fpLine);
         }
 
         const builtItems = [];
@@ -1874,34 +1888,112 @@ export class CadGeometryEngine {
               }
             },
           });
-          if (animMode === 'extrudeUp') {
-            obj.position.y -= baseY;
-          }
-          pivot.add(obj);
-          builtItems.push(obj);
+          obj.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(obj);
+          const fallbackPos = Array.isArray(el?.pos) ? el.pos : [0, baseY, 0];
+          const fallbackSz = Array.isArray(el?.size) ? el.size : [0.5, 0.5, 0.5];
+          const validBox = !box.isEmpty() && Number.isFinite(box.min.x) && Number.isFinite(box.max.x);
+          const minX = validBox ? box.min.x : (Number(fallbackPos[0]) || 0) - (Number(fallbackSz[0]) || 0.5) * 0.5;
+          const maxX = validBox ? box.max.x : (Number(fallbackPos[0]) || 0) + (Number(fallbackSz[0]) || 0.5) * 0.5;
+          const minY = validBox ? box.min.y : (Number(fallbackPos[1]) || baseY) - (Number(fallbackSz[1]) || 0.5) * 0.5;
+          const maxY = validBox ? box.max.y : (Number(fallbackPos[1]) || baseY) + (Number(fallbackSz[1]) || 0.5) * 0.5;
+          const minZ = validBox ? box.min.z : (Number(fallbackPos[2]) || 0) - (Number(fallbackSz[2]) || 0.5) * 0.5;
+          const maxZ = validBox ? box.max.z : (Number(fallbackPos[2]) || 0) + (Number(fallbackSz[2]) || 0.5) * 0.5;
+
+          const cx = Number.isFinite((minX + maxX) * 0.5) ? (minX + maxX) * 0.5 : 0;
+          const cy = Number.isFinite((minY + maxY) * 0.5) ? (minY + maxY) * 0.5 : 0;
+          const cz = Number.isFinite((minZ + maxZ) * 0.5) ? (minZ + maxZ) * 0.5 : 0;
+          const safeMinY = Number.isFinite(minY) ? minY : 0;
+
+          const itemPivot = new THREE.Group();
+          itemPivot.position.set(cx, safeMinY, cz);
+          itemPivot.visible = false;
+          obj.position.set(obj.position.x - cx, obj.position.y - safeMinY, obj.position.z - cz);
+          itemPivot.add(obj);
+          group.add(itemPivot);
+
+          builtItems.push({ pivot: itemPivot, cx, cy, cz, minY: safeMinY });
         });
 
         animFn = (t) => {
-          const et = easeOutCubic(t);
-          if (animMode === 'growXZ') {
-            const s = Math.max(0.01, et);
-            pivot.scale.set(s, 1, s);
-          } else if (animMode === 'extrudeUp') {
-            pivot.scale.set(1, Math.max(0.01, et), 1);
-          } else if (animMode === 'dropSettle') {
-            pivot.position.y = (1 - et) * 2.4;
-            const s = 0.94 + 0.06 * et;
-            pivot.scale.set(s, s, s);
-          } else if (animMode === 'growFromGround') {
-            const xz = 0.35 + 0.65 * et;
-            pivot.scale.set(xz, Math.max(0.01, et), xz);
-          } else if (animMode === 'staggerIn' || animMode === 'popScale') {
-            const count = Math.max(1, builtItems.length);
-            builtItems.forEach((item, idx) => {
-              const startAt = (idx / count) * 0.55;
-              const localT = clamp((t - startAt) * 2.4, 0, 1);
-              item.scale.setScalar(Math.max(0.01, easeOutCubic(localT)));
+          if (t >= 0.999) {
+            if (fpLine) {
+              fpLine.visible = true;
+              this._updateLineProgress(fpLine, 1);
+            }
+            builtItems.forEach((item) => {
+              item.pivot.visible = true;
+              item.pivot.scale.set(1, 1, 1);
+              item.pivot.position.set(item.cx, item.minY, item.cz);
             });
+            this.activeCommandWorldPos.delete(cmd.id);
+            return;
+          }
+
+          if (fpLine) {
+            fpLine.visible = t > 0.001;
+            this._updateLineProgress(fpLine, clamp(t / 0.35, 0, 1));
+          }
+
+          const count = builtItems.length;
+          if (count === 0) {
+            this.activeCommandWorldPos.delete(cmd.id);
+            return;
+          }
+          const span = count <= 1 ? 1.0 : Math.min(0.42, Math.max(0.14, 2.2 / count));
+          let activeItem = null;
+          let latestRevealed = null;
+
+          builtItems.forEach((item, idx) => {
+            const startAt = count <= 1 ? 0 : (idx / (count - 1)) * (1 - span);
+            const localT = clamp((t - startAt) / span, 0, 1);
+            if (localT <= 0.001) {
+              item.pivot.visible = false;
+              return;
+            }
+            item.pivot.visible = true;
+            latestRevealed = item;
+            if (localT < 0.99) {
+              activeItem = item;
+            }
+            const e = easeOutCubic(localT);
+            if (animMode === 'staggerGrowXZ' || animMode === 'growXZ') {
+              const s = Math.max(0.01, e);
+              item.pivot.scale.set(s, 1, s);
+              item.pivot.position.set(item.cx, item.minY, item.cz);
+            } else if (animMode === 'staggerExtrudeUp' || animMode === 'extrudeUp') {
+              item.pivot.scale.set(1, Math.max(0.01, e), 1);
+              item.pivot.position.set(item.cx, item.minY, item.cz);
+            } else if (animMode === 'staggerRise') {
+              const xz = 0.4 + 0.6 * e;
+              item.pivot.scale.set(xz, Math.max(0.01, e), xz);
+              item.pivot.position.set(item.cx, item.minY, item.cz);
+            } else if (animMode === 'staggerFitIn' || animMode === 'popScale') {
+              const s = 0.2 + 0.8 * e;
+              item.pivot.scale.set(s, Math.max(0.01, e), s);
+              item.pivot.position.set(item.cx, item.minY, item.cz);
+            } else if (animMode === 'staggerSlideIn' || animMode === 'staggerIn') {
+              const s = Math.max(0.01, e);
+              item.pivot.scale.set(s, s, s);
+              item.pivot.position.set(item.cx, item.minY + (1 - e) * 0.22, item.cz);
+            } else if (animMode === 'staggerRoofAssemble' || animMode === 'dropSettle') {
+              const xz = 0.72 + 0.28 * e;
+              item.pivot.scale.set(xz, Math.max(0.01, e), xz);
+              item.pivot.position.set(item.cx, item.minY + (1 - e) * 0.45, item.cz);
+            } else if (animMode === 'staggerGrowFromGround' || animMode === 'growFromGround') {
+              const xz = 0.22 + 0.78 * e;
+              item.pivot.scale.set(xz, Math.max(0.01, e), xz);
+              item.pivot.position.set(item.cx, item.minY, item.cz);
+            } else {
+              const s = Math.max(0.01, e);
+              item.pivot.scale.set(s, s, s);
+              item.pivot.position.set(item.cx, item.minY, item.cz);
+            }
+          });
+
+          const track = activeItem || latestRevealed || builtItems[0];
+          if (track) {
+            this.activeCommandWorldPos.set(cmd.id, [track.cx, track.cy, track.cz]);
           }
         };
         break;
@@ -1977,10 +2069,10 @@ export class CadGeometryEngine {
       }
 
       if (this.cameraGoalActive) {
-        const k = 1 - Math.exp(-3.4 * dt);
+        const k = 1 - Math.exp(-2.2 * dt);
         this.camera.position.lerp(_camGoalPos, k);
         this.controls.target.lerp(_camGoalTarget, k);
-        if (this.camera.position.distanceTo(_camGoalPos) < 0.08) {
+        if (this.camera.position.distanceTo(_camGoalPos) < 0.02) {
           this.cameraGoalActive = false;
         }
       } else if (this.autoInspectOrbit) {

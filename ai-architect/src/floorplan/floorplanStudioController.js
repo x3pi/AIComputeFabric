@@ -62,7 +62,7 @@ const AI_FLOOR_STEPS = [
   { id: 6, startP: 0.92, endP: 1.0, tool: 'text', cursor: 'pointer', label: 'Hoàn thiện ghi chú & kiểm tra bản vẽ CAD' },
 ];
 
-const FLOOR_DRAW_DURATION_S = 9.0;
+const FLOOR_DRAW_DURATION_S = 10.5;
 
 const PX_PER_M = 46; // Base SVG coordinate scale (46 SVG units = 1 meter)
 
@@ -347,6 +347,7 @@ export class Stage4FloorplanStudioController {
               <button type="button" class="s4-mode-btn is-active" data-s4-view-mode="2d">2D CAD</button>
               <button type="button" class="s4-mode-btn" data-s4-view-mode="3d">3D</button>
             </div>
+            <button type="button" class="s4-exp-btn" data-s4-replay-floor title="Trình diễn lại quá trình vẽ mặt bằng 2D">▶ Trình diễn lại 2D</button>
             <div class="s4-export-group" role="group" aria-label="Xuất bản vẽ">
               <button type="button" class="s4-exp-btn" data-s4-export="svg" title="Xuất file vector SVG">SVG</button>
               <button type="button" class="s4-exp-btn" data-s4-export="pdf" title="Xuất bản vẽ PDF">PDF</button>
@@ -1757,6 +1758,15 @@ export class Stage4FloorplanStudioController {
       p >= 0.80
         ? floor.furniture.length
         : Math.ceil(clamp((p - 0.64) / 0.16, 0, 1) * floor.furniture.length);
+    const plantCountTotal = Array.isArray(floor.plants) ? floor.plants.length : 0;
+    const plantRevealCount =
+      p >= 0.80
+        ? plantCountTotal
+        : Math.ceil(clamp((p - 0.64) / 0.16, 0, 1) * plantCountTotal);
+    const stairRevealCount =
+      p >= 0.64
+        ? floor.stairs.length
+        : Math.ceil(clamp((p - 0.48) / 0.16, 0, 1) * floor.stairs.length);
     const showDetailedDims = p >= 0.80;
     const showNotes = p >= 0.90;
 
@@ -1891,8 +1901,12 @@ export class Stage4FloorplanStudioController {
         `);
       });
     }
-    if (layers.overall?.visible !== false && Array.isArray(floor.structuralColumns)) {
-      floor.structuralColumns.forEach(([cx, cy]) => {
+    if (layers.overall?.visible !== false && showWalls && Array.isArray(floor.structuralColumns)) {
+      const colRevealCount =
+        wallRatio >= 1
+          ? floor.structuralColumns.length
+          : Math.ceil(wallRatio * floor.structuralColumns.length);
+      floor.structuralColumns.slice(0, colRevealCount).forEach(([cx, cy]) => {
         const px = cx * PX_PER_M;
         const py = cy * PX_PER_M;
         parts.push(`<rect x="${px - 3.5}" y="${py - 3.5}" width="7" height="7" fill="#1E293B" pointer-events="none" />`);
@@ -1908,7 +1922,7 @@ export class Stage4FloorplanStudioController {
 
     // 3. Greenery / Architectural Planters (`Cây xanh nhẹ`) Layer
     if (layers.furniture?.visible !== false && showFurniture && Array.isArray(floor.plants)) {
-      floor.plants.forEach((pl) => {
+      floor.plants.slice(0, plantRevealCount).forEach((pl) => {
         parts.push(this.renderSvgPlant(pl));
       });
     }
@@ -1922,7 +1936,7 @@ export class Stage4FloorplanStudioController {
 
     // 5. Stairs Layer
     if (layers.stairs?.visible !== false && showStairs) {
-      floor.stairs.forEach((st) => {
+      floor.stairs.slice(0, stairRevealCount).forEach((st) => {
         parts.push(this.renderSvgStair(st, sel?.type === 'stair' && sel?.id === st.id));
       });
     }
@@ -1947,15 +1961,27 @@ export class Stage4FloorplanStudioController {
 
     // 7. Solid Architectural Walls Layer (Black Exterior 220mm / Dark-Gray Interior 110mm)
     if (layers.walls?.visible !== false && showWalls) {
-      floor.walls.forEach((w) => {
+      const orderedWalls = [
+        ...floor.walls.filter((w) => w.isExterior),
+        ...floor.walls.filter((w) => !w.isExterior),
+      ];
+      const wCount = Math.max(1, orderedWalls.length);
+      const wSpan = wCount <= 1 ? 1.0 : Math.min(0.42, Math.max(0.16, 2.2 / wCount));
+      orderedWalls.forEach((w, idx) => {
+        let localT = 1;
+        if (wallRatio < 1) {
+          const startAt = wCount <= 1 ? 0 : (idx / (wCount - 1)) * (1 - wSpan);
+          localT = clamp((wallRatio - startAt) / wSpan, 0, 1);
+          if (localT <= 0.001) return;
+        }
         const isSel = sel?.type === 'wall' && sel?.id === w.id;
         const x1 = w.x1 * PX_PER_M;
         const y1 = w.y1 * PX_PER_M;
         let x2 = w.x2 * PX_PER_M;
         let y2 = w.y2 * PX_PER_M;
-        if (wallRatio < 1) {
-          x2 = x1 + (x2 - x1) * wallRatio;
-          y2 = y1 + (y2 - y1) * wallRatio;
+        if (localT < 1) {
+          x2 = x1 + (x2 - x1) * localT;
+          y2 = y1 + (y2 - y1) * localT;
         }
         const strokeW = Math.max(3.6, w.thickness * PX_PER_M);
         const wallColor = isSel ? '#0284C7' : w.isExterior ? '#181C22' : '#374151';
@@ -2566,6 +2592,13 @@ export class Stage4FloorplanStudioController {
   bindEvents() {
     this._onClick = (event) => {
       const target = event.target;
+
+      // Debug Replay 2D sequential floor drawing
+      if (target.closest('[data-s4-replay-floor]')) {
+        const cur = this.getFloorplan();
+        this.startFloorDrawSequence(cur.activeFloor || 1);
+        return;
+      }
 
       // Real CAD Export Buttons (SVG / PDF / DXF)
       const exportBtn = target.closest('[data-s4-export]');
