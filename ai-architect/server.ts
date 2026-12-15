@@ -692,13 +692,28 @@ function getOptionalAuthedAccount(req: Request): AccountRecord | null {
   return ledger.accounts[sess.email] || null;
 }
 
+function syncAuthCookieFromBearer(req: Request, res?: Response): void {
+  if (!res || res.headersSent) return;
+  const header = String(req.headers.authorization || '');
+  const bearerTok = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  if (!bearerTok) return;
+  const sess = sessions.get(bearerTok);
+  if (!sess || sess.expiresAt < Date.now() || !ledger.accounts[sess.email]) return;
+  if (readCookie(req, 'aa_auth_token') !== bearerTok) {
+    appendCookie(res, 'aa_auth_token', bearerTok, Math.floor(SESSION_TTL_MS / 1000));
+  }
+}
+
 function resolveProjectOwnerKey(
   req: Request,
   res: Response,
   { createGuestIfMissing = false } = {}
 ): string | null {
   const acc = getOptionalAuthedAccount(req);
-  if (acc?.email) return acc.email.toLowerCase();
+  if (acc?.email) {
+    syncAuthCookieFromBearer(req, res);
+    return acc.email.toLowerCase();
+  }
   const guestCookie = readCookie(req, 'aa_guest_id');
   if (/^guest:[a-f0-9]{16}$/.test(guestCookie)) {
     return guestCookie;
@@ -802,6 +817,7 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): voi
     return;
   }
   req.authedAccount = account;
+  syncAuthCookieFromBearer(req, res);
   next();
 }
 
@@ -2015,6 +2031,7 @@ async function startServer() {
       return;
     }
     res.setHeader('Content-Type', getMimeTypeForPath(resolved));
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('Cache-Control', 'private, max-age=3600');
     if (String(req.query.download || '') === '1') {
       const filename = path.basename(resolved).replace(/"/g, '');
@@ -2037,6 +2054,7 @@ async function startServer() {
       return;
     }
     res.setHeader('Content-Type', thumb.contentType);
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.sendFile(thumb.filePath);
   });

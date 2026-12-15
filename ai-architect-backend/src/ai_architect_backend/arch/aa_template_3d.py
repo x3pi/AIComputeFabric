@@ -642,24 +642,132 @@ def _add_tree(
     *,
     scale: float = 1.0,
     bonsai: bool = False,
-    floor: int = 1,
+    floor: int = 0,
+    tree_id: str | None = None,
 ) -> None:
+    eff_floor = 0 if (int(floor) <= 1 and float(y0) < 1.0) else int(floor)
+    tid = tree_id or f"ext_tree_{len(elems)}"
+    tree_parts: list[dict[str, Any]] = []
     if bonsai:
         # Multi-tier sculpted bonsai pine + boulder
-        elems.append(_cyl("greenery", "stone", cx - 0.45 * scale, y0, cz + 0.25 * scale, 0.42 * scale, 0.55 * scale, 0.48 * scale, floor=floor, radial=8))
-        elems.append(_cyl("greenery", "wood", cx, y0, cz, 0.11 * scale, 0.19 * scale, 1.55 * scale, floor=floor, radial=8, rot_z=0.14))
-        elems.append(_cyl("greenery", "wood", cx + 0.28 * scale, y0 + 0.95 * scale, cz + 0.05 * scale, 0.06 * scale, 0.10 * scale, 0.95 * scale, floor=floor, radial=8, rot_z=-0.52))
+        tree_parts.append(_cyl("greenery", "stone", cx - 0.45 * scale, y0, cz + 0.25 * scale, 0.42 * scale, 0.55 * scale, 0.48 * scale, floor=eff_floor, tag="exterior_tree", radial=8))
+        tree_parts.append(_cyl("greenery", "wood", cx, y0, cz, 0.11 * scale, 0.19 * scale, 1.55 * scale, floor=eff_floor, tag="exterior_tree", radial=8, rot_z=0.14))
+        tree_parts.append(_cyl("greenery", "wood", cx + 0.28 * scale, y0 + 0.95 * scale, cz + 0.05 * scale, 0.06 * scale, 0.10 * scale, 0.95 * scale, floor=eff_floor, tag="exterior_tree", radial=8, rot_z=-0.52))
         tiers = [
             (cx - 0.25 * scale, y0 + 1.25 * scale, cz + 0.1 * scale, 0.65 * scale, 0.36 * scale),
             (cx + 0.48 * scale, y0 + 1.58 * scale, cz - 0.05 * scale, 0.58 * scale, 0.34 * scale),
             (cx + 0.05 * scale, y0 + 1.95 * scale, cz, 0.78 * scale, 0.42 * scale),
         ]
         for tx, ty, tz, rad, th in tiers:
-            elems.append(_cyl("greenery", "foliage", tx, ty, tz, rad * 0.82, rad, th, floor=floor, radial=10))
+            tree_parts.append(_cyl("greenery", "foliage", tx, ty, tz, rad * 0.82, rad, th, floor=eff_floor, tag="exterior_tree", radial=10))
     else:
-        elems.append(_cyl("greenery", "wood", cx, y0, cz, 0.09 * scale, 0.14 * scale, 1.9 * scale, floor=floor, radial=8))
-        elems.append(_cyl("greenery", "foliage", cx, y0 + 1.65 * scale, cz, 0.55 * scale, 0.92 * scale, 1.45 * scale, floor=floor, radial=10))
-        elems.append(_cyl("greenery", "foliage", cx + 0.25 * scale, y0 + 2.45 * scale, cz - 0.12 * scale, 0.38 * scale, 0.68 * scale, 1.05 * scale, floor=floor, radial=10))
+        tree_parts.append(_cyl("greenery", "wood", cx, y0, cz, 0.09 * scale, 0.14 * scale, 1.9 * scale, floor=eff_floor, tag="exterior_tree", radial=8))
+        tree_parts.append(_cyl("greenery", "foliage", cx, y0 + 1.65 * scale, cz, 0.55 * scale, 0.92 * scale, 1.45 * scale, floor=eff_floor, tag="exterior_tree", radial=10))
+        tree_parts.append(_cyl("greenery", "foliage", cx + 0.25 * scale, y0 + 2.45 * scale, cz - 0.12 * scale, 0.38 * scale, 0.68 * scale, 1.05 * scale, floor=eff_floor, tag="exterior_tree", radial=10))
+    for part in tree_parts:
+        part["treeId"] = tid
+        elems.append(part)
+
+
+def _enforce_exterior_trees_outside_house(
+    elems: list[dict[str, Any]],
+    core_box: dict[str, float],
+    width: float,
+    depth: float,
+) -> None:
+    """Guarantee every exterior tree trunk and foliage canopy sits strictly outside ground-floor walls."""
+    min_x = float(core_box["cx"]) - float(core_box["sx"]) * 0.5
+    max_x = float(core_box["cx"]) + float(core_box["sx"]) * 0.5
+    min_z = float(core_box["cz"]) - float(core_box["sz"]) * 0.5
+    max_z = float(core_box["cz"]) + float(core_box["sz"]) * 0.5
+
+    for el in elems:
+        if int(el.get("floor") or 1) != 1:
+            continue
+        if el.get("partId") not in ("wall", "column", "interior", "stairs"):
+            continue
+        if el.get("tag") in ("party_wall", "front_wall"):
+            continue
+        pos = el.get("pos") or [0.0, 0.0, 0.0]
+        sz = el.get("size") or [0.0, 0.0, 0.0]
+        if len(pos) >= 3 and len(sz) >= 3:
+            min_x = min(min_x, float(pos[0]) - float(sz[0]) * 0.5)
+            max_x = max(max_x, float(pos[0]) + float(sz[0]) * 0.5)
+            min_z = min(min_z, float(pos[2]) - float(sz[2]) * 0.5)
+            max_z = max(max_z, float(pos[2]) + float(sz[2]) * 0.5)
+
+    # Also protect against zero-width degenerate box
+    if max_x - min_x < 1.5:
+        min_x, max_x = -float(width) * 0.5, float(width) * 0.5
+    if max_z - min_z < 1.5:
+        min_z, max_z = -float(depth) * 0.5, float(depth) * 0.5
+
+    clusters: dict[str, list[dict[str, Any]]] = {}
+    untagged_wood: list[dict[str, Any]] = []
+    untagged_parts: list[dict[str, Any]] = []
+
+    for el in elems:
+        if el.get("partId") != "greenery":
+            continue
+        tag = str(el.get("tag") or "")
+        if tag in ("pergola_canopy", "vine"):
+            continue
+        fl = int(el.get("floor") or 0)
+        pos = el.get("pos") or [0.0, 0.0, 0.0]
+        if fl >= 2 or float(pos[1]) >= 3.2:
+            continue
+        tid = el.get("treeId")
+        if tid:
+            clusters.setdefault(str(tid), []).append(el)
+        elif str(el.get("matKind") or "") == "wood":
+            untagged_wood.append(el)
+        else:
+            untagged_parts.append(el)
+
+    for idx, w_el in enumerate(untagged_wood):
+        wx, wz = float(w_el["pos"][0]), float(w_el["pos"][2])
+        grp = [w_el]
+        remaining: list[dict[str, Any]] = []
+        for p_el in untagged_parts:
+            px, pz = float(p_el["pos"][0]), float(p_el["pos"][2])
+            if math.hypot(px - wx, pz - wz) <= 1.45:
+                grp.append(p_el)
+            else:
+                remaining.append(p_el)
+        untagged_parts = remaining
+        clusters[f"_untagged_{idx}"] = grp
+
+    for grp in clusters.values():
+        trunks = [e for e in grp if str(e.get("matKind") or "") == "wood"]
+        anchor = trunks[0] if trunks else grp[0]
+        tx, tz = float(anchor["pos"][0]), float(anchor["pos"][2])
+        max_rad = max([float(e.get("rBot") or 0.45) for e in grp] + [0.75])
+        clearance = max(1.05, max_rad + 0.22)
+
+        in_x = (min_x - clearance) < tx < (max_x + clearance)
+        in_z = (min_z - clearance) < tz < (max_z + clearance)
+        if not (in_x and in_z):
+            continue
+
+        candidates = [
+            (tx, max_z + clearance + 0.18, 0.85),  # Front yard (preferred)
+            (max_x + clearance + 0.18, tz, 0.90),  # Right side yard
+            (min_x - clearance - 0.18, tz, 0.90),  # Left side yard
+            (tx, min_z - clearance - 0.18, 1.15),  # Back yard
+        ]
+        best_x, best_z, _ = min(
+            candidates,
+            key=lambda c: math.hypot(c[0] - tx, c[1] - tz) * c[2],
+        )
+        dx = best_x - tx
+        dz = best_z - tz
+        for e in grp:
+            e["pos"] = [
+                round(float(e["pos"][0]) + dx, 4),
+                round(float(e["pos"][1]), 4),
+                round(float(e["pos"][2]) + dz, 4),
+            ]
+            e["floor"] = 0
 
 
 def _add_pool(
@@ -953,7 +1061,7 @@ def _build_townhouse_left_fin(ctx: dict[str, Any]) -> list[dict[str, Any]]:
 
     top_y = 0.18 + floors * fh
     _add_user_rooftop(elems, 0.08, top_y, 0.25, w + 0.18, d + 0.55, rk, overhang=0.65, ridge_h=1.65)
-    _add_tree(elems, w * 0.5 + 0.72, 0.0, d * 0.5 + 1.1, scale=0.88, floor=1)
+    _add_tree(elems, w * 0.5 + 1.12, 0.0, d * 0.5 + 1.25, scale=0.88, floor=0)
     return elems
 
 
@@ -1033,7 +1141,10 @@ def _build_townhouse_zigzag_c(ctx: dict[str, Any]) -> list[dict[str, Any]]:
 
     top_y = 0.18 + floors * fh
     _add_user_rooftop(elems, 0.0, top_y, 0.25, w + 0.16, d + 0.5, rk, overhang=0.52, ridge_h=1.55)
-    _add_tree(elems, 0.0, top_y + 0.28, d * 0.22, scale=0.68, floor=99)
+    if rk == "flat":
+        _add_tree(elems, 0.0, top_y + 0.28, d * 0.22, scale=0.68, floor=99)
+    else:
+        _add_tree(elems, w * 0.5 + 1.15, 0.0, d * 0.5 + 1.15, scale=0.85, floor=0)
     return elems
 
 
@@ -2420,6 +2531,7 @@ def compile_template_3d_blueprint(
 
     # Transform solid architectural wall blocks into genuine hollow OpenBIM shells + interiors + OpenBIM alignment
     core_box = _find_primary_core_bounds(elems, width, depth, floor_h)
+    _enforce_exterior_trees_outside_house(elems, core_box, width, depth)
     stair_void = (
         (core_box["cx"] - core_box["sx"] * 0.24, core_box["cz"] - core_box["sz"] * 0.06, 1.55, 2.35)
         if (floors >= 2 and core_box["sx"] >= 3.8 and core_box["sz"] >= 5.2)

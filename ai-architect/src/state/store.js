@@ -1467,6 +1467,14 @@ class ArchitectStore {
     if (bundle.floorplan?.floors?.length) {
       const curFp = this.state.floorplan || {};
       const maxFl = bundle.floorplan.floors.length;
+      const stage4Done =
+        Array.isArray(this.state.completedStages) && this.state.completedStages.includes(4);
+      const prevDesigned = Array.isArray(curFp.designedFloors) ? curFp.designedFloors : [];
+      const preservedDesigned = stage4Done
+        ? prevDesigned.length > 0
+          ? prevDesigned
+          : bundle.floorplan.floors.map((f) => f.floorNumber)
+        : prevDesigned.filter((n) => n >= 1 && n <= maxFl);
       patch.floorplan = {
         ...curFp,
         ...bundle.floorplan,
@@ -1476,6 +1484,8 @@ class ArchitectStore {
         showUnderlay: Boolean(curFp.showUnderlay),
         layers: curFp.layers || bundle.floorplan.layers,
         activeFloor: Math.max(1, Math.min(maxFl, Number(curFp.activeFloor) || 1)),
+        designedFloors: preservedDesigned,
+        allFloorsCompleted: preservedDesigned.length >= maxFl,
       };
     }
 
@@ -4520,7 +4530,15 @@ class ArchitectStore {
       requirements: nextReq,
       exterior: nextExt,
       budget: { ...this.state.budget, ...(snap.budget || {}) },
-      floorplan: ensureFloorplanModel(snap.floorplan || this.state.floorplan, nextReq),
+      floorplan: (() => {
+        const fp = ensureFloorplanModel(snap.floorplan || this.state.floorplan, nextReq);
+        const s4Done = Array.isArray(snap.completedStages) && snap.completedStages.includes(4);
+        if (!s4Done) {
+          fp.designedFloors = [];
+          fp.allFloorsCompleted = false;
+        }
+        return fp;
+      })(),
       bim: {
         ...this.state.bim,
         ...(snap.bim || {}),

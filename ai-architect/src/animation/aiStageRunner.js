@@ -1184,7 +1184,10 @@ class AIStageRunner {
           awaitingAiSynthesis: true,
           isBuilding3D: false,
           aiSynthesisPercent: 15,
-          aiSynthesisMessage: `Máy chủ CadFabric đang biên dịch dữ liệu GĐ ${stageMeta.code}/10 (${stageMeta.title})...`,
+          aiSynthesisMessage:
+            stageId === 10
+              ? 'Đang đóng gói hồ sơ kỹ thuật (PDF A3, DXF, IFC4, BOQ XLSX & ZIP)...'
+              : `Máy chủ CadFabric đang biên dịch dữ liệu GĐ ${stageMeta.code}/10 (${stageMeta.title})...`,
         });
 
         const abortController = new AbortController();
@@ -1221,7 +1224,7 @@ class AIStageRunner {
 
             const cur = architectStore.getState();
             const hasServerBundle = Boolean(cur.cadfabric?.active && cur.cadfabric?.bundle);
-            if (stageId !== 4 && !hasServerBundle && !isMockBackendMode()) {
+            if (stageId === 10 || (stageId !== 4 && !hasServerBundle && !isMockBackendMode())) {
               architectStore.updateStudio({ awaitingAiSynthesis: false, isBuilding3D: false });
               this.completeStage(stageId);
               return;

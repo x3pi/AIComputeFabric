@@ -504,8 +504,8 @@ function buildMappedFloorplan(spec: any, projectId: string, rev: string, areas: 
     showDimensions: true,
     snapEnabled: true,
     gridStep: 0.1,
-    designedFloors: floors.map((f: any) => f.floorNumber),
-    allFloorsCompleted: true,
+    designedFloors: [],
+    allFloorsCompleted: false,
     selectedItem: null,
     layers: {
       boundary: { visible: true, locked: true },

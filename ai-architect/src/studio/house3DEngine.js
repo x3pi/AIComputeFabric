@@ -7,6 +7,17 @@ import {
   loadOptimizedCadFabricGlb,
   setCadFabricGlbXray,
 } from '../cadfabric/glbOptimizer.js';
+import {
+  buildBlueprintElementObject,
+  buildCurvedCornerSlabGeo,
+  buildJapaneseHipRoofGroup,
+  buildPitchedGableRoofGroup,
+  computeBlueprintFinalCamera,
+  createBlueprintMaterial,
+  createBlueprintTexture,
+  makeSegmentCylinderGeo,
+  sanitizeExteriorTreesInBlueprint,
+} from './blueprint3dMeshFactory.js';
 import { findMaterialDef, getThreeTextureForMaterial } from './materialLibrary.js';
 import { BUILD_SEQUENCE_STEPS } from '../data/stagesData.js';
 export { BUILD_SEQUENCE_STEPS };
@@ -1162,21 +1173,16 @@ export class House3DEngine {
       flH,
       totalH: bSpanY,
     };
+    const camInfo = computeBlueprintFinalCamera(bp);
     const camSpecKey = `bp|${bp.archetypeId}|${floors}|${bSpanX.toFixed(1)}|${bSpanZ.toFixed(1)}`;
-    if (!this.cameraGoalPos || this._lastCamSpecKey !== camSpecKey) {
+    const isInitialMount = !this.cameraGoalPos || this._lastCamSpecKey !== camSpecKey;
+    if (isInitialMount) {
       this._lastCamSpecKey = camSpecKey;
-      const cam = bp.camera;
-      if (cam?.position && cam?.target) {
-        const tgt = new THREE.Vector3(cam.target[0], cam.target[1], cam.target[2]);
-        const pos = new THREE.Vector3(cam.position[0], cam.position[1], cam.position[2]);
-        pos.sub(tgt).multiplyScalar(1.22).add(tgt);
-        this.cameraGoalPos = pos;
-        this.cameraGoalTarget = tgt;
-      } else {
-        const spanMax = Math.max(bSpanX, bSpanY * 1.45, bSpanZ);
-        this.cameraGoalPos = new THREE.Vector3(-spanMax * 0.84, Math.max(6.5, bSpanY * 0.85 + 3.4), spanMax * 1.32);
-        this.cameraGoalTarget = new THREE.Vector3(0, bSpanY * 0.44, 0.2);
-      }
+      this.cameraGoalPos = new THREE.Vector3(...camInfo.pos);
+      this.cameraGoalTarget = new THREE.Vector3(...camInfo.target);
+      this.camera.position.copy(this.cameraGoalPos);
+      this.controls.target.copy(this.cameraGoalTarget);
+      this.controls.update();
     }
 
     const ringRadius = Math.max(bSpanX, bSpanZ) * 0.66;
@@ -1260,7 +1266,8 @@ export class House3DEngine {
     const pal = bp.palette || {};
     const modifiedParts = state.studio?.modifiedParts || {};
 
-    (bp.elements || []).forEach((el) => {
+    const sanitizedElems = sanitizeExteriorTreesInBlueprint(bp);
+    sanitizedElems.forEach((el) => {
       const rawPart = String(el.partId || 'wall');
       const studioPartId = partToStudioId[rawPart] || 'walls';
       const matKind = String(el.matKind || 'wall');
@@ -1275,72 +1282,18 @@ export class House3DEngine {
 
       const userModifiedThis = Boolean(modifiedParts[studioPartId]);
       const preserveIntrinsic = !userModifiedThis && (Boolean(el.intrinsic) || intrinsicMatKinds.has(matKind));
-      const pos = el.pos || [0, 0, 0];
 
-      if (el.kind === 'hip_roof') {
-        const baseSz = el.baseSize || [el.size?.[0] || 4, el.size?.[2] || 4];
-        const ridgeH = Number(el.size?.[1]) || 1.5;
-        const sub = new THREE.Group();
-        sub.position.set(pos[0], pos[1], pos[2]);
-        const mat = this._makeBlueprintMat('roof', pal, el.colorHex || null);
-        this._buildJapaneseHipRoof(sub, baseSz[0], baseSz[1], ridgeH, mat, { addSecondaryFront: false });
-        targetGroup.add(sub);
-        return;
-      }
-
-      if (el.kind === 'gable_roof') {
-        const baseSz = el.baseSize || [el.size?.[0] || 4, el.size?.[2] || 4];
-        const ridgeH = Number(el.size?.[1]) || 1.6;
-        const ov = Number(el.overhang ?? 0.45);
-        const ridgeAxis = String(el.ridgeAxis || 'x').toLowerCase();
-        const sub = new THREE.Group();
-        sub.position.set(pos[0], pos[1], pos[2]);
-        const mat = this._makeBlueprintMat('roof', pal, el.colorHex || null);
-        if (ridgeAxis === 'x') {
-          sub.rotation.y = Math.PI / 2;
-          this._buildPitchedGableRoof(sub, baseSz[1], baseSz[0], ridgeH, mat, {
-            overhangX: ov,
-            overhangZ: ov,
-            standingSeam: bp.archetypeId?.includes('prefab'),
-          });
-        } else {
-          this._buildPitchedGableRoof(sub, baseSz[0], baseSz[1], ridgeH, mat, {
-            overhangX: ov,
-            overhangZ: ov,
-            standingSeam: bp.archetypeId?.includes('prefab'),
-          });
-        }
-        targetGroup.add(sub);
-        return;
-      }
-
-      let geo;
-      if (el.kind === 'cylinder') {
-        geo = new THREE.CylinderGeometry(
-          Number(el.rTop) || 0.2,
-          Number(el.rBot) || 0.2,
-          Number(el.h) || 0.5,
-          Math.max(6, Number(el.radial) || 10)
-        );
-      } else if (el.kind === 'curved_corner_slab') {
-        const s = el.size || [4, 0.25, 4];
-        geo = this._buildCurvedCornerSlabGeo(s[0], s[1], s[2], el.cornerR, el.corners || {});
-      } else {
-        const s = el.size || [1, 1, 1];
-        geo = new THREE.BoxGeometry(s[0], s[1], s[2]);
-      }
-
-      const mat = this._makeBlueprintMat(matKind, pal, el.colorHex || null);
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(pos[0], pos[1], pos[2]);
-      if (el.rotY) mesh.rotation.y = el.rotY;
-      if (el.rotZ) mesh.rotation.z = el.rotZ;
-      if (el.rotX) mesh.rotation.x = el.rotX;
-      mesh.castShadow = matKind !== 'railing_glass' && matKind !== 'water' && matKind !== 'yard';
-      mesh.receiveShadow = true;
-      const clickable = matKind !== 'emissive' && matKind !== 'yard';
-      this._registerPartMesh(studioPartId, mesh, clickable, preserveIntrinsic);
-      targetGroup.add(mesh);
+      const obj = buildBlueprintElementObject(el, bp, {
+        makeMaterial: (k, override) => this._makeBlueprintMat(k, pal, override),
+        onSubMesh: (subPart, mesh, clickable = true, keepIntrinsic = false) => {
+          this._registerPartMesh(subPart, mesh, clickable, keepIntrinsic);
+        },
+        onElementMesh: (_elem, mesh) => {
+          const clickable = matKind !== 'emissive' && matKind !== 'yard';
+          this._registerPartMesh(studioPartId, mesh, clickable, preserveIntrinsic);
+        },
+      });
+      targetGroup.add(obj);
     });
 
     this.rootGroup.add(this.gardenGroup);
@@ -1647,9 +1600,22 @@ export class House3DEngine {
           { x: -0.36, z: -0.68, scale: 0.95 },
         ];
     treeList.forEach((tr) => {
-      const tx = Number(tr.x || 0) * plotW;
-      const tz = Number(tr.z || 0) * (plotL * 0.54);
-      addTree(tx, tz, Number(tr.scale) || 0.95);
+      const sc = Number(tr.scale) || 0.95;
+      let tx = Number(tr.x || 0) * plotW;
+      let tz = Number(tr.z || 0) * (plotL * 0.54);
+      const clearance = Math.max(1.05, sc * 0.9 + 0.22);
+      const exclX = houseW * 0.5 + clearance;
+      const exclZ = houseL * 0.5 + clearance;
+      if (Math.abs(tx) < exclX && Math.abs(tz) < exclZ) {
+        const dFront = Math.abs(exclZ + 0.2 - tz);
+        const dSide = Math.abs(exclX + 0.2 - Math.abs(tx));
+        if (dFront <= dSide || tz >= 0) {
+          tz = exclZ + 0.25;
+        } else {
+          tx = (tx >= 0 ? 1 : -1) * (exclX + 0.25);
+        }
+      }
+      addTree(tx, tz, sc);
     });
 
     this.rootGroup.add(this.gardenGroup);

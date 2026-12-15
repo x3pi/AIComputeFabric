@@ -244,16 +244,24 @@ export class Stage4FloorplanStudioController {
     this._isSyncing = false;
     this._cachedSyncedFp = null;
     this._pendingFloorTransitionDir = 0;
+    this._pendingAutoDraw = false;
 
     this.buildShell();
     this.bindEvents();
     this.syncFromStore({ fromConstructor: true });
 
     // Auto-start sequential Floor 1 drawing on first entry into Stage 04
+    const initState = this.store.getState();
     const initFp = this.getFloorplan();
     const designed = Array.isArray(initFp.designedFloors) ? initFp.designedFloors : [];
-    if (designed.length === 0 && initFp.displayScope !== 'overview') {
+    const s4Done = Array.isArray(initState.completedStages) && initState.completedStages.includes(4);
+    const shouldAutoDraw =
+      (designed.length === 0 || (initState.stageMode === 'designing' && !s4Done)) &&
+      initFp.displayScope !== 'overview';
+    if (shouldAutoDraw) {
+      this._pendingAutoDraw = true;
       window.requestAnimationFrame(() => {
+        this._pendingAutoDraw = false;
         if (!this.destroyed) {
           this.startFloorDrawSequence(initFp.activeFloor || 1);
         }
@@ -472,7 +480,13 @@ export class Stage4FloorplanStudioController {
     const state = this.store.getState();
     const fp = this.getFloorplan();
 
-    if (state.stageMode === 'designing' && !fromConstructor && !this.aiDrawActive && typeof this.onSequenceComplete === 'function') {
+    if (
+      state.stageMode === 'designing' &&
+      !fromConstructor &&
+      !this.aiDrawActive &&
+      !this._pendingAutoDraw &&
+      typeof this.onSequenceComplete === 'function'
+    ) {
       window.queueMicrotask(() => {
         if (!this.destroyed && this.store.getState().stageMode === 'designing') {
           this.onSequenceComplete();
@@ -619,6 +633,10 @@ export class Stage4FloorplanStudioController {
     window.dispatchEvent(
       new CustomEvent('stage4:floor-draw-complete', { detail: { floorNumber } })
     );
+
+    if (this.store.getState().stageMode === 'designing' && typeof this.onSequenceComplete === 'function') {
+      this.onSequenceComplete();
+    }
   }
 
   stopAiDrawingSequence({ finalize = true } = {}) {

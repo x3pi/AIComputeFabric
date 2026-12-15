@@ -521,6 +521,75 @@ class TestAiArchitectTemplate3D(unittest.TestCase):
             rechecked = mep_clash_fix.check_mep_clashes(pd, rev, force_detect=True)
             self.assertEqual(rechecked["total_count"], 0)
 
+    def test_exterior_trees_strictly_outside_house_footprint(self):
+        for arch_id, builder in aa_template_3d._ARCHETYPE_BUILDERS.items():
+            for roof_label in ("Mái bằng hiện đại", "Mái Nhật dốc nhẹ"):
+                spec = {
+                    "house_type_id": "nha_vuon" if "garden" in arch_id else "nha_pho",
+                    "floors": 1 if ("garden" in arch_id or "bungalow" in arch_id or "container" in arch_id) else 3,
+                    "floor_height": 3.4,
+                    "site": {"width": 10.0 if ("garden" in arch_id or "villa" in arch_id) else 5.2, "depth": 16.0},
+                    "exterior": {"roofType": roof_label},
+                }
+                bp = aa_template_3d.compile_template_3d_blueprint(
+                    spec,
+                    {"template_id": "tp-nha-pho-phan-loai", "house_type_id": spec["house_type_id"], "archetype_id": arch_id},
+                )
+                elems = bp["elements"]
+                f1_boxes = [
+                    e for e in elems
+                    if int(e.get("floor") or 1) == 1
+                    and e.get("partId") in ("wall", "column", "interior", "stairs")
+                    and e.get("tag") not in ("party_wall", "front_wall")
+                    and e.get("pos") and e.get("size")
+                ]
+                self.assertTrue(f1_boxes, f"{arch_id} missing F1 boxes")
+                min_x = min(e["pos"][0] - e["size"][0] * 0.5 for e in f1_boxes)
+                max_x = max(e["pos"][0] + e["size"][0] * 0.5 for e in f1_boxes)
+                min_z = min(e["pos"][2] - e["size"][2] * 0.5 for e in f1_boxes)
+                max_z = max(e["pos"][2] + e["size"][2] * 0.5 for e in f1_boxes)
+                for e in elems:
+                    if e.get("partId") == "greenery" and e.get("matKind") == "wood" and int(e.get("floor") or 0) <= 1:
+                        tx, _, tz = e["pos"]
+                        inside = (min_x - 0.85) < tx < (max_x + 0.85) and (min_z - 0.85) < tz < (max_z + 0.85)
+                        self.assertFalse(inside, f"{arch_id} ({roof_label}) tree trunk inside house bounds: {e['pos']} vs X[{min_x},{max_x}] Z[{min_z},{max_z}]")
+
+        # Explicit inward custom trees must be pushed outside house walls
+        custom_spec = {
+            "house_type_id": "nha_vuon",
+            "floors": 1,
+            "floor_height": 3.4,
+            "site": {"width": 10.0, "depth": 16.0},
+            "exterior": {
+                "roofType": "Mái Nhật dốc nhẹ",
+                "_trees_user_modified": True,
+                "trees": [{"x": 0.0, "z": 0.0, "scale": 1.0}, {"x": 0.1, "z": -0.08, "scale": 1.1}],
+            },
+        }
+        bp_custom = aa_template_3d.compile_template_3d_blueprint(custom_spec, {"house_type_id": "nha_vuon"})
+        f1_boxes = [
+            e for e in bp_custom["elements"]
+            if int(e.get("floor") or 1) == 1
+            and e.get("partId") in ("wall", "column", "interior", "stairs")
+            and e.get("pos") and e.get("size")
+        ]
+        min_x = min(e["pos"][0] - e["size"][0] * 0.5 for e in f1_boxes)
+        max_x = max(e["pos"][0] + e["size"][0] * 0.5 for e in f1_boxes)
+        min_z = min(e["pos"][2] - e["size"][2] * 0.5 for e in f1_boxes)
+        max_z = max(e["pos"][2] + e["size"][2] * 0.5 for e in f1_boxes)
+        trunks = [e for e in bp_custom["elements"] if e.get("partId") == "greenery" and e.get("matKind") == "wood"]
+        self.assertEqual(len(trunks), 2)
+        for tr in trunks:
+            tx, _, tz = tr["pos"]
+            self.assertFalse((min_x - 0.9) < tx < (max_x + 0.9) and (min_z - 0.9) < tz < (max_z + 0.9))
+
+        # Pitched/hipped townhouse_curved_c_louver must have no rooftop tree clipping through roof
+        curved_bp = aa_template_3d.compile_template_3d_blueprint(
+            {"house_type_id": "nha_pho", "floors": 4, "floor_height": 3.4, "site": {"width": 5.2, "depth": 14.0}, "exterior": {"roofType": "Mái Nhật dốc nhẹ"}},
+            {"template_id": "tp-bo-cong-lam-go", "house_type_id": "nha_pho"},
+        )
+        self.assertFalse(any(e.get("partId") == "greenery" and int(e.get("floor") or 0) >= 99 and e.get("matKind") == "wood" for e in curved_bp["elements"]))
+
 
 if __name__ == "__main__":
     unittest.main()

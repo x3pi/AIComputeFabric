@@ -1,4 +1,8 @@
 import { buildRequestHash } from '../services/platformServices.js';
+import {
+  computeBlueprintFinalCamera,
+  sanitizeExteriorTreesInBlueprint,
+} from '../studio/blueprint3dMeshFactory.js';
 
 const cfPlanCache = new Map();
 
@@ -17,6 +21,7 @@ export function buildCadFabricCommandPlan(stageId, state) {
   const cm = bundle.cadModel;
   const projectId = bundle.project?.id || 'cadfabric';
   const rev = bundle.project?.rev || 'rev1';
+  const bp = cm.blueprint3d || null;
   const hash = buildRequestHash({
     kind: 'cadfabric',
     projectId,
@@ -33,6 +38,9 @@ export function buildCadFabricCommandPlan(stageId, state) {
     columns: (cm.columns || []).length,
     mepRuns: (cm.mepRuns || []).length,
     boqM: bundle.budget?.detailedBoqM || 0,
+    bpElemCount: bp?.elements?.length || 0,
+    bpArch: bp?.archetypeId || '',
+    bpFloors: bp?.floors || 0,
     tplId: state.selectedDesignTemplate?.templateId || '',
     roof: state.exterior?.roofType || '',
   });
@@ -60,7 +68,264 @@ export function buildCadFabricCommandPlan(stageId, state) {
 
   const toWorld = (xM, yM, zM = 0) => [xM - hw, zM, hl - yM];
 
-  if (stageId === 2 || stageId === 5) {
+  if ((stageId === 2 || stageId === 5) && bp && Array.isArray(bp.elements) && bp.elements.length > 0) {
+    const bpElems = sanitizeExteriorTreesInBlueprint(bp);
+    const camMeta = computeBlueprintFinalCamera(bp);
+    const bpMeta = {
+      width: bp.width || sw,
+      depth: bp.depth || sl,
+      floors: bp.floors || nonRoofStoreys.length || 1,
+      floorHeight: bp.floorHeight || 3.45,
+      archetypeId: bp.archetypeId || '',
+      palette: bp.palette || {},
+      footprintPts: bp.footprintPts || null,
+    };
+    const bpW = bpMeta.width;
+    const bpL = bpMeta.depth;
+    const bpFlH = bpMeta.floorHeight;
+    const bpFloors = Math.max(1, Number(bpMeta.floors) || 1);
+    const roofTopY = bpFloors * bpFlH + 0.18;
+
+    // Partition 100% of sanitized blueprint3d elements into smooth progressive CAD phases
+    const assigned = new Set();
+    const takeWhere = (pred) => {
+      const picked = [];
+      bpElems.forEach((el, idx) => {
+        if (!assigned.has(idx) && pred(el)) {
+          assigned.add(idx);
+          picked.push(el);
+        }
+      });
+      return picked;
+    };
+
+    const siteElems = takeWhere(
+      (el) =>
+        el.partId === 'plinth' ||
+        el.matKind === 'yard' ||
+        (Number(el.floor ?? 1) <= 0 && el.partId === 'slab')
+    );
+
+    const floorBuckets = [];
+    for (let f = 1; f <= bpFloors; f += 1) {
+      const flElems = takeWhere((el) => {
+        const fl = Number(el.floor ?? 1);
+        const pid = String(el.partId || '');
+        if (fl >= 99) return false;
+        const belongsToFloor = fl === f || (f === 1 && fl <= 0 && ['wall', 'column', 'stairs', 'interior'].includes(pid));
+        return belongsToFloor && ['wall', 'slab', 'column', 'stairs', 'interior'].includes(pid);
+      });
+      floorBuckets.push({ floor: f, elems: flElems });
+    }
+
+    const openingElems = takeWhere((el) => {
+      const pid = String(el.partId || '');
+      const fl = Number(el.floor ?? 1);
+      if (fl >= 99 && el.tag === 'roof_skylight') return false;
+      if (fl >= 99 && el.tag === 'roof_skylight_frame') return false;
+      return pid === 'door' || pid === 'window' || pid === 'frame';
+    });
+
+    const roofElems = takeWhere(
+      (el) =>
+        Number(el.floor ?? 1) >= 99 ||
+        el.partId === 'roof' ||
+        el.kind === 'hip_roof' ||
+        el.kind === 'gable_roof'
+    );
+
+    const landscapeElems = takeWhere((el) => {
+      const pid = String(el.partId || '');
+      const fl = Number(el.floor ?? 0);
+      const tag = String(el.tag || '');
+      if (pid === 'water') return true;
+      if (pid === 'greenery' && tag !== 'pergola_canopy' && tag !== 'vine' && fl <= 1) {
+        return true;
+      }
+      return false;
+    });
+
+    // All remaining architectural details (louvers, railings, soffits, balconies, pergola, gate, planter shrubs/vines)
+    const facadeElems = takeWhere(() => true);
+
+    push({
+      phase: '01 · Khởi tạo khu đất & nền sân vườn',
+      toolId: 'rectangle',
+      commandName: 'RECTANGLE',
+      op: 'buildBlueprint3DPhase',
+      layer: 'A-SITE',
+      durationMs: 1350,
+      cameraPreset: 'topPlan',
+      worldStart: [-bpW * 0.5, 0.04, -bpL * 0.5],
+      worldEnd: [bpW * 0.5, 0.04, bpL * 0.5],
+      params: {
+        animMode: 'growXZ',
+        footprintPts: bpMeta.footprintPts,
+        elements: siteElems,
+        bpMeta,
+      },
+      promptLines: [
+        `Command: RECTANGLE [${bundle.project?.name || 'AI Architect'}]`,
+        `Site & Plinth: ${mm(sw)} × ${mm(sl)} mm · Base slabs: ${siteElems.length}`,
+      ],
+      dimOverlay: { from: [-hw, 0.05, hl + 0.5], to: [hw, 0.05, hl + 0.5], label: `${mm(sw)} × ${mm(sl)} mm` },
+    });
+
+    push({
+      phase: '01 · Lưới trục định vị BIM',
+      toolId: 'line',
+      commandName: 'AXISGRID',
+      op: 'drawCadFabricGrids',
+      layer: 'A-GRID',
+      durationMs: 1150,
+      cameraPreset: 'topPlan',
+      worldStart: [-bpW * 0.48, 0.04, bpL * 0.48],
+      worldEnd: [bpW * 0.48, 0.04, -bpL * 0.48],
+      params: { siteW: sw, siteL: sl, xAxes: cm.grids?.xAxes || [], yAxes: cm.grids?.yAxes || [] },
+      promptLines: [
+        'Command: AXISGRID [CadFabric DesignSpec]',
+        `Axes X: ${(cm.grids?.xAxes || []).map((a) => a.label).join('-')} · Axes Y: ${(cm.grids?.yAxes || []).map((a) => a.label).join('-')}`,
+      ],
+    });
+
+    floorBuckets.forEach(({ floor: fNum, elems: flElems }, idx) => {
+      if (flElems.length === 0) return;
+      const baseY = 0.16 + (fNum - 1) * bpFlH;
+      push({
+        phase: `02 · Đùn khối tường & sàn Tầng ${fNum}`,
+        toolId: 'extrude',
+        commandName: 'EXTRUDE',
+        op: 'buildBlueprint3DPhase',
+        layer: 'A-WALL',
+        durationMs: 1700,
+        cameraPreset: idx === 0 ? 'isoBuild' : idx >= 2 ? 'isoBuildHigh' : 'isoFront',
+        worldStart: [0, baseY, 0],
+        worldEnd: [0, baseY + bpFlH, 0],
+        liveHeightHud: { levelLabel: `F${fNum}`, targetHeightMm: mm(bpFlH) },
+        params: {
+          animMode: 'extrudeUp',
+          baseY,
+          elements: flElems,
+          bpMeta,
+        },
+        promptLines: [
+          `Command: EXTRUDE [F${fNum} · Tầng ${fNum}]`,
+          `Elevation: +${mm((fNum - 1) * bpFlH)} mm · Height: ${mm(bpFlH)} mm · BIM Parts: ${flElems.length}`,
+        ],
+      });
+    });
+
+    if (openingElems.length > 0) {
+      push({
+        phase: '03 · Lắp ghép hệ cửa & vách kính',
+        toolId: 'door',
+        commandName: 'INSERT_OPENINGS',
+        op: 'buildBlueprint3DPhase',
+        layer: 'A-OPEN',
+        durationMs: 1550,
+        cameraPreset: 'frontFocus',
+        worldStart: [-bpW * 0.35, 1.2, bpL * 0.5],
+        worldEnd: [bpW * 0.35, Math.max(2.2, roofTopY * 0.72), bpL * 0.5],
+        params: {
+          animMode: 'popScale',
+          elements: openingElems,
+          bpMeta,
+        },
+        promptLines: [
+          'Command: INSERT [Doors & Low-E Glazing]',
+          `Installed ${openingElems.length} door/window frames across ${bpFloors} storeys`,
+        ],
+      });
+    }
+
+    if (facadeElems.length > 0) {
+      push({
+        phase: '04 · Lắp lam gỗ, lan can, cổng & chi tiết mặt tiền',
+        toolId: 'stair',
+        commandName: 'ASSEMBLY_FACADE',
+        op: 'buildBlueprint3DPhase',
+        layer: 'A-ARCH',
+        durationMs: 1700,
+        cameraPreset: 'isoFront',
+        worldStart: [-bpW * 0.4, 1.0, bpL * 0.52],
+        worldEnd: [bpW * 0.4, Math.max(2.4, roofTopY * 0.8), bpL * 0.55],
+        params: {
+          animMode: 'staggerIn',
+          elements: facadeElems,
+          bpMeta,
+        },
+        promptLines: [
+          'Command: ASSEMBLY [Louvers + Railings + Pergola + Gate]',
+          `Mounted ${facadeElems.length} architectural facade details`,
+        ],
+      });
+    }
+
+    if (roofElems.length > 0) {
+      push({
+        phase: '05 · Lắp dựng hệ mái & diềm mái hoàn thiện',
+        toolId: 'extrude',
+        commandName: 'BUILD_ROOF',
+        op: 'buildBlueprint3DPhase',
+        layer: 'A-ROOF',
+        durationMs: 1850,
+        cameraPreset: 'isoOverview',
+        worldStart: [0, roofTopY + 1.8, 0],
+        worldEnd: [0, roofTopY, 0],
+        params: {
+          animMode: 'dropSettle',
+          elements: roofElems,
+          bpMeta,
+        },
+        promptLines: [
+          `Command: ROOF_ASSEMBLY [${bpMeta.archetypeId || state.exterior?.roofType || 'Roof'}]`,
+          `Settled ${roofElems.length} roof slabs, slopes & ridge caps cleanly onto crown`,
+        ],
+      });
+    }
+
+    if (landscapeElems.length > 0) {
+      push({
+        phase: '06 · Bố trí cây xanh ngoại thất & cảnh quan sân vườn',
+        toolId: 'orbit',
+        commandName: 'LANDSCAPE_EXTERIOR',
+        op: 'buildBlueprint3DPhase',
+        layer: 'A-ARCH',
+        durationMs: 1550,
+        cameraPreset: 'isoFinal',
+        worldStart: [-bpW * 0.55, 0.4, bpL * 0.55],
+        worldEnd: [bpW * 0.55, 2.2, bpL * 0.55],
+        params: {
+          animMode: 'growFromGround',
+          elements: landscapeElems,
+          bpMeta,
+        },
+        promptLines: [
+          'Command: LANDSCAPE_EXTERIOR [Trees strictly outside house]',
+          `Placed ${landscapeElems.length} exterior trees & garden elements outside house perimeter`,
+        ],
+      });
+    }
+
+    push({
+      phase: '07 · Đồng bộ góc nhìn hoàn chỉnh',
+      toolId: 'orbit',
+      commandName: '3DORBIT',
+      op: 'setExactCameraGoal',
+      layer: 'A-ANNO',
+      durationMs: 1200,
+      worldStart: [0, roofTopY * 0.45, 0],
+      worldEnd: [0, roofTopY * 0.45, 0],
+      params: {
+        cameraPos: camMeta.pos,
+        cameraTarget: camMeta.target,
+      },
+      promptLines: [
+        'Command: VIEW_SYNC [Camera Lock]',
+        `Completed 100% BIM presentation · GFA ${gfa} m² · Ready for interactive editing`,
+      ],
+    });
+  } else if (stageId === 2 || stageId === 5) {
     push({
       phase: '01 · Khởi tạo ranh giới khu đất',
       toolId: 'rectangle',

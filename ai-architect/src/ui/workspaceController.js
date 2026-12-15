@@ -112,6 +112,13 @@ import {
 
 const STUDIO_3D_STAGES = [2, 3, 5, 7, 8, 9];
 
+const getAllowedViewTabsForStage = (state) => {
+  if (state.currentStage === 2 && state.exterior?.phase === '3d') {
+    return ['3d', 'image'];
+  }
+  return [];
+};
+
 const accountHubState = {
   mode: 'login',
   email: '',
@@ -1398,10 +1405,19 @@ export function initWorkspaceController(els, showcaseController) {
 
     const stageMeta = WORKFLOW_STAGES[state.currentStage - 1];
 
-    // Right view mode pills
-    els.wsViewTabs.querySelectorAll('[data-view-tab]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.viewTab === state.rightViewTab);
-    });
+    // Right view mode pills — strictly scoped to current bottom stage (zero overlap with 10-stage workflow)
+    if (els.wsViewTabs) {
+      const allowedViewTabs = getAllowedViewTabsForStage(state);
+      els.wsViewTabs.hidden = allowedViewTabs.length < 2;
+      const effectiveTab = allowedViewTabs.includes(state.rightViewTab)
+        ? state.rightViewTab
+        : allowedViewTabs[0] || stageMeta.defaultTab;
+      els.wsViewTabs.querySelectorAll('[data-view-tab]').forEach((btn) => {
+        const t = btn.dataset.viewTab;
+        btn.hidden = !allowedViewTabs.includes(t);
+        btn.classList.toggle('is-active', t === effectiveTab);
+      });
+    }
 
     // Stage badge in workspace header
     if (els.wsStageBadge) {
@@ -1586,6 +1602,7 @@ export function initWorkspaceController(els, showcaseController) {
       state.activeTopNav === 'chat' &&
       state.stageMode === 'designing' &&
       state.currentStage >= 2 &&
+      state.currentStage !== 10 &&
       !isAwaitingServerBuild &&
       !isStage4StudioActive &&
       (hasServerCadBundle || isMockBackendMode());
@@ -1601,15 +1618,10 @@ export function initWorkspaceController(els, showcaseController) {
     els.app.classList.toggle('is-cad-agent-active', isCadAgentDesigning);
     els.app.classList.toggle('is-stage-04-studio', isStage4StudioActive);
 
-    const isSynced2DActiveOn3DStage =
-      isAccountRegistered &&
-      !isCadAgentDesigning &&
-      state.activeTopNav === 'chat' &&
-      STUDIO_3D_STAGES.includes(state.currentStage) &&
-      state.currentStage !== 2 &&
-      state.rightViewTab === '2d';
+    const isSynced2DActiveOn3DStage = false;
 
-    const isImageGalleryOnStage2 = state.currentStage === 2 && state.rightViewTab === 'image';
+    const isImageGalleryOnStage2 =
+      state.currentStage === 2 && state.exterior?.phase === '3d' && state.rightViewTab === 'image';
     const is3DStudioVisible = is3DStageContext && !isSynced2DActiveOn3DStage && !isImageGalleryOnStage2;
     const isLive3DBuilding =
       is3DStudioVisible && (state.stageMode === 'designing' || Boolean(state.studio?.isBuilding3D));
@@ -3123,30 +3135,18 @@ export function initWorkspaceController(els, showcaseController) {
       return;
     }
 
-    // Right view-mode tabs (Hình ảnh / 2D / 3D / Tài liệu)
+    // Right view-mode tabs — strictly sub-views of current bottom stage (never cross-jumps stages or downgrades 3D -> 2D)
     const viewTab = target.closest('[data-view-tab]');
     if (viewTab) {
       const tab = viewTab.dataset.viewTab;
-      if (tab === '2d' || tab === '3d') {
-        switchWorkspaceViewMode(tab);
-        return;
-      }
-
       const st = architectStore.getState();
-      const stageMap = { image: 2, docs: 9 };
-      const isAuthed = architectStore.isAuthenticated();
-
-      if (!isAuthed && tab === 'docs') {
-        architectStore.postStageLoginPrompt({ stageId: stageMap.docs, targetTab: tab });
+      const allowed = getAllowedViewTabsForStage(st);
+      if (allowed.includes(tab)) {
+        architectStore.setState({ rightViewTab: tab, activeTopNav: 'chat' });
         return;
       }
-
-      architectStore.setState({ rightViewTab: tab, activeTopNav: 'chat' });
-      if (
-        (tab === 'image' && ![2, 6].includes(st.currentStage)) ||
-        (tab === 'docs' && ![3, 9, 10].includes(st.currentStage))
-      ) {
-        aiStageRunner.goToStage(stageMap[tab], { targetTab: tab });
+      if (st.currentStage === 4 && (tab === '2d' || tab === '3d')) {
+        switchWorkspaceViewMode(tab);
       }
       return;
     }

@@ -6,6 +6,11 @@ import {
   loadOptimizedCadFabricGlb,
   setCadFabricGlbXray,
 } from '../cadfabric/glbOptimizer.js';
+import {
+  buildBlueprintElementObject,
+  createBlueprintMaterial,
+  createBlueprintTexture,
+} from '../studio/blueprint3dMeshFactory.js';
 import { findMaterialDef, getThreeTextureForMaterial } from '../studio/materialLibrary.js';
 
 /**
@@ -81,6 +86,7 @@ export class CadGeometryEngine {
     this.gridVisible = true;
     this.sectionEnabled = false;
     this.sectionPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 100);
+    this._bpTexCache = new Map();
     this.cameraGoalActive = false;
     this.orbitAngleOffset = 0;
     this.autoInspectOrbit = false;
@@ -98,7 +104,7 @@ export class CadGeometryEngine {
     const h = Math.max(260, this.container.clientHeight || 480);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(38, w / h, 0.2, 260);
+    this.camera = new THREE.PerspectiveCamera(40, w / h, 0.2, 260);
     this.camera.position.set(0.01, 26, 0.01);
 
     this.renderer = new THREE.WebGLRenderer({
@@ -1807,6 +1813,115 @@ export class CadGeometryEngine {
             this.autoInspectOrbit = true;
           }
         };
+        break;
+      }
+
+      case 'buildBlueprint3DPhase': {
+        const bpMeta = p.bpMeta || {};
+        const pal = bpMeta.palette || {};
+        const animMode = p.animMode || 'popScale';
+        const baseY = Number(p.baseY) || 0;
+        const elements = Array.isArray(p.elements) ? p.elements : [];
+
+        const getBpTex = (kind) => {
+          if (this._bpTexCache.has(kind)) return this._bpTexCache.get(kind);
+          const tex = createBlueprintTexture(kind, this.maxAnisotropy || 4);
+          this._bpTexCache.set(kind, tex);
+          return tex;
+        };
+        const makeMaterial = (matKind, override) => {
+          const mat = createBlueprintMaterial(matKind, pal, {
+            colorOverride: override,
+            textureGetter: getBpTex,
+          });
+          mat.clippingPlanes = [this.sectionPlane];
+          return mat;
+        };
+
+        const pivot = new THREE.Group();
+        if (animMode === 'extrudeUp') {
+          pivot.position.y = baseY;
+        }
+        group.add(pivot);
+
+        if (Array.isArray(p.footprintPts) && p.footprintPts.length >= 3) {
+          const fpVecs = p.footprintPts.map(([x, z]) => new THREE.Vector3(x, 0.04, z));
+          fpVecs.push(fpVecs[0].clone());
+          const fpLine = new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(fpVecs),
+            new THREE.LineBasicMaterial({ color: 0xf4d9ae, transparent: true, opacity: 0.78 })
+          );
+          pivot.add(fpLine);
+        }
+
+        const builtItems = [];
+        elements.forEach((el) => {
+          const obj = buildBlueprintElementObject(el, bpMeta, {
+            makeMaterial,
+            onSubMesh: (studioPartId, mesh) => {
+              if (mesh.material) {
+                mesh.material.clippingPlanes = [this.sectionPlane];
+              }
+              if (this.materialTargets[studioPartId]) {
+                this.materialTargets[studioPartId].push(mesh);
+              }
+            },
+            onElementMesh: (elem, mesh) => {
+              const pid = String(elem.partId || '');
+              const targetKey = pid === 'wall' ? 'walls' : pid === 'window' || pid === 'door' ? 'windows' : pid;
+              if (this.materialTargets[targetKey]) {
+                this.materialTargets[targetKey].push(mesh);
+              }
+            },
+          });
+          if (animMode === 'extrudeUp') {
+            obj.position.y -= baseY;
+          }
+          pivot.add(obj);
+          builtItems.push(obj);
+        });
+
+        animFn = (t) => {
+          const et = easeOutCubic(t);
+          if (animMode === 'growXZ') {
+            const s = Math.max(0.01, et);
+            pivot.scale.set(s, 1, s);
+          } else if (animMode === 'extrudeUp') {
+            pivot.scale.set(1, Math.max(0.01, et), 1);
+          } else if (animMode === 'dropSettle') {
+            pivot.position.y = (1 - et) * 2.4;
+            const s = 0.94 + 0.06 * et;
+            pivot.scale.set(s, s, s);
+          } else if (animMode === 'growFromGround') {
+            const xz = 0.35 + 0.65 * et;
+            pivot.scale.set(xz, Math.max(0.01, et), xz);
+          } else if (animMode === 'staggerIn' || animMode === 'popScale') {
+            const count = Math.max(1, builtItems.length);
+            builtItems.forEach((item, idx) => {
+              const startAt = (idx / count) * 0.55;
+              const localT = clamp((t - startAt) * 2.4, 0, 1);
+              item.scale.setScalar(Math.max(0.01, easeOutCubic(localT)));
+            });
+          }
+        };
+        break;
+      }
+
+      case 'setExactCameraGoal': {
+        const goalPos = Array.isArray(p.cameraPos) ? new THREE.Vector3(...p.cameraPos) : null;
+        const goalTarget = Array.isArray(p.cameraTarget) ? new THREE.Vector3(...p.cameraTarget) : null;
+        const startPos = this.camera.position.clone();
+        const startTarget = this.controls.target.clone();
+        if (goalPos && goalTarget) {
+          this.cameraGoalActive = false;
+          this.autoInspectOrbit = false;
+          animFn = (t) => {
+            const et = easeOutCubic(t);
+            this.camera.position.lerpVectors(startPos, goalPos, et);
+            this.controls.target.lerpVectors(startTarget, goalTarget, et);
+            this.controls.update();
+          };
+        }
         break;
       }
 
