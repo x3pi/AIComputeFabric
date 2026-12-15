@@ -479,7 +479,7 @@ function buildMappedFloorplan(spec: any, projectId: string, rev: string, areas: 
       notes: [
         {
           id: `note-${storeyId}`,
-          text: `${storey.name} · ${totalArea} m² (CadFabric ${rev})`,
+          text: `${storey.name} · ${totalArea} m² (AI Architect ${rev})`,
           x: round2(siteW * 0.5),
           y: -1.4,
         },
@@ -1396,7 +1396,7 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
       formats: [archPdfRel ? 'PDF' : null, archDxfRel ? 'DXF' : null, 'SVG'].filter(Boolean),
       pages: `${drawings.length || 4} bản vẽ A3`,
       size: archPdfRel ? formatBytesLabel(path.join(projectDir, archPdfRel)) : '—',
-      summary: `Bộ bản vẽ mặt bằng, mặt đứng, mặt cắt công trình ${projDisplayName} xuất trực tiếp từ CadFabric.`,
+      summary: `Bộ bản vẽ mặt bằng, mặt đứng, mặt cắt công trình ${projDisplayName} xuất trực tiếp từ AI Architect.`,
       downloadUrl: archPdfRel
         ? buildAssetUrl(projectId, archPdfRel, true)
         : archDxfRel
@@ -1492,7 +1492,7 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     {
       id: 'doc-zip',
       docCategory: 'all',
-      title: 'Trọn bộ hồ sơ bàn giao CadFabric',
+      title: 'Trọn bộ hồ sơ bàn giao AI Architect',
       formats: [fullZipRel ? 'ZIP' : 'IFC', 'DXF', 'PDF'],
       pages: `Revision ${rev.toUpperCase()}`,
       size: fullZipRel ? formatBytesLabel(path.join(projectDir, fullZipRel)) : '—',

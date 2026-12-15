@@ -132,7 +132,7 @@ export function renderStage06(state, budget) {
         <div class="stage-controls-card">
           <div class="stage-card-head">
             <div>
-              <span class="stage-kicker">Phối cảnh nội thất thật từ CadFabric ArchViz</span>
+              <span class="stage-kicker">Phối cảnh nội thất thật từ AI Architect</span>
               <h3 class="stage-card-title">${escapeHtml(activeView.label)}</h3>
             </div>
             <button type="button" class="mini-ghost-btn" data-cf-rerender-shot="${escapeHtml(activeView.shotPrefix || '05_')}">
@@ -551,7 +551,7 @@ export function buildStage08MepSystems(state) {
     id: `cf-${ep.id}`,
     name: `${ep.id} · Tầng ${ep.storeyId}`,
     info: `${ep.name}${ep.breaker ? ` · ${ep.breaker}` : ''}`,
-    altPrice: ep.feederCable ? `Cáp nguồn: ${ep.feederCable}` : 'Đồng bộ thông số CadFabric',
+    altPrice: ep.feederCable ? `Cáp nguồn: ${ep.feederCable}` : 'Đồng bộ thông số AI Architect',
   }));
   const steamerDev = powerDevs.find((d) => /STEAMER|32A/i.test(d.kind || ''));
   if (steamerDev) {
@@ -576,7 +576,7 @@ export function buildStage08MepSystems(state) {
               id: 'cf-elec-main',
               name: `Hệ thống điện động lực (${powerRuns.length} tuyến)`,
               info: 'Máng cáp & dây Cu/XLPE phân phối qua các tầng.',
-              altPrice: 'Đồng bộ CadFabric BIM',
+              altPrice: 'Đồng bộ AI Architect BIM',
             },
           ],
     },
@@ -604,7 +604,7 @@ export function buildStage08MepSystems(state) {
           id: 'cf-water-supply',
           name: `Trục cấp nước PPR · ${wetShaft}`,
           info: `${cwRuns.length} đoạn tuyến cấp nước chính & nhánh cấp cho khu bếp, khu giặt và WC các tầng.`,
-          altPrice: 'Ống PPR D25–D32 đồng bộ CadFabric',
+          altPrice: 'Ống PPR D25–D32 đồng bộ AI Architect',
         },
       ],
     },
@@ -654,7 +654,7 @@ export function buildStage08MepSystems(state) {
           id: 'cf-fire-alarm',
           name: `Hệ thống báo cháy liên tầng (${otherRuns.length} tuyến)`,
           info: 'Trục đứng & nhánh rẽ cáp tín hiệu báo cháy chống cháy 2×1.5mm² kết nối tất cả các tầng.',
-          altPrice: 'Đạt chuẩn an toàn PCCC dân dụng CadFabric',
+          altPrice: 'Đạt chuẩn an toàn PCCC dân dụng TCVN',
         },
       ],
     },
@@ -680,7 +680,7 @@ export function renderStage08(state) {
           <div>
             <span class="stage-kicker">${
               isCf
-                ? '6 hệ thống MEP 3D thực tế đồng bộ từ hồ sơ CadFabric'
+                ? '6 hệ thống MEP 3D thực tế đồng bộ từ hồ sơ AI Architect'
                 : '6 hệ thống tuyến ống MEP 3D tích hợp mô hình kiến trúc'
             }</span>
             <h3 class="stage-card-title">Bật / tắt lớp MEP & kiểm tra xung đột dầm cột</h3>

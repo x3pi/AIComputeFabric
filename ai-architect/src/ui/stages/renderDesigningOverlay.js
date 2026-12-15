@@ -39,7 +39,7 @@ export function renderDesigningOverlay(state) {
         <div class="ai-env-topbar">
           <div class="ai-env-brand">
             <span class="ai-env-dot" aria-hidden="true"></span>
-            <span class="ai-env-name">Máy chủ AI Architect · CadFabric</span>
+            <span class="ai-env-name">Máy chủ AI Architect</span>
             <span class="ai-env-ref">GĐ ${escapeHtml(stageMeta.code)}/10 · ${escapeHtml(stageMeta.title)}</span>
           </div>
         </div>

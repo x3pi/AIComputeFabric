@@ -551,7 +551,7 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
 
         c.setFillColor(colors.HexColor("#0F172A"))
         c.setFont(f_bld, 10.5)
-        c.drawString(tb_x + 10, ph - 130, "CADFABRIC ARCH — OPENBIM")
+        c.drawString(tb_x + 10, ph - 130, "AI ARCHITECT — OPENBIM")
         c.setFont(f_reg, 8.0)
         c.drawString(tb_x + 10, ph - 145, "Hệ thống Thiết kế Kiến trúc Tham số")
         c.drawString(tb_x + 10, ph - 158, "Nguồn sự thật: DesignSpec -> IFC4")

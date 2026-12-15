@@ -418,7 +418,7 @@ def _build_glb_bytes(meshes_spec: list[dict]) -> bytes:
 
     _pad_bin()
     gltf = {
-        "asset": {"version": "2.0", "generator": "CadFabric-AIArchitect-StandaloneGLB"},
+        "asset": {"version": "2.0", "generator": "AIArchitect-OpenBIM-StandaloneGLB"},
         "scene": 0,
         "scenes": [{"nodes": list(range(len(nodes)))}],
         "nodes": nodes,

@@ -326,11 +326,11 @@ export class Stage4FloorplanStudioController {
           if (res?.checks && !res.checks.all_ok) {
             const firstErr = (res.checks.results || []).find((r) => !r.ok);
             if (firstErr?.summary) {
-              this.showWarning(`Kiểm tra CadFabric: ${firstErr.summary}`);
+              this.showWarning(`Kiểm tra AI Architect: ${firstErr.summary}`);
             }
           }
         } catch (err) {
-          this.showWarning(`CadFabric 2D sync: ${err?.message || 'Lỗi đồng bộ'}`);
+          this.showWarning(`Đồng bộ 2D AI Architect: ${err?.message || 'Lỗi đồng bộ'}`);
         }
       }, 450);
     }
@@ -2541,7 +2541,7 @@ export class Stage4FloorplanStudioController {
           document.body.appendChild(a);
           a.click();
           a.remove();
-          this.store.showToast(`Đã tải bản vẽ ${fmtLower.toUpperCase()} thật từ CadFabric Backend`);
+          this.store.showToast(`Đã tải bản vẽ ${fmtLower.toUpperCase()} thật từ AI Architect`);
           return;
         }
       }

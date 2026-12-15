@@ -1780,7 +1780,7 @@ async function startServer() {
           bundle?.assets?.heroExterior ||
           null,
         templateId: payload?.templateId || payload?.selectedDesignTemplate?.templateId || null,
-        summary: 'Đã đồng bộ phương án mặt tiền 2D với hệ thống kỹ thuật CadFabric.',
+        summary: 'Đã đồng bộ phương án mặt tiền 2D với hệ thống kỹ thuật AI Architect.',
         bundle,
       });
     } catch (err) {
@@ -1845,7 +1845,7 @@ async function startServer() {
     } catch (err) {
       res.status(400).json({
         ok: false,
-        error: err instanceof Error ? err.message : 'Không thể dựng mô hình 3D trên CadFabric.',
+        error: err instanceof Error ? err.message : 'Không thể dựng mô hình 3D trên AI Architect.',
       });
     }
   });
@@ -1880,7 +1880,7 @@ async function startServer() {
       }
 
       if (!projectDir) {
-        res.status(404).json({ ok: false, error: 'Không tìm thấy thư mục dự án CadFabric.' });
+        res.status(404).json({ ok: false, error: 'Không tìm thấy thư mục dự án AI Architect.' });
         return;
       }
 
@@ -1906,7 +1906,7 @@ async function startServer() {
     } catch (err) {
       res.status(400).json({
         ok: false,
-        error: err instanceof Error ? err.message : `Không thể chạy Giai đoạn ${stageId} trên CadFabric.`,
+        error: err instanceof Error ? err.message : `Không thể chạy Giai đoạn ${stageId} trên AI Architect.`,
       });
     }
   });
@@ -2012,7 +2012,7 @@ async function startServer() {
     const rev = req.query.rev ? String(req.query.rev).trim() : undefined;
     const bundle = buildCadFabricPresentationBundle(projectId, rev);
     if (!bundle) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric hoặc thiếu design_spec.json.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect hoặc thiếu design_spec.json.' });
       return;
     }
     res.json(bundle);
@@ -2294,7 +2294,7 @@ async function startServer() {
     } catch (err) {
       res.status(400).json({
         ok: false,
-        error: err instanceof Error ? err.message : 'Không thể khởi tạo dự án CadFabric.',
+        error: err instanceof Error ? err.message : 'Không thể khởi tạo dự án AI Architect.',
       });
     }
   });
@@ -2303,7 +2303,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     try {
@@ -2327,7 +2327,7 @@ async function startServer() {
         bundle,
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Không thể cập nhật thiết kế CadFabric.';
+      const msg = err instanceof Error ? err.message : 'Không thể cập nhật thiết kế AI Architect.';
       if (msg.includes('đang bị khóa')) {
         res.json({
           ok: false,
@@ -2349,7 +2349,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     try {
@@ -2371,7 +2371,7 @@ async function startServer() {
     } catch (err) {
       res.status(400).json({
         ok: false,
-        error: err instanceof Error ? err.message : 'Không thể tính khái toán CadFabric.',
+        error: err instanceof Error ? err.message : 'Không thể tính khái toán AI Architect.',
       });
     }
   });
@@ -2380,7 +2380,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     try {
@@ -2394,7 +2394,7 @@ async function startServer() {
       const bundle = buildCadFabricPresentationBundle(projectId, rev);
       res.json({ ...result, bundle });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Không thể đồng bộ mặt bằng 2D CadFabric.';
+      const msg = err instanceof Error ? err.message : 'Không thể đồng bộ mặt bằng 2D AI Architect.';
       if (msg.includes('đang bị khóa')) {
         res.status(200).json({ ok: false, error: msg, lockedConflicts: [{ ids: [msg] }] });
         return;
@@ -2407,7 +2407,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     try {
@@ -2421,7 +2421,7 @@ async function startServer() {
       const bundle = buildCadFabricPresentationBundle(projectId, rev);
       res.json({ ...result, bundle });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Không thể cập nhật tham số BIM CadFabric.';
+      const msg = err instanceof Error ? err.message : 'Không thể cập nhật tham số BIM AI Architect.';
       if (msg.includes('đang bị khóa')) {
         res.status(200).json({ ok: false, error: msg, lockedConflicts: [{ ids: [msg] }] });
         return;
@@ -2434,7 +2434,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     try {
@@ -2457,7 +2457,7 @@ async function startServer() {
     } catch (err) {
       res.status(400).json({
         ok: false,
-        error: err instanceof Error ? err.message : 'Không thể cập nhật nội thất CadFabric.',
+        error: err instanceof Error ? err.message : 'Không thể cập nhật nội thất AI Architect.',
       });
     }
   });
@@ -2466,7 +2466,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     const rev = String(req.body?.rev || 'rev1').trim();
@@ -2487,7 +2487,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     const rev = String(req.body?.rev || 'rev1').trim();
@@ -2508,7 +2508,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     try {
@@ -2534,7 +2534,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     try {
@@ -2558,7 +2558,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     try {
@@ -2586,7 +2586,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     try {
@@ -2601,7 +2601,7 @@ async function startServer() {
     } catch (err) {
       res.status(400).json({
         ok: false,
-        error: err instanceof Error ? err.message : 'Không thể tối ưu BOQ CadFabric.',
+        error: err instanceof Error ? err.message : 'Không thể tối ưu BOQ AI Architect.',
       });
     }
   });
@@ -2610,7 +2610,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     try {
@@ -2637,7 +2637,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     try {
@@ -2681,7 +2681,7 @@ async function startServer() {
     } catch (err) {
       res.status(400).json({
         ok: false,
-        error: err instanceof Error ? err.message : 'Không thể đồng bộ toàn bộ giai đoạn CadFabric.',
+        error: err instanceof Error ? err.message : 'Không thể đồng bộ toàn bộ giai đoạn AI Architect.',
       });
     }
   });
@@ -2690,7 +2690,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     try {
@@ -2708,7 +2708,7 @@ async function startServer() {
     } catch (err) {
       res.status(400).json({
         ok: false,
-        error: err instanceof Error ? err.message : 'Không thể đóng gói ZIP CadFabric.',
+        error: err instanceof Error ? err.message : 'Không thể đóng gói ZIP AI Architect.',
       });
     }
   });
@@ -2717,7 +2717,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     try {
@@ -2735,7 +2735,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     try {
@@ -2759,7 +2759,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     try {
@@ -2777,7 +2777,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     try {
@@ -2803,7 +2803,7 @@ async function startServer() {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
-      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án CadFabric.' });
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
       return;
     }
     try {
@@ -2821,7 +2821,7 @@ async function startServer() {
     } catch (err) {
       res.status(400).json({
         ok: false,
-        error: err instanceof Error ? err.message : 'Không thể thực thi lệnh chat BIM CadFabric.',
+        error: err instanceof Error ? err.message : 'Không thể thực thi lệnh chat BIM AI Architect.',
       });
     }
   });

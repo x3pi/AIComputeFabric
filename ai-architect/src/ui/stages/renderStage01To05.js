@@ -902,7 +902,7 @@ export function renderStage03(state, budget) {
         <div class="budget-hero-left">
           <span class="stage-kicker">${
             budget.isCadFabricReal
-              ? `Dữ liệu dự toán thật từ CadFabric (${escapeHtml(state.cadfabric?.rev || 'rev2')}) · ${budget.totalBoqLines} dòng BOQ`
+              ? `Dữ liệu dự toán thật từ AI Architect (${escapeHtml(state.cadfabric?.rev || 'rev2')}) · ${budget.totalBoqLines} dòng BOQ`
               : 'Ước tính ngân sách sơ bộ · Chưa phải dự toán chính thức'
           }</span>
           <h3 class="budget-range-title">

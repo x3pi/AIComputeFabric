@@ -256,10 +256,10 @@ export function initWorkspaceController(els, showcaseController) {
         });
         if (res?.ok && res.bundle) {
           architectStore.syncCadFabricMutation(res.bundle);
-          architectStore.showToast('Đã đồng bộ tham số BIM & GLB phân tầng CadFabric');
+          architectStore.showToast('Đã đồng bộ tham số BIM & GLB phân tầng AI Architect');
         }
       } catch (err) {
-        architectStore.showToast(err?.message || 'Lỗi đồng bộ tham số BIM CadFabric');
+        architectStore.showToast(err?.message || 'Lỗi đồng bộ tham số BIM AI Architect');
       }
     }, delayMs);
   };
@@ -283,12 +283,12 @@ export function initWorkspaceController(els, showcaseController) {
         });
         if (res?.ok && res.bundle) {
           architectStore.syncCadFabricMutation(res.bundle);
-          if (label) architectStore.showToast(`CadFabric 3D: ${label}`);
+          if (label) architectStore.showToast(`AI Architect 3D: ${label}`);
         } else if (res?.lockedConflicts?.length > 0) {
           architectStore.showToast(res.error || `Phần tử đang bị khóa: ${res.lockedConflicts[0].ids?.join(', ') || 'element'}`);
         }
       } catch (err) {
-        architectStore.showToast(err?.message || 'Lỗi đồng bộ ngoại thất CadFabric');
+        architectStore.showToast(err?.message || 'Lỗi đồng bộ ngoại thất AI Architect');
       }
     }, 320);
   };
@@ -315,12 +315,12 @@ export function initWorkspaceController(els, showcaseController) {
           const fitNote = res.autoFitSuggestion?.note || res.simulation?.summary_vi;
           if (opts.autoFit && fitNote) {
             architectStore.addAssistantMessage(fitNote, {
-              badge: 'CadFabric Auto-Fit Ngân sách',
+              badge: 'AI Architect Auto-Fit Ngân sách',
             });
           }
         }
       } catch (err) {
-        architectStore.showToast(err?.message || 'Lỗi tính khái toán CadFabric');
+        architectStore.showToast(err?.message || 'Lỗi tính khái toán AI Architect');
       }
     }, delayMs);
   };
@@ -1111,7 +1111,7 @@ export function initWorkspaceController(els, showcaseController) {
     <div class="ws-subview-card">
       <div class="stage-card-head">
         <div>
-          <span class="stage-kicker">${isCf ? 'Quản lý phiên bản & Revision BIM CadFabric' : 'Quản lý phiên bản & phương án thiết kế'}</span>
+          <span class="stage-kicker">${isCf ? 'Quản lý phiên bản & Revision BIM AI Architect' : 'Quản lý phiên bản & phương án thiết kế'}</span>
           <h3 class="stage-card-title">${isCf ? `Lịch sử Revision BIM (${cfRevs.length || (state.cadfabric.bundle?.project?.revisions?.length || 1)}) · ${state.versions.length} phương án` : `Lịch sử phương án đã lưu (${state.versions.length})`}</h3>
         </div>
         <div class="ws-inline-actions">
@@ -1136,7 +1136,7 @@ export function initWorkspaceController(els, showcaseController) {
       ${
         isCf
           ? `
-        <div class="ws-projects-section-label">Các Revision BIM trên Backend CadFabric</div>
+        <div class="ws-projects-section-label">Các Revision BIM trên AI Architect</div>
         <div class="version-list" style="margin-bottom:14px;">
           ${
             cfRevs.length > 0
@@ -1155,7 +1155,7 @@ export function initWorkspaceController(els, showcaseController) {
               `
                   )
                   .join('')
-              : `<p class="cf-empty-note">Đang tải danh sách revision từ CadFabric...</p>`
+              : `<p class="cf-empty-note">Đang tải danh sách revision từ AI Architect...</p>`
           }
         </div>
         <div class="ws-projects-section-label">Các phương án giao diện đã lưu (${state.versions.length})</div>
@@ -1907,7 +1907,7 @@ export function initWorkspaceController(els, showcaseController) {
                     }
                   })
                   .catch((err) => {
-                    architectStore.showToast(err?.message || 'Lỗi chốt mặt bằng 2D CadFabric');
+                    architectStore.showToast(err?.message || 'Lỗi chốt mặt bằng 2D AI Architect');
                   })
                   .finally(() => {
                     aiStageRunner.goToStage(5);
@@ -2086,7 +2086,7 @@ export function initWorkspaceController(els, showcaseController) {
       const pid = cfOpenProj.dataset.cfOpenProject;
       const autoplay = cfOpenProj.dataset.cfAutoplay === '1';
       cadfabricPresenter.loadProject(pid, { autoplay, startStage: 2 }).catch((err) => {
-        architectStore.showToast(err?.message || 'Không thể mở dự án CadFabric.');
+        architectStore.showToast(err?.message || 'Không thể mở dự án AI Architect.');
       });
       return;
     }
@@ -2097,7 +2097,7 @@ export function initWorkspaceController(els, showcaseController) {
       const selTpl = st.selectedDesignTemplate || {};
       const refSrc = st.uploadedCustomTemplate?.image || selTpl?.image || '';
       const payload = {
-        name: req.purpose ? `${req.purpose} ${req.landWidth || 5}×${req.landLength || 18}m` : 'Nhà phố CadFabric mới',
+        name: req.purpose ? `${req.purpose} ${req.landWidth || 5}×${req.landLength || 18}m` : 'Nhà phố AI Architect mới',
         landWidth: Number(req.landWidth) || 5,
         landLength: Number(req.landLength) || 18,
         floors: Number(req.floors) || 4,
@@ -2108,12 +2108,12 @@ export function initWorkspaceController(els, showcaseController) {
         templateId: selTpl.templateId || '',
         refImageBase64: typeof refSrc === 'string' && refSrc.startsWith('data:image/') ? refSrc : '',
       };
-      architectStore.showToast('Đang khởi tạo dự án BIM CadFabric mới (DesignSpec + GLB + Khái toán)...');
+      architectStore.showToast('Đang khởi tạo dự án BIM AI Architect mới (DesignSpec + GLB + Khái toán)...');
       cadfabricService
         .createProject(payload)
         .then(async (res) => {
           if (!res?.ok || !res.bundle) {
-            throw new Error(res?.error || 'Không thể khởi tạo dự án CadFabric');
+            throw new Error(res?.error || 'Không thể khởi tạo dự án AI Architect');
           }
           cadfabricPresenter.projects = [];
           await cadfabricPresenter.ensureProjectsCatalog().catch(() => []);
@@ -2122,7 +2122,7 @@ export function initWorkspaceController(els, showcaseController) {
           architectStore.showToast(`Đã tạo dự án BIM ${res.projectId} · đang mở Concept Ngoại thất 3D`);
         })
         .catch((err) => {
-          architectStore.showToast(err?.message || 'Lỗi khởi tạo dự án BIM CadFabric');
+          architectStore.showToast(err?.message || 'Lỗi khởi tạo dự án BIM AI Architect');
         });
       return;
     }
@@ -2457,7 +2457,7 @@ export function initWorkspaceController(els, showcaseController) {
                 architectStore.syncCadFabricMutation(res.bundle);
               }
             })
-            .catch((err) => architectStore.showToast(err?.message || 'Lỗi chốt mặt bằng 2D CadFabric'))
+            .catch((err) => architectStore.showToast(err?.message || 'Lỗi chốt mặt bằng 2D AI Architect'))
             .finally(() => aiStageRunner.goToStage(5));
           return;
         }
@@ -4020,7 +4020,7 @@ export function initWorkspaceController(els, showcaseController) {
         architectStore.setState({ budget: { tierId: 'saving' } });
         architectStore.markDownstreamStale(3);
         queueCadFabricBudgetSim({ tierId: 'saving', autoFit: true, apply: true }, 50);
-        architectStore.showToast('Đang chạy mô phỏng khái toán CadFabric...');
+        architectStore.showToast('Đang chạy mô phỏng khái toán AI Architect...');
         return;
       }
       architectStore.setState({
@@ -4059,7 +4059,7 @@ export function initWorkspaceController(els, showcaseController) {
           document.body.appendChild(a);
           a.click();
           a.remove();
-          architectStore.showToast(`Đã tải bản vẽ ${fmt} thật từ CadFabric Backend`);
+          architectStore.showToast(`Đã tải bản vẽ ${fmt} thật từ AI Architect`);
           return;
         }
       }
@@ -4156,7 +4156,7 @@ export function initWorkspaceController(els, showcaseController) {
           document.body.appendChild(a);
           a.click();
           a.remove();
-          architectStore.showToast(`Đã xuất mô hình/hồ sơ thật định dạng ${fmtU} từ CadFabric`);
+          architectStore.showToast(`Đã xuất mô hình/hồ sơ thật định dạng ${fmtU} từ AI Architect`);
           return;
         }
       }
@@ -4210,7 +4210,7 @@ export function initWorkspaceController(els, showcaseController) {
         if (!selId) return;
         const mappedAction = act === 'nudge-left' || act === 'nudge-right' ? 'move' : act;
         const dxMm = act === 'nudge-left' ? -300 : act === 'nudge-right' ? 300 : 0;
-        architectStore.showToast(`Đang cập nhật ${selId} trên CadFabric...`);
+        architectStore.showToast(`Đang cập nhật ${selId} trên AI Architect...`);
         cadfabricService
           .interiorAction(stAll.cadfabric.projectId, {
             rev: stAll.cadfabric.rev || 'rev1',
@@ -4226,7 +4226,7 @@ export function initWorkspaceController(els, showcaseController) {
               architectStore.showToast(`Đã cập nhật ${selId} (cần Re-render góc phòng nếu muốn cập nhật ảnh Cycles)`);
             }
           })
-          .catch((err) => architectStore.showToast(err?.message || 'Lỗi cập nhật nội thất CadFabric'));
+          .catch((err) => architectStore.showToast(err?.message || 'Lỗi cập nhật nội thất AI Architect'));
         return;
       }
       const rId = intr.activeRoomId;
@@ -4349,7 +4349,7 @@ export function initWorkspaceController(els, showcaseController) {
             architectStore.showToast(`TCVN A8: ${res?.summary || 'Đạt chuẩn kết cấu'}`);
           }
         })
-        .catch((err) => architectStore.showToast(err?.message || 'Lỗi kiểm định kết cấu CadFabric'));
+        .catch((err) => architectStore.showToast(err?.message || 'Lỗi kiểm định kết cấu AI Architect'));
     };
 
     const s7Found = target.closest('[data-s7-foundation]');
@@ -4455,7 +4455,7 @@ export function initWorkspaceController(els, showcaseController) {
               clashes.length > 0
                 ? `Clash Detection BIM 3D: phát hiện ${clashes.length} điểm va chạm ống MEP – dầm/cột (${res.hard_count} hard). Đã đánh dấu cầu đỏ trên mô hình 3D.`
                 : 'Clash Detection BIM 3D: 0 xung đột MEP – Kết cấu. Hệ thống đường ống đạt khe hở chuẩn.',
-              { actionKey: 's8-clash-check', badge: 'CadFabric Clash3D' }
+              { actionKey: 's8-clash-check', badge: 'AI Architect Clash3D' }
             );
           })
           .catch((err) => architectStore.showToast(err?.message || 'Lỗi kiểm tra xung đột MEP'));
@@ -4511,7 +4511,7 @@ export function initWorkspaceController(els, showcaseController) {
       if (stAll.cadfabric?.active && stAll.cadfabric?.projectId) {
         const tierId = nextOpt ? 'saving' : 'standard';
         architectStore.setState({ boqOptimized: nextOpt, budget: { ...stAll.budget, tierId } });
-        architectStore.showToast('Đang chạy tối ưu vật tư hoàn thiện qua CadFabric QTO...');
+        architectStore.showToast('Đang chạy tối ưu vật tư hoàn thiện qua AI Architect QTO...');
         cadfabricService
           .optimizeBoq(stAll.cadfabric.projectId, { rev: stAll.cadfabric.rev || 'rev1', tierId })
           .then((res) => {
@@ -4521,7 +4521,7 @@ export function initWorkspaceController(els, showcaseController) {
               nextOpt
                 ? `Đã tối ưu vật tư hoàn thiện sang gói Tiết kiệm (giữ nguyên 100% kết cấu BTCT): tổng BOQ chi tiết cập nhật **${totalM.toLocaleString('vi-VN')} triệu đ**.`
                 : `Đã khôi phục gói vật tư Tiêu chuẩn: tổng BOQ chi tiết **${totalM.toLocaleString('vi-VN')} triệu đ**.`,
-              { actionKey: `s9-opt-${nextOpt ? 'on' : 'off'}`, badge: 'CadFabric BOQ' }
+              { actionKey: `s9-opt-${nextOpt ? 'on' : 'off'}`, badge: 'AI Architect BOQ' }
             );
           })
           .catch((err) => architectStore.showToast(err?.message || 'Lỗi tối ưu BOQ'));
@@ -4604,7 +4604,7 @@ export function initWorkspaceController(els, showcaseController) {
         document.body.appendChild(a);
         a.click();
         a.remove();
-        architectStore.showToast('Đang đóng gói & tải trọn bộ hồ sơ bàn giao ZIP từ CadFabric...');
+        architectStore.showToast('Đang đóng gói & tải trọn bộ hồ sơ bàn giao ZIP từ AI Architect...');
         return;
       }
       const cfDeliverables = st.cadfabric?.active ? st.cadfabric?.bundle?.assets?.deliverables || [] : [];
@@ -4618,7 +4618,7 @@ export function initWorkspaceController(els, showcaseController) {
           document.body.appendChild(a);
           a.click();
           a.remove();
-          architectStore.showToast(`Đang tải xuống tệp thật từ CadFabric: ${doc.title}`);
+          architectStore.showToast(`Đang tải xuống tệp thật từ AI Architect: ${doc.title}`);
           return;
         }
         const b = architectStore.getComputedBudget();
@@ -5070,7 +5070,7 @@ export function initWorkspaceController(els, showcaseController) {
       const startStage = Number(urlParams.get('stage')) || 2;
       const rev = urlParams.get('rev') || null;
       cadfabricPresenter.loadProject(cfParam, { autoplay, startStage, rev }).catch((err) => {
-        architectStore.showToast(err?.message || 'Không thể tải dự án CadFabric.');
+        architectStore.showToast(err?.message || 'Không thể tải dự án AI Architect.');
       });
       return;
     }

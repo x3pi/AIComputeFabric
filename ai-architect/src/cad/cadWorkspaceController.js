@@ -97,7 +97,7 @@ export class CadWorkspaceController {
             <span class="cad-cmd-counter" data-cad-counter>Lệnh 1/${this.plan.commands.length}</span>
             ${
               this.plan.source === 'server-bundle'
-                ? `<span class="cad-meta-sep" aria-hidden="true">·</span><span class="cad-source-badge" data-cad-source="server-bundle">Dữ liệu máy chủ ${escapeHtml(this.plan.projectCode || 'CadFabric')}</span>`
+                ? `<span class="cad-meta-sep" aria-hidden="true">·</span><span class="cad-source-badge" data-cad-source="server-bundle">Dữ liệu máy chủ ${escapeHtml(this.plan.projectCode || 'AI Architect')}</span>`
                 : ''
             }
           </div>

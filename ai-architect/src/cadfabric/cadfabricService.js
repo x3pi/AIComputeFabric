@@ -24,7 +24,7 @@ async function jsonRequest(url, options = {}) {
       typeof data.replyVi === 'string' ||
       Boolean(data.bundle));
   if (!res.ok || (data.ok === false && !isBusinessValidationPayload)) {
-    throw new Error(data.error || `Lỗi kết nối CadFabric (${res.status})`);
+    throw new Error(data.error || `Lỗi kết nối AI Architect (${res.status})`);
   }
   return data;
 }
@@ -39,7 +39,7 @@ export const cadfabricService = {
       headers: cfHeaders(),
     });
     if (!res.ok) {
-      throw new Error(`Không thể tải danh sách dự án CadFabric (${res.status})`);
+      throw new Error(`Không thể tải danh sách dự án AI Architect (${res.status})`);
     }
     return res.json();
   },
@@ -52,7 +52,7 @@ export const cadfabricService = {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || `Không thể tải hồ sơ CadFabric (${res.status})`);
+      throw new Error(err.error || `Không thể tải hồ sơ AI Architect (${res.status})`);
     }
     return res.json();
   },

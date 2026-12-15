@@ -283,7 +283,7 @@ def _render_view_svg(
     parts.append('<rect x="760" y="654" width="416" height="82" fill="#F8FAFC" stroke="#1E293B" stroke-width="1.4"/>')
     parts.append(f'<text x="774" y="678" font-family="sans-serif" font-size="15" font-weight="700" fill="#0F172A">{html.escape(code)} · {html.escape(title)}</text>')
     parts.append(f'<text x="774" y="700" font-family="sans-serif" font-size="12" fill="#334155">Công trình: {html.escape(project_name)} · Đồng bộ 1:1 OpenBIM 3D</text>')
-    parts.append('<text x="774" y="721" font-family="sans-serif" font-size="11" fill="#64748B">TCVN 5574 / ISO 19650 · Tỉ lệ: Fit A3 · CadFabric Architectural Engine</text>')
+    parts.append('<text x="774" y="721" font-family="sans-serif" font-size="11" fill="#64748B">TCVN 5574 / ISO 19650 · Tỉ lệ: Fit A3 · AI Architect OpenBIM Engine</text>')
     parts.append("</svg>")
     return "\n".join(parts)
 

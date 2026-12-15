@@ -287,7 +287,7 @@ class AIStageRunner {
         awaitingAiSynthesis: true,
         isBuilding3D: false,
         aiSynthesisPercent: 18,
-        aiSynthesisMessage: 'Máy chủ CadFabric đang khởi tạo hồ sơ & thiết kế mặt tiền 2D...',
+        aiSynthesisMessage: 'Máy chủ AI Architect đang khởi tạo hồ sơ & thiết kế mặt tiền 2D...',
       },
       exterior: {
         ...state.exterior,
@@ -676,7 +676,7 @@ class AIStageRunner {
         planBlocks.push(`📐 Kế hoạch dựng 3D: ${aiSyn.build_steps_vi.slice(0, 4).join(' → ')}`);
       }
       if (aiSyn?.rationale_vi) {
-        planBlocks.push(`💡 Thuyết minh AI (${aiSyn.model_used || 'CadFabric AI'}${aiSyn.elapsed_s ? ` · ${aiSyn.elapsed_s}s` : ''}): ${aiSyn.rationale_vi}`);
+        planBlocks.push(`💡 Thuyết minh AI (${aiSyn.model_used || 'AI Architect'}${aiSyn.elapsed_s ? ` · ${aiSyn.elapsed_s}s` : ''}): ${aiSyn.rationale_vi}`);
       }
       const aiRationale = planBlocks.length > 0 ? `\n\n${planBlocks.join('\n')}` : '';
 
@@ -1197,7 +1197,7 @@ class AIStageRunner {
           aiSynthesisMessage:
             stageId === 10
               ? 'Đang đóng gói hồ sơ kỹ thuật (PDF A3, DXF, IFC4, BOQ XLSX & ZIP)...'
-              : `Máy chủ CadFabric đang biên dịch dữ liệu GĐ ${stageMeta.code}/10 (${stageMeta.title})...`,
+              : `Máy chủ AI Architect đang biên dịch dữ liệu GĐ ${stageMeta.code}/10 (${stageMeta.title})...`,
         });
 
         const abortController = new AbortController();

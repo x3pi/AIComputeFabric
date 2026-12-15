@@ -15,6 +15,10 @@ function escapeHtml(text) {
     .replaceAll('"', '&quot;');
 }
 
+function sanitizeVisibleBrandText(text) {
+  return String(text ?? '').replace(/\bCadFabric\b/gi, 'AI Architect');
+}
+
 /**
  * Generates a crisp deterministic 21×21 QR-style SVG visual from the order's qrPayload
  * with 3 canonical finder patterns + deterministic hashed data modules (zero external CDN deps).
@@ -697,7 +701,7 @@ export function initChatController(els, showcaseController, onStartDesign) {
               data-source-msg="${msg.id}"
               ${isResolved ? 'disabled' : ''}
             >
-              ${escapeHtml(msg.actionCta.label)}
+              ${escapeHtml(sanitizeVisibleBrandText(msg.actionCta.label))}
             </button>`
           : '';
 
@@ -709,17 +713,17 @@ export function initChatController(els, showcaseController, onStartDesign) {
               data-source-msg="${msg.id}"
               ${isResolved ? 'disabled' : ''}
             >
-              ${escapeHtml(msg.cta.label)}
+              ${escapeHtml(sanitizeVisibleBrandText(msg.cta.label))}
             </button>`
           : '';
 
         const metaLineHtml = msg.metaLine
-          ? `<div class="chat-receipt-line">${escapeHtml(msg.metaLine)}</div>`
+          ? `<div class="chat-receipt-line">${escapeHtml(sanitizeVisibleBrandText(msg.metaLine))}</div>`
           : '';
 
         return `
           <article class="chat-msg ${isUser ? 'chat-msg-user' : 'chat-msg-assistant'} ${isResolved ? 'is-resolved' : ''}" data-msg-id="${msg.id}">
-            <div class="chat-msg-body">${escapeHtml(msg.text).replaceAll('\n', '<br />')}</div>
+            <div class="chat-msg-body">${escapeHtml(sanitizeVisibleBrandText(msg.text)).replaceAll('\n', '<br />')}</div>
             ${attachmentsHtml}
             ${comparisonTableHtml}
             ${quickPillsHtml}
@@ -869,7 +873,7 @@ export function initChatController(els, showcaseController, onStartDesign) {
             }
             if (res?.replyVi) {
               architectStore.addAssistantMessage(res.replyVi, {
-                badge: res.ok === false ? 'CadFabric Lock Guard' : 'CadFabric Live Chat',
+                badge: res.ok === false ? 'AI Architect Guard' : 'AI Architect Live Chat',
               });
             }
             if (res?.ok !== false) {
@@ -877,7 +881,7 @@ export function initChatController(els, showcaseController, onStartDesign) {
             }
           })
           .catch((err) => {
-            architectStore.showToast(err?.message || 'Không thể xử lý lệnh chat CadFabric');
+            architectStore.showToast(err?.message || 'Không thể xử lý lệnh chat AI Architect');
           });
       }
 

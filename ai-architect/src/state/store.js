@@ -998,14 +998,14 @@ class ArchitectStore {
         const m2 = resp?.bundle?.budget?.detailedBoqM;
         const m2Str = m2 ? ` (BOQ mới: ${(m2 / 1000).toFixed(2).replace('.', ',')} tỷ đ)` : '';
         this.addAssistantMessage(
-          `Đã đồng bộ trực tiếp với CadFabric (Kết cấu TCVN, pin Nội thất, MEP Clash, QTO/BOQ & bản vẽ kỹ thuật) cho ${count} giai đoạn kế tiếp${m2Str}.`,
+          `Đã đồng bộ trực tiếp với AI Architect (Kết cấu TCVN, pin Nội thất, MEP Clash, QTO/BOQ & bản vẽ kỹ thuật) cho ${count} giai đoạn kế tiếp${m2Str}.`,
           { badge: 'Đồng bộ thiết kế hoàn tất' }
         );
         this.showToast('Đã đồng bộ toàn bộ dữ liệu kỹ thuật & BOQ.');
         return;
       } catch (err) {
         this.setState({ staleStages: stale });
-        this.showToast(`Lỗi đồng bộ CadFabric: ${err?.message || 'Vui lòng thử lại'}`);
+        this.showToast(`Lỗi đồng bộ AI Architect: ${err?.message || 'Vui lòng thử lại'}`);
         return;
       }
     }
@@ -1414,10 +1414,10 @@ class ArchitectStore {
 
     if (!silent) {
       this.addAssistantMessage(
-        `Đã đồng bộ toàn bộ hồ sơ thiết kế từ backend CadFabric (${proj.rev}): **${proj.name}** (${req.landWidth}×${req.landLength}m · ${req.floors} tầng + mái · Tổng sàn **${gfa} m²** · BOQ chi tiết **${boqB} tỷ** / Khái toán m² **${quickB} tỷ**). Đang trình diễn thao tác vẽ CAD & lắp ghép 3D từng bước.`,
+        `Đã đồng bộ toàn bộ hồ sơ thiết kế từ máy chủ AI Architect (${proj.rev}): **${proj.name}** (${req.landWidth}×${req.landLength}m · ${req.floors} tầng + mái · Tổng sàn **${gfa} m²** · BOQ chi tiết **${boqB} tỷ** / Khái toán m² **${quickB} tỷ**). Đang trình diễn thao tác vẽ CAD & lắp ghép 3D từng bước.`,
         {
           actionKey: `cadfabric-loaded-${proj.id}-${proj.rev}`,
-          badge: `CadFabric Backend · ${proj.rev.toUpperCase()}`,
+          badge: `AI Architect · ${proj.rev.toUpperCase()}`,
         }
       );
     }

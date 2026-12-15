@@ -66,7 +66,7 @@ class CadFabricPresenter {
   ) {
     this.stopTour();
 
-    architectStore.showToast('Đang kết nối backend CadFabric & nạp hồ sơ BIM...');
+    architectStore.showToast('Đang kết nối máy chủ AI Architect & nạp hồ sơ BIM...');
 
     const [sessionRes, bundle] = await Promise.all([
       cadfabricService.initPresenterSession(projectId),
@@ -186,7 +186,7 @@ class CadFabricPresenter {
     if (idx >= TOUR_STAGES.length - 1) {
       this.autoTourActive = false;
       this.paused = false;
-      architectStore.showToast('Đã hoàn tất trình diễn toàn bộ hồ sơ CadFabric!');
+      architectStore.showToast('Đã hoàn tất trình diễn toàn bộ hồ sơ AI Architect!');
       this._renderDock();
       return;
     }
@@ -290,10 +290,10 @@ class CadFabricPresenter {
       <div class="cf-dock-head">
         <span class="cf-live-dot" aria-hidden="true"></span>
         <div class="cf-dock-meta">
-          <strong>CadFabric Backend Live</strong>
+          <strong>AI Architect Live</strong>
           <span>${escapeHtml(tourStatus)} · GĐ ${stageMeta.code}/10</span>
         </div>
-        <select class="cf-project-select" data-cf-project-select aria-label="Chọn dự án CadFabric">
+        <select class="cf-project-select" data-cf-project-select aria-label="Chọn dự án AI Architect">
           ${projOptions}
         </select>
       </div>
@@ -311,7 +311,7 @@ class CadFabricPresenter {
           <button type="button" class="cf-speed-btn ${this.speed === 1 ? 'is-active' : ''}" data-cf-action="speed-1">1×</button>
           <button type="button" class="cf-speed-btn ${this.speed === 3 ? 'is-active' : ''}" data-cf-action="speed-3">3×</button>
         </div>
-        <button type="button" class="cf-dock-btn is-ghost" data-cf-action="exit" title="Thoát chế độ trình diễn CadFabric">
+        <button type="button" class="cf-dock-btn is-ghost" data-cf-action="exit" title="Thoát chế độ trình diễn AI Architect">
           Thoát
         </button>
       </div>

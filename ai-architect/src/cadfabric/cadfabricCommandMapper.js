@@ -183,7 +183,7 @@ export function buildCadFabricCommandPlan(stageId, state) {
       worldEnd: [bpW * 0.48, 0.04, -bpL * 0.48],
       params: { siteW: sw, siteL: sl, xAxes: cm.grids?.xAxes || [], yAxes: cm.grids?.yAxes || [] },
       promptLines: [
-        'Command: AXISGRID [CadFabric DesignSpec]',
+        'Command: AXISGRID [AI Architect DesignSpec]',
         `Axes X: ${(cm.grids?.xAxes || []).map((a) => a.label).join('-')} · Axes Y: ${(cm.grids?.yAxes || []).map((a) => a.label).join('-')}`,
       ],
     });
@@ -356,7 +356,7 @@ export function buildCadFabricCommandPlan(stageId, state) {
       worldEnd: toWorld(sw - 0.1, sl, 0.03),
       params: { siteW: sw, siteL: sl, xAxes: cm.grids.xAxes, yAxes: cm.grids.yAxes },
       promptLines: [
-        'Command: AXISGRID [CadFabric DesignSpec]',
+        'Command: AXISGRID [AI Architect DesignSpec]',
         `Axes X: ${(cm.grids.xAxes || []).map((a) => a.label).join('-')} · Axes Y: ${(cm.grids.yAxes || []).map((a) => a.label).join('-')}`,
       ],
     });
@@ -436,7 +436,7 @@ export function buildCadFabricCommandPlan(stageId, state) {
       push({
         phase: '05 · Áp vật liệu & đồng bộ mô hình BIM GLB',
         toolId: 'material',
-        commandName: 'LOAD_CADFABRIC_GLB',
+        commandName: 'LOAD_OPENBIM_GLB',
         op: 'loadCadFabricGlb',
         layer: 'A-ROOF',
         openMaterialDrawer: true,
@@ -447,7 +447,7 @@ export function buildCadFabricCommandPlan(stageId, state) {
         params: { siteW: sw, siteL: sl, glbUrl: bundle.assets.glbUrl },
         promptLines: [
           'Command: RENDER_SYNC [building_visual_full.glb]',
-          `Synced 100% CadFabric ${rev} · Wall ${wallHex} · GFA ${gfa} m²`,
+          `Synced 100% AI Architect ${rev} · Wall ${wallHex} · GFA ${gfa} m²`,
         ],
       });
     } else {
@@ -765,7 +765,7 @@ export function buildCadFabricCommandPlan(stageId, state) {
       params: {},
       promptLines: [
         `Command: ${stageId === 10 ? 'EXPORT [IFC4 + GLB + DXF + PDF]' : 'SYNC_COMPLETE'}`,
-        'Dữ liệu thật từ CadFabric đã sẵn sàng.',
+        'Dữ liệu thật từ AI Architect đã sẵn sàng.',
       ],
     });
   }

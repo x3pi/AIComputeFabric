@@ -353,6 +353,6 @@ def apply_vietnamese_chat_command(
         "createdRevision": target_rev != rev,
         "appliedOps": ops,
         "diffSummary": notes,
-        "replyVi": f"Đã cập nhật trực tiếp vào OpenBIM & 3D CadFabric{rev_note}: " + "; ".join(notes) + ".",
+        "replyVi": f"Đã cập nhật trực tiếp vào OpenBIM & 3D AI Architect{rev_note}: " + "; ".join(notes) + ".",
     }
 
