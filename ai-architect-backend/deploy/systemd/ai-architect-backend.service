@@ -1,0 +1,18 @@
+[Unit]
+Description=AI Architect Backend Multi-Worker HTTP Server (:8100)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/mnt/2d4726e7-046b-47c7-b9a9-d2a9cc0cfc8d/Work/AIComputeFabric/ai-architect-backend
+Environment=PATH=/home/pi/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+EnvironmentFile=%h/.config/ai-architect/backend.env
+ExecStart=/mnt/2d4726e7-046b-47c7-b9a9-d2a9cc0cfc8d/Work/AIComputeFabric/ai-architect-backend/.venv/bin/ai-architect-http --host 127.0.0.1 --port 8100
+Restart=always
+RestartSec=3
+StandardOutput=append:/tmp/ai-architect-backend.log
+StandardError=append:/tmp/ai-architect-backend.log
+
+[Install]
+WantedBy=default.target

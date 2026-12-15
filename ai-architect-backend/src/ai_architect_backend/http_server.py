@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import hmac
 import json
 import os
 import queue
@@ -483,7 +484,10 @@ def make_http_server(
                     return True
                 hdr = str(self.headers.get("Authorization") or "").strip()
                 xtok = str(self.headers.get("X-Admin-Token") or "").strip()
-                if hdr == f"Bearer {admin_token}" or xtok == admin_token:
+                if (
+                    hmac.compare_digest(hdr.encode("utf-8"), f"Bearer {admin_token}".encode("utf-8"))
+                    or hmac.compare_digest(xtok.encode("utf-8"), admin_token.encode("utf-8"))
+                ):
                     return True
                 self._send_json(401, {"ok": False, "error": "Unauthorized"})
                 return False
@@ -497,7 +501,7 @@ def make_http_server(
             if not token:
                 return True
             hdr = str(self.headers.get("Authorization") or "").strip()
-            if hdr == f"Bearer {token}":
+            if hmac.compare_digest(hdr.encode("utf-8"), f"Bearer {token}".encode("utf-8")):
                 return True
             self._send_json(401, {"ok": False, "error": "Unauthorized"})
             return False

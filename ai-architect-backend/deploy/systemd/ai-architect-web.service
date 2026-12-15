@@ -1,0 +1,21 @@
+[Unit]
+Description=AI Architect Web Server (:3000)
+After=network-online.target ai-architect-backend.service
+Wants=ai-architect-backend.service
+
+[Service]
+Type=simple
+WorkingDirectory=/mnt/2d4726e7-046b-47c7-b9a9-d2a9cc0cfc8d/Work/AIComputeFabric/ai-architect
+Environment=PATH=/home/pi/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=AI_ARCHITECT_BACKEND_URL=http://127.0.0.1:8100
+EnvironmentFile=%h/.config/ai-architect/web.env
+ExecStart=/mnt/2d4726e7-046b-47c7-b9a9-d2a9cc0cfc8d/Work/AIComputeFabric/ai-architect/node_modules/.bin/tsx server.ts
+Restart=always
+RestartSec=3
+StandardOutput=append:/tmp/ai-architect-web.log
+StandardError=append:/tmp/ai-architect-web.log
+
+[Install]
+WantedBy=default.target
