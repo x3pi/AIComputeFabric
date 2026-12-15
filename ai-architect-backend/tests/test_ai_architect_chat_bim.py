@@ -208,6 +208,30 @@ class TestAiArchitectChatBim(unittest.TestCase):
             with open(spath, "rb") as f:
                 self.assertEqual(f.read(), before_bytes)
 
+    def test_vietnamese_true_red_and_pour_accent_disambiguation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pdir = self._new_project(tmp)
+
+            # "đổ màu đỏ cho tường" -> true red (#D62828), not maroon/grey
+            r_red = aa_chat_nlp.apply_vietnamese_chat_command(
+                pdir, "rev1", "đổ màu đỏ cho tường", stage_id=2, use_ai=False
+            )
+            self.assertTrue(r_red["ok"])
+            spec_red, _ = engine.load_spec(pdir, "rev1")
+            pm_red = (spec_red.get("exterior_config") or {}).get("part_materials") or {}
+            self.assertEqual((pm_red.get("walls") or {}).get("colorHex"), "#D62828")
+            self.assertEqual(((spec_red.get("blueprint_3d") or {}).get("palette") or {}).get("wall"), "#D62828")
+
+            # "đổ màu xám" -> "đổ" must NOT false-trigger "đỏ"
+            r_grey = aa_chat_nlp.apply_vietnamese_chat_command(
+                pdir, "rev1", "đổ màu xám cho tường", stage_id=2, use_ai=False
+            )
+            self.assertTrue(r_grey["ok"])
+            spec_grey, _ = engine.load_spec(pdir, "rev1")
+            pm_grey = (spec_grey.get("exterior_config") or {}).get("part_materials") or {}
+            self.assertEqual((pm_grey.get("walls") or {}).get("colorHex"), "#9EA6B0")
+            self.assertEqual(((spec_grey.get("blueprint_3d") or {}).get("palette") or {}).get("wall"), "#9EA6B0")
+
 
 if __name__ == "__main__":
     unittest.main()

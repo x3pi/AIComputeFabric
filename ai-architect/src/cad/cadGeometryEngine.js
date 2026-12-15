@@ -1101,8 +1101,20 @@ export class CadGeometryEngine {
         const targetHex = p.colorHex || matDef?.colorHex || '#EFEBE4';
         const targetColor = new THREE.Color(targetHex);
         const targetRoughness = p.roughness !== undefined ? Number(p.roughness) : (matDef?.roughness ?? 0.65);
-        const targetMetalness = p.metalness !== undefined ? Number(p.metalness) : (matDef?.metalness ?? 0.05);
-        const texBundle = matDef ? getThreeTextureForMaterial(matDef, this.maxAnisotropy) : null;
+        const rawTargetMetalness = p.metalness !== undefined ? Number(p.metalness) : (matDef?.metalness ?? 0.05);
+        const hasCustomTint = Boolean(
+          p.colorHex && (!matDef?.colorHex || p.colorHex.toUpperCase() !== matDef.colorHex.toUpperCase())
+        );
+        const targetMetalness = hasCustomTint ? Math.min(rawTargetMetalness, 0.35) : rawTargetMetalness;
+        const pouredTex =
+          matDef && !matDef.isGlass
+            ? getThreeTextureForMaterial(
+                { ...matDef, colorHex: targetHex },
+                p.textureScale || matDef.textureScale || 2,
+                this.maxAnisotropy,
+                THREE
+              )
+            : null;
         const sweepEmissive = new THREE.Color('#F4D9AE');
 
         let pourItems = null;
@@ -1135,7 +1147,6 @@ export class CadGeometryEngine {
                     : (mesh.material.metalness ?? 0.05),
                 origEmissive: mesh.material.emissive ? mesh.material.emissive.clone() : new THREE.Color(0x000000),
                 origEmissiveInt: mesh.material.emissiveIntensity ?? 0,
-                textured: false,
               };
             })
             .sort((a, b) => a.cy - b.cy || a.cx - b.cx || a.cz - b.cz);
@@ -1151,14 +1162,15 @@ export class CadGeometryEngine {
           if (t >= 0.999) {
             pourItems.forEach((it) => {
               const mat = it.mesh.material;
-              mat.color.copy(targetColor);
+              const isTransparent = Boolean(mat.transparent && (mat.opacity ?? 1) < 0.95);
               mat.roughness = targetRoughness;
               mat.metalness = targetMetalness;
-              if (texBundle?.map && !it.textured && !(mat.transparent && (mat.opacity ?? 1) < 0.95)) {
-                mat.map = texBundle.map;
-                mat.bumpMap = texBundle.bumpMap || null;
-                mat.bumpScale = 0.025;
-                it.textured = true;
+              if (pouredTex && !isTransparent) {
+                mat.map = pouredTex;
+                mat.color.set('#FFFFFF');
+              } else {
+                mat.map = null;
+                mat.color.copy(targetColor);
               }
               if (mat.emissive) {
                 mat.emissive.copy(it.origEmissive);
@@ -1178,7 +1190,9 @@ export class CadGeometryEngine {
             const startAt = count <= 1 ? 0 : (idx / (count - 1)) * (1 - span);
             const localT = clamp((t - startAt) / span, 0, 1);
             const mat = it.mesh.material;
+            const isTransparent = Boolean(mat.transparent && (mat.opacity ?? 1) < 0.95);
             if (localT <= 0.001) {
+              mat.map = null;
               mat.color.copy(it.startColor);
               mat.roughness = it.startRoughness;
               mat.metalness = it.startMetalness;
@@ -1193,14 +1207,14 @@ export class CadGeometryEngine {
               activeItem = it;
             }
             const e = easeOutCubic(localT);
-            mat.color.lerpColors(it.startColor, targetColor, e);
             mat.roughness = it.startRoughness + (targetRoughness - it.startRoughness) * e;
             mat.metalness = it.startMetalness + (targetMetalness - it.startMetalness) * e;
-            if (localT >= 0.28 && texBundle?.map && !it.textured && !(mat.transparent && (mat.opacity ?? 1) < 0.95)) {
-              mat.map = texBundle.map;
-              mat.bumpMap = texBundle.bumpMap || null;
-              mat.bumpScale = 0.025;
-              it.textured = true;
+            if (localT >= 0.88 && pouredTex && !isTransparent) {
+              mat.map = pouredTex;
+              mat.color.set('#FFFFFF');
+            } else {
+              mat.map = null;
+              mat.color.lerpColors(it.startColor, targetColor, e);
             }
             if (mat.emissive) {
               if (localT >= 0.99) {
@@ -1208,7 +1222,7 @@ export class CadGeometryEngine {
                 mat.emissiveIntensity = it.origEmissiveInt;
               } else {
                 mat.emissive.copy(sweepEmissive);
-                mat.emissiveIntensity = Math.sin(localT * Math.PI) * 0.24;
+                mat.emissiveIntensity = Math.sin(localT * Math.PI) * 0.14;
               }
             }
             mat.needsUpdate = true;
@@ -1990,20 +2004,16 @@ export class CadGeometryEngine {
           const tag = String(el?.tag || '');
           const kind = String(el?.kind || '');
           const mk = String(el?.matKind || '');
-          if (tag === 'gate_pillar' || pid === 'gate') return 'gateFence';
+          if (mk === 'emissive' || mk === 'water' || mk === 'foliage' || mk === 'soil') return null;
+          if (tag === 'gate_pillar' || pid === 'gate' || pid === 'frame') return 'gateFence';
           if (pid === 'wall') return 'walls';
           if (pid === 'roof' || kind === 'hip_roof' || kind === 'gable_roof') return 'roof';
           if (pid === 'door') return 'mainDoor';
-          if (pid === 'window' || pid === 'frame') return 'windows';
+          if (pid === 'window') return 'windows';
           if (pid === 'railing') return 'railing';
-          if (pid === 'slab' && Number(el?.floor ?? 1) >= 2) return 'balcony';
-          if (
-            ['louvers', 'cornice', 'soffit', 'column', 'facade', 'pergola'].includes(pid) ||
-            (pid === 'plinth' && Number(el?.floor ?? 0) >= 1)
-          ) {
-            return 'facade';
-          }
-          if (['greenery', 'water', 'planter', 'plinth', 'slab'].includes(pid) || mk === 'yard') return 'garden';
+          if (pid === 'slab' || pid === 'cornice') return 'balcony';
+          if (['louvers', 'soffit', 'column', 'facade', 'pergola'].includes(pid)) return 'facade';
+          if (['plinth', 'planter'].includes(pid) || mk === 'yard') return 'garden';
           return null;
         };
         const applyRawDeferredIfNeeded = (targetKey, mesh) => {

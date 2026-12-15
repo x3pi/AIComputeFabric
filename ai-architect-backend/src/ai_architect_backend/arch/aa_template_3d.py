@@ -3280,8 +3280,9 @@ def refresh_spec_blueprint_3d(spec: dict[str, Any]) -> dict[str, Any]:
                 ("walls", ("wall", "walls")),
                 ("facade", ("facade", "louvers")),
                 ("roof", ("roof",)),
-                ("balcony", ("slab",)),
+                ("balcony", ("slab", "cornice")),
                 ("mainDoor", ("mainDoor",)),
+                ("windows", ("frame",)),
                 ("gateFence", ("frame",)),
             ):
                 hx = (pm.get(src_k) or {}).get("colorHex")

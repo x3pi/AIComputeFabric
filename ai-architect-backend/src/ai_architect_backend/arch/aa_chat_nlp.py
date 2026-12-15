@@ -19,6 +19,18 @@ def _norm(s: str) -> str:
     return "".join(c for c in t if unicodedata.category(c) != "Mn").lower().strip()
 
 
+_ACCENTED_COLOR_RULES: tuple[tuple[re.Pattern[str], tuple[str, str]], ...] = (
+    (re.compile(r"(?:^|\W)(?:đỏ\s+đô|đỏ\s+rượu|đỏ\s+đậm)(?=$|\W)", re.IGNORECASE), ("#8E1C22", "đỏ đô")),
+    (re.compile(r"(?:^|\W)(?:đỏ\s+gạch|đỏ\s+đất|đỏ\s+ngói)(?=$|\W)", re.IGNORECASE), ("#B83B2A", "đỏ gạch")),
+    (re.compile(r"(?:^|\W)(?:đỏ\s+tươi|đỏ|red)(?=$|\W)", re.IGNORECASE), ("#D62828", "đỏ")),
+    (re.compile(r"(?:^|\W)(?:xanh\s+dương|xanh\s+biển|xanh\s+lam|blue)(?=$|\W)", re.IGNORECASE), ("#2563EB", "xanh dương")),
+    (re.compile(r"(?:^|\W)(?:xanh\s+navy|xanh\s+đậm|navy)(?=$|\W)", re.IGNORECASE), ("#1E3A5F", "xanh navy")),
+    (re.compile(r"(?:^|\W)(?:xanh\s+lá|xanh\s+lục|xanh\s+ngọc)(?=$|\W)", re.IGNORECASE), ("#2E7D32", "xanh lá")),
+    (re.compile(r"(?:^|\W)(?:màu\s+cam|cam\s+đất|orange)(?=$|\W)", re.IGNORECASE), ("#E06B2B", "cam")),
+    (re.compile(r"(?:^|\W)(?:màu\s+hồng|hồng\s+phấn|pink)(?=$|\W)", re.IGNORECASE), ("#E58A9B", "hồng")),
+    (re.compile(r"(?:^|\W)(?:màu\s+tím|purple)(?=$|\W)", re.IGNORECASE), ("#6B4E8A", "tím")),
+)
+
 _COLOR_MAP = [
     (("kem", "sua", "cream", "beige"), ("#F4EFE6", "kem sáng")),
     (("trang", "white", "ngoc trai"), ("#F7F5F0", "trắng ngọc trai")),
@@ -130,16 +142,20 @@ def _parse_ops_from_vietnamese(message: str, spec: dict) -> tuple[list[dict], di
 
     # 2. Target part detection
     target_part = "walls"
-    if any(k in n for k in ("mat tien", "facade", "op da", "gach the", "lam go")):
+    if any(k in n for k in ("mat tien", "facade", "op da", "gach the")) or ("lam go" in n and "bo lam go" not in n):
         target_part = "facade"
     elif any(k in n for k in ("cua chinh", "cua di", "cua go")):
         target_part = "mainDoor"
     elif "cua so" in n:
         target_part = "windows"
-    elif any(k in n for k in ("lan can", "ban cong")):
+    elif "lan can" in n:
         target_part = "railing"
-    elif any(k in n for k in ("cong", "hang rao")):
+    elif "ban cong" in n:
+        target_part = "balcony"
+    elif re.search(r"(?:^|\W)(?:cong|hang rao)(?:$|\W)", n) and not any(k in n for k in ("bo cong", "goc cong", "uon cong")):
         target_part = "gateFence"
+    elif re.search(r"(?:^|\W)san vuon(?:$|\W)", n):
+        target_part = "garden"
     elif "mai" in n and not ops:
         target_part = "roof"
 
@@ -172,12 +188,22 @@ def _parse_ops_from_vietnamese(message: str, spec: dict) -> tuple[list[dict], di
     elif "giam 1 tang" in n or "bot 1 tang" in n:
         extra["target_floors"] = max(1, cur_floors - 1)
 
-    # 6. Color / Material detection
-    for kws, (hex_code, lbl) in _COLOR_MAP:
-        if any(k in n for k in kws):
-            ops.append({"op": "set_part_material", "part_id": target_part, "hex": hex_code})
-            extra["color_label"] = lbl
+    # 6. Color / Material detection (check accent-sensitive hues like "đỏ" before accent-stripped map)
+    raw_nfc_low = unicodedata.normalize("NFC", raw).lower()
+    matched_color = None
+    for pat, pair in _ACCENTED_COLOR_RULES:
+        if pat.search(raw_nfc_low):
+            matched_color = pair
             break
+    if not matched_color:
+        for kws, pair in _COLOR_MAP:
+            if any(k in n for k in kws):
+                matched_color = pair
+                break
+    if matched_color:
+        hex_code, lbl = matched_color
+        ops.append({"op": "set_part_material", "part_id": target_part, "hex": hex_code})
+        extra["color_label"] = lbl
 
     if "op da" in n or "da tu nhien" in n or "marble" in n:
         ops.append({"op": "set_part_material", "part_id": "facade", "materialId": "stone-marble-white", "hex": "#F1ECE1"})

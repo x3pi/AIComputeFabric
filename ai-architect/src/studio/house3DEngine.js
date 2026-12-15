@@ -1263,6 +1263,7 @@ export class House3DEngine {
       interior: 'interior',
     };
     const intrinsicMatKinds = new Set(['yard', 'foliage', 'soil', 'water', 'emissive', 'metal', 'container', 'frame', 'stone']);
+    const alwaysIntrinsicMatKinds = new Set(['emissive', 'water', 'foliage', 'soil']);
     const pal = bp.palette || {};
     const modifiedParts = state.studio?.modifiedParts || {};
 
@@ -1280,8 +1281,9 @@ export class House3DEngine {
         ? this.gardenGroup
         : floorMap.get(Math.max(1, Math.min(floors, fl))) || this.floorGroups[0];
 
+      const isAlwaysIntrinsic = alwaysIntrinsicMatKinds.has(matKind);
       const userModifiedThis = Boolean(modifiedParts[studioPartId]);
-      const preserveIntrinsic = !userModifiedThis && (Boolean(el.intrinsic) || intrinsicMatKinds.has(matKind));
+      const preserveIntrinsic = isAlwaysIntrinsic || (!userModifiedThis && (Boolean(el.intrinsic) || intrinsicMatKinds.has(matKind)));
 
       const obj = buildBlueprintElementObject(el, bp, {
         makeMaterial: (k, override) => this._makeBlueprintMat(k, pal, override),
@@ -1290,6 +1292,9 @@ export class House3DEngine {
         },
         onElementMesh: (_elem, mesh) => {
           const clickable = matKind !== 'emissive' && matKind !== 'yard';
+          if (isAlwaysIntrinsic) {
+            mesh.userData.alwaysIntrinsic = true;
+          }
           this._registerPartMesh(studioPartId, mesh, clickable, preserveIntrinsic);
         },
       });
@@ -3029,6 +3034,7 @@ export class House3DEngine {
 
   _applyMaterials(state) {
     const partMaterials = state.studio?.partMaterials || {};
+    const modifiedParts = state.studio?.modifiedParts || {};
     const boqTargets = this._getActiveBoqTargets(state);
     const isXray =
       state.currentStage === 7 ||
@@ -3041,6 +3047,7 @@ export class House3DEngine {
       if (partId.startsWith('struct:') || partId.startsWith('mep:')) return;
       const cfg = partMaterials[partId];
       const matDef = cfg ? findMaterialDef(cfg.materialId) : null;
+      const userModifiedThis = Boolean(modifiedParts[partId]);
 
       meshes.forEach((mesh) => {
         const mat = mesh.material;
@@ -3084,7 +3091,7 @@ export class House3DEngine {
           return;
         }
 
-        if (mesh.userData.preserveIntrinsicMaterial) {
+        if (mesh.userData.preserveIntrinsicMaterial && (!userModifiedThis || mesh.userData.alwaysIntrinsic)) {
           const orig = mesh.userData._intrinsicMatProps;
           if (orig) {
             if (mat.color) mat.color.setHex(orig.color);
@@ -3107,23 +3114,37 @@ export class House3DEngine {
             partId === 'windows' ||
             (partId === 'railing' && railingIsGlass) ||
             matDef.isGlass;
+          const effectiveHex = cfg.colorHex || matDef.colorHex;
           const tex = getThreeTextureForMaterial(
-            { ...matDef, colorHex: cfg.colorHex || matDef.colorHex },
+            { ...matDef, colorHex: effectiveHex },
             cfg.textureScale || matDef.textureScale || 2,
             this.maxAnisotropy,
             THREE
           );
-          mat.map = matDef.isGlass ? null : tex;
+          mat.map = isGlassPart || matDef.isGlass ? null : tex;
           const baseGlassColor =
             partId === 'windows' && matDef.isGlass && (!cfg.colorHex || cfg.colorHex.toUpperCase() === (matDef.colorHex || '').toUpperCase())
               ? '#243544'
-              : (cfg.colorHex || matDef.colorHex);
-          mat.color.set(matDef.customImageUrl ? '#FFFFFF' : baseGlassColor);
+              : effectiveHex;
+          // CanvasTexture already bakes `effectiveHex` in sRGB; multiplying by `effectiveHex` again double-darkens saturated hues
+          mat.color.set(mat.map ? '#FFFFFF' : baseGlassColor);
+          const rawMetalness = isGlassPart
+            ? Math.max(0.32, cfg.metalness ?? matDef.metalness ?? 0.35)
+            : (cfg.metalness ?? matDef.metalness ?? 0.06);
+          const hasCustomTint = Boolean(
+            cfg.colorHex && matDef.colorHex && cfg.colorHex.toUpperCase() !== matDef.colorHex.toUpperCase()
+          );
           mat.roughness = isGlassPart ? Math.min(0.14, cfg.roughness ?? matDef.roughness ?? 0.1) : (cfg.roughness ?? matDef.roughness ?? 0.6);
-          mat.metalness = isGlassPart ? Math.max(0.32, cfg.metalness ?? matDef.metalness ?? 0.35) : (cfg.metalness ?? matDef.metalness ?? 0.06);
+          mat.metalness = !isGlassPart && userModifiedThis && hasCustomTint ? Math.min(rawMetalness, 0.35) : rawMetalness;
           mat.transparent = isGlassPart;
           mat.opacity = partId === 'railing' && railingIsGlass ? 0.38 : partId === 'windows' ? 0.44 : isGlassPart ? 0.56 : 1;
           mat.depthWrite = !isGlassPart;
+          mat.needsUpdate = true;
+        } else if (cfg && cfg.colorHex && mat.isMeshStandardMaterial) {
+          mat.map = null;
+          mat.color.set(cfg.colorHex);
+          mat.roughness = cfg.roughness ?? 0.62;
+          mat.metalness = Math.min(cfg.metalness ?? 0.08, 0.35);
           mat.needsUpdate = true;
         } else if (mesh.userData._baseMatProps) {
           const base = mesh.userData._baseMatProps;
