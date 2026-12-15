@@ -858,6 +858,8 @@ export function initChatController(els, showcaseController, onStartDesign) {
       autoResizeTextarea();
 
       const isLiveCfTextChat =
+        !result.isFirstPrompt &&
+        !result.triggerHeavyTaskPrompt &&
         preState.cadfabric?.active &&
         preState.cadfabric?.projectId &&
         preState.viewMode === 'workspace' &&
@@ -866,6 +868,10 @@ export function initChatController(els, showcaseController, onStartDesign) {
         !(result.attachments && result.attachments.length > 0);
 
       if (isLiveCfTextChat) {
+        const pendingMsg = architectStore.addAssistantMessage(
+          'Đang phân tích yêu cầu và cập nhật mô hình BIM...',
+          { badge: 'AI Architect', allowRepeat: true }
+        );
         cadfabricService
           .chatEdit(preState.cadfabric.projectId, {
             rev: preState.cadfabric.rev || 'rev1',
@@ -873,23 +879,43 @@ export function initChatController(els, showcaseController, onStartDesign) {
             stageId: preState.currentStage,
           })
           .then((res) => {
-            if (res?.bundle) {
+            const hasMutation =
+              !res?.isQuestion &&
+              ((res?.diffSummary?.length || 0) > 0 ||
+                (res?.appliedOps?.length || 0) > 0 ||
+                Boolean(res?.createdRevision));
+            if (res?.bundle && hasMutation) {
               architectStore.syncCadFabricMutation(res.bundle);
             }
             if (res?.createdRevision) {
               window.dispatchEvent(new CustomEvent('cadfabric:revisions-changed'));
             }
-            if (res?.replyVi) {
-              architectStore.addAssistantMessage(res.replyVi, {
-                badge: res.ok === false ? 'AI Architect Guard' : 'AI Architect Live Chat',
+            const replyText =
+              res?.replyVi || 'Đã xử lý yêu cầu trên mô hình OpenBIM AI Architect.';
+            const badgeText = res?.ok === false ? 'AI Architect · Khóa BIM' : 'AI Architect';
+            if (pendingMsg?.id) {
+              architectStore.updateMessage(pendingMsg.id, {
+                text: replyText,
+                badge: badgeText,
+              });
+            } else {
+              architectStore.addAssistantMessage(replyText, {
+                badge: badgeText,
               });
             }
-            if (res?.ok !== false) {
+            if (res?.ok !== false && hasMutation) {
               window.dispatchEvent(new CustomEvent('studio:pulse-part-scan', { detail: { partId: activePart } }));
             }
           })
           .catch((err) => {
-            architectStore.showToast(err?.message || 'Không thể xử lý lệnh chat AI Architect');
+            const errMsg = err?.message || 'Không thể xử lý lệnh chat AI Architect';
+            if (pendingMsg?.id) {
+              architectStore.updateMessage(pendingMsg.id, {
+                text: `Không thể xử lý yêu cầu: ${errMsg}`,
+                badge: 'AI Architect',
+              });
+            }
+            architectStore.showToast(errMsg);
           });
       }
 

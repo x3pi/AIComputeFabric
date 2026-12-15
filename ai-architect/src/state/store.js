@@ -1911,6 +1911,22 @@ class ArchitectStore {
     return msg;
   }
 
+  updateMessage(messageId, patch = {}) {
+    if (!messageId) return null;
+    let updatedMsg = null;
+    const nextMessages = this.state.messages.map((m) => {
+      if (m.id === messageId) {
+        updatedMsg = { ...m, ...patch };
+        return updatedMsg;
+      }
+      return m;
+    });
+    if (updatedMsg) {
+      this.setState({ messages: nextMessages });
+    }
+    return updatedMsg;
+  }
+
   /**
    * Helper: syncs resolved 11-group template architecture into Stage 02 exterior & 3D Studio materials
    * WITHOUT ever mutating user's confirmed `requirements` (land dimensions, floors, bedrooms, etc.).

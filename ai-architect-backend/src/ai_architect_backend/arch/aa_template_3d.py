@@ -1036,12 +1036,14 @@ def _add_arched_header_trim(
     *,
     floor: int = 1,
     with_pilasters: bool = True,
+    with_arches: bool = True,
 ) -> None:
     """Add stepped classical/Indochine arch header molding + keystone + 3-part flanked pilasters."""
     arch_y = y0 + bay_h - 0.18
-    elems.append(_box("cornice", "cornice", cx, arch_y, cz + 0.02, bay_w + 0.26, 0.12, 0.14, floor=floor, tag="arch_trim", intrinsic=True))
-    elems.append(_box("cornice", "cornice", cx, arch_y + 0.12, cz + 0.03, bay_w * 0.72, 0.12, 0.16, floor=floor, tag="arch_trim", intrinsic=True))
-    elems.append(_box("cornice", "cornice", cx, arch_y + 0.24, cz + 0.04, max(0.24, bay_w * 0.24), 0.16, 0.19, floor=floor, tag="arch_trim", intrinsic=True))
+    if with_arches:
+        elems.append(_box("cornice", "cornice", cx, arch_y, cz + 0.02, bay_w + 0.26, 0.12, 0.14, floor=floor, tag="arch_trim", intrinsic=True))
+        elems.append(_box("cornice", "cornice", cx, arch_y + 0.12, cz + 0.03, bay_w * 0.72, 0.12, 0.16, floor=floor, tag="arch_trim", intrinsic=True))
+        elems.append(_box("cornice", "cornice", cx, arch_y + 0.24, cz + 0.04, max(0.24, bay_w * 0.24), 0.16, 0.19, floor=floor, tag="arch_trim", intrinsic=True))
     if with_pilasters:
         offset = bay_w * 0.5 + 0.18
         pil_h = max(1.4, bay_h + 0.12)
@@ -2101,13 +2103,19 @@ def _apply_architectural_plan_details(
     existing_pids = {str(e.get("partId") or "") for e in elems}
 
     portico_col = str(fc.get("portico_columns") or "none").lower()
-    if portico_col != "none" and "portico_column" not in existing_tags and "column" not in existing_pids:
+    has_portico_col = any(
+        e.get("partId") == "column" and e.get("tag") != "gate_pillar" and int(e.get("floor") or 1) == 1
+        for e in elems
+    )
+    if portico_col != "none" and "portico_column" not in existing_tags and not has_portico_col:
         _add_portico_columns(elems, cx, plinth_y, z_front + 0.55, sx, floor_h - 0.16, style=portico_col, floor=1)
 
-    if fc.get("has_cornices") and "floor_cornice" not in existing_tags:
+    if (fc.get("has_cornices") or fc.get("has_cornice_moldings")) and "floor_cornice" not in existing_tags:
         _add_cornice_bands(elems, cx, cz, sx, sz, floors, floor_h, plinth_y=plinth_y)
 
-    if (fc.get("has_arches") or fc.get("has_pilasters")) and "arch_trim" not in existing_tags:
+    want_arch = bool(fc.get("has_arches")) and "arch_trim" not in existing_tags
+    want_pilaster = bool(fc.get("has_pilasters")) and "facade_pilaster" not in existing_tags
+    if want_arch or want_pilaster:
         for f in range(1, floors + 1):
             fy = plinth_y + (f - 1) * floor_h
             _add_arched_header_trim(
@@ -2118,7 +2126,8 @@ def _apply_architectural_plan_details(
                 min(sx * 0.54, 2.8),
                 floor_h - 0.45,
                 floor=f,
-                with_pilasters=bool(fc.get("has_pilasters", True)),
+                with_pilasters=want_pilaster,
+                with_arches=want_arch,
             )
 
     if fc.get("has_ground_stone") and "ground_stone" not in existing_tags:
@@ -2870,9 +2879,10 @@ def compile_template_3d_blueprint(
     cv_info = ctx_in.get("cv_info") or {}
     ai_syn = ctx_in.get("ai_synthesis") or {}
     build_plan = (
-        ctx_in.get("build_plan")
+        (spec.get("architectural_plan", {}).get("build_plan") if isinstance(spec.get("architectural_plan"), dict) else None)
+        or ctx_in.get("build_plan")
+        or (ctx_in.get("architectural_plan") if isinstance(ctx_in.get("architectural_plan"), dict) else None)
         or (ai_syn.get("build_plan") if isinstance(ai_syn.get("build_plan"), dict) else None)
-        or (spec.get("architectural_plan", {}).get("build_plan") if isinstance(spec.get("architectural_plan"), dict) else None)
         or {}
     )
     bp_roof = build_plan.get("roof") if isinstance(build_plan.get("roof"), dict) else {}
@@ -2966,6 +2976,20 @@ def compile_template_3d_blueprint(
     }
     builder = _ARCHETYPE_BUILDERS.get(arch_id, _build_townhouse_left_fin)
     elems = builder(build_ctx)
+
+    # Honor explicit negative overrides from chat/plan updates on top of base archetype
+    if bp_fc.get("has_wood_louvers") is False:
+        elems = [e for e in elems if e.get("partId") != "louvers"]
+    if bp_fc.get("has_canopy") is False:
+        elems = [e for e in elems if e.get("tag") not in ("cantilever_slab", "canopy", "awning")]
+    if "portico_columns" in bp_fc and str(bp_fc.get("portico_columns") or "").lower() == "none":
+        elems = [e for e in elems if e.get("tag") != "portico_column"]
+    if bp_fc.get("has_cornices") is False:
+        elems = [e for e in elems if e.get("tag") != "floor_cornice"]
+    if bp_fc.get("has_arches") is False:
+        elems = [e for e in elems if e.get("tag") != "arch_trim"]
+    if bp_fc.get("has_pergola") is False:
+        elems = [e for e in elems if e.get("partId") != "pergola"]
 
     # Apply exterior extras, AI synthesis flags, and Stage 05 parametric details
     extras_raw = ext.get("extras")
