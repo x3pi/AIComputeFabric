@@ -1601,20 +1601,13 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         c.setFont(f_bld, 6.2)
         c.drawString(sx_0 + D * sc_sec + 6, zp + 1.5, f"{_fmt_elev(z0)} ({st['id']})")
 
-    sky_fe = next((f for f in (spec.get("facade_elements") or []) if f.get("kind") == "skylight"), None)
-    if sky_fe:
-        z_roof_p = sy_0 + z_roof_base * sc_sec
-        sy_a, sy_b = sky_fe["bbox_min_mm"][1], sky_fe["bbox_max_mm"][1]
-        c.setStrokeColor(colors.HexColor("#0284C7"))
-        c.setFillColor(colors.HexColor("#BAE6FD"))
-        c.rect(sx_0 + sy_a * sc_sec, z_roof_p + 8, (sy_b - sy_a) * sc_sec, 5, fill=1, stroke=1)
-        c.setFillColor(colors.HexColor("#0F172A"))
-        c.setFont(f_bld, 7.0)
-        c.drawCentredString(sx_0 + ((sy_a + sy_b) * 0.5) * sc_sec, z_roof_p + 18, "Mái kính cường lực Giếng trời")
-    if any(k in rk_el for k in ("nhật", "japanese", "hip", "thái", "thai", "ngói", "gable", "mansard")):
+    is_pitched_s = any(k in rk_el for k in ("nhật", "japanese", "hip", "thái", "thai", "ngói", "gable", "mansard"))
+    roof_top_pt = sy_0 + z_roof_base * sc_sec
+    if is_pitched_s:
         z_sec_top = sy_0 + total_h_mm * sc_sec
         slope_pct_s = float(spec.get("roof_slope_pct") or 38.0)
         rh_sec_pt = min(2800.0, max(900.0, (W * 0.5 + 450.0) * max(18.0, slope_pct_s) / 100.0)) * sc_sec
+        roof_top_pt = z_sec_top + rh_sec_pt
         r_x0 = sx_0 + (front_sb_mm - 450.0) * sc_sec
         r_x1 = sx_0 + (D - rear_sb + 450.0) * sc_sec
         r_xm = (r_x0 + r_x1) * 0.5
@@ -1622,11 +1615,32 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         c.setStrokeColor(colors.HexColor("#0F172A"))
         ps_r = c.beginPath()
         ps_r.moveTo(r_x0, z_sec_top)
-        ps_r.lineTo(r_x0 + (r_x1 - r_x0) * 0.22 if any(k in rk_el for k in ("nhật", "japanese", "hip", "mansard")) else r_xm, z_sec_top + rh_sec_pt)
-        ps_r.lineTo(r_x1 - (r_x1 - r_x0) * 0.22 if any(k in rk_el for k in ("nhật", "japanese", "hip", "mansard")) else r_xm, z_sec_top + rh_sec_pt)
+        ps_r.lineTo(r_x0 + (r_x1 - r_x0) * 0.22 if any(k in rk_el for k in ("nhật", "japanese", "hip", "mansard")) else r_xm, roof_top_pt)
+        ps_r.lineTo(r_x1 - (r_x1 - r_x0) * 0.22 if any(k in rk_el for k in ("nhật", "japanese", "hip", "mansard")) else r_xm, roof_top_pt)
         ps_r.lineTo(r_x1, z_sec_top)
         ps_r.close()
         c.drawPath(ps_r, fill=1, stroke=1)
+    sky_fe = next((f for f in (spec.get("facade_elements") or []) if f.get("kind") == "skylight"), None)
+    if sky_fe:
+        z_roof_p = sy_0 + z_roof_base * sc_sec
+        sy_a, sy_b = sky_fe["bbox_min_mm"][1], sky_fe["bbox_max_mm"][1]
+        sky_xc = sx_0 + ((sy_a + sy_b) * 0.5) * sc_sec
+        if is_pitched_s:
+            # Draw shaft leader through roof void and place glazed skylight louver & label clearly above ridge
+            c.saveState()
+            c.setStrokeColor(colors.HexColor("#0284C7"))
+            c.setDash(2, 2)
+            c.line(sky_xc, z_roof_p + 2, sky_xc, roof_top_pt + 2)
+            c.restoreState()
+            z_glass = roof_top_pt + 2
+        else:
+            z_glass = z_roof_p + 8
+        c.setStrokeColor(colors.HexColor("#0284C7"))
+        c.setFillColor(colors.HexColor("#BAE6FD"))
+        c.rect(sx_0 + sy_a * sc_sec, z_glass, (sy_b - sy_a) * sc_sec, 5, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont(f_bld, 7.0)
+        c.drawCentredString(sky_xc, z_glass + 10, "Mái kính cường lực Giếng trời")
     if rear_sb >= 800:
         c.setFont(f_reg, 6.5)
         c.setFillColor(colors.HexColor("#0F172A"))
@@ -1795,7 +1809,14 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
             c.line(ox_r, oy_r + rd_p, ox_r + inset_x, cy_r)
             c.line(ox_r + rw_p, oy_r, ox_r + rw_p - inset_x, cy_r)
             c.line(ox_r + rw_p, oy_r + rd_p, ox_r + rw_p - inset_x, cy_r)
-    # Drainage arrows & rainwater downspouts (Ø90)
+    # Drainage diagonal slope valleys & rainwater downspouts (Ø90)
+    if not (is_hip or is_gable):
+        c.setStrokeColor(colors.HexColor("#94A3B8"))
+        c.setLineWidth(0.55)
+        c.setDash(3, 2)
+        c.line(ox_r, oy_r, ox_r + rw_p, oy_r + rd_p)
+        c.line(ox_r + rw_p, oy_r, ox_r, oy_r + rd_p)
+        c.setDash()
     c.setStrokeColor(colors.HexColor("#0284C7"))
     c.setFillColor(colors.HexColor("#0284C7"))
     c.setFont(f_bld, 7.2)
@@ -1892,12 +1913,21 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         pst.close()
         c.setFillColor(colors.HexColor("#CBD5E1"))
         c.drawPath(pst, fill=1, stroke=1)
-        # Handrail at 950mm height
+        # Handrail at 950mm height + elevation markers
         c.setStrokeColor(colors.HexColor("#0284C7"))
         c.setLineWidth(1.3)
         hr_pt = 950.0 * sc_sec_st
         c.line(sec_x, sec_y + hr_pt, land_x, land_y + hr_pt)
         c.line(land_x, land_y + hr_pt, land_x + 900.0 * sc_sec_st, land_y + hr_pt)
+        c.setStrokeColor(colors.HexColor("#64748B"))
+        c.setDash(3, 2)
+        c.line(sec_x - 16, sec_y, land_x + 900.0 * sc_sec_st + 24, sec_y)
+        c.line(sec_x - 16, land_y, land_x + 900.0 * sc_sec_st + 24, land_y)
+        c.setDash()
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont(f_bld, 6.4)
+        c.drawString(land_x + 900.0 * sc_sec_st + 4, sec_y + 2, "Cốt sàn xuất phát")
+        c.drawString(land_x + 900.0 * sc_sec_st + 4, land_y + 2, f"+{fl1_n * riser_h / 1000:.2f}m (Chiếu nghỉ)")
         c.setFillColor(colors.HexColor("#0F172A"))
         c.setFont(f_bld, 9.0)
         c.drawString(sec_x, sec_y - 34, "MẶT CẮT BẬC THANG & BẢN ĐAN BTCT DÀY 120MM")
@@ -1942,16 +1972,18 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
                     w_ox + (fpx - wx0_r) * sc_wc, w_oy + (fpy - wy0_r) * sc_wc, fw_w, fd_w,
                     rot_deg=float(fx.get("rot_deg", 0)), f_reg=f_reg, f_bld=f_bld,
                 )
-        # Floor drain + slope lines
-        fd_x, fd_y = w_ox + ww_r * 0.78 * sc_wc, w_oy + wd_r * 0.22 * sc_wc
+        # Floor drain + slope lines (label kept strictly inside room!)
+        fd_x, fd_y = w_ox + ww_r * 0.78 * sc_wc, w_oy + wd_r * 0.20 * sc_wc
         c.setStrokeColor(colors.HexColor("#0284C7"))
         c.circle(fd_x, fd_y, 5.5, fill=0, stroke=1)
-        c.setFont(f_reg, 6.8)
+        c.line(w_ox + 6, w_oy + wd_r * sc_wc - 6, fd_x - 4, fd_y + 4)
+        c.line(w_ox + 6, w_oy + 6, fd_x - 4, fd_y - 4)
+        c.setFont(f_reg, 6.4)
         c.setFillColor(colors.HexColor("#0F172A"))
-        c.drawString(fd_x + 8, fd_y - 3, "Phễu thu Ø60 (i=1.5%)")
+        c.drawRightString(fd_x - 8, fd_y - 2, "Phễu Ø60 (i=1.5%)")
         c.setFont(f_bld, 9.0)
         c.drawCentredString(w_ox + ww_r * sc_wc * 0.5, w_oy - 22, f"MẶT BẰNG WC {int(round(ww_r))}×{int(round(wd_r))} mm ({wc_sp['storey_id']})")
-        # Right panel: wall tiling & waterproofing elevation specification
+        # Right panel: wall tiling & waterproofing elevation specification + section diagram
         c.drawString(500, 680, "CHI TIẾT MẶT CẮT CHỐNG THẤM & ỐP LÁT WC:")
         c.setFont(f_reg, 8.0)
         wc_notes = [
@@ -1963,6 +1995,26 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         ]
         for wni, wnt in enumerate(wc_notes):
             c.drawString(500, 654 - wni * 18, wnt)
+        # Sunken WC slab & waterproofing upstand diagram below notes
+        dx_wc, dy_wc = 515.0, 290.0
+        c.setStrokeColor(colors.HexColor("#334155"))
+        c.rect(500, 235, 405, 300, fill=0, stroke=1)
+        c.setFillColor(colors.HexColor("#475569"))
+        c.rect(dx_wc, dy_wc + 28, 70, 26, fill=1, stroke=1)
+        c.rect(dx_wc + 70, dy_wc, 26, 54, fill=1, stroke=1)
+        c.rect(dx_wc + 96, dy_wc, 195, 26, fill=1, stroke=1)
+        c.rect(dx_wc + 291, dy_wc, 22, 190, fill=1, stroke=1)
+        c.setStrokeColor(colors.HexColor("#DC2626"))
+        c.setLineWidth(2.2)
+        c.line(dx_wc + 96, dy_wc + 28, dx_wc + 289, dy_wc + 28)
+        c.line(dx_wc + 289, dy_wc + 28, dx_wc + 289, dy_wc + 125)
+        c.setLineWidth(0.9)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont(f_bld, 7.6)
+        c.drawString(dx_wc, dy_wc - 26, "MẶT CẮT CẤU TẠO SÀN ÂM WC (-50mm) & MÀNG CHỐNG THẤM VÉN +300mm")
+        c.setFont(f_reg, 6.8)
+        c.drawString(dx_wc + 106, dy_wc + 42, "← Vữa tạo dốc i=1.5% + Màng chống thấm (đỏ)")
+        c.drawString(dx_wc + 106, dy_wc + 96, "← Gạch ốp tường 300×600 cao +2400mm")
         c.showPage()
 
     append_mep_and_struct_pdf_sheets(c, spec, _draw_title_block, f_reg, f_bld)

@@ -280,3 +280,209 @@ def export_bcfzip(issues: list[dict[str, Any]], spec: dict[str, Any], out_bcf_pa
             topics_written += 1
 
     return {"bcf_path": out_bcf_path, "topics": topics_written}
+
+
+def export_technical_submittal_pdf(
+    spec: dict[str, Any],
+    qto_data: dict[str, Any] | None,
+    check_data: dict[str, Any] | None,
+    out_pdf_path: str,
+    company_dir: str | None = None,
+) -> dict[str, Any]:
+    """Generate an A4 Technical Design Narrative + Door/Window/Equipment Submittal PDF."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas as pdf_canvas
+
+    from .drawings_2d import _register_pdf_fonts
+    from .lib_store import load_catalog
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_pdf_path)), exist_ok=True)
+    f_reg, f_bld = _register_pdf_fonts()
+    cat = load_catalog(company_dir)["items"]
+
+    pw, ph = A4  # 595.27 x 841.89 pt
+    c = pdf_canvas.Canvas(out_pdf_path, pagesize=A4)
+
+    site = spec.get("site") or {}
+    w_m = float(site.get("width_mm") or 5000.0) / 1000.0
+    d_m = float(site.get("depth_mm") or 16000.0) / 1000.0
+    front_sb_m = float(site.get("front_setback_mm") or 0.0) / 1000.0
+    rear_sb_m = float(site.get("rear_setback_mm") or 1500.0) / 1000.0
+    non_roof = [s for s in (spec.get("storeys") or []) if not s.get("is_roof") and str(s.get("id", "")).upper() != "ROOF"]
+    areas = (qto_data or {}).get("areas") or {}
+    bp = spec.get("blueprint_3d") if isinstance(spec.get("blueprint_3d"), dict) else {}
+    sync_p = bp.get("syncParams") if isinstance(bp.get("syncParams"), dict) else {}
+    proj_name = str(spec.get("name") or spec.get("project_id") or "Công trình Nhà ở Dân dụng")
+
+    def _draw_page_header(page_title: str, subtitle: str, page_num: int) -> float:
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.rect(36, ph - 82, pw - 72, 46, fill=1, stroke=0)
+        c.setFillColor(colors.white)
+        c.setFont(f_bld, 12.0)
+        c.drawString(48, ph - 56, page_title)
+        c.setFont(f_reg, 8.2)
+        c.drawString(48, ph - 72, subtitle)
+        c.drawRightString(pw - 48, ph - 72, f"Trang {page_num}")
+        c.setFillColor(colors.HexColor("#475569"))
+        c.setFont(f_reg, 7.2)
+        c.drawString(40, 22, f"AI Architect · Hồ sơ Kỹ thuật & Submittal · {proj_name[:52]}")
+        c.drawRightString(pw - 40, 22, "Chuẩn TCVN 5671:2012 / OpenBIM IFC4")
+        return ph - 102
+
+    # ---- PAGE 1: THUYẾT MINH THIẾT KẾ KỸ THUẬT ----
+    y = _draw_page_header(
+        "THUYẾT MINH THIẾT KẾ KỸ THUẬT & ĐỒNG BỘ MÔ HÌNH",
+        f"Công trình: {proj_name}  |  Khổ đất: {w_m:g} × {d_m:g} m  |  Quy mô: {len(non_roof)} tầng",
+        1,
+    )
+
+    def _section_heading(title: str, y_pos: float) -> float:
+        c.setFillColor(colors.HexColor("#E2E8F0"))
+        c.rect(40, y_pos - 16, pw - 80, 18, fill=1, stroke=0)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont(f_bld, 9.2)
+        c.drawString(46, y_pos - 11, title)
+        return y_pos - 28
+
+    def _kv_line(k_txt: str, v_txt: str, y_pos: float) -> float:
+        c.setFont(f_bld, 8.2)
+        c.setFillColor(colors.HexColor("#1E293B"))
+        c.drawString(48, y_pos, k_txt)
+        c.setFont(f_reg, 8.2)
+        c.setFillColor(colors.HexColor("#334155"))
+        clean_v = v_txt.replace("↔", "<->").replace("≤", "<=").replace("≥", ">=").replace("→", "->")
+        c.drawString(185, y_pos, clean_v[:90])
+        return y_pos - 14
+
+    y = _section_heading("1. THÔNG SỐ QUY HOẠCH & CHỈ TIÊU DIỆN TÍCH (TCVN 5671:2012)", y)
+    gfa = areas.get("gross_floor_area_m2") or "—"
+    nfa = areas.get("net_usable_indoor_m2") or "—"
+    site_a = areas.get("site_area_m2") or round(w_m * d_m, 2)
+    y = _kv_line("Tên công trình:", proj_name, y)
+    y = _kv_line("Kích thước lô đất:", f"Rộng {w_m:.2f} m × Dài {d_m:.2f} m (Tổng {site_a} m²) · Lùi trước {front_sb_m:.2f} m / sau {rear_sb_m:.2f} m", y)
+    y = _kv_line("Tổng diện tích sàn (GFA):", f"{gfa} m²  (Sử dụng hữu ích NFA: {nfa} m²)", y)
+    y = _kv_line("Chiều cao các tầng:", ", ".join(f"{s['id']} (+{float(s['elevation_mm'])/1000:.2f}m, H={float(s['height_mm'])/1000:.2f}m)" for s in non_roof[:5]), y)
+    y = _kv_line("Hệ mái & độ dốc:", f"{spec.get('roof_type') or sync_p.get('roofKind') or 'Mái bằng'} (Độ dốc: {spec.get('roof_slope_pct') or 3}%)", y - 4)
+
+    y = _section_heading("2. GIẢI PHÁP KIẾN TRÚC - KẾT CẤU - CƠ ĐIỆN MEP", y - 6)
+    grade = ((spec.get("structural_presize") or {}).get("assumptions") or {}).get("concrete", "B25")
+    y = _kv_line("Kết cấu chịu lực:", f"Khung cột dầm sàn BTCT cấp bền {grade}; móng đơn/băng sơ bộ theo hồ sơ địa chất.", y)
+    y = _kv_line("Vỏ bao che & Hoàn thiện:", "Tường xây gạch tuynel 110/220mm, chống thấm sàn âm WC -50mm vén tường +300mm.", y)
+    y = _kv_line("Hệ thống Điện (ME-02/03):", "Cáp Cu/XLPE/PVC luồn ống cứng âm tường, át-tô-mát chống giật RCBO 30mA, tiếp địa R ≤ 4Ω.", y)
+    y = _kv_line("Hệ thống Nước (ME-01):", "Cấp nước ống PPR chịu áp PN10-PN20; thoát nước uPVC tách trục phân Ø110 & nước xám Ø90.", y - 4)
+
+    y = _section_heading("3. TRẠNG THÁI ĐỒNG BỘ 2D <-> 3D <-> OPENBIM IFC4", y - 6)
+    passed = (check_data or {}).get("passed")
+    total = (check_data or {}).get("total")
+    gate_str = f"{passed}/{total} cổng quy chuẩn đạt chuẩn" if passed is not None else "Đã kiểm tra hình học & quy chuẩn"
+    y = _kv_line("Kiểm định OpenBIM:", gate_str, y)
+    y = _kv_line("Cấu trúc đồng bộ:", f"2D CAD <-> 3D GLB/Cycles <-> IFC4 ({len(spec.get('openings') or [])} cửa, {len(spec.get('stairs') or [])} thang, {len(spec.get('columns') or [])} cột)", y - 4)
+
+    # Gate summary mini-table
+    gates = (check_data or {}).get("results") or []
+    if gates:
+        y = _section_heading("4. TÓM TẮT KẾT QUẢ KIỂM ĐỊNH KỸ THUẬT", y - 6)
+        for g in gates[:16]:
+            if y < 56:
+                break
+            ok_flag = bool(g.get("ok"))
+            c.setFillColor(colors.HexColor("#059669" if ok_flag else "#DC2626"))
+            c.setFont(f_bld, 7.6)
+            c.drawString(48, y, "[ĐẠT]" if ok_flag else "[LỖI]")
+            c.setFillColor(colors.HexColor("#0F172A"))
+            c.setFont(f_bld, 7.6)
+            c.drawString(82, y, str(g.get("gate") or "")[:32])
+            c.setFont(f_reg, 7.5)
+            c.setFillColor(colors.HexColor("#334155"))
+            g_sum = str(g.get("summary") or "").replace("↔", "<->").replace("≤", "<=").replace("≥", ">=").replace("→", "->")
+            c.drawString(220, y, g_sum[:74])
+            y -= 13
+
+    c.showPage()
+
+    # ---- PAGE 2+: PHIẾU THÔNG SỐ KỸ THUẬT CỬA & THIẾT BỊ (SUBMITTAL SHEETS) ----
+    submittal_rows: list[dict[str, Any]] = []
+    agg: dict[str, dict[str, Any]] = {}
+    for op in spec.get("openings") or []:
+        sku = str(op.get("sku") or op.get("id") or "OPEN-STD")
+        citem = cat.get(sku) or {}
+        key = f"OP:{sku}"
+        row = agg.setdefault(key, {
+            "sku": sku,
+            "name": str(citem.get("name") or f"{op.get('kind', 'Cửa').title()} kiến trúc"),
+            "dims": f"{int(op.get('width_mm') or citem.get('width_mm') or 900)} × {int(op.get('height_mm') or citem.get('height_mm') or 2200)} mm",
+            "storeys": set(),
+            "qty": 0,
+            "spec_note": "Nhôm kính cường lực / phụ kiện đồng bộ" if "win" in sku.lower() or "alu" in sku.lower() or "slide" in sku.lower() else "Gỗ công nghiệp chống ẩm / khóa đồng bộ",
+        })
+        row["storeys"].add(str(op.get("storey_id") or "F1"))
+        row["qty"] += 1
+
+    for fx in spec.get("fixtures") or []:
+        sku = str(fx.get("sku") or fx.get("id") or "FIX-STD")
+        citem = cat.get(sku) or {}
+        bb = citem.get("bbox_mm") or [600, 500, 800]
+        key = f"FX:{sku}"
+        row = agg.setdefault(key, {
+            "sku": sku,
+            "name": str(citem.get("name") or sku),
+            "dims": f"{int(bb[0])} × {int(bb[1])} × {int(bb[2])} mm",
+            "storeys": set(),
+            "qty": 0,
+            "spec_note": str(citem.get("category") or "Thiết bị vệ sinh / Nội thất").replace("_", " ").title(),
+        })
+        row["storeys"].add(str(fx.get("storey_id") or "F1"))
+        row["qty"] += int(fx.get("qty") or 1)
+
+    submittal_rows = list(agg.values())
+    page_no = 2
+    y = _draw_page_header(
+        "HỒ SƠ PHIẾU THÔNG SỐ THIẾT BỊ & VẬT TƯ CHÍNH (SUBMITTAL)",
+        f"Tổng hợp {len(submittal_rows)} chủng loại cửa & thiết bị trích xuất tự động từ mô hình IFC4",
+        page_no,
+    )
+    cols = [36, 178, 356, 456, 514, pw - 36]
+    def _draw_submittal_hdr(yy: float) -> float:
+        c.setFillColor(colors.HexColor("#1E293B"))
+        c.rect(cols[0], yy - 18, cols[-1] - cols[0], 18, fill=1, stroke=0)
+        c.setFillColor(colors.white)
+        c.setFont(f_bld, 7.6)
+        for ci, htxt in enumerate(["Mã SKU", "Tên chủng loại & Quy cách", "Kích thước", "Tầng", "SL"]):
+            c.drawString(cols[ci] + 4, yy - 12, htxt)
+        return yy - 18
+
+    y = _draw_submittal_hdr(y)
+    for idx_r, r in enumerate(submittal_rows):
+        if y < 74:
+            c.showPage()
+            page_no += 1
+            y = _draw_page_header(
+                "PHIẾU THÔNG SỐ THIẾT BỊ & VẬT TƯ CHÍNH (TIẾP THEO)",
+                f"Danh mục submittal cho {proj_name}",
+                page_no,
+            )
+            y = _draw_submittal_hdr(y)
+        row_h = 26
+        c.setFillColor(colors.HexColor("#FFFFFF" if idx_r % 2 == 0 else "#F8FAFC"))
+        c.setStrokeColor(colors.HexColor("#CBD5E1"))
+        c.rect(cols[0], y - row_h, cols[-1] - cols[0], row_h, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont(f_bld, 6.4)
+        c.drawString(cols[0] + 4, y - 11, str(r["sku"])[:28])
+        c.setFont(f_bld, 6.8)
+        c.drawString(cols[1] + 4, y - 10, str(r["name"])[:38])
+        c.setFont(f_reg, 6.2)
+        c.setFillColor(colors.HexColor("#475569"))
+        c.drawString(cols[1] + 4, y - 21, str(r["spec_note"])[:42])
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont(f_reg, 6.5)
+        c.drawString(cols[2] + 4, y - 13, str(r["dims"])[:24])
+        c.drawString(cols[3] + 4, y - 13, ", ".join(sorted(r["storeys"]))[:12])
+        c.setFont(f_bld, 7.2)
+        c.drawCentredString((cols[4] + cols[5]) * 0.5, y - 13, str(r["qty"]))
+        y -= row_h
+
+    c.showPage()
+    c.save()
+    return {"pdf_path": out_pdf_path, "pages": page_no, "submittal_items": len(submittal_rows)}

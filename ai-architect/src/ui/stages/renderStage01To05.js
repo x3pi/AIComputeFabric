@@ -1043,6 +1043,19 @@ export function renderStage05(state) {
   const totalHeightM = cfStoreys.length > 0
     ? cfStoreys.reduce((sum, s) => sum + (Number(s.heightMm) || bim.params.floorHeight * 1000) / 1000, 0) + 0.6
     : bim.params.floorHeight * state.requirements.floors + 0.6;
+  const sync2d3d = state.cadfabric?.bundle?.sync2d3d || null;
+  const syncOk = sync2d3d ? sync2d3d.ok !== false : true;
+  const syncW = Number(sync2d3d?.site?.widthM ?? state.requirements?.landWidth ?? 0).toFixed(1).replace(/\.0$/, '');
+  const syncD = Number(sync2d3d?.site?.depthM ?? state.requirements?.landLength ?? 0).toFixed(1).replace(/\.0$/, '');
+  const syncStoreys = sync2d3d?.storeysCount || floorList.length;
+  const syncRoof = sync2d3d?.params?.roof_kind || state.requirements?.roofType || '';
+  const syncBadgeHtml = sync2d3d
+    ? `<span class="s5-sync-badge ${syncOk ? 'is-ok' : 'is-warn'}" data-s5-sync-badge title="${escapeHtml(sync2d3d.summary || '')}">${
+        syncOk
+          ? `✓ Đồng bộ 2D ↔ 3D · ${syncW}×${syncD}m · ${syncStoreys} tầng${syncRoof ? ` · ${escapeHtml(syncRoof)}` : ''}`
+          : '⚠ Lệch thông số 2D ↔ 3D'
+      }</span>`
+    : '';
 
   return `
     <div class="stage-studio-dock stage-05-dock">
@@ -1053,6 +1066,7 @@ export function renderStage05(state) {
             <h3 class="stage-card-title">Tham số BIM: ${escapeHtml(activeGroup.label)}</h3>
           </div>
           <div class="format-badges">
+            ${syncBadgeHtml}
             <button type="button" class="format-badge-btn" data-export-bim="IFC">IFC</button>
             <button type="button" class="format-badge-btn" data-export-bim="GLB">GLB</button>
             <button type="button" class="format-badge-btn" data-export-bim="DWG">DWG</button>

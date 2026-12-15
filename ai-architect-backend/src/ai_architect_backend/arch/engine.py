@@ -232,7 +232,7 @@ from ai_architect_backend.arch.detail_brep import build_architectural_step_detai
 from ai_architect_backend.arch.arch_checks import run_all_arch_checks
 from ai_architect_backend.arch.qto_engine import compute_project_qto
 from ai_architect_backend.arch.cost_vn import estimate_project_cost, export_cost_deliverables
-from ai_architect_backend.arch.openbim_handover import export_cobie_xlsx, export_bcfzip
+from ai_architect_backend.arch.openbim_handover import export_cobie_xlsx, export_bcfzip, export_technical_submittal_pdf
 from ai_architect_backend.arch.viewer_bridge import export_glb_and_element_map
 from ai_architect_backend.arch.drawings_2d import generate_smart_svg_floorplans, generate_dxf_drawings, generate_pdf_and_png_sheets
 from ai_architect_backend.arch.stage_scorecard import write_stage_scorecard
@@ -284,6 +284,7 @@ qto_res = compute_project_qto(spec, pricebook_path=JOB.get("pricebook"))
 est_res = estimate_project_cost(spec, qto_res, pricebook_path=JOB.get("pricebook"))
 cost_files = export_cost_deliverables(qto_res, est_res, JOB["cost_dir"])
 export_cobie_xlsx(spec, qto_res, os.path.join(JOB["cost_dir"], "COBie_Handover.xlsx"))
+export_technical_submittal_pdf(spec, qto_res, chk_res, os.path.join(JOB["cost_dir"], "Thuyet_Minh_Ky_Thuat_va_Submittal.pdf"))
 _emit_prog("glb", 78, "Đang xuất mô hình 3D GLB cho trình xem…")
 glb_res = export_glb_and_element_map(ifc_path, spec, est_res, glb_path, map_path)
 

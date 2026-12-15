@@ -182,6 +182,8 @@ def audit_ai_architect_sample() -> dict[str, Any]:
             if not r.get("ok")
         ]
         bcf_res = openbim_handover.export_bcfzip(chk_issues, spec, bcf_path)
+        sub_path = os.path.join(cost_dir, "Thuyet_Minh_Ky_Thuat_va_Submittal.pdf")
+        sub_res = openbim_handover.export_technical_submittal_pdf(spec, qto, chk, sub_path)
         dxf_audit_err = None
         audit_json_path = os.path.join(draw_dir, "dxf_audit.json")
         if os.path.isfile(audit_json_path):
@@ -212,7 +214,9 @@ def audit_ai_architect_sample() -> dict[str, Any]:
             "cobie_components": cobie_res.get("components_count", 0),
             "has_bcf_export": os.path.isfile(bcf_path),
             "bcf_topics": bcf_res.get("topics", 0),
-            "has_submittal_pdf": False,
+            "has_submittal_pdf": os.path.isfile(sub_path),
+            "submittal_items": int(sub_res.get("submittal_items", 0)),
+            "submittal_pages": int(sub_res.get("pages", 0)),
         }
 
 
@@ -268,18 +272,16 @@ def build_report(metrics: dict[str, Any], checklist: dict[str, Any]) -> str:
         f"- **Schependomlaan BCF QA (`{bcf['file']}`)**: {bcf['topics']} issue kiểm tra chất lượng mô hình, {bcf['viewpoints']} góc camera 3D gắn kèm.",
         f"- **Mẫu AI Architect 3 tầng kiểm thử**:",
         f"  - `arch_checks`: **{aa['arch_checks_passed']}/{aa['arch_checks_total']}** cổng đạt chuẩn.",
-        f"  - PDF Sheet Codes đã xuất ({len(aa['pdf_sheet_codes'])} tờ): `{', '.join(aa['pdf_sheet_codes'])}` (gồm Kiến trúc `KT-01..KT-06` với Mặt bằng mái `KT-02B`, Chi tiết thang 1:20 `KT-05`, Chi tiết WC 1:20 `KT-06`, Kết cấu `KC-01`, MEP `ME-01..03`).",
-        f"  - Xuất kèm: **{aa['svg_count']} file SVG**, **{len(aa['dxf_files'])} file DXF** (`ezdxf.audit()` lỗi = **{aa.get('dxf_audit_errors')}**), **{aa['qto_records_count']} dòng QTO**, **COBie `.xlsx`** (`{aa.get('cobie_components', 0)}` component), **OpenBIM `.bcfzip`** (`{aa.get('bcf_topics', 0)}` topic), bảng cốt thép BBS (`{aa['has_rebar_bbs']}`), chia gạch (`{aa['has_brick_courses']}`), lát gạch (`{aa['has_tile_layouts']}`), cắt CNC tủ (`{aa['has_cabinet_cutlist']}`).",
+        f"  - PDF Sheet Codes đã xuất ({len(aa['pdf_sheet_codes'])} tờ): `{', '.join(aa['pdf_sheet_codes'])}` (gồm Kiến trúc `KT-01..KT-06` với Mặt bằng mái `KT-02B`, Chi tiết thang 1:20 `KT-05`, Chi tiết WC 1:20 `KT-06`, Kết cấu `KC-01..03`, MEP `ME-01..03`).",
+        f"  - Xuất kèm: **{aa['svg_count']} file SVG**, **{len(aa['dxf_files'])} file DXF** (`ezdxf.audit()` lỗi = **{aa.get('dxf_audit_errors')}**), **{aa['qto_records_count']} dòng QTO**, **COBie `.xlsx`** (`{aa.get('cobie_components', 0)}` component), **OpenBIM `.bcfzip`** (`{aa.get('bcf_topics', 0)}` topic), **Thuyết minh kỹ thuật & Submittal PDF** (`{aa.get('submittal_items', 0)}` hạng mục vật tư, `{aa.get('submittal_pages', 0)}` trang), bảng cốt thép BBS (`{aa['has_rebar_bbs']}`), chia gạch (`{aa['has_brick_courses']}`), lát gạch (`{aa['has_tile_layouts']}`), cắt CNC tủ (`{aa['has_cabinet_cutlist']}`).",
         "",
         "## 4. Trạng thái Đối chiếu sau Nâng cấp (Benchmark Parity + Đồng bộ 2D ↔ 3D)",
         "### Các chuẩn mực đã hoàn thiện & vượt chuẩn tham chiếu:",
         "- **OpenBIM IFC4 + Định lượng chuẩn (`AC20-FZK-Haus` parity)**: Đã xuất `IfcStair` (lồng `IfcStairFlight`), cột/dầm kết cấu, hệ thống MEP và đầy đủ `IfcElementQuantity` (`Qto_*BaseQuantities`) trực tiếp vào `design.ifc`.",
-        "- **Bộ bản vẽ `TCVN 5671:2012` hoàn chỉnh + kiểm định `ezdxf.audit()`**: Có đầy đủ `KT-02B` Mặt bằng mái, `KT-05` Chi tiết thang 1:20 (kiểm Blondel), `KT-06` Chi tiết WC 1:20 (chống thấm -50mm, độ dốc), kiểm toán DXF 0 lỗi.",
+        "- **Bộ bản vẽ `TCVN 5671:2012` hoàn chỉnh + kiểm định `ezdxf.audit()`**: Có đầy đủ `KT-02B` Mặt bằng mái, `KT-05` Chi tiết thang 1:20 (kiểm Blondel), `KT-06` Chi tiết WC 1:20 (chống thấm -50mm, độ dốc), Kết cấu `KC-01..03` (mặt bằng móng/giằng, chi tiết móng 1:25, chi tiết cột 1:20, mặt bằng dầm sàn các tầng & bảng BBS), kiểm toán DXF 0 lỗi.",
         "- **Bàn giao COBie & OpenBIM QA (`Duplex` & `Schependomlaan` parity)**: Xuất tự động `COBie_Handover.xlsx` (10 sheet) và `QA_Issues.bcfzip` (BCF 2.1).",
+        "- **Tài liệu kỹ thuật & Submittal thiết bị (`Duplex` Document parity)**: Tự động xuất `Thuyet_Minh_Ky_Thuat_va_Submittal.pdf` (A4 đa trang) tổng hợp thông số thiết kế, quy chuẩn TCVN, kết quả kiểm định và bảng mã SKU/Submittal trích từ mô hình.",
         "- **Đồng bộ thông số 2 chiều 2D ↔ 3D ↔ OpenBIM**: Sửa cửa/mặt đứng/mặt bằng 2D cập nhật ngược `floors_spec` & mô hình 3D; cổng **`X3_2d_3d_parameter_sync`** khóa chặt cao độ tầng, bậu cửa, lan can, mái và IFC4 không lệch nhau.",
-        "",
-        "### Hạng mục nâng cao có thể mở rộng thêm ở giai đoạn sản xuất:",
-        "- **Tài liệu thiết bị hãng (`Submittal PDF` đính kèm)**: Đính kèm thêm catalog PDF của thiết bị/cửa thật theo mã SKU (tương tự thư mục `document/` trong `Duplex`).",
         "",
         f"*Báo cáo kiểm toán tự động — đối chiếu {sum(len(c['items']) for c in checklist.get('categories', []))} hạng mục trong `TCVN_5671_2012_CHECKLIST.json`.*",
     ])

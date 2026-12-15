@@ -1139,6 +1139,7 @@ def upsert_ui_design_project(
             os.makedirs(build_dir, exist_ok=True)
             compile_ifc4(full_spec, os.path.join(build_dir, "design.ifc"))
             openbim_handover.export_cobie_xlsx(full_spec, qto, os.path.join(cost_dir, "COBie_Handover.xlsx"))
+            openbim_handover.export_technical_submittal_pdf(full_spec, qto, None, os.path.join(cost_dir, "Thuyet_Minh_Ky_Thuat_va_Submittal.pdf"))
             openbim_handover.export_bcfzip([], full_spec, os.path.join(build_dir, "QA_Issues.bcfzip"))
         except Exception:
             pass

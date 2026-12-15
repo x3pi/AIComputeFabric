@@ -22,6 +22,7 @@ from ai_architect_backend.arch import (
     drawings_2d,
     engine,
     floorplan_sync,
+    flow_handover,
     ifc_builder,
     openbim_handover,
     qto_engine,
@@ -108,6 +109,22 @@ class TestOpenBimSyncAndBenchmarks(unittest.TestCase):
             self.assertIn("KT-02B", sheet_codes)
             self.assertIn("KT-05", sheet_codes)
             self.assertIn("KT-06", sheet_codes)
+            self.assertIn("KC-01", sheet_codes)
+            self.assertIn("KC-02", sheet_codes)
+            self.assertIn("KC-03", sheet_codes)
+
+            sub_path = os.path.join(cost_dir, "Thuyet_Minh_Ky_Thuat_va_Submittal.pdf")
+            sub_res = openbim_handover.export_technical_submittal_pdf(spec, qto, chk, sub_path)
+            self.assertTrue(os.path.isfile(sub_path))
+            self.assertGreaterEqual(int(sub_res.get("pages", 0)), 2)
+            self.assertGreaterEqual(int(sub_res.get("submittal_items", 0)), 1)
+            with open(sub_path, "rb") as pf:
+                self.assertEqual(pf.read(4), b"%PDF")
+
+            clean_rels = [item[0] for item in flow_handover.CLEAN_ITEMS]
+            self.assertIn("cost/COBie_Handover.xlsx", clean_rels)
+            self.assertIn("build/QA_Issues.bcfzip", clean_rels)
+            self.assertIn("cost/Thuyet_Minh_Ky_Thuat_va_Submittal.pdf", clean_rels)
 
     def test_bidirectional_2d_to_3d_opening_sync_preserves_edits(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -183,6 +200,7 @@ class TestOpenBimSyncAndBenchmarks(unittest.TestCase):
             rdir = os.path.dirname(spath)
             self.assertTrue(os.path.isfile(os.path.join(rdir, "cost", "COBie_Handover.xlsx")))
             self.assertTrue(os.path.isfile(os.path.join(rdir, "build", "QA_Issues.bcfzip")))
+            self.assertTrue(os.path.isfile(os.path.join(rdir, "cost", "Thuyet_Minh_Ky_Thuat_va_Submittal.pdf")))
 
 
 if __name__ == "__main__":

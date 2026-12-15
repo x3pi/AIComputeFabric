@@ -1377,6 +1377,7 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
   ]);
   const boqXlsxRel = findFirstExisting(projectDir, [`${revPrefix}/cost/boq.xlsx`]);
   const cobieXlsxRel = findFirstExisting(projectDir, [`${revPrefix}/cost/COBie_Handover.xlsx`]);
+  const submittalPdfRel = findFirstExisting(projectDir, [`${revPrefix}/cost/Thuyet_Minh_Ky_Thuat_va_Submittal.pdf`]);
   const bcfZipRel = findFirstExisting(projectDir, [`${revPrefix}/build/QA_Issues.bcfzip`]);
   const estPdfRel = findFirstExisting(projectDir, [`${revPrefix}/cost/estimate.pdf`]);
   const qtoCsvRel = findFirstExisting(projectDir, [`${revPrefix}/cost/qto.csv`]);
@@ -1531,6 +1532,22 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
           },
         ]
       : []),
+    ...(submittalPdfRel
+      ? [
+          {
+            id: 'doc-submittal',
+            docCategory: 'bim',
+            title: 'Thuyết minh Kỹ thuật & Phiếu Thiết bị (Submittal PDF)',
+            formats: ['PDF'],
+            pages: 'Thuyết minh + Catalog SKU',
+            size: formatBytesLabel(path.join(projectDir, submittalPdfRel)),
+            summary: 'Thuyết minh thiết kế TCVN 5671:2012, kiểm định 16 cổng & bảng thông số cửa/thiết bị.',
+            downloadUrl: buildAssetUrl(projectId, submittalPdfRel, true),
+            previewUrl: buildAssetUrl(projectId, submittalPdfRel, false, projectDir),
+            previewType: 'pdf',
+          },
+        ]
+      : []),
     {
       id: 'doc-zip',
       docCategory: 'all',
@@ -1559,6 +1576,7 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     ifcUrl: ifcRel ? buildAssetUrl(projectId, ifcRel) : null,
     boqXlsxUrl: boqXlsxRel ? buildAssetUrl(projectId, boqXlsxRel, true) : null,
     cobieXlsxUrl: cobieXlsxRel ? buildAssetUrl(projectId, cobieXlsxRel, true) : null,
+    submittalPdfUrl: submittalPdfRel ? buildAssetUrl(projectId, submittalPdfRel, true) : null,
     bcfZipUrl: bcfZipRel ? buildAssetUrl(projectId, bcfZipRel, true) : null,
     archPdfUrl: archPdfRel ? buildAssetUrl(projectId, archPdfRel, true) : null,
     archDxfUrl: archDxfRel ? buildAssetUrl(projectId, archDxfRel, true) : null,

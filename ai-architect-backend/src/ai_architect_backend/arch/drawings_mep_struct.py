@@ -16,6 +16,7 @@ import os
 import ezdxf
 from reportlab.lib import colors
 
+from . import rebar_bbs
 from .sheet_scale import draw_scale_bar, scale_label, snap_scale
 
 _MAC = {"B15": "Mác 200#", "B20": "Mác 250#", "B22.5": "Mác 300#", "B25": "Mác 350#", "B30": "Mác 400#", "B35": "Mác 450#"}
@@ -297,6 +298,264 @@ def append_mep_and_struct_pdf_sheets(c, spec: dict, draw_title_block_fn, f_reg: 
     c.drawString(tx + 8, ly0 + 42, "• Nét cam đứt: Chu vi đài móng sơ bộ  |  Ô đen đặc: Tiết diện cột BTCT.")
     c.drawString(tx + 8, ly0 + 26, "• Nét xanh dương: Đà kiềng tầng 1     |  Nét đỏ đậm: Dầm sàn tầng lầu.")
     c.drawString(tx + 8, ly0 + 10, "• Tất cả ống thoát nước uPVC đi dưới đáy dầm hoặc trong hộp kỹ thuật.")
+    c.showPage()
+
+    # ==================== SHEET KC-02: CHI TIẾT ĐÀI MÓNG, GIẰNG MÓNG & CỘT BTCT ====================
+    draw_title_block_fn("KC-02", "CHI TIẾT ĐÀI MÓNG, GIẰNG MÓNG\n& MẶT CẮT CỘT BTCT (TCVN 5574:2018)", f"{kc_lbl} / 1:25")
+    _rec(sc_kc)
+    draw_scale_bar(c, 58, 42, den_kc, f_bld)
+    _kc_foundation_plan(78.0, 125.0, sc_kc)
+    # Footing ID tags on plan (placed cleanly above footing border)
+    c.setFont(f_bld, 5.0)
+    c.setFillColor(colors.HexColor("#92400E"))
+    for ftg in (spec.get("footings") or [])[:18]:
+        fx, fy, fw, fd = [v * sc_kc for v in ftg["rect_mm"]]
+        c.drawCentredString(78.0 + fx + fw * 0.5, 125.0 + fy + fd + 2.5, str(ftg.get("id") or "M")[:6])
+
+    # Middle top box: Typical Stepped Footing Pad Section (1:25 schematic)
+    mx0, my_top = 292.0, 445.0
+    mw = 250.0
+    c.setStrokeColor(colors.HexColor("#334155"))
+    c.setLineWidth(0.9)
+    c.setFillColor(colors.HexColor("#FFFFFF"))
+    c.rect(mx0, my_top, mw, 325.0, fill=1, stroke=1)
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(f_bld, 8.2)
+    c.drawString(mx0 + 10, my_top + 305, "CHI TIẾT ĐIỂN HÌNH ĐÀI MÓNG & CỔ CỘT (1:25)")
+    fx_c = mx0 + mw * 0.5
+    fy_b = my_top + 95.0
+    # Lean concrete M100 (100mm)
+    c.setFillColor(colors.HexColor("#E2E8F0"))
+    c.rect(fx_c - 78, fy_b - 12, 156, 12, fill=1, stroke=1)
+    # Stepped RC footing pad
+    p_ft = c.beginPath()
+    p_ft.moveTo(fx_c - 70, fy_b)
+    p_ft.lineTo(fx_c + 70, fy_b)
+    p_ft.lineTo(fx_c + 70, fy_b + 28)
+    p_ft.lineTo(fx_c + 22, fy_b + 55)
+    p_ft.lineTo(fx_c + 22, fy_b + 135)
+    p_ft.lineTo(fx_c - 22, fy_b + 135)
+    p_ft.lineTo(fx_c - 22, fy_b + 55)
+    p_ft.lineTo(fx_c - 70, fy_b + 28)
+    p_ft.close()
+    c.setFillColor(colors.HexColor("#CBD5E1"))
+    c.drawPath(p_ft, fill=1, stroke=1)
+    # Rebar bottom mesh & starter bars
+    c.setStrokeColor(colors.HexColor("#DC2626"))
+    c.setLineWidth(1.4)
+    c.line(fx_c - 64, fy_b + 7, fx_c + 64, fy_b + 7)
+    c.line(fx_c - 14, fy_b + 10, fx_c - 14, fy_b + 148)
+    c.line(fx_c + 14, fy_b + 10, fx_c + 14, fy_b + 148)
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(f_reg, 6.8)
+    c.drawString(mx0 + 12, my_top + 60, "• BT lót M100 dày 100mm lót đáy hố móng")
+    c.drawString(mx0 + 12, my_top + 45, "• Thép đáy đài dự kiến 2 phương Ø12a150; lớp bảo vệ 40mm")
+    c.drawString(mx0 + 12, my_top + 30, "• Neo thép chờ cổ cột chiều dài ≥ 40d vào đáy đài")
+    c.drawString(mx0 + 12, my_top + 15, "• Cao độ đáy móng tham khảo -1.500 (tùy hồ sơ địa chất)")
+
+    # Middle bottom box: Typical Column Cross Section
+    my_bot = 125.0
+    c.setStrokeColor(colors.HexColor("#334155"))
+    c.setLineWidth(0.9)
+    c.setFillColor(colors.HexColor("#FFFFFF"))
+    c.rect(mx0, my_bot, mw, 300.0, fill=1, stroke=1)
+    cols_all = spec.get("columns") or []
+    c_sz0 = (cols_all[0].get("size_mm") if cols_all else None) or [220, 220]
+    cw0_mm, cd0_mm = int(c_sz0[0]), int(c_sz0[1])
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(f_bld, 8.2)
+    c.drawString(mx0 + 10, my_bot + 280, f"MẶT CẮT CỘT ĐIỂN HÌNH C1 ({cw0_mm}×{cd0_mm} mm · 1:20)")
+    col_box_sz = 96.0
+    cx_b, cy_b = fx_c - col_box_sz * 0.5, my_bot + 130.0
+    c.setFillColor(colors.HexColor("#E2E8F0"))
+    c.setStrokeColor(colors.HexColor("#0F172A"))
+    c.rect(cx_b, cy_b, col_box_sz, col_box_sz, fill=1, stroke=1)
+    # Stirrup & longitudinal bars
+    c.setStrokeColor(colors.HexColor("#DC2626"))
+    c.setLineWidth(1.3)
+    c.rect(cx_b + 10, cy_b + 10, col_box_sz - 20, col_box_sz - 20, fill=0, stroke=1)
+    c.setFillColor(colors.HexColor("#991B1B"))
+    for bx_c in (cx_b + 12, cx_b + col_box_sz - 12):
+        for by_c in (cy_b + 12, cy_b + col_box_sz - 12):
+            c.circle(bx_c, by_c, 3.2, fill=1, stroke=0)
+    if max(cw0_mm, cd0_mm) >= 280:
+        c.circle(fx_c, cy_b + 12, 3.0, fill=1, stroke=0)
+        c.circle(fx_c, cy_b + col_box_sz - 12, 3.0, fill=1, stroke=0)
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(f_reg, 6.8)
+    bar_desc = "6Ø16" if max(cw0_mm, cd0_mm) >= 280 else "4Ø16"
+    c.drawString(mx0 + 12, my_bot + 95, f"• Tiết diện cột chính: {cw0_mm} × {cd0_mm} mm (B25 / M350#)")
+    c.drawString(mx0 + 12, my_bot + 80, f"• Thép dọc sơ bộ {bar_desc}; thép đai Ø6a100 vùng nối / a200 giữa cột")
+    c.drawString(mx0 + 12, my_bot + 65, "• Lớp bê tông bảo vệ cốt thép cột a = 25 mm")
+
+    # Right: Footing & Column Inventory Table extracted from spec
+    rx_k2, ry_k2 = 555.0, 745.0
+    c.setFillColor(colors.HexColor("#1E293B"))
+    c.rect(rx_k2, ry_k2, 355, 22, fill=1, stroke=0)
+    c.setFillColor(colors.white)
+    c.setFont(f_bld, 8.0)
+    c.drawString(rx_k2 + 8, ry_k2 + 7, "THỐNG KÊ ĐÀI MÓNG & CỘT BTCT (TỪ MÔ HÌNH BIM)")
+    ftg_groups: dict[tuple[int, int], int] = {}
+    for ftg in spec.get("footings") or []:
+        r_f = ftg.get("rect_mm") or [0, 0, 1200, 1200]
+        k_f = (int(round(float(r_f[2]))), int(round(float(r_f[3]))))
+        ftg_groups[k_f] = ftg_groups.get(k_f, 0) + 1
+    col_groups: dict[tuple[int, int], int] = {}
+    for col in cols_all:
+        sz_c = col.get("size_mm") or [220, 220]
+        k_c = (int(round(float(sz_c[0]))), int(round(float(sz_c[1]))))
+        col_groups[k_c] = col_groups.get(k_c, 0) + 1
+
+    inv_rows: list[tuple[str, str, str]] = []
+    for idx_fg, ((fw_mm, fd_mm), cnt_fg) in enumerate(sorted(ftg_groups.items()), 1):
+        vol_fg = round((fw_mm / 1000.0) * (fd_mm / 1000.0) * 0.45 * cnt_fg, 2)
+        inv_rows.append((f"Móng đơn M{idx_fg}", f"{fw_mm}×{fd_mm}×450 mm", f"{cnt_fg} đài ({vol_fg} m³)"))
+    for idx_cg, ((cw_mm, cd_mm), cnt_cg) in enumerate(sorted(col_groups.items()), 1):
+        inv_rows.append((f"Cột BTCT C{idx_cg}", f"{cw_mm}×{cd_mm} mm", f"{cnt_cg} đoạn cột"))
+    inv_rows.append(("Tổng cột toàn nhà", "—", f"{len(cols_all)} cấu kiện"))
+
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    for ri, (c1, c2, c3) in enumerate(inv_rows[:12]):
+        ry_row = ry_k2 - (ri + 1) * 20
+        c.setFillColor(colors.HexColor("#F8FAFC" if ri % 2 == 0 else "#FFFFFF"))
+        c.rect(rx_k2, ry_row, 355, 20, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont(f_bld, 7.0)
+        c.drawString(rx_k2 + 8, ry_row + 6, c1)
+        c.setFont(f_reg, 7.0)
+        c.drawString(rx_k2 + 145, ry_row + 6, c2)
+        c.drawRightString(rx_k2 + 347, ry_row + 6, c3)
+
+    geo_ok = bool(spec.get("approved_geotech_foundation"))
+    c.setFillColor(colors.HexColor("#ECFDF5" if geo_ok else "#FEF2F2"))
+    c.setStrokeColor(colors.HexColor("#10B981" if geo_ok else "#DC2626"))
+    c.rect(rx_k2, 135.0, 355, 110, fill=1, stroke=1)
+    c.setFillColor(colors.HexColor("#065F46" if geo_ok else "#991B1B"))
+    c.setFont(f_bld, 7.8)
+    c.drawString(rx_k2 + 8, 226.0, "TRẠNG THÁI ĐỊA CHẤT & MÓNG:" + (" ĐÃ XÁC NHẬN" if geo_ok else " CHỜ KHẢO SÁT ĐỊA CHẤT"))
+    c.setFont(f_reg, 6.9)
+    c.drawString(rx_k2 + 8, 208.0, "• Kích thước đài móng lấy trực tiếp từ thiết kế BIM sơ bộ.")
+    c.drawString(rx_k2 + 8, 192.0, "• Cần khoan khảo sát địa chất thực địa để chốt độ sâu chôn móng / cọc ép.")
+    c.drawString(rx_k2 + 8, 176.0, "• Liên kết giằng móng BTCT 250×400mm chạy khép kín theo lưới trục.")
+    c.showPage()
+
+    # ==================== SHEET KC-03: MẶT BẰNG DẦM SÀN CÁC TẦNG & THỐNG KÊ CỐT THÉP BBS ====================
+    draw_title_block_fn("KC-03", "MẶT BẰNG KẾT CẤU DẦM - SÀN CÁC TẦNG\n& BẢNG THỐNG KÊ CỐT THÉP (BBS)", kc_lbl)
+    _rec(sc_kc)
+    draw_scale_bar(c, 58, 42, den_kc, f_bld)
+
+    def _draw_framing_for_storey(sid_f: str, ox_f: float, oy_f: float, title_f: str):
+        _draw_arch_underlay_pdf(c, spec, sid_f, ox_f, oy_f, sc_kc, f_bld, f_reg, title_f)
+        for sl in spec.get("slabs") or []:
+            if sl.get("storey_id") != sid_f:
+                continue
+            if "rect_mm" in sl:
+                sx, sy, sw, sd = [v * sc_kc for v in sl["rect_mm"]]
+                c.setFillColor(colors.HexColor("#EFF6FF"))
+                c.setStrokeColor(colors.HexColor("#1D4ED8"))
+                c.setLineWidth(0.7)
+                c.rect(ox_f + sx, oy_f + sy, sw, sd, fill=1, stroke=1)
+            for vr in sl.get("void_rects_mm") or []:
+                vx, vy, vw, vd = [v * sc_kc for v in vr]
+                c.setFillColor(colors.white)
+                c.setStrokeColor(colors.HexColor("#64748B"))
+                c.rect(ox_f + vx, oy_f + vy, vw, vd, fill=1, stroke=1)
+                c.line(ox_f + vx, oy_f + vy, ox_f + vx + vw, oy_f + vy + vd)
+                c.line(ox_f + vx + vw, oy_f + vy, ox_f + vx, oy_f + vy + vd)
+        c.setStrokeColor(colors.HexColor("#DC2626"))
+        c.setLineWidth(1.25)
+        for bm in spec.get("beams") or []:
+            if bm.get("storey_id") != sid_f:
+                continue
+            x1, y1 = bm["start_mm"][0] * sc_kc, bm["start_mm"][1] * sc_kc
+            x2, y2 = bm["end_mm"][0] * sc_kc, bm["end_mm"][1] * sc_kc
+            c.line(ox_f + x1, oy_f + y1, ox_f + x2, oy_f + y2)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        for col in cols_all:
+            if col.get("storey_id") != sid_f:
+                continue
+            cx_c, cy_c = col["center_mm"][0] * sc_kc, col["center_mm"][1] * sc_kc
+            cw_c, cd_c = max(4.5, col["size_mm"][0] * sc_kc), max(6.5, col["size_mm"][1] * sc_kc)
+            c.rect(ox_f + cx_c - cw_c * 0.5, oy_f + cy_c - cd_c * 0.5, cw_c, cd_c, fill=1, stroke=0)
+
+    kc3_first = storeys[1]["id"] if len(storeys) >= 2 else f1_id
+    all_storeys_ord = sorted(spec.get("storeys") or [], key=lambda s: float(s.get("elevation_mm", 0)))
+    kc3_second = all_storeys_ord[-1]["id"]
+    if kc3_second == kc3_first and len(storeys) >= 3:
+        kc3_second = storeys[2]["id"]
+    _draw_framing_for_storey(kc3_first, 78.0, 125.0, f"MB DẦM SÀN TẦNG {kc3_first}")
+    _draw_framing_for_storey(kc3_second, 325.0, 125.0, f"MB DẦM SÀN TẦNG {kc3_second}")
+
+    tx3, ty3 = 555.0, 745.0
+    bbs_data = rebar_bbs.compute_approved_bbs(spec)
+    if bbs_data.get("status") == "VERIFIED" and bbs_data.get("bars"):
+        c.setFillColor(colors.HexColor("#1E293B"))
+        c.rect(tx3, ty3, 355, 22, fill=1, stroke=0)
+        c.setFillColor(colors.white)
+        c.setFont(f_bld, 7.8)
+        c.drawString(tx3 + 8, ty3 + 7, f"BẢNG THỐNG KÊ CỐT THÉP BBS ({bbs_data.get('approver_name', 'KS. Kết cấu')})")
+        c.setStrokeColor(colors.HexColor("#CBD5E1"))
+        c.setFillColor(colors.HexColor("#E2E8F0"))
+        c.rect(tx3, ty3 - 18, 355, 18, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont(f_bld, 6.8)
+        for hx, htxt in ((tx3 + 6, "Hiệu"), (tx3 + 56, "ĐK"), (tx3 + 98, "L cắt"), (tx3 + 165, "SL"), (tx3 + 225, "Khối lượng")):
+            c.drawString(hx, ty3 - 12, htxt)
+        for ri, bar in enumerate((bbs_data.get("bars") or [])[:16]):
+            ry_b = ty3 - 18 - (ri + 1) * 18
+            c.setFillColor(colors.HexColor("#FFFFFF" if ri % 2 == 0 else "#F8FAFC"))
+            c.rect(tx3, ry_b, 355, 18, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#0F172A"))
+            c.setFont(f_reg, 6.8)
+            c.drawString(tx3 + 6, ry_b + 5, str(bar.get("mark") or f"T{ri+1}")[:8])
+            c.drawString(tx3 + 56, ry_b + 5, f"Ø{bar.get('diameter_mm', 12)}")
+            c.drawString(tx3 + 98, ry_b + 5, f"{int(bar.get('cut_length_mm', 0))} mm")
+            c.drawString(tx3 + 165, ry_b + 5, str(bar.get("count", 0)))
+            c.drawRightString(tx3 + 347, ry_b + 5, f"{bar.get('mass_kg', 0):.1f} kg")
+    else:
+        c.setFillColor(colors.HexColor("#1E293B"))
+        c.rect(tx3, ty3, 355, 22, fill=1, stroke=0)
+        c.setFillColor(colors.white)
+        c.setFont(f_bld, 7.8)
+        c.drawString(tx3 + 8, ty3 + 7, "KHỐI LƯỢNG KHUNG BTCT THEO TẦNG (CHƯA BỊA BBS)")
+        c.setStrokeColor(colors.HexColor("#CBD5E1"))
+        c.setFillColor(colors.HexColor("#E2E8F0"))
+        c.rect(tx3, ty3 - 18, 355, 18, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont(f_bld, 6.8)
+        for hx, htxt in ((tx3 + 8, "Tầng"), (tx3 + 78, "Cột"), (tx3 + 135, "Dầm"), (tx3 + 198, "Diện tích sàn")):
+            c.drawString(hx, ty3 - 12, htxt)
+        for ri, st_b in enumerate(all_storeys_ord[:8]):
+            sid_b = st_b["id"]
+            n_col_s = sum(1 for col in cols_all if col.get("storey_id") == sid_b)
+            n_bm_s = sum(1 for bm in (spec.get("beams") or []) if bm.get("storey_id") == sid_b)
+            sl_a = sum(
+                max(0.0, float(sl["rect_mm"][2]) * float(sl["rect_mm"][3]) / 1e6)
+                for sl in (spec.get("slabs") or [])
+                if sl.get("storey_id") == sid_b and isinstance(sl.get("rect_mm"), list)
+            )
+            ry_b = ty3 - 18 - (ri + 1) * 20
+            c.setFillColor(colors.HexColor("#FFFFFF" if ri % 2 == 0 else "#F8FAFC"))
+            c.rect(tx3, ry_b, 355, 20, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#0F172A"))
+            c.setFont(f_bld, 7.0)
+            c.drawString(tx3 + 8, ry_b + 6, sid_b)
+            c.setFont(f_reg, 7.0)
+            c.drawString(tx3 + 78, ry_b + 6, f"{n_col_s} cột")
+            c.drawString(tx3 + 135, ry_b + 6, f"{n_bm_s} dầm")
+            c.drawRightString(tx3 + 347, ry_b + 6, f"{sl_a:.1f} m²")
+
+        c.setFillColor(colors.HexColor("#FEF2F2"))
+        c.setStrokeColor(colors.HexColor("#DC2626"))
+        c.rect(tx3, 135.0, 355, 115, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#991B1B"))
+        c.setFont(f_bld, 7.8)
+        c.drawString(tx3 + 8, 232.0, "[BBS CỐT THÉP: CHỜ KỸ SƯ KẾT CẤU DUYỆT · Null != 0]")
+        c.setFont(f_reg, 6.9)
+        c.drawString(tx3 + 8, 212.0, "• Hệ thống giữ rỗng bảng cắt thép chi tiết khi chưa có")
+        c.drawString(tx3 + 8, 196.0, "  hồ sơ thẩm tra kết cấu được kỹ sư ký duyệt.")
+        c.drawString(tx3 + 8, 180.0, "• Khi nạp `approved_rebar_schedule`, KC-03 tự động xuất")
+        c.drawString(tx3 + 8, 164.0, "  bảng cắt tối ưu thép cây 11.7m (`bbs.csv` + `IfcReinforcingBar`).")
     c.showPage()
 
     # ==================== SHEET ME-01: CẤP THOÁT NƯỚC & SƠ ĐỒ TRỤC ĐỨNG ====================

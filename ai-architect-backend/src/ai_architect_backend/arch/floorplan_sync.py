@@ -385,6 +385,7 @@ def validate_and_freeze_architecture(project_dir: str, rev: str, *, freeze: bool
     try:
         from . import openbim_handover
         openbim_handover.export_cobie_xlsx(spec, qto, os.path.join(cost_dir, "COBie_Handover.xlsx"))
+        openbim_handover.export_technical_submittal_pdf(spec, qto, checks, os.path.join(cost_dir, "Thuyet_Minh_Ky_Thuat_va_Submittal.pdf"))
         check_issues = [
             {"code": str(r.get("gate") or "CHECK").upper(), "severity": "ERROR", "field": r.get("gate"), "message": r.get("summary") or ""}
             for r in (checks.get("results") or [])

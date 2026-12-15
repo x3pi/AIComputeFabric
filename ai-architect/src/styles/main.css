@@ -10813,6 +10813,34 @@ body,
   gap: 5px;
 }
 
+.s4-sync-badge[hidden],
+.s5-sync-badge[hidden] {
+  display: none;
+}
+
+.s4-sync-badge,
+.s5-sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  background: rgba(16, 185, 129, 0.14);
+  color: #a7f3d0;
+}
+
+.s4-sync-badge.is-warn,
+.s5-sync-badge.is-warn {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+}
+
 .s4-confirm-btn {
   border: 1px solid rgba(244, 217, 174, 0.52);
   background: linear-gradient(135deg, #e5c692 0%, #c9a265 100%);

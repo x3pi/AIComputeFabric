@@ -343,6 +343,7 @@ export class Stage4FloorplanStudioController {
         <div class="s4-top-bar">
           <div class="s4-floor-pills" data-s4-floor-pills role="tablist" aria-label="Chọn tầng mặt bằng"></div>
           <div class="s4-top-right">
+            <span class="s4-sync-badge" data-s4-sync-badge hidden></span>
             <div class="s4-mode-group">
               <button type="button" class="s4-mode-btn is-active" data-s4-view-mode="2d">2D CAD</button>
               <button type="button" class="s4-mode-btn" data-s4-view-mode="3d">3D</button>
@@ -455,6 +456,7 @@ export class Stage4FloorplanStudioController {
     this.overviewBarEl = this.mountEl.querySelector('[data-s4-overview-bar]');
     this.metricsEl = this.mountEl.querySelector('[data-s4-metrics]');
     this.topActionsEl = this.mountEl.querySelector('[data-s4-top-actions]');
+    this.syncBadgeEl = this.mountEl.querySelector('[data-s4-sync-badge]');
     this.toolbarWrapEl = this.mountEl.querySelector('[data-s4-toolbar-wrap]');
     this.leftToolbarEl = this.mountEl.querySelector('[data-s4-left-toolbar]');
     this.rightNavEl = this.mountEl.querySelector('[data-s4-right-nav]');
@@ -1322,6 +1324,25 @@ export class Stage4FloorplanStudioController {
         <span class="s4-metric-chip"><strong>Tường</strong> ${m.wallLengthM} m</span>
         <span class="s4-metric-chip"><strong>Cửa</strong> ${m.doorCount + m.windowCount}</span>
       `;
+    }
+
+    if (this.syncBadgeEl) {
+      const sync = this.store.getState().cadfabric?.bundle?.sync2d3d;
+      if (sync) {
+        const isOk = sync.ok !== false;
+        const wM = Number(sync.site?.widthM ?? fp.buildingWidth ?? 0).toFixed(1).replace(/\.0$/, '');
+        const dM = Number(sync.site?.depthM ?? fp.buildingLength ?? 0).toFixed(1).replace(/\.0$/, '');
+        const stN = sync.storeysCount || fp.floors?.length || 1;
+        this.syncBadgeEl.hidden = false;
+        this.syncBadgeEl.classList.toggle('is-ok', isOk);
+        this.syncBadgeEl.classList.toggle('is-warn', !isOk);
+        this.syncBadgeEl.title = sync.summary || 'Thông số 2D, 3D và OpenBIM đồng bộ';
+        this.syncBadgeEl.textContent = isOk
+          ? `✓ 2D ↔ 3D · ${wM}×${dM}m · ${stN}T`
+          : '⚠ Cần đồng bộ 2D ↔ 3D';
+      } else {
+        this.syncBadgeEl.hidden = true;
+      }
     }
 
     if (this.topActionsEl) {
