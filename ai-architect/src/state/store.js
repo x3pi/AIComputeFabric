@@ -965,7 +965,7 @@ class ArchitectStore {
           uiPayload: this._buildCadFabricUiSyncPayload({ resyncArchitecture: wantResync }),
         });
         if (resp?.bundle) {
-          this.syncCadFabricMutation(resp.bundle, { activateGlb: false });
+          this.syncCadFabricMutation(resp.bundle, { activateGlb: false, clearStale: true });
         }
         await projectPersistenceService.saveProjectNow(this.state).catch(() => {});
         await this.refreshSavedProjects();
@@ -991,7 +991,7 @@ class ArchitectStore {
           uiPayload: this._buildCadFabricUiSyncPayload({ resyncArchitecture: true }),
         });
         if (resp?.bundle) {
-          this.syncCadFabricMutation(resp.bundle, { activateGlb: false });
+          this.syncCadFabricMutation(resp.bundle, { activateGlb: false, clearStale: true });
         }
         await projectPersistenceService.saveProjectNow(this.state).catch(() => {});
         await this.refreshSavedProjects();
@@ -1427,7 +1427,7 @@ class ArchitectStore {
    * Silently attaches CadFabric backend assets (3D GLB, 2D floorplan, TCVN structure, MEP clashes, BOQ, ZIP)
    * behind the active UI project WITHOUT overwriting `projectCode`, `projectTitle`, `currentStage`, or `completedStages`.
    */
-  hydrateCadFabricBackendSession(bundle, { activateGlb = false, stageId = null } = {}) {
+  hydrateCadFabricBackendSession(bundle, { activateGlb = false, stageId = null, clearStale = false } = {}) {
     if (!bundle || !bundle.project) return;
     const proj = bundle.project;
     const prevCf = this.state.cadfabric || {};
@@ -1449,10 +1449,17 @@ class ArchitectStore {
         new Set([...(this.state.completedStages || [1]), ...proj.completedStages])
       ).sort((a, b) => a - b);
     }
-    if (Array.isArray(proj.staleStages) && proj.staleStages.length > 0) {
+    const activeStageNum = Number(stageId) || 0;
+    if (clearStale) {
+      patch.staleStages = [];
+    } else if (Array.isArray(proj.staleStages) && proj.staleStages.length > 0) {
       patch.staleStages = Array.from(
         new Set([...(this.state.staleStages || []), ...proj.staleStages])
-      ).sort((a, b) => a - b);
+      )
+        .filter((n) => n !== activeStageNum)
+        .sort((a, b) => a - b);
+    } else if (activeStageNum >= 2 && (this.state.staleStages || []).includes(activeStageNum)) {
+      patch.staleStages = (this.state.staleStages || []).filter((n) => n !== activeStageNum);
     }
 
     if (Array.isArray(bundle.mepClashes)) {
@@ -1627,14 +1634,16 @@ class ArchitectStore {
     return tpl;
   }
 
-  syncCadFabricMutation(bundle, { activateGlb = false } = {}) {
+  syncCadFabricMutation(bundle, { activateGlb = false, clearStale = false } = {}) {
     if (!bundle || !bundle.project) return;
     if (Boolean(this.state.cadfabric?.preferGlb) && activateGlb) {
       this.applyCadFabricBundle(bundle, { preserveStage: true, silent: true });
+      if (clearStale) this.setState({ staleStages: [] });
     } else {
       this.hydrateCadFabricBackendSession(bundle, {
         activateGlb: Boolean(activateGlb),
         stageId: this.state.currentStage,
+        clearStale: Boolean(clearStale),
       });
     }
     if (!isMockBackendMode() && this.state.projectCode) {
@@ -2528,7 +2537,6 @@ class ArchitectStore {
         orbit360: false,
       },
     });
-    this.markDownstreamStale(2);
     return true;
   }
 

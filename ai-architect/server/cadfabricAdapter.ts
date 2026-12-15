@@ -1623,17 +1623,15 @@ export function buildCadFabricPresentationBundle(projectId: string, requestedRev
     completedStages.push(10);
   }
 
-  const staleStages: number[] = [];
-  if (completedStages.includes(5) && ifcMtime > 0 && specMtime > ifcMtime + 500) staleStages.push(5);
-  if (completedStages.includes(7) && structMtime > 0 && specMtime > structMtime + 500) staleStages.push(7);
-  if (
-    completedStages.includes(8) &&
-    ((clashMtime > 0 && specMtime > clashMtime + 500) || spec.mep_coordination?.clashes_resolved === false)
-  ) {
-    staleStages.push(8);
-  }
-  if (completedStages.includes(9) && estMtime > 0 && specMtime > estMtime + 500) staleStages.push(9);
-  if (completedStages.includes(10) && zipMtime > 0 && specMtime > zipMtime + 500) staleStages.push(10);
+  const staleStages: number[] = Array.isArray(spec?.ui_meta?.stale_stages)
+    ? Array.from(
+        new Set(
+          spec.ui_meta.stale_stages
+            .map((n: any) => Number(n))
+            .filter((n: number) => Number.isFinite(n) && n >= 2 && n <= 10)
+        )
+      ).sort((a, b) => a - b)
+    : [];
 
   const infoState = (() => {
     if (project.revisions.length > 0 && rev !== project.revisions[0]) {

@@ -1602,6 +1602,7 @@ export function initWorkspaceController(els, showcaseController) {
       state.activeTopNav === 'chat' &&
       state.stageMode === 'designing' &&
       state.currentStage >= 2 &&
+      !(state.currentStage === 2 && state.exterior?.phase !== '3d') &&
       state.currentStage !== 10 &&
       !isAwaitingServerBuild &&
       !isStage4StudioActive &&

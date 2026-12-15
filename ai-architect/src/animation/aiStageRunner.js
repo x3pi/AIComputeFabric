@@ -131,6 +131,7 @@ class AIStageRunner {
         pendingPaidStage: null,
         activeTopNav: 'chat',
         designProgress: alreadyDone && !forceRun ? 100 : 0,
+        staleStages: (freshState.staleStages || []).filter((s) => s !== 3),
       });
       architectStore.postMissingStageInputPrompt(3);
       return true;
@@ -386,25 +387,10 @@ class AIStageRunner {
       this.awaitingRealResult = false;
       this.cadSequenceFinished = false;
 
-      if (result.fromCache || (!result?.bundle && !isMockBackendMode())) {
-        architectStore.updateStudio({ awaitingAiSynthesis: false, isBuilding3D: false });
-        this.cancel();
-        finalize2D(result);
-        return;
-      }
-
-      const latestCur = architectStore.getState();
-      architectStore.setState({
-        designProgress: 0,
-        designStepIndex: 0,
-        studio: {
-          ...latestCur.studio,
-          awaitingAiSynthesis: false,
-          aiSynthesisPercent: 100,
-          aiSynthesisMessage: 'Đã nhận dữ liệu thiết kế từ máy chủ · Bắt đầu trình diễn CAD...',
-          cadPresentationNonce: (latestCur.studio?.cadPresentationNonce || 0) + 1,
-        },
-      });
+      // Stage 02 2D finishes cleanly to 2D preview — reserve 3D CAD cursor presentation strictly for Stage 02 3D build (no double 3D presentation)
+      architectStore.updateStudio({ awaitingAiSynthesis: false, isBuilding3D: false });
+      this.cancel();
+      finalize2D(result);
     } catch (err) {
       architectStore.updateStudio({ awaitingAiSynthesis: false, isBuilding3D: false });
       if (err?.name === 'AbortError') return;
@@ -1237,7 +1223,11 @@ class AIStageRunner {
 
             const cur = architectStore.getState();
             const hasServerBundle = Boolean(cur.cadfabric?.active && cur.cadfabric?.bundle);
-            if (stageId === 10 || (stageId !== 4 && !hasServerBundle && !isMockBackendMode())) {
+            const skipDuplicateStage5 =
+              stageId === 5 &&
+              Boolean(cur.exterior?.generated3DHash) &&
+              !(cur.staleStages || []).includes(5);
+            if (stageId === 10 || skipDuplicateStage5 || (stageId !== 4 && !hasServerBundle && !isMockBackendMode())) {
               architectStore.updateStudio({ awaitingAiSynthesis: false, isBuilding3D: false });
               this.completeStage(stageId);
               return;
