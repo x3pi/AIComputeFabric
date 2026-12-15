@@ -394,3 +394,69 @@ def test_put_and_patch_reach_the_gateway_only_in_remote_admin_mode(tmp_path):
     finally:
         px.shutdown()
         gw.shutdown()
+
+
+def test_ai_architect_public_flag_relays_root_headers_and_redirects_iqnb_http(tmp_path):
+    """When ai_architect_public.enabled exists, LAN port serves AI Architect (127.0.0.1:3000) and upgrades iqnb.com HTTP -> HTTPS."""
+    import http.client
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class AiArch(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b"<title>AI Architect</title>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+            self.send_header("Set-Cookie", "aa_auth_token=tok123; Path=/; HttpOnly; SameSite=Lax")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    up = ThreadingHTTPServer(("127.0.0.1", 0), AiArch)
+    threading.Thread(target=up.serve_forever, daemon=True).start()
+    m = _load()
+    m.Handler.upstream = ("127.0.0.1", 1)
+    m.ADMIN_FLAG = tmp_path / "admin_remote.enabled"
+    pub_flag = tmp_path / "ai_architect_public.enabled"
+    m.AI_ARCHITECT_UPSTREAM = ("127.0.0.1", up.server_address[1])
+    px = ThreadingHTTPServer(("127.0.0.1", 0), m.Handler)
+    threading.Thread(target=px.serve_forever, daemon=True).start()
+
+    def get(host_hdr: str):
+        c = http.client.HTTPConnection("127.0.0.1", px.server_address[1], timeout=5)
+        c.request("GET", "/", headers={"Host": host_hdr})
+        r = c.getresponse()
+        body = r.read()
+        hdrs = dict(r.getheaders())
+        c.close()
+        return r.status, hdrs, body
+
+    try:
+        # Flag off -> normal Qwen LAN redirect to /chat.html
+        st, hdrs, _ = get("192.168.1.40:18080")
+        assert st == 302 and hdrs.get("Location") == "/chat.html"
+
+        # Flag on + LAN IP HTTP -> 200 OK with COOP/COEP/Set-Cookie preserved
+        pub_flag.write_text("")
+        st, hdrs, body = get("192.168.1.40:18080")
+        assert st == 200 and b"<title>AI Architect</title>" in body
+        assert hdrs.get("Cross-Origin-Opener-Policy") == "same-origin"
+        assert hdrs.get("Cross-Origin-Embedder-Policy") == "require-corp"
+        assert "aa_auth_token=tok123" in (hdrs.get("Set-Cookie") or "")
+
+        # Flag on + plain HTTP on *.iqnb.com -> 302 upgrade to HTTPS
+        st, hdrs, _ = get("lan1.iqnb.com:18080")
+        assert st == 302 and hdrs.get("Location") == "https://lan1.iqnb.com:18080/"
+
+        # Flag deleted -> immediately reverts to Qwen /chat.html redirect
+        pub_flag.unlink()
+        st, hdrs, _ = get("192.168.1.40:18080")
+        assert st == 302 and hdrs.get("Location") == "/chat.html"
+    finally:
+        px.shutdown()
+        up.shutdown()

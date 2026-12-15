@@ -30,6 +30,13 @@ STATIC = {"/chat.html", "/common.css", "/common.js", "/chat.js", "/favicon.ico",
 # Remote admin (owner decision 2026-11-14, risk accepted): while this file exists next to the script the proxy relays ANY path
 # and stops refusing admin credentials. Delete the file to close it again (takes effect on the next request, no restart).
 ADMIN_FLAG = Path(__file__).with_name("admin_remote.enabled")
+# Public AI Architect mode: while `ai_architect_public.enabled` exists alongside ADMIN_FLAG,
+# relay the public LAN/Internet port to the local AI Architect web server (127.0.0.1:3000) instead of Qwen chat.
+# Delete the file to switch back to Qwen chat on the next request (no restart needed).
+AI_ARCHITECT_UPSTREAM = (
+    os.environ.get("AICF_AI_ARCHITECT_HOST", "127.0.0.1"),
+    int(os.environ.get("AICF_AI_ARCHITECT_PORT", "3000")),
+)
 MAX_BODY = 32 * 1024 * 1024  # base64 images in chat requests
 
 # Answer-canary + disk results written by aicf_health_check.py (no secrets: booleans, GB free, times). Served read-only.
@@ -95,6 +102,13 @@ API = [
 def admin_remote_enabled() -> bool:
     try:
         return ADMIN_FLAG.exists()
+    except OSError:
+        return False
+
+
+def ai_architect_public_enabled() -> bool:
+    try:
+        return ADMIN_FLAG.with_name("ai_architect_public.enabled").exists()
     except OSError:
         return False
 
@@ -221,7 +235,80 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET":
             self.wfile.write(body)
 
+    def _handle_ai_architect(self) -> None:
+        is_tls = isinstance(self.connection, ssl.SSLSocket)
+        host_hdr = (self.headers.get("Host") or "").strip()
+        host_only = host_hdr.split(":", 1)[0].lower()
+        if not is_tls and self.command in ("GET", "HEAD") and (host_only == "iqnb.com" or host_only.endswith(".iqnb.com")):
+            self.send_response(302)
+            self.send_header("Location", f"https://{host_hdr}{self.path}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            return self._deny(411, "Content-Length required")
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_BODY:
+            return self._deny(413, "Body too large")
+        body = self.rfile.read(n) if n else b""
+        upstream = AI_ARCHITECT_UPSTREAM
+        headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP and k.lower() != "host"}
+        if body:
+            for k in [k for k in headers if k.lower() == "content-length"]:
+                del headers[k]
+            headers["Content-Length"] = str(len(body))
+        headers["Host"] = host_hdr or f"{upstream[0]}:{upstream[1]}"
+        headers["X-Forwarded-For"] = self.client_address[0]
+        headers["X-Forwarded-Proto"] = "https" if is_tls else "http"
+        if host_hdr:
+            headers["X-Forwarded-Host"] = host_hdr
+        conn = http.client.HTTPConnection(*upstream, timeout=960)
+        try:
+            conn.request(self.command, self.path, body=body or None, headers=headers)
+            resp = conn.getresponse()
+            clen = resp.getheader("Content-Length")
+            self.send_response(resp.status)
+            for k, v in resp.getheaders():
+                if k.lower() in HOP or k.lower() == "content-length":
+                    continue
+                self.send_header(k, v)
+            head_only = self.command == "HEAD" or resp.status in (204, 304)
+            if head_only:
+                if clen is not None:
+                    self.send_header("Content-Length", clen)
+                self.end_headers()
+                return
+            if clen is not None:
+                self.send_header("Content-Length", clen)
+                self.end_headers()
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            else:
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                while True:
+                    chunk = resp.read1(65536) if hasattr(resp, "read1") else resp.read(4096)
+                    if not chunk:
+                        break
+                    self.wfile.write(b"%x\r\n" % len(chunk) + chunk + b"\r\n")
+                    self.wfile.flush()
+                self.wfile.write(b"0\r\n\r\n")
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+        except Exception as e:
+            try:
+                self._deny(502, f"AI Architect không phản hồi: {type(e).__name__}")
+            except Exception:
+                pass
+        finally:
+            conn.close()
+
     def _handle(self) -> None:
+        if ai_architect_public_enabled():
+            return self._handle_ai_architect()
         path = self.path.split("?", 1)[0]
         # "/" always lands on the chat page; the admin dashboard (/index.html) is reachable only while remote admin is on.
         if self.command in ("GET", "HEAD") and (path == "/" or (path == "/index.html" and not admin_remote_enabled())):
@@ -362,6 +449,8 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = _handle
 
     def do_OPTIONS(self):  # no CORS preflight support: same-origin pages only
+        if ai_architect_public_enabled():
+            return self._handle_ai_architect()
         self._deny(403, "CORS not available on this port")
 
 
