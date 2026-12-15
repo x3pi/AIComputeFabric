@@ -237,12 +237,79 @@ function analyzePixelBuffer(rgba, w, h, origW, origH, reqFloors, reqWidth) {
   const woodHex = avgHex(woodSamples, '#B8804C');
   const stoneHex = avgHex(stoneSamples, '#666D77');
 
+  const roofHexR = parseInt(roofHex.slice(1, 3), 16) || 52;
+  const wallHexR = parseInt(wallHex.slice(1, 3), 16) || 239;
+  const wallWarmth = wallSamples.length
+    ? wallSamples.reduce((acc, p) => acc + (p[0] - p[2]), 0) / (wallSamples.length * 255)
+    : 0.04;
+  const isWarmCream = wallHexR > 210 && wallWarmth > 0.035;
+  const isDarkSteel = roofHexR < 75 && wallHexR < 185 && !hasWoodLouvers;
+
+  let styleId = 'hien_dai';
+  let styleLabelVi = 'Hiện đại (Modern)';
+  if (hasSymmetry && isWarmCream && (roofDrop > 0.045 || peakBands >= 2) && !hasWoodLouvers) {
+    styleId = 'tan_co_dien';
+    styleLabelVi = 'Tân cổ điển (Neoclassical)';
+  } else if (hasSymmetry && isWarmCream && hasWoodLouvers && roofDrop > 0.04) {
+    styleId = 'indochine';
+    styleLabelVi = 'Đông Dương (Indochine)';
+  } else if (roofKind === 'japanese' || (isWideMass && roofDrop > 0.045 && greeneryDensity !== 'lush')) {
+    styleId = 'nhat_ban';
+    styleLabelVi = 'Nhật Bản (Mái Nhật)';
+  } else if ((hasWoodLouvers && greeneryDensity === 'lush') || (hasPool && hasWoodLouvers)) {
+    styleId = 'nhiet_doi';
+    styleLabelVi = 'Nhiệt đới (Tropical)';
+  } else if (isDarkSteel && !hasWoodLouvers) {
+    styleId = 'cong_nghiep';
+    styleLabelVi = 'Công nghiệp (Industrial)';
+  } else if (!hasWoodLouvers && hasSymmetry && greeneryDensity === 'minimal') {
+    styleId = 'toi_gian';
+    styleLabelVi = 'Tối giản (Minimalist)';
+  } else if (observedFloors === 1 && greeneryDensity === 'lush') {
+    styleId = 'nha_vuon_truyen_thong';
+    styleLabelVi = 'Nhà vườn truyền thống';
+  }
+
+  const roofSlopeDeg = roofKind === 'flat' ? 3 : roofKind === 'japanese' ? 22 : 28;
+  const porticoColumns =
+    styleId === 'tan_co_dien'
+      ? observedFloors >= 3
+        ? 'double_height'
+        : 'round_classical'
+      : styleId === 'nha_vuon_truyen_thong'
+      ? 'square_modern'
+      : 'none';
+  const hasArches = styleId === 'tan_co_dien' || styleId === 'indochine';
+  const hasCornices = styleId === 'tan_co_dien' || styleId === 'indochine' || (hasSymmetry && peakBands >= 3);
+  const hasPilasters = styleId === 'tan_co_dien' || styleId === 'indochine';
+  const frenchGrid = styleId === 'tan_co_dien' || styleId === 'indochine';
+  const windowStyle = styleId === 'tan_co_dien' ? 'arched_classic' : frenchGrid ? 'french_grid' : 'panoramic';
+  const railingStyle = styleId === 'tan_co_dien' ? 'balustrade' : styleId === 'indochine' ? 'iron' : 'glass';
+  const hasWarmSoffit = hasWoodLouvers || styleId === 'nhiet_doi' || styleId === 'nhat_ban' || styleId === 'hien_dai';
+  const hasGroundStone = stoneSamples.length > w * h * 0.015 || observedFloors >= 2;
+  const hasPlanterBoxes = greeneryDensity !== 'minimal' && observedFloors >= 2;
+
+  const detectedElementsVi = [
+    `${styleLabelVi} · ${bayCount} nhịp · ${observedFloors} tầng`,
+    roofTypeLabel,
+  ];
+  if (porticoColumns !== 'none') {
+    detectedElementsVi.push(porticoColumns === 'round_classical' || porticoColumns === 'double_height' ? 'Hệ cột đón cổ điển' : 'Cột sảnh vuông');
+  }
+  if (hasCornices) detectedElementsVi.push('Phào chỉ phân tầng');
+  if (hasArches) detectedElementsVi.push('Cửa & vòm cong mặt tiền');
+  if (hasWoodLouvers) detectedElementsVi.push('Lam gỗ trang trí');
+  if (hasPool) detectedElementsVi.push('Hồ bơi sân vườn');
+
   return {
     inferredHouseType,
     observedFloors,
     aspectRatio: Number(aspectRatio.toFixed(3)),
     roofKind,
     roofTypeLabel,
+    styleId,
+    styleLabelVi,
+    detectedElementsVi: detectedElementsVi.slice(0, 5),
     palette: {
       wallHex,
       roofHex,
@@ -251,11 +318,24 @@ function analyzePixelBuffer(rgba, w, h, origW, origH, reqFloors, reqWidth) {
       frameHex: '#232932',
     },
     customFacadeSpec: {
+      styleId,
+      styleLabelVi,
       observedFloors,
       roofKind,
+      roofSlopeDeg,
       wingLayout,
       bayCount,
       hasSymmetry,
+      porticoColumns,
+      hasArches,
+      hasCornices,
+      hasPilasters,
+      windowStyle,
+      frenchGrid,
+      railingStyle,
+      hasWarmSoffit,
+      hasGroundStone,
+      hasPlanterBoxes,
       hasWoodLouvers,
       louverSide,
       hasLeftFin,
@@ -264,6 +344,7 @@ function analyzePixelBuffer(rgba, w, h, origW, origH, reqFloors, reqWidth) {
       hasPergola: roofKind === 'flat' && observedFloors >= 3,
       hasHangingVines: greeneryDensity === 'lush',
       greeneryDensity,
+      detectedElementsVi: detectedElementsVi.slice(0, 5),
       wallHex,
       roofHex,
       woodHex,

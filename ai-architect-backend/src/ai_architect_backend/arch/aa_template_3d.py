@@ -182,7 +182,7 @@ def resolve_builtin_web_asset_path(image_url: str | None) -> str | None:
 
 
 def analyze_reference_image_cv(image_path: str | None) -> dict[str, Any]:
-    """Extract lightweight color & silhouette metrics from a local built-in image."""
+    """Extract lightweight color, symmetry, roof profile, and component metrics from a local built-in image."""
     if not image_path or not os.path.isfile(image_path) or Image is None:
         return {}
     try:
@@ -217,12 +217,95 @@ def analyze_reference_image_cv(image_path: str | None) -> dict[str, Any]:
             rb = int(sum(p[2] for p in roof_pool) / len(roof_pool))
             roof_hex = _rgb_to_hex(rr, rg, rb)
 
+            wood_pxs = [p for p in mid_pixels if p[0] > p[1] + 16 and p[1] > p[2] + 14 and 90 < p[0] < 230]
+            stone_pxs = [p for p in bot_pixels if 55 <= (p[0] + p[1] + p[2]) / 3.0 <= 170 and abs(p[0] - p[2]) < 35]
+            frame_pxs = [p for p in mid_pixels if (p[0] + p[1] + p[2]) / 3.0 < 72]
+
+            def _avg_hex_or_none(pxs: list[tuple[int, int, int]]) -> str | None:
+                if len(pxs) < 6:
+                    return None
+                n = len(pxs)
+                return _rgb_to_hex(
+                    int(sum(p[0] for p in pxs) / n),
+                    int(sum(p[1] for p in pxs) / n),
+                    int(sum(p[2] for p in pxs) / n),
+                )
+
+            # Sky color estimate for roof contour & silhouette symmetry
+            sky_pts = [
+                pixels[2],
+                pixels[max(0, tw - 3)],
+                pixels[max(0, tw // 2)],
+            ]
+            sky_r = sum(p[0] for p in sky_pts) / len(sky_pts)
+            sky_g = sum(p[1] for p in sky_pts) / len(sky_pts)
+            sky_b = sum(p[2] for p in sky_pts) / len(sky_pts)
+
+            bins = 12
+            bin_top_y = []
+            for bi in range(bins):
+                bx0 = int(((bi + 0.15) / bins) * tw)
+                bx1 = int(((bi + 0.85) / bins) * tw)
+                found_y = th * 0.45
+                for y in range(int(th * 0.06), int(th * 0.55)):
+                    fg = 0
+                    for x in range(bx0, min(tw, bx1 + 1)):
+                        p = pixels[y * tw + x]
+                        if abs(p[0] - sky_r) + abs(p[1] - sky_g) + abs(p[2] - sky_b) > 46:
+                            fg += 1
+                    if fg >= max(2, int((bx1 - bx0 + 1) * 0.4)):
+                        found_y = y
+                        break
+                bin_top_y.append(found_y / max(1, th))
+            roof_drop_ratio = round(((bin_top_y[1] + bin_top_y[10]) * 0.5) - ((bin_top_y[5] + bin_top_y[6]) * 0.5), 3)
+
+            # Mirror symmetry & dark left blade fin
+            sym_diff = 0.0
+            sym_cnt = 0
+            dark_left = 0
+            left_total = 0
+            for y in range(int(th * 0.22), int(th * 0.78), 2):
+                for x in range(int(tw * 0.15), int(tw * 0.48), 2):
+                    pa = pixels[y * tw + x]
+                    pb = pixels[y * tw + (tw - 1 - x)]
+                    la = 0.299 * pa[0] + 0.587 * pa[1] + 0.114 * pa[2]
+                    lb = 0.299 * pb[0] + 0.587 * pb[1] + 0.114 * pb[2]
+                    sym_diff += abs(la - lb)
+                    sym_cnt += 1
+                for x in range(int(tw * 0.14), int(tw * 0.24)):
+                    p = pixels[y * tw + x]
+                    if (0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]) < 85:
+                        dark_left += 1
+                    left_total += 1
+            symmetry_score = round(max(0.0, 1.0 - (sym_diff / max(1, sym_cnt)) / 75.0), 3)
+            has_left_fin_hint = (dark_left / max(1, left_total)) > 0.36
+
+            # Horizontal floor slab / cornice band peaks
+            row_e = [0.0] * th
+            for y in range(max(1, int(th * 0.18)), min(th - 1, int(th * 0.84))):
+                esum = 0.0
+                for x in range(int(tw * 0.15), int(tw * 0.85), 2):
+                    pa = pixels[(y + 1) * tw + x]
+                    pb = pixels[(y - 1) * tw + x]
+                    la = 0.299 * pa[0] + 0.587 * pa[1] + 0.114 * pa[2]
+                    lb = 0.299 * pb[0] + 0.587 * pb[1] + 0.114 * pb[2]
+                    esum += abs(la - lb)
+                row_e[y] = esum
+            mean_e = sum(row_e) / max(1, int(th * 0.66))
+            bands = 0
+            last_y = -99
+            min_gap = max(4, int(th * 0.08))
+            for y in range(int(th * 0.22), min(th - 1, int(th * 0.82))):
+                if row_e[y] > mean_e * 1.4 and row_e[y] >= row_e[y - 1] and row_e[y] >= row_e[y + 1] and (y - last_y) >= min_gap:
+                    bands += 1
+                    last_y = y
+
             # Detect turquoise water pixels (pool / pond) or rich green foliage pixels
             pool_hits = sum(1 for (r, g, b) in bot_pixels if b > r + 25 and g > r + 15 and g > 110)
             green_hits = sum(1 for (r, g, b) in pixels if g > r + 15 and g > b + 12 and g > 70)
-            wood_hits = sum(1 for (r, g, b) in mid_pixels if r > g + 18 and g > b + 15 and 95 < r < 220)
+            wood_hits = len(wood_pxs)
 
-            return {
+            out: dict[str, Any] = {
                 "width": w,
                 "height": h,
                 "aspect": round(w / max(1, h), 3),
@@ -234,7 +317,21 @@ def analyze_reference_image_cv(image_path: str | None) -> dict[str, Any]:
                 "has_pool_hint": (pool_hits / max(1, len(bot_pixels))) > 0.04,
                 "greenery_ratio": round(green_hits / max(1, len(pixels)), 3),
                 "wood_ratio": round(wood_hits / max(1, len(mid_pixels)), 3),
+                "roof_drop_ratio": roof_drop_ratio,
+                "symmetry_score": symmetry_score,
+                "horizontal_band_count": bands,
+                "has_left_fin_hint": has_left_fin_hint,
             }
+            wh = _avg_hex_or_none(wood_pxs)
+            sh = _avg_hex_or_none(stone_pxs)
+            fh = _avg_hex_or_none(frame_pxs)
+            if wh:
+                out["wood_hint_hex"] = wh
+            if sh:
+                out["stone_hint_hex"] = sh
+            if fh:
+                out["frame_hint_hex"] = fh
+            return out
     except Exception:
         return {}
 
@@ -823,7 +920,17 @@ def _add_railing(
     rail_h: float = 0.95,
     include_sides: float = 0.0,
 ) -> None:
-    if style == "iron":
+    if style == "balustrade":
+        elems.append(_box("railing", "cornice", cx, y0, cz, span_w + 0.04, 0.10, 0.14, floor=floor, tag="balustrade_railing"))
+        elems.append(_box("railing", "cornice", cx, y0 + rail_h - 0.10, cz, span_w + 0.06, 0.10, 0.16, floor=floor, tag="balustrade_railing"))
+        bal_cnt = max(4, min(14, int(round(span_w / 0.30))))
+        for i in range(bal_cnt):
+            frac = (i + 0.5) / bal_cnt - 0.5
+            bx = cx + frac * max(0.3, span_w - 0.24)
+            elems.append(_cyl("railing", "cornice", bx, y0 + rail_h * 0.5, cz, 0.055, 0.072, max(0.45, rail_h - 0.18), floor=floor, radial=8, tag="balustrade_railing"))
+        for side in (-1.0, 1.0):
+            elems.append(_box("railing", "cornice", cx + side * span_w * 0.5, y0, cz, 0.16, rail_h, 0.16, floor=floor, tag="balustrade_railing"))
+    elif style == "iron":
         elems.append(_box("railing", "frame", cx, y0 + rail_h - 0.05, cz, span_w, 0.05, 0.06, floor=floor))
         bars = max(4, int(round(span_w / 0.24)))
         for i in range(bars):
@@ -835,6 +942,85 @@ def _add_railing(
         if include_sides > 0.1:
             for side in (-1.0, 1.0):
                 elems.append(_box("railing", "railing_glass", cx + side * span_w * 0.5, y0, cz - include_sides * 0.5, 0.04, rail_h, include_sides, floor=floor))
+
+
+def _add_portico_columns(
+    elems: list[dict[str, Any]],
+    cx: float,
+    y0: float,
+    cz: float,
+    span_w: float,
+    col_h: float,
+    *,
+    style: str = "round_classical",
+    floor: int = 1,
+) -> None:
+    """Add classical round, modern square, or double-height portico entrance columns + entablature."""
+    if style == "none" or span_w < 1.2:
+        return
+    eff_h = min(col_h * 1.9, 6.8) if style == "double_height" else col_h
+    col_span = max(1.6, min(span_w - 0.35, max(2.2, span_w * 0.52)))
+    for side in (-1.0, 1.0):
+        px = cx + side * col_span * 0.5
+        if style in ("round_classical", "double_height"):
+            ped_h = 0.32
+            cap_h = 0.20
+            shaft_h = max(1.6, eff_h - ped_h - cap_h)
+            elems.append(_box("column", "stone", px, y0, cz, 0.42, ped_h, 0.42, floor=floor, tag="portico_column", intrinsic=True))
+            elems.append(_cyl("column", "cornice", px, y0 + ped_h + shaft_h * 0.5, cz, 0.15, 0.18, shaft_h, floor=floor, radial=12, tag="portico_column", intrinsic=True))
+            elems.append(_box("cornice", "cornice", px, y0 + ped_h + shaft_h, cz, 0.44, cap_h, 0.44, floor=floor, tag="portico_column", intrinsic=True))
+        else:
+            elems.append(_box("column", "wall", px, y0, cz, 0.34, eff_h, 0.34, floor=floor, tag="portico_column", intrinsic=True))
+    lintel_w = col_span + 0.72
+    elems.append(_box("cornice", "cornice", cx, y0 + eff_h - 0.12, cz - 0.18, lintel_w, 0.28, 0.95, floor=floor, tag="portico_entablature", intrinsic=True))
+    if style in ("round_classical", "double_height"):
+        elems.append(_box("cornice", "cornice", cx, y0 + eff_h + 0.16, cz - 0.14, lintel_w * 0.86, 0.18, 0.86, floor=floor, tag="portico_entablature", intrinsic=True))
+    # Front portico steps
+    elems.append(_box("plinth", "stone", cx, 0.0, cz + 0.32, col_span + 0.9, 0.12, 0.75, floor=0, tag="portico_steps"))
+    elems.append(_box("plinth", "stone", cx, 0.12, cz + 0.08, col_span + 0.7, 0.08, 0.55, floor=0, tag="portico_steps"))
+
+
+def _add_cornice_bands(
+    elems: list[dict[str, Any]],
+    cx: float,
+    cz: float,
+    sx: float,
+    sz: float,
+    floors: int,
+    floor_h: float,
+    plinth_y: float = 0.20,
+) -> None:
+    """Add crisp projecting stringcourse cornice moldings at each floor and stepped roof crown."""
+    for f in range(1, floors + 1):
+        band_y = plinth_y + f * floor_h - 0.18
+        is_crown = f == floors
+        proj = 0.26 if is_crown else 0.16
+        band_h = 0.22 if is_crown else 0.14
+        elems.append(_box("cornice", "cornice", cx, band_y, cz, sx + proj, band_h, sz + proj, floor=f, tag="floor_cornice", intrinsic=True))
+        if is_crown:
+            elems.append(_box("cornice", "cornice", cx, band_y + band_h, cz, sx + proj * 1.45, 0.14, sz + proj * 1.45, floor=99, tag="floor_cornice", intrinsic=True))
+
+
+def _add_arched_header_trim(
+    elems: list[dict[str, Any]],
+    cx: float,
+    y0: float,
+    cz: float,
+    bay_w: float,
+    bay_h: float,
+    *,
+    floor: int = 1,
+    with_pilasters: bool = True,
+) -> None:
+    """Add stepped classical/Indochine arch header molding + flanking vertical pilasters."""
+    arch_y = y0 + bay_h - 0.18
+    elems.append(_box("cornice", "cornice", cx, arch_y, cz + 0.02, bay_w + 0.26, 0.14, 0.14, floor=floor, tag="arch_trim", intrinsic=True))
+    elems.append(_box("cornice", "cornice", cx, arch_y + 0.14, cz + 0.03, bay_w * 0.72, 0.14, 0.16, floor=floor, tag="arch_trim", intrinsic=True))
+    elems.append(_box("cornice", "cornice", cx, arch_y + 0.28, cz + 0.04, max(0.24, bay_w * 0.26), 0.14, 0.18, floor=floor, tag="arch_trim", intrinsic=True))
+    if with_pilasters:
+        offset = bay_w * 0.5 + 0.18
+        for side in (-1.0, 1.0):
+            elems.append(_box("cornice", "cornice", cx + side * offset, y0 + 0.04, cz, 0.18, max(1.4, bay_h + 0.12), 0.14, floor=floor, tag="facade_pilaster", intrinsic=True))
 
 
 def _add_canopy_with_soffit(
@@ -880,7 +1066,16 @@ def _add_user_rooftop(
     intrinsic: bool = False,
 ) -> None:
     rk = str(roof_kind or "flat").lower()
-    if rk in ("japanese", "hip", "thai"):
+    if rk == "mansard":
+        elems.append(_box("cornice", "cornice", cx, y0, cz, sx + 0.36, 0.18, sz + 0.36, floor=99, tag="mansard_roof", intrinsic=intrinsic))
+        elems.append(_box("roof", "roof", cx, y0 + 0.18, cz, sx + 0.10, 0.72, sz + 0.10, floor=99, tag="mansard_roof", intrinsic=intrinsic))
+        elems.append(_box("roof", "roof", cx, y0 + 0.90, cz, max(2.2, sx - 0.55), 0.76, max(3.0, sz - 0.55), floor=99, tag="mansard_roof", intrinsic=intrinsic))
+        elems.append(_box("cornice", "cornice", cx, y0 + 1.66, cz, max(2.3, sx - 0.48), 0.12, max(3.1, sz - 0.48), floor=99, tag="mansard_roof", intrinsic=intrinsic))
+        # Central classical front dormer window accent
+        dorm_z = cz + sz * 0.5 + 0.04
+        elems.append(_box("cornice", "cornice", cx, y0 + 0.32, dorm_z, min(1.55, sx * 0.32), 1.05, 0.32, floor=99, tag="mansard_roof", intrinsic=intrinsic))
+        elems.append(_box("window", "glass", cx, y0 + 0.42, dorm_z + 0.10, min(1.05, sx * 0.22), 0.78, 0.08, floor=99, tag="mansard_roof", intrinsic=intrinsic))
+    elif rk in ("japanese", "hip", "thai"):
         elems.append(_box("roof", "cornice", cx, y0, cz, sx + 0.24, 0.14, sz + 0.24, floor=99, tag="roof_cornice", intrinsic=intrinsic))
         elems.append(_hip_roof(cx, y0 + 0.10, cz, sx, sz, ridge_h * (1.28 if rk == "thai" else 1.0), overhang=overhang, floor=99, intrinsic=intrinsic))
     elif rk in ("gable", "sloped", "pitched"):
@@ -1616,31 +1811,48 @@ def _build_apartment_3bay_canopy(ctx: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _build_custom_analyzed_facade(ctx: dict[str, Any]) -> list[dict[str, Any]]:
-    """Compile local Web-Worker CV analysis (`custom_facade_spec`) into a matching hollow-ready 3D house."""
+    """Compile local CV analysis (`custom_facade_spec`) + 2-phase `build_plan` into a style-faithful 3D house."""
     cspec = ctx.get("custom_facade_spec") or {}
+    bplan = ctx.get("build_plan") if isinstance(ctx.get("build_plan"), dict) else {}
+    fc = bplan.get("facade_components") if isinstance(bplan.get("facade_components"), dict) else {}
+    bmass = bplan.get("massing") if isinstance(bplan.get("massing"), dict) else {}
+    broof = bplan.get("roof") if isinstance(bplan.get("roof"), dict) else {}
+    blands = bplan.get("landscape") if isinstance(bplan.get("landscape"), dict) else {}
+
     w = _clamp(ctx["width"], 4.4, 16.0)
     d = _clamp(ctx["depth"], 8.0, 17.5)
-    floors = max(1, min(6, _safe_int(cspec.get("observedFloors"), ctx["floors"])))
+    floors = max(1, min(6, _safe_int(ctx.get("floors"), _safe_int(cspec.get("observedFloors"), 3))))
     fh = ctx["floor_h"]
-    rk = str(cspec.get("roofKind") or ctx["roof_kind"] or "flat").lower()
-    wing_layout = str(cspec.get("wingLayout") or "standard").lower()
-    bay_count = max(1, min(4, _safe_int(cspec.get("bayCount"), 1)))
-    has_louvers = bool(cspec.get("hasWoodLouvers", True))
-    louver_side = str(cspec.get("louverSide") or "left").lower()
-    has_fin = bool(cspec.get("hasLeftFin", False))
-    curved = bool(cspec.get("curvedCorners", False))
-    has_pool = bool(cspec.get("hasPool", False))
-    has_pergola = bool(cspec.get("hasPergola", False)) or rk == "pergola"
-    has_vines = bool(cspec.get("hasHangingVines", False))
+    rk = str(broof.get("roof_kind") or cspec.get("roofKind") or ctx["roof_kind"] or "flat").lower()
+    wing_layout = str(bmass.get("pattern") or cspec.get("wingLayout") or "standard").lower()
+    bay_count = max(1, min(4, _safe_int(bmass.get("bay_count") if bmass.get("bay_count") is not None else cspec.get("bayCount"), 1)))
+    has_symmetry = bool(bmass.get("symmetry") if "symmetry" in bmass else cspec.get("hasSymmetry", False))
+    rail_style = str(fc.get("railing_style") or cspec.get("railingStyle") or ctx["railing_style"] or "glass").lower()
+    portico_col = str(fc.get("portico_columns") or cspec.get("porticoColumns") or "none").lower()
+    has_arches = bool(fc.get("has_arches") if "has_arches" in fc else cspec.get("hasArches", False))
+    has_cornices = bool(fc.get("has_cornices") if "has_cornices" in fc else cspec.get("hasCornices", False))
+    has_pilasters = bool(fc.get("has_pilasters") if "has_pilasters" in fc else cspec.get("hasPilasters", False))
+    french_grid = bool(fc.get("french_grid") if "french_grid" in fc else cspec.get("frenchGrid", False))
+    has_louvers = bool(fc.get("has_wood_louvers") if "has_wood_louvers" in fc else cspec.get("hasWoodLouvers", True))
+    louver_side = str(fc.get("louver_side") or cspec.get("louverSide") or "left").lower()
+    has_fin = bool(fc.get("has_left_fin") if "has_left_fin" in fc else cspec.get("hasLeftFin", False))
+    curved = bool(fc.get("curved_corners") if "curved_corners" in fc else cspec.get("curvedCorners", False))
+    has_warm_soffit = bool(fc.get("has_warm_soffit") if "has_warm_soffit" in fc else cspec.get("hasWarmSoffit", False))
+    has_planters = bool(fc.get("has_planter_boxes") if "has_planter_boxes" in fc else cspec.get("hasPlanterBoxes", False))
+    has_ground_stone = bool(fc.get("has_ground_stone") if "has_ground_stone" in fc else cspec.get("hasGroundStone", True))
+    has_pool = bool(blands.get("has_pool") if "has_pool" in blands else cspec.get("hasPool", False))
+    has_pergola = bool(fc.get("has_pergola") if "has_pergola" in fc else cspec.get("hasPergola", False)) or rk == "pergola"
+    has_vines = bool(fc.get("has_hanging_vines") if "has_hanging_vines" in fc else cspec.get("hasHangingVines", False))
 
-    if wing_layout == "tripartite_villa":
-        return _build_villa_multi_hip_portico({**ctx, "floors": floors, "roof_kind": rk})
-    if wing_layout == "l_cantilever" or (has_pool and w >= 8.0):
-        return _build_villa_pool_l_cantilever({**ctx, "floors": floors, "roof_kind": rk})
-    if wing_layout == "zigzag":
-        return _build_townhouse_zigzag_c({**ctx, "floors": floors, "roof_kind": rk})
-    if wing_layout == "curved_corner" or (curved and has_louvers):
-        return _build_townhouse_curved_c_louver({**ctx, "floors": floors, "roof_kind": rk})
+    # Delegate specialized layouts only when they don't drop planned classical/mansard details
+    if wing_layout in ("tripartite_villa", "symmetric_tripartite") and rk != "mansard" and portico_col == "none":
+        return _build_villa_multi_hip_portico({**ctx, "floors": floors, "roof_kind": rk, "railing_style": rail_style})
+    if wing_layout == "l_cantilever" and not has_cornices:
+        return _build_villa_pool_l_cantilever({**ctx, "floors": floors, "roof_kind": rk, "railing_style": rail_style})
+    if wing_layout == "zigzag" and not has_cornices and not has_arches:
+        return _build_townhouse_zigzag_c({**ctx, "floors": floors, "roof_kind": rk, "railing_style": rail_style})
+    if (wing_layout == "curved_corner" or (curved and has_louvers)) and not has_cornices:
+        return _build_townhouse_curved_c_louver({**ctx, "floors": floors, "roof_kind": rk, "railing_style": rail_style})
 
     elems: list[dict[str, Any]] = []
     _add_plinth_yard(elems, w + (4.2 if w >= 8.5 else 2.8), d + 5.0, with_driveway=(w < 8.5))
@@ -1649,28 +1861,54 @@ def _build_custom_analyzed_facade(ctx: dict[str, Any]) -> list[dict[str, Any]]:
     if has_fin:
         elems.append(_box("wall", "roof", -w * 0.5 + 0.14, 0.20, 0.5, 0.32, floors * fh + 0.35, d + 0.6, floor=1, tag="left_blade_fin", intrinsic=True))
 
+    if has_ground_stone:
+        elems.append(_box("plinth", "stone", 0.0, 0.20, d * 0.5 - 0.14, w + 0.06, fh - 0.25, 0.14, floor=1, tag="ground_stone"))
+
     bay_w = w / bay_count
+    is_flush = has_symmetry or has_cornices or portico_col != "none" or wing_layout == "flush"
     for f in range(1, floors + 1):
         y0 = 0.20 + (f - 1) * fh
-        z_off = 0.32 if (f % 2 == 0 and wing_layout != "flush") else 0.0
+        z_off = 0.0 if is_flush else (0.32 if f % 2 == 0 else 0.0)
         for b in range(bay_count):
             bx = -w * 0.5 + (b + 0.5) * bay_w
             sub_w = bay_w - (0.18 if bay_count > 1 else 0.0)
             elems.append(_box("wall", "wall", bx, y0, z_off, sub_w, fh - 0.22, d - 0.35, floor=f))
-            _add_facade_glazing_bay(elems, bx, y0, z_off + (d - 0.35) * 0.5 + 0.04, sub_w * 0.62, fh - 0.38, floor=f, door=(f == 1))
+            glaze_w = sub_w * (0.52 if (has_arches or has_pilasters) else 0.62)
+            glaze_h = fh - (0.44 if has_arches else 0.38)
+            glaze_z = z_off + (d - 0.35) * 0.5 + 0.04
+            _add_facade_glazing_bay(
+                elems,
+                bx,
+                y0,
+                glaze_z,
+                glaze_w,
+                glaze_h,
+                floor=f,
+                door=(f == 1 and (bay_count == 1 or b == bay_count // 2)),
+                french_grid=french_grid,
+            )
+            if has_arches:
+                _add_arched_header_trim(elems, bx, y0, glaze_z + 0.02, glaze_w, glaze_h, floor=f, with_pilasters=has_pilasters)
             if f >= 2:
                 if curved:
                     elems.append(_curved_slab("slab", "slab", bx, y0 + fh - 0.22, z_off + 0.35, sub_w, 0.22, d + 0.5, floor=f, corner_r=min(0.95, sub_w * 0.22), right_front=True, right_back=False))
                 else:
                     elems.append(_box("slab", "slab", bx, y0 + fh - 0.22, z_off + 0.32, sub_w + 0.10, 0.22, d + 0.45, floor=f))
-                _add_railing(elems, bx, y0, z_off + d * 0.5 + 0.34, sub_w * 0.86, floor=f, style=ctx["railing_style"])
-                if has_vines:
-                    _add_planter_vines(elems, bx, y0, z_off + d * 0.5 + 0.44, sub_w * 0.44, floor=f, hanging_vines=True, shrub_count=3)
+                if has_warm_soffit:
+                    elems.append(_box("soffit", "soffit", bx, y0 + fh - 0.26, z_off + d * 0.5 + 0.15, sub_w, 0.05, 0.72, floor=f, tag="wood_soffit"))
+                _add_railing(elems, bx, y0, z_off + d * 0.5 + 0.34, sub_w * 0.86, floor=f, style=rail_style)
+                if has_vines or has_planters:
+                    _add_planter_vines(elems, bx, y0, z_off + d * 0.5 + 0.44, sub_w * 0.44, floor=f, hanging_vines=has_vines, shrub_count=3)
         if has_louvers and f >= 2:
             if louver_side in ("left", "both"):
                 _add_louvers(elems, -w * 0.5 + w * 0.16, y0, z_off + d * 0.5 + 0.45, max(0.7, w * 0.24), fh - 0.22, floor=f, intrinsic=True)
             if louver_side in ("right", "both"):
                 _add_louvers(elems, w * 0.5 - w * 0.16, y0, z_off + d * 0.5 + 0.45, max(0.7, w * 0.24), fh - 0.22, floor=f, intrinsic=True)
+
+    if portico_col != "none":
+        _add_portico_columns(elems, 0.0, 0.20, d * 0.5 + 0.45, w, fh - 0.18, style=portico_col, floor=1)
+    if has_cornices:
+        _add_cornice_bands(elems, 0.0, 0.0, w, d - 0.25, floors, fh, plinth_y=0.20)
 
     top_y = 0.20 + floors * fh
     _add_user_rooftop(elems, 0.0, top_y, 0.15, w + 0.2, d + 0.4, rk, overhang=0.55, ridge_h=1.75)
@@ -1722,6 +1960,8 @@ def _infer_roof_kind(spec: dict[str, Any], arch_id: str) -> str:
         str(ext.get("roofType") or ""),
         str(spec.get("roof_type") or ""),
     ]).lower()
+    if any(k in raw for k in ("mansard", "vương miện")):
+        return "mansard"
     if any(k in raw for k in ("japanese", "mái nhật", "mai nhat", "hip", "tứ diện")):
         return "japanese"
     if any(k in raw for k in ("thai", "mái thái", "mai thai")):
@@ -1737,6 +1977,73 @@ def _infer_roof_kind(spec: dict[str, Any], arch_id: str) -> str:
     if arch_id in ("bungalow_transverse_gable_veranda", "prefab_front_gable_patio", "prefab_gable_portico_clerestory"):
         return "gable"
     return "flat"
+
+
+def _apply_architectural_plan_details(
+    elems: list[dict[str, Any]],
+    build_plan: dict[str, Any],
+    core_box: dict[str, float],
+    width: float,
+    depth: float,
+    floors: int,
+    floor_h: float,
+) -> None:
+    """Apply missing style components from 2-phase `build_plan` anchored to `core_box`."""
+    if not isinstance(build_plan, dict) or not build_plan:
+        return
+    fc = build_plan.get("facade_components") if isinstance(build_plan.get("facade_components"), dict) else {}
+    ls = build_plan.get("landscape") if isinstance(build_plan.get("landscape"), dict) else {}
+    cx = float(core_box.get("cx") or 0.0)
+    cz = float(core_box.get("cz") or 0.0)
+    sx = float(core_box.get("sx") or width)
+    sz = float(core_box.get("sz") or depth)
+    plinth_y = float(core_box.get("y0") or 0.20)
+    z_front = cz + sz * 0.5
+
+    existing_tags = {str(e.get("tag") or "") for e in elems}
+    existing_pids = {str(e.get("partId") or "") for e in elems}
+
+    portico_col = str(fc.get("portico_columns") or "none").lower()
+    if portico_col != "none" and "portico_column" not in existing_tags and "column" not in existing_pids:
+        _add_portico_columns(elems, cx, plinth_y, z_front + 0.55, sx, floor_h - 0.16, style=portico_col, floor=1)
+
+    if fc.get("has_cornices") and "floor_cornice" not in existing_tags:
+        _add_cornice_bands(elems, cx, cz, sx, sz, floors, floor_h, plinth_y=plinth_y)
+
+    if (fc.get("has_arches") or fc.get("has_pilasters")) and "arch_trim" not in existing_tags:
+        for f in range(1, floors + 1):
+            fy = plinth_y + (f - 1) * floor_h
+            _add_arched_header_trim(
+                elems,
+                cx,
+                fy,
+                z_front + 0.05,
+                min(sx * 0.54, 2.8),
+                floor_h - 0.45,
+                floor=f,
+                with_pilasters=bool(fc.get("has_pilasters", True)),
+            )
+
+    if fc.get("has_ground_stone") and "ground_stone" not in existing_tags:
+        elems.append(_box("plinth", "stone", cx, plinth_y, z_front - 0.06, sx + 0.04, max(1.8, floor_h - 0.25), 0.10, floor=1, tag="ground_stone"))
+
+    if fc.get("has_wood_louvers") and "louvers" not in existing_pids and floors >= 2:
+        l_side = str(fc.get("louver_side") or "left").lower()
+        for side_x in ((-sx * 0.30,) if l_side == "left" else ((sx * 0.30,) if l_side == "right" else (-sx * 0.30, sx * 0.30))):
+            _add_louvers(elems, cx + side_x, plinth_y + floor_h, z_front + 0.42, max(0.75, sx * 0.24), floor_h - 0.22, floor=2, intrinsic=True)
+
+    if fc.get("has_left_fin") and "left_blade_fin" not in existing_tags:
+        elems.append(_box("wall", "roof", cx - sx * 0.5 + 0.14, plinth_y, cz + 0.35, 0.28, floors * floor_h + 0.3, sz + 0.5, floor=1, tag="left_blade_fin", intrinsic=True))
+
+    if (fc.get("has_planter_boxes") or fc.get("has_hanging_vines")) and "planter" not in existing_pids and floors >= 2:
+        _add_planter_vines(elems, cx, plinth_y + floor_h, z_front + 0.42, min(2.4, sx * 0.42), floor=2, hanging_vines=bool(fc.get("has_hanging_vines")), shrub_count=3)
+
+    if fc.get("has_pergola") and "pergola" not in existing_pids:
+        top_y = plinth_y + floors * floor_h
+        _add_pergola(elems, cx, top_y + 0.18, cz + sz * 0.10, sx * 0.72, min(4.0, sz * 0.34), floor=99, post_h=2.1, rafters=7, with_vines=True, intrinsic=True)
+
+    if ls.get("has_pool") and "water" not in existing_pids:
+        _add_pool(elems, cx + sx * 0.25, 0.02, z_front + 2.0, max(3.2, sx * 0.42), 2.3)
 
 
 def _compute_bounds(elems: list[dict[str, Any]]) -> dict[str, list[float]]:
@@ -2375,34 +2682,59 @@ def compile_template_3d_blueprint(
 
     cv_info = ctx_in.get("cv_info") or {}
     ai_syn = ctx_in.get("ai_synthesis") or {}
+    build_plan = (
+        ctx_in.get("build_plan")
+        or (ai_syn.get("build_plan") if isinstance(ai_syn.get("build_plan"), dict) else None)
+        or (spec.get("architectural_plan", {}).get("build_plan") if isinstance(spec.get("architectural_plan"), dict) else None)
+        or {}
+    )
+    bp_roof = build_plan.get("roof") if isinstance(build_plan.get("roof"), dict) else {}
+    bp_fc = build_plan.get("facade_components") if isinstance(build_plan.get("facade_components"), dict) else {}
+    bp_pal = build_plan.get("palette") if isinstance(build_plan.get("palette"), dict) else {}
     ai_palette = ai_syn.get("palette") if isinstance(ai_syn.get("palette"), dict) else {}
 
-    railing_raw = str(ext.get("railingType") or ext.get("railingStyle") or "glass").lower()
-    railing_style = "iron" if ("iron" in railing_raw or "sắt" in railing_raw or "sat" in railing_raw) else "glass"
+    if not str(ext.get("roofType") or "").strip() and bp_roof.get("roof_kind"):
+        roof_kind = str(bp_roof["roof_kind"]).lower()
+    elif bp_roof.get("roof_kind") == "mansard":
+        roof_kind = "mansard"
+
+    if (
+        (build_plan.get("use_custom_facade") and not template_id)
+        or (arch_id not in _ARCHETYPE_BUILDERS)
+    ):
+        arch_id = str(build_plan.get("selected_archetype") or arch_id)
+
+    railing_raw = str(ext.get("railingType") or ext.get("railingStyle") or bp_fc.get("railing_style") or "glass").lower()
+    if any(k in railing_raw for k in ("balustrade", "con tiện", "con tien", "lục bình")):
+        railing_style = "balustrade"
+    elif "iron" in railing_raw or "sắt" in railing_raw or "sat" in railing_raw:
+        railing_style = "iron"
+    else:
+        railing_style = "glass"
 
     wall_hex = _norm_hex(
-        part_mats.get("wall") or part_mats.get("walls") or ext.get("wallHex") or ai_palette.get("wallHex") or ai_palette.get("wall_hex"),
+        part_mats.get("wall") or part_mats.get("walls") or ext.get("wallHex") or bp_pal.get("wall_hex") or ai_palette.get("wallHex") or ai_palette.get("wall_hex"),
         "#F5F2EB",
     )
     stone_hex = _norm_hex(
-        part_mats.get("plinth") or ext.get("stoneHex") or ai_palette.get("stoneHex") or ai_palette.get("trim_hex"),
+        part_mats.get("plinth") or ext.get("stoneHex") or bp_pal.get("stone_hex") or ai_palette.get("stoneHex") or ai_palette.get("trim_hex"),
         "#525862",
     )
     wood_hex = _norm_hex(
-        part_mats.get("louvers") or part_mats.get("facade") or ext.get("woodHex") or ai_palette.get("woodHex") or ai_palette.get("wood_hex"),
+        part_mats.get("louvers") or part_mats.get("facade") or ext.get("woodHex") or bp_pal.get("wood_hex") or ai_palette.get("woodHex") or ai_palette.get("wood_hex"),
         "#C57C40",
     )
-    soffit_hex = _norm_hex(part_mats.get("soffit") or ext.get("soffitHex") or wood_hex, "#CE8A4E")
+    soffit_hex = _norm_hex(part_mats.get("soffit") or ext.get("soffitHex") or bp_pal.get("soffit_hex") or wood_hex, "#CE8A4E")
     roof_hex = _norm_hex(
-        part_mats.get("roof") or ext.get("roofHex") or ai_palette.get("roofHex") or ai_palette.get("roof_hex") or cv_info.get("roof_hint_hex"),
+        part_mats.get("roof") or ext.get("roofHex") or bp_pal.get("roof_hex") or ai_palette.get("roofHex") or ai_palette.get("roof_hex") or cv_info.get("roof_hint_hex"),
         "#2F3640",
     )
     frame_hex = _norm_hex(
-        part_mats.get("frame") or ext.get("frameHex") or ai_palette.get("frameHex") or ai_palette.get("frame_hex"),
+        part_mats.get("frame") or ext.get("frameHex") or bp_pal.get("frame_hex") or ai_palette.get("frameHex") or ai_palette.get("frame_hex"),
         "#1E242E",
     )
-    slab_hex = _norm_hex(part_mats.get("slab") or wall_hex, "#EAE4D8")
-    cornice_hex = _norm_hex(part_mats.get("cornice") or "#F8F6F0", "#F8F6F0")
+    slab_hex = _norm_hex(part_mats.get("slab") or bp_pal.get("trim_hex") or wall_hex, "#EAE4D8")
+    cornice_hex = _norm_hex(part_mats.get("cornice") or bp_pal.get("cornice_hex") or "#F8F6F0", "#F8F6F0")
     container_hex = _norm_hex(part_mats.get("container") or "#38414E", "#38414E")
 
     palette = {
@@ -2442,6 +2774,7 @@ def compile_template_3d_blueprint(
         "gate_style": str(ext.get("gateStyle") or ext_cfg.get("gate_style") or "modern-slat"),
         "cv_info": cv_info,
         "ai_synthesis": ai_syn,
+        "build_plan": build_plan,
         "custom_facade_spec": custom_facade_spec if isinstance(custom_facade_spec, dict) else {},
     }
     builder = _ARCHETYPE_BUILDERS.get(arch_id, _build_townhouse_left_fin)
@@ -2531,6 +2864,7 @@ def compile_template_3d_blueprint(
 
     # Transform solid architectural wall blocks into genuine hollow OpenBIM shells + interiors + OpenBIM alignment
     core_box = _find_primary_core_bounds(elems, width, depth, floor_h)
+    _apply_architectural_plan_details(elems, build_plan, core_box, width, depth, floors, floor_h)
     _enforce_exterior_trees_outside_house(elems, core_box, width, depth)
     stair_void = (
         (core_box["cx"] - core_box["sx"] * 0.24, core_box["cz"] - core_box["sz"] * 0.06, 1.55, 2.35)
@@ -2609,10 +2943,13 @@ def compile_template_3d_blueprint(
     span_y = bounds["max"][1] - bounds["min"][1]
     span_z = bounds["max"][2] - bounds["min"][2]
     cam_dist = max(13.5, max(span_x, span_z) * 1.12 + span_y * 0.55)
+    style_id = str(build_plan.get("style_id") or ai_syn.get("style_id") or "hien_dai")
+    style_label_vi = str(build_plan.get("style_label_vi") or ai_syn.get("style_label_vi") or spec.get("architectural_plan", {}).get("style_label_vi") or "Hiện đại")
     sig_src = json.dumps(
         {
-            "v": 4,
+            "v": 5,
             "arch": arch_id,
+            "style": style_id,
             "floors": floors,
             "w": round(width, 2),
             "d": round(depth, 2),
@@ -2623,6 +2960,9 @@ def compile_template_3d_blueprint(
             "ex": sorted(extras_set),
             "rk": roof_kind,
             "rail": railing_style,
+            "col": bp_fc.get("portico_columns", "none"),
+            "corn": bool(bp_fc.get("has_cornices", False)),
+            "arch_t": bool(bp_fc.get("has_arches", False)),
             "wall": wall_hex,
             "roof": roof_hex,
             "wood": wood_hex,
@@ -2639,6 +2979,17 @@ def compile_template_3d_blueprint(
         "hollowOpenBim": True,
         "storeyHeightsRemapped": True,
         "archetypeId": arch_id,
+        "styleId": style_id,
+        "styleLabelVi": style_label_vi,
+        "architecturalPlan": {
+            "styleId": style_id,
+            "styleLabelVi": style_label_vi,
+            "porticoColumns": bp_fc.get("portico_columns", "none"),
+            "hasCornices": bool(bp_fc.get("has_cornices", False)),
+            "hasArches": bool(bp_fc.get("has_arches", False)),
+            "railingStyle": railing_style,
+            "buildStepsVi": build_plan.get("build_steps_vi") or [],
+        },
         "templateId": template_id or None,
         "houseTypeId": house_type_id,
         "imageUrl": image_url or None,

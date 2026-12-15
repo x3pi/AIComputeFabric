@@ -591,7 +591,15 @@ def apply_template_architecture_to_spec(spec: dict, payload: dict, house_type_id
         "modern-wood-iron": "garden-wood",
     }.get(gate_raw, gate_raw)
     railing_raw = str(ext.get("railingType") or balc_cfg.get("railingType") or prof.get("railing_type") or "glass")
-    railing_norm = "iron" if "iron" in railing_raw.lower() else ("minimal" if "minimal" in railing_raw.lower() else "glass")
+    railing_low = railing_raw.lower()
+    if "balustrade" in railing_low or "con tiện" in railing_low or "con tien" in railing_low:
+        railing_norm = "balustrade"
+    elif "iron" in railing_low or "sắt" in railing_low or "sat" in railing_low:
+        railing_norm = "iron"
+    elif "minimal" in railing_low:
+        railing_norm = "minimal"
+    else:
+        railing_norm = "glass"
 
     spec["exterior_config"] = {
         "roof_type": roof_type_label,
@@ -692,13 +700,40 @@ def apply_template_architecture_to_spec(spec: dict, payload: dict, house_type_id
                     "status": "VERIFIED",
                 })
 
+    ai_syn_flat = flat.get("_ai_synthesis") if isinstance(flat.get("_ai_synthesis"), dict) else {}
+    build_plan_flat = (
+        flat.get("_build_plan")
+        if isinstance(flat.get("_build_plan"), dict)
+        else (ai_syn_flat.get("build_plan") if isinstance(ai_syn_flat.get("build_plan"), dict) else {})
+    )
+    visual_analysis_flat = (
+        flat.get("_visual_analysis")
+        if isinstance(flat.get("_visual_analysis"), dict)
+        else (ai_syn_flat.get("visual_analysis") if isinstance(ai_syn_flat.get("visual_analysis"), dict) else {})
+    )
+    roof_kind_spec = str(ext.get("roofKind") or roof_cfg.get("roofKind") or "")
+    if not roof_kind_spec:
+        rt_low = roof_type_label.lower()
+        if "mansard" in rt_low:
+            roof_kind_spec = "mansard"
+        elif "nhật" in rt_low:
+            roof_kind_spec = "japanese"
+        elif "thái" in rt_low:
+            roof_kind_spec = "thai"
+        elif any(k in rt_low for k in ("ngói", "gable", "dốc")):
+            roof_kind_spec = "gable"
+        elif "pergola" in rt_low:
+            roof_kind_spec = "pergola"
+        else:
+            roof_kind_spec = "flat"
+
     spec["exterior"] = {
         **(spec.get("exterior") or {}),
         **ext,
         "previewTemplateId": str(tpl.get("templateId") or ext.get("previewTemplateId") or flat.get("templateId") or ""),
         "previewImageUrl": str(ext.get("previewImageUrl") or tpl.get("imageUrl") or flat.get("previewImageUrl") or ""),
         "roofType": roof_type_label,
-        "roofKind": str(ext.get("roofKind") or roof_cfg.get("roofKind") or ("japanese" if "nhật" in roof_type_label.lower() else ("thai" if "thái" in roof_type_label.lower() else ("gable" if any(k in roof_type_label.lower() for k in ("ngói", "gable", "dốc")) else ("pergola" if "pergola" in roof_type_label.lower() else "flat"))))),
+        "roofKind": roof_kind_spec,
         "wallHex": wall_hex,
         "stoneHex": str(stone_cfg.get("colorHex") or wall_hex),
         "woodHex": wood_hex,
@@ -717,10 +752,20 @@ def apply_template_architecture_to_spec(spec: dict, payload: dict, house_type_id
             "louvers": wood_hex,
             "roof": roof_hex,
             "frame": frame_hex,
-            "plinth": str(stone_cfg.get("colorHex") or "#525862"),
+            "plinth": str(stone_cfg.get("colorHex") or (build_plan_flat.get("palette") or {}).get("stone_hex") or "#525862"),
             "slab": trim_hex,
+            "cornice": str((studio_mats.get("cornice") or {}).get("colorHex") or (build_plan_flat.get("palette") or {}).get("cornice_hex") or "#F8F6F0"),
         },
     }
+    if ai_syn_flat or build_plan_flat or visual_analysis_flat:
+        spec["architectural_plan"] = {
+            "style_id": str(build_plan_flat.get("style_id") or ai_syn_flat.get("style_id") or "hien_dai"),
+            "style_label_vi": str(build_plan_flat.get("style_label_vi") or ai_syn_flat.get("style_label_vi") or ""),
+            "detected_elements_vi": list(ai_syn_flat.get("detected_elements_vi") or visual_analysis_flat.get("detected_elements_vi") or []),
+            "build_steps_vi": list(build_plan_flat.get("build_steps_vi") or ai_syn_flat.get("build_steps_vi") or []),
+            "visual_analysis": visual_analysis_flat,
+            "build_plan": build_plan_flat,
+        }
     spec["template_3d_context"] = {
         "template_id": spec["exterior"]["previewTemplateId"],
         "house_type_id": house_type_id,
@@ -728,7 +773,8 @@ def apply_template_architecture_to_spec(spec: dict, payload: dict, house_type_id
         "custom_facade_spec": tpl.get("customFacadeSpec") if isinstance(tpl.get("customFacadeSpec"), dict) else None,
         "last_cfg_roof_type": roof_type_label,
         "cv_info": flat.get("_cv_info") if isinstance(flat.get("_cv_info"), dict) else {},
-        "ai_synthesis": flat.get("_ai_synthesis") if isinstance(flat.get("_ai_synthesis"), dict) else {},
+        "ai_synthesis": ai_syn_flat,
+        "build_plan": build_plan_flat,
     }
     spec["facade_elements"] = facade_elems
     spec["blueprint_3d"] = aa_template_3d.compile_template_3d_blueprint(spec, spec["template_3d_context"])
@@ -828,199 +874,34 @@ def _synthesize_with_ai_planner(
     vlm_image: dict | None = None,
     cv_info: dict | None = None,
 ) -> dict | None:
-    """Invoke AI Architect's configured AI Architectural Planner to synthesize palette, roof & design rationale."""
-    from .. import advisors, llm, model_registry
-    from . import nl_planner
+    """Run 2-phase architectural style & component analysis followed by 3D build planning."""
+    from .. import model_registry
+    from . import aa_style_planner
 
-    cfg, mc = model_registry.build_runtime_cfg_with_models()
+    mc = model_registry.load_model_config()
     roles = mc.get("roles") or {}
-    planner_role = roles.get("planner") or {}
+    planner_prov = str((roles.get("planner") or {}).get("provider") or "auto").strip()
     vision_role = roles.get("vision") or {}
-
-    planner_prov = str(planner_role.get("provider") or "auto").strip()
-    if planner_prov in ("off", "nlp_rules"):
+    vision_active = bool(vlm_image and vision_role.get("enabled", True) and str(vision_role.get("provider") or "auto") not in ("cv_only", "off", "nlp_rules"))
+    if planner_prov in ("off", "nlp_rules") and not vision_active:
         return None
 
-    llm_client = llm.LLM(cfg)
-    openai_map = {
-        p["id"]: p
-        for p in (mc.get("openaiProviders") or [])
-        if isinstance(p, dict) and p.get("enabled", True)
-    }
-
-    def _to_spec(prov: str, submodel: str = "", effort: str = "") -> str:
-        if prov.startswith("openai:"):
-            return f"{prov}@{submodel}" if submodel else prov
-        spec = f"{prov}:{submodel}" if submodel else prov
-        if effort and advisors.valid_effort_override(effort, cfg):
-            spec += f"@{effort}"
-        return spec
-
-    raw_cands: list[str] = []
-    if planner_prov != "auto":
-        raw_cands.append(_to_spec(planner_prov, planner_role.get("model", ""), planner_role.get("effort", "")))
-    if str(cfg.get("planner") or "") not in ("", "off", "nothink", "think"):
-        raw_cands.append(str(cfg.get("planner")))
-    for fb in mc.get("fallbackOrder") or ["claude", "agy", "codex", "nlp_rules"]:
-        if fb in ("nlp_rules", "off", "qwen", "gateway"):
-            continue
-        raw_cands.append(_to_spec(fb))
-    raw_cands.append("claude:haiku@low")
-    for pid in openai_map:
-        raw_cands.append(f"openai:{pid}")
-
-    cands: list[str] = []
-    for c in raw_cands:
-        cs = str(c or "").strip()
-        if not cs or cs == "off" or cs in cands:
-            continue
-        if cs.startswith("openai:"):
-            pid = cs[7:].split("@", 1)[0]
-            if pid in openai_map:
-                cands.append(cs)
-            continue
-        base_id, _, _ = advisors.parse_model_spec(cs, cfg)
-        if base_id in ("claude", "codex", "agy") and not advisors.find_exe(base_id, cfg):
-            continue
-        if base_id in ("qwen", "nothink", "think", "gateway"):
-            continue
-        cands.append(cs)
-
-    if not cands:
-        return None
-
-    prof = HOUSE_TYPE_PROFILES.get(hid, HOUSE_TYPE_PROFILES["nha-pho"])
-    ext = flat.get("exterior") if isinstance(flat.get("exterior"), dict) else {}
-    req_summary = {
-        "house_type_id": hid,
-        "house_type_label": prof["label_vi"],
-        "width_m": round(program["width_mm"] / 1000.0, 2),
-        "depth_m": round(program["depth_mm"] / 1000.0, 2),
-        "floors": program["floors"],
-        "bedrooms": program["bedrooms"],
-        "style": program["style_label"],
-        "purpose": program["purpose_label"],
-        "target_budget_m": program["target_budget_m"],
-        "requested_roof": str(ext.get("roofType") or prof.get("roof_type_label") or ""),
-        "brief": brief,
-    }
-    sys_prompt = (
-        "You are a senior Vietnamese residential architect & BIM synthesizer.\n"
-        "Respond ONLY with a single compact valid JSON object (no markdown fences, no commentary) using this exact schema:\n"
-        '{"design_title_vi":"...","rationale_vi":"1-2 Vietnamese sentences explaining massing, roof, natural ventilation, and palette for this lot",'
-        '"roof_kind":"japanese|thai|flat|gable|pergola","roof_slope_deg":22,"has_pool":false,'
-        '"palette":{"wall_hex":"#F5F1E9","trim_hex":"#E6DDD0","wood_hex":"#B98552","roof_hex":"#46515D","frame_hex":"#2B3138"},'
-        '"facade_composition":{"has_wood_louvers":true,"has_ground_stone":true,"railing_type":"glass","greenery_density":"lush"}}'
+    tpl_in = flat.get("selectedDesignTemplate") if isinstance(flat.get("selectedDesignTemplate"), dict) else {}
+    custom_facade_spec = (
+        tpl_in.get("customFacadeSpec")
+        if isinstance(tpl_in.get("customFacadeSpec"), dict)
+        else (flat.get("customFacadeSpec") if isinstance(flat.get("customFacadeSpec"), dict) else None)
     )
-    if cv_info:
-        req_summary["image_cv_hints"] = cv_info
-    user_prompt = (
-        "Analyze the attached 2D architectural reference image (if provided) and synthesize faithful 3D design parameters for:\n"
-        + json.dumps(req_summary, ensure_ascii=False)
+    return aa_style_planner.run_two_phase_style_and_build_plan(
+        flat,
+        hid,
+        program,
+        brief,
+        vlm_image=vlm_image,
+        cv_info=cv_info,
+        custom_facade_spec=custom_facade_spec,
+        progress_cb=progress_cb,
     )
-
-    t0 = time.time()
-    for cand in cands:
-        if callable(progress_cb):
-            progress_cb("ai_plan", 18, f"AI Kiến trúc sư ({cand}) đang phân tích ảnh mẫu 2D & tổng hợp kiến trúc 3D...")
-        try:
-            vision_enabled = bool(vision_role.get("enabled", True)) and str(vision_role.get("provider") or "auto") != "cv_only"
-            if cand.startswith("openai:"):
-                head, _, sub_m = cand.partition("@")
-                pid = head[7:]
-                prov_obj = openai_map.get(pid) or {}
-                use_vision = bool(vision_enabled and vlm_image and prov_obj.get("vision"))
-                try:
-                    reply, usage = model_registry.chat_openai_provider(
-                        pid,
-                        sys_prompt,
-                        user_prompt,
-                        model=sub_m,
-                        images=[vlm_image] if use_vision else None,
-                        vision=use_vision,
-                        timeout=25 if use_vision else 40,
-                        max_tokens=1200,
-                        temperature=0.2,
-                    )
-                except Exception:
-                    if not use_vision:
-                        raise
-                    reply, usage = model_registry.chat_openai_provider(
-                        pid,
-                        sys_prompt,
-                        user_prompt,
-                        model=sub_m,
-                        timeout=35,
-                        max_tokens=1200,
-                        temperature=0.2,
-                    )
-            else:
-                base_id = cand.split(":", 1)[0].split("@", 1)[0]
-                adv_obj = advisors.find(cfg, base_id) or {"id": base_id, "type": "cli", "preset": base_id}
-                use_vision = bool(vision_enabled and vlm_image and (base_id in ("agy", "claude", "codex") or advisors.can_see_images(adv_obj)))
-                try:
-                    reply, usage = advisors.chat_model(
-                        cfg,
-                        cand,
-                        llm_client,
-                        sys_prompt,
-                        user_prompt,
-                        timeout=25 if use_vision else 40,
-                        max_tokens=1200,
-                        temperature=0.2,
-                        images=[vlm_image] if use_vision else None,
-                        vision=use_vision,
-                    )
-                except Exception:
-                    if not use_vision:
-                        raise
-                    reply, usage = advisors.chat_model(
-                        cfg,
-                        cand,
-                        llm_client,
-                        sys_prompt,
-                        user_prompt,
-                        timeout=35,
-                        max_tokens=1200,
-                        temperature=0.2,
-                    )
-            parsed = nl_planner._extract_json(reply)
-            if not isinstance(parsed, dict):
-                continue
-            raw_pal = parsed.get("palette") if isinstance(parsed.get("palette"), dict) else {}
-            clean_pal = {
-                k: str(v).upper()
-                for k, v in raw_pal.items()
-                if k in ("wall_hex", "trim_hex", "wood_hex", "roof_hex", "frame_hex")
-                and isinstance(v, str)
-                and _HEX_RE.match(v.strip())
-            }
-            comp = parsed.get("facade_composition") if isinstance(parsed.get("facade_composition"), dict) else {}
-            rk = str(parsed.get("roof_kind") or "").lower().strip()
-            if rk not in ("japanese", "thai", "flat", "gable", "pergola"):
-                rk = "japanese" if "nhật" in req_summary["requested_roof"].lower() else ("thai" if "thái" in req_summary["requested_roof"].lower() else "flat")
-            return {
-                "design_title_vi": str(parsed.get("design_title_vi") or program["name"]).strip()[:140],
-                "rationale_vi": str(parsed.get("rationale_vi") or "").strip()[:400],
-                "roof_kind": rk,
-                "roof_slope_deg": max(2, min(40, int(parsed.get("roof_slope_deg") or 22))),
-                "has_pool": bool(parsed.get("has_pool", False)),
-                "palette": clean_pal,
-                "facade_composition": {
-                    "has_wood_louvers": bool(comp.get("has_wood_louvers", True)),
-                    "has_ground_stone": bool(comp.get("has_ground_stone", True)),
-                    "railing_type": str(comp.get("railing_type") or "glass"),
-                    "greenery_density": str(comp.get("greenery_density") or "moderate"),
-                },
-                "model_used": cand,
-                "elapsed_s": round(time.time() - t0, 2),
-                "usage": usage or {},
-            }
-        except Exception as exc:  # noqa: BLE001 — fall through to next configured advisor cleanly
-            if callable(progress_cb):
-                progress_cb("ai_retry", 24, f"Đang chuyển luồng dự phòng từ {cand} ({str(exc)[:60]})...")
-            continue
-    return None
 
 
 def _apply_ai_synthesis_to_program_and_flat(
@@ -1029,11 +910,12 @@ def _apply_ai_synthesis_to_program_and_flat(
     flat: dict,
     hid: str,
 ) -> dict:
-    """Merge AI-synthesized palette & composition into `program` and a shallow-cloned `flat`."""
+    """Merge 2-phase AI style analysis & 3D build plan into `program` and a shallow-cloned `flat`."""
     if not isinstance(ai_syn, dict):
         return flat
     out_flat = copy.deepcopy(flat)
-    pal = ai_syn.get("palette") or {}
+    build_plan = ai_syn.get("build_plan") if isinstance(ai_syn.get("build_plan"), dict) else {}
+    pal = (build_plan.get("palette") if isinstance(build_plan.get("palette"), dict) else None) or ai_syn.get("palette") or {}
     if isinstance(pal, dict) and pal:
         program["palette"] = {**(program.get("palette") or {}), **pal}
         p_mats = out_flat.setdefault("studioPartMaterials", {})
@@ -1042,10 +924,54 @@ def _apply_ai_synthesis_to_program_and_flat(
                 p_mats["walls"] = {"colorHex": pal["wall_hex"], "materialId": "paint-pearl"}
             if pal.get("wood_hex") and "facade" not in p_mats:
                 p_mats["facade"] = {"colorHex": pal["wood_hex"], "materialId": "wood-oak"}
+            if pal.get("soffit_hex") and "soffit" not in p_mats:
+                p_mats["soffit"] = {"colorHex": pal["soffit_hex"], "materialId": "wood-oak"}
             if pal.get("roof_hex") and "roof" not in p_mats:
                 p_mats["roof"] = {"colorHex": pal["roof_hex"], "materialId": "stone-slate"}
+            if pal.get("frame_hex") and "gateFence" not in p_mats:
+                p_mats["gateFence"] = {"colorHex": pal["frame_hex"], "materialId": "metal-titanium"}
+            if pal.get("cornice_hex") and "cornice" not in p_mats:
+                p_mats["cornice"] = {"colorHex": pal["cornice_hex"], "materialId": "stone-travertine"}
+            if pal.get("stone_hex") and "plinth" not in p_mats:
+                p_mats["plinth"] = {"colorHex": pal["stone_hex"], "materialId": "stone-slate"}
+            if pal.get("trim_hex") and "balcony" not in p_mats:
+                p_mats["balcony"] = {"colorHex": pal["trim_hex"], "materialId": "stone-travertine"}
+
+    ext_out = out_flat.setdefault("exterior", {})
+    if isinstance(ext_out, dict):
+        roof_cfg = build_plan.get("roof") if isinstance(build_plan.get("roof"), dict) else {}
+        rk = str(roof_cfg.get("roof_kind") or ai_syn.get("roof_kind") or "").lower()
+        if rk and not str(ext_out.get("roofKind") or "").strip():
+            ext_out["roofKind"] = rk
+        if rk and not str(ext_out.get("roofType") or "").strip():
+            rk_labels = {
+                "japanese": "Mái Nhật dốc nhẹ",
+                "thai": "Mái Thái chữ A",
+                "gable": "Mái ngói dốc",
+                "mansard": "Mái Mansard Tân cổ điển",
+                "pergola": "Mái bằng giàn Pergola",
+                "flat": "Mái bằng hiện đại",
+            }
+            ext_out["roofType"] = rk_labels.get(rk, "Mái bằng hiện đại")
+        fc = build_plan.get("facade_components") if isinstance(build_plan.get("facade_components"), dict) else {}
+        if fc.get("railing_style") and not str(ext_out.get("railingType") or "").strip():
+            ext_out["railingType"] = fc["railing_style"]
+        if fc.get("window_style") and not str(ext_out.get("windowStyle") or "").strip():
+            ext_out["windowStyle"] = fc["window_style"]
+        if fc.get("gate_style") and not str(ext_out.get("gateStyle") or "").strip():
+            ext_out["gateStyle"] = fc["gate_style"]
+        ls = build_plan.get("landscape") if isinstance(build_plan.get("landscape"), dict) else {}
+        if ls.get("has_pool") and "hasPool" not in ext_out:
+            ext_out["hasPool"] = True
+
+    if ai_syn.get("style_label_vi"):
+        program["style_label"] = ai_syn["style_label_vi"]
     if ai_syn.get("design_title_vi"):
         out_flat.setdefault("projectTitle", ai_syn["design_title_vi"])
+    if isinstance(ai_syn.get("build_plan"), dict):
+        out_flat["_build_plan"] = ai_syn["build_plan"]
+    if isinstance(ai_syn.get("visual_analysis"), dict):
+        out_flat["_visual_analysis"] = ai_syn["visual_analysis"]
     return out_flat
 
 
@@ -1107,6 +1033,9 @@ def upsert_ui_design_project(
     flat["_cv_info"] = cv_info
 
     ai_syn: dict | None = None
+    custom_fspec = tpl_in.get("customFacadeSpec") if isinstance(tpl_in.get("customFacadeSpec"), dict) else (
+        flat.get("customFacadeSpec") if isinstance(flat.get("customFacadeSpec"), dict) else None
+    )
     if use_ai:
         vlm_img = aa_template_3d.load_reference_image_for_vlm(asset_path)
         ai_syn = _synthesize_with_ai_planner(
@@ -1118,12 +1047,33 @@ def upsert_ui_design_project(
             vlm_image=vlm_img,
             cv_info=cv_info,
         )
-        if ai_syn:
-            flat = _apply_ai_synthesis_to_program_and_flat(ai_syn, program, flat, hid)
-            flat["_ai_synthesis"] = ai_syn
-            flat["_cv_info"] = cv_info
-            with open(os.path.join(rdir, "ai_synthesis.json"), "w", encoding="utf-8") as f:
-                json.dump(ai_syn, f, ensure_ascii=False, indent=2)
+    elif custom_fspec:
+        from . import aa_style_planner
+        vis = aa_style_planner.build_deterministic_visual_analysis(cv_info, custom_fspec, flat, hid)
+        bplan = aa_style_planner.build_deterministic_build_plan(vis, flat, hid, program, brief)
+        ai_syn = {
+            "pipeline_version": 2,
+            "design_title_vi": bplan["design_title_vi"],
+            "style_id": bplan["style_id"],
+            "style_label_vi": bplan["style_label_vi"],
+            "rationale_vi": bplan["rationale_vi"],
+            "roof_kind": bplan["roof"]["roof_kind"],
+            "roof_slope_deg": bplan["roof"]["slope_deg"],
+            "has_pool": bplan["landscape"]["has_pool"],
+            "palette": bplan["palette"],
+            "detected_elements_vi": vis["detected_elements_vi"],
+            "build_steps_vi": bplan["build_steps_vi"],
+            "visual_analysis": vis,
+            "build_plan": bplan,
+            "model_used": vis["source"],
+        }
+
+    if ai_syn:
+        flat = _apply_ai_synthesis_to_program_and_flat(ai_syn, program, flat, hid)
+        flat["_ai_synthesis"] = ai_syn
+        flat["_cv_info"] = cv_info
+        with open(os.path.join(rdir, "ai_synthesis.json"), "w", encoding="utf-8") as f:
+            json.dump(ai_syn, f, ensure_ascii=False, indent=2)
 
     tpl = flat.get("selectedDesignTemplate") if isinstance(flat.get("selectedDesignTemplate"), dict) else {}
     ext = flat.get("exterior") if isinstance(flat.get("exterior"), dict) else {}

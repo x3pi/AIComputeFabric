@@ -2024,11 +2024,24 @@ export async function analyzeUploadedReferenceTemplate(file, requirements = {}) 
   }
 
   const cfSpec = workerAnalysis?.customFacadeSpec || {
+    styleId: 'hien_dai',
+    styleLabelVi: requirements.style || 'Hiện đại',
     observedFloors: aspectRatio < 0.7 ? 4 : aspectRatio > 1.35 ? 2 : Number(requirements.floors) || 3,
     roofKind: 'flat',
+    roofSlopeDeg: 3,
     wingLayout: 'standard',
     bayCount: 1,
     hasSymmetry: false,
+    porticoColumns: 'none',
+    hasArches: false,
+    hasCornices: false,
+    hasPilasters: false,
+    windowStyle: 'panoramic',
+    frenchGrid: false,
+    railingStyle: 'glass',
+    hasWarmSoffit: true,
+    hasGroundStone: true,
+    hasPlanterBoxes: true,
     hasWoodLouvers: true,
     louverSide: 'left',
     hasLeftFin: false,
@@ -2037,6 +2050,7 @@ export async function analyzeUploadedReferenceTemplate(file, requirements = {}) 
     hasPergola: false,
     hasHangingVines: false,
     greeneryDensity: 'moderate',
+    detectedElementsVi: [],
     wallHex: dominantHex,
     roofHex,
     woodHex: accentHex,
@@ -2046,6 +2060,7 @@ export async function analyzeUploadedReferenceTemplate(file, requirements = {}) 
   const inferredHouseType = workerAnalysis?.inferredHouseType || 'nha-pho';
   const roofKind = workerAnalysis?.roofKind || cfSpec.roofKind || 'flat';
   const roofTypeLabel = workerAnalysis?.roofTypeLabel || 'Mái bằng hiện đại (từ ảnh tải lên)';
+  const styleLabelVi = workerAnalysis?.styleLabelVi || cfSpec.styleLabelVi || requirements.style || 'Hiện đại';
   const hasWideFront = aspectRatio > 1.15;
 
   const customTpl = {
@@ -2057,12 +2072,17 @@ export async function analyzeUploadedReferenceTemplate(file, requirements = {}) 
     image: objectUrl,
     source: 'custom-upload',
     observedFloors: estFloors,
-    style: requirements.style || 'Hiện đại',
-    styleSub: 'Phân tích cục bộ từ ảnh tải lên',
-    facadeType: `Nhận diện ${estFloors} tầng · ${roofTypeLabel} · khối ${cfSpec.wingLayout} từ ảnh gốc`,
+    style: styleLabelVi,
+    styleSub: (cfSpec.detectedElementsVi || []).slice(0, 2).join(' · ') || 'Phân tích cục bộ từ ảnh tải lên',
+    facadeType: `Nhận diện ${styleLabelVi} · ${estFloors} tầng · ${roofTypeLabel}`,
     roofKind,
     roofType: roofTypeLabel,
-    balconyTerrace: 'Ban công & cửa kính mặt tiền (trích xuất từ ảnh)',
+    balconyTerrace:
+      cfSpec.railingStyle === 'balustrade'
+        ? 'Ban công lan can con tiện cổ điển'
+        : cfSpec.railingStyle === 'iron'
+        ? 'Ban công lan can sắt nghệ thuật'
+        : 'Ban công & cửa kính mặt tiền (trích xuất từ ảnh)',
     customFacadeSpec: cfSpec,
     dominantColors: [
       { label: 'Tông tường ảnh', hex: dominantHex },
@@ -2133,11 +2153,21 @@ export async function analyzeUploadedReferenceTemplate(file, requirements = {}) 
         estimated: true,
       },
       balconyAndRailing: {
-        summary: 'Ban công lan can kính cường lực theo tầng',
-        railingType: cfSpec.curvedCorners ? 'curved-glass' : 'glass',
+        summary:
+          cfSpec.railingStyle === 'balustrade'
+            ? 'Ban công con tiện cổ điển theo tầng'
+            : cfSpec.railingStyle === 'iron'
+            ? 'Ban công sắt nghệ thuật theo tầng'
+            : 'Ban công lan can kính cường lực theo tầng',
+        railingType: cfSpec.curvedCorners ? 'curved-glass' : cfSpec.railingStyle || 'glass',
         balconyFloors: Array.from({ length: Math.max(0, estFloors - 1) }, (_, i) => i + 2),
-        hasWoodCeiling: true,
-        label: 'Ban công lan can kính',
+        hasWoodCeiling: Boolean(cfSpec.hasWarmSoffit ?? true),
+        label:
+          cfSpec.railingStyle === 'balustrade'
+            ? 'Lan can con tiện'
+            : cfSpec.railingStyle === 'iron'
+            ? 'Lan can sắt nghệ thuật'
+            : 'Ban công lan can kính',
         estimated: true,
       },
       roofAndTerrace: {

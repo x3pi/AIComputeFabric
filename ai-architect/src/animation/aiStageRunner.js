@@ -411,7 +411,7 @@ class AIStageRunner {
   _computeStage23DHash(state) {
     return buildRequestHash({
       task: 'stage2_3d',
-      bpVer: 'bp3d_v2',
+      bpVer: 'bp3d_v3',
       projectCode: state.projectCode || 'default',
       specs: {
         houseTypeId: state.requirements.houseTypeId || '',
@@ -665,9 +665,20 @@ class AIStageRunner {
           ? `✓ Hoàn thành · −${deductedNow.toLocaleString('vi-VN')} credit · Còn lại ${remainingCredits.toLocaleString('vi-VN')} credit`
           : null;
       const aiSyn = result?.aiSynthesis || result?.bundle?.aiSynthesis;
-      const aiRationale = aiSyn?.rationale_vi
-        ? `\n\n💡 Thuyết minh AI (${aiSyn.model_used || 'CadFabric AI'}${aiSyn.elapsed_s ? ` · ${aiSyn.elapsed_s}s` : ''}): ${aiSyn.rationale_vi}`
-        : '';
+      const planBlocks = [];
+      if (aiSyn?.style_label_vi) {
+        planBlocks.push(`🎨 Phong cách phân tích: ${aiSyn.style_label_vi}`);
+      }
+      if (Array.isArray(aiSyn?.detected_elements_vi) && aiSyn.detected_elements_vi.length > 0) {
+        planBlocks.push(`🔍 Thành phần ảnh: ${aiSyn.detected_elements_vi.slice(0, 4).join(' · ')}`);
+      }
+      if (Array.isArray(aiSyn?.build_steps_vi) && aiSyn.build_steps_vi.length > 0) {
+        planBlocks.push(`📐 Kế hoạch dựng 3D: ${aiSyn.build_steps_vi.slice(0, 4).join(' → ')}`);
+      }
+      if (aiSyn?.rationale_vi) {
+        planBlocks.push(`💡 Thuyết minh AI (${aiSyn.model_used || 'CadFabric AI'}${aiSyn.elapsed_s ? ` · ${aiSyn.elapsed_s}s` : ''}): ${aiSyn.rationale_vi}`);
+      }
+      const aiRationale = planBlocks.length > 0 ? `\n\n${planBlocks.join('\n')}` : '';
 
       architectStore.addAssistantMessage(
         `Đã dựng xong mô hình ngoại thất 3D. Nhấp trực tiếp lên từng bộ phận trên mô hình hoặc nhắn trong khung chat để chỉnh sửa, sau đó xác nhận để sang ước tính ngân sách.${aiRationale}`,

@@ -1,5 +1,6 @@
 import { aiStageRunner } from '../animation/aiStageRunner.js';
 import { cadfabricService } from '../cadfabric/cadfabricService.js';
+import { analyzeUploadedReferenceTemplate } from '../data/designTemplateLibrary.js';
 import { HOUSE_TEMPLATES } from '../data/houseTemplates.js';
 import { aiService, authService, uploadService } from '../services/platformServices.js';
 import { architectStore } from '../state/store.js';
@@ -776,6 +777,23 @@ export function initChatController(els, showcaseController, onStartDesign) {
     const { validFiles, rejectedNames } = uploadService.validateFiles(fileList);
     if (validFiles.length > 0) {
       architectStore.addAttachments(validFiles);
+      const imageItem = validFiles.find((f) => f.kind === 'image' && f.file);
+      if (imageItem) {
+        setNotice('Đang phân tích cục bộ phong cách & chi tiết kiến trúc từ ảnh...');
+        analyzeUploadedReferenceTemplate(imageItem.file, architectStore.getState().requirements)
+          .then((customTpl) => {
+            if (!customTpl) return;
+            architectStore.applyUploadedDesignTemplate(customTpl);
+            const styleLbl = customTpl.style || 'Hiện đại';
+            const elsTxt = (customTpl.customFacadeSpec?.detectedElementsVi || []).slice(0, 3).join(', ');
+            setNotice(
+              elsTxt
+                ? `Đã nhận diện cục bộ: ${styleLbl} (${elsTxt})`
+                : `Đã phân tích cục bộ phong cách ${styleLbl} từ ảnh tham khảo.`
+            );
+          })
+          .catch(() => {});
+      }
       els.chatTextarea?.focus();
     }
     if (rejectedNames.length > 0) {
