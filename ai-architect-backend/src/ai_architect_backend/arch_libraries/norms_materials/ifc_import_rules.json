@@ -1,0 +1,50 @@
+{
+  "library": "ifc_import_rules",
+  "version": "2026.12.12",
+  "status": "IMPORTED",
+  "disclaimer": "Quy tắc suy luận khi đọc IFC ngoài thành design_spec. Mọi phần tử nhập đều mang status IMPORTED (chưa được người xác nhận). Ghi đè: <company_dir>/ifc_import_rules.json.",
+  "classes": {
+    "wall": [
+      "IfcWall",
+      "IfcWallStandardCase"
+    ],
+    "column": [
+      "IfcColumn"
+    ],
+    "beam": [
+      "IfcBeam"
+    ],
+    "slab": [
+      "IfcSlab"
+    ],
+    "footing": [
+      "IfcFooting"
+    ],
+    "door": [
+      "IfcDoor"
+    ],
+    "window": [
+      "IfcWindow"
+    ],
+    "space": [
+      "IfcSpace"
+    ]
+  },
+  "slab_kinds_skipped": [
+    "ROOF"
+  ],
+  "roof_name_keywords": [
+    "roof",
+    "mái",
+    "mai",
+    "terrace roof"
+  ],
+  "default_storey_height_mm": 3300,
+  "perimeter_tol_mm": 400,
+  "min_wall_length_mm": 300,
+  "site_margin_mm": 0,
+  "currency": "VND",
+  "exterior_method": "perimeter",
+  "space_probe_mm": 150,
+  "_note_exterior": "perimeter (hộp bao của sàn+tường) | spaces_then_perimeter. Đo trên mô hình có đáp án (32 tường): perimeter 25/32 đúng (7 sai đều là tường ngoài bị gán là tường trong), spaces_then_perimeter 23/32. Cả hai chỉ là suy đoán khi IFC không có Pset IsExternal."
+}

@@ -1,0 +1,392 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { SqliteStore } from './sqliteStore.ts';
+
+export interface StoredProjectMeta {
+  projectCode: string;
+  ownerEmail: string;
+  projectTitle: string;
+  houseTypeId: string;
+  houseTypeLabel: string;
+  previewImageUrl: string;
+  landWidth: number;
+  landLength: number;
+  floors: number;
+  bedrooms: number;
+  style: string;
+  purpose: string;
+  targetBudgetM: number;
+  estimatedBudgetLabel: string;
+  currentStage: number;
+  completedStages: number[];
+  cadfabricProjectId: string;
+  activeRev: string;
+  versionsCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface WorkspaceDbFile {
+  schemaVersion: number;
+  projects: Record<string, StoredProjectMeta>;
+}
+
+const HOUSE_TYPE_LABELS: Record<string, string> = {
+  'nha-pho': 'Nhà phố',
+  'nha-pho-lien-ke': 'Nhà phố liền kề',
+  shophouse: 'Nhà phố kinh doanh (Shophouse)',
+  'biet-thu': 'Biệt thự',
+  'nha-cap-4': 'Nhà cấp 4',
+  'nha-vuon': 'Nhà vườn',
+  'nha-tien-che': 'Nhà tiền chế',
+  'nha-container': 'Nhà container',
+  'nha-tro': 'Nhà trọ',
+  'can-ho-dich-vu': 'Căn hộ dịch vụ',
+};
+
+function writeJsonAtomic(filePath: string, data: unknown): void {
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${crypto.randomBytes(2).toString('hex')}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+  fs.renameSync(tmpPath, filePath);
+}
+
+function readJsonSafe<T>(filePath: string): T | null {
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    return JSON.parse(fs.readFileSync(filePath, 'utf8')) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeOwnerEmail(ownerEmail: string | null | undefined): string {
+  const clean = String(ownerEmail || '').trim().toLowerCase();
+  return clean || 'guest';
+}
+
+export function sanitizeProjectCode(raw: unknown): string | null {
+  const clean = String(raw || '').trim().toUpperCase();
+  if (/^ARC-[A-Z0-9]{4,12}$/.test(clean)) {
+    return clean;
+  }
+  return null;
+}
+
+export class ProjectRepository {
+  private readonly dbFile: string;
+  private readonly workspacesDir: string;
+  private readonly sqliteStore: SqliteStore;
+  private db: WorkspaceDbFile;
+
+  constructor(dataDir: string, sqliteStore?: SqliteStore) {
+    this.dbFile = path.join(dataDir, 'workspace-db.json');
+    this.workspacesDir = path.join(dataDir, 'workspaces');
+    this.sqliteStore = sqliteStore || new SqliteStore(dataDir);
+    this.db = this.loadDb();
+  }
+
+  private loadDb(): WorkspaceDbFile {
+    const sqlProjects = this.sqliteStore.listAllProjectMetas<StoredProjectMeta>();
+    if (Object.keys(sqlProjects).length > 0) {
+      return { schemaVersion: 2, projects: sqlProjects };
+    }
+    const parsed = readJsonSafe<WorkspaceDbFile>(this.dbFile);
+    if (parsed && parsed.projects && typeof parsed.projects === 'object') {
+      return {
+        schemaVersion: Number(parsed.schemaVersion) || 1,
+        projects: parsed.projects,
+      };
+    }
+    return { schemaVersion: 2, projects: {} };
+  }
+
+  private persistDb(): void {
+    writeJsonAtomic(this.dbFile, this.db);
+  }
+
+  private snapshotPath(projectCode: string): string {
+    return path.join(this.workspacesDir, `${projectCode}.json`);
+  }
+
+  private canAccess(meta: StoredProjectMeta, ownerEmail: string | null): boolean {
+    const norm = normalizeOwnerEmail(ownerEmail);
+    if (meta.ownerEmail === 'guest') return true;
+    return norm !== 'guest' && meta.ownerEmail === norm;
+  }
+
+  generateUniqueProjectCode(): string {
+    for (let i = 0; i < 40; i++) {
+      const num = 100000 + crypto.randomInt(0, 899999);
+      const candidate = `ARC-${num}`;
+      if (!this.db.projects[candidate]) return candidate;
+    }
+    return `ARC-${Date.now().toString().slice(-6)}`;
+  }
+
+  private deriveMetaFromSnapshot(
+    code: string,
+    owner: string,
+    snapshot: Record<string, any>,
+    extraMeta: Partial<StoredProjectMeta> = {},
+    existing?: StoredProjectMeta
+  ): StoredProjectMeta {
+    const now = new Date().toISOString();
+    const req = (snapshot.requirements && typeof snapshot.requirements === 'object' ? snapshot.requirements : {}) as Record<string, any>;
+    const ext = (snapshot.exterior && typeof snapshot.exterior === 'object' ? snapshot.exterior : {}) as Record<string, any>;
+    const tpl = (snapshot.selectedDesignTemplate && typeof snapshot.selectedDesignTemplate === 'object'
+      ? snapshot.selectedDesignTemplate
+      : {}) as Record<string, any>;
+    const cfRef = (snapshot.cadfabricRef && typeof snapshot.cadfabricRef === 'object'
+      ? snapshot.cadfabricRef
+      : snapshot.cadfabric && typeof snapshot.cadfabric === 'object'
+      ? snapshot.cadfabric
+      : {}) as Record<string, any>;
+
+    const houseTypeId = String(
+      extraMeta.houseTypeId || req.houseTypeId || snapshot.selectedTemplateId || existing?.houseTypeId || 'nha-pho'
+    );
+    const houseTypeLabel = String(
+      extraMeta.houseTypeLabel ||
+        HOUSE_TYPE_LABELS[houseTypeId] ||
+        existing?.houseTypeLabel ||
+        'Nhà phố'
+    );
+    const landWidth = Math.max(2, Number(extraMeta.landWidth ?? req.landWidth ?? existing?.landWidth ?? 5));
+    const landLength = Math.max(4, Number(extraMeta.landLength ?? req.landLength ?? existing?.landLength ?? 18));
+    const floors = Math.max(1, Number(extraMeta.floors ?? req.floors ?? existing?.floors ?? 3));
+    const bedrooms = Math.max(1, Number(extraMeta.bedrooms ?? req.bedrooms ?? existing?.bedrooms ?? 3));
+    const completedStages = Array.isArray(snapshot.completedStages)
+      ? snapshot.completedStages.map((n: unknown) => Number(n)).filter((n: number) => n >= 1 && n <= 10)
+      : existing?.completedStages || [1];
+
+    const resolvedCfId = String(
+      extraMeta.cadfabricProjectId ||
+        cfRef.projectId ||
+        existing?.cadfabricProjectId ||
+        `aa-${code.toLowerCase()}`
+    );
+
+    const resolvedRev = String(extraMeta.activeRev || cfRef.rev || existing?.activeRev || 'rev1');
+    const resolvedPreview = String(
+      extraMeta.previewImageUrl ||
+        ext.previewImageUrl ||
+        tpl.imageUrl ||
+        tpl.image ||
+        existing?.previewImageUrl ||
+        ''
+    );
+
+    const nextOwner =
+      existing && existing.ownerEmail && existing.ownerEmail !== 'guest'
+        ? existing.ownerEmail
+        : owner;
+
+    return {
+      projectCode: code,
+      ownerEmail: nextOwner,
+      projectTitle: String(
+        extraMeta.projectTitle ||
+          snapshot.projectTitle ||
+          existing?.projectTitle ||
+          `${houseTypeLabel} ${landWidth}×${landLength}m`
+      ),
+      houseTypeId,
+      houseTypeLabel,
+      previewImageUrl: resolvedPreview,
+      landWidth,
+      landLength,
+      floors,
+      bedrooms,
+      style: String(extraMeta.style || req.style || existing?.style || 'Hiện đại'),
+      purpose: String(extraMeta.purpose || req.purpose || existing?.purpose || 'Nhà ở gia đình'),
+      targetBudgetM: Number(extraMeta.targetBudgetM ?? req.targetBudgetM ?? existing?.targetBudgetM ?? 1800),
+      estimatedBudgetLabel: String(
+        extraMeta.estimatedBudgetLabel || existing?.estimatedBudgetLabel || ''
+      ),
+      currentStage: Math.max(1, Math.min(10, Number(extraMeta.currentStage ?? snapshot.currentStage ?? existing?.currentStage ?? 1))),
+      completedStages: Array.from(new Set(completedStages)).sort((a, b) => a - b),
+      cadfabricProjectId: resolvedCfId,
+      activeRev: resolvedRev,
+      versionsCount: Array.isArray(snapshot.versions)
+        ? snapshot.versions.length
+        : Number(extraMeta.versionsCount ?? existing?.versionsCount ?? 1),
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    };
+  }
+
+  listProjects(ownerEmail: string | null): StoredProjectMeta[] {
+    return Object.values(this.db.projects)
+      .filter((meta) => this.canAccess(meta, ownerEmail))
+      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+  }
+
+  getProject(
+    rawCode: string,
+    ownerEmail: string | null
+  ): { meta: StoredProjectMeta; snapshot: Record<string, any> } | null {
+    const code = sanitizeProjectCode(rawCode);
+    if (!code) return null;
+    const sqlRec = this.sqliteStore.getProjectRecord<StoredProjectMeta>(code);
+    if (sqlRec) {
+      if (!this.canAccess(sqlRec.meta, ownerEmail)) return null;
+      this.db.projects[code] = sqlRec.meta;
+      return sqlRec;
+    }
+    const meta = this.db.projects[code];
+    if (!meta || !this.canAccess(meta, ownerEmail)) return null;
+    const snapshot = readJsonSafe<Record<string, any>>(this.snapshotPath(code));
+    if (!snapshot) return null;
+    return { meta, snapshot };
+  }
+
+  createProject(
+    ownerEmail: string | null,
+    init: Partial<StoredProjectMeta> & { snapshot?: Record<string, any> } = {}
+  ): { meta: StoredProjectMeta; snapshot: Record<string, any> } {
+    const norm = normalizeOwnerEmail(ownerEmail);
+    const requested = sanitizeProjectCode(init.projectCode);
+    const code = requested && !this.db.projects[requested] ? requested : this.generateUniqueProjectCode();
+    const baseSnapshot: Record<string, any> =
+      init.snapshot && typeof init.snapshot === 'object' ? { ...init.snapshot } : {};
+    baseSnapshot.projectCode = code;
+    if (init.projectTitle) baseSnapshot.projectTitle = init.projectTitle;
+
+    const meta = this.deriveMetaFromSnapshot(code, norm, baseSnapshot, {
+      ...init,
+      cadfabricProjectId: init.cadfabricProjectId || `aa-${code.toLowerCase()}`,
+      activeRev: init.activeRev || 'rev1',
+    });
+
+    this.sqliteStore.upsertProjectRecord(meta, baseSnapshot);
+    writeJsonAtomic(this.snapshotPath(code), baseSnapshot);
+    this.db.projects[code] = meta;
+    this.persistDb();
+    return { meta, snapshot: baseSnapshot };
+  }
+
+  upsertSnapshot(
+    rawCode: string,
+    ownerEmail: string | null,
+    payload: { meta?: Partial<StoredProjectMeta>; snapshot: Record<string, any> }
+  ): StoredProjectMeta {
+    const norm = normalizeOwnerEmail(ownerEmail);
+    const code = sanitizeProjectCode(rawCode) || this.generateUniqueProjectCode();
+    const existing = this.db.projects[code];
+    if (existing && !this.canAccess(existing, ownerEmail)) {
+      throw new Error('Bạn không có quyền ghi đè dự án của tài khoản khác.');
+    }
+
+    const snap = { ...payload.snapshot, projectCode: code };
+    const meta = this.deriveMetaFromSnapshot(code, norm, snap, payload.meta || {}, existing);
+    this.sqliteStore.upsertProjectRecord(meta, snap);
+    writeJsonAtomic(this.snapshotPath(code), snap);
+    this.db.projects[code] = meta;
+    this.persistDb();
+    return meta;
+  }
+
+  updateActiveRev(rawCode: string, ownerEmail: string | null, rev: string): StoredProjectMeta | null {
+    const code = sanitizeProjectCode(rawCode);
+    if (!code) return null;
+    const existing = this.db.projects[code];
+    if (!existing || !this.canAccess(existing, ownerEmail)) return null;
+    existing.activeRev = String(rev || 'rev1').trim() || 'rev1';
+    existing.updatedAt = new Date().toISOString();
+    const curSnap = this.sqliteStore.getProjectRecord<StoredProjectMeta>(code)?.snapshot ||
+      readJsonSafe<Record<string, any>>(this.snapshotPath(code)) || { projectCode: code };
+    this.sqliteStore.upsertProjectRecord(existing, curSnap);
+    this.db.projects[code] = existing;
+    this.persistDb();
+    return existing;
+  }
+
+  duplicateProject(
+    rawCode: string,
+    ownerEmail: string | null,
+    runtimeProjectsRoot: string
+  ): { meta: StoredProjectMeta; snapshot: Record<string, any> } {
+    const found = this.getProject(rawCode, ownerEmail);
+    if (!found) {
+      throw new Error('Không tìm thấy dự án để nhân bản.');
+    }
+    const norm = normalizeOwnerEmail(ownerEmail);
+    const newCode = this.generateUniqueProjectCode();
+    const newCfId = `aa-${newCode.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`;
+
+    const clonedSnap: Record<string, any> = JSON.parse(JSON.stringify(found.snapshot));
+    clonedSnap.projectCode = newCode;
+    clonedSnap.projectTitle = `${found.meta.projectTitle} (Bản sao)`;
+    if (clonedSnap.cadfabricRef && typeof clonedSnap.cadfabricRef === 'object') {
+      clonedSnap.cadfabricRef = {
+        ...clonedSnap.cadfabricRef,
+        projectId: newCfId,
+      };
+    }
+
+    // Safely clone runtime CadFabric project directory if it belongs inside runtimeProjectsRoot
+    const oldCfId = String(found.meta.cadfabricProjectId || '').trim();
+    if (oldCfId && runtimeProjectsRoot) {
+      const rootAbs = path.resolve(runtimeProjectsRoot);
+      const srcCfDir = path.resolve(rootAbs, oldCfId);
+      const dstCfDir = path.resolve(rootAbs, newCfId);
+      if (
+        srcCfDir.startsWith(rootAbs + path.sep) &&
+        dstCfDir.startsWith(rootAbs + path.sep) &&
+        fs.existsSync(srcCfDir)
+      ) {
+        fs.cpSync(srcCfDir, dstCfDir, { recursive: true });
+      }
+    }
+
+    const meta = this.deriveMetaFromSnapshot(newCode, norm, clonedSnap, {
+      projectTitle: clonedSnap.projectTitle,
+      estimatedBudgetLabel: found.meta.estimatedBudgetLabel,
+      cadfabricProjectId: newCfId,
+      activeRev: found.meta.activeRev,
+    });
+    this.sqliteStore.upsertProjectRecord(meta, clonedSnap);
+    writeJsonAtomic(this.snapshotPath(newCode), clonedSnap);
+    this.db.projects[newCode] = meta;
+    this.persistDb();
+    return { meta, snapshot: clonedSnap };
+  }
+
+  deleteProject(
+    rawCode: string,
+    ownerEmail: string | null,
+    runtimeProjectsRoot: string
+  ): boolean {
+    const code = sanitizeProjectCode(rawCode);
+    if (!code) return false;
+    const existing = this.db.projects[code];
+    if (!existing) return false;
+    if (!this.canAccess(existing, ownerEmail)) {
+      throw new Error('Bạn không có quyền xóa dự án của tài khoản khác.');
+    }
+
+    const snapFile = this.snapshotPath(code);
+    if (fs.existsSync(snapFile)) {
+      fs.rmSync(snapFile, { force: true });
+    }
+
+    const cfId = String(existing.cadfabricProjectId || '').trim();
+    if (cfId && cfId.startsWith('aa-') && runtimeProjectsRoot) {
+      const rootAbs = path.resolve(runtimeProjectsRoot);
+      const cfDir = path.resolve(rootAbs, cfId);
+      if (cfDir.startsWith(rootAbs + path.sep) && fs.existsSync(cfDir)) {
+        fs.rmSync(cfDir, { recursive: true, force: true });
+      }
+    }
+
+    this.sqliteStore.deleteProjectRecord(code);
+    delete this.db.projects[code];
+    this.persistDb();
+    return true;
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "id": "villa",
+  "name_vi": "Biệt thự vườn / Đơn lập / Song lập",
+  "aliases": ["villa", "biet_thu", "detached_house", "resort_villa"],
+  "layout_strategy": "multibay_villa",
+  "typical_lot_width_mm": [8000, 24000],
+  "typical_lot_depth_mm": [14000, 32000],
+  "typical_floors": [1, 4],
+  "default_ground_height_mm": 3900,
+  "default_upper_height_mm": 3500,
+  "default_supply_phase": "3P",
+  "applicable_codes_vn": [
+    "QCVN 01:2021/BXD (Mật độ xây dựng & khoảng lùi biệt thự)",
+    "TCVN 9385:2012 (Chống sét cho công trình xây dựng - ưu tiên công trình đứng độc lập)",
+    "TCVN 9206:2012 (Hệ thống điện 3 pha dân dụng cao cấp)",
+    "TCVN 4513:1988 (Cấp nước nóng lạnh trung tâm & áp lực)",
+    "TCVN 5574:2018 (Kết cấu khung BTCT nhiều nhịp)"
+  ],
+  "mandatory_subsystems": [
+    "power_lighting_core",
+    "plumbing_drain_core",
+    "lightning_earthing"
+  ],
+  "recommended_subsystems": [
+    "universal_elderly_access",
+    "elv_network_cctv",
+    "fire_alarm_exit",
+    "grease_trap_booster",
+    "backup_ats_ups"
+  ],
+  "rule_overrides": {
+    "daylight_wfr_min": 0.14
+  },
+  "design_heuristics": [
+    "Biệt thự đứng độc lập có diện tích mái lớn cần ưu tiên hệ chống sét trực tiếp + tiếp địa R <= 4 Ohm.",
+    "Mặt tiền rộng >= 8m cần lưới cột đa nhịp (3-4 trục X) để giảm chiều cao dầm và mở không gian phòng khách - bếp liên thông.",
+    "Cân nhắc cấp nước nóng trung tâm (Heatpump/Solar) và bơm tăng áp biến tần giữ áp lực ổn định cho các phòng tắm Master.",
+    "Dự phòng tuyến điện sạc xe ô tô điện (EV Charger 7.4-11kW) tại khu sân/gara tầng 1."
+  ]
+}

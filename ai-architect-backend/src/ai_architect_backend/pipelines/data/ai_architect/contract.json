@@ -1,0 +1,168 @@
+{
+  "schema": "cadfabric.flow_contract.v1",
+  "_note": "Hợp đồng vào/ra cho luồng 10 bước AI Architect (Phương án B). Đảm bảo tính nhất quán DAG giữa 10 bước trên cùng design_spec.json.",
+  "steps": {
+    "aa_01_intake": {
+      "requires": [],
+      "uses": [
+        "inputs"
+      ],
+      "produces": [
+        "design_spec.json",
+        "reports/requirement_matrix.json"
+      ],
+      "evidence": "aa_intake.ensure_seed_from_inputs sinh design_spec.json (CONCEPT_SEED) & reports/requirement_matrix.json",
+      "serves": [
+        "S0.1"
+      ]
+    },
+    "aa_02_exterior_concept": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [],
+      "produces": [
+        "ai_architect/building_standalone.glb",
+        "ai_architect/exterior_manifest.json"
+      ],
+      "evidence": "aa_glb_standalone.export_fast_standalone_glb xuất GLB phân lớp CF_STOREY_*__CF_PART_* không bối cảnh lân cận",
+      "serves": [
+        "S1.1"
+      ]
+    },
+    "aa_03_quick_budget": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [],
+      "produces": [
+        "cost/quick_estimate.json"
+      ],
+      "evidence": "budget_autofit.simulate_and_autofit_budget gọi cost_vn Mode 1 & compare_material_tiers",
+      "serves": [
+        "S0.3"
+      ]
+    },
+    "aa_04_floorplan_freeze": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [],
+      "produces": [
+        "build/check_report.json",
+        "build/codecheck.json"
+      ],
+      "evidence": "floorplan_sync.validate_and_freeze_architecture chạy A1..A6 và khóa schema_stage=ARCHITECTURAL_FROZEN",
+      "serves": [
+        "S2.1",
+        "S2.2"
+      ]
+    },
+    "aa_05_bim_parametric": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [
+        "build/check_report.json"
+      ],
+      "produces": [
+        "build/design.ifc",
+        "build/element_map.json",
+        "ai_architect/building_standalone.glb"
+      ],
+      "evidence": "bim_params + engine.build_full_bim_package tạo design.ifc, element_map.json & cập nhật building_standalone.glb",
+      "serves": [
+        "S2.3",
+        "S3.1"
+      ]
+    },
+    "aa_06_interior_studio": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [
+        "build/design.ifc"
+      ],
+      "produces": [
+        "archviz/scene/scene_manifest.json"
+      ],
+      "evidence": "interior_pins.update_scene_manifest_pins xuất tọa độ pin 2D theo từng góc camera vào scene_manifest.json",
+      "serves": [
+        "S2.4"
+      ]
+    },
+    "aa_07_structure_sync": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [],
+      "produces": [
+        "build/structure_check.json"
+      ],
+      "evidence": "struct_presize.presize_structure + verify_structural_presize ghi build/structure_check.json",
+      "serves": [
+        "S2.5"
+      ]
+    },
+    "aa_08_mep_coord": {
+      "requires": [
+        "design_spec.json",
+        "build/design.ifc"
+      ],
+      "uses": [
+        "build/structure_check.json"
+      ],
+      "produces": [
+        "build/clash_report.json",
+        "build/clash_report.csv",
+        "build/clash.bcf"
+      ],
+      "evidence": "mep_clash_fix.check_mep_clashes gọi clash3d.detect trên build/design.ifc",
+      "serves": [
+        "S3.2"
+      ]
+    },
+    "aa_09_boq_cost": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [
+        "build/design.ifc",
+        "build/element_map.json"
+      ],
+      "produces": [
+        "cost/estimate.json",
+        "cost/boq.xlsx",
+        "cost/qto.csv",
+        "cost/estimate.pdf"
+      ],
+      "evidence": "cost_vn.estimate_project_cost + export_cost_deliverables xuất boq.xlsx & estimate.pdf",
+      "serves": [
+        "S3.4"
+      ]
+    },
+    "aa_10_handover": {
+      "requires": [
+        "design_spec.json",
+        "build/design.ifc",
+        "cost/boq.xlsx"
+      ],
+      "uses": [
+        "build/codecheck.json",
+        "approvals.json"
+      ],
+      "produces": [
+        "drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf",
+        "documents/ho_so_xin_phep/INDEX.md",
+        "decisions.json",
+        "build/stage_scorecard.json",
+        "@package_zip"
+      ],
+      "evidence": "drawings_2d + permit_pack + flow_pro.step_decisions + generate_project_scorecard + engine.package_handover_zip",
+      "serves": [
+        "S4.1",
+        "S4.2"
+      ]
+    }
+  }
+}

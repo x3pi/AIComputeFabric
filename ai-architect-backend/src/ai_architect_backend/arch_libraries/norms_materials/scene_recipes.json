@@ -1,0 +1,339 @@
+{
+  "_note": "Công thức cảnh theo loại công trình (typology_id): mảnh ghép chèn giữa thư viện gốc và văn phòng cho archviz_rules và scene_build_rules. Thứ tự: gốc <- công thức loại công trình <- <office>/scene_recipes.json <- văn phòng archviz_rules/scene_build_rules <- dự án. Mọi ngưỡng/màu ở đây là ASSUMED cho tới khi văn phòng duyệt.",
+  "by_typology": {
+    "fnb_shophouse": {
+      "_source": "ảnh mẫu nhà hàng + nhận xét critic 12-08 (vỉa hè gạch xám sáng, rèm trắng/be, ghế gỗ sáng) — CHƯA đo trên ảnh mẫu",
+      "archviz_rules": {
+        "scene_checks": {
+          "color_zones": [
+            {
+              "zone_id": "SIDEWALK",
+              "label_vi": "Vỉa hè",
+              "shots": [
+                "01_"
+              ],
+              "materials": [
+                "SidewalkStone"
+              ],
+              "albedo_hex": "#BDB9B2",
+              "delta_c_warn": 6.0,
+              "delta_c_fail": 12.0,
+              "status": "ASSUMED",
+              "lightness_min_warn": -15.0,
+              "lightness_max_warn": 8.0
+            },
+            {
+              "zone_id": "CURTAIN",
+              "label_vi": "Rèm voan (nhìn qua kính)",
+              "shots": [
+                "01_"
+              ],
+              "materials": [
+                "SheerWhiteVoile"
+              ],
+              "through": [
+                "UpperClearGlass",
+                "ClearArchGlass",
+                "UpperReflectiveGlass",
+                "TemperedBalustradeGlass"
+              ],
+              "albedo_hex": "#EEEAE2",
+              "delta_c_warn": 6.0,
+              "delta_c_fail": 12.0,
+              "status": "ASSUMED",
+              "lightness_min_warn": -20.0
+            },
+            {
+              "zone_id": "DINING_CHAIRS",
+              "label_vi": "Ghế ăn (tông gỗ)",
+              "shots": [
+                "05_"
+              ],
+              "materials": [
+                "gallinera_chair"
+              ],
+              "material_contains": [
+                "chair"
+              ],
+              "albedo_from_palette": "wood_hex",
+              "delta_c_warn": 8.0,
+              "delta_c_fail": 15.0,
+              "lightness_min_warn": -25.0,
+              "status": "ASSUMED"
+            },
+            {
+              "zone_id": "DINING_CHAIRS_STREET",
+              "label_vi": "Ghế ăn nhìn qua kính mặt tiền (tông gỗ như ảnh mẫu)",
+              "shots": [
+                "01_",
+                "04_"
+              ],
+              "material_contains": [
+                "chair"
+              ],
+              "through_contains": [
+                "glass"
+              ],
+              "albedo_from_palette": "wood_hex",
+              "delta_c_warn": 8.0,
+              "delta_c_fail": 15.0,
+              "lightness_min_warn": -30.0,
+              "status": "ASSUMED",
+              "_decision": "2026-12-09: ảnh mẫu chủ đầu tư thấy hàng ghế gỗ qua kính; rev12 ảnh 01 có ghế sơn trắng (painted_wooden_chair_01)"
+            }
+          ]
+        },
+        "scene_tuning": {
+          "issues": {
+            "scene_color:DINING_CHAIRS_STREET": {
+              "candidates": [
+                {
+                  "material_color_overrides": {
+                    "*chair*": {
+                      "mix_hex": "{albedo_hex}",
+                      "mix": 0.55
+                    }
+                  }
+                },
+                {
+                  "material_color_overrides": {
+                    "*chair*": {
+                      "mix_hex": "{albedo_hex}",
+                      "mix": 0.8,
+                      "value": 0.9
+                    }
+                  }
+                }
+              ]
+            },
+            "scene_color:SIDEWALK": {
+              "candidates": [
+                {
+                  "material_color_overrides": {
+                    "SidewalkStone": {
+                      "saturation": 0.4,
+                      "mix_hex": "{albedo_hex}",
+                      "mix": 0.3
+                    }
+                  }
+                },
+                {
+                  "material_color_overrides": {
+                    "SidewalkStone": {
+                      "saturation": 0.3,
+                      "value": 0.9,
+                      "mix_hex": "{albedo_hex}",
+                      "mix": 0.4
+                    }
+                  }
+                },
+                {
+                  "material_color_overrides": {
+                    "SidewalkStone": {
+                      "saturation": 0.5,
+                      "mix_hex": "{albedo_hex}",
+                      "mix": 0.25
+                    }
+                  }
+                }
+              ]
+            },
+            "scene_color:CURTAIN": {
+              "candidates": [
+                {
+                  "glass_overrides": {
+                    "SheerWhiteVoile": {
+                      "base_hex": "#F2E4CF",
+                      "alpha": 0.6
+                    }
+                  }
+                },
+                {
+                  "glass_overrides": {
+                    "SheerWhiteVoile": {
+                      "base_hex": "#F2E4CF",
+                      "alpha": 0.6
+                    }
+                  },
+                  "scene_build_rules": {
+                    "glass": {
+                      "materials": {
+                        "clear_upper": {
+                          "tint_hex": "#EEF0EC"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "glass_overrides": {
+                    "SheerWhiteVoile": {
+                      "base_hex": "#EBDDC6",
+                      "alpha": 0.7
+                    }
+                  },
+                  "scene_build_rules": {
+                    "glass": {
+                      "materials": {
+                        "clear_upper": {
+                          "tint_hex": "#EEF0EC"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "glass_overrides": {
+                    "SheerWhiteVoile": {
+                      "base_hex": "#E6D5BC",
+                      "alpha": 0.75
+                    }
+                  },
+                  "scene_build_rules": {
+                    "glass": {
+                      "materials": {
+                        "clear_upper": {
+                          "tint_hex": "#EEF0EC",
+                          "refl_boost": 0.06
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "scene_color:DINING_CHAIRS": {
+              "candidates": [
+                {
+                  "material_color_overrides": {
+                    "*chair*": {
+                      "value": 2.0,
+                      "mix_hex": "{albedo_hex}",
+                      "mix": 0.25
+                    }
+                  }
+                },
+                {
+                  "material_color_overrides": {
+                    "*chair*": {
+                      "value": 2.6,
+                      "mix_hex": "{albedo_hex}",
+                      "mix": 0.3
+                    }
+                  }
+                },
+                {
+                  "material_color_overrides": {
+                    "*chair*": {
+                      "value": 3.2,
+                      "saturation": 0.9,
+                      "mix_hex": "{albedo_hex}",
+                      "mix": 0.35
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "street_dressing": {
+          "enabled": true,
+          "exclude_tags": [
+            "classic_european"
+          ],
+          "_decision": "2026-12-08: critic (0.30.0, rev8) chê đèn đường gang cổ điển châu Âu lệch phong cách phố Việt -> loại theo tag; cần mẫu đèn phố hiện đại (sổ thiếu mẫu)."
+        },
+        "asset_finishes": {
+          "*painted_wooden_chair*": {
+            "pbr": "cat:material.timber_light",
+            "tile": 2.0,
+            "_decision": "2026-12-09: ghế duy nhất vừa bàn 4 chỗ (1200 mm) là ghế gỗ sơn trắng; quán ăn nhìn từ phố cần ghế gỗ tự nhiên (ảnh mẫu chủ đầu tư) -> cùng sản phẩm, hoàn thiện gỗ sáng có vân thật"
+          }
+        },
+        "lighting": {
+          "exterior_day_preset": "daylight_highkey",
+          "_exterior_day_decision": "2026-12-09: quán ăn mặt phố. Lúc đầu chọn daylight_glow (trong nhà sáng) nhưng đo so với ảnh mẫu đã duyệt cho thấy ngược hướng: ảnh mẫu sáng ngoài, kính tối, đèn ấm điểm xuyết -> daylight_highkey (số đo trong archviz_rules.lighting).",
+          "presets": {
+            "daylight": {
+              "camera_background": {
+                "sky_gradient": [
+                  [
+                    -1.0,
+                    "#A9AEB2"
+                  ],
+                  [
+                    0.0,
+                    "#DCE9F4"
+                  ],
+                  [
+                    0.06,
+                    "#BFD9F0"
+                  ],
+                  [
+                    0.3,
+                    "#8DBDE9"
+                  ],
+                  [
+                    1.0,
+                    "#5E9EDC"
+                  ]
+                ],
+                "strength": 1.0,
+                "_source": "ảnh mẫu nhà hàng: trời xanh trong không mây (màu ước lượng bằng mắt, CHƯA đo)",
+                "status": "ASSUMED"
+              }
+            }
+          }
+        }
+      },
+      "scene_build_rules": {
+        "cameras": {
+          "elevation_01": {
+            "shift_range": [0.06, 0.22],
+            "dist_per_height": 1.88
+          }
+        },
+        "pendants": {
+          "front_row": {
+            "energy": 35.0
+          },
+          "second_row": {
+            "energy": 10.0
+          }
+        },
+        "sign_awning": {
+          "enabled": true
+        },
+        "context": {
+          "road_markings": {
+            "enabled": true
+          },
+          "adjacent_buildings": {
+            "enabled": true,
+            "albedo_hex": "#EEEDE8",
+            "roughness": 0.8,
+            "count_per_side": 2,
+            "height_ratios_left": [
+              0.92,
+              0.7
+            ],
+            "height_ratios_right": [
+              0.66,
+              0.85
+            ],
+            "widths_m": [
+              5.0,
+              4.5,
+              4.0,
+              6.0
+            ],
+            "townhouse_kit": {
+              "enabled": true
+            },
+            "_decision": "2026-12-08: bật cho fnb — ảnh mẫu có nhà phố trắng 2 bên; khối xám cũ bị critic chê nên dùng bộ nhà phố tham số (viền sàn, kính lùi, lan can). CONTEXT_ASSUMED, 0 BOQ."
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,304 @@
+/**
+ * Dedicated Web Worker for zero-upload local 2D house facade & architectural analysis.
+ * Strictly follows AGENTS.md Rules 1 & 2: zero main-thread blocking, zero network transmission.
+ */
+
+function clamp(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function rgbToHex(r, g, b) {
+  const h = (n) => clamp(Math.round(n), 0, 255).toString(16).padStart(2, '0');
+  return `#${h(r)}${h(g)}${h(b)}`.toUpperCase();
+}
+
+function avgHex(list, fallback) {
+  if (!list || list.length === 0) return fallback;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  for (let i = 0; i < list.length; i += 1) {
+    r += list[i][0];
+    g += list[i][1];
+    b += list[i][2];
+  }
+  return rgbToHex(r / list.length, g / list.length, b / list.length);
+}
+
+function analyzePixelBuffer(rgba, w, h, origW, origH, reqFloors, reqWidth) {
+  const idx = (x, y) => (y * w + x) * 4;
+  const lum = new Float32Array(w * h);
+
+  // Sample border sky/bg color from top-left and top-right corners
+  const corners = [
+    [2, 2],
+    [w - 3, 2],
+    [Math.floor(w * 0.5), 2],
+  ];
+  let skyR = 0;
+  let skyG = 0;
+  let skyB = 0;
+  corners.forEach(([cx, cy]) => {
+    const p = idx(clamp(cx, 0, w - 1), clamp(cy, 0, h - 1));
+    skyR += rgba[p];
+    skyG += rgba[p + 1];
+    skyB += rgba[p + 2];
+  });
+  skyR /= corners.length;
+  skyG /= corners.length;
+  skyB /= corners.length;
+
+  let fgMinX = w;
+  let fgMaxX = 0;
+  let fgMinY = h;
+  let fgMaxY = 0;
+  const wallSamples = [];
+  const roofSamples = [];
+  const woodSamples = [];
+  const stoneSamples = [];
+  let poolHits = 0;
+  let greenHits = 0;
+  let woodHitsLeft = 0;
+  let woodHitsRight = 0;
+
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const p = idx(x, y);
+      const r = rgba[p];
+      const g = rgba[p + 1];
+      const b = rgba[p + 2];
+      lum[y * w + x] = 0.299 * r + 0.587 * g + 0.114 * b;
+
+      const distSky = Math.abs(r - skyR) + Math.abs(g - skyG) + Math.abs(b - skyB);
+      const isFg = distSky > 42 || y > h * 0.35;
+      if (isFg && x > w * 0.04 && x < w * 0.96 && y > h * 0.05 && y < h * 0.94) {
+        if (x < fgMinX) fgMinX = x;
+        if (x > fgMaxX) fgMaxX = x;
+        if (y < fgMinY) fgMinY = y;
+        if (y > fgMaxY) fgMaxY = y;
+      }
+
+      const luma = lum[y * w + x];
+      const yFrac = y / h;
+      const xFrac = x / w;
+
+      if (yFrac >= 0.12 && yFrac <= 0.36 && luma < 145 && distSky > 36) {
+        roofSamples.push([r, g, b]);
+      } else if (yFrac >= 0.28 && yFrac <= 0.72 && luma > 138 && Math.abs(r - b) < 38) {
+        wallSamples.push([r, g, b]);
+      } else if (yFrac >= 0.68 && yFrac <= 0.88 && luma >= 55 && luma <= 170 && Math.abs(r - b) < 35) {
+        stoneSamples.push([r, g, b]);
+      }
+
+      // Warm wood louver detection
+      if (yFrac >= 0.20 && yFrac <= 0.78 && r > g + 16 && g > b + 14 && r > 90 && r < 230) {
+        woodSamples.push([r, g, b]);
+        if (xFrac < 0.5) woodHitsLeft += 1;
+        else woodHitsRight += 1;
+      }
+
+      // Pool water cyan detection in lower 35%
+      if (yFrac >= 0.65 && b > r + 24 && g > r + 14 && b > 110) {
+        poolHits += 1;
+      }
+      // Foliage greenery detection
+      if (g > r + 14 && g > b + 10 && g > 65) {
+        greenHits += 1;
+      }
+    }
+  }
+
+  // Roof top silhouette contour across 16 X-bins to separate pitched gables/hips vs flat parapet
+  const bins = 16;
+  const binTopY = [];
+  for (let bi = 0; bi < bins; bi += 1) {
+    const bx0 = Math.floor(((bi + 0.15) / bins) * w);
+    const bx1 = Math.floor(((bi + 0.85) / bins) * w);
+    let foundY = h * 0.45;
+    for (let y = Math.floor(h * 0.06); y < Math.floor(h * 0.55); y += 1) {
+      let fgCount = 0;
+      for (let x = bx0; x <= bx1; x += 1) {
+        const p = idx(x, y);
+        const dSky = Math.abs(rgba[p] - skyR) + Math.abs(rgba[p + 1] - skyG) + Math.abs(rgba[p + 2] - skyB);
+        if (dSky > 46) fgCount += 1;
+      }
+      if (fgCount >= Math.max(2, (bx1 - bx0 + 1) * 0.4)) {
+        foundY = y;
+        break;
+      }
+    }
+    binTopY.push(foundY / h);
+  }
+  const midTop = (binTopY[7] + binTopY[8]) * 0.5;
+  const edgeTop = (binTopY[2] + binTopY[13]) * 0.5;
+  const roofDrop = edgeTop - midTop; // positive => pitched center higher than sides
+
+  // Horizontal Sobel slab-band detection for storey counting
+  const rowEnergy = new Float32Array(h);
+  for (let y = Math.floor(h * 0.18); y < Math.floor(h * 0.84); y += 1) {
+    let eSum = 0;
+    for (let x = Math.floor(w * 0.14); x < Math.floor(w * 0.86); x += 1) {
+      eSum += Math.abs(lum[(y + 1) * w + x] - lum[(y - 1) * w + x]);
+    }
+    rowEnergy[y] = eSum / (w * 0.72);
+  }
+  let meanE = 0;
+  for (let y = Math.floor(h * 0.18); y < Math.floor(h * 0.84); y += 1) meanE += rowEnergy[y];
+  meanE /= Math.max(1, Math.floor(h * 0.66));
+
+  let peakBands = 0;
+  let lastPeakY = -99;
+  const minGap = Math.max(6, Math.floor(h * 0.08));
+  for (let y = Math.floor(h * 0.22); y < Math.floor(h * 0.82); y += 1) {
+    if (
+      rowEnergy[y] > meanE * 1.45 &&
+      rowEnergy[y] >= rowEnergy[y - 1] &&
+      rowEnergy[y] >= rowEnergy[y + 1] &&
+      y - lastPeakY >= minGap
+    ) {
+      peakBands += 1;
+      lastPeakY = y;
+    }
+  }
+
+  // Left-right mirror symmetry correlation
+  let symDiff = 0;
+  let symCount = 0;
+  for (let y = Math.floor(h * 0.25); y < Math.floor(h * 0.78); y += 2) {
+    for (let x = Math.floor(w * 0.15); x < Math.floor(w * 0.48); x += 2) {
+      const mx = w - 1 - x;
+      symDiff += Math.abs(lum[y * w + x] - lum[y * w + mx]);
+      symCount += 1;
+    }
+  }
+  const avgSymDiff = symDiff / Math.max(1, symCount);
+  const hasSymmetry = avgSymDiff < 26;
+
+  // Dark vertical fin blade on left flank
+  let darkLeftCount = 0;
+  for (let y = Math.floor(h * 0.20); y < Math.floor(h * 0.80); y += 1) {
+    for (let x = Math.floor(w * 0.14); x < Math.floor(w * 0.24); x += 1) {
+      if (lum[y * w + x] < 85) darkLeftCount += 1;
+    }
+  }
+  const hasLeftFin = darkLeftCount / Math.max(1, h * 0.6 * w * 0.1) > 0.38;
+
+  // Detect wide foreground vs tall narrow mass
+  const fgSpanW = Math.max(1, fgMaxX - fgMinX) / w;
+  const fgSpanH = Math.max(1, fgMaxY - fgMinY) / h;
+  const aspectRatio = (origW || w) / Math.max(1, origH || h);
+  const isWideMass = fgSpanW / Math.max(0.15, fgSpanH) > 1.25 || (Number(reqWidth) || 5) >= 8.0;
+
+  let roofKind = 'flat';
+  let roofTypeLabel = 'Mái bằng hiện đại';
+  if (roofDrop > 0.10) {
+    roofKind = 'gable';
+    roofTypeLabel = 'Mái ngói dốc';
+  } else if (roofDrop > 0.045) {
+    roofKind = 'japanese';
+    roofTypeLabel = 'Mái Nhật dốc nhẹ';
+  }
+
+  const observedFloors = clamp(
+    peakBands >= 2 ? peakBands : aspectRatio < 0.72 ? 4 : isWideMass ? 2 : Number(reqFloors) || 3,
+    1,
+    5
+  );
+
+  const totalWoodHits = woodHitsLeft + woodHitsRight;
+  const hasWoodLouvers = totalWoodHits > w * h * 0.012;
+  const louverSide =
+    woodHitsLeft > woodHitsRight * 1.4 ? 'left' : woodHitsRight > woodHitsLeft * 1.4 ? 'right' : 'both';
+  const hasPool = poolHits > w * h * 0.015;
+  const greeneryRatio = greenHits / Math.max(1, w * h);
+  const greeneryDensity = greeneryRatio > 0.12 ? 'lush' : greeneryRatio > 0.03 ? 'moderate' : 'minimal';
+  const bayCount = isWideMass ? (hasSymmetry ? 3 : 2) : observedFloors >= 3 ? 1 : 2;
+  const curvedCorners = !hasSymmetry && hasWoodLouvers && !hasLeftFin && observedFloors >= 3 && avgSymDiff < 42;
+
+  let wingLayout = 'standard';
+  if (isWideMass && hasSymmetry && roofKind === 'japanese') {
+    wingLayout = 'tripartite_villa';
+  } else if (isWideMass && hasPool) {
+    wingLayout = 'l_cantilever';
+  } else if (curvedCorners) {
+    wingLayout = 'curved_corner';
+  } else if (!hasSymmetry && observedFloors >= 4 && fgSpanW < 0.55) {
+    wingLayout = 'zigzag';
+  }
+
+  let inferredHouseType = 'nha-pho';
+  if (isWideMass && observedFloors >= 2) inferredHouseType = 'biet-thu';
+  else if (observedFloors === 1 && greeneryDensity === 'lush') inferredHouseType = 'nha-vuon';
+  else if (observedFloors === 1) inferredHouseType = 'nha-cap-4';
+  else if (observedFloors >= 5) inferredHouseType = 'can-ho-dich-vu';
+
+  const wallHex = avgHex(wallSamples, '#EFECE6');
+  const roofHex = avgHex(roofSamples, '#343C46');
+  const woodHex = avgHex(woodSamples, '#B8804C');
+  const stoneHex = avgHex(stoneSamples, '#666D77');
+
+  return {
+    inferredHouseType,
+    observedFloors,
+    aspectRatio: Number(aspectRatio.toFixed(3)),
+    roofKind,
+    roofTypeLabel,
+    palette: {
+      wallHex,
+      roofHex,
+      woodHex,
+      stoneHex,
+      frameHex: '#232932',
+    },
+    customFacadeSpec: {
+      observedFloors,
+      roofKind,
+      wingLayout,
+      bayCount,
+      hasSymmetry,
+      hasWoodLouvers,
+      louverSide,
+      hasLeftFin,
+      curvedCorners,
+      hasPool,
+      hasPergola: roofKind === 'flat' && observedFloors >= 3,
+      hasHangingVines: greeneryDensity === 'lush',
+      greeneryDensity,
+      wallHex,
+      roofHex,
+      woodHex,
+      stoneHex,
+    },
+  };
+}
+
+self.addEventListener('message', async (event) => {
+  const { id, bitmap, rgbaBuffer, width, height, origWidth, origHeight, reqFloors, reqWidth } = event.data || {};
+  try {
+    let px = null;
+    let w = width || 128;
+    let h = height || 128;
+
+    if (bitmap && typeof OffscreenCanvas !== 'undefined') {
+      w = bitmap.width || 128;
+      h = bitmap.height || 128;
+      const canvas = new OffscreenCanvas(w, h);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      px = ctx.getImageData(0, 0, w, h).data;
+      if (typeof bitmap.close === 'function') bitmap.close();
+    } else if (rgbaBuffer) {
+      px = new Uint8ClampedArray(rgbaBuffer);
+    }
+
+    if (!px) {
+      self.postMessage({ id, ok: false, error: 'Missing pixel buffer' });
+      return;
+    }
+
+    const analysis = analyzePixelBuffer(px, w, h, origWidth, origHeight, reqFloors, reqWidth);
+    self.postMessage({ id, ok: true, analysis });
+  } catch (err) {
+    self.postMessage({ id, ok: false, error: err?.message || 'Worker analysis error' });
+  }
+});

@@ -1,0 +1,52 @@
+{
+  "_readme": "Data-driven keyword matching groups replacing inline keyword tuples across cadfabric modules.",
+  "groups": {
+    "advisors.auth_error": ["401", "403", "auth", "login", "unauthorized", "key"],
+    "arch.blender_bespoke_skus": [
+      "TV-WALL", "WARDROBE", "ISLAND", "DINING-TABLE-8", "ALTAR", "ARMCHAIR",
+      "SHOWER-GLASS", "LIFT-HOME", "ATRIUM-CHANDELIER", "OFFICE-DESK",
+      "OFFICE-MEETING", "LOBBY-RECEPTION", "LOBBY-LOUNGE"
+    ],
+    "arch.material_tiers_casework": ["CABINET", "PANTRY", "DISPLAY", "WARDROBE", "CONSOLE", "ISLAND", "ALTAR"],
+    "lessons.required_keys": ["title", "rule", "when"],
+    "mech.docker_conn_errors": [
+      "cannot connect to the docker daemon", "is the docker daemon running",
+      "permission denied", "error during connect"
+    ],
+    "scene3d.non_derived_fields": ["ops", "center_mm", "size_mm", "spec", "shape"],
+    "mech.exporter.concrete": ["PED", "FLOOR", "SLAB", "CONCRETE"],
+    "mech.exporter.aluminum": ["EXTRUSION", "ALU", "HEATSINK"],
+    "mech.exporter.rubber": ["RUBBER", "TIRE", "GASKET", "SEAL"],
+    "mech.exporter.alloy_pin": ["PIN", "SHAFT", "LOCK"],
+    "mech.studio.glass": ["GLASS", "TRANSP", "ACRYLIC"],
+    "mech.studio.concrete": ["CONCRETE", "FLOOR", "PED", "SLAB"],
+    "mech.studio.alloy_pin": ["PIN", "40CR", "CHROME", "SHAFT"],
+    "mech.studio.bronze": ["BRONZE", "BUSH", "BRASS", "COPPER"],
+    "mech.studio.polymer_safety": ["PLA", "PETG", "ABS", "NYLON", "RUBBER", "SAFETY", "YELLOW", "FLAG"],
+    "mech.studio.solar": ["PV_", "SOLAR"],
+    "mech.part.concrete": ["pier_rc", "floor_slab", "floor_perimeter", "access_ramp", "grout_pad"],
+    "mech.part.skylight": ["roof_skylight", "skylight"],
+    "mech.part.cladding": ["roof_deck", "gable_fascia", "eave_fascia", "cladding"],
+    "mech.part.truss": ["roof_space_truss", "roof_purlin"],
+    "mech.part.safety_flag": ["pin_flag", "erection_", "gin_pole", "snub_strut", "safety_curb"],
+    "mech.part.bronze_pad": ["wear_pad", "antirot_key"],
+    "mech.part.hydraulic": ["hyd_cyl", "winch_unit"],
+    "mech.part.hyd_short": ["hyd_cyl", "winch"],
+    "mech.part.gunmetal_anim": [
+      "col_baseplate", "base_stiffener", "collar_upper", "col_top_cap",
+      "guy_collar", "spreader_arm", "pier_stay_bracket", "shear_lug", "girt_"
+    ],
+    "mech.part.gunmetal_step": [
+      "col_baseplate", "base_stiffener", "collar_upper", "col_top_cap",
+      "guy_collar", "spreader_arm", "stay_bracket", "shear_lug"
+    ],
+    "mech.part.alloy_anim": ["cable_", "turnbuckle", "lock_pin", "anchor_bolt"],
+    "mech.part.alloy_step": [
+      "cable_", "turnbuckle", "screw", "bolt", "nut",
+      "washer", "pin", "shaft", "bearing", "standoff"
+    ],
+    "mech.part.servo": ["servo", "motor"],
+    "mech.part.pcb": ["pcb", "regulator", "board"],
+    "mech.part.sensor": ["sensor", "cam"]
+  }
+}

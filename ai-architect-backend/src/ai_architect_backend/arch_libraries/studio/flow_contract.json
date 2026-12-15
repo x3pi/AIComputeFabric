@@ -1,0 +1,262 @@
+{
+  "schema": "cadfabric.flow_contract.v1",
+  "_note": "Hợp đồng vào/ra của từng bước máy (không phải phần người dùng sửa). requires = tệp BẮT BUỘC có trước khi bước chạy (thiếu thì luồng dừng ngay, nói rõ bước nào tạo ra nó). uses = tệp bước có đọc nhưng chịu được khi thiếu (thiếu thì ghi cảnh báo, kết quả kém tin hơn). produces = tệp bước PHẢI tạo ra (bước báo xong mà thiếu thì tính là LỖI). Đường dẫn tính từ thư mục revision; '@studio_round' và '@package_zip' là đường đặc biệt. Chỉ ghi điều đã đọc thấy trong mã, không đoán. serves = các bước của quy trình thiết kế chuẩn (design_process.py, theo RIBA/AIA) mà bước máy này cung cấp bằng chứng; chỉ ghi khi bước đó đã nêu đúng tệp/cổng do bước máy tạo ra, hoặc (studio→S3.1, requirements→S0.1, package→S4.2) khi mô tả việc khớp nhưng chưa có tệp chung. Chữ ký người vẫn là điều kiện cuối.",
+  "steps": {
+    "interior": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [],
+      "produces": [
+        "design_spec.json"
+      ],
+      "evidence": "dashboard._step_interior đọc E.load_spec; viết lại design_spec.json",
+      "serves": []
+    },
+    "site": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [],
+      "produces": [
+        "site/site_intake.json"
+      ],
+      "evidence": "flow_pro.step_site đọc design_spec.json (site, slabs, storeys) và inputs/data/planning_cert/planning.json",
+      "serves": []
+    },
+    "build": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [],
+      "produces": [
+        "build/design.ifc",
+        "build/check_report.json",
+        "cost/estimate.json",
+        "build/element_map.json",
+        "cost/boq.xlsx",
+        "drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf"
+      ],
+      "evidence": "engine.build_full_bim_package: cost_vn.export_cost_deliverables ghi boq.xlsx, drawings_2d.generate_pdf_and_png_sheets ghi PDF A3",
+      "serves": [
+        "S0.3",
+        "S2.1",
+        "S2.2",
+        "S2.3",
+        "S2.4",
+        "S2.5",
+        "S3.1",
+        "S3.2",
+        "S3.4"
+      ]
+    },
+    "edit": {
+      "requires": [
+        "design_spec.json",
+        "build/design.ifc",
+        "build/element_map.json"
+      ],
+      "uses": [],
+      "produces": [
+        "edit/edit_summary.json"
+      ],
+      "evidence": "arch/edit_stage.py cần mô hình 3D đã dựng (build/building.glb sinh từ build/design.ifc) để kéo thả ngay sau Dựng BIM; đọc design_spec.json của revision và bản trước (change_set.compare); chỉ ghi edit/edit_summary.json, không sửa thiết kế",
+      "serves": []
+    },
+    "codecheck": {
+      "requires": [
+        "design_spec.json",
+        "build/check_report.json"
+      ],
+      "uses": [
+        "site/site_intake.json"
+      ],
+      "produces": [
+        "build/codecheck.json",
+        "build/codecheck.md"
+      ],
+      "evidence": "flow_pro.step_codecheck đọc build/check_report.json và design_rules_vn.json (status từng ngưỡng)",
+      "serves": []
+    },
+    "coordination": {
+      "requires": [
+        "build/design.ifc"
+      ],
+      "uses": [
+        "design_spec.json",
+        "build/check_report.json"
+      ],
+      "produces": [
+        "build/clash_report.json",
+        "build/clash_report.csv",
+        "build/clash.bcf"
+      ],
+      "evidence": "flow_pro.step_coordination chạy arch/clash3d.py (ifcopenshell + OCP) trên build/design.ifc theo clash_rules.json",
+      "serves": []
+    },
+    "sun": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [
+        "build/design.ifc",
+        "site/site_intake.json"
+      ],
+      "produces": [
+        "build/sun_study.json"
+      ],
+      "evidence": "flow_pro.step_sun chạy arch/sun_study.py: vị trí mặt trời NOAA + bắn tia qua mô hình IFC để tính tự che nắng",
+      "serves": []
+    },
+    "structure": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [
+        "inputs/data/structure_calc"
+      ],
+      "produces": [
+        "build/structure_check.json"
+      ],
+      "evidence": "flow_pro.step_structure chạy arch/struct_import.py: so bảng kết quả của kỹ sư với cột/dầm/móng trong design_spec",
+      "serves": []
+    },
+    "archviz": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [
+        "build/design.ifc",
+        "build/issues.json",
+        "build/building_visual_full.glb"
+      ],
+      "produces": [
+        "archviz/scene/scene_manifest.json",
+        "archviz/reports/qa_report.json",
+        "archviz/renders/final"
+      ],
+      "evidence": "archviz.pipeline: các tệp build/ đọc có điều kiện (os.path.isfile)",
+      "serves": []
+    },
+    "scorecard": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [
+        "build/check_report.json",
+        "cost/estimate.json",
+        "build/visual_judge.json"
+      ],
+      "produces": [
+        "build/stage_scorecard.json",
+        "build/quy_trinh_thiet_ke.json"
+      ],
+      "evidence": "engine.generate_project_scorecard: thiếu check/estimate thì tự tính lại",
+      "serves": [
+        "S4.1"
+      ]
+    },
+    "documents": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [
+        "drawings",
+        "site/site_intake.json",
+        "build/codecheck.json",
+        "cost/estimate.json"
+      ],
+      "produces": [
+        "documents/danh_muc_ban_ve.csv",
+        "documents/thuyet_minh.md"
+      ],
+      "evidence": "flow_pro.step_documents liệt kê drawings/ và dựng thuyết minh từ các tệp của revision",
+      "serves": []
+    },
+    "permit": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [
+        "drawings",
+        "build/structure_check.json",
+        "build/codecheck.md",
+        "site/site_intake.json",
+        "cost/estimate.json",
+        "approvals.json"
+      ],
+      "produces": [
+        "documents/ho_so_xin_phep.json",
+        "documents/ho_so_xin_phep/INDEX.md"
+      ],
+      "evidence": "flow_pro.step_permit chạy arch/permit_pack.py theo permit_requirements.json",
+      "serves": []
+    },
+    "studio": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [
+        "build/check_report.json",
+        "archviz/reports/qa_report.json"
+      ],
+      "produces": [
+        "@studio_round"
+      ],
+      "evidence": "studio.runner.run_studio",
+      "serves": [
+        "S3.1"
+      ]
+    },
+    "requirements": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [
+        "archviz/reports/qa_report.json",
+        "build/check_report.json"
+      ],
+      "produces": [
+        "reports/requirement_matrix.json"
+      ],
+      "evidence": "req_matrix.build: _load(..., {}) cho qa/check",
+      "serves": [
+        "S0.1"
+      ]
+    },
+    "decisions": {
+      "requires": [
+        "design_spec.json"
+      ],
+      "uses": [
+        "approvals.json",
+        "build/codecheck.json"
+      ],
+      "produces": [
+        "decisions.json"
+      ],
+      "evidence": "flow_pro.step_decisions đọc approvals.json (chữ ký theo spec_sha256) và inputs/data/signers/signers.json; không ký",
+      "serves": []
+    },
+    "package": {
+      "requires": [
+        "design_spec.json",
+        "build/design.ifc",
+        "cost/boq.xlsx",
+        "drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf"
+      ],
+      "uses": [
+        "renders",
+        "archviz/renders/final",
+        "reports/requirement_matrix.json"
+      ],
+      "produces": [
+        "@package_zip"
+      ],
+      "evidence": "engine.package_handover_zip ném FileNotFoundError khi thiếu tệp bắt buộc (danh sách `required`)",
+      "serves": [
+        "S4.2"
+      ]
+    }
+  }
+}

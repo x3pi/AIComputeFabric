@@ -1,0 +1,6 @@
+{
+  "name": "AI Architect",
+  "description": "Nền tảng AI thiết kế kiến trúc — Thiết kế ngôi nhà của bạn với AI qua mô tả, hình ảnh, video và mẫu kiến trúc không gian.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

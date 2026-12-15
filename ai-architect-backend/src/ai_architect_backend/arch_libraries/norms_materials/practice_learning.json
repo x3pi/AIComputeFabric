@@ -1,0 +1,9 @@
+{
+  "library": "practice_learning",
+  "version": "2026.12.08",
+  "_note": "Ngưỡng để máy đề xuất chuẩn văn phòng từ lịch sử dự án. Đề xuất chỉ áp dụng khi người có trách nhiệm duyệt. Ghi đè: <office_dir>/practice_learning.json.",
+  "mining": {
+    "min_projects": 2,
+    "min_agreement": 0.75
+  }
+}

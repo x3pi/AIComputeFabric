@@ -1,0 +1,38 @@
+{
+  "id": "office",
+  "name_vi": "Văn phòng làm việc / Showroom thương mại",
+  "aliases": ["office", "van_phong", "showroom", "coworking"],
+  "layout_strategy": "open_plan_core",
+  "typical_lot_width_mm": [5000, 18000],
+  "typical_lot_depth_mm": [14000, 32000],
+  "typical_floors": [2, 7],
+  "default_ground_height_mm": 4000,
+  "default_upper_height_mm": 3600,
+  "default_supply_phase": "3P",
+  "applicable_codes_vn": [
+    "QCVN 06:2022/BXD SĐ 1:2023 (An toàn cháy cho nhà văn phòng)",
+    "TCVN 3890:2023 (Hệ thống báo cháy, đèn EXIT & chiếu sáng sự cố)",
+    "TCVN 7114-1:2008 (Độ rọi chiếu sáng nơi làm việc 300-500 lux, ánh sáng 4000K)",
+    "TCVN 5687:2024 (Cấp gió tươi văn phòng theo số người >= 25-30 m³/h/người)",
+    "TCVN 9206:2012 (Cấp điện 3 pha, mạch ổ cắm bàn làm việc & UPS Server)"
+  ],
+  "mandatory_subsystems": [
+    "power_lighting_core",
+    "plumbing_drain_core",
+    "fire_alarm_exit",
+    "elv_network_cctv",
+    "hvac_exhaust"
+  ],
+  "recommended_subsystems": [
+    "lightning_earthing",
+    "backup_ats_ups"
+  ],
+  "rule_overrides": {
+    "daylight_wfr_min": 0.14
+  },
+  "design_heuristics": [
+    "Ưu tiên sàn trống nhịp lớn (open plan), gom thang máy + thang bộ + WC về 1 lõi biên để tối ưu diện tích cho thuê.",
+    "Chiều cao tầng nên >= 3.6m để đủ trần kỹ thuật cho điều hòa âm trần nối ống gió & hệ thống cấp gió tươi.",
+    "Bắt buộc hạ tầng mạng LAN/Tủ Rack trung tâm, Access Control cửa tầng và UPS riêng cho tủ mạng/Server."
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "schema_version": "1.0.0",
+  "generated_for": "cadfabric-arch-v0.23.0",
+  "policy": "Official entry URLs verified per AI-House-BIM Section 06 & 10. Full legal norm tables require human QS verification per province/date before commercial contract issue; bundled numeric rates carry explicit DEMO status.",
+  "sources": [
+    {
+      "source_id": "VN-MOC-TT38-2026",
+      "kind": "official_regulation_entry",
+      "title": "Thông tư 38/2026/TT-BXD — Ban hành định mức xây dựng",
+      "uri": "https://vanban.chinhphu.vn/?docid=218632&pageid=27160",
+      "issuer": "Bộ Xây dựng Việt Nam",
+      "retrieved_at": "2026-12-06",
+      "effective_from": "2026-01-01",
+      "effective_to": null,
+      "locator": "Entry portal verified; full annex tables require provincial/contract human review",
+      "license": "Public Government Legal Document Reference",
+      "review_state": "ENTRY_VERIFIED_ANNEX_NOT_INGESTED"
+    },
+    {
+      "source_id": "VN-MOC-TT37-2026",
+      "kind": "official_regulation_entry",
+      "title": "Thông tư 37/2026/TT-BXD — Phương pháp xác định định mức dự toán và chỉ tiêu kinh tế kỹ thuật",
+      "uri": "https://vanban.chinhphu.vn/?classid=1&docid=218630&pageid=27160",
+      "issuer": "Bộ Xây dựng Việt Nam",
+      "retrieved_at": "2026-12-06",
+      "effective_from": "2026-01-01",
+      "effective_to": null,
+      "locator": "Entry portal verified",
+      "license": "Public Government Legal Document Reference",
+      "review_state": "ENTRY_VERIFIED_ANNEX_NOT_INGESTED"
+    },
+    {
+      "source_id": "VN-MOC-TT36-2026",
+      "kind": "official_regulation_entry",
+      "title": "Thông tư 36/2026/TT-BXD — Hướng dẫn xác định và quản lý chi phí đầu tư xây dựng",
+      "uri": "https://vanban.chinhphu.vn/?docid=218629&pageid=27160&typegroupid=6",
+      "issuer": "Bộ Xây dựng Việt Nam",
+      "retrieved_at": "2026-12-06",
+      "effective_from": "2026-01-01",
+      "effective_to": null,
+      "locator": "Entry portal verified",
+      "license": "Public Government Legal Document Reference",
+      "review_state": "ENTRY_VERIFIED_ANNEX_NOT_INGESTED"
+    },
+    {
+      "source_id": "VN-MOC-VBHN89-2026",
+      "kind": "official_regulation_entry",
+      "title": "VBHN 89/2026/VBHN-TT-BXD — Văn bản hợp nhất về quản lý chi phí đầu tư xây dựng",
+      "uri": "https://vanban.chinhphu.vn/?docid=219715&pageid=27160",
+      "issuer": "Bộ Xây dựng Việt Nam",
+      "retrieved_at": "2026-12-06",
+      "effective_from": "2026-01-01",
+      "effective_to": null,
+      "locator": "Entry portal verified",
+      "license": "Public Government Legal Document Reference",
+      "review_state": "ENTRY_VERIFIED_ANNEX_NOT_INGESTED"
+    },
+    {
+      "source_id": "DEMO-VN-2026Q4-NOT-OFFICIAL-QUOTE",
+      "kind": "demo_fixture_pricebook",
+      "title": "Bộ đơn giá và định mức mẫu kiểm thử kỹ thuật đường ống BIM (Nhãn DEMO)",
+      "uri": "local://arch_libraries/norms_materials/base_norms_vn.json",
+      "issuer": "CadFabric Engineering Test Suite",
+      "retrieved_at": "2026-12-06",
+      "effective_from": "2026-10-01",
+      "effective_to": "2027-03-31",
+      "locator": "work_rates_vnd & wall_assemblies",
+      "license": "Internal Test Fixture Only — Not Market Quote",
+      "review_state": "DEMO_FIXTURE"
+    }
+  ]
+}
+

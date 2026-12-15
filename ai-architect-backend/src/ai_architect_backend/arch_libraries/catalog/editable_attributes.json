@@ -1,0 +1,220 @@
+{
+  "schema": "cadfabric.editable_attributes.v1",
+  "_note": "Tiêu chuẩn: chi tiết nào sửa được gì. Có HAI loại thay đổi. (1) ĐỔI ĐỐI TƯỢNG = thay chi tiết bằng một chi tiết khác trong danh mục (đổi tivi 55 sang 65 cũng như đổi giường, ghế, cửa: cùng một cơ chế, giữ nguyên vị trí và hướng). (2) ĐỔI THUỘC TÍNH = chỉnh một thông số của chính chi tiết đó (vị trí, hướng xoay, vị trí trên tường…), đối tượng giữ nguyên. Trình chỉnh sửa (trang /choose) vẽ bảng sửa từ tệp này, không có danh sách cứng trong mã. Thêm loại chi tiết mới = thêm một dòng ở by_category; ghi đè cho một mã hàng = by_sku; văn phòng ghi đè bằng tệp cùng tên trong thư mục office_standards/. Chỉ khai những gì mã đã làm được (implemented=true); tests/test_edit_schema.py kiểm tệp này khớp với mã và danh mục.",
+  "change_kinds": {
+    "object": {
+      "label_vi": "Đổi đối tượng",
+      "help_vi": "Thay chi tiết này bằng chi tiết khác (giữ nguyên vị trí và hướng). Ví dụ: tivi 55 inch sang 65 inch, giường đôi sang giường king.",
+      "modes": {
+        "same_group": {
+          "label_vi": "Mẫu cùng nhóm",
+          "implemented": true,
+          "patch": "swap_sku",
+          "help_vi": "Các mẫu cùng nhóm lựa chọn của khách (kèm giá và chênh lệch)."
+        },
+        "price_step": {
+          "label_vi": "Rẻ hơn / đắt hơn",
+          "implemented": true,
+          "patch": "swap_sku",
+          "needs": "same_group",
+          "help_vi": "Sang mẫu kế bên theo giá."
+        },
+        "collection": {
+          "label_vi": "Từ bộ sưu tập",
+          "implemented": true,
+          "patch": "replace",
+          "help_vi": "Tìm trong cả danh mục và kho mẫu 3D, thay vào đúng vị trí này."
+        }
+      }
+    },
+    "attribute": {
+      "label_vi": "Đổi thuộc tính",
+      "help_vi": "Chỉnh thông số của chính chi tiết này; đối tượng giữ nguyên."
+    }
+  },
+  "attributes": {
+    "pos_x": {
+      "label_vi": "X",
+      "type": "number",
+      "unit": "cm",
+      "mm_per_unit": 10,
+      "step": 5,
+      "target": "pos_mm.0",
+      "op": "move_element",
+      "implemented": true,
+      "help_vi": "Vị trí ngang trên mặt bằng"
+    },
+    "pos_y": {
+      "label_vi": "Y",
+      "type": "number",
+      "unit": "cm",
+      "mm_per_unit": 10,
+      "step": 5,
+      "target": "pos_mm.1",
+      "op": "move_element",
+      "implemented": true,
+      "help_vi": "Vị trí dọc trên mặt bằng"
+    },
+    "rot_deg": {
+      "label_vi": "Xoay",
+      "type": "number",
+      "unit": "°",
+      "mm_per_unit": 1,
+      "step": 15,
+      "min": -180,
+      "max": 180,
+      "wrap": 360,
+      "target": "rot_deg",
+      "op": "move_element",
+      "implemented": true,
+      "help_vi": "Hướng của món (0 = lưng quay về phía nam)"
+    },
+    "offset_mm": {
+      "label_vi": "Cách đầu tường",
+      "type": "number",
+      "unit": "cm",
+      "mm_per_unit": 10,
+      "step": 5,
+      "min": 0,
+      "target": "offset_mm",
+      "op": "move_element",
+      "implemented": true,
+      "help_vi": "Vị trí của cửa dọc theo tường"
+    },
+    "finish_hex": {
+      "label_vi": "Màu hoàn thiện",
+      "type": "color",
+      "unit": "",
+      "target": "finish_hex",
+      "op": "set_finish",
+      "implemented": true,
+      "help_vi": "Màu hoàn thiện của riêng món này — hiện trực tiếp trong 3D và áp dụng vào cả ảnh diễn họa ArchViz (không đổi bảng màu chung của công trình)"
+    },
+    "elev_cm": {
+      "label_vi": "Cao so với sàn",
+      "type": "number",
+      "unit": "cm",
+      "mm_per_unit": 10,
+      "step": 5,
+      "min": 0,
+      "max": 600,
+      "target": "z_rel_mm",
+      "op": "move_element",
+      "implemented": true,
+      "help_vi": "Độ cao của chân món so với sàn tầng (món treo tường, đặt trên bàn…). Không vượt trần tầng."
+    }
+  },
+  "by_category": {
+    "_default": {
+      "object": [],
+      "attributes": []
+    },
+    "furniture_loose": {
+      "object": [
+        "same_group",
+        "price_step",
+        "collection"
+      ],
+      "attributes": [
+        "pos_x",
+        "pos_y",
+        "rot_deg",
+        "elev_cm",
+        "finish_hex"
+      ]
+    },
+    "kitchen": {
+      "object": [
+        "same_group",
+        "price_step",
+        "collection"
+      ],
+      "attributes": [
+        "pos_x",
+        "pos_y",
+        "rot_deg",
+        "elev_cm",
+        "finish_hex"
+      ]
+    },
+    "sanitary": {
+      "object": [
+        "same_group",
+        "price_step",
+        "collection"
+      ],
+      "attributes": [
+        "pos_x",
+        "pos_y",
+        "rot_deg",
+        "elev_cm",
+        "finish_hex"
+      ]
+    },
+    "millwork_builtin": {
+      "object": [
+        "same_group",
+        "price_step",
+        "collection"
+      ],
+      "attributes": [
+        "pos_x",
+        "pos_y",
+        "rot_deg",
+        "elev_cm",
+        "finish_hex"
+      ]
+    },
+    "mep_equipment": {
+      "object": [
+        "same_group",
+        "price_step",
+        "collection"
+      ],
+      "attributes": [
+        "pos_x",
+        "pos_y",
+        "rot_deg",
+        "elev_cm",
+        "finish_hex"
+      ]
+    },
+    "lighting": {
+      "object": [
+        "same_group"
+      ],
+      "attributes": [
+        "pos_x",
+        "pos_y"
+      ]
+    },
+    "door": {
+      "object": [
+        "same_group",
+        "price_step"
+      ],
+      "attributes": [
+        "offset_mm"
+      ]
+    },
+    "window": {
+      "object": [
+        "same_group",
+        "price_step"
+      ],
+      "attributes": [
+        "offset_mm"
+      ]
+    }
+  },
+  "by_sku": {},
+  "project_attributes": [
+    {
+      "id": "palette",
+      "label_vi": "Màu sơn & vật liệu của công trình",
+      "type": "color_set",
+      "implemented": true,
+      "applies_when": "selection_is_not_an_item"
+    }
+  ]
+}

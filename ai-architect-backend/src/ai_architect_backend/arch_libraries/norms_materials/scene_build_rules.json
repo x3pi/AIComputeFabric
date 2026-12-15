@@ -1,0 +1,76 @@
+{
+  "library": "scene_build_rules",
+  "version": "2026.12.08",
+  "_note": "Quy tắc dựng cảnh 3D (chỉ hình ảnh, không đổi hình học kỹ thuật/BOQ). Ghi đè: <office_dir>/scene_build_rules.json <- spec['scene_overrides'] (deep merge). Blender đọc bản đã gộp qua spec['_scene_rules'].",
+  "context": {
+    "ground_extent_m": 40.0, "road_far_m": 60.0,
+    "road_markings": {"enabled": false, "_note": "Vạch đứt lòng đường (sơn trắng). lines = khoảng cách (m) từ mép bó vỉa vào lòng đường.", "lines": [3.5], "dash_m": 3.0, "gap_m": 6.0, "width_m": 0.15, "thickness_m": 0.004, "hex": "#ECECE6"},
+    "reflection_trees": {"enabled": false, "_note": "Quả cầu xanh ẩn camera chỉ để phản chiếu kính — tắt mặc định (lộ trong kính, vi phạm luật không vẽ cây giả)."},
+    "adjacent_buildings": {
+      "enabled": false,
+      "_decision": "2026-12-08: tắt mặc định — critic (có ảnh mẫu) chê 3/3 lần là khối giữ chỗ lấn át; nền đường đã kéo dài (ground_extent_m) nên hết lỗi sa bàn. Bật lại theo văn phòng/dự án khi có mẫu nhà phố thật.",
+      "apply_when": {"typology_not_in": ["high_rise_tower"], "skip_sides_with": ["side_left_setback_mm", "side_right_setback_mm"]},
+      "gap_m": 0.0, "front_offset_m": 0.6, "width_m": 4.5, "depth_ratio": 0.9, "height_ratio": [0.62, 0.74],
+      "count_per_side": 2, "widths_m": [4.2, 5.0, 4.0, 6.0],
+      "height_ratios_left": [0.62, 0.85, 0.55, 0.75], "height_ratios_right": [0.74, 0.58, 0.9, 0.66],
+      "window_bands": true, "window_hex": "#3A3F45",
+      "townhouse_kit": {"enabled": false, "_note": "Nhà phố liền kề tham số (CONTEXT_ASSUMED): thân lùi recess_m sau các viền sàn, kính tối lùi, lan can mỗi balcony_every tầng từ tầng 2, đèn âm viền sàn. Kích thước ASSUMED.",
+                        "storey_h_m": 3.4, "slab_band_h_m": 0.22, "slab_proj_m": 0.25, "recess_m": 0.9, "side_wall_m": 0.25, "balcony_every": 2,
+                        "rail_heights_m": [0.35, 0.7, 1.05], "downlights": true, "downlight_emission": 6.0,
+                        "band_hex": "#F4F2EC", "glass_hex": "#2B3138", "rail_hex": "#E6E6E2"},
+      "albedo_hex": "#A7ABAF", "roughness": 0.9,
+      "_note": "Khối nhà phố liền kề tối giản 2 bên (bối cảnh CONTEXT_ASSUMED, tông trung tính). height_ratio = [trái, phải] so với chiều cao công trình."
+    }
+  },
+  "glass": {
+    "_note": "Chọn vật liệu kính theo tầng: key là storey_id hoặc 'ground'/'upper'. Thông số = make_arch_glass_mat.",
+    "by_storey": {"ground": "clear", "upper": "clear_upper"},
+    "materials": {
+      "clear": {"name": "ClearArchGlass", "tint_hex": "#E4F0F5", "ior": 1.50, "roughness": 0.012, "refl_boost": 0.12},
+      "clear_upper": {"name": "UpperClearGlass", "tint_hex": "#E2EEF2", "ior": 1.50, "roughness": 0.012, "refl_boost": 0.10},
+      "reflective_upper": {"name": "UpperReflectiveGlass", "tint_hex": "#BDD4E0", "ior": 1.54, "roughness": 0.010, "refl_boost": 0.24}
+    }
+  },
+  "cameras": {
+    "_note": "Khung camera ảnh mặt đứng 01 (dùng chung cho render nền và ArchViz để A/B cùng camera). Không có fill_height = quy tắc cũ max(dist_min_m, H×dist_per_height, W×dist_per_width). fill_height = tỷ lệ chiều cao khung mà công trình chiếm (tính từ FOV ống kính).",
+    "elevation_01": {"res": [1200, 1720], "lens": 46.0, "sensor_mm": 36.0, "eye_height_m": 1.85, "shift_range": [0.08, 0.24],
+                     "dist_min_m": 18.0, "dist_per_height": 1.76, "dist_per_width": 2.55}
+  },
+  "sheer_curtain": {
+    "_note": "Rèm voan sau kính (opening.sheer_curtain). open_fraction = phần ô kính để trống ở giữa (rèm dồn 2 bên); 0 = khép kín. Rèm khép kín sau kính làm cả mảng kính trông đục khi nhìn từ phố (critic 12-08).",
+    "open_fraction": 0.6, "stack": "both_sides", "pleat_pitch_m": 0.12, "stacked_pitch_m": 0.07, "min_stack_m": 0.2,
+    "folds": {"_note": "2026-12-09: rèm là tấm vải lượn sóng liền (không phải hộp nan): amplitude_m = độ sâu nửa nếp, mỗi nếp sâu nông khác nhau (amplitude_jitter), loe ở gấu (hem_flare), túm ở băng đầu rèm (heading_pinch). pitch ở trên = 1 chu kỳ nếp.",
+              "amplitude_m": 0.035, "amplitude_jitter": 0.35, "samples_per_fold": 10, "hem_flare": 0.35, "heading_pinch": 0.55,
+              "rows": [0.0, 0.04, 0.25, 0.5, 0.75, 0.93, 0.97, 1.0]}
+  },
+  "pendants": {
+    "_note": "Đèn thả mây theo cụm. energy = W Blender (điểm sáng). Cord tính từ trần hoàn thiện.",
+    "front_row": {"cord_len_m": 0.30, "energy": 45.0},
+    "front_row_f1": {"cord_len_m": 0.32, "energy": 60.0},
+    "inner_rows": {"cord_len_m": 0.72, "energy": 55.0},
+    "second_row": {"enabled": false, "_note": "Hàng chao kim loại thứ hai sau kính (tầng ban công lùi). Bật theo công thức/dự án. offset_y_m tính từ hàng đèn mây vào trong nhà.",
+                   "space_id_contains": ["BALCONY"], "offset_y_m": 1.6, "cord_len_m": 0.75, "color_hex": "#2B2B2B", "metallic": 0.6, "roughness": 0.35, "energy": 25.0,
+                   "profile": [[0.0, 0.03], [0.05, 0.09], [0.13, 0.15], [0.17, 0.165]]},
+    "bulb_emission": 9.0,
+    "shape": {"_note": "Chao mây đan dựng theo tham số: profile = [độ sâu từ đỉnh (m), bán kính (m)]; band_every/rib_every = mật độ đan (ô trống giữa dải ngang và gân dọc); liner_scale = lớp lót phát sáng bên trong.",
+              "profile": [[0.0, 0.05], [0.04, 0.12], [0.12, 0.19], [0.22, 0.215], [0.27, 0.20]], "segments": 36, "rings": 14, "band_every": 2, "rib_every": 3, "liner_scale": 0.9}
+  },
+  "sign_awning": {
+    "_note": "Mái hắt nan gỗ dưới hộp biển hiệu (thay hàng đầu đà khi bật). Kích thước giả định (ASSUMED), chỉnh theo văn phòng/dự án.",
+    "enabled": false, "depth_m": 0.6, "drop_m": 0.06, "slat_w_m": 0.045, "slat_gap_m": 0.035, "slat_t_m": 0.03, "tilt_deg": 6.0, "beam_h_m": 0.12, "beam_w_m": 0.06, "brackets": 4
+  },
+  "indoor_planters": {
+    "mode": "pot_only",
+    "_note": "pot_only: chỉ dựng bồn gỗ (đồ mộc) + để trống chỗ cây cho ArchViz thay cây thật từ kho; procedural: chế độ cũ (cầu xanh, bị cổng rò rỉ primitive bắt)."
+  },
+  "placeholders": {
+    "_note": "Gắn nhãn cf_placeholder cho mesh dựng thủ tục là đồ rời/cây (theo tên vật liệu). ArchViz phải thay bằng mẫu kho hoặc gỡ; còn sót = cổng G11 FAIL.",
+    "material_categories": {
+      "FoliageDeep": "vegetation", "FoliageEmerald": "vegetation", "FoliageLime": "vegetation"
+    }
+  },
+  "signage": {
+    "_note": "Chữ biển hiệu: đo khối chữ thật trong Blender rồi co giãn để rộng = text_width_ratio × bề ngang biển, nhưng cao không quá text_max_height_ratio × chiều cao biển.",
+    "text_width_ratio": 0.78, "text_max_height_ratio": 0.42, "min_size_m": 0.15
+  }
+}

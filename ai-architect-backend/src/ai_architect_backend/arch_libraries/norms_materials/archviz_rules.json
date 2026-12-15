@@ -1,0 +1,669 @@
+{
+  "library": "archviz_rules",
+  "version": "2026.12.08",
+  "_note": "Quy tắc diễn họa là dữ liệu. Ghi đè: <company_dir>/archviz_rules.json hoặc spec['archviz_overrides']. Không quy tắc nào được sửa hình học kỹ thuật hay BOQ.",
+  "gates": {
+    "geometry_tolerance_mm": 1.0,
+    "geometry_collections": [
+      "storeys",
+      "walls",
+      "slabs",
+      "columns",
+      "beams",
+      "openings",
+      "stairs"
+    ],
+    "door_clearance_m": 0.75,
+    "door_clearance_skip_relations": [
+      "ON_SURFACE"
+    ],
+    "room_containment_margin_m": 0.05,
+    "room_containment_relations": [
+      "IN_CORNER",
+      "REPLACES_PRIMITIVE",
+      "REPLACES_PRIMITIVE_GROUP"
+    ],
+    "min_render_files": 5,
+    "glb_min_meshes": 50,
+    "glb_max_mb": 65.0,
+    "glb_strip_categories": ["context.street_tree"],
+    "design_furniture_fidelity": {
+      "roles": ["APPROVED_PRODUCT", "ENGINEERING", "DESIGN_PROPOSAL"],
+      "footprint_ratio_max": 1.10,
+      "height_ratio_max": 1.15,
+      "enforce": "fail",
+      "_note": "2026-12-09: ảnh diễn họa phải đúng mô hình thiết kế. Đồ nội thất do thiết kế đặt mà ảnh thay bằng mẫu thật thì cạnh dài mặt bằng và chiều cao không được lệch quá các ngưỡng này (ASSUMED). Đồ trang trí VISUAL_ONLY không xét."
+    },
+    "_glb_strip_note": "Mẫu bối cảnh rất nặng (cây CC0 ~95 MB lưới) chỉ dùng cho ảnh tĩnh; bỏ khỏi building_visual_web.glb (vẫn có trong .blend) để GLB xem web dưới glb_max_mb.",
+    "allowed_roles": [
+      "ENGINEERING",
+      "APPROVED_PRODUCT",
+      "DESIGN_PROPOSAL",
+      "VISUAL_ONLY",
+      "CONTEXT_ASSUMED",
+      "ANIMATION_ONLY"
+    ],
+    "zero_cost_roles": [
+      "VISUAL_ONLY",
+      "CONTEXT_ASSUMED",
+      "ANIMATION_ONLY"
+    ],
+    "scale_factor_range": [
+      0.8,
+      1.25
+    ],
+    "_scale_note": "Hệ số scale đều so với kích thước thật của mẫu; ngoài khoảng = méo tỷ lệ (doc §5: không scale méo để vừa chỗ)."
+  },
+  "cinematic": {
+    "_note": "Video giới thiệu (arch cinematic). Mỗi cảnh quay là một chuyển động máy chậm kết thúc/bắt đầu ở đúng khung của một ảnh tĩnh (from = tiền tố tên ảnh). start/end = độ lệch máy tính bằng mét theo [phải, lên, tiến tới] so với vị trí ảnh tĩnh; look = keep (máy trượt giữ góc, kiểu slider) | target (luôn nhìn điểm đích của ảnh: quay quanh, cần cẩu); yaw_deg = lia ngang [đầu, cuối]; fstop = bật độ sâu trường ảnh. Ảnh AI (photoreal) KHÔNG áp cho video vì nhấp nháy giữa các khung.",
+    "res": [1920, 1080],
+    "fps": 24,
+    "samples": 128,
+    "motion_blur": true,
+    "shutter": 0.5,
+    "default_target_m": 8.0,
+    "crossfade_s": 0.6,
+    "crf": 17,
+    "title": {"enabled": true, "seconds": 3.5, "text_from": "signboard_text", "subtitle_from": "name", "font": "DejaVu Sans:bold"},
+    "post": {"glare": {"enabled": true, "type": "FOG_GLOW", "threshold": 1.2, "mix": -0.8, "size": 8},
+             "vignette": {"enabled": true, "strength": 0.22, "width": 1.0, "height": 0.95, "softness": 0.35}},
+    "shots": [
+      {"id": "s01_pho", "from": "04b_", "seconds": 6, "start": [-1.2, 0, -1.5], "end": [0, 0, 0], "look": "target"},
+      {"id": "s02_mattien", "from": "01_", "seconds": 6, "start": [0, 0, 0], "end": [0, 2.2, 4.5], "look": "keep", "_note": "lô 5 m: ở vị trí ảnh tĩnh nhà chỉ chiếm ~1/4 khung 16:9 -> máy tiến 4.5 m và nâng 2.2 m (tiến 6 m thì cắt mất pergola mái; đo trên bảng phân cảnh 12-10)"},
+      {"id": "s03_cuahang", "from": "04_", "seconds": 5, "start": [1.0, 0, 0], "end": [-0.6, 0, 0], "look": "target"},
+      {"id": "s04_sanh", "from": "05_", "seconds": 6, "start": [0, 0, -1.4], "end": [0, 0, 0], "look": "keep", "fstop": 5.6},
+      {"id": "s05_tang2", "from": "06_", "seconds": 5, "start": [0, 0, 0], "end": [0, 0, 0], "yaw_deg": [7, -5], "fstop": 5.6},
+      {"id": "s06_thang", "from": "09_", "seconds": 5, "start": [0, -0.6, 0], "end": [0, 0.5, 0], "look": "target"},
+      {"id": "s07_vip", "from": "08_", "seconds": 5, "start": [0, 0, -1.0], "end": [0, 0, 0.2], "look": "keep", "fstop": 5.6},
+      {"id": "s08_toancanh", "from": "02_", "seconds": 6, "start": [-4.0, 0, 0], "end": [4.0, 0, 0], "look": "target"},
+      {"id": "s09_hoanghon", "from": "10_", "seconds": 7, "start": [0, 0, 0], "end": [0, 0.3, -3.0], "look": "keep"}
+    ]
+  },
+  "health_score": {
+    "_note": "Điểm đo ảnh diễn họa = công thức cố định trên số đo (cổng G01–G16, màu vật liệu, bố cục & màu cảnh G12, photoreal bị loại, nhóm mẫu thiếu, đồ còn khối tự vẽ). Cùng ảnh -> cùng điểm (critic LLM lệch 7 điểm trên cùng bộ ảnh, đo 2026-12-10). Bắt đầu 100, trừ theo mức; mục chưa đo ghi 'chưa kiểm', không tính là đạt. Văn phòng chỉnh mức/trọng số ở đây.",
+    "start": 100,
+    "floor": 0,
+    "weights": {"high": 10, "medium": 4, "low": 1},
+    "severity": {"gate_fail": "high", "gate_unknown": "medium", "paint_fail": "medium", "paint_warn": "low", "scene_fail": "medium", "scene_warn": "low", "photoreal_fallback": "low", "asset_gap": "low", "fixture_drawn": "low"}
+  },
+  "critic": {
+    "_panel_note": "runs = số lần chấm độc lập, lấy trung vị (critic là phán đoán LLM, dao động ~±3). ab_before = thứ tự nguồn ảnh BEFORE. meaningful_ignores_gates = cổng có ngưỡng ASSUMED, trượt không làm mất ý nghĩa điểm.",
+    "runs": 3,
+    "min_significant_delta": 8,
+    "_min_significant_delta_note": "2026-12-10 đo: cùng một bộ ảnh (chênh điểm ảnh trung bình <0.6/255) chấm 2 lượt: trung vị 72 (68/72/74) rồi 65 (63/65/69) -> trôi 7 điểm giữa các lượt dù độ chênh trong lượt chỉ 6. Thay đổi dưới 8 điểm không được gọi là đáng kể. Một lần đo; đo thêm thì sửa.",
+    "ab_before": ["baseline", "previous_run", "parent_run"],
+    "meaningful_ignores_gates": ["G12_scene_composition"],
+    "target_score_100": 85,
+    "rubric_max": {
+      "geometry_fidelity": 20,
+      "material_pbr": 15,
+      "lighting_atmosphere": 15,
+      "furniture_props": 15,
+      "people_landscape": 10,
+      "camera_composition": 10,
+      "architectural_coherence": 10,
+      "technical_cleanliness": 5
+    }
+  },
+  "mvp_coverage": {
+    "_note": "Danh mục tối thiểu theo CLAUDE_ARCHVIZ_ENGINE §4.2. Thiếu nhóm nào thì báo BLOCKED, không thay bằng khối primitive giả.",
+    "required_categories": {
+      "furniture.dining_chair": 2,
+      "furniture.stool": 1,
+      "lighting.pendant": 1,
+      "prop.tableware": 2,
+      "vegetation.indoor_pot": 2,
+      "people.": 2,
+      "vehicle.motorbike": 1,
+      "sanitary.": 2,
+      "hdri_sky": 2
+    }
+  },
+  "surface_dressing": {
+    "_note": "Đồ bày trên mặt bàn/kệ theo SKU (khớp chuỗi con, luật đầu tiên khớp được dùng). local_m: toạ độ trong hệ của đồ nội thất (đã xoay theo rot_deg). z_top_m: cao độ mặt đặt so với pos_mm. height_m = null: dùng chiều cao thật của mẫu (khuyến nghị; tránh scale méo).",
+    "rules": [
+      {
+        "sku_contains": "TEA-LOWTABLE",
+        "props": [
+          {
+            "name": "TeaSet",
+            "assets": [
+              "mod_tea_set_01"
+            ],
+            "local_m": [
+              0,
+              0
+            ],
+            "z_top_m": 0.39,
+            "height_m": 0.16,
+            "rot_deg": "random"
+          }
+        ]
+      },
+      {
+        "sku_contains": "SOFA-LIVING",
+        "props": [
+          {
+            "name": "CoffeeTea",
+            "assets": [
+              "mod_tea_set_01"
+            ],
+            "local_m": [
+              -0.22,
+              0.92
+            ],
+            "z_top_m": 0.368,
+            "height_m": 0.15,
+            "rot_deg": "random"
+          },
+          {
+            "name": "CoffeeBooks",
+            "assets": [
+              "mod_decorative_books_01"
+            ],
+            "local_m": [
+              0.32,
+              1.08
+            ],
+            "z_top_m": 0.292,
+            "height_m": 0.12,
+            "rot_deg": "random"
+          }
+        ]
+      },
+      {
+        "sku_contains": "TV-WALL-CONSOLE",
+        "props": [
+          {
+            "name": "CredenzaVase",
+            "assets": [
+              "mod_ceramic_vase_01"
+            ],
+            "local_m": [
+              -0.92,
+              0.04
+            ],
+            "z_top_m": 0.526,
+            "height_m": 0.32,
+            "rot_deg": "random"
+          },
+          {
+            "name": "CredenzaBooks",
+            "assets": [
+              "mod_decorative_books_01"
+            ],
+            "local_m": [
+              0.68,
+              0.05
+            ],
+            "z_top_m": 0.526,
+            "height_m": 0.13,
+            "rot_deg": 15.0
+          }
+        ]
+      },
+      {
+        "sku_contains": "BED-DOUBLE",
+        "props": [
+          {
+            "name": "BedsideBooks",
+            "assets": [
+              "mod_decorative_books_01"
+            ],
+            "local_m": [
+              1.26,
+              -0.74
+            ],
+            "z_top_m": 0.482,
+            "height_m": 0.11,
+            "rot_deg": 0.0
+          }
+        ]
+      },
+      {
+        "sku_contains": "ISLAND-WATERFALL",
+        "props": [
+          {
+            "name": "IslandBowl",
+            "assets": [
+              "mod_wooden_bowl_01"
+            ],
+            "local_m": [
+              0,
+              -0.15
+            ],
+            "z_top_m": 0.908,
+            "height_m": null,
+            "rot_deg": "random"
+          }
+        ]
+      },
+      {
+        "sku_contains": "DINING-TABLE-8SEAT",
+        "props": [
+          {
+            "name": "DiningVase",
+            "assets": [
+              "mod_ceramic_vase_01"
+            ],
+            "local_m": [
+              -0.25,
+              0
+            ],
+            "z_top_m": 0.768,
+            "height_m": 0.27,
+            "rot_deg": "random"
+          },
+          {
+            "name": "DiningTea",
+            "assets": [
+              "mod_tea_set_01"
+            ],
+            "local_m": [
+              0.32,
+              0
+            ],
+            "z_top_m": 0.768,
+            "height_m": 0.15,
+            "rot_deg": "random"
+          }
+        ]
+      },
+      {
+        "sku_contains": "DINING-TABLE",
+        "props": [
+          {
+            "name": "TableService",
+            "assets": [
+              "mod_tea_set_01",
+              "mod_wooden_bowl_01"
+            ],
+            "pick": "cycle",
+            "local_m": [
+              -0.18,
+              0
+            ],
+            "z_top_m": 0.762,
+            "height_m": null,
+            "rot_deg": "random"
+          },
+          {
+            "name": "TablePlate",
+            "assets": [
+              "mod_carved_wooden_plate"
+            ],
+            "local_m": [
+              0.24,
+              0.08
+            ],
+            "z_top_m": 0.762,
+            "height_m": null,
+            "rot_deg": "random",
+            "optional": true
+          },
+          {
+            "name": "TableJug",
+            "assets": [
+              "mod_jug_01"
+            ],
+            "local_m": [
+              0.3,
+              -0.18
+            ],
+            "z_top_m": 0.762,
+            "height_m": null,
+            "rot_deg": "random",
+            "optional": true
+          }
+        ],
+        "hide_parts_regex": "^{fid}_(?:TeaPot|Bowl\\d+)$"
+      },
+      {
+        "sku_contains": "VIP-ROUND",
+        "props": [
+          {
+            "name": "VipTeaSet",
+            "assets": [
+              "mod_tea_set_01"
+            ],
+            "local_m": [
+              0.18,
+              0
+            ],
+            "z_top_m": 0.792,
+            "height_m": 0.155,
+            "rot_deg": "random"
+          },
+          {
+            "name": "VipBowl",
+            "assets": [
+              "mod_wooden_bowl_01"
+            ],
+            "local_m": [
+              -0.22,
+              0.14
+            ],
+            "z_top_m": 0.792,
+            "height_m": null,
+            "rot_deg": "random"
+          }
+        ]
+      },
+      {
+        "sku_contains": "DISPLAY-HERITAGE",
+        "props": [
+          {
+            "name": "CounterTea",
+            "assets": [
+              "mod_tea_set_01"
+            ],
+            "local_m": [
+              -0.42,
+              -0.68
+            ],
+            "z_top_m": 1.072,
+            "height_m": 0.16,
+            "rot_deg": 15.0
+          },
+          {
+            "name": "CounterVase",
+            "assets": [
+              "mod_ceramic_vase_01"
+            ],
+            "local_m": [
+              0.58,
+              -0.7
+            ],
+            "z_top_m": 1.072,
+            "height_m": null,
+            "rot_deg": 0.0
+          },
+          {
+            "name": "CounterLantern",
+            "assets": [
+              "mod_lantern_01"
+            ],
+            "local_m": [
+              0.12,
+              -0.68
+            ],
+            "z_top_m": 1.072,
+            "height_m": 0.3,
+            "rot_deg": -10.0
+          }
+        ]
+      },
+      {
+        "sku_contains": "PANTRY-SERVICE",
+        "props": [
+          {
+            "name": "PantryTea",
+            "assets": [
+              "mod_tea_set_01"
+            ],
+            "local_m": [
+              -0.25,
+              0
+            ],
+            "z_top_m": 0.922,
+            "height_m": 0.15,
+            "rot_deg": 0.0
+          }
+        ]
+      }
+    ]
+  },
+  "primitive_group_replacements": {
+    "_note": "Thay khối primitive của đồ đã có trong phương án bằng mẫu 3D thật, GIỮ số lượng & vị trí (1 nhóm -> 1 mẫu). Kích thước thật của mẫu (không scale méo); nếu mẫu lớn hơn ô primitive quá max_footprint_ratio thì giữ primitive và ghi KEPT_PLACEHOLDER. part_regex dùng {fid} = id đồ nội thất; nhóm bắt (1) = số thứ tự nhóm.",
+    "rules": [
+      {
+        "id": "dining_chairs",
+        "sku_contains": "DINING-TABLE",
+        "part_regex": "^{fid}_Ch(?:Seat|Leg|Back|Cane)_(\\d+)",
+        "category": "furniture.dining_chair",
+        "use_design_product": true,
+        "face": "parent_center",
+        "max_footprint_ratio": 1.6,
+        "role": "APPROVED_PRODUCT"
+      },
+      {
+        "id": "vip_seats",
+        "sku_contains": "VIP-ROUND",
+        "part_regex": "^{fid}_VipCh(?:Seat|Leg|Back)?_(\\d+)",
+        "use_design_product": true,
+        "category": "furniture.dining_chair",
+        "face": "parent_center",
+        "max_footprint_ratio": 1.6,
+        "role": "APPROVED_PRODUCT"
+      },
+      {
+        "id": "heritage_shelf_vessels",
+        "sku_contains": "DISPLAY-HERITAGE",
+        "part_regex": "^{fid}_Vessel_([0-9.]+_\\d+)$",
+        "category": "prop.ceramic_decor",
+        "face": "keep",
+        "max_footprint_ratio": 2.2,
+        "fit": "slot_height",
+        "role": "VISUAL_ONLY"
+      }
+    ]
+  },
+  "floor_plants": {
+    "_note": "Chậu cây sàn: chỉ dùng mẫu có chiều cao thật >= min (không phóng to cây để bàn).",
+    "category": "vegetation.indoor_pot",
+    "min_real_height_m": 0.6
+  },
+  "material_aliases": {
+    "_note": "Khoá material_mapping (theo nhóm PBR) -> tên vật liệu Blender được nâng cấp. Mỗi vật liệu giữ màu gốc riêng; tường ngoài KHÔNG dùng chung với trần/len chân.",
+    "honey_oak": ["AccentWood", "WarmOakSoffit", "IST_WoodPrimary"],
+    "oak_timber": ["WarmOakSoffit", "IST_WoodPrimary"],
+    "dark_timber": ["RoastedWalnut", "IST_WoodSecondary"],
+    "stucco_cream": ["WallPrimary", "IST_WallPanel"],
+    "floor_tile": ["FloorTileTerrazzo"],
+    "fabric_sofa": ["SofaLinen", "IST_UpholsteryLinen"],
+    "cane_natural": ["NaturalCaneWeave", "RattanWeave", "RattanInnerGlow"],
+    "sidewalk": ["SidewalkStone"],
+    "basalt_stone": ["BasaltPaver"],
+    "grass_lawn": ["CountrysideLawn"],
+    "roof_tile": ["VillaRoofTile"],
+    "asphalt": ["StreetAsphalt"]
+  },
+  "scene_checks": {
+    "_note": "G12 bố cục & màu cảnh, đo bằng tia từ camera (không đoán vùng). classes: lớp đầu tiên khớp thắng (miss = trời; materials = tên vật liệu; object_prefix = tiền tố tên vật thể; default = phần còn lại). frame: theo tiền tố ảnh, tỷ lệ mỗi lớp với min/max warn/fail. color_zones: như vùng sơn G11, 'through' = vật liệu tia được phép xuyên qua (kính). enforce: fail | warn. Ngưỡng ASSUMED.",
+    "enforce": "warn",
+    "_enforce_note": "warn cho tới khi văn phòng duyệt ngưỡng (đặt fail trong <office>/archviz_rules.json). Mục vượt ngưỡng vẫn được liệt kê trong issues.",
+    "grid": [48, 64],
+    "min_samples": 30,
+    "classes": [
+      {"class": "sky", "miss": true},
+      {"class": "road", "materials": ["StreetAsphalt"]},
+      {"class": "sidewalk", "materials": ["SidewalkStone", "BasaltPaver"]},
+      {"class": "ground", "object_prefix": ["CTX_"]},
+      {"class": "building", "default": true}
+    ],
+    "frame": {
+      "01_": {"building": {"min_warn": 0.30, "min_fail": 0.20}, "road": {"max_warn": 0.15, "max_fail": 0.25}, "sky": {"max_warn": 0.45, "max_fail": 0.60}}
+    },
+    "color_zones": []
+  },
+  "asset_policy": {
+    "max_download_mb": 250,
+    "_decision": "2026-12-08: người dùng duyệt nới 80 -> 250 MB/tệp để tải cây CC0 (tree_small_02 95 MB, jacaranda 208 MB). Vẫn giữ kiểm tra MD5/SHA-256 và chặn path traversal."
+  },
+  "asset_gaps": {
+    "_note": "Sổ thiếu mẫu bàn giao (reports/So_Thieu_Mau_3D.md). Ghi chú theo nhóm: ảnh hưởng, văn phòng cần cung cấp gì, đã thử gì. Nhóm có trong đây nhưng chưa có mẫu duyệt cũng vào sổ.",
+    "by_category": {
+      "vegetation.planter_band": {"impact": "Bồn cây biển hiệu/sân thượng chưa thành mảng lá nhiệt đới rậm tràn bồn như ảnh mẫu (chủ đầu tư chê 2026-12-09 'cây lá không thật').", "need": "2+ mẫu cây lá to nhiệt đới (monstera, trầu bà, philodendron; có dây rủ) glTF thật, nhiều cây/biến thể trong 1 file, giấy phép render thương mại — nhập bằng arch asset-import.", "tried": "Poly Haven 2026-12-09: không có monstera/philodendron/pothos; đang dùng anthurium, calathea, pachira_aquatica_01, fern_02 xếp dày (overlap 0.65)."},
+      "people.": {"impact": "Ảnh thiếu tỷ lệ người, critic trừ điểm 'sinh khí'.", "need": "2+ mẫu người quét 3D (glTF/FBX, cao thật 1,55-1,80 m), giấy phép cho phép render thương mại.", "tried": "Poly Haven/ambientCG không có người CC0."},
+      "vehicle.motorbike": {"impact": "Phố Việt thiếu xe máy đỗ vỉa hè.", "need": "1+ mẫu xe máy (glTF, ~1,9 m dài), giấy phép render thương mại.", "tried": "Không có trong kho CC0 đã tra."},
+      "sanitary.": {"impact": "Khu WC dùng khối thủ tục, không lên ảnh hero.", "need": "Bồn cầu, lavabo của hãng (mẫu nhà cung cấp).", "tried": "Không có trong kho CC0 đã tra."},
+      "context.street_lamp": {"impact": "Vỉa hè thiếu đèn đường; ảnh chạng vạng thiếu điểm sáng tiền cảnh.", "need": "1+ mẫu cột đèn phố đô thị Việt Nam hiện đại (glTF, cao thật 6-9 m hoặc đèn vỉa hè 3-4 m).", "tried": "Poly Haven street_lamp_01 là đèn gang cổ điển châu Âu — critic chê lệch phong cách, bị loại theo tag cho nhà phố/nhà hàng."},
+      "context.street_tree": {"impact": "Vỉa hè trống, thiếu cây đường phố đóng khung mặt tiền.", "need": "1+ mẫu cây đường phố (sấu, bàng, phượng…) glTF ≤ 80 MB, cao thật.", "tried": "Poly Haven 2026-12-08: jacaranda_tree .bin 208 MB, tree_small_02 95 MB (vượt giới hạn tải 80 MB); island_tree_* là bụi tán ngang cao 2,6-5 m, không phải cây phố."}
+    }
+  },
+  "street_dressing": {
+    "_note": "Đồ phố (cây đường phố, cột đèn) đặt trên vỉa hè, NGOÀI bề rộng lô (margin_m) để đóng khung chứ không che mặt tiền. Mẫu = mẫu đầu tiên đã duyệt của category. Vai trò CONTEXT_ASSUMED, không vào BOQ. Tắt ở thư viện gốc; công thức loại công trình bật.",
+    "enabled": false, "typology_not_in": ["high_rise_tower"], "exclude_tags": [],
+    "items": [
+      {"id": "Tree", "category": "context.street_tree", "from_facade_m": 5.2, "margin_m": 2.4, "pitch_m": 8.0, "per_side": 1, "height_m": 7.5, "height_jitter": [0.9, 1.1]},
+      {"id": "Lamp", "category": "context.street_lamp", "exclude_asset_ids": ["street_lamp_post_5eef57a2", "mod_street_lamp_01"], "from_facade_m": 5.9, "margin_m": 0.9, "pitch_m": 8.0, "per_side": 1, "sides": ["right"], "rot_deg": 90.0}
+    ]
+  },
+  "render_quality": {"_note": "Chất lượng ảnh tĩnh: res_percent > 100 = khung lớn và nét hơn (3200x2240 ở 200%). Ảnh AI photoreal chỉ làm việc ở ≤1344 px rồi phóng lại nên mất độ nét: khi res_percent > 100 nên chạy --no-photoreal.", "res_percent": 200, "extra_hero_shots": [{"file": "01g_facade_golden_hero.png", "preset": "golden_hero", "crop_y": 0.84}, {"file": "01h_facade_sunny_ref.png", "preset": "ref_sunny", "hdri": "daylight", "crop_y": 0.88}]},
+  "postfx": {
+    "_note": "Hậu kỳ ảnh tĩnh không dùng AI (arch/archviz/postfx.py): đường cong tương phản mềm, bão hoà, bloom ở nguồn sáng, làm nét theo cỡ ảnh, vignette nhẹ. Ghi ra <tên>_post.png cạnh bản gốc.",
+    "enabled": true,
+    "shots": {"01h_": "day", "01g_": "day", "01_": "day", "04b_": "day", "04_": "day", "10_": "night", "11_": "night"},
+    "profiles": {
+      "day": {"contrast": 0.1, "saturation": 1.05, "bloom": {"threshold": 0.95, "strength": 0.08}, "vignette": 0.1},
+      "night": {"contrast": 0.14, "saturation": 1.08, "bloom": {"threshold": 0.82, "radius_frac": 0.016, "strength": 0.28}, "vignette": 0.16}
+    }
+  },
+  "context_glass": {
+    "_note": "Kính nhà bên cạnh (2026-12-10): ảnh tham chiếu thấy kính phản chiếu trời và cây, không đen đặc. refl_boost = sàn phản xạ gương (0.22 cũ -> cao hơn); shade_hex = màu mảng nền sau kính (cũ #110E0A gần đen).",
+    "enabled": true,
+    "materials": {"ContextGlazingDark": {"refl_boost": 0.46}},
+    "shade_hex": {"ContextInteriorShade": "#3A3F47"}
+  },
+  "weathering": {
+    "_note": "Cũ hoá có kiểm soát (2026-12-10): mảng sáng tối lớn trên tường, độ nhám thay đổi và bụi bẩn ở chân tường giảm dần theo độ cao (Z thế giới). Chỉ nhân lên màu/độ nhám sẵn có, không thay ảnh PBR. Tắt: enabled=false. Khoá = tên vật liệu Blender (fnmatch).",
+    "enabled": true,
+    "materials": {
+      "WallPrimary": {"scale": 0.7, "tone_var": 0.1, "rough_var": 0.15, "dirt": 0.0, "dirt_height_m": 1.0, "_note": "dùng chung trong nhà: không bẩn chân tường (2026-12-10 người duyệt chê tối tràn ở góc sàn-tường)"},
+      "ContextAdjacentFacade": {"scale": 0.5, "tone_var": 0.3, "rough_var": 0.25, "dirt": 0.42, "dirt_height_m": 2.2},
+      "ContextSlabBand": {"scale": 0.8, "tone_var": 0.25, "rough_var": 0.2, "dirt": 0.3, "dirt_height_m": 0.8},
+      "TrimStone": {"scale": 1.2, "tone_var": 0.2, "rough_var": 0.2, "dirt": 0.3, "dirt_height_m": 0.8},
+      "ContextGlazingDark": {"scale": 0.35, "tone_var": 0.0, "rough_var": 0.05, "dirt": 0.0, "dirt_height_m": 1.0}
+    }
+  },
+  "street_life": {
+    "_note": "Đời sống phố (2026-12-10): người và xe máy đặt theo DỮ LIỆU, không viết cứng trong director.py. Mỗi mục = một nhóm mẫu (category) + danh sách ô (slots). Ô: x_frac = vị trí theo bề rộng lô (0 = tường trái, 1 = tường phải), y_m = âm là phía phố (cách mặt tiền), rot_deg. Mẫu lấy từ kho đã duyệt, lọc theo tag loại trừ + kích thước thật (dims_m: [min,max] cho chiều cao người / chiều dài xe) nên nhân vật hoạt hình và phụ kiện xe không lọt vào. Mẫu xoay vòng qua các ô. Vai trò CONTEXT_ASSUMED, không vào BOQ. Thiếu mẫu: không dựng giả, nhóm vào sổ thiếu mẫu.",
+    "enabled": true, "min_gap_m": 0.3, "typology_not_in": [], "exclude_tags": ["fantasy", "anime", "cartoon", "stylized"],
+    "items": [
+      {"id": "Person", "category": "people.pedestrian", "dim": "height", "dims_m": [1.5, 1.95], "height_m": [1.6, 1.74], "max_models": 3,
+       "exclude_name_terms": ["arms up", "hands up", "waving", "sitting", "seated", "running", "jumping", "crouch", "kneeling", "dancing", "pointing", "t pose"],
+       "slots": [{"x_frac": -0.2, "y_m": -2.6, "rot_deg": 35.0}, {"x_frac": 1.45, "y_m": -3.0, "rot_deg": 215.0}]},
+      {"id": "Motorbike", "category": "vehicle.motorbike", "dim": "length", "dims_m": [1.6, 2.1],
+       "exclude_tags": ["accessory", "toy"], "exclude_asset_ids": ["scooter_79f39744"],
+       "slots": [{"x_frac": 0.1, "y_m": -3.8, "rot_deg": 80.0}, {"x_frac": 1.05, "y_m": -3.8, "rot_deg": 100.0}]}
+    ]
+  },
+  "look_target": {"_note": "Ảnh mẫu của chủ đầu tư -> màu đích đo được theo từng phần mặt tiền (arch look-target). zones: vùng theo vật liệu Blender (tia từ camera, không đoán vùng); through/through_contains: vật liệu tia được phép xuyên (kính). Ngưỡng ASSUMED; enforce warn cho tới khi văn phòng duyệt.", "shots": ["01_"], "grid": [64, 96], "min_samples": 25, "trim": 0.2, "sample_radius_px": 2, "erode_cells": 1, "spread_max": 15.0, "align": "rows", "align_band": 0.2, "delta_c_warn": 5.0, "delta_c_fail": 15.0, "lightness_tol": 6.0, "delta_e_warn": 8.0, "delta_e_fail": 15.0, "enforce": "warn", "zones": [{"zone_id": "LOOK_WALL", "label_vi": "tường sơn mặt tiền", "materials": ["WallPrimary"]}, {"zone_id": "LOOK_WOOD", "label_vi": "gỗ mặt tiền (biển, trần hiên)", "materials": ["AccentWood", "WarmOakSoffit", "RoastedWalnut"]}, {"zone_id": "LOOK_GLASS_SHOP", "label_vi": "kính tầng 1 (thấy nội thất)", "material_contains": ["cleararchglass"]}, {"zone_id": "LOOK_GLASS_UPPER", "label_vi": "kính các tầng trên", "materials": ["UpperClearGlass"], "material_contains": ["upperreflectiveglass"]}, {"zone_id": "LOOK_CURTAIN", "label_vi": "rèm voan sau kính", "materials": ["SheerWhiteVoile", "IST_CurtainSheer", "IST_CurtainLinen"], "through_contains": ["glass"]}]},
+  "scene_tuning": {"_note": "Bộ tự chỉnh (arch tune): mã lỗi G12 -> danh sách ứng viên ghi đè (archviz_rules, và 'scene_build_rules' cho dựng cảnh). '{albedo_hex}' = màu đích của vùng. Ứng viên chỉ được giữ khi giảm độ lệch của mục đó và không làm mục khác lệch thêm quá regress_tolerance. Kết quả là ĐỀ XUẤT; người duyệt mới thành revision.", "regress_tolerance": 0.5, "max_candidates_per_issue": 4, "issues": {"frame_building": {"candidates": [{"scene_build_rules": {"cameras": {"elevation_01": {"fill_height": 0.75, "shift_range": [0.0, 0.6]}}}}, {"scene_build_rules": {"cameras": {"elevation_01": {"fill_height": 0.82, "shift_range": [0.0, 0.6]}}}}, {"scene_build_rules": {"cameras": {"elevation_01": {"fill_height": 0.88, "shift_range": [0.0, 0.6]}}}}]}, "frame_road": {"candidates": [{"scene_build_rules": {"cameras": {"elevation_01": {"fill_height": 0.75, "shift_range": [0.0, 0.6]}}}}, {"scene_build_rules": {"cameras": {"elevation_01": {"fill_height": 0.82, "shift_range": [0.0, 0.6]}}}}]}, "frame_sky": {"candidates": [{"scene_build_rules": {"cameras": {"elevation_01": {"fill_height": 0.82, "shift_range": [0.0, 0.6], "res": [1100, 1720]}}}}, {"scene_build_rules": {"cameras": {"elevation_01": {"fill_height": 0.85, "shift_range": [0.0, 0.6], "res": [1000, 1720]}}}}, {"scene_build_rules": {"cameras": {"elevation_01": {"fill_height": 0.88, "shift_range": [0.0, 0.6], "res": [960, 1720]}}}}]}, "scene_color:LOOK_GLASS_SHOP": {"_note": "kính tầng 1 lệch ảnh mẫu: thường do trong nhà tối hơn ảnh mẫu (đèn) hoặc kính phản chiếu quá mạnh. 2026-12-09 rev13 đo: ảnh mẫu kiểu 'high-key' = tường/gỗ sáng hơn, kính tầng 1 tối hơn render (L 19 vs 63) -> ứng viên kết hợp phơi sáng tăng + đèn trong nhà giảm", "candidates": [{"lighting": {"exterior_day_preset": "daylight_glow", "presets": {"daylight_glow": {"base": "daylight", "int_mult": 1.0, "emission_mult": 1.0, "exp": 0.15}}}}, {"lighting": {"exterior_day_preset": "daylight_glow", "presets": {"daylight_glow": {"base": "daylight", "int_mult": 0.6, "emission_mult": 0.9, "exp": 0.35}}}}, {"lighting": {"exterior_day_preset": "daylight_glow", "presets": {"daylight_glow": {"base": "daylight", "int_mult": 0.45, "emission_mult": 0.8, "exp": 0.5}}}}, {"lighting": {"exterior_day_preset": "daylight_glow", "presets": {"daylight_glow": {"base": "daylight", "int_mult": 0.35, "emission_mult": 0.7, "exp": 0.65}}}}]}, "scene_color:LOOK_GLASS_UPPER": {"candidates": [{"lighting": {"exterior_day_preset": "daylight_glow", "presets": {"daylight_glow": {"base": "daylight", "int_mult": 1.6, "emission_mult": 1.5}}}, "glass_overrides": {"ClearArchGlass": {"specular_ior_level": 0.35}, "UpperClearGlass": {"specular_ior_level": 0.35}}}, {"lighting": {"exterior_day_preset": "daylight_glow", "presets": {"daylight_glow": {"base": "daylight", "int_mult": 2.4, "emission_mult": 2.0}}}, "glass_overrides": {"ClearArchGlass": {"specular_ior_level": 0.3}, "UpperClearGlass": {"specular_ior_level": 0.3}}}, {"lighting": {"exterior_day_preset": "daylight_glow", "presets": {"daylight_glow": {"base": "daylight", "int_mult": 3.2, "emission_mult": 2.6}}}, "glass_overrides": {"ClearArchGlass": {"specular_ior_level": 0.25}, "UpperClearGlass": {"specular_ior_level": 0.25}}}]}, "scene_color:LOOK_WOOD": {"candidates": [{"lighting": {"exterior_day_preset": "daylight_glow", "presets": {"daylight_glow": {"base": "daylight", "int_mult": 0.45, "emission_mult": 0.8, "exp": 0.5}}}, "material_color_overrides": {"AccentWood": {"value": 1.15}, "WarmOakSoffit": {"value": 1.15}}}, {"lighting": {"exterior_day_preset": "daylight_glow", "presets": {"daylight_glow": {"base": "daylight", "int_mult": 0.6, "emission_mult": 0.9, "exp": 0.35}}}}, {"lighting": {"exterior_day_preset": "daylight_glow", "presets": {"daylight_glow": {"base": "daylight", "int_mult": 0.45, "emission_mult": 0.8, "exp": 0.5}}}}, {"material_color_overrides": {"AccentWood": {"value": 1.2, "saturation": 1.0}, "WarmOakSoffit": {"value": 1.2, "saturation": 1.0}}}, {"material_color_overrides": {"AccentWood": {"value": 1.4, "saturation": 1.1}, "WarmOakSoffit": {"value": 1.4, "saturation": 1.1}}}]}, "scene_color:LOOK_WALL": {"candidates": [{"lighting": {"exterior_day_preset": "daylight_glow", "presets": {"daylight_glow": {"base": "daylight", "int_mult": 0.6, "emission_mult": 0.9, "exp": 0.35}}}}, {"lighting": {"exterior_day_preset": "daylight_glow", "presets": {"daylight_glow": {"base": "daylight", "int_mult": 0.45, "emission_mult": 0.8, "exp": 0.5}}}}, {"lighting": {"exterior_day_preset": "daylight_glow", "presets": {"daylight_glow": {"base": "daylight", "int_mult": 0.35, "emission_mult": 0.7, "exp": 0.65}}}}, {"material_color_overrides": {"WallPrimary": {"value": 1.08, "saturation": 1.0}}}, {"material_color_overrides": {"WallPrimary": {"value": 0.94, "saturation": 1.0}}}, {"material_color_overrides": {"WallPrimary": {"mix_hex": "{albedo_hex}", "mix": 0.5}}}]}, "scene_color:LOOK_CURTAIN": {"candidates": [{"glass_overrides": {"SheerWhiteVoile": {"translucency": 0.7, "alpha": 0.75}}}, {"glass_overrides": {"SheerWhiteVoile": {"translucency": 0.25, "alpha": 0.85}}}, {"glass_overrides": {"SheerWhiteVoile": {"base_hex": "{albedo_hex}"}}}]}}},
+  "emission_follows_texture": {
+    "_note": "Vật liệu tự phát sáng (chao đèn mây) có màu phát sáng phẳng che mất vân; liệt kê ở đây để màu phát sáng lấy theo map BaseColor (vân đan hiện ra khi đèn sáng).",
+    "materials": ["RattanWeave", "RattanInnerGlow", "NaturalCaneWeave"]
+  },
+  "albedo_preserve": {
+    "_note": "Color-Fidelity Lock: tỷ lệ giữ màu thiết kế (albedo) khi trộn map BaseColor của vật liệu kho. 1.0 = chỉ dùng màu thiết kế (map chỉ cho nhám/normal); 0.0 = dùng thẳng map. Khoá = khoá material_mapping hoặc tên vật liệu Blender (ưu tiên tên).",
+    "default": 0.76,
+    "by_key": {"stucco_cream": 0.88, "cane_natural": 0.4, "floor_tile": 0.45, "honey_oak": 0.5, "oak_timber": 0.5, "dark_timber": 0.0,
+               "IST_StoneBookmatch": 0.0, "sidewalk": 0.0, "basalt_stone": 0.0, "grass_lawn": 0.0, "roof_tile": 0.0, "asphalt": 0.0},
+    "normal_strength": {"default": 0.85, "name_contains": {"Wall": 0.55}}
+  },
+  "glass_overrides": {
+    "_note": "Kính ArchViz (Principled): alpha thấp = trong hơn. Áp cho vật liệu kính đã dựng theo scene_build_rules.glass.",
+    "ClearArchGlass": {"base_hex": "#F0FAFC", "roughness": 0.015, "ior": 1.46, "transmission": 0.94, "alpha": 0.26},
+    "UpperClearGlass": {"base_hex": "#F6FAFA", "roughness": 0.012, "ior": 1.5, "transmission": 1.0, "alpha": 0.16, "_decision": "2026-12-08: shader kính gốc (tint #E2EEF2 + refl_boost) làm rèm sau kính ngả xanh (#ADBFB6 -> #E7D4B9 khi đổi); thí nghiệm có đối chứng, alpha 0.10-0.22 cho cùng kết quả."}, "TemperedBalustradeGlass": {"base_hex": "#EEF5F4", "roughness": 0.02, "ior": 1.5, "transmission": 0.95, "alpha": 0.22}, "SheerWhiteVoile": {"base_hex": "#F3EFE6", "roughness": 0.85, "ior": 1.05, "transmission": 0.0, "alpha": 0.55, "translucency": 0.45, "translucent_hex": "#FFF1DC", "_note": "voan = vải mờ, không phải kính (12-08: rèm kiểu kính phản chiếu trời ra màu xanh). 12-09: translucency = phần ánh sáng xuyên qua vải (đèn trong nhà làm voan sáng lên như ảnh mẫu), ASSUMED"}
+  },
+  "cladding": {
+    "_note": "Hệ vật liệu ốp & hướng ốp. Vùng ốp = spec['cladding_spec'] (danh sách) gộp lên default_zones theo zone_id. targets: material (tên vật liệu Blender) và/hoặc object_regex. orientation: vertical|horizontal|grid_panel|stacked_bond|running_bond|isotropic. module_mm=[rộng, cao] theo mặt đứng.",
+    "families": {
+      "stucco_paint":    {"orientation": "isotropic",   "roughness": 0.78, "metallic": 0.0},
+      "alu_acp_panel":   {"pbr_category": "material.acp_panel", "orientation": "grid_panel",  "module_mm": [1200, 2400], "joint_gap_mm": 10, "joint_color_hex": "#2A2C30", "roughness": 0.32, "metallic": 0.65},
+      "aluminum_louver": {"pbr_category": "material.aluminum", "orientation": "vertical",    "roughness": 0.30, "metallic": 0.75},
+      "facade_tile":     {"pbr_category": "material.facade_tile", "orientation": "running_bond","module_mm": [600, 300], "joint_gap_mm": 4, "joint_color_hex": "#BDB6AA", "roughness": 0.35, "metallic": 0.0},
+      "granite_stone":   {"pbr_category": "material.granite", "orientation": "stacked_bond","module_mm": [600, 1200], "joint_gap_mm": 3, "joint_color_hex": "#8A8580", "roughness": 0.30, "metallic": 0.0},
+      "wpc_timber":      {"pbr_category": "material.wpc_timber", "orientation": "horizontal",  "module_mm": [2900, 150], "joint_gap_mm": 8, "joint_color_hex": "#3B2A1C", "roughness": 0.55, "metallic": 0.0},
+      "low_iron_glass":  {"orientation": "isotropic"},
+      "timber_natural":  {"orientation": "isotropic"}
+    },
+    "default_zones": [
+      {"zone_id": "EXT_WALL_PAINT", "label_vi": "Tường sơn ngoài", "material_family": "stucco_paint", "targets": {"material": ["WallPrimary"]}, "albedo_from_palette": "wall_hex"},
+      {"zone_id": "EXT_WOOD", "label_vi": "Gỗ ngoại thất (biển hiệu, trần ban công, pergola)", "material_family": "timber_natural", "targets": {"material": ["WarmOakSoffit", "AccentWood"]},
+       "albedo_from_palette": "wood_hex", "measure_color": true, "delta_c_warn": 8.0, "delta_c_fail": 15.0,
+       "_tolerance_note": "gỗ có vân nên dung sai rộng hơn sơn phẳng (8/15 là giả định ASSUMED, chỉnh theo văn phòng)"}
+    ]
+  },
+  "placeholders": {
+    "_note": "Mesh dựng thủ tục có nhãn cf_placeholder (scene_build_rules.placeholders). ArchViz thay bằng mẫu kho cùng nhóm vừa ô (không scale méo); không có mẫu vừa: on_unreplaced = remove (gỡ, ghi log) | keep (giữ -> G11 FAIL).",
+    "by_category": {
+      "vegetation": {"asset_category_prefix": "vegetation.", "prefer_asset_categories": ["vegetation.indoor_pot"], "fill": "row",
+                     "max_footprint_ratio": 1.6, "max_height_ratio": 2.0, "min_slot_m": 0.25, "cluster_gap_m": 0.15, "on_unreplaced": "remove",
+                     "slot_overrides": {
+                       "planter_band": {"_note": "Hàng rào lá trên bồn (cf_slot do builder gắn): xếp dày các cây rời (bộ nhiều cây, variants=objects) theo kích thước thật, không chậu. Không có mẫu -> quay về fill row.",
+                                        "fill": "band", "band_asset_categories": ["vegetation.planter_band"], "min_h_m": 0.25, "max_overhang_ratio": 1.6,
+                                        "overlap": 0.65, "max_rows": 3, "scale_jitter": [0.95, 1.3], "yaw_jitter_deg": 25, "max_height_ratio": 1.4,
+                                        "_decision": "2026-12-09: chủ đầu tư chê cây bồn thưa, không thật như ảnh mẫu (mảng lá nhiệt đới rậm tràn bồn): dày hơn (overlap 0.65), cây to nhỏ khác nhau hơn, thêm pachira + dương xỉ; cây cao hơn 1.4 x bồn không dùng (không che kính)."}
+                     }}
+    }
+  },
+  "fidelity": {
+    "_note": "Cổng G11: rò rỉ primitive + độ lệch màu sơn đo từ ảnh (mask bằng ray-cast trong Blender, không đoán vùng). So sắc độ a*b* (ΔC) vì độ sáng L* phụ thuộc ánh sáng; L* chỉ báo cáo.",
+    "leak_fail_categories": ["vegetation", "people", "vehicle"],
+    "paint_check": {"shots": ["01_"], "grid": [96, 54], "min_samples": 40, "delta_c_fail": 12.0, "delta_c_warn": 6.0},
+    "reference_globs": ["inputs/*.jpg", "inputs/*.jpeg", "inputs/*.png"],
+    "critic_audit": true
+  },
+  "auto_repair": {
+    "_note": "1 vòng tự sửa trên hero slice khi G11 trượt vì lý do máy sửa được. Mỗi mã lỗi -> bản ghi đè archviz_rules (deep merge) cho lần render lại.",
+    "enabled": true, "max_rounds": 1, "shots": ["01_"],
+    "actions": {
+      "paint_chroma": {"albedo_preserve": {"by_key": {"stucco_cream": 1.0}}},
+      "placeholder_leak": {"placeholders": {"by_category": {"vegetation": {"on_unreplaced": "remove"}}}}
+    }
+  },
+  "asset_finishes": {"_note": "Hoàn thiện của sản phẩm (mẫu 3D tải về): tên vật liệu hoặc '*chuỗi*' -> bộ PBR trong material_mapping (khoá hoặc cat:<loại>), tile = lặp vân trên UV của mẫu. Loại công trình/dự án chọn trong scene_recipes hoặc archviz_overrides. Thiếu bộ PBR -> giữ nguyên, ghi SKIP."},
+  "lighting": {
+    "exterior_day_preset": "daylight",
+    "_exterior_day_note": "Preset cho ảnh ngoại thất ban ngày (01..04). 'daylight' = đèn trong nhà dịu; 'daylight_glow' = trong nhà sáng ấm nhìn qua kính. Loại công trình/dự án chọn trong scene_recipes hoặc archviz_overrides.",
+    "_note": "Preset ánh sáng theo cảnh (ghi đè từng khoá lên mặc định trong code). world: hdri | sky (bầu trời Nishita thủ tục). view_transform/look: quản lý màu Blender (AgX...). exp = exposure. int_mult = nhân đèn nội thất; emission_mult = nhân LED/đèn phát sáng.",
+    "presets": {
+      "_calibration": "2026-12-08 quét 13 phương án trên nhà hàng (ảnh 01, G11): AgX làm mất ~50% sắc độ màu sơn kem (b* 6 vs 12); Khronos PBR Neutral giữ sắc độ (ΔC 6.1 -> 1.9).",
+      "daylight": {"view_transform": "Khronos PBR Neutral", "look": "None", "exp": 0.05, "sun_e": 6.0, "sun_rot": [30.0, 0.0, -58.0], "hdri_str": 0.5, "int_mult": 0.35, "emission_mult": 0.45, "_note_sun": "2026-12-09: nắng cũ [46,6,-38] e5.2 sky0.68 exp0.15 chiếu thẳng từ sau máy ảnh vào mặt tiền -> phẳng, ô văng không đổ bóng (vùng tối L<25: 7.1% vs ảnh mẫu 15.4%). Nắng xiên trái, cao 60°: 15.4%, std L 25.1 (mẫu 26.5). Đo trên v037 ảnh 01, một dự án."},
+      "interior_soft": {"view_transform": "Khronos PBR Neutral", "look": "None", "exp": 0.3, "int_mult": 1.15, "emission_mult": 1.0},
+      "golden_hero": {"world": "sky", "sky_sun_elevation_deg": 9.0, "exp": -0.45, "hdri_str": 0.45, "sun_e": 7.5, "sun_rot": [74.0, 0.0, -58.0], "sun_col": [1.0, 0.68, 0.4], "int_mult": 0.8, "emission_mult": 0.95, "view_transform": "Khronos PBR Neutral", "look": "None", "_note": "2026-12-10: ảnh giờ vàng đầu (HDRI xám, exp 0.1) bị chê sáng/nhạt. Nắng ấm xiên thấp, bầu trời thủ tục hoàng hôn, hạ phơi sáng 0.55 EV, đèn trong quán giữ sáng để nổi bật."}, "ref_sunny": {"base": "daylight", "exp": -0.05, "sun_e": 8.5, "hdri_str": 0.4, "sun_col": [1.0, 0.92, 0.78], "int_mult": 1.1, "emission_mult": 1.25, "_note": "2026-12-10: theo ảnh tham chiếu của người duyệt (nắng trong, trời xanh, tương phản cao, kính thấy đèn mây ấm). Đo thống kê: ảnh 01 daylight đã gần ảnh mẫu (sáng TB 0.56 vs 0.558, độ lệch 0.249 vs 0.259, vùng tối 19% vs 16.5%); thêm nắng ấm hơn và đèn trong quán rõ hơn, không tăng phơi sáng."}, "daylight_highkey": {"base": "daylight", "exp": 0.5, "int_mult": 0.45, "emission_mult": 0.8, "_note": "2026-12-09: ảnh quảng cáo mặt tiền kiểu 'sáng ngoài, kính tối, đèn ấm điểm xuyết'. Giá trị = ứng viên đo tốt nhất trên nhà hàng rev13 (tune lượt 2: tường 5.0->2.2, gỗ 13.6->8.8, kính 37.9->33.7 điểm lệch so với ảnh mẫu đã duyệt). Một dự án đo; dự án khác chỉnh bằng arch tune."},
+      "daylight_glow": {"base": "daylight", "int_mult": 1.6, "emission_mult": 1.5, "_note": "2026-12-09: ban ngày nhưng đèn trong nhà sáng ấm (ảnh mặt tiền kiểu ảnh quảng cáo F&B: kính thấy rõ đèn mây, bàn ghế). Bật bằng lighting.exterior_day_preset; giá trị ASSUMED, arch tune chỉnh theo ảnh mẫu đã duyệt."},
+      "blue_hour": {"world": "gradient", "hdri_str": 1.0, "int_mult": 1.7, "exp": 0.6,
+                    "_decision": "2026-12-08: bầu trời Nishita mặt trời dưới chân trời tạo dải cam gắt + nền nâu (critic chê 'rất giả') -> gradient dữ liệu. int_mult 2.8 -> 1.7: các tầng sáng trắng đều.",
+                    "sky_gradient": [[-1.0, "#151A24"], [-0.02, "#2A3242"], [0.0, "#C7B2A2"], [0.06, "#8FA6C9"], [0.3, "#4A69A6"], [1.0, "#1D3570"]],
+                    "preset_lights": [
+                      {"_note": "Bóng đèn đường (mẫu kho) sáng lúc chạng vạng: đèn điểm ở đỉnh mẫu.", "object_regex": "AVZ_CTX_Lamp_\\d+", "anchor": "top", "offset_m": [0.0, 0.0, -0.35], "type": "POINT", "energy_w": 180.0, "color_hex": "#FFC27A", "size_m": 0.12},
+                      {"_note": "Đèn hắt hắt từ mái hắt lên biển gỗ.", "object_regex": "FAC-[A-Za-z0-9]+-SIGNAGE_Core", "anchor": "front_bottom", "offset_m": [0.0, -0.45, -0.05], "type": "AREA", "aim": "up", "energy_w": 140.0, "color_hex": "#FFCF94", "size_m": 1.2}
+                    ]}
+    }
+  },
+  "photoreal": {
+    "enabled": true,
+    "backend": "local_sdxl_controlnet",
+    "base_model": "SG161222/RealVisXL_V5.0",
+    "depth_controlnet": "diffusers/controlnet-depth-sdxl-1.0-small",
+    "canny_controlnet": "diffusers/controlnet-canny-sdxl-1.0-small",
+    "shots": ["01_", "04_", "04b_", "05_", "06_", "08_", "09_", "10_", "11_"],
+    "strength_by_shot": {"_note": "2026-12-09 đo trên v037: nội thất 0.50 qua cổng (edge_iou 0.74, ssim 0.88); mặt tiền 0.50 trượt cổng bảng hiệu (0.869 < 0.88) nên giữ 'strength'. Thử lại = mức này - 0.12.", "05_": 0.5, "06_": 0.5, "07_": 0.5, "08_": 0.5, "09_": 0.5},
+    "strength": 0.34,
+    "retry_strength": 0.22,
+    "steps": 28,
+    "guidance_scale": 5.5,
+    "depth_scale": 0.72,
+    "canny_scale": 0.58,
+    "signage_blend_feather_px": 4,
+    "edge_iou_min": 0.48,
+    "ssim_min": 0.72,
+    "signage_ssim_min": 0.88,
+    "promote_to_final": true,
+    "cache_dir": "/mnt/2d4726e7-046b-47c7-b9a9-d2a9cc0cfc8d/.hf_cache"
+  },
+  "style_asset_preferences": {
+    "_note": "Xếp hạng mẫu 3D theo phong cách dự án (tag của mẫu trong kho). Lớp: default + typology_id + interior_studio.style_id, cộng dồn. Điểm = số tag ưu tiên trùng − avoid_weight × số tag cần tránh. Chỉ đổi THỨ TỰ ứng viên, không loại mẫu (mẫu vẫn phải vừa ô theo max_footprint_ratio).",
+    "avoid_weight": 2,
+    "default": {"prefer_tags": [], "avoid_tags": []},
+    "by_typology": {
+      "fnb_shophouse": {"prefer_tags": ["wooden", "wood", "traditional", "dining"], "avoid_tags": ["gothic", "victorian", "school", "plastic"]}
+    },
+    "by_style": {
+      "tropical_heritage_fnb": {"prefer_tags": ["tropical", "traditional", "rattan", "wicker", "wooden", "asian", "philippines", "terracotta"],
+                                "avoid_tags": ["leather", "fancy", "modern", "upholstery"]}
+    }
+  }
+}

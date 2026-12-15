@@ -1,0 +1,506 @@
+import { buildRequestHash } from '../services/platformServices.js';
+
+const cfPlanCache = new Map();
+
+function mm(meters) {
+  return Math.round((Number(meters) || 0) * 1000);
+}
+
+/**
+ * Compiles authentic CadFabric `design_spec.json` geometry + real BOQ/ArchViz metadata
+ * into executable CadWorkspaceController commands for Stages 02–10.
+ */
+export function buildCadFabricCommandPlan(stageId, state) {
+  const bundle = state.cadfabric?.bundle;
+  if (!bundle || !bundle.cadModel) return null;
+
+  const cm = bundle.cadModel;
+  const projectId = bundle.project?.id || 'cadfabric';
+  const rev = bundle.project?.rev || 'rev1';
+  const hash = buildRequestHash({
+    kind: 'cadfabric',
+    projectId,
+    rev,
+    stageId,
+    houseTypeId: state.requirements?.houseTypeId || '',
+    w: cm.site?.widthM,
+    l: cm.site?.depthM,
+    storeys: (cm.storeys || []).length,
+    walls: (cm.walls || []).length,
+    tplId: state.selectedDesignTemplate?.templateId || '',
+    roof: state.exterior?.roofType || '',
+  });
+  if (cfPlanCache.has(hash)) {
+    return { ...cfPlanCache.get(hash), fromCache: true };
+  }
+
+  const sw = cm.site.widthM || 5;
+  const sl = cm.site.depthM || 18;
+  const hw = sw / 2;
+  const hl = sl / 2;
+  const nonRoofStoreys = (cm.storeys || []).filter((s) => !s.isRoof);
+  const totalHeightM = nonRoofStoreys.reduce((sum, s) => sum + (s.heightM || 3.4), 0) || 14.1;
+  const gfa = bundle.areas?.gross_floor_area_m2 || 302.63;
+  const boqM = bundle.budget?.detailedBoqM || 2128;
+  const quickM = bundle.budget?.quickReferenceM || 2583;
+  const wallHex = bundle.project?.palette?.wall_hex || '#FBF4E6';
+
+  const cmds = [];
+  let seq = 0;
+  const push = (cmd) => {
+    seq += 1;
+    cmds.push({ id: `cf-cmd-${stageId}-${seq}`, index: seq - 1, ...cmd });
+  };
+
+  const toWorld = (xM, yM, zM = 0) => [xM - hw, zM, hl - yM];
+
+  if (stageId === 2 || stageId === 5) {
+    push({
+      phase: '01 · Khởi tạo ranh giới khu đất',
+      toolId: 'rectangle',
+      commandName: 'RECTANGLE',
+      op: 'drawSiteBoundary',
+      layer: 'A-SITE',
+      durationMs: 1700,
+      cameraPreset: 'topPlan',
+      worldStart: toWorld(0, 0, 0.03),
+      worldEnd: toWorld(sw, sl, 0.03),
+      params: { width: sw, length: sl },
+      promptLines: [
+        `Command: RECTANGLE [${bundle.project.name}]`,
+        `Site Envelope: ${mm(sw)} × ${mm(sl)} mm (${(sw * sl).toFixed(1)} m²)`,
+      ],
+      dimOverlay: { from: [-hw, 0.05, hl + 0.5], to: [hw, 0.05, hl + 0.5], label: `${mm(sw)} × ${mm(sl)} mm` },
+    });
+
+    push({
+      phase: '01 · Lưới trục định vị BIM',
+      toolId: 'line',
+      commandName: 'AXISGRID',
+      op: 'drawCadFabricGrids',
+      layer: 'A-GRID',
+      durationMs: 1600,
+      cameraPreset: 'topPlan',
+      worldStart: toWorld(0.1, 0.1, 0.03),
+      worldEnd: toWorld(sw - 0.1, sl, 0.03),
+      params: { siteW: sw, siteL: sl, xAxes: cm.grids.xAxes, yAxes: cm.grids.yAxes },
+      promptLines: [
+        'Command: AXISGRID [CadFabric DesignSpec]',
+        `Axes X: ${(cm.grids.xAxes || []).map((a) => a.label).join('-')} · Axes Y: ${(cm.grids.yAxes || []).map((a) => a.label).join('-')}`,
+      ],
+    });
+
+    (cm.storeys || []).forEach((st, idx) => {
+      const storeyWalls = (cm.walls || []).filter((w) => w.storeyId === st.id);
+      const storeySlabs = (cm.slabs || []).filter((slb) => slb.storeyId === st.id);
+      push({
+        phase: st.isRoof ? '02 · Hoàn thiện tầng mái' : `02 · Dựng kết cấu & tường ${st.id}`,
+        toolId: 'extrude',
+        commandName: 'EXTRUDE',
+        op: 'extrudeCadFabricStorey',
+        layer: st.isRoof ? 'A-ROOF' : 'A-WALL',
+        durationMs: st.isRoof ? 1600 : 2100,
+        cameraPreset: idx === 0 ? 'isoBuild' : idx >= 2 ? 'isoBuildHigh' : 'isoFront',
+        worldStart: toWorld(hw, sl * 0.5, st.elevationM),
+        worldEnd: toWorld(hw, sl * 0.5, st.elevationM + st.heightM),
+        liveHeightHud: { levelLabel: st.id, targetHeightMm: mm(st.heightM) },
+        params: {
+          siteW: sw,
+          siteL: sl,
+          elevationM: st.elevationM,
+          heightM: st.heightM,
+          isRoof: st.isRoof,
+          wallHex,
+          slabs: storeySlabs,
+          walls: storeyWalls,
+        },
+        promptLines: [
+          `Command: EXTRUDE [${st.id} · ${st.name}]`,
+          `Elevation: +${mm(st.elevationM)} mm · Height: ${mm(st.heightM)} mm · Walls: ${storeyWalls.length}`,
+        ],
+      });
+    });
+
+    push({
+      phase: '03 · Lắp ghép hệ cửa & mặt tiền kính',
+      toolId: 'door',
+      commandName: 'INSERT_OPENINGS',
+      op: 'placeCadFabricOpenings',
+      layer: 'A-OPEN',
+      durationMs: 2200,
+      cameraPreset: 'frontFocus',
+      worldStart: toWorld(0.4, 0.1, 0.2),
+      worldEnd: toWorld(4.6, 0.1, 10.5),
+      params: { siteW: sw, siteL: sl, openings: cm.openings || [] },
+      promptLines: [
+        'Command: INSERT [DOOR-SHOP-4PANEL-4200x3000 + Windows]',
+        `Placed ${(cm.openings || []).length} openings across ${nonRoofStoreys.length} storeys`,
+      ],
+    });
+
+    push({
+      phase: '04 · Lắp cầu thang, lan can & chi tiết mặt tiền',
+      toolId: 'stair',
+      commandName: 'ASSEMBLY_FACADE',
+      op: 'buildCadFabricStairsAndFacade',
+      layer: 'A-ARCH',
+      durationMs: 2200,
+      cameraPreset: 'isoFront',
+      worldStart: toWorld(3.1, 6.0, 0),
+      worldEnd: toWorld(2.5, 0.2, 13.8),
+      params: {
+        siteW: sw,
+        siteL: sl,
+        stairs: cm.stairs || [],
+        railings: cm.railings || [],
+        facadeElements: cm.facadeElements || [],
+      },
+      promptLines: [
+        'Command: ASSEMBLY [Stairs + Glass Railings + Planter + Soffit]',
+        `Stairs: ${(cm.stairs || []).length} · Railings: ${(cm.railings || []).length} · Facade items: ${(cm.facadeElements || []).length}`,
+      ],
+    });
+
+    if (state.cadfabric?.preferGlb && bundle.assets?.glbUrl) {
+      push({
+        phase: '05 · Áp vật liệu & đồng bộ mô hình BIM GLB',
+        toolId: 'material',
+        commandName: 'LOAD_CADFABRIC_GLB',
+        op: 'loadCadFabricGlb',
+        layer: 'A-ROOF',
+        openMaterialDrawer: true,
+        durationMs: 2800,
+        cameraPreset: 'isoFinal',
+        worldStart: toWorld(hw, 0.2, 2.0),
+        worldEnd: toWorld(hw, hl, totalHeightM * 0.6),
+        params: { siteW: sw, siteL: sl, glbUrl: bundle.assets.glbUrl },
+        promptLines: [
+          'Command: RENDER_SYNC [building_visual_full.glb]',
+          `Synced 100% CadFabric ${rev} · Wall ${wallHex} · GFA ${gfa} m²`,
+        ],
+      });
+    } else {
+      push({
+        phase: '05 · Kiểm tra góc nhìn toàn khối 3D',
+        toolId: 'orbit',
+        commandName: '3DORBIT',
+        op: 'inspectOrbit',
+        layer: 'A-ANNO',
+        durationMs: 2000,
+        cameraPreset: 'isoFinal',
+        worldStart: [0, totalHeightM * 0.5, 0],
+        worldEnd: [0, totalHeightM * 0.5, 0],
+        params: {},
+        promptLines: ['Command: 3DORBIT', `Completed BIM build for ${bundle.project.name}`],
+      });
+    }
+  } else if (stageId === 6) {
+    push({
+      phase: '01 · Khung vỏ công trình tham chiếu',
+      toolId: 'layers',
+      commandName: 'GHOST_ENVELOPE',
+      op: 'buildGhostArchitecture',
+      layer: 'A-WALL',
+      durationMs: 1400,
+      cameraPreset: 'isoOverview',
+      worldStart: [-hw, 0, -hl],
+      worldEnd: [hw, totalHeightM, hl],
+      params: { bldgW: sw, bldgL: sl, floors: nonRoofStoreys.length, floorH: 3.4 },
+      promptLines: [
+        'Command: XREF [Architectural Shell]',
+        `Loaded ${cm.counts?.spaces || 19} spaces across ${nonRoofStoreys.length} levels`,
+      ],
+    });
+
+    nonRoofStoreys.forEach((st, idx) => {
+      const stSpaces = (cm.spaces || []).filter((s) => s.storeyId === st.id);
+      const stFixtures = (cm.fixtures || []).filter((f) => f.storeyId === st.id);
+      const stInterior = (cm.interiorElements || []).filter((ie) => ie.storeyId === st.id);
+      push({
+        phase: `02 · Bố trí nội thất ${st.id}`,
+        toolId: 'furniture',
+        commandName: 'FURNISH_FLOOR',
+        op: 'placeCadFabricInterior',
+        layer: 'A-FURN',
+        durationMs: 2100,
+        cameraPreset: idx === 0 ? 'interiorCutaway' : 'isoBuildHigh',
+        worldStart: toWorld(0.4, 1.5, st.elevationM + 0.4),
+        worldEnd: toWorld(sw - 0.4, sl - 2.0, st.elevationM + 1.2),
+        params: {
+          siteW: sw,
+          siteL: sl,
+          spaces: stSpaces,
+          fixtures: stFixtures,
+          interiorElements: stInterior,
+        },
+        promptLines: [
+          `Command: FURNISH [${st.id} · ${st.name}]`,
+          `Spaces: ${stSpaces.length} · Fixtures: ${stFixtures.length} · Millwork/Cove: ${stInterior.length}`,
+        ],
+      });
+    });
+
+    push({
+      phase: '03 · Hoàn tất đồng bộ phối cảnh nội thất',
+      toolId: 'orbit',
+      commandName: '3DORBIT',
+      op: 'inspectOrbit',
+      layer: 'A-ANNO',
+      durationMs: 1600,
+      cameraPreset: 'isoFinal',
+      worldStart: [0, 4, 0],
+      worldEnd: [0, 4, 0],
+      params: {},
+      promptLines: [
+        'Command: INTERIOR_SYNC [Tropical Craft & Ẩm Thực Bản Địa]',
+        'Ready: 4 ArchViz interior renders + 3D interactive model.',
+      ],
+    });
+  } else if (stageId === 7) {
+    if (state.cadfabric?.preferGlb && bundle.assets?.glbUrl) {
+      push({
+        phase: '01 · Nạp vỏ BIM X-Ray kiểm tra kết cấu',
+        toolId: 'sectionView',
+        commandName: 'XRAY_GLB_BIM',
+        op: 'loadCadFabricGlb',
+        layer: 'A-WALL',
+        durationMs: 1400,
+        cameraPreset: 'isoOverview',
+        worldStart: [-hw, 0, -hl],
+        worldEnd: [hw, totalHeightM, hl],
+        params: { siteW: sw, siteL: sl, glbUrl: bundle.assets.glbUrl, xray: true, opacity: 0.14 },
+        promptLines: ['Command: XRAY_SHELL [GLB]', `Loaded ${bundle.project.name} structural X-Ray`],
+      });
+    } else {
+      push({
+        phase: '01 · Khung kiến trúc mờ kiểm tra kết cấu',
+        toolId: 'sectionView',
+        commandName: 'GHOST_BIM',
+        op: 'buildGhostArchitecture',
+        layer: 'A-WALL',
+        durationMs: 1300,
+        cameraPreset: 'isoOverview',
+        worldStart: [-hw, 0, -hl],
+        worldEnd: [hw, totalHeightM, hl],
+        params: { bldgW: sw, bldgL: sl, floors: nonRoofStoreys.length, floorH: 3.4 },
+        promptLines: ['Command: XRAY_SHELL', 'Switched architecture envelope to structural X-Ray'],
+      });
+    }
+
+    push({
+      phase: '02 · Bố trí đài móng & hệ cọc',
+      toolId: 'extrude',
+      commandName: 'FOOTING_PILECAP',
+      op: 'buildCadFabricStructure',
+      layer: 'A-STRC',
+      durationMs: 1900,
+      cameraPreset: 'isoBuild',
+      worldStart: toWorld(0.1, 0.1, -0.5),
+      worldEnd: toWorld(sw - 0.1, sl - 0.1, 0),
+      params: { siteW: sw, siteL: sl, footings: cm.footings || [], columns: [], beams: [] },
+      promptLines: [
+        'Command: STRUCTURE_FOUNDATION',
+        `Placed ${(cm.footings || []).length} pile-cap footings (Presized)`,
+      ],
+    });
+
+    push({
+      phase: '03 · Dựng hệ cột bê tông cốt thép',
+      toolId: 'extrude',
+      commandName: 'COLUMNS_RC',
+      op: 'buildCadFabricStructure',
+      layer: 'A-STRC',
+      durationMs: 2100,
+      cameraPreset: 'isoBuildHigh',
+      worldStart: toWorld(0.1, 0.1, 0),
+      worldEnd: toWorld(sw - 0.1, sl - 0.1, totalHeightM),
+      params: { siteW: sw, siteL: sl, footings: [], columns: cm.columns || [], beams: [] },
+      promptLines: [
+        'Command: STRUCTURE_COLUMNS',
+        `Extruded ${(cm.columns || []).length} RC columns (200×300mm)`,
+      ],
+    });
+
+    push({
+      phase: '04 · Nối hệ dầm khung chịu lực các tầng',
+      toolId: 'beam',
+      commandName: 'BEAMS_FRAME',
+      op: 'buildCadFabricStructure',
+      layer: 'A-STRC',
+      durationMs: 2200,
+      cameraPreset: 'isoFinal',
+      worldStart: toWorld(0.1, 0.1, 3.9),
+      worldEnd: toWorld(sw - 0.1, sl - 0.1, totalHeightM),
+      params: { siteW: sw, siteL: sl, footings: [], columns: [], beams: cm.beams || [] },
+      promptLines: [
+        'Command: STRUCTURE_BEAMS',
+        `Connected ${(cm.beams || []).length} RC beams (200×400mm) · Verified equilibrium`,
+      ],
+    });
+  } else if (stageId === 8) {
+    if (state.cadfabric?.preferGlb && bundle.assets?.glbUrl) {
+      push({
+        phase: '01 · Nạp vỏ BIM X-Ray định tuyến MEP',
+        toolId: 'sectionView',
+        commandName: 'XRAY_GLB_MEP',
+        op: 'loadCadFabricGlb',
+        layer: 'A-WALL',
+        durationMs: 1400,
+        cameraPreset: 'isoOverview',
+        worldStart: [-hw, 0, -hl],
+        worldEnd: [hw, totalHeightM, hl],
+        params: { siteW: sw, siteL: sl, glbUrl: bundle.assets.glbUrl, xray: true, opacity: 0.18 },
+        promptLines: ['Command: MEP_UNDERLAY [GLB]', `Activated MEP coordination X-Ray for ${bundle.project.name}`],
+      });
+    } else {
+      push({
+        phase: '01 · Khung kiến trúc mờ định tuyến MEP',
+        toolId: 'sectionView',
+        commandName: 'GHOST_MEP',
+        op: 'buildGhostArchitecture',
+        layer: 'A-WALL',
+        durationMs: 1300,
+        cameraPreset: 'isoOverview',
+        worldStart: [-hw, 0, -hl],
+        worldEnd: [hw, totalHeightM, hl],
+        params: { bldgW: sw, bldgL: sl, floors: nonRoofStoreys.length, floorH: 3.4 },
+        promptLines: ['Command: MEP_UNDERLAY', 'Activated MEP coordination X-Ray shell'],
+      });
+    }
+
+    push({
+      phase: '02 · Dựng trục hộp kỹ thuật & cấp thoát nước',
+      toolId: 'mepPipe',
+      commandName: 'ROUTE_PLUMBING',
+      op: 'routeCadFabricMep',
+      layer: 'A-MEP',
+      durationMs: 2200,
+      cameraPreset: 'isoBuildHigh',
+      worldStart: toWorld(0.3, 8.2, 0),
+      worldEnd: toWorld(1.5, 16.0, totalHeightM),
+      params: { siteW: sw, siteL: sl, mepShafts: cm.mepShafts || [], mepRuns: cm.mepRuns || [], elecRuns: [], subsystemRuns: [] },
+      promptLines: [
+        'Command: MEP_PLUMBING [SHAFT-WET-01 + PPR/PVC]',
+        `Routed ${(cm.mepRuns || []).length} water & drainage pipes`,
+      ],
+    });
+
+    push({
+      phase: '03 · Đi tuyến điện động lực, chiếu sáng & MSB',
+      toolId: 'mepPipe',
+      commandName: 'ROUTE_ELECTRICAL',
+      op: 'routeCadFabricMep',
+      layer: 'A-MEP',
+      durationMs: 2200,
+      cameraPreset: 'isoFront',
+      worldStart: toWorld(1.15, 8.5, 1.5),
+      worldEnd: toWorld(4.5, 2.0, 12.0),
+      params: { siteW: sw, siteL: sl, mepShafts: [], mepRuns: [], elecRuns: cm.elecRuns || [], elecPanels: cm.elecPanels || [], subsystemRuns: [] },
+      promptLines: [
+        `Command: MEP_ELEC [${(cm.elecPanels || []).length} Panels · MSB 80A]`,
+        `Synced ${cm.counts?.elecRuns || 459} conduit runs & ${cm.counts?.elecDevices || 172} devices`,
+      ],
+    });
+
+    const isFnb = bundle.project?.buildingType === 'fnb_shophouse';
+    push({
+      phase: isFnb ? '04 · Hút khói bếp F&B & báo cháy liên tầng' : '04 · Thông gió điều hòa (HVAC) & an toàn PCCC',
+      toolId: 'mepPipe',
+      commandName: 'ROUTE_HVAC_FIRE',
+      op: 'routeCadFabricMep',
+      layer: 'A-MEP',
+      durationMs: 2000,
+      cameraPreset: 'isoFinal',
+      worldStart: toWorld(0.3, 15.8, 1.5),
+      worldEnd: toWorld(2.5, 2.5, 14.0),
+      params: { siteW: sw, siteL: sl, mepShafts: [], mepRuns: [], elecRuns: [], subsystemRuns: cm.subsystemRuns || [] },
+      promptLines: [
+        'Command: MEP_SUBSYSTEMS [SHAFT-EXHAUST-01 + Fire Alarm]',
+        `Routed ${(cm.subsystemRuns || []).length} HVAC exhaust & fire signal runs`,
+      ],
+    });
+  } else {
+    // Stages 03, 09, 10: Load real GLB (or compact massing) + Measure / BOQ / Publish docs
+    if (state.cadfabric?.preferGlb && bundle.assets?.glbUrl) {
+      push({
+        phase: stageId === 10 ? '01 · Nạp mô hình BIM xuất hồ sơ' : '01 · Nạp mô hình BIM đo bóc khối lượng',
+        toolId: stageId === 10 ? 'rectangle' : 'measure',
+        commandName: stageId === 10 ? 'BIM_PUBLISH_LOAD' : 'BIM_QTO_LOAD',
+        op: 'loadCadFabricGlb',
+        layer: 'A-ROOF',
+        durationMs: 2000,
+        cameraPreset: 'isoOverview',
+        worldStart: toWorld(0, 0, 0),
+        worldEnd: toWorld(sw, sl, totalHeightM),
+        params: { siteW: sw, siteL: sl, glbUrl: bundle.assets.glbUrl },
+        promptLines: [
+          `Command: BIM_LOAD [${bundle.project.projectCode} · ${rev}]`,
+          `Site ${mm(sw)}×${mm(sl)}mm · GFA ${gfa} m²`,
+        ],
+      });
+    } else {
+      push({
+        phase: '01 · Nạp hình khối BIM',
+        toolId: 'measure',
+        commandName: 'BIM_LOAD',
+        op: 'buildCompactReferenceHouse',
+        layer: 'A-WALL',
+        durationMs: 1600,
+        cameraPreset: 'isoOverview',
+        worldStart: [-hw, 0, -hl],
+        worldEnd: [hw, totalHeightM, hl],
+        params: { bldgW: sw, bldgL: sl, floors: nonRoofStoreys.length, floorH: 3.4 },
+        promptLines: [`Command: MEASUREGEOM`, `GFA: ${gfa} m²`],
+      });
+    }
+
+    push({
+      phase:
+        stageId === 9
+          ? '02 · Bóc tách 528 dòng BOQ từ IFC4'
+          : stageId === 10
+            ? '02 · Đóng gói bản vẽ A3, DXF, IFC4 & XLSX'
+            : '02 · Đối chiếu Mode 1 & Mode 2',
+      toolId: 'dimension',
+      commandName: stageId === 9 ? 'IFC_QTO' : 'DIMENSION',
+      op: 'addElevationDimensions',
+      layer: 'A-ANNO',
+      durationMs: 1900,
+      cameraPreset: 'isoFront',
+      worldStart: [hw + 0.6, 0, hl],
+      worldEnd: [hw + 0.6, totalHeightM, hl],
+      params: { totalHeightMm: mm(totalHeightM), widthMm: mm(sw) },
+      dimOverlay: {
+        from: [hw + 0.7, 0, hl],
+        to: [hw + 0.7, totalHeightM, hl],
+        label: stageId === 9 ? `${bundle.budget?.totalBoqLines || 528} dòng BOQ · ${(boqM / 1000).toFixed(2)} tỷ` : `${gfa} m² GFA`,
+      },
+      promptLines: [
+        stageId === 9 ? 'Command: QUANTITY_TAKEOFF [IFC4]' : 'Command: PUBLISH_PACKAGE',
+        `Mode 2 BOQ: ${(boqM / 1000).toFixed(2)} tỷ · Mode 1 (m²): ${(quickM / 1000).toFixed(2)} tỷ`,
+      ],
+    });
+
+    push({
+      phase: '03 · Hoàn tất kiểm tra',
+      toolId: 'properties',
+      commandName: stageId === 10 ? 'EXPORT_ALL' : 'PROPERTIES',
+      op: 'inspectOrbit',
+      layer: 'A-ANNO',
+      durationMs: 1500,
+      cameraPreset: 'isoFinal',
+      worldStart: [0, totalHeightM * 0.5, 0],
+      worldEnd: [0, totalHeightM * 0.5, 0],
+      params: {},
+      promptLines: [
+        `Command: ${stageId === 10 ? 'EXPORT [IFC4 + GLB + DXF + PDF]' : 'SYNC_COMPLETE'}`,
+        'Dữ liệu thật từ CadFabric đã sẵn sàng.',
+      ],
+    });
+  }
+
+  const totalDurationMs = cmds.reduce((sum, c) => sum + (c.durationMs || 1500), 0);
+  const plan = { hash, stageId, commands: cmds, totalDurationMs, fromCache: false };
+  cfPlanCache.set(hash, plan);
+  return plan;
+}

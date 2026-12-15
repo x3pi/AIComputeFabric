@@ -1,0 +1,133 @@
+{
+  "library": "permit_requirements",
+  "version": "2026.12.12",
+  "status": "PRELIMINARY_COMPANY_CHECKLIST",
+  "disclaimer": "Danh mục hồ sơ tham khảo của công ty, KHÔNG phải văn bản pháp luật. Thủ tục và biểu mẫu thật do cơ quan cấp phép địa phương quy định; đối chiếu rồi sửa tệp này (<company_dir>/permit_requirements.json hoặc spec['permit_overrides']).",
+  "user_docs_dir": "inputs/data/permit_docs",
+  "items": [
+    {
+      "id": "don_de_nghi",
+      "label": "Đơn đề nghị cấp giấy phép xây dựng (theo mẫu của địa phương)",
+      "kind": "user_form",
+      "user_files": [
+        "don_de_nghi*"
+      ],
+      "note": "Biểu mẫu và chữ ký của chủ đầu tư; máy không lập thay."
+    },
+    {
+      "id": "quyen_sd_dat",
+      "label": "Giấy tờ về quyền sử dụng đất",
+      "kind": "user_form",
+      "user_files": [
+        "quyen_sd_dat*",
+        "so_do*",
+        "giay_chung_nhan*"
+      ],
+      "note": "Bản sao do chủ đầu tư cung cấp."
+    },
+    {
+      "id": "mat_bang_vi_tri",
+      "label": "Bản vẽ mặt bằng vị trí công trình trên lô đất",
+      "kind": "drawing",
+      "files": [
+        "site/*.svg",
+        "site/*.pdf",
+        "drawings/A01_*"
+      ],
+      "need": "planning_cert"
+    },
+    {
+      "id": "mat_bang_tang",
+      "label": "Mặt bằng các tầng",
+      "kind": "drawing",
+      "files": [
+        "drawings/A01_*",
+        "drawings/plan_F*_technical-tcvn.svg"
+      ]
+    },
+    {
+      "id": "mat_dung_cat",
+      "label": "Mặt đứng và mặt cắt chính",
+      "kind": "drawing",
+      "files": [
+        "drawings/A02_*"
+      ]
+    },
+    {
+      "id": "mong",
+      "label": "Mặt bằng móng và mặt cắt móng",
+      "kind": "drawing",
+      "files": [
+        "drawings/S0*_*",
+        "drawings/*mong*",
+        "drawings/*Mong*"
+      ],
+      "note": "Bản vẽ móng do hệ thống dựng là SƠ BỘ theo giả định; cần khảo sát địa chất và kỹ sư kết cấu xác nhận.",
+      "need": "site_survey"
+    },
+    {
+      "id": "dien_nuoc",
+      "label": "Sơ đồ đấu nối điện, cấp thoát nước",
+      "kind": "drawing",
+      "files": [
+        "drawings/E01_*",
+        "drawings/M01_*"
+      ]
+    },
+    {
+      "id": "ho_so_tong_hop",
+      "label": "Hồ sơ bản vẽ tổng hợp (PDF)",
+      "kind": "drawing",
+      "files": [
+        "drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf"
+      ]
+    },
+    {
+      "id": "tinh_ket_cau",
+      "label": "Kết quả tính kết cấu của kỹ sư và đối chiếu với mô hình",
+      "kind": "engineer",
+      "files": [
+        "build/structure_check.json"
+      ],
+      "need": "structure_calc",
+      "sign": "structural"
+    },
+    {
+      "id": "chi_tieu_quy_hoach",
+      "label": "Đối chiếu chỉ tiêu quy hoạch (mật độ, hệ số sử dụng, tầng, lùi)",
+      "kind": "report",
+      "files": [
+        "site/site_intake.json"
+      ],
+      "need": "planning_cert"
+    },
+    {
+      "id": "tuan_thu",
+      "label": "Báo cáo rà soát tuân thủ (kèm trạng thái từng ngưỡng)",
+      "kind": "report",
+      "files": [
+        "build/codecheck.md"
+      ],
+      "need": "norm_verification"
+    },
+    {
+      "id": "thuyet_minh",
+      "label": "Thuyết minh thiết kế",
+      "kind": "report",
+      "files": [
+        "documents/thuyet_minh.md"
+      ],
+      "sign": "architect"
+    },
+    {
+      "id": "du_toan",
+      "label": "Dự toán sơ bộ",
+      "kind": "report",
+      "files": [
+        "cost/estimate.json"
+      ],
+      "need": "unit_prices",
+      "sign": "qs"
+    }
+  ]
+}

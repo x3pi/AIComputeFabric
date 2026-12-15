@@ -1,0 +1,102 @@
+{
+  "library": "sun_rules",
+  "version": "2026.12.12",
+  "status": "PRELIMINARY_DESIGN_RULES",
+  "disclaimer": "Ngày tính, bước thời gian, ngưỡng cảnh báo là quy tắc công ty tạm để rà phương án, không phải điều khoản quy chuẩn. Ghi đè: <company_dir>/sun_rules.json hoặc spec['sun_overrides'].",
+  "dates": [
+    {
+      "id": "dong_chi",
+      "label": "Đông chí (21/12)",
+      "month": 12,
+      "day": 21
+    },
+    {
+      "id": "xuan_phan",
+      "label": "Xuân phân (20/3)",
+      "month": 3,
+      "day": 20
+    },
+    {
+      "id": "ha_chi",
+      "label": "Hạ chí (21/6)",
+      "month": 6,
+      "day": 21
+    }
+  ],
+  "step_minutes": 15,
+  "min_sun_elevation_deg": 3.0,
+  "utc_offset_h": 7.0,
+  "locations": {
+    "default": "ha_noi",
+    "cities": {
+      "ha_noi": {
+        "name": "Hà Nội",
+        "lat": 21.03,
+        "lon": 105.85,
+        "keywords": [
+          "hà nội",
+          "ha noi",
+          "hanoi"
+        ]
+      },
+      "cao_bang": {
+        "name": "Cao Bằng",
+        "lat": 22.67,
+        "lon": 106.25,
+        "keywords": [
+          "cao bằng",
+          "cao bang"
+        ]
+      },
+      "da_nang": {
+        "name": "Đà Nẵng",
+        "lat": 16.05,
+        "lon": 108.2,
+        "keywords": [
+          "đà nẵng",
+          "da nang"
+        ]
+      },
+      "tp_hcm": {
+        "name": "TP Hồ Chí Minh",
+        "lat": 10.78,
+        "lon": 106.7,
+        "keywords": [
+          "hồ chí minh",
+          "ho chi minh",
+          "sài gòn",
+          "saigon",
+          "tp.hcm",
+          "tphcm"
+        ]
+      }
+    },
+    "_note": "Toạ độ là tâm thành phố làm tròn 0,01° — chỉ đủ cho phân tích sơ bộ. Nhập spec.site.latitude_deg/longitude_deg để thay."
+  },
+  "west_facing_deg": [
+    240,
+    300
+  ],
+  "west_sun_warn_hours": 2.0,
+  "west_sun_afternoon_from_h": 13.0,
+  "sample_offset_mm": 60,
+  "shade_classes": [
+    "IfcWall",
+    "IfcWallStandardCase",
+    "IfcSlab",
+    "IfcColumn",
+    "IfcBeam",
+    "IfcShadingDevice",
+    "IfcRailing",
+    "IfcRoof",
+    "IfcStairFlight",
+    "IfcMember",
+    "IfcPlate",
+    "IfcCurtainWall"
+  ],
+  "default_lon_band": [
+    102.0,
+    110.0
+  ],
+  "_note_tz": "utc_offset_h áp cho vị trí nằm trong default_lon_band; ngoài dải đó dùng kinh tuyến 15° gần nhất (hoặc site.utc_offset_h)."
+}

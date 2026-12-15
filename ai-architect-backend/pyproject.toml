@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-architect-backend"
+version = "1.0.0"
+description = "Standalone BIM, 3D GLB/IFC, QTO/BOQ, 2D drawings, and Blender Cycles rendering backend for AI Architect"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "ifcopenshell>=0.8.0",
+    "shapely>=2.0",
+    "ezdxf>=1.3",
+    "numpy>=1.26",
+    "openpyxl>=3.1",
+    "reportlab>=4.0",
+    "pillow>=10.0",
+    "pygltflib>=1.16",
+    "pypdf>=4",
+]
+
+[project.optional-dependencies]
+full = [
+    "ifctester>=0.8.0",
+    "ortools>=9.10",
+    "build123d>=0.13.0",
+]
+
+[project.scripts]
+ai-architect-rpc = "ai_architect_backend.arch.aa_rpc_worker:main"
+ai-architect-http = "ai_architect_backend.http_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ai_architect_backend = [
+    "arch/Dockerfile",
+    "arch_libraries/*/*",
+    "pipelines/data/*/*.json",
+]

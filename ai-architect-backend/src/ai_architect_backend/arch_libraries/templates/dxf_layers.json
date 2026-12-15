@@ -1,0 +1,29 @@
+{
+  "library": "AL2_templates",
+  "version": "1.0.0",
+  "standard_note": "Hệ Layer bản vẽ Kiến trúc dân dụng Việt Nam (tương thích TCVN & thông lệ AutoCAD văn phòng kiến trúc)",
+  "layers": [
+    {"name": "A-GRID", "color_aci": 8, "hex": "#8A94A0", "linetype": "DASHED", "lineweight_mm": 0.13, "desc": "Lưới trục định vị cột/tường"},
+    {"name": "A-SITE", "color_aci": 30, "hex": "#C26D2D", "linetype": "PHANTOM", "lineweight_mm": 0.25, "desc": "Ranh giới khu đất & chỉ giới xây dựng"},
+    {"name": "A-WALL-CUT", "color_aci": 7, "hex": "#11161C", "linetype": "CONTINUOUS", "lineweight_mm": 0.40, "desc": "Nét cắt tường xây"},
+    {"name": "A-WALL-HATCH", "color_aci": 253, "hex": "#B4BCC4", "linetype": "CONTINUOUS", "lineweight_mm": 0.09, "desc": " Tô vật liệu tường"},
+    {"name": "A-COLS", "color_aci": 1, "hex": "#1E293B", "linetype": "CONTINUOUS", "lineweight_mm": 0.50, "desc": "Cột bê tông cốt thép chịu lực"},
+    {"name": "A-DOOR", "color_aci": 3, "hex": "#0F766E", "linetype": "CONTINUOUS", "lineweight_mm": 0.18, "desc": "Cửa đi & cung mở cánh"},
+    {"name": "A-WIND", "color_aci": 4, "hex": "#0284C7", "linetype": "CONTINUOUS", "lineweight_mm": 0.18, "desc": "Cửa sổ & vách kính"},
+    {"name": "A-STRS", "color_aci": 2, "hex": "#475569", "linetype": "CONTINUOUS", "lineweight_mm": 0.18, "desc": "Cầu thang bộ & mũi tên chiều lên"},
+    {"name": "A-SHAD", "color_aci": 40, "hex": "#9A5B25", "linetype": "CONTINUOUS", "lineweight_mm": 0.20, "desc": "Hệ lam che nắng, pergola & bồn cây mặt tiền"},
+    {"name": "A-SANR", "color_aci": 5, "hex": "#2563EB", "linetype": "CONTINUOUS", "lineweight_mm": 0.15, "desc": "Thiết bị vệ sinh & hộp kỹ thuật"},
+    {"name": "A-FURN", "color_aci": 252, "hex": "#64748B", "linetype": "CONTINUOUS", "lineweight_mm": 0.13, "desc": "Nội thất bố trí"},
+    {"name": "A-DIMS", "color_aci": 6, "hex": "#334155", "linetype": "CONTINUOUS", "lineweight_mm": 0.13, "desc": "Đường kích thước 3 lớp"},
+    {"name": "A-ANNO-ROOM", "color_aci": 7, "hex": "#0F172A", "linetype": "CONTINUOUS", "lineweight_mm": 0.20, "desc": "Nhãn tên phòng, diện tích & cốt cao độ"},
+    {"name": "A-TITL", "color_aci": 7, "hex": "#0F172A", "linetype": "CONTINUOUS", "lineweight_mm": 0.35, "desc": "Khung bản vẽ & Khung tên"},
+    {"name": "S-FOOT", "color_aci": 30, "hex": "#B45309", "linetype": "DASHED", "lineweight_mm": 0.25, "desc": "Đài móng & đà kiềng BTCT"},
+    {"name": "S-BEAM", "color_aci": 1, "hex": "#B91C1C", "linetype": "CONTINUOUS", "lineweight_mm": 0.30, "desc": "Hệ dầm khung BTCT"},
+    {"name": "P-CWTR", "color_aci": 5, "hex": "#0284C7", "linetype": "CONTINUOUS", "lineweight_mm": 0.30, "desc": "Ống cấp nước sạch PPR áp lực"},
+    {"name": "P-SANR", "color_aci": 30, "hex": "#EA580C", "linetype": "DASHED", "lineweight_mm": 0.35, "desc": "Ống thoát nước thải uPVC dốc 2%"},
+    {"name": "E-LITE", "color_aci": 3, "hex": "#15803D", "linetype": "CONTINUOUS", "lineweight_mm": 0.22, "desc": "Mạch đèn chiếu sáng & công tắc"},
+    {"name": "E-POWR", "color_aci": 1, "hex": "#DC2626", "linetype": "CONTINUOUS", "lineweight_mm": 0.28, "desc": "Mạch điện ổ cắm & cáp nguồn động lực bếp"},
+    {"name": "E-PNLS", "color_aci": 6, "hex": "#7E22CE", "linetype": "CONTINUOUS", "lineweight_mm": 0.35, "desc": "Tủ điện tổng MSB & tủ phân phối tầng DB"}
+  ]
+}
+

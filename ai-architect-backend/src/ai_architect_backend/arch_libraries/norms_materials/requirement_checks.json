@@ -1,0 +1,46 @@
+{
+  "schema": "cadfabric.requirement_checks.v1",
+  "_note": "Ma trận yêu cầu đề bài (ý từ skill architectural-concept-design, MIT). Mô hình AI chỉ TÁCH đề bài thành từng dòng (trích nguyên văn) và chọn một phép kiểm trong danh mục `kinds` dưới đây; việc chấm đạt/chưa đạt là code đọc hồ sơ. Dòng không có phép kiểm phù hợp vẫn giữ, ghi 'chưa kiểm' kèm lý do — không bỏ lặng lẽ. Thêm loại phép kiểm mới = thêm mục ở đây + hàm cùng tên trong req_matrix.py (danh sách trắng).",
+  "model": {"max_tokens": 6000, "temperature": 0.1, "timeout_s": 240},
+  "types": {"program": "công năng / không gian", "limit": "giới hạn (kích thước, số tầng, diện tích)", "preference": "mong muốn (hướng, vị trí)", "site": "dữ kiện khu đất", "look": "hình thức / vật liệu / màu", "deliverable": "hồ sơ phải giao"},
+  "statuses": {
+    "met": "đạt",
+    "met_warn": "đạt, có lệch nhẹ",
+    "not_met": "chưa đạt",
+    "conflict": "xung đột",
+    "unchecked": "chưa kiểm",
+    "assumed": "giả định tạm"
+  },
+  "kinds": {
+    "site_dim": {"params": {"key": "một trong site_facts.key", "value": "số theo đơn vị của key (mm hoặc độ)"}, "required": ["key", "value"], "help": "kích thước / khoảng lùi / hướng bắc ghi trong đề"},
+    "storey_count": {"params": {"count": "số tầng sử dụng (không tính tum/mái)", "roof_level": "true nếu đề đòi tum mái"}, "required": ["count"], "help": "số tầng"},
+    "space": {"params": {"storey": "số tầng (1,2,...) hoặc bỏ trống", "terms": "các từ khóa tên/loại không gian"}, "required": ["terms"], "help": "có không gian X (ở tầng Y)"},
+    "element": {"params": {"collection": "một trong collections", "terms": "từ khóa tên/loại/mã sản phẩm/kiểu", "storey": "số tầng hoặc bỏ trống", "min_count": "số tối thiểu (mặc định 1)", "need_real_model": "true nếu đề tả vật thật cần thấy trong ảnh (đèn, bàn ghế...)"}, "required": ["collection", "terms"], "help": "có cấu kiện / đồ đạc / chi tiết mặt tiền"},
+    "stair": {"params": {"layout": "u_turn | straight | l_turn | spiral", "count": "số thang (tùy chọn)"}, "required": ["layout"], "help": "kiểu thang; count = số cầu thang (một thang đi qua nhiều tầng vẫn là 1)"},
+    "spec_value": {"params": {"path": "đường dẫn trong hồ sơ, vd open_kitchen.applied hoặc signboard_text", "equals": "giá trị mong đợi (chữ so không dấu, không phân biệt hoa thường)"}, "required": ["path", "equals"], "help": "một giá trị cụ thể trong hồ sơ"},
+    "color": {"params": {"zones": "từ khóa vùng màu đo trên ảnh (zone_id)"}, "required": ["zones"], "help": "màu/vật liệu đo trên ảnh render so với thiết kế"},
+    "gate": {"params": {"gate": "mã cổng kiểm, vd A3 hoặc G12"}, "required": ["gate"], "help": "một cổng kiểm kỹ thuật / ảnh"},
+    "deliverable": {"params": {"item": "một trong deliverables"}, "required": ["item"], "help": "tệp hồ sơ phải có"}
+  },
+  "collections": ["facade_elements", "fixtures", "openings", "railings", "interior_elements", "landscape_elements", "spaces", "walls"],
+  "search_fields": ["name", "kind", "sku", "style", "layout", "text", "material", "id"],
+  "site_facts": [
+    {"key": "width_mm", "label": "chiều rộng mặt tiền lô đất", "unit": "mm", "tol": 50},
+    {"key": "depth_mm", "label": "chiều sâu lô đất", "unit": "mm", "tol": 50},
+    {"key": "front_setback_mm", "label": "khoảng lùi trước", "unit": "mm", "tol": 50},
+    {"key": "rear_setback_mm", "label": "khoảng lùi sau", "unit": "mm", "tol": 50},
+    {"key": "north_angle_deg", "label": "hướng bắc (ảnh hưởng nắng, thông gió, hướng nắng render)", "unit": "độ", "tol": 2}
+  ],
+  "deliverables": {
+    "report": {"label": "báo cáo phương án / thẩm định", "globs": ["build/Bao_Cao_Tham_Dinh*.md", "build/*scorecard*"]},
+    "drawings_pdf": {"label": "bản vẽ PDF", "globs": ["drawings/*.pdf"]},
+    "drawings_dxf": {"label": "bản vẽ AutoCAD DXF", "globs": ["drawings/*.dxf"]},
+    "ifc": {"label": "mô hình BIM/IFC", "globs": ["build/design.ifc"]},
+    "boq": {"label": "dự toán BOQ", "globs": ["cost/boq.xlsx"]},
+    "renders_exterior": {"label": "ảnh ngoại thất", "globs": ["archviz/renders/final/*.png"], "exclude_terms": ["interior", "section", "axonometric"]},
+    "renders_interior": {"label": "ảnh nội thất", "globs": ["archviz/renders/final/*interior*.png"]},
+    "video": {"label": "video", "globs": ["archviz/video/*.mp4"]},
+    "panorama": {"label": "ảnh 360°", "globs": ["archviz/panorama/*"]}
+  },
+  "warn_color_counts_as_met": true
+}

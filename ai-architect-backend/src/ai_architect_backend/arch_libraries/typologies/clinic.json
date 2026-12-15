@@ -1,0 +1,40 @@
+{
+  "id": "clinic",
+  "name_vi": "Phòng khám / Nha khoa / Spa điều trị",
+  "aliases": ["clinic", "phong_kham", "nha_khoa", "dental", "medical", "spa"],
+  "layout_strategy": "corridor_rooms",
+  "typical_lot_width_mm": [4800, 14000],
+  "typical_lot_depth_mm": [14000, 28000],
+  "typical_floors": [2, 6],
+  "default_ground_height_mm": 3800,
+  "default_upper_height_mm": 3500,
+  "default_supply_phase": "3P",
+  "applicable_codes_vn": [
+    "TCVN 4470:2012 / QCVN y tế (Phân luồng sạch - bẩn phòng khám)",
+    "QCVN 06:2022/BXD SĐ 1:2023 & TCVN 3890:2023 (Báo cháy & thoát nạn)",
+    "TCVN 5687:2024 (Thông gió sạch & tách khí thải phòng thủ thuật)",
+    "TCVN 9206:2012 & IEC 60364-7-710 (Điện an toàn y tế, tiếp địa đẳng thế, UPS dự phòng)",
+    "QCVN 28:2010/BTNMT (Thu gom xử lý sơ bộ nước thải y tế)"
+  ],
+  "mandatory_subsystems": [
+    "power_lighting_core",
+    "plumbing_drain_core",
+    "fire_alarm_exit",
+    "backup_ats_ups",
+    "elv_network_cctv",
+    "hvac_exhaust"
+  ],
+  "recommended_subsystems": [
+    "lightning_earthing",
+    "grease_trap_booster"
+  ],
+  "rule_overrides": {
+    "stair_headroom_min_mm": 2200,
+    "daylight_wfr_min": 0.12
+  },
+  "design_heuristics": [
+    "Bắt buộc nguồn lưu điện UPS/ATS cho phòng thủ thuật, ghế nha khoa, máy chẩn đoán để không gián đoạn khi mất điện.",
+    "Cần tiếp địa an toàn tách biệt (R <= 1-4 Ohm) và ổn áp cho thiết bị y tế nhạy cảm.",
+    "Bố trí chậu rửa tay từng phòng khám (tăng mật độ điểm cấp/thoát nước) và thông gió trao đổi không khí sạch cao."
+  ]
+}

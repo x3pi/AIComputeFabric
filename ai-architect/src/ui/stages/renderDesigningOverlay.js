@@ -1,0 +1,280 @@
+import { BUILD_SEQUENCE_STEPS, HOLOGRAPHIC_MODELS, WORKFLOW_STAGES } from '../../data/stagesData.js';
+import { ICONS } from '../icons.js';
+
+const SIDEBAR_TOOLS = ['SELECT', 'WALL', 'GRID', 'BIM', 'LIGHT', 'CALC'];
+
+const AI_DRAW_PHASE_LABELS = [
+  'Khởi tạo hệ lưới tọa độ kiến trúc 3D...',
+  'Bút vẽ AI đang phác họa đường nét kiến trúc...',
+  'Định hình khối nhà 3D & ánh sáng bề mặt...',
+  'Quét hoàn thiện chi tiết phối cảnh ngoại thất...',
+];
+
+/**
+ * Renders Trạng thái 1 — "AI đang thiết kế" inside the right design workspace.
+ * For Stage 02 (2D exterior generation), renders the upgraded 3D-Game × Google Stitch
+ * AI Drawing Canvas centerpiece with minimal HUD chrome and zero extra boxes blocking the house.
+ */
+export function renderDesigningOverlay(state) {
+  const stageMeta = WORKFLOW_STAGES[state.currentStage - 1] || WORKFLOW_STAGES[0];
+  const progress = state.designProgress || 0;
+  const speed = state.designSpeed || 1;
+  const isStage2Drawing = state.currentStage === 2 && state.exterior?.phase === '2d';
+
+  if (isStage2Drawing) {
+    const phaseIdx =
+      progress < 18 ? 0 : progress < 64 ? 1 : progress < 84 ? 2 : 3;
+    const phaseText =
+      progress >= 92 && progress < 100
+        ? 'Đang hoàn tất đồng bộ kết quả thiết kế...'
+        : AI_DRAW_PHASE_LABELS[phaseIdx];
+
+    return `
+      <div class="ai-design-env ai-design-env-draw" role="status" aria-live="polite">
+        <div class="ai-env-topbar ai-draw-topbar">
+          <div class="ai-env-brand">
+            <span class="ai-env-dot" aria-hidden="true"></span>
+            <span class="ai-env-name">AI Đang Vẽ Ngoại Thất</span>
+            <span class="ai-env-ref">${state.requirements.landWidth} × ${state.requirements.landLength}m · ${state.requirements.floors} tầng · ${state.requirements.style}</span>
+          </div>
+
+          <div class="ai-env-controls">
+            <button
+              type="button"
+              class="env-ctrl-btn ${speed === 1 ? 'is-active' : ''}"
+              data-runner-speed="1"
+            >
+              ${ICONS.play}
+              <span>1×</span>
+            </button>
+            <button
+              type="button"
+              class="env-ctrl-btn ${speed === 3 ? 'is-active' : ''}"
+              data-runner-speed="3"
+            >
+              ${ICONS.fastForward}
+              <span>3×</span>
+            </button>
+            <button
+              type="button"
+              class="env-ctrl-btn env-ctrl-skip"
+              data-runner-skip
+            >
+              ${ICONS.skip}
+              <span>Bỏ qua</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="ai-draw-stage">
+          <canvas class="ai-draw-canvas" data-ai-draw-canvas></canvas>
+        </div>
+
+        <div class="ai-env-footer ai-draw-footer">
+          <div class="ai-env-status-row">
+            <div class="ai-env-status-text">
+              ${ICONS.sparkles}
+              <span data-ai-draw-status>${phaseText}</span>
+            </div>
+            <strong class="ai-env-percent" data-ai-draw-pct>${progress}%</strong>
+          </div>
+          <div class="ai-env-progress-track">
+            <div class="ai-env-progress-fill" data-ai-draw-bar style="width: ${progress}%"></div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const stepIndex = Math.min(
+    (stageMeta.aiSteps?.length || 1) - 1,
+    state.designStepIndex || Math.floor((progress / 100) * (stageMeta.aiSteps?.length || 1))
+  );
+  const activeToolIdx = Math.floor((progress / 100) * SIDEBAR_TOOLS.length) % SIDEBAR_TOOLS.length;
+  const holo =
+    HOLOGRAPHIC_MODELS.find((m) => m.id === state.requirements?.holoModelId) ||
+    HOLOGRAPHIC_MODELS[0];
+  const scanTop = (progress * 1.6) % 100;
+
+  return `
+    <div class="ai-design-env" role="status" aria-live="polite">
+      <div class="ai-env-topbar">
+        <div class="ai-env-brand">
+          <span class="ai-env-dot" aria-hidden="true"></span>
+          <span class="ai-env-name">${stageMeta.aiEnvLabel}</span>
+          <span class="ai-env-ref">${stageMeta.refTools}</span>
+        </div>
+
+        <div class="ai-env-controls">
+          <button
+            type="button"
+            class="env-ctrl-btn ${speed === 1 ? 'is-active' : ''}"
+            data-runner-speed="1"
+          >
+            ${ICONS.play}
+            <span>Bình thường (1×)</span>
+          </button>
+          <button
+            type="button"
+            class="env-ctrl-btn ${speed === 3 ? 'is-active' : ''}"
+            data-runner-speed="3"
+          >
+            ${ICONS.fastForward}
+            <span>Tua nhanh (3×)</span>
+          </button>
+          <button
+            type="button"
+            class="env-ctrl-btn env-ctrl-skip"
+            data-runner-skip
+          >
+            ${ICONS.skip}
+            <span>Bỏ qua</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="ai-env-body">
+        <div class="ai-env-sidebar" aria-hidden="true">
+          ${SIDEBAR_TOOLS.map(
+            (label, idx) =>
+              `<div class="env-tool-chip ${idx === activeToolIdx ? 'is-active' : ''}">${label}</div>`
+          ).join('')}
+        </div>
+
+        <div class="ai-env-viewport">
+          <div class="ai-env-grid" aria-hidden="true"></div>
+          <div class="ai-env-scanline" style="top:${scanTop}%" aria-hidden="true"></div>
+
+          <div class="ai-env-visual">
+            <div class="ai-env-pedestal-ring" aria-hidden="true"></div>
+            <img
+              src="${holo.src}"
+              alt="${holo.label}"
+              class="ai-env-holo-img"
+              data-autofit-model
+              style="opacity:${0.62 + (progress / 100) * 0.38};transform:scale(${0.95 + (progress / 100) * 0.05})"
+            />
+          </div>
+
+          <div class="ai-env-coords">
+            <span>Lô đất: ${state.requirements.landWidth} × ${state.requirements.landLength}m</span>
+            <span>${state.requirements.floors} tầng · ${state.requirements.bedrooms} PN</span>
+            <span>${state.requirements.style}</span>
+          </div>
+
+          <span class="ai-env-telemetry-note">GĐ ${stageMeta.code}/10 · ${stageMeta.title}</span>
+        </div>
+      </div>
+
+      <div class="ai-env-footer">
+        <div class="ai-env-status-row">
+          <div class="ai-env-status-text">
+            ${ICONS.sparkles}
+            <span>${stageMeta.aiStatusTitle}</span>
+          </div>
+          <strong class="ai-env-percent">${progress}%</strong>
+        </div>
+
+        <div class="ai-env-progress-track">
+          <div class="ai-env-progress-fill" style="width: ${progress}%"></div>
+        </div>
+
+        <div class="ai-env-steps">
+          ${(stageMeta.aiSteps || [])
+            .map((step, idx) => {
+              const isDone = idx < stepIndex || progress >= 100;
+              const isActive = idx === stepIndex && progress < 100;
+              return `
+                <div class="ai-env-step ${isDone ? 'is-done' : ''} ${isActive ? 'is-active' : ''}">
+                  <span class="ai-env-step-dot">${isDone ? ICONS.check : idx + 1}</span>
+                  <span>${step}</span>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * Renders the sleek non-blocking Live 10-Step 3D Build & Scan HUD
+ * floating cleanly at the top & bottom of the live Three.js WebGL canvas.
+ */
+export function renderBuildHudOverlay(state) {
+  const stageMeta = WORKFLOW_STAGES[state.currentStage - 1] || WORKFLOW_STAGES[1];
+  const isStageDesigning = state.stageMode === 'designing';
+  const awaitingAi = Boolean(state.studio?.awaitingAiSynthesis);
+  const pct = awaitingAi
+    ? Math.max(6, Math.min(99, Number(state.studio?.aiSynthesisPercent) || 12))
+    : isStageDesigning
+    ? Math.max(state.designProgress || 0, state.studio?.buildPercent || 0)
+    : state.studio?.buildPercent || 0;
+  const stepIdx = Math.min(
+    BUILD_SEQUENCE_STEPS.length - 1,
+    Math.max(0, Math.floor((pct / 100) * BUILD_SEQUENCE_STEPS.length))
+  );
+  const speed = state.designSpeed || 1;
+  const currentStepText = awaitingAi
+    ? state.studio?.aiSynthesisMessage || 'Đang phân tích đề bài & dựng hình học 3D OpenBIM...'
+    : BUILD_SEQUENCE_STEPS[stepIdx] || stageMeta.aiStatusTitle;
+
+  return `
+    <div class="ai-build-hud-overlay" role="status" aria-live="polite">
+      <div class="ai-build-hud-top">
+        <div class="ai-build-hud-badge">
+          ${ICONS.scan}
+          <strong>${awaitingAi ? 'AI Kiến trúc sư & Blender 4.2' : stageMeta.aiEnvLabel}</strong>
+          <span class="ai-build-hud-sep">·</span>
+          <span>${awaitingAi ? 'Đang dựng mô hình 3D từ máy chủ' : stageMeta.refTools}</span>
+        </div>
+
+        ${
+          awaitingAi
+            ? ''
+            : `<div class="ai-build-hud-controls">
+          <button
+            type="button"
+            class="env-ctrl-btn ${speed === 1 ? 'is-active' : ''}"
+            data-runner-speed="1"
+          >
+            ${ICONS.play}
+            <span>1×</span>
+          </button>
+          <button
+            type="button"
+            class="env-ctrl-btn ${speed === 3 ? 'is-active' : ''}"
+            data-runner-speed="3"
+          >
+            ${ICONS.fastForward}
+            <span>3×</span>
+          </button>
+          <button
+            type="button"
+            class="env-ctrl-btn env-ctrl-skip"
+            data-runner-skip
+          >
+            ${ICONS.skip}
+            <span>Bỏ qua</span>
+          </button>
+        </div>`
+        }
+      </div>
+
+      <div class="ai-build-hud-bottom">
+        <div class="ai-build-hud-meta">
+          <div class="ai-build-hud-step-label">
+            <span class="ai-build-step-pill">${awaitingAi ? 'AI BUILD' : `Bước ${String(stepIdx + 1).padStart(2, '0')}/10`}</span>
+            <span>${currentStepText}</span>
+          </div>
+          <strong class="ai-build-hud-pct">${Math.round(pct)}%</strong>
+        </div>
+        <div class="ai-env-progress-track">
+          <div class="ai-env-progress-fill" style="width: ${Math.min(100, Math.round(pct))}%"></div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+

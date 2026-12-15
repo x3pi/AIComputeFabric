@@ -1,0 +1,1055 @@
+{
+  "library": "AL1_catalog",
+  "version": "1.0.0",
+  "source_id": "AL1-BASE-VN-2026Q4",
+  "items": {
+    "DOOR-SHOP-4PANEL-4200x3000": {
+      "id": "DOOR-SHOP-4PANEL-4200x3000",
+      "family": "shopfront",
+      "panels": 4,
+      "category": "door",
+      "ifc_class": "IfcDoor",
+      "name": "Hệ vách kính mặt tiền 4 khoang (1 cánh mở quay trái + 3 vách cố định, nhôm xám đen, kính cường lực 10mm)",
+      "width_mm": 4200,
+      "height_mm": 3000,
+      "depth_mm": 100,
+      "swing_leaf_width_mm": 950,
+      "swing_side": "left",
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "bundled_accessories": [
+        "Bản lề sàn thủy lực",
+        "Khóa sàn",
+        "Tay nắm inox chữ H",
+        "Gioăng EPDM"
+      ],
+      "price_vnd_demo": 26800000
+    },
+    "DOOR-SHOP-3PANEL-4200x3000": {
+      "id": "DOOR-SHOP-3PANEL-4200x3000",
+      "family": "shopfront",
+      "panels": 3,
+      "_note": "2026-12-09: biến thể 3 khoang theo ảnh mẫu chủ đầu tư; cánh 1350 mm cần bản lề sàn tải >= 120 kg; giá tạm bằng bản 4 khoang, chờ báo giá",
+      "category": "door",
+      "ifc_class": "IfcDoor",
+      "name": "Hệ vách kính mặt tiền 3 khoang (1 cánh mở quay trái + 2 vách cố định, nhôm xám đen, kính cường lực 10mm)",
+      "width_mm": 4200,
+      "height_mm": 3000,
+      "depth_mm": 100,
+      "swing_leaf_width_mm": 1350,
+      "swing_side": "left",
+      "unit": "bộ",
+      "status": "ASSUMED",
+      "bundled_accessories": [
+        "Bản lề sàn thủy lực",
+        "Khóa sàn",
+        "Tay nắm inox chữ H",
+        "Gioăng EPDM"
+      ],
+      "price_vnd_demo": 26800000
+    },
+    "WIN-SLIDE-3PANEL-4200x2100": {
+      "id": "WIN-SLIDE-3PANEL-4200x2100",
+      "family": "front_slide_window",
+      "panels": 3,
+      "category": "window",
+      "ifc_class": "IfcWindow",
+      "name": "Hệ cửa sổ lùa 3 khoang mặt tiền nhôm hệ + dải chớp thông gió phải (kính an toàn 8.38mm)",
+      "width_mm": 4200,
+      "height_mm": 2100,
+      "depth_mm": 90,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "bundled_accessories": [
+        "Ray trượt inox",
+        "Khóa bán nguyệt",
+        "Chớp nhôm thông gió"
+      ],
+      "price_vnd_demo": 19500000
+    },
+    "DOOR-SLIDE-LOGGIA-4200x2500": {
+      "id": "DOOR-SLIDE-LOGGIA-4200x2500",
+      "family": "loggia_slide",
+      "panels": 4,
+      "category": "door",
+      "ifc_class": "IfcDoor",
+      "name": "Cửa đi lùa 4 cánh ra ban công nhôm xám đen kính cường lực 10mm",
+      "width_mm": 4200,
+      "height_mm": 2500,
+      "depth_mm": 100,
+      "swing_leaf_width_mm": 0,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "bundled_accessories": [
+        "Bánh xe đôi chịu lực",
+        "Khóa đa điểm",
+        "Gioăng lông chống ồn"
+      ],
+      "price_vnd_demo": 24200000
+    },
+    "DOOR-SLIDE-LOGGIA-3P-4200x2500": {
+      "id": "DOOR-SLIDE-LOGGIA-3P-4200x2500",
+      "family": "loggia_slide",
+      "panels": 3,
+      "_note": "2026-12-09: biến thể 3 cánh; giá tạm bằng bản 4 cánh, chờ báo giá",
+      "category": "door",
+      "ifc_class": "IfcDoor",
+      "name": "Cửa đi lùa 3 cánh ra ban công nhôm xám đen kính cường lực 10mm",
+      "width_mm": 4200,
+      "height_mm": 2500,
+      "depth_mm": 100,
+      "swing_leaf_width_mm": 0,
+      "unit": "bộ",
+      "status": "ASSUMED",
+      "bundled_accessories": [
+        "Bánh xe đôi chịu lực",
+        "Khóa đa điểm",
+        "Gioăng lông chống ồn"
+      ],
+      "price_vnd_demo": 24200000
+    },
+    "DOOR-SLIDE-TERRACE-2000x2400": {
+      "id": "DOOR-SLIDE-TERRACE-2000x2400",
+      "panels": 2,
+      "category": "door",
+      "ifc_class": "IfcDoor",
+      "name": "Cửa đi lùa 2 cánh ra sân thượng nhôm hệ kính cường lực",
+      "width_mm": 2000,
+      "height_mm": 2400,
+      "depth_mm": 95,
+      "swing_leaf_width_mm": 0,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "bundled_accessories": [
+        "Ray trượt",
+        "Khóa đa điểm"
+      ],
+      "price_vnd_demo": 11800000
+    },
+    "WIN-LOUVER-BACK-2100x2200": {
+      "id": "WIN-LOUVER-BACK-2100x2200",
+      "category": "window",
+      "ifc_class": "IfcWindow",
+      "name": "Vách kính kết hợp cửa sổ mở trượt sau hệ lam gỗ đứng phòng thờ",
+      "width_mm": 2100,
+      "height_mm": 2200,
+      "depth_mm": 80,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "bundled_accessories": [
+        "Phụ kiện trượt đồng bộ"
+      ],
+      "price_vnd_demo": 9800000
+    },
+    "FURN-DISPLAY-OPENVIEW-3200": {
+      "id": "FURN-DISPLAY-OPENVIEW-3200",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Kệ lửng gỗ sồi trưng bày gốm/mẹt tre cao 1.15m + vách kính ngăn mùi 10mm phía trên (mở tầm nhìn vào bếp)",
+      "bbox_mm": [
+        3200,
+        420,
+        2700
+      ],
+      "clearance_front_mm": 600,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 24800000,
+      "render_profile": {
+        "kind": "shelf_screen",
+        "shelf_height_m": 1.15,
+        "shelf_depth_m": 0.42,
+        "shelf_levels_m": [
+          0.42,
+          0.8
+        ],
+        "screen_top_m": 2.7,
+        "mullion_spacing_m": 0.8,
+        "vessels_per_level": 5,
+        "reception_counter": true
+      }
+    },
+    "DOOR-KITCHEN-VIEW-GLASS-900x2200": {
+      "id": "DOOR-KITCHEN-VIEW-GLASS-900x2200",
+      "panels": 1,
+      "category": "door",
+      "ifc_class": "IfcDoor",
+      "name": "Cửa đi bếp 1 cánh lò xo sàn, khung nhôm + kính cường lực 10mm trong suốt ngăn mùi (nhìn vào bếp mở)",
+      "width_mm": 900,
+      "height_mm": 2200,
+      "depth_mm": 80,
+      "swing_leaf_width_mm": 840,
+      "swing_side": "left",
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "interior_glazing": true,
+      "bundled_accessories": [
+        "Bản lề sàn",
+        "Gioăng EPDM kín mùi",
+        "Tay nắm inox 304"
+      ],
+      "price_vnd_demo": 6900000
+    },
+    "WIN-INT-KITCHEN-VIEW-FIXED": {
+      "id": "WIN-INT-KITCHEN-VIEW-FIXED",
+      "category": "window",
+      "ifc_class": "IfcWindow",
+      "name": "Ô kính cố định cường lực 10mm ngăn mùi nhìn vào bếp (khung nhôm, vách trong nhà)",
+      "width_mm": 1300,
+      "height_mm": 1400,
+      "depth_mm": 60,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "interior_glazing": true,
+      "bundled_accessories": [
+        "Gioăng EPDM kín mùi",
+        "Nẹp nhôm sơn tĩnh điện"
+      ],
+      "price_vnd_demo": 3900000
+    },
+    "WIN-REAR-2PANEL-1800x1400": {
+      "id": "WIN-REAR-2PANEL-1800x1400",
+      "panels": 2,
+      "category": "window",
+      "ifc_class": "IfcWindow",
+      "name": "Cửa sổ lùa 2 cánh mở ra sân sau / giếng trời thông gió",
+      "width_mm": 1800,
+      "height_mm": 1400,
+      "depth_mm": 80,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "bundled_accessories": [
+        "Khóa sò",
+        "Lưới chống muỗi tùy chọn"
+      ],
+      "price_vnd_demo": 5400000
+    },
+    "DOOR-REAR-ALU-900x2200": {
+      "id": "DOOR-REAR-ALU-900x2200",
+      "panels": 1,
+      "category": "door",
+      "ifc_class": "IfcDoor",
+      "name": "Cửa đi 1 cánh nhôm kính ra sân sau / sân phơi",
+      "width_mm": 900,
+      "height_mm": 2200,
+      "depth_mm": 80,
+      "swing_leaf_width_mm": 840,
+      "swing_side": "left",
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "bundled_accessories": [
+        "Bản lề cối",
+        "Khóa tay gạt"
+      ],
+      "price_vnd_demo": 4600000
+    },
+    "DOOR-WOOD-1PANEL-900x2200": {
+      "id": "DOOR-WOOD-1PANEL-900x2200",
+      "panels": 1,
+      "category": "door",
+      "ifc_class": "IfcDoor",
+      "name": "Cửa đi phòng ngủ/phòng thờ gỗ công nghiệp chống ẩm phủ Laminate màu gỗ sồi ấm",
+      "width_mm": 900,
+      "height_mm": 2200,
+      "depth_mm": 110,
+      "swing_leaf_width_mm": 820,
+      "swing_side": "left",
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "bundled_accessories": [
+        "Bản lề lá inox 304 (3 cái)",
+        "Khóa phân thể",
+        "Nẹp chỉ 2 mặt"
+      ],
+      "price_vnd_demo": 5200000
+    },
+    "DOOR-WC-ALU-750x2100": {
+      "id": "DOOR-WC-ALU-750x2100",
+      "panels": 1,
+      "category": "door",
+      "ifc_class": "IfcDoor",
+      "name": "Cửa đi WC nhôm hệ kính mờ trắng sữa chống nước",
+      "width_mm": 750,
+      "height_mm": 2100,
+      "depth_mm": 80,
+      "swing_leaf_width_mm": 690,
+      "swing_side": "left",
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "bundled_accessories": [
+        "Bản lề 3D",
+        "Khóa gạt WC không chìa ngoài"
+      ],
+      "price_vnd_demo": 3600000
+    },
+    "SAN-TOILET-1PC-305": {
+      "id": "SAN-TOILET-1PC-305",
+      "category": "sanitary",
+      "ifc_class": "IfcSanitaryTerminal",
+      "name": "Bồn cầu 1 khối men sứ chống bám bẩn (tâm thoát sàn 305mm)",
+      "bbox_mm": [
+        390,
+        700,
+        730
+      ],
+      "clearance_front_mm": 550,
+      "clearance_side_mm": 150,
+      "rough_in_mm": 305,
+      "drain_type": "floor",
+      "ports": [
+        {
+          "kind": "cold_water_in",
+          "diameter_mm": 21,
+          "medium": "water"
+        },
+        {
+          "kind": "soil_drain_out",
+          "diameter_mm": 110,
+          "medium": "sanitary_waste",
+          "rough_in_mm": 305
+        }
+      ],
+      "bundled_accessories": [
+        "Nắp đóng êm",
+        "Van khóa chữ T + dây cấp",
+        "Bích nối sàn + gioăng cao su non"
+      ],
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 5800000,
+      "bundled_glb": "san_toilet_1pc_305.glb"
+    },
+    "SAN-BASIN-CABINET-600": {
+      "id": "SAN-BASIN-CABINET-600",
+      "category": "sanitary",
+      "ifc_class": "IfcSanitaryTerminal",
+      "name": "Tủ chậu Lavabo treo tường PVC chống nước 600mm + Vòi nóng lạnh + Gương LED",
+      "bbox_mm": [
+        600,
+        460,
+        820
+      ],
+      "clearance_front_mm": 550,
+      "clearance_side_mm": 100,
+      "ports": [
+        {
+          "kind": "cold_water_in",
+          "diameter_mm": 21,
+          "medium": "water"
+        },
+        {
+          "kind": "hot_water_in",
+          "diameter_mm": 21,
+          "medium": "hot_water"
+        },
+        {
+          "kind": "waste_drain_out",
+          "diameter_mm": 42,
+          "medium": "grey_water"
+        }
+      ],
+      "bundled_accessories": [
+        "Vòi lavabo nóng lạnh",
+        "Bộ xả chữ P ngăn mùi",
+        "Gương treo tường"
+      ],
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 4400000,
+      "bundled_glb": "san_basin_cabinet_600.glb"
+    },
+    "SAN-SHOWER-RAIN-900": {
+      "id": "SAN-SHOWER-RAIN-900",
+      "category": "sanitary",
+      "ifc_class": "IfcSanitaryTerminal",
+      "name": "Bộ sen cây tắm đứng nóng lạnh + Phễu thoát sàn ngăn mùi inox 304",
+      "bbox_mm": [
+        900,
+        900,
+        2100
+      ],
+      "clearance_front_mm": 0,
+      "clearance_side_mm": 0,
+      "ports": [
+        {
+          "kind": "cold_water_in",
+          "diameter_mm": 21,
+          "medium": "water"
+        },
+        {
+          "kind": "hot_water_in",
+          "diameter_mm": 21,
+          "medium": "hot_water"
+        },
+        {
+          "kind": "floor_drain_out",
+          "diameter_mm": 60,
+          "medium": "grey_water"
+        }
+      ],
+      "bundled_accessories": [
+        "Củ sen nóng lạnh",
+        "Bát sen trần + tay sen",
+        "Phễu thu sàn 120x120"
+      ],
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 3900000
+    },
+    "KIT-STEAMER-COUNTER-2200": {
+      "id": "KIT-STEAMER-COUNTER-2200",
+      "category": "kitchen",
+      "ifc_class": "IfcFurniture",
+      "name": "Quầy bếp Inox 304 tráng bánh cuốn + Chậu rửa đôi công nghiệp + Chụp hút mùi",
+      "bbox_mm": [
+        2200,
+        750,
+        850
+      ],
+      "clearance_front_mm": 900,
+      "ports": [
+        {
+          "kind": "cold_water_in",
+          "diameter_mm": 27,
+          "medium": "water"
+        },
+        {
+          "kind": "grease_drain_out",
+          "diameter_mm": 60,
+          "medium": "kitchen_waste"
+        },
+        {
+          "kind": "power_in",
+          "diameter_mm": 25,
+          "medium": "electric_220v_6kw"
+        }
+      ],
+      "bundled_accessories": [
+        "Bẫy mỡ inox âm quầy 40L",
+        "Vòi rửa cổ ngỗng"
+      ],
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 24500000
+    },
+    "KIT-HOME-CABINET-2800": {
+      "id": "KIT-HOME-CABINET-2800",
+      "category": "kitchen",
+      "ifc_class": "IfcFurniture",
+      "name": "Tủ bếp gia đình chữ I dài 2.8m (thùng MDF chống ẩm, mặt đá thạch anh, chậu vòi + bếp từ đôi + hút mùi)",
+      "bbox_mm": [
+        2800,
+        600,
+        860
+      ],
+      "clearance_front_mm": 900,
+      "ports": [
+        {
+          "kind": "cold_water_in",
+          "diameter_mm": 21,
+          "medium": "water"
+        },
+        {
+          "kind": "waste_drain_out",
+          "diameter_mm": 60,
+          "medium": "kitchen_waste"
+        },
+        {
+          "kind": "power_in",
+          "diameter_mm": 20,
+          "medium": "electric_220v_4kw"
+        }
+      ],
+      "bundled_accessories": [
+        "Chậu rửa inox 2 hố",
+        "Bếp từ đôi",
+        "Máy hút mùi âm tủ"
+      ],
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 36000000
+    },
+    "FURN-DINING-TABLE-4SEAT": {
+      "id": "FURN-DINING-TABLE-4SEAT",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Bộ bàn ăn nhà hàng gỗ sồi tự nhiên 1200x750mm kèm 4 ghế tựa lưng mây đan truyền thống",
+      "seating": {
+        "count": 4,
+        "arrangement": "long_sides",
+        "chair_candidates": [
+          "mod_gallinera_chair",
+          "mod_painted_wooden_chair_01",
+          "mod_dining_chair_02"
+        ],
+        "tuck_mm": 100,
+        "min_gap_between_chairs_mm": 30,
+        "seat_height_mm": 450,
+        "status": "ASSUMED",
+        "_source": "2026-12-09: ghế là sản phẩm thật (kích thước lấy từ mẫu 3D trong archviz_asset_catalog). Ghế đầu tiên trong danh sách vừa bàn (không chồng nhau) là ghế thiết kế; bản vẽ, mô hình 3D và ảnh diễn họa dùng cùng ghế. tuck/khe hở: ASSUMED."
+      },
+      "bbox_mm": [
+        1200,
+        750,
+        750
+      ],
+      "clearance_front_mm": 450,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 6200000,
+      "bundled_glb": "furn_dining_table_4seat.glb"
+    },
+    "FURN-VIP-ROUND-10SEAT": {
+      "id": "FURN-VIP-ROUND-10SEAT",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Bàn tiệc tròn phòng VIP gỗ sồi/óc chó Ø1800mm mâm xoay đá nung kết kèm 10 ghế tựa mây đan",
+      "seating": {
+        "count": 10,
+        "arrangement": "round",
+        "chair_candidates": [
+          "mod_gallinera_chair",
+          "mod_painted_wooden_chair_01",
+          "mod_dining_chair_02"
+        ],
+        "tuck_mm": 100,
+        "min_gap_between_chairs_mm": 30,
+        "seat_height_mm": 450,
+        "status": "ASSUMED",
+        "_source": "2026-12-09: ghế là sản phẩm thật (kích thước lấy từ mẫu 3D trong archviz_asset_catalog). Ghế đầu tiên trong danh sách vừa bàn (không chồng nhau) là ghế thiết kế; bản vẽ, mô hình 3D và ảnh diễn họa dùng cùng ghế. tuck/khe hở: ASSUMED."
+      },
+      "bbox_mm": [
+        1800,
+        1800,
+        760
+      ],
+      "clearance_front_mm": 550,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 28500000
+    },
+    "FURN-TEA-LOWTABLE-6SEAT": {
+      "id": "FURN-TEA-LOWTABLE-6SEAT",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Bàn thưởng trà / tiếp khách gỗ nguyên tấm 1600x850mm kèm 6 ghế đôn mây",
+      "bbox_mm": [
+        1600,
+        850,
+        680
+      ],
+      "clearance_front_mm": 450,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 14500000
+    },
+    "FURN-SOFA-LIVING-SET": {
+      "id": "FURN-SOFA-LIVING-SET",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Bộ sofa phòng khách chữ L bọc nỉ/da cao cấp 2600x1650mm kèm bàn trà mặt đá",
+      "bbox_mm": [
+        2600,
+        1650,
+        820
+      ],
+      "clearance_front_mm": 600,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 22500000,
+      "bundled_glb": "furn_sofa_living_set.glb"
+    },
+    "FURN-BED-DOUBLE-1800": {
+      "id": "FURN-BED-DOUBLE-1800",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Giường ngủ đôi gỗ sồi 1800x2000mm bọc đầu giường kèm 2 táp đầu giường",
+      "bbox_mm": [
+        1800,
+        2050,
+        950
+      ],
+      "clearance_front_mm": 550,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 18500000,
+      "bundled_glb": "furn_bed_double_1800.glb"
+    },
+    "FURN-OFFICE-DESK-WORKSTATION": {
+      "id": "FURN-OFFICE-DESK-WORKSTATION",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Cụm bàn làm việc văn phòng đôi 2400x1200mm khung thép sơn tĩnh điện kèm ghế công thái học",
+      "bbox_mm": [
+        2400,
+        1200,
+        750
+      ],
+      "clearance_front_mm": 600,
+      "unit": "cụm",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 12800000,
+      "bundled_glb": "furn_office_desk_workstation.glb"
+    },
+    "WIN-ARCHED-FRENCH-2400x2400": {
+      "id": "WIN-ARCHED-FRENCH-2400x2400",
+      "category": "window",
+      "ifc_class": "IfcWindow",
+      "name": "Hệ cửa vòm cong tân cổ điển / Địa Trung Hải nhôm cầu cách nhiệt kính hộp 2400x2400mm",
+      "width_mm": 2400,
+      "height_mm": 2400,
+      "depth_mm": 95,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "bundled_accessories": [
+        "Đố chia ô vòm",
+        "Khóa tay cài đồng bộ"
+      ],
+      "price_vnd_demo": 18200000
+    },
+    "WIN-CURTAINWALL-BAY-4400x2800": {
+      "id": "WIN-CURTAINWALL-BAY-4400x2800",
+      "category": "window",
+      "ifc_class": "IfcWindow",
+      "name": "Hệ mặt dựng kính văn phòng Stick nhôm hệ 65 kính phản quang Low-E 4400x2800mm",
+      "width_mm": 4400,
+      "height_mm": 2800,
+      "depth_mm": 110,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "bundled_accessories": [
+        "Khung đố đứng nhôm hệ 65",
+        "Keo kết cấu Dow Corning"
+      ],
+      "price_vnd_demo": 29500000
+    },
+    "FURN-DISPLAY-HERITAGE-3200": {
+      "id": "FURN-DISPLAY-HERITAGE-3200",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Hệ tủ kệ gỗ sồi - mây đan trưng bày gốm truyền thống, mẹt tre & đèn LED hắt ấm 2700K",
+      "bbox_mm": [
+        3200,
+        420,
+        2400
+      ],
+      "clearance_front_mm": 600,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 26500000
+    },
+    "KIT-PANTRY-SERVICE-1800": {
+      "id": "KIT-PANTRY-SERVICE-1800",
+      "category": "kitchen",
+      "ifc_class": "IfcFurniture",
+      "name": "Quầy bar trà & trạm soạn đồ phục vụ tầng (gỗ sồi ấm + mặt đá nung kết + chậu rửa âm inox)",
+      "bbox_mm": [
+        1800,
+        650,
+        920
+      ],
+      "clearance_front_mm": 850,
+      "ports": [
+        {
+          "kind": "cold_water_in",
+          "diameter_mm": 21,
+          "medium": "water"
+        },
+        {
+          "kind": "waste_drain_out",
+          "diameter_mm": 60,
+          "medium": "kitchen_waste"
+        },
+        {
+          "kind": "power_in",
+          "diameter_mm": 20,
+          "medium": "electric_220v_3kw"
+        }
+      ],
+      "bundled_accessories": [
+        "Chậu rửa âm quầy",
+        "Vòi lọc nước uống",
+        "Đèn hắt chân quầy"
+      ],
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 21500000
+    },
+    "LIGHT-RATTAN-PENDANT-420": {
+      "id": "LIGHT-RATTAN-PENDANT-420",
+      "category": "lighting",
+      "ifc_class": "IfcLightFixture",
+      "name": "Đèn thả trần mây tre đan thủ công Ø420x360mm bóng LED ấm 2900K",
+      "bbox_mm": [
+        420,
+        420,
+        360
+      ],
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 650000
+    },
+    "MEP-ROOF-WATER-SOLAR": {
+      "id": "MEP-ROOF-WATER-SOLAR",
+      "category": "mep_equipment",
+      "ifc_class": "IfcFurniture",
+      "name": "Bồn nước Inox 304 ngang 2000L + Máy nước nóng năng lượng mặt trời 180L",
+      "bbox_mm": [
+        1950,
+        1450,
+        1350
+      ],
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "price_vnd_demo": 16500000
+    },
+    "TILE-PORCELAIN-600x600": {
+      "id": "TILE-PORCELAIN-600x600",
+      "category": "tile",
+      "name": "Gạch Porcelain lát nền mờ ấm 600x600mm (4 viên/thùng = 1.44 m²)",
+      "tile_length_mm": 600,
+      "tile_width_mm": 600,
+      "grout_mm": 2,
+      "pieces_per_box": 4,
+      "unit": "thùng",
+      "status": "VERIFIED",
+      "price_vnd_demo": 375000
+    },
+    "TILE-WC-ANTISLIP-300x300": {
+      "id": "TILE-WC-ANTISLIP-300x300",
+      "category": "tile",
+      "name": "Gạch lát sàn WC chống trơn 300x300mm (11 viên/thùng = 0.99 m²)",
+      "tile_length_mm": 300,
+      "tile_width_mm": 300,
+      "grout_mm": 2,
+      "pieces_per_box": 11,
+      "unit": "thùng",
+      "status": "VERIFIED",
+      "price_vnd_demo": 225000
+    },
+    "FURN-WARDROBE-GLASS-2400": {
+      "id": "FURN-WARDROBE-GLASS-2400",
+      "category": "millwork_builtin",
+      "ifc_class": "IfcFurniture",
+      "name": "Hệ tủ quần áo âm tường kịch trần 2400x600x2750mm gỗ chống ẩm kết hợp cánh kính trà & thanh LED cảm biến",
+      "bbox_mm": [
+        2400,
+        600,
+        2750
+      ],
+      "clearance_front_mm": 750,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "contractor_or_owner_supply",
+      "bundled_accessories": [
+        "Ray trượt giảm chấn Blum/Hafele",
+        "Thanh treo có LED cảm biến mở cửa",
+        "Tay nắm nhôm Anodized"
+      ],
+      "price_vnd_demo": 28600000,
+      "bundled_glb": "furn_wardrobe_glass_2400.glb"
+    },
+    "FURN-TV-WALL-CONSOLE-2800": {
+      "id": "FURN-TV-WALL-CONSOLE-2800",
+      "category": "millwork_builtin",
+      "ifc_class": "IfcFurniture",
+      "name": "Hệ kệ TV treo bo góc an toàn 2800x420mm kèm màn hình OLED 75 inch & hộc tủ gỗ tự nhiên",
+      "bbox_mm": [
+        2800,
+        420,
+        520
+      ],
+      "clearance_front_mm": 800,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "contractor_or_owner_supply",
+      "bundled_accessories": [
+        "Ray ngăn kéo giảm chấn",
+        "Rãnh giấu dây nguồn & HDMI âm vách"
+      ],
+      "price_vnd_demo": 19800000,
+      "bundled_glb": "furn_tv_wall_console_2800.glb"
+    },
+    "KIT-ISLAND-WATERFALL-2200": {
+      "id": "KIT-ISLAND-WATERFALL-2200",
+      "category": "kitchen",
+      "ifc_class": "IfcFurniture",
+      "name": "Đảo bếp trung tâm mặt đá thạch anh thác đổ bo cạnh 2200x900x880mm kèm 3 ghế bar tựa thấp & ổ cắm âm bàn",
+      "bbox_mm": [
+        2200,
+        900,
+        880
+      ],
+      "clearance_front_mm": 900,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "contractor_or_owner_supply",
+      "bundled_accessories": [
+        "Đá nung kết chống ố vát thác 2 đầu",
+        "3 ghế bar gỗ bọc nệm",
+        "Ổ cắm trượt âm mặt đá"
+      ],
+      "price_vnd_demo": 27500000
+    },
+    "FURN-DINING-TABLE-8SEAT": {
+      "id": "FURN-DINING-TABLE-8SEAT",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Bàn ăn gia đình lớn gỗ sồi/óc chó bo góc 2200x950mm kèm 8 ghế bọc nệm tựa lưng công thái học & đèn thả tuyến tính",
+      "seating": {
+        "count": 8,
+        "arrangement": "long_sides",
+        "chair_candidates": [
+          "mod_dining_chair_02",
+          "mod_painted_wooden_chair_01",
+          "mod_gallinera_chair"
+        ],
+        "tuck_mm": 100,
+        "min_gap_between_chairs_mm": 30,
+        "seat_height_mm": 450,
+        "status": "ASSUMED",
+        "_source": "2026-12-09: ghế là sản phẩm thật (kích thước lấy từ mẫu 3D trong archviz_asset_catalog). Ghế đầu tiên trong danh sách vừa bàn (không chồng nhau) là ghế thiết kế; bản vẽ, mô hình 3D và ảnh diễn họa dùng cùng ghế. tuck/khe hở: ASSUMED."
+      },
+      "bbox_mm": [
+        2200,
+        950,
+        760
+      ],
+      "clearance_front_mm": 750,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 24800000,
+      "bundled_glb": "furn_dining_table_8seat.glb"
+    },
+    "FURN-ALTAR-HERITAGE-1750": {
+      "id": "FURN-ALTAR-HERITAGE-1750",
+      "category": "millwork_builtin",
+      "ifc_class": "IfcFurniture",
+      "name": "Án gian thờ gia tiên đương đại gỗ tự nhiên 1750x810x1270mm (thước Lỗ Ban) kèm tủ cơm phụ & vách hậu hoa sen hắt LED ấm",
+      "bbox_mm": [
+        1750,
+        810,
+        1270
+      ],
+      "clearance_front_mm": 900,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "bundled_accessories": [
+        "Tấm chống ám khói trần",
+        "Vách hậu CNC họa tiết Sen hắt LED 2700K",
+        "Bàn cơm kéo âm"
+      ],
+      "price_vnd_demo": 26900000
+    },
+    "FURN-ARMCHAIR-LOUNGE": {
+      "id": "FURN-ARMCHAIR-LOUNGE",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Ghế bành thư giãn đọc sách & ngắm vườn khung gỗ uốn công thái học bọc vải Bouclé kèm đôn gác chân & bàn trà phụ",
+      "bbox_mm": [
+        820,
+        840,
+        820
+      ],
+      "clearance_front_mm": 500,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 8900000,
+      "bundled_glb": "furn_armchair_lounge.glb"
+    },
+    "SAN-SHOWER-GLASS-PARTITION": {
+      "id": "SAN-SHOWER-GLASS-PARTITION",
+      "category": "sanitary",
+      "ifc_class": "IfcSanitaryTerminal",
+      "name": "Vách kính tắm đứng cường lực 10mm không gờ bước + sen tắm mưa âm trần & gương tròn cảm ứng hắt LED chống mờ sương",
+      "bbox_mm": [
+        1100,
+        950,
+        2100
+      ],
+      "clearance_front_mm": 600,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "bundled_accessories": [
+        "Kính cường lực 10mm nẹp Inox 304 mạ PVD",
+        "Gương tròn Ø700 sấy chống mờ"
+      ],
+      "price_vnd_demo": 9600000
+    },
+    "LIFT-HOME-GLASS-450KG": {
+      "id": "LIFT-HOME-GLASS-450KG",
+      "category": "elevator",
+      "ifc_class": "IfcFurniture",
+      "name": "Thang máy gia đình vách kính cường lực 360° không hố pit (450kg, cửa tự động 900mm tiếp cận xe lăn Người cao tuổi lên Phòng Thờ T2)",
+      "bbox_mm": [
+        1600,
+        1600,
+        2500
+      ],
+      "clearance_front_mm": 1200,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "work_installed",
+      "bundled_accessories": [
+        "Khung hợp kim nhôm/thép mạ PVD vách kính an toàn 4 mặt",
+        "Bộ cứu hộ tự động ARD mất điện về tầng gần nhất",
+        "Tay vịn & bảng nút nổi chữ Braille + điện thoại khẩn cấp"
+      ],
+      "price_vnd_demo": 320000000
+    },
+    "LIFT-DUMBWAITER-50KG": {
+      "id": "LIFT-DUMBWAITER-50KG",
+      "category": "elevator",
+      "ifc_class": "IfcFurniture",
+      "name": "Thang tời thực phẩm Inox 304 chuyên dụng nhà hàng 50kg (650x650mm, 2-5 điểm dừng, tách luồng bếp FOH/BOH)",
+      "bbox_mm": [
+        650,
+        650,
+        2400
+      ],
+      "clearance_front_mm": 650,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "work_installed",
+      "bundled_accessories": [
+        "Cabin Inox 304 2 khay chia tầng",
+        "Cửa lùa đứng khóa liên động an toàn & chuông báo tầng"
+      ],
+      "price_vnd_demo": 95000000
+    },
+    "LIFT-PASSENGER-1000KG": {
+      "id": "LIFT-PASSENGER-1000KG",
+      "category": "elevator",
+      "ifc_class": "IfcFurniture",
+      "name": "Thang máy tải khách tốc độ cao tòa nhà thương mại 1000kg - 15 người (cửa tự động 1100mm, tích hợp ARD & Access Control)",
+      "bbox_mm": [
+        2200,
+        2300,
+        2800
+      ],
+      "clearance_front_mm": 1800,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "work_installed",
+      "bundled_accessories": [
+        "Động cơ không hộp số tiết kiệm điện",
+        "Bộ cứu hộ tự động ARD & liên lạc khẩn cấp Intercom 3 chiều"
+      ],
+      "price_vnd_demo": 780000000
+    },
+    "LIFT-SERVICE-FIRE-1350KG": {
+      "id": "LIFT-SERVICE-FIRE-1350KG",
+      "category": "elevator",
+      "ifc_class": "IfcFurniture",
+      "name": "Thang máy tải hàng & chữa cháy chuyên dụng 1350kg (QCVN 06:2022/BXD, buồng chống cháy EI120 & nguồn ưu tiên ATS)",
+      "bbox_mm": [
+        2300,
+        2500,
+        2800
+      ],
+      "clearance_front_mm": 1800,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "work_installed",
+      "bundled_accessories": [
+        "Chế độ ưu tiên lực lượng PCCC Fireman Lift",
+        "Cửa tầng chống cháy chịu lửa EI120"
+      ],
+      "price_vnd_demo": 920000000
+    },
+    "LIGHT-ATRIUM-CHANDELIER-DROP": {
+      "id": "LIGHT-ATRIUM-CHANDELIER-DROP",
+      "category": "lighting",
+      "ifc_class": "IfcLightFixture",
+      "name": "Đèn thả thông tầng giếng thang thủy tinh thổi thủ công 5 tầng ánh sáng ấm 2700K CRI>=95",
+      "bbox_mm": [
+        720,
+        720,
+        2100
+      ],
+      "clearance_front_mm": 0,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 16500000
+    },
+    "FURN-OFFICE-MEETING-8SEAT": {
+      "id": "FURN-OFFICE-MEETING-8SEAT",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Bàn họp điều hành Hạng A gỗ óc chó kèm hộp điện âm 2800x1200mm & 8 ghế da công thái học",
+      "bbox_mm": [
+        2800,
+        1200,
+        750
+      ],
+      "clearance_front_mm": 750,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 34500000,
+      "bundled_glb": "furn_office_meeting_8seat.glb"
+    },
+    "FURN-LOBBY-RECEPTION-3200": {
+      "id": "FURN-LOBBY-RECEPTION-3200",
+      "category": "millwork_builtin",
+      "ifc_class": "IfcFurniture",
+      "name": "Quầy lễ tân đại sảnh tòa nhà Hạng A ốp đá thạch anh vân mây & lam gỗ hắt LED 3200x900mm",
+      "bbox_mm": [
+        3200,
+        900,
+        1050
+      ],
+      "clearance_front_mm": 1200,
+      "bundled_glb": "furn_lobby_reception_3200.glb",
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "contractor_or_owner_supply",
+      "price_vnd_demo": 48500000
+    },
+    "FURN-LOBBY-LOUNGE-SET": {
+      "id": "FURN-LOBBY-LOUNGE-SET",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Cụm sofa tiếp khách đại sảnh tòa nhà (2 sofa đối xứng + bàn trà mặt đá 2400x1800mm)",
+      "bbox_mm": [
+        2400,
+        1800,
+        780
+      ],
+      "clearance_front_mm": 800,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 32000000
+    },
+    "FURN-BEDROOM-DESK-1200": {
+      "id": "FURN-BEDROOM-DESK-1200",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Bàn làm việc / bàn trang điểm phòng ngủ gỗ sồi 1200x600mm kèm ghế tựa",
+      "bbox_mm": [
+        1200,
+        600,
+        750
+      ],
+      "clearance_front_mm": 750,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 7800000,
+      "bundled_glb": "furn_bedroom_desk_1200.glb"
+    }
+  }
+}

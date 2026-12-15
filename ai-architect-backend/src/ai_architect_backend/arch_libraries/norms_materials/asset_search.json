@@ -1,0 +1,712 @@
+{
+  "library": "asset_search",
+  "version": "2026.12.09",
+  "_note": "Tìm mẫu 3D/vật liệu trước khi vẽ khối thủ tục. Thứ tự nguồn, từ đồng nghĩa Việt-Anh, ánh xạ SKU -> nhóm mẫu đều là dữ liệu: văn phòng ghi đè bằng <office_dir>/asset_search.json (khoá trùng thì thay). Chỉ nguồn có giấy phép đã duyệt trong archviz_asset_catalog.license_by_provider mới được nhập tự động; mẫu nhập vẫn ghi tên người chọn.",
+  "providers": {
+    "_note": "order = thứ tự hiển thị kết quả. local = kho đã duyệt trên máy (gồm kho văn phòng đã nhập). Tắt nguồn trực tuyến: enabled=false.",
+    "order": [
+      "local",
+      "polyhaven",
+      "blenderkit",
+      "ambientcg"
+    ],
+    "thumbnail_hosts": [
+      "cdn.polyhaven.com",
+      "acg-media.struffelproductions.com",
+      "public.blenderkit.com"
+    ],
+    "thumbnail_max_kb": 600,
+    "polyhaven": {
+      "enabled": true,
+      "kinds": {
+        "model_3d": "models",
+        "pbr_texture": "textures",
+        "hdri_sky": "hdris"
+      },
+      "index_max_age_hours": 24
+    },
+    "ambientcg": {
+      "enabled": true,
+      "kinds": {
+        "pbr_texture": "Material"
+      },
+      "limit": 30
+    },
+    "blenderkit": {
+      "_note": "BlenderKit (2026-12-10): chỉ mẫu MIỄN PHÍ, giấy phép royalty_free hoặc cc_zero. Điều khoản (blendkit.com/terms-and-conditions-2021 §5.4): được dùng thương mại trong ảnh/video, CẤM phát tán file mẫu riêng -> bản ghi giấy phép redistribute_model=false: chỉ render, tự gỡ khỏi .glb/.blend bàn giao. API cho phép (§1.3) nhưng không được gây quá tải (§7.7, §7.10): mỗi từ khoá tìm 1 lần/ngày (cache), tải mẫu 1 lần rồi giữ trong kho.",
+      "enabled": true,
+      "api": "https://www.blenderkit.com/api/v1",
+      "download_hosts": [
+        "assets.blendkit.com",
+        "assets.blenderkit.com",
+        "www.blenderkit.com"
+      ],
+      "licenses": [
+        "royalty_free",
+        "cc_zero"
+      ],
+      "model_styles": [
+        "realistic"
+      ],
+      "production_levels": [
+        "finished"
+      ],
+      "max_faces": 400000,
+      "page_size": 40,
+      "query_max_age_hours": 24
+    }
+  },
+  "vi_en": {
+    "bàn": [
+      "table"
+    ],
+    "bàn ăn": [
+      "dining table",
+      "table"
+    ],
+    "bàn trà": [
+      "coffee table",
+      "table"
+    ],
+    "bàn làm việc": [
+      "desk",
+      "table"
+    ],
+    "ghế": [
+      "chair",
+      "seating"
+    ],
+    "ghế đẩu": [
+      "stool"
+    ],
+    "ghế quầy": [
+      "bar stool",
+      "stool"
+    ],
+    "sofa": [
+      "sofa",
+      "couch"
+    ],
+    "ghế bành": [
+      "armchair"
+    ],
+    "giường": [
+      "bed"
+    ],
+    "tủ": [
+      "cabinet",
+      "wardrobe",
+      "drawer"
+    ],
+    "kệ": [
+      "shelf",
+      "shelves"
+    ],
+    "tủ sách": [
+      "bookshelf",
+      "shelf"
+    ],
+    "đèn": [
+      "lamp",
+      "light",
+      "lighting"
+    ],
+    "đèn thả": [
+      "pendant",
+      "hanging lamp"
+    ],
+    "đèn chùm": [
+      "chandelier"
+    ],
+    "đèn bàn": [
+      "table lamp"
+    ],
+    "đèn sàn": [
+      "floor lamp"
+    ],
+    "đèn đường": [
+      "street lamp"
+    ],
+    "cây": [
+      "plant",
+      "tree"
+    ],
+    "cây cảnh": [
+      "potted plant",
+      "plant"
+    ],
+    "chậu cây": [
+      "potted plant",
+      "planter",
+      "pot"
+    ],
+    "cây xanh": [
+      "tree",
+      "plant"
+    ],
+    "bụi cây": [
+      "shrub",
+      "bush"
+    ],
+    "cỏ": [
+      "grass"
+    ],
+    "dương xỉ": [
+      "fern"
+    ],
+    "hoa": [
+      "flower",
+      "flowers"
+    ],
+    "xương rồng": [
+      "cactus",
+      "succulent"
+    ],
+    "cọ": [
+      "palm"
+    ],
+    "bình": [
+      "vase",
+      "jug"
+    ],
+    "lọ hoa": [
+      "vase"
+    ],
+    "ấm trà": [
+      "tea set",
+      "teapot"
+    ],
+    "bát": [
+      "bowl"
+    ],
+    "đĩa": [
+      "plate"
+    ],
+    "cốc": [
+      "cup",
+      "mug"
+    ],
+    "sách": [
+      "books"
+    ],
+    "gối": [
+      "pillow",
+      "cushion"
+    ],
+    "thảm": [
+      "rug",
+      "carpet"
+    ],
+    "rèm": [
+      "curtain"
+    ],
+    "tranh": [
+      "painting",
+      "frame"
+    ],
+    "gương": [
+      "mirror"
+    ],
+    "đồng hồ": [
+      "clock"
+    ],
+    "bồn cầu": [
+      "toilet"
+    ],
+    "lavabo": [
+      "sink",
+      "basin"
+    ],
+    "chậu rửa": [
+      "sink",
+      "basin"
+    ],
+    "bồn tắm": [
+      "bathtub"
+    ],
+    "tủ lạnh": [
+      "fridge",
+      "refrigerator"
+    ],
+    "bếp": [
+      "stove",
+      "kitchen"
+    ],
+    "xe máy": [
+      "motorbike",
+      "motorcycle",
+      "scooter"
+    ],
+    "xe đạp": [
+      "bicycle"
+    ],
+    "người": [
+      "person",
+      "people",
+      "human"
+    ],
+    "gỗ": [
+      "wood",
+      "wooden"
+    ],
+    "đá": [
+      "stone",
+      "rock"
+    ],
+    "đá cẩm thạch": [
+      "marble"
+    ],
+    "gạch": [
+      "tile",
+      "brick"
+    ],
+    "vải": [
+      "fabric"
+    ],
+    "mây": [
+      "rattan",
+      "wicker"
+    ],
+    "tre": [
+      "bamboo"
+    ],
+    "kim loại": [
+      "metal"
+    ],
+    "kính": [
+      "glass"
+    ],
+    "bê tông": [
+      "concrete"
+    ],
+    "trần": [
+      "ceiling"
+    ],
+    "sàn": [
+      "floor"
+    ],
+    "tường": [
+      "wall",
+      "plaster"
+    ]
+  },
+  "category_terms": {
+    "_note": "Nhóm mẫu của cadfabric -> từ khoá tìm trên nguồn trực tuyến + nhóm của nguồn (Poly Haven categories). Dùng khi tìm mẫu cho một ô trong phương án và khi gợi ý nhóm lúc nhập mẫu.",
+    "furniture.dining_table": {
+      "terms": [
+        "dining table",
+        "table"
+      ],
+      "polyhaven_categories": [
+        "table"
+      ],
+      "exclude_terms": [
+        "set",
+        "chairs",
+        "chair",
+        "with chair"
+      ]
+    },
+    "furniture.round_table": {
+      "terms": [
+        "round table",
+        "table"
+      ],
+      "polyhaven_categories": [
+        "table"
+      ],
+      "exclude_terms": [
+        "set",
+        "chairs",
+        "chair",
+        "with chair"
+      ]
+    },
+    "furniture.coffee_table": {
+      "terms": [
+        "coffee table",
+        "low table",
+        "table"
+      ],
+      "polyhaven_categories": [
+        "table"
+      ],
+      "exclude_terms": [
+        "set",
+        "chairs",
+        "chair",
+        "with chair"
+      ]
+    },
+    "furniture.desk": {
+      "terms": [
+        "desk",
+        "office table"
+      ],
+      "polyhaven_categories": [
+        "table",
+        "office"
+      ]
+    },
+    "furniture.dining_chair": {
+      "terms": [
+        "chair",
+        "dining chair"
+      ],
+      "polyhaven_categories": [
+        "seating"
+      ]
+    },
+    "furniture.stool": {
+      "terms": [
+        "stool"
+      ],
+      "polyhaven_categories": [
+        "seating"
+      ]
+    },
+    "furniture.sofa": {
+      "terms": [
+        "sofa",
+        "couch"
+      ],
+      "polyhaven_categories": [
+        "seating"
+      ]
+    },
+    "furniture.armchair": {
+      "terms": [
+        "armchair",
+        "lounge chair"
+      ],
+      "polyhaven_categories": [
+        "seating"
+      ]
+    },
+    "furniture.bed": {
+      "terms": [
+        "bed"
+      ],
+      "polyhaven_categories": [
+        "bed"
+      ]
+    },
+    "furniture.cabinet": {
+      "terms": [
+        "cabinet",
+        "drawer",
+        "sideboard"
+      ],
+      "polyhaven_categories": [
+        "shelves",
+        "furniture"
+      ]
+    },
+    "furniture.shelf": {
+      "terms": [
+        "shelf",
+        "bookshelf"
+      ],
+      "polyhaven_categories": [
+        "shelves"
+      ]
+    },
+    "lighting.pendant": {
+      "terms": [
+        "pendant",
+        "hanging lamp",
+        "lantern"
+      ],
+      "polyhaven_categories": [
+        "lighting"
+      ]
+    },
+    "lighting.chandelier": {
+      "terms": [
+        "chandelier",
+        "hanging lamp"
+      ],
+      "polyhaven_categories": [
+        "lighting"
+      ]
+    },
+    "lighting.table_lamp": {
+      "terms": [
+        "table lamp",
+        "desk lamp"
+      ],
+      "polyhaven_categories": [
+        "lighting"
+      ]
+    },
+    "lighting.floor_lamp": {
+      "terms": [
+        "floor lamp"
+      ],
+      "polyhaven_categories": [
+        "lighting"
+      ]
+    },
+    "vegetation.indoor_pot": {
+      "terms": [
+        "potted plant",
+        "plant",
+        "pot"
+      ],
+      "polyhaven_categories": [
+        "potted plants",
+        "plants"
+      ]
+    },
+    "vegetation.planter_band": {
+      "terms": [
+        "plant",
+        "fern",
+        "shrub"
+      ],
+      "polyhaven_categories": [
+        "plants"
+      ]
+    },
+    "vegetation.shrub": {
+      "terms": [
+        "shrub",
+        "bush"
+      ],
+      "polyhaven_categories": [
+        "plants",
+        "nature"
+      ]
+    },
+    "vegetation.tree": {
+      "terms": [
+        "tree"
+      ],
+      "polyhaven_categories": [
+        "trees"
+      ]
+    },
+    "context.street_tree": {
+      "terms": [
+        "tree"
+      ],
+      "polyhaven_categories": [
+        "trees"
+      ]
+    },
+    "context.street_lamp": {
+      "terms": [
+        "street lamp",
+        "lamp post"
+      ],
+      "polyhaven_categories": [
+        "lighting",
+        "structures"
+      ]
+    },
+    "prop.tableware": {
+      "terms": [
+        "plate",
+        "bowl",
+        "jug",
+        "cup"
+      ],
+      "polyhaven_categories": [
+        "dishes",
+        "food"
+      ]
+    },
+    "prop.ceramic_decor": {
+      "terms": [
+        "vase",
+        "pot",
+        "ceramic"
+      ],
+      "polyhaven_categories": [
+        "vases",
+        "decorative"
+      ]
+    },
+    "prop.books": {
+      "terms": [
+        "books"
+      ],
+      "polyhaven_categories": [
+        "books"
+      ]
+    },
+    "prop.decor": {
+      "terms": [
+        "decorative",
+        "decor"
+      ],
+      "polyhaven_categories": [
+        "decorative",
+        "wall decoration"
+      ]
+    },
+    "sanitary.toilet": {
+      "terms": [
+        "toilet"
+      ],
+      "polyhaven_categories": []
+    },
+    "sanitary.basin": {
+      "terms": [
+        "sink",
+        "basin"
+      ],
+      "polyhaven_categories": []
+    },
+    "appliance.kitchen": {
+      "terms": [
+        "stove",
+        "fridge",
+        "kitchen"
+      ],
+      "polyhaven_categories": [
+        "appliances"
+      ]
+    },
+    "people.pedestrian": {
+      "terms": ["man", "woman", "person", "pedestrian", "scan"],
+      "polyhaven_categories": ["people"],
+      "exclude_terms": ["anime", "cartoon", "fantasy", "elf", "warrior", "knight", "robot", "zombie", "monster", "alien", "skeleton", "stylized", "character rig", "dragon", "soldier", "wizard", "mage", "demon", "hero", "dummy", "mannequin", "child", "kid", "baby", "arms up", "hands up", "waving", "sitting", "seated", "running", "jumping", "crouch", "kneeling", "dancing", "pointing", "t pose"]
+    },
+    "vehicle.motorbike": {
+      "terms": ["vespa", "scooter", "motorbike", "motorcycle"],
+      "polyhaven_categories": ["vehicles"],
+      "exclude_terms": ["helmet", "toy", "wheel", "engine", "part", "handlebar", "mirror", "tire", "bicycle", "bike rack", "racing", "chopper", "sidecar", "kit", "lego", "wrecked"]
+    },
+    "_exclude_note": "exclude_terms: từ trong TÊN mẫu làm mẫu không hợp ô này (vd bàn: 'set'/'chairs' = bàn kèm ghế, ghế đã do luật khác đặt)."
+  },
+  "category_fill": {
+    "_note": "Tự lấp nhóm còn thiếu (2026-12-10): trước khi dựng cảnh, mỗi nhóm mà luật dữ liệu đòi (archviz_rules.street_dressing.items, street_life.items) nhưng kho chưa có mẫu duyệt thì tìm trên nguồn trực tuyến, LỌC theo từ khoá tên + tag + kích thước thật (height_m / length_m trong từng mục luật), nhập mẫu đầu tiên đạt. Không đạt: nhóm ở lại sổ thiếu mẫu, không dựng giả. Tắt: enabled=false.",
+    "enabled": true,
+    "try_max": 4,
+    "by": "máy tự lấp",
+    "per_category": {
+      "people.pedestrian": {"queries": ["man", "woman", "photogrammetry person", "scan person"], "require_tags_any": []},
+      "vehicle.motorbike": {"queries": ["vespa", "scooter", "motorbike"], "require_tags_any": []}
+    }
+  },
+  "sku_category": {
+    "_note": "SKU (khớp chuỗi con, luật đầu tiên khớp được dùng) -> nhóm mẫu để tìm mẫu thay hình cho cả món đồ. Không có trong đây: dashboard vẫn cho tìm, người chọn nhóm.",
+    "rules": [
+      {
+        "sku_contains": "VIP-ROUND",
+        "category": "furniture.round_table"
+      },
+      {
+        "sku_contains": "DINING-TABLE",
+        "category": "furniture.dining_table"
+      },
+      {
+        "sku_contains": "TEA-LOWTABLE",
+        "category": "furniture.coffee_table"
+      },
+      {
+        "sku_contains": "COFFEE",
+        "category": "furniture.coffee_table"
+      },
+      {
+        "sku_contains": "DESK",
+        "category": "furniture.desk"
+      },
+      {
+        "sku_contains": "SOFA",
+        "category": "furniture.sofa"
+      },
+      {
+        "sku_contains": "BED",
+        "category": "furniture.bed"
+      },
+      {
+        "sku_contains": "WARDROBE",
+        "category": "furniture.cabinet"
+      },
+      {
+        "sku_contains": "CABINET",
+        "category": "furniture.cabinet"
+      },
+      {
+        "sku_contains": "CONSOLE",
+        "category": "furniture.cabinet"
+      },
+      {
+        "sku_contains": "SHELF",
+        "category": "furniture.shelf"
+      },
+      {
+        "sku_contains": "DISPLAY",
+        "category": "furniture.shelf"
+      },
+      {
+        "sku_contains": "CHANDELIER",
+        "category": "lighting.chandelier"
+      },
+      {
+        "sku_contains": "PENDANT",
+        "category": "lighting.pendant"
+      },
+      {
+        "sku_contains": "TOILET",
+        "category": "sanitary.toilet"
+      },
+      {
+        "sku_contains": "BASIN",
+        "category": "sanitary.basin"
+      },
+      {
+        "sku_contains": "KIT-",
+        "category": "appliance.kitchen"
+      }
+    ]
+  },
+  "fixture_choice": {
+    "_note": "Người chọn một mẫu thay hình cho cả món đồ (theo phần tử hoặc theo SKU). Chỉ đổi HÌNH trong ảnh render, BOQ/IFC vẫn theo SKU. Mẫu phải gần kích thước SKU: tỷ lệ cạnh lớn mặt bằng mẫu / ô thủ tục trong [min, max], không thì giữ khối thủ tục và ghi lý do. Trần max_* = giới hạn cổng G13 (archviz_rules.gates.design_furniture_fidelity) để mẫu đã qua đây không trượt G13. exclude_parts_regex: phần của món đồ do luật khác thay (ghế quanh bàn) không bị gộp vào.",
+    "min_footprint_ratio": 0.75,
+    "max_footprint_ratio": 1.1,
+    "max_height_ratio": 1.15,
+    "min_height_ratio": 0.8,
+    "by_category": {
+      "_note": "Ngưỡng riêng theo nhóm (khớp tiền tố, khoá dài nhất thắng). Đèn treo: chiều dài dây thả khác nhau nhiều nên cho thấp hơn; trần cao vẫn theo G13.",
+      "lighting.": {
+        "min_height_ratio": 0.4,
+        "min_footprint_ratio": 0.6,
+        "fit": "scale_within",
+        "scale_range": [0.4, 1.6],
+        "_fit_note": "2026-12-10: đèn là đồ trang trí, kích thước do SKU quy định -> co đều mẫu về vừa ô (mặt bằng <= 1.0, cao <= max_height_ratio = trần G13). Lần trước đèn mây BlenderKit 686 mm bị loại vì ô Ø420 nên tầng 3 còn khối vẽ."
+      },
+      "vegetation.": {
+        "min_height_ratio": 0.6
+      }
+    },
+    "exclude_parts_regex": "(?:Vip)?Ch(?:Seat|Leg|Back|Cane)?_",
+    "default_yaw_deg": 0,
+    "suggest_min_match": 2.5,
+    "suggest_min_match_help": "Gợi ý tự động chỉ đưa mẫu vừa kích thước VÀ khớp từ khóa (tên/tag: 2.5–3 điểm mỗi từ; chỉ trùng nhóm rộng của nhà cung cấp = 0). Tìm thủ công không dùng ngưỡng này.",
+    "suggest_needs_head_term": true,
+    "suggest_needs_head_term_help": "Gợi ý phải khớp TỪ KHÓA CHÍNH của nhóm (từ đầu trong category_terms, vd 'round table'), không chỉ một từ chung như 'table'.",
+    "auto_choose": true,
+    "auto_choose_help": "Ưu tiên mẫu thật hơn khối vẽ: trước khi dựng cảnh, mỗi loại đồ chưa ai chọn được máy tự lấy gợi ý tốt nhất (vừa kích thước + khớp từ khóa), tải về và ghi là 'máy tự chọn'. Lựa chọn của người (kể cả 'giữ khối vẽ') luôn được giữ. false = chỉ dùng mẫu khi người chọn.",
+    "exclude_name_terms": [
+      "dirty",
+      "broken",
+      "damaged",
+      "abandoned",
+      "destroyed",
+      "rusty",
+      "old",
+      "dusty",
+      "burnt",
+      "ruined",
+      "toy",
+      "miniature",
+      "lowpoly",
+      "low poly"
+    ],
+    "exclude_name_terms_help": "Mẫu có tên chứa các từ này không bao giờ được máy tự chọn (2026-12-10: 'Dirty Toilet' được gợi ý cho WC nhà hàng). Người vẫn chọn tay được.",
+    "auto_try_max": 3
+  }
+}
