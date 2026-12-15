@@ -263,7 +263,38 @@ def _add_curved_corner_slab(col, name, cx, cy, cz, sx, sy, sz, corner_r, corners
     return obj
 
 
-def _add_cyl(col, name, cx, cy, cz, rt, rb, h, radial, mat, rot_x=0.0, rot_z=0.0):
+def _add_organic_canopy(col, name, cx, cy, cz, rad, h, mat):
+    """Build lightweight 3-lobe smooth organic foliage canopy for realistic architectural trees."""
+    mesh = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    rx = max(0.32, rad)
+    ry = max(0.35, h * 0.42)
+    lobes = (
+        (0.0, 0.0, h * 0.08, rx, ry),
+        (-rx * 0.36, rx * 0.22, -h * 0.10, rx * 0.78, ry * 0.76),
+        (rx * 0.34, -rx * 0.20, -h * 0.06, rx * 0.74, ry * 0.74),
+    )
+    for ox, oy, oz, lr, lry in lobes:
+        res = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)
+        for v in res["verts"]:
+            jitter = 1.0 + 0.14 * math.sin(v.co.x * 5.3 + v.co.y * 4.1 + v.co.z * 3.7)
+            v.co.x = v.co.x * lr * jitter + ox
+            v.co.y = v.co.y * lr * jitter + oy
+            v.co.z = v.co.z * lry * jitter + oz
+    bm.to_mesh(mesh)
+    bm.free()
+    for p in mesh.polygons:
+        p.use_smooth = True
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = _to_b(cx, cy, cz)
+    obj.data.materials.append(mat)
+    _link_obj(obj, col)
+
+
+def _add_cyl(col, name, cx, cy, cz, rt, rb, h, radial, mat, rot_x=0.0, rot_z=0.0, mat_kind=""):
+    if mat_kind == "foliage" and h >= 0.45 and max(rt, rb) >= 0.30:
+        _add_organic_canopy(col, name, cx, cy, cz, max(rt, rb), h, mat)
+        return
     mesh = bpy.data.meshes.new(name)
     bm = bmesh.new()
     bmesh.ops.create_cone(
@@ -553,7 +584,7 @@ def _setup_world_and_lights(sc, mode: str, pcore: dict[str, float], floors: int,
         sun_data.color = (1.0, 0.96, 0.90)
         sun_obj.rotation_euler = Euler((math.radians(48), 0.0, math.radians(-38)), "XYZ")
 
-    sc.view_settings.exposure = -0.35 if mode == "daylight" else 0.0
+    sc.view_settings.exposure = -0.85 if mode == "daylight" else (-0.15 if mode == "sunset" else 0.0)
 
     nt.links.new(sky.outputs["Color"], bg.inputs["Color"])
     nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
@@ -655,9 +686,38 @@ def main():
             mat_cache[mk] = _make_mat(f"Mat_{mk}", mk, "#F2EEE7")
         return mat_cache[mk]
 
-    # Clean matte studio ground seated flush beneath yard_turf
+    # Clean matte studio ground seated flush beneath yard_turf + front architectural sidewalk & road apron
     ground_mat = _make_mat("StudioGround", "stone", "#78808A")
     _add_box(col, "StudioGround", 0.0, -0.29, 0.0, 80.0, 0.30, 80.0, ground_mat, mat_kind="stone", allow_bevel=False)
+
+    bounds_pre = bp.get("bounds") or {"min": [-5, 0, -6], "max": [5, 7, 6]}
+    front_z = float((bounds_pre.get("max") or [5, 7, 6])[2])
+    span_x_pre = max(8.0, float((bounds_pre.get("max") or [5])[0]) - float((bounds_pre.get("min") or [-5])[0]))
+    sidewalk_mat = _make_mat("StreetSidewalk", "stone", "#AEB4BC")
+    road_mat = _make_mat("StreetAsphalt", "stone", "#464C54")
+    curb_mat = _make_mat("StreetCurb", "stone", "#C5C9CE")
+    apron_w = max(24.0, span_x_pre + 14.0)
+    _add_box(col, "StreetSidewalk", 0.0, -0.055, front_z + 1.05, apron_w, 0.11, 2.0, sidewalk_mat, mat_kind="stone", allow_bevel=False)
+    _add_box(col, "StreetCurb", 0.0, -0.04, front_z + 2.10, apron_w, 0.12, 0.14, curb_mat, mat_kind="stone", allow_bevel=False)
+    _add_box(col, "StreetAsphalt", 0.0, -0.08, front_z + 4.70, apron_w, 0.08, 5.1, road_mat, mat_kind="stone", allow_bevel=False)
+
+    # Subtle architectural Fog Glow glare compositor for realistic warm window/sconce halation
+    try:
+        sc.use_nodes = True
+        ct = sc.node_tree
+        ct.nodes.clear()
+        rl = ct.nodes.new("CompositorNodeRLayers")
+        glare = ct.nodes.new("CompositorNodeGlare")
+        glare.glare_type = "FOG_GLOW"
+        glare.quality = "MEDIUM"
+        glare.threshold = 1.35
+        glare.size = 6
+        glare.mix = -0.65
+        comp = ct.nodes.new("CompositorNodeComposite")
+        ct.links.new(rl.outputs["Image"], glare.inputs["Image"])
+        ct.links.new(glare.outputs["Image"], comp.inputs["Image"])
+    except Exception:
+        sc.use_nodes = False
 
     accent_pts: list[tuple[float, float, float]] = []
     for idx, el in enumerate(elems):
@@ -673,6 +733,7 @@ def main():
                 float(el.get("rTop") or 0.2), float(el.get("rBot") or 0.2),
                 float(el.get("h") or 0.5), int(el.get("radial") or 12), mat,
                 rot_x=float(el.get("rotX") or 0.0), rot_z=float(el.get("rotZ") or 0.0),
+                mat_kind=mk,
             )
         elif kind == "curved_corner_slab":
             s = el.get("size") or [4.0, 0.24, 4.0]
@@ -743,10 +804,26 @@ def main():
         shot06_pos = [cx + sx * 0.24, fy1 + 1.48, part_z - 0.32]
         shot06_tgt = [cx - sx * 0.10, fy1 + 0.80, cz - sz * 0.32]
 
+    style_id = str(
+        ((spec.get("architectural_plan") or {}).get("style_id"))
+        or (((spec.get("template_3d_context") or {}).get("ai_synthesis") or {}).get("style_id"))
+        or "hien_dai"
+    ).lower()
+    hero_light_mode = "sunset" if style_id in ("indochine", "nhiet_doi", "dia_trung_hai", "nha_vuon_truyen_thong") else "daylight"
+    front_face_z = cz + sz * 0.5
+    hero_dist_z = max((float(bmax[2]) - front_face_z) + 5.5, span_y * 1.48, sx * 1.55, 13.5)
+    hero_eye_pos = [
+        round(cx + max(5.8, span_x * 0.65, span_y * 0.45), 2),
+        round(min(2.6, 1.65 + span_y * 0.05), 2),
+        round(front_face_z + hero_dist_z, 2),
+    ]
+    hero_eye_tgt = [cx, round(max(2.0, span_y * 0.42), 2), round(cz + sz * 0.14, 2)]
+
     shot_defs = [
-        ("01_", "01_facade_standalone.png", "daylight", ext_cam, hero_tgt, 34.0, 0.04),
-        ("02_", "02_axonometric_standalone.png", "sunset", [-hero_pos[0] * 1.20, hero_pos[1] * 1.18, hero_pos[2] * 1.14], hero_tgt, 34.0, 0.03),
-        ("10_", "10_blue_hour_standalone.png", "blue_hour", ext_cam, hero_tgt, 34.0, 0.04),
+        ("00_", "00_hero_photoreal.png", hero_light_mode, hero_eye_pos, hero_eye_tgt, 28.0, 0.08, 1280, 720),
+        ("01_", "01_facade_standalone.png", "daylight", ext_cam, hero_tgt, 34.0, 0.04, 960, 540),
+        ("02_", "02_axonometric_standalone.png", "sunset", [-hero_pos[0] * 1.20, hero_pos[1] * 1.18, hero_pos[2] * 1.14], hero_tgt, 34.0, 0.03, 960, 540),
+        ("10_", "10_blue_hour_standalone.png", "blue_hour", ext_cam, hero_tgt, 34.0, 0.04, 960, 540),
         (
             "05_",
             "05_interior_rerender.png",
@@ -755,6 +832,8 @@ def main():
             [cx - sx * 0.14, fy1 + 0.72, cz + sz * 0.24],
             18.0,
             0.0,
+            960,
+            540,
         ),
         (
             "06_",
@@ -764,14 +843,18 @@ def main():
             shot06_tgt,
             18.0,
             0.0,
+            960,
+            540,
         ),
     ]
 
     os.makedirs(out_dir, exist_ok=True)
     rendered = []
-    for prefix, fname, light_mode, cpos, ctgt, lens, sh_y in shot_defs:
+    for prefix, fname, light_mode, cpos, ctgt, lens, sh_y, res_x, res_y in shot_defs:
         if prefix not in req_shots:
             continue
+        sc.render.resolution_x = res_x
+        sc.render.resolution_y = res_y
         _setup_world_and_lights(sc, light_mode, pcore, floors, fh, accent_pts=accent_pts)
         _point_camera(cam_obj, cpos, ctgt, lens_mm=lens, shift_y=sh_y)
         out_path = os.path.join(out_dir, fname)

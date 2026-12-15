@@ -1123,11 +1123,19 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     !String(spec.building_type || '').toLowerCase().includes('restaurant');
 
   const hasStandalone = Boolean(
-    findFirstExisting(projectDir, [`${revPrefix}/ai_architect/01_facade_standalone.png`])
+    findFirstExisting(projectDir, [
+      `${revPrefix}/ai_architect/00_hero_photoreal.png`,
+      `${revPrefix}/ai_architect/01_facade_standalone.png`,
+    ])
   );
 
   const exteriorCandidates: Array<{ id: string; label: string; paths: string[] }> = hasStandalone
     ? [
+        {
+          id: 'hero-photoreal',
+          label: 'Phối cảnh Kiến trúc chuẩn ảnh chụp · Góc mắt người',
+          paths: [`${revPrefix}/ai_architect/00_hero_photoreal.png`],
+        },
         {
           id: 'facade-standalone',
           label: 'Phối cảnh Ban ngày · Mặt tiền 3D (Cycles)',
@@ -1727,7 +1735,15 @@ export function buildCadFabricPresentationBundle(projectId: string, requestedRev
       building_density_pct: 90,
     },
     assets,
-    aiSynthesis: sanitizePublicAiSynthesis(aiSynthesis),
+    aiSynthesis: (() => {
+      const sanitized = sanitizePublicAiSynthesis(aiSynthesis);
+      const vf = spec.visual_fidelity || sanitized?.visual_fidelity || null;
+      if (!sanitized && !vf) return null;
+      return {
+        ...(sanitized || {}),
+        visualFidelity: vf,
+      };
+    })(),
     cadModel,
     floorplan,
     budget,

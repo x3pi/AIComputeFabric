@@ -16,7 +16,7 @@ def render_blueprint_archviz(
     rev: str = "rev1",
     *,
     samples: int = 20,
-    shots: tuple[str, ...] | list[str] = ("01_", "02_", "10_", "05_", "06_"),
+    shots: tuple[str, ...] | list[str] = ("00_", "01_", "02_", "10_", "05_", "06_"),
     progress_cb=None,
 ) -> dict[str, Any]:
     """Render Cycles + OIDN exterior & interior showcase PNGs inside `revisions/<rev>/ai_architect/`."""

@@ -1938,63 +1938,144 @@ def _build_custom_analyzed_facade(ctx: dict[str, Any]) -> list[dict[str, Any]]:
 
     bay_w = w / bay_count
     is_flush = has_symmetry or has_cornices or portico_col != "none" or wing_layout == "flush"
-    for f in range(1, floors + 1):
-        y0 = 0.20 + (f - 1) * fh
-        z_off = 0.0 if is_flush else (0.32 if f % 2 == 0 else 0.0)
-        for b in range(bay_count):
-            bx = -w * 0.5 + (b + 0.5) * bay_w
-            sub_w = bay_w - (0.18 if bay_count > 1 else 0.0)
-            elems.append(_box("wall", "wall", bx, y0, z_off, sub_w, fh - 0.22, d - 0.35, floor=f))
-            is_entry_door = (f == 1 and (bay_count == 1 or b == bay_count // 2))
-            if win_style == "panoramic":
-                glaze_w = sub_w * 0.74
-                glaze_h = fh - 0.36
-                glaze_y0 = y0
-            elif win_style == "ribbon_horizontal" and not is_entry_door:
-                glaze_w = sub_w * 0.82
-                glaze_h = max(1.1, fh * 0.44)
-                glaze_y0 = y0 + fh * 0.28
-            elif win_style == "vertical_tall" and not is_entry_door:
-                glaze_w = sub_w * 0.42
-                glaze_h = fh * 0.80
-                glaze_y0 = y0 + 0.08
+    raw_floors_spec = bplan.get("floors_spec") if isinstance(bplan.get("floors_spec"), list) else []
+    use_floors_spec = len(raw_floors_spec) > 0 and bool(bplan.get("has_explicit_floors_spec") or bplan.get("use_custom_facade"))
+    fl_spec_map = {
+        int(fs.get("floor") or idx + 1): fs
+        for idx, fs in enumerate(raw_floors_spec)
+        if isinstance(fs, dict)
+    }
+
+    if use_floors_spec:
+        for f in range(1, floors + 1):
+            y0 = 0.20 + (f - 1) * fh
+            fs = fl_spec_map.get(f) or {}
+            setback_m = _clamp(_safe_float(fs.get("setback_m"), 0.0), -0.45, 0.85)
+            cantilever_m = _clamp(_safe_float(fs.get("cantilever_m"), 0.55 if f >= 2 else 0.0), 0.0, 1.35)
+            has_bal = bool(fs.get("has_balcony", f >= 2))
+            curved_l = bool(fs.get("curved_left", curved and f >= 2))
+            curved_r = bool(fs.get("curved_right", curved and f >= 2))
+            z_off = 0.0 if is_flush else (0.28 if f % 2 == 0 else 0.0)
+            d_f = max(4.5, d - 0.35 - max(0.0, setback_m))
+            z_c = z_off - setback_m * 0.5
+            w_f = max(3.6, w - max(0.0, setback_m) * 0.55)
+            elems.append(_box("wall", "wall", 0.0, y0, z_c, w_f, fh - 0.22, d_f, floor=f))
+
+            bays = fs.get("bays") if isinstance(fs.get("bays"), list) and fs["bays"] else [
+                {"x0": round(b / bay_count, 2), "x1": round((b + 1) / bay_count, 2), "kind": "door" if (f == 1 and (bay_count == 1 or b == bay_count // 2)) else "window", "material": "glass"}
+                for b in range(bay_count)
+            ]
+            glaze_z = z_c + d_f * 0.5 + 0.04
+            for bi, bay in enumerate(bays):
+                if not isinstance(bay, dict):
+                    continue
+                bx0 = _clamp(_safe_float(bay.get("x0"), bi / max(1, len(bays))), 0.0, 0.96)
+                bx1 = _clamp(_safe_float(bay.get("x1"), (bi + 1) / max(1, len(bays))), bx0 + 0.08, 1.0)
+                bx = -w_f * 0.5 + ((bx0 + bx1) * 0.5) * w_f
+                bay_span = (bx1 - bx0) * w_f
+                sub_w = max(0.72, bay_span - 0.14)
+                b_kind = str(bay.get("kind") or "window").lower()
+                b_mat = str(bay.get("material") or "glass").lower()
+                if b_kind == "louver_screen":
+                    _add_louvers(elems, bx, y0, glaze_z + 0.36, max(0.68, sub_w * 0.88), fh - 0.22, floor=f, intrinsic=True)
+                elif b_kind == "solid_wall":
+                    panel_mk = b_mat if b_mat in ("stone", "wood") else "wall"
+                    elems.append(_box("facade", panel_mk, bx, y0 + 0.05, glaze_z + 0.04, sub_w * 0.90, fh - 0.32, 0.10, floor=f, tag="facade_accent_panel"))
+                else:
+                    is_door = b_kind == "door" or (f == 1 and len(bays) == 1)
+                    is_arch_b = b_kind == "arch_window" or bool(bay.get("has_arch"))
+                    b_win_style = "arched_classic" if is_arch_b else win_style
+                    if b_win_style == "panoramic":
+                        glaze_w, glaze_h, glaze_y0 = sub_w * 0.78, fh - 0.36, y0
+                    elif b_win_style == "ribbon_horizontal" and not is_door:
+                        glaze_w, glaze_h, glaze_y0 = sub_w * 0.82, max(1.1, fh * 0.44), y0 + fh * 0.28
+                    elif b_win_style == "vertical_tall" and not is_door:
+                        glaze_w, glaze_h, glaze_y0 = sub_w * 0.44, fh * 0.80, y0 + 0.08
+                    else:
+                        glaze_w = sub_w * (0.56 if (is_arch_b or has_pilasters) else 0.68)
+                        glaze_h = fh - (0.44 if is_arch_b else 0.38)
+                        glaze_y0 = y0
+                    _add_facade_glazing_bay(
+                        elems, bx, glaze_y0, glaze_z, glaze_w, glaze_h,
+                        floor=f, door=is_door, french_grid=(use_french_grid or is_arch_b), window_style=b_win_style,
+                    )
+                    if is_arch_b or has_arches:
+                        _add_arched_header_trim(elems, bx, glaze_y0, glaze_z + 0.02, glaze_w, glaze_h, floor=f, with_pilasters=has_pilasters, with_arches=is_arch_b)
+                    if f == 1 and bay.get("has_canopy") and portico_col == "none":
+                        _add_canopy_with_soffit(elems, bx, y0 + fh - 0.30, glaze_z + 0.62, min(w_f * 0.86, max(1.5, bay_span * 0.92)), 1.24, floor=1, thickness=0.14, warm_soffit=True, downlights=2, led_strip=True, intrinsic=True)
+                if f >= 2 and bay.get("has_planter"):
+                    _add_planter_vines(elems, bx, y0, z_c + d_f * 0.5 + max(0.30, cantilever_m * 0.65), min(1.8, sub_w * 0.75), floor=f, hanging_vines=has_vines, shrub_count=3)
+
+            slab_z = z_c + (cantilever_m * 0.5 if (f >= 2 and has_bal) else 0.0)
+            slab_d = d_f + (cantilever_m if (f >= 2 and has_bal) else 0.08)
+            slab_w = w_f + (0.04 if (f == 1 or curved_l or curved_r) else 0.10)
+            if (curved_l or curved_r) and f >= 2:
+                elems.append(_curved_slab("slab", "slab", 0.0, y0 + fh - 0.22, slab_z, slab_w, 0.22, slab_d, floor=f, corner_r=min(0.95, w_f * 0.20), right_front=curved_r or curved_l, right_back=False))
             else:
-                glaze_w = sub_w * (0.52 if (has_arches or has_pilasters) else 0.62)
-                glaze_h = fh - (0.44 if has_arches else 0.38)
-                glaze_y0 = y0
-            glaze_z = z_off + (d - 0.35) * 0.5 + 0.04
-            _add_facade_glazing_bay(
-                elems,
-                bx,
-                glaze_y0,
-                glaze_z,
-                glaze_w,
-                glaze_h,
-                floor=f,
-                door=is_entry_door,
-                french_grid=use_french_grid,
-                window_style=win_style,
-            )
-            if has_arches:
-                _add_arched_header_trim(elems, bx, glaze_y0, glaze_z + 0.02, glaze_w, glaze_h, floor=f, with_pilasters=has_pilasters)
-            slab_z = z_off + (0.35 if f >= 2 else 0.0)
-            slab_d = (d + 0.5) if f >= 2 else (d - 0.25)
-            slab_w = sub_w if (curved and f >= 2) else (sub_w + 0.10 if f >= 2 else sub_w + 0.04)
-            if curved and f >= 2:
-                elems.append(_curved_slab("slab", "slab", bx, y0 + fh - 0.22, slab_z, slab_w, 0.22, slab_d, floor=f, corner_r=min(0.95, sub_w * 0.22), right_front=True, right_back=False))
-            else:
-                elems.append(_box("slab", "slab", bx, y0 + fh - 0.22, slab_z, slab_w, 0.22, slab_d, floor=f))
+                elems.append(_box("slab", "slab", 0.0, y0 + fh - 0.22, slab_z, slab_w, 0.22, slab_d, floor=f))
             if f >= 2:
                 if has_warm_soffit:
-                    elems.append(_box("soffit", "soffit", bx, y0 + fh - 0.26, z_off + d * 0.5 + 0.15, sub_w, 0.05, 0.72, floor=f, tag="wood_soffit"))
-                _add_railing(elems, bx, y0, z_off + d * 0.5 + 0.34, sub_w * 0.86, floor=f, style=rail_style)
-                if has_vines or has_planters:
-                    _add_planter_vines(elems, bx, y0, z_off + d * 0.5 + 0.44, sub_w * 0.44, floor=f, hanging_vines=has_vines, shrub_count=3)
-        if has_louvers and f >= 2:
-            if louver_side in ("left", "both"):
-                _add_louvers(elems, -w * 0.5 + w * 0.16, y0, z_off + d * 0.5 + 0.45, max(0.7, w * 0.24), fh - 0.22, floor=f, intrinsic=True)
-            if louver_side in ("right", "both"):
-                _add_louvers(elems, w * 0.5 - w * 0.16, y0, z_off + d * 0.5 + 0.45, max(0.7, w * 0.24), fh - 0.22, floor=f, intrinsic=True)
+                    elems.append(_box("soffit", "soffit", 0.0, y0 + fh - 0.26, z_c + d_f * 0.5 + 0.15, w_f, 0.05, 0.72, floor=f, tag="wood_soffit"))
+                if has_bal:
+                    _add_railing(elems, 0.0, y0, z_c + d_f * 0.5 + max(0.24, cantilever_m * 0.72), w_f * 0.88, floor=f, style=rail_style)
+    else:
+        for f in range(1, floors + 1):
+            y0 = 0.20 + (f - 1) * fh
+            z_off = 0.0 if is_flush else (0.32 if f % 2 == 0 else 0.0)
+            for b in range(bay_count):
+                bx = -w * 0.5 + (b + 0.5) * bay_w
+                sub_w = bay_w - (0.18 if bay_count > 1 else 0.0)
+                elems.append(_box("wall", "wall", bx, y0, z_off, sub_w, fh - 0.22, d - 0.35, floor=f))
+                is_entry_door = (f == 1 and (bay_count == 1 or b == bay_count // 2))
+                if win_style == "panoramic":
+                    glaze_w = sub_w * 0.74
+                    glaze_h = fh - 0.36
+                    glaze_y0 = y0
+                elif win_style == "ribbon_horizontal" and not is_entry_door:
+                    glaze_w = sub_w * 0.82
+                    glaze_h = max(1.1, fh * 0.44)
+                    glaze_y0 = y0 + fh * 0.28
+                elif win_style == "vertical_tall" and not is_entry_door:
+                    glaze_w = sub_w * 0.42
+                    glaze_h = fh * 0.80
+                    glaze_y0 = y0 + 0.08
+                else:
+                    glaze_w = sub_w * (0.52 if (has_arches or has_pilasters) else 0.62)
+                    glaze_h = fh - (0.44 if has_arches else 0.38)
+                    glaze_y0 = y0
+                glaze_z = z_off + (d - 0.35) * 0.5 + 0.04
+                _add_facade_glazing_bay(
+                    elems,
+                    bx,
+                    glaze_y0,
+                    glaze_z,
+                    glaze_w,
+                    glaze_h,
+                    floor=f,
+                    door=is_entry_door,
+                    french_grid=use_french_grid,
+                    window_style=win_style,
+                )
+                if has_arches:
+                    _add_arched_header_trim(elems, bx, glaze_y0, glaze_z + 0.02, glaze_w, glaze_h, floor=f, with_pilasters=has_pilasters)
+                slab_z = z_off + (0.35 if f >= 2 else 0.0)
+                slab_d = (d + 0.5) if f >= 2 else (d - 0.25)
+                slab_w = sub_w if (curved and f >= 2) else (sub_w + 0.10 if f >= 2 else sub_w + 0.04)
+                if curved and f >= 2:
+                    elems.append(_curved_slab("slab", "slab", bx, y0 + fh - 0.22, slab_z, slab_w, 0.22, slab_d, floor=f, corner_r=min(0.95, sub_w * 0.22), right_front=True, right_back=False))
+                else:
+                    elems.append(_box("slab", "slab", bx, y0 + fh - 0.22, slab_z, slab_w, 0.22, slab_d, floor=f))
+                if f >= 2:
+                    if has_warm_soffit:
+                        elems.append(_box("soffit", "soffit", bx, y0 + fh - 0.26, z_off + d * 0.5 + 0.15, sub_w, 0.05, 0.72, floor=f, tag="wood_soffit"))
+                    _add_railing(elems, bx, y0, z_off + d * 0.5 + 0.34, sub_w * 0.86, floor=f, style=rail_style)
+                    if has_vines or has_planters:
+                        _add_planter_vines(elems, bx, y0, z_off + d * 0.5 + 0.44, sub_w * 0.44, floor=f, hanging_vines=has_vines, shrub_count=3)
+            if has_louvers and f >= 2:
+                if louver_side in ("left", "both"):
+                    _add_louvers(elems, -w * 0.5 + w * 0.16, y0, z_off + d * 0.5 + 0.45, max(0.7, w * 0.24), fh - 0.22, floor=f, intrinsic=True)
+                if louver_side in ("right", "both"):
+                    _add_louvers(elems, w * 0.5 - w * 0.16, y0, z_off + d * 0.5 + 0.45, max(0.7, w * 0.24), fh - 0.22, floor=f, intrinsic=True)
 
     if portico_col != "none":
         _add_portico_columns(elems, 0.0, 0.20, d * 0.5 + 0.45, w, fh - 0.18, style=portico_col, floor=1)
@@ -2877,7 +2958,7 @@ def compile_template_3d_blueprint(
     roof_kind = _infer_roof_kind(spec, arch_id)
 
     cv_info = ctx_in.get("cv_info") or {}
-    ai_syn = ctx_in.get("ai_synthesis") or {}
+    ai_syn = ctx_in.get("ai_synthesis") or (spec.get("ai_synthesis") if isinstance(spec.get("ai_synthesis"), dict) else {}) or {}
     build_plan = (
         (spec.get("architectural_plan", {}).get("build_plan") if isinstance(spec.get("architectural_plan"), dict) else None)
         or ctx_in.get("build_plan")
@@ -2897,9 +2978,10 @@ def compile_template_3d_blueprint(
 
     if (
         (build_plan.get("use_custom_facade") and not template_id)
+        or (build_plan.get("use_custom_facade") and build_plan.get("has_explicit_floors_spec"))
         or (arch_id not in _ARCHETYPE_BUILDERS)
     ):
-        arch_id = str(build_plan.get("selected_archetype") or arch_id)
+        arch_id = "custom_uploaded_facade" if build_plan.get("use_custom_facade") else str(build_plan.get("selected_archetype") or arch_id)
 
     railing_raw = str(ext.get("railingType") or ext.get("railingStyle") or bp_fc.get("railing_style") or "glass").lower()
     if any(k in railing_raw for k in ("balustrade", "con tiện", "con tien", "lục bình")):
@@ -2978,15 +3060,31 @@ def compile_template_3d_blueprint(
     elems = builder(build_ctx)
 
     # Honor explicit negative overrides from chat/plan updates on top of base archetype
-    if bp_fc.get("has_wood_louvers") is False:
+    # while preserving explicit per-bay features requested in floors_spec.
+    fs_bays = [
+        bay
+        for fs in (build_plan.get("floors_spec") or [])
+        if isinstance(fs, dict)
+        for bay in (fs.get("bays") or [])
+        if isinstance(bay, dict)
+    ]
+    has_fs = bool(build_plan.get("has_explicit_floors_spec"))
+    fs_has_louvers = has_fs and any(str(b.get("kind") or "").lower() == "louver_screen" for b in fs_bays)
+    fs_has_canopy = has_fs and any(bool(b.get("has_canopy")) for b in fs_bays)
+    fs_has_arches = has_fs and any(
+        str(b.get("kind") or "").lower() == "arch_window" or bool(b.get("has_arch"))
+        for b in fs_bays
+    )
+
+    if bp_fc.get("has_wood_louvers") is False and not fs_has_louvers:
         elems = [e for e in elems if e.get("partId") != "louvers"]
-    if bp_fc.get("has_canopy") is False:
+    if bp_fc.get("has_canopy") is False and not fs_has_canopy:
         elems = [e for e in elems if e.get("tag") not in ("cantilever_slab", "canopy", "awning")]
     if "portico_columns" in bp_fc and str(bp_fc.get("portico_columns") or "").lower() == "none":
         elems = [e for e in elems if e.get("tag") != "portico_column"]
     if bp_fc.get("has_cornices") is False:
         elems = [e for e in elems if e.get("tag") != "floor_cornice"]
-    if bp_fc.get("has_arches") is False:
+    if bp_fc.get("has_arches") is False and not fs_has_arches:
         elems = [e for e in elems if e.get("tag") != "arch_trim"]
     if bp_fc.get("has_pergola") is False:
         elems = [e for e in elems if e.get("partId") != "pergola"]
@@ -3241,6 +3339,194 @@ def compile_template_3d_blueprint(
     }
 
 
+def sync_facade_plan_to_bim_spec(spec: dict[str, Any]) -> dict[str, Any]:
+    """Synchronize `build_plan` facade bays, portico columns, balconies, railings & roof metadata back into OpenBIM `spec`."""
+    from .spec_schema import deterministic_ifc_guid
+
+    if not isinstance(spec, dict):
+        return spec
+    arch_plan = spec.get("architectural_plan") if isinstance(spec.get("architectural_plan"), dict) else {}
+    tctx = spec.get("template_3d_context") if isinstance(spec.get("template_3d_context"), dict) else {}
+    ai_syn_spec = spec.get("ai_synthesis") if isinstance(spec.get("ai_synthesis"), dict) else {}
+    bplan = (
+        arch_plan.get("build_plan")
+        if isinstance(arch_plan.get("build_plan"), dict) and arch_plan.get("build_plan")
+        else (
+            tctx.get("build_plan")
+            if isinstance(tctx.get("build_plan"), dict) and tctx.get("build_plan")
+            else (ai_syn_spec.get("build_plan") if isinstance(ai_syn_spec.get("build_plan"), dict) else None)
+        )
+    )
+    if not isinstance(bplan, dict) or not bplan:
+        return spec
+
+    pid = str(spec.get("project_id") or "AA-PROJ")
+    site = spec.get("site") or {}
+    front_sb = float(site.get("front_setback_mm") or 1200)
+    non_roof = [s for s in (spec.get("storeys") or []) if not s.get("is_roof") and str(s.get("id", "")).upper() != "ROOF"]
+    storey_by_idx = {idx + 1: s for idx, s in enumerate(non_roof)}
+    fc = bplan.get("facade_components") if isinstance(bplan.get("facade_components"), dict) else {}
+    broof = bplan.get("roof") if isinstance(bplan.get("roof"), dict) else {}
+    floors_spec = bplan.get("floors_spec") if isinstance(bplan.get("floors_spec"), list) else []
+
+    # 1. Sync roof metadata & overhang
+    if broof.get("roof_kind"):
+        rk = str(broof["roof_kind"]).lower()
+        rt_map = {"japanese": "Mái Nhật", "hip": "Mái Nhật", "thai": "Mái Thái", "flat": "Mái bằng", "gable": "Mái ngói dốc", "mansard": "Mái Mansard", "pergola": "Mái Pergola"}
+        if rt_map.get(rk):
+            spec["roof_type"] = rt_map[rk]
+            spec.setdefault("exterior_config", {})["roof_type"] = rt_map[rk]
+    if broof.get("slope_deg") is not None:
+        sd = _clamp(_safe_float(broof["slope_deg"], 15.0), 0.5, 48.0)
+        spec["roof_slope_pct"] = round(math.tan(math.radians(sd)) * 100.0, 2)
+        spec.setdefault("exterior_config", {})["roof_slope_deg"] = sd
+    if broof.get("overhang_m") is not None:
+        spec.setdefault("exterior_config", {})["roof_overhang_m"] = round(_clamp(_safe_float(broof["overhang_m"], 0.55), 0.15, 1.4), 2)
+
+    # 2. Sync railing styles & balcony depths cleanly
+    rail_style = str(fc.get("railing_style") or "").lower()
+    mapped_rail = {"balustrade": "balustrade", "iron": "iron_baluster", "glass": "tempered_glass"}.get(rail_style, "tempered_glass") if rail_style else ""
+    if mapped_rail:
+        for rl in spec.get("railings") or []:
+            if "STAIR" not in str(rl.get("id") or "").upper():
+                rl["style"] = mapped_rail
+
+    max_cant_m = 0.0
+    if floors_spec:
+        fl_map = {int(fs.get("floor") or idx + 1): fs for idx, fs in enumerate(floors_spec) if isinstance(fs, dict)}
+        for idx, st in storey_by_idx.items():
+            fs = fl_map.get(idx)
+            if not fs or not fs.get("has_balcony"):
+                continue
+            cant_m = _clamp(_safe_float(fs.get("cantilever_m"), 0.0), 0.0, 2.8)
+            if cant_m >= 0.45:
+                max_cant_m = max(max_cant_m, cant_m)
+                target_d_mm = round(_clamp(max(cant_m, 0.85) * 1000.0, 800.0, 2800.0), 1)
+                for sp in spec.get("spaces") or []:
+                    if sp.get("storey_id") == st["id"] and "balcony" in str(sp.get("kind") or "").lower() and isinstance(sp.get("rect_mm"), list) and len(sp["rect_mm"]) >= 4:
+                        sp["rect_mm"][3] = target_d_mm
+            if idx >= 2 and (bplan.get("has_explicit_floors_spec") or bplan.get("use_custom_facade")):
+                existing_bal_rails = [
+                    r for r in (spec.get("railings") or [])
+                    if r.get("storey_id") == st["id"] and "STAIR" not in str(r.get("id") or "").upper()
+                ]
+                if not existing_bal_rails:
+                    rid = f"RAIL-{st['id']}-BALCONY"
+                    bal_len_mm = max(2400.0, float((site.get("width_mm") or 5000)) * 0.82)
+                    spec.setdefault("railings", []).append({
+                        "id": rid,
+                        "ifc_guid": deterministic_ifc_guid(pid, f"RAIL:{rid}"),
+                        "storey_id": st["id"],
+                        "style": mapped_rail or "tempered_glass",
+                        "height_mm": 1050,
+                        "length_mm": round(bal_len_mm, 1),
+                        "status": "ASSUMED",
+                    })
+    if max_cant_m >= 0.45:
+        spec.setdefault("exterior_config", {})["balcony_depth_m"] = round(max_cant_m, 2)
+    elif fc.get("balcony_depth_m") is not None:
+        spec.setdefault("exterior_config", {})["balcony_depth_m"] = round(_clamp(_safe_float(fc.get("balcony_depth_m"), 1.0), 0.45, 2.8), 2)
+
+    # 3. Sync front exterior wall openings (`spec["openings"]`) from explicit `floors_spec` bays
+    if floors_spec and bool(bplan.get("has_explicit_floors_spec") or bplan.get("use_custom_facade")):
+        fl_map = {int(fs.get("floor") or idx + 1): fs for idx, fs in enumerate(floors_spec) if isinstance(fs, dict)}
+        front_walls: dict[str, dict[str, Any]] = {}
+        for idx, st in storey_by_idx.items():
+            sid = st["id"]
+            cands = [
+                w for w in (spec.get("walls") or [])
+                if w.get("storey_id") == sid
+                and w.get("is_exterior")
+                and abs(float(w["start_mm"][1]) - float(w["end_mm"][1])) < 140.0
+                and abs(float(w["end_mm"][0]) - float(w["start_mm"][0])) >= 2200.0
+            ]
+            if cands:
+                fw = min(cands, key=lambda w: float(w["start_mm"][1]))
+                if float(fw["start_mm"][1]) <= front_sb + 1400.0:
+                    front_walls[sid] = fw
+
+        front_wall_ids = {w["id"] for w in front_walls.values()}
+        kept_openings = [o for o in (spec.get("openings") or []) if o.get("host_wall_id") not in front_wall_ids]
+        synced_front_openings: list[dict[str, Any]] = []
+        for idx, st in storey_by_idx.items():
+            sid = st["id"]
+            fw = front_walls.get(sid)
+            fs = fl_map.get(idx)
+            if not fw or not fs:
+                continue
+            wx0 = min(float(fw["start_mm"][0]), float(fw["end_mm"][0]))
+            wx1 = max(float(fw["start_mm"][0]), float(fw["end_mm"][0]))
+            w_len = wx1 - wx0
+            st_h = int(st.get("height_mm") or 3400)
+            bays = fs.get("bays") if isinstance(fs.get("bays"), list) else []
+            last_end = 150
+            for bi, bay in enumerate(bays[:4]):
+                if not isinstance(bay, dict):
+                    continue
+                b_kind = str(bay.get("kind") or "window").lower()
+                if b_kind in ("louver_screen", "solid_wall"):
+                    continue
+                bx0 = _clamp(_safe_float(bay.get("x0"), bi / max(1, len(bays))), 0.0, 0.92)
+                bx1 = _clamp(_safe_float(bay.get("x1"), (bi + 1) / max(1, len(bays))), bx0 + 0.12, 1.0)
+                span_mm = int(round((bx1 - bx0) * w_len))
+                open_w = max(750, min(int(span_mm * 0.76), int(w_len - 300)))
+                center_mm = int(round(((bx0 + bx1) * 0.5) * w_len))
+                off_mm = max(last_end, min(center_mm - open_w // 2, int(w_len - open_w - 150)))
+                if off_mm + open_w > int(w_len - 150):
+                    open_w = max(650, int(w_len - 150 - off_mm))
+                if open_w < 650 or off_mm >= int(w_len - 200):
+                    continue
+                last_end = off_mm + open_w + 150
+                is_door = b_kind == "door" or (idx == 1 and bi == len(bays) // 2 and len(bays) == 1)
+                oid = f"{'D' if is_door else 'W'}-{sid}-FACADE-{bi + 1}"
+                sku_id = "DOOR-SHOP-4PANEL-4200x3000" if is_door else "WIN-REAR-2PANEL-1800x1400"
+                synced_front_openings.append({
+                    "id": oid,
+                    "ifc_guid": deterministic_ifc_guid(pid, f"OPEN:{oid}"),
+                    "storey_id": sid,
+                    "kind": "door" if is_door else "window",
+                    "sku": sku_id,
+                    "host_wall_id": fw["id"],
+                    "offset_mm": off_mm,
+                    "width_mm": open_w,
+                    "height_mm": min(2850, st_h - 450) if is_door else min(1950, max(1200, st_h - 1350)),
+                    "sill_mm": 0 if is_door else 850,
+                    "status": "ASSUMED",
+                })
+        # Preserve original F1 front door fallback if bays somehow produced zero openings on a wall
+        if synced_front_openings:
+            spec["openings"] = synced_front_openings + kept_openings
+
+    # 4. Sync F1 portico entrance columns (`spec["columns"]`)
+    portico_col = str(fc.get("portico_columns") or ("double_square" if fc.get("has_portico") else "none")).lower()
+    cols_clean = [c for c in (spec.get("columns") or []) if not str(c.get("id") or "").startswith("COL-PORTICO-")]
+    if portico_col != "none" and 1 in storey_by_idx:
+        st1 = storey_by_idx[1]
+        cands_f1 = [
+            w for w in (spec.get("walls") or [])
+            if w.get("storey_id") == st1["id"] and w.get("is_exterior") and abs(float(w["start_mm"][1]) - float(w["end_mm"][1])) < 140.0
+        ]
+        fw1 = min(cands_f1, key=lambda w: float(w["start_mm"][1])) if cands_f1 else None
+        if fw1:
+            fx0 = min(float(fw1["start_mm"][0]), float(fw1["end_mm"][0]))
+            fw_w = abs(float(fw1["end_mm"][0]) - float(fw1["start_mm"][0]))
+            fy = float(fw1["start_mm"][1])
+            col_y = max(250.0, fy - 420.0)
+            col_sz = [320, 320] if "classical" in portico_col or "double" in portico_col else [260, 260]
+            for tag_s, frac in (("L", 0.28), ("R", 0.72)):
+                cid = f"COL-PORTICO-{tag_s}"
+                cols_clean.append({
+                    "id": cid,
+                    "ifc_guid": deterministic_ifc_guid(pid, f"COL:{cid}"),
+                    "storey_id": st1["id"],
+                    "center_mm": [round(fx0 + fw_w * frac, 1), round(col_y, 1)],
+                    "size_mm": col_sz,
+                    "status": "ASSUMED",
+                })
+    spec["columns"] = cols_clean
+    return spec
+
+
 def refresh_spec_blueprint_3d(spec: dict[str, Any]) -> dict[str, Any]:
     """Recompile `spec['blueprint_3d']` in-place after slider, material, or chat edits."""
     if not isinstance(spec, dict):
@@ -3296,6 +3582,7 @@ def refresh_spec_blueprint_3d(spec: dict[str, Any]) -> dict[str, Any]:
     if not ctx.get("image_url") and (spec.get("exterior") or {}).get("previewImageUrl"):
         ctx["image_url"] = spec["exterior"]["previewImageUrl"]
     spec["template_3d_context"] = ctx
+    sync_facade_plan_to_bim_spec(spec)
     spec["blueprint_3d"] = compile_template_3d_blueprint(spec, ctx)
     sync_blueprint_qto_elements(spec, spec["blueprint_3d"])
     return spec

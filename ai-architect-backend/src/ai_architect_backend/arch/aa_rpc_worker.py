@@ -132,7 +132,7 @@ def _handle(req: dict) -> dict:
             if req_id is not None:
                 _emit({"id": req_id, "event": "progress", "step": step, "percent": pct, "message": msg})
         shots_arg = args.get("shots")
-        shots_tuple = tuple(shots_arg) if isinstance(shots_arg, (list, tuple)) and shots_arg else ("01_", "02_", "10_", "05_", "06_")
+        shots_tuple = tuple(shots_arg) if isinstance(shots_arg, (list, tuple)) and shots_arg else ("00_", "01_", "02_", "10_", "05_", "06_")
         return aa_blender_viz.render_blueprint_archviz(
             args["project_dir"],
             args.get("rev") or "rev1",

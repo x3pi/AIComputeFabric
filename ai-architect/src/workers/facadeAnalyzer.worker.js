@@ -289,6 +289,102 @@ function analyzePixelBuffer(rgba, w, h, origW, origH, reqFloors, reqWidth) {
   const hasGroundStone = stoneSamples.length > w * h * 0.015 || observedFloors >= 2;
   const hasPlanterBoxes = greeneryDensity !== 'minimal' && observedFloors >= 2;
 
+  // Per-floor, per-bay local pixel grammar (strictly local OffscreenCanvas/buffer analysis)
+  const floorsSpec = [];
+  const fgH = Math.max(12, fgMaxY - fgMinY);
+  const fgW = Math.max(12, fgMaxX - fgMinX);
+  const bayCols = clamp(bayCount, 1, 4);
+  for (let fIdx = 0; fIdx < observedFloors; fIdx += 1) {
+    const fl = fIdx + 1;
+    const bandBot = Math.round(fgMaxY - (fIdx / observedFloors) * fgH);
+    const bandTop = Math.round(fgMaxY - ((fIdx + 1) / observedFloors) * fgH);
+    const yStart = clamp(Math.min(bandTop, bandBot), 0, h - 1);
+    const yEnd = clamp(Math.max(bandTop, bandBot), yStart + 1, h);
+
+    let rowMinX = w;
+    let rowMaxX = 0;
+    const bays = [];
+    for (let bi = 0; bi < bayCols; bi += 1) {
+      const bx0Frac = bi / bayCols;
+      const bx1Frac = (bi + 1) / bayCols;
+      const xStart = clamp(Math.round(fgMinX + bx0Frac * fgW), 0, w - 1);
+      const xEnd = clamp(Math.round(fgMinX + bx1Frac * fgW), xStart + 1, w);
+      let total = 0;
+      let glassHits = 0;
+      let woodHits = 0;
+      let stoneHits = 0;
+      let greenHitsBay = 0;
+      for (let yy = yStart; yy < yEnd; yy += 1) {
+        for (let xx = xStart; xx < xEnd; xx += 1) {
+          const p = idx(xx, yy);
+          const r = rgba[p];
+          const g = rgba[p + 1];
+          const b = rgba[p + 2];
+          const luma = lum[yy * w + xx];
+          const dSky = Math.abs(r - skyR) + Math.abs(g - skyG) + Math.abs(b - skyB);
+          if (dSky > 36) {
+            if (xx < rowMinX) rowMinX = xx;
+            if (xx > rowMaxX) rowMaxX = xx;
+          }
+          total += 1;
+          if (luma < 118 && b >= r - 10) glassHits += 1;
+          if (r > g + 14 && g > b + 12 && r > 85) woodHits += 1;
+          if (luma >= 55 && luma <= 165 && Math.abs(r - b) < 28) stoneHits += 1;
+          if (g > r + 12 && g > b + 8 && g > 65) greenHitsBay += 1;
+        }
+      }
+      const denom = Math.max(1, total);
+      const gFrac = glassHits / denom;
+      const wFrac = woodHits / denom;
+      const sFrac = stoneHits / denom;
+      const grFrac = greenHitsBay / denom;
+
+      let kind = 'window';
+      let material = 'glass';
+      if (wFrac > 0.24) {
+        kind = 'louver_screen';
+        material = 'wood';
+      } else if (fl === 1 && (bayCols === 1 || bi === Math.floor(bayCols / 2))) {
+        kind = 'door';
+        material = 'glass';
+      } else if (gFrac > 0.20) {
+        kind = hasArches ? 'arch_window' : 'window';
+        material = 'glass';
+      } else if (sFrac > 0.36) {
+        kind = 'solid_wall';
+        material = 'stone';
+      } else if (gFrac < 0.10) {
+        kind = 'solid_wall';
+        material = 'wall';
+      } else if (hasArches) {
+        kind = 'arch_window';
+      }
+
+      bays.push({
+        x0: Number(bx0Frac.toFixed(2)),
+        x1: Number(bx1Frac.toFixed(2)),
+        kind,
+        material,
+        has_arch: kind === 'arch_window',
+        has_canopy: fl === 1 && kind === 'door',
+        has_planter: fl >= 2 && grFrac > 0.08,
+      });
+    }
+
+    const rowRatio = rowMaxX > rowMinX ? (rowMaxX - rowMinX) / fgW : 1.0;
+    const setbackM = rowRatio < 0.86 ? Number(((1.0 - rowRatio) * 1.1).toFixed(2)) : 0.0;
+    const hasBalcony = fl >= 2 && (bays.some((b) => b.kind !== 'solid_wall') || hasPlanterBoxes);
+    floorsSpec.push({
+      floor: fl,
+      setback_m: clamp(setbackM, -0.35, 0.55),
+      cantilever_m: hasBalcony ? 0.55 : 0.0,
+      has_balcony: hasBalcony,
+      curved_left: Boolean(curvedCorners && fl >= 2),
+      curved_right: Boolean(curvedCorners && fl >= 2),
+      bays,
+    });
+  }
+
   const detectedElementsVi = [
     `${styleLabelVi} · ${bayCount} nhịp · ${observedFloors} tầng`,
     roofTypeLabel,
@@ -344,6 +440,7 @@ function analyzePixelBuffer(rgba, w, h, origW, origH, reqFloors, reqWidth) {
       hasPergola: roofKind === 'flat' && observedFloors >= 3,
       hasHangingVines: greeneryDensity === 'lush',
       greeneryDensity,
+      floorsSpec,
       detectedElementsVi: detectedElementsVi.slice(0, 5),
       wallHex,
       roofHex,

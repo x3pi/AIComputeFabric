@@ -777,6 +777,7 @@ def apply_template_architecture_to_spec(spec: dict, payload: dict, house_type_id
         "build_plan": build_plan_flat,
     }
     spec["facade_elements"] = facade_elems
+    aa_template_3d.sync_facade_plan_to_bim_spec(spec)
     spec["blueprint_3d"] = aa_template_3d.compile_template_3d_blueprint(spec, spec["template_3d_context"])
     aa_template_3d.sync_blueprint_qto_elements(spec, spec["blueprint_3d"])
     return spec
@@ -1168,14 +1169,56 @@ def upsert_ui_design_project(
             if callable(progress_cb):
                 progress_cb("blender_3d", 78, f"Blender 4.2 Cycles ({preview_samples} samples) đang kết xuất ảnh ngoại & nội thất PBR...")
             try:
-                from . import aa_blender_viz
+                from . import aa_blender_viz, aa_style_planner
                 viz_res = aa_blender_viz.render_blueprint_archviz(
                     project_dir,
                     rev=rev,
                     samples=preview_samples,
-                    shots=("01_", "02_", "10_", "05_", "06_"),
+                    shots=("00_", "01_", "02_", "10_", "05_", "06_"),
                 )
                 blender_built = bool(viz_res.get("ok")) or os.path.isfile(os.path.join(aa_dir, "building_standalone.glb"))
+
+                facade_png = os.path.join(aa_dir, "01_facade_standalone.png")
+                if not os.path.isfile(facade_png):
+                    facade_png = os.path.join(aa_dir, "00_hero_photoreal.png")
+                if ai_syn and os.path.isfile(facade_png) and (vlm_img or custom_fspec):
+                    cur_bp = (full_spec.get("architectural_plan") or {}).get("build_plan") or ai_syn.get("build_plan") or {}
+                    refined_bp, fidelity_rep, was_refined = aa_style_planner.evaluate_and_refine_render_fidelity(
+                        project_dir,
+                        rev,
+                        cur_bp,
+                        render_png_path=facade_png,
+                        vlm_image=vlm_img,
+                        custom_facade_spec=custom_fspec,
+                        progress_cb=progress_cb,
+                    )
+                    ai_syn["visual_fidelity"] = fidelity_rep
+                    full_spec["visual_fidelity"] = fidelity_rep
+                    if was_refined:
+                        ai_syn["build_plan"] = refined_bp
+                        full_spec.setdefault("architectural_plan", {})["build_plan"] = refined_bp
+                        full_spec.setdefault("template_3d_context", {})["build_plan"] = refined_bp
+                        full_spec["template_3d_context"]["ai_synthesis"] = ai_syn
+                        full_spec = aa_template_3d.refresh_spec_blueprint_3d(full_spec)
+                        full_spec = propagate_spec(full_spec)
+                        with open(spath, "w", encoding="utf-8") as f:
+                            json.dump(full_spec, f, ensure_ascii=False, indent=2)
+                        glb_info = aa_glb_standalone.export_fast_standalone_glb(
+                            full_spec,
+                            os.path.join(aa_dir, "building_standalone.glb"),
+                        )
+                        aa_steps._step_02_exterior_concept(project_dir, rev, {}, lambda _m: None)
+                        aa_blender_viz.render_blueprint_archviz(
+                            project_dir,
+                            rev=rev,
+                            samples=preview_samples,
+                            shots=("00_", "01_", "02_", "10_"),
+                        )
+                    else:
+                        with open(spath, "w", encoding="utf-8") as f:
+                            json.dump(full_spec, f, ensure_ascii=False, indent=2)
+                    with open(os.path.join(rdir, "ai_synthesis.json"), "w", encoding="utf-8") as f:
+                        json.dump(ai_syn, f, ensure_ascii=False, indent=2)
             except Exception as exc:  # noqa: BLE001 — keep fast standalone GLB if Blender unavailable
                 if callable(progress_cb):
                     progress_cb("blender_fallback", 90, f"Hoàn tất đồng bộ GLB chuẩn ({str(exc)[:60]})")

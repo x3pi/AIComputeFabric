@@ -429,6 +429,12 @@ export function renderStage02(state, budget) {
     const extViews = state.cadfabric?.active
       ? (state.cadfabric?.bundle?.assets?.exteriorViews || []).filter((v) => !v.id?.startsWith('interior-'))
       : [];
+    const visualFidelity = state.cadfabric?.bundle?.aiSynthesis?.visualFidelity || null;
+    const fidelityScore = Number(visualFidelity?.score);
+    const fidelityBadge =
+      Number.isFinite(fidelityScore) && fidelityScore > 0
+        ? `<span style="display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(16,185,129,0.14);color:#6ee7b7;border:1px solid rgba(16,185,129,0.32);">Khớp ảnh mẫu ${Math.round(fidelityScore)}% · Đã đối chiếu &amp; tối ưu 3D</span>`
+        : '';
     return `
       <div class="stage-02-2d-shell">
         <div class="stage-visual-card stage-02-2d-card">
@@ -436,6 +442,7 @@ export function renderStage02(state, budget) {
             <div>
               <span class="stage-kicker">Blender 4.2 Cycles + OpenImageDenoise · AgX Photorealistic</span>
               <h3 class="stage-card-title">Thư viện phối cảnh thực từ mô hình OpenBIM (${extViews.length} góc)</h3>
+              ${fidelityBadge}
             </div>
             <div class="ws-inline-actions">
               <button type="button" class="mini-ghost-btn" data-cf-render-archviz>

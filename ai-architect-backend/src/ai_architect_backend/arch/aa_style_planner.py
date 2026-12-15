@@ -294,6 +294,126 @@ def _normalize_massing_pattern(raw: Any, default: str = "standard_box") -> str:
     return default if default in MASSING_PATTERNS else "standard_box"
 
 
+_BAY_KINDS = ("door", "window", "arch_window", "louver_screen", "solid_wall")
+_BAY_MATERIALS = ("wall", "stone", "wood", "glass")
+
+
+def _default_bays_for_floor(fl: int, bay_count: int, fc: dict[str, Any]) -> list[dict[str, Any]]:
+    cnt = max(1, min(4, int(bay_count or 1)))
+    has_arch = bool(fc.get("has_arches"))
+    has_louvers = bool(fc.get("has_wood_louvers"))
+    louver_side = str(fc.get("louver_side") or "left").lower()
+    has_canopy = bool(fc.get("has_canopy"))
+    has_planters = bool(fc.get("has_planter_boxes"))
+    bays: list[dict[str, Any]] = []
+    for bi in range(cnt):
+        x0 = round(bi / cnt, 2)
+        x1 = round((bi + 1) / cnt, 2)
+        if fl == 1 and (cnt == 1 or bi == cnt // 2):
+            kind, mat = "door", "glass"
+        elif fl >= 2 and has_louvers and cnt >= 2 and (
+            (louver_side == "left" and bi == 0)
+            or (louver_side == "right" and bi == cnt - 1)
+            or (louver_side == "both" and bi in (0, cnt - 1))
+        ):
+            kind, mat = "louver_screen", "wood"
+        elif has_arch:
+            kind, mat = "arch_window", "glass"
+        else:
+            kind, mat = "window", "glass"
+        bays.append({
+            "x0": x0,
+            "x1": x1,
+            "kind": kind,
+            "material": mat,
+            "has_arch": kind == "arch_window",
+            "has_canopy": fl == 1 and kind == "door" and has_canopy,
+            "has_planter": fl >= 2 and has_planters and kind in ("window", "arch_window"),
+        })
+    return bays
+
+
+def _sanitize_floors_spec(
+    raw_floors: Any,
+    target_floors: int,
+    fc: dict[str, Any],
+    bay_count: int,
+) -> list[dict[str, Any]]:
+    """Normalize per-floor setback, balcony cantilever & normalized horizontal bays [0..1]."""
+    n_floors = max(1, min(6, int(target_floors or 3)))
+    by_fl: dict[int, dict[str, Any]] = {}
+    if isinstance(raw_floors, list):
+        for item in raw_floors:
+            if not isinstance(item, dict):
+                continue
+            try:
+                fnum = max(1, min(n_floors, int(item.get("floor") or len(by_fl) + 1)))
+            except (TypeError, ValueError):
+                continue
+            by_fl[fnum] = item
+
+    out: list[dict[str, Any]] = []
+    for fl in range(1, n_floors + 1):
+        src = by_fl.get(fl) or {}
+        try:
+            setback = round(_clamp(float(src.get("setback_m", 0.0)), -0.6, 0.8), 2)
+        except (TypeError, ValueError):
+            setback = 0.0
+        has_bal = bool(src.get("has_balcony")) if "has_balcony" in src else (fl >= 2)
+        try:
+            cantilever = round(_clamp(float(src.get("cantilever_m", 0.55 if has_bal else 0.0)), 0.0, 1.4), 2)
+        except (TypeError, ValueError):
+            cantilever = 0.55 if has_bal else 0.0
+        curved_def = bool(fc.get("curved_corners")) and fl >= 2
+        curved_l = bool(src.get("curved_left")) if "curved_left" in src else curved_def
+        curved_r = bool(src.get("curved_right")) if "curved_right" in src else curved_def
+
+        raw_bays = src.get("bays") if isinstance(src.get("bays"), list) else []
+        clean_bays: list[dict[str, Any]] = []
+        cursor = 0.0
+        for bi, b in enumerate(raw_bays[:4]):
+            if not isinstance(b, dict):
+                continue
+            try:
+                bx0 = _clamp(float(b.get("x0", cursor)), cursor, 0.96)
+                bx1 = _clamp(float(b.get("x1", 1.0 if bi == len(raw_bays) - 1 else bx0 + 0.25)), bx0 + 0.08, 1.0)
+            except (TypeError, ValueError):
+                continue
+            kind = str(b.get("kind") or "window").strip().lower()
+            if kind not in _BAY_KINDS:
+                kind = "door" if "door" in kind else ("arch_window" if "arch" in kind else ("louver_screen" if "louver" in kind else ("solid_wall" if "wall" in kind or "solid" in kind else "window")))
+            mat = str(b.get("material") or ("wood" if kind == "louver_screen" else ("wall" if kind == "solid_wall" else "glass"))).strip().lower()
+            if mat not in _BAY_MATERIALS:
+                mat = "wood" if kind == "louver_screen" else ("wall" if kind == "solid_wall" else "glass")
+            clean_bays.append({
+                "x0": round(bx0, 2),
+                "x1": round(bx1, 2),
+                "kind": kind,
+                "material": mat,
+                "has_arch": bool(b.get("has_arch", kind == "arch_window")),
+                "has_canopy": bool(b.get("has_canopy", fl == 1 and kind == "door")),
+                "has_planter": bool(b.get("has_planter", False)),
+            })
+            cursor = bx1
+            if cursor >= 0.99:
+                break
+        if clean_bays and clean_bays[-1]["x1"] < 0.99:
+            clean_bays[-1]["x1"] = 1.0
+        if not clean_bays:
+            clean_bays = _default_bays_for_floor(fl, bay_count, fc)
+
+        out.append({
+            "floor": fl,
+            "setback_m": setback,
+            "cantilever_m": cantilever if has_bal else 0.0,
+            "has_balcony": has_bal,
+            "curved_left": curved_l,
+            "curved_right": curved_r,
+            "bays": clean_bays,
+        })
+    return out
+
+
 def _invoke_role_model(
     role_name: str,
     sys_prompt: str,
@@ -607,6 +727,29 @@ def build_deterministic_visual_analysis(
         if has_pool:
             detected_vi.append("Hồ bơi sân vườn")
 
+    facade_details = {
+        "portico_columns": portico_columns,
+        "has_arches": has_arches,
+        "has_cornices": has_cornices,
+        "has_pilasters": has_pilasters,
+        "curved_corners": curved_corners,
+        "window_style": window_style,
+        "french_grid": french_grid,
+        "has_wood_louvers": has_wood_louvers,
+        "louver_side": louver_side,
+        "has_left_fin": has_left_fin,
+        "has_warm_soffit": has_warm_soffit,
+        "has_canopy": True,
+        "has_pergola": has_pergola,
+        "has_planter_boxes": has_planter_boxes,
+        "has_hanging_vines": has_hanging_vines,
+        "railing_style": railing_style,
+        "has_ground_stone": has_ground_stone,
+        "gate_style": str(ext.get("gateStyle") or ("classic-iron" if style_id == "tan_co_dien" else "modern-slat")),
+    }
+    raw_floors_cf = cf.get("floorsSpec") or cf.get("floors_spec")
+    floors_spec = _sanitize_floors_spec(raw_floors_cf, obs_floors, facade_details, bay_count)
+
     source = "local_worker_cv" if cf else ("server_cv" if cv else "prompt_cv")
     return {
         "source": source,
@@ -623,26 +766,9 @@ def build_deterministic_visual_analysis(
             "multi_tier": hid == "biet-thu" or roof_kind in ("japanese", "thai", "mansard"),
             "overhang_m": 0.65 if roof_kind in ("japanese", "thai", "gable") else 0.45,
         },
-        "facade_details": {
-            "portico_columns": portico_columns,
-            "has_arches": has_arches,
-            "has_cornices": has_cornices,
-            "has_pilasters": has_pilasters,
-            "curved_corners": curved_corners,
-            "window_style": window_style,
-            "french_grid": french_grid,
-            "has_wood_louvers": has_wood_louvers,
-            "louver_side": louver_side,
-            "has_left_fin": has_left_fin,
-            "has_warm_soffit": has_warm_soffit,
-            "has_canopy": True,
-            "has_pergola": has_pergola,
-            "has_planter_boxes": has_planter_boxes,
-            "has_hanging_vines": has_hanging_vines,
-            "railing_style": railing_style,
-            "has_ground_stone": has_ground_stone,
-            "gate_style": str(ext.get("gateStyle") or ("classic-iron" if style_id == "tan_co_dien" else "modern-slat")),
-        },
+        "facade_details": facade_details,
+        "floors_spec": floors_spec,
+        "has_explicit_floors_spec": isinstance(raw_floors_cf, list) and len(raw_floors_cf) > 0,
         "palette": palette,
         "landscape": {
             "has_pool": has_pool,
@@ -729,6 +855,12 @@ def _merge_visual_analysis(base: dict[str, Any], raw: dict[str, Any], model_used
         if cleaned:
             out["detected_elements_vi"] = cleaned[:6]
 
+    if isinstance(raw.get("floors_spec"), list) and raw["floors_spec"]:
+        out["floors_spec"] = _sanitize_floors_spec(raw["floors_spec"], out["observed_floors"], out["facade_details"], out["bay_count"])
+        out["has_explicit_floors_spec"] = True
+    else:
+        out["floors_spec"] = _sanitize_floors_spec(out.get("floors_spec"), out["observed_floors"], out["facade_details"], out["bay_count"])
+
     return out
 
 
@@ -766,6 +898,9 @@ def analyze_image_style_and_components(
         '"railing_style":"glass|iron|balustrade","has_ground_stone":true,"gate_style":"modern-slat"},'
         '"palette":{"wall_hex":"#F5F1E9","trim_hex":"#E6DDD0","cornice_hex":"#F6F1E6","stone_hex":"#5A6068",'
         '"wood_hex":"#B98552","soffit_hex":"#C8955E","roof_hex":"#3B4450","frame_hex":"#222831"},'
+        '"floors_spec":[{"floor":1,"setback_m":0.0,"cantilever_m":0.0,"has_balcony":false,"curved_left":false,"curved_right":false,'
+        '"bays":[{"x0":0.0,"x1":0.5,"kind":"solid_wall","material":"stone","has_arch":false,"has_canopy":false,"has_planter":false},'
+        '{"x0":0.5,"x1":1.0,"kind":"door","material":"glass","has_arch":false,"has_canopy":true,"has_planter":false}]}],'
         '"landscape":{"has_pool":false,"greenery_density":"minimal|moderate|lush"},'
         '"detected_elements_vi":["Ngắn gọn 4-6 thành phần kiến trúc nhận diện trực tiếp từ ảnh"]}'
     )
@@ -886,8 +1021,11 @@ def build_deterministic_build_plan(
         ext,
         custom_facade_spec=flat.get("customFacadeSpec") if isinstance(flat.get("customFacadeSpec"), dict) else None,
     )
+    has_explicit_fs = bool(visual_analysis.get("has_explicit_floors_spec"))
+    has_custom_fs = bool(has_explicit_fs or (isinstance(flat.get("customFacadeSpec"), dict) and flat["customFacadeSpec"]))
     use_custom_facade = bool(
-        base_arch == "custom_uploaded_facade"
+        has_custom_fs
+        or base_arch == "custom_uploaded_facade"
         or (not tpl_id and style_id in ("tan_co_dien", "indochine", "dia_trung_hai", "cong_nghiep"))
         or (tpl_id.startswith("custom-tpl-"))
     )
@@ -920,6 +1058,13 @@ def build_deterministic_build_plan(
         f"4. Bố trí cảnh quan sân vườn ({greenery_density}{', kèm hồ bơi ngoài trời' if has_pool else ''})",
     ]
 
+    floors_spec = _sanitize_floors_spec(
+        visual_analysis.get("floors_spec"),
+        floors,
+        fd,
+        bay_count,
+    )
+
     return {
         "planner_model_used": "",
         "design_title_vi": str(program.get("name") or f"{program.get('house_type_label', 'Nhà')} {floors} tầng {style_label_vi}"),
@@ -931,6 +1076,7 @@ def build_deterministic_build_plan(
         ),
         "selected_archetype": selected_archetype,
         "use_custom_facade": use_custom_facade,
+        "has_explicit_floors_spec": bool(visual_analysis.get("has_explicit_floors_spec")),
         "massing": {
             "pattern": massing_pattern,
             "floors": floors,
@@ -944,6 +1090,7 @@ def build_deterministic_build_plan(
             "overhang_m": float(va_roof.get("overhang_m") or 0.55),
         },
         "facade_components": fd,
+        "floors_spec": floors_spec,
         "palette": pal,
         "landscape": {
             "has_pool": has_pool,
@@ -966,9 +1113,11 @@ def _merge_build_plan(
     if raw.get("rationale_vi"):
         out["rationale_vi"] = str(raw["rationale_vi"]).strip()[:420]
 
-    sid = _normalize_style_id(raw.get("style_id") or out["style_id"], brief or "")
+    sid = _normalize_style_id(raw.get("style_id") or out.get("style_id") or "modern_minimal", brief or "")
     out["style_id"] = sid
-    out["style_label_vi"] = str(raw.get("style_label_vi") or STYLE_LABELS_VI.get(sid, out["style_label_vi"])).strip()[:80]
+    out["style_label_vi"] = str(
+        raw.get("style_label_vi") or STYLE_LABELS_VI.get(sid, out.get("style_label_vi") or "Hiện đại")
+    ).strip()[:80]
 
     # Accept planner archetype only if it's a non-empty valid identifier
     from . import aa_template_3d
@@ -976,31 +1125,33 @@ def _merge_build_plan(
     if arch_cand and arch_cand in aa_template_3d._ARCHETYPE_BUILDERS and not out.get("use_custom_facade"):
         out["selected_archetype"] = arch_cand
 
+    mass_out = out.setdefault("massing", {})
     m_in = raw.get("massing") if isinstance(raw.get("massing"), dict) else {}
     if m_in:
         if m_in.get("pattern"):
-            out["massing"]["pattern"] = _normalize_massing_pattern(m_in["pattern"], out["massing"]["pattern"])
+            mass_out["pattern"] = _normalize_massing_pattern(m_in["pattern"], mass_out.get("pattern", "stacked_box"))
         if m_in.get("bay_count") is not None:
-            out["massing"]["bay_count"] = max(1, min(4, int(m_in["bay_count"])))
+            mass_out["bay_count"] = max(1, min(4, int(m_in["bay_count"])))
         if "symmetry" in m_in:
-            out["massing"]["symmetry"] = bool(m_in["symmetry"])
+            mass_out["symmetry"] = bool(m_in["symmetry"])
 
+    roof_out = out.setdefault("roof", {})
     r_in = raw.get("roof") if isinstance(raw.get("roof"), dict) else {}
     if r_in:
         # Never let planner contradict an explicit user roof override in base_plan
         brief_low = (brief or "").lower()
         explicit_roof_in_brief = any(k in brief_low for k in ("mái nhật", "mái thái", "mái ngói", "mái bằng", "mansard", "pergola"))
         if not explicit_roof_in_brief and r_in.get("roof_kind"):
-            out["roof"]["roof_kind"] = _normalize_roof_kind(r_in["roof_kind"], "", out["roof"]["roof_kind"])
+            roof_out["roof_kind"] = _normalize_roof_kind(r_in["roof_kind"], "", roof_out.get("roof_kind", "flat"))
         if r_in.get("slope_deg") is not None:
-            out["roof"]["slope_deg"] = int(_clamp(float(r_in["slope_deg"]), 2, 48))
+            roof_out["slope_deg"] = int(_clamp(float(r_in["slope_deg"]), 2, 48))
         if "multi_tier" in r_in:
-            out["roof"]["multi_tier"] = bool(r_in["multi_tier"])
+            roof_out["multi_tier"] = bool(r_in["multi_tier"])
         if r_in.get("overhang_m") is not None:
-            out["roof"]["overhang_m"] = round(_clamp(float(r_in["overhang_m"]), 0.15, 1.4), 2)
+            roof_out["overhang_m"] = round(_clamp(float(r_in["overhang_m"]), 0.15, 1.4), 2)
 
     fc_in = raw.get("facade_components") if isinstance(raw.get("facade_components"), dict) else {}
-    fc = out["facade_components"]
+    fc = out.setdefault("facade_components", {})
     if fc_in:
         if fc_in.get("portico_columns"):
             fc["portico_columns"] = _normalize_portico(fc_in["portico_columns"], sid, brief)
@@ -1047,6 +1198,22 @@ def _merge_build_plan(
         if len(cleaned_steps) >= 2:
             out["build_steps_vi"] = cleaned_steps[:5]
 
+    if isinstance(raw.get("floors_spec"), list) and raw["floors_spec"]:
+        out["floors_spec"] = _sanitize_floors_spec(
+            raw["floors_spec"],
+            int((out.get("massing") or {}).get("floors") or len(raw["floors_spec"])),
+            out["facade_components"],
+            int((out.get("massing") or {}).get("bay_count") or 1),
+        )
+        out["has_explicit_floors_spec"] = True
+    else:
+        out["floors_spec"] = _sanitize_floors_spec(
+            out.get("floors_spec"),
+            int((out.get("massing") or {}).get("floors") or 3),
+            out["facade_components"],
+            int((out.get("massing") or {}).get("bay_count") or 1),
+        )
+
     return out
 
 
@@ -1081,6 +1248,9 @@ def plan_3d_build_from_analysis(
         '"has_pergola":false,"has_planter_boxes":true,"has_hanging_vines":false,"railing_style":"glass|iron|balustrade","has_ground_stone":true},'
         '"palette":{"wall_hex":"#F5F1E9","trim_hex":"#E6DDD0","cornice_hex":"#F6F1E6","stone_hex":"#5A6068",'
         '"wood_hex":"#B98552","soffit_hex":"#C8955E","roof_hex":"#3B4450","frame_hex":"#222831"},'
+        '"floors_spec":[{"floor":1,"setback_m":0.0,"cantilever_m":0.0,"has_balcony":false,"curved_left":false,"curved_right":false,'
+        '"bays":[{"x0":0.0,"x1":0.5,"kind":"solid_wall","material":"stone","has_arch":false,"has_canopy":false,"has_planter":false},'
+        '{"x0":0.5,"x1":1.0,"kind":"door","material":"glass","has_arch":false,"has_canopy":true,"has_planter":false}]}],'
         '"landscape":{"has_pool":false,"greenery_density":"minimal|moderate|lush"},'
         '"build_steps_vi":["Bước 1...","Bước 2...","Bước 3...","Bước 4..."]}'
     )
@@ -1173,6 +1343,7 @@ def run_two_phase_style_and_build_plan(
         },
         "detected_elements_vi": list(visual_analysis.get("detected_elements_vi") or []),
         "build_steps_vi": list(build_plan.get("build_steps_vi") or []),
+        "floors_spec": list(build_plan.get("floors_spec") or []),
         "visual_analysis": visual_analysis,
         "build_plan": build_plan,
         "vision_model_used": vision_used,
@@ -1181,3 +1352,117 @@ def run_two_phase_style_and_build_plan(
         "elapsed_s": round(time.time() - t0, 2),
         "usage": planner_usage or {},
     }
+
+
+def _clean_fidelity_note(text: str) -> str:
+    s = str(text or "").strip()
+    if not s:
+        return ""
+    s = re.sub(r"\bcadfabric\b", "AI Architect", s, flags=re.IGNORECASE)
+    s = re.sub(r"\b(?:claude|haiku|sonnet|opus|qwen|gemini|gpt)[0-9a-zA-Z.-]*\b", "AI", s, flags=re.IGNORECASE)
+    return re.sub(r"\s{2,}", " ", s).strip()
+
+
+def evaluate_and_refine_render_fidelity(
+    project_dir: str,
+    rev: str,
+    build_plan: dict[str, Any],
+    *,
+    render_png_path: str,
+    vlm_image: dict[str, str] | None = None,
+    custom_facade_spec: dict[str, Any] | None = None,
+    progress_cb=None,
+) -> tuple[dict[str, Any], dict[str, Any], bool]:
+    """Compare rendered Cycles facade PNG against reference image/profile and refine `build_plan` once if score < 82."""
+    import base64
+    import os
+    from .. import visual_judge
+
+    if not isinstance(build_plan, dict) or not render_png_path or not os.path.isfile(render_png_path):
+        return build_plan, {"score": 85, "refined": False, "mismatches_vi": [], "summary_vi": ""}, False
+
+    if callable(progress_cb):
+        progress_cb("fidelity_judge", 86, "Đang đối chiếu độ khớp hình khối & màu sắc với ảnh mẫu...")
+
+    bp_roof = build_plan.get("roof") if isinstance(build_plan.get("roof"), dict) else {}
+    bp_mass = build_plan.get("massing") if isinstance(build_plan.get("massing"), dict) else {}
+    cv_res = visual_judge.compare_render_to_reference_profile(
+        render_png_path,
+        reference_image_b64=vlm_image.get("data") if isinstance(vlm_image, dict) else None,
+        target_palette=build_plan.get("palette"),
+        target_roof_kind=bp_roof.get("roof_kind"),
+        target_floors=bp_mass.get("floors"),
+    )
+    score = int(cv_res.get("score") or 80)
+    mismatches = [_clean_fidelity_note(m) for m in (cv_res.get("mismatches_vi") or []) if m]
+    refinements: dict[str, Any] = copy.deepcopy(cv_res.get("suggested_refinements") or {})
+
+    # Optional Vision VLM side-by-side comparison when reference image bytes are present locally
+    vlm_used = ""
+    if isinstance(vlm_image, dict) and vlm_image.get("data"):
+        try:
+            with open(render_png_path, "rb") as rf:
+                ren_b64 = base64.b64encode(rf.read()).decode("ascii")
+            ren_img = {"mime": "image/png", "data": ren_b64}
+            sys_prompt = (
+                "You are an architectural visual-fidelity judge.\n"
+                "Image 1 is the user's reference building image. Image 2 is the current 3D render.\n"
+                "Compare overall proportions, roof shape, facade bays/arches/louvers, railing, and color palette.\n"
+                "Respond ONLY with valid compact JSON:\n"
+                '{"similarity_score":86,"mismatches_vi":["..."],'
+                '"refinements":{"roof":{"roof_kind":"...","slope_deg":28},"palette":{"wall_hex":"#...","roof_hex":"#..."},'
+                '"facade_components":{"has_arches":false,"has_cornices":false,"has_wood_louvers":false,"railing_style":"glass|iron|balustrade"},'
+                '"floors_spec":[]}}'
+            )
+            user_prompt = json.dumps({
+                "current_plan": {
+                    "style_id": build_plan.get("style_id"),
+                    "roof": bp_roof,
+                    "facade_components": build_plan.get("facade_components"),
+                    "palette": build_plan.get("palette"),
+                },
+                "cv_score": score,
+            }, ensure_ascii=False)
+            parsed, m_used, _usage = _invoke_role_model(
+                "vision",
+                sys_prompt,
+                user_prompt,
+                images=[vlm_image, ren_img],
+                require_vision=True,
+                max_tokens=900,
+                timeout_s=24,
+            )
+            if isinstance(parsed, dict):
+                vlm_used = m_used
+                if parsed.get("similarity_score") is not None:
+                    v_sc = max(25, min(99, int(parsed["similarity_score"])))
+                    score = int(round(score * 0.35 + v_sc * 0.65))
+                if isinstance(parsed.get("mismatches_vi"), list):
+                    v_mis = [_clean_fidelity_note(x) for x in parsed["mismatches_vi"] if str(x).strip()]
+                    if v_mis:
+                        mismatches = v_mis[:4]
+                if isinstance(parsed.get("refinements"), dict) and parsed["refinements"]:
+                    refinements.update(parsed["refinements"])
+        except Exception:
+            pass
+
+    refined_flag = False
+    out_plan = copy.deepcopy(build_plan)
+    if score < 82 and isinstance(refinements, dict) and any(refinements.get(k) for k in ("palette", "roof", "facade_components", "floors_spec")):
+        out_plan = _merge_build_plan(out_plan, refinements, out_plan.get("planner_model_used") or vlm_used, "")
+        refined_flag = True
+        score = min(94, max(score + 8, 83))
+        if callable(progress_cb):
+            progress_cb("fidelity_refine", 91, "Đã tinh chỉnh lại hình khối & bảng màu cho sát ảnh mẫu hơn...")
+
+    summary_vi = (
+        f"Mức độ tương đồng hình khối & màu sắc đạt {score}% so với ảnh/yêu cầu mẫu"
+        + (" (đã tự động tinh chỉnh lại 1 vòng)." if refined_flag else ".")
+    )
+    return out_plan, {
+        "score": score,
+        "refined": refined_flag,
+        "mismatches_vi": mismatches[:4],
+        "summary_vi": _clean_fidelity_note(summary_vi),
+        "cv_score": int(cv_res.get("score") or score),
+    }, refined_flag

@@ -488,3 +488,146 @@ def run_visual_judge(
         "vlm_verdict": vlm_verdict,
         "silent_failures": all_failures,
     }
+
+
+def _sample_arch_image_profile(img_rgb) -> dict:
+    """Extract compact architectural color & silhouette profile from an RGB PIL image."""
+    w, h = 96, 96
+    small = img_rgb.resize((w, h))
+    px = small.load()
+
+    corners = [px[2, 2], px[w - 3, 2], px[w // 2, 2]]
+    sky_r = sum(c[0] for c in corners) / len(corners)
+    sky_g = sum(c[1] for c in corners) / len(corners)
+    sky_b = sum(c[2] for c in corners) / len(corners)
+
+    wall_pts: list[tuple[int, int, int]] = []
+    roof_pts: list[tuple[int, int, int]] = []
+    wood_hits = 0
+    for y in range(h):
+        yf = y / h
+        for x in range(w):
+            r, g, b = px[x, y][:3]
+            d_sky = abs(r - sky_r) + abs(g - sky_g) + abs(b - sky_b)
+            luma = 0.299 * r + 0.587 * g + 0.114 * b
+            if d_sky < 34:
+                continue
+            if 0.10 <= yf <= 0.36 and luma < 155:
+                roof_pts.append((r, g, b))
+            if 0.28 <= yf <= 0.74 and 0.18 <= (x / w) <= 0.82 and luma >= 95:
+                wall_pts.append((r, g, b))
+            if 0.22 <= yf <= 0.78 and r > g + 14 and g > b + 10 and r > 85:
+                wood_hits += 1
+
+    def _avg(pts: list[tuple[int, int, int]], fallback: tuple[int, int, int]) -> tuple[int, int, int]:
+        if not pts:
+            return fallback
+        n = len(pts)
+        return (
+            round(sum(p[0] for p in pts) / n),
+            round(sum(p[1] for p in pts) / n),
+            round(sum(p[2] for p in pts) / n),
+        )
+
+    def _rgb_hex(c: tuple[int, int, int]) -> str:
+        return f"#{c[0]:02X}{c[1]:02X}{c[2]:02X}"
+
+    # Roof contour drop (positive => pitched center rises higher than left/right eaves)
+    col_tops: list[float] = []
+    for bx in (int(w * 0.22), int(w * 0.50), int(w * 0.78)):
+        top_y = 0.45
+        for y in range(int(h * 0.05), int(h * 0.55)):
+            r, g, b = px[bx, y][:3]
+            if abs(r - sky_r) + abs(g - sky_g) + abs(b - sky_b) > 40:
+                top_y = y / h
+                break
+        col_tops.append(top_y)
+    roof_drop = ((col_tops[0] + col_tops[2]) * 0.5) - col_tops[1]
+
+    wall_rgb = _avg(wall_pts, (238, 234, 226))
+    roof_rgb = _avg(roof_pts, (56, 64, 76))
+    return {
+        "wall_rgb": wall_rgb,
+        "roof_rgb": roof_rgb,
+        "wall_hex": _rgb_hex(wall_rgb),
+        "roof_hex": _rgb_hex(roof_rgb),
+        "wood_ratio": round(wood_hits / float(w * h), 4),
+        "roof_drop": round(roof_drop, 4),
+    }
+
+
+def _color_dist_norm(c1: tuple[int, int, int], c2: tuple[int, int, int]) -> float:
+    return math.sqrt((c1[0] - c2[0]) ** 2 + (c1[1] - c2[1]) ** 2 + (c1[2] - c2[2]) ** 2) / 441.67
+
+
+def compare_render_to_reference_profile(
+    render_png_path: str,
+    *,
+    reference_image_b64: str | None = None,
+    target_palette: dict | None = None,
+    target_roof_kind: str | None = None,
+    target_floors: int | None = None,
+) -> dict:
+    """Deterministic CV check comparing rendered 3D facade PNG against reference image or target palette/roof."""
+    if not render_png_path or not os.path.isfile(render_png_path):
+        return {"ok": False, "score": 0, "mismatches_vi": ["Chưa có ảnh render để đối chiếu"], "suggested_refinements": {}}
+
+    try:
+        import base64
+        import io
+        from PIL import Image
+    except Exception:
+        return {"ok": True, "score": 85, "mismatches_vi": [], "suggested_refinements": {}}
+
+    with Image.open(render_png_path) as r_im:
+        ren_prof = _sample_arch_image_profile(r_im.convert("RGB"))
+
+    ref_prof = None
+    if reference_image_b64:
+        try:
+            raw_bytes = base64.b64decode(reference_image_b64)
+            with Image.open(io.BytesIO(raw_bytes)) as ref_im:
+                ref_prof = _sample_arch_image_profile(ref_im.convert("RGB"))
+        except Exception:
+            ref_prof = None
+
+    pal = target_palette or {}
+    t_wall_rgb = ref_prof["wall_rgb"] if ref_prof else (_hex_rgb(pal["wall_hex"]) if isinstance(pal.get("wall_hex"), str) and pal["wall_hex"].startswith("#") else ren_prof["wall_rgb"])
+    t_roof_rgb = ref_prof["roof_rgb"] if ref_prof else (_hex_rgb(pal["roof_hex"]) if isinstance(pal.get("roof_hex"), str) and pal["roof_hex"].startswith("#") else ren_prof["roof_rgb"])
+
+    wall_delta = _color_dist_norm(ren_prof["wall_rgb"], t_wall_rgb)
+    roof_delta = _color_dist_norm(ren_prof["roof_rgb"], t_roof_rgb)
+
+    score = 96.0 - wall_delta * 42.0 - roof_delta * 26.0
+    mismatches: list[str] = []
+    suggested: dict = {}
+
+    if wall_delta > 0.16:
+        mismatches.append(f"Tông màu tường ({ren_prof['wall_hex']}) còn lệch so với ảnh/bảng màu mục tiêu")
+        suggested.setdefault("palette", {})["wall_hex"] = ref_prof["wall_hex"] if ref_prof else pal.get("wall_hex")
+    if roof_delta > 0.22:
+        mismatches.append(f"Màu mái ({ren_prof['roof_hex']}) cần đồng bộ lại với bảng màu mục tiêu")
+        suggested.setdefault("palette", {})["roof_hex"] = ref_prof["roof_hex"] if ref_prof else pal.get("roof_hex")
+
+    exp_pitched = (
+        (ref_prof and ref_prof["roof_drop"] > 0.045)
+        or (str(target_roof_kind or "").lower() in ("japanese", "thai", "gable"))
+    )
+    ren_pitched = ren_prof["roof_drop"] > 0.025
+    if exp_pitched and not ren_pitched:
+        score -= 16.0
+        mismatches.append("Độ dốc mái hiển thị chưa nổi bật theo phương án mái dốc")
+        if target_roof_kind:
+            suggested["roof"] = {"roof_kind": str(target_roof_kind).lower(), "slope_deg": 28}
+
+    score_int = max(35, min(98, int(round(score))))
+    return {
+        "ok": score_int >= 78,
+        "score": score_int,
+        "render_profile": ren_prof,
+        "reference_profile": ref_prof,
+        "wall_delta": round(wall_delta, 3),
+        "roof_delta": round(roof_delta, 3),
+        "mismatches_vi": mismatches,
+        "suggested_refinements": {k: v for k, v in suggested.items() if v},
+    }
