@@ -943,6 +943,11 @@ export const authService = {
     }
   },
 
+  getSessionToken() {
+    this.hasSession();
+    return inMemoryAuthToken || null;
+  },
+
   hasSession() {
     if (inMemoryAuthToken && inMemoryPresenterUser) {
       return true;

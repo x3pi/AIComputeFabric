@@ -687,18 +687,18 @@ class AIStageRunner {
       this.pendingResultData = result;
       this.awaitingRealResult = false;
 
-      if (result.fromCache) {
+      if (result.fromCache || this.cadSequenceFinished) {
         this.cancel();
         await finalize3D(result);
         return;
       }
 
-      // Phase 2: Backend AI + OpenBIM + Blender finished -> start 10-step 3D web presentation
+      // Backend AI + OpenBIM + Blender finished cleanly; keep animated CAD cursor running until complete (or Skip clicked)
       architectStore.updateStudio({
         awaitingAiSynthesis: false,
-        isBuilding3D: true,
-        buildPercent: 0,
-        buildStepIndex: 0,
+        isBuilding3D: false,
+        buildPercent: 100,
+        buildStepIndex: 9,
         aiSynthesisPercent: 100,
       });
     } catch (err) {

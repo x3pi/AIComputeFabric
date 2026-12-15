@@ -1,10 +1,19 @@
 import { authService } from '../services/platformServices.js';
 
+function cfHeaders(extra = {}) {
+  const tok = authService.getSessionToken?.();
+  return {
+    'Content-Type': 'application/json',
+    ...(tok ? { Authorization: `Bearer ${tok}` } : {}),
+    ...(extra || {}),
+  };
+}
+
 async function jsonRequest(url, options = {}) {
   const res = await fetch(url, {
     cache: 'no-store',
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options,
+    headers: cfHeaders(options.headers),
   });
   const data = await res.json().catch(() => ({}));
   const isBusinessValidationPayload =
@@ -25,7 +34,10 @@ async function jsonRequest(url, options = {}) {
  */
 export const cadfabricService = {
   async listProjects() {
-    const res = await fetch('/api/cadfabric/projects', { cache: 'no-store' });
+    const res = await fetch('/api/cadfabric/projects', {
+      cache: 'no-store',
+      headers: cfHeaders(),
+    });
     if (!res.ok) {
       throw new Error(`Không thể tải danh sách dự án CadFabric (${res.status})`);
     }
@@ -36,6 +48,7 @@ export const cadfabricService = {
     const qs = rev ? `?rev=${encodeURIComponent(rev)}` : '';
     const res = await fetch(`/api/cadfabric/projects/${encodeURIComponent(projectId)}/bundle${qs}`, {
       cache: 'no-store',
+      headers: cfHeaders(),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));

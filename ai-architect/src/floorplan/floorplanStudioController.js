@@ -472,7 +472,7 @@ export class Stage4FloorplanStudioController {
     const state = this.store.getState();
     const fp = this.getFloorplan();
 
-    if (state.stageMode === 'designing' && !fromConstructor && typeof this.onSequenceComplete === 'function') {
+    if (state.stageMode === 'designing' && !fromConstructor && !this.aiDrawActive && typeof this.onSequenceComplete === 'function') {
       window.queueMicrotask(() => {
         if (!this.destroyed && this.store.getState().stageMode === 'designing') {
           this.onSequenceComplete();

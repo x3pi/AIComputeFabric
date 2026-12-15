@@ -1115,38 +1115,66 @@ export function initWorkspaceController(els, showcaseController) {
     const activeTpl = HOUSE_TEMPLATES.find((t) => t.id === (req.houseTypeId || state.selectedTemplateId)) || HOUSE_TEMPLATES[0];
     const bNow = architectStore.getComputedBudget();
     const activeBudgetLbl = `${(bNow.midM / 1000).toFixed(2).replace('.', ',')} tỷ đ`;
-    const savedOther = (state.savedProjects || []).filter((p) => p.projectCode !== state.projectCode);
+    const savedList = Array.isArray(state.savedProjects) ? state.savedProjects : [];
+    const hasActiveProject = Boolean(
+      savedList.some((p) => p.projectCode === state.projectCode) ||
+        (state.messages && state.messages.length > 0) ||
+        state.cadfabric?.active
+    );
+    const savedOther = savedList.filter((p) => !hasActiveProject || p.projectCode !== state.projectCode);
+    const totalProjects = (hasActiveProject ? 1 : 0) + savedOther.length;
+    const activeDone =
+      Number(state.currentStage) >= 10 ||
+      (Array.isArray(state.completedStages) && state.completedStages.includes(10));
+
     return `
       <div class="ws-subview-card">
         <div class="stage-card-head">
           <div>
-            <span class="stage-kicker">Quản lý dự án của bạn (${1 + savedOther.length} dự án)</span>
+            <span class="stage-kicker">Quản lý dự án của bạn (${totalProjects} dự án)</span>
             <h3 class="stage-card-title">Dự án thiết kế của bạn</h3>
           </div>
           <div class="ws-inline-actions">
             <button type="button" class="btn-champagne-sm" data-ws-create-project>+ Tạo dự án mới</button>
-            <button type="button" class="mini-ghost-btn" data-ws-duplicate-project="${escapeHtml(state.projectCode)}">Nhân bản dự án này</button>
+            ${
+              hasActiveProject
+                ? `<button type="button" class="mini-ghost-btn" data-ws-duplicate-project="${escapeHtml(state.projectCode)}">Nhân bản dự án này</button>`
+                : ''
+            }
             <button type="button" class="mini-ghost-btn" data-ws-nav="chat">Quay lại thiết kế</button>
           </div>
         </div>
         <div class="ws-projects-section-label">Dự án thiết kế của bạn</div>
         <div class="ws-templates-grid">
-          <article class="ws-tpl-card is-active">
-            <img src="${escapeHtml(state.exterior?.previewImageUrl || activeTpl?.imageWebpSmall || '')}" data-fb="${escapeHtml(activeTpl?.imageFallback || activeTpl?.image || '')}" alt="${escapeHtml(state.projectTitle)}" width="480" height="160" loading="lazy" decoding="async" onerror="if(this.dataset.fb&&this.getAttribute('src')!==this.dataset.fb){this.src=this.dataset.fb;this.removeAttribute('data-fb');}" />
-            <div class="ws-tpl-info">
-              <strong>${escapeHtml(state.projectTitle)}</strong>
-              <span>Mã #${escapeHtml(state.projectCode)} · ${req.landWidth}×${req.landLength}m · ${req.floors} tầng · GĐ ${String(state.currentStage).padStart(2, '0')}/10 · ${activeBudgetLbl}</span>
-              <div class="cf-card-actions">
-                <button type="button" class="btn-champagne-sm" data-ws-nav="chat">
-                  Tiếp tục thiết kế
-                </button>
-              </div>
-            </div>
-          </article>
+          ${
+            hasActiveProject
+              ? `<article class="ws-tpl-card is-active">
+                  <img src="${escapeHtml(state.exterior?.previewImageUrl || activeTpl?.imageWebpSmall || '')}" data-fb="${escapeHtml(activeTpl?.imageFallback || activeTpl?.image || '')}" alt="${escapeHtml(state.projectTitle)}" width="480" height="160" loading="lazy" decoding="async" onerror="if(this.dataset.fb&&this.getAttribute('src')!==this.dataset.fb){this.src=this.dataset.fb;this.removeAttribute('data-fb');}" />
+                  <div class="ws-tpl-info">
+                    <strong>${escapeHtml(state.projectTitle)}</strong>
+                    <span>Mã #${escapeHtml(state.projectCode)} · ${req.landWidth}×${req.landLength}m · ${req.floors} tầng · ${activeDone ? 'Hoàn thành 10/10' : `GĐ ${String(state.currentStage).padStart(2, '0')}/10`} · ${activeBudgetLbl}</span>
+                    <div class="cf-card-actions">
+                      <button type="button" class="btn-champagne-sm" data-ws-nav="chat">
+                        ${activeDone ? 'Xem hồ sơ' : 'Tiếp tục thiết kế'}
+                      </button>
+                      <button type="button" class="mini-ghost-btn" data-ws-duplicate-project="${escapeHtml(state.projectCode)}">Nhân bản</button>
+                      <button type="button" class="mini-ghost-btn" data-ws-delete-project="${escapeHtml(state.projectCode)}">Xóa</button>
+                    </div>
+                  </div>
+                </article>`
+              : savedOther.length === 0
+              ? `<div class="cf-tpl-placeholder" style="grid-column:1/-1;min-height:110px;display:flex;align-items:center;justify-content:center;text-align:center;padding:18px;">
+                  Chưa có dự án nào được lưu. Nhấn <strong>&nbsp;+ Tạo dự án mới&nbsp;</strong> hoặc nhập mô tả ngôi nhà ở khung chat để bắt đầu.
+                </div>`
+              : ''
+          }
           ${savedOther
             .map((p) => {
               const matchedTpl = HOUSE_TEMPLATES.find((t) => t.id === p.houseTypeId);
               const thumb = p.previewImageUrl || matchedTpl?.imageWebpSmall || '';
+              const pDone =
+                Number(p.currentStage) >= 10 ||
+                (Array.isArray(p.completedStages) && p.completedStages.includes(10));
               return `
             <article class="ws-tpl-card">
               ${
@@ -1156,9 +1184,9 @@ export function initWorkspaceController(els, showcaseController) {
               }
               <div class="ws-tpl-info">
                 <strong>${escapeHtml(p.projectTitle)}</strong>
-                <span>Mã #${escapeHtml(p.projectCode)} · ${p.landWidth}×${p.landLength}m · ${p.floors} tầng · GĐ ${String(p.currentStage).padStart(2, '0')}/10${p.estimatedBudgetLabel ? ` · ${escapeHtml(p.estimatedBudgetLabel)}` : ''}</span>
+                <span>Mã #${escapeHtml(p.projectCode)} · ${p.landWidth}×${p.landLength}m · ${p.floors} tầng · ${pDone ? 'Hoàn thành 10/10' : `GĐ ${String(p.currentStage).padStart(2, '0')}/10`}${p.estimatedBudgetLabel ? ` · ${escapeHtml(p.estimatedBudgetLabel)}` : ''}</span>
                 <div class="cf-card-actions">
-                  <button type="button" class="btn-champagne-sm" data-ws-open-project="${escapeHtml(p.projectCode)}">Mở dự án</button>
+                  <button type="button" class="btn-champagne-sm" data-ws-open-project="${escapeHtml(p.projectCode)}">${pDone ? 'Xem hồ sơ' : 'Mở dự án'}</button>
                   <button type="button" class="mini-ghost-btn" data-ws-duplicate-project="${escapeHtml(p.projectCode)}">Nhân bản</button>
                   <button type="button" class="mini-ghost-btn" data-ws-delete-project="${escapeHtml(p.projectCode)}">Xóa</button>
                 </div>
@@ -1272,24 +1300,17 @@ export function initWorkspaceController(els, showcaseController) {
           </div>
         </div>
 
-        <div class="ws-projects-section-label">Dự án đang làm &amp; đã lưu (${1 + savedList.filter((p) => p.projectCode !== state.projectCode).length})</div>
+        <div class="ws-projects-section-label">Dự án đang làm &amp; đã lưu (${savedList.length})</div>
         <div class="ws-templates-grid">
-          <article class="ws-tpl-card is-active">
-            <img src="${escapeHtml(state.exterior?.previewImageUrl || '')}" alt="${escapeHtml(state.projectTitle)}" loading="lazy" />
-            <div class="ws-tpl-info">
-              <strong>${escapeHtml(state.projectTitle)}</strong>
-              <span>#${escapeHtml(state.projectCode)} · ${req.landWidth}×${req.landLength}m · ${req.floors} tầng · GĐ ${String(state.currentStage).padStart(2, '0')}/10</span>
-              <div class="cf-card-actions">
-                <button type="button" class="btn-champagne-sm" data-ws-nav="chat">Tiếp tục thiết kế</button>
-              </div>
-            </div>
-          </article>
           ${savedList
-            .filter((p) => p.projectCode !== state.projectCode)
-            .slice(0, 5)
-            .map(
-              (p) => `
-            <article class="ws-tpl-card">
+            .slice(0, 6)
+            .map((p) => {
+              const isCur = p.projectCode === state.projectCode;
+              const pDone =
+                Number(p.currentStage) >= 10 ||
+                (Array.isArray(p.completedStages) && p.completedStages.includes(10));
+              return `
+            <article class="ws-tpl-card ${isCur ? 'is-active' : ''}">
               ${
                 p.previewImageUrl
                   ? `<img src="${escapeHtml(p.previewImageUrl)}" alt="${escapeHtml(p.projectTitle)}" loading="lazy" />`
@@ -1297,14 +1318,19 @@ export function initWorkspaceController(els, showcaseController) {
               }
               <div class="ws-tpl-info">
                 <strong>${escapeHtml(p.projectTitle)}</strong>
-                <span>#${escapeHtml(p.projectCode)} · ${p.landWidth}×${p.landLength}m · ${p.floors} tầng · GĐ ${String(p.currentStage).padStart(2, '0')}/10</span>
+                <span>#${escapeHtml(p.projectCode)} · ${p.landWidth}×${p.landLength}m · ${p.floors} tầng · ${pDone ? 'Hoàn thành 10/10' : `GĐ ${String(p.currentStage).padStart(2, '0')}/10`}</span>
                 <div class="cf-card-actions">
-                  <button type="button" class="btn-champagne-sm" data-ws-open-project="${escapeHtml(p.projectCode)}">Mở dự án</button>
+                  ${
+                    isCur
+                      ? `<button type="button" class="btn-champagne-sm" data-ws-nav="chat">${pDone ? 'Xem hồ sơ' : 'Tiếp tục thiết kế'}</button>`
+                      : `<button type="button" class="btn-champagne-sm" data-ws-open-project="${escapeHtml(p.projectCode)}">${pDone ? 'Xem hồ sơ' : 'Mở dự án'}</button>`
+                  }
+                  <button type="button" class="mini-ghost-btn" data-ws-delete-project="${escapeHtml(p.projectCode)}">Xóa</button>
                 </div>
               </div>
-            </article>`
-            )
-            .join('')}
+            </article>`;
+            })
+            .join('') || '<div class="cf-tpl-placeholder" style="grid-column:1/-1;">Chưa có dự án nào được lưu.</div>'}
         </div>
       </div>
     `;
@@ -1546,18 +1572,18 @@ export function initWorkspaceController(els, showcaseController) {
       state.currentStage === 4;
 
     const isAccountRegistered = architectStore.isAuthenticated();
-    const is3DStageContext =
-      isAccountRegistered &&
-      state.activeTopNav === 'chat' &&
-      STUDIO_3D_STAGES.includes(state.currentStage) &&
-      (state.currentStage !== 2 || state.exterior?.phase === '3d');
-
     const isCadAgentDesigning =
       state.activeTopNav === 'chat' &&
       state.stageMode === 'designing' &&
       state.currentStage >= 2 &&
-      !isStage4StudioActive &&
-      !is3DStageContext;
+      !isStage4StudioActive;
+
+    const is3DStageContext =
+      isAccountRegistered &&
+      !isCadAgentDesigning &&
+      state.activeTopNav === 'chat' &&
+      STUDIO_3D_STAGES.includes(state.currentStage) &&
+      (state.currentStage !== 2 || state.exterior?.phase === '3d');
 
     els.app.classList.toggle('is-cad-agent-active', isCadAgentDesigning);
     els.app.classList.toggle('is-stage-04-studio', isStage4StudioActive);
@@ -1836,7 +1862,21 @@ export function initWorkspaceController(els, showcaseController) {
           cadWorkspaceInstance = new CadWorkspaceClass(els.wsStageContent, {
             stageId: state.currentStage,
             state,
+            onProgress: (pct) => {
+              const cur = architectStore.getState();
+              if (cur.stageMode !== 'designing') return;
+              const capped = aiStageRunner.awaitingRealResult ? Math.min(96, pct) : pct;
+              if ((cur.designProgress || 0) !== capped) {
+                architectStore.setState({ designProgress: capped });
+              }
+            },
             onSequenceComplete: () => {
+              if (aiStageRunner.awaitingRealResult) {
+                const phaseEl = els.wsStageContent?.querySelector('[data-cad-phase]');
+                if (phaseEl) {
+                  phaseEl.textContent = 'Đã trình diễn CAD xong · Đang chờ AI & Blender hoàn tất...';
+                }
+              }
               aiStageRunner.notifyCadSequenceComplete(state.currentStage);
             },
             onToolNotice: (msg) => {
@@ -4414,66 +4454,10 @@ export function initWorkspaceController(els, showcaseController) {
       architectStore.setState({ docs: { ...docs, categoryFilter: s10Cat.dataset.s10Cat || 'all' } });
       return;
     }
-    if (target.closest('[data-cf-submit-approval]')) {
-      const stAll = architectStore.getState();
-      if (!stAll.cadfabric?.active || !stAll.cadfabric?.projectId) return;
-      const roleEl = document.querySelector('[data-cf-approval-role]');
-      const nameEl = document.querySelector('[data-cf-approval-name]');
-      const licEl = document.querySelector('[data-cf-approval-license]');
-      const approverName = String(nameEl?.value || '').trim();
-      if (approverName.length < 3) {
-        architectStore.showToast('Vui lòng nhập đầy đủ họ tên kỹ sư/KTS hành nghề (tối thiểu 3 ký tự).');
-        return;
-      }
-      cadfabricService
-        .recordApproval(stAll.cadfabric.projectId, {
-          rev: stAll.cadfabric.rev || 'rev1',
-          role: roleEl?.value || 'architect',
-          approverName,
-          licenseId: licEl?.value || '',
-        })
-        .then((res) => {
-          if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
-          architectStore.showToast('Đã ghi nhận chữ ký phê duyệt chuyên môn vào approvals.json');
-        })
-        .catch((err) => architectStore.showToast(err?.message || 'Không thể ký duyệt hồ sơ'));
-      return;
-    }
     if (target.closest('[data-s10-toggle-review]')) {
       const stAll = architectStore.getState();
       const docs = stAll.docs;
       const next = docs.reviewStatus === 'verified' ? 'pending' : 'verified';
-      if (next === 'verified' && stAll.cadfabric?.active && stAll.cadfabric?.projectId && !isMockBackendMode()) {
-        const inputName = String(document.querySelector('[data-cf-approval-name]')?.value || '').trim();
-        const rawUser = String(stAll.account?.fullName || stAll.account?.name || '').trim();
-        const emailHandle = String(stAll.account?.email || '').split('@')[0]?.trim();
-        const candidateName =
-          inputName.length >= 3
-            ? inputName
-            : rawUser.length >= 3 && !/\b(ai|bot|assistant)\b/i.test(rawUser)
-            ? rawUser
-            : emailHandle
-            ? `Chủ đầu tư (${emailHandle})`
-            : 'KTS Chủ trì Hồ sơ';
-        const licId = String(document.querySelector('[data-cf-approval-license]')?.value || '').trim() || 'USER-VERIFIED';
-        cadfabricService
-          .recordApproval(stAll.cadfabric.projectId, {
-            rev: stAll.cadfabric.rev || 'rev1',
-            role: document.querySelector('[data-cf-approval-role]')?.value || 'architect',
-            approverName: candidateName,
-            licenseId: licId,
-            note: 'Xác nhận kiểm tra chuyên môn Giai đoạn 10',
-          })
-          .then((res) => {
-            if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
-            architectStore.setState({ docs: { ...architectStore.getState().docs, reviewStatus: 'verified' } });
-            architectStore.showToast('Đã xác nhận hồ sơ & lưu chữ ký phê duyệt vào approvals.json.');
-          })
-          .catch((err) => {
-            architectStore.showToast(err?.message || 'Không thể ghi nhận xác nhận kỹ sư.');
-          });
-        return;
-      }
       architectStore.setState({ docs: { ...docs, reviewStatus: next } });
       architectStore.showToast(
         next === 'verified'

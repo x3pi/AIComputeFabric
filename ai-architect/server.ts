@@ -655,10 +655,34 @@ interface AuthedRequest extends Request {
   authedAccount?: AccountRecord;
 }
 
+function readCookie(req: Request, name: string): string {
+  const raw = String(req.headers.cookie || '');
+  if (!raw) return '';
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) {
+      try {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      } catch {
+        return part.slice(idx + 1).trim();
+      }
+    }
+  }
+  return '';
+}
+
+function appendCookie(res: Response, name: string, value: string, maxAgeSec: number): void {
+  const encoded = encodeURIComponent(value);
+  res.append('Set-Cookie', `${name}=${encoded}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}`);
+}
+
 function getOptionalAuthedAccount(req: Request): AccountRecord | null {
   const header = String(req.headers.authorization || '');
-  if (!header.startsWith('Bearer ')) return null;
-  const token = header.slice(7).trim();
+  const bearerTok = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  const cookieTok = readCookie(req, 'aa_auth_token');
+  const token = bearerTok || cookieTok;
   if (!token) return null;
   const sess = sessions.get(token);
   if (!sess || sess.expiresAt < Date.now()) {
@@ -666,6 +690,55 @@ function getOptionalAuthedAccount(req: Request): AccountRecord | null {
     return null;
   }
   return ledger.accounts[sess.email] || null;
+}
+
+function resolveProjectOwnerKey(
+  req: Request,
+  res: Response,
+  { createGuestIfMissing = false } = {}
+): string | null {
+  const acc = getOptionalAuthedAccount(req);
+  if (acc?.email) return acc.email.toLowerCase();
+  const guestCookie = readCookie(req, 'aa_guest_id');
+  if (/^guest:[a-f0-9]{16}$/.test(guestCookie)) {
+    return guestCookie;
+  }
+  if (!createGuestIfMissing) return null;
+  const freshGuest = `guest:${crypto.randomBytes(8).toString('hex')}`;
+  appendCookie(res, 'aa_guest_id', freshGuest, 30 * 24 * 60 * 60);
+  return freshGuest;
+}
+
+function ensureCadFabricProjectOwnerRecord(
+  ownerKey: string,
+  cadfabricProjectId: string,
+  payload: Record<string, any> = {},
+  rev = 'rev1'
+): void {
+  if (!ownerKey || !cadfabricProjectId) return;
+  if (projectRepo.canAccessCadFabricProject(cadfabricProjectId, ownerKey)) return;
+  const reqCode = String(payload?.projectCode || '').trim().toUpperCase();
+  const code = /^ARC-[A-Z0-9]{4,12}$/.test(reqCode)
+    ? reqCode
+    : projectRepo.generateUniqueProjectCode();
+  const existingByCode = projectRepo.getProject(code, ownerKey);
+  if (existingByCode) return;
+  try {
+    projectRepo.createProject(ownerKey, {
+      projectCode: code,
+      projectTitle: String(payload?.projectTitle || payload?.prompt || '').trim().slice(0, 80) || undefined,
+      cadfabricProjectId,
+      activeRev: rev || 'rev1',
+      snapshot: {
+        projectCode: code,
+        requirements: payload?.requirements,
+        exterior: payload?.exterior,
+        cadfabricRef: { active: true, projectId: cadfabricProjectId, rev: rev || 'rev1' },
+      },
+    });
+  } catch {
+    // non-fatal if another concurrent save already persisted this projectCode
+  }
 }
 
 function evaluateStageAccess(
@@ -1142,6 +1215,11 @@ async function startServer() {
     const token = crypto.randomBytes(32).toString('hex');
     sessions.set(token, { email: account.email, expiresAt: Date.now() + SESSION_TTL_MS });
     persistSessions();
+    appendCookie(res, 'aa_auth_token', token, Math.floor(SESSION_TTL_MS / 1000));
+    const guestCookie = readCookie(req, 'aa_guest_id');
+    if (/^guest:[a-f0-9]{16}$/.test(guestCookie)) {
+      projectRepo.claimGuestProjects(guestCookie, account.email);
+    }
 
     res.json({
       ok: true,
@@ -1156,12 +1234,13 @@ async function startServer() {
 
   app.post('/api/auth/logout', (req: Request, res: Response) => {
     const header = String(req.headers.authorization || '');
-    if (header.startsWith('Bearer ')) {
-      const token = header.slice(7).trim();
-      if (token && sessions.delete(token)) {
-        persistSessions();
-      }
+    const bearerTok = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    const cookieTok = readCookie(req, 'aa_auth_token');
+    const tok = bearerTok || cookieTok;
+    if (tok && sessions.delete(tok)) {
+      persistSessions();
     }
+    appendCookie(res, 'aa_auth_token', '', 0);
     res.json({ ok: true });
   });
 
@@ -1659,12 +1738,19 @@ async function startServer() {
   // ---- AI Architect Unified Workflow Routes (Backed by CadFabric Engine) ----
   app.post('/api/ai/architect/exterior-2d', async (req: Request, res: Response) => {
     try {
+      const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
       const payload = req.body || {};
+      const requestedCfId = String(payload?.cadfabricProjectId || '').trim();
+      if (requestedCfId && resolveProjectDir(requestedCfId) && !projectRepo.canAccessCadFabricProject(requestedCfId, ownerKey)) {
+        res.status(403).json({ ok: false, error: 'Bạn không có quyền truy cập dự án này.' });
+        return;
+      }
       const result = await cadfabricRpc.call('ui_upsert_project', {
         projects_root: getRuntimeProjectsRootDir(),
         payload,
         build3d: false,
       });
+      ensureCadFabricProjectOwnerRecord(ownerKey, result.projectId, payload, result.rev || 'rev1');
       const bundle = buildCadFabricPresentationBundle(result.projectId, result.rev || 'rev1');
       res.json({
         ok: true,
@@ -1691,7 +1777,13 @@ async function startServer() {
 
   app.post('/api/ai/architect/exterior-3d', async (req: Request, res: Response) => {
     try {
+      const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
       const payload = req.body || {};
+      const requestedCfId = String(payload?.cadfabricProjectId || '').trim();
+      if (requestedCfId && resolveProjectDir(requestedCfId) && !projectRepo.canAccessCadFabricProject(requestedCfId, ownerKey)) {
+        res.status(403).json({ ok: false, error: 'Bạn không có quyền truy cập dự án này.' });
+        return;
+      }
       const useAi = payload?.useAi !== false;
       if (payload?.async === true) {
         const job = cadfabricRpc.startAsyncJob(
@@ -1722,6 +1814,7 @@ async function startServer() {
         },
         { timeoutMs: 120000 }
       );
+      ensureCadFabricProjectOwnerRecord(ownerKey, result.projectId, payload, result.rev || 'rev1');
       const bundle = buildCadFabricPresentationBundle(result.projectId, result.rev || 'rev1');
       res.json({
         ok: true,
@@ -1745,9 +1838,14 @@ async function startServer() {
     const stageId = Math.max(1, Math.min(10, Number(req.params.stageId || req.body?.stageId) || 1));
     const payload = req.body || {};
     try {
+      const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
       let projectId = String(payload.cadfabricProjectId || '').trim();
       let rev = String(payload.rev || 'rev1').trim() || 'rev1';
       let projectDir = projectId ? resolveProjectDir(projectId) : null;
+      if (projectDir && !projectRepo.canAccessCadFabricProject(projectId, ownerKey)) {
+        res.status(403).json({ ok: false, error: 'Bạn không có quyền truy cập dự án của tài khoản khác.' });
+        return;
+      }
 
       if (!projectDir) {
         const upserted = await cadfabricRpc.call(
@@ -1762,6 +1860,7 @@ async function startServer() {
         projectId = upserted.projectId;
         rev = upserted.rev || 'rev1';
         projectDir = upserted.projectDir || resolveProjectDir(projectId);
+        ensureCadFabricProjectOwnerRecord(ownerKey, projectId, payload, rev);
       }
 
       if (!projectDir) {
@@ -1800,9 +1899,14 @@ async function startServer() {
     const payload = req.body || {};
     const stageId = Math.max(2, Math.min(10, Number(payload.stageId) || 2));
     try {
+      const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
       let projectId = String(payload.cadfabricProjectId || '').trim();
       let rev = String(payload.rev || 'rev1').trim() || 'rev1';
       let projectDir = projectId ? resolveProjectDir(projectId) : null;
+      if (projectDir && !projectRepo.canAccessCadFabricProject(projectId, ownerKey)) {
+        res.status(403).json({ ok: false, error: 'Bạn không có quyền truy cập dự án của tài khoản khác.' });
+        return;
+      }
       const promptText = String(payload.prompt || '').trim();
 
       if (!projectDir) {
@@ -1818,6 +1922,7 @@ async function startServer() {
         projectId = upserted.projectId;
         rev = upserted.rev || 'rev1';
         projectDir = upserted.projectDir || resolveProjectDir(projectId);
+        ensureCadFabricProjectOwnerRecord(ownerKey, projectId, payload, rev);
       } else if (promptText) {
         await cadfabricRpc.call(
           'chat_edit',
@@ -1862,11 +1967,23 @@ async function startServer() {
     }
   });
 
-  // ---- CadFabric Unified Backend Adapter Routes ----
-  app.get('/api/cadfabric/projects', (_req: Request, res: Response) => {
-    const projects = discoverCadFabricProjects().map(({ dirPath: _dir, ...rest }) => rest);
-    const preferred =
-      projects.find((p) => p.id === 'nha-hang-banh-cuon-cao-bang-new') || projects[0] || null;
+  // ---- CadFabric Unified Backend Adapter Routes (Strict per-user ownership isolation) ----
+  app.use('/api/cadfabric/projects/:projectId', (req: Request, res: Response, next: NextFunction) => {
+    const projectId = String(req.params.projectId || '').trim();
+    const ownerKey = resolveProjectOwnerKey(req, res);
+    if (!projectRepo.canAccessCadFabricProject(projectId, ownerKey)) {
+      res.status(403).json({ ok: false, error: 'Bạn không có quyền truy cập tài nguyên dự án của tài khoản khác.' });
+      return;
+    }
+    next();
+  });
+
+  app.get('/api/cadfabric/projects', (req: Request, res: Response) => {
+    const ownerKey = resolveProjectOwnerKey(req, res);
+    const projects = discoverCadFabricProjects()
+      .filter((p) => projectRepo.canAccessCadFabricProject(p.id, ownerKey))
+      .map(({ dirPath: _dir, ...rest }) => rest);
+    const preferred = projects[0] || null;
     res.json({
       ok: true,
       projects,
@@ -1959,6 +2076,7 @@ async function startServer() {
     sessions.set(token, { email, expiresAt: Date.now() + SESSION_TTL_MS });
     persistLedger();
     persistSessions();
+    appendCookie(res, 'aa_auth_token', token, Math.floor(SESSION_TTL_MS / 1000));
 
     res.json({
       ok: true,
@@ -1967,17 +2085,17 @@ async function startServer() {
     });
   });
 
-  // ---- Workspace Project Repository & Data Management APIs ----
+  // ---- Workspace Project Repository & Data Management APIs (Strict per-user isolation) ----
   app.get('/api/projects', (req: Request, res: Response) => {
-    const acc = getOptionalAuthedAccount(req);
-    const projects = projectRepo.listProjects(acc?.email || null);
+    const ownerKey = resolveProjectOwnerKey(req, res);
+    const projects = ownerKey ? projectRepo.listProjects(ownerKey) : [];
     res.json({ ok: true, projects });
   });
 
   app.post('/api/projects', (req: Request, res: Response) => {
-    const acc = getOptionalAuthedAccount(req);
+    const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
     try {
-      const created = projectRepo.createProject(acc?.email || null, req.body || {});
+      const created = projectRepo.createProject(ownerKey, req.body || {});
       res.status(201).json({
         ok: true,
         project: created.meta,
@@ -1992,8 +2110,8 @@ async function startServer() {
   });
 
   app.get('/api/projects/:projectCode', (req: Request, res: Response) => {
-    const acc = getOptionalAuthedAccount(req);
-    const found = projectRepo.getProject(String(req.params.projectCode || ''), acc?.email || null);
+    const ownerKey = resolveProjectOwnerKey(req, res);
+    const found = ownerKey ? projectRepo.getProject(String(req.params.projectCode || ''), ownerKey) : null;
     if (!found) {
       res.status(404).json({ ok: false, error: 'Không tìm thấy dự án hoặc bạn không có quyền truy cập.' });
       return;
@@ -2018,14 +2136,14 @@ async function startServer() {
   });
 
   app.put('/api/projects/:projectCode/state', (req: Request, res: Response) => {
-    const acc = getOptionalAuthedAccount(req);
+    const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
     const snapshot = req.body?.snapshot;
     if (!snapshot || typeof snapshot !== 'object') {
       res.status(400).json({ ok: false, error: 'Thiếu dữ liệu snapshot cần lưu.' });
       return;
     }
     try {
-      const meta = projectRepo.upsertSnapshot(String(req.params.projectCode || ''), acc?.email || null, {
+      const meta = projectRepo.upsertSnapshot(String(req.params.projectCode || ''), ownerKey, {
         meta: req.body?.meta && typeof req.body.meta === 'object' ? req.body.meta : undefined,
         snapshot,
       });
@@ -2039,11 +2157,11 @@ async function startServer() {
   });
 
   app.post('/api/projects/:projectCode/duplicate', (req: Request, res: Response) => {
-    const acc = getOptionalAuthedAccount(req);
+    const ownerKey = resolveProjectOwnerKey(req, res);
     try {
       const dup = projectRepo.duplicateProject(
         String(req.params.projectCode || ''),
-        acc?.email || null,
+        ownerKey,
         getRuntimeProjectsRootDir()
       );
       res.status(201).json({
@@ -2061,11 +2179,16 @@ async function startServer() {
 
   app.post('/api/projects/:projectCode/revisions', async (req: Request, res: Response) => {
     const acc = getOptionalAuthedAccount(req);
+    const ownerKey = resolveProjectOwnerKey(req, res);
     const code = String(req.params.projectCode || '').trim();
-    const found = projectRepo.getProject(code, acc?.email || null);
+    const found = ownerKey ? projectRepo.getProject(code, ownerKey) : null;
+    if (!found) {
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án hoặc bạn không có quyền tạo phiên bản.' });
+      return;
+    }
     const cfId = String(
       req.body?.cadfabricProjectId ||
-        found?.meta.cadfabricProjectId ||
+        found.meta.cadfabricProjectId ||
         `aa-${code.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`
     ).trim();
     const projectDir = cfId ? resolveProjectDir(cfId) : null;
@@ -2074,7 +2197,7 @@ async function startServer() {
       return;
     }
     try {
-      const sourceRev = String(req.body?.sourceRev || found?.meta.activeRev || 'rev1').trim() || 'rev1';
+      const sourceRev = String(req.body?.sourceRev || found.meta.activeRev || 'rev1').trim() || 'rev1';
       const label = String(req.body?.label || '').trim();
       const rpcRes = await cadfabricRpc.call('create_revision', {
         project_dir: projectDir,
@@ -2083,9 +2206,7 @@ async function startServer() {
         by: acc?.email || 'KTS Chủ trì',
       });
       const bundle = buildCadFabricPresentationBundle(cfId, rpcRes.rev);
-      const updatedMeta = found
-        ? projectRepo.updateActiveRev(code, acc?.email || null, rpcRes.rev)
-        : null;
+      const updatedMeta = projectRepo.updateActiveRev(code, ownerKey, rpcRes.rev);
       res.json({
         ok: true,
         sourceRev: rpcRes.sourceRev,
@@ -2103,13 +2224,15 @@ async function startServer() {
   });
 
   app.delete('/api/projects/:projectCode', (req: Request, res: Response) => {
-    const acc = getOptionalAuthedAccount(req);
+    const ownerKey = resolveProjectOwnerKey(req, res);
     try {
-      const removed = projectRepo.deleteProject(
-        String(req.params.projectCode || ''),
-        acc?.email || null,
-        getRuntimeProjectsRootDir()
-      );
+      const removed = ownerKey
+        ? projectRepo.deleteProject(
+            String(req.params.projectCode || ''),
+            ownerKey,
+            getRuntimeProjectsRootDir()
+          )
+        : false;
       if (!removed) {
         res.status(404).json({ ok: false, error: 'Không tìm thấy dự án để xóa.' });
         return;
@@ -2123,13 +2246,25 @@ async function startServer() {
     }
   });
 
-  // ---- CadFabric V2 Two-Way Studio API Routes ----
+  // ---- CadFabric V2 Two-Way Studio API Routes (Per-user ownership enforced) ----
+  app.use('/api/cadfabric/v2/projects/:projectId', (req: Request, res: Response, next: NextFunction) => {
+    const projectId = String(req.params.projectId || '').trim();
+    const ownerKey = resolveProjectOwnerKey(req, res);
+    if (!projectRepo.canAccessCadFabricProject(projectId, ownerKey)) {
+      res.status(403).json({ ok: false, error: 'Bạn không có quyền truy cập mô hình của tài khoản khác.' });
+      return;
+    }
+    next();
+  });
+
   app.post('/api/cadfabric/v2/projects', async (req: Request, res: Response) => {
     try {
+      const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
       const result = await cadfabricRpc.call('create_project', {
         projects_root: getRuntimeProjectsRootDir(),
         payload: req.body || {},
       });
+      ensureCadFabricProjectOwnerRecord(ownerKey, result.projectId, req.body || {}, result.rev || 'rev1');
       const bundle = buildCadFabricPresentationBundle(result.projectId, result.rev || 'rev1');
       res.status(201).json({
         ok: true,

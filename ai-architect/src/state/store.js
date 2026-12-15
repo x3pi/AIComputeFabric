@@ -784,19 +784,50 @@ class ArchitectStore {
 
   clearAuthSession() {
     authService.clearSession();
-    const curStage = Number(this.state.currentStage) || 1;
-    const clampedStage = curStage >= 3 ? 2 : curStage;
-    const nextExterior =
-      this.state.exterior?.phase === '3d'
-        ? { ...this.state.exterior, phase: '2d' }
-        : this.state.exterior;
+    projectPersistenceService.clearSnapshot?.();
+    const freshCode = `ARC-${Math.floor(100000 + Math.random() * 899999)}`;
     this.setState({
-      currentStage: clampedStage,
-      rightViewTab: clampedStage === 2 ? 'image' : this.state.rightViewTab,
-      exterior: nextExterior,
+      viewMode: 'home',
+      activeTopNav: 'chat',
+      currentStage: 1,
+      completedStages: [],
+      staleStages: [],
+      stageMode: 'editing',
+      designProgress: 0,
+      rightViewTab: '3d',
+      projectCode: freshCode,
+      projectTitle: 'Nhà phố 3 tầng hiện đại',
+      messages: [],
+      savedProjects: [],
+      versions: [],
+      undoStack: [],
+      redoStack: [],
+      cadfabric: {
+        active: false,
+        projectId: null,
+        rev: 'rev1',
+        bundle: null,
+        preferGlb: false,
+      },
+      exterior: {
+        ...this.state.exterior,
+        phase: '2d',
+        confirmed: false,
+        generated2DHash: null,
+        generated3DHash: null,
+      },
+      credits: 0,
+      heldCredits: 0,
+      availableCredits: 0,
+      creditsVnd: 0,
       account: {
         ...this.state.account,
         isRegistered: false,
+        email: '',
+        phone: '',
+        fullPackageActive: false,
+        fullPackageProjectIds: [],
+        chargedTaskIds: [],
       },
     });
   }
@@ -2289,6 +2320,13 @@ class ArchitectStore {
    */
   syncAccountFromBackend(user) {
     if (!user) return;
+    const prevEmail = String(this.state.account?.email || '').trim().toLowerCase();
+    const nextEmail = String(user.email || '').trim().toLowerCase();
+    const switchedAccount = Boolean(prevEmail && nextEmail && prevEmail !== nextEmail);
+    if (switchedAccount) {
+      projectPersistenceService.clearSnapshot?.();
+    }
+
     const credits = Math.max(0, Math.round(Number(user.credits) || 0));
     const heldCredits = Math.max(0, Math.round(Number(user.heldCredits) || 0));
     const availableCredits =
@@ -2303,6 +2341,23 @@ class ArchitectStore {
     );
 
     this.setState({
+      ...(switchedAccount
+        ? {
+            currentStage: 1,
+            completedStages: [],
+            staleStages: [],
+            stageMode: 'editing',
+            designProgress: 0,
+            projectCode: `ARC-${Math.floor(100000 + Math.random() * 899999)}`,
+            projectTitle: 'Nhà phố 3 tầng hiện đại',
+            messages: [],
+            savedProjects: [],
+            versions: [],
+            undoStack: [],
+            redoStack: [],
+            cadfabric: { active: false, projectId: null, rev: 'rev1', bundle: null, preferGlb: false },
+          }
+        : {}),
       credits,
       heldCredits,
       availableCredits,
@@ -4554,7 +4609,35 @@ class ArchitectStore {
         if (nextProj) {
           await this.openSavedWorkspaceProject(nextProj.projectCode);
         } else {
-          await this.createNewWorkspaceProject();
+          projectPersistenceService.clearSnapshot?.();
+          this.setState({
+            activeTopNav: 'projects',
+            currentStage: 1,
+            completedStages: [],
+            staleStages: [],
+            stageMode: 'editing',
+            designProgress: 0,
+            projectCode: `ARC-${Math.floor(100000 + Math.random() * 899999)}`,
+            projectTitle: 'Nhà phố 3 tầng hiện đại',
+            messages: [],
+            versions: [],
+            undoStack: [],
+            redoStack: [],
+            cadfabric: {
+              active: false,
+              projectId: null,
+              rev: 'rev1',
+              bundle: null,
+              preferGlb: false,
+            },
+            exterior: {
+              ...this.state.exterior,
+              phase: '2d',
+              confirmed: false,
+              generated2DHash: null,
+              generated3DHash: null,
+            },
+          });
         }
       }
       return true;

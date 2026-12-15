@@ -82,12 +82,21 @@ export class ProjectRepository {
   private readonly workspacesDir: string;
   private readonly sqliteStore: SqliteStore;
   private db: WorkspaceDbFile;
+  private lastDataVersion: number;
 
   constructor(dataDir: string, sqliteStore?: SqliteStore) {
     this.dbFile = path.join(dataDir, 'workspace-db.json');
     this.workspacesDir = path.join(dataDir, 'workspaces');
     this.sqliteStore = sqliteStore || new SqliteStore(dataDir);
     this.db = this.loadDb();
+    this.lastDataVersion = this.sqliteStore.getDataVersion();
+  }
+
+  private syncFromSqlite(): void {
+    const curVer = this.sqliteStore.getDataVersion();
+    if (curVer === this.lastDataVersion) return;
+    this.lastDataVersion = curVer;
+    this.db = { schemaVersion: 2, projects: this.sqliteStore.listAllProjectMetas<StoredProjectMeta>() };
   }
 
   private loadDb(): WorkspaceDbFile {
@@ -115,8 +124,50 @@ export class ProjectRepository {
 
   private canAccess(meta: StoredProjectMeta, ownerEmail: string | null): boolean {
     const norm = normalizeOwnerEmail(ownerEmail);
-    if (meta.ownerEmail === 'guest') return true;
-    return norm !== 'guest' && meta.ownerEmail === norm;
+    if (!norm || norm === 'guest') return false;
+    return meta.ownerEmail === norm;
+  }
+
+  claimGuestProjects(guestOwnerKey: string, userEmail: string): number {
+    this.syncFromSqlite();
+    const guestNorm = normalizeOwnerEmail(guestOwnerKey);
+    const userNorm = normalizeOwnerEmail(userEmail);
+    if (!guestNorm.startsWith('guest:') || !userNorm || userNorm === 'guest') return 0;
+    let moved = 0;
+    for (const [code, meta] of Object.entries(this.db.projects)) {
+      if (meta.ownerEmail !== guestNorm) continue;
+      const updatedMeta: StoredProjectMeta = {
+        ...meta,
+        ownerEmail: userNorm,
+        updatedAt: new Date().toISOString(),
+      };
+      const snap =
+        this.sqliteStore.getProjectRecord<StoredProjectMeta>(code)?.snapshot ||
+        readJsonSafe<Record<string, any>>(this.snapshotPath(code)) ||
+        { projectCode: code };
+      this.sqliteStore.upsertProjectRecord(updatedMeta, snap);
+      writeJsonAtomic(this.snapshotPath(code), snap);
+      this.db.projects[code] = updatedMeta;
+      moved += 1;
+    }
+    if (moved > 0) {
+      this.persistDb();
+    }
+    return moved;
+  }
+
+  canAccessCadFabricProject(cadfabricProjectId: string, ownerEmail: string | null): boolean {
+    this.syncFromSqlite();
+    const cleanId = String(cadfabricProjectId || '').trim();
+    if (!cleanId) return false;
+    const norm = normalizeOwnerEmail(ownerEmail);
+    if (!norm || norm === 'guest') return false;
+    if (norm === 'presenter@cadfabric.local') return true;
+    const matching = Object.values(this.db.projects).filter(
+      (m) => m.cadfabricProjectId === cleanId
+    );
+    if (matching.length === 0) return false;
+    return matching.some((m) => this.canAccess(m, norm));
   }
 
   generateUniqueProjectCode(): string {
@@ -182,7 +233,7 @@ export class ProjectRepository {
     );
 
     const nextOwner =
-      existing && existing.ownerEmail && existing.ownerEmail !== 'guest'
+      existing && existing.ownerEmail && existing.ownerEmail !== 'guest' && !existing.ownerEmail.startsWith('guest:')
         ? existing.ownerEmail
         : owner;
 
@@ -221,6 +272,7 @@ export class ProjectRepository {
   }
 
   listProjects(ownerEmail: string | null): StoredProjectMeta[] {
+    this.syncFromSqlite();
     return Object.values(this.db.projects)
       .filter((meta) => this.canAccess(meta, ownerEmail))
       .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
@@ -230,6 +282,7 @@ export class ProjectRepository {
     rawCode: string,
     ownerEmail: string | null
   ): { meta: StoredProjectMeta; snapshot: Record<string, any> } | null {
+    this.syncFromSqlite();
     const code = sanitizeProjectCode(rawCode);
     if (!code) return null;
     const sqlRec = this.sqliteStore.getProjectRecord<StoredProjectMeta>(code);
@@ -275,6 +328,7 @@ export class ProjectRepository {
     ownerEmail: string | null,
     payload: { meta?: Partial<StoredProjectMeta>; snapshot: Record<string, any> }
   ): StoredProjectMeta {
+    this.syncFromSqlite();
     const norm = normalizeOwnerEmail(ownerEmail);
     const code = sanitizeProjectCode(rawCode) || this.generateUniqueProjectCode();
     const existing = this.db.projects[code];
@@ -362,6 +416,7 @@ export class ProjectRepository {
     ownerEmail: string | null,
     runtimeProjectsRoot: string
   ): boolean {
+    this.syncFromSqlite();
     const code = sanitizeProjectCode(rawCode);
     if (!code) return false;
     const existing = this.db.projects[code];

@@ -1023,24 +1023,6 @@ export function renderStage10(state, budget) {
         </button>
       </div>
 
-      ${
-        isCf
-          ? `<div class="param-section" style="padding:12px 14px;border-radius:12px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.03);margin-bottom:12px;">
-              <div class="param-label" style="margin-bottom:8px;">Ký duyệt phát hành hồ sơ chuyên môn (ISO 19650 · approvals.json)</div>
-              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                <select class="mini-ghost-btn" data-cf-approval-role aria-label="Bộ môn ký duyệt" style="padding:6px 10px;">
-                  <option value="architect">KTS Chủ trì</option>
-                  <option value="structural">Kỹ sư Kết cấu</option>
-                  <option value="mep">Kỹ sư MEP</option>
-                </select>
-                <input type="text" class="mini-ghost-btn" data-cf-approval-name placeholder="Họ tên kỹ sư / KTS..." style="min-width:190px;padding:6px 10px;text-align:left;" />
-                <input type="text" class="mini-ghost-btn" data-cf-approval-license placeholder="Số chứng chỉ hành nghề" style="min-width:160px;padding:6px 10px;text-align:left;" />
-                <button type="button" class="btn-champagne-sm" data-cf-submit-approval>Ký phát hành</button>
-              </div>
-            </div>`
-          : ''
-      }
-
       <div class="floor-pills" role="tablist" aria-label="Lọc danh mục hồ sơ">
         ${[
           ['all', 'Tất cả'],
