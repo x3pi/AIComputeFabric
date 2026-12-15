@@ -9,6 +9,7 @@ import {
   EXTERIOR_OPTIONS,
   HOLOGRAPHIC_MODELS,
 } from '../../data/stagesData.js';
+import { CREDIT_POLICY_CONFIG } from '../../services/platformServices.js';
 import { STUDIO_PARTS } from '../../studio/materialLibrary.js';
 import { ICONS } from '../icons.js';
 
@@ -416,7 +417,7 @@ export function renderStage02(state, budget) {
               <span>Bạn có thể nhập chỉnh sửa màu sắc, vật liệu trong khung chat bên trái hoặc dựng mô hình 3D tương tác theo đúng mẫu đã chọn.</span>
             </div>
             <button type="button" class="btn-champagne-primary" data-chat-action="s2-start-3d">
-              Tiếp tục dựng mô hình 3D →
+              Bắt đầu dựng 3D (${CREDIT_POLICY_CONFIG.stage2Build3DCostCredits} credit) →
             </button>
           </div>
         </div>

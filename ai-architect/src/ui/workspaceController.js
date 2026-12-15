@@ -1566,20 +1566,33 @@ export function initWorkspaceController(els, showcaseController) {
     els.app.classList.toggle('is-design-mode', Boolean(state.designMode));
     els.app.classList.toggle('is-chat-drawer-open', Boolean(state.designMode && state.chatDrawerOpen));
 
+    const isAwaitingServerBuild =
+      state.viewMode === 'workspace' &&
+      state.activeTopNav === 'chat' &&
+      state.stageMode === 'designing' &&
+      state.currentStage >= 2 &&
+      Boolean(state.studio?.awaitingAiSynthesis);
+
+    const hasServerCadBundle = Boolean(state.cadfabric?.active && state.cadfabric?.bundle);
+
     const isStage4StudioActive =
       state.viewMode === 'workspace' &&
       state.activeTopNav === 'chat' &&
-      state.currentStage === 4;
+      state.currentStage === 4 &&
+      !isAwaitingServerBuild;
 
     const isAccountRegistered = architectStore.isAuthenticated();
     const isCadAgentDesigning =
       state.activeTopNav === 'chat' &&
       state.stageMode === 'designing' &&
       state.currentStage >= 2 &&
-      !isStage4StudioActive;
+      !isAwaitingServerBuild &&
+      !isStage4StudioActive &&
+      (hasServerCadBundle || isMockBackendMode());
 
     const is3DStageContext =
       isAccountRegistered &&
+      !isAwaitingServerBuild &&
       !isCadAgentDesigning &&
       state.activeTopNav === 'chat' &&
       STUDIO_3D_STAGES.includes(state.currentStage) &&
@@ -1844,8 +1857,14 @@ export function initWorkspaceController(els, showcaseController) {
         stage4StudioInstance.destroy();
         stage4StudioInstance = null;
       }
-      // Mount AI Agent CAD Workspace once per designing session (no DOM thrashing!)
-      const sessionKey = `${state.currentStage}-${state.exterior?.phase || 'std'}`;
+      // Mount AI Agent CAD Workspace once per designing session (re-keys on server bundle + presentation nonce)
+      const sessionKey = [
+        state.currentStage,
+        state.exterior?.phase || 'std',
+        state.cadfabric?.projectId || 'none',
+        state.cadfabric?.rev || 'rev1',
+        state.studio?.cadPresentationNonce || 0,
+      ].join('-');
       if (!cadWorkspaceInstance || activeCadSessionKey !== sessionKey) {
         if (!CadWorkspaceClass) {
           loadCadWorkspace()
@@ -2374,15 +2393,15 @@ export function initWorkspaceController(els, showcaseController) {
             (m.actionKey === 'login-required-gate' ||
               m.actionKey === 'login-stage2-3d' ||
               m.actionKey === 'auth-inline-card' ||
-              m.actionKey === 'confirm-3d-cost' ||
               m.actionKey === 'billing-insufficient-credits')
         );
         if (!alreadyWaitingLoginOrCost) {
-          architectStore.recordUserChoice('Tiếp tục dựng mô hình 3D', {
+          architectStore.recordUserChoice('Bắt đầu dựng mô hình 3D', {
             sourceMessageId,
+            resolvesActionKeys: ['confirm-3d-cost'],
           });
         }
-        aiStageRunner.requestStage2Build3D({ confirmedCost: false });
+        aiStageRunner.requestStage2Build3D({ confirmedCost: true });
         return;
       }
       if (actionType === 'create-missing-2d') {

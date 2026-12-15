@@ -2,6 +2,7 @@ import {
   filterAndRankDesignTemplates,
   findDesignTemplateById,
 } from '../data/designTemplateLibrary.js';
+import { isMockBackendMode } from '../config/appMode.js';
 import { HOUSE_TEMPLATES } from '../data/houseTemplates.js';
 import { WORKFLOW_STAGES } from '../data/stagesData.js';
 import {
@@ -233,7 +234,7 @@ class AIStageRunner {
         {
           actionKey: `s2-2d-ready-${tpl.id}`,
           actionCta: {
-            label: 'Tiếp tục dựng mô hình 3D →',
+            label: `Bắt đầu dựng 3D (${CREDIT_POLICY_CONFIG.stage2Build3DCostCredits} credit) →`,
             actionType: 's2-start-3d',
             highlight: true,
           },
@@ -266,9 +267,16 @@ class AIStageRunner {
       designMode: false,
       rightViewTab: 'image',
       activeTopNav: 'chat',
-      designProgress: 0,
+      designProgress: 12,
       designStepIndex: 0,
       designSpeed: 1,
+      studio: {
+        ...state.studio,
+        awaitingAiSynthesis: true,
+        isBuilding3D: false,
+        aiSynthesisPercent: 18,
+        aiSynthesisMessage: 'Máy chủ CadFabric đang khởi tạo hồ sơ & thiết kế mặt tiền 2D...',
+      },
       exterior: {
         ...state.exterior,
         phase: '2d',
@@ -279,7 +287,11 @@ class AIStageRunner {
       },
     });
 
+    this.runningStageId = 2;
+    this.progress = 0;
+    this.lastTimestamp = 0;
     this.awaitingRealResult = true;
+    this.cadSequenceFinished = false;
     this.pendingResultData = null;
 
     const finalize2D = (result) => {
@@ -293,6 +305,11 @@ class AIStageRunner {
         stageMode: 'editing',
         designProgress: 100,
         completedStages: completed,
+        studio: {
+          ...cur.studio,
+          awaitingAiSynthesis: false,
+          isBuilding3D: false,
+        },
         exterior: {
           ...cur.exterior,
           phase: '2d',
@@ -309,7 +326,7 @@ class AIStageRunner {
         {
           actionKey: `s2-2d-custom-${result.hash || 'ok'}`,
           actionCta: {
-            label: 'Tiếp tục dựng mô hình 3D →',
+            label: `Bắt đầu dựng 3D (${CREDIT_POLICY_CONFIG.stage2Build3DCostCredits} credit) →`,
             actionType: 's2-start-3d',
             highlight: true,
           },
@@ -318,7 +335,6 @@ class AIStageRunner {
     };
 
     this.pendingCompletionHandler = finalize2D;
-    this.startDesigning(2, { gatedByAsyncResult: true });
 
     try {
       const result = await aiService.generateExterior2D({
@@ -335,9 +351,17 @@ class AIStageRunner {
         signal: abortController.signal,
       });
 
-      if (abortController.signal.aborted) return;
+      if (abortController.signal.aborted) {
+        architectStore.updateStudio({ awaitingAiSynthesis: false });
+        return;
+      }
 
-      // Update target image immediately so scan-reveal reveals the returned image cleanly
+      // Phase 2 prerequisite: hydrate real server bundle BEFORE mounting CAD cursor presentation
+      if (result?.bundle) {
+        architectStore.hydrateCadFabricBackendSession(result.bundle, { activateGlb: false, stageId: 2 });
+      }
+
+      // Update target image immediately so gallery/preview state matches returned asset
       architectStore.setState({
         exterior: {
           ...architectStore.getState().exterior,
@@ -349,13 +373,29 @@ class AIStageRunner {
 
       this.pendingResultData = result;
       this.awaitingRealResult = false;
+      this.cadSequenceFinished = false;
 
-      // If cached result returned instantly OR CAD command sequence already finished, finalize cleanly
-      if (result.fromCache || this.cadSequenceFinished) {
+      if (result.fromCache || (!result?.bundle && !isMockBackendMode())) {
+        architectStore.updateStudio({ awaitingAiSynthesis: false, isBuilding3D: false });
         this.cancel();
         finalize2D(result);
+        return;
       }
+
+      const latestCur = architectStore.getState();
+      architectStore.setState({
+        designProgress: 0,
+        designStepIndex: 0,
+        studio: {
+          ...latestCur.studio,
+          awaitingAiSynthesis: false,
+          aiSynthesisPercent: 100,
+          aiSynthesisMessage: 'Đã nhận dữ liệu thiết kế từ máy chủ · Bắt đầu trình diễn CAD...',
+          cadPresentationNonce: (latestCur.studio?.cadPresentationNonce || 0) + 1,
+        },
+      });
     } catch (err) {
+      architectStore.updateStudio({ awaitingAiSynthesis: false, isBuilding3D: false });
       if (err?.name === 'AbortError') return;
       // No auto-retry on failure — cleanly restore editing mode & inform user
       this.cancel();
@@ -686,20 +726,30 @@ class AIStageRunner {
       architectStore.applyAi3DSynthesisResult(result);
       this.pendingResultData = result;
       this.awaitingRealResult = false;
+      this.cadSequenceFinished = false;
 
-      if (result.fromCache || this.cadSequenceFinished) {
+      if (result.fromCache || (!result?.bundle && !isMockBackendMode())) {
+        architectStore.updateStudio({ awaitingAiSynthesis: false, isBuilding3D: false });
         this.cancel();
         await finalize3D(result);
         return;
       }
 
-      // Backend AI + OpenBIM + Blender finished cleanly; keep animated CAD cursor running until complete (or Skip clicked)
-      architectStore.updateStudio({
-        awaitingAiSynthesis: false,
-        isBuilding3D: false,
-        buildPercent: 100,
-        buildStepIndex: 9,
-        aiSynthesisPercent: 100,
+      // Backend AI + OpenBIM + Blender finished cleanly; release Phase 1 -> launch Phase 2 CAD cursor replay
+      const latestCur = architectStore.getState();
+      architectStore.setState({
+        designProgress: 0,
+        designStepIndex: 0,
+        studio: {
+          ...latestCur.studio,
+          awaitingAiSynthesis: false,
+          isBuilding3D: false,
+          buildPercent: 0,
+          buildStepIndex: 0,
+          aiSynthesisPercent: 100,
+          aiSynthesisMessage: 'Máy chủ đã dựng xong OpenBIM & Blender · Bắt đầu trình diễn CAD...',
+          cadPresentationNonce: (latestCur.studio?.cadPresentationNonce || 0) + 1,
+        },
       });
     } catch (err) {
       architectStore.updateStudio({ awaitingAiSynthesis: false, isBuilding3D: false });
@@ -1024,11 +1074,7 @@ class AIStageRunner {
     if (pending.type === 'stage2-3d' && kind === 'topup') {
       const credits = architectStore.getState().credits;
       if (credits >= CREDIT_POLICY_CONFIG.stage2Build3DCostCredits) {
-        if (pending.confirmed) {
-          this.requestStage2Build3D({ confirmedCost: true });
-        } else {
-          architectStore.post3DCostConfirmPrompt();
-        }
+        this.requestStage2Build3D({ confirmedCost: true });
       }
       return;
     }
@@ -1129,22 +1175,36 @@ class AIStageRunner {
       });
     }
 
-    // Stages 02–10 execute real structured CAD commands via CadWorkspaceController / House3DEngine
-    // and gate completion on backend deliverable compilation (IFC4, TCVN Structure, MEP, BOQ, ZIP).
+    // Stages 02–10 execute real backend deliverable compilation FIRST (Phase 1 waiting),
+    // then replay the animated CAD cursor strictly from the hydrated server bundle (Phase 2).
     if (stageId >= 2) {
       if (!gatedByAsyncResult) {
+        const curBeforeStage = architectStore.getState();
+        architectStore.updateStudio({
+          awaitingAiSynthesis: true,
+          isBuilding3D: false,
+          aiSynthesisPercent: 15,
+          aiSynthesisMessage: `Máy chủ CadFabric đang biên dịch dữ liệu GĐ ${stageMeta.code}/10 (${stageMeta.title})...`,
+        });
+
         const abortController = new AbortController();
         this.activeAbortController = abortController;
         this.awaitingRealResult = true;
+        this.cadSequenceFinished = false;
         aiService
           .simulateStage(stageId, {
-            state: architectStore.getState(),
-            speed: architectStore.getState().designSpeed || 1,
+            state: curBeforeStage,
+            speed: curBeforeStage.designSpeed || 1,
             onStep: ({ stepIndex, progress }) => {
               if (this.runningStageId !== stageId) return;
+              const curStageState = architectStore.getState();
               architectStore.setState({
                 designStepIndex: stepIndex,
-                designProgress: Math.max(architectStore.getState().designProgress || 0, Math.min(96, progress)),
+                designProgress: Math.max(curStageState.designProgress || 0, Math.min(45, Math.round(progress * 0.45))),
+                studio: {
+                  ...curStageState.studio,
+                  aiSynthesisPercent: Math.max(15, Math.min(95, Number(progress) || 15)),
+                },
               });
             },
           })
@@ -1157,16 +1217,33 @@ class AIStageRunner {
               });
             }
             this.awaitingRealResult = false;
-            if (this.cadSequenceFinished) {
+            this.cadSequenceFinished = false;
+
+            const cur = architectStore.getState();
+            const hasServerBundle = Boolean(cur.cadfabric?.active && cur.cadfabric?.bundle);
+            if (stageId !== 4 && !hasServerBundle && !isMockBackendMode()) {
+              architectStore.updateStudio({ awaitingAiSynthesis: false, isBuilding3D: false });
               this.completeStage(stageId);
+              return;
             }
+
+            architectStore.setState({
+              designProgress: 0,
+              designStepIndex: 0,
+              studio: {
+                ...cur.studio,
+                awaitingAiSynthesis: false,
+                aiSynthesisPercent: 100,
+                aiSynthesisMessage: `Đã hoàn tất biên dịch GĐ ${stageMeta.code}/10 · Đang trình diễn CAD...`,
+                cadPresentationNonce: (cur.studio?.cadPresentationNonce || 0) + 1,
+              },
+            });
           })
           .catch(() => {
             if (this.runningStageId !== stageId) return;
+            architectStore.updateStudio({ awaitingAiSynthesis: false, isBuilding3D: false });
             this.awaitingRealResult = false;
-            if (this.cadSequenceFinished) {
-              this.completeStage(stageId);
-            }
+            this.completeStage(stageId);
           });
       }
       return;

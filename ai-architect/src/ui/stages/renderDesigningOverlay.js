@@ -1,6 +1,14 @@
 import { BUILD_SEQUENCE_STEPS, HOLOGRAPHIC_MODELS, WORKFLOW_STAGES } from '../../data/stagesData.js';
 import { ICONS } from '../icons.js';
 
+function escapeHtml(text) {
+  return String(text ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
 const SIDEBAR_TOOLS = ['SELECT', 'WALL', 'GRID', 'BIM', 'LIGHT', 'CALC'];
 
 const AI_DRAW_PHASE_LABELS = [
@@ -19,6 +27,69 @@ export function renderDesigningOverlay(state) {
   const stageMeta = WORKFLOW_STAGES[state.currentStage - 1] || WORKFLOW_STAGES[0];
   const progress = state.designProgress || 0;
   const speed = state.designSpeed || 1;
+
+  if (state.studio?.awaitingAiSynthesis) {
+    const pct = Math.max(6, Math.min(99, Number(state.studio?.aiSynthesisPercent) || Math.max(10, progress)));
+    const statusMsg =
+      state.studio?.aiSynthesisMessage ||
+      'Đang đồng bộ yêu cầu với AI Kiến trúc sư & hệ thống OpenBIM...';
+    const req = state.requirements || {};
+    return `
+      <div class="ai-design-env" role="status" aria-live="polite" data-server-synthesis-wait>
+        <div class="ai-env-topbar">
+          <div class="ai-env-brand">
+            <span class="ai-env-dot" aria-hidden="true"></span>
+            <span class="ai-env-name">Máy chủ AI Architect · CadFabric</span>
+            <span class="ai-env-ref">GĐ ${escapeHtml(stageMeta.code)}/10 · ${escapeHtml(stageMeta.title)}</span>
+          </div>
+        </div>
+
+        <div class="ai-env-viewport" style="align-items:center;padding:24px;">
+          <div class="ai-env-grid" aria-hidden="true"></div>
+          <div style="position:relative;z-index:2;max-width:520px;width:100%;padding:22px 24px;border-radius:16px;border:1px solid rgba(244,217,174,0.38);background:rgba(36,43,51,0.82);backdrop-filter:blur(10px);box-shadow:0 16px 36px rgba(0,0,0,0.28);text-align:center;">
+            <div style="display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:999px;background:rgba(244,217,174,0.14);border:1px solid rgba(244,217,174,0.35);color:#f4d9ae;font-size:11.5px;font-weight:600;margin-bottom:12px;">
+              ${ICONS.scan}
+              <span>Đang xử lý dữ liệu thật trên máy chủ</span>
+            </div>
+            <h3 style="margin:0 0 8px;font-size:16px;font-weight:700;color:#f7f5f0;">
+              Đang khởi tạo &amp; biên dịch dữ liệu thật trên máy chủ
+            </h3>
+            <p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:rgba(247,245,240,0.84);" data-server-synthesis-message>
+              ${escapeHtml(statusMsg)}
+            </p>
+            <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-bottom:12px;">
+              <span style="padding:3px 10px;border-radius:999px;background:rgba(247,245,240,0.08);border:1px solid rgba(244,217,174,0.25);font-size:11.5px;color:#f4d9ae;">
+                Lô đất: ${escapeHtml(req.landWidth)} × ${escapeHtml(req.landLength)}m
+              </span>
+              <span style="padding:3px 10px;border-radius:999px;background:rgba(247,245,240,0.08);border:1px solid rgba(244,217,174,0.25);font-size:11.5px;color:#f4d9ae;">
+                ${escapeHtml(req.floors)} tầng · ${escapeHtml(req.bedrooms)} PN
+              </span>
+              <span style="padding:3px 10px;border-radius:999px;background:rgba(247,245,240,0.08);border:1px solid rgba(244,217,174,0.25);font-size:11.5px;color:#f4d9ae;">
+                ${escapeHtml(req.style)}
+              </span>
+            </div>
+            <p style="margin:0;font-size:12px;color:rgba(247,245,240,0.62);">
+              Sau khi máy chủ hoàn tất hồ sơ thiết kế, trình diễn con trỏ CAD sẽ tự động chạy lại từ đúng dữ liệu thật này.
+            </p>
+          </div>
+        </div>
+
+        <div class="ai-env-footer">
+          <div class="ai-env-status-row">
+            <div class="ai-env-status-text">
+              ${ICONS.sparkles}
+              <span>${escapeHtml(statusMsg)}</span>
+            </div>
+            <strong class="ai-env-percent">${Math.round(pct)}%</strong>
+          </div>
+          <div class="ai-env-progress-track">
+            <div class="ai-env-progress-fill" style="width: ${Math.round(pct)}%"></div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   const isStage2Drawing = state.currentStage === 2 && state.exterior?.phase === '2d';
 
   if (isStage2Drawing) {

@@ -884,6 +884,7 @@ export function getStructuredCadCommandPlan(stageId, state) {
     commands,
     totalDurationMs,
     fromCache: false,
+    source: 'procedural-fallback',
   };
   planCache.set(hash, plan);
   return plan;

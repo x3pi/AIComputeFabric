@@ -22,11 +22,17 @@ export function buildCadFabricCommandPlan(stageId, state) {
     projectId,
     rev,
     stageId,
+    generatedAt: bundle.generatedAt || bundle.project?.updatedAt || '',
+    glbUrl: bundle.assets?.glbUrl || '',
     houseTypeId: state.requirements?.houseTypeId || '',
     w: cm.site?.widthM,
     l: cm.site?.depthM,
     storeys: (cm.storeys || []).length,
     walls: (cm.walls || []).length,
+    openings: (cm.openings || []).length,
+    columns: (cm.columns || []).length,
+    mepRuns: (cm.mepRuns || []).length,
+    boqM: bundle.budget?.detailedBoqM || 0,
     tplId: state.selectedDesignTemplate?.templateId || '',
     roof: state.exterior?.roofType || '',
   });
@@ -40,9 +46,9 @@ export function buildCadFabricCommandPlan(stageId, state) {
   const hl = sl / 2;
   const nonRoofStoreys = (cm.storeys || []).filter((s) => !s.isRoof);
   const totalHeightM = nonRoofStoreys.reduce((sum, s) => sum + (s.heightM || 3.4), 0) || 14.1;
-  const gfa = bundle.areas?.gross_floor_area_m2 || 302.63;
-  const boqM = bundle.budget?.detailedBoqM || 2128;
-  const quickM = bundle.budget?.quickReferenceM || 2583;
+  const gfa = bundle.areas?.gross_floor_area_m2 || Number((sw * sl * Math.max(1, nonRoofStoreys.length)).toFixed(1));
+  const boqM = bundle.budget?.detailedBoqM || 0;
+  const quickM = bundle.budget?.quickReferenceM || boqM;
   const wallHex = bundle.project?.palette?.wall_hex || '#FBF4E6';
 
   const cmds = [];
@@ -208,7 +214,7 @@ export function buildCadFabricCommandPlan(stageId, state) {
       params: { bldgW: sw, bldgL: sl, floors: nonRoofStoreys.length, floorH: 3.4 },
       promptLines: [
         'Command: XREF [Architectural Shell]',
-        `Loaded ${cm.counts?.spaces || 19} spaces across ${nonRoofStoreys.length} levels`,
+        `Loaded ${cm.counts?.spaces ?? (cm.spaces || []).length} spaces across ${nonRoofStoreys.length} levels`,
       ],
     });
 
@@ -252,7 +258,7 @@ export function buildCadFabricCommandPlan(stageId, state) {
       worldEnd: [0, 4, 0],
       params: {},
       promptLines: [
-        'Command: INTERIOR_SYNC [Tropical Craft & Ẩm Thực Bản Địa]',
+        `Command: INTERIOR_SYNC [${bundle.project?.style || bundle.project?.name || 'Interior'}]`,
         'Ready: 4 ArchViz interior renders + 3D interactive model.',
       ],
     });
@@ -398,7 +404,7 @@ export function buildCadFabricCommandPlan(stageId, state) {
       params: { siteW: sw, siteL: sl, mepShafts: [], mepRuns: [], elecRuns: cm.elecRuns || [], elecPanels: cm.elecPanels || [], subsystemRuns: [] },
       promptLines: [
         `Command: MEP_ELEC [${(cm.elecPanels || []).length} Panels · MSB 80A]`,
-        `Synced ${cm.counts?.elecRuns || 459} conduit runs & ${cm.counts?.elecDevices || 172} devices`,
+        `Synced ${cm.counts?.elecRuns ?? (cm.elecRuns || []).length} conduit runs & ${cm.counts?.elecDevices ?? 0} devices`,
       ],
     });
 
@@ -457,7 +463,7 @@ export function buildCadFabricCommandPlan(stageId, state) {
     push({
       phase:
         stageId === 9
-          ? '02 · Bóc tách 528 dòng BOQ từ IFC4'
+          ? `02 · Bóc tách ${bundle.budget?.totalBoqLines || (bundle.budget?.boqLines || []).length || 0} dòng BOQ từ IFC4`
           : stageId === 10
             ? '02 · Đóng gói bản vẽ A3, DXF, IFC4 & XLSX'
             : '02 · Đối chiếu Mode 1 & Mode 2',
@@ -473,7 +479,7 @@ export function buildCadFabricCommandPlan(stageId, state) {
       dimOverlay: {
         from: [hw + 0.7, 0, hl],
         to: [hw + 0.7, totalHeightM, hl],
-        label: stageId === 9 ? `${bundle.budget?.totalBoqLines || 528} dòng BOQ · ${(boqM / 1000).toFixed(2)} tỷ` : `${gfa} m² GFA`,
+        label: stageId === 9 ? `${bundle.budget?.totalBoqLines || 0} dòng BOQ · ${(boqM / 1000).toFixed(2)} tỷ` : `${gfa} m² GFA`,
       },
       promptLines: [
         stageId === 9 ? 'Command: QUANTITY_TAKEOFF [IFC4]' : 'Command: PUBLISH_PACKAGE',
@@ -500,7 +506,15 @@ export function buildCadFabricCommandPlan(stageId, state) {
   }
 
   const totalDurationMs = cmds.reduce((sum, c) => sum + (c.durationMs || 1500), 0);
-  const plan = { hash, stageId, commands: cmds, totalDurationMs, fromCache: false };
+  const plan = {
+    hash,
+    stageId,
+    commands: cmds,
+    totalDurationMs,
+    fromCache: false,
+    source: 'server-bundle',
+    projectCode: bundle.project?.projectCode || bundle.project?.id || '',
+  };
   cfPlanCache.set(hash, plan);
   return plan;
 }

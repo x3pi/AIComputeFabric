@@ -119,6 +119,7 @@ class ArchitectStore {
         awaitingAiSynthesis: false,
         aiSynthesisPercent: 0,
         aiSynthesisMessage: '',
+        cadPresentationNonce: 0,
         lastAiSynthesis: null,
         isBuilding3D: false,
         buildStepIndex: 0,
@@ -2471,7 +2472,7 @@ class ArchitectStore {
         {
           actionKey: 's2-need-3d-before-unlock',
           actionCta: {
-            label: 'Tiếp tục dựng mô hình 3D →',
+            label: `Bắt đầu dựng 3D (${CREDIT_POLICY_CONFIG.stage2Build3DCostCredits} credit) →`,
             actionType: 's2-start-3d',
             highlight: true,
           },
@@ -2565,7 +2566,7 @@ class ArchitectStore {
         {
           actionKey: `missing-view-3d-s${id}`,
           actionCta: {
-            label: 'Tạo mô hình 3D ngay →',
+            label: `Tạo mô hình 3D ngay (${CREDIT_POLICY_CONFIG.stage2Build3DCostCredits} credit) →`,
             actionType: 's2-start-3d',
             highlight: true,
           },

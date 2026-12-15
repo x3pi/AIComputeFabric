@@ -95,6 +95,11 @@ export class CadWorkspaceController {
             <span class="cad-phase-label" data-cad-phase>Khởi tạo bản vẽ kỹ thuật</span>
             <span class="cad-meta-sep" aria-hidden="true">·</span>
             <span class="cad-cmd-counter" data-cad-counter>Lệnh 1/${this.plan.commands.length}</span>
+            ${
+              this.plan.source === 'server-bundle'
+                ? `<span class="cad-meta-sep" aria-hidden="true">·</span><span class="cad-source-badge" data-cad-source="server-bundle">Dữ liệu máy chủ ${escapeHtml(this.plan.projectCode || 'CadFabric')}</span>`
+                : ''
+            }
           </div>
 
           <div class="cad-playback-bar">
