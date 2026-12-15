@@ -3225,39 +3225,38 @@ def compile_template_3d_blueprint(
                     if isinstance(el.get("size"), list) and len(el["size"]) >= 2:
                         el["size"][1] = round(float(el["size"][1]) * sc_h, 4)
 
-    # Sync user-confirmed Stage 04 interior walls into blueprint_3d when architecture is frozen
-    if spec.get("schema_stage") in ("ARCHITECTURAL_FROZEN", "FULL_BIM"):
-        int_walls = [w for w in (spec.get("walls") or []) if not w.get("is_exterior") and isinstance(w.get("start_mm"), list) and isinstance(w.get("end_mm"), list)]
-        if int_walls:
-            elems = [e for e in elems if e.get("tag") != "interior_partition"]
-            st_idx_map = {s.get("id"): idx + 1 for idx, s in enumerate(storeys)}
-            src_span_x = max(0.5, float(bim_transform["srcMaxX"]) - float(bim_transform["srcMinX"]))
-            src_span_y = max(0.5, float(bim_transform["srcMaxY"]) - float(bim_transform["srcMinY"]))
-            src_mid_x = (float(bim_transform["srcMinX"]) + float(bim_transform["srcMaxX"])) * 0.5
-            src_mid_y = (float(bim_transform["srcMinY"]) + float(bim_transform["srcMaxY"])) * 0.5
-            sx_r = float(bim_transform["dstWidth"]) / src_span_x
-            sz_r = float(bim_transform["dstDepth"]) / src_span_y
-            pl_y = float(bim_transform["plinthY"])
-            for iw in int_walls:
-                fl_n = st_idx_map.get(iw.get("storey_id"), 1)
-                if not (1 <= fl_n <= floors):
-                    continue
-                x1m, y1m = float(iw["start_mm"][0]) / 1000.0, float(iw["start_mm"][1]) / 1000.0
-                x2m, y2m = float(iw["end_mm"][0]) / 1000.0, float(iw["end_mm"][1]) / 1000.0
-                wx1 = float(bim_transform["dstCenterX"]) + (x1m - src_mid_x) * sx_r
-                wz1 = float(bim_transform["dstCenterZ"]) + (src_mid_y - y1m) * sz_r
-                wx2 = float(bim_transform["dstCenterX"]) + (x2m - src_mid_x) * sx_r
-                wz2 = float(bim_transform["dstCenterZ"]) + (src_mid_y - y2m) * sz_r
-                seg_l = math.hypot(wx2 - wx1, wz2 - wz1)
-                if seg_l < 0.25:
-                    continue
-                fh_cur = storey_heights_m[fl_n - 1] if (storey_heights_m and fl_n - 1 < len(storey_heights_m)) else floor_h
-                y_base = pl_y + sum(storey_heights_m[: fl_n - 1]) if storey_heights_m else (pl_y + (fl_n - 1) * floor_h)
-                th_m = max(0.08, float(iw.get("thickness_mm") or 110) / 1000.0)
-                if abs(wz2 - wz1) >= abs(wx2 - wx1):
-                    elems.append(_box("wall", "wall", (wx1 + wx2) * 0.5, y_base + 0.16, (wz1 + wz2) * 0.5, th_m, max(1.8, fh_cur - 0.18), seg_l, floor=fl_n, tag="interior_partition"))
-                else:
-                    elems.append(_box("wall", "wall", (wx1 + wx2) * 0.5, y_base + 0.16, (wz1 + wz2) * 0.5, seg_l, max(1.8, fh_cur - 0.18), th_m, floor=fl_n, tag="interior_partition"))
+    # Sync confirmed Stage 04/current interior walls into blueprint_3d so 2D & 3D partitions always match
+    int_walls = [w for w in (spec.get("walls") or []) if not w.get("is_exterior") and isinstance(w.get("start_mm"), list) and isinstance(w.get("end_mm"), list)]
+    if int_walls:
+        elems = [e for e in elems if e.get("tag") != "interior_partition"]
+        st_idx_map = {s.get("id"): idx + 1 for idx, s in enumerate(storeys)}
+        src_span_x = max(0.5, float(bim_transform["srcMaxX"]) - float(bim_transform["srcMinX"]))
+        src_span_y = max(0.5, float(bim_transform["srcMaxY"]) - float(bim_transform["srcMinY"]))
+        src_mid_x = (float(bim_transform["srcMinX"]) + float(bim_transform["srcMaxX"])) * 0.5
+        src_mid_y = (float(bim_transform["srcMinY"]) + float(bim_transform["srcMaxY"])) * 0.5
+        sx_r = float(bim_transform["dstWidth"]) / src_span_x
+        sz_r = float(bim_transform["dstDepth"]) / src_span_y
+        pl_y = float(bim_transform["plinthY"])
+        for iw in int_walls:
+            fl_n = st_idx_map.get(iw.get("storey_id"), 1)
+            if not (1 <= fl_n <= floors):
+                continue
+            x1m, y1m = float(iw["start_mm"][0]) / 1000.0, float(iw["start_mm"][1]) / 1000.0
+            x2m, y2m = float(iw["end_mm"][0]) / 1000.0, float(iw["end_mm"][1]) / 1000.0
+            wx1 = float(bim_transform["dstCenterX"]) + (x1m - src_mid_x) * sx_r
+            wz1 = float(bim_transform["dstCenterZ"]) + (src_mid_y - y1m) * sz_r
+            wx2 = float(bim_transform["dstCenterX"]) + (x2m - src_mid_x) * sx_r
+            wz2 = float(bim_transform["dstCenterZ"]) + (src_mid_y - y2m) * sz_r
+            seg_l = math.hypot(wx2 - wx1, wz2 - wz1)
+            if seg_l < 0.25:
+                continue
+            fh_cur = storey_heights_m[fl_n - 1] if (storey_heights_m and fl_n - 1 < len(storey_heights_m)) else floor_h
+            y_base = pl_y + sum(storey_heights_m[: fl_n - 1]) if storey_heights_m else (pl_y + (fl_n - 1) * floor_h)
+            th_m = max(0.08, float(iw.get("thickness_mm") or 110) / 1000.0)
+            if abs(wz2 - wz1) >= abs(wx2 - wx1):
+                elems.append(_box("wall", "wall", (wx1 + wx2) * 0.5, y_base + 0.16, (wz1 + wz2) * 0.5, th_m, max(1.8, fh_cur - 0.18), seg_l, floor=fl_n, tag="interior_partition"))
+            else:
+                elems.append(_box("wall", "wall", (wx1 + wx2) * 0.5, y_base + 0.16, (wz1 + wz2) * 0.5, seg_l, max(1.8, fh_cur - 0.18), th_m, floor=fl_n, tag="interior_partition"))
 
     _seal_vertical_gaps(elems, floors)
     bounds = _compute_bounds(elems)
@@ -3336,6 +3335,17 @@ def compile_template_3d_blueprint(
         "structuralColumns2d": cols_2d,
         "elements": elems,
         "intrinsicParts": sorted({str(e.get("partId")) for e in elems if e.get("intrinsic")}),
+        "syncParams": {
+            "widthM": round(width, 3),
+            "depthM": round(depth, 3),
+            "floors": floors,
+            "storeyHeightsM": [round(float(s.get("height_mm") or 3400) / 1000.0, 3) for s in storeys],
+            "roofKind": roof_kind,
+            "roofSlopePct": round(float(spec.get("roof_slope_pct") or 0.0), 2),
+            "balconyDepthM": round(float(ext_cfg.get("balcony_depth_m") or ext.get("balconyDepth") or 0.9), 2),
+            "openingCount": len(spec.get("openings") or []),
+            "stairCount": len(spec.get("stairs") or []),
+        },
     }
 
 
@@ -3404,6 +3414,10 @@ def sync_facade_plan_to_bim_spec(spec: dict[str, Any]) -> dict[str, Any]:
                 target_d_mm = round(_clamp(max(cant_m, 0.85) * 1000.0, 800.0, 2800.0), 1)
                 for sp in spec.get("spaces") or []:
                     if sp.get("storey_id") == st["id"] and "balcony" in str(sp.get("kind") or "").lower() and isinstance(sp.get("rect_mm"), list) and len(sp["rect_mm"]) >= 4:
+                        old_y0 = float(sp["rect_mm"][1])
+                        old_d = float(sp["rect_mm"][3])
+                        y_back = old_y0 + old_d
+                        sp["rect_mm"][1] = round(max(0.0, y_back - target_d_mm), 1)
                         sp["rect_mm"][3] = target_d_mm
             if idx >= 2 and (bplan.get("has_explicit_floors_spec") or bplan.get("use_custom_facade")):
                 existing_bal_rails = [
@@ -3412,12 +3426,23 @@ def sync_facade_plan_to_bim_spec(spec: dict[str, Any]) -> dict[str, Any]:
                 ]
                 if not existing_bal_rails:
                     rid = f"RAIL-{st['id']}-BALCONY"
-                    bal_len_mm = max(2400.0, float((site.get("width_mm") or 5000)) * 0.82)
+                    site_w_mm = float((site.get("width_mm") or 5000))
+                    cands_r = [
+                        w for w in (spec.get("walls") or [])
+                        if w.get("storey_id") == st["id"] and w.get("is_exterior") and abs(float(w["start_mm"][1]) - float(w["end_mm"][1])) < 140.0
+                    ]
+                    fw_r = min(cands_r, key=lambda w: float(w["start_mm"][1])) if cands_r else None
+                    rx_lo = min(float(fw_r["start_mm"][0]), float(fw_r["end_mm"][0])) + 150.0 if fw_r else 200.0
+                    rx_hi = max(float(fw_r["start_mm"][0]), float(fw_r["end_mm"][0])) - 150.0 if fw_r else max(2600.0, site_w_mm - 200.0)
+                    ry_front = max(100.0, (float(fw_r["start_mm"][1]) if fw_r else front_sb) - max(850.0, cant_m * 1000.0))
+                    bal_len_mm = max(1800.0, rx_hi - rx_lo)
                     spec.setdefault("railings", []).append({
                         "id": rid,
                         "ifc_guid": deterministic_ifc_guid(pid, f"RAIL:{rid}"),
                         "storey_id": st["id"],
                         "style": mapped_rail or "tempered_glass",
+                        "start_mm": [round(rx_lo, 1), round(ry_front, 1)],
+                        "end_mm": [round(rx_lo + bal_len_mm, 1), round(ry_front, 1)],
                         "height_mm": 1050,
                         "length_mm": round(bal_len_mm, 1),
                         "status": "ASSUMED",
@@ -3459,6 +3484,11 @@ def sync_facade_plan_to_bim_spec(spec: dict[str, Any]) -> dict[str, Any]:
             w_len = wx1 - wx0
             st_h = int(st.get("height_mm") or 3400)
             bays = fs.get("bays") if isinstance(fs.get("bays"), list) else []
+            has_balcony_sp = bool(fs.get("has_balcony")) or any(
+                sp.get("storey_id") == sid and str(sp.get("kind") or "").lower() == "balcony"
+                for sp in (spec.get("spaces") or [])
+            )
+            placed_balcony_door = False
             last_end = 150
             for bi, bay in enumerate(bays[:4]):
                 if not isinstance(bay, dict):
@@ -3477,9 +3507,13 @@ def sync_facade_plan_to_bim_spec(spec: dict[str, Any]) -> dict[str, Any]:
                 if open_w < 650 or off_mm >= int(w_len - 200):
                     continue
                 last_end = off_mm + open_w + 150
-                is_door = b_kind == "door" or (idx == 1 and bi == len(bays) // 2 and len(bays) == 1)
+                is_bal_door = has_balcony_sp and not placed_balcony_door and idx >= 2
+                is_door = b_kind == "door" or is_bal_door or (idx == 1 and bi == len(bays) // 2 and len(bays) == 1)
+                if is_bal_door:
+                    placed_balcony_door = True
                 oid = f"{'D' if is_door else 'W'}-{sid}-FACADE-{bi + 1}"
                 sku_id = "DOOR-SHOP-4PANEL-4200x3000" if is_door else "WIN-REAR-2PANEL-1800x1400"
+                sill_val = 0 if is_door else 850
                 synced_front_openings.append({
                     "id": oid,
                     "ifc_guid": deterministic_ifc_guid(pid, f"OPEN:{oid}"),
@@ -3490,12 +3524,50 @@ def sync_facade_plan_to_bim_spec(spec: dict[str, Any]) -> dict[str, Any]:
                     "offset_mm": off_mm,
                     "width_mm": open_w,
                     "height_mm": min(2850, st_h - 450) if is_door else min(1950, max(1200, st_h - 1350)),
-                    "sill_mm": 0 if is_door else 850,
+                    "sill_mm": sill_val,
+                    "sill_height_mm": sill_val,
+                    "arch_top": (b_kind == "arch_window" or bool(bay.get("has_arch"))),
                     "status": "ASSUMED",
                 })
         # Preserve original F1 front door fallback if bays somehow produced zero openings on a wall
         if synced_front_openings:
             spec["openings"] = synced_front_openings + kept_openings
+
+        # Sync louver bays from floors_spec into spec["facade_elements"] so 2D elevations & IFC agree with 3D
+        fe_clean = [fe for fe in (spec.get("facade_elements") or []) if not str(fe.get("id") or "").startswith("BP3D-LOUVER-")]
+        for idx, st in storey_by_idx.items():
+            sid = st["id"]
+            fw = front_walls.get(sid)
+            fs = fl_map.get(idx)
+            if not fw or not fs:
+                continue
+            wx0 = min(float(fw["start_mm"][0]), float(fw["end_mm"][0]))
+            w_len = abs(float(fw["end_mm"][0]) - float(fw["start_mm"][0]))
+            fy = float(fw["start_mm"][1])
+            ez0 = float(st.get("elevation_mm") or 0) + 150.0
+            ez1 = float(st.get("elevation_mm") or 0) + float(st.get("height_mm") or 3400) - 220.0
+            for bi, bay in enumerate(fs.get("bays") or []):
+                if str(bay.get("kind") or "").lower() != "louver_screen":
+                    continue
+                bx0 = _clamp(_safe_float(bay.get("x0"), 0.0), 0.0, 0.92)
+                bx1 = _clamp(_safe_float(bay.get("x1"), 1.0), bx0 + 0.1, 1.0)
+                fe_id = f"BP3D-LOUVER-{sid}-{bi + 1}"
+                lv_area_m2 = round(max(0.5, ((bx1 - bx0) * w_len / 1000.0) * ((ez1 - ez0) / 1000.0)), 2)
+                fe_clean.append({
+                    "id": fe_id,
+                    "ifc_guid": deterministic_ifc_guid(pid, f"FE:{fe_id}"),
+                    "storey_id": sid,
+                    "kind": "louver_screen",
+                    "work_code": "F4_TIMBER_LOUVER_M2",
+                    "name": f"Hệ lam gỗ che nắng mặt tiền [{sid}]",
+                    "qty": lv_area_m2,
+                    "unit": "m2",
+                    "bbox_min_mm": [round(wx0 + bx0 * w_len, 1), round(max(0.0, fy - 240.0), 1), round(ez0, 1)],
+                    "bbox_max_mm": [round(wx0 + bx1 * w_len, 1), round(max(80.0, fy - 40.0), 1), round(ez1, 1)],
+                    "blades": max(6, int(round((bx1 - bx0) * w_len / 180.0))),
+                    "status": "ASSUMED",
+                })
+        spec["facade_elements"] = fe_clean
 
     # 4. Sync F1 portico entrance columns (`spec["columns"]`)
     portico_col = str(fc.get("portico_columns") or ("double_square" if fc.get("has_portico") else "none")).lower()
@@ -3524,6 +3596,85 @@ def sync_facade_plan_to_bim_spec(spec: dict[str, Any]) -> dict[str, Any]:
                     "status": "ASSUMED",
                 })
     spec["columns"] = cols_clean
+    return spec
+
+
+def sync_2d_openings_to_facade_plan(spec: dict[str, Any]) -> dict[str, Any]:
+    """Reverse-sync edited 2D front-wall openings back into `build_plan['floors_spec']`."""
+    if not isinstance(spec, dict):
+        return spec
+    arch_plan = spec.get("architectural_plan")
+    tctx = spec.get("template_3d_context")
+    bplan = None
+    if isinstance(arch_plan, dict) and isinstance(arch_plan.get("build_plan"), dict):
+        bplan = arch_plan["build_plan"]
+    elif isinstance(tctx, dict) and isinstance(tctx.get("build_plan"), dict):
+        bplan = tctx["build_plan"]
+    elif isinstance(spec.get("ai_synthesis"), dict) and isinstance(spec["ai_synthesis"].get("build_plan"), dict):
+        bplan = spec["ai_synthesis"]["build_plan"]
+    if not isinstance(bplan, dict) or not isinstance(bplan.get("floors_spec"), list):
+        return spec
+
+    site = spec.get("site") or {}
+    front_sb = float(site.get("front_setback_mm") or 1200.0)
+    non_roof = [s for s in (spec.get("storeys") or []) if not s.get("is_roof") and str(s.get("id", "")).upper() != "ROOF"]
+    fl_idx_by_sid = {s["id"]: idx + 1 for idx, s in enumerate(non_roof)}
+    fs_by_fl = {int(fs.get("floor") or idx + 1): fs for idx, fs in enumerate(bplan["floors_spec"]) if isinstance(fs, dict)}
+
+    for sid, fl_idx in fl_idx_by_sid.items():
+        fs = fs_by_fl.get(fl_idx)
+        if not fs:
+            continue
+        cands = [
+            w for w in (spec.get("walls") or [])
+            if w.get("storey_id") == sid
+            and w.get("is_exterior")
+            and abs(float(w["start_mm"][1]) - float(w["end_mm"][1])) < 140.0
+            and abs(float(w["end_mm"][0]) - float(w["start_mm"][0])) >= 2200.0
+        ]
+        if not cands:
+            continue
+        fw = min(cands, key=lambda w: float(w["start_mm"][1]))
+        if float(fw["start_mm"][1]) > front_sb + 1400.0:
+            continue
+        w_len = max(1000.0, abs(float(fw["end_mm"][0]) - float(fw["start_mm"][0])))
+        fw_ops = sorted(
+            [o for o in (spec.get("openings") or []) if o.get("host_wall_id") == fw["id"]],
+            key=lambda o: float(o.get("offset_mm") or 0.0),
+        )
+        if not fw_ops:
+            continue
+        existing_bays = [b for b in (fs.get("bays") or []) if isinstance(b, dict)]
+        preserved_non_open = [
+            b for b in existing_bays
+            if str(b.get("kind") or "").lower() in ("louver_screen", "solid_wall")
+        ]
+        updated_bays: list[dict[str, Any]] = []
+        for op in fw_ops[:4]:
+            off = max(0.0, float(op.get("offset_mm") or 0.0))
+            ow = max(600.0, float(op.get("width_mm") or 900.0))
+            bx0 = round(_clamp(off / w_len, 0.0, 0.90), 2)
+            bx1 = round(_clamp((off + ow) / w_len, bx0 + 0.10, 1.0), 2)
+            is_door = str(op.get("kind") or "").lower() == "door"
+            is_arch = bool(op.get("arch_top"))
+            updated_bays.append({
+                "x0": bx0,
+                "x1": bx1,
+                "kind": "door" if is_door else ("arch_window" if is_arch else "window"),
+                "material": "glass",
+                "has_arch": is_arch,
+                "has_canopy": bool(fl_idx == 1 and is_door),
+                "has_planter": bool(fl_idx >= 2 and not is_door),
+            })
+        for pb in preserved_non_open:
+            px0 = float(pb.get("x0") or 0.0)
+            px1 = float(pb.get("x1") or 1.0)
+            overlaps = any(max(px0, ub["x0"]) < min(px1, ub["x1"]) - 0.08 for ub in updated_bays)
+            if not overlaps:
+                updated_bays.append(dict(pb))
+        updated_bays.sort(key=lambda b: float(b.get("x0") or 0.0))
+        fs["bays"] = updated_bays[:4]
+        bplan["has_explicit_floors_spec"] = True
     return spec
 
 

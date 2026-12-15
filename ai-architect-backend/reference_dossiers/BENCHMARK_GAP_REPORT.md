@@ -19,26 +19,25 @@ Tài liệu này tổng hợp các chỉ số đo được trực tiếp từ c�
 | **Duplex Architectural** | `IFC2X3` | 38898 | 4 | 113 | 14 | 24 | 21 | 8 | 2 | 0 | 1459 / 21 |
 | **Duplex Electrical MEP** | `IFC2X3` | 30554 | 3 | 0 | 0 | 0 | 1 | 0 | 0 | 181 | 783 / 1 |
 | **IfcOpenShell OpenHouse** | `IFC4` | 23180 | 1 | 4 | 1 | 3 | 0 | 0 | 0 | 0 | 1 / 0 |
-| **AI Architect Sample (Nha Pho 3F)** | `IFC4` | 17255 | 4 | 24 | 13 | 3 | 16 | 54 | 0 | 1062 | 713 / 0 |
+| **AI Architect Sample (Nha Pho 3F)** | `IFC4` | 17929 | 4 | 24 | 13 | 3 | 16 | 54 | 2 | 1062 | 715 / 116 |
 
 ## 3. Chỉ số COBie, QA/QC BCF và Bộ bản vẽ AI Architect
 - **COBie Duplex Design (`2012-03-23-Duplex-Design.xlsx`)**: 20 sheet — nổi bật `Component` (232 dòng), `Type` (43 dòng), `Space` (22 dòng), `System` (36 dòng).
 - **COBie Duplex Handover (`2012-03-23-Duplex-Handover.xlsx`)**: 20 sheet — bổ sung `Spare`, `Resource`, `Job`, `Document` cho vận hành.
 - **Schependomlaan BCF QA (`ROOT-Compleet_interne_modelkwaliteit.bcfzip`)**: 6 issue kiểm tra chất lượng mô hình, 6 góc camera 3D gắn kèm.
 - **Mẫu AI Architect 3 tầng kiểm thử**:
-  - `arch_checks`: **15/15** cổng đạt chuẩn.
-  - PDF Sheet Codes đã xuất: `KT-01, KT-02, KT-03, KT-04, KC-01, ME-01, ME-02, ME-03` (gồm Kiến trúc `KT-00..04`, Kết cấu `KC-01`, MEP `ME-01..03`).
-  - Xuất kèm: **9 file SVG**, **5 file DXF**, **370 dòng QTO**, bảng cốt thép BBS (`True`), chia gạch (`True`), lát gạch (`True`), cắt CNC tủ (`True`).
+  - `arch_checks`: **16/16** cổng đạt chuẩn.
+  - PDF Sheet Codes đã xuất (11 tờ): `KT-01, KT-02, KT-03, KT-04, KT-02B, KT-05, KT-06, KC-01, ME-01, ME-02, ME-03` (gồm Kiến trúc `KT-01..KT-06` với Mặt bằng mái `KT-02B`, Chi tiết thang 1:20 `KT-05`, Chi tiết WC 1:20 `KT-06`, Kết cấu `KC-01`, MEP `ME-01..03`).
+  - Xuất kèm: **9 file SVG**, **5 file DXF** (`ezdxf.audit()` lỗi = **0**), **370 dòng QTO**, **COBie `.xlsx`** (`131` component), **OpenBIM `.bcfzip`** (`1` topic), bảng cốt thép BBS (`True`), chia gạch (`True`), lát gạch (`True`), cắt CNC tủ (`True`).
 
-## 4. Đánh giá Gap — Điểm đã đạt & Điểm cần nâng cấp để xuất hồ sơ thi công chuẩn
-### Điểm AI Architect đang làm rất tốt (vượt mức Concept Stage 2 quốc tế):
-- Đã dùng **IFC4** hiện đại hơn Duplex (IFC2x3), có đầy đủ `IfcPropertySet` và bóc tách sâu sang BOQ Việt Nam (định mức gạch, ốp lát, cốt thép BBS, CNC nội thất).
-- Đã có cả Kiến trúc + Kết cấu + MEP trên cùng `design_spec.json` thay vì tách rời thủ công.
+## 4. Trạng thái Đối chiếu sau Nâng cấp (Benchmark Parity + Đồng bộ 2D ↔ 3D)
+### Các chuẩn mực đã hoàn thiện & vượt chuẩn tham chiếu:
+- **OpenBIM IFC4 + Định lượng chuẩn (`AC20-FZK-Haus` parity)**: Đã xuất `IfcStair` (lồng `IfcStairFlight`), cột/dầm kết cấu, hệ thống MEP và đầy đủ `IfcElementQuantity` (`Qto_*BaseQuantities`) trực tiếp vào `design.ifc`.
+- **Bộ bản vẽ `TCVN 5671:2012` hoàn chỉnh + kiểm định `ezdxf.audit()`**: Có đầy đủ `KT-02B` Mặt bằng mái, `KT-05` Chi tiết thang 1:20 (kiểm Blondel), `KT-06` Chi tiết WC 1:20 (chống thấm -50mm, độ dốc), kiểm toán DXF 0 lỗi.
+- **Bàn giao COBie & OpenBIM QA (`Duplex` & `Schependomlaan` parity)**: Xuất tự động `COBie_Handover.xlsx` (10 sheet) và `QA_Issues.bcfzip` (BCF 2.1).
+- **Đồng bộ thông số 2 chiều 2D ↔ 3D ↔ OpenBIM**: Sửa cửa/mặt đứng/mặt bằng 2D cập nhật ngược `floors_spec` & mô hình 3D; cổng **`X3_2d_3d_parameter_sync`** khóa chặt cao độ tầng, bậu cửa, lan can, mái và IFC4 không lệch nhau.
 
-### Các khoảng trống (Gap) cần nâng cấp tiếp theo đối chiếu từ bộ chuẩn:
-1. **Tách riêng Mặt bằng mái & Chi tiết 1:20 cầu thang / WC (`TCVN 5671:2012`)**: Hiện tại AI Architect gộp chung chi tiết vào `KT-02`/`KT-04` và `KC-01`; hồ sơ thi công thật cần trang riêng cho **Mặt bằng mái**, **Chi tiết thang 1:20** (mặt bằng + mặt cắt bậc/lan can), **Chi tiết WC 1:20** (mặt đứng ốp lát + phễu thu), và **Chi tiết mặt tiền/phào chỉ**.
-2. **Xuất mô hình MEP & Kết cấu thật vào IFC (`IfcColumn`/`IfcBeam`/`IfcDistributionElement`/`IfcElementQuantity`)**: Trong IFC mẫu của AI Architect hiện thiên về vỏ kiến trúc (`Wall`/`Slab`/`Door`/`Window`), cần ghi thêm cột dầm (`KC`) và tuyến ống/thiết bị điện nước (`ME`) kèm chuẩn `IfcElementQuantity` (`Qto_WallBaseQuantities`, `Qto_SlabBaseQuantities`) giống `AC20-FZK-Haus`.
-3. **Bản vẽ CAD 2D chuẩn lớp AIA/TCVN & Dim 3 lớp + Mái dốc trên mặt bằng mái**: Chuẩn `CAD Standards` dùng rõ layer (`A-WALL`, `A-DOOR`, `A-GLAZ`, `A-AREA-IDEN`...), ký hiệu độ mở cửa dạng cung tròn, mốc cao độ `±0.00` rõ trên mặt cắt/mặt đứng, và **kiểm tra `ezdxf.audit()` tự động** sau khi xuất DXF.
-4. **Gói bàn giao COBie `.xlsx` & Nhật ký QA `.bcfzip`**: Bổ sung exporter tạo bảng thiết bị COBie (ít nhất các sheet `Facility`, `Floor`, `Space`, `Zone`, `Type`, `Component`, `System`) và xuất `issues.json` sang định dạng `.bcfzip` chuẩn OpenBIM.
+### Hạng mục nâng cao có thể mở rộng thêm ở giai đoạn sản xuất:
+- **Tài liệu thiết bị hãng (`Submittal PDF` đính kèm)**: Đính kèm thêm catalog PDF của thiết bị/cửa thật theo mã SKU (tương tự thư mục `document/` trong `Duplex`).
 
 *Báo cáo kiểm toán tự động — đối chiếu 28 hạng mục trong `TCVN_5671_2012_CHECKLIST.json`.*

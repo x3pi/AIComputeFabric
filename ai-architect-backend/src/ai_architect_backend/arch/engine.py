@@ -232,6 +232,7 @@ from ai_architect_backend.arch.detail_brep import build_architectural_step_detai
 from ai_architect_backend.arch.arch_checks import run_all_arch_checks
 from ai_architect_backend.arch.qto_engine import compute_project_qto
 from ai_architect_backend.arch.cost_vn import estimate_project_cost, export_cost_deliverables
+from ai_architect_backend.arch.openbim_handover import export_cobie_xlsx, export_bcfzip
 from ai_architect_backend.arch.viewer_bridge import export_glb_and_element_map
 from ai_architect_backend.arch.drawings_2d import generate_smart_svg_floorplans, generate_dxf_drawings, generate_pdf_and_png_sheets
 from ai_architect_backend.arch.stage_scorecard import write_stage_scorecard
@@ -282,6 +283,7 @@ _emit_prog("qto", 68, "Đang bóc khối lượng và tính dự toán…")
 qto_res = compute_project_qto(spec, pricebook_path=JOB.get("pricebook"))
 est_res = estimate_project_cost(spec, qto_res, pricebook_path=JOB.get("pricebook"))
 cost_files = export_cost_deliverables(qto_res, est_res, JOB["cost_dir"])
+export_cobie_xlsx(spec, qto_res, os.path.join(JOB["cost_dir"], "COBie_Handover.xlsx"))
 _emit_prog("glb", 78, "Đang xuất mô hình 3D GLB cho trình xem…")
 glb_res = export_glb_and_element_map(ifc_path, spec, est_res, glb_path, map_path)
 
@@ -302,6 +304,7 @@ for miss_it in est_res["mode_2_detailed_boq_summary"]["missing_or_unapproved_ite
 issues_path = os.path.join(JOB["build_dir"], "issues.json")
 with open(issues_path, "w", encoding="utf-8") as fi:
     json.dump({"project_id": spec["project_id"], "issues_count": len(unified_issues), "issues": unified_issues}, fi, ensure_ascii=False, indent=2)
+export_bcfzip(unified_issues, spec, os.path.join(JOB["build_dir"], "QA_Issues.bcfzip"))
 
 _emit_prog("drawings", 88, "Đang xuất bản vẽ 2D SVG / DXF / PDF…")
 svg_files = generate_smart_svg_floorplans(spec, JOB["drawings_dir"])

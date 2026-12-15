@@ -5,6 +5,7 @@
 """
 import datetime
 import html
+import json
 import math
 import os
 import ezdxf
@@ -29,7 +30,7 @@ from .drawings_mep_struct import append_mep_and_struct_pdf_sheets, generate_mep_
 from .glazing import opening_bays
 from .lib_store import load_catalog, load_templates
 from .sheet_scale import denom_of, draw_scale_bar, scale_label, snap_scale
-from .stair_studio import stair_plan_parts
+from .stair_studio import stair_plan_parts, stair_solid_boxes_mm
 
 
 def _find_ttf(bold=False):
@@ -327,6 +328,8 @@ def generate_dxf_drawings(spec: dict, out_dir: str, company_dir: str = None) -> 
         for ly in tpl["layers"]:
             if ly["name"] not in doc.layers:
                 doc.layers.add(name=ly["name"], color=int(ly["color_aci"]))
+        if "A-ROOF" not in doc.layers:
+            doc.layers.add(name="A-ROOF", color=1)
         return doc
 
     # ---- File 1: All Storey Floorplans side-by-side in millimeters ----
@@ -426,6 +429,23 @@ def generate_dxf_drawings(spec: dict, out_dir: str, company_dir: str = None) -> 
         msp1.add_line((ox + W + 300, 0), (ox + W + 300, D), dxfattribs={"layer": "A-DIMS"})
         msp1.add_text(f"{int(D)}", dxfattribs={"layer": "A-DIMS", "height": 150}).set_placement((ox + W + 360, D / 2))
 
+        if st.get("is_roof"):
+            ext_m = spec.get("exterior") or {}
+            rk = str(ext_m.get("roofKind") or (spec.get("blueprint_3d") or {}).get("roofKind") or spec.get("roof_type") or "flat").lower()
+            ov = 500.0 if any(k in rk for k in ("nhật", "japanese", "hip", "thái", "thai", "ngói", "gable", "mansard")) else 150.0
+            rx0, ry0 = ox - ov, float(site.get("front_setback_mm") or 0.0) - ov
+            rx1, ry1 = ox + W + ov, D - float(site.get("rear_setback_mm") or 1500.0) + ov
+            msp1.add_lwpolyline([(rx0, ry0), (rx1, ry0), (rx1, ry1), (rx0, ry1)], close=True, dxfattribs={"layer": "A-ROOF"})
+            if any(k in rk for k in ("nhật", "japanese", "hip", "thái", "thai", "ngói", "gable")):
+                cy_mid = (ry0 + ry1) * 0.5
+                inset = min((rx1 - rx0) * 0.35, (ry1 - ry0) * 0.35) if any(k in rk for k in ("nhật", "japanese", "hip")) else 0.0
+                msp1.add_line((rx0 + inset, cy_mid), (rx1 - inset, cy_mid), dxfattribs={"layer": "A-ROOF"})
+                if inset > 50.0:
+                    for cx_e in (rx0, rx1):
+                        rx_in = rx0 + inset if cx_e == rx0 else rx1 - inset
+                        msp1.add_line((cx_e, ry0), (rx_in, cy_mid), dxfattribs={"layer": "A-ROOF"})
+                        msp1.add_line((cx_e, ry1), (rx_in, cy_mid), dxfattribs={"layer": "A-ROOF"})
+
     dxf1_path = os.path.join(out_dir, "A01_Mat_Bang_Cac_Tang.dxf")
     doc1.saveas(dxf1_path)
 
@@ -469,7 +489,33 @@ def generate_dxf_drawings(spec: dict, out_dir: str, company_dir: str = None) -> 
     dxf2_path = os.path.join(out_dir, "A02_Mat_Dung_Va_Mat_Cat_AA.dxf")
     doc2.saveas(dxf2_path)
     extra_dxfs = generate_mep_and_struct_dxfs(spec, out_dir, _init_doc)
-    return [dxf1_path, dxf2_path] + extra_dxfs
+    all_dxfs = [dxf1_path, dxf2_path] + list(extra_dxfs or [])
+
+    audit_records = []
+    for p_dxf in all_dxfs:
+        if not os.path.isfile(p_dxf):
+            continue
+        checked = ezdxf.readfile(p_dxf)
+        aud = checked.audit()
+        audit_records.append({
+            "file": os.path.basename(p_dxf),
+            "entities": len(checked.modelspace()),
+            "layers": len(checked.layers),
+            "errors": len(aud.errors),
+            "fixes": len(aud.fixes),
+        })
+    with open(os.path.join(out_dir, "dxf_audit.json"), "w", encoding="utf-8") as af:
+        json.dump(
+            {
+                "files_checked": len(audit_records),
+                "total_errors": sum(r["errors"] for r in audit_records),
+                "files": audit_records,
+            },
+            af,
+            ensure_ascii=False,
+            indent=2,
+        )
+    return all_dxfs
 
 
 def _draw_built_stair_pdf(c, st_it: dict, spec: dict, sc: float, ox_pt: float, oy_pt: float) -> None:
@@ -1281,7 +1327,8 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         ox0 = min(hw["start_mm"][0], hw["end_mm"][0]) + float(op["offset_mm"])
         ow = float(op["width_mm"])
         oh = float(op["height_mm"])
-        oz0 = float(st_o["elevation_mm"] + op.get("sill_height_mm", 0))
+        raw_sill = op.get("sill_height_mm") if op.get("sill_height_mm") is not None else op.get("sill_mm", 0)
+        oz0 = float(st_o["elevation_mm"] + float(raw_sill or 0))
         c.setStrokeColor(colors.HexColor(pal.get("frame_hex") or "#1E293B"))
         c.setFillColor(colors.HexColor("#BAE6FD" if op["storey_id"] == "F1" else "#93C5FD"))
         c.rect(ex + ox0 * sc_el, ey + oz0 * sc_el, ow * sc_el, oh * sc_el, fill=1, stroke=1)
@@ -1339,6 +1386,42 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         elif fk in ("wood_soffit", "pergola"):
             c.setFillColor(wood_col)
             c.rect(fx0, fz0, fw_p, max(5, fh_p), fill=1, stroke=1)
+
+    # Render canonical roof silhouette directly from `spec` when no explicit `pitched_roof` facade_element exists
+    has_explicit_pitched = any(fe.get("kind") == "pitched_roof" for fe in (spec.get("facade_elements") or []))
+    ext_m = spec.get("exterior") or {}
+    rk_el = str(ext_m.get("roofKind") or (spec.get("blueprint_3d") or {}).get("roofKind") or spec.get("roof_type") or pal.get("roof_style") or "flat").lower()
+    if not has_explicit_pitched:
+        z_top_el = ey + total_h_mm * sc_el
+        slope_pct = float(spec.get("roof_slope_pct") or 38.0)
+        ridge_mm = min(3200.0, max(950.0, (W * 0.5 + 500.0) * max(18.0, slope_pct) / 100.0))
+        rh_pt = ridge_mm * sc_el
+        ov_pt = 450.0 * sc_el
+        c.setFillColor(colors.HexColor(pal.get("roof_hex") or "#334155"))
+        c.setStrokeColor(colors.HexColor("#0F172A"))
+        if any(k in rk_el for k in ("thái", "thai", "ngói", "gable")):
+            pr = c.beginPath()
+            pr.moveTo(ex - ov_pt, z_top_el)
+            pr.lineTo(ex + W * 0.5 * sc_el, z_top_el + rh_pt)
+            pr.lineTo(ex + W * sc_el + ov_pt, z_top_el)
+            pr.close()
+            c.drawPath(pr, fill=1, stroke=1)
+        elif any(k in rk_el for k in ("nhật", "japanese", "hip")):
+            pr = c.beginPath()
+            pr.moveTo(ex - ov_pt, z_top_el)
+            pr.lineTo(ex + W * 0.24 * sc_el, z_top_el + rh_pt * 0.85)
+            pr.lineTo(ex + W * 0.76 * sc_el, z_top_el + rh_pt * 0.85)
+            pr.lineTo(ex + W * sc_el + ov_pt, z_top_el)
+            pr.close()
+            c.drawPath(pr, fill=1, stroke=1)
+        elif "mansard" in rk_el:
+            pr = c.beginPath()
+            pr.moveTo(ex - 220 * sc_el, z_top_el)
+            pr.lineTo(ex + W * 0.14 * sc_el, z_top_el + rh_pt * 0.88)
+            pr.lineTo(ex + W * 0.86 * sc_el, z_top_el + rh_pt * 0.88)
+            pr.lineTo(ex + W * sc_el + 220 * sc_el, z_top_el)
+            pr.close()
+            c.drawPath(pr, fill=1, stroke=1)
 
     # Railings (only horizontal front-elevation railings strictly clamped inside [0, W]; skip Y-axis interior stair guardrails!)
     for rl in spec.get("railings") or []:
@@ -1528,6 +1611,22 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         c.setFillColor(colors.HexColor("#0F172A"))
         c.setFont(f_bld, 7.0)
         c.drawCentredString(sx_0 + ((sy_a + sy_b) * 0.5) * sc_sec, z_roof_p + 18, "Mái kính cường lực Giếng trời")
+    if any(k in rk_el for k in ("nhật", "japanese", "hip", "thái", "thai", "ngói", "gable", "mansard")):
+        z_sec_top = sy_0 + total_h_mm * sc_sec
+        slope_pct_s = float(spec.get("roof_slope_pct") or 38.0)
+        rh_sec_pt = min(2800.0, max(900.0, (W * 0.5 + 450.0) * max(18.0, slope_pct_s) / 100.0)) * sc_sec
+        r_x0 = sx_0 + (front_sb_mm - 450.0) * sc_sec
+        r_x1 = sx_0 + (D - rear_sb + 450.0) * sc_sec
+        r_xm = (r_x0 + r_x1) * 0.5
+        c.setFillColor(colors.HexColor(pal.get("roof_hex") or "#334155"))
+        c.setStrokeColor(colors.HexColor("#0F172A"))
+        ps_r = c.beginPath()
+        ps_r.moveTo(r_x0, z_sec_top)
+        ps_r.lineTo(r_x0 + (r_x1 - r_x0) * 0.22 if any(k in rk_el for k in ("nhật", "japanese", "hip", "mansard")) else r_xm, z_sec_top + rh_sec_pt)
+        ps_r.lineTo(r_x1 - (r_x1 - r_x0) * 0.22 if any(k in rk_el for k in ("nhật", "japanese", "hip", "mansard")) else r_xm, z_sec_top + rh_sec_pt)
+        ps_r.lineTo(r_x1, z_sec_top)
+        ps_r.close()
+        c.drawPath(ps_r, fill=1, stroke=1)
     if rear_sb >= 800:
         c.setFont(f_reg, 6.5)
         c.setFillColor(colors.HexColor("#0F172A"))
@@ -1662,6 +1761,210 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         c.drawRightString(cols_x[6] - 6, ry + 6, f"{b['total_vnd']:,}")
 
     c.showPage()
+
+    # ==================== SHEET KT-02B: MẶT BẰNG MÁI & THOÁT NƯỚC MÁI (TCVN 5671:2012) ====================
+    sc_rf, den_rf = snap_scale(min(540.0 / max(4500.0, W + 1600.0), 540.0 / max(9000.0, D + 1600.0)), 0.036)
+    _draw_title_block("KT-02B", "MẶT BẰNG MÁI & HỆ THOÁT NƯỚC MÁI\nĐỘ DỐC - Ô LẤY SÁNG (TCVN 5671:2012)", scale_label(den_rf))
+    _record_scale(sc_rf)
+    draw_scale_bar(c, 58, 42, den_rf, f_bld)
+    rx0_pt, ry0_pt = 110.0, 120.0
+    ov_mm = 500.0 if any(k in rk_el for k in ("nhật", "japanese", "hip", "thái", "thai", "ngói", "gable", "mansard")) else 180.0
+    rf_w_mm = W + 2.0 * ov_mm
+    rf_d_mm = build_d + 2.0 * ov_mm
+    c.setStrokeColor(colors.HexColor("#64748B"))
+    c.setDash(4, 3)
+    c.rect(rx0_pt, ry0_pt + front_sb_mm * sc_rf, W * sc_rf, build_d * sc_rf, fill=0, stroke=1)
+    c.setDash()
+    c.setFillColor(colors.HexColor("#F1F5F9"))
+    c.setStrokeColor(colors.HexColor("#0F172A"))
+    c.setLineWidth(1.2)
+    ox_r = rx0_pt - ov_mm * sc_rf
+    oy_r = ry0_pt + (front_sb_mm - ov_mm) * sc_rf
+    rw_p, rd_p = rf_w_mm * sc_rf, rf_d_mm * sc_rf
+    c.rect(ox_r, oy_r, rw_p, rd_p, fill=1, stroke=1)
+    is_hip = any(k in rk_el for k in ("nhật", "japanese", "hip"))
+    is_gable = any(k in rk_el for k in ("thái", "thai", "ngói", "gable"))
+    c.setStrokeColor(colors.HexColor("#0F172A"))
+    c.setLineWidth(1.0)
+    if is_hip or is_gable:
+        inset_x = rw_p * 0.28 if is_hip else 0.0
+        cy_r = oy_r + rd_p * 0.5
+        c.line(ox_r + inset_x, cy_r, ox_r + rw_p - inset_x, cy_r)
+        if is_hip:
+            c.line(ox_r, oy_r, ox_r + inset_x, cy_r)
+            c.line(ox_r, oy_r + rd_p, ox_r + inset_x, cy_r)
+            c.line(ox_r + rw_p, oy_r, ox_r + rw_p - inset_x, cy_r)
+            c.line(ox_r + rw_p, oy_r + rd_p, ox_r + rw_p - inset_x, cy_r)
+    # Drainage arrows & rainwater downspouts (Ø90)
+    c.setStrokeColor(colors.HexColor("#0284C7"))
+    c.setFillColor(colors.HexColor("#0284C7"))
+    c.setFont(f_bld, 7.2)
+    slope_label_txt = f"i = {float(spec.get('roof_slope_pct') or 32.0):.0f}%" if (is_hip or is_gable) else "i = 2.0%"
+    for sy_mul, dy_arr in ((0.28, -28.0), (0.72, 28.0)):
+        ax_m = ox_r + rw_p * 0.5
+        ay_m = oy_r + rd_p * sy_mul
+        c.line(ax_m, ay_m, ax_m, ay_m + dy_arr)
+        c.drawString(ax_m + 6, ay_m + dy_arr * 0.5, slope_label_txt)
+    for gx_p, gy_p in ((ox_r + 12, oy_r + 12), (ox_r + rw_p - 12, oy_r + 12), (ox_r + 12, oy_r + rd_p - 12), (ox_r + rw_p - 12, oy_r + rd_p - 12)):
+        c.circle(gx_p, gy_p, 4.0, fill=1, stroke=0)
+    if sky_fe:
+        smin, smax = sky_fe["bbox_min_mm"], sky_fe["bbox_max_mm"]
+        sx_sk = rx0_pt + smin[0] * sc_rf
+        sy_sk = ry0_pt + smin[1] * sc_rf
+        sw_sk = max(14.0, (smax[0] - smin[0]) * sc_rf)
+        sd_sk = max(14.0, (smax[1] - smin[1]) * sc_rf)
+        c.setFillColor(colors.HexColor("#BAE6FD"))
+        c.setStrokeColor(colors.HexColor("#0284C7"))
+        c.rect(sx_sk, sy_sk, sw_sk, sd_sk, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.drawCentredString(sx_sk + sw_sk * 0.5, sy_sk + sd_sk * 0.5 - 3, "GIẾNG TRỜI")
+    # Notes box & roof outer dimensions
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(f_bld, 8.0)
+    c.drawCentredString(ox_r + rw_p * 0.5, oy_r - 18, f"Rộng mái phủ bì: {int(round(rf_w_mm))} mm")
+    c.drawString(ox_r + rw_p + 18, oy_r + rd_p * 0.5, f"Dài mái: {int(round(rf_d_mm))} mm")
+    c.setFont(f_bld, 8.8)
+    c.drawString(520, 680, "THÔNG SỐ KỸ THUẬT MÁI (ĐỒNG BỘ 3D):")
+    c.setFont(f_reg, 8.0)
+    roof_notes = [
+        f"• Kiểu mái đồng bộ 3D: {spec.get('roof_type') or rk_el}",
+        f"• Độ dốc thoát nước / mái: {slope_label_txt}",
+        f"• Độ vươn diềm mái (Overhang): {int(round(ov_mm))} mm",
+        "• 04 phễu thu & ống thoát nước mưa uPVC Ø90 gắn theo góc diềm mái",
+        "• Máng xối thu nước chống thấm 2 lớp Polymer-XM + vén chân tường thu 200mm",
+    ]
+    for rni, rnt in enumerate(roof_notes):
+        c.drawString(520, 656 - rni * 18, rnt)
+    c.showPage()
+
+    # ==================== SHEET KT-05: CHI TIẾT CẦU THANG & LAN CAN TỶ LỆ 1:20 (TCVN 5671:2012) ====================
+    st_primary = (spec.get("stairs") or [None])[0]
+    if st_primary:
+        sx0_st, sy0_st, sw_st, sd_st = [float(v) for v in st_primary["rect_mm"]]
+        sc_dt_st, den_dt_st = snap_scale(min(320.0 / max(1400.0, sw_st), 520.0 / max(2400.0, sd_st)), 0.145)
+        _draw_title_block("KT-05", "CHI TIẾT CẤU TẠO CẦU THANG & LAN CAN\nMẶT BẰNG - MẶT CẮT THANG (TCVN 5671:2012)", scale_label(den_dt_st))
+        _record_scale(sc_dt_st)
+        draw_scale_bar(c, 58, 42, den_dt_st, f_bld)
+        st_ox, st_oy = 88.0, 145.0
+        # Left: 1:20 Enlarged Stair Plan with tread numbers directly from stair_plan_parts
+        pp_dt = stair_plan_parts(st_primary, W)
+        c.setFillColor(colors.HexColor("#F8FAFC"))
+        c.setStrokeColor(colors.HexColor("#0F172A"))
+        c.setLineWidth(1.2)
+        c.rect(st_ox, st_oy, sw_st * sc_dt_st, sd_st * sc_dt_st, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#E2E8F0"))
+        for lx0, ly0, lx1, ly1 in pp_dt.get("landings") or []:
+            c.rect(st_ox + (lx0 - sx0_st) * sc_dt_st, st_oy + (ly0 - sy0_st) * sc_dt_st, (lx1 - lx0) * sc_dt_st, (ly1 - ly0) * sc_dt_st, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#FFFFFF"))
+        for ti, (tx0, ty0, tx1, ty1) in enumerate(pp_dt.get("treads") or []):
+            rx_t = st_ox + (tx0 - sx0_st) * sc_dt_st
+            ry_t = st_oy + (ty0 - sy0_st) * sc_dt_st
+            rw_t = (tx1 - tx0) * sc_dt_st
+            rh_t = (ty1 - ty0) * sc_dt_st
+            c.rect(rx_t, ry_t, rw_t, rh_t, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#334155"))
+            c.setFont(f_reg, 5.8)
+            c.drawCentredString(rx_t + rw_t * 0.5, ry_t + rh_t * 0.5 - 2, str(ti + 1))
+            c.setFillColor(colors.HexColor("#FFFFFF"))
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont(f_bld, 9.0)
+        c.drawCentredString(st_ox + sw_st * sc_dt_st * 0.5, st_oy - 22, f"MẶT BẰNG THANG {st_primary['id']} ({int(sw_st)}×{int(sd_st)} mm)")
+
+        # Right: 1:20 Stair Flight Section + Specification Table
+        sec_x, sec_y = 480.0, 250.0
+        n_ris = max(10, int(st_primary.get("num_risers") or 21))
+        riser_h = float(st_primary.get("riser_height_mm") or 165.0)
+        tread_d = float(st_primary.get("tread_depth_mm") or 260.0)
+        fl1_n = int(st_primary.get("flight1_risers") or min(10, (n_ris + 1) // 2))
+        sc_sec_st = min(340.0 / max(1800.0, fl1_n * tread_d + 900.0), 260.0 / max(1600.0, fl1_n * riser_h))
+        c.setStrokeColor(colors.HexColor("#0F172A"))
+        c.setLineWidth(1.2)
+        pst = c.beginPath()
+        pst.moveTo(sec_x, sec_y)
+        for ri in range(fl1_n):
+            pst.lineTo(sec_x + ri * tread_d * sc_sec_st, sec_y + (ri + 1) * riser_h * sc_sec_st)
+            pst.lineTo(sec_x + (ri + 1) * tread_d * sc_sec_st, sec_y + (ri + 1) * riser_h * sc_sec_st)
+        land_x = sec_x + fl1_n * tread_d * sc_sec_st
+        land_y = sec_y + fl1_n * riser_h * sc_sec_st
+        pst.lineTo(land_x + 900.0 * sc_sec_st, land_y)
+        pst.lineTo(land_x + 900.0 * sc_sec_st, land_y - 120.0 * sc_sec_st)
+        pst.lineTo(sec_x + 120.0 * sc_sec_st, sec_y - 120.0 * sc_sec_st)
+        pst.close()
+        c.setFillColor(colors.HexColor("#CBD5E1"))
+        c.drawPath(pst, fill=1, stroke=1)
+        # Handrail at 950mm height
+        c.setStrokeColor(colors.HexColor("#0284C7"))
+        c.setLineWidth(1.3)
+        hr_pt = 950.0 * sc_sec_st
+        c.line(sec_x, sec_y + hr_pt, land_x, land_y + hr_pt)
+        c.line(land_x, land_y + hr_pt, land_x + 900.0 * sc_sec_st, land_y + hr_pt)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont(f_bld, 9.0)
+        c.drawString(sec_x, sec_y - 34, "MẶT CẮT BẬC THANG & BẢN ĐAN BTCT DÀY 120MM")
+        c.setFont(f_reg, 8.0)
+        blondel = 2.0 * riser_h + tread_d
+        st_specs = [
+            f"• Tổng số bậc / tầng: {n_ris} bậc (Vế 1: {fl1_n} bậc)",
+            f"• Chiều cao cổ bậc (h): {riser_h:.1f} mm · Mặt bậc (b): {tread_d:.1f} mm",
+            f"• Kiểm tra công thức Blondel (2h + b): {blondel:.0f} mm (Chuẩn 600–640 mm)",
+            "• Chiều cao lan can / tay vịn an toàn: 950 mm (Kính cường lực 10mm / tay vịn gỗ)",
+            "• Kết cấu bản thang BTCT M250 dày 120mm, thép chịu lực Ø10a150 + cấu tạo Ø8a200",
+        ]
+        for ssi, sst in enumerate(st_specs):
+            c.drawString(sec_x, sec_y - 62 - ssi * 18, sst)
+        c.showPage()
+
+    # ==================== SHEET KT-06: CHI TIẾT PHÒNG VỆ SINH & CHỐNG THẤM TỶ LỆ 1:20 (TCVN 5671:2012) ====================
+    wc_sp = next((sp for sp in (spec.get("spaces") or []) if sp.get("kind") == "wc" and isinstance(sp.get("rect_mm"), list)), None)
+    if wc_sp:
+        wx0_r, wy0_r, ww_r, wd_r = [float(v) for v in wc_sp["rect_mm"][:4]]
+        sc_wc, den_wc = snap_scale(min(360.0 / max(1200.0, ww_r), 480.0 / max(1500.0, wd_r)), 0.145)
+        _draw_title_block("KT-06", f"CHI TIẾT PHÒNG VỆ SINH ({wc_sp.get('name', wc_sp['id'])})\nBỐ TRÍ THIẾT BỊ - DỐC NƯỚC - ỐP LÁT (TCVN 5671:2012)", scale_label(den_wc))
+        _record_scale(sc_wc)
+        draw_scale_bar(c, 58, 42, den_wc, f_bld)
+        w_ox, w_oy = 92.0, 165.0
+        c.setFillColor(colors.HexColor("#F8FAFC"))
+        c.setStrokeColor(colors.HexColor("#0F172A"))
+        c.setLineWidth(1.4)
+        c.rect(w_ox, w_oy, ww_r * sc_wc, wd_r * sc_wc, fill=1, stroke=1)
+        # Draw WC fixtures inside this room
+        for fx in spec.get("fixtures") or []:
+            if fx.get("storey_id") != wc_sp.get("storey_id"):
+                continue
+            fpx, fpy = float((fx.get("pos_mm") or [0, 0])[0]), float((fx.get("pos_mm") or [0, 0])[1])
+            if wx0_r <= fpx <= wx0_r + ww_r and wy0_r <= fpy <= wy0_r + wd_r:
+                citem_w = cat.get(fx.get("sku"), {}) or {}
+                bb_w = citem_w.get("bbox_mm") or [500, 450, 750]
+                fw_w = max(8.0, float(bb_w[0]) * sc_wc)
+                fd_w = max(8.0, float(bb_w[1]) * sc_wc)
+                draw_fixture_symbol_pdf(
+                    c, fx.get("sku") or "", citem_w,
+                    w_ox + (fpx - wx0_r) * sc_wc, w_oy + (fpy - wy0_r) * sc_wc, fw_w, fd_w,
+                    rot_deg=float(fx.get("rot_deg", 0)), f_reg=f_reg, f_bld=f_bld,
+                )
+        # Floor drain + slope lines
+        fd_x, fd_y = w_ox + ww_r * 0.78 * sc_wc, w_oy + wd_r * 0.22 * sc_wc
+        c.setStrokeColor(colors.HexColor("#0284C7"))
+        c.circle(fd_x, fd_y, 5.5, fill=0, stroke=1)
+        c.setFont(f_reg, 6.8)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.drawString(fd_x + 8, fd_y - 3, "Phễu thu Ø60 (i=1.5%)")
+        c.setFont(f_bld, 9.0)
+        c.drawCentredString(w_ox + ww_r * sc_wc * 0.5, w_oy - 22, f"MẶT BẰNG WC {int(round(ww_r))}×{int(round(wd_r))} mm ({wc_sp['storey_id']})")
+        # Right panel: wall tiling & waterproofing elevation specification
+        c.drawString(500, 680, "CHI TIẾT MẶT CẮT CHỐNG THẤM & ỐP LÁT WC:")
+        c.setFont(f_reg, 8.0)
+        wc_notes = [
+            f"• Kích thước thông thủy WC đồng bộ 3D/OpenBIM: {int(round(ww_r))} × {int(round(wd_r))} mm",
+            "• Hạ cốt bản sàn BTCT -50 mm so với hành lang / phòng ngủ lân cận",
+            "• Quét màng chống thấm 2 thành phần vén chân tường cao +300 mm toàn chu vi",
+            "• Cổ ống xuyên sàn Ø110 / Ø90 / Ø60 đổ vữa không co ngót + thanh trương nở Hyperstop",
+            "• Gạch lát nền chống trượt 300×300 mm tạo dốc 1.5% về phễu thu; ốp tường cao 2400 mm",
+        ]
+        for wni, wnt in enumerate(wc_notes):
+            c.drawString(500, 654 - wni * 18, wnt)
+        c.showPage()
+
     append_mep_and_struct_pdf_sheets(c, spec, _draw_title_block, f_reg, f_bld)
 
     # ==================== OPTIONAL SHEET NT-01: INTERIOR STUDIO ARCHITECTURE, COVE CEILINGS & CNC CUTLIST ====================

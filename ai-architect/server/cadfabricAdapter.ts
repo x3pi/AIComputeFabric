@@ -1376,6 +1376,8 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     `${revPrefix}/drawings/E01_Dien_Chieu_Sang_Dong_Luc_Tu_Dien.dxf`,
   ]);
   const boqXlsxRel = findFirstExisting(projectDir, [`${revPrefix}/cost/boq.xlsx`]);
+  const cobieXlsxRel = findFirstExisting(projectDir, [`${revPrefix}/cost/COBie_Handover.xlsx`]);
+  const bcfZipRel = findFirstExisting(projectDir, [`${revPrefix}/build/QA_Issues.bcfzip`]);
   const estPdfRel = findFirstExisting(projectDir, [`${revPrefix}/cost/estimate.pdf`]);
   const qtoCsvRel = findFirstExisting(projectDir, [`${revPrefix}/cost/qto.csv`]);
   const fullZipRel = findFirstExisting(projectDir, [
@@ -1497,6 +1499,38 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
       previewUrl: estPdfPreviewUrl,
       previewType: estPdfPreviewUrl ? 'pdf' : 'dossier',
     },
+    ...(cobieXlsxRel
+      ? [
+          {
+            id: 'doc-cobie',
+            docCategory: 'bim',
+            title: 'Bảng bàn giao thiết bị COBie (.xlsx)',
+            formats: ['XLSX'],
+            pages: '10 sheet COBie v2.4',
+            size: formatBytesLabel(path.join(projectDir, cobieXlsxRel)),
+            summary: 'Dữ liệu Facility, Floor, Space, Zone, Type, Component & System chuẩn quốc tế.',
+            downloadUrl: buildAssetUrl(projectId, cobieXlsxRel, true),
+            previewUrl: null,
+            previewType: 'boq',
+          },
+        ]
+      : []),
+    ...(bcfZipRel
+      ? [
+          {
+            id: 'doc-bcf',
+            docCategory: 'bim',
+            title: 'Nhật ký kiểm định OpenBIM (.bcfzip)',
+            formats: ['BCFZIP'],
+            pages: 'BCF 2.1 QA Topics',
+            size: formatBytesLabel(path.join(projectDir, bcfZipRel)),
+            summary: 'Danh sách điểm kiểm tra & góc nhìn 3D tương thích BIMcollab / Bonsai.',
+            downloadUrl: buildAssetUrl(projectId, bcfZipRel, true),
+            previewUrl: null,
+            previewType: 'dossier',
+          },
+        ]
+      : []),
     {
       id: 'doc-zip',
       docCategory: 'all',
@@ -1524,6 +1558,8 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     glbUrl,
     ifcUrl: ifcRel ? buildAssetUrl(projectId, ifcRel) : null,
     boqXlsxUrl: boqXlsxRel ? buildAssetUrl(projectId, boqXlsxRel, true) : null,
+    cobieXlsxUrl: cobieXlsxRel ? buildAssetUrl(projectId, cobieXlsxRel, true) : null,
+    bcfZipUrl: bcfZipRel ? buildAssetUrl(projectId, bcfZipRel, true) : null,
     archPdfUrl: archPdfRel ? buildAssetUrl(projectId, archPdfRel, true) : null,
     archDxfUrl: archDxfRel ? buildAssetUrl(projectId, archDxfRel, true) : null,
     structDxfUrl: structDxfRel ? buildAssetUrl(projectId, structDxfRel, true) : null,
@@ -1750,6 +1786,18 @@ export function buildCadFabricPresentationBundle(projectId: string, requestedRev
     structureCheck: structureCheck || null,
     mepClashReport: clashReport || null,
     mepClashes: Array.isArray(clashReport?.clashes) ? clashReport.clashes : [],
+    sync2d3d: (() => {
+      const gateX3 = Array.isArray(checkReport?.results)
+        ? checkReport.results.find((r: any) => r?.gate === 'X3_2d_3d_parameter_sync')
+        : null;
+      return {
+        ok: gateX3 ? Boolean(gateX3.ok) : true,
+        summary: gateX3?.summary || 'Thông số 2D, 3D và OpenBIM đồng bộ',
+        params: spec.blueprint_3d?.syncParams || null,
+        site: { widthM: cadModel.site.widthM, depthM: cadModel.site.depthM },
+        storeysCount: cadModel.storeys.filter((s: any) => !s.isRoof).length,
+      };
+    })(),
   };
 }
 

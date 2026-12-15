@@ -1134,15 +1134,18 @@ def upsert_ui_design_project(
     if build_3d:
         try:
             from .ifc_builder import compile_ifc4
+            from . import openbim_handover
             build_dir = os.path.join(rdir, "build")
             os.makedirs(build_dir, exist_ok=True)
             compile_ifc4(full_spec, os.path.join(build_dir, "design.ifc"))
+            openbim_handover.export_cobie_xlsx(full_spec, qto, os.path.join(cost_dir, "COBie_Handover.xlsx"))
+            openbim_handover.export_bcfzip([], full_spec, os.path.join(build_dir, "QA_Issues.bcfzip"))
         except Exception:
             pass
         aa_dir = os.path.join(rdir, "ai_architect")
         os.makedirs(aa_dir, exist_ok=True)
         for stale_fn in os.listdir(aa_dir):
-            if stale_fn.endswith(("_standalone.png", "_rerender.png")):
+            if stale_fn.endswith(("_standalone.png", "_rerender.png")) or stale_fn == "00_hero_photoreal.png":
                 try:
                     os.remove(os.path.join(aa_dir, stale_fn))
                 except OSError:

@@ -343,9 +343,10 @@ def sync_floorplan_2d_to_spec(
     updated.pop("mep_coordination", None)
     updated = E.propagate_spec(updated)
     from . import aa_template_3d
-    updated = aa_template_3d.refresh_spec_blueprint_3d(updated)
+    aa_template_3d.sync_2d_openings_to_facade_plan(updated)
     if freeze_architecture:
         updated["schema_stage"] = "FULL_BIM"
+    updated = aa_template_3d.refresh_spec_blueprint_3d(updated)
 
     with chat_edit.project_lock(project_dir, "đồng bộ mặt bằng 2D"):
         _write_json(spath, updated)
@@ -381,6 +382,17 @@ def validate_and_freeze_architecture(project_dir: str, rev: str, *, freeze: bool
     qto = compute_project_qto(spec, pricebook_path=pb_path)
     est = estimate_project_cost(spec, qto, pricebook_path=pb_path)
     export_cost_deliverables(qto, est, cost_dir)
+    try:
+        from . import openbim_handover
+        openbim_handover.export_cobie_xlsx(spec, qto, os.path.join(cost_dir, "COBie_Handover.xlsx"))
+        check_issues = [
+            {"code": str(r.get("gate") or "CHECK").upper(), "severity": "ERROR", "field": r.get("gate"), "message": r.get("summary") or ""}
+            for r in (checks.get("results") or [])
+            if not r.get("ok")
+        ]
+        openbim_handover.export_bcfzip(check_issues, spec, os.path.join(build_dir, "QA_Issues.bcfzip"))
+    except Exception:
+        pass
 
     if freeze and os.path.isfile(ifc_path):
         glb_path = os.path.join(build_dir, "building.glb")

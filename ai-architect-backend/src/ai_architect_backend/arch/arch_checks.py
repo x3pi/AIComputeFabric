@@ -528,6 +528,51 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
                         "ok": not x1_issues, "issues": x1_issues,
                         "summary": "IFC khớp hình học dựng" if not x1_issues else "; ".join(x1_issues[:4])})
 
+    # ---- Gate X3: 2D <-> 3D <-> OpenBIM Parameter Synchronization ----
+    x3_issues: list[str] = []
+    site = spec.get("site") or {}
+    non_roof = [s for s in (spec.get("storeys") or []) if not s.get("is_roof") and str(s.get("id", "")).upper() != "ROOF"]
+    for idx_s in range(len(non_roof) - 1):
+        cur_s, nxt_s = non_roof[idx_s], non_roof[idx_s + 1]
+        exp_elev = int(cur_s.get("elevation_mm") or 0) + int(cur_s.get("height_mm") or 0)
+        act_elev = int(nxt_s.get("elevation_mm") or 0)
+        if abs(act_elev - exp_elev) > 5:
+            x3_issues.append(f"Cao độ {nxt_s.get('id')} lệch {act_elev - exp_elev}mm so với đáy trần {cur_s.get('id')}")
+
+    for op in spec.get("openings") or []:
+        if op.get("sill_mm") is not None and op.get("sill_height_mm") is not None:
+            if abs(float(op["sill_mm"]) - float(op["sill_height_mm"])) > 5.0:
+                x3_issues.append(f"Bậu cửa {op.get('id')} lệch sill_mm vs sill_height_mm")
+    for rl in spec.get("railings") or []:
+        if not (isinstance(rl.get("start_mm"), list) and isinstance(rl.get("end_mm"), list)):
+            x3_issues.append(f"Lan can {rl.get('id')} thiếu tọa độ start_mm/end_mm")
+
+    bp3d = spec.get("blueprint_3d") if isinstance(spec.get("blueprint_3d"), dict) else None
+    if bp3d:
+        site_w_m = float(site.get("width_mm") or 5000.0) / 1000.0
+        bp_w_m = float(bp3d.get("width") or 0.0)
+        if bp_w_m > 0.0 and abs(bp_w_m - max(3.6, min(18.5, site_w_m))) > 0.65:
+            x3_issues.append(f"Bề rộng 3D ({bp_w_m:.2f}m) lệch khu đất ({site_w_m:.2f}m)")
+        bp_fl = int(bp3d.get("floors") or 0)
+        if bp_fl and non_roof and bp_fl != len(non_roof):
+            x3_issues.append(f"Số tầng 3D ({bp_fl}) khác số tầng BIM ({len(non_roof)})")
+
+    if ifc_path and os.path.isfile(ifc_path):
+        import ifcopenshell as _ios
+        _f = _ios.open(ifc_path)
+        if (spec.get("stairs") or []) and len(_f.by_type("IfcStair")) < 1:
+            x3_issues.append("File IFC4 thiếu thực thể IfcStair")
+        if len(_f.by_type("IfcElementQuantity")) < 1:
+            x3_issues.append("File IFC4 thiếu định lượng chuẩn IfcElementQuantity (Qto_*BaseQuantities)")
+
+    results.append({
+        "gate": "X3_2d_3d_parameter_sync",
+        "title": "Đồng bộ thông số 2D ↔ 3D ↔ OpenBIM (cao độ, bậu cửa, kích thước, IFC4)",
+        "ok": not x3_issues,
+        "issues": x3_issues,
+        "summary": "Thông số 2D, 3D và OpenBIM đồng bộ hoàn toàn" if not x3_issues else "; ".join(x3_issues[:4]),
+    })
+
     # ---- Domain Gates D1..D5 (for active modular subsystems / typology profiles) ----
     results.extend(verify_domain_gates(spec, company_dir=company_dir))
 

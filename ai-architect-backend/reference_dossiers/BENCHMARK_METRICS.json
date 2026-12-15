@@ -278,9 +278,9 @@
     "ifc": {
       "label": "AI Architect Sample (Nha Pho 3F)",
       "file": "design.ifc",
-      "bytes": 1088022,
+      "bytes": 1134395,
       "schema": "IFC4",
-      "total_entities": 17255,
+      "total_entities": 17929,
       "storeys": [
         {
           "name": "Tầng 1 (Nhà phố)",
@@ -308,7 +308,7 @@
         "IfcDoor": 13,
         "IfcWindow": 3,
         "IfcSpace": 16,
-        "IfcStair": 0,
+        "IfcStair": 2,
         "IfcRailing": 6,
         "IfcColumn": 24,
         "IfcBeam": 30,
@@ -317,12 +317,12 @@
         "IfcDistributionElement": 568,
         "IfcFlowTerminal": 107,
         "IfcFlowSegment": 387,
-        "IfcPropertySet": 713,
-        "IfcElementQuantity": 0
+        "IfcPropertySet": 715,
+        "IfcElementQuantity": 116
       }
     },
-    "arch_checks_passed": 15,
-    "arch_checks_total": 15,
+    "arch_checks_passed": 16,
+    "arch_checks_total": 16,
     "svg_count": 9,
     "dxf_files": [
       "A01_Mat_Bang_Cac_Tang.dxf",
@@ -331,11 +331,15 @@
       "M01_Cap_Thoat_Nuoc_Cac_Tang.dxf",
       "E01_Dien_Chieu_Sang_Dong_Luc_Tu_Dien.dxf"
     ],
+    "dxf_audit_errors": 0,
     "pdf_sheet_codes": [
       "KT-01",
       "KT-02",
       "KT-03",
       "KT-04",
+      "KT-02B",
+      "KT-05",
+      "KT-06",
       "KC-01",
       "ME-01",
       "ME-02",
@@ -370,6 +374,27 @@
         "sheet": "KT-04",
         "label": "1:25 / Thống kê",
         "drawn_denoms": []
+      },
+      {
+        "sheet": "KT-02B",
+        "label": "1:100",
+        "drawn_denoms": [
+          100.0
+        ]
+      },
+      {
+        "sheet": "KT-05",
+        "label": "1:50",
+        "drawn_denoms": [
+          50.0
+        ]
+      },
+      {
+        "sheet": "KT-06",
+        "label": "1:50",
+        "drawn_denoms": [
+          50.0
+        ]
       },
       {
         "sheet": "KC-01",
@@ -407,8 +432,10 @@
     "has_brick_courses": true,
     "has_tile_layouts": true,
     "has_cabinet_cutlist": true,
-    "has_cobie_xlsx": false,
-    "has_bcf_export": false,
+    "has_cobie_xlsx": true,
+    "cobie_components": 131,
+    "has_bcf_export": true,
+    "bcf_topics": 1,
     "has_submittal_pdf": false
   }
 }

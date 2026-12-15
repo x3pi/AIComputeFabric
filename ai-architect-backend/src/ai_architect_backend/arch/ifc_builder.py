@@ -13,6 +13,7 @@ import ifcopenshell.api.spatial
 import ifcopenshell.api.system
 import ifcopenshell.api.unit
 from .lib_store import load_catalog
+from .spec_schema import deterministic_ifc_guid
 from .stair_studio import stair_solid_boxes_mm
 from .rebar_bbs import compute_approved_bbs
 
@@ -59,6 +60,22 @@ def _set_arch_pset(f, elem, element_id: str, status: str, category: str, source_
             if v is not None:
                 props[k] = v
     ifcopenshell.api.pset.edit_pset(f, pset=ps, properties=props)
+
+
+def _add_base_qto(f, elem, qto_name: str, quantities: dict[str, float]) -> None:
+    """Attach IFC4 `IfcElementQuantity` (`Qto_*BaseQuantities`) to `elem`."""
+    clean: dict[str, float] = {}
+    for k, v in quantities.items():
+        try:
+            fv = float(v)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(fv) and fv >= 0.0:
+            clean[str(k)] = round(fv, 4)
+    if not clean:
+        return
+    qto = ifcopenshell.api.pset.add_qto(f, product=elem, name=qto_name)
+    ifcopenshell.api.pset.edit_qto(f, qto=qto, properties=clean)
 
 
 def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict:
@@ -121,13 +138,32 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             rep = ifcopenshell.api.geometry.add_slab_representation(f, context=body_ctx, depth=h_m, polyline=poly_m)
             ifcopenshell.api.geometry.assign_representation(f, product=sp_ent, representation=rep)
             ifcopenshell.api.geometry.edit_object_placement(f, product=sp_ent, matrix=_mat4(0.0, 0.0, z_m), is_si=True)
+            sp_area_m2 = abs(
+                0.5 * sum(
+                    poly_m[i][0] * poly_m[(i + 1) % len(poly_m)][1]
+                    - poly_m[(i + 1) % len(poly_m)][0] * poly_m[i][1]
+                    for i in range(len(poly_m))
+                )
+            )
         else:
             x, y, w, d = [v / 1000.0 for v in sp["rect_mm"]]
             rep = _box_rep(f, body_ctx, w, d, h_m)
             ifcopenshell.api.geometry.assign_representation(f, product=sp_ent, representation=rep)
             ifcopenshell.api.geometry.edit_object_placement(f, product=sp_ent, matrix=_mat4(x, y, z_m), is_si=True)
+            sp_area_m2 = max(0.0, w * d)
         ifcopenshell.api.aggregate.assign_object(f, products=[sp_ent], relating_object=storey_entities[sid])
         _set_arch_pset(f, sp_ent, sp["id"], sp.get("status", "USER_CONFIRMED"), sp.get("kind", "room"), spec.get("source_id"))
+        _add_base_qto(
+            f,
+            sp_ent,
+            "Qto_SpaceBaseQuantities",
+            {
+                "NetFloorArea": sp_area_m2,
+                "GrossFloorArea": sp_area_m2,
+                "Height": h_m,
+                "GrossVolume": sp_area_m2 * h_m,
+            },
+        )
         space_entities[sp["id"]] = sp_ent
 
     # Create Slabs (`IfcSlab` + stairwell/skylight & MEP shaft/riser openings via `IfcOpeningElement`)
@@ -230,6 +266,27 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             ifcopenshell.api.geometry.edit_object_placement(f, product=op_ent, matrix=_mat4(vx, vy, z_m - 0.02), is_si=True)
             ifcopenshell.api.feature.add_feature(f, feature=op_ent, element=sl_ent)
 
+        if "polygon_mm" in sl and sl["polygon_mm"]:
+            p_m = [(pt[0] / 1000.0, pt[1] / 1000.0) for pt in sl["polygon_mm"]]
+            sl_gross_area = abs(
+                0.5 * sum(p_m[i][0] * p_m[(i + 1) % len(p_m)][1] - p_m[(i + 1) % len(p_m)][0] * p_m[i][1] for i in range(len(p_m)))
+            )
+        else:
+            sl_gross_area = max(0.0, (sx1 - sx0) * (sy1 - sy0) / 1e6)
+        void_area_m2 = sum((vr[2] * vr[3]) / 1e6 for vr in void_rects)
+        sl_net_area = max(0.0, sl_gross_area - void_area_m2)
+        _add_base_qto(
+            f,
+            sl_ent,
+            "Qto_SlabBaseQuantities",
+            {
+                "Width": t_m,
+                "GrossArea": sl_gross_area,
+                "NetArea": sl_net_area,
+                "GrossVolume": sl_net_area * t_m,
+            },
+        )
+
     # Create Structural Columns & Beams
     for col in spec.get("columns") or []:
         sid = col["storey_id"]
@@ -245,6 +302,12 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         ifcopenshell.api.geometry.edit_object_placement(f, product=c_ent, matrix=_mat4(cx - cw / 2.0, cy - cd / 2.0, z_m), is_si=True)
         ifcopenshell.api.spatial.assign_container(f, products=[c_ent], relating_structure=storey_entities[sid])
         _set_arch_pset(f, c_ent, col["id"], col.get("status", "ASSUMED"), "column", spec.get("source_id"))
+        _add_base_qto(
+            f,
+            c_ent,
+            "Qto_ColumnBaseQuantities",
+            {"Length": ch, "CrossSectionArea": cw * cd, "GrossVolume": cw * cd * ch},
+        )
 
     for bm in spec.get("beams") or []:
         sid = bm["storey_id"]
@@ -264,6 +327,12 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         ifcopenshell.api.geometry.edit_object_placement(f, product=b_ent, matrix=_mat4(x1, y1, z_m, yaw), is_si=True)
         ifcopenshell.api.spatial.assign_container(f, products=[b_ent], relating_structure=storey_entities[sid])
         _set_arch_pset(f, b_ent, bm["id"], bm.get("status", "ASSUMED"), "beam", spec.get("source_id"))
+        _add_base_qto(
+            f,
+            b_ent,
+            "Qto_BeamBaseQuantities",
+            {"Length": L_m, "CrossSectionArea": bw * bh, "GrossVolume": L_m * bw * bh},
+        )
 
     # Create Walls (`IfcWall`)
     wall_entities = {}
@@ -291,6 +360,18 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             f, w_ent, w["id"], w.get("status", "USER_CONFIRMED"), "wall", spec.get("source_id"),
             {"AssemblyId": w.get("assembly_id", "WALL"), "IsExterior": bool(w.get("is_exterior", False))},
         )
+        _add_base_qto(
+            f,
+            w_ent,
+            "Qto_WallBaseQuantities",
+            {
+                "Length": L_m,
+                "Width": t_m,
+                "Height": h_m,
+                "GrossSideArea": L_m * h_m,
+                "GrossVolume": L_m * t_m * h_m,
+            },
+        )
         wall_entities[w["id"]] = w_ent
         wall_geom_info[w["id"]] = {"x1": x1, "y1": y1, "z": z_m, "yaw": yaw, "t": t_m, "L": L_m, "h": h_m}
 
@@ -303,7 +384,10 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         sku_d = cat.get(op["sku"], {})
         ow_m = (op.get("width_mm") or sku_d.get("width_mm") or 900) / 1000.0
         oh_m = (op.get("height_mm") or sku_d.get("height_mm") or 2100) / 1000.0
-        sill_m = int(op.get("sill_height_mm", 0 if op.get("kind") == "door" else 900)) / 1000.0
+        raw_sill = op.get("sill_height_mm") if op.get("sill_height_mm") is not None else op.get("sill_mm")
+        if raw_sill is None:
+            raw_sill = 0 if op.get("kind") == "door" else 900
+        sill_m = int(raw_sill) / 1000.0
         off_m = op["offset_mm"] / 1000.0
 
         ux, uy = math.cos(wg["yaw"]), math.sin(wg["yaw"])
@@ -337,14 +421,32 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         ifcopenshell.api.spatial.assign_container(f, products=[fill_ent], relating_structure=storey_entities[sid])
         ifcopenshell.api.feature.add_filling(f, opening=void_ent, element=fill_ent)
         _set_arch_pset(f, fill_ent, op["id"], op.get("status", "VERIFIED"), op["kind"], spec.get("source_id"), {"SKU": op["sku"]})
+        _add_base_qto(
+            f,
+            fill_ent,
+            "Qto_DoorBaseQuantities" if ifc_cls == "IfcDoor" else "Qto_WindowBaseQuantities",
+            {"Width": ow_m, "Height": oh_m, "Area": ow_m * oh_m},
+        )
 
-    # Create Stairs (`IfcStairFlight`)
+    # Create Stairs (`IfcStair` parent assembly aggregating `IfcStairFlight`)
+    pid_str = str(spec.get("project_id") or "AA")
     for st_item in spec.get("stairs") or []:
         sid = st_item["storey_id"]
         st = storey_specs[sid]
         x, y, w, d = [v / 1000.0 for v in st_item["rect_mm"]]
         z_m = st["elevation_mm"] / 1000.0
         h_m = st["height_mm"] / 1000.0
+        layout_raw = str(st_item.get("layout") or "").lower()
+        stair_ptype = "HALF_TURN_STAIR" if ("u_turn" in layout_raw or "half" in layout_raw) else "STRAIGHT_RUN_STAIR"
+        stair_ent = ifcopenshell.api.root.create_entity(
+            f, ifc_class="IfcStair", predefined_type=stair_ptype, name=f"{st_item['id']}_ASSEMBLY"
+        )
+        stair_ent.GlobalId = deterministic_ifc_guid(pid_str, f"IFCSTAIR:{st_item['id']}")
+        ifcopenshell.api.geometry.edit_object_placement(f, product=stair_ent, matrix=_mat4(x, y, z_m), is_si=True)
+        ifcopenshell.api.spatial.assign_container(f, products=[stair_ent], relating_structure=storey_entities[sid])
+        _set_arch_pset(f, stair_ent, f"{st_item['id']}_ASSEMBLY", "VERIFIED", "stair_assembly", spec.get("source_id"))
+        _add_base_qto(f, stair_ent, "Qto_StairBaseQuantities", {"Length": d, "Width": w, "Height": h_m})
+
         sf = ifcopenshell.api.root.create_entity(f, ifc_class="IfcStairFlight", name=st_item["id"])
         sf.GlobalId = st_item["ifc_guid"]
         sf.NumberOfRisers = int(st_item["num_risers"])
@@ -357,7 +459,7 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
                                        for b in [t for _, t in sb["treads"]] + sb["landings"]])
         ifcopenshell.api.geometry.assign_representation(f, product=sf, representation=rep)
         ifcopenshell.api.geometry.edit_object_placement(f, product=sf, matrix=_mat4(x, y, z_m), is_si=True)
-        ifcopenshell.api.spatial.assign_container(f, products=[sf], relating_structure=storey_entities[sid])
+        ifcopenshell.api.aggregate.assign_object(f, products=[sf], relating_object=stair_ent)
         _set_arch_pset(f, sf, st_item["id"], "VERIFIED", "stair", spec.get("source_id"),
                        {"TreadBlocks": len(sb["treads"]), "LandingSlabs": len(sb["landings"]),
                         "FlightOneRisers": int(st_item.get("flight1_risers") or (int(st_item["num_risers"]) + 1) // 2)})
@@ -428,7 +530,6 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         # Real chairs of a dining set (catalog seating -> seating.world_chairs, the same chairs plans and 3D draw)
         if sku_d.get("seating"):
             from .seating import resolve as _seat_resolve, world_chairs
-            from .spec_schema import deterministic_ifc_guid
             chair_ref = (_seat_resolve(sku_d) or {}).get("chair_ref")
             for ci, ch in enumerate(world_chairs(fx, sku_d)):
                 cw, cd, chh = ch["w"] / 1000.0, ch["d"] / 1000.0, ch["h"] / 1000.0
@@ -754,6 +855,8 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             "doors": len(f.by_type("IfcDoor")),
             "windows": len(f.by_type("IfcWindow")),
             "stairs": len(f.by_type("IfcStairFlight")),
+            "stair_assemblies": len(f.by_type("IfcStair")),
+            "element_quantities": len(f.by_type("IfcElementQuantity")),
             "railings": len(f.by_type("IfcRailing")),
             "shading_devices": len(f.by_type("IfcShadingDevice")),
             "sanitary_terminals": len(f.by_type("IfcSanitaryTerminal")),
