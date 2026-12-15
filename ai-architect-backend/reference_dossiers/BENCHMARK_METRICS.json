@@ -1,0 +1,414 @@
+{
+  "benchmarks": {
+    "fzk_haus": {
+      "label": "KIT AC20-FZK-Haus",
+      "file": "AC20-FZK-Haus.ifc",
+      "bytes": 2526544,
+      "schema": "IFC4",
+      "total_entities": 44249,
+      "storeys": [
+        {
+          "name": "Erdgeschoss",
+          "elevation": 0.0
+        },
+        {
+          "name": "Dachgeschoss",
+          "elevation": 2.7
+        }
+      ],
+      "counts": {
+        "IfcBuildingStorey": 2,
+        "IfcWall": 13,
+        "IfcWallStandardCase": 13,
+        "IfcSlab": 4,
+        "IfcRoof": 0,
+        "IfcDoor": 5,
+        "IfcWindow": 11,
+        "IfcSpace": 7,
+        "IfcStair": 1,
+        "IfcRailing": 2,
+        "IfcColumn": 0,
+        "IfcBeam": 4,
+        "IfcCovering": 0,
+        "IfcFurnishingElement": 0,
+        "IfcDistributionElement": 0,
+        "IfcFlowTerminal": 0,
+        "IfcFlowSegment": 0,
+        "IfcPropertySet": 306,
+        "IfcElementQuantity": 176
+      }
+    },
+    "duplex_arch": {
+      "label": "Duplex Architectural",
+      "file": "Duplex_A_20110907.ifc",
+      "bytes": 2380763,
+      "schema": "IFC2X3",
+      "total_entities": 38898,
+      "storeys": [
+        {
+          "name": "Level 1",
+          "elevation": 0.0
+        },
+        {
+          "name": "Level 2",
+          "elevation": 3.100000000000378
+        },
+        {
+          "name": "T/FDN",
+          "elevation": -1.25
+        },
+        {
+          "name": "Roof",
+          "elevation": 6.00000000000039
+        }
+      ],
+      "counts": {
+        "IfcBuildingStorey": 4,
+        "IfcWall": 57,
+        "IfcWallStandardCase": 56,
+        "IfcSlab": 21,
+        "IfcRoof": 1,
+        "IfcDoor": 14,
+        "IfcWindow": 24,
+        "IfcSpace": 21,
+        "IfcStair": 2,
+        "IfcRailing": 4,
+        "IfcColumn": 0,
+        "IfcBeam": 8,
+        "IfcCovering": 13,
+        "IfcFurnishingElement": 61,
+        "IfcDistributionElement": 0,
+        "IfcFlowTerminal": 0,
+        "IfcFlowSegment": 0,
+        "IfcPropertySet": 1459,
+        "IfcElementQuantity": 21
+      }
+    },
+    "duplex_elec": {
+      "label": "Duplex Electrical MEP",
+      "file": "Duplex_Electrical_20121207.ifc",
+      "bytes": 1602758,
+      "schema": "IFC2X3",
+      "total_entities": 30554,
+      "storeys": [
+        {
+          "name": "Level 1",
+          "elevation": 0.0
+        },
+        {
+          "name": "Level 2",
+          "elevation": 10.1706036745419
+        },
+        {
+          "name": "Roof",
+          "elevation": 19.68503937008
+        }
+      ],
+      "counts": {
+        "IfcBuildingStorey": 3,
+        "IfcWall": 0,
+        "IfcWallStandardCase": 0,
+        "IfcSlab": 0,
+        "IfcRoof": 0,
+        "IfcDoor": 0,
+        "IfcWindow": 0,
+        "IfcSpace": 1,
+        "IfcStair": 0,
+        "IfcRailing": 0,
+        "IfcColumn": 0,
+        "IfcBeam": 0,
+        "IfcCovering": 0,
+        "IfcFurnishingElement": 0,
+        "IfcDistributionElement": 99,
+        "IfcFlowTerminal": 82,
+        "IfcFlowSegment": 0,
+        "IfcPropertySet": 783,
+        "IfcElementQuantity": 1
+      }
+    },
+    "duplex_spaces": {
+      "label": "Duplex Rooms & Spaces",
+      "file": "Duplex_M_20111024_ROOMS_AND_SPACES.ifc",
+      "bytes": 8781887,
+      "schema": "IFC2X3",
+      "total_entities": 155212,
+      "storeys": [
+        {
+          "name": "Level 1",
+          "elevation": 0.0
+        },
+        {
+          "name": "Level 2",
+          "elevation": 3.100000000000205
+        },
+        {
+          "name": "Roof",
+          "elevation": 6.000000000000207
+        }
+      ],
+      "counts": {
+        "IfcBuildingStorey": 3,
+        "IfcWall": 0,
+        "IfcWallStandardCase": 0,
+        "IfcSlab": 0,
+        "IfcRoof": 0,
+        "IfcDoor": 0,
+        "IfcWindow": 0,
+        "IfcSpace": 37,
+        "IfcStair": 0,
+        "IfcRailing": 0,
+        "IfcColumn": 0,
+        "IfcBeam": 0,
+        "IfcCovering": 0,
+        "IfcFurnishingElement": 0,
+        "IfcDistributionElement": 487,
+        "IfcFlowTerminal": 0,
+        "IfcFlowSegment": 246,
+        "IfcPropertySet": 3421,
+        "IfcElementQuantity": 37
+      }
+    },
+    "openhouse": {
+      "label": "IfcOpenShell OpenHouse",
+      "file": "IfcOpenHouse.ifc",
+      "bytes": 1016090,
+      "schema": "IFC4",
+      "total_entities": 23180,
+      "storeys": [
+        {
+          "name": "Ground floor",
+          "elevation": null
+        }
+      ],
+      "counts": {
+        "IfcBuildingStorey": 1,
+        "IfcWall": 4,
+        "IfcWallStandardCase": 0,
+        "IfcSlab": 2,
+        "IfcRoof": 1,
+        "IfcDoor": 1,
+        "IfcWindow": 3,
+        "IfcSpace": 0,
+        "IfcStair": 0,
+        "IfcRailing": 0,
+        "IfcColumn": 0,
+        "IfcBeam": 0,
+        "IfcCovering": 0,
+        "IfcFurnishingElement": 0,
+        "IfcDistributionElement": 0,
+        "IfcFlowTerminal": 0,
+        "IfcFlowSegment": 0,
+        "IfcPropertySet": 1,
+        "IfcElementQuantity": 0
+      }
+    },
+    "duplex_cobie_design": {
+      "label": "COBie Design",
+      "file": "2012-03-23-Duplex-Design.xlsx",
+      "bytes": 197832,
+      "sheet_count": 20,
+      "sheets_rows": {
+        "Instruction": 44,
+        "Contact": 4,
+        "Facility": 1,
+        "Floor": 4,
+        "Space": 22,
+        "Zone": 20,
+        "Type": 43,
+        "Component": 232,
+        "System": 36,
+        "Assembly": 0,
+        "Spare": 0,
+        "Resource": 0,
+        "Job": 0,
+        "Impact": 0,
+        "Document": 0,
+        "Attribute": 88,
+        "Coordinate": 42,
+        "Connection": 0,
+        "Issue": 0,
+        "PickLists": 3262
+      }
+    },
+    "duplex_cobie_handover": {
+      "label": "COBie Handover",
+      "file": "2012-03-23-Duplex-Handover.xlsx",
+      "bytes": 233186,
+      "sheet_count": 20,
+      "sheets_rows": {
+        "Instruction": 44,
+        "Contact": 58,
+        "Facility": 1,
+        "Floor": 4,
+        "Space": 22,
+        "Zone": 20,
+        "Type": 43,
+        "Component": 232,
+        "System": 36,
+        "Assembly": 0,
+        "Spare": 3,
+        "Resource": 10,
+        "Job": 94,
+        "Impact": 0,
+        "Document": 48,
+        "Attribute": 94,
+        "Coordinate": 42,
+        "Connection": 0,
+        "Issue": 0,
+        "PickLists": 3262
+      }
+    },
+    "schependomlaan_bcf": {
+      "label": "Schependomlaan BCF QA",
+      "file": "ROOT-Compleet_interne_modelkwaliteit.bcfzip",
+      "bytes": 177722,
+      "topics": 6,
+      "viewpoints": 6,
+      "sample_titles": [
+        "(B) Covering.1.294 (IFC_isolatie_115mm_glaswol 115) and (B) Covering.1.36 (IFC_isolatie_11",
+        "(B) Building Element Part.3.211.1 (Undefined) and (B) Building Element Part.3.211.2 (Undef",
+        "04 Zink and Type Dak",
+        "Intersections Between Door and Slab",
+        "(B) Covering.3.136 (04 Zink), (B) Covering.3.41 (04 Zink) and (B) Roof.3.1 (Type Dak) are ",
+        "(B) Covering.1.157 (04 Zink) and (B) Covering.1.58 (04 Zink) are inside each other"
+      ]
+    }
+  },
+  "ai_architect_sample": {
+    "ifc": {
+      "label": "AI Architect Sample (Nha Pho 3F)",
+      "file": "design.ifc",
+      "bytes": 1088022,
+      "schema": "IFC4",
+      "total_entities": 17255,
+      "storeys": [
+        {
+          "name": "Tầng 1 (Nhà phố)",
+          "elevation": 0.0
+        },
+        {
+          "name": "Tầng 2",
+          "elevation": 3600.0
+        },
+        {
+          "name": "Tầng 3",
+          "elevation": 7000.0
+        },
+        {
+          "name": "Tầng Mái (+10.40m)",
+          "elevation": 10400.0
+        }
+      ],
+      "counts": {
+        "IfcBuildingStorey": 4,
+        "IfcWall": 24,
+        "IfcWallStandardCase": 0,
+        "IfcSlab": 4,
+        "IfcRoof": 0,
+        "IfcDoor": 13,
+        "IfcWindow": 3,
+        "IfcSpace": 16,
+        "IfcStair": 0,
+        "IfcRailing": 6,
+        "IfcColumn": 24,
+        "IfcBeam": 30,
+        "IfcCovering": 0,
+        "IfcFurnishingElement": 12,
+        "IfcDistributionElement": 568,
+        "IfcFlowTerminal": 107,
+        "IfcFlowSegment": 387,
+        "IfcPropertySet": 713,
+        "IfcElementQuantity": 0
+      }
+    },
+    "arch_checks_passed": 15,
+    "arch_checks_total": 15,
+    "svg_count": 9,
+    "dxf_files": [
+      "A01_Mat_Bang_Cac_Tang.dxf",
+      "A02_Mat_Dung_Va_Mat_Cat_AA.dxf",
+      "S01_Ket_Cau_Mong_Cot_Dam.dxf",
+      "M01_Cap_Thoat_Nuoc_Cac_Tang.dxf",
+      "E01_Dien_Chieu_Sang_Dong_Luc_Tu_Dien.dxf"
+    ],
+    "pdf_sheet_codes": [
+      "KT-01",
+      "KT-02",
+      "KT-03",
+      "KT-04",
+      "KC-01",
+      "ME-01",
+      "ME-02",
+      "ME-03"
+    ],
+    "sheet_scales": [
+      {
+        "sheet": "KT-01",
+        "label": "1:100",
+        "drawn_denoms": [
+          100.0,
+          100.0
+        ]
+      },
+      {
+        "sheet": "KT-02",
+        "label": "1:100",
+        "drawn_denoms": [
+          100.0,
+          100.0
+        ]
+      },
+      {
+        "sheet": "KT-03",
+        "label": "1:75 / 1:125",
+        "drawn_denoms": [
+          75.0,
+          125.0
+        ]
+      },
+      {
+        "sheet": "KT-04",
+        "label": "1:25 / Thống kê",
+        "drawn_denoms": []
+      },
+      {
+        "sheet": "KC-01",
+        "label": "1:100",
+        "drawn_denoms": [
+          100.0
+        ]
+      },
+      {
+        "sheet": "ME-01",
+        "label": "1:100 / Sơ đồ",
+        "drawn_denoms": [
+          100.0
+        ]
+      },
+      {
+        "sheet": "ME-02",
+        "label": "1:100",
+        "drawn_denoms": [
+          100.0
+        ]
+      },
+      {
+        "sheet": "ME-03",
+        "label": "1:100 / Sơ đồ",
+        "drawn_denoms": [
+          100.0
+        ]
+      }
+    ],
+    "elev_section_files": 10,
+    "has_egress_sheet": true,
+    "qto_records_count": 370,
+    "has_rebar_bbs": true,
+    "has_brick_courses": true,
+    "has_tile_layouts": true,
+    "has_cabinet_cutlist": true,
+    "has_cobie_xlsx": false,
+    "has_bcf_export": false,
+    "has_submittal_pdf": false
+  }
+}

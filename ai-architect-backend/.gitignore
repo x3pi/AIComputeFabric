@@ -14,3 +14,5 @@ secrets.json
 *.sqlite-wal
 *.sqlite-shm
 *.log
+reference_dossiers/raw/
+

@@ -1,0 +1,58 @@
+{
+  "standard_pack": "TCVN 5671:2012 & TCVN 5571:2012 + KCS/MEP + OpenBIM",
+  "description_vi": "Bộ tiêu chí đối chiếu hồ sơ thiết kế bản vẽ thi công nhà ở dân dụng Việt Nam kết hợp chuẩn OpenBIM quốc tế",
+  "categories": [
+    {
+      "id": "architecture_kt",
+      "name_vi": "Phần Kiến trúc (TCVN 5671:2012 & TCVN 5571:2012)",
+      "items": [
+        {"code": "KT-00", "title_vi": "Bìa hồ sơ & Khung tên bản vẽ chuẩn (TCVN 5571:2012)", "scale": "A3/A1", "required": true},
+        {"code": "KT-01", "title_vi": "Danh mục bản vẽ, ghi chú chung & quy ước ký hiệu", "scale": "A3/A1", "required": true},
+        {"code": "KT-02", "title_vi": "Mặt bằng hiện trạng, ranh giới & định vị công trình", "scale": "1:500", "required": true},
+        {"code": "KT-03", "title_vi": "Tổng mặt bằng (khoảng lùi, cao độ ±0.000, giao thông, thoát nước mặt)", "scale": "1:100 - 1:200", "required": true},
+        {"code": "KT-04", "title_vi": "Mặt bằng công năng các tầng (trục định vị, dim 3 lớp, ký hiệu cửa & phòng)", "scale": "1:100 / 1:50", "required": true},
+        {"code": "KT-05", "title_vi": "Mặt bằng bố trí nội thất các tầng", "scale": "1:100 / 1:50", "required": true},
+        {"code": "KT-06", "title_vi": "Mặt bằng mái & độ dốc thoát nước mái", "scale": "1:100", "required": true},
+        {"code": "KT-07", "title_vi": "Mặt đứng chính & các mặt đứng bên / sau", "scale": "1:100", "required": true},
+        {"code": "KT-08", "title_vi": "Mặt cắt dọc & mặt cắt ngang công trình (thể hiện cốt cao độ, bậc thang, cấu tạo sàn/mái)", "scale": "1:100 / 1:50", "required": true},
+        {"code": "KT-09", "title_vi": "Chi tiết cấu tạo cầu thang & lan can", "scale": "1:20 - 1:25", "required": true},
+        {"code": "KT-10", "title_vi": "Chi tiết phòng vệ sinh & chống thấm", "scale": "1:20 - 1:25", "required": true},
+        {"code": "KT-11", "title_vi": "Bảng thống kê & chi tiết cửa đi, cửa sổ", "scale": "1:25 / Bảng", "required": true},
+        {"code": "KT-12", "title_vi": "Chi tiết mặt tiền, ban công, phào chỉ, sảnh & lam che nắng", "scale": "1:20 - 1:50", "required": false},
+        {"code": "KT-13", "title_vi": "Bảng tổng hợp vật liệu hoàn thiện & trang thiết bị", "scale": "Bảng", "required": true}
+      ]
+    },
+    {
+      "id": "structure_kc",
+      "name_vi": "Phần Kết cấu (KC - TCVN 5574:2018 / TCVN 2737:2023)",
+      "items": [
+        {"code": "KC-01", "title_vi": "Thuyết minh kết cấu & chỉ dẫn kỹ thuật (mác bê tông, thép, tải trọng)", "scale": "A3/A4", "required": true},
+        {"code": "KC-02", "title_vi": "Mặt bằng móng & chi tiết đài/giằng/cọc móng", "scale": "1:100 / 1:25", "required": true},
+        {"code": "KC-03", "title_vi": "Mặt bằng định vị & chi tiết cột, vách", "scale": "1:100 / 1:20", "required": true},
+        {"code": "KC-04", "title_vi": "Mặt bằng kết cấu dầm - sàn các tầng & mái", "scale": "1:100 / 1:50", "required": true},
+        {"code": "KC-05", "title_vi": "Chi tiết thép dầm, sàn, cầu thang & bảng thống kê cốt thép (BBS)", "scale": "1:20 / Bảng", "required": true}
+      ]
+    },
+    {
+      "id": "mep_me",
+      "name_vi": "Phần Cơ điện MEP (M&E - TCVN 9206 / QCVN 12)",
+      "items": [
+        {"code": "ME-01", "title_vi": "Mặt bằng cấp điện chiếu sáng & ổ cắm các tầng", "scale": "1:100", "required": true},
+        {"code": "ME-02", "title_vi": "Sơ đồ nguyên lý cấp điện, tiếp địa & bảng phụ tải", "scale": "Sơ đồ", "required": true},
+        {"code": "ME-03", "title_vi": "Mặt bằng cấp nước & thoát nước các tầng", "scale": "1:100", "required": true},
+        {"code": "ME-04", "title_vi": "Sơ đồ không gian / nguyên lý cấp thoát nước & bể tự hoại", "scale": "Sơ đồ", "required": true},
+        {"code": "ME-05", "title_vi": "Mặt bằng điều hòa thông gió (HVAC) & vị trí dàn nóng", "scale": "1:100", "required": false}
+      ]
+    },
+    {
+      "id": "openbim_handover",
+      "name_vi": "Hồ sơ OpenBIM, Dự toán & Bàn giao (IFC / COBie / BOQ)",
+      "items": [
+        {"code": "BIM-01", "title_vi": "Mô hình IFC chuẩn (Architectural + Spatial Containment + Quantities)", "scale": "IFC", "required": true},
+        {"code": "BIM-02", "title_vi": "Bảng tiên lượng & dự toán chi phí (BOQ / QTO)", "scale": "XLSX/PDF", "required": true},
+        {"code": "BIM-03", "title_vi": "Bảng dữ liệu thiết bị & bàn giao vận hành (COBie / Submittal)", "scale": "XLSX/JSON", "required": false},
+        {"code": "BIM-04", "title_vi": "Báo cáo kiểm tra xung đột (Clash Report) & nhật ký QA/QC (BCF)", "scale": "JSON/BCF", "required": false}
+      ]
+    }
+  ]
+}
