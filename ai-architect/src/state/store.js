@@ -71,7 +71,7 @@ class ArchitectStore {
     this.state = {
       // Homepage & navigation state
       viewMode: 'home', // 'home' | 'workspace'
-      activeTopNav: 'chat', // 'chat' | 'templates' | 'projects' | 'versions'
+      activeTopNav: 'chat', // 'chat' | 'templates' | 'projects' | 'account'
       activeCategory: null,
       currentIndex: 0,
       isAutoPlaying: true,

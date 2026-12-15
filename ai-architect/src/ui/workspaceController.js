@@ -123,16 +123,16 @@ const TOP_NAV_META = {
     title: 'Dự án của tôi',
     tools: 'Danh sách hồ sơ theo tài khoản',
   },
-  versions: {
-    badge: 'Lịch sử',
-    title: 'Phiên bản',
-    tools: 'So sánh & khôi phục Revision BIM',
-  },
   account: {
     badge: 'Thành viên',
     title: 'Tài khoản',
     tools: 'Hồ sơ, xác thực & tín dụng AI',
   },
+};
+
+const getEffectiveTopNav = (state) => {
+  const nav = state?.activeTopNav || 'chat';
+  return nav === 'versions' ? 'chat' : nav;
 };
 
 const getAllowedViewTabsForStage = (state) => {
@@ -938,10 +938,11 @@ export function initWorkspaceController(els, showcaseController) {
     if (!els.workspaceTopNav || !els.workspaceCreditVal) return;
 
     const stageMeta = WORKFLOW_STAGES[state.currentStage - 1];
-    const isOverlayMode = state.activeTopNav !== 'chat';
+    const effectiveNav = getEffectiveTopNav(state);
+    const isOverlayMode = effectiveNav !== 'chat';
 
     els.workspaceTopNav.querySelectorAll('[data-ws-nav]').forEach((btn) => {
-      const isActive = btn.dataset.wsNav === state.activeTopNav;
+      const isActive = btn.dataset.wsNav === effectiveNav;
       btn.classList.toggle('is-active', isActive);
       if (isActive) {
         btn.setAttribute('aria-current', 'page');
@@ -1013,7 +1014,7 @@ export function initWorkspaceController(els, showcaseController) {
     if (!els.stageProgressBar) return;
     const pct = ((state.currentStage - 1) / (WORKFLOW_STAGES.length - 1)) * 100;
     const isAuthed = architectStore.isAuthenticated();
-    const isOverlayMode = state.activeTopNav !== 'chat';
+    const isOverlayMode = getEffectiveTopNav(state) !== 'chat';
     els.stageProgressBar.classList.toggle('is-overlay-inactive', isOverlayMode);
 
     els.stageProgressBar.innerHTML = `
@@ -1393,17 +1394,15 @@ export function initWorkspaceController(els, showcaseController) {
   };
 
   const renderStageBody = (state) => {
-    if (state.activeTopNav === 'account') {
+    const effectiveNav = getEffectiveTopNav(state);
+    if (effectiveNav === 'account') {
       return renderAccountOverlay(state);
     }
-    if (state.activeTopNav === 'templates') {
+    if (effectiveNav === 'templates') {
       return renderTemplatesOverlay(state);
     }
-    if (state.activeTopNav === 'projects') {
+    if (effectiveNav === 'projects') {
       return renderProjectsOverlay(state);
-    }
-    if (state.activeTopNav === 'versions') {
-      return renderVersionsOverlay(state);
     }
 
     // Trạng thái 1 — AI đang thiết kế chuyên ngành
@@ -1453,7 +1452,8 @@ export function initWorkspaceController(els, showcaseController) {
     }
 
     const stageMeta = WORKFLOW_STAGES[state.currentStage - 1];
-    const isOverlayMode = state.viewMode === 'workspace' && state.activeTopNav !== 'chat';
+    const effectiveNav = getEffectiveTopNav(state);
+    const isOverlayMode = state.viewMode === 'workspace' && effectiveNav !== 'chat';
     els.app.classList.toggle('is-top-nav-overlay', isOverlayMode);
 
     // Right view mode pills — strictly scoped to current bottom stage & hidden on top-nav overlays
@@ -1476,7 +1476,7 @@ export function initWorkspaceController(els, showcaseController) {
 
     // Stage badge in workspace header (shows active top-menu hub meta in overlay views)
     if (els.wsStageBadge) {
-      const overlayMeta = isOverlayMode ? TOP_NAV_META[state.activeTopNav] : null;
+      const overlayMeta = isOverlayMode ? TOP_NAV_META[effectiveNav] : null;
       if (overlayMeta) {
         els.wsStageBadge.innerHTML = `
           <span class="ws-stage-num is-overlay-badge">${escapeHtml(overlayMeta.badge)}</span>
@@ -2940,6 +2940,7 @@ export function initWorkspaceController(els, showcaseController) {
     const wsNavBtn = target.closest('[data-ws-nav]');
     if (wsNavBtn) {
       const nextNav = wsNavBtn.dataset.wsNav;
+      if (nextNav === 'versions') return;
       const curState = architectStore.getState();
       if (!nextNav || curState.activeTopNav === nextNav) {
         if (curState.isMenuOpen || curState.isAuthOpen) {

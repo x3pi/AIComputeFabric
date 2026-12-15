@@ -41,9 +41,6 @@ export function mountHomepageLayout(rootEl) {
           <button type="button" class="ws-nav-pill" data-ws-nav="projects">
             ${ICONS.folder} <span>Dự án của tôi</span>
           </button>
-          <button type="button" class="ws-nav-pill" data-ws-nav="versions">
-            ${ICONS.history} <span>Phiên bản</span>
-          </button>
           <button type="button" class="ws-nav-pill" data-ws-nav="account">
             ${ICONS.user} <span>Tài khoản</span>
           </button>
