@@ -25,6 +25,14 @@ import { ensureFloorplanModel } from '../floorplan/floorplanModel.js';
  *   • Clicking "Tiếp tục dựng mô hình 3D" checks account registration (shows configurable credit/token offer)
  *     and only builds 3D after user confirms.
  */
+function clearedTransientStudioPatch(state) {
+  const curTool = state?.studio?.activeTool;
+  if (curTool === 'measure' || curTool === 'pen') {
+    return { studio: { ...state.studio, activeTool: null } };
+  }
+  return {};
+}
+
 class AIStageRunner {
   constructor() {
     this.rafId = null;
@@ -116,6 +124,7 @@ class AIStageRunner {
     // Stage 03 (authenticated): 3D Financial Analysis HUD on existing 3D house
     if (clamped === 3) {
       architectStore.setState({
+        ...clearedTransientStudioPatch(freshState),
         currentStage: 3,
         stageMode: 'editing',
         rightViewTab: targetTab || stageMeta.defaultTab,
@@ -133,6 +142,7 @@ class AIStageRunner {
       const syncedFp = ensureFloorplanModel(freshState.floorplan, freshState.requirements);
       const remainingStale = freshState.staleStages.filter((s) => s !== 4);
       architectStore.setState({
+        ...clearedTransientStudioPatch(freshState),
         currentStage: 4,
         stageMode: 'editing',
         rightViewTab: targetTab || (syncedFp.viewMode === '2d' ? '2d' : '3d'),
@@ -151,6 +161,7 @@ class AIStageRunner {
     // If user clicks an already completed stage and didn't request re-run, open directly in editing mode
     if (alreadyDone && !forceRun) {
       architectStore.setState({
+        ...clearedTransientStudioPatch(freshState),
         currentStage: clamped,
         stageMode: 'editing',
         rightViewTab: targetTab || stageMeta.defaultTab,
@@ -1163,7 +1174,9 @@ class AIStageRunner {
     this.cadSequenceFinished = false;
 
     if (!gatedByAsyncResult) {
+      const curStateBeforeRun = architectStore.getState();
       architectStore.setState({
+        ...clearedTransientStudioPatch(curStateBeforeRun),
         currentStage: stageId,
         stageMode: 'designing',
         designMode: false,
@@ -1371,6 +1384,7 @@ class AIStageRunner {
     const remainingStale = state.staleStages.filter((s) => s !== stageId);
 
     architectStore.setState({
+      ...clearedTransientStudioPatch(state),
       currentStage: stageId,
       stageMode: 'editing',
       designProgress: 100,
