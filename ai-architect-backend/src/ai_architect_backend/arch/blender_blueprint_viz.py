@@ -29,61 +29,137 @@ def _hex_rgba(hx: str, alpha: float = 1.0):
     )
 
 
+def _set_bsdf_input(bsdf, name: str, val: Any) -> None:
+    if name in bsdf.inputs:
+        bsdf.inputs[name].default_value = val
+
+
+def _attach_procedural_pbr(
+    mat,
+    base_rgba: tuple[float, float, float, float],
+    *,
+    scale: float = 18.0,
+    detail: float = 5.0,
+    bump_dist: float = 0.018,
+    bump_strength: float = 0.35,
+    tint_fac: float = 0.08,
+    use_wave: bool = False,
+    wave_bands: str = "X",
+    wave_scale: float = 6.0,
+) -> None:
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    if bsdf is None:
+        return
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = scale
+    noise.inputs["Detail"].default_value = detail
+    noise.inputs["Roughness"].default_value = 0.6
+    nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
+
+    height_out = noise.outputs["Fac"]
+    if use_wave:
+        wave = nt.nodes.new("ShaderNodeTexWave")
+        wave.wave_type = "BANDS"
+        wave.bands_direction = wave_bands
+        wave.inputs["Scale"].default_value = wave_scale
+        wave.inputs["Distortion"].default_value = 3.2
+        wave.inputs["Detail"].default_value = 3.0
+        nt.links.new(tc.outputs["Object"], wave.inputs["Vector"])
+        height_out = wave.outputs["Fac"]
+
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = bump_strength
+    bump.inputs["Distance"].default_value = bump_dist
+    nt.links.new(height_out, bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
+    # Subtle natural color variation around base albedo
+    dark_rgba = (
+        max(0.0, base_rgba[0] * (1.0 - tint_fac)),
+        max(0.0, base_rgba[1] * (1.0 - tint_fac)),
+        max(0.0, base_rgba[2] * (1.0 - tint_fac)),
+        base_rgba[3],
+    )
+    light_rgba = (
+        min(1.0, base_rgba[0] * (1.0 + tint_fac * 0.5)),
+        min(1.0, base_rgba[1] * (1.0 + tint_fac * 0.5)),
+        min(1.0, base_rgba[2] * (1.0 + tint_fac * 0.5)),
+        base_rgba[3],
+    )
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.inputs["Factor"].default_value = 0.5
+    mix.inputs[6].default_value = dark_rgba
+    mix.inputs[7].default_value = light_rgba
+    nt.links.new(height_out, mix.inputs["Factor"])
+    nt.links.new(mix.outputs[2], bsdf.inputs["Base Color"])
+
+
 def _make_mat(name: str, mat_kind: str, hex_c: str):
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get("Principled BSDF")
     rgba = _hex_rgba(hex_c)
-    bsdf.inputs["Base Color"].default_value = rgba
+    _set_bsdf_input(bsdf, "Base Color", rgba)
 
     if mat_kind in ("glass", "railing_glass"):
-        bsdf.inputs["Roughness"].default_value = 0.05
-        if "Transmission Weight" in bsdf.inputs:
-            bsdf.inputs["Transmission Weight"].default_value = 0.82
-        elif "Alpha" in bsdf.inputs:
-            bsdf.inputs["Alpha"].default_value = 0.32
-        if "IOR" in bsdf.inputs:
-            bsdf.inputs["IOR"].default_value = 1.52
+        _set_bsdf_input(bsdf, "Roughness", 0.03)
+        _set_bsdf_input(bsdf, "Transmission Weight", 0.84)
+        _set_bsdf_input(bsdf, "Alpha", 0.32)
+        _set_bsdf_input(bsdf, "IOR", 1.52)
+        _set_bsdf_input(bsdf, "Coat Weight", 0.55)
         return mat
 
     if mat_kind == "water":
-        bsdf.inputs["Roughness"].default_value = 0.04
-        if "Coat Weight" in bsdf.inputs:
-            bsdf.inputs["Coat Weight"].default_value = 0.9
-        if "IOR" in bsdf.inputs:
-            bsdf.inputs["IOR"].default_value = 1.333
+        _set_bsdf_input(bsdf, "Roughness", 0.02)
+        _set_bsdf_input(bsdf, "Transmission Weight", 0.75)
+        _set_bsdf_input(bsdf, "Coat Weight", 0.9)
+        _set_bsdf_input(bsdf, "IOR", 1.333)
+        _attach_procedural_pbr(mat, rgba, scale=16.0, detail=4.0, bump_dist=0.008, bump_strength=0.22, tint_fac=0.05)
         return mat
 
     if mat_kind == "emissive":
-        if "Emission Color" in bsdf.inputs:
-            bsdf.inputs["Emission Color"].default_value = rgba
-            bsdf.inputs["Emission Strength"].default_value = 7.5
-        bsdf.inputs["Roughness"].default_value = 0.2
+        _set_bsdf_input(bsdf, "Emission Color", rgba)
+        _set_bsdf_input(bsdf, "Emission Strength", 7.5)
+        _set_bsdf_input(bsdf, "Roughness", 0.2)
         return mat
 
     rough_map = {
-        "wall": 0.78,
-        "stone": 0.68,
-        "wood": 0.52,
-        "soffit": 0.50,
-        "roof": 0.42,
-        "frame": 0.32,
-        "slab": 0.65,
-        "cornice": 0.56,
-        "container": 0.44,
-        "foliage": 0.86,
-        "soil": 0.92,
-        "yard": 0.85,
+        "wall": 0.76,
+        "stone": 0.64,
+        "wood": 0.46,
+        "soffit": 0.46,
+        "roof": 0.38,
+        "frame": 0.30,
+        "slab": 0.62,
+        "cornice": 0.52,
+        "container": 0.42,
+        "foliage": 0.84,
+        "soil": 0.90,
+        "yard": 0.84,
         "metal": 0.22,
     }
     metal_map = {
-        "frame": 0.65,
-        "roof": 0.22,
+        "frame": 0.68,
+        "roof": 0.20,
         "container": 0.48,
         "metal": 0.88,
     }
-    bsdf.inputs["Roughness"].default_value = rough_map.get(mat_kind, 0.65)
-    bsdf.inputs["Metallic"].default_value = metal_map.get(mat_kind, 0.04)
+    _set_bsdf_input(bsdf, "Roughness", rough_map.get(mat_kind, 0.65))
+    _set_bsdf_input(bsdf, "Metallic", metal_map.get(mat_kind, 0.04))
+    if mat_kind == "roof":
+        _set_bsdf_input(bsdf, "Coat Weight", 0.15)
+        _attach_procedural_pbr(mat, rgba, scale=14.0, detail=4.0, bump_dist=0.014, bump_strength=0.35, tint_fac=0.10, use_wave=True, wave_bands="Y", wave_scale=7.5)
+    elif mat_kind in ("wood", "soffit"):
+        _attach_procedural_pbr(mat, rgba, scale=10.0, detail=4.0, bump_dist=0.008, bump_strength=0.24, tint_fac=0.16, use_wave=True, wave_bands="X", wave_scale=5.5)
+    elif mat_kind == "stone":
+        _attach_procedural_pbr(mat, rgba, scale=9.0, detail=7.0, bump_dist=0.015, bump_strength=0.40, tint_fac=0.15)
+    elif mat_kind in ("yard", "foliage", "soil"):
+        _attach_procedural_pbr(mat, rgba, scale=14.0, detail=6.0, bump_dist=0.020, bump_strength=0.42, tint_fac=0.18)
+    elif mat_kind in ("wall", "cornice", "slab"):
+        _attach_procedural_pbr(mat, rgba, scale=28.0, detail=5.0, bump_dist=0.005, bump_strength=0.14, tint_fac=0.05)
     return mat
 
 
@@ -97,7 +173,18 @@ def _link_obj(obj, col):
     col.objects.link(obj)
 
 
-def _add_box(col, name, cx, cy, cz, sx, sy, sz, mat, rot_x=0.0, rot_y=0.0, rot_z=0.0):
+def _maybe_add_bevel(obj, sx: float, sy: float, sz: float, mat_kind: str) -> None:
+    if mat_kind in ("glass", "railing_glass", "yard", "water", "emissive", "slab", "cornice"):
+        return
+    if sx >= 0.40 and sy >= 0.45 and sz >= 0.12:
+        bev = obj.modifiers.new(name="ArchBevel", type="BEVEL")
+        bev.width = 0.012
+        bev.segments = 2
+        bev.limit_method = "ANGLE"
+        bev.angle_limit = math.radians(32.0)
+
+
+def _add_box(col, name, cx, cy, cz, sx, sy, sz, mat, rot_x=0.0, rot_y=0.0, rot_z=0.0, mat_kind="wall", allow_bevel=True):
     mesh = bpy.data.meshes.new(name)
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1.0)
@@ -109,7 +196,71 @@ def _add_box(col, name, cx, cy, cz, sx, sy, sz, mat, rot_x=0.0, rot_y=0.0, rot_z
     # Transform rotations cleanly from Y-up into Z-up
     obj.rotation_euler = Euler((rot_x, -rot_z, rot_y), "XYZ")
     obj.data.materials.append(mat)
+    if allow_bevel:
+        _maybe_add_bevel(obj, sx, sy, sz, mat_kind)
     _link_obj(obj, col)
+    return obj
+
+
+def _add_curved_corner_slab(col, name, cx, cy, cz, sx, sy, sz, corner_r, corners, mat, mat_kind="slab"):
+    """Exact rounded-corner slab matching `buildCurvedCornerSlabGeo` in blueprint3dMeshFactory.js."""
+    hw = sx * 0.5
+    hd = sz * 0.5
+    r = min(float(corner_r or 0.7), hw * 0.45, hd * 0.45)
+    if r <= 0.02 or not any(corners.get(k) for k in ("lf", "rf", "rb", "lb")):
+        return _add_box(col, name, cx, cy, cz, sx, sy, sz, mat, mat_kind=mat_kind)
+
+    r_lf = r if corners.get("lf") else 0.0
+    r_rf = r if corners.get("rf") else 0.0
+    r_rb = r if corners.get("rb") else 0.0
+    r_lb = r if corners.get("lb") else 0.0
+
+    def _qarc(p0, pc, p1, steps=8):
+        pts = []
+        for i in range(1, steps + 1):
+            t = i / steps
+            u = 1.0 - t
+            pts.append((u * u * p0[0] + 2 * u * t * pc[0] + t * t * p1[0], u * u * p0[1] + 2 * u * t * pc[1] + t * t * p1[1]))
+        return pts
+
+    outline = [(-hw + r_lf, -hd), (hw - r_rf, -hd)]
+    if r_rf > 0:
+        outline.extend(_qarc((hw - r_rf, -hd), (hw, -hd), (hw, -hd + r_rf)))
+    outline.append((hw, hd - r_rb))
+    if r_rb > 0:
+        outline.extend(_qarc((hw, hd - r_rb), (hw, hd), (hw - r_rb, hd)))
+    outline.append((-hw + r_lb, hd))
+    if r_lb > 0:
+        outline.extend(_qarc((-hw + r_lb, hd), (-hw, hd), (-hw, hd - r_lb)))
+    outline.append((-hw, -hd + r_lf))
+    if r_lf > 0:
+        outline.extend(_qarc((-hw, -hd + r_lf), (-hw, -hd), (-hw + r_lf, -hd)))
+
+    # Deduplicate consecutive identical points
+    clean_pts = []
+    for px, py in outline:
+        if not clean_pts or math.hypot(px - clean_pts[-1][0], py - clean_pts[-1][1]) > 1e-4:
+            clean_pts.append((px, py))
+    if len(clean_pts) >= 2 and math.hypot(clean_pts[0][0] - clean_pts[-1][0], clean_pts[0][1] - clean_pts[-1][1]) <= 1e-4:
+        clean_pts.pop()
+
+    mesh = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    z_bot = -sy * 0.5
+    verts = [bm.verts.new((px, py, z_bot)) for px, py in clean_pts]
+    base_face = bm.faces.new(verts)
+    res = bmesh.ops.extrude_face_region(bm, geom=[base_face])
+    ext_verts = [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]
+    bmesh.ops.translate(bm, verts=ext_verts, vec=(0.0, 0.0, sy))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = _to_b(cx, cy, cz)
+    obj.data.materials.append(mat)
+    _maybe_add_bevel(obj, sx, sy, sz, mat_kind)
+    _link_obj(obj, col)
+    return obj
 
 
 def _add_cyl(col, name, cx, cy, cz, rt, rb, h, radial, mat, rot_x=0.0, rot_z=0.0):
@@ -133,52 +284,161 @@ def _add_cyl(col, name, cx, cy, cz, rt, rb, h, radial, mat, rot_x=0.0, rot_z=0.0
     _link_obj(obj, col)
 
 
-def _add_pitched_roof(col, name, cx, y0, cz, sx, sz, rh, is_gable, ridge_axis, mat):
+def _add_seg_cyl(col, name, p1_yup, p2_yup, rad, mat):
+    v1 = Vector(_to_b(*p1_yup))
+    v2 = Vector(_to_b(*p2_yup))
+    dv = v2 - v1
+    length = dv.length
+    if length < 0.02:
+        return
+    mesh = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=8, radius1=rad, radius2=rad, depth=length)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = (v1 + v2) * 0.5
+    obj.rotation_euler = dv.normalized().to_track_quat("Z", "Y").to_euler()
+    obj.data.materials.append(mat)
+    _link_obj(obj, col)
+
+
+def _add_pitched_roof(
+    col,
+    name,
+    cx,
+    y0,
+    cz,
+    sx,
+    sz,
+    rh,
+    is_gable,
+    ridge_axis,
+    mat,
+    *,
+    base_sx=None,
+    base_sz=None,
+    overhang=0.45,
+    soffit_mat=None,
+    trim_mat=None,
+    wall_mat=None,
+):
+    soffit_m = soffit_mat or mat
+    trim_m = trim_mat or mat
+    wall_m = wall_mat or mat
+
+    if is_gable:
+        # Flush gable roof matching `buildPitchedGableRoofGroup` in blueprint3dMeshFactory.js
+        bw = float(base_sx or max(2.0, sx - overhang * 2.0))
+        bd = float(base_sz or max(2.0, sz - overhang * 2.0))
+        ridge_x = (ridge_axis == "x")
+        span_w, span_d = (bd, bw) if ridge_x else (bw, bd)
+        rot_y = math.pi * 0.5 if ridge_x else 0.0
+        half_span = span_w * 0.5 + overhang
+        total_depth = span_d + overhang * 2.0
+        slope_angle = math.atan2(rh, half_span)
+        slope_len = math.hypot(half_span, rh) + 0.08
+
+        def _rot_local(lx: float, ly: float, lz: float) -> tuple[float, float, float]:
+            if ridge_x:
+                return (cx + lz, y0 + ly, cz - lx)
+            return (cx + lx, y0 + ly, cz + lz)
+
+        # Triangular gable end wall sitting flush at y0
+        mesh = bpy.data.meshes.new(f"{name}_GableWall")
+        bm = bmesh.new()
+        hw_b, hd_b = span_w * 0.5, span_d * 0.5
+        if ridge_x:
+            # Convert Y-up (cx+lz, y0, cz-lx) to Blender Z-up (x, -z_yup, y_yup)
+            v_fl = bm.verts.new((cx - hd_b, -cz - hw_b, y0))
+            v_fr = bm.verts.new((cx + hd_b, -cz - hw_b, y0))
+            v_br = bm.verts.new((cx + hd_b, -cz + hw_b, y0))
+            v_bl = bm.verts.new((cx - hd_b, -cz + hw_b, y0))
+            ra = bm.verts.new((cx - hd_b, -cz, y0 + rh - 0.02))
+            rb = bm.verts.new((cx + hd_b, -cz, y0 + rh - 0.02))
+            bm.faces.new((v_fl, v_fr, rb, ra))
+            bm.faces.new((v_br, v_bl, ra, rb))
+            bm.faces.new((v_bl, v_fl, ra))
+            bm.faces.new((v_fr, v_br, rb))
+            bm.faces.new((v_fl, v_bl, v_br, v_fr))
+        else:
+            bx, by_c, bz = _to_b(cx, y0, cz)
+            v_fl = bm.verts.new((bx - hw_b, by_c - hd_b, bz))
+            v_fr = bm.verts.new((bx + hw_b, by_c - hd_b, bz))
+            v_br = bm.verts.new((bx + hw_b, by_c + hd_b, bz))
+            v_bl = bm.verts.new((bx - hw_b, by_c + hd_b, bz))
+            ra = bm.verts.new((bx, by_c - hd_b, bz + rh - 0.02))
+            rb = bm.verts.new((bx, by_c + hd_b, bz + rh - 0.02))
+            bm.faces.new((v_fl, ra, rb, v_bl))
+            bm.faces.new((v_fr, v_br, rb, ra))
+            bm.faces.new((v_fl, v_fr, ra))
+            bm.faces.new((v_br, v_bl, rb))
+            bm.faces.new((v_fl, v_bl, v_br, v_fr))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bm.to_mesh(mesh)
+        bm.free()
+        gobj = bpy.data.objects.new(f"{name}_GableWall", mesh)
+        gobj.data.materials.append(wall_m)
+        _link_obj(gobj, col)
+
+        # Two sloped roof planes + warm wood soffits + standing seam ribs
+        for side in (-1.0, 1.0):
+            ang_z = -side * slope_angle
+            wing_euler = (Euler((0.0, 0.0, rot_y), "XYZ").to_matrix() @ Euler((0.0, -ang_z, 0.0), "XYZ").to_matrix()).to_euler("XYZ")
+            wx, wy, wz = _rot_local(side * half_span * 0.5, rh * 0.5 + 0.02, 0.0)
+            obj_w = _add_box(col, f"{name}_Wing_{int(side)}", wx, wy, wz, slope_len, 0.13, total_depth, mat, allow_bevel=False)
+            obj_w.rotation_euler = wing_euler
+
+            sx_p, sy_p, sz_p = _rot_local(side * half_span * 0.5, rh * 0.5 - 0.04, 0.0)
+            obj_s = _add_box(col, f"{name}_Soffit_{int(side)}", sx_p, sy_p, sz_p, slope_len - 0.12, 0.05, total_depth - 0.12, soffit_m, allow_bevel=False)
+            obj_s.rotation_euler = wing_euler
+
+            for ri in range(6):
+                rz = -total_depth * 0.44 + (ri / 5.0) * (total_depth * 0.88)
+                rx_p, ry_p, rz_p = _rot_local(side * half_span * 0.5, rh * 0.5 + 0.10, rz)
+                obj_r = _add_box(col, f"{name}_Rib_{int(side)}_{ri}", rx_p, ry_p, rz_p, slope_len - 0.06, 0.045, 0.065, trim_m, allow_bevel=False)
+                obj_r.rotation_euler = wing_euler
+
+        p_r1 = _rot_local(0.0, rh + 0.06, -total_depth * 0.5 - 0.04)
+        p_r2 = _rot_local(0.0, rh + 0.06, total_depth * 0.5 + 0.04)
+        _add_seg_cyl(col, f"{name}_RidgeCap", p_r1, p_r2, 0.105, trim_m)
+        return
+
+    # Flush Japanese Hip Roof matching `buildJapaneseHipRoofGroup` (soffit + fascia + hip ridges)
+    _add_box(col, f"{name}_Soffit", cx, y0 + 0.025, cz, sx - 0.14, 0.05, sz - 0.14, soffit_m, allow_bevel=False)
+    _add_box(col, f"{name}_Fascia", cx, y0 + 0.11, cz, sx + 0.08, 0.14, sz + 0.08, trim_m, allow_bevel=False)
+
     mesh = bpy.data.meshes.new(name)
     bm = bmesh.new()
     hx, hz = sx * 0.5, sz * 0.5
-    bx, by_c, bz = _to_b(cx, y0, cz)
-    # In Blender coords: X in [bx-hx, bx+hx], Y in [by_c-hz, by_c+hz], Z at bz .. bz+rh
+    bx, by_c, bz = _to_b(cx, y0 + 0.08, cz)
     fl = bm.verts.new((bx - hx, by_c - hz, bz))
     fr = bm.verts.new((bx + hx, by_c - hz, bz))
     br = bm.verts.new((bx + hx, by_c + hz, bz))
     bl = bm.verts.new((bx - hx, by_c + hz, bz))
     bm.faces.new((fl, bl, br, fr))
 
-    if is_gable:
-        ridge_x = (ridge_axis == "x")
-        if ridge_x:
-            ra = bm.verts.new((bx - hx, by_c, bz + rh))
-            rb = bm.verts.new((bx + hx, by_c, bz + rh))
-            bm.faces.new((fl, fr, rb, ra))
-            bm.faces.new((br, bl, ra, rb))
-            bm.faces.new((bl, fl, ra))
-            bm.faces.new((fr, br, rb))
-        else:
-            rf = bm.verts.new((bx, by_c - hz, bz + rh))
-            rb = bm.verts.new((bx, by_c + hz, bz + rh))
-            bm.faces.new((fl, rf, rb, bl))
-            bm.faces.new((fr, br, rb, rf))
-            bm.faces.new((fl, fr, rf))
-            bm.faces.new((br, bl, rb))
+    ridge_along_z = sz >= sx
+    if ridge_along_z:
+        hr = max(0.25, hz - hx * 0.65)
+        ra = bm.verts.new((bx, by_c - hr, bz + rh))
+        rb = bm.verts.new((bx, by_c + hr, bz + rh))
+        bm.faces.new((fl, fr, ra))
+        bm.faces.new((br, bl, rb))
+        bm.faces.new((bl, fl, ra, rb))
+        bm.faces.new((fr, br, rb, ra))
+        c_ra = (cx, y0 + 0.09 + rh, cz + hr)
+        c_rb = (cx, y0 + 0.09 + rh, cz - hr)
     else:
-        ridge_along_y = sz >= sx
-        if ridge_along_y:
-            hr = max(0.25, hz - hx * 0.65)
-            ra = bm.verts.new((bx, by_c - hr, bz + rh))
-            rb = bm.verts.new((bx, by_c + hr, bz + rh))
-            bm.faces.new((fl, fr, ra))
-            bm.faces.new((br, bl, rb))
-            bm.faces.new((bl, fl, ra, rb))
-            bm.faces.new((fr, br, rb, ra))
-        else:
-            hr = max(0.25, hx - hz * 0.65)
-            ra = bm.verts.new((bx - hr, by_c, bz + rh))
-            rb = bm.verts.new((bx + hr, by_c, bz + rh))
-            bm.faces.new((fl, fr, rb, ra))
-            bm.faces.new((br, bl, ra, rb))
-            bm.faces.new((bl, fl, ra))
-            bm.faces.new((fr, br, rb))
+        hr = max(0.25, hx - hz * 0.65)
+        ra = bm.verts.new((bx - hr, by_c, bz + rh))
+        rb = bm.verts.new((bx + hr, by_c, bz + rh))
+        bm.faces.new((fl, fr, rb, ra))
+        bm.faces.new((br, bl, ra, rb))
+        bm.faces.new((bl, fl, ra))
+        bm.faces.new((fr, br, rb))
+        c_ra = (cx - hr, y0 + 0.09 + rh, cz)
+        c_rb = (cx + hr, y0 + 0.09 + rh, cz)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.to_mesh(mesh)
@@ -186,6 +446,23 @@ def _add_pitched_roof(col, name, cx, y0, cz, sx, sz, rh, is_gable, ridge_axis, m
     obj = bpy.data.objects.new(name, mesh)
     obj.data.materials.append(mat)
     _link_obj(obj, col)
+
+    y_eave = y0 + 0.09
+    p_fl = (cx - hx, y_eave, cz + hz)
+    p_fr = (cx + hx, y_eave, cz + hz)
+    p_br = (cx + hx, y_eave, cz - hz)
+    p_bl = (cx - hx, y_eave, cz - hz)
+    _add_seg_cyl(col, f"{name}_RidgeMain", c_ra, c_rb, 0.09, trim_m)
+    if ridge_along_z:
+        _add_seg_cyl(col, f"{name}_HipFL", p_fl, c_ra, 0.072, trim_m)
+        _add_seg_cyl(col, f"{name}_HipFR", p_fr, c_ra, 0.072, trim_m)
+        _add_seg_cyl(col, f"{name}_HipBR", p_br, c_rb, 0.072, trim_m)
+        _add_seg_cyl(col, f"{name}_HipBL", p_bl, c_rb, 0.072, trim_m)
+    else:
+        _add_seg_cyl(col, f"{name}_HipFL", p_fl, c_ra, 0.072, trim_m)
+        _add_seg_cyl(col, f"{name}_HipBL", p_bl, c_ra, 0.072, trim_m)
+        _add_seg_cyl(col, f"{name}_HipFR", p_fr, c_rb, 0.072, trim_m)
+        _add_seg_cyl(col, f"{name}_HipBR", p_br, c_rb, 0.072, trim_m)
 
 
 def _resolve_primary_core(bp: dict[str, Any], elems: list[dict[str, Any]]) -> dict[str, float]:
@@ -235,7 +512,7 @@ def _resolve_primary_core(bp: dict[str, Any], elems: list[dict[str, Any]]) -> di
     return {"cx": cx, "cz": cz, "sx": sx, "sz": sz, "y0": y0}
 
 
-def _setup_world_and_lights(sc, mode: str, pcore: dict[str, float], floors: int, fh: float):
+def _setup_world_and_lights(sc, mode: str, pcore: dict[str, float], floors: int, fh: float, accent_pts: list[tuple[float, float, float]] | None = None):
     world = sc.world or bpy.data.worlds.new("World")
     sc.world = world
     world.use_nodes = True
@@ -271,13 +548,23 @@ def _setup_world_and_lights(sc, mode: str, pcore: dict[str, float], floors: int,
     else:
         sky.sun_elevation = math.radians(38.0)
         sky.sun_rotation = math.radians(125)
-        bg.inputs["Strength"].default_value = 0.48
-        sun_data.energy = 2.4
+        bg.inputs["Strength"].default_value = 0.34
+        sun_data.energy = 1.65
         sun_data.color = (1.0, 0.96, 0.90)
         sun_obj.rotation_euler = Euler((math.radians(48), 0.0, math.radians(-38)), "XYZ")
 
+    sc.view_settings.exposure = -0.35 if mode == "daylight" else 0.0
+
     nt.links.new(sky.outputs["Color"], bg.inputs["Color"])
     nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
+
+    # Tune emissive fixture intensity by time-of-day
+    emissive_strength = 9.0 if mode == "blue_hour" else (6.5 if mode == "sunset" else 4.0)
+    for m in bpy.data.materials:
+        if m.use_nodes and "emissive" in m.name.lower():
+            bsdf = m.node_tree.nodes.get("Principled BSDF")
+            if bsdf:
+                _set_bsdf_input(bsdf, "Emission Strength", emissive_strength)
 
     # Downward-facing warm architectural ceiling AREA lights in both front & rear zones of every habitable floor
     cx, cz, sx, sz, y0 = pcore["cx"], pcore["cz"], pcore["sx"], pcore["sz"], pcore["y0"]
@@ -296,12 +583,24 @@ def _setup_world_and_lights(sc, mode: str, pcore: dict[str, float], floors: int,
             ar_o.rotation_euler = Euler((0.0, 0.0, 0.0), "XYZ")
             sc.collection.objects.link(ar_o)
 
+    # Exterior soffit / wall sconce warm accent POINT lights (capped at 16)
+    pt_energy = 24.0 if mode == "blue_hour" else (10.0 if mode == "sunset" else 2.5)
+    for idx, (ax, ay, az) in enumerate((accent_pts or [])[:16]):
+        pt = bpy.data.lights.new(f"AccentPt_{idx}", type="POINT")
+        pt.energy = pt_energy
+        pt.color = (1.0, 0.82, 0.56)
+        pt.shadow_soft_size = 0.14
+        pto = bpy.data.objects.new(f"AccentPt_{idx}", pt)
+        pto.location = _to_b(ax, ay - 0.10, az + 0.12)
+        sc.collection.objects.link(pto)
 
-def _point_camera(cam_obj, loc_yup, target_yup, lens_mm: float = 28.0):
+
+def _point_camera(cam_obj, loc_yup, target_yup, lens_mm: float = 34.0, shift_y: float = 0.04):
     loc = Vector(_to_b(*loc_yup))
     tgt = Vector(_to_b(*target_yup))
     cam_obj.location = loc
     cam_obj.data.lens = lens_mm
+    cam_obj.data.shift_y = shift_y
     direction = tgt - loc
     cam_obj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
 
@@ -326,11 +625,18 @@ def main():
     sc.cycles.device = "CPU"
     sc.cycles.samples = samples
     sc.cycles.use_denoising = True
+    sc.cycles.use_adaptive_sampling = True
+    sc.cycles.adaptive_threshold = 0.025
+    sc.cycles.max_bounces = 8
+    sc.cycles.diffuse_bounces = 4
+    sc.cycles.glossy_bounces = 4
+    sc.cycles.transmission_bounces = 6
     sc.render.resolution_x = 960
     sc.render.resolution_y = 540
     sc.render.image_settings.file_format = "PNG"
     try:
         sc.view_settings.view_transform = "AgX"
+        sc.view_settings.look = "AgX - Medium High Contrast"
     except Exception:
         sc.view_settings.view_transform = "Filmic"
 
@@ -349,15 +655,18 @@ def main():
             mat_cache[mk] = _make_mat(f"Mat_{mk}", mk, "#F2EEE7")
         return mat_cache[mk]
 
-    # Large clean matte studio plinth surrounding yard
-    ground_mat = _make_mat("StudioGround", "stone", "#7A828C")
-    _add_box(col, "StudioGround", 0.0, -0.35, 0.0, 80.0, 0.30, 80.0, ground_mat)
+    # Clean matte studio ground seated flush beneath yard_turf
+    ground_mat = _make_mat("StudioGround", "stone", "#78808A")
+    _add_box(col, "StudioGround", 0.0, -0.29, 0.0, 80.0, 0.30, 80.0, ground_mat, mat_kind="stone", allow_bevel=False)
 
+    accent_pts: list[tuple[float, float, float]] = []
     for idx, el in enumerate(elems):
         mk = str(el.get("matKind") or "wall")
         mat = get_mat(mk, el.get("colorHex"))
         pos = el.get("pos") or [0.0, 0.0, 0.0]
         kind = str(el.get("kind") or "box")
+        if mk == "emissive" or el.get("partId") in ("light", "emissive"):
+            accent_pts.append((float(pos[0]), float(pos[1]), float(pos[2])))
         if kind == "cylinder":
             _add_cyl(
                 col, f"El_{idx}", pos[0], pos[1], pos[2],
@@ -365,23 +674,43 @@ def main():
                 float(el.get("h") or 0.5), int(el.get("radial") or 12), mat,
                 rot_x=float(el.get("rotX") or 0.0), rot_z=float(el.get("rotZ") or 0.0),
             )
+        elif kind == "curved_corner_slab":
+            s = el.get("size") or [4.0, 0.24, 4.0]
+            _add_curved_corner_slab(
+                col, f"CurveSlab_{idx}", pos[0], pos[1], pos[2],
+                float(s[0]), float(s[1]), float(s[2]),
+                float(el.get("cornerR") or 0.7), el.get("corners") or {}, mat, mat_kind=mk,
+            )
         elif kind in ("hip_roof", "gable_roof"):
             s = el.get("size") or [4.0, 1.5, 4.0]
+            b_sz = el.get("baseSize") or [float(s[0]) - 0.9, float(s[2]) - 0.9]
             _add_pitched_roof(
                 col, f"Roof_{idx}", pos[0], pos[1], pos[2],
                 float(s[0]), float(s[2]), float(s[1]),
                 is_gable=(kind == "gable_roof"),
                 ridge_axis=str(el.get("ridgeAxis") or "x").lower(),
                 mat=mat,
+                base_sx=float(b_sz[0]),
+                base_sz=float(b_sz[1]),
+                overhang=float(el.get("overhang") or 0.48),
+                soffit_mat=get_mat("soffit"),
+                trim_mat=get_mat("frame"),
+                wall_mat=get_mat("wall"),
             )
         else:
             s = el.get("size") or [1.0, 1.0, 1.0]
+            bx, by, bz = float(s[0]), float(s[1]), float(s[2])
+            if el.get("partId") == "slab" and mk == "slab" and bx > 0.6 and bz > 0.6 and by <= 0.25:
+                # Inset structural floor slabs slightly inside flush exterior wall cladding to prevent Cycles coplanar shadow acne
+                bx = max(0.05, bx - 0.008)
+                bz = max(0.05, bz - 0.008)
             _add_box(
                 col, f"Box_{idx}", pos[0], pos[1], pos[2],
-                float(s[0]), float(s[1]), float(s[2]), mat,
+                bx, by, bz, mat,
                 rot_x=float(el.get("rotX") or 0.0),
                 rot_y=float(el.get("rotY") or 0.0),
                 rot_z=float(el.get("rotZ") or 0.0),
+                mat_kind=mk,
             )
 
     cam_data = bpy.data.cameras.new("ArchCam")
@@ -403,7 +732,7 @@ def main():
     floors = int(bp.get("floors") or 1)
     cx, cz, sx, sz, y0 = pcore["cx"], pcore["cz"], pcore["sx"], pcore["sz"], pcore["y0"]
     fy1 = y0 + 0.16
-    ext_cam = [hero_pos[0] * 1.08, hero_pos[1] * 1.06, hero_pos[2] * 1.08]
+    ext_cam = [hero_pos[0] * 1.18, hero_pos[1] * 1.04, hero_pos[2] * 1.18]
 
     if floors >= 2:
         fy2 = y0 + fh + 0.16
@@ -415,9 +744,9 @@ def main():
         shot06_tgt = [cx - sx * 0.10, fy1 + 0.80, cz - sz * 0.32]
 
     shot_defs = [
-        ("01_", "01_facade_standalone.png", "daylight", ext_cam, hero_tgt, 27.0),
-        ("02_", "02_axonometric_standalone.png", "sunset", [-hero_pos[0] * 1.15, hero_pos[1] * 1.25, hero_pos[2] * 1.05], hero_tgt, 27.0),
-        ("10_", "10_blue_hour_standalone.png", "blue_hour", ext_cam, hero_tgt, 27.0),
+        ("01_", "01_facade_standalone.png", "daylight", ext_cam, hero_tgt, 34.0, 0.04),
+        ("02_", "02_axonometric_standalone.png", "sunset", [-hero_pos[0] * 1.20, hero_pos[1] * 1.18, hero_pos[2] * 1.14], hero_tgt, 34.0, 0.03),
+        ("10_", "10_blue_hour_standalone.png", "blue_hour", ext_cam, hero_tgt, 34.0, 0.04),
         (
             "05_",
             "05_interior_rerender.png",
@@ -425,6 +754,7 @@ def main():
             [cx + sx * 0.25, fy1 + 1.48, cz + sz * 0.5 - 0.45],
             [cx - sx * 0.14, fy1 + 0.72, cz + sz * 0.24],
             18.0,
+            0.0,
         ),
         (
             "06_",
@@ -433,16 +763,17 @@ def main():
             shot06_pos,
             shot06_tgt,
             18.0,
+            0.0,
         ),
     ]
 
     os.makedirs(out_dir, exist_ok=True)
     rendered = []
-    for prefix, fname, light_mode, cpos, ctgt, lens in shot_defs:
+    for prefix, fname, light_mode, cpos, ctgt, lens, sh_y in shot_defs:
         if prefix not in req_shots:
             continue
-        _setup_world_and_lights(sc, light_mode, pcore, floors, fh)
-        _point_camera(cam_obj, cpos, ctgt, lens_mm=lens)
+        _setup_world_and_lights(sc, light_mode, pcore, floors, fh, accent_pts=accent_pts)
+        _point_camera(cam_obj, cpos, ctgt, lens_mm=lens, shift_y=sh_y)
         out_path = os.path.join(out_dir, fname)
         sc.render.filepath = out_path
         bpy.ops.render.render(write_still=True)

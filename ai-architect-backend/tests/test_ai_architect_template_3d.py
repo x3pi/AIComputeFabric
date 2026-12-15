@@ -590,6 +590,93 @@ class TestAiArchitectTemplate3D(unittest.TestCase):
         )
         self.assertFalse(any(e.get("partId") == "greenery" and int(e.get("floor") or 0) >= 99 and e.get("matKind") == "wood" for e in curved_bp["elements"]))
 
+    def test_enriched_facade_details_and_two_phase_plan_fidelity(self):
+        # 1) Raised windows get projecting sills + drip caps; wide windows get multi-panel mullions;
+        # glass railings get shoe + posts; Floor 1 entrance gets warm sconces
+        bp_std = aa_template_3d.compile_template_3d_blueprint(
+            {
+                "house_type_id": "nha_pho",
+                "floors": 3,
+                "floor_height": 3.4,
+                "site": {"width": 5.5, "depth": 15.0},
+                "exterior": {"roofType": "Mái Nhật dốc nhẹ", "railingType": "glass"},
+            },
+            {"template_id": "tp-bo-cong-lam-go", "house_type_id": "nha_pho"},
+        )
+        tags_std = {str(e.get("tag") or "") for e in bp_std["elements"]}
+        self.assertIn("window_drip_cap", tags_std)
+        self.assertIn("railing_shoe", tags_std)
+        self.assertIn("railing_post", tags_std)
+        self.assertTrue(any(e.get("partId") == "light" and int(e.get("floor") or 1) == 1 for e in bp_std["elements"]))
+
+        # 2) 2-phase custom build_plan honors has_canopy, has_cornices (2-step), roof.slope_deg & overhang_m, and panoramic window_style
+        custom_bp = aa_template_3d.compile_template_3d_blueprint(
+            {
+                "house_type_id": "nha_pho",
+                "floors": 3,
+                "floor_height": 3.5,
+                "site": {"width": 6.0, "depth": 14.0},
+            },
+            {
+                "house_type_id": "nha_pho",
+                "build_plan": {
+                    "use_custom_facade": True,
+                    "selected_archetype": "custom_uploaded_facade",
+                    "style_id": "tan_co_dien",
+                    "massing": {"pattern": "flush", "floors": 3, "bay_count": 1, "symmetry": True},
+                    "roof": {"roof_kind": "gable", "slope_deg": 32, "overhang_m": 0.85},
+                    "facade_components": {
+                        "portico_columns": "none",
+                        "has_arches": True,
+                        "has_cornices": True,
+                        "has_pilasters": True,
+                        "has_canopy": True,
+                        "window_style": "panoramic",
+                        "railing_style": "balustrade",
+                        "gate_style": "modern-slat",
+                    },
+                    "landscape": {"has_pool": False, "greenery_density": "lush"},
+                },
+            },
+        )
+        ctags = {str(e.get("tag") or "") for e in custom_bp["elements"]}
+        self.assertIn("floor_cornice", ctags)
+        self.assertIn("arch_trim", ctags)
+        self.assertIn("facade_pilaster", ctags)
+        self.assertIn("cantilever_slab", ctags)
+        self.assertIn("balustrade_railing", ctags)
+        self.assertIn("gate_pillar", ctags)
+        gables = [e for e in custom_bp["elements"] if e.get("kind") == "gable_roof"]
+        self.assertTrue(gables and abs(float(gables[0].get("overhang") or 0) - 0.85) < 0.02)
+
+    def test_zero_vertical_air_gaps_across_archetypes(self):
+        ignore_tags = {"yard_turf", "front_court", "driveway", "veranda_awning", "sloped_awning", "left_blade_fin", "party_wall"}
+        orig_res = aa_template_3d.resolve_archetype_id
+        for aid in sorted(aa_template_3d._ARCHETYPE_BUILDERS.keys()):
+            for fls in (1, 2, 3):
+                for rk in ("japanese", "gable", "flat"):
+                    aa_template_3d.resolve_archetype_id = lambda *a, _aid=aid, **kw: _aid
+                    try:
+                        bp = aa_template_3d.compile_template_3d_blueprint(
+                            {"site": {"width_m": 10.0, "depth_m": 16.0}, "floors": fls, "floor_height_m": 3.4, "roof_type": rk},
+                            {"floors": fls, "landWidth": 10.0, "landLength": 16.0, "roofType": rk},
+                        )
+                    finally:
+                        aa_template_3d.resolve_archetype_id = orig_res
+                    ivs = []
+                    for e in bp["elements"]:
+                        if e.get("partId") not in ("plinth", "slab", "wall", "cornice", "roof") or e.get("tag") in ignore_tags:
+                            continue
+                        pos, sz = e.get("pos") or [0, 0, 0], e.get("size") or [0, 0, 0]
+                        ymin, ymax = (pos[1], pos[1] + sz[1]) if e.get("kind") in ("hip_roof", "gable_roof") else (pos[1] - sz[1] * 0.5, pos[1] + sz[1] * 0.5)
+                        if ymax > ymin + 0.01:
+                            ivs.append((ymin, ymax))
+                    ivs.sort()
+                    cur_lo, cur_hi = ivs[0]
+                    for a, b in ivs[1:]:
+                        self.assertLessEqual(a, cur_hi + 0.015, f"Vertical air gap in {aid} {fls}F {rk}: {cur_hi:.3f} -> {a:.3f}")
+                        cur_hi = max(cur_hi, b)
+
 
 if __name__ == "__main__":
     unittest.main()

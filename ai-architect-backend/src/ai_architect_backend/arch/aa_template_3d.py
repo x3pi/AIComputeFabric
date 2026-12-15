@@ -901,8 +901,15 @@ def _add_facade_glazing_bay(
     elems.append(_box("frame", "frame", cx, y0 + frame_t * 0.5, cz + 0.02, w, frame_t, 0.11, floor=floor))
     elems.append(_box("frame", "frame", cx - w * 0.5 + frame_t * 0.5, y0, cz + 0.02, frame_t, h, 0.11, floor=floor))
     elems.append(_box("frame", "frame", cx + w * 0.5 - frame_t * 0.5, y0, cz + 0.02, frame_t, h, 0.11, floor=floor))
+    # Projecting architectural drip-cap header lintel + raised window sill
+    elems.append(_box("frame", "frame", cx, y0 + h + 0.01, cz + 0.05, w + 0.10, 0.05, 0.14, floor=floor, tag="window_drip_cap"))
+    if not door and h < 2.25:
+        elems.append(_box("cornice", "cornice", cx, y0 - 0.04, cz + 0.05, w + 0.14, 0.06, 0.16, floor=floor, tag="window_sill"))
     if door or french_grid or window_style == "grid-french" or door_style in ("glass-sliding", "french-double"):
         elems.append(_box("frame", "frame", cx, y0, cz + 0.03, 0.05, h, 0.10, floor=floor))
+    if w >= 2.2:
+        for side in (-1.0, 1.0):
+            elems.append(_box("frame", "frame", cx + side * w * 0.18, y0, cz + 0.03, 0.045, h, 0.10, floor=floor))
     if french_grid or window_style == "grid-french":
         for frac in (0.33, 0.66):
             elems.append(_box("frame", "frame", cx, y0 + h * frac, cz + 0.03, w, 0.04, 0.10, floor=floor))
@@ -921,27 +928,43 @@ def _add_railing(
     include_sides: float = 0.0,
 ) -> None:
     if style == "balustrade":
-        elems.append(_box("railing", "cornice", cx, y0, cz, span_w + 0.04, 0.10, 0.14, floor=floor, tag="balustrade_railing"))
-        elems.append(_box("railing", "cornice", cx, y0 + rail_h - 0.10, cz, span_w + 0.06, 0.10, 0.16, floor=floor, tag="balustrade_railing"))
+        elems.append(_box("railing", "cornice", cx, y0, cz, span_w + 0.08, 0.12, 0.18, floor=floor, tag="balustrade_railing"))
+        elems.append(_box("railing", "cornice", cx, y0 + rail_h - 0.13, cz, span_w + 0.06, 0.09, 0.16, floor=floor, tag="balustrade_railing"))
+        elems.append(_box("railing", "cornice", cx, y0 + rail_h - 0.04, cz, span_w + 0.12, 0.05, 0.20, floor=floor, tag="balustrade_railing"))
         bal_cnt = max(4, min(14, int(round(span_w / 0.30))))
         for i in range(bal_cnt):
             frac = (i + 0.5) / bal_cnt - 0.5
             bx = cx + frac * max(0.3, span_w - 0.24)
             elems.append(_cyl("railing", "cornice", bx, y0 + rail_h * 0.5, cz, 0.055, 0.072, max(0.45, rail_h - 0.18), floor=floor, radial=8, tag="balustrade_railing"))
         for side in (-1.0, 1.0):
-            elems.append(_box("railing", "cornice", cx + side * span_w * 0.5, y0, cz, 0.16, rail_h, 0.16, floor=floor, tag="balustrade_railing"))
+            px = cx + side * span_w * 0.5
+            elems.append(_box("railing", "cornice", px, y0, cz, 0.18, rail_h + 0.04, 0.18, floor=floor, tag="balustrade_railing"))
+            elems.append(_box("railing", "stone", px, y0 + rail_h + 0.04, cz, 0.22, 0.05, 0.22, floor=floor, tag="balustrade_railing"))
     elif style == "iron":
-        elems.append(_box("railing", "frame", cx, y0 + rail_h - 0.05, cz, span_w, 0.05, 0.06, floor=floor))
+        elems.append(_box("railing", "frame", cx, y0 + 0.05, cz, span_w, 0.04, 0.05, floor=floor))
+        elems.append(_box("railing", "frame", cx, y0 + rail_h - 0.05, cz, span_w + 0.04, 0.055, 0.065, floor=floor))
+        for side in (-1.0, 1.0):
+            elems.append(_box("railing", "frame", cx + side * span_w * 0.5, y0, cz, 0.06, rail_h, 0.06, floor=floor))
         bars = max(4, int(round(span_w / 0.24)))
         for i in range(bars):
             frac = (i + 0.5) / bars - 0.5
-            elems.append(_box("railing", "frame", cx + frac * (span_w - 0.1), y0, cz, 0.03, rail_h, 0.03, floor=floor))
+            elems.append(_box("railing", "frame", cx + frac * (span_w - 0.1), y0 + 0.05, cz, 0.03, rail_h - 0.05, 0.03, floor=floor))
     else:
-        elems.append(_box("railing", "railing_glass", cx, y0, cz, span_w, rail_h, 0.04, floor=floor))
-        elems.append(_box("railing", "frame", cx, y0 + rail_h - 0.04, cz, span_w + 0.04, 0.05, 0.06, floor=floor))
+        # Bottom U-channel aluminum shoe + stanchion posts + tempered glass + slim handrail
+        elems.append(_box("railing", "frame", cx, y0, cz, span_w + 0.04, 0.07, 0.08, floor=floor, tag="railing_shoe"))
+        elems.append(_box("railing", "railing_glass", cx, y0 + 0.06, cz, span_w, max(0.45, rail_h - 0.10), 0.04, floor=floor))
+        elems.append(_box("railing", "frame", cx, y0 + rail_h - 0.04, cz, span_w + 0.06, 0.05, 0.07, floor=floor))
+        post_cnt = max(2, min(6, int(round(span_w / 1.8)) + 1))
+        for pi in range(post_cnt):
+            frac = (pi / max(1, post_cnt - 1)) - 0.5
+            elems.append(_box("railing", "frame", cx + frac * span_w, y0, cz, 0.05, rail_h, 0.06, floor=floor, tag="railing_post"))
         if include_sides > 0.1:
             for side in (-1.0, 1.0):
-                elems.append(_box("railing", "railing_glass", cx + side * span_w * 0.5, y0, cz - include_sides * 0.5, 0.04, rail_h, include_sides, floor=floor))
+                sx_pos = cx + side * span_w * 0.5
+                sc_z = cz - include_sides * 0.5
+                elems.append(_box("railing", "frame", sx_pos, y0, sc_z, 0.08, 0.07, include_sides, floor=floor, tag="railing_shoe"))
+                elems.append(_box("railing", "railing_glass", sx_pos, y0 + 0.06, sc_z, 0.04, max(0.45, rail_h - 0.10), include_sides, floor=floor))
+                elems.append(_box("railing", "frame", sx_pos, y0 + rail_h - 0.04, sc_z, 0.07, 0.05, include_sides, floor=floor))
 
 
 def _add_portico_columns(
@@ -990,15 +1013,17 @@ def _add_cornice_bands(
     floor_h: float,
     plinth_y: float = 0.20,
 ) -> None:
-    """Add crisp projecting stringcourse cornice moldings at each floor and stepped roof crown."""
+    """Add 2-step stringcourse cornice moldings at each floor and 3-tier crown entablature."""
     for f in range(1, floors + 1):
-        band_y = plinth_y + f * floor_h - 0.18
+        level_top = plinth_y + f * floor_h
         is_crown = f == floors
-        proj = 0.26 if is_crown else 0.16
-        band_h = 0.22 if is_crown else 0.14
-        elems.append(_box("cornice", "cornice", cx, band_y, cz, sx + proj, band_h, sz + proj, floor=f, tag="floor_cornice", intrinsic=True))
         if is_crown:
-            elems.append(_box("cornice", "cornice", cx, band_y + band_h, cz, sx + proj * 1.45, 0.14, sz + proj * 1.45, floor=99, tag="floor_cornice", intrinsic=True))
+            elems.append(_box("cornice", "cornice", cx, level_top - 0.24, cz, sx + 0.18, 0.10, sz + 0.18, floor=f, tag="floor_cornice", intrinsic=True))
+            elems.append(_box("cornice", "cornice", cx, level_top - 0.14, cz, sx + 0.28, 0.08, sz + 0.28, floor=f, tag="floor_cornice", intrinsic=True))
+            elems.append(_box("cornice", "cornice", cx, level_top - 0.06, cz, sx + 0.38, 0.06, sz + 0.38, floor=f, tag="floor_cornice", intrinsic=True))
+        else:
+            elems.append(_box("cornice", "cornice", cx, level_top - 0.19, cz, sx + 0.14, 0.13, sz + 0.14, floor=f, tag="floor_cornice", intrinsic=True))
+            elems.append(_box("cornice", "cornice", cx, level_top - 0.06, cz, sx + 0.24, 0.05, sz + 0.24, floor=f, tag="floor_cornice", intrinsic=True))
 
 
 def _add_arched_header_trim(
@@ -1012,15 +1037,49 @@ def _add_arched_header_trim(
     floor: int = 1,
     with_pilasters: bool = True,
 ) -> None:
-    """Add stepped classical/Indochine arch header molding + flanking vertical pilasters."""
+    """Add stepped classical/Indochine arch header molding + keystone + 3-part flanked pilasters."""
     arch_y = y0 + bay_h - 0.18
-    elems.append(_box("cornice", "cornice", cx, arch_y, cz + 0.02, bay_w + 0.26, 0.14, 0.14, floor=floor, tag="arch_trim", intrinsic=True))
-    elems.append(_box("cornice", "cornice", cx, arch_y + 0.14, cz + 0.03, bay_w * 0.72, 0.14, 0.16, floor=floor, tag="arch_trim", intrinsic=True))
-    elems.append(_box("cornice", "cornice", cx, arch_y + 0.28, cz + 0.04, max(0.24, bay_w * 0.26), 0.14, 0.18, floor=floor, tag="arch_trim", intrinsic=True))
+    elems.append(_box("cornice", "cornice", cx, arch_y, cz + 0.02, bay_w + 0.26, 0.12, 0.14, floor=floor, tag="arch_trim", intrinsic=True))
+    elems.append(_box("cornice", "cornice", cx, arch_y + 0.12, cz + 0.03, bay_w * 0.72, 0.12, 0.16, floor=floor, tag="arch_trim", intrinsic=True))
+    elems.append(_box("cornice", "cornice", cx, arch_y + 0.24, cz + 0.04, max(0.24, bay_w * 0.24), 0.16, 0.19, floor=floor, tag="arch_trim", intrinsic=True))
     if with_pilasters:
         offset = bay_w * 0.5 + 0.18
+        pil_h = max(1.4, bay_h + 0.12)
         for side in (-1.0, 1.0):
-            elems.append(_box("cornice", "cornice", cx + side * offset, y0 + 0.04, cz, 0.18, max(1.4, bay_h + 0.12), 0.14, floor=floor, tag="facade_pilaster", intrinsic=True))
+            px = cx + side * offset
+            elems.append(_box("cornice", "cornice", px, y0 + 0.02, cz, 0.24, 0.20, 0.18, floor=floor, tag="facade_pilaster", intrinsic=True))
+            elems.append(_box("cornice", "cornice", px, y0 + 0.22, cz, 0.17, max(0.9, pil_h - 0.34), 0.14, floor=floor, tag="facade_pilaster", intrinsic=True))
+            elems.append(_box("cornice", "cornice", px, y0 + pil_h - 0.12, cz, 0.24, 0.16, 0.18, floor=floor, tag="facade_pilaster", intrinsic=True))
+
+
+def _add_entrance_sconces_and_gate(
+    elems: list[dict[str, Any]],
+    cx: float,
+    plinth_y: float,
+    z_front: float,
+    span_w: float,
+    floor_h: float,
+    depth: float,
+    *,
+    gate_style: str = "modern-slat",
+    add_sconces: bool = True,
+    add_gate: bool = False,
+) -> None:
+    """Add warm exterior Ground Floor entrance sconces and/or framed front gate pillars."""
+    if add_sconces and not any(e.get("tag") == "entrance_sconce" for e in elems):
+        sconce_y = plinth_y + min(2.15, floor_h * 0.62)
+        offset_x = _clamp(span_w * 0.28, 0.9, 2.4)
+        for side in (-1.0, 1.0):
+            elems.append(_cyl("light", "emissive", cx + side * offset_x, sconce_y, z_front + 0.08, 0.065, 0.075, 0.26, floor=1, radial=8, tag="entrance_sconce"))
+    gs = str(gate_style or "modern-slat").lower()
+    if add_gate and gs not in ("none", "open-none") and not any(e.get("partId") == "gate" for e in elems):
+        gz = depth * 0.5 + 1.45
+        gw = max(2.2, span_w * 0.62)
+        elems.append(_box("gate", "frame", 0.0, 0.18, gz, gw, 1.82, 0.10, floor=0, tag="gate_leaf", intrinsic=True))
+        for side in (-1.0, 1.0):
+            px = side * (gw * 0.5 + 0.22)
+            elems.append(_box("column", "stone", px, 0.0, gz, 0.40, 2.15, 0.40, floor=0, tag="gate_pillar", intrinsic=True))
+            elems.append(_box("cornice", "cornice", px, 2.15, gz, 0.48, 0.10, 0.48, floor=0, tag="gate_pillar", intrinsic=True))
 
 
 def _add_canopy_with_soffit(
@@ -1843,9 +1902,17 @@ def _build_custom_analyzed_facade(ctx: dict[str, Any]) -> list[dict[str, Any]]:
     has_warm_soffit = bool(fc.get("has_warm_soffit") if "has_warm_soffit" in fc else cspec.get("hasWarmSoffit", False))
     has_planters = bool(fc.get("has_planter_boxes") if "has_planter_boxes" in fc else cspec.get("hasPlanterBoxes", False))
     has_ground_stone = bool(fc.get("has_ground_stone") if "has_ground_stone" in fc else cspec.get("hasGroundStone", True))
+    has_canopy = bool(fc.get("has_canopy") if "has_canopy" in fc else cspec.get("hasCanopy", False))
+    win_style = str(fc.get("window_style") or ctx.get("window_style") or "modern-alu").lower()
+    use_french_grid = french_grid or win_style in ("french_grid", "grid-french", "arched_classic")
     has_pool = bool(blands.get("has_pool") if "has_pool" in blands else cspec.get("hasPool", False))
+    greenery_density = str(blands.get("greenery_density") or "moderate").lower()
     has_pergola = bool(fc.get("has_pergola") if "has_pergola" in fc else cspec.get("hasPergola", False)) or rk == "pergola"
     has_vines = bool(fc.get("has_hanging_vines") if "has_hanging_vines" in fc else cspec.get("hasHangingVines", False))
+    roof_overhang = _clamp(_safe_float(broof.get("overhang_m"), 0.55), 0.35, 1.05)
+    has_explicit_slope = isinstance(broof, dict) and broof.get("slope_deg") is not None
+    slope_deg = _clamp(_safe_float(broof.get("slope_deg"), 22.0), 8.0, 48.0)
+    roof_ridge_h = _clamp((w * 0.5 + roof_overhang) * math.tan(math.radians(slope_deg)), 1.05, 3.2) if has_explicit_slope else 1.75
 
     # Delegate specialized layouts only when they don't drop planned classical/mansard details
     if wing_layout in ("tripartite_villa", "symmetric_tripartite") and rk != "mansard" and portico_col == "none":
@@ -1876,22 +1943,38 @@ def _build_custom_analyzed_facade(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             bx = -w * 0.5 + (b + 0.5) * bay_w
             sub_w = bay_w - (0.18 if bay_count > 1 else 0.0)
             elems.append(_box("wall", "wall", bx, y0, z_off, sub_w, fh - 0.22, d - 0.35, floor=f))
-            glaze_w = sub_w * (0.52 if (has_arches or has_pilasters) else 0.62)
-            glaze_h = fh - (0.44 if has_arches else 0.38)
+            is_entry_door = (f == 1 and (bay_count == 1 or b == bay_count // 2))
+            if win_style == "panoramic":
+                glaze_w = sub_w * 0.74
+                glaze_h = fh - 0.36
+                glaze_y0 = y0
+            elif win_style == "ribbon_horizontal" and not is_entry_door:
+                glaze_w = sub_w * 0.82
+                glaze_h = max(1.1, fh * 0.44)
+                glaze_y0 = y0 + fh * 0.28
+            elif win_style == "vertical_tall" and not is_entry_door:
+                glaze_w = sub_w * 0.42
+                glaze_h = fh * 0.80
+                glaze_y0 = y0 + 0.08
+            else:
+                glaze_w = sub_w * (0.52 if (has_arches or has_pilasters) else 0.62)
+                glaze_h = fh - (0.44 if has_arches else 0.38)
+                glaze_y0 = y0
             glaze_z = z_off + (d - 0.35) * 0.5 + 0.04
             _add_facade_glazing_bay(
                 elems,
                 bx,
-                y0,
+                glaze_y0,
                 glaze_z,
                 glaze_w,
                 glaze_h,
                 floor=f,
-                door=(f == 1 and (bay_count == 1 or b == bay_count // 2)),
-                french_grid=french_grid,
+                door=is_entry_door,
+                french_grid=use_french_grid,
+                window_style=win_style,
             )
             if has_arches:
-                _add_arched_header_trim(elems, bx, y0, glaze_z + 0.02, glaze_w, glaze_h, floor=f, with_pilasters=has_pilasters)
+                _add_arched_header_trim(elems, bx, glaze_y0, glaze_z + 0.02, glaze_w, glaze_h, floor=f, with_pilasters=has_pilasters)
             slab_z = z_off + (0.35 if f >= 2 else 0.0)
             slab_d = (d + 0.5) if f >= 2 else (d - 0.25)
             slab_w = sub_w if (curved and f >= 2) else (sub_w + 0.10 if f >= 2 else sub_w + 0.04)
@@ -1913,16 +1996,24 @@ def _build_custom_analyzed_facade(ctx: dict[str, Any]) -> list[dict[str, Any]]:
 
     if portico_col != "none":
         _add_portico_columns(elems, 0.0, 0.20, d * 0.5 + 0.45, w, fh - 0.18, style=portico_col, floor=1)
+    elif has_canopy:
+        _add_canopy_with_soffit(elems, 0.0, 0.20 + fh - 0.22, d * 0.5 + 0.62, min(w * 0.86, max(2.4, w * 0.72)), 1.45, floor=1, thickness=0.20, warm_soffit=True, downlights=3, led_strip=True, intrinsic=True)
     if has_cornices:
         _add_cornice_bands(elems, 0.0, 0.0, w, d - 0.25, floors, fh, plinth_y=0.20)
 
     top_y = 0.20 + floors * fh
-    _add_user_rooftop(elems, 0.0, top_y, 0.15, w + 0.2, d + 0.4, rk, overhang=0.55, ridge_h=1.75)
+    _add_user_rooftop(elems, 0.0, top_y, 0.15, w + 0.2, d + 0.4, rk, overhang=roof_overhang, ridge_h=roof_ridge_h)
     if has_pergola and rk != "pergola":
         _add_pergola(elems, 0.0, top_y + 0.24, d * 0.16, w * 0.78, d * 0.36, floor=99, post_h=2.1, rafters=7, with_vines=True, intrinsic=True)
     if has_pool:
         _add_pool(elems, w * 0.22, 0.02, d * 0.5 + 1.85, max(3.2, w * 0.46), 2.3)
     _add_tree(elems, -w * 0.5 - 0.9, 0.0, d * 0.5 + 0.95, scale=0.92, floor=1)
+    if greenery_density in ("moderate", "lush"):
+        _add_tree(elems, w * 0.5 + 0.9, 0.0, d * 0.5 + 0.85, scale=0.86, floor=1)
+    if greenery_density == "lush":
+        _add_tree(elems, -w * 0.30, 0.0, d * 0.5 + 1.65, scale=0.78, bonsai=True, floor=1)
+        _add_planter_vines(elems, -w * 0.28, 0.20, d * 0.5 + 0.42, min(1.5, w * 0.26), floor=1, hanging_vines=False, shrub_count=3)
+    _add_entrance_sconces_and_gate(elems, 0.0, 0.20, d * 0.5, w, fh, d, gate_style=str(fc.get("gate_style") or ctx.get("gate_style") or "modern-slat"), add_sconces=True, add_gate=bool(fc.get("gate_style")))
     return elems
 
 
@@ -2044,12 +2135,31 @@ def _apply_architectural_plan_details(
     if (fc.get("has_planter_boxes") or fc.get("has_hanging_vines")) and "planter" not in existing_pids and floors >= 2:
         _add_planter_vines(elems, cx, plinth_y + floor_h, z_front + 0.42, min(2.4, sx * 0.42), floor=2, hanging_vines=bool(fc.get("has_hanging_vines")), shrub_count=3)
 
+    if fc.get("has_canopy") and "cantilever_slab" not in existing_tags and portico_col == "none":
+        _add_canopy_with_soffit(elems, cx, plinth_y + floor_h - 0.22, z_front + 0.65, min(sx * 0.84, max(2.2, sx * 0.68)), 1.35, floor=1, thickness=0.20, warm_soffit=True, downlights=3, led_strip=True, intrinsic=True)
+
+    if fc.get("has_warm_soffit") and "wood_soffit" not in existing_tags and floors >= 2:
+        _add_canopy_with_soffit(elems, cx, plinth_y + floor_h - 0.26, z_front + 0.15, max(1.8, sx * 0.85), 0.78, floor=2, thickness=0.06, warm_soffit=True, downlights=3, led_strip=False, intrinsic=True)
+
     if fc.get("has_pergola") and "pergola" not in existing_pids:
         top_y = plinth_y + floors * floor_h
         _add_pergola(elems, cx, top_y + 0.18, cz + sz * 0.10, sx * 0.72, min(4.0, sz * 0.34), floor=99, post_h=2.1, rafters=7, with_vines=True, intrinsic=True)
 
     if ls.get("has_pool") and "water" not in existing_pids:
         _add_pool(elems, cx + sx * 0.25, 0.02, z_front + 2.0, max(3.2, sx * 0.42), 2.3)
+
+    _add_entrance_sconces_and_gate(
+        elems,
+        cx,
+        plinth_y,
+        z_front,
+        sx,
+        floor_h,
+        sz,
+        gate_style=str(fc.get("gate_style") or ""),
+        add_sconces=not any(e.get("partId") == "light" and int(e.get("floor") or 1) == 1 for e in elems),
+        add_gate=bool(fc.get("gate_style")),
+    )
 
 
 def _compute_bounds(elems: list[dict[str, Any]]) -> dict[str, list[float]]:
@@ -2906,9 +3016,9 @@ def compile_template_3d_blueprint(
 
     gate_style_cfg = build_ctx["gate_style"].lower()
     if gate_style_cfg in ("none", "open-none"):
-        elems = [e for e in elems if e.get("partId") != "gate"]
+        elems = [e for e in elems if e.get("partId") != "gate" and e.get("tag") != "gate_pillar"]
     elif gate_style_cfg and not any(e.get("partId") == "gate" for e in elems):
-        elems.append(_box("gate", "frame", 0.0, 0.18, depth * 0.5 + 1.45, max(2.2, width * 0.65), 1.85, 0.12, floor=0, intrinsic=True))
+        _add_entrance_sconces_and_gate(elems, 0.0, 0.18, depth * 0.5, width, floor_h, depth, gate_style=gate_style_cfg, add_sconces=False, add_gate=True)
 
     skylight_m2 = _safe_float(spec.get("skylight_area_m2"), 0.0)
     if (any("skylight" in x or "giếng trời" in x for x in extras_set) or skylight_m2 > 0.1) and not any(e.get("tag") == "roof_skylight" for e in elems):
@@ -2942,6 +3052,18 @@ def compile_template_3d_blueprint(
     # Transform solid architectural wall blocks into genuine hollow OpenBIM shells + interiors + OpenBIM alignment
     core_box = _find_primary_core_bounds(elems, width, depth, floor_h)
     _apply_architectural_plan_details(elems, build_plan, core_box, width, depth, floors, floor_h)
+    if not any(e.get("partId") == "light" and int(e.get("floor") or 1) == 1 for e in elems):
+        _add_entrance_sconces_and_gate(
+            elems,
+            float(core_box.get("cx") or 0.0),
+            float(core_box.get("y0") or 0.20),
+            float(core_box.get("cz") or 0.0) + float(core_box.get("sz") or depth) * 0.5,
+            float(core_box.get("sx") or width),
+            floor_h,
+            depth,
+            add_sconces=True,
+            add_gate=False,
+        )
     _enforce_exterior_trees_outside_house(elems, core_box, width, depth)
     stair_void = (
         (core_box["cx"] - core_box["sx"] * 0.24, core_box["cz"] - core_box["sz"] * 0.06, 1.55, 2.35)
