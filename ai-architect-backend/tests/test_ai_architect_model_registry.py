@@ -135,8 +135,17 @@ class TestModelRegistry(unittest.TestCase):
 
         sv = aa_rpc_worker._handle({"cmd": "admin_save_config", "args": {"patch": {"applyPreset": "balanced"}}})
         self.assertEqual(sv["config"]["activePreset"], "balanced")
+        self.assertEqual(sv["config"]["roles"]["planner"]["provider"], "claude")
         self.assertEqual(sv["config"]["roles"]["chat_fast"]["provider"], "claude")
         self.assertEqual(sv["config"]["roles"]["chat_fast"]["model"], "haiku")
+
+        qual = model_registry.save_model_config({"applyPreset": "quality"})
+        self.assertEqual(qual["activePreset"], "quality")
+        self.assertEqual(qual["roles"]["planner"]["provider"], "claude")
+        self.assertEqual(qual["roles"]["planner"]["model"], "sonnet")
+        self.assertEqual(qual["roles"]["planner"]["effort"], "high")
+        self.assertEqual(qual["roles"]["vision"]["provider"], "claude")
+        self.assertEqual(qual["fallbackOrder"][0], "claude")
 
         # Planner with nlp_rules skips external AI calls
         model_registry.save_model_config({"roles": {"planner": {"provider": "nlp_rules"}}})

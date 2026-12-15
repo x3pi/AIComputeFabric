@@ -37,12 +37,12 @@ DEFAULT_MODEL_CONFIG: dict[str, Any] = {
     "activePreset": "balanced",
     "openaiProviders": [],
     "roles": {
-        "planner": {"provider": "auto", "model": "", "effort": "medium"},
-        "vision": {"provider": "auto", "model": "", "effort": "", "enabled": True},
+        "planner": {"provider": "claude", "model": "sonnet", "effort": "medium"},
+        "vision": {"provider": "claude", "model": "sonnet", "effort": "", "enabled": True},
         "chat_fast": {"provider": "claude", "model": "haiku", "effort": "low"},
         "render": {"engine": "blender_cycles", "previewSamples": 16, "autoCyclesOnBuild": True},
     },
-    "fallbackOrder": ["agy", "claude", "codex", "nlp_rules"],
+    "fallbackOrder": ["claude", "agy", "codex", "nlp_rules"],
 }
 
 PRESETS: dict[str, dict[str, Any]] = {
@@ -61,26 +61,26 @@ PRESETS: dict[str, dict[str, Any]] = {
     "balanced": {
         "id": "balanced",
         "label": "Cân bằng khuyên dùng",
-        "description": "Tự động chọn Planner/VLM khả dụng + Claude nhẹ (haiku) cho Chat nhanh + Blender Cycles 16 samples.",
+        "description": "Claude Sonnet (medium) cho Planner/Vision + Claude Haiku cho Chat nhanh + Cycles 16 samples.",
         "roles": {
-            "planner": {"provider": "auto", "model": "", "effort": "medium"},
-            "vision": {"provider": "auto", "model": "", "effort": "", "enabled": True},
+            "planner": {"provider": "claude", "model": "sonnet", "effort": "medium"},
+            "vision": {"provider": "claude", "model": "sonnet", "effort": "", "enabled": True},
             "chat_fast": {"provider": "claude", "model": "haiku", "effort": "low"},
             "render": {"engine": "blender_cycles", "previewSamples": 16, "autoCyclesOnBuild": True},
         },
-        "fallbackOrder": ["agy", "claude", "codex", "nlp_rules"],
+        "fallbackOrder": ["claude", "agy", "codex", "nlp_rules"],
     },
     "quality": {
         "id": "quality",
         "label": "Chất lượng cao",
-        "description": "Ưu tiên AI suy luận sâu (high) + VLM đa phương thức + Claude haiku + Blender Cycles 32 samples.",
+        "description": "Claude Sonnet suy luận sâu (high) + Vision Claude + Claude Haiku chat + Cycles 32 samples.",
         "roles": {
-            "planner": {"provider": "agy", "model": "", "effort": "high"},
-            "vision": {"provider": "agy", "model": "", "effort": "", "enabled": True},
+            "planner": {"provider": "claude", "model": "sonnet", "effort": "high"},
+            "vision": {"provider": "claude", "model": "sonnet", "effort": "", "enabled": True},
             "chat_fast": {"provider": "claude", "model": "haiku", "effort": "medium"},
             "render": {"engine": "blender_cycles", "previewSamples": 32, "autoCyclesOnBuild": True},
         },
-        "fallbackOrder": ["agy", "claude", "codex", "nlp_rules"],
+        "fallbackOrder": ["claude", "agy", "codex", "nlp_rules"],
     },
 }
 

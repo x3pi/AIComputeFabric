@@ -861,7 +861,7 @@ def _synthesize_with_ai_planner(
         raw_cands.append(_to_spec(planner_prov, planner_role.get("model", ""), planner_role.get("effort", "")))
     if str(cfg.get("planner") or "") not in ("", "off", "nothink", "think"):
         raw_cands.append(str(cfg.get("planner")))
-    for fb in mc.get("fallbackOrder") or ["agy", "claude", "codex", "nlp_rules"]:
+    for fb in mc.get("fallbackOrder") or ["claude", "agy", "codex", "nlp_rules"]:
         if fb in ("nlp_rules", "off", "qwen", "gateway"):
             continue
         raw_cands.append(_to_spec(fb))

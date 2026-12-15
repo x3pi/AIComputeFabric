@@ -553,6 +553,7 @@ ADMIN_HTML = r"""<!doctype html>
         tokenInput: '',
         overview: null,
         usersOverview: null,
+        dirtyRoles: false,
         userSearch: '',
         editingUser: null,
         confirmDeleteUser: '',
@@ -678,14 +679,14 @@ ADMIN_HTML = r"""<!doctype html>
         const blender = engines.blender || {};
         const py = engines.python || {};
         const roles = cfg.roles || {};
-        const planner = roles.planner || { provider: 'auto', model: '', effort: 'medium' };
-        const vision = roles.vision || { provider: 'auto', model: '', effort: '', enabled: true };
+        const planner = roles.planner || { provider: 'claude', model: 'sonnet', effort: 'medium' };
+        const vision = roles.vision || { provider: 'claude', model: 'sonnet', effort: '', enabled: true };
         const chatFast = roles.chat_fast || { provider: 'claude', model: 'haiku', effort: 'low' };
         const renderCfg = roles.render || { engine: 'blender_cycles', previewSamples: 16, autoCyclesOnBuild: true };
         const presets = cat.presets || [
           { id: 'fast', label: 'Nhanh & Tiết kiệm', description: 'Claude nhẹ (haiku) cho Planner + OpenCV cục bộ + Standalone GLB tức thì.' },
-          { id: 'balanced', label: 'Cân bằng khuyên dùng', description: 'Tự động chọn Planner/VLM + Claude nhẹ (haiku) cho Chat nhanh + Cycles 16 samples.' },
-          { id: 'quality', label: 'Chất lượng cao', description: 'AI suy luận sâu + VLM đa phương thức + Claude haiku + Cycles 32 samples.' },
+          { id: 'balanced', label: 'Cân bằng khuyên dùng', description: 'Claude Sonnet (medium) cho Planner/Vision + Claude Haiku cho Chat nhanh + Cycles 16 samples.' },
+          { id: 'quality', label: 'Chất lượng cao', description: 'Claude Sonnet suy luận sâu (high) + Vision Claude + Claude Haiku chat + Cycles 32 samples.' },
         ];
 
         const onlineOpenaiCount = Object.values(openaiCat).filter((p) => p?.reachable).length;
@@ -931,8 +932,8 @@ ADMIN_HTML = r"""<!doctype html>
               </div>
             </div>
             <div class="roles-save-bar">
-              <span>Nhấn lưu sau khi điều chỉnh các thẻ vai trò phía trên (không cần thêm lại LLM).</span>
-              <button type="button" class="btn btn-primary" data-action="save-roles" ${state.saving ? 'disabled' : ''}>${state.saving ? 'Đang lưu...' : 'Lưu phân bổ vai trò'}</button>
+              <span>${state.dirtyRoles ? '<strong style="color:var(--warn-fg)">Có thay đổi chưa lưu!</strong> Nhấn nút bên phải để ghi cấu hình xuống backend.' : 'Nhấn lưu sau khi điều chỉnh các thẻ vai trò phía trên (không cần thêm lại LLM).'}</span>
+              <button type="button" class="btn btn-primary" data-action="save-roles" ${state.saving ? 'disabled' : ''}>${state.saving ? 'Đang lưu...' : (state.dirtyRoles ? 'Lưu phân bổ vai trò *' : 'Lưu phân bổ vai trò')}</button>
             </div>
           </section>
 
@@ -1221,6 +1222,7 @@ ADMIN_HTML = r"""<!doctype html>
           state.needsToken = false;
           state.overview = data;
           state.draft = clone(data.config);
+          state.dirtyRoles = false;
         } catch (err) {
           state.loading = false;
           state.error = err?.message || 'Không thể tải trạng thái backend.';
@@ -1257,6 +1259,7 @@ ADMIN_HTML = r"""<!doctype html>
             workers: data.workers || state.overview?.workers,
           };
           state.draft = clone(data.config);
+          state.dirtyRoles = false;
           state.banner = okMsg || 'Đã lưu cấu hình AI & Backend thành công.';
         } catch (err) {
           state.saving = false;
@@ -1605,6 +1608,7 @@ ADMIN_HTML = r"""<!doctype html>
 
         const path = t.getAttribute('data-admin-field');
         if (!path) return;
+        state.dirtyRoles = true;
         if (!state.draft) state.draft = clone(state.overview?.config) || {};
         const parts = path.split('.');
         let cur = state.draft;
