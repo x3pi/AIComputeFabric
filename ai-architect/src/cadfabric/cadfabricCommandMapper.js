@@ -10,6 +10,53 @@ function mm(meters) {
   return Math.round((Number(meters) || 0) * 1000);
 }
 
+const ORDERED_MOD_PARTS = [
+  { id: 'walls', labelVi: 'Tường chính', toolId: 'material', layer: 'A-WALL' },
+  { id: 'facade', labelVi: 'Mặt tiền & lam ốp', toolId: 'texture', layer: 'A-ARCH' },
+  { id: 'roof', labelVi: 'Hệ mái', toolId: 'material', layer: 'A-ROOF' },
+  { id: 'mainDoor', labelVi: 'Cửa chính', toolId: 'material', layer: 'A-OPEN' },
+  { id: 'windows', labelVi: 'Cửa sổ & khung kính', toolId: 'material', layer: 'A-OPEN' },
+  { id: 'balcony', labelVi: 'Ban công & sàn hiên', toolId: 'texture', layer: 'A-ARCH' },
+  { id: 'railing', labelVi: 'Lan can', toolId: 'material', layer: 'A-ARCH' },
+  { id: 'gateFence', labelVi: 'Cổng & hàng rào', toolId: 'material', layer: 'A-ARCH' },
+  { id: 'garden', labelVi: 'Sân vườn & lát nền', toolId: 'texture', layer: 'A-SITE' },
+];
+
+export function collectModifiedMaterialParts(state, bundle) {
+  const modFlags = state?.studio?.modifiedParts || {};
+  const studioParts = state?.studio?.partMaterials || {};
+  const beParts = bundle?.exteriorConfig?.part_materials || {};
+  const tplParts = state?.selectedDesignTemplate?.customEdits?.partMaterials || {};
+  const out = [];
+
+  ORDERED_MOD_PARTS.forEach((meta) => {
+    const isStudioMod = Boolean(modFlags[meta.id]);
+    const beEntry = beParts[meta.id];
+    const tplEntry = tplParts[meta.id];
+    const hasBe = Boolean(beEntry && typeof beEntry === 'object' && (beEntry.colorHex || beEntry.materialId));
+    const hasTpl = Boolean(tplEntry && typeof tplEntry === 'object' && (tplEntry.colorHex || tplEntry.materialId));
+    if (!isStudioMod && !hasBe && !hasTpl) return;
+
+    const stEntry = studioParts[meta.id] || {};
+    const merged = isStudioMod
+      ? { ...(tplEntry || {}), ...(beEntry || {}), ...stEntry }
+      : { ...stEntry, ...(tplEntry || {}), ...(beEntry || {}) };
+
+    out.push({
+      partId: meta.id,
+      labelVi: meta.labelVi,
+      toolId: meta.toolId,
+      layer: meta.layer,
+      materialId: merged.materialId || null,
+      colorHex: merged.colorHex ? String(merged.colorHex).trim().toUpperCase() : null,
+      roughness: merged.roughness !== undefined ? Number(merged.roughness) : undefined,
+      metalness: merged.metalness !== undefined ? Number(merged.metalness) : undefined,
+      textureScale: merged.textureScale !== undefined ? Number(merged.textureScale) : undefined,
+    });
+  });
+  return out;
+}
+
 /**
  * Compiles authentic CadFabric `design_spec.json` geometry + real BOQ/ArchViz metadata
  * into executable CadWorkspaceController commands for Stages 02–10.
@@ -22,6 +69,8 @@ export function buildCadFabricCommandPlan(stageId, state) {
   const projectId = bundle.project?.id || 'cadfabric';
   const rev = bundle.project?.rev || 'rev1';
   const bp = cm.blueprint3d || null;
+  const modifiedParts = collectModifiedMaterialParts(state, bundle);
+  const modSig = modifiedParts.map((m) => `${m.partId}:${m.materialId || ''}:${m.colorHex || ''}`).join(',');
   const hash = buildRequestHash({
     kind: 'cadfabric',
     projectId,
@@ -43,6 +92,7 @@ export function buildCadFabricCommandPlan(stageId, state) {
     bpFloors: bp?.floors || 0,
     tplId: state.selectedDesignTemplate?.templateId || '',
     roof: state.exterior?.roofType || '',
+    modSig,
   });
   if (cfPlanCache.has(hash)) {
     return { ...cfPlanCache.get(hash), fromCache: true };
@@ -79,6 +129,7 @@ export function buildCadFabricCommandPlan(stageId, state) {
       archetypeId: bp.archetypeId || '',
       palette: bp.palette || {},
       footprintPts: bp.footprintPts || null,
+      rawDeferredParts: modifiedParts.map((m) => m.partId),
     };
     const bpW = bpMeta.width;
     const bpL = bpMeta.depth;
@@ -487,8 +538,60 @@ export function buildCadFabricCommandPlan(stageId, state) {
       });
     }
 
+    if (modifiedParts.length > 0) {
+      modifiedParts.forEach((item) => {
+        let camGoal;
+        let worldStart;
+        let worldEnd;
+        if (item.partId === 'roof') {
+          camGoal = camArc(8, 1.24, 1.04, roofTopY * 0.72);
+          worldStart = [-bpW * 0.35, roofTopY + 0.3, -bpL * 0.25];
+          worldEnd = [bpW * 0.35, roofTopY + 0.6, bpL * 0.25];
+        } else if (['facade', 'mainDoor', 'gateFence', 'railing'].includes(item.partId)) {
+          camGoal = camArc(2, 0.96, 0.98, Math.min(roofTopY * 0.55, bpFlH * 1.1));
+          worldStart = [-bpW * 0.38, bpFlH * 0.8, bpL * 0.48];
+          worldEnd = [bpW * 0.38, bpFlH * 1.6, bpL * 0.48];
+        } else if (item.partId === 'garden') {
+          camGoal = camArc(-8, 1.18, 1.08, 0.45);
+          worldStart = [-bpW * 0.45, 0.08, bpL * 0.3];
+          worldEnd = [bpW * 0.45, 0.15, bpL * 0.55];
+        } else {
+          camGoal = camArc(-10, 1.05, 1.04, roofTopY * 0.45);
+          worldStart = [-bpW * 0.38, bpFlH * 0.7, bpL * 0.38];
+          worldEnd = [bpW * 0.38, bpFlH * 1.8, -bpL * 0.25];
+        }
+
+        push({
+          phase: '10 · Đổ màu & áp vật liệu hoàn thiện',
+          toolId: item.toolId,
+          commandName: 'MATERIAL_POUR',
+          op: 'applyMaterial',
+          layer: item.layer,
+          durationMs: 1850,
+          cameraGoal: camGoal,
+          openMaterialDrawer: true,
+          activeMaterialId: item.materialId || null,
+          worldStart,
+          worldEnd,
+          params: {
+            targetPart: item.partId,
+            labelVi: item.labelVi,
+            materialId: item.materialId,
+            colorHex: item.colorHex,
+            roughness: item.roughness,
+            metalness: item.metalness,
+            textureScale: item.textureScale,
+          },
+          promptLines: [
+            `Command: MATERIAL_POUR [${item.labelVi}${item.colorHex ? ` · ${item.colorHex}` : ''}]`,
+            `Đổ màu & áp vật liệu ${item.materialId || 'tùy chỉnh'} lên ${item.labelVi.toLowerCase()}...`,
+          ],
+        });
+      });
+    }
+
     push({
-      phase: '10 · Đồng bộ góc nhìn hoàn chỉnh',
+      phase: modifiedParts.length > 0 ? '11 · Đồng bộ góc nhìn hoàn chỉnh' : '10 · Đồng bộ góc nhìn hoàn chỉnh',
       toolId: 'orbit',
       commandName: '3DORBIT',
       op: 'setExactCameraGoal',

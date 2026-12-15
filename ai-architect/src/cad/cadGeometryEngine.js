@@ -81,7 +81,12 @@ export class CadGeometryEngine {
       walls: [],
       facade: [],
       roof: [],
+      mainDoor: [],
       windows: [],
+      balcony: [],
+      railing: [],
+      gateFence: [],
+      garden: [],
     };
 
     this.gridVisible = true;
@@ -271,7 +276,17 @@ export class CadGeometryEngine {
     this.activeCommandWorldPos.clear();
     this.executedOrder = [];
     this.undoneStack = [];
-    this.materialTargets = { walls: [], facade: [], roof: [], windows: [] };
+    this.materialTargets = {
+      walls: [],
+      facade: [],
+      roof: [],
+      mainDoor: [],
+      windows: [],
+      balcony: [],
+      railing: [],
+      gateFence: [],
+      garden: [],
+    };
     this.sectionEnabled = false;
     this.sectionPlane.constant = 100;
     this.autoInspectOrbit = false;
@@ -1082,25 +1097,126 @@ export class CadGeometryEngine {
       }
 
       case 'applyMaterial': {
-        const targetList = this.materialTargets[p.targetPart] || [];
-        const matDef = findMaterialDef(p.materialId);
-        let applied = false;
-        animFn = (t) => {
-          if (t >= 0.45 && !applied && matDef) {
-            applied = true;
-            const texBundle = getThreeTextureForMaterial(matDef, this.maxAnisotropy);
-            targetList.forEach((mesh) => {
-              if (!mesh.material) return;
-              mesh.material.color.set(matDef.colorHex || '#EFEBE4');
-              mesh.material.roughness = matDef.roughness ?? 0.65;
-              mesh.material.metalness = matDef.metalness ?? 0.05;
-              if (texBundle?.map) {
-                mesh.material.map = texBundle.map;
-                mesh.material.bumpMap = texBundle.bumpMap || null;
-                mesh.material.bumpScale = 0.025;
+        const matDef = p.materialId ? findMaterialDef(p.materialId) : null;
+        const targetHex = p.colorHex || matDef?.colorHex || '#EFEBE4';
+        const targetColor = new THREE.Color(targetHex);
+        const targetRoughness = p.roughness !== undefined ? Number(p.roughness) : (matDef?.roughness ?? 0.65);
+        const targetMetalness = p.metalness !== undefined ? Number(p.metalness) : (matDef?.metalness ?? 0.05);
+        const texBundle = matDef ? getThreeTextureForMaterial(matDef, this.maxAnisotropy) : null;
+        const sweepEmissive = new THREE.Color('#F4D9AE');
+
+        let pourItems = null;
+        const initPourItems = () => {
+          const rawList = this.materialTargets[p.targetPart] || [];
+          const uniq = Array.from(new Set(rawList)).filter((m) => m && m.material);
+          const wp = new THREE.Vector3();
+          pourItems = uniq
+            .map((mesh) => {
+              mesh.updateMatrixWorld(true);
+              const box = new THREE.Box3().setFromObject(mesh);
+              if (!box.isEmpty()) {
+                box.getCenter(wp);
+              } else {
+                mesh.getWorldPosition(wp);
               }
-              mesh.material.needsUpdate = true;
+              return {
+                mesh,
+                cx: wp.x,
+                cy: wp.y,
+                cz: wp.z,
+                startColor: (mesh.userData._rawBaseColor || mesh.material.color).clone(),
+                startRoughness:
+                  mesh.userData._rawRoughness !== undefined
+                    ? Number(mesh.userData._rawRoughness)
+                    : (mesh.material.roughness ?? 0.72),
+                startMetalness:
+                  mesh.userData._rawMetalness !== undefined
+                    ? Number(mesh.userData._rawMetalness)
+                    : (mesh.material.metalness ?? 0.05),
+                origEmissive: mesh.material.emissive ? mesh.material.emissive.clone() : new THREE.Color(0x000000),
+                origEmissiveInt: mesh.material.emissiveIntensity ?? 0,
+                textured: false,
+              };
+            })
+            .sort((a, b) => a.cy - b.cy || a.cx - b.cx || a.cz - b.cz);
+        };
+
+        animFn = (t) => {
+          if (!pourItems) initPourItems();
+          const count = pourItems.length;
+          if (count === 0) {
+            this.activeCommandWorldPos.delete(cmd.id);
+            return;
+          }
+          if (t >= 0.999) {
+            pourItems.forEach((it) => {
+              const mat = it.mesh.material;
+              mat.color.copy(targetColor);
+              mat.roughness = targetRoughness;
+              mat.metalness = targetMetalness;
+              if (texBundle?.map && !it.textured && !(mat.transparent && (mat.opacity ?? 1) < 0.95)) {
+                mat.map = texBundle.map;
+                mat.bumpMap = texBundle.bumpMap || null;
+                mat.bumpScale = 0.025;
+                it.textured = true;
+              }
+              if (mat.emissive) {
+                mat.emissive.copy(it.origEmissive);
+                mat.emissiveIntensity = it.origEmissiveInt;
+              }
+              mat.needsUpdate = true;
             });
+            this.activeCommandWorldPos.delete(cmd.id);
+            return;
+          }
+
+          const span = count <= 1 ? 1.0 : Math.min(0.45, Math.max(0.16, 2.0 / count));
+          let activeItem = null;
+          let latestItem = null;
+
+          pourItems.forEach((it, idx) => {
+            const startAt = count <= 1 ? 0 : (idx / (count - 1)) * (1 - span);
+            const localT = clamp((t - startAt) / span, 0, 1);
+            const mat = it.mesh.material;
+            if (localT <= 0.001) {
+              mat.color.copy(it.startColor);
+              mat.roughness = it.startRoughness;
+              mat.metalness = it.startMetalness;
+              if (mat.emissive) {
+                mat.emissive.copy(it.origEmissive);
+                mat.emissiveIntensity = it.origEmissiveInt;
+              }
+              return;
+            }
+            latestItem = it;
+            if (localT < 0.99) {
+              activeItem = it;
+            }
+            const e = easeOutCubic(localT);
+            mat.color.lerpColors(it.startColor, targetColor, e);
+            mat.roughness = it.startRoughness + (targetRoughness - it.startRoughness) * e;
+            mat.metalness = it.startMetalness + (targetMetalness - it.startMetalness) * e;
+            if (localT >= 0.28 && texBundle?.map && !it.textured && !(mat.transparent && (mat.opacity ?? 1) < 0.95)) {
+              mat.map = texBundle.map;
+              mat.bumpMap = texBundle.bumpMap || null;
+              mat.bumpScale = 0.025;
+              it.textured = true;
+            }
+            if (mat.emissive) {
+              if (localT >= 0.99) {
+                mat.emissive.copy(it.origEmissive);
+                mat.emissiveIntensity = it.origEmissiveInt;
+              } else {
+                mat.emissive.copy(sweepEmissive);
+                mat.emissiveIntensity = Math.sin(localT * Math.PI) * 0.24;
+              }
+            }
+            mat.needsUpdate = true;
+          });
+
+          const track = activeItem || latestItem || pourItems[0];
+          if (track) {
+            this.activeCommandWorldPos.set(cmd.id, [track.cx, track.cy, track.cz]);
           }
         };
         break;
@@ -1868,6 +1984,46 @@ export class CadGeometryEngine {
           group.add(fpLine);
         }
 
+        const deferredSet = new Set(Array.isArray(bpMeta.rawDeferredParts) ? bpMeta.rawDeferredParts : []);
+        const resolveBpStudioPart = (el) => {
+          const pid = String(el?.partId || '');
+          const tag = String(el?.tag || '');
+          const kind = String(el?.kind || '');
+          const mk = String(el?.matKind || '');
+          if (tag === 'gate_pillar' || pid === 'gate') return 'gateFence';
+          if (pid === 'wall') return 'walls';
+          if (pid === 'roof' || kind === 'hip_roof' || kind === 'gable_roof') return 'roof';
+          if (pid === 'door') return 'mainDoor';
+          if (pid === 'window' || pid === 'frame') return 'windows';
+          if (pid === 'railing') return 'railing';
+          if (pid === 'slab' && Number(el?.floor ?? 1) >= 2) return 'balcony';
+          if (
+            ['louvers', 'cornice', 'soffit', 'column', 'facade', 'pergola'].includes(pid) ||
+            (pid === 'plinth' && Number(el?.floor ?? 0) >= 1)
+          ) {
+            return 'facade';
+          }
+          if (['greenery', 'water', 'planter', 'plinth', 'slab'].includes(pid) || mk === 'yard') return 'garden';
+          return null;
+        };
+        const applyRawDeferredIfNeeded = (targetKey, mesh) => {
+          if (!mesh || !mesh.material || !deferredSet.has(targetKey)) return;
+          mesh.material = mesh.material.clone();
+          if (!(mesh.material.transparent && (mesh.material.opacity ?? 1) < 0.95)) {
+            mesh.material.color.set('#DDD9D1');
+            mesh.material.map = null;
+            mesh.material.bumpMap = null;
+            mesh.material.roughness = 0.86;
+            mesh.material.metalness = 0.02;
+          } else {
+            mesh.material.color.set('#E6ECEF');
+          }
+          mesh.material.needsUpdate = true;
+          mesh.userData._rawBaseColor = mesh.material.color.clone();
+          mesh.userData._rawRoughness = mesh.material.roughness;
+          mesh.userData._rawMetalness = mesh.material.metalness;
+        };
+
         const builtItems = [];
         elements.forEach((el) => {
           const obj = buildBlueprintElementObject(el, bpMeta, {
@@ -1876,14 +2032,16 @@ export class CadGeometryEngine {
               if (mesh.material) {
                 mesh.material.clippingPlanes = [this.sectionPlane];
               }
-              if (this.materialTargets[studioPartId]) {
-                this.materialTargets[studioPartId].push(mesh);
+              const targetKey = studioPartId === 'wall' ? 'walls' : studioPartId;
+              if (targetKey && this.materialTargets[targetKey]) {
+                applyRawDeferredIfNeeded(targetKey, mesh);
+                this.materialTargets[targetKey].push(mesh);
               }
             },
             onElementMesh: (elem, mesh) => {
-              const pid = String(elem.partId || '');
-              const targetKey = pid === 'wall' ? 'walls' : pid === 'window' || pid === 'door' ? 'windows' : pid;
-              if (this.materialTargets[targetKey]) {
+              const targetKey = resolveBpStudioPart(elem);
+              if (targetKey && this.materialTargets[targetKey]) {
+                applyRawDeferredIfNeeded(targetKey, mesh);
                 this.materialTargets[targetKey].push(mesh);
               }
             },

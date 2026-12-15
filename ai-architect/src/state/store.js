@@ -1497,34 +1497,59 @@ class ArchitectStore {
     }
 
     const bpPal = bundle?.cadModel?.blueprint3d?.palette || null;
-    if (bpPal) {
+    const bePartMats = bundle?.exteriorConfig?.part_materials || null;
+    if (bpPal || (bePartMats && typeof bePartMats === 'object')) {
       const validHex = (v) => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim());
       const curStudio = this.state.studio || {};
-      const modified = curStudio.modifiedParts || {};
+      const nextModified = { ...(curStudio.modifiedParts || {}) };
       const nextParts = { ...(curStudio.partMaterials || {}) };
       let changed = false;
-      if (validHex(bpPal.wall) && !modified.walls) {
-        nextParts.walls = { ...nextParts.walls, colorHex: bpPal.wall.toUpperCase() };
-        changed = true;
+
+      if (bePartMats && typeof bePartMats === 'object') {
+        ['walls', 'facade', 'roof', 'mainDoor', 'windows', 'balcony', 'railing', 'gateFence', 'garden'].forEach((pid) => {
+          const entry = bePartMats[pid];
+          if (!entry || typeof entry !== 'object') return;
+          const hasHex = validHex(entry.colorHex);
+          const hasMatId = typeof entry.materialId === 'string' && entry.materialId.trim().length > 0;
+          if (!hasHex && !hasMatId) return;
+          nextParts[pid] = {
+            ...(nextParts[pid] || {}),
+            ...(hasMatId ? { materialId: entry.materialId.trim() } : {}),
+            ...(hasHex ? { colorHex: entry.colorHex.trim().toUpperCase() } : {}),
+            ...(entry.roughness !== undefined ? { roughness: Number(entry.roughness) } : {}),
+            ...(entry.metalness !== undefined ? { metalness: Number(entry.metalness) } : {}),
+            ...(entry.textureScale !== undefined ? { textureScale: Number(entry.textureScale) } : {}),
+          };
+          nextModified[pid] = true;
+          changed = true;
+        });
       }
-      if (validHex(bpPal.wood) && !modified.facade) {
-        nextParts.facade = { ...nextParts.facade, colorHex: bpPal.wood.toUpperCase() };
-        changed = true;
+
+      if (bpPal) {
+        if (validHex(bpPal.wall) && !nextModified.walls) {
+          nextParts.walls = { ...nextParts.walls, colorHex: bpPal.wall.toUpperCase() };
+          changed = true;
+        }
+        if (validHex(bpPal.wood) && !nextModified.facade) {
+          nextParts.facade = { ...nextParts.facade, colorHex: bpPal.wood.toUpperCase() };
+          changed = true;
+        }
+        if (validHex(bpPal.roof) && !nextModified.roof) {
+          nextParts.roof = { ...nextParts.roof, colorHex: bpPal.roof.toUpperCase() };
+          changed = true;
+        }
+        if (validHex(bpPal.slab) && !nextModified.balcony) {
+          nextParts.balcony = { ...nextParts.balcony, colorHex: bpPal.slab.toUpperCase() };
+          changed = true;
+        }
+        if (validHex(bpPal.frame) && !nextModified.gateFence) {
+          nextParts.gateFence = { ...nextParts.gateFence, colorHex: bpPal.frame.toUpperCase() };
+          changed = true;
+        }
       }
-      if (validHex(bpPal.roof) && !modified.roof) {
-        nextParts.roof = { ...nextParts.roof, colorHex: bpPal.roof.toUpperCase() };
-        changed = true;
-      }
-      if (validHex(bpPal.slab) && !modified.balcony) {
-        nextParts.balcony = { ...nextParts.balcony, colorHex: bpPal.slab.toUpperCase() };
-        changed = true;
-      }
-      if (validHex(bpPal.frame) && !modified.gateFence) {
-        nextParts.gateFence = { ...nextParts.gateFence, colorHex: bpPal.frame.toUpperCase() };
-        changed = true;
-      }
+
       if (changed) {
-        patch.studio = { ...curStudio, partMaterials: nextParts };
+        patch.studio = { ...curStudio, partMaterials: nextParts, modifiedParts: nextModified };
       }
     }
 

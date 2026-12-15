@@ -451,7 +451,13 @@ function buildFullArchitecturalPlan(stageId, state) {
     activeMaterialId: wallMatId,
     worldStart: [0, m.floorH * 1.1, hl + 0.1],
     worldEnd: [hw * 0.4, m.floorH * 1.5, hl + 0.1],
-    params: { targetPart: 'walls', materialId: wallMatId },
+    params: {
+      targetPart: 'walls',
+      materialId: wallMatId,
+      colorHex: partMats.walls?.colorHex,
+      roughness: partMats.walls?.roughness,
+      metalness: partMats.walls?.metalness,
+    },
     promptLines: [
       'Command: MATERIAL [Walls]',
       `Applying PBR material: ${wallMatId}...`,
@@ -470,7 +476,13 @@ function buildFullArchitecturalPlan(stageId, state) {
     activeMaterialId: facadeMatId,
     worldStart: [-hw * 0.3, m.floorH * 1.4, hl + 0.4],
     worldEnd: [hw * 0.35, m.floorH * 1.8, hl + 0.4],
-    params: { targetPart: 'facade', materialId: facadeMatId },
+    params: {
+      targetPart: 'facade',
+      materialId: facadeMatId,
+      colorHex: partMats.facade?.colorHex,
+      roughness: partMats.facade?.roughness,
+      metalness: partMats.facade?.metalness,
+    },
     promptLines: [
       'Command: MATERIAL [Facade & Trim]',
       `Applying selected facade material: ${facadeMatId} (${state.exterior?.facadeMaterial || 'Gỗ / Đá'})`,
@@ -489,7 +501,14 @@ function buildFullArchitecturalPlan(stageId, state) {
     activeMaterialId: roofMatId,
     worldStart: [0, m.floors * m.floorH + 0.4, 0],
     worldEnd: [hw * 0.4, m.floors * m.floorH + 0.5, hl * 0.3],
-    params: { targetPart: 'roof', materialId: roofMatId, glassMaterialId: windowMatId },
+    params: {
+      targetPart: 'roof',
+      materialId: roofMatId,
+      colorHex: partMats.roof?.colorHex,
+      roughness: partMats.roof?.roughness,
+      metalness: partMats.roof?.metalness,
+      glassMaterialId: windowMatId,
+    },
     promptLines: [
       'Command: MATERIAL [Roof & Low-E Glazing]',
       `Roof: ${roofMatId} · Glazing: ${windowMatId}`,
