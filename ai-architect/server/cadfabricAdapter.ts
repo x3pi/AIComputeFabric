@@ -1526,6 +1526,28 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
   };
 }
 
+/** Strip internal model/provider identifiers before exposing aiSynthesis to end users. */
+export function sanitizePublicAiSynthesis(raw: any): Record<string, any> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const out: Record<string, any> = { ...raw };
+  delete out.model_used;
+  delete out.vision_model_used;
+  delete out.planner_model_used;
+  if (out.visual_analysis && typeof out.visual_analysis === 'object') {
+    const va = { ...out.visual_analysis };
+    delete va.vision_model_used;
+    delete va.model_used;
+    out.visual_analysis = va;
+  }
+  if (out.build_plan && typeof out.build_plan === 'object') {
+    const bp = { ...out.build_plan };
+    delete bp.planner_model_used;
+    delete bp.model_used;
+    out.build_plan = bp;
+  }
+  return out;
+}
+
 export function buildCadFabricPresentationBundle(projectId: string, requestedRev?: string) {
   const projects = discoverCadFabricProjects();
   const project = projects.find((p) => p.id === projectId);
@@ -1705,7 +1727,7 @@ export function buildCadFabricPresentationBundle(projectId: string, requestedRev
       building_density_pct: 90,
     },
     assets,
-    aiSynthesis: aiSynthesis || null,
+    aiSynthesis: sanitizePublicAiSynthesis(aiSynthesis),
     cadModel,
     floorplan,
     budget,

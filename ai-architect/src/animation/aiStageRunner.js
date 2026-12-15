@@ -676,7 +676,7 @@ class AIStageRunner {
         planBlocks.push(`📐 Kế hoạch dựng 3D: ${aiSyn.build_steps_vi.slice(0, 4).join(' → ')}`);
       }
       if (aiSyn?.rationale_vi) {
-        planBlocks.push(`💡 Thuyết minh AI (${aiSyn.model_used || 'AI Architect'}${aiSyn.elapsed_s ? ` · ${aiSyn.elapsed_s}s` : ''}): ${aiSyn.rationale_vi}`);
+        planBlocks.push(`💡 Thuyết minh AI${aiSyn.elapsed_s ? ` (${aiSyn.elapsed_s}s)` : ''}: ${aiSyn.rationale_vi}`);
       }
       const aiRationale = planBlocks.length > 0 ? `\n\n${planBlocks.join('\n')}` : '';
 

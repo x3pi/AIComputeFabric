@@ -412,7 +412,7 @@ def _invoke_role_model(
                 return parsed, cand, (usage or {})
         except Exception as exc:  # noqa: BLE001 — fall through cleanly to next candidate
             if callable(progress_cb):
-                progress_cb("ai_retry", 22, f"Đang chuyển luồng dự phòng từ {cand} ({str(exc)[:60]})...")
+                progress_cb("ai_retry", 22, "AI đang tối ưu lại phân tích kiến trúc...")
             continue
     return None, "", {}
 
@@ -747,7 +747,7 @@ def analyze_image_style_and_components(
         return baseline
 
     if callable(progress_cb):
-        progress_cb("vision_analyze", 14, "Bước 1/3 · AI Vision đang phân tích phong cách & chi tiết kiến trúc từ ảnh...")
+        progress_cb("vision_analyze", 14, "Bước 1/3 · AI đang phân tích phong cách & chi tiết kiến trúc từ ảnh...")
 
     sys_prompt = (
         "You are a senior Vietnamese architectural historian and facade analyst.\n"
@@ -1061,7 +1061,7 @@ def plan_3d_build_from_analysis(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Phase 2: Reconcile image visual analysis + user requirements into a concrete 3D build plan."""
     if callable(progress_cb):
-        progress_cb("ai_plan", 30, "Bước 2/3 · AI Kiến trúc sư đang lập kế hoạch dựng 3D khớp phong cách...")
+        progress_cb("ai_plan", 30, "Bước 2/3 · AI đang lập kế hoạch dựng 3D khớp phong cách...")
 
     base_plan = build_deterministic_build_plan(visual_analysis, flat, hid, program, brief)
     sys_prompt = (

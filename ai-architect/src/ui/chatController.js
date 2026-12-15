@@ -16,7 +16,15 @@ function escapeHtml(text) {
 }
 
 function sanitizeVisibleBrandText(text) {
-  return String(text ?? '').replace(/\bCadFabric\b/gi, 'AI Architect');
+  return String(text ?? '')
+    .replace(/\bCadFabric\b/gi, 'AI Architect')
+    .replace(/Thuyết minh AI\s*\([^)]*?·\s*([\d.,]+s)\)/gi, 'Thuyết minh AI ($1)')
+    .replace(/Thuyết minh AI\s*\((?![\d.,]+s\))[^)]+\)/gi, 'Thuyết minh AI')
+    .replace(
+      /\b(?:claude|openai|anthropic|gemini|qwen|deepseek|codex|agy)(?::[^\s)·,;]+)?(?:@[^\s)·,;]+)?(?:\s*->\s*(?:claude|openai|anthropic|gemini|qwen|deepseek|codex|agy|cv_only|cv_plan|nlp_rules)(?::[^\s)·,;]+)?(?:@[^\s)·,;]+)?)?/gi,
+      'AI'
+    )
+    .replace(/\b(?:sonnet|opus|haiku|gpt-[\w.-]+|cv_only|cv_plan|nlp_rules)\b/gi, 'AI');
 }
 
 /**

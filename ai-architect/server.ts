@@ -14,7 +14,20 @@ import {
   getRuntimeProjectsRootDir,
   resolveProjectAssetPath,
   resolveProjectDir,
+  sanitizePublicAiSynthesis,
 } from './server/cadfabricAdapter.ts';
+
+function sanitizeJobSnap(snap: any) {
+  if (!snap || typeof snap !== 'object') return snap;
+  if (!snap.result || typeof snap.result !== 'object' || !snap.result.aiSynthesis) return snap;
+  return {
+    ...snap,
+    result: {
+      ...snap.result,
+      aiSynthesis: sanitizePublicAiSynthesis(snap.result.aiSynthesis),
+    },
+  };
+}
 import { cadfabricRpc } from './server/cadfabricRpc.ts';
 import { ProjectRepository } from './server/projectRepository.ts';
 import { SqliteStore } from './server/sqliteStore.ts';
@@ -1839,7 +1852,7 @@ async function startServer() {
         rev: result.rev || 'rev1',
         houseTypeId: result.houseTypeId,
         glbUrl: bundle?.assets?.glbUrl || null,
-        aiSynthesis: result.aiSynthesis || bundle?.aiSynthesis || null,
+        aiSynthesis: sanitizePublicAiSynthesis(result.aiSynthesis) || bundle?.aiSynthesis || null,
         bundle,
       });
     } catch (err) {
@@ -2836,12 +2849,13 @@ async function startServer() {
     const pid = job.projectId || job.result?.projectId;
     const rev = job.rev || job.result?.rev || 'rev1';
     const bundle = job.status === 'done' && pid ? buildCadFabricPresentationBundle(pid, rev) : null;
+    const cleanJob = sanitizeJobSnap(job);
     res.json({
       ok: true,
-      ...job,
+      ...cleanJob,
       projectId: pid,
       rev,
-      aiSynthesis: job.result?.aiSynthesis || bundle?.aiSynthesis || null,
+      aiSynthesis: sanitizePublicAiSynthesis(job.result?.aiSynthesis) || bundle?.aiSynthesis || null,
       bundle,
     });
   });
@@ -2866,19 +2880,20 @@ async function startServer() {
     const emitBundleIfDone = (snap: any) => {
       const pid = snap.projectId || snap.result?.projectId;
       const rev = snap.rev || snap.result?.rev || 'rev1';
+      const cleanSnap = sanitizeJobSnap(snap);
       if (snap.status === 'done' && pid) {
         const bundle = buildCadFabricPresentationBundle(pid, rev);
         sendEv({
-          ...snap,
+          ...cleanSnap,
           projectId: pid,
           rev,
           done: true,
-          aiSynthesis: snap.result?.aiSynthesis || bundle?.aiSynthesis || null,
+          aiSynthesis: sanitizePublicAiSynthesis(snap.result?.aiSynthesis) || bundle?.aiSynthesis || null,
           bundle,
         });
         res.end();
       } else if (snap.status === 'done') {
-        sendEv({ ...snap, done: true, aiSynthesis: snap.result?.aiSynthesis || null });
+        sendEv({ ...cleanSnap, done: true, aiSynthesis: sanitizePublicAiSynthesis(snap.result?.aiSynthesis) });
         res.end();
       } else if (snap.status === 'error') {
         sendEv({ ...snap, done: true });
