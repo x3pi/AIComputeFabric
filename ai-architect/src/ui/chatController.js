@@ -103,7 +103,11 @@ export function initChatController(els, showcaseController, onStartDesign) {
     if (!els.chatZone || !els.spatialStage || !els.workspaceChatDock) return;
     const st = architectStore.getState();
     const isDesktop = window.innerWidth >= 1024;
-    const isFloatingDesignBar = st.viewMode === 'workspace' && Boolean(st.designMode) && !st.chatDrawerOpen;
+    const isFloatingDesignBar =
+      st.viewMode === 'workspace' &&
+      st.activeTopNav === 'chat' &&
+      Boolean(st.designMode) &&
+      !st.chatDrawerOpen;
     const shouldDockInLeftShell =
       st.viewMode === 'workspace' && isDesktop && !isFloatingDesignBar;
 

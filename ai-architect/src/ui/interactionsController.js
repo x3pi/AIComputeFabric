@@ -347,6 +347,10 @@ export function initInteractionsController(els, showcaseController) {
 
   // Header account button (`👤 vip` / `👤 Đăng nhập`) -> opens dedicated Tài khoản hub cleanly from Home or Workspace
   els.btnAuth.addEventListener('click', () => {
+    const st = architectStore.getState();
+    if (st.viewMode === 'workspace' && st.activeTopNav === 'account') {
+      return;
+    }
     architectStore.setState({
       viewMode: 'workspace',
       activeTopNav: 'account',

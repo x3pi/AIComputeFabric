@@ -1807,6 +1807,7 @@ textarea {
 }
 
 .ws-nav-pill {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -1823,6 +1824,11 @@ textarea {
   transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
 }
 
+.ws-nav-pill:focus-visible {
+  outline: 2px solid var(--color-champagne);
+  outline-offset: 2px;
+}
+
 .ws-nav-pill svg {
   width: 14px;
   height: 14px;
@@ -1834,11 +1840,30 @@ textarea {
   color: var(--color-pearl);
 }
 
-.ws-nav-pill.is-active {
+.ws-nav-pill.is-active,
+.ws-nav-pill[aria-current="page"] {
   border-color: rgba(244, 217, 174, 0.72);
   background: linear-gradient(145deg, rgba(244, 217, 174, 0.28), rgba(212, 194, 173, 0.16));
   color: var(--color-pearl);
   box-shadow: 0 0 18px rgba(244, 217, 174, 0.26);
+}
+
+.ws-nav-pill.has-live-activity::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-champagne);
+  box-shadow: 0 0 8px rgba(244, 217, 174, 0.85);
+  flex-shrink: 0;
+}
+
+@media (forced-colors: active) {
+  .ws-nav-pill.is-active,
+  .ws-nav-pill[aria-current="page"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 .spatial-app.is-workspace .ws-credit-pill {
@@ -2269,6 +2294,12 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 
+.ws-stage-num.is-overlay-badge {
+  background: rgba(247, 245, 240, 0.12);
+  border-color: rgba(247, 245, 240, 0.34);
+  color: var(--color-pearl);
+}
+
 .ws-stage-title {
   font-family: var(--font-display);
   font-size: 14px;
@@ -2314,10 +2345,53 @@ textarea {
   font-weight: 700;
 }
 
+.ws-view-tabs[hidden],
+.ws-view-tab[hidden],
+.ws-right-tools[hidden],
+.ws-return-design-btn[hidden],
+.stage-progress-bar[hidden] {
+  display: none;
+}
+
 .ws-right-tools {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.spatial-app.is-top-nav-overlay .ws-right-tools [data-ws-undo],
+.spatial-app.is-top-nav-overlay .ws-right-tools [data-ws-redo],
+.spatial-app.is-top-nav-overlay .ws-right-tools [data-save-version],
+.spatial-app.is-top-nav-overlay .ws-right-tools #btn-toggle-design-mode,
+.spatial-app.is-top-nav-overlay .ws-right-tools #btn-toggle-chat-drawer {
+  display: none;
+}
+
+.ws-return-design-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 217, 174, 0.52);
+  background: linear-gradient(145deg, rgba(244, 217, 174, 0.22), rgba(80, 90, 100, 0.42));
+  color: var(--color-pearl);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.ws-return-design-btn:hover {
+  border-color: rgba(244, 217, 174, 0.85);
+  background: linear-gradient(145deg, rgba(244, 217, 174, 0.32), rgba(80, 90, 100, 0.52));
+}
+
+.ws-return-design-btn:focus-visible {
+  outline: 2px solid var(--color-champagne);
+  outline-offset: 2px;
 }
 
 .ws-sync-banner {
@@ -2369,6 +2443,20 @@ textarea {
   background: rgba(58, 67, 76, 0.64);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+  transition: opacity 180ms ease;
+}
+
+.stage-progress-bar.is-overlay-inactive {
+  opacity: 0.64;
+}
+
+.stage-progress-bar.is-overlay-inactive:hover,
+.stage-progress-bar.is-overlay-inactive:focus-within {
+  opacity: 1;
+}
+
+.stage-progress-bar.is-overlay-inactive .progress-rail-glow {
+  opacity: 0.4;
 }
 
 .progress-rail-wrap {
@@ -2467,6 +2555,17 @@ textarea {
   color: #2b323a;
   transform: scale(1.12);
   box-shadow: 0 0 18px rgba(244, 217, 174, 0.92);
+}
+
+.progress-stage-node.is-paused-current .progress-dot {
+  border-color: rgba(244, 217, 174, 0.9);
+  background: rgba(244, 217, 174, 0.2);
+  color: var(--color-champagne);
+  box-shadow: 0 0 0 3px rgba(244, 217, 174, 0.14);
+}
+
+.progress-stage-node.is-paused-current .progress-label {
+  color: rgba(244, 217, 174, 0.92);
 }
 
 .progress-stage-node.is-stale .progress-dot {
@@ -4678,7 +4777,13 @@ textarea {
     gap: 6px;
   }
 
-  .ws-stage-title {
+  .ws-stage-num.is-overlay-badge {
+  background: rgba(247, 245, 240, 0.12);
+  border-color: rgba(247, 245, 240, 0.34);
+  color: var(--color-pearl);
+}
+
+.ws-stage-title {
     font-size: 13px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -12314,4 +12419,21 @@ body,
 .doc-tech-dossier-grid strong {
   font-size: 13px;
   color: var(--color-champagne);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes wsViewEnter {
+    from {
+      opacity: 0;
+      translate: 0 6px;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+
+  .ws-stage-content.ws-view-enter {
+    animation: wsViewEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
 }

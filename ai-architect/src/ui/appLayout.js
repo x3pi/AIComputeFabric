@@ -32,7 +32,7 @@ export function mountHomepageLayout(rootEl) {
 
         <!-- Center Glass Navigation Pill (visible in Workspace mode) -->
         <nav class="ws-top-nav" id="ws-top-nav" aria-label="Điều hướng không gian làm việc">
-          <button type="button" class="ws-nav-pill is-active" data-ws-nav="chat">
+          <button type="button" class="ws-nav-pill is-active" data-ws-nav="chat" aria-current="page">
             ${ICONS.chatBubble} <span>Chat thiết kế</span>
           </button>
           <button type="button" class="ws-nav-pill" data-ws-nav="templates">
@@ -193,6 +193,16 @@ export function mountHomepageLayout(rootEl) {
               >
                 ${ICONS.expand}
                 <span>Design Mode</span>
+              </button>
+              <button
+                type="button"
+                class="ws-return-design-btn"
+                id="btn-return-to-design"
+                data-ws-nav="chat"
+                hidden
+                title="Quay lại giai đoạn thiết kế đang mở"
+              >
+                ← Quay lại thiết kế
               </button>
             </div>
           </div>
@@ -396,6 +406,8 @@ export function mountHomepageLayout(rootEl) {
     wsDocPreviewModal: rootEl.querySelector('#ws-doc-preview-modal'),
     btnToggleDesignMode: rootEl.querySelector('#btn-toggle-design-mode'),
     btnToggleChatDrawer: rootEl.querySelector('#btn-toggle-chat-drawer'),
+    btnReturnToDesign: rootEl.querySelector('#btn-return-to-design'),
+    wsRightTools: rootEl.querySelector('.ws-right-tools'),
     studio3DShell: rootEl.querySelector('#studio-3d-shell'),
     studioWebglMount: rootEl.querySelector('#studio-webgl-mount'),
     studioPenCanvas: rootEl.querySelector('#studio-pen-canvas'),

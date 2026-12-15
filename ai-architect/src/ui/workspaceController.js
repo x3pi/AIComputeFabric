@@ -112,6 +112,29 @@ import {
 
 const STUDIO_3D_STAGES = [2, 3, 5, 7, 8, 9];
 
+const TOP_NAV_META = {
+  templates: {
+    badge: 'Thư viện',
+    title: 'Mẫu nhà',
+    tools: 'Áp dụng nhanh vào dự án hiện tại',
+  },
+  projects: {
+    badge: 'Quản lý',
+    title: 'Dự án của tôi',
+    tools: 'Danh sách hồ sơ theo tài khoản',
+  },
+  versions: {
+    badge: 'Lịch sử',
+    title: 'Phiên bản',
+    tools: 'So sánh & khôi phục Revision BIM',
+  },
+  account: {
+    badge: 'Thành viên',
+    title: 'Tài khoản',
+    tools: 'Hồ sơ, xác thực & tín dụng AI',
+  },
+};
+
 const getAllowedViewTabsForStage = (state) => {
   if (state.currentStage === 2 && state.exterior?.phase === '3d') {
     return ['3d', 'image'];
@@ -167,7 +190,7 @@ export function initWorkspaceController(els, showcaseController) {
   let cadWorkspaceInstance = null;
   let stage4StudioInstance = null;
   let activeCadSessionKey = null;
-  let lastRenderedStageForScroll = null;
+  let lastRenderedViewKey = null;
 
   window.addEventListener('stage4:chat-edit', (event) => {
     const text = event.detail?.text;
@@ -914,9 +937,28 @@ export function initWorkspaceController(els, showcaseController) {
   const renderTopWorkspaceBar = (state) => {
     if (!els.workspaceTopNav || !els.workspaceCreditVal) return;
 
+    const stageMeta = WORKFLOW_STAGES[state.currentStage - 1];
+    const isOverlayMode = state.activeTopNav !== 'chat';
+
     els.workspaceTopNav.querySelectorAll('[data-ws-nav]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.wsNav === state.activeTopNav);
+      const isActive = btn.dataset.wsNav === state.activeTopNav;
+      btn.classList.toggle('is-active', isActive);
+      if (isActive) {
+        btn.setAttribute('aria-current', 'page');
+      } else {
+        btn.removeAttribute('aria-current');
+      }
+      if (btn.dataset.wsNav === 'chat') {
+        btn.classList.toggle('has-live-activity', isOverlayMode && state.stageMode === 'designing');
+      }
     });
+
+    if (els.btnReturnToDesign) {
+      els.btnReturnToDesign.hidden = !isOverlayMode;
+      if (isOverlayMode && stageMeta) {
+        els.btnReturnToDesign.textContent = `← GĐ ${stageMeta.code}/10 · ${stageMeta.shortTitle}`;
+      }
+    }
 
     const isRegistered = Boolean(state.account?.isRegistered);
     const creditCount = Math.max(0, Math.round(Number(state.credits) || 0));
@@ -942,17 +984,17 @@ export function initWorkspaceController(els, showcaseController) {
     }
 
     if (els.workspaceLeftHeaderTitle) {
-      const stageMeta = WORKFLOW_STAGES[state.currentStage - 1];
       els.workspaceLeftHeaderTitle.textContent = state.projectTitle;
       els.workspaceLeftHeaderSub.textContent = `Dự án #${state.projectCode} · GĐ ${stageMeta.code}/10: ${stageMeta.title}`;
     }
 
     if (els.btnToggleDesignMode) {
-      els.btnToggleDesignMode.classList.toggle('is-active', Boolean(state.designMode));
-      els.btnToggleDesignMode.title = state.designMode
+      const designActive = Boolean(state.designMode && !isOverlayMode);
+      els.btnToggleDesignMode.classList.toggle('is-active', designActive);
+      els.btnToggleDesignMode.title = designActive
         ? 'Thu nhỏ về bố cục chuẩn'
         : 'Phóng to vùng thiết kế';
-      els.btnToggleDesignMode.innerHTML = state.designMode
+      els.btnToggleDesignMode.innerHTML = designActive
         ? `${ICONS.compress}<span>Thu nhỏ</span>`
         : `${ICONS.expand}<span>Phóng to</span>`;
     }
@@ -971,6 +1013,8 @@ export function initWorkspaceController(els, showcaseController) {
     if (!els.stageProgressBar) return;
     const pct = ((state.currentStage - 1) / (WORKFLOW_STAGES.length - 1)) * 100;
     const isAuthed = architectStore.isAuthenticated();
+    const isOverlayMode = state.activeTopNav !== 'chat';
+    els.stageProgressBar.classList.toggle('is-overlay-inactive', isOverlayMode);
 
     els.stageProgressBar.innerHTML = `
       <div class="progress-rail-wrap">
@@ -978,21 +1022,26 @@ export function initWorkspaceController(els, showcaseController) {
         <div class="progress-rail-glow" style="width:${pct}%"></div>
         <div class="progress-nodes-row">
           ${WORKFLOW_STAGES.map((st) => {
-            const isActive = st.id === state.currentStage;
+            const isActive = st.id === state.currentStage && !isOverlayMode;
+            const isPausedCurrent = st.id === state.currentStage && isOverlayMode;
             const isDone = state.completedStages.includes(st.id);
             const isStale = state.staleStages.includes(st.id);
             const isLocked = st.id >= 3 && !isAuthed;
             const lockHint = isLocked ? ' · Đăng nhập để mở khóa' : '';
+            const nodeTitle = isPausedCurrent
+              ? `Quay lại ${st.code}. ${st.title}`
+              : `${st.code}. ${st.title} (${st.refTools})${lockHint}`;
             return `
               <button
                 type="button"
-                class="progress-stage-node ${isActive ? 'is-active' : ''} ${isDone && !isLocked ? 'is-done' : ''} ${isStale ? 'is-stale' : ''} ${isLocked ? 'is-locked' : ''}"
+                class="progress-stage-node ${isActive ? 'is-active' : ''} ${isPausedCurrent ? 'is-paused-current' : ''} ${isDone && !isLocked ? 'is-done' : ''} ${isStale ? 'is-stale' : ''} ${isLocked ? 'is-locked' : ''}"
                 data-go-stage="${st.id}"
+                ${isActive ? 'aria-current="step"' : ''}
                 aria-label="${st.code}. ${st.title}${lockHint}"
-                title="${st.code}. ${st.title} (${st.refTools})${lockHint}"
+                title="${nodeTitle}"
               >
                 <span class="progress-dot">
-                  ${isDone && !isActive && !isLocked ? ICONS.check : st.code}
+                  ${isDone && !isActive && !isPausedCurrent && !isLocked ? ICONS.check : st.code}
                   ${isLocked ? `<span class="progress-lock-badge" aria-hidden="true">${ICONS.lock}</span>` : ''}
                 </span>
                 <span class="progress-label">${st.shortTitle}</span>
@@ -1404,33 +1453,48 @@ export function initWorkspaceController(els, showcaseController) {
     }
 
     const stageMeta = WORKFLOW_STAGES[state.currentStage - 1];
+    const isOverlayMode = state.viewMode === 'workspace' && state.activeTopNav !== 'chat';
+    els.app.classList.toggle('is-top-nav-overlay', isOverlayMode);
 
-    // Right view mode pills — strictly scoped to current bottom stage (zero overlap with 10-stage workflow)
+    // Right view mode pills — strictly scoped to current bottom stage & hidden on top-nav overlays
     if (els.wsViewTabs) {
-      const allowedViewTabs = getAllowedViewTabsForStage(state);
-      els.wsViewTabs.hidden = allowedViewTabs.length < 2;
-      const effectiveTab = allowedViewTabs.includes(state.rightViewTab)
-        ? state.rightViewTab
-        : allowedViewTabs[0] || stageMeta.defaultTab;
-      els.wsViewTabs.querySelectorAll('[data-view-tab]').forEach((btn) => {
-        const t = btn.dataset.viewTab;
-        btn.hidden = !allowedViewTabs.includes(t);
-        btn.classList.toggle('is-active', t === effectiveTab);
-      });
+      if (isOverlayMode) {
+        els.wsViewTabs.hidden = true;
+      } else {
+        const allowedViewTabs = getAllowedViewTabsForStage(state);
+        els.wsViewTabs.hidden = allowedViewTabs.length < 2;
+        const effectiveTab = allowedViewTabs.includes(state.rightViewTab)
+          ? state.rightViewTab
+          : allowedViewTabs[0] || stageMeta.defaultTab;
+        els.wsViewTabs.querySelectorAll('[data-view-tab]').forEach((btn) => {
+          const t = btn.dataset.viewTab;
+          btn.hidden = !allowedViewTabs.includes(t);
+          btn.classList.toggle('is-active', t === effectiveTab);
+        });
+      }
     }
 
-    // Stage badge in workspace header
+    // Stage badge in workspace header (shows active top-menu hub meta in overlay views)
     if (els.wsStageBadge) {
-      els.wsStageBadge.innerHTML = `
-        <span class="ws-stage-num">${stageMeta.code}/10</span>
-        <span class="ws-stage-title">${escapeHtml(stageMeta.title)}</span>
-        <span class="ws-stage-tools">${escapeHtml(stageMeta.refTools)}</span>
-      `;
+      const overlayMeta = isOverlayMode ? TOP_NAV_META[state.activeTopNav] : null;
+      if (overlayMeta) {
+        els.wsStageBadge.innerHTML = `
+          <span class="ws-stage-num is-overlay-badge">${escapeHtml(overlayMeta.badge)}</span>
+          <span class="ws-stage-title">${escapeHtml(overlayMeta.title)}</span>
+          <span class="ws-stage-tools">${escapeHtml(overlayMeta.tools)}</span>
+        `;
+      } else {
+        els.wsStageBadge.innerHTML = `
+          <span class="ws-stage-num">${stageMeta.code}/10</span>
+          <span class="ws-stage-title">${escapeHtml(stageMeta.title)}</span>
+          <span class="ws-stage-tools">${escapeHtml(stageMeta.refTools)}</span>
+        `;
+      }
     }
 
     // Cross-stage sync warning banner
     if (els.wsSyncBanner) {
-      if (state.staleStages.length > 0 && state.stageMode === 'editing') {
+      if (!isOverlayMode && state.staleStages.length > 0 && state.stageMode === 'editing') {
         const listText = state.staleStages.map((n) => `GĐ ${String(n).padStart(2, '0')}`).join(', ');
         els.wsSyncBanner.hidden = false;
         els.wsSyncBanner.innerHTML = `
@@ -1579,8 +1643,9 @@ export function initWorkspaceController(els, showcaseController) {
     if (!isStage01ChatFirst) {
       lastS1CinemaSig = null;
     }
-    els.app.classList.toggle('is-design-mode', Boolean(state.designMode));
-    els.app.classList.toggle('is-chat-drawer-open', Boolean(state.designMode && state.chatDrawerOpen));
+    const isDesignModeEffective = Boolean(state.designMode && state.activeTopNav === 'chat');
+    els.app.classList.toggle('is-design-mode', isDesignModeEffective);
+    els.app.classList.toggle('is-chat-drawer-open', Boolean(isDesignModeEffective && state.chatDrawerOpen));
 
     const isAwaitingServerBuild =
       state.viewMode === 'workspace' &&
@@ -1759,7 +1824,7 @@ export function initWorkspaceController(els, showcaseController) {
 
         if (
           !wasStudio3DVisible ||
-          wasDesignMode !== Boolean(state.designMode) ||
+          wasDesignMode !== isDesignModeEffective ||
           wasStage3FinancialHud !== isStage3FinancialHud
         ) {
           window.requestAnimationFrame(() => {
@@ -1783,13 +1848,13 @@ export function initWorkspaceController(els, showcaseController) {
     }
 
     wasStudio3DVisible = is3DStudioVisible;
-    wasDesignMode = Boolean(state.designMode);
+    wasDesignMode = isDesignModeEffective;
     wasStage3FinancialHud = isStage3FinancialHud;
 
     // Hide lower stage content during live 3D AI construction (full-viewport WebGL showcase)
     // and also in Expanded Design Mode on 3D stages so the house is completely unobstructed.
     const hideStageContent =
-      is3DStudioVisible && (state.stageMode === 'designing' || Boolean(state.designMode));
+      is3DStudioVisible && (state.stageMode === 'designing' || isDesignModeEffective);
 
     els.wsStageContent.hidden = hideStageContent;
     if (hideStageContent) {
@@ -1937,10 +2002,17 @@ export function initWorkspaceController(els, showcaseController) {
       applyAutoFitArchitecturalImages(els.wsStageContent);
       hydrateDesignTemplateThumbs(els.wsStageContent);
     }
-    if (lastRenderedStageForScroll !== state.currentStage && els.wsStageContent && !els.wsStageContent.hidden) {
+    const viewKey = `${state.activeTopNav}:${state.currentStage}`;
+    const viewChanged = lastRenderedViewKey !== null && lastRenderedViewKey !== viewKey;
+    if (viewChanged && els.wsStageContent && !els.wsStageContent.hidden) {
       els.wsStageContent.scrollTop = 0;
+      if (!reducedMotionQuery.matches) {
+        els.wsStageContent.classList.remove('ws-view-enter');
+        void els.wsStageContent.offsetWidth;
+        els.wsStageContent.classList.add('ws-view-enter');
+      }
     }
-    lastRenderedStageForScroll = state.currentStage;
+    lastRenderedViewKey = viewKey;
     renderGlowingProgressBar(state);
     cadfabricPresenter.syncDock();
   };
@@ -2540,6 +2612,9 @@ export function initWorkspaceController(els, showcaseController) {
     // Compact credit badge or top credit pill -> opens inline top-up or inline auth in chat
     if (target.closest('#chat-credit-badge') || target.closest('#ws-credit-pill')) {
       const st = architectStore.getState();
+      if (st.designMode && st.activeTopNav === 'chat' && !st.chatDrawerOpen) {
+        architectStore.setState({ chatDrawerOpen: true });
+      }
       if (!st.account?.isRegistered) {
         architectStore.postInlineAuthCard('register');
         window.requestAnimationFrame(() => {
@@ -2861,10 +2936,17 @@ export function initWorkspaceController(els, showcaseController) {
       return;
     }
 
-    // Top Nav (Chat / Templates / Projects / Versions)
+    // Top Nav (Chat / Templates / Projects / Versions / Account)
     const wsNavBtn = target.closest('[data-ws-nav]');
     if (wsNavBtn) {
       const nextNav = wsNavBtn.dataset.wsNav;
+      const curState = architectStore.getState();
+      if (!nextNav || curState.activeTopNav === nextNav) {
+        if (curState.isMenuOpen || curState.isAuthOpen) {
+          architectStore.setState({ isMenuOpen: false, isAuthOpen: false });
+        }
+        return;
+      }
       if (nextNav === 'projects') {
         architectStore.refreshSavedProjects();
         cadfabricPresenter.ensureProjectsCatalog().then(() => {
@@ -2885,7 +2967,7 @@ export function initWorkspaceController(els, showcaseController) {
           }
         });
       }
-      architectStore.setState({ activeTopNav: nextNav });
+      architectStore.setState({ activeTopNav: nextNav, isMenuOpen: false, isAuthOpen: false });
       return;
     }
 
@@ -3158,6 +3240,10 @@ export function initWorkspaceController(els, showcaseController) {
       if (goStageBtn.disabled) return;
       const stId = Number(goStageBtn.dataset.goStage);
       const curState = architectStore.getState();
+      if (curState.currentStage === stId && curState.activeTopNav !== 'chat') {
+        architectStore.setState({ activeTopNav: 'chat', isMenuOpen: false, isAuthOpen: false });
+        return;
+      }
       if (
         curState.currentStage === stId &&
         curState.activeTopNav === 'chat' &&
@@ -3166,6 +3252,9 @@ export function initWorkspaceController(els, showcaseController) {
         return;
       }
       if (stId >= 3 && !architectStore.isAuthenticated()) {
+        if (curState.activeTopNav !== 'chat') {
+          architectStore.setState({ activeTopNav: 'chat', isMenuOpen: false, isAuthOpen: false });
+        }
         aiStageRunner.goToStage(stId);
         return;
       }
