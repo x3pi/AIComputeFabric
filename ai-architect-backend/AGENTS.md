@@ -41,7 +41,7 @@ Standalone Python OpenBIM (`IfcOpenShell`), GLB 2.0, OCCT B-Rep (`build123d`), Q
 | `arch/rpc_handlers/` | 8 domain RPC handler modules (`projects`, `interior_archviz`, `structure_mep_boq`, `revisions_history_tx`, `bim_cad_spatial`, `multimodal_dxf`, `gauntlet_handover`, `admin`) + collision-checked `RPC_HANDLERS` (78 commands) |
 | `arch/sovereign_templates/` | Standalone Blender 4.2 template scripts (`scene_core.py`, `mod_01_structure.py`, `mod_02_facade.py`, `mod_03_materials.py`, `mod_04_landscape_legacy.py`, `mod_04a_interior.py`, `mod_04b_landscape.py`, `render_scene.py`) loaded by `sovereign_agent_studio.py` |
 | `arch/archviz/` | Photoreal ArchViz engine (`blender_archviz.py`, `director.py`, `pipeline.py`, `photoreal.py`, `qa.py`, `scene_manifest.py`, `asset_search.py`, `asset_normalizer.py`, `registry.py`, `vault.py`, `viewer_glb.py`, `look_target.py`, `health.py`, `postfx.py`) |
-| `arch/kit/` | Parametric mesh & Agent-First kit (`meshplan.py`, `wall_opening.py`, `profiles.py`, `mesh_qa.py`, `blender_io.py`, `rules.py`, `ab_wall_demo.py`, `louver_system.py` Auto Lam, `vn_smart_roof.py` Mái Nhật/Thái/Mansard) |
+| `arch/kit/` | Parametric mesh & Agent-First kit (`meshplan.py`, `wall_opening.py`, `profiles.py`, `mesh_qa.py`, `blender_io.py`, `rules.py`, `ab_wall_demo.py`, `louver_system.py` Auto Lam, `vn_smart_roof.py` Mái Nhật/Thái/Mansard, `chat_router.py` flexible NL router) |
 | `arch/studio/` | Multi-role coordination runner (`runner.py`, `tools.py`) |
 | `arch/subsystems/` | Composable MEP/safety subsystems (`registry.py`, `backup_ats_ups.py`, `elv_network_cctv.py`, `fire_alarm_exit.py`, `grease_trap_booster.py`, `hvac_exhaust.py`, `lightning_earthing.py`, `universal_elderly_access.py`) |
 

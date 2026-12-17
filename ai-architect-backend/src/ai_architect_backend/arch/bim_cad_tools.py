@@ -753,7 +753,9 @@ def parse_text_to_bim_cad_tools(
         calls.append({"tool": "create_arch_opening", "params": p})
         summaries.append(f"Cửa vòm cong {sid}")
 
-    if any(k in n for k in ("lam go", "lam chan nang", "lam 3d", "louver", "he lam")):
+    if any(k in n for k in ("lam go", "lam chan nang", "lam 3d", "louver", "he lam")) and not any(
+        b in n for b in ("bo lam", "xoa lam", "go lam", "thao lam", "khong lam lam", "bo he lam", "xoa he lam")
+    ):
         sid = _extract_storey_id(n, spec, "F2")
         m_cnt = re.search(r"(\d+)\s*(?:thanh|lam)", n)
         p = {

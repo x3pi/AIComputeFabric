@@ -21,6 +21,10 @@ def _collect_lock_candidates(ops: list[dict], extra: dict[str, Any], bim_cad_par
     for sop in extra.get("space_ops") or []:
         tid = sop.get("space_id") or "spaces"
         lock_candidates.append({"op": "update_element", "target_id": tid})
+    for kc in extra.get("parametric_kit_calls") or []:
+        kt = str(kc.get("tool") or "")
+        pid = "roof" if "roof" in kt else "facade"
+        lock_candidates.append({"op": "set_part_material", "part_id": pid, "target_id": pid})
     for tc in bim_cad_parsed.get("tool_calls") or []:
         tname = str(tc.get("tool") or "")
         p = tc.get("params") or {}
@@ -56,6 +60,8 @@ def classify_edit_severity(
         reasons.append("Đổi gói vật tư & đơn giá")
     if extra.get("plan_updates"):
         reasons.append("Thay đổi cấu hình kiến trúc / mái / mặt tiền")
+    if any(str(kc.get("tool") or "") == "bim_build_vn_smart_roof" for kc in (extra.get("parametric_kit_calls") or [])):
+        reasons.append("Dựng mái nhà Việt tham số (ngói & khung vì kèo thép)")
 
     for op in ops or []:
         op_name = str(op.get("op") or "")
@@ -154,6 +160,14 @@ def _simulate_chat_edits_in_memory(
     if extra.get("space_ops"):
         notes.extend(aa_chat_nlp._apply_space_ops(sim, extra["space_ops"]))
 
+    kit_calls = list(extra.get("parametric_kit_calls") or [])
+    if kit_calls:
+        from .kit import chat_router
+
+        sim, kit_notes, kit_metrics = chat_router.apply_parametric_kit_calls_in_memory(sim, kit_calls)
+        notes.extend(kit_notes)
+        extra_metrics.update(kit_metrics)
+
     if "tier_id" in extra:
         norm_tier = budget_autofit._UI_TIER_MAP.get(str(extra["tier_id"]).lower(), "standard")
         sim = apply_material_tier(sim, norm_tier)
@@ -199,6 +213,7 @@ def preview_chat_transaction(
     from . import aa_chat_nlp, arch_checks, bim_cad_tools, engine as E
     from .cost_vn import estimate_project_cost
     from .flow_locks import locked_ops, set_lock
+    from .kit import chat_router
     from .qto_engine import compute_project_qto
 
     spec, _ = E.load_spec(project_dir, rev)
@@ -208,12 +223,17 @@ def preview_chat_transaction(
         ai_res = aa_chat_nlp._parse_with_chat_fast_ai(project_dir, spec, rev, message, stage_id)
 
     ops, extra = aa_chat_nlp._merge_rule_and_ai(rule_ops, rule_extra, ai_res)
-    bim_cad_parsed = bim_cad_tools.parse_text_to_bim_cad_tools(message, spec, target_guid=target_guid)
+    kit_calls = list(extra.get("parametric_kit_calls") or [])
+    bim_cad_parsed = chat_router.filter_conflicting_bim_cad_parsed(
+        bim_cad_tools.parse_text_to_bim_cad_tools(message, spec, target_guid=target_guid),
+        kit_calls,
+    )
 
     has_any_edit = bool(
         ops
         or extra.get("plan_updates")
         or extra.get("space_ops")
+        or kit_calls
         or bim_cad_parsed.get("matched")
         or any(k in extra for k in ("bim_params", "target_floors", "has_pool", "has_pergola", "tier_id", "lock_cmd", "spatial_repair"))
     )
@@ -228,7 +248,7 @@ def preview_chat_transaction(
             "replyVi": ai_reply or "Đã kiểm tra dữ liệu hồ sơ OpenBIM hiện tại.",
         }
 
-    if "lock_cmd" in extra and not ops and not extra.get("plan_updates") and not extra.get("space_ops") and not bim_cad_parsed.get("matched"):
+    if "lock_cmd" in extra and not ops and not extra.get("plan_updates") and not extra.get("space_ops") and not kit_calls and not bim_cad_parsed.get("matched"):
         lc = extra["lock_cmd"]
         set_lock(project_dir, str(lc["elementId"]), by="Chat AI Architect", note=message[:80], unlock=not bool(lc["locked"]))
         act_lbl = "Đã khóa phần tử" if lc["locked"] else "Đã mở khóa phần tử"
@@ -299,7 +319,7 @@ def preview_chat_transaction(
         "deltaGfaM2": delta_gfa_m2,
         **extra_metrics,
     }
-    tool_calls = list(bim_cad_parsed.get("tool_calls") or [])
+    tool_calls = list(kit_calls) + list(bim_cad_parsed.get("tool_calls") or [])
     for op in ops:
         tool_calls.append({"tool": f"spec:{op.get('op')}", "params": op})
 
@@ -337,6 +357,7 @@ def preview_chat_transaction(
         "severityReasons": severity_reasons,
         "diffSummary": diff_notes,
         "appliedOps": ops,
+        "parametricKitApplied": kit_calls,
         "metrics": metrics_payload,
         "qa": qa_summary,
         "replyVi": preview_reply,
@@ -487,4 +508,5 @@ def execute_safe_chat_command(
     applied["autoApplied"] = True
     applied["requiresConfirm"] = False
     applied["severity"] = prev.get("severity") or "minor"
+    applied["parametricKitApplied"] = prev.get("parametricKitApplied") or []
     return applied

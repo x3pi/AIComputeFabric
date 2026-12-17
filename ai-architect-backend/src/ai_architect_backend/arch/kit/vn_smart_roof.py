@@ -34,9 +34,9 @@ _ROOF_DEFAULTS: dict[str, dict[str, Any]] = {
 
 def _normalize_roof_style(raw: str | None) -> str:
     s = str(raw or "mai_nhat").strip().lower()
-    if any(k in s for k in ("thai", "thái")):
+    if any(k in s for k in ("thai", "thái", "chữ a", "chu a", "chóp", "chop", "dốc cao", "doc cao", "gable")):
         return "mai_thai"
-    if any(k in s for k in ("mansard", "tân cổ", "tan co")):
+    if any(k in s for k in ("mansard", "tân cổ", "tan co", "vương miện", "vuong mien")):
         return "mansard"
     return "mai_nhat"
 

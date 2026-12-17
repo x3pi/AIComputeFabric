@@ -10,6 +10,7 @@ from . import aa_house_types, aa_steps, aa_style_planner, aa_template_3d, bim_pa
 from .cost_vn import estimate_project_cost, export_cost_deliverables
 from .flow_io import _write_json
 from .flow_locks import load_locks, locked_ops, set_lock
+from .kit import chat_router
 from .qto_engine import compute_project_qto
 from .spec_schema import deterministic_ifc_guid
 
@@ -126,27 +127,33 @@ def _parse_ops_from_vietnamese(message: str, spec: dict) -> tuple[list[dict], di
     plan_updates: dict[str, Any] = {}
     space_ops: list[dict[str, Any]] = []
 
-    # 1. Roof type changes
-    if "mai nhat" in n:
-        ops.append({"op": "set_roof_type", "roof_type": "Mái Nhật", "roof_slope_deg": 28})
-        plan_updates["roof_kind"] = "japanese"
-        plan_updates["roof_slope_deg"] = 28
-    elif "mai thai" in n:
-        ops.append({"op": "set_roof_type", "roof_type": "Mái Thái", "roof_slope_deg": 35})
-        plan_updates["roof_kind"] = "thai"
-        plan_updates["roof_slope_deg"] = 35
-    elif "mai bang" in n:
-        ops.append({"op": "set_roof_type", "roof_type": "Mái bằng", "roof_slope_deg": 2})
-        plan_updates["roof_kind"] = "flat"
-        plan_updates["roof_slope_deg"] = 2
-    elif "mai ngói" in raw.lower() or "mai ngoi" in n or "mai lech" in n or "mai chu a" in n:
-        ops.append({"op": "set_roof_type", "roof_type": "Mái ngói dốc", "roof_slope_deg": 30})
-        plan_updates["roof_kind"] = "gable"
-        plan_updates["roof_slope_deg"] = 30
-    elif "mansard" in n or "vuong mien" in n:
-        ops.append({"op": "set_roof_type", "roof_type": "Mái Mansard", "roof_slope_deg": 32})
-        plan_updates["roof_kind"] = "mansard"
-        plan_updates["roof_slope_deg"] = 32
+    kit_calls = chat_router.parse_parametric_kit_from_text(raw, spec)
+    kit_tools = {str(c.get("tool") or "") for c in kit_calls}
+    has_kit_roof = "bim_build_vn_smart_roof" in kit_tools
+    has_kit_louver = bool(kit_tools & {"bim_add_louver_system", "bim_remove_louver_system"})
+
+    # 1. Roof type changes (skip legacy set_roof_type when VN Smart Roof kit handles mai_nhat/mai_thai/mansard)
+    if not has_kit_roof:
+        if "mai nhat" in n:
+            ops.append({"op": "set_roof_type", "roof_type": "Mái Nhật", "roof_slope_deg": 28})
+            plan_updates["roof_kind"] = "japanese"
+            plan_updates["roof_slope_deg"] = 28
+        elif "mai thai" in n:
+            ops.append({"op": "set_roof_type", "roof_type": "Mái Thái", "roof_slope_deg": 35})
+            plan_updates["roof_kind"] = "thai"
+            plan_updates["roof_slope_deg"] = 35
+        elif "mai bang" in n:
+            ops.append({"op": "set_roof_type", "roof_type": "Mái bằng", "roof_slope_deg": 2})
+            plan_updates["roof_kind"] = "flat"
+            plan_updates["roof_slope_deg"] = 2
+        elif "mai ngói" in raw.lower() or "mai ngoi" in n or "mai lech" in n or "mai chu a" in n:
+            ops.append({"op": "set_roof_type", "roof_type": "Mái ngói dốc", "roof_slope_deg": 30})
+            plan_updates["roof_kind"] = "gable"
+            plan_updates["roof_slope_deg"] = 30
+        elif "mansard" in n or "vuong mien" in n:
+            ops.append({"op": "set_roof_type", "roof_type": "Mái Mansard", "roof_slope_deg": 32})
+            plan_updates["roof_kind"] = "mansard"
+            plan_updates["roof_slope_deg"] = 32
 
     # 2. Target part detection
     target_part = "walls"
@@ -164,7 +171,7 @@ def _parse_ops_from_vietnamese(message: str, spec: dict) -> tuple[list[dict], di
         target_part = "gateFence"
     elif re.search(r"(?:^|\W)san vuon(?:$|\W)", n):
         target_part = "garden"
-    elif "mai" in n and not ops:
+    elif ("mai" in n or "ngoi" in n) and not ops:
         target_part = "roof"
 
     # 3. Element lock / unlock commands
@@ -208,7 +215,7 @@ def _parse_ops_from_vietnamese(message: str, spec: dict) -> tuple[list[dict], di
             if any(k in n for k in kws):
                 matched_color = pair
                 break
-    if matched_color:
+    if matched_color and not (has_kit_roof and target_part == "roof") and not (has_kit_louver and target_part == "facade" and not any(k in n for k in ("son ", "mau tuong", "op da", "gach the"))):
         hex_code, lbl = matched_color
         ops.append({"op": "set_part_material", "part_id": target_part, "hex": hex_code})
         extra["color_label"] = lbl
@@ -217,7 +224,7 @@ def _parse_ops_from_vietnamese(message: str, spec: dict) -> tuple[list[dict], di
         ops.append({"op": "set_part_material", "part_id": "facade", "materialId": "stone-marble-white", "hex": "#F1ECE1"})
     elif "gach the" in n:
         ops.append({"op": "set_part_material", "part_id": "facade", "materialId": "brick-warm", "hex": "#B45C46"})
-    elif ("lam go" in n or "go nhua" in n) and not any(b in n for b in ("bo lam go", "xoa lam go", "khong lam go")):
+    elif not has_kit_louver and ("lam go" in n or "go nhua" in n) and not any(b in n for b in ("bo lam go", "xoa lam go", "khong lam go")):
         ops.append({"op": "set_part_material", "part_id": "facade", "materialId": "wood-teak-slat", "hex": "#A97448"})
         plan_updates["has_wood_louvers"] = True
     elif "cua go" in n:
@@ -314,10 +321,11 @@ def _parse_ops_from_vietnamese(message: str, spec: dict) -> tuple[list[dict], di
     elif any(k in n for k in ("mai don", "mai che", "mai hien", "them mai che")):
         plan_updates["has_canopy"] = True
 
-    if any(k in n for k in ("bo lam go", "xoa lam go", "bo lam che", "xoa lam che")):
-        plan_updates["has_wood_louvers"] = False
-    elif any(k in n for k in ("them lam go", "lam che nang")):
-        plan_updates["has_wood_louvers"] = True
+    if not has_kit_louver:
+        if any(k in n for k in ("bo lam go", "xoa lam go", "bo lam che", "xoa lam che")):
+            plan_updates["has_wood_louvers"] = False
+        elif any(k in n for k in ("them lam go", "lam che nang")):
+            plan_updates["has_wood_louvers"] = True
 
     if any(k in n for k in ("bo goc cong", "xoa bo cong", "vuong vuc")):
         plan_updates["curved_corners"] = False
@@ -426,6 +434,8 @@ def _parse_ops_from_vietnamese(message: str, spec: dict) -> tuple[list[dict], di
         extra["plan_updates"] = plan_updates
     if space_ops:
         extra["space_ops"] = space_ops
+    if kit_calls:
+        extra["parametric_kit_calls"] = kit_calls
 
     # 12. Auto-revision branch trigger
     explicit_branch = any(
@@ -515,6 +525,12 @@ def _build_chat_bim_summary(project_dir: str, spec: dict[str, Any], rev: str) ->
             "total_gfa_m2": total_gfa_m2,
             "estimate_m": estimate_m,
         },
+        "parametric_louvers": [
+            (lv.get("metrics") or {"id": lv.get("id")})
+            for lv in (spec.get("parametric_louvers") or [])
+            if isinstance(lv, dict)
+        ],
+        "vn_smart_roof": ((spec.get("vn_smart_roof") or {}).get("metrics") or None),
         "locked_ids": locks,
     }
 
@@ -641,11 +657,14 @@ def _sanitize_ai_chat_plan(raw: dict[str, Any], spec: dict[str, Any]) -> dict[st
                 item["sku"] = str(sop["sku"]).strip()[:48]
         space_ops.append(item)
 
+    kit_calls = chat_router.sanitize_parametric_kit_calls(raw.get("parametric_kit_calls"), spec)
+
     out: dict[str, Any] = {
         "intent": intent,
         "operations": valid_ops,
         "plan_updates": plan_updates,
         "space_ops": space_ops,
+        "parametric_kit_calls": kit_calls,
         "spatial_repair": bool(raw.get("spatial_repair", False)),
         "reply_vi": _clean_reply_branding(str(raw.get("reply_vi") or "")[:480]),
         "create_revision": bool(raw.get("create_revision", False)),
@@ -727,11 +746,18 @@ def _parse_with_chat_fast_ai(
         '{"op":"resize_space","space_id":"...","query":"...","delta_m":1.0,"axis":"auto|x|y"}, '
         '{"op":"add_space","storey_id":"F1","name":"...","kind":"bedroom|office|wc|worship|storage|balcony"}, '
         '{"op":"remove_space","space_id":"...","query":"...","storey_id":"F1"} */],'
+        '"parametric_kit_calls":[/* Vietnamese Agent-First Parametric Kit tools — PREFER these for sun louvers & VN tiled roofs (syncs 3D + exact QTO/BOQ): '
+        '{"tool":"bim_add_louver_system","params":{"facade":"auto|front|left|right|rear","storey_id":"F2","orientation":"vertical|horizontal","pattern":"uniform|alternating|random_natural","material":"wood_plastic|aluminum|teak_wood|champagne_alu","blade_angle_deg":30,"spacing_mm":120,"coverage_ratio":0.45}}, '
+        '{"tool":"bim_remove_louver_system","params":{"facade":"all|front|left|right|rear","storey_id":"optional"}}, '
+        '{"tool":"bim_build_vn_smart_roof","params":{"roof_style":"mai_nhat|mai_thai|mansard","tile_color_hex":"#334155","pitch_deg":26,"overhang_mm":850}}, '
+        '{"tool":"bim_clear_vn_smart_roof","params":{}} */],'
         '"bim_params":{"groundFloorHeight":3.8,"floorHeight":3.4},'
         '"target_floors":null,"has_pool":null,"has_pergola":null,"tier_id":null,"lock_cmd":null,"create_revision":false,'
         '"reply_vi":"Câu trả lời tiếng Việt ngắn gọn, tự nhiên, bám sát dữ liệu thực của công trình."}\n'
         "Rules:\n"
-        "- If the user asks a question about areas, rooms, floors, cost, materials, or advice without requesting changes, set intent=\"question\" and leave operations/plan_updates/space_ops empty.\n"
+        "- If the user asks a question about areas, rooms, floors, roof tile counts, cost, materials, or advice without requesting changes, set intent=\"question\" and leave operations/plan_updates/space_ops/parametric_kit_calls empty.\n"
+        "- For ANY sun-shading / louver / West-sun heat complaint (even indirect like 'mặt tiền hướng Tây nắng nóng quá, xử lý giúp anh'), emit `bim_add_louver_system` with `facade='auto'` (or explicit side) instead of raw `has_wood_louvers`.\n"
+        "- For ANY Vietnamese roof request (`mái Nhật`, `mái Thái`, `Mansard`, `mái tứ diện`, `mái vương miện`, or changing tile color/pitch/eave overhang), emit `bim_build_vn_smart_roof` instead of generic `set_roof_type` so QTO counts steel trusses (`kg`), roof tiles (`viên`), and ridge (`md`) automatically.\n"
         "- For any requested change, populate only the requested BIM ops using actual IDs/names from the BIM summary.\n"
         "- NEVER mention internal engine names or specific LLM model names (never say CadFabric, Claude, Haiku, Sonnet, Opus, Qwen, Gemini, GPT) — refer only to 'AI Architect' or 'hệ thống OpenBIM'."
     )
@@ -755,17 +781,17 @@ def _parse_with_chat_fast_ai(
 def _should_use_fast_deterministic(message: str, ops: list[dict], extra: dict[str, Any], use_ai: bool | None) -> bool:
     if use_ai is False or os.environ.get("AI_ARCHITECT_CHAT_AI") == "0":
         return True
-    if "lock_cmd" in extra and not ops and not extra.get("plan_updates") and not extra.get("space_ops") and not bim_cad_parsed.get("matched"):
+    if "lock_cmd" in extra and not ops and not extra.get("plan_updates") and not extra.get("space_ops") and not extra.get("parametric_kit_calls"):
         return True
     raw = str(message or "").strip()
     n = _norm(raw)
-    question_hints = ("?", "bao nhieu", "may tang", "gom ", "tai sao", "vi sao", "tu van", "goi y", "chi phi", "dien tich", "phong nao", "hien tai")
+    question_hints = ("?", "bao nhieu", "may tang", "may vien", "gom ", "tai sao", "vi sao", "tu van", "goi y", "chi phi", "dien tich", "phong nao", "hien tai", "co nen", "so sanh")
     if any(q in n for q in question_hints):
         return False
     has_room_words = any(k in n for k in ("phong ", "bep", "khach", "ngu", "wc", "ve sinh", "tho", "gara", "kho"))
     has_unparsed_room_hint = has_room_words and not extra.get("space_ops")
     has_det = bool(ops or extra)
-    if has_det and len(raw) <= 56 and not has_unparsed_room_hint:
+    if has_det and len(raw) <= 68 and not has_unparsed_room_hint:
         return True
     return False
 
@@ -805,6 +831,22 @@ def _merge_rule_and_ai(
     ai_sops = ai_res.get("space_ops") or []
     if ai_sops and not merged_extra.get("space_ops"):
         merged_extra["space_ops"] = list(ai_sops)
+
+    merged_kit = chat_router.merge_parametric_kit_calls(
+        merged_extra.get("parametric_kit_calls") or [],
+        ai_res.get("parametric_kit_calls") or [],
+    )
+    if merged_kit:
+        merged_extra["parametric_kit_calls"] = merged_kit
+        kit_tools = {str(c.get("tool") or "") for c in merged_kit}
+        if "bim_build_vn_smart_roof" in kit_tools:
+            merged_ops = [o for o in merged_ops if o.get("op") != "set_roof_type"]
+            if isinstance(merged_extra.get("plan_updates"), dict):
+                merged_extra["plan_updates"].pop("roof_kind", None)
+                merged_extra["plan_updates"].pop("roof_slope_deg", None)
+        if kit_tools & {"bim_add_louver_system", "bim_remove_louver_system"}:
+            if isinstance(merged_extra.get("plan_updates"), dict):
+                merged_extra["plan_updates"].pop("has_wood_louvers", None)
 
     for k in ("bim_params", "target_floors", "has_pool", "has_pergola", "tier_id", "lock_cmd", "spatial_repair"):
         if k not in merged_extra and k in ai_res:
@@ -1279,13 +1321,18 @@ def apply_vietnamese_chat_command(
         ai_res = _parse_with_chat_fast_ai(project_dir, spec, rev, message, stage_id)
 
     ops, extra = _merge_rule_and_ai(rule_ops, rule_extra, ai_res)
-    bim_cad_parsed = bim_cad_tools.parse_text_to_bim_cad_tools(message, spec, target_guid=target_guid)
+    kit_calls = list(extra.get("parametric_kit_calls") or [])
+    bim_cad_parsed = chat_router.filter_conflicting_bim_cad_parsed(
+        bim_cad_tools.parse_text_to_bim_cad_tools(message, spec, target_guid=target_guid),
+        kit_calls,
+    )
 
     # Read-only Q&A directly answered by AI without mutating BIM
     has_any_edit = bool(
         ops
         or extra.get("plan_updates")
         or extra.get("space_ops")
+        or kit_calls
         or bim_cad_parsed.get("matched")
         or any(k in extra for k in ("bim_params", "target_floors", "has_pool", "has_pergola", "tier_id", "lock_cmd"))
     )
@@ -1324,6 +1371,10 @@ def apply_vietnamese_chat_command(
     for sop in extra.get("space_ops") or []:
         tid = sop.get("space_id") or "spaces"
         lock_candidates.append({"op": "update_element", "target_id": tid})
+    for kc in kit_calls:
+        kt = str(kc.get("tool") or "")
+        pid = "roof" if "roof" in kt else "facade"
+        lock_candidates.append({"op": "set_part_material", "part_id": pid, "target_id": pid})
     for tc in bim_cad_parsed.get("tool_calls") or []:
         tname = str(tc.get("tool") or "")
         p = tc.get("params") or {}
@@ -1380,7 +1431,8 @@ def apply_vietnamese_chat_command(
             lbl = "Chiều cao tầng 1" if k == "groundFloorHeight" else ("Chiều cao các tầng trên" if k == "floorHeight" else k)
             notes.append(f"{lbl} → {v}m" if "Height" in k else f"{lbl} → {v}mm")
 
-    need_spec_rebuild = any(k in extra for k in ("has_pool", "has_pergola", "target_floors", "plan_updates", "space_ops"))
+    need_spec_rebuild = bool(kit_calls) or any(k in extra for k in ("has_pool", "has_pergola", "target_floors", "plan_updates", "space_ops"))
+    kit_metrics: dict[str, Any] = {}
     if need_spec_rebuild:
         updated_spec, spath = E.load_spec(project_dir, target_rev)
         tctx = updated_spec.setdefault("template_3d_context", {})
@@ -1420,6 +1472,9 @@ def apply_vietnamese_chat_command(
             notes.append(f"Cập nhật quy mô → {tf} tầng")
         if extra.get("space_ops"):
             notes.extend(_apply_space_ops(updated_spec, extra["space_ops"]))
+        if kit_calls:
+            updated_spec, kit_notes, kit_metrics = chat_router.apply_parametric_kit_calls_in_memory(updated_spec, kit_calls)
+            notes.extend(kit_notes)
 
         updated_spec = E.propagate_spec(updated_spec)
         updated_spec = aa_template_3d.refresh_spec_blueprint_3d(updated_spec)
@@ -1472,8 +1527,8 @@ def apply_vietnamese_chat_command(
             "appliedOps": [],
             "diffSummary": [],
             "replyVi": ai_reply or (
-                "Đã ghi nhận yêu cầu. Bạn có thể mô tả tự nhiên như: 'đổi sang phong cách tân cổ điển, thêm cửa vòm và phào chỉ', "
-                "'mở rộng phòng khách thêm 1m và bếp liên thông', 'tầng 1 cao 4.2m', hoặc 'thêm hồ bơi và đổi mái Nhật'."
+                "Đã ghi nhận yêu cầu. Bạn có thể mô tả tự nhiên như: 'mặt tiền hướng Tây nóng quá, thêm lam gỗ chống nắng', "
+                "'đổi sang mái Nhật ngói xanh' hoặc 'mái Thái', 'thêm cửa vòm và phào chỉ', hoặc 'mở rộng phòng khách thêm 1m'."
             ),
         }
 
@@ -1484,20 +1539,22 @@ def apply_vietnamese_chat_command(
             dedup_notes.append(n_item)
 
     final_spec_for_hist, _ = E.load_spec(project_dir, target_rev)
-    tx_calls: list[dict[str, Any]] = list(bim_cad_applied or [])
+    tx_calls: list[dict[str, Any]] = list(kit_calls or []) + list(bim_cad_applied or [])
     for op in ops:
         tx_calls.append({"tool": f"spec:{op.get('op')}", "params": op})
+    has_major_kit = any(str(c.get("tool") or "") == "bim_build_vn_smart_roof" for c in kit_calls)
     tx_rec = bim_history.commit_transaction(
         project_dir,
         target_rev,
         actor="ai_chat",
         source="chat",
-        severity="major" if (bim_cad_applied or extra.get("target_floors") or extra.get("space_ops") or "bim_params" in extra) else "minor",
+        severity="major" if (has_major_kit or bim_cad_applied or extra.get("target_floors") or extra.get("space_ops") or "bim_params" in extra) else "minor",
         prompt=str(message or ""),
         summary_vi=dedup_notes,
         tool_calls=tx_calls,
         before_spec=before_spec,
         after_spec=final_spec_for_hist,
+        metrics=kit_metrics or None,
     )
     hist = bim_history.list_transactions(project_dir, rev=target_rev, limit=20)
 
@@ -1517,6 +1574,7 @@ def apply_vietnamese_chat_command(
         "txUid": tx_rec["txUid"],
         "appliedOps": ops,
         "bimCadApplied": bim_cad_applied,
+        "parametricKitApplied": kit_calls,
         "diffSummary": dedup_notes,
         "history": hist,
         "replyVi": reply_text,
