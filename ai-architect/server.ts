@@ -32,7 +32,7 @@ function sanitizeJobSnap(snap: any) {
   };
 }
 import { cadfabricRpc } from './server/cadfabricRpc.ts';
-import { ProjectRepository } from './server/projectRepository.ts';
+import { ProjectRepository, TRASH_RETENTION_MS } from './server/projectRepository.ts';
 import { SqliteStore } from './server/sqliteStore.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -326,6 +326,17 @@ function persistSessions(): void {
 }
 
 const projectRepo = new ProjectRepository(DATA_DIR, sqliteStore);
+// Permanently drop trash entries older than 7 days: at startup, then hourly.
+const purgeExpiredTrash = () => {
+  try {
+    const n = projectRepo.purgeExpiredTrash();
+    if (n > 0) console.info(`[trash] purged ${n} expired project(s)`);
+  } catch (err) {
+    console.warn('[trash] purge failed', err);
+  }
+};
+purgeExpiredTrash();
+setInterval(purgeExpiredTrash, 60 * 60 * 1000).unref();
 
 function persistLedger(): void {
   try {
@@ -1814,7 +1825,7 @@ async function startServer() {
         mode: 'sovereign',
         image_provider: 'agy_cli',
         agy_model: 'auto',
-        samples: 28,
+        samples: 16,
         force_regen_refs: false,
       },
       {
@@ -1922,7 +1933,7 @@ async function startServer() {
               mode: 'sovereign',
               image_provider: 'agy_cli',
               agy_model: 'auto',
-              samples: 28,
+              samples: 16,
               force_regen_refs: false,
             },
             {
@@ -2214,6 +2225,23 @@ async function startServer() {
     res.json({ ok: true, projects });
   });
 
+  // Trash (soft delete, restorable for 7 days). Registered before /api/projects/:projectCode.
+  app.get('/api/projects/trash', (req: Request, res: Response) => {
+    const ownerKey = resolveProjectOwnerKey(req, res);
+    res.json({ ok: true, retentionDays: TRASH_RETENTION_MS / 86400000, items: ownerKey ? projectRepo.listTrash(ownerKey) : [] });
+  });
+
+  app.post('/api/projects/trash/:trashId/restore', (req: Request, res: Response) => {
+    const ownerKey = resolveProjectOwnerKey(req, res);
+    try {
+      if (!ownerKey) throw new Error('Không tìm thấy dự án trong Thùng rác.');
+      const project = projectRepo.restoreProject(String(req.params.trashId || ''), ownerKey, getRuntimeProjectsRootDir());
+      res.json({ ok: true, project });
+    } catch (err) {
+      res.status(409).json({ ok: false, error: err instanceof Error ? err.message : 'Không thể khôi phục dự án.' });
+    }
+  });
+
   app.post('/api/projects', (req: Request, res: Response) => {
     const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
     try {
@@ -2348,18 +2376,18 @@ async function startServer() {
   app.delete('/api/projects/:projectCode', (req: Request, res: Response) => {
     const ownerKey = resolveProjectOwnerKey(req, res);
     try {
-      const removed = ownerKey
+      const trashed = ownerKey
         ? projectRepo.deleteProject(
             String(req.params.projectCode || ''),
             ownerKey,
             getRuntimeProjectsRootDir()
           )
-        : false;
-      if (!removed) {
+        : null;
+      if (!trashed) {
         res.status(404).json({ ok: false, error: 'Không tìm thấy dự án để xóa.' });
         return;
       }
-      res.json({ ok: true });
+      res.json({ ok: true, trashed: true, trashId: trashed.trashId, restorableUntil: trashed.expiresAt });
     } catch (err) {
       res.status(403).json({
         ok: false,
@@ -2744,7 +2772,7 @@ async function startServer() {
         mode: 'sovereign',
         image_provider: 'agy_cli',
         agy_model: isAdminRequest(req) ? String(req.body?.agyModel || 'auto') : 'auto',
-        samples: Number(req.body?.samples || 28),
+        samples: Number(req.body?.samples || 16),
       },
       { projectId, rev, step: 'gauntlet_run_full_pipeline', timeoutMs: 5400000 }
     );
@@ -2880,7 +2908,7 @@ async function startServer() {
         mode,
         image_provider: String(req.body?.imageProvider || req.body?.image_provider || 'agy_cli'),
         agy_model: adminCaller ? String(req.body?.agyModel || req.body?.agy_model || 'auto') : 'auto',
-        samples: Number(req.body?.samples || 28),
+        samples: Number(req.body?.samples || 16),
         max_rounds: maxRoundsRaw != null ? Math.max(1, Math.min(25, Number(maxRoundsRaw) || 3)) : undefined,
         force_regen_refs: Boolean(req.body?.forceRegenRefs ?? req.body?.force_regen_refs ?? false),
       },

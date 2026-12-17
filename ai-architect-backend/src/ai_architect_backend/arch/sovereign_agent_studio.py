@@ -146,13 +146,17 @@ def configure_cycles_optix(scene, samples: int = 32) -> str:
 
     scene.cycles.samples = max(4, int(samples))
     scene.cycles.use_adaptive_sampling = True
-    scene.cycles.adaptive_threshold = 0.018
+    scene.cycles.adaptive_threshold = 0.025
     scene.cycles.use_denoising = True
     try:
-        scene.cycles.denoiser = "OPENIMAGEDENOISE"
+        scene.cycles.denoiser = "OPTIX" if backend == "OPTIX" else "OPENIMAGEDENOISE"
         scene.cycles.denoising_input_passes = "RGB_ALBEDO_NORMAL"
     except Exception:
-        pass
+        try:
+            scene.cycles.denoiser = "OPENIMAGEDENOISE"
+            scene.cycles.denoising_input_passes = "RGB_ALBEDO_NORMAL"
+        except Exception:
+            pass
     scene.cycles.max_bounces = 10
     scene.cycles.diffuse_bounces = 4
     scene.cycles.glossy_bounces = 5
@@ -4267,6 +4271,185 @@ def _renders_fresh_for_code(sdir: str, render_paths: tuple[str, ...]) -> bool:
     return earliest_render_mtime >= latest_code_mtime
 
 
+def _build_interior_audit_zone_prompt(
+    zid: str,
+    *,
+    zspec: dict[str, str],
+    mod_path: str,
+    r_idx: int,
+    resolved_rounds: int,
+    sdir: str,
+    brief_path: str,
+    light_mode: str,
+    contract_path: str,
+    slc_doors_json: str,
+    avail_pbr: list[str],
+    avail_models: list[str],
+    ref_lines: str,
+    renders_dir: str,
+    int_p: str,
+    pc_p: str,
+    ortho_p: str,
+    feas_hint: str,
+    cur_audit: dict[str, Any],
+    cur_int_self: dict[str, Any],
+) -> str:
+    """Build a focused zone-scoped prompt for parallel Interior Audit refinement."""
+    zone_feedback = json.dumps(
+        {
+            "combined_score_100": cur_audit.get("combined_score_100"),
+            "interior_score_100": cur_audit.get("interior_score_100"),
+            "cutaway_score_100": cur_audit.get("cutaway_score_100"),
+            "proportion_score_100": cur_audit.get("proportion_score_100"),
+            "opening_accuracy_score_100": cur_audit.get("opening_accuracy_score_100"),
+            "craft_material_score_100": cur_audit.get("craft_material_score_100"),
+            "summary": cur_audit.get("summary") or "",
+            "missing_rooms_or_zones": cur_audit.get("missing_rooms_or_zones") or [],
+            "opening_mismatch_defects": cur_audit.get("opening_mismatch_defects") or [],
+            "proportion_and_layout_defects": cur_audit.get("proportion_and_layout_defects") or [],
+            "visibility_and_obstruction_defects": cur_audit.get("visibility_and_obstruction_defects") or [],
+            "photorealism_and_material_defects": cur_audit.get("photorealism_and_material_defects") or [],
+            "architectural_circulation_and_logic_defects": cur_audit.get("architectural_circulation_and_logic_defects") or [],
+            "major_defects": (cur_audit.get("major_defects") or [])[:6],
+            "blender_3d_self_inspection": {
+                "3d_collisions": (cur_int_self.get("3d_collisions") or [])[:8],
+                "3d_camera_sightline_obstructions": (cur_int_self.get("3d_camera_sightline_obstructions") or [])[:6],
+                "pbr_material_gaps": (cur_int_self.get("pbr_material_gaps") or [])[:6],
+            },
+        },
+        ensure_ascii=False,
+    )
+    zone_rules = {
+        "zone_01": (
+            "1) **Partition & Envelope Topology (`mod_01_structure_envelope.py`)**: Keep ZERO hollow dead rear wall boxes, "
+            "ZERO stairs in 1-story buildings, flush room partition walls per `spatial_layout_contract.json`, unobstructed "
+            "front-right Master Bedroom behind the front-right arch, and DO NOT regress the front facade/roof visible in `01_hero_front.png`."
+        ),
+        "zone_02": (
+            "2) **4-Wall Openings & Door Graph (`mod_02_facade_joinery.py`)**: Follow `slc_doors` strictly — rear-right bathroom "
+            "has EXACTLY ONE interior hinged door (corridor -> bathroom), ZERO exterior glass doors on bathroom (only high frosted clerestory `sill>=1.65m`). "
+            "All exterior walkthrough doors reach `yF` floor level. Preserve front arches/slats in `01_hero_front.png`."
+        ),
+        "zone_03": (
+            "3) **5-Channel PBR & Sunlit Interior Lighting (`mod_03_materials_lighting.py`)**: Wire crisp PBR (`tint_factor<=0.28`), "
+            "never overwrite `obj.get('preserve_uv') == True`, add `SC.add_window_portal` + warm pendant pools & balanced daylight "
+            "so `07_interior_hero.png` looks bright and natural without washing out `01_hero_front.png`."
+        ),
+        "zone_04a": (
+            "4) **Bespoke 3D Interior Furniture, WC & Camera Framing (`mod_04a_interior.py`)**: Sculpt/refine oak island, kitchen cabinets, "
+            "sofa, bed, closet, AND bathroom WC (oak vanity+mirror, clear glass walk-in shower+rainhead, ceramic toilet) cleanly visible in "
+            "`08_floorplan_cutaway.png`. Keep zero 3D furniture collisions and clean eye-level 18-22mm `ctx['custom_cameras']['interior']`."
+        ),
+    }.get(zid, zspec["scope"])
+
+    return (
+        f"You are Specialist `{zid.upper()}` ({zspec['title']}) in PARALLEL Interior Audit Round {r_idx}/{resolved_rounds}.\n"
+        f"Workspace: `{sdir}` | Lighting: `{light_mode}`\n"
+        f"STRICT PARALLEL SURGICAL RULES:\n"
+        f"- Edit ONLY `{mod_path}` using targeted `edit_file` patches — NEVER rewrite the whole file from scratch and NEVER touch other `mod_0*.py` files!\n"
+        f"- **DO NOT invoke Blender** — run ONLY `python3 -m py_compile \"{mod_path}\"` and reply `OK {zid}`.\n"
+        f"- PBR Packs: `{avail_pbr}` | CC0 Models: `{avail_models}` | {_SC_API_SUMMARY}\n\n"
+        f"AUTHORITATIVE CONTRACT & REFERENCES:\n"
+        + (f"- [SPATIAL CONTRACT]: `{contract_path}`\n" if os.path.isfile(contract_path) else "")
+        + f"- [MANDATORY INTERIOR DOORS]: `{slc_doors_json}`\n"
+        f"- [BRIEF]: `{brief_path}`\n"
+        f"{ref_lines}\n"
+        f"- [CURRENT FRONT (DO NOT REGRESS)]: `{os.path.join(renders_dir, '01_hero_front.png')}`\n"
+        f"- [CURRENT INTERIOR]: `{int_p}`\n"
+        f"- [CURRENT CUTAWAY]: `{pc_p}`\n"
+        f"- [CURRENT ORTHO PLAN]: `{ortho_p}`\n\n"
+        f"YOUR ZONE TASK:\n{zone_rules}\n"
+        f"{feas_hint}\n"
+        f"VLM INTERIOR AUDIT FEEDBACK:\n{zone_feedback}\n\n"
+        f"Apply surgical `edit_file` fixes to `{mod_path}`, verify `python3 -m py_compile \"{mod_path}\"`, and reply `OK {zid}`."
+    )
+
+
+def _run_parallel_interior_audit_round(
+    *,
+    r_idx: int,
+    resolved_rounds: int,
+    sdir: str,
+    pre_snap: str,
+    brief_path: str,
+    light_mode: str,
+    contract_path: str,
+    slc_now: dict[str, Any],
+    brief: dict[str, Any],
+    ref_lines: str,
+    renders_dir: str,
+    int_p: str,
+    pc_p: str,
+    ortho_p: str,
+    feas_hint: str,
+    cur_audit: dict[str, Any],
+    cur_int_self: dict[str, Any],
+    fast_prov: str,
+    fast_mid: str,
+    add_dirs: list[str],
+    timeout_s: int = 360,
+) -> tuple[bool, str, float, dict[str, Any]]:
+    """Run up to 3 specialist zones in parallel for fast Interior Audit refinement."""
+    raw_int_zones = ["zone_04a"]
+    if (
+        cur_audit.get("opening_mismatch_defects")
+        or cur_audit.get("architectural_circulation_and_logic_defects")
+        or (cur_audit.get("opening_accuracy_score_100") or 0) < 85
+    ):
+        raw_int_zones.append("zone_02")
+    if (
+        cur_audit.get("photorealism_and_material_defects")
+        or (cur_audit.get("craft_material_score_100") or 0) < 85
+    ):
+        raw_int_zones.append("zone_03")
+    if (
+        cur_audit.get("missing_rooms_or_zones")
+        or cur_audit.get("proportion_and_layout_defects")
+    ):
+        raw_int_zones.append("zone_01")
+
+    active_zones = _active_zone_ids_for_workspace(sdir, raw_int_zones)[:3]
+    avail_pbr = sorted((brief.get("pbr_packs") or {}).keys())
+    avail_models = sorted(brief.get("available_cc0_models") or [])
+    slc_doors_json = json.dumps(slc_now.get("interior_doors") or [], ensure_ascii=False)
+    zone_prompts: dict[str, str] = {}
+    for zid in active_zones:
+        zspec = _ZONE_SPECS[zid]
+        zone_prompts[zid] = _build_interior_audit_zone_prompt(
+            zid,
+            zspec=zspec,
+            mod_path=os.path.join(sdir, zspec["file"]),
+            r_idx=r_idx,
+            resolved_rounds=resolved_rounds,
+            sdir=sdir,
+            brief_path=brief_path,
+            light_mode=light_mode,
+            contract_path=contract_path,
+            slc_doors_json=slc_doors_json,
+            avail_pbr=avail_pbr,
+            avail_models=avail_models,
+            ref_lines=ref_lines,
+            renders_dir=renders_dir,
+            int_p=int_p,
+            pc_p=pc_p,
+            ortho_p=ortho_p,
+            feas_hint=feas_hint,
+            cur_audit=cur_audit,
+            cur_int_self=cur_int_self,
+        )
+    return _execute_parallel_zone_turns(
+        zone_prompts,
+        r_idx=r_idx,
+        sdir=sdir,
+        pre_snap=pre_snap,
+        prov=fast_prov,
+        mid=fast_mid,
+        add_dirs=add_dirs,
+        timeout_s=timeout_s,
+        log_prefix="INT_ZONE",
+    )
+
+
 def run_sovereign_interior_audit_loop(
     project_dir: str,
     rev: str = "rev1",
@@ -4520,93 +4703,47 @@ def run_sovereign_interior_audit_loop(
         pre_snap = os.path.join(sdir, "snapshots", f"pre_int_r{r_idx:02d}")
         _snapshot_sovereign_code(sdir, pre_snap)
 
-        feedback_json = json.dumps(
-            {
-                "combined_score_100": cur_audit.get("combined_score_100"),
-                "interior_score_100": cur_audit.get("interior_score_100"),
-                "cutaway_score_100": cur_audit.get("cutaway_score_100"),
-                "proportion_score_100": cur_audit.get("proportion_score_100"),
-                "opening_accuracy_score_100": cur_audit.get("opening_accuracy_score_100"),
-                "craft_material_score_100": cur_audit.get("craft_material_score_100"),
-                "summary": cur_audit.get("summary") or "",
-                "missing_rooms_or_zones": cur_audit.get("missing_rooms_or_zones") or [],
-                "opening_mismatch_defects": cur_audit.get("opening_mismatch_defects") or [],
-                "proportion_and_layout_defects": cur_audit.get("proportion_and_layout_defects") or [],
-                "visibility_and_obstruction_defects": cur_audit.get("visibility_and_obstruction_defects") or [],
-                "photorealism_and_material_defects": cur_audit.get("photorealism_and_material_defects") or [],
-                "architectural_circulation_and_logic_defects": cur_audit.get("architectural_circulation_and_logic_defects") or [],
-                "major_defects": cur_audit.get("major_defects") or [],
-                "blender_3d_self_inspection": {
-                    "3d_collisions": (cur_int_self.get("3d_collisions") or [])[:8],
-                    "3d_camera_sightline_obstructions": (cur_int_self.get("3d_camera_sightline_obstructions") or [])[:6],
-                    "pbr_material_gaps": (cur_int_self.get("pbr_material_gaps") or [])[:6],
-                },
-            },
-            ensure_ascii=False,
-        )
-        avail_pbr = sorted((brief.get("pbr_packs") or {}).keys())
-        avail_models = sorted(brief.get("available_cc0_models") or [])
-        slc_doors_json = json.dumps(slc_now.get("interior_doors") or [], ensure_ascii=False)
-        prompt = (
-            f"You are the SOVEREIGN Lead Architectural Interior & ArchViz Photorealism Technical Director (Interior Audit Round {r_idx}/{resolved_rounds}).\n"
-            f"Workspace: `{sdir}` | Lighting mode: `{light_mode}`\n"
-            f"Available 5-Channel PBR Packs (`ctx['pbr_packs']`): `{avail_pbr}`\n"
-            f"Available CC0 Photoreal 3D Models (`ctx['helpers']['place_photoreal_asset']`): `{avail_models}`\n"
-            f"{_SC_API_SUMMARY}\n\n"
-            "AUTHORITATIVE TOPOLOGY & DOOR GRAPH TRUTH (READ FIRST — OVERRIDES RAW CUTAWAY PHOTO CONTRADICTIONS!):\n"
-            + (f"  - [VALIDATED SPATIAL CONTRACT JSON (0 graph errors)]: `{contract_path}`\n" if os.path.isfile(contract_path) else "")
-            + f"  - [MANDATORY INTERIOR DOORS GRAPH]: `{slc_doors_json}`\n"
-            f"  - [ARCHITECTURAL BRIEF]: `{ws['brief_path']}`\n"
-            "VISUAL REFERENCES (`EXTERIOR` + `INTERIOR` = facade/material/lighting/style refs; raw `CUTAWAY` = furniture vibe ONLY where NOT overridden by the validated contract!):\n"
-            f"{ref_lines}\n"
-            f"  - [CURRENT FRONT HERO (DO NOT REGRESS EXTERIOR!)]: `{os.path.join(renders_dir, '01_hero_front.png')}`\n"
-            f"  - [CURRENT INTERIOR]: `{int_p}`\n"
-            f"  - [CURRENT 3/4 PLAN CUTAWAY]: `{pc_p}`\n"
-            f"  - [CURRENT ORTHO TOP-DOWN PLAN]: `{ortho_p}`\n\n"
-            f"VLM CRITIC INTERIOR AUDIT TO RESOLVE COMPLETELY:\n{feedback_json}\n\n"
-            "MANDATORY ENGINEERING, CIRCULATION & ARCHVIZ PHOTOREALISM REQUIREMENTS:\n"
-            "1) **Clean Architectural Topology & 4-Wall Openings (`mod_01_structure_envelope.py` & `mod_02_facade_joinery.py`)**:\n"
-            "   - Follow the VALIDATED `spatial_layout_contract.json` (`rooms`, `interior_doors`, `wall_openings`) as the SINGLE source of truth:\n"
-            "   - **ZERO hollow dead rear wall boxes/shafts**: the rear wall must be clean & flush with usable kitchen/bathroom space.\n"
-            "   - **SINGLE-DOOR PRIVATE BATHROOM & ZERO BATHROOM EXTERIOR DOOR**: the rear-right bathroom MUST have **EXACTLY ONE** interior hinged door (`0.8m`) opening directly from the dining/open living-kitchen corridor (`from_room` -> `bathroom`). ZERO doors connecting bathroom <-> closet or extra rooms! On the bathroom exterior wall, build **ONLY a high frosted clerestory window (`sill>=1.65m`)** — REMOVE any floor-level exterior glass doors or wooden side decks opening out of the bathroom!\n"
-            "   - **UNOBSTRUCTED FRONT-RIGHT ARCH**: the room behind the large front-right arched glass bay MUST be the unobstructed Master Bedroom (NO interior partition bisecting the front-right arch!).\n"
-            "   - Every real exterior walkthrough DOOR (`front` arches/entry door, `left` 2-leaf oak French garden door, `rear` oak door) MUST cut down to floor level (`sill = None` / `yF`) with real frames, rails, mullions & hardware.\n"
-            "   - **ZERO stairs** in a 1-story house!\n"
-            "   - STRICT PRESERVATION RULE: Do NOT alter or regress the FRONT exterior portico, roof fascia/soffit slats, arched front doors/window, porch deck, or front landscaping visible in `01_hero_front.png`.\n"
-            "2) **SOVEREIGN AGENT-FIRST 3D CRAFT & Real 5-Channel PBR Surfaces (`mod_04_landscape_interior.py` & `mod_03_materials_lighting.py`)**:\n"
-            "   - **AGENT IS SOVEREIGN**: You have FULL authority in Blender (`bpy`, `bmesh`, `Subdivision Surface`, `Bevel`, `Solidify`, `Curves`, `Array`, procedural shader nodes, `SC.add_cushion`, `SC.add_cabinet_unit`) to sculpt & craft EVERY bespoke furniture piece (sofa with soft pillowed cushions & piping, curved Scandinavian armchairs, tapered-leg oak barstools & dining chairs, fluted/mitered oak kitchen island with undermount farmhouse sink & gooseneck tap, rear kitchen cabinets with recessed toe-kick & 4mm shadow gaps, bed with draped duvet & plump pillows, walk-in closet racks/clothes, frameless clear glass shower with chrome hinges & rainhead, sculpted porcelain WC & vessel vanity with backlit mirror, sculpted pendant lamps & pleated sheer curtains) so their exact silhouette, proportions, and warm oak + cream-linen aesthetic match the target design faithfully!\n"
-            "   - **CC0 Poly Haven Assets Are OPTIONAL Supporting Utilities (NEVER force mismatched stock furniture!)**: Use `ctx['helpers']['place_photoreal_asset']` where organic botanical complexity shines — especially real outdoor trees (`tree_hero`, `fir_tree`), shrubs (`shrub_a/b/c`, `fern`), and lush indoor/porch potted plants (`potted_a/b/c`, `indoor_anthurium`, `indoor_calathea`), plus optional neutral ceramic props (`vase_a/b`, `wood_plate`, `book_set`) ONLY if they fit the style. Do NOT drop baroque/rustic/mismatched stock furniture if custom sculpted Blender geometry matches the design better! And strictly FORBID crude 6-triangle diamond leaves (`_bm_add_leaf_wedge`) or raw sharp-edged un-bevelled `add_box` sofas/beds/islands!\n"
-            "   - **REAL 5-CHANNEL PBR TEXTURES (ZERO FLAT PLASTIC!)**: ALWAYS read `pbr = ctx['pbr_packs']` and wire real 5-channel PBR packs via `SC.wire_5channel_pbr`: `oak_veneer` (kitchen island, cabinets, dining table, bed frame, slats), `oak_floor` (interior wood planks), `linen_fabric` (sofa, cushions, armchairs, bed duvet/pillows, rug), `terrazzo_tile` / `marble_counter` (kitchen/bath floor & stone counters), `gravel_yard` (pebbled gravel apron), `lawn_grass` (textured grass), `clay_plaster` / `white_stucco` (plaster walls). Keep `tint_factor <= 0.28` so real wood grain, fabric weave, and pebbles remain visibly crisp — ZERO flat untextured solid beige/grey plastic!\n"
-            "   - Keep `mod_03_materials_lighting.py` careful NOT to overwrite materials on CC0 objects with `obj.get('preserve_uv') == True`.\n"
-            "3) **Sunlit Interior Mood, Window Portals, Lush Window Backdrop & Exact Camera Framing**:\n"
-            "   - Place layered CC0 forest trees (`tree_hero`, `fir_tree`, `shrub_a/b/c`) outside the FRONT, LEFT, REAR, and RIGHT glazed sightlines (at Z > front_z + 10m so they frame the view through the glass without blocking `01_hero_front.png` camera!) so `07_interior_hero.png` looks out onto lush sunlit greenery — NEVER an empty flat green horizon!\n"
-            "   - Place `SC.add_window_portal(...)` at the primary glazed arched openings + tuned angled daylight sunlight + warm interior pendant pools & recessed soft ceiling fill so `07_interior_hero.png` reads like bright, airy Scandinavian architectural photography.\n"
-            "   - Tune `ctx['custom_cameras']['interior']` (wide 18–22mm eye-level composition) so `07_interior_hero.png` cleanly frames the full open-plan kitchen counter/island + living sofa/coffee table + glazed arches + right oak-slat feature wall (NEVER jammed right behind the island cutting off 1/3 of the frame!).\n"
-            "   - BATHROOM (`WC`): Ensure visible oak vanity + white vessel basin + mirror + chrome tap, frameless clear glass walk-in shower + tray + rainhead, AND white ceramic toilet (WC), cleanly visible in `08_floorplan_cutaway.png` (`cut_y` ~2.15–2.35 m).\n"
-            + feas_hint
-            + "4) **Syntax-Check ONLY (DO NOT run Blender!)**:\n"
-            + f"   Run `python3 -m py_compile \"{os.path.join(sdir, 'scene_core.py')}\" \"{os.path.join(sdir, 'mod_0*.py')}\"` (or check only edited `mod_0*.py` files) with `run_command` to guarantee zero syntax errors before finishing. **NEVER** invoke Blender inside your turn — the Sovereign harness runs ONE authoritative OPTIX render + VLM audit immediately after your edits."
-        )
-
         if progress_cb:
             progress_cb({
                 "stage": f"sovereign_interior_r{r_idx}",
                 "pct": min(91, 86 + r_idx * 2),
-                "message": f"Sovereign Nội thất R{r_idx}/{resolved_rounds}: Agent ({orch_mid}) đang chỉnh cửa 4 mặt, phòng tắm & tỷ lệ phòng...",
+                "message": f"Sovereign Nội thất R{r_idx}/{resolved_rounds}: Chạy song song ({fast_mid}) chỉnh cửa 4 mặt, WC & vật liệu...",
             })
 
-        ok_turn, out_turn, agent_s = _run_sovereign_agent_turn(
-            prompt, provider=orch_prov, model=orch_mid, add_dirs=add_dirs, timeout_s=900
+        ok_turn, out_turn, agent_s, _int_zone_stats = _run_parallel_interior_audit_round(
+            r_idx=r_idx,
+            resolved_rounds=resolved_rounds,
+            sdir=sdir,
+            pre_snap=pre_snap,
+            brief_path=ws["brief_path"],
+            light_mode=light_mode,
+            contract_path=contract_path,
+            slc_now=slc_now,
+            brief=brief,
+            ref_lines=ref_lines,
+            renders_dir=renders_dir,
+            int_p=int_p,
+            pc_p=pc_p,
+            ortho_p=ortho_p,
+            feas_hint=feas_hint,
+            cur_audit=cur_audit,
+            cur_int_self=cur_int_self,
+            fast_prov=fast_prov,
+            fast_mid=fast_mid,
+            add_dirs=add_dirs,
+            timeout_s=360,
         )
 
         if _renders_fresh_for_code(sdir, (front_p, int_p, pc_p, ortho_p)):
             rr = {"render_s": 0.0, "self_inspection": cur_int_self}
         else:
-            try:
-                rr = render_sovereign_scene(sdir, cams=audit_cams, samples=audit_samples, light=light_mode)
-            except Exception:
-                _restore_sovereign_code(pre_snap, sdir)
-                rr = render_sovereign_scene(sdir, cams=audit_cams, samples=audit_samples, light=light_mode)
+            rr = _render_with_per_module_isolation(
+                sdir,
+                pre_snap,
+                cams=audit_cams,
+                samples=audit_samples,
+                light=light_mode,
+            )
         if isinstance(rr.get("self_inspection"), dict):
             cur_int_self = rr["self_inspection"]
 
@@ -4867,37 +5004,53 @@ def _active_zone_ids_for_workspace(sdir: str, zones: list[str]) -> list[str]:
 
 
 def _select_zones_for_round(crit: dict[str, Any], *, has_interior_ref: bool = False, has_cutaway_ref: bool = False) -> list[str]:
-    """Select only the specific Zone(s) with defects in Round 2+ so fixes are fast and surgical."""
-    zones: list[str] = []
-    for key in ("critical_defects", "major_defects"):
+    """Select at most 3 highest-impact Zone(s) with defects in Round 2+ so fixes are fast and surgical."""
+    weights: dict[str, int] = {k: 0 for k in _ZONE_SPECS}
+
+    def _add(tz: str, pts: int) -> None:
+        if tz == "zone_04":
+            weights["zone_04a"] += pts
+            weights["zone_04b"] += max(1, pts // 2)
+        elif tz in weights:
+            weights[tz] += pts
+
+    for key, pts in (("critical_defects", 3), ("major_defects", 1)):
         for d in crit.get(key) or []:
             if isinstance(d, dict):
-                tz = str(d.get("target_zone") or "").strip().lower()
-                if tz in _ZONE_SPECS and tz not in zones:
-                    zones.append(tz)
-    layout_defs = crit.get("layout_mismatch_defects") or []
-    if layout_defs:
-        for tz in ("zone_01", "zone_02", "zone_04a"):
-            if tz not in zones:
-                zones.append(tz)
+                _add(str(d.get("target_zone") or "").strip().lower(), pts)
+
+    if crit.get("layout_mismatch_defects"):
+        _add("zone_02", 2)
+        _add("zone_04a", 2)
+        _add("zone_01", 1)
+
     ext_score = crit.get("exterior_score_100")
-    if ext_score is not None and int(ext_score) < 82:
-        for tz in ("zone_01", "zone_02", "zone_04b"):
-            if tz not in zones:
-                zones.append(tz)
+    if ext_score is not None and int(ext_score) < 80:
+        _add("zone_02", 2)
+        _add("zone_01", 1)
+        _add("zone_04b", 1)
+
     int_score = crit.get("interior_score_100")
     cut_score = crit.get("cutaway_score_100")
-    if (has_interior_ref and (int_score is None or int(int_score) < 82)) or (
-        has_cutaway_ref and (cut_score is None or int(cut_score) < 82)
+    if (has_interior_ref and (int_score is None or int(int_score) < 80)) or (
+        has_cutaway_ref and (cut_score is None or int(cut_score) < 80)
     ):
-        if "zone_04a" not in zones:
-            zones.append("zone_04a")
-    if not zones:
+        _add("zone_04a", 3)
+        _add("zone_03", 1)
+
+    order = list(_ZONE_SPECS.keys())
+    ranked = sorted(
+        (z for z, w in weights.items() if w > 0),
+        key=lambda z: (-weights[z], order.index(z)),
+    )
+    if not ranked:
         pz = str(crit.get("priority_zone") or "zone_02").strip().lower()
-        zones = [pz if pz in _ZONE_SPECS else "zone_02"]
-        if (has_interior_ref or has_cutaway_ref) and "zone_04a" not in zones:
-            zones.append("zone_04a")
-    return zones[:5]
+        if pz == "zone_04":
+            pz = "zone_04a"
+        ranked = [pz if pz in _ZONE_SPECS else "zone_02"]
+        if (has_interior_ref or has_cutaway_ref) and "zone_04a" not in ranked:
+            ranked.append("zone_04a")
+    return ranked[:3]
 
 
 def _build_parallel_zone_prompt(
@@ -4989,8 +5142,6 @@ def _build_parallel_zone_prompt(
         zone_images.append(("CURRENT FRONT RENDER", cur_front))
         if has_cutaway_ref and os.path.isfile(cur_cut):
             zone_images.append(("CURRENT CUTAWAY RENDER", cur_cut))
-    if by_role.get("harmonized_target"):
-        zone_images.insert(0, ("APPROVED HARMONIZED TARGET (OVERRIDES RAW CONTRADICTIONS)", by_role["harmonized_target"]))
     elif zone_id == "zone_03":
         if by_role.get("exterior") or ref_front:
             zone_images.append(("EXTERIOR REF", by_role.get("exterior") or ref_front))
@@ -5020,10 +5171,16 @@ def _build_parallel_zone_prompt(
         zone_images.insert(0, ("APPROVED HARMONIZED TARGET (OVERRIDES RAW CONTRADICTIONS)", by_role["harmonized_target"]))
 
     img_lines = "\n".join(f"- [{lbl}]: `{path}`" for lbl, path in zone_images if path and os.path.isfile(path))
+    surgical_rule = (
+        "- **ROUND 2+ SURGICAL RULE**: Use targeted `edit_file` patches ONLY on the broken sections — do NOT rewrite the whole file from scratch.\n"
+        if r_idx >= 2
+        else ""
+    )
     return (
         f"You are Specialist `{zone_id.upper()}` ({zspec['title']}) in Round {r_idx}/{resolved_rounds} of a PARALLEL 4-Agent Sovereign Blender 4.2 Studio.\n\n"
         f"STRICT PARALLEL RULES:\n"
         f"- Edit ONLY `{mod_path}` (`def build(ctx: dict) -> dict`, linking objects into `{zspec['collection']}`).\n"
+        f"{surgical_rule}"
         f"- **DO NOT read or modify** `scene_core.py`, `render_scene.py`, `brief.json`, `resources_manifest.json`, or any other `mod_0X_*.py`.\n"
         f"- **DO NOT run Blender**. Validate syntax ONLY with `python3 -m py_compile \"{mod_path}\"` and finish concisely with `OK {zone_id}`.\n\n"
         f"YOUR ZONE SCOPE:\n{zspec['scope']}\n\n"
@@ -5090,57 +5247,26 @@ def _render_with_per_module_isolation(
     return render_sovereign_scene(sdir, cams=cams, samples=samples, light=light, export_glb=export_glb)
 
 
-def _run_parallel_4zone_sovereign_round(
-    zones: list[str],
+def _execute_parallel_zone_turns(
+    zone_prompts: dict[str, str],
     *,
     r_idx: int,
-    resolved_rounds: int,
     sdir: str,
     pre_snap: str,
-    zone_brief_path: str,
-    light_mode: str,
-    user_photos: list[dict[str, Any]],
-    ref_front: str,
-    ref_angle: str,
-    cur_front: str,
-    cur_angle: str,
-    renders_dir: str,
-    has_interior_ref: bool,
-    has_cutaway_ref: bool,
-    cur_crit: dict[str, Any],
-    zone_prov: str,
-    zone_mid: str,
+    prov: str,
+    mid: str,
     add_dirs: list[str],
-    self_inspection: dict[str, Any] | None = None,
-    ergonomic_validation: dict[str, Any] | None = None,
     timeout_s: int = 420,
+    log_prefix: str = "ZONE",
 ) -> tuple[bool, str, float, dict[str, Any]]:
-    """Run selected Sovereign zones in parallel, validate per-file `py_compile`, and aggregate timings."""
+    """Run zone turns in parallel, validate per-file `py_compile`, and aggregate timings."""
     t0 = time.monotonic()
     zone_results: dict[str, Any] = {}
+    zones = list(zone_prompts.keys())
 
     def _run_one(zid: str) -> tuple[str, bool, str, float]:
-        z_prompt = _build_parallel_zone_prompt(
-            zid,
-            r_idx=r_idx,
-            resolved_rounds=resolved_rounds,
-            sdir=sdir,
-            zone_brief_path=zone_brief_path,
-            light_mode=light_mode,
-            user_photos=user_photos,
-            ref_front=ref_front,
-            ref_angle=ref_angle,
-            cur_front=cur_front,
-            cur_angle=cur_angle,
-            renders_dir=renders_dir,
-            has_interior_ref=has_interior_ref,
-            has_cutaway_ref=has_cutaway_ref,
-            cur_crit=cur_crit,
-            self_inspection=self_inspection,
-            ergonomic_validation=ergonomic_validation,
-        )
         ok_z, out_z, dt_z = _run_sovereign_agent_turn(
-            z_prompt, provider=zone_prov, model=zone_mid, add_dirs=add_dirs, timeout_s=timeout_s
+            zone_prompts[zid], provider=prov, model=mid, add_dirs=add_dirs, timeout_s=timeout_s
         )
         return zid, ok_z, out_z, dt_z
 
@@ -5173,7 +5299,7 @@ def _run_parallel_4zone_sovereign_round(
                 "note": out_z[-200:],
             }
             print(
-                f"  [ZONE {zid} R{r_idx}] ok={ok_z} compile={compile_ok} dt={dt_z}s",
+                f"  [{log_prefix} {zid} R{r_idx}] ok={ok_z} compile={compile_ok} dt={dt_z}s",
                 flush=True,
             )
 
@@ -5183,6 +5309,67 @@ def _run_parallel_4zone_sovereign_round(
     return any_ok, summary_note, wall_s, zone_results
 
 
+def _run_parallel_4zone_sovereign_round(
+    zones: list[str],
+    *,
+    r_idx: int,
+    resolved_rounds: int,
+    sdir: str,
+    pre_snap: str,
+    zone_brief_path: str,
+    light_mode: str,
+    user_photos: list[dict[str, Any]],
+    ref_front: str,
+    ref_angle: str,
+    cur_front: str,
+    cur_angle: str,
+    renders_dir: str,
+    has_interior_ref: bool,
+    has_cutaway_ref: bool,
+    cur_crit: dict[str, Any],
+    zone_prov: str,
+    zone_mid: str,
+    add_dirs: list[str],
+    self_inspection: dict[str, Any] | None = None,
+    ergonomic_validation: dict[str, Any] | None = None,
+    timeout_s: int = 420,
+) -> tuple[bool, str, float, dict[str, Any]]:
+    """Run selected Sovereign zones in parallel, validate per-file `py_compile`, and aggregate timings."""
+    zone_prompts = {
+        zid: _build_parallel_zone_prompt(
+            zid,
+            r_idx=r_idx,
+            resolved_rounds=resolved_rounds,
+            sdir=sdir,
+            zone_brief_path=zone_brief_path,
+            light_mode=light_mode,
+            user_photos=user_photos,
+            ref_front=ref_front,
+            ref_angle=ref_angle,
+            cur_front=cur_front,
+            cur_angle=cur_angle,
+            renders_dir=renders_dir,
+            has_interior_ref=has_interior_ref,
+            has_cutaway_ref=has_cutaway_ref,
+            cur_crit=cur_crit,
+            self_inspection=self_inspection,
+            ergonomic_validation=ergonomic_validation,
+        )
+        for zid in zones
+    }
+    return _execute_parallel_zone_turns(
+        zone_prompts,
+        r_idx=r_idx,
+        sdir=sdir,
+        pre_snap=pre_snap,
+        prov=zone_prov,
+        mid=zone_mid,
+        add_dirs=add_dirs,
+        timeout_s=timeout_s,
+        log_prefix="ZONE",
+    )
+
+
 def run_sovereign_studio(
     project_dir: str,
     rev: str = "rev1",
@@ -5190,8 +5377,8 @@ def run_sovereign_studio(
     max_rounds: int | None = None,
     orchestrator_model: str = "auto",
     critic_model: str = "auto",
-    draft_samples: int = 28,
-    final_samples: int = 192,
+    draft_samples: int = 16,
+    final_samples: int = 128,
     target_score: int = 88,
     progress_cb=None,
 ) -> dict[str, Any]:
@@ -5596,14 +5783,14 @@ def run_sovereign_studio(
     best_int_s = best_crit_map.get("interior_score_100")
     best_cut_s = best_crit_map.get("cutaway_score_100")
     needs_int_audit = (has_interior_ref or has_cutaway_ref) and (
-        (best_int_s is None or int(best_int_s) < 82)
-        or (best_cut_s is None or int(best_cut_s) < 82)
+        (best_int_s is None or int(best_int_s) < 78)
+        or (best_cut_s is None or int(best_cut_s) < 78)
     )
     if needs_int_audit:
         interior_audit_summary = run_sovereign_interior_audit_loop(
             project_dir,
             rev=rev,
-            max_rounds=2,
+            max_rounds=1,
             orchestrator_model=orchestrator_model,
             critic_model=critic_model,
             draft_samples=draft_samples,
@@ -5611,11 +5798,11 @@ def run_sovereign_studio(
             progress_cb=progress_cb,
         )
 
-    # Render Cinema Deliverable Pass (192-spp 1080p Hero + 64-spp OPTIX secondary angles + scene.blend + sovereign_scene.glb)
+    # Render Cinema Deliverable Pass (128-spp 1080p Hero + 40-spp OPTIX secondary angles + scene.blend + sovereign_scene.glb)
     fin_res = render_sovereign_scene(
         sdir,
         cams="all",
-        samples=64,
+        samples=40,
         hero_samples=int(final_samples),
         light=light_mode,
         res_scale=1.0,

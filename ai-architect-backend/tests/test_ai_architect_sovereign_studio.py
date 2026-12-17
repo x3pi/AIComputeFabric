@@ -132,6 +132,36 @@ class TestSovereignAgentStudio(unittest.TestCase):
             mock.patch.object(
                 model_registry,
                 "get_sovereign_models",
+                return_value={"sovereignModel": "auto", "sovereignCriticModel": "auto"},
+            ),
+            mock.patch.object(
+                model_registry,
+                "_discover_agy_models",
+                return_value=[
+                    "gemini-4-neon-high",
+                    "gemini-4-hydrogen-high",
+                    "gemini-4-hydrogen-medium",
+                    "gemini-4-neon-medium",
+                ],
+            ),
+        ):
+            self.assertEqual(
+                model_registry.resolve_sovereign_model("auto", role="orchestrator"),
+                ("agy", "gemini-4-neon-high"),
+            )
+            self.assertEqual(
+                model_registry.resolve_sovereign_model("auto", role="zone_fast"),
+                ("agy", "gemini-4-hydrogen-medium"),
+            )
+            self.assertEqual(
+                model_registry.resolve_sovereign_model("auto", role="critic"),
+                ("agy", "gemini-4-hydrogen-medium"),
+            )
+
+        with (
+            mock.patch.object(
+                model_registry,
+                "get_sovereign_models",
                 return_value={"sovereignModel": "gemini-4-carbon-high", "sovereignCriticModel": "claude:sonnet"},
             ),
         ):
@@ -574,6 +604,39 @@ class TestSovereignAgentStudio(unittest.TestCase):
                 self.assertGreater(res["size_bytes"], 4096)
                 self.assertEqual(res["mode"], "hero_arc")
                 self.assertEqual(res["rendered_frames"], 8)
+
+    def test_speed_optimizations_top3_zones_optix_and_defaults(self):
+        import inspect
+
+        selected = sovereign_agent_studio._select_zones_for_round(
+            {
+                "exterior_score_100": 68,
+                "interior_score_100": 62,
+                "cutaway_score_100": 70,
+                "critical_defects": [
+                    {"target_zone": "zone_02"},
+                    {"target_zone": "zone_04a"},
+                    {"target_zone": "zone_01"},
+                ],
+                "major_defects": [
+                    {"target_zone": "zone_03"},
+                    {"target_zone": "zone_04b"},
+                ],
+                "layout_mismatch_defects": [{"issue": "door"}],
+            },
+            has_interior_ref=True,
+            has_cutaway_ref=True,
+        )
+        self.assertLessEqual(len(selected), 3)
+        self.assertIn("zone_04a", selected)
+        self.assertIn("zone_02", selected)
+
+        self.assertIn("adaptive_threshold = 0.025", sovereign_agent_studio._SCENE_CORE_SRC)
+        self.assertIn('denoiser = "OPTIX"', sovereign_agent_studio._SCENE_CORE_SRC)
+
+        sig = inspect.signature(sovereign_agent_studio.run_sovereign_studio)
+        self.assertEqual(sig.parameters["draft_samples"].default, 16)
+        self.assertEqual(sig.parameters["final_samples"].default, 128)
 
 
 if __name__ == "__main__":

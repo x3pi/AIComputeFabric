@@ -512,11 +512,12 @@ def resolve_sovereign_model(requested: str | None = None, *, role: str = "orches
     avail = _discover_agy_models()
     if role in ("critic", "zone_fast"):
         prefs = [
+            "gemini-4-hydrogen-medium",
+            "gemini-4-neon-medium",
+            "gemini-4-carbon-medium",
             "gemini-4-hydrogen-high",
             "gemini-4-neon-high",
             "gemini-4-carbon-high",
-            "gemini-4-hydrogen-medium",
-            "gemini-4-neon-medium",
         ]
         for cand in prefs:
             if cand in avail:
@@ -525,7 +526,7 @@ def resolve_sovereign_model(requested: str | None = None, *, role: str = "orches
             return "agy", avail[0]
         if advisors.find_exe("claude"):
             return "claude", "sonnet"
-        return "agy", "gemini-4-hydrogen-high"
+        return "agy", "gemini-4-hydrogen-medium"
 
     prefs = [
         "gemini-4-neon-high",
