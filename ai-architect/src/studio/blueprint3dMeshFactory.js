@@ -774,6 +774,9 @@ export function buildBlueprintElementObject(
   mesh.position.set(pos[0], pos[1], pos[2]);
   if (el.rotY) mesh.rotation.y = el.rotY;
   if (el.rotZ) mesh.rotation.z = el.rotZ;
+  if (el.pitchDeg && el.rotX == null) {
+    mesh.rotation.x = (-Number(el.pitchDeg) * Math.PI) / 180;
+  }
   if (el.rotX) mesh.rotation.x = el.rotX;
   mesh.castShadow = matKind !== 'railing_glass' && matKind !== 'water' && matKind !== 'yard';
   mesh.receiveShadow = true;

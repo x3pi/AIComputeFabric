@@ -37,9 +37,27 @@ import {
 let House3DEngineClass = null;
 let Stage4StudioClass = null;
 let CadWorkspaceClass = null;
+let OpenBimIfcViewerClass = null;
 let houseEnginePromise = null;
 let stage4StudioPromise = null;
 let cadWorkspacePromise = null;
+let openBimViewerPromise = null;
+
+const loadOpenBimIfcViewer = () => {
+  if (OpenBimIfcViewerClass) return Promise.resolve(OpenBimIfcViewerClass);
+  if (!openBimViewerPromise) {
+    openBimViewerPromise = import('../studio/openBimIfcViewer.js')
+      .then((m) => {
+        OpenBimIfcViewerClass = m.OpenBimIfcViewer;
+        return OpenBimIfcViewerClass;
+      })
+      .catch((err) => {
+        openBimViewerPromise = null;
+        throw err;
+      });
+  }
+  return openBimViewerPromise;
+};
 
 const loadHouse3DEngine = () => {
   if (House3DEngineClass) return Promise.resolve(House3DEngineClass);
@@ -93,7 +111,17 @@ import { Stage3BudgetHudController } from '../studio/stage3BudgetHud.js';
 import { renderGameToolRails, renderStudioToolPopover } from '../studio/studioToolbar.js';
 import { applyAutoFitArchitecturalImages, refitArchitecturalImages } from './assetAutoFit.js';
 import { ICONS } from './icons.js';
-import { renderBuildHudOverlay, renderDesigningOverlay } from './stages/renderDesigningOverlay.js';
+import { renderDesigningOverlay, syncBuildHudOverlay } from './stages/renderDesigningOverlay.js';
+
+function isSovereignInPlacePresentation(state) {
+  const hasRealGlb = Boolean(
+    state.cadfabric?.active &&
+      state.cadfabric?.preferGlb &&
+      (state.cadfabric?.bundle?.assets?.gauntlet?.sovereignGlbUrl ||
+        state.cadfabric?.bundle?.assets?.glbUrl)
+  );
+  return hasRealGlb && (state.currentStage === 2 || state.currentStage === 5) && !state.studio?.awaitingAiSynthesis;
+}
 import {
   renderStage01,
   renderStage02,
@@ -161,6 +189,48 @@ function escapeHtml(text) {
     .replaceAll('"', '&quot;');
 }
 
+function isDynamicImportChunkError(err) {
+  const msg = String(err?.message || err || '');
+  return /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|ChunkLoadError|Unable to preload CSS/i.test(
+    msg
+  );
+}
+
+function renderLazyModulePlaceholder({ kind, title, subtitle, error = null }) {
+  if (error) {
+    const isChunkErr = isDynamicImportChunkError(error);
+    const detailText = isChunkErr
+      ? 'Ứng dụng vừa được cập nhật hoặc tệp giao diện phiên bản cũ không còn tồn tại. Vui lòng thử tải lại hoặc làm mới trang (Ctrl+Shift+R).'
+      : error?.message || 'Không thể khởi tạo giao diện làm việc. Vui lòng thử tải lại.';
+    return `
+      <div class="stage-card" data-lazy-module-state="${escapeHtml(kind)}-error" style="max-width:640px;margin:28px auto;">
+        <div class="stage-card-head">
+          <div>
+            <div class="stage-card-kicker">KHÔNG THỂ TẢI MODULE</div>
+            <h3 class="stage-card-title">${escapeHtml(title)}</h3>
+          </div>
+        </div>
+        <p class="stage-card-sub" style="margin:8px 0 16px;">${escapeHtml(detailText)}</p>
+        <div class="stage-actions-row" style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn-champagne-primary" data-retry-lazy-module="${escapeHtml(kind)}">Thử tải lại</button>
+          <button type="button" class="mini-ghost-btn" data-reload-app>Tải lại trang</button>
+        </div>
+      </div>
+    `;
+  }
+  return `
+    <div class="stage-card" data-lazy-module-state="${escapeHtml(kind)}-loading" style="max-width:560px;margin:28px auto;">
+      <div class="stage-card-head">
+        <div>
+          <div class="stage-card-kicker">ĐANG KHỞI TẠO</div>
+          <h3 class="stage-card-title">${escapeHtml(title)}</h3>
+        </div>
+      </div>
+      <p class="stage-card-sub" style="margin-top:8px;">${escapeHtml(subtitle)}</p>
+    </div>
+  `;
+}
+
 function downloadTextFile(filename, content, mime = 'text/plain;charset=utf-8') {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -183,14 +253,29 @@ export function initWorkspaceController(els, showcaseController) {
   let dragInteriorState = null;
   let toastTimeout = null;
 
-  // Persistent Interactive 3D Studio, Pen Annotation, Stage 03 Financial HUD, and AI Agent CAD Workspace instances
+  // Persistent Interactive 3D Studio, OpenBIM IFC4 Viewer, Pen Annotation, Stage 03 Financial HUD, and AI Agent CAD Workspace instances
   let houseEngine = null;
+  let openBimViewer = null;
+  let loadedOpenBimKey = '';
+  let loadingOpenBimKey = '';
+  let openBimStageSynced = null;
   let penLayer = null;
   let stage3BudgetHud = null;
   let cadWorkspaceInstance = null;
   let stage4StudioInstance = null;
+  let stage4StudioLoadError = null;
+  let stage4StudioLoading = false;
+  let cadWorkspaceLoadError = null;
+  let cadWorkspaceLoading = false;
   let activeCadSessionKey = null;
   let lastRenderedViewKey = null;
+
+  const ensureLazyPlaceholderMounted = (opts) => {
+    const marker = `${opts.kind}-${opts.error ? 'error' : 'loading'}`;
+    if (!els.wsStageContent?.querySelector(`[data-lazy-module-state="${marker}"]`)) {
+      els.wsStageContent.innerHTML = renderLazyModulePlaceholder(opts);
+    }
+  };
 
   window.addEventListener('stage4:chat-edit', (event) => {
     const text = event.detail?.text;
@@ -204,6 +289,26 @@ export function initWorkspaceController(els, showcaseController) {
     if (architectStore.getState().activeTopNav === 'versions') {
       ensureCadFabricRevisions();
     }
+  });
+  window.addEventListener('cadfabric:history-changed', (ev) => {
+    const incoming = ev?.detail?.history;
+    const st = architectStore.getState();
+    if (incoming && st.cadfabric?.projectId) {
+      cfHistoryState = {
+        projectId: st.cadfabric.projectId,
+        rev: incoming.rev || st.cadfabric.rev || 'rev1',
+        canUndo: Boolean(incoming.canUndo),
+        canRedo: Boolean(incoming.canRedo),
+        currentTxUid: incoming.currentTxUid || null,
+        transactions: Array.isArray(incoming.transactions) ? incoming.transactions : [],
+        loading: false,
+      };
+      renderTopWorkspaceBar?.(st);
+      if (st.activeTopNav === 'versions' || st.studio?.activeTool === 'versions') renderWorkspaceMain?.();
+      return;
+    }
+    cfHistoryState = { ...cfHistoryState, projectId: null };
+    ensureCadFabricHistory(true);
   });
   let wasStudio3DVisible = false;
   let wasDesignMode = false;
@@ -219,7 +324,226 @@ export function initWorkspaceController(els, showcaseController) {
   let cfBudgetTimer = null;
   let cfBimTimer = null;
   let cfRevisionsState = { projectId: null, revisions: [], compare: null, loading: false };
+  let cfHistoryState = {
+    projectId: null,
+    rev: 'rev1',
+    canUndo: false,
+    canRedo: false,
+    currentTxUid: null,
+    transactions: [],
+    loading: false,
+  };
   let cfActiveJob = null;
+  const subscribedSovereignJobs = new Set();
+
+  const attachGauntletJobStream = (jobId, { projectId, rev = 'rev1' } = {}) => {
+    if (!jobId || subscribedSovereignJobs.has(jobId)) return;
+    subscribedSovereignJobs.add(jobId);
+    const startedAt = Date.now();
+    const targetPid = projectId || architectStore.getState().cadfabric?.projectId || null;
+    cfActiveJob = {
+      message: 'Đang chạy Sovereign Agent Studio (Blender 4.2 OPTIX)...',
+      percent: 10,
+      startedAt,
+      elapsedMs: 0,
+    };
+    architectStore.updateStudio({
+      gauntletBusy: true,
+      sovereignProgress: {
+        message: cfActiveJob.message,
+        percent: cfActiveJob.percent,
+        elapsedMs: 0,
+      },
+    });
+    renderStudioHudTop(architectStore.getState());
+    const liveChatMsg = architectStore.addAssistantMessage(
+      `⏳ **10%** — ${cfActiveJob.message}`,
+      {
+        actionKey: `sovereign-complete-${jobId}`,
+        cfProjectId: targetPid,
+        badge: 'Sovereign Studio · OPTIX',
+      }
+    );
+    let lastChatLine = '';
+    let previewGlbHydrated = false;
+
+    cadfabricService.subscribeJobStream(jobId, {
+      onProgress: (ev) => {
+        const nextMsg = ev.message || 'Sovereign Agent Studio đang xử lý...';
+        const nextPct = ev.percent || 50;
+        const nextElapsed = ev.elapsedMs ?? (Date.now() - (cfActiveJob?.startedAt || startedAt));
+        cfActiveJob = {
+          ...(cfActiveJob || {}),
+          message: nextMsg,
+          percent: nextPct,
+          elapsedMs: nextElapsed,
+        };
+        architectStore.updateStudio({
+          sovereignProgress: {
+            message: nextMsg,
+            percent: nextPct,
+            elapsedMs: nextElapsed,
+          },
+        });
+        renderStudioHudTop(architectStore.getState());
+        const chatLine = `⏳ **${Math.round(Number(nextPct) || 0)}%** (${formatDurationVi(nextElapsed)}) — ${nextMsg}`;
+        if (liveChatMsg?.id && chatLine !== lastChatLine) {
+          lastChatLine = chatLine;
+          architectStore.updateMessage(liveChatMsg.id, { text: chatLine });
+        }
+        if (!previewGlbHydrated && ev.step === 'sovereign_round_1_glb_ready') {
+          const liveSt = architectStore.getState();
+          const pid = targetPid || liveSt.cadfabric?.projectId;
+          const useRev = rev || liveSt.cadfabric?.rev || 'rev1';
+          if (pid) {
+            previewGlbHydrated = true;
+            cadfabricService
+              .fetchBundle(pid, useRev)
+              .then((bundle) => {
+                if (bundle && String(bundle?.assets?.glbUrl || '').includes('sovereign_scene.glb')) {
+                  architectStore.syncCadFabricMutation(bundle, { activateGlb: true });
+                  houseEngine?.syncFromState(architectStore.getState());
+                  architectStore.showToast('Đã nạp bản xem trước 3D photoreal (Vòng 1) · đang tinh chỉnh tiếp...');
+                }
+              })
+              .catch(() => {});
+          }
+        }
+      },
+      onDone: (doneEv) => {
+        const doneDur = doneEv?.elapsedMs ?? (Date.now() - (cfActiveJob?.startedAt || startedAt));
+        cfActiveJob = null;
+        architectStore.updateStudio({
+          gauntletBusy: false,
+          activeSovereignJobId: null,
+          sovereignProgress: null,
+        });
+        const liveSt = architectStore.getState();
+        const pid = targetPid || liveSt.cadfabric?.projectId;
+        const useRev = rev || liveSt.cadfabric?.rev || 'rev1';
+        renderStudioHudTop(liveSt);
+        if (pid) {
+          cadfabricService
+            .fetchBundle(pid, useRev)
+            .then((bundle) => {
+              if (bundle) {
+                const glt = bundle?.assets?.gauntlet || {};
+                const scoreTxt = glt?.criticScore != null ? ` (**VLM Critic ${Math.round(Number(glt.criticScore))}/100**)` : '';
+                const mediaCards = [];
+                if (glt.beforeVsAfterMatrixUrl) {
+                  mediaCards.push({
+                    title: 'So sánh Ảnh gốc ↔ Render',
+                    subtitle: glt.criticScore != null ? `VLM ${Math.round(Number(glt.criticScore))}/100` : 'Đối chiếu R0..Rn',
+                    thumbUrl: glt.beforeVsAfterMatrixThumbUrl || glt.beforeVsAfterMatrixUrl,
+                    url: glt.beforeVsAfterMatrixUrl,
+                  });
+                }
+                if (glt.showcase6CamUrl) {
+                  mediaCards.push({
+                    title: '6 Góc Cycles OPTIX',
+                    subtitle: glt.cyclesBackend || 'OPTIX AgX',
+                    thumbUrl: glt.showcase6CamThumbUrl || glt.showcase6CamUrl,
+                    url: glt.showcase6CamUrl,
+                  });
+                }
+                if (glt.sectionCutawayUrl) {
+                  mediaCards.push({
+                    title: 'Mặt cắt Kỹ thuật A-A',
+                    subtitle: 'BMesh World-Space',
+                    thumbUrl: glt.sectionCutawayThumbUrl || glt.sectionCutawayUrl,
+                    url: glt.sectionCutawayUrl,
+                  });
+                }
+                if (glt.interiorCutawayComparisonUrl) {
+                  mediaCards.push({
+                    title: 'So sánh Nội thất & Mặt bằng',
+                    subtitle: 'Ảnh gốc ↔ Render',
+                    thumbUrl: glt.interiorCutawayComparisonUrl,
+                    url: glt.interiorCutawayComparisonUrl,
+                  });
+                }
+                if (glt.suggestedAlternativeUrl) {
+                  mediaCards.push({
+                    title: 'Ảnh gợi ý Dung hòa',
+                    subtitle: 'Tham chiếu dung hòa',
+                    thumbUrl: glt.suggestedAlternativeUrl,
+                    url: glt.suggestedAlternativeUrl,
+                  });
+                }
+                if (liveChatMsg?.id) {
+                  architectStore.updateMessage(liveChatMsg.id, {
+                    text: `Đã hoàn tất quy trình **Sovereign Agent Studio** trên Blender 4.2 Cycles OPTIX trong **${formatDurationVi(doneDur)}**${scoreTxt}. Mô hình 3D (\`sovereign_scene.glb\`), bảng 6 góc máy & ảnh so sánh đối chiếu đã được cập nhật tự động.`,
+                    mediaCards,
+                    timeLabel: 'Hoàn tất',
+                  });
+                }
+                architectStore.syncCadFabricMutation(bundle, {
+                  activateGlb: true,
+                });
+                houseEngine?.syncFromState(architectStore.getState());
+                architectStore.showToast(
+                  `Đã hoàn tất Sovereign Agent Studio trong ${formatDurationVi(doneDur)}!`
+                );
+              } else {
+                architectStore.showToast(`Đã hoàn tất Sovereign Agent Studio trong ${formatDurationVi(doneDur)}!`);
+              }
+            })
+            .catch(() => architectStore.showToast(`Đã hoàn tất Sovereign Agent Studio trong ${formatDurationVi(doneDur)}!`));
+        }
+      },
+      onError: (err) => {
+        cfActiveJob = null;
+        architectStore.updateStudio({
+          gauntletBusy: false,
+          activeSovereignJobId: null,
+          sovereignProgress: null,
+        });
+        renderStudioHudTop(architectStore.getState());
+        if (liveChatMsg?.id) {
+          architectStore.updateMessage(liveChatMsg.id, {
+            text: `⚠️ Không thể hoàn tất Sovereign Agent Studio: ${err?.message || 'Lỗi máy chủ Blender Cycles.'}`,
+            timeLabel: 'Tạm dừng',
+          });
+        }
+        architectStore.showToast(err?.message || 'Lỗi chạy Sovereign Agent Studio');
+      },
+    });
+  };
+  const formatDurationVi = (ms) => {
+    const n = Number(ms);
+    if (!Number.isFinite(n) || n < 0) return '0.0s';
+    if (n < 1000) return `${Math.round(n)}ms`;
+    if (n < 60000) return `${(n / 1000).toFixed(1)}s`;
+    const m = Math.floor(n / 60000);
+    const s = Math.round((n % 60000) / 1000);
+    return `${m}p ${s}s`;
+  };
+
+  const ensureCadFabricHistory = async (force = false) => {
+    const st = architectStore.getState();
+    if (!st.cadfabric?.active || !st.cadfabric?.projectId) return;
+    const rev = st.cadfabric.rev || 'rev1';
+    if (!force && cfHistoryState.loading) return;
+    if (!force && cfHistoryState.projectId === st.cadfabric.projectId && cfHistoryState.rev === rev) return;
+    cfHistoryState = { ...cfHistoryState, loading: true, projectId: st.cadfabric.projectId, rev };
+    try {
+      const res = await cadfabricService.getHistory(st.cadfabric.projectId, { rev, limit: 50 });
+      cfHistoryState = {
+        projectId: st.cadfabric.projectId,
+        rev,
+        canUndo: Boolean(res?.canUndo),
+        canRedo: Boolean(res?.canRedo),
+        currentTxUid: res?.currentTxUid || null,
+        transactions: Array.isArray(res?.transactions) ? res.transactions : [],
+        loading: false,
+      };
+      renderTopWorkspaceBar?.(architectStore.getState());
+      const curSt = architectStore.getState();
+      if (curSt.activeTopNav === 'versions' || curSt.studio?.activeTool === 'versions') renderWorkspaceMain?.();
+    } catch {
+      cfHistoryState.loading = false;
+    }
+  };
 
   const ensureCadFabricRevisions = async () => {
     const st = architectStore.getState();
@@ -442,6 +766,18 @@ export function initWorkspaceController(els, showcaseController) {
         onMeasureChange: () => {
           renderMeasureOverlay(architectStore.getState());
         },
+        onWalkthroughChange: (active, stats) => {
+          const cur = architectStore.getState();
+          if (!active && cur.studio?.activeTool === 'walk') {
+            architectStore.updateStudio({ activeTool: 'orbit' });
+          }
+          if (active && stats) {
+            const lifts = stats.lifts?.length || 0;
+            architectStore.showToast(
+              `Tham quan: ${stats.levels.length} tầng sàn${lifts ? `, ${lifts} thang máy` : ''}. W/A/S/D để đi, nhấp để nhìn bằng chuột.`
+            );
+          }
+        },
         onOrbitStop: () => {
           const curExt = architectStore.getState().exterior;
           if (curExt?.orbit360) {
@@ -467,6 +803,39 @@ export function initWorkspaceController(els, showcaseController) {
       });
     }
     return houseEngine;
+  };
+
+  const ensureOpenBimViewer = () => {
+    if (!openBimViewer && els.studioOpenBimMount) {
+      if (!OpenBimIfcViewerClass) {
+        loadOpenBimIfcViewer()
+          .then(() => {
+            if (architectStore.getState().viewMode === 'workspace') renderWorkspaceMain();
+          })
+          .catch((err) => {
+            console.error('[OpenBIM IFC4 Viewer]', err);
+            architectStore.showToast('Không thể tải trình xem OpenBIM IFC4 WASM.');
+          });
+        return null;
+      }
+      openBimViewer = new OpenBimIfcViewerClass(els.studioOpenBimMount, {
+        wasmPath: '/wasm/',
+        onSelectElement: (el) => {
+          architectStore.updateStudio({ selectedIfcElement: el || null });
+          if (el?.globalId) {
+            architectStore.showToast(`Đã chọn ${el.ifcType || 'IFC'}: ${el.globalId}`);
+          }
+        },
+        onStatus: (st) => {
+          if (st?.state === 'ready' && st.summary) {
+            architectStore.showToast(
+              `Đã nạp OpenBIM IFC4 (${st.summary.elementsCount} cấu kiện · ${st.summary.triangleCount} tam giác)`
+            );
+          }
+        },
+      });
+    }
+    return openBimViewer;
   };
 
   const triggerManualBuildScan = () => {
@@ -815,7 +1184,7 @@ export function initWorkspaceController(els, showcaseController) {
         }
         ${
           cfActiveJob
-            ? `<span class="studio-part-pill" style="background:rgba(244,217,174,0.16);border-color:rgba(244,217,174,0.45);color:#f4d9ae;">⏳ ${escapeHtml(cfActiveJob.message || 'Đang xử lý...')} (${Math.round(Number(cfActiveJob.percent) || 0)}%)</span>`
+            ? `<span class="studio-part-pill" style="background:rgba(244,217,174,0.16);border-color:rgba(244,217,174,0.45);color:#f4d9ae;">⏳ ${escapeHtml(cfActiveJob.message || 'Đang xử lý...')} (${Math.round(Number(cfActiveJob.percent) || 0)}% · ${formatDurationVi(cfActiveJob.elapsedMs ?? Date.now() - (cfActiveJob.startedAt || Date.now()))})</span>`
             : ''
         }
       </div>
@@ -1014,8 +1383,26 @@ export function initWorkspaceController(els, showcaseController) {
 
     const undoBtn = els.app.querySelector('[data-ws-undo]');
     const redoBtn = els.app.querySelector('[data-ws-redo]');
-    if (undoBtn) undoBtn.disabled = state.undoStack.length === 0;
-    if (redoBtn) redoBtn.disabled = state.redoStack.length === 0;
+    if (state.cadfabric?.active && state.cadfabric?.projectId) {
+      const wantRev = state.cadfabric.rev || 'rev1';
+      if (cfHistoryState.projectId !== state.cadfabric.projectId || cfHistoryState.rev !== wantRev) {
+        window.setTimeout(() => ensureCadFabricHistory(), 0);
+      }
+    }
+    const hasServerUndo = Boolean(state.cadfabric?.active && cfHistoryState.canUndo);
+    const hasServerRedo = Boolean(state.cadfabric?.active && cfHistoryState.canRedo);
+    if (undoBtn) {
+      undoBtn.disabled = state.undoStack.length === 0 && !hasServerUndo;
+      undoBtn.title = hasServerUndo
+        ? 'Hoàn tác thao tác OpenBIM gần nhất (SQLite Undo)'
+        : 'Hoàn tác thao tác gần nhất';
+    }
+    if (redoBtn) {
+      redoBtn.disabled = state.redoStack.length === 0 && !hasServerRedo;
+      redoBtn.title = hasServerRedo
+        ? 'Làm lại thao tác OpenBIM vừa hoàn tác (SQLite Redo)'
+        : 'Làm lại thao tác vừa hoàn tác';
+    }
   };
 
   const renderGlowingProgressBar = (state) => {
@@ -1164,6 +1551,38 @@ export function initWorkspaceController(els, showcaseController) {
                   )
                   .join('')
               : `<p class="cf-empty-note">Đang tải danh sách revision từ AI Architect...</p>`
+          }
+        </div>
+        <div class="ws-projects-section-label">Nhật ký giao dịch BIM (project_history.sqlite · ${cfHistoryState.transactions.length})</div>
+        <div class="history-tx-actions" style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+          <button type="button" class="mini-ghost-btn" data-ws-undo ${!cfHistoryState.canUndo ? 'disabled' : ''}>↶ Hoàn tác (Undo)</button>
+          <button type="button" class="mini-ghost-btn" data-ws-redo ${!cfHistoryState.canRedo ? 'disabled' : ''}>↷ Làm lại (Redo)</button>
+          <button type="button" class="mini-ghost-btn" data-cf-refresh-history>↻ Tải lại SQLite</button>
+        </div>
+        <div class="history-tx-list" style="margin-bottom:14px;">
+          ${
+            cfHistoryState.transactions.length > 0
+              ? cfHistoryState.transactions
+                  .map(
+                    (tx) => `
+                <div class="history-tx-row ${tx.txUid === cfHistoryState.currentTxUid ? 'is-current' : ''}">
+                  <div>
+                    <strong>${escapeHtml((tx.summaryVi && tx.summaryVi[0]) || tx.prompt || tx.txUid)}</strong>
+                    <span class="history-badge-status is-${escapeHtml(tx.status)}">${escapeHtml(tx.status)} · ${escapeHtml(tx.source)} · ${escapeHtml(tx.severity || 'minor')}</span>
+                    <div class="history-tx-meta">${escapeHtml(tx.txUid)} · ${escapeHtml(String(tx.createdAt || '').slice(0, 19).replace('T', ' '))}</div>
+                  </div>
+                  ${
+                    tx.txUid !== cfHistoryState.currentTxUid && tx.status === 'applied'
+                      ? `<button type="button" class="mini-ghost-btn" data-cf-tx-rollback="${escapeHtml(tx.txUid)}">Quay về mốc này</button>`
+                      : tx.txUid === cfHistoryState.currentTxUid
+                      ? `<span class="doc-fmt-tag">Mốc hiện tại</span>`
+                      : ''
+                  }
+                </div>
+              `
+                  )
+                  .join('')
+              : `<p class="cf-empty-note">Chưa có giao dịch chỉnh sửa nào được ghi vào project_history.sqlite cho ${escapeHtml((state.cadfabric?.rev || 'rev1').toUpperCase())}.</p>`
           }
         </div>
         <div class="ws-projects-section-label">Các phương án giao diện đã lưu (${state.versions.length})</div>
@@ -1414,7 +1833,7 @@ export function initWorkspaceController(els, showcaseController) {
     }
 
     // Trạng thái 1 — AI đang thiết kế chuyên ngành
-    if (state.stageMode === 'designing') {
+    if (state.stageMode === 'designing' && !isSovereignInPlacePresentation(state)) {
       return renderDesigningOverlay(state);
     }
 
@@ -1554,6 +1973,12 @@ export function initWorkspaceController(els, showcaseController) {
               <iframe class="cf-modal-pdf-frame" src="${escapeHtml(doc.previewUrl)}#navpanes=0&view=FitH" title="${escapeHtml(doc.title)}"></iframe>
             </div>
           `;
+        } else if (doc.previewType === 'video' && doc.previewUrl) {
+          visualPreviewHtml = `
+            <div class="cf-modal-video-wrap">
+              <video controls autoplay muted playsinline src="${escapeHtml(doc.previewUrl)}"></video>
+            </div>
+          `;
         } else if (doc.previewUrl) {
           visualPreviewHtml = `
             <div class="cf-modal-img-wrap">
@@ -1663,6 +2088,14 @@ export function initWorkspaceController(els, showcaseController) {
       Boolean(state.studio?.awaitingAiSynthesis);
 
     const hasServerCadBundle = Boolean(state.cadfabric?.active && state.cadfabric?.bundle);
+    const isSovereignGlbActive = Boolean(
+      state.cadfabric?.active &&
+        state.cadfabric?.preferGlb &&
+        (state.cadfabric?.bundle?.assets?.gauntlet?.sovereignGlbUrl ||
+          state.cadfabric?.bundle?.assets?.glbUrl)
+    );
+    const isSovereignInPlaceStage =
+      isSovereignGlbActive && (state.currentStage === 2 || state.currentStage === 5);
 
     const isStage4StudioActive =
       state.viewMode === 'workspace' &&
@@ -1679,6 +2112,7 @@ export function initWorkspaceController(els, showcaseController) {
       state.currentStage !== 10 &&
       !isAwaitingServerBuild &&
       !isStage4StudioActive &&
+      !isSovereignInPlaceStage &&
       (hasServerCadBundle || isMockBackendMode());
 
     const is3DStageContext =
@@ -1704,12 +2138,58 @@ export function initWorkspaceController(els, showcaseController) {
     els.app.classList.toggle('is-studio-3d-active', is3DStudioVisible);
     els.app.classList.toggle('is-stage-03-hud', isStage3FinancialHud);
 
+    const isOpenBimMode =
+      is3DStudioVisible &&
+      state.studio?.viewerMode === 'openbim_ifc' &&
+      [5, 7, 8].includes(state.currentStage);
+    els.app.classList.toggle('is-openbim-ifc-active', isOpenBimMode);
+
     if (els.studio3DShell) {
       els.studio3DShell.hidden = !is3DStudioVisible;
-      houseEngine?.setPaused(!is3DStudioVisible);
+      houseEngine?.setPaused(!is3DStudioVisible || isOpenBimMode);
+      openBimViewer?.setPaused(!is3DStudioVisible || !isOpenBimMode);
+      if (els.studioOpenBimMount) els.studioOpenBimMount.hidden = !isOpenBimMode;
+      if (els.studioWebglMount) els.studioWebglMount.hidden = isOpenBimMode;
 
       if (is3DStudioVisible) {
-        const readyEngine = ensureStudioEngine();
+        if (isOpenBimMode) {
+          const obViewer = ensureOpenBimViewer();
+          if (obViewer) {
+            obViewer.setPaused(false);
+            if (openBimStageSynced !== state.currentStage) {
+              openBimStageSynced = state.currentStage;
+              if (state.currentStage === 7) {
+                obViewer.setDisciplineVisibility({ architecture: false, structure: true, mep: false });
+              } else if (state.currentStage === 8) {
+                obViewer.setDisciplineVisibility({ architecture: false, structure: true, mep: true });
+              } else {
+                obViewer.setDisciplineVisibility({ architecture: true, structure: true, mep: true });
+              }
+            }
+            const assets = state.cadfabric?.bundle?.assets || {};
+            const ifcUrl = assets.ifcUrl || '';
+            const featCount = Array.isArray(state.cadfabric?.bundle?.cadModel?.bimCadFeatures)
+              ? state.cadfabric.bundle.cadModel.bimCadFeatures.length
+              : 0;
+            const obKey = ifcUrl ? `${ifcUrl}|${assets.ifcMtime || ''}|${featCount}` : '';
+            if (obKey && loadedOpenBimKey !== obKey && loadingOpenBimKey !== obKey) {
+              loadingOpenBimKey = obKey;
+              const sep = ifcUrl.includes('?') ? '&' : '?';
+              const reqUrl = `${ifcUrl}${sep}v=${encodeURIComponent(assets.ifcMtime || featCount)}`;
+              obViewer
+                .loadIfcUrl(reqUrl, { authToken: authService.getSessionToken?.() || null })
+                .then(() => {
+                  loadedOpenBimKey = obKey;
+                  loadingOpenBimKey = '';
+                })
+                .catch((err) => {
+                  loadingOpenBimKey = '';
+                  architectStore.showToast(err?.message || 'Không thể tải tệp design.ifc vào OpenBIM Viewer.');
+                });
+            }
+          }
+        } else {
+          const readyEngine = ensureStudioEngine();
         if (!readyEngine) {
           activeDesigningStageKey = null;
         } else {
@@ -1720,7 +2200,7 @@ export function initWorkspaceController(els, showcaseController) {
           if (state.stageMode === 'designing' && state.studio?.awaitingAiSynthesis) {
             activeDesigningStageKey = null;
           } else if (state.stageMode === 'designing') {
-            const buildKey = `${state.currentStage}-${state.requirements?.houseTypeId || ''}-${state.selectedDesignTemplate?.templateId || ''}-designing`;
+            const buildKey = `${state.currentStage}-${state.requirements?.houseTypeId || ''}-${state.selectedDesignTemplate?.templateId || ''}-designing-${state.studio?.cadPresentationNonce || 0}`;
             if (activeDesigningStageKey !== buildKey) {
               activeDesigningStageKey = buildKey;
               houseEngine.syncFromState(state);
@@ -1764,8 +2244,12 @@ export function initWorkspaceController(els, showcaseController) {
         }
         }
 
-        houseEngine?.syncFromState(state);
-        houseEngine?.setNavigationMode(state.studio?.activeTool === 'pan' ? 'pan' : 'orbit');
+          houseEngine?.syncFromState(state);
+          houseEngine?.setNavigationMode(state.studio?.activeTool === 'pan' ? 'pan' : 'orbit');
+          const wantWalk = state.studio?.activeTool === 'walk';
+          if (wantWalk && !houseEngine?.isWalkthroughActive()) houseEngine?.enterWalkthrough();
+          else if (!wantWalk && houseEngine?.isWalkthroughActive()) houseEngine.exitWalkthrough();
+        }
 
         // Stage 03 — 3D Financial Analysis HUD lifecycle (strictly scoped to Stage 03)
         if (isStage3FinancialHud) {
@@ -1804,27 +2288,33 @@ export function initWorkspaceController(els, showcaseController) {
         }
 
         // Render Studio HUD overlays (never touches #studio-webgl-mount!)
-        renderStudioHudTop(state);
+        const hideLegacyStudioOverlays = isLive3DBuilding || isOpenBimMode;
+        if (els.studioHudTop) {
+          els.studioHudTop.hidden = isOpenBimMode || isLive3DBuilding;
+        }
+        if (!isOpenBimMode && !isLive3DBuilding) {
+          renderStudioHudTop(state);
+        }
         if (els.studioRailsLayer) {
-          els.studioRailsLayer.hidden = isLive3DBuilding;
-          if (!isLive3DBuilding) {
+          els.studioRailsLayer.hidden = hideLegacyStudioOverlays;
+          if (!hideLegacyStudioOverlays) {
             els.studioRailsLayer.innerHTML = renderGameToolRails(state);
           }
         }
         if (els.studioPopoverHost) {
-          els.studioPopoverHost.hidden = isLive3DBuilding;
-          els.studioPopoverHost.innerHTML = isLive3DBuilding ? '' : renderStudioToolPopover(state);
+          els.studioPopoverHost.hidden = hideLegacyStudioOverlays;
+          els.studioPopoverHost.innerHTML = hideLegacyStudioOverlays ? '' : renderStudioToolPopover(state, cfHistoryState);
         }
         if (els.studioStageHud) {
-          els.studioStageHud.hidden = isLive3DBuilding;
-          if (!isLive3DBuilding) {
+          els.studioStageHud.hidden = hideLegacyStudioOverlays;
+          if (!hideLegacyStudioOverlays) {
             renderStudioStageHud(state);
           }
         }
         if (els.studioBuildHud) {
           els.studioBuildHud.hidden = !isLive3DBuilding;
           if (isLive3DBuilding) {
-            els.studioBuildHud.innerHTML = renderBuildHudOverlay(state);
+            syncBuildHudOverlay(els.studioBuildHud, state);
           }
         }
         syncCompareVisuals(state);
@@ -1862,10 +2352,13 @@ export function initWorkspaceController(els, showcaseController) {
     // Hide lower stage content during live 3D AI construction (full-viewport WebGL showcase)
     // and also in Expanded Design Mode on 3D stages so the house is completely unobstructed.
     const hideStageContent =
-      is3DStudioVisible && (state.stageMode === 'designing' || isDesignModeEffective);
+      is3DStudioVisible &&
+      (isDesignModeEffective || (state.stageMode === 'designing' && !isSovereignInPlaceStage));
 
     els.wsStageContent.hidden = hideStageContent;
     if (hideStageContent) {
+      stage4StudioLoadError = null;
+      cadWorkspaceLoadError = null;
       if (cadWorkspaceInstance) {
         cadWorkspaceInstance.destroy();
         cadWorkspaceInstance = null;
@@ -1876,6 +2369,7 @@ export function initWorkspaceController(els, showcaseController) {
         stage4StudioInstance = null;
       }
     } else if (isStage4StudioActive) {
+      cadWorkspaceLoadError = null;
       if (cadWorkspaceInstance) {
         cadWorkspaceInstance.destroy();
         cadWorkspaceInstance = null;
@@ -1883,62 +2377,101 @@ export function initWorkspaceController(els, showcaseController) {
       }
       if (!stage4StudioInstance) {
         if (!Stage4StudioClass) {
-          loadStage4Studio()
-            .then(() => {
-              if (architectStore.getState().viewMode === 'workspace') renderWorkspaceMain();
-            })
-            .catch(() => {});
+          if (stage4StudioLoadError) {
+            ensureLazyPlaceholderMounted({
+              kind: 'stage4',
+              title: 'Không thể tải Studio Mặt bằng 2D',
+              subtitle: '',
+              error: stage4StudioLoadError,
+            });
+          } else {
+            ensureLazyPlaceholderMounted({
+              kind: 'stage4',
+              title: 'Đang tải Studio Mặt bằng 2D...',
+              subtitle: 'Đang chuẩn bị bảng vẽ CAD 2D và công cụ chỉnh sửa tầng.',
+            });
+            if (!stage4StudioLoading) {
+              stage4StudioLoading = true;
+              loadStage4Studio()
+                .then(() => {
+                  stage4StudioLoading = false;
+                  stage4StudioLoadError = null;
+                  if (architectStore.getState().viewMode === 'workspace') renderWorkspaceMain();
+                })
+                .catch((err) => {
+                  stage4StudioLoading = false;
+                  stage4StudioLoadError = err || new Error('Không thể tải Studio Mặt bằng 2D.');
+                  console.error('[Stage 04 Floorplan Studio]', err);
+                  architectStore.showToast('Không thể tải Studio Mặt bằng 2D. Vui lòng thử lại hoặc tải lại trang.');
+                  if (architectStore.getState().viewMode === 'workspace') renderWorkspaceMain();
+                });
+            }
+          }
         } else {
-          stage4StudioInstance = new Stage4StudioClass(els.wsStageContent, {
-            store: architectStore,
-            onSequenceComplete: () => {
-              aiStageRunner.notifyCadSequenceComplete(4);
-            },
-            onConfirmToStage5: () => {
-              const st = architectStore.getState();
-              if (st.cadfabric?.active && st.cadfabric?.projectId) {
-                architectStore.showToast('Đang kiểm tra A1–A6 & chốt mặt bằng 2D vào mô hình IFC4...');
-                cadfabricService
-                  .syncFloorplan(st.cadfabric.projectId, {
-                    rev: st.cadfabric.rev || 'rev1',
-                    floorplan: st.floorplan,
-                    freeze: true,
-                  })
-                  .then((res) => {
-                    if (res?.ok && res.bundle) {
-                      architectStore.syncCadFabricMutation(res.bundle);
-                      architectStore.showToast(
-                        res.all_ok
-                          ? 'Mặt bằng 2D đạt kiểm tra A1–A6 · đã dựng IFC4 & GLB'
-                          : 'Đã đồng bộ mặt bằng 2D sang Stage 05 (có lưu ý A1–A6)'
-                      );
-                    }
-                  })
-                  .catch((err) => {
-                    architectStore.showToast(err?.message || 'Lỗi chốt mặt bằng 2D AI Architect');
-                  })
-                  .finally(() => {
-                    aiStageRunner.goToStage(5);
-                  });
-                return;
-              }
-              aiStageRunner.goToStage(5);
-            },
-            onRequestAddFloor: () => {
-              architectStore.postAddFloorConfirmPrompt();
-            },
-            onSpeedChange: (speed) => {
-              aiStageRunner.setSpeed(speed);
-            },
-            onSkipSequence: () => {
-              aiStageRunner.skip();
-            },
-          });
+          stage4StudioLoadError = null;
+          try {
+            stage4StudioInstance = new Stage4StudioClass(els.wsStageContent, {
+              store: architectStore,
+              onSequenceComplete: () => {
+                aiStageRunner.notifyCadSequenceComplete(4);
+              },
+              onConfirmToStage5: () => {
+                const st = architectStore.getState();
+                if (st.cadfabric?.active && st.cadfabric?.projectId) {
+                  architectStore.showToast('Đang kiểm tra A1–A6 & chốt mặt bằng 2D vào mô hình IFC4...');
+                  cadfabricService
+                    .syncFloorplan(st.cadfabric.projectId, {
+                      rev: st.cadfabric.rev || 'rev1',
+                      floorplan: st.floorplan,
+                      freeze: true,
+                    })
+                    .then((res) => {
+                      if (res?.ok && res.bundle) {
+                        architectStore.syncCadFabricMutation(res.bundle);
+                        architectStore.showToast(
+                          res.all_ok
+                            ? 'Mặt bằng 2D đạt kiểm tra A1–A6 · đã dựng IFC4 & GLB'
+                            : 'Đã đồng bộ mặt bằng 2D sang Stage 05 (có lưu ý A1–A6)'
+                        );
+                      }
+                    })
+                    .catch((err) => {
+                      architectStore.showToast(err?.message || 'Lỗi chốt mặt bằng 2D AI Architect');
+                    })
+                    .finally(() => {
+                      aiStageRunner.goToStage(5);
+                    });
+                  return;
+                }
+                aiStageRunner.goToStage(5);
+              },
+              onRequestAddFloor: () => {
+                architectStore.postAddFloorConfirmPrompt();
+              },
+              onSpeedChange: (speed) => {
+                aiStageRunner.setSpeed(speed);
+              },
+              onSkipSequence: () => {
+                aiStageRunner.skip();
+              },
+            });
+          } catch (err) {
+            console.error('[Stage 04 Floorplan Studio init]', err);
+            stage4StudioInstance = null;
+            stage4StudioLoadError = err || new Error('Không thể khởi tạo Studio Mặt bằng 2D.');
+            ensureLazyPlaceholderMounted({
+              kind: 'stage4',
+              title: 'Không thể khởi tạo Studio Mặt bằng 2D',
+              subtitle: '',
+              error: stage4StudioLoadError,
+            });
+          }
         }
       } else {
         stage4StudioInstance.syncFromStore();
       }
     } else if (isCadAgentDesigning) {
+      stage4StudioLoadError = null;
       if (stage4StudioInstance) {
         stage4StudioInstance.destroy();
         stage4StudioInstance = null;
@@ -1953,12 +2486,38 @@ export function initWorkspaceController(els, showcaseController) {
       ].join('-');
       if (!cadWorkspaceInstance || activeCadSessionKey !== sessionKey) {
         if (!CadWorkspaceClass) {
-          loadCadWorkspace()
-            .then(() => {
-              if (architectStore.getState().viewMode === 'workspace') renderWorkspaceMain();
-            })
-            .catch(() => {});
+          if (cadWorkspaceLoadError) {
+            ensureLazyPlaceholderMounted({
+              kind: 'cad',
+              title: 'Không thể tải không gian CAD',
+              subtitle: '',
+              error: cadWorkspaceLoadError,
+            });
+          } else {
+            ensureLazyPlaceholderMounted({
+              kind: 'cad',
+              title: 'Đang tải không gian CAD...',
+              subtitle: 'Đang nạp bộ trình diễn kỹ thuật AI Architect CAD.',
+            });
+            if (!cadWorkspaceLoading) {
+              cadWorkspaceLoading = true;
+              loadCadWorkspace()
+                .then(() => {
+                  cadWorkspaceLoading = false;
+                  cadWorkspaceLoadError = null;
+                  if (architectStore.getState().viewMode === 'workspace') renderWorkspaceMain();
+                })
+                .catch((err) => {
+                  cadWorkspaceLoading = false;
+                  cadWorkspaceLoadError = err || new Error('Không thể tải không gian CAD.');
+                  console.error('[CAD Workspace]', err);
+                  architectStore.showToast('Không thể tải không gian CAD. Vui lòng thử lại hoặc tải lại trang.');
+                  if (architectStore.getState().viewMode === 'workspace') renderWorkspaceMain();
+                });
+            }
+          }
         } else {
+          cadWorkspaceLoadError = null;
           if (cadWorkspaceInstance) {
             cadWorkspaceInstance.destroy();
             cadWorkspaceInstance = null;
@@ -1975,7 +2534,10 @@ export function initWorkspaceController(els, showcaseController) {
                 architectStore.setState({ designProgress: capped });
               }
             },
-            onSequenceComplete: () => {
+            onSequenceComplete: (info) => {
+              if (info?.finalCamera && houseEngine) {
+                houseEngine.setImmediateCamera(info.finalCamera.pos, info.finalCamera.target);
+              }
               if (aiStageRunner.awaitingRealResult) {
                 const phaseEl = els.wsStageContent?.querySelector('[data-cad-phase]');
                 if (phaseEl) {
@@ -1996,6 +2558,8 @@ export function initWorkspaceController(els, showcaseController) {
         });
       }
     } else {
+      stage4StudioLoadError = null;
+      cadWorkspaceLoadError = null;
       if (cadWorkspaceInstance) {
         cadWorkspaceInstance.destroy();
         cadWorkspaceInstance = null;
@@ -2162,7 +2726,7 @@ export function initWorkspaceController(els, showcaseController) {
       const shotPrefix = cfRerenderBtn.dataset.cfRerenderShot || '05_';
       const st = architectStore.getState();
       if (!st.cadfabric?.active || !st.cadfabric?.projectId) return;
-      cfActiveJob = { message: `Đang kết xuất Cycles góc ${shotPrefix}...`, percent: 15 };
+      cfActiveJob = { message: `Đang kết xuất Cycles góc ${shotPrefix}...`, percent: 15, startedAt: Date.now(), elapsedMs: 0 };
       renderStudioHudTop(st);
       architectStore.showToast(cfActiveJob.message);
       cadfabricService
@@ -2175,16 +2739,22 @@ export function initWorkspaceController(els, showcaseController) {
           if (res?.jobId) {
             cadfabricService.subscribeJobStream(res.jobId, {
               onProgress: (ev) => {
-                cfActiveJob = { message: ev.message || 'Đang xử lý...', percent: ev.percent || 50 };
+                cfActiveJob = {
+                  ...(cfActiveJob || {}),
+                  message: ev.message || 'Đang xử lý...',
+                  percent: ev.percent || 50,
+                  elapsedMs: ev.elapsedMs ?? (Date.now() - (cfActiveJob?.startedAt || Date.now())),
+                };
                 renderStudioHudTop(architectStore.getState());
-                architectStore.showToast(`${cfActiveJob.message} (${cfActiveJob.percent}%)`);
+                architectStore.showToast(`${cfActiveJob.message} (${cfActiveJob.percent}% · ${formatDurationVi(cfActiveJob.elapsedMs)})`);
               },
               onDone: (ev) => {
+                const doneDur = ev?.elapsedMs ?? (Date.now() - (cfActiveJob?.startedAt || Date.now()));
                 cfActiveJob = null;
                 renderStudioHudTop(architectStore.getState());
                 if (ev.bundle) {
                   architectStore.syncCadFabricMutation(ev.bundle);
-                  architectStore.showToast(`Đã kết xuất xong góc máy ${shotPrefix}!`);
+                  architectStore.showToast(`Đã kết xuất xong góc máy ${shotPrefix} (${formatDurationVi(doneDur)})!`);
                 }
               },
               onError: (err) => {
@@ -2207,59 +2777,30 @@ export function initWorkspaceController(els, showcaseController) {
     if (cfRenderArchvizBtn) {
       const st = architectStore.getState();
       if (!st.cadfabric?.active || !st.cadfabric?.projectId) {
-        architectStore.showToast('Vui lòng dựng mô hình 3D trước khi kết xuất phối cảnh Cycles.');
+        architectStore.showToast('Vui lòng dựng mô hình 3D trước khi chạy Sovereign Agent Studio.');
         return;
       }
-      cfActiveJob = { message: 'Blender 4.2 Cycles đang kết xuất bộ ảnh Photorealistic...', percent: 18 };
-      renderStudioHudTop(st);
-      architectStore.showToast(cfActiveJob.message);
+      architectStore.updateStudio({ gauntletBusy: true });
+      architectStore.showToast('Đang khởi chạy Sovereign Agent Studio (Cycles OPTIX + Đối chiếu Ảnh gốc)...');
       cadfabricService
-        .renderArchvizShowcase(st.cadfabric.projectId, {
+        .runPhotorealGauntlet(st.cadfabric.projectId, {
           rev: st.cadfabric.rev || 'rev1',
-          samples: 18,
+          mode: 'sovereign',
+          imageProvider: 'agy_cli',
+          samples: 28,
         })
         .then((res) => {
-          if (res?.jobId) {
-            cadfabricService.subscribeJobStream(res.jobId, {
-              onProgress: (ev) => {
-                cfActiveJob = { message: ev.message || 'Blender Cycles đang kết xuất...', percent: ev.percent || 50 };
-                renderStudioHudTop(architectStore.getState());
-                architectStore.showToast(`${cfActiveJob.message} (${cfActiveJob.percent}%)`);
-              },
-              onDone: (ev) => {
-                cfActiveJob = null;
-                const liveSt = architectStore.getState();
-                renderStudioHudTop(liveSt);
-                const activateGlb = Boolean(liveSt.cadfabric?.preferGlb);
-                if (ev.bundle) {
-                  architectStore.syncCadFabricMutation(ev.bundle, { activateGlb });
-                  architectStore.showToast('Đã kết xuất xong bộ ảnh Blender 4.2 Cycles!');
-                } else if (liveSt.cadfabric?.projectId) {
-                  cadfabricService
-                    .fetchBundle(liveSt.cadfabric.projectId, liveSt.cadfabric.rev || 'rev1')
-                    .then((bundle) => {
-                      if (bundle) {
-                        architectStore.syncCadFabricMutation(bundle, { activateGlb });
-                      }
-                      architectStore.showToast('Đã kết xuất xong bộ ảnh Blender 4.2 Cycles!');
-                    })
-                    .catch(() => {
-                      architectStore.showToast('Đã kết xuất xong bộ ảnh Blender 4.2 Cycles!');
-                    });
-                }
-              },
-              onError: (err) => {
-                cfActiveJob = null;
-                renderStudioHudTop(architectStore.getState());
-                architectStore.showToast(err?.message || 'Lỗi kết xuất Cycles');
-              },
-            });
-          }
+          if (!res?.jobId) throw new Error('Không khởi tạo được tiến trình Sovereign Agent Studio.');
+          attachGauntletJobStream(res.jobId, {
+            projectId: st.cadfabric.projectId,
+            rev: st.cadfabric.rev || 'rev1',
+          });
         })
         .catch((err) => {
           cfActiveJob = null;
+          architectStore.updateStudio({ gauntletBusy: false, sovereignProgress: null });
           renderStudioHudTop(architectStore.getState());
-          architectStore.showToast(err?.message || 'Lỗi kết xuất Cycles');
+          architectStore.showToast(err?.message || 'Lỗi khởi chạy Sovereign Agent Studio');
         });
       return;
     }
@@ -2381,6 +2922,55 @@ export function initWorkspaceController(els, showcaseController) {
       return;
     }
 
+    const confirmTemplateSelection = (explicitTplId = null, sourceMessageId = null) => {
+      const curState = architectStore.getState();
+      const targetTplId =
+        explicitTplId ||
+        curState.selectedDesignTemplate?.templateId ||
+        curState.stage1Flow?.previewTemplateId;
+      const tplName = curState.selectedDesignTemplate?.shortName || curState.selectedDesignTemplate?.name || 'mẫu này';
+      const isCustomUpload = curState.selectedDesignTemplate?.source === 'custom-upload';
+      const uploadedRefs = architectStore.getUploadedReferenceImages?.() || [];
+      const roleLabels = { exterior: 'Ngoại thất', interior: 'Nội thất', floorplan_cutaway: 'Mặt bằng 3D', reference: 'Ảnh tham chiếu' };
+      const choiceAttachments =
+        uploadedRefs.length > 0
+          ? uploadedRefs
+              .filter((r) => r && (r.dataUrl || r.previewUrl || r.url))
+              .map((r, idx) => ({
+                id: `tpl_ref_${Date.now().toString(36)}_${idx}`,
+                kind: 'image',
+                name: r.name || `Ảnh tham khảo #${idx + 1}`,
+                roleLabel: roleLabels[r.role] || `Ảnh mẫu #${idx + 1}`,
+                previewUrl: r.dataUrl || r.previewUrl || r.url,
+                fullUrl: r.url || r.dataUrl || r.previewUrl,
+              }))
+          : curState.selectedDesignTemplate?.image
+          ? [{
+              id: `tpl_pick_${Date.now().toString(36)}`,
+              kind: 'image',
+              name: tplName,
+              roleLabel: 'Mẫu đã chọn',
+              previewUrl: curState.selectedDesignTemplate.image,
+              fullUrl: curState.selectedDesignTemplate.image,
+            }]
+          : [];
+      const choiceText =
+        isCustomUpload || uploadedRefs.length > 0
+          ? (uploadedRefs.length > 1
+              ? `Chốt ${uploadedRefs.length} ảnh tham khảo này & sang bước tư vấn thiết kế`
+              : 'Chốt ảnh tham khảo này & sang bước tư vấn thiết kế')
+          : `Tôi chọn mẫu ${tplName}`;
+      architectStore.recordUserChoice(choiceText, {
+        ...(sourceMessageId ? { sourceMessageId } : {}),
+        resolvesActionKeys: ['s1-template-confirm'],
+        attachments: choiceAttachments,
+      });
+      aiStageRunner.enterStage2FromTemplate(targetTplId);
+      if (uploadedRefs.length >= 1 && !curState.feasibilityGate?.approved) {
+        aiStageRunner.runConsultation2DTurn('');
+      }
+    };
+
     // Stage 01 End Flow & Stage 02 2D-to-3D Interactive Actions (convert user clicks into user messages!)
     const chatActionBtn = target.closest('[data-chat-action]');
     if (chatActionBtn) {
@@ -2388,6 +2978,66 @@ export function initWorkspaceController(els, showcaseController) {
       const actionType = chatActionBtn.dataset.chatAction;
       const sourceMessageId = chatActionBtn.dataset.sourceMsg || null;
 
+      if (actionType === 'cf-tx-apply') {
+        const txUid = chatActionBtn.dataset.optionId || '';
+        const cur = architectStore.getState();
+        const cf = cur.cadfabric || {};
+        if (!cf.active || !cf.projectId || !txUid) return;
+        architectStore.showToast('Đang áp dụng bản xem trước vào OpenBIM & IFC4...');
+        cadfabricService
+          .applyTransaction(cf.projectId, { rev: cf.rev || 'rev1', txUid, rebuildIfc: true })
+          .then((res) => {
+            loadedOpenBimKey = '';
+            if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+            window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
+            architectStore.recordUserChoice('Xác nhận Áp dụng (Apply → IFC4)', {
+              sourceMessageId,
+              selectedOptionId: txUid,
+            });
+            architectStore.addAssistantMessage(res?.replyVi || 'Đã áp dụng thay đổi vào OpenBIM IFC4.', {
+              badge: 'OpenBIM Apply',
+              actionButtons: res?.txUid ? [{ id: res.txUid, label: 'Hoàn tác (Undo)', actionType: 'cf-history-undo' }] : [],
+            });
+            architectStore.showToast('Đã áp dụng thành công vào OpenBIM IFC4.');
+          })
+          .catch((err) => {
+            architectStore.showToast(err?.message || 'Lỗi khi Apply giao dịch BIM.');
+          });
+        return;
+      }
+      if (actionType === 'cf-tx-cancel') {
+        const txUid = chatActionBtn.dataset.optionId || '';
+        const cur = architectStore.getState();
+        const cf = cur.cadfabric || {};
+        if (!cf.active || !cf.projectId || !txUid) return;
+        cadfabricService
+          .cancelTransaction(cf.projectId, { txUid })
+          .then(() => {
+            architectStore.recordUserChoice('Hủy Preview', {
+              sourceMessageId,
+              selectedOptionId: txUid,
+            });
+            architectStore.showToast('Đã hủy bản xem trước; mô hình hiện tại giữ nguyên.');
+          })
+          .catch((err) => architectStore.showToast(err?.message || 'Không thể hủy Preview.'));
+        return;
+      }
+      if (actionType === 'cf-history-undo') {
+        const cur = architectStore.getState();
+        const cf = cur.cadfabric || {};
+        if (!cf.active || !cf.projectId) return;
+        cadfabricService
+          .undoHistory(cf.projectId, { rev: cf.rev || 'rev1', rebuildIfc: true })
+          .then((res) => {
+            loadedOpenBimKey = '';
+            if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+            window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
+            architectStore.recordUserChoice('Hoàn tác (Undo)', { sourceMessageId });
+            architectStore.showToast(`Đã hoàn tác thao tác ${(res?.summaryVi || [])[0] || res?.undoneTxUid || ''}.`);
+          })
+          .catch((err) => architectStore.showToast(err?.message || 'Không thể hoàn tác (Undo).'));
+        return;
+      }
       if (actionType === 's1-confirm-specs') {
         architectStore.recordUserChoice('Xác nhận thông số công trình', {
           sourceMessageId,
@@ -2397,16 +3047,7 @@ export function initWorkspaceController(els, showcaseController) {
         return;
       }
       if (actionType === 's1-confirm-design-tpl') {
-        const curState = architectStore.getState();
-        const curTplId =
-          curState.selectedDesignTemplate?.templateId ||
-          curState.stage1Flow?.previewTemplateId;
-        const tplName = curState.selectedDesignTemplate?.shortName || curState.selectedDesignTemplate?.name || 'mẫu này';
-        architectStore.recordUserChoice(`Tôi chọn ${tplName}`, {
-          sourceMessageId,
-          resolvesActionKeys: ['s1-template-confirm'],
-        });
-        aiStageRunner.enterStage2FromTemplate(curTplId);
+        confirmTemplateSelection(null, sourceMessageId);
         return;
       }
       if (actionType === 's4-confirm-add-floor') {
@@ -2478,6 +3119,35 @@ export function initWorkspaceController(els, showcaseController) {
         architectStore.chooseStage1Mode('template');
         return;
       }
+      if (actionType === 's2-open-existing-3d') {
+        if (!architectStore.isAuthenticated()) {
+          architectStore.postStage2LoginPrompt();
+          return;
+        }
+        const cur = architectStore.getState();
+        architectStore.recordUserChoice('Xem mô hình 3D', {
+          sourceMessageId,
+          resolvesActionKeys: ['confirm-3d-cost', 's2-need-3d-before-unlock'],
+        });
+        architectStore.setState({
+          currentStage: 2,
+          stageMode: 'editing',
+          rightViewTab: '3d',
+          activeTopNav: 'chat',
+          designProgress: 100,
+          exterior: {
+            ...cur.exterior,
+            phase: '3d',
+            generated3DHash:
+              cur.exterior?.generated3DHash ||
+              (cur.cadfabric?.projectId
+                ? `cf-${cur.cadfabric.projectId}-${cur.cadfabric.rev || 'rev1'}`
+                : 'existing-3d'),
+          },
+        });
+        architectStore.showToast('Đã mở mô hình Ngoại thất 3D tương tác.');
+        return;
+      }
       if (actionType === 's2-start-3d') {
         const curMsgs = architectStore.getState().messages;
         const alreadyWaitingLoginOrCost = curMsgs.some(
@@ -2519,6 +3189,108 @@ export function initWorkspaceController(els, showcaseController) {
           resolvesActionKeys: ['confirm-3d-cost'],
         });
         aiStageRunner.requestStage2Build3D({ confirmedCost: true });
+        return;
+      }
+      if (actionType === 'consult-2d-continue-chat') {
+        const ta = document.getElementById('chat-textarea');
+        if (ta) {
+          ta.placeholder = 'Nhập góp ý chỉnh sửa mặt bằng 2D (VD: đổi cửa WC mở từ phòng ăn, bỏ phòng thay đồ...)';
+          ta.focus();
+        }
+        return;
+      }
+      if (actionType === 'consult-2d-quick-reply') {
+        const qText = btn.dataset.value || btn.textContent?.replace(/^✎\s*/, '').trim() || '';
+        if (qText) {
+          architectStore.recordUserChoice(qText, { sourceMessageId });
+          architectStore.appendConsultationUserTurn(qText);
+          aiStageRunner.runConsultation2DTurn(qText);
+        }
+        return;
+      }
+      if (actionType === 'consult-2d-approve-and-build') {
+        const curState = architectStore.getState();
+        const cfPid = curState.cadfabric?.projectId || null;
+        const rev = curState.cadfabric?.rev || 'rev1';
+        const mode = curState.feasibilityGate?.userNotes ? 'custom_revision' : 'approve_harmonized';
+        const userNotes = curState.feasibilityGate?.userNotes || '';
+        architectStore.recordUserChoice('Chốt mặt bằng 2D & Bắt đầu dựng 3D', {
+          sourceMessageId,
+          selectedOptionId: 'approve_2d_concept',
+        });
+        architectStore.lockFeasibilityDecision({ mode, userNotes, projectId: cfPid });
+        if (cfPid) {
+          cadfabricService
+            .saveFeasibilityDecision(cfPid, {
+              rev,
+              mode,
+              userNotes,
+              approvedSpatialContract: curState.feasibilityGate?.spatialContract || null,
+              plan2dDataUrl: curState.feasibilityGate?.plan2dDataUrl || null,
+            })
+            .catch(() => {});
+        }
+        aiStageRunner.requestStage2Build3D({ confirmedCost: false, bypassFeasibilityGate: true });
+        return;
+      }
+      if (actionType === 'feas-request-edit') {
+        architectStore.recordUserChoice('Sửa thêm yêu cầu rồi mới chốt', { sourceMessageId });
+        architectStore.setFeasibilityAwaitingEdit(true);
+        const ta = document.getElementById('chat-textarea');
+        if (ta) {
+          ta.placeholder = 'Nhập yêu cầu cần sửa trước khi chốt thiết kế...';
+          ta.focus();
+        }
+        return;
+      }
+      if (
+        actionType === 'feas-approve-harmonized' ||
+        actionType === 'feas-keep-original' ||
+        actionType === 'feas-confirm-revised'
+      ) {
+        const mode =
+          actionType === 'feas-keep-original'
+            ? 'keep_original'
+            : actionType === 'feas-confirm-revised'
+            ? 'custom_revision'
+            : 'approve_harmonized';
+        const modeText =
+          mode === 'keep_original'
+            ? 'Giữ tối đa ảnh gốc & Chốt thiết kế'
+            : mode === 'custom_revision'
+            ? 'Chốt phương án đã sửa & Bắt đầu thiết kế'
+            : 'Duyệt phương án hài hòa & Chốt thiết kế';
+        const curState = architectStore.getState();
+        const cfPid = curState.cadfabric?.projectId || null;
+        const rev = curState.cadfabric?.rev || 'rev1';
+        const userNotes = curState.feasibilityGate?.userNotes || '';
+        architectStore.recordUserChoice(modeText, {
+          sourceMessageId,
+          selectedOptionId: mode,
+        });
+        architectStore.lockFeasibilityDecision({ mode, userNotes, projectId: cfPid });
+        if (cfPid) {
+          cadfabricService
+            .saveFeasibilityDecision(cfPid, { rev, mode, userNotes })
+            .then((res) => {
+              if (res?.bundle) {
+                architectStore.hydrateCadFabricBackendSession(res.bundle, {
+                  activateGlb: false,
+                  stageId: curState.currentStage,
+                });
+              }
+            })
+            .catch(() => {});
+        }
+        const hasModel = Boolean(curState.cadfabric?.bundle?.assets?.glbUrl || curState.exterior?.generated3DHash);
+        if (!hasModel) {
+          aiStageRunner.requestStage2Build3D({ confirmedCost: false, bypassFeasibilityGate: true });
+        } else {
+          architectStore.addAssistantMessage(
+            `✓ Đã chốt quyết định **${modeText}**${userNotes ? ` (ghi chú: "${userNotes}")` : ''}. Bạn có thể bấm chạy lại Sovereign Studio để tái dựng theo chốt mới hoặc tiếp tục xem bản hiện tại.`,
+            { badge: 'Đã chốt phương án', allowRepeat: true }
+          );
+        }
         return;
       }
       if (actionType === 's2-confirm-exterior') {
@@ -2706,13 +3478,7 @@ export function initWorkspaceController(els, showcaseController) {
 
     const s1ProceedBtn = target.closest('[data-s1-proceed-stage2]');
     if (s1ProceedBtn) {
-      const tplId = s1ProceedBtn.dataset.s1ProceedStage2;
-      const curState = architectStore.getState();
-      const tplName = curState.selectedDesignTemplate?.shortName || curState.selectedDesignTemplate?.name || 'mẫu này';
-      architectStore.recordUserChoice(`Tôi chọn ${tplName}`, {
-        resolvesActionKeys: ['s1-template-confirm'],
-      });
-      aiStageRunner.enterStage2FromTemplate(tplId);
+      confirmTemplateSelection(s1ProceedBtn.dataset.s1ProceedStage2, null);
       return;
     }
 
@@ -3121,7 +3887,7 @@ export function initWorkspaceController(els, showcaseController) {
           return;
         }
         // mode === '3d' on Stage 02
-        const has3D = Boolean(st.exterior?.generated3DHash || st.exterior?.phase === '3d');
+        const has3D = architectStore.hasExisting3DModel(st);
         if (!has3D) {
           architectStore.postCreateMissingViewPrompt({ mode: '3d', stageId: 2 });
           return;
@@ -3243,6 +4009,28 @@ export function initWorkspaceController(els, showcaseController) {
       return;
     }
 
+    const retryLazyBtn = target.closest('[data-retry-lazy-module]');
+    if (retryLazyBtn) {
+      const kind = retryLazyBtn.dataset.retryLazyModule;
+      if (kind === 'stage4') {
+        stage4StudioLoadError = null;
+        stage4StudioPromise = null;
+        stage4StudioLoading = false;
+        renderWorkspaceMain();
+      } else if (kind === 'cad') {
+        cadWorkspaceLoadError = null;
+        cadWorkspacePromise = null;
+        cadWorkspaceLoading = false;
+        renderWorkspaceMain();
+      }
+      return;
+    }
+
+    if (target.closest('[data-reload-app]')) {
+      window.location.reload();
+      return;
+    }
+
     // Navigate to any stage 1..10 (guests blocked on stages 03–10 without stage switch or duplicate chat messages)
     const goStageBtn = target.closest('[data-go-stage]');
     if (goStageBtn) {
@@ -3258,6 +4046,10 @@ export function initWorkspaceController(els, showcaseController) {
         curState.activeTopNav === 'chat' &&
         curState.stageMode !== 'designing'
       ) {
+        if (stId === 4 && !stage4StudioInstance) {
+          stage4StudioLoadError = null;
+          renderWorkspaceMain();
+        }
         return;
       }
       if (stId >= 3 && !architectStore.isAuthenticated()) {
@@ -3334,11 +4126,59 @@ export function initWorkspaceController(els, showcaseController) {
 
     // Undo / Redo / Save / Restore Version / Sync Stale Stages
     if (target.closest('[data-ws-undo]')) {
+      const st = architectStore.getState();
+      if (st.cadfabric?.active && st.cadfabric?.projectId && cfHistoryState.canUndo) {
+        cadfabricService
+          .undoHistory(st.cadfabric.projectId, { rev: st.cadfabric.rev || 'rev1', rebuildIfc: true })
+          .then((res) => {
+            loadedOpenBimKey = '';
+            if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+            window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
+            architectStore.showToast(`Đã hoàn tác: ${(res?.summaryVi || [])[0] || res?.undoneTxUid || 'SQLite Undo'}`);
+          })
+          .catch((err) => architectStore.showToast(err?.message || 'Lỗi hoàn tác SQLite.'));
+        return;
+      }
       architectStore.undo();
       return;
     }
     if (target.closest('[data-ws-redo]')) {
+      const st = architectStore.getState();
+      if (st.cadfabric?.active && st.cadfabric?.projectId && cfHistoryState.canRedo) {
+        cadfabricService
+          .redoHistory(st.cadfabric.projectId, { rev: st.cadfabric.rev || 'rev1', rebuildIfc: true })
+          .then((res) => {
+            loadedOpenBimKey = '';
+            if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+            window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
+            architectStore.showToast(`Đã làm lại: ${(res?.summaryVi || [])[0] || res?.redoneTxUid || 'SQLite Redo'}`);
+          })
+          .catch((err) => architectStore.showToast(err?.message || 'Lỗi làm lại SQLite.'));
+        return;
+      }
       architectStore.redo();
+      return;
+    }
+    if (target.closest('[data-cf-refresh-history]')) {
+      ensureCadFabricHistory(true);
+      return;
+    }
+    const txRbBtn = target.closest('[data-cf-tx-rollback]');
+    if (txRbBtn) {
+      const txUid = txRbBtn.dataset.cfTxRollback;
+      const st = architectStore.getState();
+      if (st.cadfabric?.active && st.cadfabric?.projectId && txUid) {
+        architectStore.showToast(`Đang khôi phục mô hình về mốc ${txUid}...`);
+        cadfabricService
+          .rollbackHistory(st.cadfabric.projectId, { rev: st.cadfabric.rev || 'rev1', txUid, rebuildIfc: true })
+          .then((res) => {
+            loadedOpenBimKey = '';
+            if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+            window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
+            architectStore.showToast(`Đã khôi phục mô hình về mốc ${txUid}.`);
+          })
+          .catch((err) => architectStore.showToast(err?.message || 'Lỗi khôi phục mốc lịch sử.'));
+      }
       return;
     }
     if (target.closest('[data-save-version]')) {
@@ -4182,6 +5022,184 @@ export function initWorkspaceController(els, showcaseController) {
       return;
     }
 
+    const viewerModeBtn = target.closest('[data-studio-viewer-mode]');
+    if (viewerModeBtn) {
+      const mode = viewerModeBtn.dataset.studioViewerMode === 'openbim_ifc' ? 'openbim_ifc' : 'studio3d';
+      const cur = architectStore.getState();
+      if (mode === 'openbim_ifc' && !cur.cadfabric?.bundle?.assets?.ifcUrl) {
+        architectStore.showToast('Chưa có tệp design.ifc cho dự án này — hãy chạy dựng/đồng bộ BIM trước.');
+      }
+      openBimStageSynced = null;
+      architectStore.updateStudio({ viewerMode: mode });
+      return;
+    }
+
+    const bimChip = target.closest('[data-bim-cad-chip]');
+    if (bimChip) {
+      const promptVal = bimChip.dataset.bimCadChip || '';
+      const inputEl = els.wsStageContent?.querySelector('#bim-cad-prompt-input');
+      if (inputEl) inputEl.value = promptVal;
+      architectStore.updateStudio({ bimCadPrompt: promptVal, bimCadError: null });
+      return;
+    }
+
+    if (target.closest('[data-bim-cad-clear-target]')) {
+      architectStore.updateStudio({ selectedIfcElement: null });
+      return;
+    }
+
+    if (target.closest('[data-bim-cad-cancel-preview]')) {
+      architectStore.updateStudio({ bimCadPreview: null, bimCadError: null });
+      return;
+    }
+
+    const gauntletRunBtn = target.closest('[data-s5-gauntlet-run]');
+    if (gauntletRunBtn) {
+      const st = architectStore.getState();
+      if (!st.cadfabric?.active || !st.cadfabric?.projectId) {
+        architectStore.showToast('Vui lòng mở hoặc đồng bộ dự án AI Architect trước khi chạy Sovereign Studio.');
+        return;
+      }
+      const mode = 'sovereign';
+      const forceEl = els.wsStageContent?.querySelector('#s5-gauntlet-force-refs');
+      const forceRegenRefs = Boolean(forceEl?.checked);
+      // Rounds / model are admin settings (see /admin); the server applies them.
+      architectStore.updateStudio({ gauntletBusy: true });
+      architectStore.showToast('Đang chạy Sovereign Agent Studio (Blender 4.2 OPTIX)...');
+      cadfabricService
+        .runPhotorealGauntlet(st.cadfabric.projectId, {
+          rev: st.cadfabric.rev || 'rev1',
+          mode,
+          imageProvider: 'agy_cli',
+          samples: 28,
+          forceRegenRefs,
+        })
+        .then((res) => {
+          if (!res?.jobId) throw new Error('Không khởi tạo được tiến trình Sovereign Agent Studio.');
+          attachGauntletJobStream(res.jobId, {
+            projectId: st.cadfabric.projectId,
+            rev: st.cadfabric.rev || 'rev1',
+          });
+        })
+        .catch((err) => {
+          cfActiveJob = null;
+          architectStore.updateStudio({ gauntletBusy: false, sovereignProgress: null });
+          renderStudioHudTop(architectStore.getState());
+          architectStore.showToast(err?.message || 'Lỗi khởi chạy Sovereign Agent Studio');
+        });
+      return;
+    }
+
+    const bimPreviewBtn = target.closest('[data-bim-cad-preview]');
+    if (bimPreviewBtn) {
+      const cur = architectStore.getState();
+      const cf = cur.cadfabric || {};
+      const inputEl = els.wsStageContent?.querySelector('#bim-cad-prompt-input');
+      const prompt = String(inputEl?.value ?? cur.studio?.bimCadPrompt ?? '').trim();
+      if (!cf.active || !cf.projectId) {
+        architectStore.updateStudio({
+          bimCadError: 'Hãy mở hoặc đồng bộ dự án AI Architect trước khi mô phỏng B-Rep.',
+        });
+        return;
+      }
+      if (!prompt) {
+        architectStore.updateStudio({
+          bimCadError: 'Hãy nhập mô tả khối BIM-CAD hoặc chọn gợi ý nhanh.',
+        });
+        return;
+      }
+      architectStore.updateStudio({ bimCadPrompt: prompt, bimCadBusy: true, bimCadError: null });
+      cadfabricService
+        .previewBimCad(cf.projectId, {
+          rev: cf.rev || 'rev1',
+          prompt,
+          targetGuid: cur.studio?.selectedIfcElement?.globalId || null,
+        })
+        .then((res) => {
+          if (res?.matched === false || res?.ok === false) {
+            architectStore.updateStudio({
+              bimCadBusy: false,
+              bimCadPreview: null,
+              bimCadError:
+                res?.error ||
+                'Chưa nhận diện được lệnh B-Rep. Thử: tường cong mặt tiền, cửa vòm, lam chắn nắng, phào chỉ, mái vòm, cầu thang xoắn.',
+            });
+            return;
+          }
+          architectStore.updateStudio({ bimCadBusy: false, bimCadPreview: res, bimCadError: null });
+        })
+        .catch((err) => {
+          architectStore.updateStudio({
+            bimCadBusy: false,
+            bimCadError: err?.message || 'Lỗi mô phỏng OpenCASCADE B-Rep.',
+          });
+        });
+      return;
+    }
+
+    const bimApplyBtn = target.closest('[data-bim-cad-apply], [data-bim-cad-apply-preview]');
+    if (bimApplyBtn) {
+      const isConfirmPreview = bimApplyBtn.hasAttribute('data-bim-cad-apply-preview');
+      const cur = architectStore.getState();
+      const cf = cur.cadfabric || {};
+      const inputEl = els.wsStageContent?.querySelector('#bim-cad-prompt-input');
+      const prompt = String(inputEl?.value ?? cur.studio?.bimCadPrompt ?? '').trim();
+      const previewId = isConfirmPreview ? cur.studio?.bimCadPreview?.previewId : null;
+      if (!cf.active || !cf.projectId) {
+        architectStore.updateStudio({
+          bimCadError: 'Hãy mở hoặc đồng bộ dự án AI Architect trước khi áp dụng.',
+        });
+        return;
+      }
+      if (!previewId && !prompt) {
+        architectStore.updateStudio({
+          bimCadError: 'Hãy nhập mô tả khối BIM-CAD trước khi áp dụng.',
+        });
+        return;
+      }
+      architectStore.updateStudio({ bimCadPrompt: prompt, bimCadBusy: true, bimCadError: null });
+      cadfabricService
+        .applyBimCad(cf.projectId, {
+          rev: cf.rev || 'rev1',
+          previewId,
+          prompt: previewId ? '' : prompt,
+          targetGuid: cur.studio?.selectedIfcElement?.globalId || null,
+          rebuildIfc: true,
+        })
+        .then((res) => {
+          loadedOpenBimKey = '';
+          const latest = architectStore.getState();
+          architectStore.setState({
+            cadfabric: {
+              ...latest.cadfabric,
+              rev: res.rev || latest.cadfabric?.rev || 'rev1',
+              bundle: res.bundle || latest.cadfabric?.bundle,
+            },
+            studio: {
+              ...latest.studio,
+              bimCadBusy: false,
+              bimCadPreview: null,
+              bimCadError: null,
+            },
+          });
+          const diffMsg =
+            (res.diffSummary || res.summaryVi || []).join('; ') ||
+            'Đã cập nhật OpenCASCADE B-Rep → IFC4 & GLB';
+          window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
+          architectStore.addAssistantMessage(`Text-to-3D BIM-CAD (OCP → IFC4): ${diffMsg}.`, {
+            badge: 'OpenCASCADE B-Rep',
+          });
+          architectStore.showToast('Đã áp dụng cấu kiện OpenCASCADE B-Rep vào IFC4 & 3D.');
+        })
+        .catch((err) => {
+          architectStore.updateStudio({
+            bimCadBusy: false,
+            bimCadError: err?.message || 'Không thể áp dụng B-Rep vào OpenBIM IFC4.',
+          });
+        });
+      return;
+    }
+
     // ---- STAGE 06 ACTIONS ----
     const roomTabBtn = target.closest('[data-s6-room]');
     if (roomTabBtn) {
@@ -4570,8 +5588,144 @@ export function initWorkspaceController(els, showcaseController) {
       exportBoqCsv();
       return;
     }
+    if (target.closest('[data-s9-download-pb-template]')) {
+      const st = architectStore.getState();
+      if (!st.cadfabric?.active || !st.cadfabric?.projectId) return;
+      const url = cadfabricService.getPricebookTemplateUrl(st.cadfabric.projectId, st.cadfabric.rev || 'rev1');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Mau_Don_Gia_${st.projectCode || st.cadfabric.projectId}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      architectStore.showToast('Đang tải mẫu CSV đơn giá BOQ để nhà thầu điền báo giá...');
+      return;
+    }
+    if (target.closest('[data-s9-apply-pricebook]')) {
+      const st = architectStore.getState();
+      if (!st.cadfabric?.active || !st.cadfabric?.projectId) return;
+      const panel = els.app.querySelector('[data-s9-pricebook-panel]');
+      const presetId = panel?.querySelector('[data-s9-pb-preset]')?.value || 'vn_base_demo';
+      const sourceId = panel?.querySelector('[data-s9-pb-source]')?.value?.trim() || null;
+      const fileEl = panel?.querySelector('[data-s9-pb-file]');
+      const fileObj = fileEl?.files?.[0] || null;
+      architectStore.showToast('Đang áp dụng bảng đơn giá & tính toán lại dự toán BOQ...');
+      Promise.resolve()
+        .then(async () => {
+          let csvText = null;
+          let customRates = null;
+          if (fileObj) {
+            const rawText = await fileObj.text();
+            if (fileObj.name.toLowerCase().endsWith('.json')) {
+              const parsed = JSON.parse(rawText);
+              customRates = parsed?.work_rates_vnd || parsed?.custom_rates || parsed;
+            } else {
+              csvText = rawText;
+            }
+          }
+          const res = await cadfabricService.applyProjectPricebook(st.cadfabric.projectId, {
+            rev: st.cadfabric.rev || 'rev1',
+            presetId,
+            sourceId,
+            csvText,
+            customRates,
+          });
+          if (res?.bundle) {
+            architectStore.applyCadFabricBundle(res.bundle, { preserveStage: true, silent: true });
+          }
+          const subVnd = res?.pricebook?.estimate?.mode_2_detailed_boq_summary?.known_combined_subtotal_vnd || 0;
+          const totalM = Math.round(Number(subVnd) / 1e6);
+          architectStore.showToast(
+            `Đã cập nhật BOQ theo ${res?.pricebook?.pricebook_source_id || presetId} (${totalM} triệu đ)`
+          );
+        })
+        .catch((err) => architectStore.showToast(err?.message || 'Lỗi áp dụng bảng đơn giá'));
+      return;
+    }
 
     // ---- STAGE 10 ACTIONS ----
+    if (target.closest('[data-s10-export-turntable]')) {
+      const st = architectStore.getState();
+      if (!st.cadfabric?.active || !st.cadfabric?.projectId) return;
+      architectStore.showToast('Đang quay Video 3D Fly-by (Cycles OPTIX) trực tiếp từ scene.blend (~45–60s)...');
+      cadfabricService
+        .exportShowcaseVideo(st.cadfabric.projectId, {
+          rev: st.cadfabric.rev || 'rev1',
+          videoMode: 'hero_arc',
+          frames: 30,
+          fps: 24,
+          samples: 12,
+        })
+        .then((res) => {
+          if (res?.bundle) {
+            architectStore.applyCadFabricBundle(res.bundle, { preserveStage: true, silent: true });
+          }
+          const v = res?.video;
+          architectStore.showToast(
+            v
+              ? `Đã quay xong Video 3D Fly-by (${v.duration_s}s · ${v.size_mb} MB · ${v.backend || 'OPTIX'})`
+              : 'Đã quay xong Video 3D Fly-by Cycles'
+          );
+        })
+        .catch((err) => architectStore.showToast(err?.message || 'Lỗi quay Video 3D Fly-by Cycles'));
+      return;
+    }
+    if (target.closest('[data-s10-export-video]')) {
+      const st = architectStore.getState();
+      if (!st.cadfabric?.active || !st.cadfabric?.projectId) return;
+      architectStore.showToast('Đang kết xuất Video Trình diễn Kiến trúc (.mp4) từ ảnh Cycles...');
+      cadfabricService
+        .exportShowcaseVideo(st.cadfabric.projectId, { rev: st.cadfabric.rev || 'rev1' })
+        .then((res) => {
+          if (res?.bundle) {
+            architectStore.applyCadFabricBundle(res.bundle, { preserveStage: true, silent: true });
+          }
+          const v = res?.video;
+          architectStore.showToast(
+            v ? `Đã xuất video MP4 (${v.duration_s}s · ${v.size_mb} MB)` : 'Đã xuất xong video trình diễn MP4'
+          );
+        })
+        .catch((err) => architectStore.showToast(err?.message || 'Lỗi xuất video trình diễn MP4'));
+      return;
+    }
+    if (target.closest('[data-s10-run-audit]')) {
+      const st = architectStore.getState();
+      if (!st.cadfabric?.active || !st.cadfabric?.projectId) return;
+      architectStore.showToast('Role 7 QA đang thẩm tra chéo 2D ↔ IFC4 ↔ BOQ ↔ 3D & PDF...');
+      cadfabricService
+        .auditConstructionReadiness(st.cadfabric.projectId, { rev: st.cadfabric.rev || 'rev1' })
+        .then((res) => {
+          if (res?.bundle) {
+            architectStore.applyCadFabricBundle(res.bundle, { preserveStage: true, silent: true });
+          }
+          const a = res?.audit;
+          if (a) {
+            architectStore.showToast(`Role 7 QA: ${a.verdict_label_vi} (${a.readiness_score_100}/100)`);
+          }
+        })
+        .catch((err) => architectStore.showToast(err?.message || 'Lỗi thẩm tra Role 7 QA'));
+      return;
+    }
+    if (target.closest('[data-s10-autofix-handover]')) {
+      const st = architectStore.getState();
+      if (!st.cadfabric?.active || !st.cadfabric?.projectId) return;
+      architectStore.showToast('Đang đồng bộ Single Source of Truth, tối ưu scene.blend & đóng gói lại ZIP...');
+      cadfabricService
+        .autofixHandoverBlockers(st.cadfabric.projectId, { rev: st.cadfabric.rev || 'rev1', rebuildZip: true })
+        .then((res) => {
+          if (res?.bundle) {
+            architectStore.applyCadFabricBundle(res.bundle, { preserveStage: true, silent: true });
+          }
+          const a = res?.audit;
+          if (a) {
+            architectStore.showToast(
+              `Hoàn tất vá hồ sơ: ${a.verdict_label_vi} (${a.readiness_score_100}/100 · ZIP ${a.zip_hygiene?.size_mb || 0} MB)`
+            );
+          }
+        })
+        .catch((err) => architectStore.showToast(err?.message || 'Lỗi tự động vá hồ sơ'));
+      return;
+    }
     const s10Cat = target.closest('[data-s10-cat]');
     if (s10Cat) {
       const docs = architectStore.getState().docs;
@@ -4977,6 +6131,15 @@ export function initWorkspaceController(els, showcaseController) {
   architectStore.subscribe((state, changedKeys) => {
     if (changedKeys.includes('toastMessage') && state.toastMessage) {
       renderToast(state.toastMessage);
+    }
+
+    const sovJobId = state.studio?.activeSovereignJobId;
+    if (sovJobId && state.cadfabric?.projectId && !subscribedSovereignJobs.has(sovJobId)) {
+      attachGauntletJobStream(sovJobId, {
+        projectId: state.cadfabric.projectId,
+        rev: state.cadfabric.rev || 'rev1',
+        mode: 'sovereign',
+      });
     }
 
     const NON_WS_KEYS = new Set([

@@ -40,7 +40,14 @@ DEFAULT_MODEL_CONFIG: dict[str, Any] = {
         "planner": {"provider": "claude", "model": "sonnet", "effort": "medium"},
         "vision": {"provider": "claude", "model": "sonnet", "effort": "", "enabled": True},
         "chat_fast": {"provider": "claude", "model": "haiku", "effort": "low"},
-        "render": {"engine": "blender_cycles", "previewSamples": 16, "autoCyclesOnBuild": True},
+        "render": {
+            "engine": "blender_cycles",
+            "previewSamples": 16,
+            "autoCyclesOnBuild": True,
+            "gauntletMaxRounds": 3,
+            "sovereignModel": "auto",
+            "sovereignCriticModel": "auto",
+        },
     },
     "fallbackOrder": ["claude", "agy", "codex", "nlp_rules"],
 }
@@ -54,7 +61,14 @@ PRESETS: dict[str, dict[str, Any]] = {
             "planner": {"provider": "claude", "model": "haiku", "effort": "low"},
             "vision": {"provider": "cv_only", "model": "", "effort": "", "enabled": False},
             "chat_fast": {"provider": "nlp_rules", "model": "", "effort": "low"},
-            "render": {"engine": "standalone_glb", "previewSamples": 8, "autoCyclesOnBuild": False},
+            "render": {
+                "engine": "standalone_glb",
+                "previewSamples": 8,
+                "autoCyclesOnBuild": False,
+                "gauntletMaxRounds": 1,
+                "sovereignModel": "auto",
+                "sovereignCriticModel": "auto",
+            },
         },
         "fallbackOrder": ["claude", "nlp_rules"],
     },
@@ -66,7 +80,14 @@ PRESETS: dict[str, dict[str, Any]] = {
             "planner": {"provider": "claude", "model": "sonnet", "effort": "medium"},
             "vision": {"provider": "claude", "model": "sonnet", "effort": "", "enabled": True},
             "chat_fast": {"provider": "claude", "model": "haiku", "effort": "low"},
-            "render": {"engine": "blender_cycles", "previewSamples": 16, "autoCyclesOnBuild": True},
+            "render": {
+                "engine": "blender_cycles",
+                "previewSamples": 16,
+                "autoCyclesOnBuild": True,
+                "gauntletMaxRounds": 3,
+                "sovereignModel": "auto",
+                "sovereignCriticModel": "auto",
+            },
         },
         "fallbackOrder": ["claude", "agy", "codex", "nlp_rules"],
     },
@@ -78,7 +99,14 @@ PRESETS: dict[str, dict[str, Any]] = {
             "planner": {"provider": "claude", "model": "sonnet", "effort": "high"},
             "vision": {"provider": "claude", "model": "sonnet", "effort": "", "enabled": True},
             "chat_fast": {"provider": "claude", "model": "haiku", "effort": "medium"},
-            "render": {"engine": "blender_cycles", "previewSamples": 32, "autoCyclesOnBuild": True},
+            "render": {
+                "engine": "blender_cycles",
+                "previewSamples": 32,
+                "autoCyclesOnBuild": True,
+                "gauntletMaxRounds": 8,
+                "sovereignModel": "auto",
+                "sovereignCriticModel": "auto",
+            },
         },
         "fallbackOrder": ["claude", "agy", "codex", "nlp_rules"],
     },
@@ -291,6 +319,15 @@ def _deep_merge_config(raw: dict[str, Any] | None) -> dict[str, Any]:
             except (TypeError, ValueError):
                 smp = 16
             cfg["roles"]["render"]["previewSamples"] = max(4, min(128, smp))
+            try:
+                gmr = int(rd.get("gauntletMaxRounds") if rd.get("gauntletMaxRounds") is not None else 3)
+            except (TypeError, ValueError):
+                gmr = 3
+            cfg["roles"]["render"]["gauntletMaxRounds"] = max(1, min(25, gmr))
+            for sm_key in ("sovereignModel", "sovereignCriticModel"):
+                if sm_key in rd:
+                    raw_sm = str(rd.get(sm_key) or "auto").strip()[:120]
+                    cfg["roles"]["render"][sm_key] = raw_sm or "auto"
             if "autoCyclesOnBuild" in rd:
                 cfg["roles"]["render"]["autoCyclesOnBuild"] = bool(rd.get("autoCyclesOnBuild"))
             if cfg["roles"]["render"]["engine"] == "standalone_glb" and "autoCyclesOnBuild" not in rd:
@@ -378,8 +415,139 @@ def save_model_config(patch: dict[str, Any]) -> dict[str, Any]:
     if isinstance(data.get("openaiProviders"), list):
         current["openaiProviders"] = data["openaiProviders"]
 
+    if "gauntletMaxRounds" in data:
+        current.setdefault("roles", {}).setdefault("render", {})["gauntletMaxRounds"] = data["gauntletMaxRounds"]
+    for sm_key in ("sovereignModel", "sovereignCriticModel"):
+        if sm_key in data:
+            current.setdefault("roles", {}).setdefault("render", {})[sm_key] = data[sm_key]
+
     cleaned = _deep_merge_config(current)
     return _persist_config(cleaned)
+
+
+def get_gauntlet_max_rounds() -> int:
+    """Return admin-configured maximum visual Gauntlet iteration rounds (clamped `1..25`, default `3`)."""
+    cfg = load_model_config(include_secret=False)
+    raw = ((cfg.get("roles") or {}).get("render") or {}).get("gauntletMaxRounds", 3)
+    try:
+        return max(1, min(25, int(raw)))
+    except (TypeError, ValueError):
+        return 3
+
+
+_AGY_MODELS_CACHE: dict[str, Any] = {"ts": 0.0, "models": []}
+
+
+def _discover_agy_models(ttl_s: float = 600.0) -> list[str]:
+    """Query `agy models` dynamically with in-memory TTL cache."""
+    now = time.monotonic()
+    if _AGY_MODELS_CACHE["models"] and (now - float(_AGY_MODELS_CACHE["ts"])) < ttl_s:
+        return list(_AGY_MODELS_CACHE["models"])
+    agy_exe = advisors.find_exe("agy")
+    if not agy_exe:
+        return list(_AGY_MODELS_CACHE["models"])
+    try:
+        from .process_env import NOWIN
+
+        proc = subprocess.run([agy_exe, "models"], capture_output=True, text=True, timeout=15, **NOWIN)
+        txt = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", (proc.stdout or "") + "\n" + (proc.stderr or ""))
+        found: list[str] = []
+        for ln in txt.splitlines():
+            m = re.match(r"^\s*([a-z0-9][a-z0-9\-_.]{3,})(?:\t+|\s{2,})", ln.strip(), flags=re.IGNORECASE)
+            if m:
+                mid = m.group(1).strip()
+                if mid not in found:
+                    found.append(mid)
+        if found:
+            _AGY_MODELS_CACHE["ts"] = now
+            _AGY_MODELS_CACHE["models"] = found
+        return list(found)
+    except Exception:
+        return list(_AGY_MODELS_CACHE["models"])
+
+
+def get_sovereign_models() -> dict[str, str]:
+    """Return admin-configured model IDs (or `'auto'`) for Sovereign Studio Orchestrator & Critic."""
+    cfg = load_model_config(include_secret=False)
+    rd = (cfg.get("roles") or {}).get("render") or {}
+    return {
+        "sovereignModel": str(rd.get("sovereignModel") or "auto").strip() or "auto",
+        "sovereignCriticModel": str(rd.get("sovereignCriticModel") or "auto").strip() or "auto",
+    }
+
+
+def list_available_sovereign_models() -> list[str]:
+    """List `'auto'`, live discovered AGY flagship models, and Claude/Codex options."""
+    opts = ["auto"]
+    for mid in _discover_agy_models():
+        if mid not in opts:
+            opts.append(mid)
+    for fallback in ("claude:opus", "claude:sonnet"):
+        if fallback not in opts:
+            opts.append(fallback)
+    return opts
+
+
+def resolve_sovereign_model(requested: str | None = None, *, role: str = "orchestrator") -> tuple[str, str]:
+    """Resolve `(provider, model_id)` for Sovereign Orchestrator or Critic without hardcoding one model.
+
+    Supports explicit `'provider:model'` (`claude:opus`, `codex:gpt-5`, `agy:gemini-4-neon-high`),
+    bare AGY IDs (`gemini-4-neon-high`, `gemini-4-carbon-high`, `gemini-4-hydrogen-high`), or `'auto'`
+    which checks Admin settings first and then picks the strongest live available flagship model.
+    """
+    raw = str(requested or "").strip()
+    if not raw or raw.lower() == "auto":
+        adm = get_sovereign_models()
+        cfg_val = adm["sovereignCriticModel"] if role == "critic" else adm["sovereignModel"]
+        raw = str(cfg_val or "auto").strip()
+
+    if raw and raw.lower() != "auto":
+        if ":" in raw:
+            prov, mid = raw.split(":", 1)
+            return prov.strip().lower() or "agy", mid.strip()
+        if raw.lower() in ("opus", "sonnet", "haiku"):
+            return "claude", raw.lower()
+        return "agy", raw
+
+    avail = _discover_agy_models()
+    if role in ("critic", "zone_fast"):
+        prefs = [
+            "gemini-4-hydrogen-high",
+            "gemini-4-neon-high",
+            "gemini-4-carbon-high",
+            "gemini-4-hydrogen-medium",
+            "gemini-4-neon-medium",
+        ]
+        for cand in prefs:
+            if cand in avail:
+                return "agy", cand
+        if avail:
+            return "agy", avail[0]
+        if advisors.find_exe("claude"):
+            return "claude", "sonnet"
+        return "agy", "gemini-4-hydrogen-high"
+
+    prefs = [
+        "gemini-4-neon-high",
+        "gemini-4-neon-xhigh",
+        "gemini-pro-orchestrator-neon",
+        "gemini-4-carbon-high",
+        "gemini-pro-orchestrator",
+        "gemini-4-hydrogen-high",
+        "gemini-4-neon-medium",
+        "gemini-4-carbon-medium",
+        "gemini-pro-orchestrator-argon",
+    ]
+    for cand in prefs:
+        if cand in avail:
+            return "agy", cand
+    if avail:
+        return "agy", avail[0]
+    if advisors.find_exe("claude"):
+        return "claude", "opus"
+    if advisors.find_exe("codex"):
+        return "codex", "default"
+    return "agy", "gemini-4-neon-high"
 
 
 def upsert_openai_provider(item: dict[str, Any]) -> dict[str, Any]:
@@ -836,6 +1004,7 @@ def get_admin_overview() -> dict[str, Any]:
         "ok": True,
         "config": mc,
         "catalog": cat,
+        "sovereign_models": list_available_sovereign_models(),
         "runtime": {
             "python": sys.version.split()[0],
             "pid": os.getpid(),

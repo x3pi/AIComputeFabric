@@ -1,4 +1,5 @@
 """OpenBIM `IFC4` Compiler (`IfcOpenShell 0.9+`) with Deterministic `GlobalId`, Void/Fill Openings & MEP Ports."""
+import json
 import math
 import os
 import numpy as np
@@ -45,6 +46,26 @@ def _boxes_rep(f, body_ctx, boxes_mm: list):
                                               max(1.0, x1 - x0), max(1.0, y1 - y0))
         items.append(f.createIfcExtrudedAreaSolid(prof, f.createIfcAxis2Placement3D(f.createIfcCartesianPoint((0.0, 0.0, float(z0)))), z_dir, max(1.0, z1 - z0)))
     return f.createIfcShapeRepresentation(body_ctx, "Body", "SweptSolid", items)
+
+
+def _triangulated_faceset_rep(f, body_ctx, vertices_m: list, triangles: list, color_hex: str | None = None):
+    """Create IFC4 `IfcTriangulatedFaceSet` representation in project units (millimeters) with optional RGB style."""
+    pts_mm = [(float(v[0]) * 1000.0, float(v[1]) * 1000.0, float(v[2]) * 1000.0) for v in vertices_m]
+    coord_list = f.createIfcCartesianPointList3D(pts_mm)
+    coord_idx = [(int(t[0]) + 1, int(t[1]) + 1, int(t[2]) + 1) for t in triangles]
+    tfs = f.createIfcTriangulatedFaceSet(coord_list, None, True, coord_idx, None)
+    if color_hex:
+        s = str(color_hex).strip().lstrip("#")
+        if len(s) == 6:
+            try:
+                r, g, b = int(s[0:2], 16) / 255.0, int(s[2:4], 16) / 255.0, int(s[4:6], 16) / 255.0
+                col_ent = f.createIfcColourRgb(None, r, g, b)
+                ssr = f.createIfcSurfaceStyleRendering(col_ent, 0.0, None, None, None, None, None, None, "NOTDEFINED")
+                ss = f.createIfcSurfaceStyle(None, "BOTH", [ssr])
+                f.createIfcStyledItem(tfs, [ss], None)
+            except ValueError:
+                pass
+    return f.createIfcShapeRepresentation(body_ctx, "Body", "Tessellation", [tfs])
 
 
 def _set_arch_pset(f, elem, element_id: str, status: str, category: str, source_id: str, extra: dict = None):
@@ -102,10 +123,38 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
     site = ifcopenshell.api.root.create_entity(f, ifc_class="IfcSite", name=site_spec.get("name", "Khu đất xây dựng"))
     site.GlobalId = site_spec["ifc_guid"]
     ifcopenshell.api.aggregate.assign_object(f, products=[site], relating_object=proj)
+    pc = site_spec.get("planning_compliance") or {}
+    cad = site_spec.get("cadastral") or {}
+    site_ps = ifcopenshell.api.pset.add_pset(f, product=site, name="Pset_SiteCadastral")
+    site_props = {
+        "LotAreaM2": float(site_spec.get("area_m2") or ((site_spec["width_mm"] * site_spec["depth_mm"]) / 1e6)),
+        "IsIrregularLot": bool(site_spec.get("is_irregular_lot", False)),
+        "RoadWidthM": float(pc.get("road_width_m") or 6.0),
+        "MaxBalconyOverhangM": float(pc.get("max_balcony_overhang_m") or 0.0),
+        "MaxDensityPct": float(pc.get("max_density_pct") or 100.0),
+        "PolygonVertices": json.dumps(site_spec.get("polygon_mm") or []),
+    }
+    if cad.get("origin_vn2000_m"):
+        site_props["VN2000Origin"] = json.dumps(cad["origin_vn2000_m"])
+    ifcopenshell.api.pset.edit_pset(f, pset=site_ps, properties=site_props)
 
     bldg = ifcopenshell.api.root.create_entity(f, ifc_class="IfcBuilding", name=spec.get("name", "Công trình Nhà phố"))
     bldg.GlobalId = spec["building_ifc_guid"]
     ifcopenshell.api.aggregate.assign_object(f, products=[bldg], relating_object=site)
+    if spec.get("mep_sleeves") or spec.get("mep_plumbing_schedule") or spec.get("elec_schedule"):
+        mep_ps = ifcopenshell.api.pset.add_pset(f, product=bldg, name="Pset_MEP_Coordination")
+        esch_b = spec.get("elec_schedule") or {}
+        ifcopenshell.api.pset.edit_pset(
+            f,
+            pset=mep_ps,
+            properties={
+                "SleeveCount": len(spec.get("mep_sleeves") or []),
+                "SlopedDrainSegments": len(spec.get("mep_plumbing_schedule") or []),
+                "TotalElectricalCalcKw": float(esch_b.get("total_calc_kw") or 0.0),
+                "MsbMainBreaker": str(esch_b.get("msb_main_breaker") or ""),
+                "EarthingTargetOhm": float((esch_b.get("earthing_and_lightning") or {}).get("target_resistance_ohm") or 4.0),
+            },
+        )
 
     # Create Storeys
     storey_entities = {}
@@ -396,8 +445,9 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         oy = wg["y1"] + uy * off_m - ny * (wg["t"] * 0.7)
         oz = wg["z"] + sill_m
 
+        pid_str = str(spec.get("project_id") or "AA-PROJ")
         void_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcOpeningElement", name=f"VOID_{op['id']}")
-        void_ent.GlobalId = op["opening_void_guid"]
+        void_ent.GlobalId = op.get("opening_void_guid") or deterministic_ifc_guid(pid_str, f"VOID:{op['id']}")
         vrep = ifcopenshell.api.geometry.add_wall_representation(
             f, context=body_ctx, length=ow_m, height=oh_m, thickness=wg["t"] * 1.4
         )
@@ -407,7 +457,7 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
 
         ifc_cls = "IfcDoor" if op.get("kind") == "door" else "IfcWindow"
         fill_ent = ifcopenshell.api.root.create_entity(f, ifc_class=ifc_cls, name=op["id"])
-        fill_ent.GlobalId = op["ifc_guid"]
+        fill_ent.GlobalId = op.get("ifc_guid") or deterministic_ifc_guid(pid_str, f"OPEN:{op['id']}")
         fill_ent.OverallWidth = float(ow_m * 1000.0)
         fill_ent.OverallHeight = float(oh_m * 1000.0)
         fd_m = (sku_d.get("depth_mm") or 90) / 1000.0
@@ -496,9 +546,12 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         _set_arch_pset(f, fe_ent, fe["id"], fe.get("status", "VERIFIED"), fe.get("kind", "facade"), spec.get("source_id"))
 
     # Create Sanitary Terminals, Kitchen, Furniture & MEP Distribution Ports
+    from . import mep_port_graph
+
     plumbing_sys = ifcopenshell.api.system.add_system(f, ifc_class="IfcDistributionSystem")
     plumbing_sys.Name = "SYS_PLUMBING_WATER_AND_DRAIN"
-    fx_ports_by_storey = {}
+    fx_ports_all = []
+    eq_ports_all = []
 
     for fx in spec.get("fixtures") or []:
         sid = fx["storey_id"]
@@ -518,14 +571,42 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         ifcopenshell.api.spatial.assign_container(f, products=[fx_ent], relating_structure=target_container)
         _set_arch_pset(f, fx_ent, fx["id"], fx.get("status", "VERIFIED"), sku_d.get("category", "fixture"), spec.get("source_id"), {"SKU": fx["sku"]})
 
-        fixture_ports = []
-        for p_idx, pdef in enumerate(sku_d.get("ports") or []):
-            port = ifcopenshell.api.system.add_port(f, element=fx_ent)
-            port.Name = f"{fx['id']}_P{p_idx+1}_{pdef['kind']}"
-            off_mm = pdef.get("offset_mm") or [0, 0, 0]
-            fixture_ports.append((port, pdef["kind"], [fx["pos_mm"][0] + off_mm[0], fx["pos_mm"][1] + off_mm[1], fx["pos_mm"][2] + off_mm[2]]))
-        if fixture_ports:
-            fx_ports_by_storey.setdefault(sid, []).extend(fixture_ports)
+        z_floor_fx = float((storey_specs.get(sid) or {}).get("elevation_mm") or 0.0)
+        wet_fp = mep_port_graph.compute_fixture_world_ports(fx, z_floor_fx, cat)
+        if wet_fp is not None:
+            pset_hyd = ifcopenshell.api.pset.add_pset(f, product=fx_ent, name="Pset_CustomPlumbingDesign")
+            ifcopenshell.api.pset.edit_pset(
+                f,
+                pset=pset_hyd,
+                properties={
+                    "FixtureKind": str(wet_fp["kind"]),
+                    "FixtureUnits_WSFU": float(wet_fp["wsfu"]),
+                    "DischargeUnits_DFU": float(wet_fp["dfu"]),
+                    "ColdWaterDN_mm": int(wet_fp["cold_dn_mm"]),
+                    "HotWaterDN_mm": int(wet_fp["hot_dn_mm"]),
+                    "DrainDN_mm": int(wet_fp["drain_dn_mm"]),
+                    "IsSoilWaste": bool(wet_fp["is_soil"]),
+                    "PipeSizingStandard": "TCVN 4513:1988 / TCVN 4474:1987 / BS EN 806-3 / BS EN 12056-2",
+                },
+            )
+            p_defs = [("cold_water_in", "SINK", wet_fp["cold_in"])]
+            if wet_fp["hot_in"] is not None:
+                p_defs.append(("hot_water_in", "SINK", wet_fp["hot_in"]))
+            p_defs.append(("soil_drain_out" if wet_fp["is_soil"] else "grey_drain_out", "SOURCE", wet_fp["drain_out"]))
+            for p_idx, (pk_name, p_dir, p_xyz) in enumerate(p_defs):
+                port = ifcopenshell.api.system.add_port(f, element=fx_ent)
+                port.Name = f"{fx['id']}_P{p_idx + 1}_{pk_name}"
+                try:
+                    port.FlowDirection = p_dir
+                except Exception:
+                    pass
+                fx_ports_all.append((port, pk_name, p_dir, p_xyz))
+        else:
+            for p_idx, pdef in enumerate(sku_d.get("ports") or []):
+                port = ifcopenshell.api.system.add_port(f, element=fx_ent)
+                port.Name = f"{fx['id']}_P{p_idx+1}_{pdef['kind']}"
+                off_mm = pdef.get("offset_mm") or [0, 0, 0]
+                fx_ports_all.append((port, pdef["kind"], "SOURCEANDSINK", [fx["pos_mm"][0] + off_mm[0], fx["pos_mm"][1] + off_mm[1], fx["pos_mm"][2] + off_mm[2]]))
 
         # Real chairs of a dining set (catalog seating -> seating.world_chairs, the same chairs plans and 3D draw)
         if sku_d.get("seating"):
@@ -561,7 +642,8 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
 
     # Create 3D Routed MEP Pipe Segments (`IfcPipeSegment`) & Fittings (`IfcPipeFitting`)
     pipe_products = []
-    pipe_endpoints_by_storey = {}
+    pipe_segments_all = []
+    hyd_meta = (spec.get("mep_water_system") or {}).get("hydraulics") or {}
     for run in spec.get("mep_runs") or []:
         sid = run["storey_id"]
         p1 = [v / 1000.0 for v in run["start_mm"]]
@@ -584,9 +666,9 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             ifcopenshell.api.geometry.assign_representation(f, product=p_ent, representation=rep)
             ifcopenshell.api.geometry.edit_object_placement(f, product=p_ent, matrix=_mat4(p1[0] - 0.5 * dm, p1[1] - 0.5 * dm, min(p1[2], p2[2])), is_si=True)
         ifcopenshell.api.spatial.assign_container(f, products=[p_ent], relating_structure=storey_entities[sid])
-        _set_arch_pset(f, p_ent, run["id"], run.get("status", "VERIFIED"), "mep_pipe", spec.get("source_id"), {"System": run["system"], "SlopePct": run.get("slope_pct", 0.0)})
+        _set_arch_pset(f, p_ent, run["id"], run.get("status", "VERIFIED"), "mep_pipe", spec.get("source_id"), {"System": run["system"], "DiameterMm": int(run.get("diameter_mm", 32)), "SlopePct": run.get("slope_pct", 0.0)})
         pipe_products.append(p_ent)
-        pipe_endpoints_by_storey.setdefault(sid, []).append((p_ent, run["system"], run["start_mm"], run["end_mm"]))
+        pipe_segments_all.append((p_ent, str(run["system"]), run["start_mm"], run["end_mm"]))
 
     for fit in spec.get("mep_fittings") or []:
         sid = fit["storey_id"]
@@ -600,33 +682,76 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         _set_arch_pset(f, f_ent, fit["id"], fit.get("status", "VERIFIED"), "mep_fitting", spec.get("source_id"), {"FittingKind": fit["kind"]})
         pipe_products.append(f_ent)
 
+    for eq in spec.get("mep_equipment") or []:
+        sid_eq = eq["storey_id"] if eq.get("storey_id") in storey_entities else next(iter(storey_entities))
+        px, py, pz = [float(v) / 1000.0 for v in (eq.get("pos_mm") or [0.0, 0.0, 0.0])]
+        sx, sy, sz = [max(0.15, float(v) / 1000.0) for v in (eq.get("size_mm") or [600, 600, 600])]
+        cls_eq = str(eq.get("ifc_class") or "IfcDistributionElement")
+        try:
+            eq_ent = ifcopenshell.api.root.create_entity(f, ifc_class=cls_eq, name=eq["id"])
+        except Exception:
+            eq_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcDistributionElement", name=eq["id"])
+        eq_ent.GlobalId = eq["ifc_guid"]
+        rep = _box_rep(f, body_ctx, sx, sy, sz)
+        ifcopenshell.api.geometry.assign_representation(f, product=eq_ent, representation=rep)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=eq_ent, matrix=_mat4(px - 0.5 * sx, py - 0.5 * sy, pz - 0.5 * sz), is_si=True)
+        ifcopenshell.api.spatial.assign_container(f, products=[eq_ent], relating_structure=storey_entities[sid_eq])
+        pset_eq = {"Kind": str(eq.get("kind") or ""), "Label": str(eq.get("label") or "")}
+        for sk, sv in (eq.get("specs") or {}).items():
+            pset_eq[str(sk)] = sv if isinstance(sv, (int, float, bool)) else str(sv)
+        _set_arch_pset(f, eq_ent, eq["id"], eq.get("status", "VERIFIED"), "mep_equipment", spec.get("source_id"), pset_eq)
+        if hyd_meta:
+            pset_ehyd = ifcopenshell.api.pset.add_pset(f, product=eq_ent, name="Pset_CustomPlumbingDesign")
+            ifcopenshell.api.pset.edit_pset(
+                f,
+                pset=pset_ehyd,
+                properties={
+                    "TotalWSFU": float(hyd_meta.get("total_wsfu") or 0.0),
+                    "TotalDFU": float(hyd_meta.get("total_dfu") or 0.0),
+                    "DesignFlowRate_Ls": float(hyd_meta.get("peak_flow_ls") or 0.0),
+                    "PipeSizingStandard": "TCVN 4513:1988 / TCVN 4474:1987 / BS EN 806-3 / BS EN 12056-2",
+                },
+            )
+        for p_idx, (pkey, pcoord) in enumerate((eq.get("ports_mm") or {}).items()):
+            eport = ifcopenshell.api.system.add_port(f, element=eq_ent)
+            eport.Name = f"{eq['id']}_P{p_idx + 1}_{pkey}"
+            p_dir = "SINK" if "in" in str(pkey).lower() else "SOURCE"
+            try:
+                eport.FlowDirection = p_dir
+            except Exception:
+                pass
+            eq_ports_all.append((eport, str(pkey), p_dir, pcoord))
+        pipe_products.append(eq_ent)
+
     if pipe_products:
         ifcopenshell.api.system.assign_system(f, products=pipe_products, system=plumbing_sys)
 
-    # Connect Fixture `IfcDistributionPort` -> Pipe `IfcDistributionPort` via `IfcRelConnectsPorts` (`AI-House-BIM` Section 05)
-    for sid_p, fports in fx_ports_by_storey.items():
-        p_segs = pipe_endpoints_by_storey.get(sid_p) or []
-        if not p_segs:
-            continue
-        for fport, pkind, fxyz in fports:
-            want_cw = ("water" in pkind or "cw" in pkind)
-            best_seg = None
-            best_d = 1e18
-            for p_ent, psys, s_mm, e_mm in p_segs:
-                is_cw = ("CW" in str(psys) or "WATER" in str(psys))
-                if is_cw != want_cw:
-                    continue
-                d_min = min(
-                    math.hypot(fxyz[0] - s_mm[0], fxyz[1] - s_mm[1]),
-                    math.hypot(fxyz[0] - e_mm[0], fxyz[1] - e_mm[1]),
-                )
-                if d_min < best_d:
-                    best_d = d_min
-                    best_seg = p_ent
-            if best_seg is not None and best_d <= 2500.0:
-                seg_port = ifcopenshell.api.system.add_port(f, element=best_seg)
-                seg_port.Name = f"{best_seg.Name}_CONN_{fport.Name}"
-                ifcopenshell.api.system.connect_port(f, port1=fport, port2=seg_port, direction="SOURCEANDSINK")
+    # Connect Sanitary Fixture & Equipment `IfcDistributionPort` -> Pipe `IfcDistributionPort` via `IfcRelConnectsPorts`
+    def _connect_port_to_nearest_pipe(port_ent, pkind: str, pdir: str, pxyz: list):
+        exp_fams = mep_port_graph._port_expected_families(pkind)
+        pt = (float(pxyz[0]), float(pxyz[1]), float(pxyz[2]))
+        best_seg = None
+        best_d = 1e18
+        for p_ent, psys, s_mm, e_mm in pipe_segments_all:
+            if mep_port_graph._sys_family(psys) not in exp_fams:
+                continue
+            d_3d = mep_port_graph._point_to_segment_dist_3d(
+                pt,
+                (float(s_mm[0]), float(s_mm[1]), float(s_mm[2])),
+                (float(e_mm[0]), float(e_mm[1]), float(e_mm[2])),
+            )
+            if d_3d < best_d:
+                best_d = d_3d
+                best_seg = p_ent
+        if best_seg is not None and best_d <= 600.0:
+            seg_port = ifcopenshell.api.system.add_port(f, element=best_seg)
+            seg_port.Name = f"{best_seg.Name}_CONN_{port_ent.Name}"
+            ifcopenshell.api.system.connect_port(f, port1=port_ent, port2=seg_port, direction=pdir)
+
+    for fport, pkind, pdir, fxyz in fx_ports_all:
+        _connect_port_to_nearest_pipe(fport, pkind, pdir, fxyz)
+    for eport, pkind, pdir, exyz in eq_ports_all:
+        _connect_port_to_nearest_pipe(eport, pkind, pdir, exyz)
 
     # Compile Engineer-Approved Structural Rebar (`IfcReinforcingBar`) when `approved_rebar_schedule` is supplied (`M4`)
     bbs_info = compute_approved_bbs(spec)
@@ -680,6 +805,7 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         "POWER_32A_STEAMER": ("IfcSwitchingDevice", (0.22, 0.15, 0.28)),
         "AC_INVERTER": ("IfcUnitaryEquipment", (0.24, 0.95, 0.30)),
         "EXHAUST_FAN": ("IfcUnitaryEquipment", (0.25, 0.25, 0.15)),
+        "WATER_HEATER_WC": ("IfcBoiler", (0.45, 0.32, 0.32)),
     }
     for dev in spec.get("elec_devices") or []:
         sid = dev["storey_id"]
@@ -725,6 +851,19 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             {"CircuitType": erun["circuit_type"], "CableSpec": erun.get("cable_spec", "")},
         )
         elec_products.append(c_ent)
+
+    for elv_d in (spec.get("elec_elv") or {}).get("devices") or []:
+        sid_lv = elv_d["storey_id"] if elv_d.get("storey_id") in storey_entities else next(iter(storey_entities))
+        px, py, pz = [float(v) / 1000.0 for v in (elv_d.get("pos_mm") or [0.0, 0.0, 1500.0])]
+        dx_m, dy_m, dz_m = (0.45, 0.35, 0.55) if elv_d.get("kind") == "RACK_SWITCH" else (0.16, 0.16, 0.08)
+        lv_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcCommunicationsAppliance", name=elv_d["id"])
+        lv_ent.GlobalId = elv_d["ifc_guid"]
+        rep = _box_rep(f, body_ctx, dx_m, dy_m, dz_m)
+        ifcopenshell.api.geometry.assign_representation(f, product=lv_ent, representation=rep)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=lv_ent, matrix=_mat4(px - 0.5 * dx_m, py - 0.5 * dy_m, pz - 0.5 * dz_m), is_si=True)
+        ifcopenshell.api.spatial.assign_container(f, products=[lv_ent], relating_structure=storey_entities[sid_lv])
+        _set_arch_pset(f, lv_ent, elv_d["id"], "VERIFIED", "elec_elv", spec.get("source_id"), {"Kind": str(elv_d.get("kind") or ""), "Label": str(elv_d.get("label") or "")})
+        elec_products.append(lv_ent)
 
     if elec_products:
         ifcopenshell.api.system.assign_system(f, products=elec_products, system=elec_sys)
@@ -838,6 +977,53 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             {"InteriorKind": ie.get("kind", ""), "Label": ie.get("name", ""), "Quantity": float(ie.get("qty", 0)), "Unit": ie.get("unit", "")},
         )
 
+    # Create OpenCASCADE B-Rep Complex Architectural Features (`bim_cad_features`) as Native IFC4 Tessellation
+    if spec.get("bim_cad_features"):
+        from .bim_cad_tools import build_ocp_shape_and_metrics
+        for feat in spec.get("bim_cad_features") or []:
+            sid_bc = str(feat.get("storey_id") or "F1")
+            st_ent_bc = storey_entities.get(sid_bc) or (storey_entities.get("ROOF") if sid_bc == "ROOF" else first_st_ent)
+            if st_ent_bc is None:
+                continue
+            metrics_bc = build_ocp_shape_and_metrics(feat, spec)
+            if not metrics_bc["triangles"]:
+                continue
+            bc_cls = str(feat.get("ifc_class") or "IfcBuildingElementProxy")
+            try:
+                bc_ent = ifcopenshell.api.root.create_entity(f, ifc_class=bc_cls, name=feat.get("label_vi") or feat["id"])
+            except Exception:
+                bc_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcBuildingElementProxy", name=feat.get("label_vi") or feat["id"])
+            bc_ent.GlobalId = feat["ifc_guid"]
+            rep_bc = _triangulated_faceset_rep(
+                f, body_ctx, metrics_bc["vertices_m"], metrics_bc["triangles"], color_hex=feat.get("material_hex")
+            )
+            ifcopenshell.api.geometry.assign_representation(f, product=bc_ent, representation=rep_bc)
+            ifcopenshell.api.geometry.edit_object_placement(f, product=bc_ent, matrix=_mat4(0.0, 0.0, 0.0), is_si=True)
+            ifcopenshell.api.spatial.assign_container(f, products=[bc_ent], relating_structure=st_ent_bc)
+            _set_arch_pset(
+                f,
+                bc_ent,
+                feat["id"],
+                feat.get("status", "VERIFIED"),
+                feat.get("tool_name", "bim_cad_feature"),
+                spec.get("source_id"),
+                {
+                    "Kernel": "OpenCASCADE_OCP",
+                    "ToolName": feat.get("tool_name", ""),
+                    "PartId": feat.get("part_id", "facade"),
+                    "MaterialHex": feat.get("material_hex", ""),
+                },
+            )
+            _add_base_qto(
+                f,
+                bc_ent,
+                "Qto_BimCadFeatureBaseQuantities",
+                {
+                    "NetVolume": metrics_bc["net_volume_m3"],
+                    "GrossSurfaceArea": metrics_bc["gross_surface_area_m2"],
+                },
+            )
+
     f.write(out_ifc_path)
     return {
         "ifc_path": out_ifc_path,
@@ -871,8 +1057,11 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             "outlets_switches": len(f.by_type("IfcOutlet")) + len(f.by_type("IfcSwitchingDevice")),
             "hvac_units": len(f.by_type("IfcUnitaryEquipment")),
             "cable_segments": len(f.by_type("IfcCableCarrierSegment")),
+            "mep_tanks_pumps": len(f.by_type("IfcTank")) + len(f.by_type("IfcPump")) + len(f.by_type("IfcBoiler")),
+            "elv_devices": len(f.by_type("IfcCommunicationsAppliance")),
             "subsystem_devices": len(spec.get("subsystem_devices") or []),
             "subsystem_runs": len(spec.get("subsystem_runs") or []),
+            "bim_cad_features": len(spec.get("bim_cad_features") or []),
         },
     }
 

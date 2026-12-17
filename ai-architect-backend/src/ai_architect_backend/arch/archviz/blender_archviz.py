@@ -1864,6 +1864,8 @@ def run_archviz_job(job: dict) -> dict:
         export_image_format="JPEG",
         export_jpeg_quality=84,
     )
+    import walk_tags
+    inst_stats["walk_tags"] = walk_tags.annotate_glb_file(web_glb, spec=job.get("spec"))
 
     return {
         "renders": rendered_files,

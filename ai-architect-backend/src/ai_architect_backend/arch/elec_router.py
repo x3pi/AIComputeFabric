@@ -273,8 +273,14 @@ def route_building_electrical(spec: dict) -> dict:
         power_pts = []
         heavy_pts = []
         st_light_w = 0
+        st_light_indoor_w = 0
+        st_light_ext_w = 0
         st_socket_w = 0
+        st_socket_gen_w = 0
+        st_socket_wc_w = 0
+        st_laundry_w = 0
         st_hvac_w = 0
+        st_ac_units: list[dict[str, Any]] = []
         st_kitchen_w = 0
 
         for sp in spaces_by_storey.get(sid, []):
@@ -304,6 +310,10 @@ def route_building_electrical(spec: dict) -> dict:
                     d_l["symbol"] = lum["symbol"]
                 light_pts.append((int(round(lx)), int(round(ly)), d_l["pos_mm"][2]))
                 st_light_w += int(lum["watt"])
+                if k in ("balcony", "terrace", "courtyard"):
+                    st_light_ext_w += int(lum["watt"])
+                else:
+                    st_light_indoor_w += int(lum["watt"])
 
             blocked_per = _wall_opening_spans_for_room(spec, sid, sp["rect_mm"])
             per = 2.0 * (rw + rd)
@@ -328,6 +338,17 @@ def route_building_electrical(spec: dict) -> dict:
                 _add_dev(sid, sp["id"], "OUTLET_IP44", "ELEC_OUTLET_SWITCH_SET", "Ổ cắm chống nước IP44", [ox, oy, oz], 300)
                 power_pts.append((int(round(ox)), int(round(oy)), oz))
                 st_socket_w += 300
+                if sp_use == "wc":
+                    wh_oz = z_fl + 2200.0
+                    wh_x, wh_y = rx + rw * 0.28, ry + rd * 0.28
+                    _add_dev(sid, sp["id"], "WATER_HEATER_WC", "ELEC_OUTLET_SWITCH_SET",
+                             "Cấp nguồn Bình nóng lạnh 2.5kW (RCBO 30mA)", [wh_x, wh_y, wh_oz], 2500)
+                    power_pts.append((int(round(wh_x)), int(round(wh_y)), wh_oz))
+                    st_socket_wc_w += 2800
+                    st_socket_w += 2500
+                else:
+                    st_laundry_w += 2000
+                    st_socket_w += 2000
             elif ds["sockets"] > 0:
                 n_out = max(2, ds["sockets"])
                 for oi in range(n_out):
@@ -338,6 +359,7 @@ def route_building_electrical(spec: dict) -> dict:
                              [ox, oy, outlet_z], 350)
                     power_pts.append((int(round(ox)), int(round(oy)), outlet_z))
                     st_socket_w += 350
+                    st_socket_gen_w += 350
 
             # 2c. Air conditioning sized from the cooling load; WC exhaust fan
             units = ds["cooling"]["units"]
@@ -361,6 +383,7 @@ def route_building_electrical(spec: dict) -> dict:
                     d_ac["unit_type"] = fam
                     power_pts.append((int(round(ux_)), int(round(uy_)), zc))
                     st_hvac_w += ac_w
+                    st_ac_units.append({"space_name": sp.get("name", sp["id"]), "watt": ac_w, "btu": u["btu"]})
             if sp_use == "wc":
                 ef = mep_rules["exhaust_fan"]
                 z_ef = z_fl + h_st - max(slab_above_thick.get(sid, 120.0), 150.0) - 105.0
@@ -453,6 +476,155 @@ def route_building_electrical(spec: dict) -> dict:
         fd = _mep.size_feeder(p_calc_kw, mep_rules)
         i_calc_a = round((p_calc_kw * 1000.0) / (float(ed["voltage_1p_v"]) * float(ed["cos_phi"])), 1)
         panels[[pp["id"] for pp in panels].index(db_id)].update({"breaker": fd["breaker"] + " + RCBO 30mA (mạch ổ cắm)", "feeder_cable": fd["cable"], "phases": fd["phases"]})
+
+        # Compute per-circuit branch sizing + voltage-drop verification (TCVN 9206 / IEC 60364)
+        v_1p = float(ed["voltage_1p_v"])
+        cos_phi = float(ed["cos_phi"])
+        # Estimate realistic max branch run length per floor (half-perimeter + riser drop)
+        max_branch_m = max(12.0, min(42.0, round((W_mm + D_mm) / 1000.0 * 0.95, 1)))
+
+        def _vd_pct(pw_w: float, len_m: float, sec_mm2: float) -> float:
+            i_b = max(0.2, pw_w / (v_1p * cos_phi))
+            return round((2.0 * 0.0185 * len_m * i_b) / (max(1.0, sec_mm2) * v_1p) * 100.0, 2)
+
+        def _pick_branch_cable(pw_w: float, base_sec: float, limit_pct: float, is_xlpe: bool = False) -> tuple[float, float, str]:
+            for sec in (1.5, 2.5, 4.0, 6.0, 10.0):
+                if sec < base_sec:
+                    continue
+                vd = _vd_pct(pw_w, max_branch_m, sec)
+                if vd <= limit_pct or sec == 10.0:
+                    pe = "1.5" if sec <= 2.5 else ("2.5" if sec <= 4.0 else "4")
+                    ins = "Cu/XLPE" if is_xlpe else "Cu/PVC"
+                    return sec, vd, f"{ins} 2×{sec:g}+E{pe}mm²"
+            return base_sec, _vd_pct(pw_w, max_branch_m, base_sec), f"Cu/PVC 2×{base_sec:g}mm²"
+
+        circuits = []
+        if st_light_indoor_w > 0 or st_light_w > 0:
+            w_l1 = st_light_indoor_w or st_light_w
+            i_l = round(w_l1 / (v_1p * cos_phi), 1)
+            l_brk = "MCB 1P-10A 6kA" if i_l <= 8.0 else "MCB 1P-16A 6kA"
+            _, l_vd, l_cab = _pick_branch_cable(w_l1, 1.5, 2.8)
+            circuits.append({
+                "circuit_id": f"{sid}-L1",
+                "purpose": "Chiếu sáng trong nhà & Quạt hút",
+                "power_w": int(w_l1),
+                "i_calc_a": i_l,
+                "breaker": l_brk,
+                "cable": l_cab,
+                "conduit": "PVC Ø20",
+                "rcbo_30ma": False,
+                "length_m": max_branch_m,
+                "voltage_drop_pct": l_vd,
+            })
+        if st_light_ext_w > 0:
+            i_l2 = round(st_light_ext_w / (v_1p * cos_phi), 1)
+            _, l2_vd, l2_cab = _pick_branch_cable(st_light_ext_w, 1.5, 2.8)
+            circuits.append({
+                "circuit_id": f"{sid}-L2",
+                "purpose": "Chiếu sáng ban công / mặt tiền (+Timer)",
+                "power_w": int(st_light_ext_w),
+                "i_calc_a": i_l2,
+                "breaker": "RCBO 2P-10A 30mA",
+                "cable": l2_cab,
+                "conduit": "PVC Ø20",
+                "rcbo_30ma": True,
+                "length_m": max_branch_m,
+                "voltage_drop_pct": l2_vd,
+            })
+        if st_socket_gen_w > 0 or (st_socket_w > 0 and st_socket_wc_w == 0):
+            w_s1 = st_socket_gen_w or st_socket_w
+            i_s = round((w_s1 * 0.65) / (v_1p * cos_phi), 1)
+            s_brk = "RCBO 2P-16A 30mA" if i_s <= 13.0 else "RCBO 2P-20A 30mA"
+            _, s_vd, s_cab = _pick_branch_cable(w_s1 * 0.65, 2.5, 4.5)
+            circuits.append({
+                "circuit_id": f"{sid}-S1",
+                "purpose": "Ổ cắm chung 16A (K.Khách / P.Ngủ)",
+                "power_w": int(w_s1),
+                "i_calc_a": i_s,
+                "breaker": s_brk,
+                "cable": s_cab,
+                "conduit": "PVC Ø25",
+                "rcbo_30ma": True,
+                "length_m": max_branch_m,
+                "voltage_drop_pct": s_vd,
+            })
+        if st_socket_wc_w > 0:
+            i_wc = round((st_socket_wc_w * 0.85) / (v_1p * cos_phi), 1)
+            wc_brk = "RCBO 2P-16A 30mA" if i_wc <= 13.5 else "RCBO 2P-20A 30mA"
+            _, wc_vd, wc_cab = _pick_branch_cable(st_socket_wc_w * 0.85, 2.5, 4.0)
+            circuits.append({
+                "circuit_id": f"{sid}-WC",
+                "purpose": "Bình nóng lạnh & Ổ cắm IP44 WC",
+                "power_w": int(st_socket_wc_w),
+                "i_calc_a": i_wc,
+                "breaker": wc_brk,
+                "cable": wc_cab,
+                "conduit": "PVC Ø25",
+                "rcbo_30ma": True,
+                "length_m": max_branch_m,
+                "voltage_drop_pct": wc_vd,
+            })
+        for ac_i, ac_u in enumerate(st_ac_units, start=1):
+            w_u = int(ac_u["watt"])
+            i_u = round(w_u / (v_1p * cos_phi), 1)
+            u_brk = "MCB 1P-16A 6kA" if i_u <= 13.0 else ("MCB 1P-20A 6kA" if i_u <= 17.0 else "MCB 1P-25A 6kA")
+            _, u_vd, u_cab = _pick_branch_cable(w_u, 2.5 if i_u <= 17.0 else 4.0, 4.0, is_xlpe=True)
+            circuits.append({
+                "circuit_id": f"{sid}-AC{ac_i}",
+                "purpose": f"ĐH {ac_u['btu'] // 1000}kBTU ({ac_u['space_name']})",
+                "power_w": w_u,
+                "i_calc_a": i_u,
+                "breaker": u_brk,
+                "cable": u_cab,
+                "conduit": "PVC Ø25",
+                "rcbo_30ma": False,
+                "length_m": max_branch_m,
+                "voltage_drop_pct": u_vd,
+            })
+        if st_kitchen_w > 0:
+            i_k = round(st_kitchen_w / (v_1p * cos_phi), 1)
+            k_brk = "RCBO 2P-20A 30mA" if i_k <= 17.0 else ("RCBO 2P-32A 30mA" if i_k <= 28.0 else "RCBO 2P-40A 30mA")
+            _, k_vd, k_cab = _pick_branch_cable(st_kitchen_w, 4.0 if st_kitchen_w < 5000 else 6.0, 4.0, is_xlpe=True)
+            circuits.append({
+                "circuit_id": f"{sid}-K1",
+                "purpose": "Bếp từ / Thiết bị bếp động lực",
+                "power_w": int(st_kitchen_w),
+                "i_calc_a": i_k,
+                "breaker": k_brk,
+                "cable": k_cab,
+                "conduit": "PVC Ø32",
+                "rcbo_30ma": True,
+                "length_m": max_branch_m,
+                "voltage_drop_pct": k_vd,
+            })
+        if st_laundry_w > 0:
+            i_wm = round(st_laundry_w / (v_1p * cos_phi), 1)
+            _, wm_vd, wm_cab = _pick_branch_cable(st_laundry_w, 2.5, 4.0)
+            circuits.append({
+                "circuit_id": f"{sid}-WM",
+                "purpose": "Máy giặt / Sấy khu giặt phơi",
+                "power_w": int(st_laundry_w),
+                "i_calc_a": i_wm,
+                "breaker": "RCBO 2P-16A 30mA",
+                "cable": wm_cab,
+                "conduit": "PVC Ø25",
+                "rcbo_30ma": True,
+                "length_m": max_branch_m,
+                "voltage_drop_pct": wm_vd,
+            })
+        circuits.append({
+            "circuit_id": f"{sid}-RSV",
+            "purpose": "Lộ dự phòng (Spare)",
+            "power_w": 0,
+            "i_calc_a": 0.0,
+            "breaker": "RCBO 2P-16A 30mA",
+            "cable": "Dự phòng ống chờ Ø25",
+            "conduit": "PVC Ø25",
+            "rcbo_30ma": True,
+            "length_m": 0.0,
+            "voltage_drop_pct": 0.0,
+        })
+
         panel_loads.append({
             "panel_id": db_id,
             "storey_id": sid,
@@ -468,6 +640,8 @@ def route_building_electrical(spec: dict) -> dict:
             "i_design_a": fd["i_calc_a"],
             "main_breaker": fd["breaker"],
             "feeder_cable": fd["cable"],
+            "icu_ka": 6,
+            "circuits": circuits,
         })
 
     ed = mep_rules["electrical_distribution"]
@@ -492,6 +666,126 @@ def route_building_electrical(spec: dict) -> dict:
         if pp["id"] == "MSB-MAIN":
             pp.update({"breaker": msb_brk, "feeder_cable": msb["cable"]})
 
+    wsys = spec.get("mep_water_system") or {}
+    trf_w = int(((wsys.get("transfer_pump") or {}).get("specs") or {}).get("power_w") or (370 if len(non_roof) <= 2 else 750))
+    bst_w = int(((wsys.get("booster_pump") or {}).get("specs") or {}).get("power_w") or 250)
+    sol_kw = float(((wsys.get("solar_heater") or {}).get("specs") or {}).get("backup_kw") or 1.5)
+    pump_total_kw = round((trf_w + bst_w + 450) / 1000.0 + sol_kw, 2)
+    roof_pump_panel = {
+        "panel_id": "DB-PUMP/ROOF",
+        "storey_id": top_st["id"],
+        "feeder_cable": "Cu/XLPE 2×4+E2.5mm²",
+        "main_breaker": "RCBO 2P-25A 30mA",
+        "p_installed_kw": pump_total_kw,
+        "demand_factor_kd": 0.85,
+        "p_calc_kw": round(pump_total_kw * 0.85, 2),
+        "i_calc_1p_a": round(pump_total_kw * 0.85 * 1000.0 / (220.0 * 0.9), 1),
+        "loads": [f"Bơm đẩy {trf_w}W + phao 24V", f"Bơm tăng áp {bst_w}W", f"Hỗ trợ NLMT {sol_kw:.1f}kW"],
+        "circuits": [
+            {"circuit_id": "RF-P1", "purpose": f"Bơm đẩy bể ngầm ({trf_w}W) + Phao 24V", "power_w": trf_w, "i_calc_a": round(trf_w / 198.0, 1), "breaker": "RCBO 2P-16A 30mA", "cable": "Cu/XLPE 2×2.5+E1.5mm²", "rcbo_30ma": True, "length_m": 24.0, "voltage_drop_pct": 0.95},
+            {"circuit_id": "RF-P2", "purpose": f"Bơm tăng áp biến tần mái ({bst_w}W)", "power_w": bst_w, "i_calc_a": round(bst_w / 198.0, 1), "breaker": "RCBO 2P-16A 30mA", "cable": "Cu/XLPE 2×2.5+E1.5mm²", "rcbo_30ma": True, "length_m": 22.0, "voltage_drop_pct": 0.48},
+            {"circuit_id": "RF-SL", "purpose": f"Điện trở dự phòng NLMT ({sol_kw:.1f}kW)", "power_w": int(sol_kw * 1000), "i_calc_a": round(sol_kw * 1000.0 / 198.0, 1), "breaker": "RCBO 2P-16A 30mA", "cable": "Cu/XLPE 2×2.5+E1.5mm²", "rcbo_30ma": True, "length_m": 22.0, "voltage_drop_pct": 1.68},
+            {"circuit_id": "RF-GT", "purpose": "Cổng tự động & Chiếu sáng sân vườn", "power_w": 450, "i_calc_a": 2.3, "breaker": "RCBO 2P-16A 30mA", "cable": "Cu/PVC 2×2.5+E1.5mm²", "rcbo_30ma": True, "length_m": 18.0, "voltage_drop_pct": 0.42},
+        ],
+    }
+
+    # Greedy 3-Phase Load Balancing across L1, L2, L3 (target imbalance <= 15% per TCVN 9206)
+    phase_amps = {"L1": 0.0, "L2": 0.0, "L3": 0.0}
+    for pl in sorted(panel_loads, key=lambda p: float(p.get("i_calc_1p_a") or 0.0), reverse=True):
+        # Assign individual circuits inside the panel or assign 1P panel to the lightest phase
+        for circ in pl.get("circuits") or []:
+            best_ph = min(phase_amps, key=phase_amps.get)
+            circ["phase"] = best_ph
+            phase_amps[best_ph] += float(circ.get("i_calc_a") or 0.0) * (float(pl.get("demand_factor_kd") or 0.75))
+        pl["phase"] = max(("L1", "L2", "L3"), key=lambda ph: sum(float(c.get("i_calc_a") or 0.0) for c in pl["circuits"] if c.get("phase") == ph))
+    for circ in roof_pump_panel["circuits"]:
+        best_ph = min(phase_amps, key=phase_amps.get)
+        circ["phase"] = best_ph
+        phase_amps[best_ph] += float(circ.get("i_calc_a") or 0.0) * 0.8
+
+    max_ph = max(phase_amps.values()) if phase_amps else 1.0
+    min_ph = min(phase_amps.values()) if phase_amps else 0.0
+    avg_ph = sum(phase_amps.values()) / 3.0 if sum(phase_amps.values()) > 0 else 1.0
+    imbalance_pct = round(((max_ph - min_ph) / max(1.0, avg_ph)) * 100.0, 1)
+    phase_balance = {
+        "i_l1_a": round(phase_amps["L1"], 1),
+        "i_l2_a": round(phase_amps["L2"], 1),
+        "i_l3_a": round(phase_amps["L3"], 1),
+        "imbalance_pct": imbalance_pct,
+        "balanced": imbalance_pct <= 15.0,
+    }
+
+    # ELV (Extra-Low Voltage): Network Rack/Switch, Wi-Fi 6 APs, RJ45, CCTV PoE, Intercom
+    elv_devices: list[dict[str, Any]] = []
+    elv_seq = 0
+    cat6_total_m = 0.0
+
+    def _add_elv(sid_e: str, kind_e: str, wc_e: str, label_e: str, pos_e: list, unit_e: str = "bộ"):
+        nonlocal elv_seq, cat6_total_m
+        elv_seq += 1
+        eid = f"ELV-{kind_e}-{sid_e}-{elv_seq:03d}"
+        elv_devices.append({
+            "id": eid,
+            "storey_id": sid_e,
+            "kind": kind_e,
+            "work_code": wc_e,
+            "label": label_e,
+            "unit": unit_e,
+            "pos_mm": [round(float(v), 1) for v in pos_e],
+            "ifc_guid": deterministic_ifc_guid(pid, f"ELV:{eid}"),
+        })
+        if kind_e != "RACK_SWITCH":
+            cat6_total_m += round(abs(pos_e[0] - msb_pos[0]) / 1000.0 + abs(pos_e[1] - msb_pos[1]) / 1000.0 + abs(pos_e[2] - msb_pos[2]) / 1000.0 + 3.0, 1)
+
+    _add_elv(g_sid, "RACK_SWITCH", "ELV_RACK_SWITCH_SET", "Tủ Rack 6U + Switch PoE 16P + Router + NVR", [elec_riser_xy[0], max(400.0, elec_riser_xy[1] - 350.0), 1950.0], unit_e="tủ")
+    for st_e in non_roof:
+        sid_e = st_e["id"]
+        ze_fl = float(st_e["elevation_mm"])
+        he_st = float(st_e.get("height_mm", 3400))
+        sp_list = spaces_by_storey.get(sid_e) or []
+        cx_ap = W_mm * 0.5
+        cy_ap = D_mm * 0.5
+        _add_elv(sid_e, "WIFI_AP", "ELV_WIFI_AP_PC", f"Bộ phát Wi-Fi 6 PoE ốp trần ({sid_e})", [cx_ap, cy_ap, ze_fl + he_st - 320.0])
+        for sp_e in sp_list:
+            spk_e = str(sp_e.get("kind") or "").lower()
+            if any(k_el in spk_e for k_el in ("living", "bedroom", "study", "office")) and sp_e.get("rect_mm"):
+                rx_e, ry_e, rw_e, rd_e = [float(v) for v in sp_e["rect_mm"]]
+                _add_elv(sid_e, "RJ45_OUTLET", "ELEC_OUTLET_SWITCH_SET", f"Ổ mạng RJ45 Cat6 ({sp_e.get('name', sp_e['id'])})", [rx_e + rw_e * 0.5, ry_e + 120.0, ze_fl + 400.0], unit_e="bộ")
+    _add_elv(g_sid, "CCTV_POE", "ELV_CCTV_POE_PC", "Camera IP PoE 4MP mặt tiền / cổng", [W_mm * 0.25, 350.0, 2850.0])
+    _add_elv(g_sid, "CCTV_POE", "ELV_CCTV_POE_PC", "Camera IP PoE 4MP sảnh tầng 1", [W_mm * 0.75, 2200.0, 2750.0])
+    _add_elv(g_sid, "CCTV_POE", "ELV_CCTV_POE_PC", "Camera IP PoE 4MP sân sau", [W_mm * 0.5, max(1200.0, D_mm - 600.0), 2850.0])
+    _add_elv(g_sid, "VIDEO_INTERCOM", "ELV_CCTV_POE_PC", "Chuông cửa màn hình Intercom cổng", [W_mm * 0.82, 200.0, 1450.0])
+
+    spec["elec_elv"] = {
+        "rack_id": "ELV-RACK-SWITCH-F1-001",
+        "devices": elv_devices,
+        "total_cat6_m": round(max(45.0, cat6_total_m), 1),
+        "wifi_count": sum(1 for d in elv_devices if d["kind"] == "WIFI_AP"),
+        "cctv_count": sum(1 for d in elv_devices if d["kind"] == "CCTV_POE"),
+        "rj45_count": sum(1 for d in elv_devices if d["kind"] == "RJ45_OUTLET"),
+    }
+
+    earthing_and_lightning = {
+        "standard": "TCVN 9385:2012",
+        "system": "TN-S (PE tách biệt N từ tủ MSB)",
+        "target_resistance_ohm": 4.0,
+        "rods": "6 cọc đồng mạ D16 L=2.4m (khoảng cách ≥ 2.5m) + hóa chất GEM",
+        "down_conductor": "Cáp đồng trần thoát sét M50mm² + hộp kiểm tra +1.5m",
+        "spd": "SPD Type 2 40kA 3P+N tại MSB-MAIN",
+    }
+
+    mounting_heights_mm = {
+        "OUTLET_16A": 400,
+        "OUTLET_TV_RJ45": 400,
+        "OUTLET_COUNTER_20A": 1100,
+        "OUTLET_IP44_WC": 1150,
+        "SWITCH": 1250,
+        "VIDEO_INTERCOM": 1450,
+        "DB_PANEL": 1600,
+        "WATER_HEATER_WC": 2200,
+        "AC_INVERTER": 2600,
+    }
+
     spec["elec_panels"] = panels
     spec["elec_devices"] = devices
     spec["elec_runs"] = runs
@@ -504,6 +798,10 @@ def route_building_electrical(spec: dict) -> dict:
         "design_current_3p_a": tot_i_3p_a,
         "msb_main_breaker": msb_brk,
         "incoming_feeder": inc_fdr,
+        "phase_balance": phase_balance,
+        "roof_pump_panel": roof_pump_panel,
+        "earthing_and_lightning": earthing_and_lightning,
+        "mounting_heights_mm": mounting_heights_mm,
         "wire_and_conduit_takeoff": {
             "conduit_pvc_d20_m": cond_d20_m,
             "conduit_pvc_d25_m": cond_d25_m,

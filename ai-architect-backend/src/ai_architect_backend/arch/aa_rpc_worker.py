@@ -7,7 +7,9 @@ respond in < 150–300ms while long-running operations emit progress lines on st
 import json
 import os
 import sys
+import time
 import traceback
+from typing import Any
 
 
 def _emit(obj: dict) -> None:
@@ -15,10 +17,26 @@ def _emit(obj: dict) -> None:
     sys.stdout.flush()
 
 
+def _emit_progress(req_id: Any, t0: float | None, step: str, pct: int | float, msg: str) -> None:
+    if req_id is None:
+        return
+    ev = {
+        "id": req_id,
+        "event": "progress",
+        "step": step,
+        "percent": pct,
+        "message": msg,
+    }
+    if t0 is not None:
+        ev["elapsed_ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
+    _emit(ev)
+
+
 def _handle(req: dict) -> dict:
     cmd = str(req.get("cmd") or "").strip()
     args = req.get("args") or {}
     req_id = req.get("id")
+    t0 = req.get("_t0")
 
     if cmd == "ping":
         return {"ok": True, "pong": True, "pid": os.getpid()}
@@ -30,8 +48,7 @@ def _handle(req: dict) -> dict:
     if cmd == "ui_upsert_project":
         from . import aa_house_types
         def prog(step: str, pct: int, msg: str) -> None:
-            if req_id is not None:
-                _emit({"id": req_id, "event": "progress", "step": step, "percent": pct, "message": msg})
+            _emit_progress(req_id, t0, step, pct, msg)
         return aa_house_types.upsert_ui_design_project(
             args["projects_root"],
             args.get("payload") or {},
@@ -116,8 +133,7 @@ def _handle(req: dict) -> dict:
     if cmd == "interior_rerender_shot":
         from . import interior_pins
         def prog(step, pct, msg):
-            if req_id is not None:
-                _emit({"id": req_id, "event": "progress", "step": step, "percent": pct, "message": msg})
+            _emit_progress(req_id, t0, step, pct, msg)
         return interior_pins.run_single_interior_shot(
             args["project_dir"],
             args.get("rev") or "rev1",
@@ -129,8 +145,7 @@ def _handle(req: dict) -> dict:
     if cmd == "render_blueprint_archviz":
         from . import aa_blender_viz
         def prog_viz(step, pct, msg):
-            if req_id is not None:
-                _emit({"id": req_id, "event": "progress", "step": step, "percent": pct, "message": msg})
+            _emit_progress(req_id, t0, step, pct, msg)
         shots_arg = args.get("shots")
         shots_tuple = tuple(shots_arg) if isinstance(shots_arg, (list, tuple)) and shots_arg else ("00_", "01_", "02_", "10_", "05_", "06_")
         return aa_blender_viz.render_blueprint_archviz(
@@ -167,8 +182,7 @@ def _handle(req: dict) -> dict:
     if cmd == "clash_resolve":
         from . import mep_clash_fix
         def prog(step, pct, msg):
-            if req_id is not None:
-                _emit({"id": req_id, "event": "progress", "step": step, "percent": pct, "message": msg})
+            _emit_progress(req_id, t0, step, pct, msg)
         return mep_clash_fix.resolve_mep_clashes(
             args["project_dir"],
             args.get("rev") or "rev1",
@@ -321,6 +335,105 @@ def _handle(req: dict) -> dict:
             str(args.get("message") or ""),
             stage_id=int(args.get("stageId") or 2),
             create_revision=bool(args.get("createRevision", False)),
+            target_guid=args.get("targetGuid"),
+            execution_mode=str(args.get("executionMode") or "apply"),
+        )
+
+    if cmd == "history_list":
+        from . import bim_history
+        return bim_history.list_transactions(
+            args["project_dir"],
+            args.get("rev") or "rev1",
+            limit=int(args.get("limit") or 50),
+            include_previews=bool(args.get("includePreviews", False)),
+        )
+
+    if cmd == "history_undo":
+        from . import bim_history
+        return bim_history.undo_transaction(
+            args["project_dir"],
+            args.get("rev") or "rev1",
+            rebuild_ifc=bool(args.get("rebuildIfc", True)),
+        )
+
+    if cmd == "history_redo":
+        from . import bim_history
+        return bim_history.redo_transaction(
+            args["project_dir"],
+            args.get("rev") or "rev1",
+            rebuild_ifc=bool(args.get("rebuildIfc", True)),
+        )
+
+    if cmd == "history_rollback":
+        from . import bim_history
+        return bim_history.rollback_to_transaction(
+            args["project_dir"],
+            args.get("rev") or "rev1",
+            target_tx_uid=str(args.get("txUid") or args.get("targetTxUid") or ""),
+            rebuild_ifc=bool(args.get("rebuildIfc", True)),
+        )
+
+    if cmd == "history_diff":
+        from . import bim_history
+        return bim_history.diff_transactions(
+            args["project_dir"],
+            str(args.get("txA") or ""),
+            str(args.get("txB") or ""),
+        )
+
+    if cmd == "tx_preview":
+        from . import bim_tx_gate
+        return bim_tx_gate.preview_chat_transaction(
+            args["project_dir"],
+            args.get("rev") or "rev1",
+            str(args.get("prompt") or args.get("message") or ""),
+            stage_id=int(args.get("stageId") or 2),
+            target_guid=args.get("targetGuid"),
+            actor=str(args.get("actor") or "ai_chat"),
+            source=str(args.get("source") or "chat"),
+        )
+
+    if cmd == "tx_apply":
+        from . import bim_tx_gate
+        return bim_tx_gate.apply_staged_transaction(
+            args["project_dir"],
+            args.get("rev") or "rev1",
+            str(args.get("txUid") or args.get("previewId") or ""),
+            rebuild_ifc=bool(args.get("rebuildIfc", True)),
+            rebuild_drawings=bool(args.get("rebuildDrawings", True)),
+        )
+
+    if cmd == "tx_cancel":
+        from . import bim_history
+        return bim_history.cancel_preview(
+            args["project_dir"],
+            str(args.get("txUid") or args.get("previewId") or ""),
+        )
+
+    if cmd == "bim_cad_tools_list":
+        from . import bim_cad_tools
+        return {"ok": True, "tools": bim_cad_tools.list_bim_cad_tools()}
+
+    if cmd == "bim_cad_preview":
+        from . import bim_cad_tools
+        return bim_cad_tools.preview_bim_cad_command(
+            args["project_dir"],
+            args.get("rev") or "rev1",
+            prompt=args.get("prompt"),
+            tool_calls=args.get("toolCalls"),
+            target_guid=args.get("targetGuid"),
+        )
+
+    if cmd == "bim_cad_apply":
+        from . import bim_cad_tools
+        return bim_cad_tools.apply_bim_cad_preview(
+            args["project_dir"],
+            args.get("rev") or "rev1",
+            preview_id=args.get("previewId"),
+            prompt=args.get("prompt"),
+            tool_calls=args.get("toolCalls"),
+            target_guid=args.get("targetGuid"),
+            rebuild_ifc=bool(args.get("rebuildIfc", True)),
         )
 
     if cmd == "run_step":
@@ -329,11 +442,10 @@ def _handle(req: dict) -> dict:
             args["project_dir"],
             args.get("rev") or "rev1",
             only=[str(args["stepId"])],
-            log=lambda m: _emit({"id": req_id, "event": "progress", "step": args["stepId"], "percent": 50, "message": m}) if req_id is not None else None,
+            log=lambda m: _emit_progress(req_id, t0, str(args["stepId"]), 50, m),
         )
 
     if cmd == "sync_all_stages":
-        import time
         from . import (
             aa_blueprint_drawings,
             aa_glb_standalone,
@@ -358,8 +470,7 @@ def _handle(req: dict) -> dict:
         ui_payload = args.get("uiPayload")
 
         def _prog(pct: int, msg: str) -> None:
-            if req_id is not None:
-                _emit({"id": req_id, "event": "progress", "step": "sync_all_stages", "percent": pct, "message": msg})
+            _emit_progress(req_id, t0, "sync_all_stages", pct, msg)
 
         _prog(10, "Đồng bộ design_spec.json & OpenBIM blueprint_3d...")
         spec, spath = E.load_spec(pd, rev)
@@ -525,6 +636,472 @@ def _handle(req: dict) -> dict:
             "boq": boq_res,
         }
 
+    if cmd == "list_bim_families":
+        from . import bim_families
+        return {
+            "ok": True,
+            "families": bim_families.list_families(
+                category=args.get("category"),
+                subtype=args.get("subtype"),
+                max_w_mm=args.get("max_w_mm"),
+                max_d_mm=args.get("max_d_mm"),
+            ),
+        }
+
+    if cmd == "spatial_validate":
+        from . import engine as E, spatial_solver
+        spec, _ = E.load_spec(args["project_dir"], args.get("rev") or "rev1")
+        return {"ok": True, **spatial_solver.validate_spatial_layout(spec, auto_repair=False)}
+
+    if cmd == "spatial_repair":
+        from .. import mcp_tools
+        return mcp_tools.call_tool("bim_auto_repair_spatial_layout", {
+            "project_dir": args["project_dir"],
+            "rev": args.get("rev") or "rev1",
+            "rebuild_ifc": bool(args.get("rebuildIfc", True)),
+        })
+
+    if cmd == "place_room_furniture":
+        from .. import mcp_tools
+        return mcp_tools.call_tool("bim_place_room_furniture", {
+            "project_dir": args["project_dir"],
+            "rev": args.get("rev") or "rev1",
+            "storey_id": str(args.get("storeyId") or "F2"),
+            "space_id": str(args.get("spaceId") or ""),
+            "skus": args.get("skus"),
+            "apply": bool(args.get("apply", True)),
+            "rebuild_ifc": bool(args.get("rebuildIfc", True)),
+        })
+
+    if cmd == "audit_3d_scene":
+        from .. import mcp_tools
+        return mcp_tools.call_tool("bim_audit_3d_scene", {
+            "project_dir": args["project_dir"],
+            "rev": args.get("rev") or "rev1",
+            "auto_sanitize": bool(args.get("autoSanitize", False)),
+        })
+
+    if cmd == "visual_qa_critic":
+        from .. import mcp_tools
+        return mcp_tools.call_tool("bim_visual_qa_critic", {
+            "project_dir": args["project_dir"],
+            "rev": args.get("rev") or "rev1",
+            "use_vlm": bool(args.get("useVlm", False)),
+        })
+
+    if cmd == "multimodal_text_to_bim":
+        from .. import mcp_tools
+        return mcp_tools.call_tool("bim_text_to_project", {
+            "projects_root": args.get("projects_root"),
+            "prompt": str(args.get("prompt") or ""),
+            "width_m": args.get("width_m"),
+            "length_m": args.get("length_m"),
+            "floors": args.get("floors"),
+            "bedrooms": args.get("bedrooms"),
+            "style_id": args.get("style_id"),
+            "building_type": args.get("building_type"),
+            "project_code": args.get("project_code"),
+            "auto_cad_features": bool(args.get("auto_cad_features", True)),
+            "build_ifc": bool(args.get("build_ifc", True)),
+            "build_glb": bool(args.get("build_glb", True)),
+        })
+
+    if cmd == "multimodal_facade_image_to_bim":
+        from .. import mcp_tools
+        return mcp_tools.call_tool("bim_facade_image_to_project", {
+            "projects_root": args.get("projects_root"),
+            "image_path": str(args.get("image_path") or ""),
+            "prompt": str(args.get("prompt") or ""),
+            "width_m": args.get("width_m"),
+            "length_m": args.get("length_m"),
+            "floors": args.get("floors"),
+            "bedrooms": args.get("bedrooms"),
+            "project_code": args.get("project_code"),
+            "use_vlm": bool(args.get("useVlm", args.get("use_vlm", False))),
+            "build_ifc": bool(args.get("build_ifc", True)),
+            "build_glb": bool(args.get("build_glb", True)),
+        })
+
+    if cmd == "multimodal_floorplan_image_to_bim":
+        from .. import mcp_tools
+        return mcp_tools.call_tool("bim_floorplan_image_to_bim", {
+            "projects_root": args.get("projects_root"),
+            "image_path": str(args.get("image_path") or ""),
+            "site_width_m": float(args.get("site_width_m") or 5.0),
+            "site_length_m": float(args.get("site_length_m") or 18.0),
+            "floors": int(args.get("floors") or 1),
+            "bedrooms": args.get("bedrooms"),
+            "storey_id": str(args.get("storey_id") or "F1"),
+            "room_hints": args.get("room_hints"),
+            "project_code": args.get("project_code"),
+            "use_vlm": bool(args.get("useVlm", args.get("use_vlm", False))),
+            "build_ifc": bool(args.get("build_ifc", True)),
+            "build_glb": bool(args.get("build_glb", True)),
+        })
+
+    if cmd == "multimodal_text_to_3d_brep":
+        from .. import mcp_tools
+        return mcp_tools.call_tool("bim_text_to_3d_brep", {
+            "prompt": str(args.get("prompt") or ""),
+            "out_glb_path": args.get("out_glb_path"),
+            "out_step_path": args.get("out_step_path"),
+            "tool_calls": args.get("tool_calls"),
+            "storey_id": str(args.get("storey_id") or "F1"),
+            "project_dir": args.get("project_dir"),
+            "rev": str(args.get("rev") or "rev1"),
+            "apply_to_project": bool(args.get("apply_to_project", False)),
+        })
+
+    if cmd == "multimodal_image_to_3d_asset":
+        from .. import mcp_tools
+        return mcp_tools.call_tool("bim_image_to_3d_asset", {
+            "image_path": str(args.get("image_path") or ""),
+            "out_glb_path": args.get("out_glb_path"),
+            "prompt": str(args.get("prompt") or ""),
+            "name": args.get("name"),
+            "sku": args.get("sku"),
+            "category": str(args.get("category") or "furniture_loose"),
+            "subtype": str(args.get("subtype") or "cabinet"),
+            "target_bbox_mm": args.get("target_bbox_mm"),
+            "provider": str(args.get("provider") or "local_procedural"),
+            "endpoint_url": args.get("endpoint_url"),
+            "register_family": bool(args.get("register_family", False)),
+            "project_dir": args.get("project_dir"),
+        })
+
+    if cmd == "multimodal_extract_facade_grammar":
+        from .. import mcp_tools
+        return mcp_tools.call_tool("bim_extract_facade_grammar", {
+            "image_path": str(args.get("image_path") or ""),
+            "floors": args.get("floors"),
+            "width_m": args.get("width_m"),
+            "length_m": args.get("length_m"),
+            "prompt": str(args.get("prompt") or ""),
+            "use_vlm": bool(args.get("useVlm", args.get("use_vlm", False))),
+        })
+
+    if cmd == "multimodal_compile_facade_grammar":
+        from .. import mcp_tools
+        return mcp_tools.call_tool("bim_compile_facade_grammar", {
+            "project_dir": args["project_dir"],
+            "rev": str(args.get("rev") or "rev1"),
+            "facade_grammar": args.get("facade_grammar") or {},
+            "image_path": args.get("image_path"),
+            "max_iters": int(args.get("max_iters") or 1),
+            "rebuild_ifc": bool(args.get("rebuild_ifc", True)),
+        })
+
+    if cmd == "multimodal_refine_3d_to_image":
+        from .. import mcp_tools
+        return mcp_tools.call_tool("bim_refine_3d_to_match_image", {
+            "project_dir": args["project_dir"],
+            "rev": str(args.get("rev") or "rev1"),
+            "image_path": str(args.get("image_path") or ""),
+            "max_iters": int(args.get("max_iters") or 3),
+            "target_score": int(args.get("target_score") or 85),
+            "use_vlm": bool(args.get("useVlm", args.get("use_vlm", False))),
+            "rebuild_ifc": bool(args.get("rebuild_ifc", True)),
+        })
+
+    if cmd == "mep_design_plumbing":
+        from .. import mcp_tools
+        return mcp_tools.call_tool("bim_design_mep_plumbing_network", {
+            "project_dir": args["project_dir"],
+            "rev": str(args.get("rev") or "rev1"),
+            "tol_mm": float(args.get("tol_mm") or 30.0),
+            "rebuild_ifc": bool(args.get("rebuild_ifc", True)),
+        })
+
+    if cmd == "mep_verify_continuity":
+        from .. import mcp_tools
+        return mcp_tools.call_tool("bim_verify_mep_continuity_and_hydraulics", {
+            "project_dir": args["project_dir"],
+            "rev": str(args.get("rev") or "rev1"),
+            "tol_mm": float(args.get("tol_mm") or 30.0),
+        })
+
+    if cmd == "mep_design_electrical_elv":
+        from .. import mcp_tools
+        return mcp_tools.call_tool("bim_design_mep_electrical_elv", {
+            "project_dir": args["project_dir"],
+            "rev": str(args.get("rev") or "rev1"),
+            "rebuild_ifc": bool(args.get("rebuild_ifc", True)),
+        })
+
+    if cmd == "gauntlet_build_blueprint_4panel":
+        from .. import mcp_tools
+        return mcp_tools.call_tool("bim_build_cad_blueprint_4panel", {
+            "project_dir": args["project_dir"],
+            "rev": str(args.get("rev") or "rev1"),
+        })
+
+    if cmd == "gauntlet_run_photoreal_pass":
+        from .. import mcp_tools
+        return mcp_tools.call_tool("bim_run_photoreal_gauntlet_pass", {
+            "project_dir": args["project_dir"],
+            "rev": str(args.get("rev") or "rev1"),
+            "pass_name": str(args.get("pass_name") or "round_01_refined"),
+            "apply_zones": bool(args.get("apply_zones", True)),
+            "samples": int(args.get("samples") or 24),
+            "res_scale": float(args.get("res_scale") or 1.0),
+            "cut_x_ratio": float(args.get("cut_x_ratio") or 0.0),
+            "build_matrix": bool(args.get("build_matrix", False)),
+            "before_pass": str(args.get("before_pass") or "round_00_base"),
+            "ref_tiles_dir": args.get("ref_tiles_dir"),
+        })
+
+    if cmd == "gauntlet_run_full_pipeline":
+        from . import gauntlet_backend
+
+        def prog_gauntlet(step, pct, msg):
+            _emit_progress(req_id, t0, step, pct, msg)
+
+        return gauntlet_backend.run_full_gauntlet_backend(
+            args["project_dir"],
+            str(args.get("rev") or "rev1"),
+            mode=str(args.get("mode") or "fast"),
+            image_provider=str(args.get("image_provider") or "agy_cli"),
+            agy_model=str(args.get("agy_model") or "gemini-4-hydrogen-medium"),
+            samples=int(args.get("samples") or 28),
+            res_scale=float(args.get("res_scale") or 1.0),
+            max_rounds=(int(args["max_rounds"]) if args.get("max_rounds") is not None else None),
+            force_regen_refs=bool(args.get("force_regen_refs", False)),
+            progress_cb=prog_gauntlet,
+        )
+
+    if cmd == "audit_references":
+        import base64
+        import tempfile
+        from . import dashboard as D, multimodal_bim_pipeline as mbp
+
+        pdir = str(args.get("project_dir") or "").strip()
+        w_m = float(args.get("landWidth") or args.get("site_width_m") or 8.0)
+        l_m = float(args.get("landLength") or args.get("site_depth_m") or 8.0)
+        floors_n = max(1, int(args.get("floors") or 1))
+        if pdir and os.path.isdir(pdir):
+            rep_path = os.path.join(pdir, "inputs", "reference_feasibility_report.json")
+            sug_path = None
+            for rev_cand in (str(args.get("rev") or "rev1"), "rev1"):
+                cand = os.path.join(pdir, "revisions", rev_cand, "sovereign_studio", "renders", "suggested_harmonized_alternative.png")
+                if os.path.isfile(cand):
+                    sug_path = cand
+                    break
+            existing = D._read_json(rep_path, None)
+            if isinstance(existing, dict) and existing.get("contradictions") is not None:
+                return {
+                    "ok": True,
+                    "feasibilityReport": existing,
+                    "suggestedAlternativePath": sug_path,
+                }
+            # Audit existing project inputs/*
+            inputs_dir = os.path.join(pdir, "inputs")
+            refs = []
+            if os.path.isdir(inputs_dir):
+                for fn in sorted(os.listdir(inputs_dir)):
+                    if fn.lower().startswith("user_ref_") and fn.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+                        role = "floorplan_cutaway" if "floorplan" in fn or "cutaway" in fn else ("interior" if "interior" in fn else "exterior")
+                        refs.append({"role": role, "path": os.path.join(inputs_dir, fn)})
+            if not refs:
+                return {"ok": True, "feasibilityReport": {"has_conflicts": False, "contradictions": []}}
+            contract = D._read_json(os.path.join(inputs_dir, "spatial_layout_contract.json"), None)
+            rep = mbp.audit_reference_feasibility_and_contradictions(
+                refs, w_m, l_m, floors=floors_n, contract=contract, out_path=rep_path
+            )
+            return {"ok": True, "feasibilityReport": rep or {"has_conflicts": False, "contradictions": []}, "suggestedAlternativePath": sug_path}
+
+        raw_refs = args.get("reference_images") or []
+        if not raw_refs:
+            return {"ok": True, "feasibilityReport": {"has_conflicts": False, "contradictions": []}}
+        with tempfile.TemporaryDirectory(prefix="aa_feas_audit_") as tmpd:
+            decoded_refs = []
+            for idx, item in enumerate(raw_refs):
+                if not isinstance(item, dict):
+                    continue
+                role = str(item.get("role") or ("exterior" if idx == 0 else ("interior" if idx == 1 else "floorplan_cutaway"))).strip().lower()
+                durl = str(item.get("dataUrl") or "").strip()
+                fpath = str(item.get("path") or "").strip()
+                if fpath and os.path.isfile(fpath):
+                    decoded_refs.append({"role": role, "path": fpath})
+                elif durl.startswith("data:image/") and "," in durl:
+                    hdr, b64 = durl.split(",", 1)
+                    ext = ".png" if "png" in hdr.lower() else ".jpg"
+                    out_p = os.path.join(tmpd, f"ref_{idx:02d}_{role}{ext}")
+                    with open(out_p, "wb") as rf:
+                        rf.write(base64.b64decode(b64))
+                    decoded_refs.append({"role": role, "path": out_p})
+            if not decoded_refs:
+                return {"ok": True, "feasibilityReport": {"has_conflicts": False, "contradictions": []}}
+            rep = mbp.audit_reference_feasibility_and_contradictions(
+                decoded_refs, w_m, l_m, floors=floors_n
+            )
+            return {"ok": True, "feasibilityReport": rep or {"has_conflicts": False, "contradictions": []}}
+
+    if cmd == "consult_2d_concept":
+        from . import consultant_2d_agent
+
+        pdir = str(args.get("project_dir") or "").strip() or None
+        if pdir and not os.path.isdir(pdir):
+            pdir = None
+        return consultant_2d_agent.consult_2d_concept(
+            reference_images=args.get("reference_images") or args.get("referenceImages") or [],
+            land_width_m=float(args.get("landWidth") or args.get("site_width_m") or 8.0),
+            land_length_m=float(args.get("landLength") or args.get("site_depth_m") or 8.0),
+            floors=max(1, int(args.get("floors") or 1)),
+            user_prompt=str(args.get("prompt") or ""),
+            chat_history=args.get("chat_history") or args.get("chatHistory") or [],
+            current_contract=args.get("current_contract") or args.get("currentContract"),
+            user_message=str(args.get("user_message") or args.get("userMessage") or ""),
+            project_dir=pdir,
+            round_idx=max(1, int(args.get("round_idx") or args.get("roundIdx") or 1)),
+            generate_visual_2d=bool(args.get("generate_visual_2d")),
+            timeout_s=int(args.get("timeout_s") or 150),
+        )
+
+    if cmd == "save_feasibility_decision":
+        import base64
+        import datetime
+        pdir = os.path.abspath(str(args.get("project_dir") or ""))
+        if not pdir or not os.path.isdir(pdir):
+            raise ValueError("Invalid project_dir for save_feasibility_decision")
+        mode = str(args.get("mode") or "approve_harmonized").strip()
+        if mode not in ("approve_harmonized", "keep_original", "custom_revision"):
+            mode = "approve_harmonized"
+        notes = str(args.get("user_notes") or args.get("userNotes") or "").strip()[:2000]
+        decision = {
+            "approved": True,
+            "mode": mode,
+            "userNotes": notes,
+            "decidedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        in_dir = os.path.join(pdir, "inputs")
+        os.makedirs(in_dir, exist_ok=True)
+        dpath = os.path.join(in_dir, "feasibility_decision.json")
+        with open(dpath, "w", encoding="utf-8") as df:
+            json.dump(decision, df, ensure_ascii=False, indent=2)
+
+        approved_sc = args.get("approved_spatial_contract") or args.get("approvedSpatialContract")
+        if isinstance(approved_sc, dict) and approved_sc.get("rooms"):
+            sc_out = dict(approved_sc)
+            sc_out["reconciled"] = True
+            with open(os.path.join(in_dir, "spatial_layout_contract.json"), "w", encoding="utf-8") as scf:
+                json.dump(sc_out, scf, ensure_ascii=False, indent=2)
+
+        plan2d_url = str(args.get("plan2d_data_url") or args.get("plan2dDataUrl") or "").strip()
+        if plan2d_url.startswith("data:image/") and "," in plan2d_url:
+            try:
+                _, b64 = plan2d_url.split(",", 1)
+                with open(os.path.join(in_dir, "concept_2d_plan_approved.png"), "wb") as pf:
+                    pf.write(base64.b64decode(b64))
+            except Exception:
+                pass
+
+        rev_name = str(args.get("rev") or "rev1").strip()
+        spec_existing = os.path.join(pdir, "revisions", rev_name, "design_spec.json")
+        if isinstance(approved_sc, dict) and approved_sc.get("rooms") and os.path.isfile(spec_existing):
+            try:
+                from . import multimodal_bim_pipeline as mbp
+                mbp.sync_contract_to_openbim_spec(pdir, rev_name, rebuild_bim=False)
+            except Exception:
+                pass
+        bpath = os.path.join(pdir, "revisions", rev_name, "sovereign_studio", "brief.json")
+        if os.path.isfile(bpath):
+            try:
+                with open(bpath, encoding="utf-8") as bf:
+                    brief_doc = json.load(bf)
+                if isinstance(brief_doc, dict):
+                    brief_doc["feasibility_decision"] = decision
+                    if isinstance(approved_sc, dict) and approved_sc.get("rooms"):
+                        brief_doc["spatial_layout_contract"] = approved_sc
+                    with open(bpath, "w", encoding="utf-8") as bf:
+                        json.dump(brief_doc, bf, ensure_ascii=False, indent=2)
+            except Exception:
+                pass
+        return {"ok": True, "decision": decision, "path": dpath}
+
+    if cmd == "audit_construction_readiness":
+        from . import construction_signoff_auditor
+        pdir = os.path.abspath(str(args.get("project_dir") or ""))
+        if not pdir or not os.path.isdir(pdir):
+            raise ValueError("Invalid project_dir for audit_construction_readiness")
+        return construction_signoff_auditor.run_construction_readiness_audit(
+            pdir,
+            str(args.get("rev") or "rev1"),
+            write_reports=bool(args.get("write_reports", True)),
+        )
+
+    if cmd == "autofix_handover_blockers":
+        from . import construction_signoff_auditor
+        pdir = os.path.abspath(str(args.get("project_dir") or ""))
+        if not pdir or not os.path.isdir(pdir):
+            raise ValueError("Invalid project_dir for autofix_handover_blockers")
+        return construction_signoff_auditor.autofix_handover_blockers(
+            pdir,
+            str(args.get("rev") or "rev1"),
+            rebuild_zip=bool(args.get("rebuild_zip", True)),
+        )
+
+    if cmd == "export_showcase_video":
+        from . import video_showcase
+        pdir = os.path.abspath(str(args.get("project_dir") or ""))
+        if not pdir or not os.path.isdir(pdir):
+            raise ValueError("Invalid project_dir for export_showcase_video")
+        return video_showcase.export_architectural_showcase_video(
+            pdir,
+            str(args.get("rev") or "rev1"),
+            fps=int(args.get("fps") or 30),
+            seconds_per_slide=float(args.get("seconds_per_slide") or 3.0),
+            width=int(args.get("width") or 1280),
+            height=int(args.get("height") or 720),
+        )
+
+    if cmd == "export_3d_turntable_video":
+        from . import video_showcase
+        pdir = os.path.abspath(str(args.get("project_dir") or ""))
+        if not pdir or not os.path.isdir(pdir):
+            raise ValueError("Invalid project_dir for export_3d_turntable_video")
+        return video_showcase.export_architectural_3d_turntable_video(
+            pdir,
+            str(args.get("rev") or "rev1"),
+            mode=str(args.get("mode") or "hero_arc"),
+            frames=int(args.get("frames") or 30),
+            fps=int(args.get("fps") or 24),
+            samples=int(args.get("samples") or 12),
+            width=int(args.get("width") or 960),
+            height=int(args.get("height") or 540),
+            lighting=str(args.get("lighting") or "auto"),
+        )
+
+    if cmd == "apply_project_pricebook":
+        from . import pricebook_manager
+        pdir = os.path.abspath(str(args.get("project_dir") or ""))
+        if not pdir or not os.path.isdir(pdir):
+            raise ValueError("Invalid project_dir for apply_project_pricebook")
+        return pricebook_manager.apply_project_pricebook(
+            pdir,
+            str(args.get("rev") or "rev1"),
+            preset_id=args.get("preset_id"),
+            source_id=args.get("source_id"),
+            effective_from=args.get("effective_from"),
+            effective_to=args.get("effective_to"),
+            vat_included=bool(args.get("vat_included", False)),
+            status=args.get("status"),
+            regional_multiplier=(float(args["regional_multiplier"]) if args.get("regional_multiplier") is not None else None),
+            csv_text=args.get("csv_text"),
+            custom_rates=args.get("custom_rates"),
+        )
+
+    if cmd == "get_pricebook_template":
+        from . import pricebook_manager
+        pdir = os.path.abspath(str(args.get("project_dir") or ""))
+        if not pdir or not os.path.isdir(pdir):
+            raise ValueError("Invalid project_dir for get_pricebook_template")
+        rev_name = str(args.get("rev") or "rev1")
+        return {
+            "ok": True,
+            "presets": pricebook_manager.list_pricebook_presets(),
+            "csv_text": pricebook_manager.export_pricebook_csv_template(pdir, rev_name),
+        }
+
     if cmd == "admin_get_overview":
         from .. import model_registry
         return model_registry.get_admin_overview()
@@ -552,15 +1129,25 @@ def main() -> None:
         if not raw:
             continue
         req_id = None
+        t0 = time.perf_counter()
         try:
             req = json.loads(raw)
             req_id = req.get("id")
+            req["_t0"] = t0
             res = _handle(req)
-            _emit({"id": req_id, "ok": True, "result": res})
+            duration_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            res_out = (
+                {**res, "_backend_duration_ms": duration_ms}
+                if isinstance(res, dict) and "_backend_duration_ms" not in res
+                else res
+            )
+            _emit({"id": req_id, "ok": True, "duration_ms": duration_ms, "result": res_out})
         except Exception as exc:  # noqa: BLE001
+            duration_ms = round((time.perf_counter() - t0) * 1000.0, 1)
             _emit({
                 "id": req_id,
                 "ok": False,
+                "duration_ms": duration_ms,
                 "error": str(exc),
                 "traceback": traceback.format_exc()[-1200:],
             })

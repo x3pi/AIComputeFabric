@@ -61,12 +61,18 @@ export const STAIR_VARIANTS = [
 ];
 
 export const FURNITURE_VARIANTS = [
-  { id: 'bed', label: 'Giường ngủ', defaultW: 1.8, defaultH: 2.0 },
-  { id: 'sofa', label: 'Sofa phòng khách', defaultW: 2.2, defaultH: 0.95 },
-  { id: 'dining', label: 'Bàn ăn', defaultW: 1.6, defaultH: 0.95 },
-  { id: 'cabinet', label: 'Tủ quần áo', defaultW: 1.6, defaultH: 0.6 },
-  { id: 'kitchen', label: 'Hệ tủ bếp', defaultW: 2.4, defaultH: 0.65 },
-  { id: 'sanitary', label: 'Thiết bị vệ sinh', defaultW: 1.2, defaultH: 0.75 },
+  { id: 'bed', subtype: 'bed', sku: 'FURN-BED-DOUBLE-1800', label: 'Giường đôi 1.8m', defaultW: 1.8, defaultH: 2.05, heightM: 0.95 },
+  { id: 'bed_single', subtype: 'bed_single', sku: 'FURN-BED-SINGLE-1200', label: 'Giường đơn 1.2m', defaultW: 1.2, defaultH: 2.0, heightM: 0.9 },
+  { id: 'wardrobe', subtype: 'wardrobe', sku: 'FURN-WARDROBE-GLASS-2400', label: 'Tủ áo 2.4m', defaultW: 2.4, defaultH: 0.6, heightM: 2.4 },
+  { id: 'sofa', subtype: 'sofa', sku: 'FURN-SOFA-LIVING-SET', label: 'Sofa phòng khách', defaultW: 2.6, defaultH: 1.65, heightM: 0.82 },
+  { id: 'dining', subtype: 'dining', sku: 'FURN-DINING-TABLE-4SEAT', label: 'Bàn ăn 4 ghế', defaultW: 1.2, defaultH: 0.75, heightM: 0.75 },
+  { id: 'kitchen', subtype: 'kitchen', sku: 'KIT-HOME-CABINET-2800', label: 'Tủ bếp 2.8m', defaultW: 2.8, defaultH: 0.6, heightM: 0.86 },
+  { id: 'desk', subtype: 'desk', sku: 'FURN-BEDROOM-DESK-1200', label: 'Bàn làm việc 1.2m', defaultW: 1.2, defaultH: 0.6, heightM: 0.75 },
+  { id: 'tv_console', subtype: 'tv_console', sku: 'FURN-TV-WALL-CONSOLE-2800', label: 'Kệ TV 2.8m', defaultW: 2.8, defaultH: 0.42, heightM: 0.52 },
+  { id: 'altar', subtype: 'altar', sku: 'FURN-ALTAR-HERITAGE-1750', label: 'Án gian thờ', defaultW: 1.75, defaultH: 0.81, heightM: 1.27 },
+  { id: 'toilet', subtype: 'toilet', sku: 'SAN-TOILET-1PC-305', label: 'Bồn cầu 1 khối', defaultW: 0.39, defaultH: 0.7, heightM: 0.73 },
+  { id: 'basin', subtype: 'basin', sku: 'SAN-BASIN-CABINET-600', label: 'Lavabo tủ gương', defaultW: 0.6, defaultH: 0.46, heightM: 0.82 },
+  { id: 'shower', subtype: 'shower', sku: 'SAN-SHOWER-RAIN-900', label: 'Sen tắm đứng', defaultW: 0.9, defaultH: 0.9, heightM: 2.1 },
 ];
 
 let uidSeq = 1;
@@ -240,56 +246,85 @@ export function generateFurnitureForRoom(room, floorNumber) {
       });
     }
   } else if (room.kind === 'bedroom' || room.kind === 'master') {
-    const bedW = clamp(room.w * 0.55, 1.4, room.kind === 'master' ? 2.0 : 1.75);
-    const bedH = clamp(room.h * 0.55, 1.8, 2.05);
+    const bedW = room.w >= 3.2 ? (room.kind === 'master' ? 1.8 : 1.6) : 1.2;
+    const bedH = 2.0;
+    const fitW = round2(Math.min(bedW, room.w - pad * 2));
+    const fitH = round2(Math.min(bedH, room.h - pad * 2));
     items.push({
       id: nextFpId('furn'),
-      variant: 'bed',
-      label: room.kind === 'master' ? 'Giường King' : 'Giường đôi',
+      variant: bedW <= 1.25 ? 'bed_single' : 'bed',
+      subtype: bedW <= 1.25 ? 'bed_single' : 'bed',
+      sku: bedW <= 1.25 ? 'FURN-BED-SINGLE-1200' : (bedW <= 1.65 ? 'FURN-BED-QUEEN-1600' : 'FURN-BED-DOUBLE-1800'),
+      label: bedW <= 1.25 ? 'Giường đơn 1.2m' : (bedW <= 1.65 ? 'Giường Queen 1.6m' : 'Giường đôi 1.8m'),
       roomId: room.id,
-      x: round2(cx - bedW / 2),
-      y: round2(room.y + pad + 0.1),
-      w: round2(Math.min(bedW, room.w - pad * 2)),
-      h: round2(Math.min(bedH, room.h - pad * 2)),
+      x: round2(clamp(cx - fitW / 2, room.x + 0.08, room.x + room.w - fitW - 0.08)),
+      y: round2(clamp(room.y + pad + 0.08, room.y + 0.08, room.y + room.h - fitH - 0.08)),
+      w: fitW,
+      h: fitH,
+      heightM: 0.95,
       rotation: 0,
     });
     if (room.h >= 3.2 && room.w >= 2.8) {
-      const cabW = clamp(room.w * 0.5, 1.2, 1.8);
+      const cabW = room.w >= 3.6 ? 2.4 : 1.6;
       items.push({
         id: nextFpId('furn'),
-        variant: 'cabinet',
-        label: 'Tủ áo âm tường',
+        variant: 'wardrobe',
+        subtype: 'wardrobe',
+        sku: cabW >= 2.2 ? 'FURN-WARDROBE-GLASS-2400' : 'FURN-WARDROBE-1600',
+        label: cabW >= 2.2 ? 'Tủ áo 2.4m' : 'Tủ áo 1.6m',
         roomId: room.id,
         x: round2(room.x + pad),
         y: round2(room.y + room.h - 0.6 - pad),
-        w: round2(cabW),
-        h: 0.55,
+        w: round2(Math.min(cabW, room.w - pad * 2)),
+        h: 0.6,
+        heightM: 2.4,
         rotation: 0,
       });
     }
   } else if (room.kind === 'office' || room.kind === 'worship') {
-    const tW = clamp(room.w * 0.56, 1.1, 1.6);
+    const isWorship = room.kind === 'worship';
+    const tW = round2(Math.min(isWorship ? 1.75 : 1.2, room.w - pad * 2));
     items.push({
       id: nextFpId('furn'),
-      variant: 'dining',
-      label: room.kind === 'worship' ? 'Bàn thờ gia tiên' : 'Bàn làm việc',
+      variant: isWorship ? 'altar' : 'desk',
+      subtype: isWorship ? 'altar' : 'desk',
+      sku: isWorship ? 'FURN-ALTAR-HERITAGE-1750' : 'FURN-BEDROOM-DESK-1200',
+      label: isWorship ? 'Án gian thờ' : 'Bàn làm việc 1.2m',
       roomId: room.id,
       x: round2(cx - tW / 2),
-      y: round2(room.y + pad + 0.15),
-      w: round2(tW),
-      h: 0.72,
+      y: round2(room.y + pad + 0.1),
+      w: tW,
+      h: isWorship ? 0.81 : 0.6,
+      heightM: isWorship ? 1.27 : 0.75,
       rotation: 0,
     });
   } else if (room.kind === 'wc') {
     items.push({
       id: nextFpId('furn'),
-      variant: 'sanitary',
-      label: 'Thiết bị vệ sinh',
+      variant: 'toilet',
+      subtype: 'toilet',
+      sku: 'SAN-TOILET-1PC-305',
+      label: 'Bồn cầu 1 khối',
       roomId: room.id,
-      x: round2(room.x + 0.18),
-      y: round2(room.y + 0.18),
-      w: round2(clamp(room.w - 0.36, 0.85, 1.35)),
-      h: round2(clamp(room.h * 0.45, 0.65, 0.95)),
+      x: round2(room.x + 0.12),
+      y: round2(room.y + 0.14),
+      w: 0.39,
+      h: 0.7,
+      heightM: 0.73,
+      rotation: 0,
+    });
+    items.push({
+      id: nextFpId('furn'),
+      variant: 'basin',
+      subtype: 'basin',
+      sku: 'SAN-BASIN-CABINET-600',
+      label: 'Lavabo tủ gương',
+      roomId: room.id,
+      x: round2(room.x + 0.12),
+      y: round2(clamp(room.y + room.h - 0.62, room.y + 0.95, room.y + room.h - 0.5)),
+      w: 0.6,
+      h: 0.46,
+      heightM: 0.82,
       rotation: 0,
     });
   }

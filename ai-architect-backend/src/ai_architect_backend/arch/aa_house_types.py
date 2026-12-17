@@ -6,6 +6,8 @@ Bridges all 10 canonical house-type images from the original `ai-architect` inte
 template groups into verified CadFabric `DesignSpec`, multi-part 3D GLB, and Stage 03-10
 engineering deliverables.
 """
+import base64
+import concurrent.futures
 import copy
 import json
 import os
@@ -795,7 +797,7 @@ def build_program_params_for_house_type(payload: dict, house_type_id: str | None
     raw_w = float(flat.get("landWidth") or (prof["min_width_m"] if hid in ("biet-thu", "nha-vuon") else 5.0))
     raw_l = float(flat.get("landLength") or 18.0)
     land_w = max(3.6, min(40.0, raw_w))
-    land_l = max(10.0, min(45.0, raw_l))
+    land_l = max(5.0, min(45.0, raw_l))
 
     floors_val = flat.get("floors")
     if floors_val is None:
@@ -820,7 +822,10 @@ def build_program_params_for_house_type(payload: dict, house_type_id: str | None
     width_mm = int(round(land_w * 1000))
     front_sb = int(prof.get("front_setback_mm") or 1000)
     rear_sb = int(prof.get("rear_setback_mm") or 1000)
-    if depth_mm - front_sb - rear_sb < 8000:
+    if depth_mm <= 9500:
+        front_sb = 0
+        rear_sb = 0
+    elif depth_mm - front_sb - rear_sb < 8000:
         front_sb = max(0, min(front_sb, max(0, depth_mm - 9000)))
         rear_sb = max(1000, min(rear_sb, max(1000, depth_mm - front_sb - 7500)))
 
@@ -976,6 +981,87 @@ def _apply_ai_synthesis_to_program_and_flat(
     return out_flat
 
 
+def _persist_uploaded_reference_images(project_dir: str, payload: dict) -> list[dict[str, Any]]:
+    """Decode uploaded dataUrl reference images (or copy valid local paths) into `<project_dir>/inputs/`."""
+    inputs_dir = os.path.join(project_dir, "inputs")
+    os.makedirs(inputs_dir, exist_ok=True)
+    manifest_path = os.path.join(inputs_dir, "reference_manifest.json")
+
+    raw_items = payload.get("referenceImages")
+    if not isinstance(raw_items, list) or not raw_items:
+        atts = payload.get("attachments")
+        if isinstance(atts, list):
+            raw_items = [a for a in atts if isinstance(a, dict) and (a.get("dataUrl") or a.get("path"))]
+    if not isinstance(raw_items, list) or not raw_items:
+        if os.path.isfile(manifest_path):
+            try:
+                with open(manifest_path, "r", encoding="utf-8") as mf:
+                    existing = json.load(mf) or {}
+                imgs = existing.get("images") or []
+                return [im for im in imgs if isinstance(im, dict) and os.path.isfile(str(im.get("path") or ""))]
+            except Exception:
+                return []
+        return []
+
+    saved: list[dict[str, Any]] = []
+    for old_fn in os.listdir(inputs_dir):
+        if old_fn.startswith("user_ref_") and old_fn.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+            try:
+                os.remove(os.path.join(inputs_dir, old_fn))
+            except OSError:
+                pass
+
+    for idx, item in enumerate(raw_items[:8], start=1):
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role") or ("exterior" if idx == 1 else "interior" if idx == 2 else "floorplan_cutaway" if idx == 3 else "reference")).strip()
+        role_slug = re.sub(r"[^a-z0-9_-]+", "_", role.lower()).strip("_") or "ref"
+        orig_name = str(item.get("name") or f"{role_slug}_{idx}.jpg").strip()
+        data_url = str(item.get("dataUrl") or "").strip()
+        src_path = str(item.get("path") or "").strip()
+
+        ext = ".jpg"
+        out_bytes: bytes | None = None
+        if data_url.startswith("data:image/"):
+            m = re.match(r"^data:image/([a-zA-Z0-9.+-]+);base64,(.+)$", data_url, flags=re.DOTALL)
+            if m:
+                mime_sub = m.group(1).lower()
+                ext = ".png" if "png" in mime_sub else (".webp" if "webp" in mime_sub else ".jpg")
+                try:
+                    out_bytes = base64.b64decode(m.group(2), validate=False)
+                except Exception:
+                    out_bytes = None
+        elif src_path and os.path.isfile(src_path):
+            ext = os.path.splitext(src_path)[1].lower() or ".jpg"
+            if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+                ext = ".jpg"
+            try:
+                with open(src_path, "rb") as sf:
+                    out_bytes = sf.read()
+            except OSError:
+                out_bytes = None
+
+        if not out_bytes:
+            continue
+        filename = f"user_ref_{idx:02d}_{role_slug}{ext}"
+        out_path = os.path.abspath(os.path.join(inputs_dir, filename))
+        with open(out_path, "wb") as df:
+            df.write(out_bytes)
+        saved.append({
+            "index": idx,
+            "role": role,
+            "name": orig_name,
+            "filename": filename,
+            "path": out_path,
+            "bytes": len(out_bytes),
+        })
+
+    if saved:
+        with open(manifest_path, "w", encoding="utf-8") as mf:
+            json.dump({"count": len(saved), "images": saved}, mf, ensure_ascii=False, indent=2)
+    return saved
+
+
 def upsert_ui_design_project(
     projects_root: str,
     payload: dict,
@@ -1009,6 +1095,30 @@ def upsert_ui_design_project(
     is_new = not os.path.isfile(os.path.join(project_dir, "pipeline.json"))
 
     os.makedirs(os.path.join(project_dir, "inputs"), exist_ok=True)
+    saved_refs = _persist_uploaded_reference_images(project_dir, payload if isinstance(payload, dict) else flat)
+    has_approved_contract = False
+    if isinstance(payload, dict):
+        if isinstance(payload.get("feasibilityDecision"), dict) and payload["feasibilityDecision"].get("approved"):
+            with open(os.path.join(project_dir, "inputs", "feasibility_decision.json"), "w", encoding="utf-8") as fdf:
+                json.dump(payload["feasibilityDecision"], fdf, ensure_ascii=False, indent=2)
+        if isinstance(payload.get("feasibilityReport"), dict):
+            with open(os.path.join(project_dir, "inputs", "reference_feasibility_report.json"), "w", encoding="utf-8") as frf:
+                json.dump(payload["feasibilityReport"], frf, ensure_ascii=False, indent=2)
+        if isinstance(payload.get("approvedSpatialContract"), dict) and payload["approvedSpatialContract"].get("rooms"):
+            sc_out = dict(payload["approvedSpatialContract"])
+            sc_out["reconciled"] = True
+            with open(os.path.join(project_dir, "inputs", "spatial_layout_contract.json"), "w", encoding="utf-8") as scf:
+                json.dump(sc_out, scf, ensure_ascii=False, indent=2)
+            has_approved_contract = True
+        p2d = str(payload.get("plan2dDataUrl") or "").strip()
+        if p2d.startswith("data:image/") and "," in p2d:
+            try:
+                import base64 as _b64
+                _, b64_s = p2d.split(",", 1)
+                with open(os.path.join(project_dir, "inputs", "concept_2d_plan_approved.png"), "wb") as pf:
+                    pf.write(_b64.b64decode(b64_s))
+            except Exception:
+                pass
     if is_new:
         PR.select(project_dir, "ai_architect")
         prof_reg = PR.get("ai_architect")
@@ -1029,7 +1139,7 @@ def upsert_ui_design_project(
     tpl_in = flat.get("selectedDesignTemplate") if isinstance(flat.get("selectedDesignTemplate"), dict) else {}
     ext_in = flat.get("exterior") if isinstance(flat.get("exterior"), dict) else {}
     ref_url = str(ext_in.get("previewImageUrl") or tpl_in.get("imageUrl") or flat.get("previewImageUrl") or "")
-    asset_path = aa_template_3d.resolve_builtin_web_asset_path(ref_url)
+    asset_path = saved_refs[0]["path"] if saved_refs else aa_template_3d.resolve_builtin_web_asset_path(ref_url)
     cv_info = aa_template_3d.analyze_reference_image_cv(asset_path)
     flat["_cv_info"] = cv_info
 
@@ -1037,17 +1147,45 @@ def upsert_ui_design_project(
     custom_fspec = tpl_in.get("customFacadeSpec") if isinstance(tpl_in.get("customFacadeSpec"), dict) else (
         flat.get("customFacadeSpec") if isinstance(flat.get("customFacadeSpec"), dict) else None
     )
-    if use_ai:
-        vlm_img = aa_template_3d.load_reference_image_for_vlm(asset_path)
-        ai_syn = _synthesize_with_ai_planner(
-            flat,
-            hid,
-            program,
-            brief,
-            progress_cb=progress_cb,
-            vlm_image=vlm_img,
-            cv_info=cv_info,
+
+    layout_exec: concurrent.futures.ThreadPoolExecutor | None = None
+    layout_future: concurrent.futures.Future | None = None
+    if use_ai and saved_refs and not payload.get("floorplan") and not has_approved_contract:
+        fp_ref = next(
+            (im for im in saved_refs if str(im.get("role") or "").lower() in ("floorplan", "floorplan_cutaway") and os.path.isfile(str(im.get("path") or ""))),
+            None,
         )
+        if fp_ref:
+            from . import multimodal_bim_pipeline as mbp
+            w_m_sync = float(program["width_mm"]) / 1000.0
+            d_m_sync = float(program["depth_mm"]) / 1000.0
+            layout_exec = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+            layout_future = layout_exec.submit(
+                mbp.extract_spatial_layout_contract,
+                saved_refs,
+                w_m_sync,
+                d_m_sync,
+                floors=int(program["floors"]),
+                out_path=os.path.join(project_dir, "inputs", "spatial_layout_contract.json"),
+                timeout_s=95,
+            )
+
+    if use_ai:
+        try:
+            vlm_img = aa_template_3d.load_reference_image_for_vlm(asset_path)
+            ai_syn = _synthesize_with_ai_planner(
+                flat,
+                hid,
+                program,
+                brief,
+                progress_cb=progress_cb,
+                vlm_image=vlm_img,
+                cv_info=cv_info,
+            )
+        except Exception:
+            if layout_exec is not None:
+                layout_exec.shutdown(wait=False)
+            raise
     elif custom_fspec:
         from . import aa_style_planner
         vis = aa_style_planner.build_deterministic_visual_analysis(cv_info, custom_fspec, flat, hid)
@@ -1078,21 +1216,45 @@ def upsert_ui_design_project(
 
     tpl = flat.get("selectedDesignTemplate") if isinstance(flat.get("selectedDesignTemplate"), dict) else {}
     ext = flat.get("exterior") if isinstance(flat.get("exterior"), dict) else {}
+    new_tpl_id = str(tpl.get("templateId") or flat.get("templateId") or ext.get("previewTemplateId") or "")
+    ui_ctx_path = os.path.join(project_dir, "inputs", "ui_design_context.json")
+    prev_tpl_id = ""
+    if os.path.isfile(ui_ctx_path):
+        try:
+            with open(ui_ctx_path, "r", encoding="utf-8") as prev_f:
+                prev_tpl_id = str((json.load(prev_f) or {}).get("templateId") or "")
+        except Exception:
+            prev_tpl_id = ""
+    if not build_3d and prev_tpl_id and new_tpl_id and prev_tpl_id != new_tpl_id:
+        stale_glb = os.path.join(rdir, "ai_architect", "building_standalone.glb")
+        if os.path.isfile(stale_glb):
+            try:
+                os.remove(stale_glb)
+            except OSError:
+                pass
+        if not ai_syn:
+            stale_syn = os.path.join(rdir, "ai_synthesis.json")
+            if os.path.isfile(stale_syn):
+                try:
+                    os.remove(stale_syn)
+                except OSError:
+                    pass
     ui_ctx = {
         "houseTypeId": hid,
         "houseTypeLabel": HOUSE_TYPE_PROFILES[hid]["label_vi"],
         "uiProjectCode": str(flat.get("projectCode") or slug.upper()),
         "projectTitle": program["name"],
-        "templateId": str(tpl.get("templateId") or flat.get("templateId") or ext.get("previewTemplateId") or ""),
+        "templateId": new_tpl_id,
         "previewImageUrl": str(
             ext.get("previewImageUrl")
             or tpl.get("imageUrl")
             or flat.get("previewImageUrl")
             or ""
         ),
+        "referenceImages": [{"index": im["index"], "role": im["role"], "filename": im["filename"]} for im in saved_refs],
         "updatedAt": int(time.time()),
     }
-    with open(os.path.join(project_dir, "inputs", "ui_design_context.json"), "w", encoding="utf-8") as f:
+    with open(ui_ctx_path, "w", encoding="utf-8") as f:
         json.dump(ui_ctx, f, ensure_ascii=False, indent=2)
 
     if callable(progress_cb):
@@ -1115,8 +1277,66 @@ def upsert_ui_design_project(
     # Re-apply palette/facade/exterior_config after load_spec normalization so custom styles never drop
     full_spec = apply_template_architecture_to_spec(full_spec, flat, hid)
     full_spec = propagate_spec(full_spec)
+    if saved_refs:
+        full_spec["reference_images"] = [
+            {"index": im["index"], "role": im["role"], "name": im["name"], "filename": im["filename"]}
+            for im in saved_refs
+        ]
     with open(spath, "w", encoding="utf-8") as f:
         json.dump(full_spec, f, ensure_ascii=False, indent=2)
+
+    if layout_future is not None:
+        try:
+            from . import multimodal_bim_pipeline as mbp
+            w_m_sync = float(program["width_mm"]) / 1000.0
+            d_m_sync = float(program["depth_mm"]) / 1000.0
+            contract = layout_future.result(timeout=105)
+            extracted_rooms = (contract.get("rooms") or []) if isinstance(contract, dict) else []
+            if extracted_rooms:
+                mbp.apply_extracted_floorplan_to_project(
+                    project_dir,
+                    rev,
+                    extracted_rooms,
+                    site_width_m=w_m_sync,
+                    site_length_m=d_m_sync,
+                    floors=int(program["floors"]),
+                    wall_openings=contract.get("wall_openings") if isinstance(contract, dict) else None,
+                    interior_doors=contract.get("interior_doors") if isinstance(contract, dict) else None,
+                    freeze_architecture=False,
+                )
+                full_spec, _ = E.load_spec(project_dir, rev)
+                full_spec = propagate_spec(full_spec)
+                if saved_refs:
+                    full_spec["reference_images"] = [
+                        {"index": im["index"], "role": im["role"], "name": im["name"], "filename": im["filename"]}
+                        for im in saved_refs
+                    ]
+                with open(spath, "w", encoding="utf-8") as f:
+                    json.dump(full_spec, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+        finally:
+            if layout_exec is not None:
+                layout_exec.shutdown(wait=False)
+    else:
+        if layout_exec is not None:
+            layout_exec.shutdown(wait=False)
+        contract_p = os.path.join(project_dir, "inputs", "spatial_layout_contract.json")
+        if os.path.isfile(contract_p):
+            try:
+                from . import multimodal_bim_pipeline as mbp
+                mbp.sync_contract_to_openbim_spec(project_dir, rev, contract_path=contract_p, rebuild_bim=False)
+                full_spec, _ = E.load_spec(project_dir, rev)
+                full_spec = propagate_spec(full_spec)
+                if saved_refs:
+                    full_spec["reference_images"] = [
+                        {"index": im["index"], "role": im["role"], "name": im["name"], "filename": im["filename"]}
+                        for im in saved_refs
+                    ]
+                with open(spath, "w", encoding="utf-8") as f:
+                    json.dump(full_spec, f, ensure_ascii=False, indent=2)
+            except Exception:
+                pass
 
     qto = compute_project_qto(full_spec)
     est = estimate_project_cost(full_spec, qto)
@@ -1161,71 +1381,9 @@ def upsert_ui_design_project(
         except Exception:
             pass
         aa_steps._step_02_exterior_concept(project_dir, rev, {}, lambda _m: None)
-        from .. import model_registry
-        render_cfg = (model_registry.load_model_config().get("roles") or {}).get("render") or {}
-        want_cycles = (
-            use_ai
-            and str(render_cfg.get("engine") or "blender_cycles") != "standalone_glb"
-            and bool(render_cfg.get("autoCyclesOnBuild", True))
-        )
-        preview_samples = max(4, min(128, int(render_cfg.get("previewSamples") or 16)))
-        if want_cycles:
-            if callable(progress_cb):
-                progress_cb("blender_3d", 78, f"Blender 4.2 Cycles ({preview_samples} samples) đang kết xuất ảnh ngoại & nội thất PBR...")
-            try:
-                from . import aa_blender_viz, aa_style_planner
-                viz_res = aa_blender_viz.render_blueprint_archviz(
-                    project_dir,
-                    rev=rev,
-                    samples=preview_samples,
-                    shots=("00_", "01_", "02_", "10_", "05_", "06_"),
-                )
-                blender_built = bool(viz_res.get("ok")) or os.path.isfile(os.path.join(aa_dir, "building_standalone.glb"))
-
-                facade_png = os.path.join(aa_dir, "01_facade_standalone.png")
-                if not os.path.isfile(facade_png):
-                    facade_png = os.path.join(aa_dir, "00_hero_photoreal.png")
-                if ai_syn and os.path.isfile(facade_png) and (vlm_img or custom_fspec):
-                    cur_bp = (full_spec.get("architectural_plan") or {}).get("build_plan") or ai_syn.get("build_plan") or {}
-                    refined_bp, fidelity_rep, was_refined = aa_style_planner.evaluate_and_refine_render_fidelity(
-                        project_dir,
-                        rev,
-                        cur_bp,
-                        render_png_path=facade_png,
-                        vlm_image=vlm_img,
-                        custom_facade_spec=custom_fspec,
-                        progress_cb=progress_cb,
-                    )
-                    ai_syn["visual_fidelity"] = fidelity_rep
-                    full_spec["visual_fidelity"] = fidelity_rep
-                    if was_refined:
-                        ai_syn["build_plan"] = refined_bp
-                        full_spec.setdefault("architectural_plan", {})["build_plan"] = refined_bp
-                        full_spec.setdefault("template_3d_context", {})["build_plan"] = refined_bp
-                        full_spec["template_3d_context"]["ai_synthesis"] = ai_syn
-                        full_spec = aa_template_3d.refresh_spec_blueprint_3d(full_spec)
-                        full_spec = propagate_spec(full_spec)
-                        with open(spath, "w", encoding="utf-8") as f:
-                            json.dump(full_spec, f, ensure_ascii=False, indent=2)
-                        glb_info = aa_glb_standalone.export_fast_standalone_glb(
-                            full_spec,
-                            os.path.join(aa_dir, "building_standalone.glb"),
-                        )
-                        aa_steps._step_02_exterior_concept(project_dir, rev, {}, lambda _m: None)
-                        aa_blender_viz.render_blueprint_archviz(
-                            project_dir,
-                            rev=rev,
-                            samples=preview_samples,
-                            shots=("00_", "01_", "02_", "10_"),
-                        )
-                    else:
-                        with open(spath, "w", encoding="utf-8") as f:
-                            json.dump(full_spec, f, ensure_ascii=False, indent=2)
-                    with open(os.path.join(rdir, "ai_synthesis.json"), "w", encoding="utf-8") as f:
-                        json.dump(ai_syn, f, ensure_ascii=False, indent=2)
-            except Exception as exc:  # noqa: BLE001 — keep fast standalone GLB if Blender unavailable
-                if callable(progress_cb):
-                    progress_cb("blender_fallback", 90, f"Hoàn tất đồng bộ GLB chuẩn ({str(exc)[:60]})")
+        # Legacy aa_blender_viz & aa_style_planner 3D render loop retired;
+        # Sovereign Agent-First Studio (`sovereign_agent_studio.py`) owns all photoreal 3D synthesis.
+        blender_built = os.path.isfile(os.path.join(aa_dir, "building_standalone.glb"))
 
     if callable(progress_cb):
         progress_cb("finalize", 96, "Đã dựng xong mô hình 3D — chuẩn bị trình diễn trên Web!")
@@ -1240,6 +1398,7 @@ def upsert_ui_design_project(
         "glb": glb_info,
         "blenderBuilt": blender_built,
         "aiSynthesis": ai_syn,
+        "referenceImagesCount": len(saved_refs),
     }
 
 

@@ -388,7 +388,21 @@ export function renderStage07(state, budget) {
             <span class="stage-kicker">Kết cấu chịu lực 3D X-Ray · Cấu kiện: ${escapeHtml(selectedLayer.label)}</span>
             <h3 class="stage-card-title">Bật / tắt lớp kết cấu & chọn phương án móng</h3>
           </div>
-          <span class="stage-pill-badge">Bê tông ${st.concreteGrade} · Thép ${st.steelGrade}</span>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <div class="viewer-mode-toggle" role="group" aria-label="Chế độ xem kết cấu">
+              <button
+                type="button"
+                class="viewer-mode-btn ${(state.studio?.viewerMode || 'studio3d') !== 'openbim_ifc' ? 'is-active' : ''}"
+                data-studio-viewer-mode="studio3d"
+              >3D Studio</button>
+              <button
+                type="button"
+                class="viewer-mode-btn ${state.studio?.viewerMode === 'openbim_ifc' ? 'is-active' : ''}"
+                data-studio-viewer-mode="openbim_ifc"
+              >OpenBIM IFC4</button>
+            </div>
+            <span class="stage-pill-badge">Bê tông ${st.concreteGrade} · Thép ${st.steelGrade}</span>
+          </div>
         </div>
 
         ${
@@ -535,8 +549,12 @@ export function buildStage08MepSystems(state) {
   const lightRuns = elecRuns.filter((r) => r.circuitType === 'LIGHT');
   const powerDevs = elecDevices.filter((d) => /POWER|OUTLET|SWITCH/i.test(d.kind || ''));
   const lightDevs = elecDevices.filter((d) => /LED|DOWNLIGHT|LIGHT/i.test(d.kind || ''));
-  const cwRuns = mepRuns.filter((r) => /CW|WATER|BOOST/i.test(r.system || ''));
-  const drRuns = mepRuns.filter((r) => /DRAIN|GREASE/i.test(r.system || ''));
+  const cwRuns = mepRuns.filter((r) => /CW|WATER|BOOST|PUMP|HW/i.test(r.system || ''));
+  const drRuns = mepRuns.filter((r) => /SOIL|GREY|DRAIN|GREASE|VENT|SEWER/i.test(r.system || ''));
+  const wsys = cm.mepWaterSystem || null;
+  const esch = cm.elecSchedule || null;
+  const elvDoc = cm.elecElv || null;
+  const sleeves = cm.mepSleeves || [];
   const isHvac = (r) => /HVAC|EXHAUST/i.test(`${r.system || ''} ${r.subsystemId || ''}`);
   const hvacRuns = subRuns.filter(isHvac);
   const acDevs = elecDevices.filter((d) => /AC_|EXHAUST/i.test(d.kind || ''));
@@ -547,12 +565,37 @@ export function buildStage08MepSystems(state) {
   const totalLightW = Math.round(lightDevs.reduce((s, d) => s + (Number(d.powerW) || 12), 0));
 
   const isFnb = state?.cadfabric?.bundle?.project?.buildingType === 'fnb_shophouse';
-  const elecPanelDevices = elecPanels.map((ep) => ({
-    id: `cf-${ep.id}`,
-    name: `${ep.id} · Tầng ${ep.storeyId}`,
-    info: `${ep.name}${ep.breaker ? ` · ${ep.breaker}` : ''}`,
-    altPrice: ep.feederCable ? `Cáp nguồn: ${ep.feederCable}` : 'Đồng bộ thông số AI Architect',
-  }));
+  const elecPanelDevices = elecPanels.map((ep) => {
+    const plLoad = (esch?.panels || []).find((pl) => pl.panel_id === ep.id);
+    const circTxt = (plLoad?.circuits || [])
+      .slice(0, 4)
+      .map((c) => `${c.circuit_id.split('-').pop()}:${String(c.breaker || '').replace(/ 6kA| 30mA/g, '')}(${c.phase || 'L1'})`)
+      .join(' · ');
+    return {
+      id: `cf-${ep.id}`,
+      name: `${ep.id} · Tầng ${ep.storeyId}${plLoad?.p_calc_kw ? ` (${plLoad.p_calc_kw} kW)` : ''}`,
+      info: `${ep.name}${ep.breaker ? ` · ${ep.breaker}` : ''}${circTxt ? ` | Lộ: ${circTxt}` : ''}`,
+      altPrice: ep.feederCable ? `Cáp nguồn: ${ep.feederCable}` : 'Đồng bộ thông số AI Architect',
+    };
+  });
+  if (esch?.roof_pump_panel) {
+    const rp = esch.roof_pump_panel;
+    elecPanelDevices.push({
+      id: 'cf-db-pump-roof',
+      name: `${rp.panel_id} · Tầng ${rp.storey_id || 'ROOF'} (${rp.p_calc_kw || 1.8} kW)`,
+      info: `${(rp.loads || []).join(', ')} · ${rp.main_breaker || 'RCBO 2P-25A'}`,
+      altPrice: `Cáp: ${rp.feeder_cable || 'Cu/XLPE 2×4+E2.5mm²'}`,
+    });
+  }
+  if (esch?.phase_balance) {
+    const pb = esch.phase_balance;
+    elecPanelDevices.push({
+      id: 'cf-phase-balance',
+      name: `Cân pha MSB 3P (${pb.i_l1_a}A / ${pb.i_l2_a}A / ${pb.i_l3_a}A)`,
+      info: `Lệch pha ${pb.imbalance_pct}% (${pb.balanced ? 'Đạt chuẩn ≤ 15%' : 'Cần hiệu chỉnh'}) · Tổng ${esch.total_calc_kw} kW · TN-S R≤4Ω + SPD Type 2`,
+      altPrice: esch.msb_main_breaker || 'MCCB 3P + SPD',
+    });
+  }
   const steamerDev = powerDevs.find((d) => /STEAMER|32A/i.test(d.kind || ''));
   if (steamerDev) {
     elecPanelDevices.push({
@@ -562,6 +605,78 @@ export function buildStage08MepSystems(state) {
       altPrice: 'Cáp chống cháy riêng biệt · Đạt kiểm định',
     });
   }
+
+  const fc = wsys?.fixture_counts || {};
+  const hyd = wsys?.hydraulics || null;
+  const cont = wsys?.continuity || null;
+  const sanitaryTrioTxt = `${fc.TOILET || wsys?.toilet_count || 0} Bồn cầu · ${fc.BASIN || 0} Lavabo · ${fc.SHOWER || 0} Vòi sen${fc.KITCHEN ? ` · ${fc.KITCHEN} Chậu bếp` : ''}`;
+
+  const waterSupplyDevices = wsys
+    ? [
+        wsys.underground_tank && {
+          id: 'cf-tank-ug',
+          name: wsys.underground_tank.label,
+          info: wsys.underground_tank.description,
+          altPrice: `Bơm đẩy ${wsys.transfer_pump?.specs?.power_w || 750}W · H=${wsys.transfer_pump?.specs?.head_m || 16}m · Q=${wsys.transfer_pump?.specs?.flow_m3h || 3.6}m³/h`,
+        },
+        wsys.roof_tank && {
+          id: 'cf-tank-roof',
+          name: `${wsys.roof_tank.label} & ${wsys.booster_pump?.label || 'Bơm tăng áp'}`,
+          info: `${wsys.roof_tank.description} · ${wsys.booster_pump?.description || ''}`,
+          altPrice: `NLMT ${wsys.solar_heater?.specs?.volume_l || 180}L + ${wsys.water_heaters?.length || 0} bình nóng lạnh ELCB`,
+        },
+        hyd && {
+          id: 'cf-hydraulics-hunter',
+          name: `Thủy lực Hunter (${hyd.total_wsfu || 0} WSFU · Q=${hyd.peak_flow_ls || 0} L/s · v=${hyd.cw_velocity_ms || 0} m/s)`,
+          info: `Trục lạnh DN${hyd.cw_main_dn_mm || 32} · Trục nóng DN${hyd.hw_main_dn_mm || 25} · Đấu nối trực tiếp: ${sanitaryTrioTxt}`,
+          altPrice: cont?.continuous ? `✓ Nối liền mạch 100% (${cont.checked_ports || 0} cổng · hở ${cont.max_gap_mm ?? 0}mm)` : 'Kiểm tra OpenBIM IFC4 Port',
+        },
+      ].filter(Boolean)
+    : [
+        {
+          id: 'cf-water-supply',
+          name: `Trục cấp nước PPR · ${wetShaft}`,
+          info: `${cwRuns.length} đoạn tuyến cấp nước chính & nhánh cấp cho khu bếp, khu giặt và WC các tầng.`,
+          altPrice: 'Ống PPR D25–D32 đồng bộ AI Architect',
+        },
+      ];
+
+  const waterDrainDevices = wsys
+    ? [
+        wsys.septic_tank && {
+          id: 'cf-septic-3c',
+          name: wsys.septic_tank.label,
+          info: `${wsys.septic_tank.description} -> ${wsys.manhole?.label || 'Hố ga D200'}`,
+          altPrice: `Tách 100% trục phân D${hyd?.soil_stack_dn_mm || 110} & nước xám D${hyd?.grey_stack_dn_mm || 90} (i=2%)`,
+        },
+        {
+          id: 'cf-toilets-roughin',
+          name: `Thiết bị vệ sinh: ${sanitaryTrioTxt}`,
+          info: `Đấu nối liền mạch vào trục SOIL_STACK D110, GREY_STACK D90 & thông hơi VENT_STACK D60 · ${sleeves.length} lỗ mở Sleeve · ${hyd?.total_dfu || 0} DFU.`,
+          altPrice: 'Chi tiết bản vẽ ME-01, ME-04 & ME-05 · OpenBIM IFC4',
+        },
+      ].filter(Boolean)
+    : [
+        {
+          id: 'cf-water-drain',
+          name: isFnb ? `Trục thoát nước & tách mỡ (${drRuns.length} đoạn)` : `Trục thoát nước & thu sàn (${drRuns.length} đoạn)`,
+          info: isFnb
+            ? 'Tuyến thoát đứng PVC D110 trong hộp kỹ thuật ẩm tách biệt nước thải bếp và WC.'
+            : 'Tuyến thoát đứng uPVC D110 & thoát xám riêng biệt, có ống thông hơi và siphon ngăn mùi.',
+          altPrice: 'uPVC Class 2 đồng bộ cao độ dầm sàn',
+        },
+      ];
+
+  const elvSummaryDevices = elvDoc
+    ? [
+        {
+          id: 'cf-elv-net',
+          name: `Điện nhẹ ELV: ${elvDoc.wifi_count || 0} Wi-Fi 6 · ${elvDoc.cctv_count || 0} CCTV · ${elvDoc.rj45_count || 0} RJ45`,
+          info: `Tủ Rack 6U Switch PoE tầng 1 kết nối cáp Cat6 (${elvDoc.total_cat6_m || 0} md) tới các tầng & chuông cửa Intercom.`,
+          altPrice: 'Chi tiết sơ đồ bản vẽ ME-06',
+        },
+      ]
+    : [];
 
   return [
     {
@@ -598,33 +713,21 @@ export function buildStage08MepSystems(state) {
       id: 'waterSupply',
       label: 'Cấp nước',
       color: '#9BD2F2',
-      summary: `${cwRuns.length} tuyến ống cấp nước PPR từ hộp kỹ thuật ${wetShaft}.`,
-      devices: [
-        {
-          id: 'cf-water-supply',
-          name: `Trục cấp nước PPR · ${wetShaft}`,
-          info: `${cwRuns.length} đoạn tuyến cấp nước chính & nhánh cấp cho khu bếp, khu giặt và WC các tầng.`,
-          altPrice: 'Ống PPR D25–D32 đồng bộ AI Architect',
-        },
-      ],
+      summary: wsys
+        ? `Bể ngầm ${wsys.underground_tank?.specs?.volume_m3 || 3.5}m³ + Bơm đẩy ${wsys.transfer_pump?.specs?.power_w || 750}W -> Bồn mái ${wsys.roof_tank?.specs?.volume_l || 2000}L + NLMT (${cwRuns.length} đoạn PPR).`
+        : `${cwRuns.length} tuyến ống cấp nước PPR từ hộp kỹ thuật ${wetShaft}.`,
+      devices: waterSupplyDevices,
     },
     {
       id: 'waterDrain',
       label: 'Thoát nước',
       color: '#7FB7BE',
-      summary: isFnb
-        ? `${drRuns.length} tuyến thoát nước đứng D110 & nhánh thu sàn/tách mỡ bếp F&B.`
-        : `${drRuns.length} tuyến thoát nước đứng D110 & nhánh thu sàn/chống mùi WC và bếp.`,
-      devices: [
-        {
-          id: 'cf-water-drain',
-          name: isFnb ? `Trục thoát nước & tách mỡ (${drRuns.length} đoạn)` : `Trục thoát nước & thu sàn (${drRuns.length} đoạn)`,
-          info: isFnb
-            ? 'Tuyến thoát đứng PVC D110 trong hộp kỹ thuật ẩm tách biệt nước thải bếp và WC.'
-            : 'Tuyến thoát đứng uPVC D110 & thoát xám riêng biệt, có ống thông hơi và siphon ngăn mùi.',
-          altPrice: 'uPVC Class 2 đồng bộ cao độ dầm sàn',
-        },
-      ],
+      summary: wsys
+        ? `Tách phân ${wsys.toilet_count || 0} Bồn cầu D110 -> Bể tự hoại 3 ngăn ${wsys.septic_tank?.specs?.volume_m3 || 3.0}m³; nước xám D90 -> Hố ga (${sleeves.length} sleeve).`
+        : (isFnb
+          ? `${drRuns.length} tuyến thoát nước đứng D110 & nhánh thu sàn/tách mỡ bếp F&B.`
+          : `${drRuns.length} tuyến thoát nước đứng D110 & nhánh thu sàn/chống mùi WC và bếp.`),
+      devices: waterDrainDevices,
     },
     {
       id: 'hvac',
@@ -648,8 +751,11 @@ export function buildStage08MepSystems(state) {
       id: 'other',
       label: 'Hệ thống khác',
       color: '#E5C69B',
-      summary: `${otherRuns.length} tuyến báo cháy liên tầng (Fire Alarm) & tín hiệu an toàn.`,
+      summary: elvDoc
+        ? `${elvDoc.wifi_count || 0} Wi-Fi 6 · ${elvDoc.cctv_count || 0} CCTV · ${otherRuns.length} tuyến báo cháy.`
+        : `${otherRuns.length} tuyến báo cháy liên tầng (Fire Alarm) & tín hiệu an toàn.`,
       devices: [
+        ...elvSummaryDevices,
         {
           id: 'cf-fire-alarm',
           name: `Hệ thống báo cháy liên tầng (${otherRuns.length} tuyến)`,
@@ -673,6 +779,21 @@ export function renderStage08(state) {
     .filter((sys) => mep.visibleSystems[sys.id])
     .flatMap((sys) => sys.devices.map((d) => ({ ...d, systemLabel: sys.label, color: sys.color })));
 
+  const cm8 = state.cadfabric?.bundle?.cadModel;
+  const wsys8 = cm8?.mepWaterSystem;
+  const esch8 = cm8?.elecSchedule;
+  const fc8 = wsys8?.fixture_counts || {};
+  const cont8 = wsys8?.continuity || null;
+  const hyd8 = wsys8?.hydraulics || null;
+  const detailStripHtml = (wsys8 || esch8)
+    ? `<div class="spec-grid-4" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px;margin-bottom:10px;">
+        ${wsys8?.underground_tank ? `<div class="clash-report-box" style="margin:0;padding:8px 10px;"><div style="font-size:11px;opacity:.75;">Cấp nước & Bơm</div><div style="font-size:12px;font-weight:600;">Bể ${wsys8.underground_tank.specs?.volume_m3 || 3.5}m³ · Bơm ${wsys8.transfer_pump?.specs?.power_w || 750}W · Bồn ${wsys8.roof_tank?.specs?.volume_l || 2000}L</div></div>` : ''}
+        ${wsys8?.septic_tank ? `<div class="clash-report-box" style="margin:0;padding:8px 10px;"><div style="font-size:11px;opacity:.75;">Thiết bị vệ sinh & Tự hoại</div><div style="font-size:12px;font-weight:600;">${fc8.TOILET || wsys8.toilet_count || 0} Cầu · ${fc8.BASIN || 0} Lavabo · ${fc8.SHOWER || 0} Sen · Tự hoại ${wsys8.septic_tank.specs?.volume_m3 || 3.0}m³</div></div>` : ''}
+        ${cont8 ? `<div class="clash-report-box ${cont8.continuous ? 'is-clean' : ''}" style="margin:0;padding:8px 10px;"><div style="font-size:11px;opacity:.75;">Liên mạch & Thủy lực IFC4</div><div style="font-size:12px;font-weight:600;">${cont8.continuous ? '✓ Liền mạch 100%' : 'Cần kiểm tra'} (${cont8.max_gap_mm ?? 0}mm) · ${hyd8?.total_wsfu || 0} WSFU · Q=${hyd8?.peak_flow_ls || 0} L/s</div></div>` : ''}
+        ${esch8?.phase_balance ? `<div class="clash-report-box" style="margin:0;padding:8px 10px;"><div style="font-size:11px;opacity:.75;">Phân mạch & Cân pha 3P</div><div style="font-size:12px;font-weight:600;">P_tt=${esch8.total_calc_kw || 0}kW · Lệch ${esch8.phase_balance.imbalance_pct}%</div></div>` : ''}
+      </div>`
+    : '';
+
   return `
     <div class="stage-studio-dock stage-08-dock">
       <div class="stage-controls-card stage-dock-wide">
@@ -685,7 +806,19 @@ export function renderStage08(state) {
             }</span>
             <h3 class="stage-card-title">Bật / tắt lớp MEP & kiểm tra xung đột dầm cột</h3>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <div class="viewer-mode-toggle" role="group" aria-label="Chế độ xem MEP">
+              <button
+                type="button"
+                class="viewer-mode-btn ${(state.studio?.viewerMode || 'studio3d') !== 'openbim_ifc' ? 'is-active' : ''}"
+                data-studio-viewer-mode="studio3d"
+              >3D Studio</button>
+              <button
+                type="button"
+                class="viewer-mode-btn ${state.studio?.viewerMode === 'openbim_ifc' ? 'is-active' : ''}"
+                data-studio-viewer-mode="openbim_ifc"
+              >OpenBIM IFC4</button>
+            </div>
             ${
               isCf
                 ? `<button type="button" class="mini-ghost-btn" data-cf-replay-stage="8">Vẽ lại 3D MEP</button>`
@@ -696,6 +829,8 @@ export function renderStage08(state) {
             </button>
           </div>
         </div>
+
+        ${detailStripHtml}
 
         ${
           (() => {
@@ -930,6 +1065,73 @@ export function renderStage09(state, budget, boqRows) {
           : ''
       }
 
+      <!-- Regional & Custom Contractor Pricebook Panel -->
+      ${
+        state.cadfabric?.active
+          ? (() => {
+              const pb = state.cadfabric?.bundle?.budget?.pricebook || {};
+              const curStatus = String(pb.status || 'DEMO').toUpperCase();
+              const isDemo = curStatus === 'DEMO';
+              const curPreset = String(pb.presetId || (isDemo ? 'vn_base_demo' : 'custom'));
+              const presets = Array.isArray(pb.presets) && pb.presets.length
+                ? pb.presets
+                : [
+                    { id: 'vn_base_demo', label: 'Đơn giá tham khảo chuẩn (Mặc định DEMO)' },
+                    { id: 'vn_hcm_2026', label: 'TP.HCM & Đông Nam Bộ (+8%)' },
+                    { id: 'vn_hn_2026', label: 'Hà Nội & Miền Bắc (+2%)' },
+                    { id: 'vn_central_2026', label: 'Đà Nẵng & Miền Trung (-4%)' },
+                    { id: 'contractor_custom', label: 'Bảng báo giá Nhà thầu chính thức (CSV/JSON)' },
+                  ];
+              return `
+      <div class="boq-pricebook-card" data-s9-pricebook-panel>
+        <div class="stage-card-head">
+          <div>
+            <span class="stage-kicker">Bảng đơn giá khu vực &amp; Nhà thầu (${escapeHtml(pb.sourceId || 'VN_BASE_NORMS_DEMO_2026')})</span>
+            <h3 class="stage-card-title">Áp dụng đơn giá thực tế cho dự toán BOQ</h3>
+          </div>
+          <span class="stage-pill-badge ${isDemo ? '' : 'is-verified'}">${escapeHtml(
+            curStatus === 'OFFICIAL'
+              ? 'ĐƠN GIÁ CHÍNH THỨC'
+              : curStatus === 'REGIONAL_ESTIMATE'
+              ? 'ĐƠN GIÁ KHU VỰC'
+              : 'ĐƠN GIÁ DEMO'
+          )}</span>
+        </div>
+        <div class="boq-pricebook-controls">
+          <label class="boq-pb-field">
+            <span>Bộ đơn giá khu vực / Nhà thầu</span>
+            <select class="boq-pb-input" data-s9-pb-preset>
+              ${presets
+                .map(
+                  (pr) => `<option value="${escapeHtml(pr.id)}" ${pr.id === curPreset ? 'selected' : ''}>${escapeHtml(pr.label)}</option>`
+                )
+                .join('')}
+            </select>
+          </label>
+          <label class="boq-pb-field">
+            <span>Mã nguồn / Tên báo giá (tuỳ chọn)</span>
+            <input type="text" class="boq-pb-input" data-s9-pb-source value="${escapeHtml(
+              isDemo ? '' : pb.sourceId || ''
+            )}" placeholder="VD: BAO_GIA_NHA_THAU_Q4_2026" />
+          </label>
+          <label class="boq-pb-field">
+            <span>Tải file CSV/JSON đơn giá nhà thầu (tuỳ chọn)</span>
+            <input type="file" class="boq-pb-input" accept=".csv,.json" data-s9-pb-file />
+          </label>
+        </div>
+        <div class="boq-pricebook-actions">
+          <button type="button" class="mini-ghost-btn" data-s9-download-pb-template>
+            ${ICONS.download} <span>Tải mẫu CSV đơn giá</span>
+          </button>
+          <button type="button" class="btn-champagne-sm" data-s9-apply-pricebook>
+            ${ICONS.sparkles} <span>Áp dụng đơn giá &amp; tính lại BOQ</span>
+          </button>
+        </div>
+      </div>`;
+            })()
+          : ''
+      }
+
       <!-- Full Detailed BOQ Table (click any row to highlight corresponding 3D geometry) -->
       <div class="boq-table-card">
         <div class="stage-card-head">
@@ -991,8 +1193,11 @@ export function renderStage09(state, budget, boqRows) {
 export function renderStage10(state, budget) {
   const isCf = Boolean(state.cadfabric?.active);
   const approvals = state.cadfabric?.bundle?.project?.approvals || null;
+  const readiness = state.cadfabric?.bundle?.project?.constructionReadiness || null;
   const isVerified =
-    state.docs.reviewStatus === 'verified' || Boolean(approvals?.is_construction_released);
+    state.docs.reviewStatus === 'verified' ||
+    Boolean(approvals?.is_construction_released) ||
+    readiness?.verdict === 'READY_FOR_ENGINEER_SIGN_OFF';
   const activeCat = state.docs?.categoryFilter || 'all';
   const allDeliverables =
     isCf && state.cadfabric?.bundle?.assets?.deliverables?.length
@@ -1003,6 +1208,92 @@ export function renderStage10(state, budget) {
       ? allDeliverables
       : allDeliverables.filter((d) => !d.docCategory || d.docCategory === activeCat || d.docCategory === 'all');
 
+  const readinessHtml = (() => {
+    if (!isCf) return '';
+    const verdict = readiness?.verdict || 'CONDITIONAL_HOLD';
+    const verdictClass =
+      verdict === 'READY_FOR_ENGINEER_SIGN_OFF'
+        ? 'is-ready'
+        : verdict === 'NOT_FOR_CONSTRUCTION'
+        ? 'is-blocked'
+        : 'is-hold';
+    const verdictLabel =
+      readiness?.verdict_label_vi ||
+      (verdict === 'READY_FOR_ENGINEER_SIGN_OFF'
+        ? 'SẴN SÀNG KỸ SƯ KÝ ĐÓNG DẤU'
+        : verdict === 'NOT_FOR_CONSTRUCTION'
+        ? 'CHƯA ĐẠT CHUẨN THI CÔNG'
+        : 'CHƯA CHẠY THẨM TRA ROLE 7');
+    const score = readiness?.readiness_score_100 != null ? `${readiness.readiness_score_100}/100` : '—';
+    const p = readiness?.parity || {};
+    const pdfA = readiness?.pdf_audit || {};
+    const boqA = readiness?.boq_audit || {};
+    const zipA = readiness?.zip_hygiene || {};
+    const aiBlockers = Array.isArray(boqA.ai_fixable_blockers) ? boqA.ai_fixable_blockers : [];
+    const engHolds = Array.isArray(boqA.engineer_signoff_holds) ? boqA.engineer_signoff_holds : [];
+
+    return `
+      <section class="docs-readiness-panel ${verdictClass}" data-s10-readiness-panel>
+        <div class="docs-readiness-head">
+          <div class="docs-readiness-title-wrap">
+            <span class="docs-readiness-pill ${verdictClass}">${escapeHtml(verdictLabel)}</span>
+            <strong>Điểm thẩm tra Role 7 QA: ${escapeHtml(score)}</strong>
+          </div>
+          <div class="docs-readiness-actions">
+            <button type="button" class="mini-ghost-btn" data-s10-export-turntable>Quay Video 3D Fly-by (Cycles)</button>
+            <button type="button" class="mini-ghost-btn" data-s10-export-video>Xuất Video Trình diễn (MP4)</button>
+            <button type="button" class="mini-ghost-btn" data-s10-run-audit>Thẩm tra lại hồ sơ</button>
+            <button type="button" class="btn-champagne-sm" data-s10-autofix-handover>
+              Tự động đồng bộ &amp; vá lỗi hồ sơ
+            </button>
+          </div>
+        </div>
+        ${
+          readiness
+            ? `
+          <div class="docs-readiness-kpis">
+            <div class="docs-readiness-kpi">
+              <span>Đồng bộ đa bộ môn</span>
+              <strong>${p.ok ? 'PASS' : 'LỆCH'} · ${Number(p.passed || 0)}/${Number(p.total || 0)}</strong>
+            </div>
+            <div class="docs-readiness-kpi">
+              <span>Bản vẽ PDF A3</span>
+              <strong>${pdfA.ok ? 'PASS' : 'LỖI'} · ${Number(pdfA.page_count || 0)} tờ</strong>
+            </div>
+            <div class="docs-readiness-kpi">
+              <span>Phủ BOQ &amp; Lỗi AI</span>
+              <strong>${Number(boqA.coverage_pct || 0)}% · AI lỗi=${Number(boqA.ai_fixable_count || 0)}</strong>
+            </div>
+            <div class="docs-readiness-kpi">
+              <span>ZIP &amp; Blender 3D</span>
+              <strong>${zipA.exists ? `${zipA.size_mb} MB` : 'Chưa nén'} · blend ${Number(readiness.blend_size_mb || 0)} MB</strong>
+            </div>
+          </div>
+          ${
+            aiBlockers.length
+              ? `<div class="docs-readiness-alert">
+                  <strong>Tồn đọng kỹ thuật AI cần vá (${aiBlockers.length}):</strong>
+                  ${aiBlockers.slice(0, 3).map((b) => escapeHtml(b.message || b.field || '')).join(' · ')}
+                </div>`
+              : ''
+          }
+          ${
+            engHolds.length
+              ? `<details class="docs-readiness-holds">
+                  <summary>Danh mục chờ Kỹ sư Hành nghề ký đóng dấu (${engHolds.length} · Null != 0)</summary>
+                  <ul>
+                    ${engHolds.map((h) => `<li><code>${escapeHtml(h.code || '')}</code> — ${escapeHtml(h.message || '')}</li>`).join('')}
+                  </ul>
+                </details>`
+              : ''
+          }
+        `
+            : `<p class="docs-status-sub">Nhấn <strong>Tự động đồng bộ &amp; vá lỗi hồ sơ</strong> để Role 7 QA kiểm tra đối chiếu 2D ↔ IFC4 ↔ BOQ ↔ 3D và xuất <code>00_Bien_Ban_Tham_Tra_Ky_Ket.pdf</code>.</p>`
+        }
+      </section>
+    `;
+  })();
+
   return `
     <div class="stage-10-layout">
       <div class="docs-status-banner ${isVerified ? 'is-verified' : ''}">
@@ -1011,7 +1302,7 @@ export function renderStage10(state, budget) {
           <div>
             <div class="docs-status-title">
               Trạng thái kỹ thuật:
-              <strong>${isVerified ? 'Đã xác nhận kỹ sư' : 'Đang kiểm tra chuyên môn'}</strong>
+              <strong>${isVerified ? 'Đã xác nhận kỹ sư / Sẵn sàng ký kết' : 'Đang kiểm tra chuyên môn'}</strong>
             </div>
             <p class="docs-status-sub">
               Hồ sơ đồng bộ đầy đủ giữa bản vẽ 2D, mô hình BIM 3D, kết cấu, MEP và dự toán (${fmtVndBillion(budget.midM)}).
@@ -1022,6 +1313,8 @@ export function renderStage10(state, budget) {
           ${isVerified ? 'Chuyển về đang rà soát' : 'Xác nhận đã kiểm tra chuyên môn'}
         </button>
       </div>
+
+      ${readinessHtml}
 
       <div class="floor-pills" role="tablist" aria-label="Lọc danh mục hồ sơ">
         ${[

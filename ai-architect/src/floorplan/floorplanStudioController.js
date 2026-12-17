@@ -1951,7 +1951,7 @@ export class Stage4FloorplanStudioController {
     // 4. Thin-Line CAD Furniture Layer
     if (layers.furniture?.visible !== false && showFurniture) {
       floor.furniture.slice(0, furnRevealCount).forEach((item) => {
-        parts.push(this.renderSvgFurniture(item, sel?.type === 'furniture' && sel?.id === item.id));
+        parts.push(this.renderSvgFurniture(item, sel?.type === 'furniture' && sel?.id === item.id, floor));
       });
     }
 
@@ -2375,60 +2375,177 @@ export class Stage4FloorplanStudioController {
     `;
   }
 
-  renderSvgFurniture(item, isSel) {
+  _checkFurnitureViolation(item, floor) {
+    if (!floor || !Array.isArray(floor.rooms)) return false;
+    const rotDeg = Number(item.rotation || 0);
+    const swapRot = Math.abs(rotDeg) % 180 === 90;
+    const effW = swapRot ? item.h : item.w;
+    const effH = swapRot ? item.w : item.h;
+    const cx = item.x + item.w * 0.5;
+    const cy = item.y + item.h * 0.5;
+    const x0 = cx - effW * 0.5;
+    const y0 = cy - effH * 0.5;
+    const x1 = cx + effW * 0.5;
+    const y1 = cy + effH * 0.5;
+    const hostRoom = item.roomId
+      ? floor.rooms.find((r) => r.id === item.roomId)
+      : floor.rooms.find((r) => cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h);
+    if (hostRoom) {
+      const tol = 0.06;
+      if (x0 < hostRoom.x - tol || x1 > hostRoom.x + hostRoom.w + tol || y0 < hostRoom.y - tol || y1 > hostRoom.y + hostRoom.h + tol) {
+        return true;
+      }
+    }
+    for (const other of floor.furniture || []) {
+      if (!other || other.id === item.id) continue;
+      const oRot = Number(other.rotation || 0);
+      const oSwap = Math.abs(oRot) % 180 === 90;
+      const oW = oSwap ? other.h : other.w;
+      const oH = oSwap ? other.w : other.h;
+      const ocx = other.x + other.w * 0.5;
+      const ocy = other.y + other.h * 0.5;
+      const ix = Math.max(0, Math.min(x1, ocx + oW * 0.5) - Math.max(x0, ocx - oW * 0.5));
+      const iy = Math.max(0, Math.min(y1, ocy + oH * 0.5) - Math.max(y0, ocy - oH * 0.5));
+      if (ix * iy > 0.015) return true;
+    }
+    return false;
+  }
+
+  renderSvgFurniture(item, isSel, floor = null) {
     const x = item.x * PX_PER_M;
     const y = item.y * PX_PER_M;
     const w = item.w * PX_PER_M;
     const h = item.h * PX_PER_M;
-    const stroke = isSel ? '#0284C7' : '#4B5563';
-    const fill = isSel ? 'rgba(14, 165, 233, 0.14)' : '#FFFFFF';
-    let inner = `<rect x="0" y="0" width="${w}" height="${h}" rx="2" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? 1.6 : 0.95}"/>`;
+    const rot = Number(item.rotation || 0);
+    const sub = String(item.subtype || item.variant || 'cabinet').toLowerCase();
+    const hasViolation = this._checkFurnitureViolation(item, floor);
+    const stroke = hasViolation ? '#DC2626' : (isSel ? '#0284C7' : '#334155');
+    const fill = hasViolation ? 'rgba(239, 68, 68, 0.12)' : (isSel ? 'rgba(14, 165, 233, 0.14)' : '#FFFFFF');
+    const dashAttr = hasViolation ? ' stroke-dasharray="4 2"' : '';
+    let inner = '';
 
-    if (item.variant === 'bed') {
-      inner += `
-        <rect x="${w * 0.08}" y="${h * 0.07}" width="${w * 0.38}" height="${h * 0.19}" rx="2" fill="#F8FAFC" stroke="${stroke}" stroke-width="0.8"/>
-        <rect x="${w * 0.54}" y="${h * 0.07}" width="${w * 0.38}" height="${h * 0.19}" rx="2" fill="#F8FAFC" stroke="${stroke}" stroke-width="0.8"/>
-        <line x1="0" y1="${h * 0.38}" x2="${w}" y2="${h * 0.38}" stroke="${stroke}" stroke-width="0.85"/>
-        <line x1="0" y1="${h * 0.45}" x2="${w}" y2="${h * 0.45}" stroke="${stroke}" stroke-width="0.6" stroke-dasharray="3 2"/>
+    if (sub === 'toilet') {
+      inner = `
+        <rect x="${w * 0.08}" y="${h * 0.06}" width="${w * 0.84}" height="${h * 0.28}" rx="2.5" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? 1.5 : 1.0}"${dashAttr}/>
+        <ellipse cx="${w * 0.5}" cy="${h * 0.64}" rx="${w * 0.42}" ry="${h * 0.34}" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? 1.5 : 1.0}"${dashAttr}/>
+        <circle cx="${w * 0.5}" cy="${h * 0.62}" r="${Math.min(w, h) * 0.10}" fill="none" stroke="${stroke}" stroke-width="0.7"/>
       `;
-    } else if (item.variant === 'sofa') {
-      inner += `
-        <line x1="0" y1="${h * 0.28}" x2="${w}" y2="${h * 0.28}" stroke="${stroke}" stroke-width="0.9"/>
-        <line x1="${w * 0.33}" y1="${h * 0.28}" x2="${w * 0.33}" y2="${h}" stroke="${stroke}" stroke-width="0.75"/>
-        <line x1="${w * 0.66}" y1="${h * 0.28}" x2="${w * 0.66}" y2="${h}" stroke="${stroke}" stroke-width="0.75"/>
+    } else if (sub === 'basin') {
+      inner = `
+        <rect x="0" y="0" width="${w}" height="${h}" rx="2" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? 1.5 : 1.0}"${dashAttr}/>
+        <ellipse cx="${w * 0.5}" cy="${h * 0.56}" rx="${w * 0.34}" ry="${h * 0.30}" fill="#F8FAFC" stroke="${stroke}" stroke-width="0.85"/>
+        <circle cx="${w * 0.5}" cy="${h * 0.24}" r="1.8" fill="${stroke}"/>
       `;
-    } else if (item.variant === 'dining') {
-      const cR = 4.2;
-      inner += `
-        <circle cx="${w * 0.25}" cy="-5.5" r="${cR}" fill="#FFFFFF" stroke="${stroke}" stroke-width="0.85"/>
-        <circle cx="${w * 0.5}" cy="-5.5" r="${cR}" fill="#FFFFFF" stroke="${stroke}" stroke-width="0.85"/>
-        <circle cx="${w * 0.75}" cy="-5.5" r="${cR}" fill="#FFFFFF" stroke="${stroke}" stroke-width="0.85"/>
-        <circle cx="${w * 0.25}" cy="${h + 5.5}" r="${cR}" fill="#FFFFFF" stroke="${stroke}" stroke-width="0.85"/>
-        <circle cx="${w * 0.5}" cy="${h + 5.5}" r="${cR}" fill="#FFFFFF" stroke="${stroke}" stroke-width="0.85"/>
-        <circle cx="${w * 0.75}" cy="${h + 5.5}" r="${cR}" fill="#FFFFFF" stroke="${stroke}" stroke-width="0.85"/>
-      `;
-    } else if (item.variant === 'kitchen') {
-      inner += `
-        <rect x="${w * 0.08}" y="${h * 0.16}" width="${w * 0.26}" height="${h * 0.68}" rx="1.5" fill="#F8FAFC" stroke="${stroke}" stroke-width="0.85"/>
-        <circle cx="${w * 0.21}" cy="${h * 0.5}" r="2" fill="none" stroke="${stroke}" stroke-width="0.7"/>
-        <circle cx="${w * 0.70}" cy="${h * 0.5}" r="${Math.min(w, h) * 0.2}" fill="none" stroke="${stroke}" stroke-width="0.85"/>
-        <circle cx="${w * 0.85}" cy="${h * 0.5}" r="${Math.min(w, h) * 0.16}" fill="none" stroke="${stroke}" stroke-width="0.85"/>
-      `;
-    } else if (item.variant === 'sanitary') {
-      inner += `
-        <rect x="${w * 0.06}" y="${h * 0.12}" width="${w * 0.4}" height="${h * 0.74}" rx="2.5" fill="#F8FAFC" stroke="${stroke}" stroke-width="0.85"/>
-        <ellipse cx="${w * 0.74}" cy="${h * 0.55}" rx="${w * 0.16}" ry="${h * 0.34}" fill="#F8FAFC" stroke="${stroke}" stroke-width="0.85"/>
+    } else if (sub === 'shower') {
+      inner = `
+        <rect x="0" y="0" width="${w}" height="${h}" rx="2" fill="rgba(224, 242, 254, 0.45)" stroke="${stroke}" stroke-width="${isSel ? 1.5 : 1.0}"${dashAttr}/>
+        <line x1="2" y1="2" x2="${w - 2}" y2="${h - 2}" stroke="#64748B" stroke-width="0.65" stroke-dasharray="3 2"/>
+        <line x1="${w - 2}" y1="2" x2="2" y2="${h - 2}" stroke="#64748B" stroke-width="0.65" stroke-dasharray="3 2"/>
+        <circle cx="${w * 0.5}" cy="${h * 0.5}" r="3.2" fill="none" stroke="${stroke}" stroke-width="0.9"/>
       `;
     } else {
-      inner += `
-        <line x1="0" y1="0" x2="${w}" y2="${h}" stroke="#94A3B8" stroke-width="0.65"/>
-        <line x1="${w}" y1="0" x2="0" y2="${h}" stroke="#94A3B8" stroke-width="0.65"/>
+      inner = `<rect x="0" y="0" width="${w}" height="${h}" rx="2" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? 1.6 : 1.0}"${dashAttr}/>`;
+      if (sub === 'bed' || sub === 'bed_single') {
+        const isSingle = sub === 'bed_single' || item.w < 1.35;
+        inner += `
+          <rect x="0" y="0" width="${w}" height="${Math.max(4, h * 0.06)}" rx="1" fill="#E2E8F0" stroke="${stroke}" stroke-width="0.8"/>
+          ${isSingle
+            ? `<rect x="${w * 0.18}" y="${h * 0.09}" width="${w * 0.64}" height="${h * 0.18}" rx="2" fill="#F8FAFC" stroke="${stroke}" stroke-width="0.8"/>`
+            : `<rect x="${w * 0.08}" y="${h * 0.09}" width="${w * 0.38}" height="${h * 0.18}" rx="2" fill="#F8FAFC" stroke="${stroke}" stroke-width="0.8"/>
+               <rect x="${w * 0.54}" y="${h * 0.09}" width="${w * 0.38}" height="${h * 0.18}" rx="2" fill="#F8FAFC" stroke="${stroke}" stroke-width="0.8"/>`}
+          <line x1="0" y1="${h * 0.38}" x2="${w}" y2="${h * 0.38}" stroke="${stroke}" stroke-width="0.85"/>
+          <line x1="0" y1="${h * 0.45}" x2="${w}" y2="${h * 0.45}" stroke="${stroke}" stroke-width="0.6" stroke-dasharray="3 2"/>
+        `;
+      } else if (sub === 'wardrobe') {
+        inner += `
+          <line x1="0" y1="${h * 0.5}" x2="${w}" y2="${h * 0.5}" stroke="${stroke}" stroke-width="0.6" stroke-dasharray="3 2"/>
+          <line x1="0" y1="0" x2="${w}" y2="${h}" stroke="#94A3B8" stroke-width="0.6"/>
+          <line x1="${w}" y1="0" x2="0" y2="${h}" stroke="#94A3B8" stroke-width="0.6"/>
+        `;
+      } else if (sub === 'sofa') {
+        inner += `
+          <line x1="0" y1="${h * 0.28}" x2="${w}" y2="${h * 0.28}" stroke="${stroke}" stroke-width="0.9"/>
+          <line x1="${w * 0.33}" y1="${h * 0.28}" x2="${w * 0.33}" y2="${h}" stroke="${stroke}" stroke-width="0.75"/>
+          <line x1="${w * 0.66}" y1="${h * 0.28}" x2="${w * 0.66}" y2="${h}" stroke="${stroke}" stroke-width="0.75"/>
+        `;
+      } else if (sub === 'dining') {
+        const cR = 4.2;
+        inner += `
+          <circle cx="${w * 0.25}" cy="-5.5" r="${cR}" fill="#FFFFFF" stroke="${stroke}" stroke-width="0.85"/>
+          <circle cx="${w * 0.5}" cy="-5.5" r="${cR}" fill="#FFFFFF" stroke="${stroke}" stroke-width="0.85"/>
+          <circle cx="${w * 0.75}" cy="-5.5" r="${cR}" fill="#FFFFFF" stroke="${stroke}" stroke-width="0.85"/>
+          <circle cx="${w * 0.25}" cy="${h + 5.5}" r="${cR}" fill="#FFFFFF" stroke="${stroke}" stroke-width="0.85"/>
+          <circle cx="${w * 0.5}" cy="${h + 5.5}" r="${cR}" fill="#FFFFFF" stroke="${stroke}" stroke-width="0.85"/>
+          <circle cx="${w * 0.75}" cy="${h + 5.5}" r="${cR}" fill="#FFFFFF" stroke="${stroke}" stroke-width="0.85"/>
+        `;
+      } else if (sub === 'kitchen') {
+        inner += `
+          <rect x="${w * 0.08}" y="${h * 0.16}" width="${w * 0.26}" height="${h * 0.68}" rx="1.5" fill="#F8FAFC" stroke="${stroke}" stroke-width="0.85"/>
+          <circle cx="${w * 0.21}" cy="${h * 0.5}" r="2" fill="none" stroke="${stroke}" stroke-width="0.7"/>
+          <circle cx="${w * 0.70}" cy="${h * 0.5}" r="${Math.min(w, h) * 0.2}" fill="none" stroke="${stroke}" stroke-width="0.85"/>
+          <circle cx="${w * 0.85}" cy="${h * 0.5}" r="${Math.min(w, h) * 0.16}" fill="none" stroke="${stroke}" stroke-width="0.85"/>
+        `;
+      } else if (sub === 'desk') {
+        inner += `
+          <rect x="${w * 0.25}" y="${h * 0.12}" width="${w * 0.5}" height="${h * 0.32}" rx="1.5" fill="#F1F5F9" stroke="${stroke}" stroke-width="0.7"/>
+          <circle cx="${w * 0.5}" cy="${h + 6}" r="5.5" fill="#FFFFFF" stroke="${stroke}" stroke-width="0.85"/>
+        `;
+      } else if (sub === 'tv_console') {
+        inner += `<line x1="${w * 0.12}" y1="${h * 0.25}" x2="${w * 0.88}" y2="${h * 0.25}" stroke="#0F172A" stroke-width="2.0"/>`;
+      } else if (sub === 'altar') {
+        inner += `
+          <rect x="${w * 0.08}" y="${h * 0.15}" width="${w * 0.84}" height="${h * 0.7}" rx="1" fill="none" stroke="${stroke}" stroke-width="0.7"/>
+          <circle cx="${w * 0.5}" cy="${h * 0.5}" r="3.5" fill="none" stroke="#92400E" stroke-width="0.9"/>
+        `;
+      } else if (sub === 'sanitary') {
+        // Legacy fallback: render distinct oval toilet + cistern rather than twin blob
+        inner += `
+          <rect x="${w * 0.12}" y="${h * 0.08}" width="${w * 0.76}" height="${h * 0.28}" rx="2" fill="#F8FAFC" stroke="${stroke}" stroke-width="0.8"/>
+          <ellipse cx="${w * 0.5}" cy="${h * 0.65}" rx="${w * 0.36}" ry="${h * 0.30}" fill="#F8FAFC" stroke="${stroke}" stroke-width="0.8"/>
+        `;
+      } else {
+        inner += `
+          <line x1="0" y1="0" x2="${w}" y2="${h}" stroke="#94A3B8" stroke-width="0.65"/>
+          <line x1="${w}" y1="0" x2="0" y2="${h}" stroke="#94A3B8" stroke-width="0.65"/>
+        `;
+      }
+    }
+
+    // Upright CAD info label + dimensions (`W×H m`)
+    const effPxW = Math.abs(rot) % 180 === 90 ? h : w;
+    const effPxH = Math.abs(rot) % 180 === 90 ? w : h;
+    const dimText = `${Number(item.w).toFixed(2)}×${Number(item.h).toFixed(2)}m`;
+    const shortLbl = escapeHtml(String(item.label || ''));
+    let labelSvg = '';
+    if (sub === 'toilet' || sub === 'basin') {
+      const tinyTxt = sub === 'toilet' ? 'WC' : 'LAV';
+      labelSvg = `
+        <g transform="rotate(${-rot}, ${w / 2}, ${h / 2})" pointer-events="none">
+          <text x="${w / 2}" y="${h / 2 + 2.2}" text-anchor="middle" fill="#1E293B" font-size="6.0" font-weight="700">${tinyTxt}</text>
+        </g>
+      `;
+    } else if (effPxW >= 34 && effPxH >= 18) {
+      const fsLbl = clamp(effPxW / 12.5, 6.2, 8.6);
+      const fsDim = Math.max(5.8, fsLbl - 0.9);
+      const showTwoLines = effPxH >= 32;
+      labelSvg = `
+        <g transform="rotate(${-rot}, ${w / 2}, ${h / 2})" pointer-events="none">
+          <text x="${w / 2}" y="${showTwoLines ? h / 2 - 1.5 : h / 2 + 2.5}" text-anchor="middle" fill="${hasViolation ? '#B91C1C' : '#0F172A'}" font-size="${fsLbl.toFixed(1)}" font-weight="700" stroke="#FFFFFF" stroke-width="2" paint-order="stroke">${shortLbl}</text>
+          ${showTwoLines ? `<text x="${w / 2}" y="${h / 2 + 7.5}" text-anchor="middle" fill="${hasViolation ? '#DC2626' : '#475569'}" font-size="${fsDim.toFixed(1)}" font-weight="600" stroke="#FFFFFF" stroke-width="1.8" paint-order="stroke">${dimText}</text>` : ''}
+        </g>
       `;
     }
 
+    const warnDot = hasViolation
+      ? `<circle cx="${w - 2}" cy="2" r="3.5" fill="#DC2626" stroke="#FFFFFF" stroke-width="1" pointer-events="none"/>`
+      : '';
+
     return `
-      <g transform="translate(${x}, ${y}) rotate(${item.rotation || 0}, ${w / 2}, ${h / 2})" data-s4-item-type="furniture" data-s4-item-id="${item.id}" class="s4-furn-node ${isSel ? 'is-selected' : ''}">
+      <g transform="translate(${x}, ${y}) rotate(${rot}, ${w / 2}, ${h / 2})" data-s4-item-type="furniture" data-s4-item-id="${item.id}" class="s4-furn-node ${isSel ? 'is-selected' : ''} ${hasViolation ? 'is-collision' : ''}">
+        <title>${shortLbl} (${dimText})${hasViolation ? ' · Cảnh báo: chạm tường hoặc chồng đồ' : ''}</title>
         ${inner}
+        ${labelSvg}
+        ${warnDot}
       </g>
     `;
   }
@@ -3673,13 +3790,17 @@ export class Stage4FloorplanStudioController {
       const id = nextFpId('furn');
       floor.furniture.push({
         id,
+        sku: def.sku,
+        subtype: def.subtype || def.id,
         variant: def.id,
         label: def.label,
+        dimsLabel: `${def.defaultW.toFixed(2)}×${def.defaultH.toFixed(2)}m`,
         roomId: hostRoom?.id || null,
         x: fx,
         y: fy,
         w: def.defaultW,
         h: def.defaultH,
+        heightM: def.heightM || 0.75,
         rotation: 0,
       });
       fp.selectedItem = { type: 'furniture', id };

@@ -34,6 +34,15 @@ HEAVY_CMDS = frozenset({
     "package_zip",
     "ai_intake_vision",
     "ui_run_stage",
+    "gauntlet_run_full_pipeline",
+    "gauntlet_render_6cam",
+    "audit_references",
+    "consult_2d_concept",
+    "audit_construction_readiness",
+    "autofix_handover_blockers",
+    "export_showcase_video",
+    "export_3d_turntable_video",
+    "apply_project_pricebook",
 })
 
 
@@ -778,11 +787,24 @@ def make_http_server(
                     except OSError:
                         pass
 
+            stop_ping = threading.Event()
+
+            def _ping_loop() -> None:
+                while not stop_ping.wait(15.0):
+                    emit_ndjson({"event": "ping", "ts": time.time()})
+
+            ping_thread = threading.Thread(target=_ping_loop, daemon=True)
+            ping_thread.start()
+
             try:
                 result = pool.call(cmd, args, timeout_s=timeout_s, on_progress=emit_ndjson)
+                stop_ping.set()
                 emit_ndjson({"event": "done", "ok": True, "result": result})
             except Exception as exc:  # noqa: BLE001
+                stop_ping.set()
                 emit_ndjson({"event": "done", "ok": False, "error": str(exc)})
+            finally:
+                stop_ping.set()
 
     ThreadingHTTPServer.daemon_threads = True
     ThreadingHTTPServer.allow_reuse_address = True

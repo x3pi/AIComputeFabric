@@ -36,6 +36,7 @@ export const cadfabricService = {
   async listProjects() {
     const res = await fetch('/api/cadfabric/projects', {
       cache: 'no-store',
+      credentials: 'same-origin',
       headers: cfHeaders(),
     });
     if (!res.ok) {
@@ -48,6 +49,7 @@ export const cadfabricService = {
     const qs = rev ? `?rev=${encodeURIComponent(rev)}` : '';
     const res = await fetch(`/api/cadfabric/projects/${encodeURIComponent(projectId)}/bundle${qs}`, {
       cache: 'no-store',
+      credentials: 'same-origin',
       headers: cfHeaders(),
     });
     if (!res.ok) {
@@ -60,6 +62,7 @@ export const cadfabricService = {
   async initPresenterSession(projectId) {
     const res = await fetch('/api/cadfabric/presenter-session', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ projectId }),
     });
@@ -75,6 +78,27 @@ export const cadfabricService = {
     return jsonRequest('/api/cadfabric/v2/projects', {
       method: 'POST',
       body: JSON.stringify(payload || {}),
+    });
+  },
+
+  auditReferences(payload) {
+    return jsonRequest('/api/cadfabric/v2/references/audit', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+
+  consult2DConcept(payload) {
+    return jsonRequest('/api/cadfabric/v2/references/consult-2d', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+
+  saveFeasibilityDecision(projectId, { rev = 'rev1', mode = 'approve_harmonized', userNotes = '', approvedSpatialContract = null, plan2dDataUrl = null } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/feasibility/decide`, {
+      method: 'POST',
+      body: JSON.stringify({ rev, mode, userNotes, approvedSpatialContract, plan2dDataUrl }),
     });
   },
 
@@ -117,6 +141,19 @@ export const cadfabricService = {
     return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/archviz/render`, {
       method: 'POST',
       body: JSON.stringify({ rev, samples, shots }),
+    });
+  },
+
+  runPhotorealGauntlet(projectId, { rev = 'rev1', mode = 'fast', imageProvider = 'agy_cli', samples = 28, forceRegenRefs = false } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/gauntlet/run`, {
+      method: 'POST',
+      body: JSON.stringify({
+        rev,
+        mode,
+        imageProvider,
+        samples,
+        forceRegenRefs,
+      }),
     });
   },
 
@@ -173,6 +210,41 @@ export const cadfabricService = {
     return `/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/package.zip?rev=${encodeURIComponent(rev)}`;
   },
 
+  auditConstructionReadiness(projectId, { rev = 'rev1' } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/handover/audit`, {
+      method: 'POST',
+      body: JSON.stringify({ rev }),
+    });
+  },
+
+  autofixHandoverBlockers(projectId, { rev = 'rev1', rebuildZip = true } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/handover/autofix`, {
+      method: 'POST',
+      body: JSON.stringify({ rev, rebuildZip }),
+    });
+  },
+
+  exportShowcaseVideo(
+    projectId,
+    { rev = 'rev1', videoMode = 'slideshow', fps = 30, secondsPerSlide = 3.0, frames = 30, samples = 12 } = {}
+  ) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/video/export`, {
+      method: 'POST',
+      body: JSON.stringify({ rev, videoMode, fps, secondsPerSlide, frames, samples }),
+    });
+  },
+
+  applyProjectPricebook(projectId, payload = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/boq/pricebook`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getPricebookTemplateUrl(projectId, rev = 'rev1') {
+    return `/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/boq/pricebook-template.csv?rev=${encodeURIComponent(rev)}`;
+  },
+
   listRevisions(projectId) {
     return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/revisions`);
   },
@@ -194,10 +266,98 @@ export const cadfabricService = {
     });
   },
 
-  chatEdit(projectId, { rev = 'rev1', message = '', stageId = 2, createRevision = false } = {}) {
+  chatEdit(
+    projectId,
+    { rev = 'rev1', message = '', stageId = 2, createRevision = false, targetGuid = null, executionMode = null } = {}
+  ) {
     return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/chat-edit`, {
       method: 'POST',
-      body: JSON.stringify({ rev, message, stageId, createRevision }),
+      body: JSON.stringify({
+        rev,
+        message,
+        stageId,
+        createRevision,
+        ...(targetGuid ? { targetGuid } : {}),
+        ...(executionMode ? { executionMode } : {}),
+      }),
+    });
+  },
+
+  getHistory(projectId, { rev = 'rev1', limit = 50, includePreviews = false } = {}) {
+    return jsonRequest(
+      `/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/history?rev=${encodeURIComponent(rev)}&limit=${limit}&includePreviews=${includePreviews ? '1' : '0'}`
+    );
+  },
+
+  undoHistory(projectId, { rev = 'rev1', rebuildIfc = true } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/history/undo`, {
+      method: 'POST',
+      body: JSON.stringify({ rev, rebuildIfc }),
+    });
+  },
+
+  redoHistory(projectId, { rev = 'rev1', rebuildIfc = true } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/history/redo`, {
+      method: 'POST',
+      body: JSON.stringify({ rev, rebuildIfc }),
+    });
+  },
+
+  rollbackHistory(projectId, { rev = 'rev1', txUid, rebuildIfc = true } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/history/rollback`, {
+      method: 'POST',
+      body: JSON.stringify({ rev, txUid, rebuildIfc }),
+    });
+  },
+
+  previewTransaction(projectId, { rev = 'rev1', prompt = '', stageId = 5, targetGuid = null } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/tx/preview`, {
+      method: 'POST',
+      body: JSON.stringify({ rev, prompt, stageId, ...(targetGuid ? { targetGuid } : {}) }),
+    });
+  },
+
+  applyTransaction(projectId, { rev = 'rev1', txUid, rebuildIfc = true, rebuildDrawings = true } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/tx/apply`, {
+      method: 'POST',
+      body: JSON.stringify({ rev, txUid, rebuildIfc, rebuildDrawings }),
+    });
+  },
+
+  cancelTransaction(projectId, { txUid } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/tx/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ txUid }),
+    });
+  },
+
+  listBimCadTools() {
+    return jsonRequest('/api/cadfabric/v2/bim-cad/tools');
+  },
+
+  previewBimCad(projectId, { rev = 'rev1', prompt = '', toolCalls = null, targetGuid = null } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/bim-cad/preview`, {
+      method: 'POST',
+      body: JSON.stringify({
+        rev,
+        ...(prompt ? { prompt } : {}),
+        ...(Array.isArray(toolCalls) && toolCalls.length ? { toolCalls } : {}),
+        ...(targetGuid ? { targetGuid } : {}),
+      }),
+    });
+  },
+
+  applyBimCad(projectId, { rev = 'rev1', previewId = null, prompt = '', toolCalls = null, targetGuid = null, rebuildIfc = true } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/bim-cad/apply`, {
+      method: 'POST',
+      body: JSON.stringify({
+        rev,
+        rebuildIfc,
+        ...(previewId ? { previewId } : {}),
+        ...(prompt ? { prompt } : {}),
+        ...(Array.isArray(toolCalls) && toolCalls.length ? { toolCalls } : {}),
+        ...(targetGuid ? { targetGuid } : {}),
+      }),
     });
   },
 

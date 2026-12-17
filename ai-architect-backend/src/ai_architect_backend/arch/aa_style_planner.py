@@ -574,6 +574,26 @@ def build_deterministic_visual_analysis(
     style_pal = _STYLE_DEFAULT_PALETTES.get(style_id, _STYLE_DEFAULT_PALETTES["hien_dai"])
 
     # Resolve floors, symmetry, massing pattern & bays
+    raw_site_w = (
+        flat.get("landWidth")
+        or (flat.get("site") or {}).get("width_mm")
+        or tpl.get("widthM")
+        or cf.get("widthM")
+    )
+    if raw_site_w is not None:
+        try:
+            site_w_m = float(raw_site_w)
+            if site_w_m > 100.0:
+                site_w_m /= 1000.0
+        except (TypeError, ValueError):
+            site_w_m = 5.0 if hid in ("nha-pho", "nha-ong", "nha-pho-lien-ke", "nha-tro") else 10.0
+    else:
+        site_w_m = 5.0 if hid in ("nha-pho", "nha-ong", "nha-pho-lien-ke", "nha-tro") else 10.0
+
+    is_narrow_townhouse = (
+        hid in ("nha-pho", "nha-ong", "nha-pho-lien-ke", "nha-tro") and site_w_m < 7.5
+    ) or site_w_m < 6.5
+
     obs_floors = int(
         cf.get("observedFloors")
         or cv.get("horizontal_band_count")
@@ -588,8 +608,14 @@ def build_deterministic_visual_analysis(
         if "hasSymmetry" in cf
         else (style_id == "tan_co_dien" or hid in ("biet-thu", "shophouse") and sym_cv >= 0.58)
     )
-    bay_count = int(cf.get("bayCount") or (3 if (hid in ("biet-thu", "shophouse", "nha-vuon") or symmetry) else 1))
-    bay_count = max(1, min(4, bay_count))
+    if is_narrow_townhouse and style_id != "tan_co_dien":
+        symmetry = False
+
+    bay_count = int(
+        cf.get("bayCount")
+        or (3 if (not is_narrow_townhouse and (hid in ("biet-thu", "shophouse", "nha-vuon") or symmetry)) else 1)
+    )
+    bay_count = max(1, min(2 if is_narrow_townhouse else 4, bay_count))
 
     # Roof classification
     cv_roof_drop = float(cv.get("roof_drop_ratio") or 0.0)
@@ -622,9 +648,11 @@ def build_deterministic_visual_analysis(
         default_mass = "zigzag"
     elif hid == "nha-vuon" or hid == "nha-cap-4":
         default_mass = "veranda_pavilion"
-    elif symmetry and bay_count >= 3:
+    elif not is_narrow_townhouse and symmetry and bay_count >= 3:
         default_mass = "symmetric_tripartite"
     massing_pattern = _normalize_massing_pattern(cf.get("wingLayout") or default_mass, default=default_mass)
+    if is_narrow_townhouse and massing_pattern in ("symmetric_tripartite", "tripartite_villa"):
+        massing_pattern = "standard_box"
 
     # Detailed facade components
     portico_columns = _normalize_portico(cf.get("porticoColumns"), style_id, prompt_txt)

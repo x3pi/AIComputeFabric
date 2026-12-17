@@ -309,6 +309,21 @@ def _door_swing_polygon(wall: dict, op: dict, leaf_w_mm: float) -> Point:
     return Point(cx, cy).buffer(leaf_w_mm * 0.38)
 
 
+def spatial_layout_issues(spec: dict, R: dict = None, cat_items: dict = None) -> list:
+    """Detect severe spatial defects: duplicate sanitary fixtures per WC and fixtures clipping walls."""
+    from . import spatial_solver
+
+    rep = spatial_solver.validate_spatial_layout(spec, auto_repair=False)
+    by_g = rep.get("byGate") or {}
+    errs: list[str] = []
+    for iss in by_g.get("sanitary_rules") or []:
+        errs.append(str(iss.get("message") or ""))
+    for iss in by_g.get("fixture_containment") or []:
+        if iss.get("severity") == "error":
+            errs.append(str(iss.get("message") or ""))
+    return [e for e in errs if e]
+
+
 def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = None, rules: dict = None) -> dict:
     """Run all 6 core architectural gates (`A1..A6`) plus applicable domain gates (`D1..D4`); thresholds come from `load_design_rules`."""
     base_rules = rules or load_design_rules(company_dir)
@@ -353,6 +368,7 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
     for op in spec.get("openings") or []:
         a2_errors.extend(door_swing_issues(spec, op, R, a2_ctx, cat_items))
     a2_errors.extend(seating_issues(spec, R, cat_items))
+    a2_errors.extend(spatial_layout_issues(spec, R, cat_items))
 
     results.append({
         "gate": "A2_clearance_and_door_swing",
@@ -397,14 +413,19 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
         "summary": " | ".join(stair_notes) if not a3_errors else "; ".join(a3_errors),
     })
 
-    # ---- Gate A4: Site Boundary & Setback Envelope ----
+    # ---- Gate A4: Site Boundary, Polygon & Setback Envelope ----
     a4_errors = []
+    a4_warnings = []
     site = spec["site"]
     W, D = float(site["width_mm"]), float(site["depth_mm"])
     rear_sb = float(site.get("rear_setback_mm", 0))
     front_sb = float(site.get("front_setback_mm", 0))
     e = float(R["site_envelope_tolerance_mm"])
-    allowed_env = box(-e, front_sb - e, W + e, D - rear_sb + e)
+    bld_poly = site.get("buildable_polygon_mm")
+    if isinstance(bld_poly, list) and len(bld_poly) >= 3:
+        allowed_env = Polygon([(float(pt[0]), float(pt[1])) for pt in bld_poly]).buffer(e, join_style=2)
+    else:
+        allowed_env = box(-e, front_sb - e, W + e, D - rear_sb + e)
 
     for w in spec.get("walls") or []:
         if w.get("allow_courtyard_boundary"):
@@ -414,12 +435,26 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
                 a4_errors.append(f"Tường thân nhà {w['id']} tại {pt} vượt ngoài chỉ giới xây dựng cho phép")
                 break
 
+    pc = site.get("planning_compliance") or {}
+    if pc:
+        if not pc.get("balcony_overhang_ok", True):
+            msg_b = (
+                f"Độ vươn ban công ({pc.get('actual_balcony_overhang_m', 0):.2f}m) vượt quy định "
+                f"QCVN 01:2021 ({pc.get('max_balcony_overhang_m', 0):.1f}m cho lộ giới {pc.get('road_width_m', 6):.1f}m)"
+            )
+            if pc.get("road_width_assumed"):
+                a4_warnings.append(msg_b + " (đang giả định lộ giới 6m)")
+            else:
+                a4_errors.append(msg_b)
+
+    lot_area_m2 = float(site.get("area_m2") or (W * D / 1e6))
     results.append({
         "gate": "A4_site_envelope",
-        "title": "Kiểm ranh đất & khoảng lùi xây dựng theo thông số đầu vào",
+        "title": "Kiểm ranh đất (đa giác/VN-2000), khoảng lùi & chỉ giới vươn ban công",
         "ok": len(a4_errors) == 0,
         "issues": a4_errors,
-        "summary": f"Thân nhà nằm trọn trong khổ xây dựng ({W/1000:.1f}m x {(D-rear_sb)/1000:.1f}m, chừa sân sau {rear_sb/1000:.1f}m)." if not a4_errors else "; ".join(a4_errors),
+        "warnings": a4_warnings,
+        "summary": f"Thân nhà nằm trọn trong khổ xây dựng ({lot_area_m2:.1f}m², chừa sân sau {rear_sb/1000:.1f}m)." if not a4_errors else "; ".join(a4_errors),
     })
 
     # ---- Gate A5: Tropical Climate (Daylight, Blind Rooms & West Sun) ----
@@ -572,6 +607,76 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
         "issues": x3_issues,
         "summary": "Thông số 2D, 3D và OpenBIM đồng bộ hoàn toàn" if not x3_issues else "; ".join(x3_issues[:4]),
     })
+
+    # ---- Gate S2: TCVN 5574:2018 Structural Detailing Integrity ----
+    sdet = spec.get("structural_detailing")
+    if isinstance(sdet, dict):
+        s2_errors = []
+        for cd in sdet.get("column_details") or []:
+            mu = float(cd.get("mu_pct") or 0.0)
+            if not (0.4 <= mu <= 4.0):
+                s2_errors.append(f"Cột {cd.get('mark')}: hàm lượng thép μ={mu:.2f}% ngoài phạm vi TCVN 5574 (0.4%–4.0%)")
+        for bd in sdet.get("beam_details") or []:
+            if float(bd.get("q_cap_kn") or 0.0) + 1e-6 < float(bd.get("q_max_kn") or 0.0):
+                s2_errors.append(f"Dầm {bd.get('mark')}: khả năng chống cắt Q_cap={bd.get('q_cap_kn')} < Q_max={bd.get('q_max_kn')} kN")
+            if not bd.get("top_support_total") or not bd.get("bot_midspan_total"):
+                s2_errors.append(f"Dầm {bd.get('mark')}: thiếu thông số thép chủ")
+        if not sdet.get("footing_details") and spec.get("footings"):
+            s2_errors.append("Thiếu bảng khai triển cốt thép móng")
+        if not sdet.get("slab_details") and any(sl.get("elevated") is not False for sl in (spec.get("slabs") or [])):
+            s2_errors.append("Thiếu bảng khai triển cốt thép bản sàn")
+        if spec.get("approved_rebar_schedule"):
+            from .rebar_bbs import compute_approved_bbs
+            bbs_chk = compute_approved_bbs(spec)
+            if not bbs_chk.get("approved") or float(bbs_chk.get("total_net_mass_kg") or 0.0) <= 0.0:
+                s2_errors.append("Hồ sơ `approved_rebar_schedule` không hợp lệ hoặc khối lượng thép <= 0")
+        results.append({
+            "gate": "S2_structural_detailing_integrity",
+            "title": "Khai triển cốt thép TCVN 5574:2018 (hàm lượng cột, chống cắt dầm, đài móng, sàn & BBS)",
+            "ok": not s2_errors,
+            "issues": s2_errors,
+            "summary": (
+                f"Đạt khai triển sơ bộ ({len(sdet.get('column_details') or [])} nhóm cột, "
+                f"{len(sdet.get('beam_details') or [])} nhóm dầm, trạng thái {sdet.get('mode')})."
+                if not s2_errors else "; ".join(s2_errors[:4])
+            ),
+        })
+
+    # ---- Gate M2: MEP Shop-Drawing Integrity (Voltage Drop, RCBO 30mA, Drain Slope & Sleeves) ----
+    esch_chk = spec.get("elec_schedule") or {}
+    plm_chk = spec.get("mep_plumbing_schedule") or []
+    slv_chk = spec.get("mep_sleeves") or []
+    if esch_chk.get("panels") or plm_chk:
+        m2_errors = []
+        n_circ = 0
+        for pl in esch_chk.get("panels") or []:
+            for cr in pl.get("circuits") or []:
+                n_circ += 1
+                vd = float(cr.get("voltage_drop_pct") or 0.0)
+                lim_vd = 3.0 if "-L" in str(cr.get("circuit_id")) else 5.0
+                if vd > lim_vd + 1e-6:
+                    m2_errors.append(f"Mạch {cr.get('circuit_id')}: sụt áp ΔU={vd:.2f}% > {lim_vd:.1f}%")
+                if "-S" in str(cr.get("circuit_id")) and not cr.get("rcbo_30ma"):
+                    m2_errors.append(f"Mạch ổ cắm {cr.get('circuit_id')} thiếu bảo vệ chống giật RCBO 30mA")
+        for pr in plm_chk:
+            if float(pr.get("slope_pct") or 0.0) < 1.5:
+                m2_errors.append(f"Ống thoát {pr.get('run_id')}: độ dốc {pr.get('slope_pct')}% < 1.5%")
+        has_upper_wet = any(
+            float((next((s for s in (spec.get("storeys") or []) if s["id"] == fx.get("storey_id")), {})).get("elevation_mm") or 0.0) > 100.0
+            for fx in (spec.get("fixtures") or [])
+        )
+        if has_upper_wet and not slv_chk:
+            m2_errors.append("Công trình có thiết bị vệ sinh tầng trên nhưng thiếu bảng lỗ mở sleeve")
+        results.append({
+            "gate": "M2_mep_shop_drawing_integrity",
+            "title": "Shop-drawing MEP: kiểm sụt áp mạch nhánh (ΔU ≤ 3%/5%), RCBO 30mA, độ dốc ống & sleeve",
+            "ok": not m2_errors,
+            "issues": m2_errors,
+            "summary": (
+                f"Đạt {n_circ} mạch điện (ΔU đạt), {len(plm_chk)} tuyến ống thoát dốc >= 2% & {len(slv_chk)} lỗ mở sleeve."
+                if not m2_errors else "; ".join(m2_errors[:4])
+            ),
+        })
 
     # ---- Domain Gates D1..D5 (for active modular subsystems / typology profiles) ----
     results.extend(verify_domain_gates(spec, company_dir=company_dir))

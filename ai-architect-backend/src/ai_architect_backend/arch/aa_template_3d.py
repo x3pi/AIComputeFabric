@@ -1240,8 +1240,8 @@ def _build_villa_pool_l_cantilever(ctx: dict[str, Any]) -> list[dict[str, Any]]:
     rw = w * 0.42
     elems.append(_box("wall", "wall", -w * 0.26, 0.24, -0.25, lw, fh, d * 0.82, floor=1))
     elems.append(_box("wall", "stone", w * 0.26, 0.24, -0.65, rw, fh, d * 0.70, floor=1))
-    # Double-height atrium glass core in the center
-    _add_facade_glazing_bay(elems, 0.0, 0.24, d * 0.22, w * 0.28, fh * (1.92 if floors >= 2 else 0.86), floor=1, door=True)
+    # Clean single-storey central entrance door on F1 (never span double-height across F2 slab)
+    _add_facade_glazing_bay(elems, 0.0, 0.24, d * 0.22, w * 0.28, fh * 0.86, floor=1, door=True)
     _add_facade_glazing_bay(elems, -w * 0.26, 0.24, -0.25 + d * 0.41 + 0.02, lw * 0.78, fh * 0.86, floor=1, door=True)
 
     # Upper floors F2..floors
@@ -1252,6 +1252,7 @@ def _build_villa_pool_l_cantilever(ctx: dict[str, Any]) -> list[dict[str, Any]]:
         if f == 2:
             elems.append(_box("wall", "wall", -w * 0.22, fy, -0.55, w * 0.46, fh, d * 0.68, floor=2))
             elems.append(_box("wall", "wall", w * 0.22, fy, 0.42, w * 0.54, fh, d * 0.84, floor=2, tag="cantilever_wing"))
+            _add_facade_glazing_bay(elems, 0.0, fy, d * 0.22, w * 0.24, fh * 0.78, floor=2, door=False)
             _add_facade_glazing_bay(elems, w * 0.22, fy, 0.42 + d * 0.42 + 0.03, w * 0.40, fh * 0.82, floor=2)
             _add_louvers(elems, w * 0.44, fy, 0.42 + d * 0.42 + 0.12, 1.35, fh, floor=2, intrinsic=True)
             _add_railing(elems, -w * 0.22, fy, 0.58, w * 0.44, floor=2, style=ctx["railing_style"])
@@ -1917,9 +1918,14 @@ def _build_custom_analyzed_facade(ctx: dict[str, Any]) -> list[dict[str, Any]]:
     roof_ridge_h = _clamp((w * 0.5 + roof_overhang) * math.tan(math.radians(slope_deg)), 1.05, 3.2) if has_explicit_slope else 1.75
 
     # Delegate specialized layouts only when they don't drop planned classical/mansard details
-    if wing_layout in ("tripartite_villa", "symmetric_tripartite") and rk != "mansard" and portico_col == "none":
+    # and never apply wide 3-wing villa layouts onto narrow urban townhouses (prevents overlapping volumes)
+    hid_ctx = str(ctx.get("house_type_id") or "").lower()
+    allow_villa_wings = w >= 7.5 and hid_ctx not in ("nha-pho", "nha-ong", "nha-pho-lien-ke", "nha-tro")
+    if not allow_villa_wings and wing_layout in ("tripartite_villa", "symmetric_tripartite", "l_cantilever"):
+        wing_layout = "standard_box"
+    if wing_layout in ("tripartite_villa", "symmetric_tripartite") and allow_villa_wings and rk != "mansard" and portico_col == "none":
         return _build_villa_multi_hip_portico({**ctx, "floors": floors, "roof_kind": rk, "railing_style": rail_style})
-    if wing_layout == "l_cantilever" and not has_cornices:
+    if wing_layout == "l_cantilever" and allow_villa_wings and not has_cornices:
         return _build_villa_pool_l_cantilever({**ctx, "floors": floors, "roof_kind": rk, "railing_style": rail_style})
     if wing_layout == "zigzag" and not has_cornices and not has_arches:
         return _build_townhouse_zigzag_c({**ctx, "floors": floors, "roof_kind": rk, "railing_style": rail_style})
@@ -1937,7 +1943,11 @@ def _build_custom_analyzed_facade(ctx: dict[str, Any]) -> list[dict[str, Any]]:
         elems.append(_box("plinth", "stone", 0.0, 0.20, d * 0.5 - 0.14, w + 0.06, fh - 0.25, 0.14, floor=1, tag="ground_stone"))
 
     bay_w = w / bay_count
-    is_flush = has_symmetry or has_cornices or portico_col != "none" or wing_layout == "flush"
+    is_zigzag = (wing_layout == "zigzag")
+    is_flush = not is_zigzag
+    d_base = max(4.5, d - 0.35)
+    z_rear_anchor = -d_base * 0.5
+    added_f1_canopy = False
     raw_floors_spec = bplan.get("floors_spec") if isinstance(bplan.get("floors_spec"), list) else []
     use_floors_spec = len(raw_floors_spec) > 0 and bool(bplan.get("has_explicit_floors_spec") or bplan.get("use_custom_facade"))
     fl_spec_map = {
@@ -1955,11 +1965,11 @@ def _build_custom_analyzed_facade(ctx: dict[str, Any]) -> list[dict[str, Any]]:
             has_bal = bool(fs.get("has_balcony", f >= 2))
             curved_l = bool(fs.get("curved_left", curved and f >= 2))
             curved_r = bool(fs.get("curved_right", curved and f >= 2))
-            z_off = 0.0 if is_flush else (0.28 if f % 2 == 0 else 0.0)
-            d_f = max(4.5, d - 0.35 - max(0.0, setback_m))
-            z_c = z_off - setback_m * 0.5
+            z_off = (0.28 if (is_zigzag and f % 2 == 0) else 0.0)
+            d_f = max(4.5, d_base - max(0.0, setback_m))
+            z_c = z_rear_anchor + d_f * 0.5 + z_off
             w_f = max(3.6, w - max(0.0, setback_m) * 0.55)
-            elems.append(_box("wall", "wall", 0.0, y0, z_c, w_f, fh - 0.22, d_f, floor=f))
+            elems.append(_box("wall", "wall", 0.0, y0, z_c, w_f, fh, d_f, floor=f))
 
             bays = fs.get("bays") if isinstance(fs.get("bays"), list) and fs["bays"] else [
                 {"x0": round(b / bay_count, 2), "x1": round((b + 1) / bay_count, 2), "kind": "door" if (f == 1 and (bay_count == 1 or b == bay_count // 2)) else "window", "material": "glass"}
@@ -2001,31 +2011,32 @@ def _build_custom_analyzed_facade(ctx: dict[str, Any]) -> list[dict[str, Any]]:
                     )
                     if is_arch_b or has_arches:
                         _add_arched_header_trim(elems, bx, glaze_y0, glaze_z + 0.02, glaze_w, glaze_h, floor=f, with_pilasters=has_pilasters, with_arches=is_arch_b)
-                    if f == 1 and bay.get("has_canopy") and portico_col == "none":
+                    if f == 1 and bay.get("has_canopy") and portico_col == "none" and not added_f1_canopy:
+                        added_f1_canopy = True
                         _add_canopy_with_soffit(elems, bx, y0 + fh - 0.30, glaze_z + 0.62, min(w_f * 0.86, max(1.5, bay_span * 0.92)), 1.24, floor=1, thickness=0.14, warm_soffit=True, downlights=2, led_strip=True, intrinsic=True)
                 if f >= 2 and bay.get("has_planter"):
                     _add_planter_vines(elems, bx, y0, z_c + d_f * 0.5 + max(0.30, cantilever_m * 0.65), min(1.8, sub_w * 0.75), floor=f, hanging_vines=has_vines, shrub_count=3)
 
-            slab_z = z_c + (cantilever_m * 0.5 if (f >= 2 and has_bal) else 0.0)
-            slab_d = d_f + (cantilever_m if (f >= 2 and has_bal) else 0.08)
-            slab_w = w_f + (0.04 if (f == 1 or curved_l or curved_r) else 0.10)
-            if (curved_l or curved_r) and f >= 2:
-                elems.append(_curved_slab("slab", "slab", 0.0, y0 + fh - 0.22, slab_z, slab_w, 0.22, slab_d, floor=f, corner_r=min(0.95, w_f * 0.20), right_front=curved_r or curved_l, right_back=False))
-            else:
-                elems.append(_box("slab", "slab", 0.0, y0 + fh - 0.22, slab_z, slab_w, 0.22, slab_d, floor=f))
+            if f >= 2 and has_bal and cantilever_m > 0.05:
+                bal_d = cantilever_m + 0.04
+                bal_z = z_c + d_f * 0.5 + cantilever_m * 0.5 - 0.02
+                if curved_l or curved_r:
+                    elems.append(_curved_slab("slab", "wall", 0.0, y0 + fh - 0.22, bal_z, w_f, 0.22, bal_d, floor=f, corner_r=min(0.95, w_f * 0.20), right_front=curved_r or curved_l, right_back=False))
+                else:
+                    elems.append(_box("slab", "wall", 0.0, y0 + fh - 0.22, bal_z, w_f, 0.22, bal_d, floor=f, tag="balcony_cantilever_slab"))
             if f >= 2:
                 if has_warm_soffit:
-                    elems.append(_box("soffit", "soffit", 0.0, y0 + fh - 0.26, z_c + d_f * 0.5 + 0.15, w_f, 0.05, 0.72, floor=f, tag="wood_soffit"))
+                    elems.append(_box("soffit", "soffit", 0.0, y0 + fh - 0.26, z_c + d_f * 0.5 + 0.15, w_f - 0.04, 0.05, 0.72, floor=f, tag="wood_soffit"))
                 if has_bal:
                     _add_railing(elems, 0.0, y0, z_c + d_f * 0.5 + max(0.24, cantilever_m * 0.72), w_f * 0.88, floor=f, style=rail_style)
     else:
         for f in range(1, floors + 1):
             y0 = 0.20 + (f - 1) * fh
-            z_off = 0.0 if is_flush else (0.32 if f % 2 == 0 else 0.0)
+            z_off = (0.32 if (is_zigzag and f % 2 == 0) else 0.0)
             for b in range(bay_count):
                 bx = -w * 0.5 + (b + 0.5) * bay_w
                 sub_w = bay_w - (0.18 if bay_count > 1 else 0.0)
-                elems.append(_box("wall", "wall", bx, y0, z_off, sub_w, fh - 0.22, d - 0.35, floor=f))
+                elems.append(_box("wall", "wall", bx, y0, z_off, sub_w, fh, d - 0.35, floor=f))
                 is_entry_door = (f == 1 and (bay_count == 1 or b == bay_count // 2))
                 if win_style == "panoramic":
                     glaze_w = sub_w * 0.74
@@ -2058,16 +2069,16 @@ def _build_custom_analyzed_facade(ctx: dict[str, Any]) -> list[dict[str, Any]]:
                 )
                 if has_arches:
                     _add_arched_header_trim(elems, bx, glaze_y0, glaze_z + 0.02, glaze_w, glaze_h, floor=f, with_pilasters=has_pilasters)
-                slab_z = z_off + (0.35 if f >= 2 else 0.0)
-                slab_d = (d + 0.5) if f >= 2 else (d - 0.25)
-                slab_w = sub_w if (curved and f >= 2) else (sub_w + 0.10 if f >= 2 else sub_w + 0.04)
-                if curved and f >= 2:
-                    elems.append(_curved_slab("slab", "slab", bx, y0 + fh - 0.22, slab_z, slab_w, 0.22, slab_d, floor=f, corner_r=min(0.95, sub_w * 0.22), right_front=True, right_back=False))
-                else:
-                    elems.append(_box("slab", "slab", bx, y0 + fh - 0.22, slab_z, slab_w, 0.22, slab_d, floor=f))
+                if f >= 2:
+                    bal_d = 0.65
+                    bal_z = z_off + (d - 0.35) * 0.5 + bal_d * 0.5 - 0.02
+                    if curved:
+                        elems.append(_curved_slab("slab", "wall", bx, y0 + fh - 0.22, bal_z, sub_w, 0.22, bal_d, floor=f, corner_r=min(0.95, sub_w * 0.22), right_front=True, right_back=False))
+                    else:
+                        elems.append(_box("slab", "wall", bx, y0 + fh - 0.22, bal_z, sub_w, 0.22, bal_d, floor=f, tag="balcony_cantilever_slab"))
                 if f >= 2:
                     if has_warm_soffit:
-                        elems.append(_box("soffit", "soffit", bx, y0 + fh - 0.26, z_off + d * 0.5 + 0.15, sub_w, 0.05, 0.72, floor=f, tag="wood_soffit"))
+                        elems.append(_box("soffit", "soffit", bx, y0 + fh - 0.26, z_off + d * 0.5 + 0.15, sub_w - 0.04, 0.05, 0.72, floor=f, tag="wood_soffit"))
                     _add_railing(elems, bx, y0, z_off + d * 0.5 + 0.34, sub_w * 0.86, floor=f, style=rail_style)
                     if has_vines or has_planters:
                         _add_planter_vines(elems, bx, y0, z_off + d * 0.5 + 0.44, sub_w * 0.44, floor=f, hanging_vines=has_vines, shrub_count=3)
@@ -2079,7 +2090,7 @@ def _build_custom_analyzed_facade(ctx: dict[str, Any]) -> list[dict[str, Any]]:
 
     if portico_col != "none":
         _add_portico_columns(elems, 0.0, 0.20, d * 0.5 + 0.45, w, fh - 0.18, style=portico_col, floor=1)
-    elif has_canopy:
+    elif has_canopy and not added_f1_canopy:
         _add_canopy_with_soffit(elems, 0.0, 0.20 + fh - 0.22, d * 0.5 + 0.62, min(w * 0.86, max(2.4, w * 0.72)), 1.45, floor=1, thickness=0.20, warm_soffit=True, downlights=3, led_strip=True, intrinsic=True)
     if has_cornices:
         _add_cornice_bands(elems, 0.0, 0.0, w, d - 0.25, floors, fh, plinth_y=0.20)
@@ -2448,22 +2459,26 @@ def _hollowize_building_volumes(
             sub_y0 = y_start + si * sub_h
             sub_y1 = sub_y0 + sub_h
             sub_fl = min(floors, base_fl + si)
-            # Floor slab (punched around stairwell on floor >= 2)
+            # Floor slab (strictly inset 40mm inside outer wall face to guarantee ZERO coplanar Z-fighting streaks)
             slab_h = 0.16
+            sl_in = 0.04 if min(sx, sz) > 0.6 else 0.0
+            ix0, ix1 = x0 + sl_in, x1 - sl_in
+            iz0, iz1 = z0 + sl_in, z1 - sl_in
+            isx, isz = max(0.3, ix1 - ix0), max(0.3, iz1 - iz0)
             if sub_fl >= 2 and stair_void is not None:
                 vx, vz, vw, vd = stair_void
                 vx0, vx1 = vx - vw * 0.5, vx + vw * 0.5
                 vz0, vz1 = vz - vd * 0.5, vz + vd * 0.5
-                if vx0 > x0 + 0.35 and vx1 < x1 - 0.35 and vz0 > z0 + 0.35 and vz1 < z1 - 0.35:
+                if vx0 > ix0 + 0.35 and vx1 < ix1 - 0.35 and vz0 > iz0 + 0.35 and vz1 < iz1 - 0.35:
                     # 4 surrounding floor slab strips leaving a clean open stairwell
-                    out.append(_box("slab", "slab", (x0 + vx0) * 0.5, sub_y0, cz, vx0 - x0, slab_h, sz, floor=sub_fl))
-                    out.append(_box("slab", "slab", (vx1 + x1) * 0.5, sub_y0, cz, x1 - vx1, slab_h, sz, floor=sub_fl))
-                    out.append(_box("slab", "slab", (vx0 + vx1) * 0.5, sub_y0, (z0 + vz0) * 0.5, vx1 - vx0, slab_h, vz0 - z0, floor=sub_fl))
-                    out.append(_box("slab", "slab", (vx0 + vx1) * 0.5, sub_y0, (vz1 + z1) * 0.5, vx1 - vx0, slab_h, z1 - vz1, floor=sub_fl))
+                    out.append(_box("slab", "slab", (ix0 + vx0) * 0.5, sub_y0, cz, vx0 - ix0, slab_h, isz, floor=sub_fl, tag="structural_floor_slab"))
+                    out.append(_box("slab", "slab", (vx1 + ix1) * 0.5, sub_y0, cz, ix1 - vx1, slab_h, isz, floor=sub_fl, tag="structural_floor_slab"))
+                    out.append(_box("slab", "slab", (vx0 + vx1) * 0.5, sub_y0, (iz0 + vz0) * 0.5, vx1 - vx0, slab_h, vz0 - iz0, floor=sub_fl, tag="structural_floor_slab"))
+                    out.append(_box("slab", "slab", (vx0 + vx1) * 0.5, sub_y0, (vz1 + iz1) * 0.5, vx1 - vx0, slab_h, iz1 - vz1, floor=sub_fl, tag="structural_floor_slab"))
                 else:
-                    out.append(_box("slab", "slab", cx, sub_y0, cz, sx, slab_h, sz, floor=sub_fl))
+                    out.append(_box("slab", "slab", cx, sub_y0, cz, isx, slab_h, isz, floor=sub_fl, tag="structural_floor_slab"))
             else:
-                out.append(_box("slab", "slab", cx, sub_y0, cz, sx, slab_h, sz, floor=sub_fl))
+                out.append(_box("slab", "slab", cx, sub_y0, cz, isx, slab_h, isz, floor=sub_fl, tag="structural_floor_slab"))
 
             # Collect intersecting archetype front openings
             front_ops: list[tuple[float, float, float, float]] = []
@@ -2529,9 +2544,9 @@ def _hollowize_building_volumes(
                     tag="interior_partition",
                 )
                 # Interior wood doorway frame leaf ajar slightly
-                out.append(_box("door", "wood", door_cx - door_w * 0.46, sub_y0 + slab_h, part_z, 0.06, door_h, 0.13, floor=sub_fl))
-                out.append(_box("door", "wood", door_cx + door_w * 0.46, sub_y0 + slab_h, part_z, 0.06, door_h, 0.13, floor=sub_fl))
-                out.append(_box("door", "wood", door_cx, sub_y0 + slab_h + door_h - 0.06, part_z, door_w, 0.06, 0.13, floor=sub_fl))
+                out.append(_box("door", "wood", door_cx - door_w * 0.46, sub_y0 + slab_h, part_z, 0.06, door_h, 0.13, floor=sub_fl, tag="interior_partition"))
+                out.append(_box("door", "wood", door_cx + door_w * 0.46, sub_y0 + slab_h, part_z, 0.06, door_h, 0.13, floor=sub_fl, tag="interior_partition"))
+                out.append(_box("door", "wood", door_cx, sub_y0 + slab_h + door_h - 0.06, part_z, door_w, 0.06, 0.13, floor=sub_fl, tag="interior_partition"))
 
                 # Compact WC enclosure in back-right corner
                 wc_w, wc_d = 1.65, 1.75
@@ -2678,6 +2693,146 @@ def _add_interior_bim_contents(
                 elems.append(_box("interior", "wood", cx + sx * 0.18, fy + 0.68, cz - sz * 0.02, 0.98, 0.05, 0.52, floor=f, intrinsic=True, color_hex="#8C6445", tag="study_desk_top"))
                 elems.append(_box("interior", "frame", cx + sx * 0.18 - 0.42, fy, cz - sz * 0.02, 0.06, 0.68, 0.46, floor=f, intrinsic=True, color_hex="#282C32", tag="study_leg_l"))
                 elems.append(_box("interior", "frame", cx + sx * 0.18 + 0.42, fy, cz - sz * 0.02, 0.06, 0.68, 0.46, floor=f, intrinsic=True, color_hex="#282C32", tag="study_leg_r"))
+
+
+def _project_spec_fixtures_to_blueprint_3d(
+    elems: list[dict[str, Any]],
+    spec: dict[str, Any],
+    bim_transform: dict[str, Any],
+    storeys: list[dict[str, Any]],
+    storey_heights_m: list[float] | None,
+    floor_h: float,
+    floors: int,
+) -> None:
+    """Project `spec['fixtures']` 1-to-1 into `blueprint_3d` elements so 2D, 3D Iso, Main 3D & IFC4 share identical objects."""
+    from . import bim_families
+
+    hab_fixtures = [
+        fx for fx in (spec.get("fixtures") or [])
+        if isinstance(fx, dict)
+        and str(fx.get("storey_id") or "").upper() != "ROOF"
+        and isinstance(fx.get("pos_mm"), list)
+        and len(fx["pos_mm"]) >= 2
+        and not str(fx.get("sku") or "").upper().startswith("LIGHT-")
+    ]
+    if not hab_fixtures:
+        return
+
+    # Replace synthetic template interior placeholders with real spec["fixtures"] objects
+    elems[:] = [e for e in elems if e.get("partId") != "interior"]
+
+    st_idx_map = {s.get("id"): idx + 1 for idx, s in enumerate(storeys)}
+    src_span_x = max(0.5, float(bim_transform["srcMaxX"]) - float(bim_transform["srcMinX"]))
+    src_span_y = max(0.5, float(bim_transform["srcMaxY"]) - float(bim_transform["srcMinY"]))
+    src_mid_x = (float(bim_transform["srcMinX"]) + float(bim_transform["srcMaxX"])) * 0.5
+    src_mid_y = (float(bim_transform["srcMinY"]) + float(bim_transform["srcMaxY"])) * 0.5
+    sx_r = float(bim_transform["dstWidth"]) / src_span_x
+    sz_r = float(bim_transform["dstDepth"]) / src_span_y
+    pl_y = float(bim_transform["plinthY"])
+
+    for fx in hab_fixtures:
+        fl_n = st_idx_map.get(fx.get("storey_id"), 1)
+        if not (1 <= fl_n <= floors):
+            continue
+        fam = bim_families.get_family(str(fx.get("sku") or ""))
+        sub = str(fx.get("subtype") or fam["subtype"]).lower()
+        bb = bim_families.fixture_bbox_mm(fx)
+        w_m = max(0.25, bb[0] / 1000.0)
+        d_m = max(0.25, bb[1] / 1000.0)
+        h_m = max(0.35, bb[2] / 1000.0)
+
+        xm = float(fx["pos_mm"][0]) / 1000.0
+        ym = float(fx["pos_mm"][1]) / 1000.0
+        wx = float(bim_transform["dstCenterX"]) + (xm - src_mid_x) * sx_r
+        wz = float(bim_transform["dstCenterZ"]) + (src_mid_y - ym) * sz_r
+        y_base = (pl_y + sum(storey_heights_m[: fl_n - 1])) if storey_heights_m else (pl_y + (fl_n - 1) * floor_h)
+        fy = y_base + 0.16
+
+        rot_deg = float(fx.get("rot_deg") or 0.0)
+        rad = math.radians(rot_deg)
+        ca, sa = math.cos(rad), math.sin(rad)
+        rot_y = -rad if abs(rad) > 1e-4 else 0.0
+
+        def _emit(
+            mat_k: str,
+            lx: float,
+            ly0: float,
+            lz: float,
+            bsx: float,
+            bsy: float,
+            bsz: float,
+            *,
+            color_hex: str | None = None,
+            tag: str | None = None,
+        ) -> None:
+            rx = wx + (lx * ca - lz * sa)
+            rz = wz + (lx * sa + lz * ca)
+            el = _box(
+                "interior",
+                mat_k,
+                rx,
+                fy + ly0,
+                rz,
+                bsx,
+                bsy,
+                bsz,
+                floor=fl_n,
+                rot_y=rot_y,
+                intrinsic=True,
+                color_hex=color_hex,
+                tag=tag or f"fx_{sub}",
+            )
+            el["fixtureId"] = fx["id"]
+            el["sku"] = fx.get("sku")
+            el["subtype"] = sub
+            elems.append(el)
+
+        if sub == "toilet":
+            _emit("cornice", 0.0, 0.0, 0.08, min(0.38, w_m), 0.39, max(0.36, d_m * 0.72), color_hex="#F5F5F4", tag="wc_toilet_bowl")
+            _emit("cornice", 0.0, 0.36, -d_m * 0.32, min(0.38, w_m), 0.38, 0.18, color_hex="#F5F5F4", tag="wc_toilet_cistern")
+        elif sub == "basin":
+            _emit("wood", 0.0, 0.42, 0.0, w_m, 0.30, max(0.36, d_m * 0.88), color_hex="#8E6849", tag="wc_vanity")
+            _emit("cornice", 0.0, 0.72, 0.0, w_m * 0.80, 0.11, d_m * 0.72, color_hex="#FAFAFA", tag="wc_basin")
+            _emit("frame", 0.0, 1.02, -d_m * 0.44, w_m * 0.92, 0.74, 0.03, color_hex="#262A30", tag="wc_mirror")
+        elif sub == "shower":
+            _emit("stone", 0.0, 0.0, 0.0, w_m, 0.05, d_m, color_hex="#E2E8F0", tag="wc_shower_tray")
+            _emit("glass", 0.0, 0.05, d_m * 0.48, w_m, 2.05, 0.02, tag="wc_shower_glass")
+        elif sub in ("bed", "bed_single"):
+            _emit("wood", 0.0, 0.0, 0.0, w_m, 0.24, d_m, color_hex="#8C6445", tag="bed_platform")
+            _emit("cornice", 0.0, 0.24, 0.02, w_m - 0.08, 0.20, d_m - 0.12, color_hex="#F7F5F0", tag="bed_mattress")
+            _emit("wood", 0.0, 0.44, d_m * 0.18, w_m - 0.06, 0.05, d_m * 0.50, color_hex="#9A7B5C", tag="bed_blanket")
+            _emit("wood", 0.0, 0.24, -d_m * 0.5 + 0.05, w_m, 0.72, 0.09, color_hex="#735138", tag="bed_headboard")
+        elif sub == "wardrobe":
+            _emit("wood", 0.0, 0.0, 0.0, w_m, min(2.4, h_m), d_m, color_hex="#B59574", tag="wardrobe_body")
+            _emit("frame", 0.0, 0.08, d_m * 0.5 + 0.01, 0.03, min(2.2, h_m - 0.15), 0.02, color_hex="#262A30", tag="wardrobe_trim")
+        elif sub == "sofa":
+            _emit("wood", 0.0, 0.0, 0.0, w_m, 0.16, d_m, color_hex="#7A5638", tag="sofa_base")
+            _emit("cornice", 0.0, 0.16, 0.05, w_m - 0.16, 0.24, d_m * 0.78, color_hex="#E8E2D7", tag="sofa_seat")
+            _emit("cornice", 0.0, 0.36, -d_m * 0.36, w_m - 0.06, 0.36, max(0.18, d_m * 0.22), color_hex="#DFD8CB", tag="sofa_back")
+        elif sub == "dining":
+            _emit("wood", 0.0, 0.68, 0.0, w_m, 0.06, d_m, color_hex="#9B724B", tag="dining_top")
+            _emit("frame", -w_m * 0.38, 0.0, -d_m * 0.34, 0.06, 0.68, 0.06, color_hex="#25292E", tag="dining_leg")
+            _emit("frame", w_m * 0.38, 0.0, -d_m * 0.34, 0.06, 0.68, 0.06, color_hex="#25292E", tag="dining_leg")
+            _emit("frame", -w_m * 0.38, 0.0, d_m * 0.34, 0.06, 0.68, 0.06, color_hex="#25292E", tag="dining_leg")
+            _emit("frame", w_m * 0.38, 0.0, d_m * 0.34, 0.06, 0.68, 0.06, color_hex="#25292E", tag="dining_leg")
+        elif sub == "kitchen":
+            _emit("wood", 0.0, 0.0, 0.0, w_m, 0.82, d_m, color_hex="#7B593E", tag="kitchen_lower")
+            _emit("stone", 0.0, 0.82, 0.0, w_m + 0.02, 0.06, d_m + 0.02, color_hex="#EDEAE4", tag="kitchen_counter")
+            _emit("frame", -w_m * 0.24, 0.88, 0.0, min(0.56, w_m * 0.28), 0.04, min(0.42, d_m * 0.7), color_hex="#8D959E", tag="kitchen_sink")
+            _emit("frame", w_m * 0.24, 0.88, 0.0, min(0.62, w_m * 0.30), 0.03, min(0.44, d_m * 0.72), color_hex="#1D2228", tag="kitchen_hob")
+            _emit("wood", 0.0, 1.48, -d_m * 0.16, w_m, 0.62, min(0.36, d_m * 0.65), color_hex="#C8B69F", tag="kitchen_upper")
+            _emit("emissive", 0.0, 1.45, -d_m * 0.06, w_m * 0.86, 0.03, 0.04, color_hex="#FFE2B0", tag="kitchen_led")
+        elif sub == "desk":
+            _emit("wood", 0.0, 0.70, 0.0, w_m, 0.05, d_m, color_hex="#8C6445", tag="desk_top")
+            _emit("frame", -w_m * 0.42, 0.0, 0.0, 0.06, 0.70, d_m * 0.82, color_hex="#282C32", tag="desk_leg_l")
+            _emit("frame", w_m * 0.42, 0.0, 0.0, 0.06, 0.70, d_m * 0.82, color_hex="#282C32", tag="desk_leg_r")
+        elif sub == "tv_console":
+            _emit("wood", 0.0, 0.08, 0.0, w_m, 0.44, d_m, color_hex="#6D4B32", tag="tv_console")
+            _emit("frame", 0.0, 0.68, -d_m * 0.25, min(1.6, w_m * 0.7), 0.82, 0.05, color_hex="#1D2228", tag="tv_screen")
+        elif sub == "altar":
+            _emit("wood", 0.0, 0.0, 0.0, w_m, 1.25, d_m, color_hex="#6A3E24", tag="altar_table")
+        else:
+            _emit("wood", 0.0, 0.0, 0.0, w_m, min(1.8, h_m), d_m, color_hex="#A38365", tag="cabinet_body")
 
 
 def _build_bim_alignment_and_extras(
@@ -2909,6 +3064,86 @@ def _seal_vertical_gaps(elems: list[dict[str, Any]], floors: int) -> None:
         for el in elems:
             if int(el.get("floor") or 1) >= 99 and isinstance(el.get("pos"), list) and len(el["pos"]) >= 2:
                 el["pos"][1] = round(float(el["pos"][1]) - roof_gap, 4)
+
+
+def sanitize_coplanar_seams(elems: list[dict[str, Any]]) -> int:
+    """Eliminate coplanar outer-face Z-fighting between slabs & exterior walls and remove duplicate canopies."""
+    fixed = 0
+    ext_walls = [
+        e for e in elems
+        if e.get("partId") == "wall"
+        and e.get("tag") not in ("interior_partition", "left_blade_fin", "party_wall")
+        and isinstance(e.get("pos"), list) and isinstance(e.get("size"), list)
+        and len(e["pos"]) >= 3 and len(e["size"]) >= 3
+    ]
+    for sl in elems:
+        if sl.get("partId") != "slab" or sl.get("tag") == "balcony_cantilever_slab":
+            continue
+        if int(sl.get("floor") or 1) >= 99 or str(sl.get("kind") or "box") != "box":
+            continue
+        sp, ss = sl.get("pos"), sl.get("size")
+        if not isinstance(sp, list) or not isinstance(ss, list) or len(sp) < 3 or len(ss) < 3:
+            continue
+        sx0, sx1 = float(sp[0]) - float(ss[0]) * 0.5, float(sp[0]) + float(ss[0]) * 0.5
+        sy0, sy1 = float(sp[1]) - float(ss[1]) * 0.5, float(sp[1]) + float(ss[1]) * 0.5
+        sz0, sz1 = float(sp[2]) - float(ss[2]) * 0.5, float(sp[2]) + float(ss[2]) * 0.5
+        if sx1 - sx0 < 0.5 or sz1 - sz0 < 0.5:
+            continue
+        nsx0, nsx1, nsz0, nsz1 = sx0, sx1, sz0, sz1
+        for wl in ext_walls:
+            wp, ws = wl["pos"], wl["size"]
+            wy0, wy1 = float(wp[1]) - float(ws[1]) * 0.5, float(wp[1]) + float(ws[1]) * 0.5
+            if min(sy1, wy1) - max(sy0, wy0) <= 0.01:
+                continue
+            wx0, wx1 = float(wp[0]) - float(ws[0]) * 0.5, float(wp[0]) + float(ws[0]) * 0.5
+            wz0, wz1 = float(wp[2]) - float(ws[2]) * 0.5, float(wp[2]) + float(ws[2]) * 0.5
+            if min(sz1, wz1) - max(sz0, wz0) > 0.25:
+                if abs(sx0 - wx0) < 0.025 and (nsx1 - (wx0 + 0.04)) >= 0.35:
+                    nsx0 = max(nsx0, wx0 + 0.04)
+                if abs(sx1 - wx1) < 0.025 and ((wx1 - 0.04) - nsx0) >= 0.35:
+                    nsx1 = min(nsx1, wx1 - 0.04)
+            if min(sx1, wx1) - max(sx0, wx0) > 0.25:
+                if abs(sz0 - wz0) < 0.025 and (nsz1 - (wz0 + 0.04)) >= 0.35:
+                    nsz0 = max(nsz0, wz0 + 0.04)
+                if abs(sz1 - wz1) < 0.025 and ((wz1 - 0.04) - nsz0) >= 0.35:
+                    nsz1 = min(nsz1, wz1 - 0.04)
+        if (nsx0 != sx0 or nsx1 != sx1 or nsz0 != sz0 or nsz1 != sz1) and (nsx1 - nsx0) >= 0.3 and (nsz1 - nsz0) >= 0.3:
+            sp[0] = round((nsx0 + nsx1) * 0.5, 4)
+            ss[0] = round(nsx1 - nsx0, 4)
+            sp[2] = round((nsz0 + nsz1) * 0.5, 4)
+            ss[2] = round(nsz1 - nsz0, 4)
+            fixed += 1
+
+    # Deduplicate overlapping same-floor canopies/soffits whose 3D AABBs intersect > 40%
+    seen_canopies: list[tuple[int, str, float, float, float, float, float, float]] = []
+    deduped: list[dict[str, Any]] = []
+    for el in elems:
+        tag = str(el.get("tag") or "")
+        if tag in ("cantilever_slab", "wood_soffit") and isinstance(el.get("pos"), list) and isinstance(el.get("size"), list) and len(el["pos"]) >= 3 and len(el["size"]) >= 3:
+            fl = int(el.get("floor") or 1)
+            px, py, pz = [float(v) for v in el["pos"][:3]]
+            sx, sy, sz = [float(v) for v in el["size"][:3]]
+            a0 = (fl, tag, px - sx * 0.5, px + sx * 0.5, py - sy * 0.5, py + sy * 0.5, pz - sz * 0.5, pz + sz * 0.5)
+            vol = max(1e-6, sx * sy * sz)
+            is_dup = False
+            for b in seen_canopies:
+                if b[0] != a0[0] or b[1] != a0[1]:
+                    continue
+                ox = max(0.0, min(a0[3], b[3]) - max(a0[2], b[2]))
+                oy = max(0.0, min(a0[5], b[5]) - max(a0[4], b[4]))
+                oz = max(0.0, min(a0[7], b[7]) - max(a0[6], b[6]))
+                b_vol = max(1e-6, (b[3] - b[2]) * (b[5] - b[4]) * (b[7] - b[6]))
+                if (ox * oy * oz) / min(vol, b_vol) > 0.40:
+                    is_dup = True
+                    fixed += 1
+                    break
+            if is_dup:
+                continue
+            seen_canopies.append(a0)
+        deduped.append(el)
+    if len(deduped) != len(elems):
+        elems[:] = deduped
+    return fixed
 
 
 def compile_template_3d_blueprint(
@@ -3254,11 +3489,15 @@ def compile_template_3d_blueprint(
             y_base = pl_y + sum(storey_heights_m[: fl_n - 1]) if storey_heights_m else (pl_y + (fl_n - 1) * floor_h)
             th_m = max(0.08, float(iw.get("thickness_mm") or 110) / 1000.0)
             if abs(wz2 - wz1) >= abs(wx2 - wx1):
-                elems.append(_box("wall", "wall", (wx1 + wx2) * 0.5, y_base + 0.16, (wz1 + wz2) * 0.5, th_m, max(1.8, fh_cur - 0.18), seg_l, floor=fl_n, tag="interior_partition"))
+                elems.append(_box("wall", "wall", (wx1 + wx2) * 0.5, y_base + 0.16, (wz1 + wz2) * 0.5, th_m, max(1.8, fh_cur - 0.34), seg_l, floor=fl_n, tag="interior_partition"))
             else:
-                elems.append(_box("wall", "wall", (wx1 + wx2) * 0.5, y_base + 0.16, (wz1 + wz2) * 0.5, seg_l, max(1.8, fh_cur - 0.18), th_m, floor=fl_n, tag="interior_partition"))
+                elems.append(_box("wall", "wall", (wx1 + wx2) * 0.5, y_base + 0.16, (wz1 + wz2) * 0.5, seg_l, max(1.8, fh_cur - 0.34), th_m, floor=fl_n, tag="interior_partition"))
+
+    # Project canonical spec["fixtures"] 1-to-1 into blueprint_3d so 2D, 3D Iso, Main 3D & IFC4 share the exact same objects
+    _project_spec_fixtures_to_blueprint_3d(elems, spec, bim_transform, storeys, storey_heights_m, floor_h, floors)
 
     _seal_vertical_gaps(elems, floors)
+    sanitize_coplanar_seams(elems)
     bounds = _compute_bounds(elems)
     span_x = bounds["max"][0] - bounds["min"][0]
     span_y = bounds["max"][1] - bounds["min"][1]
@@ -3735,6 +3974,25 @@ def refresh_spec_blueprint_3d(spec: dict[str, Any]) -> dict[str, Any]:
     spec["template_3d_context"] = ctx
     sync_facade_plan_to_bim_spec(spec)
     spec["blueprint_3d"] = compile_template_3d_blueprint(spec, ctx)
+    if isinstance(spec.get("facade_grammar"), dict) and (
+        spec["facade_grammar"].get("primitives") or spec["facade_grammar"].get("roof")
+    ):
+        from . import facade_grammar
+
+        compiled_fg = facade_grammar.compile_facade_grammar_to_spec(spec, spec["facade_grammar"])
+        for k_fg in ("blueprint_3d", "palette", "lighting_and_atmosphere", "facade_grammar", "exterior_config"):
+            if k_fg in compiled_fg:
+                spec[k_fg] = compiled_fg[k_fg]
+    from . import scene_3d_auditor
+
+    audit_rep = scene_3d_auditor.audit_3d_scene(spec, auto_sanitize=True)
+    if isinstance(spec.get("blueprint_3d"), dict):
+        spec["blueprint_3d"]["audit3d"] = {
+            "ok": audit_rep["ok"],
+            "errorCount": audit_rep["errorCount"],
+            "warningCount": audit_rep["warningCount"],
+            "sanitizedCount": audit_rep["sanitizedCount"],
+        }
     sync_blueprint_qto_elements(spec, spec["blueprint_3d"])
     return spec
 

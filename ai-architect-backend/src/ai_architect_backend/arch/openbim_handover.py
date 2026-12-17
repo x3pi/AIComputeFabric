@@ -355,22 +355,28 @@ def export_technical_submittal_pdf(
         c.drawString(185, y_pos, clean_v[:90])
         return y_pos - 14
 
-    y = _section_heading("1. THÔNG SỐ QUY HOẠCH & CHỈ TIÊU DIỆN TÍCH (TCVN 5671:2012)", y)
+    y = _section_heading("1. THÔNG SỐ QUY HOẠCH & CHỈ TIÊU DIỆN TÍCH (TCVN 5671:2012 & QCVN 01:2021)", y)
     gfa = areas.get("gross_floor_area_m2") or "—"
     nfa = areas.get("net_usable_indoor_m2") or "—"
     site_a = areas.get("site_area_m2") or round(w_m * d_m, 2)
+    pc_sub = site.get("planning_compliance") or {}
+    lot_form = "Đa giác / VN-2000" if site.get("cadastral") else ("Đất không vuông" if site.get("is_irregular_lot") else "Chữ nhật")
     y = _kv_line("Tên công trình:", proj_name, y)
-    y = _kv_line("Kích thước lô đất:", f"Rộng {w_m:.2f} m × Dài {d_m:.2f} m (Tổng {site_a} m²) · Lùi trước {front_sb_m:.2f} m / sau {rear_sb_m:.2f} m", y)
+    y = _kv_line("Lô đất & Quy hoạch:", f"{lot_form} {w_m:.2f} × {d_m:.2f} m (Tổng {site_a} m²) · MĐXD tối đa {pc_sub.get('max_density_pct', 100):.0f}% · Vươn BC ≤ {pc_sub.get('max_balcony_overhang_m', 0):.1f}m", y)
     y = _kv_line("Tổng diện tích sàn (GFA):", f"{gfa} m²  (Sử dụng hữu ích NFA: {nfa} m²)", y)
     y = _kv_line("Chiều cao các tầng:", ", ".join(f"{s['id']} (+{float(s['elevation_mm'])/1000:.2f}m, H={float(s['height_mm'])/1000:.2f}m)" for s in non_roof[:5]), y)
     y = _kv_line("Hệ mái & độ dốc:", f"{spec.get('roof_type') or sync_p.get('roofKind') or 'Mái bằng'} (Độ dốc: {spec.get('roof_slope_pct') or 3}%)", y - 4)
 
-    y = _section_heading("2. GIẢI PHÁP KIẾN TRÚC - KẾT CẤU - CƠ ĐIỆN MEP", y - 6)
-    grade = ((spec.get("structural_presize") or {}).get("assumptions") or {}).get("concrete", "B25")
-    y = _kv_line("Kết cấu chịu lực:", f"Khung cột dầm sàn BTCT cấp bền {grade}; móng đơn/băng sơ bộ theo hồ sơ địa chất.", y)
+    y = _section_heading("2. GIẢI PHÁP KIẾN TRÚC - KẾT CẤU (TCVN 5574:2018) - CƠ ĐIỆN SHOP-DRAWING", y - 6)
+    sdet_sub = spec.get("structural_detailing") or {}
+    esch_sub = spec.get("elec_schedule") or {}
+    grade = sdet_sub.get("concrete_grade") or ((spec.get("structural_presize") or {}).get("assumptions") or {}).get("concrete", "B25")
+    steel_g = sdet_sub.get("steel_grade") or "CB400-V"
+    bbs_st = "ĐÃ DUYỆT BBS" if sdet_sub.get("bbs_approved") else "SƠ BỘ (BBS = Null != 0, chờ KS Kết cấu duyệt)"
+    y = _kv_line("Kết cấu chịu lực:", f"BT {grade}, Thép {steel_g} ({len(sdet_sub.get('column_details') or [])} nhóm cột, {len(sdet_sub.get('beam_details') or [])} nhóm dầm) · {bbs_st}", y)
     y = _kv_line("Vỏ bao che & Hoàn thiện:", "Tường xây gạch tuynel 110/220mm, chống thấm sàn âm WC -50mm vén tường +300mm.", y)
-    y = _kv_line("Hệ thống Điện (ME-02/03):", "Cáp Cu/XLPE/PVC luồn ống cứng âm tường, át-tô-mát chống giật RCBO 30mA, tiếp địa R ≤ 4Ω.", y)
-    y = _kv_line("Hệ thống Nước (ME-01):", "Cấp nước ống PPR chịu áp PN10-PN20; thoát nước uPVC tách trục phân Ø110 & nước xám Ø90.", y - 4)
+    y = _kv_line("Hệ thống Điện (ME-02..04):", f"P_tt = {esch_sub.get('total_calc_kw', 0)} kW ({esch_sub.get('msb_main_breaker', 'MCCB + RCBO 30mA')}), tiếp địa R ≤ 4Ω.", y)
+    y = _kv_line("Hệ thống Nước & Sleeve:", f"PPR/uPVC dốc i=2.0%, {len(spec.get('mep_plumbing_schedule') or [])} đoạn kiểm cao độ IL, {len(spec.get('mep_sleeves') or [])} lỗ mở sleeve.", y - 4)
 
     y = _section_heading("3. TRẠNG THÁI ĐỒNG BỘ 2D <-> 3D <-> OPENBIM IFC4", y - 6)
     passed = (check_data or {}).get("passed")

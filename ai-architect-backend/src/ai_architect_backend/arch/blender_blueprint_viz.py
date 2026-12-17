@@ -289,6 +289,7 @@ def _add_organic_canopy(col, name, cx, cy, cz, rad, h, mat):
     obj.location = _to_b(cx, cy, cz)
     obj.data.materials.append(mat)
     _link_obj(obj, col)
+    return obj
 
 
 def _add_cyl(col, name, cx, cy, cz, rt, rb, h, radial, mat, rot_x=0.0, rot_z=0.0, mat_kind=""):
@@ -313,6 +314,7 @@ def _add_cyl(col, name, cx, cy, cz, rt, rb, h, radial, mat, rot_x=0.0, rot_z=0.0
     obj.rotation_euler = Euler((rot_x, -rot_z, 0.0), "XYZ")
     obj.data.materials.append(mat)
     _link_obj(obj, col)
+    return obj
 
 
 def _add_seg_cyl(col, name, p1_yup, p2_yup, rad, mat):
@@ -332,6 +334,7 @@ def _add_seg_cyl(col, name, p1_yup, p2_yup, rad, mat):
     obj.rotation_euler = dv.normalized().to_track_quat("Z", "Y").to_euler()
     obj.data.materials.append(mat)
     _link_obj(obj, col)
+    return obj
 
 
 def _add_pitched_roof(

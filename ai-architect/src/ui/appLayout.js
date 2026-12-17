@@ -210,6 +210,7 @@ export function mountHomepageLayout(rootEl) {
           <!-- Persistent Interactive 3D AI Design Studio Viewport (mounted once, never destroyed on tool clicks) -->
           <section class="studio-3d-shell" id="studio-3d-shell" aria-label="Không gian thiết kế 3D tương tác" hidden>
             <div class="studio-webgl-mount" id="studio-webgl-mount"></div>
+            <div class="studio-openbim-mount" id="studio-openbim-mount" hidden></div>
 
             <!-- Transparent Direct Pen / Brush Annotation Layer -->
             <canvas class="studio-pen-canvas" id="studio-pen-canvas" aria-label="Lớp bút vẽ chỉnh sửa trực tiếp"></canvas>
@@ -407,6 +408,7 @@ export function mountHomepageLayout(rootEl) {
     wsRightTools: rootEl.querySelector('.ws-right-tools'),
     studio3DShell: rootEl.querySelector('#studio-3d-shell'),
     studioWebglMount: rootEl.querySelector('#studio-webgl-mount'),
+    studioOpenBimMount: rootEl.querySelector('#studio-openbim-mount'),
     studioPenCanvas: rootEl.querySelector('#studio-pen-canvas'),
     studioCompareOverlay: rootEl.querySelector('#studio-compare-overlay'),
     studioCompareBeforeWrap: rootEl.querySelector('#studio-compare-before-wrap'),

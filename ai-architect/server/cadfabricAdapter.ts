@@ -40,6 +40,7 @@ const MIME_MAP: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
+  '.mp4': 'video/mp4',
   '.zip': 'application/zip',
 };
 
@@ -58,6 +59,24 @@ function readJsonSafe<T = any>(filePath: string): T | null {
   } catch {
     return null;
   }
+}
+
+let _cachedBaseCatalogItems: Record<string, any> | null = null;
+function getBaseCatalogItems(): Record<string, any> {
+  if (_cachedBaseCatalogItems) return _cachedBaseCatalogItems;
+  const cands = [
+    path.resolve(process.cwd(), '../ai-architect-backend/src/ai_architect_backend/arch_libraries/catalog/base_catalog.json'),
+    path.resolve(process.cwd(), 'ai-architect-backend/src/ai_architect_backend/arch_libraries/catalog/base_catalog.json'),
+  ];
+  for (const p of cands) {
+    const doc = readJsonSafe<{ items?: Record<string, any> }>(p);
+    if (doc?.items) {
+      _cachedBaseCatalogItems = doc.items;
+      return _cachedBaseCatalogItems;
+    }
+  }
+  _cachedBaseCatalogItems = {};
+  return _cachedBaseCatalogItems;
 }
 
 function readTextSafe(filePath: string, maxChars = 4000): string {
@@ -210,6 +229,8 @@ export function discoverCadFabricProjects(): CadFabricProjectSummary[] {
 
       const id = ent.name;
       const thumbRel = findFirstExisting(dirPath, [
+        `revisions/${latestRev}/sovereign_studio/renders/final_01_hero_front_192spp.png`,
+        `revisions/${latestRev}/sovereign_studio/renders/01_hero_front.png`,
         `revisions/${latestRev}/ai_architect/01_facade_standalone.png`,
         `revisions/${latestRev}/archviz/renders/final/01_facade_shift_lens.png`,
         `revisions/${latestRev}/archviz/renders/photoreal_hero/01_facade_shift_lens.png`,
@@ -217,12 +238,14 @@ export function discoverCadFabricProjects(): CadFabricProjectSummary[] {
         `revisions/${latestRev}/renders/02_axonometric_3d.png`,
       ]);
       const glbRel = findFirstExisting(dirPath, [
+        `revisions/${latestRev}/sovereign_studio/sovereign_scene.glb`,
         `revisions/${latestRev}/ai_architect/building_standalone.glb`,
         `revisions/${latestRev}/build/building_visual_full.glb`,
         `revisions/${latestRev}/build/building.glb`,
       ]);
       const hasArchviz = Boolean(
         findFirstExisting(dirPath, [
+          `revisions/${latestRev}/sovereign_studio/renders/final_01_hero_front_192spp.png`,
           `revisions/${latestRev}/ai_architect/01_facade_standalone.png`,
           `revisions/${latestRev}/archviz/renders/final/01_facade_shift_lens.png`,
           `revisions/${latestRev}/archviz/renders/final/04_shopfront_eyelevel.png`,
@@ -295,17 +318,107 @@ function mapSpaceKindToFloorplanKind(kind: string, name: string): string {
   return 'living';
 }
 
-function mapFixtureSkuToCategory(sku: string): { variant: string; label: string; w: number; h: number } {
+function mapFixtureSkuToCategory(
+  sku: string,
+  fx?: any
+): { variant: string; subtype: string; label: string; w: number; h: number; heightM: number } {
   const s = String(sku || '').toUpperCase();
-  if (s.includes('VIP-ROUND')) return { variant: 'dining', label: 'Bàn tròn VIP 10 ghế', w: 1.8, h: 1.8 };
-  if (s.includes('DINING-TABLE')) return { variant: 'dining', label: 'Bộ bàn ăn 4 ghế', w: 1.4, h: 0.9 };
-  if (s.includes('TEA-LOWTABLE')) return { variant: 'sofa', label: 'Bàn trà thư giãn', w: 1.5, h: 0.9 };
-  if (s.includes('STEAMER-COUNTER')) return { variant: 'kitchen', label: 'Quầy tráng bánh cuốn nóng', w: 2.2, h: 0.85 };
-  if (s.includes('PANTRY') || s.includes('KIT-')) return { variant: 'kitchen', label: 'Khu bếp chế biến Inox', w: 2.0, h: 0.75 };
-  if (s.includes('BASIN') || s.includes('TOILET') || s.includes('SAN-')) {
-    return { variant: 'sanitary', label: s.includes('BASIN') ? 'Lavabo rửa tay' : 'Thiết bị vệ sinh', w: 0.7, h: 0.65 };
+  const catItem = getBaseCatalogItems()[String(sku || '')] || {};
+  const sizeMm = Array.isArray(fx?.size_mm) && fx.size_mm.length >= 3
+    ? fx.size_mm
+    : Array.isArray(catItem.bbox_mm) && catItem.bbox_mm.length >= 3
+    ? catItem.bbox_mm
+    : null;
+
+  let subtype = String(fx?.subtype || '').trim().toLowerCase();
+  let defaultLabel = 'Nội thất';
+  let defW = 1.2;
+  let defH = 0.6;
+  let defZ = 0.75;
+
+  if (s.includes('TOILET')) {
+    subtype = subtype || 'toilet';
+    defaultLabel = 'Bồn cầu 1 khối';
+    defW = 0.39; defH = 0.7; defZ = 0.73;
+  } else if (s.includes('BASIN') || s.includes('LAVABO')) {
+    subtype = subtype || 'basin';
+    defaultLabel = 'Lavabo tủ gương';
+    defW = 0.6; defH = 0.46; defZ = 0.82;
+  } else if (s.includes('SHOWER')) {
+    subtype = subtype || 'shower';
+    defaultLabel = 'Sen tắm đứng';
+    defW = 0.9; defH = 0.9; defZ = 2.1;
+  } else if (s.includes('BED-SINGLE')) {
+    subtype = subtype || 'bed_single';
+    defaultLabel = 'Giường đơn 1.2m';
+    defW = 1.2; defH = 2.0; defZ = 0.9;
+  } else if (s.includes('BED-QUEEN')) {
+    subtype = subtype || 'bed';
+    defaultLabel = 'Giường Queen 1.6m';
+    defW = 1.6; defH = 2.0; defZ = 0.95;
+  } else if (s.includes('BED')) {
+    subtype = subtype || 'bed';
+    defaultLabel = 'Giường đôi 1.8m';
+    defW = 1.8; defH = 2.05; defZ = 0.95;
+  } else if (s.includes('WARDROBE')) {
+    subtype = subtype || 'wardrobe';
+    defaultLabel = s.includes('1600') ? 'Tủ áo 1.6m' : 'Tủ áo 2.4m';
+    defW = s.includes('1600') ? 1.6 : 2.4; defH = 0.6; defZ = 2.4;
+  } else if (s.includes('VIP-ROUND')) {
+    subtype = subtype || 'dining';
+    defaultLabel = 'Bàn tròn VIP 10 ghế';
+    defW = 1.8; defH = 1.8; defZ = 0.76;
+  } else if (s.includes('DINING-TABLE')) {
+    subtype = subtype || 'dining';
+    defaultLabel = s.includes('8SEAT') ? 'Bàn ăn 8 ghế' : 'Bàn ăn 4 ghế';
+    defW = s.includes('8SEAT') ? 2.2 : 1.2; defH = s.includes('8SEAT') ? 0.95 : 0.75; defZ = 0.75;
+  } else if (s.includes('TEA-LOWTABLE')) {
+    subtype = subtype || 'sofa';
+    defaultLabel = 'Bộ bàn trà 6 chỗ';
+    defW = 1.6; defH = 0.85; defZ = 0.68;
+  } else if (s.includes('SOFA') || s.includes('LOBBY-LOUNGE')) {
+    subtype = subtype || 'sofa';
+    defaultLabel = 'Sofa phòng khách';
+    defW = 2.6; defH = 1.65; defZ = 0.82;
+  } else if (s.includes('STEAMER-COUNTER')) {
+    subtype = subtype || 'kitchen';
+    defaultLabel = 'Quầy bếp Inox 2.2m';
+    defW = 2.2; defH = 0.75; defZ = 0.85;
+  } else if (s.includes('ISLAND')) {
+    subtype = subtype || 'kitchen';
+    defaultLabel = 'Đảo bếp 2.2m';
+    defW = 2.2; defH = 0.9; defZ = 0.88;
+  } else if (s.includes('PANTRY') || s.includes('KIT-')) {
+    subtype = subtype || 'kitchen';
+    defaultLabel = 'Tủ bếp 2.8m';
+    defW = 2.8; defH = 0.6; defZ = 0.86;
+  } else if (s.includes('DESK') || s.includes('MEETING')) {
+    subtype = subtype || 'desk';
+    defaultLabel = s.includes('1200') ? 'Bàn làm việc 1.2m' : 'Bàn làm việc';
+    defW = 1.2; defH = 0.6; defZ = 0.75;
+  } else if (s.includes('TV-')) {
+    subtype = subtype || 'tv_console';
+    defaultLabel = 'Kệ TV 2.8m';
+    defW = 2.8; defH = 0.42; defZ = 0.52;
+  } else if (s.includes('ALTAR')) {
+    subtype = subtype || 'altar';
+    defaultLabel = 'Án gian thờ';
+    defW = 1.75; defH = 0.81; defZ = 1.27;
+  } else if (s.includes('ARMCHAIR')) {
+    subtype = subtype || 'armchair';
+    defaultLabel = 'Ghế đọc sách';
+    defW = 0.82; defH = 0.84; defZ = 0.82;
+  } else {
+    subtype = subtype || 'cabinet';
+    defaultLabel = String(fx?.label || fx?.name || 'Tủ / Kệ nội thất');
   }
-  return { variant: 'cabinet', label: 'Nội thất chuyên dụng', w: 1.2, h: 0.6 };
+
+  const w = sizeMm ? round2(Math.max(0.25, Number(sizeMm[0]) / 1000)) : defW;
+  const h = sizeMm ? round2(Math.max(0.25, Number(sizeMm[1]) / 1000)) : defH;
+  const heightM = sizeMm ? round2(Math.max(0.3, Number(sizeMm[2]) / 1000)) : defZ;
+  const label = String(fx?.label || fx?.name || defaultLabel);
+
+  return { variant: subtype, subtype, label, w, h, heightM };
 }
 
 function buildMappedFloorplan(spec: any, projectId: string, rev: string, areas: any) {
@@ -426,21 +539,56 @@ function buildMappedFloorplan(spec: any, projectId: string, rev: string, areas: 
       };
     });
 
+    const roomById = new Map<string, any>();
+    rooms.forEach((r: any) => {
+      if (r?.id) roomById.set(r.id, r);
+    });
+
     const furniture = (spec.fixtures || [])
-      .filter((fx: any) => fx.storey_id === storeyId && Array.isArray(fx.pos_mm))
+      .filter((fx: any) => {
+        if (fx.storey_id !== storeyId || !Array.isArray(fx.pos_mm)) return false;
+        const skuU = String(fx.sku || '').toUpperCase();
+        if (skuU.startsWith('LIGHT-') || skuU.startsWith('MEP-')) return false;
+        return true;
+      })
       .map((fx: any) => {
-        const meta = mapFixtureSkuToCategory(fx.sku);
-        const cx = fx.pos_mm[0] / 1000;
-        const cy = siteL - fx.pos_mm[1] / 1000;
+        const meta = mapFixtureSkuToCategory(fx.sku, fx);
+        const rotDeg = Number(fx.rot_deg) || 0;
+        const swapRot = Math.abs(rotDeg) % 180 === 90;
+        const effW = swapRot ? meta.h : meta.w;
+        const effH = swapRot ? meta.w : meta.h;
+        let cx = fx.pos_mm[0] / 1000;
+        let cy = siteL - fx.pos_mm[1] / 1000;
+        const hostRoom = fx.space_id ? roomById.get(fx.space_id) : null;
+        if (hostRoom) {
+          const rPad = 0.04;
+          const minCx = hostRoom.x + effW / 2 + rPad;
+          const maxCx = hostRoom.x + hostRoom.w - effW / 2 - rPad;
+          const minCy = hostRoom.y + effH / 2 + rPad;
+          const maxCy = hostRoom.y + hostRoom.h - effH / 2 - rPad;
+          if (minCx <= maxCx) cx = clamp(cx, minCx, maxCx);
+          else cx = clamp(cx, hostRoom.x + 0.1, hostRoom.x + hostRoom.w - 0.1);
+          if (minCy <= maxCy) cy = clamp(cy, minCy, maxCy);
+          else cy = clamp(cy, hostRoom.y + 0.1, hostRoom.y + hostRoom.h - 0.1);
+        } else {
+          cx = clamp(cx, effW / 2 + 0.05, Math.max(effW / 2 + 0.05, siteW - effW / 2 - 0.05));
+          cy = clamp(cy, effH / 2 + 0.05, Math.max(effH / 2 + 0.05, siteL - effH / 2 - 0.05));
+        }
         return {
           id: fx.id,
+          ifcGuid: fx.ifc_guid || undefined,
+          sku: fx.sku || undefined,
+          roomId: fx.space_id || undefined,
           variant: meta.variant,
+          subtype: meta.subtype,
           label: meta.label,
-          x: clamp(round2(cx - meta.w / 2), 0.1, Math.max(0.2, siteW - meta.w - 0.1)),
-          y: clamp(round2(cy - meta.h / 2), 0.1, Math.max(0.2, siteL - meta.h - 0.1)),
+          dimsLabel: `${meta.w.toFixed(2)}×${meta.h.toFixed(2)}m`,
+          x: round2(cx - meta.w / 2),
+          y: round2(cy - meta.h / 2),
           w: meta.w,
           h: meta.h,
-          rotation: Number(fx.rot_deg) || 0,
+          heightM: meta.heightM,
+          rotation: rotDeg,
         };
       });
 
@@ -681,13 +829,22 @@ function buildCadModel(spec: any) {
     rectM: (sh.rect_mm || [200, 8150, 500, 350]).map((v: number) => round2(v / 1000)),
   }));
 
+  const r3 = (v: number) => Math.round((Number(v || 0) / 1000) * 1000) / 1000;
   const mepRuns = (spec.mep_runs || []).map((r: any) => ({
     id: r.id,
     storeyId: r.storey_id,
     system: r.system,
-    diameterM: Math.max(0.025, round2((r.diameter_mm || 40) / 1000)),
-    startM: (r.start_mm || [0, 0, 0]).map((v: number) => round2(v / 1000)),
-    endM: (r.end_mm || [0, 0, 1000]).map((v: number) => round2(v / 1000)),
+    diameterM: Math.max(0.02, r3(r.diameter_mm || 40)),
+    startM: (r.start_mm || [0, 0, 0]).map((v: number) => r3(v)),
+    endM: (r.end_mm || [0, 0, 1000]).map((v: number) => r3(v)),
+  }));
+
+  const mepFittings = (spec.mep_fittings || []).map((ft: any) => ({
+    id: ft.id,
+    storeyId: ft.storey_id,
+    system: ft.system,
+    kind: ft.kind,
+    posM: (ft.pos_mm || [0, 0, 0]).map((v: number) => r3(v)),
   }));
 
   const elecPanels = (spec.elec_panels || []).map((ep: any) => ({
@@ -718,6 +875,56 @@ function buildCadModel(spec: any) {
     posM: (d.pos_mm || [0, 0, 0]).map((v: number) => round2(v / 1000)),
     powerW: Number(d.power_w) || 0,
   }));
+
+  const mepEquipment = (spec.mep_equipment || []).map((eq: any) => ({
+    id: eq.id,
+    kind: eq.kind,
+    storeyId: eq.storey_id,
+    label: eq.label || eq.kind,
+    description: eq.description || '',
+    posM: (eq.pos_mm || [0, 0, 0]).map((v: number) => r3(v)),
+    sizeM: (eq.size_mm || [600, 600, 600]).map((v: number) => r3(v)),
+    portsM: eq.ports_mm
+      ? Object.fromEntries(
+          Object.entries(eq.ports_mm).map(([pk, pv]: [string, any]) => [
+            pk,
+            Array.isArray(pv) ? pv.map((v: number) => r3(v)) : [0, 0, 0],
+          ])
+        )
+      : undefined,
+    specs: eq.specs || {},
+  }));
+
+  const classifyWetKind = (sku: string): string | null => {
+    const u = String(sku || '').toUpperCase();
+    if (u.includes('SHOWER-GLASS-PARTITION') || u.includes('ISLAND-WATERFALL')) return null;
+    if (u.includes('TOILET')) return 'TOILET';
+    if (u.includes('BASIN') || u.includes('LAVABO')) return 'BASIN';
+    if (u.includes('SHOWER')) return 'SHOWER';
+    if (u.includes('BATHTUB') || u.includes('TUB')) return 'BATHTUB';
+    if (u.includes('KIT-') && (u.includes('CABINET') || u.includes('PANTRY') || u.includes('STEAMER') || u.includes('SINK'))) return 'KITCHEN';
+    if (u.includes('WASH') || u.includes('LAUNDRY')) return 'LAUNDRY';
+    return null;
+  };
+  const wetFixtures = (spec.fixtures || [])
+    .map((fx: any) => {
+      const kind = classifyWetKind(fx.sku || '');
+      if (!kind) return null;
+      const elevM = storeyElevMap.get(fx.storey_id) ?? 0;
+      const pmm = fx.pos_mm || [0, 0, 0];
+      const smm = Array.isArray(fx.size_mm) && fx.size_mm.length === 3 ? fx.size_mm : [600, 600, 800];
+      return {
+        id: fx.id,
+        storeyId: fx.storey_id,
+        spaceId: fx.space_id || '',
+        sku: fx.sku,
+        kind,
+        posM: [r3(pmm[0]), r3(pmm[1]), Math.round(elevM * 1000) / 1000],
+        sizeM: [r3(smm[0]), r3(smm[1]), r3(smm[2])],
+        rotDeg: Number(fx.rot_deg) || 0,
+      };
+    })
+    .filter(Boolean);
 
   const subsystemRuns = (spec.subsystem_runs || []).map((r: any) => ({
     id: r.id,
@@ -772,12 +979,23 @@ function buildCadModel(spec: any) {
     beams,
     mepShafts,
     mepRuns,
+    mepFittings,
+    mepEquipment,
+    wetFixtures,
+    mepWaterSystem: spec.mep_water_system || null,
+    mepSleeves: spec.mep_sleeves || [],
     elecPanels,
     elecRuns,
     elecDevices,
+    elecSchedule: spec.elec_schedule || null,
+    elecElv: spec.elec_elv || null,
+    structuralDetailing: spec.structural_detailing || null,
     subsystemRuns,
     fixtures,
     interiorElements,
+    bimCadFeatures: Array.isArray(spec.bim_cad_features) ? spec.bim_cad_features : [],
+    lightingAndAtmosphere: spec.lighting_and_atmosphere || null,
+    facadeGrammar: spec.facade_grammar || null,
     blueprint3d: spec.blueprint_3d || null,
     counts: {
       walls: walls.length,
@@ -1122,6 +1340,13 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     projectId.startsWith('aa-') ||
     !String(spec.building_type || '').toLowerCase().includes('restaurant');
 
+  const hasSovereign = Boolean(
+    findFirstExisting(projectDir, [
+      `${revPrefix}/sovereign_studio/renders/final_01_hero_front_192spp.png`,
+      `${revPrefix}/sovereign_studio/renders/01_hero_front.png`,
+    ])
+  );
+
   const hasStandalone = Boolean(
     findFirstExisting(projectDir, [
       `${revPrefix}/ai_architect/00_hero_photoreal.png`,
@@ -1129,7 +1354,65 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     ])
   );
 
-  const exteriorCandidates: Array<{ id: string; label: string; paths: string[] }> = hasStandalone
+  const exteriorCandidates: Array<{ id: string; label: string; paths: string[] }> = hasSovereign
+    ? [
+        {
+          id: 'sovereign-hero-front',
+          label: 'Hero Mặt tiền 192-spp 1080p (Sovereign Studio)',
+          paths: [`${revPrefix}/sovereign_studio/renders/final_01_hero_front_192spp.png`, `${revPrefix}/sovereign_studio/renders/01_hero_front.png`],
+        },
+        {
+          id: 'sovereign-hero-34',
+          label: 'Hero Góc 3/4 192-spp 1080p (Sovereign Studio)',
+          paths: [`${revPrefix}/sovereign_studio/renders/final_02_angle_34_192spp.png`, `${revPrefix}/sovereign_studio/renders/02_angle_34_hero.png`],
+        },
+        {
+          id: 'sovereign-closeup',
+          label: 'Cận cảnh Vật liệu PBR 5-Kênh & Đèn hắt',
+          paths: [`${revPrefix}/sovereign_studio/renders/04_closeup_material.png`],
+        },
+        {
+          id: 'sovereign-aerial',
+          label: 'Phối cảnh Trục đo Toàn khối (Daylight)',
+          paths: [`${revPrefix}/sovereign_studio/renders/03_aerial_axon.png`],
+        },
+        {
+          id: 'sovereign-interior',
+          label: 'Phối cảnh Nội thất Thực tế 3D (Cycles OPTIX)',
+          paths: [`${revPrefix}/sovereign_studio/renders/07_interior_hero.png`],
+        },
+        {
+          id: 'sovereign-plan-cutaway',
+          label: 'Mặt cắt Bằng Bố trí Nội thất 3D (Isometric Cutaway)',
+          paths: [`${revPrefix}/sovereign_studio/renders/08_floorplan_cutaway.png`],
+        },
+        {
+          id: 'sovereign-plan-ortho',
+          label: 'Mặt bằng Trực giao Kiểm chứng Tỷ lệ (Ortho Top-Down)',
+          paths: [`${revPrefix}/sovereign_studio/renders/09_plan_ortho_topdown.png`],
+        },
+        {
+          id: 'sovereign-suggested-alt',
+          label: 'Phương án Gợi ý Thay thế Khả thi (Hài hòa Ảnh gốc)',
+          paths: [`${revPrefix}/sovereign_studio/renders/suggested_harmonized_alternative.png`],
+        },
+        {
+          id: 'sovereign-interior-compare',
+          label: 'Đối chiếu Ảnh gốc ↔ Nội thất & Mặt cắt 3D',
+          paths: [`${revPrefix}/sovereign_studio/renders/interior_cutaway_comparison.png`],
+        },
+        {
+          id: 'sovereign-section-aa',
+          label: 'Mặt cắt Thi công BMesh A-A (OpenBIM + MEP)',
+          paths: [`${revPrefix}/sovereign_studio/renders/06_section_AA_cutaway.png`],
+        },
+        {
+          id: 'sovereign-showcase',
+          label: 'Bảng 6 Góc Máy Showcase (Sovereign + OpenBIM)',
+          paths: [`${revPrefix}/sovereign_studio/renders/00_showcase_6cam.png`],
+        },
+      ]
+    : hasStandalone
     ? [
         {
           id: 'hero-photoreal',
@@ -1241,6 +1524,7 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
       area: '24,0 m²',
       storeyId: 'F1',
       paths: [
+        `${revPrefix}/sovereign_studio/renders/07_interior_hero.png`,
         `${revPrefix}/ai_architect/05_interior_rerender.png`,
         `${revPrefix}/archviz/renders/final/05_interior_restaurant_hall.png`,
         `${revPrefix}/renders/05_interior_restaurant_hall.png`,
@@ -1307,6 +1591,7 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     .filter(Boolean);
 
   const glbRel = findFirstExisting(projectDir, [
+    `${revPrefix}/sovereign_studio/sovereign_scene.glb`,
     `${revPrefix}/ai_architect/building_standalone.glb`,
     `${revPrefix}/build/building_visual_full.glb`,
     `${revPrefix}/build/building.glb`,
@@ -1381,10 +1666,59 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
   const bcfZipRel = findFirstExisting(projectDir, [`${revPrefix}/build/QA_Issues.bcfzip`]);
   const estPdfRel = findFirstExisting(projectDir, [`${revPrefix}/cost/estimate.pdf`]);
   const qtoCsvRel = findFirstExisting(projectDir, [`${revPrefix}/cost/qto.csv`]);
+  const sovereignBlendRel = findFirstExisting(projectDir, [`${revPrefix}/sovereign_studio/scene.blend`]);
+  const sovereignGlbRel = findFirstExisting(projectDir, [`${revPrefix}/sovereign_studio/sovereign_scene.glb`]);
+  const showcaseVideoRel = findFirstExisting(projectDir, [`${revPrefix}/sovereign_studio/renders/05_Video_Trinh_Dien_Kien_Truc.mp4`]);
+  const turntableVideoRel = findFirstExisting(projectDir, [`${revPrefix}/sovereign_studio/renders/05_Video_3D_Turntable_Kien_Truc.mp4`]);
   const fullZipRel = findFirstExisting(projectDir, [
     `Ho_So_Ban_Giao_${rev}_Full.zip`,
     `Ho_So_Ban_Giao_${rev}_AIArchitect.zip`,
     `Ho_So_Phuong_An_${projectId}_${rev}.zip`,
+  ]);
+  const bp4Rel = findFirstExisting(projectDir, [`${revPrefix}/gauntlet/stage01_blueprint_4panel.png`]);
+  const bp4DxfRel = findFirstExisting(projectDir, [`${revPrefix}/gauntlet/stage01_blueprint_4panel.dxf`]);
+  const nbSheetRel = findFirstExisting(projectDir, [`${revPrefix}/gauntlet/stage02_nano_banana_4tile_sheet.png`]);
+  const interiorHeroRel = findFirstExisting(projectDir, [
+    `${revPrefix}/sovereign_studio/renders/07_interior_hero.png`,
+    `${revPrefix}/gauntlet/round_01_refined/07_interior_hero.png`,
+  ]);
+  const planCutawayRel = findFirstExisting(projectDir, [
+    `${revPrefix}/sovereign_studio/renders/08_floorplan_cutaway.png`,
+    `${revPrefix}/gauntlet/round_01_refined/08_floorplan_cutaway.png`,
+  ]);
+  const planOrthoRel = findFirstExisting(projectDir, [
+    `${revPrefix}/sovereign_studio/renders/09_plan_ortho_topdown.png`,
+    `${revPrefix}/gauntlet/round_01_refined/09_plan_ortho_topdown.png`,
+  ]);
+  const suggestedAltRel = findFirstExisting(projectDir, [
+    `${revPrefix}/sovereign_studio/renders/suggested_harmonized_alternative.png`,
+    `${revPrefix}/gauntlet/round_01_refined/suggested_harmonized_alternative.png`,
+  ]);
+  const interiorCutawayCompareRel = findFirstExisting(projectDir, [
+    `${revPrefix}/sovereign_studio/renders/interior_cutaway_comparison.png`,
+    `${revPrefix}/gauntlet/round_01_refined/interior_cutaway_comparison.png`,
+  ]);
+  const showcase6Rel = findFirstExisting(projectDir, [
+    `${revPrefix}/sovereign_studio/renders/00_showcase_6cam.png`,
+    `${revPrefix}/gauntlet/round_01_refined/00_showcase_6cam.png`,
+  ]);
+  const heroGltRel = findFirstExisting(projectDir, [
+    `${revPrefix}/sovereign_studio/renders/final_01_hero_front_192spp.png`,
+    `${revPrefix}/sovereign_studio/renders/01_hero_front.png`,
+    `${revPrefix}/gauntlet/round_01_refined/01_hero_front.png`,
+  ]);
+  const twilightGltRel = findFirstExisting(projectDir, [
+    `${revPrefix}/sovereign_studio/renders/final_02_angle_34_192spp.png`,
+    `${revPrefix}/sovereign_studio/renders/05_twilight_glow.png`,
+    `${revPrefix}/gauntlet/round_01_refined/05_twilight_glow.png`,
+  ]);
+  const sectionGltRel = findFirstExisting(projectDir, [
+    `${revPrefix}/sovereign_studio/renders/06_section_AA_cutaway.png`,
+    `${revPrefix}/gauntlet/round_01_refined/06_section_AA_cutaway.png`,
+  ]);
+  const matrixGltRel = findFirstExisting(projectDir, [
+    `${revPrefix}/sovereign_studio/renders/sovereign_progression_strip.png`,
+    `${revPrefix}/gauntlet/before_vs_after_matrix.png`,
   ]);
 
   const firstSheetUrl = drawings[0]?.url || exteriorViews[0]?.url || null;
@@ -1395,11 +1729,32 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
   );
   const archPdfPreviewUrl = archPdfRel ? buildAssetUrl(projectId, archPdfRel, false, projectDir) : null;
   const estPdfPreviewUrl = estPdfRel ? buildAssetUrl(projectId, estPdfRel, false, projectDir) : archPdfPreviewUrl;
+  const signoffPdfRel = findFirstExisting(projectDir, [`${revPrefix}/build/00_Bien_Ban_Tham_Tra_Ky_Ket.pdf`]);
+  const signoffMdRel = findFirstExisting(projectDir, [`${revPrefix}/build/00_Bien_Ban_Tham_Tra_Ky_Ket.md`]);
   const footingCount = (spec.footings || []).length;
   const colCount = (spec.columns || []).length;
   const beamCount = (spec.beams || []).length;
 
   const deliverables = [
+    ...(signoffPdfRel || signoffMdRel
+      ? [
+          {
+            id: 'doc-signoff-audit',
+            docCategory: 'arch',
+            title: 'Biên bản Thẩm tra Hồ sơ Ký kết (Role 7 QA)',
+            formats: [signoffPdfRel ? 'PDF' : null, signoffMdRel ? 'MD' : null].filter(Boolean),
+            pages: 'Thẩm tra đa bộ môn & Ký đóng dấu',
+            size: signoffPdfRel
+              ? formatBytesLabel(path.join(projectDir, signoffPdfRel))
+              : formatBytesLabel(path.join(projectDir, signoffMdRel!)),
+            summary:
+              'Báo cáo đối chiếu Chat 2D ↔ OpenBIM ↔ IFC4 ↔ BOQ ↔ 3D và tách bạch danh mục chờ Kỹ sư Hành nghề ký đóng dấu.',
+            downloadUrl: buildAssetUrl(projectId, (signoffPdfRel || signoffMdRel)!, true, projectDir),
+            previewUrl: signoffPdfRel ? buildAssetUrl(projectId, signoffPdfRel, false, projectDir) : null,
+            previewType: signoffPdfRel ? 'pdf' : 'dossier',
+          },
+        ]
+      : []),
     {
       id: 'doc-arch',
       docCategory: 'arch',
@@ -1435,15 +1790,15 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     {
       id: 'doc-interior',
       docCategory: 'render',
-      title: 'Phối cảnh ArchViz & Nội thất',
-      formats: ['PNG', 'BLENDER'],
-      pages: `${Math.max(1, exteriorViews.length + interiorViews.length)} góc phối cảnh`,
+      title: 'Bộ ảnh Render Cycles OPTIX (Ngoại thất · Nội thất · Mặt cắt)',
+      formats: ['PNG 192-spp', '6-CAM', 'MẶT CẮT'],
+      pages: `${Math.max(1, exteriorViews.length)} góc phối cảnh Sovereign`,
       size: exteriorViews[0] ? formatBytesLabel(path.join(projectDir, exteriorViews[0].relPath)) : '—',
-      summary: isUiResidential
-        ? `Phối cảnh kiến trúc mặt tiền, không gian nội thất các phòng và ánh sáng tự nhiên của ${projDisplayName}.`
-        : 'Ảnh render Cycles ArchViz mặt tiền, góc phố, blue-hour và nội thất các tầng nhà hàng.',
-      downloadUrl: exteriorViews[0] ? buildAssetUrl(projectId, exteriorViews[0].relPath, true) : null,
-      previewUrl: interiorViews[0]?.url || exteriorViews[0]?.url || null,
+      summary: `Toàn bộ ảnh render Blender 4.2 OPTIX (${exteriorViews.length} góc ngoại thất, nội thất, mặt cắt A-A, mặt cắt bằng 3D & bảng 6 góc) của ${projDisplayName}.`,
+      downloadUrl:
+        (showcase6Rel ? buildAssetUrl(projectId, showcase6Rel, true, projectDir) : null) ||
+        (exteriorViews[0] ? buildAssetUrl(projectId, exteriorViews[0].relPath, true, projectDir) : null),
+      previewUrl: interiorViews[0]?.url || exteriorViews.find((v) => v.id === 'sovereign-showcase')?.url || exteriorViews[0]?.url || null,
       previewType: 'image',
     },
     {
@@ -1532,6 +1887,54 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
           },
         ]
       : []),
+    ...(sovereignBlendRel
+      ? [
+          {
+            id: 'doc-sovereign-blend',
+            docCategory: 'bim',
+            title: 'Mô hình 3D gốc Blender & Web GLB (scene.blend · .glb)',
+            formats: ['BLEND', 'GLB'],
+            pages: 'Cycles OPTIX + OpenBIM Core',
+            size: formatBytesLabel(path.join(projectDir, sovereignBlendRel)),
+            summary: 'Mô hình 3D gốc đầy đủ vật liệu, nội thất, ánh sáng, OpenBIM Core và mô hình GLB cho trình xem Web 3D.',
+            downloadUrl: buildAssetUrl(projectId, sovereignBlendRel, true, projectDir),
+            previewUrl: exteriorViews[0]?.url || null,
+            previewType: 'image',
+          },
+        ]
+      : []),
+    ...(showcaseVideoRel
+      ? [
+          {
+            id: 'doc-showcase-video',
+            docCategory: 'render',
+            title: 'Video Trình diễn Phối cảnh Kiến trúc (.mp4)',
+            formats: ['MP4'],
+            pages: 'Video H.264 720p',
+            size: formatBytesLabel(path.join(projectDir, showcaseVideoRel)),
+            summary: 'Phim trình diễn tổng hợp các góc ngoại thất, nội thất 192 spp & mặt cắt công trình để gửi Chủ đầu tư.',
+            downloadUrl: buildAssetUrl(projectId, showcaseVideoRel, true, projectDir),
+            previewUrl: buildAssetUrl(projectId, showcaseVideoRel, false, projectDir),
+            previewType: 'video',
+          },
+        ]
+      : []),
+    ...(turntableVideoRel
+      ? [
+          {
+            id: 'doc-turntable-video',
+            docCategory: 'render',
+            title: 'Video 3D Fly-by / Turntable Cycles OPTIX (.mp4)',
+            formats: ['MP4'],
+            pages: 'Blender Cycles OPTIX 3D Camera Orbit',
+            size: formatBytesLabel(path.join(projectDir, turntableVideoRel)),
+            summary: 'Phim quay quỹ đạo camera 3D thực trực tiếp trong Blender 4.2 Cycles OPTIX từ mô hình scene.blend.',
+            downloadUrl: buildAssetUrl(projectId, turntableVideoRel, true, projectDir),
+            previewUrl: buildAssetUrl(projectId, turntableVideoRel, false, projectDir),
+            previewType: 'video',
+          },
+        ]
+      : []),
     ...(submittalPdfRel
       ? [
           {
@@ -1552,10 +1955,10 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
       id: 'doc-zip',
       docCategory: 'all',
       title: 'Trọn bộ hồ sơ bàn giao AI Architect',
-      formats: [fullZipRel ? 'ZIP' : 'IFC', 'DXF', 'PDF'],
+      formats: [fullZipRel ? 'ZIP' : 'IFC', 'PDF', 'DXF', 'GLB', 'BLEND'],
       pages: `Revision ${rev.toUpperCase()}`,
       size: fullZipRel ? formatBytesLabel(path.join(projectDir, fullZipRel)) : '—',
-      summary: 'Gói bàn giao đầy đủ bản vẽ CAD/BIM, báo cáo kiểm định, dự toán Excel/PDF và hồ sơ kỹ thuật.',
+      summary: 'Gói bàn giao thiết kế & thi công thuần túy: Bản vẽ PDF A3/DXF, Mô hình BIM (IFC4/GLB/Blender), Dự toán BOQ/COBie, Ảnh phối cảnh Render & Biên bản thẩm tra ký kết PDF.',
       downloadUrl: fullZipRel
         ? buildAssetUrl(projectId, fullZipRel, true)
         : archPdfRel
@@ -1567,11 +1970,134 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
   ];
 
   const glbUrl = glbRel ? buildAssetUrl(projectId, glbRel, false, projectDir) : null;
+  const sovereignMetrics = readJsonSafe(path.join(projectDir, revPrefix, 'sovereign_studio', 'sovereign_metrics.json'));
+  const rawFeasibility =
+    readJsonSafe(path.join(projectDir, 'inputs', 'reference_feasibility_report.json')) ||
+    readJsonSafe(path.join(projectDir, 'inputs', 'spatial_layout_contract.json'))?.feasibility_report ||
+    null;
+  const rawDecision = readJsonSafe(path.join(projectDir, 'inputs', 'feasibility_decision.json')) || null;
+  const feasibilityDecision =
+    rawDecision && typeof rawDecision === 'object'
+      ? {
+          approved: Boolean(rawDecision.approved),
+          mode: String(rawDecision.mode || 'approve_harmonized'),
+          userNotes: String(rawDecision.userNotes || ''),
+          decidedAt: rawDecision.decidedAt || null,
+        }
+      : null;
+  const feasibilityReport =
+    rawFeasibility && typeof rawFeasibility === 'object'
+      ? {
+          has_conflicts: Boolean(rawFeasibility.has_conflicts),
+          user_intent_preserved_pct:
+            rawFeasibility.user_intent_preserved_pct != null ? Number(rawFeasibility.user_intent_preserved_pct) : null,
+          summary_vi: typeof rawFeasibility.summary_vi === 'string' ? rawFeasibility.summary_vi : '',
+          contradictions: Array.isArray(rawFeasibility.contradictions) ? rawFeasibility.contradictions.slice(0, 6) : [],
+        }
+      : null;
+  const gauntletCritic = readJsonSafe(path.join(projectDir, revPrefix, 'gauntlet', 'round_01_refined', 'critic_report.json'));
+  const gauntletMeta = readJsonSafe(path.join(projectDir, revPrefix, 'gauntlet', 'round_01_refined', 'gauntlet_meta.json'));
+  const gauntletSummary = readJsonSafe(path.join(projectDir, revPrefix, 'gauntlet', 'gauntlet_summary.json'));
+  const hasSovShowcase = Boolean(findFirstExisting(projectDir, [`${revPrefix}/sovereign_studio/renders/00_showcase_6cam.png`]));
+  const gauntlet = {
+    ready: Boolean(showcase6Rel || bp4Rel),
+    blueprint4PanelUrl: bp4Rel ? buildAssetUrl(projectId, bp4Rel, false, projectDir) : null,
+    blueprint4PanelThumbUrl: bp4Rel ? buildThumbUrl(projectId, bp4Rel, 640, projectDir) : null,
+    blueprint4PanelDxfUrl: bp4DxfRel ? buildAssetUrl(projectId, bp4DxfRel, true, projectDir) : null,
+    nanoBanana4TileUrl: nbSheetRel ? buildAssetUrl(projectId, nbSheetRel, false, projectDir) : null,
+    nanoBanana4TileThumbUrl: nbSheetRel ? buildThumbUrl(projectId, nbSheetRel, 640, projectDir) : null,
+    showcase6CamUrl: showcase6Rel ? buildAssetUrl(projectId, showcase6Rel, false, projectDir) : null,
+    showcase6CamThumbUrl: showcase6Rel ? buildThumbUrl(projectId, showcase6Rel, 640, projectDir) : null,
+    heroFrontUrl: heroGltRel ? buildAssetUrl(projectId, heroGltRel, false, projectDir) : null,
+    twilightGlowUrl: twilightGltRel ? buildAssetUrl(projectId, twilightGltRel, false, projectDir) : null,
+    sectionAACutawayUrl: sectionGltRel ? buildAssetUrl(projectId, sectionGltRel, false, projectDir) : null,
+    sectionAACutawayThumbUrl: sectionGltRel ? buildThumbUrl(projectId, sectionGltRel, 640, projectDir) : null,
+    interiorHeroUrl: interiorHeroRel ? buildAssetUrl(projectId, interiorHeroRel, false, projectDir) : null,
+    interiorHeroThumbUrl: interiorHeroRel ? buildThumbUrl(projectId, interiorHeroRel, 640, projectDir) : null,
+    planCutawayUrl: planCutawayRel ? buildAssetUrl(projectId, planCutawayRel, false, projectDir) : null,
+    planCutawayThumbUrl: planCutawayRel ? buildThumbUrl(projectId, planCutawayRel, 640, projectDir) : null,
+    planOrthoTopdownUrl: planOrthoRel ? buildAssetUrl(projectId, planOrthoRel, false, projectDir) : null,
+    planOrthoTopdownThumbUrl: planOrthoRel ? buildThumbUrl(projectId, planOrthoRel, 640, projectDir) : null,
+    suggestedAlternativeUrl: suggestedAltRel ? buildAssetUrl(projectId, suggestedAltRel, false, projectDir) : null,
+    suggestedAlternativeThumbUrl: suggestedAltRel ? buildThumbUrl(projectId, suggestedAltRel, 640, projectDir) : null,
+    feasibilityReport,
+    feasibilityDecision,
+    interiorCutawayCompareUrl: interiorCutawayCompareRel ? buildAssetUrl(projectId, interiorCutawayCompareRel, false, projectDir) : null,
+    interiorCutawayCompareThumbUrl: interiorCutawayCompareRel ? buildThumbUrl(projectId, interiorCutawayCompareRel, 640, projectDir) : null,
+    beforeVsAfterMatrixUrl: matrixGltRel ? buildAssetUrl(projectId, matrixGltRel, false, projectDir) : null,
+    beforeVsAfterMatrixThumbUrl: matrixGltRel ? buildThumbUrl(projectId, matrixGltRel, 640, projectDir) : null,
+    sovereignBlendUrl: sovereignBlendRel ? buildAssetUrl(projectId, sovereignBlendRel, true, projectDir) : null,
+    sovereignGlbUrl: sovereignGlbRel ? buildAssetUrl(projectId, sovereignGlbRel, true, projectDir) : null,
+    showcaseVideoUrl: showcaseVideoRel ? buildAssetUrl(projectId, showcaseVideoRel, false, projectDir) : null,
+    turntableVideoUrl: turntableVideoRel ? buildAssetUrl(projectId, turntableVideoRel, false, projectDir) : null,
+    criticScore: (hasSovShowcase ? sovereignMetrics?.best_score : null) ?? gauntletCritic?.critic_score_100 ?? gauntletSummary?.critic_score_100 ?? null,
+    provenanceSummary: gauntletCritic?.provenance_summary ?? gauntletSummary?.provenance_summary ?? null,
+    cyclesBackend: (hasSovShowcase ? 'OPTIX' : null) ?? gauntletMeta?.cycles_backend ?? gauntletSummary?.cycles_backend ?? null,
+    csgVolumeM3: gauntletSummary?.csg_volume_m3 ?? null,
+    maxRounds: Number(sovereignMetrics?.max_rounds_setting ?? gauntletSummary?.max_rounds ?? 3),
+    mode: (hasSovShowcase ? sovereignMetrics?.mode : null) ?? gauntletSummary?.mode ?? null,
+    imageProvider: gauntletSummary?.image_provider ?? 'agy_cli',
+    updatedAt: sovereignMetrics?.updated_at ?? gauntletSummary?.updated_at ?? null,
+    totalWallS: sovereignMetrics?.total_wall_s ?? gauntletSummary?.elapsed_s ?? null,
+    totalWallMin:
+      sovereignMetrics?.total_wall_min ??
+      (gauntletSummary?.elapsed_s != null ? Number((Number(gauntletSummary.elapsed_s) / 60).toFixed(2)) : null),
+    finalRenderS: sovereignMetrics?.final_render_s ?? null,
+    roundsExecuted: sovereignMetrics?.rounds_executed ?? null,
+    bestRound: sovereignMetrics?.best_round ?? null,
+    roundTimings: Array.isArray(sovereignMetrics?.rounds)
+      ? sovereignMetrics.rounds.map((r: any) => ({
+          round: r.round,
+          label: r.label,
+          renderS: r.render_s ?? null,
+          agentS: r.agent_s ?? null,
+          criticS: r.critic_s ?? null,
+          score: r.visual_score_100 ?? null,
+        }))
+      : [],
+  };
+
+  const refManifest = readJsonSafe(path.join(projectDir, 'inputs', 'reference_manifest.json'));
+  const referenceImages: Array<{ index: number; role: string; name: string; url: string; thumbUrl: string }> = [];
+  if (Array.isArray(refManifest?.images)) {
+    for (const item of refManifest.images) {
+      const fn = String(item?.filename || (item?.path ? path.basename(String(item.path)) : '')).trim();
+      if (!fn) continue;
+      const rel = `inputs/${fn}`;
+      if (!fs.existsSync(path.join(projectDir, rel))) continue;
+      referenceImages.push({
+        index: Number(item?.index || referenceImages.length + 1),
+        role: String(item?.role || 'reference'),
+        name: String(item?.name || fn),
+        url: buildAssetUrl(projectId, rel, false, projectDir),
+        thumbUrl: buildThumbUrl(projectId, rel, 640, projectDir),
+      });
+    }
+  } else {
+    const inputsDir = path.join(projectDir, 'inputs');
+    if (fs.existsSync(inputsDir)) {
+      const files = fs
+        .readdirSync(inputsDir)
+        .filter((f) => /\.(?:jpg|jpeg|png|webp)$/i.test(f) && !f.toLowerCase().includes('blueprint'))
+        .sort();
+      files.forEach((fn, idx) => {
+        const rel = `inputs/${fn}`;
+        referenceImages.push({
+          index: idx + 1,
+          role: idx === 0 ? 'exterior' : idx === 1 ? 'interior' : idx === 2 ? 'floorplan_cutaway' : 'reference',
+          name: fn,
+          url: buildAssetUrl(projectId, rel, false, projectDir),
+          thumbUrl: buildThumbUrl(projectId, rel, 640, projectDir),
+        });
+      });
+    }
+  }
 
   return {
-    heroExterior: exteriorViews[0]?.url || null,
+    heroExterior: exteriorViews[0]?.url || referenceImages[0]?.url || null,
     exteriorViews,
     interiorViews,
+    referenceImages,
     glbUrl,
     ifcUrl: ifcRel ? buildAssetUrl(projectId, ifcRel) : null,
     boqXlsxUrl: boqXlsxRel ? buildAssetUrl(projectId, boqXlsxRel, true) : null,
@@ -1583,8 +2109,11 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     structDxfUrl: structDxfRel ? buildAssetUrl(projectId, structDxfRel, true) : null,
     mepDxfUrl: mepElecDxfRel ? buildAssetUrl(projectId, mepElecDxfRel, true) : null,
     estPdfUrl: estPdfRel ? buildAssetUrl(projectId, estPdfRel, true) : null,
+    showcaseVideoUrl: showcaseVideoRel ? buildAssetUrl(projectId, showcaseVideoRel, false, projectDir) : null,
+    turntableVideoUrl: turntableVideoRel ? buildAssetUrl(projectId, turntableVideoRel, false, projectDir) : null,
     drawings,
     deliverables,
+    gauntlet,
   };
 }
 
@@ -1630,6 +2159,7 @@ export function buildCadFabricPresentationBundle(projectId: string, requestedRev
     readJsonSafe(path.join(revDir, 'reports', 'clash_report.json')) ||
     readJsonSafe(path.join(revDir, 'build', 'clash_report.json'));
   const scorecard = readJsonSafe(path.join(revDir, 'build', 'stage_scorecard.json'));
+  const constructionReadiness = readJsonSafe(path.join(revDir, 'build', 'construction_readiness_audit.json'));
   const approvals = readJsonSafe(path.join(revDir, 'approvals.json'));
   const flowState = readJsonSafe(path.join(revDir, 'flow', 'state.json'));
   const locksDoc = readJsonSafe(path.join(project.dirPath, 'inputs', 'locks.json'));
@@ -1666,53 +2196,61 @@ export function buildCadFabricPresentationBundle(projectId: string, requestedRev
     statMtime(path.join(project.dirPath, `Ho_So_Ban_Giao_${rev}_AIArchitect.zip`))
   );
 
+  const isConceptSeedOnly =
+    spec.schema_stage === 'CONCEPT_SEED' &&
+    !assets.glbUrl &&
+    assets.exteriorViews.length === 0 &&
+    !assets.ifcUrl;
+
   const completedStages: number[] = [1];
-  if (assets.glbUrl || assets.exteriorViews.length > 0) completedStages.push(2);
-  if (
-    estimate ||
-    fs.existsSync(path.join(revDir, 'cost', 'quick_estimate.json')) ||
-    flowState?.steps?.aa_03_quick_budget?.status === 'ok'
-  ) {
-    completedStages.push(3);
-  }
-  if (
-    checkReport ||
-    codecheck ||
-    spec.schema_stage === 'ARCHITECTURAL_FROZEN' ||
-    spec.schema_stage === 'FULL_BIM' ||
-    flowState?.steps?.aa_04_floorplan_freeze?.status === 'ok'
-  ) {
-    completedStages.push(4);
-  }
-  if (assets.ifcUrl || fs.existsSync(path.join(revDir, 'build', 'element_map.json'))) {
-    completedStages.push(5);
-  }
-  if (assets.interiorViews.length > 0 || fs.existsSync(path.join(revDir, 'archviz', 'scene', 'scene_manifest.json'))) {
-    completedStages.push(6);
-  }
-  if (structureCheck || flowState?.steps?.aa_07_structure_sync?.status === 'ok') {
-    completedStages.push(7);
-  }
-  if (clashReport || flowState?.steps?.aa_08_mep_coord?.status === 'ok') {
-    completedStages.push(8);
-  }
-  if (assets.boqXlsxUrl || (estimate?.boq_lines && estimate.boq_lines.length > 0)) {
-    completedStages.push(9);
-  }
-  if (
-    zipMtime > 0 ||
-    fs.existsSync(path.join(revDir, 'decisions.json')) ||
-    Boolean(scorecard)
-  ) {
-    completedStages.push(10);
+  if (!isConceptSeedOnly) {
+    if (assets.glbUrl || assets.exteriorViews.length > 0) completedStages.push(2);
+    if (
+      estimate ||
+      fs.existsSync(path.join(revDir, 'cost', 'quick_estimate.json')) ||
+      flowState?.steps?.aa_03_quick_budget?.status === 'ok'
+    ) {
+      completedStages.push(3);
+    }
+    if (
+      checkReport ||
+      codecheck ||
+      spec.schema_stage === 'ARCHITECTURAL_FROZEN' ||
+      spec.schema_stage === 'FULL_BIM' ||
+      flowState?.steps?.aa_04_floorplan_freeze?.status === 'ok'
+    ) {
+      completedStages.push(4);
+    }
+    if (assets.ifcUrl || fs.existsSync(path.join(revDir, 'build', 'element_map.json'))) {
+      completedStages.push(5);
+    }
+    if (assets.interiorViews.length > 0 || fs.existsSync(path.join(revDir, 'archviz', 'scene', 'scene_manifest.json'))) {
+      completedStages.push(6);
+    }
+    if (structureCheck || flowState?.steps?.aa_07_structure_sync?.status === 'ok') {
+      completedStages.push(7);
+    }
+    if (clashReport || flowState?.steps?.aa_08_mep_coord?.status === 'ok') {
+      completedStages.push(8);
+    }
+    if (assets.boqXlsxUrl || (estimate?.boq_lines && estimate.boq_lines.length > 0)) {
+      completedStages.push(9);
+    }
+    if (
+      zipMtime > 0 ||
+      fs.existsSync(path.join(revDir, 'decisions.json')) ||
+      Boolean(scorecard)
+    ) {
+      completedStages.push(10);
+    }
   }
 
   const staleStages: number[] = Array.isArray(spec?.ui_meta?.stale_stages)
-    ? Array.from(
-        new Set(
-          spec.ui_meta.stale_stages
-            .map((n: any) => Number(n))
-            .filter((n: number) => Number.isFinite(n) && n >= 2 && n <= 10)
+    ? Array.from<number>(
+        new Set<number>(
+          (spec.ui_meta.stale_stages as unknown[])
+            .map((n) => Number(n))
+            .filter((n): n is number => Number.isFinite(n) && n >= 2 && n <= 10)
         )
       ).sort((a, b) => a - b)
     : [];
@@ -1768,6 +2306,7 @@ export function buildCadFabricPresentationBundle(projectId: string, requestedRev
         : null,
       structureSummary: structureCheck || null,
       scorecard: scorecard || null,
+      constructionReadiness: constructionReadiness || null,
     },
     requirements: {
       landWidth: cadModel.site.widthM,
@@ -1800,7 +2339,31 @@ export function buildCadFabricPresentationBundle(projectId: string, requestedRev
     })(),
     cadModel,
     floorplan,
-    budget,
+    budget: {
+      ...budget,
+      pricebook: (() => {
+        const pb = readJsonSafe(path.join(project.dirPath, 'pricebook.json')) || {};
+        const rawStatus = String(pb.status || estimate?.pricebook_status || 'DEMO');
+        return {
+          sourceId: String(pb.source_id || estimate?.pricebook_source_id || 'VN_BASE_NORMS_DEMO_2026'),
+          status: rawStatus,
+          presetId: String(pb.preset_id || (rawStatus.toUpperCase() === 'DEMO' ? 'vn_base_demo' : 'custom')),
+          effectiveFrom: pb.effective_from || null,
+          effectiveTo: pb.effective_to || null,
+          vatIncluded: Boolean(pb.vat_included ?? estimate?.vat_included ?? false),
+          isDemo: rawStatus.toUpperCase() === 'DEMO',
+          customRatesApplied: Number(pb.custom_rates_applied || 0),
+          templateCsvUrl: `/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/boq/pricebook-template.csv?rev=${encodeURIComponent(rev)}`,
+          presets: [
+            { id: 'vn_base_demo', label: 'Đơn giá tham khảo chuẩn (Mặc định DEMO)' },
+            { id: 'vn_hcm_2026', label: 'TP.HCM & Đông Nam Bộ (+8%)' },
+            { id: 'vn_hn_2026', label: 'Hà Nội & Miền Bắc (+2%)' },
+            { id: 'vn_central_2026', label: 'Đà Nẵng & Miền Trung (-4%)' },
+            { id: 'contractor_custom', label: 'Bảng báo giá Nhà thầu chính thức (CSV/JSON)' },
+          ],
+        };
+      })(),
+    },
     structureCheck: structureCheck || null,
     mepClashReport: clashReport || null,
     mepClashes: Array.isArray(clashReport?.clashes) ? clashReport.clashes : [],

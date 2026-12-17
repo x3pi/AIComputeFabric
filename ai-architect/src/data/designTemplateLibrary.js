@@ -1836,8 +1836,8 @@ export function filterAndRankDesignTemplates(requirements = {}, { houseType = 'a
     const matchReasons = [];
 
     if (tpl.source === 'custom-upload') {
-      score += 20;
-      matchReasons.push('Ảnh mẫu bạn vừa tải lên');
+      score += 1000;
+      matchReasons.unshift('Ảnh mẫu bạn vừa tải lên');
     }
 
     if (preferredHouseType && tpl.houseType === preferredHouseType) {
@@ -1981,6 +1981,43 @@ async function runLocalFacadeAnalyzerWorker(bitmap, origW, origH, requirements) 
   });
 }
 
+function buildReadableUploadedTemplateName(fileName, requirements = {}, { styleLabelVi = 'Hiện đại', estFloors = 1 } = {}) {
+  const base = String(fileName || '')
+    .replace(/\.[^.]+$/, '')
+    .replace(/[_-]+/g, ' ')
+    .trim();
+  const isOpaqueMachineName =
+    !base ||
+    /^(media|img|image|photo|pic|pxl|dsc|screenshot|screen|z\d+|fb|wa|whatsapp|unnamed|file|ref|download|untitled)\b/i.test(base) ||
+    /\d{6,}/.test(base) ||
+    /[0-9a-f]{7,}/i.test(base) ||
+    !/[a-zA-ZÀ-ỹ]{2,}/.test(base);
+
+  if (!isOpaqueMachineName) {
+    return {
+      name: `Mẫu tham khảo · ${base.slice(0, 36)}`,
+      shortName: base.slice(0, 28),
+    };
+  }
+
+  const widthM = Number(requirements.landWidth) || 0;
+  const purposeLo = String(requirements.purpose || '').toLowerCase();
+  const floorsNum = Math.max(1, Number(estFloors) || Number(requirements.floors) || 1);
+  let kindLabel = 'Mẫu nhà';
+  if (purposeLo.includes('biệt thự')) {
+    kindLabel = 'Biệt thự';
+  } else if (floorsNum === 1 && widthM >= 6.5) {
+    kindLabel = 'Nhà vườn';
+  } else if (floorsNum >= 2 && widthM > 0 && widthM <= 6.2) {
+    kindLabel = 'Nhà phố';
+  }
+  const shortTitle = `${kindLabel} ${styleLabelVi} ${floorsNum} tầng`.replace(/\s+/g, ' ').trim();
+  return {
+    name: `${shortTitle} (Ảnh tham khảo)`,
+    shortName: shortTitle,
+  };
+}
+
 /**
  * Zero-upload local CV analyzer running inside a dedicated Web Worker:
  * extracts silhouette, roof kind, storey count, wood louvers, pool, greenery & color palette
@@ -1988,7 +2025,6 @@ async function runLocalFacadeAnalyzerWorker(bitmap, origW, origH, requirements) 
  */
 export async function analyzeUploadedReferenceTemplate(file, requirements = {}) {
   const objectUrl = URL.createObjectURL(file);
-  const cleanName = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 36) || 'Mẫu nhà tải lên';
 
   let dominantHex = '#EBE6DE';
   let accentHex = '#B8804C';
@@ -2062,11 +2098,15 @@ export async function analyzeUploadedReferenceTemplate(file, requirements = {}) 
   const roofTypeLabel = workerAnalysis?.roofTypeLabel || 'Mái bằng hiện đại (từ ảnh tải lên)';
   const styleLabelVi = workerAnalysis?.styleLabelVi || cfSpec.styleLabelVi || requirements.style || 'Hiện đại';
   const hasWideFront = aspectRatio > 1.15;
+  const readableTitle = buildReadableUploadedTemplateName(file.name, requirements, {
+    styleLabelVi,
+    estFloors,
+  });
 
   const customTpl = {
     id: `custom-tpl-${Date.now().toString(36)}`,
-    name: `Mẫu riêng · ${cleanName}`,
-    shortName: cleanName.slice(0, 22),
+    name: readableTitle.name,
+    shortName: readableTitle.shortName,
     houseType: inferredHouseType,
     houseTypeLabel: 'Mẫu tải lên (Local CV)',
     image: objectUrl,

@@ -22,6 +22,12 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
           }
+          const wasmSrc = path.resolve(__dirname, 'public/wasm/web-ifc.wasm');
+          const wasmDst = path.resolve(distDir, 'wasm/web-ifc.wasm');
+          if (fs.existsSync(distDir) && fs.existsSync(wasmSrc)) {
+            fs.mkdirSync(path.dirname(wasmDst), { recursive: true });
+            fs.copyFileSync(wasmSrc, wasmDst);
+          }
         },
       },
     ],
@@ -40,6 +46,10 @@ export default defineConfig(() => {
               {
                 name: 'vendor-three',
                 test: /node_modules[\\/]three/,
+              },
+              {
+                name: 'vendor-web-ifc',
+                test: /node_modules[\\/]web-ifc/,
               },
             ],
           },

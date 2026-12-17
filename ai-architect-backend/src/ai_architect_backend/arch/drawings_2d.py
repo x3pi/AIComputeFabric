@@ -330,6 +330,8 @@ def generate_dxf_drawings(spec: dict, out_dir: str, company_dir: str = None) -> 
                 doc.layers.add(name=ly["name"], color=int(ly["color_aci"]))
         if "A-ROOF" not in doc.layers:
             doc.layers.add(name="A-ROOF", color=1)
+        if "A-SITE-SETBACK" not in doc.layers:
+            doc.layers.add(name="A-SITE-SETBACK", color=1)
         return doc
 
     # ---- File 1: All Storey Floorplans side-by-side in millimeters ----
@@ -337,14 +339,18 @@ def generate_dxf_drawings(spec: dict, out_dir: str, company_dir: str = None) -> 
     msp1 = doc1.modelspace()
     site = spec["site"]
     W, D = float(site["width_mm"]), float(site["depth_mm"])
+    site_poly = site.get("polygon_mm") or [[0, 0], [W, 0], [W, D], [0, D]]
+    buildable_poly = site.get("buildable_polygon_mm")
     walls_by_id = {w["id"]: w for w in (spec.get("walls") or [])}
     grids = spec.get("grids") or {}
 
     for s_idx, st in enumerate(spec.get("storeys") or []):
         sid = st["id"]
         ox = s_idx * (W + 3500.0)
-        # Lot boundary
-        msp1.add_lwpolyline([(ox, 0), (ox + W, 0), (ox + W, D), (ox, D), (ox, 0)], dxfattribs={"layer": "A-SITE"})
+        # Lot boundary (supports polygonal/VN-2000 lots)
+        msp1.add_lwpolyline([(ox + pt[0], pt[1]) for pt in site_poly], close=True, dxfattribs={"layer": "A-SITE"})
+        if buildable_poly and site.get("is_irregular_lot"):
+            msp1.add_lwpolyline([(ox + pt[0], pt[1]) for pt in buildable_poly], close=True, dxfattribs={"layer": "A-SITE-SETBACK"})
         msp1.add_text(f"{st.get('name', sid)} ({_fmt_elev(st['elevation_mm'])})", dxfattribs={"layer": "A-TITL", "height": 260}).set_placement((ox + 200, -900))
 
         # Grids
@@ -663,6 +669,32 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         c.setFont(f_bld, 7.6)
         c.setFillColor(colors.HexColor("#0F172A"))
         c.drawCentredString(ox_pt + (W * sc) / 2.0, oy_pt - 42, hdr_plan)
+
+        # Lot boundary polygon (for irregular/VN-2000 lots + buildable setback outline)
+        site_poly = site.get("polygon_mm") or [[0, 0], [W, 0], [W, D], [0, D]]
+        if len(site_poly) >= 3:
+            c.saveState()
+            c.setStrokeColor(colors.HexColor("#0F172A"))
+            c.setLineWidth(0.95 if site.get("is_irregular_lot") else 0.55)
+            p_site = c.beginPath()
+            p_site.moveTo(ox_pt + site_poly[0][0] * sc, oy_pt + site_poly[0][1] * sc)
+            for spt in site_poly[1:]:
+                p_site.lineTo(ox_pt + spt[0] * sc, oy_pt + spt[1] * sc)
+            p_site.close()
+            c.drawPath(p_site, fill=0, stroke=1)
+            bld_poly = site.get("buildable_polygon_mm") or []
+            if len(bld_poly) >= 3 and site.get("is_irregular_lot"):
+                c.setStrokeColor(colors.HexColor("#DC2626"))
+                c.setLineWidth(0.75)
+                c.setDash(4, 2)
+                p_bld = c.beginPath()
+                p_bld.moveTo(ox_pt + bld_poly[0][0] * sc, oy_pt + bld_poly[0][1] * sc)
+                for bpt in bld_poly[1:]:
+                    p_bld.lineTo(ox_pt + bpt[0] * sc, oy_pt + bpt[1] * sc)
+                p_bld.close()
+                c.drawPath(p_bld, fill=0, stroke=1)
+                c.setDash()
+            c.restoreState()
 
         # Grids
         grids = spec.get("grids") or {}
@@ -1244,6 +1276,27 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
         c.drawString(kx + 8, ry + 6, k_lbl)
         c.setFont(f_bld, val_fs)
         c.drawRightString(kx + kpi_w - 8, ry + 6, k_val)
+
+    # Polygonal / VN-2000 & QCVN 01:2021 Planning Compliance Sub-Box on KT-01 (when irregular or planning metadata present)
+    pc_site = site.get("planning_compliance") or {}
+    if not kpi_in_title_col and (site.get("is_irregular_lot") or pc_site):
+        py_box = ky - (len(kpi_rows) + 1) * kpi_rh - 96
+        if py_box >= 68:
+            c.setFillColor(colors.HexColor("#F8FAFC"))
+            c.setStrokeColor(colors.HexColor("#475569"))
+            c.setLineWidth(0.75)
+            c.rect(kx, py_box, kpi_w, 86, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#1E293B"))
+            c.setFont(f_bld, 7.2)
+            c.drawString(kx + 8, py_box + 72, "CHỈ TIÊU QUY HOẠCH & RANH ĐẤT (QCVN 01:2021)")
+            c.setFont(f_reg, 6.6)
+            lot_kind = "Lô đa giác / VN-2000" if site.get("cadastral") else ("Lô đất không vuông" if site.get("is_irregular_lot") else "Lô chữ nhật chuẩn")
+            c.drawString(kx + 8, py_box + 56, f"• Hình dạng thửa: {lot_kind} ({len(site.get('polygon_mm') or [])} đỉnh)")
+            c.drawString(kx + 8, py_box + 42, f"• Mật độ tối đa QCVN: {pc_site.get('max_density_pct', 100):.0f}%  |  Thực tế: {ar['building_density_pct']:.1f}%")
+            c.drawString(kx + 8, py_box + 28, f"• Lộ giới: {pc_site.get('road_width_m', 6.0):.1f}m  |  Vươn ban công tối đa: {pc_site.get('max_balcony_overhang_m', 0.0):.1f}m")
+            edges_m = site.get("edge_lengths_m") or []
+            edge_str = " - ".join(f"{e:.2f}m" for e in edges_m[:5])
+            c.drawString(kx + 8, py_box + 14, f"• Kích thước các cạnh: {edge_str}")
     c.showPage()
 
     # ==================== SHEET KT-02: CÁC TẦNG TRÊN & TẦNG MÁI ====================

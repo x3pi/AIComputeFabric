@@ -180,6 +180,53 @@ def _append_tri_yup(
     indices.extend([base, base + 1, base + 2])
 
 
+def _oriented_box_tris(
+    cx: float,
+    cy: float,
+    cz: float,
+    sx: float,
+    sy: float,
+    sz: float,
+    rot_x_deg: float = 0.0,
+    rot_y_deg: float = 0.0,
+    rot_z_deg: float = 0.0,
+) -> list[tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]]:
+    """Generate 12 outward triangles for an oriented CAD Z-up prism centered at `(cx, cy, cz)` in meters."""
+    hx, hy, hz = max(1e-3, sx * 0.5), max(1e-3, sy * 0.5), max(1e-3, sz * 0.5)
+    corners = [
+        (-hx, -hy, -hz), (hx, -hy, -hz), (hx, hy, -hz), (-hx, hy, -hz),
+        (-hx, -hy, hz), (hx, -hy, hz), (hx, hy, hz), (-hx, hy, hz),
+    ]
+    rx, ry, rz = math.radians(rot_x_deg), math.radians(rot_y_deg), math.radians(rot_z_deg)
+    cx_r, sx_r = math.cos(rx), math.sin(rx)
+    cy_r, sy_r = math.cos(ry), math.sin(ry)
+    cz_r, sz_r = math.cos(rz), math.sin(rz)
+
+    pts: list[tuple[float, float, float]] = []
+    for x, y, z in corners:
+        if rot_x_deg:
+            y, z = y * cx_r - z * sx_r, y * sx_r + z * cx_r
+        if rot_y_deg:
+            x, z = x * cy_r + z * sy_r, -x * sy_r + z * cy_r
+        if rot_z_deg:
+            x, y = x * cz_r - y * sz_r, x * sz_r + y * cz_r
+        pts.append((cx + x, cy + y, cz + z))
+
+    quads = [
+        (4, 5, 6, 7),  # +Z top
+        (0, 3, 2, 1),  # -Z bottom
+        (0, 1, 5, 4),  # -Y front (+bz)
+        (2, 3, 7, 6),  # +Y back (-bz)
+        (1, 2, 6, 5),  # +X right
+        (3, 0, 4, 7),  # -X left
+    ]
+    tris: list[tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]] = []
+    for a, b, c, d in quads:
+        tris.append((pts[a], pts[b], pts[c]))
+        tris.append((pts[a], pts[c], pts[d]))
+    return tris
+
+
 def _pitched_roof_tris(
     x0: float,
     y0: float,
@@ -400,6 +447,8 @@ def _build_glb_bytes(meshes_spec: list[dict]) -> bytes:
                 "roughnessFactor": float(item.get("roughness", 0.6)),
             },
         }
+        if item.get("emissive_factor"):
+            mat_def["emissiveFactor"] = item["emissive_factor"]
         if item.get("alpha_mode"):
             mat_def["alphaMode"] = item["alpha_mode"]
             mat_def["doubleSided"] = True
@@ -464,57 +513,85 @@ def export_fast_standalone_glb(spec: dict, out_glb_path: str) -> dict:
         "facade": part_style("facade", pal.get("wood_hex") or "#C59A6C", 0.54, 0.05),
         "roof": part_style("roof", pal.get("roof_hex") or "#56606A", 0.45, 0.25),
         "mainDoor": part_style("mainDoor", pal.get("frame_hex") or "#7A583E", 0.40, 0.12),
-        "windows": part_style("windows", "#9EC8DC", 0.10, 0.18, alpha=0.52),
+        "windows": part_style("windows", "#9EC8DC", 0.10, 0.18, alpha=0.42),
         "balcony": part_style("balcony", pal.get("trim_hex") or "#D8CAB6", 0.65, 0.04),
-        "railing": part_style("railing", "#B8D4E2", 0.12, 0.20, alpha=0.56),
+        "railing": part_style("railing", "#B8D4E2", 0.12, 0.20, alpha=0.52),
         "gateFence": part_style("gateFence", pal.get("frame_hex") or "#4A535D", 0.35, 0.68),
         "garden": part_style("garden", "#4C8C4A", 0.78, 0.02),
         "stairs": part_style("stairs", pal.get("wood_hex") or "#A87B50", 0.56, 0.05),
         "interior": part_style("interior", "#C8B8A2", 0.62, 0.04),
     }
 
-    buckets: dict[tuple[str, str, str], list[tuple]] = {}
-    tri_buckets: dict[tuple[str, str, str], list[tuple]] = {}
+    buckets: dict[tuple[str, str, str, bool], list[tuple]] = {}
+    tri_buckets: dict[tuple[str, str, str, bool], list[tuple]] = {}
 
-    def add_box_bucket(sid: str, pid: str, box_t: tuple, color_hex: str = ""):
-        buckets.setdefault((sid, pid, str(color_hex or "").upper()), []).append(box_t)
+    def add_box_bucket(sid: str, pid: str, box_t: tuple, color_hex: str = "", emissive: bool = False):
+        buckets.setdefault((sid, pid, str(color_hex or "").upper(), bool(emissive)), []).append(box_t)
 
-    def add_tri_bucket(sid: str, pid: str, tri_list: list[tuple], color_hex: str = ""):
+    def add_tri_bucket(sid: str, pid: str, tri_list: list[tuple], color_hex: str = "", emissive: bool = False):
         if tri_list:
-            tri_buckets.setdefault((sid, pid, str(color_hex or "").upper()), []).extend(tri_list)
+            tri_buckets.setdefault((sid, pid, str(color_hex or "").upper(), bool(emissive)), []).extend(tri_list)
 
     def _emit_glb_result() -> dict:
+        if spec.get("bim_cad_features"):
+            try:
+                from .bim_cad_tools import build_ocp_shape_and_metrics
+                for feat in spec.get("bim_cad_features") or []:
+                    m_bc = build_ocp_shape_and_metrics(feat, spec)
+                    vs = m_bc["vertices_m"]
+                    tris_cad = [
+                        (tuple(vs[t[0]]), tuple(vs[t[1]]), tuple(vs[t[2]]))
+                        for t in m_bc["triangles"]
+                    ]
+                    add_tri_bucket(
+                        str(feat.get("storey_id") or "F2"),
+                        str(feat.get("part_id") or "facade"),
+                        tris_cad,
+                        color_hex=str(feat.get("material_hex") or ""),
+                    )
+            except Exception:
+                pass
         meshes_spec = []
         all_keys = sorted(set(buckets.keys()) | set(tri_buckets.keys()))
-        for idx_k, (sid, pid, c_hex) in enumerate(all_keys):
+        for idx_k, (sid, pid, c_hex, is_em) in enumerate(all_keys):
             st_cfg = dict(styles.get(pid, styles["walls"]))
             if c_hex:
-                alpha = 0.54 if pid in ("windows", "railing") else 1.0
+                alpha = 0.42 if pid in ("windows", "railing") else 1.0
                 st_cfg["rgba"] = _hex_to_rgba(c_hex, alpha)
+            if is_em:
+                em_hx = c_hex or "#FFD28E"
+                rgba_em = _hex_to_rgba(em_hx, 1.0)
+                st_cfg["emissive_factor"] = [round(min(1.0, rgba_em[i] * 0.92), 4) for i in range(3)]
+                st_cfg["roughness"] = 0.28
             node_name = f"CF_STOREY_{sid}__CF_PART_{pid}__MESH"
-            if c_hex:
+            if c_hex or is_em:
                 node_name = f"{node_name}_{idx_k}"
             meshes_spec.append({
                 "name": node_name,
-                "mat_name": f"CF_MAT_{pid}_{sid}_{idx_k}" if c_hex else f"CF_MAT_{pid}_{sid}",
+                "mat_name": f"CF_MAT_{pid}_{sid}_{idx_k}" if (c_hex or is_em) else f"CF_MAT_{pid}_{sid}",
                 **st_cfg,
-                "boxes": buckets.get((sid, pid, c_hex), []),
-                "triangles": tri_buckets.get((sid, pid, c_hex), []),
+                "boxes": buckets.get((sid, pid, c_hex, is_em), []),
+                "triangles": tri_buckets.get((sid, pid, c_hex, is_em), []),
             })
         os.makedirs(os.path.dirname(os.path.abspath(out_glb_path)), exist_ok=True)
         glb_bytes = _build_glb_bytes(meshes_spec)
         with open(out_glb_path, "wb") as f:
             f.write(glb_bytes)
+        try:
+            from . import walk_tags  # type: ignore
+        except Exception:  # noqa: BLE001  (imported Blender-side as a sibling module)
+            import walk_tags  # type: ignore
+        walk_tags.annotate_glb_file(out_glb_path, spec=spec)
         return {
             "glb_path": out_glb_path,
             "bytes": len(glb_bytes),
             "nodes": len(meshes_spec),
-            "parts": sorted({pid for (_sid, pid, _ch) in all_keys}),
+            "parts": sorted({pid for (_sid, pid, _ch, _em) in all_keys}),
         }
 
     bp3d = spec.get("blueprint_3d") if isinstance(spec.get("blueprint_3d"), dict) else None
     bp_elems = bp3d.get("elements") if isinstance(bp3d, dict) and isinstance(bp3d.get("elements"), list) else None
-    if bp_elems and spec.get("schema_stage") != "FULL_BIM":
+    if bp_elems and (spec.get("schema_stage") != "FULL_BIM" or isinstance(spec.get("facade_grammar"), dict)):
         # Map blueprint_3d partId -> canonical glTF partId (preserving water->garden, stairs->stairs, floor slabs->walls)
         part_alias = {
             "wall": "walls",
@@ -580,7 +657,8 @@ def export_fast_standalone_glb(spec: dict, out_glb_path: str) -> dict:
             bx, by, bz = float(pos[0]), float(pos[1]), float(pos[2])
             kind = str(el.get("kind") or "box")
             el_hex = str(el.get("colorHex") or "")
-            if not el_hex and gl_pid not in p_mats:
+            is_em = bool(el.get("emissive")) or str(el.get("matKind") or "").lower() == "emissive"
+            if not el_hex and (gl_pid not in p_mats or is_em):
                 mk = str(el.get("matKind") or "")
                 if mk and bp_pal.get(mk):
                     el_hex = str(bp_pal[mk])
@@ -602,6 +680,32 @@ def export_fast_standalone_glb(spec: dict, out_glb_path: str) -> dict:
                         ridge_axis=str(el.get("ridgeAxis") or ""),
                     ),
                     color_hex=el_hex,
+                    emissive=is_em,
+                )
+            elif kind == "sloped_box" or any(abs(float(el.get(rk) or 0.0)) > 0.05 for rk in ("pitchDeg", "rotX", "rotY", "rotZ")):
+                s = el.get("size") or [1.0, 0.2, 1.0]
+                sx_m, sy_m, sz_m = float(s[0]), float(s[1]), float(s[2])
+                by_m, sy_scaled = _remap_bp_y(by, sy_m, fl, is_roof_el)
+                pitch = float(el.get("pitchDeg") or 0.0)
+                rot_x = float(el.get("rotX") if el.get("rotX") is not None else -pitch)
+                rot_y = float(el.get("rotY") or 0.0)
+                rot_z = float(el.get("rotZ") or 0.0)
+                add_tri_bucket(
+                    sid,
+                    gl_pid,
+                    _oriented_box_tris(
+                        off_x + bx,
+                        off_y - bz,
+                        by_m,
+                        sx_m,
+                        sz_m,
+                        sy_scaled,
+                        rot_x_deg=rot_x,
+                        rot_y_deg=rot_y,
+                        rot_z_deg=rot_z,
+                    ),
+                    color_hex=el_hex,
+                    emissive=is_em,
                 )
             elif kind == "cylinder":
                 r = max(float(el.get("rTop") or 0.2), float(el.get("rBot") or 0.2))
@@ -619,6 +723,7 @@ def export_fast_standalone_glb(spec: dict, out_glb_path: str) -> dict:
                         by_m + h_m * 0.5,
                     ),
                     color_hex=el_hex,
+                    emissive=is_em,
                 )
             else:
                 s = el.get("size") or [1.0, 1.0, 1.0]
@@ -637,6 +742,7 @@ def export_fast_standalone_glb(spec: dict, out_glb_path: str) -> dict:
                         by_m + hy,
                     ),
                     color_hex=el_hex,
+                    emissive=is_em,
                 )
         return _emit_glb_result()
 

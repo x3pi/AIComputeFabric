@@ -2168,16 +2168,107 @@ textarea {
 .chat-msg-attachments {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.chat-ref-thumb-card {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(244, 217, 174, 0.35);
+  background: rgba(14, 18, 28, 0.55);
+  text-decoration: none;
+  color: #f4d9ae;
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.chat-ref-thumb-card:hover {
+  border-color: rgba(244, 217, 174, 0.85);
+  transform: translateY(-1px);
 }
 
 .chat-msg-thumb {
-  width: 60px;
-  height: 44px;
-  border-radius: 9px;
+  width: 78px;
+  height: 54px;
+  border-radius: 7px;
   object-fit: cover;
-  border: 1px solid rgba(244, 217, 174, 0.45);
+  display: block;
+}
+
+.chat-ref-thumb-caption {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.15;
+  max-width: 78px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-media-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.chat-media-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(244, 217, 174, 0.28);
+  background: rgba(12, 16, 26, 0.72);
+  text-decoration: none;
+  color: #e8edf2;
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.chat-media-card:hover {
+  border-color: rgba(244, 217, 174, 0.75);
+  transform: translateY(-1px);
+}
+
+.chat-media-card img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  display: block;
+}
+
+.chat-media-cards-grid:has(.chat-media-card.is-plan) {
+  grid-template-columns: 1fr;
+}
+
+.chat-media-card.is-plan img {
+  aspect-ratio: 1360 / 1240;
+  max-height: 290px;
+  object-fit: contain;
+  background: #faf8f3;
+  padding: 3px;
+}
+
+.chat-media-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 7px;
+}
+
+.chat-media-card-meta strong {
+  font-size: 11px;
+  color: #f4d9ae;
+  line-height: 1.25;
+}
+
+.chat-media-card-meta span {
+  font-size: 10px;
+  opacity: 0.78;
+  line-height: 1.2;
 }
 
 /* Left 35% Bottom Upward-Expanding Chat Capsule */
@@ -4376,6 +4467,138 @@ textarea {
   background: rgba(94, 152, 114, 0.24);
 }
 
+.docs-readiness-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(18, 22, 29, 0.72);
+}
+
+.docs-readiness-panel.is-ready {
+  border-color: rgba(102, 217, 154, 0.45);
+  background: rgba(18, 48, 34, 0.55);
+}
+
+.docs-readiness-panel.is-hold {
+  border-color: rgba(244, 198, 112, 0.45);
+  background: rgba(48, 36, 16, 0.45);
+}
+
+.docs-readiness-panel.is-blocked {
+  border-color: rgba(242, 118, 118, 0.5);
+  background: rgba(54, 20, 22, 0.52);
+}
+
+.docs-readiness-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.docs-readiness-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.docs-readiness-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.docs-readiness-pill.is-ready {
+  background: rgba(46, 184, 114, 0.24);
+  color: #9bf0c2;
+  border: 1px solid rgba(102, 217, 154, 0.5);
+}
+
+.docs-readiness-pill.is-hold {
+  background: rgba(244, 198, 112, 0.22);
+  color: #fde19c;
+  border: 1px solid rgba(244, 198, 112, 0.5);
+}
+
+.docs-readiness-pill.is-blocked {
+  background: rgba(242, 118, 118, 0.24);
+  color: #ffb8b8;
+  border: 1px solid rgba(242, 118, 118, 0.5);
+}
+
+.docs-readiness-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.docs-readiness-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.docs-readiness-kpi {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.docs-readiness-kpi span {
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+.docs-readiness-kpi strong {
+  font-size: 12.5px;
+  color: var(--color-text);
+}
+
+.docs-readiness-alert {
+  font-size: 12px;
+  color: #ffc5c5;
+  background: rgba(220, 68, 68, 0.14);
+  border: 1px solid rgba(242, 118, 118, 0.35);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.docs-readiness-holds {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.docs-readiness-holds summary {
+  cursor: pointer;
+  color: var(--color-champagne);
+  font-weight: 600;
+}
+
+.docs-readiness-holds ul {
+  margin: 6px 0 0 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .docs-status-left {
   display: flex;
   align-items: flex-start;
@@ -5258,6 +5481,11 @@ textarea {
   justify-content: space-between;
   gap: 10px;
   pointer-events: none;
+}
+
+.studio-hud-top[hidden],
+.spatial-app.is-openbim-ifc-active .studio-hud-top {
+  display: none !important;
 }
 
 .studio-part-pill,
@@ -7156,6 +7384,25 @@ textarea {
   opacity: 0;
   will-change: transform;
   transition: opacity 180ms ease;
+}
+
+.cad-ai-cursor.is-visible {
+  opacity: 1;
+}
+
+.chat-msg-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #f4d9ae;
+  background: rgba(244, 217, 174, 0.14);
+  border: 1px solid rgba(244, 217, 174, 0.35);
 }
 
 .cad-ai-cursor-icon {
@@ -12363,6 +12610,60 @@ body,
   object-fit: contain;
 }
 
+.cf-modal-video-wrap {
+  margin: 10px 0;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #0e1218;
+}
+
+.cf-modal-video-wrap video {
+  display: block;
+  width: 100%;
+  max-height: 62vh;
+  border-radius: 10px;
+}
+
+.boq-pricebook-card {
+  background: rgba(16, 20, 29, 0.72);
+  border: 1px solid rgba(244, 217, 174, 0.24);
+  border-radius: 16px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+
+.boq-pricebook-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.boq-pb-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: rgba(247, 245, 240, 0.76);
+}
+
+.boq-pb-input {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  padding: 7px 10px;
+  color: #f7f5f0;
+  font-size: 12px;
+}
+
+.boq-pricebook-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
 .cf-interior-spec-list {
   display: flex;
   flex-direction: column;
@@ -12449,6 +12750,278 @@ body,
   color: var(--color-champagne);
 }
 
+/* Native OpenBIM IFC4 Viewer & Text-to-3D BIM-CAD Studio Bar */
+.studio-openbim-mount {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: #0d121a;
+}
+
+.studio-openbim-mount[hidden] {
+  display: none;
+}
+
+.openbim-canvas-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.openbim-canvas-wrap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.openbim-hud {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.openbim-hud-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(15, 20, 28, 0.82);
+  border: 1px solid rgba(212, 168, 83, 0.28);
+  backdrop-filter: blur(10px);
+  pointer-events: auto;
+}
+
+.openbim-badge-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-champagne);
+  letter-spacing: 0.03em;
+  margin-right: 4px;
+}
+
+.openbim-chip-toggle,
+.openbim-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(247, 245, 240, 0.88);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(247, 245, 240, 0.16);
+  cursor: pointer;
+}
+
+.openbim-chip-toggle.is-on,
+.openbim-tool-btn.is-active {
+  background: rgba(212, 168, 83, 0.22);
+  border-color: rgba(212, 168, 83, 0.65);
+  color: #fff6dc;
+}
+
+.openbim-axis-select {
+  background: rgba(20, 26, 36, 0.9);
+  color: #f7f5f0;
+  border: 1px solid rgba(247, 245, 240, 0.2);
+  border-radius: 8px;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+
+.openbim-section-slider {
+  width: 96px;
+  accent-color: var(--color-champagne);
+}
+
+.openbim-selection-pill {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(15, 20, 28, 0.86);
+  border: 1px solid rgba(212, 168, 83, 0.45);
+  color: #f7f5f0;
+  font-size: 11px;
+  pointer-events: auto;
+}
+
+.openbim-selection-pill code {
+  color: var(--color-champagne);
+  font-size: 11px;
+}
+
+.viewer-mode-toggle {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(247, 245, 240, 0.16);
+}
+
+.viewer-mode-btn {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(247, 245, 240, 0.78);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.viewer-mode-btn.is-active {
+  background: rgba(212, 168, 83, 0.28);
+  color: #fff5d6;
+}
+
+.bim-cad-studio-bar {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(20, 26, 34, 0.65);
+  border: 1px solid rgba(212, 168, 83, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bim-cad-bar-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.bim-cad-count-badge {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(212, 168, 83, 0.18);
+  color: var(--color-champagne);
+  font-size: 11px;
+}
+
+.bim-cad-target-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+}
+
+.bim-cad-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.bim-cad-input {
+  flex: 1 1 260px;
+  min-width: 220px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(247, 245, 240, 0.2);
+  background: rgba(12, 16, 22, 0.72);
+  color: #f7f5f0;
+  font-size: 13px;
+}
+
+.bim-cad-preview-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(212, 168, 83, 0.1);
+  border: 1px solid rgba(212, 168, 83, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.bim-cad-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bim-cad-preview-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.bim-cad-preview-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.bim-cad-error-note {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(220, 38, 38, 0.16);
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  color: #fecaca;
+  font-size: 12px;
+}
+
+.history-tx-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.history-tx-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(247, 245, 240, 0.14);
+  background: rgba(30, 38, 48, 0.6);
+  font-size: 12px;
+}
+
+.history-tx-row.is-current {
+  border-color: rgba(212, 168, 83, 0.65);
+  background: rgba(212, 168, 83, 0.1);
+}
+
+.history-badge-status {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(247, 245, 240, 0.85);
+}
+
+.history-tx-meta {
+  font-size: 11px;
+  color: rgba(247, 245, 240, 0.58);
+  margin-top: 2px;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   @keyframes wsViewEnter {
     from {
@@ -12464,4 +13037,144 @@ body,
   .ws-stage-content.ws-view-enter {
     animation: wsViewEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
+}
+
+/* ---- Walkthrough (role-play tour) HUD ---- */
+.walk-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  font-family: var(--font-body);
+  color: #f7f5f0;
+}
+.walk-hud-top {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 999px;
+  background: rgba(42, 50, 59, 0.88);
+  border: 1px solid rgba(244, 217, 174, 0.46);
+  box-shadow: 0 10px 26px rgba(16, 21, 28, 0.45);
+  backdrop-filter: blur(12px);
+  font-size: 12px;
+  pointer-events: auto;
+  max-width: calc(100% - 140px);
+  white-space: nowrap;
+}
+.walk-hud-badge {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: #f4d9ae;
+  letter-spacing: 0.02em;
+}
+.walk-hud-floor {
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(244, 217, 174, 0.16);
+}
+.walk-hud-status:empty { display: none; }
+.walk-hud-status { color: rgba(247, 245, 240, 0.8); }
+.walk-hud-actions { display: inline-flex; gap: 6px; }
+.walk-hud-btn {
+  border: 1px solid rgba(247, 245, 240, 0.24);
+  background: rgba(247, 245, 240, 0.08);
+  color: #f7f5f0;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.walk-hud-btn:hover { background: rgba(247, 245, 240, 0.18); }
+.walk-hud-btn.is-exit { border-color: rgba(244, 217, 174, 0.6); color: #f4d9ae; }
+.walk-hud-cross {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 0 1.5px rgba(20, 24, 30, 0.55);
+}
+.walk-hud-cross[hidden] { display: none; }
+.walk-hud-lift {
+  position: absolute;
+  right: 72px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 196px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(42, 50, 59, 0.9);
+  border: 1px solid rgba(244, 217, 174, 0.5);
+  box-shadow: 0 12px 28px rgba(16, 21, 28, 0.5);
+  pointer-events: auto;
+}
+.walk-hud-lift[hidden] { display: none; }
+.walk-hud-lift-title { font-size: 11.5px; line-height: 1.35; margin-bottom: 8px; color: #f4d9ae; }
+.walk-hud-lift-stops { display: flex; flex-direction: column-reverse; gap: 6px; }
+.walk-hud-stop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(247, 245, 240, 0.22);
+  background: rgba(247, 245, 240, 0.07);
+  color: #f7f5f0;
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+}
+.walk-hud-stop small { font-weight: 500; font-size: 11px; opacity: 0.8; }
+.walk-hud-stop:hover:not(:disabled) { background: rgba(244, 217, 174, 0.2); }
+.walk-hud-stop.is-here { border-color: #f4d9ae; background: rgba(244, 217, 174, 0.24); }
+.walk-hud-stop:disabled { opacity: 0.55; cursor: default; }
+.walk-hud-help {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(30, 36, 44, 0.72);
+  font-size: 11.5px;
+  color: rgba(247, 245, 240, 0.88);
+  white-space: nowrap;
+  max-width: calc(100% - 140px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.walk-joy {
+  position: absolute;
+  left: 76px;
+  bottom: 56px;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  background: rgba(30, 36, 44, 0.42);
+  border: 1px solid rgba(247, 245, 240, 0.35);
+  pointer-events: auto;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+}
+.walk-joy-knob {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(244, 217, 174, 0.75);
+  pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .walk-joy { display: none; }
 }

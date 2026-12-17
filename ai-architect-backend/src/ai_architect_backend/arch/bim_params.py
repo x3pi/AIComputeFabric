@@ -16,72 +16,10 @@ from .qto_engine import compute_project_qto
 from .viewer_bridge import export_glb_and_element_map
 
 
-def apply_bim_parametric_sliders(
-    project_dir: str,
-    rev: str,
-    params: dict | None,
-    *,
-    rebuild_ifc: bool = False,
-) -> dict[str, Any]:
-    """Apply Stage 05 parametric sliders (`BIM_PARAM_GROUPS` 10 UI keys + legacy keys)
-    to `design_spec.json`, recompute cumulative `elevation_mm`, refresh blueprint_3d & QTO/BOQ/GLB/IFC4.
-    """
-    spec, spath = E.load_spec(project_dir, rev)
+def mutate_spec_with_bim_params(spec: dict[str, Any], params: dict | None) -> dict[str, Any]:
+    """Pure in-memory mutation of `design_spec` for Stage 05 BIM parametric sliders (no disk writes)."""
     updated = copy.deepcopy(spec)
     p = params or {}
-
-    # Check element locks only for parameters that actually change current spec values
-    lock_ops: list[dict[str, Any]] = []
-    non_roof0 = [s for s in (spec.get("storeys") or []) if not s.get("is_roof") and str(s.get("id", "")).upper() != "ROOF"]
-    roofs0 = [s for s in (spec.get("storeys") or []) if s.get("is_roof") or str(s.get("id", "")).upper() == "ROOF"]
-    if p.get("groundFloorHeight") and non_roof0:
-        if abs(float(p["groundFloorHeight"]) * 1000.0 - float(non_roof0[0].get("height_mm") or 3400)) > 1.0:
-            lock_ops.append({"op": "set_storey_height", "storey_id": non_roof0[0]["id"]})
-    if p.get("floorHeight") and len(non_roof0) > 1:
-        if any(abs(float(p["floorHeight"]) * 1000.0 - float(s.get("height_mm") or 3400)) > 1.0 for s in non_roof0[1:]):
-            lock_ops.extend({"op": "set_storey_height", "storey_id": s["id"]} for s in non_roof0[1:])
-    if p.get("parapetHeight") and roofs0:
-        if abs(float(p["parapetHeight"]) - float(roofs0[0].get("height_mm") or 900)) > 1.0:
-            lock_ops.append({"op": "set_roof_param", "part_id": "roof"})
-    if p.get("roofSlope") is not None and abs(float(p["roofSlope"]) - float(spec.get("roof_slope_pct") or 0.0)) > 0.2:
-        lock_ops.append({"op": "set_roof_param", "part_id": "roof"})
-    if p.get("roofPitch") is not None and abs(float(p["roofPitch"]) - float((spec.get("exterior_config") or {}).get("roof_slope_deg") or 0.0)) > 0.2:
-        lock_ops.append({"op": "set_roof_param", "part_id": "roof"})
-    if p.get("skylightArea") is not None and abs(float(p["skylightArea"]) - float(spec.get("skylight_area_m2") or 2.0)) > 0.05:
-        lock_ops.append({"op": "set_roof_param", "part_id": "roof"})
-    if p.get("extWallThickness") is not None:
-        ext_w = next((w for w in (spec.get("walls") or []) if w.get("is_exterior")), None)
-        if ext_w and abs(float(p["extWallThickness"]) - float(ext_w.get("thickness_mm") or 200)) > 1.0:
-            lock_ops.append({"op": "set_wall_thickness", "part_id": "walls"})
-    if p.get("intWallThickness") is not None:
-        int_w = next((w for w in (spec.get("walls") or []) if not w.get("is_exterior")), None)
-        if int_w and abs(float(p["intWallThickness"]) - float(int_w.get("thickness_mm") or 110)) > 1.0:
-            lock_ops.append({"op": "set_wall_thickness", "part_id": "walls"})
-    if p.get("balconyDepth") is not None and abs(float(p["balconyDepth"]) - float((spec.get("exterior") or {}).get("balconyDepth") or 1.2)) > 0.02:
-        lock_ops.append({"op": "set_balcony_depth", "part_id": "balcony"})
-    if p.get("windowSillHeight") is not None and abs(float(p["windowSillHeight"]) - float((spec.get("exterior_config") or {}).get("window_sill_mm") or 900)) > 2.0:
-        lock_ops.append({"op": "set_window_param", "part_id": "windows"})
-    if p.get("windowRatio") is not None and abs(float(p["windowRatio"]) - float(spec.get("window_ratio_pct") or 50.0)) > 0.5:
-        lock_ops.append({"op": "set_window_param", "part_id": "windows"})
-    if p.get("mainDoorWidth") is not None and abs(float(p["mainDoorWidth"]) * 1000.0 - float((spec.get("exterior_config") or {}).get("door_width_mm") or 1200)) > 10.0:
-        lock_ops.append({"op": "set_door_param", "part_id": "mainDoor"})
-    if (p.get("mainDoorHeight") is not None or p.get("doorHeight") is not None):
-        raw_chk = p.get("mainDoorHeight") if p.get("mainDoorHeight") is not None else p.get("doorHeight")
-        dh_chk = float(raw_chk) * 1000.0 if float(raw_chk) <= 10.0 else float(raw_chk)
-        if abs(dh_chk - float((spec.get("exterior_config") or {}).get("door_height_mm") or 2200)) > 10.0:
-            lock_ops.append({"op": "set_door_param", "part_id": "mainDoor"})
-    if p.get("stairWidth") is not None and (spec.get("stairs") or []):
-        raw_st = float(p["stairWidth"])
-        sw_chk = raw_st * 1000.0 if raw_st <= 5.0 else raw_st
-        st0_w = float(((spec["stairs"][0].get("rect_mm") or [0, 0, 2000, 0])[2] - 100) * 0.5)
-        if abs(sw_chk - st0_w) > 10.0:
-            lock_ops.append({"op": "set_stair_width", "part_id": "stairs"})
-    if lock_ops:
-        conflicts = locked_ops(project_dir, {"operations": lock_ops})
-        if conflicts:
-            locked_ids = sorted({eid for c in conflicts for eid in (c.get("ids") or [])})
-            raise ValueError(f"Cấu kiện {', '.join(locked_ids)} đang bị khóa — không thể thay đổi tham số BIM.")
-
     updated.pop("mep_coordination", None)
 
     bim_cfg = updated.setdefault("bim_params", {})
@@ -288,7 +226,74 @@ def apply_bim_parametric_sliders(
     from . import aa_template_3d
     updated = E.propagate_spec(updated)
     updated["schema_stage"] = "FULL_BIM"
-    updated = aa_template_3d.refresh_spec_blueprint_3d(updated)
+    return aa_template_3d.refresh_spec_blueprint_3d(updated)
+
+
+def apply_bim_parametric_sliders(
+    project_dir: str,
+    rev: str,
+    params: dict | None,
+    *,
+    rebuild_ifc: bool = False,
+) -> dict[str, Any]:
+    """Apply Stage 05 parametric sliders (`BIM_PARAM_GROUPS` 10 UI keys + legacy keys)
+    to `design_spec.json`, recompute cumulative `elevation_mm`, refresh blueprint_3d & QTO/BOQ/GLB/IFC4.
+    """
+    spec, spath = E.load_spec(project_dir, rev)
+    p = params or {}
+
+    lock_ops: list[dict[str, Any]] = []
+    non_roof0 = [s for s in (spec.get("storeys") or []) if not s.get("is_roof") and str(s.get("id", "")).upper() != "ROOF"]
+    roofs0 = [s for s in (spec.get("storeys") or []) if s.get("is_roof") or str(s.get("id", "")).upper() == "ROOF"]
+    if p.get("groundFloorHeight") and non_roof0:
+        if abs(float(p["groundFloorHeight"]) * 1000.0 - float(non_roof0[0].get("height_mm") or 3400)) > 1.0:
+            lock_ops.append({"op": "set_storey_height", "storey_id": non_roof0[0]["id"]})
+    if p.get("floorHeight") and len(non_roof0) > 1:
+        if any(abs(float(p["floorHeight"]) * 1000.0 - float(s.get("height_mm") or 3400)) > 1.0 for s in non_roof0[1:]):
+            lock_ops.extend({"op": "set_storey_height", "storey_id": s["id"]} for s in non_roof0[1:])
+    if p.get("parapetHeight") and roofs0:
+        if abs(float(p["parapetHeight"]) - float(roofs0[0].get("height_mm") or 900)) > 1.0:
+            lock_ops.append({"op": "set_roof_param", "part_id": "roof"})
+    if p.get("roofSlope") is not None and abs(float(p["roofSlope"]) - float(spec.get("roof_slope_pct") or 0.0)) > 0.2:
+        lock_ops.append({"op": "set_roof_param", "part_id": "roof"})
+    if p.get("roofPitch") is not None and abs(float(p["roofPitch"]) - float((spec.get("exterior_config") or {}).get("roof_slope_deg") or 0.0)) > 0.2:
+        lock_ops.append({"op": "set_roof_param", "part_id": "roof"})
+    if p.get("skylightArea") is not None and abs(float(p["skylightArea"]) - float(spec.get("skylight_area_m2") or 2.0)) > 0.05:
+        lock_ops.append({"op": "set_roof_param", "part_id": "roof"})
+    if p.get("extWallThickness") is not None:
+        ext_w = next((w for w in (spec.get("walls") or []) if w.get("is_exterior")), None)
+        if ext_w and abs(float(p["extWallThickness"]) - float(ext_w.get("thickness_mm") or 200)) > 1.0:
+            lock_ops.append({"op": "set_wall_thickness", "part_id": "walls"})
+    if p.get("intWallThickness") is not None:
+        int_w = next((w for w in (spec.get("walls") or []) if not w.get("is_exterior")), None)
+        if int_w and abs(float(p["intWallThickness"]) - float(int_w.get("thickness_mm") or 110)) > 1.0:
+            lock_ops.append({"op": "set_wall_thickness", "part_id": "walls"})
+    if p.get("balconyDepth") is not None and abs(float(p["balconyDepth"]) - float((spec.get("exterior") or {}).get("balconyDepth") or 1.2)) > 0.02:
+        lock_ops.append({"op": "set_balcony_depth", "part_id": "balcony"})
+    if p.get("windowSillHeight") is not None and abs(float(p["windowSillHeight"]) - float((spec.get("exterior_config") or {}).get("window_sill_mm") or 900)) > 2.0:
+        lock_ops.append({"op": "set_window_param", "part_id": "windows"})
+    if p.get("windowRatio") is not None and abs(float(p["windowRatio"]) - float(spec.get("window_ratio_pct") or 50.0)) > 0.5:
+        lock_ops.append({"op": "set_window_param", "part_id": "windows"})
+    if p.get("mainDoorWidth") is not None and abs(float(p["mainDoorWidth"]) * 1000.0 - float((spec.get("exterior_config") or {}).get("door_width_mm") or 1200)) > 10.0:
+        lock_ops.append({"op": "set_door_param", "part_id": "mainDoor"})
+    if p.get("mainDoorHeight") is not None or p.get("doorHeight") is not None:
+        raw_chk = p.get("mainDoorHeight") if p.get("mainDoorHeight") is not None else p.get("doorHeight")
+        dh_chk = float(raw_chk) * 1000.0 if float(raw_chk) <= 10.0 else float(raw_chk)
+        if abs(dh_chk - float((spec.get("exterior_config") or {}).get("door_height_mm") or 2200)) > 10.0:
+            lock_ops.append({"op": "set_door_param", "part_id": "mainDoor"})
+    if p.get("stairWidth") is not None and (spec.get("stairs") or []):
+        raw_st = float(p["stairWidth"])
+        sw_chk = raw_st * 1000.0 if raw_st <= 5.0 else raw_st
+        st0_w = float(((spec["stairs"][0].get("rect_mm") or [0, 0, 2000, 0])[2] - 100) * 0.5)
+        if abs(sw_chk - st0_w) > 10.0:
+            lock_ops.append({"op": "set_stair_width", "part_id": "stairs"})
+    if lock_ops:
+        conflicts = locked_ops(project_dir, {"operations": lock_ops})
+        if conflicts:
+            locked_ids = sorted({eid for c in conflicts for eid in (c.get("ids") or [])})
+            raise ValueError(f"Cấu kiện {', '.join(locked_ids)} đang bị khóa — không thể thay đổi tham số BIM.")
+
+    updated = mutate_spec_with_bim_params(spec, p)
     with chat_edit.project_lock(project_dir, "cập nhật tham số BIM"):
         _write_json(spath, updated)
 

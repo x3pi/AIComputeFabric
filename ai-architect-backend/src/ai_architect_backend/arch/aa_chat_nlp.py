@@ -61,7 +61,15 @@ _ALLOWED_CHAT_EDIT_OPS = {
 _ALLOWED_TIER_IDS = {"saving", "standard", "premium"}
 _ALLOWED_GREENERY = {"minimal", "moderate", "lush"}
 _ALLOWED_LOUVER_SIDES = {"left", "right", "both"}
-_ALLOWED_SPACE_OPS = {"open_kitchen", "rename_space", "resize_space", "add_space", "remove_space"}
+_ALLOWED_SPACE_OPS = {
+    "open_kitchen",
+    "rename_space",
+    "resize_space",
+    "add_space",
+    "remove_space",
+    "resize_bed",
+    "rearrange_furniture",
+}
 
 _BRAND_SANITIZE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bcadfabric\b", re.IGNORECASE), "AI Architect"),
@@ -250,14 +258,18 @@ def _parse_ops_from_vietnamese(message: str, spec: dict) -> tuple[list[dict], di
         plan_updates["window_style"] = "french_grid"
         plan_updates["french_grid"] = True
 
-    # 8. Parametric floor height (e.g. "tang 1 cao 4.2m" or "chieu cao tang 3.6m")
-    m_g = re.search(r"tang\s*1\s*cao\s*(\d+(?:[.,]\d+)?)", n)
+    # 8. Parametric floor height (e.g. "tang 1 cao 4.2m", "tang chieu cao tang 1 len 3.9m", or "chieu cao tang 3.6m")
+    m_g = re.search(r"tang\s*1\s*(?:cao|len|thanh|tang\s*len)\s*(?:len\s*)?(\d+(?:[.,]\d+)?)", n)
     if m_g:
-        extra["bim_params"] = {"groundFloorHeight": float(m_g.group(1).replace(",", "."))}
-    else:
-        m_f = re.search(r"(?:chieu cao tang|cac tang cao|tang tren cao)\s*(\d+(?:[.,]\d+)?)", n)
+        val = float(m_g.group(1).replace(",", "."))
+        if 2.4 <= val <= 6.0:
+            extra["bim_params"] = {"groundFloorHeight": round(val, 2)}
+    elif not re.search(r"tang\s*1\b", n):
+        m_f = re.search(r"(?:chieu cao\s+(?:cac\s+)?tang|cac tang\s+(?:cao|len)|tang tren\s+(?:cao|len))\s*(?:len\s*)?(\d+(?:[.,]\d+)?)", n)
         if m_f:
-            extra["bim_params"] = {"floorHeight": float(m_f.group(1).replace(",", "."))}
+            val = float(m_f.group(1).replace(",", "."))
+            if 2.4 <= val <= 5.5:
+                extra["bim_params"] = {"floorHeight": round(val, 2)}
 
     # 9. Architectural style & facade details (3D plan_updates)
     style_checks = (
@@ -370,6 +382,37 @@ def _parse_ops_from_vietnamese(message: str, spec: dict) -> tuple[list[dict], di
                 "query": r_name,
                 **({"storey_id": f"F{r_fl}"} if r_fl else {}),
             })
+
+    # 10b. Spatial layout & furniture smart commands
+    if any(k in n for k in ("tu sua loi mat bang", "sua loi noi that", "sua giuong xuyen tuong", "sua bon cau", "chuan hoa noi that")):
+        extra["spatial_repair"] = True
+
+    m_bed_sz = re.search(
+        r"(?:đổi|thay|chuyển|đặt)\s+giường(?:\s+(?:ở|tại|trong)?\s*(?:phòng\s+)?)?(.+?)?\s+(?:sang|thành|lên|xuống|=)\s*(1[.,][268])\s*m",
+        raw,
+        re.IGNORECASE,
+    )
+    if m_bed_sz:
+        sz_num = float(m_bed_sz.group(2).replace(",", "."))
+        target_sku = "FURN-BED-SINGLE-1200" if sz_num <= 1.3 else ("FURN-BED-QUEEN-1600" if sz_num <= 1.65 else "FURN-BED-DOUBLE-1800")
+        fl_m = re.search(r"tầng\s*(\d)", raw, re.IGNORECASE)
+        space_ops.append({
+            "op": "resize_bed",
+            "sku": target_sku,
+            "query": str(m_bed_sz.group(1) or "").strip(),
+            **({"storey_id": f"F{fl_m.group(1)}"} if fl_m else {}),
+        })
+
+    m_rearr = re.search(
+        r"(?:sắp xếp lại|bố trí lại|tối ưu)\s+nội thất(?:\s+(?:phòng\s+)?)?(?:tầng\s*(\d))?",
+        raw,
+        re.IGNORECASE,
+    )
+    if m_rearr:
+        space_ops.append({
+            "op": "rearrange_furniture",
+            **({"storey_id": f"F{m_rearr.group(1)}"} if m_rearr.group(1) else {}),
+        })
 
     # 11. Budget tiers
     if any(k in n for k in ("tiet kiem", "giam chi phi", "re hon")):
@@ -593,6 +636,9 @@ def _sanitize_ai_chat_plan(raw: dict[str, Any], spec: dict[str, Any]) -> dict[st
                 item["width_m"] = round(_clamp_f(sop["width_m"], 1.5, 8.0) or 3.0, 2)
             if sop.get("depth_m") is not None:
                 item["depth_m"] = round(_clamp_f(sop["depth_m"], 1.5, 8.0) or 3.5, 2)
+        elif sk == "resize_bed":
+            if sop.get("sku"):
+                item["sku"] = str(sop["sku"]).strip()[:48]
         space_ops.append(item)
 
     out: dict[str, Any] = {
@@ -600,6 +646,7 @@ def _sanitize_ai_chat_plan(raw: dict[str, Any], spec: dict[str, Any]) -> dict[st
         "operations": valid_ops,
         "plan_updates": plan_updates,
         "space_ops": space_ops,
+        "spatial_repair": bool(raw.get("spatial_repair", False)),
         "reply_vi": _clean_reply_branding(str(raw.get("reply_vi") or "")[:480]),
         "create_revision": bool(raw.get("create_revision", False)),
     }
@@ -655,9 +702,17 @@ def _parse_with_chat_fast_ai(
     stage_id: int,
 ) -> dict[str, Any] | None:
     """Ask the configured `chat_fast` LLM role to parse natural Vietnamese architectural chat into safe BIM actions."""
+    from . import mep_skill, multimodal_skill, spatial_skill
+
     summary = _build_chat_bim_summary(project_dir, spec, rev)
     sys_prompt = (
         "You are AI Architect's BIM command compiler & advisor.\n"
+        + spatial_skill.ARCHITECTURAL_SPATIAL_SKILL_PROMPT
+        + "\n"
+        + multimodal_skill.MULTIMODAL_BIM_3D_SKILL_PROMPT
+        + "\n"
+        + mep_skill.MEP_BIM_ENGINEERING_SKILL_PROMPT
+        + "\n"
         "Given the live OpenBIM state summary and a Vietnamese architect/owner chat message, output ONLY one valid compact JSON object (no markdown fences).\n"
         "Fields:\n"
         '{"intent":"edit|question|clarify",'
@@ -700,7 +755,7 @@ def _parse_with_chat_fast_ai(
 def _should_use_fast_deterministic(message: str, ops: list[dict], extra: dict[str, Any], use_ai: bool | None) -> bool:
     if use_ai is False or os.environ.get("AI_ARCHITECT_CHAT_AI") == "0":
         return True
-    if "lock_cmd" in extra and not ops and not extra.get("plan_updates") and not extra.get("space_ops"):
+    if "lock_cmd" in extra and not ops and not extra.get("plan_updates") and not extra.get("space_ops") and not bim_cad_parsed.get("matched"):
         return True
     raw = str(message or "").strip()
     n = _norm(raw)
@@ -751,7 +806,7 @@ def _merge_rule_and_ai(
     if ai_sops and not merged_extra.get("space_ops"):
         merged_extra["space_ops"] = list(ai_sops)
 
-    for k in ("bim_params", "target_floors", "has_pool", "has_pergola", "tier_id", "lock_cmd"):
+    for k in ("bim_params", "target_floors", "has_pool", "has_pergola", "tier_id", "lock_cmd", "spatial_repair"):
         if k not in merged_extra and k in ai_res:
             merged_extra[k] = ai_res[k]
 
@@ -1144,6 +1199,49 @@ def _apply_space_ops(spec: dict[str, Any], space_ops: list[dict[str, Any]]) -> l
                     spec["spaces"] = [s for s in (spec.get("spaces") or []) if s is not sp]
                     notes.append(f"Xóa phòng “{sp.get('name') or sp.get('id')}” (tầng {sid})")
 
+        elif sk == "resize_bed":
+            from . import bim_families, spatial_solver
+            target_sku = str(sop.get("sku") or "FURN-BED-QUEEN-1600")
+            sid_flt = str(sop.get("storey_id") or "").upper()
+            sp = _find_target_space(spec, space_id=str(sop.get("space_id") or ""), query=str(sop.get("query") or ""), storey_id=sid_flt)
+            target_spaces = [sp] if sp else [
+                s for s in (spec.get("spaces") or [])
+                if str(s.get("kind") or "").lower() in ("bedroom", "master")
+                and (not sid_flt or str(s.get("storey_id") or "").upper() == sid_flt)
+            ]
+            fam_lbl = bim_families.get_family(target_sku)["label_vi"]
+            changed_cnt = 0
+            for tsp in target_spaces:
+                other_skus = [
+                    str(fx["sku"]) for fx in (spec.get("fixtures") or [])
+                    if fx.get("space_id") == tsp["id"] and "BED" not in str(fx.get("sku") or "").upper()
+                ]
+                res_f = spatial_solver.solve_room_furniture_layout(
+                    spec, str(tsp.get("storey_id") or "F2"), tsp["id"], requested_skus=[target_sku, *other_skus]
+                )
+                spec["fixtures"] = [fx for fx in (spec.get("fixtures") or []) if fx.get("space_id") != tsp["id"]] + res_f["fixtures"]
+                changed_cnt += 1
+            if changed_cnt:
+                notes.append(f"Cập nhật {fam_lbl} theo chuẩn Shapely/BIM cho {changed_cnt} phòng ngủ")
+
+        elif sk == "rearrange_furniture":
+            from . import spatial_solver
+            sid_flt = str(sop.get("storey_id") or "").upper()
+            solved_cnt = 0
+            for tsp in spec.get("spaces") or []:
+                if sid_flt and str(tsp.get("storey_id") or "").upper() != sid_flt:
+                    continue
+                if str(tsp.get("kind") or "").lower() in ("courtyard", "stair_hall", "void", "balcony", "terrace", "corridor"):
+                    continue
+                cur_skus = [str(fx["sku"]) for fx in (spec.get("fixtures") or []) if fx.get("space_id") == tsp["id"] and fx.get("sku")]
+                res_f = spatial_solver.solve_room_furniture_layout(
+                    spec, str(tsp.get("storey_id") or "F1"), tsp["id"], requested_skus=cur_skus or None
+                )
+                spec["fixtures"] = [fx for fx in (spec.get("fixtures") or []) if fx.get("space_id") != tsp["id"]] + res_f["fixtures"]
+                solved_cnt += 1
+            if solved_cnt:
+                notes.append(f"Sắp xếp lại nội thất không va chạm cho {solved_cnt} phòng")
+
     return notes
 
 
@@ -1155,9 +1253,25 @@ def apply_vietnamese_chat_command(
     stage_id: int = 2,
     create_revision: bool = False,
     use_ai: bool | None = None,
+    target_guid: str | None = None,
+    execution_mode: str = "apply",
 ) -> dict[str, Any]:
     """Parse a Vietnamese command via `chat_fast` AI + deterministic rules, enforce locks, mutate OpenBIM, and rebuild 3D/2D/BOQ."""
+    from . import bim_cad_tools, bim_history, bim_tx_gate, ifc_builder
+
+    if execution_mode in ("preview", "auto"):
+        return bim_tx_gate.execute_safe_chat_command(
+            project_dir,
+            rev,
+            message,
+            stage_id=stage_id,
+            use_ai=use_ai,
+            target_guid=target_guid,
+            execution_mode=execution_mode,
+        )
+
     spec, _ = E.load_spec(project_dir, rev)
+    before_spec = copy.deepcopy(spec)
     rule_ops, rule_extra = _parse_ops_from_vietnamese(message, spec)
 
     ai_res: dict[str, Any] | None = None
@@ -1165,12 +1279,14 @@ def apply_vietnamese_chat_command(
         ai_res = _parse_with_chat_fast_ai(project_dir, spec, rev, message, stage_id)
 
     ops, extra = _merge_rule_and_ai(rule_ops, rule_extra, ai_res)
+    bim_cad_parsed = bim_cad_tools.parse_text_to_bim_cad_tools(message, spec, target_guid=target_guid)
 
     # Read-only Q&A directly answered by AI without mutating BIM
     has_any_edit = bool(
         ops
         or extra.get("plan_updates")
         or extra.get("space_ops")
+        or bim_cad_parsed.get("matched")
         or any(k in extra for k in ("bim_params", "target_floors", "has_pool", "has_pergola", "tier_id", "lock_cmd"))
     )
     if ai_res and ai_res.get("intent") == "question" and not has_any_edit:
@@ -1185,7 +1301,7 @@ def apply_vietnamese_chat_command(
             "replyVi": _clean_reply_branding(ai_res.get("reply_vi") or "Đã kiểm tra dữ liệu hồ sơ OpenBIM hiện tại."),
         }
 
-    if "lock_cmd" in extra and not ops and not extra.get("plan_updates") and not extra.get("space_ops"):
+    if "lock_cmd" in extra and not ops and not extra.get("plan_updates") and not extra.get("space_ops") and not bim_cad_parsed.get("matched"):
         lc = extra["lock_cmd"]
         set_lock(project_dir, str(lc["elementId"]), by="Chat AI Architect", note=message[:80], unlock=not bool(lc["locked"]))
         act_lbl = "Đã khóa phần tử" if lc["locked"] else "Đã mở khóa phần tử"
@@ -1208,6 +1324,15 @@ def apply_vietnamese_chat_command(
     for sop in extra.get("space_ops") or []:
         tid = sop.get("space_id") or "spaces"
         lock_candidates.append({"op": "update_element", "target_id": tid})
+    for tc in bim_cad_parsed.get("tool_calls") or []:
+        tname = str(tc.get("tool") or "")
+        p = tc.get("params") or {}
+        if p.get("target_guid"):
+            lock_candidates.append({"op": "update_element", "target_id": str(p["target_guid"])})
+        else:
+            meta = bim_cad_tools._TOOL_META.get(tname) or {}
+            pid = meta.get("part_id") or "facade"
+            lock_candidates.append({"op": "set_part_material", "part_id": pid, "target_id": pid})
 
     conflicts = locked_ops(project_dir, {"operations": lock_candidates}) if lock_candidates else []
     if conflicts:
@@ -1307,6 +1432,17 @@ def apply_vietnamese_chat_command(
         )
         notes.append(f"Chuyển gói vật tư {extra['tier_id']} (khái toán ~{b.get('quick_reference_m')} triệu đ)")
 
+    bim_cad_applied: list[dict[str, Any]] = []
+    if bim_cad_parsed.get("matched"):
+        cur_spec, spath_b = E.load_spec(project_dir, target_rev)
+        updated_b, bdiff = bim_cad_tools._apply_calls_to_spec_copy(cur_spec, bim_cad_parsed["tool_calls"])
+        with chat_edit.project_lock(project_dir, "cập nhật cấu kiện OCP BIM-CAD qua chat"):
+            _write_json(spath_b, updated_b)
+        bim_cad_applied = list(bim_cad_parsed["tool_calls"])
+        notes.extend(bim_cad_parsed.get("summary_vi") or [])
+        if bdiff.get("delta_surface_area_m2"):
+            notes.append(f"OCP B-Rep ΔS={bdiff['delta_surface_area_m2']:+.2f} m², ΔV={bdiff['delta_volume_m3']:+.3f} m³")
+
     if notes:
         final_spec, _ = E.load_spec(project_dir, target_rev)
         rdir = os.path.abspath(E.rev_dir(project_dir, target_rev))
@@ -1315,6 +1451,10 @@ def apply_vietnamese_chat_command(
         est = estimate_project_cost(final_spec, qto, pricebook_path=pb_path)
         export_cost_deliverables(qto, est, os.path.join(rdir, "cost"))
         aa_steps._step_02_exterior_concept(project_dir, target_rev, {}, lambda _m: None)
+        if bim_cad_applied:
+            ifc_path = os.path.join(rdir, "build", "design.ifc")
+            os.makedirs(os.path.dirname(ifc_path), exist_ok=True)
+            ifc_builder.compile_ifc4(final_spec, ifc_path)
         try:
             from . import aa_blueprint_drawings
             aa_blueprint_drawings.export_blueprint_technical_drawings(project_dir, target_rev)
@@ -1343,6 +1483,24 @@ def apply_vietnamese_chat_command(
         if n_item and n_item not in dedup_notes:
             dedup_notes.append(n_item)
 
+    final_spec_for_hist, _ = E.load_spec(project_dir, target_rev)
+    tx_calls: list[dict[str, Any]] = list(bim_cad_applied or [])
+    for op in ops:
+        tx_calls.append({"tool": f"spec:{op.get('op')}", "params": op})
+    tx_rec = bim_history.commit_transaction(
+        project_dir,
+        target_rev,
+        actor="ai_chat",
+        source="chat",
+        severity="major" if (bim_cad_applied or extra.get("target_floors") or extra.get("space_ops") or "bim_params" in extra) else "minor",
+        prompt=str(message or ""),
+        summary_vi=dedup_notes,
+        tool_calls=tx_calls,
+        before_spec=before_spec,
+        after_spec=final_spec_for_hist,
+    )
+    hist = bim_history.list_transactions(project_dir, rev=target_rev, limit=20)
+
     rev_note = f" (đã tạo nhánh **{target_rev.upper()}** để so sánh với {rev.upper()})" if target_rev != rev else ""
     ai_reply = _clean_reply_branding(extra.get("ai_reply_vi") or "")
     changes_line = "; ".join(dedup_notes)
@@ -1356,7 +1514,10 @@ def apply_vietnamese_chat_command(
         "rev": target_rev,
         "prevRev": rev,
         "createdRevision": target_rev != rev,
+        "txUid": tx_rec["txUid"],
         "appliedOps": ops,
+        "bimCadApplied": bim_cad_applied,
         "diffSummary": dedup_notes,
+        "history": hist,
         "replyVi": reply_text,
     }

@@ -215,9 +215,13 @@ export class ProjectRepository {
       ? snapshot.completedStages.map((n: unknown) => Number(n)).filter((n: number) => n >= 1 && n <= 10)
       : existing?.completedStages || [1];
 
-    const resolvedCfId = String(
+    const incomingCfId = String(
       extraMeta.cadfabricProjectId ||
         cfRef.projectId ||
+        ''
+    ).trim();
+    const resolvedCfId = String(
+      incomingCfId ||
         existing?.cadfabricProjectId ||
         `aa-${code.toLowerCase()}`
     );
@@ -330,10 +334,57 @@ export class ProjectRepository {
   ): StoredProjectMeta {
     this.syncFromSqlite();
     const norm = normalizeOwnerEmail(ownerEmail);
-    const code = sanitizeProjectCode(rawCode) || this.generateUniqueProjectCode();
+    const sanitized = sanitizeProjectCode(rawCode);
+    const incomingCfId = String(
+      payload.meta?.cadfabricProjectId ||
+        payload.snapshot?.cadfabricRef?.projectId ||
+        payload.snapshot?.cadfabric?.projectId ||
+        ''
+    ).trim();
+
+    let code = sanitized;
+    if (!code || !this.db.projects[code]) {
+      if (incomingCfId && norm !== 'guest') {
+        const match = Object.values(this.db.projects).find(
+          (m) => m.ownerEmail === norm && m.cadfabricProjectId === incomingCfId
+        );
+        if (match) {
+          code = match.projectCode;
+        }
+      }
+      if (!code) {
+        code = sanitized || this.generateUniqueProjectCode();
+      }
+    }
+
     const existing = this.db.projects[code];
     if (existing && !this.canAccess(existing, ownerEmail)) {
       throw new Error('Bạn không có quyền ghi đè dự án của tài khoản khác.');
+    }
+    if (
+      existing &&
+      incomingCfId &&
+      existing.cadfabricProjectId &&
+      existing.cadfabricProjectId !== incomingCfId
+    ) {
+      const otherMatch = Object.values(this.db.projects).find(
+        (m) => m.ownerEmail === norm && m.cadfabricProjectId === incomingCfId
+      );
+      if (otherMatch) {
+        const snap = { ...payload.snapshot, projectCode: otherMatch.projectCode };
+        const meta = this.deriveMetaFromSnapshot(
+          otherMatch.projectCode,
+          norm,
+          snap,
+          payload.meta || {},
+          otherMatch
+        );
+        this.sqliteStore.upsertProjectRecord(meta, snap);
+        writeJsonAtomic(this.snapshotPath(otherMatch.projectCode), snap);
+        this.db.projects[otherMatch.projectCode] = meta;
+        this.persistDb();
+        return meta;
+      }
     }
 
     const snap = { ...payload.snapshot, projectCode: code };

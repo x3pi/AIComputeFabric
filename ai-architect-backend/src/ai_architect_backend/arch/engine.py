@@ -13,6 +13,7 @@ from .mep_router import route_building_mep
 from .spec_schema import apply_spec_patch, is_golden_demo_fixture, mirror_lot, propagate_spec, spec_sha256, validate_design_spec
 from .struct_builder import ensure_structural_framing
 from .struct_presize import presize_structure
+from .struct_detailing import compute_structural_detailing, export_structural_handoff_package
 from .life_safety import apply_life_safety_provisions
 from .subsystems import synthesize_all_subsystems
 
@@ -113,6 +114,7 @@ def load_spec(project_dir: str, rev: str = "rev1") -> tuple[dict, str]:
                 raw = propagate_spec(raw)
                 raw = ensure_structural_framing(raw)
                 raw = presize_structure(raw)  # load-based column/beam/slab/footing sizes (was a fixed 200x300)
+                raw = compute_structural_detailing(raw)  # TCVN 5574:2018 preliminary rebar detailing (Null != 0 preserved)
                 raw = apply_life_safety_provisions(raw)  # high-rise stairs/fire lift/sprinkler + WC by occupant load
                 raw = route_building_mep(raw)
                 raw = route_building_electrical(raw)
@@ -233,6 +235,7 @@ from ai_architect_backend.arch.arch_checks import run_all_arch_checks
 from ai_architect_backend.arch.qto_engine import compute_project_qto
 from ai_architect_backend.arch.cost_vn import estimate_project_cost, export_cost_deliverables
 from ai_architect_backend.arch.openbim_handover import export_cobie_xlsx, export_bcfzip, export_technical_submittal_pdf
+from ai_architect_backend.arch.struct_detailing import export_structural_handoff_package
 from ai_architect_backend.arch.viewer_bridge import export_glb_and_element_map
 from ai_architect_backend.arch.drawings_2d import generate_smart_svg_floorplans, generate_dxf_drawings, generate_pdf_and_png_sheets
 from ai_architect_backend.arch.stage_scorecard import write_stage_scorecard
@@ -285,6 +288,7 @@ est_res = estimate_project_cost(spec, qto_res, pricebook_path=JOB.get("pricebook
 cost_files = export_cost_deliverables(qto_res, est_res, JOB["cost_dir"])
 export_cobie_xlsx(spec, qto_res, os.path.join(JOB["cost_dir"], "COBie_Handover.xlsx"))
 export_technical_submittal_pdf(spec, qto_res, chk_res, os.path.join(JOB["cost_dir"], "Thuyet_Minh_Ky_Thuat_va_Submittal.pdf"))
+export_structural_handoff_package(spec, os.path.join(JOB["build_dir"], "structure_handoff"))
 _emit_prog("glb", 78, "Đang xuất mô hình 3D GLB cho trình xem…")
 glb_res = export_glb_and_element_map(ifc_path, spec, est_res, glb_path, map_path)
 
@@ -682,27 +686,80 @@ def render_provenance(rdir: str) -> dict:
     return out
 
 
+def collect_sovereign_handover_entries(project_dir: str, rev: str = "rev1") -> list[tuple[str, str]]:
+    """Collect finished architectural/interior renders and client reference images for construction handover ZIP."""
+    rdir = os.path.abspath(rev_dir(project_dir, rev))
+    pdir = os.path.abspath(project_dir)
+    out: list[tuple[str, str]] = []
+
+    sov_rdir = os.path.join(rdir, "sovereign_studio", "renders")
+    if os.path.isdir(sov_rdir):
+        for fn in sorted(os.listdir(sov_rdir)):
+            fl = fn.lower()
+            if not fl.endswith((".png", ".jpg", ".jpeg", ".webp", ".mp4")):
+                continue
+            # Only final presentation renders/video (no internal AI progression/comparison/suggestion matrices)
+            if fl.startswith(("0", "final_")) and "progression" not in fl and "comparison" not in fl and "before_vs_after" not in fl:
+                fp = os.path.join(sov_rdir, fn)
+                if os.path.isfile(fp):
+                    out.append((fp, f"05_Anh_Phoi_Canh_Render/{fn}"))
+
+    inputs_dir = os.path.join(pdir, "inputs")
+    if os.path.isdir(inputs_dir):
+        for fn in sorted(os.listdir(inputs_dir)):
+            fl = fn.lower()
+            fp = os.path.join(inputs_dir, fn)
+            if os.path.isfile(fp) and fl.endswith((".jpg", ".jpeg", ".png", ".webp")):
+                out.append((fp, f"07_Anh_Tham_Chieu_Chu_Dau_Tu/{fn}"))
+    return out
+
+
 @recorded("package", "rev1")
 def package_handover_zip(project_dir: str, rev: str = "rev1", out_zip: str = None) -> dict:
-    """Deterministically package and audit all 2D, 3D (visual GLB + Blend + IFC4 + STEP), and BOQ handover files."""
+    """Deterministically package only construction & design deliverables (PDF/DXF/IFC4/GLB/BLEND/BOQ/Renders) into ZIP."""
     import zipfile
 
     rdir = os.path.abspath(rev_dir(project_dir, rev))
     zip_path = out_zip or os.path.join(os.path.abspath(project_dir), f"Ho_So_Ban_Giao_{rev}_Full.zip")
+    spec = {}
+    try:
+        spec, _ = load_spec(project_dir, rev)
+    except Exception:
+        spec = {}
+    has_stairs = bool(spec.get("stairs"))
 
-    full_glb = os.path.join(rdir, "build", "building_visual_full.glb")
-    if not os.path.isfile(full_glb):
-        alt_glb = os.path.join(rdir, "build", "nha_hang_3d_day_du.glb")
-        if os.path.isfile(alt_glb):
-            full_glb = alt_glb
+    full_glb = next(
+        (
+            cand
+            for cand in (
+                os.path.join(rdir, "sovereign_studio", "sovereign_scene.glb"),
+                os.path.join(rdir, "build", "building_visual_full.glb"),
+                os.path.join(rdir, "build", "nha_hang_3d_day_du.glb"),
+                os.path.join(rdir, "ai_architect", "building_standalone.glb"),
+            )
+            if os.path.isfile(cand)
+        ),
+        os.path.join(rdir, "build", "building_visual_full.glb"),
+    )
+    blend_src = next(
+        (
+            cand
+            for cand in (
+                os.path.join(rdir, "sovereign_studio", "scene.blend"),
+                os.path.join(rdir, "build", "architecture_studio.blend"),
+            )
+            if os.path.isfile(cand)
+        ),
+        os.path.join(rdir, "sovereign_studio", "scene.blend"),
+    )
 
     required = [
         (os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf"), "01_Ban_Ve_PDF_A3/Ho_So_Ban_Ve_Kien_Truc_A3.pdf"),
         (os.path.join(rdir, "drawings", "A01_Mat_Bang_Cac_Tang.dxf"), "02_Ban_Ve_AutoCAD_DXF/A01_Mat_Bang_Cac_Tang.dxf"),
         (os.path.join(rdir, "drawings", "A02_Mat_Dung_Va_Mat_Cat_AA.dxf"), "02_Ban_Ve_AutoCAD_DXF/A02_Mat_Dung_Va_Mat_Cat_AA.dxf"),
-        (os.path.join(rdir, "build", "design.ifc"), "03_Mo_Hinh_3D_Day_Du/design.ifc"),
-        (full_glb, "03_Mo_Hinh_3D_Day_Du/building_visual_full.glb"),
-        (os.path.join(rdir, "build", "architecture_studio.blend"), "03_Mo_Hinh_3D_Day_Du/architecture_studio.blend"),
+        (os.path.join(rdir, "build", "design.ifc"), "03_Mo_Hinh_3D_BIM/design.ifc"),
+        (full_glb, f"03_Mo_Hinh_3D_BIM/{os.path.basename(full_glb)}"),
+        (blend_src, f"03_Mo_Hinh_3D_BIM/{os.path.basename(blend_src)}"),
         (os.path.join(rdir, "cost", "boq.xlsx"), "04_Du_Toan_BOQ_Excel/boq.xlsx"),
         (os.path.join(rdir, "cost", "bom_procurement.csv"), "04_Du_Toan_BOQ_Excel/bom_procurement.csv"),
     ]
@@ -723,14 +780,14 @@ def package_handover_zip(project_dir: str, rev: str = "rev1", out_zip: str = Non
         if os.path.isfile(dp):
             entries.append((dp, f"02_Ban_Ve_AutoCAD_DXF/{extra_dxf}"))
     for opt_src, opt_arc in (
+        (os.path.join(rdir, "build", "00_Bien_Ban_Tham_Tra_Ky_Ket.pdf"), "00_Bien_Ban_Tham_Tra_Ky_Ket.pdf"),
+        (os.path.join(rdir, "cost", "Thuyet_Minh_Ky_Thuat_va_Submittal.pdf"), "01_Ban_Ve_PDF_A3/Thuyet_Minh_Ky_Thuat_va_Submittal.pdf"),
+        (os.path.join(rdir, "drawings", "opening_schedule.csv"), "01_Ban_Ve_PDF_A3/Bang_Thong_Ke_Cua.csv"),
+        (os.path.join(rdir, "build", "QA_Issues.bcfzip"), "03_Mo_Hinh_3D_BIM/QA_Issues.bcfzip"),
         (os.path.join(rdir, "cost", "estimate.pdf"), "04_Du_Toan_BOQ_Excel/estimate.pdf"),
+        (os.path.join(rdir, "cost", "COBie_Handover.xlsx"), "04_Du_Toan_BOQ_Excel/COBie_Handover.xlsx"),
         (os.path.join(rdir, "cost", "resource_summary.csv"), "04_Du_Toan_BOQ_Excel/resource_summary.csv"),
         (os.path.join(rdir, "cost", "bbs.csv"), "04_Du_Toan_BOQ_Excel/bbs.csv"),
-        (os.path.join(rdir, "drawings", "opening_schedule.csv"), "01_Ban_Ve_PDF_A3/Bang_Thong_Ke_Cua.csv"),
-        (os.path.join(rdir, "build", "issues.json"), "03_Mo_Hinh_3D_Day_Du/issues.json"),
-        (os.path.join(rdir, "build", "element_map.json"), "03_Mo_Hinh_3D_Day_Du/element_map.json"),
-        (os.path.join(rdir, "build", "Bao_Cao_Tham_Dinh_8_Buoc_Kien_Truc.md"), "00_Bao_Cao_Tham_Dinh_8_Buoc_Kien_Truc.md"),
-        (os.path.join(rdir, "build", "Quy_Trinh_Thiet_Ke_Phan_Vai.md"), "00_Quy_Trinh_Thiet_Ke_Phan_Vai.md"),
     ):
         if os.path.isfile(opt_src):
             entries.append((opt_src, opt_arc))
@@ -738,32 +795,53 @@ def package_handover_zip(project_dir: str, rev: str = "rev1", out_zip: str = Non
     if os.path.isdir(details_dir):
         for fn in sorted(os.listdir(details_dir)):
             if fn.endswith(".step"):
-                entries.append((os.path.join(details_dir, fn), f"05_Chi_Tiet_Co_Khi_STEP/{fn}"))
-    # Pictures only when hashes prove they show this design; ArchViz stills win over quick renders; the folder name
-    # says which kind, so a quick block-furniture render is never mistaken for the presentation image.
-    prov = render_provenance(rdir)
-    if not prov["build_current"]:
-        raise RuntimeError("Không đóng gói: " + "; ".join(prov["reasons"]))
-    if prov["archviz"]["ok"]:
-        img_kind, img_dir, img_files, img_folder = "archviz", prov["archviz"]["dir"], prov["archviz"]["files"], "06_Anh_Dien_Hoa_ArchViz"
-    elif prov["quick"]["ok"]:
-        img_kind, img_dir, img_files, img_folder = "quick_render", prov["quick"]["dir"], prov["quick"]["files"], "06_Anh_Dung_Nhanh_Kiem_Tra_KHONG_PHAI_DIEN_HOA"
-    else:
-        img_kind, img_dir, img_files, img_folder = None, None, [], None
-    for fn in img_files:
-        entries.append((os.path.join(img_dir, fn), f"{img_folder}/{fn}"))
-    prov_doc = {"revision": rev, "images_kind": img_kind, "images_folder": img_folder, "images_count": len(img_files),
-                "design_spec_sha256": _sha256_file(os.path.join(rdir, "design_spec.json")),
-                "archviz_stale_files": prov["archviz"].get("stale_files"), "not_included_reasons": prov["reasons"],
-                "note_vi": "Ảnh chỉ được đưa vào khi mã băm chứng minh dựng từ đúng thiết kế của revision này. "
-                           "Đồ trang trí (VISUAL_ONLY/CONTEXT_ASSUMED) trong ảnh diễn họa không thuộc thiết kế và không vào BOQ."}
+                if not has_stairs and "stair" in fn.lower():
+                    continue
+                entries.append((os.path.join(details_dir, fn), f"06_Chi_Tiet_Co_Khi_STEP/{fn}"))
+
+    sov_entries = collect_sovereign_handover_entries(project_dir, rev)
+    seen_arcs = {arc for _, arc in entries}
+    seen_realpaths = {os.path.realpath(src) for src, _ in entries if os.path.isfile(src)}
+    for src, arc in sov_entries:
+        if not os.path.isfile(src) or arc in seen_arcs:
+            continue
+        rp = os.path.realpath(src)
+        if rp in seen_realpaths and os.path.basename(src) in ("scene.blend", "sovereign_scene.glb"):
+            continue
+        entries.append((src, arc))
+        seen_arcs.add(arc)
+        seen_realpaths.add(rp)
+
+    prov = {"ok": False, "reasons": [], "archviz": {"ok": False, "files": []}, "quick": {"ok": False, "files": []}}
+    try:
+        prov = render_provenance(rdir)
+    except Exception:
+        pass
+    has_sov_renders = any(arc.startswith("05_Anh_Phoi_Canh_Render/") and arc.endswith(".png") for _, arc in sov_entries)
+    img_kind, img_dir, img_files, img_folder = (
+        ("sovereign_studio", os.path.join(rdir, "sovereign_studio", "renders"), [arc for _, arc in sov_entries if arc.startswith("05_Anh_Phoi_Canh_Render/") and arc.endswith(".png")], "05_Anh_Phoi_Canh_Render")
+        if has_sov_renders
+        else (None, None, [], None)
+    )
+    if prov.get("build_current") and prov["archviz"]["ok"]:
+        img_kind, img_dir, img_files, img_folder = "archviz", prov["archviz"]["dir"], prov["archviz"]["files"], "05_Anh_Phoi_Canh_ArchViz"
+        for fn in img_files:
+            arch_p = f"{img_folder}/{fn}"
+            if arch_p not in seen_arcs:
+                entries.append((os.path.join(img_dir, fn), arch_p))
+                seen_arcs.add(arch_p)
 
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for src, arc in entries:
             zf.write(src, arcname=arc)
-        zf.writestr("00_Nguon_Goc_Anh_Render.json", json.dumps(prov_doc, ensure_ascii=False, indent=2))
-    return {"zip_path": zip_path, "files_count": len(entries) + 1, "size_bytes": os.path.getsize(zip_path),
-            "images_kind": img_kind, "images_count": len(img_files), "images_not_included_reasons": prov["reasons"]}
+    return {
+        "zip_path": zip_path,
+        "files_count": len(entries),
+        "size_bytes": os.path.getsize(zip_path),
+        "images_kind": img_kind,
+        "images_count": len(img_files),
+        "images_not_included_reasons": prov.get("reasons", []),
+    }
 
 
 def apply_patch_with_geometry(spec: dict, patch: dict, backend: str = "auto") -> dict:

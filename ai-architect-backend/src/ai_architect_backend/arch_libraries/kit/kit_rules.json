@@ -1,0 +1,59 @@
+{
+  "_help": "Kit-of-parts parameters (arch/kit). Units: metres. Layers: this file <- <office>/kit_rules.json <- spec.kit_overrides. Per-style blocks in by_style override the defaults for spec.architectural_plan.style_id.",
+  "opening": {
+    "_help": "Wall opening built into the wall mesh: reveal (ma cua) = wall thickness; frame set back from the exterior face.",
+    "frame_setback_m": 0.06,
+    "frame_width_m": 0.05,
+    "frame_depth_m": 0.07,
+    "mullion_width_m": 0.035,
+    "mullion_depth_m": 0.055,
+    "max_pane_width_m": 1.5,
+    "glass_thickness_m": 0.012,
+    "fit_gap_m": 0.001,
+    "sill": {
+      "_help": "Exterior sill (bau cua) under windows whose sill height > 0. rise = how much the sill top sits above the rough opening bottom.",
+      "enabled": true,
+      "projection_m": 0.04,
+      "side_extension_m": 0.03,
+      "thickness_m": 0.035,
+      "rise_m": 0.02
+    },
+    "casing": {
+      "_help": "Trim swept around the opening on the exterior face; profile = name in profiles (null = no casing). sides: 'all' or 'no_bottom' (when a sill is present).",
+      "profile": null,
+      "sides_with_sill": "no_bottom"
+    },
+    "door_kinds": ["door", "main_door", "sliding_door", "garage_door"]
+  },
+  "profiles": {
+    "_help": "Closed 2D cross-sections (u, v): u from the opening edge outward along the wall, v out of the wall face. First point at (0, 0).",
+    "casing_flat_80": [[0.0, 0.0], [0.08, 0.0], [0.08, 0.018], [0.0, 0.018]],
+    "casing_stepped_90": [[0.0, 0.0], [0.09, 0.0], [0.09, 0.012], [0.06, 0.012], [0.06, 0.026], [0.0, 0.026]],
+    "casing_bead_100": [[0.0, 0.0], [0.1, 0.0], [0.1, 0.014], [0.085, 0.02], [0.03, 0.02], [0.012, 0.03], [0.0, 0.03]]
+  },
+  "material_groups": {
+    "_help": "Kit face group -> scene material key (the scene builder maps keys to its materials).",
+    "wall": "wall",
+    "wall_edge": "wall",
+    "reveal_jamb": "wall",
+    "reveal_head": "wall",
+    "reveal_sill": "wall",
+    "frame": "frame",
+    "mullion": "frame",
+    "glass": "glass",
+    "sill": "sill",
+    "casing": "trim"
+  },
+  "mesh_qa": {
+    "min_edge_m": 1e-6,
+    "min_face_area_m2": 1e-10,
+    "error_on": ["non_finite_verts", "zero_area_faces", "nonmanifold_edges", "flipped_edges"],
+    "warn_on": ["zero_length_edges", "open_edges"],
+    "open_edges_ok_for": ["glass_plane", "plane", "decal", "foliage"]
+  },
+  "by_style": {
+    "tan_co_dien": {"opening": {"casing": {"profile": "casing_bead_100"}, "sill": {"projection_m": 0.06}}},
+    "indochine": {"opening": {"casing": {"profile": "casing_stepped_90"}}},
+    "dia_trung_hai": {"opening": {"casing": {"profile": "casing_flat_80"}}}
+  }
+}

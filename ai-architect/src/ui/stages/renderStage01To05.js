@@ -11,6 +11,7 @@ import {
 } from '../../data/stagesData.js';
 import { CREDIT_POLICY_CONFIG } from '../../services/platformServices.js';
 import { STUDIO_PARTS } from '../../studio/materialLibrary.js';
+import { hasExisting3DModel } from '../../state/store.js';
 import { ICONS } from '../icons.js';
 
 function fmtVndBillion(millions) {
@@ -361,6 +362,7 @@ export function renderStage02(state, budget) {
   const req = state.requirements;
 
   if (ext.phase !== '3d') {
+    const hasBuilt3D = hasExisting3DModel(state);
     const designTpl =
       findDesignTemplateById(ext.previewTemplateId) ||
       findDesignTemplateById(state.selectedDesignTemplate?.templateId);
@@ -414,11 +416,21 @@ export function renderStage02(state, budget) {
           <div class="stage-02-2d-footer">
             <div class="stage-02-2d-hint">
               ${ICONS.sparkles}
-              <span>Bạn có thể nhập chỉnh sửa màu sắc, vật liệu trong khung chat bên trái hoặc dựng mô hình 3D tương tác theo đúng mẫu đã chọn.</span>
+              <span>${
+                hasBuilt3D
+                  ? 'Mô hình ngoại thất 3D của phương án này đã được dựng sẵn. Bạn có thể xem lại ảnh 2D tham chiếu hoặc quay lại mô hình 3D tương tác (miễn phí).'
+                  : 'Bạn có thể nhập chỉnh sửa màu sắc, vật liệu trong khung chat bên trái hoặc dựng mô hình 3D tương tác theo đúng mẫu đã chọn.'
+              }</span>
             </div>
-            <button type="button" class="btn-champagne-primary" data-chat-action="s2-start-3d">
-              Bắt đầu dựng 3D (${CREDIT_POLICY_CONFIG.stage2Build3DCostCredits} credit) →
-            </button>
+            ${
+              hasBuilt3D
+                ? `<button type="button" class="btn-champagne-primary" data-chat-action="s2-open-existing-3d">
+                    Xem mô hình 3D →
+                  </button>`
+                : `<button type="button" class="btn-champagne-primary" data-chat-action="s2-start-3d">
+                    Bắt đầu dựng 3D (${CREDIT_POLICY_CONFIG.stage2Build3DCostCredits} credit) →
+                  </button>`
+            }
           </div>
         </div>
       </div>
@@ -429,11 +441,13 @@ export function renderStage02(state, budget) {
     const extViews = state.cadfabric?.active
       ? (state.cadfabric?.bundle?.assets?.exteriorViews || []).filter((v) => !v.id?.startsWith('interior-'))
       : [];
+    const gltStage2 = state.cadfabric?.bundle?.assets?.gauntlet || null;
+    const refImgsStage2 = state.cadfabric?.bundle?.assets?.referenceImages || [];
     const visualFidelity = state.cadfabric?.bundle?.aiSynthesis?.visualFidelity || null;
-    const fidelityScore = Number(visualFidelity?.score);
+    const fidelityScore = Number(gltStage2?.criticScore ?? visualFidelity?.score);
     const fidelityBadge =
       Number.isFinite(fidelityScore) && fidelityScore > 0
-        ? `<span style="display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(16,185,129,0.14);color:#6ee7b7;border:1px solid rgba(16,185,129,0.32);">Khớp ảnh mẫu ${Math.round(fidelityScore)}% · Đã đối chiếu &amp; tối ưu 3D</span>`
+        ? `<span style="display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(16,185,129,0.14);color:#6ee7b7;border:1px solid rgba(16,185,129,0.32);">Khớp ảnh mẫu ${Math.round(fidelityScore)}/100 · Đã đối chiếu &amp; tối ưu 3D</span>`
         : '';
     return `
       <div class="stage-02-2d-shell">
@@ -446,12 +460,36 @@ export function renderStage02(state, budget) {
             </div>
             <div class="ws-inline-actions">
               <button type="button" class="mini-ghost-btn" data-cf-render-archviz>
-                ${ICONS.sparkles} <span>${extViews.length > 0 ? 'Kết xuất lại (Cycles 20s)' : 'Kết xuất Blender Cycles'}</span>
+                ${ICONS.sparkles} <span>${extViews.length > 0 ? 'Chạy lại Sovereign Studio (OPTIX)' : 'Chạy Sovereign Agent Studio (Cycles OPTIX + Đối chiếu Ảnh gốc)'}</span>
               </button>
               <button type="button" class="btn-champagne-sm" data-view-tab="3d">Quay lại mô hình 3D</button>
             </div>
           </div>
 
+          ${
+            gltStage2?.beforeVsAfterMatrixUrl
+              ? `<div style="margin-top:8px;margin-bottom:10px;padding:8px 10px;border-radius:10px;border:1px solid rgba(244,217,174,0.24);background:rgba(15,20,30,0.65);">
+                  <div style="font-size:11px;font-weight:600;color:#f4d9ae;margin-bottom:6px;">So sánh Ảnh gốc ↔ Render qua từng vòng tối ưu (VLM Critic)</div>
+                  <a href="${escapeHtml(gltStage2.beforeVsAfterMatrixUrl)}" target="_blank" rel="noopener" style="display:block;">
+                    <img src="${escapeHtml(gltStage2.beforeVsAfterMatrixThumbUrl || gltStage2.beforeVsAfterMatrixUrl)}" alt="So sánh Ảnh gốc và Render" style="width:100%;height:auto;border-radius:8px;display:block;" loading="lazy" />
+                  </a>
+                </div>`
+              : ''
+          }
+          ${
+            refImgsStage2.length > 0
+              ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+                  ${refImgsStage2
+                    .map(
+                      (rf) => `<a href="${escapeHtml(rf.url)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.12);background:rgba(255,255,255,0.04);text-decoration:none;color:#e8edf2;font-size:11px;">
+                        <img src="${escapeHtml(rf.thumbUrl || rf.url)}" alt="${escapeHtml(rf.name || rf.role)}" style="width:44px;height:32px;object-fit:cover;border-radius:4px;" loading="lazy" />
+                        <span>Ảnh mẫu #${rf.index}: ${escapeHtml(rf.role === 'exterior' ? 'Ngoại thất' : rf.role === 'interior' ? 'Nội thất' : rf.role === 'floorplan_cutaway' ? 'Mặt bằng 3D' : rf.role)}</span>
+                      </a>`
+                    )
+                    .join('')}
+                </div>`
+              : ''
+          }
           ${
             extViews.length > 0
               ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:8px;">
@@ -469,9 +507,9 @@ export function renderStage02(state, budget) {
                     .join('')}
                 </div>`
               : `<div style="padding:28px 18px;text-align:center;color:#cbd5e1;">
-                  <p style="margin-bottom:12px;">Chưa có ảnh render Blender 4.2 Cycles cho phiên bản hiện tại.</p>
+                  <p style="margin-bottom:12px;">Chưa có ảnh render Sovereign Studio Cycles OPTIX cho phiên bản hiện tại.</p>
                   <button type="button" class="btn-champagne-primary" data-cf-render-archviz>
-                    ${ICONS.sparkles} Kết xuất ảnh Photorealistic (Ban ngày / Hoàng hôn / Đêm + Nội thất)
+                    ${ICONS.sparkles} Chạy Sovereign Agent Studio (Cycles OPTIX + Đối chiếu Ảnh gốc)
                   </button>
                 </div>`
           }
@@ -1057,16 +1095,45 @@ export function renderStage05(state) {
       }</span>`
     : '';
 
+  const viewerMode = state.studio?.viewerMode || 'studio3d';
+  const bimCadFeatures = Array.isArray(state.cadfabric?.bundle?.cadModel?.bimCadFeatures)
+    ? state.cadfabric.bundle.cadModel.bimCadFeatures
+    : [];
+  const bimCadPreview = state.studio?.bimCadPreview || null;
+  const bimCadBusy = Boolean(state.studio?.bimCadBusy);
+  const bimCadError = state.studio?.bimCadError || null;
+  const selectedIfc = state.studio?.selectedIfcElement || null;
+  const quickBimPrompts = [
+    'Tường cong mặt tiền tầng 2',
+    'Cửa vòm tân cổ điển tầng 1',
+    'Hệ lam chắn nắng 3D xoay góc',
+    'Phào chỉ giật cấp mặt tiền',
+    'Mái vòm giếng trời kính',
+    'Cầu thang xoắn ốc tầng 1',
+  ];
+
   return `
     <div class="stage-studio-dock stage-05-dock">
       <div class="stage-controls-card stage-dock-wide">
         <div class="stage-card-head">
           <div>
-            <span class="stage-kicker">OpenBIM (LOD 350) · 8 nhóm cấu kiện tùy chỉnh trực tiếp lên mô hình 3D</span>
+            <span class="stage-kicker">OpenBIM (LOD 350) · 8 nhóm cấu kiện + Text-to-3D OCP B-Rep</span>
             <h3 class="stage-card-title">Tham số BIM: ${escapeHtml(activeGroup.label)}</h3>
           </div>
           <div class="format-badges">
             ${syncBadgeHtml}
+            <div class="viewer-mode-toggle" role="group" aria-label="Chế độ hiển thị 3D">
+              <button
+                type="button"
+                class="viewer-mode-btn ${viewerMode !== 'openbim_ifc' ? 'is-active' : ''}"
+                data-studio-viewer-mode="studio3d"
+              >3D Studio</button>
+              <button
+                type="button"
+                class="viewer-mode-btn ${viewerMode === 'openbim_ifc' ? 'is-active' : ''}"
+                data-studio-viewer-mode="openbim_ifc"
+              >OpenBIM IFC4 (Native)</button>
+            </div>
             <button type="button" class="format-badge-btn" data-export-bim="IFC">IFC</button>
             <button type="button" class="format-badge-btn" data-export-bim="GLB">GLB</button>
             <button type="button" class="format-badge-btn" data-export-bim="DWG">DWG</button>
@@ -1139,10 +1206,196 @@ export function renderStage05(state) {
             .join('')}
         </div>
 
+        <div class="bim-cad-studio-bar">
+          <div class="bim-cad-bar-head">
+            <div>
+              <strong>Text-to-3D BIM-CAD (OpenCASCADE B-Rep → IFC4)</strong>
+              <span class="bim-cad-count-badge">${bimCadFeatures.length} cấu kiện B-Rep đang gắn</span>
+            </div>
+            ${
+              selectedIfc?.globalId
+                ? `
+              <span class="bim-cad-target-pill">
+                Đang chọn: <strong>${escapeHtml(selectedIfc.ifcType || 'IFC')}</strong>
+                <code>${escapeHtml(selectedIfc.globalId)}</code>
+                <button type="button" class="mini-ghost-btn" data-bim-cad-clear-target title="Bỏ chọn cấu kiện">✕</button>
+              </span>
+            `
+                : ''
+            }
+          </div>
+          <div class="chip-row bim-cad-quick-chips">
+            ${quickBimPrompts
+              .map(
+                (p) =>
+                  `<button type="button" class="glass-chip" data-bim-cad-chip="${escapeHtml(p)}">${escapeHtml(p)}</button>`
+              )
+              .join('')}
+          </div>
+          <div class="bim-cad-input-row">
+            <input
+              type="text"
+              id="bim-cad-prompt-input"
+              class="bim-cad-input"
+              data-bim-cad-input
+              value="${escapeHtml(state.studio?.bimCadPrompt || '')}"
+              placeholder="Mô tả khối phức tạp bằng tiếng Việt (vd: tường cong mặt tiền tầng 2 nhô 0.8m màu kem, cửa vòm tầng 1...)"
+              ${bimCadBusy ? 'disabled' : ''}
+            />
+            <button type="button" class="mini-ghost-btn" data-bim-cad-preview ${bimCadBusy ? 'disabled' : ''}>
+              ${bimCadBusy ? 'Đang tính B-Rep...' : 'Mô phỏng B-Rep (Preview)'}
+            </button>
+            <button type="button" class="btn-champagne-sm" data-bim-cad-apply ${bimCadBusy ? 'disabled' : ''}>
+              Áp dụng vào IFC4
+            </button>
+          </div>
+          ${
+            bimCadError
+              ? `<div class="bim-cad-error-note">${escapeHtml(bimCadError)}</div>`
+              : ''
+          }
+          ${
+            bimCadPreview
+              ? `
+            <div class="bim-cad-preview-card">
+              <div class="bim-cad-preview-head">
+                <strong>Xem trước OpenCASCADE B-Rep (Preview ID: ${escapeHtml(bimCadPreview.previewId || '')})</strong>
+                <span>ΔDiện tích: <strong>${Number(bimCadPreview.metrics?.deltaSurfaceAreaM2 || 0) >= 0 ? '+' : ''}${Number(bimCadPreview.metrics?.deltaSurfaceAreaM2 || 0).toFixed(2)} m²</strong> · ΔThể tích: <strong>${Number(bimCadPreview.metrics?.deltaVolumeM3 || 0) >= 0 ? '+' : ''}${Number(bimCadPreview.metrics?.deltaVolumeM3 || 0).toFixed(3)} m³</strong> · Ước tính: <strong>${Math.round(Number(bimCadPreview.metrics?.estimatedCostDeltaVnd || 0) / 1e6)} triệu đ</strong></span>
+              </div>
+              <ul class="bim-cad-preview-list">
+                ${(bimCadPreview.summaryVi || []).map((line) => `<li>${escapeHtml(line)}</li>`).join('')}
+              </ul>
+              <div class="bim-cad-preview-actions">
+                <button type="button" class="btn-champagne-sm" data-bim-cad-apply-preview ${bimCadBusy ? 'disabled' : ''}>
+                  Xác nhận Áp dụng (Apply → IFC4 & GLB)
+                </button>
+                <button type="button" class="mini-ghost-btn" data-bim-cad-cancel-preview ${bimCadBusy ? 'disabled' : ''}>
+                  Hủy Preview
+                </button>
+              </div>
+            </div>
+          `
+              : ''
+          }
+        </div>
+
         <div class="ai-inline-note">
           ${ICONS.sparkles}
           <p>${escapeHtml(activeGroup.aiNote)}</p>
         </div>
+
+        ${(() => {
+          const glt = state.cadfabric?.bundle?.assets?.gauntlet || null;
+          const refImages = state.cadfabric?.bundle?.assets?.referenceImages || [];
+          const gltBusy = Boolean(state.studio?.gauntletBusy);
+          const sovProg = state.studio?.sovereignProgress || null;
+          const gltCards = [
+            { title: '1. CAD 4-Panel ANSI31', img: glt?.blueprint4PanelThumbUrl || glt?.blueprint4PanelUrl, url: glt?.blueprint4PanelUrl },
+            { title: '2. Nano Banana 4-Tile', img: glt?.nanoBanana4TileThumbUrl || glt?.nanoBanana4TileUrl, url: glt?.nanoBanana4TileUrl },
+            { title: '3. Cycles OPTIX 6-Cam', img: glt?.showcase6CamThumbUrl || glt?.showcase6CamUrl, url: glt?.showcase6CamUrl },
+            { title: '4. Mặt cắt BMesh A-A', img: glt?.sectionAACutawayThumbUrl || glt?.sectionAACutawayUrl, url: glt?.sectionAACutawayUrl },
+            { title: '5. So sánh Ảnh gốc ↔ Render', img: glt?.beforeVsAfterMatrixThumbUrl || glt?.beforeVsAfterMatrixUrl, url: glt?.beforeVsAfterMatrixUrl },
+          ].filter((c) => Boolean(c.img));
+          const prov = glt?.provenanceSummary || null;
+          const roleLabel = (role) => (
+            role === 'exterior'
+              ? 'Ngoại thất'
+              : role === 'interior'
+              ? 'Nội thất'
+              : role === 'floorplan_cutaway'
+              ? 'Mặt bằng 3D'
+              : role || 'Tham chiếu'
+          );
+          return `
+            <div class="bim-cad-studio-card" id="s5-gauntlet-studio" style="margin-top:12px;">
+              <div class="bim-cad-studio-head">
+                <div>
+                  <span class="stage-kicker">OpenBIM + Manifold3D CSG + 5-Channel PBR (UVMap_Metric_1m) + Cycles OPTIX</span>
+                  <h4 style="margin:2px 0 0;">Photorealistic Gauntlet Studio (AGY CLI · Nano Banana · Section A-A)</h4>
+                </div>
+                <span class="bim-cad-count-badge">${
+                  glt?.criticScore != null ? `Critic ${glt.criticScore}/100 · ${escapeHtml(glt.cyclesBackend || 'OPTIX')}` : 'Sẵn sàng'
+                }</span>
+              </div>
+              ${
+                gltBusy && sovProg
+                  ? `<div style="margin:8px 0;padding:8px 10px;border-radius:9px;border:1px solid rgba(244,217,174,0.34);background:rgba(244,217,174,0.08);font-size:12px;color:#f4d9ae;">
+                      ⏳ ${escapeHtml(sovProg.message || 'Đang chạy Sovereign Agent Studio...')} <strong>(${Math.round(Number(sovProg.percent) || 0)}%)</strong>
+                    </div>`
+                  : ''
+              }
+              ${
+                refImages.length > 0
+                  ? `<div style="margin:8px 0;padding:8px 10px;border-radius:9px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.03);">
+                      <div style="font-size:11px;font-weight:600;color:#cbd5e1;margin-bottom:6px;">Ảnh tham chiếu người dùng đã tải lên (${refImages.length} ảnh)</div>
+                      <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                        ${refImages
+                          .map(
+                            (rf) => `<a href="${escapeHtml(rf.url)}" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:7px;padding:4px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.12);background:rgba(15,20,30,0.65);text-decoration:none;color:#e8edf2;font-size:11px;">
+                              <img src="${escapeHtml(rf.thumbUrl || rf.url)}" alt="${escapeHtml(rf.name || rf.role)}" style="width:52px;height:38px;object-fit:cover;border-radius:5px;" loading="lazy" />
+                              <div>
+                                <div style="font-weight:600;color:#f4d9ae;">${escapeHtml(roleLabel(rf.role))}</div>
+                                <div style="opacity:0.7;">Ảnh #${rf.index}</div>
+                              </div>
+                            </a>`
+                          )
+                          .join('')}
+                      </div>
+                    </div>`
+                  : ''
+              }
+              <div class="bim-cad-input-row" style="flex-wrap:wrap;gap:8px;align-items:center;">
+                <button type="button" class="btn-champagne-sm" data-s5-gauntlet-run="sovereign" ${gltBusy ? 'disabled' : ''}>
+                  ${gltBusy ? 'Đang chạy Sovereign Agent Studio...' : 'Chạy Sovereign Agent Studio (Toàn quyền Blender · OPTIX)'}
+                </button>
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;opacity:.88;cursor:pointer;">
+                  <input type="checkbox" id="s5-gauntlet-force-refs" ${gltBusy ? 'disabled' : ''} />
+                  <span>Tạo lại ảnh Nano Banana mới</span>
+                </label>
+                ${
+                  glt?.blueprint4PanelDxfUrl
+                    ? `<a class="mini-ghost-btn" href="${escapeHtml(glt.blueprint4PanelDxfUrl)}" target="_blank" rel="noopener" style="text-decoration:none;">Tải DXF 4-Panel ANSI31</a>`
+                    : ''
+                }
+                ${
+                  glt?.sovereignGlbUrl
+                    ? `<a class="mini-ghost-btn" href="${escapeHtml(glt.sovereignGlbUrl)}" target="_blank" rel="noopener" style="text-decoration:none;">Tải sovereign_scene.glb</a>`
+                    : ''
+                }
+                ${
+                  glt?.sovereignBlendUrl
+                    ? `<a class="mini-ghost-btn" href="${escapeHtml(glt.sovereignBlendUrl)}" target="_blank" rel="noopener" style="text-decoration:none;">Tải scene.blend</a>`
+                    : ''
+                }
+              </div>
+              ${
+                prov
+                  ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;font-size:11px;">
+                      <span class="bim-cad-feature-pill">MEASURED_BIM: ${prov.MEASURED_BIM ?? 0}</span>
+                      <span class="bim-cad-feature-pill">OBSERVED_REF: ${prov.OBSERVED_REFERENCE ?? 0}</span>
+                      <span class="bim-cad-feature-pill">INFERRED_GAUNTLET: ${prov.INFERRED_GAUNTLET ?? 0}</span>
+                      <span class="bim-cad-feature-pill">${prov.pbr_channels_per_material ?? 5}-Ch PBR · ${escapeHtml(prov.uv_layer || 'UVMap_Metric_1m')}</span>
+                    </div>`
+                  : ''
+              }
+              ${
+                gltCards.length > 0
+                  ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-top:10px;">
+                      ${gltCards
+                        .map(
+                          (c) => `
+                          <a href="${escapeHtml(c.url)}" target="_blank" rel="noopener" style="display:block;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);background:rgba(15,20,30,0.65);text-decoration:none;color:inherit;">
+                            <img src="${escapeHtml(c.img)}" alt="${escapeHtml(c.title)}" loading="lazy" style="width:100%;height:90px;object-fit:cover;display:block;" />
+                            <div style="padding:5px 7px;font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(c.title)}</div>
+                          </a>`
+                        )
+                        .join('')}
+                    </div>`
+                  : ''
+              }
+            </div>
+          `;
+        })()}
 
         <div class="stage-primary-cta-bar">
           <div class="cta-summary">

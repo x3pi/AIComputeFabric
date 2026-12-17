@@ -357,16 +357,17 @@ def _size_foundations(spec, occ, dem, use, log_fdn):
         return [int(max(0, min(W_lot - fw, cx - fw / 2.0))), int(max(0, min(D_lot - fd, cy - fd / 2.0))), int(fw), int(fd)]
 
     # 1) try isolated pads
+    ov = _user_struct_override(spec)
+    soil_kpa = float(ov.get("soil_allowable_kPa") or S["soil_allowable_kPa"])
     pads = []
     for f, col, n_base in todo:
-        b = max(int(S["pad_min_mm"]), _ceil50(math.sqrt(1.1 * n_base / float(S["soil_allowable_kPa"])) * 1000.0))
+        b = max(int(S["pad_min_mm"]), _ceil50(math.sqrt(1.1 * n_base / soil_kpa) * 1000.0))
         pads.append(_place(col, b, b))
     # pads closer than 300 mm (or touching across a narrow lot) are not buildable as isolated footings
     hc = float(S["pad_clearance_mm"]) / 2.0
     pads_clash = any(_overlaps((a[0] - hc, a[1] - hc, a[0] + a[2] + hc, a[1] + a[3] + hc),
                                (b[0] - hc, b[1] - hc, b[0] + b[2] + hc, b[1] + b[3] + hc), tol=0.0)
                      for i, a in enumerate(pads) for b in pads[i + 1:])
-    ov = _user_struct_override(spec)
     fd_override = str(ov.get("foundation_type") or "").strip().lower()
     tall = n >= int(S["piles_from_storeys"])
     use_piles = (fd_override == "coc") or (fd_override not in ("don", "bang") and (tall or pads_clash or any(p[2] > int(S["pad_max_mm"]) for p in pads)))
@@ -417,7 +418,7 @@ def _report(spec, use, grade, rb, log_cols, log_beams, log_slabs, log_fdn, issue
             "concrete": grade, "Rb_MPa": rb, "steel_grade": str(ov.get("steel_grade") or "CB400-V"),
             "foundation_override": str(ov.get("foundation_type") or ""),
             "k": S["k_by_position"],
-            "soil_allowable_kPa": S["soil_allowable_kPa"], "pile_types": S["pile_types"],
+            "soil_allowable_kPa": float(ov.get("soil_allowable_kPa") or S["soil_allowable_kPa"]), "pile_types": S["pile_types"],
             "rules_source": "engineering_presize_vn.json",
             "status": "ASSUMED — cần hồ sơ địa chất, mô hình kết cấu & thẩm tra",
         },

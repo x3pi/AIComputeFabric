@@ -150,6 +150,8 @@ def propagate_spec(spec: dict) -> dict:
     site = out.setdefault("site", {})
     site["ifc_guid"] = deterministic_ifc_guid(pid, "SITE")
     out["building_ifc_guid"] = deterministic_ifc_guid(pid, "BUILDING")
+    from .site_polygon import normalize_site_polygon
+    normalize_site_polygon(out)
 
     z_cursor = 0
     storey_map = {}
@@ -186,6 +188,7 @@ def propagate_spec(spec: dict) -> dict:
         ("subsystem_runs", "SUBRUN"),
         ("landscape_elements", "LANDSCAPE"),
         ("interior_elements", "INTELEM"),
+        ("bim_cad_features", "BIMCAD"),
     ):
         for item in out.get(group_key) or []:
             eid = item["id"]

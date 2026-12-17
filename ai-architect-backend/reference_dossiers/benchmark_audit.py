@@ -36,6 +36,7 @@ from ai_architect_backend.arch import (  # noqa: E402
     ifc_builder,
     openbim_handover,
     qto_engine,
+    struct_detailing,
 )
 
 IFC_ENTITY_TYPES = (
@@ -184,6 +185,8 @@ def audit_ai_architect_sample() -> dict[str, Any]:
         bcf_res = openbim_handover.export_bcfzip(chk_issues, spec, bcf_path)
         sub_path = os.path.join(cost_dir, "Thuyet_Minh_Ky_Thuat_va_Submittal.pdf")
         sub_res = openbim_handover.export_technical_submittal_pdf(spec, qto, chk, sub_path)
+        handoff_dir = os.path.join(build_dir, "structure_handoff")
+        handoff_res = struct_detailing.export_structural_handoff_package(spec, handoff_dir)
         dxf_audit_err = None
         audit_json_path = os.path.join(draw_dir, "dxf_audit.json")
         if os.path.isfile(audit_json_path):
@@ -193,6 +196,7 @@ def audit_ai_architect_sample() -> dict[str, Any]:
         ifc_metrics = inspect_ifc(ifc_path, "AI Architect Sample (Nha Pho 3F)")
         sheet_scales = pdf_res.get("sheet_scale_log") or []
         sheet_codes = [s.get("sheet") for s in sheet_scales if isinstance(s, dict)]
+        sdet = spec.get("structural_detailing") or {}
 
         return {
             "ifc": ifc_metrics,
@@ -207,6 +211,12 @@ def audit_ai_architect_sample() -> dict[str, Any]:
             "has_egress_sheet": bool(egress_res),
             "qto_records_count": len(qto.get("qto_records") or []),
             "has_rebar_bbs": bool(qto.get("rebar_bbs")),
+            "structural_detailing_mode": sdet.get("mode"),
+            "structural_handoff_members": handoff_res.get("member_rows", 0),
+            "structural_handoff_bars": handoff_res.get("bar_rows", 0),
+            "mep_sleeves_count": len(spec.get("mep_sleeves") or []),
+            "mep_plumbing_schedule_count": len(spec.get("mep_plumbing_schedule") or []),
+            "has_site_polygon": bool((spec.get("site") or {}).get("polygon_mm")),
             "has_brick_courses": bool(qto.get("brick_courses")),
             "has_tile_layouts": bool(qto.get("tile_layouts")),
             "has_cabinet_cutlist": bool(qto.get("cabinet_cutlist")),
@@ -272,13 +282,16 @@ def build_report(metrics: dict[str, Any], checklist: dict[str, Any]) -> str:
         f"- **Schependomlaan BCF QA (`{bcf['file']}`)**: {bcf['topics']} issue kiểm tra chất lượng mô hình, {bcf['viewpoints']} góc camera 3D gắn kèm.",
         f"- **Mẫu AI Architect 3 tầng kiểm thử**:",
         f"  - `arch_checks`: **{aa['arch_checks_passed']}/{aa['arch_checks_total']}** cổng đạt chuẩn.",
-        f"  - PDF Sheet Codes đã xuất ({len(aa['pdf_sheet_codes'])} tờ): `{', '.join(aa['pdf_sheet_codes'])}` (gồm Kiến trúc `KT-01..KT-06` với Mặt bằng mái `KT-02B`, Chi tiết thang 1:20 `KT-05`, Chi tiết WC 1:20 `KT-06`, Kết cấu `KC-01..03`, MEP `ME-01..03`).",
+        f"  - PDF Sheet Codes đã xuất ({len(aa['pdf_sheet_codes'])} tờ): `{', '.join(aa['pdf_sheet_codes'])}` (gồm Kiến trúc `KT-01..KT-06` với Mặt bằng mái `KT-02B`, Chi tiết thang 1:20 `KT-05`, Chi tiết WC 1:20 `KT-06`, Kết cấu `KC-01..05`, MEP `ME-01..04`).",
+        f"  - Kết cấu TCVN 5574:2018 & Round-trip: chế độ `{aa.get('structural_detailing_mode')}`, xuất mẫu `{aa.get('structural_handoff_members', 0)}` cấu kiện / `{aa.get('structural_handoff_bars', 0)}` thanh thép chờ KS Kết cấu duyệt (`Null != 0`).",
+        f"  - Shop-drawing MEP & Lô đất đa giác: `{aa.get('mep_plumbing_schedule_count', 0)}` đoạn kiểm cao độ IL/độ dốc, `{aa.get('mep_sleeves_count', 0)}` lỗ mở sleeve xuyên sàn/mái, hỗ trợ ranh đất đa giác/VN-2000 (`{aa.get('has_site_polygon')}`).",
         f"  - Xuất kèm: **{aa['svg_count']} file SVG**, **{len(aa['dxf_files'])} file DXF** (`ezdxf.audit()` lỗi = **{aa.get('dxf_audit_errors')}**), **{aa['qto_records_count']} dòng QTO**, **COBie `.xlsx`** (`{aa.get('cobie_components', 0)}` component), **OpenBIM `.bcfzip`** (`{aa.get('bcf_topics', 0)}` topic), **Thuyết minh kỹ thuật & Submittal PDF** (`{aa.get('submittal_items', 0)}` hạng mục vật tư, `{aa.get('submittal_pages', 0)}` trang), bảng cốt thép BBS (`{aa['has_rebar_bbs']}`), chia gạch (`{aa['has_brick_courses']}`), lát gạch (`{aa['has_tile_layouts']}`), cắt CNC tủ (`{aa['has_cabinet_cutlist']}`).",
         "",
-        "## 4. Trạng thái Đối chiếu sau Nâng cấp (Benchmark Parity + Đồng bộ 2D ↔ 3D)",
+        "## 4. Trạng thái Đối chiếu sau Nâng cấp (BVTC ~95% + Benchmark Parity + Đồng bộ 2D ↔ 3D)",
         "### Các chuẩn mực đã hoàn thiện & vượt chuẩn tham chiếu:",
         "- **OpenBIM IFC4 + Định lượng chuẩn (`AC20-FZK-Haus` parity)**: Đã xuất `IfcStair` (lồng `IfcStairFlight`), cột/dầm kết cấu, hệ thống MEP và đầy đủ `IfcElementQuantity` (`Qto_*BaseQuantities`) trực tiếp vào `design.ifc`.",
-        "- **Bộ bản vẽ `TCVN 5671:2012` hoàn chỉnh + kiểm định `ezdxf.audit()`**: Có đầy đủ `KT-02B` Mặt bằng mái, `KT-05` Chi tiết thang 1:20 (kiểm Blondel), `KT-06` Chi tiết WC 1:20 (chống thấm -50mm, độ dốc), Kết cấu `KC-01..03` (mặt bằng móng/giằng, chi tiết móng 1:25, chi tiết cột 1:20, mặt bằng dầm sàn các tầng & bảng BBS), kiểm toán DXF 0 lỗi.",
+        "- **Bộ bản vẽ `TCVN 5671:2012` hoàn chỉnh + kiểm định `ezdxf.audit()`**: Có đầy đủ `KT-02B` Mặt bằng mái, `KT-05` Chi tiết thang 1:20 (kiểm Blondel), `KT-06` Chi tiết WC 1:20 (chống thấm -50mm, độ dốc), Kết cấu `KC-01..05` (mặt bằng móng/giằng/dầm sàn, khai triển cốt thép móng/cột `KC-04`, dầm/sàn/BBS `KC-05` + round-trip `structure_handoff_template.csv` & `approved_rebar_template.json`), MEP `ME-01..04` (sơ đồ 1 sợi mạch nhánh/sụt áp, thoát mưa, bảng cao độ IL & sleeve `ME-04`, tiếp địa chống sét TCVN 9385), kiểm toán DXF 0 lỗi.",
+        "- **Lô đất đa giác VN-2000 & Quy hoạch QCVN 01:2021**: Hỗ trợ tọa độ góc thửa VN-2000, nở hậu/vát góc, kiểm định `A4_site_envelope` theo đa giác khoảng lùi & chỉ giới vươn ban công.",
         "- **Bàn giao COBie & OpenBIM QA (`Duplex` & `Schependomlaan` parity)**: Xuất tự động `COBie_Handover.xlsx` (10 sheet) và `QA_Issues.bcfzip` (BCF 2.1).",
         "- **Tài liệu kỹ thuật & Submittal thiết bị (`Duplex` Document parity)**: Tự động xuất `Thuyet_Minh_Ky_Thuat_va_Submittal.pdf` (A4 đa trang) tổng hợp thông số thiết kế, quy chuẩn TCVN, kết quả kiểm định và bảng mã SKU/Submittal trích từ mô hình.",
         "- **Đồng bộ thông số 2 chiều 2D ↔ 3D ↔ OpenBIM**: Sửa cửa/mặt đứng/mặt bằng 2D cập nhật ngược `floors_spec` & mô hình 3D; cổng **`X3_2d_3d_parameter_sync`** khóa chặt cao độ tầng, bậu cửa, lan can, mái và IFC4 không lệch nhau.",

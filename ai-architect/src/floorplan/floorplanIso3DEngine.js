@@ -981,7 +981,10 @@ export class FloorplanIso3DEngine {
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0xdedad2, roughness: 0.32, metalness: 0.12 });
     const darkMetal = new THREE.MeshStandardMaterial({ color: 0x2f333b, roughness: 0.4, metalness: 0.65 });
 
-    if (item.variant === 'bed') {
+    const sub = String(item.subtype || item.variant || 'cabinet').toLowerCase();
+    const hY = Math.max(0.35, Number(item.heightM || 0));
+
+    if (sub === 'bed' || sub === 'bed_single') {
       const base = new THREE.Mesh(new THREE.BoxGeometry(w, 0.24, h), woodMat);
       base.position.y = 0.12;
       g.add(base);
@@ -998,13 +1001,27 @@ export class FloorplanIso3DEngine {
       head.position.set(0, 0.38, -h / 2 + 0.045);
       g.add(head);
 
-      const p1 = new THREE.Mesh(new THREE.BoxGeometry(w * 0.34, 0.1, 0.34), fabricMat);
-      p1.position.set(-w * 0.22, 0.43, -h / 2 + 0.3);
-      g.add(p1);
-      const p2 = p1.clone();
-      p2.position.x = w * 0.22;
-      g.add(p2);
-    } else if (item.variant === 'sofa') {
+      if (sub === 'bed_single' || w < 1.35) {
+        const p1 = new THREE.Mesh(new THREE.BoxGeometry(w * 0.56, 0.1, 0.34), fabricMat);
+        p1.position.set(0, 0.43, -h / 2 + 0.3);
+        g.add(p1);
+      } else {
+        const p1 = new THREE.Mesh(new THREE.BoxGeometry(w * 0.34, 0.1, 0.34), fabricMat);
+        p1.position.set(-w * 0.22, 0.43, -h / 2 + 0.3);
+        g.add(p1);
+        const p2 = p1.clone();
+        p2.position.x = w * 0.22;
+        g.add(p2);
+      }
+    } else if (sub === 'wardrobe') {
+      const tall = clamp(hY || 2.2, 1.8, 2.6);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, tall, h), woodMat);
+      body.position.y = tall * 0.5;
+      g.add(body);
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.03, tall - 0.12, 0.02), darkMetal);
+      trim.position.set(0, tall * 0.5, h / 2 + 0.01);
+      g.add(trim);
+    } else if (sub === 'sofa') {
       const seat = new THREE.Mesh(new THREE.BoxGeometry(w, 0.32, h * 0.82), fabricMat);
       seat.position.set(0, 0.18, h * 0.08);
       g.add(seat);
@@ -1023,7 +1040,7 @@ export class FloorplanIso3DEngine {
       const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.12), accentMat);
       pillow.position.set(-w * 0.26, 0.45, -h * 0.18);
       g.add(pillow);
-    } else if (item.variant === 'dining') {
+    } else if (sub === 'dining') {
       const top = new THREE.Mesh(new THREE.BoxGeometry(w, 0.065, h), woodMat);
       top.position.y = 0.68;
       g.add(top);
@@ -1048,7 +1065,7 @@ export class FloorplanIso3DEngine {
           g.add(ch);
         });
       }
-    } else if (item.variant === 'kitchen') {
+    } else if (sub === 'kitchen') {
       const base = new THREE.Mesh(new THREE.BoxGeometry(w, 0.78, h), woodMat);
       base.position.y = 0.39;
       g.add(base);
@@ -1064,24 +1081,70 @@ export class FloorplanIso3DEngine {
       const hob = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.02, 0.38), darkMetal);
       hob.position.set(w * 0.22, 0.845, 0);
       g.add(hob);
-    } else if (item.variant === 'sanitary') {
-      const vanity = new THREE.Mesh(new THREE.BoxGeometry(w * 0.52, 0.72, h * 0.7), stoneMat);
-      vanity.position.set(-w * 0.2, 0.36, -h * 0.08);
-      g.add(vanity);
-
-      const wcBase = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.4, 0.54), fabricMat);
-      wcBase.position.set(w * 0.26, 0.2, 0.06);
+    } else if (sub === 'desk') {
+      const top = new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, h), woodMat);
+      top.position.y = 0.71;
+      g.add(top);
+      [-w * 0.42, w * 0.42].forEach((lx) => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.7, h * 0.84), darkMetal);
+        leg.position.set(lx, 0.35, 0);
+        g.add(leg);
+      });
+      const chair = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.42), fabricMat);
+      chair.position.set(0, 0.22, h * 0.5 + 0.22);
+      g.add(chair);
+    } else if (sub === 'tv_console') {
+      const consoleBox = new THREE.Mesh(new THREE.BoxGeometry(w, 0.44, h), woodMat);
+      consoleBox.position.y = 0.22;
+      g.add(consoleBox);
+      const screen = new THREE.Mesh(new THREE.BoxGeometry(Math.min(1.6, w * 0.65), 0.82, 0.05), darkMetal);
+      screen.position.set(0, 0.9, -h * 0.15);
+      g.add(screen);
+    } else if (sub === 'altar') {
+      const altarBody = new THREE.Mesh(new THREE.BoxGeometry(w, 1.22, h), woodMat);
+      altarBody.position.y = 0.61;
+      g.add(altarBody);
+    } else if (sub === 'toilet') {
+      const wcBase = new THREE.Mesh(new THREE.BoxGeometry(Math.min(0.38, w), 0.39, Math.max(0.36, h * 0.72)), fabricMat);
+      wcBase.position.set(0, 0.195, h * 0.08);
       g.add(wcBase);
 
-      const wcTank = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.68, 0.18), fabricMat);
-      wcTank.position.set(w * 0.26, 0.34, -0.18);
+      const wcTank = new THREE.Mesh(new THREE.BoxGeometry(Math.min(0.38, w), 0.38, 0.18), fabricMat);
+      wcTank.position.set(0, 0.54, -h * 0.32);
+      g.add(wcTank);
+    } else if (sub === 'basin') {
+      const vanity = new THREE.Mesh(new THREE.BoxGeometry(w, 0.32, h * 0.88), woodMat);
+      vanity.position.set(0, 0.58, 0);
+      g.add(vanity);
+
+      const bowl = new THREE.Mesh(new THREE.BoxGeometry(w * 0.8, 0.11, h * 0.72), stoneMat);
+      bowl.position.set(0, 0.79, 0);
+      g.add(bowl);
+
+      const mirror = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.72, 0.03), darkMetal);
+      mirror.position.set(0, 1.38, -h * 0.44);
+      g.add(mirror);
+    } else if (sub === 'shower') {
+      const tray = new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, h), stoneMat);
+      tray.position.y = 0.025;
+      g.add(tray);
+      const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.35, roughness: 0.1 });
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(w, 2.0, 0.025), glassMat);
+      glass.position.set(0, 1.05, h * 0.48);
+      g.add(glass);
+    } else if (sub === 'sanitary') {
+      const wcBase = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.39, 0.52), fabricMat);
+      wcBase.position.set(0, 0.195, 0.06);
+      g.add(wcBase);
+      const wcTank = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.18), fabricMat);
+      wcTank.position.set(0, 0.52, -0.18);
       g.add(wcTank);
     } else {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(w, 1.08, h), woodMat);
-      body.position.y = 0.54;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, clamp(hY || 1.1, 0.6, 2.2), h), woodMat);
+      body.position.y = clamp(hY || 1.1, 0.6, 2.2) * 0.5;
       g.add(body);
       const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.02, 0.035, h + 0.02), accentMat);
-      trim.position.y = 1.09;
+      trim.position.y = clamp(hY || 1.1, 0.6, 2.2) + 0.015;
       g.add(trim);
     }
 

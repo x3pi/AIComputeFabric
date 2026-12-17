@@ -125,12 +125,20 @@ def _step_10_handover(pd: str, rev: str, p: dict, log) -> dict:
     rdir = os.path.abspath(E.rev_dir(pd, rev))
     spec_path = os.path.join(rdir, "design_spec.json")
     spec_mtime = os.path.getmtime(spec_path) if os.path.isfile(spec_path) else 0.0
+    main_pdf_path = os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf")
     required_fresh = (
-        os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf"),
+        main_pdf_path,
         os.path.join(rdir, "build", "design.ifc"),
         os.path.join(rdir, "cost", "boq.xlsx"),
     )
-    if any((not os.path.isfile(fp)) or (spec_mtime > os.path.getmtime(fp)) for fp in required_fresh):
+    pdf_too_short = False
+    if os.path.isfile(main_pdf_path):
+        try:
+            import pypdf
+            pdf_too_short = len(pypdf.PdfReader(main_pdf_path).pages) <= 3
+        except Exception:
+            pdf_too_short = False
+    if pdf_too_short or any((not os.path.isfile(fp)) or (spec_mtime > os.path.getmtime(fp)) for fp in required_fresh):
         E.build_full_bim_package(pd, rev=rev)
     try:
         from . import aa_blueprint_drawings
@@ -148,27 +156,25 @@ def _step_10_handover(pd: str, rev: str, p: dict, log) -> dict:
         log(f"📦 Đã đóng gói hồ sơ bàn giao: {os.path.basename((pkg or {}).get('zip_path') or '')}")
         return {"zip_path": (pkg or {}).get("zip_path"), "files_count": (pkg or {}).get("files_count")}
     except (FileNotFoundError, RuntimeError):
-        # Package generated CAD/BIM/BOQ/Approval deliverables when offline Blender `.blend` isn't rendered yet
+        # Package clean construction/design deliverables only (no internal JSON/Python/pipeline markdown files)
         zip_path = os.path.join(os.path.abspath(pd), f"Ho_So_Ban_Giao_{rev}_Full.zip")
         candidates = [
+            (os.path.join(rdir, "build", "00_Bien_Ban_Tham_Tra_Ky_Ket.pdf"), "00_Bien_Ban_Tham_Tra_Ky_Ket.pdf"),
             (os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf"), "01_Ban_Ve_PDF_A3/Ho_So_Ban_Ve_Kien_Truc_A3.pdf"),
-            (os.path.join(rdir, "build", "design.ifc"), "03_Mo_Hinh_3D_Day_Du/design.ifc"),
-            (os.path.join(rdir, "build", "building.glb"), "03_Mo_Hinh_3D_Day_Du/building.glb"),
-            (os.path.join(rdir, "ai_architect", "building_standalone.glb"), "03_Mo_Hinh_3D_Day_Du/building_standalone.glb"),
-            (os.path.join(rdir, "build", "element_map.json"), "03_Mo_Hinh_3D_Day_Du/element_map.json"),
-            (os.path.join(rdir, "build", "check_report.json"), "03_Mo_Hinh_3D_Day_Du/check_report.json"),
-            (os.path.join(rdir, "build", "codecheck.json"), "03_Mo_Hinh_3D_Day_Du/codecheck.json"),
-            (os.path.join(rdir, "build", "structure_check.json"), "03_Mo_Hinh_3D_Day_Du/structure_check.json"),
-            (os.path.join(rdir, "build", "clash_report.json"), "03_Mo_Hinh_3D_Day_Du/clash_report.json"),
-            (os.path.join(rdir, "build", "clash_report.csv"), "03_Mo_Hinh_3D_Day_Du/clash_report.csv"),
-            (os.path.join(rdir, "build", "clash.bcf"), "03_Mo_Hinh_3D_Day_Du/clash.bcf"),
-            (os.path.join(rdir, "build", "stage_scorecard.json"), "03_Mo_Hinh_3D_Day_Du/stage_scorecard.json"),
+            (os.path.join(rdir, "cost", "Thuyet_Minh_Ky_Thuat_va_Submittal.pdf"), "01_Ban_Ve_PDF_A3/Thuyet_Minh_Ky_Thuat_va_Submittal.pdf"),
+            (os.path.join(rdir, "drawings", "opening_schedule.csv"), "01_Ban_Ve_PDF_A3/Bang_Thong_Ke_Cua.csv"),
+            (os.path.join(rdir, "build", "design.ifc"), "03_Mo_Hinh_3D_BIM/design.ifc"),
+            (os.path.join(rdir, "sovereign_studio", "sovereign_scene.glb"), "03_Mo_Hinh_3D_BIM/sovereign_scene.glb"),
+            (os.path.join(rdir, "sovereign_studio", "scene.blend"), "03_Mo_Hinh_3D_BIM/scene.blend"),
+            (os.path.join(rdir, "build", "building.glb"), "03_Mo_Hinh_3D_BIM/building.glb"),
+            (os.path.join(rdir, "ai_architect", "building_standalone.glb"), "03_Mo_Hinh_3D_BIM/building_standalone.glb"),
+            (os.path.join(rdir, "build", "QA_Issues.bcfzip"), "03_Mo_Hinh_3D_BIM/QA_Issues.bcfzip"),
             (os.path.join(rdir, "cost", "boq.xlsx"), "04_Du_Toan_BOQ_Excel/boq.xlsx"),
             (os.path.join(rdir, "cost", "bom_procurement.csv"), "04_Du_Toan_BOQ_Excel/bom_procurement.csv"),
             (os.path.join(rdir, "cost", "estimate.pdf"), "04_Du_Toan_BOQ_Excel/estimate.pdf"),
-            (os.path.join(rdir, "ai_architect", "interior_pins.json"), "05_Phoi_Canh_ArchViz/interior_pins.json"),
-            (os.path.join(rdir, "approvals.json"), "00_approvals.json"),
-            (os.path.join(rdir, "decisions.json"), "00_decisions.json"),
+            (os.path.join(rdir, "cost", "resource_summary.csv"), "04_Du_Toan_BOQ_Excel/resource_summary.csv"),
+            (os.path.join(rdir, "cost", "bbs.csv"), "04_Du_Toan_BOQ_Excel/bbs.csv"),
+            (os.path.join(rdir, "cost", "COBie_Handover.xlsx"), "04_Du_Toan_BOQ_Excel/COBie_Handover.xlsx"),
         ]
         drw_dir = os.path.join(rdir, "drawings")
         if os.path.isdir(drw_dir):
@@ -179,16 +185,22 @@ def _step_10_handover(pd: str, rev: str, p: dict, log) -> dict:
         if os.path.isdir(aa_dir):
             for fn in sorted(os.listdir(aa_dir)):
                 if fn.lower().endswith(".png"):
-                    candidates.append((os.path.join(aa_dir, fn), f"05_Phoi_Canh_ArchViz/{fn}"))
-        idx_md = os.path.join(rdir, "documents", "ho_so_xin_phep", "INDEX.md")
-        if os.path.isfile(idx_md):
-            candidates.append((idx_md, "00_Ho_So_Xin_Phep_INDEX.md"))
+                    candidates.append((os.path.join(aa_dir, fn), f"05_Anh_Phoi_Canh_Render/{fn}"))
+        candidates.extend(E.collect_sovereign_handover_entries(pd, rev))
         cnt = 0
+        seen_arc = set()
+        seen_realpaths = set()
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
             for src, arc in candidates:
-                if os.path.isfile(src):
-                    zf.write(src, arc)
-                    cnt += 1
+                if not os.path.isfile(src) or arc in seen_arc:
+                    continue
+                rp = os.path.realpath(src)
+                if rp in seen_realpaths and os.path.basename(src) in ("scene.blend", "sovereign_scene.glb"):
+                    continue
+                zf.write(src, arc)
+                seen_arc.add(arc)
+                seen_realpaths.add(rp)
+                cnt += 1
         log(f"📦 Đã đóng gói hồ sơ AI Architect ({cnt} tệp): {os.path.basename(zip_path)}")
         return {"zip_path": zip_path, "files_count": cnt}
 

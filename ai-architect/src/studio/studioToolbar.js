@@ -29,6 +29,7 @@ export function getLeftToolsForStage(stageId) {
     { id: 'select', label: 'Chọn đối tượng 3D', icon: ICONS.cursor },
     { id: 'pen', label: 'Bút chỉnh sửa / Khoanh vùng', icon: ICONS.pen },
     { id: 'measure', label: 'Đo kích thước', icon: ICONS.ruler },
+    { id: 'walk', label: 'Tham quan nhập vai (đi bộ, cầu thang, thang máy)', icon: ICONS.walk },
     { id: 'view2d3d', label: 'Chuyển đổi 2D / 3D', icon: ICONS.cube2d3d, instant: true },
   ];
 
@@ -39,7 +40,7 @@ export function getLeftToolsForStage(stageId) {
     return navTools.filter((t) => ['select', 'pen', 'view2d3d'].includes(t.id));
   }
   if (stageId === 10) {
-    return navTools.filter((t) => ['zoom-in', 'zoom-out', 'view2d3d'].includes(t.id));
+    return navTools.filter((t) => ['zoom-in', 'zoom-out', 'walk', 'view2d3d'].includes(t.id));
   }
   return navTools;
 }
@@ -102,7 +103,7 @@ export function renderGameToolRails(state) {
  * Renders the compact collapsible floating popover when a game tool is active.
  * Never blocks the central 3D house; closes cleanly when the user deselects the tool.
  */
-export function renderStudioToolPopover(state) {
+export function renderStudioToolPopover(state, cfHistory = null) {
   const studio = state.studio;
   const tool = studio.activeTool;
   if (!tool || !['material', 'color', 'lighting', 'pen', 'versions', 'select'].includes(tool)) {
@@ -306,8 +307,51 @@ export function renderStudioToolPopover(state) {
       </div>
     `;
   } else if (tool === 'versions') {
-    title = `Phiên bản (${state.versions.length})`;
+    const isCf = Boolean(state.cadfabric?.active && state.cadfabric?.projectId);
+    const txList = Array.isArray(cfHistory?.transactions) ? cfHistory.transactions : [];
+    const sqliteHtml = isCf
+      ? `
+        <div class="studio-sqlite-hist-box">
+          <div class="studio-sqlite-hist-head">
+            <strong>SQLite BIM History (${txList.length})</strong>
+            <div style="display:flex;gap:4px;">
+              <button type="button" class="studio-mini-chip" data-ws-undo ${!cfHistory?.canUndo ? 'disabled' : ''}>↶ Undo</button>
+              <button type="button" class="studio-mini-chip" data-ws-redo ${!cfHistory?.canRedo ? 'disabled' : ''}>↷ Redo</button>
+              <button type="button" class="studio-mini-chip" data-cf-refresh-history title="Tải lại SQLite">↻</button>
+            </div>
+          </div>
+          <div class="studio-ver-list" style="max-height:150px;overflow-y:auto;margin-bottom:8px;">
+            ${
+              txList.length > 0
+                ? txList
+                    .slice(0, 8)
+                    .map(
+                      (tx) => `
+                  <div class="studio-ver-item ${tx.txUid === cfHistory?.currentTxUid ? 'is-current' : ''}">
+                    <div>
+                      <strong>${escapeHtml((tx.summaryVi && tx.summaryVi[0]) || tx.prompt || tx.txUid)}</strong>
+                      <span>${escapeHtml(tx.status)} · ${escapeHtml(tx.source)} · ${escapeHtml(String(tx.createdAt || '').slice(11, 19))}</span>
+                    </div>
+                    ${
+                      tx.txUid !== cfHistory?.currentTxUid && tx.status === 'applied'
+                        ? `<button type="button" class="studio-mini-chip" data-cf-tx-rollback="${escapeHtml(tx.txUid)}">Quay về</button>`
+                        : tx.txUid === cfHistory?.currentTxUid
+                        ? `<span class="doc-fmt-tag">Hiện tại</span>`
+                        : ''
+                    }
+                  </div>
+                `
+                    )
+                    .join('')
+                : `<p style="font-size:11px;opacity:0.7;margin:4px 0;">Chưa có giao dịch trong project_history.sqlite.</p>`
+            }
+          </div>
+        </div>
+      `
+      : '';
+    title = isCf ? `SQLite & Phiên bản (${txList.length} / ${state.versions.length})` : `Phiên bản (${state.versions.length})`;
     bodyHtml = `
+      ${sqliteHtml}
       <div class="studio-ver-list">
         ${state.versions
           .slice(0, 6)

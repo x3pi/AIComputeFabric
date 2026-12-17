@@ -30,6 +30,8 @@ full = [
 [project.scripts]
 ai-architect-rpc = "ai_architect_backend.arch.aa_rpc_worker:main"
 ai-architect-http = "ai_architect_backend.http_server:main"
+ai-architect-mcp = "ai_architect_backend.mcp_server:main"
+ai-architect-cli = "ai_architect_backend.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

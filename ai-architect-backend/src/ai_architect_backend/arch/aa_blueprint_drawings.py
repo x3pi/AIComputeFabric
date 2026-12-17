@@ -495,14 +495,18 @@ def export_blueprint_technical_drawings(project_dir: str, rev: str = "rev1") -> 
     s2.save(s2_path, format="PNG")
     written_files.append(s2_path)
 
-    # A3 PDF deliverables
+    # A3 PDF deliverables — preserve multi-sheet ReportLab BVTC PDF if already generated
     kt05_pdf = os.path.join(drw_dir, "KT05_Mat_Dung_4_Huong.pdf")
     kt06_pdf = os.path.join(drw_dir, "KT06_Mat_Cat_Ngang.pdf")
+    facade_bp_pdf = os.path.join(drw_dir, "Ho_So_Mat_Tien_Blueprint_A3.pdf")
     main_pdf = os.path.join(drw_dir, "Ho_So_Ban_Ve_Kien_Truc_A3.pdf")
     s1.save(kt05_pdf, "PDF", resolution=150.0)
     s2.save(kt06_pdf, "PDF", resolution=150.0)
-    s1.save(main_pdf, "PDF", resolution=150.0, save_all=True, append_images=[s2])
-    written_files.extend([kt05_pdf, kt06_pdf, main_pdf])
+    s1.save(facade_bp_pdf, "PDF", resolution=150.0, save_all=True, append_images=[s2])
+    written_files.extend([kt05_pdf, kt06_pdf, facade_bp_pdf])
+    if not os.path.isfile(main_pdf):
+        s1.save(main_pdf, "PDF", resolution=150.0, save_all=True, append_images=[s2])
+        written_files.append(main_pdf)
 
     # AutoCAD R12 DXF deliverables
     a03_dxf = os.path.join(drw_dir, "A03_Bon_Mat_Dung.dxf")

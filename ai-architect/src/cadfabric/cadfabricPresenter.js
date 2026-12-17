@@ -68,15 +68,15 @@ class CadFabricPresenter {
 
     architectStore.showToast('Đang kết nối máy chủ AI Architect & nạp hồ sơ BIM...');
 
-    const [sessionRes, bundle] = await Promise.all([
-      cadfabricService.initPresenterSession(projectId),
-      cadfabricService.fetchBundle(projectId, rev),
-      this.ensureProjectsCatalog(),
-    ]);
-
+    const sessionRes = await cadfabricService.initPresenterSession(projectId);
     if (sessionRes?.ok && sessionRes.user) {
       architectStore.syncAccountFromBackend(sessionRes.user);
     }
+
+    const [bundle] = await Promise.all([
+      cadfabricService.fetchBundle(projectId, rev),
+      this.ensureProjectsCatalog(),
+    ]);
 
     // Stop homepage carousel & enter workspace shell BEFORE mutating viewMode
     // so CSS `.is-workspace` and `chatController.syncChatZoneMount()` stay 100% synced.

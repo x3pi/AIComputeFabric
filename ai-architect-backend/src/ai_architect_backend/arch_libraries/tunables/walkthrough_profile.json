@@ -1,0 +1,140 @@
+{
+  "_readme": "Role-play walkthrough (3D tour) profile. Source of truth: the production pipeline stamps every exported GLB node with extras.aicf_walk (tag) and the scene with extras.aicf_walk_profile (player/lift/levels below), so the web viewer needs no per-project code. A project may override any key via spec['walkthrough']. Keep ai-architect/src/data/walkthroughProfile.json identical (test_walk_tags checks it); the viewer only uses its copy for legacy GLBs that carry no stamp. Per tag: an element matching exclude_name_patterns never gets that tag (e.g. a dumbwaiter is catalog 'elevator' but not a passenger lift).",
+  "version": 1,
+  "player": {
+    "radius_m": 0.28,
+    "height_m": 1.72,
+    "eye_height_m": 1.6,
+    "step_up_m": 0.42,
+    "walk_speed_mps": 1.7,
+    "run_speed_mps": 4.0,
+    "jump_speed_mps": 4.6,
+    "gravity_mps2": 24
+  },
+  "lift": {
+    "speed_min_mps": 1.0,
+    "speed_max_mps": 2.5,
+    "ride_target_s": 6,
+    "door_s": 0.9,
+    "sill_m": 0.75,
+    "min_size_m": 0.6,
+    "max_size_m": 6,
+    "min_headroom_above_stop_m": 1.0
+  },
+  "levels": {
+    "min_storey_gap_m": 2.2,
+    "grid_samples": 600,
+    "min_share": 0.04
+  },
+  "behavior": {
+    "lift": "lift",
+    "door": "pass",
+    "passable": "pass",
+    "stair": "solid",
+    "floor": "solid"
+  },
+  "tag_order": [
+    "lift",
+    "door",
+    "passable",
+    "stair",
+    "floor"
+  ],
+  "tags": {
+    "lift": {
+      "ifc_classes": [
+        "IfcTransportElement"
+      ],
+      "catalog_categories": [
+        "elevator"
+      ],
+      "part_ids": [],
+      "name_patterns": [
+        "HOMELIFT",
+        "(?:^|[^A-Z])LIFT[-_]",
+        "[-_]LIFT(?:[-_\\s]|$)",
+        "ELEVATOR",
+        "THANG[_\\s-]?MAY"
+      ],
+      "exclude_name_patterns": [
+        "DUMBWAITER",
+        "SERVICE[-_]?HATCH"
+      ]
+    },
+    "door": {
+      "ifc_classes": [
+        "IfcDoor"
+      ],
+      "catalog_categories": [
+        "door"
+      ],
+      "part_ids": [
+        "mainDoor"
+      ],
+      "name_patterns": [
+        "DOOR",
+        "GATE_?LEAF",
+        "GATE_?SLAT"
+      ],
+      "exclude_name_patterns": []
+    },
+    "passable": {
+      "ifc_classes": [],
+      "catalog_categories": [],
+      "part_ids": [],
+      "name_patterns": [
+        "CURTAIN",
+        "DRAPE",
+        "LEAF",
+        "LEAVES",
+        "FOLIAGE",
+        "FROND",
+        "GRASS",
+        "FLOWER",
+        "FERN",
+        "VINE",
+        "SHRUB",
+        "HEDGE"
+      ],
+      "exclude_name_patterns": []
+    },
+    "stair": {
+      "ifc_classes": [
+        "IfcStair",
+        "IfcStairFlight",
+        "IfcRamp",
+        "IfcRampFlight"
+      ],
+      "catalog_categories": [],
+      "part_ids": [
+        "stairs"
+      ],
+      "name_patterns": [
+        "STAIR",
+        "RAMP"
+      ],
+      "exclude_name_patterns": []
+    },
+    "floor": {
+      "ifc_classes": [
+        "IfcSlab"
+      ],
+      "catalog_categories": [],
+      "part_ids": [
+        "floor"
+      ],
+      "name_patterns": [
+        "FLOORSLAB",
+        "FLOORFINISH",
+        "FLOOR_?SLAB",
+        "SLAB_F\\d",
+        "INT_FLOOR",
+        "KITCHENFLOOR",
+        "TILEFLOOR",
+        "FLOOROAK",
+        "PLINTH"
+      ],
+      "exclude_name_patterns": []
+    }
+  }
+}

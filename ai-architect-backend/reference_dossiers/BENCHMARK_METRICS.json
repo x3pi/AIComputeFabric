@@ -278,9 +278,9 @@
     "ifc": {
       "label": "AI Architect Sample (Nha Pho 3F)",
       "file": "design.ifc",
-      "bytes": 1134395,
+      "bytes": 1141374,
       "schema": "IFC4",
-      "total_entities": 17929,
+      "total_entities": 18042,
       "storeys": [
         {
           "name": "Tầng 1 (Nhà phố)",
@@ -314,15 +314,15 @@
         "IfcBeam": 30,
         "IfcCovering": 0,
         "IfcFurnishingElement": 12,
-        "IfcDistributionElement": 568,
+        "IfcDistributionElement": 570,
         "IfcFlowTerminal": 107,
-        "IfcFlowSegment": 387,
-        "IfcPropertySet": 715,
+        "IfcFlowSegment": 389,
+        "IfcPropertySet": 719,
         "IfcElementQuantity": 116
       }
     },
-    "arch_checks_passed": 16,
-    "arch_checks_total": 16,
+    "arch_checks_passed": 18,
+    "arch_checks_total": 18,
     "svg_count": 9,
     "dxf_files": [
       "A01_Mat_Bang_Cac_Tang.dxf",
@@ -343,9 +343,12 @@
       "KC-01",
       "KC-02",
       "KC-03",
+      "KC-04",
+      "KC-05",
       "ME-01",
       "ME-02",
-      "ME-03"
+      "ME-03",
+      "ME-04"
     ],
     "sheet_scales": [
       {
@@ -420,6 +423,20 @@
         ]
       },
       {
+        "sheet": "KC-04",
+        "label": "1:25 / 1:20",
+        "drawn_denoms": [
+          100.0
+        ]
+      },
+      {
+        "sheet": "KC-05",
+        "label": "1:50 / 1:20",
+        "drawn_denoms": [
+          100.0
+        ]
+      },
+      {
         "sheet": "ME-01",
         "label": "1:100 / Sơ đồ",
         "drawn_denoms": [
@@ -439,17 +456,30 @@
         "drawn_denoms": [
           100.0
         ]
+      },
+      {
+        "sheet": "ME-04",
+        "label": "1:20 / 1:10 / Bảng",
+        "drawn_denoms": [
+          100.0
+        ]
       }
     ],
     "elev_section_files": 10,
     "has_egress_sheet": true,
-    "qto_records_count": 370,
+    "qto_records_count": 372,
     "has_rebar_bbs": true,
+    "structural_detailing_mode": "PRELIMINARY_TCVN_5574",
+    "structural_handoff_members": 65,
+    "structural_handoff_bars": 24,
+    "mep_sleeves_count": 8,
+    "mep_plumbing_schedule_count": 8,
+    "has_site_polygon": true,
     "has_brick_courses": true,
     "has_tile_layouts": true,
     "has_cabinet_cutlist": true,
     "has_cobie_xlsx": true,
-    "cobie_components": 131,
+    "cobie_components": 133,
     "has_bcf_export": true,
     "bcf_topics": 1,
     "has_submittal_pdf": true,

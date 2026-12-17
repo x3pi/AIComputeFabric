@@ -12,7 +12,8 @@ import {
   paymentService,
   stageAccessService,
 } from '../services/platformServices.js';
-import { architectStore } from '../state/store.js';
+import { architectStore, hasExisting3DModel } from '../state/store.js';
+import { cadfabricService } from '../cadfabric/cadfabricService.js';
 import { ensureFloorplanModel } from '../floorplan/floorplanModel.js';
 
 /**
@@ -104,7 +105,30 @@ class AIStageRunner {
       return true;
     }
 
-    // Stage 02 special rule: never auto-build 3D before explicit user confirmation
+    // Stage 02 special rule: open existing 3D directly when already built; otherwise 2D preview first (no auto-3D build)
+    const hasBuilt3D = hasExisting3DModel(freshState);
+    if (clamped === 2 && !forceRun && stillAuthed && hasBuilt3D) {
+      architectStore.setState({
+        ...clearedTransientStudioPatch(freshState),
+        currentStage: 2,
+        stageMode: 'editing',
+        rightViewTab: targetTab || '3d',
+        pendingPaidStage: null,
+        activeTopNav: 'chat',
+        designProgress: 100,
+        exterior: {
+          ...freshState.exterior,
+          phase: '3d',
+          generated3DHash:
+            freshState.exterior?.generated3DHash ||
+            (freshState.cadfabric?.projectId
+              ? `cf-${freshState.cadfabric.projectId}-${freshState.cadfabric.rev || 'rev1'}`
+              : 'existing-3d'),
+        },
+      });
+      return true;
+    }
+
     if (clamped === 2 && !forceRun && (freshState.exterior?.phase !== '3d' || !stillAuthed)) {
       const tpl =
         findDesignTemplateById(freshState.selectedDesignTemplate?.templateId) ||
@@ -178,7 +202,7 @@ class AIStageRunner {
     if (clamped >= 5 && !freshState.cadfabric?.active) {
       architectStore.postMissingStageInputPrompt(clamped);
     }
-    this.startDesigning(clamped, { targetTab });
+    this.startDesigning(clamped, { targetTab, forceRun });
     return true;
   }
 
@@ -203,6 +227,8 @@ class AIStageRunner {
     }
 
     const latest = architectStore.getState();
+    const isTemplateChanged = Boolean(latest.exterior?.previewTemplateId && latest.exterior.previewTemplateId !== tpl.id);
+    const prevCf = latest.cadfabric || {};
 
     architectStore.setState({
       currentStage: 2,
@@ -210,10 +236,24 @@ class AIStageRunner {
       rightViewTab: 'image',
       activeTopNav: 'chat',
       designProgress: 100,
+      ...(isTemplateChanged
+        ? {
+            cadfabric: {
+              ...prevCf,
+              active: false,
+              projectId: null,
+              bundle: null,
+              preferGlb: false,
+            },
+          }
+        : {}),
       exterior: {
         ...latest.exterior,
         phase: '2d',
         source: 'template',
+        ...(isTemplateChanged || !hasExisting3DModel(latest)
+          ? { confirmed: false, generated3DHash: null }
+          : {}),
         previewTemplateId: tpl.id,
         previewImageUrl: tpl.image,
         previewLabel: `Ngoại thất 2D · ${tpl.name}`,
@@ -225,6 +265,7 @@ class AIStageRunner {
     aiService
       .generateExterior2D({
         requirements: syncedState.requirements,
+        referenceImages: architectStore.getUploadedReferenceImages(),
         templateId: tpl.id,
         selectedDesignTemplate: syncedState.selectedDesignTemplate,
         exterior: syncedState.exterior,
@@ -235,14 +276,24 @@ class AIStageRunner {
       })
       .then((res) => {
         if (res?.bundle) {
-          architectStore.hydrateCadFabricBackendSession(res.bundle, { activateGlb: false, stageId: 2 });
+          architectStore.hydrateCadFabricBackendSession(res.bundle, {
+            activateGlb: false,
+            stageId: 2,
+            allowAutoOpen3D: false,
+          });
         }
       })
       .catch(() => {});
 
-    if (!silentIfAlreadyInStage2) {
+    const uploadedRefsCount = (architectStore.getUploadedReferenceImages?.() || []).length;
+    const isRefUpload = tpl.source === 'custom-upload' || uploadedRefsCount > 0;
+    const needs2DConsult = isRefUpload && uploadedRefsCount >= 1 && !architectStore.getState().feasibilityGate?.approved;
+    if (!silentIfAlreadyInStage2 && !needs2DConsult) {
+      const msgTxt = isRefUpload
+        ? 'Đã chốt bộ ảnh tham khảo của bạn. Bạn có muốn chỉnh sửa thêm hay tiếp tục dựng mô hình 3D?'
+        : `Đã chốt mẫu "${tpl.shortName || tpl.name}". Bạn có muốn chỉnh sửa thêm hay tiếp tục dựng mô hình 3D?`;
       architectStore.addAssistantMessage(
-        `Đã chốt mẫu "${tpl.shortName || tpl.name}". Bạn có muốn chỉnh sửa thêm hay tiếp tục dựng mô hình 3D?`,
+        msgTxt,
         {
           actionKey: `s2-2d-ready-${tpl.id}`,
           actionCta: {
@@ -353,6 +404,7 @@ class AIStageRunner {
         requirements: state.requirements,
         customPrompt,
         attachments,
+        referenceImages: architectStore.getUploadedReferenceImages(),
         templateId: state.stage1Flow?.previewTemplateId || null,
         selectedDesignTemplate: state.selectedDesignTemplate,
         exterior: state.exterior,
@@ -438,7 +490,7 @@ class AIStageRunner {
         windowStyle: state.exterior?.windowStyle || 'modern-alu',
         windowCount: state.exterior?.windowCount ?? 3,
       },
-      selectedDesignTemplate: state.selectedDesignTemplate
+        selectedDesignTemplate: state.selectedDesignTemplate
         ? {
             templateId: state.selectedDesignTemplate.templateId,
             imageUrl: state.selectedDesignTemplate.imageUrl || state.selectedDesignTemplate.referenceImageUrl || '',
@@ -447,7 +499,78 @@ class AIStageRunner {
             editNotes: state.selectedDesignTemplate.editNotes || [],
           }
         : null,
+      feasibilityDecision: state.feasibilityGate?.approved
+        ? {
+            approved: true,
+            mode: state.feasibilityGate.mode || 'approve_harmonized',
+            userNotes: state.feasibilityGate.userNotes || '',
+          }
+        : null,
+      approvedSpatialContract: state.feasibilityGate?.spatialContract || null,
+      plan2dDataUrl: state.feasibilityGate?.plan2dDataUrl || null,
     });
+  }
+
+  async runConsultation2DTurn(userMessage = '') {
+    const state = architectStore.getState();
+    const uploadedRefs = architectStore.getUploadedReferenceImages?.() || [];
+    const gate = state.feasibilityGate || {};
+    if (this._stage2AuditInFlight) return;
+    this._stage2AuditInFlight = true;
+    const nextRound = Math.max(1, Number(gate.consultationRound || 0) + 1);
+    const statusKey = `consult-2d-thinking-${nextRound}`;
+    architectStore.addAssistantMessage(
+      nextRound === 1
+        ? 'Kiến trúc sư Tư vấn 2D đang phân tích ảnh tham khảo & phác thảo mặt bằng 2D để trao đổi cùng bạn...'
+        : 'Kiến trúc sư Tư vấn 2D đang chỉnh sửa mặt bằng 2D theo góp ý của bạn...',
+      { actionKey: statusKey, badge: 'Kiến trúc sư Tư vấn 2D', allowRepeat: true }
+    );
+    try {
+      const res = await cadfabricService.consult2DConcept({
+        referenceImages: uploadedRefs.map((im) => ({
+          name: im.name,
+          role: im.role,
+          dataUrl: im.dataUrl,
+        })),
+        landWidth: state.requirements?.landWidth || 8,
+        landLength: state.requirements?.landLength || 8,
+        floors: state.requirements?.floors || 1,
+        prompt: state.prompt || state.exterior?.customPrompt || '',
+        chatHistory: gate.consultationHistory || [],
+        currentContract: gate.spatialContract || null,
+        userMessage: String(userMessage || ''),
+        roundIdx: nextRound,
+        projectId: state.cadfabric?.projectId || null,
+      });
+      architectStore.resolveMessages({ actionKeys: [statusKey] });
+      if (res?.ok && res?.spatialContract) {
+        architectStore.postConsultation2DMessage({
+          round: res.round || nextRound,
+          replyVi: res.replyVi || '',
+          report: res.feasibilityReport || null,
+          spatialContract: res.spatialContract,
+          validation: res.circulationValidation || null,
+          plan2dDataUrl: res.plan2dDataUrl || null,
+          quickReplies: res.suggestedQuickReplies || [],
+          isExistingProject: false,
+        });
+        return true;
+      }
+      architectStore.addAssistantMessage(
+        res?.error || 'Chưa nhận được phản hồi mặt bằng 2D, bạn có thể nhập lại yêu cầu hoặc bấm tiếp tục.',
+        { badge: 'Kiến trúc sư Tư vấn 2D', allowRepeat: true }
+      );
+      return false;
+    } catch (err) {
+      architectStore.resolveMessages({ actionKeys: [statusKey] });
+      architectStore.addAssistantMessage(
+        `Lỗi kết nối Tư vấn 2D: ${err instanceof Error ? err.message : 'Vui lòng thử lại.'}`,
+        { badge: 'Kiến trúc sư Tư vấn 2D', allowRepeat: true }
+      );
+      return false;
+    } finally {
+      this._stage2AuditInFlight = false;
+    }
   }
 
   /**
@@ -458,7 +581,7 @@ class AIStageRunner {
    * - On explicit confirmation -> HOLDS 150 credits at backend during build, COMMITS only on success,
    *   and RELEASES automatically on failure or cancellation.
    */
-  async requestStage2Build3D({ confirmedCost = false } = {}) {
+  async requestStage2Build3D({ confirmedCost = false, bypassFeasibilityGate = false } = {}) {
     let state = architectStore.getState();
 
     // 1. Account gate before 3D modeling (Stage 01 & Stage 02 2D stay 100% guest-friendly)
@@ -486,17 +609,36 @@ class AIStageRunner {
       state = architectStore.getState();
     }
 
+    // 1c. Interactive Multi-Turn 2D Architectural Consultant Gate (mandatory BEFORE 3D when user uploads refs)
+    const uploadedRefs = architectStore.getUploadedReferenceImages?.() || [];
+    const existing3D = hasExisting3DModel(state);
+    if (
+      !bypassFeasibilityGate &&
+      !existing3D &&
+      uploadedRefs.length >= 1 &&
+      !state.feasibilityGate?.approved
+    ) {
+      await this.runConsultation2DTurn('');
+      return;
+    }
+
     const taskHash = this._computeStage23DHash(state);
     const cached3DRes = aiService.getCachedResult(taskHash);
     const hasBlueprintReady = Boolean(
       cached3DRes?.bundle?.cadModel?.blueprint3d?.elements?.length ||
         state.cadfabric?.bundle?.cadModel?.blueprint3d?.elements?.length
     );
+    const hasGlbOrBpReady = Boolean(
+      hasBlueprintReady ||
+        cached3DRes?.bundle?.assets?.glbUrl ||
+        state.cadfabric?.bundle?.assets?.glbUrl
+    );
     const alreadyBuiltOrCharged =
-      hasBlueprintReady &&
-      (state.exterior?.generated3DHash === taskHash ||
-        Boolean(cached3DRes) ||
-        (state.account?.chargedTaskIds || []).includes(taskHash));
+      (hasGlbOrBpReady &&
+        (state.exterior?.generated3DHash === taskHash ||
+          Boolean(cached3DRes) ||
+          (state.account?.chargedTaskIds || []).includes(taskHash))) ||
+      hasExisting3DModel(state);
 
     // 2. Viewing/re-opening an already generated 3D model is strictly FREE (0 credit)
     if (alreadyBuiltOrCharged) {
@@ -676,7 +818,7 @@ class AIStageRunner {
         planBlocks.push(`📐 Kế hoạch dựng 3D: ${aiSyn.build_steps_vi.slice(0, 4).join(' → ')}`);
       }
       if (aiSyn?.rationale_vi) {
-        planBlocks.push(`💡 Thuyết minh AI${aiSyn.elapsed_s ? ` (${aiSyn.elapsed_s}s)` : ''}: ${aiSyn.rationale_vi}`);
+        planBlocks.push(`💡 Thuyết minh AI: ${aiSyn.rationale_vi}`);
       }
       const aiRationale = planBlocks.length > 0 ? `\n\n${planBlocks.join('\n')}` : '';
 
@@ -701,12 +843,23 @@ class AIStageRunner {
       const result = await aiService.generateExterior3D({
         requirements: latestBeforeBuild.requirements,
         exterior: latestBeforeBuild.exterior,
+        referenceImages: architectStore.getUploadedReferenceImages(),
         selectedDesignTemplate: latestBeforeBuild.selectedDesignTemplate,
         studioPartMaterials: latestBeforeBuild.studio?.partMaterials || null,
         projectCode: latestBeforeBuild.projectCode,
         projectTitle: latestBeforeBuild.projectTitle,
         cadfabricProjectId: latestBeforeBuild.cadfabric?.projectId || null,
         rev: latestBeforeBuild.cadfabric?.rev || 'rev1',
+        feasibilityDecision: latestBeforeBuild.feasibilityGate?.approved
+          ? {
+              approved: true,
+              mode: latestBeforeBuild.feasibilityGate.mode || 'approve_harmonized',
+              userNotes: latestBeforeBuild.feasibilityGate.userNotes || '',
+            }
+          : null,
+        feasibilityReport: latestBeforeBuild.feasibilityGate?.report || null,
+        approvedSpatialContract: latestBeforeBuild.feasibilityGate?.spatialContract || null,
+        plan2dDataUrl: latestBeforeBuild.feasibilityGate?.plan2dDataUrl || null,
         onProgress: (ev) => {
           if (abortController.signal.aborted) return;
           const pct = Math.max(8, Math.min(98, Number(ev?.percent) || 20));
@@ -751,7 +904,7 @@ class AIStageRunner {
         studio: {
           ...latestCur.studio,
           awaitingAiSynthesis: false,
-          isBuilding3D: false,
+          isBuilding3D: true,
           buildPercent: 0,
           buildStepIndex: 0,
           aiSynthesisPercent: 100,
@@ -1104,9 +1257,7 @@ class AIStageRunner {
 
     if (pending.type === 'stage2-3d') {
       architectStore.setState({ pendingResumeAction: null });
-      const available = architectStore.getState().availableCredits ?? architectStore.getState().credits ?? 0;
-      const canAutoBuild = available >= CREDIT_POLICY_CONFIG.stage2Build3DCostCredits;
-      await this.requestStage2Build3D({ confirmedCost: canAutoBuild });
+      await this.requestStage2Build3D({ confirmedCost: Boolean(pending.confirmed) });
       return;
     }
 
@@ -1200,7 +1351,7 @@ class AIStageRunner {
     return true;
   }
 
-  startDesigning(stageId, { gatedByAsyncResult = false, targetTab = null } = {}) {
+  startDesigning(stageId, { gatedByAsyncResult = false, targetTab = null, forceRun = false } = {}) {
     if (stageId >= 3 && !architectStore.isAuthenticated()) {
       architectStore.postStageLoginPrompt({ stageId });
       return;
@@ -1284,8 +1435,14 @@ class AIStageRunner {
 
             const cur = architectStore.getState();
             const hasServerBundle = Boolean(cur.cadfabric?.active && cur.cadfabric?.bundle);
+            const hasSovereignGlb = Boolean(
+              cur.cadfabric?.bundle?.assets?.gauntlet?.sovereignGlbUrl ||
+              String(cur.cadfabric?.bundle?.assets?.glbUrl || '').includes('sovereign_scene.glb')
+            );
             const skipDuplicateStage5 =
               stageId === 5 &&
+              !forceRun &&
+              !hasSovereignGlb &&
               Boolean(cur.exterior?.generated3DHash) &&
               !(cur.staleStages || []).includes(5);
             if (stageId === 10 || skipDuplicateStage5 || (stageId !== 4 && !hasServerBundle && !isMockBackendMode())) {

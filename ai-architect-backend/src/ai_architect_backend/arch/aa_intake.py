@@ -189,6 +189,35 @@ def seed_revision_from_params(project_dir: str, rev: str, payload: dict) -> dict
         spec["target_budget_m"] = mapped["target_budget_m"]
         spec["exterior_config"] = _default_exterior_config(spec, mapped)
         spec["house_type_id"] = "nha-pho"
+
+    # Apply optional polygonal lot / cadastral / structural overrides before propagate_spec & load_spec
+    site_obj = spec.setdefault("site", {})
+    if p.get("vn2000CoordsM"):
+        site_obj["vn2000_coords_m"] = p["vn2000CoordsM"]
+    if p.get("sitePolygonMm"):
+        site_obj["polygon_mm"] = p["sitePolygonMm"]
+        site_obj["polygon_source"] = "explicit"
+    if p.get("lotShape"):
+        site_obj["lot_shape"] = str(p["lotShape"])
+    if p.get("rearWidth") is not None:
+        site_obj["rear_width_mm"] = int(round(float(p["rearWidth"]) * 1000))
+    if p.get("chamferM") is not None:
+        site_obj["chamfer_mm"] = int(round(float(p["chamferM"]) * 1000))
+    if p.get("roadWidthM") is not None:
+        site_obj["road_width_m"] = float(p["roadWidthM"])
+
+    struct_ov = {}
+    if p.get("soilAllowableKPa") is not None:
+        struct_ov["soil_allowable_kPa"] = float(p["soilAllowableKPa"])
+    if p.get("foundationType"):
+        struct_ov["foundation_type"] = str(p["foundationType"])
+    if p.get("concreteGrade"):
+        struct_ov["concrete_grade"] = str(p["concreteGrade"])
+    if p.get("steelGrade"):
+        struct_ov["steel_grade"] = str(p["steelGrade"])
+    if struct_ov:
+        spec.setdefault("engineering_overrides", {}).setdefault("structure", {}).update(struct_ov)
+
     spec = propagate_spec(spec)
 
     rdir = os.path.join(project_dir, "revisions", rev)

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   applyClippingPlaneToGroup,
   loadOptimizedCadFabricGlb,
@@ -92,6 +91,14 @@ export class CadGeometryEngine {
     this.gridVisible = true;
     this.sectionEnabled = false;
     this.sectionPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 100);
+    this.buildRevealPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 100);
+    this.sovereignGlbHolder = null;
+    this.sovereignGlbBounds = null;
+    this.sovereignGlbUrl = '';
+    this.sovereignGlbReady = false;
+    this.sovereignGlbFailed = false;
+    this.sovereignGlbStartTs = 0;
+    this.sovereignScanMesh = null;
     this._bpTexCache = new Map();
     this.cameraGoalActive = false;
     this.orbitAngleOffset = 0;
@@ -122,7 +129,7 @@ export class CadGeometryEngine {
     this.renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = !isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.localClippingEnabled = true;
@@ -130,8 +137,37 @@ export class CadGeometryEngine {
 
     this.maxAnisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy() || 4);
 
+    // Match House3DEngine daylight sky dome PMREM for identical PBR colors
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    const envScene = new THREE.Scene();
+    const domeCanvas = document.createElement('canvas');
+    domeCanvas.width = 128;
+    domeCanvas.height = 64;
+    const dCtx = domeCanvas.getContext('2d');
+    if (dCtx) {
+      const g = dCtx.createLinearGradient(0, 0, 0, 64);
+      g.addColorStop(0.0, '#9EC7EB');
+      g.addColorStop(0.48, '#F3ECE2');
+      g.addColorStop(0.54, '#7E7972');
+      g.addColorStop(1.0, '#7E7972');
+      dCtx.fillStyle = g;
+      dCtx.fillRect(0, 0, 128, 64);
+      dCtx.fillStyle = '#FFF4DC';
+      dCtx.beginPath();
+      dCtx.arc(92, 22, 6, 0, Math.PI * 2);
+      dCtx.fill();
+    }
+    const dTex = new THREE.CanvasTexture(domeCanvas);
+    dTex.colorSpace = THREE.SRGBColorSpace;
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(20, 16, 12),
+      new THREE.MeshBasicMaterial({ map: dTex, side: THREE.BackSide })
+    );
+    envScene.add(dome);
+    this.envRT = pmrem.fromScene(envScene, 0.04);
+    dome.geometry.dispose();
+    dome.material.dispose();
+    dTex.dispose();
     this.scene.environment = this.envRT.texture;
     pmrem.dispose();
 
@@ -173,11 +209,11 @@ export class CadGeometryEngine {
   }
 
   _initLights() {
-    this.hemiLight = new THREE.HemisphereLight(0xe2ebf5, 0x7d766d, 1.05);
+    this.hemiLight = new THREE.HemisphereLight(0xdce6f2, 0x8e8378, 1.05);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xfff1dc, 2.05);
-    this.keyLight.position.set(16, 26, 16);
+    this.keyLight = new THREE.DirectionalLight(0xfff1dc, 2.2);
+    this.keyLight.position.set(16, 24, 14);
     this.keyLight.castShadow = !isSoftwareGl;
     if (!isSoftwareGl) {
       this.keyLight.shadow.mapSize.set(512, 512);
@@ -190,8 +226,8 @@ export class CadGeometryEngine {
     }
     this.scene.add(this.keyLight);
 
-    this.rimLight = new THREE.DirectionalLight(0xf4d9ae, 0.9);
-    this.rimLight.position.set(-15, 14, -14);
+    this.rimLight = new THREE.DirectionalLight(0xf4d9ae, 0.95);
+    this.rimLight.position.set(-14, 12, -16);
     this.scene.add(this.rimLight);
   }
 
@@ -289,7 +325,94 @@ export class CadGeometryEngine {
     };
     this.sectionEnabled = false;
     this.sectionPlane.constant = 100;
+    this.buildRevealPlane.constant = 100;
+    if (this.sovereignGlbHolder) {
+      this.sovereignGlbHolder.parent?.remove(this.sovereignGlbHolder);
+      this.sovereignGlbHolder = null;
+    }
+    if (this.sovereignScanMesh) {
+      this.sovereignScanMesh.parent?.remove(this.sovereignScanMesh);
+      this.sovereignScanMesh.geometry?.dispose?.();
+      this.sovereignScanMesh.material?.dispose?.();
+      this.sovereignScanMesh = null;
+    }
+    this.sovereignGlbBounds = null;
+    this.sovereignGlbUrl = '';
+    this.sovereignGlbReady = false;
+    this.sovereignGlbFailed = false;
+    this.sovereignGlbStartTs = 0;
     this.autoInspectOrbit = false;
+  }
+
+  preloadSovereignGlb(glbUrl, { siteW = 5, siteL = 18 } = {}) {
+    if (!glbUrl) return;
+    if (this.sovereignGlbUrl === glbUrl && (this.sovereignGlbHolder || this.sovereignGlbReady)) {
+      return;
+    }
+    this.sovereignGlbUrl = glbUrl;
+    this.sovereignGlbReady = false;
+    this.sovereignGlbFailed = false;
+    this.sovereignGlbStartTs = performance.now();
+    this.buildRevealPlane.constant = -0.35;
+
+    if (this.sovereignGlbHolder) {
+      this.sovereignGlbHolder.parent?.remove(this.sovereignGlbHolder);
+      this.sovereignGlbHolder = null;
+    }
+    const holder = new THREE.Group();
+    holder.name = 'CadSovereignGlbHolder';
+    holder.visible = false;
+    (this.modelRoot || this.scene).add(holder);
+    this.sovereignGlbHolder = holder;
+
+    loadOptimizedCadFabricGlb(glbUrl, { siteW, siteL })
+      .then((result) => {
+        if (this.disposed || this.sovereignGlbHolder !== holder) return;
+        applyClippingPlaneToGroup(result.scene, [this.sectionPlane, this.buildRevealPlane]);
+        holder.add(result.scene);
+        this.sovereignGlbBounds = result.bounds || null;
+
+        const bSize = result.bounds?.size || { x: siteW, y: 11.6, z: siteL };
+        if (!this.sovereignScanMesh) {
+          const scanGeo = new THREE.PlaneGeometry(Math.max(6, (bSize.x || 5) + 2.2), Math.max(8, (bSize.z || 12) + 2.4));
+          const scanMat = new THREE.MeshBasicMaterial({
+            color: 0xf4d9ae,
+            transparent: true,
+            opacity: 0.0,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+          });
+          const scanMesh = new THREE.Mesh(scanGeo, scanMat);
+          scanMesh.rotation.x = -Math.PI / 2;
+          scanMesh.visible = false;
+          (this.modelRoot || this.scene).add(scanMesh);
+          this.sovereignScanMesh = scanMesh;
+        }
+
+        holder.visible = true;
+        this.sovereignGlbReady = true;
+      })
+      .catch((err) => {
+        console.error('[CAD Sovereign GLB]', glbUrl, err);
+        if (this.sovereignGlbHolder === holder) {
+          this.sovereignGlbFailed = true;
+        }
+      });
+  }
+
+  isWaitingForAsyncAsset(cmd) {
+    if (!cmd || cmd.op !== 'revealSovereignGlbPhase') return false;
+    if (this.sovereignGlbReady || this.sovereignGlbFailed) return false;
+    return (performance.now() - (this.sovereignGlbStartTs || 0)) < 12000;
+  }
+
+  getCurrentCameraState() {
+    if (!this.camera || !this.controls) return null;
+    return {
+      pos: this.camera.position.clone(),
+      target: this.controls.target.clone(),
+    };
   }
 
   _disposeObject3D(obj) {
@@ -1475,6 +1598,9 @@ export class CadGeometryEngine {
       case 'drawCadFabricGrids': {
         const sw = p.siteW || 5;
         const sl = p.siteL || 18;
+        if (p.preloadGlbUrl) {
+          this.preloadSovereignGlb(p.preloadGlbUrl, { siteW: sw, siteL: sl });
+        }
         const lines = [];
         (p.xAxes || []).forEach((ax) => {
           const wx = ax.m - sw / 2;
@@ -1962,6 +2088,58 @@ export class CadGeometryEngine {
           }
           if (!isXray && t > 0.45) {
             this.autoInspectOrbit = true;
+          }
+        };
+        break;
+      }
+
+      case 'revealSovereignGlbPhase': {
+        const sw = p.siteW || 5;
+        const sl = p.siteL || 18;
+        if (p.glbUrl) {
+          this.preloadSovereignGlb(p.glbUrl, { siteW: sw, siteL: sl });
+        }
+        let camSynced = false;
+        animFn = (t) => {
+          if (!this.sovereignGlbReady) return;
+          if (this.sovereignGlbHolder) this.sovereignGlbHolder.visible = true;
+          const bSize = this.sovereignGlbBounds?.size || { x: sw, y: 11.6, z: sl };
+          const maxH = Math.max(8, Number(this.sovereignGlbBounds?.max?.y || bSize.y || 11.6));
+          const ct = clamp(t, 0, 1);
+          const e = ct < 0.5 ? 4 * ct * ct * ct : 1 - Math.pow(-2 * ct + 2, 3) / 2;
+
+          if (p.finishReveal) {
+            this.buildRevealPlane.constant = 100;
+            if (this.sovereignScanMesh) {
+              if (ct < 0.35) {
+                this.sovereignScanMesh.visible = true;
+                this.sovereignScanMesh.material.opacity = (1 - ct / 0.35) * 0.28;
+              } else {
+                this.sovereignScanMesh.visible = false;
+              }
+            }
+            if (p.syncHeroCamera && !camSynced) {
+              camSynced = true;
+              const maxDim = Math.max(bSize.x || 5, bSize.y || 11.6, bSize.z || 14);
+              _camGoalPos.set(maxDim * 0.92, (bSize.y || 11.6) * 0.72, maxDim * 1.15);
+              _camGoalTarget.set(0, (bSize.y || 11.6) * 0.44, 0);
+              this.cameraGoalActive = true;
+            }
+          } else {
+            const yFrom = Number(p.yFromFrac ?? 0);
+            const yTo = Number(p.yToFrac ?? 1.05);
+            const revealY = (yFrom + (yTo - yFrom) * e) * maxH;
+            this.buildRevealPlane.constant = revealY;
+            if (this.sovereignScanMesh) {
+              this.sovereignScanMesh.visible = ct < 0.99;
+              this.sovereignScanMesh.position.set(0, Math.max(0.02, revealY), 0);
+              this.sovereignScanMesh.material.opacity = 0.22 + 0.44 * Math.sin(clamp(ct, 0.02, 0.98) * Math.PI);
+            }
+            this.activeCommandWorldPos.set(cmd.id, [
+              Math.sin(e * Math.PI) * 1.8,
+              revealY,
+              (bSize.z || 10) * 0.35,
+            ]);
           }
         };
         break;

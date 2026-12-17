@@ -64,7 +64,8 @@ def load_results(pd: str) -> dict:
         p = os.path.join(d, fn)
         if not os.path.isfile(p):
             continue
-        raw = open(p, "rb").read()
+        with open(p, "rb") as fh:
+            raw = fh.read()
         out = {"file": "inputs/data/structure_calc/" + fn, "sha256": hashlib.sha256(raw).hexdigest(), "engineer": {}, "members": [], "errors": []}
         rows = []
         try:
@@ -110,6 +111,9 @@ def _model_members(spec: dict) -> dict:
         out[b["id"]] = {"type": "beam", "size": [float(b["size_mm"][0]), float(b["size_mm"][1])]}      # (b, h): keep order
     for f in spec.get("footings") or []:
         out[f["id"]] = {"type": "footing", "thickness": float(f.get("thickness_mm") or 0), "rect": f.get("rect_mm")}
+    for sl in spec.get("slabs") or []:
+        if sl.get("elevated") is not False:
+            out[sl["id"]] = {"type": "slab", "thickness": float(sl.get("thickness_mm") or 120)}
     return out
 
 
@@ -134,6 +138,9 @@ def compare(spec: dict, res: dict, rules: dict) -> dict:
                 small = ms[0] + tol < es[0] or ms[1] + tol < es[1]; row["model"] = {"size_mm": ms}
             elif e["type"] == "footing":
                 es = [e["thickness_mm"] if e["thickness_mm"] is not None else e["h_mm"]]
+                small = es[0] is not None and mm["thickness"] + tol < es[0]; row["model"] = {"thickness_mm": mm["thickness"]}
+            elif e["type"] == "slab":
+                es = [e["thickness_mm"]]
                 small = es[0] is not None and mm["thickness"] + tol < es[0]; row["model"] = {"thickness_mm": mm["thickness"]}
             else:
                 small = False

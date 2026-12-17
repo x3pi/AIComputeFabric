@@ -117,8 +117,155 @@ export function buildCadFabricCommandPlan(stageId, state) {
   };
 
   const toWorld = (xM, yM, zM = 0) => [xM - hw, zM, hl - yM];
+  const hasSovereignGlb = Boolean(
+    bundle.assets?.gauntlet?.sovereignGlbUrl ||
+    String(bundle.assets?.glbUrl || '').includes('sovereign_scene.glb')
+  );
 
-  if ((stageId === 2 || stageId === 5) && bp && Array.isArray(bp.elements) && bp.elements.length > 0) {
+  if ((stageId === 2 || stageId === 5) && hasSovereignGlb && bundle.assets?.glbUrl) {
+    const floorSpan = Math.max(9.6, totalHeightM);
+    push({
+      phase: '01 · Khởi tạo mặt bằng & lưới trục OpenBIM',
+      toolId: 'line',
+      commandName: 'AXISGRID_OPENBIM',
+      op: 'drawCadFabricGrids',
+      layer: 'A-GRID',
+      durationMs: 1600,
+      cameraPreset: 'topPlan',
+      worldStart: toWorld(0.1, 0.1, 0.03),
+      worldEnd: toWorld(sw - 0.1, sl - 0.1, 0.03),
+      params: {
+        siteW: sw,
+        siteL: sl,
+        xAxes: cm.grids?.xAxes || [],
+        yAxes: cm.grids?.yAxes || [],
+        preloadGlbUrl: bundle.assets.glbUrl,
+      },
+      promptLines: [
+        `Command: AXISGRID [${bundle.project?.name || 'AI Architect'} · ${rev}]`,
+        `Preloading Sovereign GLB + OpenBIM Grids (${mm(sw)} × ${mm(sl)} mm)`,
+      ],
+      dimOverlay: { from: [-hw, 0.05, hl + 0.5], to: [hw, 0.05, hl + 0.5], label: `${mm(sw)} × ${mm(sl)} mm` },
+    });
+
+    push({
+      phase: '02 · Dựng bệ đá, tầng 1 & không gian phòng khách',
+      toolId: 'extrude',
+      commandName: 'SOVEREIGN_F1_BUILD',
+      op: 'revealSovereignGlbPhase',
+      layer: 'A-WALL',
+      durationMs: 2400,
+      cameraPreset: 'isoBuild',
+      worldStart: toWorld(hw, sl * 0.5, 0.2),
+      worldEnd: toWorld(hw, sl * 0.5, floorSpan * 0.36),
+      liveHeightHud: { levelLabel: 'Tầng 1 (F1)', targetHeightMm: 3600 },
+      params: {
+        siteW: sw,
+        siteL: sl,
+        glbUrl: bundle.assets.glbUrl,
+        yFromFrac: 0.0,
+        yToFrac: 0.36,
+      },
+      promptLines: [
+        'Command: SOVEREIGN_EXTRUDE [F1 · Phòng khách, Cột đá, Bậc thềm]',
+        `Đùn tầng 1 + nội thất OpenBIM · GFA ${gfa} m²`,
+      ],
+    });
+
+    push({
+      phase: '03 · Dựng tầng 2, lam gỗ dọc & ban công cây xanh',
+      toolId: 'door',
+      commandName: 'SOVEREIGN_F2_BUILD',
+      op: 'revealSovereignGlbPhase',
+      layer: 'A-ARCH',
+      durationMs: 2400,
+      cameraPreset: 'isoFront',
+      worldStart: toWorld(hw, sl * 0.5, floorSpan * 0.36),
+      worldEnd: toWorld(hw, sl * 0.5, floorSpan * 0.68),
+      liveHeightHud: { levelLabel: 'Tầng 2 (F2)', targetHeightMm: 7200 },
+      params: {
+        siteW: sw,
+        siteL: sl,
+        glbUrl: bundle.assets.glbUrl,
+        yFromFrac: 0.36,
+        yToFrac: 0.68,
+      },
+      promptLines: [
+        'Command: SOVEREIGN_FACADE [F2 · Cửa kính 4 cánh, Lam gỗ Teak, Lan can]',
+        'Hoàn thiện tầng 2, dây leo rủ & phòng ngủ Master',
+      ],
+    });
+
+    push({
+      phase: '04 · Dựng tầng 3, mái văng gỗ & thiết bị mái OpenBIM',
+      toolId: 'stair',
+      commandName: 'SOVEREIGN_F3_ROOF',
+      op: 'revealSovereignGlbPhase',
+      layer: 'A-ROOF',
+      durationMs: 2400,
+      cameraPreset: 'isoBuildHigh',
+      worldStart: toWorld(hw, sl * 0.5, floorSpan * 0.68),
+      worldEnd: toWorld(hw, sl * 0.5, floorSpan * 1.05),
+      liveHeightHud: { levelLabel: 'Tầng 3 & Mái', targetHeightMm: mm(totalHeightM) },
+      params: {
+        siteW: sw,
+        siteL: sl,
+        glbUrl: bundle.assets.glbUrl,
+        yFromFrac: 0.68,
+        yToFrac: 1.05,
+      },
+      promptLines: [
+        'Command: SOVEREIGN_ROOF [F3 · Trần nan gỗ, Đèn LED âm, Bồn nước & Solar]',
+        `Đạt cao độ hoàn thiện +${mm(totalHeightM)} mm · Lõi OpenBIM`,
+      ],
+    });
+
+    push({
+      phase: '05 · Đồng bộ vật liệu PBR 5-kênh & hệ chiếu sáng',
+      toolId: 'material',
+      commandName: 'PBR_SHADER_SYNC',
+      op: 'revealSovereignGlbPhase',
+      layer: 'A-ROOF',
+      openMaterialDrawer: true,
+      durationMs: 2000,
+      cameraPreset: 'frontFocus',
+      worldStart: toWorld(hw, 0.2, floorSpan * 0.5),
+      worldEnd: toWorld(hw, sl * 0.5, floorSpan * 0.5),
+      params: {
+        siteW: sw,
+        siteL: sl,
+        glbUrl: bundle.assets.glbUrl,
+        finishReveal: true,
+      },
+      promptLines: [
+        'Command: MATERIAL_SYNC [sovereign_scene.glb · 5-Ch PBR]',
+        `Synced 100% Sovereign Studio + OpenBIM Core · Wall ${wallHex}`,
+      ],
+    });
+
+    push({
+      phase: '06 · Hoàn tất góc nhìn & bàn giao tương tác 3D',
+      toolId: 'orbit',
+      commandName: 'HERO_ORBIT_HANDOFF',
+      op: 'revealSovereignGlbPhase',
+      layer: 'A-ANNO',
+      durationMs: 1600,
+      cameraPreset: 'isoFinal',
+      worldStart: [0, floorSpan * 0.45, 0],
+      worldEnd: [0, floorSpan * 0.45, 0],
+      params: {
+        siteW: sw,
+        siteL: sl,
+        glbUrl: bundle.assets.glbUrl,
+        finishReveal: true,
+        syncHeroCamera: true,
+      },
+      promptLines: [
+        'Command: 3DORBIT [Seamless Interaction Lock]',
+        `Khớp 100% mô hình WebGL 3D · GFA ${gfa} m²`,
+      ],
+    });
+  } else if ((stageId === 2 || stageId === 5) && bp && Array.isArray(bp.elements) && bp.elements.length > 0) {
     const bpElems = sanitizeExteriorTreesInBlueprint(bp);
     const camMeta = computeBlueprintFinalCamera(bp);
     const bpMeta = {

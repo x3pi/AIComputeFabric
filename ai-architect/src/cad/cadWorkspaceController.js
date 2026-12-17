@@ -76,6 +76,8 @@ export class CadWorkspaceController {
     this.cursorClicking = false;
     this.lastFrameTs = 0;
     this.rafId = 0;
+    this._finishTimer = 0;
+    this._wasWaitingAsset = false;
 
     this._mountDom();
     this._initEngine();
@@ -546,7 +548,10 @@ export class CadWorkspaceController {
       this.onProgress(100, this.plan.commands.length, this.plan.commands.length);
     }
     if (typeof this.onSequenceComplete === 'function') {
-      this.onSequenceComplete({ fastForwarded: true });
+      this.onSequenceComplete({
+        fastForwarded: true,
+        finalCamera: this.engine?.getCurrentCameraState?.() || null,
+      });
     }
   }
 
@@ -600,7 +605,7 @@ export class CadWorkspaceController {
     const tick = (ts) => {
       if (this.destroyed) return;
       if (!this.lastFrameTs) this.lastFrameTs = ts;
-      const dtMs = Math.min(80, ts - this.lastFrameTs);
+      const dtMs = Math.min(36, Math.max(0, ts - this.lastFrameTs));
       this.lastFrameTs = ts;
 
       if (!this.paused && !this.sequenceDone) {
@@ -608,7 +613,10 @@ export class CadWorkspaceController {
         if (!cmd) {
           this.sequenceDone = true;
           if (typeof this.onSequenceComplete === 'function') {
-            this.onSequenceComplete({ fastForwarded: false });
+            this.onSequenceComplete({
+              fastForwarded: false,
+              finalCamera: this.engine?.getCurrentCameraState?.() || null,
+            });
           }
           return;
         }
@@ -645,7 +653,22 @@ export class CadWorkspaceController {
           }
         }
 
-        this.cmdElapsedMs += dtMs * this.speed;
+        if (this.engine?.isWaitingForAsyncAsset?.(cmd)) {
+          this.engine.applyCommandProgress(cmd, 0);
+          if (this.phaseEl) {
+            this.phaseEl.textContent = 'Đang nạp mô hình 3D Sovereign GLB...';
+          }
+          this._wasWaitingAsset = true;
+          this.rafId = window.requestAnimationFrame(tick);
+          return;
+        }
+
+        if (this._wasWaitingAsset) {
+          this._wasWaitingAsset = false;
+          if (this.phaseEl) this.phaseEl.textContent = cmd.phase || '';
+        } else {
+          this.cmdElapsedMs += dtMs * this.speed;
+        }
         const dur = Math.max(450, cmd.durationMs || 1800);
         const u = clamp(this.cmdElapsedMs / dur, 0, 1);
 
@@ -776,12 +799,22 @@ export class CadWorkspaceController {
             this.sequenceDone = true;
             if (this.calloutEl) this.calloutEl.hidden = true;
             if (this.cursorEl) this.cursorEl.style.opacity = '0';
+            if (this.phaseEl) {
+              this.phaseEl.textContent = 'Hoàn tất trình diễn 3D · Chuyển sang chế độ tương tác...';
+            }
             if (typeof this.onProgress === 'function') {
               this.onProgress(100, totalCmds, totalCmds);
             }
-            if (typeof this.onSequenceComplete === 'function') {
-              this.onSequenceComplete({ fastForwarded: false });
-            }
+            window.clearTimeout(this._finishTimer);
+            this._finishTimer = window.setTimeout(() => {
+              if (this.destroyed) return;
+              if (typeof this.onSequenceComplete === 'function') {
+                this.onSequenceComplete({
+                  fastForwarded: false,
+                  finalCamera: this.engine?.getCurrentCameraState?.() || null,
+                });
+              }
+            }, 450);
           }
         }
       }
@@ -802,6 +835,7 @@ export class CadWorkspaceController {
     this.destroyed = true;
     window.cancelAnimationFrame(this.rafId);
     window.clearTimeout(this._noticeTimer);
+    window.clearTimeout(this._finishTimer);
     if (this.rootEl && this._onClick) {
       this.rootEl.removeEventListener('click', this._onClick);
       this.rootEl.removeEventListener('pointerover', this._onPointerOver);

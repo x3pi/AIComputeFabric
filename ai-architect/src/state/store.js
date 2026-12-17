@@ -55,6 +55,34 @@ const HOUSE_TYPOLOGY_DEFAULTS = {
   'nha-tro': { landWidth: 7, landLength: 22, floors: 2, bedrooms: 6, holoModelId: 'holo-boarding', roofType: 'Mái Thái' },
 };
 
+export function hasExisting3DModel(state) {
+  if (!state) return false;
+  const ext = state.exterior || {};
+  if (ext.phase === '3d' || Boolean(ext.generated3DHash) || Boolean(ext.confirmed)) {
+    return true;
+  }
+  const completed = Array.isArray(state.completedStages) ? state.completedStages : [];
+  if (completed.includes(2)) {
+    return true;
+  }
+  const cfBundle = state.cadfabric?.bundle || null;
+  const cfSchemaStage = String(cfBundle?.project?.schemaStage || '').toUpperCase();
+  if (cfBundle && cfSchemaStage !== 'CONCEPT_SEED') {
+    const cfCompleted = Array.isArray(cfBundle?.project?.completedStages)
+      ? cfBundle.project.completedStages
+      : [];
+    if (
+      cfCompleted.includes(2) ||
+      Boolean(cfBundle?.assets?.glbUrl) ||
+      Boolean(cfBundle?.assets?.ifcUrl) ||
+      Boolean(cfBundle?.aiSynthesis?.buildPlan)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Reactive zero-dependency store powering both:
  * 1. Spatial Homepage (10s showcase, category collections, 4 glass cards, upward prompt capsule)
@@ -107,6 +135,12 @@ class ArchitectStore {
       // Interactive 3D Studio Tooling & Per-Part Surface Materials
       studio: {
         activeTool: null, // null | 'orbit' | 'pan' | 'select' | 'pen' | 'material' | 'color' | 'lighting' | 'measure' | 'compare' | 'versions'
+        viewerMode: 'studio3d', // 'studio3d' | 'openbim_ifc'
+        bimCadPrompt: '',
+        bimCadBusy: false,
+        bimCadPreview: null,
+        bimCadError: null,
+        selectedIfcElement: null,
         selectedPart: 'facade',
         materialCategory: 'all',
         lightingMode: 'daylight', // 'daylight' | 'sunset' | 'night'
@@ -121,6 +155,8 @@ class ArchitectStore {
         aiSynthesisMessage: '',
         cadPresentationNonce: 0,
         lastAiSynthesis: null,
+        activeSovereignJobId: null,
+        sovereignProgress: null,
         isBuilding3D: false,
         buildStepIndex: 0,
         buildPercent: 100,
@@ -144,6 +180,22 @@ class ArchitectStore {
         rev: null,
         bundle: null,
         preferGlb: false,
+      },
+
+      feasibilityGate: {
+        audited: false,
+        approved: false,
+        consultationActive: false,
+        consultationRound: 0,
+        consultationHistory: [],
+        spatialContract: null,
+        plan2dDataUrl: null,
+        circulationValidation: null,
+        mode: null,
+        userNotes: '',
+        awaitingRevisionText: false,
+        report: null,
+        suggestedAlternativeUrl: null,
       },
 
       // Server-Authoritative Credit, Full Package & Inline Chat Billing State (1 tín dụng = 1.000đ)
@@ -344,6 +396,7 @@ class ArchitectStore {
     this.listeners = new Set();
     this._persistTimer = null;
     this._busyProjectOps = new Set();
+    this._uploadedReferenceImages = [];
     // Save initial v1 snapshot quietly
     this.state.versions = [
       {
@@ -360,6 +413,28 @@ class ArchitectStore {
   }
 
   _hydrateFromPersistence() {
+    // 0. Clear stale workspace snapshots BEFORE reading localStorage (ESM modules import before main.js bootstrap)
+    try {
+      const WORKSPACE_STORAGE_EPOCH = '2026-12-16-sovereign-clean-v3';
+      if (typeof window !== 'undefined' && window.localStorage) {
+        if (window.localStorage.getItem('ai_architect_workspace_epoch') !== WORKSPACE_STORAGE_EPOCH) {
+          for (const k of Object.keys(window.localStorage)) {
+            if (
+              k !== 'ai_architect_live_auth_v1' &&
+              k !== 'ai_architect_workspace_epoch' &&
+              /^(ai_architect|aa_|cadfabric)/i.test(k)
+            ) {
+              window.localStorage.removeItem(k);
+            }
+          }
+          projectPersistenceService.clearSnapshot?.();
+          window.localStorage.setItem('ai_architect_workspace_epoch', WORKSPACE_STORAGE_EPOCH);
+        }
+      }
+    } catch {
+      // Ignore storage access restrictions
+    }
+
     // 1. Restore persisted mock auth session (credits + unlocked stages)
     const restoredUser = authService.restoreSession?.();
     if (restoredUser) {
@@ -385,6 +460,15 @@ class ArchitectStore {
     }
 
     // 2. Restore persisted 10-stage workspace state, chat history, and versions
+    // Skip restoring stale localStorage project when URL explicitly specifies ?cadfabric=...
+    let urlCadFabricId = '';
+    try {
+      urlCadFabricId = new URLSearchParams(window.location.search || '').get('cadfabric') || '';
+    } catch {
+      urlCadFabricId = '';
+    }
+    if (urlCadFabricId.trim()) return;
+
     const saved = projectPersistenceService.loadSnapshot?.();
     if (!saved || typeof saved !== 'object') return;
 
@@ -461,12 +545,23 @@ class ArchitectStore {
         this.setState({ savedProjects: listRes.projects });
       }
 
+      // If URL specifies ?cadfabric=..., let cadfabricPresenter.loadProject own hydration cleanly
+      let urlCadFabricId = '';
+      try {
+        urlCadFabricId = new URLSearchParams(window.location.search || '').get('cadfabric') || '';
+      } catch {
+        urlCadFabricId = '';
+      }
+      if (urlCadFabricId.trim()) return;
+
       const targetCfId = this.state.cadfabric?.projectId;
       const targetRev = this.state.cadfabric?.rev || 'rev1';
       const hasWorkspaceCode = Boolean(this.state.projectCode && (this.state.messages.length > 0 || targetCfId));
       if (hasWorkspaceCode) {
         const projRes = await projectPersistenceService.fetchProject(this.state.projectCode);
         if (projRes?.ok && projRes.bundle) {
+          const curCfId = this.state.cadfabric?.projectId;
+          if (this.state.cadfabric?.active && curCfId && curCfId !== projRes.bundle?.project?.id) return;
           this.hydrateCadFabricBackendSession(projRes.bundle, {
             activateGlb: Boolean(projRes.snapshot?.cadfabricRef?.preferGlb),
             stageId: this.state.currentStage,
@@ -477,6 +572,8 @@ class ArchitectStore {
       if (targetCfId) {
         const bundle = await cadfabricService.fetchBundle(targetCfId, targetRev).catch(() => null);
         if (bundle) {
+          const curCfId = this.state.cadfabric?.projectId;
+          if (this.state.cadfabric?.active && curCfId && curCfId !== bundle?.project?.id) return;
           this.hydrateCadFabricBackendSession(bundle, {
             activateGlb: Boolean(this.state.cadfabric?.preferGlb),
             stageId: this.state.currentStage,
@@ -839,6 +936,10 @@ class ArchitectStore {
 
   getState() {
     return this.state;
+  }
+
+  hasExisting3DModel(state = this.state) {
+    return hasExisting3DModel(state);
   }
 
   getActiveTemplates() {
@@ -1320,6 +1421,8 @@ class ArchitectStore {
     if (!bundle || !bundle.project) return;
     const req = bundle.requirements || {};
     const proj = bundle.project;
+    const prevCfProjectId = this.state.cadfabric?.projectId || null;
+    const switchingProject = Boolean(prevCfProjectId && prevCfProjectId !== proj.id);
     const gfa = bundle.areas?.gross_floor_area_m2 || bundle.budget?.totalFloorArea || 302.63;
     const boqB = ((bundle.budget?.detailedBoqM || 2128) / 1000).toFixed(2).replace('.', ',');
     const quickB = ((bundle.budget?.quickReferenceM || 2583) / 1000).toFixed(2).replace('.', ',');
@@ -1340,10 +1443,24 @@ class ArchitectStore {
       visibleFloors[1] = true;
     }
 
+    const matchedSaved = (this.state.savedProjects || []).find(
+      (p) => p?.cadfabricProjectId && p.cadfabricProjectId === proj.id
+    );
+    const canonicalProjectCode =
+      matchedSaved?.projectCode ||
+      (/^ARC-[A-Z0-9]{4,12}$/i.test(String(proj.projectCode || '')) ? proj.projectCode : null) ||
+      (this.state.cadfabric?.projectId === proj.id && /^ARC-[A-Z0-9]{4,12}$/i.test(String(this.state.projectCode || ''))
+        ? this.state.projectCode
+        : proj.projectCode || proj.id.toUpperCase());
+    const inferredFloors = Number(req.floors || 1);
+    const inferredHouseTypeId =
+      req.houseTypeId ||
+      (inferredFloors === 1 ? 'nha-vuon' : 'nha-pho');
+
     this.setState({
       viewMode: 'workspace',
       activeTopNav: 'chat',
-      projectCode: proj.projectCode || proj.id.toUpperCase(),
+      projectCode: canonicalProjectCode,
       projectTitle: proj.name,
       currentStage: targetStage,
       completedStages,
@@ -1352,6 +1469,7 @@ class ArchitectStore {
       rightViewTab: preserveStage ? this.state.rightViewTab : '3d',
       requirements: {
         ...this.state.requirements,
+        houseTypeId: inferredHouseTypeId,
         landWidth: req.landWidth || 5,
         landLength: req.landLength || 18,
         floors: req.floors || 4,
@@ -1412,11 +1530,14 @@ class ArchitectStore {
       },
     });
 
+    this._syncReferenceAndSovereignChatMessages(bundle, { replace: switchingProject });
+
     if (!silent) {
       this.addAssistantMessage(
         `Đã đồng bộ toàn bộ hồ sơ thiết kế từ máy chủ AI Architect (${proj.rev}): **${proj.name}** (${req.landWidth}×${req.landLength}m · ${req.floors} tầng + mái · Tổng sàn **${gfa} m²** · BOQ chi tiết **${boqB} tỷ** / Khái toán m² **${quickB} tỷ**). Đang trình diễn thao tác vẽ CAD & lắp ghép 3D từng bước.`,
         {
           actionKey: `cadfabric-loaded-${proj.id}-${proj.rev}`,
+          cfProjectId: proj.id,
           badge: `AI Architect · ${proj.rev.toUpperCase()}`,
         }
       );
@@ -1424,15 +1545,310 @@ class ArchitectStore {
   }
 
   /**
+   * Keeps uploaded reference photos (as persistent /api/cadfabric/.../asset URLs)
+   * and Sovereign Agent Studio comparison/6-cam cards synchronized inside Web Chat history.
+   */
+  _syncReferenceAndSovereignChatMessages(bundle, { replace = false } = {}) {
+    if (!bundle || !bundle.project) return;
+    const proj = bundle.project;
+    const pid = String(proj.id || '').trim();
+    if (!pid) return;
+    const req = bundle.requirements || {};
+    const glt = bundle.assets?.gauntlet || {};
+    const refImgs = Array.isArray(bundle.assets?.referenceImages) ? bundle.assets.referenceImages : [];
+
+    const roleLabelMap = {
+      exterior: 'Ngoại thất',
+      interior: 'Nội thất',
+      floorplan_cutaway: 'Mặt bằng 3D',
+      reference: 'Ảnh tham chiếu',
+    };
+    const persistentAttachments = refImgs
+      .filter((rf) => rf && (rf.url || rf.thumbUrl))
+      .map((rf, idx) => ({
+        id: `cf_ref_${pid}_${idx + 1}`,
+        kind: 'image',
+        name: rf.name || `ref_${idx + 1}.jpg`,
+        roleLabel: roleLabelMap[rf.role] || `Ảnh mẫu #${rf.index || idx + 1}`,
+        previewUrl: rf.thumbUrl || rf.url,
+        fullUrl: rf.url || rf.thumbUrl,
+      }));
+
+    let nextMessages = replace
+      ? []
+      : (this.state.messages || []).filter((m) => {
+          const msgPid = m.cfProjectId || m.cfRefProjectId || null;
+          if (msgPid && msgPid !== pid) return false;
+          if (
+            !msgPid &&
+            typeof m.actionKey === 'string' &&
+            (m.actionKey.startsWith('cadfabric-loaded-') ||
+              m.actionKey.startsWith('sovereign-deliverable-') ||
+              m.actionKey.startsWith('sovereign-complete-')) &&
+            !m.actionKey.includes(pid)
+          ) {
+            return false;
+          }
+          return true;
+        });
+    let changed = replace || nextMessages.length !== (this.state.messages || []).length;
+
+    if (persistentAttachments.length > 0) {
+      let anyUserAttsFound = false;
+      for (let i = 0; i < nextMessages.length; i++) {
+        const m = nextMessages[i];
+        if (m.role !== 'user') continue;
+        const isPrimaryRefMsg = m.cfRefProjectId === pid || i === 0;
+        const prevAtts = Array.isArray(m.attachments) ? m.attachments : [];
+        if (m.cfRefProjectId !== pid && prevAtts.length === 0) continue;
+        anyUserAttsFound = true;
+        const hasStaleUrl = prevAtts.some((a) => {
+          const p = String(a?.previewUrl || a?.url || '');
+          return !p || p.startsWith('data:') || p.startsWith('blob:') || !p.includes(pid);
+        });
+        const needsUpdate =
+          (isPrimaryRefMsg && prevAtts.length !== persistentAttachments.length) ||
+          hasStaleUrl ||
+          m.cfRefProjectId !== pid;
+        if (needsUpdate) {
+          nextMessages[i] = {
+            ...m,
+            cfRefProjectId: pid,
+            attachments: persistentAttachments,
+          };
+          changed = true;
+        }
+      }
+      if (!anyUserAttsFound) {
+        const brief =
+          String(proj.briefText || '').trim() ||
+          `Thiết kế ${proj.name || 'công trình'} (${req.landWidth || 5}×${req.landLength || 18}m · ${req.floors || 1} tầng) theo ${persistentAttachments.length} ảnh tham chiếu đính kèm.`;
+        const refUserMsg = {
+          id: `msg_u_cf_${pid}`,
+          role: 'user',
+          text: brief,
+          cfRefProjectId: pid,
+          attachments: persistentAttachments,
+          timeLabel: 'Yêu cầu',
+        };
+        const firstAssistantIdx = nextMessages.findIndex((m) => m.role === 'assistant');
+        if (firstAssistantIdx === 0) {
+          nextMessages.unshift(refUserMsg);
+        } else {
+          nextMessages.push(refUserMsg);
+        }
+        changed = true;
+      }
+    }
+
+    const hasCompare = Boolean(glt.beforeVsAfterMatrixUrl);
+    const has6Cam = Boolean(glt.showcase6CamUrl);
+    const hasCutaway = Boolean(glt.sectionCutawayUrl || glt.sectionAACutawayUrl);
+    if (hasCompare || has6Cam || hasCutaway || glt.interiorHeroUrl || glt.planCutawayUrl) {
+      const score = glt.criticScore != null ? Math.round(Number(glt.criticScore)) : null;
+      const elapsedS = Number(glt.elapsedSec || glt.elapsed_sec || glt.totalElapsedSec || 0);
+      const durText =
+        elapsedS >= 60
+          ? `${Math.floor(elapsedS / 60)} phút ${Math.round(elapsedS % 60)} giây`
+          : elapsedS > 0
+          ? `${elapsedS.toFixed(1)} giây`
+          : '';
+      const mediaCards = [];
+      if (hasCompare) {
+        mediaCards.push({
+          title: 'So sánh Ảnh gốc ↔ Render',
+          subtitle: score != null ? `VLM ${score}/100` : 'Đối chiếu R0..Rn',
+          thumbUrl: glt.beforeVsAfterMatrixThumbUrl || glt.beforeVsAfterMatrixUrl,
+          url: glt.beforeVsAfterMatrixUrl,
+        });
+      }
+      if (has6Cam) {
+        mediaCards.push({
+          title: '6 Góc Cycles OPTIX',
+          subtitle: glt.cyclesBackend || 'OPTIX AgX',
+          thumbUrl: glt.showcase6CamThumbUrl || glt.showcase6CamUrl,
+          url: glt.showcase6CamUrl,
+        });
+      }
+      if (glt.interiorHeroUrl && mediaCards.length < 4) {
+        mediaCards.push({
+          title: 'Nội thất Cycles OPTIX',
+          subtitle: 'Góc nhìn bên trong',
+          thumbUrl: glt.interiorHeroThumbUrl || glt.interiorHeroUrl,
+          url: glt.interiorHeroUrl,
+        });
+      }
+      if (glt.planCutawayUrl && mediaCards.length < 4) {
+        mediaCards.push({
+          title: 'Mặt cắt Bằng 3D',
+          subtitle: 'Isometric Cutaway',
+          thumbUrl: glt.planCutawayThumbUrl || glt.planCutawayUrl,
+          url: glt.planCutawayUrl,
+        });
+      }
+      if ((glt.sectionAACutawayUrl || hasCutaway) && mediaCards.length < 4) {
+        mediaCards.push({
+          title: 'Mặt cắt Kỹ thuật A-A',
+          subtitle: 'BMesh World-Space',
+          thumbUrl: glt.sectionAACutawayThumbUrl || glt.sectionCutawayThumbUrl || glt.sectionAACutawayUrl || glt.sectionCutawayUrl,
+          url: glt.sectionAACutawayUrl || glt.sectionCutawayUrl,
+        });
+      }
+
+      const sovereignKey = `sovereign-deliverable-${pid}-${proj.rev || 'rev1'}`;
+      const existingIdx = nextMessages.findIndex(
+        (m) =>
+          m.role === 'assistant' &&
+          (m.actionKey === sovereignKey ||
+            (m.cfProjectId === pid && String(m.actionKey || '').startsWith('sovereign-complete-')) ||
+            (Array.isArray(m.mediaCards) && m.mediaCards.length > 0 && m.cfProjectId === pid))
+      );
+      const summaryText = `Sovereign Agent Studio đã hoàn tất mô hình 3D chuẩn OpenBIM + Blender 4.2 Cycles OPTIX${score != null ? ` (**VLM Critic ${score}/100**)` : ''}${durText ? ` trong **${durText}**` : ''}. Bạn có thể xoay xem 3D bên phải hoặc bấm mở ảnh đối chiếu bên dưới.`;
+      if (existingIdx >= 0) {
+        const cur = nextMessages[existingIdx];
+        const prevUrls = (cur.mediaCards || []).map((c) => c.url).join('|');
+        const nextUrls = mediaCards.map((c) => c.url).join('|');
+        if (prevUrls !== nextUrls || cur.cfProjectId !== pid) {
+          nextMessages[existingIdx] = {
+            ...cur,
+            cfProjectId: pid,
+            mediaCards,
+          };
+          changed = true;
+        }
+      } else {
+        nextMessages.push({
+          id: `msg_a_sov_${pid}`,
+          role: 'assistant',
+          actionKey: sovereignKey,
+          cfProjectId: pid,
+          text: summaryText,
+          attachments: [],
+          mediaCards,
+          badge: 'Sovereign Studio · OPTIX',
+          timeLabel: 'Hoàn tất',
+          resolved: false,
+        });
+        changed = true;
+      }
+    }
+
+    const feas = glt.feasibilityReport;
+    const feasDec = glt.feasibilityDecision;
+    const localGate = this.state.feasibilityGate || {};
+    const isAlreadyApproved = Boolean(feasDec?.approved || (localGate.approved && (localGate.projectId == null || localGate.projectId === pid)));
+    if (feas && feas.has_conflicts && Array.isArray(feas.contradictions) && feas.contradictions.length > 0) {
+      const advKey = `feasibility-advisory-${pid}-${proj.rev || 'rev1'}`;
+      const keepPct = feas.user_intent_preserved_pct != null ? Math.round(Number(feas.user_intent_preserved_pct)) : 90;
+      const bullets = feas.contradictions
+        .slice(0, 5)
+        .map((c, idx) => `- **${idx + 1}. ${c.title_vi || c.category}**: ${c.recommended_fix_vi || c.evidence_vi || ''}`)
+        .join('\n');
+      const lockedMode = feasDec?.mode || localGate.mode || '';
+      const lockedNotes = feasDec?.userNotes || localGate.userNotes || '';
+      const advText =
+        `**Kiểm tra tính khả thi giữa các ảnh tham chiếu** (giữ tối đa **~${keepPct}%** ý tưởng gốc):\n` +
+        `${feas.summary_vi ? `${feas.summary_vi}\n` : ''}${bullets}` +
+        (isAlreadyApproved
+          ? ''
+          : '\n\nVui lòng chọn **Duyệt phương án hài hòa** hoặc **Sửa thêm yêu cầu** để chốt trước khi hệ thống vẽ thiết kế 2D/3D:');
+      const advCards = [];
+      if (glt.suggestedAlternativeUrl) {
+        advCards.push({
+          title: 'Gợi ý Phương án Thay thế Khả thi',
+          subtitle: `Hài hòa · Giữ ~${keepPct}% yêu cầu gốc`,
+          thumbUrl: glt.suggestedAlternativeThumbUrl || glt.suggestedAlternativeUrl,
+          url: glt.suggestedAlternativeUrl,
+        });
+      }
+      if (glt.planOrthoTopdownUrl) {
+        advCards.push({
+          title: 'Mặt cắt Trực giao Kiểm chứng Tỷ lệ',
+          subtitle: 'Ortho Top-Down Plan',
+          thumbUrl: glt.planOrthoTopdownThumbUrl || glt.planOrthoTopdownUrl,
+          url: glt.planOrthoTopdownUrl,
+        });
+      }
+      const advButtons = [
+        { id: 'approve_harmonized', label: '✓ Duyệt phương án hài hòa & Chốt thiết kế', actionType: 'feas-approve-harmonized', highlight: true },
+        { id: 'custom_revision', label: '✎ Sửa thêm yêu cầu rồi mới chốt', actionType: 'feas-request-edit', highlight: false },
+        { id: 'keep_original', label: 'Giữ tối đa ảnh gốc & Chốt', actionType: 'feas-keep-original', highlight: false },
+      ];
+      const modeLabelVi =
+        lockedMode === 'custom_revision'
+          ? `Đã chốt theo yêu cầu sửa bổ sung${lockedNotes ? `: "${lockedNotes}"` : ''}`
+          : lockedMode === 'keep_original'
+          ? 'Đã chốt giữ tối đa ảnh gốc'
+          : 'Đã duyệt phương án hài hòa (giữ ~' + keepPct + '% yêu cầu gốc)';
+      const advMetaLine = isAlreadyApproved ? `✓ ${modeLabelVi}` : null;
+      const advIdx = nextMessages.findIndex(
+        (m) => m.role === 'assistant' && m.actionKey === advKey
+      );
+      if (advIdx >= 0) {
+        const curAdv = nextMessages[advIdx];
+        const prevAdvUrls = (curAdv.mediaCards || []).map((c) => c.url).join('|');
+        const nextAdvUrls = advCards.map((c) => c.url).join('|');
+        const prevBtnsLen = Array.isArray(curAdv.actionButtons) ? curAdv.actionButtons.length : 0;
+        if (
+          curAdv.text !== advText ||
+          prevAdvUrls !== nextAdvUrls ||
+          Boolean(curAdv.resolved) !== isAlreadyApproved ||
+          prevBtnsLen !== advButtons.length ||
+          curAdv.metaLine !== advMetaLine
+        ) {
+          nextMessages[advIdx] = {
+            ...curAdv,
+            text: advText,
+            mediaCards: advCards,
+            actionButtons: advButtons,
+            resolved: isAlreadyApproved,
+            selectedOptionId: isAlreadyApproved ? lockedMode : curAdv.selectedOptionId,
+            metaLine: advMetaLine,
+          };
+          changed = true;
+        }
+      } else {
+        nextMessages.push({
+          id: `msg_a_adv_${pid}`,
+          role: 'assistant',
+          actionKey: advKey,
+          cfProjectId: pid,
+          text: advText,
+          attachments: [],
+          mediaCards: advCards,
+          actionButtons: advButtons,
+          resolved: isAlreadyApproved,
+          selectedOptionId: isAlreadyApproved ? lockedMode : null,
+          metaLine: advMetaLine,
+          badge: 'Cố vấn Khả thi Kiến trúc',
+          timeLabel: isAlreadyApproved ? 'Đã chốt' : 'Chờ duyệt',
+        });
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      this.setState({ messages: nextMessages });
+    }
+  }
+
+  /**
    * Silently attaches CadFabric backend assets (3D GLB, 2D floorplan, TCVN structure, MEP clashes, BOQ, ZIP)
    * behind the active UI project WITHOUT overwriting `projectCode`, `projectTitle`, `currentStage`, or `completedStages`.
    */
-  hydrateCadFabricBackendSession(bundle, { activateGlb = false, stageId = null, clearStale = false } = {}) {
+  hydrateCadFabricBackendSession(
+    bundle,
+    { activateGlb = false, stageId = null, clearStale = false, allowAutoOpen3D = true } = {}
+  ) {
     if (!bundle || !bundle.project) return;
     const proj = bundle.project;
     const prevCf = this.state.cadfabric || {};
     const prevMep = this.state.mep || {};
     const hasGlb = Boolean(bundle?.assets?.glbUrl);
+    const hasSovereignGlb = Boolean(
+      bundle?.assets?.gauntlet?.sovereignGlbUrl ||
+      String(bundle?.assets?.glbUrl || '').includes('sovereign_scene.glb')
+    );
     const hasCyclesShowcase = Boolean(bundle?.assets?.exteriorViews?.length > 0);
     const hasBp3d = Boolean(bundle?.cadModel?.blueprint3d?.elements?.length);
     const patch = {
@@ -1441,13 +1857,40 @@ class ArchitectStore {
         projectId: proj.id,
         rev: proj.rev || 'rev1',
         bundle,
-        preferGlb: !hasBp3d && Boolean(hasGlb && (activateGlb || prevCf.preferGlb || hasCyclesShowcase)),
+        preferGlb: hasSovereignGlb || Boolean(hasGlb && (activateGlb || prevCf.preferGlb || hasCyclesShowcase)),
       },
     };
-    if (Array.isArray(proj.completedStages) && proj.completedStages.length > 0) {
+    const isConceptSeed =
+      String(proj.schemaStage || '').toUpperCase() === 'CONCEPT_SEED' &&
+      !hasGlb &&
+      !hasCyclesShowcase &&
+      !bundle?.assets?.ifcUrl;
+    const projCompleted = Array.isArray(proj.completedStages) ? proj.completedStages : [];
+    if (!isConceptSeed && projCompleted.length > 0) {
       patch.completedStages = Array.from(
-        new Set([...(this.state.completedStages || [1]), ...proj.completedStages])
+        new Set([...(this.state.completedStages || [1]), ...projCompleted])
       ).sort((a, b) => a - b);
+    }
+    const hydratedHas3D =
+      !isConceptSeed &&
+      (projCompleted.includes(2) ||
+        hasGlb ||
+        hasCyclesShowcase ||
+        Boolean(bundle?.assets?.ifcUrl));
+    if (
+      allowAutoOpen3D &&
+      this.isAuthenticated() &&
+      hydratedHas3D &&
+      this.state.exterior?.phase !== '3d' &&
+      (this.state.currentStage !== 2 || !this.state.exterior?.generated3DHash)
+    ) {
+      patch.exterior = {
+        ...this.state.exterior,
+        phase: '3d',
+        confirmed: true,
+        generated3DHash:
+          this.state.exterior?.generated3DHash || `cf-${proj.id}-${proj.rev || 'rev1'}`,
+      };
     }
     const activeStageNum = Number(stageId) || 0;
     if (clearStale) {
@@ -1553,7 +1996,28 @@ class ArchitectStore {
       }
     }
 
+    const nonRoofStoreys = Array.isArray(bundle?.cadModel?.storeys)
+      ? bundle.cadModel.storeys.filter((s) => !s?.isRoof && !s?.is_roof)
+      : [];
+    if (nonRoofStoreys.length > 0) {
+      const f1H = Number(nonRoofStoreys[0].heightM ?? (Number(nonRoofStoreys[0].height_mm) / 1000 || 0));
+      const f2H = nonRoofStoreys[1]
+        ? Number(nonRoofStoreys[1].heightM ?? (Number(nonRoofStoreys[1].height_mm) / 1000 || f1H))
+        : f1H;
+      const prevBim = this.state.bim || {};
+      const prevParams = prevBim.params || {};
+      patch.bim = {
+        ...prevBim,
+        params: {
+          ...prevParams,
+          ...(f1H >= 2.2 ? { groundFloorHeight: Math.round(f1H * 100) / 100 } : {}),
+          ...(f2H >= 2.2 ? { floorHeight: Math.round(f2H * 100) / 100 } : {}),
+        },
+      };
+    }
+
     this.setState(patch);
+    this._syncReferenceAndSovereignChatMessages(bundle);
   }
 
   /**
@@ -1563,10 +2027,29 @@ class ArchitectStore {
   applyAi3DSynthesisResult(result) {
     if (!result) return;
     if (result.bundle) {
-      this.hydrateCadFabricBackendSession(result.bundle, { activateGlb: false, stageId: 2 });
+      this.hydrateCadFabricBackendSession(result.bundle, {
+        activateGlb: Boolean(result?.bundle?.assets?.glbUrl),
+        stageId: 2,
+      });
     }
     const aiSyn = result.aiSynthesis || result.bundle?.aiSynthesis || null;
-    if (!aiSyn) return;
+    const sovereignPatch = result.sovereignJobId
+      ? {
+          activeSovereignJobId: result.sovereignJobId,
+          gauntletBusy: true,
+          sovereignProgress: {
+            message: 'Sovereign Agent Studio đang khởi chạy đối chiếu ảnh mẫu & render Blender 4.2 OPTIX...',
+            percent: 6,
+            elapsedMs: 0,
+          },
+        }
+      : {};
+    if (!aiSyn) {
+      if (result.sovereignJobId) {
+        this.setState({ studio: { ...this.state.studio, ...sovereignPatch } });
+      }
+      return;
+    }
 
     const validHex = (v) => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim());
     const pal = aiSyn.palette || {};
@@ -1595,6 +2078,7 @@ class ArchitectStore {
     this.setState({
       studio: {
         ...this.state.studio,
+        ...sovereignPatch,
         lastAiSynthesis: aiSyn,
         partMaterials: nextParts,
       },
@@ -1627,14 +2111,22 @@ class ArchitectStore {
           }
         : {}),
       requirements: nextReq,
+      ...(this.state.currentStage <= 2
+        ? {
+            completedStages: (this.state.completedStages || []).filter((s) => Number(s) < 2),
+          }
+        : {}),
       exterior: {
         ...this.state.exterior,
+        phase: this.state.currentStage <= 2 ? '2d' : this.state.exterior?.phase || '2d',
+        confirmed: false,
         generated3DHash: null,
         generated2DHash: null,
       },
       cadfabric: {
         ...this.state.cadfabric,
         active: false,
+        projectId: null,
         bundle: null,
         preferGlb: false,
       },
@@ -1661,12 +2153,17 @@ class ArchitectStore {
 
   syncCadFabricMutation(bundle, { activateGlb = false, clearStale = false } = {}) {
     if (!bundle || !bundle.project) return;
-    if (Boolean(this.state.cadfabric?.preferGlb) && activateGlb) {
+    const hasSovereignGlb = Boolean(
+      bundle?.assets?.gauntlet?.sovereignGlbUrl ||
+      String(bundle?.assets?.glbUrl || '').includes('sovereign_scene.glb')
+    );
+    const effActivateGlb = Boolean(activateGlb) || hasSovereignGlb;
+    if (Boolean(this.state.cadfabric?.preferGlb) && effActivateGlb) {
       this.applyCadFabricBundle(bundle, { preserveStage: true, silent: true });
       if (clearStale) this.setState({ staleStages: [] });
     } else {
       this.hydrateCadFabricBackendSession(bundle, {
-        activateGlb: Boolean(activateGlb),
+        activateGlb: effActivateGlb,
         stageId: this.state.currentStage,
         clearStale: Boolean(clearStale),
       });
@@ -1680,7 +2177,12 @@ class ArchitectStore {
         this._cfSqlSaveTimer = null;
         projectPersistenceService
           .saveProjectNow(this.state, estimatedBudgetLabel ? { estimatedBudgetLabel } : {})
-          .then(() => this.refreshSavedProjects())
+          .then((res) => {
+            if (res?.project?.projectCode && res.project.projectCode !== this.state.projectCode) {
+              this.state.projectCode = res.project.projectCode;
+            }
+            return this.refreshSavedProjects();
+          })
           .catch(() => {});
       }, 280);
     }
@@ -1705,6 +2207,22 @@ class ArchitectStore {
         rev: null,
         bundle: null,
         preferGlb: false,
+      },
+
+      feasibilityGate: {
+        audited: false,
+        approved: false,
+        consultationActive: false,
+        consultationRound: 0,
+        consultationHistory: [],
+        spatialContract: null,
+        plan2dDataUrl: null,
+        circulationValidation: null,
+        mode: null,
+        userNotes: '',
+        awaitingRevisionText: false,
+        report: null,
+        suggestedAlternativeUrl: null,
       },
     });
   }
@@ -1756,11 +2274,80 @@ class ArchitectStore {
     });
   }
 
+  getUploadedReferenceImages() {
+    return Array.isArray(this._uploadedReferenceImages) ? [...this._uploadedReferenceImages] : [];
+  }
+
+  appendUploadedReferenceImages(items = []) {
+    if (!Array.isArray(items) || !items.length) return;
+    const byId = new Map();
+    for (const prev of this._uploadedReferenceImages || []) {
+      if (prev?.id && prev?.dataUrl) byId.set(prev.id, prev);
+    }
+    for (const item of items) {
+      if (!item?.dataUrl) continue;
+      const id = item.id || `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      byId.set(id, {
+        id,
+        name: String(item.name || `ref_${byId.size + 1}.jpg`),
+        role: String(item.role || 'reference'),
+        mimeType: String(item.mimeType || 'image/jpeg'),
+        size: Number(item.size || 0),
+        dataUrl: String(item.dataUrl),
+      });
+    }
+    this._uploadedReferenceImages = Array.from(byId.values()).slice(0, 8);
+    const meta = this._uploadedReferenceImages.map(({ id, name, role, size }) => ({ id, name, role, size }));
+    this.setState({
+      exterior: {
+        ...this.state.exterior,
+        uploadedReferenceMeta: meta,
+      },
+      feasibilityGate: {
+        audited: false,
+        approved: false,
+        consultationActive: false,
+        consultationRound: 0,
+        consultationHistory: [],
+        spatialContract: null,
+        plan2dDataUrl: null,
+        circulationValidation: null,
+        mode: null,
+        userNotes: '',
+        awaitingRevisionText: false,
+        report: null,
+        suggestedAlternativeUrl: null,
+      },
+    });
+  }
+
+  clearUploadedReferenceImages() {
+    this._uploadedReferenceImages = [];
+    this.setState({
+      exterior: {
+        ...this.state.exterior,
+        uploadedReferenceMeta: [],
+      },
+    });
+  }
+
   removeAttachment(id) {
     const target = this.state.attachments.find((item) => item.id === id);
     if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+    if (Array.isArray(this._uploadedReferenceImages)) {
+      this._uploadedReferenceImages = this._uploadedReferenceImages.filter((item) => item.id !== id && item.name !== target?.name);
+    }
     this.setState({
       attachments: this.state.attachments.filter((item) => item.id !== id),
+      exterior: {
+        ...this.state.exterior,
+        uploadedReferenceMeta: (this._uploadedReferenceImages || []).map(({ id: rid, name, role, size }) => ({
+          id: rid,
+          name,
+          role,
+          size,
+        })),
+      },
     });
   }
 
@@ -1820,7 +2407,7 @@ class ArchitectStore {
    * Converts any user option click / confirmation / template selection into a real user message
    * while disabling the superseded confirmation buttons (prevents duplicate or stale clicks).
    */
-  recordUserChoice(text, { sourceMessageId = null, resolvesActionKeys = [], selectedOptionId = null } = {}) {
+  recordUserChoice(text, { sourceMessageId = null, resolvesActionKeys = [], selectedOptionId = null, attachments = [] } = {}) {
     const clean = String(text || '').trim();
     if (!clean) return null;
     if (sourceMessageId) {
@@ -1854,7 +2441,7 @@ class ArchitectStore {
       this.focusMessage(last.id);
       return prev;
     }
-    return this.addUserMessage(clean);
+    return this.addUserMessage(clean, Array.isArray(attachments) && attachments.length > 0 ? { attachments } : {});
   }
 
   addUserMessage(text, extra = {}) {
@@ -1893,6 +2480,9 @@ class ArchitectStore {
         // Prevent re-appending completed stage/flow/inspector notices on stage switch or revisit
         const isPersistentFlowKey =
           actionKey.startsWith('stage-complete-') ||
+          actionKey.startsWith('cadfabric-loaded-') ||
+          actionKey.startsWith('sovereign-deliverable-') ||
+          actionKey.startsWith('sovereign-complete-') ||
           actionKey.startsWith('s1-') ||
           actionKey.startsWith('s2-2d-') ||
           actionKey.startsWith('s4-') ||
@@ -2089,6 +2679,14 @@ class ArchitectStore {
   chooseStage1Mode(mode) {
     const req = this.state.requirements;
     if (mode === 'template') {
+      const selTpl = this.state.selectedDesignTemplate;
+      const keepCustom =
+        selTpl &&
+        (selTpl.isCustomUpload ||
+          selTpl.source === 'custom-upload' ||
+          String(selTpl.templateId || '').startsWith('custom-'))
+          ? selTpl
+          : null;
       const ranked = filterAndRankDesignTemplates(req, {
         houseType: 'all',
         chipId: 'all',
@@ -2108,16 +2706,19 @@ class ArchitectStore {
         },
       });
 
-      if (first) {
+      if (!keepCustom && first) {
         this.selectStage1DesignTemplate(first.id);
       }
 
+      const activeTpl = keepCustom || first;
       this.addAssistantMessage(
-        `Đây là ${ranked.items.length} mẫu phù hợp với yêu cầu của bạn. Bạn hãy chọn một mẫu ở bên cạnh hoặc nhắn thêm điều chỉnh nếu cần.`,
+        keepCustom
+          ? `Đã giữ ảnh tham khảo tải lên ("${keepCustom.name}") làm mẫu chính cùng ${ranked.items.length} mẫu tham chiếu. Bạn hãy bấm chốt để sang Giai đoạn 2.`
+          : `Đây là ${ranked.items.length} mẫu phù hợp với yêu cầu của bạn. Bạn hãy chọn một mẫu ở bên cạnh hoặc nhắn thêm điều chỉnh nếu cần.`,
         {
           actionKey: 's1-template-confirm',
-          actionCta: first
-            ? { label: 'Chốt mẫu này & sang GĐ 2 →', actionType: 's1-confirm-design-tpl' }
+          actionCta: activeTpl
+            ? { label: keepCustom ? 'Chốt ảnh tham khảo & sang GĐ 2 →' : 'Chốt mẫu này & sang GĐ 2 →', actionType: 's1-confirm-design-tpl', highlight: Boolean(keepCustom) }
             : null,
         }
       );
@@ -2180,8 +2781,10 @@ class ArchitectStore {
     }
 
     const changedTpl = this.state.stage1Flow?.previewTemplateId !== tpl.id;
+    const nextSelectedTemplateId =
+      tpl.source === 'custom-upload' ? null : (tpl.houseType || this.state.selectedTemplateId);
     this.setState({
-      selectedTemplateId: tpl.houseType || this.state.selectedTemplateId,
+      selectedTemplateId: nextSelectedTemplateId,
       ...(this.state.currentStage <= 2
         ? {
             projectTitle: `${tpl.shortName || tpl.name} ${nextReq.landWidth}×${nextReq.landLength}m`,
@@ -2190,9 +2793,22 @@ class ArchitectStore {
       requirements: nextReq,
       ...(changedTpl
         ? {
+            ...(this.state.currentStage <= 2
+              ? {
+                  completedStages: (this.state.completedStages || []).filter((s) => Number(s) < 2),
+                }
+              : {}),
+            exterior: {
+              ...this.state.exterior,
+              phase: this.state.currentStage <= 2 ? '2d' : this.state.exterior?.phase || '2d',
+              confirmed: false,
+              generated3DHash: null,
+              generated2DHash: null,
+            },
             cadfabric: {
               ...this.state.cadfabric,
               active: false,
+              projectId: null,
               bundle: null,
               preferGlb: false,
             },
@@ -2335,13 +2951,15 @@ class ArchitectStore {
       },
     });
     this.selectStage1DesignTemplate(customTpl.id);
-    this.addAssistantMessage(
-      `Đã nhận ảnh mẫu "${customTpl.name}". Bạn có muốn chỉnh sửa thêm hay chốt mẫu này sang Giai đoạn 2?`,
-      {
-        actionKey: `s1-upload-tpl-${customTpl.id}`,
-        actionCta: { label: 'Chốt mẫu này & sang GĐ 2 →', actionType: 's1-confirm-design-tpl' },
-      }
-    );
+    if (this.state.viewMode === 'workspace') {
+      this.addAssistantMessage(
+        `Đã nhận ảnh mẫu "${customTpl.name}". Bạn có muốn chỉnh sửa thêm hay chốt mẫu này sang Giai đoạn 2?`,
+        {
+          actionKey: `s1-upload-tpl-${customTpl.id}`,
+          actionCta: { label: 'Chốt mẫu này & sang GĐ 2 →', actionType: 's1-confirm-design-tpl' },
+        }
+      );
+    }
   }
 
   /**
@@ -3219,6 +3837,247 @@ class ArchitectStore {
     });
   }
 
+  postFeasibilityApprovalPrompt({ report, suggestedAlternativeUrl = null, planOrthoTopdownUrl = null, isExistingProject = false } = {}) {
+    const keepPct = report?.user_intent_preserved_pct != null ? Math.round(Number(report.user_intent_preserved_pct)) : 90;
+    const contradictions = Array.isArray(report?.contradictions) ? report.contradictions : [];
+    const bullets = contradictions
+      .slice(0, 5)
+      .map((c, idx) => `- **${idx + 1}. ${c.title_vi || c.category}**: ${c.recommended_fix_vi || c.evidence_vi || ''}`)
+      .join('\n');
+    const text =
+      `**Phát hiện ${contradictions.length} điểm cần thống nhất trước khi vẽ thiết kế** (giữ tối đa **~${keepPct}%** ý tưởng gốc):\n` +
+      `${report?.summary_vi ? `${report.summary_vi}\n` : ''}${bullets}\n\n` +
+      'Bạn muốn duyệt phương án hài hòa này hay sửa thêm yêu cầu trước khi chốt bắt đầu dựng thiết kế?';
+    const mediaCards = [];
+    if (suggestedAlternativeUrl) {
+      mediaCards.push({
+        title: 'Gợi ý Phương án Thay thế Khả thi',
+        subtitle: `Hài hòa · Giữ ~${keepPct}% yêu cầu gốc`,
+        thumbUrl: suggestedAlternativeUrl,
+        url: suggestedAlternativeUrl,
+      });
+    }
+    if (planOrthoTopdownUrl) {
+      mediaCards.push({
+        title: 'Mặt cắt Trực giao Kiểm chứng Tỷ lệ',
+        subtitle: 'Ortho Top-Down Plan',
+        thumbUrl: planOrthoTopdownUrl,
+        url: planOrthoTopdownUrl,
+      });
+    }
+    this.setState({
+      feasibilityGate: {
+        ...(this.state.feasibilityGate || {}),
+        audited: true,
+        approved: false,
+        awaitingRevisionText: false,
+        report: report || null,
+        suggestedAlternativeUrl: suggestedAlternativeUrl || null,
+      },
+    });
+    this.addAssistantMessage(text, {
+      actionKey: 'pre-design-feasibility-gate',
+      badge: 'Cố vấn Khả thi Kiến trúc',
+      mediaCards,
+      actionButtons: [
+        {
+          id: 'approve_harmonized',
+          label: isExistingProject ? '✓ Duyệt phương án hài hòa & Chốt thiết kế' : '✓ Duyệt phương án hài hòa & Bắt đầu vẽ thiết kế',
+          actionType: 'feas-approve-harmonized',
+          highlight: true,
+        },
+        {
+          id: 'custom_revision',
+          label: '✎ Sửa thêm yêu cầu rồi mới chốt',
+          actionType: 'feas-request-edit',
+          highlight: false,
+        },
+        {
+          id: 'keep_original',
+          label: 'Giữ tối đa ảnh gốc & Chốt',
+          actionType: 'feas-keep-original',
+          highlight: false,
+        },
+      ],
+      allowRepeat: true,
+    });
+  }
+
+  setFeasibilityAwaitingEdit(flag = true) {
+    this.setState({
+      feasibilityGate: {
+        ...(this.state.feasibilityGate || {}),
+        awaitingRevisionText: Boolean(flag),
+      },
+    });
+    if (flag) {
+      this.addAssistantMessage(
+        'Hãy nhập yêu cầu chỉnh sửa cụ thể của bạn vào ô chat bên dưới (ví dụ: vị trí phòng tắm, cửa hông, kích thước đảo bếp, giữ phòng ngủ theo ảnh ngoại thất...). Sau khi bạn gửi, hệ thống sẽ xác nhận lại trước khi chốt bắt đầu thiết kế.',
+        {
+          actionKey: `feasibility-edit-prompt-${Date.now()}`,
+          badge: 'Chờ sửa yêu cầu',
+          allowRepeat: true,
+        }
+      );
+    }
+  }
+
+  applyFeasibilityRevisionNotes(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    this.setState({
+      feasibilityGate: {
+        ...(this.state.feasibilityGate || {}),
+        audited: true,
+        approved: false,
+        awaitingRevisionText: false,
+        mode: 'custom_revision',
+        userNotes: clean,
+      },
+    });
+    this.addAssistantMessage(
+      `Đã ghi nhận yêu cầu sửa bổ sung của bạn:\n"${clean}"\n\nBấm nút bên dưới để chốt chính thức và bắt đầu vẽ thiết kế, hoặc sửa tiếp nếu muốn điều chỉnh thêm.`,
+      {
+        actionKey: `feasibility-revision-confirm-${Date.now()}`,
+        badge: 'Xác nhận trước khi thiết kế',
+        actionButtons: [
+          {
+            id: 'custom_revision',
+            label: '✓ Chốt phương án đã sửa & Bắt đầu thiết kế →',
+            actionType: 'feas-confirm-revised',
+            highlight: true,
+          },
+          {
+            id: 'edit_again',
+            label: '✎ Sửa tiếp yêu cầu',
+            actionType: 'feas-request-edit',
+            highlight: false,
+          },
+        ],
+        allowRepeat: true,
+      }
+    );
+  }
+
+  appendConsultationUserTurn(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    const prev = this.state.feasibilityGate || {};
+    const nextHist = [...(prev.consultationHistory || []), { role: 'user', text: clean }].slice(-12);
+    this.setState({
+      feasibilityGate: {
+        ...prev,
+        consultationActive: true,
+        approved: false,
+        mode: 'custom_revision',
+        userNotes: prev.userNotes ? `${prev.userNotes}; ${clean}` : clean,
+        consultationHistory: nextHist,
+      },
+    });
+  }
+
+  postConsultation2DMessage({
+    round = 1,
+    replyVi = '',
+    report = null,
+    spatialContract = null,
+    validation = null,
+    plan2dDataUrl = null,
+    quickReplies = [],
+    isExistingProject = false,
+  } = {}) {
+    const prev = this.state.feasibilityGate || {};
+    const valOk = Boolean(validation?.ok ?? true);
+    const keepPct = report?.user_intent_preserved_pct != null ? Math.round(Number(report.user_intent_preserved_pct)) : 92;
+    const nextHist = [...(prev.consultationHistory || []), { role: 'assistant', text: replyVi || '' }].slice(-12);
+    const mediaCards = [];
+    if (plan2dDataUrl) {
+      mediaCards.push({
+        title: `Mặt bằng 2D đề xuất (v${round})`,
+        subtitle: valOk
+          ? `✓ Đồ thị giao thông hợp lệ · 0 lỗi · Giữ ~${keepPct}% ý tưởng`
+          : `Đang tinh chỉnh bố cục (${(validation?.errors || []).length} lưu ý)`,
+        thumbUrl: plan2dDataUrl,
+        url: plan2dDataUrl,
+      });
+    }
+    const text =
+      (replyVi || 'Đã phân tích ảnh tham khảo & phác thảo mặt bằng 2D đề xuất.') +
+      '\n\n_Bạn có thể nhắn góp ý trực tiếp vào ô chat (ví dụ: đổi vị trí cửa WC, kích thước phòng, bỏ vách ngăn...) để tôi chỉnh lại ảnh 2D ngay, hoặc bấm **Chốt mặt bằng 2D** để bắt đầu dựng 3D/BIM._';
+    const actionButtons = [
+      {
+        id: 'approve_2d_concept',
+        label: isExistingProject ? '✓ Chốt mặt bằng 2D này & Cập nhật 3D' : '✓ Chốt mặt bằng 2D này & Bắt đầu dựng 3D →',
+        actionType: 'consult-2d-approve-and-build',
+        highlight: true,
+      },
+    ];
+    for (const [idx, qr] of (Array.isArray(quickReplies) ? quickReplies.slice(0, 2) : []).entries()) {
+      const qtxt = String(qr || '').trim();
+      if (!qtxt) continue;
+      actionButtons.push({
+        id: `qr_${idx}_${round}`,
+        label: `✎ ${qtxt}`,
+        actionType: 'consult-2d-quick-reply',
+        value: qtxt,
+        highlight: false,
+      });
+    }
+    actionButtons.push({
+      id: 'continue_2d_chat',
+      label: '💬 Góp ý chỉnh 2D tiếp',
+      actionType: 'consult-2d-continue-chat',
+      highlight: false,
+    });
+
+    this.setState({
+      feasibilityGate: {
+        ...prev,
+        audited: true,
+        approved: false,
+        consultationActive: true,
+        consultationRound: Number(round || 1),
+        consultationHistory: nextHist,
+        spatialContract: spatialContract || prev.spatialContract || null,
+        plan2dDataUrl: plan2dDataUrl || prev.plan2dDataUrl || null,
+        circulationValidation: validation || prev.circulationValidation || null,
+        report: report || prev.report || null,
+        awaitingRevisionText: false,
+      },
+    });
+    this.addAssistantMessage(text, {
+      actionKey: `consult-2d-round-${round}`,
+      badge: `Kiến trúc sư Tư vấn 2D · v${round}`,
+      mediaCards,
+      actionButtons,
+      allowRepeat: true,
+    });
+  }
+
+  lockFeasibilityDecision({ mode = 'approve_harmonized', userNotes = '', projectId = null } = {}) {
+    const pid = projectId || this.state.cadfabric?.projectId || null;
+    const prevGate = this.state.feasibilityGate || {};
+    const finalNotes = userNotes || prevGate.userNotes || '';
+    this.setState({
+      feasibilityGate: {
+        ...prevGate,
+        projectId: pid,
+        audited: true,
+        approved: true,
+        consultationActive: false,
+        awaitingRevisionText: false,
+        mode,
+        userNotes: finalNotes,
+      },
+    });
+    const suffix = pid ? [`feasibility-advisory-${pid}-${this.state.cadfabric?.rev || 'rev1'}`] : [];
+    const consultKeys = Array.from({ length: Math.max(1, Number(prevGate.consultationRound || 0) + 1) }, (_, i) => `consult-2d-round-${i + 1}`);
+    this.resolveMessages({
+      actionKeys: ['pre-design-feasibility-gate', ...suffix, ...consultKeys],
+      selectedOptionId: mode,
+    });
+  }
+
   /**
    * Section 6.4: Heavy Task confirmation card directly inside chat (deduplicated).
    */
@@ -3595,6 +4454,11 @@ class ArchitectStore {
       collected.floors = true;
       detectedNotes.push(`${req.floors} tầng`);
       changed = true;
+    } else if (/\b(?:cấp 4|cap 4|nhà trệt|nha tret|bungalow|1\s*trệt\b(?!.*lầu))/.test(lower)) {
+      req.floors = 1;
+      collected.floors = true;
+      detectedNotes.push('1 tầng');
+      changed = true;
     } else if (activeQuestionKey === 'floors') {
       const bareNum = lower.match(/^\s*(\d+)\s*$/);
       if (bareNum) {
@@ -3749,10 +4613,11 @@ class ArchitectStore {
         ext.generated2DHash = null;
       }
 
+      const isCustomUpload = this.state.selectedDesignTemplate?.source === 'custom-upload';
       const floorText = req.floors === 1 && houseTypeLabel.includes('cấp 4') ? '' : ` ${req.floors} tầng`;
       const title = `${houseTypeLabel}${floorText} ${req.style.toLowerCase()}`.trim();
       this.setState({
-        selectedTemplateId: req.houseTypeId || this.state.selectedTemplateId,
+        selectedTemplateId: isCustomUpload ? null : (req.houseTypeId || this.state.selectedTemplateId),
         requirements: req,
         exterior: ext,
         projectTitle: title,
@@ -3775,7 +4640,23 @@ class ArchitectStore {
         },
       });
 
-      if (houseChanged && req.houseTypeId && this.state.selectedDesignTemplate?.houseType !== req.houseTypeId) {
+      if (isCustomUpload && this.state.selectedDesignTemplate) {
+        const curTpl = this.state.selectedDesignTemplate;
+        const customTitle = `${curTpl.shortName || curTpl.name} ${req.landWidth}×${req.landLength}m`.trim();
+        this.setState({
+          selectedTemplateId: null,
+          projectTitle: customTitle,
+          selectedDesignTemplate: {
+            ...curTpl,
+            houseType: req.houseTypeId || curTpl.houseType,
+            houseTypeLabel: houseTypeLabel || curTpl.houseTypeLabel,
+            metadata: {
+              ...(curTpl.metadata || {}),
+              observedFloors: req.floors || curTpl.metadata?.observedFloors || 1,
+            },
+          },
+        });
+      } else if (houseChanged && req.houseTypeId && this.state.selectedDesignTemplate?.houseType !== req.houseTypeId) {
         const ranked = filterAndRankDesignTemplates(req, { houseType: req.houseTypeId, chipId: 'all' });
         const matchTpl =
           ranked.items.find((d) => d.houseType === req.houseTypeId) ||
@@ -3986,6 +4867,17 @@ class ArchitectStore {
 
     const isFirstPrompt = this.state.viewMode === 'home';
     const timeLabel = nowTimeLabel();
+    const selTplForUpload = this.state.selectedDesignTemplate;
+    const hasUploadedRefs =
+      (this._uploadedReferenceImages?.length || 0) > 0 ||
+      Boolean(
+        selTplForUpload &&
+          (selTplForUpload.isCustomUpload ||
+            selTplForUpload.source === 'custom-upload' ||
+            String(selTplForUpload.templateId || '').startsWith('custom-'))
+      ) ||
+      preservedAttachments.some((a) => a.kind === 'image');
+
     const isStage1TemplateMode =
       !isFirstPrompt &&
       this.state.currentStage === 1 &&
@@ -3993,8 +4885,9 @@ class ArchitectStore {
       Boolean(this.state.selectedDesignTemplate);
 
     const isStage1ChatGathering =
-      isFirstPrompt ||
-      (this.state.currentStage === 1 &&
+      (isFirstPrompt && !hasUploadedRefs) ||
+      (!isFirstPrompt &&
+        this.state.currentStage === 1 &&
         this.state.stage1Flow?.choiceMode !== 'template' &&
         this.state.stage1Flow?.choiceMode !== 'custom');
 
@@ -4057,6 +4950,36 @@ class ArchitectStore {
     if (isHeavyRedesignPrompt) {
       triggerHeavyTaskPrompt = finalText;
       assistantMsg = null;
+    } else if (isLiveCfTextChat) {
+      assistantMsg = null;
+    } else if (isFirstPrompt && hasUploadedRefs) {
+      const refCount = Math.max(
+        this._uploadedReferenceImages?.length || 0,
+        preservedAttachments.filter((a) => a.kind === 'image').length
+      );
+      this.setState({
+        stage1Flow: {
+          ...this.state.stage1Flow,
+          specsConfirmed: true,
+          choiceMode: 'template',
+          filterHouseType: 'all',
+          filterChip: 'all',
+          showDecompPanel: true,
+        },
+      });
+      assistantMsg = {
+        id: `msg_a_${Date.now().toString(36)}`,
+        role: 'assistant',
+        actionKey: 's1-template-confirm',
+        text: `Đã nhận ${refCount} ảnh tham khảo cùng yêu cầu (${req.landWidth}×${req.landLength}m · ${req.floors} tầng · ${req.style}). Ảnh tham khảo của bạn đã được chọn làm cơ sở thiết kế — bấm xác nhận để sang Giai đoạn 2 và kiểm tra khả thi trước khi dựng 3D.`,
+        actionCta: {
+          label: 'Chốt ảnh tham khảo & sang GĐ 2 →',
+          actionType: 's1-confirm-design-tpl',
+          highlight: true,
+        },
+        attachments: [],
+        timeLabel,
+      };
     } else if (isLiveCfTextChat) {
       assistantMsg = null;
     } else if (isStage1ChatGathering) {
@@ -4227,7 +5150,8 @@ class ArchitectStore {
     };
 
     const startingFreshProject =
-      isFirstPrompt && (this.state.messages.length > 0 || Boolean(this.state.cadfabric?.active));
+      isFirstPrompt &&
+      (this.state.messages.some((m) => m.role === 'user') || Boolean(this.state.cadfabric?.active));
     if (startingFreshProject && !isMockBackendMode()) {
       projectPersistenceService.saveProjectNow(this.state).catch(() => {});
     }
@@ -4511,6 +5435,8 @@ class ArchitectStore {
     this.setState({
       projectCode: newCode,
       projectTitle: nextTitle,
+    });
+    this.setState({
       versions: [
         {
           id: `ver-init-${Date.now().toString(36)}`,
@@ -4543,6 +5469,14 @@ class ArchitectStore {
 
   async openSavedWorkspaceProject(projectCode) {
     if (!projectCode) return false;
+    if (this._cfSqlSaveTimer) {
+      clearTimeout(this._cfSqlSaveTimer);
+      this._cfSqlSaveTimer = null;
+    }
+    if (this._persistTimer) {
+      clearTimeout(this._persistTimer);
+      this._persistTimer = null;
+    }
     if (!isMockBackendMode() && this.state.projectCode && this.state.projectCode !== projectCode && this.state.messages.length > 0) {
       await projectPersistenceService.saveProjectNow(this.state).catch(() => {});
     }
@@ -4558,9 +5492,38 @@ class ArchitectStore {
     const safeStage = isAuthed
       ? Math.max(1, Math.min(10, Number(snap.currentStage) || 1))
       : Math.max(1, Math.min(2, Number(snap.currentStage) || 1));
-    const nextReq = { ...this.state.requirements, ...(snap.requirements || {}) };
+    const bundleReq = res.bundle?.requirements || {};
+    const nextReq = { ...this.state.requirements, ...(snap.requirements || {}), ...bundleReq };
     const nextExt = { ...this.state.exterior, ...(snap.exterior || {}) };
+    if (
+      isAuthed &&
+      hasExisting3DModel({
+        ...snap,
+        exterior: nextExt,
+        cadfabric: { bundle: res.bundle },
+      })
+    ) {
+      nextExt.phase = '3d';
+      nextExt.generated3DHash = nextExt.generated3DHash || `saved-${projectCode}`;
+    }
     if (!isAuthed && nextExt.phase === '3d') nextExt.phase = '2d';
+
+    const targetCfId = snap.cadfabricRef?.projectId || res.project?.cadfabricProjectId || res.bundle?.project?.id || null;
+    const targetRev = snap.cadfabricRef?.rev || res.project?.activeRev || res.bundle?.project?.rev || 'rev1';
+    const hasSovGlb = Boolean(
+      res.bundle?.assets?.gauntlet?.sovereignGlbUrl ||
+      String(res.bundle?.assets?.glbUrl || '').includes('sovereign_scene.glb')
+    );
+    const shouldActivateGlb = Boolean(snap.cadfabricRef?.preferGlb || hasSovGlb);
+
+    try {
+      const urlCf = new URLSearchParams(window.location.search || '').get('cadfabric') || '';
+      if (urlCf && urlCf !== targetCfId) {
+        window.history.replaceState(null, '', '/');
+      }
+    } catch {
+      // ignore history errors
+    }
 
     this.setState({
       viewMode: 'workspace',
@@ -4568,7 +5531,7 @@ class ArchitectStore {
       stageMode: 'editing',
       designProgress: 100,
       projectCode: snap.projectCode || projectCode,
-      projectTitle: snap.projectTitle || res.project?.projectTitle || this.state.projectTitle,
+      projectTitle: snap.projectTitle || res.project?.projectTitle || res.bundle?.project?.name || this.state.projectTitle,
       currentStage: safeStage,
       completedStages: Array.isArray(snap.completedStages) ? snap.completedStages : [1],
       staleStages: Array.isArray(snap.staleStages) ? snap.staleStages : [],
@@ -4580,6 +5543,7 @@ class ArchitectStore {
       exterior: nextExt,
       budget: { ...this.state.budget, ...(snap.budget || {}) },
       floorplan: (() => {
+        if (res.bundle?.floorplan) return res.bundle.floorplan;
         const fp = ensureFloorplanModel(snap.floorplan || this.state.floorplan, nextReq);
         const s4Done = Array.isArray(snap.completedStages) && snap.completedStages.includes(4);
         if (!s4Done) {
@@ -4610,17 +5574,17 @@ class ArchitectStore {
       messages: Array.isArray(snap.messages) ? snap.messages : [],
       versions: Array.isArray(snap.versions) && snap.versions.length > 0 ? snap.versions : this.state.versions,
       cadfabric: {
-        active: false,
-        projectId: snap.cadfabricRef?.projectId || null,
-        rev: snap.cadfabricRef?.rev || 'rev1',
-        bundle: null,
-        preferGlb: Boolean(snap.cadfabricRef?.preferGlb),
+        active: Boolean(res.bundle),
+        projectId: targetCfId,
+        rev: targetRev,
+        bundle: res.bundle || null,
+        preferGlb: shouldActivateGlb,
       },
     });
 
     if (res.bundle) {
       this.hydrateCadFabricBackendSession(res.bundle, {
-        activateGlb: Boolean(snap.cadfabricRef?.preferGlb),
+        activateGlb: shouldActivateGlb,
         stageId: safeStage,
       });
     }

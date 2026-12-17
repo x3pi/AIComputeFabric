@@ -287,30 +287,57 @@ def sync_floorplan_2d_to_spec(
                         "status": "USER_CONFIRMED",
                     })
 
-            if fl.get("fixtures"):
+            payload_fx = fl.get("furniture") if "furniture" in fl else fl.get("fixtures")
+            if isinstance(payload_fx, list):
+                from . import bim_families
+
                 fixtures_synced_storeys.add(sid)
-                for idx, fx in enumerate(fl.get("fixtures") or []):
+                z_fl = int(round(float(st.get("elevation_mm") or 0.0)))
+                storey_spaces = [sp_i for sp_i in new_spaces if sp_i.get("storey_id") == sid]
+                for idx, fx in enumerate(payload_fx):
                     fxid = str(fx.get("id") or f"FX-{sid}-{idx+1}")
                     prev_fx = existing_fixtures_by_id.get(fxid) or {}
                     fx_m = float(fx.get("x") or 0.0)
                     fy_m = float(fx.get("y") or 0.0)
-                    fw_m = max(0.3, float(fx.get("w") or 0.6))
-                    fh_m = max(0.3, float(fx.get("h") or 0.6))
-                    new_fixtures.append({
+                    fw_m = max(0.25, float(fx.get("w") or 0.6))
+                    fh_m = max(0.25, float(fx.get("h") or 0.6))
+                    cx_mm = int(round((fx_m + fw_m * 0.5) * 1000.0))
+                    cy_mm = int(round((site_l_m - (fy_m + fh_m * 0.5)) * 1000.0))
+                    rot_deg = int(round(float(fx.get("rotation") or prev_fx.get("rot_deg") or 0))) % 360
+                    sub_raw = str(fx.get("subtype") or fx.get("variant") or prev_fx.get("subtype") or "cabinet").strip().lower()
+                    sku = str(
+                        fx.get("sku")
+                        or prev_fx.get("sku")
+                        or bim_families.resolve_sku_for_subtype(sub_raw, fw_m * 1000.0 + 150.0, fh_m * 1000.0 + 150.0)
+                    )
+                    fam = bim_families.get_family(sku)
+                    # Frontend item.w/item.h are always unrotated bbox dimensions (rotated via SVG transform / rotY)
+                    base_w_mm = int(round(fw_m * 1000.0))
+                    base_d_mm = int(round(fh_m * 1000.0))
+                    h_mm = int(round(float(fx.get("heightM") or (fam["bbox_mm"][2] / 1000.0)) * 1000.0))
+                    sp_id = fx.get("roomId") or prev_fx.get("space_id")
+                    if not sp_id or not any(s.get("id") == sp_id for s in storey_spaces):
+                        for cand_sp in storey_spaces:
+                            sr = cand_sp.get("rect_mm") or [0, 0, 0, 0]
+                            if sr[0] <= cx_mm <= sr[0] + sr[2] and sr[1] <= cy_mm <= sr[1] + sr[3]:
+                                sp_id = cand_sp["id"]
+                                break
+                    fx_entry = {
                         **prev_fx,
                         "id": fxid,
-                        "ifc_guid": prev_fx.get("ifc_guid") or deterministic_ifc_guid(proj_id, fxid),
+                        "ifc_guid": str(fx.get("ifcGuid") or prev_fx.get("ifc_guid") or deterministic_ifc_guid(proj_id, fxid)),
                         "storey_id": sid,
-                        "kind": str(prev_fx.get("kind") or fx.get("kind") or "sanitary"),
-                        "name": str(fx.get("label") or prev_fx.get("name") or fxid),
-                        "rect_mm": [
-                            int(round(fx_m * 1000.0)),
-                            int(round((site_l_m - fy_m - fh_m) * 1000.0)),
-                            int(round(fw_m * 1000.0)),
-                            int(round(fh_m * 1000.0)),
-                        ],
+                        **({"space_id": sp_id} if sp_id else {}),
+                        "sku": sku,
+                        "subtype": fam["subtype"],
+                        "label": str(fx.get("label") or prev_fx.get("label") or fam["label_vi"]),
+                        "name": str(fx.get("label") or prev_fx.get("name") or fam["label_vi"]),
+                        "pos_mm": [cx_mm, cy_mm, z_fl],
+                        "rot_deg": rot_deg,
+                        "size_mm": [base_w_mm, base_d_mm, h_mm],
                         "status": "USER_CONFIRMED",
-                    })
+                    }
+                    new_fixtures.append(fx_entry)
 
         # Keep elements belonging to untouched/roof storeys
         for sp in updated.get("spaces") or []:
@@ -342,7 +369,9 @@ def sync_floorplan_2d_to_spec(
 
     updated.pop("mep_coordination", None)
     updated = E.propagate_spec(updated)
-    from . import aa_template_3d
+    from . import aa_template_3d, spatial_solver
+
+    spatial_report = spatial_solver.validate_spatial_layout(updated, auto_repair=False)
     aa_template_3d.sync_2d_openings_to_facade_plan(updated)
     if freeze_architecture:
         updated["schema_stage"] = "FULL_BIM"
@@ -351,7 +380,9 @@ def sync_floorplan_2d_to_spec(
     with chat_edit.project_lock(project_dir, "đồng bộ mặt bằng 2D"):
         _write_json(spath, updated)
 
-    return validate_and_freeze_architecture(project_dir, rev, freeze=freeze_architecture)
+    res = validate_and_freeze_architecture(project_dir, rev, freeze=freeze_architecture)
+    res["spatialReport"] = spatial_report
+    return res
 
 
 def validate_and_freeze_architecture(project_dir: str, rev: str, *, freeze: bool = True) -> dict[str, Any]:

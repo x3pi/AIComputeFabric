@@ -201,6 +201,7 @@ export const aiService = {
     requirements = {},
     customPrompt = '',
     attachments = [],
+    referenceImages = [],
     templateId = null,
     selectedDesignTemplate = null,
     exterior = {},
@@ -216,6 +217,18 @@ export const aiService = {
       attachments,
       templateId,
     });
+    const normalizedRefs = (
+      Array.isArray(referenceImages) && referenceImages.length > 0
+        ? referenceImages
+        : (attachments || []).filter((a) => Boolean(a?.dataUrl))
+    )
+      .filter((img) => typeof img?.dataUrl === 'string' && img.dataUrl.startsWith('data:image/'))
+      .slice(0, 8)
+      .map((img, i) => ({
+        name: String(img.name || `ref_${i + 1}.jpg`),
+        role: String(img.role || 'reference'),
+        dataUrl: img.dataUrl,
+      }));
     const fullPayload = {
       ...compactPayload,
       projectCode,
@@ -223,6 +236,7 @@ export const aiService = {
       houseTypeId: requirements.houseTypeId || selectedDesignTemplate?.houseType || null,
       cadfabricProjectId: cadfabricProjectId || null,
       rev: rev || 'rev1',
+      referenceImages: normalizedRefs,
       exterior: {
         previewTemplateId: exterior?.previewTemplateId || templateId || null,
         previewImageUrl: sanitizeNetworkImageUrl(exterior?.previewImageUrl || selectedDesignTemplate?.referenceImageUrl || null),
@@ -240,7 +254,12 @@ export const aiService = {
           }
         : null,
     };
-    const hash = buildRequestHash({ task: 'stage2_2d', ...compactPayload, houseTypeId: fullPayload.houseTypeId });
+    const hash = buildRequestHash({
+      task: 'stage2_2d',
+      ...compactPayload,
+      houseTypeId: fullPayload.houseTypeId,
+      refImageCount: normalizedRefs.length,
+    });
 
     const cached = exteriorResultCache.get(hash);
     if (cached && cached.bundle) {
@@ -309,21 +328,39 @@ export const aiService = {
   async generateExterior3D({
     requirements = {},
     exterior = {},
+    referenceImages = [],
     selectedDesignTemplate = null,
     studioPartMaterials = null,
     projectCode = '',
     projectTitle = '',
     cadfabricProjectId = null,
     rev = 'rev1',
+    feasibilityDecision = null,
+    feasibilityReport = null,
+    approvedSpatialContract = null,
+    plan2dDataUrl = null,
     onProgress,
     signal,
   } = {}) {
+    const normalizedRefs = (Array.isArray(referenceImages) ? referenceImages : [])
+      .filter((img) => typeof img?.dataUrl === 'string' && img.dataUrl.startsWith('data:image/'))
+      .slice(0, 8)
+      .map((img, i) => ({
+        name: String(img.name || `ref_${i + 1}.jpg`),
+        role: String(img.role || 'reference'),
+        dataUrl: img.dataUrl,
+      }));
     const compactPayload = {
       projectCode,
       projectTitle,
       houseTypeId: requirements.houseTypeId || selectedDesignTemplate?.houseType || null,
       cadfabricProjectId: cadfabricProjectId || null,
       rev: rev || 'rev1',
+      referenceImages: normalizedRefs,
+      feasibilityDecision: feasibilityDecision || null,
+      feasibilityReport: feasibilityReport || null,
+      approvedSpatialContract: approvedSpatialContract || null,
+      plan2dDataUrl: plan2dDataUrl || null,
       specs: {
         landWidth: requirements.landWidth,
         landLength: requirements.landLength,
@@ -375,6 +412,7 @@ export const aiService = {
       tpl: compactPayload.selectedDesignTemplate?.templateId || null,
       edits: compactPayload.selectedDesignTemplate?.customEdits || {},
       ext: compactPayload.exterior,
+      refImageCount: normalizedRefs.length,
     });
 
     const cached = exteriorResultCache.get(hash);
@@ -435,6 +473,8 @@ export const aiService = {
             rev: ev.rev || ev.result?.rev || 'rev1',
             glbUrl: ev.bundle?.assets?.glbUrl || null,
             aiSynthesis: ev.aiSynthesis || ev.result?.aiSynthesis || ev.bundle?.aiSynthesis || null,
+            sovereignJobId: ev.sovereignJobId || ev.result?.sovereignJobId || null,
+            sovereignJob: ev.sovereignJob || ev.result?.sovereignJob || null,
             bundle: ev.bundle || null,
           });
         };

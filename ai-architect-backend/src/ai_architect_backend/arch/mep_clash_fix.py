@@ -250,7 +250,8 @@ def resolve_mep_clashes(
         if _is_mep_element_name(eb, ""):
             sleeves.add(eb)
 
-    # Reroute colliding horizontal runs in mep_runs, elec_runs & subsystem_runs
+    # Reroute colliding horizontal runs in mep_runs, elec_runs & subsystem_runs while preserving 0mm pipe continuity
+    shifted_endpoints: list[tuple[str, float, float, float, float]] = []
     for run in updated.get("mep_runs") or []:
         rid = str(run.get("id") or "")
         match_c = next((c for c in clashes_to_fix if c["elementA"] == rid or c["elementB"] == rid), None)
@@ -264,12 +265,21 @@ def resolve_mep_clashes(
         elev = float(st.get("elevation_mm") or 0)
         p0 = list(run.get("start_mm") or [0, 0, 0])
         p1 = list(run.get("end_mm") or [0, 0, 0])
-        if abs(p1[0] - p0[0]) < 150 and abs(p1[1] - p0[1]) < 150:
+        old_z0 = float(p0[2]) if len(p0) > 2 else 0.0
+        old_z1 = float(p1[2]) if len(p1) > 2 else 0.0
+        sys_n = str(run.get("system") or "").upper()
+        is_vertical = abs(p1[0] - p0[0]) < 150 and abs(p1[1] - p0[1]) < 150
+        is_underground_or_sloped = (
+            min(old_z0, old_z1) < elev + 50.0
+            or float(run.get("slope_pct") or 0.0) > 0.0
+            or any(tok in sys_n for tok in ("SOIL", "GREY", "SEWER", "VENT", "PUMP_SUCTION", "PUMP_RISER", "MUNICIPAL"))
+        )
+        if is_vertical or is_underground_or_sloped:
+            # Never lift underground/sloped drainage pipes into the ceiling plenum; sleeve/protect in place
             sleeves.add(rid)
         else:
             safe_local_z = max(2100.0, sh - bh - 80.0 - float(run.get("diameter_mm") or 50) * 0.5)
-            z0 = float(p0[2]) if len(p0) > 2 else 0.0
-            is_world_z = z0 >= elev + 50 and elev > 0
+            is_world_z = old_z0 >= elev + 50 and elev > 0
             target_z = round(elev + safe_local_z if is_world_z else safe_local_z, 1)
             if len(p0) < 3:
                 p0.append(target_z)
@@ -281,8 +291,43 @@ def resolve_mep_clashes(
                 p1[2] = target_z
             run["start_mm"] = p0
             run["end_mm"] = p1
+            if abs(target_z - old_z0) >= 1.0:
+                shifted_endpoints.append((str(run.get("system") or ""), float(p0[0]), float(p0[1]), old_z0, target_z))
+            if abs(target_z - old_z1) >= 1.0:
+                shifted_endpoints.append((str(run.get("system") or ""), float(p1[0]), float(p1[1]), old_z1, target_z))
             sleeves.add(rid)
         fixed_runs.append(rid)
+
+    # Re-snap any vertical drop/riser or adjacent segment endpoint that shared a shifted Z node
+    if shifted_endpoints:
+        for run in updated.get("mep_runs") or []:
+            sys_r = str(run.get("system") or "")
+            for end_key in ("start_mm", "end_mm"):
+                pt = run.get(end_key)
+                if not (isinstance(pt, list) and len(pt) >= 3):
+                    continue
+                for sys_s, sx, sy, old_z, new_z in shifted_endpoints:
+                    if sys_r == sys_s and abs(float(pt[0]) - sx) <= 15.0 and abs(float(pt[1]) - sy) <= 15.0 and abs(float(pt[2]) - old_z) <= 15.0:
+                        pt[2] = new_z
+                        break
+
+    # Recompute live 3D network continuity metadata after any clash shift
+    try:
+        from . import mep_port_graph
+        cont = mep_port_graph.verify_mep_network_continuity(updated, tol_mm=30.0)
+        if isinstance(updated.get("mep_water_system"), dict):
+            updated["mep_water_system"]["continuity"] = {
+                "continuous": cont["continuous"],
+                "checked_ports": cont["checked_ports"],
+                "max_gap_mm": cont["max_gap_mm"],
+                "disconnected_equipment": cont["disconnected_equipment"],
+                "disconnected_fixtures": cont["disconnected_fixtures"],
+                "sky_pipes": cont["sky_pipes"],
+                "chains": cont["chains"],
+            }
+            updated["mep_water_system"]["hydraulics"] = cont["hydraulics"]
+    except Exception:
+        pass
 
     for coll_name, clear_offset in (("subsystem_runs", 80.0), ("elec_runs", 60.0)):
         for run in updated.get(coll_name) or []:

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { WalkthroughController } from './walkthroughController.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
@@ -94,6 +95,7 @@ export class House3DEngine {
     this.buildAnimDuration = 5.4;
     this.buildAnimElapsed = 0;
     this.buildSpeed = 1;
+    this.buildClipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 100);
     this._clayRevealed = true;
     this._lastState = null;
 
@@ -142,7 +144,7 @@ export class House3DEngine {
     this.renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 0.96;
     this.renderer.shadowMap.enabled = !isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.localClippingEnabled = true;
@@ -241,10 +243,10 @@ export class House3DEngine {
   }
 
   _initLights() {
-    this.hemiLight = new THREE.HemisphereLight(0xdce6f2, 0x8e8378, 1.05);
+    this.hemiLight = new THREE.HemisphereLight(0xdce6f2, 0x7d746b, 0.85);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xfff1dc, 2.2);
+    this.keyLight = new THREE.DirectionalLight(0xfff1dc, 1.75);
     this.keyLight.position.set(16, 24, 14);
     this.keyLight.castShadow = !isSoftwareGl;
     if (!isSoftwareGl) {
@@ -258,7 +260,7 @@ export class House3DEngine {
     }
     this.scene.add(this.keyLight);
 
-    this.rimLight = new THREE.DirectionalLight(0xf4d9ae, 0.95);
+    this.rimLight = new THREE.DirectionalLight(0xf4d9ae, 0.65);
     this.rimLight.position.set(-14, 12, -16);
     this.scene.add(this.rimLight);
 
@@ -290,6 +292,9 @@ export class House3DEngine {
     this.activeGlbUrl = '';
     this.glbLoadedReady = false;
     this.glbBounds = null;
+    this._cfGlbModelRoot = null;
+    this._sovereignSketchGroup = null;
+    this._sovereignMeshSketchGroup = null;
     this._clashSig = '';
 
     // Luminous Champagne Architectural Grid
@@ -860,7 +865,7 @@ export class House3DEngine {
       bpSig,
       state.cadfabric?.rev || 'rev1',
       state.mep?.clashesResolved ? 'mepok' : 'mepraw',
-      Number(state.cadfabric?.bundle?.cadModel?.mepRuns?.[0]?.startM?.[2] ?? 0).toFixed(3),
+      `${state.cadfabric?.bundle?.cadModel?.mepRuns?.length || 0}:${state.cadfabric?.bundle?.cadModel?.wetFixtures?.length || 0}:${Number(state.cadfabric?.bundle?.cadModel?.mepRuns?.[0]?.startM?.[2] ?? 0).toFixed(3)}`,
       state.cadfabric?.preferGlb
         ? `glb:${state.cadfabric?.projectId || ''}:${state.cadfabric?.rev || ''}`
         : 'demo',
@@ -873,12 +878,35 @@ export class House3DEngine {
 
     this.stageMode = state.currentStage;
     this.selectedPartId = state.studio?.selectedPart || 'facade';
-    this.lightingMode = state.studio?.lightingMode || 'daylight';
-    this.orbit360 = Boolean(ext.orbit360 && state.currentStage === 2);
-    this.explodedTarget = state.currentStage === 5 && state.bim.exploded ? 1 : 0;
+    const cadModelAtm = state.cadfabric?.bundle?.cadModel;
+    const atmMode =
+      cadModelAtm?.lightingAndAtmosphere?.lighting_mode ||
+      cadModelAtm?.facadeGrammar?.atmosphere?.lighting_mode ||
+      cadModelAtm?.spec?.lighting_and_atmosphere?.lighting_mode ||
+      cadModelAtm?.spec?.facade_grammar?.atmosphere?.lighting_mode;
+    const mappedAtmLight = (atmMode === 'twilight' || atmMode === 'golden_hour' || atmMode === 'night') ? 'sunset' : null;
+    this.lightingMode =
+      (state.studio?.lightingMode && state.studio.lightingMode !== 'daylight')
+        ? state.studio.lightingMode
+        : (mappedAtmLight || state.studio?.lightingMode || 'daylight');
+    const walkOn = Boolean(this.walkthrough?.active);
+    this.orbit360 = Boolean(
+      !walkOn && ext.orbit360 && state.currentStage === 2 && !(this.buildAnimActive && this._sovereignBuildMode)
+    );
+    this.explodedTarget = !walkOn && state.currentStage === 5 && state.bim.exploded ? 1 : 0;
     this.sectionCutEnabled = Boolean((state.currentStage === 5 && state.bim.sectionCut) || (state.currentStage === 7 && state.studio?.sectionCut));
+    const prevHideRoof = this.hideRoof;
+    const prevHideWalls = this.hideWalls;
     this.hideRoof = Boolean(state.bim.hideRoof);
     this.hideWalls = Boolean(state.bim.hideWalls);
+    if ((!prevHideRoof && this.hideRoof) || (!prevHideWalls && this.hideWalls && this.hideRoof)) {
+      const bH = this.houseBounds?.totalH || 4.2;
+      const maxDim = Math.max(this.houseBounds?.houseW || 8, this.houseBounds?.houseL || 8, 8);
+      if (!walkOn && this.camera && this.camera.position.y < Math.max(6.4, bH * 1.6) && !(this.buildAnimActive && this._sovereignBuildMode)) {
+        this.cameraGoalPos = new THREE.Vector3(maxDim * 0.54, Math.max(8.6, bH * 2.15), maxDim * 0.66);
+        this.cameraGoalTarget = new THREE.Vector3(0, 0.85, 0);
+      }
+    }
     const nextMeasureActive = Boolean(
       state.bim.measureMode || state.studio?.activeTool === 'measure'
     );
@@ -893,6 +921,9 @@ export class House3DEngine {
     this._applyStageVisibility(state);
     this._applyLighting(this.lightingMode);
     this._applyHighlights(state);
+    if (this.buildAnimActive && this._sovereignBuildMode) {
+      this._applyBuildProgressVisuals(this.buildProgress);
+    }
   }
 
   _syncCadFabricGlb(state) {
@@ -912,7 +943,11 @@ export class House3DEngine {
 
     this.activeGlbUrl = glbUrl;
     this.glbLoadedReady = false;
+    this.walkProfile = null;
     this.glbBounds = null;
+    this._cfGlbModelRoot = null;
+    this._clearSovereignSketchGroup?.();
+    this._sovereignAssemblyList = null;
     this.cfPartMeshes.clear();
     this.cfClickableMeshes = [];
     if (this.cadfabricGlbGroup) {
@@ -928,8 +963,12 @@ export class House3DEngine {
     loadOptimizedCadFabricGlb(glbUrl, { siteW, siteL })
       .then((result) => {
         if (this.disposed || this.activeGlbUrl !== glbUrl) return;
-        applyClippingPlaneToGroup(result.scene, this.sectionClipPlane);
+        const initPlanes = this.sectionCutEnabled
+          ? [this.sectionClipPlane, this.buildClipPlane]
+          : [this.buildClipPlane];
+        applyClippingPlaneToGroup(result.scene, initPlanes);
         this.cadfabricGlbGroup.add(result.scene);
+        this._cfGlbModelRoot = result.scene;
         this.cfPartMeshes.clear();
         this.cfClickableMeshes = [];
         result.scene.traverse((obj) => {
@@ -942,6 +981,8 @@ export class House3DEngine {
         });
         this.glbLoadedReady = true;
         this.glbBounds = result.bounds || null;
+        this.walkProfile = result.walkProfile || null; // tour profile stamped by the production pipeline
+        this._sovereignAssemblyList = null;
 
         // Auto-frame camera cleanly on the full multi-storey building (zero roof clipping)
         const bSize = result.bounds?.size || { x: siteW, y: 14.5, z: siteL };
@@ -964,7 +1005,7 @@ export class House3DEngine {
         const maxDim = Math.max(bSize.x || 5, bSize.y || 14.5, bSize.z || 18);
         if (this.stage3Active) {
           this.setStage3Mode(true, { autoRotate: this.stage3AutoRotate });
-        } else {
+        } else if (!this.buildAnimActive) {
           this.cameraGoalPos = new THREE.Vector3(maxDim * 0.92, bSize.y * 0.72, maxDim * 1.15);
           this.cameraGoalTarget = new THREE.Vector3(0, bSize.y * 0.44, 0);
         }
@@ -972,8 +1013,23 @@ export class House3DEngine {
         if (this._lastState) {
           this._applyStageVisibility(this._lastState);
         }
+        if (this.buildAnimActive) {
+          if (!this._sovereignBuildMode && this._isSovereignPresentation()) {
+            this._sovereignBuildMode = true;
+            this.buildAnimDuration = 12.5;
+            this._clayRevealed = true;
+            this.cameraGoalPos = null;
+            this.cameraGoalTarget = null;
+            this.orbit360 = false;
+            this._prepareSovereignBuildSchedule();
+          } else if (this._sovereignBuildMode && !this._sovereignAssemblyList?.length) {
+            this._prepareSovereignBuildSchedule();
+          }
+          this._applyBuildProgressVisuals(this.buildProgress);
+        }
       })
-      .catch(() => {
+      .catch((err) => {
+        console.error('[3D GLB Loader]', glbUrl, err);
         if (this.activeGlbUrl === glbUrl) {
           this.glbLoadedReady = false;
         }
@@ -2635,6 +2691,8 @@ export class House3DEngine {
     const elecRuns = cm.elecRuns || [];
     const elecDevices = cm.elecDevices || [];
     const mepRuns = cm.mepRuns || [];
+    const mepEquip = cm.mepEquipment || [];
+    const elvDevices = cm.elecElv?.devices || [];
     const subRuns = cm.subsystemRuns || [];
     const shafts = cm.mepShafts || [];
 
@@ -2694,15 +2752,217 @@ export class House3DEngine {
       addMepObj('lighting', new THREE.Mesh(mergedLights, makeMepMat(0xfff3c8, { emissiveIntensity: 0.6 })));
     }
 
-    // 3. Cấp nước + Hộp kỹ thuật ướt (waterSupply)
+    // 3. Cấp nước + Bể ngầm + Bồn mái + Bơm + NLMT + Hộp kỹ thuật ướt (waterSupply)
     ensureMepGroup('waterSupply');
     addCylRuns(
       'waterSupply',
-      mepRuns.filter((r) => /CW|WATER|BOOST/i.test(r.system || '')),
+      mepRuns.filter((r) => /CW|WATER|BOOST|PUMP/i.test(r.system || '')),
       0x38bdf8,
       0.028,
       0.75
     );
+    addCylRuns(
+      'waterSupply',
+      mepRuns.filter((r) => /\bHW/i.test(r.system || '')),
+      0xef4444,
+      0.024,
+      0.72
+    );
+    const tankGeos = [];
+    const roofTankMetalGeos = [];
+    const pumpGeos = [];
+    const solarGeos = [];
+    mepEquip.forEach((eq) => {
+      const k = String(eq.kind || '').toUpperCase();
+      const p = toWorldPt(eq.posM);
+      const sz = eq.sizeM || [0.6, 0.6, 0.6];
+      const bx = Math.max(0.24, (sz[0] || 0.6) * sxRatio);
+      const by = Math.max(0.24, sz[2] || 0.6);
+      const bz = Math.max(0.24, (sz[1] || 0.6) * szRatio);
+      if (k === 'UNDERGROUND_TANK') {
+        const g = new THREE.BoxGeometry(bx, by, bz);
+        g.translate(p.x, p.y, p.z);
+        tankGeos.push(g);
+      } else if (k === 'ROOF_TANK') {
+        const cyl = new THREE.CylinderGeometry(Math.min(bx, bz) * 0.45, Math.min(bx, bz) * 0.45, by * 0.88, 16);
+        cyl.translate(p.x, p.y + 0.05, p.z);
+        roofTankMetalGeos.push(cyl);
+      } else if (k === 'TRANSFER_PUMP' || k === 'BOOSTER_PUMP') {
+        const g = new THREE.CylinderGeometry(0.14, 0.14, 0.28, 12);
+        g.rotateZ(Math.PI / 2);
+        g.translate(p.x, p.y, p.z);
+        pumpGeos.push(g);
+      } else if (k === 'SOLAR_HEATER') {
+        const drum = new THREE.CylinderGeometry(0.22, 0.22, Math.max(0.9, bx * 0.72), 14);
+        drum.rotateZ(Math.PI / 2);
+        drum.translate(p.x, p.y + by * 0.25, p.z - bz * 0.22);
+        solarGeos.push(drum);
+        const panel = new THREE.BoxGeometry(Math.max(0.9, bx * 0.78), 0.09, Math.max(0.7, bz * 0.68));
+        panel.rotateX(0.32);
+        panel.translate(p.x, p.y - 0.08, p.z + bz * 0.1);
+        solarGeos.push(panel);
+      } else if (k === 'WATER_HEATER_WC') {
+        const g = new THREE.BoxGeometry(bx, by, bz);
+        g.translate(p.x, p.y, p.z);
+        solarGeos.push(g);
+      }
+    });
+    const mergedTanks = this._mergeNormalizedGeos(tankGeos);
+    if (mergedTanks) {
+      addMepObj(
+        'waterSupply',
+        new THREE.Mesh(mergedTanks, makeMepMat(0x0284c7, { transparent: true, opacity: 0.72, emissiveIntensity: 0.35 }))
+      );
+    }
+    const mergedRoofTank = this._mergeNormalizedGeos(roofTankMetalGeos);
+    if (mergedRoofTank) {
+      addMepObj(
+        'waterSupply',
+        new THREE.Mesh(mergedRoofTank, makeMepMat(0x38bdf8, { metalness: 0.55, roughness: 0.25, emissiveIntensity: 0.32 }))
+      );
+    }
+    const mergedPumps = this._mergeNormalizedGeos(pumpGeos);
+    if (mergedPumps) {
+      addMepObj('waterSupply', new THREE.Mesh(mergedPumps, makeMepMat(0xf59e0b, { emissiveIntensity: 0.55 })));
+    }
+    const mergedSolar = this._mergeNormalizedGeos(solarGeos);
+    if (mergedSolar) {
+      addMepObj('waterSupply', new THREE.Mesh(mergedSolar, makeMepMat(0xf97316, { emissiveIntensity: 0.45 })));
+    }
+
+    // 3b. Recognizable 3D Sanitary Fixtures (Bồn cầu, Lavabo, Vòi sen, Bồn tắm, Chậu bếp) + Pipe Fittings!
+    const ceramicGeos = [];
+    const chromeGeos = [];
+    const cabinetGeos = [];
+    const glassShowerGeos = [];
+    const wetList = cm.wetFixtures || [];
+    wetList.forEach((wf) => {
+      const p = toWorldPt(wf.posM);
+      const yaw = -((Number(wf.rotDeg) || 0) * Math.PI) / 180;
+      const addPart = (list, geo, lx, ly, lz) => {
+        geo.translate(lx, ly, lz);
+        if (Math.abs(yaw) > 0.001) geo.rotateY(yaw);
+        geo.translate(p.x, p.y, p.z);
+        list.push(geo);
+      };
+      if (wf.kind === 'TOILET') {
+        addPart(ceramicGeos, new THREE.CylinderGeometry(0.15, 0.12, 0.38, 12), 0, 0.19, 0.08);
+        addPart(ceramicGeos, new THREE.CylinderGeometry(0.19, 0.16, 0.14, 14), 0, 0.41, 0.08);
+        addPart(ceramicGeos, new THREE.BoxGeometry(0.36, 0.42, 0.18), 0, 0.58, -0.18);
+        addPart(chromeGeos, new THREE.CylinderGeometry(0.035, 0.035, 0.03, 10), 0, 0.80, -0.18);
+      } else if (wf.kind === 'BASIN') {
+        addPart(cabinetGeos, new THREE.BoxGeometry(0.58, 0.46, 0.42), 0, 0.54, 0);
+        addPart(ceramicGeos, new THREE.BoxGeometry(0.60, 0.12, 0.44), 0, 0.82, 0);
+        addPart(chromeGeos, new THREE.CylinderGeometry(0.02, 0.02, 0.22, 8), 0, 0.96, -0.14);
+        addPart(chromeGeos, new THREE.BoxGeometry(0.04, 0.03, 0.14), 0, 1.05, -0.08);
+      } else if (wf.kind === 'SHOWER') {
+        const sw = Math.min(0.88, Math.max(0.72, (wf.sizeM?.[0] || 0.85) * sxRatio));
+        const sd = Math.min(0.88, Math.max(0.72, (wf.sizeM?.[1] || 0.85) * szRatio));
+        addPart(ceramicGeos, new THREE.BoxGeometry(sw, 0.08, sd), 0, 0.04, 0);
+        addPart(chromeGeos, new THREE.CylinderGeometry(0.022, 0.022, 1.05, 8), 0, 1.56, -sd * 0.34);
+        addPart(chromeGeos, new THREE.BoxGeometry(0.24, 0.055, 0.07), 0, 1.05, -sd * 0.34);
+        addPart(chromeGeos, new THREE.CylinderGeometry(0.14, 0.14, 0.03, 14), 0, 2.08, -sd * 0.08);
+        addPart(chromeGeos, new THREE.BoxGeometry(0.03, 0.03, 0.30), 0, 2.09, -sd * 0.20);
+        addPart(glassShowerGeos, new THREE.BoxGeometry(0.025, 1.95, sd * 0.92), sw * 0.48, 1.02, 0);
+      } else if (wf.kind === 'BATHTUB') {
+        addPart(ceramicGeos, new THREE.BoxGeometry(1.55, 0.56, 0.72), 0, 0.28, 0);
+        addPart(chromeGeos, new THREE.CylinderGeometry(0.025, 0.025, 0.26, 8), 0, 0.68, -0.28);
+      } else if (wf.kind === 'KITCHEN') {
+        const kw = Math.min(2.2, Math.max(1.2, (wf.sizeM?.[0] || 1.8) * sxRatio));
+        addPart(cabinetGeos, new THREE.BoxGeometry(kw, 0.82, 0.56), 0, 0.41, 0);
+        addPart(ceramicGeos, new THREE.BoxGeometry(kw + 0.04, 0.05, 0.60), 0, 0.84, 0);
+        addPart(chromeGeos, new THREE.BoxGeometry(0.76, 0.06, 0.44), 0, 0.85, 0);
+        addPart(chromeGeos, new THREE.CylinderGeometry(0.022, 0.022, 0.32, 8), 0, 1.02, -0.20);
+      }
+    });
+    const mergedCeramic = this._mergeNormalizedGeos(ceramicGeos);
+    if (mergedCeramic) {
+      addMepObj(
+        'waterSupply',
+        new THREE.Mesh(
+          mergedCeramic,
+          new THREE.MeshStandardMaterial({
+            color: 0xf8fafc,
+            emissive: 0xe2e8f0,
+            emissiveIntensity: 0.32,
+            roughness: 0.18,
+            metalness: 0.08,
+          })
+        )
+      );
+    }
+    const mergedChrome = this._mergeNormalizedGeos(chromeGeos);
+    if (mergedChrome) {
+      addMepObj(
+        'waterSupply',
+        new THREE.Mesh(
+          mergedChrome,
+          new THREE.MeshStandardMaterial({
+            color: 0xe2e8f0,
+            emissive: 0x94a3b8,
+            emissiveIntensity: 0.35,
+            roughness: 0.18,
+            metalness: 0.85,
+          })
+        )
+      );
+    }
+    const mergedCab = this._mergeNormalizedGeos(cabinetGeos);
+    if (mergedCab) {
+      addMepObj(
+        'waterSupply',
+        new THREE.Mesh(
+          mergedCab,
+          new THREE.MeshStandardMaterial({
+            color: 0xcbd5e1,
+            emissive: 0x64748b,
+            emissiveIntensity: 0.18,
+            roughness: 0.55,
+            metalness: 0.1,
+          })
+        )
+      );
+    }
+    const mergedShowerGlass = this._mergeNormalizedGeos(glassShowerGeos);
+    if (mergedShowerGlass) {
+      addMepObj(
+        'waterSupply',
+        new THREE.Mesh(
+          mergedShowerGlass,
+          new THREE.MeshStandardMaterial({
+            color: 0xbae6fd,
+            emissive: 0x38bdf8,
+            emissiveIntensity: 0.15,
+            transparent: true,
+            opacity: 0.32,
+            depthWrite: false,
+            roughness: 0.1,
+          })
+        )
+      );
+    }
+
+    // 3c. Pipe Elbows / Tees / Valves (visible 3D connectors proving 0mm continuity)
+    const cwFitGeos = [];
+    const hwFitGeos = [];
+    const drainFitGeos = [];
+    (cm.mepFittings || []).forEach((ft) => {
+      const p = toWorldPt(ft.posM);
+      const isValve = /VALVE/i.test(ft.kind || '');
+      const rad = isValve ? 0.044 : 0.032;
+      const g = new THREE.SphereGeometry(rad, 8, 6);
+      g.translate(p.x, p.y, p.z);
+      const sys = String(ft.system || '').toUpperCase();
+      if (sys.startsWith('HW')) hwFitGeos.push(g);
+      else if (/SOIL|GREY|VENT|DRAIN|SEWER/.test(sys)) drainFitGeos.push(g);
+      else cwFitGeos.push(g);
+    });
+    const mCwFit = this._mergeNormalizedGeos(cwFitGeos);
+    if (mCwFit) addMepObj('waterSupply', new THREE.Mesh(mCwFit, makeMepMat(0x7dd3fc, { emissiveIntensity: 0.55 })));
+    const mHwFit = this._mergeNormalizedGeos(hwFitGeos);
+    if (mHwFit) addMepObj('waterSupply', new THREE.Mesh(mHwFit, makeMepMat(0xfca5a5, { emissiveIntensity: 0.55 })));
+    const mDrFit = this._mergeNormalizedGeos(drainFitGeos);
+    if (mDrFit) addMepObj('waterDrain', new THREE.Mesh(mDrFit, makeMepMat(0xfdba74, { emissiveIntensity: 0.45 })));
     const wetShaftGeos = [];
     shafts
       .filter((sh) => /WET/i.test(sh.id || ''))
@@ -2725,15 +2985,46 @@ export class House3DEngine {
       );
     }
 
-    // 4. Thoát nước (waterDrain)
+    // 4. Thoát nước + Bể tự hoại 3 ngăn + Hố ga + Tách trục Phân / Xám / Thông hơi (waterDrain)
     ensureMepGroup('waterDrain');
     addCylRuns(
       'waterDrain',
-      mepRuns.filter((r) => /DRAIN|GREASE/i.test(r.system || '')),
+      mepRuns.filter((r) => /SOIL/i.test(r.system || '')),
+      0xea580c,
+      0.042,
+      0.68
+    );
+    addCylRuns(
+      'waterDrain',
+      mepRuns.filter((r) => /GREY|DRAIN|GREASE|SEWER|RAIN/i.test(r.system || '') && !/SOIL/i.test(r.system || '')),
       0x34d399,
-      0.034,
+      0.032,
       0.65
     );
+    addCylRuns(
+      'waterDrain',
+      mepRuns.filter((r) => /VENT/i.test(r.system || '')),
+      0xa3e635,
+      0.024,
+      0.62
+    );
+    const septicGeos = [];
+    mepEquip
+      .filter((eq) => eq.kind === 'SEPTIC_TANK' || eq.kind === 'MANHOLE')
+      .forEach((eq) => {
+        const p = toWorldPt(eq.posM);
+        const sz = eq.sizeM || [1.2, 1.0, 1.2];
+        const g = new THREE.BoxGeometry(Math.max(0.5, (sz[0] || 1.2) * sxRatio), Math.max(0.5, sz[2] || 1.0), Math.max(0.5, (sz[1] || 1.2) * szRatio));
+        g.translate(p.x, p.y, p.z);
+        septicGeos.push(g);
+      });
+    const mergedSeptic = this._mergeNormalizedGeos(septicGeos);
+    if (mergedSeptic) {
+      addMepObj(
+        'waterDrain',
+        new THREE.Mesh(mergedSeptic, makeMepMat(0xd97706, { transparent: true, opacity: 0.72, emissiveIntensity: 0.32 }))
+      );
+    }
 
     // 5. Điều hòa & Hút khói bếp (hvac)
     ensureMepGroup('hvac');
@@ -2774,9 +3065,21 @@ export class House3DEngine {
       addMepObj('hvac', new THREE.Mesh(mergedHvacDev, makeMepMat(0x6ee2e8)));
     }
 
-    // 6. Báo cháy & hệ thống phụ trợ (other)
+    // 6. Báo cháy & Điện nhẹ ELV (other)
     ensureMepGroup('other');
     addCylRuns('other', subRuns.filter((r) => !isHvacRun(r)), 0xf97316, 0.028, 0.7);
+    const elvGeos = [];
+    elvDevices.forEach((edv) => {
+      const p = toWorldPt(edv.posM);
+      const isRack = edv.kind === 'RACK_SWITCH';
+      const g = new THREE.BoxGeometry(isRack ? 0.42 : 0.14, isRack ? 0.52 : 0.08, isRack ? 0.34 : 0.14);
+      g.translate(p.x, p.y, p.z);
+      elvGeos.push(g);
+    });
+    const mergedElv = this._mergeNormalizedGeos(elvGeos);
+    if (mergedElv) {
+      addMepObj('other', new THREE.Mesh(mergedElv, makeMepMat(0xa855f7, { emissiveIntensity: 0.55 })));
+    }
 
     // 7. Extra Multi-Volume Branch Pipes/Conduits (pool, koi pond, rooftop tank, outdoor lighting)
     const wingColors = { waterSupply: 0x38bdf8, waterDrain: 0x34d399, lighting: 0xfff3c8 };
@@ -3176,7 +3479,10 @@ export class House3DEngine {
       });
     });
     if (this.cadfabricGlbGroup) {
-      applyClippingPlaneToGroup(this.cadfabricGlbGroup, this.sectionCutEnabled ? this.sectionClipPlane : null);
+      const glbClipPlanes = this.sectionCutEnabled
+        ? [this.sectionClipPlane, this.buildClipPlane]
+        : [this.buildClipPlane];
+      applyClippingPlaneToGroup(this.cadfabricGlbGroup, glbClipPlanes);
       const modified = state.studio?.modifiedParts || {};
       if (!isXray && Object.keys(modified).length > 0) {
         this.cfPartMeshes.forEach((meshes, partId) => {
@@ -3292,21 +3598,27 @@ export class House3DEngine {
         this.cadfabricGlbGroup,
         xrayGlb,
         isStruct || isBoq ? 0.14 : 0.18,
-        this.sectionCutEnabled ? this.sectionClipPlane : null
+        [this.sectionClipPlane, this.buildClipPlane]
       );
       if (showRealGlb) {
         const nonRoofCount = Math.max(1, (state.cadfabric?.bundle?.cadModel?.storeys || []).filter((s) => !s.isRoof).length || 4);
+        const allowSectionHide = [2, 5, 6].includes(stage);
         this.cadfabricGlbGroup.traverse((obj) => {
           if (!obj.isMesh || !obj.userData?.isCfPart) return;
           const sid = obj.userData.storeyId || 'F1';
           const pid = obj.userData.partId || 'walls';
-          if (sid === 'ROOF' || pid === 'roof') {
-            obj.visible = !(stage === 5 && this.hideRoof);
+          const isRoofMesh = Boolean(obj.userData.isRoofOrCeiling || sid === 'ROOF' || pid === 'roof');
+          const isExtWallMesh = Boolean(
+            obj.userData.isExteriorWallShell ||
+              (pid === 'walls' && !obj.userData.isFloorOrPlinth && !obj.userData.isInteriorObject)
+          );
+          if (isRoofMesh) {
+            obj.visible = !(allowSectionHide && this.hideRoof);
             obj.userData.effStoreyIndex = nonRoofCount;
           } else {
             const flIdx = Math.max(1, (obj.userData.storeyIndex || 0) + 1);
             const visFl = stage === 5 ? state.bim?.visibleFloors?.[flIdx] !== false : true;
-            const visWall = !(stage === 5 && this.hideWalls && pid === 'walls');
+            const visWall = !(allowSectionHide && this.hideWalls && isExtWallMesh);
             obj.visible = visFl && visWall;
             obj.userData.effStoreyIndex = obj.userData.storeyIndex || 0;
           }
@@ -3378,27 +3690,27 @@ export class House3DEngine {
       this.keyLight.color.setHex(0xc8dcf5);
       this.rimLight.intensity = 1.2;
       this.rimLight.color.setHex(0xf4d9ae);
-      this.warmInteriorLight.intensity = 3.8;
-      this.renderer.toneMappingExposure = 1.06;
+      this.warmInteriorLight.intensity = 3.2;
+      this.renderer.toneMappingExposure = 0.96;
     } else if (mode === 'sunset') {
-      this.hemiLight.intensity = 0.85;
+      this.hemiLight.intensity = 0.72;
       this.hemiLight.color.setHex(0xf3d7bc);
-      this.keyLight.intensity = 2.4;
+      this.keyLight.intensity = 1.95;
       this.keyLight.color.setHex(0xffc994);
       this.keyLight.position.set(-18, 12, 16);
-      this.rimLight.intensity = 1.15;
-      this.warmInteriorLight.intensity = 1.9;
-      this.renderer.toneMappingExposure = 1.16;
+      this.rimLight.intensity = 0.80;
+      this.warmInteriorLight.intensity = 1.6;
+      this.renderer.toneMappingExposure = 1.00;
     } else {
-      // Daylight architectural studio
-      this.hemiLight.intensity = 1.08;
+      // Daylight architectural studio (balanced highlights & warm oak/stucco contrast)
+      this.hemiLight.intensity = 0.85;
       this.hemiLight.color.setHex(0xdce6f2);
-      this.keyLight.intensity = 2.2;
+      this.keyLight.intensity = 1.75;
       this.keyLight.color.setHex(0xfff1dc);
       this.keyLight.position.set(16, 24, 14);
-      this.rimLight.intensity = 0.95;
-      this.warmInteriorLight.intensity = 0.65;
-      this.renderer.toneMappingExposure = 1.12;
+      this.rimLight.intensity = 0.65;
+      this.warmInteriorLight.intensity = 0.55;
+      this.renderer.toneMappingExposure = 0.96;
     }
   }
 
@@ -3583,18 +3895,269 @@ export class House3DEngine {
     }
   }
 
+  _isSovereignPresentation() {
+    return Boolean(
+      this._lastState?.cadfabric?.preferGlb &&
+        (this.activeGlbUrl || this._lastState?.cadfabric?.bundle?.assets?.glbUrl)
+    );
+  }
+
+  _getSovereignOverviewPose() {
+    const bW = this.glbBounds?.size?.x || this.houseBounds?.houseW || 5;
+    const bH = this.glbBounds?.size?.y || this.houseBounds?.totalH || 12;
+    const bL = this.glbBounds?.size?.z || this.houseBounds?.houseL || 18;
+    const maxDim = Math.max(bW, bH, bL);
+    return {
+      minY: this.glbBounds?.min?.y ?? 0,
+      maxY: this.glbBounds?.max?.y ?? bH,
+      bW,
+      bH,
+      bL,
+      maxDim,
+      endPos: new THREE.Vector3(maxDim * 0.92, bH * 0.72, maxDim * 1.15),
+      endTarget: new THREE.Vector3(0, bH * 0.44, 0),
+    };
+  }
+
+  _ensureStudioAiCursor() {
+    if (this._studioAiCursorEl || !this.container) return this._studioAiCursorEl;
+    const el = document.createElement('div');
+    el.className = 'cad-ai-cursor studio-3d-ai-cursor';
+    el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = `
+      <span class="cad-ai-cursor-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff7e6" stroke-width="1.8" stroke-linejoin="round">
+          <path d="M5 3l14 7.5-6.2 1.8L11 19 5 3Z" fill="#d9a566"/>
+        </svg>
+      </span>
+      <span class="cad-ai-cursor-ring"></span>
+      <span class="cad-ai-cursor-tag" data-studio-cursor-tag>AI Architect đang vẽ...</span>
+    `;
+    this.container.appendChild(el);
+    this._studioAiCursorEl = el;
+    this._studioAiCursorTagEl = el.querySelector('[data-studio-cursor-tag]');
+    this._lastCursorItemKey = '';
+    this._cursorPulseUntil = 0;
+    return el;
+  }
+
+  _hideStudioAiCursor() {
+    if (this._studioAiCursorEl) {
+      this._studioAiCursorEl.classList.remove('is-visible', 'is-clicking');
+    }
+  }
+
+  _clearSovereignSketchGroup() {
+    if (this._sovereignSketchGroup) {
+      this._clearGroup(this._sovereignSketchGroup);
+      if (this._sovereignSketchGroup.parent) {
+        this._sovereignSketchGroup.parent.remove(this._sovereignSketchGroup);
+      }
+      this._sovereignSketchGroup = null;
+    }
+    if (this._sovereignMeshSketchGroup) {
+      this._clearGroup(this._sovereignMeshSketchGroup);
+      if (this._sovereignMeshSketchGroup.parent) {
+        this._sovereignMeshSketchGroup.parent.remove(this._sovereignMeshSketchGroup);
+      }
+      this._sovereignMeshSketchGroup = null;
+    }
+    this._sovereignFootprintSketch = null;
+    this._sovereignFootprintVertCount = 0;
+  }
+
+  _prepareSovereignBuildSchedule() {
+    this._clearSovereignSketchGroup();
+    if (!this.cadfabricGlbGroup || !this.glbLoadedReady) {
+      this._sovereignAssemblyList = [];
+      return this._sovereignAssemblyList;
+    }
+    const PHASE_WINDOWS = [
+      [0.04, 0.19], // 0: Foundation, plinth & site paving
+      [0.16, 0.33], // 1: Columns, beams, stairs & MEP core
+      [0.29, 0.50], // 2: Floor slabs, interior partitions & envelope walls
+      [0.46, 0.62], // 3: Roof deck, sloped canopy & teak soffit
+      [0.58, 0.75], // 4: Facade portals, glazing, louvers, railings & gate
+      [0.71, 0.87], // 5: Interiors, sanitary fixtures & lighting
+      [0.83, 0.96], // 6: Greenery, boulders, planters & garden bollards
+    ];
+
+    const sketchGroup = new THREE.Group();
+    sketchGroup.name = 'SovereignDraftingSketchOverlay';
+    this.cadfabricGlbGroup.add(sketchGroup);
+    this._sovereignSketchGroup = sketchGroup;
+
+    // Attach part wireframe lines directly to the centered GLB model root (_cfGlbModelRoot)
+    // so every mesh's `basePos` matches its wireframe `sketchLines.position` with 0.00mm offset.
+    const meshRoot = this._cfGlbModelRoot || this.cadfabricGlbGroup;
+    const meshSketchGroup = new THREE.Group();
+    meshSketchGroup.name = 'SovereignDraftingMeshOverlay';
+    meshRoot.add(meshSketchGroup);
+    this._sovereignMeshSketchGroup = meshSketchGroup;
+
+    // 1) Architectural CAD footprint perimeter + crosshairs traced first (p = 0.00 -> 0.14)
+    const bMin = this.glbBounds?.min || new THREE.Vector3(-4, 0, -4);
+    const bMax = this.glbBounds?.max || new THREE.Vector3(4, 4, 4);
+    const padX = Math.max(0.6, (bMax.x - bMin.x) * 0.06);
+    const padZ = Math.max(0.6, (bMax.z - bMin.z) * 0.06);
+    const fx0 = bMin.x - padX;
+    const fx1 = bMax.x + padX;
+    const fz0 = bMin.z - padZ;
+    const fz1 = bMax.z + padZ;
+    const fy = 0.05;
+    const fpPts = [];
+    const subSegs = 20;
+    const fpCorners = [
+      [fx0, fz0],
+      [fx1, fz0],
+      [fx1, fz1],
+      [fx0, fz1],
+      [fx0, fz0],
+    ];
+    for (let c = 0; c < 4; c += 1) {
+      const [ax, az] = fpCorners[c];
+      const [bx, bz] = fpCorners[c + 1];
+      for (let s = 0; s < subSegs; s += 1) {
+        const u0 = s / subSegs;
+        const u1 = (s + 1) / subSegs;
+        fpPts.push(
+          ax + (bx - ax) * u0, fy, az + (bz - az) * u0,
+          ax + (bx - ax) * u1, fy, az + (bz - az) * u1
+        );
+      }
+    }
+    const fpGeo = new THREE.BufferGeometry();
+    fpGeo.setAttribute('position', new THREE.Float32BufferAttribute(fpPts, 3));
+    const fpMat = new THREE.LineBasicMaterial({
+      color: 0xf4d9ae,
+      transparent: true,
+      opacity: 0.9,
+      depthTest: false,
+    });
+    const fpLine = new THREE.LineSegments(fpGeo, fpMat);
+    fpLine.renderOrder = 10;
+    sketchGroup.add(fpLine);
+    this._sovereignFootprintSketch = fpLine;
+    this._sovereignFootprintVertCount = fpPts.length / 3;
+    this._sovereignFootprintPath = fpCorners.map(([px, pz]) => new THREE.Vector3(px, fy + 0.18, pz));
+
+    const list = [];
+    this.cadfabricGlbGroup.traverse((obj) => {
+      if (!obj.isMesh || !obj.userData?.isCfPart) return;
+      const stage = THREE.MathUtils.clamp(Number(obj.userData.buildStage ?? 2), 0, 6);
+      const [winStart, winEnd] = PHASE_WINDOWS[stage];
+      const rawIdx = Number(obj.userData.storeyIndex ?? 0);
+      const storeyOrder = rawIdx >= 90 ? 1.0 : THREE.MathUtils.clamp(rawIdx / 4, 0, 1);
+      const subRank = THREE.MathUtils.clamp(Number(obj.userData.buildSubRank ?? 0.5), 0, 1);
+      const stagger = THREE.MathUtils.clamp(storeyOrder * 0.45 + subRank * 0.55, 0, 1);
+      const span = Math.max(0.08, winEnd - winStart);
+      const pieceDur = Math.min(0.085, span * 0.58);
+      const startP = winStart + stagger * Math.max(0.02, span - pieceDur);
+      const endP = Math.min(0.96, startP + pieceDur);
+      const bp = obj.userData.basePos || {
+        x: obj.position.x,
+        y: obj.userData.baseY ?? obj.position.y,
+        z: obj.position.z,
+      };
+
+      // Build lightweight wireframe sketch lines for real architectural meshes (stages 0..5)
+      let sketchLines = null;
+      let sketchVertCount = 0;
+      const posAttr = obj.geometry?.getAttribute?.('position');
+      if (stage <= 5 && posAttr && posAttr.count <= 14000) {
+        try {
+          const edgeGeo = new THREE.EdgesGeometry(obj.geometry, 26);
+          const edgePos = edgeGeo.getAttribute('position');
+          if (edgePos && edgePos.count > 0) {
+            const lineMat = new THREE.LineBasicMaterial({
+              color: stage === 5 ? 0x8be2f0 : stage === 1 ? 0x7ecbff : 0xf4d9ae,
+              transparent: true,
+              opacity: 0.92,
+              depthWrite: false,
+            });
+            sketchLines = new THREE.LineSegments(edgeGeo, lineMat);
+            sketchLines.position.set(bp.x, bp.y, bp.z);
+            sketchLines.visible = false;
+            sketchVertCount = edgePos.count;
+            meshSketchGroup.add(sketchLines);
+          } else {
+            edgeGeo.dispose();
+          }
+        } catch {
+          sketchLines = null;
+        }
+      }
+
+      obj.geometry?.computeBoundingBox?.();
+      const gBox = obj.geometry?.boundingBox;
+      const sx = gBox ? (gBox.max.x - gBox.min.x) * 0.5 : 0.4;
+      const sy = gBox ? Math.max(0.2, gBox.max.y) : 0.5;
+      const sz = gBox ? (gBox.max.z - gBox.min.z) * 0.5 : 0.4;
+      const sketchAnchors = [
+        new THREE.Vector3(bp.x - sx, bp.y + sy * 0.35, bp.z - sz),
+        new THREE.Vector3(bp.x + sx, bp.y + sy * 0.85, bp.z - sz),
+        new THREE.Vector3(bp.x + sx, bp.y + sy * 0.95, bp.z + sz),
+        new THREE.Vector3(bp.x - sx, bp.y + sy * 0.65, bp.z + sz),
+      ];
+
+      list.push({
+        mesh: obj,
+        parentGroup: obj.parent || meshRoot,
+        stage,
+        startP,
+        endP,
+        sketchStart: Math.max(0.02, startP - 0.06),
+        sketchEnd: Math.min(0.985, endP + 0.045),
+        motion: obj.userData.buildMotion || 'rise',
+        basePos: { x: bp.x, y: bp.y, z: bp.z },
+        sketchLines,
+        sketchVertCount,
+        sketchAnchors,
+      });
+    });
+    list.sort((a, b) => a.startP - b.startP);
+    this._sovereignAssemblyList = list;
+    return list;
+  }
+
+  _resetSovereignAssemblyTransforms() {
+    if (!this.cadfabricGlbGroup) return;
+    this.cadfabricGlbGroup.traverse((obj) => {
+      if (!obj.isMesh || !obj.userData?.isCfPart) return;
+      const bp = obj.userData.basePos;
+      const idx = obj.userData.effStoreyIndex ?? obj.userData.storeyIndex ?? 0;
+      const explodedOffset = idx * 1.65 * (this.explodedCurrent || 0);
+      if (bp) {
+        obj.position.set(bp.x, bp.y + explodedOffset, bp.z);
+      } else {
+        obj.position.y = (obj.userData.baseY || 0) + explodedOffset;
+      }
+      obj.scale.set(1, 1, 1);
+    });
+  }
+
   /**
-   * Plays the full 10-step luminous architectural construction & scanning animation
+   * Plays the full luminous architectural construction & scanning animation
    */
   playBuildSequence({ speed = 1, onProgress, onComplete } = {}) {
     this.awaitingSynthesis = false;
+    this._sovereignBuildMode = this._isSovereignPresentation();
+    this.buildAnimDuration = this._sovereignBuildMode ? 12.5 : 5.4;
     this.buildAnimActive = true;
     this.buildAnimElapsed = 0;
     this.buildProgress = 0;
     this.buildSpeed = speed;
-    this._clayRevealed = false;
+    this._clayRevealed = this._sovereignBuildMode;
+    this.buildClipPlane.constant = 100;
+    if (this.scanPlane) this.scanPlane.visible = false;
     this.onBuildProgress = onProgress;
     this.onBuildComplete = onComplete;
+    if (this._sovereignBuildMode) {
+      this.cameraGoalPos = null;
+      this.cameraGoalTarget = null;
+      this.orbit360 = false;
+      this._prepareSovereignBuildSchedule();
+    }
     if (this._lastState) {
       this._applyMaterials(this._lastState);
     }
@@ -3610,11 +4173,24 @@ export class House3DEngine {
     this.buildProgress = 1;
     this.buildAnimActive = false;
     this._clayRevealed = true;
+    this.buildClipPlane.constant = 100;
+    if (this.scanPlane) this.scanPlane.visible = false;
+    if (this.stylusOrb) this.stylusOrb.visible = false;
+    this._hideStudioAiCursor();
+    if (this._sovereignSketchGroup) this._sovereignSketchGroup.visible = false;
+    if (this._sovereignMeshSketchGroup) this._sovereignMeshSketchGroup.visible = false;
+    if (this._sovereignBuildMode) {
+      this._resetSovereignAssemblyTransforms();
+    }
     if (this._lastState) {
       this._applyMaterials(this._lastState);
       this._applyStageVisibility(this._lastState);
     }
     this._applyBuildProgressVisuals(1);
+    if (this._sovereignBuildMode) {
+      const { endPos, endTarget } = this._getSovereignOverviewPose();
+      this.setImmediateCamera(endPos, endTarget);
+    }
     if (typeof this.onBuildComplete === 'function') this.onBuildComplete();
   }
 
@@ -3645,6 +4221,236 @@ export class House3DEngine {
   }
 
   _applyBuildProgressVisuals(p) {
+    if (this._sovereignBuildMode) {
+      this.wireframeLines.forEach((ls) => {
+        ls.visible = false;
+      });
+      if (this.footprintLine) this.footprintLine.visible = false;
+      if (this.coordNodesGroup) this.coordNodesGroup.visible = false;
+      if (this.gridHelper?.material) this.gridHelper.material.opacity = 0.24;
+
+      this.buildClipPlane.constant = 100;
+      if (this.scanPlane) this.scanPlane.visible = false;
+
+      const isComplete = p >= 0.975 || !this.buildAnimActive;
+      if (this._sovereignSketchGroup) {
+        this._sovereignSketchGroup.visible = !isComplete;
+      }
+      if (this._sovereignMeshSketchGroup) {
+        this._sovereignMeshSketchGroup.visible = !isComplete;
+      }
+
+      const { bH, maxDim, endPos, endTarget } = this._getSovereignOverviewPose();
+      let activeSketchItem = null;
+      let cursorWorldPos = null;
+      let cursorSpace = this.cadfabricGlbGroup;
+
+      if (this.cadfabricGlbGroup?.visible && this.glbLoadedReady) {
+        if (!this._sovereignAssemblyList?.length) {
+          this._prepareSovereignBuildSchedule();
+          if (this._sovereignSketchGroup) {
+            this._sovereignSketchGroup.visible = !isComplete;
+          }
+          if (this._sovereignMeshSketchGroup) {
+            this._sovereignMeshSketchGroup.visible = !isComplete;
+          }
+        }
+
+        // Phase 0 blueprint footprint line trace (p = 0.00 -> 0.14)
+        if (this._sovereignFootprintSketch) {
+          if (isComplete || p >= 0.22) {
+            this._sovereignFootprintSketch.visible = false;
+          } else {
+            const fpProg = THREE.MathUtils.clamp(p / 0.14, 0, 1);
+            this._sovereignFootprintSketch.visible = true;
+            this._sovereignFootprintSketch.geometry.setDrawRange(
+              0,
+              Math.floor(this._sovereignFootprintVertCount * fpProg)
+            );
+            this._sovereignFootprintSketch.material.opacity =
+              p <= 0.14 ? 0.92 : THREE.MathUtils.lerp(0.92, 0.0, (p - 0.14) / 0.08);
+            if (p <= 0.14 && this._sovereignFootprintPath?.length >= 5) {
+              const segF = fpProg * 4;
+              const segIdx = Math.min(3, Math.floor(segF));
+              const frac = segF - segIdx;
+              _vec3A.lerpVectors(
+                this._sovereignFootprintPath[segIdx],
+                this._sovereignFootprintPath[segIdx + 1],
+                frac
+              );
+              cursorWorldPos = _vec3A.clone();
+            }
+          }
+        }
+
+        const st = this._lastState;
+        const visFloors = st?.bim?.visibleFloors || {};
+        const allowSectionHide = [2, 5, 6].includes(this.stageMode);
+        for (const item of this._sovereignAssemblyList) {
+          const {
+            mesh,
+            startP,
+            endP,
+            sketchStart,
+            sketchEnd,
+            motion,
+            basePos,
+            sketchLines,
+            sketchVertCount,
+          } = item;
+          const sid = mesh.userData.storeyId || 'F1';
+          const pid = mesh.userData.partId || 'walls';
+          const isRoofMesh = Boolean(mesh.userData.isRoofOrCeiling || sid === 'ROOF' || pid === 'roof');
+          const isExtWallMesh = Boolean(
+            mesh.userData.isExteriorWallShell ||
+              (pid === 'walls' && !mesh.userData.isFloorOrPlinth && !mesh.userData.isInteriorObject)
+          );
+          const flIdx = Math.max(1, (mesh.userData.storeyIndex || 0) + 1);
+          const allowedByBim =
+            !allowSectionHide ||
+            (isRoofMesh
+              ? !this.hideRoof
+              : (this.stageMode !== 5 || visFloors[flIdx] !== false) && !(this.hideWalls && isExtWallMesh));
+
+          if (sketchLines) {
+            if (!allowedByBim || isComplete || p < sketchStart || p > sketchEnd) {
+              sketchLines.visible = false;
+            } else {
+              sketchLines.visible = true;
+              const drawDur = Math.max(0.015, endP - sketchStart);
+              const drawFrac = THREE.MathUtils.clamp((p - sketchStart) / drawDur, 0, 1);
+              sketchLines.geometry.setDrawRange(0, Math.floor(sketchVertCount * drawFrac));
+              const fade = p <= endP ? 0.92 : THREE.MathUtils.lerp(0.92, 0.0, (p - endP) / Math.max(0.01, sketchEnd - endP));
+              sketchLines.material.opacity = fade;
+            }
+          }
+
+          if (!allowedByBim || p < startP) {
+            mesh.visible = false;
+            if (allowedByBim && !isComplete && p >= sketchStart && p <= endP) {
+              activeSketchItem = item;
+            }
+            continue;
+          }
+          mesh.visible = true;
+          if (p >= endP) {
+            mesh.position.set(basePos.x, basePos.y, basePos.z);
+            mesh.scale.set(1, 1, 1);
+            continue;
+          }
+          activeSketchItem = item;
+          const rawT = THREE.MathUtils.clamp((p - startP) / Math.max(0.001, endP - startP), 0, 1);
+          const t = 1 - Math.pow(1 - rawT, 3);
+          if (motion === 'drop') {
+            mesh.position.set(basePos.x, basePos.y + (1 - t) * 0.65, basePos.z);
+            mesh.scale.setScalar(THREE.MathUtils.lerp(0.92, 1, t));
+          } else if (motion === 'pop') {
+            mesh.position.set(basePos.x, basePos.y + (1 - t) * 0.16, basePos.z);
+            mesh.scale.setScalar(THREE.MathUtils.lerp(0.18, 1, t));
+          } else if (motion === 'settle') {
+            mesh.position.set(basePos.x, basePos.y + (1 - t) * 0.28, basePos.z);
+            mesh.scale.setScalar(THREE.MathUtils.lerp(0.32, 1, t));
+          } else if (motion === 'bloom') {
+            mesh.position.set(basePos.x, basePos.y, basePos.z);
+            const sxz = THREE.MathUtils.lerp(0.22, 1, t);
+            const sy = THREE.MathUtils.lerp(0.06, 1, t);
+            mesh.scale.set(sxz, sy, sxz);
+          } else {
+            mesh.position.set(basePos.x, basePos.y, basePos.z);
+            mesh.scale.set(1, THREE.MathUtils.lerp(0.04, 1, t), 1);
+          }
+        }
+      }
+
+      // Smooth quadratic Bezier camera arc landing identically on overview preset (zero jump)
+      if (this.camera && this.controls) {
+        const camT =
+          p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+        const omt = 1 - camT;
+        const startPosX = -maxDim * 0.48;
+        const startPosY = Math.max(3.6, bH * 0.42);
+        const startPosZ = maxDim * 1.32;
+        const midPosX = maxDim * 0.38;
+        const midPosY = bH * 0.58;
+        const midPosZ = maxDim * 1.38;
+
+        this.camera.position.set(
+          omt * omt * startPosX + 2 * omt * camT * midPosX + camT * camT * endPos.x,
+          omt * omt * startPosY + 2 * omt * camT * midPosY + camT * camT * endPos.y,
+          omt * omt * startPosZ + 2 * omt * camT * midPosZ + camT * camT * endPos.z
+        );
+
+        const startTgtY = Math.max(1.8, bH * 0.24);
+        const midTgtY = bH * 0.36;
+        this.controls.target.set(
+          0,
+          omt * omt * startTgtY + 2 * omt * camT * midTgtY + camT * camT * endTarget.y,
+          0
+        );
+        this.controls.update();
+      }
+
+      // Project live 3D stylus tip + AI Architect DOM Cursor onto the actively drafted mesh/edge
+      if (isComplete) {
+        if (this.stylusOrb) this.stylusOrb.visible = false;
+        this._hideStudioAiCursor();
+      } else {
+        if (activeSketchItem && activeSketchItem.sketchAnchors?.length >= 2) {
+          const pts = activeSketchItem.sketchAnchors;
+          const span = Math.max(0.01, activeSketchItem.sketchEnd - activeSketchItem.sketchStart);
+          const frac = THREE.MathUtils.clamp((p - activeSketchItem.sketchStart) / span, 0, 1);
+          const idxF = frac * (pts.length - 1);
+          const i0 = Math.min(pts.length - 2, Math.floor(idxF));
+          _vec3A.lerpVectors(pts[i0], pts[i0 + 1], idxF - i0);
+          cursorWorldPos = _vec3A;
+          cursorSpace = activeSketchItem.parentGroup || this._cfGlbModelRoot || this.cadfabricGlbGroup;
+        }
+        if (cursorWorldPos && this.camera && this.container) {
+          // Convert local space (footprint -> cadfabricGlbGroup, part -> mesh.parent/_cfGlbModelRoot) into world space
+          _vec3B.copy(cursorWorldPos);
+          if (cursorSpace) {
+            cursorSpace.updateMatrixWorld(true);
+            cursorSpace.localToWorld(_vec3B);
+          }
+          if (this.stylusOrb) {
+            this.stylusOrb.visible = true;
+            this.stylusOrb.position.copy(_vec3B);
+          }
+          const cursorEl = this._ensureStudioAiCursor();
+          if (cursorEl) {
+            _projVec.copy(_vec3B).project(this.camera);
+            const rect = this.container.getBoundingClientRect();
+            const px = THREE.MathUtils.clamp((_projVec.x * 0.5 + 0.5) * rect.width, 36, Math.max(48, rect.width - 140));
+            const py = THREE.MathUtils.clamp((-_projVec.y * 0.5 + 0.5) * rect.height, 48, Math.max(60, rect.height - 84));
+            cursorEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
+            cursorEl.classList.add('is-visible');
+
+            const stageLabels = [
+              'AI Architect · Kẻ lưới & Nền móng',
+              'AI Architect · Dựng khung & Hệ MEP',
+              'AI Architect · Vẽ tường bao & Vách ngăn',
+              'AI Architect · Dựng mái & Lam gỗ sồi',
+              'AI Architect · Phác thảo vòm & Cửa kính',
+              'AI Architect · Bố trí Nội thất & Phòng tắm',
+              'AI Architect · Hoàn thiện Cây xanh & Sân vườn',
+            ];
+            const stNum = activeSketchItem ? activeSketchItem.stage : 0;
+            if (this._studioAiCursorTagEl) {
+              this._studioAiCursorTagEl.textContent = stageLabels[stNum] || 'AI Architect đang vẽ 3D...';
+            }
+            const itemKey = activeSketchItem?.mesh?.uuid || `fp-${Math.floor(p * 12)}`;
+            const nowMs = performance.now();
+            if (itemKey !== this._lastCursorItemKey) {
+              this._lastCursorItemKey = itemKey;
+              this._cursorPulseUntil = nowMs + 220;
+            }
+            cursorEl.classList.toggle('is-clicking', nowMs < this._cursorPulseUntil);
+          }
+        }
+      }
+      return;
+    }
+
     const totalH = this.houseBounds?.totalH || 9;
 
     // 1. Grid fade-in (0.0 -> 0.15)
@@ -3696,6 +4502,13 @@ export class House3DEngine {
     if (this.roofGroup) {
       this.roofGroup.visible = p >= 0.66 && !this.hideRoof;
       this.roofGroup.scale.setScalar(THREE.MathUtils.clamp((p - 0.66) / 0.12, 0.01, 1));
+    }
+
+    if (this.cadfabricGlbGroup?.visible && this.glbLoadedReady) {
+      this.buildClipPlane.constant =
+        p >= 0.88 ? 100 : p < 0.18 ? -0.25 : THREE.MathUtils.lerp(-0.2, totalH + 1.0, (p - 0.18) / 0.7);
+    } else {
+      this.buildClipPlane.constant = 100;
     }
 
     // 6. Champagne Scan Plane sweep (0.64 -> 0.88)
@@ -3771,6 +4584,17 @@ export class House3DEngine {
     }
   }
 
+  setImmediateCamera(pos, target) {
+    if (!pos || !target || !this.camera || !this.controls) return;
+    this.orbit360 = false;
+    this.stage3AutoRotate = false;
+    this.camera.position.set(Number(pos.x) || 0, Number(pos.y) || 8, Number(pos.z) || 16);
+    this.controls.target.set(Number(target.x) || 0, Number(target.y) || 4, Number(target.z) || 0);
+    this.controls.update();
+    this.cameraGoalPos = null;
+    this.cameraGoalTarget = null;
+  }
+
   zoomBy(factor) {
     _vec3A.subVectors(this.camera.position, this.controls.target);
     const nextLen = THREE.MathUtils.clamp(_vec3A.length() * factor, 6.5, 38);
@@ -3784,6 +4608,38 @@ export class House3DEngine {
     _vec3A.applyAxisAngle(new THREE.Vector3(0, 1, 0), angleRad);
     this.cameraGoalPos = _vec3B.copy(this.controls.target).add(_vec3A).clone();
     this.cameraGoalTarget = this.controls.target.clone();
+  }
+
+  // ---- Walkthrough (first/third-person tour with stairs & lifts) ----
+  enterWalkthrough() {
+    if (!this.walkthrough) this.walkthrough = new WalkthroughController(this);
+    return this.walkthrough.enter();
+  }
+
+  exitWalkthrough() {
+    this.walkthrough?.exit();
+  }
+
+  isWalkthroughActive() {
+    return Boolean(this.walkthrough?.active);
+  }
+
+  _applyExplodedOffset(v) {
+    this.explodedCurrent = v;
+    this.floorGroups.forEach((fg, idx) => {
+      fg.position.y = fg.userData.baseY + idx * 1.9 * v;
+    });
+    if (this.roofGroup) {
+      this.roofGroup.position.y = this.roofGroup.userData.baseY + this.floorGroups.length * 1.9 * v;
+    }
+    if (this.cadfabricGlbGroup?.visible) {
+      this.cadfabricGlbGroup.traverse((obj) => {
+        if (obj.isMesh && obj.userData?.isCfPart) {
+          const idx = obj.userData.effStoreyIndex ?? obj.userData.storeyIndex ?? 0;
+          obj.position.y = (obj.userData.baseY || 0) + idx * 1.65 * v;
+        }
+      });
+    }
   }
 
   setNavigationMode(mode) {
@@ -3988,6 +4844,7 @@ export class House3DEngine {
     };
 
     this._onPointerUp = (e) => {
+      if (this.walkthrough?.active) return;
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
 
       // Interactive 2-Point 3D Distance Measurement Mode takes priority over part selection
@@ -4048,7 +4905,7 @@ export class House3DEngine {
 
     // Throttled hover raycast for live 3D Measure rubber-band preview & Stage 03 HUD callout sync
     this._onPointerMove = (e) => {
-      if (this.disposed) return;
+      if (this.disposed || this.walkthrough?.active) return;
 
       if (this.measureActive && this.measureDraftStart) {
         const now = performance.now();
@@ -4163,8 +5020,10 @@ export class House3DEngine {
       const dt = Math.min(0.08, Math.max(0.001, (nowTs - this._lastTickTs) / 1000));
       this._lastTickTs = nowTs;
 
+      const walkActive = Boolean(this.walkthrough?.active);
+
       // Smooth camera preset interpolation
-      if (this.cameraGoalPos && this.cameraGoalTarget) {
+      if (!walkActive && this.cameraGoalPos && this.cameraGoalTarget) {
         const alpha = 1 - Math.exp(-6.5 * dt);
         this.camera.position.lerp(this.cameraGoalPos, alpha);
         this.controls.target.lerp(this.cameraGoalTarget, alpha);
@@ -4176,22 +5035,7 @@ export class House3DEngine {
 
       // Smooth Exploded BIM view damping (Stage 05) — works on both real CadFabric GLB and procedural groups
       if (Math.abs(this.explodedCurrent - this.explodedTarget) > 0.002) {
-        this.explodedCurrent = THREE.MathUtils.damp(this.explodedCurrent, this.explodedTarget, 6, dt);
-        this.floorGroups.forEach((fg, idx) => {
-          fg.position.y = fg.userData.baseY + idx * 1.9 * this.explodedCurrent;
-        });
-        if (this.roofGroup) {
-          this.roofGroup.position.y =
-            this.roofGroup.userData.baseY + this.floorGroups.length * 1.9 * this.explodedCurrent;
-        }
-        if (this.cadfabricGlbGroup?.visible) {
-          this.cadfabricGlbGroup.traverse((obj) => {
-            if (obj.isMesh && obj.userData?.isCfPart) {
-              const idx = obj.userData.effStoreyIndex ?? obj.userData.storeyIndex ?? 0;
-              obj.position.y = (obj.userData.baseY || 0) + idx * 1.65 * this.explodedCurrent;
-            }
-          });
-        }
+        this._applyExplodedOffset(THREE.MathUtils.damp(this.explodedCurrent, this.explodedTarget, 6, dt));
       }
 
       // Section cut plane position
@@ -4209,24 +5053,35 @@ export class House3DEngine {
         this.scanPlane.material.opacity = 0.42;
       }
 
-      // 10-Step AI Build Animation
+      // 10-Step AI Build Animation / Smooth Sovereign GLB Reveal
       if (this.buildAnimActive) {
-        this.buildAnimElapsed += dt * this.buildSpeed;
-        this.buildProgress = Math.min(1, this.buildAnimElapsed / this.buildAnimDuration);
-        this._applyBuildProgressVisuals(this.buildProgress);
-        if (typeof this.onBuildProgress === 'function') {
-          this.onBuildProgress(this.buildProgress);
-        }
-        if (this.buildProgress >= 1) {
-          this.buildAnimActive = false;
-          this._clayRevealed = true;
-          if (this._lastState) {
-            this._applyMaterials(this._lastState);
-            this._applyStageVisibility(this._lastState);
+        const animDt = Math.min(0.036, dt);
+        if (this._sovereignBuildMode && !this.glbLoadedReady) {
+          this.buildProgress = Math.min(0.04, this.buildProgress);
+          this._applyBuildProgressVisuals(this.buildProgress);
+        } else {
+          this.buildAnimElapsed += animDt * this.buildSpeed;
+          this.buildProgress = Math.min(1, this.buildAnimElapsed / this.buildAnimDuration);
+          this._applyBuildProgressVisuals(this.buildProgress);
+          if (typeof this.onBuildProgress === 'function') {
+            this.onBuildProgress(this.buildProgress);
           }
-          this._applyBuildProgressVisuals(1);
-          if (typeof this.onBuildComplete === 'function') {
-            this.onBuildComplete();
+          if (this.buildProgress >= 1) {
+            this.buildAnimActive = false;
+            this._clayRevealed = true;
+            this.buildClipPlane.constant = 100;
+            if (this.scanPlane) this.scanPlane.visible = false;
+            if (this._sovereignBuildMode) {
+              this._resetSovereignAssemblyTransforms();
+            }
+            if (this._lastState) {
+              this._applyMaterials(this._lastState);
+              this._applyStageVisibility(this._lastState);
+            }
+            this._applyBuildProgressVisuals(1);
+            if (typeof this.onBuildComplete === 'function') {
+              this.onBuildComplete();
+            }
           }
         }
       }
@@ -4250,7 +5105,9 @@ export class House3DEngine {
       }
 
       // Full 360° turntable in Stage 02/05 OR gentle front-facade ±16° sway in Stage 03
-      if (this.orbit360 && !this.cameraGoalPos && !isSoftwareGl) {
+      if (walkActive) {
+        this.walkthrough.update(dt);
+      } else if (this.orbit360 && !this.cameraGoalPos && !isSoftwareGl) {
         _vec3A.subVectors(this.camera.position, this.controls.target);
         _vec3A.applyAxisAngle(_orbitAxisY, 0.36 * dt);
         this.camera.position.copy(this.controls.target).add(_vec3A);
@@ -4269,7 +5126,7 @@ export class House3DEngine {
         this.camera.position.copy(this._stage3OrbitTarget).add(_vec3A);
       }
 
-      this.controls.update();
+      if (!walkActive) this.controls.update();
       this.renderer.render(this.scene, this.camera);
 
       if (
@@ -4287,7 +5144,15 @@ export class House3DEngine {
   }
 
   dispose() {
+    this.walkthrough?.dispose();
+    this.walkthrough = null;
     this.disposed = true;
+    this._hideStudioAiCursor();
+    if (this._studioAiCursorEl?.parentNode) {
+      this._studioAiCursorEl.parentNode.removeChild(this._studioAiCursorEl);
+    }
+    this._studioAiCursorEl = null;
+    this._clearSovereignSketchGroup();
     window.cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
     this.resizeObserver?.disconnect();
@@ -4301,6 +5166,8 @@ export class House3DEngine {
     this._clearGroup(this.rootGroup);
     if (this.structureRoot) this._clearGroup(this.structureRoot);
     if (this.mepRoot) this._clearGroup(this.mepRoot);
+    this._clearSovereignSketchGroup?.();
+    this._cfGlbModelRoot = null;
     if (this.cadfabricGlbGroup) {
       setCadFabricGlbXray(this.cadfabricGlbGroup, false);
       this._clearGroup(this.cadfabricGlbGroup);

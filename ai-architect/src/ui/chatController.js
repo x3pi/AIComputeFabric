@@ -257,11 +257,42 @@ export function initChatController(els, showcaseController, onStartDesign) {
           msg.attachments && msg.attachments.length > 0
             ? `<div class="chat-msg-attachments">
                 ${msg.attachments
-                  .map((file) =>
-                    file.kind === 'image' && file.previewUrl
-                      ? `<img src="${file.previewUrl}" alt="${escapeHtml(file.name)}" class="chat-msg-thumb" />`
-                      : `<span class="context-tag" style="font-size:11px">${escapeHtml(file.name)}</span>`
-                  )
+                  .map((file) => {
+                    if (file.kind === 'image' && (file.previewUrl || file.fullUrl || file.url)) {
+                      const imgSrc = file.previewUrl || file.fullUrl || file.url;
+                      const href = file.fullUrl || file.url || imgSrc;
+                      const label = file.roleLabel || file.name || 'Ảnh mẫu';
+                      return `<a class="chat-ref-thumb-card" href="${escapeHtml(href)}" target="_blank" rel="noopener" title="${escapeHtml(label)}">
+                        <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(label)}" class="chat-msg-thumb" loading="lazy" />
+                        <span class="chat-ref-thumb-caption">${escapeHtml(label)}</span>
+                      </a>`;
+                    }
+                    return `<span class="context-tag" style="font-size:11px">${escapeHtml(file.name)}</span>`;
+                  })
+                  .join('')}
+              </div>`
+            : '';
+
+        const mediaCardsHtml =
+          Array.isArray(msg.mediaCards) && msg.mediaCards.length > 0
+            ? `<div class="chat-media-cards-grid">
+                ${msg.mediaCards
+                  .filter((mc) => mc && (mc.thumbUrl || mc.url))
+                  .map((mc) => {
+                    const href = mc.url || mc.thumbUrl;
+                    const src = mc.thumbUrl || mc.url;
+                    const isPlan =
+                      mc.kind === 'plan2d' ||
+                      /mặt bằng 2d|floorplan|concept_2d/i.test(String(mc.title || '')) ||
+                      String(src).startsWith('data:image/png');
+                    return `<a class="chat-media-card ${isPlan ? 'is-plan' : ''}" href="${escapeHtml(href)}" target="_blank" rel="noopener">
+                      <img src="${escapeHtml(src)}" alt="${escapeHtml(mc.title || 'Kết quả Sovereign Studio')}" loading="lazy" />
+                      <div class="chat-media-card-meta">
+                        <strong>${escapeHtml(mc.title || 'Xem ảnh đầy đủ')}</strong>
+                        ${mc.subtitle ? `<span>${escapeHtml(mc.subtitle)}</span>` : ''}
+                      </div>
+                    </a>`;
+                  })
                   .join('')}
               </div>`
             : '';
@@ -681,6 +712,7 @@ export function initChatController(els, showcaseController, onStartDesign) {
                       } ${isResolved ? 'is-locked' : ''}"
                       data-chat-action="${escapeHtml(btn.actionType)}"
                       data-option-id="${escapeHtml(btn.id || '')}"
+                      data-value="${escapeHtml(btn.value || '')}"
                       data-source-msg="${msg.id}"
                       ${isResolved ? 'disabled' : ''}
                     >
@@ -729,11 +761,21 @@ export function initChatController(els, showcaseController, onStartDesign) {
           ? `<div class="chat-receipt-line">${escapeHtml(sanitizeVisibleBrandText(msg.metaLine))}</div>`
           : '';
 
+        const badgeHtml =
+          !isUser && msg.badge
+            ? `<div class="chat-msg-badge">${escapeHtml(sanitizeVisibleBrandText(msg.badge))}</div>`
+            : '';
+        const formattedBodyHtml = escapeHtml(sanitizeVisibleBrandText(msg.text))
+          .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+          .replaceAll('\n', '<br />');
+
         return `
           <article class="chat-msg ${isUser ? 'chat-msg-user' : 'chat-msg-assistant'} ${isResolved ? 'is-resolved' : ''}" data-msg-id="${msg.id}">
-            <div class="chat-msg-body">${escapeHtml(sanitizeVisibleBrandText(msg.text)).replaceAll('\n', '<br />')}</div>
+            ${badgeHtml}
+            <div class="chat-msg-body">${formattedBodyHtml}</div>
             ${attachmentsHtml}
             ${comparisonTableHtml}
+            ${mediaCardsHtml}
             ${quickPillsHtml}
             ${choiceButtonsHtml}
             ${templatePickerHtml}
@@ -784,25 +826,108 @@ export function initChatController(els, showcaseController, onStartDesign) {
   let lastSubmitSig = '';
   let lastSubmitAt = 0;
 
+  const inferReferenceRole = (fileName, idx) => {
+    const fn = String(fileName || '').toLowerCase();
+    if (/ngoai|facade|ext|front|mat_tien|mattien/.test(fn)) return 'exterior';
+    if (/noi|int|living|kitchen|phong|bep/.test(fn)) return 'interior';
+    if (/mat_bang|matbang|plan|cutaway|iso|3d_cut|mb/.test(fn)) return 'floorplan_cutaway';
+    if (idx === 0) return 'exterior';
+    if (idx === 1) return 'interior';
+    if (idx === 2) return 'floorplan_cutaway';
+    return 'reference';
+  };
+
+  const encodeImageFileToJpegDataUrl = async (file, maxDim = 1440, quality = 0.85) => {
+    if (!file) return null;
+    try {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, maxDim / Math.max(bitmap.width || 1, bitmap.height || 1));
+      const w = Math.max(32, Math.round((bitmap.width || 1) * scale));
+      const h = Math.max(32, Math.round((bitmap.height || 1) * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(bitmap, 0, 0, w, h);
+        bitmap.close?.();
+        return canvas.toDataURL('image/jpeg', quality);
+      }
+      bitmap.close?.();
+    } catch {
+      // fallback to FileReader
+    }
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(file);
+    });
+  };
+
   const handleFiles = (fileList) => {
     setNotice('');
     const { validFiles, rejectedNames } = uploadService.validateFiles(fileList);
     if (validFiles.length > 0) {
       architectStore.addAttachments(validFiles);
-      const imageItem = validFiles.find((f) => f.kind === 'image' && f.file);
-      if (imageItem) {
-        setNotice('Đang phân tích cục bộ phong cách & chi tiết kiến trúc từ ảnh...');
-        analyzeUploadedReferenceTemplate(imageItem.file, architectStore.getState().requirements)
+      const addedItems = architectStore.getState().attachments.slice(-validFiles.length);
+      const existingRefCount = architectStore.getUploadedReferenceImages().length;
+      const imagePairs = validFiles
+        .map((vf, idx) => {
+          const att = addedItems[idx];
+          const fileObj = att?.file || (vf instanceof File ? vf : null);
+          const isImage = att?.kind === 'image' || String(vf?.type || '').startsWith('image/');
+          return { vf, att, fileObj, isImage, idx: existingRefCount + idx };
+        })
+        .filter((pair) => pair.isImage && pair.fileObj);
+
+      if (imagePairs.length > 0) {
+        setNotice(
+          imagePairs.length > 1
+            ? `Đang mã hóa ${imagePairs.length} ảnh tham khảo & phân tích phong cách kiến trúc...`
+            : 'Đang phân tích cục bộ phong cách & chi tiết kiến trúc từ ảnh...'
+        );
+        Promise.all(
+          imagePairs.map(async ({ att, fileObj, idx }) => {
+            const dataUrl = await encodeImageFileToJpegDataUrl(fileObj);
+            if (!dataUrl) return null;
+            return {
+              id: att?.id || `${Date.now()}-${idx}`,
+              name: fileObj.name,
+              role: inferReferenceRole(fileObj.name, idx),
+              mimeType: 'image/jpeg',
+              size: fileObj.size,
+              dataUrl,
+            };
+          })
+        )
+          .then((encoded) => {
+            const clean = encoded.filter(Boolean);
+            if (clean.length > 0) {
+              architectStore.appendUploadedReferenceImages(clean);
+            }
+          })
+          .catch(() => {});
+
+        const primaryFile = imagePairs[0].fileObj;
+        analyzeUploadedReferenceTemplate(primaryFile, architectStore.getState().requirements)
           .then((customTpl) => {
             if (!customTpl) return;
             architectStore.applyUploadedDesignTemplate(customTpl);
+            const totalRefs = Math.max(imagePairs.length, architectStore.getUploadedReferenceImages().length);
             const styleLbl = customTpl.style || 'Hiện đại';
             const elsTxt = (customTpl.customFacadeSpec?.detectedElementsVi || []).slice(0, 3).join(', ');
-            setNotice(
-              elsTxt
-                ? `Đã nhận diện cục bộ: ${styleLbl} (${elsTxt})`
-                : `Đã phân tích cục bộ phong cách ${styleLbl} từ ảnh tham khảo.`
-            );
+            if (totalRefs >= 2) {
+              setNotice(
+                `Đã nhận ${totalRefs} ảnh tham khảo (Ngoại thất · Nội thất · Mặt bằng cắt 3D) · ${styleLbl} — sẵn sàng gửi đồng bộ lên AI Architect!`
+              );
+            } else {
+              setNotice(
+                elsTxt
+                  ? `Đã nhận diện cục bộ: ${styleLbl} (${elsTxt})`
+                  : `Đã phân tích cục bộ phong cách ${styleLbl} từ ảnh tham khảo.`
+              );
+            }
           })
           .catch(() => {});
       }
@@ -835,6 +960,31 @@ export function initChatController(els, showcaseController, onStartDesign) {
 
     isSubmitting = true;
     try {
+      if (preState.feasibilityGate?.consultationActive && !preState.feasibilityGate?.approved && liveValue.trim()) {
+        const msgText = liveValue.trim();
+        architectStore.addUserMessage(msgText);
+        architectStore.appendConsultationUserTurn(msgText);
+        architectStore.setPrompt('');
+        els.chatTextarea.value = '';
+        autoResizeTextarea();
+        lastSubmitSig = submitSig;
+        lastSubmitAt = now;
+        aiStageRunner.runConsultation2DTurn(msgText);
+        return;
+      }
+
+      if (preState.feasibilityGate?.awaitingRevisionText && liveValue.trim()) {
+        const revText = liveValue.trim();
+        architectStore.addUserMessage(revText);
+        architectStore.applyFeasibilityRevisionNotes(revText);
+        architectStore.setPrompt('');
+        els.chatTextarea.value = '';
+        autoResizeTextarea();
+        lastSubmitSig = submitSig;
+        lastSubmitAt = now;
+        return;
+      }
+
       const hadPen = Boolean(preState.studio?.penAnnotation);
       const activePart = preState.studio?.selectedPart || 'facade';
 
@@ -877,15 +1027,51 @@ export function initChatController(els, showcaseController, onStartDesign) {
             rev: preState.cadfabric.rev || 'rev1',
             message: liveValue.trim(),
             stageId: preState.currentStage,
+            targetGuid: preState.studio?.selectedIfcElement?.globalId || null,
+            executionMode: 'auto',
           })
           .then((res) => {
+            if (res?.requiresConfirm && res?.txUid) {
+              const replyText = res?.replyVi || 'Đề xuất thay đổi trọng yếu (chưa ghi vào mô hình).';
+              const actionButtons = [
+                {
+                  id: res.txUid,
+                  label: 'Xác nhận Áp dụng (Apply → IFC4)',
+                  actionType: 'cf-tx-apply',
+                  highlight: true,
+                },
+                {
+                  id: res.txUid,
+                  label: 'Hủy Preview',
+                  actionType: 'cf-tx-cancel',
+                },
+              ];
+              if (pendingMsg?.id) {
+                architectStore.updateMessage(pendingMsg.id, {
+                  text: replyText,
+                  badge: 'AI Architect · Preview',
+                  actionButtons,
+                });
+              } else {
+                architectStore.addAssistantMessage(replyText, {
+                  badge: 'AI Architect · Preview',
+                  actionButtons,
+                });
+              }
+              return;
+            }
+
             const hasMutation =
               !res?.isQuestion &&
               ((res?.diffSummary?.length || 0) > 0 ||
                 (res?.appliedOps?.length || 0) > 0 ||
+                Boolean(res?.applied) ||
                 Boolean(res?.createdRevision));
             if (res?.bundle && hasMutation) {
               architectStore.syncCadFabricMutation(res.bundle);
+            }
+            if (hasMutation) {
+              window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
             }
             if (res?.createdRevision) {
               window.dispatchEvent(new CustomEvent('cadfabric:revisions-changed'));
@@ -893,14 +1079,20 @@ export function initChatController(els, showcaseController, onStartDesign) {
             const replyText =
               res?.replyVi || 'Đã xử lý yêu cầu trên mô hình OpenBIM AI Architect.';
             const badgeText = res?.ok === false ? 'AI Architect · Khóa BIM' : 'AI Architect';
+            const undoButtons =
+              res?.ok !== false && hasMutation && res?.txUid
+                ? [{ id: res.txUid, label: 'Hoàn tác (Undo)', actionType: 'cf-history-undo' }]
+                : [];
             if (pendingMsg?.id) {
               architectStore.updateMessage(pendingMsg.id, {
                 text: replyText,
                 badge: badgeText,
+                ...(undoButtons.length ? { actionButtons: undoButtons } : {}),
               });
             } else {
               architectStore.addAssistantMessage(replyText, {
                 badge: badgeText,
+                ...(undoButtons.length ? { actionButtons: undoButtons } : {}),
               });
             }
             if (res?.ok !== false && hasMutation) {

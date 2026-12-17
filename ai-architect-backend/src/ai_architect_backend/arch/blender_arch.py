@@ -2421,7 +2421,11 @@ def render_all_views(spec: dict, renders_dir: str, blend_out: str, samples: int 
             os.makedirs(aa_dir, exist_ok=True)
             standalone_glb_out = os.path.join(aa_dir, "building_standalone.glb")
             bpy.ops.export_scene.gltf(filepath=standalone_glb_out, export_format="GLB", export_apply=True)
+            import walk_tags
+            walk_tags.annotate_glb_file(standalone_glb_out, spec=spec)
         bpy.ops.export_scene.gltf(filepath=full_glb_out, export_format="GLB", export_apply=True)
+        import walk_tags
+        walk_tags.annotate_glb_file(full_glb_out, spec=spec)
     return out_files
 
 

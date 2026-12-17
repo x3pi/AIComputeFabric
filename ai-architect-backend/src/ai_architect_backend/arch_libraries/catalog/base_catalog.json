@@ -1050,6 +1050,54 @@
       "scope_default": "owner_loose_furniture",
       "price_vnd_demo": 7800000,
       "bundled_glb": "furn_bedroom_desk_1200.glb"
+    },
+    "FURN-BED-QUEEN-1600": {
+      "id": "FURN-BED-QUEEN-1600",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Giường ngủ đôi Queen gỗ sồi 1600x2000mm bọc đầu giường",
+      "bbox_mm": [
+        1600,
+        2000,
+        950
+      ],
+      "clearance_front_mm": 550,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 15500000
+    },
+    "FURN-BED-SINGLE-1200": {
+      "id": "FURN-BED-SINGLE-1200",
+      "category": "furniture_loose",
+      "ifc_class": "IfcFurniture",
+      "name": "Giường đơn gỗ sồi 1200x2000mm",
+      "bbox_mm": [
+        1200,
+        2000,
+        900
+      ],
+      "clearance_front_mm": 500,
+      "unit": "bộ",
+      "status": "VERIFIED",
+      "scope_default": "owner_loose_furniture",
+      "price_vnd_demo": 11200000
+    },
+    "FURN-WARDROBE-1600": {
+      "id": "FURN-WARDROBE-1600",
+      "category": "millwork_builtin",
+      "ifc_class": "IfcFurniture",
+      "name": "Tủ quần áo cánh lùa 1600x600x2400mm",
+      "bbox_mm": [
+        1600,
+        600,
+        2400
+      ],
+      "clearance_front_mm": 600,
+      "unit": "hệ",
+      "status": "VERIFIED",
+      "scope_default": "contractor_or_owner_supply",
+      "price_vnd_demo": 14800000
     }
   }
 }

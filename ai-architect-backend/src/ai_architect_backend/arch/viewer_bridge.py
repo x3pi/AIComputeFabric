@@ -443,6 +443,8 @@ def export_glb_and_element_map(ifc_path: str, spec: dict, est_data: dict, out_gl
     gltf.set_binary_blob(bytes(blob))
     os.makedirs(os.path.dirname(os.path.abspath(out_glb_path)), exist_ok=True)
     gltf.save_binary(out_glb_path)
+    from . import walk_tags
+    walk_tags.annotate_glb_file(out_glb_path, spec=spec)
 
     with open(out_map_path, "w", encoding="utf-8") as fm:
         json.dump({"project_id": spec["project_id"], "elements": element_map}, fm, ensure_ascii=False, indent=2)

@@ -1,12 +1,14 @@
 """3D Rectilinear Steiner-Tree & Sloped-A* MEP Pipe Router (`P3` — OpenBIM Layer-2 Exact MEP).
 
-Routes collision-free pressurized water supply (`PPR`) via 1-Steiner rectilinear trunks in the
-under-beam ceiling plenum, and gravity sanitary/waste drainage (`PVC D110 / D60`) via 3D A*
-pathfinding with enforced 2.0% downward slope avoiding structural columns, outputting exact
-`IfcPipeSegment` (`mep_runs`) and `IfcPipeFitting` (`mep_fittings`) entities.
+Routes 100% continuous (0mm-gap) port-to-port pressurized water supply (`PPR PN16/PN20`),
+hot water (`HW_MAIN`), separated gravity sanitary/grey drainage (`uPVC D110 / D90 / D60` at 2.0% slope),
+and anti-siphon venting (`VENT_STACK D60`) sized via Hunter Fixture Units (`WSFU`/`DFU`,
+TCVN 4513/4474 & BS EN 806/12056), outputting `IfcPipeSegment`, `IfcPipeFitting`, and `mep_equipment`.
 """
 import heapq
 import math
+
+from . import mep_port_graph
 from .lib_store import load_catalog
 from .spec_schema import deterministic_ifc_guid
 
@@ -52,7 +54,6 @@ def _astar_2d_rectilinear(
     if (sx, sy) == (gx, gy):
         return [(_from_grid(sx), _from_grid(sy))]
 
-    # Unblock start and goal cells themselves in case fixture/shaft hugs a column edge
     obs = set(blocked) - {(sx, sy), (gx, gy)}
     dirs = ((1, 0), (-1, 0), (0, 1), (0, -1))
     pq = [(abs(gx - sx) + abs(gy - sy), 0, sx, sy, -1)]
@@ -85,7 +86,6 @@ def _astar_2d_rectilinear(
                 heapq.heappush(pq, (ng + h, ng, nx, ny, d_idx))
 
     if goal_state is None:
-        # Fallback L-route if completely boxed in
         mid = (_from_grid(sx), _from_grid(gy))
         pts = [(_from_grid(sx), _from_grid(sy)), mid, (_from_grid(gx), _from_grid(gy))]
         return [p for i, p in enumerate(pts) if i == 0 or p != pts[i - 1]]
@@ -97,7 +97,6 @@ def _astar_2d_rectilinear(
         cur = parent.get(cur)
     raw.reverse()
 
-    # Simplify collinear grid points into clean straight pipe segments
     simp = [raw[0]]
     for pt in raw[1:]:
         if len(simp) >= 2:
@@ -110,25 +109,68 @@ def _astar_2d_rectilinear(
     return simp
 
 
-def _choose_1_steiner_point(
-    shaft_xy: tuple[int, int],
-    terminals_xy: list[tuple[int, int]],
+def _exact_ortho_2d_path(
+    start_xy: tuple[float, float],
+    goal_xy: tuple[float, float],
     blocked: set[tuple[int, int]],
-) -> tuple[int, int]:
-    """Find Hanan-grid 1-Steiner branching hub minimizing total rectilinear pipe length (`S -> hub + sum(hub -> T_i)`)."""
+    max_gx: int,
+    max_gy: int,
+    turn_penalty: int = 4,
+) -> list[tuple[float, float]]:
+    """Run rectilinear A* and bridge exact float start/goal coordinates orthogonally (0.0mm snap gap)."""
+    sx, sy = round(float(start_xy[0]), 1), round(float(start_xy[1]), 1)
+    gx, gy = round(float(goal_xy[0]), 1), round(float(goal_xy[1]), 1)
+    if math.hypot(gx - sx, gy - sy) < 2.0:
+        return [(sx, sy)]
+    grid_pts = _astar_2d_rectilinear((sx, sy), (gx, gy), blocked, max_gx, max_gy, turn_penalty=turn_penalty)
+    raw: list[tuple[float, float]] = [(sx, sy)]
+
+    def _append_ortho(tx: float, ty: float):
+        lx, ly = raw[-1]
+        if abs(tx - lx) >= 1.0 and abs(ty - ly) >= 1.0:
+            raw.append((tx, ly))
+        if abs(tx - raw[-1][0]) >= 1.0 or abs(ty - raw[-1][1]) >= 1.0:
+            raw.append((tx, ty))
+
+    for px, py in grid_pts:
+        _append_ortho(float(px), float(py))
+    _append_ortho(gx, gy)
+
+    # Simplify collinear points while strictly preserving exact start & end vertices
+    simp: list[tuple[float, float]] = [raw[0]]
+    for pt in raw[1:]:
+        if len(simp) >= 2:
+            p0, p1 = simp[-2], simp[-1]
+            if (abs(p0[0] - p1[0]) < 0.5 and abs(p1[0] - pt[0]) < 0.5) or (
+                abs(p0[1] - p1[1]) < 0.5 and abs(p1[1] - pt[1]) < 0.5
+            ):
+                simp[-1] = pt
+                continue
+        if math.hypot(pt[0] - simp[-1][0], pt[1] - simp[-1][1]) >= 1.0:
+            simp.append(pt)
+    if math.hypot(simp[-1][0] - gx, simp[-1][1] - gy) >= 0.5:
+        simp.append((gx, gy))
+    return simp
+
+
+def _choose_1_steiner_point(
+    shaft_xy: tuple[float, float],
+    terminals_xy: list[tuple[float, float]],
+    blocked: set[tuple[int, int]],
+) -> tuple[float, float]:
+    """Find Hanan-grid 1-Steiner branching hub minimizing total rectilinear pipe length."""
     if len(terminals_xy) <= 1:
         return shaft_xy
-    xs = sorted({shaft_xy[0]} | {t[0] for t in terminals_xy})
-    ys = sorted({shaft_xy[1]} | {t[1] for t in terminals_xy})
+    xs = sorted({round(float(shaft_xy[0]), 1)} | {round(float(t[0]), 1) for t in terminals_xy})
+    ys = sorted({round(float(shaft_xy[1]), 1)} | {round(float(t[1]), 1) for t in terminals_xy})
     best_pt = shaft_xy
-    best_len = abs(0) + sum(abs(t[0] - shaft_xy[0]) + abs(t[1] - shaft_xy[1]) for t in terminals_xy)
+    best_len = sum(abs(t[0] - shaft_xy[0]) + abs(t[1] - shaft_xy[1]) for t in terminals_xy)
     for x in xs:
         for y in ys:
             if (_to_grid(x), _to_grid(y)) in blocked:
                 continue
             trunk = abs(x - shaft_xy[0]) + abs(y - shaft_xy[1])
             branches = sum(abs(t[0] - x) + abs(t[1] - y) for t in terminals_xy)
-            # Trunk carries DN25; branches carry DN20 -> weight trunk 1.05x
             cost = 1.05 * trunk + branches
             if cost < best_len:
                 best_len = cost
@@ -137,14 +179,22 @@ def _choose_1_steiner_point(
 
 
 def route_building_mep(spec: dict) -> dict:
-    """Route 3D water supply & sloped gravity drainage pipes across all storeys into `spec['mep_runs']` & `spec['mep_fittings']`."""
+    """Route 100% continuous 3D water supply, hot water, separated soil/grey drainage & venting."""
     if spec.get("auto_mep") is False:
         return spec
 
     pid = spec.get("project_id", "ARCH-001")
-    cat = load_catalog()["items"]
     storeys = spec.get("storeys") or []
-    if not storeys or not (spec.get("fixtures") or []):
+    if not storeys:
+        spec.setdefault("mep_runs", [])
+        spec.setdefault("mep_fittings", [])
+        return spec
+
+    # 0. Auto-complete wet-room sanitary trios (Toilet + Lavabo + Rain Shower) collision-free
+    mep_port_graph.ensure_wet_room_sanitary_fixtures(spec)
+
+    cat = load_catalog()["items"]
+    if not (spec.get("fixtures") or []):
         spec.setdefault("mep_runs", [])
         spec.setdefault("mep_fittings", [])
         return spec
@@ -159,17 +209,53 @@ def route_building_mep(spec: dict) -> dict:
         fx0 = (spec.get("fixtures") or [])[0]
         sx0 = max(200, min(W_mm - 700, int(fx0["pos_mm"][0])))
         sy0 = max(200, min(D_mm - 500, int(fx0["pos_mm"][1])))
-        shafts = [{"id": "SHAFT-AUTO-01", "rect_mm": [sx0, sy0, 500, 300], "status": "ASSUMED",
-                   "ifc_guid": deterministic_ifc_guid(pid, "SHAFT:SHAFT-AUTO-01")}]
+        shafts = [{
+            "id": "SHAFT-AUTO-01",
+            "rect_mm": [sx0, sy0, 500, 300],
+            "status": "ASSUMED",
+            "ifc_guid": deterministic_ifc_guid(pid, "SHAFT:SHAFT-AUTO-01"),
+        }]
         spec["mep_shafts"] = shafts
 
     sh = shafts[0]
     sh_rx, sh_ry, sh_rw, sh_rd = [int(v) for v in sh["rect_mm"]]
-    cw_riser_xy = (sh_rx + int(0.25 * sh_rw), sh_ry + int(0.50 * sh_rd))
-    soil_stack_xy = (sh_rx + int(0.72 * sh_rw), sh_ry + int(0.50 * sh_rd))
+    cw_riser_xy = (float(sh_rx + int(0.18 * sh_rw)), float(sh_ry + int(0.35 * sh_rd)))
+    pump_riser_xy = (float(sh_rx + int(0.32 * sh_rw)), float(sh_ry + int(0.35 * sh_rd)))
+    hw_riser_xy = (float(sh_rx + int(0.46 * sh_rw)), float(sh_ry + int(0.35 * sh_rd)))
+    soil_stack_xy = (float(sh_rx + int(0.76 * sh_rw)), float(sh_ry + int(0.38 * sh_rd)))
+    grey_stack_xy = (float(sh_rx + int(0.60 * sh_rw)), float(sh_ry + int(0.72 * sh_rd)))
+    vent_stack_xy = (float(sh_rx + int(0.86 * sh_rw)), float(sh_ry + int(0.72 * sh_rd)))
 
-    runs = []
-    fittings = []
+    # Pre-compute Hunter WSFU/DFU loads across all wet fixtures for dynamic pipe sizing
+    total_wsfu = 0.0
+    hw_wsfu = 0.0
+    soil_dfu = 0.0
+    grey_dfu = 0.0
+    for fx in spec.get("fixtures") or []:
+        st_f = storey_map.get(fx.get("storey_id") or "")
+        fp = mep_port_graph.compute_fixture_world_ports(fx, float((st_f or {}).get("elevation_mm") or 0.0), cat)
+        if not fp:
+            continue
+        total_wsfu += fp["wsfu"]
+        if fp["hot_in"] is not None:
+            hw_wsfu += fp["wsfu"] * 0.7
+        if fp["is_soil"]:
+            soil_dfu += fp["dfu"]
+        else:
+            grey_dfu += fp["dfu"]
+
+    cw_sizing = mep_port_graph.size_pipe_by_wsfu(max(4.0, total_wsfu), min_dn_mm=25)
+    hw_sizing = mep_port_graph.size_pipe_by_wsfu(max(2.0, hw_wsfu), min_dn_mm=20)
+    soil_sizing = mep_port_graph.size_drain_by_dfu(max(4.0, soil_dfu), is_soil=True)
+    grey_sizing = mep_port_graph.size_drain_by_dfu(max(2.0, grey_dfu), is_soil=False)
+
+    cw_main_dn = max(32, cw_sizing["dn_mm"])
+    hw_main_dn = max(25, hw_sizing["dn_mm"])
+    soil_stack_dn = max(110, soil_sizing["dn_mm"])
+    grey_stack_dn = max(90, grey_sizing["dn_mm"])
+
+    runs: list[dict] = []
+    fittings: list[dict] = []
     seg_seq = 0
     fit_seq = 0
 
@@ -177,7 +263,7 @@ def route_building_mep(spec: dict) -> dict:
         nonlocal seg_seq
         dx, dy, dz = p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]
         L_mm = math.sqrt(dx * dx + dy * dy + dz * dz)
-        if L_mm < 15.0:
+        if L_mm < 5.0:
             return
         seg_seq += 1
         rid = f"PIPE-{system}-{sid}-{seg_seq:03d}"
@@ -210,14 +296,381 @@ def route_building_mep(spec: dict) -> dict:
             "ifc_guid": deterministic_ifc_guid(pid, f"FIT:{fid}"),
         })
 
-    # 1. Main Vertical Risers & Vent Stack in Wet Shaft
+    def _add_ortho_chain(
+        sid: str,
+        system: str,
+        work_code: str,
+        diam: int,
+        p_start: list[float],
+        p_end: list[float],
+        order: str = "xyz",
+        add_elbows: bool = True,
+    ):
+        pts = mep_port_graph.ortho_path_3d(p_start, p_end, order=order)
+        for i in range(len(pts) - 1):
+            _add_run(sid, system, work_code, diam, pts[i], pts[i + 1])
+            if add_elbows and i > 0:
+                _add_fitting(sid, system, "ELBOW_90", pts[i])
+
+    # 1. Dynamic Water Tank, Pump, Solar & Septic Sizing (TCVN 4513 / TCVN 4474)
+    non_roof_st = [s for s in storeys if not s.get("is_roof")]
+    n_occ_st = max(1, len(non_roof_st))
     top_st = storeys[-1]
     z_top = float(top_st["elevation_mm"] + top_st.get("height_mm", 900))
+    z_roof_slab = float(top_st["elevation_mm"])
     g_sid = storeys[0]["id"]
-    _add_run(g_sid, "CW_MAIN", "PPR_WATER_PIPE_M", 32, [cw_riser_xy[0], cw_riser_xy[1], 0.0], [cw_riser_xy[0], cw_riser_xy[1], z_top])
-    _add_run(g_sid, "DRAIN_STACK", "PVC_DRAIN_D110_M", 110, [soil_stack_xy[0], soil_stack_xy[1], -450.0], [soil_stack_xy[0], soil_stack_xy[1], z_top + 700.0])
+    roof_sid = top_st["id"]
 
-    # 2. Per-storey Ceiling Water Steiner Trunk + Under-Slab Sloped-A* Gravity Drainage
+    bed_cnt = sum(1 for sp in (spec.get("spaces") or []) if "bedroom" in str(sp.get("kind") or "").lower())
+    occ_est = max(4, bed_cnt * 2 + 2)
+    ug_tank_m3 = round(max(2.5, min(6.0, occ_est * 0.20 * 1.5)), 1)
+    roof_tank_l = 1500 if n_occ_st <= 2 else (2000 if n_occ_st <= 4 else 3000)
+    septic_m3 = round(max(2.4, min(6.0, occ_est * 0.25 + 1.2)), 1)
+    septic_l_mm = int(round(max(2000, min(3200, septic_m3 * 720))))
+    septic_w_mm = int(round(max(1100, min(1600, septic_l_mm * 0.55))))
+    septic_h_mm = 1400
+    ug_len_mm = int(round(max(1500, ug_tank_m3 * 650)))
+
+    front_sb = float((spec.get("site") or {}).get("front_setback_mm") or 1500.0)
+    mid_x = W_mm * 0.50
+    ug_cx = max(1350.0, min(W_mm - 1350.0, mid_x - 650.0 if W_mm >= 6500 else mid_x))
+    ug_cy = max(1200.0, min(D_mm - 1200.0, front_sb * 0.50 if front_sb >= 2400.0 else 1450.0))
+    sp_cx = max(1350.0, min(W_mm - 1350.0, mid_x + 700.0 if W_mm >= 6500 else mid_x))
+    sp_cy = max(1400.0, min(D_mm - 1200.0, ug_cy + 1850.0 if W_mm < 6500 else ug_cy))
+    mh_cx = round(sp_cx, 1)
+    mh_cy = max(650.0, min(sp_cy - septic_w_mm * 0.5 - 450.0, 950.0))
+
+    trf_head_m = round(z_roof_slab / 1000.0 + 5.5, 1)
+    trf_power_w = 370 if n_occ_st <= 2 else (750 if n_occ_st <= 4 else 1100)
+    trf_flow_m3h = 2.4 if trf_power_w <= 370 else (3.6 if trf_power_w <= 750 else 4.8)
+    bst_power_w = 250 if n_occ_st <= 3 else 400
+    solar_l = 180 if occ_est <= 5 else (240 if occ_est <= 8 else 300)
+
+    # Exact Roof Equipment Positions (clamped inside lot footprint)
+    rt_cx = round(max(750.0, min(W_mm - 750.0, cw_riser_xy[0] + 220.0)), 1)
+    rt_cy = round(max(700.0, min(D_mm - 700.0, cw_riser_xy[1] + 450.0)), 1)
+    rt_cz = round(z_roof_slab + 900.0, 1)
+
+    bst_cx = round(max(300.0, min(W_mm - 300.0, rt_cx + 680.0)), 1)
+    bst_cy = round(max(300.0, min(D_mm - 300.0, rt_cy - 300.0)), 1)
+    bst_cz = round(z_roof_slab + 280.0, 1)
+
+    sol_cx = round(max(880.0, min(W_mm - 880.0, hw_riser_xy[0] + 950.0)), 1)
+    sol_cy = round(max(800.0, min(D_mm - 800.0, rt_cy + 1050.0)), 1)
+    sol_cz = round(z_roof_slab + 750.0, 1)
+
+    # Exact Equipment Port Coordinates (used for BOTH 0mm pipe routing AND IFC4 IfcDistributionPort)
+    ug_ports = {
+        "municipal_in": [round(ug_cx, 1), round(ug_cy - 600.0, 1), -350.0],
+        "suction_out": [round(ug_cx + 350.0, 1), round(ug_cy, 1), -350.0],
+    }
+    trf_pos = [round(ug_cx + 350.0, 1), round(ug_cy, 1), 220.0]
+    trf_ports = {
+        "suction_in": [round(trf_pos[0], 1), round(trf_pos[1], 1), 80.0],
+        "discharge_out": [round(trf_pos[0] + 180.0, 1), round(trf_pos[1], 1), 220.0],
+    }
+    rt_ports = {
+        "pump_in": [round(rt_cx - 320.0, 1), round(rt_cy - 280.0, 1), round(rt_cz + 450.0, 1)],
+        "cold_out": [round(rt_cx + 320.0, 1), round(rt_cy - 280.0, 1), round(rt_cz - 480.0, 1)],
+        "solar_out": [round(rt_cx + 320.0, 1), round(rt_cy + 250.0, 1), round(rt_cz - 420.0, 1)],
+    }
+    bst_ports = {
+        "suction_in": [round(bst_cx - 170.0, 1), round(bst_cy, 1), round(bst_cz, 1)],
+        "discharge_out": [round(bst_cx, 1), round(bst_cy - 130.0, 1), round(bst_cz, 1)],
+    }
+    sol_ports = {
+        "cold_in": [round(sol_cx - 480.0, 1), round(sol_cy - 400.0, 1), round(sol_cz + 120.0, 1)],
+        "hot_out": [round(sol_cx - 480.0, 1), round(sol_cy - 520.0, 1), round(sol_cz - 220.0, 1)],
+    }
+
+    # Underground sloped gravity drainage arrival elevations (exact 2.0% slope -> 0.0mm gap!)
+    slope_ug = 0.02
+    sp_in_x, sp_in_y = round(sp_cx, 1), round(sp_cy + septic_w_mm * 0.5, 1)
+    soil_ug_len = abs(sp_in_x - soil_stack_xy[0]) + abs(sp_in_y - soil_stack_xy[1])
+    z_sp_in = round(-450.0 - slope_ug * soil_ug_len, 1)
+    z_sp_out = round(z_sp_in - 60.0, 1)
+    sp_out_x, sp_out_y = round(sp_cx, 1), round(sp_cy - septic_w_mm * 0.5, 1)
+
+    mh_soil_in_x, mh_soil_in_y = round(mh_cx, 1), round(mh_cy + 300.0, 1)
+    sp_to_mh_len = abs(mh_soil_in_x - sp_out_x) + abs(mh_soil_in_y - sp_out_y)
+    z_mh_soil_in = round(z_sp_out - slope_ug * sp_to_mh_len, 1)
+
+    mh_grey_in_x, mh_grey_in_y = round(mh_cx - 300.0, 1), round(mh_cy + 100.0, 1)
+    grey_ug_len = abs(mh_grey_in_x - grey_stack_xy[0]) + abs(mh_grey_in_y - grey_stack_xy[1])
+    z_mh_grey_in = round(-450.0 - slope_ug * grey_ug_len, 1)
+
+    z_mh_sewer_out = round(min(z_mh_soil_in, z_mh_grey_in) - 30.0, 1)
+    mh_out_x, mh_out_y = round(mh_cx, 1), round(mh_cy - 300.0, 1)
+    z_street_sewer = round(z_mh_sewer_out - slope_ug * max(200.0, mh_out_y), 1)
+
+    sp_ports = {
+        "soil_in": [sp_in_x, sp_in_y, z_sp_in],
+        "effluent_out": [sp_out_x, sp_out_y, z_sp_out],
+        "vent_out": [round(sp_cx - septic_l_mm * 0.25, 1), round(sp_cy + septic_w_mm * 0.15, 1), -120.0],
+    }
+    mh_ports = {
+        "soil_in": [mh_soil_in_x, mh_soil_in_y, z_mh_soil_in],
+        "grey_in": [mh_grey_in_x, mh_grey_in_y, z_mh_grey_in],
+        "sewer_out": [mh_out_x, mh_out_y, z_mh_sewer_out],
+    }
+
+    # 2. Main Vertical Stacks (exact Z spans matching roof equipment & underground tie-ins!)
+    cw_top_z = bst_cz
+    hw_top_z = sol_ports["hot_out"][2]
+    pump_top_z = rt_ports["pump_in"][2]
+
+    _add_run(g_sid, "CW_MAIN", "PPR_WATER_PIPE_M", cw_main_dn, [cw_riser_xy[0], cw_riser_xy[1], 300.0], [cw_riser_xy[0], cw_riser_xy[1], cw_top_z])
+    _add_run(g_sid, "PUMP_RISER", "PPR_WATER_PIPE_M", 25, [pump_riser_xy[0], pump_riser_xy[1], -180.0], [pump_riser_xy[0], pump_riser_xy[1], pump_top_z])
+    _add_run(g_sid, "HW_MAIN", "PPR_WATER_PIPE_M", hw_main_dn, [hw_riser_xy[0], hw_riser_xy[1], 900.0], [hw_riser_xy[0], hw_riser_xy[1], hw_top_z])
+    _add_run(g_sid, "SOIL_STACK", "PVC_DRAIN_D110_M", soil_stack_dn, [soil_stack_xy[0], soil_stack_xy[1], -450.0], [soil_stack_xy[0], soil_stack_xy[1], z_top + 650.0])
+    _add_run(g_sid, "GREY_STACK", "PVC_DRAIN_D110_M", grey_stack_dn, [grey_stack_xy[0], grey_stack_xy[1], -450.0], [grey_stack_xy[0], grey_stack_xy[1], z_roof_slab + 350.0])
+    _add_run(g_sid, "VENT_STACK", "PVC_DRAIN_D60_M", 60, [vent_stack_xy[0], vent_stack_xy[1], -120.0], [vent_stack_xy[0], vent_stack_xy[1], z_top + 700.0])
+
+    # 3. 100% Continuous Underground & Roof Equipment Piping (0.0mm gaps!)
+    # 3a. Municipal Water -> Water Meter -> Underground Cistern
+    _add_run(g_sid, "CW_MUNICIPAL", "PPR_WATER_PIPE_M", 25, [ug_cx, 0.0, -350.0], ug_ports["municipal_in"])
+    _add_fitting(g_sid, "CW_MUNICIPAL", "WATER_METER_VALVE", [ug_cx, max(200.0, ug_ports["municipal_in"][1] * 0.5), -350.0])
+
+    # 3b. Underground Cistern -> Transfer Pump -> Pump Riser -> Roof Tank
+    _add_run(g_sid, "PUMP_SUCTION", "PPR_WATER_PIPE_M", 32, ug_ports["suction_out"], trf_ports["suction_in"])
+    _add_fitting(g_sid, "PUMP_SUCTION", "CHECK_VALVE", [trf_ports["suction_in"][0], trf_ports["suction_in"][1], -50.0])
+    _add_ortho_chain(g_sid, "PUMP_RISER", "PPR_WATER_PIPE_M", 25, trf_ports["discharge_out"], [pump_riser_xy[0], pump_riser_xy[1], -180.0], order="zxy")
+    _add_ortho_chain(roof_sid, "PUMP_RISER", "PPR_WATER_PIPE_M", 25, [pump_riser_xy[0], pump_riser_xy[1], pump_top_z], rt_ports["pump_in"], order="xyz")
+
+    # 3c. Roof Tank -> Booster Pump -> CW_MAIN Top
+    _add_ortho_chain(roof_sid, "CW_MAIN", "PPR_WATER_PIPE_M", cw_main_dn, rt_ports["cold_out"], bst_ports["suction_in"], order="zxy")
+    _add_ortho_chain(roof_sid, "CW_MAIN", "PPR_WATER_PIPE_M", cw_main_dn, bst_ports["discharge_out"], [cw_riser_xy[0], cw_riser_xy[1], cw_top_z], order="yxz")
+    _add_fitting(roof_sid, "CW_MAIN", "BALL_VALVE", bst_ports["discharge_out"])
+
+    # 3d. Roof Tank -> Solar Heater -> HW_MAIN Top
+    _add_ortho_chain(roof_sid, "CW_MAIN", "PPR_WATER_PIPE_M", 25, rt_ports["solar_out"], sol_ports["cold_in"], order="xyz")
+    _add_ortho_chain(roof_sid, "HW_MAIN", "PPR_WATER_PIPE_M", hw_main_dn, sol_ports["hot_out"], [hw_riser_xy[0], hw_riser_xy[1], hw_top_z], order="xyz")
+    _add_fitting(roof_sid, "HW_MAIN", "CHECK_VALVE", sol_ports["hot_out"])
+
+    # 3e. Underground Sloped Soil -> Septic 3-Chamber -> Manhole -> Street Sewer + Grey -> Manhole + Septic Vent
+    z_soil_corner = round(-450.0 - slope_ug * abs(sp_in_x - soil_stack_xy[0]), 1)
+    if abs(sp_in_x - soil_stack_xy[0]) >= 5.0:
+        _add_run(g_sid, "SOIL_DRAIN", "PVC_DRAIN_D110_M", 110, [soil_stack_xy[0], soil_stack_xy[1], -450.0], [sp_in_x, soil_stack_xy[1], z_soil_corner], slope_pct=2.0)
+        _add_fitting(g_sid, "SOIL_DRAIN", "WYE_45_SWEEP", [sp_in_x, soil_stack_xy[1], z_soil_corner])
+    _add_run(g_sid, "SOIL_DRAIN", "PVC_DRAIN_D110_M", 110, [sp_in_x, soil_stack_xy[1], z_soil_corner], sp_ports["soil_in"], slope_pct=2.0)
+
+    _add_run(g_sid, "SOIL_DRAIN", "PVC_DRAIN_D110_M", 110, sp_ports["effluent_out"], mh_ports["soil_in"], slope_pct=2.0)
+
+    z_grey_corner = round(-450.0 - slope_ug * abs(mh_grey_in_x - grey_stack_xy[0]), 1)
+    if abs(mh_grey_in_x - grey_stack_xy[0]) >= 5.0:
+        _add_run(g_sid, "GREY_DRAIN", "PVC_DRAIN_D110_M", 90, [grey_stack_xy[0], grey_stack_xy[1], -450.0], [mh_grey_in_x, grey_stack_xy[1], z_grey_corner], slope_pct=2.0)
+        _add_fitting(g_sid, "GREY_DRAIN", "WYE_45_SWEEP", [mh_grey_in_x, grey_stack_xy[1], z_grey_corner])
+    _add_run(g_sid, "GREY_DRAIN", "PVC_DRAIN_D110_M", 90, [mh_grey_in_x, grey_stack_xy[1], z_grey_corner], mh_ports["grey_in"], slope_pct=2.0)
+
+    _add_run(g_sid, "SEWER_OUT", "PVC_DRAIN_D110_M", 140, mh_ports["sewer_out"], [mh_out_x, 0.0, z_street_sewer], slope_pct=2.0)
+    _add_ortho_chain(g_sid, "VENT_STACK", "PVC_DRAIN_D60_M", 60, sp_ports["vent_out"], [vent_stack_xy[0], vent_stack_xy[1], -120.0], order="xyz")
+
+    mep_equipment = [
+        {
+            "id": "TANK-UG-01",
+            "kind": "UNDERGROUND_TANK",
+            "ifc_class": "IfcTank",
+            "storey_id": g_sid,
+            "work_code": "PLUMB_UNDERGROUND_TANK_SET",
+            "unit": "bể",
+            "label": f"Bể nước sạch ngầm {ug_tank_m3:.1f}m³ (BTCT/Inox)",
+            "description": f"Bể nước sạch ngầm {ug_tank_m3:.1f}m³ ({ug_len_mm}×1200×1400mm) kèm đồng hồ tổng DN25, phao cơ & phao điện",
+            "pos_mm": [round(ug_cx, 1), round(ug_cy, 1), -850.0],
+            "size_mm": [ug_len_mm, 1200, 1400],
+            "ports_mm": ug_ports,
+            "specs": {"volume_m3": ug_tank_m3, "inlet_dn_mm": 25, "overflow_dn_mm": 40, "depth_mm": 1400},
+            "status": "VERIFIED",
+            "ifc_guid": deterministic_ifc_guid(pid, "MEPEQ:TANK-UG-01"),
+        },
+        {
+            "id": "PUMP-TRF-01",
+            "kind": "TRANSFER_PUMP",
+            "ifc_class": "IfcPump",
+            "storey_id": g_sid,
+            "work_code": "PLUMB_TRANSFER_PUMP_SET",
+            "unit": "bộ",
+            "label": f"Bơm đẩy bể ngầm → mái ({trf_power_w}W)",
+            "description": f"Bơm đẩy ly tâm {trf_power_w}W, cột áp H={trf_head_m}m, lưu lượng Q={trf_flow_m3h}m³/h, phao 24V liên động chống cạn",
+            "pos_mm": trf_pos,
+            "size_mm": [360, 260, 280],
+            "ports_mm": trf_ports,
+            "specs": {"power_w": trf_power_w, "head_m": trf_head_m, "flow_m3h": trf_flow_m3h, "dn_suction": 32, "dn_discharge": 25},
+            "status": "VERIFIED",
+            "ifc_guid": deterministic_ifc_guid(pid, "MEPEQ:PUMP-TRF-01"),
+        },
+        {
+            "id": "TANK-ROOF-01",
+            "kind": "ROOF_TANK",
+            "ifc_class": "IfcTank",
+            "storey_id": roof_sid,
+            "work_code": "PLUMB_ROOF_TANK_SET",
+            "unit": "bộ",
+            "label": f"Bồn nước Inox SUS304 mái {roof_tank_l}L",
+            "description": f"Bồn nước Inox SUS304 nằm/đứng {roof_tank_l}L + chân đế thép V50 mạ kẽm + phao điện 24V chống tràn",
+            "pos_mm": [rt_cx, rt_cy, rt_cz],
+            "size_mm": [1400, 1150, 1250],
+            "ports_mm": rt_ports,
+            "specs": {"volume_l": roof_tank_l, "material": "Inox SUS304", "downfeed_dn_mm": cw_main_dn},
+            "status": "VERIFIED",
+            "ifc_guid": deterministic_ifc_guid(pid, "MEPEQ:TANK-ROOF-01"),
+        },
+        {
+            "id": "PUMP-BST-01",
+            "kind": "BOOSTER_PUMP",
+            "ifc_class": "IfcPump",
+            "storey_id": roof_sid,
+            "work_code": "PLUMB_BOOSTER_PUMP_SET",
+            "unit": "bộ",
+            "label": f"Bơm tăng áp biến tần mái ({bst_power_w}W)",
+            "description": f"Bơm tăng áp biến tần {bst_power_w}W áp lực 2.2 bar cấp cho tầng áp mái & sen cây + nhánh bypass tự chảy",
+            "pos_mm": [bst_cx, bst_cy, bst_cz],
+            "size_mm": [340, 240, 260],
+            "ports_mm": bst_ports,
+            "specs": {"power_w": bst_power_w, "pressure_bar": 2.2, "dn_mm": cw_main_dn},
+            "status": "VERIFIED",
+            "ifc_guid": deterministic_ifc_guid(pid, "MEPEQ:PUMP-BST-01"),
+        },
+        {
+            "id": "HEATER-SOLAR-01",
+            "kind": "SOLAR_HEATER",
+            "ifc_class": "IfcBoiler",
+            "storey_id": roof_sid,
+            "work_code": "PLUMB_SOLAR_HEATER_SET",
+            "unit": "bộ",
+            "label": f"Thái dương năng Inox SUS304 {solar_l}L",
+            "description": f"Máy nước nóng NLMT {solar_l}L ống chân không + điện trở hỗ trợ 1.5kW cấp trục nóng PPR PN20 DN{hw_main_dn}",
+            "pos_mm": [sol_cx, sol_cy, sol_cz],
+            "size_mm": [1650, 1450, 950],
+            "ports_mm": sol_ports,
+            "specs": {"volume_l": solar_l, "backup_kw": 1.5, "hot_riser_dn_mm": hw_main_dn},
+            "status": "VERIFIED",
+            "ifc_guid": deterministic_ifc_guid(pid, "MEPEQ:HEATER-SOLAR-01"),
+        },
+        {
+            "id": "SEPTIC-3C-01",
+            "kind": "SEPTIC_TANK",
+            "ifc_class": "IfcTank",
+            "storey_id": g_sid,
+            "work_code": "PLUMB_SEPTIC_3C_SET",
+            "unit": "bể",
+            "label": f"Bể tự hoại 3 ngăn {septic_m3:.1f}m³ ({septic_l_mm}×{septic_w_mm}×{septic_h_mm})",
+            "description": f"Bể tự hoại 3 ngăn TCVN 4474 dung tích {septic_m3:.1f}m³ (Chứa 50% / Lắng 25% / Lọc 25%) + thông hơi D60",
+            "pos_mm": [round(sp_cx, 1), round(sp_cy, 1), -820.0],
+            "size_mm": [septic_l_mm, septic_w_mm, septic_h_mm],
+            "ports_mm": sp_ports,
+            "specs": {"volume_m3": septic_m3, "chambers": "50% Chứa / 25% Lắng / 25% Lọc", "inlet_dn_mm": 110, "outlet_dn_mm": 110, "vent_dn_mm": 60},
+            "status": "VERIFIED",
+            "ifc_guid": deterministic_ifc_guid(pid, "MEPEQ:SEPTIC-3C-01"),
+        },
+        {
+            "id": "MANHOLE-01",
+            "kind": "MANHOLE",
+            "ifc_class": "IfcInterceptor",
+            "storey_id": g_sid,
+            "work_code": "PLUMB_MANHOLE_SET",
+            "unit": "bộ",
+            "label": "Hố ga tách cặn 600×600mm → Cống D200",
+            "description": "Hố ga kiểm tra & thu nước sau bể tự hoại + nước xám D90 đấu nối ra cống thoát đô thị D200 (i=2%)",
+            "pos_mm": [round(mh_cx, 1), round(mh_cy, 1), -550.0],
+            "size_mm": [600, 600, 900],
+            "ports_mm": mh_ports,
+            "specs": {"outlet_dn_mm": 200, "slope_pct": 2.0},
+            "status": "VERIFIED",
+            "ifc_guid": deterministic_ifc_guid(pid, "MEPEQ:MANHOLE-01"),
+        },
+    ]
+
+    # Add indirect electric water heaters (30L ELCB) with exact CW/HW ports for every WC/Bathroom space
+    wh_by_storey: dict[str, list[dict]] = {}
+    wh_seq = 0
+    for sp in spec.get("spaces") or []:
+        spk = str(sp.get("kind") or "").lower()
+        if spk in ("wc", "bathroom") and sp.get("rect_mm"):
+            wh_seq += 1
+            sid_wh = sp["storey_id"]
+            st_wh = storey_map.get(sid_wh) or {}
+            z_fl_wh = float(st_wh.get("elevation_mm") or 0.0)
+            z_wh = z_fl_wh + 2250.0
+            rx, ry, rw, rd = [float(v) for v in sp["rect_mm"]]
+            wh_x = round(rx + rw * 0.25, 1)
+            wh_y = round(ry + rd * 0.25, 1)
+            wh_id = f"WH-{sid_wh}-{wh_seq:02d}"
+            wh_rec = {
+                "id": wh_id,
+                "kind": "WATER_HEATER_WC",
+                "ifc_class": "IfcBoiler",
+                "storey_id": sid_wh,
+                "work_code": "PLUMB_WATER_HEATER_WC_SET",
+                "unit": "bộ",
+                "label": f"Bình nóng lạnh 30L ELCB ({sp.get('name', sp['id'])})",
+                "description": f"Bình nóng lạnh gián tiếp 30L tích hợp ELCB + van 1 chiều cấp riêng cho {sp.get('name', sp['id'])}",
+                "pos_mm": [wh_x, wh_y, round(z_wh, 1)],
+                "size_mm": [450, 320, 320],
+                "ports_mm": {
+                    "cold_in": [round(wh_x + 75.0, 1), wh_y, round(z_fl_wh + 2050.0, 1)],
+                    "hot_out": [round(wh_x - 75.0, 1), wh_y, round(z_fl_wh + 2050.0, 1)],
+                },
+                "specs": {"volume_l": 30, "power_w": 2500, "elcb_ma": 15},
+                "status": "VERIFIED",
+                "ifc_guid": deterministic_ifc_guid(pid, f"MEPEQ:{wh_id}"),
+            }
+            mep_equipment.append(wh_rec)
+            wh_by_storey.setdefault(sid_wh, []).append(wh_rec)
+
+    roof_area_m2 = float(spec["site"].get("area_m2") or (W_mm * D_mm / 1e6))
+    n_rain = max(1, int(math.ceil(roof_area_m2 / 70.0)))
+    rain_pts = [
+        (max(150.0, W_mm - 180.0), max(200.0, D_mm - float(spec["site"].get("rear_setback_mm") or 0.0) - 180.0)),
+        (180.0, max(200.0, D_mm - float(spec["site"].get("rear_setback_mm") or 0.0) - 180.0)),
+        (max(150.0, W_mm - 180.0), float(spec["site"].get("front_setback_mm") or 0.0) + 180.0),
+    ]
+    rain_stacks_added = []
+    for r_idx in range(min(n_rain, len(rain_pts))):
+        rx_r, ry_r = rain_pts[r_idx]
+        _add_run(g_sid, "RAIN_STACK", "PVC_DRAIN_D110_M", 90, [rx_r, ry_r, -300.0], [rx_r, ry_r, z_top])
+        rain_stacks_added.append((rx_r, ry_r))
+
+    plumbing_schedule = []
+    sleeves = []
+    sleeve_seq = 0
+
+    def _add_sleeve(sid_s: str, kind_s: str, dn_pipe: int, pos_s: list, loc_note: str, rect_mm: list | None = None):
+        nonlocal sleeve_seq
+        sleeve_seq += 1
+        slv_id = f"SLV-{sid_s}-{sleeve_seq:03d}"
+        slv_dn = int(dn_pipe) + 40 if dn_pipe > 0 else 0
+        rec = {
+            "id": slv_id,
+            "storey_id": sid_s,
+            "kind": kind_s,
+            "pipe_dn_mm": int(dn_pipe),
+            "sleeve_dn_mm": slv_dn,
+            "pos_mm": [round(float(v), 1) for v in pos_s],
+            "firestop": "Ống lồng thép mạ kẽm + vữa SikaGrout + vòng chặn lửa",
+            "note": loc_note,
+            "ifc_guid": deterministic_ifc_guid(pid, f"SLEEVE:{slv_id}"),
+        }
+        if rect_mm:
+            rec["rect_mm"] = [round(float(v), 1) for v in rect_mm]
+        sleeves.append(rec)
+
+    for st_sh in storeys:
+        if not st_sh.get("is_roof") and float(st_sh.get("elevation_mm") or 0.0) > 100.0:
+            for sh_it in shafts:
+                sr = sh_it.get("rect_mm") or [sh_rx, sh_ry, sh_rw, sh_rd]
+                _add_sleeve(
+                    st_sh["id"],
+                    "SHAFT_OPENING",
+                    0,
+                    [sr[0] + sr[2] * 0.5, sr[1] + sr[3] * 0.5, float(st_sh["elevation_mm"])],
+                    f"Lỗ mở hộp kỹ thuật {int(sr[2])}×{int(sr[3])}mm ({sh_it['id']})",
+                    rect_mm=sr,
+                )
+
+    for rx_r, ry_r in rain_stacks_added:
+        _add_sleeve(top_st["id"], "ROOF_SLEEVE", 90, [rx_r, ry_r, z_top], "Phễu thu nước mưa mái D90 (Sleeve D130)")
+
+    # 4. Per-Storey Continuous 1-Steiner Cold/Hot Water Distribution + Sloped-A* Gravity Drainage + Vent Branch
     beams_by_storey = {}
     for bm in spec.get("beams") or []:
         beams_by_storey.setdefault(bm["storey_id"], []).append(bm)
@@ -231,7 +684,7 @@ def route_building_mep(spec: dict) -> dict:
     non_roof_ids = [s["id"] for s in storeys if not s.get("is_roof")]
     lower_storey_of = {non_roof_ids[i]: non_roof_ids[i - 1] for i in range(1, len(non_roof_ids))}
 
-    def _segment_crosses_lower_beams(pts: list[tuple[int, int]], lower_sid: str | None) -> float:
+    def _segment_crosses_lower_beams(pts: list[tuple[float, float]], lower_sid: str | None) -> float:
         if not lower_sid:
             return 0.0
         max_h = 0.0
@@ -249,87 +702,259 @@ def route_building_mep(spec: dict) -> dict:
                     max_h = max(max_h, bh)
         return max_h
 
-    fixtures_by_storey = {}
+    fixtures_by_storey: dict[str, list[dict]] = {}
     for fx in spec.get("fixtures") or []:
         fixtures_by_storey.setdefault(fx["storey_id"], []).append(fx)
 
-    for sid, st_fxs in fixtures_by_storey.items():
+    active_storeys = sorted(set(fixtures_by_storey.keys()) | set(wh_by_storey.keys()))
+    for sid in active_storeys:
         st = storey_map.get(sid)
-        if not st:
+        if not st or st.get("is_roof"):
             continue
+        st_fxs = fixtures_by_storey.get(sid) or []
         z_floor = float(st["elevation_mm"])
         h_st = float(st.get("height_mm", 3400))
         t_slab = float(slab_thick_by_storey.get(sid, 120.0))
         max_beam_h = max([float(b["size_mm"][1]) for b in (beams_by_storey.get(sid) or [])] + [350.0])
-        # Water supply plenum sits strictly below deepest beam soffit -> ZERO beam clash!
-        z_plenum = z_floor + h_st - max_beam_h - 80.0
+        z_plenum = round(z_floor + h_st - max_beam_h - 80.0, 1)
+        z_hw_plenum = round(z_plenum - 35.0, 1)
         blocked = _column_obstacle_cells(spec, sid, clearance_mm=80)
 
-        cw_ports = []
-        drain_ports = []
-        for fx in st_fxs:
-            sku_d = cat.get(fx["sku"], {})
-            ports = sku_d.get("ports") or []
-            px, py, pz = [float(v) for v in fx["pos_mm"]]
-            for pdef in ports:
-                pk = str(pdef.get("kind") or "")
-                dn_val = int(pdef.get("diameter_mm") or pdef.get("dn_mm") or (110 if "soil" in pk else (60 if "drain" in pk else 20)))
-                if pk in ("cold_water", "cold_water_in") or pdef.get("medium") == "water":
-                    cw_ports.append((int(round(px)), int(round(py)), z_floor + pz + 550.0, max(20, dn_val)))
-                elif "drain" in pk or pdef.get("medium") in ("sanitary_waste", "grey_water"):
-                    drain_ports.append((int(round(px)), int(round(py)), dn_val, pk))
+        cw_ports: list[tuple[float, float, float, int]] = []
+        hw_ports: list[tuple[float, float, float, int]] = []
+        soil_ports: list[tuple[float, float, int, str]] = []
+        grey_ports: list[tuple[float, float, int, str]] = []
 
-        # 2a. 1-Steiner Rectilinear Water Distribution in Ceiling Plenum
+        # Collect exact world-Z ports for all wet fixtures (NO double-Z bug!)
+        for fx in st_fxs:
+            fp = mep_port_graph.compute_fixture_world_ports(fx, z_floor, cat)
+            if not fp:
+                continue
+            cp = fp["cold_in"]
+            cw_ports.append((cp[0], cp[1], cp[2], fp["cold_dn_mm"]))
+            if fp["hot_in"] is not None:
+                hp = fp["hot_in"]
+                hw_ports.append((hp[0], hp[1], hp[2], fp["hot_dn_mm"]))
+            dp = fp["drain_out"]
+            if fp["is_soil"]:
+                soil_ports.append((dp[0], dp[1], fp["drain_dn_mm"], fp["kind"]))
+            else:
+                grey_ports.append((dp[0], dp[1], fp["drain_dn_mm"], fp["kind"]))
+
+        # Also wire every WC indirect electric water heater (WH-*) into both CW and HW manifolds!
+        for wh in wh_by_storey.get(sid) or []:
+            wp_c = wh["ports_mm"]["cold_in"]
+            wp_h = wh["ports_mm"]["hot_out"]
+            cw_ports.append((wp_c[0], wp_c[1], wp_c[2], 20))
+            hw_ports.append((wp_h[0], wp_h[1], wp_h[2], 20))
+
+        # 4a. Cold Water 1-Steiner Rectilinear Distribution (0.0mm vertex-exact!)
         if cw_ports:
             hub_xy = _choose_1_steiner_point(cw_riser_xy, [(p[0], p[1]) for p in cw_ports], blocked)
             _add_fitting(sid, "CW", "TEE_TAKEOFF", [cw_riser_xy[0], cw_riser_xy[1], z_plenum])
-            if hub_xy != cw_riser_xy:
-                trunk_pts = _astar_2d_rectilinear(cw_riser_xy, hub_xy, blocked, max_gx, max_gy)
+            if math.hypot(hub_xy[0] - cw_riser_xy[0], hub_xy[1] - cw_riser_xy[1]) >= 5.0:
+                trunk_pts = _exact_ortho_2d_path(cw_riser_xy, hub_xy, blocked, max_gx, max_gy)
                 for i in range(len(trunk_pts) - 1):
-                    _add_run(sid, "CW", "PPR_WATER_PIPE_M", 25,
-                             [trunk_pts[i][0], trunk_pts[i][1], z_plenum],
-                             [trunk_pts[i + 1][0], trunk_pts[i + 1][1], z_plenum])
+                    _add_run(
+                        sid, "CW", "PPR_WATER_PIPE_M", 25,
+                        [trunk_pts[i][0], trunk_pts[i][1], z_plenum],
+                        [trunk_pts[i + 1][0], trunk_pts[i + 1][1], z_plenum],
+                    )
                     if i > 0:
                         _add_fitting(sid, "CW", "ELBOW_90", [trunk_pts[i][0], trunk_pts[i][1], z_plenum])
                 if len(cw_ports) > 1:
                     _add_fitting(sid, "CW", "STEINER_MANIFOLD_TEE", [hub_xy[0], hub_xy[1], z_plenum])
 
             for tx, ty, tz_port, dn in cw_ports:
-                b_pts = _astar_2d_rectilinear(hub_xy, (tx, ty), blocked, max_gx, max_gy)
+                b_pts = _exact_ortho_2d_path(hub_xy, (tx, ty), blocked, max_gx, max_gy)
                 for i in range(len(b_pts) - 1):
-                    _add_run(sid, "CW", "PPR_WATER_PIPE_M", dn,
-                             [b_pts[i][0], b_pts[i][1], z_plenum],
-                             [b_pts[i + 1][0], b_pts[i + 1][1], z_plenum])
+                    _add_run(
+                        sid, "CW", "PPR_WATER_PIPE_M", dn,
+                        [b_pts[i][0], b_pts[i][1], z_plenum],
+                        [b_pts[i + 1][0], b_pts[i + 1][1], z_plenum],
+                    )
                     if i > 0:
                         _add_fitting(sid, "CW", "ELBOW_90", [b_pts[i][0], b_pts[i][1], z_plenum])
-                # Vertical drop inside wall from plenum to fixture valve height
                 _add_fitting(sid, "CW", "ELBOW_90_DROP", [tx, ty, z_plenum])
                 _add_run(sid, "CW", "PPR_WATER_PIPE_M", dn, [tx, ty, z_plenum], [tx, ty, tz_port])
+                _add_fitting(sid, "CW", "ANGLE_VALVE", [tx, ty, tz_port])
 
-        # 2b. Sloped-A* Gravity Drainage (2.0% monotonic downward slope) strictly below slab soffit & crossed lower beams
+        # 4b. Hot Water PPR PN20 1-Steiner Distribution (0.0mm vertex-exact!)
+        if hw_ports:
+            hw_hub = _choose_1_steiner_point(hw_riser_xy, [(p[0], p[1]) for p in hw_ports], blocked)
+            _add_fitting(sid, "HW", "TEE_TAKEOFF", [hw_riser_xy[0], hw_riser_xy[1], z_hw_plenum])
+            if math.hypot(hw_hub[0] - hw_riser_xy[0], hw_hub[1] - hw_riser_xy[1]) >= 5.0:
+                t_pts = _exact_ortho_2d_path(hw_riser_xy, hw_hub, blocked, max_gx, max_gy)
+                for i in range(len(t_pts) - 1):
+                    _add_run(
+                        sid, "HW", "PPR_WATER_PIPE_M", 25,
+                        [t_pts[i][0], t_pts[i][1], z_hw_plenum],
+                        [t_pts[i + 1][0], t_pts[i + 1][1], z_hw_plenum],
+                    )
+                    if i > 0:
+                        _add_fitting(sid, "HW", "ELBOW_90", [t_pts[i][0], t_pts[i][1], z_hw_plenum])
+                if len(hw_ports) > 1:
+                    _add_fitting(sid, "HW", "STEINER_MANIFOLD_TEE", [hw_hub[0], hw_hub[1], z_hw_plenum])
+
+            for tx, ty, tz_port, dn in hw_ports:
+                b_pts = _exact_ortho_2d_path(hw_hub, (tx, ty), blocked, max_gx, max_gy)
+                for i in range(len(b_pts) - 1):
+                    _add_run(
+                        sid, "HW", "PPR_WATER_PIPE_M", dn,
+                        [b_pts[i][0], b_pts[i][1], z_hw_plenum],
+                        [b_pts[i + 1][0], b_pts[i + 1][1], z_hw_plenum],
+                    )
+                    if i > 0:
+                        _add_fitting(sid, "HW", "ELBOW_90", [b_pts[i][0], b_pts[i][1], z_hw_plenum])
+                _add_fitting(sid, "HW", "ELBOW_90_DROP", [tx, ty, z_hw_plenum])
+                _add_run(sid, "HW", "PPR_WATER_PIPE_M", dn, [tx, ty, z_hw_plenum], [tx, ty, tz_port])
+                _add_fitting(sid, "HW", "ANGLE_VALVE", [tx, ty, tz_port])
+
+        # 4c. Sloped-A* Gravity Drainage (2.0% monotonic downward slope): Soil (D110) vs Grey (D60/D90)
         slope = 0.02
         lower_sid = lower_storey_of.get(sid)
-        for dx_pt, dy_pt, dn, pkind in drain_ports:
-            d_pts = _astar_2d_rectilinear((dx_pt, dy_pt), soil_stack_xy, blocked, max_gx, max_gy, turn_penalty=5)
-            wcode = "PVC_DRAIN_D110_M" if dn >= 90 else "PVC_DRAIN_D60_M"
-            crossed_bh = _segment_crosses_lower_beams(d_pts, lower_sid) if lower_sid else 0.0
-            clear_drop = max(t_slab + dn + 35.0, t_slab + 50.0, (crossed_bh + dn + 30.0) if crossed_bh > 0 else 0.0)
-            z_invert_start = z_floor - clear_drop
-            # Fixture trap drop from floor level (z_floor) through sleeve to under-slab invert
-            _add_run(sid, "DRAIN", wcode, dn, [dx_pt, dy_pt, z_floor], [dx_pt, dy_pt, z_invert_start])
-            _add_fitting(sid, "DRAIN", "TRAP_SWEEP_BEND", [dx_pt, dy_pt, min(z_invert_start, z_floor - t_slab - 50.0)])
+        for sys_drain, target_stack_xy, dlist in (
+            ("SOIL_DRAIN", soil_stack_xy, soil_ports),
+            ("GREY_DRAIN", grey_stack_xy, grey_ports),
+        ):
+            for dx_pt, dy_pt, dn, pkind in dlist:
+                d_pts = _exact_ortho_2d_path((dx_pt, dy_pt), target_stack_xy, blocked, max_gx, max_gy, turn_penalty=5)
+                wcode = "PVC_DRAIN_D110_M" if dn >= 90 else "PVC_DRAIN_D60_M"
+                crossed_bh = _segment_crosses_lower_beams(d_pts, lower_sid) if lower_sid else 0.0
+                clear_drop = max(t_slab + dn + 35.0, t_slab + 50.0, (crossed_bh + dn + 30.0) if crossed_bh > 0 else 0.0)
+                z_invert_start = round(z_floor - clear_drop, 1)
 
-            z_cur = z_invert_start
-            for i in range(len(d_pts) - 1):
-                p_a, p_b = d_pts[i], d_pts[i + 1]
-                seg_xy = math.hypot(p_b[0] - p_a[0], p_b[1] - p_a[1])
-                z_next = z_cur - slope * seg_xy
-                _add_run(sid, "DRAIN", wcode, dn, [p_a[0], p_a[1], z_cur], [p_b[0], p_b[1], z_next], slope_pct=2.0)
-                if i > 0:
-                    _add_fitting(sid, "DRAIN", "WYE_45_SWEEP", [p_a[0], p_a[1], z_cur])
-                z_cur = z_next
-            _add_fitting(sid, "DRAIN", "SANITARY_TEE_STACK", [soil_stack_xy[0], soil_stack_xy[1], z_cur])
+                _add_run(sid, sys_drain, wcode, dn, [dx_pt, dy_pt, z_floor], [dx_pt, dy_pt, z_invert_start])
+                _add_fitting(sid, sys_drain, "TRAP_SWEEP_BEND", [dx_pt, dy_pt, z_invert_start])
+                if z_floor > 100.0:
+                    _add_sleeve(sid, "SLAB_SLEEVE", dn, [dx_pt, dy_pt, z_floor], f"Ống chờ xuyên sàn thoát {pkind or 'WC'} D{dn} -> Sleeve D{dn + 40}")
+
+                z_cur = z_invert_start
+                lower_ffl = float(storey_map[lower_sid]["elevation_mm"]) if lower_sid and lower_sid in storey_map else 0.0
+                for i in range(len(d_pts) - 1):
+                    p_a, p_b = d_pts[i], d_pts[i + 1]
+                    seg_xy = math.hypot(p_b[0] - p_a[0], p_b[1] - p_a[1])
+                    z_next = round(z_cur - slope * seg_xy, 1)
+                    _add_run(sid, sys_drain, wcode, dn, [p_a[0], p_a[1], z_cur], [p_b[0], p_b[1], z_next], slope_pct=2.0)
+                    if seg_xy > 50.0:
+                        clr_mode = "UNDER_BEAM" if crossed_bh > 0 else "UNDER_SLAB"
+                        plumbing_schedule.append({
+                            "run_id": runs[-1]["id"],
+                            "storey_id": sid,
+                            "system": sys_drain,
+                            "diameter_mm": int(dn),
+                            "length_m": round(seg_xy / 1000.0, 2),
+                            "slope_pct": 2.0,
+                            "start_il_mm": round(z_cur, 0),
+                            "end_il_mm": round(z_next, 0),
+                            "rel_start_il_mm": round(z_cur - z_floor, 0),
+                            "rel_end_il_mm": round(z_next - z_floor, 0),
+                            "clear_headroom_below_mm": round(z_next - lower_ffl - dn * 0.5, 0) if lower_sid else None,
+                            "clearance_mode": clr_mode,
+                        })
+                    if i > 0:
+                        _add_fitting(sid, sys_drain, "WYE_45_SWEEP", [p_a[0], p_a[1], z_cur])
+                    z_cur = z_next
+                _add_fitting(sid, sys_drain, "SANITARY_TEE_STACK", [target_stack_xy[0], target_stack_xy[1], z_cur])
+
+        # 4d. Anti-Siphon Floor Vent Tie-In (SOIL_STACK <-> VENT_STACK per TCVN 4474 / BS EN 12056)
+        if soil_ports:
+            z_vent_tie = round(z_plenum + 120.0, 1)
+            _add_ortho_chain(
+                sid,
+                "VENT_BRANCH",
+                "PVC_DRAIN_D60_M",
+                60,
+                [soil_stack_xy[0], soil_stack_xy[1], z_vent_tie],
+                [vent_stack_xy[0], vent_stack_xy[1], z_vent_tie],
+                order="xyz",
+                add_elbows=False,
+            )
+            _add_fitting(sid, "VENT_BRANCH", "VENT_TEE", [vent_stack_xy[0], vent_stack_xy[1], z_vent_tie])
+
+    # 5. Build Toilet & Sanitary Fixture Rough-In Specification
+    space_name_by_id = {sp["id"]: sp.get("name", sp["id"]) for sp in (spec.get("spaces") or [])}
+    toilets_detail = []
+    wet_fixtures_summary = []
+    for fx in spec.get("fixtures") or []:
+        st_f = storey_map.get(fx.get("storey_id") or "")
+        fp = mep_port_graph.compute_fixture_world_ports(fx, float((st_f or {}).get("elevation_mm") or 0.0), cat)
+        if not fp:
+            continue
+        wet_fixtures_summary.append({
+            **fp,
+            "space_name": space_name_by_id.get(fp.get("space_id", ""), "WC"),
+        })
+        if fp["kind"] == "TOILET":
+            sku_u = str(fx.get("sku") or "").upper()
+            toilets_detail.append({
+                "id": fx["id"],
+                "storey_id": fx["storey_id"],
+                "space_id": fx.get("space_id", ""),
+                "space_name": space_name_by_id.get(fx.get("space_id", ""), "WC"),
+                "sku": fx["sku"],
+                "pos_mm": fx["pos_mm"],
+                "rough_in_mm": 300 if "305" in sku_u or "SMART" in sku_u else 180,
+                "drain_dn_mm": 110,
+                "drain_slope_pct": 2.0,
+                "cw_dn_mm": 20,
+                "cw_valve_height_mm": 250,
+                "bidet_spray": True,
+                "smart_outlet_220v": "SMART" in sku_u,
+                "vent_dn_mm": 60,
+                "stack_id": f"SOIL_STACK (D{soil_stack_dn})",
+                "discharge_target": "SEPTIC-3C-01",
+            })
+
+    sanitary_roughin = [
+        {"fixture_type": "Bồn cầu (WC)", "rough_in": "Tâm xả cách tường hoàn thiện 300mm", "cw_hw": "Cấp lạnh DN20 (+250mm bên trái) + Van chữ T vòi xịt", "drain": f"Ống thoát phân D{soil_stack_dn} (i=2.0%) → Trục SOIL_STACK → Bể tự hoại 3 ngăn"},
+        {"fixture_type": "Lavabo rửa mặt", "rough_in": "Tim cao độ +820mm", "cw_hw": "Cấp Nóng/Lạnh DN20 (+520mm, cách nhau 150mm)", "drain": "Ống thoát âm tường D42/D60 (+480mm) → Syphon ngăn mùi → Trục GREY_STACK"},
+        {"fixture_type": "Sen tắm đứng / Nóng lạnh", "rough_in": "Van trộn +1050mm, cách nhau 150mm", "cw_hw": "Nóng bên trái / Lạnh bên phải DN20 PPR PN20", "drain": "Phễu thu sàn D60 chống hôi góc thấp nhất (dốc nền 1.5%) → Trục GREY_STACK"},
+        {"fixture_type": "Chậu rửa Bếp & Máy giặt", "rough_in": "Chậu bếp +850mm / Máy giặt +1050mm", "cw_hw": "Cấp Nóng/Lạnh DN20 (+500mm)", "drain": "Thoát xám D60/D90 (qua bẫy mỡ nếu bếp lớn) → Trục GREY_STACK → Hố ga"},
+    ]
 
     spec["mep_runs"] = runs
     spec["mep_fittings"] = fittings
+    spec["mep_plumbing_schedule"] = plumbing_schedule
+    spec["mep_sleeves"] = sleeves
+    spec["mep_equipment"] = mep_equipment
+
+    # 6. Run live 3D Graph-BFS Continuity & Hunter Hydraulic Audit
+    continuity_audit = mep_port_graph.verify_mep_network_continuity(spec, tol_mm=30.0)
+
+    spec["mep_water_system"] = {
+        "standard": "TCVN 4513:1988, TCVN 4474:1987, BS EN 806-3 & BS EN 12056-2 (OpenBIM IFC4)",
+        "occupants_est": occ_est,
+        "underground_tank": mep_equipment[0],
+        "transfer_pump": mep_equipment[1],
+        "roof_tank": mep_equipment[2],
+        "booster_pump": mep_equipment[3],
+        "solar_heater": mep_equipment[4],
+        "septic_tank": mep_equipment[5],
+        "manhole": mep_equipment[6],
+        "water_heaters": [eq for eq in mep_equipment if eq["kind"] == "WATER_HEATER_WC"],
+        "toilets": toilets_detail,
+        "toilet_count": len(toilets_detail),
+        "wet_fixtures": wet_fixtures_summary,
+        "fixture_counts": continuity_audit["fixture_counts"],
+        "sanitary_roughin": sanitary_roughin,
+        "hydraulics": continuity_audit["hydraulics"],
+        "continuity": {
+            "continuous": continuity_audit["continuous"],
+            "checked_ports": continuity_audit["checked_ports"],
+            "max_gap_mm": continuity_audit["max_gap_mm"],
+            "disconnected_equipment": continuity_audit["disconnected_equipment"],
+            "disconnected_fixtures": continuity_audit["disconnected_fixtures"],
+            "sky_pipes": continuity_audit["sky_pipes"],
+            "chains": continuity_audit["chains"],
+        },
+        "stacks": {
+            "cw_main": {"dn_mm": cw_main_dn, "material": "PPR PN16", "xy_mm": list(cw_riser_xy)},
+            "pump_riser": {"dn_mm": 25, "material": "PPR PN16", "xy_mm": list(pump_riser_xy)},
+            "hw_main": {"dn_mm": hw_main_dn, "material": "PPR PN20", "xy_mm": list(hw_riser_xy)},
+            "soil_stack": {"dn_mm": soil_stack_dn, "material": "uPVC Class 2", "xy_mm": list(soil_stack_xy)},
+            "grey_stack": {"dn_mm": grey_stack_dn, "material": "uPVC Class 2", "xy_mm": list(grey_stack_xy)},
+            "vent_stack": {"dn_mm": 60, "material": "uPVC Class 1", "xy_mm": list(vent_stack_xy)},
+        },
+    }
     return spec

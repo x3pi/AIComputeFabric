@@ -143,7 +143,7 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
     wall_asms = norms["wall_assemblies"]
 
     site = spec["site"]
-    site_area_m2 = (site["width_mm"] * site["depth_mm"]) / 1e6
+    site_area_m2 = float(site.get("area_m2") or 0.0) or ((site["width_mm"] * site["depth_mm"]) / 1e6)
     storeys = {s["id"]: s for s in spec.get("storeys") or []}
 
     # 1. AreaEngine
@@ -519,6 +519,22 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
                 "qty": len(flist), "unit": "cái", "formula": "exact_3d_node_degree_count", "status": "VERIFIED",
             })
 
+    # 2d-bis2. Layer-2 Water System Equipment (Underground Cistern, Roof Tank, Transfer/Booster Pumps, Solar, 3-Chamber Septic, WC Heaters)
+    for eq in spec.get("mep_equipment") or []:
+        sid_eq = eq.get("storey_id") or "F1"
+        qto_records.append({
+            "element_id": eq["id"],
+            "ifc_guid": eq["ifc_guid"],
+            "storey_id": sid_eq,
+            "wbs": "06_SANITARY_MEP_KITCHEN",
+            "work_code": eq["work_code"],
+            "description": eq.get("description") or f"{eq.get('label', eq['kind'])} [{eq['id']}]",
+            "qty": int(eq.get("qty") or 1),
+            "unit": eq.get("unit", "bộ"),
+            "formula": "occurrence_count",
+            "status": eq.get("status", "VERIFIED"),
+        })
+
     # 2d-ter. Layer-2 Exact 3D Electrical Panels, Lighting/Power/HVAC Devices & Conduit/Cable Runs
     for pnl in spec.get("elec_panels") or []:
         qto_records.append({
@@ -561,6 +577,42 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
                 "description": f"Tuyến ống luồn & cáp điện 3D {cspec_e} {_st_lbl(sid_e)} ({len(rlist)} đoạn)",
                 "qty": round(tot_m, 2), "unit": "md",
                 "formula": "exact_3d_rectilinear_astar_sum", "status": "VERIFIED",
+            })
+
+    # 2d-ter2. Structured Extra-Low Voltage (ELV: Rack/Switch, Wi-Fi 6 AP, CCTV PoE, RJ45, Cat6 Cable)
+    elv_doc = spec.get("elec_elv") or {}
+    elv_devs = elv_doc.get("devices") or []
+    if elv_devs:
+        elv_groups = {}
+        for edv in elv_devs:
+            key = (edv["storey_id"], edv["work_code"], edv["kind"], edv.get("unit", "bộ"))
+            elv_groups.setdefault(key, []).append(edv)
+        for (sid_elv, wc_elv, kind_elv, unit_elv), elist in sorted(elv_groups.items()):
+            qto_records.append({
+                "element_id": f"ELV-{kind_elv}-{sid_elv}",
+                "ifc_guid": elist[0]["ifc_guid"],
+                "storey_id": sid_elv,
+                "wbs": "06_SANITARY_MEP_KITCHEN",
+                "work_code": wc_elv,
+                "description": f"{elist[0].get('label', kind_elv)} {_st_lbl(sid_elv, elist[0].get('label', ''))} ({len(elist)} vị trí)",
+                "qty": len(elist),
+                "unit": unit_elv,
+                "formula": "exact_3d_device_count",
+                "status": "VERIFIED",
+            })
+        cat6_m = float(elv_doc.get("total_cat6_m") or 0.0)
+        if cat6_m > 0.0:
+            qto_records.append({
+                "element_id": "ELV-CAT6-TOTAL",
+                "ifc_guid": elv_devs[0]["ifc_guid"],
+                "storey_id": "F1",
+                "wbs": "06_SANITARY_MEP_KITCHEN",
+                "work_code": "ELV_CAT6_CABLE_M",
+                "description": "Cáp mạng đồng Cat6 UTP + ống luồn Ø20 âm trần kết nối tủ Rack/Wi-Fi/CCTV",
+                "qty": round(cat6_m, 2),
+                "unit": "md",
+                "formula": "exact_3d_elv_cable_takeoff",
+                "status": "VERIFIED",
             })
 
     # 2d-quater. Modular Subsystems (Fire Alarm/EXIT, Lightning/Earthing, HVAC Exhaust, Grease Trap/Booster, ELV, Backup ATS/UPS)
@@ -624,6 +676,29 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
             "formula": "interior_studio_parametric_millwork",
             "status": ie_it.get("status", "VERIFIED"),
         })
+
+    # 2d-septies. Complex OpenCASCADE B-Rep Architectural Features (`bim_cad_features`)
+    if spec.get("bim_cad_features"):
+        from .bim_cad_tools import build_ocp_shape_and_metrics
+        for bc_it in spec.get("bim_cad_features") or []:
+            area_m2 = bc_it.get("gross_surface_area_m2")
+            vol_m3 = bc_it.get("net_volume_m3")
+            if area_m2 is None or vol_m3 is None:
+                m_bc = build_ocp_shape_and_metrics(bc_it, spec)
+                area_m2 = m_bc["gross_surface_area_m2"]
+                vol_m3 = m_bc["net_volume_m3"]
+            qto_records.append({
+                "element_id": bc_it["id"],
+                "ifc_guid": bc_it["ifc_guid"],
+                "storey_id": bc_it.get("storey_id", "F2"),
+                "wbs": "04_ARCHITECTURAL_FINISHES",
+                "work_code": "ARCH_BIM_CAD_FEATURE",
+                "description": f"[OCP B-Rep] {bc_it.get('label_vi') or bc_it.get('tool_name')} (V={float(vol_m3):.3f} m³)",
+                "qty": round(float(area_m2), 3),
+                "unit": "m2",
+                "formula": "OCP_BRep_Exact",
+                "status": "VERIFIED",
+            })
 
     # 2e. Structural Rebar (`BBS` when Engineer-Approved, otherwise Mandatory `Null != 0` Gate!) & Deep Foundation Gate
     bbs_data = compute_approved_bbs(spec)
