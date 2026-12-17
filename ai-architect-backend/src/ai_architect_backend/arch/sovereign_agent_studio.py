@@ -2217,6 +2217,27 @@ def export_web_glb(scene, source_collections: list, out_glb_path: str, brief: di
     }
 
 
+def sanitize_mesh_normals(collections: list) -> int:
+    """Ensure consistent outward face winding on non-CC0 procedural meshes before mesh_qa."""
+    fixed = 0
+    for c in collections:
+        for obj in c.objects:
+            if obj.type != "MESH" or obj.hide_render or obj.get("preserve_uv") or not obj.data or len(obj.data.polygons) == 0:
+                continue
+            try:
+                bm = bmesh.new()
+                bm.from_mesh(obj.data)
+                if bm.faces:
+                    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+                    bm.to_mesh(obj.data)
+                    obj.data.update()
+                    fixed += 1
+                bm.free()
+            except Exception:
+                pass
+    return fixed
+
+
 def run_mesh_qa(collections: list, mesh_qa_path: str | None = None) -> dict[str, Any]:
     if not mesh_qa_path or not os.path.isfile(mesh_qa_path):
         return {"ok": True, "errors": 0, "warnings": 0, "objects": 0, "note": "mesh_qa unavailable"}
@@ -3322,6 +3343,7 @@ def main():
                 if SC.apply_uvmap_metric_1m(obj, "UVMap_Metric_1m"):
                     uv_count += 1
 
+    SC.sanitize_mesh_normals(all_geo_cols)
     qa_res = SC.run_mesh_qa(all_geo_cols, manifest.get("mesh_qa_path"))
 
     if args.save_blend:
