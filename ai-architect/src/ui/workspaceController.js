@@ -386,6 +386,7 @@ export function initWorkspaceController(els, showcaseController) {
           },
         });
         renderStudioHudTop(architectStore.getState());
+        aiStageRunner.notifySovereignJobProgress(jobId, { percent: nextPct, message: nextMsg });
         const chatLine = `⏳ **${Math.round(Number(nextPct) || 0)}%** (${formatDurationVi(nextElapsed)}) — ${nextMsg}`;
         if (liveChatMsg?.id && chatLine !== lastChatLine) {
           lastChatLine = chatLine;
@@ -477,18 +478,30 @@ export function initWorkspaceController(els, showcaseController) {
                     timeLabel: 'Hoàn tất',
                   });
                 }
-                architectStore.syncCadFabricMutation(bundle, {
-                  activateGlb: true,
-                });
-                houseEngine?.syncFromState(architectStore.getState());
+                if (aiStageRunner.isWaitingForSovereignJob(jobId)) {
+                  aiStageRunner.notifySovereignJobComplete(jobId, bundle);
+                } else {
+                  architectStore.syncCadFabricMutation(bundle, {
+                    activateGlb: true,
+                  });
+                  houseEngine?.syncFromState(architectStore.getState());
+                }
                 architectStore.showToast(
                   `Đã hoàn tất Sovereign Agent Studio trong ${formatDurationVi(doneDur)}!`
                 );
               } else {
+                if (aiStageRunner.isWaitingForSovereignJob(jobId)) {
+                  aiStageRunner.notifySovereignJobComplete(jobId, null);
+                }
                 architectStore.showToast(`Đã hoàn tất Sovereign Agent Studio trong ${formatDurationVi(doneDur)}!`);
               }
             })
-            .catch(() => architectStore.showToast(`Đã hoàn tất Sovereign Agent Studio trong ${formatDurationVi(doneDur)}!`));
+            .catch(() => {
+              if (aiStageRunner.isWaitingForSovereignJob(jobId)) {
+                aiStageRunner.notifySovereignJobComplete(jobId, null);
+              }
+              architectStore.showToast(`Đã hoàn tất Sovereign Agent Studio trong ${formatDurationVi(doneDur)}!`);
+            });
         }
       },
       onError: (err) => {
@@ -499,6 +512,9 @@ export function initWorkspaceController(els, showcaseController) {
           sovereignProgress: null,
         });
         renderStudioHudTop(architectStore.getState());
+        if (aiStageRunner.isWaitingForSovereignJob(jobId)) {
+          aiStageRunner.notifySovereignJobError(jobId, err);
+        }
         if (liveChatMsg?.id) {
           architectStore.updateMessage(liveChatMsg.id, {
             text: `⚠️ Không thể hoàn tất Sovereign Agent Studio: ${err?.message || 'Lỗi máy chủ Blender Cycles.'}`,

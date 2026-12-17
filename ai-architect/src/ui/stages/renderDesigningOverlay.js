@@ -30,6 +30,14 @@ export function renderDesigningOverlay(state) {
 
   if (state.studio?.awaitingAiSynthesis) {
     const pct = Math.max(6, Math.min(99, Number(state.studio?.aiSynthesisPercent) || Math.max(10, progress)));
+    const elapsedMs = Number(state.studio?.sovereignProgress?.elapsedMs || 0);
+    const elapsedSec = Math.floor(elapsedMs / 1000);
+    const elapsedTag =
+      elapsedMs > 0
+        ? elapsedSec >= 60
+          ? ` · Đã chạy ${Math.floor(elapsedSec / 60)}p ${elapsedSec % 60}s`
+          : ` · Đã chạy ${elapsedSec}s`
+        : '';
     const statusMsg =
       state.studio?.aiSynthesisMessage ||
       'Đang đồng bộ yêu cầu với AI Kiến trúc sư & hệ thống OpenBIM...';
@@ -40,7 +48,7 @@ export function renderDesigningOverlay(state) {
           <div class="ai-env-brand">
             <span class="ai-env-dot" aria-hidden="true"></span>
             <span class="ai-env-name">Máy chủ AI Architect</span>
-            <span class="ai-env-ref">GĐ ${escapeHtml(stageMeta.code)}/10 · ${escapeHtml(stageMeta.title)}</span>
+            <span class="ai-env-ref">GĐ ${escapeHtml(stageMeta.code)}/10 · ${escapeHtml(stageMeta.title)}${escapeHtml(elapsedTag)}</span>
           </div>
         </div>
 

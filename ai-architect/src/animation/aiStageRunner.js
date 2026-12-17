@@ -45,6 +45,8 @@ class AIStageRunner {
     this.cadSequenceFinished = false;
     this.pendingResultData = null;
     this.pendingCompletionHandler = null;
+    this._pendingSovereignJobId = null;
+    this._pendingSovereignErrorHandler = null;
   }
 
   /**
@@ -905,8 +907,50 @@ class AIStageRunner {
         return;
       }
 
+      const hasPendingSovereign = Boolean(
+        result?.sovereignJobId &&
+          !String(result?.bundle?.assets?.glbUrl || '').includes('sovereign_scene.glb')
+      );
+
       architectStore.applyAi3DSynthesisResult(result);
       this.pendingResultData = result;
+
+      if (hasPendingSovereign) {
+        this.awaitingRealResult = true;
+        this.cadSequenceFinished = false;
+        this._pendingSovereignJobId = result.sovereignJobId;
+        this._pendingSovereignErrorHandler = async (sovErr) => {
+          if (hasActiveHold) {
+            try {
+              const releaseRes = await paymentService.releaseTaskCredits(taskHash, 'failed');
+              if (releaseRes.ok && releaseRes.user) {
+                architectStore.syncAccountFromBackend(releaseRes.user);
+              }
+            } catch {
+              // ignore release fallback
+            }
+          }
+          architectStore.addAssistantMessage(
+            `Chưa thể hoàn tất Sovereign 3D Studio (${sovErr?.message || 'lỗi kết nối Blender'}). Credit tạm giữ đã được giải phóng, không bị trừ.`,
+            { actionKey: 'stage2-3d-failed' }
+          );
+        };
+        const curBeforeWait = architectStore.getState();
+        architectStore.setState({
+          stageMode: 'designing',
+          designProgress: 12,
+          studio: {
+            ...curBeforeWait.studio,
+            awaitingAiSynthesis: true,
+            isBuilding3D: false,
+            aiSynthesisPercent: 12,
+            aiSynthesisMessage:
+              'Đã hoàn tất khung OpenBIM · Đang chạy Sovereign Agent Studio (Blender 4.2 OPTIX)...',
+          },
+        });
+        return;
+      }
+
       this.awaitingRealResult = false;
       this.cadSequenceFinished = false;
 
@@ -1585,6 +1629,85 @@ class AIStageRunner {
     this.cadSequenceFinished = false;
     this.pendingResultData = null;
     this.pendingCompletionHandler = null;
+    this._pendingSovereignJobId = null;
+    this._pendingSovereignErrorHandler = null;
+  }
+
+  isWaitingForSovereignJob(jobId) {
+    return Boolean(jobId && this._pendingSovereignJobId && this._pendingSovereignJobId === jobId);
+  }
+
+  notifySovereignJobProgress(jobId, { percent, message } = {}) {
+    if (!this.isWaitingForSovereignJob(jobId)) return;
+    const pct = Math.max(12, Math.min(98, Number(percent) || 20));
+    architectStore.updateStudio({
+      awaitingAiSynthesis: true,
+      isBuilding3D: false,
+      aiSynthesisPercent: pct,
+      aiSynthesisMessage: message || 'Sovereign Agent Studio đang dựng & render Blender OPTIX...',
+    });
+    architectStore.setState({
+      designProgress: Math.max(12, Math.min(96, pct)),
+    });
+  }
+
+  notifySovereignJobComplete(jobId, finalBundle = null) {
+    if (!this.isWaitingForSovereignJob(jobId)) return false;
+    this._pendingSovereignJobId = null;
+    this._pendingSovereignErrorHandler = null;
+
+    if (finalBundle) {
+      architectStore.syncCadFabricMutation(finalBundle, { activateGlb: true });
+    }
+    const mergedResult = {
+      ...(this.pendingResultData || {}),
+      bundle: finalBundle || this.pendingResultData?.bundle || null,
+      fromCache: false,
+    };
+    this.pendingResultData = mergedResult;
+    this.awaitingRealResult = false;
+    this.cadSequenceFinished = false;
+
+    const latestCur = architectStore.getState();
+    architectStore.setState({
+      stageMode: 'designing',
+      designProgress: 0,
+      designStepIndex: 0,
+      studio: {
+        ...latestCur.studio,
+        awaitingAiSynthesis: false,
+        isBuilding3D: true,
+        buildPercent: 0,
+        buildStepIndex: 0,
+        aiSynthesisPercent: 100,
+        aiSynthesisMessage:
+          'Sovereign Studio đã dựng xong 100% mô hình 3D thật · Bắt đầu trình diễn CAD...',
+        cadPresentationNonce: (latestCur.studio?.cadPresentationNonce || 0) + 1,
+      },
+    });
+    return true;
+  }
+
+  async notifySovereignJobError(jobId, err = null) {
+    if (!this.isWaitingForSovereignJob(jobId)) return false;
+    const errHandler = this._pendingSovereignErrorHandler;
+    this._pendingSovereignJobId = null;
+    this._pendingSovereignErrorHandler = null;
+    this.cancel();
+    architectStore.updateStudio({ awaitingAiSynthesis: false, isBuilding3D: false });
+    architectStore.setState({
+      currentStage: 2,
+      stageMode: 'editing',
+      designProgress: 0,
+      exterior: {
+        ...architectStore.getState().exterior,
+        phase: '2d',
+      },
+    });
+    if (typeof errHandler === 'function') {
+      await errHandler(err);
+    }
+    return true;
   }
 
   completeStage3From3DScan() {
