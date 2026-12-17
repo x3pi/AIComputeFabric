@@ -365,7 +365,7 @@ export function initWorkspaceController(els, showcaseController) {
       }
     );
     let lastChatLine = '';
-    let previewGlbHydrated = false;
+    const hydratedGlbSteps = new Set();
 
     cadfabricService.subscribeJobStream(jobId, {
       onProgress: (ev) => {
@@ -392,19 +392,20 @@ export function initWorkspaceController(els, showcaseController) {
           lastChatLine = chatLine;
           architectStore.updateMessage(liveChatMsg.id, { text: chatLine });
         }
-        if (!previewGlbHydrated && ev.step === 'sovereign_round_1_glb_ready') {
+        const evStep = String(ev.step || '');
+        if (evStep.endsWith('_glb_ready') && !hydratedGlbSteps.has(evStep)) {
           const liveSt = architectStore.getState();
           const pid = targetPid || liveSt.cadfabric?.projectId;
           const useRev = rev || liveSt.cadfabric?.rev || 'rev1';
           if (pid) {
-            previewGlbHydrated = true;
+            hydratedGlbSteps.add(evStep);
             cadfabricService
               .fetchBundle(pid, useRev)
               .then((bundle) => {
                 if (bundle && String(bundle?.assets?.glbUrl || '').includes('sovereign_scene.glb')) {
                   architectStore.syncCadFabricMutation(bundle, { activateGlb: true });
                   houseEngine?.syncFromState(architectStore.getState());
-                  architectStore.showToast('Đã nạp bản xem trước 3D photoreal (Vòng 1) · đang tinh chỉnh tiếp...');
+                  architectStore.showToast(`Đã cập nhật xem trước 3D trực tiếp (${Math.round(Number(nextPct) || 0)}%) — đang cải thiện tiếp...`);
                 }
               })
               .catch(() => {});
@@ -3310,6 +3311,11 @@ export function initWorkspaceController(els, showcaseController) {
         return;
       }
       if (actionType === 's2-confirm-exterior') {
+        const curSt = architectStore.getState();
+        if (curSt.studio?.gauntletBusy || curSt.studio?.activeSovereignJobId) {
+          architectStore.showToast('Mô hình 3D đang được cải thiện (chưa đạt 100%). Vui lòng đợi hoàn tất rồi mới xác nhận sang Ước tính ngân sách.');
+          return;
+        }
         architectStore.recordUserChoice('Xác nhận ngoại thất & ước tính ngân sách', {
           sourceMessageId,
           resolvesActionKeys: ['stage-complete-2-3d', 's2-need-confirm-before-unlock'],
@@ -4636,6 +4642,11 @@ export function initWorkspaceController(els, showcaseController) {
 
     // ---- STAGE 02 CONTEXTUAL PART CONTROLS ----
     if (target.closest('[data-s2-confirm-exterior]')) {
+      const curSt = architectStore.getState();
+      if (curSt.studio?.gauntletBusy || curSt.studio?.activeSovereignJobId) {
+        architectStore.showToast('Mô hình 3D đang được cải thiện (chưa đạt 100%). Vui lòng đợi hoàn tất rồi mới xác nhận sang Ước tính ngân sách.');
+        return;
+      }
       aiStageRunner.confirmStage2AndGoToBudget();
       return;
     }

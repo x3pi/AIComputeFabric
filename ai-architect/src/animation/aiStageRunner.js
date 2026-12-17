@@ -88,6 +88,23 @@ class AIStageRunner {
       }
     }
 
+    // Sequential Stage Gate: never leave Stage 02 while Sovereign Studio 3D build is still improving (<100%),
+    // and never jump to Stage 03+ until Stage 02 3D exterior is completed/confirmed
+    const isSovereignBuilding = Boolean(
+      state.studio?.gauntletBusy || state.studio?.activeSovereignJobId || this._pendingSovereignJobId
+    );
+    if (clamped >= 3 && isSovereignBuilding) {
+      const sovPct = Math.round(Number(state.studio?.sovereignProgress?.percent || 0));
+      architectStore.showToast(
+        `Đang hoàn thiện mô hình 3D (GĐ 02 · ${sovPct}%). Vui lòng chờ vẽ xong 100% trước khi chuyển sang GĐ ${String(clamped).padStart(2, '0')}.`
+      );
+      return false;
+    }
+    if (clamped >= 3 && !state.completedStages.includes(2) && !state.cadfabric?.active) {
+      architectStore.showToast('Vui lòng hoàn thành và xác nhận GĐ 02 (Ngoại thất 3D) trước khi sang bước tiếp theo.');
+      return false;
+    }
+
     this.cancel();
 
     const freshState = architectStore.getState();
@@ -916,6 +933,11 @@ class AIStageRunner {
       this.pendingResultData = result;
 
       if (hasPendingSovereign) {
+        if (this.rafId !== null) {
+          window.cancelAnimationFrame(this.rafId);
+          this.rafId = null;
+        }
+        this.runningStageId = null;
         this.awaitingRealResult = true;
         this.cadSequenceFinished = false;
         this._pendingSovereignJobId = result.sovereignJobId;
@@ -937,15 +959,20 @@ class AIStageRunner {
         };
         const curBeforeWait = architectStore.getState();
         architectStore.setState({
-          stageMode: 'designing',
+          currentStage: 2,
+          stageMode: 'editing',
+          rightViewTab: '3d',
           designProgress: 12,
           studio: {
             ...curBeforeWait.studio,
-            awaitingAiSynthesis: true,
+            awaitingAiSynthesis: false,
             isBuilding3D: false,
-            aiSynthesisPercent: 12,
-            aiSynthesisMessage:
-              'Đã hoàn tất khung OpenBIM · Đang chạy Sovereign Agent Studio (Blender 4.2 OPTIX)...',
+            gauntletBusy: true,
+            activeSovereignJobId: result.sovereignJobId,
+          },
+          exterior: {
+            ...curBeforeWait.exterior,
+            phase: '3d',
           },
         });
         return;
@@ -1640,18 +1667,23 @@ class AIStageRunner {
   notifySovereignJobProgress(jobId, { percent, message } = {}) {
     if (!this.isWaitingForSovereignJob(jobId)) return;
     const pct = Math.max(12, Math.min(98, Number(percent) || 20));
+    const prevSov = architectStore.getState().studio?.sovereignProgress || {};
     architectStore.updateStudio({
-      awaitingAiSynthesis: true,
+      awaitingAiSynthesis: false,
       isBuilding3D: false,
-      aiSynthesisPercent: pct,
-      aiSynthesisMessage: message || 'Sovereign Agent Studio đang dựng & render Blender OPTIX...',
+      gauntletBusy: true,
+      sovereignProgress: {
+        ...prevSov,
+        percent: pct,
+        message: message || 'Sovereign Agent Studio đang cải thiện mô hình 3D trực tiếp...',
+      },
     });
     architectStore.setState({
-      designProgress: Math.max(12, Math.min(96, pct)),
+      designProgress: pct,
     });
   }
 
-  notifySovereignJobComplete(jobId, finalBundle = null) {
+  async notifySovereignJobComplete(jobId, finalBundle = null) {
     if (!this.isWaitingForSovereignJob(jobId)) return false;
     this._pendingSovereignJobId = null;
     this._pendingSovereignErrorHandler = null;
@@ -1664,27 +1696,17 @@ class AIStageRunner {
       bundle: finalBundle || this.pendingResultData?.bundle || null,
       fromCache: false,
     };
-    this.pendingResultData = mergedResult;
+    const handler = this.pendingCompletionHandler;
+    this.pendingResultData = null;
+    this.pendingCompletionHandler = null;
     this.awaitingRealResult = false;
-    this.cadSequenceFinished = false;
+    this.cadSequenceFinished = true;
 
-    const latestCur = architectStore.getState();
-    architectStore.setState({
-      stageMode: 'designing',
-      designProgress: 0,
-      designStepIndex: 0,
-      studio: {
-        ...latestCur.studio,
-        awaitingAiSynthesis: false,
-        isBuilding3D: true,
-        buildPercent: 0,
-        buildStepIndex: 0,
-        aiSynthesisPercent: 100,
-        aiSynthesisMessage:
-          'Sovereign Studio đã dựng xong 100% mô hình 3D thật · Bắt đầu trình diễn CAD...',
-        cadPresentationNonce: (latestCur.studio?.cadPresentationNonce || 0) + 1,
-      },
-    });
+    if (typeof handler === 'function') {
+      await handler(mergedResult);
+    } else {
+      this.completeStage(2);
+    }
     return true;
   }
 

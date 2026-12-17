@@ -927,13 +927,29 @@ export function renderStage02(state, budget) {
         </div>
 
         <div class="stage-primary-cta-bar">
-          <div class="cta-summary">
-            <span>Ngân sách sơ bộ đồng bộ theo ngoại thất 3D:</span>
-            <strong>${fmtVndBillion(budget.minM)} – ${fmtVndBillion(budget.maxM)}</strong>
-          </div>
-          <button type="button" class="btn-champagne-primary" data-s2-confirm-exterior>
-            Xác nhận ngoại thất & ước tính ngân sách
-          </button>
+          ${(() => {
+            const isSovereignBuilding = Boolean(state.studio?.gauntletBusy || state.studio?.activeSovereignJobId);
+            const sovPct = Math.round(Number(state.studio?.sovereignProgress?.percent || 0));
+            if (isSovereignBuilding) {
+              return `
+                <div class="cta-summary">
+                  <span>Đang cải thiện mô hình 3D trực tiếp (Sovereign Studio · <strong>${sovPct}%</strong>) — Mô hình sẽ tự cập nhật sau mỗi vòng vẽ</span>
+                </div>
+                <span style="padding:8px 14px;border-radius:999px;font-size:12px;font-weight:600;background:rgba(212,175,55,0.14);color:#f3d27a;border:1px solid rgba(212,175,55,0.35);white-space:nowrap;">
+                  ⏳ Đang vẽ 3D (${sovPct}%) · Hoàn tất 100% mới mở GĐ 03
+                </span>
+              `;
+            }
+            return `
+              <div class="cta-summary">
+                <span>Ngân sách sơ bộ đồng bộ theo ngoại thất 3D:</span>
+                <strong>${fmtVndBillion(budget.minM)} – ${fmtVndBillion(budget.maxM)}</strong>
+              </div>
+              <button type="button" class="btn-champagne-primary" data-s2-confirm-exterior>
+                Xác nhận ngoại thất & ước tính ngân sách
+              </button>
+            `;
+          })()}
         </div>
       </div>
     </div>
