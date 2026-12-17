@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .. import advisors
 from ..process_env import NOWIN
-from . import engine as E, gauntlet_backend, gauntlet_pipeline, polyhaven_photoreal_cache
+from . import engine as E, gauntlet_backend, gauntlet_pipeline, llm_guard, polyhaven_photoreal_cache
 from .flow_io import _write_json
 
 
@@ -195,6 +195,25 @@ def _run_agy_cli(
 
 
 def _run_vlm_cli(
+    prompt: str,
+    *,
+    provider: str = "agy",
+    model: str,
+    add_dirs: list[str],
+    timeout_s: int = 180,
+    role: str = "critic",
+) -> tuple[bool, str, float]:
+    """One VLM call; quota / rate-limit failures are retried with backoff (see llm_guard)."""
+    ok, out, dt, _quota = llm_guard.call_with_quota_retry(
+        lambda: _run_vlm_cli_once(prompt, provider=provider, model=model, add_dirs=add_dirs, timeout_s=timeout_s),
+        role=role,
+        provider=str(provider or "agy"),
+        model=str(model or ""),
+    )
+    return ok, out, dt
+
+
+def _run_vlm_cli_once(
     prompt: str,
     *,
     provider: str = "agy",
@@ -473,10 +492,15 @@ def vlm_multi_angle_critique(
         critic_s = round(critic_s + s2, 2)
         parsed = _extract_first_json_object(raw2)
         raw = raw2
+    if isinstance(parsed, dict) and parsed.get("visual_score_100") is None:
+        # an error object (e.g. a provider 429 payload) is not a critic answer
+        parsed = None
 
     if not parsed:
         return {
             "ok": False,
+            "scored": False,
+            "quota_exhausted": llm_guard.is_quota_error(raw),
             "critic_s": critic_s,
             "visual_score_100": 55,
             "exterior_score_100": 55,
@@ -529,6 +553,7 @@ def vlm_multi_angle_critique(
         pzone = "zone_02"
     return {
         "ok": True,
+        "scored": True,
         "critic_s": critic_s,
         "visual_score_100": score,
         "exterior_score_100": ext_score,
@@ -660,10 +685,17 @@ def vlm_interior_cutaway_audit(
         critic_s = round(critic_s + s2, 2)
         parsed = _extract_first_json_object(raw2)
         raw = raw2
+    if isinstance(parsed, dict) and all(
+        parsed.get(k) is None for k in ("interior_score_100", "cutaway_score_100", "combined_score_100")
+    ):
+        # an error object (e.g. a provider 429 payload) is not an audit answer
+        parsed = None
 
     if not parsed:
         return {
             "ok": False,
+            "scored": False,
+            "quota_exhausted": llm_guard.is_quota_error(raw),
             "critic_s": critic_s,
             "interior_score_100": 55,
             "cutaway_score_100": 55,
@@ -769,6 +801,7 @@ def vlm_interior_cutaway_audit(
 
     return {
         "ok": True,
+        "scored": True,
         "critic_s": critic_s,
         "interior_score_100": int_s,
         "cutaway_score_100": cut_s,

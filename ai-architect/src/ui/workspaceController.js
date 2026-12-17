@@ -431,6 +431,7 @@ export function initWorkspaceController(els, showcaseController) {
         const useRev = rev || liveSt.cadfabric?.rev || 'rev1';
         renderStudioHudTop(liveSt);
         if (pid) {
+          refreshSovereignResumeInfo(pid, { rev: useRev, force: true });
           cadfabricService
             .fetchBundle(pid, useRev)
             .then((bundle) => {
@@ -551,6 +552,20 @@ export function initWorkspaceController(els, showcaseController) {
       },
     });
   };
+  // Interrupted Sovereign run detection (shows a "Chạy tiếp" banner on stage 5).
+  let resumeInfoKey = '';
+  const refreshSovereignResumeInfo = (projectId, { rev = 'rev1', force = false } = {}) => {
+    const pid = String(projectId || '').trim();
+    if (!pid) return;
+    const key = `${pid}::${rev}`;
+    if (!force && resumeInfoKey === key) return;
+    resumeInfoKey = key;
+    cadfabricService
+      .getSovereignResumeInfo(pid, { rev })
+      .then((info) => architectStore.updateStudio({ sovereignResume: info?.ok ? { ...info, projectId: pid, rev } : null }))
+      .catch(() => architectStore.updateStudio({ sovereignResume: null }));
+  };
+
   const formatDurationVi = (ms) => {
     const n = Number(ms);
     if (!Number.isFinite(n) || n < 0) return '0.0s';
@@ -1915,6 +1930,9 @@ export function initWorkspaceController(els, showcaseController) {
       case 4:
         return renderStage04(state);
       case 5:
+        if (state.cadfabric?.projectId) {
+          refreshSovereignResumeInfo(state.cadfabric.projectId, { rev: state.cadfabric.rev || 'rev1' });
+        }
         return renderStage05(state);
       case 6:
         return renderStage06(state, budget);
@@ -5136,6 +5154,29 @@ export function initWorkspaceController(els, showcaseController) {
 
     if (target.closest('[data-bim-cad-cancel-preview]')) {
       architectStore.updateStudio({ bimCadPreview: null, bimCadError: null });
+      return;
+    }
+
+    const gauntletResumeBtn = target.closest('[data-s5-gauntlet-resume]');
+    if (gauntletResumeBtn) {
+      const st = architectStore.getState();
+      if (!st.cadfabric?.projectId) return;
+      const rev = st.cadfabric.rev || 'rev1';
+      architectStore.updateStudio({ gauntletBusy: true, sovereignResume: null });
+      architectStore.showToast('Đang chạy tiếp Sovereign Agent Studio từ vòng bị gián đoạn...');
+      cadfabricService
+        .runPhotorealGauntlet(st.cadfabric.projectId, { rev, mode: 'sovereign', imageProvider: 'agy_cli', resume: true })
+        .then((res) => {
+          if (!res?.jobId) throw new Error(res?.error || 'Không chạy tiếp được Sovereign Agent Studio.');
+          attachGauntletJobStream(res.jobId, { projectId: st.cadfabric.projectId, rev });
+        })
+        .catch((err) => {
+          cfActiveJob = null;
+          architectStore.updateStudio({ gauntletBusy: false, sovereignProgress: null });
+          renderStudioHudTop(architectStore.getState());
+          refreshSovereignResumeInfo(st.cadfabric.projectId, { rev, force: true });
+          architectStore.showToast(err?.message || 'Không chạy tiếp được Sovereign Agent Studio');
+        });
       return;
     }
 

@@ -1,8 +1,9 @@
 import crypto from 'crypto';
-import type { NextFunction, Request, Response } from 'express';
+import type { Request } from 'express';
 
 /**
- * Admin-only gate for operator/debug data (backend timing telemetry, …).
+ * Who counts as an operator on the web server (debug timing header, Sovereign run overrides).
+ * The admin dashboard itself is the backend service's /admin page (ai-architect-backend).
  *
  * Allowed when either:
  *  - AA_ADMIN_TOKEN is set and the request carries it (header `X-Admin-Token`
@@ -28,12 +29,4 @@ export function isAdminRequest(req: Request): boolean {
   }
   const proxied = Boolean(req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.headers.forwarded);
   return !proxied && LOOPBACK.has(String(req.socket.remoteAddress || ''));
-}
-
-export function requireAdmin(req: Request, res: Response, next: NextFunction): void {
-  if (isAdminRequest(req)) {
-    next();
-    return;
-  }
-  res.status(403).json({ ok: false, error: 'Chỉ dành cho quản trị viên.' });
 }

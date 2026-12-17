@@ -1346,6 +1346,19 @@ export function renderStage05(state) {
                     </div>`
                   : ''
               }
+              ${(() => {
+                const rs = state.studio?.sovereignResume;
+                if (gltBusy || !rs?.resumable || rs.projectId !== state.cadfabric?.projectId) return '';
+                const doneR = Number(rs.round ?? 0);
+                const maxR = rs.maxRounds != null ? Number(rs.maxRounds) : null;
+                return `<div class="s5-resume-banner">
+                    <div>
+                      <strong>Lượt Sovereign trước chưa hoàn tất</strong>
+                      <span>Đã xong vòng R${doneR}${maxR ? `/${maxR}` : ''}${rs.bestScore != null ? ` · điểm tốt nhất ${escapeHtml(String(rs.bestScore))}/100 (R${escapeHtml(String(rs.bestRound ?? 0))})` : ''}. ${escapeHtml(rs.reason || '')}</span>
+                    </div>
+                    <button type="button" class="btn-champagne-sm" data-s5-gauntlet-resume>Chạy tiếp từ R${doneR + 1}</button>
+                  </div>`;
+              })()}
               ${
                 refImages.length > 0
                   ? `<div style="margin:8px 0;padding:8px 10px;border-radius:9px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.03);">

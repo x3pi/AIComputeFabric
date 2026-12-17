@@ -77,9 +77,47 @@ export function sanitizeProjectCode(raw: unknown): string | null {
   return null;
 }
 
+export const TRASH_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+export interface TrashedProjectInfo {
+  trashId: string;
+  projectCode: string;
+  projectTitle: string;
+  houseTypeId: string;
+  previewImageUrl: string;
+  deletedAt: string;
+  expiresAt: string;
+}
+
+interface TrashManifest {
+  version: 1;
+  trashId: string;
+  projectCode: string;
+  ownerEmail: string;
+  deletedAt: string;
+  expiresAt: string;
+  meta: StoredProjectMeta;
+  snapshot: Record<string, any> | null;
+  cadfabricProjectId: string;
+  cadfabricMoved: boolean;
+}
+
+/** Move a file/dir; falls back to copy+remove when source and target are on different disks. */
+function movePath(src: string, dst: string): void {
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  try {
+    fs.renameSync(src, dst);
+  } catch (err: any) {
+    if (err?.code !== 'EXDEV') throw err;
+    fs.cpSync(src, dst, { recursive: true });
+    fs.rmSync(src, { recursive: true, force: true });
+  }
+}
+
 export class ProjectRepository {
   private readonly dbFile: string;
   private readonly workspacesDir: string;
+  private readonly trashDir: string;
   private readonly sqliteStore: SqliteStore;
   private db: WorkspaceDbFile;
   private lastDataVersion: number;
@@ -87,6 +125,7 @@ export class ProjectRepository {
   constructor(dataDir: string, sqliteStore?: SqliteStore) {
     this.dbFile = path.join(dataDir, 'workspace-db.json');
     this.workspacesDir = path.join(dataDir, 'workspaces');
+    this.trashDir = path.join(dataDir, '.trash');
     this.sqliteStore = sqliteStore || new SqliteStore(dataDir);
     this.db = this.loadDb();
     this.lastDataVersion = this.sqliteStore.getDataVersion();
@@ -462,37 +501,141 @@ export class ProjectRepository {
     return { meta, snapshot: clonedSnap };
   }
 
+  /**
+   * Soft delete: the project leaves the user's list but its snapshot and CAD folder are
+   * moved to <data>/.trash/<trashId>/ and can be restored for TRASH_RETENTION_MS.
+   */
   deleteProject(
     rawCode: string,
     ownerEmail: string | null,
     runtimeProjectsRoot: string
-  ): boolean {
+  ): { trashId: string; expiresAt: string } | null {
     this.syncFromSqlite();
     const code = sanitizeProjectCode(rawCode);
-    if (!code) return false;
+    if (!code) return null;
     const existing = this.db.projects[code];
-    if (!existing) return false;
+    if (!existing) return null;
     if (!this.canAccess(existing, ownerEmail)) {
       throw new Error('Bạn không có quyền xóa dự án của tài khoản khác.');
     }
 
+    const now = Date.now();
+    const trashId = `${code}-${now}`;
+    const entryDir = path.join(this.trashDir, trashId);
+    fs.mkdirSync(entryDir, { recursive: true });
+
     const snapFile = this.snapshotPath(code);
+    const snapshot =
+      this.sqliteStore.getProjectRecord(code)?.snapshot || readJsonSafe<Record<string, any>>(snapFile);
     if (fs.existsSync(snapFile)) {
-      fs.rmSync(snapFile, { force: true });
+      movePath(snapFile, path.join(entryDir, 'workspace.json'));
     }
 
     const cfId = String(existing.cadfabricProjectId || '').trim();
+    let cadfabricMoved = false;
     if (cfId && cfId.startsWith('aa-') && runtimeProjectsRoot) {
       const rootAbs = path.resolve(runtimeProjectsRoot);
       const cfDir = path.resolve(rootAbs, cfId);
       if (cfDir.startsWith(rootAbs + path.sep) && fs.existsSync(cfDir)) {
-        fs.rmSync(cfDir, { recursive: true, force: true });
+        movePath(cfDir, path.join(entryDir, 'cadfabric'));
+        cadfabricMoved = true;
       }
     }
+
+    const manifest: TrashManifest = {
+      version: 1,
+      trashId,
+      projectCode: code,
+      ownerEmail: existing.ownerEmail,
+      deletedAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + TRASH_RETENTION_MS).toISOString(),
+      meta: existing,
+      snapshot,
+      cadfabricProjectId: cfId,
+      cadfabricMoved,
+    };
+    writeJsonAtomic(path.join(entryDir, 'manifest.json'), manifest);
 
     this.sqliteStore.deleteProjectRecord(code);
     delete this.db.projects[code];
     this.persistDb();
-    return true;
+    return { trashId, expiresAt: manifest.expiresAt };
+  }
+
+  private readTrashEntry(trashId: string): TrashManifest | null {
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{1,40}-\d{10,16}$/.test(String(trashId || ''))) return null;
+    return readJsonSafe<TrashManifest>(path.join(this.trashDir, trashId, 'manifest.json'));
+  }
+
+  listTrash(ownerEmail: string | null): TrashedProjectInfo[] {
+    const norm = normalizeOwnerEmail(ownerEmail);
+    if (!norm || norm === 'guest' || !fs.existsSync(this.trashDir)) return [];
+    const out: TrashedProjectInfo[] = [];
+    for (const name of fs.readdirSync(this.trashDir)) {
+      const m = this.readTrashEntry(name);
+      if (!m || m.ownerEmail !== norm) continue;
+      if (Date.parse(m.expiresAt) <= Date.now()) continue;
+      out.push({
+        trashId: m.trashId,
+        projectCode: m.projectCode,
+        projectTitle: m.meta?.projectTitle || m.projectCode,
+        houseTypeId: m.meta?.houseTypeId || '',
+        previewImageUrl: m.meta?.previewImageUrl || '',
+        deletedAt: m.deletedAt,
+        expiresAt: m.expiresAt,
+      });
+    }
+    return out.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+  }
+
+  restoreProject(
+    trashId: string,
+    ownerEmail: string | null,
+    runtimeProjectsRoot: string
+  ): StoredProjectMeta {
+    this.syncFromSqlite();
+    const m = this.readTrashEntry(trashId);
+    const norm = normalizeOwnerEmail(ownerEmail);
+    if (!m || m.ownerEmail !== norm || Date.parse(m.expiresAt) <= Date.now()) {
+      throw new Error('Không tìm thấy dự án trong Thùng rác (có thể đã quá 7 ngày).');
+    }
+    const code = m.projectCode;
+    if (this.db.projects[code]) {
+      throw new Error(`Mã dự án #${code} đang được dùng, không thể khôi phục đè.`);
+    }
+    const entryDir = path.join(this.trashDir, trashId);
+
+    if (m.cadfabricMoved && m.cadfabricProjectId && runtimeProjectsRoot) {
+      const rootAbs = path.resolve(runtimeProjectsRoot);
+      const cfDir = path.resolve(rootAbs, m.cadfabricProjectId);
+      const src = path.join(entryDir, 'cadfabric');
+      if (!cfDir.startsWith(rootAbs + path.sep)) throw new Error('Đường dẫn dự án CAD không hợp lệ.');
+      if (fs.existsSync(cfDir)) throw new Error('Thư mục CAD của dự án đã tồn tại, không thể khôi phục đè.');
+      if (fs.existsSync(src)) movePath(src, cfDir);
+    }
+    const snapSrc = path.join(entryDir, 'workspace.json');
+    if (fs.existsSync(snapSrc)) movePath(snapSrc, this.snapshotPath(code));
+
+    const meta: StoredProjectMeta = { ...m.meta, updatedAt: new Date().toISOString() };
+    const snapshot = m.snapshot || readJsonSafe<Record<string, any>>(this.snapshotPath(code)) || {};
+    this.sqliteStore.upsertProjectRecord(meta, snapshot);
+    this.db.projects[code] = meta;
+    this.persistDb();
+    fs.rmSync(entryDir, { recursive: true, force: true });
+    return meta;
+  }
+
+  /** Permanently removes trash entries older than the retention window. Returns how many were removed. */
+  purgeExpiredTrash(now = Date.now()): number {
+    if (!fs.existsSync(this.trashDir)) return 0;
+    let removed = 0;
+    for (const name of fs.readdirSync(this.trashDir)) {
+      const m = this.readTrashEntry(name);
+      if (!m) continue; // never touch what we did not write
+      if (Date.parse(m.expiresAt) > now) continue;
+      fs.rmSync(path.join(this.trashDir, name), { recursive: true, force: true });
+      removed += 1;
+    }
+    return removed;
   }
 }

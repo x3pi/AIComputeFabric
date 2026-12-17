@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sqlite3
 import time
@@ -84,6 +85,206 @@ def _remove_workspace_mirror(data_dir: str, project_code: str) -> None:
                 os.replace(tmp, wdb)
         except (OSError, ValueError, TypeError):
             pass
+
+
+
+# ---------------------------------------------------------------------------
+# Project trash (soft delete). Same on-disk format as the web server
+# (ai-architect/server/projectRepository.ts): <data>/.trash/<CODE>-<ms>/
+#   manifest.json · workspace.json (snapshot mirror) · cadfabric/ (BIM/3D folder)
+# Entries are restorable for TRASH_RETENTION_S, then purged.
+# ---------------------------------------------------------------------------
+TRASH_RETENTION_S = 7 * 24 * 3600
+_TRASH_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{1,40}-\d{10,16}$")
+
+
+def resolve_trash_dir() -> str:
+    return os.path.join(os.path.dirname(resolve_sqlite_db_path()), ".trash")
+
+
+def _move_path(src: str, dst: str) -> None:
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.move(src, dst)  # rename, or copy+delete across disks
+
+
+def _json_or(raw: Any, default: Any) -> Any:
+    try:
+        return json.loads(raw) if raw else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _trash_project_row(row: sqlite3.Row, data_dir: str, projects_root: str, *, deleted_by: str) -> dict[str, Any]:
+    """Move one project's files into the trash and write its manifest (DB row is deleted by the caller)."""
+    code = str(row["project_code"])
+    now_ms = int(time.time() * 1000)
+    trash_id = f"{code}-{now_ms}"
+    entry = os.path.join(resolve_trash_dir(), trash_id)
+    os.makedirs(entry, exist_ok=True)
+
+    snap_file = os.path.join(data_dir, "workspaces", f"{code}.json")
+    if "/" not in code and "\\" not in code and ".." not in code and os.path.isfile(snap_file):
+        _move_path(snap_file, os.path.join(entry, "workspace.json"))
+
+    cf_pid = str(row["cadfabric_project_id"] or "")
+    cf_moved = False
+    if cf_pid and cf_pid not in (".", "..") and "/" not in cf_pid and "\\" not in cf_pid:
+        base = os.path.abspath(projects_root)
+        cf_dir = os.path.abspath(os.path.join(base, cf_pid))
+        if cf_dir.startswith(base + os.sep) and os.path.isdir(cf_dir):
+            _move_path(cf_dir, os.path.join(entry, "cadfabric"))
+            cf_moved = True
+
+    meta = _json_or(row["meta_json"], {}) if "meta_json" in row.keys() else {}
+    if not isinstance(meta, dict) or not meta:
+        meta = {
+            "projectCode": code,
+            "ownerEmail": str(row["owner_email"] or "guest"),
+            "projectTitle": str(row["project_title"] or code),
+            "houseTypeId": str(row["house_type_id"] or ""),
+            "currentStage": int(row["current_stage"] or 1),
+            "cadfabricProjectId": cf_pid,
+            "activeRev": str(row["active_rev"] or "rev1"),
+        }
+    manifest = {
+        "version": 1,
+        "trashId": trash_id,
+        "projectCode": code,
+        "ownerEmail": str(row["owner_email"] or "guest"),
+        "deletedAt": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now_ms / 1000)) + f".{now_ms % 1000:03d}Z",
+        "expiresAt": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now_ms / 1000 + TRASH_RETENTION_S)) + f".{now_ms % 1000:03d}Z",
+        "meta": meta,
+        "snapshot": _json_or(row["snapshot_json"], None) if "snapshot_json" in row.keys() else None,
+        "cadfabricProjectId": cf_pid,
+        "cadfabricMoved": cf_moved,
+        "deletedBy": deleted_by,
+    }
+    tmp = os.path.join(entry, f"manifest.json.{os.getpid()}.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, os.path.join(entry, "manifest.json"))
+    _remove_workspace_mirror(data_dir, code)
+    return {"trashId": trash_id, "projectCode": code}
+
+
+def _read_trash_manifest(trash_id: str) -> dict[str, Any] | None:
+    if not _TRASH_ID_RE.match(str(trash_id or "")):
+        return None
+    p = os.path.join(resolve_trash_dir(), trash_id, "manifest.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _iso_to_ms(iso: str) -> int:
+    try:
+        from datetime import datetime
+
+        return int(datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp() * 1000)
+    except (TypeError, ValueError):
+        return 0
+
+
+def purge_expired_trash(now_ms: int | None = None) -> int:
+    """Permanently delete trash entries past their expiry. Only touches folders with a valid manifest."""
+    tdir = resolve_trash_dir()
+    if not os.path.isdir(tdir):
+        return 0
+    now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+    removed = 0
+    for name in os.listdir(tdir):
+        m = _read_trash_manifest(name)
+        if not m or _iso_to_ms(m.get("expiresAt", "")) > now_ms:
+            continue
+        shutil.rmtree(os.path.join(tdir, name), ignore_errors=True)
+        removed += 1
+    return removed
+
+
+def list_trash() -> dict[str, Any]:
+    purge_expired_trash()
+    tdir = resolve_trash_dir()
+    items: list[dict[str, Any]] = []
+    if os.path.isdir(tdir):
+        for name in os.listdir(tdir):
+            m = _read_trash_manifest(name)
+            if not m:
+                continue
+            meta = m.get("meta") or {}
+            items.append(
+                {
+                    "trashId": m.get("trashId", name),
+                    "projectCode": m.get("projectCode", ""),
+                    "projectTitle": meta.get("projectTitle") or m.get("projectCode", ""),
+                    "houseTypeId": meta.get("houseTypeId", ""),
+                    "ownerEmail": m.get("ownerEmail", ""),
+                    "deletedAt": m.get("deletedAt", ""),
+                    "expiresAt": m.get("expiresAt", ""),
+                    "deletedBy": m.get("deletedBy", "user"),
+                    "hasCadFolder": bool(m.get("cadfabricMoved")),
+                }
+            )
+    items.sort(key=lambda x: x["deletedAt"], reverse=True)
+    return {"ok": True, "retentionDays": TRASH_RETENTION_S // 86400, "trashDir": tdir, "items": items}
+
+
+def restore_trash(trash_id: str) -> dict[str, Any]:
+    m = _read_trash_manifest(trash_id)
+    if not m or _iso_to_ms(m.get("expiresAt", "")) <= int(time.time() * 1000):
+        raise ValueError("Không tìm thấy mục trong Thùng rác (có thể đã quá hạn 7 ngày).")
+    db_path = resolve_sqlite_db_path()
+    data_dir = os.path.dirname(db_path)
+    projects_root = resolve_projects_root()
+    code = str(m.get("projectCode") or "")
+    entry = os.path.join(resolve_trash_dir(), trash_id)
+    meta = dict(m.get("meta") or {})
+    snapshot = m.get("snapshot")
+    cf_pid = str(m.get("cadfabricProjectId") or "")
+
+    with _connect(db_path) as conn:
+        if conn.execute("SELECT 1 FROM projects WHERE project_code = ?", (code,)).fetchone():
+            raise ValueError(f"Mã dự án {code} đang được dùng, không thể khôi phục đè.")
+    cf_dst = os.path.abspath(os.path.join(projects_root, cf_pid)) if cf_pid else ""
+    if m.get("cadfabricMoved") and cf_pid:
+        if not cf_dst.startswith(os.path.abspath(projects_root) + os.sep):
+            raise ValueError("Đường dẫn thư mục CAD không hợp lệ.")
+        if os.path.exists(cf_dst):
+            raise ValueError("Thư mục CAD của dự án đã tồn tại, không thể khôi phục đè.")
+        src = os.path.join(entry, "cadfabric")
+        if os.path.isdir(src):
+            _move_path(src, cf_dst)
+    snap_src = os.path.join(entry, "workspace.json")
+    if os.path.isfile(snap_src):
+        _move_path(snap_src, os.path.join(data_dir, "workspaces", f"{code}.json"))
+        if snapshot is None:
+            snapshot = _json_or(open(os.path.join(data_dir, "workspaces", f"{code}.json"), encoding="utf-8").read(), {})
+
+    now = _iso_now()
+    meta["updatedAt"] = now
+    with _connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO projects (project_code, owner_email, project_title, house_type_id, current_stage, "
+            "cadfabric_project_id, active_rev, meta_json, snapshot_json, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                code,
+                str(m.get("ownerEmail") or meta.get("ownerEmail") or "guest"),
+                str(meta.get("projectTitle") or code),
+                str(meta.get("houseTypeId") or "nha-pho"),
+                max(1, min(10, int(meta.get("currentStage") or 1))),
+                cf_pid,
+                str(meta.get("activeRev") or "rev1"),
+                json.dumps(meta, ensure_ascii=False),
+                json.dumps(snapshot or {}, ensure_ascii=False),
+                str(meta.get("createdAt") or now),
+                now,
+            ),
+        )
+    shutil.rmtree(entry, ignore_errors=True)
+    return {"ok": True, "projectCode": code, "ownerEmail": m.get("ownerEmail", "")}
 
 
 def get_users_overview(search: str = "") -> dict[str, Any]:
@@ -318,36 +519,23 @@ def revoke_user_sessions(email: str) -> dict[str, Any]:
 
 
 def delete_project(project_code: str) -> dict[str, Any]:
-    """Delete a single saved project from SQLite, `.data/workspaces`, and `.data/projects`."""
+    """Move one saved project to the trash (restorable for 7 days) and drop it from SQLite."""
     code = str(project_code or "").strip()
     if not code:
         raise ValueError("Thiếu mã dự án cần xóa.")
     db_path = resolve_sqlite_db_path()
     data_dir = os.path.dirname(db_path)
     projects_root = resolve_projects_root()
-
-    cf_pid = ""
-    if os.path.isfile(db_path):
-        with _connect(db_path) as conn:
-            conn.execute("BEGIN IMMEDIATE;")
-            try:
-                row = conn.execute(
-                    "SELECT project_code, cadfabric_project_id FROM projects WHERE project_code = ?",
-                    (code,),
-                ).fetchone()
-                if not row:
-                    raise ValueError(f"Không tìm thấy dự án '{code}'.")
-                cf_pid = str(row["cadfabric_project_id"] or "")
-                conn.execute("DELETE FROM projects WHERE project_code = ?", (code,))
-                conn.execute("COMMIT;")
-            except Exception:
-                conn.execute("ROLLBACK;")
-                raise
-
-    if cf_pid:
-        _safe_remove_dir(projects_root, cf_pid)
-    _remove_workspace_mirror(data_dir, code)
-    return {"ok": True, "projectCode": code, "cadfabricProjectId": cf_pid}
+    if not os.path.isfile(db_path):
+        raise FileNotFoundError(f"Không tìm thấy SQLite DB: {db_path}")
+    with _connect(db_path) as conn:
+        row = conn.execute("SELECT * FROM projects WHERE project_code = ?", (code,)).fetchone()
+        if not row:
+            raise ValueError(f"Không tìm thấy dự án '{code}'.")
+        # Files first: if anything below fails the project is either intact or restorable.
+        trashed = _trash_project_row(row, data_dir, projects_root, deleted_by="admin")
+        conn.execute("DELETE FROM projects WHERE project_code = ?", (code,))
+    return {"ok": True, "projectCode": code, "cadfabricProjectId": str(row["cadfabric_project_id"] or ""), "trashId": trashed["trashId"]}
 
 
 def delete_user_account(email: str, *, delete_projects: bool = True) -> dict[str, Any]:
@@ -361,21 +549,19 @@ def delete_user_account(email: str, *, delete_projects: bool = True) -> dict[str
     if not os.path.isfile(db_path):
         raise FileNotFoundError(f"Không tìm thấy SQLite DB: {db_path}")
 
-    proj_items: list[tuple[str, str]] = []
+    trashed: list[str] = []
     with _connect(db_path) as conn:
+        row = conn.execute("SELECT email FROM accounts WHERE lower(email) = ?", (target_email,)).fetchone()
+        if not row:
+            raise ValueError(f"Không tìm thấy tài khoản '{email}'.")
+        canonical = str(row["email"])
+        if delete_projects:
+            # Projects go to the trash (restorable 7 days) before the account rows are removed.
+            for p_row in conn.execute("SELECT * FROM projects WHERE lower(owner_email) = ?", (target_email,)).fetchall():
+                trashed.append(_trash_project_row(p_row, data_dir, projects_root, deleted_by="admin:user-deleted")["trashId"])
+                conn.execute("DELETE FROM projects WHERE project_code = ?", (p_row["project_code"],))
         conn.execute("BEGIN IMMEDIATE;")
         try:
-            row = conn.execute("SELECT email FROM accounts WHERE lower(email) = ?", (target_email,)).fetchone()
-            if not row:
-                raise ValueError(f"Không tìm thấy tài khoản '{email}'.")
-            canonical = str(row["email"])
-            if delete_projects:
-                p_rows = conn.execute(
-                    "SELECT project_code, cadfabric_project_id FROM projects WHERE lower(owner_email) = ?",
-                    (target_email,),
-                ).fetchall()
-                proj_items = [(str(r["project_code"]), str(r["cadfabric_project_id"] or "")) for r in p_rows]
-                conn.execute("DELETE FROM projects WHERE lower(owner_email) = ?", (target_email,))
             conn.execute("DELETE FROM auth_sessions WHERE lower(email) = ?", (target_email,))
             conn.execute("DELETE FROM otp_challenges WHERE lower(target_email) = ?", (target_email,))
             conn.execute("DELETE FROM claimed_bonuses WHERE lower(owner_email) = ?", (target_email,))
@@ -385,62 +571,21 @@ def delete_user_account(email: str, *, delete_projects: bool = True) -> dict[str
             conn.execute("ROLLBACK;")
             raise
 
-    for code, cf_pid in proj_items:
-        if cf_pid:
-            _safe_remove_dir(projects_root, cf_pid)
-        _remove_workspace_mirror(data_dir, code)
-
-    return {"ok": True, "email": canonical, "deletedProjects": len(proj_items)}
+    return {"ok": True, "email": canonical, "deletedProjects": len(trashed), "trashIds": trashed}
 
 
 def purge_all_projects() -> dict[str, Any]:
-    """Delete ALL project records and disk workspaces/BIM folders while keeping user accounts intact."""
+    """Move EVERY saved project to the trash (restorable for 7 days); user accounts are kept.
+
+    Folders in the projects root that no project row references are left untouched.
+    """
     db_path = resolve_sqlite_db_path()
     data_dir = os.path.dirname(db_path)
     projects_root = resolve_projects_root()
-
-    removed_rows = 0
+    trashed: list[str] = []
     if os.path.isfile(db_path):
         with _connect(db_path) as conn:
-            conn.execute("BEGIN IMMEDIATE;")
-            try:
-                cur = conn.execute("DELETE FROM projects")
-                removed_rows = int(cur.rowcount or 0)
-                conn.execute("COMMIT;")
-            except Exception:
-                conn.execute("ROLLBACK;")
-                raise
-
-    removed_dirs = 0
-    if os.path.isdir(projects_root):
-        for name in os.listdir(projects_root):
-            if _safe_remove_dir(projects_root, name):
-                removed_dirs += 1
-
-    removed_snaps = 0
-    ws_dir = os.path.join(data_dir, "workspaces")
-    if os.path.isdir(ws_dir):
-        for name in os.listdir(ws_dir):
-            if name.endswith(".json"):
-                try:
-                    os.remove(os.path.join(ws_dir, name))
-                    removed_snaps += 1
-                except OSError:
-                    pass
-
-    wdb = os.path.join(data_dir, "workspace-db.json")
-    if os.path.isfile(wdb):
-        try:
-            tmp = f"{wdb}.{os.getpid()}.tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"projects": {}}, f, ensure_ascii=False, indent=2)
-            os.replace(tmp, wdb)
-        except OSError:
-            pass
-
-    return {
-        "ok": True,
-        "deletedRows": removed_rows,
-        "deletedProjectDirs": removed_dirs,
-        "deletedSnapshots": removed_snaps,
-    }
+            for row in conn.execute("SELECT * FROM projects").fetchall():
+                trashed.append(_trash_project_row(row, data_dir, projects_root, deleted_by="admin:purge-all")["trashId"])
+                conn.execute("DELETE FROM projects WHERE project_code = ?", (row["project_code"],))
+    return {"ok": True, "deletedRows": len(trashed), "trashIds": trashed, "retentionDays": TRASH_RETENTION_S // 86400}

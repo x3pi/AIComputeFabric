@@ -867,6 +867,14 @@ def _handle(req: dict) -> dict:
             max_rounds=(int(args["max_rounds"]) if args.get("max_rounds") is not None else None),
             force_regen_refs=bool(args.get("force_regen_refs", False)),
             progress_cb=prog_gauntlet,
+            resume=bool(args.get("resume", False)),
+        )
+
+    if cmd == "sovereign_resume_info":
+        from . import sovereign_agent_studio
+
+        return sovereign_agent_studio.sovereign_resume_info(
+            str(args["project_dir"]), str(args.get("rev") or "rev1")
         )
 
     if cmd == "sovereign_targeted_refine":

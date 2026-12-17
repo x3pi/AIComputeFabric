@@ -418,8 +418,12 @@ def run_full_gauntlet_backend(
     max_rounds: int | None = None,
     force_regen_refs: bool = False,
     progress_cb=None,
+    resume: bool = False,
 ) -> dict[str, Any]:
-    """Execute the unified Sovereign Agent-First OpenBIM + Blender 4.2 OPTIX Studio pipeline."""
+    """Execute the unified Sovereign Agent-First OpenBIM + Blender 4.2 OPTIX Studio pipeline.
+
+    resume=True continues an interrupted Sovereign run from the next round (see sovereign_resume_info).
+    """
     from .. import model_registry
     from . import sovereign_agent_studio
 
@@ -465,6 +469,7 @@ def run_full_gauntlet_backend(
             orchestrator_model=orch_model,
             draft_samples=max(16, int(samples)),
             final_samples=192,
+            resume=bool(resume),
             progress_cb=(
                 (lambda ev: progress_cb(
                     ev.get("stage", "sovereign"),

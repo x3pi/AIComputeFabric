@@ -925,6 +925,18 @@ class CadFabricRpcClient {
     };
   }
 
+  /** Running job of this server for a project (optionally a given command), if any. */
+  findRunningJob(projectId: string, cmd?: string): AsyncJobRecord | null {
+    const pid = String(projectId || '').trim().toLowerCase();
+    for (const job of this.jobs.values()) {
+      if (job.status !== 'running') continue;
+      if (String(job.projectId || '').toLowerCase() !== pid) continue;
+      if (cmd && job.cmd !== cmd) continue;
+      return this.snapshotJob(job);
+    }
+    return null;
+  }
+
   getJob(jobId: string): AsyncJobRecord | null {
     const job = this.jobs.get(jobId);
     return job ? this.snapshotJob(job) : null;

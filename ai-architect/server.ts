@@ -2780,7 +2780,34 @@ async function startServer() {
 
   // Admin settings, timing telemetry and trash live on the backend admin dashboard (ai-architect-backend /admin).
 
-  app.post('/api/cadfabric/v2/projects/:projectId/gauntlet/run', (req: Request, res: Response) => {
+  // Resume support: is the last Sovereign run of this project interrupted and continuable?
+  const sovereignResumeInfo = async (projectId: string, projectDir: string, rev: string) => {
+    const running = cadfabricRpc.findRunningJob(projectId, 'gauntlet_run_full_pipeline');
+    if (running) {
+      return { ok: true, running: true, resumable: false, jobId: running.jobId, reason: 'Đang chạy trên server này.' };
+    }
+    try {
+      const info = await cadfabricRpc.call('sovereign_resume_info', { project_dir: projectDir, rev }, { timeoutMs: 15000 });
+      const { sovereignDir: _dir, lockPid: _pid, ...pub } = info || {};
+      return { ok: true, ...pub };
+    } catch {
+      // Backend worker without resume support (needs a backend restart to load the new code).
+      return { ok: true, running: false, resumable: false, reason: 'Backend chưa hỗ trợ chạy tiếp — cần khởi động lại backend.' };
+    }
+  };
+
+  app.get('/api/cadfabric/v2/projects/:projectId/gauntlet/resume-info', async (req: Request, res: Response) => {
+    const projectId = String(req.params.projectId || '').trim();
+    const projectDir = resolveProjectDir(projectId);
+    if (!projectDir) {
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
+      return;
+    }
+    const rev = typeof req.query.rev === 'string' && req.query.rev.trim() ? req.query.rev.trim() : 'rev1';
+    res.json(await sovereignResumeInfo(projectId, projectDir, rev));
+  });
+
+  app.post('/api/cadfabric/v2/projects/:projectId/gauntlet/run', async (req: Request, res: Response) => {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
     if (!projectDir) {
@@ -2788,6 +2815,18 @@ async function startServer() {
       return;
     }
     const rev = String(req.body?.rev || 'rev1').trim();
+    const resume = Boolean(req.body?.resume);
+    if (cadfabricRpc.findRunningJob(projectId, 'gauntlet_run_full_pipeline')) {
+      res.status(409).json({ ok: false, error: 'Dự án này đang có một lượt Sovereign chạy.' });
+      return;
+    }
+    if (resume) {
+      const info: any = await sovereignResumeInfo(projectId, projectDir, rev);
+      if (!info?.resumable) {
+        res.status(409).json({ ok: false, error: info?.reason || 'Không có lượt chạy nào để chạy tiếp.', info });
+        return;
+      }
+    }
     // Rounds and model are admin settings (/admin); 'auto' / undefined make the backend read them.
     const adminCaller = isAdminRequest(req);
     const maxRoundsRaw = adminCaller ? (req.body?.maxRounds ?? req.body?.max_rounds) : undefined;
@@ -2804,6 +2843,7 @@ async function startServer() {
         samples: Number(req.body?.samples || 16),
         max_rounds: maxRoundsRaw != null ? Math.max(1, Math.min(25, Number(maxRoundsRaw) || 4)) : undefined,
         force_regen_refs: Boolean(req.body?.forceRegenRefs ?? req.body?.force_regen_refs ?? false),
+        resume,
       },
       { projectId, rev, step: 'gauntlet_run_full_pipeline', timeoutMs }
     );

@@ -144,7 +144,7 @@ export const cadfabricService = {
     });
   },
 
-  runPhotorealGauntlet(projectId, { rev = 'rev1', mode = 'fast', imageProvider = 'agy_cli', samples = 28, forceRegenRefs = false } = {}) {
+  runPhotorealGauntlet(projectId, { rev = 'rev1', mode = 'fast', imageProvider = 'agy_cli', samples = 28, forceRegenRefs = false, resume = false } = {}) {
     return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/gauntlet/run`, {
       method: 'POST',
       body: JSON.stringify({
@@ -153,8 +153,15 @@ export const cadfabricService = {
         imageProvider,
         samples,
         forceRegenRefs,
+        ...(resume ? { resume: true } : {}),
       }),
     });
+  },
+
+  getSovereignResumeInfo(projectId, { rev = 'rev1' } = {}) {
+    return jsonRequest(
+      `/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/gauntlet/resume-info?rev=${encodeURIComponent(rev)}`
+    );
   },
 
   interiorAction(projectId, { rev = 'rev1', fixtureId, action = 'move', viewId = 'cf-int-f1', dxMm = 0, dyMm = 0, rotDelta = 15, newSku = null, finishHex = null, posNorm = null } = {}) {

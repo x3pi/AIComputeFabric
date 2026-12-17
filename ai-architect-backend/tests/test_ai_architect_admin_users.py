@@ -115,15 +115,64 @@ class TestAdminUsersStoreAndHttp(unittest.TestCase):
         self.assertFalse(os.path.isdir(os.path.join(self.proj_root, "aa-arc-101")))
         self.assertFalse(os.path.isfile(os.path.join(self.tmp.name, "workspaces", "ARC-101.json")))
 
+        trash_root = os.path.join(self.tmp.name, ".trash")
+        self.assertTrue(os.path.isdir(os.path.join(trash_root, del_p["trashId"], "cadfabric")))
+        self.assertTrue(os.path.isfile(os.path.join(trash_root, del_p["trashId"], "workspace.json")))
+
         purged = admin_store.purge_all_projects()
         self.assertEqual(purged["deletedRows"], 1)
-        self.assertEqual(purged["deletedProjectDirs"], 1)
+        self.assertFalse(os.path.isdir(os.path.join(self.proj_root, "aa-arc-102")))
+        self.assertEqual(len(admin_store.list_trash()["items"]), 2)
         self.assertEqual(admin_store.get_users_overview()["summary"]["totalProjects"], 0)
         self.assertEqual(admin_store.get_users_overview()["summary"]["totalAccounts"], 2)
 
         del_u = admin_store.delete_user_account("bob@test.vn")
         self.assertTrue(del_u["ok"])
         self.assertEqual(admin_store.get_users_overview()["summary"]["totalAccounts"], 1)
+
+    def test_trash_restore_purge_and_guards(self):
+        with open(os.path.join(self.proj_root, "aa-arc-101", "design_spec.json"), "w", encoding="utf-8") as f:
+            f.write('{"x": 1}')
+        tid = admin_store.delete_project("ARC-101")["trashId"]
+        items = admin_store.list_trash()["items"]
+        self.assertEqual([i["projectCode"] for i in items], ["ARC-101"])
+        self.assertEqual(items[0]["ownerEmail"], "alice@test.vn")
+        self.assertEqual(items[0]["deletedBy"], "admin")
+
+        res = admin_store.restore_trash(tid)
+        self.assertEqual(res["projectCode"], "ARC-101")
+        ov = admin_store.get_users_overview()
+        self.assertEqual(ov["summary"]["totalProjects"], 2)
+        alice = [p for p in ov["projects"] if p["projectCode"] == "ARC-101"][0]
+        self.assertEqual(alice["ownerEmail"], "alice@test.vn")
+        self.assertEqual(alice["projectTitle"], "Nhà phố Alice")
+        with open(os.path.join(self.proj_root, "aa-arc-101", "design_spec.json"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), '{"x": 1}')
+        self.assertTrue(os.path.isfile(os.path.join(self.tmp.name, "workspaces", "ARC-101.json")))
+        self.assertEqual(admin_store.list_trash()["items"], [])
+
+        # deleting a user trashes their projects; restore refuses an occupied code
+        tids = admin_store.delete_user_account("bob@test.vn")["trashIds"]
+        self.assertEqual(len(tids), 1)
+        self.assertFalse(os.path.isdir(os.path.join(self.proj_root, "aa-arc-102")))
+        con = sqlite3.connect(self.db_path)
+        con.execute(
+            "INSERT INTO projects VALUES ('ARC-102','x@test.vn','Khác','nha-pho',1,'aa-other','rev1','{}','{}','t','t')"
+        )
+        con.commit()
+        con.close()
+        with self.assertRaises(ValueError):
+            admin_store.restore_trash(tids[0])
+        self.assertEqual(len(admin_store.list_trash()["items"]), 1)
+
+        # expiry purge only removes expired entries with a valid manifest; bad ids rejected
+        os.makedirs(os.path.join(self.tmp.name, ".trash", "not-a-trash-entry"))
+        self.assertEqual(admin_store.purge_expired_trash(), 0)
+        far = int(time.time() * 1000) + (admin_store.TRASH_RETENTION_S + 60) * 1000
+        self.assertEqual(admin_store.purge_expired_trash(far), 1)
+        self.assertTrue(os.path.isdir(os.path.join(self.tmp.name, ".trash", "not-a-trash-entry")))
+        with self.assertRaises(ValueError):
+            admin_store.restore_trash("../../etc")
 
     def test_http_user_and_project_admin_endpoints(self):
         httpd, pool = http_server.make_http_server("127.0.0.1", 0, fast_workers=1, heavy_workers=1, auth_token="")
@@ -162,6 +211,18 @@ class TestAdminUsersStoreAndHttp(unittest.TestCase):
             self.assertEqual(st, 200)
             self.assertEqual(pg["deletedRows"], 2)
             self.assertEqual(pg["usersOverview"]["summary"]["totalProjects"], 0)
+
+            st, tr = api("GET", "/admin/api/trash")
+            self.assertEqual(st, 200)
+            self.assertEqual(len(tr["items"]), 2)
+            st, rs = api("POST", "/admin/api/trash/restore", {"trashId": tr["items"][0]["trashId"]})
+            self.assertEqual(st, 200)
+            self.assertEqual(rs["usersOverview"]["summary"]["totalProjects"], 1)
+            self.assertEqual(len(rs["trash"]["items"]), 1)
+
+            st, tel = api("GET", "/admin/api/telemetry?limit=5")
+            self.assertEqual(st, 200)
+            self.assertTrue(tel["ok"])
         finally:
             httpd.shutdown()
             pool.shutdown()

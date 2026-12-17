@@ -23,7 +23,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .. import advisors
 from ..process_env import NOWIN
-from . import engine as E, gauntlet_pipeline, gauntlet_visual_pilot, polyhaven_photoreal_cache, stair_studio
+from . import engine as E, gauntlet_pipeline, gauntlet_visual_pilot, llm_guard, polyhaven_photoreal_cache, stair_studio
 from .flow_io import _write_json
 
 
@@ -4636,8 +4636,10 @@ def run_sovereign_interior_audit_loop(
         model=crit_mid,
         harmonized_guidance=feas_summary_str,
     )
+    _require_scored(cur_audit, "interior audit R0", crit_mid)
     int_rounds: list[dict[str, Any]] = [{
         "round": 0,
+        "scored": _crit_scored(cur_audit),
         "combined_score_100": cur_audit["combined_score_100"],
         "interior_score_100": cur_audit["interior_score_100"],
         "cutaway_score_100": cur_audit["cutaway_score_100"],
@@ -4770,8 +4772,10 @@ def run_sovereign_interior_audit_loop(
             model=crit_mid,
             harmonized_guidance=feas_summary_str,
         )
+        _require_scored(cur_audit, f"interior audit R{r_idx}", crit_mid)
         rec = {
             "round": r_idx,
+            "scored": _crit_scored(cur_audit),
             "combined_score_100": cur_audit["combined_score_100"],
             "interior_score_100": cur_audit["interior_score_100"],
             "cutaway_score_100": cur_audit["cutaway_score_100"],
@@ -4794,8 +4798,13 @@ def run_sovereign_interior_audit_loop(
             f"craft={rec['craft_material_score_100']}) crit={rec['critical_count']}",
             flush=True,
         )
-        better = (rec["combined_score_100"] > best_int["combined_score_100"]) or (
-            rec["combined_score_100"] == best_int["combined_score_100"] and rec["critical_count"] <= best_int["critical_count"]
+        better = rec["scored"] and (
+            not best_int.get("scored", True)
+            or (rec["combined_score_100"] > best_int["combined_score_100"])
+            or (
+                rec["combined_score_100"] == best_int["combined_score_100"]
+                and rec["critical_count"] <= best_int["critical_count"]
+            )
         )
         if better:
             best_int = rec
@@ -5282,10 +5291,18 @@ def _execute_parallel_zone_turns(
     zone_results: dict[str, Any] = {}
     zones = list(zone_prompts.keys())
 
+    quota_hit: dict[str, bool] = {}
+
     def _run_one(zid: str) -> tuple[str, bool, str, float]:
-        ok_z, out_z, dt_z = _run_sovereign_agent_turn(
-            zone_prompts[zid], provider=prov, model=mid, add_dirs=add_dirs, timeout_s=timeout_s
+        ok_z, out_z, dt_z, quota = llm_guard.call_with_quota_retry(
+            lambda: _run_sovereign_agent_turn(
+                zone_prompts[zid], provider=prov, model=mid, add_dirs=add_dirs, timeout_s=timeout_s
+            ),
+            role=f"{log_prefix.lower()} {zid} R{r_idx}",
+            provider=str(prov or ""),
+            model=str(mid or ""),
         )
+        quota_hit[zid] = quota
         return zid, ok_z, out_z, dt_z
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(zones))) as pool:
@@ -5312,6 +5329,7 @@ def _execute_parallel_zone_turns(
                 shutil.copy2(snap_mod, mod_path)
             zone_results[zid] = {
                 "ok": bool(ok_z and compile_ok),
+                "quota_exhausted": bool(quota_hit.get(zid)),
                 "compile_ok": compile_ok,
                 "agent_s": dt_z,
                 "note": out_z[-200:],
@@ -5322,6 +5340,9 @@ def _execute_parallel_zone_turns(
             )
 
     wall_s = round(time.monotonic() - t0, 2)
+    if zone_results and all(v.get("quota_exhausted") for v in zone_results.values()):
+        # nobody could work this round: stop (resumable) instead of rendering an unchanged scene
+        raise llm_guard.LLMQuotaExhausted(f"{log_prefix.lower()} agents R{r_idx}", str(mid or ""))
     any_ok = any(v["ok"] for v in zone_results.values())
     summary_note = ", ".join(f"{z}:{zone_results[z]['agent_s']}s" for z in zones if z in zone_results)
     return any_ok, summary_note, wall_s, zone_results
@@ -5388,7 +5409,208 @@ def _run_parallel_4zone_sovereign_round(
     )
 
 
-def run_sovereign_studio(
+
+# ---------------------------------------------------------------------------
+# Resume support: run lock + per-round state so an interrupted run (server
+# restart, crash, killed worker) can continue from the next round instead of R0.
+# ---------------------------------------------------------------------------
+RUN_LOCK_FILE = "run_lock.json"
+
+
+def _crit_scored(crit: dict[str, Any] | None) -> bool:
+    """True when the critic really returned a score (False for fallbacks: provider errors, non-JSON)."""
+    return bool(isinstance(crit, dict) and crit.get("scored", True))
+
+
+def _require_scored(crit: dict[str, Any] | None, role: str, model: str = "") -> None:
+    """Stop the run (resumable) when the critic could not score because the model is out of quota."""
+    if isinstance(crit, dict) and crit.get("quota_exhausted"):
+        raise llm_guard.LLMQuotaExhausted(role, model, str(crit.get("summary") or ""))
+
+
+def _beats(rec: dict[str, Any], best: dict[str, Any]) -> bool:
+    """Best-round rule: an unscored round never wins; any scored round beats an unscored best."""
+    if not rec.get("scored", True):
+        return False
+    if not best.get("scored", True):
+        return True
+    return int(rec.get("visual_score_100") or 0) >= int(best.get("visual_score_100") or 0)
+RESUME_STATE_FILE = "resume_state.json"
+LEGACY_STALE_S = 30 * 60  # run without a lock file: treat as interrupted after 30 min of silence
+
+
+def _pid_alive(pid: Any) -> bool:
+    try:
+        pid_i = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid_i <= 0:
+        return False
+    try:
+        os.kill(pid_i, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _read_json_safe(path: str) -> dict[str, Any] | None:
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _json_safe(obj: Any) -> Any:
+    return json.loads(json.dumps(obj, ensure_ascii=False, default=str))
+
+
+def _write_resume_state(sdir: str, payload: dict[str, Any]) -> None:
+    try:
+        _write_json(os.path.join(sdir, RESUME_STATE_FILE), _json_safe(payload))
+    except Exception:
+        pass
+
+
+def sovereign_resume_info(project_dir: str, rev: str = "rev1") -> dict[str, Any]:
+    """Describe whether the last Sovereign run of a project can be resumed (read-only)."""
+    sdir = os.path.join(os.path.abspath(project_dir), "revisions", rev, "sovereign_studio")
+    live = _read_json_safe(os.path.join(sdir, "sovereign_live_status.json")) or {}
+    lock = _read_json_safe(os.path.join(sdir, RUN_LOCK_FILE))
+    state = _read_json_safe(os.path.join(sdir, RESUME_STATE_FILE))
+    phase = str(live.get("phase") or "")
+    info: dict[str, Any] = {
+        "ok": True,
+        "sovereignDir": sdir,
+        "phase": phase or None,
+        "round": live.get("round"),
+        "maxRounds": live.get("max_rounds") or (state or {}).get("max_rounds"),
+        "bestScore": live.get("best_score_100"),
+        "bestRound": live.get("best_round"),
+        "updatedAt": live.get("updated_at"),
+        "hasState": bool(state and state.get("rounds")),
+        "running": False,
+        "resumable": False,
+        "reason": "",
+    }
+    if not live:
+        info["reason"] = "Chưa có lần chạy Sovereign nào."
+        return info
+    if phase == "completed":
+        info["reason"] = "Lần chạy gần nhất đã hoàn tất."
+        return info
+    if lock:
+        info["lockPid"] = lock.get("pid")
+        if _pid_alive(lock.get("pid")):
+            info["running"] = True
+            info["reason"] = "Đang chạy (tiến trình worker vẫn sống)."
+            return info
+        info["resumable"] = True
+        info["reason"] = "Lần chạy bị dừng giữa chừng (tiến trình đã mất)."
+        return info
+    if phase == "failed":
+        info["resumable"] = True
+        info["quotaExhausted"] = bool(live.get("quota_exhausted"))
+        info["reason"] = (
+            "Lần chạy trước dừng vì model LLM hết hạn mức — chạy tiếp khi đã có lại hạn mức."
+            if live.get("quota_exhausted")
+            else "Lần chạy trước dừng vì lỗi."
+        )
+        return info
+    # Legacy run (started before run locks existed): only call it interrupted after a long silence.
+    try:
+        upd = time.mktime(time.strptime(str(live.get("updated_at")), "%Y-%m-%dT%H:%M:%SZ")) - time.timezone
+    except (TypeError, ValueError):
+        upd = 0.0
+    if upd and time.time() - upd > LEGACY_STALE_S:
+        info["resumable"] = True
+        info["reason"] = f"Không có cập nhật trong hơn {LEGACY_STALE_S // 60} phút — có thể đã bị gián đoạn."
+    else:
+        info["running"] = True
+        info["reason"] = "Có thể vẫn đang chạy (cập nhật gần đây)."
+    return info
+
+
+def _prepare_resume(sdir: str) -> dict[str, Any]:
+    """Restore scene code to the state right after the last completed round; return what to continue from."""
+    live = _read_json_safe(os.path.join(sdir, "sovereign_live_status.json")) or {}
+    state = _read_json_safe(os.path.join(sdir, RESUME_STATE_FILE))
+    lock = _read_json_safe(os.path.join(sdir, RUN_LOCK_FILE))
+    if lock and _pid_alive(lock.get("pid")) and int(lock.get("pid") or 0) != os.getpid():
+        raise RuntimeError("Lần chạy Sovereign trước vẫn đang chạy — không thể chạy tiếp song song.")
+    if state and state.get("rounds"):
+        completed = int(state["rounds"][-1].get("round") or 0)
+    else:
+        completed = int(live.get("round") or 0)
+    pre_next = os.path.join(sdir, "snapshots", f"pre_r{completed + 1:02d}")
+    restored_from = ""
+    if os.path.isdir(pre_next):
+        # A round was in progress: its edits may be half-written, go back to the code before it.
+        _restore_sovereign_code(pre_next, sdir)
+        restored_from = f"snapshots/pre_r{completed + 1:02d}"
+    return {
+        "completed": completed,
+        "state": state if state and state.get("rounds") else None,
+        "live": live,
+        "restoredFrom": restored_from,
+        "maxRounds": (state or {}).get("max_rounds") or live.get("max_rounds"),
+    }
+
+
+def run_sovereign_studio(project_dir: str, rev: str = "rev1", **kwargs: Any) -> dict[str, Any]:
+    """Run (or with resume=True continue) the Sovereign studio; keeps a run lock for interruption detection."""
+    ws_dir = os.path.join(os.path.abspath(project_dir), "revisions", rev, "sovereign_studio")
+    os.makedirs(ws_dir, exist_ok=True)
+    lock_p = os.path.join(ws_dir, RUN_LOCK_FILE)
+    if kwargs.get("resume"):
+        old = _read_json_safe(lock_p)
+        if old and _pid_alive(old.get("pid")) and int(old.get("pid") or 0) != os.getpid():
+            raise RuntimeError("Lần chạy Sovereign trước vẫn đang chạy — không thể chạy tiếp song song.")
+    _write_json(
+        lock_p,
+        {
+            "pid": os.getpid(),
+            "host": os.uname().nodename if hasattr(os, "uname") else "",
+            "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "resume": bool(kwargs.get("resume")),
+        },
+    )
+    try:
+        res = _run_sovereign_studio_impl(project_dir, rev, **kwargs)
+    except BaseException as exc:
+        live = _read_json_safe(os.path.join(ws_dir, "sovereign_live_status.json")) or {}
+        if live.get("phase") != "completed":
+            _write_live_status(
+                ws_dir,
+                {
+                    **{k: v for k, v in live.items() if k not in ("updated_at", "quota_exhausted")},
+                    "phase": "failed",
+                    "error": str(exc)[:300],
+                    **({"quota_exhausted": True} if isinstance(exc, llm_guard.LLMQuotaExhausted) else {}),
+                },
+            )
+        try:
+            os.remove(lock_p)
+        except OSError:
+            pass
+        raise
+    try:
+        os.remove(lock_p)
+    except OSError:
+        pass
+    try:
+        os.remove(os.path.join(ws_dir, RESUME_STATE_FILE))
+    except OSError:
+        pass
+    return res
+
+
+def _run_sovereign_studio_impl(
     project_dir: str,
     rev: str = "rev1",
     *,
@@ -5399,6 +5621,7 @@ def run_sovereign_studio(
     final_samples: int = 128,
     target_score: int = 88,
     progress_cb=None,
+    resume: bool = False,
 ) -> dict[str, Any]:
     """Run the Sovereign Agent-First Clean-Slate Blender Production Studio (`sovereign_studio/`)."""
     from .. import model_registry
@@ -5409,6 +5632,7 @@ def run_sovereign_studio(
         if max_rounds is not None
         else model_registry.get_gauntlet_max_rounds()
     )
+    resume_info: dict[str, Any] | None = None
     orch_prov, orch_mid = model_registry.resolve_sovereign_model(orchestrator_model, role="orchestrator")
     fast_prov, fast_mid = model_registry.resolve_sovereign_model(
         orchestrator_model if str(orchestrator_model or "").strip().lower() not in ("", "auto") else "auto",
@@ -5453,6 +5677,11 @@ def run_sovereign_studio(
             add_dirs.append(os.path.dirname(os.path.abspath(ph["path"])))
     renders_dir = os.path.join(sdir, "renders")
     best_snap_dir = os.path.join(sdir, "snapshots", "best")
+    if resume:
+        resume_info = _prepare_resume(sdir)
+        if max_rounds is None and resume_info.get("maxRounds"):
+            # keep the round budget the interrupted run was started with
+            resolved_rounds = max(1, min(25, int(resume_info["maxRounds"])))
 
     # Stage 0 Graph-First Input Reconciliation: reconcile contradictions & circulation graph BEFORE generating 3D
     has_interior_ref = any(p.get("role") == "interior" for p in user_photos)
@@ -5527,82 +5756,162 @@ def run_sovereign_studio(
     if has_cutaway_ref:
         round_cams += ",plan_cutaway"
 
-    if progress_cb:
-        progress_cb({
-            "stage": "sovereign_r0",
-            "pct": 32,
-            "message": f"Sovereign R0: Khởi tạo Clean-Slate Blender ({light_mode}) & chấm điểm VLM...",
-        })
+    start_round = 1
+    prior_best: dict[str, Any] | None = None
+    base_idx = 0
+    base_tag = "00"
+    base_label = "R0 (Clean-Slate Init)"
+    resume_state = (resume_info or {}).get("state")
+    if resume_info and not resume_state:
+        # Interrupted run without per-round state (older runs): re-measure the restored code once,
+        # then continue numbering after the last completed round.
+        live0 = resume_info.get("live") or {}
+        base_idx = int(resume_info.get("completed") or 0)
+        base_tag = f"{base_idx:02d}_resume"
+        base_label = f"R{base_idx} (Chạy tiếp · đo lại)"
+        if live0.get("best_score_100") is not None:
+            pb = int(live0.get("best_round") or 0)
+            prior_best = {
+                "round": pb,
+                "label": f"R{pb} (trước khi gián đoạn)",
+                "scored": True,
+                "png_path": os.path.join(renders_dir, f"round_{pb:02d}_front.png"),
+                "angle34_path": os.path.join(renders_dir, f"round_{pb:02d}_angle34.png"),
+                "render_s": 0.0,
+                "agent_s": 0.0,
+                "critic_s": 0.0,
+                "visual_score_100": int(live0.get("best_score_100") or 0),
+                "critical_count": int(live0.get("critical_count") or 0),
+                "major_count": 0,
+                "mesh_qa": {},
+                "summary": "",
+                "critique": {},
+            }
 
-    # Baseline clean-slate render before Round 1
-    r0_res = render_sovereign_scene(sdir, cams=round_cams, samples=draft_samples, light=light_mode)
-    f0 = os.path.join(renders_dir, "01_hero_front.png")
-    a0 = os.path.join(renders_dir, "02_angle_34_hero.png")
-    shutil.copy2(f0, os.path.join(renders_dir, "round_00_front.png"))
-    shutil.copy2(a0, os.path.join(renders_dir, "round_00_angle34.png"))
-    r0_extra_renders: list[tuple[str, str]] = []
-    if has_interior_ref and os.path.isfile(os.path.join(renders_dir, "07_interior_hero.png")):
-        r0_int = os.path.join(renders_dir, "round_00_interior.png")
-        shutil.copy2(os.path.join(renders_dir, "07_interior_hero.png"), r0_int)
-        r0_extra_renders.append(("CURRENT BLENDER INTERIOR CAMERA (07_interior_hero)", r0_int))
-    if has_cutaway_ref and os.path.isfile(os.path.join(renders_dir, "08_floorplan_cutaway.png")):
-        r0_pc = os.path.join(renders_dir, "round_00_plan_cutaway.png")
-        shutil.copy2(os.path.join(renders_dir, "08_floorplan_cutaway.png"), r0_pc)
-        r0_extra_renders.append(("CURRENT BLENDER HORIZONTAL PLAN CUTAWAY (08_floorplan_cutaway)", r0_pc))
+    if resume_state:
+        rounds = list(resume_state["rounds"])
+        best_idx = int(resume_state.get("best_index", 0) or 0)
+        best_round = rounds[best_idx] if 0 <= best_idx < len(rounds) else rounds[0]
+        last_rec = rounds[-1]
+        cur_crit = last_rec.get("critique") or {}
+        cur_front = last_rec.get("png_path") or ""
+        cur_angle = last_rec.get("angle34_path") or ""
+        cur_self_insp = resume_state.get("self_inspection") or {}
+        start_round = int(last_rec.get("round") or 0) + 1
+        if progress_cb:
+            progress_cb({
+                "stage": "sovereign_resume",
+                "pct": min(82, 34 + (start_round - 1) * 18),
+                "message": f"Chạy tiếp Sovereign từ R{start_round}/{resolved_rounds} (tốt nhất R{best_round['round']}: {best_round['visual_score_100']}/100)...",
+            })
+    elif prior_best is not None and base_idx >= resolved_rounds:
+        # every round had finished; only the final deliverable pass is missing
+        rounds = [prior_best]
+        best_round = prior_best
+        cur_crit = {}
+        cur_front = prior_best["png_path"]
+        cur_angle = prior_best["angle34_path"]
+        cur_self_insp = {}
+        start_round = resolved_rounds + 1
+    else:
+        if progress_cb:
+            progress_cb({
+                "stage": "sovereign_r0",
+                "pct": 32,
+                "message": f"Sovereign R0: Khởi tạo Clean-Slate Blender ({light_mode}) & chấm điểm VLM...",
+            })
 
-    r0_crit = gauntlet_visual_pilot.vlm_multi_angle_critique(
-        os.path.join(renders_dir, "round_00_front.png"),
-        os.path.join(renders_dir, "round_00_angle34.png"),
-        ref_front,
-        ref_angle,
-        0,
-        provider=crit_prov,
-        model=crit_mid,
-        extra_refs=user_photos,
-        extra_renders=r0_extra_renders,
-    )
-    print(
-        f"[SOVEREIGN R0 Clean-Slate Init] light={light_mode} render={r0_res['render_s']}s critic={r0_crit['critic_s']}s "
-        f"score={r0_crit['visual_score_100']}/100 mesh_qa_err={r0_res.get('mesh_qa', {}).get('errors', 0)}",
-        flush=True,
-    )
+        # Baseline clean-slate render before Round 1
+        r0_res = render_sovereign_scene(sdir, cams=round_cams, samples=draft_samples, light=light_mode)
+        f0 = os.path.join(renders_dir, "01_hero_front.png")
+        a0 = os.path.join(renders_dir, "02_angle_34_hero.png")
+        shutil.copy2(f0, os.path.join(renders_dir, f"round_{base_tag}_front.png"))
+        shutil.copy2(a0, os.path.join(renders_dir, f"round_{base_tag}_angle34.png"))
+        r0_extra_renders: list[tuple[str, str]] = []
+        if has_interior_ref and os.path.isfile(os.path.join(renders_dir, "07_interior_hero.png")):
+            r0_int = os.path.join(renders_dir, f"round_{base_tag}_interior.png")
+            shutil.copy2(os.path.join(renders_dir, "07_interior_hero.png"), r0_int)
+            r0_extra_renders.append(("CURRENT BLENDER INTERIOR CAMERA (07_interior_hero)", r0_int))
+        if has_cutaway_ref and os.path.isfile(os.path.join(renders_dir, "08_floorplan_cutaway.png")):
+            r0_pc = os.path.join(renders_dir, f"round_{base_tag}_plan_cutaway.png")
+            shutil.copy2(os.path.join(renders_dir, "08_floorplan_cutaway.png"), r0_pc)
+            r0_extra_renders.append(("CURRENT BLENDER HORIZONTAL PLAN CUTAWAY (08_floorplan_cutaway)", r0_pc))
 
-    rounds: list[dict[str, Any]] = [{
-        "round": 0,
-        "label": "R0 (Clean-Slate Init)",
-        "png_path": os.path.join(renders_dir, "round_00_front.png"),
-        "angle34_path": os.path.join(renders_dir, "round_00_angle34.png"),
-        "render_s": r0_res["render_s"],
-        "agent_s": 0.0,
-        "critic_s": r0_crit["critic_s"],
-        "visual_score_100": r0_crit["visual_score_100"],
-        "critical_count": len(r0_crit["critical_defects"]),
-        "major_count": len(r0_crit["major_defects"]),
-        "mesh_qa": r0_res.get("mesh_qa") or {},
-        "summary": r0_crit["summary"],
-        "critique": r0_crit,
-    }]
-    best_round = rounds[0]
-    _snapshot_sovereign_code(sdir, best_snap_dir)
-    _write_live_status(
+        r0_crit = gauntlet_visual_pilot.vlm_multi_angle_critique(
+            os.path.join(renders_dir, f"round_{base_tag}_front.png"),
+            os.path.join(renders_dir, f"round_{base_tag}_angle34.png"),
+            ref_front,
+            ref_angle,
+            base_idx,
+            provider=crit_prov,
+            model=crit_mid,
+            extra_refs=user_photos,
+            extra_renders=r0_extra_renders,
+        )
+        _require_scored(r0_crit, f"critic R{base_idx}", crit_mid)
+        print(
+            f"[SOVEREIGN R0 Clean-Slate Init] light={light_mode} render={r0_res['render_s']}s critic={r0_crit['critic_s']}s "
+            f"score={r0_crit['visual_score_100']}/100 mesh_qa_err={r0_res.get('mesh_qa', {}).get('errors', 0)}",
+            flush=True,
+        )
+
+        rounds: list[dict[str, Any]] = [{
+            "round": base_idx,
+            "label": base_label if _crit_scored(r0_crit) else f"{base_label} · chưa chấm được",
+            "scored": _crit_scored(r0_crit),
+            "png_path": os.path.join(renders_dir, f"round_{base_tag}_front.png"),
+            "angle34_path": os.path.join(renders_dir, f"round_{base_tag}_angle34.png"),
+            "render_s": r0_res["render_s"],
+            "agent_s": 0.0,
+            "critic_s": r0_crit["critic_s"],
+            "visual_score_100": r0_crit["visual_score_100"],
+            "critical_count": len(r0_crit["critical_defects"]),
+            "major_count": len(r0_crit["major_defects"]),
+            "mesh_qa": r0_res.get("mesh_qa") or {},
+            "summary": r0_crit["summary"],
+            "critique": r0_crit,
+        }]
+        best_round = rounds[0]
+        if prior_best and (
+            not best_round.get("scored", True)
+            or int(prior_best.get("visual_score_100") or 0) > int(best_round["visual_score_100"])
+        ):
+            # resumed run: the best code from before the interruption stays in snapshots/best
+            best_round = prior_best
+        else:
+            _snapshot_sovereign_code(sdir, best_snap_dir)
+        _write_live_status(
+            sdir,
+            {
+                "phase": "main_round",
+                "round": base_idx,
+                "max_rounds": resolved_rounds,
+                "score_100": rounds[0]["visual_score_100"],
+                "best_score_100": best_round["visual_score_100"],
+                "best_round": best_round["round"],
+                "critical_count": best_round["critical_count"],
+                "render_s": best_round["render_s"],
+                "critic_s": best_round["critic_s"],
+                "elapsed_s": round(time.monotonic() - t_wall0, 2),
+            },
+        )
+        cur_crit = r0_crit
+        cur_front = os.path.join(renders_dir, f"round_{base_tag}_front.png")
+        cur_angle = os.path.join(renders_dir, f"round_{base_tag}_angle34.png")
+        cur_self_insp = r0_res.get("self_inspection") or {}
+        start_round = base_idx + 1
+        if prior_best is not None:
+            # keep the pre-interruption best visible in the round list (progression strip, best_index)
+            rounds.insert(0, prior_best)
+    _write_resume_state(
         sdir,
         {
-            "phase": "main_round",
-            "round": 0,
             "max_rounds": resolved_rounds,
-            "score_100": best_round["visual_score_100"],
-            "best_score_100": best_round["visual_score_100"],
-            "best_round": 0,
-            "critical_count": best_round["critical_count"],
-            "render_s": best_round["render_s"],
-            "critic_s": best_round["critic_s"],
-            "elapsed_s": round(time.monotonic() - t_wall0, 2),
+            "rounds": rounds,
+            "best_index": next((i for i, r in enumerate(rounds) if r is best_round), 0),
+            "self_inspection": cur_self_insp,
         },
     )
-    cur_crit = r0_crit
-    cur_front = os.path.join(renders_dir, "round_00_front.png")
-    cur_angle = os.path.join(renders_dir, "round_00_angle34.png")
-    cur_self_insp = r0_res.get("self_inspection") or {}
     cur_ergo: dict[str, Any] = {}
     if isinstance(_slc0, dict) and _slc0.get("rooms"):
         cur_ergo = _slc0.get("ergonomic_validation") or {}
@@ -5619,7 +5928,7 @@ def run_sovereign_studio(
 
     zone_brief_path = _write_compact_zone_brief(brief, manifest, os.path.join(sdir, "zone_brief.json"))
 
-    for r_idx in range(1, resolved_rounds + 1):
+    for r_idx in range(start_round, resolved_rounds + 1):
         pre_snap = os.path.join(sdir, "snapshots", f"pre_r{r_idx:02d}")
         _snapshot_sovereign_code(sdir, pre_snap)
 
@@ -5724,9 +6033,11 @@ def run_sovereign_studio(
             extra_refs=user_photos,
             extra_renders=extra_renders,
         )
+        _require_scored(crit_res, f"critic R{r_idx}", crit_mid)
         rec = {
             "round": r_idx,
-            "label": f"R{r_idx} (Sovereign)",
+            "label": f"R{r_idx} (Sovereign)" if _crit_scored(crit_res) else f"R{r_idx} (chưa chấm được)",
+            "scored": _crit_scored(crit_res),
             "png_path": rf_p,
             "angle34_path": ra_p,
             "render_s": r_res["render_s"],
@@ -5760,16 +6071,26 @@ def run_sovereign_studio(
         cur_angle = ra_p
         cur_crit = crit_res
         cur_self_insp = r_res.get("self_inspection") or cur_self_insp
-        if rec["visual_score_100"] >= best_round["visual_score_100"]:
+        if _beats(rec, best_round):
             best_round = rec
             _snapshot_sovereign_code(sdir, best_snap_dir)
+        _write_resume_state(
+            sdir,
+            {
+                "max_rounds": resolved_rounds,
+                "rounds": rounds,
+                "best_index": next((i for i, r in enumerate(rounds) if r is best_round), 0),
+                "self_inspection": cur_self_insp,
+            },
+        )
         _write_live_status(
             sdir,
             {
                 "phase": "main_round",
                 "round": r_idx,
                 "max_rounds": resolved_rounds,
-                "score_100": rec["visual_score_100"],
+                "scored": rec["scored"],
+                "score_100": rec["visual_score_100"] if rec["scored"] else None,
                 "best_score_100": best_round["visual_score_100"],
                 "best_round": best_round["round"],
                 "critical_count": rec["critical_count"],
@@ -5784,7 +6105,7 @@ def run_sovereign_studio(
         ext_ok = (crit_res.get("exterior_score_100") or rec["visual_score_100"]) >= eff_target
         int_ok = (not has_interior_ref) or ((crit_res.get("interior_score_100") or 0) >= 82)
         cut_ok = (not has_cutaway_ref) or ((crit_res.get("cutaway_score_100") or 0) >= 82)
-        if len(crit_res["critical_defects"]) == 0 and rec["visual_score_100"] >= eff_target and ext_ok and int_ok and cut_ok:
+        if rec["scored"] and len(crit_res["critical_defects"]) == 0 and rec["visual_score_100"] >= eff_target and ext_ok and int_ok and cut_ok:
             break
 
     if progress_cb:

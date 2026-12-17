@@ -6,7 +6,7 @@ ADMIN_HTML = r"""<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AI Architect Backend · Quản trị Model &amp; Worker</title>
+  <title>AI Architect · Quản trị hệ thống</title>
   <style>
     :root {
       color-scheme: dark;
@@ -158,6 +158,7 @@ ADMIN_HTML = r"""<!doctype html>
 
     .banner.is-ok { background: var(--ok-bg); border-color: var(--ok-bd); color: var(--ok-fg); }
     .banner.is-err { background: var(--err-bg); border-color: var(--err-bd); color: var(--err-fg); }
+    .banner.is-warn { background: var(--warn-bg); border-color: var(--warn-bd); color: var(--warn-fg); }
 
     .test-box {
       padding: 13px 16px;
@@ -222,6 +223,7 @@ ADMIN_HTML = r"""<!doctype html>
 
     .chip.is-ok { background: var(--ok-bg); border-color: var(--ok-bd); color: var(--ok-fg); }
     .chip.is-warn { background: var(--warn-bg); border-color: var(--warn-bd); color: var(--warn-fg); }
+    .chip.is-err { background: var(--err-bg); border-color: var(--err-bd); color: var(--err-fg); }
     .chip.is-off, .chip.is-fail { background: var(--err-bg); border-color: var(--err-bd); color: var(--err-fg); }
 
     .section { display: flex; flex-direction: column; gap: 10px; }
@@ -492,12 +494,69 @@ ADMIN_HTML = r"""<!doctype html>
     @media (max-width: 720px) {
       .kpis, .presets-grid, .roles-grid, .providers-list, .llm-form-grid { grid-template-columns: 1fr; }
     }
+
+    /* ===== Unified admin shell (sidebar layout) ===== */
+    body { background: #0f141a; }
+    .app-root { min-height: 100vh; }
+    .shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; background: linear-gradient(90deg, #121921 248px, transparent 248px); }
+    .side {
+      position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 18px;
+      padding: 20px 14px; background: #121921; border-right: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 2px 8px 10px; border-bottom: 1px solid var(--border); }
+    .brand-mark {
+      width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font-weight: 800; font-size: 13px;
+      color: #151920; background: linear-gradient(135deg, var(--champagne), var(--champagne-deep));
+    }
+    .brand b { display: block; font-size: 14px; }
+    .brand small { color: var(--muted); font-size: 11px; }
+    .nav { display: flex; flex-direction: column; gap: 2px; }
+    .nav-label { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: rgba(247,245,240,.45); padding: 10px 10px 4px; }
+    .nav-item {
+      display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border-radius: 9px;
+      background: transparent; border: 1px solid transparent; color: var(--muted); font-size: 13.5px; font-weight: 600; text-align: left;
+    }
+    .nav-item svg { width: 17px; height: 17px; flex: none; opacity: .85; }
+    .nav-item:hover { background: rgba(247,245,240,.05); color: var(--text); }
+    .nav-item.is-active { background: rgba(244,217,174,.12); border-color: rgba(244,217,174,.32); color: var(--champagne); }
+    .nav-badge { margin-left: auto; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(247,245,240,.08); color: var(--muted); }
+    .nav-item.is-active .nav-badge { background: rgba(244,217,174,.18); color: var(--champagne); }
+    .side-foot { margin-top: auto; font-size: 11px; color: rgba(247,245,240,.5); padding: 10px 8px 0; border-top: 1px solid var(--border); line-height: 1.6; }
+    .main { min-width: 0; padding: 22px 28px 48px; display: flex; flex-direction: column; gap: 18px; }
+    .pagehead { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+    .pagehead h1 { margin: 0; font-size: 21px; }
+    .pagehead p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+    .crumb { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--champagne); font-weight: 700; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .stat { padding: 14px 16px; border-radius: 12px; background: var(--card-2); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
+    .stat-label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+    .stat-value { font-size: 24px; font-weight: 700; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+    .stat-sub { font-size: 12px; color: var(--muted); }
+    .stat.is-warn .stat-value { color: var(--warn-fg); }
+    .stat.is-small .stat-value { font-size: 17px; padding-top: 6px; }
+    .stat.is-bad .stat-value { color: var(--err-fg); }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .card { padding: 16px 18px; border-radius: 12px; background: var(--card-2); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .card-head h2 { margin: 0; font-size: 14.5px; }
+    .card-head span, .hint { font-size: 12px; color: var(--muted); }
+    .tbl td.num, .tbl th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tbl tbody tr:hover td { background: rgba(247,245,240,.025); }
+    .tbl .muted { color: var(--muted); font-size: 11.5px; }
+    .bar { height: 6px; border-radius: 999px; background: rgba(247,245,240,.08); overflow: hidden; min-width: 80px; }
+    .bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--champagne-deep), var(--champagne)); }
+    .filters { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+    .filters .field { min-width: 150px; }
+    .t-err { color: var(--err-fg); }
+    .empty-row { padding: 18px; text-align: center; color: var(--muted); font-size: 13px; }
+    @media (max-width: 1100px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid-2 { grid-template-columns: 1fr; } }
+    @media (max-width: 820px) { .shell { grid-template-columns: 1fr; } .side { position: static; height: auto; } }
   </style>
 </head>
 <body>
-  <main class="wrap" id="app">
-    <div class="banner">Đang kết nối tới AI Architect Backend...</div>
-  </main>
+  <div id="app" class="app-root">
+    <div class="banner" style="margin:24px">Đang kết nối tới AI Architect Backend...</div>
+  </div>
 
   <script>
     (() => {
@@ -543,8 +602,15 @@ ADMIN_HTML = r"""<!doctype html>
       });
 
       const state = {
-        activeTab: 'models',
+        activeTab: 'overview',
         loading: true,
+        telemetry: null,
+        telemetryLoading: false,
+        perfProject: '',
+        perfRev: 'rev1',
+        perfWindowH: 0,
+        trash: null,
+        trashLoading: false,
         usersLoading: false,
         saving: false,
         restarting: false,
@@ -755,28 +821,7 @@ ADMIN_HTML = r"""<!doctype html>
             </div>`
           : `<div class="empty-box">Chưa có LLM chuẩn OpenAI nào được thêm. Hiện hệ thống dùng Claude nhẹ (<code>claude:haiku</code>) và các CLI có sẵn; bạn có thể thêm bất kỳ LLM chuẩn OpenAI nào (OpenAI, DeepSeek, Groq, vLLM, Ollama, LiteLLM...) ở biểu mẫu bên dưới.</div>`;
 
-        root.innerHTML = `
-          <header class="topbar">
-            <div>
-              <span class="eyebrow">AI ARCHITECT BACKEND · ${esc(window.location.host)} · PID ${esc(rt.pid || '—')} · Python ${esc(rt.python || '—')}</span>
-              <h1>Bảng điều khiển Backend &amp; Điều phối Model AI</h1>
-              <p class="sub">Trang quản trị độc lập tách khỏi Web người dùng. Quản lý Model AI, danh sách LLM chuẩn OpenAI, tài khoản người dùng &amp; dự án trên cùng một địa chỉ backend.</p>
-            </div>
-            <div class="head-actions">
-              <button type="button" class="btn" data-action="refresh" ${state.loading || state.usersLoading ? 'disabled' : ''}>${state.loading || state.usersLoading ? 'Đang tải...' : 'Làm mới trạng thái'}</button>
-              <button type="button" class="btn" data-action="restart-workers" ${state.restarting ? 'disabled' : ''}>${state.restarting ? 'Đang khởi động lại...' : 'Khởi động lại Worker Python'}</button>
-            </div>
-          </header>
-
-          <nav class="tabs" aria-label="Phân hệ quản trị">
-            <button type="button" class="tab-btn ${state.activeTab === 'models' ? 'is-active' : ''}" data-tab="models">Model AI &amp; Worker</button>
-            <button type="button" class="tab-btn ${state.activeTab === 'users' ? 'is-active' : ''}" data-tab="users">Người dùng &amp; Dự án${state.usersOverview?.summary ? ` (${esc(state.usersOverview.summary.totalAccounts)} user · ${esc(state.usersOverview.summary.totalProjects)} dự án)` : ''}</button>
-          </nav>
-
-          ${bannerHtml}
-          ${testHtml}
-
-          ${state.activeTab === 'users' ? renderUsersTab() : `
+        const modelsHtml = `
 
           <section class="kpis">
             <article class="kpi-card">
@@ -923,12 +968,34 @@ ADMIN_HTML = r"""<!doctype html>
                 </label>
                 <label class="field">
                   <span>Số mẫu Cycles khi dựng mới (Preview Samples: 4–128)</span>
-                  <input type="number" min="4" max="128" step="4" data-admin-field="roles.render.previewSamples" value="${esc(renderCfg.previewSamples ?? 16)}" />
+                  <input type="number" min="4" max="128" step="4" data-default="16" data-admin-field="roles.render.previewSamples" value="${esc(renderCfg.previewSamples ?? 16)}" />
                 </label>
                 <label class="check">
                   <input type="checkbox" data-admin-field="roles.render.autoCyclesOnBuild" ${renderCfg.autoCyclesOnBuild !== false ? 'checked' : ''} />
                   <span>Tự động render 3 góc phối cảnh Cycles ngay khi dựng 3D</span>
                 </label>
+              </div>
+
+              <div class="panel-card">
+                <div class="role-head">
+                  <div>
+                    <span class="role-tag">05 · SOVEREIGN AGENT STUDIO</span>
+                    <h3>Vòng lặp render ↔ chấm điểm ảnh</h3>
+                  </div>
+                </div>
+                <label class="field">
+                  <span>Số vòng lặp tối đa (1–25) — người dùng không chỉnh được</span>
+                  <input type="number" min="1" max="25" step="1" data-default="3" data-admin-field="roles.render.gauntletMaxRounds" value="${esc(renderCfg.gauntletMaxRounds ?? 3)}" />
+                </label>
+                <label class="field">
+                  <span>Model điều phối (auto = tự chọn model mạnh nhất đang có)</span>
+                  <input type="text" list="dl-sovereign" data-admin-field="roles.render.sovereignModel" value="${esc(renderCfg.sovereignModel || 'auto')}" />
+                </label>
+                <label class="field">
+                  <span>Model chấm điểm (critic)</span>
+                  <input type="text" list="dl-sovereign" data-admin-field="roles.render.sovereignCriticModel" value="${esc(renderCfg.sovereignCriticModel || 'auto')}" />
+                </label>
+                ${renderDatalist('dl-sovereign', ov.sovereign_models || ['auto'])}
               </div>
             </div>
             <div class="roles-save-bar">
@@ -984,170 +1051,395 @@ ADMIN_HTML = r"""<!doctype html>
               </div>
             </div>
           </section>
-        `}
         `;
+        root.innerHTML = renderShell({ modelsHtml, noticeHtml: bannerHtml + testHtml, rt, ctx: { cfg, workers, fast, heavy, openaiList, planner, chatFast, renderCfg, blender } });
+      }
+
+      const ICON = {
+        overview: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+        users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.6"/><path d="M17.5 14.6c2 .4 3.4 2 4 4.4"/></svg>',
+        projects: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7.5 12 3l9 4.5-9 4.5z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg>',
+        perf: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="13" r="8"/><path d="M12 13V8.5M9.5 2.5h5"/></svg>',
+        models: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="5" width="14" height="14" rx="2.5"/><path d="M9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>',
+      };
+
+      const PAGES = {
+        overview: { title: 'Tổng quan hệ thống', sub: 'Người dùng, dự án, sức khỏe backend và hiệu năng gần đây trên một màn hình.' },
+        users: { title: 'Người dùng', sub: 'Tài khoản, số dư credit, gói VIP và phiên đăng nhập. Thay đổi đồng bộ ngay sang web người dùng.' },
+        projects: { title: 'Dự án & Thùng rác', sub: 'Dự án đã lưu của mọi tài khoản. Xóa sẽ chuyển vào Thùng rác và khôi phục được trong 7 ngày.' },
+        perf: { title: 'Hiệu năng backend', sub: 'Thời gian xử lý từng lệnh RPC và thời gian từng vòng Sovereign của dự án. Chỉ hiển thị cho quản trị viên.' },
+        models: { title: 'Model AI & Worker', sub: 'Phân bổ model theo vai trò, cài đặt Sovereign Agent Studio, LLM chuẩn OpenAI và worker Python.' },
+      };
+
+      const fmtMs = (v) => {
+        const n = Number(v);
+        if (v == null || !Number.isFinite(n)) return '—';
+        if (n < 1000) return Math.round(n) + ' ms';
+        if (n < 60000) return (n / 1000).toFixed(1) + ' s';
+        return Math.floor(n / 60000) + 'p ' + Math.round((n % 60000) / 1000) + 's';
+      };
+      const fmtTime = (v) => {
+        if (v == null || v === '') return '—';
+        const d = typeof v === 'number' ? new Date(v) : new Date(String(v));
+        return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('vi-VN');
+      };
+      const fmtInt = (v) => Number(v || 0).toLocaleString('vi-VN');
+      const daysLeft = (iso) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 86400000));
+      const stat = (label, value, sub, cls = '') =>
+        `<div class="stat ${cls}"><span class="stat-label">${label}</span><span class="stat-value">${value}</span>${sub ? `<span class="stat-sub">${sub}</span>` : ''}</div>`;
+
+      function renderShell({ modelsHtml, noticeHtml, rt }) {
+        const uo = state.usersOverview?.summary;
+        const trashN = state.trash?.items?.length;
+        const tel = state.telemetry?.summary;
+        const navItem = (id, label, badge) =>
+          `<button type="button" class="nav-item ${state.activeTab === id ? 'is-active' : ''}" data-tab="${id}">${ICON[id]}<span>${label}</span>${badge != null && badge !== '' ? `<span class="nav-badge">${esc(badge)}</span>` : ''}</button>`;
+        const page = PAGES[state.activeTab] || PAGES.overview;
+        let body = '';
+        if (state.activeTab === 'users') body = renderUsersTab();
+        else if (state.activeTab === 'projects') body = renderProjectsTab();
+        else if (state.activeTab === 'perf') body = renderPerfTab();
+        else if (state.activeTab === 'models') body = modelsHtml;
+        else body = renderOverviewTab();
+        const busy = state.loading || state.usersLoading || state.telemetryLoading || state.trashLoading;
+        return `
+          <div class="shell">
+            <aside class="side">
+              <div class="brand"><div class="brand-mark">AA</div><div><b>AI Architect</b><small>Quản trị hệ thống</small></div></div>
+              <nav class="nav" aria-label="Điều hướng quản trị">
+                <div class="nav-label">Vận hành</div>
+                ${navItem('overview', 'Tổng quan')}
+                ${navItem('users', 'Người dùng', uo ? uo.totalAccounts : '')}
+                ${navItem('projects', 'Dự án & Thùng rác', uo ? uo.totalProjects + (trashN ? ' · ' + trashN : '') : '')}
+                <div class="nav-label">Kỹ thuật</div>
+                ${navItem('perf', 'Hiệu năng', tel && tel.errors ? tel.errors + ' lỗi' : '')}
+                ${navItem('models', 'Model AI & Worker')}
+              </nav>
+              <div class="side-foot">
+                ${esc(window.location.host)} · PID ${esc(rt.pid || '—')}<br/>
+                Python ${esc(rt.python || '—')} · Xác thực: ${esc(state.overview?.adminAuthMode === 'token' ? 'token' : 'chỉ máy chủ')}
+              </div>
+            </aside>
+            <main class="main">
+              <header class="pagehead">
+                <div>
+                  <span class="crumb">Quản trị · ${esc(page.title)}</span>
+                  <h1>${esc(page.title)}</h1>
+                  <p>${esc(page.sub)}</p>
+                </div>
+                <div class="head-actions">
+                  <button type="button" class="btn" data-action="refresh" ${busy ? 'disabled' : ''}>${busy ? 'Đang tải...' : 'Làm mới'}</button>
+                  ${state.activeTab === 'models' ? `<button type="button" class="btn" data-action="restart-workers" ${state.restarting ? 'disabled' : ''}>${state.restarting ? 'Đang khởi động lại...' : 'Khởi động lại Worker'}</button>` : ''}
+                </div>
+              </header>
+              ${noticeHtml}
+              ${body}
+            </main>
+          </div>`;
+      }
+
+      function renderOverviewTab() {
+        const s = state.usersOverview?.summary || {};
+        const tel = state.telemetry || {};
+        const ts = tel.summary || {};
+        const ov = state.overview || {};
+        const w = ov.workers || {};
+        const fast = w.fast || {};
+        const heavy = w.heavy || {};
+        const rcfg = (ov.config?.roles?.render) || {};
+        const trash = state.trash?.items || [];
+        const slow = (tel.byCommand || []).slice(0, 5);
+        const maxTotal = Math.max(1, ...slow.map((c) => Number(c.totalMs) || 0));
+        const errors = (tel.recentErrors || []).slice(0, 5);
+        const errRate = ts.calls ? ((ts.errors / ts.calls) * 100).toFixed(1) + '%' : '—';
+        const recentUsers = (state.usersOverview?.users || []).slice(0, 5);
+        const llm = tel.llm || {};
+        const llmBanner = llm.quotaEvents
+          ? `<div class="banner ${llm.quotaExhausted ? 'is-err' : 'is-warn'}" style="margin-bottom:14px">
+              <strong>Model LLM chạm hạn mức (HTTP 429)</strong> — ${fmtInt(llm.quotaEvents)} lần trong ${esc(llm.windowH)} giờ qua${llm.quotaExhausted ? `, <strong>${fmtInt(llm.quotaExhausted)} lần đã thử lại vẫn hết hạn mức</strong> (job dừng, chạy tiếp được)` : ', đã tự chờ rồi thử lại'}.
+              Gần nhất: ${esc(fmtTime(llm.lastAt))} · ${esc(llm.lastRole || '—')} · <code>${esc(llm.lastModel || '—')}</code>
+            </div>`
+          : '';
+        const llmCard = (llm.recent || []).length
+          ? `<div class="card">
+              <div class="card-head"><h2>Sự kiện model LLM (${esc(llm.windowH)} giờ)</h2><span>${(llm.byModel || []).map((m) => `${esc(m.model)}: ${fmtInt(m.count)}`).join(' · ')}</span></div>
+              <div class="table-wrap"><table class="tbl"><thead><tr><th>Lúc</th><th>Bước</th><th>Model</th><th>Kết quả</th></tr></thead><tbody>
+                ${(llm.recent || []).map((e) => `<tr><td class="muted">${esc(fmtTime(e.atMs))}</td><td>${esc(e.role || '—')}</td><td><code>${esc(e.model || e.provider || '—')}</code></td><td style="white-space:nowrap">${e.willRetry ? `<span class="chip">thử lại (lần ${esc(e.attempt)})</span>` : '<span class="chip is-err">hết hạn mức</span>'}</td></tr>`).join('')}
+              </tbody></table></div>
+            </div>`
+          : '';
+        return `
+          ${llmBanner}
+          <section class="kpi-grid">
+            ${stat('Tài khoản', fmtInt(s.totalAccounts), `${fmtInt(s.activeSessions)} phiên đang đăng nhập · ${fmtInt(s.vipAccounts)} VIP`)}
+            ${stat('Dự án đang lưu', fmtInt(s.totalProjects), trash.length ? `${trash.length} dự án trong Thùng rác` : 'Thùng rác trống')}
+            ${stat('Tổng credit', fmtInt(s.totalCredits), `${fmtInt(s.totalOrders)} đơn thanh toán`)}
+            ${stat('Lượt gọi backend', fmtInt(ts.calls), `Tỉ lệ lỗi ${errRate}`, ts.errors ? 'is-warn' : '')}
+          </section>
+          <section class="grid-2">
+            <div class="card">
+              <div class="card-head"><h2>Lệnh tốn thời gian nhất</h2><button type="button" class="btn btn-sm" data-tab="perf">Xem hiệu năng</button></div>
+              ${slow.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Lệnh</th><th class="num">Số lần</th><th class="num">TB</th><th class="num">P95</th><th>Tổng thời gian</th></tr></thead><tbody>
+                ${slow.map((c) => `<tr><td><code>${esc(c.cmd)}</code></td><td class="num">${fmtInt(c.count)}</td><td class="num">${fmtMs(c.avgMs)}</td><td class="num">${fmtMs(c.p95Ms)}</td><td><div class="bar"><i style="width:${Math.round((Number(c.totalMs) / maxTotal) * 100)}%"></i></div></td></tr>`).join('')}
+              </tbody></table></div>` : '<div class="empty-box">Chưa có số đo nào.</div>'}
+            </div>
+            <div class="card">
+              <div class="card-head"><h2>Lỗi gần nhất</h2><span>${fmtInt(ts.errors)} lỗi trong ${fmtInt(ts.calls)} lượt</span></div>
+              ${errors.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Lệnh</th><th>Dự án</th><th class="num">Thời gian</th><th>Lúc</th></tr></thead><tbody>
+                ${errors.map((r) => `<tr><td><code>${esc(r.cmd)}</code><div class="muted t-err">${esc(String(r.error || r.status).slice(0, 90))}</div></td><td class="muted">${esc(r.projectId || '—')}</td><td class="num">${fmtMs(r.totalMs)}</td><td class="muted">${esc(fmtTime(r.completedAt))}</td></tr>`).join('')}
+              </tbody></table></div>` : '<div class="empty-box">Không có lỗi nào trong log.</div>'}
+            </div>
+            <div class="card">
+              <div class="card-head"><h2>Backend &amp; cài đặt render</h2><button type="button" class="btn btn-sm" data-tab="models">Cấu hình</button></div>
+              <div class="table-wrap"><table class="tbl"><tbody>
+                <tr><td>Worker nhanh</td><td class="num">${esc(fast.busyWorkers ?? 0)}/${esc(fast.poolSize ?? 0)} bận · ${esc(fast.queued ?? 0)} chờ</td></tr>
+                <tr><td>Worker nặng</td><td class="num">${esc(heavy.busyWorkers ?? 0)}/${esc(heavy.poolSize ?? 0)} bận · ${esc(heavy.queued ?? 0)} chờ</td></tr>
+                <tr><td>Preset đang dùng</td><td class="num">${esc(ov.config?.activePreset || '—')}</td></tr>
+                <tr><td>Sovereign: số vòng tối đa</td><td class="num">${esc(rcfg.gauntletMaxRounds ?? 3)}</td></tr>
+                <tr><td>Sovereign: model điều phối / chấm</td><td class="num">${esc(rcfg.sovereignModel || 'auto')} / ${esc(rcfg.sovereignCriticModel || 'auto')}</td></tr>
+              </tbody></table></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h2>Tài khoản cập nhật gần đây</h2><button type="button" class="btn btn-sm" data-tab="users">Quản lý người dùng</button></div>
+              ${recentUsers.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Email</th><th class="num">Credit</th><th class="num">Dự án</th><th>Gói</th></tr></thead><tbody>
+                ${recentUsers.map((u) => `<tr><td>${esc(u.email)}</td><td class="num">${fmtInt(u.credits)}</td><td class="num">${esc(u.projectCount)}</td><td>${u.fullPackageActive ? '<span class="chip is-ok">VIP</span>' : '<span class="chip">Chuẩn</span>'}</td></tr>`).join('')}
+              </tbody></table></div>` : '<div class="empty-box">Chưa có tài khoản.</div>'}
+            </div>
+            ${llmCard}
+          </section>`;
       }
 
       function renderUsersTab() {
         const uo = state.usersOverview;
-        if (state.usersLoading && !uo) {
-          return '<div class="banner">Đang tải dữ liệu người dùng &amp; dự án từ SQLite...</div>';
-        }
+        if (state.usersLoading && !uo) return '<div class="banner">Đang tải dữ liệu người dùng...</div>';
         if (!uo || !uo.available) {
-          return `<div class="empty-box">Chưa tìm thấy cơ sở dữ liệu SQLite người dùng tại <code>${esc(uo?.dbPath || 'ai-architect/.data/ai-architect.sqlite')}</code>.</div>`;
+          return `<div class="empty-box">Chưa tìm thấy cơ sở dữ liệu người dùng tại <code>${esc(uo?.dbPath || 'ai-architect/.data/ai-architect.sqlite')}</code>.</div>`;
         }
-        const s = uo.summary || { totalAccounts: 0, totalCredits: 0, vipAccounts: 0, activeSessions: 0, totalProjects: 0, totalOrders: 0 };
+        const s = uo.summary || {};
         const q = String(state.userSearch || '').trim().toLowerCase();
         const users = (uo.users || []).filter((u) => !q || u.email.toLowerCase().includes(q) || (u.phone || '').toLowerCase().includes(q));
-        const projects = (uo.projects || []).filter((p) => !q || p.projectCode.toLowerCase().includes(q) || p.ownerEmail.toLowerCase().includes(q) || p.projectTitle.toLowerCase().includes(q));
         const eu = state.editingUser;
-
         const editBoxHtml = eu ? `
           <section class="edit-box">
-            <div class="sec-head">
-              <h2>Chỉnh sửa tài khoản: <code>${esc(eu.email)}</code></h2>
+            <div class="card-head">
+              <h2>Chỉnh sửa tài khoản <code>${esc(eu.email)}</code></h2>
               <button type="button" class="btn btn-sm" data-action="cancel-user-edit">Đóng</button>
             </div>
             <div class="llm-form-grid">
-              <label class="field">
-                <span>Số dư Credit mới</span>
-                <input type="number" min="0" data-user-edit-field="setCredits" value="${esc(eu.setCredits)}" />
-              </label>
-              <label class="field">
-                <span>Ghi chú điều chỉnh (lưu lịch sử giao dịch)</span>
-                <input type="text" data-user-edit-field="note" value="${esc(eu.note || '')}" placeholder="vd: Cộng bù credit test..." />
-              </label>
+              <label class="field"><span>Số dư credit mới</span><input type="number" min="0" data-user-edit-field="setCredits" value="${esc(eu.setCredits)}" /></label>
+              <label class="field"><span>Ghi chú điều chỉnh (lưu vào lịch sử giao dịch)</span><input type="text" data-user-edit-field="note" value="${esc(eu.note || '')}" placeholder="vd: Cộng bù credit..." /></label>
             </div>
-            <div class="gw-actions">
-              <label class="check">
-                <input type="checkbox" data-user-edit-field="fullPackageActive" ${eu.fullPackageActive ? 'checked' : ''} />
-                <span>Kích hoạt gói Trọn gói / VIP (Full Package)</span>
-              </label>
-              <button type="button" class="btn btn-primary" data-action="save-user-edit" ${state.saving ? 'disabled' : ''}>Lưu thay đổi tài khoản</button>
+            <div class="card-head">
+              <label class="check"><input type="checkbox" data-user-edit-field="fullPackageActive" ${eu.fullPackageActive ? 'checked' : ''} /><span>Kích hoạt gói Trọn gói / VIP</span></label>
+              <button type="button" class="btn btn-primary" data-action="save-user-edit" ${state.saving ? 'disabled' : ''}>Lưu thay đổi</button>
             </div>
-          </section>
-        ` : '';
-
+          </section>` : '';
         return `
-          <section class="kpis">
-            <article class="kpi-card">
-              <span class="kpi-label">Tổng tài khoản</span>
-              <strong class="kpi-val">${esc(s.totalAccounts)}</strong>
-              <small class="kpi-meta">Phiên đăng nhập còn hạn: <b>${esc(s.activeSessions)}</b></small>
-            </article>
-            <article class="kpi-card">
-              <span class="kpi-label">Tài khoản VIP / Trọn gói</span>
-              <strong class="kpi-val">${esc(s.vipAccounts)}</strong>
-              <small class="kpi-meta">Đơn thanh toán đã ghi nhận: <b>${esc(s.totalOrders)}</b></small>
-            </article>
-            <article class="kpi-card">
-              <span class="kpi-label">Tổng Credit hệ thống</span>
-              <strong class="kpi-val">${esc(Number(s.totalCredits || 0).toLocaleString('vi-VN'))} credit</strong>
-              <small class="kpi-meta">Đồng bộ tức thì với server web (:3000)</small>
-            </article>
-            <article class="kpi-card">
-              <span class="kpi-label">Dự án đang lưu</span>
-              <strong class="kpi-val">${esc(s.totalProjects)} dự án</strong>
-              <small class="kpi-meta">DB: <code>${esc(uo.dbPath || '')}</code></small>
-            </article>
+          <section class="kpi-grid">
+            ${stat('Tài khoản', fmtInt(s.totalAccounts), `${fmtInt(s.activeSessions)} phiên đang đăng nhập`)}
+            ${stat('VIP / Trọn gói', fmtInt(s.vipAccounts), `${fmtInt(s.totalOrders)} đơn thanh toán`)}
+            ${stat('Tổng credit', fmtInt(s.totalCredits), 'Đồng bộ với web người dùng')}
+            ${stat('Dự án', fmtInt(s.totalProjects), 'Của mọi tài khoản')}
           </section>
-
-          <section class="panel-card">
+          ${editBoxHtml}
+          <section class="card">
             <div class="toolbar">
-              <input type="search" id="user-search-input" class="search-input" value="${esc(state.userSearch)}" placeholder="Tìm email, SĐT hoặc mã dự án..." />
-              <div class="head-actions">
-                <button type="button" class="btn btn-sm" data-action="refresh-users">Tải lại danh sách</button>
-                ${s.totalProjects > 0 ? (state.confirmPurgeProjects
-                  ? '<button type="button" class="btn btn-sm btn-danger" data-action="confirm-purge">Xác nhận xóa HẾT dự án cũ?</button><button type="button" class="btn btn-sm" data-action="cancel-purge">Hủy</button>'
-                  : '<button type="button" class="btn btn-sm btn-danger" data-action="arm-purge">Xóa toàn bộ dự án cũ</button>') : ''}
-              </div>
+              <input type="search" id="user-search-input" class="search-input" value="${esc(state.userSearch)}" placeholder="Tìm theo email hoặc số điện thoại..." />
+              <span class="hint">${fmtInt(users.length)} / ${fmtInt((uo.users || []).length)} tài khoản</span>
             </div>
-
-            ${editBoxHtml}
-
-            <div class="sec-head" style="margin-top:4px;">
-              <h2>Danh sách tài khoản (${esc(users.length)})</h2>
-              <span>Các thay đổi Credit / VIP / Phiên đồng bộ tức thì sang Web người dùng</span>
-            </div>
-
             ${users.length ? `
               <div class="table-wrap">
                 <table class="tbl">
-                  <thead>
-                    <tr>
-                      <th>Email / SĐT</th>
-                      <th>Số dư Credit</th>
-                      <th>Gói</th>
-                      <th>Dự án</th>
-                      <th>Phiên</th>
-                      <th>Hành động</th>
-                    </tr>
-                  </thead>
+                  <thead><tr><th>Tài khoản</th><th class="num">Credit</th><th>Gói</th><th class="num">Dự án</th><th class="num">Phiên</th><th>Thao tác</th></tr></thead>
                   <tbody>
                     ${users.map((u) => {
                       const isConfirm = state.confirmDeleteUser === u.email;
-                      return `
-                        <tr>
-                          <td>
-                            <strong>${esc(u.email)}</strong><br/>
-                            <span style="color:var(--muted);font-size:11.5px;">${esc(u.phone || '—')}</span>
-                          </td>
-                          <td><strong>${esc(Number(u.credits || 0).toLocaleString('vi-VN'))}</strong></td>
-                          <td>${u.fullPackageActive ? '<span class="chip is-ok">VIP / Full</span>' : '<span class="chip">Chuẩn</span>'}</td>
-                          <td>${esc(u.projectCount)}</td>
-                          <td>${esc(u.activeSessions)}</td>
-                          <td>
-                            <div class="row-actions">
-                              <button type="button" class="btn btn-sm" data-user-delta="500" data-user-email="${esc(u.email)}">+500</button>
-                              <button type="button" class="btn btn-sm" data-user-delta="-500" data-user-email="${esc(u.email)}">-500</button>
-                              <button type="button" class="btn btn-sm" data-edit-user="${esc(u.email)}">Sửa</button>
-                              ${u.activeSessions > 0 ? `<button type="button" class="btn btn-sm" data-revoke-user="${esc(u.email)}">Đăng xuất</button>` : ''}
-                              ${isConfirm
-                                ? `<button type="button" class="btn btn-sm btn-danger" data-confirm-delete-user="${esc(u.email)}">Xác nhận xóa?</button><button type="button" class="btn btn-sm" data-action="cancel-delete-user">Hủy</button>`
-                                : `<button type="button" class="btn btn-sm btn-danger" data-delete-user="${esc(u.email)}">Xóa</button>`}
-                            </div>
-                          </td>
-                        </tr>
-                      `;
+                      return `<tr>
+                        <td><strong>${esc(u.email)}</strong><div class="muted">${esc(u.phone || '—')}</div></td>
+                        <td class="num"><strong>${fmtInt(u.credits)}</strong></td>
+                        <td>${u.fullPackageActive ? '<span class="chip is-ok">VIP / Trọn gói</span>' : '<span class="chip">Chuẩn</span>'}</td>
+                        <td class="num">${esc(u.projectCount)}</td>
+                        <td class="num">${esc(u.activeSessions)}</td>
+                        <td><div class="row-actions">
+                          <button type="button" class="btn btn-sm" data-user-delta="500" data-user-email="${esc(u.email)}">+500</button>
+                          <button type="button" class="btn btn-sm" data-user-delta="-500" data-user-email="${esc(u.email)}">−500</button>
+                          <button type="button" class="btn btn-sm" data-edit-user="${esc(u.email)}">Sửa</button>
+                          ${u.activeSessions > 0 ? `<button type="button" class="btn btn-sm" data-revoke-user="${esc(u.email)}">Đăng xuất</button>` : ''}
+                          ${isConfirm
+                            ? `<button type="button" class="btn btn-sm btn-danger" data-confirm-delete-user="${esc(u.email)}">Xác nhận xóa tài khoản?</button><button type="button" class="btn btn-sm" data-action="cancel-delete-user">Hủy</button>`
+                            : `<button type="button" class="btn btn-sm btn-danger" data-delete-user="${esc(u.email)}">Xóa</button>`}
+                        </div></td>
+                      </tr>`;
                     }).join('')}
                   </tbody>
                 </table>
+              </div>` : '<div class="empty-box">Không có tài khoản nào khớp bộ lọc.</div>'}
+            <span class="hint">Xóa tài khoản sẽ chuyển các dự án của tài khoản đó vào Thùng rác (khôi phục được 7 ngày); tài khoản thì bị xóa hẳn.</span>
+          </section>`;
+      }
+
+      function renderProjectsTab() {
+        const uo = state.usersOverview;
+        if (state.usersLoading && !uo) return '<div class="banner">Đang tải danh sách dự án...</div>';
+        const q = String(state.userSearch || '').trim().toLowerCase();
+        const projects = (uo?.projects || []).filter((p) => !q || p.projectCode.toLowerCase().includes(q) || p.ownerEmail.toLowerCase().includes(q) || p.projectTitle.toLowerCase().includes(q));
+        const trash = state.trash?.items || [];
+        const total = uo?.summary?.totalProjects || 0;
+        return `
+          <section class="card">
+            <div class="toolbar">
+              <input type="search" id="user-search-input" class="search-input" value="${esc(state.userSearch)}" placeholder="Tìm mã dự án, tên hoặc email chủ sở hữu..." />
+              <div class="head-actions">
+                <span class="hint">${fmtInt(projects.length)} / ${fmtInt(total)} dự án</span>
+                ${total > 0 ? (state.confirmPurgeProjects
+                  ? '<button type="button" class="btn btn-sm btn-danger" data-action="confirm-purge">Xác nhận chuyển TẤT CẢ dự án vào Thùng rác?</button><button type="button" class="btn btn-sm" data-action="cancel-purge">Hủy</button>'
+                  : '<button type="button" class="btn btn-sm btn-danger" data-action="arm-purge">Chuyển tất cả vào Thùng rác</button>') : ''}
               </div>
-            ` : '<div class="empty-box">Không có tài khoản nào khớp bộ lọc.</div>'}
-
-            <div class="sec-head" style="margin-top:8px;">
-              <h2>Danh sách dự án đã lưu (${esc(projects.length)})</h2>
-              <span>Thư mục BIM/3D: <code>${esc(uo.projectsRoot || '')}</code></span>
             </div>
-
             ${projects.length ? `
               <div class="table-wrap">
                 <table class="tbl">
-                  <thead>
-                    <tr>
-                      <th>Mã dự án</th>
-                      <th>Tiêu đề &amp; Loại nhà</th>
-                      <th>Chủ sở hữu</th>
-                      <th>GĐ</th>
-                      <th>Thao tác</th>
-                    </tr>
-                  </thead>
+                  <thead><tr><th>Mã</th><th>Dự án</th><th>Chủ sở hữu</th><th class="num">Giai đoạn</th><th>Cập nhật</th><th>Thao tác</th></tr></thead>
                   <tbody>
-                    ${projects.map((p) => `
-                      <tr>
-                        <td><code>${esc(p.projectCode)}</code></td>
-                        <td><strong>${esc(p.projectTitle)}</strong><br/><span style="color:var(--muted);font-size:11.5px;">${esc(p.houseTypeId)} · ${esc(p.activeRev)}</span></td>
-                        <td>${esc(p.ownerEmail)}</td>
-                        <td>${esc(p.currentStage)}/10</td>
-                        <td><button type="button" class="btn btn-sm btn-danger" data-delete-project="${esc(p.projectCode)}">Xóa dự án</button></td>
-                      </tr>
-                    `).join('')}
+                    ${projects.map((p) => `<tr>
+                      <td><code>${esc(p.projectCode)}</code></td>
+                      <td><strong>${esc(p.projectTitle)}</strong><div class="muted">${esc(p.houseTypeId)} · ${esc(p.activeRev)} · <code>${esc(p.cadfabricProjectId || '—')}</code></div></td>
+                      <td>${esc(p.ownerEmail)}</td>
+                      <td class="num">${esc(p.currentStage)}/10</td>
+                      <td class="muted">${esc(fmtTime(p.updatedAt))}</td>
+                      <td><div class="row-actions">
+                        <button type="button" class="btn btn-sm" data-perf-project="${esc(p.cadfabricProjectId || '')}" data-perf-rev="${esc(p.activeRev || 'rev1')}" ${p.cadfabricProjectId ? '' : 'disabled'}>Hiệu năng</button>
+                        <button type="button" class="btn btn-sm btn-danger" data-delete-project="${esc(p.projectCode)}">Xóa</button>
+                      </div></td>
+                    </tr>`).join('')}
                   </tbody>
                 </table>
-              </div>
-            ` : '<div class="empty-box">Chưa có dự án nào trong cơ sở dữ liệu.</div>'}
+              </div>` : '<div class="empty-box">Không có dự án nào khớp bộ lọc.</div>'}
           </section>
-        `;
+          <section class="card">
+            <div class="card-head">
+              <h2>Thùng rác (${fmtInt(trash.length)})</h2>
+              <span>Tự xóa vĩnh viễn sau ${esc(state.trash?.retentionDays ?? 7)} ngày · <code>${esc(state.trash?.trashDir || '')}</code></span>
+            </div>
+            ${trash.length ? `
+              <div class="table-wrap">
+                <table class="tbl">
+                  <thead><tr><th>Mã</th><th>Dự án</th><th>Chủ sở hữu</th><th>Người xóa</th><th>Xóa lúc</th><th class="num">Còn lại</th><th>Thao tác</th></tr></thead>
+                  <tbody>
+                    ${trash.map((t) => `<tr>
+                      <td><code>${esc(t.projectCode)}</code></td>
+                      <td><strong>${esc(t.projectTitle)}</strong><div class="muted">${esc(t.houseTypeId)}${t.hasCadFolder ? ' · có thư mục 3D/BIM' : ''}</div></td>
+                      <td>${esc(t.ownerEmail)}</td>
+                      <td>${String(t.deletedBy || '').startsWith('admin') ? '<span class="chip is-warn">Quản trị viên</span>' : '<span class="chip">Người dùng</span>'}</td>
+                      <td class="muted">${esc(fmtTime(t.deletedAt))}</td>
+                      <td class="num">${daysLeft(t.expiresAt)} ngày</td>
+                      <td><button type="button" class="btn btn-sm btn-primary" data-restore-trash="${esc(t.trashId)}" ${state.saving ? 'disabled' : ''}>Khôi phục</button></td>
+                    </tr>`).join('')}
+                  </tbody>
+                </table>
+              </div>` : '<div class="empty-box">Thùng rác trống.</div>'}
+          </section>`;
+      }
+
+      function renderPerfTab() {
+        const tel = state.telemetry;
+        if (state.telemetryLoading && !tel) return '<div class="banner">Đang đọc số đo thời gian...</div>';
+        if (!tel) return '<div class="empty-box">Chưa tải được số đo.</div>';
+        const ts = tel.summary || {};
+        const cmds = tel.byCommand || [];
+        const maxTotal = Math.max(1, ...cmds.map((c) => Number(c.totalMs) || 0));
+        const p = tel.project;
+        const windows = [[0, 'Toàn bộ log'], [1, '1 giờ'], [24, '24 giờ'], [168, '7 ngày']];
+        return `
+          <section class="card">
+            <div class="filters">
+              <label class="field"><span>Dự án (mã aa-…)</span><input type="text" id="perf-project" value="${esc(state.perfProject)}" placeholder="Tất cả dự án" /></label>
+              <label class="field" style="min-width:90px"><span>Phiên bản</span><input type="text" id="perf-rev" value="${esc(state.perfRev)}" /></label>
+              <label class="field"><span>Khoảng thời gian</span><select id="perf-window">${windows.map(([v, l]) => `<option value="${v}" ${Number(state.perfWindowH) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+              <button type="button" class="btn btn-primary" data-action="perf-apply">Áp dụng</button>
+              ${state.perfProject ? '<button type="button" class="btn" data-action="perf-clear">Bỏ lọc dự án</button>' : ''}
+            </div>
+          </section>
+          <section class="kpi-grid">
+            ${stat('Lượt gọi', fmtInt(ts.calls), ts.firstAt ? `Từ ${esc(fmtTime(ts.firstAt))}` : 'Chưa có dữ liệu')}
+            ${stat('Lỗi', fmtInt(ts.errors), ts.calls ? `Tỉ lệ ${((ts.errors / ts.calls) * 100).toFixed(1)}%` : '', ts.errors ? 'is-bad' : '')}
+            ${stat('Số loại lệnh', fmtInt(ts.commands), '')}
+            ${stat('Lượt gần nhất', esc(fmtTime(ts.lastAt)), '', 'is-small')}
+          </section>
+          ${p ? `
+          <section class="card">
+            <div class="card-head"><h2>Sovereign / Gauntlet · <code>${esc(p.projectId)}</code> · ${esc(p.rev)}</h2>
+              <span>${p.totalWallS != null ? `Tổng ${fmtMs(Number(p.totalWallS) * 1000)}` : ''}${p.finalRenderS != null ? ` · Render cuối ${fmtMs(Number(p.finalRenderS) * 1000)}` : ''}${p.bestScore != null ? ` · Điểm tốt nhất ${esc(p.bestScore)}/100${p.bestRound != null ? ' (R' + esc(p.bestRound) + ')' : ''}` : ''}</span></div>
+            ${(p.rounds || []).length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Vòng</th><th>Nhãn</th><th class="num">Render</th><th class="num">Agent</th><th class="num">Chấm điểm</th><th class="num">Điểm</th></tr></thead><tbody>
+              ${p.rounds.map((r) => `<tr><td>R${esc(r.round)}</td><td>${esc(r.label || '')}</td><td class="num">${r.renderS != null ? fmtMs(r.renderS * 1000) : '—'}</td><td class="num">${r.agentS != null ? fmtMs(r.agentS * 1000) : '—'}</td><td class="num">${r.criticS != null ? fmtMs(r.criticS * 1000) : '—'}</td><td class="num">${r.score ?? '—'}</td></tr>`).join('')}
+            </tbody></table></div>` : '<div class="empty-box">Không có số đo từng vòng.</div>'}
+          </section>` : (state.perfProject ? '<div class="empty-box">Dự án này chưa có số đo Sovereign/Gauntlet cho phiên bản đã chọn.</div>' : '')}
+          <section class="card">
+            <div class="card-head"><h2>Theo lệnh RPC</h2><span>Xếp theo tổng thời gian chiếm dụng</span></div>
+            ${cmds.length ? `<div class="table-wrap"><table class="tbl">
+              <thead><tr><th>Lệnh</th><th>Lane</th><th class="num">Số lần</th><th class="num">Lỗi</th><th class="num">TB</th><th class="num">P95</th><th class="num">Max</th><th>Tổng</th><th>Gần nhất</th></tr></thead>
+              <tbody>${cmds.map((c) => `<tr>
+                <td><code>${esc(c.cmd)}</code></td><td class="muted">${esc(c.lane || '')}</td>
+                <td class="num">${fmtInt(c.count)}</td><td class="num ${c.errorCount ? 't-err' : ''}">${fmtInt(c.errorCount)}</td>
+                <td class="num">${fmtMs(c.avgMs)}</td><td class="num">${fmtMs(c.p95Ms)}</td><td class="num">${fmtMs(c.maxMs)}</td>
+                <td><div class="bar" title="${esc(fmtMs(c.totalMs))}"><i style="width:${Math.max(2, Math.round((Number(c.totalMs) / maxTotal) * 100))}%"></i></div></td>
+                <td class="muted">${esc(fmtTime(c.lastAt))}</td></tr>`).join('')}</tbody></table></div>`
+              : '<div class="empty-box">Chưa có lượt gọi nào trong khoảng đã chọn.</div>'}
+          </section>
+          <section class="card">
+            <div class="card-head"><h2>Lượt gọi gần nhất</h2><span>Nguồn: <code>${esc(tel.logPath || '')}</code></span></div>
+            ${(tel.recent || []).length ? `<div class="table-wrap"><table class="tbl">
+              <thead><tr><th>Lệnh</th><th>Dự án</th><th>Trạng thái</th><th class="num">Tổng</th><th class="num">Python</th><th class="num">Chờ hàng đợi</th><th>Lúc</th></tr></thead>
+              <tbody>${tel.recent.map((r) => `<tr>
+                <td><code>${esc(r.cmd)}</code></td><td class="muted">${esc(r.projectId || '—')}</td>
+                <td>${r.status === 'ok' ? '<span class="chip is-ok">ok</span>' : `<span class="chip is-fail" title="${esc(r.error || '')}">${esc(r.status)}</span>`}</td>
+                <td class="num">${fmtMs(r.totalMs)}</td><td class="num">${fmtMs(r.pythonMs)}</td><td class="num">${fmtMs(r.queueWaitMs)}</td>
+                <td class="muted">${esc(fmtTime(r.completedAt))}</td></tr>`).join('')}</tbody></table></div>`
+              : '<div class="empty-box">Chưa có.</div>'}
+          </section>`;
+      }
+
+      async function adminGet(url) {
+        const resp = await fetch(url, { headers: authHeaders(), cache: 'no-store' });
+        if (resp.status === 401) {
+          state.needsToken = true;
+          throw new Error('Token không hợp lệ hoặc chưa cung cấp.');
+        }
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+        return data;
+      }
+
+      async function loadTelemetry() {
+        state.telemetryLoading = true;
+        render();
+        try {
+          const qs = new URLSearchParams({ limit: '60', rev: state.perfRev || 'rev1', windowH: String(state.perfWindowH || 0) });
+          if (state.perfProject) qs.set('projectId', state.perfProject);
+          state.telemetry = await adminGet('/admin/api/telemetry?' + qs.toString());
+        } catch (err) {
+          state.error = err?.message || 'Không đọc được số đo thời gian.';
+        }
+        state.telemetryLoading = false;
+        render();
+      }
+
+      async function loadTrash() {
+        state.trashLoading = true;
+        try {
+          state.trash = await adminGet('/admin/api/trash');
+        } catch (err) {
+          state.error = err?.message || 'Không đọc được Thùng rác.';
+        }
+        state.trashLoading = false;
+        render();
+      }
+
+      function loadAll() {
+        loadOverview(true);
+        loadUsersOverview(true);
+        loadTelemetry();
+        loadTrash();
       }
 
       async function loadUsersOverview(silentBanner = false) {
@@ -1194,6 +1486,7 @@ ADMIN_HTML = r"""<!doctype html>
           state.confirmDeleteUser = '';
           state.confirmPurgeProjects = false;
           if (data.usersOverview) state.usersOverview = data.usersOverview;
+          if (data.trash) state.trash = data.trash;
           state.banner = okMsg;
         } catch (err) {
           state.saving = false;
@@ -1361,22 +1654,56 @@ ADMIN_HTML = r"""<!doctype html>
           state.tokenInput = val;
           setToken(val);
           state.needsToken = false;
-          loadOverview();
+          loadAll();
           return;
         }
         if (t.closest('[data-action="refresh"]')) {
+          state.error = '';
+          state.banner = '';
           if (state.activeTab === 'users') loadUsersOverview();
-          else loadOverview();
+          else if (state.activeTab === 'projects') { loadUsersOverview(); loadTrash(); }
+          else if (state.activeTab === 'perf') loadTelemetry();
+          else if (state.activeTab === 'models') loadOverview();
+          else loadAll();
           return;
         }
         const tabBtn = t.closest('[data-tab]');
         if (tabBtn) {
-          const next = tabBtn.getAttribute('data-tab') || 'models';
+          const next = tabBtn.getAttribute('data-tab') || 'overview';
           state.activeTab = next;
           state.error = '';
           state.banner = '';
-          if (next === 'users') loadUsersOverview(true);
+          window.scrollTo(0, 0);
+          if ((next === 'users' || next === 'projects') && !state.usersOverview) loadUsersOverview(true);
+          else if (next === 'perf') loadTelemetry();
           else render();
+          return;
+        }
+        const perfProjBtn = t.closest('[data-perf-project]');
+        if (perfProjBtn) {
+          state.perfProject = perfProjBtn.getAttribute('data-perf-project') || '';
+          state.perfRev = perfProjBtn.getAttribute('data-perf-rev') || 'rev1';
+          state.activeTab = 'perf';
+          window.scrollTo(0, 0);
+          loadTelemetry();
+          return;
+        }
+        if (t.closest('[data-action="perf-apply"]')) {
+          state.perfProject = String(document.getElementById('perf-project')?.value || '').trim();
+          state.perfRev = String(document.getElementById('perf-rev')?.value || 'rev1').trim() || 'rev1';
+          state.perfWindowH = Number(document.getElementById('perf-window')?.value || 0);
+          loadTelemetry();
+          return;
+        }
+        if (t.closest('[data-action="perf-clear"]')) {
+          state.perfProject = '';
+          loadTelemetry();
+          return;
+        }
+        const restoreBtn = t.closest('[data-restore-trash]');
+        if (restoreBtn) {
+          const tid = restoreBtn.getAttribute('data-restore-trash');
+          if (tid) mutateUserOrProject('/admin/api/trash/restore', 'POST', { trashId: tid }, 'Đã khôi phục dự án ' + tid.replace(/-\d+$/, '') + ' về chủ sở hữu.');
           return;
         }
         if (t.closest('[data-action="refresh-users"]')) {
@@ -1440,13 +1767,13 @@ ADMIN_HTML = r"""<!doctype html>
         const confirmDelUserBtn = t.closest('[data-confirm-delete-user]');
         if (confirmDelUserBtn) {
           const email = confirmDelUserBtn.getAttribute('data-confirm-delete-user');
-          if (email) mutateUserOrProject('/admin/api/users/' + encodeURIComponent(email), 'DELETE', {}, `Đã xóa tài khoản ${email} và các dự án liên quan.`);
+          if (email) mutateUserOrProject('/admin/api/users/' + encodeURIComponent(email), 'DELETE', {}, `Đã xóa tài khoản ${email}; các dự án của tài khoản đã vào Thùng rác.`).then(loadTrash);
           return;
         }
         const delProjBtn = t.closest('[data-delete-project]');
         if (delProjBtn) {
           const code = delProjBtn.getAttribute('data-delete-project');
-          if (code) mutateUserOrProject('/admin/api/projects/' + encodeURIComponent(code), 'DELETE', {}, `Đã xóa dự án ${code}.`);
+          if (code) mutateUserOrProject('/admin/api/projects/' + encodeURIComponent(code), 'DELETE', {}, `Đã chuyển dự án ${code} vào Thùng rác (khôi phục được trong 7 ngày).`).then(loadTrash);
           return;
         }
         if (t.closest('[data-action="arm-purge"]')) {
@@ -1460,7 +1787,7 @@ ADMIN_HTML = r"""<!doctype html>
           return;
         }
         if (t.closest('[data-action="confirm-purge"]')) {
-          mutateUserOrProject('/admin/api/projects/purge', 'POST', {}, 'Đã xóa sạch toàn bộ dữ liệu dự án cũ (tài khoản được giữ nguyên).');
+          mutateUserOrProject('/admin/api/projects/purge', 'POST', {}, 'Đã chuyển toàn bộ dự án vào Thùng rác (tài khoản giữ nguyên, khôi phục được trong 7 ngày).').then(loadTrash);
           return;
         }
         if (t.closest('[data-action="restart-workers"]')) {
@@ -1618,7 +1945,10 @@ ADMIN_HTML = r"""<!doctype html>
         }
         const leaf = parts[parts.length - 1];
         if (t instanceof HTMLInputElement && t.type === 'checkbox') cur[leaf] = Boolean(t.checked);
-        else if (t instanceof HTMLInputElement && t.type === 'number') cur[leaf] = Number(t.value) || 16;
+        else if (t instanceof HTMLInputElement && t.type === 'number') {
+          const n = Number(t.value);
+          cur[leaf] = t.value !== '' && Number.isFinite(n) ? n : Number(t.getAttribute('data-default') || 0);
+        }
         else cur[leaf] = String(t.value || '');
         if (path === 'roles.vision.provider' && cur[leaf] === 'cv_only') cur.enabled = false;
       });
@@ -1633,7 +1963,7 @@ ADMIN_HTML = r"""<!doctype html>
       });
 
       render();
-      loadOverview();
+      loadAll();
     })();
   </script>
 </body>

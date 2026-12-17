@@ -387,6 +387,7 @@ class ArchitectStore {
 
       // Version history, saved projects catalog, undo & redo stacks
       savedProjects: [],
+      trashedProjects: [],
       versions: [],
       undoStack: [],
       redoStack: [],
@@ -897,6 +898,7 @@ class ArchitectStore {
       projectTitle: 'Nhà phố 3 tầng hiện đại',
       messages: [],
       savedProjects: [],
+      trashedProjects: [],
       versions: [],
       undoStack: [],
       redoStack: [],
@@ -3102,6 +3104,7 @@ class ArchitectStore {
             projectTitle: 'Nhà phố 3 tầng hiện đại',
             messages: [],
             savedProjects: [],
+            trashedProjects: [],
             versions: [],
             undoStack: [],
             redoStack: [],
@@ -5416,8 +5419,36 @@ class ArchitectStore {
     );
   }
 
+  async refreshTrashedProjects() {
+    if (isMockBackendMode()) return [];
+    const res = await projectPersistenceService.listTrash();
+    const items = res?.ok && Array.isArray(res.items) ? res.items : [];
+    this.setState({ trashedProjects: items });
+    return items;
+  }
+
+  async restoreTrashedProject(trashId) {
+    if (!trashId) return false;
+    const opKey = `restore:${trashId}`;
+    if (this._busyProjectOps.has(opKey)) return false;
+    this._busyProjectOps.add(opKey);
+    try {
+      const res = await projectPersistenceService.restoreFromTrash(trashId);
+      if (!res?.ok) {
+        this.showToast(res?.error || 'Không thể khôi phục dự án.');
+        return false;
+      }
+      await this.refreshSavedProjects();
+      this.showToast(`Đã khôi phục dự án #${res.project?.projectCode || ''}`);
+      return true;
+    } finally {
+      this._busyProjectOps.delete(opKey);
+    }
+  }
+
   async refreshSavedProjects() {
     if (isMockBackendMode()) return [];
+    this.refreshTrashedProjects().catch(() => {});
     const res = await projectPersistenceService.listProjects();
     if (res?.ok && Array.isArray(res.projects)) {
       this.setState({ savedProjects: res.projects });
@@ -5757,7 +5788,7 @@ class ArchitectStore {
       const optimisticList = (this.state.savedProjects || []).filter((p) => p.projectCode !== projectCode);
       this.setState({ savedProjects: optimisticList });
       const list = await this.refreshSavedProjects();
-      this.showToast(`Đã xóa dự án #${projectCode}`);
+      this.showToast(`Đã chuyển dự án #${projectCode} vào Thùng rác — khôi phục được trong 7 ngày`);
       if (projectCode === this.state.projectCode) {
         const nextProj = (list || []).find((p) => p.projectCode !== projectCode);
         if (nextProj) {

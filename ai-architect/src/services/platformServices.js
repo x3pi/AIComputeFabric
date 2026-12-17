@@ -959,6 +959,29 @@ export const projectPersistenceService = {
       return { ok: false, error: 'Không thể tạo phiên bản BIM mới.' };
     }
   },
+  async listTrash() {
+    if (isMockBackendMode()) return { ok: true, items: [] };
+    try {
+      const res = await fetch('/api/projects/trash', { headers: getAuthHeaders(), cache: 'no-store' });
+      const data = await parseJsonSafe(res);
+      return { ok: res.ok && Boolean(data.ok), status: res.status, ...data };
+    } catch {
+      return { ok: false, items: [] };
+    }
+  },
+  async restoreFromTrash(trashId) {
+    if (isMockBackendMode() || !trashId) return { ok: false };
+    try {
+      const res = await fetch(`/api/projects/trash/${encodeURIComponent(trashId)}/restore`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+      });
+      const data = await parseJsonSafe(res);
+      return { ok: res.ok && Boolean(data.ok), status: res.status, ...data };
+    } catch {
+      return { ok: false, error: 'Không thể khôi phục dự án.' };
+    }
+  },
   async deleteProject(projectCode) {
     if (isMockBackendMode() || !projectCode) return { ok: false };
     try {
