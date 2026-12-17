@@ -590,6 +590,8 @@ class AIStageRunner {
           report: res.feasibilityReport || null,
           spatialContract: res.spatialContract,
           validation: res.circulationValidation || null,
+          plan2dUrl: res.plan2dAssetUrl || res.plan2dDataUrl || null,
+          plan2dThumbUrl: res.plan2dThumbUrl || res.plan2dAssetUrl || res.plan2dDataUrl || null,
           plan2dDataUrl: res.plan2dDataUrl || null,
           quickReplies: res.suggestedQuickReplies || [],
           isExistingProject: false,

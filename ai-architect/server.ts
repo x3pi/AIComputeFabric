@@ -2456,7 +2456,22 @@ async function startServer() {
         },
         { timeoutMs: 180000 }
       );
-      res.json(rpcRes);
+      let plan2dAssetUrl: string | null = null;
+      let plan2dThumbUrl: string | null = null;
+      if (reqProjId && projectDir) {
+        const roundNum = Math.max(1, Number(rpcRes?.round || body.roundIdx || 1));
+        const candRels = [`inputs/concept_2d_plan_v${roundNum}.png`, 'inputs/concept_2d_plan_approved.png'];
+        const foundRel = candRels.find((r) => fs.existsSync(path.join(projectDir, r)));
+        if (foundRel) {
+          const ts = Date.now();
+          plan2dAssetUrl = `/api/cadfabric/projects/${encodeURIComponent(reqProjId)}/asset?path=${encodeURIComponent(foundRel)}&v=${ts}`;
+          plan2dThumbUrl = `/api/cadfabric/projects/${encodeURIComponent(reqProjId)}/thumb?path=${encodeURIComponent(foundRel)}&w=640&v=${ts}`;
+        }
+      }
+      res.json({
+        ...rpcRes,
+        ...(plan2dAssetUrl ? { plan2dAssetUrl, plan2dThumbUrl } : {}),
+      });
     } catch (err) {
       res.status(400).json({
         ok: false,

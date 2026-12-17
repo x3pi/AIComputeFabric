@@ -2093,11 +2093,44 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     }
   }
 
+  const consultationPlans: Array<{ round: number; name: string; url: string; thumbUrl: string }> = [];
+  const inputsDirForPlans = path.join(projectDir, 'inputs');
+  if (fs.existsSync(inputsDirForPlans)) {
+    const planFiles = fs
+      .readdirSync(inputsDirForPlans)
+      .filter((f) => /^concept_2d_plan_v(\d+)\.png$/i.test(f));
+    planFiles.sort((a, b) => {
+      const ra = Number(a.match(/^concept_2d_plan_v(\d+)\.png$/i)?.[1] || 0);
+      const rb = Number(b.match(/^concept_2d_plan_v(\d+)\.png$/i)?.[1] || 0);
+      return ra - rb;
+    });
+    for (const fn of planFiles) {
+      const roundNum = Number(fn.match(/^concept_2d_plan_v(\d+)\.png$/i)?.[1] || 1);
+      const rel = `inputs/${fn}`;
+      consultationPlans.push({
+        round: roundNum,
+        name: fn,
+        url: buildAssetUrl(projectId, rel, false, projectDir),
+        thumbUrl: buildThumbUrl(projectId, rel, 640, projectDir),
+      });
+    }
+  }
+  const approvedPlanRel = findFirstExisting(projectDir, ['inputs/concept_2d_plan_approved.png']);
+  const approvedConcept2dUrl = approvedPlanRel
+    ? buildAssetUrl(projectId, approvedPlanRel, false, projectDir)
+    : consultationPlans[consultationPlans.length - 1]?.url || null;
+  const approvedConcept2dThumbUrl = approvedPlanRel
+    ? buildThumbUrl(projectId, approvedPlanRel, 640, projectDir)
+    : consultationPlans[consultationPlans.length - 1]?.thumbUrl || null;
+
   return {
     heroExterior: exteriorViews[0]?.url || referenceImages[0]?.url || null,
     exteriorViews,
     interiorViews,
     referenceImages,
+    consultationPlans,
+    approvedConcept2dUrl,
+    approvedConcept2dThumbUrl,
     glbUrl,
     ifcUrl: ifcRel ? buildAssetUrl(projectId, ifcRel) : null,
     boqXlsxUrl: boqXlsxRel ? buildAssetUrl(projectId, boqXlsxRel, true) : null,

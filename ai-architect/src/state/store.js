@@ -1641,6 +1641,68 @@ class ArchitectStore {
       }
     }
 
+    // Rehydrate 2D consultation floorplan images (strip temporary thinking placeholders once real round exists)
+    const consultPlans = Array.isArray(bundle?.assets?.consultationPlans) ? bundle.assets.consultationPlans : [];
+    const fallbackPlanUrl = bundle?.assets?.approvedConcept2dUrl || consultPlans[consultPlans.length - 1]?.url || null;
+    const fallbackPlanThumb =
+      bundle?.assets?.approvedConcept2dThumbUrl || consultPlans[consultPlans.length - 1]?.thumbUrl || fallbackPlanUrl;
+    const completedConsultRounds = new Set(
+      nextMessages
+        .map((m) => String(m.actionKey || ''))
+        .filter((k) => k.startsWith('consult-2d-round-'))
+        .map((k) => Number(k.replace('consult-2d-round-', '')) || 0)
+    );
+    if (completedConsultRounds.size > 0) {
+      const cleanedMsgs = nextMessages.filter((m) => {
+        const ak = String(m.actionKey || '');
+        if (!ak.startsWith('consult-2d-thinking-')) return true;
+        const rn = Number(ak.replace('consult-2d-thinking-', '')) || 0;
+        return !completedConsultRounds.has(rn);
+      });
+      if (cleanedMsgs.length !== nextMessages.length) {
+        nextMessages = cleanedMsgs;
+        changed = true;
+      }
+    }
+    if (fallbackPlanUrl) {
+      for (let i = 0; i < nextMessages.length; i++) {
+        const m = nextMessages[i];
+        const ak = String(m.actionKey || '');
+        if (m.role !== 'assistant' || !ak.startsWith('consult-2d-round-')) continue;
+        const roundNum = Number(ak.replace('consult-2d-round-', '')) || 1;
+        const matchPlan = consultPlans.find((p) => Number(p.round) === roundNum) || {
+          url: fallbackPlanUrl,
+          thumbUrl: fallbackPlanThumb,
+        };
+        const prevCards = Array.isArray(m.mediaCards) ? m.mediaCards : [];
+        const needsHydrate =
+          prevCards.length === 0 ||
+          prevCards.some((c) => {
+            const u = String(c?.url || '');
+            const t = String(c?.thumbUrl || '');
+            return !u || !t || u.startsWith('data:') || u.startsWith('blob:') || !u.includes(pid);
+          });
+        if (needsHydrate && matchPlan?.url) {
+          const prevTitle = prevCards[0]?.title || `Mặt bằng 2D đề xuất (v${roundNum})`;
+          const prevSub = prevCards[0]?.subtitle || 'Mặt bằng 2D tư vấn (đã lưu)';
+          nextMessages[i] = {
+            ...m,
+            cfRefProjectId: pid,
+            mediaCards: [
+              {
+                round: roundNum,
+                title: prevTitle,
+                subtitle: prevSub,
+                thumbUrl: matchPlan.thumbUrl || matchPlan.url,
+                url: matchPlan.url,
+              },
+            ],
+          };
+          changed = true;
+        }
+      }
+    }
+
     const hasCompare = Boolean(glt.beforeVsAfterMatrixUrl);
     const has6Cam = Boolean(glt.showcase6CamUrl);
     const hasCutaway = Boolean(glt.sectionCutawayUrl || glt.sectionAACutawayUrl);
@@ -3991,6 +4053,8 @@ class ArchitectStore {
     report = null,
     spatialContract = null,
     validation = null,
+    plan2dUrl = null,
+    plan2dThumbUrl = null,
     plan2dDataUrl = null,
     quickReplies = [],
     isExistingProject = false,
@@ -3999,15 +4063,18 @@ class ArchitectStore {
     const valOk = Boolean(validation?.ok ?? true);
     const keepPct = report?.user_intent_preserved_pct != null ? Math.round(Number(report.user_intent_preserved_pct)) : 92;
     const nextHist = [...(prev.consultationHistory || []), { role: 'assistant', text: replyVi || '' }].slice(-12);
+    const cardUrl = plan2dUrl || plan2dDataUrl || null;
+    const cardThumb = plan2dThumbUrl || cardUrl;
     const mediaCards = [];
-    if (plan2dDataUrl) {
+    if (cardUrl) {
       mediaCards.push({
+        round: Number(round) || 1,
         title: `Mặt bằng 2D đề xuất (v${round})`,
         subtitle: valOk
           ? `✓ Đồ thị giao thông hợp lệ · 0 lỗi · Giữ ~${keepPct}% ý tưởng`
           : `Đang tinh chỉnh bố cục (${(validation?.errors || []).length} lưu ý)`,
-        thumbUrl: plan2dDataUrl,
-        url: plan2dDataUrl,
+        thumbUrl: cardThumb,
+        url: cardUrl,
       });
     }
     const text =
