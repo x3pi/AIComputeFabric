@@ -634,7 +634,7 @@ class TestSovereignAgentStudio(unittest.TestCase):
         self.assertIn("adaptive_threshold = 0.025", sovereign_agent_studio._SCENE_CORE_SRC)
         self.assertIn('denoiser = "OPTIX"', sovereign_agent_studio._SCENE_CORE_SRC)
 
-        sig = inspect.signature(sovereign_agent_studio.run_sovereign_studio)
+        sig = inspect.signature(sovereign_agent_studio._run_sovereign_studio_impl)
         self.assertEqual(sig.parameters["draft_samples"].default, 16)
         self.assertEqual(sig.parameters["final_samples"].default, 128)
 

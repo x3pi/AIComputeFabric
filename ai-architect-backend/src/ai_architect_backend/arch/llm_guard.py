@@ -26,7 +26,10 @@ _QUOTA_RE = re.compile(
     r"|check quota"
     r"|exceeded your current quota"
     r"|usage limit (?:reached|exceeded)"
-    r"|insufficient_quota",
+    r"|insufficient_quota"
+    r"|hit your \d+-hour limit"
+    r"|5-hour limit"
+    r"|session limit reached",
     re.IGNORECASE,
 )
 
@@ -128,3 +131,111 @@ def call_with_quota_retry(
             return False, out, total, True
         _sleep(delays[attempt])
         attempt += 1
+
+
+def _cross_provider_fallback_enabled() -> bool:
+    raw_env = os.environ.get("AI_ARCHITECT_LLM_CROSS_PROVIDER_FALLBACK")
+    if raw_env is not None and str(raw_env).strip() != "":
+        return str(raw_env).strip().lower() not in ("0", "false", "no", "off")
+    try:
+        from .. import model_registry
+
+        return bool(model_registry.get_cross_provider_fallback())
+    except Exception:
+        return True
+
+
+def resolve_fallback_providers(
+    primary_provider: str,
+    *,
+    role: str = "orchestrator",
+) -> list[tuple[str, str]]:
+    """Return ordered fallback `(provider, model)` pairs configured in `fallbackOrder` that exist on PATH."""
+    if not _cross_provider_fallback_enabled():
+        return []
+    from .. import advisors, model_registry
+
+    prim = str(primary_provider or "agy").strip().lower()
+    try:
+        mc = model_registry.load_model_config(include_secret=False)
+        order = mc.get("fallbackOrder") or ["agy", "claude", "codex"]
+    except Exception:
+        order = ["agy", "claude", "codex"]
+
+    seen: set[str] = {prim}
+    out: list[tuple[str, str]] = []
+    for raw_p in order:
+        prov = str(raw_p or "").strip().lower()
+        if not prov or prov in seen or prov == "nlp_rules":
+            continue
+        if not advisors.find_exe(prov):
+            continue
+        seen.add(prov)
+        if prov == "claude":
+            mid = "sonnet" if role in ("critic", "zone_fast") else "opus"
+        elif prov == "codex":
+            mid = "default"
+        elif prov == "agy":
+            try:
+                _p, mid = model_registry.resolve_sovereign_model("auto", role=role)
+                if _p != "agy":
+                    mid = "gemini-4-hydrogen-medium" if role in ("critic", "zone_fast") else "gemini-4-neon-high"
+            except Exception:
+                mid = "gemini-4-hydrogen-medium" if role in ("critic", "zone_fast") else "gemini-4-neon-high"
+        else:
+            continue
+        out.append((prov, mid))
+    return out
+
+
+def call_with_provider_failover(
+    call_fn: Callable[[str, str], tuple[bool, str, float]],
+    *,
+    primary_provider: str,
+    primary_model: str,
+    role: str,
+    model_role: str = "orchestrator",
+) -> tuple[bool, str, float, bool, str, str]:
+    """Run `call_fn(provider, model)` with quota retry, failing over across configured CLIs on quota exhaustion.
+
+    Returns `(ok, output, total_seconds, quota_exhausted, used_provider, used_model)`.
+    """
+    prim_p = str(primary_provider or "agy").strip().lower()
+    prim_m = str(primary_model or "")
+    ok, out, total, quota = call_with_quota_retry(
+        lambda: call_fn(prim_p, prim_m),
+        role=role,
+        provider=prim_p,
+        model=prim_m,
+    )
+    if not quota:
+        return ok, out, total, False, prim_p, prim_m
+
+    last_out = out
+    for fb_prov, fb_mid in resolve_fallback_providers(prim_p, role=model_role):
+        fb_ok, fb_out, fb_dt = call_fn(fb_prov, fb_mid)
+        total = round(total + float(fb_dt or 0.0), 2)
+        if not is_quota_error(fb_out) and fb_ok:
+            record_llm_error(
+                "fallback",
+                role=role,
+                provider=fb_prov,
+                model=fb_mid,
+                detail=f"failover {prim_p}:{prim_m} -> {fb_prov}:{fb_mid}",
+                attempt=1,
+                will_retry=False,
+            )
+            return True, fb_out, total, False, fb_prov, fb_mid
+        if is_quota_error(fb_out):
+            record_llm_error(
+                "quota",
+                role=role,
+                provider=fb_prov,
+                model=fb_mid,
+                detail=fb_out,
+                attempt=1,
+                will_retry=False,
+            )
+        last_out = fb_out
+
+    return False, last_out, total, True, prim_p, prim_m

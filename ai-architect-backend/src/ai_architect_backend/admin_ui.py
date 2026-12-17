@@ -985,7 +985,7 @@ ADMIN_HTML = r"""<!doctype html>
                 </div>
                 <label class="field">
                   <span>Số vòng lặp tối đa (1–25) — người dùng không chỉnh được</span>
-                  <input type="number" min="1" max="25" step="1" data-default="3" data-admin-field="roles.render.gauntletMaxRounds" value="${esc(renderCfg.gauntletMaxRounds ?? 3)}" />
+                  <input type="number" min="1" max="25" step="1" data-default="4" data-admin-field="roles.render.gauntletMaxRounds" value="${esc(renderCfg.gauntletMaxRounds ?? 4)}" />
                 </label>
                 <label class="field">
                   <span>Model điều phối (auto = tự chọn model mạnh nhất đang có)</span>
@@ -994,6 +994,10 @@ ADMIN_HTML = r"""<!doctype html>
                 <label class="field">
                   <span>Model chấm điểm (critic)</span>
                   <input type="text" list="dl-sovereign" data-admin-field="roles.render.sovereignCriticModel" value="${esc(renderCfg.sovereignCriticModel || 'auto')}" />
+                </label>
+                <label class="check">
+                  <input type="checkbox" data-admin-field="roles.render.crossProviderFallback" ${renderCfg.crossProviderFallback !== false ? 'checked' : ''} />
+                  <span>Tự động chuyển provider khi hết quota (HTTP 429 / 5h limit: agy ↔ claude ↔ codex)</span>
                 </label>
                 ${renderDatalist('dl-sovereign', ov.sovereign_models || ['auto'])}
               </div>
@@ -1195,8 +1199,9 @@ ADMIN_HTML = r"""<!doctype html>
                 <tr><td>Worker nhanh</td><td class="num">${esc(fast.busyWorkers ?? 0)}/${esc(fast.poolSize ?? 0)} bận · ${esc(fast.queued ?? 0)} chờ</td></tr>
                 <tr><td>Worker nặng</td><td class="num">${esc(heavy.busyWorkers ?? 0)}/${esc(heavy.poolSize ?? 0)} bận · ${esc(heavy.queued ?? 0)} chờ</td></tr>
                 <tr><td>Preset đang dùng</td><td class="num">${esc(ov.config?.activePreset || '—')}</td></tr>
-                <tr><td>Sovereign: số vòng tối đa</td><td class="num">${esc(rcfg.gauntletMaxRounds ?? 3)}</td></tr>
+                <tr><td>Sovereign: số vòng tối đa</td><td class="num">${esc(rcfg.gauntletMaxRounds ?? 4)}</td></tr>
                 <tr><td>Sovereign: model điều phối / chấm</td><td class="num">${esc(rcfg.sovereignModel || 'auto')} / ${esc(rcfg.sovereignCriticModel || 'auto')}</td></tr>
+                <tr><td>Tự động chuyển provider khi hết quota</td><td class="num">${rcfg.crossProviderFallback !== false ? '<span class="chip is-ok">Bật</span>' : '<span class="chip">Tắt</span>'}</td></tr>
               </tbody></table></div>
             </div>
             <div class="card">

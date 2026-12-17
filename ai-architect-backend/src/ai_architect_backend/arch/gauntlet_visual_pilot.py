@@ -203,14 +203,28 @@ def _run_vlm_cli(
     timeout_s: int = 180,
     role: str = "critic",
 ) -> tuple[bool, str, float]:
-    """One VLM call; quota / rate-limit failures are retried with backoff (see llm_guard)."""
-    ok, out, dt, _quota = llm_guard.call_with_quota_retry(
-        lambda: _run_vlm_cli_once(prompt, provider=provider, model=model, add_dirs=add_dirs, timeout_s=timeout_s),
+    """One VLM call with quota retry & cross-provider failover on 429/limit exhaustion."""
+    ok, out, dt, _quota, _used_p, _used_m = llm_guard.call_with_provider_failover(
+        lambda p, m: _run_vlm_cli_once(prompt, provider=p, model=m, add_dirs=add_dirs, timeout_s=timeout_s),
+        primary_provider=str(provider or "agy"),
+        primary_model=str(model or ""),
         role=role,
-        provider=str(provider or "agy"),
-        model=str(model or ""),
+        model_role="critic",
     )
     return ok, out, dt
+
+
+def _extract_prompt_image_paths(prompt: str, limit: int = 8) -> list[str]:
+    seen: set[str] = set()
+    imgs: list[str] = []
+    for cand in re.findall(r"`([^`]+\.(?:png|jpe?g|webp))`", prompt or "", re.IGNORECASE):
+        ap = os.path.abspath(cand)
+        if ap not in seen and os.path.isfile(ap):
+            seen.add(ap)
+            imgs.append(ap)
+            if len(imgs) >= limit:
+                break
+    return imgs
 
 
 def _run_vlm_cli_once(
@@ -245,9 +259,11 @@ def _run_vlm_cli_once(
         exe = advisors.find_exe("codex")
         if not exe:
             return _run_agy_cli(prompt, model=model, add_dirs=uniq_dirs, timeout_s=timeout_s)
-        cmd = [exe, "exec", "--dangerously-bypass-approvals-and-sandbox"]
+        cmd = [exe, "exec", "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check", "--ephemeral"]
         if model and model != "default":
             cmd.extend(["-m", str(model)])
+        for img_p in _extract_prompt_image_paths(prompt, limit=8):
+            cmd.append(f"--image={img_p}")
         cmd.append(prompt)
     else:
         return _run_agy_cli(prompt, model=model, add_dirs=uniq_dirs, timeout_s=timeout_s)

@@ -47,6 +47,7 @@ DEFAULT_MODEL_CONFIG: dict[str, Any] = {
             "gauntletMaxRounds": 4,
             "sovereignModel": "auto",
             "sovereignCriticModel": "auto",
+            "crossProviderFallback": True,
         },
     },
     "fallbackOrder": ["claude", "agy", "codex", "nlp_rules"],
@@ -68,6 +69,7 @@ PRESETS: dict[str, dict[str, Any]] = {
                 "gauntletMaxRounds": 1,
                 "sovereignModel": "auto",
                 "sovereignCriticModel": "auto",
+                "crossProviderFallback": True,
             },
         },
         "fallbackOrder": ["claude", "nlp_rules"],
@@ -87,6 +89,7 @@ PRESETS: dict[str, dict[str, Any]] = {
                 "gauntletMaxRounds": 4,
                 "sovereignModel": "auto",
                 "sovereignCriticModel": "auto",
+                "crossProviderFallback": True,
             },
         },
         "fallbackOrder": ["claude", "agy", "codex", "nlp_rules"],
@@ -106,6 +109,7 @@ PRESETS: dict[str, dict[str, Any]] = {
                 "gauntletMaxRounds": 8,
                 "sovereignModel": "auto",
                 "sovereignCriticModel": "auto",
+                "crossProviderFallback": True,
             },
         },
         "fallbackOrder": ["claude", "agy", "codex", "nlp_rules"],
@@ -330,6 +334,8 @@ def _deep_merge_config(raw: dict[str, Any] | None) -> dict[str, Any]:
                     cfg["roles"]["render"][sm_key] = raw_sm or "auto"
             if "autoCyclesOnBuild" in rd:
                 cfg["roles"]["render"]["autoCyclesOnBuild"] = bool(rd.get("autoCyclesOnBuild"))
+            if "crossProviderFallback" in rd:
+                cfg["roles"]["render"]["crossProviderFallback"] = bool(rd.get("crossProviderFallback"))
             if cfg["roles"]["render"]["engine"] == "standalone_glb" and "autoCyclesOnBuild" not in rd:
                 cfg["roles"]["render"]["autoCyclesOnBuild"] = False
 
@@ -420,9 +426,20 @@ def save_model_config(patch: dict[str, Any]) -> dict[str, Any]:
     for sm_key in ("sovereignModel", "sovereignCriticModel"):
         if sm_key in data:
             current.setdefault("roles", {}).setdefault("render", {})[sm_key] = data[sm_key]
+    if "crossProviderFallback" in data:
+        current.setdefault("roles", {}).setdefault("render", {})["crossProviderFallback"] = bool(
+            data["crossProviderFallback"]
+        )
 
     cleaned = _deep_merge_config(current)
     return _persist_config(cleaned)
+
+
+def get_cross_provider_fallback() -> bool:
+    """Return admin-configured toggle for automatic cross-provider failover on quota errors."""
+    cfg = load_model_config(include_secret=False)
+    raw = ((cfg.get("roles") or {}).get("render") or {}).get("crossProviderFallback", True)
+    return True if raw is None else bool(raw)
 
 
 def get_gauntlet_max_rounds() -> int:

@@ -13,6 +13,7 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -4171,9 +4172,19 @@ def _run_sovereign_agent_turn(
         exe = advisors.find_exe("codex")
         if not exe:
             return False, "codex CLI not found", 0.0
-        cmd = [exe, "exec", "--dangerously-bypass-approvals-and-sandbox"]
+        cmd = [exe, "exec", "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check", "--ephemeral"]
         if model and model != "default":
             cmd.extend(["-m", str(model)])
+        for ad in uniq_dirs:
+            cmd.extend(["--add-dir", ad])
+        seen_imgs: set[str] = set()
+        for img_cand in re.findall(r"`([^`]+\.(?:png|jpe?g|webp))`", prompt or "", re.IGNORECASE):
+            ap = os.path.abspath(img_cand)
+            if ap not in seen_imgs and os.path.isfile(ap):
+                seen_imgs.add(ap)
+                cmd.append(f"--image={ap}")
+                if len(seen_imgs) >= 6:
+                    break
         cmd.append(prompt)
     else:
         exe = advisors.find_exe("agy")
@@ -5292,17 +5303,20 @@ def _execute_parallel_zone_turns(
     zones = list(zone_prompts.keys())
 
     quota_hit: dict[str, bool] = {}
+    used_meta: dict[str, tuple[str, str]] = {}
 
     def _run_one(zid: str) -> tuple[str, bool, str, float]:
-        ok_z, out_z, dt_z, quota = llm_guard.call_with_quota_retry(
-            lambda: _run_sovereign_agent_turn(
-                zone_prompts[zid], provider=prov, model=mid, add_dirs=add_dirs, timeout_s=timeout_s
+        ok_z, out_z, dt_z, quota, used_p, used_m = llm_guard.call_with_provider_failover(
+            lambda p, m: _run_sovereign_agent_turn(
+                zone_prompts[zid], provider=p, model=m, add_dirs=add_dirs, timeout_s=timeout_s
             ),
+            primary_provider=str(prov or "agy"),
+            primary_model=str(mid or ""),
             role=f"{log_prefix.lower()} {zid} R{r_idx}",
-            provider=str(prov or ""),
-            model=str(mid or ""),
+            model_role="zone_fast",
         )
         quota_hit[zid] = quota
+        used_meta[zid] = (used_p, used_m)
         return zid, ok_z, out_z, dt_z
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(zones))) as pool:
@@ -5327,15 +5341,18 @@ def _execute_parallel_zone_turns(
                 compile_ok = False
             if not compile_ok and os.path.isfile(snap_mod):
                 shutil.copy2(snap_mod, mod_path)
+            up, um = used_meta.get(zid, (str(prov or ""), str(mid or "")))
             zone_results[zid] = {
                 "ok": bool(ok_z and compile_ok),
                 "quota_exhausted": bool(quota_hit.get(zid)),
                 "compile_ok": compile_ok,
+                "used_provider": up,
+                "used_model": um,
                 "agent_s": dt_z,
                 "note": out_z[-200:],
             }
             print(
-                f"  [{log_prefix} {zid} R{r_idx}] ok={ok_z} compile={compile_ok} dt={dt_z}s",
+                f"  [{log_prefix} {zid} R{r_idx}] prov={up}:{um} ok={ok_z} compile={compile_ok} dt={dt_z}s",
                 flush=True,
             )
 

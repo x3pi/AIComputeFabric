@@ -47,7 +47,14 @@ class _Env(unittest.TestCase):
 
 class QuotaDetectTest(unittest.TestCase):
     def test_detects_provider_quota_errors_only(self) -> None:
-        for txt in (AGY_429, "Error 429 Too Many Requests", "openai: insufficient_quota", "HTTP 429"):
+        for txt in (
+            AGY_429,
+            "Error 429 Too Many Requests",
+            "openai: insufficient_quota",
+            "HTTP 429",
+            "You've hit your 5-hour limit · resets 4:30pm (Asia/Vientiane)",
+            "session limit reached",
+        ):
             self.assertTrue(llm_guard.is_quota_error(txt), txt)
         for txt in (
             "E1217 11:20:20.797429 repo.go:539] failed to create patch",  # 429 inside a timestamp
@@ -79,12 +86,18 @@ class RetryTest(_Env):
 
     def test_critic_429_with_json_payload_is_unscored(self) -> None:
         # The old code parsed the error JSON and reported a fake 55/100 with zero defects.
-        with mock.patch.object(gvp, "_run_vlm_cli_once", return_value=(True, AGY_429, 2.0)) as once:
+        with (
+            mock.patch.dict(os.environ, {"AI_ARCHITECT_LLM_CROSS_PROVIDER_FALLBACK": "0"}),
+            mock.patch.object(gvp, "_run_vlm_cli_once", return_value=(True, AGY_429, 2.0)) as once,
+        ):
             res = gvp.vlm_multi_angle_critique("f.png", "a.png", "", "", 3, provider="agy", model="m")
         self.assertFalse(res["scored"])
         self.assertTrue(res["quota_exhausted"])
         self.assertEqual(once.call_count, 3)  # 1 + 2 retries
-        with mock.patch.object(gvp, "_run_vlm_cli_once", return_value=(True, AGY_429, 2.0)):
+        with (
+            mock.patch.dict(os.environ, {"AI_ARCHITECT_LLM_CROSS_PROVIDER_FALLBACK": "0"}),
+            mock.patch.object(gvp, "_run_vlm_cli_once", return_value=(True, AGY_429, 2.0)),
+        ):
             aud = gvp.vlm_interior_cutaway_audit("i.png", "c.png", "o.png", [], None, 0, provider="agy", model="m")
         self.assertFalse(aud["scored"])
         self.assertTrue(aud["quota_exhausted"])
@@ -108,7 +121,10 @@ class ZoneQuotaTest(_Env):
             for d in (sdir, snap):
                 with open(os.path.join(d, fn), "w") as f:
                     f.write("X = 1\n")
-        with mock.patch.object(sas, "_run_sovereign_agent_turn", side_effect=lambda p, **kw: (True, outputs[p], 1.0)):
+        with (
+            mock.patch.dict(os.environ, {"AI_ARCHITECT_LLM_CROSS_PROVIDER_FALLBACK": "0"}),
+            mock.patch.object(sas, "_run_sovereign_agent_turn", side_effect=lambda p, **kw: (True, outputs[p], 1.0)),
+        ):
             return sas._execute_parallel_zone_turns(
                 {z: z for z in outputs}, r_idx=2, sdir=sdir, pre_snap=snap, prov="agy", mid="m", add_dirs=[]
             )
@@ -133,6 +149,94 @@ class AdminStatsTest(_Env):
         self.assertEqual((st["quotaEvents"], st["quotaExhausted"]), (3, 1))
         self.assertEqual(st["byModel"], [{"model": "gemini-x", "count": 3}])
         self.assertEqual(st["lastRole"], "critic R2")
+
+
+class CrossProviderFailoverTest(_Env):
+    def test_vlm_and_zone_failover_agy_to_codex_after_claude_limit(self) -> None:
+        claude_limit = "You've hit your 5-hour limit · resets 4:30pm"
+        ans = '{"visual_score_100": 78, "exterior_score_100": 78, "summary": "codex ok", "critical_defects": [], "major_defects": []}'
+
+        def _fake_vlm(_prompt: str, *, provider: str, model: str, add_dirs, timeout_s: int = 180):
+            if provider == "agy":
+                return False, AGY_429, 1.0
+            if provider == "claude":
+                return False, claude_limit, 1.0
+            return True, ans, 3.0
+
+        with (
+            mock.patch.dict(os.environ, {"AI_ARCHITECT_LLM_QUOTA_RETRY_S": "0", "AI_ARCHITECT_LLM_CROSS_PROVIDER_FALLBACK": "1"}),
+            mock.patch("ai_architect_backend.advisors.find_exe", side_effect=lambda name: f"/usr/bin/{name}"),
+            mock.patch("ai_architect_backend.model_registry.load_model_config", return_value={"fallbackOrder": ["agy", "claude", "codex", "nlp_rules"]}),
+            mock.patch.object(gvp, "_run_vlm_cli_once", side_effect=_fake_vlm),
+        ):
+            res = gvp.vlm_multi_angle_critique("f.png", "a.png", "", "", 1, provider="agy", model="gemini-4-hydrogen-medium")
+        self.assertTrue(res["scored"])
+        self.assertEqual(res["visual_score_100"], 78)
+
+        sdir = os.path.join(self.tmp.name, "sz")
+        snap = os.path.join(sdir, "snapshots", "pre_r02")
+        os.makedirs(snap, exist_ok=True)
+        fn = sas._ZONE_SPECS["zone_01"]["file"]
+        for d in (sdir, snap):
+            with open(os.path.join(d, fn), "w") as f:
+                f.write("X = 1\n")
+
+        def _fake_turn(_prompt: str, *, provider: str, model: str, add_dirs, timeout_s: int = 420):
+            if provider == "agy":
+                return False, AGY_429, 1.0
+            if provider == "claude":
+                return False, claude_limit, 1.0
+            return True, "OK zone_01", 2.0
+
+        with (
+            mock.patch.dict(os.environ, {"AI_ARCHITECT_LLM_QUOTA_RETRY_S": "0", "AI_ARCHITECT_LLM_CROSS_PROVIDER_FALLBACK": "1"}),
+            mock.patch("ai_architect_backend.advisors.find_exe", side_effect=lambda name: f"/usr/bin/{name}"),
+            mock.patch("ai_architect_backend.model_registry.load_model_config", return_value={"fallbackOrder": ["agy", "claude", "codex", "nlp_rules"]}),
+            mock.patch.object(sas, "_run_sovereign_agent_turn", side_effect=_fake_turn),
+        ):
+            any_ok, _note, _wall, zres = sas._execute_parallel_zone_turns(
+                {"zone_01": "fix col"}, r_idx=2, sdir=sdir, pre_snap=snap, prov="agy", mid="gemini-4-hydrogen-medium", add_dirs=[]
+            )
+        self.assertTrue(any_ok)
+        self.assertEqual(zres["zone_01"]["used_provider"], "codex")
+        self.assertFalse(zres["zone_01"]["quota_exhausted"])
+        evs = self.events()
+        self.assertTrue(any(e.get("kind") == "fallback" and e.get("provider") == "codex" for e in evs))
+
+        # When ALL providers fail with quota errors, LLMQuotaExhausted must raise
+        with (
+            mock.patch.dict(os.environ, {"AI_ARCHITECT_LLM_QUOTA_RETRY_S": "0", "AI_ARCHITECT_LLM_CROSS_PROVIDER_FALLBACK": "1"}),
+            mock.patch("ai_architect_backend.advisors.find_exe", side_effect=lambda name: f"/usr/bin/{name}"),
+            mock.patch("ai_architect_backend.model_registry.load_model_config", return_value={"fallbackOrder": ["agy", "claude", "codex"]}),
+            mock.patch.object(sas, "_run_sovereign_agent_turn", return_value=(False, AGY_429, 1.0)),
+        ):
+            with self.assertRaises(llm_guard.LLMQuotaExhausted):
+                sas._execute_parallel_zone_turns(
+                    {"zone_01": "fix col"}, r_idx=2, sdir=sdir, pre_snap=snap, prov="agy", mid="gemini-4-hydrogen-medium", add_dirs=[]
+                )
+
+    def test_admin_toggle_disables_and_enables_cross_provider_failover(self) -> None:
+        env_no_override = {k: v for k, v in os.environ.items() if k != "AI_ARCHITECT_LLM_CROSS_PROVIDER_FALLBACK"}
+        with (
+            mock.patch.dict(os.environ, env_no_override, clear=True),
+            mock.patch("ai_architect_backend.advisors.find_exe", side_effect=lambda name: f"/usr/bin/{name}"),
+            mock.patch(
+                "ai_architect_backend.model_registry.load_model_config",
+                return_value={"roles": {"render": {"crossProviderFallback": False}}, "fallbackOrder": ["agy", "claude", "codex"]},
+            ),
+        ):
+            self.assertEqual(llm_guard.resolve_fallback_providers("agy"), [])
+
+        with (
+            mock.patch.dict(os.environ, env_no_override, clear=True),
+            mock.patch("ai_architect_backend.advisors.find_exe", side_effect=lambda name: f"/usr/bin/{name}"),
+            mock.patch(
+                "ai_architect_backend.model_registry.load_model_config",
+                return_value={"roles": {"render": {"crossProviderFallback": True}}, "fallbackOrder": ["agy", "claude", "codex"]},
+            ),
+        ):
+            fbs = llm_guard.resolve_fallback_providers("agy")
+            self.assertEqual([p for p, _m in fbs], ["claude", "codex"])
 
 
 if __name__ == "__main__":
