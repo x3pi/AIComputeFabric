@@ -48,13 +48,19 @@ _ROOM_FILLS: dict[str, tuple[int, int, int]] = {
     "living": (249, 244, 232),
     "living_kitchen": (249, 244, 232),
     "kitchen": (247, 239, 224),
+    "kitchen_dining": (247, 239, 224),
     "dining": (248, 242, 228),
+    "dining_shop": (248, 242, 228),
     "bedroom": (236, 243, 236),
     "bathroom": (228, 240, 246),
     "wc": (228, 240, 246),
     "closet": (243, 238, 230),
     "hallway": (244, 241, 236),
+    "stair_hall": (235, 232, 224),
     "porch": (236, 224, 202),
+    "balcony": (236, 224, 202),
+    "terrace": (236, 224, 202),
+    "courtyard": (224, 238, 218),
     "study": (240, 238, 247),
     "utility": (235, 236, 238),
 }
@@ -451,6 +457,34 @@ def render_2d_concept_plan_png(
 
     placed_label_boxes: list[tuple[float, float, float, float]] = []
 
+    # 2b. Stair shaft treads + direction arrow when multi-storey stairs exist
+    for st in (contract.get("stairs") or []):
+        if not isinstance(st, dict):
+            continue
+        sx0 = map_x(st.get("x_norm") or 0.0)
+        sy0 = map_y(st.get("y_norm") or 0.0)
+        sx1 = map_x((st.get("x_norm") or 0.0) + (st.get("w_norm") or 0.15))
+        sy1 = map_y((st.get("y_norm") or 0.0) + (st.get("h_norm") or 0.25))
+        if sx1 - sx0 < 12 or sy1 - sy0 < 12:
+            continue
+        draw.rectangle([sx0, sy0, sx1, sy1], fill=(228, 223, 214), outline=(72, 66, 58), width=3)
+        n_treads = 10
+        if (sy1 - sy0) >= (sx1 - sx0):
+            mid_x = 0.5 * (sx0 + sx1)
+            draw.line([(mid_x, sy0 + 4), (mid_x, sy1 - 4)], fill=(120, 110, 98), width=2)
+            for ti in range(1, n_treads):
+                ty = sy0 + (sy1 - sy0) * (ti / n_treads)
+                draw.line([(sx0 + 3, ty), (sx1 - 3, ty)], fill=(112, 102, 90), width=1)
+            draw.polygon([(mid_x, sy0 + 6), (mid_x - 7, sy0 + 18), (mid_x + 7, sy0 + 18)], fill=(42, 92, 140))
+        else:
+            mid_y = 0.5 * (sy0 + sy1)
+            draw.line([(sx0 + 4, mid_y), (sx1 - 4, mid_y)], fill=(120, 110, 98), width=2)
+            for ti in range(1, n_treads):
+                tx = sx0 + (sx1 - sx0) * (ti / n_treads)
+                draw.line([(tx, sy0 + 3), (tx, sy1 - 3)], fill=(112, 102, 90), width=1)
+            draw.polygon([(sx1 - 6, mid_y), (sx1 - 18, mid_y - 7), (sx1 - 18, mid_y + 7)], fill=(42, 92, 140))
+        draw.text((sx0 + 6, sy0 + 6), "CẦU THANG", fill=(48, 52, 60), font=f_tag)
+
     # 3. Room labels + computed area m² (anti-overlap placement against fixtures & other pills)
     for rm in rooms:
         rk = str(rm.get("kind") or "living").lower()
@@ -669,13 +703,32 @@ def consult_2d_concept(
                 valid_refs.append({"role": role, "path": out_ref})
 
         crit_prov, crit_mid = model_registry.resolve_sovereign_model("auto", role="critic")
-        ref_lines = "\n".join(f"- [{r['role'].upper()}]: `{r['path']}`" for r in valid_refs) if valid_refs else "- (Không có ảnh tham chiếu đính kèm)"
+        ref_lines = "\n".join(f"- [{r['role'].upper()}]: `{r['path']}`" for r in valid_refs) if valid_refs else "- (Không có ảnh tham chiếu — thiết kế mặt bằng 2D thuần từ yêu cầu văn bản & thông số khu đất)"
         hist_lines = "\n".join(
             f"- {h.get('role', 'user').upper()}: {str(h.get('text') or '')[:350]}"
             for h in (chat_history or [])[-6:]
             if isinstance(h, dict)
         )
-        cur_json = json.dumps(current_contract, ensure_ascii=False) if isinstance(current_contract, dict) and current_contract.get("rooms") else "null"
+        cur_json = json.dumps(current_contract, ensure_ascii=False) if isinstance(current_contract, dict) and (current_contract.get("rooms") or current_contract.get("storeys")) else "null"
+        multi_storey_schema = (
+            '\n    "storeys": {"F1": {"rooms": [...], "wall_openings": [...], "interior_doors": [...], "stairs": [{"id": "STAIR-F1", "x_norm": 0.62, "y_norm": 0.18, "w_norm": 0.16, "h_norm": 0.34, "direction": "up_y"}]}, "F2": {"rooms": [...], "wall_openings": [...], "interior_doors": [...], "stairs": [...]}},'
+            '\n    "stairs": [{"id": "STAIR-MAIN", "from_storey": "F1", "to_storey": "F2", "x_norm": 0.62, "y_norm": 0.18, "w_norm": 0.16, "h_norm": 0.34}],'
+            if fl_n > 1
+            else ""
+        )
+        multi_storey_rules = (
+            f"   - Nhà {fl_n} tầng: BẮT BUỘC khai báo đủ các tầng `storeys.F1..F{fl_n}` với đầy đủ phòng mỗi tầng (`rooms` với `storey_id`), cửa, hành lang/ban công và `stairs` khớp tọa độ X/Y thông tầng giữa F1..F{fl_n} (cùng `x_norm, y_norm, w_norm, h_norm`). Đồng thời gộp danh sách phòng vào trường `rooms` để tương thích.\n"
+            if fl_n > 1
+            else "   - Không có cầu thang (`floors == 1`).\n"
+        )
+        ref_intro = (
+            f"Ảnh tham khảo (BẮT BUỘC dùng `read_file` xem kỹ từng ảnh trước khi trả lời):\n{ref_lines}\n"
+            if valid_refs
+            else f"Nguồn đầu vào (dự án nhập mô tả văn bản, không có ảnh):\n{ref_lines}\n"
+        )
+        turn1_rule = (
+            "1. Nếu lượt đầu (`current_contract` là null): soi các điểm mâu thuẫn/bất hợp lý giữa các ảnh tham khảo (nếu có) hoặc phân bổ công năng hợp lý theo yêu cầu văn bản & kích thước đất trên TẤT CẢ các tầng. Nêu rõ từng góp ý trong `reply_vi` bằng tiếng Việt tự nhiên, súc tích và đề xuất 1–2 câu hỏi để khách xác nhận.\n"
+        )
 
         def _ask_consultant(repair_errors: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
             rep_blk = (
@@ -691,26 +744,27 @@ def consult_2d_concept(
                 + (f"Lịch sử trao đổi 2D:\n{hist_lines}\n" if hist_lines else "")
                 + (f"Góp ý mới nhất của khách hàng: \"{user_message}\"\n" if user_message else "")
                 + f"Hợp đồng mặt bằng 2D hiện tại:\n{cur_json}\n\n"
-                f"Ảnh tham khảo (BẮT BUỘC dùng `read_file` xem kỹ từng ảnh trước khi trả lời):\n{ref_lines}\n"
+                + ref_intro
                 + rep_blk
                 + "\nNGUYÊN TẮC TƯ VẤN & BỐ CỤC BẮT BUỘC:\n"
-                "1. Nếu lượt đầu (`current_contract` là null): soi các điểm mâu thuẫn/bất hợp lý giữa các ảnh tham khảo (ví dụ: sau cửa vòm kính mặt tiền là phòng ngủ hay phòng tắm lộ thiên, thiếu bồn cầu, hộp rỗng thừa tường sau, phòng tắm nhiều cửa không hợp lý hay lối vào chưa thuận tiện, kích thước 8x8m quá chật nếu chia 3 lớp). Nêu rõ từng góp ý trong `reply_vi` bằng tiếng Việt tự nhiên, súc tích và đề xuất 1–2 câu hỏi để khách xác nhận.\n"
-                "2. Nếu khách đã góp ý (`user_message`): điều chỉnh `spatial_contract` bám sát đúng ý khách, giữ nguyên các phần tốt khác và giải thích ngắn gọn phần vừa sửa trong `reply_vi`.\n"
-                "3. Đảm bảo mặt bằng 2D (`spatial_contract`) SẠCH LỖI KIẾN TRÚC:\n"
-                "   - Tuyệt đối KHÔNG có hộp rỗng/ô thừa dọc tường hậu/bên (`shaft`/`void`).\n"
-                "   - Phòng tắm/WC riêng tư CHỈ có **ĐÚNG 1 cửa mở quay** (`0.75-0.85m`) kết nối trực tiếp từ phòng ăn / không gian khách–bếp (hoặc từ phòng ngủ nếu khách yêu cầu), KHÔNG đặt cửa xuyên qua kho/thay đồ, KHÔNG có cửa kính hay sàn gỗ ngoài trời đâm thẳng ra từ phòng tắm (ngoài phòng tắm CHỈ được mở cửa sổ cao kính mờ `sill_m >= 1.65`, `height_m <= 0.50`).\n"
-                "   - Không có vách tường cắt ngang giữa cửa vòm kính mặt tiền.\n"
-                + ("   - Không có cầu thang (`floors == 1`).\n" if fl_n <= 1 else "")
+                + turn1_rule
+                + "2. Nếu khách đã góp ý (`user_message`): điều chỉnh `spatial_contract` bám sát đúng ý khách, giữ nguyên các phần tốt khác và giải thích ngắn gọn phần vừa sửa trong `reply_vi`.\n"
+                + "3. Đảm bảo mặt bằng 2D (`spatial_contract`) SẠCH LỖI KIẾN TRÚC:\n"
+                + "   - Tuyệt đối KHÔNG có hộp rỗng/ô thừa dọc tường hậu/bên (`shaft`/`void`).\n"
+                + "   - Phòng tắm/WC riêng tư CHỈ có **ĐÚNG 1 cửa mở quay** (`0.75-0.85m`) kết nối trực tiếp từ hành lang / phòng ăn / không gian chung (hoặc từ phòng ngủ master nếu là WC khép kín), KHÔNG đặt cửa xuyên qua kho/thay đồ, KHÔNG có cửa kính hay sàn gỗ ngoài trời đâm thẳng ra từ phòng tắm (ngoài phòng tắm CHỈ được mở cửa sổ cao kính mờ `sill_m >= 1.65`, `height_m <= 0.50`).\n"
+                + "   - Không có vách tường cắt ngang giữa cửa vòm/cửa kính lớn mặt tiền.\n"
+                + multi_storey_rules
                 + "\nTrả về DUY NHẤT 1 JSON object (không bọc ```):\n"
                 "{\n"
                 '  "reply_vi": "<Phân tích tư vấn mặt bằng 2D ngắn gọn, rõ ràng bằng tiếng Việt (bullet points + câu hỏi gợi ý)>",\n'
                 '  "suggested_quick_replies": ["<2-3 phương án trả lời nhanh bằng tiếng Việt để khách bấm góp ý nếu muốn>"],\n'
-                '  "feasibility_report": {"has_conflicts": true, "user_intent_preserved_pct": 92, "summary_vi": "...", "contradictions": [{"id": "C1", "severity": "high|medium", "title_vi": "...", "evidence_vi": "...", "preserved_intent_vi": "...", "recommended_fix_vi": "..."}]},\n'
-                '  "spatial_contract": {\n'
-                '    "rooms": [{"id": "SP-F1-...", "name": "<Tên tiếng Việt>", "kind": "porch|living_kitchen|bedroom|wc|closet", "x_norm": 0.03, "y_norm": 0.03, "w_norm": 0.56, "h_norm": 0.75, "x": 0.24, "y": 0.24, "w": 4.48, "h": 6.0}],\n'
-                '    "wall_openings": [{"wall": "front|left|rear|right", "kind": "arch_door|exterior_french_door|exterior_solid_door|window|clerestory_window", "is_walkthrough_door": true, "sill_m": 0.0, "width_m": 1.6, "height_m": 2.35, "u0_norm": 0.14, "u1_norm": 0.34, "leaf_count": 2, "room": "SP-F1-..."}],\n'
-                '    "interior_doors": [{"id": "ID-WC-01", "from_room": "SP-F1-LIVING-KITCHEN", "to_room": "SP-F1-WC", "wall": "interior_partition", "width_m": 0.8, "kind": "hinged_door"}],\n'
-                '    "room_fixtures": [{"room_id": "SP-F1-...", "name": "...", "category": "sanitary|kitchen|seating|storage|sleeping|dining", "x_norm": 0.3, "y_norm": 0.4, "w_norm": 0.22, "d_norm": 0.1, "orientation": "along_x|along_z"}],\n'
+                '  "feasibility_report": {"has_conflicts": false, "user_intent_preserved_pct": 95, "summary_vi": "...", "contradictions": []},\n'
+                '  "spatial_contract": {'
+                + multi_storey_schema
+                + '\n    "rooms": [{"id": "SP-F1-...", "storey_id": "F1", "name": "<Tên tiếng Việt>", "kind": "porch|living_kitchen|living|kitchen|bedroom|wc|closet|corridor|stair|balcony", "x_norm": 0.03, "y_norm": 0.03, "w_norm": 0.56, "h_norm": 0.75, "x": 0.24, "y": 0.24, "w": 4.48, "h": 6.0}],\n'
+                '    "wall_openings": [{"storey_id": "F1", "wall": "front|left|rear|right", "kind": "arch_door|exterior_french_door|exterior_solid_door|balcony_door|window|clerestory_window", "is_walkthrough_door": true, "sill_m": 0.0, "width_m": 1.6, "height_m": 2.35, "u0_norm": 0.14, "u1_norm": 0.34, "leaf_count": 2, "room": "SP-F1-..."}],\n'
+                '    "interior_doors": [{"storey_id": "F1", "id": "ID-WC-01", "from_room": "SP-F1-LIVING-KITCHEN", "to_room": "SP-F1-WC", "wall": "interior_partition", "width_m": 0.8, "kind": "hinged_door"}],\n'
+                '    "room_fixtures": [{"storey_id": "F1", "room_id": "SP-F1-...", "name": "...", "category": "sanitary|kitchen|seating|storage|sleeping|dining|stair", "x_norm": 0.3, "y_norm": 0.4, "w_norm": 0.22, "d_norm": 0.1, "orientation": "along_x|along_z"}],\n'
                 '    "camera_matches": {"interior": {"view_dir": "..."}, "plan_cutaway": {"azimuth": "front_left_3_4", "cut_height_m": 2.25}}\n'
                 "  }\n"
                 "}"
@@ -729,9 +783,45 @@ def consult_2d_concept(
                 return None
             try:
                 obj = json.loads(m.group(0))
-                return obj if isinstance(obj, dict) and isinstance(obj.get("spatial_contract"), dict) else None
+                sc_obj = obj.get("spatial_contract") if isinstance(obj, dict) else None
+                if not isinstance(sc_obj, dict):
+                    return None
+                if not sc_obj.get("rooms") and isinstance(sc_obj.get("storeys"), dict):
+                    merged_rooms: list[dict[str, Any]] = []
+                    for _sid, _st in sorted(sc_obj["storeys"].items()):
+                        if isinstance(_st, dict):
+                            for _rm in (_st.get("rooms") or []):
+                                if isinstance(_rm, dict):
+                                    merged_rooms.append({**_rm, "storey_id": _rm.get("storey_id") or _sid})
+                    sc_obj["rooms"] = merged_rooms
+                return obj if sc_obj.get("rooms") else None
             except Exception:
                 return None
+
+        def _check_ergo_all(contract_obj: dict[str, Any]) -> dict[str, Any]:
+            st_map = contract_obj.get("storeys") if isinstance(contract_obj.get("storeys"), dict) else None
+            if not st_map:
+                return check_2d_ergonomic_clearances(contract_obj, site_width_m=w_m, site_length_m=l_m)
+            all_issues: list[dict[str, Any]] = []
+            for _sid, _st in sorted(st_map.items()):
+                if not isinstance(_st, dict) or not _st.get("rooms"):
+                    continue
+                _sub = check_2d_ergonomic_clearances(_st, site_width_m=w_m, site_length_m=l_m)
+                for _it in (_sub.get("issues") or []):
+                    all_issues.append({**_it, "storey_id": _sid})
+            err_cnt = sum(1 for _it in all_issues if _it.get("severity") == "error")
+            warn_cnt = sum(1 for _it in all_issues if _it.get("severity") == "warning")
+            return {
+                "ok": err_cnt == 0,
+                "error_count": err_cnt,
+                "warning_count": warn_cnt,
+                "issues": all_issues,
+                "summary_vi": (
+                    f"✓ Thông thủy 2D hợp lệ (0 lỗi va chạm cánh cửa; {warn_cnt} lưu ý lối đi)."
+                    if err_cnt == 0
+                    else f"⚠ Phát hiện {err_cnt} lỗi va chạm cánh cửa / lối đi quá hẹp (< 520mm)."
+                ),
+            }
 
         parsed = _ask_consultant(None)
         if not parsed:
@@ -740,7 +830,7 @@ def consult_2d_concept(
         sc = dict(parsed["spatial_contract"])
         sc["reconciled"] = True
         val = mbp.validate_spatial_circulation_graph(sc, floors=fl_n, site_width_m=w_m, site_length_m=l_m)
-        ergo = check_2d_ergonomic_clearances(sc, site_width_m=w_m, site_length_m=l_m)
+        ergo = _check_ergo_all(sc)
         combined_errs = list(val.get("errors") or []) + [
             e for e in (ergo.get("issues") or []) if e.get("severity") == "error"
         ]
@@ -750,7 +840,7 @@ def consult_2d_concept(
                 sc2 = dict(repaired["spatial_contract"])
                 sc2["reconciled"] = True
                 val2 = mbp.validate_spatial_circulation_graph(sc2, floors=fl_n, site_width_m=w_m, site_length_m=l_m)
-                ergo2 = check_2d_ergonomic_clearances(sc2, site_width_m=w_m, site_length_m=l_m)
+                ergo2 = _check_ergo_all(sc2)
                 errs2 = len(val2.get("errors") or []) + int(ergo2.get("error_count") or 0)
                 if errs2 <= len(combined_errs):
                     parsed, sc, val, ergo = repaired, sc2, val2, ergo2
@@ -758,24 +848,53 @@ def consult_2d_concept(
         sc["circulation_validation"] = val
         sc["ergonomic_validation"] = ergo
 
-        # Render 2D Concept Floorplan PNG deterministically (< 0.3s)
+        # Render 2D Concept Floorplan PNG(s) deterministically per storey (< 0.3s)
         if project_dir and os.path.isdir(project_dir):
             out_dir = os.path.join(os.path.abspath(project_dir), "inputs")
         else:
             if tmp_dir_obj is None:
                 tmp_dir_obj = tempfile.TemporaryDirectory(prefix="aa_consult2d_out_")
             out_dir = tmp_dir_obj.name
-        png_path = os.path.join(out_dir, f"concept_2d_plan_v{int(round_idx)}.png")
-        render_2d_concept_plan_png(
-            sc,
-            w_m,
-            l_m,
-            png_path,
-            title=f"Mặt bằng 2D Tư vấn (v{int(round_idx)}) · {w_m:g}×{l_m:g}m · {fl_n} tầng",
-            validation=val,
-        )
-        with open(png_path, "rb") as pf:
-            plan2d_b64 = base64.b64encode(pf.read()).decode("ascii")
+
+        storeys_map = sc.get("storeys") if isinstance(sc.get("storeys"), dict) else {}
+        storey_slices: list[tuple[str, dict[str, Any]]] = []
+        if storeys_map:
+            for sid, sdata in sorted(storeys_map.items()):
+                if isinstance(sdata, dict) and sdata.get("rooms"):
+                    st_sc = {
+                        "rooms": sdata.get("rooms") or [],
+                        "wall_openings": sdata.get("wall_openings") or [o for o in (sc.get("wall_openings") or []) if (o.get("storey_id") or "F1") == sid],
+                        "interior_doors": sdata.get("interior_doors") or [d for d in (sc.get("interior_doors") or []) if (d.get("storey_id") or "F1") == sid],
+                        "room_fixtures": sdata.get("room_fixtures") or [f for f in (sc.get("room_fixtures") or []) if (f.get("storey_id") or "F1") == sid],
+                        "stairs": sdata.get("stairs") or sc.get("stairs") or [],
+                        "circulation_validation": val,
+                        "ergonomic_validation": ergo,
+                    }
+                    storey_slices.append((str(sid), st_sc))
+        if not storey_slices:
+            storey_slices = [("F1", sc)]
+
+        plan2d_by_storey_urls: dict[str, str] = {}
+        plan2d_by_storey_paths: dict[str, str] = {}
+        for sid, st_sc in storey_slices:
+            suffix = "" if len(storey_slices) == 1 and sid == "F1" else f"_{sid}"
+            spng = os.path.join(out_dir, f"concept_2d_plan_v{int(round_idx)}{suffix}.png")
+            render_2d_concept_plan_png(
+                st_sc,
+                w_m,
+                l_m,
+                spng,
+                title=f"Mặt bằng 2D {sid} (v{int(round_idx)}) · {w_m:g}×{l_m:g}m · {fl_n} tầng",
+                validation=val,
+            )
+            with open(spng, "rb") as pf:
+                b64_txt = base64.b64encode(pf.read()).decode("ascii")
+            plan2d_by_storey_urls[sid] = f"data:image/png;base64,{b64_txt}"
+            if project_dir and os.path.isdir(project_dir):
+                plan2d_by_storey_paths[sid] = spng
+
+        first_sid = storey_slices[0][0]
+        png_path = plan2d_by_storey_paths.get(first_sid) or os.path.join(out_dir, f"concept_2d_plan_v{int(round_idx)}.png")
 
         return {
             "ok": True,
@@ -787,8 +906,10 @@ def consult_2d_concept(
             "spatialContract": sc,
             "circulationValidation": val,
             "ergonomicValidation": ergo,
-            "plan2dDataUrl": f"data:image/png;base64,{plan2d_b64}",
+            "plan2dDataUrl": plan2d_by_storey_urls[first_sid],
+            "plan2dByStoreyDataUrls": plan2d_by_storey_urls,
             "plan2dPath": png_path if (project_dir and os.path.isdir(project_dir)) else None,
+            "plan2dByStoreyPaths": plan2d_by_storey_paths if plan2d_by_storey_paths else None,
         }
     finally:
         if tmp_dir_obj is not None:

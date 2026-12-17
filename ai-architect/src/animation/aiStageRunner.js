@@ -561,7 +561,9 @@ class AIStageRunner {
     const statusKey = `consult-2d-thinking-${nextRound}`;
     architectStore.addAssistantMessage(
       nextRound === 1
-        ? 'Kiến trúc sư Tư vấn 2D đang phân tích ảnh tham khảo & phác thảo mặt bằng 2D để trao đổi cùng bạn...'
+        ? uploadedRefs.length > 0
+          ? 'Kiến trúc sư Tư vấn 2D đang phân tích ảnh tham khảo & phác thảo mặt bằng 2D để trao đổi cùng bạn...'
+          : 'Kiến trúc sư Tư vấn 2D đang phân tích yêu cầu & phác thảo mặt bằng 2D các tầng để trao đổi cùng bạn...'
         : 'Kiến trúc sư Tư vấn 2D đang chỉnh sửa mặt bằng 2D theo góp ý của bạn...',
       { actionKey: statusKey, badge: 'Kiến trúc sư Tư vấn 2D', allowRepeat: true }
     );
@@ -593,6 +595,7 @@ class AIStageRunner {
           plan2dUrl: res.plan2dAssetUrl || res.plan2dDataUrl || null,
           plan2dThumbUrl: res.plan2dThumbUrl || res.plan2dAssetUrl || res.plan2dDataUrl || null,
           plan2dDataUrl: res.plan2dDataUrl || null,
+          plan2dByStoreyUrls: res.plan2dByStoreyDataUrls || null,
           quickReplies: res.suggestedQuickReplies || [],
           isExistingProject: false,
         });

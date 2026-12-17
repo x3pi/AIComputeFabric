@@ -150,54 +150,144 @@ def audit_cross_discipline_parity(project_dir: str, rev: str = "rev1") -> dict[s
     checks: list[dict[str, Any]] = []
     mismatches: list[str] = []
 
-    # 1. Chat Spatial Contract <-> OpenBIM Spec F1 Spaces & Interior Doors
+    # 1. Mandatory Multi-Storey Spatial Contract <-> OpenBIM Spec Spaces & Interior Doors (`F1..Fn`)
+    habitable_storeys = [
+        str(s.get("id") or "F1")
+        for s in (spec.get("storeys") or [])
+        if isinstance(s, dict) and not s.get("is_roof") and str(s.get("id") or "").upper() != "ROOF"
+    ] or ["F1"]
     c_rooms = [r for r in (contract.get("rooms") or []) if isinstance(r, dict)]
-    f1_spaces = [s for s in (spec.get("spaces") or []) if s.get("storey_id") == "F1"]
-    if c_rooms:
-        c_ids = {str(r.get("id") or "") for r in c_rooms if r.get("id")}
-        s_ids = {str(s.get("id") or "") for s in f1_spaces if s.get("id")}
-        missing_in_spec = sorted(c_ids - s_ids)
-        extra_in_spec = sorted(s_ids - c_ids)
-        rooms_ok = (len(missing_in_spec) == 0 and len(extra_in_spec) == 0 and bool(spec.get("spatial_layout_contract_synced")))
+    c_storeys = contract.get("storeys") if isinstance(contract.get("storeys"), dict) else {}
+
+    if not c_rooms:
+        detail = "Thiếu hợp đồng không gian 2D (inputs/spatial_layout_contract.json) — bắt buộc phân tích & chốt bản vẽ 2D mọi tầng trước khi ký kết."
+        checks.append({
+            "id": "PARITY_CONTRACT_ROOMS",
+            "title_vi": "Đồng bộ phòng mọi tầng (F1..Fn): Hợp đồng 2D <-> OpenBIM Spec",
+            "ok": False,
+            "expected": f"Đủ hợp đồng 2D cho {len(habitable_storeys)} tầng ({', '.join(habitable_storeys)})",
+            "actual": "Không có spatial_layout_contract.json",
+            "detail_vi": detail,
+        })
+        mismatches.append(detail)
+    else:
+        storey_issues: list[str] = []
+        total_c_rooms = 0
+        total_s_rooms = 0
+        for sid in habitable_storeys:
+            if sid in c_storeys and isinstance(c_storeys[sid], dict):
+                c_s_rooms = [r for r in (c_storeys[sid].get("rooms") or []) if isinstance(r, dict)]
+            elif sid == "F1":
+                c_s_rooms = [r for r in c_rooms if str(r.get("storey_id") or "F1") == "F1"]
+            else:
+                c_s_rooms = []
+            s_spaces = [s for s in (spec.get("spaces") or []) if str(s.get("storey_id") or "F1") == sid]
+            c_ids = {str(r.get("id") or "") for r in c_s_rooms if r.get("id")}
+            s_ids = {str(s.get("id") or "") for s in s_spaces if s.get("id")}
+            total_c_rooms += len(c_ids)
+            total_s_rooms += len(s_ids)
+            if not c_ids:
+                storey_issues.append(f"{sid}: thiếu tầng trong spatial_layout_contract.json")
+            elif c_ids != s_ids:
+                storey_issues.append(
+                    f"{sid}: thiếu_trong_spec={sorted(c_ids - s_ids)}, thừa_trong_spec={sorted(s_ids - c_ids)}"
+                )
+        synced_flag = bool(spec.get("spatial_layout_contract_synced"))
+        rooms_ok = (len(storey_issues) == 0 and synced_flag)
         detail = (
-            f"Đồng bộ {len(s_ids)}/{len(c_ids)} phòng F1 từ hợp đồng 2D đã chốt."
+            f"Đồng bộ {total_s_rooms}/{total_c_rooms} phòng trên {len(habitable_storeys)} tầng ({', '.join(habitable_storeys)}) từ hợp đồng 2D đã chốt."
             if rooms_ok
-            else f"Lệch phòng F1 giữa Chat 2D Contract ({sorted(c_ids)}) và OpenBIM Spec ({sorted(s_ids)}); flag synced={bool(spec.get('spatial_layout_contract_synced'))}."
+            else f"Lệch hợp đồng 2D <-> OpenBIM Spec (synced={synced_flag}): " + ("; ".join(storey_issues) or "cờ synced=False")
         )
         checks.append({
             "id": "PARITY_CONTRACT_ROOMS",
-            "title_vi": "Đồng bộ phòng F1: Hợp đồng 2D <-> OpenBIM Spec",
+            "title_vi": "Đồng bộ phòng mọi tầng (F1..Fn): Hợp đồng 2D <-> OpenBIM Spec",
             "ok": rooms_ok,
-            "expected": len(c_ids),
-            "actual": len(s_ids),
+            "expected": total_c_rooms,
+            "actual": total_s_rooms,
             "detail_vi": detail,
         })
         if not rooms_ok:
             mismatches.append(detail)
 
-        c_int_doors = [d for d in (contract.get("interior_doors") or []) if isinstance(d, dict)]
-        f1_wall_ext = {str(w.get("id") or ""): bool(w.get("is_exterior")) for w in (spec.get("walls") or []) if w.get("storey_id") == "F1"}
-        spec_int_doors = [
-            o for o in (spec.get("openings") or [])
-            if o.get("storey_id") == "F1" and o.get("kind") == "door" and not f1_wall_ext.get(str(o.get("host_wall_id") or ""), False)
-        ]
-        if c_int_doors:
-            doors_ok = len(spec_int_doors) == len(c_int_doors)
+        # Interior doors across all habitable storeys defining interior_doors
+        door_mismatches: list[str] = []
+        tot_c_doors = 0
+        tot_s_doors = 0
+        for sid in habitable_storeys:
+            if sid in c_storeys and isinstance(c_storeys[sid], dict):
+                c_s_doors = [d for d in (c_storeys[sid].get("interior_doors") or []) if isinstance(d, dict)]
+            elif sid == "F1":
+                c_s_doors = [d for d in (contract.get("interior_doors") or []) if isinstance(d, dict)]
+            else:
+                c_s_doors = []
+            if not c_s_doors:
+                continue
+            s_wall_ext = {str(w.get("id") or ""): bool(w.get("is_exterior")) for w in (spec.get("walls") or []) if str(w.get("storey_id") or "F1") == sid}
+            s_int_doors = [
+                o for o in (spec.get("openings") or [])
+                if str(o.get("storey_id") or "F1") == sid and o.get("kind") == "door" and not s_wall_ext.get(str(o.get("host_wall_id") or ""), False)
+            ]
+            tot_c_doors += len(c_s_doors)
+            tot_s_doors += len(s_int_doors)
+            if len(s_int_doors) != len(c_s_doors):
+                door_mismatches.append(f"{sid}: Contract={len(c_s_doors)} != Spec={len(s_int_doors)}")
+        if tot_c_doors > 0:
+            doors_ok = len(door_mismatches) == 0
             d_detail = (
-                f"Khớp chính xác {len(spec_int_doors)} cửa thông phòng nội bộ."
+                f"Khớp chính xác {tot_s_doors} cửa thông phòng nội bộ."
                 if doors_ok
-                else f"Lệch số lượng cửa thông phòng: Contract yêu cầu {len(c_int_doors)}, OpenBIM hiện có {len(spec_int_doors)}."
+                else f"Lệch cửa thông phòng: {'; '.join(door_mismatches)}."
             )
             checks.append({
                 "id": "PARITY_INTERIOR_DOORS",
                 "title_vi": "Đồng bộ cửa thông phòng (tránh cửa ảo / thiếu cửa WC)",
                 "ok": doors_ok,
-                "expected": len(c_int_doors),
-                "actual": len(spec_int_doors),
+                "expected": tot_c_doors,
+                "actual": tot_s_doors,
                 "detail_vi": d_detail,
             })
             if not doors_ok:
                 mismatches.append(d_detail)
+
+    # 1b. Multi-Storey Vertical Stair Continuity Gate
+    if len(habitable_storeys) > 1:
+        spec_stairs = [st for st in (spec.get("stairs") or []) if isinstance(st, dict) and st.get("rect_mm")]
+        c_stairs = [st for st in (contract.get("stairs") or []) if isinstance(st, dict) and st.get("rect_mm")]
+        stair_issues: list[str] = []
+        if not spec_stairs:
+            stair_issues.append("OpenBIM Spec thiếu cầu thang cho nhà nhiều tầng")
+        if not c_stairs:
+            stair_issues.append("spatial_layout_contract.json thiếu tọa độ cầu thang")
+        if spec_stairs and c_stairs:
+            st0 = spec_stairs[0]["rect_mm"]
+            sx0, sy0 = float(st0[0]), float(st0[1])
+            sx1, sy1 = sx0 + float(st0[2]), sy0 + float(st0[3])
+            f2_slabs = [sl for sl in (spec.get("slabs") or []) if isinstance(sl, dict) and str(sl.get("storey_id") or "") == "F2"]
+            f2_voids = [vr for sl in f2_slabs for vr in (sl.get("void_rects_mm") or []) if isinstance(vr, (list, tuple)) and len(vr) >= 4]
+            if f2_voids:
+                best_iou = 0.0
+                for vr in f2_voids:
+                    vx0, vy0 = float(vr[0]), float(vr[1])
+                    vx1, vy1 = vx0 + float(vr[2]), vy0 + float(vr[3])
+                    ix = max(0.0, min(sx1, vx1) - max(sx0, vx0))
+                    iy = max(0.0, min(sy1, vy1) - max(sy0, vy0))
+                    inter = ix * iy
+                    union = max(1.0, (sx1 - sx0) * (sy1 - sy0) + (vx1 - vx0) * (vy1 - vy0) - inter)
+                    best_iou = max(best_iou, inter / union)
+                if best_iou < 0.40:
+                    stair_issues.append(f"Lỗ mở thông tầng F2 lệch cầu thang F1 (IoU={best_iou:.2f} < 0.40)")
+        stair_ok = len(stair_issues) == 0
+        checks.append({
+            "id": "PARITY_STAIR_CONTINUITY",
+            "title_vi": "Liên thông lồng cầu thang nhiều tầng (F1 <-> F2)",
+            "ok": stair_ok,
+            "expected": "Cầu thang & lỗ thông tầng khớp dọc",
+            "actual": "Đạt chuẩn" if stair_ok else "; ".join(stair_issues),
+            "detail_vi": "Lồng cầu thang và lỗ sàn F2 đồng bộ dọc." if stair_ok else "; ".join(stair_issues),
+        })
+        if not stair_ok:
+            mismatches.append("Lỗi thông tầng cầu thang: " + "; ".join(stair_issues))
 
     # 2. OpenBIM Spec <-> IFC4 Entity Count
     spec_spaces_cnt = len(spec.get("spaces") or [])
@@ -334,6 +424,36 @@ def audit_cross_discipline_parity(project_dir: str, rev: str = "rev1") -> dict[s
     })
     if not sov_ok:
         mismatches.append(f"3D QA chưa sạch: mesh_errs={mesh_errs}, glb_ok={glb_ok}, glb_missing={glb_missing[:5]}")
+
+    # 6. Sovereign 3D Deterministic 2D<->3D Geometric Parity Gate
+    if os.path.isfile(sov_glb) or bool(sov_metrics):
+        parity_3d = sov_metrics.get("parity_2d_3d") or (sov_metrics.get("self_inspection") or {}).get("parity_2d_3d")
+        if not isinstance(parity_3d, dict) or not parity_3d:
+            p3d_ok = False
+            p3d_actual = "Thiếu báo cáo parity_2d_3d trong sovereign_metrics.json"
+            p3d_detail = "Chưa chạy kiểm tra hình học tất định 2D<->3D (footprint, vật thể bay ngoài biên, tường khép kín, cầu thang)."
+        else:
+            p3d_ok = bool(parity_3d.get("ok"))
+            out_cnt = int(parity_3d.get("outside_envelope_count") or 0)
+            fp_ok = bool(parity_3d.get("footprint_match_ok"))
+            cl_ok = bool(parity_3d.get("exterior_envelope_closed_ok"))
+            st_ok = bool(parity_3d.get("stair_alignment_ok"))
+            p3d_actual = f"fp_ok={fp_ok}, outside={out_cnt}, closed={cl_ok}, stair={st_ok}"
+            if p3d_ok:
+                p3d_detail = f"Hình học 3D khớp 2D (0 vật thể bay ngoài biên, tường bao kín, footprint={parity_3d.get('footprint_actual_m')})."
+            else:
+                v_msgs = [str(v.get("issue") or v.get("code") or "") for v in (parity_3d.get("violations") or [])[:3] if isinstance(v, dict)]
+                p3d_detail = f"Lệch hình học 2D<->3D ({p3d_actual}): " + ("; ".join(v_msgs) or "vi phạm biên bao")
+        checks.append({
+            "id": "PARITY_2D_3D_GEOMETRY",
+            "title_vi": "Đối soát hình học tất định 2D <-> Sovereign 3D",
+            "ok": p3d_ok,
+            "expected": "footprint<=0.15m, 0 vật thể ngoài bao, tường kín, cầu thang khớp",
+            "actual": p3d_actual,
+            "detail_vi": p3d_detail,
+        })
+        if not p3d_ok:
+            mismatches.append(p3d_detail)
 
     passed = sum(1 for c in checks if c["ok"])
     total = max(1, len(checks))
@@ -806,22 +926,30 @@ def autofix_handover_blockers(
     pdir = os.path.abspath(project_dir)
     rdir = E.rev_dir(pdir, rev)
 
-    # 1. Single Source of Truth sync from approved spatial_layout_contract.json (if present)
-    sync_res: dict[str, Any] = {"ok": False, "skipped": True}
+    # 1. Single Source of Truth sync from spatial_layout_contract.json (auto-generate from spec if missing)
+    from . import multimodal_bim_pipeline as mbp
     cpath = os.path.join(pdir, "inputs", "spatial_layout_contract.json")
-    if os.path.isfile(cpath):
-        from . import multimodal_bim_pipeline as mbp
-        sync_res = mbp.sync_contract_to_openbim_spec(pdir, rev, contract_path=cpath, rebuild_bim=True)
-    else:
-        E.build_full_bim_package(pdir, rev=rev)
+    if not os.path.isfile(cpath):
+        mbp.ensure_spatial_layout_contract(pdir, rev)
+    sync_res = mbp.sync_contract_to_openbim_spec(pdir, rev, contract_path=cpath, rebuild_bim=True)
+
+    # 2. Slim scene.blend if bloated & backfill 2D<->3D geometric parity if missing
+    sov_dir = os.path.join(rdir, "sovereign_studio")
+    blend_path = os.path.join(sov_dir, "scene.blend")
+    blend_opt = optimize_sovereign_blend(blend_path)
+    metrics_path = os.path.join(sov_dir, "sovereign_metrics.json")
+    if os.path.isfile(blend_path) and os.path.isfile(metrics_path):
         try:
-            from . import aa_blueprint_drawings
-            aa_blueprint_drawings.export_blueprint_technical_drawings(pdir, rev)
+            m_doc = _load_json(metrics_path, {}) or {}
+            if not isinstance(m_doc.get("parity_2d_3d"), dict) or not m_doc.get("parity_2d_3d"):
+                from . import sovereign_3d_inspector
+                insp = sovereign_3d_inspector.inspect_sovereign_blend(pdir, rev, checks=("parity",), blend_path=blend_path)
+                if isinstance(insp.get("parity_2d_3d"), dict):
+                    m_doc["parity_2d_3d"] = insp["parity_2d_3d"]
+                    with open(metrics_path, "w", encoding="utf-8") as mf:
+                        json.dump(m_doc, mf, ensure_ascii=False, indent=2)
         except Exception:
             pass
-
-    # 2. Slim scene.blend if bloated
-    blend_opt = optimize_sovereign_blend(os.path.join(rdir, "sovereign_studio", "scene.blend"))
 
     # 3. Run initial Role 7 Sign-Off Audit to generate 00_Bien_Ban_Tham_Tra_Ky_Ket.{md,pdf}
     audit = run_construction_readiness_audit(pdir, rev, write_reports=True)

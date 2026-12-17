@@ -776,7 +776,10 @@ def build_bim_core(ctx: dict) -> dict[str, Any]:
             added += 1
 
     # 6. Rear Kitchen, Dining, Rear Bedrooms, Study & Sanitary WC Fixtures
+    has_bespoke_interior = len(ctx["collections"].get("interior", col).objects) > 0
     for f_i, fx in enumerate(bim.get("fixtures") or []):
+        if has_slc and has_bespoke_interior:
+            break
         zone = str(fx.get("zone") or "rear").lower()
         sub = str(fx.get("subtype") or "").lower()
         si = int(fx.get("storey_idx") or 0)
@@ -836,21 +839,25 @@ def build_bim_core(ctx: dict) -> dict[str, Any]:
             added += 3
 
     # 7. Warm Cutaway Area Lights inside Rear Rooms, WCs & Stairwells (Section A-A illumination)
-    for l_i, rl in enumerate(bim.get("rear_room_lights") or []):
-        si = int(rl.get("storey_idx") or 0)
-        if si >= len(y_bots) - 1:
-            continue
-        lx, lz = map_x(rl["cx"], si), map_z(rl["cz"])
-        ly = y_bots[si + 1] - 0.14
-        add_area_light(
-            col,
-            f"BIM_RearRoomLight_{l_i}",
-            (lx, ly, lz),
-            size_x=max(0.8, min(2.4, float(rl.get("sx") or 1.6) * sx_s)),
-            size_y=max(0.8, min(2.2, float(rl.get("sz") or 1.6) * sz_s)),
-            energy=55.0,
-            color_hex="#FFC478",
-        )
+    light_col = ctx["collections"].get("lighting")
+    has_zone03_lights = bool(light_col and any(o.type == "LIGHT" for o in light_col.objects))
+    if not (skip_legacy_frame and has_zone03_lights):
+        for l_i, rl in enumerate(bim.get("rear_room_lights") or []):
+            si = int(rl.get("storey_idx") or 0)
+            if si >= len(y_bots) - 1:
+                continue
+            lx = max(mp["ax0"] + 0.35, min(mp["ax1"] - 0.35, map_x(rl["cx"], si)))
+            lz = max(mp["az0"] + 0.35, min(mp["az1"] - 0.35, map_z(rl["cz"])))
+            ly = y_bots[si + 1] - 0.14
+            add_area_light(
+                col,
+                f"BIM_RearRoomLight_{l_i}",
+                (lx, ly, lz),
+                size_x=max(0.8, min(2.4, float(rl.get("sx") or 1.6) * sx_s)),
+                size_y=max(0.8, min(2.2, float(rl.get("sz") or 1.6) * sz_s)),
+                energy=55.0,
+                color_hex="#FFC478",
+            )
 
     return {"ok": True, "module": "bim_openbim_core", "added": added}
 
@@ -1505,6 +1512,8 @@ def run_horizontal_plan_cutaway(
     cam_tgt_yup: tuple[float, float, float] | None = None,
     lens_mm: float = 36.0,
     ortho_out_path: str | None = None,
+    y_min_yup: float | None = None,
+    render_perspective: bool = True,
 ) -> None:
     """Slice geometry horizontally at architectural height `cut_y_yup` to render an isometric 3D cutaway plan."""
     cut_mat = bpy.data.materials.new(name="SovereignPlanPoche")
@@ -1548,6 +1557,8 @@ def run_horizontal_plan_cutaway(
             min_z_bl = min(v.z for v in wcs)
             max_z_bl = max(v.z for v in wcs)
             if min_z_bl >= cut_y_yup - 0.02:
+                continue
+            if y_min_yup is not None and max_z_bl <= float(y_min_yup) + 0.02:
                 continue
             if obj.get("preserve_uv"):
                 # Keep small planters & interior decor below cut, skip large outer trees blocking the cutaway
@@ -1601,11 +1612,12 @@ def run_horizontal_plan_cutaway(
     for c in source_collections:
         c.hide_render = True
     setup_hdri_world(scene, "daylight", hdri_daylight_path, strength=1.18, sun_energy=2.2, exposure=-0.35)
-    pos = cam_pos_yup or (cx - max(8.5, span_x * 1.12), float(bmin[1]) + max(8.2, max(span_x, span_z) * 1.05), cz + max(9.0, span_z * 1.45))
-    tgt = cam_tgt_yup or (cx + 0.15, float(bmin[1]) + 0.95, cz - 0.10)
-    point_camera(cam_obj, pos, tgt, lens_mm=float(lens_mm), shift_y=0.0, use_dof=False)
-    scene.render.filepath = out_path
-    bpy.ops.render.render(write_still=True)
+    if render_perspective and out_path:
+        pos = cam_pos_yup or (cx - max(8.5, span_x * 1.12), float(bmin[1]) + max(8.2, max(span_x, span_z) * 1.05), cz + max(9.0, span_z * 1.45))
+        tgt = cam_tgt_yup or (cx + 0.15, float(bmin[1]) + 0.95, cz - 0.10)
+        point_camera(cam_obj, pos, tgt, lens_mm=float(lens_mm), shift_y=0.0, use_dof=False)
+        scene.render.filepath = out_path
+        bpy.ops.render.render(write_still=True)
 
     if ortho_out_path:
         prev_type = cam_obj.data.type
@@ -2521,6 +2533,364 @@ def audit_scene_materials_pbr(source_collections: list) -> dict[str, Any]:
         "missing_uv_count": len(missing_uv_objs),
         "missing_uv_objects": sorted(missing_uv_objs)[:20],
     }
+
+
+def _obj_yup_bbox(obj) -> tuple[float, float, float, float, float, float] | None:
+    """Return `(min_x, max_x, min_y_up, max_y_up, min_z, max_z)` in Y-up world coordinates."""
+    if obj.type == "MESH" and obj.data and len(obj.bound_box) == 8:
+        wcs = [obj.matrix_world @ Vector(c) for c in obj.bound_box]
+        xs = [v.x for v in wcs]
+        y_ups = [v.z for v in wcs]
+        zs = [-v.y for v in wcs]
+        return (min(xs), max(xs), min(y_ups), max(y_ups), min(zs), max(zs))
+    loc = obj.matrix_world.translation
+    return (loc.x, loc.x, loc.z, loc.z, -loc.y, -loc.y)
+
+
+def _merge_interval_coverage(intervals: list[tuple[float, float]], lo: float, hi: float) -> float:
+    span = max(0.05, hi - lo)
+    clipped = sorted((max(lo, a), min(hi, b)) for a, b in intervals if min(hi, b) > max(lo, a))
+    if not clipped:
+        return 0.0
+    merged: list[list[float]] = [[clipped[0][0], clipped[0][1]]]
+    for a, b in clipped[1:]:
+        if a <= merged[-1][1] + 0.05:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    cov = sum(b - a for a, b in merged)
+    return round(min(1.0, cov / span), 3)
+
+
+def verify_2d_3d_geometric_parity(
+    struct_cols: list,
+    facade_cols: list,
+    interior_cols: list,
+    light_cols: list,
+    bim_cols: list,
+    brief: dict[str, Any],
+) -> dict[str, Any]:
+    """Deterministic 2D<->3D geometric gate: footprint match, zero outside-envelope floaters, closed perimeter, and multi-storey stair alignment."""
+    l2d = brief.get("layout_2d") if isinstance(brief.get("layout_2d"), dict) else {}
+    fp = l2d.get("footprint_2d_m") if isinstance(l2d.get("footprint_2d_m"), dict) else {}
+    pcore = brief.get("primary_core") or {}
+    if fp and fp.get("yup_x0") is not None and fp.get("yup_x1") is not None:
+        x0_ref = float(fp["yup_x0"])
+        x1_ref = float(fp["yup_x1"])
+        z0_ref = float(fp["yup_z0"])
+        z1_ref = float(fp["yup_z1"])
+    else:
+        cx = float(pcore.get("cx") or 0.0)
+        cz = float(pcore.get("cz") or 0.0)
+        sx = max(1.0, float(pcore.get("sx") or brief.get("site_width_m") or 8.0))
+        sz = max(1.0, float(pcore.get("sz") or brief.get("site_depth_m") or 8.0))
+        x0_ref, x1_ref = cx - sx * 0.5, cx + sx * 0.5
+        z0_ref, z1_ref = cz - sz * 0.5, cz + sz * 0.5
+    w_ref = round(max(0.5, x1_ref - x0_ref), 3)
+    d_ref = round(max(0.5, z1_ref - z0_ref), 3)
+
+    floors = max(1, int(brief.get("floors") or 1))
+    fh = float(brief.get("floor_height_m") or 3.4)
+    y0_ref = float(pcore.get("y0") or 0.20)
+    z_datums = l2d.get("z_datums_m") if isinstance(l2d.get("z_datums_m"), dict) else {}
+
+    # Collect exterior room bboxes (porch, balcony, terrace, courtyard) from layout_2d so valid attached decks pass
+    ext_room_boxes: list[tuple[float, float, float, float]] = []
+    for _sid, sblk in (l2d.get("storeys") or {}).items():
+        if not isinstance(sblk, dict):
+            continue
+        for rm in (sblk.get("rooms") or []):
+            if not isinstance(rm, dict):
+                continue
+            if str(rm.get("kind") or "").lower() in ("porch", "balcony", "terrace", "courtyard"):
+                yb = rm.get("yup_bounds")
+                if isinstance(yb, dict) and yb.get("x0") is not None:
+                    ext_room_boxes.append((float(yb["x0"]), float(yb["x1"]), float(yb["z0"]), float(yb["z1"])))
+
+    violations: list[dict[str, Any]] = []
+    outside_objs: list[dict[str, Any]] = []
+
+    # 1. Footprint match on primary structural shell meshes
+    skip_fp_tokens = (
+        "blade", "cframe", "floorslab_f2", "floorslab_f3", "balcon", "roof",
+        "parapet", "canopy", "plinth", "yard", "porch", "deck", "step",
+        "fascia", "soffit", "overhang", "portico", "joint",
+    )
+    fp_boxes: list[tuple[float, float, float, float]] = []
+    fallback_boxes: list[tuple[float, float, float, float]] = []
+    for col in struct_cols:
+        if not col:
+            continue
+        for obj in col.objects:
+            if obj.type != "MESH" or obj.hide_render:
+                continue
+            bb = _obj_yup_bbox(obj)
+            if not bb:
+                continue
+            nl = obj.name.lower()
+            if not any(t in nl for t in ("roof", "fascia", "soffit", "canopy", "step", "joint")):
+                fallback_boxes.append((bb[0], bb[1], bb[4], bb[5]))
+            if any(t in nl for t in skip_fp_tokens):
+                continue
+            if "wall" in nl or "slab" in nl or "pier" in nl or "col" in nl:
+                fp_boxes.append((bb[0], bb[1], bb[4], bb[5]))
+    use_boxes = fp_boxes or fallback_boxes
+    if use_boxes:
+        act_x0 = min(b[0] for b in use_boxes)
+        act_x1 = max(b[1] for b in use_boxes)
+        act_z0 = min(b[2] for b in use_boxes)
+        act_z1 = max(b[3] for b in use_boxes)
+        w_act = round(act_x1 - act_x0, 3)
+        d_act = round(act_z1 - act_z0, 3)
+    else:
+        w_act, d_act = 0.0, 0.0
+    delta_w = round(abs(w_act - w_ref), 3)
+    delta_d = round(abs(d_act - d_ref), 3)
+    footprint_match_ok = bool(use_boxes) and delta_w <= 0.15 and delta_d <= 0.15
+    if not footprint_match_ok:
+        violations.append({
+            "code": "FOOTPRINT_MISMATCH",
+            "target_zone": "zone_01",
+            "object_or_area": "building_footprint",
+            "issue": f"3D structural footprint {w_act:.2f}x{d_act:.2f}m deviates from 2D contract {w_ref:.2f}x{d_ref:.2f}m (dW={delta_w:.2f}m, dD={delta_d:.2f}m > 0.15m).",
+            "fix_instruction": f"Anchor Env_SideWall_*, Env_RearWall, and Env_FloorSlab_* in mod_01_structure_envelope.py strictly to layout_2d.footprint_2d_m ({w_ref:.2f}x{d_ref:.2f}m).",
+        })
+
+    # 2. Outside-envelope objects check
+    # 2a. Interior meshes
+    for col in interior_cols:
+        if not col:
+            continue
+        for obj in col.objects:
+            if obj.type != "MESH" or obj.hide_render:
+                continue
+            bb = _obj_yup_bbox(obj)
+            if not bb:
+                continue
+            bx = 0.5 * (bb[0] + bb[1])
+            bz = 0.5 * (bb[4] + bb[5])
+            if bx < x0_ref - 0.15 or bx > x1_ref + 0.15 or bz < z0_ref - 0.15 or bz > z1_ref + 0.15:
+                info = {"name": obj.name, "kind": "interior", "target_zone": "zone_04a", "center_xz": [round(bx, 2), round(bz, 2)]}
+                outside_objs.append(info)
+                violations.append({
+                    "code": "OUTSIDE_ENVELOPE_INTERIOR",
+                    "target_zone": "zone_04a",
+                    "object_or_area": obj.name,
+                    "issue": f"Interior object `{obj.name}` center ({bx:.2f}, {bz:.2f}) lies outside 2D envelope [{x0_ref:.2f},{x1_ref:.2f}]x[{z0_ref:.2f},{z1_ref:.2f}].",
+                    "fix_instruction": f"Move `{obj.name}` inside its room bounds from zone_brief.json layout_2d.",
+                })
+
+    # 2b. Interior lights (`light_cols` + `bim_cols`)
+    int_light_tokens = ("room", "pendant", "ceiling", "interior", "chandelier", "rearroom")
+    for col in list(light_cols) + list(bim_cols):
+        if not col:
+            continue
+        for obj in col.objects:
+            if obj.hide_render:
+                continue
+            nl = obj.name.lower()
+            if obj.type != "LIGHT" and not (obj.type == "MESH" and any(t in nl for t in int_light_tokens)):
+                continue
+            if obj.type == "LIGHT" and not any(t in nl for t in int_light_tokens):
+                continue
+            bb = _obj_yup_bbox(obj)
+            if not bb:
+                continue
+            bx = 0.5 * (bb[0] + bb[1])
+            bz = 0.5 * (bb[4] + bb[5])
+            if bx < x0_ref - 0.15 or bx > x1_ref + 0.15 or bz < z0_ref - 0.15 or bz > z1_ref + 0.15:
+                info = {"name": obj.name, "kind": "interior_light", "target_zone": "zone_03", "center_xz": [round(bx, 2), round(bz, 2)]}
+                outside_objs.append(info)
+                violations.append({
+                    "code": "OUTSIDE_ENVELOPE_LIGHTING",
+                    "target_zone": "zone_03",
+                    "object_or_area": obj.name,
+                    "issue": f"Interior light `{obj.name}` at ({bx:.2f}, {bz:.2f}) floats outside 2D envelope [{x0_ref:.2f},{x1_ref:.2f}]x[{z0_ref:.2f},{z1_ref:.2f}].",
+                    "fix_instruction": f"Place `{obj.name}` inside the interior room ceiling bounds from layout_2d.",
+                })
+
+    # 2c. Detached floating balconies / railings / facade elements
+    slab_boxes: list[tuple[float, float, float, float]] = []
+    for col in struct_cols:
+        if not col:
+            continue
+        for obj in col.objects:
+            if obj.type == "MESH" and not obj.hide_render and "slab" in obj.name.lower():
+                sbb = _obj_yup_bbox(obj)
+                if sbb:
+                    slab_boxes.append((sbb[0], sbb[1], sbb[4], sbb[5]))
+    fac_check_tokens = ("balcon", "balglass", "rail", "spigot", "loggia", "deck", "facade", "wall", "door", "window", "glaz", "mullion")
+    fac_skip_tokens = ("frontstep", "step", "roof", "fascia", "soffit", "portico", "overhang", "blade", "plinth", "yard", "land_")
+    for z_tag, cols_grp in (("zone_02", facade_cols), ("zone_01", struct_cols)):
+        for col in cols_grp:
+            if not col:
+                continue
+            for obj in col.objects:
+                if obj.type != "MESH" or obj.hide_render:
+                    continue
+                nl = obj.name.lower()
+                if any(t in nl for t in fac_skip_tokens):
+                    continue
+                if not any(t in nl for t in fac_check_tokens):
+                    continue
+                bb = _obj_yup_bbox(obj)
+                if not bb:
+                    continue
+                ox0, ox1, _, _, oz0, oz1 = bb
+                overlaps_env = (ox1 >= x0_ref - 0.18 and ox0 <= x1_ref + 0.18 and oz1 >= z0_ref - 0.18 and oz0 <= z1_ref + 0.18)
+                overlaps_slab = any(ox1 >= sx0 - 0.10 and ox0 <= sx1 + 0.10 and oz1 >= sz0 - 0.10 and oz0 <= sz1 + 0.10 for sx0, sx1, sz0, sz1 in slab_boxes)
+                within_margin = (ox0 >= x0_ref - 0.45 and ox1 <= x1_ref + 0.45 and oz0 >= z0_ref - 0.45 and oz1 <= z1_ref + 1.60)
+                in_ext_room = any(ox1 >= ex0 - 0.15 and ox0 <= ex1 + 0.15 and oz1 >= ez0 - 0.15 and oz0 <= ez1 + 0.15 for ex0, ex1, ez0, ez1 in ext_room_boxes)
+                if (not (overlaps_env or overlaps_slab) or not within_margin) and not in_ext_room:
+                    info = {"name": obj.name, "kind": "facade_or_balcony", "target_zone": z_tag, "bbox_xz": [round(ox0, 2), round(ox1, 2), round(oz0, 2), round(oz1, 2)]}
+                    outside_objs.append(info)
+                    violations.append({
+                        "code": "FLOATING_BALCONY_OR_FACADE",
+                        "target_zone": z_tag,
+                        "object_or_area": obj.name,
+                        "issue": f"Balcony/facade element `{obj.name}` XZ=[{ox0:.2f}..{ox1:.2f}, {oz0:.2f}..{oz1:.2f}] floats detached outside 2D envelope.",
+                        "fix_instruction": f"Anchor `{obj.name}` flush to the 2D building envelope / balcony slab in {z_tag}.",
+                    })
+
+    # 3. Closed exterior perimeter per storey
+    perim_boxes: list[tuple[float, float, float, float, float, float]] = []
+    for col in list(struct_cols) + list(facade_cols):
+        if not col:
+            continue
+        for obj in col.objects:
+            if obj.type != "MESH" or obj.hide_render:
+                continue
+            nl = obj.name.lower()
+            if any(t in nl for t in ("roof", "fascia", "soffit", "canopy", "plinth", "step", "yard", "floor")):
+                continue
+            bb = _obj_yup_bbox(obj)
+            if bb:
+                perim_boxes.append(bb)
+
+    perimeter_closure: dict[str, dict[str, Any]] = {}
+    exterior_closed_ok = True
+    storey_items: list[tuple[str, float, float]] = []
+    if z_datums:
+        for sid, zd in z_datums.items():
+            if not zd.get("is_roof"):
+                storey_items.append((sid, float(zd.get("y_floor") or y0_ref), float(zd.get("height_m") or fh)))
+    if not storey_items:
+        storey_items = [(f"F{k + 1}", y0_ref + k * fh, fh) for k in range(floors)]
+
+    for sid, yf, sh in storey_items:
+        band_y0 = yf + 0.25
+        band_y1 = yf + min(2.20, max(1.0, sh - 0.35))
+        band_objs = [b for b in perim_boxes if b[3] >= band_y0 and b[2] <= band_y1]
+        left_ivs = [(b[4], b[5]) for b in band_objs if b[0] <= x0_ref + 0.45 and b[1] >= x0_ref - 0.45]
+        right_ivs = [(b[4], b[5]) for b in band_objs if b[0] <= x1_ref + 0.45 and b[1] >= x1_ref - 0.45]
+        rear_ivs = [(b[0], b[1]) for b in band_objs if b[4] <= z0_ref + 0.45 and b[5] >= z0_ref - 0.45]
+        front_ivs = [(b[0], b[1]) for b in band_objs if b[4] <= z1_ref + 0.45 and b[5] >= z1_ref - 0.45]
+        cov = {
+            "left": _merge_interval_coverage(left_ivs, z0_ref, z1_ref),
+            "right": _merge_interval_coverage(right_ivs, z0_ref, z1_ref),
+            "rear": _merge_interval_coverage(rear_ivs, x0_ref, x1_ref),
+            "front": _merge_interval_coverage(front_ivs, x0_ref, x1_ref),
+        }
+        open_sides = [edge for edge, val in cov.items() if val < 0.50]
+        perimeter_closure[sid] = {"coverage": cov, "closed_ok": len(open_sides) == 0, "open_sides": open_sides}
+        if open_sides:
+            exterior_closed_ok = False
+            violations.append({
+                "code": "OPEN_EXTERIOR_PERIMETER",
+                "target_zone": "zone_01",
+                "object_or_area": f"{sid}_exterior_walls",
+                "issue": f"Storey {sid} has unclosed exterior perimeter on {open_sides} (coverage={cov}).",
+                "fix_instruction": f"Close exterior walls/glazing bays on {sid} {open_sides} inside mod_01/mod_02.",
+            })
+
+    # 4. Multi-storey stair alignment
+    stair_alignment_ok = True
+    f1_l2d = (l2d.get("storeys") or {}).get("F1") or {}
+    expected_stairs = list(f1_l2d.get("stairs") or [])
+    if floors > 1 and expected_stairs:
+        stair_boxes: list[tuple[float, float, float, float]] = []
+        for col in list(struct_cols) + list(interior_cols) + list(bim_cols):
+            if not col:
+                continue
+            for obj in col.objects:
+                if obj.type != "MESH" or obj.hide_render:
+                    continue
+                nl = obj.name.lower()
+                if any(t in nl for t in ("stair", "tread", "landing")):
+                    bb = _obj_yup_bbox(obj)
+                    if bb:
+                        stair_boxes.append((bb[0], bb[1], bb[4], bb[5]))
+        if not stair_boxes:
+            stair_alignment_ok = False
+            violations.append({
+                "code": "STAIR_SHAFT_MISALIGNED",
+                "target_zone": "zone_01",
+                "object_or_area": "staircase",
+                "issue": "Multi-storey building has 2D stair shaft in layout_2d but 0 stair meshes in 3D scene.",
+                "fix_instruction": "Ensure stair geometry exists inside the 2D stair shaft bounds.",
+            })
+        else:
+            for st in expected_stairs:
+                sx0, sx1 = float(st.get("yup_x0") or x0_ref), float(st.get("yup_x1") or x1_ref)
+                sz0, sz1 = float(st.get("yup_z0") or z0_ref), float(st.get("yup_z1") or z1_ref)
+                hits = [
+                    sb for sb in stair_boxes
+                    if sb[1] >= sx0 - 0.50 and sb[0] <= sx1 + 0.50 and sb[3] >= sz0 - 0.50 and sb[2] <= sz1 + 0.50
+                ]
+                if not hits:
+                    stair_alignment_ok = False
+                    violations.append({
+                        "code": "STAIR_SHAFT_MISALIGNED",
+                        "target_zone": "zone_01",
+                        "object_or_area": str(st.get("id") or "staircase"),
+                        "issue": f"3D stair meshes do not align with 2D stair shaft [{sx0:.2f}..{sx1:.2f}, {sz0:.2f}..{sz1:.2f}].",
+                        "fix_instruction": "Align staircase and F2 stairwell slab void with layout_2d stair shaft.",
+                    })
+            f2_voids = ((l2d.get("storeys") or {}).get("F2") or {}).get("slab_voids_yup") or []
+            if f2_voids and expected_stairs:
+                st0 = expected_stairs[0]
+                sx0, sx1 = float(st0["yup_x0"]), float(st0["yup_x1"])
+                sz0, sz1 = float(st0["yup_z0"]), float(st0["yup_z1"])
+                best_iou = 0.0
+                for vr in f2_voids:
+                    vx0, vx1 = float(vr["yup_x0"]), float(vr["yup_x1"])
+                    vz0, vz1 = float(vr["yup_z0"]), float(vr["yup_z1"])
+                    ix = max(0.0, min(sx1, vx1) - max(sx0, vx0))
+                    iz = max(0.0, min(sz1, vz1) - max(sz0, vz0))
+                    inter = ix * iz
+                    union = max(0.01, (sx1 - sx0) * (sz1 - sz0) + (vx1 - vx0) * (vz1 - vz0) - inter)
+                    best_iou = max(best_iou, inter / union)
+                if best_iou < 0.40:
+                    stair_alignment_ok = False
+                    violations.append({
+                        "code": "STAIR_SHAFT_MISALIGNED",
+                        "target_zone": "zone_01",
+                        "object_or_area": "F2_stair_void",
+                        "issue": f"F2 slab void IoU={best_iou:.2f} < 0.40 against F1 stair shaft.",
+                        "fix_instruction": "Align F2 slab stair opening to F1 stair shaft.",
+                    })
+
+    ok = (
+        footprint_match_ok
+        and len(outside_objs) == 0
+        and exterior_closed_ok
+        and stair_alignment_ok
+        and len(violations) == 0
+    )
+    return {
+        "ok": ok,
+        "footprint_ref_m": [w_ref, d_ref],
+        "footprint_actual_m": [w_act, d_act],
+        "delta_w_m": delta_w,
+        "delta_d_m": delta_d,
+        "footprint_match_ok": footprint_match_ok,
+        "outside_envelope_objects": outside_objs[:24],
+        "outside_envelope_count": len(outside_objs),
+        "perimeter_closure_by_storey": perimeter_closure,
+        "exterior_envelope_closed_ok": exterior_closed_ok,
+        "stair_alignment_ok": stair_alignment_ok,
+        "violations": violations[:24],
+    }
 '''
 
 
@@ -3405,15 +3775,21 @@ def main():
     rendered = []
 
     self_inspection = {}
+    parity_2d_3d = {}
     try:
         cam_ray_map = {k: (v[2], v[3]) for k, v in all_cams.items()}
+        parity_2d_3d = SC.verify_2d_3d_geometric_parity(
+            [col_struct], [col_facade], [col_interior], [col_light], [col_bim], brief
+        )
         self_inspection = {
             "collisions": SC.inspect_interior_collisions_3d([col_interior, col_land, col_bim], [col_struct, col_bim]),
             "sightlines": SC.verify_window_sightlines(cam_ray_map, [col_land], pcore),
             "materials_pbr": SC.audit_scene_materials_pbr(all_geo_cols),
+            "parity_2d_3d": parity_2d_3d,
         }
     except Exception:
         self_inspection = {}
+        parity_2d_3d = {}
 
     for ckey in req:
         if ckey in ("section_aa", "plan_cutaway"):
@@ -3489,6 +3865,7 @@ def main():
         if os.path.isfile(sec_p):
             rendered.append(sec_p)
 
+    plan_ortho_by_storey = {}
     if "plan_cutaway" in req:
         is_cinema_pass = int(args.hero_samples) >= 128
         pc_spp = max(96, int(args.samples)) if is_cinema_pass else max(4, int(args.samples))
@@ -3526,6 +3903,45 @@ def main():
         if os.path.isfile(pc_ortho_p):
             rendered.append(pc_ortho_p)
 
+        # Render per-storey orthographic cutaway slices (`09_plan_ortho_F1.png`, `09_plan_ortho_F2.png`, ...)
+        l2d = brief.get("layout_2d") if isinstance(brief.get("layout_2d"), dict) else {}
+        z_datums = l2d.get("z_datums_m") if isinstance(l2d.get("z_datums_m"), dict) else {}
+        hab_slices = []
+        for sid, zd in z_datums.items():
+            if not isinstance(zd, dict) or zd.get("is_roof"):
+                continue
+            hab_slices.append((
+                str(sid),
+                int(zd.get("idx") or 0),
+                float(zd.get("y_floor") or y0),
+                float(zd.get("ortho_cut_y") or (float(zd.get("y_floor") or y0) + 1.20)),
+                float(zd.get("height_m") or fh),
+            ))
+        hab_slices.sort(key=lambda t: t[1])
+        if not hab_slices:
+            hab_slices = [(f"F{k + 1}", k, y0 + k * fh, y0 + k * fh + 1.20, fh) for k in range(floors)]
+        for sid, s_idx, s_yf, s_cut_y, s_fh in hab_slices:
+            s_ortho_p = os.path.join(rdir, f"09_plan_ortho_{sid}.png")
+            s_bounds = {
+                "min": [mp_pc["ax0"] - 1.2, s_yf, mp_pc["az0"] - 1.2],
+                "max": [mp_pc["ax1"] + 1.2, s_yf + s_fh, mp_pc["az1"] + 2.4],
+            }
+            SC.run_horizontal_plan_cutaway(
+                sc,
+                cam_obj,
+                all_geo_cols,
+                s_cut_y,
+                "",
+                s_bounds,
+                hdris.get("daylight"),
+                ortho_out_path=s_ortho_p,
+                y_min_yup=(s_yf - 0.30) if s_idx > 0 else None,
+                render_perspective=False,
+            )
+            if os.path.isfile(s_ortho_p):
+                plan_ortho_by_storey[sid] = s_ortho_p
+                rendered.append(s_ortho_p)
+
     glb_info = None
     if args.export_glb:
         gpath = os.path.abspath(os.path.join(_HERE, args.export_glb))
@@ -3537,6 +3953,8 @@ def main():
         "uv_metric_1m_count": uv_count,
         "mesh_qa": qa_res,
         "self_inspection": self_inspection,
+        "parity_2d_3d": parity_2d_3d,
+        "plan_ortho_by_storey": plan_ortho_by_storey,
         "glb_export": glb_info,
         "modules": mod_reports,
         "renders": rendered,
@@ -3638,27 +4056,75 @@ def _distill_bim_brief(spec: dict[str, Any], project_dir: str, rdir: str) -> dic
     if D_m > 100.0:
         D_m /= 1000.0
 
+    user_photos = _find_user_photos(project_dir, rdir)
+
+    # True buildable footprint from F1 slab or site buildable polygon
+    fp_x0_m, fp_y0_m, fp_w_m, fp_d_m = 0.0, 0.0, W_m, D_m
+    slabs_list = [sl for sl in (spec.get("slabs") or []) if isinstance(sl, dict)]
+    f1_slab = next((sl for sl in slabs_list if str(sl.get("storey_id") or "") == "F1"), None)
+    if f1_slab and isinstance(f1_slab.get("rect_mm"), (list, tuple)) and len(f1_slab["rect_mm"]) >= 4:
+        fx0, fy0, fw, fd = [float(v) for v in f1_slab["rect_mm"][:4]]
+        if fw >= 2000.0 and fd >= 2000.0:
+            fp_x0_m = round(fx0 / 1000.0, 3)
+            fp_y0_m = round(fy0 / 1000.0, 3)
+            fp_w_m = round(fw / 1000.0, 3)
+            fp_d_m = round(fd / 1000.0, 3)
+    elif isinstance(site.get("buildable_polygon_mm"), list) and len(site["buildable_polygon_mm"]) >= 3:
+        bpts = site["buildable_polygon_mm"]
+        bxs = [float(p[0]) / 1000.0 for p in bpts]
+        bys = [float(p[1]) / 1000.0 for p in bpts]
+        if (max(bxs) - min(bxs)) >= 2.0 and (max(bys) - min(bys)) >= 2.0:
+            fp_x0_m = round(min(bxs), 3)
+            fp_y0_m = round(min(bys), 3)
+            fp_w_m = round(max(bxs) - min(bxs), 3)
+            fp_d_m = round(max(bys) - min(bys), 3)
+
     tr = bp.get("bimTransform") or {}
     y0 = float(tr.get("plinthY") if tr.get("plinthY") is not None else 0.20)
     pc = bp.get("primaryCore") or {}
     pcore = {
         "cx": float(pc.get("cx") if pc.get("cx") is not None else 0.0),
         "cz": float(pc.get("cz") if pc.get("cz") is not None else 0.0),
-        "sx": float(pc.get("sx") or W_m),
-        "sz": float(pc.get("sz") or min(D_m, 14.0)),
+        "sx": float(pc.get("sx") or fp_w_m),
+        "sz": float(pc.get("sz") or min(fp_d_m, 14.0)),
         "y0": float(pc.get("y0") if pc.get("y0") is not None else y0),
     }
     fh = float(bp.get("floorHeight") or (float(spec.get("floor_height") or 3.4)))
     floors = int(bp.get("floors") or max(1, len([s for s in storeys if not s.get("is_roof")]) or 3))
 
-    src_min_x = float(tr.get("srcMinX") if tr.get("srcMinX") is not None else 0.0)
-    src_max_x = float(tr.get("srcMaxX") if tr.get("srcMaxX") is not None else W_m)
-    src_min_y = float(tr.get("srcMinY") if tr.get("srcMinY") is not None else 0.0)
-    src_max_y = float(tr.get("srcMaxY") if tr.get("srcMaxY") is not None else D_m)
+    src_min_x = float(tr.get("srcMinX") if tr.get("srcMinX") is not None else fp_x0_m)
+    src_max_x = float(tr.get("srcMaxX") if tr.get("srcMaxX") is not None else (fp_x0_m + fp_w_m))
+    src_min_y = float(tr.get("srcMinY") if tr.get("srcMinY") is not None else fp_y0_m)
+    src_max_y = float(tr.get("srcMaxY") if tr.get("srcMaxY") is not None else (fp_y0_m + fp_d_m))
     dst_cx = float(tr.get("dstCenterX") if tr.get("dstCenterX") is not None else pcore["cx"])
     dst_cz = float(tr.get("dstCenterZ") if tr.get("dstCenterZ") is not None else pcore["cz"])
     dst_w = max(1.0, float(tr.get("dstWidth") or pcore["sx"]))
     dst_d = max(1.0, float(tr.get("dstDepth") or pcore["sz"]))
+
+    # Snap distorted template primary_core / bim_transform on text-prompt projects to 1:1 metric footprint
+    if not user_photos and (
+        abs(pcore["sx"] - fp_w_m) > 0.10
+        or abs(pcore["sz"] - fp_d_m) > 0.10
+        or abs(pcore["cx"]) > 0.10
+        or abs(dst_w - fp_w_m) > 0.10
+        or abs(dst_d - fp_d_m) > 0.10
+    ):
+        pcore = {
+            "cx": 0.0,
+            "cz": 0.0,
+            "sx": round(fp_w_m, 3),
+            "sz": round(fp_d_m, 3),
+            "y0": round(y0, 3),
+        }
+        src_min_x = fp_x0_m
+        src_max_x = fp_x0_m + fp_w_m
+        src_min_y = fp_y0_m
+        src_max_y = fp_y0_m + fp_d_m
+        dst_cx = 0.0
+        dst_cz = 0.0
+        dst_w = fp_w_m
+        dst_d = fp_d_m
+
     src_span_x = max(0.5, src_max_x - src_min_x)
     src_span_y = max(0.5, src_max_y - src_min_y)
     src_mid_x = 0.5 * (src_min_x + src_max_x)
@@ -3989,9 +4455,181 @@ def _distill_bim_brief(spec: dict[str, Any], project_dir: str, rdir: str) -> dic
         "rear_room_lights": rear_room_lights,
     }
 
-    user_photos = _find_user_photos(project_dir, rdir)
     primary_photo = user_photos[0]["path"] if user_photos else None
     lighting_mode = _detect_reference_lighting_mode(primary_photo, spec)
+
+    # Full metric 2D geometry (`spaces_summary` + `layout_2d`) across EVERY habitable storey (`F1..Fn`)
+    fp_pt0 = _mm_to_yup(fp_x0_m * 1000.0, fp_y0_m * 1000.0, 0.0)
+    fp_pt1 = _mm_to_yup((fp_x0_m + fp_w_m) * 1000.0, (fp_y0_m + fp_d_m) * 1000.0, 0.0)
+    z_datums_m: dict[str, dict[str, Any]] = {}
+    for sid, sinfo in storey_map.items():
+        elev_m = float(sinfo.get("elevation_mm") or 0.0) / 1000.0
+        h_m = float(sinfo.get("height_mm") or (fh * 1000.0)) / 1000.0
+        yf = round(pcore["y0"] + elev_m, 3)
+        z_datums_m[sid] = {
+            "idx": sinfo.get("idx", 0),
+            "y_floor": yf,
+            "y_ceil": round(yf + h_m, 3),
+            "height_m": round(h_m, 3),
+            "ortho_cut_y": round(yf + min(1.20, max(0.80, h_m * 0.45)), 3),
+            "is_roof": bool(sinfo.get("is_roof")),
+        }
+
+    spaces_summary: list[dict[str, Any]] = []
+    for sp in (spec.get("spaces") or [])[:48]:
+        if not isinstance(sp, dict):
+            continue
+        rmm = sp.get("rect_mm")
+        area_val = sp.get("area_m2")
+        sp_entry: dict[str, Any] = {
+            "id": sp.get("id"),
+            "name": sp.get("name"),
+            "kind": sp.get("kind"),
+            "storey_id": sp.get("storey_id"),
+            "area_m2": area_val,
+        }
+        if isinstance(rmm, (list, tuple)) and len(rmm) >= 4:
+            rx_mm, ry_mm, rw_mm, rd_mm = [float(v) for v in rmm[:4]]
+            if area_val is None:
+                area_val = round((rw_mm * rd_mm) / 1_000_000.0, 2)
+                sp_entry["area_m2"] = area_val
+            p_a = _mm_to_yup(rx_mm, ry_mm, 0.0)
+            p_b = _mm_to_yup(rx_mm + rw_mm, ry_mm + rd_mm, 0.0)
+            x0_y, x1_y = round(min(p_a[0], p_b[0]), 3), round(max(p_a[0], p_b[0]), 3)
+            z0_y, z1_y = round(min(p_a[2], p_b[2]), 3), round(max(p_a[2], p_b[2]), 3)
+            sp_entry.update({
+                "rect_mm": [int(round(rx_mm)), int(round(ry_mm)), int(round(rw_mm)), int(round(rd_mm))],
+                "x_m": round(rx_mm / 1000.0, 3),
+                "y_m": round(ry_mm / 1000.0, 3),
+                "w_m": round(rw_mm / 1000.0, 3),
+                "d_m": round(rd_mm / 1000.0, 3),
+                "yup_bounds": {
+                    "x0": x0_y,
+                    "x1": x1_y,
+                    "z0": z0_y,
+                    "z1": z1_y,
+                    "cx": round(0.5 * (x0_y + x1_y), 3),
+                    "cz": round(0.5 * (z0_y + z1_y), 3),
+                    "sx": round(x1_y - x0_y, 3),
+                    "sz": round(z1_y - z0_y, 3),
+                },
+            })
+        spaces_summary.append(sp_entry)
+
+    all_spec_walls = [w for w in (spec.get("walls") or []) if isinstance(w, dict) and w.get("start_mm") and w.get("end_mm")]
+    wall_lookup = {str(w.get("id") or ""): w for w in all_spec_walls if w.get("id")}
+    layout_2d_storeys: dict[str, dict[str, Any]] = {}
+    for sid, sinfo in storey_map.items():
+        if sinfo.get("is_roof"):
+            continue
+        s_rooms = [r for r in spaces_summary if str(r.get("storey_id") or "F1") == sid]
+        s_walls = []
+        for w in all_spec_walls:
+            if str(w.get("storey_id") or "F1") != sid:
+                continue
+            wp0 = _mm_to_yup(w["start_mm"][0], w["start_mm"][1], 0.0)
+            wp1 = _mm_to_yup(w["end_mm"][0], w["end_mm"][1], 0.0)
+            s_walls.append({
+                "id": str(w.get("id") or ""),
+                "is_exterior": bool(w.get("is_exterior")),
+                "thickness_m": round(float(w.get("thickness_mm") or 110.0) / 1000.0, 3),
+                "p0_yup": [round(wp0[0], 3), round(wp0[2], 3)],
+                "p1_yup": [round(wp1[0], 3), round(wp1[2], 3)],
+            })
+        s_openings = []
+        for op in openings:
+            if str(op.get("storey_id") or "F1") != sid:
+                continue
+            hw_id = str(op.get("host_wall_id") or op.get("wall_id") or "")
+            hw = wall_lookup.get(hw_id)
+            p_center_yup = None
+            if hw:
+                hsx, hsy = float(hw["start_mm"][0]), float(hw["start_mm"][1])
+                hex_, hey = float(hw["end_mm"][0]), float(hw["end_mm"][1])
+                wlen = max(1.0, ((hex_ - hsx) ** 2 + (hey - hsy) ** 2) ** 0.5)
+                cm = min(wlen, max(0.0, float(op.get("offset_mm") or 0.0) + 0.5 * float(op.get("width_mm") or 900.0)))
+                u = cm / wlen
+                pc_pt = _mm_to_yup(hsx + (hex_ - hsx) * u, hsy + (hey - hsy) * u, 0.0)
+                p_center_yup = [round(pc_pt[0], 3), round(pc_pt[2], 3)]
+            sill_raw = op.get("sill_mm") if op.get("sill_mm") is not None else op.get("sill_height_mm")
+            s_openings.append({
+                "id": str(op.get("id") or ""),
+                "kind": str(op.get("kind") or "window"),
+                "host_wall_id": hw_id,
+                "is_exterior": bool(hw.get("is_exterior")) if hw else False,
+                "width_m": round(float(op.get("width_mm") or 900.0) / 1000.0, 3),
+                "height_m": round(float(op.get("height_mm") or 2200.0) / 1000.0, 3),
+                "sill_m": 0.0 if op.get("kind") == "door" else round(float(sill_raw if sill_raw is not None else 900.0) / 1000.0, 3),
+                "offset_m": round(float(op.get("offset_mm") or 0.0) / 1000.0, 3),
+                "p_center_yup": p_center_yup,
+            })
+        s_stairs = []
+        for st in (spec.get("stairs") or []):
+            if not isinstance(st, dict) or not st.get("rect_mm"):
+                continue
+            rmm = st["rect_mm"]
+            st_a = _mm_to_yup(rmm[0], rmm[1], 0.0)
+            st_b = _mm_to_yup(rmm[0] + rmm[2], rmm[1] + rmm[3], 0.0)
+            s_stairs.append({
+                "id": str(st.get("id") or ""),
+                "storey_id": str(st.get("storey_id") or "F1"),
+                "rect_mm": list(rmm[:4]),
+                "yup_x0": round(min(st_a[0], st_b[0]), 3),
+                "yup_x1": round(max(st_a[0], st_b[0]), 3),
+                "yup_z0": round(min(st_a[2], st_b[2]), 3),
+                "yup_z1": round(max(st_a[2], st_b[2]), 3),
+            })
+        sl_match = next((sl for sl in slabs_list if str(sl.get("storey_id") or "") == sid), None)
+        slab_voids = []
+        if sl_match:
+            for vr in (sl_match.get("void_rects_mm") or []):
+                if isinstance(vr, (list, tuple)) and len(vr) >= 4:
+                    va = _mm_to_yup(vr[0], vr[1], 0.0)
+                    vb = _mm_to_yup(vr[0] + vr[2], vr[1] + vr[3], 0.0)
+                    slab_voids.append({
+                        "rect_mm": [int(round(float(x))) for x in vr[:4]],
+                        "yup_x0": round(min(va[0], vb[0]), 3),
+                        "yup_x1": round(max(va[0], vb[0]), 3),
+                        "yup_z0": round(min(va[2], vb[2]), 3),
+                        "yup_z1": round(max(va[2], vb[2]), 3),
+                    })
+        s_shafts = []
+        for sh in (spec.get("mep_shafts") or []):
+            if isinstance(sh, dict) and sh.get("rect_mm"):
+                rmm = sh["rect_mm"]
+                sha = _mm_to_yup(rmm[0], rmm[1], 0.0)
+                shb = _mm_to_yup(rmm[0] + rmm[2], rmm[1] + rmm[3], 0.0)
+                s_shafts.append({
+                    "id": str(sh.get("id") or ""),
+                    "yup_x0": round(min(sha[0], shb[0]), 3),
+                    "yup_x1": round(max(sha[0], shb[0]), 3),
+                    "yup_z0": round(min(sha[2], shb[2]), 3),
+                    "yup_z1": round(max(sha[2], shb[2]), 3),
+                })
+        layout_2d_storeys[sid] = {
+            "rooms": s_rooms,
+            "walls": s_walls,
+            "openings": s_openings,
+            "stairs": s_stairs,
+            "slab_voids_yup": slab_voids,
+            "mep_shafts": s_shafts,
+        }
+
+    layout_2d = {
+        "coordinate_note": "Y-up meters: X=width (left=-, right=+), Y=elevation, Z=depth (front=+Z, rear=-Z). Anchor all exterior walls, slabs, stair voids, balconies, lights, and interior furniture strictly inside footprint_2d_m.",
+        "footprint_2d_m": {
+            "x0_m": fp_x0_m,
+            "y0_m": fp_y0_m,
+            "width_m": fp_w_m,
+            "depth_m": fp_d_m,
+            "yup_x0": round(min(fp_pt0[0], fp_pt1[0]), 3),
+            "yup_x1": round(max(fp_pt0[0], fp_pt1[0]), 3),
+            "yup_z0": round(min(fp_pt0[2], fp_pt1[2]), 3),
+            "yup_z1": round(max(fp_pt0[2], fp_pt1[2]), 3),
+        },
+        "z_datums_m": z_datums_m,
+        "storeys": layout_2d_storeys,
+    }
 
     return {
         "project_id": spec.get("project_id") or os.path.basename(os.path.abspath(project_dir)),
@@ -4009,17 +4647,90 @@ def _distill_bim_brief(spec: dict[str, Any], project_dir: str, rdir: str) -> dic
         "lighting_mode": lighting_mode,
         "user_photo_path": primary_photo,
         "user_photo_paths": user_photos,
-        "spaces_summary": [
-            {
-                "name": sp.get("name"),
-                "storey_id": sp.get("storey_id"),
-                "area_m2": sp.get("area_m2"),
-            }
-            for sp in (spec.get("spaces") or [])[:16]
-            if isinstance(sp, dict)
-        ],
+        "spaces_summary": spaces_summary,
+        "layout_2d": layout_2d,
         "bim_core": bim_core,
     }
+
+
+def _export_storey_2d_plan_pngs(
+    project_dir: str,
+    rdir: str,
+    sdir: str,
+    spec: dict[str, Any],
+    contract: dict[str, Any],
+) -> dict[str, str]:
+    """Export deterministic per-storey 2D architectural plan PNGs (`plans_2d/plan_2d_F*.png`) for 3D agents & Critic."""
+    plans_dir = os.path.join(sdir, "plans_2d")
+    os.makedirs(plans_dir, exist_ok=True)
+    draw_dir = os.path.join(rdir, "drawings")
+    cairo_exe = shutil.which("cairosvg") or (
+        "/home/pi/.local/bin/cairosvg" if os.path.isfile("/home/pi/.local/bin/cairosvg") else None
+    )
+
+    hab_storeys = [
+        str(s.get("id") or "F1")
+        for s in (spec.get("storeys") or [])
+        if isinstance(s, dict) and not s.get("is_roof") and str(s.get("id") or "").upper() != "ROOF"
+    ] or ["F1"]
+
+    site = spec.get("site") or {}
+    w_m = max(3.5, float(contract.get("site_width_m") or (float(site.get("width_mm") or 8000.0) / 1000.0)))
+    d_m = max(4.0, float(contract.get("site_depth_m") or (float(site.get("depth_mm") or 8000.0) / 1000.0)))
+    storeys_map = contract.get("storeys") if isinstance(contract.get("storeys"), dict) else {}
+
+    out_pngs: dict[str, str] = {}
+    for sid in hab_storeys:
+        out_png = os.path.abspath(os.path.join(plans_dir, f"plan_2d_{sid}.png"))
+        svg_cand = None
+        for pat in (f"plan_{sid}_presentation-pastel.svg", f"plan_{sid}_technical-tcvn.svg"):
+            sp = os.path.join(draw_dir, pat)
+            if os.path.isfile(sp):
+                svg_cand = sp
+                break
+
+        converted = False
+        if svg_cand and cairo_exe:
+            try:
+                res = subprocess.run(
+                    [cairo_exe, svg_cand, "-o", out_png, "--output-width", "1280"],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    **NOWIN,
+                )
+                converted = (res.returncode == 0 and os.path.isfile(out_png) and os.path.getsize(out_png) > 4000)
+            except Exception:
+                converted = False
+
+        if not converted:
+            try:
+                from . import consultant_2d_agent as c2d
+                sblk = storeys_map.get(sid) if isinstance(storeys_map.get(sid), dict) else {}
+                s_rooms = list(sblk.get("rooms") or (contract.get("rooms") if sid == "F1" else []) or [])
+                if s_rooms:
+                    single_contract = {
+                        "rooms": s_rooms,
+                        "wall_openings": list(sblk.get("wall_openings") or (contract.get("wall_openings") if sid == "F1" else []) or []),
+                        "interior_doors": list(sblk.get("interior_doors") or (contract.get("interior_doors") if sid == "F1" else []) or []),
+                        "room_fixtures": list(sblk.get("room_fixtures") or (contract.get("room_fixtures") if sid == "F1" else []) or []),
+                        "stairs": list(contract.get("stairs") or []) if len(hab_storeys) > 1 else [],
+                        "circulation_validation": contract.get("circulation_validation") or {"ok": True},
+                    }
+                    c2d.render_2d_concept_plan_png(
+                        single_contract,
+                        w_m,
+                        d_m,
+                        out_png,
+                        title=f"Mặt bằng 2D Chuẩn Tầng {sid} ({w_m:.1f}×{d_m:.1f}m)",
+                    )
+                    converted = os.path.isfile(out_png)
+            except Exception:
+                converted = False
+
+        if converted and os.path.isfile(out_png):
+            out_pngs[sid] = out_png
+    return out_pngs
 
 
 def prepare_sovereign_workspace(
@@ -4030,6 +4741,9 @@ def prepare_sovereign_workspace(
     download_assets: bool = False,
 ) -> dict[str, Any]:
     """Prepare a clean-slate Sovereign Blender Studio workspace (`<rev>/sovereign_studio/`) from BIM truth."""
+    from . import multimodal_bim_pipeline as mbp
+    contract_doc = mbp.ensure_spatial_layout_contract(project_dir, rev)
+
     spec, spath = E.load_spec(project_dir, rev)
     rdir = os.path.dirname(os.path.abspath(spath))
     gdir = os.path.join(rdir, "gauntlet")
@@ -4038,13 +4752,25 @@ def prepare_sovereign_workspace(
     os.makedirs(os.path.join(sdir, "snapshots"), exist_ok=True)
 
     brief = _distill_bim_brief(spec, project_dir, rdir)
-    contract_path = os.path.join(os.path.abspath(project_dir), "inputs", "spatial_layout_contract.json")
-    if os.path.isfile(contract_path):
-        try:
-            with open(contract_path, "r", encoding="utf-8") as cf:
-                brief["spatial_layout_contract"] = json.load(cf)
-        except Exception:
-            pass
+    if isinstance(contract_doc, dict) and contract_doc.get("rooms"):
+        brief["spatial_layout_contract"] = contract_doc
+    else:
+        contract_path = os.path.join(os.path.abspath(project_dir), "inputs", "spatial_layout_contract.json")
+        if os.path.isfile(contract_path):
+            try:
+                with open(contract_path, "r", encoding="utf-8") as cf:
+                    brief["spatial_layout_contract"] = json.load(cf)
+            except Exception:
+                pass
+    plan_2d_pngs = _export_storey_2d_plan_pngs(
+        project_dir,
+        rdir,
+        sdir,
+        spec,
+        brief.get("spatial_layout_contract") if isinstance(brief.get("spatial_layout_contract"), dict) else {},
+    )
+    brief["plan_2d_pngs"] = plan_2d_pngs
+
     blender_exe = shutil.which("blender") or "/home/pi/.local/bin/blender"
     ph_pack = polyhaven_photoreal_cache.ensure_photoreal_pack(download=download_assets)
     arch_dir = os.path.dirname(os.path.abspath(__file__))
@@ -4071,6 +4797,7 @@ def prepare_sovereign_workspace(
         "blueprint_4panel_png": os.path.abspath(bp_png) if os.path.isfile(bp_png) else None,
         "stage02_4tile_sheet_png": os.path.abspath(sheet_png) if os.path.isfile(sheet_png) else None,
         "ref_tiles": ref_tiles,
+        "plan_2d_pngs": plan_2d_pngs,
         "user_photo_path": brief.get("user_photo_path"),
         "user_photo_paths": brief.get("user_photo_paths") or [],
         "mesh_qa_path": os.path.abspath(os.path.join(arch_dir, "kit", "mesh_qa.py")),
@@ -4168,12 +4895,24 @@ def _run_sovereign_agent_turn(
     prompt: str,
     *,
     provider: str = "agy",
-    model: str = "gemini-4-neon-high",
+    model: str = "auto",
     add_dirs: list[str],
     timeout_s: int = 900,
 ) -> tuple[bool, str, float]:
     """Run an unrestricted Sovereign Agent turn on `agy`, `claude`, or `codex` CLI."""
     prov = str(provider or "agy").strip().lower()
+    m_in = str(model or "").strip()
+    if prov in ("", "auto") or not m_in or m_in.lower() == "auto":
+        from .. import model_registry
+
+        r_prov, r_mid = model_registry.resolve_sovereign_model(
+            m_in if m_in and m_in.lower() != "auto" else "auto",
+            role="orchestrator",
+        )
+        if prov in ("", "auto"):
+            prov = r_prov
+        if not m_in or m_in.lower() == "auto":
+            model = r_mid
     seen = set()
     uniq_dirs: list[str] = []
     for d in add_dirs:
@@ -4535,14 +5274,14 @@ def run_sovereign_interior_audit_loop(
     has_interior_ref = any(p.get("role") == "interior" for p in user_photos)
     has_cutaway_ref = any(p.get("role") == "floorplan_cutaway" for p in user_photos)
 
-    if (has_interior_ref or has_cutaway_ref or os.path.isfile(contract_path)):
+    if (has_interior_ref or has_cutaway_ref or os.path.isfile(contract_path) or not (brief.get("spatial_layout_contract") or {}).get("rooms")):
         try:
             from . import multimodal_bim_pipeline as mbp
             cur_contract = None
             if os.path.isfile(contract_path):
                 with open(contract_path, encoding="utf-8") as cf:
                     cur_contract = json.load(cf)
-            elif user_photos:
+            elif user_photos and (has_interior_ref or has_cutaway_ref):
                 cur_contract = mbp.extract_spatial_layout_contract(
                     user_photos,
                     float(brief.get("site_width_m") or 8.0),
@@ -4550,6 +5289,8 @@ def run_sovereign_interior_audit_loop(
                     floors=int(brief.get("floors") or 1),
                     out_path=contract_path,
                 )
+            else:
+                cur_contract = mbp.ensure_spatial_layout_contract(project_dir, rev)
             if isinstance(cur_contract, dict) and cur_contract.get("rooms"):
                 # Load feasibility report + decision before reconciling contract
                 feas_p_init = os.path.join(os.path.abspath(project_dir), "inputs", "reference_feasibility_report.json")
@@ -4562,17 +5303,20 @@ def run_sovereign_interior_audit_loop(
                 if os.path.isfile(dec_p_init):
                     with open(dec_p_init, encoding="utf-8") as df:
                         dec_init = json.load(df)
-                reconciled = mbp.reconcile_spatial_layout_contract(
-                    project_dir,
-                    rev,
-                    cur_contract,
-                    feas_init,
-                    dec_init,
-                    user_photos,
-                    site_width_m=float(brief.get("site_width_m") or 8.0),
-                    site_length_m=float(brief.get("site_depth_m") or 8.0),
-                    floors=int(brief.get("floors") or 1),
-                )
+                if cur_contract.get("source") == "openbim_spec_deterministic":
+                    reconciled = mbp.ensure_spatial_layout_contract(project_dir, rev)
+                else:
+                    reconciled = mbp.reconcile_spatial_layout_contract(
+                        project_dir,
+                        rev,
+                        cur_contract,
+                        feas_init,
+                        dec_init,
+                        user_photos,
+                        site_width_m=float(brief.get("site_width_m") or 8.0),
+                        site_length_m=float(brief.get("site_depth_m") or 8.0),
+                        floors=int(brief.get("floors") or 1),
+                    )
                 if isinstance(reconciled, dict) and reconciled.get("rooms"):
                     brief["spatial_layout_contract"] = reconciled
                     _write_json(ws["brief_path"], brief)
@@ -4649,15 +5393,22 @@ def run_sovereign_interior_audit_loop(
             if isinstance(c, dict)
         ]
         int_doors_txt = json.dumps(slc_now.get("interior_doors") or [], ensure_ascii=False)
+        floors_cfg = max(1, int(brief.get("floors") or len(brief.get("storeys") or []) or 1))
         feas_summary_str = (
             "AUTHORITATIVE GRAPH-FIRST RECONCILED TOPOLOGY (`spatial_layout_contract.json` OVERRIDES RAW CUTAWAY PHOTO CONTRADICTIONS!):\n"
             + "\n".join(fixes)
             + f"\nMANDATORY INTERIOR DOORS GRAPH: {int_doors_txt}\n"
-            + "HARD RULES OVERRIDING RAW CUTAWAY PHOTO: (1) ZERO hollow empty rear wall boxes; (2) ZERO stairs in 1-story house; "
-            + "(3) Bathroom at rear-right MUST have EXACTLY ONE interior hinged door from dining/living corridor, ZERO exterior glass doors/decks on bathroom, and ONLY a high frosted clerestory window; "
-            + "(4) Front-right arched glass bay opens ONLY into unobstructed Master Bedroom."
+            + (
+                f"HARD RULES OVERRIDING RAW CUTAWAY PHOTO ({floors_cfg}-STOREY CONTRACT): (1) ZERO hollow empty rear wall boxes or floating slabs outside footprint; "
+                + ("(2) ZERO stairs in 1-story house; " if floors_cfg <= 1 else "(2) Maintain aligned F1..Fn stairwells & slabs across all storeys; ")
+                + "(3) Bathrooms/WC MUST follow `interior_doors` graph and have ONLY high frosted clerestory exterior windows (no exterior floor-level shower doors); "
+                + "(4) Interior partitions MUST NOT bisect contracted glazed/arched facade bays."
+            )
         )
 
+    cur_plan_2d = brief.get("plan_2d_pngs") or manifest.get("plan_2d_pngs") or {}
+    cur_ortho_by_storey = r0.get("plan_ortho_by_storey") or {}
+    cur_parity_3d = r0.get("parity_2d_3d") or (r0.get("self_inspection") or {}).get("parity_2d_3d") or {}
     cur_audit = gauntlet_visual_pilot.vlm_interior_cutaway_audit(
         int_p,
         pc_p,
@@ -4668,6 +5419,9 @@ def run_sovereign_interior_audit_loop(
         provider=crit_prov,
         model=crit_mid,
         harmonized_guidance=feas_summary_str,
+        plan_2d_pngs=cur_plan_2d,
+        plan_ortho_by_storey=cur_ortho_by_storey,
+        parity_2d_3d=cur_parity_3d,
     )
     _require_scored(cur_audit, "interior audit R0", crit_mid)
     int_rounds: list[dict[str, Any]] = [{
@@ -4804,6 +5558,9 @@ def run_sovereign_interior_audit_loop(
             provider=crit_prov,
             model=crit_mid,
             harmonized_guidance=feas_summary_str,
+            plan_2d_pngs=cur_plan_2d,
+            plan_ortho_by_storey=rr.get("plan_ortho_by_storey") or cur_ortho_by_storey,
+            parity_2d_3d=rr.get("parity_2d_3d") or cur_int_self.get("parity_2d_3d") or cur_parity_3d,
         )
         _require_scored(cur_audit, f"interior audit R{r_idx}", crit_mid)
         rec = {
@@ -4901,13 +5658,13 @@ _ZONE_SPECS: dict[str, dict[str, str]] = {
     },
     "zone_02": {
         "file": "mod_02_facade_joinery.py",
-        "title": "Facade Arches, Exterior Side/Rear Walkthrough Doors, Windows & Joinery",
+        "title": "Facade Openings, Exterior Doors/Balconies, Windows & Joinery",
         "collection": 'ctx["collections"]["facade"]',
         "role": "orchestrator",
         "scope": (
-            "Arched doors/windows, mullions, glass panes, horizontal-planked oak entry door + dark handle hardware, recessed vertical oak facade cladding slats, "
-            "AND accurate FLOOR-LEVEL exterior side/rear walkthrough doors (`sill_m=0.0`, e.g. left exterior 2-leaf glass French door, rear door, right bedroom sliding glass door to side deck) "
-            "vs raised windows (`sill_m>=0.45`), plus interior doors/arched hallway openings matching `spatial_layout_contract`."
+            "All exterior openings across EVERY storey `F1..Fn` matching `brief.json` `layout_2d` & `spatial_layout_contract` (arches, casement/sliding/French doors at `sill_m=0.0`, "
+            "raised windows `sill_m>=0.45`, upper-storey balcony doors + glass/metal balustrades, mullions, transoms, recessed timber cladding slats), "
+            "plus contracted interior doors/arched openings aligned strictly within each storey's footprint & Z-datums."
         ),
     },
     "zone_03": {
@@ -4987,27 +5744,41 @@ _SC_API_SUMMARY = (
 
 
 def _write_compact_zone_brief(brief: dict[str, Any], manifest: dict[str, Any], out_path: str) -> str:
-    """Write a compact ~3-5 KB `zone_brief.json` (no 21 KB `bim_core`) so parallel zone agents stay fast."""
+    """Write a compact `zone_brief.json` (with full multi-storey `layout_2d` & `plan_2d_pngs`, without heavy `bim_core`) so parallel zone agents stay fast and 2D-grounded."""
     slc = brief.get("spatial_layout_contract") if isinstance(brief.get("spatial_layout_contract"), dict) else {}
     compact_rooms = [
-        {k: r[k] for k in ("id", "name", "kind", "x", "y", "w", "h", "x_norm", "y_norm", "w_norm", "h_norm") if k in r}
-        for r in (slc.get("rooms") or [])
+        {k: r[k] for k in ("id", "storey_id", "name", "kind", "x", "y", "w", "h", "x_norm", "y_norm", "w_norm", "h_norm", "area_m2") if k in r}
+        for r in (slc.get("all_rooms") or slc.get("rooms") or [])
         if isinstance(r, dict)
     ]
     compact_openings = [
-        {k: o[k] for k in ("wall", "kind", "is_walkthrough_door", "sill_m", "width_m", "height_m", "u0_norm", "u1_norm", "leaf_count", "room") if k in o}
+        {k: o[k] for k in ("storey_id", "wall", "kind", "is_walkthrough_door", "sill_m", "width_m", "height_m", "u0_norm", "u1_norm", "leaf_count", "room") if k in o}
         for o in (slc.get("wall_openings") or [])
         if isinstance(o, dict)
     ]
     compact_fixtures = [
-        {k: f[k] for k in ("room_id", "name", "category", "x_norm", "y_norm", "w_norm", "d_norm", "orientation", "facing") if k in f}
+        {k: f[k] for k in ("storey_id", "room_id", "name", "category", "x_norm", "y_norm", "w_norm", "d_norm", "orientation", "facing") if k in f}
         for f in (slc.get("room_fixtures") or [])
         if isinstance(f, dict)
     ]
+    compact_storeys = {}
+    for sid, sblk in (slc.get("storeys") or {}).items():
+        if isinstance(sblk, dict):
+            compact_storeys[sid] = {
+                "elevation_m": sblk.get("elevation_m"),
+                "height_m": sblk.get("height_m"),
+                "rooms": [
+                    {k: r[k] for k in ("id", "name", "kind", "x", "y", "w", "h", "area_m2") if k in r}
+                    for r in (sblk.get("rooms") or []) if isinstance(r, dict)
+                ],
+                "wall_openings": sblk.get("wall_openings") or [],
+                "interior_doors": sblk.get("interior_doors") or [],
+            }
     ph = manifest.get("polyhaven_pack") if isinstance(manifest.get("polyhaven_pack"), dict) else {}
     pbr_packs = {k: v for k, v in (ph.get("pbr_textures") or {}).items() if v}
     models_keys = sorted((ph.get("models") or {}).keys())
     hdris_keys = sorted((ph.get("hdris") or {}).keys())
+    plan_2d_pngs = brief.get("plan_2d_pngs") or manifest.get("plan_2d_pngs") or {}
     compact = {
         "name": brief.get("name"),
         "style": brief.get("style"),
@@ -5020,10 +5791,15 @@ def _write_compact_zone_brief(brief: dict[str, Any], manifest: dict[str, Any], o
         "lighting_mode": brief.get("lighting_mode"),
         "palette": brief.get("palette"),
         "spaces_summary": brief.get("spaces_summary"),
+        "layout_2d": brief.get("layout_2d") or {},
+        "plan_2d_pngs": plan_2d_pngs,
         "spatial_layout_contract": {
             "rooms": compact_rooms,
             "wall_openings": compact_openings,
             "interior_doors": slc.get("interior_doors") or [],
+            "stairs": slc.get("stairs") or [],
+            "z_datums_m": slc.get("z_datums_m") or {},
+            "storeys": compact_storeys,
             "circulation_validation": slc.get("circulation_validation") or {},
             "room_fixtures": compact_fixtures,
             "camera_matches": slc.get("camera_matches") or {},
@@ -5176,6 +5952,22 @@ def _build_parallel_zone_prompt(
                 "missing_uv_objects": (mats_rep.get("missing_uv_objects") or [])[:10],
             }
 
+    parity_rep = si.get("parity_2d_3d") or {}
+    if isinstance(parity_rep, dict) and parity_rep.get("violations"):
+        zone_parity_viols = [
+            v for v in parity_rep["violations"]
+            if isinstance(v, dict) and (
+                str(v.get("target_zone") or "").lower() == zone_id
+                or (zone_id in ("zone_04a", "zone_04b") and str(v.get("target_zone") or "").lower() == "zone_04")
+            )
+        ]
+        if zone_parity_viols:
+            self_checks_payload["parity_2d_3d_violations"] = {
+                "footprint_ref_m": parity_rep.get("footprint_ref_m"),
+                "footprint_actual_m": parity_rep.get("footprint_actual_m"),
+                "violations": zone_parity_viols[:8],
+            }
+
     feedback_obj: dict[str, Any] = {
         "overall_score_100": cur_crit.get("visual_score_100"),
         "summary": cur_crit.get("summary") or "",
@@ -5191,6 +5983,20 @@ def _build_parallel_zone_prompt(
     by_role = {str(ph.get("role") or "reference").lower(): ph.get("path") for ph in (user_photos or []) if ph.get("path")}
     cur_int = os.path.join(renders_dir, "07_interior_hero.png")
     cur_cut = os.path.join(renders_dir, "08_floorplan_cutaway.png")
+    plan_2d_dir = os.path.join(sdir, "plans_2d")
+    plan_2d_imgs: list[tuple[str, str]] = []
+    if os.path.isdir(plan_2d_dir):
+        for fn in sorted(os.listdir(plan_2d_dir)):
+            if fn.startswith("plan_2d_") and fn.endswith(".png"):
+                sid = fn[len("plan_2d_"):-4]
+                plan_2d_imgs.append((f"AUTHORITATIVE 2D PLAN {sid}", os.path.join(plan_2d_dir, fn)))
+    ortho_storey_imgs: list[tuple[str, str]] = []
+    if os.path.isdir(renders_dir):
+        for fn in sorted(os.listdir(renders_dir)):
+            if fn.startswith("09_plan_ortho_F") and fn.endswith(".png"):
+                sid = fn[len("09_plan_ortho_"):-4]
+                ortho_storey_imgs.append((f"CURRENT 3D ORTHO {sid}", os.path.join(renders_dir, fn)))
+
     zone_images: list[tuple[str, str]] = []
     if zone_id in ("zone_01", "zone_02"):
         if by_role.get("exterior") or ref_front:
@@ -5199,17 +6005,21 @@ def _build_parallel_zone_prompt(
             zone_images.append(("FLOORPLAN CUTAWAY REF", by_role["floorplan_cutaway"]))
         elif by_role.get("floorplan"):
             zone_images.append(("FLOORPLAN REF", by_role["floorplan"]))
+        zone_images.extend(plan_2d_imgs)
         zone_images.append(("CURRENT FRONT RENDER", cur_front))
         if has_cutaway_ref and os.path.isfile(cur_cut):
             zone_images.append(("CURRENT CUTAWAY RENDER", cur_cut))
+        zone_images.extend(ortho_storey_imgs)
     elif zone_id == "zone_03":
         if by_role.get("exterior") or ref_front:
             zone_images.append(("EXTERIOR REF", by_role.get("exterior") or ref_front))
         if by_role.get("interior"):
             zone_images.append(("INTERIOR REF", by_role["interior"]))
+        zone_images.extend(plan_2d_imgs)
         zone_images.append(("CURRENT FRONT RENDER", cur_front))
         if has_interior_ref and os.path.isfile(cur_int):
             zone_images.append(("CURRENT INTERIOR RENDER", cur_int))
+        zone_images.extend(ortho_storey_imgs)
     elif zone_id == "zone_04b":
         if by_role.get("exterior") or ref_front:
             zone_images.append(("EXTERIOR REF", by_role.get("exterior") or ref_front))
@@ -5223,10 +6033,12 @@ def _build_parallel_zone_prompt(
             zone_images.append(("FLOORPLAN CUTAWAY REF", by_role["floorplan_cutaway"]))
         if by_role.get("exterior") or ref_front:
             zone_images.append(("EXTERIOR REF", by_role.get("exterior") or ref_front))
+        zone_images.extend(plan_2d_imgs)
         if has_interior_ref and os.path.isfile(cur_int):
             zone_images.append(("CURRENT INTERIOR RENDER", cur_int))
         if has_cutaway_ref and os.path.isfile(cur_cut):
             zone_images.append(("CURRENT CUTAWAY RENDER", cur_cut))
+        zone_images.extend(ortho_storey_imgs)
     if by_role.get("harmonized_target"):
         zone_images.insert(0, ("APPROVED HARMONIZED TARGET (OVERRIDES RAW CONTRADICTIONS)", by_role["harmonized_target"]))
 
@@ -5244,6 +6056,8 @@ def _build_parallel_zone_prompt(
         f"- **DO NOT read or modify** `scene_core.py`, `render_scene.py`, `brief.json`, `resources_manifest.json`, or any other `mod_0X_*.py`.\n"
         f"- **DO NOT run Blender**. Validate syntax ONLY with `python3 -m py_compile \"{mod_path}\"` and finish concisely with `OK {zone_id}`.\n\n"
         f"YOUR ZONE SCOPE:\n{zspec['scope']}\n\n"
+        f"HARD 2D<->3D GEOMETRIC ANCHORING INVARIANT:\n"
+        f"- Anchor ALL exterior walls, slabs, balconies, railings, stair openings, interior partitions, furniture, and interior lights strictly to `zone_brief.json['layout_2d']` (`footprint_2d_m`, `z_datums_m`, `storeys[F1..Fn]`) and `AUTHORITATIVE 2D PLAN` PNGs — ZERO floating balconies or lights outside the envelope!\n\n"
         f"COORDINATE SYSTEM & SC API:\n"
         f"- Y-up meters (`X` width, `Y` height, `Z` depth; front street = `+Z`, rear = `-Z`; `SC.to_b(x, y_up, z)` -> Blender).\n"
         f"- {_SC_API_SUMMARY}\n"
@@ -5412,7 +6226,7 @@ def _run_parallel_4zone_sovereign_round(
     ergonomic_validation: dict[str, Any] | None = None,
     timeout_s: int = 420,
 ) -> tuple[bool, str, float, dict[str, Any]]:
-    """Run selected Sovereign zones in parallel, validate per-file `py_compile`, and aggregate timings."""
+    """Run selected Sovereign zones (Macro Z01+Z02 before Micro Z03+Z04 on R1), validate per-file `py_compile`, and aggregate timings."""
     zone_prompts = {
         zid: _build_parallel_zone_prompt(
             zid,
@@ -5435,6 +6249,34 @@ def _run_parallel_4zone_sovereign_round(
         )
         for zid in zones
     }
+    macro_zones = [z for z in zones if z in ("zone_01", "zone_02")]
+    micro_zones = [z for z in zones if z not in ("zone_01", "zone_02")]
+    if r_idx == 1 and macro_zones and micro_zones:
+        ok_m, note_m, dt_m, res_m = _execute_parallel_zone_turns(
+            {z: zone_prompts[z] for z in macro_zones},
+            r_idx=r_idx,
+            sdir=sdir,
+            pre_snap=pre_snap,
+            prov=zone_prov,
+            mid=zone_mid,
+            add_dirs=add_dirs,
+            timeout_s=timeout_s,
+            log_prefix="ZONE_MACRO",
+        )
+        ok_u, note_u, dt_u, res_u = _execute_parallel_zone_turns(
+            {z: zone_prompts[z] for z in micro_zones},
+            r_idx=r_idx,
+            sdir=sdir,
+            pre_snap=pre_snap,
+            prov=zone_prov,
+            mid=zone_mid,
+            add_dirs=add_dirs,
+            timeout_s=timeout_s,
+            log_prefix="ZONE_MICRO",
+        )
+        merged_res = {**res_m, **res_u}
+        merged_note = ", ".join(p for p in (note_m, note_u) if p)
+        return (ok_m or ok_u), merged_note, round(dt_m + dt_u, 2), merged_res
     return _execute_parallel_zone_turns(
         zone_prompts,
         r_idx=r_idx,
@@ -5743,14 +6585,14 @@ def _run_sovereign_studio_impl(
         except Exception:
             _dec_r0 = None
 
-    if has_interior_ref or has_cutaway_ref or os.path.isfile(contract_path):
+    if has_interior_ref or has_cutaway_ref or os.path.isfile(contract_path) or not (brief.get("spatial_layout_contract") or {}).get("rooms"):
         try:
             from . import multimodal_bim_pipeline as mbp
             cur_c0 = None
             if os.path.isfile(contract_path):
                 with open(contract_path, encoding="utf-8") as cf:
                     cur_c0 = json.load(cf)
-            elif user_photos:
+            elif user_photos and (has_interior_ref or has_cutaway_ref):
                 cur_c0 = mbp.extract_spatial_layout_contract(
                     user_photos,
                     float(brief.get("site_width_m") or 5.0),
@@ -5758,18 +6600,23 @@ def _run_sovereign_studio_impl(
                     floors=int(brief.get("floors") or 1),
                     out_path=contract_path,
                 )
+            else:
+                cur_c0 = mbp.ensure_spatial_layout_contract(project_dir, rev)
             if isinstance(cur_c0, dict) and cur_c0.get("rooms"):
-                reconciled_c0 = mbp.reconcile_spatial_layout_contract(
-                    project_dir,
-                    rev,
-                    cur_c0,
-                    _feas_r0,
-                    _dec_r0,
-                    user_photos,
-                    site_width_m=float(brief.get("site_width_m") or 8.0),
-                    site_length_m=float(brief.get("site_depth_m") or 8.0),
-                    floors=int(brief.get("floors") or 1),
-                )
+                if cur_c0.get("source") == "openbim_spec_deterministic":
+                    reconciled_c0 = mbp.ensure_spatial_layout_contract(project_dir, rev)
+                else:
+                    reconciled_c0 = mbp.reconcile_spatial_layout_contract(
+                        project_dir,
+                        rev,
+                        cur_c0,
+                        _feas_r0,
+                        _dec_r0,
+                        user_photos,
+                        site_width_m=float(brief.get("site_width_m") or 8.0),
+                        site_length_m=float(brief.get("site_depth_m") or 8.0),
+                        floors=int(brief.get("floors") or 1),
+                    )
                 if isinstance(reconciled_c0, dict) and reconciled_c0.get("rooms"):
                     brief["spatial_layout_contract"] = reconciled_c0
                     _write_json(ws["brief_path"], brief)
@@ -5792,8 +6639,9 @@ def _run_sovereign_studio_impl(
     round_cams = "front,angle34"
     if has_interior_ref:
         round_cams += ",interior"
-    if has_cutaway_ref:
+    if has_cutaway_ref or bool(_slc0.get("rooms")):
         round_cams += ",plan_cutaway"
+    plan_2d_pngs = brief.get("plan_2d_pngs") or manifest.get("plan_2d_pngs") or {}
 
     start_round = 1
     prior_best: dict[str, Any] | None = None
@@ -5886,6 +6734,9 @@ def _run_sovereign_studio_impl(
             model=crit_mid,
             extra_refs=user_photos,
             extra_renders=r0_extra_renders,
+            plan_2d_pngs=plan_2d_pngs,
+            plan_ortho_by_storey=r0_res.get("plan_ortho_by_storey") or {},
+            parity_2d_3d=r0_res.get("parity_2d_3d") or (r0_res.get("self_inspection") or {}).get("parity_2d_3d"),
         )
         _require_scored(r0_crit, f"critic R{base_idx}", crit_mid)
         print(
@@ -6071,6 +6922,9 @@ def _run_sovereign_studio_impl(
             model=crit_mid,
             extra_refs=user_photos,
             extra_renders=extra_renders,
+            plan_2d_pngs=plan_2d_pngs,
+            plan_ortho_by_storey=r_res.get("plan_ortho_by_storey") or {},
+            parity_2d_3d=r_res.get("parity_2d_3d") or (r_res.get("self_inspection") or {}).get("parity_2d_3d"),
         )
         _require_scored(crit_res, f"critic R{r_idx}", crit_mid)
         rec = {
@@ -6302,6 +7156,9 @@ def _run_sovereign_studio_impl(
     ):
         if os.path.isfile(src_p):
             shutil.copy2(src_p, os.path.join(g_refined, dst_name))
+    for _sid, _portho in (fin_res.get("plan_ortho_by_storey") or {}).items():
+        if _portho and os.path.isfile(_portho):
+            shutil.copy2(_portho, os.path.join(g_refined, os.path.basename(_portho)))
     if os.path.isfile(strip_path):
         shutil.copy2(strip_path, os.path.join(gdir, "before_vs_after_matrix.png"))
 
@@ -6355,6 +7212,8 @@ def _run_sovereign_studio_impl(
         "interior_audit": interior_audit_summary,
         "final_render_s": fin_res.get("render_s"),
         "mesh_qa": fin_res.get("mesh_qa") or {},
+        "parity_2d_3d": fin_res.get("parity_2d_3d") or (fin_res.get("self_inspection") or {}).get("parity_2d_3d") or {},
+        "plan_ortho_by_storey": fin_res.get("plan_ortho_by_storey") or {},
         "glb_export": fin_res.get("glb_export") or {},
         "total_wall_s": total_wall_s,
         "total_wall_min": round(total_wall_s / 60.0, 2),
@@ -6540,6 +7399,17 @@ def run_sovereign_targeted_refine(
         f"SOVEREIGN USER REFINED · HERO 128 spp 1080p",
     )
 
+    cur_plan_2d = brief.get("plan_2d_pngs") or manifest.get("plan_2d_pngs") or {}
+    cur_ortho_by_storey = fin_res.get("plan_ortho_by_storey") or {}
+    cur_parity_3d = fin_res.get("parity_2d_3d") or (fin_res.get("self_inspection") or {}).get("parity_2d_3d") or {}
+    extra_refine_renders: list[tuple[str, str]] = [
+        ("CURRENT BLENDER INTERIOR CAMERA (07_interior_hero)", cur_int),
+        ("CURRENT BLENDER HORIZONTAL PLAN CUTAWAY (08_floorplan_cutaway)", cur_cut),
+    ]
+    ortho_top = os.path.join(renders_dir, "09_plan_ortho_topdown.png")
+    if os.path.isfile(ortho_top):
+        extra_refine_renders.append(("CURRENT BLENDER ORTHO PLAN TOPDOWN (09_plan_ortho_topdown)", ortho_top))
+
     crit_res = (
         gauntlet_visual_pilot.vlm_multi_angle_critique(
             final_front,
@@ -6550,10 +7420,10 @@ def run_sovereign_targeted_refine(
             provider=crit_prov,
             model=crit_mid,
             extra_refs=user_photos,
-            extra_renders=[
-                ("CURRENT BLENDER INTERIOR CAMERA (07_interior_hero)", cur_int),
-                ("CURRENT BLENDER HORIZONTAL PLAN CUTAWAY (08_floorplan_cutaway)", cur_cut),
-            ],
+            extra_renders=extra_refine_renders,
+            plan_2d_pngs=cur_plan_2d,
+            plan_ortho_by_storey=cur_ortho_by_storey,
+            parity_2d_3d=cur_parity_3d,
         )
         if ref_front and os.path.isfile(ref_front)
         else {"visual_score_100": 80, "summary": "User-refined 3D"}
@@ -6571,12 +7441,18 @@ def run_sovereign_targeted_refine(
         (os.path.join(renders_dir, "06_section_AA_cutaway.png"), "06_section_AA_cutaway.png"),
         (cur_int, "07_interior_hero.png"),
         (cur_cut, "08_floorplan_cutaway.png"),
-        (os.path.join(renders_dir, "09_plan_ortho_topdown.png"), "09_plan_ortho_topdown.png"),
+        (ortho_top, "09_plan_ortho_topdown.png"),
     ):
         if os.path.isfile(src_p):
             shutil.copy2(src_p, os.path.join(g_refined, dst_name))
+    for _sid, _portho in cur_ortho_by_storey.items():
+        if _portho and os.path.isfile(_portho):
+            shutil.copy2(_portho, os.path.join(g_refined, os.path.basename(_portho)))
 
     score_now = int(crit_res.get("visual_score_100") or 0)
+    updated_at_now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    mesh_qa_now = fin_res.get("mesh_qa") or {}
+    glb_export_now = fin_res.get("glb_export") or {}
     _write_json(
         os.path.join(g_refined, "gauntlet_meta.json"),
         {
@@ -6587,12 +7463,45 @@ def run_sovereign_targeted_refine(
             "critic_model": f"{crit_prov}:{crit_mid}",
             "cycles_backend": fin_res.get("cycles_backend"),
             "samples": 128,
-            "mesh_qa": fin_res.get("mesh_qa") or {},
+            "mesh_qa": mesh_qa_now,
+            "parity_2d_3d": cur_parity_3d,
             "showcase_grid": os.path.join(g_refined, "00_showcase_6cam.png"),
             "sovereign_blend": os.path.join(sdir, "scene.blend"),
             "critic": {"overall_score": score_now},
         },
     )
+    metrics_path = os.path.join(sdir, "sovereign_metrics.json")
+    metrics_now: dict[str, Any] = {}
+    if os.path.isfile(metrics_path):
+        try:
+            with open(metrics_path, encoding="utf-8") as mf:
+                loaded_m = json.load(mf)
+            if isinstance(loaded_m, dict):
+                metrics_now = loaded_m
+        except Exception:
+            metrics_now = {}
+    metrics_now.update(
+        {
+            "ok": True,
+            "mode": "sovereign",
+            "lighting_mode": light_mode,
+            "orchestrator_model": f"{fast_prov}:{fast_mid}",
+            "critic_model": f"{crit_prov}:{crit_mid}",
+            "sovereign_dir": sdir,
+            "blend_path": os.path.abspath(os.path.join(sdir, "scene.blend")),
+            "glb_path": os.path.abspath(os.path.join(sdir, "sovereign_scene.glb")),
+            "final_render_s": fin_res.get("render_s"),
+            "mesh_qa": mesh_qa_now,
+            "parity_2d_3d": cur_parity_3d,
+            "plan_ortho_by_storey": cur_ortho_by_storey,
+            "glb_export": glb_export_now,
+            "best_score": score_now,
+            "user_refined": True,
+            "user_instruction": user_instruction,
+            "updated_at": updated_at_now,
+        }
+    )
+    _write_json(metrics_path, metrics_now)
     _write_live_status(
         sdir,
         {
@@ -6621,7 +7530,9 @@ def run_sovereign_targeted_refine(
         "user_instruction": user_instruction,
         "score_100": score_now,
         "final_render_s": fin_res.get("render_s"),
-        "glb_export": fin_res.get("glb_export") or {},
-        "mesh_qa": fin_res.get("mesh_qa") or {},
+        "glb_export": glb_export_now,
+        "mesh_qa": mesh_qa_now,
+        "parity_2d_3d": cur_parity_3d,
+        "plan_ortho_by_storey": cur_ortho_by_storey,
         "wall_s": wall_s,
     }

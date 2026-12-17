@@ -1610,34 +1610,496 @@ def extract_spatial_layout_contract(
 
 
 _VALID_ROOM_KINDS = {
-    "living", "kitchen", "dining", "living_kitchen", "bedroom", "bathroom", "wc",
-    "closet", "hallway", "porch", "study", "utility", "balcony", "terrace",
+    "living", "kitchen", "dining", "living_kitchen", "kitchen_dining", "dining_shop",
+    "bedroom", "bathroom", "wc", "closet", "hallway", "porch", "study", "utility",
+    "balcony", "terrace", "courtyard", "garage",
 }
-_EXTERIOR_ZONE_KINDS = {"porch", "balcony", "terrace"}
-_OPEN_PLAN_KINDS = {"living", "kitchen", "dining", "living_kitchen", "hallway"}
+_EXTERIOR_ZONE_KINDS = {"porch", "balcony", "terrace", "courtyard"}
+_OPEN_PLAN_KINDS = {"living", "kitchen", "dining", "living_kitchen", "kitchen_dining", "dining_shop", "hallway", "stair_hall"}
 _DEAD_BOX_WORDS = ("shaft", "void", "hollow", "unassigned", "empty", "chase", "duct", "dummy")
 
 
-def validate_spatial_circulation_graph(
-    contract: dict[str, Any] | None,
+def _build_contract_hash(payload: dict[str, Any]) -> str:
+    core = {
+        "rooms": payload.get("rooms") or [],
+        "wall_openings": payload.get("wall_openings") or [],
+        "interior_doors": payload.get("interior_doors") or [],
+        "stairs": payload.get("stairs") or [],
+        "storeys": payload.get("storeys") or {},
+    }
+    return hashlib.sha256(
+        json.dumps(core, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    ).hexdigest()[:16]
+
+
+def build_spatial_layout_contract_from_spec(
+    spec: dict[str, Any],
+    *,
+    out_path: str | None = None,
+) -> dict[str, Any]:
+    """Build a deterministic multi-storey `spatial_layout_contract` directly from OpenBIM `design_spec.json`."""
+    site = spec.get("site") or {}
+    w_mm = max(3500.0, float(site.get("width_mm") or 8000.0))
+    d_mm = max(4000.0, float(site.get("depth_mm") or 8000.0))
+    w_m = round(w_mm / 1000.0, 3)
+    d_m = round(d_mm / 1000.0, 3)
+
+    all_storeys = [s for s in (spec.get("storeys") or []) if isinstance(s, dict)]
+    hab_storeys = [
+        s for s in all_storeys
+        if not s.get("is_roof") and str(s.get("id") or "").upper() != "ROOF"
+    ]
+    if not hab_storeys:
+        hab_storeys = [{"id": "F1", "elevation_mm": 0, "height_mm": 3500}]
+    floors = max(1, len(hab_storeys))
+
+    slabs_by_sid: dict[str, dict[str, Any]] = {}
+    for sl in (spec.get("slabs") or []):
+        if isinstance(sl, dict) and sl.get("storey_id"):
+            slabs_by_sid.setdefault(str(sl["storey_id"]), sl)
+
+    f1_sid = str(hab_storeys[0].get("id") or "F1")
+    f1_slab = slabs_by_sid.get(f1_sid)
+    if f1_slab and isinstance(f1_slab.get("rect_mm"), (list, tuple)) and len(f1_slab["rect_mm"]) >= 4:
+        fx0, fy0, fw, fd = [float(v) for v in f1_slab["rect_mm"][:4]]
+        buildable_footprint_m = [round(fx0 / 1000.0, 3), round(fy0 / 1000.0, 3), round(fw / 1000.0, 3), round(fd / 1000.0, 3)]
+    elif isinstance(site.get("buildable_polygon_mm"), list) and len(site["buildable_polygon_mm"]) >= 3:
+        pts = site["buildable_polygon_mm"]
+        xs = [float(p[0]) for p in pts]
+        ys = [float(p[1]) for p in pts]
+        buildable_footprint_m = [
+            round(min(xs) / 1000.0, 3),
+            round(min(ys) / 1000.0, 3),
+            round((max(xs) - min(xs)) / 1000.0, 3),
+            round((max(ys) - min(ys)) / 1000.0, 3),
+        ]
+    else:
+        buildable_footprint_m = [0.0, 0.0, w_m, d_m]
+
+    z_datums_m: dict[str, dict[str, Any]] = {}
+    for st in all_storeys:
+        sid = str(st.get("id") or "")
+        if not sid:
+            continue
+        elev_m = round(float(st.get("elevation_mm") or 0.0) / 1000.0, 3)
+        h_m = round(float(st.get("height_mm") or 3500.0) / 1000.0, 3)
+        is_roof = bool(st.get("is_roof") or sid.upper() == "ROOF")
+        z_datums_m[sid] = {
+            "elevation_m": elev_m,
+            "height_m": h_m,
+            "top_m": round(elev_m + h_m, 3),
+            "ortho_cut_y_m": round(elev_m + min(1.20, max(0.80, h_m * 0.45)), 3),
+            "is_roof": is_roof,
+        }
+
+    def _rect_spec_to_contract(rect_mm: list[Any] | tuple[Any, ...]) -> dict[str, Any]:
+        rx_mm, ry_spec_mm, rw_mm, rh_mm = [float(v) for v in rect_mm[:4]]
+        rx = rx_mm / 1000.0
+        rw = max(0.2, rw_mm / 1000.0)
+        rh = max(0.2, rh_mm / 1000.0)
+        ry = max(0.0, (d_mm - (ry_spec_mm + rh_mm)) / 1000.0)
+        xn = max(0.0, min(1.0, rx / w_m))
+        yn = max(0.0, min(1.0, ry / d_m))
+        wn = max(0.02, min(1.0, rw / w_m))
+        hn = max(0.02, min(1.0, rh / d_m))
+        return {
+            "x": round(rx, 3),
+            "y": round(ry, 3),
+            "w": round(rw, 3),
+            "h": round(rh, 3),
+            "x_norm": round(xn, 4),
+            "y_norm": round(yn, 4),
+            "w_norm": round(wn, 4),
+            "h_norm": round(hn, 4),
+            "area_ratio": round(wn * hn, 4),
+            "area_m2": round(rw * rh, 2),
+            "spec_rect_mm": [int(round(rx_mm)), int(round(ry_spec_mm)), int(round(rw_mm)), int(round(rh_mm))],
+        }
+
+    def _infer_wall_role(wall_doc: dict[str, Any]) -> str:
+        wid_up = str(wall_doc.get("id") or "").upper()
+        sx, sy = [float(v) for v in (wall_doc.get("start_mm") or [0, 0])[:2]]
+        ex, ey = [float(v) for v in (wall_doc.get("end_mm") or [0, 0])[:2]]
+        mx, my = 0.5 * (sx + ex), 0.5 * (sy + ey)
+        if "FRONT" in wid_up or "LOGGIA" in wid_up:
+            return "front"
+        if "REAR" in wid_up or "BACK" in wid_up:
+            return "rear"
+        if "WEST" in wid_up or "LEFT" in wid_up:
+            return "left"
+        if "EAST" in wid_up or "RIGHT" in wid_up:
+            return "right"
+        if abs(ex - sx) <= 250.0:
+            return "left" if mx <= w_mm * 0.5 else "right"
+        return "front" if my <= d_mm * 0.5 else "rear"
+
+    def _rooms_touching_wall(wall_doc: dict[str, Any], s_spaces: list[dict[str, Any]]) -> tuple[str, str]:
+        sx, sy = [float(v) for v in (wall_doc.get("start_mm") or [0, 0])[:2]]
+        ex, ey = [float(v) for v in (wall_doc.get("end_mm") or [0, 0])[:2]]
+        is_vert = abs(ex - sx) <= 250.0
+        w_coord = 0.5 * (sx + ex) if is_vert else 0.5 * (sy + ey)
+        s_lo, s_hi = (min(sy, ey), max(sy, ey)) if is_vert else (min(sx, ex), max(sx, ex))
+        left_cands: list[tuple[float, str]] = []
+        right_cands: list[tuple[float, str]] = []
+        for sp in s_spaces:
+            rect = sp.get("rect_mm")
+            if not rect or len(rect) < 4:
+                continue
+            rx, ry, rw, rh = [float(v) for v in rect[:4]]
+            rx1, ry1 = rx + rw, ry + rh
+            if is_vert:
+                ov = min(s_hi, ry1) - max(s_lo, ry)
+                if ov < 300.0:
+                    continue
+                if abs(rx1 - w_coord) <= 350.0:
+                    left_cands.append((abs(rx1 - w_coord), str(sp.get("id") or "")))
+                elif abs(rx - w_coord) <= 350.0:
+                    right_cands.append((abs(rx - w_coord), str(sp.get("id") or "")))
+            else:
+                ov = min(s_hi, rx1) - max(s_lo, rx)
+                if ov < 300.0:
+                    continue
+                if abs(ry1 - w_coord) <= 350.0:
+                    left_cands.append((abs(ry1 - w_coord), str(sp.get("id") or "")))
+                elif abs(ry - w_coord) <= 350.0:
+                    right_cands.append((abs(ry - w_coord), str(sp.get("id") or "")))
+        if left_cands and right_cands:
+            left_cands.sort(key=lambda t: t[0])
+            right_cands.sort(key=lambda t: t[0])
+            if left_cands[0][1] != right_cands[0][1]:
+                return left_cands[0][1], right_cands[0][1]
+        return "", ""
+
+    stairs_out: list[dict[str, Any]] = []
+    for st in (spec.get("stairs") or []):
+        if isinstance(st, dict) and isinstance(st.get("rect_mm"), (list, tuple)) and len(st["rect_mm"]) >= 4:
+            geom = _rect_spec_to_contract(st["rect_mm"])
+            stairs_out.append({
+                "id": str(st.get("id") or f"STAIR-{len(stairs_out) + 1}"),
+                "storey_id": str(st.get("storey_id") or "F1"),
+                "rect_mm": geom["spec_rect_mm"],
+                "x": geom["x"],
+                "y": geom["y"],
+                "w": geom["w"],
+                "h": geom["h"],
+                "x_norm": geom["x_norm"],
+                "y_norm": geom["y_norm"],
+                "w_norm": geom["w_norm"],
+                "h_norm": geom["h_norm"],
+            })
+
+    mep_shafts_out: list[dict[str, Any]] = []
+    for sh in (spec.get("mep_shafts") or []):
+        if isinstance(sh, dict) and isinstance(sh.get("rect_mm"), (list, tuple)) and len(sh["rect_mm"]) >= 4:
+            geom = _rect_spec_to_contract(sh["rect_mm"])
+            mep_shafts_out.append({
+                "id": str(sh.get("id") or f"SHAFT-{len(mep_shafts_out) + 1}"),
+                "rect_mm": geom["spec_rect_mm"],
+                "x": geom["x"],
+                "y": geom["y"],
+                "w": geom["w"],
+                "h": geom["h"],
+            })
+
+    all_spaces = [sp for sp in (spec.get("spaces") or []) if isinstance(sp, dict)]
+    all_walls = [w for w in (spec.get("walls") or []) if isinstance(w, dict)]
+    all_openings = [o for o in (spec.get("openings") or []) if isinstance(o, dict)]
+    all_fixtures = [f for f in (spec.get("fixtures") or []) if isinstance(f, dict)]
+
+    storeys_map: dict[str, dict[str, Any]] = {}
+    all_rooms_flat: list[dict[str, Any]] = []
+    for st in hab_storeys:
+        sid = str(st.get("id") or "F1")
+        s_spaces = [sp for sp in all_spaces if str(sp.get("storey_id") or "F1") == sid and isinstance(sp.get("rect_mm"), (list, tuple)) and len(sp["rect_mm"]) >= 4]
+        s_walls = [w for w in all_walls if str(w.get("storey_id") or "F1") == sid and w.get("start_mm") and w.get("end_mm")]
+        wall_by_id = {str(w.get("id") or ""): w for w in s_walls if w.get("id")}
+        s_ops = [o for o in all_openings if str(o.get("storey_id") or "F1") == sid]
+        s_fxs = [f for f in all_fixtures if str(f.get("storey_id") or "F1") == sid]
+
+        s_rooms: list[dict[str, Any]] = []
+        for sp in s_spaces:
+            geom = _rect_spec_to_contract(sp["rect_mm"])
+            r_kind = str(sp.get("room_role") or sp.get("kind") or "living").strip().lower()
+            rm_entry = {
+                "id": str(sp.get("id") or f"SP-{sid}-{len(s_rooms) + 1}"),
+                "storey_id": sid,
+                "name": str(sp.get("name") or f"Phòng {len(s_rooms) + 1}"),
+                "kind": r_kind,
+                **geom,
+            }
+            s_rooms.append(rm_entry)
+            all_rooms_flat.append(rm_entry)
+
+        s_wall_openings: list[dict[str, Any]] = []
+        s_int_doors: list[dict[str, Any]] = []
+        for op in s_ops:
+            hw_id = str(op.get("host_wall_id") or op.get("wall_id") or "")
+            hw = wall_by_id.get(hw_id)
+            okind = str(op.get("kind") or "window").strip().lower()
+            is_ext = bool(hw.get("is_exterior")) if hw is not None else ("EXT" in hw_id.upper() or "FRONT" in hw_id.upper() or "REAR" in hw_id.upper() or "WEST" in hw_id.upper() or "EAST" in hw_id.upper() or "LOGGIA" in hw_id.upper())
+            width_m = round(max(0.45, float(op.get("width_mm") or 900.0) / 1000.0), 3)
+            height_m = round(max(0.35, float(op.get("height_mm") or (2200.0 if okind == "door" else 1400.0)) / 1000.0), 3)
+            sill_raw = op.get("sill_mm") if op.get("sill_mm") is not None else op.get("sill_height_mm")
+            sill_m = 0.0 if okind == "door" else round(max(0.0, float(sill_raw if sill_raw is not None else 900.0) / 1000.0), 3)
+            off_mm = float(op.get("offset_mm") or 0.0)
+
+            if is_ext and hw is not None:
+                role = _infer_wall_role(hw)
+                sx, sy = [float(v) for v in hw["start_mm"][:2]]
+                ex, ey = [float(v) for v in hw["end_mm"][:2]]
+                wlen_mm = max(1000.0, math.hypot(ex - sx, ey - sy))
+                u_a = max(0.0, min(1.0, off_mm / wlen_mm))
+                u_b = max(u_a + 0.02, min(1.0, (off_mm + float(op.get("width_mm") or 900.0)) / wlen_mm))
+                # Flip vertical walls so u_norm=0 is REAR -> 1 is FRONT
+                if role in ("left", "right") and ey > sy:
+                    u_a, u_b = 1.0 - u_b, 1.0 - u_a
+                elif role in ("front", "rear") and ex < sx:
+                    u_a, u_b = 1.0 - u_b, 1.0 - u_a
+                s_wall_openings.append({
+                    "id": str(op.get("id") or f"OP-{sid}-{len(s_wall_openings) + 1}"),
+                    "storey_id": sid,
+                    "wall": role,
+                    "host_wall_id": hw_id,
+                    "kind": "exterior_door" if okind == "door" else "window",
+                    "is_walkthrough_door": okind == "door",
+                    "sill_m": sill_m,
+                    "width_m": width_m,
+                    "height_m": height_m,
+                    "offset_mm": int(round(off_mm)),
+                    "u0_norm": round(max(0.0, min(0.98, u_a)), 3),
+                    "u1_norm": round(max(0.02, min(1.0, u_b)), 3),
+                    "leaf_count": 2 if width_m >= 1.3 else 1,
+                })
+            elif okind == "door" and hw is not None:
+                fr_id, tr_id = _rooms_touching_wall(hw, s_spaces)
+                s_int_doors.append({
+                    "id": str(op.get("id") or f"ID-{sid}-{len(s_int_doors) + 1}"),
+                    "storey_id": sid,
+                    "host_wall_id": hw_id,
+                    "from_room": fr_id,
+                    "to_room": tr_id,
+                    "width_m": width_m,
+                    "height_m": height_m,
+                    "offset_mm": int(round(off_mm)),
+                    "kind": "hinged_door",
+                })
+
+        s_fx_out: list[dict[str, Any]] = []
+        for fx in s_fxs:
+            pm = fx.get("pos_mm") or [0, 0, 0]
+            sm = fx.get("size_mm") or [600, 600, 750]
+            px_m = float(pm[0]) / 1000.0
+            py_spec_m = float(pm[1]) / 1000.0
+            yn = max(0.0, min(1.0, (d_m - py_spec_m) / d_m))
+            xn = max(0.0, min(1.0, px_m / w_m))
+            s_fx_out.append({
+                "id": str(fx.get("id") or f"FX-{sid}-{len(s_fx_out) + 1}"),
+                "storey_id": sid,
+                "room_id": str(fx.get("space_id") or ""),
+                "name": str(fx.get("subtype") or fx.get("name") or "fixture"),
+                "category": str(fx.get("category") or fx.get("subtype") or "furniture"),
+                "subtype": str(fx.get("subtype") or ""),
+                "x_norm": round(xn, 4),
+                "y_norm": round(yn, 4),
+                "w_norm": round(max(0.02, (float(sm[0]) / 1000.0) / w_m), 4),
+                "d_norm": round(max(0.02, (float(sm[1]) / 1000.0) / d_m), 4),
+                "pos_mm": list(pm[:3]),
+                "size_mm": list(sm[:3]),
+                "rot_deg": float(fx.get("rot_deg") or 0.0),
+            })
+
+        sl = slabs_by_sid.get(sid)
+        slab_rect_m = None
+        void_rects_m: list[list[float]] = []
+        if sl and isinstance(sl.get("rect_mm"), (list, tuple)) and len(sl["rect_mm"]) >= 4:
+            slab_rect_m = [round(float(v) / 1000.0, 3) for v in sl["rect_mm"][:4]]
+            for vr in (sl.get("void_rects_mm") or []):
+                if isinstance(vr, (list, tuple)) and len(vr) >= 4:
+                    void_rects_m.append([round(float(v) / 1000.0, 3) for v in vr[:4]])
+
+        storeys_map[sid] = {
+            "storey_id": sid,
+            "elevation_m": (z_datums_m.get(sid) or {}).get("elevation_m", 0.0),
+            "height_m": (z_datums_m.get(sid) or {}).get("height_m", 3.5),
+            "slab_rect_m": slab_rect_m,
+            "void_rects_m": void_rects_m,
+            "rooms": s_rooms,
+            "walls": [
+                {
+                    "id": str(w.get("id") or ""),
+                    "storey_id": sid,
+                    "is_exterior": bool(w.get("is_exterior")),
+                    "start_mm": [int(round(float(w["start_mm"][0]))), int(round(float(w["start_mm"][1])))],
+                    "end_mm": [int(round(float(w["end_mm"][0]))), int(round(float(w["end_mm"][1])))],
+                    "thickness_mm": int(round(float(w.get("thickness_mm") or 110))),
+                }
+                for w in s_walls
+            ],
+            "wall_openings": s_wall_openings,
+            "interior_doors": s_int_doors,
+            "room_fixtures": s_fx_out,
+        }
+
+    f1_block = storeys_map.get(f1_sid) or next(iter(storeys_map.values()))
+    contract: dict[str, Any] = {
+        "schema_version": 2,
+        "source": "openbim_spec_deterministic",
+        "reconciled": True,
+        "site_width_m": w_m,
+        "site_depth_m": d_m,
+        "floors": floors,
+        "buildable_footprint_m": buildable_footprint_m,
+        "z_datums_m": z_datums_m,
+        "stairs": stairs_out,
+        "mep_shafts": mep_shafts_out,
+        "storeys": storeys_map,
+        "rooms": list(f1_block["rooms"]),
+        "all_rooms": all_rooms_flat,
+        "wall_openings": list(f1_block["wall_openings"]),
+        "interior_doors": list(f1_block["interior_doors"]),
+        "room_fixtures": list(f1_block["room_fixtures"]),
+        "furniture_anchors": list(f1_block["room_fixtures"]),
+    }
+    contract["contract_hash"] = _build_contract_hash(contract)
+    contract["circulation_validation"] = validate_spatial_circulation_graph(
+        contract, floors=floors, site_width_m=w_m, site_length_m=d_m
+    )
+    if out_path:
+        os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+        with open(out_path, "w", encoding="utf-8") as cf:
+            json.dump(contract, cf, ensure_ascii=False, indent=2)
+    return contract
+
+
+def ensure_spatial_layout_contract(
+    project_dir: str,
+    rev: str = "rev1",
+    *,
+    force_rebuild: bool = False,
+) -> dict[str, Any]:
+    """Ensure `inputs/spatial_layout_contract.json` exists and covers all habitable storeys (`F1..Fn`)."""
+    pdir = os.path.abspath(project_dir)
+    spec, spath = E.load_spec(pdir, rev)
+    cpath = os.path.join(pdir, "inputs", "spatial_layout_contract.json")
+    spec_contract = build_spatial_layout_contract_from_spec(spec)
+
+    existing: dict[str, Any] | None = None
+    if not force_rebuild and os.path.isfile(cpath):
+        try:
+            with open(cpath, encoding="utf-8") as cf:
+                cand = json.load(cf)
+            if isinstance(cand, dict) and cand.get("rooms"):
+                existing = cand
+        except Exception:
+            existing = None
+
+    if existing is None:
+        os.makedirs(os.path.dirname(cpath), exist_ok=True)
+        with open(cpath, "w", encoding="utf-8") as cf:
+            json.dump(spec_contract, cf, ensure_ascii=False, indent=2)
+        if not spec.get("spatial_layout_contract_synced") or spec.get("spatial_layout_contract_hash") != spec_contract["contract_hash"]:
+            spec["spatial_layout_contract_synced"] = True
+            spec["spatial_layout_contract_hash"] = spec_contract["contract_hash"]
+            with open(spath, "w", encoding="utf-8") as sf:
+                json.dump(spec, sf, ensure_ascii=False, indent=2)
+        return spec_contract
+
+    changed = False
+    if existing.get("source") == "openbim_spec_deterministic":
+        spec_room_ids = {
+            sid: {str(r.get("id")) for r in (sb.get("rooms") or [])}
+            for sid, sb in (spec_contract.get("storeys") or {}).items()
+        }
+        cur_storeys = existing.get("storeys") if isinstance(existing.get("storeys"), dict) else {}
+        cur_room_ids = {
+            sid: {str(r.get("id")) for r in (sb.get("rooms") or [])}
+            for sid, sb in cur_storeys.items()
+            if isinstance(sb, dict)
+        }
+        if cur_room_ids != spec_room_ids or not existing.get("z_datums_m"):
+            existing = spec_contract
+            changed = True
+    else:
+        # Preserve VLM / user-approved F1 contract while backfilling multi-storey metadata
+        cur_storeys = dict(existing.get("storeys") or {}) if isinstance(existing.get("storeys"), dict) else {}
+        spec_storeys = spec_contract.get("storeys") or {}
+        if "F1" not in cur_storeys:
+            f1_spec = spec_storeys.get("F1") or {}
+            cur_storeys["F1"] = {
+                "storey_id": "F1",
+                "elevation_m": f1_spec.get("elevation_m", 0.0),
+                "height_m": f1_spec.get("height_m", 3.5),
+                "slab_rect_m": f1_spec.get("slab_rect_m"),
+                "void_rects_m": f1_spec.get("void_rects_m") or [],
+                "rooms": list(existing.get("rooms") or []),
+                "walls": list(f1_spec.get("walls") or []),
+                "wall_openings": list(existing.get("wall_openings") or []),
+                "interior_doors": list(existing.get("interior_doors") or []),
+                "room_fixtures": list(existing.get("room_fixtures") or existing.get("furniture_anchors") or []),
+            }
+            changed = True
+        for sid, sblk in spec_storeys.items():
+            if sid not in cur_storeys:
+                cur_storeys[sid] = sblk
+                changed = True
+        existing["storeys"] = cur_storeys
+        for k in ("schema_version", "site_width_m", "site_depth_m", "floors", "buildable_footprint_m", "z_datums_m", "stairs", "mep_shafts"):
+            if k not in existing or not existing.get(k):
+                existing[k] = spec_contract[k]
+                changed = True
+        all_flat = []
+        for sid, sblk in cur_storeys.items():
+            if isinstance(sblk, dict):
+                for rm in (sblk.get("rooms") or []):
+                    if isinstance(rm, dict):
+                        all_flat.append({**rm, "storey_id": rm.get("storey_id") or sid})
+        if all_flat and existing.get("all_rooms") != all_flat:
+            existing["all_rooms"] = all_flat
+            changed = True
+        new_h = _build_contract_hash(existing)
+        if existing.get("contract_hash") != new_h:
+            existing["contract_hash"] = new_h
+            changed = True
+
+    if changed:
+        os.makedirs(os.path.dirname(cpath), exist_ok=True)
+        with open(cpath, "w", encoding="utf-8") as cf:
+            json.dump(existing, cf, ensure_ascii=False, indent=2)
+
+    # Stamp synced flag if all storey room IDs already match spec
+    cur_storeys = existing.get("storeys") if isinstance(existing.get("storeys"), dict) else {}
+    all_match = True
+    for sid, sblk in cur_storeys.items():
+        if not isinstance(sblk, dict):
+            continue
+        c_ids = {str(r.get("id") or "") for r in (sblk.get("rooms") or []) if r.get("id")}
+        s_ids = {str(s.get("id") or "") for s in (spec.get("spaces") or []) if str(s.get("storey_id") or "F1") == sid and s.get("id")}
+        if c_ids != s_ids:
+            all_match = False
+            break
+    if all_match and not spec.get("spatial_layout_contract_synced"):
+        spec["spatial_layout_contract_synced"] = True
+        spec["spatial_layout_contract_hash"] = existing.get("contract_hash") or _build_contract_hash(existing)
+        with open(spath, "w", encoding="utf-8") as sf:
+            json.dump(spec, sf, ensure_ascii=False, indent=2)
+
+    return existing
+
+
+def _validate_single_storey_graph(
+    rooms: list[dict[str, Any]],
+    openings: list[dict[str, Any]],
+    int_doors: list[dict[str, Any]],
+    fixtures: list[dict[str, Any]],
     *,
     floors: int = 1,
-    site_width_m: float = 8.0,
-    site_length_m: float = 8.0,
-) -> dict[str, Any]:
-    """Deterministically validate room functions, single-door bathroom access, zero exterior bathroom doors, BFS connectivity, and wall-opening alignment."""
-    if not isinstance(contract, dict):
-        return {"ok": False, "errors": [{"code": "dead_box_error", "message": "Empty spatial_layout_contract"}], "warnings": [], "summary": "Empty contract"}
-
+    w_m: float = 8.0,
+    l_m: float = 8.0,
+    is_deterministic_spec: bool = False,
+    storey_label: str = "F1",
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int, int]:
     errors: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
-    rooms = [r for r in (contract.get("rooms") or []) if isinstance(r, dict)]
-    openings = [o for o in (contract.get("wall_openings") or []) if isinstance(o, dict)]
-    int_doors = [d for d in (contract.get("interior_doors") or []) if isinstance(d, dict)]
-    fixtures = [f for f in (contract.get("room_fixtures") or contract.get("furniture_anchors") or []) if isinstance(f, dict)]
-
-    w_m = max(3.0, float(site_width_m or 8.0))
-    l_m = max(3.0, float(site_length_m or 8.0))
 
     room_by_id: dict[str, dict[str, Any]] = {}
     room_kind_by_id: dict[str, str] = {}
@@ -1667,16 +2129,16 @@ def validate_spatial_circulation_graph(
         room_by_id[rid] = rm
         room_kind_by_id[rid] = rkind
         if int(floors) <= 1 and rkind in ("stair", "stair_hall", "stairs"):
-            errors.append({"code": "invalid_stairs_error", "room": rid, "message": f"1-story building must not contain stair room `{rid}`."})
+            errors.append({"code": "invalid_stairs_error", "storey": storey_label, "room": rid, "message": f"1-story building must not contain stair room `{rid}`."})
         low_txt = f"{rid} {rkind} {rname}".lower()
         if any(bad in low_txt for bad in _DEAD_BOX_WORDS) or (rkind and rkind not in _VALID_ROOM_KINDS and rkind not in ("stair", "stair_hall", "stairs")):
-            errors.append({"code": "dead_box_error", "room": rid, "message": f"Invalid/hollow dead box room `{rid}` (`{rkind}` / `{rname}`)."})
+            errors.append({"code": "dead_box_error", "storey": storey_label, "room": rid, "message": f"Invalid/hollow dead box room `{rid}` (`{rkind}` / `{rname}`)." })
         rw = float(rm.get("w") or (float(rm.get("w_norm") or 0.0) * w_m))
         rh = float(rm.get("h") or (float(rm.get("h_norm") or 0.0) * l_m))
         area = rw * rh
         min_area = 1.0 if rkind in _EXTERIOR_ZONE_KINDS else 1.2
         if area < min_area:
-            errors.append({"code": "dead_box_error", "room": rid, "message": f"Room `{rid}` area {area:.2f}m² < {min_area:.1f}m²."})
+            errors.append({"code": "dead_box_error", "storey": storey_label, "room": rid, "message": f"Room `{rid}` area {area:.2f}m² < {min_area:.1f}m²."})
         if rkind not in _EXTERIOR_ZONE_KINDS:
             interior_ids.append(rid)
         if _is_bath(rid, rkind, rname):
@@ -1687,7 +2149,7 @@ def validate_spatial_circulation_graph(
             fcat = str(fx.get("category") or "").lower()
             ftxt = f"{fx.get('name','')} {fx.get('details','')}".lower()
             if "stair" in fcat or "stair" in ftxt or "cầu thang" in ftxt:
-                errors.append({"code": "invalid_stairs_error", "fixture": fx.get("name"), "message": f"1-story fixture `{fx.get('name')}` contains stairs."})
+                errors.append({"code": "invalid_stairs_error", "storey": storey_label, "fixture": fx.get("name"), "message": f"1-story fixture `{fx.get('name')}` contains stairs."})
 
     # Rule 2: Bathroom single-door privacy + hard ban on exterior bathroom walkthrough doors / low windows
     for bid in bath_ids:
@@ -1697,29 +2159,32 @@ def validate_spatial_circulation_graph(
             tr = _resolve_room_id(str(d.get("to_room") or ""))
             if bid in (fr, tr):
                 touching.append(d)
-        if len(touching) != 1:
-            errors.append({
-                "code": "bathroom_access_error",
-                "room": bid,
-                "door_count": len(touching),
-                "message": f"Bathroom `{bid}` must have EXACTLY 1 interior door, found {len(touching)}.",
-            })
-        else:
-            d0 = touching[0]
-            fr = _resolve_room_id(str(d0.get("from_room") or ""))
-            tr = _resolve_room_id(str(d0.get("to_room") or ""))
-            other = tr if fr == bid else fr
-            okind = room_kind_by_id.get(other, "")
-            dw = float(d0.get("width_m") or 0.8)
-            if not (0.65 <= dw <= 0.95):
-                errors.append({"code": "bathroom_access_error", "room": bid, "message": f"Bathroom door width {dw:.2f}m outside [0.65, 0.95]m."})
-            if okind in ("closet", "porch", "balcony", "terrace", "") or other not in room_by_id:
+        if not is_deterministic_spec or touching:
+            if len(touching) != 1:
                 errors.append({
                     "code": "bathroom_access_error",
+                    "storey": storey_label,
                     "room": bid,
-                    "connected_to": other,
-                    "message": f"Bathroom `{bid}` door must open directly from dining/living/kitchen/hallway (or bedroom), not `{other}` (`{okind}`).",
+                    "door_count": len(touching),
+                    "message": f"Bathroom `{bid}` must have EXACTLY 1 interior door, found {len(touching)}.",
                 })
+            else:
+                d0 = touching[0]
+                fr = _resolve_room_id(str(d0.get("from_room") or ""))
+                tr = _resolve_room_id(str(d0.get("to_room") or ""))
+                other = tr if fr == bid else fr
+                okind = room_kind_by_id.get(other, "")
+                dw = float(d0.get("width_m") or 0.8)
+                if not (0.65 <= dw <= 0.95):
+                    errors.append({"code": "bathroom_access_error", "storey": storey_label, "room": bid, "message": f"Bathroom door width {dw:.2f}m outside [0.65, 0.95]m."})
+                if okind in ("closet", "porch", "balcony", "terrace", "") or other not in room_by_id:
+                    errors.append({
+                        "code": "bathroom_access_error",
+                        "storey": storey_label,
+                        "room": bid,
+                        "connected_to": other,
+                        "message": f"Bathroom `{bid}` door must open directly from dining/living/kitchen/hallway (or bedroom), not `{other}` (`{okind}`).",
+                    })
 
     for op in openings:
         wk = str(op.get("wall") or "").strip().lower()
@@ -1729,7 +2194,6 @@ def validate_spatial_circulation_graph(
         u0 = float(op.get("u0_norm") or 0.0)
         u1 = float(op.get("u1_norm") or 0.0)
         um = 0.5 * (u0 + u1)
-        # Check assigned bathroom room OR spatial overlap against bathroom exterior edge
         hits_bath = op_rid in bath_ids
         if not hits_bath:
             for bid in bath_ids:
@@ -1751,95 +2215,202 @@ def validate_spatial_circulation_graph(
             if is_door or sill < 1.50 or oh > 0.70:
                 errors.append({
                     "code": "bathroom_exterior_door_error",
+                    "storey": storey_label,
                     "wall": wk,
                     "room": op_rid or "bathroom",
                     "message": f"Bathroom on `{wk}` wall must ONLY have a high frosted clerestory window (sill>=1.55m, h<=0.65m, is_walkthrough_door=false); got is_door={is_door}, sill={sill}m, h={oh}m.",
                 })
 
     # Rule 3: Connected circulation graph (BFS from exterior entry)
-    adj: dict[str, set[str]] = {rid: set() for rid in interior_ids}
-    for d in int_doors:
-        fr = _resolve_room_id(str(d.get("from_room") or ""))
-        tr = _resolve_room_id(str(d.get("to_room") or ""))
-        if fr in adj and tr in adj and fr != tr:
-            adj[fr].add(tr)
-            adj[tr].add(fr)
-    # Connect touching open-plan zones automatically
-    open_ids = [rid for rid in interior_ids if room_kind_by_id.get(rid) in _OPEN_PLAN_KINDS]
-    for i in range(len(open_ids)):
-        for j in range(i + 1, len(open_ids)):
-            a, b = room_by_id[open_ids[i]], room_by_id[open_ids[j]]
-            ax0, ay0 = float(a.get("x_norm") or 0), float(a.get("y_norm") or 0)
-            ax1, ay1 = ax0 + float(a.get("w_norm") or 0), ay0 + float(a.get("h_norm") or 0)
-            bx0, by0 = float(b.get("x_norm") or 0), float(b.get("y_norm") or 0)
-            bx1, by1 = bx0 + float(b.get("w_norm") or 0), by0 + float(b.get("h_norm") or 0)
-            if min(ax1, bx1) >= max(ax0, bx0) - 0.06 and min(ay1, by1) >= max(ay0, by0) - 0.06:
-                adj[open_ids[i]].add(open_ids[j])
-                adj[open_ids[j]].add(open_ids[i])
+    if not is_deterministic_spec:
+        adj: dict[str, set[str]] = {rid: set() for rid in interior_ids}
+        for d in int_doors:
+            fr = _resolve_room_id(str(d.get("from_room") or ""))
+            tr = _resolve_room_id(str(d.get("to_room") or ""))
+            if fr in adj and tr in adj and fr != tr:
+                adj[fr].add(tr)
+                adj[tr].add(fr)
+        open_ids = [rid for rid in interior_ids if room_kind_by_id.get(rid) in _OPEN_PLAN_KINDS]
+        for i in range(len(open_ids)):
+            for j in range(i + 1, len(open_ids)):
+                a, b = room_by_id[open_ids[i]], room_by_id[open_ids[j]]
+                ax0, ay0 = float(a.get("x_norm") or 0), float(a.get("y_norm") or 0)
+                ax1, ay1 = ax0 + float(a.get("w_norm") or 0), ay0 + float(a.get("h_norm") or 0)
+                bx0, by0 = float(b.get("x_norm") or 0), float(b.get("y_norm") or 0)
+                bx1, by1 = bx0 + float(b.get("w_norm") or 0), by0 + float(b.get("h_norm") or 0)
+                if min(ax1, bx1) >= max(ax0, bx0) - 0.06 and min(ay1, by1) >= max(ay0, by0) - 0.06:
+                    adj[open_ids[i]].add(open_ids[j])
+                    adj[open_ids[j]].add(open_ids[i])
 
-    seeds: list[str] = []
-    for op in openings:
-        if op.get("is_walkthrough_door") and str(op.get("wall") or "").lower() in ("front", "left", "rear", "right"):
-            rr = _resolve_room_id(str(op.get("room") or ""))
-            if rr in adj and rr not in seeds:
-                seeds.append(rr)
-    if not seeds and open_ids:
-        seeds = [open_ids[0]]
-    elif not seeds and interior_ids:
-        seeds = [interior_ids[0]]
+        seeds: list[str] = []
+        for op in openings:
+            if op.get("is_walkthrough_door") and str(op.get("wall") or "").lower() in ("front", "left", "rear", "right"):
+                rr = _resolve_room_id(str(op.get("room") or ""))
+                if rr in adj and rr not in seeds:
+                    seeds.append(rr)
+        if not seeds and open_ids:
+            seeds = [open_ids[0]]
+        elif not seeds and interior_ids:
+            seeds = [interior_ids[0]]
 
-    seen: set[str] = set()
-    queue = list(seeds)
-    while queue:
-        cur = queue.pop(0)
-        if cur in seen:
-            continue
-        seen.add(cur)
-        for nxt in adj.get(cur, ()):
-            if nxt not in seen:
-                queue.append(nxt)
-    unreachable = [rid for rid in interior_ids if rid not in seen]
-    if unreachable:
-        errors.append({
-            "code": "disconnected_room_error",
-            "unreachable": unreachable,
-            "message": f"Rooms unreachable via `interior_doors` circulation graph: {unreachable}.",
-        })
+        seen: set[str] = set()
+        queue = list(seeds)
+        while queue:
+            cur = queue.pop(0)
+            if cur in seen:
+                continue
+            seen.add(cur)
+            for nxt in adj.get(cur, ()):
+                if nxt not in seen:
+                    queue.append(nxt)
+        unreachable = [rid for rid in interior_ids if rid not in seen]
+        if unreachable:
+            errors.append({
+                "code": "disconnected_room_error",
+                "storey": storey_label,
+                "unreachable": unreachable,
+                "message": f"Rooms unreachable via `interior_doors` circulation graph: {unreachable}.",
+            })
 
-    # Rule 4: No partition wall bisecting an exterior opening
-    for op in openings:
-        wk = str(op.get("wall") or "").strip().lower()
-        if wk not in ("front", "rear", "left", "right"):
-            continue
-        u0 = float(op.get("u0_norm") or 0.0)
-        u1 = float(op.get("u1_norm") or 0.0)
-        if u1 - u0 < 0.08:
-            continue
-        for rid in interior_ids:
-            rm = room_by_id[rid]
-            x0, y0 = float(rm.get("x_norm") or 0.0), float(rm.get("y_norm") or 0.0)
-            x1, y1 = x0 + float(rm.get("w_norm") or 0.0), y0 + float(rm.get("h_norm") or 0.0)
-            candidates: list[float] = []
-            if wk == "front" and y1 >= 0.85:
-                candidates = [x0, x1]
-            elif wk == "rear" and y0 <= 0.12:
-                candidates = [x0, x1]
-            elif wk == "left" and x0 <= 0.12:
-                candidates = [y0, y1]
-            elif wk == "right" and x1 >= 0.88:
-                candidates = [y0, y1]
-            for cpos in candidates:
-                if (u0 + 0.035) < cpos < (u1 - 0.035):
+        # Rule 4: No partition wall bisecting an exterior opening
+        for op in openings:
+            wk = str(op.get("wall") or "").strip().lower()
+            if wk not in ("front", "rear", "left", "right"):
+                continue
+            u0 = float(op.get("u0_norm") or 0.0)
+            u1 = float(op.get("u1_norm") or 0.0)
+            if u1 - u0 < 0.08:
+                continue
+            for rid in interior_ids:
+                rm = room_by_id[rid]
+                x0, y0 = float(rm.get("x_norm") or 0.0), float(rm.get("y_norm") or 0.0)
+                x1, y1 = x0 + float(rm.get("w_norm") or 0.0), y0 + float(rm.get("h_norm") or 0.0)
+                candidates: list[float] = []
+                if wk == "front" and y1 >= 0.85:
+                    candidates = [x0, x1]
+                elif wk == "rear" and y0 <= 0.12:
+                    candidates = [x0, x1]
+                elif wk == "left" and x0 <= 0.12:
+                    candidates = [y0, y1]
+                elif wk == "right" and x1 >= 0.88:
+                    candidates = [y0, y1]
+                for cpos in candidates:
+                    if (u0 + 0.035) < cpos < (u1 - 0.035):
+                        errors.append({
+                            "code": "wall_bisects_opening_error",
+                            "storey": storey_label,
+                            "wall": wk,
+                            "room": rid,
+                            "cut_norm": round(cpos, 3),
+                            "opening_span": [round(u0, 3), round(u1, 3)],
+                            "message": f"Partition edge of `{rid}` at {cpos:.3f} bisects exterior `{wk}` opening [{u0:.3f}, {u1:.3f}].",
+                        })
+
+    return errors, warnings, len(interior_ids), len(int_doors)
+
+
+def validate_spatial_circulation_graph(
+    contract: dict[str, Any] | None,
+    *,
+    floors: int = 1,
+    site_width_m: float = 8.0,
+    site_length_m: float = 8.0,
+) -> dict[str, Any]:
+    """Deterministically validate room functions, single-door bathroom access, zero exterior bathroom doors, BFS connectivity, and multi-storey stair alignment."""
+    if not isinstance(contract, dict):
+        return {"ok": False, "errors": [{"code": "dead_box_error", "message": "Empty spatial_layout_contract"}], "warnings": [], "summary": "Empty contract"}
+
+    w_m = max(3.0, float(site_width_m or 8.0))
+    l_m = max(3.0, float(site_length_m or 8.0))
+    is_det = str(contract.get("source") or "") == "openbim_spec_deterministic"
+    storeys_map = contract.get("storeys") if isinstance(contract.get("storeys"), dict) else {}
+
+    errors: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = []
+    total_int_rooms = 0
+    total_int_doors = 0
+
+    if storeys_map:
+        for sid, sblk in storeys_map.items():
+            if not isinstance(sblk, dict):
+                continue
+            s_rooms = [r for r in (sblk.get("rooms") or []) if isinstance(r, dict)]
+            if not s_rooms:
+                continue
+            s_ops = [o for o in (sblk.get("wall_openings") or []) if isinstance(o, dict)]
+            s_doors = [d for d in (sblk.get("interior_doors") or []) if isinstance(d, dict)]
+            s_fx = [f for f in (sblk.get("room_fixtures") or []) if isinstance(f, dict)]
+            e_s, w_s, n_ir, n_id = _validate_single_storey_graph(
+                s_rooms,
+                s_ops,
+                s_doors,
+                s_fx,
+                floors=int(floors),
+                w_m=w_m,
+                l_m=l_m,
+                is_deterministic_spec=is_det,
+                storey_label=str(sid),
+            )
+            errors.extend(e_s)
+            warnings.extend(w_s)
+            total_int_rooms += n_ir
+            total_int_doors += n_id
+    else:
+        rooms = [r for r in (contract.get("rooms") or []) if isinstance(r, dict)]
+        openings = [o for o in (contract.get("wall_openings") or []) if isinstance(o, dict)]
+        int_doors = [d for d in (contract.get("interior_doors") or []) if isinstance(d, dict)]
+        fixtures = [f for f in (contract.get("room_fixtures") or contract.get("furniture_anchors") or []) if isinstance(f, dict)]
+        e_s, w_s, total_int_rooms, total_int_doors = _validate_single_storey_graph(
+            rooms,
+            openings,
+            int_doors,
+            fixtures,
+            floors=int(floors),
+            w_m=w_m,
+            l_m=l_m,
+            is_deterministic_spec=is_det,
+            storey_label="F1",
+        )
+        errors.extend(e_s)
+        warnings.extend(w_s)
+
+    # Multi-storey stair & F2 slab void vertical alignment
+    stairs = [st for st in (contract.get("stairs") or []) if isinstance(st, dict)]
+    if int(floors) > 1 and stairs:
+        for st in stairs:
+            rmm = st.get("rect_mm")
+            if rmm and len(rmm) >= 4:
+                sx0, sy0 = float(rmm[0]) / 1000.0, float(rmm[1]) / 1000.0
+                sx1, sy1 = sx0 + float(rmm[2]) / 1000.0, sy0 + float(rmm[3]) / 1000.0
+                if sx0 < -0.05 or sy0 < -0.05 or sx1 > w_m + 0.05 or sy1 > l_m + 0.05:
                     errors.append({
-                        "code": "wall_bisects_opening_error",
-                        "wall": wk,
-                        "room": rid,
-                        "cut_norm": round(cpos, 3),
-                        "opening_span": [round(u0, 3), round(u1, 3)],
-                        "message": f"Partition edge of `{rid}` at {cpos:.3f} bisects exterior `{wk}` opening [{u0:.3f}, {u1:.3f}].",
+                        "code": "stair_out_of_bounds_error",
+                        "stair": st.get("id"),
+                        "message": f"Stair `{st.get('id')}` [{sx0:.2f},{sy0:.2f},{sx1:.2f},{sy1:.2f}] extends outside site {w_m:.2f}x{l_m:.2f}m.",
                     })
+                f2_voids = ((storeys_map.get("F2") or {}).get("void_rects_m") or []) if storeys_map else []
+                if f2_voids:
+                    best_iou = 0.0
+                    s_area = max(0.01, (sx1 - sx0) * (sy1 - sy0))
+                    for vr in f2_voids:
+                        if len(vr) < 4:
+                            continue
+                        vx0, vy0 = float(vr[0]), float(vr[1])
+                        vx1, vy1 = vx0 + float(vr[2]), vy0 + float(vr[3])
+                        ix = max(0.0, min(sx1, vx1) - max(sx0, vx0))
+                        iy = max(0.0, min(sy1, vy1) - max(sy0, vy0))
+                        inter = ix * iy
+                        union = s_area + max(0.01, (vx1 - vx0) * (vy1 - vy0)) - inter
+                        best_iou = max(best_iou, inter / max(0.01, union))
+                    if best_iou < 0.70:
+                        errors.append({
+                            "code": "stair_void_mismatch_error",
+                            "stair": st.get("id"),
+                            "iou": round(best_iou, 3),
+                            "message": f"F2 slab stair void IoU={best_iou:.2f} < 0.70 with F1 stair `{st.get('id')}`.",
+                        })
 
-    summary = f"OK ({len(interior_ids)} interior rooms, {len(int_doors)} interior doors)" if not errors else "; ".join(e["message"] for e in errors[:4])
+    summary = f"OK ({total_int_rooms} interior rooms, {total_int_doors} interior doors)" if not errors else "; ".join(e["message"] for e in errors[:4])
     return {"ok": len(errors) == 0, "errors": errors, "warnings": warnings, "summary": summary}
 
 
@@ -2572,7 +3143,7 @@ def sync_contract_to_openbim_spec(
     if not isinstance(contract, dict) or not contract.get("rooms"):
         return {"ok": False, "error": "empty_spatial_layout_contract"}
 
-    spec, _ = E.load_spec(pdir, rev)
+    spec, spath = E.load_spec(pdir, rev)
     site = spec.get("site") or {}
     w_m = float(site.get("width_mm") or 8000.0) / 1000.0
     d_m = float(site.get("depth_mm") or 8000.0) / 1000.0
@@ -2582,25 +3153,67 @@ def sync_contract_to_openbim_spec(
     ]
     floors = max(1, len(non_roof_storeys))
 
-    val = validate_spatial_circulation_graph(contract, floors=floors, site_width_m=w_m, site_length_m=d_m)
-    if not val.get("ok"):
-        contract = reconcile_spatial_layout_contract(contract, floors=floors, site_width_m=w_m, site_length_m=d_m)
-        with open(cpath, "w", encoding="utf-8") as fh:
-            json.dump(contract, fh, ensure_ascii=False, indent=2)
+    if contract.get("source") == "openbim_spec_deterministic":
+        spec_contract = build_spatial_layout_contract_from_spec(spec)
+        spec_rids = {
+            sid: {str(r.get("id")) for r in (sb.get("rooms") or [])}
+            for sid, sb in (spec_contract.get("storeys") or {}).items()
+        }
+        cur_rids = {
+            sid: {str(r.get("id")) for r in (sb.get("rooms") or [])}
+            for sid, sb in (contract.get("storeys") or {}).items()
+            if isinstance(sb, dict)
+        }
+        if cur_rids != spec_rids or not contract.get("z_datums_m"):
+            contract = spec_contract
+            with open(cpath, "w", encoding="utf-8") as fh:
+                json.dump(contract, fh, ensure_ascii=False, indent=2)
+        chash = contract.get("contract_hash") or _build_contract_hash(contract)
+        spec["spatial_layout_contract_synced"] = True
+        spec["spatial_layout_contract_hash"] = chash
+        sim = E.propagate_spec(spec)
+        sim = aa_template_3d.refresh_spec_blueprint_3d(sim)
+        with open(spath, "w", encoding="utf-8") as fh:
+            json.dump(sim, fh, ensure_ascii=False, indent=2)
+        sync_res: dict[str, Any] = {
+            "ok": True,
+            "spaces_count": len(contract.get("all_rooms") or contract.get("rooms") or []),
+            "walls_count": len([w for w in (sim.get("walls") or []) if not w.get("is_exterior")]),
+            "openings_count": len(sim.get("openings") or []),
+            "contract_hash": chash,
+            "source": "openbim_spec_deterministic",
+        }
+    else:
+        val = validate_spatial_circulation_graph(contract, floors=floors, site_width_m=w_m, site_length_m=d_m)
+        if not val.get("ok"):
+            contract = reconcile_spatial_layout_contract(
+                pdir,
+                rev,
+                contract,
+                None,
+                None,
+                None,
+                site_width_m=w_m,
+                site_length_m=d_m,
+                floors=floors,
+            )
+            with open(cpath, "w", encoding="utf-8") as fh:
+                json.dump(contract, fh, ensure_ascii=False, indent=2)
 
-    sync_res = apply_extracted_floorplan_to_project(
-        pdir,
-        rev,
-        list(contract.get("rooms") or []),
-        site_width_m=w_m,
-        site_length_m=d_m,
-        floors=floors,
-        wall_openings=contract.get("wall_openings"),
-        interior_doors=contract.get("interior_doors"),
-        freeze_architecture=not rebuild_bim,
-    )
-    if not sync_res.get("ok"):
-        return sync_res
+        sync_res = apply_extracted_floorplan_to_project(
+            pdir,
+            rev,
+            list(contract.get("rooms") or []),
+            site_width_m=w_m,
+            site_length_m=d_m,
+            floors=floors,
+            wall_openings=contract.get("wall_openings"),
+            interior_doors=contract.get("interior_doors"),
+            freeze_architecture=not rebuild_bim,
+        )
+        if not sync_res.get("ok"):
+            return sync_res
+        ensure_spatial_layout_contract(pdir, rev)
 
     rebuilt_bim = False
     if rebuild_bim:

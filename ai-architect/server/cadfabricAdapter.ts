@@ -1971,9 +1971,10 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
 
   const glbUrl = glbRel ? buildAssetUrl(projectId, glbRel, false, projectDir) : null;
   const sovereignMetrics = readJsonSafe(path.join(projectDir, revPrefix, 'sovereign_studio', 'sovereign_metrics.json'));
+  const spatialLayoutContract = readJsonSafe(path.join(projectDir, 'inputs', 'spatial_layout_contract.json'));
   const rawFeasibility =
     readJsonSafe(path.join(projectDir, 'inputs', 'reference_feasibility_report.json')) ||
-    readJsonSafe(path.join(projectDir, 'inputs', 'spatial_layout_contract.json'))?.feasibility_report ||
+    spatialLayoutContract?.feasibility_report ||
     null;
   const rawDecision = readJsonSafe(path.join(projectDir, 'inputs', 'feasibility_decision.json')) || null;
   const feasibilityDecision =
@@ -1999,6 +2000,42 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
   const gauntletMeta = readJsonSafe(path.join(projectDir, revPrefix, 'gauntlet', 'round_01_refined', 'gauntlet_meta.json'));
   const gauntletSummary = readJsonSafe(path.join(projectDir, revPrefix, 'gauntlet', 'gauntlet_summary.json'));
   const hasSovShowcase = Boolean(findFirstExisting(projectDir, [`${revPrefix}/sovereign_studio/renders/00_showcase_6cam.png`]));
+  const collectStoreyCards = (
+    subDirs: string[],
+    re: RegExp,
+    labelPrefix: string
+  ): Array<{ storeyId: string; title: string; url: string; thumbUrl: string }> => {
+    const byStorey = new Map<string, { storeyId: string; title: string; url: string; thumbUrl: string }>();
+    for (const relDir of subDirs) {
+      const absDir = path.join(projectDir, relDir);
+      if (!fs.existsSync(absDir)) continue;
+      for (const fn of fs.readdirSync(absDir)) {
+        const m = fn.match(re);
+        if (!m) continue;
+        const sid = String(m[1]).toUpperCase();
+        if (byStorey.has(sid)) continue;
+        const rel = `${relDir}/${fn}`;
+        byStorey.set(sid, {
+          storeyId: sid,
+          title: `${labelPrefix} ${sid}`,
+          url: buildAssetUrl(projectId, rel, false, projectDir),
+          thumbUrl: buildThumbUrl(projectId, rel, 640, projectDir),
+        });
+      }
+    }
+    return [...byStorey.values()].sort((a, b) => a.storeyId.localeCompare(b.storeyId, undefined, { numeric: true }));
+  };
+  const planOrthoByStorey = collectStoreyCards(
+    [`${revPrefix}/sovereign_studio/renders`, `${revPrefix}/gauntlet/round_01_refined`],
+    /^09_plan_ortho_(F\d+)\.png$/i,
+    'Ortho 3D'
+  );
+  const plan2dByStorey = collectStoreyCards(
+    [`${revPrefix}/sovereign_studio/plans_2d`],
+    /^plan_2d_(F\d+)\.png$/i,
+    'Mặt bằng 2D'
+  );
+  const parity2d3d = sovereignMetrics?.parity_2d_3d ?? gauntletMeta?.parity_2d_3d ?? null;
   const gauntlet = {
     ready: Boolean(showcase6Rel || bp4Rel),
     blueprint4PanelUrl: bp4Rel ? buildAssetUrl(projectId, bp4Rel, false, projectDir) : null,
@@ -2018,6 +2055,15 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     planCutawayThumbUrl: planCutawayRel ? buildThumbUrl(projectId, planCutawayRel, 640, projectDir) : null,
     planOrthoTopdownUrl: planOrthoRel ? buildAssetUrl(projectId, planOrthoRel, false, projectDir) : null,
     planOrthoTopdownThumbUrl: planOrthoRel ? buildThumbUrl(projectId, planOrthoRel, 640, projectDir) : null,
+    planOrthoByStorey,
+    plan2dByStorey,
+    parity2d3d,
+    meshQa: sovereignMetrics?.mesh_qa ?? gauntletMeta?.mesh_qa ?? null,
+    hasSpatialContract: Boolean(
+      spatialLayoutContract &&
+        ((Array.isArray(spatialLayoutContract.rooms) && spatialLayoutContract.rooms.length > 0) ||
+          (spatialLayoutContract.storeys && Object.keys(spatialLayoutContract.storeys).length > 0))
+    ),
     suggestedAlternativeUrl: suggestedAltRel ? buildAssetUrl(projectId, suggestedAltRel, false, projectDir) : null,
     suggestedAlternativeThumbUrl: suggestedAltRel ? buildThumbUrl(projectId, suggestedAltRel, 640, projectDir) : null,
     feasibilityReport,
@@ -2096,16 +2142,20 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
   const consultationPlans: Array<{ round: number; name: string; url: string; thumbUrl: string }> = [];
   const inputsDirForPlans = path.join(projectDir, 'inputs');
   if (fs.existsSync(inputsDirForPlans)) {
+    const planFileRe = /^concept_2d_plan_v(\d+)(?:_(F\d+))?\.png$/i;
     const planFiles = fs
       .readdirSync(inputsDirForPlans)
-      .filter((f) => /^concept_2d_plan_v(\d+)\.png$/i.test(f));
+      .filter((f) => planFileRe.test(f));
     planFiles.sort((a, b) => {
-      const ra = Number(a.match(/^concept_2d_plan_v(\d+)\.png$/i)?.[1] || 0);
-      const rb = Number(b.match(/^concept_2d_plan_v(\d+)\.png$/i)?.[1] || 0);
-      return ra - rb;
+      const ma = a.match(planFileRe);
+      const mb = b.match(planFileRe);
+      const ra = Number(ma?.[1] || 0);
+      const rb = Number(mb?.[1] || 0);
+      if (ra !== rb) return ra - rb;
+      return String(ma?.[2] || '').localeCompare(String(mb?.[2] || ''), undefined, { numeric: true });
     });
     for (const fn of planFiles) {
-      const roundNum = Number(fn.match(/^concept_2d_plan_v(\d+)\.png$/i)?.[1] || 1);
+      const roundNum = Number(fn.match(planFileRe)?.[1] || 1);
       const rel = `inputs/${fn}`;
       consultationPlans.push({
         round: roundNum,
@@ -2404,9 +2454,19 @@ export function buildCadFabricPresentationBundle(projectId: string, requestedRev
       const gateX3 = Array.isArray(checkReport?.results)
         ? checkReport.results.find((r: any) => r?.gate === 'X3_2d_3d_parameter_sync')
         : null;
+      const parity2d3d =
+        assets.gauntlet?.parity2d3d ??
+        readJsonSafe(path.join(revDir, 'sovereign_studio', 'sovereign_metrics.json'))?.parity_2d_3d ??
+        null;
+      const parityOk = parity2d3d && typeof parity2d3d === 'object' ? parity2d3d.ok !== false : true;
+      const overallOk = (gateX3 ? Boolean(gateX3.ok) : true) && parityOk;
       return {
-        ok: gateX3 ? Boolean(gateX3.ok) : true,
-        summary: gateX3?.summary || 'Thông số 2D, 3D và OpenBIM đồng bộ',
+        ok: overallOk,
+        summary:
+          !parityOk && parity2d3d?.summary
+            ? String(parity2d3d.summary)
+            : gateX3?.summary || 'Thông số 2D, 3D và OpenBIM đồng bộ',
+        parity2d3d: parity2d3d || null,
         params: spec.blueprint_3d?.syncParams || null,
         site: { widthM: cadModel.site.widthM, depthM: cadModel.site.depthM },
         storeysCount: cadModel.storeys.filter((s: any) => !s.isRoof).length,

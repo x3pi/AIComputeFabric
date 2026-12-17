@@ -1312,6 +1312,14 @@ export function renderStage05(state) {
           const gltBusy = Boolean(state.studio?.gauntletBusy);
           const sovProg = state.studio?.sovereignProgress || null;
           const gltCards = [
+            ...(Array.isArray(glt?.plan2dByStorey)
+              ? glt.plan2dByStorey.map((p) => ({ title: p.title || `2D ${p.storeyId}`, img: p.thumbUrl || p.url, url: p.url }))
+              : []),
+            ...(Array.isArray(glt?.planOrthoByStorey)
+              ? glt.planOrthoByStorey.map((p) => ({ title: p.title || `Ortho 3D ${p.storeyId}`, img: p.thumbUrl || p.url, url: p.url }))
+              : glt?.planOrthoTopdownUrl
+              ? [{ title: 'Ortho 3D Plan', img: glt.planOrthoTopdownThumbUrl || glt.planOrthoTopdownUrl, url: glt.planOrthoTopdownUrl }]
+              : []),
             { title: '1. CAD 4-Panel ANSI31', img: glt?.blueprint4PanelThumbUrl || glt?.blueprint4PanelUrl, url: glt?.blueprint4PanelUrl },
             { title: '2. Nano Banana 4-Tile', img: glt?.nanoBanana4TileThumbUrl || glt?.nanoBanana4TileUrl, url: glt?.nanoBanana4TileUrl },
             { title: '3. Cycles OPTIX 6-Cam', img: glt?.showcase6CamThumbUrl || glt?.showcase6CamUrl, url: glt?.showcase6CamUrl },
@@ -1319,6 +1327,7 @@ export function renderStage05(state) {
             { title: '5. So sánh Ảnh gốc ↔ Render', img: glt?.beforeVsAfterMatrixThumbUrl || glt?.beforeVsAfterMatrixUrl, url: glt?.beforeVsAfterMatrixUrl },
           ].filter((c) => Boolean(c.img));
           const prov = glt?.provenanceSummary || null;
+          const parity = glt?.parity2d3d || null;
           const roleLabel = (role) => (
             role === 'exterior'
               ? 'Ngoại thất'
@@ -1333,11 +1342,22 @@ export function renderStage05(state) {
               <div class="bim-cad-studio-head">
                 <div>
                   <span class="stage-kicker">OpenBIM + Manifold3D CSG + 5-Channel PBR (UVMap_Metric_1m) + Cycles OPTIX</span>
-                  <h4 style="margin:2px 0 0;">Photorealistic Gauntlet Studio (AGY CLI · Nano Banana · Section A-A)</h4>
+                  <h4 style="margin:2px 0 0;">Photorealistic Gauntlet Studio (Sovereign AI · PBR · Section A-A)</h4>
                 </div>
-                <span class="bim-cad-count-badge">${
-                  glt?.criticScore != null ? `Critic ${glt.criticScore}/100 · ${escapeHtml(glt.cyclesBackend || 'OPTIX')}` : 'Sẵn sàng'
-                }</span>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  ${
+                    parity
+                      ? `<span class="bim-cad-count-badge" style="${
+                          parity.ok
+                            ? 'background:rgba(34,197,94,0.16);border-color:rgba(34,197,94,0.45);color:#bbf7d0;'
+                            : 'background:rgba(239,68,68,0.18);border-color:rgba(239,68,68,0.5);color:#fecaca;'
+                        }">${parity.ok ? '✓ 2D↔3D Parity PASS' : '⚠ 2D↔3D Parity LỆCH'}</span>`
+                      : ''
+                  }
+                  <span class="bim-cad-count-badge">${
+                    glt?.criticScore != null ? `Critic ${glt.criticScore}/100 · ${escapeHtml(glt.cyclesBackend || 'OPTIX')}` : 'Sẵn sàng'
+                  }</span>
+                </div>
               </div>
               ${
                 gltBusy && sovProg

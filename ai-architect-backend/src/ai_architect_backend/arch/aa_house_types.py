@@ -1326,17 +1326,23 @@ def upsert_ui_design_project(
             try:
                 from . import multimodal_bim_pipeline as mbp
                 mbp.sync_contract_to_openbim_spec(project_dir, rev, contract_path=contract_p, rebuild_bim=False)
-                full_spec, _ = E.load_spec(project_dir, rev)
-                full_spec = propagate_spec(full_spec)
-                if saved_refs:
-                    full_spec["reference_images"] = [
-                        {"index": im["index"], "role": im["role"], "name": im["name"], "filename": im["filename"]}
-                        for im in saved_refs
-                    ]
-                with open(spath, "w", encoding="utf-8") as f:
-                    json.dump(full_spec, f, ensure_ascii=False, indent=2)
             except Exception:
                 pass
+
+    try:
+        from . import multimodal_bim_pipeline as mbp
+        mbp.ensure_spatial_layout_contract(project_dir, rev)
+        full_spec, _ = E.load_spec(project_dir, rev)
+        full_spec = propagate_spec(full_spec)
+        if saved_refs:
+            full_spec["reference_images"] = [
+                {"index": im["index"], "role": im["role"], "name": im["name"], "filename": im["filename"]}
+                for im in saved_refs
+            ]
+        with open(spath, "w", encoding="utf-8") as f:
+            json.dump(full_spec, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
 
     qto = compute_project_qto(full_spec)
     est = estimate_project_cost(full_spec, qto)

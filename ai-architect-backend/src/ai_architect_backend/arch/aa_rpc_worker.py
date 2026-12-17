@@ -861,7 +861,7 @@ def _handle(req: dict) -> dict:
             str(args.get("rev") or "rev1"),
             mode=str(args.get("mode") or "fast"),
             image_provider=str(args.get("image_provider") or "agy_cli"),
-            agy_model=str(args.get("agy_model") or "gemini-4-hydrogen-medium"),
+            agy_model=str(args.get("agy_model") or "auto"),
             samples=int(args.get("samples") or 28),
             res_scale=float(args.get("res_scale") or 1.0),
             max_rounds=(int(args["max_rounds"]) if args.get("max_rounds") is not None else None),

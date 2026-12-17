@@ -455,20 +455,37 @@ export function initWorkspaceController(els, showcaseController) {
                     url: glt.showcase6CamUrl,
                   });
                 }
-                if (glt.sectionCutawayUrl) {
+                if (glt.sectionAACutawayUrl) {
                   mediaCards.push({
                     title: 'Mặt cắt Kỹ thuật A-A',
                     subtitle: 'BMesh World-Space',
-                    thumbUrl: glt.sectionCutawayThumbUrl || glt.sectionCutawayUrl,
-                    url: glt.sectionCutawayUrl,
+                    thumbUrl: glt.sectionAACutawayThumbUrl || glt.sectionAACutawayUrl,
+                    url: glt.sectionAACutawayUrl,
                   });
                 }
-                if (glt.interiorCutawayComparisonUrl) {
+                if (glt.interiorCutawayCompareUrl) {
                   mediaCards.push({
                     title: 'So sánh Nội thất & Mặt bằng',
                     subtitle: 'Ảnh gốc ↔ Render',
-                    thumbUrl: glt.interiorCutawayComparisonUrl,
-                    url: glt.interiorCutawayComparisonUrl,
+                    thumbUrl: glt.interiorCutawayCompareThumbUrl || glt.interiorCutawayCompareUrl,
+                    url: glt.interiorCutawayCompareUrl,
+                  });
+                }
+                if (Array.isArray(glt.planOrthoByStorey) && glt.planOrthoByStorey.length > 0) {
+                  for (const po of glt.planOrthoByStorey) {
+                    mediaCards.push({
+                      title: `Mặt bằng Ortho 3D ${po.storeyId}`,
+                      subtitle: glt.parity2d3d ? (glt.parity2d3d.ok ? '2D↔3D PASS' : '2D↔3D LỆCH') : 'Đối chiếu 2D↔3D',
+                      thumbUrl: po.thumbUrl || po.url,
+                      url: po.url,
+                    });
+                  }
+                } else if (glt.planOrthoTopdownUrl) {
+                  mediaCards.push({
+                    title: 'Mặt bằng Ortho 3D',
+                    subtitle: glt.parity2d3d ? (glt.parity2d3d.ok ? '2D↔3D PASS' : '2D↔3D LỆCH') : 'Top-Down Plan',
+                    thumbUrl: glt.planOrthoTopdownThumbUrl || glt.planOrthoTopdownUrl,
+                    url: glt.planOrthoTopdownUrl,
                   });
                 }
                 if (glt.suggestedAlternativeUrl) {
@@ -5862,6 +5879,13 @@ export function initWorkspaceController(els, showcaseController) {
     if (target.closest('[data-s10-toggle-review]')) {
       const stAll = architectStore.getState();
       const docs = stAll.docs;
+      const readiness = stAll.cadfabric?.bundle?.project?.constructionReadiness || null;
+      if (readiness?.verdict === 'NOT_FOR_CONSTRUCTION' && docs.reviewStatus !== 'verified') {
+        architectStore.showToast(
+          'Hồ sơ đang ở trạng thái NOT_FOR_CONSTRUCTION — hãy chạy "Tự động đồng bộ & vá lỗi hồ sơ" (Role 7 QA) trước khi xác nhận.'
+        );
+        return;
+      }
       const next = docs.reviewStatus === 'verified' ? 'pending' : 'verified';
       architectStore.setState({ docs: { ...docs, reviewStatus: next } });
       architectStore.showToast(

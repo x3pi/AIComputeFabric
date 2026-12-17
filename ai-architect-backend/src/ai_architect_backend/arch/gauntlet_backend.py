@@ -187,19 +187,24 @@ def _convert_to_png(src_path: str, dst_path: str) -> str:
 def _run_agy_prompt(
     prompt: str,
     *,
-    model: str = "gemini-4-hydrogen-medium",
+    model: str = "auto",
     add_dirs: list[str] | None = None,
     timeout_s: int = 240,
 ) -> tuple[bool, str]:
     agy_exe = advisors.find_exe("agy")
     if not agy_exe:
         return False, "Antigravity CLI (`agy`) not found on PATH."
+    resolved_model = str(model or "").strip()
+    if not resolved_model or resolved_model.lower() == "auto":
+        from .. import model_registry
+
+        _, resolved_model = model_registry.resolve_sovereign_model("auto", role="critic")
     cmd = [
         agy_exe,
         "-p",
         prompt,
         "--model",
-        str(model or "gemini-4-hydrogen-medium"),
+        resolved_model,
         "--dangerously-skip-permissions",
         "--output-format",
         "text",
@@ -222,7 +227,7 @@ def generate_stage02_references(
     rev: str = "rev1",
     *,
     provider: str = "agy_cli",
-    agy_model: str = "gemini-4-hydrogen-medium",
+    agy_model: str = "auto",
     force: bool = False,
     progress_cb=None,
 ) -> dict[str, Any]:
@@ -350,7 +355,7 @@ def refine_4_zones_parallel(
     rev: str = "rev1",
     *,
     mode: str = "fast",
-    agy_model: str = "gemini-4-hydrogen-high",
+    agy_model: str = "auto",
     progress_cb=None,
 ) -> dict[str, Any]:
     """Ensure and AST-validate 4 zone modules; when `mode == 'full_gauntlet'`, refine all 4 in parallel via `agy -p`."""

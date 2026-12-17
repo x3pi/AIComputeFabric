@@ -1194,10 +1194,12 @@ export function renderStage10(state, budget) {
   const isCf = Boolean(state.cadfabric?.active);
   const approvals = state.cadfabric?.bundle?.project?.approvals || null;
   const readiness = state.cadfabric?.bundle?.project?.constructionReadiness || null;
+  const isBlockedNfc = readiness?.verdict === 'NOT_FOR_CONSTRUCTION';
   const isVerified =
-    state.docs.reviewStatus === 'verified' ||
-    Boolean(approvals?.is_construction_released) ||
-    readiness?.verdict === 'READY_FOR_ENGINEER_SIGN_OFF';
+    !isBlockedNfc &&
+    (state.docs.reviewStatus === 'verified' ||
+      Boolean(approvals?.is_construction_released) ||
+      readiness?.verdict === 'READY_FOR_ENGINEER_SIGN_OFF');
   const activeCat = state.docs?.categoryFilter || 'all';
   const allDeliverables =
     isCf && state.cadfabric?.bundle?.assets?.deliverables?.length
@@ -1270,6 +1272,29 @@ export function renderStage10(state, budget) {
             </div>
           </div>
           ${
+            Array.isArray(p.checks) && p.checks.length
+              ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
+                  ${p.checks
+                    .map(
+                      (chk) => `<span class="bim-cad-feature-pill" style="${
+                        chk.ok
+                          ? 'border-color:rgba(34,197,94,0.35);color:#bbf7d0;'
+                          : 'border-color:rgba(239,68,68,0.45);color:#fecaca;'
+                      }">${chk.ok ? '✓' : '✕'} ${escapeHtml(chk.id || chk.label || '')}</span>`
+                    )
+                    .join('')}
+                </div>`
+              : ''
+          }
+          ${
+            Array.isArray(p.mismatches) && p.mismatches.length
+              ? `<div class="docs-readiness-alert" style="margin-top:8px;">
+                  <strong>Sai lệch 2D↔3D / Multi-Storey (${p.mismatches.length}):</strong>
+                  ${p.mismatches.slice(0, 4).map((m) => escapeHtml(typeof m === 'string' ? m : m?.message || m?.detail || '')).join(' · ')}
+                </div>`
+              : ''
+          }
+          ${
             aiBlockers.length
               ? `<div class="docs-readiness-alert">
                   <strong>Tồn đọng kỹ thuật AI cần vá (${aiBlockers.length}):</strong>
@@ -1309,8 +1334,8 @@ export function renderStage10(state, budget) {
             </p>
           </div>
         </div>
-        <button type="button" class="mini-ghost-btn" data-s10-toggle-review>
-          ${isVerified ? 'Chuyển về đang rà soát' : 'Xác nhận đã kiểm tra chuyên môn'}
+        <button type="button" class="mini-ghost-btn" data-s10-toggle-review ${isBlockedNfc ? 'disabled title="Chưa thể xác nhận khi Role 7 QA đang NOT_FOR_CONSTRUCTION"' : ''}>
+          ${isBlockedNfc ? 'Chờ vá lỗi Role 7 trước khi xác nhận' : isVerified ? 'Chuyển về đang rà soát' : 'Xác nhận đã kiểm tra chuyên môn'}
         </button>
       </div>
 

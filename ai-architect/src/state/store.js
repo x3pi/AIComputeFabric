@@ -4059,6 +4059,7 @@ class ArchitectStore {
     plan2dUrl = null,
     plan2dThumbUrl = null,
     plan2dDataUrl = null,
+    plan2dByStoreyUrls = null,
     quickReplies = [],
     isExistingProject = false,
   } = {}) {
@@ -4069,20 +4070,34 @@ class ArchitectStore {
     const cardUrl = plan2dUrl || plan2dDataUrl || null;
     const cardThumb = plan2dThumbUrl || cardUrl;
     const mediaCards = [];
-    if (cardUrl) {
+    const storeyEntries =
+      plan2dByStoreyUrls && typeof plan2dByStoreyUrls === 'object' ? Object.entries(plan2dByStoreyUrls) : [];
+    const subStatus = valOk
+      ? `✓ Đồ thị giao thông hợp lệ · 0 lỗi · Giữ ~${keepPct}% ý tưởng`
+      : `Đang tinh chỉnh bố cục (${(validation?.errors || []).length} lưu ý)`;
+    if (storeyEntries.length > 1) {
+      for (const [sid, sUrl] of storeyEntries) {
+        if (!sUrl) continue;
+        mediaCards.push({
+          round: Number(round) || 1,
+          title: `Mặt bằng 2D ${sid} (v${round})`,
+          subtitle: subStatus,
+          thumbUrl: sUrl,
+          url: sUrl,
+        });
+      }
+    } else if (cardUrl) {
       mediaCards.push({
         round: Number(round) || 1,
         title: `Mặt bằng 2D đề xuất (v${round})`,
-        subtitle: valOk
-          ? `✓ Đồ thị giao thông hợp lệ · 0 lỗi · Giữ ~${keepPct}% ý tưởng`
-          : `Đang tinh chỉnh bố cục (${(validation?.errors || []).length} lưu ý)`,
+        subtitle: subStatus,
         thumbUrl: cardThumb,
         url: cardUrl,
       });
     }
     const text =
-      (replyVi || 'Đã phân tích ảnh tham khảo & phác thảo mặt bằng 2D đề xuất.') +
-      '\n\n_Bạn có thể nhắn góp ý trực tiếp vào ô chat (ví dụ: đổi vị trí cửa WC, kích thước phòng, bỏ vách ngăn...) để tôi chỉnh lại ảnh 2D ngay, hoặc bấm **Chốt mặt bằng 2D** để bắt đầu dựng 3D/BIM._';
+      (replyVi || 'Đã phân tích yêu cầu & phác thảo mặt bằng 2D đề xuất.') +
+      '\n\n_Bạn có thể nhắn góp ý trực tiếp vào ô chat (ví dụ: đổi vị trí cửa WC, kích thước phòng, vị trí cầu thang...) để tôi chỉnh lại ảnh 2D ngay, hoặc bấm **Chốt mặt bằng 2D** để bắt đầu dựng 3D/BIM._';
     const actionButtons = [
       {
         id: 'approve_2d_concept',

@@ -26,7 +26,7 @@ CLI_PRESETS = {
             "args": ["--disable-slash-commands", "--input-format", "stream-json", "--output-format", "stream-json"],
             "model_flag": ["--model"], "effort_flag": lambda e: ["--effort", e],
             "efforts": ("low", "medium", "high", "xhigh", "max"), "at": 0,
-            "models": ("gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-3.8-flash", "claude-opus-5-5", "claude-sonnet-5-5")},
+            "models": ()},
 }
 _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@\-]{0,79}$")
 _FOREIGN_GATEWAY_MODEL = re.compile(r"^(?:gemini-|claude-|gpt-(?!oss)|o[134]-|(?:sonnet|opus|haiku|fable)(?:-[\w.]+)?$)", re.I)
@@ -312,9 +312,11 @@ def agy_direct_model(home=None):
     if "orchestrator" in raw:
         if "neon" in raw:
             return "gemini-4-neon"
-        if "argon" in raw:
-            return "gemini-4-argon"
-        return "gemini-4-carbon"
+        if "carbon" in raw:
+            return "gemini-4-carbon"
+        if "hydrogen" in raw:
+            return "gemini-4-hydrogen"
+        return ""
     return ""
 
 
@@ -333,7 +335,7 @@ def _agy_model_effort(model, effort, home=None):
             sd = None
         raw = str(sd.get("model") or "").strip() if isinstance(sd, dict) else ""
         if not raw or "orchestrator" in raw.lower():
-            m = agy_direct_model(home) or "gemini-4-carbon"
+            m = agy_direct_model(home) or ((_AGY_CACHE.get("models") or [""])[0])
     return m, e
 
 

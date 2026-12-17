@@ -176,12 +176,12 @@ def resolve_fallback_providers(
         elif prov == "codex":
             mid = "default"
         elif prov == "agy":
-            try:
-                _p, mid = model_registry.resolve_sovereign_model("auto", role=role)
-                if _p != "agy":
-                    mid = "gemini-4-hydrogen-medium" if role in ("critic", "zone_fast") else "gemini-4-neon-high"
-            except Exception:
-                mid = "gemini-4-hydrogen-medium" if role in ("critic", "zone_fast") else "gemini-4-neon-high"
+            _p, mid = model_registry.resolve_sovereign_model("auto", role=role)
+            if _p != "agy" or not mid:
+                avail = advisors.discover_agy_models().get("models") or []
+                if not avail:
+                    continue
+                mid = str(avail[0])
         else:
             continue
         out.append((prov, mid))

@@ -156,12 +156,17 @@ def _run_agy_cli(
     agy_exe = advisors.find_exe("agy")
     if not agy_exe:
         return False, "agy CLI not found", 0.0
+    resolved_model = str(model or "").strip()
+    if not resolved_model or resolved_model.lower() == "auto":
+        from .. import model_registry
+
+        _, resolved_model = model_registry.resolve_sovereign_model("auto", role="critic")
     cmd = [
         agy_exe,
         "-p",
         prompt,
         "--model",
-        str(model),
+        resolved_model,
         "--dangerously-skip-permissions",
         "--output-format",
         "text",
@@ -197,19 +202,33 @@ def _run_agy_cli(
 def _run_vlm_cli(
     prompt: str,
     *,
-    provider: str = "agy",
-    model: str,
+    provider: str = "auto",
+    model: str = "auto",
     add_dirs: list[str],
     timeout_s: int = 180,
     role: str = "critic",
 ) -> tuple[bool, str, float]:
     """One VLM call with quota retry & cross-provider failover on 429/limit exhaustion."""
+    prov_in = str(provider or "").strip()
+    mid_in = str(model or "").strip()
+    m_role = role if role in ("critic", "zone_fast", "orchestrator") else "critic"
+    if not mid_in or mid_in.lower() == "auto" or prov_in.lower() in ("", "auto"):
+        from .. import model_registry
+
+        r_prov, r_mid = model_registry.resolve_sovereign_model(
+            mid_in if mid_in and mid_in.lower() != "auto" else "auto",
+            role=m_role,
+        )
+        if prov_in.lower() in ("", "auto"):
+            prov_in = r_prov
+        if not mid_in or mid_in.lower() == "auto":
+            mid_in = r_mid
     ok, out, dt, _quota, _used_p, _used_m = llm_guard.call_with_provider_failover(
         lambda p, m: _run_vlm_cli_once(prompt, provider=p, model=m, add_dirs=add_dirs, timeout_s=timeout_s),
-        primary_provider=str(provider or "agy"),
-        primary_model=str(model or ""),
+        primary_provider=prov_in or "agy",
+        primary_model=mid_in,
         role=role,
-        model_role="critic",
+        model_role=m_role,
     )
     return ok, out, dt
 
@@ -361,7 +380,7 @@ def vlm_visual_critique(
     ref_path: str,
     round_idx: int,
     *,
-    model: str = "gemini-4-hydrogen-medium",
+    model: str = "auto",
 ) -> dict[str, Any]:
     """Ask a real Vision-Language Model (`agy -p`) to inspect both `render_path` and `ref_path` side-by-side."""
     prompt = (
@@ -420,6 +439,34 @@ def vlm_visual_critique(
     }
 
 
+def _apply_deterministic_parity_guardrail(
+    score: int,
+    critical_defects: list[dict[str, Any]],
+    parity_2d_3d: dict[str, Any] | None,
+) -> tuple[int, list[dict[str, Any]]]:
+    """Enforce deterministic 2D<->3D geometric violations onto VLM scores & defect tickets."""
+    if not isinstance(parity_2d_3d, dict) or parity_2d_3d.get("ok", True):
+        return score, critical_defects
+    merged = list(critical_defects)
+    for viol in (parity_2d_3d.get("violations") or []):
+        if not isinstance(viol, dict):
+            continue
+        merged.append({
+            "target_zone": str(viol.get("target_zone") or "zone_01"),
+            "object_or_area": str(viol.get("object_or_area") or "2d_3d_parity"),
+            "issue": str(viol.get("issue") or "Deterministic 2D<->3D parity violation"),
+            "fix_instruction": str(viol.get("fix_instruction") or "Fix geometry inside mod_0X to match 2D contract bounds."),
+        })
+    if not (parity_2d_3d.get("violations") or []) and not merged:
+        merged.append({
+            "target_zone": "zone_01",
+            "object_or_area": "2d_3d_parity",
+            "issue": "Deterministic 2D<->3D geometric parity check failed.",
+            "fix_instruction": "Align building envelope, balconies, lights, and stairs with layout_2d.",
+        })
+    return min(int(score), 68), merged
+
+
 def vlm_multi_angle_critique(
     front_png: str,
     angle34_png: str,
@@ -427,12 +474,15 @@ def vlm_multi_angle_critique(
     ref_angle34: str,
     round_idx: int,
     *,
-    provider: str = "agy",
-    model: str = "gemini-4-hydrogen-high",
+    provider: str = "auto",
+    model: str = "auto",
     extra_refs: list[dict[str, str]] | None = None,
     extra_renders: list[tuple[str, str]] | None = None,
+    plan_2d_pngs: dict[str, str] | None = None,
+    plan_ortho_by_storey: dict[str, str] | None = None,
+    parity_2d_3d: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Multi-angle photorealism critic inspecting renders against ALL user reference photos / Nano Banana tiles."""
+    """Multi-angle photorealism critic inspecting renders against ALL user reference photos / Nano Banana tiles & 2D floorplans."""
     extra_lines: list[str] = []
     add_dirs = [
         os.path.dirname(os.path.abspath(front_png)),
@@ -452,13 +502,46 @@ def vlm_multi_angle_critique(
                 extra_lines.append(f"- ADDITIONAL USER REF [{role_lbl}]: `{ep}`")
 
     extra_render_lines: list[str] = []
-    for idx_r, pair in enumerate(extra_renders or [], start=5):
+    idx_counter = 5
+    for pair in extra_renders or []:
         if not isinstance(pair, (list, tuple)) or len(pair) < 2:
             continue
         rlbl, rpath = str(pair[0]), os.path.abspath(str(pair[1]))
         if os.path.isfile(rpath):
             add_dirs.append(os.path.dirname(rpath))
-            extra_render_lines.append(f"{idx_r}) {rlbl}: `{rpath}`")
+            extra_render_lines.append(f"{idx_counter}) {rlbl}: `{rpath}`")
+            idx_counter += 1
+
+    for sid, p2d in sorted((plan_2d_pngs or {}).items()):
+        if p2d and os.path.isfile(p2d):
+            ap2 = os.path.abspath(p2d)
+            add_dirs.append(os.path.dirname(ap2))
+            extra_lines.append(f"- AUTHORITATIVE 2D PLAN [{sid}]: `{ap2}`")
+    for sid, portho in sorted((plan_ortho_by_storey or {}).items()):
+        if portho and os.path.isfile(portho):
+            apo = os.path.abspath(portho)
+            add_dirs.append(os.path.dirname(apo))
+            extra_render_lines.append(f"{idx_counter}) RENDERED 3D ORTHO CUTAWAY [{sid}]: `{apo}`")
+            idx_counter += 1
+
+    parity_block = ""
+    if isinstance(parity_2d_3d, dict) and parity_2d_3d:
+        parity_block = (
+            "\nDETERMINISTIC 2D<->3D GEOMETRIC PARITY REPORT:\n"
+            + json.dumps(
+                {
+                    "ok": parity_2d_3d.get("ok"),
+                    "footprint_ref_m": parity_2d_3d.get("footprint_ref_m"),
+                    "footprint_actual_m": parity_2d_3d.get("footprint_actual_m"),
+                    "outside_envelope_count": parity_2d_3d.get("outside_envelope_count"),
+                    "exterior_envelope_closed_ok": parity_2d_3d.get("exterior_envelope_closed_ok"),
+                    "stair_alignment_ok": parity_2d_3d.get("stair_alignment_ok"),
+                    "violations": (parity_2d_3d.get("violations") or [])[:8],
+                },
+                ensure_ascii=False,
+            )
+            + "\nIf ANY storey 3D ortho cutaway disagrees with its `[AUTHORITATIVE 2D PLAN Fk]` or has floating balconies/lights outside the envelope, add an explicit defect routing to the owning zone (`zone_01` footprint/walls/stairs, `zone_02` balcony/doors/windows, `zone_03` lights, `zone_04a` interior).\n"
+        )
 
     extra_block = (
         "\nADDITIONAL REFERENCE PHOTOS TO MATCH (interior styling, furniture, openings, floorplan spatial layout):\n"
@@ -479,12 +562,13 @@ def vlm_multi_angle_critique(
         f"3) CURRENT BLENDER 3/4 ANGLE: `{os.path.abspath(angle34_png)}`\n"
         f"4) TARGET REF SECONDARY: `{os.path.abspath(ref_angle34)}`"
         f"{extra_render_block}"
-        f"{extra_block}\n"
+        f"{extra_block}"
+        f"{parity_block}\n"
         "Compare strictly against the reference photo(s):\n"
         "- Overall architectural typology, floor count, roof overhang/form/soffit, facade composition, and exact proportions (`zone_02`).\n"
         "- Arches/porticos/openings/glazing frames/doors/balustrades/sconces/deck steps (`zone_02`).\n"
         "- PBR material colors/grain (stucco, oak/teak timber, metal fascia, glass reflections) and exact lighting/sky mood — match daylight/sunset/twilight in the target ref (`zone_03`).\n"
-        "- Site landscaping (gravel/grass/paving stones/potted plants/trees) AND when interior/cutaway refs are present, strictly verify: (a) ALL rooms are present and clearly visible (especially bathroom glass shower/vanity/WC, walk-in closet, bedroom, kitchen, living); (b) ALL 4 exterior walls have accurate FLOOR-LEVEL walkthrough doors vs raised windows (do NOT replace exterior side/rear glass doors with high-sill windows, and do NOT cut windows behind solid doors or range hoods); (c) room width/depth proportions and furniture axis/count (`along_x` vs `along_z`) match references (`zone_04`).\n"
+        "- Site landscaping (gravel/grass/paving stones/potted plants/trees) AND when interior/cutaway/2D plans are present, strictly verify: (a) ALL rooms and staircases specified in `spatial_layout_contract.json` across every storey `F1..Fn` are present and clearly legible; (b) ALL exterior walls across `F1..Fn` have accurate FLOOR-LEVEL walkthrough doors / balcony doors vs raised windows per the contract (zero windows cutting through solid doors or cooking hoods); (c) room width/depth proportions, stair vertical continuity across storeys, and furniture axis/count (`along_x` vs `along_z`) match references & 2D plans (`zone_04`).\n"
         "Return ONLY ONE valid JSON object (no markdown fences) matching:\n"
         '{"visual_score_100": <int 0-100>, "exterior_score_100": <int 0-100>, "interior_score_100": <int 0-100|null>, "cutaway_score_100": <int 0-100|null>, '
         '"priority_zone": "zone_02"|"zone_03"|"zone_04", '
@@ -567,6 +651,7 @@ def vlm_multi_angle_critique(
     pzone = str(parsed.get("priority_zone") or "zone_02").strip().lower()
     if pzone not in ("zone_02", "zone_03", "zone_04"):
         pzone = "zone_02"
+    score, critical_defects = _apply_deterministic_parity_guardrail(score, critical_defects, parity_2d_3d)
     return {
         "ok": True,
         "scored": True,
@@ -594,21 +679,24 @@ def vlm_interior_cutaway_audit(
     contract_path: str | None,
     round_idx: int,
     *,
-    provider: str = "agy",
-    model: str = "gemini-4-hydrogen-high",
+    provider: str = "auto",
+    model: str = "auto",
     harmonized_guidance: str = "",
+    plan_2d_pngs: dict[str, str] | None = None,
+    plan_ortho_by_storey: dict[str, str] | None = None,
+    parity_2d_3d: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Dedicated Sovereign Interior, 4-Wall Openings, Bathroom Visibility & Room-Proportion VLM Audit."""
     add_dirs: list[str] = []
     render_lines: list[str] = []
-    for idx_r, (lbl, rp) in enumerate(
-        (
-            ("CURRENT RENDERED INTERIOR CAMERA (07_interior_hero)", interior_png),
-            ("CURRENT RENDERED 3/4 PLAN CUTAWAY (08_floorplan_cutaway)", cutaway_34_png),
-            ("CURRENT RENDERED ORTHO TOP-DOWN PLAN (09_plan_ortho_topdown — LEFT=X-, RIGHT=X+, TOP=REAR, BOT=FRONT)", plan_ortho_png),
-        ),
-        start=1,
-    ):
+    base_renders: list[tuple[str, str | None]] = [
+        ("CURRENT RENDERED INTERIOR CAMERA (07_interior_hero)", interior_png),
+        ("CURRENT RENDERED 3/4 PLAN CUTAWAY (08_floorplan_cutaway)", cutaway_34_png),
+        ("CURRENT RENDERED ORTHO TOP-DOWN PLAN (09_plan_ortho_topdown — LEFT=X-, RIGHT=X+, TOP=REAR, BOT=FRONT)", plan_ortho_png),
+    ]
+    for sid, portho in sorted((plan_ortho_by_storey or {}).items()):
+        base_renders.append((f"RENDERED 3D ORTHO CUTAWAY [{sid}]", portho))
+    for idx_r, (lbl, rp) in enumerate(base_renders, start=1):
         if rp and os.path.isfile(rp):
             ap = os.path.abspath(rp)
             add_dirs.append(os.path.dirname(ap))
@@ -623,6 +711,11 @@ def vlm_interior_cutaway_audit(
             add_dirs.append(os.path.dirname(ap))
             role_lbl = str(item.get("role") or "reference").upper()
             ref_lines.append(f"- USER REFERENCE [{role_lbl}]: `{ap}`")
+    for sid, p2d in sorted((plan_2d_pngs or {}).items()):
+        if p2d and os.path.isfile(p2d):
+            ap2 = os.path.abspath(p2d)
+            add_dirs.append(os.path.dirname(ap2))
+            ref_lines.append(f"- AUTHORITATIVE 2D PLAN [{sid}]: `{ap2}`")
 
     contract_line = ""
     if contract_path and os.path.isfile(contract_path):
@@ -648,21 +741,21 @@ def vlm_interior_cutaway_audit(
         + contract_line
         + harm_block
         + "\nAudit these 6 MANDATORY HARD GATES rigorously (never sugarcoat):\n"
-        "1) `missing_rooms_or_zones`: Is EVERY room/zone clearly present, furnished, and visible? Especially check the BATHROOM (vanity+vessel basin+mirror, transparent glass walk-in shower with tray & rainhead, AND toilet/WC!), Walk-in Closet (open shelves + hanging garments), Master Bedroom (bed + curtains + side deck access), Kitchen (horizontal/aligned island + stools + sink + rear counter + cooktop + range hood + study desk), and Living (sofa + coffee table + TV + dining).\n"
-        "2) `opening_mismatch_defects`: Audit ALL 4 EXTERIOR WALLS (`front`, `left`, `rear`, `right`). Verify every walkthrough exterior door (e.g., LEFT exterior 2-leaf oak French glass entry door down to floor `sill=0`, REAR oak door, RIGHT Master sliding glass door onto side deck, FRONT arched openings) is cut to floor level (`sill=0`) and NOT mistakenly modeled as a high-sill window, and verify no window punches through solid doors or range hoods.\n"
-        "3) `proportion_and_layout_defects`: Using the ORTHO TOP-DOWN PLAN (`09_plan_ortho_topdown`) + `08_floorplan_cutaway` vs the reference photos & contract, check width/depth ratio of each room (porch, living+kitchen, wc, closet, master bedroom) AND fixture sizing/orientation (`along_x` vs `along_z`), stool count, sofa position, and bed orientation.\n"
-        "4) `visibility_and_obstruction_defects`: Is the bathroom or shower hidden behind overly tall opaque partitions or wrong `cut_y` height? (In `mod_04`, use transparent glass + low half-wall curb where appropriate so vanity/WC/shower read clearly from the cutaway angle just like the reference!) Are there stray BIM/stair blocks colliding with rooms in a 1-story house?\n"
+        "1) `missing_rooms_or_zones`: Is EVERY room/zone listed in `spatial_layout_contract.json` (`rooms`, `storeys.F1..Fn`, `stairs`) clearly present, furnished, and visible? Verify key program zones (living, kitchen/dining, bedrooms, bathrooms/WC with vanity+shower+toilet, hallways/lobbies, balconies, and stairs when `floors > 1`) match the contract & references.\n"
+        "2) `opening_mismatch_defects`: Audit ALL exterior walls across EVERY storey `F1..Fn` and interior partitions against `wall_openings` & `interior_doors` in `spatial_layout_contract.json`. Verify walkthrough exterior/balcony doors reach floor level (`sill=0`) while raised/clerestory windows use contract sill heights, and zero windows intersect solid doors or cabinetry/range hoods.\n"
+        "3) `proportion_and_layout_defects`: Using the ORTHO TOP-DOWN PLAN(S) (`09_plan_ortho_F*.png`, `09_plan_ortho_topdown`) + `08_floorplan_cutaway` vs the 2D plan PNGs, reference photos, and `spatial_layout_contract.json`, check width/depth ratio of each room on every storey, zero geometry floating outside the building envelope, AND fixture sizing/orientation (`along_x` vs `along_z`).\n"
+        "4) `visibility_and_obstruction_defects`: Are sanitary zones/wet rooms or staircases hidden behind overly tall opaque partitions or wrong cut heights? If `floors > 1`, verify stairwells remain aligned and unobstructed between F1..Fn; if `floors == 1`, verify zero stray stair blocks exist.\n"
         "5) `photorealism_and_material_defects`: Evaluate true ArchViz photorealism strictly:\n"
-        "   - (a) Real 5-channel PBR surface detail: do wood islands/floors/cabinets/deck, stone counters, terrazzo/tile floors, linen sofa/bedding, and pebble/gravel yard show visible natural wood grain, weave, speckles, and pebbles (NOT flat untextured solid beige/grey plastic)?\n"
-        "   - (b) Furniture craft & bevels: do sofas/beds/chairs have soft rounded cushions, cabinets/islands have recessed toe-kicks + overhanging stone/wood tops + door reveals, and do dining chairs/armchairs/stools/decor look crafted/CC0 rather than blocky sharp-edged boxes?\n"
-        "   - (c) Botanical foliage & window sightlines: are indoor/porch plants real detailed botanical foliage (zero crude low-poly triangular/diamond blade leaves)? And through the glazed arches/windows of `07_interior_hero`, do you see lush layered exterior trees & garden (NOT a flat empty green void)?\n"
-        "   - (d) Daylight mood & camera framing: does `07_interior_hero` have bright natural window daylight, warm subtle bounce/pendants, and wide architectural framing matching `user_ref_02_interior` (NOT jammed behind the island)?\n"
-        "6) `architectural_circulation_and_logic_defects`: Verify topological sanity against `spatial_layout_contract.json` (`rooms`, `interior_doors`, `wall_openings`). HARD CRITICAL FAIL if ANY of these appear in `08_floorplan_cutaway` or `09_plan_ortho_topdown`:\n"
-        "   - Hollow empty useless wall shafts/boxes along the rear or side walls.\n"
-        "   - Bathroom has 0 doors, 2+ doors, or access routed through a closet/shaft instead of EXACTLY ONE hinged interior door connecting cleanly from the dining/living corridor (`interior_doors` in contract).\n"
-        "   - An exterior floor-level glass door or protruding wooden side deck opening directly out of the bathroom/shower (bathroom exterior wall may ONLY have a high frosted clerestory window!).\n"
-        "   - An interior partition wall bisecting the front-right arched glass bay.\n"
-        "   - Any stairs inside a 1-story house.\n\n"
+        "   - (a) Real 5-channel PBR surface detail: do wood floors/islands/cabinets/decks, stone counters, terrazzo/tile floors, linen fabrics, and exterior paving/gravel show visible natural wood grain, weave, speckles, and stone relief (NOT flat untextured solid beige/grey plastic)?\n"
+        "   - (b) Furniture craft & bevels: do sofas/beds/chairs have soft rounded cushions, cabinets/islands have recessed toe-kicks + overhanging stone/wood tops + door reveals, and do dining chairs/armchairs/stools/railings look crafted/CC0 rather than blocky sharp-edged boxes?\n"
+        "   - (c) Botanical foliage & window sightlines: are indoor/porch plants real detailed botanical foliage (zero crude low-poly triangular/diamond blade leaves)? And through the glazed openings of `07_interior_hero`, do you see lush layered exterior trees & garden (NOT a flat empty green void)?\n"
+        "   - (d) Daylight mood & camera framing: does `07_interior_hero` have bright natural window daylight, warm subtle bounce/pendants, and wide architectural framing matching the target interior/brief (NOT jammed behind furniture)?\n"
+        "6) `architectural_circulation_and_logic_defects`: Verify topological sanity against `spatial_layout_contract.json` (`rooms`, `storeys`, `interior_doors`, `wall_openings`, `stairs`). HARD CRITICAL FAIL if ANY of these appear in `08_floorplan_cutaway` or `09_plan_ortho_*`:\n"
+        "   - Hollow empty useless wall shafts/voids or balconies/furniture floating detached outside the structural perimeter.\n"
+        "   - Bathrooms/WC with 0 interior doors, isolated rooms unreachable from living/corridor circulation, or bath access routed through dead shafts.\n"
+        "   - Exterior floor-level glass doors exiting directly out of a WC/shower where the contract specifies only a high frosted clerestory window.\n"
+        "   - Interior partitions bisecting contracted facade arched/glazed bays.\n"
+        "   - Missing or misaligned stairwell openings in multi-storey houses (`floors > 1`), or stray stairs in a 1-story house.\n\n"
         "Return ONLY ONE valid JSON object (no markdown fences):\n"
         "{\n"
         '  "interior_score_100": <int 0-100>,\n'
@@ -815,6 +908,7 @@ def vlm_interior_cutaway_audit(
                 "fix_instruction": str(item.get("fix_instruction") or ""),
             })
 
+    comb, critical = _apply_deterministic_parity_guardrail(comb, critical, parity_2d_3d)
     return {
         "ok": True,
         "scored": True,
@@ -847,7 +941,7 @@ def agent_edit_zone_with_vision(
     front_tags_summary: str = "",
     last_runtime_error: str = "",
     extra_images: list[str] | None = None,
-    model: str = "gemini-4-hydrogen-medium",
+    model: str = "auto",
     timeout_s: int = 180,
 ) -> dict[str, Any]:
     """Ask a Zone Specialist (`agy -p`) in a single Vision+Code stdout turn to emit an upgraded `zone_*.py`."""
@@ -1001,8 +1095,8 @@ def run_single_zone_visual_pilot(
     *,
     max_rounds: int | None = None,
     samples: int = 24,
-    critic_model: str = "gemini-4-hydrogen-medium",
-    agent_model: str = "gemini-4-hydrogen-medium",
+    critic_model: str = "auto",
+    agent_model: str = "auto",
 ) -> dict[str, Any]:
     """Run and benchmark the 1-Zone x 1-Camera x N-Round Closed-Loop Visual Critic Pilot."""
     from .. import model_registry
@@ -1260,8 +1354,8 @@ def run_multi_zone_visual_gauntlet(
     max_rounds: int | None = None,
     draft_samples: int = 32,
     final_samples: int = 192,
-    critic_model: str = "gemini-4-hydrogen-high",
-    agent_model: str = "gemini-4-neon-high",
+    critic_model: str = "auto",
+    agent_model: str = "auto",
     target_score: int = 88,
 ) -> dict[str, Any]:
     """Flagship Multi-Zone x Multi-Angle Visual Closed-Loop Gauntlet + 192-spp Cinema Hero Showcase."""

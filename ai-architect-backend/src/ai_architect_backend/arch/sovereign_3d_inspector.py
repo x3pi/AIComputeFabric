@@ -23,7 +23,7 @@ _INSPECT_SCRIPT = '''import json, os, sys, bpy
 sdir = os.path.dirname(os.path.abspath(sys.argv[-1]))
 argv = sys.argv[sys.argv.index("--") + 1:]
 out_json = argv[0]
-checks = set(argv[1].split(",")) if len(argv) > 1 and argv[1] else {"collisions", "sightlines", "materials"}
+checks = set(argv[1].split(",")) if len(argv) > 1 and argv[1] else {"collisions", "sightlines", "materials", "parity"}
 blend_dir = os.path.dirname(bpy.data.filepath) if bpy.data.filepath else sdir
 if blend_dir not in sys.path:
     sys.path.insert(0, blend_dir)
@@ -37,6 +37,7 @@ if os.path.isfile(brief_p):
 
 col_struct = bpy.data.collections.get("Sov_Structure")
 col_facade = bpy.data.collections.get("Sov_Facade")
+col_light = bpy.data.collections.get("Sov_Lighting")
 col_interior = bpy.data.collections.get("Sov_Interior")
 col_land = bpy.data.collections.get("Sov_LandscapeInterior")
 col_bim = bpy.data.collections.get("BIM_OpenBIM_Core")
@@ -72,6 +73,18 @@ if "sightlines" in checks:
 if "materials" in checks:
     result["materials"] = SC.audit_scene_materials_pbr(all_geo)
 
+if "parity" in checks:
+    result["parity_2d_3d"] = SC.verify_2d_3d_geometric_parity(
+        [c for c in (col_struct,) if c is not None],
+        [c for c in (col_facade,) if c is not None],
+        [c for c in (col_interior,) if c is not None],
+        [c for c in (col_light,) if c is not None],
+        [c for c in (col_bim,) if c is not None],
+        brief,
+    )
+    if not result["parity_2d_3d"].get("ok", True):
+        result["ok"] = False
+
 with open(out_json, "w", encoding="utf-8") as of:
     json.dump(result, of, ensure_ascii=False, indent=2)
 print("SOVEREIGN_INSPECT_OK:" + json.dumps({"ok": result["ok"]}, ensure_ascii=False))
@@ -95,18 +108,18 @@ def inspect_sovereign_blend(
     project_dir: str,
     rev: str = "rev1",
     *,
-    checks: tuple[str, ...] = ("collisions", "sightlines", "materials"),
+    checks: tuple[str, ...] = ("collisions", "sightlines", "materials", "parity"),
     blend_path: str | None = None,
     timeout_s: int = 60,
 ) -> dict[str, Any]:
-    """Run headless Blender inspection checks (`collisions`, `sightlines`, `materials`) on a `.blend` scene."""
+    """Run headless Blender inspection checks (`collisions`, `sightlines`, `materials`, `parity`) on a `.blend` scene."""
     bpath = resolve_blend_path(project_dir, rev, blend_path)
     sdir = os.path.dirname(bpath)
     sc_path = os.path.join(sdir, "scene_core.py")
     needs_sync = not os.path.isfile(sc_path)
     if not needs_sync:
         with open(sc_path, encoding="utf-8") as _sf:
-            needs_sync = "inspect_interior_collisions_3d" not in _sf.read()
+            needs_sync = "verify_2d_3d_geometric_parity" not in _sf.read()
     if needs_sync:
         with open(sc_path, "w", encoding="utf-8") as f:
             f.write(SAS._SCENE_CORE_SRC)
