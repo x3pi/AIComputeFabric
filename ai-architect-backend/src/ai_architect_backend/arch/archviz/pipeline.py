@@ -37,6 +37,7 @@ def _collect_engineering_hashes(rdir: str) -> dict[str, str]:
         "issues.json": os.path.join(rdir, "build", "issues.json"),
         "element_map.json": os.path.join(rdir, "build", "element_map.json"),
         "Ho_So_Ban_Ve_Kien_Truc_A3.pdf": os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf"),
+        "Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf": os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf"),
     }
     for dxf in sorted(glob.glob(os.path.join(rdir, "drawings", "*.dxf"))):
         targets[os.path.basename(dxf)] = dxf
@@ -601,6 +602,7 @@ def run_archviz_studio(
 
         # 01..06 Immutable baseline technical folders
         _zadd(os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf"), "01_Ban_Ve_PDF_A3/Ho_So_Ban_Ve_Kien_Truc_A3.pdf", "ENGINEERING")
+        _zadd(os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf"), "01_Ban_Ve_PDF_A3/Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf", "ENGINEERING")
         _zadd(os.path.join(rdir, "drawings", "opening_schedule.csv"), "01_Ban_Ve_PDF_A3/Bang_Thong_Ke_Cua.csv", "ENGINEERING")
         for dxf in sorted(glob.glob(os.path.join(rdir, "drawings", "*.dxf"))):
             _zadd(dxf, f"02_Ban_Ve_AutoCAD_DXF/{os.path.basename(dxf)}", "ENGINEERING")

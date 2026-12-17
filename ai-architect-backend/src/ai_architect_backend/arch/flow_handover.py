@@ -20,6 +20,7 @@ def _D():
 # working files.) Sources are files of this revision; missing ones are skipped and listed in the readme.
 CLEAN_ITEMS = [
     ("drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf", "01_Ban_Ve/Ban_Ve_Kien_Truc_A3.pdf"),
+    ("drawings/Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf", "01_Ban_Ve/Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf"),
     ("drawings/*.dxf", "02_Ban_Ve_AutoCAD_DXF/"),
     ("cost/boq.xlsx", "03_Du_Toan/Du_Toan_BOQ.xlsx"),
     ("cost/bbs.csv", "03_Du_Toan/Bang_Thong_Ke_Cot_Thep_BBS.csv"),

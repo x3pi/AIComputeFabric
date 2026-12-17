@@ -1660,6 +1660,10 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     `${revPrefix}/documents/ho_so_xin_phep/07_dien_nuoc/E01_Dien_Chieu_Sang_Dong_Luc_Tu_Dien.dxf`,
     `${revPrefix}/drawings/E01_Dien_Chieu_Sang_Dong_Luc_Tu_Dien.dxf`,
   ]);
+  const mepPdfRel = findFirstExisting(projectDir, [
+    `${revPrefix}/documents/ho_so_xin_phep/08_ho_so_tong_hop/Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf`,
+    `${revPrefix}/drawings/Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf`,
+  ]);
   const boqXlsxRel = findFirstExisting(projectDir, [`${revPrefix}/cost/boq.xlsx`]);
   const cobieXlsxRel = findFirstExisting(projectDir, [`${revPrefix}/cost/COBie_Handover.xlsx`]);
   const submittalPdfRel = findFirstExisting(projectDir, [`${revPrefix}/cost/Thuyet_Minh_Ky_Thuat_va_Submittal.pdf`]);
@@ -1816,16 +1820,28 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     {
       id: 'doc-mep',
       docCategory: 'mep',
-      title: isUiResidential ? 'Hồ sơ MEP (Điện · Nước · ĐHKK)' : 'Hồ sơ MEP (Điện · Nước · Hút khói)',
-      formats: [mepElecDxfRel ? 'DXF' : 'JSON'],
+      title: isUiResidential ? 'Hồ sơ MEP (Điện E100 · ĐHKK M100 · Nước P100)' : 'Hồ sơ MEP (Điện · Nước · Hút khói)',
+      formats: [mepPdfRel ? 'PDF' : null, mepElecDxfRel ? 'DXF' : null].filter(Boolean).length
+        ? ([mepPdfRel ? 'PDF' : null, mepElecDxfRel ? 'DXF' : null].filter(Boolean) as string[])
+        : ['JSON'],
       pages: `${(spec.mep_runs || []).length} tuyến ống nước · ${(spec.elec_runs || []).length} tuyến điện`,
-      size: mepElecDxfRel ? formatBytesLabel(path.join(projectDir, mepElecDxfRel)) : '—',
+      size: mepPdfRel
+        ? formatBytesLabel(path.join(projectDir, mepPdfRel))
+        : mepElecDxfRel
+        ? formatBytesLabel(path.join(projectDir, mepElecDxfRel))
+        : '—',
       summary: isUiResidential
-        ? 'Sơ đồ cấp thoát nước trục đứng, cấp điện chiếu sáng – ổ cắm, điều hòa không khí & tiếp địa an toàn.'
+        ? 'Bộ hồ sơ thi công A3 tách riêng Điện (E100–E114), Điều hòa Thông gió (M100–M104) & Cấp Thoát Nước (P100–P117, chi tiết WC 1:25 + 3D).'
         : 'Sơ đồ cấp thoát nước, bẫy mỡ bếp F&B, trục hút khói bếp, tủ điện MSB & mạch báo cháy.',
-      downloadUrl: mepElecDxfRel ? buildAssetUrl(projectId, mepElecDxfRel, true) : null,
-      previewUrl: exteriorViews.find((v) => v.id === 'section-dollhouse')?.url || drawings.find((d) => d.kind === 'svg')?.url || firstSheetUrl,
-      previewType: 'image',
+      downloadUrl: mepPdfRel
+        ? buildAssetUrl(projectId, mepPdfRel, true, projectDir)
+        : mepElecDxfRel
+        ? buildAssetUrl(projectId, mepElecDxfRel, true)
+        : null,
+      previewUrl: mepPdfRel
+        ? buildAssetUrl(projectId, mepPdfRel, false, projectDir)
+        : exteriorViews.find((v) => v.id === 'section-dollhouse')?.url || drawings.find((d) => d.kind === 'svg')?.url || firstSheetUrl,
+      previewType: mepPdfRel ? 'pdf' : 'image',
     },
     {
       id: 'doc-boq',

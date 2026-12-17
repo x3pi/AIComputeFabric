@@ -9,6 +9,7 @@ from ..process_env import NOWIN
 from . import sandbox as arch_sandbox
 from .flow_record import recorded
 from .elec_router import route_building_electrical
+from .hvac_router import route_building_hvac
 from .mep_router import route_building_mep
 from .spec_schema import apply_spec_patch, is_golden_demo_fixture, mirror_lot, propagate_spec, spec_sha256, validate_design_spec
 from .struct_builder import ensure_structural_framing
@@ -118,6 +119,7 @@ def load_spec(project_dir: str, rev: str = "rev1") -> tuple[dict, str]:
                 raw = apply_life_safety_provisions(raw)  # high-rise stairs/fire lift/sprinkler + WC by occupant load
                 raw = route_building_mep(raw)
                 raw = route_building_electrical(raw)
+                raw = route_building_hvac(raw)
                 raw = synthesize_all_subsystems(raw)
             return raw, p
     raise FileNotFoundError(f"No `design_spec.json` found in {rdir}")
@@ -771,6 +773,9 @@ def package_handover_zip(project_dir: str, rev: str = "rev1", out_zip: str = Non
         )
 
     entries = list(required)
+    mep_pdf = os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf")
+    if os.path.isfile(mep_pdf):
+        entries.append((mep_pdf, "01_Ban_Ve_PDF_A3/Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf"))
     for extra_dxf in (
         "S01_Ket_Cau_Mong_Cot_Dam.dxf",
         "M01_Cap_Thoat_Nuoc_Cac_Tang.dxf",

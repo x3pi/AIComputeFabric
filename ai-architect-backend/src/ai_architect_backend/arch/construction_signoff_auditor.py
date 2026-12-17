@@ -845,6 +845,8 @@ def run_construction_readiness_audit(
         os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf"),
         out_dir=thumbs_dir,
     )
+    mep_pdf_path = os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf")
+    mep_pdf_audit = audit_pdf_drawings_visual(mep_pdf_path, out_dir=None) if os.path.isfile(mep_pdf_path) else {"ok": True, "page_count": 0, "optional_missing": True}
     boq_audit = audit_boq_and_blockers(pdir, rev)
     zip_hygiene = _inspect_zip_hygiene(pdir, rev)
 
@@ -893,6 +895,7 @@ def run_construction_readiness_audit(
         "mesh_errors": mesh_errors,
         "parity": parity,
         "pdf_audit": pdf_audit,
+        "mep_pdf_audit": mep_pdf_audit,
         "boq_audit": boq_audit,
         "zip_hygiene": zip_hygiene,
     }

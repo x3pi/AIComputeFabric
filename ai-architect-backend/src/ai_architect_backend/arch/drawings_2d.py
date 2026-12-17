@@ -2193,9 +2193,19 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
 
     c.save()
 
+    from .mep_drawings import generate_mep_shop_drawing_pdf
+    mep_res = generate_mep_shop_drawing_pdf(spec, qto_data, est_data, out_dir, f_reg=f_reg, f_bld=f_bld)
+
     # Render crisp PNG previews of key sheets using Pillow or pdftoppm/gs if available!
     png_paths = _render_pdf_pages_to_png(pdf_path, sheets_png_dir)
-    return {"pdf_path": pdf_path, "sheet_pngs": png_paths, "sheet_scale_log": sheet_scale_log}
+    return {
+        "pdf_path": pdf_path,
+        "sheet_pngs": png_paths,
+        "sheet_scale_log": sheet_scale_log,
+        "mep_pdf_path": mep_res["pdf_path"],
+        "mep_sheet_count": mep_res["sheet_count"],
+        "mep_sheet_codes": mep_res["sheet_codes"],
+    }
 
 
 def _render_pdf_pages_to_png(pdf_path: str, out_dir: str) -> list:

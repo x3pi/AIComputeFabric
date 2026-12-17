@@ -10,6 +10,7 @@ Automatically synthesizes:
 4. `elec_schedule` — Engineering load calculation & single-line breaker/cable schedule (`P_kw`, `K_d`, `I_a`).
 """
 import math
+from typing import Any
 from .lib_store import load_catalog
 from .mep_router import _astar_2d_rectilinear, _column_obstacle_cells, _to_grid
 from .spec_schema import deterministic_ifc_guid
@@ -161,7 +162,7 @@ def route_building_electrical(spec: dict) -> dict:
     dev_seq = 0
     run_seq = 0
 
-    def _add_dev(sid: str, space_id: str, kind: str, work_code: str, label: str, pos_mm: list, power_w: int):
+    def _add_dev(sid: str, space_id: str, kind: str, work_code: str, label: str, pos_mm: list, power_w: int, **extra_fields: Any):
         nonlocal dev_seq
         dev_seq += 1
         did = f"EL-{kind}-{sid}-{dev_seq:03d}"
@@ -176,6 +177,7 @@ def route_building_electrical(spec: dict) -> dict:
             "power_w": int(power_w),
             "status": "VERIFIED",
             "ifc_guid": deterministic_ifc_guid(pid, f"ELDEV:{did}"),
+            **extra_fields,
         })
         return devices[-1]
 
@@ -272,6 +274,9 @@ def route_building_electrical(spec: dict) -> dict:
         light_pts = []
         power_pts = []
         heavy_pts = []
+        switch_grp_seq = 0
+        balcony_lights_pending = []
+        last_indoor_switch = None
         st_light_w = 0
         st_light_indoor_w = 0
         st_light_ext_w = 0
@@ -303,11 +308,23 @@ def route_building_electrical(spec: dict) -> dict:
                 else min(z_fl + h_st - max(slab_above_thick.get(sid, 120.0) + 60.0, 295.0), cove_bottom_by_space.get(sp["id"], z_fl + h_st - 295.0) - 45.0)
             )
             for lx, ly in lpts:
-                d_l = _add_dev(sid, sp["id"], lum.get("device_kind", "LED_DOWNLIGHT"), lum["work_code"], lum.get("label_vi", ds["lighting"]["luminaire"]),
-                               [lx, ly, z_lum], int(lum["watt"]))
+                if k in ("balcony", "terrace"):
+                    grp_id = -1
+                else:
+                    if lpts.index((lx, ly)) == 0:
+                        switch_grp_seq += 1
+                    grp_id = switch_grp_seq
+                d_l = _add_dev(
+                    sid, sp["id"], lum.get("device_kind", "LED_DOWNLIGHT"), lum["work_code"],
+                    lum.get("label_vi", ds["lighting"]["luminaire"]),
+                    [lx, ly, z_lum], int(lum["watt"]),
+                    switch_group=grp_id,
+                )
                 d_l["luminaire_type"] = ds["lighting"]["luminaire"]
                 if lum.get("symbol"):
                     d_l["symbol"] = lum["symbol"]
+                if k in ("balcony", "terrace"):
+                    balcony_lights_pending.append(d_l)
                 light_pts.append((int(round(lx)), int(round(ly)), d_l["pos_mm"][2]))
                 st_light_w += int(lum["watt"])
                 if k in ("balcony", "terrace", "courtyard"):
@@ -325,7 +342,14 @@ def route_building_electrical(spec: dict) -> dict:
                 sw_t_approx = (rw + rd + (rx + rw - sw_x)) if ry < 6800 else (sw_x - rx)
                 if any(a <= sw_t_approx <= b for a, b in blocked_per):
                     sw_x, sw_y = _perimeter_xy(sp["rect_mm"], _nudge_perimeter_point(per, sw_t_approx, blocked_per))
-                _add_dev(sid, sp["id"], "SWITCH", "ELEC_OUTLET_SWITCH_SET", f"Công tắc {sp['id']}", [sw_x, sw_y, z_fl + 1250.0], 0)
+                sw_grp = switch_grp_seq if lpts else (switch_grp_seq + 1)
+                sw_dev = _add_dev(
+                    sid, sp["id"], "SWITCH", "ELEC_OUTLET_SWITCH_SET", f"Công tắc {sp['id']}",
+                    [sw_x, sw_y, z_fl + 1250.0], 0,
+                    controls_groups=[sw_grp] if lpts else [],
+                    mounting_height_mm=1250,
+                )
+                last_indoor_switch = sw_dev
                 light_pts.append((int(round(sw_x)), int(round(sw_y)), z_fl + 1250.0))
 
             # 2b. Socket outlets: density from the rules, spread along the room perimeter avoiding doors/windows
@@ -335,14 +359,14 @@ def route_building_electrical(spec: dict) -> dict:
                 t_ip = _nudge_perimeter_point(per, 2.0 * rw + 1.5 * rd, blocked_per)
                 ox, oy = _perimeter_xy(sp["rect_mm"], t_ip)
                 oz = z_fl + 1150.0
-                _add_dev(sid, sp["id"], "OUTLET_IP44", "ELEC_OUTLET_SWITCH_SET", "Ổ cắm chống nước IP44", [ox, oy, oz], 300)
+                _add_dev(sid, sp["id"], "OUTLET_IP44", "ELEC_OUTLET_SWITCH_SET", "Ổ cắm chống nước IP44", [ox, oy, oz], 300, mounting_height_mm=1150)
                 power_pts.append((int(round(ox)), int(round(oy)), oz))
                 st_socket_w += 300
                 if sp_use == "wc":
                     wh_oz = z_fl + 2200.0
                     wh_x, wh_y = rx + rw * 0.28, ry + rd * 0.28
                     _add_dev(sid, sp["id"], "WATER_HEATER_WC", "ELEC_OUTLET_SWITCH_SET",
-                             "Cấp nguồn Bình nóng lạnh 2.5kW (RCBO 30mA)", [wh_x, wh_y, wh_oz], 2500)
+                             "Cấp nguồn Bình nóng lạnh 2.5kW (RCBO 30mA)", [wh_x, wh_y, wh_oz], 2500, mounting_height_mm=2200)
                     power_pts.append((int(round(wh_x)), int(round(wh_y)), wh_oz))
                     st_socket_wc_w += 2800
                     st_socket_w += 2500
@@ -356,7 +380,7 @@ def route_building_electrical(spec: dict) -> dict:
                     ox, oy = _perimeter_xy(sp["rect_mm"], t)
                     _add_dev(sid, sp["id"], "OUTLET_16A", "ELEC_OUTLET_SWITCH_SET",
                              "Ổ cắm đôi 16A an toàn trẻ em (1.5m)" if btype_lc == "kindergarten" else "Ổ cắm đôi 16A",
-                             [ox, oy, outlet_z], 350)
+                             [ox, oy, outlet_z], 350, mounting_height_mm=int(round(outlet_z - z_fl)))
                     power_pts.append((int(round(ox)), int(round(oy)), outlet_z))
                     st_socket_w += 350
                     st_socket_gen_w += 350
@@ -378,7 +402,9 @@ def route_building_electrical(spec: dict) -> dict:
                 for (ux_, uy_), u in zip(upts, units):
                     ac_w = int(round(u["kw"] * 1000.0 / float(mep_rules["cooling_calc"]["cop"])))
                     d_ac = _add_dev(sid, sp["id"], "AC_INVERTER", u["work_code"],
-                                    f"ĐH {'âm trần cassette' if fam == 'cassette' else 'treo tường'} Inverter {u['btu'] // 1000}kBTU", [ux_, uy_, zc], ac_w)
+                                    f"ĐH {'âm trần cassette' if fam == 'cassette' else 'treo tường'} Inverter {u['btu'] // 1000}kBTU",
+                                    [ux_, uy_, zc], ac_w,
+                                    btu=int(u["btu"]), mounting_height_mm=int(round(zc - z_fl)))
                     d_ac["capacity_kw"] = u["kw"]
                     d_ac["unit_type"] = fam
                     power_pts.append((int(round(ux_)), int(round(uy_)), zc))
@@ -392,6 +418,17 @@ def route_building_electrical(spec: dict) -> dict:
                 light_pts.append((int(round(ef_pos[0])), int(round(ef_pos[1])), ef_pos[2]))
                 st_hvac_w += int(ef["watt"])
 
+        # Assign balcony/terrace lights to a dedicated switch group on the nearest indoor switch
+        if balcony_lights_pending:
+            switch_grp_seq += 1
+            for bl_d in balcony_lights_pending:
+                bl_d["switch_group"] = switch_grp_seq
+            if last_indoor_switch is not None:
+                cgs = list(last_indoor_switch.get("controls_groups") or [])
+                if switch_grp_seq not in cgs:
+                    cgs.append(switch_grp_seq)
+                last_indoor_switch["controls_groups"] = cgs
+
         # 2d. Dedicated Heavy Kitchen / Commercial Equipment Power Circuits from Fixtures
         for fx in fixtures_by_storey.get(sid, []):
             sku_d = cat.get(fx["sku"], {})
@@ -399,12 +436,14 @@ def route_building_electrical(spec: dict) -> dict:
             if "STEAMER" in fx["sku"] or sku_d.get("heavy_power_w"):
                 pw_w = int(sku_d.get("heavy_power_w") or 6000)
                 _add_dev(sid, fx.get("space_id", ""), "POWER_32A_STEAMER", "ELEC_OUTLET_SWITCH_SET",
-                         f"Tủ cắt/Ổ công nghiệp 32A Thiết bị Bếp/Động lực ({pw_w/1000:.0f}kW)", [px, py, z_fl + 1200.0], pw_w)
+                         f"Tủ cắt/Ổ công nghiệp 32A Thiết bị Bếp/Động lực ({pw_w/1000:.0f}kW)", [px, py, z_fl + 1200.0], pw_w,
+                         mounting_height_mm=1200)
                 heavy_pts.append((int(round(px)), int(round(py)), z_fl + 1200.0))
                 st_kitchen_w += pw_w
             elif "PANTRY" in fx["sku"] or "CABINET" in fx["sku"]:
                 _add_dev(sid, fx.get("space_id", ""), "OUTLET_COUNTER_20A", "ELEC_OUTLET_SWITCH_SET",
-                         "Ổ cắm quầy Bếp/Pantry 20A (RCBO 30mA)", [px, py, z_fl + 1100.0], 2200)
+                         "Ổ cắm quầy Bếp/Pantry 20A (RCBO 30mA)", [px, py, z_fl + 1100.0], 2200,
+                         mounting_height_mm=1100)
                 power_pts.append((int(round(px)), int(round(py)), z_fl + 1100.0))
                 st_kitchen_w += 2200
 
