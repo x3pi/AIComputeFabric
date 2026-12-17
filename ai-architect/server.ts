@@ -1821,7 +1821,7 @@ async function startServer() {
         projectId: pid,
         rev,
         step: 'gauntlet_run_full_pipeline',
-        timeoutMs: 3600000,
+        timeoutMs: 5400000,
       }
     );
     autoSovereignJobByParent.set(job.jobId, sovJob);
@@ -1929,7 +1929,7 @@ async function startServer() {
               projectId: result.projectId,
               rev,
               step: 'gauntlet_run_full_pipeline',
-              timeoutMs: 3600000,
+              timeoutMs: 5400000,
             }
           );
         }
@@ -2746,7 +2746,7 @@ async function startServer() {
         agy_model: isAdminRequest(req) ? String(req.body?.agyModel || 'auto') : 'auto',
         samples: Number(req.body?.samples || 28),
       },
-      { projectId, rev, step: 'gauntlet_run_full_pipeline', timeoutMs: 3600000 }
+      { projectId, rev, step: 'gauntlet_run_full_pipeline', timeoutMs: 5400000 }
     );
     res.status(202).json({ ok: true, jobId: job.jobId, job });
   });
@@ -2871,7 +2871,7 @@ async function startServer() {
     const adminCaller = isAdminRequest(req);
     const maxRoundsRaw = adminCaller ? (req.body?.maxRounds ?? req.body?.max_rounds) : undefined;
     const mode = 'sovereign';
-    const timeoutMs = 3600000;
+    const timeoutMs = 5400000;
     const job = cadfabricRpc.startAsyncJob(
       'gauntlet_run_full_pipeline',
       {

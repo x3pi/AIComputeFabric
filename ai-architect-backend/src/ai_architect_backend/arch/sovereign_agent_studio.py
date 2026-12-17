@@ -4241,6 +4241,32 @@ def _compose_progression(frames: list[tuple[str, str, str]], out_path: str, titl
     return out_path
 
 
+def _write_live_status(sdir: str, payload: dict[str, Any]) -> str:
+    """Atomically write live sovereign round scores and timings for backend/Admin inspection."""
+    out_p = os.path.join(sdir, "sovereign_live_status.json")
+    doc = {**payload, "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    try:
+        _write_json(out_p, doc)
+    except Exception:
+        pass
+    return out_p
+
+
+def _renders_fresh_for_code(sdir: str, render_paths: tuple[str, ...]) -> bool:
+    """Return True when all target renders exist and are at least as new as scene_core/mod_0*.py."""
+    if not all(os.path.isfile(p) for p in render_paths):
+        return False
+    code_files = [os.path.join(sdir, "scene_core.py")] + sorted(
+        os.path.join(sdir, f) for f in os.listdir(sdir) if f.startswith("mod_0") and f.endswith(".py")
+    )
+    existing_code = [p for p in code_files if os.path.isfile(p)]
+    if not existing_code:
+        return False
+    latest_code_mtime = max(os.path.getmtime(p) for p in existing_code)
+    earliest_render_mtime = min(os.path.getmtime(p) for p in render_paths)
+    return earliest_render_mtime >= latest_code_mtime
+
+
 def run_sovereign_interior_audit_loop(
     project_dir: str,
     rev: str = "rev1",
@@ -4377,10 +4403,15 @@ def run_sovereign_interior_audit_loop(
     ]
 
     audit_cams = "front,interior,plan_cutaway"
-    r0 = render_sovereign_scene(sdir, cams=audit_cams, samples=draft_samples, light=light_mode)
+    audit_samples = min(16, int(draft_samples))
+    front_p = os.path.join(renders_dir, "01_hero_front.png")
     int_p = os.path.join(renders_dir, "07_interior_hero.png")
     pc_p = os.path.join(renders_dir, "08_floorplan_cutaway.png")
     ortho_p = os.path.join(renders_dir, "09_plan_ortho_topdown.png")
+    if _renders_fresh_for_code(sdir, (front_p, int_p, pc_p, ortho_p)):
+        r0 = {"render_s": 0.0, "self_inspection": {}}
+    else:
+        r0 = render_sovereign_scene(sdir, cams=audit_cams, samples=audit_samples, light=light_mode)
 
     feas_summary_str = ""
     if (approved_harmonized or slc_now.get("reconciled")) and isinstance(feas_report, dict) and feas_report.get("has_conflicts"):
@@ -4453,6 +4484,20 @@ def run_sovereign_interior_audit_loop(
         f"craft={best_int.get('craft_material_score_100', '-')}) "
         f"crit={best_int['critical_count']}",
         flush=True,
+    )
+    _write_live_status(
+        sdir,
+        {
+            "phase": "interior_audit",
+            "round": 0,
+            "score_100": best_int["combined_score_100"],
+            "best_score_100": best_int["combined_score_100"],
+            "interior_score_100": best_int["interior_score_100"],
+            "cutaway_score_100": best_int["cutaway_score_100"],
+            "critical_count": best_int["critical_count"],
+            "render_s": r0["render_s"],
+            "critic_s": cur_audit["critic_s"],
+        },
     )
 
     ref_lines = "\n".join(
@@ -4539,9 +4584,8 @@ def run_sovereign_interior_audit_loop(
             "   - Tune `ctx['custom_cameras']['interior']` (wide 18–22mm eye-level composition) so `07_interior_hero.png` cleanly frames the full open-plan kitchen counter/island + living sofa/coffee table + glazed arches + right oak-slat feature wall (NEVER jammed right behind the island cutting off 1/3 of the frame!).\n"
             "   - BATHROOM (`WC`): Ensure visible oak vanity + white vessel basin + mirror + chrome tap, frameless clear glass walk-in shower + tray + rainhead, AND white ceramic toilet (WC), cleanly visible in `08_floorplan_cutaway.png` (`cut_y` ~2.15–2.35 m).\n"
             + feas_hint
-            + f"4) **Verify in Blender (`run_command`)**:\n"
-            f"   `\"{blender_exe}\" -b --factory-startup --python \"{os.path.join(sdir, 'render_scene.py')}\" -- --cams {audit_cams} --samples {int(draft_samples)} --light {light_mode}`\n"
-            "5) Read `renders/01_hero_front.png`, `renders/07_interior_hero.png`, `renders/08_floorplan_cutaway.png`, and `renders/09_plan_ortho_topdown.png` using `read_file`, verify ZERO visual regressions on `01_hero_front.png` AND verify crisp wood grain/linen/gravel PBR textures, lush CC0 foliage, sunlit interior mood, and clean layout before finishing."
+            + "4) **Syntax-Check ONLY (DO NOT run Blender!)**:\n"
+            + f"   Run `python3 -m py_compile \"{os.path.join(sdir, 'scene_core.py')}\" \"{os.path.join(sdir, 'mod_0*.py')}\"` (or check only edited `mod_0*.py` files) with `run_command` to guarantee zero syntax errors before finishing. **NEVER** invoke Blender inside your turn — the Sovereign harness runs ONE authoritative OPTIX render + VLM audit immediately after your edits."
         )
 
         if progress_cb:
@@ -4555,11 +4599,14 @@ def run_sovereign_interior_audit_loop(
             prompt, provider=orch_prov, model=orch_mid, add_dirs=add_dirs, timeout_s=900
         )
 
-        try:
-            rr = render_sovereign_scene(sdir, cams=audit_cams, samples=draft_samples, light=light_mode)
-        except Exception:
-            _restore_sovereign_code(pre_snap, sdir)
-            rr = render_sovereign_scene(sdir, cams=audit_cams, samples=draft_samples, light=light_mode)
+        if _renders_fresh_for_code(sdir, (front_p, int_p, pc_p, ortho_p)):
+            rr = {"render_s": 0.0, "self_inspection": cur_int_self}
+        else:
+            try:
+                rr = render_sovereign_scene(sdir, cams=audit_cams, samples=audit_samples, light=light_mode)
+            except Exception:
+                _restore_sovereign_code(pre_snap, sdir)
+                rr = render_sovereign_scene(sdir, cams=audit_cams, samples=audit_samples, light=light_mode)
         if isinstance(rr.get("self_inspection"), dict):
             cur_int_self = rr["self_inspection"]
 
@@ -4604,6 +4651,21 @@ def run_sovereign_interior_audit_loop(
         if better:
             best_int = rec
             _snapshot_sovereign_code(sdir, best_int_snap)
+        _write_live_status(
+            sdir,
+            {
+                "phase": "interior_audit",
+                "round": r_idx,
+                "score_100": rec["combined_score_100"],
+                "best_score_100": best_int["combined_score_100"],
+                "interior_score_100": rec["interior_score_100"],
+                "cutaway_score_100": rec["cutaway_score_100"],
+                "critical_count": rec["critical_count"],
+                "agent_s": rec["agent_s"],
+                "render_s": rec["render_s"],
+                "critic_s": rec["critic_s"],
+            },
+        )
 
     _restore_sovereign_code(best_int_snap, sdir)
 
@@ -5317,6 +5379,21 @@ def run_sovereign_studio(
     }]
     best_round = rounds[0]
     _snapshot_sovereign_code(sdir, best_snap_dir)
+    _write_live_status(
+        sdir,
+        {
+            "phase": "main_round",
+            "round": 0,
+            "max_rounds": resolved_rounds,
+            "score_100": best_round["visual_score_100"],
+            "best_score_100": best_round["visual_score_100"],
+            "best_round": 0,
+            "critical_count": best_round["critical_count"],
+            "render_s": best_round["render_s"],
+            "critic_s": best_round["critic_s"],
+            "elapsed_s": round(time.monotonic() - t_wall0, 2),
+        },
+    )
     cur_crit = r0_crit
     cur_front = os.path.join(renders_dir, "round_00_front.png")
     cur_angle = os.path.join(renders_dir, "round_00_angle34.png")
@@ -5481,6 +5558,23 @@ def run_sovereign_studio(
         if rec["visual_score_100"] >= best_round["visual_score_100"]:
             best_round = rec
             _snapshot_sovereign_code(sdir, best_snap_dir)
+        _write_live_status(
+            sdir,
+            {
+                "phase": "main_round",
+                "round": r_idx,
+                "max_rounds": resolved_rounds,
+                "score_100": rec["visual_score_100"],
+                "best_score_100": best_round["visual_score_100"],
+                "best_round": best_round["round"],
+                "critical_count": rec["critical_count"],
+                "major_count": rec["major_count"],
+                "agent_s": rec["agent_s"],
+                "render_s": rec["render_s"],
+                "critic_s": rec["critic_s"],
+                "elapsed_s": round(time.monotonic() - t_wall0, 2),
+            },
+        )
         eff_target = min(int(target_score), 86)
         ext_ok = (crit_res.get("exterior_score_100") or rec["visual_score_100"]) >= eff_target
         int_ok = (not has_interior_ref) or ((crit_res.get("interior_score_100") or 0) >= 82)
@@ -5708,6 +5802,19 @@ def run_sovereign_studio(
     }
     metrics_path = os.path.join(sdir, "sovereign_metrics.json")
     _write_json(metrics_path, summary)
+    _write_live_status(
+        sdir,
+        {
+            "phase": "completed",
+            "round": summary["rounds_executed"],
+            "max_rounds": resolved_rounds,
+            "score_100": best_round["visual_score_100"],
+            "best_score_100": best_round["visual_score_100"],
+            "best_round": best_round["round"],
+            "total_wall_s": total_wall_s,
+            "final_render_s": fin_res.get("render_s"),
+        },
+    )
     _write_json(
         os.path.join(gdir, "gauntlet_summary.json"),
         {
