@@ -2092,29 +2092,25 @@ export async function analyzeUploadedReferenceTemplate(file, requirements = {}) 
     woodHex: accentHex,
     stoneHex,
   };
-  const estFloors = workerAnalysis?.observedFloors || cfSpec.observedFloors || Number(requirements.floors) || 3;
-  const inferredHouseType = workerAnalysis?.inferredHouseType || 'nha-pho';
   const roofKind = workerAnalysis?.roofKind || cfSpec.roofKind || 'flat';
-  const roofTypeLabel = workerAnalysis?.roofTypeLabel || 'Mái bằng hiện đại (từ ảnh tải lên)';
+  const roofTypeLabel = workerAnalysis?.roofTypeLabel || 'Theo ảnh tham khảo người dùng';
   const styleLabelVi = workerAnalysis?.styleLabelVi || cfSpec.styleLabelVi || requirements.style || 'Hiện đại';
-  const hasWideFront = aspectRatio > 1.15;
-  const readableTitle = buildReadableUploadedTemplateName(file.name, requirements, {
-    styleLabelVi,
-    estFloors,
-  });
 
+  // Never guess or force stock houseType/floors (e.g. "Nhà phố 5 tầng") from local pixel heuristics:
+  // custom uploaded references ALWAYS stay neutral until user's prompt & VLM 2D Consultant lock exact specs.
   const customTpl = {
     id: `custom-tpl-${Date.now().toString(36)}`,
-    name: readableTitle.name,
-    shortName: readableTitle.shortName,
-    houseType: inferredHouseType,
-    houseTypeLabel: 'Mẫu tải lên (Local CV)',
+    name: 'Thiết kế tùy chỉnh theo ảnh tham khảo',
+    shortName: 'Thiết kế tùy chỉnh theo ảnh',
+    houseType: null,
+    houseTypeLabel: 'Tùy chỉnh theo ảnh người dùng',
     image: objectUrl,
     source: 'custom-upload',
-    observedFloors: estFloors,
+    isCustomUpload: true,
+    observedFloors: null,
     style: styleLabelVi,
-    styleSub: (cfSpec.detectedElementsVi || []).slice(0, 2).join(' · ') || 'Phân tích cục bộ từ ảnh tải lên',
-    facadeType: `Nhận diện ${styleLabelVi} · ${estFloors} tầng · ${roofTypeLabel}`,
+    styleSub: (cfSpec.detectedElementsVi || []).slice(0, 2).join(' · ') || 'Thiết kế tùy chỉnh theo ảnh tham khảo người dùng',
+    facadeType: `Thiết kế tùy chỉnh theo ảnh tham khảo · ${styleLabelVi}`,
     roofKind,
     roofType: roofTypeLabel,
     balconyTerrace:

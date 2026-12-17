@@ -227,6 +227,8 @@ class AIStageRunner {
     }
 
     const latest = architectStore.getState();
+    const uploadedRefs = architectStore.getUploadedReferenceImages?.() || [];
+    const isRefUploadNow = tpl.source === 'custom-upload' || Boolean(tpl.isCustomUpload) || uploadedRefs.length > 0;
     const isTemplateChanged = Boolean(latest.exterior?.previewTemplateId && latest.exterior.previewTemplateId !== tpl.id);
     const prevCf = latest.cadfabric || {};
 
@@ -250,13 +252,15 @@ class AIStageRunner {
       exterior: {
         ...latest.exterior,
         phase: '2d',
-        source: 'template',
+        source: isRefUploadNow ? 'custom-upload' : 'template',
         ...(isTemplateChanged || !hasExisting3DModel(latest)
           ? { confirmed: false, generated3DHash: null }
           : {}),
         previewTemplateId: tpl.id,
-        previewImageUrl: tpl.image,
-        previewLabel: `Ngoại thất 2D · ${tpl.name}`,
+        previewImageUrl: (isRefUploadNow && uploadedRefs[0]?.dataUrl) ? uploadedRefs[0].dataUrl : tpl.image,
+        previewLabel: isRefUploadNow
+          ? `Ảnh tham khảo người dùng · ${latest.projectTitle || tpl.name}`
+          : `Ngoại thất 2D · ${tpl.name}`,
       },
     });
 

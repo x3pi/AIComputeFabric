@@ -2088,6 +2088,11 @@ class ArchitectStore {
   selectHouseTypeClassification(houseTypeId) {
     const tpl = HOUSE_TEMPLATES.find((t) => t.id === houseTypeId);
     if (!tpl) return null;
+    // Two-way mutual exclusion: picking a stock library template clears previously uploaded user reference photos
+    if ((this._uploadedReferenceImages?.length || 0) > 0) {
+      this.clearUploadedReferenceImages();
+      this.showToast('Đã chuyển sang mẫu thư viện và gỡ ảnh tham khảo cũ để tránh trộn hình khối.');
+    }
     const prevType = this.state.requirements?.houseTypeId || '';
     const defaults = HOUSE_TYPOLOGY_DEFAULTS[tpl.id] || {};
     const nextReq = {
@@ -2762,9 +2767,17 @@ class ArchitectStore {
     const resolvedArch = resolveTemplateArchitecture(tpl, prevEdits);
     const synced = this._buildSyncedVisualState(tpl, resolvedArch, this.state, { resetModified: !preserveEdits });
 
+    const isCustomUpload = tpl.source === 'custom-upload' || Boolean(tpl.isCustomUpload);
+    // Two-way mutual exclusion: choosing a library template clears uploaded user reference photos
+    if (!isCustomUpload && (this._uploadedReferenceImages?.length || 0) > 0) {
+      this.clearUploadedReferenceImages();
+      this.showToast('Đã chuyển sang mẫu thư viện và gỡ ảnh tham khảo cũ để tránh trộn hình khối.');
+    }
+
     const prevHouseType = this.state.requirements?.houseTypeId || '';
     const nextReq = { ...this.state.requirements };
-    if (tpl.houseType) {
+    // Never let a custom-upload placeholder overwrite the user's explicit dimensions/floors/houseType!
+    if (!isCustomUpload && tpl.houseType) {
       const defaults = HOUSE_TYPOLOGY_DEFAULTS[tpl.houseType];
       nextReq.houseTypeId = tpl.houseType;
       if (defaults?.holoModelId) {
@@ -2781,13 +2794,14 @@ class ArchitectStore {
     }
 
     const changedTpl = this.state.stage1Flow?.previewTemplateId !== tpl.id;
-    const nextSelectedTemplateId =
-      tpl.source === 'custom-upload' ? null : (tpl.houseType || this.state.selectedTemplateId);
+    const nextSelectedTemplateId = isCustomUpload ? null : (tpl.houseType || this.state.selectedTemplateId);
     this.setState({
       selectedTemplateId: nextSelectedTemplateId,
       ...(this.state.currentStage <= 2
         ? {
-            projectTitle: `${tpl.shortName || tpl.name} ${nextReq.landWidth}×${nextReq.landLength}m`,
+            projectTitle: isCustomUpload
+              ? `Thiết kế tùy chỉnh theo ảnh (${nextReq.landWidth}×${nextReq.landLength}m)`
+              : `${tpl.shortName || tpl.name} ${nextReq.landWidth}×${nextReq.landLength}m`,
           }
         : {}),
       requirements: nextReq,
@@ -2937,29 +2951,23 @@ class ArchitectStore {
 
   /**
    * Selects a newly uploaded & analyzed custom user reference template inside Stage 01.
+   * Two-way mutual exclusion: uploading user photos cancels any stock library template
+   * and switches cleanly to custom user design mode without prematurely overwriting specs or messages.
    */
   applyUploadedDesignTemplate(customTpl) {
     if (!customTpl) return;
     this.setState({
+      selectedTemplateId: null,
       stage1Flow: {
         ...this.state.stage1Flow,
         specsConfirmed: true,
-        choiceMode: 'template',
+        choiceMode: 'custom',
         filterHouseType: 'all',
         filterChip: 'all',
         showDecompPanel: true,
       },
     });
     this.selectStage1DesignTemplate(customTpl.id);
-    if (this.state.viewMode === 'workspace') {
-      this.addAssistantMessage(
-        `Đã nhận ảnh mẫu "${customTpl.name}". Bạn có muốn chỉnh sửa thêm hay chốt mẫu này sang Giai đoạn 2?`,
-        {
-          actionKey: `s1-upload-tpl-${customTpl.id}`,
-          actionCta: { label: 'Chốt mẫu này & sang GĐ 2 →', actionType: 's1-confirm-design-tpl' },
-        }
-      );
-    }
   }
 
   /**
@@ -4368,8 +4376,18 @@ class ArchitectStore {
     } else if (lower.includes('biệt thự') || lower.includes('villa')) {
       const hasPool = lower.includes('hồ bơi') || lower.includes('villa');
       setHouseType(hasPool ? 'holo-villa-pool' : 'holo-villa-jp', hasPool ? 'Biệt thự hồ bơi' : 'Biệt thự', hasPool ? 5 : 4, null, 'biet-thu');
+    } else if (lower.includes('cấp 4') || lower.includes('cap 4')) {
+      const isGarden = lower.includes('nhà vườn') || lower.includes('sân vườn');
+      setHouseType(
+        isGarden ? 'holo-garden' : 'holo-bungalow-mod',
+        isGarden ? 'Nhà vườn cấp 4' : 'Nhà cấp 4',
+        isGarden ? 3 : 0,
+        1,
+        isGarden ? 'nha-vuon' : 'nha-cap-4'
+      );
+      collected.floors = true;
     } else if (lower.includes('nhà vườn')) {
-      setHouseType('holo-garden', 'Nhà vườn', 3, null, 'nha-vuon');
+      setHouseType('holo-garden', 'Nhà vườn', 3, 1, 'nha-vuon');
     } else if (lower.includes('căn hộ dịch vụ') || lower.includes('căn hộ mini') || lower.includes('chung cư mini')) {
       setHouseType('holo-apartment', 'Căn hộ dịch vụ', 1, null, 'can-ho-dich-vu');
       req.purpose = 'Cho thuê';
@@ -4380,9 +4398,6 @@ class ArchitectStore {
       setHouseType('holo-gable', 'Nhà tiền chế', 0, null, 'nha-tien-che');
     } else if (lower.includes('container')) {
       setHouseType('holo-bungalow-mod', 'Nhà container', 0, 1, 'nha-container');
-      collected.floors = true;
-    } else if (lower.includes('cấp 4') || lower.includes('cap 4')) {
-      setHouseType('holo-bungalow-mod', 'Nhà cấp 4', 0, 1, 'nha-cap-4');
       collected.floors = true;
     } else if (selectedTemplate && !collected.houseType) {
       const mapByTpl = {
@@ -4878,11 +4893,20 @@ class ArchitectStore {
       ) ||
       preservedAttachments.some((a) => a.kind === 'image');
 
+    const isCustomUploadTpl = Boolean(
+      selTplForUpload &&
+        (selTplForUpload.isCustomUpload ||
+          selTplForUpload.source === 'custom-upload' ||
+          String(selTplForUpload.templateId || '').startsWith('custom-'))
+    );
+
     const isStage1TemplateMode =
       !isFirstPrompt &&
       this.state.currentStage === 1 &&
       this.state.stage1Flow?.choiceMode === 'template' &&
-      Boolean(this.state.selectedDesignTemplate);
+      Boolean(this.state.selectedDesignTemplate) &&
+      !isCustomUploadTpl &&
+      !hasUploadedRefs;
 
     const isStage1ChatGathering =
       (isFirstPrompt && !hasUploadedRefs) ||
@@ -4952,16 +4976,45 @@ class ArchitectStore {
       assistantMsg = null;
     } else if (isLiveCfTextChat) {
       assistantMsg = null;
-    } else if (isFirstPrompt && hasUploadedRefs) {
+    } else if ((isFirstPrompt || this.state.currentStage === 1) && hasUploadedRefs) {
       const refCount = Math.max(
         this._uploadedReferenceImages?.length || 0,
         preservedAttachments.filter((a) => a.kind === 'image').length
       );
+      const houseLbl = this.state.stage1Flow?.detectedHouseTypeLabel || (req.floors === 1 ? 'Nhà vườn cấp 4' : 'Nhà tùy chỉnh');
+      const syncedTitle = `${houseLbl} tùy chỉnh ${req.floors} tầng ${req.landWidth}×${req.landLength}m`;
+      const curSelTpl = this.state.selectedDesignTemplate;
       this.setState({
+        selectedTemplateId: null,
+        projectTitle: syncedTitle,
+        exterior: {
+          ...this.state.exterior,
+          source: 'custom-upload',
+          customPrompt: finalText || this.state.exterior?.customPrompt || '',
+          previewLabel: `Ảnh tham khảo người dùng · ${syncedTitle}`,
+        },
+        ...(curSelTpl
+          ? {
+              selectedDesignTemplate: {
+                ...curSelTpl,
+                source: 'custom-upload',
+                isCustomUpload: true,
+                name: `${syncedTitle} (Ảnh người dùng)`,
+                shortName: syncedTitle,
+                houseType: req.houseTypeId || curSelTpl.houseType,
+                houseTypeLabel: houseLbl,
+                metadata: {
+                  ...(curSelTpl.metadata || {}),
+                  observedFloors: req.floors,
+                  style: req.style || curSelTpl.metadata?.style || 'Hiện đại',
+                },
+              },
+            }
+          : {}),
         stage1Flow: {
           ...this.state.stage1Flow,
           specsConfirmed: true,
-          choiceMode: 'template',
+          choiceMode: 'custom',
           filterHouseType: 'all',
           filterChip: 'all',
           showDecompPanel: true,
@@ -4971,9 +5024,9 @@ class ArchitectStore {
         id: `msg_a_${Date.now().toString(36)}`,
         role: 'assistant',
         actionKey: 's1-template-confirm',
-        text: `Đã nhận ${refCount} ảnh tham khảo cùng yêu cầu (${req.landWidth}×${req.landLength}m · ${req.floors} tầng · ${req.style}). Ảnh tham khảo của bạn đã được chọn làm cơ sở thiết kế — bấm xác nhận để sang Giai đoạn 2 và kiểm tra khả thi trước khi dựng 3D.`,
+        text: `Đã nhận ${refCount} ảnh tham khảo riêng của bạn (đã hủy mẫu thư viện để tránh lẫn số tầng) theo đúng thông số **${houseLbl} · ${req.landWidth}×${req.landLength}m · ${req.floors} tầng · ${req.style}**. Bấm xác nhận để sang Kiến trúc sư Tư vấn 2D kiểm tra & đề xuất chỉnh sửa hợp lý trước khi dựng 3D.`,
         actionCta: {
-          label: 'Chốt ảnh tham khảo & sang GĐ 2 →',
+          label: 'Chốt ảnh tham khảo & Tư vấn 2D →',
           actionType: 's1-confirm-design-tpl',
           highlight: true,
         },
@@ -5351,6 +5404,7 @@ class ArchitectStore {
       freshInterior[r.id] = cloneDeep(r.defaultItems);
     });
 
+    this.clearUploadedReferenceImages();
     this.setState({
       viewMode: 'workspace',
       activeTopNav: 'chat',
