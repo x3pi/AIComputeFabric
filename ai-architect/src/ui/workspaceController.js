@@ -284,6 +284,12 @@ export function initWorkspaceController(els, showcaseController) {
       stage4StudioInstance.applyChatCommand(text);
     }
   });
+  window.addEventListener('cadfabric:attach-sovereign-job', (ev) => {
+    const d = ev?.detail || {};
+    if (d.jobId) {
+      attachGauntletJobStream(d.jobId, { projectId: d.projectId, rev: d.rev || 'rev1' });
+    }
+  });
   window.addEventListener('cadfabric:revisions-changed', () => {
     cfRevisionsState = { projectId: null, revisions: [], compare: null, loading: false };
     if (architectStore.getState().activeTopNav === 'versions') {
@@ -473,10 +479,29 @@ export function initWorkspaceController(els, showcaseController) {
                   });
                 }
                 if (liveChatMsg?.id) {
+                  const waitingRunner = aiStageRunner.isWaitingForSovereignJob(jobId);
+                  const refinedButtons =
+                    !waitingRunner && architectStore.getState().currentStage === 2
+                      ? [
+                          {
+                            id: 'confirm-3d',
+                            label: '✓ Duyệt 3D & sang ước tính ngân sách',
+                            actionType: 's2-confirm-exterior',
+                            highlight: true,
+                          },
+                          {
+                            id: 'refine-3d',
+                            label: '✏️ Góp ý để AI sửa lại 3D',
+                            actionType: 's2-request-3d-refine',
+                            highlight: false,
+                          },
+                        ]
+                      : undefined;
                   architectStore.updateMessage(liveChatMsg.id, {
                     text: `Đã hoàn tất quy trình **Sovereign Agent Studio** trên Blender 4.2 Cycles OPTIX trong **${formatDurationVi(doneDur)}**${scoreTxt}. Mô hình 3D (\`sovereign_scene.glb\`), bảng 6 góc máy & ảnh so sánh đối chiếu đã được cập nhật tự động.`,
                     mediaCards,
                     timeLabel: 'Hoàn tất',
+                    ...(refinedButtons ? { actionButtons: refinedButtons } : {}),
                   });
                 }
                 if (aiStageRunner.isWaitingForSovereignJob(jobId)) {
@@ -1623,6 +1648,24 @@ export function initWorkspaceController(els, showcaseController) {
         state.cadfabric?.active
     );
     const savedOther = savedList.filter((p) => !hasActiveProject || p.projectCode !== state.projectCode);
+    const trashList = Array.isArray(state.trashedProjects) ? state.trashedProjects : [];
+    const daysLeft = (iso) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 86400000));
+    const trashHtml = trashList.length
+      ? `<div class="ws-projects-section-label">Thùng rác (${trashList.length}) · tự xóa vĩnh viễn sau 7 ngày</div>
+        <div class="ws-trash-list">
+          ${trashList
+            .map(
+              (t) => `<div class="ws-trash-row">
+                <div>
+                  <strong>${escapeHtml(t.projectTitle)}</strong>
+                  <span>Mã #${escapeHtml(t.projectCode)} · xóa lúc ${escapeHtml(new Date(t.deletedAt).toLocaleString('vi-VN'))} · còn ${daysLeft(t.expiresAt)} ngày</span>
+                </div>
+                <button type="button" class="mini-ghost-btn" data-ws-restore-project="${escapeHtml(t.trashId)}">Khôi phục</button>
+              </div>`
+            )
+            .join('')}
+        </div>`
+      : '';
     const totalProjects = (hasActiveProject ? 1 : 0) + savedOther.length;
     const activeDone =
       Number(state.currentStage) >= 10 ||
@@ -1697,6 +1740,7 @@ export function initWorkspaceController(els, showcaseController) {
             })
             .join('')}
         </div>
+        ${trashHtml}
       </div>
     `;
   };
@@ -2804,7 +2848,7 @@ export function initWorkspaceController(els, showcaseController) {
           rev: st.cadfabric.rev || 'rev1',
           mode: 'sovereign',
           imageProvider: 'agy_cli',
-          samples: 28,
+          samples: 16,
         })
         .then((res) => {
           if (!res?.jobId) throw new Error('Không khởi tạo được tiến trình Sovereign Agent Studio.');
@@ -2891,6 +2935,12 @@ export function initWorkspaceController(els, showcaseController) {
     const wsDupProj = target.closest('[data-ws-duplicate-project]');
     if (wsDupProj) {
       architectStore.duplicateSavedWorkspaceProject(wsDupProj.dataset.wsDuplicateProject);
+      return;
+    }
+    const wsRestoreProj = target.closest('[data-ws-restore-project]');
+    if (wsRestoreProj) {
+      wsRestoreProj.disabled = true;
+      architectStore.restoreTrashedProject(wsRestoreProj.dataset.wsRestoreProject);
       return;
     }
     const wsDelProj = target.closest('[data-ws-delete-project]');
@@ -3308,6 +3358,15 @@ export function initWorkspaceController(els, showcaseController) {
             { badge: 'Đã chốt phương án', allowRepeat: true }
           );
         }
+        return;
+      }
+      if (actionType === 's2-request-3d-refine') {
+        architectStore.updateStudio({ pendingSovereign3dRefine: true });
+        if (els.chatTextarea) {
+          els.chatTextarea.placeholder = 'Nhập chi tiết cần AI sửa trên mô hình 3D (VD: bỏ cột trước hiên, đổi màu mái...)';
+          els.chatTextarea.focus();
+        }
+        architectStore.showToast('Hãy nhập góp ý cần sửa vào ô chat bên trái — AI sẽ chạy 1 vòng sửa trực tiếp trên 3D.');
         return;
       }
       if (actionType === 's2-confirm-exterior') {
@@ -5098,7 +5157,7 @@ export function initWorkspaceController(els, showcaseController) {
           rev: st.cadfabric.rev || 'rev1',
           mode,
           imageProvider: 'agy_cli',
-          samples: 28,
+          samples: 16,
           forceRegenRefs,
         })
         .then((res) => {

@@ -638,6 +638,36 @@ class TestSovereignAgentStudio(unittest.TestCase):
         self.assertEqual(sig.parameters["draft_samples"].default, 16)
         self.assertEqual(sig.parameters["final_samples"].default, 128)
 
+        # Verify column/beam defect keywords always route to zone_01 in Top-3
+        col_zones = sovereign_agent_studio._select_zones_for_round(
+            {
+                "exterior_score_100": 62,
+                "interior_score_100": 45,
+                "cutaway_score_100": 42,
+                "critical_defects": [
+                    {
+                        "target_zone": "zone_02",
+                        "object_or_area": "Front Portico Columns & Ceiling Beams",
+                        "issue": "Two unwanted concrete columns inside front porch and beams block cutaway",
+                    },
+                    {"target_zone": "zone_04a", "object_or_area": "Interior", "issue": "Sofa alignment"},
+                ],
+                "major_defects": [{"target_zone": "zone_04b", "issue": "Trees"}],
+            },
+            has_interior_ref=True,
+            has_cutaway_ref=True,
+        )
+        self.assertIn("zone_01", col_zones)
+
+        # Verify 1-story/SLC skip_legacy_frame & beam exclusion in cutaway
+        self.assertIn("skip_legacy_frame = (floors_n == 1) or has_slc", sovereign_agent_studio._SCENE_CORE_SRC)
+        self.assertIn('"bim_beam"', sovereign_agent_studio._SCENE_CORE_SRC)
+
+        # Verify targeted refine entrypoint exists & 4 rounds default
+        self.assertTrue(callable(getattr(sovereign_agent_studio, "run_sovereign_targeted_refine", None)))
+        with mock.patch.object(model_registry, "load_model_config", return_value={"roles": {"render": {}}}):
+            self.assertEqual(model_registry.get_gauntlet_max_rounds(), 4)
+
 
 if __name__ == "__main__":
     unittest.main()

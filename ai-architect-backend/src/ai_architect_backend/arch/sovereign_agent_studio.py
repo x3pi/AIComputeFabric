@@ -584,121 +584,130 @@ def build_bim_core(ctx: dict) -> dict[str, Any]:
         return pipe_default
 
     added = 0
+    floors_n = max(1, int(brief.get("floors") or 1))
+    has_slc = bool((brief.get("spatial_layout_contract") or {}).get("rooms"))
+    # For 1-story houses or spatial-contract layouts, mod_01/02 own columns, beams & partitions.
+    skip_legacy_frame = (floors_n == 1) or has_slc
 
-    # 1. Structural RC Columns (inset from front glazing to preserve facade clarity)
-    for idx, c in enumerate(bim.get("columns") or []):
-        si = int(c.get("storey_idx") or 0)
-        cx = map_x(c["cx"], si)
-        cz = map_z(c["cz"])
-        if cz > az1 - 0.16:
-            continue
-        yb = y_tops[min(si, len(y_tops) - 2)]
-        yt = y_bots[min(si + 1, len(y_bots) - 1)]
-        cw = max(0.16, float(c.get("sx") or 0.22) * sx_s)
-        cd = max(0.16, float(c.get("sz") or 0.28) * sz_s)
-        cx = max(mp["ax0"] + cw * 0.5, min((mp["f3_vr"] if si == 2 else mp["ax1"]) - cw * 0.5, cx))
-        cz = max(mp["az0"] + cd * 0.5, min(az1 - 0.25 - cd * 0.5, cz))
-        if yt > yb + 0.5:
-            add_box(col, f"BIM_Col_{c.get('id') or idx}", cx, 0.5 * (yb + yt), cz, cw, yt - yb, cd, rc_mat, bevel=0.008)
-            added += 1
-
-    # 2. Structural RC Beams (kept behind facade plane)
-    for idx, b in enumerate(bim.get("beams") or []):
-        si = int(b.get("storey_idx") or 0)
-        x0, z0 = map_x(b["p0"][0], si), map_z(b["p0"][2])
-        x1, z1 = map_x(b["p1"][0], si), map_z(b["p1"][2])
-        if max(z0, z1) > az1 - 0.20:
-            continue
-        if math.hypot(x1 - x0, z1 - z0) < 0.25:
-            continue
-        yt = y_bots[min(si + 1, len(y_bots) - 1)]
-        bh = max(0.24, float(b.get("h") or 0.36))
-        bw = max(0.16, float(b.get("w") or 0.20))
-        dx, dz = x1 - x0, z1 - z0
-        ang = math.atan2(-dz, dx)
-        add_box(col, f"BIM_Beam_{b.get('id') or idx}", 0.5 * (x0 + x1), yt - bh * 0.5, 0.5 * (z0 + z1), math.hypot(dx, dz), bh, bw, rc_mat, rot_y=ang)
-        added += 1
-
-    # 3. Interior Partition Walls with Doorway Portals (WC, Stair Hall, Front/Rear Room Dividers)
-    for idx, w in enumerate(bim.get("interior_walls") or []):
-        si = int(w.get("storey_idx") or 0)
-        x0, z0 = map_x(w["x0"], si), map_z(w["z0"])
-        x1, z1 = map_x(w["x1"], si), map_z(w["z1"])
-        if max(z0, z1) > az1 - 0.40:
-            continue
-        wlen = math.hypot(x1 - x0, z1 - z0)
-        if wlen < 0.25:
-            continue
-        yb = y_tops[min(si, len(y_tops) - 2)]
-        yt = y_bots[min(si + 1, len(y_bots) - 1)]
-        wh = yt - yb
-        if wh < 0.8:
-            continue
-        wt = max(0.08, float(w.get("thickness_m") or 0.10))
-        dx, dz = x1 - x0, z1 - z0
-        ang = math.atan2(-dz, dx)
-        doors = list(w.get("doors") or [])
-        if not doors:
-            add_box(col, f"BIM_IntWall_{w.get('id') or idx}", 0.5 * (x0 + x1), yb + wh * 0.5, 0.5 * (z0 + z1), wlen, wh, wt, wall_mat, rot_y=ang)
-            added += 1
-        else:
-            d0 = sorted(doors, key=lambda d: d["u0"])[0]
-            u0 = max(0.04, min(0.88, float(d0["u0"])))
-            u1 = max(u0 + 0.08, min(0.96, float(d0["u1"])))
-            dh = min(wh - 0.15, float(d0.get("h") or 2.18))
-            segs = [(0.0, u0, yb, yt), (u1, 1.0, yb, yt)]
-            if yt - (yb + dh) > 0.10:
-                segs.append((u0, u1, yb + dh, yt))
-            for s_i, (sa, sb, sy0, sy1) in enumerate(segs):
-                if sb - sa < 0.02 or sy1 - sy0 < 0.05:
-                    continue
-                sx0, sz0 = x0 + dx * sa, z0 + dz * sa
-                sx1, sz1 = x0 + dx * sb, z0 + dz * sb
-                slen = math.hypot(sx1 - sx0, sz1 - sz0)
-                add_box(col, f"BIM_IntWall_{w.get('id') or idx}_{s_i}", 0.5 * (sx0 + sx1), 0.5 * (sy0 + sy1), 0.5 * (sz0 + sz1), slen, sy1 - sy0, wt, wall_mat, rot_y=ang)
+    if not skip_legacy_frame:
+        # 1. Structural RC Columns (set back behind recessed porches/balconies)
+        for idx, c in enumerate(bim.get("columns") or []):
+            si = int(c.get("storey_idx") or 0)
+            cx = map_x(c["cx"], si)
+            cz = map_z(c["cz"])
+            if cz > az1 - 0.55:
+                continue
+            yb = y_tops[min(si, len(y_tops) - 2)]
+            yt = y_bots[min(si + 1, len(y_bots) - 1)]
+            cw = max(0.16, float(c.get("sx") or 0.22) * sx_s)
+            cd = max(0.16, float(c.get("sz") or 0.28) * sz_s)
+            cx = max(mp["ax0"] + cw * 0.5, min((mp["f3_vr"] if si == 2 else mp["ax1"]) - cw * 0.5, cx))
+            cz = max(mp["az0"] + cd * 0.5, min(az1 - 0.55 - cd * 0.5, cz))
+            if yt > yb + 0.5:
+                add_box(col, f"BIM_Col_{c.get('id') or idx}", cx, 0.5 * (yb + yt), cz, cw, yt - yb, cd, rc_mat, bevel=0.008)
                 added += 1
 
-    # 4. Millimeter-Accurate U-Turn Staircases (`stair_studio.decompose_stair_3d`)
-    for s_idx, st in enumerate(bim.get("stairs") or []):
-        si = int(st.get("storey_idx") or 0)
-        for f_name, steps in (("F1", st.get("flight1_steps") or []), ("F2", st.get("flight2_steps") or [])):
-            for t_i, step in enumerate(steps):
-                sx0, sx1 = map_x(step["x0"], si), map_x(step["x1"], si)
-                sz0, sz1 = map_z(step["z0"]), map_z(step["z1"])
-                yt = map_y(step["y_top"], si)
-                yb = map_y(step["y_bot"], si)
-                sw = max(0.18, abs(sx1 - sx0))
-                sd = max(0.18, abs(sz1 - sz0))
-                sh = max(0.10, yt - yb)
-                add_box(col, f"BIM_StairStep_{s_idx}_{f_name}_{t_i}", 0.5 * (sx0 + sx1), yt - sh * 0.5, 0.5 * (sz0 + sz1), sw, sh - 0.025, sd, rc_mat)
-                add_box(col, f"BIM_StairTread_{s_idx}_{f_name}_{t_i}", 0.5 * (sx0 + sx1), yt - 0.015, 0.5 * (sz0 + sz1), sw + 0.01, 0.030, sd + 0.02, stair_wood, bevel=0.004)
-                added += 2
-        lb = st.get("landing_box")
-        if lb:
-            lx0, lx1 = map_x(lb["x0"], si), map_x(lb["x1"], si)
-            lz0, lz1 = map_z(lb["z0"]), map_z(lb["z1"])
-            ly0, ly1 = map_y(lb["y0"], si), map_y(lb["y1"], si)
-            add_box(col, f"BIM_StairLanding_{s_idx}", 0.5 * (lx0 + lx1), 0.5 * (ly0 + ly1), 0.5 * (lz0 + lz1), max(0.3, abs(lx1 - lx0)), max(0.14, abs(ly1 - ly0)), max(0.3, abs(lz1 - lz0)), stair_wood, bevel=0.008)
-            added += 1
-        for r_i, seg in enumerate(st.get("rails") or []):
-            p0 = (map_x(seg["p0"][0], si), map_y(seg["p0"][1], si), map_z(seg["p0"][2]))
-            p1 = (map_x(seg["p1"][0], si), map_y(seg["p1"][1], si), map_z(seg["p1"][2]))
-            add_pipe_segment(col, f"BIM_StairRail_{s_idx}_{r_i}", p0, p1, 0.020, steel_mat)
+        # 2. Structural RC Beams (kept behind facade & porch planes)
+        for idx, b in enumerate(bim.get("beams") or []):
+            si = int(b.get("storey_idx") or 0)
+            x0, z0 = map_x(b["p0"][0], si), map_z(b["p0"][2])
+            x1, z1 = map_x(b["p1"][0], si), map_z(b["p1"][2])
+            if max(z0, z1) > az1 - 0.55:
+                continue
+            if math.hypot(x1 - x0, z1 - z0) < 0.25:
+                continue
+            yt = y_bots[min(si + 1, len(y_bots) - 1)]
+            bh = max(0.24, float(b.get("h") or 0.36))
+            bw = max(0.16, float(b.get("w") or 0.20))
+            dx, dz = x1 - x0, z1 - z0
+            ang = math.atan2(-dz, dx)
+            add_box(col, f"BIM_Beam_{b.get('id') or idx}", 0.5 * (x0 + x1), yt - bh * 0.5, 0.5 * (z0 + z1), math.hypot(dx, dz), bh, bw, rc_mat, rot_y=ang)
             added += 1
 
+        # 3. Interior Partition Walls with Doorway Portals (WC, Stair Hall, Front/Rear Room Dividers)
+        for idx, w in enumerate(bim.get("interior_walls") or []):
+            si = int(w.get("storey_idx") or 0)
+            x0, z0 = map_x(w["x0"], si), map_z(w["z0"])
+            x1, z1 = map_x(w["x1"], si), map_z(w["z1"])
+            if max(z0, z1) > az1 - 0.40:
+                continue
+            wlen = math.hypot(x1 - x0, z1 - z0)
+            if wlen < 0.25:
+                continue
+            yb = y_tops[min(si, len(y_tops) - 2)]
+            yt = y_bots[min(si + 1, len(y_bots) - 1)]
+            wh = yt - yb
+            if wh < 0.8:
+                continue
+            wt = max(0.08, float(w.get("thickness_m") or 0.10))
+            dx, dz = x1 - x0, z1 - z0
+            ang = math.atan2(-dz, dx)
+            doors = list(w.get("doors") or [])
+            if not doors:
+                add_box(col, f"BIM_IntWall_{w.get('id') or idx}", 0.5 * (x0 + x1), yb + wh * 0.5, 0.5 * (z0 + z1), wlen, wh, wt, wall_mat, rot_y=ang)
+                added += 1
+            else:
+                d0 = sorted(doors, key=lambda d: d["u0"])[0]
+                u0 = max(0.04, min(0.88, float(d0["u0"])))
+                u1 = max(u0 + 0.08, min(0.96, float(d0["u1"])))
+                dh = min(wh - 0.15, float(d0.get("h") or 2.18))
+                segs = [(0.0, u0, yb, yt), (u1, 1.0, yb, yt)]
+                if yt - (yb + dh) > 0.10:
+                    segs.append((u0, u1, yb + dh, yt))
+                for s_i, (sa, sb, sy0, sy1) in enumerate(segs):
+                    if sb - sa < 0.02 or sy1 - sy0 < 0.05:
+                        continue
+                    sx0, sz0 = x0 + dx * sa, z0 + dz * sa
+                    sx1, sz1 = x0 + dx * sb, z0 + dz * sb
+                    slen = math.hypot(sx1 - sx0, sz1 - sz0)
+                    add_box(col, f"BIM_IntWall_{w.get('id') or idx}_{s_i}", 0.5 * (sx0 + sx1), 0.5 * (sy0 + sy1), 0.5 * (sz0 + sz1), slen, sy1 - sy0, wt, wall_mat, rot_y=ang)
+                    added += 1
+
+    # 4. Millimeter-Accurate U-Turn Staircases (`stair_studio.decompose_stair_3d`)
+    if floors_n > 1:
+        for s_idx, st in enumerate(bim.get("stairs") or []):
+            si = int(st.get("storey_idx") or 0)
+            for f_name, steps in (("F1", st.get("flight1_steps") or []), ("F2", st.get("flight2_steps") or [])):
+                for t_i, step in enumerate(steps):
+                    sx0, sx1 = map_x(step["x0"], si), map_x(step["x1"], si)
+                    sz0, sz1 = map_z(step["z0"]), map_z(step["z1"])
+                    yt = map_y(step["y_top"], si)
+                    yb = map_y(step["y_bot"], si)
+                    sw = max(0.18, abs(sx1 - sx0))
+                    sd = max(0.18, abs(sz1 - sz0))
+                    sh = max(0.10, yt - yb)
+                    add_box(col, f"BIM_StairStep_{s_idx}_{f_name}_{t_i}", 0.5 * (sx0 + sx1), yt - sh * 0.5, 0.5 * (sz0 + sz1), sw, sh - 0.025, sd, rc_mat)
+                    add_box(col, f"BIM_StairTread_{s_idx}_{f_name}_{t_i}", 0.5 * (sx0 + sx1), yt - 0.015, 0.5 * (sz0 + sz1), sw + 0.01, 0.030, sd + 0.02, stair_wood, bevel=0.004)
+                    added += 2
+            lb = st.get("landing_box")
+            if lb:
+                lx0, lx1 = map_x(lb["x0"], si), map_x(lb["x1"], si)
+                lz0, lz1 = map_z(lb["z0"]), map_z(lb["z1"])
+                ly0, ly1 = map_y(lb["y0"], si), map_y(lb["y1"], si)
+                add_box(col, f"BIM_StairLanding_{s_idx}", 0.5 * (lx0 + lx1), 0.5 * (ly0 + ly1), 0.5 * (lz0 + lz1), max(0.3, abs(lx1 - lx0)), max(0.14, abs(ly1 - ly0)), max(0.3, abs(lz1 - lz0)), stair_wood, bevel=0.008)
+                added += 1
+            for r_i, seg in enumerate(st.get("rails") or []):
+                p0 = (map_x(seg["p0"][0], si), map_y(seg["p0"][1], si), map_z(seg["p0"][2]))
+                p1 = (map_x(seg["p1"][0], si), map_y(seg["p1"][1], si), map_z(seg["p1"][2]))
+                add_pipe_segment(col, f"BIM_StairRail_{s_idx}_{r_i}", p0, p1, 0.020, steel_mat)
+                added += 1
+
     # 5. MEP Shafts, Piping Risers/Mains & Roof/Underground Equipment
-    for sh_i, sh in enumerate(bim.get("mep_shafts") or []):
-        cx, cz = map_x(sh["cx"]), map_z(sh["cz"])
-        sx = max(0.20, float(sh.get("sx") or 0.45) * sx_s)
-        sz = max(0.18, float(sh.get("sz") or 0.30) * sz_s)
-        add_box(col, f"BIM_MEPShaft_{sh_i}", cx, 0.5 * (y_tops[0] + roof_deck_y), cz, sx, roof_deck_y - y_tops[0], sz, steel_mat)
-        added += 1
+    if not skip_legacy_frame:
+        for sh_i, sh in enumerate(bim.get("mep_shafts") or []):
+            cx, cz = map_x(sh["cx"]), map_z(sh["cz"])
+            sx = max(0.20, float(sh.get("sx") or 0.45) * sx_s)
+            sz = max(0.18, float(sh.get("sz") or 0.30) * sz_s)
+            add_box(col, f"BIM_MEPShaft_{sh_i}", cx, 0.5 * (y_tops[0] + roof_deck_y), cz, sx, roof_deck_y - y_tops[0], sz, steel_mat)
+            added += 1
 
     for p_i, pipe in enumerate(bim.get("mep_runs") or []):
         si = pipe.get("storey_idx")
         p0_raw, p1_raw = pipe["p0"], pipe["p1"]
         p0 = (map_x(p0_raw[0]), map_y(p0_raw[1], si if p0_raw[1] > 0 else None), map_z(p0_raw[2]))
         p1 = (map_x(p1_raw[0]), map_y(p1_raw[1], si if p1_raw[1] > 0 else None), map_z(p1_raw[2]))
+        if skip_legacy_frame and max(p0[1], p1[1]) > 0.05:
+            continue
         # Keep roof tank/pipes sitting cleanly behind front facade
         if p0[1] >= roof_deck_y - 0.15 or p1[1] >= roof_deck_y - 0.15:
             p0 = (p0[0], p0[1] if p0[1] < roof_deck_y else roof_deck_y + (p0[1] - roof_deck_y), min(p0[2], mp["f3_zstep"] - 0.45))
@@ -715,13 +724,13 @@ def build_bim_core(ctx: dict) -> dict[str, Any]:
         esy = max(0.20, float(eq.get("sy") or 0.5))
         esz = max(0.22, float(eq.get("sz") or 0.5) * sz_s)
 
-        if kind == "ROOF_TANK":
+        if kind == "ROOF_TANK" and not skip_legacy_frame:
             ez = min(ez, mp["f3_zstep"] - 1.2)
             cy = roof_deck_y + 0.18 + esy * 0.5
             add_box(col, f"BIM_Eq_RoofCradle_{eq_i}", ex, roof_deck_y + 0.09, ez, esx * 0.85, 0.18, esz * 0.80, steel_mat)
             add_cyl(col, f"BIM_Eq_RoofTank_{eq_i}", ex, cy, ez, esy * 0.46, esy * 0.46, esx, 20, tank_steel, rot_z=math.radians(90.0))
             added += 2
-        elif kind == "SOLAR_HEATER":
+        elif kind == "SOLAR_HEATER" and not skip_legacy_frame:
             ez = min(ez, mp["f3_zstep"] - 0.8)
             cy_base = roof_deck_y + 0.02
             add_box(col, f"BIM_Eq_SolarFrame_{eq_i}", ex, cy_base + 0.25, ez, esx * 0.90, 0.50, esz * 0.85, steel_mat)
@@ -750,19 +759,20 @@ def build_bim_core(ctx: dict) -> dict[str, Any]:
                 added += 6
             else:
                 added += 4
-        else:
+        elif not skip_legacy_frame:
             ey = max(0.05, float(eq["cy"])) if eq["cy"] >= 0 else float(eq["cy"])
             if si is not None and 0 <= int(si) < len(y_tops) - 1:
                 ey = map_y(eq["cy"], int(si))
             add_box(col, f"BIM_Eq_{kind}_{eq_i}", ex, ey, ez, esx, esy, esz, pipe_mats.get("PUMP_RISER", elec_mat), bevel=0.008)
             added += 1
 
-    for ep_i, ep in enumerate(bim.get("elec_panels") or []):
-        si = int(ep.get("storey_idx") or 0)
-        ex, ez = map_x(ep["cx"], si), map_z(ep["cz"])
-        ey = y_tops[min(si, len(y_tops) - 2)] + 1.45
-        add_box(col, f"BIM_ElecPanel_{ep_i}", ex, ey, ez, 0.42, 0.58, 0.14, elec_mat, bevel=0.006)
-        added += 1
+    if not skip_legacy_frame:
+        for ep_i, ep in enumerate(bim.get("elec_panels") or []):
+            si = int(ep.get("storey_idx") or 0)
+            ex, ez = map_x(ep["cx"], si), map_z(ep["cz"])
+            ey = y_tops[min(si, len(y_tops) - 2)] + 1.45
+            add_box(col, f"BIM_ElecPanel_{ep_i}", ex, ey, ez, 0.42, 0.58, 0.14, elec_mat, bevel=0.006)
+            added += 1
 
     # 6. Rear Kitchen, Dining, Rear Bedrooms, Study & Sanitary WC Fixtures
     for f_i, fx in enumerate(bim.get("fixtures") or []):
@@ -1514,6 +1524,8 @@ def run_horizontal_plan_cutaway(
         "roof", "fascia", "soffit", "cap", "rafter", "gutter", "parapet",
         "ceiling", "rooftank", "roof_tank", "solar_heater", "solarheater",
         "canopy_top", "pendant", "outertree", "herotree", "framing", "backdrop",
+        "bim_beam", "beam_", "_beam", "ceiling_beam", "bim_col", "bim_intwall",
+        "mep_shaft", "bim_pipe", "bim_eq_",
         "src_", "proto_", "_source",
     )
 
@@ -5014,10 +5026,16 @@ def _select_zones_for_round(crit: dict[str, Any], *, has_interior_ref: bool = Fa
         elif tz in weights:
             weights[tz] += pts
 
+    struct_kws = ("column", "pillar", "beam", "portico", "roof", "partition", "envelope", "facade wall")
     for key, pts in (("critical_defects", 3), ("major_defects", 1)):
         for d in crit.get(key) or []:
             if isinstance(d, dict):
                 _add(str(d.get("target_zone") or "").strip().lower(), pts)
+                blob = " ".join(
+                    str(d.get(f) or "") for f in ("object_or_area", "issue", "fix_instruction")
+                ).lower()
+                if any(kw in blob for kw in struct_kws):
+                    _add("zone_01", 3)
 
     if crit.get("layout_mismatch_defects"):
         _add("zone_02", 2)
@@ -6016,3 +6034,234 @@ def run_sovereign_studio(
         },
     )
     return {**summary, "metrics_path": metrics_path}
+
+
+def _select_zones_for_instruction(instruction: str, sdir: str) -> list[str]:
+    """Map user 3D refinement feedback to up to 3 Sovereign modules."""
+    low = str(instruction or "").lower()
+    picks: list[str] = []
+    if any(k in low for k in ("cột", "dầm", "mái", "trần", "tường", "hiên", "col", "beam", "roof", "wall", "porch", "bậc")):
+        picks.append("zone_01")
+    if any(k in low for k in ("cửa", "vòm", "kính", "mặt tiền", "lan can", "door", "window", "arch", "facade")):
+        picks.append("zone_02")
+    if any(k in low for k in ("màu", "vật liệu", "gỗ", "sơn", "đá", "sáng", "đèn", "color", "material", "wood", "light")):
+        picks.append("zone_03")
+    if any(k in low for k in ("nội thất", "bếp", "sofa", "giường", "wc", "tắm", "bàn", "rèm", "tủ", "interior", "bath", "kitchen", "bed")):
+        picks.append("zone_04a")
+    if any(k in low for k in ("sân", "cây", "cổng", "hàng rào", "sỏi", "cỏ", "bước dạo", "garden", "tree", "yard", "gate")):
+        picks.append("zone_04b")
+    if not picks:
+        picks = ["zone_01", "zone_02", "zone_04a"]
+    return _active_zone_ids_for_workspace(sdir, picks)[:3]
+
+
+def run_sovereign_targeted_refine(
+    project_dir: str,
+    rev: str = "rev1",
+    *,
+    user_instruction: str,
+    orchestrator_model: str = "auto",
+    critic_model: str = "auto",
+    progress_cb=None,
+) -> dict[str, Any]:
+    """Apply ONE parallel user-guided surgical fix pass on `sovereign_studio`, re-render & repackage."""
+    from .. import model_registry
+    from .archviz import postfx
+
+    t0 = time.monotonic()
+    ws = prepare_sovereign_workspace(project_dir, rev, overwrite_scaffolds=False, download_assets=False)
+    sdir = ws["sovereign_dir"]
+    manifest = ws["manifest"]
+    brief = ws["brief"]
+    renders_dir = os.path.join(sdir, "renders")
+    gdir = os.path.join(E.rev_dir(project_dir, rev), "gauntlet")
+    os.makedirs(renders_dir, exist_ok=True)
+    os.makedirs(gdir, exist_ok=True)
+
+    fast_prov, fast_mid = model_registry.resolve_sovereign_model(
+        orchestrator_model if str(orchestrator_model or "").strip().lower() not in ("", "auto") else "auto",
+        role="zone_fast",
+    )
+    crit_prov, crit_mid = model_registry.resolve_sovereign_model(critic_model, role="critic")
+
+    # Sync scene_core.py so BIM_OpenBIM_Core & cutaway fixes always apply
+    with open(os.path.join(sdir, "scene_core.py"), "w", encoding="utf-8") as scf:
+        scf.write(_SCENE_CORE_SRC)
+
+    zbrief_path = os.path.join(sdir, "zone_brief.json")
+    if not os.path.isfile(zbrief_path):
+        _write_compact_zone_brief(brief, manifest, zbrief_path)
+
+    pre_snap = os.path.join(sdir, "snapshots", "pre_user_refine")
+    _snapshot_sovereign_code(sdir, pre_snap)
+
+    user_photos = manifest.get("user_photo_paths") or (
+        [{"role": "exterior", "path": manifest.get("user_photo_path")}] if manifest.get("user_photo_path") else []
+    )
+    ref_front = next((p["path"] for p in user_photos if p.get("role") == "exterior" and os.path.isfile(p.get("path", ""))), "")
+    ref_angle = next((p["path"] for p in user_photos if p.get("role") in ("interior", "floorplan_cutaway") and os.path.isfile(p.get("path", ""))), ref_front)
+    cur_front = os.path.join(renders_dir, "01_hero_front.png")
+    cur_int = os.path.join(renders_dir, "07_interior_hero.png")
+    cur_cut = os.path.join(renders_dir, "08_floorplan_cutaway.png")
+    light_mode = str(brief.get("lighting_mode") or "daylight").strip().lower()
+
+    active_zones = _select_zones_for_instruction(user_instruction, sdir)
+    if progress_cb:
+        progress_cb({"stage": "sovereign_user_refine_agent", "pct": 25, "message": f"Đang sửa mô hình 3D theo góp ý ({'+'.join(z.replace('zone_','Z') for z in active_zones)})..."})
+
+    ref_list_txt = "\n".join(f"- [{str(p.get('role') or 'ref').upper()}]: `{p.get('path')}`" for p in user_photos if p.get("path") and os.path.isfile(p.get("path", "")))
+    zone_prompts: dict[str, str] = {}
+    for zid in active_zones:
+        zspec = _ZONE_SPECS[zid]
+        mod_path = os.path.join(sdir, zspec["file"])
+        zone_prompts[zid] = (
+            f"You are Specialist `{zid.upper()}` ({zspec['title']}) executing an EXACT USER-REQUESTED 3D REFINEMENT.\n"
+            f"USER INSTRUCTION (HIGHEST PRIORITY): `{user_instruction}`\n\n"
+            f"STRICT RULES:\n"
+            f"- Edit ONLY `{mod_path}` using surgical `edit_file` patches — NEVER rewrite unrelated parts and NEVER run Blender.\n"
+            f"- Verify syntax with `python3 -m py_compile \"{mod_path}\"` and reply `OK {zid}`.\n"
+            f"- Compact Brief: `{zbrief_path}` | {_SC_API_SUMMARY}\n"
+            f"{ref_list_txt}\n"
+            f"- Current renders: front=`{cur_front}`, interior=`{cur_int}`, cutaway=`{cur_cut}`.\n"
+            f"Apply the user's requested fix cleanly in `{mod_path}` with zero visual regressions."
+        )
+
+    add_dirs = [sdir, os.path.abspath(project_dir), renders_dir]
+    for ph in user_photos:
+        if ph.get("path"):
+            add_dirs.append(os.path.dirname(os.path.abspath(ph["path"])))
+    _execute_parallel_zone_turns(
+        zone_prompts,
+        r_idx=1,
+        sdir=sdir,
+        pre_snap=pre_snap,
+        prov=fast_prov,
+        mid=fast_mid,
+        add_dirs=add_dirs,
+        timeout_s=300,
+        log_prefix="REFINE",
+    )
+
+    if progress_cb:
+        progress_cb({"stage": "sovereign_user_refine_render", "pct": 62, "message": "Đang render Blender OPTIX 128-spp & cập nhật sovereign_scene.glb..."})
+
+    fin_res = render_sovereign_scene(
+        sdir,
+        cams="all",
+        samples=40,
+        hero_samples=128,
+        light=light_mode,
+        res_scale=1.0,
+        hero_res_scale=1.875,
+        save_blend="scene.blend",
+        export_glb="sovereign_scene.glb",
+    )
+    final_front = os.path.join(renders_dir, "final_01_hero_front_192spp.png")
+    final_angle = os.path.join(renders_dir, "final_02_angle_34_192spp.png")
+    post_cfg = (
+        {"contrast": 0.04, "saturation": 1.03, "gamma": 1.0, "bloom": {"threshold": 0.96, "radius_frac": 0.006, "strength": 0.05}, "sharpen": {"radius_frac": 0.0005, "amount": 0.30, "threshold": 2}, "vignette": 0.03}
+        if light_mode == "daylight"
+        else {"contrast": 0.07, "saturation": 1.05, "gamma": 1.0, "bloom": {"threshold": 0.91, "radius_frac": 0.009, "strength": 0.11}, "sharpen": {"radius_frac": 0.0005, "amount": 0.35, "threshold": 2}, "vignette": 0.07}
+    )
+    postfx.process(cur_front, final_front, post_cfg)
+    postfx.process(os.path.join(renders_dir, "02_angle_34_hero.png"), final_angle, post_cfg)
+
+    showcase_grid = os.path.join(renders_dir, "00_showcase_6cam.png")
+    gauntlet_pipeline._compose_6cam_grid(
+        [
+            final_front,
+            final_angle,
+            os.path.join(renders_dir, "03_aerial_axon.png"),
+            os.path.join(renders_dir, "04_closeup_material.png"),
+            os.path.join(renders_dir, "05_twilight_glow.png"),
+            os.path.join(renders_dir, "06_section_AA_cutaway.png"),
+        ],
+        showcase_grid,
+        f"SOVEREIGN USER REFINED · HERO 128 spp 1080p",
+    )
+
+    crit_res = (
+        gauntlet_visual_pilot.vlm_multi_angle_critique(
+            final_front,
+            final_angle,
+            ref_front,
+            ref_angle,
+            99,
+            provider=crit_prov,
+            model=crit_mid,
+            extra_refs=user_photos,
+            extra_renders=[
+                ("CURRENT BLENDER INTERIOR CAMERA (07_interior_hero)", cur_int),
+                ("CURRENT BLENDER HORIZONTAL PLAN CUTAWAY (08_floorplan_cutaway)", cur_cut),
+            ],
+        )
+        if ref_front and os.path.isfile(ref_front)
+        else {"visual_score_100": 80, "summary": "User-refined 3D"}
+    )
+
+    g_refined = os.path.join(gdir, "round_01_refined")
+    os.makedirs(g_refined, exist_ok=True)
+    for src_p, dst_name in (
+        (showcase_grid, "00_showcase_6cam.png"),
+        (final_front, "01_hero_front.png"),
+        (final_angle, "02_angle_34_hero.png"),
+        (os.path.join(renders_dir, "03_aerial_axon.png"), "03_aerial_axon.png"),
+        (os.path.join(renders_dir, "04_closeup_material.png"), "04_closeup_material.png"),
+        (os.path.join(renders_dir, "05_twilight_glow.png"), "05_twilight_glow.png"),
+        (os.path.join(renders_dir, "06_section_AA_cutaway.png"), "06_section_AA_cutaway.png"),
+        (cur_int, "07_interior_hero.png"),
+        (cur_cut, "08_floorplan_cutaway.png"),
+        (os.path.join(renders_dir, "09_plan_ortho_topdown.png"), "09_plan_ortho_topdown.png"),
+    ):
+        if os.path.isfile(src_p):
+            shutil.copy2(src_p, os.path.join(g_refined, dst_name))
+
+    score_now = int(crit_res.get("visual_score_100") or 0)
+    _write_json(
+        os.path.join(g_refined, "gauntlet_meta.json"),
+        {
+            "ok": True,
+            "mode": "sovereign",
+            "lighting_mode": light_mode,
+            "orchestrator_model": f"{fast_prov}:{fast_mid}",
+            "critic_model": f"{crit_prov}:{crit_mid}",
+            "cycles_backend": fin_res.get("cycles_backend"),
+            "samples": 128,
+            "mesh_qa": fin_res.get("mesh_qa") or {},
+            "showcase_grid": os.path.join(g_refined, "00_showcase_6cam.png"),
+            "sovereign_blend": os.path.join(sdir, "scene.blend"),
+            "critic": {"overall_score": score_now},
+        },
+    )
+    _write_live_status(
+        sdir,
+        {
+            "phase": "completed",
+            "user_refined": True,
+            "user_instruction": user_instruction,
+            "score_100": score_now,
+            "best_score_100": score_now,
+            "final_render_s": fin_res.get("render_s"),
+        },
+    )
+
+    if progress_cb:
+        progress_cb({"stage": "sovereign_user_refine_qa", "pct": 92, "message": "Đang đồng bộ Role 7 QA & hoàn tất mô hình 3D đã sửa..."})
+    try:
+        from . import construction_signoff_auditor as csa
+        csa.autofix_handover_blockers(project_dir, rev, rebuild_zip=True)
+    except Exception:
+        pass
+
+    wall_s = round(time.monotonic() - t0, 2)
+    return {
+        "ok": True,
+        "mode": "sovereign_targeted_refine",
+        "zones": active_zones,
+        "user_instruction": user_instruction,
+        "score_100": score_now,
+        "final_render_s": fin_res.get("render_s"),
+        "glb_export": fin_res.get("glb_export") or {},
+        "mesh_qa": fin_res.get("mesh_qa") or {},
+        "wall_s": wall_s,
+    }

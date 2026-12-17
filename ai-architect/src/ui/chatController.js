@@ -1018,6 +1018,30 @@ export function initChatController(els, showcaseController, onStartDesign) {
         !(result.attachments && result.attachments.length > 0);
 
       if (isLiveCfTextChat) {
+        if (preState.studio?.pendingSovereign3dRefine && preState.currentStage === 2) {
+          architectStore.updateStudio({ pendingSovereign3dRefine: false });
+          cadfabricService
+            .refineSovereign3D(preState.cadfabric.projectId, {
+              rev: preState.cadfabric.rev || 'rev1',
+              instruction: liveValue.trim(),
+            })
+            .then((res) => {
+              if (!res?.jobId) throw new Error('Không khởi tạo được tiến trình sửa 3D.');
+              window.dispatchEvent(
+                new CustomEvent('cadfabric:attach-sovereign-job', {
+                  detail: {
+                    jobId: res.jobId,
+                    projectId: preState.cadfabric.projectId,
+                    rev: preState.cadfabric.rev || 'rev1',
+                  },
+                })
+              );
+            })
+            .catch((err) => {
+              architectStore.showToast(err?.message || 'Không thể chạy vòng sửa 3D theo góp ý.');
+            });
+          return;
+        }
         const pendingMsg = architectStore.addAssistantMessage(
           'Đang phân tích yêu cầu và cập nhật mô hình BIM...',
           { badge: 'AI Architect', allowRepeat: true }

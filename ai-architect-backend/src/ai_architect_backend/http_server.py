@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import __version__, admin_store, admin_ui, model_registry
+from . import __version__, admin_store, admin_telemetry, admin_ui, model_registry
 
 HEAVY_CMDS = frozenset({
     "create_project",
@@ -40,6 +40,7 @@ HEAVY_CMDS = frozenset({
     "consult_2d_concept",
     "audit_construction_readiness",
     "autofix_handover_blockers",
+    "sovereign_targeted_refine",
     "export_showcase_video",
     "export_3d_turntable_video",
     "apply_project_pricebook",
@@ -568,6 +569,31 @@ def make_http_server(
                 except Exception as exc:  # noqa: BLE001
                     self._send_json(500, {"ok": False, "error": str(exc)})
                 return
+            if path == "/admin/api/trash":
+                if not self._check_admin_auth():
+                    return
+                try:
+                    self._send_json(200, admin_store.list_trash())
+                except Exception as exc:  # noqa: BLE001
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+            if path == "/admin/api/telemetry":
+                if not self._check_admin_auth():
+                    return
+                try:
+                    qs = parse_qs(urlparse(self.path).query)
+                    self._send_json(
+                        200,
+                        admin_telemetry.get_telemetry(
+                            project_id=str((qs.get("projectId") or [""])[0] or ""),
+                            rev=str((qs.get("rev") or ["rev1"])[0] or "rev1"),
+                            limit=int((qs.get("limit") or ["50"])[0] or 50),
+                            window_h=float((qs.get("windowH") or ["0"])[0] or 0),
+                        ),
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
             if path == "/health":
                 self._send_json(
                     200,
@@ -703,6 +729,19 @@ def make_http_server(
                     self._send_json(200, {**res, "usersOverview": admin_store.get_users_overview()})
                 except Exception as exc:  # noqa: BLE001
                     self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+            if path == "/admin/api/trash/restore":
+                if not self._check_admin_auth():
+                    return
+                try:
+                    body = self._read_json_body()
+                    res = admin_store.restore_trash(str(body.get("trashId") or ""))
+                    self._send_json(
+                        200,
+                        {**res, "usersOverview": admin_store.get_users_overview(), "trash": admin_store.list_trash()},
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    self._send_json(400, {"ok": False, "error": str(exc)})
                 return
             if path == "/admin/api/models/test":
                 if not self._check_admin_auth():

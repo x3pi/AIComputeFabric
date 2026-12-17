@@ -44,7 +44,7 @@ DEFAULT_MODEL_CONFIG: dict[str, Any] = {
             "engine": "blender_cycles",
             "previewSamples": 16,
             "autoCyclesOnBuild": True,
-            "gauntletMaxRounds": 3,
+            "gauntletMaxRounds": 4,
             "sovereignModel": "auto",
             "sovereignCriticModel": "auto",
         },
@@ -84,7 +84,7 @@ PRESETS: dict[str, dict[str, Any]] = {
                 "engine": "blender_cycles",
                 "previewSamples": 16,
                 "autoCyclesOnBuild": True,
-                "gauntletMaxRounds": 3,
+                "gauntletMaxRounds": 4,
                 "sovereignModel": "auto",
                 "sovereignCriticModel": "auto",
             },
@@ -320,9 +320,9 @@ def _deep_merge_config(raw: dict[str, Any] | None) -> dict[str, Any]:
                 smp = 16
             cfg["roles"]["render"]["previewSamples"] = max(4, min(128, smp))
             try:
-                gmr = int(rd.get("gauntletMaxRounds") if rd.get("gauntletMaxRounds") is not None else 3)
+                gmr = int(rd.get("gauntletMaxRounds") if rd.get("gauntletMaxRounds") is not None else 4)
             except (TypeError, ValueError):
-                gmr = 3
+                gmr = 4
             cfg["roles"]["render"]["gauntletMaxRounds"] = max(1, min(25, gmr))
             for sm_key in ("sovereignModel", "sovereignCriticModel"):
                 if sm_key in rd:
@@ -426,13 +426,13 @@ def save_model_config(patch: dict[str, Any]) -> dict[str, Any]:
 
 
 def get_gauntlet_max_rounds() -> int:
-    """Return admin-configured maximum visual Gauntlet iteration rounds (clamped `1..25`, default `3`)."""
+    """Return admin-configured maximum visual Gauntlet iteration rounds (clamped `1..25`, default `4`)."""
     cfg = load_model_config(include_secret=False)
-    raw = ((cfg.get("roles") or {}).get("render") or {}).get("gauntletMaxRounds", 3)
+    raw = ((cfg.get("roles") or {}).get("render") or {}).get("gauntletMaxRounds", 4)
     try:
         return max(1, min(25, int(raw)))
     except (TypeError, ValueError):
-        return 3
+        return 4
 
 
 _AGY_MODELS_CACHE: dict[str, Any] = {"ts": 0.0, "models": []}

@@ -869,6 +869,27 @@ def _handle(req: dict) -> dict:
             progress_cb=prog_gauntlet,
         )
 
+    if cmd == "sovereign_targeted_refine":
+        from . import sovereign_agent_studio
+
+        def prog_refine(ev):
+            if isinstance(ev, dict):
+                _emit_progress(
+                    req_id,
+                    t0,
+                    str(ev.get("stage") or "sovereign_targeted_refine"),
+                    int(ev.get("pct") or 50),
+                    str(ev.get("message") or "Đang sửa mô hình 3D theo góp ý người dùng..."),
+                )
+
+        return sovereign_agent_studio.run_sovereign_targeted_refine(
+            args["project_dir"],
+            str(args.get("rev") or "rev1"),
+            user_instruction=str(args.get("instruction") or args.get("user_instruction") or ""),
+            orchestrator_model=str(args.get("agy_model") or "auto"),
+            progress_cb=prog_refine,
+        )
+
     if cmd == "audit_references":
         import base64
         import tempfile

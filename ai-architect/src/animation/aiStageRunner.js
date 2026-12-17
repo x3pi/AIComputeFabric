@@ -863,17 +863,31 @@ class AIStageRunner {
         planBlocks.push(`💡 Thuyết minh AI: ${aiSyn.rationale_vi}`);
       }
       const aiRationale = planBlocks.length > 0 ? `\n\n${planBlocks.join('\n')}` : '';
+      const criticScore = Number(result?.bundle?.assets?.gauntlet?.criticScore ?? 0);
+      const lowScoreWarn =
+        criticScore > 0 && criticScore < 75
+          ? `\n\n⚠️ **AI tự đánh giá độ khớp ${Math.round(criticScore)}/100** — bạn hãy kiểm tra kỹ mô hình 3D ở bên phải hoặc bấm **Góp ý để AI sửa lại 3D** trước khi chốt sang ngân sách.`
+          : '';
 
       architectStore.addAssistantMessage(
-        `Đã dựng xong mô hình ngoại thất 3D. Nhấp trực tiếp lên từng bộ phận trên mô hình hoặc nhắn trong khung chat để chỉnh sửa, sau đó xác nhận để sang ước tính ngân sách.${aiRationale}`,
+        `Đã dựng xong mô hình ngoại thất 3D. Nhấp trực tiếp lên từng bộ phận trên mô hình hoặc bấm **Góp ý để AI sửa lại 3D**, sau đó xác nhận để sang ước tính ngân sách.${lowScoreWarn}${aiRationale}`,
         {
           actionKey: 'stage-complete-2-3d',
           metaLine: receiptLine,
-          actionCta: {
-            label: 'Xác nhận ngoại thất & ước tính ngân sách',
-            actionType: 's2-confirm-exterior',
-            highlight: true,
-          },
+          actionButtons: [
+            {
+              id: 'confirm-3d',
+              label: '✓ Duyệt 3D & sang ước tính ngân sách',
+              actionType: 's2-confirm-exterior',
+              highlight: true,
+            },
+            {
+              id: 'refine-3d',
+              label: '✏️ Góp ý để AI sửa lại 3D',
+              actionType: 's2-request-3d-refine',
+              highlight: false,
+            },
+          ],
         }
       );
     };

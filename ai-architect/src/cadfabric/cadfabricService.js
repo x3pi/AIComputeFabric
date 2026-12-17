@@ -283,6 +283,13 @@ export const cadfabricService = {
     });
   },
 
+  refineSovereign3D(projectId, { rev = 'rev1', instruction = '' } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/sovereign/refine`, {
+      method: 'POST',
+      body: JSON.stringify({ rev, instruction }),
+    });
+  },
+
   getHistory(projectId, { rev = 'rev1', limit = 50, includePreviews = false } = {}) {
     return jsonRequest(
       `/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/history?rev=${encodeURIComponent(rev)}&limit=${limit}&includePreviews=${includePreviews ? '1' : '0'}`

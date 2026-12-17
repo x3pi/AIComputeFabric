@@ -6,8 +6,7 @@ import { fileURLToPath } from 'url';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { performance } from 'perf_hooks';
 import { createServer as createViteServer } from 'vite';
-import { isAdminRequest, requireAdmin } from './server/adminAccess.ts';
-import { ADMIN_DASHBOARD_HTML } from './server/adminPage.ts';
+import { isAdminRequest } from './server/adminAccess.ts';
 import {
   buildCadFabricPresentationBundle,
   discoverCadFabricProjects,
@@ -2779,113 +2778,7 @@ async function startServer() {
     res.status(202).json({ ok: true, jobId: job.jobId, job });
   });
 
-  app.get('/api/cadfabric/v2/admin/gauntlet-settings', requireAdmin, async (_req: Request, res: Response) => {
-    try {
-      const ov = await cadfabricRpc.call('admin_get_overview', {});
-      const renderCfg = ov?.config?.roles?.render || {};
-      const gmr = Number(renderCfg.gauntletMaxRounds ?? 3);
-      res.json({
-        ok: true,
-        gauntletMaxRounds: Math.max(1, Math.min(25, Math.round(gmr || 3))),
-        sovereignModel: String(renderCfg.sovereignModel || 'auto'),
-        sovereignCriticModel: String(renderCfg.sovereignCriticModel || 'auto'),
-        availableModels: Array.isArray(ov?.sovereign_models) ? ov.sovereign_models.map(String) : ['auto'],
-      });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Không đọc được cấu hình Gauntlet.' });
-    }
-  });
-
-  app.patch('/api/cadfabric/v2/admin/gauntlet-settings', requireAdmin, async (req: Request, res: Response) => {
-    const rawRounds = Number(req.body?.gauntletMaxRounds ?? req.body?.maxRounds ?? 3);
-    const clamped = Math.max(1, Math.min(25, Math.round(Number.isFinite(rawRounds) ? rawRounds : 3)));
-    const renderPatch: Record<string, unknown> = { gauntletMaxRounds: clamped };
-    if (typeof req.body?.sovereignModel === 'string' && req.body.sovereignModel.trim()) {
-      renderPatch.sovereignModel = req.body.sovereignModel.trim();
-    }
-    if (typeof req.body?.sovereignCriticModel === 'string' && req.body.sovereignCriticModel.trim()) {
-      renderPatch.sovereignCriticModel = req.body.sovereignCriticModel.trim();
-    }
-    try {
-      const saved = await cadfabricRpc.call('admin_save_config', {
-        patch: { roles: { render: renderPatch } },
-      });
-      const outRender = saved?.config?.roles?.render || {};
-      const outRounds = Number(outRender.gauntletMaxRounds ?? clamped);
-      res.json({
-        ok: true,
-        gauntletMaxRounds: outRounds,
-        sovereignModel: String(outRender.sovereignModel || renderPatch.sovereignModel || 'auto'),
-        sovereignCriticModel: String(outRender.sovereignCriticModel || renderPatch.sovereignCriticModel || 'auto'),
-      });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Không lưu được cấu hình Gauntlet.' });
-    }
-  });
-
-  // Operator-only: backend timing telemetry lives on the admin dashboard, never in the client UI.
-  // The page itself holds no data; it asks for AA_ADMIN_TOKEN when the API answers 403.
-  app.get('/admin', (_req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store');
-    res.type('html').send(ADMIN_DASHBOARD_HTML);
-  });
-
-  app.get('/api/cadfabric/v2/admin/telemetry', requireAdmin, (req: Request, res: Response) => {
-    const projectId = typeof req.query.projectId === 'string' ? req.query.projectId.trim() : '';
-    const rev = typeof req.query.rev === 'string' && req.query.rev.trim() ? req.query.rev.trim() : 'rev1';
-    const rawLimit = Number(req.query.limit ?? 25);
-    const limit = Math.max(1, Math.min(100, Math.round(Number.isFinite(rawLimit) ? rawLimit : 25)));
-    const summary = cadfabricRpc.getTelemetrySummary({ projectId: projectId || undefined, limit });
-
-    let projectSovereignTimings: Record<string, any> | null = null;
-    if (projectId) {
-      const pDir = resolveProjectDir(projectId);
-      if (pDir) {
-        const readJsonOpt = (p: string) => {
-          try {
-            return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf-8')) : null;
-          } catch {
-            return null;
-          }
-        };
-        const revPath = path.join(pDir, 'revisions', rev);
-        const sov = readJsonOpt(path.join(revPath, 'sovereign_studio', 'sovereign_metrics.json'));
-        const glt = readJsonOpt(path.join(revPath, 'gauntlet', 'gauntlet_summary.json'));
-        if (sov || glt) {
-          projectSovereignTimings = {
-            projectId,
-            rev,
-            mode: sov?.mode ?? glt?.mode ?? null,
-            totalWallS: sov?.total_wall_s ?? glt?.elapsed_s ?? null,
-            totalWallMin:
-              sov?.total_wall_min ??
-              (glt?.elapsed_s != null ? Number((Number(glt.elapsed_s) / 60).toFixed(2)) : null),
-            finalRenderS: sov?.final_render_s ?? null,
-            roundsExecuted: sov?.rounds_executed ?? null,
-            bestRound: sov?.best_round ?? null,
-            bestScore: sov?.best_score ?? glt?.critic_score_100 ?? null,
-            roundTimings: Array.isArray(sov?.rounds)
-              ? sov.rounds.map((r: any) => ({
-                  round: r.round,
-                  label: r.label,
-                  renderS: r.render_s ?? null,
-                  agentS: r.agent_s ?? null,
-                  criticS: r.critic_s ?? null,
-                  score: r.visual_score_100 ?? null,
-                }))
-              : [],
-          };
-        }
-      }
-    }
-
-    res.json({
-      ok: true,
-      generatedAt: new Date().toISOString(),
-      ...summary,
-      projectSovereignTimings,
-    });
-  });
+  // Admin settings, timing telemetry and trash live on the backend admin dashboard (ai-architect-backend /admin).
 
   app.post('/api/cadfabric/v2/projects/:projectId/gauntlet/run', (req: Request, res: Response) => {
     const projectId = String(req.params.projectId || '').trim();
@@ -2909,10 +2802,36 @@ async function startServer() {
         image_provider: String(req.body?.imageProvider || req.body?.image_provider || 'agy_cli'),
         agy_model: adminCaller ? String(req.body?.agyModel || req.body?.agy_model || 'auto') : 'auto',
         samples: Number(req.body?.samples || 16),
-        max_rounds: maxRoundsRaw != null ? Math.max(1, Math.min(25, Number(maxRoundsRaw) || 3)) : undefined,
+        max_rounds: maxRoundsRaw != null ? Math.max(1, Math.min(25, Number(maxRoundsRaw) || 4)) : undefined,
         force_regen_refs: Boolean(req.body?.forceRegenRefs ?? req.body?.force_regen_refs ?? false),
       },
       { projectId, rev, step: 'gauntlet_run_full_pipeline', timeoutMs }
+    );
+    res.status(202).json({ ok: true, jobId: job.jobId, job });
+  });
+
+  app.post('/api/cadfabric/v2/projects/:projectId/sovereign/refine', (req: Request, res: Response) => {
+    const projectId = String(req.params.projectId || '').trim();
+    const projectDir = resolveProjectDir(projectId);
+    if (!projectDir) {
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
+      return;
+    }
+    const rev = String(req.body?.rev || 'rev1').trim();
+    const instruction = String(req.body?.instruction || req.body?.message || '').trim();
+    if (!instruction) {
+      res.status(400).json({ ok: false, error: 'Vui lòng nhập nội dung góp ý cần AI sửa trên mô hình 3D.' });
+      return;
+    }
+    const job = cadfabricRpc.startAsyncJob(
+      'sovereign_targeted_refine',
+      {
+        project_dir: projectDir,
+        rev,
+        instruction,
+        agy_model: isAdminRequest(req) ? String(req.body?.agyModel || 'auto') : 'auto',
+      },
+      { projectId, rev, step: 'sovereign_targeted_refine', timeoutMs: 1800000 }
     );
     res.status(202).json({ ok: true, jobId: job.jobId, job });
   });
