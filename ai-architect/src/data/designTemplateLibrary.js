@@ -2092,6 +2092,8 @@ export async function analyzeUploadedReferenceTemplate(file, requirements = {}) 
     woodHex: accentHex,
     stoneHex,
   };
+  const reqFloors = Math.max(1, Number(requirements.floors) || 1);
+  const hasWideFront = aspectRatio > 1.15;
   const roofKind = workerAnalysis?.roofKind || cfSpec.roofKind || 'flat';
   const roofTypeLabel = workerAnalysis?.roofTypeLabel || 'Theo ảnh tham khảo người dùng';
   const styleLabelVi = workerAnalysis?.styleLabelVi || cfSpec.styleLabelVi || requirements.style || 'Hiện đại';
@@ -2147,8 +2149,8 @@ export async function analyzeUploadedReferenceTemplate(file, requirements = {}) 
         estimated: true,
       },
       floorsAndFacade: {
-        summary: `Nhận diện ~${estFloors} tầng từ ảnh tham chiếu; đồng bộ khung OpenBIM hollow`,
-        observedFloors: estFloors,
+        summary: 'Đồng bộ số tầng & mặt bằng theo yêu cầu người dùng và Kiến trúc sư Tư vấn 2D',
+        observedFloors: reqFloors,
         layoutPattern: cfSpec.wingLayout || 'custom-reference',
         hasSymmetry: Boolean(cfSpec.hasSymmetry),
         estimatedFloorHeightMm: 3400,
@@ -2196,7 +2198,7 @@ export async function analyzeUploadedReferenceTemplate(file, requirements = {}) 
             ? 'Ban công sắt nghệ thuật theo tầng'
             : 'Ban công lan can kính cường lực theo tầng',
         railingType: cfSpec.curvedCorners ? 'curved-glass' : cfSpec.railingStyle || 'glass',
-        balconyFloors: Array.from({ length: Math.max(0, estFloors - 1) }, (_, i) => i + 2),
+        balconyFloors: Array.from({ length: Math.max(0, reqFloors - 1) }, (_, i) => i + 2),
         hasWoodCeiling: Boolean(cfSpec.hasWarmSoffit ?? true),
         label:
           cfSpec.railingStyle === 'balustrade'

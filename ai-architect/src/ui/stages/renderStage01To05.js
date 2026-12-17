@@ -414,23 +414,29 @@ export function renderStage02(state, budget) {
           </div>
 
           <div class="stage-02-2d-footer">
-            <div class="stage-02-2d-hint">
-              ${ICONS.sparkles}
-              <span>${
-                hasBuilt3D
-                  ? 'Mô hình ngoại thất 3D của phương án này đã được dựng sẵn. Bạn có thể xem lại ảnh 2D tham chiếu hoặc quay lại mô hình 3D tương tác (miễn phí).'
-                  : 'Bạn có thể nhập chỉnh sửa màu sắc, vật liệu trong khung chat bên trái hoặc dựng mô hình 3D tương tác theo đúng mẫu đã chọn.'
-              }</span>
-            </div>
-            ${
-              hasBuilt3D
-                ? `<button type="button" class="btn-champagne-primary" data-chat-action="s2-open-existing-3d">
-                    Xem mô hình 3D →
-                  </button>`
-                : `<button type="button" class="btn-champagne-primary" data-chat-action="s2-start-3d">
-                    Bắt đầu dựng 3D (${CREDIT_POLICY_CONFIG.stage2Build3DCostCredits} credit) →
-                  </button>`
-            }
+            ${(() => {
+              const hasUploadedRefs = Boolean((state.exterior?.uploadedReferenceMeta || []).length > 0 || ext.source === 'custom-upload');
+              const waiting2DConsult = hasUploadedRefs && !hasBuilt3D && !state.feasibilityGate?.approved;
+              const hintText = hasBuilt3D
+                ? 'Mô hình ngoại thất 3D của phương án này đã được dựng sẵn. Bạn có thể xem lại ảnh 2D tham chiếu hoặc quay lại mô hình 3D tương tác (miễn phí).'
+                : waiting2DConsult
+                ? 'Kiến trúc sư Tư vấn 2D đang phân tích ảnh tham khảo & đề xuất mặt bằng 2D hợp lý bên khung chat trái. Hãy trao đổi và chốt phương án 2D trước khi dựng 3D.'
+                : 'Bạn có thể nhập chỉnh sửa màu sắc, vật liệu trong khung chat bên trái hoặc dựng mô hình 3D tương tác theo đúng mẫu đã chọn.';
+              const actionBtn = hasBuilt3D
+                ? '<button type="button" class="btn-champagne-primary" data-chat-action="s2-open-existing-3d">Xem mô hình 3D →</button>'
+                : waiting2DConsult
+                ? (state.feasibilityGate?.consultationActive
+                    ? '<span class="pill-info" style="font-size:12px;padding:6px 12px;border-radius:999px;background:rgba(212,175,55,0.14);color:#f3d27a;border:1px solid rgba(212,175,55,0.35);">Đang chờ bạn chốt phương án 2D bên khung chat ←</span>'
+                    : '<button type="button" class="btn-champagne-primary" data-chat-action="s2-start-3d">Chốt phương án 2D &amp; Dựng 3D →</button>')
+                : `<button type="button" class="btn-champagne-primary" data-chat-action="s2-start-3d">Bắt đầu dựng 3D (${CREDIT_POLICY_CONFIG.stage2Build3DCostCredits} credit) →</button>`;
+              return `
+                <div class="stage-02-2d-hint">
+                  ${ICONS.sparkles}
+                  <span>${hintText}</span>
+                </div>
+                ${actionBtn}
+              `;
+            })()}
           </div>
         </div>
       </div>

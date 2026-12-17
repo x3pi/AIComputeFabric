@@ -2304,6 +2304,7 @@ class ArchitectStore {
     this._uploadedReferenceImages = Array.from(byId.values()).slice(0, 8);
     const meta = this._uploadedReferenceImages.map(({ id, name, role, size }) => ({ id, name, role, size }));
     this.setState({
+      selectedTemplateId: null,
       exterior: {
         ...this.state.exterior,
         uploadedReferenceMeta: meta,
@@ -5245,7 +5246,7 @@ class ArchitectStore {
       attachments: [],
       messages: nextMessages,
       savedDraft: draft,
-      selectedTemplateId: selectedTemplate?.id || null,
+      selectedTemplateId: hasUploadedRefs ? null : (selectedTemplate?.id || null),
       ...(isFirstPrompt
         ? {
             projectCode: targetProjectCode,

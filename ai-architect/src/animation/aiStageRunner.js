@@ -215,20 +215,37 @@ class AIStageRunner {
   enterStage2FromTemplate(templateId, { silentIfAlreadyInStage2 = false } = {}) {
     this.cancel();
     const state = architectStore.getState();
-    const designTpl =
-      findDesignTemplateById(templateId) ||
-      findDesignTemplateById(state.selectedDesignTemplate?.templateId) ||
-      filterAndRankDesignTemplates(state.requirements).items[0];
-    const tpl = designTpl || HOUSE_TEMPLATES.find((t) => t.id === templateId) || HOUSE_TEMPLATES[0];
+    const uploadedRefs = architectStore.getUploadedReferenceImages?.() || [];
+    const hasCustomUpload =
+      uploadedRefs.length > 0 ||
+      state.selectedDesignTemplate?.source === 'custom-upload' ||
+      Boolean(state.selectedDesignTemplate?.isCustomUpload) ||
+      String(templateId || '').startsWith('custom-');
 
-    // Ensure selectedDesignTemplate is populated with full 11-group decomposition
-    if (designTpl && state.selectedDesignTemplate?.templateId !== designTpl.id) {
-      architectStore.selectStage1DesignTemplate(designTpl.id, { preserveEdits: true });
+    const candidateTpl = findDesignTemplateById(templateId) || findDesignTemplateById(state.selectedDesignTemplate?.templateId);
+    const tpl = hasCustomUpload
+      ? (candidateTpl && (candidateTpl.source === 'custom-upload' || candidateTpl.isCustomUpload)
+          ? candidateTpl
+          : {
+              id: state.selectedDesignTemplate?.templateId || 'custom-user-refs',
+              source: 'custom-upload',
+              isCustomUpload: true,
+              name: state.projectTitle || 'Thiết kế tùy chỉnh theo ảnh tham khảo',
+              shortName: state.selectedDesignTemplate?.shortName || 'Thiết kế tùy chỉnh theo ảnh',
+              image: uploadedRefs[0]?.dataUrl || state.selectedDesignTemplate?.referenceImageUrl || '',
+            })
+      : (candidateTpl ||
+          filterAndRankDesignTemplates(state.requirements).items[0] ||
+          HOUSE_TEMPLATES.find((t) => t.id === templateId) ||
+          HOUSE_TEMPLATES[0]);
+
+    // Ensure selectedDesignTemplate is populated only when using a library template (never wipe uploaded user refs!)
+    if (!hasCustomUpload && tpl && state.selectedDesignTemplate?.templateId !== tpl.id) {
+      architectStore.selectStage1DesignTemplate(tpl.id, { preserveEdits: true });
     }
 
     const latest = architectStore.getState();
-    const uploadedRefs = architectStore.getUploadedReferenceImages?.() || [];
-    const isRefUploadNow = tpl.source === 'custom-upload' || Boolean(tpl.isCustomUpload) || uploadedRefs.length > 0;
+    const isRefUploadNow = hasCustomUpload || tpl.source === 'custom-upload' || Boolean(tpl.isCustomUpload);
     const isTemplateChanged = Boolean(latest.exterior?.previewTemplateId && latest.exterior.previewTemplateId !== tpl.id);
     const prevCf = latest.cadfabric || {};
 
