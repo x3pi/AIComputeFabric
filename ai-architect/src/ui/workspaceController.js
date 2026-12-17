@@ -109,6 +109,11 @@ const loadCadWorkspace = () => {
 import { PenAnnotationLayer } from '../studio/penAnnotationLayer.js';
 import { Stage3BudgetHudController } from '../studio/stage3BudgetHud.js';
 import { renderGameToolRails, renderStudioToolPopover } from '../studio/studioToolbar.js';
+import {
+  findPreviousBeforeAiTxUid,
+  renderHistoryRollbackBar,
+  renderHistoryTimelineList,
+} from './historyTimelinePanel.js';
 import { applyAutoFitArchitecturalImages, refitArchitecturalImages } from './assetAutoFit.js';
 import { ICONS } from './icons.js';
 import { renderDesigningOverlay, syncBuildHudOverlay } from './stages/renderDesigningOverlay.js';
@@ -617,6 +622,40 @@ export function initWorkspaceController(els, showcaseController) {
     } catch {
       cfHistoryState.loading = false;
     }
+  };
+
+  const performUnifiedUndo = () => {
+    const st = architectStore.getState();
+    if (st.cadfabric?.active && st.cadfabric?.projectId && cfHistoryState.canUndo) {
+      cadfabricService
+        .undoHistory(st.cadfabric.projectId, { rev: st.cadfabric.rev || 'rev1', rebuildIfc: true })
+        .then((res) => {
+          loadedOpenBimKey = '';
+          if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+          window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
+          architectStore.showToast(`Đã hoàn tác: ${(res?.summaryVi || [])[0] || res?.undoneTxUid || 'SQLite Undo'}`);
+        })
+        .catch((err) => architectStore.showToast(err?.message || 'Lỗi hoàn tác SQLite.'));
+      return;
+    }
+    architectStore.undo();
+  };
+
+  const performUnifiedRedo = () => {
+    const st = architectStore.getState();
+    if (st.cadfabric?.active && st.cadfabric?.projectId && cfHistoryState.canRedo) {
+      cadfabricService
+        .redoHistory(st.cadfabric.projectId, { rev: st.cadfabric.rev || 'rev1', rebuildIfc: true })
+        .then((res) => {
+          loadedOpenBimKey = '';
+          if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+          window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
+          architectStore.showToast(`Đã làm lại: ${(res?.summaryVi || [])[0] || res?.redoneTxUid || 'SQLite Redo'}`);
+        })
+        .catch((err) => architectStore.showToast(err?.message || 'Lỗi làm lại SQLite.'));
+      return;
+    }
+    architectStore.redo();
   };
 
   const ensureCadFabricRevisions = async () => {
@@ -1627,37 +1666,10 @@ export function initWorkspaceController(els, showcaseController) {
               : `<p class="cf-empty-note">Đang tải danh sách revision từ AI Architect...</p>`
           }
         </div>
-        <div class="ws-projects-section-label">Nhật ký giao dịch BIM (project_history.sqlite · ${cfHistoryState.transactions.length})</div>
-        <div class="history-tx-actions" style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
-          <button type="button" class="mini-ghost-btn" data-ws-undo ${!cfHistoryState.canUndo ? 'disabled' : ''}>↶ Hoàn tác (Undo)</button>
-          <button type="button" class="mini-ghost-btn" data-ws-redo ${!cfHistoryState.canRedo ? 'disabled' : ''}>↷ Làm lại (Redo)</button>
-          <button type="button" class="mini-ghost-btn" data-cf-refresh-history>↻ Tải lại SQLite</button>
-        </div>
+        <div class="ws-projects-section-label">Nhật ký giao dịch AI &amp; BIM (project_history.sqlite · ${cfHistoryState.transactions.length})</div>
+        ${renderHistoryRollbackBar(cfHistoryState)}
         <div class="history-tx-list" style="margin-bottom:14px;">
-          ${
-            cfHistoryState.transactions.length > 0
-              ? cfHistoryState.transactions
-                  .map(
-                    (tx) => `
-                <div class="history-tx-row ${tx.txUid === cfHistoryState.currentTxUid ? 'is-current' : ''}">
-                  <div>
-                    <strong>${escapeHtml((tx.summaryVi && tx.summaryVi[0]) || tx.prompt || tx.txUid)}</strong>
-                    <span class="history-badge-status is-${escapeHtml(tx.status)}">${escapeHtml(tx.status)} · ${escapeHtml(tx.source)} · ${escapeHtml(tx.severity || 'minor')}</span>
-                    <div class="history-tx-meta">${escapeHtml(tx.txUid)} · ${escapeHtml(String(tx.createdAt || '').slice(0, 19).replace('T', ' '))}</div>
-                  </div>
-                  ${
-                    tx.txUid !== cfHistoryState.currentTxUid && tx.status === 'applied'
-                      ? `<button type="button" class="mini-ghost-btn" data-cf-tx-rollback="${escapeHtml(tx.txUid)}">Quay về mốc này</button>`
-                      : tx.txUid === cfHistoryState.currentTxUid
-                      ? `<span class="doc-fmt-tag">Mốc hiện tại</span>`
-                      : ''
-                  }
-                </div>
-              `
-                  )
-                  .join('')
-              : `<p class="cf-empty-note">Chưa có giao dịch chỉnh sửa nào được ghi vào project_history.sqlite cho ${escapeHtml((state.cadfabric?.rev || 'rev1').toUpperCase())}.</p>`
-          }
+          ${renderHistoryTimelineList(cfHistoryState, { compact: false, maxItems: 25 })}
         </div>
         <div class="ws-projects-section-label">Các phương án giao diện đã lưu (${state.versions.length})</div>
         <div class="version-list">${uiVersionsHtml}</div>
@@ -2394,7 +2406,7 @@ export function initWorkspaceController(els, showcaseController) {
         if (els.studioRailsLayer) {
           els.studioRailsLayer.hidden = hideLegacyStudioOverlays;
           if (!hideLegacyStudioOverlays) {
-            els.studioRailsLayer.innerHTML = renderGameToolRails(state);
+            els.studioRailsLayer.innerHTML = renderGameToolRails(state, cfHistoryState);
           }
         }
         if (els.studioPopoverHost) {
@@ -4242,41 +4254,63 @@ export function initWorkspaceController(els, showcaseController) {
 
     // Undo / Redo / Save / Restore Version / Sync Stale Stages
     if (target.closest('[data-ws-undo]')) {
-      const st = architectStore.getState();
-      if (st.cadfabric?.active && st.cadfabric?.projectId && cfHistoryState.canUndo) {
-        cadfabricService
-          .undoHistory(st.cadfabric.projectId, { rev: st.cadfabric.rev || 'rev1', rebuildIfc: true })
-          .then((res) => {
-            loadedOpenBimKey = '';
-            if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
-            window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
-            architectStore.showToast(`Đã hoàn tác: ${(res?.summaryVi || [])[0] || res?.undoneTxUid || 'SQLite Undo'}`);
-          })
-          .catch((err) => architectStore.showToast(err?.message || 'Lỗi hoàn tác SQLite.'));
-        return;
-      }
-      architectStore.undo();
+      performUnifiedUndo();
       return;
     }
     if (target.closest('[data-ws-redo]')) {
-      const st = architectStore.getState();
-      if (st.cadfabric?.active && st.cadfabric?.projectId && cfHistoryState.canRedo) {
-        cadfabricService
-          .redoHistory(st.cadfabric.projectId, { rev: st.cadfabric.rev || 'rev1', rebuildIfc: true })
-          .then((res) => {
-            loadedOpenBimKey = '';
-            if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
-            window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
-            architectStore.showToast(`Đã làm lại: ${(res?.summaryVi || [])[0] || res?.redoneTxUid || 'SQLite Redo'}`);
-          })
-          .catch((err) => architectStore.showToast(err?.message || 'Lỗi làm lại SQLite.'));
-        return;
-      }
-      architectStore.redo();
+      performUnifiedRedo();
       return;
     }
     if (target.closest('[data-cf-refresh-history]')) {
       ensureCadFabricHistory(true);
+      return;
+    }
+    const rbPrevAiBtn = target.closest('[data-cf-rollback-prev-ai]');
+    if (rbPrevAiBtn) {
+      const st = architectStore.getState();
+      if (!st.cadfabric?.active || !st.cadfabric?.projectId) return;
+      const explicitUid = String(rbPrevAiBtn.dataset.cfRollbackPrevAi || '').trim();
+      const targetUid =
+        explicitUid || findPreviousBeforeAiTxUid(cfHistoryState.transactions, cfHistoryState.currentTxUid);
+      if (targetUid) {
+        architectStore.showToast(`Đang khôi phục về trước lượt AI (${targetUid})...`);
+        cadfabricService
+          .rollbackHistory(st.cadfabric.projectId, { rev: st.cadfabric.rev || 'rev1', txUid: targetUid, rebuildIfc: true })
+          .then((res) => {
+            loadedOpenBimKey = '';
+            if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+            window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
+            architectStore.showToast(`Đã quay về mốc trước lượt AI (${targetUid}).`);
+          })
+          .catch((err) => architectStore.showToast(err?.message || 'Lỗi khôi phục trước lượt AI.'));
+      } else {
+        performUnifiedUndo();
+      }
+      return;
+    }
+    const txDiffBtn = target.closest('[data-cf-tx-diff]');
+    if (txDiffBtn) {
+      const txA = txDiffBtn.dataset.cfTxDiff;
+      const txB = cfHistoryState.currentTxUid;
+      const st = architectStore.getState();
+      if (st.cadfabric?.active && st.cadfabric?.projectId && txA && txB) {
+        cadfabricService
+          .diffHistory(st.cadfabric.projectId, { txA, txB })
+          .then((res) => {
+            const parts = [];
+            if (res?.materialChanges && Object.keys(res.materialChanges).length) {
+              parts.push(`Vật liệu: ${Object.keys(res.materialChanges).join(', ')}`);
+            }
+            if (res?.roofChanged) parts.push(`Mái: ${res.roofBefore || '—'} → ${res.roofAfter || '—'}`);
+            if (typeof res?.floorDelta === 'number' && res.floorDelta !== 0) {
+              parts.push(`Số tầng: ${res.floorDelta > 0 ? '+' : ''}${res.floorDelta}`);
+            }
+            architectStore.showToast(
+              parts.length ? `So sánh ${txA} → ${txB}: ${parts.join(' · ')}` : `Mốc ${txA} và ${txB} không đổi kết cấu chính.`
+            );
+          })
+          .catch((err) => architectStore.showToast(err?.message || 'Không thể so sánh 2 mốc lịch sử.'));
+      }
       return;
     }
     const txRbBtn = target.closest('[data-cf-tx-rollback]');
@@ -4365,11 +4399,11 @@ export function initWorkspaceController(els, showcaseController) {
         return;
       }
       if (toolId === 'undo') {
-        architectStore.undo();
+        performUnifiedUndo();
         return;
       }
       if (toolId === 'redo') {
-        architectStore.redo();
+        performUnifiedRedo();
         return;
       }
       if (toolId === 'confirm') {
@@ -4381,9 +4415,13 @@ export function initWorkspaceController(els, showcaseController) {
 
       // Toggleable panel/mode tools (orbit, pan, select, pen, material, color, lighting, versions)
       const isSame = st.studio.activeTool === toolId;
+      const nextTool = isSame && toolId !== 'orbit' ? 'orbit' : toolId;
       architectStore.updateStudio({
-        activeTool: isSame && toolId !== 'orbit' ? 'orbit' : toolId,
+        activeTool: nextTool,
       });
+      if (nextTool === 'versions') {
+        ensureCadFabricHistory(true);
+      }
       return;
     }
 
@@ -6260,6 +6298,21 @@ export function initWorkspaceController(els, showcaseController) {
   });
 
   window.addEventListener('keydown', (e) => {
+    const tag = String(e.target?.tagName || '').toUpperCase();
+    const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || Boolean(e.target?.isContentEditable);
+    if (!isTyping && (e.ctrlKey || e.metaKey)) {
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        performUnifiedUndo();
+        return;
+      }
+      if ((k === 'z' && e.shiftKey) || k === 'y') {
+        e.preventDefault();
+        performUnifiedRedo();
+        return;
+      }
+    }
     if (e.key !== 'Escape') return;
     const st = architectStore.getState();
     if (st.stage1Flow?.zoomTemplateOpen) {

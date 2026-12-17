@@ -1,0 +1,2275 @@
+/* ============================================================================
+   STAGE 04 — INTERACTIVE ARCHITECTURAL CAD FLOORPLAN STUDIO (2D + 3D)
+   Strictly scoped to .is-stage-04-studio and .s4-* classes.
+   Outer Glassmorphism frame matches app theme; inner drawing sheet is crisp white CAD paper.
+   ============================================================================ */
+
+.is-stage-04-studio .ws-stage-content {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 10px 8px;
+  overflow: hidden;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.s4-studio-root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  gap: 6px;
+  position: relative;
+  color: #f7f5f0;
+  font-family: 'Manrope', system-ui, sans-serif;
+}
+
+.s4-studio-root.is-fullscreen {
+  position: fixed;
+  inset: 14px;
+  z-index: 90;
+  background: radial-gradient(circle at 50% 35%, #232833 0%, #141820 100%);
+  border: 1px solid rgba(229, 198, 146, 0.36);
+  border-radius: 18px;
+  padding: 12px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72);
+}
+
+/* Row 1: Horizontal Floor Selector + 2D/3D + Export (SVG/PDF/DXF) + Expand Design Mode */
+.s4-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  background: rgba(20, 24, 32, 0.78);
+  border: 1px solid rgba(247, 245, 240, 0.12);
+  border-radius: 13px;
+  flex-shrink: 0;
+}
+
+.s4-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.s4-mode-group,
+.s4-export-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: rgba(12, 15, 21, 0.56);
+  padding: 2.5px;
+  border-radius: 9px;
+  border: 1px solid rgba(247, 245, 240, 0.1);
+}
+
+.s4-mode-btn,
+.s4-exp-btn {
+  border: none;
+  background: transparent;
+  color: rgba(247, 245, 240, 0.78);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+  white-space: nowrap;
+}
+
+.s4-mode-btn:hover,
+.s4-exp-btn:hover {
+  color: #ffffff;
+  background: rgba(247, 245, 240, 0.1);
+}
+
+.s4-mode-btn.is-active {
+  background: linear-gradient(135deg, rgba(229, 198, 146, 0.3), rgba(229, 198, 146, 0.14));
+  color: #f7e3be;
+  box-shadow: inset 0 0 0 1px rgba(229, 198, 146, 0.5);
+}
+
+.s4-exp-btn {
+  padding: 4px 7px;
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  color: rgba(229, 198, 146, 0.9);
+}
+
+.s4-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid rgba(247, 245, 240, 0.15);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(247, 245, 240, 0.88);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.s4-expand-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.s4-expand-btn:hover,
+.s4-expand-btn.is-active {
+  border-color: rgba(229, 198, 146, 0.62);
+  background: rgba(229, 198, 146, 0.18);
+  color: #fff3dc;
+}
+
+.s4-top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.s4-sync-badge[hidden],
+.s5-sync-badge[hidden] {
+  display: none;
+}
+
+.s4-sync-badge,
+.s5-sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  background: rgba(16, 185, 129, 0.14);
+  color: #a7f3d0;
+}
+
+.s4-sync-badge.is-warn,
+.s5-sync-badge.is-warn {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+}
+
+.s4-confirm-btn {
+  border: 1px solid rgba(244, 217, 174, 0.52);
+  background: linear-gradient(135deg, #e5c692 0%, #c9a265 100%);
+  color: #161920;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 11px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 140ms ease, filter 140ms ease;
+}
+
+.s4-confirm-btn:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.s4-speed-group,
+.s4-ai-hud-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.s4-speed-btn,
+.s4-skip-btn {
+  border: 1px solid rgba(247, 245, 240, 0.18);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f7f5f0;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.s4-speed-btn.is-active {
+  border-color: rgba(229, 198, 146, 0.68);
+  background: rgba(229, 198, 146, 0.24);
+  color: #f7e3be;
+}
+
+.s4-skip-btn:hover {
+  border-color: rgba(229, 198, 146, 0.5);
+  background: rgba(229, 198, 146, 0.12);
+}
+
+/* Row 2: Horizontal CAD Editing Toolbar ABOVE Drawing Canvas */
+.s4-horiz-toolbar-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  background: rgba(20, 24, 32, 0.82);
+  border: 1px solid rgba(247, 245, 240, 0.12);
+  border-radius: 12px;
+  flex-shrink: 0;
+}
+
+.s4-horiz-toolbar-bar[hidden] {
+  display: none;
+}
+
+.s4-horiz-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.s4-horiz-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.s4-horiz-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-left: 8px;
+  border-left: 1px solid rgba(247, 245, 240, 0.12);
+  flex-shrink: 0;
+}
+
+.s4-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 29px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(247, 245, 240, 0.82);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 130ms ease, border-color 130ms ease, color 130ms ease;
+}
+
+.s4-tool-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.s4-tool-lbl {
+  line-height: 1;
+}
+
+.s4-nav-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(247, 245, 240, 0.8);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 130ms ease, border-color 130ms ease, color 130ms ease;
+}
+
+.s4-nav-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.s4-tool-btn:hover,
+.s4-nav-btn:hover:not(:disabled) {
+  background: rgba(247, 245, 240, 0.1);
+  color: #ffffff;
+}
+
+.s4-tool-btn.is-active,
+.s4-nav-btn.is-active {
+  background: rgba(229, 198, 146, 0.22);
+  border-color: rgba(229, 198, 146, 0.65);
+  color: #fff3dc;
+}
+
+.s4-nav-btn:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+
+/* Main Architectural Drawing Stage */
+.s4-canvas-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(247, 245, 240, 0.16);
+  background: #ffffff;
+  touch-action: none;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.08);
+}
+
+.s4-svg-layer,
+.s4-3d-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.s4-svg-layer.is-cad-paper {
+  background: #ffffff;
+}
+
+.s4-3d-layer {
+  background: radial-gradient(circle at 50% 42%, #232a36 0%, #141821 100%);
+}
+
+.s4-cad-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  user-select: none;
+  cursor: default;
+  font-family: 'Manrope', 'Inter', system-ui, sans-serif;
+}
+
+/* Strictly zero glow / text-shadow on CAD drawing typography */
+.s4-cad-svg text {
+  text-shadow: none !important;
+  filter: none !important;
+}
+
+.s4-room-node {
+  cursor: pointer;
+}
+
+.s4-opening-node,
+.s4-furn-node,
+.s4-stair-node,
+.s4-wall-node,
+.s4-note-node {
+  cursor: move;
+}
+
+.s4-move-gizmo {
+  cursor: grab;
+}
+
+.s4-resize-handle {
+  cursor: pointer;
+  transition: fill 120ms ease;
+}
+
+.s4-resize-handle:hover {
+  fill: #bae6fd;
+}
+
+.s4-nudge-btn {
+  cursor: pointer;
+}
+
+.s4-nudge-btn:hover circle {
+  fill: #e0f2fe;
+  stroke: #0284c7;
+}
+
+/* 3D ViewCube + XYZ Gizmo (Top-Right in 3D Mode) */
+.s4-viewcube-wrap {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 13;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 7px;
+  background: rgba(18, 22, 30, 0.9);
+  border: 1px solid rgba(229, 198, 146, 0.28);
+  border-radius: 12px;
+  width: 112px;
+}
+
+.s4-viewcube-faces {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  width: 100%;
+}
+
+.s4-vc-btn {
+  border: 1px solid rgba(247, 245, 240, 0.15);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(247, 245, 240, 0.86);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 4px 2px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.s4-vc-btn:hover {
+  border-color: rgba(229, 198, 146, 0.65);
+  background: rgba(229, 198, 146, 0.18);
+  color: #f7e3be;
+}
+
+.s4-xyz-axes {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.32);
+  transition: transform 90ms linear;
+}
+
+.s4-xyz-axes .axis-x { color: #f87171; }
+.s4-xyz-axes .axis-y { color: #4ade80; }
+.s4-xyz-axes .axis-z { color: #60a5fa; }
+
+/* Selected Object Parameter Inspector Bar (Docked cleanly at top-center of stage) */
+.s4-context-toolbar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 16;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: rgba(16, 20, 28, 0.94);
+  border: 1px solid rgba(229, 198, 146, 0.45);
+  border-radius: 10px;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.28);
+  max-width: calc(100% - 24px);
+  flex-wrap: wrap;
+}
+
+.s4-ctx-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f4d9ae;
+  white-space: nowrap;
+}
+
+.s4-ctx-fields {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.s4-ctx-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: rgba(247, 245, 240, 0.72);
+}
+
+.s4-ctx-input,
+.s4-ctx-num,
+.s4-ctx-select {
+  border: 1px solid rgba(247, 245, 240, 0.2);
+  background: #171c26;
+  color: #f7f5f0;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 6px;
+  border-radius: 6px;
+  outline: none;
+}
+
+.s4-ctx-input {
+  width: 112px;
+}
+
+.s4-ctx-input.s4-ctx-note-edit {
+  width: 168px;
+}
+
+.s4-ctx-num {
+  width: 56px;
+  font-variant-numeric: tabular-nums;
+}
+
+.s4-ctx-input:focus,
+.s4-ctx-num:focus,
+.s4-ctx-select:focus {
+  border-color: rgba(229, 198, 146, 0.72);
+}
+
+.s4-ctx-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.s4-ctx-btn {
+  border: 1px solid rgba(247, 245, 240, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f7f5f0;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.s4-ctx-btn:hover {
+  border-color: rgba(229, 198, 146, 0.58);
+  background: rgba(229, 198, 146, 0.18);
+}
+
+.s4-ctx-btn.is-primary {
+  background: linear-gradient(135deg, #e5c692, #c9a265);
+  color: #161920;
+  border-color: transparent;
+}
+
+.s4-ctx-btn.is-danger:hover {
+  border-color: rgba(248, 113, 113, 0.7);
+  background: rgba(248, 113, 113, 0.22);
+  color: #fecaca;
+}
+
+/* Swap Proposal & Note Popover & Validation Warning */
+.s4-swap-bar {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 18;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: rgba(18, 22, 30, 0.96);
+  border: 1px solid rgba(229, 198, 146, 0.6);
+  border-radius: 12px;
+  font-size: 12px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+.s4-swap-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.s4-note-popover {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  padding: 8px;
+  background: rgba(18, 22, 30, 0.96);
+  border: 1px solid rgba(229, 198, 146, 0.55);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+
+.s4-note-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.s4-note-input {
+  width: 170px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(247, 245, 240, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f7f5f0;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.s4-validation-toast {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  padding: 7px 14px;
+  border-radius: 9px;
+  background: rgba(48, 20, 22, 0.95);
+  border: 1px solid rgba(248, 113, 113, 0.65);
+  color: #fecaca;
+  font-size: 11.5px;
+  font-weight: 500;
+  max-width: 84%;
+  text-align: center;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+}
+
+/* Collapsible CAD Layers Popover */
+.s4-layers-popover {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  z-index: 19;
+  width: 248px;
+  padding: 10px;
+  background: rgba(16, 20, 28, 0.95);
+  border: 1px solid rgba(229, 198, 146, 0.36);
+  border-radius: 13px;
+  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.42);
+}
+
+.s4-layers-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  color: #f4d9ae;
+  padding-bottom: 7px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(247, 245, 240, 0.1);
+}
+
+.s4-mini-close {
+  border: none;
+  background: transparent;
+  color: rgba(247, 245, 240, 0.72);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.s4-layers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.s4-layer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.s4-layer-name {
+  font-size: 11.5px;
+  color: #f7f5f0;
+}
+
+.s4-layer-name.is-muted {
+  opacity: 0.42;
+  text-decoration: line-through;
+}
+
+.s4-layer-actions {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.s4-layer-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(247, 245, 240, 0.12);
+  background: transparent;
+  color: rgba(247, 245, 240, 0.52);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.s4-layer-icon-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.s4-layer-icon-btn.is-on {
+  color: #f4d9ae;
+  border-color: rgba(229, 198, 146, 0.36);
+}
+
+.s4-layer-icon-btn.is-locked {
+  color: #7dd3fc;
+  border-color: rgba(125, 211, 252, 0.44);
+  background: rgba(125, 211, 252, 0.12);
+}
+
+/* AI Agent Progressive Drawing Progress HUD & Cursor */
+.s4-ai-draw-hud {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 17;
+  width: min(560px, calc(100% - 24px));
+  padding: 8px 12px;
+  background: rgba(16, 20, 28, 0.94);
+  border: 1px solid rgba(229, 198, 146, 0.45);
+  border-radius: 11px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.32);
+}
+
+.s4-ai-hud-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.s4-ai-phase-tag {
+  color: #e5c692;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.s4-ai-phase-text {
+  color: #f7f5f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+}
+
+.s4-ai-phase-pct {
+  color: #7dd3fc;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.s4-ai-progress-track {
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.s4-ai-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #e5c692, #38bdf8);
+  transition: width 100ms linear;
+}
+
+.s4-ai-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 25;
+  pointer-events: none;
+  will-change: transform;
+  transition: transform 90ms linear;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.s4-cur-svg {
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  margin-top: -12px;
+  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.3));
+}
+
+.s4-cur-pill {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #f8fafc;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22);
+}
+
+/* Visual Component Library Strip (Below Horizontal Toolbar when Door/Window/Stair/Furniture active) */
+.s4-library-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 10px;
+  background: rgba(20, 24, 32, 0.84);
+  border: 1px solid rgba(229, 198, 146, 0.24);
+  border-radius: 11px;
+  flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.s4-library-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.s4-lib-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(229, 198, 146, 0.92);
+  white-space: nowrap;
+}
+
+.s4-lib-cards {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.s4-lib-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3.5px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(247, 245, 240, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f7f5f0;
+  cursor: grab;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.s4-lib-card:hover {
+  border-color: rgba(229, 198, 146, 0.45);
+  background: rgba(229, 198, 146, 0.12);
+}
+
+.s4-lib-card.is-active {
+  border-color: rgba(229, 198, 146, 0.72);
+  background: rgba(229, 198, 146, 0.22);
+}
+
+.s4-lib-thumb {
+  width: 32px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(247, 245, 240, 0.85);
+}
+
+.s4-lib-thumb svg {
+  width: 100%;
+  height: 100%;
+}
+
+.s4-lib-label {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Floor Tabs (`Tổng thể | Tầng 1 | Tầng 2 | ...`) */
+.s4-floor-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-width: 0;
+}
+
+.s4-floor-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.s4-floor-pill,
+.s4-floor-add {
+  border: 1px solid rgba(247, 245, 240, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(247, 245, 240, 0.82);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 140ms ease;
+}
+
+.s4-floor-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.s4-floor-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(247, 245, 240, 0.25);
+  flex-shrink: 0;
+}
+
+.s4-floor-pill.is-done .s4-floor-dot {
+  background: #e5c692;
+}
+
+.s4-floor-pill.is-active {
+  background: rgba(229, 198, 146, 0.24);
+  border-color: rgba(229, 198, 146, 0.82);
+  color: #fff3dc;
+}
+
+.s4-overview-pill {
+  border-color: rgba(247, 245, 240, 0.2);
+}
+
+.s4-floor-add {
+  padding: 4px 8px;
+  color: #e5c692;
+}
+
+.s4-floor-add:hover {
+  background: rgba(229, 198, 146, 0.16);
+  border-color: rgba(229, 198, 146, 0.55);
+}
+
+/* Bottom Compact Geometry Metrics & Integrity Validation Strip */
+.s4-bottom-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  background: rgba(20, 24, 32, 0.78);
+  border: 1px solid rgba(247, 245, 240, 0.12);
+  border-radius: 12px;
+  flex-shrink: 0;
+}
+
+.s4-metrics-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-width: 0;
+}
+
+.s4-metrics-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.s4-metric-chip {
+  font-size: 11px;
+  color: rgba(247, 245, 240, 0.8);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(247, 245, 240, 0.09);
+  border-radius: 7px;
+  padding: 3px 8px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.s4-metric-chip strong {
+  color: #e5c692;
+  font-weight: 600;
+  margin-right: 3px;
+}
+
+.s4-bottom-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.s4-integrity-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3.5px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  border: 1px solid rgba(247, 245, 240, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f7f5f0;
+}
+
+.s4-integrity-badge.is-ok {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(16, 185, 129, 0.14);
+  color: #a7f3d0;
+}
+
+.s4-integrity-badge.is-warn {
+  border-color: rgba(251, 191, 36, 0.6);
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+}
+
+.s4-underlay-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid rgba(247, 245, 240, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(247, 245, 240, 0.82);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3.5px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.s4-underlay-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.s4-underlay-btn.is-active {
+  border-color: rgba(125, 211, 252, 0.56);
+  background: rgba(125, 211, 252, 0.16);
+  color: #dff4ff;
+}
+
+/* 3D Projected Labels & Floor Badges */
+.s4-3d-labels-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.s4-3d-labels-layer[hidden] {
+  display: none;
+}
+
+.s4-3d-room-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(229, 198, 146, 0.32);
+  background: rgba(15, 19, 27, 0.84);
+  color: #f7f3eb;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  will-change: transform;
+}
+
+.s4-3d-room-label.is-selected {
+  border-color: #7dd3fc;
+  background: rgba(14, 34, 48, 0.92);
+}
+
+.s4-3d-room-name {
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.s4-3d-room-dim {
+  font-size: 9.2px;
+  font-weight: 500;
+  color: #e5c692;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.s4-3d-floor-badge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(229, 198, 146, 0.55);
+  background: rgba(16, 20, 29, 0.9);
+  color: #f8f2e6;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.44);
+  will-change: transform;
+}
+
+.s4-3d-floor-badge strong {
+  font-size: 11px;
+  color: #f3d7a8;
+}
+
+.s4-3d-floor-badge span {
+  font-size: 10px;
+  color: rgba(247, 245, 240, 0.76);
+}
+
+/* Whole-House Overview Sub-Mode Bar */
+.s4-overview-bar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(16, 20, 28, 0.92);
+  border: 1px solid rgba(229, 198, 146, 0.36);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.25);
+}
+
+.s4-overview-bar[hidden] {
+  display: none;
+}
+
+.s4-ov-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(247, 245, 240, 0.8);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4.5px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.s4-ov-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.s4-ov-btn.is-active {
+  background: rgba(229, 198, 146, 0.24);
+  border-color: rgba(229, 198, 146, 0.68);
+  color: #fff3dc;
+}
+
+/* Whole-House All-Floors 2D Architectural Sheet (White Paper Style) */
+.s4-2d-sheet-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  padding: 52px 16px 16px;
+  overflow-y: auto;
+  background: #f4f6f8;
+  color: #0f172a;
+}
+
+.s4-2d-sheet-layer[hidden] {
+  display: none;
+}
+
+.s4-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.s4-sheet-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.s4-sheet-title strong {
+  font-size: 13.5px;
+  color: #111827;
+}
+
+.s4-sheet-title span {
+  font-size: 11px;
+  color: #475569;
+}
+
+.s4-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 12px;
+}
+
+.s4-sheet-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+
+.s4-sheet-card:hover {
+  border-color: #0284c7;
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.1);
+}
+
+.s4-sheet-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.s4-sheet-card-head strong {
+  font-size: 12px;
+  color: #111827;
+  letter-spacing: 0.03em;
+}
+
+.s4-sheet-card-head span {
+  font-size: 10.5px;
+  color: #475569;
+  font-weight: 600;
+}
+
+.s4-sheet-svg-wrap {
+  width: 100%;
+  height: 260px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  padding: 4px;
+}
+
+.s4-sheet-svg-wrap svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.s4-sheet-svg-wrap svg text {
+  text-shadow: none !important;
+  filter: none !important;
+}
+
+.s4-sheet-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  color: #475569;
+}
+
+.s4-sheet-edit-cta {
+  color: #0284c7;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Mobile & Tablet Responsive Refinements */
+@media (max-width: 1023px) {
+  .spatial-app.is-workspace.is-stage-04-studio .ws-stage-content {
+    padding: 4px 6px 6px;
+    min-height: 460px;
+    height: 62vh;
+    overflow: hidden;
+  }
+
+  .s4-top-bar,
+  .s4-horiz-toolbar-bar,
+  .s4-bottom-bar {
+    padding: 4px 6px;
+    gap: 5px;
+  }
+
+  .s4-tool-btn {
+    padding: 0 6px;
+    font-size: 10.5px;
+  }
+
+  .s4-viewcube-wrap {
+    width: 96px;
+    padding: 5px;
+  }
+
+  .s4-bottom-bar {
+    flex-wrap: wrap;
+  }
+
+  .s4-2d-sheet-layer {
+    padding: 48px 10px 12px;
+  }
+}
+
+/* =========================================================
+   STAGE 02 — CONTEXTUAL 3D EXTERIOR OBJECT TOOLBAR
+   ========================================================= */
+.s2-part-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0 6px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid rgba(247, 245, 240, 0.14);
+  scrollbar-width: thin;
+}
+
+.s2-part-tab {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(247, 245, 240, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(247, 245, 240, 0.86);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
+}
+
+.s2-part-tab:hover {
+  background: rgba(244, 217, 174, 0.16);
+  border-color: rgba(244, 217, 174, 0.5);
+  color: #fffaf0;
+}
+
+.s2-part-tab.is-active {
+  background: linear-gradient(125deg, rgba(244, 217, 174, 0.92), rgba(228, 194, 140, 0.92));
+  border-color: rgba(255, 248, 232, 0.92);
+  color: #252c33;
+  font-weight: 700;
+  box-shadow: 0 4px 14px rgba(244, 217, 174, 0.28);
+}
+
+.s2-contextual-body {
+  min-height: 78px;
+}
+
+.s2-count-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #f4d9ae;
+  background: rgba(244, 217, 174, 0.12);
+  border: 1px solid rgba(244, 217, 174, 0.35);
+}
+
+
+/* ---- CadFabric Single-Backend Presentation & ArchViz Gallery ---- */
+.home-cadfabric-cta {
+  position: fixed;
+  top: 20px;
+  right: 26px;
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff6e5;
+  cursor: pointer;
+  background: linear-gradient(135deg, rgba(244, 217, 174, 0.28), rgba(64, 73, 82, 0.56));
+  border: 1px solid rgba(244, 217, 174, 0.62);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 8px 24px rgba(15, 20, 26, 0.22);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.home-cadfabric-cta svg {
+  width: 15px;
+  height: 15px;
+  color: #f4d9ae;
+}
+
+.home-cadfabric-cta:hover {
+  transform: translateY(-1px);
+  background: linear-gradient(135deg, rgba(244, 217, 174, 0.42), rgba(64, 73, 82, 0.68));
+  box-shadow: 0 10px 28px rgba(244, 217, 174, 0.28);
+}
+
+.spatial-app.is-workspace .home-cadfabric-cta {
+  display: none;
+}
+
+.header-btn-champagne {
+  background: linear-gradient(135deg, rgba(244, 217, 174, 0.28), rgba(212, 194, 173, 0.2)) !important;
+  border-color: rgba(244, 217, 174, 0.58) !important;
+  color: #fff6e5 !important;
+  font-weight: 600;
+}
+
+.header-btn-champagne:hover {
+  background: linear-gradient(135deg, rgba(244, 217, 174, 0.42), rgba(212, 194, 173, 0.3)) !important;
+  box-shadow: 0 6px 20px rgba(244, 217, 174, 0.24);
+}
+
+.cf-presenter-dock {
+  position: fixed;
+  right: 20px;
+  bottom: 72px;
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 320px;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(34, 40, 48, 0.78);
+  border: 1px solid rgba(244, 217, 174, 0.42);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 14px 38px rgba(15, 20, 26, 0.34);
+  color: #f7f5f0;
+}
+
+.cf-dock-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cf-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #4ade80;
+  box-shadow: 0 0 10px rgba(74, 222, 128, 0.85);
+  flex-shrink: 0;
+}
+
+.cf-dock-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.cf-dock-meta strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f4d9ae;
+  line-height: 1.2;
+}
+
+.cf-dock-meta span {
+  font-size: 11px;
+  color: rgba(247, 245, 240, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cf-project-select {
+  max-width: 195px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #f7f5f0;
+  font-size: 11px;
+  font-family: inherit;
+}
+
+.cf-project-select option {
+  color: #1f252c;
+  background: #f7f5f0;
+}
+
+.cf-dock-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cf-dock-btn {
+  padding: 5px 10px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  color: #f7f5f0;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  transition: all 0.18s ease;
+}
+
+.cf-dock-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(244, 217, 174, 0.45);
+}
+
+.cf-dock-btn.is-primary {
+  background: linear-gradient(135deg, #f4d9ae, #e0bd88);
+  color: #1e2329;
+  border-color: rgba(255, 248, 232, 0.9);
+}
+
+.cf-dock-btn.is-ghost {
+  background: transparent;
+  color: rgba(247, 245, 240, 0.72);
+}
+
+.cf-speed-group {
+  display: inline-flex;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.cf-speed-btn {
+  padding: 5px 8px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f7f5f0;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cf-speed-btn.is-active {
+  background: rgba(244, 217, 174, 0.9);
+  color: #1e2329;
+}
+
+.cf-gallery-strip {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.cf-gallery-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.cf-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #f4d9ae;
+  background: rgba(244, 217, 174, 0.14);
+  border: 1px solid rgba(244, 217, 174, 0.36);
+}
+
+.cf-gallery-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 8px;
+}
+
+.cf-thumb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 5px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f7f5f0;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+
+.cf-thumb-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(244, 217, 174, 0.6);
+}
+
+.cf-thumb-card img {
+  width: 100%;
+  height: 76px;
+  object-fit: cover;
+  border-radius: 7px;
+}
+
+.cf-thumb-card span {
+  font-size: 11px;
+  line-height: 1.25;
+  color: rgba(247, 245, 240, 0.88);
+}
+
+.cf-projects-grid .ws-tpl-card.is-active {
+  border-color: rgba(244, 217, 174, 0.85);
+  box-shadow: 0 0 0 1px rgba(244, 217, 174, 0.45);
+}
+
+.cf-card-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+.cf-tpl-placeholder {
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  color: #f4d9ae;
+  background: rgba(34, 40, 48, 0.45);
+}
+
+.cf-modal-img-wrap {
+  margin: 10px 0;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 20, 26, 0.35);
+}
+
+.cf-modal-img-wrap img {
+  display: block;
+  width: 100%;
+  max-height: 58vh;
+  object-fit: contain;
+}
+
+.cf-modal-video-wrap {
+  margin: 10px 0;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #0e1218;
+}
+
+.cf-modal-video-wrap video {
+  display: block;
+  width: 100%;
+  max-height: 62vh;
+  border-radius: 10px;
+}
+
+.boq-pricebook-card {
+  background: rgba(16, 20, 29, 0.72);
+  border: 1px solid rgba(244, 217, 174, 0.24);
+  border-radius: 16px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+
+.boq-pricebook-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.boq-pb-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: rgba(247, 245, 240, 0.76);
+}
+
+.boq-pb-input {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  padding: 7px 10px;
+  color: #f7f5f0;
+  font-size: 12px;
+}
+
+.boq-pricebook-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.cf-interior-spec-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cf-spec-item {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: rgba(247, 245, 240, 0.88);
+}
+
+.ws-projects-section-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgba(244, 217, 174, 0.86);
+  margin: 8px 0 10px;
+}
+
+.cf-modal-pdf-wrap {
+  margin: 10px 0;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(212, 175, 106, 0.28);
+  background: #141821;
+}
+
+.cf-modal-pdf-frame {
+  display: block;
+  width: 100%;
+  height: min(68vh, 640px);
+  border: 0;
+  border-radius: 10px;
+  background: #141821;
+}
+
+[data-cf-approval-name],
+[data-cf-approval-license],
+[data-cf-approval-role] {
+  color: #f7f5f0;
+  background: rgba(34, 41, 49, 0.72);
+  border-color: rgba(244, 217, 174, 0.32);
+}
+
+[data-cf-approval-name]::placeholder,
+[data-cf-approval-license]::placeholder {
+  color: rgba(247, 245, 240, 0.62);
+}
+
+.doc-preview-boq-wrap {
+  margin: 10px 0;
+  border-radius: 10px;
+  overflow-x: auto;
+  border: 1px solid rgba(244, 217, 174, 0.24);
+  background: rgba(22, 27, 34, 0.65);
+}
+
+.doc-tech-dossier-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.doc-tech-dossier-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(247, 245, 240, 0.14);
+  background: rgba(44, 52, 60, 0.55);
+}
+
+.doc-tech-dossier-grid span {
+  font-size: 11px;
+  color: rgba(247, 245, 240, 0.72);
+}
+
+.doc-tech-dossier-grid strong {
+  font-size: 13px;
+  color: var(--color-champagne);
+}
+
+/* Native OpenBIM IFC4 Viewer & Text-to-3D BIM-CAD Studio Bar */
+.studio-openbim-mount {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: #0d121a;
+}
+
+.studio-openbim-mount[hidden] {
+  display: none;
+}
+
+.openbim-canvas-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.openbim-canvas-wrap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.openbim-hud {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.openbim-hud-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(15, 20, 28, 0.82);
+  border: 1px solid rgba(212, 168, 83, 0.28);
+  backdrop-filter: blur(10px);
+  pointer-events: auto;
+}
+
+.openbim-badge-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-champagne);
+  letter-spacing: 0.03em;
+  margin-right: 4px;
+}
+
+.openbim-chip-toggle,
+.openbim-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(247, 245, 240, 0.88);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(247, 245, 240, 0.16);
+  cursor: pointer;
+}
+
+.openbim-chip-toggle.is-on,
+.openbim-tool-btn.is-active {
+  background: rgba(212, 168, 83, 0.22);
+  border-color: rgba(212, 168, 83, 0.65);
+  color: #fff6dc;
+}
+
+.openbim-axis-select {
+  background: rgba(20, 26, 36, 0.9);
+  color: #f7f5f0;
+  border: 1px solid rgba(247, 245, 240, 0.2);
+  border-radius: 8px;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+
+.openbim-section-slider {
+  width: 96px;
+  accent-color: var(--color-champagne);
+}
+
+.openbim-selection-pill {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(15, 20, 28, 0.86);
+  border: 1px solid rgba(212, 168, 83, 0.45);
+  color: #f7f5f0;
+  font-size: 11px;
+  pointer-events: auto;
+}
+
+.openbim-selection-pill code {
+  color: var(--color-champagne);
+  font-size: 11px;
+}
+
+.viewer-mode-toggle {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(247, 245, 240, 0.16);
+}
+
+.viewer-mode-btn {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(247, 245, 240, 0.78);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.viewer-mode-btn.is-active {
+  background: rgba(212, 168, 83, 0.28);
+  color: #fff5d6;
+}
+
+.bim-cad-studio-bar {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(20, 26, 34, 0.65);
+  border: 1px solid rgba(212, 168, 83, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bim-cad-bar-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.bim-cad-count-badge {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(212, 168, 83, 0.18);
+  color: var(--color-champagne);
+  font-size: 11px;
+}
+
+.bim-cad-target-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+}
+
+.bim-cad-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.bim-cad-input {
+  flex: 1 1 260px;
+  min-width: 220px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(247, 245, 240, 0.2);
+  background: rgba(12, 16, 22, 0.72);
+  color: #f7f5f0;
+  font-size: 13px;
+}
+
+.bim-cad-preview-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(212, 168, 83, 0.1);
+  border: 1px solid rgba(212, 168, 83, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.bim-cad-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bim-cad-preview-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.bim-cad-preview-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.bim-cad-error-note {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(220, 38, 38, 0.16);
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  color: #fecaca;
+  font-size: 12px;
+}
+
+.history-tx-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.history-tx-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(247, 245, 240, 0.14);
+  background: rgba(30, 38, 48, 0.6);
+  font-size: 12px;
+}
+
+.history-tx-row.is-current {
+  border-color: rgba(212, 168, 83, 0.65);
+  background: rgba(212, 168, 83, 0.1);
+}
+
+.history-badge-status {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(247, 245, 240, 0.85);
+}
+
+.history-tx-meta {
+  font-size: 11px;
+  color: rgba(247, 245, 240, 0.58);
+  margin-top: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes wsViewEnter {
+    from {
+      opacity: 0;
+      translate: 0 6px;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+
+  .ws-stage-content.ws-view-enter {
+    animation: wsViewEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+/* ---- Walkthrough (role-play tour) HUD ---- */
+.walk-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  font-family: var(--font-body);
+  color: #f7f5f0;
+}
+.walk-hud-top {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 999px;
+  background: rgba(42, 50, 59, 0.88);
+  border: 1px solid rgba(244, 217, 174, 0.46);
+  box-shadow: 0 10px 26px rgba(16, 21, 28, 0.45);
+  backdrop-filter: blur(12px);
+  font-size: 12px;
+  pointer-events: auto;
+  max-width: calc(100% - 140px);
+  white-space: nowrap;
+}
+.walk-hud-badge {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: #f4d9ae;
+  letter-spacing: 0.02em;
+}
+.walk-hud-floor {
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(244, 217, 174, 0.16);
+}
+.walk-hud-status:empty { display: none; }
+.walk-hud-status { color: rgba(247, 245, 240, 0.8); }
+.walk-hud-actions { display: inline-flex; gap: 6px; }
+.walk-hud-btn {
+  border: 1px solid rgba(247, 245, 240, 0.24);
+  background: rgba(247, 245, 240, 0.08);
+  color: #f7f5f0;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.walk-hud-btn:hover { background: rgba(247, 245, 240, 0.18); }
+.walk-hud-btn.is-exit { border-color: rgba(244, 217, 174, 0.6); color: #f4d9ae; }
+.walk-hud-cross {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 0 1.5px rgba(20, 24, 30, 0.55);
+}
+.walk-hud-cross[hidden] { display: none; }
+.walk-hud-lift {
+  position: absolute;
+  right: 72px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 196px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(42, 50, 59, 0.9);
+  border: 1px solid rgba(244, 217, 174, 0.5);
+  box-shadow: 0 12px 28px rgba(16, 21, 28, 0.5);
+  pointer-events: auto;
+}
+.walk-hud-lift[hidden] { display: none; }
+.walk-hud-lift-title { font-size: 11.5px; line-height: 1.35; margin-bottom: 8px; color: #f4d9ae; }
+.walk-hud-lift-stops { display: flex; flex-direction: column-reverse; gap: 6px; }
+.walk-hud-stop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(247, 245, 240, 0.22);
+  background: rgba(247, 245, 240, 0.07);
+  color: #f7f5f0;
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+}
+.walk-hud-stop small { font-weight: 500; font-size: 11px; opacity: 0.8; }
+.walk-hud-stop:hover:not(:disabled) { background: rgba(244, 217, 174, 0.2); }
+.walk-hud-stop.is-here { border-color: #f4d9ae; background: rgba(244, 217, 174, 0.24); }
+.walk-hud-stop:disabled { opacity: 0.55; cursor: default; }
+.walk-hud-help {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(30, 36, 44, 0.72);
+  font-size: 11.5px;
+  color: rgba(247, 245, 240, 0.88);
+  white-space: nowrap;
+  max-width: calc(100% - 140px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.walk-joy {
+  position: absolute;
+  left: 76px;
+  bottom: 56px;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  background: rgba(30, 36, 44, 0.42);
+  border: 1px solid rgba(247, 245, 240, 0.35);
+  pointer-events: auto;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+}
+.walk-joy-knob {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(244, 217, 174, 0.75);
+  pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .walk-joy { display: none; }
+}
+
+/* Project trash (soft delete, 7-day restore) */
+.ws-trash-list { display: flex; flex-direction: column; gap: 6px; }
+.ws-trash-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 12px; border-radius: 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.03);
+}
+.ws-trash-row strong { display: block; font-size: 13px; }
+.ws-trash-row span { font-size: 11.5px; opacity: 0.72; }
+
+/* Interrupted Sovereign run banner (stage 5) */
+.s5-resume-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  margin: 8px 0; padding: 9px 12px; border-radius: 10px;
+  border: 1px solid rgba(251, 191, 36, 0.45); background: rgba(245, 158, 11, 0.1);
+}
+.s5-resume-banner strong { display: block; font-size: 12.5px; color: #fde68a; }
+.s5-resume-banner span { font-size: 11.5px; opacity: 0.85; }

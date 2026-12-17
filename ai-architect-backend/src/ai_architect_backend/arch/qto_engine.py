@@ -700,6 +700,23 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
                 "status": "VERIFIED",
             })
 
+    # 2d-octies. Parametric Agent-First Kit Elements (`Auto Lam` + `VN Smart Roof`)
+    for pq in spec.get("parametric_qto_elements") or []:
+        if not isinstance(pq, dict) or not pq.get("work_code"):
+            continue
+        qto_records.append({
+            "element_id": pq.get("element_id") or pq.get("id") or "PARAM-ITEM",
+            "ifc_guid": pq.get("ifc_guid") or deterministic_ifc_guid("PARAM", str(pq.get("element_id") or "ITEM")),
+            "storey_id": pq.get("storey_id", "ROOF"),
+            "wbs": pq.get("wbs", "04_ARCHITECTURAL_FINISHES"),
+            "work_code": pq["work_code"],
+            "description": pq.get("description") or pq["work_code"],
+            "qty": pq.get("qty"),
+            "unit": pq.get("unit", "m2"),
+            "formula": pq.get("formula", "parametric_kit_exact"),
+            "status": pq.get("status", "VERIFIED"),
+        })
+
     # 2e. Structural Rebar (`BBS` when Engineer-Approved, otherwise Mandatory `Null != 0` Gate!) & Deep Foundation Gate
     bbs_data = compute_approved_bbs(spec)
     if bbs_data.get("approved"):

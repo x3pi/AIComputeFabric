@@ -692,6 +692,35 @@ def _h_text_to_project(args: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def _h_dxf_floorplan_to_bim(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch import dxf_floorplan_parser
+
+    return dxf_floorplan_parser.dxf_floorplan_to_bim(
+        args.get("projects_root"),
+        str(args["cad_path"]),
+        floors=int(args.get("floors") or 1),
+        storey_id=str(args.get("storey_id") or "F1"),
+        project_code=args.get("project_code"),
+        build_ifc=bool(args.get("build_ifc", True)),
+        build_glb=bool(args.get("build_glb", True)),
+    )
+
+
+def _h_decoupled_scene_manifest(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch import engine as E
+    from .arch.archviz import scene_manifest
+
+    spec, spath = E.load_spec(args["project_dir"], args.get("rev", "rev1"))
+    return {
+        "ok": True,
+        **scene_manifest.build_decoupled_scene_manifest(
+            spec,
+            os.path.dirname(os.path.abspath(spath)),
+            proxy_url_prefix=str(args.get("proxy_url_prefix") or "/api/cadfabric/assets/proxy"),
+        ),
+    }
+
+
 def _h_facade_image_to_project(args: dict[str, Any]) -> dict[str, Any]:
     from .arch import multimodal_bim_pipeline
 
@@ -708,6 +737,35 @@ def _h_facade_image_to_project(args: dict[str, Any]) -> dict[str, Any]:
         build_ifc=bool(args.get("build_ifc", True)),
         build_glb=bool(args.get("build_glb", True)),
     )
+
+
+def _h_dxf_floorplan_to_bim(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch import dxf_floorplan_parser
+
+    return dxf_floorplan_parser.dxf_floorplan_to_bim(
+        args.get("projects_root"),
+        str(args["cad_path"]),
+        floors=int(args.get("floors") or 1),
+        storey_id=str(args.get("storey_id") or "F1"),
+        project_code=args.get("project_code"),
+        build_ifc=bool(args.get("build_ifc", True)),
+        build_glb=bool(args.get("build_glb", True)),
+    )
+
+
+def _h_decoupled_scene_manifest(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch import engine as E
+    from .arch.archviz import scene_manifest
+
+    spec, spath = E.load_spec(args["project_dir"], args.get("rev", "rev1"))
+    return {
+        "ok": True,
+        **scene_manifest.build_decoupled_scene_manifest(
+            spec,
+            os.path.dirname(os.path.abspath(spath)),
+            proxy_url_prefix=str(args.get("proxy_url_prefix") or "/api/cadfabric/assets/proxy"),
+        ),
+    }
 
 
 def _h_floorplan_image_to_bim(args: dict[str, Any]) -> dict[str, Any]:
@@ -727,6 +785,35 @@ def _h_floorplan_image_to_bim(args: dict[str, Any]) -> dict[str, Any]:
         build_ifc=bool(args.get("build_ifc", True)),
         build_glb=bool(args.get("build_glb", True)),
     )
+
+
+def _h_dxf_floorplan_to_bim(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch import dxf_floorplan_parser
+
+    return dxf_floorplan_parser.dxf_floorplan_to_bim(
+        args.get("projects_root"),
+        str(args["cad_path"]),
+        floors=int(args.get("floors") or 1),
+        storey_id=str(args.get("storey_id") or "F1"),
+        project_code=args.get("project_code"),
+        build_ifc=bool(args.get("build_ifc", True)),
+        build_glb=bool(args.get("build_glb", True)),
+    )
+
+
+def _h_decoupled_scene_manifest(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch import engine as E
+    from .arch.archviz import scene_manifest
+
+    spec, spath = E.load_spec(args["project_dir"], args.get("rev", "rev1"))
+    return {
+        "ok": True,
+        **scene_manifest.build_decoupled_scene_manifest(
+            spec,
+            os.path.dirname(os.path.abspath(spath)),
+            proxy_url_prefix=str(args.get("proxy_url_prefix") or "/api/cadfabric/assets/proxy"),
+        ),
+    }
 
 
 def _default_3d_out_path(ext: str, project_dir: str | None = None, prefix: str = "asset") -> str:
@@ -1136,7 +1223,46 @@ def _h_apply_project_pricebook(args: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-# ---------------- Tool Registry (60 standardized OpenBIM, Multimodal, MEP, Role 7 & Sovereign Studio tools) ----------------
+def _h_add_louver_system(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch.kit import louver_system
+
+    return louver_system.apply_louver_system_to_project(
+        str(args["project_dir"]),
+        str(args.get("rev") or "rev1"),
+        facade=str(args.get("facade") or "auto"),
+        storey_id=str(args.get("storey_id") or "F2"),
+        orientation=str(args.get("orientation") or "vertical"),
+        pattern=str(args.get("pattern") or "uniform"),
+        material=str(args.get("material") or "wood_plastic"),
+        slat_width_mm=float(args.get("slat_width_mm") or 60.0),
+        slat_depth_mm=float(args.get("slat_depth_mm") or 120.0),
+        spacing_mm=float(args.get("spacing_mm") or 120.0),
+        blade_angle_deg=(float(args["blade_angle_deg"]) if args.get("blade_angle_deg") is not None else None),
+        coverage_ratio=float(args.get("coverage_ratio") or 0.45),
+        cutout_openings=bool(args.get("cutout_openings", True)),
+        rebuild_ifc=bool(args.get("rebuild_ifc", False)),
+    )
+
+
+def _h_build_vn_smart_roof(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch.kit import vn_smart_roof
+
+    return vn_smart_roof.apply_vn_smart_roof_to_project(
+        str(args["project_dir"]),
+        str(args.get("rev") or "rev1"),
+        roof_style=str(args.get("roof_style") or "mai_nhat"),
+        pitch_deg=(float(args["pitch_deg"]) if args.get("pitch_deg") is not None else None),
+        overhang_mm=(float(args["overhang_mm"]) if args.get("overhang_mm") is not None else None),
+        truss_spacing_mm=float(args.get("truss_spacing_mm") or 1200.0),
+        batten_spacing_mm=float(args.get("batten_spacing_mm") or 330.0),
+        tiles_per_m2=float(args.get("tiles_per_m2") or 10.5),
+        waste_pct=float(args.get("waste_pct") or 5.0),
+        tile_color_hex=str(args.get("tile_color_hex") or "#334155"),
+        rebuild_ifc=bool(args.get("rebuild_ifc", False)),
+    )
+
+
+# ---------------- Tool Registry (64 standardized OpenBIM, Multimodal, MEP, Parametric Kit, Role 7 & Sovereign Studio tools) ----------------
 
 MCP_TOOL_SPECS: list[dict[str, Any]] = [
     {"name": "bim_get_project_summary", "description": "Read project BIM overview, element counts, schema stage, and SQLite history cursor.", "readOnly": True, "inputSchema": _schema_props(_proj_props(), ["project_dir"]), "handler": _h_get_project_summary},
@@ -1177,6 +1303,8 @@ MCP_TOOL_SPECS: list[dict[str, Any]] = [
     {"name": "bim_text_to_project", "description": "Text-to-BIM: compile a Vietnamese/English natural-language brief into a complete OpenBIM project (2D, 3D, B-Rep features, IFC4, GLB) and run 3-Gate QA.", "readOnly": False, "inputSchema": _schema_props({"projects_root": {"type": "string"}, "prompt": {"type": "string"}, "width_m": {"type": "number"}, "length_m": {"type": "number"}, "floors": {"type": "integer"}, "bedrooms": {"type": "integer"}, "style_id": {"type": "string"}, "building_type": {"type": "string"}, "project_code": {"type": "string"}, "auto_cad_features": {"type": "boolean", "default": True}, "build_ifc": {"type": "boolean", "default": True}, "build_glb": {"type": "boolean", "default": True}}, ["prompt"]), "handler": _h_text_to_project},
     {"name": "bim_facade_image_to_project", "description": "Facade Image-to-BIM: analyze a local exterior photo/sketch via Pillow CV (+ optional local VLM) and synthesize a matching 3D OpenBIM building + IFC4.", "readOnly": False, "inputSchema": _schema_props({"projects_root": {"type": "string"}, "image_path": {"type": "string"}, "prompt": {"type": "string"}, "width_m": {"type": "number"}, "length_m": {"type": "number"}, "floors": {"type": "integer"}, "bedrooms": {"type": "integer"}, "project_code": {"type": "string"}, "use_vlm": {"type": "boolean", "default": False}, "build_ifc": {"type": "boolean", "default": True}, "build_glb": {"type": "boolean", "default": True}}, ["image_path"]), "handler": _h_facade_image_to_project},
     {"name": "bim_floorplan_image_to_bim", "description": "2D Floorplan Image-to-BIM: vectorize a local raster floorplan/sketch into wall grids & rooms, solve CP-SAT + Shapely furniture layout, and compile IFC4 + GLB.", "readOnly": False, "inputSchema": _schema_props({"projects_root": {"type": "string"}, "image_path": {"type": "string"}, "site_width_m": {"type": "number", "default": 5.0}, "site_length_m": {"type": "number", "default": 18.0}, "floors": {"type": "integer", "default": 1}, "bedrooms": {"type": "integer"}, "storey_id": {"type": "string", "default": "F1"}, "room_hints": {"type": "array"}, "project_code": {"type": "string"}, "use_vlm": {"type": "boolean", "default": False}, "build_ifc": {"type": "boolean", "default": True}, "build_glb": {"type": "boolean", "default": True}}, ["image_path"]), "handler": _h_floorplan_image_to_bim},
+    {"name": "bim_dxf_floorplan_to_bim", "description": "2D CAD (.dxf/.dwg) Wall-Pair Centerline Parser: extract wall centerlines, thicknesses, doors, windows, and closed rooms into OpenBIM + IFC4 + GLB.", "readOnly": False, "inputSchema": _schema_props({"projects_root": {"type": "string"}, "cad_path": {"type": "string"}, "floors": {"type": "integer", "default": 1}, "storey_id": {"type": "string", "default": "F1"}, "project_code": {"type": "string"}, "build_ifc": {"type": "boolean", "default": True}, "build_glb": {"type": "boolean", "default": True}}, ["cad_path"]), "handler": _h_dxf_floorplan_to_bim},
+    {"name": "bim_decoupled_scene_manifest", "description": "Export Decoupled Proxy/High-Poly Scene Manifest JSON separating architectural shell from Asset_ID furniture instances for 60 FPS WebGL InstancedMesh.", "readOnly": True, "inputSchema": _schema_props(_proj_props({"proxy_url_prefix": {"type": "string", "default": "/api/cadfabric/assets/proxy"}}), ["project_dir"]), "handler": _h_decoupled_scene_manifest},
     {"name": "bim_text_to_3d_brep", "description": "Text-to-3D Parametric B-Rep: generate exact OpenCASCADE TopoDS_Shape 3D architectural geometry exported to binary .glb and optional CAD .step file.", "readOnly": False, "inputSchema": _schema_props({"prompt": {"type": "string"}, "out_glb_path": {"type": "string"}, "out_step_path": {"type": "string"}, "tool_calls": {"type": "array"}, "storey_id": {"type": "string", "default": "F1"}, "project_dir": {"type": "string"}, "rev": {"type": "string", "default": "rev1"}, "apply_to_project": {"type": "boolean", "default": False}}, ["prompt"]), "handler": _h_text_to_3d_brep},
     {"name": "bim_image_to_3d_asset", "description": "Image-to-3D Asset Bridge: convert a local object image/silhouette (offline procedural or localhost TRELLIS.2/Hunyuan3D endpoint) into a normalized .glb + optional Unified BIM Family.", "readOnly": False, "inputSchema": _schema_props({"image_path": {"type": "string"}, "out_glb_path": {"type": "string"}, "prompt": {"type": "string"}, "name": {"type": "string"}, "sku": {"type": "string"}, "category": {"type": "string", "default": "furniture_loose"}, "subtype": {"type": "string", "default": "cabinet"}, "target_bbox_mm": {"type": "array"}, "provider": {"type": "string", "default": "local_procedural"}, "endpoint_url": {"type": "string"}, "register_family": {"type": "boolean", "default": False}, "project_dir": {"type": "string"}}, ["image_path"]), "handler": _h_image_to_3d_asset},
     {"name": "bim_extract_facade_grammar", "description": "Universal Image-to-Grammar: extract style-agnostic FacadeGrammarIR (envelope, sloped/flat/pitched roof, blade walls, glazing glow, louvers, breeze-blocks, greenery, atmosphere) from any local photo.", "readOnly": True, "inputSchema": _schema_props({"image_path": {"type": "string"}, "floors": {"type": "integer"}, "width_m": {"type": "number"}, "length_m": {"type": "number"}, "prompt": {"type": "string"}, "use_vlm": {"type": "boolean", "default": False}}, ["image_path"]), "handler": _h_extract_facade_grammar},
@@ -1199,6 +1327,8 @@ MCP_TOOL_SPECS: list[dict[str, Any]] = [
     {"name": "bim_export_showcase_video", "description": "Export 1280x720 H.264 MP4 architectural showcase video (`05_Video_Trinh_Dien_Kien_Truc.mp4`) from final Cycles renders via ffmpeg.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"fps": {"type": "integer", "default": 30}, "seconds_per_slide": {"type": "number", "default": 3.0}, "width": {"type": "integer", "default": 1280}, "height": {"type": "integer", "default": 720}}), ["project_dir"]), "handler": _h_export_showcase_video},
     {"name": "bim_export_3d_turntable_video", "description": "Render a real Blender 4.2 Cycles OPTIX 3D architectural camera fly-by/turntable MP4 (`05_Video_3D_Turntable_Kien_Truc.mp4`, `hero_arc` or `orbit_360`) directly from `scene.blend`.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"mode": {"type": "string", "default": "hero_arc"}, "frames": {"type": "integer", "default": 30}, "fps": {"type": "integer", "default": 24}, "samples": {"type": "integer", "default": 12}, "width": {"type": "integer", "default": 960}, "height": {"type": "integer", "default": 540}, "lighting": {"type": "string", "default": "auto"}}), ["project_dir"]), "handler": _h_export_3d_turntable_video},
     {"name": "bim_apply_project_pricebook", "description": "Apply Vietnam regional pricebook preset or custom contractor CSV/JSON unit rates to `<project>/pricebook.json` and recompute BOQ (`boq.xlsx`, `estimate.pdf`) with `Null != 0` preserved.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"preset_id": {"type": "string"}, "source_id": {"type": "string"}, "effective_from": {"type": "string"}, "effective_to": {"type": "string"}, "vat_included": {"type": "boolean", "default": False}, "regional_multiplier": {"type": "number"}, "csv_text": {"type": "string"}, "custom_rates": {"type": "object"}}), ["project_dir"]), "handler": _h_apply_project_pricebook},
+    {"name": "bim_add_louver_system", "description": "Agent-First Auto Lam: analyze site solar orientation, place parametric sun-shading louvers with opening cutouts, compute exact linear meters (`md`) for BOQ, and record undoable SQLite tx.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"facade": {"type": "string", "default": "auto"}, "storey_id": {"type": "string", "default": "F2"}, "orientation": {"type": "string", "default": "vertical"}, "pattern": {"type": "string", "default": "uniform"}, "material": {"type": "string", "default": "wood_plastic"}, "slat_width_mm": {"type": "number", "default": 60}, "slat_depth_mm": {"type": "number", "default": 120}, "spacing_mm": {"type": "number", "default": 120}, "blade_angle_deg": {"type": "number"}, "coverage_ratio": {"type": "number", "default": 0.45}, "cutout_openings": {"type": "boolean", "default": True}, "rebuild_ifc": {"type": "boolean", "default": False}}), ["project_dir"]), "handler": _h_add_louver_system},
+    {"name": "bim_build_vn_smart_roof", "description": "Agent-First VN Smart Roof (`mai_nhat`, `mai_thai`, `mansard`): compile sloped roof 3D + steel C75/TS40 trusses, compute exact tile count (`viên`), ridge length (`md`), and truss steel (`kg`) into BOQ without double-counting, and record SQLite tx.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"roof_style": {"type": "string", "default": "mai_nhat"}, "pitch_deg": {"type": "number"}, "overhang_mm": {"type": "number"}, "truss_spacing_mm": {"type": "number", "default": 1200}, "batten_spacing_mm": {"type": "number", "default": 330}, "tiles_per_m2": {"type": "number", "default": 10.5}, "waste_pct": {"type": "number", "default": 5.0}, "tile_color_hex": {"type": "string", "default": "#334155"}, "rebuild_ifc": {"type": "boolean", "default": False}}), ["project_dir"]), "handler": _h_build_vn_smart_roof},
 ]
 
 _TOOL_BY_NAME: dict[str, dict[str, Any]] = {t["name"]: t for t in MCP_TOOL_SPECS}

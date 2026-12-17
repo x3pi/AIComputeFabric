@@ -74,15 +74,21 @@ def _match_pbr_slots(names: list) -> dict:
     return out
 
 
-def _normalize_model(src: str, out_glb: str, out_thumb: str, phys_size_mm, mount_type: str, max_triangles: int) -> dict:
+def _normalize_model(src: str, out_glb: str, out_thumb: str, phys_size_mm, mount_type: str, max_triangles: int,
+                     out_proxy_glb: str = None) -> dict:
     from ..engine import _resolve_blender
     from ...process_env import NOWIN
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "asset_normalizer.py")
     with tempfile.TemporaryDirectory(prefix="cf-vault-") as td:
         jp, op = os.path.join(td, "job.json"), os.path.join(td, "out.json")
+        job_doc = {"source": os.path.abspath(src), "out_glb": out_glb, "out_thumb": out_thumb, "phys_size_mm": phys_size_mm,
+                   "mount_type": mount_type, "max_triangles": max_triangles}
+        if out_proxy_glb:
+            job_doc["out_proxy_glb"] = out_proxy_glb
+            job_doc["proxy_max_triangles"] = 2500
+            job_doc["proxy_max_tex_px"] = 512
         with open(jp, "w", encoding="utf-8") as f:
-            json.dump({"source": os.path.abspath(src), "out_glb": out_glb, "out_thumb": out_thumb, "phys_size_mm": phys_size_mm,
-                       "mount_type": mount_type, "max_triangles": max_triangles}, f)
+            json.dump(job_doc, f)
         # --disable-autoexec: never run Python embedded in an imported .blend
         from ...proc import oom_first
         r = subprocess.run(oom_first([_resolve_blender(), "-b", "--factory-startup", "--disable-autoexec", "--python", script, "--", jp, op]),
@@ -133,14 +139,18 @@ def _import_into(src, kind, category, license_id, pol, aid, adir, tags, phys_siz
         if not src.lower().endswith(MODEL_EXTS):
             raise ValueError(f"định dạng model hỗ trợ: {MODEL_EXTS}")
         out_glb = os.path.join(adir, f"{aid}.glb")
+        out_proxy_glb = os.path.join(adir, f"{aid}_proxy.glb")
         report = _normalize_model(src, out_glb, os.path.join(adir, "thumbnail.png"), phys_size_mm, mount_type,
-                                  int(max_triangles if max_triangles is not None else vcfg.get("max_triangles", 0)))
+                                  int(max_triangles if max_triangles is not None else vcfg.get("max_triangles", 0)),
+                                  out_proxy_glb=out_proxy_glb)
         dev_max = float(vcfg.get("max_declared_size_deviation", 0.25))
         if report.get("max_dimension_deviation") is not None and report["max_dimension_deviation"] > dev_max:
             raise ValueError(f"kích thước khai báo lệch {report['max_dimension_deviation']:.0%} so với tỉ lệ mẫu (> {dev_max:.0%}): "
                              "không scale méo — kiểm tra lại --phys-size hoặc đơn vị gốc")
         entry = out_glb
         files["glb"] = {"file": os.path.basename(out_glb), "sha256": _sha(out_glb), "bytes": os.path.getsize(out_glb)}
+        if os.path.isfile(out_proxy_glb):
+            files["proxy_glb"] = {"file": os.path.basename(out_proxy_glb), "sha256": _sha(out_proxy_glb), "bytes": os.path.getsize(out_proxy_glb)}
         dims = report.get("dimensions_mm")
     else:
         with tempfile.TemporaryDirectory(prefix="cf-vault-pbr-") as td:

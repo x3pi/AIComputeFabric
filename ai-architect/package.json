@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "typecheck:server": "tsc -p tsconfig.server.json --noEmit",
-    "lint": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit"
+    "lint": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "test": "node --test tests/*.mjs && tsx --test server/*.test.ts",
+    "check": "npm run lint && npm test && npm run build"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

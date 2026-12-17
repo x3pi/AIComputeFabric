@@ -324,6 +324,26 @@ export const cadfabricService = {
     });
   },
 
+  diffHistory(projectId, { txA, txB } = {}) {
+    return jsonRequest(
+      `/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/history/diff?txA=${encodeURIComponent(txA || '')}&txB=${encodeURIComponent(txB || '')}`
+    );
+  },
+
+  addLouverSystem(projectId, payload = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/parametric/louver`, {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+
+  buildVnSmartRoof(projectId, payload = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/parametric/smart-roof`, {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+
   previewTransaction(projectId, { rev = 'rev1', prompt = '', stageId = 5, targetGuid = null } = {}) {
     return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/tx/preview`, {
       method: 'POST',

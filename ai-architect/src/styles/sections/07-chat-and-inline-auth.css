@@ -1,0 +1,949 @@
+/* =========================================================
+   CHAT EXPERIENCE, 3-REGION FLEX CHAT PANEL & RESPONSIVE
+   (Zero Chat Input Overlap · Natural ChatGPT Flow · Mobile First)
+   ========================================================= */
+
+/* 1. Prevent global horizontal overflow */
+html,
+body,
+.spatial-app {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
+/* 2. Simplified Chat Input Bar (Textarea + Image + File + Voice + Send) */
+.chat-main-row {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 1vw, 14px);
+  width: 100%;
+  min-width: 0;
+}
+
+.chat-textarea {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.chat-right-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+#btn-upload-image,
+#btn-upload-doc,
+#btn-voice-input,
+#btn-send-prompt {
+  display: inline-flex;
+  order: initial;
+}
+
+/* 3. Natural ChatGPT-Style Message Bubbles & Resolved State */
+.chat-msg {
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: 15px;
+  font-size: 13px;
+  line-height: 1.48;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.chat-msg-user {
+  max-width: 86%;
+  padding: 8px 12px;
+  background: linear-gradient(145deg, rgba(244, 217, 174, 0.25), rgba(212, 194, 173, 0.19));
+  border-color: rgba(244, 217, 174, 0.46);
+  border-bottom-right-radius: 5px;
+}
+
+.chat-msg-assistant {
+  max-width: 94%;
+  background: rgba(68, 78, 88, 0.56);
+  border-color: rgba(247, 245, 240, 0.16);
+  border-bottom-left-radius: 5px;
+}
+
+.chat-msg-body {
+  white-space: pre-line;
+  word-break: break-word;
+}
+
+.chat-msg .chat-quick-pills {
+  gap: 5px;
+  margin-top: 3px;
+}
+
+.chat-msg .chat-inline-pill {
+  padding: 5px 10px;
+  font-size: 11.5px;
+  line-height: 1.3;
+  white-space: normal;
+  text-align: left;
+}
+
+.chat-msg.is-resolved button:disabled,
+.chat-msg button.is-locked {
+  opacity: 0.48;
+  cursor: default;
+  pointer-events: none;
+  transform: none !important;
+  box-shadow: none;
+}
+
+.chat-msg.is-resolved button.is-selected {
+  opacity: 0.92;
+  border-color: rgba(244, 217, 174, 0.72) !important;
+  background: rgba(244, 217, 174, 0.22) !important;
+}
+
+/* Single 0.8s Champagne Highlight for Deduplicated Messages (Never Infinite) */
+@keyframes chatChampagneHighlight {
+  0% {
+    border-color: rgba(244, 217, 174, 0.35);
+    box-shadow: 0 0 0 0 rgba(244, 217, 174, 0);
+  }
+  28% {
+    border-color: rgba(244, 217, 174, 0.96);
+    box-shadow:
+      0 0 0 2px rgba(244, 217, 174, 0.42),
+      0 0 18px rgba(244, 217, 174, 0.34);
+  }
+  100% {
+    border-color: rgba(247, 245, 240, 0.16);
+    box-shadow: 0 0 0 0 rgba(244, 217, 174, 0);
+  }
+}
+
+.chat-msg.is-champagne-highlight {
+  animation: chatChampagneHighlight 0.8s ease-out 1;
+}
+
+/* 4. Desktop Workspace 3-Region Flex Column (Header + Scroll History + Docked Input) */
+@media (min-width: 1024px) {
+  .spatial-app.is-workspace .workspace-left-shell {
+    display: flex;
+    flex-direction: column;
+    bottom: 16px;
+    overflow: hidden;
+  }
+
+  .spatial-app.is-workspace.is-design-mode .workspace-left-shell,
+  .spatial-app.is-workspace.is-design-mode.is-chat-drawer-open .workspace-left-shell {
+    bottom: 16px;
+  }
+
+  .spatial-app.is-workspace .ws-left-head {
+    flex: 0 0 auto;
+    flex-shrink: 0;
+  }
+
+  .spatial-app.is-workspace .workspace-chat-history {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    gap: 7px;
+    padding: 12px 12px 16px;
+  }
+
+  .ws-chat-dock {
+    flex: 0 0 auto;
+    flex-shrink: 0;
+    padding: 10px 10px 10px;
+    border-top: 1px solid rgba(247, 245, 240, 0.14);
+    background: rgba(54, 62, 71, 0.46);
+  }
+
+  .ws-chat-dock:empty {
+    display: none;
+    padding: 0;
+    border-top: 0;
+  }
+
+  .ws-chat-dock > .chat-zone {
+    position: relative !important;
+    top: auto !important;
+    left: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    transform: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0;
+    z-index: 2;
+  }
+
+  .ws-chat-dock .chat-capsule {
+    width: 100%;
+    min-height: 50px;
+    border-radius: 20px;
+    padding: 7px 8px 7px 12px;
+    box-shadow:
+      0 10px 26px -14px rgba(20, 25, 31, 0.5),
+      inset 0 1px 0 rgba(247, 245, 240, 0.28);
+  }
+
+  .ws-chat-dock .chat-textarea {
+    font-size: 13.5px;
+    max-height: 140px;
+    padding: 5px 2px;
+  }
+
+  .ws-chat-dock .chat-tool-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+  }
+
+  .ws-chat-dock .chat-tool-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .ws-chat-dock .chat-send-btn {
+    width: 38px;
+    height: 38px;
+  }
+
+  .ws-chat-dock .chat-send-btn svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .ws-chat-dock .chat-footer-bar {
+    margin-top: 6px;
+    min-height: 20px;
+  }
+}
+
+/* Harmonize Stage 01 33%/67% split strictly with >= 1024px desktop breakpoint */
+@media (max-width: 1023px) {
+  .ws-chat-dock:empty {
+    display: none;
+    padding: 0;
+    border-top: 0;
+  }
+
+  /* ---- MOBILE HOMEPAGE: Pure Vertical Flexbox (NO fixed heights, NO absolute main layout, natural scroll)
+     Order: 1. Logo + AI Architect -> 2. House Type Name -> 3. House + Ring + Next -> 4. Chat -> 5. Suggestions -> 6. Feature Cards ---- */
+  .spatial-app:not(.is-workspace) {
+    height: auto;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .spatial-app:not(.is-workspace) .spatial-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 14px 12px 28px;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .spatial-app:not(.is-workspace) .hero-header {
+    order: 1;
+    position: relative;
+    top: auto;
+    bottom: auto;
+    left: auto;
+    right: auto;
+    transform: none;
+    height: auto;
+    width: 100%;
+    max-width: 680px;
+    padding: 0;
+  }
+
+  .spatial-app:not(.is-workspace) .hero-logo-wrap {
+    width: clamp(44px, 12vw, 56px);
+    height: clamp(38px, 10.5vw, 48px);
+    margin-bottom: 3px;
+  }
+
+  .spatial-app:not(.is-workspace) .hero-title {
+    font-size: clamp(1.6rem, 7.2vw, 2.35rem);
+    line-height: 1.08;
+  }
+
+  .spatial-app:not(.is-workspace) .hero-subtitle-line-wrap {
+    margin: 5px auto 0;
+    gap: 8px;
+    max-width: 100%;
+    min-height: 20px;
+  }
+
+  .spatial-app:not(.is-workspace) .hero-deco-line {
+    width: clamp(16px, 6vw, 48px);
+  }
+
+  .spatial-app:not(.is-workspace) .hero-subtitle {
+    font-size: clamp(0.78rem, 3.3vw, 1.04rem);
+    letter-spacing: 0.04em;
+    white-space: normal;
+    text-wrap: balance;
+  }
+
+  .spatial-app:not(.is-workspace) .hero-subtitle-line-wrap[data-mode="house-type"] .hero-subtitle {
+    letter-spacing: 0.1em;
+  }
+
+  /* 3. House Display + Glowing Champagne Ring + Next Orb on Right (Flex Row, auto height) */
+  .spatial-app:not(.is-workspace) .home-house-stage {
+    order: 2;
+    position: relative;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    max-width: 680px;
+    margin: 2px 0 0;
+  }
+
+  .spatial-app:not(.is-workspace) .house-showcase {
+    position: relative;
+    top: auto;
+    bottom: auto;
+    left: auto;
+    right: auto;
+    transform: none;
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    padding-bottom: 6px;
+  }
+
+  .spatial-app:not(.is-workspace) .house-interactive-trigger {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .spatial-app:not(.is-workspace) .house-slot-current {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    height: auto;
+  }
+
+  .spatial-app:not(.is-workspace) .house-slot-incoming {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .spatial-app:not(.is-workspace) .house-picture {
+    width: 100%;
+    height: auto;
+    padding: 0 2px clamp(10px, 3vw, 18px);
+  }
+
+  .spatial-app:not(.is-workspace) .house-image,
+  .spatial-app:not(.is-workspace) .house-picture img {
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    max-height: clamp(160px, 38vh, 340px);
+    object-fit: contain;
+    object-position: center bottom;
+  }
+
+  .spatial-app:not(.is-workspace) .champagne-ring {
+    width: 96%;
+    height: clamp(26px, 8.2vw, 46px);
+    bottom: 0;
+  }
+
+  .spatial-app:not(.is-workspace) .house-next-orb {
+    position: relative;
+    top: auto;
+    bottom: auto;
+    left: auto;
+    right: auto;
+    flex: 0 0 auto;
+    align-self: center;
+    width: clamp(36px, 10vw, 44px);
+    height: clamp(36px, 10vw, 44px);
+    margin-bottom: 8px;
+    z-index: 34;
+  }
+
+  .spatial-app:not(.is-workspace) .house-caption-bar {
+    order: 2;
+    margin-top: 0;
+  }
+
+  /* 4. Chat Input (Strictly below House + Ring, zero overlap) */
+  .spatial-app:not(.is-workspace) .chat-zone {
+    order: 3;
+    position: relative;
+    top: auto;
+    bottom: auto;
+    left: auto;
+    right: auto;
+    transform: none;
+    width: 100%;
+    max-width: 680px;
+    margin: 2px 0 0;
+    z-index: 30;
+  }
+
+  .spatial-app:not(.is-workspace) .chat-capsule {
+    min-height: 54px;
+    padding: 8px 10px 8px 14px;
+    border-radius: 26px;
+  }
+
+  .spatial-app:not(.is-workspace) .chat-footer-bar {
+    min-height: 0;
+    margin-top: 0;
+    padding: 0 2px;
+  }
+
+  .spatial-app:not(.is-workspace) .chat-footer-bar:has(.chat-notice:not(:empty)) {
+    margin-top: 5px;
+  }
+
+  .spatial-app:not(.is-workspace) .chat-notice:empty {
+    display: none;
+  }
+
+  /* 5. Quick Suggestion Pills */
+  .spatial-app:not(.is-workspace) .suggestions-zone {
+    order: 4;
+    position: relative;
+    top: auto;
+    bottom: auto;
+    left: auto;
+    right: auto;
+    transform: none;
+    width: 100%;
+    max-width: 680px;
+    justify-content: center;
+    gap: 6px;
+    margin: 0;
+  }
+
+  .spatial-app:not(.is-workspace) .suggestions-prefix {
+    font-size: 12.5px;
+    margin-right: 2px;
+  }
+
+  .spatial-app:not(.is-workspace) .suggestion-pill {
+    height: 34px;
+    padding: 0 11px;
+    font-size: 12px;
+    gap: 5px;
+  }
+
+  /* 6. Remaining Feature Glass Cards */
+  .spatial-app:not(.is-workspace) .glass-cards-layer {
+    order: 5;
+    position: relative;
+    inset: auto;
+    top: auto;
+    bottom: auto;
+    left: auto;
+    right: auto;
+    transform: none;
+    width: 100%;
+    max-width: 680px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 2px;
+  }
+
+  .spatial-app:not(.is-workspace) .glass-card,
+  .spatial-app:not(.is-workspace) .glass-card-row,
+  .spatial-app:not(.is-workspace) .glass-card-col {
+    min-height: 50px;
+    padding: 9px 10px;
+    gap: 8px;
+  }
+
+  .spatial-app:not(.is-workspace) .card-icon-svg,
+  .spatial-app:not(.is-workspace) .card-icon-large {
+    width: 26px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+
+  .spatial-app:not(.is-workspace) .glass-card-label {
+    font-size: 12px;
+    line-height: 1.25;
+    white-space: normal;
+  }
+
+  /* ---- MOBILE WORKSPACE: House 2D/3D (1) -> Chat Input (2) -> Chat History (3) ---- */
+  .spatial-app.is-workspace .spatial-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 6px 10px 28px;
+    height: auto;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .spatial-app.is-workspace .workspace-right-shell {
+    order: 1;
+    position: relative !important;
+    top: auto !important;
+    left: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    width: 100% !important;
+    max-width: 100%;
+    border-radius: 20px;
+    overflow: hidden;
+  }
+
+  .spatial-app.is-workspace .chat-zone,
+  .spatial-app.is-workspace.is-stage-01 .chat-zone,
+  .spatial-app.is-workspace.is-design-mode .chat-zone,
+  .spatial-app.is-workspace.is-design-mode.is-chat-drawer-open .chat-zone {
+    order: 2;
+    position: relative !important;
+    top: auto !important;
+    left: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    transform: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    z-index: 20;
+  }
+
+  .spatial-app.is-workspace .workspace-left-shell,
+  .spatial-app.is-workspace.is-stage-01 .workspace-left-shell {
+    order: 3;
+    position: relative !important;
+    top: auto !important;
+    left: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    width: 100% !important;
+    max-width: 100%;
+    min-height: 200px;
+    max-height: min(48vh, 400px);
+    border-radius: 20px;
+    overflow: hidden;
+  }
+
+  .spatial-app.is-workspace .ws-left-head {
+    flex: 0 0 auto;
+    padding: 10px 12px;
+  }
+
+  .spatial-app.is-workspace .workspace-chat-history {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    gap: 7px;
+    padding: 10px 10px 14px;
+  }
+
+  .spatial-app.is-workspace .chat-capsule {
+    min-height: 50px;
+    padding: 6px 8px 6px 12px;
+    border-radius: 20px;
+  }
+
+  .spatial-app.is-workspace .chat-textarea {
+    font-size: 14px;
+    min-width: 0;
+    padding: 5px 2px;
+  }
+
+  .spatial-app.is-workspace .chat-tool-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+  }
+
+  .spatial-app.is-workspace .chat-tool-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .spatial-app.is-workspace .chat-send-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .spatial-app.is-workspace .chat-send-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* Maximize Stage 01 2D house showcase cleanly on mobile without roof/base clipping */
+  .spatial-app.is-workspace.is-stage-01 .s1-cinema-stage {
+    min-height: clamp(276px, 44vh, 390px);
+    height: auto;
+  }
+
+  .spatial-app.is-workspace.is-stage-01 .s1-cinema-header {
+    padding: 10px 12px 4px;
+  }
+
+  .spatial-app.is-workspace.is-stage-01 .s1-depth-house-wrap {
+    margin-bottom: 24px;
+    max-width: 96%;
+    max-height: none;
+  }
+
+  .spatial-app.is-workspace.is-stage-01 .s1-cinema-stage.has-2d-filmstrip .s1-depth-house-wrap {
+    margin-bottom: 104px;
+  }
+
+  .spatial-app.is-workspace.is-stage-01 .s1-cinema-house-img {
+    height: clamp(220px, 36vh, 330px);
+    width: auto;
+    max-width: 100%;
+    object-fit: contain;
+  }
+
+  /* 10-Stage progress bar scrolls smoothly horizontally without overlapping content */
+  .spatial-app.is-workspace .stage-progress-bar {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+    padding: 9px 10px;
+  }
+
+  .spatial-app.is-workspace .progress-nodes-row {
+    display: flex;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 8px;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+
+  .spatial-app.is-workspace .chat-msg {
+    max-width: 96%;
+  }
+
+  .spatial-app.is-workspace .s1-choice-grid,
+  .spatial-app.is-workspace .chat-topup-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 420px) {
+  .spatial-app:not(.is-workspace) .spatial-stage {
+    gap: 8px;
+    padding: 12px 10px 24px;
+  }
+
+  .spatial-app:not(.is-workspace) .home-house-stage {
+    gap: 4px;
+  }
+
+  .spatial-app:not(.is-workspace) .house-next-orb {
+    width: 36px;
+    height: 36px;
+    margin-bottom: 6px;
+  }
+
+  .spatial-app:not(.is-workspace) .chat-left-group {
+    gap: 6px;
+  }
+
+  .spatial-app:not(.is-workspace) .chat-sparkle-svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .spatial-app:not(.is-workspace) .suggestion-pill {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 11.5px;
+  }
+
+  .spatial-app:not(.is-workspace) .glass-cards-layer {
+    gap: 7px;
+  }
+
+  .spatial-app:not(.is-workspace) .glass-card,
+  .spatial-app:not(.is-workspace) .glass-card-row,
+  .spatial-app:not(.is-workspace) .glass-card-col {
+    padding: 8px 9px;
+    gap: 7px;
+    min-height: 46px;
+  }
+
+  .spatial-app:not(.is-workspace) .card-icon-svg,
+  .spatial-app:not(.is-workspace) .card-icon-large {
+    width: 23px;
+    height: 21px;
+  }
+
+  .spatial-app:not(.is-workspace) .glass-card-label {
+    font-size: 11.5px;
+  }
+
+  .chat-capsule,
+  .spatial-app.is-workspace .chat-capsule {
+    padding: 6px 7px 6px 10px;
+  }
+
+  .chat-main-row,
+  .spatial-app.is-workspace .chat-main-row {
+    gap: 5px;
+  }
+
+  .chat-right-actions,
+  .spatial-app.is-workspace .chat-right-actions {
+    gap: 3px;
+  }
+
+  .chat-tool-btn,
+  .spatial-app.is-workspace .chat-tool-btn {
+    width: 29px;
+    height: 29px;
+  }
+
+  .chat-send-btn,
+  .spatial-app.is-workspace .chat-send-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .chat-textarea,
+  .spatial-app.is-workspace .chat-textarea {
+    font-size: 13px;
+  }
+}
+
+/* =========================================================
+   SECTION 6 — INLINE OTP AUTH, HEAVY TASK, CUSTOM TOP-UP & RECEIPT LINE
+   (Warm Titanium + Champagne Gold Glassmorphism · Strictly Scoped)
+   ========================================================= */
+
+.ws-credit-pill {
+  cursor: pointer;
+}
+
+.chat-action-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 4px;
+}
+
+.chat-action-btn-row .chat-stage-cta {
+  margin-top: 0;
+}
+
+.chat-secondary-cta {
+  padding: 7px 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.chat-auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chat-otp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.chat-otp-demo-banner {
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: 1px dashed rgba(244, 217, 174, 0.52);
+  background: rgba(244, 217, 174, 0.11);
+  color: rgba(255, 246, 228, 0.92);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.chat-otp-demo-banner strong {
+  color: var(--color-champagne);
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-otp-boxes {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  margin: 2px 0;
+}
+
+.chat-otp-digit {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  text-align: center;
+  border-radius: 9px;
+  border: 1px solid rgba(244, 217, 174, 0.36);
+  background: rgba(34, 41, 48, 0.72);
+  color: #fff8eb;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.chat-otp-digit:focus {
+  border-color: rgba(244, 217, 174, 0.92);
+  box-shadow: 0 0 0 2px rgba(244, 217, 174, 0.24);
+}
+
+.chat-otp-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.chat-auth-switch-row {
+  display: flex;
+  align-items: center;
+}
+
+.chat-otp-link {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  color: rgba(244, 217, 174, 0.88);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.chat-otp-link:hover {
+  color: #fff6e2;
+}
+
+.chat-otp-link:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Compact Heavy Task Card inside Chat */
+.chat-heavy-card {
+  margin-top: 6px;
+  padding: 10px 11px;
+  border-radius: 13px;
+  border: 1px solid rgba(244, 217, 174, 0.44);
+  background: linear-gradient(155deg, rgba(72, 82, 92, 0.74), rgba(50, 58, 66, 0.84));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-heavy-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.chat-heavy-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--color-champagne);
+}
+
+.chat-heavy-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0;
+  border-top: 1px solid rgba(247, 245, 240, 0.12);
+  border-bottom: 1px solid rgba(247, 245, 240, 0.12);
+}
+
+.chat-heavy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.chat-heavy-row span {
+  color: rgba(247, 245, 240, 0.76);
+}
+
+.chat-heavy-row strong {
+  color: #fff8eb;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Top-up custom amount row */
+.chat-topup-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-custom-topup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-custom-topup .chat-inline-login-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.chat-fullpkg-note {
+  margin: 2px 0 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: rgba(247, 245, 240, 0.68);
+  font-style: italic;
+}
+
+/* Single-line post-task credit / package receipt directly under result */
+.chat-receipt-line {
+  margin-top: 2px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(247, 245, 240, 0.12);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: rgba(244, 217, 174, 0.9);
+  font-variant-numeric: tabular-nums;
+}
+

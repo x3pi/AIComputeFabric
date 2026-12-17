@@ -391,11 +391,27 @@ export class FloorplanIso3DEngine {
           roughness: r.kind === 'wc' ? 0.35 : 0.72,
           metalness: 0.05,
         });
-        const pad = new THREE.Mesh(
-          new THREE.BoxGeometry(Math.max(0.1, r.w - 0.04), 0.03, Math.max(0.1, r.h - 0.04)),
-          mat
-        );
-        pad.position.set(to3DX(r.x + r.w / 2), 0.015, to3DZ(r.y + r.h / 2));
+        let pad;
+        if (Array.isArray(r.polygon) && r.polygon.length >= 3) {
+          const shape = new THREE.Shape();
+          r.polygon.forEach(([px, py], pIdx) => {
+            const sx = to3DX(px);
+            const sy = -to3DZ(py);
+            if (pIdx === 0) shape.moveTo(sx, sy);
+            else shape.lineTo(sx, sy);
+          });
+          shape.closePath();
+          const padGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.03, bevelEnabled: false });
+          pad = new THREE.Mesh(padGeo, mat);
+          pad.rotation.x = -Math.PI / 2;
+          pad.position.set(0, 0.001, 0);
+        } else {
+          pad = new THREE.Mesh(
+            new THREE.BoxGeometry(Math.max(0.1, r.w - 0.04), 0.03, Math.max(0.1, r.h - 0.04)),
+            mat
+          );
+          pad.position.set(to3DX(r.x + r.w / 2), 0.015, to3DZ(r.y + r.h / 2));
+        }
         pad.receiveShadow = true;
         pad.userData.fpItem = floorItemRef({ type: 'room', id: r.id });
         roomPadsGroup.add(pad);
@@ -512,6 +528,15 @@ export class FloorplanIso3DEngine {
           if (seg.opening.kind === 'window') {
             const sillH = clamp((seg.opening.sillHeight || 0.9) * 0.55, 0.3, 0.56);
             addSolidSegment(seg.start, seg.end, 0, sillH, false);
+            const winTop = sillH + Number(seg.opening.height || 1.4);
+            if (cutH > winTop + 0.05) {
+              addSolidSegment(seg.start, seg.end, winTop, cutH - winTop, true);
+            }
+          } else {
+            const doorTop = Number(seg.opening.height || 2.2);
+            if (cutH > doorTop + 0.05) {
+              addSolidSegment(seg.start, seg.end, doorTop, cutH - doorTop, true);
+            }
           }
           cursor = Math.max(cursor, seg.end);
         });

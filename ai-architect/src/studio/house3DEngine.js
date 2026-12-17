@@ -20,6 +20,8 @@ import {
   sanitizeExteriorTreesInBlueprint,
 } from './blueprint3dMeshFactory.js';
 import { findMaterialDef, getThreeTextureForMaterial } from './materialLibrary.js';
+import { DecoupledAssetInstancer } from './decoupledAssetInstancer.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BUILD_SEQUENCE_STEPS } from '../data/stagesData.js';
 export { BUILD_SEQUENCE_STEPS };
 
@@ -5143,7 +5145,31 @@ export class House3DEngine {
     tick();
   }
 
+  async loadDecoupledManifest(manifest) {
+    if (!this._decoupledGroup) {
+      this._decoupledGroup = new THREE.Group();
+      this._decoupledGroup.name = 'DecoupledProxyInstances';
+      this.scene.add(this._decoupledGroup);
+    }
+    if (!this._decoupledInstancer) {
+      this._decoupledInstancer = new DecoupledAssetInstancer(this._decoupledGroup, {
+        gltfLoader: new GLTFLoader(),
+      });
+    }
+    return this._decoupledInstancer.loadManifest(manifest);
+  }
+
+  updateDecoupledInstance(instanceId, transform) {
+    return this._decoupledInstancer ? this._decoupledInstancer.updateInstanceTransform(instanceId, transform) : false;
+  }
+
+  exportDecoupledTransformPatch(opts) {
+    return this._decoupledInstancer ? this._decoupledInstancer.exportTransformPatch(opts) : [];
+  }
+
   dispose() {
+    this._decoupledInstancer?.clear();
+    this._decoupledInstancer = null;
     this.walkthrough?.dispose();
     this.walkthrough = null;
     this.disposed = true;

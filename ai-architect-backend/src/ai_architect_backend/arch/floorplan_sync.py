@@ -184,6 +184,16 @@ def sync_floorplan_2d_to_spec(
                     "rect_mm": [x_mm, y_mm, w_mm, h_mm],
                     "status": "USER_CONFIRMED",
                 }
+                poly_pts = r.get("polygon")
+                if isinstance(poly_pts, list) and len(poly_pts) >= 3:
+                    sp_entry["polygon_mm"] = [
+                        [
+                            int(round(float(pt[0]) * 1000.0)),
+                            int(round((site_l_m - float(pt[1])) * 1000.0)),
+                        ]
+                        for pt in poly_pts
+                        if isinstance(pt, (list, tuple)) and len(pt) >= 2
+                    ]
                 new_spaces.append(sp_entry)
 
             # 2) Sync walls (preserve exterior envelope walls & apply frontend edits)

@@ -1,0 +1,968 @@
+/* =========================================================
+   CHAT-NATIVE CREDIT BALANCE, INLINE LOGIN & QR PAYMENT UI
+   (Warm Titanium + Champagne Gold · Zero Modals/Popups)
+   ========================================================= */
+
+.chat-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+  margin-top: 6px;
+  padding: 0 4px;
+}
+
+.chat-footer-bar .chat-notice {
+  margin: 0;
+  flex: 1 1 auto;
+  text-align: right;
+}
+
+/* Keep Homepage strictly clean — show compact credit indicator beside chat input in Workspace */
+.chat-credit-badge {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 217, 174, 0.34);
+  background: rgba(66, 75, 84, 0.56);
+  color: var(--color-champagne);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+}
+
+.spatial-app.is-workspace .chat-credit-badge {
+  display: inline-flex;
+}
+
+.chat-credit-badge svg {
+  width: 14px;
+  height: 14px;
+  color: var(--color-champagne);
+  flex-shrink: 0;
+}
+
+.chat-credit-badge:hover {
+  border-color: rgba(244, 217, 174, 0.82);
+  background: rgba(244, 217, 174, 0.16);
+  transform: translateY(-1px);
+}
+
+.chat-credit-badge.is-fullpkg {
+  border-color: rgba(244, 217, 174, 0.68);
+  box-shadow: 0 0 12px rgba(244, 217, 174, 0.18);
+}
+
+/* Inline Email Login Card inside Chat */
+.chat-inline-login {
+  margin-top: 10px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(244, 217, 174, 0.36);
+  background: rgba(54, 63, 72, 0.64);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.chat-inline-login.is-done {
+  border-color: rgba(145, 224, 178, 0.42);
+  background: rgba(48, 72, 64, 0.42);
+}
+
+.chat-inline-login-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #dff7e8;
+}
+
+.chat-inline-login-ok svg {
+  width: 14px;
+  height: 14px;
+  color: #91e0b2;
+  flex-shrink: 0;
+}
+
+.chat-inline-login-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-champagne);
+  letter-spacing: 0.02em;
+}
+
+.chat-inline-login-row {
+  display: flex;
+  gap: 6px;
+}
+
+.chat-inline-login-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(247, 245, 240, 0.24);
+  background: rgba(34, 41, 48, 0.62);
+  color: var(--color-pearl);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.chat-inline-login-input:focus {
+  border-color: rgba(244, 217, 174, 0.85);
+}
+
+.chat-inline-login-submit {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 245, 224, 0.85);
+  background: linear-gradient(125deg, #f6dfb8 0%, #e7c691 100%);
+  color: #272e35;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chat-inline-login-submit:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.chat-inline-login-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: rgba(247, 245, 240, 0.74);
+}
+
+.chat-inline-login-err {
+  margin: 0;
+  font-size: 11px;
+  color: #f8b4ac;
+  min-height: 0;
+}
+
+.chat-inline-login-err:empty {
+  display: none;
+}
+
+/* Inline Stage 05 Full Design Package Card inside Chat */
+.chat-fullpkg-card {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(244, 217, 174, 0.5);
+  background: linear-gradient(155deg, rgba(76, 86, 96, 0.74), rgba(52, 60, 68, 0.82));
+  box-shadow: 0 8px 22px rgba(24, 30, 36, 0.26);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-fullpkg-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(244, 217, 174, 0.22);
+}
+
+.chat-fullpkg-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--color-champagne);
+}
+
+.chat-fullpkg-kicker svg {
+  width: 14px;
+  height: 14px;
+}
+
+.chat-fullpkg-price {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #fff8eb;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-fullpkg-sub {
+  font-size: 11.5px;
+  color: rgba(247, 245, 240, 0.76);
+}
+
+.chat-fullpkg-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+}
+
+.chat-fullpkg-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: rgba(247, 245, 240, 0.92);
+}
+
+.chat-fullpkg-list li svg {
+  width: 13px;
+  height: 13px;
+  color: var(--color-champagne);
+  flex-shrink: 0;
+}
+
+.chat-fullpkg-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: rgba(126, 212, 168, 0.16);
+  border: 1px solid rgba(126, 212, 168, 0.45);
+  color: #dff7e8;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.chat-fullpkg-active svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Inline Top-up Packs Grid inside Chat */
+.chat-topup-grid {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+
+.chat-topup-pack {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1px solid rgba(244, 217, 174, 0.36);
+  background: rgba(60, 69, 78, 0.62);
+  color: var(--color-pearl);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+}
+
+.chat-topup-pack strong {
+  font-size: 12.5px;
+  color: var(--color-champagne);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-topup-pack span {
+  font-size: 11.5px;
+  color: rgba(247, 245, 240, 0.84);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-topup-pack:hover {
+  border-color: rgba(244, 217, 174, 0.88);
+  background: rgba(244, 217, 174, 0.18);
+  transform: translateY(-1px);
+}
+
+/* Inline QR Payment Card inside Chat */
+.chat-qr-card {
+  margin-top: 10px;
+  padding: 11px;
+  border-radius: 14px;
+  border: 1px solid rgba(244, 217, 174, 0.48);
+  background: rgba(50, 58, 67, 0.84);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.chat-qr-card.is-paid {
+  border-color: rgba(145, 224, 178, 0.56);
+  background: rgba(44, 66, 58, 0.72);
+}
+
+.chat-qr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.chat-qr-head strong {
+  font-size: 12px;
+  color: var(--color-champagne);
+}
+
+.chat-qr-mode {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.chat-qr-mode.is-demo {
+  background: rgba(244, 217, 174, 0.18);
+  border: 1px solid rgba(244, 217, 174, 0.55);
+  color: var(--color-champagne);
+}
+
+.chat-qr-mode.is-live {
+  background: rgba(145, 224, 178, 0.18);
+  border: 1px solid rgba(145, 224, 178, 0.55);
+  color: #dff7e8;
+}
+
+.chat-qr-body {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex-wrap: wrap;
+}
+
+.chat-qr-code-box {
+  width: 104px;
+  height: 104px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #faf6ee;
+  border: 1px solid rgba(244, 217, 174, 0.6);
+  flex-shrink: 0;
+}
+
+.chat-qr-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.chat-qr-meta {
+  flex: 1 1 140px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-qr-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chat-qr-row span {
+  font-size: 10.5px;
+  color: rgba(247, 245, 240, 0.68);
+}
+
+.chat-qr-row strong {
+  font-size: 14px;
+  color: #fff8eb;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-qr-memo-wrap {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.chat-qr-memo-wrap code {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(247, 245, 240, 0.1);
+  border: 1px solid rgba(244, 217, 174, 0.32);
+  color: var(--color-champagne);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.chat-qr-copy {
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(247, 245, 240, 0.24);
+  background: rgba(247, 245, 240, 0.08);
+  color: var(--color-pearl);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.chat-qr-copy:hover {
+  border-color: var(--color-champagne);
+  color: var(--color-champagne);
+}
+
+.chat-qr-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.chat-qr-status.is-pending {
+  color: var(--color-champagne);
+}
+
+.chat-qr-status.is-paid {
+  color: #9de8bd;
+}
+
+.chat-qr-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.chat-qr-demo-note {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(244, 217, 174, 0.1);
+  border: 1px dashed rgba(244, 217, 174, 0.36);
+  font-size: 10.5px;
+  line-height: 1.42;
+  color: rgba(247, 245, 240, 0.84);
+}
+
+.chat-qr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chat-qr-btn-ghost,
+.chat-qr-btn-demo {
+  flex: 1 1 auto;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.chat-qr-btn-ghost {
+  border: 1px solid rgba(247, 245, 240, 0.26);
+  background: rgba(247, 245, 240, 0.08);
+  color: var(--color-pearl);
+}
+
+.chat-qr-btn-ghost:hover {
+  border-color: rgba(244, 217, 174, 0.7);
+}
+
+.chat-qr-btn-demo {
+  border: 1px solid rgba(255, 245, 224, 0.82);
+  background: linear-gradient(125deg, #f6dfb8 0%, #e7c691 100%);
+  color: #272e35;
+}
+
+/* =========================================================
+   STAGE 03 — 3D FINANCIAL ANALYSIS HUD OVERLAY
+   (Strictly scoped to Stage 03 · Zero backdrop-filter over WebGL)
+   ========================================================= */
+.spatial-app.is-workspace.is-stage-03-hud .studio-3d-shell {
+  height: clamp(430px, 58vh, 560px);
+}
+
+.studio-budget-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  overflow: hidden;
+  font-family: var(--font-sans);
+}
+
+.studio-budget-hud[hidden] {
+  display: none;
+}
+
+/* Full-viewport SVG layer for 3D-tracked technical leader lines */
+.s3-hud-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.s3-leader-group {
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.s3-leader-group.is-revealed {
+  opacity: 0.92;
+}
+
+.s3-leader-group.is-dimmed {
+  opacity: 0.2;
+}
+
+.s3-leader-group.is-focused {
+  opacity: 1;
+}
+
+.s3-leader-path {
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke-width 180ms ease;
+}
+
+.s3-leader-group.is-tone-champagne .s3-leader-path {
+  stroke: rgba(244, 217, 174, 0.82);
+  filter: drop-shadow(0 0 4px rgba(244, 217, 174, 0.45));
+}
+
+.s3-leader-group.is-tone-cool .s3-leader-path {
+  stroke: rgba(212, 231, 248, 0.78);
+  filter: drop-shadow(0 0 4px rgba(196, 224, 248, 0.42));
+}
+
+.s3-leader-group.is-focused .s3-leader-path {
+  stroke-width: 1.75;
+}
+
+.s3-anchor-ring {
+  fill: none;
+  stroke-width: 1;
+  transition: r 180ms ease;
+}
+
+.s3-leader-group.is-tone-champagne .s3-anchor-ring {
+  stroke: rgba(244, 217, 174, 0.78);
+}
+
+.s3-leader-group.is-tone-cool .s3-anchor-ring {
+  stroke: rgba(212, 231, 248, 0.72);
+}
+
+.s3-leader-group.is-tone-champagne .s3-anchor-dot,
+.s3-leader-group.is-tone-champagne .s3-elbow-dot {
+  fill: #fff3da;
+}
+
+.s3-leader-group.is-tone-cool .s3-anchor-dot,
+.s3-leader-group.is-tone-cool .s3-elbow-dot {
+  fill: #e4f2ff;
+}
+
+/* Compact Top Telemetry Bar (below #studio-hud-top, never obscures the house) */
+.s3-telemetry-strip {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 5px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(244, 217, 174, 0.34);
+  background: rgba(38, 46, 54, 0.82);
+  box-shadow: 0 8px 20px -10px rgba(12, 16, 22, 0.65);
+  max-width: calc(100% - 140px);
+  white-space: nowrap;
+}
+
+.s3-telemetry-left,
+.s3-telemetry-center,
+.s3-telemetry-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.s3-telemetry-center {
+  padding: 0 12px;
+  border-left: 1px solid rgba(247, 245, 240, 0.14);
+  border-right: 1px solid rgba(247, 245, 240, 0.14);
+}
+
+.s3-telemetry-tag {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #f4d9ae;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(244, 217, 174, 0.42);
+  background: rgba(244, 217, 174, 0.1);
+}
+
+.s3-telemetry-status {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: rgba(214, 232, 248, 0.86);
+}
+
+.s3-telemetry-lbl {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: rgba(247, 245, 240, 0.66);
+}
+
+.s3-telemetry-total {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #fff3da;
+  letter-spacing: 0.02em;
+}
+
+.s3-telemetry-tier {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #f4d9ae;
+}
+
+.s3-replay-btn {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(244, 217, 174, 0.42);
+  background: rgba(244, 217, 174, 0.12);
+  color: #f7f5f0;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.s3-replay-btn:hover {
+  background: rgba(244, 217, 174, 0.24);
+  border-color: rgba(244, 217, 174, 0.8);
+}
+
+/* Lightweight Floating Callout Clusters (NO heavy dashboard panels) */
+.s3-callouts-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.s3-callout {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 8px 6px;
+  text-align: left;
+  border: none;
+  border-radius: 6px;
+  background: rgba(36, 44, 52, 0.72);
+  color: #f7f5f0;
+  cursor: pointer;
+  opacity: 0;
+  will-change: transform, opacity;
+  transition: opacity 220ms ease, background 180ms ease, border-color 180ms ease;
+}
+
+.s3-callout.is-side-left {
+  border-right: 1.5px solid rgba(244, 217, 174, 0.56);
+  border-top: 1px solid rgba(247, 245, 240, 0.1);
+  border-bottom: 1px solid rgba(247, 245, 240, 0.08);
+  border-left: 1px solid rgba(247, 245, 240, 0.08);
+}
+
+.s3-callout.is-side-right {
+  border-left: 1.5px solid rgba(244, 217, 174, 0.56);
+  border-top: 1px solid rgba(247, 245, 240, 0.1);
+  border-bottom: 1px solid rgba(247, 245, 240, 0.08);
+  border-right: 1px solid rgba(247, 245, 240, 0.08);
+}
+
+.s3-callout.is-tone-cool.is-side-left {
+  border-right-color: rgba(206, 228, 248, 0.58);
+}
+
+.s3-callout.is-tone-cool.is-side-right {
+  border-left-color: rgba(206, 228, 248, 0.58);
+}
+
+.s3-callout.is-revealed {
+  opacity: 0.94;
+}
+
+.s3-callout.is-dimmed {
+  opacity: 0.24;
+}
+
+.s3-callout.is-focused,
+.s3-callout:hover {
+  opacity: 1;
+  background: rgba(44, 53, 62, 0.9);
+  box-shadow: 0 6px 18px -8px rgba(10, 14, 20, 0.72), 0 0 0 1px rgba(244, 217, 174, 0.48);
+  z-index: 4;
+}
+
+.s3-callout-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.s3-callout-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 8.8px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #f4d9ae;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.s3-callout.is-tone-cool .s3-callout-code {
+  color: #d6e9fa;
+}
+
+.s3-callout-pct {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: rgba(247, 245, 240, 0.8);
+  flex-shrink: 0;
+}
+
+.s3-callout-vi {
+  font-size: 10.2px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: rgba(247, 245, 240, 0.94);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.s3-callout-metrics {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(226, 234, 242, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.s3-callout-sep {
+  opacity: 0.45;
+}
+
+.s3-callout-est-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 1px;
+}
+
+.s3-callout-est-lbl {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 8.5px;
+  letter-spacing: 0.08em;
+  color: rgba(244, 217, 174, 0.72);
+}
+
+.s3-callout-cost {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.8px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #fff4dd;
+}
+
+.s3-callout-bar-track {
+  height: 2px;
+  width: 100%;
+  margin-top: 2px;
+  border-radius: 999px;
+  background: rgba(247, 245, 240, 0.14);
+  overflow: hidden;
+}
+
+.s3-callout-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(244, 217, 174, 0.55), #f4d9ae);
+  transition: width 260ms ease;
+}
+
+.s3-callout.is-tone-cool .s3-callout-bar-fill {
+  background: linear-gradient(90deg, rgba(196, 224, 248, 0.52), #d6e9fa);
+}
+
+/* Compact Floating Detail Strip when hovering/selecting any 3D part or callout */
+.s3-focus-detail {
+  position: absolute;
+  left: 50%;
+  bottom: 58px;
+  transform: translateX(-50%);
+  z-index: 11;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(244, 217, 174, 0.54);
+  background: rgba(34, 42, 50, 0.9);
+  box-shadow: 0 12px 26px -10px rgba(10, 14, 20, 0.75);
+  max-width: calc(100% - 148px);
+}
+
+.s3-focus-detail[hidden] {
+  display: none;
+}
+
+.s3-focus-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.s3-focus-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: #f4d9ae;
+}
+
+.s3-focus-name {
+  font-size: 12px;
+  color: #f7f5f0;
+}
+
+.s3-focus-spec {
+  font-size: 10.5px;
+  color: rgba(214, 230, 246, 0.78);
+}
+
+.s3-focus-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(247, 245, 240, 0.84);
+}
+
+.s3-focus-stats strong {
+  color: #ffffff;
+}
+
+.s3-focus-stats strong.is-champagne {
+  color: #f4d9ae;
+}
+
+.s3-focus-disclaimer {
+  font-family: var(--font-sans);
+  font-size: 9.8px;
+  font-style: italic;
+  color: rgba(244, 217, 174, 0.76);
+}
+
+/* Compact / Narrow Viewport Safeguards */
+.studio-budget-hud.is-compact .s3-telemetry-strip {
+  gap: 8px;
+  padding: 4px 8px;
+  max-width: calc(100% - 110px);
+}
+
+.studio-budget-hud.is-compact .s3-telemetry-left,
+.studio-budget-hud.is-compact .s3-telemetry-lbl,
+.studio-budget-hud.is-compact .s3-telemetry-tier {
+  display: none;
+}
+
+.studio-budget-hud.is-compact .s3-telemetry-center {
+  padding: 0 4px 0 0;
+  border-left: none;
+}
+
+.studio-budget-hud.is-compact .s3-callout {
+  padding: 5px 8px;
+}
+
+.s3-callout.is-dense {
+  padding: 5px 8px;
+  gap: 2px;
+}
+
+.s3-callout.is-dense .s3-callout-metrics {
+  display: none;
+}
+
+.studio-budget-hud.is-compact .s3-callout-metrics {
+  display: none;
+}
+
+.studio-budget-hud.is-compact .s3-callout-vi {
+  font-size: 9.5px;
+}
+
+@media (max-width: 760px) {
+  .spatial-app.is-workspace.is-stage-03-hud .studio-3d-shell {
+    height: clamp(360px, 50vh, 460px);
+  }
+  .s3-focus-detail {
+    max-width: calc(100% - 24px);
+    bottom: 52px;
+    padding: 6px 10px;
+  }
+}
+

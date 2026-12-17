@@ -13,6 +13,13 @@
  *  Y: 0 .. buildingLength (0 = rear/back, buildingLength = front/street facade)
  */
 
+import {
+  buildPlanarGraphFromWalls,
+  reconcileRoomsFromPlanarFaces,
+} from './planarGraphEngine.js';
+
+export { buildPlanarGraphFromWalls, reconcileRoomsFromPlanarFaces };
+
 export const FLOORPLAN_LAYERS_META = [
   { id: 'boundary', label: 'Ranh giới xây dựng', defaultVisible: true, defaultLocked: true },
   { id: 'overall', label: 'Mặt bằng tổng thể', defaultVisible: true, defaultLocked: false },
@@ -1276,6 +1283,51 @@ export function syncFloorWallsAndOpenings(fp, floor) {
 
   floor.walls = nextWalls;
   floor.openings = validOpenings;
+  rebuildPlanarGraphForFloor(floor);
+}
+
+/**
+ * Compute Half-Edge Planar Graph & closed-cycle room polygons for a floor
+ * without breaking backwards-compatible `x, y, w, h` room rectangles.
+ */
+export function rebuildPlanarGraphForFloor(floor, { reconcileRooms = false } = {}) {
+  if (!floor || !Array.isArray(floor.walls)) return null;
+  const graph = buildPlanarGraphFromWalls(floor.walls);
+  floor.planarGraph = {
+    nodes: graph.nodes,
+    edges: graph.edges,
+    wallFootprints: graph.wallFootprints,
+    stats: graph.stats,
+  };
+  if (reconcileRooms && graph.faces.length > 0) {
+    floor.rooms = reconcileRoomsFromPlanarFaces(graph.faces, floor.rooms || [], floor.floorNumber || 1);
+  }
+  return floor.planarGraph;
+}
+
+/**
+ * Add a custom wall segment (e.g., diagonal/splitting wall) and immediately run
+ * Half-Edge Cycle Detection to split/create closed Room polygons.
+ */
+export function addWallAndDetectRooms(fp, floorNumber, wallSeg) {
+  const next = cloneFloorplan(fp);
+  const floor = next.floors.find((f) => f.floorNumber === floorNumber);
+  if (!floor || !wallSeg) return null;
+  const wall = {
+    id: wallSeg.id || nextFpId('wall'),
+    x1: round2(Number(wallSeg.x1) || 0),
+    y1: round2(Number(wallSeg.y1) || 0),
+    x2: round2(Number(wallSeg.x2) || 0),
+    y2: round2(Number(wallSeg.y2) || 0),
+    thickness: Number(wallSeg.thickness) || 0.11,
+    height: Number(wallSeg.height) || (floorNumber === 1 ? 3.5 : 3.2),
+    isExterior: Boolean(wallSeg.isExterior),
+    isCustom: true,
+  };
+  floor.walls.push(wall);
+  rebuildPlanarGraphForFloor(floor, { reconcileRooms: true });
+  next.lastUpdatedAt = Date.now();
+  return next;
 }
 
 /**

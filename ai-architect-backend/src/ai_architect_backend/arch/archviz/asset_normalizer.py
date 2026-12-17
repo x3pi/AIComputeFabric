@@ -138,6 +138,42 @@ def normalize(job: dict) -> dict:
                               export_image_format="AUTO")
     report["out_glb"] = out_glb
 
+    out_proxy = job.get("out_proxy_glb")
+    if out_proxy:
+        proxy_tris = max(400, int(job.get("proxy_max_triangles") or 2500))
+        proxy_tex_px = max(128, int(job.get("proxy_max_tex_px") or 512))
+        cur_tris = sum(sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) for o in meshes)
+        if cur_tris > proxy_tris:
+            pratio = max(0.05, min(1.0, float(proxy_tris) / float(cur_tris)))
+            for o in meshes:
+                if not o.data.polygons:
+                    continue
+                m = o.modifiers.new("cf_proxy_decimate", "DECIMATE")
+                m.ratio = pratio
+                bpy.context.view_layer.objects.active = o
+                bpy.ops.object.modifier_apply(modifier=m.name)
+        for img in bpy.data.images:
+            try:
+                iw, ih = int(img.size[0]), int(img.size[1])
+                if max(iw, ih) > proxy_tex_px and iw > 0 and ih > 0:
+                    sc_tex = float(proxy_tex_px) / float(max(iw, ih))
+                    img.scale(max(64, int(iw * sc_tex)), max(64, int(ih * sc_tex)))
+            except Exception:
+                pass
+        os.makedirs(os.path.dirname(out_proxy), exist_ok=True)
+        bpy.ops.object.select_all(action="SELECT")
+        bpy.ops.export_scene.gltf(
+            filepath=out_proxy,
+            export_format="GLB",
+            use_selection=True,
+            export_apply=True,
+            export_draco_mesh_compression_enable=False,
+            export_image_format="AUTO",
+        )
+        report["out_proxy_glb"] = out_proxy
+        report["proxy_triangles_out"] = sum(sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) for o in meshes)
+        report["proxy_bytes"] = os.path.getsize(out_proxy) if os.path.isfile(out_proxy) else 0
+
     thumb = job.get("out_thumb")
     if thumb:
         sc = bpy.context.scene

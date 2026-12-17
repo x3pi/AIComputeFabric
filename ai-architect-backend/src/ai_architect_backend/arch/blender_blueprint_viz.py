@@ -639,25 +639,56 @@ def _point_camera(cam_obj, loc_yup, target_yup, lens_mm: float = 34.0, shift_y: 
     cam_obj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
 
 
-def main():
-    argv = sys.argv[sys.argv.index("--") + 1 :]
-    spec_path = argv[0]
-    out_dir = argv[1]
-    samples = max(12, int(argv[2])) if len(argv) > 2 else 20
-    shots_csv = argv[3] if len(argv) > 3 else "01_,02_,10_,05_,06_"
-    req_shots = {s.strip() for s in shots_csv.split(",") if s.strip()}
+def enable_gpu_cycles(sc, prefer_optix: bool = True) -> dict[str, Any]:
+    """Enable GPU Cycles (`OPTIX` -> `CUDA` -> `CPU`) and set matching denoiser."""
+    sc.render.engine = "CYCLES"
+    backends = ("OPTIX", "CUDA") if prefer_optix else ("CUDA", "OPTIX")
+    try:
+        prefs = bpy.context.preferences.addons["cycles"].preferences
+    except Exception:
+        sc.cycles.device = "CPU"
+        sc.cycles.denoiser = "OPENIMAGEDENOISE"
+        return {"device": "CPU", "backend": "CPU", "gpu_names": []}
 
-    with open(spec_path, "r", encoding="utf-8") as f:
-        spec = json.load(f)
+    for backend in backends:
+        try:
+            prefs.compute_device_type = backend
+            prefs.get_devices()
+            gpu_names: list[str] = []
+            for dev in prefs.devices:
+                if dev.type == backend:
+                    dev.use = True
+                    gpu_names.append(str(dev.name))
+                else:
+                    dev.use = False
+            if gpu_names:
+                sc.cycles.device = "GPU"
+                try:
+                    sc.cycles.denoiser = "OPTIX" if backend == "OPTIX" else "OPENIMAGEDENOISE"
+                except Exception:
+                    sc.cycles.denoiser = "OPENIMAGEDENOISE"
+                return {"device": "GPU", "backend": backend, "gpu_names": gpu_names}
+        except Exception:
+            continue
+
+    sc.cycles.device = "CPU"
+    try:
+        sc.cycles.denoiser = "OPENIMAGEDENOISE"
+    except Exception:
+        pass
+    return {"device": "CPU", "backend": "CPU", "gpu_names": []}
+
+
+def build_blueprint_scene(spec: dict[str, Any], *, prefer_optix: bool = True) -> dict[str, Any]:
+    """Build full Blender Cycles scene from `design_spec.json` and return reusable state handle."""
     bp = spec.get("blueprint_3d") or {}
     elems = bp.get("elements") or []
     palette = bp.get("palette") or {}
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
-    sc.render.engine = "CYCLES"
-    sc.cycles.device = "CPU"
-    sc.cycles.samples = samples
+    gpu_info = enable_gpu_cycles(sc, prefer_optix=prefer_optix)
+    sc.cycles.samples = 20
     sc.cycles.use_denoising = True
     sc.cycles.use_adaptive_sampling = True
     sc.cycles.adaptive_threshold = 0.025
@@ -675,7 +706,7 @@ def main():
         sc.view_settings.view_transform = "Filmic"
 
     col = sc.collection
-    mat_cache = {}
+    mat_cache: dict[str, Any] = {}
     for mk, hx in palette.items():
         mat_cache[mk] = _make_mat(f"Mat_{mk}", mk, hx)
 
@@ -723,28 +754,34 @@ def main():
         sc.use_nodes = False
 
     accent_pts: list[tuple[float, float, float]] = []
+    objects_by_tag: dict[str, Any] = {}
     for idx, el in enumerate(elems):
         mk = str(el.get("matKind") or "wall")
         mat = get_mat(mk, el.get("colorHex"))
         pos = el.get("pos") or [0.0, 0.0, 0.0]
         kind = str(el.get("kind") or "box")
+        el_tag = str(el.get("id") or el.get("tag") or f"el_{idx}")
         if mk == "emissive" or el.get("partId") in ("light", "emissive"):
             accent_pts.append((float(pos[0]), float(pos[1]), float(pos[2])))
         if kind == "cylinder":
-            _add_cyl(
+            ob = _add_cyl(
                 col, f"El_{idx}", pos[0], pos[1], pos[2],
                 float(el.get("rTop") or 0.2), float(el.get("rBot") or 0.2),
                 float(el.get("h") or 0.5), int(el.get("radial") or 12), mat,
                 rot_x=float(el.get("rotX") or 0.0), rot_z=float(el.get("rotZ") or 0.0),
                 mat_kind=mk,
             )
+            if ob is not None:
+                objects_by_tag[el_tag] = ob
         elif kind == "curved_corner_slab":
             s = el.get("size") or [4.0, 0.24, 4.0]
-            _add_curved_corner_slab(
+            ob = _add_curved_corner_slab(
                 col, f"CurveSlab_{idx}", pos[0], pos[1], pos[2],
                 float(s[0]), float(s[1]), float(s[2]),
                 float(el.get("cornerR") or 0.7), el.get("corners") or {}, mat, mat_kind=mk,
             )
+            if ob is not None:
+                objects_by_tag[el_tag] = ob
         elif kind in ("hip_roof", "gable_roof"):
             s = el.get("size") or [4.0, 1.5, 4.0]
             b_sz = el.get("baseSize") or [float(s[0]) - 0.9, float(s[2]) - 0.9]
@@ -768,7 +805,7 @@ def main():
                 # Inset structural floor slabs slightly inside flush exterior wall cladding to prevent Cycles coplanar shadow acne
                 bx = max(0.05, bx - 0.008)
                 bz = max(0.05, bz - 0.008)
-            _add_box(
+            ob = _add_box(
                 col, f"Box_{idx}", pos[0], pos[1], pos[2],
                 bx, by, bz, mat,
                 rot_x=float(el.get("rotX") or 0.0),
@@ -776,6 +813,8 @@ def main():
                 rot_z=float(el.get("rotZ") or 0.0),
                 mat_kind=mk,
             )
+            if ob is not None:
+                objects_by_tag[el_tag] = ob
 
     cam_data = bpy.data.cameras.new("ArchCam")
     cam_obj = bpy.data.objects.new("ArchCam", cam_data)
@@ -851,22 +890,169 @@ def main():
         ),
     ]
 
+    return {
+        "scene": sc,
+        "cam_obj": cam_obj,
+        "pcore": pcore,
+        "floors": floors,
+        "fh": fh,
+        "accent_pts": accent_pts,
+        "shot_defs": shot_defs,
+        "mat_cache": mat_cache,
+        "objects_by_tag": objects_by_tag,
+        "gpu_info": gpu_info,
+        "light_override": None,
+        "camera_override": None,
+        "current_light_mode": None,
+    }
+
+
+def apply_scene_delta_ops(state: dict[str, Any], delta_ops: list[dict[str, Any]] | None) -> int:
+    """Apply instant in-memory scene deltas (`move_camera`, `set_lighting`, `move_asset`, `swap_material_color`)."""
+    if not delta_ops:
+        state["camera_override"] = None
+        state["light_override"] = None
+        return 0
+    applied = 0
+    state["camera_override"] = None
+    state["light_override"] = None
+    mat_cache = state.get("mat_cache") or {}
+    objects_by_tag = state.get("objects_by_tag") or {}
+
+    for op in delta_ops:
+        if not isinstance(op, dict):
+            continue
+        kind = str(op.get("op") or "").strip().lower()
+        if kind == "move_camera":
+            pos = op.get("position") or op.get("pos")
+            tgt = op.get("target")
+            if isinstance(pos, (list, tuple)) and len(pos) >= 3 and isinstance(tgt, (list, tuple)) and len(tgt) >= 3:
+                state["camera_override"] = {
+                    "pos": [float(pos[0]), float(pos[1]), float(pos[2])],
+                    "tgt": [float(tgt[0]), float(tgt[1]), float(tgt[2])],
+                    "lens_mm": float(op.get("lens_mm") or 28.0),
+                    "shift_y": float(op.get("shift_y") or 0.04),
+                }
+                applied += 1
+        elif kind == "set_lighting":
+            mode = str(op.get("mode") or "daylight").strip().lower()
+            if mode in ("daylight", "sunset", "blue_hour"):
+                state["light_override"] = mode
+                state["current_light_mode"] = None
+                applied += 1
+        elif kind == "move_asset":
+            name = str(op.get("name") or op.get("id") or "")
+            ob = bpy.data.objects.get(name) or objects_by_tag.get(name)
+            if ob is not None:
+                pos = op.get("pos") or op.get("position")
+                if isinstance(pos, (list, tuple)) and len(pos) >= 3:
+                    ob.location = _to_b(float(pos[0]), float(pos[1]), float(pos[2]))
+                if op.get("rot_z") is not None:
+                    ob.rotation_euler.z = float(op["rot_z"])
+                sc_val = op.get("scale")
+                if isinstance(sc_val, (list, tuple)) and len(sc_val) >= 3:
+                    ob.scale = (float(sc_val[0]), float(sc_val[1]), float(sc_val[2]))
+                elif isinstance(sc_val, (int, float)):
+                    ob.scale = (float(sc_val), float(sc_val), float(sc_val))
+                applied += 1
+        elif kind == "swap_material_color":
+            mk = str(op.get("mat_kind") or op.get("matKind") or "")
+            hx = str(op.get("color_hex") or op.get("colorHex") or "")
+            if mk and hx and mk in mat_cache:
+                mat = mat_cache[mk]
+                bsdf = mat.node_tree.nodes.get("Principled BSDF") if mat.use_nodes else None
+                if bsdf is not None:
+                    rgba = _hex_rgba(hx)
+                    _set_bsdf_input(bsdf, "Base Color", rgba)
+                    applied += 1
+    return applied
+
+
+def render_blueprint_shots(
+    state: dict[str, Any],
+    out_dir: str,
+    *,
+    samples: int = 20,
+    shots: list[str] | set[str] | None = None,
+    mode: str = "fast_preview",
+    upscale_2x: bool = False,
+) -> dict[str, Any]:
+    """Render requested camera shots from a built scene in `fast_preview` or `final` mode."""
+    sc = state["scene"]
+    cam_obj = state["cam_obj"]
+    req_shots = {str(s).strip() for s in (shots or ["01_", "02_", "10_", "05_", "06_"]) if str(s).strip()}
+    mode_norm = "final" if str(mode).strip().lower() == "final" else "fast_preview"
+
+    if mode_norm == "fast_preview":
+        sc.cycles.samples = max(12, min(int(samples), 16))
+        sc.cycles.adaptive_threshold = 0.04
+        sc.cycles.max_bounces = 6
+        sc.cycles.diffuse_bounces = 3
+        sc.cycles.glossy_bounces = 3
+        sc.cycles.transmission_bounces = 4
+    else:
+        sc.cycles.samples = max(48, int(samples))
+        sc.cycles.adaptive_threshold = 0.015
+        sc.cycles.max_bounces = 8
+        sc.cycles.diffuse_bounces = 4
+        sc.cycles.glossy_bounces = 4
+        sc.cycles.transmission_bounces = 6
+
     os.makedirs(out_dir, exist_ok=True)
-    rendered = []
-    for prefix, fname, light_mode, cpos, ctgt, lens, sh_y, res_x, res_y in shot_defs:
+    rendered: list[str] = []
+    cam_ovr = state.get("camera_override")
+    light_ovr = state.get("light_override")
+
+    for prefix, fname, light_mode, cpos, ctgt, lens, sh_y, res_x, res_y in state["shot_defs"]:
         if prefix not in req_shots:
             continue
-        sc.render.resolution_x = res_x
-        sc.render.resolution_y = res_y
-        _setup_world_and_lights(sc, light_mode, pcore, floors, fh, accent_pts=accent_pts)
-        _point_camera(cam_obj, cpos, ctgt, lens_mm=lens, shift_y=sh_y)
+        eff_rx = max(480, int(round(res_x * 0.67))) if (mode_norm == "fast_preview" and upscale_2x) else res_x
+        eff_ry = max(270, int(round(res_y * 0.67))) if (mode_norm == "fast_preview" and upscale_2x) else res_y
+        sc.render.resolution_x = eff_rx
+        sc.render.resolution_y = eff_ry
+
+        eff_light = light_ovr or light_mode
+        if state.get("current_light_mode") != eff_light:
+            _setup_world_and_lights(
+                sc, eff_light, state["pcore"], state["floors"], state["fh"], accent_pts=state["accent_pts"]
+            )
+            state["current_light_mode"] = eff_light
+
+        if cam_ovr:
+            _point_camera(cam_obj, cam_ovr["pos"], cam_ovr["tgt"], lens_mm=cam_ovr["lens_mm"], shift_y=cam_ovr["shift_y"])
+        else:
+            _point_camera(cam_obj, cpos, ctgt, lens_mm=lens, shift_y=sh_y)
+
         out_path = os.path.join(out_dir, fname)
         sc.render.filepath = out_path
         bpy.ops.render.render(write_still=True)
         if os.path.isfile(out_path):
             rendered.append(out_path)
 
-    print("BP3D_VIZ_OK:" + json.dumps(rendered))
+    return {
+        "renders": rendered,
+        "gpu_info": state["gpu_info"],
+        "mode": mode_norm,
+        "samples": int(sc.cycles.samples),
+        "upscale_2x": bool(upscale_2x),
+    }
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1 :]
+    spec_path = argv[0]
+    out_dir = argv[1]
+    samples = max(12, int(argv[2])) if len(argv) > 2 else 20
+    shots_csv = argv[3] if len(argv) > 3 else "01_,02_,10_,05_,06_"
+    mode = argv[4] if len(argv) > 4 else "fast_preview"
+    req_shots = [s.strip() for s in shots_csv.split(",") if s.strip()]
+
+    with open(spec_path, "r", encoding="utf-8") as f:
+        spec = json.load(f)
+
+    state = build_blueprint_scene(spec, prefer_optix=True)
+    res = render_blueprint_shots(state, out_dir, samples=samples, shots=req_shots, mode=mode, upscale_2x=False)
+    print("BP3D_VIZ_OK:" + json.dumps(res["renders"]))
 
 
 if __name__ == "__main__":

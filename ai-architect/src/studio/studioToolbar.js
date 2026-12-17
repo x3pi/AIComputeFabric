@@ -7,6 +7,10 @@ import {
   STUDIO_PARTS,
 } from './materialLibrary.js';
 import { ICONS } from '../ui/icons.js';
+import {
+  renderHistoryRollbackBar,
+  renderHistoryTimelineList,
+} from '../ui/historyTimelinePanel.js';
 
 function escapeHtml(text) {
   return String(text)
@@ -60,7 +64,7 @@ export function getRightToolsForStage(stageId) {
   return allRight.filter((t) => t.stages.includes(stageId));
 }
 
-export function renderGameToolRails(state) {
+export function renderGameToolRails(state, cfHistory = null) {
   const studio = state.studio;
   const leftTools = getLeftToolsForStage(state.currentStage);
   const rightTools = getRightToolsForStage(state.currentStage);
@@ -71,8 +75,8 @@ export function renderGameToolRails(state) {
       (t.id === 'measure' && state.bim.measureMode) ||
       (t.id === 'compare' && studio.compareMode);
     const isDisabled =
-      (t.id === 'undo' && state.undoStack.length === 0) ||
-      (t.id === 'redo' && state.redoStack.length === 0);
+      (t.id === 'undo' && state.undoStack.length === 0 && !cfHistory?.canUndo) ||
+      (t.id === 'redo' && state.redoStack.length === 0 && !cfHistory?.canRedo);
 
     return `
       <button
@@ -313,38 +317,11 @@ export function renderStudioToolPopover(state, cfHistory = null) {
       ? `
         <div class="studio-sqlite-hist-box">
           <div class="studio-sqlite-hist-head">
-            <strong>SQLite BIM History (${txList.length})</strong>
-            <div style="display:flex;gap:4px;">
-              <button type="button" class="studio-mini-chip" data-ws-undo ${!cfHistory?.canUndo ? 'disabled' : ''}>↶ Undo</button>
-              <button type="button" class="studio-mini-chip" data-ws-redo ${!cfHistory?.canRedo ? 'disabled' : ''}>↷ Redo</button>
-              <button type="button" class="studio-mini-chip" data-cf-refresh-history title="Tải lại SQLite">↻</button>
-            </div>
+            <strong>Nhật ký AI & BIM (${txList.length})</strong>
           </div>
-          <div class="studio-ver-list" style="max-height:150px;overflow-y:auto;margin-bottom:8px;">
-            ${
-              txList.length > 0
-                ? txList
-                    .slice(0, 8)
-                    .map(
-                      (tx) => `
-                  <div class="studio-ver-item ${tx.txUid === cfHistory?.currentTxUid ? 'is-current' : ''}">
-                    <div>
-                      <strong>${escapeHtml((tx.summaryVi && tx.summaryVi[0]) || tx.prompt || tx.txUid)}</strong>
-                      <span>${escapeHtml(tx.status)} · ${escapeHtml(tx.source)} · ${escapeHtml(String(tx.createdAt || '').slice(11, 19))}</span>
-                    </div>
-                    ${
-                      tx.txUid !== cfHistory?.currentTxUid && tx.status === 'applied'
-                        ? `<button type="button" class="studio-mini-chip" data-cf-tx-rollback="${escapeHtml(tx.txUid)}">Quay về</button>`
-                        : tx.txUid === cfHistory?.currentTxUid
-                        ? `<span class="doc-fmt-tag">Hiện tại</span>`
-                        : ''
-                    }
-                  </div>
-                `
-                    )
-                    .join('')
-                : `<p style="font-size:11px;opacity:0.7;margin:4px 0;">Chưa có giao dịch trong project_history.sqlite.</p>`
-            }
+          ${renderHistoryRollbackBar(cfHistory)}
+          <div class="studio-ver-list" style="max-height:175px;overflow-y:auto;margin-bottom:8px;">
+            ${renderHistoryTimelineList(cfHistory, { compact: true, maxItems: 8 })}
           </div>
         </div>
       `

@@ -3983,6 +3983,30 @@ def refresh_spec_blueprint_3d(spec: dict[str, Any]) -> dict[str, Any]:
         for k_fg in ("blueprint_3d", "palette", "lighting_and_atmosphere", "facade_grammar", "exterior_config"):
             if k_fg in compiled_fg:
                 spec[k_fg] = compiled_fg[k_fg]
+
+    # Inject Agent-First parametric kit assemblies (`vn_smart_roof` + `parametric_louvers`)
+    bp_doc = spec.get("blueprint_3d")
+    if isinstance(bp_doc, dict) and isinstance(bp_doc.get("elements"), list):
+        elems = [
+            e for e in bp_doc["elements"]
+            if not str(e.get("tag") or "").startswith(("parametric_louver", "smart_roof_"))
+        ]
+        smart_roof = spec.get("vn_smart_roof")
+        if isinstance(smart_roof, dict) and smart_roof.get("blueprint_elements"):
+            elems = [
+                e for e in elems
+                if not (e.get("partId") == "roof" and e.get("kind") in ("hip_roof", "gable_roof"))
+                and str(e.get("tag") or "") not in ("roof_slab", "roof_hip", "roof_gable")
+            ]
+            elems.extend(copy.deepcopy(smart_roof["blueprint_elements"]))
+            rm = smart_roof.get("metrics") or {}
+            if rm.get("ext_roof_kind"):
+                bp_doc["roofKind"] = rm["ext_roof_kind"]
+        for lv in spec.get("parametric_louvers") or []:
+            if isinstance(lv, dict) and lv.get("blueprint_elements"):
+                elems.extend(copy.deepcopy(lv["blueprint_elements"]))
+        bp_doc["elements"] = elems
+
     from . import scene_3d_auditor
 
     audit_rep = scene_3d_auditor.audit_3d_scene(spec, auto_sanitize=True)
@@ -4017,8 +4041,9 @@ def sync_blueprint_qto_elements(
         return existing
 
     facade_ids = {str(fe.get("id") or "") for fe in (spec.get("facade_elements") or []) if isinstance(fe, dict)}
-    has_aa_louver = any(fid.startswith("AA_LOUVER_") for fid in facade_ids)
+    has_aa_louver = any(fid.startswith("AA_LOUVER_") for fid in facade_ids) or bool(spec.get("parametric_louvers"))
     has_aa_pergola = any(fid.startswith("AA_ROOF_PERGOLA_") for fid in facade_ids)
+    has_smart_roof = bool(spec.get("vn_smart_roof"))
 
     roof_kind = str(bp_doc.get("roofKind") or (spec.get("exterior") or {}).get("roofKind") or "flat").lower()
     roof_slope_pct = _safe_float(spec.get("roof_slope_pct"), 0.0)
@@ -4079,10 +4104,11 @@ def sync_blueprint_qto_elements(
         }
 
     bp_items: list[dict[str, Any]] = []
-    if pitched_roof_area > 1.0:
-        bp_items.append(_mk("BP3D-ROOF-COVER", "PITCHED_ROOF_TILE_M2", "Lợp ngói & hệ vì kèo mái 3D", pitched_roof_area, "m2", "ROOF"))
-    elif flat_roof_area > 1.0:
-        bp_items.append(_mk("BP3D-ROOF-COVER", "WATERPROOF_WC_ROOF_M2", "Chống thấm & hoàn thiện sân thượng mái 3D", flat_roof_area * slope_mult, "m2", "ROOF"))
+    if not has_smart_roof:
+        if pitched_roof_area > 1.0:
+            bp_items.append(_mk("BP3D-ROOF-COVER", "PITCHED_ROOF_TILE_M2", "Lợp ngói & hệ vì kèo mái 3D", pitched_roof_area, "m2", "ROOF"))
+        elif flat_roof_area > 1.0:
+            bp_items.append(_mk("BP3D-ROOF-COVER", "WATERPROOF_WC_ROOF_M2", "Chống thấm & hoàn thiện sân thượng mái 3D", flat_roof_area * slope_mult, "m2", "ROOF"))
 
     if pool_area > 0.5:
         bp_items.append(_mk("BP3D-POOL", "LANDSCAPE_KOI_POND_M2", "Hồ bơi / tiểu cảnh mặt nước 3D", pool_area, "m2", "SITE"))

@@ -359,6 +359,25 @@ def unpack_draco_glb_via_blender(src_path: str, out_glb: str, max_tris: int = 45
     return out_glb
 
 
+def ensure_proxy_glb(asset_id: str, src_path: str, cache_dir: str, *, max_tris: int = 2500) -> str:
+    """Create or return cached low-poly Proxy LOD `.glb` (`<= max_tris`, uncompressed) for 60 FPS WebGL."""
+    ap = os.path.abspath(src_path)
+    if not os.path.isfile(ap):
+        raise FileNotFoundError(ap)
+    os.makedirs(cache_dir, exist_ok=True)
+    out = os.path.join(os.path.abspath(cache_dir), f"{asset_id}_proxy.glb")
+    lk = _lock_for(f"proxy:{asset_id}")
+    with lk:
+        if (
+            os.path.isfile(out)
+            and os.path.getsize(out) > 20
+            and os.path.getmtime(out) >= os.path.getmtime(ap)
+            and not glb_uses_draco(out)
+        ):
+            return out
+        return unpack_draco_glb_via_blender(ap, out, max_tris=max(300, int(max_tris)))
+
+
 def resolve_asset_glb(asset_id: str, cfg: dict | None = None, *, allow_convert: bool = True, allow_unapproved: bool = False) -> str | None:
     """Resolve a registry `model_3d` asset to a browser-ready uncompressed `.glb` path.
 

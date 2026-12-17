@@ -136,6 +136,10 @@
     "INT_BACKLIT_ARTWORK_PC": {"unit": "bức", "price_vnd": 3400000, "scope": "work_installed", "name": "Tranh nghệ thuật sơn dầu / phù điêu gốm truyền thống đóng khung gỗ tự nhiên kèm đèn rọi tranh CRI>=95"},
     "STAIR_OAK_TREAD_GLASS_RAIL_M": {"unit": "md", "price_vnd": 3450000, "scope": "work_installed", "name": "Hoàn thiện mặt bậc cầu thang gỗ sồi tự nhiên dày 38mm bo mũi chống trượt kèm LED âm bậc 2700K & lan can kính cường lực 12mm tay vịn gỗ"},
     "REBAR_CB400V_FABRICATED_KG": {"unit": "kg", "price_vnd": 24500, "scope": "work_installed", "name": "Cốt thép chịu lực CB400-V / CB240-T gia công lắp dựng theo Bảng thống kê thép BBS kỹ sư ký duyệt (kèm dây buộc & con kê)"},
+    "LOUVER_SLAT_LINEAR_M": {"unit": "md", "price_vnd": 265000, "scope": "work_installed", "name": "Thanh lam chắn nắng gỗ nhựa ngoài trời / nhôm hệ (kèm lõi thép hộp mạ kẽm & liên kết)"},
+    "ROOF_TRUSS_STEEL_KG": {"unit": "kg", "price_vnd": 48000, "scope": "work_installed", "name": "Hệ khung vì kèo, xà gồ C/hộp & cầu phong li tô thép nhẹ mạ nhôm kẽm (TCVN)"},
+    "ROOF_TILE_UNIT_PC": {"unit": "viên", "price_vnd": 28000, "scope": "work_installed", "name": "Ngói lợp màu / ngói đất nung chuẩn nhà Việt (10,5 viên/m², đã gồm công lợp)"},
+    "ROOF_RIDGE_TILE_M": {"unit": "md", "price_vnd": 145000, "scope": "work_installed", "name": "Ngói nóc / ngói bò bo cạnh mái + vữa chống thấm mác 100"},
     "STRUCTURAL_REBAR_UNSPECIFIED": {"unit": "kg", "price_vnd": null, "scope": "requires_engineer_bbs", "name": "Cốt thép chịu lực toàn công trình (CHỜ HỒ SƠ KẾT CẤU & BẢNG THỐNG KÊ THÉP KỸ SƯ KÝ DUYỆT - Null != 0)"},
     "FOUNDATION_PILING_UNSPECIFIED": {"unit": "hệ", "price_vnd": null, "scope": "requires_geotech_survey", "name": "Cọc ép / Gia cố nền móng sâu (CHỜ KHẢO SÁT ĐỊA CHẤT KHU ĐẤT - Null != 0)"}
   }

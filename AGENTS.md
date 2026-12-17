@@ -30,3 +30,10 @@ Never stop after writing code once. Run the real runtime yourself and inspect th
 - Every deliverable must share ONE source of truth across 2D, 3D, BIM, and Web (`scene.blend` → `sovereign_scene.glb` [no Draco] + high-res stills + engineering Section A-A; `spec` → API → UI).
 - Clean out stale legacy visual caches when promoting a new architecture, while strictly preserving verified engineering records (`design_spec.json`, `design.ifc`, DXF/PDF drawings, BOQ/COBie).
 - Never report success without observing clean verification runs after the final edit.
+
+## 5. Project Navigation & Module Maps
+Before searching blindly across large files, read the subproject guide for the layer you are editing:
+- **Cross-Stack Architecture**: [`docs/AI_ARCHITECT_ARCHITECTURE.md`](docs/AI_ARCHITECT_ARCHITECTURE.md)
+- **Web Frontend & Express BFF (`:3000`)**: [`ai-architect/AGENTS.md`](ai-architect/AGENTS.md) and [`ai-architect/README.md`](ai-architect/README.md)
+- **Python OpenBIM / Blender / MCP Backend (`:8100`)**: [`ai-architect-backend/AGENTS.md`](ai-architect-backend/AGENTS.md) and [`ai-architect-backend/README.md`](ai-architect-backend/README.md)
+- **Module Placement & Refactoring Conventions**: [`.agents/rules/ai-architect-codebase-conventions.md`](.agents/rules/ai-architect-codebase-conventions.md)
