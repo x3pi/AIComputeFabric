@@ -310,6 +310,66 @@ def build_kt_dossier(substrate, context=None):
             self.assertTrue(os.path.isfile(ref["before_png"]))
             self.assertTrue(os.path.isfile(ref["after_png"]))
 
+    def test_agent_qa_skips_minor_warnings_when_score_high_and_role7_readiness(self):
+        from ai_architect_backend.arch import construction_signoff_auditor
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pdir = self._create_townhouse(tmp)
+            # 1. Intake populates spatial_layout_contract.json (with stairs) and cost/qto.json
+            cpath = os.path.join(pdir, "inputs", "spatial_layout_contract.json")
+            qpath = os.path.join(E.rev_dir(pdir, "rev1"), "cost", "qto.json")
+            self.assertTrue(os.path.isfile(cpath))
+            self.assertTrue(os.path.isfile(qpath))
+            with open(cpath, encoding="utf-8") as cf:
+                c_doc = json.load(cf)
+            self.assertTrue(len(c_doc.get("stairs") or []) >= 1)
+
+            # 2. agent_qa skips minor warning polish nits when scores are already >= 88 & hard gates 100%
+            agent_calls: list[str] = []
+
+            def vlm_minor_warnings(_sheets, _contact_png):
+                return {
+                    "overall_visual_score": 93.5,
+                    "per_discipline": {"KT": 94.0, "KC": 98.0, "MEP": 95.0, "DT": 96.0},
+                    "defects": [
+                        {
+                            "discipline": "KT",
+                            "sheet_code": "KT-06",
+                            "severity": "warning",
+                            "category": "layout",
+                            "description": "Góp ý thẩm mỹ nhẹ về khoảng trắng tiêu đề.",
+                            "suggested_fix": "Không bắt buộc.",
+                        }
+                    ],
+                    "summary_vi": "Tổng thể đạt chuẩn tốt.",
+                }
+
+            def fail_if_called(disc, *_a):
+                agent_calls.append(disc)
+                return True, "should not be called", 0.1
+
+            res = run_sovereign_dossier_studio(
+                pdir,
+                "rev1",
+                execution_mode="agent_qa",
+                max_rounds=2,
+                enable_vlm=True,
+                run_cold_sla_check=False,
+                agent_turn_runner=fail_if_called,
+                vlm_critic_fn=vlm_minor_warnings,
+            )
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["rounds_executed"], 0)
+            self.assertEqual(agent_calls, [])
+            self.assertTrue(res["converged"])
+
+            # 3. Role 7 audit_boq_and_blockers surfaces Null != 0 holds cleanly from estimate.json
+            boq_aud = construction_signoff_auditor.audit_boq_and_blockers(pdir, "rev1")
+            hold_codes = {h.get("work_code") or h.get("code") for h in boq_aud.get("engineer_signoff_holds") or []}
+            self.assertIn("STRUCTURAL_REBAR_UNSPECIFIED", hold_codes)
+            self.assertIn("FOUNDATION_PILING_UNSPECIFIED", hold_codes)
+            self.assertTrue(boq_aud["null_discipline_intact"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -253,6 +253,13 @@ def prepare_sovereign_dossier_workspace(
     from .. import engine as E
 
     pdir = os.path.abspath(project_dir)
+    cpath = os.path.join(pdir, "inputs", "spatial_layout_contract.json")
+    if not os.path.isfile(cpath):
+        try:
+            from .. import multimodal_bim_pipeline as mbp
+            mbp.ensure_spatial_layout_contract(pdir, rev)
+        except Exception:
+            pass
     if substrate is None:
         substrate = prepare_shared_truth_substrate(pdir, rev)
     sdir = os.path.join(E.rev_dir(pdir, rev), "sovereign_dossier")
@@ -473,11 +480,22 @@ def _select_disciplines_for_round(
 
     targets: list[str] = []
     for disc in disciplines:
-        defects = _collect_discipline_defects(disc, scorecard, visual_audit, arbitration)
         dim = ((scorecard.get("dimensions") or {}).get(disc) or {})
         vis_disc = ((visual_audit or {}).get("per_discipline") or {}).get(disc, 100.0)
-        if defects or not dim.get("ok") or float(vis_disc) < 88.0:
-            targets.append(disc)
+        has_hard = any(f"[{disc}]" in str(hf) for hf in (scorecard.get("hard_failures") or []))
+        has_arb = any(disc in (c.get("disciplines") or []) for c in ((arbitration or {}).get("ai_fixable_conflicts") or []))
+        vis_defs = [
+            vd for vd in ((visual_audit or {}).get("defects") or [])
+            if str(vd.get("discipline") or "").upper() == disc
+        ]
+        if execution_mode == "sovereign_full":
+            if has_hard or not dim.get("ok") or has_arb or vis_defs or float(vis_disc) < 92.0:
+                targets.append(disc)
+        else:
+            # agent_qa smart convergence: skip minor warning nits once discipline passes >= 88 visual & 100% hard gates
+            has_critical_vis = any(str(vd.get("severity") or "").lower() == "critical" for vd in vis_defs)
+            if has_hard or not dim.get("ok") or has_arb or has_critical_vis or float(vis_disc) < 88.0:
+                targets.append(disc)
 
     if not targets and r_idx == 1 and str(custom_instruction or "").strip():
         targets = [infer_discipline_for_instruction("", custom_instruction)]
@@ -512,10 +530,11 @@ def _build_discipline_agent_prompt(
         f"{defects_txt}\n\n"
         "RÀNG BUỘC BẤT BIẾN (KHÔNG ĐƯỢC VI PHẠM):\n"
         "1. Chỉ được sửa file Python của riêng bộ môn bạn tại `" + mod_path + "`.\n"
-        f"2. Giữ nguyên hàm `{fn_name}(substrate, context=None) -> dict` trả về `{{'res': res, ...}}`.\n"
-        "3. Mọi trang phải giữ khổ A3 ngang (`A3_LANDSCAPE`), `DrawBoxLedger` 0 overlap/0 overflow.\n"
-        "4. TUYỆT ĐỐI KHÔNG chèn thương hiệu cấm (`dathouzz`, `0937`).\n"
-        "5. TUYỆT ĐỐI KHÔNG ép `Null -> 0`, không bỏ qua nhãn `Chờ duyệt KS (Null != 0)` khi BBS/Cọc chưa duyệt, "
+        "2. Giữ file gọn (<= 150 dòng) bằng cách gọi lại hàm nền `generate_*_dossier_pdf` và chỉ áp patch/overlay cho tờ bị lỗi; KHÔNG viết lại toàn bộ bộ sinh PDF dài 30–50KB.\n"
+        f"3. Giữ nguyên hàm `{fn_name}(substrate, context=None) -> dict` trả về `{{'res': res, ...}}`.\n"
+        "4. Mọi trang phải giữ khổ A3 ngang (`A3_LANDSCAPE`), `DrawBoxLedger` 0 overlap/0 overflow.\n"
+        "5. TUYỆT ĐỐI KHÔNG chèn thương hiệu cấm (`dathouzz`, `0937`).\n"
+        "6. TUYỆT ĐỐI KHÔNG ép `Null -> 0`, không bỏ qua nhãn `Chờ duyệt KS (Null != 0)` khi BBS/Cọc chưa duyệt, "
         "không bịa mã BXD, và không sửa tổng tiền lệch `estimate.json` (`Decimal VND`).\n"
         "Sau khi sửa xong, hãy đảm bảo code sạch, chạy `python -m py_compile` hợp lệ."
     )
@@ -890,10 +909,13 @@ def run_sovereign_dossier_studio(
                 use_sovereign_workspace=use_sovereign_workspace,
                 progress_cb=progress_cb,
             )
-            # Merge updated discipline entries into par_rep["agents"]
+            # Merge updated discipline entries into par_rep["agents"] while preserving full 4-discipline concurrency report
             merged_agents = dict(par_rep.get("agents") or {})
             merged_agents.update(sub_rep.get("agents") or {})
             par_rep["agents"] = merged_agents
+            par_rep["ok"] = all(bool(v.get("ok")) for v in merged_agents.values())
+            if par_rep.get("report_path"):
+                _write_json(par_rep["report_path"], par_rep)
             master_res = assemble_master_dossier(
                 substrate.project_dir,
                 rev=rev,
@@ -913,6 +935,8 @@ def run_sovereign_dossier_studio(
                 vlm_provider=provider,
                 vlm_model=model,
                 max_visual_sheets_per_discipline=max_visual_sheets_per_discipline,
+                visual_target_disciplines=rebuild_discs,
+                previous_visual_audit=visual_audit,
                 vlm_critic_fn=vlm_critic_fn,
                 write_reports=True,
             )
@@ -933,7 +957,7 @@ def run_sovereign_dossier_studio(
                 best_disc_metrics[d] = max(best_disc_metrics.get(d, 0.0), comb_sc)
 
         if rolled_back_discs:
-            par_rep = run_parallel_dossier_agents(
+            rb_rep = run_parallel_dossier_agents(
                 substrate.project_dir,
                 rev=rev,
                 mode="full",
@@ -942,6 +966,12 @@ def run_sovereign_dossier_studio(
                 parallel=True,
                 use_sovereign_workspace=use_sovereign_workspace,
             )
+            merged_agents = dict(par_rep.get("agents") or {})
+            merged_agents.update(rb_rep.get("agents") or {})
+            par_rep["agents"] = merged_agents
+            par_rep["ok"] = all(bool(v.get("ok")) for v in merged_agents.values())
+            if par_rep.get("report_path"):
+                _write_json(par_rep["report_path"], par_rep)
             master_res = assemble_master_dossier(
                 substrate.project_dir,
                 rev=rev,
@@ -961,6 +991,8 @@ def run_sovereign_dossier_studio(
                 vlm_provider=provider,
                 vlm_model=model,
                 max_visual_sheets_per_discipline=max_visual_sheets_per_discipline,
+                visual_target_disciplines=rolled_back_discs,
+                previous_visual_audit=visual_audit,
                 vlm_critic_fn=vlm_critic_fn,
                 write_reports=True,
             )

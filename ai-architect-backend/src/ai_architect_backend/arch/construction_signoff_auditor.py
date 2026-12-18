@@ -629,6 +629,20 @@ def audit_boq_and_blockers(project_dir: str, rev: str = "rev1") -> dict[str, Any
 
     cov = est_doc.get("coverage") or {}
     m2 = est_doc.get("mode_2_detailed_boq_summary") or {}
+    seen_hold_codes = {str(h.get("work_code") or h.get("code") or "") for h in engineer_holds if isinstance(h, dict)}
+    for mi in (m2.get("missing_or_unapproved_items") or []):
+        if not isinstance(mi, dict):
+            continue
+        wc = str(mi.get("work_code") or "").strip()
+        if wc and wc not in seen_hold_codes:
+            seen_hold_codes.add(wc)
+            engineer_holds.append({
+                "code": wc,
+                "work_code": wc,
+                "severity": "HOLD",
+                "field": "rebar_bbs_approved" if "REBAR" in wc else "foundation_piling_approved",
+                "message": str(mi.get("description") or f"Hạng mục {wc} chờ Kỹ sư ký duyệt (Null != 0)."),
+            })
     pricebook_status = str(est_doc.get("pricebook_status") or "DEMO")
     if pricebook_status.upper() == "DEMO":
         engineer_holds.append({

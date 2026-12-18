@@ -327,22 +327,34 @@ def _can_invoke_live_vlm(provider: str, model: str) -> tuple[bool, str, str, str
 def _build_vlm_sheet_audit_prompt(
     audited_sheets: list[dict[str, Any]],
     contact_sheet_path: str,
+    *,
+    contact_sheet_only: bool = True,
 ) -> str:
-    img_lines = [f"- Contact Sheet: `{contact_sheet_path}`"]
-    for sh in audited_sheets:
-        img_lines.append(
-            f"- [{sh['discipline']}] `{sh['sheet_code']}` ({sh.get('title', '')}): `{sh['png_path']}`"
+    if contact_sheet_only and contact_sheet_path and os.path.isfile(contact_sheet_path):
+        manifest_lines = [
+            f"- Ô {idx + 1}: [{sh['discipline']}] {sh['sheet_code']} ({sh.get('title', '')})"
+            for idx, sh in enumerate(audited_sheets)
+        ]
+        imgs_block = (
+            f"Ảnh tổng hợp Contact Sheet (gồm {len(audited_sheets)} bản vẽ xếp lưới 2 cột):\n"
+            f"- `{contact_sheet_path}`\n\n"
+            "Danh mục các ô trên ảnh:\n" + "\n".join(manifest_lines)
         )
-    imgs_block = "\n".join(img_lines)
+    else:
+        img_lines = [
+            f"- [{sh['discipline']}] {sh['sheet_code']} ({sh.get('title', '')}): `{sh['png_path']}`"
+            for sh in audited_sheets
+        ]
+        imgs_block = "Ảnh từng bản vẽ A3 cần soi:\n" + "\n".join(img_lines)
+
     return (
         "Bạn là Kiến trúc sư Chủ nhiệm QA (Role 7) thẩm tra trực quan các bản vẽ kỹ thuật A3 TCVN.\n"
-        "Hãy mở và quan sát thật kỹ từng ảnh bản vẽ A3 sau:\n"
         f"{imgs_block}\n\n"
         "Tiêu chí soi ảnh thực tế:\n"
         "1. Bố cục rõ ràng, không đè chữ/dim lên nét tường, thiết bị, bảng biểu hoặc mép khung.\n"
         "2. Tiếng Việt đọc rõ, không ký tự ô vuông lỗi font, không nội dung rỗng hay placeholder.\n"
         "3. Đầy đủ khung tên bên phải, số trang và ký hiệu bản vẽ.\n"
-        "4. Tỷ lệ và phân bố hình vẽ/bảng cân đối, sạch thương hiệu ngoài.\n\n"
+        "4. Chỉ gắn severity='critical' khi thực sự có lỗi chồng chữ, cắt mép, trắng trang, hoặc thiếu dữ liệu; góp ý nhẹ ghi severity='warning'.\n\n"
         "CHỈ TRẢ VỀ ĐÚNG 1 OBJECT JSON hợp lệ theo schema:\n"
         "{\n"
         '  "overall_visual_score": <số thực 0..100>,\n'
@@ -365,6 +377,9 @@ def run_vlm_dossier_visual_audit(
     model: str = "auto",
     max_sheets_per_discipline: int = 2,
     target_sheets: list[tuple[str, str]] | None = None,
+    target_disciplines: list[str] | tuple[str, ...] | None = None,
+    previous_visual_audit: dict[str, Any] | None = None,
+    contact_sheet_only_vlm: bool = True,
     plan_by_discipline: dict[str, list[dict[str, Any]]] | None = None,
     vlm_critic_fn: VlmCriticFn | None = None,
     dpi: int = 150,
@@ -384,8 +399,13 @@ def run_vlm_dossier_visual_audit(
             du = str(d).upper()
             explicit_by_disc.setdefault(du, []).append(str(sc))
         discs = [d for d in ("KT", "KC", "MEP", "DT") if d in explicit_by_disc]
+    elif target_disciplines:
+        want_d = {str(d).upper() for d in target_disciplines if str(d).upper() in ("KT", "KC", "MEP", "DT")}
+        discs = [d for d in ("KT", "KC", "MEP", "DT") if d in want_d] or ["KT", "KC", "MEP", "DT"]
     else:
         discs = ["KT", "KC", "MEP", "DT"]
+
+    incremental_mode = bool(target_disciplines and not target_sheets and isinstance(previous_visual_audit, dict))
 
     audited_sheets: list[dict[str, Any]] = []
     all_defects: list[dict[str, Any]] = []
@@ -474,7 +494,11 @@ def run_vlm_dossier_visual_audit(
             else:
                 vlm_prov_used = r_prov
                 vlm_model_used = r_mid
-                prompt = _build_vlm_sheet_audit_prompt(audited_sheets, contact_png)
+                prompt = _build_vlm_sheet_audit_prompt(
+                    audited_sheets,
+                    contact_png,
+                    contact_sheet_only=bool(contact_sheet_only_vlm and not incremental_mode and not target_sheets),
+                )
                 ok_v, out_v, _dt_v = gauntlet_visual_pilot._run_vlm_cli(
                     prompt,
                     provider=r_prov,
@@ -529,6 +553,36 @@ def run_vlm_dossier_visual_audit(
         visual_score_100 = pixel_overall
         final_per_disc = pixel_disc_avg
         mode_str = "pixel_qa_only"
+
+    # When incrementally re-auditing only edited disciplines, merge untouched disciplines from previous audit
+    if incremental_mode and isinstance(previous_visual_audit, dict):
+        edited_set = set(discs)
+        merged_sheets = [
+            s for s in (previous_visual_audit.get("audited_sheets") or [])
+            if str(s.get("discipline") or "").upper() not in edited_set
+        ] + audited_sheets
+        order_idx = {d: i for i, d in enumerate(("KT", "KC", "MEP", "DT"))}
+        merged_sheets.sort(key=lambda s: (order_idx.get(str(s.get("discipline") or "").upper(), 9), int(s.get("page_1based") or 0)))
+        audited_sheets = merged_sheets
+        if contact_png:
+            compose_contact_sheet(audited_sheets, contact_png)
+        prev_defects = [
+            d for d in (previous_visual_audit.get("defects") or [])
+            if str(d.get("discipline") or "").upper() not in edited_set
+        ]
+        all_defects = prev_defects + all_defects
+        merged_per_disc = dict(previous_visual_audit.get("per_discipline") or {})
+        merged_per_disc.update(final_per_disc)
+        final_per_disc = merged_per_disc
+        pixel_overall = round(
+            sum(float((s.get("pixel_qa") or {}).get("pixel_score_100") or 0.0) for s in audited_sheets) / max(1, len(audited_sheets)),
+            2,
+        )
+        if final_per_disc:
+            visual_score_100 = round(sum(float(v) for v in final_per_disc.values()) / len(final_per_disc), 2)
+        vlm_used = bool(vlm_used or previous_visual_audit.get("vlm_used"))
+        if vlm_used:
+            mode_str = "vlm_plus_pixel"
 
     crit_count = sum(1 for d in all_defects if d.get("severity") == "critical")
     audit = {

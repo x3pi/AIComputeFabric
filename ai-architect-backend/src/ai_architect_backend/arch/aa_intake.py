@@ -236,9 +236,17 @@ def seed_revision_from_params(project_dir: str, rev: str, payload: dict) -> dict
     est = estimate_project_cost(full_spec, qto)
     cost_dir = os.path.join(rdir, "cost")
     os.makedirs(cost_dir, exist_ok=True)
+    _write_json(os.path.join(cost_dir, "qto.json"), qto)
     _write_json(os.path.join(cost_dir, "areas.json"), qto.get("areas") or {})
     _write_json(os.path.join(cost_dir, "estimate.json"), est)
     _write_json(os.path.join(cost_dir, "quick_estimate.json"), est.get("mode_1_quick_contract_m2_reference") or {})
+
+    # Seed synced multi-storey 2D spatial layout contract (including stairs) for Role 7 parity
+    try:
+        from . import multimodal_bim_pipeline as mbp
+        mbp.ensure_spatial_layout_contract(project_dir, rev)
+    except Exception:
+        pass
 
     # Standalone GLB + exterior manifest
     aa_dir = os.path.join(rdir, "ai_architect")

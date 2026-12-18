@@ -284,6 +284,9 @@ def grade_dossier_package(
     vlm_provider: str = "auto",
     vlm_model: str = "auto",
     max_visual_sheets_per_discipline: int = 2,
+    contact_sheet_only_vlm: bool = True,
+    visual_target_disciplines: list[str] | tuple[str, ...] | None = None,
+    previous_visual_audit: dict[str, Any] | None = None,
     vlm_critic_fn: Any = None,
 ) -> dict[str, Any]:
     """Grade all 4 discipline PDFs + Master PDF + Cross-Discipline Parity on a 100-point scale."""
@@ -566,6 +569,9 @@ def grade_dossier_package(
             provider=vlm_provider,
             model=vlm_model,
             max_sheets_per_discipline=max_visual_sheets_per_discipline,
+            target_disciplines=visual_target_disciplines,
+            previous_visual_audit=previous_visual_audit,
+            contact_sheet_only_vlm=contact_sheet_only_vlm,
             plan_by_discipline=plans_by_disc,
             vlm_critic_fn=vlm_critic_fn,
         )
