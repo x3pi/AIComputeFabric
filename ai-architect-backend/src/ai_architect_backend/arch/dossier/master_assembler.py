@@ -663,7 +663,9 @@ def render_single_sheet(
             os.path.join(draw_dir, "Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf"),
             os.path.join(cost_dir, "Ho_So_Du_Toan_A3.pdf"),
         ]
-        if code_u.startswith(("KC-", "S1")):
+        if code_u.startswith(("KT-", "A1")):
+            cands.sort(key=lambda p: 0 if "Kien_Truc" in p else 1)
+        elif code_u.startswith(("KC-", "S1")):
             cands.sort(key=lambda p: 0 if "Ket_Cau" in p else 1)
         elif code_u.startswith(("ME-", "P-")):
             cands.sort(key=lambda p: 0 if "MEP" in p else 1)

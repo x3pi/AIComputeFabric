@@ -427,7 +427,7 @@ def _render_dt01_dashboard(
             "cell_colors": ({2: _sk.Palette.ACCENT_RED_BRIGHT} if has_null else {}),
         })
         if gval > 0:
-            chart_bars.append((gname[:26], pct, bar_colors[idx_g % len(bar_colors)]))
+            chart_bars.append((gname, pct, bar_colors[idx_g % len(bar_colors)]))
 
     wbs_rows.append({
         "cells": ["Σ", "TỔNG CỘNG HẠNG MỤC ĐÃ ĐỦ DỮ LIỆU (MODE 2)", _fmt_vnd(combined_total), "100.0%"],

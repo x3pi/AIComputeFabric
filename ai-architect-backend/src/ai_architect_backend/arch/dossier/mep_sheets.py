@@ -461,8 +461,8 @@ def _render_me04_03_elv_schematic(c, spec: dict[str, Any], f_reg: str, f_bld: st
         f_bld, 7.2, color_hex="#FFFFFF", region="work", clip_rect=b_clip, max_w=bw - 16.0, auto_shrink=True,
     )
 
-    # Bottom Rack 6U -> ONT -> Router -> PoE Switch
-    rack_x, rack_y = bx + 20.0, by + 22.0
+    # Bottom Rack 6U -> ONT -> Router -> PoE Switch + Outdoor Video Gate Station
+    rack_x, rack_y = bx + 18.0, by + 22.0
     c.setFillColor(colors.HexColor("#F0FDFA"))
     c.setStrokeColor(colors.HexColor("#0F766E"))
     c.rect(rack_x, rack_y, 260.0, 62.0, fill=1, stroke=1)
@@ -472,6 +472,16 @@ def _render_me04_03_elv_schematic(c, spec: dict[str, Any], f_reg: str, f_bld: st
         c.setFillColor(colors.white)
         c.rect(rack_x + dx_b, rack_y + 10.0, 74.0, 26.0, fill=1, stroke=1)
         _sk.draw_centred_text(c, rack_x + dx_b + 37.0, rack_y + 20.0, b_lbl, f_bld, 5.2, color_hex="#0F172A", region="work", clip_rect=b_clip)
+
+    gate_x = rack_x + 292.0
+    c.setFillColor(colors.HexColor("#FFF7ED"))
+    c.setStrokeColor(colors.HexColor("#EA580C"))
+    c.rect(gate_x, rack_y + 6.0, 140.0, 38.0, fill=1, stroke=1)
+    _sk.draw_centred_text(c, gate_x + 70.0, rack_y + 27.0, "CHUÔNG CỔNG IP65", f_bld, 5.3, color_hex="#9A3412", region="work", clip_rect=b_clip)
+    _sk.draw_centred_text(c, gate_x + 70.0, rack_y + 14.0, "Camera + Khóa từ cổng", f_reg, 4.8, color_hex="#9A3412", region="work", clip_rect=b_clip)
+    c.setStrokeColor(colors.HexColor("#EA580C"))
+    c.setLineWidth(1.1)
+    c.line(rack_x + 248.0, rack_y + 23.0, gate_x, rack_y + 23.0)
 
     riser_x = rack_x + 211.0
     n_st = max(1, len(storeys))
@@ -494,34 +504,91 @@ def _render_me04_03_elv_schematic(c, spec: dict[str, Any], f_reg: str, f_bld: st
 
         c.setStrokeColor(colors.HexColor("#0284C7"))
         c.setLineWidth(1.2)
-        c.line(riser_x, cy_n, riser_x + 40.0, cy_n)
-        for ei, el_lbl in enumerate(("WI-FI 6 AP", "CAMERA IP", "LAN RJ45")):
-            ex = riser_x + 42.0 + ei * 94.0
-            c.setFillColor(colors.HexColor("#E0F2FE"))
-            c.setStrokeColor(colors.HexColor("#0284C7"))
-            c.rect(ex, cy_n - 12.0, 82.0, 24.0, fill=1, stroke=1)
-            _sk.draw_centred_text(c, ex + 41.0, cy_n - 3.0, el_lbl, f_bld, 5.4, color_hex="#0369A1", region="work", clip_rect=b_clip)
-            if ei < 2:
-                c.line(ex + 82.0, cy_n, ex + 94.0, cy_n)
+        c.line(riser_x, cy_n, riser_x + 24.0, cy_n)
+        nodes = ("WI-FI 6 AP", "CAMERA IP", "LAN RJ45", "CHUÔNG HÌNH")
+        for ei, el_lbl in enumerate(nodes):
+            ex = riser_x + 26.0 + ei * 80.0
+            is_ic = el_lbl == "CHUÔNG HÌNH"
+            c.setFillColor(colors.HexColor("#FFF7ED" if is_ic else "#E0F2FE"))
+            c.setStrokeColor(colors.HexColor("#EA580C" if is_ic else "#0284C7"))
+            c.rect(ex, cy_n - 12.0, 72.0, 24.0, fill=1, stroke=1)
+            _sk.draw_centred_text(
+                c, ex + 36.0, cy_n - 3.0, el_lbl, f_bld, 5.1,
+                color_hex="#9A3412" if is_ic else "#0369A1", region="work", clip_rect=b_clip,
+            )
+            if ei < len(nodes) - 1:
+                c.setStrokeColor(colors.HexColor("#0284C7"))
+                c.line(ex + 72.0, cy_n, ex + 80.0, cy_n)
 
     rx = bx + bw + 12.0
     rw = _sk.WORK_X1 - rx
+    wifi_cnt = int(elv.get("wifi_count") or len(storeys))
+    cctv_cnt = int(elv.get("cctv_count") or max(3, len(storeys)))
+    lan_cnt = int(elv.get("lan_count") or len(storeys) * 2)
+    intercom_screens = int(elv.get("intercom_screens") or len(storeys))
+
+    _sk.draw_text(
+        c, rx, _sk.WORK_Y1 - 10.0, "2. KHỐI LƯỢNG THIẾT BỊ ĐIỆN NHẸ (ELV)",
+        f_bld, 6.4, color_hex=_sk.Palette.ACCENT_BLUE, region="work", clip_rect=(rx, _sk.WORK_Y0, _sk.WORK_X1, _sk.WORK_Y1),
+    )
     tbl = _sk.VectorTable(
         [
-            _sk.TableColumn("Thiết bị / Vật tư Điện nhẹ", rw - 95.0, "left"),
+            _sk.TableColumn("Thiết bị / Vật tư Điện nhẹ", rw - 90.0, "left"),
             _sk.TableColumn("ĐV", 36.0, "center"),
-            _sk.TableColumn("SL", 59.0, "right"),
+            _sk.TableColumn("SL", 54.0, "right"),
         ],
-        font_reg=f_reg, font_bld=f_bld, font_size=5.8, row_pad_y=2.6, max_lines_per_cell=2,
+        font_reg=f_reg, font_bld=f_bld, font_size=5.7, row_pad_y=2.4, max_lines_per_cell=2,
     )
     rows = [
-        {"cells": ["Tủ Rack 6U + Switch PoE 16 Port + NVR", "bộ", "1"]},
-        {"cells": ["Bộ phát Wi-Fi 6 ốp trần PoE", "bộ", str(int(elv.get("wifi_count") or len(storeys)))]},
-        {"cells": ["Camera IP PoE 4MP trong/ngoài nhà", "cái", str(int(elv.get("cctv_count") or max(3, len(storeys))))]},
-        {"cells": ["Ổ cắm mạng RJ45 Cat6 đôi âm tường", "bộ", str(int(elv.get("lan_count") or len(storeys) * 2))]},
-        {"cells": ["Cáp mạng UTP Cat6 + Ống gen PVC D20", "m", f"{float(elv.get('total_cat6_m') or 60.0):.1f}"]},
+        {"cells": ["Tủ Rack 6U + Switch PoE 16 Port + NVR + UPS 1kVA", "bộ", "1"]},
+        {"cells": ["Bộ phát Wi-Fi 6 ốp trần PoE", "bộ", str(wifi_cnt)]},
+        {"cells": ["Camera IP PoE 4MP trong/ngoài nhà", "cái", str(cctv_cnt)]},
+        {"cells": ["Ổ cắm mạng RJ45 Cat6 đôi âm tường", "bộ", str(lan_cnt)]},
+        {"cells": ["Bộ Chuông hình Video Intercom IP (1 cổng + màn hình)", "bộ", f"1+{intercom_screens}"]},
+        {"cells": ["Cáp mạng UTP Cat6 + Ống gen cứng PVC D20", "m", f"{float(elv.get('total_cat6_m') or 60.0):.1f}"]},
     ]
-    tbl.draw_rows_fit(c, rx, _sk.WORK_Y1 - 6.0, _sk.WORK_Y0 + 18.0, rows)
+    y_after_t1, _ = tbl.draw_rows_fit(c, rx, _sk.WORK_Y1 - 18.0, _sk.WORK_Y0 + 180.0, rows)
+
+    # Right middle: Port allocation & mounting height table
+    _sk.draw_text(
+        c, rx, y_after_t1 - 14.0, "3. PHÂN BỔ CỔNG SWITCH POE & CAO ĐỘ LẮP ĐẶT",
+        f_bld, 6.2, color_hex=_sk.Palette.ACCENT_BLUE, region="work", clip_rect=(rx, _sk.WORK_Y0, _sk.WORK_X1, y_after_t1), max_w=rw, auto_shrink=True,
+    )
+    port_tbl = _sk.VectorTable(
+        [
+            _sk.TableColumn("Nhánh ELV", rw * 0.42, "left"),
+            _sk.TableColumn("Cổng / Cáp", rw * 0.34, "left"),
+            _sk.TableColumn("Cao độ", rw * 0.24, "right"),
+        ],
+        font_reg=f_reg, font_bld=f_bld, font_size=5.4, row_pad_y=2.2, max_lines_per_cell=1,
+    )
+    y_after_t2, _ = port_tbl.draw_rows_fit(c, rx, y_after_t1 - 22.0, _sk.WORK_Y0 + 115.0, [
+        {"cells": ["Wi-Fi 6 AP", f"Port 1–{wifi_cnt} (PoE+)", "Ốp trần"]},
+        {"cells": ["Camera IP", f"Port {wifi_cnt + 1}–{wifi_cnt + cctv_cnt} (PoE)", "h=+2600"]},
+        {"cells": ["Chuông hình IP", f"Port {wifi_cnt + cctv_cnt + 1}–{wifi_cnt + cctv_cnt + 1 + intercom_screens} (PoE)", "h=+1450"]},
+        {"cells": ["Ổ cắm LAN RJ45", "Cáp Cat6 UTP riêng", "h=+350"]},
+    ])
+
+    # Lower right box: ELV installation & shielding rules
+    note_top = y_after_t2 - 12.0
+    note_bot = _sk.WORK_Y0 + 12.0
+    if note_top - note_bot >= 54.0:
+        nclip = (rx, note_bot, _sk.WORK_X1, note_top)
+        c.setFillColor(colors.HexColor("#F8FAFC"))
+        c.setStrokeColor(colors.HexColor("#94A3B8"))
+        c.rect(rx, note_bot, rw, note_top - note_bot, fill=1, stroke=1)
+        _sk.draw_text(c, rx + 7.0, note_top - 13.0, "4. QUY CÁCH THI CÔNG & NGHIỆM THU ĐIỆN NHẸ", f_bld, 6.2, color_hex="#0F766E", region="work", clip_rect=nclip, max_w=rw - 14.0, auto_shrink=True)
+        ny = note_top - 26.0
+        for nt in (
+            "• Tuyến cáp Cat6 đi độc lập trong ống PVC D20, cách ống điện lực >= 200mm.",
+            "• Cấp nguồn dự phòng UPS tại Tủ Rack 6U cho Modem, Switch PoE & Chuông hình.",
+            "• Kiểm tra thông mạch, đo suy hao Cat6 và thử liên lạc Chuông cổng - Tầng trước bàn giao.",
+        ):
+            for wl in _sk.wrap_text_exact(nt, f_reg, 5.4, rw - 16.0, max_lines=2):
+                if ny < note_bot + 6.0:
+                    break
+                _sk.draw_text(c, rx + 7.0, ny, wl, f_reg, 5.4, color_hex="#0F172A", region="work", clip_rect=nclip)
+                ny -= 10.5
     c.showPage()
     return code
 

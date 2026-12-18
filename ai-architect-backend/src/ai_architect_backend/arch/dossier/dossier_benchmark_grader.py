@@ -495,11 +495,32 @@ def grade_dossier_package(
             findings.append(f"[PARITY] Chưa đạt: {nm}")
     parity_pts = round(7.0 * (passed_parity / max(1, len(parity_checks))), 2)
 
-    # Cold-start < 2.0s single-sheet SLA check across 4 disciplines (3.0 pts)
+    # Cold-start < 2.0s single-sheet SLA check across 4 disciplines (3.0 pts), picked dynamically from plans
     cold_details: list[dict[str, Any]] = []
     if run_cold_sla_check:
+        sla_codes: list[str] = []
+        pref_kinds = {
+            "KT": ("PLAN_COLOR", "LEGEND_SYMBOLS", "SITE_PLAN", "ARCH"),
+            "KC": ("FOUND_PLAN", "COL_PLAN", "FLOOR_FRAMING", "SUMMARY_DASHBOARD"),
+            "MEP": ("E_RISER", "E_ELV_SCHEMATIC", "P_WC_DETAIL", "E_POWER_PLAN"),
+            "DT": ("DT_SUMMARY_DASHBOARD", "DT_DETAILED_BOQ", "DT_COVER_TOC"),
+        }
+        for d_k in ("KT", "KC", "MEP", "DT"):
+            items = plans_by_disc.get(d_k) or []
+            picked = ""
+            for pk in pref_kinds[d_k]:
+                hit = next((str(x.get("code") or "") for x in items if isinstance(x, dict) and x.get("kind") == pk and x.get("code")), "")
+                if hit:
+                    picked = hit
+                    break
+            if not picked and len(items) > 1 and isinstance(items[1], dict) and items[1].get("code"):
+                picked = str(items[1]["code"])
+            elif not picked and items and isinstance(items[0], dict) and items[0].get("code"):
+                picked = str(items[0]["code"])
+            if picked:
+                sla_codes.append(picked)
         with tempfile.TemporaryDirectory(prefix="dossier_cold_sla_") as cold_tmp:
-            for sc_code in ("KT-02", "KC-04", "ME-01-04", "DT-01"):
+            for sc_code in sla_codes:
                 out_p = os.path.join(cold_tmp, f"{sc_code}.pdf")
                 sr = render_single_sheet(pdir, rev, sc_code, out_pdf=out_p, render_png=False)
                 p_chk = _inspect_pdf_on_disk(out_p)
@@ -592,6 +613,19 @@ def grade_dossier_package(
         scorecard["visual_audit"] = vis_audit
         scorecard["visual_score_100"] = vis_score
         scorecard["combined_score_100"] = round(0.80 * score_100 + 0.20 * vis_score, 2)
+    else:
+        # Preserve fresh on-disk visual audit (e.g., when Role 7 / handover re-runs grader without re-invoking VLM)
+        vis_json_p = os.path.join(draw_dir, "dossier_visual_audit.json")
+        cached_vis = _load_json_safe(vis_json_p)
+        if isinstance(cached_vis, dict) and cached_vis.get("visual_score_100") is not None:
+            latest_pdf_mtime = max(
+                [float(pdf_infos[d].get("mtime") or 0.0) for d in ("KT", "KC", "MEP", "DT") if pdf_infos[d].get("exists")] + [0.0]
+            )
+            if os.path.getmtime(vis_json_p) >= latest_pdf_mtime - 2.0:
+                vis_score = float(cached_vis.get("visual_score_100") or 0.0)
+                scorecard["visual_audit"] = cached_vis
+                scorecard["visual_score_100"] = vis_score
+                scorecard["combined_score_100"] = round(0.80 * score_100 + 0.20 * vis_score, 2)
 
     if write_reports:
         json_path = os.path.join(draw_dir, "dossier_quality_scorecard.json")

@@ -1081,7 +1081,7 @@ def _render_kc03_frame_3d(c, spec: dict[str, Any], f_reg: str, f_bld: str, rev_d
 def _render_kc04_found_plan(c, spec: dict[str, Any], sdet: dict[str, Any], f_reg: str, f_bld: str) -> None:
     _, _, W, D = _extract_axes_mm(spec)
     top_y = _sk.WORK_Y1 - 24.0
-    plan_bot_y = _sk.WORK_Y0 + 230.0
+    plan_bot_y = _sk.WORK_Y0 + 246.0
 
     xform = _make_oriented_struct_plan_transform(W, D, _sk.WORK_X0, plan_bot_y, _sk.WORK_W, top_y - plan_bot_y)
     placer = _sk.SmartTagPlacer((_sk.WORK_X0, plan_bot_y, _sk.WORK_X1, top_y))
@@ -1158,7 +1158,7 @@ def _render_kc04_found_plan(c, spec: dict[str, Any], sdet: dict[str, Any], f_reg
     _sk.draw_view_header(c, xform["ox"] + xform["draw_w"] * 0.5, plan_bot_y + 12.0, "MẶT BẰNG ĐỊNH VỊ MÓNG, CỔ CỘT & ĐÀ KIỀNG", "1 : 75", f_bld, f_reg=f_reg)
 
     # Bottom Strip (3 Panels): Footing Table, Tie-Beam Table, Foundation Notes
-    yb_top = plan_bot_y - 12.0
+    yb_top = plan_bot_y - 28.0
     w_t1, w_t2 = 395.0, 295.0
     x_t2 = _sk.WORK_X0 + w_t1 + 10.0
     x_t3 = x_t2 + w_t2 + 10.0
@@ -1351,7 +1351,7 @@ def _draw_col_section_true_aspect(
 def _render_col_plan(c, spec: dict[str, Any], sdet: dict[str, Any], f_reg: str, f_bld: str) -> None:
     _, _, W, D = _extract_axes_mm(spec)
     top_y = _sk.WORK_Y1 - 24.0
-    plan_bot_y = _sk.WORK_Y0 + 230.0
+    plan_bot_y = _sk.WORK_Y0 + 246.0
     xform = _make_oriented_struct_plan_transform(W, D, _sk.WORK_X0, plan_bot_y, _sk.WORK_W, top_y - plan_bot_y)
     placer = _sk.SmartTagPlacer((_sk.WORK_X0, plan_bot_y, _sk.WORK_X1, top_y))
     _draw_f1_wall_underlay(c, spec, xform, "F1")
@@ -1641,7 +1641,7 @@ def _render_floor_slab_rebar(c, spec: dict[str, Any], sdet: dict[str, Any], item
     slab_sid, wall_sid = lv["slab_storey_id"], lv["wall_storey_id"]
     _, _, W, D = _extract_axes_mm(spec)
     top_y = _sk.WORK_Y1 - 24.0
-    plan_bot_y = _sk.WORK_Y0 + 230.0
+    plan_bot_y = _sk.WORK_Y0 + 246.0
 
     xform = _make_oriented_struct_plan_transform(W, D, _sk.WORK_X0, plan_bot_y, _sk.WORK_W, top_y - plan_bot_y)
     placer = _sk.SmartTagPlacer((_sk.WORK_X0, plan_bot_y, _sk.WORK_X1, top_y))

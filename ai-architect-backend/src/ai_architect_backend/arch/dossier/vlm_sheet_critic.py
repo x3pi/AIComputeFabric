@@ -23,15 +23,15 @@ from .dossier_standard import DISCIPLINE_SPECS
 from .master_assembler import _extract_sheet_code_and_title
 
 KEY_SHEET_KINDS_BY_DISC: dict[str, tuple[str, ...]] = {
-    "KT": ("ARCH", "ELEV", "SECT", "COVER"),
-    "KC": ("FOUNDATION", "COLUMN_PLAN", "BEAM_DETAIL", "BBS", "SLAB_PLAN", "COVER"),
-    "MEP": ("E_RISER", "E_POWER", "E_LIGHTING", "P_WC_DETAIL", "P_WATER_PLAN", "M_PLAN", "COVER"),
-    "DT": ("BOQ_SUMMARY", "BOQ_M2", "BOQ_M3", "BOQ_COVER"),
+    "KT": ("PLAN_COLOR", "ARCH", "ELEV", "SECTION", "LEGEND_SYMBOLS", "COVER_TOC"),
+    "KC": ("FOUND_PLAN", "BEAM_DETAIL", "COL_PLAN", "BBS_PAGE", "FLOOR_FRAMING", "SUMMARY_DASHBOARD"),
+    "MEP": ("E_RISER", "E_ELV_SCHEMATIC", "P_WC_DETAIL", "E_POWER_PLAN", "P_DRAIN_PLAN", "M_PLAN", "E_COVER"),
+    "DT": ("DT_SUMMARY_DASHBOARD", "DT_DETAILED_BOQ", "DT_PRINCIPAL_MATERIALS", "DT_COVER_TOC"),
 }
 
 PREFERRED_CODES_BY_DISC: dict[str, tuple[str, ...]] = {
-    "KT": ("KT-02", "KT-06", "KT-08", "KT-01"),
-    "KC": ("KC-01", "KC-04", "KC-10", "KC-00"),
+    "KT": ("KT-06", "KT-02", "KT-08", "KT-01"),
+    "KC": ("KC-04", "KC-01", "KC-10", "KC-00"),
     "MEP": ("ME-01-03", "ME-04-03", "P-06-02", "ME-01-04"),
     "DT": ("DT-01", "DT-02", "DT-03", "DT-00"),
 }
@@ -268,18 +268,18 @@ def _pick_representative_pages(
         if selected:
             return selected[: max(1, max_sheets)]
 
-    for pref_code in PREFERRED_CODES_BY_DISC.get(disc, ()):
-        for idx, code, title, _kind in pages_meta:
-            if code.upper() == pref_code.upper() and idx not in seen_pages:
+    for pref_kind in KEY_SHEET_KINDS_BY_DISC.get(disc, ()):
+        for idx, code, title, kind in pages_meta:
+            if kind == pref_kind and idx not in seen_pages:
                 seen_pages.add(idx)
                 selected.append((idx, code, title))
                 break
         if len(selected) >= max_sheets:
             return selected
 
-    for pref_kind in KEY_SHEET_KINDS_BY_DISC.get(disc, ()):
-        for idx, code, title, kind in pages_meta:
-            if kind == pref_kind and idx not in seen_pages:
+    for pref_code in PREFERRED_CODES_BY_DISC.get(disc, ()):
+        for idx, code, title, _kind in pages_meta:
+            if code.upper() == pref_code.upper() and idx not in seen_pages:
                 seen_pages.add(idx)
                 selected.append((idx, code, title))
                 break

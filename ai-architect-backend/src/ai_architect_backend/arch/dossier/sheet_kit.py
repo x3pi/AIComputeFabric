@@ -1641,7 +1641,7 @@ class HorizontalBarChart:
         n = len(bars)
         step_y = min(20.0, avail_h / max(1, n))
         bar_h = max(7.0, step_y * 0.58)
-        lbl_w = min(130.0, w * 0.36)
+        lbl_w = min(176.0, w * 0.44)
         val_w = 46.0
         track_w = max(40.0, w - lbl_w - val_w - 18.0)
 

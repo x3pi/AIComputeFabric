@@ -370,6 +370,79 @@ def build_kt_dossier(substrate, context=None):
             self.assertIn("FOUNDATION_PILING_UNSPECIFIED", hold_codes)
             self.assertTrue(boq_aud["null_discipline_intact"])
 
+    def test_multi_typology_anti_hardcode_1f_garden_and_3f_villa_pass_all_gates(self):
+        from pypdf import PdfReader
+        from ai_architect_backend.arch import construction_signoff_auditor
+
+        typologies = [
+            (
+                "1F Garden House (Mái Thái)",
+                {
+                    "name": "Nhà vườn 1 tầng Mái Thái Anti-Hardcode",
+                    "houseType": "nha-vuon",
+                    "landWidth": 10.0,
+                    "landLength": 14.0,
+                    "floors": 1,
+                    "bedrooms": 2,
+                    "roofType": "Mái Thái",
+                },
+                True,
+            ),
+            (
+                "3F Villa (Mái tôn khung thép)",
+                {
+                    "name": "Biệt thự 3 tầng Khung thép Anti-Hardcode",
+                    "houseType": "biet-thu",
+                    "landWidth": 8.0,
+                    "landLength": 16.0,
+                    "floors": 3,
+                    "bedrooms": 4,
+                    "roofType": "Mái tôn khung thép",
+                },
+                False,
+            ),
+        ]
+        for label, payload, check_role7 in typologies:
+            with self.subTest(typology=label), tempfile.TemporaryDirectory() as tmp:
+                pdir = aa_intake.create_project_intake(tmp, payload)["projectDir"]
+                res = run_sovereign_dossier_studio(
+                    pdir,
+                    "rev1",
+                    execution_mode="deterministic",
+                    run_cold_sla_check=True,
+                )
+                self.assertTrue(res["ok"], f"{label} studio failed: {res}")
+                sc = res["scorecard"]
+                self.assertEqual(sc["hard_failures"], [], f"{label} hard failures: {sc['hard_failures']}")
+                self.assertEqual(sc["verdict"], "PASS_EXCELLENT", f"{label} verdict={sc}")
+                self.assertGreaterEqual(sc["score_100"], 95.0, f"{label} score={sc['score_100']}")
+
+                va = run_vlm_dossier_visual_audit(pdir, "rev1", enable_vlm=False, max_sheets_per_discipline=2)
+                self.assertGreaterEqual(va["pixel_score_100"], 95.0, f"{label} pixel score: {va}")
+                self.assertEqual(va["critical_defect_count"], 0, f"{label} pixel critical defects: {va['defects']}")
+
+                # Verify all 4 VLM-identified root-cause improvements dynamically across any typology
+                rdir = E.rev_dir(pdir, "rev1")
+                kt_txt = "\n".join((p.extract_text() or "") for p in PdfReader(os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf")).pages)
+                mep_txt = "\n".join((p.extract_text() or "") for p in PdfReader(os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf")).pages)
+                dt_txt = "\n".join((p.extract_text() or "") for p in PdfReader(os.path.join(rdir, "drawings", "Ho_So_Du_Toan_A3.pdf")).pages)
+                self.assertIn("CHÚ GIẢI MÀU CÔNG NĂNG", kt_txt.upper(), f"{label} missing KT-06 color legend")
+                self.assertIn("THỐNG KÊ DIỆN TÍCH CÔNG NĂNG", kt_txt.upper(), f"{label} missing KT-06 room area table")
+                self.assertIn("CHUÔNG CỔNG IP65", mep_txt.upper(), f"{label} missing ME-04-03 gate intercom")
+                self.assertIn("PHÂN BỔ CỔNG SWITCH POE", mep_txt.upper(), f"{label} missing ME-04-03 PoE port table")
+                self.assertNotIn("F. Sơn bả & Trần - Cầu tha\n", dt_txt, f"{label} still truncating chart label mid-word")
+
+                if check_role7:
+                    autofix = construction_signoff_auditor.autofix_handover_blockers(pdir, "rev1", rebuild_zip=True)
+                    audit = autofix["audit"]
+                    self.assertEqual(audit["verdict"], "READY_FOR_ENGINEER_SIGN_OFF", f"{label} Role7: {audit}")
+                    self.assertGreaterEqual(audit["readiness_score_100"], 95.0)
+                    # Role 7 handover must also preserve fresh visual audit on scorecard
+                    sc_after_p = os.path.join(rdir, "drawings", "dossier_quality_scorecard.json")
+                    with open(sc_after_p, encoding="utf-8") as sf:
+                        sc_after = json.load(sf)
+                    self.assertIn("visual_score_100", sc_after)
+
 
 if __name__ == "__main__":
     unittest.main()

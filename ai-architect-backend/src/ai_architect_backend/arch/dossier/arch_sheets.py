@@ -1942,31 +1942,141 @@ def render_single_arch_sheet_item(
             _sk.draw_view_header(c, _sk.WORK_X0 + _sk.WORK_W * 0.5, _sk.WORK_Y0 + 24.0, str(item["title"]), "Trục đo 3D", f_bld, f_reg=f_reg)
         elif kind == "PLAN_COLOR":
             occ = _occupied_storeys(spec)[:3]
-            cw = (_sk.WORK_W - max(0, len(occ) - 1) * 12.0) / max(1, len(occ))
+            all_spaces = [sp for sp in (spec.get("spaces") or []) if isinstance(sp, dict)]
+            legend_w = 228.0
+            plans_w = _sk.WORK_W - legend_w - 10.0
+            cw = (plans_w - max(0, len(occ) - 1) * 10.0) / max(1, len(occ))
+
+            def _color_meta(sp_kind: str) -> tuple[str, str]:
+                k = str(sp_kind or "").lower()
+                if any(x in k for x in ("wc", "bath", "toilet")):
+                    return ("Khu vệ sinh (WC)", "#DBEAFE")
+                if "kitchen" in k:
+                    return ("Bếp & Phòng ăn", "#DCFCE7")
+                if any(x in k for x in ("living", "dining")):
+                    return ("Phòng khách / SHC", "#FEF3C7")
+                if "bed" in k or "study" in k:
+                    return ("Phòng ngủ / Làm việc", "#EDE9FE")
+                if any(x in k for x in ("stair", "hall", "corridor", "lobby")):
+                    return ("Giao thông & Cầu thang", "#F1F5F9")
+                if any(x in k for x in ("balcony", "porch", "terrace", "yard", "court", "garage")):
+                    return ("Sân / Ban công / Sảnh", "#FFEDD5")
+                return ("Không gian phụ trợ", "#FEF9C3")
+
+            used_legend: dict[str, str] = {}
+            area_rows: list[dict[str, Any]] = []
+            total_color_m2 = 0.0
+
             for i, st in enumerate(occ):
-                sid = st.get("id", "F1")
-                vx = _sk.WORK_X0 + i * (cw + 12.0)
+                sid = str(st.get("id") or f"F{i + 1}")
+                vx = _sk.WORK_X0 + i * (cw + 10.0)
+                st_spaces = [sp for sp in all_spaces if sp.get("storey_id") == sid and sp.get("rect_mm")]
+                st_m2 = sum(
+                    float(sp.get("area_m2") or (float(sp["rect_mm"][2]) * float(sp["rect_mm"][3]) / 1e6))
+                    for sp in st_spaces
+                )
                 v_info = _rb.get_or_render_view(spec, f"plan_color_{sid}", rev_dir=rev_dir)
                 if v_info["mode"] == "png" and v_info["png_path"]:
                     _rb.draw_view_in_box(c, spec, f"plan_color_{sid}", vx, _sk.WORK_Y0 + 36.0, cw, _sk.WORK_H - 42.0, f_reg, f_bld, rev_dir=rev_dir)
-                    _sk.draw_view_header(c, vx + cw * 0.5, _sk.WORK_Y0 + 24.0, str(st.get("name_vi") or sid), "Phối màu 3D", f_bld, f_reg=f_reg)
+                    _sk.draw_view_header(c, vx + cw * 0.5, _sk.WORK_Y0 + 24.0, f"{st.get('name_vi') or sid} ({st_m2:.1f} m²)", "Phối màu 3D", f_bld, f_reg=f_reg)
                     continue
+
                 c.setFillColor(colors.white)
                 c.setStrokeColor(colors.HexColor("#94A3B8"))
-                c.rect(vx, _sk.WORK_Y0 + 22.0, cw, _sk.WORK_H - 26.0, fill=1, stroke=1)
+                c.rect(vx, _sk.WORK_Y0 + 24.0, cw, _sk.WORK_H - 28.0, fill=1, stroke=1)
+                hdr_h = 18.0
+                c.setFillColor(colors.HexColor("#1E293B"))
+                c.rect(vx, _sk.WORK_Y1 - 4.0 - hdr_h, cw, hdr_h, fill=1, stroke=0)
+                elev_m = float(st.get("elevation_mm") or 0.0) / 1000.0
+                st_title = str(st.get("name_vi") or st.get("name") or sid)
+                _sk.draw_centred_text(
+                    c, vx + cw * 0.5, _sk.WORK_Y1 - 15.5,
+                    f"{st_title} ({sid}) · Cốt {elev_m:+.2f}m · {st_m2:.1f} m²",
+                    f_bld, 6.2, color_hex="#FFFFFF", region="work",
+                    clip_rect=(vx, _sk.WORK_Y1 - 4.0 - hdr_h, vx + cw, _sk.WORK_Y1 - 4.0), max_w=cw - 10.0, auto_shrink=True,
+                )
+
                 site = spec.get("site") or {}
                 W, D = float(site.get("width_mm") or 5200.0), float(site.get("depth_mm") or 16000.0)
-                pt_fn, _, _, sc = _plan_xform(W, D, vx, _sk.WORK_Y0 + 36.0, cw, _sk.WORK_H - 60.0, pad=18.0)
-                for sp in spec.get("spaces") or []:
-                    if sp.get("storey_id") == sid and sp.get("rect_mm"):
-                        x0, y0, sw, sd = [float(v) for v in sp["rect_mm"]]
-                        q0, q1 = pt_fn(x0, y0), pt_fn(x0 + sw, y0 + sd)
-                        col_hex = "#DBEAFE" if "wc" in str(sp.get("kind", "")).lower() else ("#DCFCE7" if "kitchen" in str(sp.get("kind", "")).lower() else "#FEF9C3")
-                        c.setFillColor(colors.HexColor(col_hex))
-                        c.setStrokeColor(colors.HexColor("#64748B"))
-                        c.rect(q0[0], q0[1], q1[0] - q0[0], q1[1] - q0[1], fill=1, stroke=1)
+                pt_fn, _, _, sc = _plan_xform(W, D, vx, _sk.WORK_Y0 + 34.0, cw, _sk.WORK_H - 64.0, pad=16.0)
+                room_labels: list[tuple[float, float, float, float, str, float, str]] = []
+                for sp in st_spaces:
+                    x0, y0, sw, sd = [float(v) for v in sp["rect_mm"]]
+                    q0, q1 = pt_fn(x0, y0), pt_fn(x0 + sw, y0 + sd)
+                    rx0, rx1 = min(q0[0], q1[0]), max(q0[0], q1[0])
+                    ry0, ry1 = min(q0[1], q1[1]), max(q0[1], q1[1])
+                    lbl_group, col_hex = _color_meta(str(sp.get("kind") or ""))
+                    used_legend.setdefault(lbl_group, col_hex)
+                    c.setFillColor(colors.HexColor(col_hex))
+                    c.setStrokeColor(colors.HexColor("#64748B"))
+                    c.rect(rx0, ry0, rx1 - rx0, ry1 - ry0, fill=1, stroke=1)
+
+                    rm_name = str(sp.get("name_vi") or sp.get("name") or sp.get("id") or "")
+                    rm_m2 = float(sp.get("area_m2") or (sw * sd / 1e6))
+                    total_color_m2 += rm_m2
+                    area_rows.append({"cells": [sid, rm_name, f"{rm_m2:.1f}"]})
+                    room_labels.append((rx0, ry0, rx1, ry1, rm_name, rm_m2, col_hex))
+
                 _draw_storey_shell(c, spec, sid, pt_fn, sc)
-                _sk.draw_view_header(c, vx + cw * 0.5, _sk.WORK_Y0 + 24.0, str(st.get("name_vi") or sid), "Phối màu", f_bld, f_reg=f_reg)
+                for rx0, ry0, rx1, ry1, rm_name, rm_m2, col_hex in room_labels:
+                    bw_pt, bh_pt = rx1 - rx0, ry1 - ry0
+                    if bw_pt >= 24.0 and bh_pt >= 16.0:
+                        rclip = (rx0 + 1.5, ry0 + 1.5, rx1 - 1.5, ry1 - 1.5)
+                        cx_r, cy_r = 0.5 * (rx0 + rx1), 0.5 * (ry0 + ry1)
+                        # Draw crisp pastel halo pill above stair treads / wall geometry so labels stay readable
+                        c.saveState()
+                        c.setFillColor(colors.HexColor(col_hex))
+                        c.setFillAlpha(0.88)
+                        if bh_pt >= 26.0:
+                            pill_w = min(bw_pt - 4.0, max(30.0, len(rm_name) * 3.5 + 8.0))
+                            pill_h = 18.0
+                            c.roundRect(cx_r - 0.5 * pill_w, cy_r - 8.5, pill_w, pill_h, 2.0, fill=1, stroke=0)
+                            c.restoreState()
+                            _sk.draw_centred_text(
+                                c, cx_r, cy_r + 3.0, rm_name, f_bld, 5.5,
+                                color_hex="#0F172A", region="work", clip_rect=rclip, max_w=bw_pt - 6.0, auto_shrink=True,
+                            )
+                            _sk.draw_centred_text(
+                                c, cx_r, cy_r - 5.8, f"{rm_m2:.1f} m²", f_reg, 5.0,
+                                color_hex="#334155", region="work", clip_rect=rclip, max_w=bw_pt - 6.0, auto_shrink=True,
+                            )
+                        else:
+                            pill_w = min(bw_pt - 3.0, max(26.0, len(rm_name) * 3.1 + 18.0))
+                            pill_h = 10.0
+                            c.roundRect(cx_r - 0.5 * pill_w, cy_r - 5.0, pill_w, pill_h, 1.5, fill=1, stroke=0)
+                            c.restoreState()
+                            _sk.draw_centred_text(
+                                c, cx_r, cy_r - 2.0, f"{rm_name} ({rm_m2:.1f}m²)", f_bld, 5.0,
+                                color_hex="#0F172A", region="work", clip_rect=rclip, max_w=bw_pt - 4.0, auto_shrink=True,
+                            )
+                _sk.draw_view_header(c, vx + cw * 0.5, _sk.WORK_Y0 + 22.0, f"{st_title} ({sid})", "Phối màu", f_bld, f_reg=f_reg)
+
+            # Right panel: Dynamic functional color legend & room area summary table
+            leg_x = _sk.WORK_X0 + plans_w + 10.0
+            leg_w = _sk.WORK_X1 - leg_x
+            leg_card = _sk.LegendCard(f_reg, f_bld)
+            leg_items = [(hx, lbl) for lbl, hx in used_legend.items()]
+            if not leg_items:
+                leg_items = [("#FEF3C7", "Không gian chính")]
+            y_after_leg = leg_card.draw(c, leg_x, _sk.WORK_Y1 - 4.0, leg_w, "1. CHÚ GIẢI MÀU CÔNG NĂNG", leg_items)
+
+            _sk.draw_text(
+                c, leg_x, y_after_leg - 12.0,
+                "2. THỐNG KÊ DIỆN TÍCH CÔNG NĂNG",
+                f_bld, 6.2, color_hex=_sk.Palette.ACCENT_BLUE, region="work",
+                clip_rect=(leg_x, _sk.WORK_Y0 + 8.0, _sk.WORK_X1, y_after_leg), max_w=leg_w, auto_shrink=True,
+            )
+            area_tbl = _sk.VectorTable(
+                [
+                    _sk.TableColumn("Tầng", 30.0, "center"),
+                    _sk.TableColumn("Tên phòng / Không gian", leg_w - 78.0, "left"),
+                    _sk.TableColumn("DT (m²)", 48.0, "right"),
+                ],
+                font_reg=f_reg, font_bld=f_bld, font_size=5.4, row_pad_y=1.8, max_lines_per_cell=1, min_row_h=12.0,
+            )
+            if area_rows:
+                area_rows.append({"cells": ["Σ", "TỔNG DIỆN TÍCH KHÔNG GIAN", f"{total_color_m2:.1f}"], "bg": "#EFF6FF", "bold": True})
+                area_tbl.draw_rows_fit(c, leg_x, y_after_leg - 20.0, _sk.WORK_Y0 + 12.0, area_rows)
         elif kind == "SITE_PLAN":
             site = spec.get("site") or {}
             occ = _occupied_storeys(spec)

@@ -140,6 +140,7 @@ def audit_cross_discipline_parity(project_dir: str, rev: str = "rev1") -> dict[s
     """Compare Chat Spatial Contract <-> OpenBIM Spec <-> IFC4 <-> Opening Schedule <-> Sovereign 3D."""
     pdir = os.path.abspath(project_dir)
     rdir = E.rev_dir(pdir, rev)
+    had_vis_audit = os.path.isfile(os.path.join(rdir, "drawings", "dossier_visual_audit.json"))
     contract = _load_json(os.path.join(pdir, "inputs", "spatial_layout_contract.json"), {}) or {}
     spec, _ = E.load_spec(pdir, rev)
     ifc_path = os.path.join(rdir, "build", "design.ifc")
@@ -872,6 +873,7 @@ def run_construction_readiness_audit(
     """Run full Role 7 Construction-Readiness Sign-Off audit and write JSON + MD + PDF deliverables."""
     pdir = os.path.abspath(project_dir)
     rdir = E.rev_dir(pdir, rev)
+    had_vis_audit = os.path.isfile(os.path.join(rdir, "drawings", "dossier_visual_audit.json"))
     spec, _ = E.load_spec(pdir, rev)
 
     parity = audit_cross_discipline_parity(pdir, rev)
@@ -985,6 +987,7 @@ def autofix_handover_blockers(
     """Deterministically sync Contract -> OpenBIM -> IFC4/CAD/BOQ, slim scene.blend, audit Role 7 & repackage ZIP."""
     pdir = os.path.abspath(project_dir)
     rdir = E.rev_dir(pdir, rev)
+    had_vis_audit = os.path.isfile(os.path.join(rdir, "drawings", "dossier_visual_audit.json"))
 
     # 1. Single Source of Truth sync from spatial_layout_contract.json (auto-generate from spec if missing)
     from . import multimodal_bim_pipeline as mbp
@@ -1027,6 +1030,24 @@ def autofix_handover_blockers(
             from . import aa_steps
             pkg_res = aa_steps._step_10_handover(pdir, rev, {}, lambda *_a, **_kw: None)
             audit = run_construction_readiness_audit(pdir, rev, write_reports=True)
+
+    if had_vis_audit:
+        try:
+            from .dossier import dossier_benchmark_grader
+
+            dossier_benchmark_grader.grade_dossier_package(
+                pdir,
+                rev,
+                run_cold_sla_check=False,
+                run_visual_critic=True,
+                enable_vlm=False,
+                write_reports=True,
+            )
+            audit = run_construction_readiness_audit(pdir, rev, write_reports=True)
+            if rebuild_zip:
+                pkg_res = E.package_handover_zip(pdir, rev=rev)
+        except Exception:
+            pass
 
     return {
         "ok": True,
