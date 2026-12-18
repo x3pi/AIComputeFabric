@@ -455,6 +455,21 @@ def audit_cross_discipline_parity(project_dir: str, rev: str = "rev1") -> dict[s
         if not p3d_ok:
             mismatches.append(p3d_detail)
 
+        ep_3d = sov_metrics.get("element_parity") or (sov_metrics.get("self_inspection") or {}).get("element_parity")
+        if isinstance(ep_3d, dict) and ep_3d:
+            ep_ok = bool(ep_3d.get("ok"))
+            ep_msgs = [str(v.get("issue") or v.get("code") or "") for v in (ep_3d.get("violations") or [])[:3] if isinstance(v, dict)]
+            checks.append({
+                "id": "PARITY_2D_3D_ELEMENTS",
+                "title_vi": "Đối soát cấu kiện 2D <-> 3D (Cửa đi, vách WC, cầu thang, thiết bị)",
+                "ok": ep_ok,
+                "expected": "0 trùng cửa/vách, cánh cửa đúng swing_dir/hinge_side",
+                "actual": f"dup_doors={len(ep_3d.get('duplicate_doors') or [])}, rev_swings={len(ep_3d.get('reversed_swings') or [])}",
+                "detail_vi": "Cấu kiện 3D khớp Single-Owner & hướng mở cửa 2D." if ep_ok else f"Lệch cấu kiện 2D<->3D: {'; '.join(ep_msgs)}",
+            })
+            if not ep_ok:
+                mismatches.append(f"Lệch cấu kiện 2D<->3D: {'; '.join(ep_msgs)}")
+
     passed = sum(1 for c in checks if c["ok"])
     total = max(1, len(checks))
     score_100 = round((passed / total) * 100.0, 1)
@@ -468,8 +483,8 @@ def audit_cross_discipline_parity(project_dir: str, rev: str = "rev1") -> dict[s
     }
 
 
-def audit_pdf_drawings_visual(pdf_path: str, out_dir: str | None = None) -> dict[str, Any]:
-    """Inspect A3 PDF sheets for page count, paper dimensions, text markers, ink coverage & edge clipping."""
+def audit_pdf_drawings_visual(pdf_path: str, out_dir: str | None = None, *, max_raster_pages: int = 8) -> dict[str, Any]:
+    """Inspect A3 PDF sheets for page count, 100% A3 Landscape dimensions, text markers, ink coverage & edge clipping."""
     if not pdf_path or not os.path.isfile(pdf_path):
         return {
             "ok": False,
@@ -481,6 +496,7 @@ def audit_pdf_drawings_visual(pdf_path: str, out_dir: str | None = None) -> dict
 
     issues: list[str] = []
     pages_meta: list[dict[str, Any]] = []
+    non_a3_pages: list[tuple[int, float, float]] = []
     try:
         from pypdf import PdfReader
         reader = PdfReader(pdf_path)
@@ -489,6 +505,8 @@ def audit_pdf_drawings_visual(pdf_path: str, out_dir: str | None = None) -> dict
             box = page.mediabox
             w_mm = round(float(box.width) * 25.4 / 72.0, 1)
             h_mm = round(float(box.height) * 25.4 / 72.0, 1)
+            if abs(w_mm - 420.0) > 2.5 or abs(h_mm - 297.0) > 2.5:
+                non_a3_pages.append((idx, w_mm, h_mm))
             txt = (page.extract_text() or "").strip()
             pages_meta.append({
                 "page": idx,
@@ -498,6 +516,8 @@ def audit_pdf_drawings_visual(pdf_path: str, out_dir: str | None = None) -> dict
             })
         if page_count < 3:
             issues.append(f"Số trang bản vẽ PDF quá ít ({page_count} < 3 tờ).")
+        if non_a3_pages:
+            issues.append(f"{len(non_a3_pages)}/{page_count} tờ không đúng khổ A3 ngang (420×297mm): {non_a3_pages[:4]}.")
     except Exception as exc:
         return {
             "ok": False,
@@ -524,8 +544,9 @@ def audit_pdf_drawings_visual(pdf_path: str, out_dir: str | None = None) -> dict
                     except OSError:
                         pass
         try:
+            last_p = max(1, min(page_count, int(max_raster_pages)))
             subprocess.run(
-                [pdftoppm, "-png", "-r", "96", pdf_path, os.path.join(render_dir, "page")],
+                [pdftoppm, "-png", "-r", "96", "-f", "1", "-l", str(last_p), pdf_path, os.path.join(render_dir, "page")],
                 capture_output=True,
                 text=True,
                 timeout=45,
@@ -847,6 +868,10 @@ def run_construction_readiness_audit(
     )
     mep_pdf_path = os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf")
     mep_pdf_audit = audit_pdf_drawings_visual(mep_pdf_path, out_dir=None) if os.path.isfile(mep_pdf_path) else {"ok": True, "page_count": 0, "optional_missing": True}
+    struct_pdf_path = os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Ket_Cau_A3.pdf")
+    struct_pdf_audit = audit_pdf_drawings_visual(struct_pdf_path, out_dir=None) if os.path.isfile(struct_pdf_path) else {"ok": True, "page_count": 0, "optional_missing": True}
+    master_pdf_path = os.path.join(rdir, "drawings", "Ho_So_Tron_Bo_A3.pdf")
+    master_pdf_audit = audit_pdf_drawings_visual(master_pdf_path, out_dir=None, max_raster_pages=6) if os.path.isfile(master_pdf_path) else {"ok": True, "page_count": 0, "optional_missing": True}
     boq_audit = audit_boq_and_blockers(pdir, rev)
     zip_hygiene = _inspect_zip_hygiene(pdir, rev)
 
@@ -896,6 +921,8 @@ def run_construction_readiness_audit(
         "parity": parity,
         "pdf_audit": pdf_audit,
         "mep_pdf_audit": mep_pdf_audit,
+        "struct_pdf_audit": struct_pdf_audit,
+        "master_pdf_audit": master_pdf_audit,
         "boq_audit": boq_audit,
         "zip_hygiene": zip_hygiene,
     }
@@ -944,13 +971,15 @@ def autofix_handover_blockers(
     if os.path.isfile(blend_path) and os.path.isfile(metrics_path):
         try:
             m_doc = _load_json(metrics_path, {}) or {}
-            if not isinstance(m_doc.get("parity_2d_3d"), dict) or not m_doc.get("parity_2d_3d"):
+            if not isinstance(m_doc.get("parity_2d_3d"), dict) or not m_doc.get("parity_2d_3d") or not isinstance(m_doc.get("element_parity"), dict):
                 from . import sovereign_3d_inspector
-                insp = sovereign_3d_inspector.inspect_sovereign_blend(pdir, rev, checks=("parity",), blend_path=blend_path)
+                insp = sovereign_3d_inspector.inspect_sovereign_blend(pdir, rev, checks=("parity", "element_parity"), blend_path=blend_path)
                 if isinstance(insp.get("parity_2d_3d"), dict):
                     m_doc["parity_2d_3d"] = insp["parity_2d_3d"]
-                    with open(metrics_path, "w", encoding="utf-8") as mf:
-                        json.dump(m_doc, mf, ensure_ascii=False, indent=2)
+                if isinstance(insp.get("element_parity"), dict):
+                    m_doc["element_parity"] = insp["element_parity"]
+                with open(metrics_path, "w", encoding="utf-8") as mf:
+                    json.dump(m_doc, mf, ensure_ascii=False, indent=2)
         except Exception:
             pass
 

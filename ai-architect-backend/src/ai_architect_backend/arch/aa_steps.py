@@ -140,6 +140,13 @@ def _step_10_handover(pd: str, rev: str, p: dict, log) -> dict:
             pdf_too_short = False
     if pdf_too_short or any((not os.path.isfile(fp)) or (spec_mtime > os.path.getmtime(fp)) for fp in required_fresh):
         E.build_full_bim_package(pd, rev=rev)
+    master_pdf_path = os.path.join(rdir, "drawings", "Ho_So_Tron_Bo_A3.pdf")
+    if (not os.path.isfile(master_pdf_path)) or (spec_mtime > os.path.getmtime(master_pdf_path)):
+        try:
+            from .dossier import master_assembler
+            master_assembler.assemble_master_dossier(pd, rev=rev, rebuild_disciplines=False)
+        except Exception:
+            pass
     try:
         from . import aa_blueprint_drawings
         aa_blueprint_drawings.export_blueprint_technical_drawings(pd, rev)
@@ -160,8 +167,11 @@ def _step_10_handover(pd: str, rev: str, p: dict, log) -> dict:
         zip_path = os.path.join(os.path.abspath(pd), f"Ho_So_Ban_Giao_{rev}_Full.zip")
         candidates = [
             (os.path.join(rdir, "build", "00_Bien_Ban_Tham_Tra_Ky_Ket.pdf"), "00_Bien_Ban_Tham_Tra_Ky_Ket.pdf"),
+            (os.path.join(rdir, "drawings", "Ho_So_Tron_Bo_A3.pdf"), "01_Ban_Ve_PDF_A3/Ho_So_Tron_Bo_A3.pdf"),
             (os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf"), "01_Ban_Ve_PDF_A3/Ho_So_Ban_Ve_Kien_Truc_A3.pdf"),
             (os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf"), "01_Ban_Ve_PDF_A3/Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf"),
+            (os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Ket_Cau_A3.pdf"), "01_Ban_Ve_PDF_A3/Ho_So_Ban_Ve_Ket_Cau_A3.pdf"),
+            (os.path.join(rdir, "drawings", "Ban_Ve_MEP_AutoCAD.dxf"), "02_Ban_Ve_AutoCAD_DXF/Ban_Ve_MEP_AutoCAD.dxf"),
             (os.path.join(rdir, "cost", "Thuyet_Minh_Ky_Thuat_va_Submittal.pdf"), "01_Ban_Ve_PDF_A3/Thuyet_Minh_Ky_Thuat_va_Submittal.pdf"),
             (os.path.join(rdir, "drawings", "opening_schedule.csv"), "01_Ban_Ve_PDF_A3/Bang_Thong_Ke_Cua.csv"),
             (os.path.join(rdir, "build", "design.ifc"), "03_Mo_Hinh_3D_BIM/design.ifc"),
@@ -172,6 +182,7 @@ def _step_10_handover(pd: str, rev: str, p: dict, log) -> dict:
             (os.path.join(rdir, "build", "QA_Issues.bcfzip"), "03_Mo_Hinh_3D_BIM/QA_Issues.bcfzip"),
             (os.path.join(rdir, "cost", "boq.xlsx"), "04_Du_Toan_BOQ_Excel/boq.xlsx"),
             (os.path.join(rdir, "cost", "bom_procurement.csv"), "04_Du_Toan_BOQ_Excel/bom_procurement.csv"),
+            (os.path.join(rdir, "cost", "Ho_So_Du_Toan_A3.pdf"), "04_Du_Toan_BOQ_Excel/Ho_So_Du_Toan_A3.pdf"),
             (os.path.join(rdir, "cost", "estimate.pdf"), "04_Du_Toan_BOQ_Excel/estimate.pdf"),
             (os.path.join(rdir, "cost", "resource_summary.csv"), "04_Du_Toan_BOQ_Excel/resource_summary.csv"),
             (os.path.join(rdir, "cost", "bbs.csv"), "04_Du_Toan_BOQ_Excel/bbs.csv"),

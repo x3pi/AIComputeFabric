@@ -78,6 +78,7 @@ def main():
         "manifest": manifest,
         "pbr_packs": pbr_packs,
         "hdris": hdris,
+        "spec_fixtures": brief.get("spec_fixtures") or [],
         "collections": {
             "structure": col_struct,
             "facade": col_facade,

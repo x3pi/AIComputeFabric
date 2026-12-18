@@ -19,11 +19,14 @@ def _D():
 # no intermediate passes, no Blender/web working files. (12-09: the full zips mixed in 8 old block renders and 360 MB of
 # working files.) Sources are files of this revision; missing ones are skipped and listed in the readme.
 CLEAN_ITEMS = [
+    ("drawings/Ho_So_Tron_Bo_A3.pdf", "01_Ban_Ve/Ho_So_Tron_Bo_A3.pdf"),
     ("drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf", "01_Ban_Ve/Ban_Ve_Kien_Truc_A3.pdf"),
     ("drawings/Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf", "01_Ban_Ve/Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf"),
+    ("drawings/Ho_So_Ban_Ve_Ket_Cau_A3.pdf", "01_Ban_Ve/Ho_So_Ban_Ve_Ket_Cau_A3.pdf"),
     ("drawings/*.dxf", "02_Ban_Ve_AutoCAD_DXF/"),
     ("cost/boq.xlsx", "03_Du_Toan/Du_Toan_BOQ.xlsx"),
     ("cost/bbs.csv", "03_Du_Toan/Bang_Thong_Ke_Cot_Thep_BBS.csv"),
+    ("cost/Ho_So_Du_Toan_A3.pdf", "03_Du_Toan/Ho_So_Du_Toan_A3.pdf"),
     ("cost/estimate.pdf", "03_Du_Toan/Du_Toan_Tom_Tat.pdf"),
     ("cost/bom_procurement.csv", "03_Du_Toan/Danh_Muc_Vat_Tu_Mua_Sam.csv"),
     ("cost/COBie_Handover.xlsx", "05_Mo_Hinh_BIM/COBie_Handover.xlsx"),

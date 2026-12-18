@@ -97,14 +97,21 @@ class TestAiArchitectMaxMepBvtc(unittest.TestCase):
             self.assertGreaterEqual(len(ifc_f.by_type("IfcInterceptor")), 1)
             self.assertGreaterEqual(len(ifc_f.by_type("IfcCommunicationsAppliance")), 5)
 
-            # 6. Verify Full A3 PDF (includes ME-05 & ME-06) & 0-error DXFs
+            # 6. Verify Pure Architectural A3 PDF + Dedicated MEP A3 PDF + 0-error DXFs
             pdf_path = os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf")
             self.assertTrue(os.path.isfile(pdf_path), f"Missing A3 PDF at {pdf_path}")
             reader = pypdf.PdfReader(pdf_path)
-            self.assertGreaterEqual(len(reader.pages), 17, f"Expected >= 17 A3 sheets (incl ME-05 & ME-06), got {len(reader.pages)}")
-            pdf_all_text = "\n".join(pg.extract_text() or "" for pg in reader.pages)
-            self.assertIn("ME-05", pdf_all_text)
-            self.assertIn("ME-06", pdf_all_text)
+            self.assertGreaterEqual(len(reader.pages), 6, f"Expected >= 6 pure Arch A3 sheets, got {len(reader.pages)}")
+            arch_all_text = "\n".join(pg.extract_text() or "" for pg in reader.pages)
+            self.assertNotIn("MẶT BẰNG TIẾP ĐẤT", arch_all_text)
+
+            mep_pdf_path = os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf")
+            self.assertTrue(os.path.isfile(mep_pdf_path), f"Missing dedicated MEP A3 PDF at {mep_pdf_path}")
+            mep_reader = pypdf.PdfReader(mep_pdf_path)
+            self.assertGreaterEqual(len(mep_reader.pages), 18, f"Expected >= 18 MEP A3 sheets, got {len(mep_reader.pages)}")
+            mep_all_text = "\n".join(pg.extract_text() or "" for pg in mep_reader.pages)
+            self.assertIn("PHẦN ĐIỆN", mep_all_text)
+            self.assertIn("PHẦN CẤP THOÁT NƯỚC", mep_all_text)
 
             for dxf_name in ("M01_Cap_Thoat_Nuoc_Cac_Tang.dxf", "E01_Dien_Chieu_Sang_Dong_Luc_Tu_Dien.dxf"):
                 doc = ezdxf.readfile(os.path.join(rdir, "drawings", dxf_name))

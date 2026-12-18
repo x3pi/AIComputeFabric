@@ -8,7 +8,7 @@ import os
 import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from .estimate_pdf import export_estimate_pdf
-from .lib_store import load_catalog, load_norms_and_prices
+from .lib_store import load_catalog, load_norm_display_map, load_norms_and_prices
 from .material_tiers import MATERIAL_TIER_PROFILES, compare_material_tiers, compute_method_b_resources
 from .qto_engine import compute_golden_demo_qto_and_cost, compute_project_qto
 from .rebar_bbs import csv_safe_cell, export_bbs_csv
@@ -32,6 +32,9 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
 
     cat = load_catalog(company_dir)["items"]
     norms = load_norms_and_prices(pricebook_path)
+    norm_disp_map = load_norm_display_map()
+    wc_disp = norm_disp_map.get("work_codes") or {}
+    cat_disp = norm_disp_map.get("catalog_categories") or {}
     factors = norms["area_contract_factors"]
     wall_asms = norms["wall_assemblies"]
     work_rates = norms["work_rates_vnd"]
@@ -128,16 +131,54 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
                 known_construction_vnd += line_dec
             by_wbs[rec["wbs"]] = int(_dec(by_wbs.get(rec["wbs"], 0)) + line_dec)
 
+        disp_info = wc_disp.get(wc)
+        if disp_info is None and wc in cat:
+            c_cat = str(cat[wc].get("category") or "").lower()
+            base_cat_meta = cat_disp.get(c_cat) or {}
+            disp_info = {
+                "display_code": f"{base_cat_meta.get('display_code_prefix', '[DEMO / CAT]')} {wc}",
+                "source_id": base_cat_meta.get("source_id", norms["source_id"]),
+                "review_state": base_cat_meta.get("review_state", "DEMO_FIXTURE"),
+                "wbs_group_letter": base_cat_meta.get("wbs_group_letter", "K"),
+                "wbs_group_name_vi": base_cat_meta.get("wbs_group_name_vi", "K. Thiết bị & Vật tư"),
+                "waste_pct": base_cat_meta.get("waste_pct", 0.0),
+                "unit_pack": base_cat_meta.get("unit_pack", rec["unit"]),
+                "ref_manufacturers": base_cat_meta.get("ref_manufacturers", "Theo tiêu chuẩn dự án"),
+                "sanity_kpi_group": base_cat_meta.get("sanity_kpi_group", "other"),
+            }
+        if disp_info is None:
+            disp_info = {
+                "display_code": f"[DEMO / TT] {wc}",
+                "source_id": norms["source_id"],
+                "review_state": "DEMO_FIXTURE",
+                "wbs_group_letter": "K",
+                "wbs_group_name_vi": "K. Hạng mục khác",
+                "waste_pct": 0.0,
+                "unit_pack": rec["unit"],
+                "ref_manufacturers": "Theo hồ sơ kỹ thuật",
+                "sanity_kpi_group": "other",
+            }
+        formula_raw = str(rec.get("formula") or "").strip()
+        qty_disp = f"{qty}" if qty is not None else "NULL (Chờ duyệt KS)"
+        formula_vi = f"{formula_raw} => {qty_disp} {rec['unit']}" if formula_raw else f"{qty_disp} {rec['unit']}"
+
         boq_lines.append({
             "line_no": idx,
             "wbs": rec["wbs"],
+            "wbs_group_letter": disp_info["wbs_group_letter"],
+            "wbs_group_name_vi": disp_info["wbs_group_name_vi"],
             "storey_id": rec["storey_id"],
             "element_id": rec["element_id"],
             "ifc_guid": rec["ifc_guid"],
             "work_code": wc,
+            "display_norm_code": disp_info["display_code"],
+            "norm_review_state": disp_info["review_state"],
+            "ref_manufacturers": disp_info["ref_manufacturers"],
             "description": rec["description"],
             "qty": qty,
             "unit": rec["unit"],
+            "formula": formula_raw,
+            "formula_explain_vi": formula_vi,
             "unit_price_vnd": uprice,
             "line_total_vnd": line_total,
             "base_line_total_vnd": base_line_total,
@@ -181,6 +222,17 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
 
     out_est = {
         "project_id": spec["project_id"],
+        "project_meta": {
+            "name": str(spec.get("name") or spec.get("project_id") or "CÔNG TRÌNH KIẾN TRÚC"),
+            "owner": str(spec.get("owner") or spec.get("client_name") or "Chủ đầu tư OpenBIM"),
+            "site": {
+                "width_mm": int(round(float((spec.get("site") or {}).get("width_mm") or 5000))),
+                "depth_mm": int(round(float((spec.get("site") or {}).get("depth_mm") or 15000))),
+                "address": str((spec.get("site") or {}).get("address") or spec.get("address") or "Việt Nam"),
+            },
+            "storey_count": len([s for s in (spec.get("storeys") or []) if not s.get("is_roof")]),
+            "revision": str(spec.get("revision") or "rev1"),
+        },
         "currency": "VND",
         "pricebook_source_id": norms["source_id"],
         "pricebook_status": pricebook_status,
@@ -212,6 +264,59 @@ def estimate_project_cost(spec: dict, qto_data: dict = None, pricebook_path: str
     concrete_mode = str(spec.get("concrete_supply_mode") or "readymix")
     out_est["method_b_resources"] = compute_method_b_resources(qto_data, concrete_supply_mode=concrete_mode)
     out_est["material_tiers_comparison"] = compare_material_tiers(out_est)
+
+    # Engineering Sanity KPI Metrics & Market Reference Benchmarks (strict Null != 0 compliance)
+    areas_rep = qto_data.get("areas") or {}
+    gfa_m2 = max(1.0, float(areas_rep.get("gross_floor_area_m2") or float(eq_m2) or 1.0))
+    total_conc_m3 = sum(float(ln["qty"]) for ln in boq_lines if ln["work_code"] == "CONCRETE_C25_READYMIX_M3" and ln["qty"] is not None)
+    rebar_bbs_res = qto_data.get("rebar_bbs") or {}
+    rebar_approved = bool(rebar_bbs_res.get("approved"))
+    rebar_kg_val = float(rebar_bbs_res.get("total_net_mass_kg") or 0.0) if rebar_approved else None
+    prelim_bbs = spec.get("prelim_rebar_bbs") if isinstance(spec.get("prelim_rebar_bbs"), dict) else None
+    prelim_note = None
+    if (not rebar_approved) and prelim_bbs and prelim_bbs.get("total_prelim_mass_kg"):
+        p_kg = float(prelim_bbs["total_prelim_mass_kg"])
+        prelim_note = {
+            "prelim_kg": round(p_kg, 1),
+            "prelim_kg_per_m3": round(p_kg / max(0.1, total_conc_m3), 1) if total_conc_m3 > 0 else None,
+            "prelim_kg_per_m2": round(p_kg / gfa_m2, 1),
+            "disclaimer": "Ước tính sơ bộ TCVN 5574 — chỉ tham khảo kỹ thuật, TUYỆT ĐỐI KHÔNG cộng vào tổng tiền dự toán",
+        }
+    combined_dec = known_construction_vnd + known_loose_furniture_vnd
+    cost_per_m2_vnd = int((combined_dec / _dec(gfa_m2)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    out_est["sanity_kpi_metrics"] = {
+        "benchmark_subtitle": "Ngưỡng tham khảo thông lệ thị trường nhà ở dân dụng (không phải quy chuẩn pháp lý bắt buộc)",
+        "total_gfa_m2": round(gfa_m2, 2),
+        "total_concrete_m3": round(total_conc_m3, 2),
+        "concrete_m3_per_m2": round(total_conc_m3 / gfa_m2, 3),
+        "concrete_target_range": "0.25 - 0.45 m³/m²",
+        "rebar_approved": rebar_approved,
+        "rebar_status_label": "Đã duyệt KS" if rebar_approved else "Chờ duyệt KS (Null != 0)",
+        "rebar_kg_per_m3_concrete": round(rebar_kg_val / max(0.1, total_conc_m3), 1) if (rebar_approved and total_conc_m3 > 0 and rebar_kg_val is not None) else None,
+        "rebar_m3_target_range": "80 - 130 kg/m³",
+        "rebar_kg_per_m2_floor": round(rebar_kg_val / gfa_m2, 1) if (rebar_approved and rebar_kg_val is not None) else None,
+        "rebar_m2_target_range": "25 - 50 kg/m²",
+        "prelim_rebar_note": prelim_note,
+        "cost_per_m2_vnd": cost_per_m2_vnd,
+        "cost_m2_target_range": "5.5 - 9.5 triệu đ/m²",
+    }
+    out_est["market_benchmark_m2"] = {
+        "label": "Suất đầu tư tham khảo theo m² quy đổi (Tham khảo thị trường)",
+        "contract_equivalent_m2": float(eq_m2),
+        "factors_summary": [
+            ("Móng (băng / cọc quy đổi)", f"{float(factors.get('foundation_pile_or_strip', 0.45)) * 100:.0f}%"),
+            ("Các tầng nổi có mái che", f"{float(factors.get('ground_and_upper_floors', 1.0)) * 100:.0f}%"),
+            ("Ban công / Loggia có mái", f"{float(factors.get('covered_balcony_loggia', 1.0)) * 100:.0f}%"),
+            ("Sân thượng / Pergola", f"{float(factors.get('open_terrace_pergola', 0.65)) * 100:.0f}%"),
+            ("Mái BTCT / Sân sau", f"{float(factors.get('rc_flat_roof', 0.5)) * 100:.0f}% / {float(factors.get('rear_courtyard_paved', 0.35)) * 100:.0f}%"),
+        ],
+        "reference_tiers_vnd_m2": [
+            {"name": "Phần Thô & Nhân công hoàn thiện (Tham khảo)", "range": "3,600,000 - 4,300,000 đ/m²"},
+            {"name": "Hoàn thiện Cơ bản (Tham khảo)", "range": "5,500,000 - 6,800,000 đ/m²"},
+            {"name": "Hoàn thiện Khá (Tham khảo)", "range": "6,800,000 - 8,500,000 đ/m²"},
+            {"name": "Hoàn thiện Cao cấp (Tham khảo)", "range": "8,500,000 - 12,000,000 đ/m²"},
+        ],
+    }
     return out_est
 
 
@@ -263,7 +368,7 @@ def export_cost_deliverables(qto_data: dict, est_data: dict, out_dir: str) -> di
             ])
 
     bbs_written = export_bbs_csv(qto_data.get("rebar_bbs"), bbs_csv_target)
-    export_estimate_pdf(qto_data, est_data, est_pdf_path)
+    export_estimate_pdf(qto_data, est_data, est_pdf_path, spec=None)
 
     # Build clean multi-sheet Excel Workbook
     wb = openpyxl.Workbook()

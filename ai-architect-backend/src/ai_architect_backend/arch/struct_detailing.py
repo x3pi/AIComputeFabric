@@ -518,6 +518,8 @@ def compute_structural_detailing(spec: dict) -> dict:
         "bbs_approver_name": bbs_info.get("approver_name"),
         "bbs_approval_id": bbs_info.get("approval_id"),
     }
+    from .rebar_bbs import compute_prelim_rebar_bbs
+    spec["prelim_rebar_bbs"] = compute_prelim_rebar_bbs(spec)
     return spec
 
 
@@ -596,6 +598,8 @@ def apply_engineer_rebar_approval(
     aid = str(approval_id or "").strip()
     if not approver or not aid:
         raise ValueError("Human `approver_name` and `approval_id` (CCHN) are required to approve rebar schedule.")
+    if approver.lower() in {"ai", "ai architect", "auto", "bot", "system", "agent"} or aid.lower() in {"ai", "auto", "none", "null"}:
+        raise ValueError("AI/system placeholder cannot self-approve structural rebar schedule (`Null != 0`).")
 
     if not spec.get("structural_detailing"):
         compute_structural_detailing(spec)

@@ -61,14 +61,72 @@ def build(ctx: dict) -> dict:
         return len(objs)
 
     added = 0
+    # 2D->3D synchronized fixture placement driven by ctx["spec_fixtures"] (Track 4b / Phase 5)
+    # No ai_architect_backend import inside Blender Python: consumes pre-distilled bbox_mm, pivot, rot_deg, pos_yup.
+    _FIXTURE_ASSET_MAP = {
+        "sofa": "sofa",
+        "sofa_3seat": "sofa",
+        "sofa_l_shape": "sofa",
+        "coffee_table": "coffee_table",
+        "dining_table": "dining_table",
+        "dining_chair": "chair",
+        "chair": "chair",
+        "armchair": "armchair",
+        "bed": "bed",
+        "bed_double": "bed",
+        "bed_single": "bed",
+        "wardrobe": "cabinet",
+        "desk": "desk",
+    }
+    _SANITARY_SHAPES = {"toilet", "basin", "shower", "bath", "sink", "kitchen_sink", "stove"}
+    porcelain_mat = SC.make_mat("Sov_SanitaryPorcelain", "wall", "#F7F8FA", roughness=0.14)
+    spec_fixtures = ctx.get("spec_fixtures") or brief.get("spec_fixtures") or []
+    placed_spec_keys: set[str] = set()
+    for idx_fx, fx in enumerate(spec_fixtures):
+        if not isinstance(fx, dict):
+            continue
+        pos_yup = fx.get("pos_yup")
+        if not isinstance(pos_yup, (list, tuple)) or len(pos_yup) < 3:
+            continue
+        bbox = fx.get("bbox_mm") or [600.0, 600.0, 750.0]
+        bw_m = max(0.15, float(bbox[0]) / 1000.0)
+        bd_m = max(0.15, float(bbox[1]) / 1000.0)
+        bh_m = max(0.15, float(bbox[2]) / 1000.0)
+        rot_deg = float(fx.get("rot_deg") or 0.0)
+        pivot = str(fx.get("pivot") or "center_bottom")
+        wx, wy, wz = float(pos_yup[0]), float(pos_yup[1]), float(pos_yup[2])
+        if pivot == "back_wall_bottom":
+            rad = math.radians(rot_deg)
+            wx += math.sin(rad) * (bd_m * 0.5)
+            wz -= math.cos(rad) * (bd_m * 0.5)
+        fam_id = str(fx.get("family_id") or fx.get("subtype") or "").lower()
+        sub = str(fx.get("subtype") or fam_id).lower()
+        fx_id = str(fx.get("id") or f"Fx_{idx_fx:02d}")
+        asset_key = _FIXTURE_ASSET_MAP.get(fam_id) or _FIXTURE_ASSET_MAP.get(sub)
+        placed = 0
+        if asset_key:
+            placed = _place(f"SpecFx_{fx_id}", asset_key, (wx, wy, wz), bh_m, rot_deg)
+        if placed == 0 and any(k in sub or k in fam_id for k in _SANITARY_SHAPES):
+            SC.add_box(col, f"SpecSanitary_{fx_id}", wx, wy + bh_m * 0.5, wz, bw_m, bh_m, bd_m, porcelain_mat)
+            placed = 1
+        elif placed == 0:
+            SC.add_box(col, f"SpecFurn_{fx_id}", wx, wy + bh_m * 0.5, wz, bw_m, bh_m, bd_m, teak_mat)
+            placed = 1
+        added += placed
+        placed_spec_keys.add(sub)
+        placed_spec_keys.add(fam_id)
+
     f1_room_z = front_z - 1.65
     SC.add_box(col, "Int_F1_TileFloor", cx, y0 + 0.17, front_z - 1.8, W - 0.35, 0.02, 5.2, paver_mat)
     SC.add_box(col, "Int_F1_AreaRug", cx + 0.10, y0 + 0.19, f1_room_z + 0.10, 2.75, 0.016, 2.15, rug_mat)
     SC.add_box(col, "Int_F1_FeatureBack", cx, y0 + fh * 0.48, f1_room_z - 1.15, W * 0.68, fh - 0.35, 0.06, slate_mat)
     slat0 = SC.add_box(col, "Int_F1_FeatureSlat_0", cx - 1.55, y0 + fh * 0.48, f1_room_z - 1.10, 0.045, fh - 0.45, 0.04, teak_mat)
     SC.add_array_instance(col, "Int_F1_FeatureSlat", slat0, 13, offset_yup=(3.10 / 13.0, 0.0, 0.0))
-    added += 17 + _place("Int_F1_SofaReal", "sofa", (cx + 0.10, y0 + 0.20, f1_room_z - 0.42), 0.84, 0.0)
-    added += _place("Int_F1_CoffeeTableReal", "coffee_table", (cx + 0.10, y0 + 0.20, f1_room_z + 0.45), 0.42, 15.0)
+    added += 17
+    if "sofa" not in placed_spec_keys and "sofa_3seat" not in placed_spec_keys and "sofa_l_shape" not in placed_spec_keys:
+        added += _place("Int_F1_SofaReal", "sofa", (cx + 0.10, y0 + 0.20, f1_room_z - 0.42), 0.84, 0.0)
+    if "coffee_table" not in placed_spec_keys:
+        added += _place("Int_F1_CoffeeTableReal", "coffee_table", (cx + 0.10, y0 + 0.20, f1_room_z + 0.45), 0.42, 15.0)
     SC.add_cyl(col, "Int_F1_FloorLampStand", cx - 1.38, y0 + 0.90, f1_room_z - 0.20, 0.02, 0.025, 1.42, 8, frame_mat)
     SC.add_cyl(col, "Int_F1_FloorLampShade", cx - 1.38, y0 + 1.68, f1_room_z - 0.20, 0.15, 0.19, 0.24, 12, chandelier_glow)
     added += 2

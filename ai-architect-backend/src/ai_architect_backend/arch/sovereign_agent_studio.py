@@ -376,8 +376,10 @@ def _distill_bim_brief(spec: dict[str, Any], project_dir: str, rdir: str) -> dic
             "rails": rails_yup,
         })
 
-    # Distill interior furniture & WC sanitary fixtures
+    # Distill interior furniture & WC sanitary fixtures + unified family metadata (zero backend import inside Blender)
+    from . import bim_families as _bf_mod
     core_fixtures = []
+    spec_fixtures = []
     for fx in (spec.get("fixtures") or []):
         if not isinstance(fx, dict) or not fx.get("pos_mm"):
             continue
@@ -387,6 +389,9 @@ def _distill_bim_brief(spec: dict[str, Any], project_dir: str, rdir: str) -> dic
             continue
         sp_id = str(fx.get("space_id") or "").upper()
         sub = str(fx.get("subtype") or "").lower()
+        fam_id = str(fx.get("family_id") or fx.get("family") or sub or "chair")
+        fam_meta = _bf_mod.get_family(fam_id) or {}
+        fam_bbox = fam_meta.get("bbox_mm") if isinstance(fam_meta.get("bbox_mm"), (list, tuple)) else None
         zone = "rear"
         if "WC" in sp_id or sub in ("toilet", "basin", "shower"):
             zone = "wc"
@@ -394,23 +399,41 @@ def _distill_bim_brief(spec: dict[str, Any], project_dir: str, rdir: str) -> dic
             zone = "hall"
         elif "FRONT" in sp_id:
             zone = "front"
-        sz_mm = fx.get("size_mm") or [600, 600, 750]
+        sz_mm = fx.get("size_mm") or (list(fam_bbox[:3]) if fam_bbox and len(fam_bbox) >= 3 else [600, 600, 750])
         rot_deg = float(fx.get("rot_deg") or 0.0)
         sx_mm, sy_mm_plan, sz_h_mm = float(sz_mm[0]), float(sz_mm[1]), float(sz_mm[2])
         if abs((rot_deg % 180.0) - 90.0) < 45.0:
             sx_mm, sy_mm_plan = sy_mm_plan, sx_mm
         wx, wy, wz = _mm_to_yup(fx["pos_mm"][0], fx["pos_mm"][1], fx["pos_mm"][2] if len(fx["pos_mm"]) > 2 else 0.0)
+        pivot = str(fx.get("pivot") or fam_meta.get("pivot") or "center_bottom")
         core_fixtures.append({
             "id": fx.get("id"),
             "storey_idx": st_info["idx"],
             "zone": zone,
             "subtype": sub,
+            "family_id": fam_id,
+            "pivot": pivot,
+            "rot_deg": rot_deg,
+            "bbox_mm": [float(sz_mm[0]), float(sz_mm[1]), float(sz_mm[2])],
             "cx": wx,
             "cy": wy,
             "cz": wz,
             "sx": round(sx_mm / 1000.0 * sx_r, 4),
             "sy": round(sz_h_mm / 1000.0, 4),
             "sz": round(sy_mm_plan / 1000.0 * sz_r, 4),
+        })
+        spec_fixtures.append({
+            "id": fx.get("id"),
+            "storey_id": sid,
+            "storey_idx": st_info["idx"],
+            "space_id": fx.get("space_id"),
+            "zone": zone,
+            "subtype": sub,
+            "family_id": fam_id,
+            "pivot": pivot,
+            "rot_deg": rot_deg,
+            "bbox_mm": [float(sz_mm[0]), float(sz_mm[1]), float(sz_mm[2])],
+            "pos_yup": [wx, wy, wz],
         })
 
     # Distill MEP shafts, runs, equipment & panels
@@ -722,6 +745,7 @@ def _distill_bim_brief(spec: dict[str, Any], project_dir: str, rdir: str) -> dic
         "user_photo_paths": user_photos,
         "spaces_summary": spaces_summary,
         "layout_2d": layout_2d,
+        "spec_fixtures": spec_fixtures,
         "bim_core": bim_core,
     }
 
@@ -1865,6 +1889,7 @@ def _write_compact_zone_brief(brief: dict[str, Any], manifest: dict[str, Any], o
         "palette": brief.get("palette"),
         "spaces_summary": brief.get("spaces_summary"),
         "layout_2d": brief.get("layout_2d") or {},
+        "spec_fixtures": brief.get("spec_fixtures") or [],
         "plan_2d_pngs": plan_2d_pngs,
         "spatial_layout_contract": {
             "rooms": compact_rooms,

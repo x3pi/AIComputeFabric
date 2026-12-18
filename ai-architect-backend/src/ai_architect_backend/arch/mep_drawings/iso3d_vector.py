@@ -126,9 +126,9 @@ def draw_building_plumbing_iso3d(
     c.setLineWidth(0.6)
     c.rect(bx, by, bw, bh, fill=1, stroke=1)
 
-    # Subtle architectural wireframe storey slabs
+    # Subtle architectural ghost wireframe: storey slabs, interior/exterior walls & stair outlines
     c.setStrokeColor(colors.HexColor("#E2E8F0"))
-    c.setLineWidth(0.45)
+    c.setLineWidth(0.42)
     for st in storeys:
         zf = float(st.get("elevation_mm") or 0.0)
         corners = [_proj(0.0, 0.0, zf), _proj(W, 0.0, zf), _proj(W, D, zf), _proj(0.0, D, zf)]
@@ -138,7 +138,43 @@ def draw_building_plumbing_iso3d(
             p.lineTo(pt[0], pt[1])
         p.close()
         c.drawPath(p, fill=0, stroke=1)
+    # Ghost walls & stairwells for visual architectural context
+    z_by_sid = {str(s.get("id")): float(s.get("elevation_mm") or 0.0) for s in storeys}
+    h_by_sid = {str(s.get("id")): float(s.get("height_mm") or 3400.0) for s in storeys}
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.setLineWidth(0.32)
+    for w_it in spec.get("walls") or []:
+        sid_w = str(w_it.get("storey_id") or "")
+        if sid_w not in z_by_sid:
+            continue
+        zw0 = z_by_sid[sid_w]
+        zw1 = zw0 + float(w_it.get("height_mm") or h_by_sid.get(sid_w, 3300.0))
+        (wx1, wy1), (wx2, wy2) = w_it["start_mm"], w_it["end_mm"]
+        p_w = c.beginPath()
+        a0, a1, b1, b0 = _proj(wx1, wy1, zw0), _proj(wx1, wy1, zw1), _proj(wx2, wy2, zw1), _proj(wx2, wy2, zw0)
+        p_w.moveTo(*a0)
+        p_w.lineTo(*a1)
+        p_w.lineTo(*b1)
+        p_w.lineTo(*b0)
+        p_w.close()
+        c.drawPath(p_w, fill=0, stroke=1)
+    c.setStrokeColor(colors.HexColor("#94A3B8"))
+    for st_it in spec.get("stairs") or []:
+        sid_s = str(st_it.get("storey_id") or "")
+        if sid_s not in z_by_sid or not st_it.get("rect_mm"):
+            continue
+        sx0, sy0, sw_s, sd_s = [float(v) for v in st_it["rect_mm"][:4]]
+        zs0 = z_by_sid[sid_s]
+        pts_s = [_proj(sx0, sy0, zs0), _proj(sx0 + sw_s, sy0, zs0), _proj(sx0 + sw_s, sy0 + sd_s, zs0), _proj(sx0, sy0 + sd_s, zs0)]
+        p_s = c.beginPath()
+        p_s.moveTo(*pts_s[0])
+        for pt in pts_s[1:]:
+            p_s.lineTo(*pt)
+        p_s.close()
+        c.drawPath(p_s, fill=0, stroke=1)
     # Corner verticals
+    c.setStrokeColor(colors.HexColor("#E2E8F0"))
+    c.setLineWidth(0.45)
     for cx_v, cy_v in ((0.0, 0.0), (W, 0.0), (W, D), (0.0, D)):
         p0 = _proj(cx_v, cy_v, 0.0)
         p1 = _proj(cx_v, cy_v, max_z)
@@ -220,9 +256,9 @@ def draw_wc_iso3d(
     margin = 700.0
     x_lo, x_hi = rx - margin, rx + rw + margin
     y_lo, y_hi = ry - margin, ry + rd + margin
-    z_lo, z_hi = z_fl - 420.0, z_fl + h_st + 120.0
+    z_lo, z_hi = z_fl - 420.0, z_fl + min(2450.0, h_st - 450.0)
 
-    # Filter pipe segments overlapping this WC bounding box + storey
+    # Filter pipe segments strictly scoped to this WC storey/slice (prevents upper-floor leak into lower WCs)
     local_runs = []
     for r in spec.get("mep_runs") or []:
         st_col = _system_style(r.get("system", ""), mode)
@@ -230,6 +266,10 @@ def draw_wc_iso3d(
             continue
         p1 = [float(v) for v in r["start_mm"][:3]]
         p2 = [float(v) for v in r["end_mm"][:3]]
+        r_sid = str(r.get("storey_id") or "")
+        is_riser = abs(p1[2] - p2[2]) >= 1500.0
+        if r_sid and r_sid != sid and (not is_riser):
+            continue
         r_x0, r_x1 = min(p1[0], p2[0]), max(p1[0], p2[0])
         r_y0, r_y1 = min(p1[1], p2[1]), max(p1[1], p2[1])
         r_z0, r_z1 = min(p1[2], p2[2]), max(p1[2], p2[2])

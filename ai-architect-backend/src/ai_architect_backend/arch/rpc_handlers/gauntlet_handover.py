@@ -305,6 +305,72 @@ def _export_3d_turntable_video(args: dict[str, Any], _emit_progress: ProgressFn)
     )
 
 
+def _dossier_plan_sheets(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+    from ..dossier import master_assembler
+
+    pdir = os.path.abspath(str(args.get("project_dir") or ""))
+    if not pdir or not os.path.isdir(pdir):
+        raise ValueError("Invalid project_dir for dossier_plan_sheets")
+    return master_assembler.plan_full_dossier(
+        pdir,
+        str(args.get("rev") or "rev1"),
+        mode=str(args.get("mode") or "full"),
+    )
+
+
+def _dossier_render_sheet(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+    from ..dossier import master_assembler
+
+    pdir = os.path.abspath(str(args.get("project_dir") or ""))
+    if not pdir or not os.path.isdir(pdir):
+        raise ValueError("Invalid project_dir for dossier_render_sheet")
+    return master_assembler.render_single_sheet(
+        pdir,
+        str(args.get("rev") or "rev1"),
+        sheet_code=str(args.get("sheet_code") or "KT-01"),
+        out_pdf=args.get("out_pdf"),
+        render_png=bool(args.get("render_png", True)),
+    )
+
+
+def _dossier_build_all(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+    from ..dossier import master_assembler
+
+    pdir = os.path.abspath(str(args.get("project_dir") or ""))
+    if not pdir or not os.path.isdir(pdir):
+        raise ValueError("Invalid project_dir for dossier_build_all")
+    return master_assembler.assemble_master_dossier(
+        pdir,
+        str(args.get("rev") or "rev1"),
+        mode=str(args.get("mode") or "full"),
+        company_dir=args.get("company_dir"),
+        rebuild_disciplines=bool(args.get("rebuild_disciplines", True)),
+    )
+
+
+def _dossier_inspect_sheet_qa(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+    from ..dossier import master_assembler
+
+    pdir = os.path.abspath(str(args.get("project_dir") or ""))
+    if not pdir or not os.path.isdir(pdir):
+        raise ValueError("Invalid project_dir for dossier_inspect_sheet_qa")
+    return master_assembler.inspect_dossier_sheets_qa(
+        pdir,
+        str(args.get("rev") or "rev1"),
+        max_raster_pages=int(args.get("max_raster_pages") or 8),
+    )
+
+
+def _family_register_custom(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+    from .. import bim_families
+
+    payload = {k: v for k, v in args.items() if k != "project_dir"}
+    fid = str(payload.get("family_id") or payload.get("id") or "")
+    cat = str(payload.get("category") or "furniture")
+    rec = bim_families.register_custom_family(fid, cat, payload)
+    return {"ok": True, "family": rec}
+
+
 HANDLERS = {
     "gauntlet_build_blueprint_4panel": _gauntlet_build_blueprint_4panel,
     "gauntlet_run_photoreal_pass": _gauntlet_run_photoreal_pass,
@@ -318,4 +384,9 @@ HANDLERS = {
     "autofix_handover_blockers": _autofix_handover_blockers,
     "export_showcase_video": _export_showcase_video,
     "export_3d_turntable_video": _export_3d_turntable_video,
+    "dossier_plan_sheets": _dossier_plan_sheets,
+    "dossier_render_sheet": _dossier_render_sheet,
+    "dossier_build_all": _dossier_build_all,
+    "dossier_inspect_sheet_qa": _dossier_inspect_sheet_qa,
+    "family_register_custom": _family_register_custom,
 }

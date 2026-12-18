@@ -236,6 +236,14 @@ def load_sources_lock():
         return json.load(f)
 
 
+def load_norm_display_map():
+    path = os.path.join(_base_dir(), "norms_materials", "norm_display_map.json")
+    if not os.path.isfile(path):
+        return {"work_codes": {}, "catalog_categories": {}}
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
 def load_facade_profiles(company_dir=None, spec=None):
     """Architectural facade & massing profile presets: base `facade_profiles.json` <- `<office_dir>/facade_profiles.json` <- spec["facade_overrides"]."""
     with open(os.path.join(_base_dir(), "norms_materials", "facade_profiles.json"), encoding="utf-8") as f:

@@ -196,7 +196,8 @@ def draw_fixture_symbol_pdf(
 
     c.saveState()
     c.translate(cx, cy)
-    # Note: ReportLab already passed `fw_pt, fd_pt` possibly swapped for rot==90, so draw axis-aligned or rotate symmetrically
+    if abs(float(rot_deg or 0.0)) > 1e-3:
+        c.rotate(float(rot_deg))
     if "VIP-ROUND" in sk and not draw_chairs:
         r = min(fw_pt, fd_pt) * 0.5
         c.setFillColor(colors.HexColor("#FFFBEB"))
@@ -591,4 +592,92 @@ def svg_fixture_symbol(guid: str, eid: str, sku: str, citem: dict, cx: float, cy
             parts.append(f'<rect x="{cx+fw_px*0.05:.1f}" y="{cy-fd_px*0.40:.1f}" width="{fw_px*0.35:.1f}" height="{fd_px*0.18:.1f}" rx="1" fill="#ffffff" stroke="#78350F" stroke-width="0.6"/>')
     parts.append("</g>")
     return "".join(parts)
+
+
+def draw_family_svg_block_pdf(
+    c,
+    sku_or_family: str | dict,
+    view: str,
+    cx: float,
+    cy: float,
+    w_pt: float,
+    h_pt: float,
+    rot_deg: float = 0.0,
+) -> bool:
+    """Render an SVG vector block (`plan`, `front`, `side`) from Unified BIM Families into ReportLab Canvas."""
+    import xml.etree.ElementTree as ET
+    from .bim_families import _read_family_svg, get_family
+
+    fam = sku_or_family if isinstance(sku_or_family, dict) else get_family(str(sku_or_family))
+    reps = fam.get("representations") or {}
+    rel_key = {"plan": "plan_2d", "front": "front_2d", "side": "side_2d"}.get(view, "plan_2d")
+    svg_txt = fam.get("plan_2d_svg") if rel_key == "plan_2d" and fam.get("plan_2d_svg") else _read_family_svg(reps.get(rel_key))
+    if not svg_txt:
+        return False
+    try:
+        root = ET.fromstring(svg_txt)
+    except Exception:
+        return False
+
+    c.saveState()
+    c.translate(cx, cy)
+    if abs(float(rot_deg or 0.0)) > 1e-3 and view == "plan":
+        c.rotate(float(rot_deg))
+    sx_s = w_pt / 100.0
+    sy_s = h_pt / 100.0
+    ox, oy = -w_pt * 0.5, h_pt * 0.5  # SVG y-down -> ReportLab y-up
+
+    def _px(vx: float) -> float:
+        return ox + vx * sx_s
+
+    def _py(vy: float) -> float:
+        return oy - vy * sy_s
+
+    for el in root:
+        tag = el.tag.split("}")[-1]
+        st_hex = el.attrib.get("stroke", "#0F172A")
+        fl_hex = el.attrib.get("fill", "none")
+        sw = max(0.35, float(el.attrib.get("stroke-width", "2.0")) * 0.25)
+        c.setStrokeColor(colors.HexColor(st_hex if st_hex != "none" else "#0F172A"))
+        c.setLineWidth(sw)
+        has_fill = fl_hex not in ("none", "", "transparent")
+        if has_fill:
+            c.setFillColor(colors.HexColor(fl_hex))
+        if tag == "rect":
+            rx = float(el.attrib.get("x", 0))
+            ry = float(el.attrib.get("y", 0))
+            rw = float(el.attrib.get("width", 10))
+            rh = float(el.attrib.get("height", 10))
+            c.rect(_px(rx), _py(ry + rh), rw * sx_s, rh * sy_s, fill=1 if has_fill else 0, stroke=1 if st_hex != "none" else 0)
+        elif tag == "circle":
+            ccx, ccy, cr = float(el.attrib.get("cx", 50)), float(el.attrib.get("cy", 50)), float(el.attrib.get("r", 10))
+            c.circle(_px(ccx), _py(ccy), cr * min(sx_s, sy_s), fill=1 if has_fill else 0, stroke=1 if st_hex != "none" else 0)
+        elif tag == "ellipse":
+            ecx, ecy = float(el.attrib.get("cx", 50)), float(el.attrib.get("cy", 50))
+            erx, ery = float(el.attrib.get("rx", 20)), float(el.attrib.get("ry", 20))
+            c.ellipse(_px(ecx - erx), _py(ecy + ery), _px(ecx + erx), _py(ecy - ery), fill=1 if has_fill else 0, stroke=1 if st_hex != "none" else 0)
+        elif tag == "line":
+            x1, y1 = float(el.attrib.get("x1", 0)), float(el.attrib.get("y1", 0))
+            x2, y2 = float(el.attrib.get("x2", 100)), float(el.attrib.get("y2", 100))
+            c.line(_px(x1), _py(y1), _px(x2), _py(y2))
+    c.restoreState()
+    return True
+
+
+def insert_family_dxf_block(msp, doc, sku: str, x_mm: float, y_mm: float, rot_deg: float = 0.0, layer: str = "A-FURN") -> str:
+    """Ensure a reusable AutoCAD BLOCK exists for `sku` with exact `bbox_mm` and insert an `INSERT` entity at `(x_mm, y_mm)`."""
+    from .bim_families import get_family
+
+    fam = get_family(sku)
+    w, d = float((fam.get("bbox_mm") or [600, 600])[0]), float((fam.get("bbox_mm") or [600, 600])[1])
+    blk_name = "FAM_" + "".join(ch if ch.isalnum() else "_" for ch in str(sku).upper())[:24]
+    if blk_name not in doc.blocks:
+        blk = doc.blocks.new(name=blk_name)
+        blk.add_lwpolyline([(-w * 0.5, -d * 0.5), (w * 0.5, -d * 0.5), (w * 0.5, d * 0.5), (-w * 0.5, d * 0.5)], close=True)
+        blk.add_line((-w * 0.5, 0.0), (w * 0.5, 0.0))
+    if layer not in doc.layers:
+        doc.layers.add(name=layer, color=40)
+    msp.add_blockref(blk_name, (float(x_mm), float(y_mm)), dxfattribs={"layer": layer, "rotation": float(rot_deg or 0.0)})
+    return blk_name
+
 

@@ -193,6 +193,7 @@ export class Stage4FloorplanStudioController {
     this.onRequestAddFloor = onRequestAddFloor || null;
     this.onSpeedChange = onSpeedChange || null;
     this.onSkipSequence = onSkipSequence || null;
+    this.bimFamiliesBySku = {};
 
     this.destroyed = false;
     this.isoEngine = null;
@@ -2411,6 +2412,16 @@ export class Stage4FloorplanStudioController {
     return false;
   }
 
+  setBimFamilies(families = []) {
+    const map = {};
+    for (const f of Array.isArray(families) ? families : []) {
+      if (f && f.sku) map[f.sku] = f;
+      if (f && f.family_id) map[f.family_id] = f;
+    }
+    this.bimFamiliesBySku = map;
+    return map;
+  }
+
   renderSvgFurniture(item, isSel, floor = null) {
     const x = item.x * PX_PER_M;
     const y = item.y * PX_PER_M;
@@ -2423,8 +2434,15 @@ export class Stage4FloorplanStudioController {
     const fill = hasViolation ? 'rgba(239, 68, 68, 0.12)' : (isSel ? 'rgba(14, 165, 233, 0.14)' : '#FFFFFF');
     const dashAttr = hasViolation ? ' stroke-dasharray="4 2"' : '';
     let inner = '';
+    const famSvg = this.bimFamiliesBySku?.[item.sku]?.plan_2d_svg || '';
+    if (famSvg) {
+      const stripped = famSvg.replace(/^<svg[^>]*>/i, '').replace(/<\/svg>\s*$/i, '');
+      inner = `<g transform="scale(${(w / 100).toFixed(4)}, ${(h / 100).toFixed(4)})" opacity="0.95">${stripped}</g>`;
+    }
 
-    if (sub === 'toilet') {
+    if (inner) {
+      // Unified BIM Family SVG block takes precedence
+    } else if (sub === 'toilet') {
       inner = `
         <rect x="${w * 0.08}" y="${h * 0.06}" width="${w * 0.84}" height="${h * 0.28}" rx="2.5" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? 1.5 : 1.0}"${dashAttr}/>
         <ellipse cx="${w * 0.5}" cy="${h * 0.64}" rx="${w * 0.42}" ry="${h * 0.34}" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? 1.5 : 1.0}"${dashAttr}/>

@@ -30,6 +30,11 @@ if blend_dir not in sys.path:
 import scene_core as SC  # noqa: E402
 
 brief_p = os.path.join(blend_dir, "brief.json")
+spec_p = os.path.join(os.path.dirname(blend_dir), "design_spec.json")
+spec = {}
+if os.path.isfile(spec_p):
+    with open(spec_p, encoding="utf-8") as sf:
+        spec = json.load(sf) or {}
 brief = {}
 if os.path.isfile(brief_p):
     with open(brief_p, encoding="utf-8") as bf:
@@ -85,6 +90,18 @@ if "parity" in checks:
     if not result["parity_2d_3d"].get("ok", True):
         result["ok"] = False
 
+if "element_parity" in checks:
+    result["element_parity"] = SC.audit_2d_3d_element_parity(
+        [c for c in (col_struct,) if c is not None],
+        [c for c in (col_facade,) if c is not None],
+        [c for c in (col_interior,) if c is not None],
+        [c for c in (col_bim,) if c is not None],
+        brief,
+        spec,
+    )
+    if not result["element_parity"].get("ok", True):
+        result["ok"] = False
+
 with open(out_json, "w", encoding="utf-8") as of:
     json.dump(result, of, ensure_ascii=False, indent=2)
 print("SOVEREIGN_INSPECT_OK:" + json.dumps({"ok": result["ok"]}, ensure_ascii=False))
@@ -119,7 +136,8 @@ def inspect_sovereign_blend(
     needs_sync = not os.path.isfile(sc_path)
     if not needs_sync:
         with open(sc_path, encoding="utf-8") as _sf:
-            needs_sync = "verify_2d_3d_geometric_parity" not in _sf.read()
+            sc_txt = _sf.read()
+            needs_sync = ("verify_2d_3d_geometric_parity" not in sc_txt) or ("audit_2d_3d_element_parity" not in sc_txt)
     if needs_sync:
         with open(sc_path, "w", encoding="utf-8") as f:
             f.write(SAS._SCENE_CORE_SRC)

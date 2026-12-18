@@ -2861,3 +2861,263 @@ def verify_2d_3d_geometric_parity(
         "stair_alignment_ok": stair_alignment_ok,
         "violations": violations[:24],
     }
+
+
+def _mm_to_yup_from_brief(brief: dict[str, Any], xmm: float, ymm: float, zmm: float = 0.0) -> tuple[float, float, float]:
+    bt = (brief.get("bim_core") or {}).get("bim_transform") or {}
+    if bt and bt.get("srcMaxX") is not None:
+        src_mid_x = 0.5 * (float(bt.get("srcMinX", 0.0)) + float(bt.get("srcMaxX", 9.0)))
+        src_mid_y = 0.5 * (float(bt.get("srcMinY", 3.0)) + float(bt.get("srcMaxY", 14.0)))
+        dst_cx = float(bt.get("dstCenterX", 0.0))
+        dst_cz = float(bt.get("dstCenterZ", 0.0))
+        sx_r = float(bt.get("sx_r", 1.0))
+        sz_r = float(bt.get("sz_r", 1.0))
+        plinth_y = float(bt.get("plinthY", 0.2))
+        wx = dst_cx + (float(xmm) / 1000.0 - src_mid_x) * sx_r
+        wy = plinth_y + float(zmm) / 1000.0
+        wz = dst_cz + (src_mid_y - float(ymm) / 1000.0) * sz_r
+        return (wx, wy, wz)
+    pcore = brief.get("primary_core") or {}
+    sx = float(pcore.get("sx") or 9.0)
+    sz = float(pcore.get("sz") or 11.0)
+    cx = float(pcore.get("cx") or 0.0)
+    cz = float(pcore.get("cz") or 0.0)
+    y0 = float(pcore.get("y0") or 0.2)
+    return (cx + float(xmm) / 1000.0 - sx * 0.5, y0 + float(zmm) / 1000.0, cz + sz * 0.5 - float(ymm) / 1000.0)
+
+
+def audit_2d_3d_element_parity(
+    struct_cols: list,
+    facade_cols: list,
+    interior_cols: list,
+    bim_cols: list,
+    brief: dict[str, Any],
+    spec: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Deterministic element-level 2D<->3D parity: single-owner Zones, door swing direction/arcs, fixtures, and MEP wall chase."""
+    spec = spec or {}
+    violations: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = []
+
+    def _collect_objs(cols):
+        out = []
+        for col in cols:
+            if not col:
+                continue
+            for obj in col.objects:
+                if obj.type == "MESH" and not obj.hide_render:
+                    out.append(obj)
+        return out
+
+    struct_objs = _collect_objs(struct_cols)
+    facade_objs = _collect_objs(facade_cols)
+    interior_objs = _collect_objs(interior_cols)
+    bim_objs = _collect_objs(bim_cols)
+
+    # 1. Single-Owner Deduplication Gate
+    fac_door_ids: dict[str, str] = {}
+    for o in facade_objs:
+        nl = o.name.lower()
+        if "fac_intdoorleaf_" in nl:
+            parts = o.name.split("_", 3)
+            did = parts[3] if len(parts) >= 4 else o.name
+            fac_door_ids[did] = o.name
+    int_door_objs: dict[str, Any] = {}
+    for o in interior_objs:
+        nl = o.name.lower()
+        if nl.startswith("intdoorleaf_"):
+            did = o.name[len("IntDoorLeaf_"):]
+            int_door_objs[did] = o
+
+    duplicate_doors = sorted(set(fac_door_ids.keys()) & set(int_door_objs.keys()))
+    for did in duplicate_doors:
+        violations.append({
+            "code": "DUPLICATE_ZONE_OWNER_DOOR",
+            "target_zone": "zone_02",
+            "object_or_area": did,
+            "issue": f"Interior door {did} built twice: {fac_door_ids[did]} (Zone 02 closed leaf) vs {int_door_objs[did].name} (Zone 04a ajar leaf).",
+            "fix_instruction": "Remove Fac_IntDoor* generation from mod_02_facade_joinery.py; Zone 04a is sole owner of interior doors.",
+        })
+
+    # Duplicate WC partition walls (Zone 01 vs Zone 04a)
+    env_wc_walls = [(o, _obj_yup_bbox(o)) for o in struct_objs if "env_intwc" in o.name.lower() and _obj_yup_bbox(o)]
+    int_wc_walls = [(o, _obj_yup_bbox(o)) for o in interior_objs if "intpart_" in o.name.lower() and "wc-" in o.name.lower() and _obj_yup_bbox(o)]
+    dup_wc_wall_count = 0
+    for eo, ebb in env_wc_walls:
+        for io, ibb in int_wc_walls:
+            if abs(ebb[2] - ibb[2]) < 1.2 and min(ebb[1], ibb[1]) > max(ebb[0], ibb[0]) - 0.15 and min(ebb[5], ibb[5]) > max(ebb[4], ibb[4]) - 0.15:
+                dup_wc_wall_count += 1
+                if dup_wc_wall_count <= 4:
+                    violations.append({
+                        "code": "DUPLICATE_ZONE_OWNER_WALL",
+                        "target_zone": "zone_01",
+                        "object_or_area": f"{eo.name} vs {io.name}",
+                        "issue": f"WC partition wall duplicated between Zone 01 ({eo.name}) and Zone 04a ({io.name}).",
+                        "fix_instruction": "Remove Env_IntWc* from mod_01_structure_envelope.py; Zone 04a owns interior partition walls.",
+                    })
+
+    # Duplicate staircase owners
+    stair_owners = []
+    if any("env_stair" in o.name.lower() for o in struct_objs):
+        stair_owners.append("zone_01:Env_Stair")
+    if any("int_stair" in o.name.lower() for o in interior_objs):
+        stair_owners.append("zone_04a:Int_Stair")
+    if any("bim_stair" in o.name.lower() for o in bim_objs):
+        stair_owners.append("bim_core:BIM_Stair")
+    if len(stair_owners) >= 2:
+        warnings.append({
+            "code": "DUPLICATE_ZONE_OWNER_STAIR",
+            "target_zone": "zone_01",
+            "object_or_area": "staircase",
+            "issue": f"Stair geometry present in {len(stair_owners)} collections ({', '.join(stair_owners)}).",
+            "fix_instruction": "Assign finished stair treads/railings solely to Zone 04a and exclude BIM_Stair/Env_Stair overlap.",
+        })
+
+    # 2. Door Swing Direction vs 2D design_spec.json & 90-deg Swept-Arc Clashes
+    walls_by_id = {str(w.get("id")): w for w in (spec.get("walls") or []) if w.get("id")}
+    storeys_elev = {str(s.get("id")): float(s.get("elevation_mm") or 0.0) for s in (spec.get("storeys") or []) if s.get("id")}
+    reversed_swings: list[str] = []
+    swept_boxes_by_storey: dict[str, list[tuple[str, float, float, float, float]]] = {}
+
+    for op in (spec.get("openings") or []):
+        if str(op.get("kind") or "").lower() != "door":
+            continue
+        did = str(op.get("id") or "")
+        w = walls_by_id.get(str(op.get("host_wall_id") or ""))
+        if not w:
+            continue
+        sid = str(op.get("storey_id") or w.get("storey_id") or "F1")
+        z_fl = storeys_elev.get(sid, 0.0)
+        ws = w.get("start_mm") or [0.0, 0.0]
+        we = w.get("end_mm") or [0.0, 0.0]
+        dx_m = float(we[0]) - float(ws[0])
+        dy_m = float(we[1]) - float(ws[1])
+        L_m = math.hypot(dx_m, dy_m)
+        if L_m < 100.0:
+            continue
+        ux2, uy2 = dx_m / L_m, dy_m / L_m
+        off_m = float(op.get("offset_mm") or 0.0)
+        ow_m = float(op.get("width_mm") or 900.0)
+        hinge_side = str(op.get("hinge_side") or "start").lower()
+        swing_dir = str(op.get("swing_dir") or "in_pos")
+        hx_m = float(ws[0]) + ux2 * (off_m if hinge_side != "end" else (off_m + ow_m))
+        hy_m = float(ws[1]) + uy2 * (off_m if hinge_side != "end" else (off_m + ow_m))
+        # Match cad_symbols_2d: if hinge at end, opening tangent flips and swing sign flips to stay same room side
+        t_x, t_y = (ux2, uy2) if hinge_side != "end" else (-ux2, -uy2)
+        s_eff = swing_dir if hinge_side != "end" else ("in_neg" if swing_dir == "in_pos" else "in_pos")
+        nx2, ny2 = (-t_y, t_x) if s_eff == "in_pos" else (t_y, -t_x)
+
+        # Swept 90-deg square in 2D mm
+        c_x, c_y = hx_m + t_x * ow_m, hy_m + t_y * ow_m
+        o_x, o_y = hx_m + nx2 * ow_m, hy_m + ny2 * ow_m
+        swept_boxes_by_storey.setdefault(sid, []).append((
+            did,
+            min(hx_m, c_x, o_x) / 1000.0,
+            max(hx_m, c_x, o_x) / 1000.0,
+            min(hy_m, c_y, o_y) / 1000.0,
+            max(hy_m, c_y, o_y) / 1000.0,
+        ))
+
+        leaf = int_door_objs.get(did)
+        if leaf is not None:
+            bb = _obj_yup_bbox(leaf)
+            if bb:
+                lcx, lcz = 0.5 * (bb[0] + bb[1]), 0.5 * (bb[4] + bb[5])
+                hinge_y = _mm_to_yup_from_brief(brief, hx_m, hy_m, z_fl)
+                open_y = _mm_to_yup_from_brief(brief, o_x, o_y, z_fl)
+                exp_vec_x, exp_vec_z = open_y[0] - hinge_y[0], open_y[2] - hinge_y[2]
+                act_vec_x, act_vec_z = lcx - hinge_y[0], lcz - hinge_y[2]
+                dot = exp_vec_x * act_vec_x + exp_vec_z * act_vec_z
+                if dot < -0.025:
+                    reversed_swings.append(did)
+                    violations.append({
+                        "code": "DOOR_SWING_REVERSED",
+                        "target_zone": "zone_04a",
+                        "object_or_area": did,
+                        "issue": f"3D leaf {leaf.name} opens opposite to 2D swing_dir={swing_dir}, hinge_side={hinge_side} (dot={dot:.3f}).",
+                        "fix_instruction": f"Orient IntDoorLeaf_{did} in mod_04a_interior.py according to opening swing_dir/hinge_side.",
+                    })
+
+    for sid, sboxes in swept_boxes_by_storey.items():
+        for i in range(len(sboxes)):
+            id_a, ax0, ax1, ay0, ay1 = sboxes[i]
+            for j in range(i + 1, len(sboxes)):
+                id_b, bx0, bx1, by0, by1 = sboxes[j]
+                ix = max(0.0, min(ax1, bx1) - max(ax0, bx0))
+                iy = max(0.0, min(ay1, by1) - max(ay0, by0))
+                if ix * iy > 0.05:
+                    warnings.append({
+                        "code": "DOOR_ARC_COLLISION",
+                        "target_zone": "zone_04a",
+                        "object_or_area": f"{sid}:{id_a}<->{id_b}",
+                        "issue": f"90-deg swept door arcs overlap ({ix*iy:.2f} m2) on {sid}: {id_a} vs {id_b}.",
+                        "fix_instruction": "Adjust door swing_dir or hinge_side in 2D spatial contract / openings schedule.",
+                    })
+
+    # 3. Sanitary fixture 2D<->3D parity
+    fx_meshes = [(o, _obj_yup_bbox(o)) for o in interior_objs if any(k in o.name.lower() for k in ("wcbowl", "basin", "showercurb")) and _obj_yup_bbox(o)]
+    max_fx_drift_m = 0.0
+    for fx in (spec.get("fixtures") or []):
+        sub = str(fx.get("subtype") or fx.get("sku") or "").lower()
+        if not any(k in sub for k in ("toilet", "basin", "lavabo", "shower")):
+            continue
+        pm = fx.get("pos_mm") or []
+        if len(pm) < 2:
+            continue
+        sid_f = str(fx.get("storey_id") or "F1")
+        yf_m = storeys_elev.get(sid_f, 0.0)
+        exp_y = _mm_to_yup_from_brief(brief, pm[0], pm[1], yf_m)
+        best_d = 999.0
+        for fo, fbb in fx_meshes:
+            fcx, fcy, fcz = 0.5 * (fbb[0] + fbb[1]), 0.5 * (fbb[2] + fbb[3]), 0.5 * (fbb[4] + fbb[5])
+            if abs(fcy - exp_y[1]) > 2.2:
+                continue
+            d = math.hypot(fcx - exp_y[0], fcz - exp_y[2])
+            if d < best_d:
+                best_d = d
+        if best_d < 900.0:
+            max_fx_drift_m = max(max_fx_drift_m, best_d)
+            if best_d > 0.35:
+                warnings.append({
+                    "code": "FIXTURE_PARITY_DRIFT",
+                    "target_zone": "zone_04a",
+                    "object_or_area": str(fx.get("id") or sub),
+                    "issue": f"Sanitary fixture 2D<->3D XY drift {best_d:.2f}m > 0.35m.",
+                    "fix_instruction": "Anchor Int_*_WC_* meshes strictly to spec.fixtures pos_mm.",
+                })
+
+    # 4. Midair MEP vertical pipe check inside WC spaces
+    wc_spaces = [sp for sp in (spec.get("spaces") or []) if sp.get("kind") == "wc" and sp.get("rect_mm")]
+    for mr in (spec.get("mep_runs") or []):
+        p1m, p2m = mr.get("start_mm"), mr.get("end_mm")
+        if not p1m or not p2m or len(p1m) < 3 or len(p2m) < 3:
+            continue
+        if abs(float(p1m[0]) - float(p2m[0])) > 10.0 or abs(float(p1m[1]) - float(p2m[1])) > 10.0:
+            continue
+        if abs(float(p2m[2]) - float(p1m[2])) < 800.0:
+            continue
+        px, py = float(p1m[0]), float(p1m[1])
+        for wc in wc_spaces:
+            if str(wc.get("storey_id") or "") != str(mr.get("storey_id") or ""):
+                continue
+            x0, y0, sw, sd = [float(v) for v in wc["rect_mm"][:4]]
+            if x0 + 220.0 <= px <= x0 + sw - 220.0 and y0 + 220.0 <= py <= y0 + sd - 220.0:
+                warnings.append({
+                    "code": "MIDAIR_MEP_PIPE",
+                    "target_zone": "mep_router",
+                    "object_or_area": f"{mr.get('system', 'PIPE')}@{wc.get('id', 'WC')}",
+                    "issue": f"Vertical pipe run at ({px:.0f},{py:.0f}) inside WC sits >220mm away from wall chase.",
+                    "fix_instruction": "Route vertical MEP risers along WC wet shaft / perimeter walls.",
+                })
+                break
+
+    return {
+        "ok": len(violations) == 0,
+        "violation_count": len(violations),
+        "warning_count": len(warnings),
+        "duplicate_doors": duplicate_doors,
+        "reversed_swings": reversed_swings,
+        "max_fixture_drift_m": round(max_fx_drift_m, 3),
+        "violations": violations[:24],
+        "warnings": warnings[:24],
+    }

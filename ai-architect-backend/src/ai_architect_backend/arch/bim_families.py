@@ -10,6 +10,53 @@ from .lib_store import load_catalog
 
 # Runtime registry for user/AI-synthesized custom 3D BIM families (Text/Image-to-3D assets).
 _CUSTOM_FAMILIES: dict[str, dict[str, Any]] = {}
+_MANIFEST_CACHE: dict[str, Any] | None = None
+
+
+def _families_dir() -> str:
+    return os.path.join(os.path.dirname(os.path.dirname(__file__)), "arch_libraries", "families")
+
+
+def load_unified_families_manifest() -> dict[str, dict[str, Any]]:
+    """Load `arch_libraries/families/manifest.json` (33+ TCVN/ISO Unified BIM Family packs)."""
+    global _MANIFEST_CACHE
+    if _MANIFEST_CACHE is None:
+        mpath = os.path.join(_families_dir(), "manifest.json")
+        if os.path.isfile(mpath):
+            with open(mpath, encoding="utf-8") as fh:
+                _MANIFEST_CACHE = json.load(fh)
+        else:
+            _MANIFEST_CACHE = {}
+    return _MANIFEST_CACHE
+
+
+def _read_family_svg(rel_path: str | None) -> str | None:
+    if not rel_path:
+        return None
+    cand = rel_path if os.path.isabs(rel_path) else os.path.join(_families_dir(), rel_path)
+    if os.path.isfile(cand):
+        try:
+            with open(cand, encoding="utf-8") as fh:
+                return fh.read()
+        except Exception:
+            return None
+    return None
+
+
+def _match_manifest_family(sku: str) -> dict[str, Any] | None:
+    man = load_unified_families_manifest()
+    if sku in man:
+        return man[sku]
+    su = str(sku or "").strip().upper()
+    for fid, entry in man.items():
+        if su == fid.upper() or su in [str(a).upper() for a in (entry.get("sku_aliases") or [])]:
+            return entry
+    # Substring fallback matching core family prefixes
+    for fid, entry in man.items():
+        tok = fid.split("-")[1] if "-" in fid else fid
+        if len(tok) >= 4 and tok in su:
+            return entry
+    return None
 
 # Canonical metadata per SKU. Dimensions come directly from base_catalog.json (`bbox_mm`).
 _SKU_FAMILY_META: dict[str, dict[str, Any]] = {
@@ -312,6 +359,10 @@ def register_custom_family(
     footprint_2d_mm: list[list[float]] | None = None,
     source_image: str | None = None,
     project_dir: str | None = None,
+    ports_local_mm: dict[str, Any] | None = None,
+    pivot: str = "back_center_bottom",
+    representations: dict[str, Any] | None = None,
+    auto_project_2d: bool = False,
 ) -> dict[str, Any]:
     """Register a custom 3D asset (e.g. from Image-to-3D / Text-to-3D) into the Unified BIM Family registry."""
     norm_sku = _normalized_sku(sku)
@@ -327,6 +378,16 @@ def register_custom_family(
         [float(bb[0]), float(bb[1])],
         [0.0, float(bb[1])],
     ]
+    reps = dict(representations or {})
+    if auto_project_2d:
+        try:
+            from .archviz.asset_normalizer import project_mesh_to_2d_svgs
+            out_svg_dir = os.path.join(os.path.abspath(project_dir), "custom_families", norm_sku.lower()) if project_dir else os.path.join(_families_dir(), "blocks", norm_sku.lower())
+            proj = project_mesh_to_2d_svgs(glb_path, bb, out_svg_dir, family_id=norm_sku)
+            reps.update(proj)
+        except Exception:
+            pass
+    plan_svg = _read_family_svg(reps.get("plan_2d"))
     entry: dict[str, Any] = {
         "sku": norm_sku,
         "category": str(category or "furniture_loose"),
@@ -335,9 +396,13 @@ def register_custom_family(
         "subtype": sub,
         "label_vi": str(name or norm_sku),
         "bbox_mm": bb,
+        "pivot": str(pivot or "back_center_bottom"),
         "clearance_mm": clr,
         "wall_mount": str(wall_mount or "free"),
         "sanitary_role": sanitary_role,
+        "ports_local_mm": dict(ports_local_mm or {}),
+        "representations": reps,
+        "plan_2d_svg": plan_svg,
         "custom_3d": True,
         "glb_path": str(glb_path) if glb_path else None,
         "footprint_2d_mm": fp,
@@ -368,21 +433,29 @@ def get_family(sku: str, cat_items: dict[str, Any] | None = None) -> dict[str, A
     raw = items.get(sku) or {}
     meta = _infer_meta_from_sku(sku, raw)
     bb = raw.get("bbox_mm")
+    man_fam = _match_manifest_family(s_raw)
     if isinstance(bb, list) and len(bb) >= 3:
         bbox_mm = [int(round(float(bb[0]))), int(round(float(bb[1]))), int(round(float(bb[2])))]
+    elif man_fam and isinstance(man_fam.get("bbox_mm"), list):
+        bbox_mm = [int(x) for x in man_fam["bbox_mm"][:3]]
     else:
         bbox_mm = [1200, 600, 750]
+    reps = dict((man_fam or {}).get("representations") or {})
     return {
         "sku": sku,
-        "category": str(raw.get("category") or "furniture_loose"),
-        "ifc_class": str(raw.get("ifc_class") or "IfcFurniture"),
-        "name": str(raw.get("name") or meta["label_vi"]),
+        "category": str(raw.get("category") or (man_fam or {}).get("category") or "furniture_loose"),
+        "ifc_class": str(raw.get("ifc_class") or (man_fam or {}).get("ifc_class") or "IfcFurniture"),
+        "name": str(raw.get("name") or (man_fam or {}).get("name_vi") or meta["label_vi"]),
         "subtype": meta["subtype"],
         "label_vi": meta["label_vi"],
         "bbox_mm": bbox_mm,
+        "pivot": str((man_fam or {}).get("pivot") or "back_center_bottom"),
         "clearance_mm": list(meta["clearance_mm"]),
         "wall_mount": meta["wall_mount"],
         "sanitary_role": meta["sanitary_role"],
+        "ports_local_mm": dict((man_fam or {}).get("ports_local_mm") or {}),
+        "representations": reps,
+        "plan_2d_svg": _read_family_svg(reps.get("plan_2d")),
     }
 
 

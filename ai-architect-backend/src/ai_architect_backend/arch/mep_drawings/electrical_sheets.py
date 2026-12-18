@@ -6,6 +6,7 @@ from typing import Any
 
 from reportlab.lib import colors
 
+from ..dossier import sheet_kit as _sk
 from .canvas_kit import (
     WORK_H,
     WORK_W,
@@ -89,17 +90,25 @@ def _render_e101_single_line(c, spec: dict[str, Any], f_reg: str, f_bld: str) ->
 
     msb_cx = WORK_X0 + WORK_W * 0.5
     msb_y = WORK_Y1 - 80.0
+    msb_w = min(380.0, WORK_W - 40.0)
+    msb_x0 = msb_cx - msb_w * 0.5
     c.setFillColor(colors.HexColor("#FEF2F2"))
     c.setStrokeColor(colors.HexColor("#DC2626"))
     c.setLineWidth(1.2)
-    c.rect(msb_cx - 125.0, msb_y - 22.0, 250.0, 44.0, fill=1, stroke=1)
-    c.setFillColor(colors.HexColor("#991B1B"))
-    c.setFont(f_bld, 8.2)
-    c.drawCentredString(msb_cx, msb_y + 7.0, "TỦ ĐIỆN TỔNG MSB-MAIN (3P 380/220V)")
-    c.setFillColor(colors.HexColor("#0F172A"))
-    c.setFont(f_reg, 6.8)
-    c.drawCentredString(msb_cx, msb_y - 5.0, f"{esch.get('msb_main_breaker', 'MCCB 3P-80A')} · SPD Type 2 40kA")
-    c.drawCentredString(msb_cx, msb_y - 16.0, f"Nguồn cấp: {esch.get('incoming_feeder', 'Cu/XLPE/PVC 4x25+E16')} · R_tiếp địa <= 4 Ohm")
+    c.rect(msb_x0, msb_y - 22.0, msb_w, 44.0, fill=1, stroke=1)
+    msb_clip = (msb_x0 + 4.0, msb_y - 22.0, msb_x0 + msb_w - 4.0, msb_y + 22.0)
+    _sk.draw_centred_text(
+        c, msb_cx, msb_y + 7.0, "TỦ ĐIỆN TỔNG MSB-MAIN (3P 380/220V)", f_bld, 8.2,
+        color_hex="#991B1B", region="work", clip_rect=msb_clip, max_w=msb_w - 16.0, auto_shrink=True,
+    )
+    _sk.draw_centred_text(
+        c, msb_cx, msb_y - 5.0, f"{esch.get('msb_main_breaker', 'MCCB 3P-80A')} · SPD Type 2 40kA", f_reg, 6.8,
+        color_hex="#0F172A", region="work", clip_rect=msb_clip, max_w=msb_w - 16.0, auto_shrink=True,
+    )
+    _sk.draw_centred_text(
+        c, msb_cx, msb_y - 16.0, f"Nguồn cấp: {esch.get('incoming_feeder', 'Cu/XLPE/PVC 4x25+E16')} · R_tiếp địa <= 4 Ohm", f_reg, 6.8,
+        color_hex="#0F172A", region="work", clip_rect=msb_clip, max_w=msb_w - 16.0, auto_shrink=True,
+    )
 
     bus_y = msb_y - 46.0
     c.setStrokeColor(colors.HexColor("#DC2626"))
@@ -128,13 +137,28 @@ def _render_e101_single_line(c, spec: dict[str, Any], f_reg: str, f_bld: str) ->
         c.setFillColor(colors.white)
         c.setFont(f_bld, 7.6)
         c.drawCentredString(dx, box_y + 106.0, str(db.get("panel_id", f"DB-{di+1}")))
-        c.setFillColor(colors.HexColor("#0F172A"))
-        c.setFont(f_reg, 6.1)
-        c.drawCentredString(dx, box_y + 87.0, f"P_đặt={db.get('installed_kw', 0)} kW | P_tt={db.get('calc_kw', 0)} kW")
-        c.drawCentredString(dx, box_y + 75.0, str(db.get("main_breaker", "MCB 40A + RCBO"))[:24])
-        c.drawCentredString(dx, box_y + 63.0, str(db.get("feeder", "Cu/XLPE 2x6+E4"))[:24])
+        db_clip = (dx - box_w * 0.5 + 2.0, box_y + 2.0, dx + box_w * 0.5 - 2.0, box_y + 98.0)
+        p_inst_v = db.get("p_installed_kw", db.get("installed_kw", 0))
+        p_calc_v = db.get("p_calc_kw", db.get("calc_kw", 0))
+        feeder_v = db.get("feeder_cable") or db.get("feeder") or "Cu/XLPE 2x6+E4"
+        _sk.draw_centred_text(
+            c, dx, box_y + 87.0, f"P_đặt={p_inst_v} kW | P_tt={p_calc_v} kW", f_reg, 6.1,
+            color_hex="#0F172A", region="work", clip_rect=db_clip, max_w=box_w - 8.0, auto_shrink=True,
+        )
+        _sk.draw_centred_text(
+            c, dx, box_y + 75.0, str(db.get("main_breaker", "MCB 40A + RCBO")), f_reg, 6.1,
+            color_hex="#0F172A", region="work", clip_rect=db_clip, max_w=box_w - 8.0, auto_shrink=True,
+        )
+        _sk.draw_centred_text(
+            c, dx, box_y + 63.0, str(feeder_v), f_reg, 6.1,
+            color_hex="#0F172A", region="work", clip_rect=db_clip, max_w=box_w - 8.0, auto_shrink=True,
+        )
         for ci, cr in enumerate((db.get("circuits") or [])[:4]):
-            c.drawString(dx - box_w * 0.5 + 5.0, box_y + 46.0 - ci * 12.0, f"• {cr['circuit_id']}: {cr['power_w']}W ({cr['phase']})")
+            _sk.draw_text(
+                c, dx - box_w * 0.5 + 5.0, box_y + 46.0 - ci * 12.0,
+                f"• {cr['circuit_id']}: {cr['power_w']}W ({cr.get('phase', 'L1')})", f_reg, 5.9,
+                color_hex="#0F172A", region="work", clip_rect=db_clip, max_w=box_w - 10.0, auto_shrink=True,
+            )
 
     # Bottom-Left: 3-Phase Load Balance Bars + Technical Summary
     bl_w = 430.0
@@ -164,18 +188,23 @@ def _render_e101_single_line(c, spec: dict[str, Any], f_reg: str, f_bld: str) ->
         c.setFillColor(colors.HexColor("#0F172A"))
         c.drawString(WORK_X0 + 76.0 + bw, py + 5.0, f"{ival:.1f} A")
 
+    i3p_val = esch.get("design_current_3p_a", esch.get("i_calc_3p_a", 0))
+    k_dt_val = esch.get("simultaneity_ks", esch.get("k_dt_global", 0.72))
     notes = [
         f"• Tổng công suất lắp đặt: {esch.get('total_installed_kw', 0)} kW | Công suất tính toán: {esch.get('total_calc_kw', 0)} kW",
-        f"• Dòng tính toán tổng 3P: {esch.get('i_calc_3p_a', 0)} A (cosφ = {esch.get('cos_phi', 0.88)}, K_đt = {esch.get('k_dt_global', 0.72)})",
+        f"• Dòng tính toán tổng 3P: {i3p_val} A (cosφ = {esch.get('cos_phi', 0.88)}, K_đt = {k_dt_val})",
         f"• Độ lệch pha lớn nhất: {pb.get('imbalance_pct', 0)}% ({'ĐẠT CHUẨN <= 15%' if pb.get('balanced', True) else 'CẦN CÂN PHA LẠI'})",
         "• Tất cả các lộ ổ cắm, bình nóng lạnh WC & khu ẩm ướt dùng RCBO chống giật 30mA.",
         "• Cáp trục & nhánh đi trong ống PVC chống cháy âm tường/trần (cách ống nước >= 300mm).",
         "• Sụt áp nhánh chiếu sáng <= 3,0%; động lực/ổ cắm <= 5,0% theo TCVN 9206:2012.",
         "• Tiếp địa an toàn hệ TN-S riêng với tiếp địa chống sét (hoặc đẳng thế R <= 4 Ohm).",
     ]
-    c.setFont(f_reg, 6.8)
+    bl_clip = (WORK_X0 + 4.0, WORK_Y0 + 4.0, WORK_X0 + bl_w - 4.0, WORK_Y0 + 215.0)
     for ni, nt in enumerate(notes):
-        c.drawString(WORK_X0 + 14.0, WORK_Y0 + 195.0 - ni * 22.0, nt)
+        _sk.draw_text(
+            c, WORK_X0 + 14.0, WORK_Y0 + 195.0 - ni * 22.0, nt, f_reg, 6.8,
+            color_hex="#0F172A", region="work", clip_rect=bl_clip, max_w=bl_w - 24.0, auto_shrink=True,
+        )
 
     # Bottom-Right: Electrical Legend & Mounting Heights
     rx = WORK_X0 + bl_w + 16.0

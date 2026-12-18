@@ -15,3 +15,8 @@ You own **`ctx["collections"]["interior"]`** (`mod_04a_interior.py`) with full B
 - Follow `zone_brief.json` (`spatial_layout_contract.rooms`, `interior_doors`, `room_fixtures`) as the single source of truth.
 - Keep `>= 0.85m` circulation aisles around kitchen islands/sofas and `>= 0.55m` front clearance on WCs/vanities.
 - Run `SC.inspect_interior_collisions_3d` (or `bim_inspect_interior_collisions_3d`) and resolve every furniture-vs-wall and furniture-vs-furniture intersection before handing off to Cycles OPTIX.
+
+## 3. Single-Owner Door Swing & 2D↔3D Parity Rules (`Zone 04a`)
+- **`Zone 04a` is the SOLE owner** of interior partitions (`IntPart_*`), interior doors (`IntDoor*`), finished staircases (`Int_Stair_*`), and WC/interior fixtures. (`Zone 02` must NOT emit `Fac_IntDoor*`; `Zone 01` must NOT emit `Env_IntWc*` or duplicate stair steps).
+- Every interior door leaf (`IntDoorLeaf_<id>`) MUST orient its hinge side and opening angle strictly to `swing_dir` (`"in_pos"` / `"in_neg"`) and `hinge_side` (`"start"` / `"end"`) from `design_spec.json` — **never** hardcode `+28°` regardless of room direction.
+- Verify `0` 90° swept-arc overlaps between neighboring doors (`WC` door vs bedroom door vs staircase railing) and run `bim_audit_3d_element_parity` before handing off to Cycles OPTIX.

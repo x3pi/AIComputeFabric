@@ -1,0 +1,1365 @@
+{
+  "SAN-TOILET-1PC-305": {
+    "family_id": "SAN-TOILET-1PC-305",
+    "name_vi": "Bồn cầu 1 khối xả xoáy",
+    "ifc_class": "IfcSanitaryTerminal",
+    "category": "sanitary",
+    "bbox_mm": [
+      380,
+      700,
+      760
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 550,
+      "left": 180,
+      "right": 180,
+      "back": 0
+    },
+    "ports_local_mm": {
+      "CW": {
+        "pos": [
+          -150,
+          0,
+          200
+        ],
+        "dn": 20,
+        "dir": [
+          0,
+          1,
+          0
+        ]
+      },
+      "SP": {
+        "pos": [
+          0,
+          305,
+          0
+        ],
+        "dn": 110,
+        "dir": [
+          0,
+          0,
+          -1
+        ]
+      }
+    },
+    "sku_aliases": [
+      "WC-TOILET-1PC",
+      "SAN-TOILET-STD"
+    ],
+    "representations": {
+      "plan_2d": "blocks/san_toilet_1pc_305_plan.svg",
+      "front_2d": "blocks/san_toilet_1pc_305_front.svg",
+      "side_2d": "blocks/san_toilet_1pc_305_side.svg",
+      "dxf_block": "blocks/san_toilet_1pc_305.dxf",
+      "web_3d": "meshes/san_toilet_1pc_305_lod2.glb",
+      "studio_3d": "meshes/san_toilet_1pc_305_pbr.blend"
+    }
+  },
+  "SAN-TOILET-WALLHUNG": {
+    "family_id": "SAN-TOILET-WALLHUNG",
+    "name_vi": "Bồn cầu két âm tường",
+    "ifc_class": "IfcSanitaryTerminal",
+    "category": "sanitary",
+    "bbox_mm": [
+      370,
+      560,
+      740
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 550,
+      "left": 180,
+      "right": 180,
+      "back": 0
+    },
+    "ports_local_mm": {
+      "CW": {
+        "pos": [
+          -120,
+          0,
+          250
+        ],
+        "dn": 20,
+        "dir": [
+          0,
+          1,
+          0
+        ]
+      },
+      "SP": {
+        "pos": [
+          0,
+          180,
+          0
+        ],
+        "dn": 110,
+        "dir": [
+          0,
+          0,
+          -1
+        ]
+      }
+    },
+    "sku_aliases": [
+      "WC-TOILET-WALLHUNG"
+    ],
+    "representations": {
+      "plan_2d": "blocks/san_toilet_wallhung_plan.svg",
+      "front_2d": "blocks/san_toilet_wallhung_front.svg",
+      "side_2d": "blocks/san_toilet_wallhung_side.svg",
+      "dxf_block": "blocks/san_toilet_wallhung.dxf",
+      "web_3d": "meshes/san_toilet_wallhung_lod2.glb",
+      "studio_3d": "meshes/san_toilet_wallhung_pbr.blend"
+    }
+  },
+  "SAN-LAVABO-CAB": {
+    "family_id": "SAN-LAVABO-CAB",
+    "name_vi": "Lavabo tủ gương & vòi gật gù",
+    "ifc_class": "IfcSanitaryTerminal",
+    "category": "sanitary",
+    "bbox_mm": [
+      600,
+      480,
+      820
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 550,
+      "left": 100,
+      "right": 100,
+      "back": 0
+    },
+    "ports_local_mm": {
+      "CW": {
+        "pos": [
+          75,
+          0,
+          520
+        ],
+        "dn": 20,
+        "dir": [
+          0,
+          1,
+          0
+        ]
+      },
+      "HW": {
+        "pos": [
+          -75,
+          0,
+          520
+        ],
+        "dn": 20,
+        "dir": [
+          0,
+          1,
+          0
+        ]
+      },
+      "WP": {
+        "pos": [
+          0,
+          200,
+          450
+        ],
+        "dn": 60,
+        "dir": [
+          0,
+          0,
+          -1
+        ]
+      }
+    },
+    "sku_aliases": [
+      "WC-BASIN-COUNTER",
+      "SAN-BASIN-CAB"
+    ],
+    "representations": {
+      "plan_2d": "blocks/san_lavabo_cab_plan.svg",
+      "front_2d": "blocks/san_lavabo_cab_front.svg",
+      "side_2d": "blocks/san_lavabo_cab_side.svg",
+      "dxf_block": "blocks/san_lavabo_cab.dxf",
+      "web_3d": "meshes/san_lavabo_cab_lod2.glb",
+      "studio_3d": "meshes/san_lavabo_cab_pbr.blend"
+    }
+  },
+  "SAN-SHOWER-GLASS": {
+    "family_id": "SAN-SHOWER-GLASS",
+    "name_vi": "Sen cây tắm đứng & vách kính 10mm",
+    "ifc_class": "IfcSanitaryTerminal",
+    "category": "sanitary",
+    "bbox_mm": [
+      900,
+      900,
+      2100
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 400,
+      "left": 0,
+      "right": 0,
+      "back": 0
+    },
+    "ports_local_mm": {
+      "CW": {
+        "pos": [
+          75,
+          0,
+          1050
+        ],
+        "dn": 20,
+        "dir": [
+          0,
+          1,
+          0
+        ]
+      },
+      "HW": {
+        "pos": [
+          -75,
+          0,
+          1050
+        ],
+        "dn": 20,
+        "dir": [
+          0,
+          1,
+          0
+        ]
+      },
+      "WP": {
+        "pos": [
+          0,
+          450,
+          0
+        ],
+        "dn": 60,
+        "dir": [
+          0,
+          0,
+          -1
+        ]
+      }
+    },
+    "sku_aliases": [
+      "WC-SHOWER-GLASS",
+      "SAN-SHOWER-SET"
+    ],
+    "representations": {
+      "plan_2d": "blocks/san_shower_glass_plan.svg",
+      "front_2d": "blocks/san_shower_glass_front.svg",
+      "side_2d": "blocks/san_shower_glass_side.svg",
+      "dxf_block": "blocks/san_shower_glass.dxf",
+      "web_3d": "meshes/san_shower_glass_lod2.glb",
+      "studio_3d": "meshes/san_shower_glass_pbr.blend"
+    }
+  },
+  "SAN-BATHTUB": {
+    "family_id": "SAN-BATHTUB",
+    "name_vi": "Bồn tắm nằm Acrylic 1700",
+    "ifc_class": "IfcSanitaryTerminal",
+    "category": "sanitary",
+    "bbox_mm": [
+      1700,
+      750,
+      600
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 500,
+      "left": 0,
+      "right": 0,
+      "back": 0
+    },
+    "ports_local_mm": {
+      "CW": {
+        "pos": [
+          75,
+          0,
+          650
+        ],
+        "dn": 20,
+        "dir": [
+          0,
+          1,
+          0
+        ]
+      },
+      "HW": {
+        "pos": [
+          -75,
+          0,
+          650
+        ],
+        "dn": 20,
+        "dir": [
+          0,
+          1,
+          0
+        ]
+      },
+      "WP": {
+        "pos": [
+          200,
+          350,
+          0
+        ],
+        "dn": 60,
+        "dir": [
+          0,
+          0,
+          -1
+        ]
+      }
+    },
+    "sku_aliases": [
+      "WC-BATHTUB"
+    ],
+    "representations": {
+      "plan_2d": "blocks/san_bathtub_plan.svg",
+      "front_2d": "blocks/san_bathtub_front.svg",
+      "side_2d": "blocks/san_bathtub_side.svg",
+      "dxf_block": "blocks/san_bathtub.dxf",
+      "web_3d": "meshes/san_bathtub_lod2.glb",
+      "studio_3d": "meshes/san_bathtub_pbr.blend"
+    }
+  },
+  "SAN-FLOOR-DRAIN": {
+    "family_id": "SAN-FLOOR-DRAIN",
+    "name_vi": "Phễu thu sàn Inox 304 ngăn mùi",
+    "ifc_class": "IfcWasteTerminal",
+    "category": "sanitary",
+    "bbox_mm": [
+      120,
+      120,
+      80
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 0,
+      "left": 0,
+      "right": 0,
+      "back": 0
+    },
+    "ports_local_mm": {
+      "WP": {
+        "pos": [
+          0,
+          0,
+          0
+        ],
+        "dn": 60,
+        "dir": [
+          0,
+          0,
+          -1
+        ]
+      }
+    },
+    "sku_aliases": [
+      "WC-FLOOR-DRAIN"
+    ],
+    "representations": {
+      "plan_2d": "blocks/san_floor_drain_plan.svg",
+      "front_2d": "blocks/san_floor_drain_front.svg",
+      "side_2d": "blocks/san_floor_drain_side.svg",
+      "dxf_block": "blocks/san_floor_drain.dxf",
+      "web_3d": "meshes/san_floor_drain_lod2.glb",
+      "studio_3d": "meshes/san_floor_drain_pbr.blend"
+    }
+  },
+  "SAN-WASHER-FRONT": {
+    "family_id": "SAN-WASHER-FRONT",
+    "name_vi": "Máy giặt cửa ngang 9kg",
+    "ifc_class": "IfcElectricAppliance",
+    "category": "sanitary",
+    "bbox_mm": [
+      600,
+      600,
+      850
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 600,
+      "left": 50,
+      "right": 50,
+      "back": 50
+    },
+    "ports_local_mm": {
+      "CW": {
+        "pos": [
+          -120,
+          0,
+          1050
+        ],
+        "dn": 20,
+        "dir": [
+          0,
+          1,
+          0
+        ]
+      },
+      "WP": {
+        "pos": [
+          120,
+          0,
+          600
+        ],
+        "dn": 60,
+        "dir": [
+          0,
+          1,
+          0
+        ]
+      }
+    },
+    "sku_aliases": [
+      "WASH-MACHINE",
+      "LAUNDRY-WASHER"
+    ],
+    "representations": {
+      "plan_2d": "blocks/san_washer_front_plan.svg",
+      "front_2d": "blocks/san_washer_front_front.svg",
+      "side_2d": "blocks/san_washer_front_side.svg",
+      "dxf_block": "blocks/san_washer_front.dxf",
+      "web_3d": "meshes/san_washer_front_lod2.glb",
+      "studio_3d": "meshes/san_washer_front_pbr.blend"
+    }
+  },
+  "SAN-URINAL": {
+    "family_id": "SAN-URINAL",
+    "name_vi": "Tiểu nam cảm ứng treo tường",
+    "ifc_class": "IfcSanitaryTerminal",
+    "category": "sanitary",
+    "bbox_mm": [
+      340,
+      350,
+      680
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 550,
+      "left": 150,
+      "right": 150,
+      "back": 0
+    },
+    "ports_local_mm": {
+      "CW": {
+        "pos": [
+          0,
+          0,
+          1150
+        ],
+        "dn": 20,
+        "dir": [
+          0,
+          1,
+          0
+        ]
+      },
+      "SP": {
+        "pos": [
+          0,
+          120,
+          500
+        ],
+        "dn": 60,
+        "dir": [
+          0,
+          -1,
+          0
+        ]
+      }
+    },
+    "sku_aliases": [
+      "WC-URINAL"
+    ],
+    "representations": {
+      "plan_2d": "blocks/san_urinal_plan.svg",
+      "front_2d": "blocks/san_urinal_front.svg",
+      "side_2d": "blocks/san_urinal_side.svg",
+      "dxf_block": "blocks/san_urinal.dxf",
+      "web_3d": "meshes/san_urinal_lod2.glb",
+      "studio_3d": "meshes/san_urinal_pbr.blend"
+    }
+  },
+  "KIT-COUNTER-L": {
+    "family_id": "KIT-COUNTER-L",
+    "name_vi": "Hệ tủ bếp chữ I/L + Chậu rửa & Bếp từ",
+    "ifc_class": "IfcFurniture",
+    "category": "kitchen",
+    "bbox_mm": [
+      2600,
+      620,
+      860
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 900,
+      "left": 0,
+      "right": 0,
+      "back": 0
+    },
+    "ports_local_mm": {
+      "CW": {
+        "pos": [
+          -300,
+          0,
+          500
+        ],
+        "dn": 20,
+        "dir": [
+          0,
+          1,
+          0
+        ]
+      },
+      "HW": {
+        "pos": [
+          -450,
+          0,
+          500
+        ],
+        "dn": 20,
+        "dir": [
+          0,
+          1,
+          0
+        ]
+      },
+      "WP": {
+        "pos": [
+          -375,
+          180,
+          420
+        ],
+        "dn": 60,
+        "dir": [
+          0,
+          0,
+          -1
+        ]
+      }
+    },
+    "sku_aliases": [
+      "KITCHEN-COUNTER-3M",
+      "KIT-CABINET-SET"
+    ],
+    "representations": {
+      "plan_2d": "blocks/kit_counter_l_plan.svg",
+      "front_2d": "blocks/kit_counter_l_front.svg",
+      "side_2d": "blocks/kit_counter_l_side.svg",
+      "dxf_block": "blocks/kit_counter_l.dxf",
+      "web_3d": "meshes/kit_counter_l_lod2.glb",
+      "studio_3d": "meshes/kit_counter_l_pbr.blend"
+    }
+  },
+  "KIT-ISLAND": {
+    "family_id": "KIT-ISLAND",
+    "name_vi": "Đảo bếp đá Marble + Ổ cắm âm bàn",
+    "ifc_class": "IfcFurniture",
+    "category": "kitchen",
+    "bbox_mm": [
+      1800,
+      900,
+      860
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 800,
+      "left": 800,
+      "right": 800,
+      "back": 800
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "KITCHEN-ISLAND"
+    ],
+    "representations": {
+      "plan_2d": "blocks/kit_island_plan.svg",
+      "front_2d": "blocks/kit_island_front.svg",
+      "side_2d": "blocks/kit_island_side.svg",
+      "dxf_block": "blocks/kit_island.dxf",
+      "web_3d": "meshes/kit_island_lod2.glb",
+      "studio_3d": "meshes/kit_island_pbr.blend"
+    }
+  },
+  "FURN-SOFA-L": {
+    "family_id": "FURN-SOFA-L",
+    "name_vi": "Sofa chữ L phòng khách + Bàn trà",
+    "ifc_class": "IfcFurniture",
+    "category": "furniture_loose",
+    "bbox_mm": [
+      2600,
+      1600,
+      820
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 700,
+      "left": 200,
+      "right": 200,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "FURN-SOFA-LIVING-SET"
+    ],
+    "representations": {
+      "plan_2d": "blocks/furn_sofa_l_plan.svg",
+      "front_2d": "blocks/furn_sofa_l_front.svg",
+      "side_2d": "blocks/furn_sofa_l_side.svg",
+      "dxf_block": "blocks/furn_sofa_l.dxf",
+      "web_3d": "meshes/furn_sofa_l_lod2.glb",
+      "studio_3d": "meshes/furn_sofa_l_pbr.blend"
+    }
+  },
+  "FURN-SOFA-3SEAT": {
+    "family_id": "FURN-SOFA-3SEAT",
+    "name_vi": "Sofa văng 3 chỗ gỗ óc chó",
+    "ifc_class": "IfcFurniture",
+    "category": "furniture_loose",
+    "bbox_mm": [
+      2200,
+      900,
+      820
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 700,
+      "left": 200,
+      "right": 200,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "FURN-SOFA-3S"
+    ],
+    "representations": {
+      "plan_2d": "blocks/furn_sofa_3seat_plan.svg",
+      "front_2d": "blocks/furn_sofa_3seat_front.svg",
+      "side_2d": "blocks/furn_sofa_3seat_side.svg",
+      "dxf_block": "blocks/furn_sofa_3seat.dxf",
+      "web_3d": "meshes/furn_sofa_3seat_lod2.glb",
+      "studio_3d": "meshes/furn_sofa_3seat_pbr.blend"
+    }
+  },
+  "FURN-DINING-6SEAT": {
+    "family_id": "FURN-DINING-6SEAT",
+    "name_vi": "Bàn ăn 6 ghế gia đình",
+    "ifc_class": "IfcFurniture",
+    "category": "furniture_loose",
+    "bbox_mm": [
+      1800,
+      900,
+      750
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 600,
+      "left": 600,
+      "right": 600,
+      "back": 600
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "FURN-DINING-TABLE-6SEAT",
+      "FURN-DINING-SET"
+    ],
+    "representations": {
+      "plan_2d": "blocks/furn_dining_6seat_plan.svg",
+      "front_2d": "blocks/furn_dining_6seat_front.svg",
+      "side_2d": "blocks/furn_dining_6seat_side.svg",
+      "dxf_block": "blocks/furn_dining_6seat.dxf",
+      "web_3d": "meshes/furn_dining_6seat_lod2.glb",
+      "studio_3d": "meshes/furn_dining_6seat_pbr.blend"
+    }
+  },
+  "FURN-BED-DOUBLE": {
+    "family_id": "FURN-BED-DOUBLE",
+    "name_vi": "Giường đôi 1m8×2m + 2 tab đầu giường",
+    "ifc_class": "IfcFurniture",
+    "category": "furniture_loose",
+    "bbox_mm": [
+      1950,
+      2100,
+      950
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 600,
+      "left": 550,
+      "right": 550,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "FURN-BED-DOUBLE-1800",
+      "BED-DOUBLE"
+    ],
+    "representations": {
+      "plan_2d": "blocks/furn_bed_double_plan.svg",
+      "front_2d": "blocks/furn_bed_double_front.svg",
+      "side_2d": "blocks/furn_bed_double_side.svg",
+      "dxf_block": "blocks/furn_bed_double.dxf",
+      "web_3d": "meshes/furn_bed_double_lod2.glb",
+      "studio_3d": "meshes/furn_bed_double_pbr.blend"
+    }
+  },
+  "FURN-BED-SINGLE": {
+    "family_id": "FURN-BED-SINGLE",
+    "name_vi": "Giường đơn 1m2×2m",
+    "ifc_class": "IfcFurniture",
+    "category": "furniture_loose",
+    "bbox_mm": [
+      1300,
+      2050,
+      900
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 600,
+      "left": 500,
+      "right": 200,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "FURN-BED-SINGLE-1200"
+    ],
+    "representations": {
+      "plan_2d": "blocks/furn_bed_single_plan.svg",
+      "front_2d": "blocks/furn_bed_single_front.svg",
+      "side_2d": "blocks/furn_bed_single_side.svg",
+      "dxf_block": "blocks/furn_bed_single.dxf",
+      "web_3d": "meshes/furn_bed_single_lod2.glb",
+      "studio_3d": "meshes/furn_bed_single_pbr.blend"
+    }
+  },
+  "FURN-WARDROBE": {
+    "family_id": "FURN-WARDROBE",
+    "name_vi": "Tủ quần áo kịch trần",
+    "ifc_class": "IfcFurniture",
+    "category": "furniture_builtin",
+    "bbox_mm": [
+      2000,
+      600,
+      2600
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 700,
+      "left": 0,
+      "right": 0,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "FURN-WARDROBE-2000",
+      "WARDROBE-CABINET"
+    ],
+    "representations": {
+      "plan_2d": "blocks/furn_wardrobe_plan.svg",
+      "front_2d": "blocks/furn_wardrobe_front.svg",
+      "side_2d": "blocks/furn_wardrobe_side.svg",
+      "dxf_block": "blocks/furn_wardrobe.dxf",
+      "web_3d": "meshes/furn_wardrobe_lod2.glb",
+      "studio_3d": "meshes/furn_wardrobe_pbr.blend"
+    }
+  },
+  "FURN-TV-CONSOLE": {
+    "family_id": "FURN-TV-CONSOLE",
+    "name_vi": "Kệ TV phòng khách / phòng ngủ",
+    "ifc_class": "IfcFurniture",
+    "category": "furniture_loose",
+    "bbox_mm": [
+      2200,
+      450,
+      520
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 500,
+      "left": 100,
+      "right": 100,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "FURN-TV-UNIT"
+    ],
+    "representations": {
+      "plan_2d": "blocks/furn_tv_console_plan.svg",
+      "front_2d": "blocks/furn_tv_console_front.svg",
+      "side_2d": "blocks/furn_tv_console_side.svg",
+      "dxf_block": "blocks/furn_tv_console.dxf",
+      "web_3d": "meshes/furn_tv_console_lod2.glb",
+      "studio_3d": "meshes/furn_tv_console_pbr.blend"
+    }
+  },
+  "FURN-ALTAR": {
+    "family_id": "FURN-ALTAR",
+    "name_vi": "Án gian thờ gỗ gụ",
+    "ifc_class": "IfcFurniture",
+    "category": "furniture_loose",
+    "bbox_mm": [
+      1530,
+      810,
+      1270
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 900,
+      "left": 150,
+      "right": 150,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "FURN-ALTAR-WOOD"
+    ],
+    "representations": {
+      "plan_2d": "blocks/furn_altar_plan.svg",
+      "front_2d": "blocks/furn_altar_front.svg",
+      "side_2d": "blocks/furn_altar_side.svg",
+      "dxf_block": "blocks/furn_altar.dxf",
+      "web_3d": "meshes/furn_altar_lod2.glb",
+      "studio_3d": "meshes/furn_altar_pbr.blend"
+    }
+  },
+  "EL-DOWNLIGHT": {
+    "family_id": "EL-DOWNLIGHT",
+    "name_vi": "Đèn LED Downlight âm trần 12W",
+    "ifc_class": "IfcLightFixture",
+    "category": "lighting",
+    "bbox_mm": [
+      120,
+      120,
+      60
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 0,
+      "left": 0,
+      "right": 0,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "EL-LIGHT-DOWNLIGHT"
+    ],
+    "representations": {
+      "plan_2d": "blocks/el_downlight_plan.svg",
+      "front_2d": "blocks/el_downlight_front.svg",
+      "side_2d": "blocks/el_downlight_side.svg",
+      "dxf_block": "blocks/el_downlight.dxf",
+      "web_3d": "meshes/el_downlight_lod2.glb",
+      "studio_3d": "meshes/el_downlight_pbr.blend"
+    }
+  },
+  "EL-LED-TUBE": {
+    "family_id": "EL-LED-TUBE",
+    "name_vi": "Đèn tuýp LED 1.2m / khe hắt",
+    "ifc_class": "IfcLightFixture",
+    "category": "lighting",
+    "bbox_mm": [
+      1200,
+      60,
+      50
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 0,
+      "left": 0,
+      "right": 0,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "EL-LIGHT-TUBE"
+    ],
+    "representations": {
+      "plan_2d": "blocks/el_led_tube_plan.svg",
+      "front_2d": "blocks/el_led_tube_front.svg",
+      "side_2d": "blocks/el_led_tube_side.svg",
+      "dxf_block": "blocks/el_led_tube.dxf",
+      "web_3d": "meshes/el_led_tube_lod2.glb",
+      "studio_3d": "meshes/el_led_tube_pbr.blend"
+    }
+  },
+  "EL-PENDANT": {
+    "family_id": "EL-PENDANT",
+    "name_vi": "Đèn thả trang trí bàn ăn / thông tầng",
+    "ifc_class": "IfcLightFixture",
+    "category": "lighting",
+    "bbox_mm": [
+      500,
+      500,
+      800
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 0,
+      "left": 0,
+      "right": 0,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "EL-LIGHT-PENDANT"
+    ],
+    "representations": {
+      "plan_2d": "blocks/el_pendant_plan.svg",
+      "front_2d": "blocks/el_pendant_front.svg",
+      "side_2d": "blocks/el_pendant_side.svg",
+      "dxf_block": "blocks/el_pendant.dxf",
+      "web_3d": "meshes/el_pendant_lod2.glb",
+      "studio_3d": "meshes/el_pendant_pbr.blend"
+    }
+  },
+  "EL-CEILING-FAN": {
+    "family_id": "EL-CEILING-FAN",
+    "name_vi": "Quạt trần 5 cánh DC có đèn",
+    "ifc_class": "IfcFan",
+    "category": "lighting",
+    "bbox_mm": [
+      1320,
+      1320,
+      420
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 0,
+      "left": 0,
+      "right": 0,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "EL-FAN-CEILING"
+    ],
+    "representations": {
+      "plan_2d": "blocks/el_ceiling_fan_plan.svg",
+      "front_2d": "blocks/el_ceiling_fan_front.svg",
+      "side_2d": "blocks/el_ceiling_fan_side.svg",
+      "dxf_block": "blocks/el_ceiling_fan.dxf",
+      "web_3d": "meshes/el_ceiling_fan_lod2.glb",
+      "studio_3d": "meshes/el_ceiling_fan_pbr.blend"
+    }
+  },
+  "EL-SWITCH-1G": {
+    "family_id": "EL-SWITCH-1G",
+    "name_vi": "Công tắc đơn/đôi âm tường",
+    "ifc_class": "IfcSwitchingDevice",
+    "category": "electrical",
+    "bbox_mm": [
+      86,
+      40,
+      86
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 300,
+      "left": 100,
+      "right": 100,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "EL-SWITCH-BOX"
+    ],
+    "representations": {
+      "plan_2d": "blocks/el_switch_1g_plan.svg",
+      "front_2d": "blocks/el_switch_1g_front.svg",
+      "side_2d": "blocks/el_switch_1g_side.svg",
+      "dxf_block": "blocks/el_switch_1g.dxf",
+      "web_3d": "meshes/el_switch_1g_lod2.glb",
+      "studio_3d": "meshes/el_switch_1g_pbr.blend"
+    }
+  },
+  "EL-OUTLET-DUPLEX": {
+    "family_id": "EL-OUTLET-DUPLEX",
+    "name_vi": "Ổ cắm đôi 3 chấu 16A + tiếp địa",
+    "ifc_class": "IfcOutlet",
+    "category": "electrical",
+    "bbox_mm": [
+      86,
+      40,
+      86
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 300,
+      "left": 100,
+      "right": 100,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "EL-SOCKET-16A"
+    ],
+    "representations": {
+      "plan_2d": "blocks/el_outlet_duplex_plan.svg",
+      "front_2d": "blocks/el_outlet_duplex_front.svg",
+      "side_2d": "blocks/el_outlet_duplex_side.svg",
+      "dxf_block": "blocks/el_outlet_duplex.dxf",
+      "web_3d": "meshes/el_outlet_duplex_lod2.glb",
+      "studio_3d": "meshes/el_outlet_duplex_pbr.blend"
+    }
+  },
+  "EL-DB-PANEL": {
+    "family_id": "EL-DB-PANEL",
+    "name_vi": "Tủ điện phân phối tầng âm tường DB",
+    "ifc_class": "IfcElectricDistributionBoard",
+    "category": "electrical",
+    "bbox_mm": [
+      450,
+      140,
+      600
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 800,
+      "left": 100,
+      "right": 100,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "EL-PANEL-DB"
+    ],
+    "representations": {
+      "plan_2d": "blocks/el_db_panel_plan.svg",
+      "front_2d": "blocks/el_db_panel_front.svg",
+      "side_2d": "blocks/el_db_panel_side.svg",
+      "dxf_block": "blocks/el_db_panel.dxf",
+      "web_3d": "meshes/el_db_panel_lod2.glb",
+      "studio_3d": "meshes/el_db_panel_pbr.blend"
+    }
+  },
+  "EL-AC-INDOOR": {
+    "family_id": "EL-AC-INDOOR",
+    "name_vi": "Dàn lạnh Điều hòa treo tường Inverter",
+    "ifc_class": "IfcSpaceHeater",
+    "category": "hvac",
+    "bbox_mm": [
+      920,
+      240,
+      310
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 600,
+      "left": 150,
+      "right": 150,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "HVAC-INDOOR-WALL"
+    ],
+    "representations": {
+      "plan_2d": "blocks/el_ac_indoor_plan.svg",
+      "front_2d": "blocks/el_ac_indoor_front.svg",
+      "side_2d": "blocks/el_ac_indoor_side.svg",
+      "dxf_block": "blocks/el_ac_indoor.dxf",
+      "web_3d": "meshes/el_ac_indoor_lod2.glb",
+      "studio_3d": "meshes/el_ac_indoor_pbr.blend"
+    }
+  },
+  "PL-ROOF-TANK": {
+    "family_id": "PL-ROOF-TANK",
+    "name_vi": "Bồn nước Inox SUS304 2000L + Chân thép V50",
+    "ifc_class": "IfcTank",
+    "category": "plumbing",
+    "bbox_mm": [
+      1200,
+      1600,
+      1450
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 600,
+      "left": 400,
+      "right": 400,
+      "back": 400
+    },
+    "ports_local_mm": {
+      "CW": {
+        "pos": [
+          0,
+          750,
+          350
+        ],
+        "dn": 32,
+        "dir": [
+          1,
+          0,
+          0
+        ]
+      },
+      "IW": {
+        "pos": [
+          0,
+          -750,
+          1200
+        ],
+        "dn": 25,
+        "dir": [
+          -1,
+          0,
+          0
+        ]
+      }
+    },
+    "sku_aliases": [
+      "PLUMB-ROOF-TANK"
+    ],
+    "representations": {
+      "plan_2d": "blocks/pl_roof_tank_plan.svg",
+      "front_2d": "blocks/pl_roof_tank_front.svg",
+      "side_2d": "blocks/pl_roof_tank_side.svg",
+      "dxf_block": "blocks/pl_roof_tank.dxf",
+      "web_3d": "meshes/pl_roof_tank_lod2.glb",
+      "studio_3d": "meshes/pl_roof_tank_pbr.blend"
+    }
+  },
+  "PL-SOLAR-HEATER": {
+    "family_id": "PL-SOLAR-HEATER",
+    "name_vi": "Máy nước nóng NLMT ống chân không 200L",
+    "ifc_class": "IfcSolarDevice",
+    "category": "plumbing",
+    "bbox_mm": [
+      1800,
+      1950,
+      1250
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 600,
+      "left": 300,
+      "right": 300,
+      "back": 300
+    },
+    "ports_local_mm": {
+      "CW": {
+        "pos": [
+          -750,
+          0,
+          600
+        ],
+        "dn": 25,
+        "dir": [
+          -1,
+          0,
+          0
+        ]
+      },
+      "HW": {
+        "pos": [
+          750,
+          0,
+          600
+        ],
+        "dn": 25,
+        "dir": [
+          1,
+          0,
+          0
+        ]
+      }
+    },
+    "sku_aliases": [
+      "PLUMB-SOLAR-HEATER"
+    ],
+    "representations": {
+      "plan_2d": "blocks/pl_solar_heater_plan.svg",
+      "front_2d": "blocks/pl_solar_heater_front.svg",
+      "side_2d": "blocks/pl_solar_heater_side.svg",
+      "dxf_block": "blocks/pl_solar_heater.dxf",
+      "web_3d": "meshes/pl_solar_heater_lod2.glb",
+      "studio_3d": "meshes/pl_solar_heater_pbr.blend"
+    }
+  },
+  "PL-BOOSTER-PUMP": {
+    "family_id": "PL-BOOSTER-PUMP",
+    "name_vi": "Bơm tăng áp Inverter trục đứng",
+    "ifc_class": "IfcPump",
+    "category": "plumbing",
+    "bbox_mm": [
+      420,
+      280,
+      380
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 400,
+      "left": 200,
+      "right": 200,
+      "back": 200
+    },
+    "ports_local_mm": {
+      "CW": {
+        "pos": [
+          0,
+          0,
+          250
+        ],
+        "dn": 25,
+        "dir": [
+          0,
+          1,
+          0
+        ]
+      }
+    },
+    "sku_aliases": [
+      "PLUMB-BOOSTER-PUMP"
+    ],
+    "representations": {
+      "plan_2d": "blocks/pl_booster_pump_plan.svg",
+      "front_2d": "blocks/pl_booster_pump_front.svg",
+      "side_2d": "blocks/pl_booster_pump_side.svg",
+      "dxf_block": "blocks/pl_booster_pump.dxf",
+      "web_3d": "meshes/pl_booster_pump_lod2.glb",
+      "studio_3d": "meshes/pl_booster_pump_pbr.blend"
+    }
+  },
+  "PL-SEPTIC-3CH": {
+    "family_id": "PL-SEPTIC-3CH",
+    "name_vi": "Bể tự hoại 3 ngăn BTCT đúc tại chỗ",
+    "ifc_class": "IfcTank",
+    "category": "plumbing",
+    "bbox_mm": [
+      2400,
+      1200,
+      1400
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 500,
+      "left": 300,
+      "right": 300,
+      "back": 300
+    },
+    "ports_local_mm": {
+      "SP": {
+        "pos": [
+          -1100,
+          0,
+          1100
+        ],
+        "dn": 110,
+        "dir": [
+          1,
+          0,
+          0
+        ]
+      }
+    },
+    "sku_aliases": [
+      "PLUMB-SEPTIC-3CH"
+    ],
+    "representations": {
+      "plan_2d": "blocks/pl_septic_3ch_plan.svg",
+      "front_2d": "blocks/pl_septic_3ch_front.svg",
+      "side_2d": "blocks/pl_septic_3ch_side.svg",
+      "dxf_block": "blocks/pl_septic_3ch.dxf",
+      "web_3d": "meshes/pl_septic_3ch_lod2.glb",
+      "studio_3d": "meshes/pl_septic_3ch_pbr.blend"
+    }
+  },
+  "DR-SINGLE-900": {
+    "family_id": "DR-SINGLE-900",
+    "name_vi": "Cửa đi 1 cánh mở quay 900×2200",
+    "ifc_class": "IfcDoor",
+    "category": "opening",
+    "bbox_mm": [
+      900,
+      200,
+      2200
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 950,
+      "left": 100,
+      "right": 100,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "DOOR-SINGLE-900x2200",
+      "DOOR-WOOD-900"
+    ],
+    "representations": {
+      "plan_2d": "blocks/dr_single_900_plan.svg",
+      "front_2d": "blocks/dr_single_900_front.svg",
+      "side_2d": "blocks/dr_single_900_side.svg",
+      "dxf_block": "blocks/dr_single_900.dxf",
+      "web_3d": "meshes/dr_single_900_lod2.glb",
+      "studio_3d": "meshes/dr_single_900_pbr.blend"
+    }
+  },
+  "DR-DOUBLE-1600": {
+    "family_id": "DR-DOUBLE-1600",
+    "name_vi": "Cửa đi 2 cánh mặt tiền 1600×2400",
+    "ifc_class": "IfcDoor",
+    "category": "opening",
+    "bbox_mm": [
+      1600,
+      220,
+      2400
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 1200,
+      "left": 100,
+      "right": 100,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "DOOR-MAIN-DOUBLE-1600"
+    ],
+    "representations": {
+      "plan_2d": "blocks/dr_double_1600_plan.svg",
+      "front_2d": "blocks/dr_double_1600_front.svg",
+      "side_2d": "blocks/dr_double_1600_side.svg",
+      "dxf_block": "blocks/dr_double_1600.dxf",
+      "web_3d": "meshes/dr_double_1600_lod2.glb",
+      "studio_3d": "meshes/dr_double_1600_pbr.blend"
+    }
+  },
+  "WIN-2PANEL-1400": {
+    "family_id": "WIN-2PANEL-1400",
+    "name_vi": "Cửa sổ 2 cánh nhôm Xingfa 1400×1400",
+    "ifc_class": "IfcWindow",
+    "category": "opening",
+    "bbox_mm": [
+      1400,
+      200,
+      1400
+    ],
+    "pivot": "back_center_bottom",
+    "clearance_mm": {
+      "front": 400,
+      "left": 0,
+      "right": 0,
+      "back": 0
+    },
+    "ports_local_mm": {},
+    "sku_aliases": [
+      "WIN-2PANEL-1400"
+    ],
+    "representations": {
+      "plan_2d": "blocks/win_2panel_1400_plan.svg",
+      "front_2d": "blocks/win_2panel_1400_front.svg",
+      "side_2d": "blocks/win_2panel_1400_side.svg",
+      "dxf_block": "blocks/win_2panel_1400.dxf",
+      "web_3d": "meshes/win_2panel_1400_lod2.glb",
+      "studio_3d": "meshes/win_2panel_1400_pbr.blend"
+    }
+  }
+}

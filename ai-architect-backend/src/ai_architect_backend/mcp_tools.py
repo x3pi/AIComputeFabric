@@ -1136,6 +1136,19 @@ def _h_inspect_interior_collisions_3d(args: dict[str, Any]) -> dict[str, Any]:
     return {"ok": bool((rep.get("collisions") or {}).get("ok", True)), "blend_path": rep.get("blend_path"), **(rep.get("collisions") or {})}
 
 
+def _h_audit_3d_element_parity(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch import sovereign_3d_inspector
+
+    rep = sovereign_3d_inspector.inspect_sovereign_blend(
+        str(args["project_dir"]),
+        str(args.get("rev") or "rev1"),
+        checks=("parity", "element_parity"),
+        blend_path=(str(args["blend_path"]) if args.get("blend_path") else None),
+    )
+    ep = rep.get("element_parity") or {}
+    return {"ok": bool(ep.get("ok", False)) and bool((rep.get("parity_2d_3d") or {}).get("ok", True)), "blend_path": rep.get("blend_path"), "parity_2d_3d": rep.get("parity_2d_3d"), **ep}
+
+
 def _h_verify_camera_sightlines(args: dict[str, Any]) -> dict[str, Any]:
     from .arch import sovereign_3d_inspector
 
@@ -1223,6 +1236,118 @@ def _h_apply_project_pricebook(args: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def _h_export_structural_handoff(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch import engine as E, rebar_bbs, struct_detailing
+    from .arch.chat_edit import project_lock
+    from .arch.flow_io import _write_json
+
+    pd = str(args["project_dir"])
+    rev = str(args.get("rev") or "rev1")
+    spec, spath = E.load_spec(pd, rev)
+    if not spec.get("structural_detailing"):
+        struct_detailing.compute_structural_detailing(spec)
+        with project_lock(pd, "tổng hợp sơ bộ TCVN 5574 trước xuất phiếu thẩm tra"):
+            _write_json(spath, spec)
+    rdir = os.path.dirname(os.path.abspath(spath))
+    handoff = struct_detailing.export_structural_handoff_package(spec, os.path.join(rdir, "build", "structure_handoff"))
+    bbs_info = rebar_bbs.compute_approved_bbs(spec)
+    return {
+        "ok": True,
+        "rev": rev,
+        "csv_path": handoff["csv_path"],
+        "json_path": handoff["json_path"],
+        "draft_bars_count": int(handoff.get("bar_rows") or handoff.get("draft_bars_count") or 0),
+        "bbs_approved": bool(bbs_info.get("approved")),
+        "approver_name": bbs_info.get("approver_name"),
+        "approval_id": bbs_info.get("approval_id"),
+    }
+
+
+def _h_apply_engineer_rebar_approval(args: dict[str, Any]) -> dict[str, Any]:
+    import json as _json
+    from .arch import bim_history, drawings_2d, engine as E, ifc_builder, rebar_bbs, struct_detailing
+    from .arch.chat_edit import project_lock
+    from .arch.cost_vn import estimate_project_cost, export_cost_deliverables
+    from .arch.flow_io import _write_json
+    from .arch.qto_engine import compute_project_qto
+
+    pd = str(args["project_dir"])
+    rev = str(args.get("rev") or "rev1")
+    approver_name = str(args.get("approver_name") or "").strip()
+    approval_id = str(args.get("approval_id") or "").strip()
+    approved_date = str(args.get("approved_date") or "").strip()
+
+    bars = args.get("bars")
+    if bars is None and args.get("bars_json"):
+        parsed = _json.loads(str(args["bars_json"]))
+        if isinstance(parsed, dict):
+            bars = parsed.get("bars")
+            if not approver_name and parsed.get("approver_name"):
+                approver_name = str(parsed["approver_name"])
+            if not approval_id and parsed.get("approval_id"):
+                approval_id = str(parsed["approval_id"])
+            if not approved_date and parsed.get("approved_date"):
+                approved_date = str(parsed["approved_date"])
+        elif isinstance(parsed, list):
+            bars = parsed
+
+    if bars is None and not bool(args.get("confirm_draft_bars")):
+        raise ValueError("Cần nạp danh sách thép `bars`/`bars_json` hoặc đánh dấu `confirm_draft_bars=True` sau khi Kỹ sư kiểm toán.")
+
+    spec, spath = E.load_spec(pd, rev)
+    before_spec = copy.deepcopy(spec)
+    updated = copy.deepcopy(spec)
+    bbs = struct_detailing.apply_engineer_rebar_approval(
+        updated,
+        approver_name=approver_name,
+        approval_id=approval_id,
+        bars=bars,
+        approved_date=approved_date,
+    )
+    updated["approved_geotech_foundation"] = True
+    with project_lock(pd, "kỹ sư kết cấu ký duyệt BBS cốt thép"):
+        _write_json(spath, updated)
+
+    rdir = os.path.dirname(os.path.abspath(spath))
+    pb_path = E.project_pricebook(pd)
+    qto = compute_project_qto(updated, pricebook_path=pb_path)
+    est = estimate_project_cost(updated, qto, pricebook_path=pb_path)
+    export_cost_deliverables(qto, est, os.path.join(rdir, "cost"))
+    bbs_csv_path = rebar_bbs.export_bbs_csv(bbs, os.path.join(rdir, "cost", "bbs.csv"))
+    ifc_res = ifc_builder.compile_ifc4(updated, os.path.join(rdir, "build", "design.ifc"))
+    from .arch.struct_drawings import generate_struct_shop_drawing_pdf
+
+    struct_pdf_res = generate_struct_shop_drawing_pdf(updated, qto, est, os.path.join(rdir, "drawings"))
+    tx = bim_history.commit_transaction(
+        pd,
+        rev,
+        actor="user",
+        source="engineer_bbs_approval",
+        severity="major",
+        prompt=f"Kỹ sư {approver_name} ({approval_id}) phê duyệt bảng thép BBS",
+        summary_vi=[
+            f"Đã mở khóa bảng thống kê thép BBS bởi {approver_name} ({approval_id}): {bbs.get('total_net_mass_kg', 0):.1f} kg",
+            f"Đồng bộ IFC4 ({ifc_res['counts'].get('reinforcing_bars', 0)} thanh thép) & Hồ sơ Kết cấu A3",
+        ],
+        tool_calls=[{"tool": "bim_apply_engineer_rebar_approval", "args": {"approver_name": approver_name, "approval_id": approval_id}}],
+        before_spec=before_spec,
+        after_spec=updated,
+        metrics={
+            "total_net_mass_kg": bbs.get("total_net_mass_kg"),
+            "ifc_rebar_count": ifc_res["counts"].get("reinforcing_bars", 0),
+        },
+    )
+    return {
+        "ok": True,
+        "rev": rev,
+        "txUid": tx.get("txUid"),
+        "bbs": bbs,
+        "ifc_rebar_count": ifc_res["counts"].get("reinforcing_bars", 0),
+        "bbs_csv_path": bbs_csv_path,
+        "struct_pdf_path": struct_pdf_res.get("pdf_path"),
+    }
+
+
 def _h_add_louver_system(args: dict[str, Any]) -> dict[str, Any]:
     from .arch.kit import louver_system
 
@@ -1262,7 +1387,96 @@ def _h_build_vn_smart_roof(args: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def _h_build_vn_gate_fence(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch.kit import vn_gate_fence
+
+    return vn_gate_fence.apply_vn_gate_fence_to_project(
+        str(args["project_dir"]),
+        str(args.get("rev") or "rev1"),
+        gate_style=str(args.get("gate_style") or "cnc_steel"),
+        leaves=int(args.get("leaves") or 4),
+        gate_width_mm=(float(args["gate_width_mm"]) if args.get("gate_width_mm") is not None else None),
+        gate_height_mm=float(args.get("gate_height_mm") or 2400.0),
+        fence_style=str(args.get("fence_style") or "brick_wood_slat"),
+        fence_height_mm=float(args.get("fence_height_mm") or 2200.0),
+        has_canopy=bool(args.get("has_canopy", False)),
+        has_side_gate=bool(args.get("has_side_gate", True)),
+        color_hex=(str(args["color_hex"]) if args.get("color_hex") else None),
+        rebuild_ifc=bool(args.get("rebuild_ifc", False)),
+    )
+
+
+def _h_build_vn_kitchen_cabinet(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch.kit import vn_kitchen_cabinet
+
+    return vn_kitchen_cabinet.apply_vn_kitchen_cabinet_to_project(
+        str(args["project_dir"]),
+        str(args.get("rev") or "rev1"),
+        layout=str(args.get("layout") or "l_shape"),
+        storey_id=str(args.get("storey_id") or "F1"),
+        has_island=bool(args.get("has_island", False)),
+        island_length_mm=float(args.get("island_length_mm") or 1800.0),
+        material=str(args.get("material") or "mdf_acrylic"),
+        stone_type=str(args.get("stone_type") or "white_quartz"),
+        color_hex=(str(args["color_hex"]) if args.get("color_hex") else None),
+        rebuild_ifc=bool(args.get("rebuild_ifc", False)),
+    )
+
+
 # ---------------- Tool Registry (64 standardized OpenBIM, Multimodal, MEP, Parametric Kit, Role 7 & Sovereign Studio tools) ----------------
+
+def _h_dossier_plan_sheets(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch.dossier import master_assembler
+
+    return master_assembler.plan_full_dossier(
+        str(args["project_dir"]),
+        str(args.get("rev") or "rev1"),
+        mode=str(args.get("mode") or "full"),
+    )
+
+
+def _h_dossier_render_sheet(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch.dossier import master_assembler
+
+    return master_assembler.render_single_sheet(
+        str(args["project_dir"]),
+        str(args.get("rev") or "rev1"),
+        sheet_code=str(args.get("sheet_code") or "KT-01"),
+        out_pdf=args.get("out_pdf"),
+        render_png=bool(args.get("render_png", True)),
+    )
+
+
+def _h_dossier_build_all(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch.dossier import master_assembler
+
+    return master_assembler.assemble_master_dossier(
+        str(args["project_dir"]),
+        str(args.get("rev") or "rev1"),
+        mode=str(args.get("mode") or "full"),
+        company_dir=args.get("company_dir"),
+        rebuild_disciplines=bool(args.get("rebuild_disciplines", True)),
+    )
+
+
+def _h_dossier_inspect_sheet_qa(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch.dossier import master_assembler
+
+    return master_assembler.inspect_dossier_sheets_qa(
+        str(args["project_dir"]),
+        str(args.get("rev") or "rev1"),
+        max_raster_pages=int(args.get("max_raster_pages") or 8),
+    )
+
+
+def _h_family_register_custom(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch import bim_families
+
+    payload = {k: v for k, v in args.items() if k != "project_dir"}
+    fid = str(payload.get("family_id") or payload.get("id") or "")
+    cat = str(payload.get("category") or "furniture")
+    return {"ok": True, "family": bim_families.register_custom_family(fid, cat, payload)}
+
 
 MCP_TOOL_SPECS: list[dict[str, Any]] = [
     {"name": "bim_get_project_summary", "description": "Read project BIM overview, element counts, schema stage, and SQLite history cursor.", "readOnly": True, "inputSchema": _schema_props(_proj_props(), ["project_dir"]), "handler": _h_get_project_summary},
@@ -1321,6 +1535,7 @@ MCP_TOOL_SPECS: list[dict[str, Any]] = [
     {"name": "bim_audit_construction_readiness", "description": "Role 7 Construction-Readiness Sign-Off QA: audits cross-discipline parity, A3 PDF sheets, BOQ/AI blockers vs licensed-engineer holds (`Null != 0`), and ZIP hygiene, writing `00_Bien_Ban_Tham_Tra_Ky_Ket.{md,pdf}`.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"write_reports": {"type": "boolean", "default": True}}), ["project_dir"]), "handler": _h_audit_construction_readiness},
     {"name": "bim_autofix_handover_blockers", "description": "Role 7 Auto-Fix: syncs spatial contract -> OpenBIM/IFC4/CAD/BOQ, optimizes bloated `.blend` meshes, emits Role 7 Sign-Off report, and repackages compact deduplicated Handover ZIP.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"rebuild_zip": {"type": "boolean", "default": True}}), ["project_dir"]), "handler": _h_autofix_handover_blockers},
     {"name": "bim_inspect_interior_collisions_3d", "description": "Fast headless Blender BMesh BVHTree audit detecting 3D furniture-vs-wall and furniture-vs-furniture collisions in `scene.blend`.", "readOnly": True, "inputSchema": _schema_props(_proj_props({"blend_path": {"type": "string"}}), ["project_dir"]), "handler": _h_inspect_interior_collisions_3d},
+    {"name": "bim_audit_3d_element_parity", "description": "Deterministic 2D<->3D element parity gate verifying Single-Owner Zone contracts (no duplicate doors/walls/stairs), door swing direction vs `swing_dir`/`hinge_side`, 90-deg arc clashes, sanitary fixture drift, and MEP wall-chase alignment.", "readOnly": True, "inputSchema": _schema_props(_proj_props({"blend_path": {"type": "string"}}), ["project_dir"]), "handler": _h_audit_3d_element_parity},
     {"name": "bim_verify_camera_sightlines", "description": "Fast headless Blender camera-cone raycast audit detecting tall exterior trees/foliage obstructing hero or aerial cameras.", "readOnly": True, "inputSchema": _schema_props(_proj_props({"blend_path": {"type": "string"}}), ["project_dir"]), "handler": _h_verify_camera_sightlines},
     {"name": "bim_audit_scene_materials_pbr", "description": "Fast headless Blender Principled BSDF audit checking PBR texture wiring, UV layers, and accidental flat default white materials.", "readOnly": True, "inputSchema": _schema_props(_proj_props({"blend_path": {"type": "string"}}), ["project_dir"]), "handler": _h_audit_scene_materials_pbr},
     {"name": "bim_check_2d_ergonomic_clearances", "description": "Shapely 2D architectural clearance auditor checking interior/exterior door-swing arcs against fixtures and >= 850mm corridor widths.", "readOnly": True, "inputSchema": _schema_props({"spatial_contract": {"type": "object"}, "contract_path": {"type": "string"}, "site_width_m": {"type": "number", "default": 8.0}, "site_length_m": {"type": "number", "default": 8.0}}), "handler": _h_check_2d_ergonomic_clearances},
@@ -1329,6 +1544,15 @@ MCP_TOOL_SPECS: list[dict[str, Any]] = [
     {"name": "bim_apply_project_pricebook", "description": "Apply Vietnam regional pricebook preset or custom contractor CSV/JSON unit rates to `<project>/pricebook.json` and recompute BOQ (`boq.xlsx`, `estimate.pdf`) with `Null != 0` preserved.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"preset_id": {"type": "string"}, "source_id": {"type": "string"}, "effective_from": {"type": "string"}, "effective_to": {"type": "string"}, "vat_included": {"type": "boolean", "default": False}, "regional_multiplier": {"type": "number"}, "csv_text": {"type": "string"}, "custom_rates": {"type": "object"}}), ["project_dir"]), "handler": _h_apply_project_pricebook},
     {"name": "bim_add_louver_system", "description": "Agent-First Auto Lam: analyze site solar orientation, place parametric sun-shading louvers with opening cutouts, compute exact linear meters (`md`) for BOQ, and record undoable SQLite tx.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"facade": {"type": "string", "default": "auto"}, "storey_id": {"type": "string", "default": "F2"}, "orientation": {"type": "string", "default": "vertical"}, "pattern": {"type": "string", "default": "uniform"}, "material": {"type": "string", "default": "wood_plastic"}, "slat_width_mm": {"type": "number", "default": 60}, "slat_depth_mm": {"type": "number", "default": 120}, "spacing_mm": {"type": "number", "default": 120}, "blade_angle_deg": {"type": "number"}, "coverage_ratio": {"type": "number", "default": 0.45}, "cutout_openings": {"type": "boolean", "default": True}, "rebuild_ifc": {"type": "boolean", "default": False}}), ["project_dir"]), "handler": _h_add_louver_system},
     {"name": "bim_build_vn_smart_roof", "description": "Agent-First VN Smart Roof (`mai_nhat`, `mai_thai`, `mansard`): compile sloped roof 3D + steel C75/TS40 trusses, compute exact tile count (`viên`), ridge length (`md`), and truss steel (`kg`) into BOQ without double-counting, and record SQLite tx.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"roof_style": {"type": "string", "default": "mai_nhat"}, "pitch_deg": {"type": "number"}, "overhang_mm": {"type": "number"}, "truss_spacing_mm": {"type": "number", "default": 1200}, "batten_spacing_mm": {"type": "number", "default": 330}, "tiles_per_m2": {"type": "number", "default": 10.5}, "waste_pct": {"type": "number", "default": 5.0}, "tile_color_hex": {"type": "string", "default": "#334155"}, "rebuild_ifc": {"type": "boolean", "default": False}}), ["project_dir"]), "handler": _h_build_vn_smart_roof},
+    {"name": "bim_export_structural_handoff", "description": "Export TCVN 5574 preliminary member detailing (`structure_handoff_template.csv` + `approved_rebar_template.json`) for licensed structural engineer review (ETABS/SAP2000).", "readOnly": False, "inputSchema": _schema_props(_proj_props(), ["project_dir"]), "handler": _h_export_structural_handoff},
+    {"name": "bim_apply_engineer_rebar_approval", "description": "Apply human structural engineer sign-off (`approver_name`, `approval_id`, `bars`/`bars_json` or `confirm_draft_bars`) to unlock `IfcReinforcingBar`, `bbs.csv`, QTO rebar & approved `S100–S110` PDF (`Null != 0` protected).", "readOnly": False, "inputSchema": _schema_props(_proj_props({"approver_name": {"type": "string"}, "approval_id": {"type": "string"}, "approved_date": {"type": "string"}, "bars": {"type": "array"}, "bars_json": {"type": "string"}, "confirm_draft_bars": {"type": "boolean", "default": False}}), ["project_dir", "approver_name", "approval_id"]), "handler": _h_apply_engineer_rebar_approval},
+    {"name": "bim_build_vn_gate_fence", "description": "Agent-First VN Gate & Fence (`cnc_steel`, `alu_cast`, `wood_slat`): compiles 2/4-leaf gate, pillars, side gate, optional canopy, and perimeter fence into 3D, exact m²/md BOQ, and undoable SQLite tx.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"gate_style": {"type": "string", "default": "cnc_steel"}, "leaves": {"type": "integer", "default": 4}, "gate_width_mm": {"type": "number"}, "gate_height_mm": {"type": "number", "default": 2400}, "fence_style": {"type": "string", "default": "brick_wood_slat"}, "fence_height_mm": {"type": "number", "default": 2200}, "has_canopy": {"type": "boolean", "default": False}, "has_side_gate": {"type": "boolean", "default": True}, "color_hex": {"type": "string"}, "rebuild_ifc": {"type": "boolean", "default": False}}), ["project_dir"]), "handler": _h_build_vn_gate_fence},
+    {"name": "bim_build_vn_kitchen_cabinet", "description": "Agent-First VN Kitchen Cabinet & Island (`i_shape`, `l_shape`, `u_shape`): aligns with kitchen space & sink, checks >=900mm aisle clearance, computes upper/lower/stone/island linear meters (`md`) for BOQ, and logs SQLite tx.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"layout": {"type": "string", "default": "l_shape"}, "storey_id": {"type": "string", "default": "F1"}, "has_island": {"type": "boolean", "default": False}, "island_length_mm": {"type": "number", "default": 1800}, "material": {"type": "string", "default": "mdf_acrylic"}, "stone_type": {"type": "string", "default": "white_quartz"}, "color_hex": {"type": "string"}, "rebuild_ifc": {"type": "boolean", "default": False}}), ["project_dir"]), "handler": _h_build_vn_kitchen_cabinet},
+    {"name": "dossier_plan_sheets", "description": "Plan complete multi-discipline A3 construction dossier sheets (`KT-00`, `KT`, `KC`, `MEP`, `DT`) dynamically from OpenBIM design_spec entities.", "readOnly": True, "inputSchema": _schema_props(_proj_props({"mode": {"type": "string", "default": "full"}}), ["project_dir"]), "handler": _h_dossier_plan_sheets},
+    {"name": "dossier_render_sheet", "description": "Render or extract a single A3 Landscape construction sheet (`< 2.0s` SLA, zero Blender invocation) with optional PNG preview.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"sheet_code": {"type": "string", "default": "KT-01"}, "out_pdf": {"type": "string"}, "render_png": {"type": "boolean", "default": True}}), ["project_dir", "sheet_code"]), "handler": _h_dossier_render_sheet},
+    {"name": "dossier_build_all", "description": "Assemble all 4 discipline A3 PDFs (`KT`, `KC`, `MEP`, `DT`) + `KT-00` Master Cover into `Ho_So_Tron_Bo_A3.pdf` with global X/N page numbers & 2-level PDF bookmarks.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"mode": {"type": "string", "default": "full"}, "company_dir": {"type": "string"}, "rebuild_disciplines": {"type": "boolean", "default": True}}), ["project_dir"]), "handler": _h_dossier_build_all},
+    {"name": "dossier_inspect_sheet_qa", "description": "Run multi-discipline A3 Landscape paper size, bookmark hierarchy, global X/N numbering & BOQ 0-VND parity QA across generated dossier PDFs.", "readOnly": True, "inputSchema": _schema_props(_proj_props({"max_raster_pages": {"type": "integer", "default": 8}}), ["project_dir"]), "handler": _h_dossier_inspect_sheet_qa},
+    {"name": "family_register_custom", "description": "Register a unified 2D+3D parametric BIM family (`ports_local_mm`, `pivot`, `representations`, `auto_project_2d`) into the runtime BIM family catalog.", "readOnly": False, "inputSchema": _schema_props({"family_id": {"type": "string"}, "category": {"type": "string", "default": "furniture"}, "name_vi": {"type": "string"}, "bbox_mm": {"type": "array"}, "ports_local_mm": {"type": "object"}, "pivot": {"type": "string", "default": "center_bottom"}, "representations": {"type": "object"}, "auto_project_2d": {"type": "boolean", "default": False}}, ["family_id"]), "handler": _h_family_register_custom},
 ]
 
 _TOOL_BY_NAME: dict[str, dict[str, Any]] = {t["name"]: t for t in MCP_TOOL_SPECS}

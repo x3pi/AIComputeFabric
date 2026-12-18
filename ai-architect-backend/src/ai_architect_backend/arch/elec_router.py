@@ -110,6 +110,143 @@ def _perimeter_xy(rect_mm: list, t: float) -> tuple[float, float]:
     return rx + 120.0, max(cy0, min(cy1, ry + rd - (t - 2.0 * rw - rd)))
 
 
+_CABLE_AMPACITY_A: tuple[tuple[float, float], ...] = (
+    (1.5, 18.0),
+    (2.5, 25.0),
+    (4.0, 32.0),
+    (6.0, 41.0),
+    (10.0, 57.0),
+    (16.0, 76.0),
+    (25.0, 101.0),
+    (35.0, 125.0),
+)
+
+
+def _parse_cable_mm2(cable_str: str) -> float:
+    import re
+    m = re.search(r"(?:2|4)\s*[x×]\s*(\d+(?:\.\d+)?)", str(cable_str or ""))
+    if m:
+        return float(m.group(1))
+    return 2.5
+
+
+def _parse_breaker_amps(brk_str: str) -> float:
+    import re
+    m = re.search(r"(\d+)\s*A\b", str(brk_str or ""))
+    return float(m.group(1)) if m else 16.0
+
+
+def _ampacity_for_mm2(mm2: float) -> float:
+    for area, amp in _CABLE_AMPACITY_A:
+        if mm2 <= area + 0.05:
+            return amp
+    return 125.0
+
+
+def build_elec_calc_report(spec: dict[str, Any]) -> dict[str, Any]:
+    """Build TCVN 9206 / QCVN 12:2014 automatic preliminary electrical & illuminance calculation report."""
+    esch = spec.get("elec_schedule") or {}
+    panels = list(esch.get("panels") or [])
+    roof_p = esch.get("roof_panel") or {}
+    all_panels = panels + ([roof_p] if roof_p.get("panel_id") else [])
+    cos_phi = float(esch.get("cos_phi") or 0.88)
+
+    circuit_rows: list[dict[str, Any]] = []
+    for pl in all_panels:
+        pid = str(pl.get("panel_id") or "DB")
+        for cr in pl.get("circuits") or []:
+            cid = str(cr.get("circuit_id") or "")
+            p_w = int(cr.get("power_w") or 0)
+            i_b = float(cr.get("i_calc_a") or 0.0)
+            i_n = _parse_breaker_amps(cr.get("breaker") or "16A")
+            c_mm2 = _parse_cable_mm2(cr.get("cable") or "2.5")
+            i_cp = _ampacity_for_mm2(c_mm2)
+            vd_pct = float(cr.get("voltage_drop_pct") or 0.0)
+            is_light = "-L" in cid
+            vd_lim = 3.0 if is_light else 5.0
+            prot_ok = (i_cp >= i_n >= i_b) or p_w == 0
+            vd_ok = vd_pct <= vd_lim
+            circuit_rows.append({
+                "panel_id": pid,
+                "circuit_id": cid,
+                "purpose": str(cr.get("purpose") or ""),
+                "phase": str(cr.get("phase") or "L1"),
+                "p_installed_w": p_w,
+                "k_dt": float(pl.get("demand_factor_kd") or 0.85),
+                "cos_phi": cos_phi,
+                "i_b_a": round(i_b, 1),
+                "cb_rating_a": int(i_n),
+                "breaker": str(cr.get("breaker") or ""),
+                "cable": str(cr.get("cable") or ""),
+                "cable_mm2": c_mm2,
+                "i_cp_a": int(i_cp),
+                "length_m": float(cr.get("length_m") or 0.0),
+                "voltage_drop_pct": round(vd_pct, 2),
+                "voltage_drop_limit_pct": vd_lim,
+                "protection_ok": prot_ok,
+                "vdrop_ok": vd_ok,
+                "pass_ok": prot_ok and vd_ok,
+            })
+
+    # QCVN 12:2014 Annex C Room Illuminance Check
+    lux_req_by_kind = {
+        "living": 150,
+        "dining_shop": 200,
+        "kitchen": 200,
+        "bedroom": 100,
+        "study": 300,
+        "office": 300,
+        "wc": 100,
+        "bathroom": 100,
+        "corridor": 75,
+        "stair_hall": 100,
+        "balcony": 50,
+        "terrace": 50,
+    }
+    lights = [d for d in (spec.get("elec_devices") or []) if "LIGHT" in str(d.get("kind") or "").upper() or "PENDANT" in str(d.get("kind") or "").upper()]
+    room_lux_rows: list[dict[str, Any]] = []
+    for sp in spec.get("spaces") or []:
+        if sp.get("kind") in ("void",) or not sp.get("rect_mm"):
+            continue
+        rx, ry, rw, rd = [float(v) for v in sp["rect_mm"][:4]]
+        area_m2 = max(1.0, (rw * rd) / 1e6)
+        spk = str(sp.get("kind") or "living").lower()
+        e_yc = next((v for k, v in lux_req_by_kind.items() if k in spk), 150)
+        sid = str(sp.get("storey_id") or "")
+        n_lamps = sum(
+            1 for ld in lights
+            if ld.get("storey_id") == sid and (
+                ld.get("space_id") == sp.get("id")
+                or (rx <= float((ld.get("pos_mm") or [0, 0])[0]) <= rx + rw and ry <= float((ld.get("pos_mm") or [0, 0])[1]) <= ry + rd)
+            )
+        )
+        n_eff = max(1, n_lamps)
+        lumen_per_lamp = 1080.0
+        # E_tt = (N * Phi * UF * MF) / A
+        e_tt = round((n_eff * lumen_per_lamp * 0.68 * 0.85) / area_m2, 0)
+        room_lux_rows.append({
+            "storey_id": sid,
+            "space_id": str(sp.get("id") or ""),
+            "name": str(sp.get("name") or sp.get("id") or ""),
+            "area_m2": round(area_m2, 1),
+            "lamp_count": n_lamps,
+            "lumen_per_lamp": int(lumen_per_lamp),
+            "e_yc_lux": e_yc,
+            "e_tt_lux": int(e_tt),
+            "pass_ok": e_tt >= e_yc * 0.85,
+        })
+
+    return {
+        "standard": "TCVN 9206:2012 · TCVN 9207:2012 · QCVN 12:2014/BXD",
+        "approval_status": "PRELIMINARY_AUTO_CALC",
+        "stamp": "BẢNG TÍNH SƠ BỘ TỰ ĐỘNG — CHỜ KỸ SƯ CHUYÊN NGÀNH KIỂM TRA & KÝ DUYỆT",
+        "circuits": circuit_rows,
+        "room_illuminance": room_lux_rows,
+        "all_circuits_pass": all(r["pass_ok"] for r in circuit_rows),
+        "max_vdrop_pct": max([r["voltage_drop_pct"] for r in circuit_rows] or [0.0]),
+    }
+
+
 def route_building_electrical(spec: dict) -> dict:
     """Populate `elec_panels`, `elec_devices`, `elec_runs`, and `elec_schedule` on `spec` in place."""
     if spec.get("auto_elec") is False:
@@ -853,4 +990,81 @@ def route_building_electrical(spec: dict) -> dict:
         },
         "panels": panel_loads,
     }
+    spec["elec_calc_report"] = build_elec_calc_report(spec)
     return spec
+
+
+def place_host_relative_switches(spec: dict[str, Any]) -> list[dict[str, Any]]:
+    """Anchor switches to `host_door_id` on latch side (180mm from door frame edge, H=+1250mm)."""
+    walls_by_id = {w.get("id"): w for w in (spec.get("walls") or []) if w.get("id")}
+    st_z = {s.get("id"): float(s.get("elevation_mm") or 0.0) for s in (spec.get("storeys") or [])}
+    out: list[dict[str, Any]] = []
+    for op in spec.get("openings") or []:
+        if op.get("kind") != "door":
+            continue
+        w = walls_by_id.get(op.get("host_wall_id"))
+        if not w:
+            continue
+        sx, sy = float(w["start_mm"][0]), float(w["start_mm"][1])
+        ex, ey = float(w["end_mm"][0]), float(w["end_mm"][1])
+        L = math.hypot(ex - sx, ey - sy) or 1.0
+        ux, uy = (ex - sx) / L, (ey - sy) / L
+        off = float(op.get("offset_mm") or 0.0)
+        dw = float(op.get("width_mm") or 900.0)
+        latch_t = min(max(100.0, off + dw + 180.0), max(100.0, L - 100.0))
+        sid = op.get("storey_id", "F1")
+        out.append({
+            "id": f"SW-{op.get('id')}",
+            "kind": "SWITCH",
+            "host_door_id": op.get("id"),
+            "storey_id": sid,
+            "pos_mm": [round(sx + ux * latch_t, 1), round(sy + uy * latch_t, 1), round(st_z.get(sid, 0.0) + 1250.0, 1)],
+        })
+    return out
+
+
+def place_host_relative_outlets(spec: dict[str, Any]) -> list[dict[str, Any]]:
+    """Anchor outlets relative to `host_fixture_id` (bedside, TV console, kitchen counter)."""
+    st_z = {s.get("id"): float(s.get("elevation_mm") or 0.0) for s in (spec.get("storeys") or [])}
+    out: list[dict[str, Any]] = []
+    for fx in spec.get("fixtures") or []:
+        sku = str(fx.get("sku") or "").upper()
+        pos = fx.get("pos_mm") or [0, 0, 0]
+        sid = fx.get("storey_id", "F1")
+        z_fl = st_z.get(sid, 0.0)
+        if "BED" in sku:
+            for side in (-1, 1):
+                out.append({"id": f"OUT-{fx.get('id')}-{side}", "kind": "OUTLET", "host_fixture_id": fx.get("id"), "storey_id": sid, "pos_mm": [round(float(pos[0]) + side * 950.0, 1), round(float(pos[1]) - 850.0, 1), round(z_fl + 600.0, 1)]})
+        elif "KITCHEN" in sku or "KIT-" in sku:
+            out.append({"id": f"OUT-{fx.get('id')}", "kind": "KITCHEN_OUTLET", "host_fixture_id": fx.get("id"), "storey_id": sid, "pos_mm": [round(float(pos[0]), 1), round(float(pos[1]), 1), round(z_fl + 1150.0, 1)]})
+        elif "TV" in sku:
+            out.append({"id": f"OUT-{fx.get('id')}", "kind": "OUTLET", "host_fixture_id": fx.get("id"), "storey_id": sid, "pos_mm": [round(float(pos[0]), 1), round(float(pos[1]), 1), round(z_fl + 450.0, 1)]})
+    return out
+
+
+def place_beam_avoiding_downlights(spec: dict[str, Any]) -> list[dict[str, Any]]:
+    """Grid ceiling downlights per space while nudging away from structural RC beam soffits."""
+    st_z = {s.get("id"): float(s.get("elevation_mm") or 0.0) for s in (spec.get("storeys") or [])}
+    beams = spec.get("beams") or []
+    out: list[dict[str, Any]] = []
+    for sp in spec.get("spaces") or []:
+        rect = sp.get("rect_mm")
+        if not rect or str(sp.get("kind") or "").lower() in ("courtyard", "yard", "void"):
+            continue
+        sid = sp.get("storey_id", "F1")
+        x0, y0, w, d = [float(v) for v in rect]
+        z_fl = st_z.get(sid, 0.0) + 2950.0
+        st_beams = [b for b in beams if b.get("storey_id") == sid]
+        for ix in (0.3, 0.7):
+            for iy in (0.3, 0.7):
+                lx, ly = x0 + w * ix, y0 + d * iy
+                for bm in st_beams:
+                    bs, be = bm["start_mm"], bm["end_mm"]
+                    bw = float((bm.get("size_mm") or [200, 350])[0]) * 0.5 + 120.0
+                    # Axis-aligned beam proximity nudge
+                    if abs(bs[0] - be[0]) < 50.0 and abs(lx - bs[0]) < bw and min(bs[1], be[1]) - 100 <= ly <= max(bs[1], be[1]) + 100:
+                        lx = bs[0] + (bw if lx >= bs[0] else -bw)
+                    elif abs(bs[1] - be[1]) < 50.0 and abs(ly - bs[1]) < bw and min(bs[0], be[0]) - 100 <= lx <= max(bs[0], be[0]) + 100:
+                        ly = bs[1] + (bw if ly >= bs[1] else -bw)
+                out.append({"id": f"DL-{sp.get('id')}-{int(ix*10)}{int(iy*10)}", "kind": "LIGHT", "host_ceiling_zone_id": sp.get("id"), "storey_id": sid, "pos_mm": [round(lx, 1), round(ly, 1), round(z_fl, 1)]})
+    return out

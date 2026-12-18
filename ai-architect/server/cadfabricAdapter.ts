@@ -1644,6 +1644,14 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
   }
 
   // Stage 10 real deliverables mapped cleanly
+  const masterDossierPdfRel = findFirstExisting(projectDir, [
+    `${revPrefix}/drawings/Ho_So_Tron_Bo_A3.pdf`,
+    `${revPrefix}/documents/ho_so_xin_phep/08_ho_so_tong_hop/Ho_So_Tron_Bo_A3.pdf`,
+  ]);
+  const boqDossierPdfRel = findFirstExisting(projectDir, [
+    `${revPrefix}/cost/Ho_So_Du_Toan_A3.pdf`,
+    `${revPrefix}/drawings/Ho_So_Du_Toan_A3.pdf`,
+  ]);
   const archPdfRel = findFirstExisting(projectDir, [
     `${revPrefix}/documents/ho_so_xin_phep/08_ho_so_tong_hop/Ho_So_Ban_Ve_Kien_Truc_A3.pdf`,
     `${revPrefix}/drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf`,
@@ -1656,7 +1664,13 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     `${revPrefix}/documents/ho_so_xin_phep/06_mong/S01_Ket_Cau_Mong_Cot_Dam.dxf`,
     `${revPrefix}/drawings/S01_Ket_Cau_Mong_Cot_Dam.dxf`,
   ]);
+  const structPdfRel = findFirstExisting(projectDir, [
+    `${revPrefix}/documents/ho_so_xin_phep/08_ho_so_tong_hop/Ho_So_Ban_Ve_Ket_Cau_A3.pdf`,
+    `${revPrefix}/drawings/Ho_So_Ban_Ve_Ket_Cau_A3.pdf`,
+  ]);
   const mepElecDxfRel = findFirstExisting(projectDir, [
+    `${revPrefix}/drawings/Ban_Ve_MEP_AutoCAD.dxf`,
+    `${revPrefix}/documents/ho_so_xin_phep/07_dien_nuoc/Ban_Ve_MEP_AutoCAD.dxf`,
     `${revPrefix}/documents/ho_so_xin_phep/07_dien_nuoc/E01_Dien_Chieu_Sang_Dong_Luc_Tu_Dien.dxf`,
     `${revPrefix}/drawings/E01_Dien_Chieu_Sang_Dong_Luc_Tu_Dien.dxf`,
   ]);
@@ -1735,11 +1749,49 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
   const estPdfPreviewUrl = estPdfRel ? buildAssetUrl(projectId, estPdfRel, false, projectDir) : archPdfPreviewUrl;
   const signoffPdfRel = findFirstExisting(projectDir, [`${revPrefix}/build/00_Bien_Ban_Tham_Tra_Ky_Ket.pdf`]);
   const signoffMdRel = findFirstExisting(projectDir, [`${revPrefix}/build/00_Bien_Ban_Tham_Tra_Ky_Ket.md`]);
+  const bbsCsvRel = findFirstExisting(projectDir, [`${revPrefix}/cost/bbs.csv`]);
+  const handoffCsvRel = findFirstExisting(projectDir, [`${revPrefix}/build/structure_handoff/structure_handoff_template.csv`]);
+  const handoffJsonRel = findFirstExisting(projectDir, [`${revPrefix}/build/structure_handoff/approved_rebar_template.json`]);
+  const mepPlumbDxfRel = findFirstExisting(projectDir, [
+    `${revPrefix}/documents/ho_so_xin_phep/07_dien_nuoc/M01_Cap_Thoat_Nuoc_Cac_Tang.dxf`,
+    `${revPrefix}/drawings/M01_Cap_Thoat_Nuoc_Cac_Tang.dxf`,
+  ]);
   const footingCount = (spec.footings || []).length;
   const colCount = (spec.columns || []).length;
   const beamCount = (spec.beams || []).length;
 
+  const mkDl = (format: string, label: string, rel: string | null) =>
+    rel
+      ? {
+          format,
+          label,
+          url: buildAssetUrl(projectId, rel, true, projectDir),
+          size: formatBytesLabel(path.join(projectDir, rel)),
+        }
+      : null;
+
   const deliverables = [
+    ...(masterDossierPdfRel
+      ? [
+          {
+            id: 'doc-master-dossier',
+            docCategory: 'arch',
+            title: 'Hồ sơ Thiết kế Kỹ thuật Trọn bộ (KT-KC-MEP-DT · A3)',
+            formats: ['PDF', boqDossierPdfRel ? 'DT-A3' : null].filter(Boolean),
+            pages: 'All-in-One A3 Ngang · Bookmark 2 cấp',
+            size: formatBytesLabel(path.join(projectDir, masterDossierPdfRel)),
+            summary:
+              'Bộ hồ sơ thi công hợp nhất 100% A3 ngang: Bìa KT-00, Kiến trúc (KT), Kết cấu (KC), Cơ điện-Nước (MEP) & Dự toán (DT).',
+            downloadUrl: buildAssetUrl(projectId, masterDossierPdfRel, true, projectDir),
+            downloads: [
+              mkDl('PDF', 'Hồ sơ Trọn bộ A3 PDF', masterDossierPdfRel),
+              mkDl('DT-A3', 'Hồ sơ Dự toán A3 PDF', boqDossierPdfRel),
+            ].filter(Boolean),
+            previewUrl: buildAssetUrl(projectId, masterDossierPdfRel, false, projectDir),
+            previewType: 'pdf',
+          },
+        ]
+      : []),
     ...(signoffPdfRel || signoffMdRel
       ? [
           {
@@ -1754,6 +1806,10 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
             summary:
               'Báo cáo đối chiếu Chat 2D ↔ OpenBIM ↔ IFC4 ↔ BOQ ↔ 3D và tách bạch danh mục chờ Kỹ sư Hành nghề ký đóng dấu.',
             downloadUrl: buildAssetUrl(projectId, (signoffPdfRel || signoffMdRel)!, true, projectDir),
+            downloads: [
+              mkDl('PDF', 'Biên bản Thẩm tra Ký kết PDF', signoffPdfRel),
+              mkDl('MD', 'Biên bản Thẩm tra Markdown', signoffMdRel),
+            ].filter(Boolean),
             previewUrl: signoffPdfRel ? buildAssetUrl(projectId, signoffPdfRel, false, projectDir) : null,
             previewType: signoffPdfRel ? 'pdf' : 'dossier',
           },
@@ -1772,6 +1828,10 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
         : archDxfRel
         ? buildAssetUrl(projectId, archDxfRel, true)
         : null,
+      downloads: [
+        mkDl('PDF', 'Hồ sơ kiến trúc A3 PDF', archPdfRel),
+        mkDl('DXF', 'Mặt bằng kiến trúc AutoCAD DXF', archDxfRel),
+      ].filter(Boolean),
       previewUrl: archPdfPreviewUrl || firstSheetUrl,
       previewType: archPdfPreviewUrl ? 'pdf' : 'image',
     },
@@ -1788,6 +1848,10 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
         : glbRel
         ? buildAssetUrl(projectId, glbRel, true)
         : null,
+      downloads: [
+        mkDl('IFC4', 'Mô hình BIM chuẩn IFC4', ifcRel),
+        mkDl('GLB', 'Mô hình 3D Web GLB', glbRel),
+      ].filter(Boolean),
       previewUrl: exteriorViews.find((v) => v.id === 'axonometric')?.url || firstSheetUrl,
       previewType: 'image',
     },
@@ -1808,14 +1872,32 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     {
       id: 'doc-structure',
       docCategory: 'structure',
-      title: 'Hồ sơ kết cấu (Móng · Cột · Dầm)',
-      formats: [structDxfRel ? 'DXF' : 'JSON'],
+      title: 'Hồ sơ kết cấu A3 & DXF (S100–S110 · TCVN 5574)',
+      formats: [structPdfRel ? 'PDF' : null, structDxfRel ? 'DXF' : null, bbsCsvRel ? 'BBS CSV' : null].filter(Boolean).length
+        ? ([structPdfRel ? 'PDF' : null, structDxfRel ? 'DXF' : null, bbsCsvRel ? 'BBS CSV' : null].filter(Boolean) as string[])
+        : ['JSON'],
       pages: `${footingCount} móng · ${colCount} cột · ${beamCount} dầm`,
-      size: structDxfRel ? formatBytesLabel(path.join(projectDir, structDxfRel)) : '—',
-      summary: `Bản vẽ kết cấu móng, định vị ${colCount} cột và ${beamCount} dầm khung BTCT theo TCVN 5574:2018.`,
-      downloadUrl: structDxfRel ? buildAssetUrl(projectId, structDxfRel, true) : null,
-      previewUrl: drawings.find((d) => d.kind === 'svg')?.url || firstSheetUrl,
-      previewType: 'image',
+      size: structPdfRel
+        ? formatBytesLabel(path.join(projectDir, structPdfRel))
+        : structDxfRel
+        ? formatBytesLabel(path.join(projectDir, structDxfRel))
+        : '—',
+      summary: `Bộ bản vẽ kết cấu A3 (S100–S110: móng, cổ cột, dầm sàn, cầu thang, BBS) định vị ${colCount} cột và ${beamCount} dầm BTCT theo TCVN 5574:2018.`,
+      downloadUrl: structPdfRel
+        ? buildAssetUrl(projectId, structPdfRel, true, projectDir)
+        : structDxfRel
+        ? buildAssetUrl(projectId, structDxfRel, true)
+        : null,
+      downloads: [
+        mkDl('PDF', 'Hồ sơ Kết cấu A3 PDF (S100–S110)', structPdfRel),
+        mkDl('DXF', 'Mặt bằng Kết cấu AutoCAD DXF', structDxfRel),
+        mkDl('BBS CSV', 'Bảng thống kê cốt thép đã duyệt BBS', bbsCsvRel),
+        mkDl('Handoff CSV', 'Phiếu gửi Kỹ sư Kết cấu', handoffCsvRel),
+      ].filter(Boolean),
+      previewUrl: structPdfRel
+        ? buildAssetUrl(projectId, structPdfRel, false, projectDir)
+        : drawings.find((d) => d.kind === 'svg')?.url || firstSheetUrl,
+      previewType: structPdfRel ? 'pdf' : 'image',
     },
     {
       id: 'doc-mep',
@@ -1838,6 +1920,11 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
         : mepElecDxfRel
         ? buildAssetUrl(projectId, mepElecDxfRel, true)
         : null,
+      downloads: [
+        mkDl('PDF', 'Hồ sơ MEP A3 PDF (E100/M100/P100)', mepPdfRel),
+        mkDl('DXF', 'Bản vẽ MEP tách 25 lớp AutoCAD DXF', mepElecDxfRel),
+        mkDl('P-DXF', 'Cấp thoát nước M01 DXF', mepPlumbDxfRel !== mepElecDxfRel ? mepPlumbDxfRel : null),
+      ].filter(Boolean),
       previewUrl: mepPdfRel
         ? buildAssetUrl(projectId, mepPdfRel, false, projectDir)
         : exteriorViews.find((v) => v.id === 'section-dollhouse')?.url || drawings.find((d) => d.kind === 'svg')?.url || firstSheetUrl,
@@ -1856,6 +1943,12 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
         : qtoCsvRel
         ? buildAssetUrl(projectId, qtoCsvRel, true)
         : null,
+      downloads: [
+        mkDl('XLSX', 'Bảng dự toán BOQ Excel', boqXlsxRel),
+        mkDl('CSV', 'Bảng khối lượng QTO CSV', qtoCsvRel),
+        mkDl('PDF', 'Dự toán PDF', estPdfRel),
+        mkDl('DT-A3', 'Hồ sơ Dự toán A3 PDF', boqDossierPdfRel),
+      ].filter(Boolean),
       previewUrl: null,
       previewType: 'boq',
     },
@@ -1863,11 +1956,15 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
       id: 'doc-estimate',
       docCategory: 'boq',
       title: 'Bảng dự toán thi công (PDF)',
-      formats: [estPdfRel ? 'PDF' : 'JSON'],
+      formats: [estPdfRel ? 'PDF' : 'JSON', boqDossierPdfRel ? 'A3' : null].filter(Boolean),
       pages: 'Báo cáo tổng hợp',
       size: estPdfRel ? formatBytesLabel(path.join(projectDir, estPdfRel)) : '—',
       summary: 'Dự toán tách rõ Mode 1 (khái toán m²) và Mode 2 (BOQ chi tiết), kèm kiểm tra sai lệch phạm vi.',
       downloadUrl: estPdfRel ? buildAssetUrl(projectId, estPdfRel, true) : null,
+      downloads: [
+        mkDl('PDF', 'Dự toán tóm tắt PDF', estPdfRel),
+        mkDl('A3', 'Hồ sơ Dự toán A3 (DT-00..DT-N)', boqDossierPdfRel),
+      ].filter(Boolean),
       previewUrl: estPdfPreviewUrl,
       previewType: estPdfPreviewUrl ? 'pdf' : 'dossier',
     },
@@ -2204,10 +2301,15 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     submittalPdfUrl: submittalPdfRel ? buildAssetUrl(projectId, submittalPdfRel, true) : null,
     bcfZipUrl: bcfZipRel ? buildAssetUrl(projectId, bcfZipRel, true) : null,
     archPdfUrl: archPdfRel ? buildAssetUrl(projectId, archPdfRel, true) : null,
+    masterDossierPdfUrl: masterDossierPdfRel ? buildAssetUrl(projectId, masterDossierPdfRel, true) : null,
+    boqDossierPdfUrl: boqDossierPdfRel ? buildAssetUrl(projectId, boqDossierPdfRel, true) : null,
     archDxfUrl: archDxfRel ? buildAssetUrl(projectId, archDxfRel, true) : null,
     structDxfUrl: structDxfRel ? buildAssetUrl(projectId, structDxfRel, true) : null,
     mepDxfUrl: mepElecDxfRel ? buildAssetUrl(projectId, mepElecDxfRel, true) : null,
     estPdfUrl: estPdfRel ? buildAssetUrl(projectId, estPdfRel, true) : null,
+    bbsCsvUrl: bbsCsvRel ? buildAssetUrl(projectId, bbsCsvRel, true, projectDir) : null,
+    handoffCsvUrl: handoffCsvRel ? buildAssetUrl(projectId, handoffCsvRel, true, projectDir) : null,
+    handoffJsonUrl: handoffJsonRel ? buildAssetUrl(projectId, handoffJsonRel, true, projectDir) : null,
     showcaseVideoUrl: showcaseVideoRel ? buildAssetUrl(projectId, showcaseVideoRel, false, projectDir) : null,
     turntableVideoUrl: turntableVideoRel ? buildAssetUrl(projectId, turntableVideoRel, false, projectDir) : null,
     drawings,
@@ -2404,6 +2506,25 @@ export function buildCadFabricPresentationBundle(projectId: string, requestedRev
           }
         : null,
       structureSummary: structureCheck || null,
+      structuralBbsStatus: (() => {
+        const sdet = spec.structural_detailing || {};
+        const sched = spec.approved_rebar_schedule || null;
+        const approved = Boolean(sched && sched.approver_name && sched.approval_id && Array.isArray(sched.bars) && sched.bars.length > 0);
+        return {
+          approved,
+          mode: sdet.mode || (approved ? 'ENGINEER_APPROVED' : 'PRELIMINARY_TCVN_5574'),
+          approverName: sched?.approver_name || sdet.bbs_approver_name || null,
+          approvalId: sched?.approval_id || sdet.bbs_approval_id || null,
+          approvedDate: sched?.approved_date || null,
+          draftBarsCount: Array.isArray(sdet.draft_bbs_template_bars) ? sdet.draft_bbs_template_bars.length : 0,
+          approvedBarsCount: Array.isArray(sched?.bars) ? sched.bars.length : 0,
+          totalNetMassKg: Number(estimate?.bbs_summary?.total_net_mass_kg ?? sdet?.total_net_mass_kg ?? 0) || null,
+          totalPurchasedMassKg: Number(estimate?.bbs_summary?.total_purchased_stock_mass_kg ?? sdet?.total_purchased_stock_mass_kg ?? 0) || null,
+          handoffCsvUrl: assets.handoffCsvUrl || null,
+          handoffJsonUrl: assets.handoffJsonUrl || null,
+          bbsCsvUrl: assets.bbsCsvUrl || null,
+        };
+      })(),
       scorecard: scorecard || null,
       constructionReadiness: constructionReadiness || null,
     },

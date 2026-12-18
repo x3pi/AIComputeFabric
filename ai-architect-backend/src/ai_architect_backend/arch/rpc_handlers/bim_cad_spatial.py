@@ -93,6 +93,16 @@ def _audit_3d_scene(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[st
     })
 
 
+def _audit_3d_element_parity(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+    from ... import mcp_tools
+
+    return mcp_tools.call_tool("bim_audit_3d_element_parity", {
+        "project_dir": args["project_dir"],
+        "rev": args.get("rev") or "rev1",
+        "blend_path": args.get("blendPath") or args.get("blend_path"),
+    })
+
+
 def _visual_qa_critic(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
     from ... import mcp_tools
 
@@ -142,6 +152,42 @@ def _build_vn_smart_roof(args: dict[str, Any], _emit_progress: ProgressFn) -> di
     })
 
 
+def _build_vn_gate_fence(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+    from ... import mcp_tools
+
+    return mcp_tools.call_tool("bim_build_vn_gate_fence", {
+        "project_dir": args["project_dir"],
+        "rev": args.get("rev") or "rev1",
+        "gate_style": str(args.get("gateStyle") or args.get("gate_style") or "cnc_steel"),
+        "leaves": int(args.get("leaves") or 4),
+        "gate_width_mm": (args.get("gateWidthMm") if args.get("gateWidthMm") is not None else args.get("gate_width_mm")),
+        "gate_height_mm": float(args.get("gateHeightMm") or args.get("gate_height_mm") or 2400.0),
+        "fence_style": str(args.get("fenceStyle") or args.get("fence_style") or "brick_wood_slat"),
+        "fence_height_mm": float(args.get("fenceHeightMm") or args.get("fence_height_mm") or 2200.0),
+        "has_canopy": bool(args.get("hasCanopy", args.get("has_canopy", False))),
+        "has_side_gate": bool(args.get("hasSideGate", args.get("has_side_gate", True))),
+        "color_hex": args.get("colorHex") or args.get("color_hex"),
+        "rebuild_ifc": bool(args.get("rebuildIfc", args.get("rebuild_ifc", False))),
+    })
+
+
+def _build_vn_kitchen_cabinet(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+    from ... import mcp_tools
+
+    return mcp_tools.call_tool("bim_build_vn_kitchen_cabinet", {
+        "project_dir": args["project_dir"],
+        "rev": args.get("rev") or "rev1",
+        "layout": str(args.get("layout") or "l_shape"),
+        "storey_id": str(args.get("storeyId") or args.get("storey_id") or "F1"),
+        "has_island": bool(args.get("hasIsland", args.get("has_island", False))),
+        "island_length_mm": float(args.get("islandLengthMm") or args.get("island_length_mm") or 1800.0),
+        "material": str(args.get("material") or "mdf_acrylic"),
+        "stone_type": str(args.get("stoneType") or args.get("stone_type") or "white_quartz"),
+        "color_hex": args.get("colorHex") or args.get("color_hex"),
+        "rebuild_ifc": bool(args.get("rebuildIfc", args.get("rebuild_ifc", False))),
+    })
+
+
 HANDLERS = {
     "bim_cad_tools_list": _bim_cad_tools_list,
     "bim_cad_preview": _bim_cad_preview,
@@ -151,7 +197,10 @@ HANDLERS = {
     "spatial_repair": _spatial_repair,
     "place_room_furniture": _place_room_furniture,
     "audit_3d_scene": _audit_3d_scene,
+    "bim_audit_3d_element_parity": _audit_3d_element_parity,
     "visual_qa_critic": _visual_qa_critic,
     "add_louver_system": _add_louver_system,
     "build_vn_smart_roof": _build_vn_smart_roof,
+    "build_vn_gate_fence": _build_vn_gate_fence,
+    "build_vn_kitchen_cabinet": _build_vn_kitchen_cabinet,
 }

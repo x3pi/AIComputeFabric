@@ -1,5 +1,14 @@
 import * as THREE from 'three';
 
+/** Boundary adapter from OpenBIM `design_spec.json` (`mm, Z-up`) to Three.js (`m, Y-up`). Never mutate `design_spec.json` coords! */
+export function mmToThree(xMm = 0, yMm = 0, zMm = 0) {
+  return [Number(xMm) / 1000.0, Number(zMm) / 1000.0, -Number(yMm) / 1000.0];
+}
+
+export function threeToMm(xM = 0, yM = 0, zM = 0) {
+  return [Math.round(Number(xM) * 1000.0), Math.round(-Number(zM) * 1000.0), Math.round(Number(yM) * 1000.0)];
+}
+
 const _dummyPos = new THREE.Vector3();
 const _dummyQuat = new THREE.Quaternion();
 const _dummyEuler = new THREE.Euler();

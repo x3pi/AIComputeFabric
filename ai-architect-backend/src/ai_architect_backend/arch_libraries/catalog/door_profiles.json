@@ -1,0 +1,86 @@
+{
+  "xingfa_55_door": {
+    "system_name": "Nhôm Xingfa Quảng Đông hệ 55 (Tem đỏ) · Cửa đi mở quay",
+    "alloy": "6063-T5, dày 2.0mm",
+    "glass_spec": "Kính dán an toàn 6.38mm / 8.38mm hoặc cường lực 10mm",
+    "gasket": "Gioăng kép EPDM kín khít",
+    "hardware": [
+      "Bản lề 3D Kinlong (3 cái/cánh, chịu tải 120kg)",
+      "Khóa đa điểm / khóa tay gạt inox 304",
+      "Chốt âm cánh phụ (nếu cửa 2/4 cánh)"
+    ],
+    "profiles": [
+      {"code": "C3328", "name": "Khung bao vách / cửa đi đứng", "dim_mm": "55×66×2.0", "weight_kg_m": 1.68},
+      {"code": "C3332", "name": "Khung cánh cửa đi mở quay ngoài", "dim_mm": "55×86×2.0", "weight_kg_m": 2.15},
+      {"code": "C3304", "name": "Đố ngang chia ô / khóa cánh", "dim_mm": "55×86×2.0", "weight_kg_m": 1.98},
+      {"code": "C3205", "name": "Nẹp kính sập đơn 6.38 - 10mm", "dim_mm": "22×20×1.2", "weight_kg_m": 0.42},
+      {"code": "C3329", "name": "Thanh chuyển tiếp T / đố động", "dim_mm": "55×50×1.8", "weight_kg_m": 1.32}
+    ],
+    "install_steps": [
+      "1. Định vị khung bao C3328 chuẩn cốt ±0.000 và thăng bằng laser.",
+      "2. Bắt vít nở M8 inox + bơm keo bọt Polyurethane kín khe tường.",
+      "3. Treo cánh C3332, lắp kính + nẹp C3205 + đi keo silicone trung tính chống thấm."
+    ]
+  },
+  "xingfa_55_window": {
+    "system_name": "Nhôm Xingfa hệ 55 · Cửa sổ mở quay / mở hất",
+    "alloy": "6063-T5, dày 1.4mm",
+    "glass_spec": "Kính dán an toàn 6.38mm / 8.38mm cản tia UV",
+    "gasket": "Gioăng EPDM chống ồn & nước mưa tạt",
+    "hardware": [
+      "Bản lề chữ A Inox 304 góc mở 90°",
+      "Tay nắm đa điểm + Thanh chống gió"
+    ],
+    "profiles": [
+      {"code": "C3318", "name": "Khung bao cửa sổ hệ 55", "dim_mm": "55×50×1.4", "weight_kg_m": 1.18},
+      {"code": "C3323", "name": "Cánh cửa sổ mở quay ngoài", "dim_mm": "55×76×1.4", "weight_kg_m": 1.54},
+      {"code": "C3205", "name": "Nẹp sập kính an toàn", "dim_mm": "22×20×1.2", "weight_kg_m": 0.42}
+    ],
+    "install_steps": [
+      "1. Kiểm tra bậu cửa sổ đánh vát dốc ra ngoài i >= 3%.",
+      "2. Lắp khung bao C3318 chèn đệm nêm nhựa & bơm keo chống thấm.",
+      "3. Cân chỉnh cánh C3323 và thử độ kín khít bản lề chữ A."
+    ]
+  },
+  "wood_engineered_door": {
+    "system_name": "Cửa gỗ tự nhiên / Gỗ công nghiệp HDF-MDF chống ẩm phủ Laminate",
+    "alloy": "Gỗ Lim Nam Phi / HDF lõi xanh chống ẩm mật độ 850 kg/m³",
+    "glass_spec": "Pano gỗ nguyên khối dày 42mm (không kính / có ô kính mờ lấy sáng)",
+    "gasket": "Gioăng cao su giảm chấn chạy rãnh khung bao",
+    "hardware": [
+      "3 bản lề cối lá Inox 304 dày 3mm",
+      "Khóa tay gạt phân thể Inox 304 + Mắt thần (cửa chính căn)",
+      "Chặn cửa nam châm âm sàn"
+    ],
+    "profiles": [
+      {"code": "KB-45x110", "name": "Khuôn bao cửa gỗ dày 45mm", "dim_mm": "45×110", "weight_kg_m": 3.4},
+      {"code": "NC-15x60", "name": "Nẹp chỉ T che khe tường 2 mặt", "dim_mm": "15×60", "weight_kg_m": 0.65},
+      {"code": "CG-42MM", "name": "Cánh cửa pano phẳng dày 42mm", "dim_mm": "42×W", "weight_kg_m": 18.5}
+    ],
+    "install_steps": [
+      "1. Lắp khung bao sau khi trát hoàn thiện ô chờ; khe hở mỗi bên <= 10mm.",
+      "2. Bắt vít cố định khung qua 3 điểm neo âm + nẹp chỉ che khe co giãn.",
+      "3. Lắp bản lề lá, khóa tay gạt và căn chỉnh khe hở chân cánh 5-8mm."
+    ]
+  },
+  "wpc_waterproof_wc_door": {
+    "system_name": "Cửa nhựa gỗ Composite (WPC) chịu nước tuyệt đối cho WC",
+    "alloy": "Phôi Composite đúc nguyên tấm dày 40mm phủ film PVC vân gỗ",
+    "glass_spec": "Kín 100% hoặc ô chớp thông gió / kính mờ 6mm góc trên",
+    "gasket": "Gioăng cao su mềm đóng êm, chống hơi ẩm",
+    "hardware": [
+      "3 bản lề Inox 304 chống rỉ môi trường ẩm",
+      "Khóa tròn gạt Inox 304 có chốt vặn khẩn cấp phía ngoài"
+    ],
+    "profiles": [
+      {"code": "WPC-KB100", "name": "Khuôn bao tăng giảm WPC hệ 100-130", "dim_mm": "45×105", "weight_kg_m": 2.9},
+      {"code": "WPC-NC55", "name": "Nẹp cài thông minh chữ L", "dim_mm": "12×55", "weight_kg_m": 0.52},
+      {"code": "WPC-C40", "name": "Cánh cửa WPC đúc rỗng gia cường xương", "dim_mm": "40×W", "weight_kg_m": 14.2}
+    ],
+    "install_steps": [
+      "1. Kiểm tra len đá Granite chân cửa WC cao hơn mặt nền phòng 15mm.",
+      "2. Lắp khung bao WPC tăng giảm theo chiều dày tường đã ốp gạch.",
+      "3. Gắn cánh, chêm kính mờ/chớp (nếu có) và bơm keo silicon chân khuôn."
+    ]
+  }
+}

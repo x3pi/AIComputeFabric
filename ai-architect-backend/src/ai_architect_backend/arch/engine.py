@@ -773,13 +773,19 @@ def package_handover_zip(project_dir: str, rev: str = "rev1", out_zip: str = Non
         )
 
     entries = list(required)
-    mep_pdf = os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf")
-    if os.path.isfile(mep_pdf):
-        entries.append((mep_pdf, "01_Ban_Ve_PDF_A3/Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf"))
+    for opt_pdf in (
+        "Ho_So_Tron_Bo_A3.pdf",
+        "Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf",
+        "Ho_So_Ban_Ve_Ket_Cau_A3.pdf",
+    ):
+        opt_pdf_path = os.path.join(rdir, "drawings", opt_pdf)
+        if os.path.isfile(opt_pdf_path):
+            entries.append((opt_pdf_path, f"01_Ban_Ve_PDF_A3/{opt_pdf}"))
     for extra_dxf in (
         "S01_Ket_Cau_Mong_Cot_Dam.dxf",
         "M01_Cap_Thoat_Nuoc_Cac_Tang.dxf",
         "E01_Dien_Chieu_Sang_Dong_Luc_Tu_Dien.dxf",
+        "Ban_Ve_MEP_AutoCAD.dxf",
     ):
         dp = os.path.join(rdir, "drawings", extra_dxf)
         if os.path.isfile(dp):
@@ -789,6 +795,7 @@ def package_handover_zip(project_dir: str, rev: str = "rev1", out_zip: str = Non
         (os.path.join(rdir, "cost", "Thuyet_Minh_Ky_Thuat_va_Submittal.pdf"), "01_Ban_Ve_PDF_A3/Thuyet_Minh_Ky_Thuat_va_Submittal.pdf"),
         (os.path.join(rdir, "drawings", "opening_schedule.csv"), "01_Ban_Ve_PDF_A3/Bang_Thong_Ke_Cua.csv"),
         (os.path.join(rdir, "build", "QA_Issues.bcfzip"), "03_Mo_Hinh_3D_BIM/QA_Issues.bcfzip"),
+        (os.path.join(rdir, "cost", "Ho_So_Du_Toan_A3.pdf"), "04_Du_Toan_BOQ_Excel/Ho_So_Du_Toan_A3.pdf"),
         (os.path.join(rdir, "cost", "estimate.pdf"), "04_Du_Toan_BOQ_Excel/estimate.pdf"),
         (os.path.join(rdir, "cost", "COBie_Handover.xlsx"), "04_Du_Toan_BOQ_Excel/COBie_Handover.xlsx"),
         (os.path.join(rdir, "cost", "resource_summary.csv"), "04_Du_Toan_BOQ_Excel/resource_summary.csv"),

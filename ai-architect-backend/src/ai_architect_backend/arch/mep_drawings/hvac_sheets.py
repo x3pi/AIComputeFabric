@@ -93,6 +93,18 @@ def _render_hvac_plan_sheet(
         c.line(gx - 4.0, gy + 4.0, gx + 4.0, gy - 4.0)
         placer.place_tag(c, gx, gy, "EAG 250X250", f_reg, 5.0, "#BE185D", "#EC4899")
 
+    # Register indoor & outdoor device boxes as obstacles before placing tags (prevents M101 axis-1 overlap)
+    for idu in hv.get("indoor_units") or []:
+        if idu.get("storey_id") == sid:
+            ix = ox + float(idu["pos_mm"][0]) * sc
+            iy = oy + float(idu["pos_mm"][1]) * sc
+            placer.register_obstacle(ix - 8.5, iy - 3.5, ix + 8.5, iy + 3.5)
+    for odu in hv.get("outdoor_units") or []:
+        if odu.get("storey_id") == sid:
+            oxu = ox + float(odu["pos_mm"][0]) * sc
+            oyu = oy + float(odu["pos_mm"][1]) * sc
+            placer.register_obstacle(oxu - 7.0, oyu - 5.0, oxu + 7.0, oyu + 5.0)
+
     # Indoor AC units (ID)
     for idu in hv.get("indoor_units") or []:
         if idu.get("storey_id") != sid:

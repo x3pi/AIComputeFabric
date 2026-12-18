@@ -645,22 +645,35 @@ def to_dxf(scenes, path, gap=6000.0) -> str:
 def to_pdf(scenes, path, title, code, spec, cols=2, note="") -> str:
     from reportlab.lib import colors
     from reportlab.pdfgen import canvas
+    from .dossier import sheet_kit as _sk
     from .drawings_2d import _register_pdf_fonts
     f_reg, f_bld = _register_pdf_fonts()
-    pw, ph = 1190.55, 841.89
+    pw, ph = _sk.A3_LANDSCAPE
     c = canvas.Canvas(path, pagesize=(pw, ph))
-    c.setStrokeColor(colors.HexColor("#0F172A"))
-    c.setLineWidth(1.6)
-    c.rect(24, 24, pw - 48, ph - 48)
-    tb = 200.0
-    c.line(pw - 24 - tb, 24, pw - 24 - tb, ph - 24)
+    _sk.attach_ledger(c)
     rows = math.ceil(len(scenes) / cols)
-    ax0, ay0, ax1, ay1 = 36, 36, pw - 24 - tb - 12, ph - 36
+    ax0, ay0, ax1, ay1 = _sk.WORK_X0, _sk.WORK_Y0, _sk.WORK_X1, _sk.WORK_Y1
     cw, ch = (ax1 - ax0) / cols, (ay1 - ay0) / rows
     # one common scale for the sheet: the smallest standard denominator at which every view fits its cell
     need = max(max((s["bounds"][2] - s["bounds"][0]) / (cw - 20), (s["bounds"][3] - s["bounds"][1]) / (ch - 20)) for s in scenes) * 2.8346   # model mm per point -> scale denominator
     den = next((d for d in (50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000) if d >= need), 1000)
     k = 2.8346 / den                                  # points per model mm
+    meta = _sk.SheetMeta(
+        code=code,
+        title=title,
+        discipline="Kiến trúc",
+        scale_str=f"1 : {den}",
+        sheet_index=1,
+        total_sheets=1,
+        stage="TK THI CÔNG",
+        spec_notes=[
+            f"• Tỷ lệ 1:{den} (mọi hình trên tờ)",
+            "• Đơn vị: mm; cao độ: m",
+            "• Sinh từ DesignSpec & IFC4",
+        ] + (textwrap.wrap(note, 28)[:2] if note else []),
+        approval_status="PRELIM",
+    )
+    _sk.draw_unified_title_block(c, spec, meta, f_reg, f_bld)
     for i, sc in enumerate(scenes):
         col, row = i % cols, i // cols
         cx0 = ax0 + col * cw
@@ -691,17 +704,6 @@ def to_pdf(scenes, path, title, code, spec, cols=2, note="") -> str:
                 c.setFont(f_bld if p["bold"] else f_reg, max(4.0, p["size"] * k))
                 fn = {"m": c.drawCentredString, "l": c.drawString, "r": c.drawRightString}[p["anchor"]]
                 fn(offx + p["p"][0] * k, offy + p["p"][1] * k, p["s"])
-    tx = pw - 24 - tb + 8
-    c.setFillColor(colors.HexColor("#0F172A"))
-    c.setFont(f_bld, 11)
-    c.drawString(tx, ph - 52, code)
-    c.setFont(f_bld, 9)
-    for j, line in enumerate(title.split("\n")):
-        c.drawString(tx, ph - 70 - j * 12, line)
-    c.setFont(f_reg, 7.5)
-    info = [str(spec.get("name") or spec.get("project_id") or ""), "Tỷ lệ 1:%d (mọi hình trên tờ)" % den, "Đơn vị: mm; cao độ: m", "BẢN NHÁP — chưa ký, chưa thẩm tra", "Sinh từ cùng DesignSpec với mặt bằng và IFC"] + (textwrap.wrap(note, 44) if note else [])
-    for j, line in enumerate(info):
-        c.drawString(tx, ph - 110 - j * 11, line[:44])
     c.showPage()
     c.save()
     return path

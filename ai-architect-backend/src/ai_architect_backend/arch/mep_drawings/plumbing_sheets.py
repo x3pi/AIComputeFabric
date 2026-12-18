@@ -6,6 +6,8 @@ from typing import Any
 
 from reportlab.lib import colors
 
+from ..cad_symbols_2d import draw_fixture_symbol_pdf
+from ..lib_store import load_catalog
 from ..sheet_scale import snap_scale
 from .canvas_kit import (
     WORK_H,
@@ -24,6 +26,45 @@ from .canvas_kit import (
     group_typical_storeys,
 )
 from .iso3d_vector import draw_building_plumbing_iso3d, draw_wc_iso3d
+
+
+def _draw_cached_3d_panel(
+    c,
+    spec: dict[str, Any],
+    view_name: str,
+    rev_dir: str | None,
+    bx: float,
+    by: float,
+    bw: float,
+    bh: float,
+    f_bld: str,
+    title: str,
+    *,
+    f_reg: str | None = None,
+    compact: bool = False,
+) -> bool:
+    if not rev_dir:
+        return False
+    from ..dossier import render_bridge as _rb
+
+    info = _rb.get_or_render_view(spec, view_name, rev_dir=rev_dir)
+    if info.get("mode") != "png" or not info.get("png_path"):
+        return False
+    c.saveState()
+    c.setFillColor(colors.white)
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.setLineWidth(0.7)
+    c.rect(bx, by, bw, bh, fill=1, stroke=1)
+    cp = c.beginPath()
+    cp.rect(bx + 1.5, by + 20.0, bw - 3.0, bh - 22.0)
+    c.clipPath(cp, stroke=0, fill=0)
+    c.drawImage(info["png_path"], bx + 3.0, by + 21.0, width=bw - 6.0, height=bh - 24.0, preserveAspectRatio=True, anchor="c")
+    _rb.draw_3d_meta_overlay(c, info["png_path"], bx + 3.0, by + 21.0, bw - 6.0, bh - 24.0, f_reg or f_bld, f_bld, compact=compact)
+    c.restoreState()
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(f_bld, 9.0)
+    c.drawCentredString(bx + bw * 0.5, by + 8.0, title)
+    return True
 
 
 def _collect_unique_wcs(spec: dict[str, Any]) -> list[dict[str, Any]]:
@@ -67,7 +108,7 @@ def _find_wc_sheet_code(sp: dict[str, Any], wc_archetypes: list[dict[str, Any]])
     return wc_archetypes[0]["sheet_code"] if wc_archetypes else "P111"
 
 
-def _render_p101_drainage_schematic(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> None:
+def _render_p101_drainage_schematic(c, spec: dict[str, Any], f_reg: str, f_bld: str, *, rev_dir: str | None = None) -> None:
     draw_mep_title_block(c, spec, "P101", "SƠ ĐỒ NGUYÊN LÝ THOÁT NƯỚC\n& 3D THOÁT NƯỚC TOÀN NHÀ", "Sơ đồ / 3D", f_reg, f_bld, "CẤP THOÁT NƯỚC")
     mep_sys = spec.get("mep_water_system") or {}
     stacks = mep_sys.get("stacks") or {}
@@ -179,12 +220,13 @@ def _render_p101_drainage_schematic(c, spec: dict[str, Any], f_reg: str, f_bld: 
     c.setFont(f_bld, 8.8)
     c.drawCentredString(0.5 * (WORK_X0 + sx1), WORK_Y0 + 8.0, "SƠ ĐỒ NGUYÊN LÝ THOÁT NƯỚC")
 
-    # Right half: 3D Building Drainage Isometric
-    draw_building_plumbing_iso3d(c, spec, "drainage", sx1 + 12.0, WORK_Y0, WORK_X1 - (sx1 + 12.0), WORK_H, f_reg, f_bld)
+    # Right half: 3D Building Drainage (Real 3D X-Ray BIM if rendered, else vector isometric)
+    if not _draw_cached_3d_panel(c, spec, "mep_3d_drainage", rev_dir, sx1 + 12.0, WORK_Y0, WORK_X1 - (sx1 + 12.0), WORK_H, f_bld, "3D THOÁT NƯỚC TOÀN NHÀ (BIM X-RAY)", f_reg=f_reg, compact=False):
+        draw_building_plumbing_iso3d(c, spec, "drainage", sx1 + 12.0, WORK_Y0, WORK_X1 - (sx1 + 12.0), WORK_H, f_reg, f_bld)
     c.showPage()
 
 
-def _render_p106_supply_schematic(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> None:
+def _render_p106_supply_schematic(c, spec: dict[str, Any], f_reg: str, f_bld: str, *, rev_dir: str | None = None) -> None:
     draw_mep_title_block(c, spec, "P106", "SƠ ĐỒ NGUYÊN LÝ CẤP NƯỚC\n& 3D CẤP NƯỚC TOÀN NHÀ", "Sơ đồ / 3D", f_reg, f_bld, "CẤP THOÁT NƯỚC")
     mep_sys = spec.get("mep_water_system") or {}
     stacks = mep_sys.get("stacks") or {}
@@ -284,7 +326,8 @@ def _render_p106_supply_schematic(c, spec: dict[str, Any], f_reg: str, f_bld: st
     c.setFont(f_bld, 8.8)
     c.drawCentredString(0.5 * (WORK_X0 + sx1), WORK_Y0 + 8.0, "SƠ ĐỒ NGUYÊN LÝ CẤP NƯỚC")
 
-    draw_building_plumbing_iso3d(c, spec, "supply", sx1 + 12.0, WORK_Y0, WORK_X1 - (sx1 + 12.0), WORK_H, f_reg, f_bld)
+    if not _draw_cached_3d_panel(c, spec, "mep_3d_supply", rev_dir, sx1 + 12.0, WORK_Y0, WORK_X1 - (sx1 + 12.0), WORK_H, f_bld, "3D CẤP NƯỚC TOÀN NHÀ (BIM X-RAY)", f_reg=f_reg, compact=False):
+        draw_building_plumbing_iso3d(c, spec, "supply", sx1 + 12.0, WORK_Y0, WORK_X1 - (sx1 + 12.0), WORK_H, f_reg, f_bld)
     c.showPage()
 
 
@@ -346,7 +389,7 @@ def _render_drainage_plan_sheet(
             continue
         sx_p = ox + float(st_inf["xy_mm"][0]) * sc
         sy_p = oy + float(st_inf["xy_mm"][1]) * sc
-        draw_riser_bubble(c, sx_p + 18.0 + s_idx * 24.0, sy_p + 18.0, top_t, f"D{st_inf.get('dn_mm', 110)}", f_bld, s_col, (sx_p, sy_p))
+        draw_riser_bubble(c, sx_p + 20.0 + s_idx * 28.0, sy_p + 20.0, top_t, f"D{st_inf.get('dn_mm', 110)}", f_bld, s_col, (sx_p, sy_p), placer=placer)
 
     # Ground-floor septic/manhole
     if sid == "F1":
@@ -434,7 +477,7 @@ def _render_supply_plan_sheet(
             continue
         sx_p = ox + float(st_inf["xy_mm"][0]) * sc
         sy_p = oy + float(st_inf["xy_mm"][1]) * sc
-        draw_riser_bubble(c, sx_p + 18.0 + s_idx * 24.0, sy_p - 16.0, top_t, f"D{st_inf.get('dn_mm', 25)}", f_bld, s_col, (sx_p, sy_p))
+        draw_riser_bubble(c, sx_p + 22.0 + s_idx * 30.0, sy_p - 18.0, top_t, f"D{st_inf.get('dn_mm', 25)}", f_bld, s_col, (sx_p, sy_p), placer=placer)
 
     # Tanks & Pumps on F1 / ROOF
     for eq in spec.get("mep_equipment") or []:
@@ -473,6 +516,9 @@ def _render_wc_detail_sheet(
     wc_info: dict[str, Any],
     f_reg: str,
     f_bld: str,
+    *,
+    rev_dir: str | None = None,
+    cat_items: dict[str, Any] | None = None,
 ) -> None:
     """Render 4-quadrant 1:25 enlarged WC detail sheet (`P111..P115`): 2D Drainage + 2D Supply + 2x 3D Isometric."""
     wc_code = wc_info["wc_code"]
@@ -491,6 +537,7 @@ def _render_wc_detail_sheet(
 
     sc, den = snap_scale(min((quad_w - 48.0) / max(1200.0, w_m), (top_h - 52.0) / max(1200.0, d_m)), max_scale_pt_per_mm=(72.0 / 25.4 / 25.0))
     draw_mep_title_block(c, spec, sh_code, f"CHI TIẾT {wc_code}\n({sid}) — TỶ LỆ 1:{den}", f"1 : {den}", f_reg, f_bld, f"CHI TIẾT {wc_code}")
+    z_floor_wc = float(next((s.get("elevation_mm") for s in (spec.get("storeys") or []) if s.get("id") == sid), 0.0) or 0.0)
 
     local_fx = [
         fx for fx in (spec.get("fixtures") or [])
@@ -536,23 +583,23 @@ def _render_wc_detail_sheet(
         c.rect(ox_q + (rx - 100) * sc, oy_q + (ry - 100) * sc, (rw + 200) * sc, (rd + 200) * sc, fill=0, stroke=1)
         c.setDash()
 
-        # Fixtures
+        # Fixtures (true CAD architectural symbols matching KT-41)
+        cat_db = cat_items or {}
         fx_xs = [rx, rx + rw]
         fx_ys = [ry, ry + rd]
         for fx in local_fx:
             px, py = float(fx["pos_mm"][0]), float(fx["pos_mm"][1])
             fx_xs.append(px)
             fx_ys.append(py)
-            sku = str(fx.get("sku") or "").upper()
-            c.setFillColor(colors.HexColor("#FFFFFF"))
-            c.setStrokeColor(colors.HexColor("#334155"))
-            c.setLineWidth(0.9)
-            if "TOILET" in sku:
-                c.roundRect(ox_q + (px - 190) * sc, oy_q + (py - 240) * sc, 380 * sc, 480 * sc, 3.0, fill=1, stroke=1)
-            elif "BASIN" in sku:
-                c.rect(ox_q + (px - 260) * sc, oy_q + (py - 200) * sc, 520 * sc, 400 * sc, fill=1, stroke=1)
-            elif "SHOWER" in sku:
-                c.rect(ox_q + (px - 300) * sc, oy_q + (py - 300) * sc, 600 * sc, 600 * sc, fill=1, stroke=1)
+            sku = str(fx.get("sku") or fx.get("subtype") or "toilet")
+            sz = fx.get("size_mm") or [450.0, 620.0]
+            draw_fixture_symbol_pdf(
+                c, sku, cat_db.get(sku, {}),
+                ox_q + px * sc, oy_q + py * sc,
+                max(8.0, float(sz[0]) * sc), max(8.0, float(sz[1]) * sc),
+                rot_deg=float(fx.get("rot_deg") or 0.0),
+                f_reg=f_reg, f_bld=f_bld,
+            )
 
         # Exact mm dimension chains along top & left of WC!
         draw_dim_chain(c, fx_xs, "x", oy_q + (ry + rd + 78) * sc, ox_q, oy_q, sc, f_reg)
@@ -572,6 +619,8 @@ def _render_wc_detail_sheet(
             if mode == "supply" and is_drain_r:
                 continue
             p1, p2 = r["start_mm"], r["end_mm"]
+            if mode == "supply" and max(float(p1[2]) if len(p1) > 2 else z_floor_wc, float(p2[2]) if len(p2) > 2 else z_floor_wc) < z_floor_wc - 50.0:
+                continue
             clipped = _clip_seg_2d(
                 float(p1[0]), float(p1[1]), float(p2[0]), float(p2[1]),
                 rx - 220.0, ry - 220.0, rx + rw + 220.0, ry + rd + 220.0,
@@ -608,9 +657,12 @@ def _render_wc_detail_sheet(
     _draw_wc_plan(WORK_X0, top_y, quad_w, top_h, "drainage", f"CHI TIẾT THOÁT NƯỚC {wc_code}")
     _draw_wc_plan(WORK_X0 + quad_w + 16.0, top_y, quad_w, top_h, "supply", f"CHI TIẾT CẤP NƯỚC {wc_code}")
 
-    # Bottom-Left: 3D Drainage Iso; Bottom-Right: 3D Supply Iso
-    draw_wc_iso3d(c, spec, sp, "drainage", WORK_X0, WORK_Y0, quad_w, bot_h, f_reg, f_bld, f"3D THOÁT NƯỚC {wc_code}")
-    draw_wc_iso3d(c, spec, sp, "supply", WORK_X0 + quad_w + 16.0, WORK_Y0, quad_w, bot_h, f_reg, f_bld, f"3D CẤP NƯỚC {wc_code}")
+    # Bottom-Left: 3D Drainage Iso/Cutaway; Bottom-Right: 3D Supply Iso/Cutaway
+    wid = str(sp.get("id") or wc_code)
+    if not _draw_cached_3d_panel(c, spec, f"wc_mep_drain_{wid}", rev_dir, WORK_X0, WORK_Y0, quad_w, bot_h, f_bld, f"3D THOÁT NƯỚC {wc_code}", f_reg=f_reg, compact=True):
+        draw_wc_iso3d(c, spec, sp, "drainage", WORK_X0, WORK_Y0, quad_w, bot_h, f_reg, f_bld, f"3D THOÁT NƯỚC {wc_code}")
+    if not _draw_cached_3d_panel(c, spec, f"wc_mep_supply_{wid}", rev_dir, WORK_X0 + quad_w + 16.0, WORK_Y0, quad_w, bot_h, f_bld, f"3D CẤP NƯỚC {wc_code}", f_reg=f_reg, compact=True):
+        draw_wc_iso3d(c, spec, sp, "supply", WORK_X0 + quad_w + 16.0, WORK_Y0, quad_w, bot_h, f_reg, f_bld, f"3D CẤP NƯỚC {wc_code}")
     c.showPage()
 
 
@@ -741,8 +793,9 @@ def _render_p117_plumbing_install_details(c, spec: dict[str, Any], f_reg: str, f
     c.showPage()
 
 
-def render_plumbing_discipline(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> tuple[list[str], list[str]]:
+def render_plumbing_discipline(c, spec: dict[str, Any], f_reg: str, f_bld: str, *, rev_dir: str | None = None) -> tuple[list[str], list[str]]:
     """Render Section P (`P100–P117`) onto canvas `c` and return `(sheet_codes, wc_codes)`."""
+    cat_items = (load_catalog() or {}).get("items") or {}
     groups = group_typical_storeys(spec)
     occ_groups = [g for g in groups if not g["is_roof"]]
     roof_group = next((g for g in groups if g["is_roof"]), None)
@@ -780,14 +833,14 @@ def render_plumbing_discipline(c, spec: dict[str, Any], f_reg: str, f_bld: str) 
     ])
 
     draw_section_cover_sheet(c, spec, "P100", "PHẦN CẤP THOÁT NƯỚC", toc, f_reg, f_bld)
-    _render_p101_drainage_schematic(c, spec, f_reg, f_bld)
+    _render_p101_drainage_schematic(c, spec, f_reg, f_bld, rev_dir=rev_dir)
     for dc, glbl, rep_sid in drain_plans:
         _render_drainage_plan_sheet(c, spec, dc, glbl, rep_sid, wc_archetypes, f_reg, f_bld)
-    _render_p106_supply_schematic(c, spec, f_reg, f_bld)
+    _render_p106_supply_schematic(c, spec, f_reg, f_bld, rev_dir=rev_dir)
     for sc_code, glbl, rep_sid in supply_plans:
         _render_supply_plan_sheet(c, spec, sc_code, glbl, rep_sid, wc_archetypes, f_reg, f_bld)
     for wi in wc_archetypes:
-        _render_wc_detail_sheet(c, spec, wi, f_reg, f_bld)
+        _render_wc_detail_sheet(c, spec, wi, f_reg, f_bld, rev_dir=rev_dir, cat_items=cat_items)
     _render_p116_plumbing_schedule(c, spec, f_reg, f_bld)
     _render_p117_plumbing_install_details(c, spec, f_reg, f_bld)
     return [row[0] for row in toc], [wi["sheet_code"] for wi in wc_archetypes]

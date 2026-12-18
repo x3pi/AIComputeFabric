@@ -19,8 +19,11 @@ import unicodedata
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen import canvas as pdf_canvas
 
 from . import engine as E
+from .dossier import sheet_kit as _sk
 from .flow_io import _read_json
 
 
@@ -421,6 +424,43 @@ def _write_dxf_from_views(path: str, panels: list[tuple[list[dict[str, Any]], fl
         f.write("\n".join(lines) + "\n")
 
 
+def _save_images_as_a3_pdf(pages: list[tuple[str, str, str]], out_pdf_path: str, spec: dict[str, Any]) -> None:
+    """Embed rasterized blueprint sheet PNGs onto true A3 Landscape (1190.55 x 841.89 pt) pages with unified title block."""
+    from .drawings_2d import _register_pdf_fonts
+
+    f_reg, f_bld = _register_pdf_fonts()
+    c = pdf_canvas.Canvas(out_pdf_path, pagesize=_sk.A3_LANDSCAPE)
+    _sk.attach_ledger(c)
+    total = max(1, len(pages))
+    for idx, (img_path, code, title) in enumerate(pages, start=1):
+        meta = _sk.SheetMeta(
+            code=code,
+            title=title,
+            discipline="Kiến trúc",
+            scale_str="Theo khung hình",
+            sheet_index=idx,
+            total_sheets=total,
+            stage="TK THI CÔNG",
+            spec_notes=[
+                "• Chiếu 1:1 từ mô hình 3D OpenBIM.",
+                "• Đơn vị kích thước: milimét (mm).",
+            ],
+            approval_status="PRELIM",
+        )
+        _sk.draw_unified_title_block(c, spec, meta, f_reg, f_bld)
+        c.drawImage(
+            ImageReader(img_path),
+            _sk.WORK_X0,
+            _sk.WORK_Y0,
+            width=_sk.WORK_W,
+            height=_sk.WORK_H,
+            preserveAspectRatio=True,
+            anchor="c",
+        )
+        c.showPage()
+    c.save()
+
+
 def export_blueprint_technical_drawings(project_dir: str, rev: str = "rev1") -> dict[str, Any]:
     """Export 1-to-1 SVG, PNG sheets, A3 PDF, and R12 DXF drawings projected from `blueprint_3d`."""
     rdir = os.path.abspath(E.rev_dir(project_dir, rev))
@@ -495,17 +535,39 @@ def export_blueprint_technical_drawings(project_dir: str, rev: str = "rev1") -> 
     s2.save(s2_path, format="PNG")
     written_files.append(s2_path)
 
-    # A3 PDF deliverables — preserve multi-sheet ReportLab BVTC PDF if already generated
+    # A3 PDF deliverables — emit true A3 Landscape (1190.55 x 841.89 pt) via ReportLab
     kt05_pdf = os.path.join(drw_dir, "KT05_Mat_Dung_4_Huong.pdf")
     kt06_pdf = os.path.join(drw_dir, "KT06_Mat_Cat_Ngang.pdf")
     facade_bp_pdf = os.path.join(drw_dir, "Ho_So_Mat_Tien_Blueprint_A3.pdf")
     main_pdf = os.path.join(drw_dir, "Ho_So_Ban_Ve_Kien_Truc_A3.pdf")
-    s1.save(kt05_pdf, "PDF", resolution=150.0)
-    s2.save(kt06_pdf, "PDF", resolution=150.0)
-    s1.save(facade_bp_pdf, "PDF", resolution=150.0, save_all=True, append_images=[s2])
+    _save_images_as_a3_pdf(
+        [(s1_path, "KT-05", "BỐN MẶT ĐỨNG ĐỒNG BỘ 3D OPENBIM")],
+        kt05_pdf,
+        spec,
+    )
+    _save_images_as_a3_pdf(
+        [(s2_path, "KT-06", "MẶT CẮT A-A & MẶT BẰNG ĐỊNH VỊ ĐA THỂ TÍCH")],
+        kt06_pdf,
+        spec,
+    )
+    _save_images_as_a3_pdf(
+        [
+            (s1_path, "BP-01", "BỐN MẶT ĐỨNG ĐỒNG BỘ 3D OPENBIM"),
+            (s2_path, "BP-02", "MẶT CẮT A-A & MẶT BẰNG ĐỊNH VỊ ĐA THỂ TÍCH"),
+        ],
+        facade_bp_pdf,
+        spec,
+    )
     written_files.extend([kt05_pdf, kt06_pdf, facade_bp_pdf])
     if not os.path.isfile(main_pdf):
-        s1.save(main_pdf, "PDF", resolution=150.0, save_all=True, append_images=[s2])
+        _save_images_as_a3_pdf(
+            [
+                (s1_path, "KT-05", "BỐN MẶT ĐỨNG ĐỒNG BỘ 3D OPENBIM"),
+                (s2_path, "KT-06", "MẶT CẮT A-A & MẶT BẰNG ĐỊNH VỊ ĐA THỂ TÍCH"),
+            ],
+            main_pdf,
+            spec,
+        )
         written_files.append(main_pdf)
 
     # AutoCAD R12 DXF deliverables

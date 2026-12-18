@@ -183,15 +183,107 @@ def _rotate_xy(ox: float, oy: float, rot_deg: float) -> tuple[float, float]:
     return (ox * c - oy * s, ox * s + oy * c)
 
 
+def _resolve_host_wall_frame(
+    fx: dict[str, Any],
+    spaces: list[dict[str, Any]] | None,
+) -> dict[str, Any] | None:
+    """Find the nearest perimeter wall face of `fx`'s enclosing room (`<= 950mm` away)."""
+    if not spaces:
+        return None
+    pos = fx.get("pos_mm") or [0.0, 0.0]
+    px, py = float(pos[0]), float(pos[1])
+    sid = str(fx.get("storey_id") or "")
+    sp_id = str(fx.get("space_id") or "")
+
+    host_sp = None
+    for sp in spaces:
+        if sp_id and str(sp.get("id") or "") == sp_id and sp.get("rect_mm"):
+            host_sp = sp
+            break
+    if host_sp is None:
+        for sp in spaces:
+            if str(sp.get("storey_id") or "") != sid:
+                continue
+            rm = sp.get("rect_mm")
+            if not rm or len(rm) < 4:
+                continue
+            rx, ry, rw, rd = (float(v) for v in rm[:4])
+            if rx - 150.0 <= px <= rx + rw + 150.0 and ry - 150.0 <= py <= ry + rd + 150.0:
+                host_sp = sp
+                break
+    if host_sp is None or not host_sp.get("rect_mm"):
+        return None
+
+    rx, ry, rw, rd = (float(v) for v in host_sp["rect_mm"][:4])
+    rot = float(fx.get("rot_deg") or 0.0)
+    # Use fixture back->front facing vector to break near-ties on corner fixtures (e.g. shower)
+    fx_fwd_x, fx_fwd_y = _rotate_xy(0.0, 1.0, rot)
+
+    cands = [
+        {
+            "wall_pt": (rx, py),
+            "normal": (1.0, 0.0),
+            "tangent": (0.0, 1.0),
+            "dist": abs(px - rx),
+            "span_lo": ry,
+            "span_hi": ry + rd,
+            "along": py,
+        },
+        {
+            "wall_pt": (rx + rw, py),
+            "normal": (-1.0, 0.0),
+            "tangent": (0.0, 1.0),
+            "dist": abs((rx + rw) - px),
+            "span_lo": ry,
+            "span_hi": ry + rd,
+            "along": py,
+        },
+        {
+            "wall_pt": (px, ry),
+            "normal": (0.0, 1.0),
+            "tangent": (1.0, 0.0),
+            "dist": abs(py - ry),
+            "span_lo": rx,
+            "span_hi": rx + rw,
+            "along": px,
+        },
+        {
+            "wall_pt": (px, ry + rd),
+            "normal": (0.0, -1.0),
+            "tangent": (1.0, 0.0),
+            "dist": abs((ry + rd) - py),
+            "span_lo": rx,
+            "span_hi": rx + rw,
+            "along": px,
+        },
+    ]
+    min_d = min(c["dist"] for c in cands)
+    if min_d > 950.0:
+        return None
+    best = min(
+        cands,
+        key=lambda c: (
+            0.0 if abs(c["dist"] - min_d) <= 60.0 else (c["dist"] - min_d),
+            -(c["normal"][0] * fx_fwd_x + c["normal"][1] * fx_fwd_y),
+        ),
+    )
+    return best
+
+
 def compute_fixture_world_ports(
     fx: dict[str, Any],
     z_floor_mm: float,
     catalog_items: dict[str, Any] | None = None,
+    spaces: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     """Compute exact world-space 3D rough-in port coordinates for a wet fixture.
 
-    CRITICAL: Always uses `z_floor_mm + rough_in_z_mm` (NEVER `z_floor_mm + fx['pos_mm'][2]`)
-    so upper-storey fixtures never suffer double-Z elevation shifts.
+    Resolves `ports_local_mm` from Unified BIM Families first (`P_world = P_fixture + R(rot) * P_local`),
+    falling back to `FIXTURE_HYDRAULIC_PROFILES` if no family port definition exists.
+    When `spaces` is supplied, pressurized `CW`/`HW` rough-in ports snap to wall-mounted angle valves
+    along the enclosing host wall (`+250mm` beside toilet tank, `+520mm` under basin, `+1050mm` shower)
+    and return `cold_chase_xy`/`hot_chase_xy` so vertical risers drop concealed inside the wall chase.
+    CRITICAL: Always uses `z_floor_mm + rough_in_z_mm` (NEVER `z_floor_mm + fx['pos_mm'][2]`).
     """
     prof = classify_wet_fixture(fx, catalog_items)
     if prof is None:
@@ -199,17 +291,67 @@ def compute_fixture_world_ports(
     pos = fx.get("pos_mm") or [0.0, 0.0, 0.0]
     px, py = float(pos[0]), float(pos[1])
     rot = float(fx.get("rot_deg") or 0.0)
+    fam = bim_families.get_family(fx.get("sku", ""), catalog_items) or {}
+    f_ports = fam.get("ports_local_mm") or {}
 
-    c_dx, c_dy = _rotate_xy(*prof["cold_xy_off_mm"], rot)
-    cold_pt = [round(px + c_dx, 1), round(py + c_dy, 1), round(float(z_floor_mm) + float(prof["cold_z_mm"]), 1)]
+    def _resolve_port(pkey: str, fallback_xy: tuple[float, float], fallback_z: float, fallback_dn: int) -> tuple[list[float], int]:
+        if isinstance(f_ports.get(pkey), dict):
+            lp = f_ports[pkey].get("pos") or [fallback_xy[0], fallback_xy[1], fallback_z]
+            dn = int(f_ports[pkey].get("dn") or fallback_dn)
+            dx, dy = _rotate_xy(float(lp[0]), float(lp[1]), rot)
+            return [round(px + dx, 1), round(py + dy, 1), round(float(z_floor_mm) + float(lp[2]), 1)], dn
+        dx, dy = _rotate_xy(*fallback_xy, rot)
+        return [round(px + dx, 1), round(py + dy, 1), round(float(z_floor_mm) + float(fallback_z), 1)], int(fallback_dn)
+
+    cold_pt, cold_dn = _resolve_port("CW", prof["cold_xy_off_mm"], prof["cold_z_mm"], prof["cold_dn_mm"])
 
     hot_pt = None
-    if prof["needs_hw"]:
-        h_dx, h_dy = _rotate_xy(*prof["hot_xy_off_mm"], rot)
-        hot_pt = [round(px + h_dx, 1), round(py + h_dy, 1), round(float(z_floor_mm) + float(prof["hot_z_mm"]), 1)]
+    hot_dn = int(prof["hot_dn_mm"])
+    if prof["needs_hw"] or "HW" in f_ports:
+        hot_pt, hot_dn = _resolve_port("HW", prof["hot_xy_off_mm"], prof["hot_z_mm"], prof["hot_dn_mm"])
 
-    d_dx, d_dy = _rotate_xy(*prof["drain_xy_off_mm"], rot)
-    drain_pt = [round(px + d_dx, 1), round(py + d_dy, 1), round(float(z_floor_mm) + float(prof["drain_z_mm"]), 1)]
+    drain_key = "SP" if (prof["is_soil"] or "SP" in f_ports) else "WP"
+    drain_pt, drain_dn = _resolve_port(drain_key, prof["drain_xy_off_mm"], prof["drain_z_mm"], prof["drain_dn_mm"])
+
+    cold_chase_xy: list[float] | None = [cold_pt[0], cold_pt[1]]
+    hot_chase_xy: list[float] | None = [hot_pt[0], hot_pt[1]] if hot_pt is not None else None
+
+    wf = _resolve_host_wall_frame(fx, spaces)
+    if wf is not None:
+        wx, wy = wf["wall_pt"]
+        nx, ny = wf["normal"]
+        tx_u, ty_u = wf["tangent"]
+        s_lo, s_hi = wf["span_lo"], wf["span_hi"]
+        along0 = wf["along"]
+        # Anchor wall base at wall center line perpendicular projection
+        base_x = wx - (tx_u * (wx - px) + ty_u * (wy - py)) * tx_u
+        base_y = wy - (tx_u * (wx - px) + ty_u * (wy - py)) * ty_u
+        stub_in = 75.0
+        chase_in = 15.0
+
+        def _wall_xy(off_t: float, pad_edge: float) -> tuple[list[float], list[float]]:
+            t_target = max(s_lo + pad_edge, min(s_hi - pad_edge, along0 + off_t))
+            delta = t_target - along0
+            sx = base_x + tx_u * delta + nx * stub_in
+            sy = base_y + ty_u * delta + ny * stub_in
+            cx = base_x + tx_u * delta + nx * chase_in
+            cy = base_y + ty_u * delta + ny * chase_in
+            return [round(sx, 1), round(sy, 1)], [round(cx, 1), round(cy, 1)]
+
+        kind_u = prof["kind"]
+        if kind_u == "TOILET":
+            off = -230.0 if (along0 - 230.0 >= s_lo + 120.0) else 230.0
+            c_xy, cold_chase_xy = _wall_xy(off, 120.0)
+            cold_pt = [c_xy[0], c_xy[1], cold_pt[2]]
+        elif kind_u == "LAUNDRY":
+            c_xy, cold_chase_xy = _wall_xy(0.0, 100.0)
+            cold_pt = [c_xy[0], c_xy[1], cold_pt[2]]
+        else:
+            c_xy, cold_chase_xy = _wall_xy(-75.0, 100.0)
+            cold_pt = [c_xy[0], c_xy[1], cold_pt[2]]
+            if hot_pt is not None:
+                h_xy, hot_chase_xy = _wall_xy(75.0, 100.0)
+                hot_pt = [h_xy[0], h_xy[1], hot_pt[2]]
 
     return {
         "fixture_id": fx["id"],
@@ -221,12 +363,14 @@ def compute_fixture_world_ports(
         "wsfu": float(prof["wsfu"]),
         "dfu": float(prof["dfu"]),
         "is_soil": bool(prof["is_soil"]),
-        "cold_dn_mm": int(prof["cold_dn_mm"]),
-        "hot_dn_mm": int(prof["hot_dn_mm"]),
-        "drain_dn_mm": int(prof["drain_dn_mm"]),
+        "cold_dn_mm": cold_dn,
+        "hot_dn_mm": hot_dn,
+        "drain_dn_mm": drain_dn,
         "cold_in": cold_pt,
         "hot_in": hot_pt,
         "drain_out": drain_pt,
+        "cold_chase_xy": cold_chase_xy,
+        "hot_chase_xy": hot_chase_xy,
     }
 
 
@@ -623,7 +767,7 @@ def verify_mep_network_continuity(spec: dict[str, Any], tol_mm: float = 30.0) ->
     for fx in spec.get("fixtures") or []:
         st = storey_map.get(fx.get("storey_id") or "")
         z_floor = float((st or {}).get("elevation_mm") or 0.0)
-        fp = compute_fixture_world_ports(fx, z_floor, cat_items)
+        fp = compute_fixture_world_ports(fx, z_floor, cat_items, spaces=spec.get("spaces"))
         if fp is None:
             continue
         fixture_ports_list.append(fp)

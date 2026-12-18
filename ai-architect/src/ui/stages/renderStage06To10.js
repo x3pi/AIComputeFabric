@@ -515,6 +515,55 @@ export function renderStage07(state, budget) {
           <p>${escapeHtml(selectedLayer.detail)}</p>
         </div>
 
+        ${(() => {
+          const bbs = state.cadfabric?.bundle?.project?.structuralBbsStatus || null;
+          const isApproved = Boolean(bbs?.approved);
+          return `
+            <div class="param-section" style="margin-top:10px;padding:12px;border-radius:12px;border:1px solid ${isApproved ? 'rgba(34,197,94,0.38)' : 'rgba(212,175,55,0.32)'};background:rgba(15,23,42,0.42);">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <div>
+                  <div class="param-label" style="margin-bottom:2px;">Thẩm tra &amp; Ký duyệt Cốt thép (BBS · Chuẩn Null != 0)</div>
+                  <div style="font-size:12px;color:rgba(247,245,240,0.8);">
+                    ${
+                      isApproved
+                        ? `<strong>ĐÃ PHÊ DUYỆT:</strong> ${escapeHtml(bbs.approverName)} (${escapeHtml(bbs.approvalId)})${bbs.totalNetMassKg ? ` · <strong>${bbs.totalNetMassKg} kg</strong> thép` : ''}`
+                        : `<strong>SƠ BỘ:</strong> Chờ Kỹ sư Kết cấu kiểm toán &amp; ký duyệt${bbs?.draftBarsCount ? ` (${bbs.draftBarsCount} nhóm thanh nháp TCVN 5574)` : ''}`
+                    }
+                  </div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  ${
+                    state.cadfabric?.active
+                      ? `<button type="button" class="mini-ghost-btn" data-s7-export-handoff>${ICONS.download} <span>Xuất hồ sơ gửi Kỹ sư</span></button>
+                         <button type="button" class="mini-ghost-btn" data-s7-toggle-bbs-form>${isApproved ? 'Cập nhật chữ ký BBS' : 'Nhập bảng thép đã ký duyệt'}</button>`
+                      : ''
+                  }
+                </div>
+              </div>
+              <form class="s7-bbs-form" data-s7-bbs-form hidden>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <input type="text" class="ws-input" name="approverName" placeholder="Họ tên Kỹ sư (vd: KS. Trần Minh Quân)" value="${escapeHtml(bbs?.approverName || '')}" required />
+                  <input type="text" class="ws-input" name="approvalId" placeholder="Số CCHN hành nghề (vd: CCHN-009911)" value="${escapeHtml(bbs?.approvalId || '')}" required />
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;">
+                  <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+                    <input type="checkbox" name="confirmDraftBars" checked />
+                    <span>Xác nhận bảng thép TCVN 5574 sau kiểm toán ETABS/SAP2000</span>
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:5px;color:rgba(247,245,240,0.75);">
+                    <span>Hoặc nạp file JSON:</span>
+                    <input type="file" accept=".json,application/json" data-s7-bbs-file style="max-width:210px;font-size:11px;" />
+                  </label>
+                </div>
+                <div style="display:flex;justify-content:flex-end;gap:8px;">
+                  <button type="button" class="mini-ghost-btn" data-s7-toggle-bbs-form>Hủy</button>
+                  <button type="submit" class="btn-champagne-sm">Ký duyệt &amp; Mở khóa IFC4 + PDF S110</button>
+                </div>
+              </form>
+            </div>
+          `;
+        })()}
+
         <div class="stage-primary-cta-bar">
           <div class="cta-summary">
             <span>Chi phí móng & kết cấu:</span>
@@ -1361,8 +1410,9 @@ export function renderStage10(state, budget) {
       <div class="docs-grid">
         ${deliverables.map((doc) => {
           const isZip = doc.id === 'doc-zip';
+          const isMaster = doc.id === 'doc-master-dossier';
           return `
-            <article class="doc-package-card ${isZip ? 'is-zip-card' : ''}">
+            <article class="doc-package-card ${isZip ? 'is-zip-card' : ''} ${isMaster ? 'is-master-card' : ''}">
               <div class="doc-pkg-top">
                 <div class="doc-pkg-icon">${ICONS.doc}</div>
                 <div class="doc-pkg-meta">
@@ -1373,14 +1423,23 @@ export function renderStage10(state, budget) {
               <p class="doc-pkg-summary">${escapeHtml(doc.summary)}</p>
               <div class="doc-pkg-bottom">
                 <div class="doc-format-list">
-                  ${doc.formats.map((f) => `<span class="doc-fmt-tag">${f}</span>`).join('')}
+                  ${
+                    Array.isArray(doc.downloads) && doc.downloads.length > 0
+                      ? doc.downloads
+                          .map(
+                            (dl) =>
+                              `<a class="doc-fmt-tag is-downloadable" href="${escapeHtml(dl.url)}" download title="Tải ${escapeHtml(dl.label || dl.format)}${dl.size ? ' (' + escapeHtml(dl.size) + ')' : ''}">↓ ${escapeHtml(dl.format)}</a>`
+                          )
+                          .join('')
+                      : doc.formats.map((f) => `<span class="doc-fmt-tag">${f}</span>`).join('')
+                  }
                 </div>
                 <div class="doc-pkg-actions">
                   <button type="button" class="mini-ghost-btn" data-s10-preview="${doc.id}">
                     ${ICONS.eye} <span>Xem trước</span>
                   </button>
-                  <button type="button" class="${isZip ? 'btn-champagne-sm' : 'mini-ghost-btn'}" data-s10-download="${doc.id}">
-                    ${ICONS.download} <span>${isZip ? 'Tải toàn bộ' : 'Tải xuống'}</span>
+                  <button type="button" class="${isZip || isMaster ? 'btn-champagne-sm' : 'mini-ghost-btn'}" data-s10-download="${doc.id}">
+                    ${ICONS.download} <span>${isZip ? 'Tải toàn bộ' : isMaster ? 'Tải trọn bộ A3' : 'Tải xuống'}</span>
                   </button>
                 </div>
               </div>

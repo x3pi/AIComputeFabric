@@ -572,7 +572,7 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         _set_arch_pset(f, fx_ent, fx["id"], fx.get("status", "VERIFIED"), sku_d.get("category", "fixture"), spec.get("source_id"), {"SKU": fx["sku"]})
 
         z_floor_fx = float((storey_specs.get(sid) or {}).get("elevation_mm") or 0.0)
-        wet_fp = mep_port_graph.compute_fixture_world_ports(fx, z_floor_fx, cat)
+        wet_fp = mep_port_graph.compute_fixture_world_ports(fx, z_floor_fx, cat, spaces=spec.get("spaces"))
         if wet_fp is not None:
             pset_hyd = ifcopenshell.api.pset.add_pset(f, product=fx_ent, name="Pset_CustomPlumbingDesign")
             ifcopenshell.api.pset.edit_pset(
@@ -820,7 +820,15 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         ifcopenshell.api.spatial.assign_container(f, products=[dv_ent], relating_structure=target_c)
         _set_arch_pset(
             f, dv_ent, dev["id"], dev.get("status", "VERIFIED"), "elec_device", spec.get("source_id"),
-            {"DeviceKind": dev["kind"], "PowerW": int(dev.get("power_w", 0)), "Label": dev.get("label", "")},
+            {
+                "DeviceKind": dev["kind"],
+                "PowerW": int(dev.get("power_w", 0)),
+                "Label": dev.get("label", ""),
+                "SwitchGroup": str(dev.get("switch_group") or ""),
+                "ControlsGroups": ",".join(str(g) for g in (dev.get("controls_groups") or [])),
+                "MountingHeightMm": float(dev.get("mounting_height_mm") or 0.0),
+                "BtuH": int(dev.get("btu") or 0),
+            },
         )
         elec_products.append(dv_ent)
 
@@ -927,6 +935,89 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         ssys = ifcopenshell.api.system.add_system(f, ifc_class="IfcDistributionSystem")
         ssys.Name = f"SYS_{str(sub_id_k).upper()}"
         ifcopenshell.api.system.assign_system(f, products=s_prods, system=ssys)
+
+    # Create 3D HVAC Outdoor Units, Grilles, Copper Refrigerant Lines, Condensate Pipes & Exhaust Ducts (`spec["hvac_system"]`)
+    hvac_sys = spec.get("hvac_system") or {}
+    hvac_products: list = []
+    proj_id_ifc = str(spec.get("project_id") or "ARCH-001")
+    for od in hvac_sys.get("outdoor_units") or []:
+        sid = od["storey_id"] if od.get("storey_id") in storey_entities else next(iter(storey_entities))
+        px, py, pz = [float(v) / 1000.0 for v in (od.get("pos_mm") or [0, 0, 900])]
+        od_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcUnitaryEquipment", name=od["id"])
+        od_ent.GlobalId = deterministic_ifc_guid(proj_id_ifc, f"HVACOD:{od['id']}")
+        rep_od = _box_rep(f, body_ctx, 0.78, 0.32, 0.56)
+        ifcopenshell.api.geometry.assign_representation(f, product=od_ent, representation=rep_od)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=od_ent, matrix=_mat4(px - 0.39, py - 0.16, pz - 0.28), is_si=True)
+        target_od = space_entities.get(od.get("space_id")) or storey_entities[sid]
+        ifcopenshell.api.spatial.assign_container(f, products=[od_ent], relating_structure=target_od)
+        _set_arch_pset(
+            f, od_ent, od["id"], "VERIFIED", "hvac_outdoor_unit", spec.get("source_id"),
+            {
+                "Tag": str(od.get("tag") or ""),
+                "Model": str(od.get("model") or ""),
+                "BtuH": int(od.get("btu_h") or 0),
+                "PairedIndoorId": str(od.get("paired_id") or ""),
+            },
+        )
+        hvac_products.append(od_ent)
+
+    for grl in hvac_sys.get("grilles") or []:
+        sid = grl["storey_id"] if grl.get("storey_id") in storey_entities else next(iter(storey_entities))
+        px, py, pz = [float(v) / 1000.0 for v in (grl.get("pos_mm") or [0, 0, 2900])]
+        gr_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcAirTerminal", name=grl["id"])
+        gr_ent.GlobalId = deterministic_ifc_guid(proj_id_ifc, f"HVACGRL:{grl['id']}")
+        rep_gr = _box_rep(f, body_ctx, 0.25, 0.25, 0.08)
+        ifcopenshell.api.geometry.assign_representation(f, product=gr_ent, representation=rep_gr)
+        ifcopenshell.api.geometry.edit_object_placement(f, product=gr_ent, matrix=_mat4(px - 0.125, py - 0.125, pz - 0.04), is_si=True)
+        target_gr = space_entities.get(grl.get("space_id")) or storey_entities[sid]
+        ifcopenshell.api.spatial.assign_container(f, products=[gr_ent], relating_structure=target_gr)
+        _set_arch_pset(
+            f, gr_ent, grl["id"], "VERIFIED", "hvac_grille", spec.get("source_id"),
+            {"Tag": str(grl.get("tag") or "EAG 250x250")},
+        )
+        hvac_products.append(gr_ent)
+
+    for r_cls_h, min_dm_m, run_list in (
+        ("IfcPipeSegment", 0.015, hvac_sys.get("copper_runs") or []),
+        ("IfcPipeSegment", 0.020, hvac_sys.get("condensate_runs") or []),
+        ("IfcDuctSegment", 0.100, hvac_sys.get("exhaust_ducts") or []),
+    ):
+        for hrun in run_list:
+            sid = hrun["storey_id"] if hrun.get("storey_id") in storey_entities else next(iter(storey_entities))
+            p1 = [float(v) / 1000.0 for v in (hrun.get("start_mm") or [0, 0, 2900])]
+            p2 = [float(v) / 1000.0 for v in (hrun.get("end_mm") or [0, 0, 2900])]
+            dm = max(min_dm_m, float(hrun.get("diameter_mm") or (min_dm_m * 1000.0)) / 1000.0)
+            dx, dy, dz = p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]
+            hr_ent = ifcopenshell.api.root.create_entity(f, ifc_class=r_cls_h, name=hrun["id"])
+            hr_ent.GlobalId = hrun.get("ifc_guid") or deterministic_ifc_guid(proj_id_ifc, f"HVACRUN:{hrun['id']}")
+            if math.hypot(dx, dy) >= abs(dz):
+                L_xy = max(0.02, math.hypot(dx, dy))
+                yaw = math.atan2(dy, dx)
+                rep_h = ifcopenshell.api.geometry.add_wall_representation(
+                    f, context=body_ctx, length=L_xy, height=dm, thickness=dm, offset=-0.5 * dm
+                )
+                ifcopenshell.api.geometry.assign_representation(f, product=hr_ent, representation=rep_h)
+                ifcopenshell.api.geometry.edit_object_placement(f, product=hr_ent, matrix=_mat4(p1[0], p1[1], min(p1[2], p2[2]), yaw), is_si=True)
+            else:
+                L_z = max(0.02, abs(dz))
+                rep_h = _box_rep(f, body_ctx, dm, dm, L_z)
+                ifcopenshell.api.geometry.assign_representation(f, product=hr_ent, representation=rep_h)
+                ifcopenshell.api.geometry.edit_object_placement(f, product=hr_ent, matrix=_mat4(p1[0] - 0.5 * dm, p1[1] - 0.5 * dm, min(p1[2], p2[2])), is_si=True)
+            ifcopenshell.api.spatial.assign_container(f, products=[hr_ent], relating_structure=storey_entities[sid])
+            _set_arch_pset(
+                f, hr_ent, hrun["id"], "VERIFIED", "hvac_run", spec.get("source_id"),
+                {
+                    "Kind": str(hrun.get("kind") or ""),
+                    "Tag": str(hrun.get("tag") or ""),
+                    "DiameterMm": float(hrun.get("diameter_mm") or 0.0),
+                },
+            )
+            hvac_products.append(hr_ent)
+
+    if hvac_products:
+        hvsys = ifcopenshell.api.system.add_system(f, ifc_class="IfcDistributionSystem")
+        hvsys.Name = "SYS_HVAC"
+        ifcopenshell.api.system.assign_system(f, products=hvac_products, system=hvsys)
 
     # Create Estate Masterplan Landscape & Universal-Access Site Entities (`landscape_elements`)
     first_st_ent = next(iter(storey_entities.values())) if storey_entities else None
@@ -1056,6 +1147,12 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             "light_fixtures": len(f.by_type("IfcLightFixture")),
             "outlets_switches": len(f.by_type("IfcOutlet")) + len(f.by_type("IfcSwitchingDevice")),
             "hvac_units": len(f.by_type("IfcUnitaryEquipment")),
+            "duct_segments": len(f.by_type("IfcDuctSegment")),
+            "air_terminals": len(f.by_type("IfcAirTerminal")),
+            "hvac_outdoor_units": len(hvac_sys.get("outdoor_units") or []),
+            "hvac_copper_runs": len(hvac_sys.get("copper_runs") or []),
+            "hvac_condensate_runs": len(hvac_sys.get("condensate_runs") or []),
+            "hvac_exhaust_ducts": len(hvac_sys.get("exhaust_ducts") or []),
             "cable_segments": len(f.by_type("IfcCableCarrierSegment")),
             "mep_tanks_pumps": len(f.by_type("IfcTank")) + len(f.by_type("IfcPump")) + len(f.by_type("IfcBoiler")),
             "elv_devices": len(f.by_type("IfcCommunicationsAppliance")),

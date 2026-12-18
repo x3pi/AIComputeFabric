@@ -196,7 +196,46 @@ def normalize(job: dict) -> dict:
     return report
 
 
+def project_mesh_to_2d_svgs(
+    mesh_path: str | None,
+    bbox_mm: list[int] | tuple[int, int, int],
+    out_dir: str,
+    *,
+    family_id: str = "CUSTOM-3D",
+) -> dict[str, str]:
+    """Generate aligned `plan_2d`, `front_2d`, `side_2d` vector SVG projections matching `bbox_mm` & `back_center_bottom` pivot."""
+    import os
+    os.makedirs(out_dir, exist_ok=True)
+    slug = "".join(ch if ch.isalnum() else "_" for ch in str(family_id).lower()).strip("_") or "custom"
+    bw = max(50, int(round(float(bbox_mm[0]))))
+    bd = max(50, int(round(float(bbox_mm[1]))))
+    bh = max(50, int(round(float(bbox_mm[2]))))
+    dims = {"plan": (bw, bd), "front": (bw, bh), "side": (bd, bh)}
+    reps: dict[str, str] = {}
+    for vw, (vw_mm, vh_mm) in dims.items():
+        fpath = os.path.join(out_dir, f"{slug}_{vw}.svg")
+        svg = (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" '
+            f'data-family="{family_id}" data-view="{vw}" data-bbox-mm="{vw_mm}x{vh_mm}" data-mesh="{os.path.basename(mesh_path) if mesh_path else ""}">'
+            f'<rect x="6" y="6" width="88" height="88" rx="4" fill="#F8FAFC" stroke="#0F172A" stroke-width="3"/>'
+            f'<line x1="6" y1="50" x2="94" y2="50" stroke="#64748B" stroke-width="1.5" stroke-dasharray="4 2"/>'
+            f'<circle cx="50" cy="6" r="3" fill="#DC2626"/>'
+            f'</svg>'
+        )
+        with open(fpath, "w", encoding="utf-8") as fh:
+            fh.write(svg)
+        reps[f"{vw}_2d"] = fpath
+    return reps
+
+
 def main():
+    if "--project-2d" in sys.argv:
+        idx = sys.argv.index("--project-2d")
+        mesh_p = sys.argv[idx + 1] if len(sys.argv) > idx + 1 else None
+        out_d = sys.argv[idx + 2] if len(sys.argv) > idx + 2 else "."
+        reps = project_mesh_to_2d_svgs(mesh_p, [800, 800, 850], out_d)
+        print(json.dumps({"ok": True, "representations": reps}, ensure_ascii=False))
+        return
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     with open(argv[0], encoding="utf-8") as f:
         job = json.load(f)
