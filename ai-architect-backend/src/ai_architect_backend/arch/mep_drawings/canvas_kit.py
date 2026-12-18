@@ -39,6 +39,21 @@ def draw_mep_title_block(
 ) -> None:
     """Delegate MEP/Struct title block to unified `sheet_kit.draw_unified_title_block`."""
     _sk.attach_ledger(c)
+    ctx = getattr(c, "_mep_page_ctx", None)
+    effective_code = sheet_code
+    legacy_ref = ""
+    if isinstance(ctx, dict):
+        if ctx.get("auto_increment", True):
+            ctx["sheet_index"] = int(ctx.get("sheet_index") or 0) + 1
+        sheet_index = int(ctx.get("sheet_index") or sheet_index)
+        total_sheets = int(ctx.get("total_sheets") or total_sheets)
+        if ctx.get("code_override"):
+            effective_code = str(ctx["code_override"]).strip()
+            if sheet_code and sheet_code != effective_code:
+                legacy_ref = str(sheet_code)
+        if ctx.get("legacy_ref"):
+            legacy_ref = str(ctx["legacy_ref"]).strip()
+
     disc_short = discipline_badge
     if "ĐIỆN" in discipline_badge.upper() and "ĐIỀU HÒA" not in discipline_badge.upper():
         disc_short = "Điện"
@@ -49,20 +64,24 @@ def draw_mep_title_block(
     elif "KẾT CẤU" in discipline_badge.upper():
         disc_short = "Kết cấu"
 
+    notes = [
+        f"• {discipline_badge}",
+        f"• {std_line}",
+        "• Đơn vị kích thước: milimét (mm).",
+        f"• {lead_label}: OpenBIM Auto-QA",
+    ]
+    if legacy_ref and legacy_ref != effective_code:
+        notes.append(f"• Tham chiếu Revit/CAD: {legacy_ref}")
+
     meta = _sk.SheetMeta(
-        code=sheet_code,
+        code=effective_code,
         title=sheet_title,
         discipline=disc_short,
         scale_str=scale_str,
         sheet_index=sheet_index,
         total_sheets=total_sheets,
         stage="TK THI CÔNG",
-        spec_notes=[
-            f"• {discipline_badge}",
-            f"• {std_line}",
-            "• Đơn vị kích thước: milimét (mm).",
-            f"• {lead_label}: OpenBIM Auto-QA",
-        ],
+        spec_notes=notes,
         rev_rows=[("01", "Auto-BIM", rev_note)],
         approval_status=approval_status,
     )
@@ -81,17 +100,36 @@ def draw_section_cover_sheet(
 ) -> None:
     """Delegate section divider cover sheet to `sheet_kit.draw_section_cover_sheet_unified`."""
     _sk.attach_ledger(c)
+    ctx = getattr(c, "_mep_page_ctx", None)
+    sheet_index = 1
+    total_sheets = max(1, len(toc_rows))
+    eff_code = code
+    subtitle = ""
+    if isinstance(ctx, dict):
+        if ctx.get("auto_increment", True):
+            ctx["sheet_index"] = int(ctx.get("sheet_index") or 0) + 1
+        sheet_index = int(ctx.get("sheet_index") or 1)
+        total_sheets = int(ctx.get("total_sheets") or total_sheets)
+        if ctx.get("code_override"):
+            eff_code = str(ctx["code_override"]).strip()
+            if eff_code != code:
+                subtitle = f"Tham chiếu Revit/CAD: {code}"
+        if ctx.get("toc_override"):
+            toc_rows = list(ctx["toc_override"])
+        if ctx.get("subtitle_override"):
+            subtitle = str(ctx["subtitle_override"])
     _sk.draw_section_cover_sheet_unified(
         c,
         spec,
-        code,
+        eff_code,
         section_title,
         toc_rows,
         f_reg,
         f_bld,
         show_page=show_page,
-        sheet_index=1,
-        total_sheets=max(1, len(toc_rows)),
+        sheet_index=sheet_index,
+        total_sheets=total_sheets,
+        subtitle=subtitle,
     )
 
 

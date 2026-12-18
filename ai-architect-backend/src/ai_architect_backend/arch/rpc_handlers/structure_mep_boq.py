@@ -141,8 +141,34 @@ def _get_pricebook_template(args: dict[str, Any], _emit_progress: ProgressFn) ->
     }
 
 
+def _export_structural_handoff(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+    from ... import mcp_tools
+
+    return mcp_tools.call_tool("bim_export_structural_handoff", {
+        "project_dir": args["project_dir"],
+        "rev": str(args.get("rev") or "rev1"),
+    })
+
+
+def _apply_engineer_rebar_approval(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+    from ... import mcp_tools
+
+    return mcp_tools.call_tool("bim_apply_engineer_rebar_approval", {
+        "project_dir": args["project_dir"],
+        "rev": str(args.get("rev") or "rev1"),
+        "approver_name": str(args.get("approverName") or args.get("approver_name") or ""),
+        "approval_id": str(args.get("approvalId") or args.get("approval_id") or ""),
+        "approved_date": str(args.get("approvedDate") or args.get("approved_date") or ""),
+        "bars": args.get("bars"),
+        "bars_json": args.get("barsJson") or args.get("bars_json"),
+        "confirm_draft_bars": bool(args.get("confirmDraftBars", args.get("confirm_draft_bars", False))),
+    })
+
+
 HANDLERS = {
     "structure_sync": _structure_sync,
+    "export_structural_handoff": _export_structural_handoff,
+    "apply_engineer_rebar_approval": _apply_engineer_rebar_approval,
     "clash_check": _clash_check,
     "clash_resolve": _clash_resolve,
     "boq_optimize": _boq_optimize,

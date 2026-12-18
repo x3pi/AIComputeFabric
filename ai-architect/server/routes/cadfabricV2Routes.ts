@@ -553,6 +553,64 @@ export function registerCadFabricV2Routes(app: Express): void {
     }
   });
 
+  app.post('/api/cadfabric/v2/projects/:projectId/structure/handoff', async (req: Request, res: Response) => {
+    const projectId = String(req.params.projectId || '').trim();
+    const projectDir = resolveProjectDir(projectId);
+    if (!projectDir) {
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
+      return;
+    }
+    try {
+      const rev = String(req.body?.rev || 'rev1').trim();
+      const result = await cadfabricRpc.call('export_structural_handoff', {
+        project_dir: projectDir,
+        rev,
+      });
+      const bundle = buildCadFabricPresentationBundle(projectId, rev);
+      res.json({
+        ...result,
+        rev,
+        csvUrl: `/api/cadfabric/projects/${encodeURIComponent(projectId)}/asset?path=${encodeURIComponent(`revisions/${rev}/build/structure_handoff/structure_handoff_template.csv`)}&download=1`,
+        jsonUrl: `/api/cadfabric/projects/${encodeURIComponent(projectId)}/asset?path=${encodeURIComponent(`revisions/${rev}/build/structure_handoff/approved_rebar_template.json`)}&download=1`,
+        bundle,
+      });
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Không thể xuất gói thẩm tra kết cấu.',
+      });
+    }
+  });
+
+  app.post('/api/cadfabric/v2/projects/:projectId/structure/approve-bbs', async (req: Request, res: Response) => {
+    const projectId = String(req.params.projectId || '').trim();
+    const projectDir = resolveProjectDir(projectId);
+    if (!projectDir) {
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
+      return;
+    }
+    try {
+      const rev = String(req.body?.rev || 'rev1').trim();
+      const result = await cadfabricRpc.call('apply_engineer_rebar_approval', {
+        project_dir: projectDir,
+        rev,
+        approverName: String(req.body?.approverName || req.body?.approver_name || ''),
+        approvalId: String(req.body?.approvalId || req.body?.approval_id || ''),
+        approvedDate: String(req.body?.approvedDate || req.body?.approved_date || ''),
+        bars: Array.isArray(req.body?.bars) ? req.body.bars : undefined,
+        barsJson: req.body?.barsJson || req.body?.bars_json || undefined,
+        confirmDraftBars: Boolean(req.body?.confirmDraftBars ?? req.body?.confirm_draft_bars ?? false),
+      });
+      const bundle = buildCadFabricPresentationBundle(projectId, rev);
+      res.json({ ...result, rev, bundle });
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Không thể ký duyệt bảng thống kê thép BBS.',
+      });
+    }
+  });
+
   app.post('/api/cadfabric/v2/projects/:projectId/mep/clash-check', async (req: Request, res: Response) => {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
@@ -1487,6 +1545,54 @@ export function registerCadFabricV2Routes(app: Express): void {
     }
   });
 
+  app.post('/api/cadfabric/v2/projects/:projectId/parametric/gate-fence', async (req: Request, res: Response) => {
+    const projectId = String(req.params.projectId || '').trim();
+    const projectDir = resolveProjectDir(projectId);
+    if (!projectDir) {
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
+      return;
+    }
+    try {
+      const rev = String(req.body?.rev || 'rev1').trim();
+      const result = await cadfabricRpc.call('build_vn_gate_fence', {
+        ...(req.body || {}),
+        project_dir: projectDir,
+        rev,
+      });
+      const bundle = result?.ok ? buildCadFabricPresentationBundle(projectId, rev) : null;
+      res.json({ ...result, rev, ...(bundle ? { bundle } : {}) });
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Không thể dựng cổng và hàng rào tham số.',
+      });
+    }
+  });
+
+  app.post('/api/cadfabric/v2/projects/:projectId/parametric/kitchen-cabinet', async (req: Request, res: Response) => {
+    const projectId = String(req.params.projectId || '').trim();
+    const projectDir = resolveProjectDir(projectId);
+    if (!projectDir) {
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
+      return;
+    }
+    try {
+      const rev = String(req.body?.rev || 'rev1').trim();
+      const result = await cadfabricRpc.call('build_vn_kitchen_cabinet', {
+        ...(req.body || {}),
+        project_dir: projectDir,
+        rev,
+      });
+      const bundle = result?.ok ? buildCadFabricPresentationBundle(projectId, rev) : null;
+      res.json({ ...result, rev, ...(bundle ? { bundle } : {}) });
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Không thể bố trí tủ bếp và đảo bếp tham số.',
+      });
+    }
+  });
+
   app.post('/api/cadfabric/v2/projects/:projectId/tx/preview', async (req: Request, res: Response) => {
     const projectId = String(req.params.projectId || '').trim();
     const projectDir = resolveProjectDir(projectId);
@@ -1666,5 +1772,242 @@ export function registerCadFabricV2Routes(app: Express): void {
       if (snap.status !== 'running') cleanupStream();
     });
     req.on('close', cleanupStream);
+  });
+
+  app.get('/api/cadfabric/v2/projects/:projectId/dossier/plan', async (req: Request, res: Response) => {
+    const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
+    const projectId = String(req.params.projectId || '').trim();
+    if (!projectRepo.canAccessCadFabricProject(projectId, ownerKey)) {
+      res.status(403).json({ ok: false, error: 'Bạn không có quyền truy cập dự án này.' });
+      return;
+    }
+    const projectDir = resolveProjectDir(projectId);
+    if (!projectDir) {
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
+      return;
+    }
+    try {
+      const rev = String(req.query?.rev || 'rev1').trim();
+      const mode = String(req.query?.mode || 'full').trim();
+      const plan = await cadfabricRpc.call('dossier_plan_sheets', { project_dir: projectDir, rev, mode }, { timeoutMs: 60000 });
+      res.json({ ok: true, plan });
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Không thể lập danh mục bản vẽ A3 đa bộ môn.',
+      });
+    }
+  });
+
+  app.post('/api/cadfabric/v2/projects/:projectId/dossier/build-parallel', async (req: Request, res: Response) => {
+    const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
+    const projectId = String(req.params.projectId || '').trim();
+    if (!projectRepo.canAccessCadFabricProject(projectId, ownerKey)) {
+      res.status(403).json({ ok: false, error: 'Bạn không có quyền truy cập dự án này.' });
+      return;
+    }
+    const projectDir = resolveProjectDir(projectId);
+    if (!projectDir) {
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
+      return;
+    }
+    try {
+      const rev = String(req.body?.rev || 'rev1').trim();
+      const mode = String(req.body?.mode || 'full').trim();
+      const result = await cadfabricRpc.call(
+        'dossier_run_parallel_agents',
+        {
+          project_dir: projectDir,
+          rev,
+          mode,
+          parallel: req.body?.parallel !== false,
+          assemble_master: req.body?.assembleMaster !== false,
+          run_grader: req.body?.runGrader !== false,
+        },
+        { timeoutMs: 240000 }
+      );
+      const bundle = buildCadFabricPresentationBundle(projectId, rev);
+      res.json({ ok: true, result, scorecard: result?.scorecard || null, bundle });
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Không thể chạy 4 luồng agent xuất hồ sơ song song.',
+      });
+    }
+  });
+
+  app.post('/api/cadfabric/v2/projects/:projectId/dossier/grade', async (req: Request, res: Response) => {
+    const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
+    const projectId = String(req.params.projectId || '').trim();
+    if (!projectRepo.canAccessCadFabricProject(projectId, ownerKey)) {
+      res.status(403).json({ ok: false, error: 'Bạn không có quyền truy cập dự án này.' });
+      return;
+    }
+    const projectDir = resolveProjectDir(projectId);
+    if (!projectDir) {
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
+      return;
+    }
+    try {
+      const rev = String(req.body?.rev || 'rev1').trim();
+      const scorecard = await cadfabricRpc.call(
+        'dossier_grade_quality',
+        {
+          project_dir: projectDir,
+          rev,
+          run_cold_sla_check: req.body?.runColdSlaCheck !== false,
+          write_reports: req.body?.writeReports !== false,
+          run_visual_critic: req.body?.runVisualCritic !== false,
+          enable_vlm: req.body?.enableVlm !== false,
+        },
+        { timeoutMs: 240000 }
+      );
+      const bundle = buildCadFabricPresentationBundle(projectId, rev);
+      res.json({ ok: true, scorecard, bundle });
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Không thể chấm điểm chất lượng hồ sơ.',
+      });
+    }
+  });
+
+  app.post('/api/cadfabric/v2/projects/:projectId/dossier/sovereign/run', (req: Request, res: Response) => {
+    const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
+    const projectId = String(req.params.projectId || '').trim();
+    if (!projectRepo.canAccessCadFabricProject(projectId, ownerKey)) {
+      res.status(403).json({ ok: false, error: 'Bạn không có quyền truy cập dự án này.' });
+      return;
+    }
+    const projectDir = resolveProjectDir(projectId);
+    if (!projectDir) {
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
+      return;
+    }
+    const rev = String(req.body?.rev || 'rev1').trim();
+    const executionMode = String(req.body?.executionMode || 'agent_qa').trim();
+    const maxRounds = Number.isFinite(Number(req.body?.maxRounds)) ? Number(req.body?.maxRounds) : 2;
+    const job = cadfabricRpc.startAsyncJob(
+      'dossier_run_sovereign_studio',
+      {
+        project_dir: projectDir,
+        rev,
+        execution_mode: executionMode,
+        max_rounds: maxRounds,
+        disciplines: Array.isArray(req.body?.disciplines) ? req.body.disciplines : ['KT', 'KC', 'MEP', 'DT'],
+        custom_instruction: String(req.body?.customInstruction || '').trim(),
+        enable_vlm: req.body?.enableVlm !== false,
+        provider: isAdminRequest(req) ? String(req.body?.provider || 'auto') : 'auto',
+        model: isAdminRequest(req) ? String(req.body?.model || 'auto') : 'auto',
+        resume: Boolean(req.body?.resume),
+        run_cold_sla_check: req.body?.runColdSlaCheck !== false,
+      },
+      { projectId, rev, step: 'dossier_run_sovereign_studio', timeoutMs: 1800000 }
+    );
+    res.status(202).json({ ok: true, jobId: job.jobId, job });
+  });
+
+  app.get('/api/cadfabric/v2/projects/:projectId/dossier/sovereign/status', async (req: Request, res: Response) => {
+    const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
+    const projectId = String(req.params.projectId || '').trim();
+    if (!projectRepo.canAccessCadFabricProject(projectId, ownerKey)) {
+      res.status(403).json({ ok: false, error: 'Bạn không có quyền truy cập dự án này.' });
+      return;
+    }
+    const projectDir = resolveProjectDir(projectId);
+    if (!projectDir) {
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
+      return;
+    }
+    try {
+      const rev = String(req.query?.rev || 'rev1').trim();
+      const status = await cadfabricRpc.call('dossier_sovereign_status', { project_dir: projectDir, rev }, { timeoutMs: 30000 });
+      const bundle = buildCadFabricPresentationBundle(projectId, rev);
+      res.json({ ok: true, status, bundle });
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Không thể đọc trạng thái Sovereign Dossier.',
+      });
+    }
+  });
+
+  app.post('/api/cadfabric/v2/projects/:projectId/dossier/sheet-preview', async (req: Request, res: Response) => {
+    const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
+    const projectId = String(req.params.projectId || '').trim();
+    if (!projectRepo.canAccessCadFabricProject(projectId, ownerKey)) {
+      res.status(403).json({ ok: false, error: 'Bạn không có quyền truy cập dự án này.' });
+      return;
+    }
+    const projectDir = resolveProjectDir(projectId);
+    if (!projectDir) {
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
+      return;
+    }
+    try {
+      const rev = String(req.body?.rev || 'rev1').trim();
+      const sheetCode = String(req.body?.sheetCode || 'KT-02').trim();
+      const r = await cadfabricRpc.call(
+        'dossier_render_sheet',
+        { project_dir: projectDir, rev, sheet_code: sheetCode, render_png: true },
+        { timeoutMs: 60000 }
+      );
+      const toRelUrl = (absP: unknown) => {
+        const s = String(absP || '');
+        if (!s) return null;
+        const rel = path.isAbsolute(s) ? path.relative(projectDir, s) : s;
+        if (!rel || rel.startsWith('..')) return null;
+        return `/api/cadfabric/projects/${encodeURIComponent(projectId)}/asset?path=${encodeURIComponent(rel.replace(/\\/g, '/'))}&v=${Date.now()}`;
+      };
+      res.json({
+        ok: Boolean(r?.ok),
+        sheetCode,
+        pngUrl: toRelUrl(r?.png_path),
+        pdfUrl: toRelUrl(r?.pdf_path),
+        elapsed_s: r?.elapsed_s ?? null,
+        source: r?.source || '',
+      });
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Không thể render ảnh bản vẽ đơn tờ.',
+      });
+    }
+  });
+
+  app.post('/api/cadfabric/v2/projects/:projectId/dossier/refine', (req: Request, res: Response) => {
+    const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
+    const projectId = String(req.params.projectId || '').trim();
+    if (!projectRepo.canAccessCadFabricProject(projectId, ownerKey)) {
+      res.status(403).json({ ok: false, error: 'Bạn không có quyền truy cập dự án này.' });
+      return;
+    }
+    const projectDir = resolveProjectDir(projectId);
+    if (!projectDir) {
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
+      return;
+    }
+    const rev = String(req.body?.rev || 'rev1').trim();
+    const sheetCode = String(req.body?.sheetCode || '').trim();
+    const instruction = String(req.body?.instruction || req.body?.message || '').trim();
+    if (!instruction) {
+      res.status(400).json({ ok: false, error: 'Vui lòng nhập yêu cầu tinh chỉnh bản vẽ.' });
+      return;
+    }
+    const job = cadfabricRpc.startAsyncJob(
+      'dossier_targeted_refine',
+      {
+        project_dir: projectDir,
+        rev,
+        sheet_code: sheetCode,
+        instruction,
+        discipline: req.body?.discipline || null,
+        enable_vlm: req.body?.enableVlm !== false,
+        provider: isAdminRequest(req) ? String(req.body?.provider || 'auto') : 'auto',
+        model: isAdminRequest(req) ? String(req.body?.model || 'auto') : 'auto',
+      },
+      { projectId, rev, step: 'dossier_targeted_refine', timeoutMs: 900000 }
+    );
+    res.status(202).json({ ok: true, jobId: job.jobId, job });
   });
 }

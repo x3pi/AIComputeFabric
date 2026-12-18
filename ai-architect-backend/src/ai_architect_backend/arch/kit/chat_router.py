@@ -12,18 +12,27 @@ import re
 import unicodedata
 from typing import Any
 
-from . import louver_system, vn_smart_roof
+from . import louver_system, vn_gate_fence, vn_kitchen_cabinet, vn_smart_roof
 
 _FACADE_VALUES = {"auto", "front", "left", "right", "rear"}
 _ORIENTATION_VALUES = {"vertical", "horizontal"}
 _PATTERN_VALUES = {"uniform", "alternating", "random_natural"}
 _MATERIAL_VALUES = {"wood_plastic", "aluminum", "teak_wood", "champagne_alu"}
 _ROOF_STYLE_VALUES = {"mai_nhat", "mai_thai", "mansard"}
+_GATE_STYLE_VALUES = {"cnc_steel", "alu_cast", "wood_slat"}
+_FENCE_STYLE_VALUES = {"brick_iron", "brick_wood_slat", "solid_concrete"}
+_KITCHEN_LAYOUT_VALUES = {"i_shape", "l_shape", "u_shape"}
+_KITCHEN_MAT_VALUES = {"mdf_acrylic", "mdf_melamine", "oak_wood", "picomat_white"}
+_KITCHEN_STONE_VALUES = {"white_quartz", "black_granite", "cream_marble"}
 _ALL_KIT_TOOLS = {
     "bim_add_louver_system",
     "bim_remove_louver_system",
     "bim_build_vn_smart_roof",
     "bim_clear_vn_smart_roof",
+    "bim_build_vn_gate_fence",
+    "bim_clear_vn_gate_fence",
+    "bim_build_vn_kitchen_cabinet",
+    "bim_clear_vn_kitchen_cabinet",
 }
 
 _TOOL_ALIASES: dict[str, str] = {
@@ -39,6 +48,16 @@ _TOOL_ALIASES: dict[str, str] = {
     "smart_roof": "bim_build_vn_smart_roof",
     "bim_clear_vn_smart_roof": "bim_clear_vn_smart_roof",
     "clear_vn_smart_roof": "bim_clear_vn_smart_roof",
+    "bim_build_vn_gate_fence": "bim_build_vn_gate_fence",
+    "build_vn_gate_fence": "bim_build_vn_gate_fence",
+    "vn_gate_fence": "bim_build_vn_gate_fence",
+    "bim_clear_vn_gate_fence": "bim_clear_vn_gate_fence",
+    "clear_vn_gate_fence": "bim_clear_vn_gate_fence",
+    "bim_build_vn_kitchen_cabinet": "bim_build_vn_kitchen_cabinet",
+    "build_vn_kitchen_cabinet": "bim_build_vn_kitchen_cabinet",
+    "vn_kitchen_cabinet": "bim_build_vn_kitchen_cabinet",
+    "bim_clear_vn_kitchen_cabinet": "bim_clear_vn_kitchen_cabinet",
+    "clear_vn_kitchen_cabinet": "bim_clear_vn_kitchen_cabinet",
 }
 
 _ROOF_TILE_ACCENTED_COLORS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -498,8 +517,74 @@ def _extract_smart_roof_calls(raw: str, n: str, spec: dict[str, Any]) -> list[di
     return [{"tool": "bim_build_vn_smart_roof", "params": params}]
 
 
+def _extract_gate_fence_calls(raw: str, n: str, spec: dict[str, Any]) -> list[dict[str, Any]]:
+    del raw
+    if not any(k in n for k in ("cong ", "cua cong", "hang rao", "tuong rao", "cong rao", "nhom duc", "cong cnc")):
+        return []
+    if any(k in n for k in ("xoa cong", "bo cong", "xoa rao", "bo hang rao", "bo tuong rao")):
+        return [{"tool": "bim_clear_vn_gate_fence", "params": {}}]
+
+    gate_style = "alu_cast" if any(k in n for k in ("nhom duc", "tan co dien", "duc dong")) else (
+        "wood_slat" if any(k in n for k in ("nan go", "cong go", "gia go")) else "cnc_steel"
+    )
+    leaves = 2 if any(k in n for k in ("2 canh", "hai canh")) else 4
+    fence_style = "brick_iron" if any(k in n for k in ("song sat", "sat my thuat")) else (
+        "solid_concrete" if any(k in n for k in ("rao kin", "xay kin")) else "brick_wood_slat"
+    )
+    has_canopy = any(k in n for k in ("mai cong", "mai sanh cong", "mai che cong"))
+    has_side_gate = not any(k in n for k in ("khong cong phu", "bo cong phu", "khong cua phu"))
+
+    params: dict[str, Any] = {
+        "gate_style": gate_style,
+        "leaves": leaves,
+        "fence_style": fence_style,
+        "has_canopy": has_canopy,
+        "has_side_gate": has_side_gate,
+    }
+    m_w = re.search(r"(?:cong[^0-9]{0,20}|rong\s*)(\d+(?:[.,]\d+)?)\s*(?:m|met)\b", n)
+    if m_w:
+        gw = _clamp_f(float(m_w.group(1).replace(",", ".")) * 1000.0, 2000.0, 8000.0)
+        if gw:
+            params["gate_width_mm"] = round(gw, 1)
+    elif isinstance(spec.get("vn_gate_fence"), dict):
+        cur_w = (spec["vn_gate_fence"].get("metrics") or {}).get("gate_width_m")
+        if cur_w:
+            params["gate_width_mm"] = round(float(cur_w) * 1000.0, 1)
+    return [{"tool": "bim_build_vn_gate_fence", "params": params}]
+
+
+def _extract_kitchen_cabinet_calls(raw: str, n: str, spec: dict[str, Any]) -> list[dict[str, Any]]:
+    del raw, spec
+    if not any(k in n for k in ("tu bep", "dao bep", "bep chu l", "bep chu u", "bep chu i", "ban dao bep", "ke bep")):
+        return []
+    if any(k in n for k in ("xoa tu bep", "bo tu bep")):
+        return [{"tool": "bim_clear_vn_kitchen_cabinet", "params": {}}]
+
+    layout = "u_shape" if ("chu u" in n or "u-shape" in n) else ("i_shape" if ("chu i" in n or "i-shape" in n or "bep thang" in n) else "l_shape")
+    has_island = any(k in n for k in ("dao bep", "ban dao", "island")) and not any(k in n for k in ("bo dao", "khong dao"))
+    material = "oak_wood" if ("go soi" in n or "go tu nhien" in n or "oc cho" in n) else (
+        "mdf_melamine" if "melamine" in n else ("picomat_white" if "picomat" in n else "mdf_acrylic")
+    )
+    stone_type = "black_granite" if ("da den" in n or "kim sa" in n or "granite" in n) else (
+        "cream_marble" if ("da kem" in n or "marble" in n) else "white_quartz"
+    )
+    params: dict[str, Any] = {
+        "layout": layout,
+        "storey_id": "F1",
+        "has_island": has_island,
+        "material": material,
+        "stone_type": stone_type,
+    }
+    m_isl = re.search(r"(?:dao\s*bep|island)[^0-9]{0,18}(\d+(?:[.,]\d+)?)\s*(?:m|met)\b", n)
+    if m_isl:
+        il = _clamp_f(float(m_isl.group(1).replace(",", ".")) * 1000.0, 1200.0, 3200.0)
+        if il:
+            params["island_length_mm"] = round(il, 1)
+    return [{"tool": "bim_build_vn_kitchen_cabinet", "params": params}]
+
+
 def parse_parametric_kit_from_text(message: str, spec: dict[str, Any]) -> list[dict[str, Any]]:
-    """Parse varied natural Vietnamese/English text into Auto Lam & VN Smart Roof kit calls."""
+    """Parse varied natural Vietnamese/English text into Agent-First Parametric Kit calls."""
     raw = str(message or "").strip()
     if not raw:
         return []
@@ -510,6 +595,8 @@ def parse_parametric_kit_from_text(message: str, spec: dict[str, Any]) -> list[d
     calls: list[dict[str, Any]] = []
     calls.extend(_extract_louver_calls(raw, n, spec))
     calls.extend(_extract_smart_roof_calls(raw, n, spec))
+    calls.extend(_extract_gate_fence_calls(raw, n, spec))
+    calls.extend(_extract_kitchen_cabinet_calls(raw, n, spec))
     return calls
 
 
@@ -596,6 +683,52 @@ def sanitize_parametric_kit_calls(raw_calls: Any, spec: dict[str, Any]) -> list[
         elif tool == "bim_clear_vn_smart_roof":
             out.append({"tool": tool, "params": {}})
 
+        elif tool == "bim_build_vn_gate_fence":
+            gs = str(raw_p.get("gate_style") or "cnc_steel").strip().lower()
+            if gs not in _GATE_STYLE_VALUES:
+                gs = "cnc_steel"
+            fs = str(raw_p.get("fence_style") or "brick_wood_slat").strip().lower()
+            if fs not in _FENCE_STYLE_VALUES:
+                fs = "brick_wood_slat"
+            clean_p = {
+                "gate_style": gs,
+                "leaves": 2 if int(raw_p.get("leaves") or 4) <= 2 else 4,
+                "fence_style": fs,
+                "has_canopy": bool(raw_p.get("has_canopy", False)),
+                "has_side_gate": bool(raw_p.get("has_side_gate", True)),
+            }
+            if raw_p.get("gate_width_mm") is not None:
+                gw = _clamp_f(raw_p.get("gate_width_mm"), 2000.0, 8000.0)
+                if gw is not None:
+                    clean_p["gate_width_mm"] = round(gw, 1)
+            out.append({"tool": tool, "params": clean_p})
+
+        elif tool == "bim_clear_vn_gate_fence":
+            out.append({"tool": tool, "params": {}})
+
+        elif tool == "bim_build_vn_kitchen_cabinet":
+            lyt = str(raw_p.get("layout") or "l_shape").strip().lower()
+            if lyt not in _KITCHEN_LAYOUT_VALUES:
+                lyt = "l_shape"
+            kmat = str(raw_p.get("material") or "mdf_acrylic").strip().lower()
+            if kmat not in _KITCHEN_MAT_VALUES:
+                kmat = "mdf_acrylic"
+            kst = str(raw_p.get("stone_type") or "white_quartz").strip().lower()
+            if kst not in _KITCHEN_STONE_VALUES:
+                kst = "white_quartz"
+            clean_p = {
+                "layout": lyt,
+                "storey_id": _normalize_storey_id(raw_p.get("storey_id") or "F1", avail),
+                "has_island": bool(raw_p.get("has_island", False)),
+                "island_length_mm": round(_clamp_f(raw_p.get("island_length_mm"), 1200.0, 3200.0, 1800.0) or 1800.0, 1),
+                "material": kmat,
+                "stone_type": kst,
+            }
+            out.append({"tool": tool, "params": clean_p})
+
+        elif tool == "bim_clear_vn_kitchen_cabinet":
+            out.append({"tool": tool, "params": {}})
+
     return out
 
 
@@ -620,6 +753,14 @@ def merge_parametric_kit_calls(
         if rt == "bim_build_vn_smart_roof" and "bim_clear_vn_smart_roof" in ai_tools:
             continue
         if rt == "bim_clear_vn_smart_roof" and "bim_build_vn_smart_roof" in ai_tools:
+            continue
+        if rt == "bim_build_vn_gate_fence" and "bim_clear_vn_gate_fence" in ai_tools:
+            continue
+        if rt == "bim_clear_vn_gate_fence" and "bim_build_vn_gate_fence" in ai_tools:
+            continue
+        if rt == "bim_build_vn_kitchen_cabinet" and "bim_clear_vn_kitchen_cabinet" in ai_tools:
+            continue
+        if rt == "bim_clear_vn_kitchen_cabinet" and "bim_build_vn_kitchen_cabinet" in ai_tools:
             continue
         base_rules.append(copy.deepcopy(rc))
 
@@ -834,5 +975,69 @@ def apply_parametric_kit_calls_in_memory(
             ]
             if had_roof:
                 notes.append("Chuyển từ Mái Việt tham số sang cấu hình mái mới")
+
+        elif tool == "bim_build_vn_gate_fence":
+            compiled = vn_gate_fence.compile_vn_gate_fence(
+                sim,
+                gate_style=str(p.get("gate_style") or "cnc_steel"),
+                leaves=int(p.get("leaves") or 4),
+                gate_width_mm=p.get("gate_width_mm"),
+                fence_style=str(p.get("fence_style") or "brick_wood_slat"),
+                has_canopy=bool(p.get("has_canopy", False)),
+                has_side_gate=bool(p.get("has_side_gate", True)),
+            )
+            m = compiled["metrics"]
+            sim["vn_gate_fence"] = {"metrics": m, "blueprint_elements": compiled["blueprint_elements"]}
+            sim["parametric_qto_elements"] = [
+                it for it in (sim.get("parametric_qto_elements") or [])
+                if isinstance(it, dict) and not str(it.get("element_id") or "").startswith(("PARAM-GATE-", "PARAM-FENCE-"))
+            ] + compiled["qto_records"]
+            if sim.get("landscape_elements"):
+                sim["landscape_elements"] = [
+                    ls for ls in sim["landscape_elements"]
+                    if str(ls.get("work_code") or "") not in ("LANDSCAPE_MAIN_GATE_SET", "LANDSCAPE_FENCE_PERIM_M")
+                ]
+            notes.append(f"{m['label_vi']} {m['leaves']} cánh ({m['gate_area_m2']} m²) + Hàng rào {m['fence_linear_m']} md")
+            metrics_out.update({"gate_area_m2": m["gate_area_m2"], "fence_linear_m": m["fence_linear_m"]})
+
+        elif tool == "bim_clear_vn_gate_fence":
+            had_gf = bool(sim.pop("vn_gate_fence", None))
+            sim["parametric_qto_elements"] = [
+                it for it in (sim.get("parametric_qto_elements") or [])
+                if isinstance(it, dict) and not str(it.get("element_id") or "").startswith(("PARAM-GATE-", "PARAM-FENCE-"))
+            ]
+            if had_gf:
+                notes.append("Đã gỡ hệ cổng & hàng rào tham số")
+
+        elif tool == "bim_build_vn_kitchen_cabinet":
+            compiled = vn_kitchen_cabinet.compile_vn_kitchen_cabinet(
+                sim,
+                layout=str(p.get("layout") or "l_shape"),
+                storey_id=str(p.get("storey_id") or "F1"),
+                has_island=bool(p.get("has_island", False)),
+                island_length_mm=float(p.get("island_length_mm") or 1800.0),
+                material=str(p.get("material") or "mdf_acrylic"),
+                stone_type=str(p.get("stone_type") or "white_quartz"),
+            )
+            m = compiled["metrics"]
+            sim["vn_kitchen_cabinet"] = {"metrics": m, "blueprint_elements": compiled["blueprint_elements"]}
+            sim["parametric_qto_elements"] = [
+                it for it in (sim.get("parametric_qto_elements") or [])
+                if isinstance(it, dict) and not str(it.get("element_id") or "").startswith("PARAM-KITCHEN-")
+            ] + compiled["qto_records"]
+            notes.append(
+                f"{m['label_vi']}: Tủ dưới {m['lower_linear_m']} md, tủ trên {m['upper_linear_m']} md"
+                + (f", đảo bếp {m['island_linear_m']} md" if m["has_island"] else "")
+            )
+            metrics_out.update({"lower_linear_m": m["lower_linear_m"], "island_linear_m": m["island_linear_m"]})
+
+        elif tool == "bim_clear_vn_kitchen_cabinet":
+            had_kc = bool(sim.pop("vn_kitchen_cabinet", None))
+            sim["parametric_qto_elements"] = [
+                it for it in (sim.get("parametric_qto_elements") or [])
+                if isinstance(it, dict) and not str(it.get("element_id") or "").startswith("PARAM-KITCHEN-")
+            ]
+            if had_kc:
+                notes.append("Đã gỡ hệ tủ bếp & đảo bếp tham số")
 
     return sim, notes, metrics_out

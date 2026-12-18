@@ -38,11 +38,12 @@ Standalone Python OpenBIM (`IfcOpenShell`), GLB 2.0, OCCT B-Rep (`build123d`), Q
 
 | Package | Purpose |
 |---|---|
-| `arch/rpc_handlers/` | 8 domain RPC handler modules (`projects`, `interior_archviz`, `structure_mep_boq`, `revisions_history_tx`, `bim_cad_spatial`, `multimodal_dxf`, `gauntlet_handover`, `admin`) + collision-checked `RPC_HANDLERS` (78 commands) |
+| `arch/rpc_handlers/` | 8 domain RPC handler modules (`projects`, `interior_archviz`, `structure_mep_boq`, `revisions_history_tx`, `bim_cad_spatial`, `multimodal_dxf`, `gauntlet_handover`, `admin`) + collision-checked `RPC_HANDLERS` (82 commands) |
 | `arch/sovereign_templates/` | Standalone Blender 4.2 template scripts (`scene_core.py`, `mod_01_structure.py`, `mod_02_facade.py`, `mod_03_materials.py`, `mod_04_landscape_legacy.py`, `mod_04a_interior.py`, `mod_04b_landscape.py`, `render_scene.py`) loaded by `sovereign_agent_studio.py` |
 | `arch/archviz/` | Photoreal ArchViz engine (`blender_archviz.py`, `director.py`, `pipeline.py`, `photoreal.py`, `qa.py`, `scene_manifest.py`, `asset_search.py`, `asset_normalizer.py`, `registry.py`, `vault.py`, `viewer_glb.py`, `look_target.py`, `health.py`, `postfx.py`) |
-| `arch/kit/` | Parametric mesh & Agent-First kit (`meshplan.py`, `wall_opening.py`, `profiles.py`, `mesh_qa.py`, `blender_io.py`, `rules.py`, `ab_wall_demo.py`, `louver_system.py` Auto Lam, `vn_smart_roof.py` Mái Nhật/Thái/Mansard, `chat_router.py` flexible NL router) |
-| `arch/mep_drawings/` | Dedicated A3 MEP shop-drawing suite (`Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf`: `E100–E114` Electrical, `M100–M104` HVAC, `P100–P117` Plumbing + `1:25` WC details + Vector 3D Isometric via `iso3d_vector.py`) |
+| `arch/kit/` | Parametric mesh & Agent-First kit (`meshplan.py`, `wall_opening.py`, `profiles.py`, `mesh_qa.py`, `blender_io.py`, `rules.py`, `ab_wall_demo.py`, `louver_system.py` Auto Lam, `vn_smart_roof.py` Mái Nhật/Thái/Mansard, `vn_gate_fence.py` Cổng & Hàng rào, `vn_kitchen_cabinet.py` Tủ bếp & Đảo bếp, `chat_router.py` flexible NL router) |
+| `arch/mep_drawings/` | Dedicated A3 MEP shop-drawing suite (`Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf`: `E100–E114`, `M100–M104`, `P100–P117`, `iso3d_vector.py`) & unified layered 1:1mm CAD DXF (`Ban_Ve_MEP_AutoCAD.dxf` via `mep_dxf.py`) |
+| `arch/struct_drawings/` | Dedicated A3 Structural shop-drawing suite (`Ho_So_Ban_Ve_Ket_Cau_A3.pdf`: `S100–S110` per TCVN 5574:2018 with `Null != 0` BBS safety gate) |
 | `arch/studio/` | Multi-role coordination runner (`runner.py`, `tools.py`) |
 | `arch/subsystems/` | Composable MEP/safety subsystems (`registry.py`, `backup_ats_ups.py`, `elv_network_cctv.py`, `fire_alarm_exit.py`, `grease_trap_booster.py`, `hvac_exhaust.py`, `lightning_earthing.py`, `universal_elderly_access.py`) |
 
@@ -67,7 +68,7 @@ Standalone Python OpenBIM (`IfcOpenShell`), GLB 2.0, OCCT B-Rep (`build123d`), Q
 8. **MEP Engineering & 3D Clash Resolution**
    - `mep_port_graph.py`, `mep_router.py`, `mep_loads.py`, `elec_router.py` (with `switch_group` bindings), `hvac_router.py` (ID/OD/copper/condensate/exhaust), `mep_clash_fix.py`, `clash3d.py`, `clash_triage.py`, `mep_skill.py`.
 9. **2D Technical Drawings & Handover QA**
-   - `drawings_2d.py`, `drawings_mep_struct.py`, `mep_drawings/` (`E100–E114`, `M100–M104`, `P100–P117`), `aa_blueprint_drawings.py`, `elevations_2d.py`, `egress_2d.py`, `cad_symbols_2d.py`, `sheet_scale.py`, `construction_signoff_auditor.py` (Role 7), `openbim_handover.py` (COBie + BCF), `permit_pack.py`.
+   - `drawings_2d.py`, `drawings_mep_struct.py`, `mep_drawings/` (`E100–E114`, `M100–M104`, `P100–P117`, `mep_dxf.py`), `struct_drawings/` (`S100–S110`), `aa_blueprint_drawings.py`, `elevations_2d.py`, `egress_2d.py`, `cad_symbols_2d.py`, `sheet_scale.py`, `construction_signoff_auditor.py` (Role 7), `openbim_handover.py` (COBie + BCF), `permit_pack.py`.
 10. **QTO, Cost Estimation & Pricebooks**
     - `qto_engine.py`, `cost_vn.py` (`Decimal` VND, `null != 0`), `budget_autofit.py`, `material_tiers.py`, `pricebook_io.py`, `pricebook_manager.py`, `estimate_pdf.py`.
 11. **Checks, Compliance & Consistency**

@@ -1,0 +1,106 @@
+{
+  "meta": {
+    "rule_source": "TCVN 5574:2018, TCVN 2737:2023, TCVN 5572:2012, TCVN 9362:2012, TCVN 5575:2024, TCVN 4453:1995",
+    "contract_policy": "PRELIMINARY_REFERENCE_ONLY_UNTIL_ENGINEER_BBS_APPROVAL (Null != 0)"
+  },
+  "layout_rules": {
+    "landscape_auto_rotate_aspect_ratio": 1.35,
+    "boundary_eccentricity_tol_mm": 180,
+    "lean_concrete_free_overhang_mm": 100,
+    "lean_concrete_boundary_overhang_mm": 0,
+    "beams_per_detail_sheet": 3,
+    "bbs_rows_per_column": 26,
+    "tie_beam_default_size_mm": [200, 400]
+  },
+  "cover_mm_tcvn5574_table19": {
+    "slab_indoor": 20,
+    "stair_waist": 20,
+    "beam_column_lintel": 25,
+    "cantilever_canopy_balcony": 30,
+    "tie_beam_in_ground": 40,
+    "footing_with_lean_concrete": 40,
+    "footing_without_lean_concrete": 70,
+    "septic_bottom": 30,
+    "septic_wall_top": 25
+  },
+  "material_strengths_mpa": {
+    "concrete": [
+      { "grade": "B15 (M200)", "rb_mpa": 8.5, "rbt_mpa": 0.75, "eb_gpa": 24.0 },
+      { "grade": "B20 (M250)", "rb_mpa": 11.5, "rbt_mpa": 0.90, "eb_gpa": 27.5 },
+      { "grade": "B22.5 (M300)", "rb_mpa": 13.0, "rbt_mpa": 1.00, "eb_gpa": 29.0 },
+      { "grade": "B25 (M350)", "rb_mpa": 14.5, "rbt_mpa": 1.05, "eb_gpa": 30.0 },
+      { "grade": "B30 (M400)", "rb_mpa": 17.0, "rbt_mpa": 1.15, "eb_gpa": 32.5 }
+    ],
+    "steel": [
+      { "grade": "CB240-T", "rs_mpa": 210.0, "rsw_mpa": 170.0, "es_gpa": 200.0, "usage": "Thép đai, cấu tạo (Ø6–Ø8)" },
+      { "grade": "CB300-V", "rs_mpa": 260.0, "rsw_mpa": 210.0, "es_gpa": 200.0, "usage": "Thép chịu lực (Ø10–Ø25)" },
+      { "grade": "CB400-V", "rs_mpa": 350.0, "rsw_mpa": 280.0, "es_gpa": 200.0, "usage": "Thép chịu lực cường độ cao" },
+      { "grade": "CB500-V", "rs_mpa": 435.0, "rsw_mpa": 300.0, "es_gpa": 200.0, "usage": "Thép cường độ cao (nhà nhiều tầng)" }
+    ]
+  },
+  "anchorage_lap_multipliers_tcvn5574_10_3_5": {
+    "bar_diameters_mm": [8, 10, 12, 14, 16, 18, 20, 22, 25],
+    "B20_CB300V": { "L0_an_d": 29, "tension_an_d": 30, "tension_lap_d": 40, "comp_lap_d": 30 },
+    "B25_CB400V": { "L0_an_d": 34, "tension_an_d": 36, "tension_lap_d": 45, "comp_lap_d": 34 },
+    "stirrup_hook_135_d": 10,
+    "stirrup_hook_135_min_mm": 75,
+    "min_anchorage_mm": 250
+  },
+  "design_loads_tcvn2737_2023": [
+    { "zone": "Sàn phòng ở, phòng ngủ (BTCT)", "g_tc": 5.00, "gamma_g": 1.15, "p_tc": 1.50, "gamma_p": 1.30 },
+    { "zone": "Ban công, lô gia, sân phơi", "g_tc": 4.50, "gamma_g": 1.15, "p_tc": 2.00, "gamma_p": 1.30 },
+    { "zone": "Cầu thang, sảnh, hành lang", "g_tc": 8.00, "gamma_g": 1.15, "p_tc": 3.00, "gamma_p": 1.30 },
+    { "zone": "Mái bằng BTCT không sử dụng", "g_tc": 5.20, "gamma_g": 1.15, "p_tc": 0.75, "gamma_p": 1.30 },
+    { "zone": "Mái tôn + xà gồ, kèo thép hộp", "g_tc": 0.35, "gamma_g": 1.10, "p_tc": 0.30, "gamma_p": 1.30 }
+  ],
+  "lintel_catalog": [
+    { "code": "LT1", "wall_max_mm": 130, "span_max_mm": 1200, "b_mm": 100, "h_mm": 150, "top": "1Ø12", "bot": "1Ø12", "stirrup": "Ø6a150", "bearing_mm": 250 },
+    { "code": "LT2", "wall_max_mm": 130, "span_max_mm": 2500, "b_mm": 100, "h_mm": 200, "top": "1Ø12", "bot": "1Ø14", "stirrup": "Ø6a150", "bearing_mm": 250 },
+    { "code": "LT3", "wall_max_mm": 230, "span_max_mm": 1500, "b_mm": 200, "h_mm": 150, "top": "2Ø10", "bot": "2Ø12", "stirrup": "Ø6a150", "bearing_mm": 250 },
+    { "code": "LT4", "wall_max_mm": 230, "span_max_mm": 2800, "b_mm": 200, "h_mm": 200, "top": "2Ø10", "bot": "2Ø14", "stirrup": "Ø6a150", "bearing_mm": 250 },
+    { "code": "LT5", "wall_max_mm": 350, "span_max_mm": 4500, "b_mm": 200, "h_mm": 300, "top": "2Ø12", "bot": "2Ø16", "stirrup": "Ø6a150", "bearing_mm": 300 }
+  ],
+  "masonry_stiffeners": {
+    "tie_column_max_wall_span_mm": 4000,
+    "wall_tie_beam_max_height_200_mm": 3600,
+    "wall_tie_beam_max_height_100_mm": 2700,
+    "under_wall_slab_rebar_200": { "min_wall_thk_mm": 180, "bars": "2Ø12", "dia_mm": 12, "count": 2 },
+    "under_wall_slab_rebar_100": { "max_wall_thk_mm": 179, "bars": "1Ø12", "dia_mm": 12, "count": 1 },
+    "rubble_strip_footing": { "base_w_mm": 600, "top_w_mm": 200, "h_mm": 650, "lean_thk_mm": 100, "lean_overhang_mm": 50 }
+  },
+  "septic_rc_rules": {
+    "occupants_per_bedroom": 2,
+    "min_occupants": 4,
+    "volume_m3_per_occupant": 0.80,
+    "min_internal_depth_mm": 1400,
+    "wall_thk_mm": 220,
+    "baffle_thk_mm": 110,
+    "bottom_slab_thk_mm": 120,
+    "top_slab_thk_mm": 100,
+    "chamber_length_ratios": [0.50, 0.25, 0.25]
+  },
+  "steel_roof_framing_rules": {
+    "default_slope_pct": 4.0,
+    "rafter_profile": "50x100x1.8",
+    "rafter_unit_kg_m": 4.14,
+    "rafter_max_spacing_mm": 1200,
+    "purlin_profile": "40x40x1.2",
+    "purlin_unit_kg_m": 1.46,
+    "purlin_max_spacing_mm": 850,
+    "sheet_metal_spec": "Tôn lạnh mạ màu sóng vuông dày 0.45mm",
+    "baseplate_spec": "PL100x100x6, hàn góc hf=3mm, 2 bu lông nở M12x110"
+  },
+  "flat_roof_rc_rules": {
+    "parapet_height_mm": 900,
+    "parapet_thk_mm": 110,
+    "seno_width_mm": 400,
+    "seno_drop_mm": 80,
+    "tank_pedestal_beam_mm": [150, 250],
+    "tank_pedestal_slab_mm": 120
+  },
+  "market_sanity_reference": {
+    "disclaimer_vi": "Ngưỡng tham khảo thông lệ nhà ở thấp tầng BTCT (không phải quy chuẩn pháp lý bắt buộc; hợp đồng giữ Null != 0 khi chưa duyệt BBS)",
+    "steel_kg_per_m3_rc_range": [80, 130],
+    "concrete_m3_per_m2_gfa_range": [0.22, 0.42]
+  }
+}

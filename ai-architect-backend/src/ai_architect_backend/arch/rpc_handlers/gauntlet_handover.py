@@ -333,7 +333,7 @@ def _dossier_render_sheet(args: dict[str, Any], _emit_progress: ProgressFn) -> d
     )
 
 
-def _dossier_build_all(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+def _dossier_build_all(args: dict[str, Any], emit_progress: ProgressFn) -> dict[str, Any]:
     from ..dossier import master_assembler
 
     pdir = os.path.abspath(str(args.get("project_dir") or ""))
@@ -345,6 +345,9 @@ def _dossier_build_all(args: dict[str, Any], _emit_progress: ProgressFn) -> dict
         mode=str(args.get("mode") or "full"),
         company_dir=args.get("company_dir"),
         rebuild_disciplines=bool(args.get("rebuild_disciplines", True)),
+        parallel=bool(args.get("parallel", True)),
+        run_grader=bool(args.get("run_grader", True)),
+        progress_cb=emit_progress,
     )
 
 
@@ -358,6 +361,141 @@ def _dossier_inspect_sheet_qa(args: dict[str, Any], _emit_progress: ProgressFn) 
         pdir,
         str(args.get("rev") or "rev1"),
         max_raster_pages=int(args.get("max_raster_pages") or 8),
+    )
+
+
+def _dossier_run_parallel_agents(args: dict[str, Any], emit_progress: ProgressFn) -> dict[str, Any]:
+    from ..dossier import dossier_benchmark_grader, master_assembler, parallel_agents
+
+    pdir = os.path.abspath(str(args.get("project_dir") or ""))
+    if not pdir or not os.path.isdir(pdir):
+        raise ValueError("Invalid project_dir for dossier_run_parallel_agents")
+    rev = str(args.get("rev") or "rev1")
+    mode = str(args.get("mode") or "full")
+    discs = args.get("disciplines") or ("KT", "KC", "MEP", "DT")
+    rep = parallel_agents.run_parallel_dossier_agents(
+        pdir,
+        rev=rev,
+        mode=mode,
+        disciplines=discs,
+        company_dir=args.get("company_dir"),
+        parallel=bool(args.get("parallel", True)),
+        progress_cb=emit_progress,
+    )
+    master_res = None
+    if bool(args.get("assemble_master", True)):
+        master_res = master_assembler.assemble_master_dossier(
+            pdir,
+            rev=rev,
+            mode=mode,
+            company_dir=args.get("company_dir"),
+            rebuild_disciplines=False,
+            parallel=bool(args.get("parallel", True)),
+            run_grader=False,
+        )
+    scorecard = None
+    if bool(args.get("run_grader", True)):
+        scorecard = dossier_benchmark_grader.grade_dossier_package(
+            pdir,
+            rev=rev,
+            agent_results=rep.get("agents"),
+            run_cold_sla_check=bool(args.get("run_cold_sla_check", True)),
+            max_raster_pages=int(args.get("max_raster_pages") or 6),
+            write_reports=bool(args.get("write_reports", True)),
+        )
+    return {
+        "ok": bool(rep.get("ok")) and (True if scorecard is None else bool(scorecard.get("ok"))),
+        "parallel_agents": rep,
+        "master": master_res,
+        "scorecard": scorecard,
+    }
+
+
+def _dossier_grade_quality(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+    from ..dossier import dossier_benchmark_grader
+
+    pdir = os.path.abspath(str(args.get("project_dir") or ""))
+    if not pdir or not os.path.isdir(pdir):
+        raise ValueError("Invalid project_dir for dossier_grade_quality")
+    return dossier_benchmark_grader.grade_dossier_package(
+        pdir,
+        str(args.get("rev") or "rev1"),
+        run_cold_sla_check=bool(args.get("run_cold_sla_check", True)),
+        max_raster_pages=int(args.get("max_raster_pages") or 6),
+        write_reports=bool(args.get("write_reports", True)),
+        run_visual_critic=bool(args.get("run_visual_critic", False)),
+        enable_vlm=bool(args.get("enable_vlm", True)),
+        vlm_provider=str(args.get("vlm_provider") or "auto"),
+        vlm_model=str(args.get("vlm_model") or "auto"),
+    )
+
+
+def _dossier_run_sovereign_studio(args: dict[str, Any], emit_progress: ProgressFn) -> dict[str, Any]:
+    from ..dossier import sovereign_dossier_studio
+
+    pdir = os.path.abspath(str(args.get("project_dir") or ""))
+    if not pdir or not os.path.isdir(pdir):
+        raise ValueError("Invalid project_dir for dossier_run_sovereign_studio")
+    return sovereign_dossier_studio.run_sovereign_dossier_studio(
+        pdir,
+        str(args.get("rev") or "rev1"),
+        execution_mode=str(args.get("execution_mode") or "agent_qa"),
+        max_rounds=int(args.get("max_rounds") if args.get("max_rounds") is not None else 2),
+        disciplines=args.get("disciplines") or ("KT", "KC", "MEP", "DT"),
+        custom_instruction=str(args.get("custom_instruction") or ""),
+        company_dir=args.get("company_dir"),
+        enable_vlm=bool(args.get("enable_vlm", True)),
+        provider=str(args.get("provider") or "auto"),
+        model=str(args.get("model") or "auto"),
+        resume=bool(args.get("resume", False)),
+        run_cold_sla_check=bool(args.get("run_cold_sla_check", True)),
+        progress_cb=emit_progress,
+    )
+
+
+def _dossier_sovereign_status(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+    from ..dossier import sovereign_dossier_studio
+
+    pdir = os.path.abspath(str(args.get("project_dir") or ""))
+    if not pdir or not os.path.isdir(pdir):
+        raise ValueError("Invalid project_dir for dossier_sovereign_status")
+    return sovereign_dossier_studio.get_sovereign_dossier_status(
+        pdir,
+        str(args.get("rev") or "rev1"),
+    )
+
+
+def _dossier_targeted_refine(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+    from ..dossier import sovereign_dossier_studio
+
+    pdir = os.path.abspath(str(args.get("project_dir") or ""))
+    if not pdir or not os.path.isdir(pdir):
+        raise ValueError("Invalid project_dir for dossier_targeted_refine")
+    return sovereign_dossier_studio.run_sovereign_dossier_targeted_refine(
+        pdir,
+        str(args.get("rev") or "rev1"),
+        sheet_code=str(args.get("sheet_code") or ""),
+        instruction=str(args.get("instruction") or ""),
+        discipline=args.get("discipline"),
+        enable_vlm=bool(args.get("enable_vlm", True)),
+        provider=str(args.get("provider") or "auto"),
+        model=str(args.get("model") or "auto"),
+    )
+
+
+def _dossier_visual_audit(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+    from ..dossier import vlm_sheet_critic
+
+    pdir = os.path.abspath(str(args.get("project_dir") or ""))
+    if not pdir or not os.path.isdir(pdir):
+        raise ValueError("Invalid project_dir for dossier_visual_audit")
+    return vlm_sheet_critic.run_vlm_dossier_visual_audit(
+        pdir,
+        str(args.get("rev") or "rev1"),
+        enable_vlm=bool(args.get("enable_vlm", True)),
+        provider=str(args.get("provider") or "auto"),
+        model=str(args.get("model") or "auto"),
+        max_sheets_per_discipline=int(args.get("max_sheets_per_discipline") or 2),
     )
 
 
@@ -388,5 +526,11 @@ HANDLERS = {
     "dossier_render_sheet": _dossier_render_sheet,
     "dossier_build_all": _dossier_build_all,
     "dossier_inspect_sheet_qa": _dossier_inspect_sheet_qa,
+    "dossier_run_parallel_agents": _dossier_run_parallel_agents,
+    "dossier_grade_quality": _dossier_grade_quality,
+    "dossier_run_sovereign_studio": _dossier_run_sovereign_studio,
+    "dossier_sovereign_status": _dossier_sovereign_status,
+    "dossier_targeted_refine": _dossier_targeted_refine,
+    "dossier_visual_audit": _dossier_visual_audit,
     "family_register_custom": _family_register_custom,
 }

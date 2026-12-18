@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import time
+from collections import Counter
 from typing import Any
 
 from pypdf import PdfReader, PdfWriter
@@ -66,17 +67,27 @@ def _ensure_spec_qto_est_chk(project_dir: str, rev: str) -> tuple[dict, dict, di
 
 def _extract_sheet_code_and_title(page_text: str, fallback_prefix: str, idx: int) -> tuple[str, str]:
     txt = str(page_text or "")
-    # Look for sheet codes like KT-01, KT-05-ISO, KT-02B, KC-01, ME-00-02, P-06-05, DT-01, S101
+    # Look for sheet codes like KT-01, KC-01, ME-00-02, ME-02-DIM-1, P-06-05, DT-01, S101
     lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
     code = f"{fallback_prefix}-{idx:02d}"
-    for ln in reversed(lines):
-        if re.fullmatch(r"(?:KT|KC|ME|P|DT|S)[-\w()\/ ]{1,24}", ln):
-            tok = ln.split()[0].strip()
-            if re.match(r"^(?:KT|KC|ME|P|DT)-\d+", tok) or re.match(r"^S\d{3}", tok):
-                code = tok
-                break
+    for ln in lines[:8]:
+        m_cov = re.match(r"^((?:KT|KC|ME|P|DT)-[\w-]+|[EMP]\d{3})\s*\|\s*TỜ\s+\d+/\d+", ln)
+        if m_cov:
+            code = m_cov.group(1)
+            break
     if code == f"{fallback_prefix}-{idx:02d}":
-        m = re.findall(r"\b((?:KT|KC|ME|P|DT)-\d{2}(?:-\d{2}|[A-Z]|-ISO|-COLOR)?|S\d{3})\b", txt)
+        m_tap = re.search(r"Tập bản vẽ:\s*((?:KT|KC|ME|P|DT)-[\w-]+|[EMP]\d{3})\b", txt)
+        if m_tap:
+            code = m_tap.group(1)
+    if code == f"{fallback_prefix}-{idx:02d}":
+        for ln in reversed(lines):
+            if re.fullmatch(r"(?:KT|KC|ME|P|DT|S)[-\w()\/ ]{1,24}", ln):
+                tok = ln.split()[0].strip()
+                if re.match(r"^(?:KT|KC|ME|P|DT)-\d+", tok) or re.match(r"^S\d{3}", tok):
+                    code = tok
+                    break
+    if code == f"{fallback_prefix}-{idx:02d}":
+        m = re.findall(r"\b((?:KT|KC|ME|P|DT)-\d{2}(?:-(?:DIM-)?\d{1,2}|-[RF]\d*|[A-Z]|-ISO|-COLOR)?|[EMP]\d{3}|S\d{3})\b", txt)
         if m:
             code = m[-1]
     title = code
@@ -99,51 +110,18 @@ def _extract_sheet_code_and_title(page_text: str, fallback_prefix: str, idx: int
 
 
 def plan_full_dossier(project_dir: str, rev: str = "rev1", *, mode: str = "full") -> dict[str, Any]:
-    """Plan full multi-discipline A3 dossier without generating PDFs."""
+    """Plan full multi-discipline A3 dossier dynamically across KT, KC, MEP, and DT without generating PDFs."""
     from .arch_sheets import plan_arch_sheets
+    from .boq_sheets import plan_boq_sheets
+    from .mep_sheets import plan_mep_sheets
+    from .struct_sheets import plan_struct_sheets
 
     pdir = os.path.abspath(project_dir)
-    spec, _ = E.load_spec(pdir, rev)
+    spec, qto, est, _, _ = _ensure_spec_qto_est_chk(pdir, rev)
     arch_plan = plan_arch_sheets(spec, mode=mode)
-    occ = [s for s in (spec.get("storeys") or []) if isinstance(s, dict) and not s.get("is_roof") and not str(s.get("id", "")).upper().startswith("R")]
-    n_occ = max(1, len(occ))
-
-    kc_plan = [
-        {"code": "KC-00", "title": "BÌA - DANH MỤC & THUYẾT MINH KẾT CẤU TỔNG QUÁT", "group": "KC"},
-        {"code": "KC-01", "title": "MẶT BẰNG ĐỊNH VỊ LƯỚI CỘT & CỌC / MÓNG", "group": "KC"},
-        {"code": "KC-02", "title": "CHI TIẾT MÓNG BĂNG / MÓNG ĐƠN & DẰNG MÓNG", "group": "KC"},
-        {"code": "KC-03", "title": "MẶT BẰNG DẦM SÀN CÁC TẦNG", "group": "KC"},
-        {"code": "KC-04", "title": "CHI TIẾT THÉP DẦM & CỘT ĐIỂN HÌNH", "group": "KC"},
-        {"code": "KC-05", "title": "BẢNG TẠM TÍNH THÉP TCVN (PRELIM - CHỜ KS KÝ)", "group": "KC"},
-    ] + [
-        {"code": f"S{100 + i}", "title": f"KHAI TRIỂN KẾT CẤU TẦNG {i + 1}", "group": "KC"}
-        for i in range(n_occ)
-    ]
-
-    mep_plan = [
-        {"code": "ME-00-01", "title": "DANH MỤC & KÝ HIỆU HỆ THỐNG ĐIỆN - ELV", "group": "MEP"},
-        {"code": "ME-00-02", "title": "BẢNG TÍNH PHỤ TẢI & CÂN BẰNG 3 PHA", "group": "MEP"},
-        {"code": "ME-01-01", "title": "SƠ ĐỒ NGUYÊN LÝ CẤP ĐIỆN MSB - DB", "group": "MEP"},
-    ] + [
-        {"code": f"ME-{2 + i:02d}-01", "title": f"MẶT BẰNG CHIẾU SÁNG & Ổ CẮM TẦNG {i + 1}", "group": "MEP"}
-        for i in range(n_occ)
-    ] + [
-        {"code": "P-00-01", "title": "DANH MỤC & KÝ HIỆU HỆ THỐNG CẤP THOÁT NƯỚC", "group": "MEP"},
-        {"code": "P-00-03", "title": "BẢNG TÍNH THỦY LỰC HUNTER WSFU / DFU", "group": "MEP"},
-    ] + [
-        {"code": f"P-{1 + i:02d}-01", "title": f"MẶT BẰNG CẤP THOÁT NƯỚC TẦNG {i + 1}", "group": "MEP"}
-        for i in range(n_occ)
-    ] + [
-        {"code": "P-06-05", "title": "MẶT BẰNG & SƠ ĐỒ THOÁT NƯỚC NƯỚC MƯA MÁI", "group": "MEP"},
-        {"code": "P-06-07", "title": "CHI TIẾT BỂ TỰ HOẠI & BỂ NƯỚC NGẦM", "group": "MEP"},
-    ]
-
-    dt_plan = [
-        {"code": "DT-00", "title": "BÌA & THUYẾT MINH CƠ SỞ LẬP DỰ TOÁN (TT 11/12/BXD)", "group": "DT"},
-        {"code": "DT-01", "title": "TỔNG HỢP KINH PHÍ & BẢNG PHÂN BỔ CHI PHÍ HẠNG MỤC", "group": "DT"},
-        {"code": "DT-02", "title": "BẢNG TIÊN LƯỢNG KHỐI LƯỢNG (QTO) CHI TIẾT", "group": "DT"},
-        {"code": "DT-03", "title": "DỰ TOÁN CHI PHÍ XÂY DỰNG & VẬT TƯ - NHÂN CÔNG", "group": "DT"},
-    ]
+    kc_plan = plan_struct_sheets(spec, mode=mode)
+    mep_plan = plan_mep_sheets(spec, mode=mode)
+    dt_plan = plan_boq_sheets(spec, qto, est)
 
     cover_item = {"code": "KT-00", "title": "BÌA TỔNG THỂ & MỤC LỤC HỒ SƠ THIẾT KẾ KỸ THUẬT (KT-KC-MEP-DT)", "group": "COVER", "discipline": "KT-00"}
     all_sheets = [cover_item] + [
@@ -288,16 +266,15 @@ def assemble_master_dossier(
     mode: str = "full",
     company_dir: str | None = None,
     rebuild_disciplines: bool = True,
+    parallel: bool = True,
+    run_grader: bool = True,
+    progress_cb=None,
 ) -> dict[str, Any]:
-    """Build (or reuse) all 4 discipline A3 PDFs and merge into `drawings/Ho_So_Tron_Bo_A3.pdf` with KT-00, bookmarks & global X/N."""
-    from . import render_bridge as _rb
-    from .arch_sheets import generate_arch_dossier_pdf
-    from .boq_sheets import generate_boq_dossier_pdf
-    from ..mep_drawings import generate_mep_shop_drawing_pdf
-    from ..struct_drawings import generate_struct_shop_drawing_pdf
+    """Build (or reuse) all 4 discipline A3 PDFs (via parallel agents) and merge into `drawings/Ho_So_Tron_Bo_A3.pdf`."""
+    from .dossier_benchmark_grader import grade_dossier_package
+    from .parallel_agents import run_parallel_dossier_agents
 
-    spec, qto, est, chk, rdir = _ensure_spec_qto_est_chk(project_dir, rev)
-    _rb.ensure_project_3d_renders(spec, rdir)
+    spec, _, _, _, rdir = _ensure_spec_qto_est_chk(project_dir, rev)
     draw_dir = os.path.join(rdir, "drawings")
     cost_dir = os.path.join(rdir, "cost")
     os.makedirs(draw_dir, exist_ok=True)
@@ -309,14 +286,22 @@ def assemble_master_dossier(
     mep_pdf = os.path.join(draw_dir, "Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf")
     dt_pdf = os.path.join(cost_dir, "Ho_So_Du_Toan_A3.pdf")
 
-    if rebuild_disciplines or not os.path.isfile(kt_pdf):
-        generate_arch_dossier_pdf(spec, qto, est, chk, draw_dir, mode=mode, company_dir=company_dir, rev_dir=rdir, f_reg=f_reg, f_bld=f_bld)
-    if rebuild_disciplines or not os.path.isfile(kc_pdf):
-        generate_struct_shop_drawing_pdf(spec, qto, est, draw_dir, f_reg=f_reg, f_bld=f_bld)
-    if rebuild_disciplines or not os.path.isfile(mep_pdf):
-        generate_mep_shop_drawing_pdf(spec, qto, est, draw_dir, f_reg=f_reg, f_bld=f_bld)
-    if rebuild_disciplines or not os.path.isfile(dt_pdf):
-        generate_boq_dossier_pdf(qto, est, dt_pdf, spec=spec, copy_to_drawings_path=os.path.join(draw_dir, "Ho_So_Du_Toan_A3.pdf"), company_dir=company_dir)
+    needed: list[str] = []
+    for d_k, p_k in (("KT", kt_pdf), ("KC", kc_pdf), ("MEP", mep_pdf), ("DT", dt_pdf)):
+        if rebuild_disciplines or not os.path.isfile(p_k):
+            needed.append(d_k)
+
+    parallel_report: dict[str, Any] | None = None
+    if needed:
+        parallel_report = run_parallel_dossier_agents(
+            project_dir,
+            rev=rev,
+            mode=mode,
+            disciplines=needed,
+            company_dir=company_dir,
+            parallel=parallel,
+            progress_cb=progress_cb,
+        )
 
     disc_files = [("KT", kt_pdf), ("KC", kc_pdf), ("MEP", mep_pdf), ("DT", dt_pdf)]
     disc_entries: dict[str, list[tuple[str, str]]] = {}
@@ -381,7 +366,11 @@ def assemble_master_dossier(
     for g_idx, (dcode, sc_c, ttl_c, local_p, pg) in enumerate(page_sources, 1):
         added_pg = writer.add_page(pg)
         pg_txt = added_pg.extract_text() or ""
-        is_sec_cov = ("TỜ SỐ" not in pg_txt) and ("DANH MỤC" in pg_txt.upper() or sc_c.endswith("-00") or sc_c in ("E100", "M100", "P100", "KC-00", "DT-00"))
+        is_sec_cov = ("TỜ SỐ" not in pg_txt) and (
+            "DANH MỤC" in pg_txt.upper()
+            or sc_c.endswith("-00")
+            or sc_c in ("E100", "M100", "P100", "ME-00-01", "ME-05-00", "P-00-01", "KC-00", "DT-00")
+        )
         ov_bytes = _make_page_num_overlay(g_idx, total_pages, f_bld, sheet_code=sc_c, is_section_cover=is_sec_cov)
         ov_page = PdfReader(io.BytesIO(ov_bytes)).pages[0]
         added_pg.merge_page(ov_page)
@@ -415,11 +404,23 @@ def assemble_master_dossier(
                 "master_pdf": master_pdf,
                 "total_pages": total_pages,
                 "discipline_counts": {"KT-00": n_cov, **disc_counts},
+                "parallel_concurrency": (parallel_report or {}).get("concurrency") or {},
                 "sheets": manifest_sheets,
             },
             mf,
             ensure_ascii=False,
             indent=2,
+        )
+
+    scorecard = None
+    if run_grader:
+        scorecard = grade_dossier_package(
+            project_dir,
+            rev,
+            agent_results=(parallel_report or {}).get("agents"),
+            run_cold_sla_check=False,
+            max_raster_pages=4,
+            write_reports=True,
         )
 
     return {
@@ -436,6 +437,8 @@ def assemble_master_dossier(
             "DT": dt_pdf,
         },
         "manifest_path": manifest_path,
+        "parallel_agents": parallel_report,
+        "quality_scorecard": scorecard,
     }
 
 
@@ -449,9 +452,17 @@ def _find_cached_page(pdf_path: str, sheet_code: str, manifest_sheets: dict[str,
             return gp - 1
     try:
         rdr = PdfReader(pdf_path)
-        for i, pg in enumerate(rdr.pages):
-            txt = (pg.extract_text() or "").upper()
-            if re.search(rf"\b{re.escape(target_u)}\b", txt):
+        page_texts = [(pg.extract_text() or "") for pg in rdr.pages]
+        # Pass 1: Match exact sheet title-block code so TOC pages (`KC-00` / `KT-01`) are never false-matched
+        for i, raw_txt in enumerate(page_texts):
+            sc_c, _ = _extract_sheet_code_and_title(raw_txt, "KC", i + 1)
+            if sc_c.upper() == target_u:
+                return i
+        # Pass 2: Fallback regex match (skipping page 0 TOC when target is not page 0)
+        for i, raw_txt in enumerate(page_texts):
+            if i == 0 and target_u not in ("KT-00", "KT-01", "KC-00", "DT-00", "E100", "M100", "P100"):
+                continue
+            if re.search(rf"\b{re.escape(target_u)}\b", raw_txt.upper()):
                 return i
     except Exception:
         return None
@@ -465,8 +476,6 @@ def _render_single_direct_pdf(
     out_pdf_path: str,
 ) -> dict[str, Any]:
     """Cold-start single-sheet A3 PDF renderer honoring strict `< 2.0s` SLA (never calls Blender)."""
-    from .arch_sheets import _draw_arch_tb, _render_kt01_kt02, _render_storey_thematic_sheets, hydrate_arch_finishes, plan_arch_sheets
-    from .arch_details import render_group4_details, render_group5_openings
     from .boq_sheets import generate_boq_dossier_pdf
     from ..lib_store import load_catalog
 
@@ -493,14 +502,15 @@ def _render_single_direct_pdf(
             pass
         return {"source": "direct_render", "ledger_ok": True}
 
-    # Architectural sheet single render
+    # Architectural sheet single render (100% G0..G5 direct dispatch, zero stub fallback)
     if code_u.startswith("KT-"):
+        from .arch_sheets import hydrate_arch_finishes, plan_arch_sheets, render_single_arch_sheet_item
+
         work_spec = hydrate_arch_finishes(spec)
         cat_items = (load_catalog() or {}).get("items") or {}
         plan = plan_arch_sheets(work_spec, mode="full")
         if code_u.startswith("KT-00"):
             _render_master_cover_pages(spec, [], {"KT": len(plan)}, out_pdf_path, f_reg, f_bld)
-            # Extract page 1 just in case
             rdr = PdfReader(out_pdf_path)
             if len(rdr.pages) > 1:
                 w = PdfWriter()
@@ -509,43 +519,86 @@ def _render_single_direct_pdf(
                     w.write(fh)
             return {"source": "direct_render", "ledger_ok": True}
 
-        item = next((p for p in plan if str(p.get("code", "")).upper() == code_u), None)
-        if item and item.get("group") == "G2" and item.get("kind") not in ("FURN_SCHED", "ROOF"):
+        item = next(
+            (
+                p for p in plan
+                if str(p.get("code", "")).upper() == code_u
+                or str(p.get("legacy_alias", "")).upper() == code_u
+            ),
+            None,
+        )
+        if item is not None:
             c = pdf_canvas.Canvas(out_pdf_path, pagesize=_sk.A3_LANDSCAPE)
             led = _sk.attach_ledger(c)
-            _render_storey_thematic_sheets(c, work_spec, item, cat_items, len(plan), 1, f_reg, f_bld, None, rev_dir=rdir)
+            render_single_arch_sheet_item(
+                c,
+                work_spec,
+                item,
+                plan,
+                cat_items,
+                f_reg,
+                f_bld,
+                company_dir=None,
+                rev_dir=rdir,
+            )
             c.save()
-            return {"source": "direct_render", "ledger_audit": led.audit_all()}
-        if item and item.get("group") == "G4":
-            c = pdf_canvas.Canvas(out_pdf_path, pagesize=_sk.A3_LANDSCAPE)
-            led = _sk.attach_ledger(c)
-            render_group4_details(c, work_spec, [item], _draw_arch_tb, len(plan), f_reg, f_bld, None, rdir, cat_items=cat_items)
-            c.save()
-            return {"source": "direct_render", "ledger_audit": led.audit_all()}
-        if item and item.get("group") == "G5":
-            c = pdf_canvas.Canvas(out_pdf_path, pagesize=_sk.A3_LANDSCAPE)
-            led = _sk.attach_ledger(c)
-            render_group5_openings(c, work_spec, [item], cat_items, _draw_arch_tb, len(plan), f_reg, f_bld, None)
-            c.save()
-            return {"source": "direct_render", "ledger_audit": led.audit_all()}
-        if code_u in ("KT-01", "KT-02"):
-            tmp_12 = out_pdf_path + ".tmp12.pdf"
-            c = pdf_canvas.Canvas(tmp_12, pagesize=_sk.A3_LANDSCAPE)
-            led = _sk.attach_ledger(c)
-            _render_kt01_kt02(c, work_spec, plan, cat_items, f_reg, f_bld, None)
-            c.save()
-            idx = 0 if code_u == "KT-01" else (-1 if len(PdfReader(tmp_12).pages) > 1 else 0)
-            w = PdfWriter()
-            w.add_page(PdfReader(tmp_12).pages[idx])
-            with open(out_pdf_path, "wb") as fh:
-                w.write(fh)
-            try:
-                os.remove(tmp_12)
-            except OSError:
-                pass
             return {"source": "direct_render", "ledger_audit": led.audit_all()}
 
-    # Generic crisp single-sheet A3 fallback for KC-*/ME-*/P-* or unlisted KT-* on cold start (<0.2s)
+    # Structural sheet single render (100% S0..S6 direct dispatch, zero stub fallback)
+    if code_u.startswith("KC-") or re.fullmatch(r"S1\d{2}", code_u):
+        import copy as _cp
+        from ..rebar_bbs import compute_approved_bbs, compute_prelim_rebar_bbs
+        from ..struct_detailing import compute_structural_detailing
+        from .struct_sheets import plan_struct_sheets, render_single_struct_sheet_item
+
+        work_spec = _cp.deepcopy(spec)
+        if not work_spec.get("structural_detailing"):
+            compute_structural_detailing(work_spec)
+        sdet = work_spec.get("structural_detailing") or {}
+        prelim_bbs = work_spec.get("prelim_rebar_bbs") or compute_prelim_rebar_bbs(work_spec)
+        bbs_info = compute_approved_bbs(work_spec)
+        plan = plan_struct_sheets(work_spec, mode="full")
+        item = next(
+            (
+                p for p in plan
+                if str(p.get("code", "")).upper() == code_u
+                or str(p.get("legacy_alias", "")).upper() == code_u
+            ),
+            None,
+        )
+        if item is not None:
+            c = pdf_canvas.Canvas(out_pdf_path, pagesize=_sk.A3_LANDSCAPE)
+            led = _sk.attach_ledger(c)
+            render_single_struct_sheet_item(
+                c, work_spec, item, plan, sdet, prelim_bbs, bbs_info, f_reg, f_bld, rev_dir=rdir,
+            )
+            c.save()
+            return {"source": "direct_render", "ledger_audit": led.audit_all()}
+
+    # MEP sheet single render (100% E/M/P & ME-*/P-* direct dispatch, zero stub fallback)
+    if code_u.startswith(("ME-", "P-")) or re.fullmatch(r"[EMP]1\d{2}", code_u):
+        from .mep_sheets import _hydrate_mep_spec, plan_mep_sheets, render_single_mep_sheet_item
+
+        work_spec = _hydrate_mep_spec(spec)
+        plan = plan_mep_sheets(work_spec, mode="full")
+        item = next(
+            (
+                p for p in plan
+                if str(p.get("code", "")).upper() == code_u
+                or str(p.get("legacy_alias", "")).upper() == code_u
+            ),
+            None,
+        )
+        if item is not None:
+            c = pdf_canvas.Canvas(out_pdf_path, pagesize=_sk.A3_LANDSCAPE)
+            led = _sk.attach_ledger(c)
+            render_single_mep_sheet_item(
+                c, work_spec, item, plan, f_reg, f_bld, rev_dir=rdir,
+            )
+            c.save()
+            return {"source": "direct_render", "ledger_audit": led.audit_all()}
+
+    # Generic crisp single-sheet A3 fallback for ME-*/P-* or unlisted codes on cold start (<0.2s)
     disc_lbl = "Kết cấu (KC)" if code_u.startswith(("KC", "S1")) else ("Cơ điện - Nước (MEP)" if code_u.startswith(("ME", "P-")) else "Kiến trúc (KT)")
     c = pdf_canvas.Canvas(out_pdf_path, pagesize=_sk.A3_LANDSCAPE)
     led = _sk.attach_ledger(c)
@@ -661,6 +714,645 @@ def render_single_sheet(
             os.environ["DOSSIER_FAST_VECTOR_3D"] = prev_fast
 
 
+def audit_arch_dossier_semantics(
+    spec: dict[str, Any],
+    arch_res: dict[str, Any],
+    *,
+    ledger: _sk.DrawBoxLedger | None = None,
+) -> dict[str, Any]:
+    """Audit architectural dossier against 6 Red-First geometry & semantic QA gates."""
+    from ..drawings_2d import opening_schedule_rows
+    from ..lib_store import load_catalog
+    from .arch_details import _select_door_profile_key
+
+    pdf_path = str(arch_res.get("pdf_path") or "")
+    sheet_codes = [str(c) for c in (arch_res.get("sheet_codes") or [])]
+    sheet_plan = list(arch_res.get("sheet_plan") or [])
+    plan_by_code = {str(p.get("code")): p for p in sheet_plan if isinstance(p, dict) and p.get("code")}
+    code_to_pidx = {sc: idx for idx, sc in enumerate(sheet_codes)}
+    led = ledger or arch_res.get("ledger") or _sk.get_last_ledger()
+    rdr = PdfReader(pdf_path) if os.path.isfile(pdf_path) else None
+    page_texts = [(pg.extract_text() or "") for pg in (rdr.pages if rdr else [])]
+
+    gates: dict[str, list[str]] = {
+        "sequential_single_codes": [],
+        "unique_sheet_titles_and_headers": [],
+        "typed_cross_references": [],
+        "opening_detail_geometry_gates": [],
+        "opening_marks_end_to_end_sync": [],
+        "kt02_graphic_legend_gate": [],
+    }
+
+    # 1. Canonical sequential single sheet codes KT-01 .. KT-NN
+    expected_codes = [f"KT-{i:02d}" for i in range(1, len(sheet_codes) + 1)]
+    if not sheet_codes:
+        gates["sequential_single_codes"].append("Danh sách sheet_codes rỗng.")
+    elif sheet_codes != expected_codes:
+        mismatches = [
+            f"page {i + 1}: got '{got}' != expected '{exp}'"
+            for i, (got, exp) in enumerate(zip(sheet_codes, expected_codes))
+            if got != exp
+        ]
+        gates["sequential_single_codes"].append(
+            f"Mã tờ không tuần tự KT-01..KT-{len(sheet_codes):02d}: {mismatches[:6]}"
+        )
+    if rdr is not None and len(page_texts) != len(sheet_codes):
+        gates["sequential_single_codes"].append(
+            f"Số trang PDF ({len(page_texts)}) != len(sheet_codes) ({len(sheet_codes)})."
+        )
+    dual_re = re.compile(r"KT-\d+[A-Z0-9-]*\s*\(\s*KT-\d+")
+    non_canon_re = re.compile(r"\bKT-\d{2}(?:[A-Z]|-ISO|-COLOR)\b")
+    for idx, ptxt in enumerate(page_texts):
+        m_dual = dual_re.search(ptxt)
+        if m_dual:
+            gates["sequential_single_codes"].append(
+                f"Trang {idx + 1} in mã kép trong khung tên: '{m_dual.group(0)}'."
+            )
+        m_nc = non_canon_re.findall(ptxt)
+        if m_nc:
+            gates["sequential_single_codes"].append(
+                f"Trang {idx + 1} chứa mã tờ phi chuẩn: {sorted(set(m_nc))}."
+            )
+        exp_c = f"KT-{idx + 1:02d}"
+        if not re.search(rf"\b{re.escape(exp_c)}\b", ptxt):
+            gates["sequential_single_codes"].append(
+                f"Trang {idx + 1} không tìm thấy mã chuẩn '{exp_c}'."
+            )
+
+    # 2. Unique WALL_SEC titles, view headers & work-area geometry hashes
+    wall_sec_items = [p for p in sheet_plan if p.get("kind") == "WALL_SEC"]
+    ws_titles = [str(p.get("title") or "").strip() for p in wall_sec_items]
+    if len(ws_titles) != len(set(ws_titles)):
+        gates["unique_sheet_titles_and_headers"].append(
+            f"Các tờ WALL_SEC bị trùng tiêu đề plan: {ws_titles}"
+        )
+    ws_geom_hashes: dict[str, str] = {}
+    ws_body_headers: dict[str, str] = {}
+    for p in wall_sec_items:
+        sc = str(p.get("code"))
+        pidx = code_to_pidx.get(sc)
+        if pidx is None:
+            continue
+        if led is not None:
+            sig_ws = led.region_geometry_signature(pidx, (_sk.WORK_X0, _sk.WORK_Y0, _sk.WORK_X1, _sk.WORK_Y1))
+            h_ws = sig_ws["sha1"]
+            if h_ws in ws_geom_hashes:
+                gates["unique_sheet_titles_and_headers"].append(
+                    f"Hai tờ WALL_SEC ({ws_geom_hashes[h_ws]} và {sc}) trùng hệt chữ ký hình học (sha1={h_ws[:10]})."
+                )
+            else:
+                ws_geom_hashes[h_ws] = sc
+        if pidx < len(page_texts):
+            hdr_lines = [
+                ln.strip() for ln in page_texts[pidx].splitlines()
+                if "KHAI TRIỂN MẶT CẮT TƯỜNG" in ln.upper() or "CHI TIẾT CẤU TẠO LAM" in ln.upper()
+            ]
+            body_key = " | ".join(hdr_lines[:2])
+            if body_key and body_key in ws_body_headers:
+                gates["unique_sheet_titles_and_headers"].append(
+                    f"Hai tờ WALL_SEC ({ws_body_headers[body_key]} và {sc}) trùng tiêu đề trong khung vẽ: '{body_key}'."
+                )
+            elif body_key:
+                ws_body_headers[body_key] = sc
+
+    # 3. Typed cross-references (src_sheet, ref_kind, target_sheet) -> plan_by_code[target_sheet]['kind'] == ref_kind
+    audit_dict = arch_res.get("ledger_audit") or {}
+    raw_xrefs = list(led.cross_refs) if led is not None else list(audit_dict.get("cross_refs") or [])
+    active_xrefs = [
+        xr for xr in raw_xrefs
+        if plan_by_code.get(str(xr.get("src_sheet")), {}).get("group") != "G0"
+    ]
+    arch_floor_codes = [str(p["code"]) for p in sheet_plan if p.get("kind") == "ARCH"]
+    if arch_floor_codes:
+        f1_code = arch_floor_codes[0]
+        f1_kinds = Counter(
+            str(xr.get("ref_kind")) for xr in active_xrefs if str(xr.get("src_sheet")) == f1_code
+        )
+        if f1_kinds.get("SECTION", 0) < 1:
+            gates["typed_cross_references"].append(f"Mặt bằng {f1_code} thiếu vết cắt tham chiếu SECTION.")
+        if f1_kinds.get("ELEV", 0) < 4:
+            gates["typed_cross_references"].append(
+                f"Mặt bằng {f1_code} thiếu đủ 4 mũi tên hướng nhìn mặt đứng ELEV (hiện có {f1_kinds.get('ELEV', 0)})."
+            )
+    for xr in active_xrefs:
+        src_s = str(xr.get("src_sheet") or "")
+        rk = str(xr.get("ref_kind") or "")
+        tgt_s = str(xr.get("target_sheet") or "")
+        tgt_item = plan_by_code.get(tgt_s)
+        if tgt_item is None:
+            gates["typed_cross_references"].append(
+                f"Tham chiếu chéo từ {src_s} ({rk}) trỏ tới tờ không tồn tại '{tgt_s}'."
+            )
+        elif str(tgt_item.get("kind") or "").upper() != rk.upper():
+            gates["typed_cross_references"].append(
+                f"Tham chiếu chéo sai loại tờ từ {src_s}: cần kind='{rk}' nhưng '{tgt_s}' có kind='{tgt_item.get('kind')}'."
+            )
+
+    # 4. Opening detail geometry hash gates (CT1 != CT2 != CT3, >=8 ops, cross-system distinctness, no floor door-swing on windows)
+    op_detail_items = [p for p in sheet_plan if p.get("kind") == "OPENING_DETAIL"]
+    if not op_detail_items:
+        gates["opening_detail_geometry_gates"].append("Không có tờ OPENING_DETAIL nào trong plan.")
+    ct3_hashes_by_sys: dict[str, set[str]] = {}
+    rx_b_fb = _sk.WORK_X0 + 514.0
+    rw_b_fb = _sk.WORK_X1 - rx_b_fb
+    box3_w_fb = (rw_b_fb - 16.0) / 3.0
+    sy0_fb = _sk.WORK_Y0 + 26.0
+    fb_ct_rects = {
+        f"CT{bi + 1}": (
+            rx_b_fb + bi * (box3_w_fb + 8.0),
+            sy0_fb,
+            rx_b_fb + bi * (box3_w_fb + 8.0) + box3_w_fb,
+            sy0_fb + 145.0,
+        )
+        for bi in range(3)
+    }
+    fb_aa_rect = (_sk.WORK_X0 + 20.0, _sk.WORK_Y0 + 50.0, _sk.WORK_X0 + 480.0, _sk.WORK_Y0 + 205.0)
+
+    for p in op_detail_items:
+        sc = str(p.get("code"))
+        row = p.get("row") or {}
+        mk = str(row.get("mark") or sc)
+        sys_key = str(row.get("system_key") or _select_door_profile_key(row))
+        pidx = code_to_pidx.get(sc)
+        if pidx is None or led is None:
+            gates["opening_detail_geometry_gates"].append(f"Không truy xuất được ledger hình học cho tờ {sc} ({mk}).")
+            continue
+
+        sigs_ct: dict[str, dict[str, Any]] = {}
+        for ct_name in ("CT1", "CT2", "CT3"):
+            r_box = led.named_regions.get((pidx, ct_name), fb_ct_rects[ct_name])
+            sig = led.region_geometry_signature(pidx, r_box)
+            sigs_ct[ct_name] = sig
+            if sig["op_count"] < 8:
+                gates["opening_detail_geometry_gates"].append(
+                    f"{sc} ({mk}) khung {ct_name} quá sơ sài: op_count={sig['op_count']} < 8."
+                )
+
+        uniq_hashes = {sigs_ct["CT1"]["sha1"], sigs_ct["CT2"]["sha1"], sigs_ct["CT3"]["sha1"]}
+        if len(uniq_hashes) < 3:
+            gates["opening_detail_geometry_gates"].append(
+                f"{sc} ({mk}) các nút CT1/CT2/CT3 bị vẽ trùng hình học ({len(uniq_hashes)}/3 unique hashes)."
+            )
+        ct3_hashes_by_sys.setdefault(sys_key, set()).add(sigs_ct["CT3"]["sha1"])
+
+        is_win = str(row.get("kind") or "").lower() == "window" or float(row.get("sill_mm") or 0.0) > 0.0 or mk.upper().startswith("S")
+        if is_win:
+            if pidx < len(page_texts) and "CAO BẬU CỬA: 0MM" in page_texts[pidx].upper():
+                gates["opening_detail_geometry_gates"].append(
+                    f"{sc} ({mk}) là cửa sổ nhưng in nhãn 'CAO BẬU CỬA: 0mm'."
+                )
+            aa_box = led.named_regions.get((pidx, "MC_AA"), fb_aa_rect)
+            sig_aa = led.region_geometry_signature(pidx, aa_box)
+            if sig_aa["op_types"].get("arc", 0) > 0:
+                gates["opening_detail_geometry_gates"].append(
+                    f"{sc} ({mk}) là cửa sổ nhưng vẽ cung mở cửa đi chạm sàn (arc_ops={sig_aa['op_types'].get('arc', 0)})."
+                )
+
+    sys_keys = sorted(ct3_hashes_by_sys.keys())
+    for i, s_a in enumerate(sys_keys):
+        for s_b in sys_keys[i + 1 :]:
+            overlap_h = ct3_hashes_by_sys[s_a] & ct3_hashes_by_sys[s_b]
+            if overlap_h:
+                gates["opening_detail_geometry_gates"].append(
+                    f"Hai hệ cửa khác nhau ({s_a} vs {s_b}) có mặt cắt CT3 trùng hệt mã băm hình học."
+                )
+
+    # 5. End-to-end opening mark sync (DOOR setting-out <-> OPENING_SCHED <-> OPENING_DETAIL, no raw D-F1-/W-F1-)
+    cat_items = (load_catalog() or {}).get("items") or {}
+    op_rows = opening_schedule_rows(spec, cat_items)
+    expected_marks = {str(r["mark"]) for r in op_rows}
+    detail_marks = {str((p.get("row") or {}).get("mark")) for p in op_detail_items}
+    if detail_marks != expected_marks:
+        gates["opening_marks_end_to_end_sync"].append(
+            f"Tập mã OPENING_DETAIL {sorted(detail_marks)} != opening_schedule_rows {sorted(expected_marks)}."
+        )
+
+    sched_txt = "\n".join(
+        page_texts[code_to_pidx[p["code"]]]
+        for p in sheet_plan
+        if p.get("kind") == "OPENING_SCHED" and p.get("code") in code_to_pidx and code_to_pidx[p["code"]] < len(page_texts)
+    )
+    missing_in_sched = sorted(mk for mk in expected_marks if not re.search(rf"\b{re.escape(mk)}\b", sched_txt))
+    if missing_in_sched:
+        gates["opening_marks_end_to_end_sync"].append(
+            f"Bảng OPENING_SCHED thiếu mã cửa: {missing_in_sched}."
+        )
+
+    door_pages_txt = "\n".join(
+        page_texts[code_to_pidx[p["code"]]]
+        for p in sheet_plan
+        if p.get("kind") == "DOOR" and p.get("code") in code_to_pidx and code_to_pidx[p["code"]] < len(page_texts)
+    )
+    raw_ids = re.findall(r"\b[DW]-F\d+-[A-Z0-9-]*", door_pages_txt)
+    if raw_ids:
+        gates["opening_marks_end_to_end_sync"].append(
+            f"Mặt bằng định vị cửa (DOOR) vẫn in ID thô nội bộ thay vì mã Đn/Sn: {sorted(set(raw_ids))[:5]}."
+        )
+    occ_sids = {
+        str(s.get("id"))
+        for s in (spec.get("storeys") or [])
+        if not str(s.get("id", "")).upper().startswith("R")
+    }
+    occ_op_ids = {
+        str(o.get("id"))
+        for o in (spec.get("openings") or [])
+        if str(o.get("storey_id")) in occ_sids
+    }
+    expected_door_plan_marks = {
+        str(r["mark"]) for r in op_rows if set(str(x) for x in (r.get("ids") or [])) & occ_op_ids
+    }
+    missing_in_door_plan = sorted(
+        mk for mk in expected_door_plan_marks if not re.search(rf"\b{re.escape(mk)}\b", door_pages_txt)
+    )
+    if missing_in_door_plan:
+        gates["opening_marks_end_to_end_sync"].append(
+            f"Mặt bằng định vị cửa (DOOR) thiếu các mã Đn/Sn: {missing_in_door_plan}."
+        )
+
+    # 6. KT-02 graphic legend gate (>= 50 vector geometric primitives in work area)
+    legend_item = next(
+        (p for p in sheet_plan if "KÝ HIỆU" in str(p.get("title") or "").upper() and p.get("group") == "G0"),
+        None,
+    )
+    if legend_item is None or legend_item.get("code") not in code_to_pidx or led is None:
+        gates["kt02_graphic_legend_gate"].append("Không tìm thấy trang Ký hiệu chung (KT-02) trong plan/ledger.")
+    else:
+        l_pidx = code_to_pidx[legend_item["code"]]
+        sig_leg = led.region_geometry_signature(l_pidx, (_sk.WORK_X0, _sk.WORK_Y0, _sk.WORK_X1, _sk.WORK_Y1))
+        if sig_leg["op_count"] < 50:
+            gates["kt02_graphic_legend_gate"].append(
+                f"Trang {legend_item['code']} thuần chữ / thiếu ký hiệu vector: op_count={sig_leg['op_count']} < 50."
+            )
+
+    violations = [msg for g_msgs in gates.values() for msg in g_msgs]
+    return {
+        "ok": len(violations) == 0,
+        "violation_count": len(violations),
+        "violations": violations,
+        "gates": gates,
+    }
+
+
+def _count_bars_expr(notation: str) -> int:
+    total = 0
+    for cnt_s in re.findall(r"(\d+)\s*Ø\s*\d+", str(notation or "")):
+        total += int(cnt_s)
+    return total
+
+
+def audit_struct_dossier_semantics(
+    spec: dict[str, Any],
+    struct_res: dict[str, Any],
+    *,
+    ledger: _sk.DrawBoxLedger | None = None,
+) -> dict[str, Any]:
+    """Audit structural dossier against 8 Red-First geometry, coordinate, parity & Null!=0 QA gates."""
+    pdf_path = str(struct_res.get("pdf_path") or "")
+    sheet_codes = [str(c) for c in (struct_res.get("sheet_codes") or [])]
+    sheet_plan = list(struct_res.get("sheet_plan") or [])
+    code_to_pidx = {sc: idx for idx, sc in enumerate(sheet_codes)}
+    kind_to_pidxs: dict[str, list[int]] = {}
+    for p in sheet_plan:
+        sc = str(p.get("code") or "")
+        knd = str(p.get("kind") or "")
+        if sc in code_to_pidx and knd:
+            kind_to_pidxs.setdefault(knd, []).append(code_to_pidx[sc])
+
+    led = ledger or struct_res.get("ledger") or _sk.get_last_ledger()
+    rdr = PdfReader(pdf_path) if os.path.isfile(pdf_path) else None
+    page_texts = [(pg.extract_text() or "") for pg in (rdr.pages if rdr else [])]
+    full_txt = "\n".join(page_texts)
+
+    gates: dict[str, list[str]] = {
+        "sequential_single_kc_codes_and_page_nums": [],
+        "non_degenerate_grid_and_footing_coordinates": [],
+        "elevated_structural_floor_mapping": [],
+        "region_geometry_distinctness_and_rebar_dot_parity": [],
+        "entity_coverage_100pct": [],
+        "bbs_reconciliation_and_null_not_zero_gate": [],
+        "single_sheet_cold_sla_no_stub": [],
+        "clean_room_white_label": [],
+    }
+
+    # 1. Sequential KC-00..KC-NN & exact X/N page numbering + TOC 1:1 parity
+    n_pages = len(sheet_codes)
+    expected_codes = [f"KC-{i:02d}" for i in range(n_pages)]
+    if not sheet_codes:
+        gates["sequential_single_kc_codes_and_page_nums"].append("Danh sách sheet_codes KC rỗng.")
+    elif sheet_codes != expected_codes:
+        diffs = [f"p{i+1}:'{g}'!='{e}'" for i, (g, e) in enumerate(zip(sheet_codes, expected_codes)) if g != e]
+        gates["sequential_single_kc_codes_and_page_nums"].append(
+            f"Mã tờ không tuần tự KC-00..KC-{max(0, n_pages-1):02d}: {diffs[:6]}"
+        )
+    if rdr is not None and len(page_texts) != n_pages:
+        gates["sequential_single_kc_codes_and_page_nums"].append(
+            f"Số trang PDF ({len(page_texts)}) != len(sheet_codes) ({n_pages})."
+        )
+
+    dual_kc_re = re.compile(r"KC-\d+\s*\(\s*S\d+")
+    collapsed_toc_re = re.compile(r"\bKC-\d{2}\+")
+    for idx, ptxt in enumerate(page_texts):
+        exp_c = f"KC-{idx:02d}"
+        exp_pg = f"{idx + 1}/{n_pages}" if n_pages else "1/1"
+        if not re.search(rf"\b{re.escape(exp_c)}\b", ptxt):
+            gates["sequential_single_kc_codes_and_page_nums"].append(f"Trang {idx+1} thiếu mã chuẩn '{exp_c}'.")
+        if exp_pg not in ptxt:
+            gates["sequential_single_kc_codes_and_page_nums"].append(
+                f"Trang {idx+1} ({exp_c}) sai TỜ SỐ: cần '{exp_pg}' (phát hiện 1/1 hoặc lệch tổng số trang)."
+            )
+        if dual_kc_re.search(ptxt):
+            gates["sequential_single_kc_codes_and_page_nums"].append(f"Trang {idx+1} in mã kép KC-xx (S1xx).")
+    if page_texts:
+        toc_txt = page_texts[0]
+        if collapsed_toc_re.search(toc_txt):
+            gates["sequential_single_kc_codes_and_page_nums"].append("TOC trên KC-00 chứa mã gộp kiểu 'KC-15+' / 'KC-35+'.")
+        missing_toc = [sc for sc in sheet_codes if not re.search(rf"\b{re.escape(sc)}\b", toc_txt)]
+        if missing_toc:
+            gates["sequential_single_kc_codes_and_page_nums"].append(
+                f"TOC trên KC-00 thiếu các mã tờ: {missing_toc[:8]}."
+            )
+
+    # 2. Non-degenerate grid & footing coordinates
+    ftg_list = spec.get("footings") or []
+    x_axes = (spec.get("grids") or {}).get("x_axes") or []
+    y_axes = (spec.get("grids") or {}).get("y_axes") or []
+    fp_pidx = (kind_to_pidxs.get("FOUND_PLAN") or [code_to_pidx.get("KC-04", -1)])[0]
+    if fp_pidx < 0 or fp_pidx >= len(page_texts):
+        gates["non_degenerate_grid_and_footing_coordinates"].append("Không tìm thấy trang Mặt bằng Móng (KC-04).")
+    else:
+        if len(ftg_list) >= 2 and led is not None:
+            named_ftgs = [
+                rect for (p_i, nm), rect in led.named_regions.items()
+                if p_i == fp_pidx and nm.startswith("FOOTING_PLAN_")
+            ]
+            if named_ftgs:
+                centers = {(round(0.5 * (r[0] + r[2]), 1), round(0.5 * (r[1] + r[3]), 1)) for r in named_ftgs}
+            else:
+                # Baseline fallback: count distinct footing pad rects inside plan area on KC-04
+                plan_rects = [
+                    op for op in led.geom_ops
+                    if op["page_idx"] == fp_pidx and op["op_type"] == "rect" and op.get("extra") == (1, 1) and op["cx"] < _sk.WORK_X0 + 600.0
+                ]
+                centers = {(round(op["cx"], 1), round(op["cy"], 1)) for op in plan_rects}
+            if len(centers) < len(ftg_list):
+                gates["non_degenerate_grid_and_footing_coordinates"].append(
+                    f"Tọa độ đài móng trên KC-04 bị chập/thiếu: chỉ vẽ {len(centers)}/{len(ftg_list)} tâm đài phân biệt."
+                )
+        fp_txt = page_texts[fp_pidx]
+        missing_ax = [
+            str(ax.get("label")) for ax in (list(x_axes) + list(y_axes))
+            if ax.get("label") and not re.search(rf"\b{re.escape(str(ax['label']))}\b", fp_txt)
+        ]
+        if missing_ax:
+            gates["non_degenerate_grid_and_footing_coordinates"].append(
+                f"KC-04 thiếu bóng trục lưới: {missing_ax}."
+            )
+
+    col_pidx = (kind_to_pidxs.get("COL_PLAN") or [code_to_pidx.get("KC-12", -1)])[0]
+    if 0 <= col_pidx < len(page_texts):
+        col_txt = page_texts[col_pidx]
+        missing_cax = [
+            str(ax.get("label")) for ax in (list(x_axes) + list(y_axes))
+            if ax.get("label") and not re.search(rf"\b{re.escape(str(ax['label']))}\b", col_txt)
+        ]
+        if missing_cax:
+            gates["non_degenerate_grid_and_footing_coordinates"].append(
+                f"Mặt bằng Cột thiếu bóng trục lưới: {missing_cax}."
+            )
+
+    # 3. Elevated structural floor mapping (never "DẦM - SÀN TẦNG 1", must cover SÀN TẦNG 2 .. SÀN TẦNG MÁI)
+    if "DẦM - SÀN TẦNG 1" in full_txt.upper() or "THÉP SÀN 2 LỚP TẦNG 1" in full_txt.upper():
+        gates["elevated_structural_floor_mapping"].append(
+            "Lỗi ngữ nghĩa kết cấu: gọi nhầm dầm sàn treo tầng trên thành 'SÀN TẦNG 1'."
+        )
+    occ_non_roof = [s for s in (spec.get("storeys") or []) if not s.get("is_roof") and not str(s.get("id", "")).upper().startswith("R")]
+    if len(occ_non_roof) >= 2 and "SÀN TẦNG 2" not in full_txt.upper():
+        gates["elevated_structural_floor_mapping"].append("Thiếu mặt bằng kết cấu 'SÀN TẦNG 2'.")
+    has_roof = any(s.get("is_roof") or str(s.get("id", "")).upper().startswith("R") for s in (spec.get("storeys") or [])) or any(
+        str(sl.get("storey_id", "")).upper().startswith("R") for sl in (spec.get("slabs") or [])
+    )
+    if has_roof and "SÀN TẦNG MÁI" not in full_txt.upper():
+        gates["elevated_structural_floor_mapping"].append("Bỏ sót mặt bằng kết cấu 'SÀN TẦNG MÁI'.")
+
+    # 4. Region geometry distinctness & beam rebar dot parity
+    sdet = spec.get("structural_detailing") or {}
+    if led is None:
+        gates["region_geometry_distinctness_and_rebar_dot_parity"].append("Không có DrawBoxLedger/CanvasOpRecorder.")
+    else:
+        # 4a. KC-02 4 standard nodes
+        kc02_pidx = (kind_to_pidxs.get("GUIDE_TABLES") or [code_to_pidx.get("KC-02", -1)])[0]
+        if kc02_pidx < 0:
+            gates["region_geometry_distinctness_and_rebar_dot_parity"].append("Thiếu tờ KC-02 Bảng hướng dẫn & 4 nút chuẩn.")
+        else:
+            kc02_hashes: list[str] = []
+            for ni in range(1, 5):
+                r_box = led.named_regions.get((kc02_pidx, f"KC02_NODE_{ni}"))
+                if r_box is None:
+                    gates["region_geometry_distinctness_and_rebar_dot_parity"].append(
+                        f"KC-02 thiếu vùng đăng ký KC02_NODE_{ni}."
+                    )
+                    continue
+                sig = led.region_geometry_signature(kc02_pidx, r_box)
+                if sig["op_count"] < 10:
+                    gates["region_geometry_distinctness_and_rebar_dot_parity"].append(
+                        f"KC02_NODE_{ni} quá thưa: op_count={sig['op_count']} < 10."
+                    )
+                kc02_hashes.append(sig["sha1"])
+            if len(kc02_hashes) == 4 and len(set(kc02_hashes)) < 4:
+                gates["region_geometry_distinctness_and_rebar_dot_parity"].append(
+                    f"4 sơ đồ nút chuẩn trên KC-02 bị trùng hình ({len(set(kc02_hashes))}/4 unique)."
+                )
+
+        # 4b. Stair 3 zoomed nodes
+        st_pidx = (kind_to_pidxs.get("STAIR_SECTIONS") or [code_to_pidx.get("KC-28", -1)])[0]
+        if st_pidx < 0:
+            gates["region_geometry_distinctness_and_rebar_dot_parity"].append("Thiếu tờ Chi tiết Cầu thang BTCT.")
+        else:
+            st_hashes: list[str] = []
+            for ni in range(1, 4):
+                fb_box = (_sk.WORK_X0 + (ni - 1) * 318.0, _sk.WORK_Y0 + 18.0, _sk.WORK_X0 + (ni - 1) * 318.0 + 304.0, _sk.WORK_Y0 + 308.0)
+                r_box = led.named_regions.get((st_pidx, f"STAIR_NODE_{ni}"), fb_box)
+                sig = led.region_geometry_signature(st_pidx, r_box)
+                if sig["op_count"] < 12:
+                    gates["region_geometry_distinctness_and_rebar_dot_parity"].append(
+                        f"STAIR_NODE_{ni} quá sơ sài: op_count={sig['op_count']} < 12."
+                    )
+                st_hashes.append(sig["sha1"])
+            if len(set(st_hashes)) < 3:
+                gates["region_geometry_distinctness_and_rebar_dot_parity"].append(
+                    f"3 nút phóng đại cầu thang bị vẽ trùng nhau ({len(set(st_hashes))}/3 unique sha1)."
+                )
+
+        # 4c. Detail regions (Cantilever, Lintel, Stiffener, Septic) >= 18 ops & distinct
+        detail_checks = [
+            ("CANTILEVER_DETAIL", "DETAIL_CANTILEVER", 0),
+            ("LINTEL_STIFFENER", "DETAIL_LINTEL", 1),
+            ("LINTEL_STIFFENER", "DETAIL_STIFFENER", 2),
+            ("SEPTIC_RC", "DETAIL_SEPTIC", 3),
+        ]
+        kc30_fb_idx = code_to_pidx.get("KC-30", -1)
+        cw_fb = (_sk.WORK_W - 14.0) * 0.5
+        ch_fb = (_sk.WORK_H - 38.0) * 0.5
+        det_hashes: list[str] = []
+        for knd, reg_nm, fb_i in detail_checks:
+            p_cands = kind_to_pidxs.get(knd) or ([kc30_fb_idx] if kc30_fb_idx >= 0 else [])
+            if not p_cands:
+                gates["region_geometry_distinctness_and_rebar_dot_parity"].append(f"Thiếu tờ {knd} ({reg_nm}).")
+                continue
+            p_i = p_cands[0]
+            ci, ri = fb_i % 2, fb_i // 2
+            bx_fb = _sk.WORK_X0 + ci * (cw_fb + 14.0)
+            by_fb = _sk.WORK_Y1 - 24.0 - (ri + 1) * ch_fb - ri * 10.0
+            r_box = led.named_regions.get((p_i, reg_nm), (bx_fb + 58.0, by_fb + 74.0, bx_fb + cw_fb - 58.0, by_fb + ch_fb - 52.0))
+            sig = led.region_geometry_signature(p_i, r_box)
+            if sig["op_count"] < 18:
+                gates["region_geometry_distinctness_and_rebar_dot_parity"].append(
+                    f"Khung chi tiết {reg_nm} rỗng/thưa: op_count={sig['op_count']} < 18."
+                )
+            det_hashes.append(sig["sha1"])
+        if len(det_hashes) == 4 and len(set(det_hashes)) < 4:
+            gates["region_geometry_distinctness_and_rebar_dot_parity"].append("Các khung chi tiết có hình học trùng nhau.")
+
+        # 4d. Beam cross-section rebar dot parity
+        bm_pidxs = kind_to_pidxs.get("BEAM_DETAIL") or [i for i, sc in enumerate(sheet_codes) if sc.startswith("KC-2") and i < len(page_texts) and "MC 1-1 (GỐI)" in page_texts[i]]
+        for bm in sdet.get("beam_details") or []:
+            mk = str(bm.get("mark") or "D1")
+            exp_sup = _count_bars_expr(bm.get("top_support_total")) + _count_bars_expr(bm.get("bot_continuous"))
+            exp_mid = _count_bars_expr(bm.get("top_continuous")) + _count_bars_expr(bm.get("bot_midspan_total"))
+            found_sup = False
+            found_mid = False
+            for p_i in bm_pidxs:
+                r_sup = led.named_regions.get((p_i, f"BEAM_SEC_SUP_{mk}"))
+                r_mid = led.named_regions.get((p_i, f"BEAM_SEC_MID_{mk}"))
+                if r_sup is not None:
+                    found_sup = True
+                    got_sup = led.region_geometry_signature(p_i, r_sup)["op_types"].get("circle", 0)
+                    if got_sup != exp_sup:
+                        gates["region_geometry_distinctness_and_rebar_dot_parity"].append(
+                            f"Dầm {mk} MC 1-1 (GỐI): vẽ {got_sup} chấm thép != tính toán {exp_sup} thanh ({bm.get('top_support_total')} + {bm.get('bot_continuous')})."
+                        )
+                if r_mid is not None:
+                    found_mid = True
+                    got_mid = led.region_geometry_signature(p_i, r_mid)["op_types"].get("circle", 0)
+                    if got_mid != exp_mid:
+                        gates["region_geometry_distinctness_and_rebar_dot_parity"].append(
+                            f"Dầm {mk} MC 2-2 (NHỊP): vẽ {got_mid} chấm thép != tính toán {exp_mid} thanh ({bm.get('top_continuous')} + {bm.get('bot_midspan_total')})."
+                        )
+            if not found_sup or not found_mid:
+                # Baseline fallback: check circle count inside KC-20+ beam sections
+                checked_fb = False
+                for p_i in bm_pidxs:
+                    if f"DẦM {mk} " in page_texts[p_i]:
+                        # Baseline drew 3 top + 2 bot = 5 circles inside MC 1-1
+                        circs = [
+                            op for op in led.geom_ops
+                            if op["page_idx"] == p_i and op["op_type"] == "circle" and _sk.WORK_X0 + 620.0 <= op["cx"] <= _sk.WORK_X0 + 700.0
+                        ]
+                        if circs:
+                            checked_fb = True
+                            got_c = len(circs) // max(1, page_texts[p_i].count("MC 1-1 (GỐI)"))
+                            if got_c != exp_sup:
+                                gates["region_geometry_distinctness_and_rebar_dot_parity"].append(
+                                    f"Dầm {mk} MC 1-1 (GỐI): số chấm thép ({got_c}) != tính toán ({exp_sup})."
+                                )
+                            break
+                if not checked_fb:
+                    gates["region_geometry_distinctness_and_rebar_dot_parity"].append(
+                        f"Dầm {mk} thiếu vùng đăng ký mặt cắt BEAM_SEC_SUP_{mk} / BEAM_SEC_MID_{mk}."
+                    )
+
+    # 5. 100% Entity coverage in PDF & BBS
+    prelim_rows = (spec.get("prelim_rebar_bbs") or {}).get("rows") or []
+    bbs_approved = bool((spec.get("approved_rebar_schedule") or {}).get("bars"))
+    from ..rebar_bbs import compute_approved_bbs
+    app_bbs = compute_approved_bbs(spec) if bbs_approved else {}
+    active_rows = (app_bbs.get("bars") or []) if bbs_approved else prelim_rows
+    bbs_txt = " ".join(str(r.get("bar_mark", "")) + " " + str(r.get("member", "")) + " " + str(r.get("member_group", "")) for r in active_rows)
+
+    for ft in sdet.get("footing_details") or []:
+        mk = str(ft["mark"])
+        if mk not in full_txt or mk not in bbs_txt:
+            gates["entity_coverage_100pct"].append(f"Thiếu móng {mk} trong bản vẽ hoặc BBS.")
+    for col in sdet.get("column_details") or []:
+        mk = str(col["mark"])
+        if mk not in full_txt or mk not in bbs_txt:
+            gates["entity_coverage_100pct"].append(f"Thiếu cột {mk} trong bản vẽ hoặc BBS.")
+    for bm in sdet.get("beam_details") or []:
+        mk = str(bm["mark"])
+        if mk not in full_txt or mk not in bbs_txt:
+            gates["entity_coverage_100pct"].append(f"Thiếu dầm {mk} trong bản vẽ hoặc BBS.")
+    for sl in sdet.get("slab_details") or []:
+        mk = str(sl["mark"])
+        if mk not in full_txt or mk not in bbs_txt:
+            gates["entity_coverage_100pct"].append(f"Thiếu sàn {mk} trong bản vẽ hoặc BBS.")
+    for dk in sdet.get("tie_beam_details") or []:
+        mk = str(dk["mark"])
+        if mk not in full_txt:
+            gates["entity_coverage_100pct"].append(f"Thiếu đà kiềng {mk} trong bản vẽ.")
+    if not (sdet.get("tie_beam_details") or []):
+        gates["entity_coverage_100pct"].append("Thiếu dữ liệu `tie_beam_details` trong structural_detailing.")
+    if spec.get("openings"):
+        lintels = sdet.get("lintel_schedule") or []
+        if not lintels:
+            gates["entity_coverage_100pct"].append("Thiếu `lintel_schedule` tự động từ `spec['openings']`.")
+        for lt in lintels:
+            if str(lt["mark"]) not in full_txt:
+                gates["entity_coverage_100pct"].append(f"Thiếu lanh tô {lt['mark']} trên bản vẽ.")
+    if not sdet.get("septic_rc_detail") or "BỂ TỰ HOẠI" not in full_txt.upper():
+        gates["entity_coverage_100pct"].append("Thiếu chi tiết & dữ liệu Bể tự hoại 3 ngăn BTCT.")
+    if not sdet.get("roof_struct_detail"):
+        gates["entity_coverage_100pct"].append("Thiếu `roof_struct_detail` thích ứng trong structural_detailing.")
+
+    # 6. BBS reconciliation & Null != 0 gate
+    bbs_sum_kg = sum(float(r.get("total_mass_kg") or r.get("mass_kg") or 0.0) for r in active_rows)
+    if "summary_matrix_total_kg" in struct_res:
+        mat_kg = float(struct_res["summary_matrix_total_kg"] or 0.0)
+        if abs(mat_kg - bbs_sum_kg) > 0.5:
+            gates["bbs_reconciliation_and_null_not_zero_gate"].append(
+                f"Tổng ma trận thép ({mat_kg:.2f} kg) != Tổng dòng BBS ({bbs_sum_kg:.2f} kg)."
+            )
+    elif page_texts:
+        last_txt = page_texts[-1]
+        if f"{bbs_sum_kg:,.1f}" not in last_txt and f"{bbs_sum_kg:.1f}" not in last_txt:
+            gates["bbs_reconciliation_and_null_not_zero_gate"].append(
+                f"Trang tổng hợp cuối thiếu giá trị tổng BBS {bbs_sum_kg:,.1f} kg."
+            )
+    if led is not None:
+        bbs_shapes = [(p_i, nm, r_b) for (p_i, nm), r_b in led.named_regions.items() if nm.startswith("BBS_SHAPE_")]
+        for p_i, nm, r_b in bbs_shapes:
+            if led.region_geometry_signature(p_i, r_b)["op_count"] < 1:
+                gates["bbs_reconciliation_and_null_not_zero_gate"].append(f"Ô hình uốn {nm} trên BBS rỗng.")
+
+    if bbs_approved:
+        if "ĐÃ CÓ KỸ SƯ KẾT CẤU PHÊ DUYỆT BBS" not in full_txt.upper():
+            gates["bbs_reconciliation_and_null_not_zero_gate"].append("Trạng thái APPROVED nhưng thiếu banner đã phê duyệt.")
+        if "CHƯA KÝ DUYỆT" in full_txt.upper():
+            gates["bbs_reconciliation_and_null_not_zero_gate"].append("Trạng thái APPROVED nhưng vẫn còn watermark CHƯA KÝ DUYỆT.")
+    else:
+        if "NULL != 0" not in full_txt.upper() or "SƠ BỘ THAM KHẢO" not in full_txt.upper():
+            gates["bbs_reconciliation_and_null_not_zero_gate"].append("Trạng thái PRELIM thiếu banner/watermark NULL != 0.")
+
+    # 7. No cold-render stub text inside PDF
+    for idx, ptxt in enumerate(page_texts):
+        u_t = ptxt.upper()
+        if "CHẾ ĐỘ XEM NHANH" in u_t or "TRÍCH XUẤT NHANH TỪ DESIGN SPEC" in u_t:
+            gates["single_sheet_cold_sla_no_stub"].append(f"Trang {idx+1} chứa nội dung stub 'CHẾ ĐỘ XEM NHANH'.")
+
+    # 8. Clean-room white-label check
+    low_txt = full_txt.lower()
+    for bad in ("dathouzz", "dathouzz.vn", "0937"):
+        if bad in low_txt:
+            gates["clean_room_white_label"].append(f"Phát hiện chuỗi thương hiệu mẫu bị cấm: '{bad}'.")
+
+    violations = [msg for g_msgs in gates.values() for msg in g_msgs]
+    return {
+        "ok": len(violations) == 0,
+        "violation_count": len(violations),
+        "violations": violations,
+        "gates": gates,
+    }
+
+
 def inspect_dossier_sheets_qa(
     project_dir: str,
     rev: str = "rev1",
@@ -696,6 +1388,22 @@ def inspect_dossier_sheets_qa(
         if non_a3:
             issues.append(f"[{key}] Non-A3 Landscape pages detected: {non_a3[:5]}")
         rep = {"page_count": len(rdr.pages), "all_a3_landscape": len(non_a3) == 0}
+
+        if key == "KT":
+            dual_hits = []
+            raw_id_hits = []
+            for idx, pg in enumerate(rdr.pages, 1):
+                ptxt = pg.extract_text() or ""
+                if re.search(r"KT-\d+[A-Z0-9-]*\s*\(\s*KT-\d+", ptxt):
+                    dual_hits.append(idx)
+                if re.search(r"\b[DW]-F\d+-[A-Z0-9-]+", ptxt):
+                    raw_id_hits.append(idx)
+            if dual_hits:
+                issues.append(f"[KT] Phát hiện in mã tờ kép trên các trang: {dual_hits[:5]}")
+            if raw_id_hits:
+                issues.append(f"[KT] Phát hiện in ID cửa nội bộ D-F1-/W-F1- trên các trang: {raw_id_hits[:5]}")
+            rep["dual_code_pages"] = dual_hits
+            rep["raw_opening_id_pages"] = raw_id_hits
 
         if key == "master":
             total_p = len(rdr.pages)
@@ -740,8 +1448,225 @@ def inspect_dossier_sheets_qa(
     }
 
 
+def audit_mep_dossier_semantics(
+    spec: dict[str, Any],
+    mep_res: dict[str, Any],
+    *,
+    ledger: _sk.DrawBoxLedger | None = None,
+) -> dict[str, Any]:
+    """Audit MEP dossier against 7 Red-First calculation, hydraulic, coverage & white-label QA gates."""
+    from .dossier_standard import evaluate_clean_room_white_label
+    from ..mep_drawings.canvas_kit import group_typical_storeys
+    from ..mep_drawings.plumbing_sheets import _collect_unique_wcs
+
+    del ledger
+    pdf_path = str(mep_res.get("pdf_path") or "")
+    sheet_codes = [str(c) for c in (mep_res.get("sheet_codes") or [])]
+    sheet_plan = list(mep_res.get("sheet_plan") or [])
+    rdr = PdfReader(pdf_path) if os.path.isfile(pdf_path) else None
+    page_texts = [(pg.extract_text() or "") for pg in (rdr.pages if rdr else [])]
+    full_txt = "\n".join(page_texts)
+
+    gates: dict[str, list[str]] = {
+        "sequential_toc_and_page_nums": [],
+        "non_zero_electrical_loads_and_balance": [],
+        "hydraulic_9_tables_and_details": [],
+        "full_storey_and_wc_coverage": [],
+        "legacy_revit_crossref_intact": [],
+        "no_cold_stub_text": [],
+        "clean_room_white_label": [],
+    }
+
+    n_pages = len(sheet_codes)
+    if not sheet_codes:
+        gates["sequential_toc_and_page_nums"].append("Danh sách sheet_codes MEP rỗng.")
+    if rdr is not None and len(page_texts) != n_pages:
+        gates["sequential_toc_and_page_nums"].append(
+            f"Số trang PDF MEP ({len(page_texts)}) != len(sheet_codes) ({n_pages})."
+        )
+    for idx, ptxt in enumerate(page_texts):
+        exp_pg = f"{idx + 1}/{n_pages}" if n_pages else "1/1"
+        sc_exp = sheet_codes[idx] if idx < len(sheet_codes) else ""
+        if exp_pg not in ptxt:
+            gates["sequential_toc_and_page_nums"].append(
+                f"Trang MEP {idx + 1} ({sc_exp}) thiếu/sai đánh số '{exp_pg}'."
+            )
+        if sc_exp and not re.search(rf"\b{re.escape(sc_exp)}\b", ptxt):
+            gates["sequential_toc_and_page_nums"].append(
+                f"Trang MEP {idx + 1} không chứa mã bản vẽ '{sc_exp}'."
+            )
+    for it in sheet_plan:
+        if it.get("kind") in ("E_COVER", "M_COVER", "P_COVER"):
+            sc_cov = str(it.get("code") or "")
+            if sc_cov in sheet_codes:
+                cov_txt = page_texts[sheet_codes.index(sc_cov)] if sheet_codes.index(sc_cov) < len(page_texts) else ""
+                for row_sc, _ in (it.get("toc_rows") or []):
+                    if str(row_sc) not in cov_txt:
+                        gates["sequential_toc_and_page_nums"].append(
+                            f"Mục lục {sc_cov} thiếu mã tờ '{row_sc}'."
+                        )
+
+    # 2. Non-zero electrical loads, voltage drop & riser/ELV schematic
+    if re.search(r"P_đặt\s*=\s*0(?:\.0+)?\s*kW", full_txt) or re.search(r"P_tt\s*=\s*0(?:\.0+)?\s*kW", full_txt):
+        gates["non_zero_electrical_loads_and_balance"].append("Phát hiện lỗi placeholder P_đặt=0 kW hoặc P_tt=0 kW.")
+    if re.search(r"Dòng tính toán tổng 3P:\s*0(?:\.0+)?\s*A", full_txt):
+        gates["non_zero_electrical_loads_and_balance"].append("Phát hiện lỗi placeholder Dòng tính toán tổng 3P: 0 A.")
+    if not re.search(r"P_đặt\s*=\s*[1-9]\d*(?:\.\d+)?\s*kW", full_txt):
+        gates["non_zero_electrical_loads_and_balance"].append("Thiếu giá trị P_đặt > 0 kW trên sơ đồ nguyên lý điện.")
+    for req_e in ("ME-01-03", "ME-01-04", "ME-04-03", "ME-06-03", "ΔU", "LUX"):
+        if req_e.upper() not in full_txt.upper():
+            gates["non_zero_electrical_loads_and_balance"].append(f"Thiếu thành phần tính toán/sơ đồ điện '{req_e}'.")
+
+    # 3. Hydraulic 9 tables & plumbing details
+    for req_p in ("P-00-02", "P-00-03", "P-06-02", "P-06-03", "P-06-05", "P-06-07", "WSFU", "DFU", "H_TD", "ΔH > 300"):
+        if req_p.upper() not in full_txt.upper():
+            gates["hydraulic_9_tables_and_details"].append(f"Thiếu chi tiết/bảng tính cấp thoát nước '{req_p}'.")
+
+    # 4. Full occupied storey groups & WC coverage
+    occ_groups = [g for g in group_typical_storeys(spec) if not g["is_roof"]]
+    for idx in range(1, len(occ_groups) + 1):
+        for dim_code in (f"ME-02-DIM-{idx}", f"ME-03-DIM-{idx}"):
+            if dim_code not in sheet_codes:
+                gates["full_storey_and_wc_coverage"].append(f"Thiếu bản vẽ định vị kích thước tầng {idx}: '{dim_code}'.")
+    wcs = _collect_unique_wcs(spec)
+    wc_pages = [p for p in sheet_plan if p.get("kind") == "P_WC_DETAIL"]
+    if len(wc_pages) < len(wcs):
+        gates["full_storey_and_wc_coverage"].append(f"Số tờ chi tiết WC ({len(wc_pages)}) < số cụm WC ({len(wcs)}).")
+
+    # 5. Legacy Revit cross-references preserved
+    for tok in ("PHẦN ĐIỆN", "PHẦN ĐIỀU HÒA THÔNG GIÓ", "PHẦN CẤP THOÁT NƯỚC", "E100", "E101", "M100", "M104", "P100", "P116", "P117"):
+        if tok not in full_txt:
+            gates["legacy_revit_crossref_intact"].append(f"Thiếu tham chiếu/tiêu đề chuẩn '{tok}'.")
+
+    # 6. No cold stub text
+    for idx, ptxt in enumerate(page_texts):
+        u_t = ptxt.upper()
+        if "CHẾ ĐỘ XEM NHANH" in u_t or "TRÍCH XUẤT NHANH TỪ DESIGN SPEC" in u_t:
+            gates["no_cold_stub_text"].append(f"Trang MEP {idx + 1} chứa nội dung stub 'CHẾ ĐỘ XEM NHANH'.")
+
+    # 7. Clean-room white-label
+    for bad in evaluate_clean_room_white_label(full_txt):
+        gates["clean_room_white_label"].append(f"Phát hiện chuỗi thương hiệu mẫu bị cấm trong MEP: '{bad}'.")
+
+    violations = [msg for g_msgs in gates.values() for msg in g_msgs]
+    return {
+        "ok": len(violations) == 0,
+        "violation_count": len(violations),
+        "violations": violations,
+        "gates": gates,
+    }
+
+
+def audit_boq_dossier_semantics(
+    spec: dict[str, Any],
+    qto_data: dict[str, Any],
+    est_data: dict[str, Any],
+    boq_res: dict[str, Any],
+    *,
+    ledger: _sk.DrawBoxLedger | None = None,
+) -> dict[str, Any]:
+    """Audit BOQ dossier (`DT-00..DT-N`) against 6 Red-First financial, Null!=0, SOURCES.lock & coverage gates."""
+    from .dossier_standard import evaluate_clean_room_white_label
+
+    del spec, qto_data, ledger
+    pdf_path = str(boq_res.get("pdf_path") or "")
+    sheet_codes = [str(c) for c in (boq_res.get("sheet_codes") or [])]
+    rdr = PdfReader(pdf_path) if os.path.isfile(pdf_path) else None
+    page_texts = [(pg.extract_text() or "") for pg in (rdr.pages if rdr else [])]
+    full_txt = "\n".join(page_texts)
+
+    gates: dict[str, list[str]] = {
+        "sequential_dt_codes_and_page_nums": [],
+        "exact_vnd_decimal_parity": [],
+        "null_not_zero_and_approval_consistency": [],
+        "sources_lock_and_no_fabricated_bxd": [],
+        "full_100pct_line_and_bom_coverage": [],
+        "clean_room_white_label": [],
+    }
+
+    n_pages = len(sheet_codes)
+    expected_codes = [f"DT-{i:02d}" for i in range(n_pages)]
+    if not sheet_codes or sheet_codes != expected_codes:
+        gates["sequential_dt_codes_and_page_nums"].append(
+            f"Mã tờ dự toán không tuần tự DT-00..DT-{max(0, n_pages - 1):02d}: {sheet_codes}"
+        )
+    if rdr is not None and len(page_texts) != n_pages:
+        gates["sequential_dt_codes_and_page_nums"].append(
+            f"Số trang PDF dự toán ({len(page_texts)}) != len(sheet_codes) ({n_pages})."
+        )
+    for idx, ptxt in enumerate(page_texts):
+        exp_pg = f"{idx + 1}/{n_pages}" if n_pages else "1/1"
+        exp_sc = f"DT-{idx:02d}"
+        if exp_pg not in ptxt or exp_sc not in ptxt:
+            gates["sequential_dt_codes_and_page_nums"].append(
+                f"Trang dự toán {idx + 1} thiếu '{exp_sc}' hoặc '{exp_pg}'."
+            )
+
+    m2 = est_data.get("mode_2_detailed_boq_summary") or {}
+    expected_total = int(round(float(m2.get("known_combined_subtotal_vnd") or 0)))
+    expected_str = f"{expected_total:,} đ"
+    dt01_txt = page_texts[1] if len(page_texts) > 1 else ""
+    if expected_str not in dt01_txt and expected_str.replace(",", ".") not in dt01_txt:
+        gates["exact_vnd_decimal_parity"].append(
+            f"DT-01 không khớp tổng cộng Decimal VND '{expected_str}' với estimate.json."
+        )
+    if "Bằng chữ:" not in dt01_txt:
+        gates["exact_vnd_decimal_parity"].append("DT-01 thiếu dòng đọc tiền bằng chữ ('Bằng chữ:').")
+
+    is_unapproved = m2.get("final_closed_total_vnd") is None
+    if is_unapproved:
+        if "chờ duyệt ks (null != 0)" not in dt01_txt.lower():
+            gates["null_not_zero_and_approval_consistency"].append(
+                "Trạng thái PRELIM (final_closed_total_vnd=None) thiếu cảnh báo 'Chờ duyệt KS (Null != 0)' trên DT-01."
+            )
+    else:
+        if "Đã duyệt KS" not in dt01_txt:
+            gates["null_not_zero_and_approval_consistency"].append(
+                "Trạng thái APPROVED thiếu nhãn 'Đã duyệt KS' trên DT-01."
+            )
+
+    if str(est_data.get("pricebook_status") or "DEMO").upper() == "DEMO":
+        bad_bxd = re.findall(r"\b(?:AF|AB|AE|AK|BA|BB)\.\d{4,5}\b", full_txt)
+        if bad_bxd:
+            gates["sources_lock_and_no_fabricated_bxd"].append(
+                f"Phát hiện mã định mức BXD bịa đặt khi dùng DEMO pricebook: {sorted(set(bad_bxd))[:5]}"
+            )
+        if "[DEMO / TT]" not in full_txt:
+            gates["sources_lock_and_no_fabricated_bxd"].append("Thiếu nhãn minh bạch '[DEMO / TT]'.")
+    if page_texts and "SOURCES.LOCK" not in page_texts[0].upper():
+        gates["sources_lock_and_no_fabricated_bxd"].append("DT-00 thiếu bảng nguồn pháp lý SOURCES.LOCK.JSON.")
+
+    for ln in est_data.get("boq_lines") or []:
+        wc = str(ln.get("work_code") or "")
+        if wc and wc not in full_txt:
+            gates["full_100pct_line_and_bom_coverage"].append(f"Thiếu work_code BOQ '{wc}' trong PDF dự toán.")
+    for rl in (est_data.get("method_b_resources") or {}).get("resource_lines") or []:
+        rc = str(rl.get("resource_code") or "")
+        if rc and rc not in full_txt:
+            gates["full_100pct_line_and_bom_coverage"].append(f"Thiếu tài nguyên Phương pháp B '{rc}' trong PDF dự toán.")
+    for b in est_data.get("procurement_bom") or []:
+        sku = str(b.get("sku") or "")
+        if sku and sku not in full_txt:
+            gates["full_100pct_line_and_bom_coverage"].append(f"Thiếu SKU BOM '{sku}' trong PDF dự toán.")
+
+    for bad in evaluate_clean_room_white_label(full_txt):
+        gates["clean_room_white_label"].append(f"Phát hiện chuỗi thương hiệu mẫu bị cấm trong DT: '{bad}'.")
+
+    violations = [msg for g_msgs in gates.values() for msg in g_msgs]
+    return {
+        "ok": len(violations) == 0,
+        "violation_count": len(violations),
+        "violations": violations,
+        "gates": gates,
+    }
+
+
 __all__ = [
     "assemble_master_dossier",
+    "audit_arch_dossier_semantics",
+    "audit_boq_dossier_semantics",
+    "audit_mep_dossier_semantics",
+    "audit_struct_dossier_semantics",
     "inspect_dossier_sheets_qa",
     "plan_full_dossier",
     "render_single_sheet",

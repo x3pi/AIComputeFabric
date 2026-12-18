@@ -51,6 +51,16 @@ def _match_manifest_family(sku: str) -> dict[str, Any] | None:
     for fid, entry in man.items():
         if su == fid.upper() or su in [str(a).upper() for a in (entry.get("sku_aliases") or [])]:
             return entry
+    if ("BASIN" in su or "LAVABO" in su) and "SAN-LAVABO-CAB" in man:
+        return man["SAN-LAVABO-CAB"]
+    if "WALLHUNG" in su and "SAN-TOILET-WALLHUNG" in man:
+        return man["SAN-TOILET-WALLHUNG"]
+    if "TOILET" in su and "SAN-TOILET-1PC-305" in man:
+        return man["SAN-TOILET-1PC-305"]
+    if "SHOWER" in su and "SAN-SHOWER-GLASS" in man:
+        return man["SAN-SHOWER-GLASS"]
+    if ("DOOR" in su or "WPC" in su or su.startswith("DR-")) and "DR-SINGLE-900" in man:
+        return man["DR-DOUBLE-1600"] if ("DOUBLE" in su or "1600" in su) and "DR-DOUBLE-1600" in man else man["DR-SINGLE-900"]
     # Substring fallback matching core family prefixes
     for fid, entry in man.items():
         tok = fid.split("-")[1] if "-" in fid else fid

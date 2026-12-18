@@ -905,6 +905,8 @@ def run_construction_readiness_audit(
         verdict = "READY_FOR_ENGINEER_SIGN_OFF"
         verdict_label_vi = "SẴN SÀNG KỸ SƯ KÝ ĐÓNG DẤU"
 
+    dossier_sc = _load_json(os.path.join(rdir, "drawings", "dossier_quality_scorecard.json"), None)
+
     build_dir = os.path.join(rdir, "build")
     os.makedirs(build_dir, exist_ok=True)
     audit = {
@@ -925,6 +927,20 @@ def run_construction_readiness_audit(
         "master_pdf_audit": master_pdf_audit,
         "boq_audit": boq_audit,
         "zip_hygiene": zip_hygiene,
+        "dossier_quality_scorecard": (
+            {
+                "score_100": dossier_sc.get("score_100"),
+                "verdict": dossier_sc.get("verdict"),
+                "verdict_label_vi": dossier_sc.get("verdict_label_vi"),
+                "hard_failures": dossier_sc.get("hard_failures") or [],
+                "dimensions": {
+                    k: {"score": v.get("score"), "max_score": v.get("max_score"), "ok": v.get("ok")}
+                    for k, v in (dossier_sc.get("dimensions") or {}).items()
+                },
+            }
+            if isinstance(dossier_sc, dict)
+            else None
+        ),
     }
 
     if write_reports:

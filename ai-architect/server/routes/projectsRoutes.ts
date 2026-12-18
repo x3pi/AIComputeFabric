@@ -10,7 +10,7 @@ import {
   resolveProjectDir,
 } from '../cadfabricAdapter.ts';
 import { cadfabricRpc } from '../cadfabricRpc.ts';
-import { TRASH_RETENTION_MS } from '../projectRepository.ts';
+import { StaleSnapshotConflictError, TRASH_RETENTION_MS } from '../projectRepository.ts';
 
 export function registerProjectsRoutes(app: Express): void {
   // ---- Workspace Project Repository & Data Management APIs (Strict per-user isolation) ----
@@ -99,12 +99,33 @@ export function registerProjectsRoutes(app: Express): void {
       const meta = projectRepo.upsertSnapshot(String(req.params.projectCode || ''), ownerKey, {
         meta: req.body?.meta && typeof req.body.meta === 'object' ? req.body.meta : undefined,
         snapshot,
+        baseUpdatedAt: typeof req.body?.baseUpdatedAt === 'string' ? req.body.baseUpdatedAt : undefined,
+        allowShrink: Boolean(req.body?.allowShrink),
       });
       res.json({ ok: true, project: meta });
     } catch (err) {
+      if (err instanceof StaleSnapshotConflictError) {
+        res.status(409).json({
+          ok: false,
+          code: err.code,
+          error: err.message,
+          project: err.serverProject,
+          snapshot: err.serverSnapshot,
+        });
+        return;
+      }
+      const msg = err instanceof Error ? err.message : 'Không thể lưu trạng thái dự án.';
+      if (msg.startsWith('PROJECT_RECENTLY_DELETED')) {
+        res.status(410).json({
+          ok: false,
+          code: 'PROJECT_RECENTLY_DELETED',
+          error: 'Dự án vừa được chuyển vào Thùng rác.',
+        });
+        return;
+      }
       res.status(403).json({
         ok: false,
-        error: err instanceof Error ? err.message : 'Không thể lưu trạng thái dự án.',
+        error: msg,
       });
     }
   });

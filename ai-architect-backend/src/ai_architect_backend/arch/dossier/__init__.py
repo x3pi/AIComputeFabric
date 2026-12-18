@@ -1,6 +1,16 @@
 """Unified Construction Dossier Engine (`arch/dossier/`) — Single Source of Truth A3 PDF Suite."""
 from __future__ import annotations
 
+from .dossier_arbitrator import apply_safe_arbitration_sync, run_cross_discipline_arbitration
+from .dossier_benchmark_grader import grade_dossier_package
+from .dossier_standard import VN_DOSSIER_STANDARD_V1
+from .parallel_agents import run_parallel_dossier_agents
+from .sovereign_dossier_studio import (
+    get_sovereign_dossier_status,
+    run_sovereign_dossier_studio,
+    run_sovereign_dossier_targeted_refine,
+)
+from .vlm_sheet_critic import run_vlm_dossier_visual_audit
 from .sheet_kit import (
     A3_LANDSCAPE,
     FRAME_H,
@@ -72,7 +82,16 @@ __all__ = [
     "SheetMeta",
     "SmartTagPlacer",
     "VectorTable",
+    "VN_DOSSIER_STANDARD_V1",
     "attach_ledger",
+    "apply_safe_arbitration_sync",
+    "get_sovereign_dossier_status",
+    "grade_dossier_package",
+    "run_cross_discipline_arbitration",
+    "run_parallel_dossier_agents",
+    "run_sovereign_dossier_studio",
+    "run_sovereign_dossier_targeted_refine",
+    "run_vlm_dossier_visual_audit",
     "draw_3tier_dims_tcvn",
     "draw_centred_text",
     "draw_detail_callout_box",

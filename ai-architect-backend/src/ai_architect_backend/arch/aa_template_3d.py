@@ -3984,12 +3984,12 @@ def refresh_spec_blueprint_3d(spec: dict[str, Any]) -> dict[str, Any]:
             if k_fg in compiled_fg:
                 spec[k_fg] = compiled_fg[k_fg]
 
-    # Inject Agent-First parametric kit assemblies (`vn_smart_roof` + `parametric_louvers`)
+    # Inject Agent-First parametric kit assemblies (`vn_smart_roof` + `parametric_louvers` + `vn_gate_fence` + `vn_kitchen_cabinet`)
     bp_doc = spec.get("blueprint_3d")
     if isinstance(bp_doc, dict) and isinstance(bp_doc.get("elements"), list):
         elems = [
             e for e in bp_doc["elements"]
-            if not str(e.get("tag") or "").startswith(("parametric_louver", "smart_roof_"))
+            if not str(e.get("tag") or "").startswith(("parametric_louver", "smart_roof_", "vn_gate_fence_", "vn_kitchen_"))
         ]
         smart_roof = spec.get("vn_smart_roof")
         if isinstance(smart_roof, dict) and smart_roof.get("blueprint_elements"):
@@ -4005,6 +4005,12 @@ def refresh_spec_blueprint_3d(spec: dict[str, Any]) -> dict[str, Any]:
         for lv in spec.get("parametric_louvers") or []:
             if isinstance(lv, dict) and lv.get("blueprint_elements"):
                 elems.extend(copy.deepcopy(lv["blueprint_elements"]))
+        gate_fence = spec.get("vn_gate_fence")
+        if isinstance(gate_fence, dict) and gate_fence.get("blueprint_elements"):
+            elems.extend(copy.deepcopy(gate_fence["blueprint_elements"]))
+        kitchen_cab = spec.get("vn_kitchen_cabinet")
+        if isinstance(kitchen_cab, dict) and kitchen_cab.get("blueprint_elements"):
+            elems.extend(copy.deepcopy(kitchen_cab["blueprint_elements"]))
         bp_doc["elements"] = elems
 
     from . import scene_3d_auditor

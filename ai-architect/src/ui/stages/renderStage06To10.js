@@ -1236,6 +1236,175 @@ export function renderStage09(state, budget, boqRows) {
   `;
 }
 
+function renderSovereignDossierConsole(state) {
+  const proj = state.cadfabric?.bundle?.project || {};
+  const sc = proj.dossierScorecard || null;
+  const par = proj.dossierParallelReport || null;
+  const vis = proj.dossierVisualAudit || sc?.visual_audit || null;
+  const arb = proj.dossierArbitration || null;
+  const live = proj.dossierLiveStatus || null;
+  const docs = state.docs || {};
+  const mode = docs.dossierMode || 'agent_qa';
+  const running = Boolean(docs.dossierJobRunning || live?.status === 'running');
+  const statusText = docs.dossierJobStatusText || live?.phase || '';
+
+  const discSpecs = [
+    ['KT', 'Kiến trúc', 25],
+    ['KC', 'Kết cấu', 25],
+    ['MEP', 'Điện - Nước (MEP)', 20],
+    ['DT', 'Dự toán BOQ', 15],
+  ];
+
+  const allCodes = [];
+  for (const [d] of discSpecs) {
+    const codes = par?.agents?.[d]?.sheet_codes || [];
+    for (const c of codes) {
+      if (c && !allCodes.includes(c)) allCodes.push(c);
+    }
+  }
+  const sheetOptions = allCodes.length
+    ? allCodes
+    : ['KT-02', 'KT-06', 'KC-01', 'KC-04', 'ME-01-03', 'ME-04-03', 'P-06-02', 'DT-01'];
+  const selectedCode = docs.selectedSheetCode && sheetOptions.includes(docs.selectedSheetCode)
+    ? docs.selectedSheetCode
+    : sheetOptions[0];
+
+  const score100 = sc?.score_100 != null ? `${sc.score_100}/100` : '—';
+  const visScore = sc?.visual_score_100 ?? vis?.visual_score_100 ?? null;
+  const combScore = sc?.combined_score_100 ?? null;
+  const conc = par?.concurrency || sc?.parallel_concurrency || null;
+  const aiConflicts = Array.isArray(arb?.ai_fixable_conflicts) ? arb.ai_fixable_conflicts : [];
+  const engHolds = Array.isArray(arb?.engineer_signoff_holds) ? arb.engineer_signoff_holds : [];
+  const visDefs = Array.isArray(vis?.defects) ? vis.defects : [];
+  const visSheets = Array.isArray(vis?.audited_sheets) ? vis.audited_sheets : [];
+
+  return `
+    <section class="sovereign-dossier-panel" data-s10-sovereign-dossier-panel>
+      <div class="sovereign-dossier-head">
+        <div class="sovereign-dossier-title">
+          <strong>Sovereign Dossier Studio (4 Agent Bộ môn Song song)</strong>
+          ${
+            conc?.parallel_overlap_detected
+              ? `<span class="sovereign-conc-pill">${Number(conc.distinct_threads || 4)} luồng · ${Number(conc.speedup_ratio || 1)}x (${Number(conc.total_wall_s || 0)}s)</span>`
+              : ''
+          }
+          ${running ? `<span class="sovereign-conc-pill is-live">ĐANG CHẠY ${escapeHtml(statusText)}</span>` : ''}
+        </div>
+        <div class="sovereign-dossier-actions">
+          <select class="mini-select" data-s10-dossier-mode aria-label="Chế độ Sovereign Dossier">
+            <option value="agent_qa" ${mode === 'agent_qa' ? 'selected' : ''}>Agent QA (VLM + Tự vá lỗi)</option>
+            <option value="sovereign_full" ${mode === 'sovereign_full' ? 'selected' : ''}>Sovereign Full (4 Agent Closed-Loop)</option>
+            <option value="deterministic" ${mode === 'deterministic' ? 'selected' : ''}>Deterministic (~4.5s · 0 Token)</option>
+          </select>
+          <button type="button" class="btn-champagne-sm" data-s10-dossier-run ${running ? 'disabled' : ''}>
+            Chạy 4 Agent Song song
+          </button>
+          <button type="button" class="mini-ghost-btn" data-s10-dossier-grade ${running ? 'disabled' : ''}>
+            Chấm điểm &amp; Soi ảnh
+          </button>
+        </div>
+      </div>
+
+      <div class="sovereign-dossier-agents">
+        ${discSpecs
+          .map(([disc, label, maxPts]) => {
+            const ag = par?.agents?.[disc] || live?.disciplines?.[disc] || {};
+            const dim = sc?.dimensions?.[disc] || {};
+            const st = ag.status || (dim.ok === true ? 'PASSED' : dim.ok === false ? 'WARN' : 'READY');
+            const stClass = st === 'PASSED' ? 'is-ok' : st === 'FAILED' ? 'is-fail' : 'is-pending';
+            const cnt = Number(ag.sheet_count || 0);
+            const ptTxt = dim.score != null ? `${dim.score}/${dim.max_score || maxPts}` : `—/${maxPts}`;
+            const visD = vis?.per_discipline?.[disc];
+            return `
+              <div class="sovereign-agent-card ${stClass}" data-s10-agent-card="${disc}">
+                <div class="sovereign-agent-top">
+                  <strong>[${disc}] ${escapeHtml(label)}</strong>
+                  <span class="sovereign-agent-pill ${stClass}">${escapeHtml(st)}</span>
+                </div>
+                <div class="sovereign-agent-metrics">
+                  <span>Số tờ: <b>${cnt > 0 ? `${cnt} A3` : '—'}</b></span>
+                  <span>Điểm: <b>${escapeHtml(ptTxt)}</b></span>
+                  ${visD != null ? `<span>Visual: <b>${Number(visD).toFixed(1)}</b></span>` : ''}
+                  ${ag.elapsed_s ? `<span>${Number(ag.elapsed_s).toFixed(1)}s</span>` : ''}
+                </div>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+
+      <div class="sovereign-score-strip">
+        <div>Hard-Gate Score (VN_DOSSIER_STANDARD_V1): <strong>${escapeHtml(score100)}</strong></div>
+        <div>Visual Audit (${escapeHtml(vis?.mode || 'pixel_qa')}): <strong>${visScore != null ? `${visScore}/100` : 'Chưa soi'}</strong></div>
+        ${combScore != null ? `<div>Điểm Tổng hợp (80/20): <strong>${combScore}/100</strong></div>` : ''}
+        <div>Xung đột AI tự vá: <strong>${aiConflicts.length}</strong></div>
+        <div>Cổng chờ Kỹ sư (Null != 0): <strong>${engHolds.length}</strong></div>
+      </div>
+
+      ${
+        visDefs.length
+          ? `<div class="docs-readiness-alert">
+              <strong>Lỗi thị giác phát hiện (${visDefs.length}):</strong>
+              ${visDefs
+                .slice(0, 4)
+                .map((d) => `[${escapeHtml(d.discipline || '')} ${escapeHtml(d.sheet_code || '')}] ${escapeHtml(d.description || '')}`)
+                .join(' · ')}
+            </div>`
+          : ''
+      }
+
+      ${
+        visSheets.length
+          ? `<div class="sovereign-thumb-strip">
+              ${visSheets
+                .slice(0, 8)
+                .map((sh) =>
+                  sh.assetUrl
+                    ? `<button type="button" class="sovereign-thumb-btn" data-s10-sheet-thumb="${escapeHtml(sh.sheet_code || '')}" title="Xem ${escapeHtml(sh.sheet_code || '')}">
+                        <img src="${escapeHtml(sh.assetUrl)}" alt="${escapeHtml(sh.sheet_code || '')}" loading="lazy" />
+                        <span>${escapeHtml(sh.sheet_code || '')} · ${sh.pixel_qa?.pixel_score_100 ?? 100}/100</span>
+                      </button>`
+                    : ''
+                )
+                .join('')}
+            </div>`
+          : ''
+      }
+
+      <div class="sovereign-refine-row">
+        <select class="mini-select" data-s10-sheet-select aria-label="Chọn tờ bản vẽ A3">
+          ${sheetOptions
+            .map((c) => `<option value="${escapeHtml(c)}" ${c === selectedCode ? 'selected' : ''}>${escapeHtml(c)}</option>`)
+            .join('')}
+        </select>
+        <button type="button" class="mini-ghost-btn" data-s10-sheet-preview-btn>Xem ảnh tờ (&lt;2s)</button>
+        <input
+          type="text"
+          class="sovereign-refine-input"
+          data-s10-sheet-refine-input
+          value="${escapeHtml(docs.sheetRefineInstruction || '')}"
+          placeholder="Nhập lệnh cho Agent tinh chỉnh tờ này (vd: bổ sung ghi chú chống thấm sênô P-06-02)..."
+        />
+        <button type="button" class="btn-champagne-sm" data-s10-sheet-refine-btn ${running ? 'disabled' : ''}>
+          AI Tinh chỉnh tờ này
+        </button>
+      </div>
+
+      ${
+        docs.sheetPreviewUrl
+          ? `<div class="sovereign-sheet-preview" data-s10-sheet-preview-box>
+              <div class="sovereign-sheet-preview-meta">
+                <span>Đang xem: <strong>${escapeHtml(docs.sheetPreviewMeta?.sheetCode || selectedCode)}</strong></span>
+                ${docs.sheetPreviewMeta?.elapsed_s != null ? `<span>${docs.sheetPreviewMeta.elapsed_s}s (${escapeHtml(docs.sheetPreviewMeta.source || 'direct')})</span>` : ''}
+              </div>
+              <img src="${escapeHtml(docs.sheetPreviewUrl)}" alt="Preview ${escapeHtml(selectedCode)}" />
+            </div>`
+          : ''
+      }
+    </section>
+  `;
+}
+
 /**
  * STAGE 10 — Hồ sơ thi công hoàn chỉnh
  */
@@ -1389,6 +1558,7 @@ export function renderStage10(state, budget) {
       </div>
 
       ${readinessHtml}
+      ${isCf ? renderSovereignDossierConsole(state) : ''}
 
       <div class="floor-pills" role="tablist" aria-label="Lọc danh mục hồ sơ">
         ${[

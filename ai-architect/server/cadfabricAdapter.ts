@@ -2526,6 +2526,52 @@ export function buildCadFabricPresentationBundle(projectId: string, requestedRev
         };
       })(),
       scorecard: scorecard || null,
+      dossierScorecard: readJsonSafe(path.join(revDir, 'drawings', 'dossier_quality_scorecard.json')) || null,
+      dossierLiveStatus: readJsonSafe(path.join(revDir, 'sovereign_dossier', 'dossier_live_status.json')) || null,
+      dossierArbitration: readJsonSafe(path.join(revDir, 'sovereign_dossier', 'dossier_arbitration_report.json')) || null,
+      dossierParallelReport: (() => {
+        const rep = readJsonSafe(path.join(revDir, 'drawings', 'dossier_parallel_agents_report.json'));
+        if (!rep || typeof rep !== 'object') return null;
+        const outAgents: Record<string, any> = {};
+        for (const disc of ['KT', 'KC', 'MEP', 'DT']) {
+          const ag = rep.agents?.[disc];
+          if (ag && typeof ag === 'object') {
+            outAgents[disc] = {
+              ok: Boolean(ag.ok),
+              status: ag.status || '',
+              sheet_count: Number(ag.sheet_count || 0),
+              elapsed_s: Number(ag.elapsed_s || 0),
+              sheet_codes: Array.isArray(ag.sheet_codes) ? ag.sheet_codes.slice(0, 80) : [],
+            };
+          }
+        }
+        return {
+          ok: Boolean(rep.ok),
+          generated_at: rep.generated_at || '',
+          concurrency: rep.concurrency || null,
+          agents: outAgents,
+        };
+      })(),
+      dossierVisualAudit: (() => {
+        const va = readJsonSafe(path.join(revDir, 'drawings', 'dossier_visual_audit.json'));
+        if (!va || typeof va !== 'object') return null;
+        const toRelUrl = (absOrRel: string) => {
+          if (!absOrRel) return null;
+          const rel = path.isAbsolute(absOrRel) ? path.relative(project.dirPath, absOrRel) : absOrRel;
+          if (!rel || rel.startsWith('..')) return null;
+          return buildAssetUrl(projectId, rel.replace(/\\/g, '/'), false, project.dirPath);
+        };
+        return {
+          ...va,
+          contactSheetUrl: toRelUrl(String(va.contact_sheet_png || '')),
+          audited_sheets: Array.isArray(va.audited_sheets)
+            ? va.audited_sheets.map((s: any) => ({
+                ...s,
+                assetUrl: toRelUrl(String(s?.png_path || '')),
+              }))
+            : [],
+        };
+      })(),
       constructionReadiness: constructionReadiness || null,
     },
     requirements: {

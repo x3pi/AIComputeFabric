@@ -1,86 +1,244 @@
 {
-  "xingfa_55_door": {
-    "system_name": "Nhôm Xingfa Quảng Đông hệ 55 (Tem đỏ) · Cửa đi mở quay",
-    "alloy": "6063-T5, dày 2.0mm",
-    "glass_spec": "Kính dán an toàn 6.38mm / 8.38mm hoặc cường lực 10mm",
-    "gasket": "Gioăng kép EPDM kín khít",
-    "hardware": [
-      "Bản lề 3D Kinlong (3 cái/cánh, chịu tải 120kg)",
-      "Khóa đa điểm / khóa tay gạt inox 304",
-      "Chốt âm cánh phụ (nếu cửa 2/4 cánh)"
-    ],
-    "profiles": [
-      {"code": "C3328", "name": "Khung bao vách / cửa đi đứng", "dim_mm": "55×66×2.0", "weight_kg_m": 1.68},
-      {"code": "C3332", "name": "Khung cánh cửa đi mở quay ngoài", "dim_mm": "55×86×2.0", "weight_kg_m": 2.15},
-      {"code": "C3304", "name": "Đố ngang chia ô / khóa cánh", "dim_mm": "55×86×2.0", "weight_kg_m": 1.98},
-      {"code": "C3205", "name": "Nẹp kính sập đơn 6.38 - 10mm", "dim_mm": "22×20×1.2", "weight_kg_m": 0.42},
-      {"code": "C3329", "name": "Thanh chuyển tiếp T / đố động", "dim_mm": "55×50×1.8", "weight_kg_m": 1.32}
-    ],
-    "install_steps": [
-      "1. Định vị khung bao C3328 chuẩn cốt ±0.000 và thăng bằng laser.",
-      "2. Bắt vít nở M8 inox + bơm keo bọt Polyurethane kín khe tường.",
-      "3. Treo cánh C3332, lắp kính + nẹp C3205 + đi keo silicone trung tính chống thấm."
-    ]
+  "design_rules": {
+    "rule_source": "TCVN 5671:2012, TCVN 7451:2004 & Quy chuẩn cấu tạo cửa dân dụng Việt Nam (tham khảo thiết kế)",
+    "grouping_dim_tol_mm": 0,
+    "split_mark_by_wall_thickness": false,
+    "default_ext_wall_thickness_mm": 200,
+    "default_int_wall_thickness_mm": 100,
+    "door_transom_min_height_mm": 2450,
+    "door_transom_default_height_mm": 450,
+    "window_transom_min_height_mm": 1850,
+    "window_transom_default_height_mm": 400,
+    "sidelight_width_range_mm": [2200, 2800],
+    "sidelight_default_width_mm": 400,
+    "multi_leaf_2_min_width_mm": 1200,
+    "multi_leaf_4_min_width_mm": 2400,
+    "wc_door_max_width_mm": 820,
+    "single_wood_door_max_width_mm": 980,
+    "door_handle_height_mm": 1050,
+    "door_horiz_cut_height_mm": 1050,
+    "window_default_sill_mm": 900,
+    "wet_room_floor_drop_mm": 20,
+    "balcony_floor_drop_mm": 30,
+    "door_bottom_undercut_mm": 8,
+    "granite_threshold_thickness_mm": 30,
+    "lintel_height_mm": 150,
+    "lintel_bearing_mm": 200,
+    "sill_slope_pct": 3.0
   },
-  "xingfa_55_window": {
-    "system_name": "Nhôm Xingfa hệ 55 · Cửa sổ mở quay / mở hất",
-    "alloy": "6063-T5, dày 1.4mm",
-    "glass_spec": "Kính dán an toàn 6.38mm / 8.38mm cản tia UV",
-    "gasket": "Gioăng EPDM chống ồn & nước mưa tạt",
-    "hardware": [
-      "Bản lề chữ A Inox 304 góc mở 90°",
-      "Tay nắm đa điểm + Thanh chống gió"
-    ],
-    "profiles": [
-      {"code": "C3318", "name": "Khung bao cửa sổ hệ 55", "dim_mm": "55×50×1.4", "weight_kg_m": 1.18},
-      {"code": "C3323", "name": "Cánh cửa sổ mở quay ngoài", "dim_mm": "55×76×1.4", "weight_kg_m": 1.54},
-      {"code": "C3205", "name": "Nẹp sập kính an toàn", "dim_mm": "22×20×1.2", "weight_kg_m": 0.42}
-    ],
-    "install_steps": [
-      "1. Kiểm tra bậu cửa sổ đánh vát dốc ra ngoài i >= 3%.",
-      "2. Lắp khung bao C3318 chèn đệm nêm nhựa & bơm keo chống thấm.",
-      "3. Cân chỉnh cánh C3323 và thử độ kín khít bản lề chữ A."
-    ]
-  },
-  "wood_engineered_door": {
-    "system_name": "Cửa gỗ tự nhiên / Gỗ công nghiệp HDF-MDF chống ẩm phủ Laminate",
-    "alloy": "Gỗ Lim Nam Phi / HDF lõi xanh chống ẩm mật độ 850 kg/m³",
-    "glass_spec": "Pano gỗ nguyên khối dày 42mm (không kính / có ô kính mờ lấy sáng)",
-    "gasket": "Gioăng cao su giảm chấn chạy rãnh khung bao",
-    "hardware": [
-      "3 bản lề cối lá Inox 304 dày 3mm",
-      "Khóa tay gạt phân thể Inox 304 + Mắt thần (cửa chính căn)",
-      "Chặn cửa nam châm âm sàn"
-    ],
-    "profiles": [
-      {"code": "KB-45x110", "name": "Khuôn bao cửa gỗ dày 45mm", "dim_mm": "45×110", "weight_kg_m": 3.4},
-      {"code": "NC-15x60", "name": "Nẹp chỉ T che khe tường 2 mặt", "dim_mm": "15×60", "weight_kg_m": 0.65},
-      {"code": "CG-42MM", "name": "Cánh cửa pano phẳng dày 42mm", "dim_mm": "42×W", "weight_kg_m": 18.5}
-    ],
-    "install_steps": [
-      "1. Lắp khung bao sau khi trát hoàn thiện ô chờ; khe hở mỗi bên <= 10mm.",
-      "2. Bắt vít cố định khung qua 3 điểm neo âm + nẹp chỉ che khe co giãn.",
-      "3. Lắp bản lề lá, khóa tay gạt và căn chỉnh khe hở chân cánh 5-8mm."
-    ]
-  },
-  "wpc_waterproof_wc_door": {
-    "system_name": "Cửa nhựa gỗ Composite (WPC) chịu nước tuyệt đối cho WC",
-    "alloy": "Phôi Composite đúc nguyên tấm dày 40mm phủ film PVC vân gỗ",
-    "glass_spec": "Kín 100% hoặc ô chớp thông gió / kính mờ 6mm góc trên",
-    "gasket": "Gioăng cao su mềm đóng êm, chống hơi ẩm",
-    "hardware": [
-      "3 bản lề Inox 304 chống rỉ môi trường ẩm",
-      "Khóa tròn gạt Inox 304 có chốt vặn khẩn cấp phía ngoài"
-    ],
-    "profiles": [
-      {"code": "WPC-KB100", "name": "Khuôn bao tăng giảm WPC hệ 100-130", "dim_mm": "45×105", "weight_kg_m": 2.9},
-      {"code": "WPC-NC55", "name": "Nẹp cài thông minh chữ L", "dim_mm": "12×55", "weight_kg_m": 0.52},
-      {"code": "WPC-C40", "name": "Cánh cửa WPC đúc rỗng gia cường xương", "dim_mm": "40×W", "weight_kg_m": 14.2}
-    ],
-    "install_steps": [
-      "1. Kiểm tra len đá Granite chân cửa WC cao hơn mặt nền phòng 15mm.",
-      "2. Lắp khung bao WPC tăng giảm theo chiều dày tường đã ốp gạch.",
-      "3. Gắn cánh, chêm kính mờ/chớp (nếu có) và bơm keo silicon chân khuôn."
-    ]
+  "systems": {
+    "xingfa_55_door": {
+      "system_name": "Nhôm hệ 55 (6063-T5 dày 2.0mm) · Cửa đi mở quay",
+      "short_system": "Nhôm hệ 55 (2.0mm)",
+      "material_family": "aluminum_casement",
+      "alloy": "Hợp kim nhôm 6063-T5 sơn tĩnh điện, dày 2.0mm",
+      "color_finish": "Xám ghi / Đen mờ tĩnh điện",
+      "glass_spec": "Kính dán an toàn 8.38mm hoặc cường lực 10mm",
+      "gasket": "Gioăng kép EPDM kín nước & cách âm",
+      "catalog_source": "Catalogue kỹ thuật hệ nhôm định hình hệ 55 (6063-T5, dày 2.0mm)",
+      "edition_note": "Thông số mặt cắt & tỷ trọng danh nghĩa tham khảo khuôn hệ 55 tiêu chuẩn (dung sai đùn ép ±5%)",
+      "catalog_reference": "Thông số mặt cắt & tỷ trọng tham khảo Catalogue Nhôm hệ 55 tiêu chuẩn (6063-T5, dày 1.4–2.0mm) — Dung sai khuôn đùn ±5%",
+      "weight_disclaimer": "Khối lượng thanh tham khảo theo catalog hệ profile (chưa tính hao hụt cắt & phụ kiện; cân nghiệm thu theo thực tế nhà cung cấp)",
+      "is_reference_weight": true,
+      "section_dims_mm": {
+        "frame_depth": 55,
+        "frame_face": 66,
+        "sash_depth": 55,
+        "sash_face": 86,
+        "bead_w": 22,
+        "bead_h": 20,
+        "glass_thk": 8,
+        "casing_trim_w": 0,
+        "casing_trim_thk": 0,
+        "chamber_count": 3,
+        "track_count": 0
+      },
+      "hardware": [
+        "Bản lề 3D hợp kim/Inox 304 (03 bộ/cánh, chịu tải 120kg)",
+        "Khóa đa điểm tay gạt Inox 304 đồng bộ",
+        "Chốt âm cánh phụ trên-dưới (với cửa 2 hoặc 4 cánh)"
+      ],
+      "profiles": [
+        {"code": "C3328", "name": "Khung bao đứng & ngang cửa đi hệ 55", "role": "frame_perim", "dim_mm": "55×66×2.0", "weight_kg_m": 1.68, "is_reference_weight": true},
+        {"code": "C3332", "name": "Khung cánh cửa đi mở quay", "role": "sash_perim", "dim_mm": "55×86×2.0", "weight_kg_m": 2.15, "is_reference_weight": true},
+        {"code": "C3304", "name": "Đố tĩnh chia ô fix / đố ngang cánh", "role": "mullion", "dim_mm": "55×82×2.0", "weight_kg_m": 1.98, "is_reference_weight": true},
+        {"code": "C3329", "name": "Đố động T hai cánh mở quay", "role": "meeting_stile", "dim_mm": "55×50×1.8", "weight_kg_m": 1.32, "is_reference_weight": true},
+        {"code": "C3205", "name": "Nẹp sập giữ kính an toàn 8.38–10mm", "role": "bead", "dim_mm": "22×20×1.2", "weight_kg_m": 0.42, "is_reference_weight": true}
+      ],
+      "install_steps": [
+        "1. Định vị khung bao C3328 theo tim tường & cốt hoàn thiện bằng máy laser.",
+        "2. Neo vít nở Inox M8 @600mm, bơm bọt PU lấp khe & miết keo Silicone trung tính ngoài trời.",
+        "3. Treo cánh C3332, chêm đệm kính, sập nẹp C3205 và căn chỉnh khe hở chân cánh 8mm."
+      ]
+    },
+    "xingfa_55_window": {
+      "system_name": "Nhôm hệ 55 (6063-T5 dày 1.4mm) · Cửa sổ mở quay / mở hất",
+      "short_system": "Nhôm hệ 55 CS (1.4mm)",
+      "material_family": "aluminum_window",
+      "alloy": "Hợp kim nhôm 6063-T5 sơn tĩnh điện, dày 1.4mm",
+      "color_finish": "Xám ghi tĩnh điện / Kính trong cản UV",
+      "glass_spec": "Kính dán an toàn 6.38mm / 8.38mm cản tia UV",
+      "gasket": "Gioăng kép EPDM chống hắt nước mưa",
+      "catalog_source": "Catalogue kỹ thuật hệ nhôm cửa sổ hệ 55 (6063-T5, dày 1.4mm)",
+      "edition_note": "Thông số mặt cắt & tỷ trọng danh nghĩa tham khảo khuôn cửa sổ hệ 55 (dung sai ±5%)",
+      "catalog_reference": "Thông số mặt cắt & tỷ trọng tham khảo Catalogue Nhôm hệ 55 cửa sổ (6063-T5, dày 1.4mm) — Dung sai khuôn đùn ±5%",
+      "weight_disclaimer": "Khối lượng thanh tham khảo theo catalog hệ profile (chưa tính hao hụt cắt & phụ kiện; cân nghiệm thu theo thực tế nhà cung cấp)",
+      "is_reference_weight": true,
+      "section_dims_mm": {
+        "frame_depth": 55,
+        "frame_face": 50,
+        "sash_depth": 55,
+        "sash_face": 76,
+        "bead_w": 22,
+        "bead_h": 20,
+        "glass_thk": 6,
+        "casing_trim_w": 0,
+        "casing_trim_thk": 0,
+        "chamber_count": 2,
+        "track_count": 0
+      },
+      "hardware": [
+        "Bản lề chữ A Inox 304 mở tối đa 90° chống giật gió",
+        "Tay nắm cài đa điểm & thanh hạn vị chống va đập"
+      ],
+      "profiles": [
+        {"code": "C3318", "name": "Khung bao cửa sổ hệ 55 có rãnh thoát nước", "role": "frame_perim", "dim_mm": "55×50×1.4", "weight_kg_m": 1.18, "is_reference_weight": true},
+        {"code": "C3323", "name": "Khung cánh cửa sổ mở quay / mở hất", "role": "sash_perim", "dim_mm": "55×76×1.4", "weight_kg_m": 1.54, "is_reference_weight": true},
+        {"code": "C3314", "name": "Đố chia ô cố định cửa sổ hệ 55", "role": "mullion", "dim_mm": "55×68×1.4", "weight_kg_m": 1.38, "is_reference_weight": true},
+        {"code": "C3205", "name": "Nẹp sập giữ kính an toàn 6.38–8.38mm", "role": "bead", "dim_mm": "22×20×1.2", "weight_kg_m": 0.42, "is_reference_weight": true}
+      ],
+      "install_steps": [
+        "1. Kiểm tra bậu tường cửa sổ trát vát dốc ra ngoài i >= 3% và gờ móc nước.",
+        "2. Định vị khung C3318 trên gờ tường, bắt vít nở Inox & bơm keo chống thấm hai mặt.",
+        "3. Lắp cánh C3323, kính an toàn 6.38mm và thử kín nước rãnh thoát khung dưới."
+      ]
+    },
+    "xingfa_93_sliding": {
+      "system_name": "Nhôm hệ 93 (6063-T5 dày 2.0mm) · Cửa lùa 2 ray trượt",
+      "short_system": "Nhôm hệ 93 lùa 2 ray",
+      "material_family": "aluminum_sliding",
+      "alloy": "Hợp kim nhôm 6063-T5 ray đôi Inox, dày 2.0mm",
+      "color_finish": "Xám ghi tĩnh điện / Kính 8.38mm",
+      "glass_spec": "Kính dán an toàn 8.38mm hoặc cường lực 8mm",
+      "gasket": "Phớt lông chống bụi kép + Gioăng EPDM bọc kính",
+      "catalog_source": "Catalogue kỹ thuật hệ nhôm cửa lùa 2 ray hệ 93 (6063-T5, dày 2.0mm)",
+      "edition_note": "Thông số mặt cắt & tỷ trọng danh nghĩa tham khảo khuôn hệ 93 2 ray (dung sai ±5%)",
+      "catalog_reference": "Thông số mặt cắt & tỷ trọng tham khảo Catalogue Nhôm hệ 93 trượt 2 ray (6063-T5, dày 2.0mm) — Dung sai khuôn đùn ±5%",
+      "weight_disclaimer": "Khối lượng thanh tham khảo theo catalog hệ profile (chưa tính hao hụt cắt & phụ kiện; cân nghiệm thu theo thực tế nhà cung cấp)",
+      "is_reference_weight": true,
+      "section_dims_mm": {
+        "frame_depth": 93,
+        "frame_face": 50,
+        "sash_depth": 38,
+        "sash_face": 72,
+        "bead_w": 16,
+        "bead_h": 18,
+        "glass_thk": 8,
+        "casing_trim_w": 0,
+        "casing_trim_thk": 0,
+        "chamber_count": 2,
+        "track_count": 2
+      },
+      "hardware": [
+        "Bánh xe đôi chịu lực Inox 304 trượt êm trên 2 ray",
+        "Khóa sò / khóa tay nắm chữ D chốt móc chống nhấc cánh",
+        "Đệm giảm chấn cao su 2 biên khung đứng"
+      ],
+      "profiles": [
+        {"code": "D1541", "name": "Khung bao đứng & ray trên cửa lùa hệ 93", "role": "frame_perim", "dim_mm": "93×50×2.0", "weight_kg_m": 1.92, "is_reference_weight": true},
+        {"code": "D1542", "name": "Ray dưới 2 rãnh thoát nước bậc cao thấp", "role": "bottom_track", "dim_mm": "93×42×2.0", "weight_kg_m": 2.18, "is_reference_weight": true},
+        {"code": "D1545", "name": "Đố cánh trượt & thanh móc khóa giao cánh", "role": "sash_perim", "dim_mm": "38×72×2.0", "weight_kg_m": 1.64, "is_reference_weight": true},
+        {"code": "D1551", "name": "Nẹp kính hệ trượt 93", "role": "bead", "dim_mm": "16×18×1.2", "weight_kg_m": 0.36, "is_reference_weight": true}
+      ],
+      "install_steps": [
+        "1. Cân chỉnh ray dưới D1542 tuyệt đối thăng bằng, mở lỗ thoát nước mặt ngoài.",
+        "2. Neo khung đứng & ray trên D1541 vào mố tường gạch bằng vít nở Inox M8.",
+        "3. Đưa các cánh D1545 vào ray trong/ngoài, chỉnh bánh xe đôi & chốt móc khóa."
+      ]
+    },
+    "wood_engineered_door": {
+      "system_name": "Cửa gỗ kỹ thuật / Gỗ tự nhiên ghép thanh phủ Veneer - Laminate",
+      "short_system": "Gỗ kỹ thuật dày 42mm",
+      "material_family": "wood_casement",
+      "alloy": "Khuôn gỗ tự nhiên xử lý sấy + Cánh gỗ kỹ thuật HDF chống ẩm 42mm",
+      "color_finish": "Vân gỗ Óc chó / Sồi tự nhiên sơn PU mờ",
+      "glass_spec": "Cánh pano gỗ đặc 42mm soi chỉ âm thẩm mỹ",
+      "gasket": "Gioăng cao su giảm chấn âm rãnh khuôn bao",
+      "catalog_source": "Định mức cấu tạo khuôn & cánh cửa gỗ dân dụng tiêu chuẩn TCVN 9366-1:2012",
+      "edition_note": "Khối lượng tính theo khối lượng riêng trung bình gỗ kỹ thuật ~750–820 kg/m³",
+      "catalog_reference": "Thông số khuôn bao 45×110mm, nẹp chỉ 15×60mm & cánh 42mm tham khảo TCVN 9366-1:2012",
+      "weight_disclaimer": "Khối lượng thanh tham khảo theo catalog hệ profile (chưa tính hao hụt cắt & phụ kiện; cân nghiệm thu theo thực tế nhà cung cấp)",
+      "is_reference_weight": true,
+      "section_dims_mm": {
+        "frame_depth": 110,
+        "frame_face": 45,
+        "sash_depth": 42,
+        "sash_face": 110,
+        "bead_w": 12,
+        "bead_h": 15,
+        "glass_thk": 0,
+        "casing_trim_w": 60,
+        "casing_trim_thk": 15,
+        "chamber_count": 0,
+        "track_count": 0
+      },
+      "hardware": [
+        "03 Bản lề lá cối Inox 304 dày 3.0mm âm khuôn",
+        "Khóa tay gạt phân thể Inox 304 ruột đồng 5 chìa",
+        "Hít chặn cửa nam châm âm sàn chống va tường"
+      ],
+      "profiles": [
+        {"code": "KB-45x110", "name": "Khuôn bao gỗ đặc chạy rãnh gioăng giảm chấn", "role": "frame_perim", "dim_mm": "45×110", "weight_kg_m": 3.45, "is_reference_weight": true},
+        {"code": "NC-15x60", "name": "Phào nẹp chỉ che khe tường 2 mặt trong-ngoài", "role": "casing_trim", "dim_mm": "15×60", "weight_kg_m": 0.65, "is_reference_weight": true},
+        {"code": "XCG-42x110", "name": "Khung xương bao cánh gỗ ghép thanh sấy khô", "role": "sash_perim", "dim_mm": "42×110", "weight_kg_m": 3.10, "is_reference_weight": true},
+        {"code": "PN-HDF42", "name": "Tấm pano cánh HDF lõi xanh phủ Laminate (theo m cao)", "role": "panel_height", "dim_mm": "42×B_cánh", "weight_kg_m": 16.80, "is_reference_weight": true}
+      ],
+      "install_steps": [
+        "1. Lắp dựng khuôn bao KB-45x110 sau khi trát phẳng cạnh ô chờ (khe bơm foam <= 10mm).",
+        "2. Bắt vít nở âm dưới rãnh gioăng, bơm keo bọt PU và đóng nẹp chỉ NC-15x60 hai mặt.",
+        "3. Treo cánh dày 42mm, khoét ổ khóa tay gạt cao +1050mm và căn khe chân cánh 8mm."
+      ]
+    },
+    "wpc_waterproof_wc_door": {
+      "system_name": "Cửa nhựa gỗ Composite (WPC) đúc nguyên tấm chịu nước 100% (Khu WC)",
+      "short_system": "Nhựa gỗ WPC chống nước",
+      "material_family": "wpc_casement",
+      "alloy": "Phôi nhựa gỗ WPC đúc đùn rỗng khoang dày 40mm phủ film PVC vân gỗ",
+      "color_finish": "Film PVC vân gỗ Sồi sáng + Ô kính mờ / lam thoáng",
+      "glass_spec": "Pano WPC chống nước + Ô kính mờ 6mm lấy sáng phía trên",
+      "gasket": "Gioăng cao su mềm đóng êm, ngăn ẩm khu ướt",
+      "catalog_source": "Catalogue kỹ thuật phôi cửa nhựa gỗ Composite WPC hệ khuôn cài tăng giảm 100–200mm",
+      "edition_note": "Thông số phôi đúc rỗng đa khoang WPC tiêu chuẩn (dung sai đùn ±5%)",
+      "catalog_reference": "Thông số mặt cắt khuôn tăng giảm WPC-KB105, nẹp chữ L 12×55 & cánh WPC 40mm theo catalog phôi WPC",
+      "weight_disclaimer": "Khối lượng thanh tham khảo theo catalog hệ profile (chưa tính hao hụt cắt & phụ kiện; cân nghiệm thu theo thực tế nhà cung cấp)",
+      "is_reference_weight": true,
+      "section_dims_mm": {
+        "frame_depth": 105,
+        "frame_face": 45,
+        "sash_depth": 40,
+        "sash_face": 95,
+        "bead_w": 10,
+        "bead_h": 12,
+        "glass_thk": 6,
+        "casing_trim_w": 55,
+        "casing_trim_thk": 12,
+        "chamber_count": 4,
+        "track_count": 0
+      },
+      "hardware": [
+        "03 Bản lề Inox 304 chống ăn mòn môi trường ẩm ướt",
+        "Khóa tay gạt WC chuyên dụng (chốt vặn trong, rãnh mở khẩn cấp ngoài)"
+      ],
+      "profiles": [
+        {"code": "WPC-KB105", "name": "Khuôn bao WPC rỗng khoang có rãnh cài nẹp thông minh", "role": "frame_perim", "dim_mm": "45×105", "weight_kg_m": 2.90, "is_reference_weight": true},
+        {"code": "WPC-NC55", "name": "Nẹp chỉ cài chữ L tăng giảm ôm dày tường 100–200mm", "role": "casing_trim", "dim_mm": "12×55", "weight_kg_m": 0.52, "is_reference_weight": true},
+        {"code": "WPC-C40", "name": "Phôi cánh WPC đúc nguyên tấm đa khoang dày 40mm", "role": "panel_height", "dim_mm": "40×B_cánh", "weight_kg_m": 13.80, "is_reference_weight": true}
+      ],
+      "install_steps": [
+        "1. Thi công ngạch đá Granite dày 30mm tại chân cửa và kiểm tra cốt sàn WC âm -20mm.",
+        "2. Dựng khuôn WPC-KB105 trên mặt ngạch đá, bắn foam PU và sập nẹp chữ L hai mặt tường.",
+        "3. Lắp cánh WPC-C40 và bơm keo Silicone chống nấm mốc kín chân khuôn tiếp giáp đá."
+      ]
+    }
   }
 }

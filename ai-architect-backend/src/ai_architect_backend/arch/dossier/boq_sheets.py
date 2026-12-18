@@ -262,6 +262,89 @@ def _build_principal_materials_rows(est_data: dict[str, Any]) -> list[dict[str, 
     return rows
 
 
+def _boq_tables(f_reg: str, f_bld: str) -> tuple[_sk.VectorTable, _sk.VectorTable]:
+    boq_tbl = _sk.VectorTable(
+        [
+            _sk.TableColumn("TT", 28.0, "center"),
+            _sk.TableColumn("Mã hiệu", 125.0, "left"),
+            _sk.TableColumn("Nội dung công việc", 255.0, "left"),
+            _sk.TableColumn("ĐV", 42.0, "center"),
+            _sk.TableColumn("Khối lượng", 62.0, "right"),
+            _sk.TableColumn("Đơn giá (đ)", 78.0, "right"),
+            _sk.TableColumn("Thành tiền (đ)", 88.0, "right"),
+            _sk.TableColumn("Diễn giải khối lượng", _sk.WORK_W - 678.0, "left"),
+        ],
+        font_reg=f_reg, font_bld=f_bld, font_size=5.8, row_pad_y=2.4, max_lines_per_cell=3,
+    )
+    mat_tbl = _sk.VectorTable(
+        [
+            _sk.TableColumn("TT", 28.0, "center"),
+            _sk.TableColumn("Nhóm / Mã VT", 125.0, "left"),
+            _sk.TableColumn("Tên Vật tư / Thiết bị Chủ yếu", 265.0, "left"),
+            _sk.TableColumn("Đơn vị SX tham khảo", 155.0, "left"),
+            _sk.TableColumn("ĐV mua", 62.0, "center"),
+            _sk.TableColumn("SL đặt mua", 78.0, "right"),
+            _sk.TableColumn("Đơn giá (đ)", 78.0, "right"),
+            _sk.TableColumn("Ghi chú quy đổi & hao hụt", _sk.WORK_W - 791.0, "left"),
+        ],
+        font_reg=f_reg, font_bld=f_bld, font_size=5.8, row_pad_y=2.4, max_lines_per_cell=2,
+    )
+    return boq_tbl, mat_tbl
+
+
+def plan_boq_sheets(
+    spec: dict[str, Any] | None,
+    qto_data: dict[str, Any],
+    est_data: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Plan exact dynamic BOQ & Principal Materials pages (`DT-00..DT-NN`)."""
+    del spec, qto_data
+    from ..drawings_2d import _register_pdf_fonts
+
+    f_reg, f_bld = _register_pdf_fonts()
+    boq_tbl, mat_tbl = _boq_tables(f_reg, f_bld)
+    boq_rows = _build_detailed_boq_rows(est_data)
+    mat_rows = _build_principal_materials_rows(est_data)
+    table_y_top = _sk.WORK_Y1 - 24.0
+    table_y_min = _sk.WORK_Y0 + 18.0
+    boq_chunks = _paginate_rows(boq_tbl, boq_rows, table_y_top, table_y_min)
+    mat_chunks = _paginate_rows(mat_tbl, mat_rows, table_y_top, table_y_min)
+    total = 2 + len(boq_chunks) + len(mat_chunks)
+
+    items: list[dict[str, Any]] = [
+        {"code": "DT-00", "group": "D0", "kind": "DT_COVER_TOC", "title": "BÌA, DANH MỤC & NGUỒN ĐƠN GIÁ (SOURCES.LOCK)", "scale": "Không TL"},
+        {"code": "DT-01", "group": "D1", "kind": "DT_SUMMARY_DASHBOARD", "title": "BẢNG TỔNG HỢP DỰ TOÁN SƠ BỘ & KIỂM TRA KHỐI LƯỢNG", "scale": "Bảng / Biểu đồ"},
+    ]
+    sheet_num = 2
+    for idx_b in range(len(boq_chunks)):
+        items.append({
+            "code": f"DT-{sheet_num:02d}",
+            "group": "D2",
+            "kind": "DT_DETAILED_BOQ",
+            "part_index": idx_b + 1,
+            "part_total": len(boq_chunks),
+            "title": f"BẢNG DỰ TOÁN CHI TIẾT CÔNG VIỆC (PHẦN {idx_b + 1}/{len(boq_chunks)})",
+            "scale": "Bảng tính",
+        })
+        sheet_num += 1
+    for idx_m in range(len(mat_chunks)):
+        items.append({
+            "code": f"DT-{sheet_num:02d}",
+            "group": "D3",
+            "kind": "DT_PRINCIPAL_MATERIALS",
+            "part_index": idx_m + 1,
+            "part_total": len(mat_chunks),
+            "title": f"BẢNG VẬT TƯ CHỦ YẾU & MUA SẮM (PHẦN {idx_m + 1}/{len(mat_chunks)})",
+            "scale": "Bảng BOM",
+        })
+        sheet_num += 1
+
+    for idx, it in enumerate(items, start=1):
+        it["sheet_index"] = idx
+        it["total_sheets"] = total
+    return items
+
+
 def _render_dt01_dashboard(
     c,
     spec: dict[str, Any],
@@ -461,7 +544,7 @@ def _render_dt01_dashboard(
     ]
     y_after_tiers, _ = tier_tbl.draw_rows_fit(c, lx, y_tier_top, 110.0, tier_rows)
 
-    # Market Mode 1 quick reference box at bottom left
+    # Market Mode 1 quick reference + Equivalent Area + Indirect Cost Waterfall box at bottom left
     y_mkt_top = y_after_tiers - 8.0
     mkt_h = max(48.0, y_mkt_top - (_sk.WORK_Y0 + 6.0))
     c.setFillColor(colors.HexColor("#F8FAFC"))
@@ -470,23 +553,56 @@ def _render_dt01_dashboard(
     mkt_clip = (lx, y_mkt_top - mkt_h, lx + lw, y_mkt_top)
     _sk.draw_text(
         c, lx + 6.0, y_mkt_top - 12.0,
-        f"III. ĐỐI CHIẾU SUẤT ĐẦU TƯ / M² QUY ĐỔI (THAM KHẢO THỊ TRƯỜNG — KHÔNG CỘNG CHUNG MODE 2)",
-        f_bld, 6.1, color_hex=_sk.Palette.INK, region="work", clip_rect=mkt_clip, max_w=lw - 12.0, auto_shrink=True,
+        f"III. ĐỐI CHIẾU SUẤT ĐẦU TƯ / M² QUY ĐỔI & THAM CHIẾU CHI PHÍ GIÁN TIẾP (KHÔNG CỘNG CHUNG MODE 2)",
+        f_bld, 6.0, color_hex=_sk.Palette.INK, region="work", clip_rect=mkt_clip, max_w=lw - 12.0, auto_shrink=True,
     )
     _sk.draw_text(
-        c, lx + 6.0, y_mkt_top - 25.0,
+        c, lx + 6.0, y_mkt_top - 24.5,
         f"• Diện tích quy đổi hợp đồng: {m1['contract_equivalent_m2']:.2f} m² × {m1['rate_vnd_per_m2']:,} đ/m² = {_fmt_vnd(m1['quick_reference_total_vnd'])}",
-        f_bld, 6.0, color_hex=_sk.Palette.ACCENT_BLUE, region="work", clip_rect=mkt_clip, max_w=lw - 12.0, auto_shrink=True,
+        f_bld, 5.9, color_hex=_sk.Palette.ACCENT_BLUE, region="work", clip_rect=mkt_clip, max_w=lw - 12.0, auto_shrink=True,
     )
+    eq_b = areas.get("contract_equivalent_breakdown_m2") or {}
+    y_cur = y_mkt_top - 36.0
+    if eq_b and y_cur >= y_mkt_top - mkt_h + 6.0:
+        eq_str = (
+            f"• Chi tiết quy đổi: Sàn {float(eq_b.get('indoor_floors_equiv_m2') or 0):.1f} + "
+            f"Móng {float(eq_b.get('foundation_equiv_m2') or 0):.1f} + "
+            f"Mái {float(eq_b.get('roof_equiv_m2') or 0):.1f} + "
+            f"Sân/Ban công {float(eq_b.get('terrace_equiv_m2') or 0) + float(eq_b.get('courtyard_equiv_m2') or 0):.1f} "
+            f"= {float(eq_b.get('total_contract_equiv_m2') or m1['contract_equivalent_m2']):.2f} m²"
+        )
+        _sk.draw_text(
+            c, lx + 10.0, y_cur, eq_str, f_reg, 5.5,
+            color_hex=_sk.Palette.INK, region="work", clip_rect=mkt_clip, max_w=lw - 16.0, auto_shrink=True,
+        )
+        y_cur -= 11.5
+
+    if y_cur >= y_mkt_top - mkt_h + 6.0:
+        base_dec = Decimal(str(combined_total))
+        cpc_vnd = int((base_dec * Decimal("0.06")).quantize(Decimal("1")))
+        tn_vnd = int((base_dec * Decimal("0.05")).quantize(Decimal("1")))
+        dp_vnd = int((base_dec * Decimal("0.05")).quantize(Decimal("1")))
+        gt_tot = combined_total + cpc_vnd + tn_vnd + dp_vnd
+        ind_str = (
+            f"• Tham chiếu gián tiếp (TT): CP chung 6% ({_fmt_vnd(cpc_vnd)}) + "
+            f"Thu nhập 5% ({_fmt_vnd(tn_vnd)}) + Dự phòng 5% ({_fmt_vnd(dp_vnd)}) = {_fmt_vnd(gt_tot)}"
+        )
+        _sk.draw_text(
+            c, lx + 10.0, y_cur, ind_str, f_reg, 5.4,
+            color_hex=_sk.Palette.ACCENT_TEAL, region="work", clip_rect=mkt_clip, max_w=lw - 16.0, auto_shrink=True,
+        )
+        y_cur -= 11.5
+
     ref_tiers = mkt.get("reference_tiers_vnd_m2") or []
     for ri, rt in enumerate(ref_tiers[:3]):
-        if y_mkt_top - 37.0 - ri * 11.5 < y_mkt_top - mkt_h + 4.0:
+        if y_cur < y_mkt_top - mkt_h + 4.0:
             break
         _sk.draw_text(
-            c, lx + 10.0, y_mkt_top - 37.0 - ri * 11.5,
-            f"• {rt['name']}: {rt['range']}", f_reg, 5.7,
+            c, lx + 10.0, y_cur,
+            f"• {rt['name']}: {rt['range']}", f_reg, 5.5,
             color_hex=_sk.Palette.INK_MUTED, region="work", clip_rect=mkt_clip, max_w=lw - 16.0, auto_shrink=True,
         )
+        y_cur -= 11.0
 
     # --- RIGHT BLOCK 4: Cost Structure Horizontal Bar Chart ---
     chart = _sk.HorizontalBarChart(f_reg, f_bld)
@@ -588,32 +704,7 @@ def generate_boq_dossier_pdf(
         }
 
     # Prepare paginated Detailed BOQ & Principal Materials tables beforehand so `X/N` & `DT-00` TOC are exact
-    boq_tbl = _sk.VectorTable(
-        [
-            _sk.TableColumn("TT", 28.0, "center"),
-            _sk.TableColumn("Mã hiệu", 125.0, "left"),
-            _sk.TableColumn("Nội dung công việc", 255.0, "left"),
-            _sk.TableColumn("ĐV", 42.0, "center"),
-            _sk.TableColumn("Khối lượng", 62.0, "right"),
-            _sk.TableColumn("Đơn giá (đ)", 78.0, "right"),
-            _sk.TableColumn("Thành tiền (đ)", 88.0, "right"),
-            _sk.TableColumn("Diễn giải khối lượng", _sk.WORK_W - 678.0, "left"),
-        ],
-        font_reg=f_reg, font_bld=f_bld, font_size=5.8, row_pad_y=2.4, max_lines_per_cell=3,
-    )
-    mat_tbl = _sk.VectorTable(
-        [
-            _sk.TableColumn("TT", 28.0, "center"),
-            _sk.TableColumn("Nhóm / Mã VT", 125.0, "left"),
-            _sk.TableColumn("Tên Vật tư / Thiết bị Chủ yếu", 265.0, "left"),
-            _sk.TableColumn("Đơn vị SX tham khảo", 155.0, "left"),
-            _sk.TableColumn("ĐV mua", 62.0, "center"),
-            _sk.TableColumn("SL đặt mua", 78.0, "right"),
-            _sk.TableColumn("Đơn giá (đ)", 78.0, "right"),
-            _sk.TableColumn("Ghi chú quy đổi & hao hụt", _sk.WORK_W - 791.0, "left"),
-        ],
-        font_reg=f_reg, font_bld=f_bld, font_size=5.8, row_pad_y=2.4, max_lines_per_cell=2,
-    )
+    boq_tbl, mat_tbl = _boq_tables(f_reg, f_bld)
 
     boq_rows = _build_detailed_boq_rows(est_data)
     mat_rows = _build_principal_materials_rows(est_data)
@@ -745,10 +836,19 @@ def generate_boq_dossier_pdf(
         os.makedirs(os.path.dirname(os.path.abspath(copy_to_drawings_path)), exist_ok=True)
         shutil.copyfile(out_pdf_path, copy_to_drawings_path)
 
+    plan_items = plan_boq_sheets(work_spec, qto_data, est_data)
     return {
         "pdf_path": out_pdf_path,
         "copy_path": copy_to_drawings_path,
         "sheet_count": total_sheets,
         "sheet_codes": [r[0] for r in toc_rows],
+        "sheet_plan": plan_items,
+        "ledger": ledger,
         "ledger_audit": ledger.audit_all(),
     }
+
+
+__all__ = [
+    "generate_boq_dossier_pdf",
+    "plan_boq_sheets",
+]

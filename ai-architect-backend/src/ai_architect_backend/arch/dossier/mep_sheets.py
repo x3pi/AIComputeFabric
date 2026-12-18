@@ -11,18 +11,53 @@ from reportlab.pdfgen import canvas as pdf_canvas
 from ..elec_router import build_elec_calc_report
 from ..hvac_router import route_building_hvac
 from ..mep_drawings.canvas_kit import (
+    TagPlacer,
     draw_mep_title_block,
     draw_plan_underlay,
+    draw_section_cover_sheet,
     fit_plan_scale,
     group_typical_storeys,
 )
-from ..mep_drawings.electrical_sheets import render_electrical_discipline
-from ..mep_drawings.hvac_sheets import render_hvac_discipline
-from ..mep_drawings.iso3d_vector import _iso_project, _draw_iso_box
-from ..mep_drawings.plumbing_sheets import render_plumbing_discipline
+from ..mep_drawings.electrical_sheets import (
+    _render_e101_single_line,
+    _render_e102_panel_schedule,
+    _render_e109_earthing_plan,
+    _render_e110_lightning_plan,
+    _render_e113_elec_schedule,
+    _render_e114_elec_install_details,
+    _render_elv_plan_sheet,
+    _render_lighting_plan_sheet,
+    _render_power_plan_sheet,
+)
+from ..mep_drawings.hvac_sheets import (
+    _render_hvac_plan_sheet,
+    _render_m104_hvac_schedule,
+)
+from ..mep_drawings.iso3d_vector import _draw_iso_box, _iso_project
+from ..mep_drawings.plumbing_sheets import (
+    _collect_unique_wcs,
+    _render_drainage_plan_sheet,
+    _render_p101_drainage_schematic,
+    _render_p106_supply_schematic,
+    _render_p116_plumbing_schedule,
+    _render_p117_plumbing_install_details,
+    _render_supply_plan_sheet,
+    _render_wc_detail_sheet,
+)
 from ..mep_router import build_plumbing_hydraulic_report
 from . import render_bridge as _rb
 from . import sheet_kit as _sk
+
+
+def _hydrate_mep_spec(spec: dict[str, Any]) -> dict[str, Any]:
+    work_spec = copy.deepcopy(spec)
+    if not work_spec.get("hvac_system"):
+        work_spec = route_building_hvac(work_spec)
+    if not work_spec.get("elec_calc_report"):
+        work_spec["elec_calc_report"] = build_elec_calc_report(work_spec)
+    if not work_spec.get("plumbing_hydraulic_report"):
+        work_spec["plumbing_hydraulic_report"] = build_plumbing_hydraulic_report(work_spec)
+    return work_spec
 
 
 def _render_me00_02_symbols(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> str:
@@ -55,7 +90,6 @@ def _render_me00_02_symbols(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> 
     ]
     tbl.draw_rows_fit(c, _sk.WORK_X0, _sk.WORK_Y1 - 24.0, _sk.WORK_Y0 + 180.0, rows)
 
-    # Bottom technical notes card
     ny0 = _sk.WORK_Y0 + 165.0
     c.setFillColor(colors.HexColor(_sk.Palette.SURFACE_LIGHT))
     c.setStrokeColor(colors.HexColor("#334155"))
@@ -76,6 +110,141 @@ def _render_me00_02_symbols(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> 
     return code
 
 
+def _render_me01_03_elec_riser(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> str:
+    code = "ME-01-03"
+    draw_mep_title_block(
+        c, spec, code,
+        "SƠ ĐỒ TRỤC CẤP ĐIỆN ĐỨNG\nMSB -> CÁC TỦ PHÂN PHỐI TẦNG (DB)",
+        "Sơ đồ", f_reg, f_bld, "PHẦN ĐIỆN (TCVN 9206)",
+    )
+    esch = spec.get("elec_schedule") or {}
+    panels = list(esch.get("panels") or [])
+    roof_p = esch.get("roof_panel") or {}
+    storeys = [s for s in (spec.get("storeys") or []) if isinstance(s, dict)]
+    occ = sorted([s for s in storeys if not s.get("is_roof")], key=lambda s: float(s.get("elevation_mm") or 0.0))
+    levels = occ + ([next((s for s in storeys if s.get("is_roof")), {"id": "ROOF", "name": "TẦNG MÁI"})] if roof_p else [])
+    if not levels:
+        levels = [{"id": "F1", "name": "TẦNG 1"}]
+
+    bx, by, bw, bh = _sk.WORK_X0, _sk.WORK_Y0 + 12.0, 540.0, _sk.WORK_H - 18.0
+    b_clip = (bx, by, bx + bw, by + bh)
+    c.setFillColor(colors.white)
+    c.setStrokeColor(colors.HexColor("#334155"))
+    c.rect(bx, by, bw, bh, fill=1, stroke=1)
+    c.setFillColor(colors.HexColor("#1E3A8A"))
+    c.rect(bx, by + bh - 20.0, bw, 20.0, fill=1, stroke=0)
+    _sk.draw_text(
+        c, bx + 8.0, by + bh - 13.5,
+        "1. SƠ ĐỒ TRỤC ĐỨNG CẤP ĐIỆN & DÂY TIẾP ĐỊA TN-S (HỘP KỸ THUẬT ĐIỆN)",
+        f_bld, 7.2, color_hex="#FFFFFF", region="work", clip_rect=b_clip, max_w=bw - 16.0, auto_shrink=True,
+    )
+
+    n_lv = max(1, len(levels))
+    y_bot = by + 78.0
+    y_top = by + bh - 46.0
+    step_y = (y_top - y_bot) / max(1, n_lv)
+    riser_x = bx + 205.0
+    pe_x = bx + 224.0
+
+    # EVN Meter -> MSB
+    c.setFillColor(colors.HexColor("#FEF2F2"))
+    c.setStrokeColor(colors.HexColor("#DC2626"))
+    c.rect(bx + 26.0, by + 18.0, 118.0, 34.0, fill=1, stroke=1)
+    _sk.draw_centred_text(c, bx + 85.0, by + 37.0, "ĐỒNG HỒ EVN 3P", f_bld, 6.2, color_hex="#991B1B", region="work", clip_rect=b_clip)
+    _sk.draw_centred_text(c, bx + 85.0, by + 24.0, "Cáp 4x25+E16mm²", f_reg, 5.4, color_hex="#0F172A", region="work", clip_rect=b_clip)
+
+    c.setFillColor(colors.HexColor("#FEE2E2"))
+    c.rect(riser_x - 36.0, by + 18.0, 108.0, 34.0, fill=1, stroke=1)
+    _sk.draw_centred_text(c, riser_x + 18.0, by + 37.0, "TỦ TỔNG MSB", f_bld, 6.4, color_hex="#991B1B", region="work", clip_rect=b_clip)
+    _sk.draw_centred_text(c, riser_x + 18.0, by + 24.0, str(esch.get("msb_main_breaker", "MCCB 3P-80A")), f_reg, 5.2, color_hex="#0F172A", region="work", clip_rect=b_clip)
+    c.setStrokeColor(colors.HexColor("#DC2626"))
+    c.setLineWidth(1.8)
+    c.line(bx + 144.0, by + 35.0, riser_x - 36.0, by + 35.0)
+
+    # Vertical shaft lines
+    top_node_y = y_bot + (n_lv - 0.5) * step_y
+    c.setStrokeColor(colors.HexColor("#EA580C"))
+    c.setLineWidth(2.0)
+    c.line(riser_x, by + 52.0, riser_x, top_node_y)
+    c.setStrokeColor(colors.HexColor("#16A34A"))
+    c.setLineWidth(1.2)
+    c.setDash(3, 2)
+    c.line(pe_x, by + 52.0, pe_x, top_node_y)
+    c.setDash()
+
+    panel_map = {str(p.get("storey_id") or p.get("panel_id")): p for p in panels}
+    riser_rows: list[dict[str, Any]] = []
+    for li, st in enumerate(levels):
+        sid = str(st.get("id") or f"F{li + 1}")
+        ly = y_bot + li * step_y
+        # Storey floor dashed line
+        c.setStrokeColor(colors.HexColor("#CBD5E1"))
+        c.setLineWidth(0.6)
+        c.setDash(4, 3)
+        c.line(bx + 16.0, ly, bx + bw - 16.0, ly)
+        c.setDash()
+        st_lbl = str(st.get("name_vi") or st.get("name") or sid).upper()
+        _sk.draw_text(c, bx + 18.0, ly + 4.0, f"{st_lbl} ({sid})", f_bld, 6.2, color_hex=_sk.Palette.INK_MUTED, region="work", clip_rect=b_clip, max_w=125.0, auto_shrink=True)
+
+        p_info = roof_p if st.get("is_roof") else (panel_map.get(sid) or (panels[li] if li < len(panels) else {}))
+        pid = str(p_info.get("panel_id") or f"DB-{sid}")
+        feeder = str(p_info.get("feeder_cable") or ("Cu/XLPE/PVC 2x10+E10" if st.get("is_roof") else "Cu/XLPE/PVC 2x16+E16"))
+        breaker = str(p_info.get("main_breaker") or "MCB 2P-50A")
+        p_kw = float(p_info.get("p_calc_kw") or p_info.get("p_installed_kw") or 4.2)
+
+        db_y = ly + min(34.0, step_y * 0.45)
+        c.setFillColor(colors.HexColor("#EFF6FF"))
+        c.setStrokeColor(colors.HexColor("#1D4ED8"))
+        c.setLineWidth(1.0)
+        c.rect(riser_x + 48.0, db_y - 12.0, 96.0, 24.0, fill=1, stroke=1)
+        _sk.draw_centred_text(c, riser_x + 96.0, db_y + 1.5, pid, f_bld, 6.2, color_hex="#1E3A8A", region="work", clip_rect=b_clip)
+        _sk.draw_centred_text(c, riser_x + 96.0, db_y - 8.5, breaker, f_reg, 5.1, color_hex="#0F172A", region="work", clip_rect=b_clip)
+
+        c.setStrokeColor(colors.HexColor("#EA580C"))
+        c.setLineWidth(1.4)
+        c.line(riser_x, db_y, riser_x + 48.0, db_y)
+        c.setFillColor(colors.HexColor("#EA580C"))
+        c.circle(riser_x, db_y, 2.5, fill=1, stroke=0)
+        _sk.draw_text(
+            c, riser_x + 152.0, db_y - 3.0, f"{feeder} · PVC D32",
+            f_reg, 5.6, color_hex="#0F172A", region="work", clip_rect=b_clip, max_w=175.0, auto_shrink=True,
+        )
+        riser_rows.append({"cells": [f"MSB → {pid}", sid, feeder, breaker, f"{p_kw:.2f}"]})
+
+    rx = bx + bw + 12.0
+    rw = _sk.WORK_X1 - rx
+    tbl = _sk.VectorTable(
+        [
+            _sk.TableColumn("Tuyến trục", 86.0, "left"),
+            _sk.TableColumn("Tầng", 38.0, "center"),
+            _sk.TableColumn("Cáp nguồn trục", 136.0, "left"),
+            _sk.TableColumn("CB nhánh", 80.0, "left"),
+            _sk.TableColumn("P_tt (kW)", rw - 340.0, "right"),
+        ],
+        font_reg=f_reg, font_bld=f_bld, font_size=5.6, row_pad_y=2.2, max_lines_per_cell=2,
+    )
+    y_after, _ = tbl.draw_rows_fit(c, rx, _sk.WORK_Y1 - 6.0, _sk.WORK_Y0 + 160.0, riser_rows)
+
+    ny = min(y_after - 10.0, _sk.WORK_Y0 + 146.0)
+    c.setFillColor(colors.HexColor("#F8FAFC"))
+    c.setStrokeColor(colors.HexColor("#334155"))
+    c.rect(rx, _sk.WORK_Y0 + 12.0, rw, max(48.0, ny - (_sk.WORK_Y0 + 12.0)), fill=1, stroke=1)
+    r_clip = (rx, _sk.WORK_Y0 + 12.0, _sk.WORK_X1, ny)
+    r_notes = [
+        "2. QUY CÁCH THI CÔNG TRỤC ĐỨNG:",
+        "• Cáp trục từ MSB lên các tủ DB đi trong hộp kỹ thuật điện bằng ống uPVC D32 chống cháy.",
+        "• Chèn vật liệu chống cháy lan (firestop) tại các vị trí xuyên sàn bê tông cốt thép.",
+        "• Dây tiếp địa bảo vệ PE Cu/PVC 1x16mm² nối thông suốt từ thanh PE tủ MSB tới từng tủ DB.",
+    ]
+    for i, nt in enumerate(r_notes):
+        _sk.draw_text(
+            c, rx + 8.0, ny - 14.0 - i * 19.0, nt, f_bld if i == 0 else f_reg, 5.8,
+            color_hex="#1E3A8A" if i == 0 else _sk.Palette.INK, region="work", clip_rect=r_clip, max_w=rw - 16.0, auto_shrink=True,
+        )
+    c.showPage()
+    return code
+
+
 def _render_me01_04_calc_sheet(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> str:
     code = "ME-01-04"
     rep = spec.get("elec_calc_report") or build_elec_calc_report(spec)
@@ -91,7 +260,6 @@ def _render_me01_04_calc_sheet(c, spec: dict[str, Any], f_reg: str, f_bld: str) 
         approved=False,
     )
 
-    # Top table: Branch circuit sizing & voltage drop check
     circ_tbl = _sk.VectorTable(
         [
             _sk.TableColumn("Tủ", 68.0, "center"),
@@ -127,7 +295,6 @@ def _render_me01_04_calc_sheet(c, spec: dict[str, Any], f_reg: str, f_bld: str) 
     ]
     y_after_c, _ = circ_tbl.draw_rows_fit(c, _sk.WORK_X0, _sk.WORK_Y1 - 24.0, 320.0, circ_rows)
 
-    # Bottom table: Room Illuminance Check (QCVN 12:2014 Annex C)
     y_lux_top = min(y_after_c - 12.0, 305.0)
     lux_tbl = _sk.VectorTable(
         [
@@ -177,10 +344,10 @@ def _render_dim_device_plan(
     sc, den, ox, oy = fit_plan_scale(spec, prefer_denom=50)
     draw_mep_title_block(c, spec, code, title, f"1 : {den}", f_reg, f_bld, badge)
     draw_plan_underlay(c, spec, sid, ox, oy, sc, f_reg, f_bld, title.replace("\n", " "), den)
-    placer = _sk.SmartTagPlacer((_sk.WORK_X0 + 2.0, _sk.WORK_Y0 + 18.0, _sk.WORK_X1 - 2.0, _sk.WORK_Y1 - 2.0))
+    placer = TagPlacer((_sk.WORK_X0 + 2.0, _sk.WORK_Y0 + 18.0, _sk.WORK_X1 - 2.0, _sk.WORK_Y1 - 2.0))
 
     site = spec.get("site") or {}
-    W, D = float(site.get("width_mm") or 5200.0), float(site.get("depth_mm") or 16000.0)
+    W = float(site.get("width_mm") or 5200.0)
     devs = [
         d for d in (spec.get("elec_devices") or [])
         if d.get("storey_id") == sid and any(k in str(d.get("kind") or "").upper() for k in kinds)
@@ -191,7 +358,6 @@ def _render_dim_device_plan(
         c.setFillColor(colors.HexColor("#DC2626"))
         c.setStrokeColor(colors.HexColor("#0F172A"))
         c.circle(xp, yp, 3.0, fill=1, stroke=1)
-        # Dimension line to nearest vertical reference (X=0 or X=W)
         ref_x = 0.0 if px_mm <= W * 0.5 else W
         xr = ox + ref_x * sc
         c.setStrokeColor(colors.HexColor("#94A3B8"))
@@ -206,7 +372,228 @@ def _render_dim_device_plan(
         c, _sk.WORK_X0, _sk.WORK_Y0 + 4.0,
         f"Tổng số thiết bị định vị trên tầng {sid}: {len(devs)} điểm (kích thước x tính từ mép biên trục ngoài, đơn vị mm).",
         f_reg, 6.2, color_hex=_sk.Palette.INK_MUTED, region="work",
+        clip_rect=(_sk.WORK_X0, _sk.WORK_Y0, _sk.WORK_X1, _sk.WORK_Y0 + 18.0), max_w=_sk.WORK_W - 8.0, auto_shrink=True,
     )
+    c.showPage()
+    return code
+
+
+def _render_me03_06_standby_power_plan(
+    c,
+    spec: dict[str, Any],
+    code: str,
+    title_label: str,
+    sid: str,
+    f_reg: str,
+    f_bld: str,
+) -> str:
+    sc, den, ox, oy = fit_plan_scale(spec, prefer_denom=50)
+    draw_mep_title_block(
+        c, spec, code,
+        f"MẶT BẰNG NGUỒN CHỜ & THIẾT BỊ CÔNG SUẤT LỚN\n{title_label}",
+        f"1 : {den}", f_reg, f_bld, "PHẦN ĐIỆN ĐỘNG LỰC",
+    )
+    draw_plan_underlay(c, spec, sid, ox, oy, sc, f_reg, f_bld, f"MẶT BẰNG NGUỒN CHỜ {title_label}", den)
+    placer = TagPlacer((_sk.WORK_X0 + 2.0, _sk.WORK_Y0 + 18.0, _sk.WORK_X1 - 2.0, _sk.WORK_Y1 - 2.0))
+
+    heavy_kinds = ("KITCHEN", "32A", "20A", "HEATER", "IP44", "PUMP", "GATE", "WASHER")
+    devs = [
+        d for d in (spec.get("elec_devices") or [])
+        if d.get("storey_id") == sid and any(k in str(d.get("kind") or "").upper() for k in heavy_kinds)
+    ]
+    for dv in devs:
+        px_mm, py_mm = float(dv["pos_mm"][0]), float(dv["pos_mm"][1])
+        xp, yp = ox + px_mm * sc, oy + py_mm * sc
+        k_u = str(dv.get("kind") or "").upper()
+        c.setFillColor(colors.HexColor("#FEF3C7"))
+        c.setStrokeColor(colors.HexColor("#B45309"))
+        c.setLineWidth(1.0)
+        c.rect(xp - 4.0, yp - 4.0, 8.0, 8.0, fill=1, stroke=1)
+        lbl = "BẾP TỪ 32A" if "32A" in k_u or "KITCHEN" in k_u else (
+            "BÌNH NL 20A" if "HEATER" in k_u else ("Ổ 20A" if "20A" in k_u else "NGUỒN CHỜ 16A")
+        )
+        placer.place_tag(c, xp, yp, lbl, f_bld, 5.0, "#92400E", "#B45309")
+
+    # Also plot mechanical pumps on F1
+    pump_cnt = 0
+    for eq in spec.get("mep_equipment") or []:
+        if eq.get("storey_id") == sid and "PUMP" in str(eq.get("kind") or "").upper():
+            pump_cnt += 1
+            ep = eq.get("pos_mm") or [1000, 1000, 0]
+            xp, yp = ox + float(ep[0]) * sc, oy + float(ep[1]) * sc
+            c.setFillColor(colors.HexColor("#FEE2E2"))
+            c.setStrokeColor(colors.HexColor("#DC2626"))
+            c.circle(xp, yp, 4.5, fill=1, stroke=1)
+            placer.place_tag(c, xp, yp, "NGUỒN BƠM 16A (RCBO)", f_bld, 5.0, "#991B1B", "#DC2626")
+
+    _sk.draw_text(
+        c, _sk.WORK_X0, _sk.WORK_Y0 + 4.0,
+        f"Tổng điểm nguồn chờ chuyên dụng tầng {sid}: {len(devs) + pump_cnt} điểm (cấp lộ riêng kèm RCBO 30mA).",
+        f_reg, 6.2, color_hex=_sk.Palette.INK_MUTED, region="work",
+        clip_rect=(_sk.WORK_X0, _sk.WORK_Y0, _sk.WORK_X1, _sk.WORK_Y0 + 18.0), max_w=_sk.WORK_W - 8.0, auto_shrink=True,
+    )
+    c.showPage()
+    return code
+
+
+def _render_me04_03_elv_schematic(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> str:
+    code = "ME-04-03"
+    draw_mep_title_block(
+        c, spec, code,
+        "SƠ ĐỒ NGUYÊN LÝ ĐIỆN NHẸ (ELV)\nMẠNG LAN - WI-FI 6 - CAMERA IP - CHUÔNG HÌNH",
+        "Sơ đồ", f_reg, f_bld, "HỆ THỐNG ĐIỆN NHẸ",
+    )
+    elv = spec.get("elec_elv") or {}
+    storeys = sorted([s for s in (spec.get("storeys") or []) if not s.get("is_roof")], key=lambda s: float(s.get("elevation_mm") or 0.0))
+    if not storeys:
+        storeys = [{"id": "F1", "name": "TẦNG 1"}]
+
+    bx, by, bw, bh = _sk.WORK_X0, _sk.WORK_Y0 + 12.0, 580.0, _sk.WORK_H - 18.0
+    b_clip = (bx, by, bx + bw, by + bh)
+    c.setFillColor(colors.white)
+    c.setStrokeColor(colors.HexColor("#334155"))
+    c.rect(bx, by, bw, bh, fill=1, stroke=1)
+    c.setFillColor(colors.HexColor("#0F766E"))
+    c.rect(bx, by + bh - 20.0, bw, 20.0, fill=1, stroke=0)
+    _sk.draw_text(
+        c, bx + 8.0, by + bh - 13.5,
+        "1. SƠ ĐỒ NGUYÊN LÝ KẾT NỐI MẠNG VIỄN THÔNG & AN NINH (ELV)",
+        f_bld, 7.2, color_hex="#FFFFFF", region="work", clip_rect=b_clip, max_w=bw - 16.0, auto_shrink=True,
+    )
+
+    # Bottom Rack 6U -> ONT -> Router -> PoE Switch
+    rack_x, rack_y = bx + 20.0, by + 22.0
+    c.setFillColor(colors.HexColor("#F0FDFA"))
+    c.setStrokeColor(colors.HexColor("#0F766E"))
+    c.rect(rack_x, rack_y, 260.0, 62.0, fill=1, stroke=1)
+    _sk.draw_text(c, rack_x + 8.0, rack_y + 46.0, "TỦ RACK TRUNG TÂM 6U (TẦNG 1) + UPS MINI", f_bld, 6.2, color_hex="#115E59", region="work", clip_rect=b_clip)
+    blocks = [("CÁP QUANG ISP", 10.0), ("ONT + ROUTER", 92.0), ("SWITCH POE 16P", 174.0)]
+    for b_lbl, dx_b in blocks:
+        c.setFillColor(colors.white)
+        c.rect(rack_x + dx_b, rack_y + 10.0, 74.0, 26.0, fill=1, stroke=1)
+        _sk.draw_centred_text(c, rack_x + dx_b + 37.0, rack_y + 20.0, b_lbl, f_bld, 5.2, color_hex="#0F172A", region="work", clip_rect=b_clip)
+
+    riser_x = rack_x + 211.0
+    n_st = max(1, len(storeys))
+    y_start = by + 110.0
+    step_y = (by + bh - 44.0 - y_start) / max(1, n_st)
+    c.setStrokeColor(colors.HexColor("#0284C7"))
+    c.setLineWidth(1.8)
+    c.line(riser_x, rack_y + 36.0, riser_x, y_start + (n_st - 0.5) * step_y)
+
+    for si, st in enumerate(storeys):
+        sid = str(st.get("id") or f"F{si + 1}")
+        ly = y_start + si * step_y
+        cy_n = ly + min(34.0, step_y * 0.45)
+        c.setStrokeColor(colors.HexColor("#CBD5E1"))
+        c.setLineWidth(0.55)
+        c.setDash(3, 3)
+        c.line(bx + 14.0, ly, bx + bw - 14.0, ly)
+        c.setDash()
+        _sk.draw_text(c, bx + 18.0, ly + 5.0, f"TẦNG {si + 1} ({sid})", f_bld, 6.2, color_hex=_sk.Palette.INK_MUTED, region="work", clip_rect=b_clip)
+
+        c.setStrokeColor(colors.HexColor("#0284C7"))
+        c.setLineWidth(1.2)
+        c.line(riser_x, cy_n, riser_x + 40.0, cy_n)
+        for ei, el_lbl in enumerate(("WI-FI 6 AP", "CAMERA IP", "LAN RJ45")):
+            ex = riser_x + 42.0 + ei * 94.0
+            c.setFillColor(colors.HexColor("#E0F2FE"))
+            c.setStrokeColor(colors.HexColor("#0284C7"))
+            c.rect(ex, cy_n - 12.0, 82.0, 24.0, fill=1, stroke=1)
+            _sk.draw_centred_text(c, ex + 41.0, cy_n - 3.0, el_lbl, f_bld, 5.4, color_hex="#0369A1", region="work", clip_rect=b_clip)
+            if ei < 2:
+                c.line(ex + 82.0, cy_n, ex + 94.0, cy_n)
+
+    rx = bx + bw + 12.0
+    rw = _sk.WORK_X1 - rx
+    tbl = _sk.VectorTable(
+        [
+            _sk.TableColumn("Thiết bị / Vật tư Điện nhẹ", rw - 95.0, "left"),
+            _sk.TableColumn("ĐV", 36.0, "center"),
+            _sk.TableColumn("SL", 59.0, "right"),
+        ],
+        font_reg=f_reg, font_bld=f_bld, font_size=5.8, row_pad_y=2.6, max_lines_per_cell=2,
+    )
+    rows = [
+        {"cells": ["Tủ Rack 6U + Switch PoE 16 Port + NVR", "bộ", "1"]},
+        {"cells": ["Bộ phát Wi-Fi 6 ốp trần PoE", "bộ", str(int(elv.get("wifi_count") or len(storeys)))]},
+        {"cells": ["Camera IP PoE 4MP trong/ngoài nhà", "cái", str(int(elv.get("cctv_count") or max(3, len(storeys))))]},
+        {"cells": ["Ổ cắm mạng RJ45 Cat6 đôi âm tường", "bộ", str(int(elv.get("lan_count") or len(storeys) * 2))]},
+        {"cells": ["Cáp mạng UTP Cat6 + Ống gen PVC D20", "m", f"{float(elv.get('total_cat6_m') or 60.0):.1f}"]},
+    ]
+    tbl.draw_rows_fit(c, rx, _sk.WORK_Y1 - 6.0, _sk.WORK_Y0 + 18.0, rows)
+    c.showPage()
+    return code
+
+
+def _render_me06_03_lightning_earthing_detail(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> str:
+    code = "ME-06-03"
+    draw_mep_title_block(
+        c, spec, code,
+        "CHI TIẾT CHỐNG SÉT - TIẾP ĐỊA (TCVN 9385:2012)\nKIM THU SÉT, HỘP KIỂM TRA & BÃI CỌC",
+        "1 : 20", f_reg, f_bld, "CHỐNG SÉT - TIẾP ĐỊA",
+    )
+    gap = 12.0
+    cw = (_sk.WORK_W - gap) * 0.5
+    ch = (_sk.WORK_H - gap) * 0.5
+    titles = [
+        "1. CHI TIẾT KIM THU SÉT MÁI & BẢN MÃ CHỐNG THẤM (1:20)",
+        "2. CHI TIẾT HỘP KIỂM TRA ĐIỆN TRỞ NỐI ĐẤT (H = +1.5M)",
+        "3. CHI TIẾT HỐ GA & CỌC TIẾP ĐỊA Ø16 L=2.4M + GEM (1:20)",
+        "4. SƠ ĐỒ LIÊN KẾT ĐẲNG THẾ & NỐI ĐẤT AN TOÀN TN-S",
+    ]
+    for idx, ttl in enumerate(titles):
+        ci, ri = idx % 2, idx // 2
+        bx = _sk.WORK_X0 + ci * (cw + gap)
+        by = _sk.WORK_Y1 - (ri + 1) * ch - ri * gap
+        b_clip = (bx, by, bx + cw, by + ch)
+        c.setFillColor(colors.white)
+        c.setStrokeColor(colors.HexColor("#334155"))
+        c.rect(bx, by, cw, ch, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#991B1B"))
+        c.rect(bx, by + ch - 20.0, cw, 20.0, fill=1, stroke=0)
+        _sk.draw_text(c, bx + 8.0, by + ch - 13.5, ttl, f_bld, 6.8, color_hex="#FFFFFF", region="work", clip_rect=b_clip, max_w=cw - 16.0, auto_shrink=True)
+        mx, my = bx + cw * 0.5, by + ch * 0.45
+        if idx == 0:
+            c.setFillColor(colors.HexColor("#CBD5E1"))
+            c.rect(bx + 60, by + 60, cw - 120, 26, fill=1, stroke=1)
+            c.setStrokeColor(colors.HexColor("#DC2626"))
+            c.setLineWidth(2.4)
+            c.line(mx, by + 86, mx, by + ch - 52)
+            c.setFillColor(colors.HexColor("#B45309"))
+            c.rect(mx - 22, by + 86, 44, 16, fill=1, stroke=1)
+            _sk.draw_centred_text(c, mx, by + 30, "Kim thu sét D16 mạ kẽm L=1.0m · Đế thép hàn chống thấm Sika", f_reg, 6.0, region="work", clip_rect=b_clip, max_w=cw - 24.0, auto_shrink=True)
+        elif idx == 1:
+            c.setFillColor(colors.HexColor("#F1F5F9"))
+            c.rect(mx - 54, my - 54, 108, 108, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#D97706"))
+            c.rect(mx - 34, my - 10, 68, 20, fill=1, stroke=1)
+            c.setStrokeColor(colors.HexColor("#DC2626"))
+            c.setLineWidth(2.0)
+            c.line(mx, my + 10, mx, by + ch - 40)
+            c.line(mx, my - 10, mx, by + 50)
+            _sk.draw_centred_text(c, mx, by + 26, "Hộp kiểm tra Inox 200×200 + Thanh đồng tiếp địa tháo kiểm tra R", f_reg, 6.0, region="work", clip_rect=b_clip, max_w=cw - 24.0, auto_shrink=True)
+        elif idx == 2:
+            c.setStrokeColor(colors.HexColor("#64748B"))
+            c.setLineWidth(1.4)
+            c.line(bx + 42, by + ch - 68, bx + cw - 42, by + ch - 68)
+            c.setStrokeColor(colors.HexColor("#B45309"))
+            c.setLineWidth(2.4)
+            c.line(bx + 76, my + 24, bx + cw - 76, my + 24)
+            for xr in (bx + 96, mx, bx + cw - 96):
+                c.line(xr, my + 24, xr, by + 52)
+                c.setFillColor(colors.HexColor("#DC2626"))
+                c.circle(xr, my + 24, 4.0, fill=1, stroke=0)
+            _sk.draw_centred_text(c, mx, by + 26, "3 cọc đồng Ø16 L=2.4m cách nhau >= 3.0m · Hàn hóa nhiệt Cadweld · GEM", f_reg, 6.0, region="work", clip_rect=b_clip, max_w=cw - 24.0, auto_shrink=True)
+        else:
+            c.setFillColor(colors.HexColor("#ECFDF5"))
+            c.setStrokeColor(colors.HexColor("#0F766E"))
+            c.rect(mx - 120, my - 18, 240, 36, fill=1, stroke=1)
+            _sk.draw_centred_text(c, mx, my - 4, "THANH ĐẲNG THẾ CHÍNH (R <= 4 OHM)", f_bld, 6.6, color_hex="#0F766E", region="work", clip_rect=b_clip)
+            for sx_off, lbl in ((-85, "VỎ TỦ MSB"), (0, "SPD 40kA"), (85, "ỐNG NƯỚC/KIM LOẠI")):
+                c.line(mx + sx_off, my + 18, mx + sx_off, my + 66)
+                _sk.draw_centred_text(c, mx + sx_off, my + 74, lbl, f_bld, 5.4, region="work", clip_rect=b_clip)
+            _sk.draw_centred_text(c, mx, by + 26, "Liên kết đẳng thế an toàn hệ thống TN-S theo TCVN 9385:2012", f_reg, 6.0, region="work", clip_rect=b_clip, max_w=cw - 24.0, auto_shrink=True)
     c.showPage()
     return code
 
@@ -282,7 +669,6 @@ def _render_me01_05_lighting_3d(c, spec: dict[str, Any], f_reg: str, f_bld: str,
 
     _sk.draw_view_header(c, bx + bw * 0.5, _sk.WORK_Y0 + 12.0, "PHỐI CẢNH 3D CHIẾU SÁNG - CÔNG TẮC - Ổ CẮM (BIM X-RAY)", "Trục đo 3D", f_bld, f_reg=f_reg)
 
-    # Right 40%: Storey device attachment breakdown
     rx = bx + bw + 12.0
     rw = _sk.WORK_X1 - rx
     rows_tbl = []
@@ -333,7 +719,6 @@ def _render_me05_03_hvac_3d(c, spec: dict[str, Any], f_reg: str, f_bld: str, *, 
     storeys = sorted(spec.get("storeys") or [], key=lambda s: float(s.get("elevation_mm") or 0.0))
     max_z = max([float(s.get("elevation_mm") or 0.0) + float(s.get("height_mm") or 3400.0) for s in storeys] + [10000.0])
 
-    # Left 56%: Real 3D X-Ray BIM HVAC when rendered, else wireframe vector ISO
     bx, by, bw, bh = _sk.WORK_X0, _sk.WORK_Y0 + 18.0, 520.0, _sk.WORK_H - 24.0
     hv_info = _rb.get_or_render_view(spec, "mep_3d_hvac", rev_dir=rev_dir)
     if hv_info.get("mode") == "png" and hv_info.get("png_path"):
@@ -361,18 +746,14 @@ def _render_me05_03_hvac_3d(c, spec: dict[str, Any], f_reg: str, f_bld: str, *, 
             font_reg=f_reg, font_bld=f_bld, font_size=5.8, row_pad_y=2.2, max_lines_per_cell=1,
         )
         rows = [
-            {"cells": [idu.get("id", "AC"), idu.get("storey_id", "F1"), f"{int(idu.get('capacity_btu') or 12000):,}", f"Ø{idu.get('pipe_liquid_mm', 6.4)} / Ø{idu.get('pipe_gas_mm', 12.7)}", f"uPVC DN{idu.get('condensate_dn_mm', 21)}"]}
+            {"cells": [str(idu.get("tag") or idu.get("id") or "AC"), str(idu.get("storey_id") or "F1"), f"{int(idu.get('btu_h') or idu.get('capacity_btu') or 12000):,}", f"Ø{idu.get('pipe_liquid_mm', 6.4)} / Ø{idu.get('pipe_gas_mm', 12.7)}", f"uPVC DN{idu.get('condensate_dn_mm', 21)}"]}
             for idu in (hv.get("indoor_units") or [])
         ]
         tbl.draw_rows_fit(c, rx, _sk.WORK_Y1 - 12.0, _sk.WORK_Y0 + 26.0, rows)
         c.showPage()
         return code
-    pts_sample = [
-        (x, y, z)
-        for x in (0.0, W)
-        for y in (0.0, D)
-        for z in (0.0, max_z)
-    ]
+
+    pts_sample = [(x, y, z) for x in (0.0, W) for y in (0.0, D) for z in (0.0, max_z)]
     for r in (hv.get("copper_runs") or []) + (hv.get("condensate_runs") or []):
         pts_sample.append(tuple(r["start_mm"][:3]))
         pts_sample.append(tuple(r["end_mm"][:3]))
@@ -406,7 +787,6 @@ def _render_me05_03_hvac_3d(c, spec: dict[str, Any], f_reg: str, f_bld: str, *, 
         p.close()
         c.drawPath(p, fill=0, stroke=1)
 
-    # Copper runs & condensate runs in 3D
     for r in hv.get("copper_runs") or []:
         q1, q2 = _proj(*r["start_mm"][:3]), _proj(*r["end_mm"][:3])
         c.setStrokeColor(colors.HexColor("#15803D" if r.get("kind") == "CP_GAS" else "#CA8A04"))
@@ -429,7 +809,6 @@ def _render_me05_03_hvac_3d(c, spec: dict[str, Any], f_reg: str, f_bld: str, *, 
 
     _sk.draw_view_header(c, bx + bw * 0.5, by + 26.0, "PHỐI CẢNH TRỤC ĐO 3D HỆ THỐNG ĐHKK", "Trục đo", f_bld, f_reg=f_reg)
 
-    # Right 44%: Indoor/Outdoor BTU & Pipe Spec Table
     rx = bx + bw + 12.0
     rw = _sk.WORK_X1 - rx
     tbl = _sk.VectorTable(
@@ -495,29 +874,28 @@ def _render_me07_01_12_details(c, spec: dict[str, Any], f_reg: str, f_bld: str) 
         c.setFillColor(colors.HexColor("#E2E8F0"))
         c.rect(bx, by + ch - 18.0, cw, 18.0, fill=1, stroke=0)
         _sk.draw_text(c, bx + 5.0, by + ch - 12.5, ttl, f_bld, 6.4, color_hex=_sk.Palette.INK, region="work", clip_rect=clip_b, max_w=cw - 10.0, auto_shrink=True)
-        # Distinct engineering vector schematic per item (0..11)
         ix, iy, iw, ih = bx + 16.0, by + 26.0, cw - 32.0, ch - 52.0
         mx, my = ix + iw * 0.5, iy + ih * 0.5
         c.setStrokeColor(colors.HexColor("#94A3B8"))
         c.setLineWidth(0.55)
         c.rect(ix, iy, iw, ih, fill=0, stroke=1)
         c.saveState()
-        if idx == 0:  # Downlight âm trần
+        if idx == 0:
             c.setFillColor(colors.HexColor("#E2E8F0"))
-            c.rect(ix + 10, iy + ih - 24, iw - 20, 14, fill=1, stroke=1)  # slab
+            c.rect(ix + 10, iy + ih - 24, iw - 20, 14, fill=1, stroke=1)
             c.setStrokeColor(colors.HexColor("#475569"))
             c.setLineWidth(1.4)
             c.line(ix + 10, iy + ih - 52, mx - 16, iy + ih - 52)
-            c.line(mx + 16, iy + ih - 52, ix + iw - 10, iy + ih - 52)  # gypsum
+            c.line(mx + 16, iy + ih - 52, ix + iw - 10, iy + ih - 52)
             c.setFillColor(colors.HexColor("#FEF08A"))
             c.rect(mx - 14, iy + ih - 54, 28, 12, fill=1, stroke=1)
             c.setStrokeColor(colors.HexColor("#DC2626"))
             c.setLineWidth(1.2)
             c.line(mx, iy + ih - 42, mx, iy + ih - 24)
             _sk.draw_centred_text(c, mx, iy + 18, "Trần thạch cao +2950", f_reg, 5.4, region="work", clip_rect=clip_b)
-        elif idx == 1:  # Công tắc đơn/đôi
+        elif idx == 1:
             c.setFillColor(colors.HexColor("#FEF3C7"))
-            c.rect(ix + 18, iy + 14, 34, ih - 28, fill=1, stroke=1)  # door frame
+            c.rect(ix + 18, iy + 14, 34, ih - 28, fill=1, stroke=1)
             c.setFillColor(colors.white)
             c.setStrokeColor(colors.HexColor("#1E293B"))
             c.rect(ix + 74, iy + 52, 22, 30, fill=1, stroke=1)
@@ -526,9 +904,9 @@ def _render_me07_01_12_details(c, spec: dict[str, Any], f_reg: str, f_bld: str) 
             c.line(ix + 85, iy + 82, ix + 85, iy + ih - 8)
             _sk.draw_text(c, ix + 55, iy + 40, "200mm", f_bld, 5.4, color_hex="#1D4ED8", region="work", clip_rect=clip_b)
             _sk.draw_text(c, ix + 100, iy + 64, "+1250", f_bld, 5.4, color_hex="#DC2626", region="work", clip_rect=clip_b)
-        elif idx == 2:  # Ổ cắm đôi 16A
+        elif idx == 2:
             c.setFillColor(colors.HexColor("#F1F5F9"))
-            c.rect(ix + 10, iy + 8, iw - 20, 12, fill=1, stroke=1)  # floor
+            c.rect(ix + 10, iy + 8, iw - 20, 12, fill=1, stroke=1)
             c.setFillColor(colors.white)
             c.setStrokeColor(colors.HexColor("#0F172A"))
             c.rect(mx - 18, iy + 46, 36, 22, fill=1, stroke=1)
@@ -538,14 +916,14 @@ def _render_me07_01_12_details(c, spec: dict[str, Any], f_reg: str, f_bld: str) 
             c.setLineWidth(1.3)
             c.line(mx, iy + 20, mx, iy + 46)
             _sk.draw_text(c, mx + 22, iy + 52, "+400", f_bld, 5.5, color_hex="#EA580C", region="work", clip_rect=clip_b)
-        elif idx == 3:  # Ổ cắm IP44
+        elif idx == 3:
             c.setFillColor(colors.HexColor("#DBEAFE"))
             c.roundRect(mx - 20, iy + 44, 40, 36, 4.0, fill=1, stroke=1)
             c.setStrokeColor(colors.HexColor("#1D4ED8"))
             c.rect(mx - 14, iy + 50, 28, 22, fill=0, stroke=1)
             _sk.draw_centred_text(c, mx, iy + 58, "IP44", f_bld, 6.2, color_hex="#1E3A8A", region="work", clip_rect=clip_b)
             _sk.draw_text(c, mx + 24, iy + 58, "+1150", f_bld, 5.4, color_hex="#1D4ED8", region="work", clip_rect=clip_b)
-        elif idx == 4:  # Nguồn Bình nóng lạnh
+        elif idx == 4:
             c.setFillColor(colors.HexColor("#F8FAFC"))
             c.roundRect(mx - 34, iy + ih - 50, 68, 26, 6.0, fill=1, stroke=1)
             _sk.draw_centred_text(c, mx, iy + ih - 40, "BÌNH NL", f_bld, 5.5, region="work", clip_rect=clip_b)
@@ -554,43 +932,43 @@ def _render_me07_01_12_details(c, spec: dict[str, Any], f_reg: str, f_bld: str) 
             _sk.draw_centred_text(c, mx, iy + 49, "20A", f_bld, 5.5, color_hex="#DC2626", region="work", clip_rect=clip_b)
             c.setStrokeColor(colors.HexColor("#EA580C"))
             c.line(mx, iy + 64, mx, iy + ih - 50)
-        elif idx == 5:  # Nguồn Bếp từ 32A
+        elif idx == 5:
             c.setFillColor(colors.HexColor("#E2E8F0"))
-            c.rect(ix + 12, iy + 64, iw - 24, 10, fill=1, stroke=1)  # stone top
+            c.rect(ix + 12, iy + 64, iw - 24, 10, fill=1, stroke=1)
             c.setStrokeColor(colors.HexColor("#0F172A"))
-            c.rect(mx - 20, iy + 74, 40, 8, fill=1, stroke=1)  # hob
+            c.rect(mx - 20, iy + 74, 40, 8, fill=1, stroke=1)
             c.setFillColor(colors.white)
             c.rect(mx - 15, iy + 32, 30, 22, fill=1, stroke=1)
             _sk.draw_centred_text(c, mx, iy + 40, "32A", f_bld, 5.6, color_hex="#B91C1C", region="work", clip_rect=clip_b)
             _sk.draw_text(c, mx + 20, iy + 38, "+650", f_bld, 5.4, color_hex="#EA580C", region="work", clip_rect=clip_b)
-        elif idx == 6:  # Tủ điện tầng DB
+        elif idx == 6:
             c.setFillColor(colors.HexColor("#F1F5F9"))
             c.setStrokeColor(colors.HexColor("#0F172A"))
             c.rect(mx - 26, iy + 32, 52, 64, fill=1, stroke=1)
             for rr in range(3):
                 c.rect(mx - 18, iy + 76 - rr * 14, 36, 9, fill=0, stroke=1)
             c.setStrokeColor(colors.HexColor("#16A34A"))
-            c.line(mx - 20, iy + 38, mx + 20, iy + 38)  # PE bar
+            c.line(mx - 20, iy + 38, mx + 20, iy + 38)
             _sk.draw_text(c, mx + 30, iy + 62, "H=+1600", f_bld, 5.3, color_hex="#0F172A", region="work", clip_rect=clip_b)
-        elif idx == 7:  # Dàn lạnh ĐHKK
+        elif idx == 7:
             c.setFillColor(colors.HexColor("#DBEAFE"))
             c.setStrokeColor(colors.HexColor("#1D4ED8"))
             c.roundRect(mx - 38, iy + 66, 76, 24, 4.0, fill=1, stroke=1)
             _sk.draw_centred_text(c, mx, iy + 75, "ID ĐHKK", f_bld, 5.5, region="work", clip_rect=clip_b)
             c.setStrokeColor(colors.HexColor("#15803D"))
-            c.line(mx + 38, iy + 78, ix + iw - 12, iy + 78)  # Cu
+            c.line(mx + 38, iy + 78, ix + iw - 12, iy + 78)
             c.setStrokeColor(colors.HexColor("#0284C7"))
-            c.line(mx + 38, iy + 70, ix + iw - 12, iy + 54)  # condensate i=1.5%
+            c.line(mx + 38, iy + 70, ix + iw - 12, iy + 54)
             _sk.draw_text(c, mx + 40, iy + 44, "i=1.5%", f_bld, 5.2, color_hex="#0284C7", region="work", clip_rect=clip_b)
-        elif idx == 8:  # Quạt hút mùi WC
+        elif idx == 8:
             c.setFillColor(colors.white)
             c.setStrokeColor(colors.HexColor("#334155"))
             c.circle(mx - 12, my, 18.0, fill=1, stroke=1)
             c.line(mx - 24, my, mx, my)
             c.line(mx - 12, my - 12, mx - 12, my + 12)
-            c.rect(mx + 6, my - 7, 36, 14, fill=0, stroke=1)  # D100 duct
+            c.rect(mx + 6, my - 7, 36, 14, fill=0, stroke=1)
             _sk.draw_text(c, mx + 8, my + 12, "D100", f_bld, 5.5, color_hex="#0F172A", region="work", clip_rect=clip_b)
-        elif idx == 9:  # Camera IP / Wi-Fi AP
+        elif idx == 9:
             c.setFillColor(colors.HexColor("#E2E8F0"))
             c.rect(ix + 12, iy + ih - 24, iw - 24, 12, fill=1, stroke=1)
             c.setFillColor(colors.white)
@@ -598,16 +976,16 @@ def _render_me07_01_12_details(c, spec: dict[str, Any], f_reg: str, f_bld: str) 
             c.arc(mx - 18, iy + ih - 44, mx + 18, iy + ih - 8, 180, 180)
             c.line(mx, iy + ih - 24, mx, iy + 22)
             _sk.draw_centred_text(c, mx, iy + 30, "CAT6 · D20", f_bld, 5.4, color_hex="#15803D", region="work", clip_rect=clip_b)
-        elif idx == 10:  # Cọc tiếp địa & GEM
+        elif idx == 10:
             c.setFillColor(colors.HexColor("#E2E8F0"))
-            c.rect(ix + 10, iy + ih - 32, iw - 20, 8, fill=1, stroke=1)  # GL
+            c.rect(ix + 10, iy + ih - 32, iw - 20, 8, fill=1, stroke=1)
             c.setStrokeColor(colors.HexColor("#B45309"))
             c.setLineWidth(2.4)
-            c.line(mx, iy + 14, mx, iy + ih - 32)  # D16 rod
+            c.line(mx, iy + 14, mx, iy + ih - 32)
             c.setFillColor(colors.HexColor("#475569"))
-            c.rect(mx - 10, iy + ih - 38, 20, 12, fill=1, stroke=1)  # Cadweld pit
+            c.rect(mx - 10, iy + ih - 38, 20, 12, fill=1, stroke=1)
             _sk.draw_text(c, mx + 8, iy + 28, "D16 L=2.4m", f_bld, 5.3, color_hex="#B45309", region="work", clip_rect=clip_b)
-        else:  # Điện trên Nước >= 300mm
+        else:
             c.setStrokeColor(colors.HexColor("#DC2626"))
             c.setLineWidth(2.0)
             c.line(ix + 14, iy + ih - 36, ix + iw - 14, iy + ih - 36)
@@ -622,7 +1000,6 @@ def _render_me07_01_12_details(c, spec: dict[str, Any], f_reg: str, f_bld: str) 
         c.restoreState()
         _sk.draw_centred_text(c, mx, by + 10.0, sub, f_reg, 5.5, color_hex=_sk.Palette.INK_MUTED, region="work", clip_rect=clip_b, max_w=cw - 8.0, auto_shrink=True)
 
-    # Bottom pipe-color rule bar
     c.setFillColor(colors.HexColor("#EFF6FF"))
     c.setStrokeColor(colors.HexColor("#1D4ED8"))
     c.rect(_sk.WORK_X0, _sk.WORK_Y0, _sk.WORK_W, 24.0, fill=1, stroke=1)
@@ -631,6 +1008,66 @@ def _render_me07_01_12_details(c, spec: dict[str, Any], f_reg: str, f_bld: str) 
         "QUY ĐỊNH MÀU ỐNG LUỒN DÂY:  ĐỎ = Chiếu sáng / Chống sét  |  CAM = Ổ cắm & Động lực  |  XANH LÁ = Điện nhẹ ELV (Cat6/CCTV)  |  XÁM = Cáp trục chính.",
         f_bld, 6.4, color_hex="#1E3A8A", region="work", max_w=_sk.WORK_W - 16.0, auto_shrink=True,
     )
+    c.showPage()
+    return code
+
+
+def _render_p00_02_plumbing_symbols(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> str:
+    code = "P-00-02"
+    draw_mep_title_block(
+        c, spec, code,
+        "GHI CHÚ CHUNG & KÝ HIỆU CẤP THOÁT NƯỚC\n(TCVN 4036:1985 · TCVN 4513:1988 · TCVN 4474:1987)",
+        "Quy ước", f_reg, f_bld, "CẤP THOÁT NƯỚC",
+    )
+    _sk.draw_prelim_banner(c, "TIÊU CHUẨN ÁP DỤNG: TCVN 4513:1988 · TCVN 4474:1987 · TCVN 5673:2012 · TCVN 4036:1985", f_bld, approved=True)
+
+    lw = 535.0
+    rx = _sk.WORK_X0 + lw + 15.0
+    rw = _sk.WORK_X1 - rx
+
+    tbl = _sk.VectorTable(
+        [
+            _sk.TableColumn("Ký hiệu", 85.0, "center"),
+            _sk.TableColumn("Hệ thống / Thiết bị", 195.0, "left"),
+            _sk.TableColumn("Vật liệu, Màu sắc & Quy cách", lw - 280.0, "left"),
+        ],
+        font_reg=f_reg, font_bld=f_bld, font_size=6.0, row_pad_y=2.6, max_lines_per_cell=2,
+    )
+    rows = [
+        {"cells": ["CW / ODC", "Ống cấp nước lạnh", "Ống nhựa PPR PN10/PN16 (xanh lá); Đường kính D20-D40mm"]},
+        {"cells": ["HW / ODN", "Ống cấp nước nóng NLMT", "Ống nhựa PPR PN20 chịu nhiệt (đỏ) + bảo ôn; D20-D25mm"]},
+        {"cells": ["PUMP", "Ống đẩy bơm lên bồn mái", "Ống PPR PN16 (cam); D32-D40mm + van 1 chiều đồng"]},
+        {"cells": ["SP / OX", "Ống thoát phân (xí bệt)", "Ống uPVC C2/PN8 (tím); Trục D110mm, nhánh ngang i >= 2%"]},
+        {"cells": ["WP / OT", "Ống thoát nước xám (rửa/sàn)", "Ống uPVC C2/PN8 (xanh dương); Trục D90mm, nhánh D42-D60"]},
+        {"cells": ["VP / TH", "Ống thông hơi trục thoát", "Ống uPVC C1 (xanh ngọc); D60mm vươn cao khỏi mái >= +0.7m"]},
+        {"cells": ["RWP / OM", "Ống thoát nước mưa mái", "Ống uPVC C2 (xanh lam); Trục D90/D110mm, cầu chắn rác"]},
+        {"cells": ["X, R, S, RB, PT", "Ký hiệu thiết bị vệ sinh", "X=Xí bệt, R=Lavabo, S=Sen tắm, RB=Chậu bếp, PT=Phễu thu"]},
+    ]
+    tbl.draw_rows_fit(c, _sk.WORK_X0, _sk.WORK_Y1 - 24.0, _sk.WORK_Y0 + 18.0, rows)
+
+    c.setFillColor(colors.HexColor("#F8FAFC"))
+    c.setStrokeColor(colors.HexColor("#334155"))
+    c.rect(rx, _sk.WORK_Y0 + 18.0, rw, _sk.WORK_Y1 - 24.0 - (_sk.WORK_Y0 + 18.0), fill=1, stroke=1)
+    c.setFillColor(colors.HexColor("#0F766E"))
+    c.rect(rx, _sk.WORK_Y1 - 44.0, rw, 20.0, fill=1, stroke=0)
+    r_clip = (rx, _sk.WORK_Y0 + 18.0, _sk.WORK_X1, _sk.WORK_Y1 - 24.0)
+    _sk.draw_text(c, rx + 8.0, _sk.WORK_Y1 - 37.5, "THUYẾT MINH KỸ THUẬT THI CÔNG CẤP THOÁT NƯỚC", f_bld, 6.8, color_hex="#FFFFFF", region="work", clip_rect=r_clip)
+    notes = [
+        "1. Toàn bộ đường ống cấp nước PPR hàn nhiệt ở 260°C, thử áp lực thủy tĩnh 6.0 bar trong 60 phút không tụt áp trước khi trát kín.",
+        "2. Hệ thống thoát nước thiết kế tách riêng 2 nhánh: Nước phân (SP-D110) vào Bể tự hoại 3 ngăn; Nước xám (WP) qua bẫy mỡ/hố ga HGa1.",
+        "3. Độ dốc đặt ống thoát ngang tối thiểu: D42-D60 đạt i = 2.5% - 3.0%; D90-D110 đạt i = 2.0%.",
+        "4. Cổ ống xuyên sàn WC, mái lắp ống lồng chống thấm (puddle flange), rót vữa không co ngót Sika và quét màng chống thấm 2 lớp.",
+        "5. Tách biệt đường ống nước với đường điện tối thiểu >= 300mm; nguyên tắc ĐIỆN Ở TRÊN — NƯỚC Ở DƯỚI.",
+        "6. Các đầu chờ thiết bị vệ sinh bịt nắp thử kín và nghiệm thu cao độ theo bảng Rough-in trên tờ P-00-03.",
+    ]
+    ny = _sk.WORK_Y1 - 66.0
+    for nt in notes:
+        for wl in _sk.wrap_text_exact(nt, f_reg, 6.2, rw - 16.0, max_lines=3):
+            if ny < _sk.WORK_Y0 + 28.0:
+                break
+            _sk.draw_text(c, rx + 8.0, ny, wl, f_reg, 6.2, color_hex=_sk.Palette.INK, region="work", clip_rect=r_clip)
+            ny -= 13.5
+        ny -= 8.0
     c.showPage()
     return code
 
@@ -653,7 +1090,6 @@ def _render_p00_03_hydraulic_sheet(c, spec: dict[str, Any], f_reg: str, f_bld: s
     rx = _sk.WORK_X0 + lw + 16.0
     rw = _sk.WORK_X1 - rx
 
-    # Left column: Tables 1..5
     t1 = _sk.VectorTable(
         [
             _sk.TableColumn("1. Đương lượng thiết bị", 180.0, "left"),
@@ -712,7 +1148,6 @@ def _render_p00_03_hydraulic_sheet(c, spec: dict[str, Any], f_reg: str, f_bld: s
         [[r["use"], f"D{r['dn_mm']}", r["i_min"], r["i_design"]] for r in rep["horizontal_drain_slopes"]],
     )
 
-    # Right column: Tables 3, 6, 7, 8 + Table 9 Rough-in
     t_sum = _sk.VectorTable(
         [
             _sk.TableColumn("3 / 6 / 7 / 8. Thông số Thủy lực & Bể", 185.0, "left"),
@@ -748,6 +1183,151 @@ def _render_p00_03_hydraulic_sheet(c, spec: dict[str, Any], f_reg: str, f_bld: s
     return code
 
 
+def _render_p06_02_manhole_drain_details(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> str:
+    code = "P-06-02"
+    draw_mep_title_block(
+        c, spec, code,
+        "CHI TIẾT HỐ GA HGa1, PHỄU THU SÀN\n& CẦU CHẮN RÁC MÁI (1:20 / 1:10)",
+        "1 : 20 / 1 : 10", f_reg, f_bld, "CẤP THOÁT NƯỚC",
+    )
+    gap = 12.0
+    cw = (_sk.WORK_W - 2.0 * gap) / 3.0
+    bh = _sk.WORK_H - 20.0
+    by = _sk.WORK_Y0 + 10.0
+    cols = [
+        ("1. HỐ GA THU NƯỚC HGa1 (700×700)", "Hố ga gạch/BTCT đáy lắng cặn 200mm · Nắp gang/BTCT"),
+        ("2. PHỄU THU SÀN NGĂN MÙI (WC)", "Inox 304 có bẫy nước chống mùi · Sàn WC âm -30mm"),
+        ("3. CẦU CHẮN RÁC MÁI & SÊ NÔ", "Quả cầu Inox 304 · Chống thấm cổ ống D90/D110"),
+    ]
+    for ci, (ttl, note) in enumerate(cols):
+        bx = _sk.WORK_X0 + ci * (cw + gap)
+        b_clip = (bx, by, bx + cw, by + bh)
+        c.setFillColor(colors.white)
+        c.setStrokeColor(colors.HexColor("#334155"))
+        c.rect(bx, by, cw, bh, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#0369A1"))
+        c.rect(bx, by + bh - 22.0, cw, 22.0, fill=1, stroke=0)
+        _sk.draw_text(c, bx + 8.0, by + bh - 15.0, ttl, f_bld, 6.6, color_hex="#FFFFFF", region="work", clip_rect=b_clip, max_w=cw - 16.0, auto_shrink=True)
+        mx, my = bx + cw * 0.5, by + bh * 0.5
+
+        if ci == 0:
+            # Plan + section of manhole 700x700
+            c.setFillColor(colors.HexColor("#CBD5E1"))
+            c.rect(mx - 74, by + 400, 148, 148, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#F8FAFC"))
+            c.rect(mx - 54, by + 420, 108, 108, fill=1, stroke=1)
+            c.setStrokeColor(colors.HexColor("#2563EB"))
+            c.setLineWidth(3.0)
+            c.line(mx - 95, by + 474, mx + 95, by + 474)
+            _sk.draw_centred_text(c, mx, by + 382, "MẶT BẰNG HỐ GA (700×700)", f_bld, 6.0, region="work", clip_rect=b_clip)
+            # Section below
+            c.setFillColor(colors.HexColor("#CBD5E1"))
+            c.rect(mx - 74, by + 130, 148, 150, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#E0F2FE"))
+            c.rect(mx - 54, by + 150, 108, 120, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#475569"))
+            c.rect(mx - 64, by + 280, 128, 12, fill=1, stroke=1)
+            _sk.draw_centred_text(c, mx, by + 110, "MẶT CẮT HỐ GA (HỐ LẮNG 200MM)", f_bld, 6.0, region="work", clip_rect=b_clip)
+        elif ci == 1:
+            c.setFillColor(colors.HexColor("#CBD5E1"))
+            c.rect(bx + 26, my - 10, cw - 52, 46, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#FEF3C7"))
+            c.rect(bx + 26, my + 36, cw - 52, 16, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#0284C7"))
+            c.rect(mx - 22, my + 36, 44, 20, fill=1, stroke=1)
+            c.rect(mx - 12, my - 70, 24, 106, fill=1, stroke=1)
+            c.setStrokeColor(colors.HexColor("#DC2626"))
+            c.setLineWidth(1.4)
+            c.line(mx - 42, my + 36, mx + 42, my + 36)
+            _sk.draw_centred_text(c, mx, my + 78, "MÀNG CHỐNG THẤM VÉN LÊN CỔ ỐNG", f_bld, 5.8, color_hex="#DC2626", region="work", clip_rect=b_clip)
+            _sk.draw_centred_text(c, mx, my - 92, "ỐNG THOÁT WP-D60 (i = 2%)", f_bld, 6.0, color_hex="#2563EB", region="work", clip_rect=b_clip)
+        else:
+            c.setFillColor(colors.HexColor("#CBD5E1"))
+            c.rect(bx + 26, my - 10, cw - 52, 42, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#0284C7"))
+            c.rect(mx - 14, my - 80, 28, 112, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#E2E8F0"))
+            c.arc(mx - 24, my + 16, mx + 24, my + 68, 0, 180)
+            _sk.draw_centred_text(c, mx, my + 82, "CẦU CHẮN RÁC INOX 304", f_bld, 6.2, color_hex="#0F172A", region="work", clip_rect=b_clip)
+            _sk.draw_centred_text(c, mx, my - 100, "ỐNG THOÁT MƯA RWP-D90/D110", f_bld, 6.0, color_hex="#0284C7", region="work", clip_rect=b_clip)
+
+        _sk.draw_centred_text(c, mx, by + 26.0, note, f_reg, 5.6, color_hex=_sk.Palette.INK_MUTED, region="work", clip_rect=b_clip, max_w=cw - 20.0, auto_shrink=True)
+    c.showPage()
+    return code
+
+
+def _render_p06_03_pipe_sleeves_hangers(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> str:
+    code = "P-06-03"
+    draw_mep_title_block(
+        c, spec, code,
+        "CHI TIẾT ỐNG XUYÊN TƯỜNG - XUYÊN SÀN CHỐNG THẤM\n& KHOẢNG CÁCH ĐAI TREO ỐNG",
+        "1 : 10", f_reg, f_bld, "CẤP THOÁT NƯỚC",
+    )
+    gap = 14.0
+    cw = (_sk.WORK_W - gap) * 0.5
+    top_y = _sk.WORK_Y1
+    box_h = 375.0
+    by = top_y - box_h
+
+    cards = [
+        ("1. CHI TIẾT ỐNG XUYÊN SÀN BTCT CHỐNG THẤM (PUDDLE FLANGE)", "Ống lồng thép + Cánh chống thấm + Vữa không co ngót Sika + PU Sealant"),
+        ("2. CHI TIẾT ỐNG XUYÊN TƯỜNG XÂY & ĐAI TREO TY REN M8", "Ống lồng PVC + Chèn bông khoáng/Firestop · Ty ren M8 + Đai ôm cao su"),
+    ]
+    for ci, (ttl, sub) in enumerate(cards):
+        bx = _sk.WORK_X0 + ci * (cw + gap)
+        b_clip = (bx, by, bx + cw, top_y)
+        c.setFillColor(colors.white)
+        c.setStrokeColor(colors.HexColor("#334155"))
+        c.rect(bx, by, cw, box_h, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#1E293B"))
+        c.rect(bx, top_y - 20.0, cw, 20.0, fill=1, stroke=0)
+        _sk.draw_text(c, bx + 8.0, top_y - 13.5, ttl, f_bld, 6.6, color_hex="#FFFFFF", region="work", clip_rect=b_clip, max_w=cw - 16.0, auto_shrink=True)
+        mx, my = bx + cw * 0.5, by + box_h * 0.5
+
+        if ci == 0:
+            c.setFillColor(colors.HexColor("#CBD5E1"))
+            c.rect(bx + 44, my - 26, cw - 88, 52, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#F59E0B"))
+            c.rect(mx - 28, my - 34, 56, 68, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#0284C7"))
+            c.rect(mx - 14, my - 105, 28, 210, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#DC2626"))
+            c.rect(mx - 42, my - 4, 84, 8, fill=1, stroke=1)
+            _sk.draw_centred_text(c, mx, my + 118, "CÁNH CHỐNG THẤM PUDDLE FLANGE + SIKAGROUT", f_bld, 5.8, color_hex="#DC2626", region="work", clip_rect=b_clip)
+        else:
+            c.setFillColor(colors.HexColor("#FEF3C7"))
+            c.rect(mx - 32, my - 95, 64, 190, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#E2E8F0"))
+            c.rect(mx - 44, my - 22, 88, 44, fill=1, stroke=1)
+            c.setFillColor(colors.HexColor("#16A34A"))
+            c.rect(mx - 125, my - 12, 250, 24, fill=1, stroke=1)
+            _sk.draw_centred_text(c, mx, my + 108, "ỐNG LỒNG BẢO VỆ + CHÈN BÔNG KHOÁNG / FIRESTOP", f_bld, 5.8, color_hex="#0F766E", region="work", clip_rect=b_clip)
+
+        _sk.draw_centred_text(c, mx, by + 18.0, sub, f_reg, 5.8, color_hex=_sk.Palette.INK_MUTED, region="work", clip_rect=b_clip, max_w=cw - 20.0, auto_shrink=True)
+
+    # Bottom hanger spacing schedule
+    tbl = _sk.VectorTable(
+        [
+            _sk.TableColumn("Loại ống & Đường kính", 260.0, "left"),
+            _sk.TableColumn("Khoảng cách đai treo ngang (m)", 220.0, "center"),
+            _sk.TableColumn("Khoảng cách kẹp trục đứng (m)", 220.0, "center"),
+            _sk.TableColumn("Quy cách ty treo & đai kẹp", _sk.WORK_W - 700.0, "left"),
+        ],
+        font_reg=f_reg, font_bld=f_bld, font_size=6.0, row_pad_y=2.8, max_lines_per_cell=1,
+    )
+    tbl.draw_rows_fit(
+        c, _sk.WORK_X0, by - 14.0, _sk.WORK_Y0 + 12.0,
+        [
+            {"cells": ["Ống cấp nước PPR D20 - D25mm", "0.80 - 1.00 m", "1.20 - 1.50 m", "Đai kẹp lót cao su + Ty ren M8"]},
+            {"cells": ["Ống cấp nước PPR D32 - D50mm", "1.00 - 1.25 m", "1.50 - 1.80 m", "Đai kẹp thép mạ kẽm + Ty ren M8"]},
+            {"cells": ["Ống thoát nước uPVC D42 - D60mm", "0.80 - 1.00 m", "1.50 m", "Đai treo Omega/Clevis + Nở đạn M8"]},
+            {"cells": ["Ống thoát nước uPVC D90 - D140mm", "1.00 - 1.20 m", "1.80 - 2.00 m", "Cùm thép D10/Ty ren M10 + Đệm giảm rung"]},
+        ],
+    )
+    c.showPage()
+    return code
+
+
 def _render_p06_05_septic_tank(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> str:
     code = "P-06-05"
     rep = spec.get("plumbing_hydraulic_report") or build_plumbing_hydraulic_report(spec)
@@ -758,29 +1338,24 @@ def _render_p06_05_septic_tank(c, spec: dict[str, Any], f_reg: str, f_bld: str) 
         "1 : 20", f_reg, f_bld, "CẤP THOÁT NƯỚC",
     )
     bx, by, bw, bh = _sk.WORK_X0 + 50.0, 145.0, 540.0, 310.0
-    # Reinforced concrete outer shell (14pt visual wall thickness)
     c.setFillColor(colors.HexColor("#CBD5E1"))
     c.setStrokeColor(colors.HexColor("#0F172A"))
     c.setLineWidth(1.3)
     c.rect(bx - 12.0, by - 12.0, bw + 24.0, bh + 24.0, fill=1, stroke=1)
     c.setFillColor(colors.HexColor("#F8FAFC"))
     c.rect(bx, by, bw, bh, fill=1, stroke=1)
-    # Top inspection manholes (3 chambers)
     for mx_c in (bx + bw * 0.25, bx + bw * 0.625, bx + bw * 0.875):
         c.setFillColor(colors.HexColor("#334155"))
         c.rect(mx_c - 24.0, by + bh + 4.0, 48.0, 10.0, fill=1, stroke=1)
-    # 3 chambers (50% / 25% / 25%) with RC baffle walls
     x_b1 = bx + bw * 0.50
     x_b2 = bx + bw * 0.75
     c.setFillColor(colors.HexColor("#CBD5E1"))
     c.rect(x_b1 - 5.0, by, 10.0, bh - 45.0, fill=1, stroke=1)
     c.rect(x_b2 - 5.0, by, 10.0, bh - 45.0, fill=1, stroke=1)
-    # Water level dashed
     c.setStrokeColor(colors.HexColor("#0284C7"))
     c.setDash(4, 2)
     c.line(bx, by + bh - 75.0, bx + bw, by + bh - 75.0)
     c.setDash()
-    # Inlet & outlet T-pipes kept inside WORK_X0..rx
     c.setStrokeColor(colors.HexColor("#7C3AED"))
     c.setLineWidth(3.0)
     c.line(bx - 38.0, by + bh - 55.0, bx + 45.0, by + bh - 55.0)
@@ -790,7 +1365,6 @@ def _render_p06_05_septic_tank(c, spec: dict[str, Any], f_reg: str, f_bld: str) 
     c.line(bx + bw - 45.0, by + bh - 140.0, bx + bw - 45.0, by + bh - 65.0)
     c.line(bx + bw - 45.0, by + bh - 65.0, bx + bw + 32.0, by + bh - 65.0)
     _sk.draw_text(c, bx + bw + 14.0, by + bh - 55.0, "RA D110", f_bld, 5.8, color_hex="#2563EB", region="work")
-    # Vent riser D60
     c.setStrokeColor(colors.HexColor("#0D9488"))
     c.setLineWidth(2.0)
     c.line(bx + 26.0, by + bh - 25.0, bx + 26.0, by + bh + 44.0)
@@ -804,7 +1378,6 @@ def _render_p06_05_septic_tank(c, spec: dict[str, Any], f_reg: str, f_bld: str) 
     _sk.draw_centred_text(c, bx + bw * 0.875, by + bh * 0.48 - 12.0, "(25%)", f_reg, 6.5, region="work")
     _sk.draw_view_header(c, bx + bw * 0.5, by - 46.0, "MẶT CẮT DỌC BỂ TỰ HOẠI 3 NGĂN BTCT", "1 : 20", f_bld, f_reg=f_reg)
 
-    # Right summary card
     rx = bx + bw + 40.0
     rw = _sk.WORK_X1 - rx
     c.setFillColor(colors.white)
@@ -834,23 +1407,19 @@ def _render_p06_07_roof_tank_solar(c, spec: dict[str, Any], f_reg: str, f_bld: s
         "MẶT ĐỨNG ĐẤU NỐI BỒN NƯỚC MÁI & MÁY NLMT\n(ĐẢM BẢO CHÊNH CAO ΔH > 300MM)",
         "1 : 20", f_reg, f_bld, "CẤP THOÁT NƯỚC",
     )
-    # Roof slab
     bx, by, bw = _sk.WORK_X0 + 40.0, 150.0, 620.0
     c.setFillColor(colors.HexColor("#CBD5E1"))
     c.setStrokeColor(colors.HexColor("#0F172A"))
     c.rect(bx, by, bw, 24.0, fill=1, stroke=1)
-    # Steel frame elevating roof tank so bottom of tank is > 300mm above solar inlet
     c.setStrokeColor(colors.HexColor("#334155"))
     c.setLineWidth(2.0)
     c.line(bx + 70.0, by + 24.0, bx + 70.0, by + 185.0)
     c.line(bx + 210.0, by + 24.0, bx + 210.0, by + 185.0)
     c.line(bx + 60.0, by + 185.0, bx + 220.0, by + 185.0)
-    # Roof stainless tank
     c.setFillColor(colors.HexColor("#E2E8F0"))
     c.roundRect(bx + 65.0, by + 185.0, 150.0, 130.0, 8.0, fill=1, stroke=1)
     _sk.draw_centred_text(c, bx + 140.0, by + 258.0, "BỒN INOX SUS304", f_bld, 7.2, region="work")
     _sk.draw_centred_text(c, bx + 140.0, by + 244.0, "(1500 - 3000L)", f_reg, 6.4, region="work")
-    # Solar water heater lower on roof + collector vacuum tubes
     c.setFillColor(colors.HexColor("#DBEAFE"))
     c.roundRect(bx + 340.0, by + 94.0, 190.0, 44.0, 6.0, fill=1, stroke=1)
     _sk.draw_centred_text(c, bx + 435.0, by + 114.0, "BÌNH BẢO ÔN NLMT", f_bld, 6.8, region="work")
@@ -861,13 +1430,11 @@ def _render_p06_07_roof_tank_solar(c, spec: dict[str, Any], f_reg: str, f_bld: s
     for ti in range(5):
         tx = bx + 355.0 + ti * 24.0
         c.line(tx, by + 94.0, tx - 36.0, by + 28.0)
-    # Connection pipes + ΔH > 300mm vertical dimension
     c.setStrokeColor(colors.HexColor("#16A34A"))
     c.setLineWidth(2.0)
     c.line(bx + 215.0, by + 195.0, bx + 280.0, by + 195.0)
     c.line(bx + 280.0, by + 195.0, bx + 280.0, by + 114.0)
     c.line(bx + 280.0, by + 114.0, bx + 340.0, by + 114.0)
-    # ΔH dimension ticks
     c.setStrokeColor(colors.HexColor("#DC2626"))
     c.setLineWidth(0.9)
     c.line(bx + 245.0, by + 138.0, bx + 245.0, by + 185.0)
@@ -876,12 +1443,245 @@ def _render_p06_07_roof_tank_solar(c, spec: dict[str, Any], f_reg: str, f_bld: s
     c.setLineWidth(2.0)
     c.line(bx + 530.0, by + 114.0, bx + 575.0, by + 114.0)
     c.line(bx + 575.0, by + 114.0, bx + 575.0, by + 24.0)
-    # Air vent pipe above solar tank
     c.line(bx + 490.0, by + 138.0, bx + 490.0, by + 260.0)
     _sk.draw_text(c, bx + 225.0, by + 206.0, "ΔH > 300mm (Chân bồn cao hơn bình NLMT)", f_bld, 6.8, color_hex=_sk.Palette.ACCENT_RED, region="work")
     _sk.draw_text(c, bx + 498.0, by + 180.0, "Ống thông hơi + Van 1 chiều PPR", f_reg, 6.2, color_hex=_sk.Palette.ACCENT_RED, region="work")
     _sk.draw_view_header(c, bx + bw * 0.5, by - 36.0, "SƠ ĐỒ LẮP ĐẶT BỒN NƯỚC MÁI & MÁY NLMT", "1 : 20", f_bld, f_reg=f_reg)
     c.showPage()
+    return code
+
+
+def plan_mep_sheets(spec: dict[str, Any], mode: str = "full") -> list[dict[str, Any]]:
+    """Build dynamic, standardized MEP sheet plan (`ME-00..07`, `ME-05-*`, `P-00..06`) with Revit aliases."""
+    del mode
+    work_spec = _hydrate_mep_spec(spec)
+    groups = group_typical_storeys(work_spec)
+    occ_groups = [g for g in groups if not g["is_roof"]]
+    roof_group = next((g for g in groups if g["is_roof"]), None)
+    wc_archetypes = _collect_unique_wcs(work_spec)
+
+    # 1. Electrical Section (ME-00..07)
+    e_items: list[dict[str, Any]] = [
+        {"code": "ME-00-01", "legacy_alias": "E100", "group": "E_COVER", "kind": "E_COVER", "title": "DANH MỤC BẢN VẼ PHẦN ĐIỆN & ĐIỆN NHẸ", "scale": "Không TL"},
+        {"code": "ME-00-02", "legacy_alias": "", "group": "E_COVER", "kind": "E_SYMBOLS", "title": "KÝ HIỆU, QUY ƯỚC & THUYẾT MINH CHUNG PHẦN ĐIỆN", "scale": "Quy ước"},
+        {"code": "ME-01-01", "legacy_alias": "E101", "group": "E_CALC", "kind": "E_SLD", "title": "SƠ ĐỒ NGUYÊN LÝ CẤP ĐIỆN & CÂN BẰNG PHA MSB", "scale": "Sơ đồ"},
+        {"code": "ME-01-02", "legacy_alias": "E102", "group": "E_CALC", "kind": "E_PANEL_SCHED", "title": "BẢNG PHÂN MẠCH TỦ ĐIỆN (PANELBOARD)", "scale": "Bảng"},
+        {"code": "ME-01-03", "legacy_alias": "", "group": "E_CALC", "kind": "E_RISER", "title": "SƠ ĐỒ TRỤC CẤP ĐIỆN ĐỨNG MSB - DB CÁC TẦNG", "scale": "Sơ đồ"},
+        {"code": "ME-01-04", "legacy_alias": "", "group": "E_CALC", "kind": "E_CALC_LOAD", "title": "BẢNG TÍNH PHỤ TẢI - SỤT ÁP ΔU% & ĐỘ RỌI QCVN 12", "scale": "Bảng tính"},
+        {"code": "ME-01-05", "legacy_alias": "", "group": "E_CALC", "kind": "E_3D_XRAY", "title": "PHỐI CẢNH CẮT LỚP 3D CHIẾU SÁNG, CÔNG TẮC & Ổ CẮM", "scale": "Trục đo 3D"},
+    ]
+    for idx, g in enumerate(occ_groups, start=1):
+        lc_code = f"ME-02-{idx:02d}"
+        leg_l = f"E{102 + idx}"
+        e_items.append({"code": lc_code, "legacy_alias": leg_l, "group": "E_LIGHT", "kind": "E_LIGHT_PLAN", "storey_id": g["rep_id"], "label": g["label"], "title": f"MẶT BẰNG CHIẾU SÁNG — {g['label']}", "scale": "1 : 50"})
+        e_items.append({"code": f"ME-02-DIM-{idx}", "legacy_alias": "", "group": "E_LIGHT", "kind": "E_LIGHT_DIM", "storey_id": g["rep_id"], "label": g["label"], "title": f"MẶT BẰNG ĐỊNH VỊ ĐÈN - CÔNG TẮC — {g['label']}", "scale": "1 : 50"})
+    if roof_group:
+        e_items.append({"code": "ME-02-R", "legacy_alias": "E105", "group": "E_LIGHT", "kind": "E_LIGHT_PLAN", "storey_id": roof_group["rep_id"], "label": "TẦNG ÁP MÁI", "title": "MẶT BẰNG CHIẾU SÁNG — TẦNG ÁP MÁI", "scale": "1 : 50"})
+
+    for idx, g in enumerate(occ_groups, start=1):
+        pc_code = f"ME-03-{idx:02d}" if idx <= 5 else f"ME-03-P{idx:02d}"
+        leg_p = f"E{105 + idx}"
+        e_items.append({"code": pc_code, "legacy_alias": leg_p, "group": "E_POWER", "kind": "E_POWER_PLAN", "storey_id": g["rep_id"], "label": g["label"], "title": f"MẶT BẰNG CẤP ĐIỆN — {g['label']}", "scale": "1 : 50"})
+        e_items.append({"code": f"ME-03-DIM-{idx}", "legacy_alias": "", "group": "E_POWER", "kind": "E_POWER_DIM", "storey_id": g["rep_id"], "label": g["label"], "title": f"MẶT BẰNG ĐỊNH VỊ Ổ CẮM - THIẾT BỊ — {g['label']}", "scale": "1 : 50"})
+        sb_code = f"ME-03-{5 + idx:02d}"
+        e_items.append({"code": sb_code, "legacy_alias": "", "group": "E_POWER", "kind": "E_STANDBY_POWER", "storey_id": g["rep_id"], "label": g["label"], "title": f"MẶT BẰNG NGUỒN CHỜ & THIẾT BỊ CÔNG SUẤT LỚN — {g['label']}", "scale": "1 : 50"})
+    if roof_group:
+        e_items.append({"code": "ME-03-R", "legacy_alias": "E108", "group": "E_POWER", "kind": "E_POWER_PLAN", "storey_id": roof_group["rep_id"], "label": "TẦNG ÁP MÁI", "title": "MẶT BẰNG CẤP ĐIỆN — TẦNG ÁP MÁI", "scale": "1 : 50"})
+
+    for idx, g in enumerate(occ_groups, start=1):
+        elv_code = f"ME-04-{idx:02d}" if idx <= 2 else f"ME-04-F{idx:02d}"
+        leg_e = f"E{110 + idx}" if idx <= 2 else ""
+        e_items.append({"code": elv_code, "legacy_alias": leg_e, "group": "E_ELV", "kind": "E_ELV_PLAN", "storey_id": g["rep_id"], "label": g["label"], "title": f"MẶT BẰNG ĐIỆN NHẸ (ELV) — {g['label']}", "scale": "1 : 50"})
+    e_items.append({"code": "ME-04-03", "legacy_alias": "", "group": "E_ELV", "kind": "E_ELV_SCHEMATIC", "title": "SƠ ĐỒ NGUYÊN LÝ ĐIỆN NHẸ (MẠNG, WI-FI, CAMERA, CHUÔNG)", "scale": "Sơ đồ"})
+
+    e_items.extend([
+        {"code": "ME-06-01", "legacy_alias": "E109", "group": "E_EARTH", "kind": "E_EARTHING_PLAN", "title": "MẶT BẰNG TIẾP ĐẤT TẦNG 1 (R <= 4 OHM)", "scale": "1 : 50"},
+        {"code": "ME-06-02", "legacy_alias": "E110", "group": "E_EARTH", "kind": "E_LIGHTNING_PLAN", "title": "MẶT BẰNG THOÁT SÉT TẦNG TUM / MÁI (TCVN 9385)", "scale": "1 : 50"},
+        {"code": "ME-06-03", "legacy_alias": "", "group": "E_EARTH", "kind": "E_LIGHTNING_DETAIL", "title": "CHI TIẾT CHỐNG SÉT - TIẾP ĐỊA (TCVN 9385:2012)", "scale": "1 : 20"},
+        {"code": "ME-07-01", "legacy_alias": "E114", "group": "E_DETAIL", "kind": "E_INSTALL_12", "title": "12 CHI TIẾT LẮP ĐẶT THIẾT BỊ ĐIỆN CHUẨN", "scale": "1 : 10 / 1 : 20"},
+        {"code": "ME-07-02", "legacy_alias": "E113", "group": "E_DETAIL", "kind": "E_SCHEDULE", "title": "BẢNG THỐNG KÊ VẬT TƯ THIẾT BỊ ĐIỆN & ELV", "scale": "Bảng"},
+    ])
+    e_toc = [
+        (it["code"], f"[{it['legacy_alias']}] {it['title']}" if it.get("legacy_alias") else it["title"])
+        for it in e_items
+    ]
+    e_items[0]["toc_rows"] = e_toc
+
+    # 2. HVAC Section (ME-05-00..04 / M100..M104)
+    m_items: list[dict[str, Any]] = [
+        {"code": "ME-05-00", "legacy_alias": "M100", "group": "M_HVAC", "kind": "M_COVER", "title": "PHẦN ĐIỀU HÒA THÔNG GIÓ — DANH MỤC", "scale": "Không TL"},
+    ]
+    for idx, g in enumerate(occ_groups, start=1):
+        mc = f"ME-05-{idx:02d}" if idx <= 2 else f"ME-05-F{idx:02d}"
+        leg_m = f"M{100 + idx}"
+        m_items.append({"code": mc, "legacy_alias": leg_m, "group": "M_HVAC", "kind": "M_PLAN", "storey_id": g["rep_id"], "label": g["label"], "title": f"MẶT BẰNG ĐIỀU HÒA THÔNG GIÓ — {g['label']}", "scale": "1 : 50"})
+    m_items.extend([
+        {"code": "ME-05-03", "legacy_alias": "", "group": "M_HVAC", "kind": "M_3D_ISO", "title": "PHỐI CẢNH 3D HỆ THỐNG ĐHKK & THÔNG GIÓ", "scale": "3D / Bảng"},
+        {"code": "ME-05-04", "legacy_alias": "M104", "group": "M_HVAC", "kind": "M_SCHEDULE", "title": "BẢNG THỐNG KÊ PHẦN ĐIỀU HÒA THÔNG GIÓ", "scale": "Bảng"},
+    ])
+    m_toc = [
+        (it["code"], f"[{it['legacy_alias']}] {it['title']}" if it.get("legacy_alias") else it["title"])
+        for it in m_items
+    ]
+    m_items[0]["toc_rows"] = m_toc
+
+    # 3. Plumbing Section (P-00..06 / P100..P117)
+    p_items: list[dict[str, Any]] = [
+        {"code": "P-00-01", "legacy_alias": "P100", "group": "P_COVER", "kind": "P_COVER", "title": "DANH MỤC BẢN VẼ CẤP THOÁT NƯỚC", "scale": "Không TL"},
+        {"code": "P-00-02", "legacy_alias": "", "group": "P_COVER", "kind": "P_SYMBOLS", "title": "GHI CHÚ CHUNG & KÝ HIỆU CẤP THOÁT NƯỚC", "scale": "Quy ước"},
+        {"code": "P-00-03", "legacy_alias": "", "group": "P_CALC", "kind": "P_HYDRAULIC_CALC", "title": "BẢNG TÍNH THỦY LỰC CẤP - THOÁT NƯỚC (9 BẢNG)", "scale": "Bảng tính"},
+        {"code": "P-01-01", "legacy_alias": "P101", "group": "P_SCHEMATIC", "kind": "P_DRAIN_SCHEMATIC", "title": "SƠ ĐỒ NGUYÊN LÝ THOÁT NƯỚC & 3D TOÀN NHÀ", "scale": "Sơ đồ / 3D"},
+        {"code": "P-01-02", "legacy_alias": "P106", "group": "P_SCHEMATIC", "kind": "P_SUPPLY_SCHEMATIC", "title": "SƠ ĐỒ NGUYÊN LÝ CẤP NƯỚC & 3D TOÀN NHÀ", "scale": "Sơ đồ / 3D"},
+    ]
+    for idx, g in enumerate(occ_groups, start=1):
+        p_items.append({"code": f"P-02-{idx:02d}", "legacy_alias": f"P{106 + idx}", "group": "P_PLANS", "kind": "P_SUPPLY_PLAN", "storey_id": g["rep_id"], "label": g["label"], "title": f"MẶT BẰNG CẤP NƯỚC — {g['label']}", "scale": "1 : 50"})
+    if roof_group:
+        p_items.append({"code": "P-02-R", "legacy_alias": "P110", "group": "P_PLANS", "kind": "P_SUPPLY_PLAN", "storey_id": roof_group["rep_id"], "label": "TẦNG ÁP MÁI", "title": "MẶT BẰNG CẤP NƯỚC — TẦNG ÁP MÁI", "scale": "1 : 50"})
+
+    for idx, g in enumerate(occ_groups, start=1):
+        p_items.append({"code": f"P-03-{idx:02d}", "legacy_alias": f"P{101 + idx}", "group": "P_PLANS", "kind": "P_DRAIN_PLAN", "storey_id": g["rep_id"], "label": g["label"], "title": f"MẶT BẰNG THOÁT NƯỚC — {g['label']}", "scale": "1 : 50"})
+    if roof_group:
+        p_items.append({"code": "P-03-R", "legacy_alias": "P105", "group": "P_PLANS", "kind": "P_DRAIN_PLAN", "storey_id": roof_group["rep_id"], "label": "TẦNG ÁP MÁI", "title": "MẶT BẰNG THOÁT NƯỚC — TẦNG ÁP MÁI", "scale": "1 : 50"})
+
+    for wi in wc_archetypes:
+        p_items.append({"code": f"P-04-{wi['wc_num']:02d}", "legacy_alias": wi["sheet_code"], "group": "P_WC", "kind": "P_WC_DETAIL", "wc_info": wi, "title": f"CHI TIẾT CẤP THOÁT NƯỚC {wi['wc_code']} (1:25 + 3D)", "scale": "1 : 25"})
+
+    p_items.extend([
+        {"code": "P-06-01", "legacy_alias": "P117", "group": "P_DETAILS", "kind": "P_INSTALL_DETAIL", "title": "CHI TIẾT LẮP ĐẶT THIẾT BỊ VỆ SINH & THÔNG HƠI", "scale": "1 : 10"},
+        {"code": "P-06-02", "legacy_alias": "", "group": "P_DETAILS", "kind": "P_MANHOLE_DRAIN_DETAIL", "title": "CHI TIẾT HỐ GA HGa1, PHỄU THU SÀN & CẦU CHẮN RÁC", "scale": "1 : 20 / 1 : 10"},
+        {"code": "P-06-03", "legacy_alias": "", "group": "P_DETAILS", "kind": "P_PIPE_SLEEVE_DETAIL", "title": "CHI TIẾT ỐNG XUYÊN TƯỜNG, XUYÊN SÀN CHỐNG THẤM & ĐAI TREO", "scale": "1 : 10"},
+        {"code": "P-06-05", "legacy_alias": "", "group": "P_DETAILS", "kind": "P_SEPTIC_DETAIL", "title": "CHI TIẾT BỂ TỰ HOẠI 3 NGĂN BTCT", "scale": "1 : 20"},
+        {"code": "P-06-06", "legacy_alias": "P116", "group": "P_DETAILS", "kind": "P_SCHEDULE", "title": "BẢNG THỐNG KÊ VẬT TƯ - THIẾT BỊ CẤP THOÁT NƯỚC", "scale": "Bảng"},
+        {"code": "P-06-07", "legacy_alias": "", "group": "P_DETAILS", "kind": "P_ROOF_TANK_SOLAR", "title": "CHI TIẾT ĐẤU NỐI BỒN NƯỚC MÁI & MÁY NLMT (ΔH > 300MM)", "scale": "1 : 20"},
+    ])
+    p_toc = [
+        (it["code"], f"[{it['legacy_alias']}] {it['title']}" if it.get("legacy_alias") else it["title"])
+        for it in p_items
+    ]
+    p_items[0]["toc_rows"] = p_toc
+
+    all_items = e_items + m_items + p_items
+    total = len(all_items)
+    for idx, it in enumerate(all_items, start=1):
+        it["sheet_index"] = idx
+        it["total_sheets"] = total
+    return all_items
+
+
+def render_single_mep_sheet_item(
+    c,
+    work_spec: dict[str, Any],
+    item: dict[str, Any],
+    plan: list[dict[str, Any]],
+    f_reg: str,
+    f_bld: str,
+    *,
+    rev_dir: str | None = None,
+) -> str:
+    """Render one MEP sheet from `plan_mep_sheets` onto canvas `c` and return its canonical code."""
+    del plan
+    from ..lib_store import load_catalog
+
+    kind = str(item.get("kind") or "")
+    code = str(item["code"])
+    wc_archetypes = _collect_unique_wcs(work_spec)
+    c._mep_page_ctx = {
+        "sheet_index": int(item.get("sheet_index") or 1),
+        "total_sheets": int(item.get("total_sheets") or 1),
+        "auto_increment": False,
+        "code_override": code,
+        "legacy_ref": str(item.get("legacy_alias") or ""),
+        "toc_override": item.get("toc_rows"),
+        "subtitle_override": f"Tham chiếu Revit/CAD: {item['legacy_alias']}" if item.get("legacy_alias") else "",
+    }
+    try:
+        if kind == "E_COVER":
+            draw_section_cover_sheet(c, work_spec, "E100", "PHẦN ĐIỆN", item.get("toc_rows") or [], f_reg, f_bld)
+        elif kind == "E_SYMBOLS":
+            _render_me00_02_symbols(c, work_spec, f_reg, f_bld)
+        elif kind == "E_SLD":
+            _render_e101_single_line(c, work_spec, f_reg, f_bld)
+        elif kind == "E_PANEL_SCHED":
+            _render_e102_panel_schedule(c, work_spec, f_reg, f_bld)
+        elif kind == "E_RISER":
+            _render_me01_03_elec_riser(c, work_spec, f_reg, f_bld)
+        elif kind == "E_CALC_LOAD":
+            _render_me01_04_calc_sheet(c, work_spec, f_reg, f_bld)
+        elif kind == "E_3D_XRAY":
+            _render_me01_05_lighting_3d(c, work_spec, f_reg, f_bld, rev_dir=rev_dir)
+        elif kind == "E_LIGHT_PLAN":
+            _render_lighting_plan_sheet(c, work_spec, code, str(item.get("label") or "TẦNG 1"), str(item.get("storey_id") or "F1"), f_reg, f_bld)
+        elif kind == "E_LIGHT_DIM":
+            _render_dim_device_plan(
+                c, work_spec, code,
+                f"MẶT BẰNG ĐỊNH VỊ ĐÈN - CÔNG TẮC\n{item.get('label', 'TẦNG 1')} (KÍCH THƯỚC ĐỊNH VỊ)",
+                str(item.get("storey_id") or "F1"), ("LIGHT", "SWITCH", "PENDANT"), "ĐỊNH VỊ ĐÈN - CT", f_reg, f_bld,
+            )
+        elif kind == "E_POWER_PLAN":
+            _render_power_plan_sheet(c, work_spec, code, str(item.get("label") or "TẦNG 1"), str(item.get("storey_id") or "F1"), f_reg, f_bld)
+        elif kind == "E_POWER_DIM":
+            _render_dim_device_plan(
+                c, work_spec, code,
+                f"MẶT BẰNG ĐỊNH VỊ Ổ CẮM - NGUỒN CHỜ\n{item.get('label', 'TẦNG 1')} (KÍCH THƯỚC ĐỊNH VỊ)",
+                str(item.get("storey_id") or "F1"), ("OUTLET", "SOCKET", "HEATER", "KITCHEN"), "ĐỊNH VỊ Ổ CẮM", f_reg, f_bld,
+            )
+        elif kind == "E_STANDBY_POWER":
+            _render_me03_06_standby_power_plan(c, work_spec, code, str(item.get("label") or "TẦNG 1"), str(item.get("storey_id") or "F1"), f_reg, f_bld)
+        elif kind == "E_ELV_PLAN":
+            _render_elv_plan_sheet(c, work_spec, code, str(item.get("label") or "TẦNG 1"), str(item.get("storey_id") or "F1"), f_reg, f_bld)
+        elif kind == "E_ELV_SCHEMATIC":
+            _render_me04_03_elv_schematic(c, work_spec, f_reg, f_bld)
+        elif kind == "E_EARTHING_PLAN":
+            _render_e109_earthing_plan(c, work_spec, f_reg, f_bld)
+        elif kind == "E_LIGHTNING_PLAN":
+            _render_e110_lightning_plan(c, work_spec, f_reg, f_bld)
+        elif kind == "E_LIGHTNING_DETAIL":
+            _render_me06_03_lightning_earthing_detail(c, work_spec, f_reg, f_bld)
+        elif kind == "E_INSTALL_12":
+            _render_me07_01_12_details(c, work_spec, f_reg, f_bld)
+        elif kind == "E_SCHEDULE":
+            _render_e113_elec_schedule(c, work_spec, f_reg, f_bld)
+        elif kind == "M_COVER":
+            draw_section_cover_sheet(c, work_spec, "M100", "PHẦN ĐIỀU HÒA THÔNG GIÓ", item.get("toc_rows") or [], f_reg, f_bld)
+        elif kind == "M_PLAN":
+            _render_hvac_plan_sheet(c, work_spec, code, str(item.get("label") or "TẦNG 1"), str(item.get("storey_id") or "F1"), f_reg, f_bld)
+        elif kind == "M_3D_ISO":
+            _render_me05_03_hvac_3d(c, work_spec, f_reg, f_bld, rev_dir=rev_dir)
+        elif kind == "M_SCHEDULE":
+            _render_m104_hvac_schedule(c, work_spec, f_reg, f_bld)
+        elif kind == "P_COVER":
+            draw_section_cover_sheet(c, work_spec, "P100", "PHẦN CẤP THOÁT NƯỚC", item.get("toc_rows") or [], f_reg, f_bld)
+        elif kind == "P_SYMBOLS":
+            _render_p00_02_plumbing_symbols(c, work_spec, f_reg, f_bld)
+        elif kind == "P_HYDRAULIC_CALC":
+            _render_p00_03_hydraulic_sheet(c, work_spec, f_reg, f_bld)
+        elif kind == "P_DRAIN_SCHEMATIC":
+            _render_p101_drainage_schematic(c, work_spec, f_reg, f_bld, rev_dir=rev_dir)
+        elif kind == "P_SUPPLY_SCHEMATIC":
+            _render_p106_supply_schematic(c, work_spec, f_reg, f_bld, rev_dir=rev_dir)
+        elif kind == "P_SUPPLY_PLAN":
+            _render_supply_plan_sheet(c, work_spec, code, str(item.get("label") or "TẦNG 1"), str(item.get("storey_id") or "F1"), wc_archetypes, f_reg, f_bld)
+        elif kind == "P_DRAIN_PLAN":
+            _render_drainage_plan_sheet(c, work_spec, code, str(item.get("label") or "TẦNG 1"), str(item.get("storey_id") or "F1"), wc_archetypes, f_reg, f_bld)
+        elif kind == "P_WC_DETAIL":
+            cat_items = (load_catalog() or {}).get("items") or {}
+            _render_wc_detail_sheet(c, work_spec, item["wc_info"], f_reg, f_bld, rev_dir=rev_dir, cat_items=cat_items)
+        elif kind == "P_INSTALL_DETAIL":
+            _render_p117_plumbing_install_details(c, work_spec, f_reg, f_bld)
+        elif kind == "P_MANHOLE_DRAIN_DETAIL":
+            _render_p06_02_manhole_drain_details(c, work_spec, f_reg, f_bld)
+        elif kind == "P_PIPE_SLEEVE_DETAIL":
+            _render_p06_03_pipe_sleeves_hangers(c, work_spec, f_reg, f_bld)
+        elif kind == "P_SEPTIC_DETAIL":
+            _render_p06_05_septic_tank(c, work_spec, f_reg, f_bld)
+        elif kind == "P_SCHEDULE":
+            _render_p116_plumbing_schedule(c, work_spec, f_reg, f_bld)
+        elif kind == "P_ROOF_TANK_SOLAR":
+            _render_p06_07_roof_tank_solar(c, work_spec, f_reg, f_bld)
+        else:
+            _render_e114_elec_install_details(c, work_spec, f_reg, f_bld)
+    finally:
+        c._mep_page_ctx = None
     return code
 
 
@@ -908,58 +1708,35 @@ def generate_mep_dossier_pdf(
         if os.path.basename(os.path.abspath(out_dir)).lower() == "drawings"
         else os.path.abspath(out_dir)
     )
-    work_spec = copy.deepcopy(spec)
+    work_spec = _hydrate_mep_spec(spec)
     _rb.ensure_project_3d_renders(work_spec, eff_rev_dir)
-    if not work_spec.get("hvac_system"):
-        work_spec = route_building_hvac(work_spec)
-    if not work_spec.get("elec_calc_report"):
-        work_spec["elec_calc_report"] = build_elec_calc_report(work_spec)
-    if not work_spec.get("plumbing_hydraulic_report"):
-        work_spec["plumbing_hydraulic_report"] = build_plumbing_hydraulic_report(work_spec)
 
+    plan = plan_mep_sheets(work_spec, mode="full")
     pdf_path = os.path.join(out_dir, "Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf")
     c = pdf_canvas.Canvas(pdf_path, pagesize=_sk.A3_LANDSCAPE)
     ledger = _sk.attach_ledger(c)
 
-    # 1. Core Electrical (`E100..E114`) + Upgraded Calculation/Detail Sheets (`ME-00-02`, `ME-01-04`, `ME-01-05`, `ME-02/03-DIM`, `ME-07-01`)
-    e_codes = render_electrical_discipline(c, work_spec, f_reg, f_bld)
-    extra_e = [
-        _render_me00_02_symbols(c, work_spec, f_reg, f_bld),
-        _render_me01_04_calc_sheet(c, work_spec, f_reg, f_bld),
-        _render_me01_05_lighting_3d(c, work_spec, f_reg, f_bld, rev_dir=eff_rev_dir),
-        _render_me07_01_12_details(c, work_spec, f_reg, f_bld),
-    ]
-    occ_groups = [g for g in group_typical_storeys(work_spec) if not g["is_roof"]]
-    for idx, g in enumerate(occ_groups[:2], start=1):
-        extra_e.append(_render_dim_device_plan(
-            c, work_spec, f"ME-02-DIM-{idx}",
-            f"MẶT BẰNG ĐỊNH VỊ ĐÈN - CÔNG TẮC\n{g['label']} (KÍCH THƯỚC ĐỊNH VỊ)",
-            g["rep_id"], ("LIGHT", "SWITCH", "PENDANT"), "ĐỊNH VỊ ĐÈN - CT", f_reg, f_bld,
-        ))
-        extra_e.append(_render_dim_device_plan(
-            c, work_spec, f"ME-03-DIM-{idx}",
-            f"MẶT BẰNG ĐỊNH VỊ Ổ CẮM - NGUỒN CHỜ\n{g['label']} (KÍCH THƯỚC ĐỊNH VỊ)",
-            g["rep_id"], ("OUTLET", "SOCKET", "HEATER", "KITCHEN"), "ĐỊNH VỊ Ổ CẮM", f_reg, f_bld,
-        ))
-
-    # 2. HVAC (`M100..M104`) + `ME-05-03` 3D HVAC Isometric
-    m_codes = render_hvac_discipline(c, work_spec, f_reg, f_bld)
-    extra_m = [_render_me05_03_hvac_3d(c, work_spec, f_reg, f_bld, rev_dir=eff_rev_dir)]
-
-    # 3. Core Plumbing (`P100..P117`) + `P-00-03` 9-Table Hydraulics, `P-06-05` Septic, `P-06-07` Tank+Solar
-    p_codes, wc_codes = render_plumbing_discipline(c, work_spec, f_reg, f_bld, rev_dir=eff_rev_dir)
-    extra_p = [
-        _render_p00_03_hydraulic_sheet(c, work_spec, f_reg, f_bld),
-        _render_p06_05_septic_tank(c, work_spec, f_reg, f_bld),
-        _render_p06_07_roof_tank_solar(c, work_spec, f_reg, f_bld),
-    ]
+    all_codes: list[str] = []
+    for item in plan:
+        all_codes.append(render_single_mep_sheet_item(c, work_spec, item, plan, f_reg, f_bld, rev_dir=eff_rev_dir))
     c.save()
 
-    all_codes = e_codes + extra_e + m_codes + extra_m + p_codes + extra_p
+    wc_codes = [str(it["code"]) for it in plan if it.get("kind") == "P_WC_DETAIL"]
+    legacy_codes = [str(it["legacy_alias"]) for it in plan if it.get("legacy_alias")]
     return {
         "pdf_path": pdf_path,
         "sheet_count": len(all_codes),
         "sheet_codes": all_codes,
+        "legacy_sheet_codes": legacy_codes,
+        "sheet_plan": plan,
         "wc_detail_codes": wc_codes,
+        "ledger": ledger,
         "ledger_audit": ledger.audit_all(),
     }
+
+
+__all__ = [
+    "generate_mep_dossier_pdf",
+    "plan_mep_sheets",
+    "render_single_mep_sheet_item",
+]

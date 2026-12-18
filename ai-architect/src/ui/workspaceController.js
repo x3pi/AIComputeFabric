@@ -2166,6 +2166,16 @@ export function initWorkspaceController(els, showcaseController) {
             </div>
             <div class="ws-modal-actions">
               <button type="button" class="mini-ghost-btn" data-close-doc-preview>Đóng</button>
+              ${
+                Array.isArray(doc.downloads) && doc.downloads.length > 1
+                  ? doc.downloads
+                      .map(
+                        (dl) =>
+                          `<a class="mini-ghost-btn" href="${escapeHtml(dl.url)}" download style="text-decoration:none;">${ICONS.download} <span>Tải ${escapeHtml(dl.format)}</span></a>`
+                      )
+                      .join('')
+                  : ''
+              }
               <button type="button" class="btn-champagne-primary" data-s10-download="${doc.id}">
                 ${ICONS.download} <span>Tải xuống hồ sơ này</span>
               </button>
@@ -3947,7 +3957,7 @@ export function initWorkspaceController(els, showcaseController) {
             accountHubState.challengeId = '';
             accountHubState.demoOtpHint = '';
             accountHubState.statusText = '';
-            architectStore.syncAccountFromBackend(res.user);
+            architectStore.syncAccountFromBackend(res.user, { resetGuestWorkspace: true });
             architectStore.refreshSavedProjects?.();
             architectStore.showToast(`Đã đăng nhập ${res.user.email}`);
           } else {
@@ -5616,6 +5626,34 @@ export function initWorkspaceController(els, showcaseController) {
       syncStructureToCadFabric({ steelGrade });
       return;
     }
+    if (target.closest('[data-s7-export-handoff]')) {
+      const st = architectStore.getState();
+      if (!st.cadfabric?.active || !st.cadfabric?.projectId) return;
+      architectStore.showToast('Đang xuất phiếu thẩm tra Kết cấu TCVN 5574...');
+      cadfabricService
+        .exportStructuralHandoff(st.cadfabric.projectId, st.cadfabric.rev || 'rev1')
+        .then((res) => {
+          if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+          if (res?.csvUrl) {
+            const a = document.createElement('a');
+            a.href = res.csvUrl;
+            a.download = 'structure_handoff_template.csv';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+          }
+          architectStore.showToast(
+            `Đã xuất structure_handoff_template.csv (${res?.draft_bars_count || 0} thanh sơ bộ).`
+          );
+        })
+        .catch((err) => architectStore.showToast(err?.message || 'Lỗi xuất phiếu thẩm tra Kết cấu.'));
+      return;
+    }
+    if (target.closest('[data-s7-toggle-bbs-form]')) {
+      const form = document.querySelector('[data-s7-bbs-form]');
+      if (form) form.hidden = !form.hidden;
+      return;
+    }
 
     // ---- STAGE 08 ACTIONS ----
     const s8Toggle = target.closest('[data-s8-toggle]');
@@ -5908,6 +5946,178 @@ export function initWorkspaceController(els, showcaseController) {
         .catch((err) => architectStore.showToast(err?.message || 'Lỗi tự động vá hồ sơ'));
       return;
     }
+    if (target.closest('[data-s10-dossier-run]')) {
+      const st = architectStore.getState();
+      if (!st.cadfabric?.active || !st.cadfabric?.projectId) return;
+      const docs = st.docs || {};
+      const executionMode = docs.dossierMode || 'agent_qa';
+      const rev = st.cadfabric.rev || 'rev1';
+      architectStore.setState({
+        docs: { ...docs, dossierJobRunning: true, dossierJobStatusText: `Đang khởi chạy 4 Agent (${executionMode})...` },
+      });
+      cadfabricService
+        .runSovereignDossier(st.cadfabric.projectId, { rev, executionMode, maxRounds: 2 })
+        .then((startRes) => {
+          if (!startRes?.jobId) throw new Error('Không nhận được jobId cho Sovereign Dossier');
+          cadfabricService.streamOrPollJob(startRes.jobId, {
+            onProgress: (ev) => {
+              const curDocs = architectStore.getState().docs || {};
+              architectStore.setState({
+                docs: { ...curDocs, dossierJobRunning: true, dossierJobStatusText: ev?.message || `${ev?.percent || 0}%` },
+              });
+            },
+            onDone: async () => {
+              try {
+                const stRes = await cadfabricService.getSovereignDossierStatus(st.cadfabric.projectId, { rev });
+                if (stRes?.bundle) {
+                  architectStore.applyCadFabricBundle(stRes.bundle, { preserveStage: true, silent: true });
+                }
+                const scVal = stRes?.status?.scorecard?.score_100;
+                const visVal = stRes?.status?.scorecard?.visual_score_100;
+                architectStore.showToast(
+                  `Sovereign Dossier hoàn tất: ${scVal ?? '—'}/100 (Visual ${visVal ?? '—'}/100)`
+                );
+              } finally {
+                const curDocs = architectStore.getState().docs || {};
+                architectStore.setState({ docs: { ...curDocs, dossierJobRunning: false, dossierJobStatusText: '' } });
+              }
+            },
+            onError: (err) => {
+              const curDocs = architectStore.getState().docs || {};
+              architectStore.setState({ docs: { ...curDocs, dossierJobRunning: false, dossierJobStatusText: '' } });
+              architectStore.showToast(err?.message || 'Lỗi chạy Sovereign Dossier');
+            },
+          });
+        })
+        .catch((err) => {
+          const curDocs = architectStore.getState().docs || {};
+          architectStore.setState({ docs: { ...curDocs, dossierJobRunning: false, dossierJobStatusText: '' } });
+          architectStore.showToast(err?.message || 'Không thể chạy 4 Agent Dossier');
+        });
+      return;
+    }
+    if (target.closest('[data-s10-dossier-grade]')) {
+      const st = architectStore.getState();
+      if (!st.cadfabric?.active || !st.cadfabric?.projectId) return;
+      const rev = st.cadfabric.rev || 'rev1';
+      architectStore.showToast('Đang chạy chấm điểm 100đ + kiểm tra thị giác Pixel/VLM...');
+      cadfabricService
+        .gradeDossier(st.cadfabric.projectId, { rev })
+        .then(async (res) => {
+          const stRes = await cadfabricService.getSovereignDossierStatus(st.cadfabric.projectId, { rev });
+          if (stRes?.bundle) {
+            architectStore.applyCadFabricBundle(stRes.bundle, { preserveStage: true, silent: true });
+          }
+          const sc = res?.scorecard;
+          if (sc) {
+            architectStore.showToast(`Điểm hồ sơ: ${sc.score_100}/100 (${sc.verdict_label_vi})`);
+          }
+        })
+        .catch((err) => architectStore.showToast(err?.message || 'Lỗi chấm điểm hồ sơ'));
+      return;
+    }
+    const thumbBtn = target.closest('[data-s10-sheet-thumb]');
+    if (thumbBtn) {
+      const st = architectStore.getState();
+      const scCode = thumbBtn.dataset.s10SheetThumb || '';
+      const imgUrl = thumbBtn.querySelector('img')?.getAttribute('src') || '';
+      architectStore.setState({
+        docs: {
+          ...st.docs,
+          selectedSheetCode: scCode || st.docs.selectedSheetCode,
+          sheetPreviewUrl: imgUrl || st.docs.sheetPreviewUrl,
+          sheetPreviewMeta: { sheetCode: scCode, source: 'visual_audit' },
+        },
+      });
+      return;
+    }
+    if (target.closest('[data-s10-sheet-preview-btn]')) {
+      const st = architectStore.getState();
+      if (!st.cadfabric?.active || !st.cadfabric?.projectId) return;
+      const docs = st.docs || {};
+      const selEl = els.app.querySelector('[data-s10-sheet-select]');
+      const sheetCode = (selEl && selEl.value) || docs.selectedSheetCode || 'KT-02';
+      cadfabricService
+        .previewDossierSheet(st.cadfabric.projectId, { rev: st.cadfabric.rev || 'rev1', sheetCode })
+        .then((res) => {
+          if (res?.pngUrl) {
+            const curDocs = architectStore.getState().docs || {};
+            architectStore.setState({
+              docs: {
+                ...curDocs,
+                selectedSheetCode: sheetCode,
+                sheetPreviewUrl: res.pngUrl,
+                sheetPreviewMeta: { sheetCode, elapsed_s: res.elapsed_s, source: res.source },
+              },
+            });
+          }
+        })
+        .catch((err) => architectStore.showToast(err?.message || `Không thể render ảnh ${sheetCode}`));
+      return;
+    }
+    if (target.closest('[data-s10-sheet-refine-btn]')) {
+      const st = architectStore.getState();
+      if (!st.cadfabric?.active || !st.cadfabric?.projectId) return;
+      const docs = st.docs || {};
+      const rev = st.cadfabric.rev || 'rev1';
+      const selEl = els.app.querySelector('[data-s10-sheet-select]');
+      const inpEl = els.app.querySelector('[data-s10-sheet-refine-input]');
+      const sheetCode = (selEl && selEl.value) || docs.selectedSheetCode || 'KT-02';
+      const instruction = String((inpEl && inpEl.value) || docs.sheetRefineInstruction || '').trim();
+      if (!instruction) {
+        architectStore.showToast('Vui lòng nhập nội dung yêu cầu AI tinh chỉnh bản vẽ.');
+        return;
+      }
+      architectStore.setState({
+        docs: {
+          ...docs,
+          selectedSheetCode: sheetCode,
+          dossierJobRunning: true,
+          dossierJobStatusText: `Agent đang tinh chỉnh ${sheetCode}...`,
+        },
+      });
+      cadfabricService
+        .refineDossierSheet(st.cadfabric.projectId, { rev, sheetCode, instruction })
+        .then((startRes) => {
+          if (!startRes?.jobId) throw new Error('Không nhận được jobId cho Targeted Refine');
+          cadfabricService.streamOrPollJob(startRes.jobId, {
+            onDone: async () => {
+              try {
+                const stRes = await cadfabricService.getSovereignDossierStatus(st.cadfabric.projectId, { rev });
+                if (stRes?.bundle) {
+                  architectStore.applyCadFabricBundle(stRes.bundle, { preserveStage: true, silent: true });
+                }
+                const prev = await cadfabricService.previewDossierSheet(st.cadfabric.projectId, { rev, sheetCode });
+                const curDocs = architectStore.getState().docs || {};
+                architectStore.setState({
+                  docs: {
+                    ...curDocs,
+                    dossierJobRunning: false,
+                    dossierJobStatusText: '',
+                    sheetRefineInstruction: '',
+                    ...(prev?.pngUrl ? { sheetPreviewUrl: prev.pngUrl, sheetPreviewMeta: { sheetCode, elapsed_s: prev.elapsed_s, source: 'refined' } } : {}),
+                  },
+                });
+                architectStore.showToast(`Đã tinh chỉnh xong bản vẽ ${sheetCode}.`);
+              } catch {
+                const curDocs = architectStore.getState().docs || {};
+                architectStore.setState({ docs: { ...curDocs, dossierJobRunning: false, dossierJobStatusText: '' } });
+              }
+            },
+            onError: (err) => {
+              const curDocs = architectStore.getState().docs || {};
+              architectStore.setState({ docs: { ...curDocs, dossierJobRunning: false, dossierJobStatusText: '' } });
+              architectStore.showToast(err?.message || `Lỗi tinh chỉnh ${sheetCode}`);
+            },
+          });
+        })
+        .catch((err) => {
+          const curDocs = architectStore.getState().docs || {};
+          architectStore.setState({ docs: { ...curDocs, dossierJobRunning: false, dossierJobStatusText: '' } });
+          architectStore.showToast(err?.message || `Không thể gửi lệnh tinh chỉnh ${sheetCode}`);
+        });
+      return;
+    }
     const s10Cat = target.closest('[data-s10-cat]');
     if (s10Cat) {
       const docs = architectStore.getState().docs;
@@ -6044,6 +6254,26 @@ export function initWorkspaceController(els, showcaseController) {
       });
       architectStore.markDownstreamStale(5);
       queueCadFabricBimParams(nextParams, 380);
+      return;
+    }
+    if (target.matches('[data-s10-sheet-refine-input]')) {
+      const curDocs = architectStore.getState().docs || {};
+      architectStore.setState({
+        docs: { ...curDocs, sheetRefineInstruction: target.value },
+      });
+    }
+  });
+
+  els.app.addEventListener('change', (event) => {
+    const target = event.target;
+    if (target.matches('[data-s10-dossier-mode]')) {
+      const curDocs = architectStore.getState().docs || {};
+      architectStore.setState({ docs: { ...curDocs, dossierMode: target.value } });
+      return;
+    }
+    if (target.matches('[data-s10-sheet-select]')) {
+      const curDocs = architectStore.getState().docs || {};
+      architectStore.setState({ docs: { ...curDocs, selectedSheetCode: target.value } });
     }
   });
 
@@ -6436,6 +6666,46 @@ export function initWorkspaceController(els, showcaseController) {
     }
     aiStageRunner.goToStage(requestedStage);
   };
+
+  els.wsStageScroll?.addEventListener('submit', async (ev) => {
+    const form = ev.target?.closest?.('[data-s7-bbs-form]');
+    if (!form) return;
+    ev.preventDefault();
+    const st = architectStore.getState();
+    if (!st.cadfabric?.active || !st.cadfabric?.projectId) return;
+    const approverName = String(form.querySelector('[name="approverName"]')?.value || '').trim();
+    const approvalId = String(form.querySelector('[name="approvalId"]')?.value || '').trim();
+    const confirmDraftBars = Boolean(form.querySelector('[name="confirmDraftBars"]')?.checked);
+    const fileInput = form.querySelector('[data-s7-bbs-file]');
+    let barsJson = null;
+    if (fileInput?.files?.[0]) {
+      barsJson = await fileInput.files[0].text();
+    }
+    if (!approverName || !approvalId) {
+      architectStore.showToast('Vui lòng nhập đầy đủ Họ tên Kỹ sư và Số CCHN.');
+      return;
+    }
+    architectStore.showToast('Đang xác thực chữ ký Kỹ sư & mở khóa IFC4 + S110 BBS...');
+    try {
+      const res = await cadfabricService.approveStructuralBbs(st.cadfabric.projectId, {
+        rev: st.cadfabric.rev || 'rev1',
+        approverName,
+        approvalId,
+        confirmDraftBars,
+        ...(barsJson ? { barsJson } : {}),
+      });
+      if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+      form.hidden = true;
+      const massKg = res?.bbs?.total_net_mass_kg ?? 0;
+      architectStore.showToast(`Đã ký duyệt BBS bởi ${approverName} (${approvalId}) — ${massKg} kg thép!`);
+      architectStore.addAssistantMessage(
+        `Đã mở khóa bảng thống kê cốt thép BBS (${massKg} kg thép ròng, ${res?.ifc_rebar_count || 0} thanh IFC4) dưới sự phê duyệt của **${approverName}** (${approvalId}). Bản vẽ Kết cấu A3 \`S100–S110\` đã chuyển trạng thái thi công.`,
+        { badge: 'Kỹ sư Kết cấu Đã Duyệt' }
+      );
+    } catch (err) {
+      architectStore.showToast(err?.message || 'Lỗi ký duyệt bảng thép BBS.');
+    }
+  });
 
   window.addEventListener('hashchange', enforceDirectUrlStageGuard);
   window.addEventListener('popstate', enforceDirectUrlStageGuard);

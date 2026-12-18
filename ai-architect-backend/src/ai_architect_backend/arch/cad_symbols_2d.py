@@ -605,6 +605,7 @@ def draw_family_svg_block_pdf(
     rot_deg: float = 0.0,
 ) -> bool:
     """Render an SVG vector block (`plan`, `front`, `side`) from Unified BIM Families into ReportLab Canvas."""
+    import re
     import xml.etree.ElementTree as ET
     from .bim_families import _read_family_svg, get_family
 
@@ -619,12 +620,16 @@ def draw_family_svg_block_pdf(
     except Exception:
         return False
 
+    vb_raw = root.attrib.get("viewBox", "0 0 100 100").replace(",", " ").split()
+    vb_w = float(vb_raw[2]) if len(vb_raw) >= 4 and float(vb_raw[2]) > 0 else 100.0
+    vb_h = float(vb_raw[3]) if len(vb_raw) >= 4 and float(vb_raw[3]) > 0 else 100.0
+
     c.saveState()
     c.translate(cx, cy)
     if abs(float(rot_deg or 0.0)) > 1e-3 and view == "plan":
         c.rotate(float(rot_deg))
-    sx_s = w_pt / 100.0
-    sy_s = h_pt / 100.0
+    sx_s = w_pt / vb_w
+    sy_s = h_pt / vb_h
     ox, oy = -w_pt * 0.5, h_pt * 0.5  # SVG y-down -> ReportLab y-up
 
     def _px(vx: float) -> float:
@@ -633,35 +638,129 @@ def draw_family_svg_block_pdf(
     def _py(vy: float) -> float:
         return oy - vy * sy_s
 
-    for el in root:
-        tag = el.tag.split("}")[-1]
-        st_hex = el.attrib.get("stroke", "#0F172A")
-        fl_hex = el.attrib.get("fill", "none")
-        sw = max(0.35, float(el.attrib.get("stroke-width", "2.0")) * 0.25)
-        c.setStrokeColor(colors.HexColor(st_hex if st_hex != "none" else "#0F172A"))
-        c.setLineWidth(sw)
-        has_fill = fl_hex not in ("none", "", "transparent")
-        if has_fill:
-            c.setFillColor(colors.HexColor(fl_hex))
-        if tag == "rect":
-            rx = float(el.attrib.get("x", 0))
-            ry = float(el.attrib.get("y", 0))
-            rw = float(el.attrib.get("width", 10))
-            rh = float(el.attrib.get("height", 10))
-            c.rect(_px(rx), _py(ry + rh), rw * sx_s, rh * sy_s, fill=1 if has_fill else 0, stroke=1 if st_hex != "none" else 0)
-        elif tag == "circle":
-            ccx, ccy, cr = float(el.attrib.get("cx", 50)), float(el.attrib.get("cy", 50)), float(el.attrib.get("r", 10))
-            c.circle(_px(ccx), _py(ccy), cr * min(sx_s, sy_s), fill=1 if has_fill else 0, stroke=1 if st_hex != "none" else 0)
-        elif tag == "ellipse":
-            ecx, ecy = float(el.attrib.get("cx", 50)), float(el.attrib.get("cy", 50))
-            erx, ery = float(el.attrib.get("rx", 20)), float(el.attrib.get("ry", 20))
-            c.ellipse(_px(ecx - erx), _py(ecy + ery), _px(ecx + erx), _py(ecy - ery), fill=1 if has_fill else 0, stroke=1 if st_hex != "none" else 0)
-        elif tag == "line":
-            x1, y1 = float(el.attrib.get("x1", 0)), float(el.attrib.get("y1", 0))
-            x2, y2 = float(el.attrib.get("x2", 100)), float(el.attrib.get("y2", 100))
-            c.line(_px(x1), _py(y1), _px(x2), _py(y2))
+    def _parse_pts(pts_str: str) -> list[tuple[float, float]]:
+        nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", pts_str or "")]
+        return [(nums[i], nums[i + 1]) for i in range(0, len(nums) - 1, 2)]
+
+    def _render_nodes(parent) -> None:
+        for el in parent:
+            tag = el.tag.split("}")[-1]
+            if tag == "g":
+                _render_nodes(el)
+                continue
+            st_hex = el.attrib.get("stroke", "#0F172A")
+            fl_hex = el.attrib.get("fill", "none")
+            sw = max(0.32, float(el.attrib.get("stroke-width", "1.8")) * 0.28)
+            dash_attr = el.attrib.get("stroke-dasharray", "").strip()
+            c.setStrokeColor(colors.HexColor(st_hex if st_hex not in ("none", "") else "#0F172A"))
+            c.setLineWidth(sw)
+            if dash_attr and dash_attr != "none":
+                d_nums = [max(1.0, float(x) * 0.5) for x in re.findall(r"\d+(?:\.\d+)?", dash_attr)]
+                c.setDash(d_nums, 0)
+            else:
+                c.setDash()
+            has_fill = fl_hex not in ("none", "", "transparent")
+            has_stroke = st_hex not in ("none", "")
+            if has_fill:
+                c.setFillColor(colors.HexColor(fl_hex))
+
+            if tag == "rect":
+                rx = float(el.attrib.get("x", 0))
+                ry = float(el.attrib.get("y", 0))
+                rw = float(el.attrib.get("width", 10))
+                rh = float(el.attrib.get("height", 10))
+                rad = float(el.attrib.get("rx", el.attrib.get("ry", 0)) or 0.0) * min(sx_s, sy_s)
+                if rad > 0.2:
+                    c.roundRect(_px(rx), _py(ry + rh), rw * sx_s, rh * sy_s, rad, fill=1 if has_fill else 0, stroke=1 if has_stroke else 0)
+                else:
+                    c.rect(_px(rx), _py(ry + rh), rw * sx_s, rh * sy_s, fill=1 if has_fill else 0, stroke=1 if has_stroke else 0)
+            elif tag == "circle":
+                ccx, ccy, cr = float(el.attrib.get("cx", 50)), float(el.attrib.get("cy", 50)), float(el.attrib.get("r", 10))
+                c.circle(_px(ccx), _py(ccy), cr * min(sx_s, sy_s), fill=1 if has_fill else 0, stroke=1 if has_stroke else 0)
+            elif tag == "ellipse":
+                ecx, ecy = float(el.attrib.get("cx", 50)), float(el.attrib.get("cy", 50))
+                erx, ery = float(el.attrib.get("rx", 20)), float(el.attrib.get("ry", 20))
+                c.ellipse(_px(ecx - erx), _py(ecy + ery), _px(ecx + erx), _py(ecy - ery), fill=1 if has_fill else 0, stroke=1 if has_stroke else 0)
+            elif tag == "line":
+                x1, y1 = float(el.attrib.get("x1", 0)), float(el.attrib.get("y1", 0))
+                x2, y2 = float(el.attrib.get("x2", 100)), float(el.attrib.get("y2", 100))
+                c.line(_px(x1), _py(y1), _px(x2), _py(y2))
+            elif tag in ("polygon", "polyline"):
+                pts = _parse_pts(el.attrib.get("points", ""))
+                if len(pts) >= 2:
+                    pth = c.beginPath()
+                    pth.moveTo(_px(pts[0][0]), _py(pts[0][1]))
+                    for px_i, py_i in pts[1:]:
+                        pth.lineTo(_px(px_i), _py(py_i))
+                    if tag == "polygon":
+                        pth.close()
+                    c.drawPath(pth, fill=1 if (has_fill and tag == "polygon") else 0, stroke=1 if has_stroke else 0)
+            elif tag == "path":
+                d_str = el.attrib.get("d", "")
+                tokens = re.findall(r"[MLHVZmlhvz]|-?\d+(?:\.\d+)?", d_str)
+                if tokens:
+                    pth = c.beginPath()
+                    cur_x, cur_y = 0.0, 0.0
+                    idx_t = 0
+                    cmd = "M"
+                    started = False
+                    while idx_t < len(tokens):
+                        tk = tokens[idx_t]
+                        if tk.isalpha():
+                            cmd = tk
+                            idx_t += 1
+                            if cmd in ("Z", "z"):
+                                pth.close()
+                            continue
+                        if cmd in ("M", "m") and idx_t + 1 < len(tokens):
+                            nx, ny = float(tokens[idx_t]), float(tokens[idx_t + 1])
+                            cur_x = (cur_x + nx) if cmd == "m" else nx
+                            cur_y = (cur_y + ny) if cmd == "m" else ny
+                            pth.moveTo(_px(cur_x), _py(cur_y))
+                            started = True
+                            cmd = "l" if cmd == "m" else "L"
+                            idx_t += 2
+                        elif cmd in ("L", "l") and idx_t + 1 < len(tokens):
+                            nx, ny = float(tokens[idx_t]), float(tokens[idx_t + 1])
+                            cur_x = (cur_x + nx) if cmd == "l" else nx
+                            cur_y = (cur_y + ny) if cmd == "l" else ny
+                            (pth.lineTo if started else pth.moveTo)(_px(cur_x), _py(cur_y))
+                            started = True
+                            idx_t += 2
+                        elif cmd in ("H", "h"):
+                            nx = float(tokens[idx_t])
+                            cur_x = (cur_x + nx) if cmd == "h" else nx
+                            if started:
+                                pth.lineTo(_px(cur_x), _py(cur_y))
+                            idx_t += 1
+                        elif cmd in ("V", "v"):
+                            ny = float(tokens[idx_t])
+                            cur_y = (cur_y + ny) if cmd == "v" else ny
+                            if started:
+                                pth.lineTo(_px(cur_x), _py(cur_y))
+                            idx_t += 1
+                        else:
+                            idx_t += 1
+                    if started:
+                        c.drawPath(pth, fill=1 if has_fill else 0, stroke=1 if has_stroke else 0)
+            c.setDash()
+
+    _render_nodes(root)
     c.restoreState()
     return True
+
+
+def draw_family_svg_pdf(
+    c,
+    sku: str,
+    view: str,
+    cx: float,
+    y_bottom: float,
+    w_pt: float,
+    h_pt: float,
+) -> bool:
+    """Single-Source ReportLab SVG projection helper anchored at bottom-center `(cx, y_bottom)`."""
+    return draw_family_svg_block_pdf(c, sku, view, cx, y_bottom + h_pt * 0.5, w_pt, h_pt)
 
 
 def insert_family_dxf_block(msp, doc, sku: str, x_mm: float, y_mm: float, rot_deg: float = 0.0, layer: str = "A-FURN") -> str:

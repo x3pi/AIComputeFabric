@@ -9,6 +9,7 @@ import json
 import math
 import os
 import re
+import threading
 import ezdxf
 from PIL import Image, ImageDraw, ImageFont
 from reportlab.lib import colors
@@ -47,14 +48,18 @@ def _find_ttf(bold=False):
     return None
 
 
+_PDF_FONT_LOCK = threading.Lock()
+
+
 def _register_pdf_fonts():
-    reg = _find_ttf(False)
-    bld = _find_ttf(True)
-    if reg and "VNRegular" not in pdfmetrics.getRegisteredFontNames():
-        pdfmetrics.registerFont(TTFont("VNRegular", reg))
-    if bld and "VNBold" not in pdfmetrics.getRegisteredFontNames():
-        pdfmetrics.registerFont(TTFont("VNBold", bld))
-    return ("VNRegular" if reg else "Helvetica", "VNBold" if bld else "Helvetica-Bold")
+    with _PDF_FONT_LOCK:
+        reg = _find_ttf(False)
+        bld = _find_ttf(True)
+        if reg and "VNRegular" not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont("VNRegular", reg))
+        if bld and "VNBold" not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont("VNBold", bld))
+        return ("VNRegular" if reg else "Helvetica", "VNBold" if bld else "Helvetica-Bold")
 
 
 def _fmt_elev(elev_mm: int) -> str:
@@ -81,28 +86,199 @@ def street_wall_openings(spec: dict, storey_id: str, max_y_mm: float = 400.0) ->
     return sorted(out)
 
 
-def opening_schedule_rows(spec: dict, catalog_items: dict) -> list:
-    """Door/window schedule grouped by type (kind, sku, W, H, sill): mark Đn (cửa đi) / Sn (cửa sổ), storeys, count."""
+_DOOR_PROFILES_JSON_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(__file__)),
+    "arch_libraries",
+    "catalog",
+    "door_profiles.json",
+)
+_DOOR_PROFILES_DATA_CACHE: dict | None = None
+
+
+def load_door_profiles_catalog() -> dict:
+    """Load `arch_libraries/catalog/door_profiles.json` (`design_rules` + `systems`)."""
+    global _DOOR_PROFILES_DATA_CACHE
+    if _DOOR_PROFILES_DATA_CACHE is None:
+        try:
+            with open(_DOOR_PROFILES_JSON_PATH, "r", encoding="utf-8") as fh:
+                _DOOR_PROFILES_DATA_CACHE = json.load(fh)
+        except Exception:
+            _DOOR_PROFILES_DATA_CACHE = {"design_rules": {}, "systems": {}}
+    return _DOOR_PROFILES_DATA_CACHE
+
+
+def load_opening_design_rules(spec: dict | None = None) -> dict:
+    """Return opening design & grouping rules from `door_profiles.json['design_rules']` merged with `spec['opening_design_rules']`."""
+    cat_db = load_door_profiles_catalog()
+    rules = dict(cat_db.get("design_rules") or {})
+    if isinstance(spec, dict) and isinstance(spec.get("opening_design_rules"), dict):
+        for k, v in spec["opening_design_rules"].items():
+            if v is not None:
+                rules[k] = v
+    return rules
+
+
+def _opening_room_flags(spec: dict, op: dict, host_wall: dict | None) -> tuple[bool, bool, bool]:
+    """Return `(is_wet_room, is_balcony, is_exterior)` for an opening from host wall & nearby spaces."""
+    oid = str(op.get("id") or "").upper()
+    sku = str(op.get("sku") or "").upper()
+    sid = str(op.get("storey_id") or "")
+    is_wet = ("WC" in oid or "BATH" in oid or "TOILET" in oid or "WPC" in sku or "WC" in sku)
+    is_balc = ("BALC" in oid or "LOGGIA" in oid or "TERRACE" in oid)
+    is_ext = bool(host_wall.get("is_exterior")) if isinstance(host_wall, dict) and host_wall.get("is_exterior") is not None else ("EXT" in oid or "FRONT" in oid or "MAIN" in oid)
+
+    if isinstance(host_wall, dict) and host_wall.get("start_mm") and host_wall.get("end_mm"):
+        (x1, y1), (x2, y2) = host_wall["start_mm"][:2], host_wall["end_mm"][:2]
+        L = math.hypot(x2 - x1, y2 - y1) or 1.0
+        off = float(op.get("offset_mm") or 0.0) + 0.5 * float(op.get("width_mm") or 900.0)
+        px = float(x1) + (float(x2) - float(x1)) * (off / L)
+        py = float(y1) + (float(y2) - float(y1)) * (off / L)
+        site = spec.get("site") or {}
+        W = float(site.get("width_mm") or 0.0)
+        D = float(site.get("depth_mm") or 0.0)
+        if W > 0 and D > 0:
+            if px <= 260.0 or px >= W - 260.0 or py <= 260.0 or py >= D - 260.0:
+                is_ext = True
+        for sp in spec.get("spaces") or []:
+            if str(sp.get("storey_id") or "") != sid or not sp.get("rect_mm"):
+                continue
+            rx, ry, rw, rd = [float(v) for v in sp["rect_mm"][:4]]
+            if (rx - 260.0) <= px <= (rx + rw + 260.0) and (ry - 260.0) <= py <= (ry + rd + 260.0):
+                sk_kind = str(sp.get("kind") or "").lower()
+                sk_name = str(sp.get("name") or "").lower()
+                if any(t in sk_kind or t in sk_name for t in ("wc", "bath", "toilet", "vệ sinh")):
+                    is_wet = True
+                if any(t in sk_kind or t in sk_name for t in ("balcony", "terrace", "loggia", "ban công", "sân thượng")):
+                    is_balc = True
+    return is_wet, is_balc, is_ext
+
+
+def opening_schedule_rows(spec: dict, catalog_items: dict | None = None) -> list:
+    """JSON-rule-driven door/window schedule (`Đ1..Đn`, `S1..Sn`) with configurable tolerance & multi-wall thickness tracking."""
+    from collections import Counter as _Counter
+
+    cat_map = catalog_items if isinstance(catalog_items, dict) else ((load_catalog() or {}).get("items") or {})
+    rules = load_opening_design_rules(spec)
+    tol_mm = max(0, int(rules.get("grouping_dim_tol_mm") or 0))
+    split_by_wall = bool(rules.get("split_mark_by_wall_thickness", False))
+    def_ext_thk = int(rules.get("default_ext_wall_thickness_mm") or 200)
+    def_int_thk = int(rules.get("default_int_wall_thickness_mm") or 100)
+    def_win_sill = int(rules.get("window_default_sill_mm") or 900)
+
     st_name = {s["id"]: s.get("short_name") or s["id"] for s in spec.get("storeys") or []}
-    groups = {}
+    walls_by_id = {w.get("id"): w for w in (spec.get("walls") or []) if isinstance(w, dict)}
+
+    buckets: list[dict] = []
     for o in spec.get("openings") or []:
         kind = "door" if o.get("kind") == "door" else "window"
-        key = (kind, o.get("sku") or "", int(o.get("width_mm") or 0), int(o.get("height_mm") or 0),
-               int(o.get("sill_height_mm") or 0) if kind == "window" else 0)
-        g = groups.setdefault(key, {"ids": [], "storeys": []})
-        g["ids"].append(o["id"])
-        if o.get("storey_id") not in g["storeys"]:
-            g["storeys"].append(o.get("storey_id"))
-    rows, n = [], {"door": 0, "window": 0}
-    for key in sorted(groups, key=lambda k: (k[0] != "door", -k[2] * k[3], k[1])):
-        kind, sku, w, h, sill = key
+        sku = str(o.get("sku") or "")
+        w_mm = int(round(float(o.get("width_mm") or 900)))
+        h_mm = int(round(float(o.get("height_mm") or (1400 if kind == "window" else 2200))))
+        raw_sill = o.get("sill_height_mm") if o.get("sill_height_mm") is not None else o.get("sill_mm")
+        if kind == "window":
+            sill_val = int(round(float(raw_sill))) if (raw_sill is not None and float(raw_sill) > 0) else (0 if o.get("floor_to_ceiling") else def_win_sill)
+        else:
+            sill_val = 0
+
+        hw = walls_by_id.get(o.get("host_wall_id"))
+        is_wet, is_balc, is_ext = _opening_room_flags(spec, o, hw)
+        if isinstance(hw, dict) and hw.get("thickness_mm"):
+            w_thk = int(round(float(hw["thickness_mm"])))
+        else:
+            w_thk = def_ext_thk if is_ext else def_int_thk
+        open_style = str(o.get("open_style") or "").lower()
+
+        matched_g = None
+        for g in buckets:
+            if g["kind"] != kind or g["sku"] != sku or g["open_style"] != open_style:
+                continue
+            if g["is_wet_room"] != is_wet:
+                continue
+            if split_by_wall and g["rep_wall_thk"] != w_thk:
+                continue
+            if abs(g["width_mm"] - w_mm) <= tol_mm and abs(g["height_mm"] - h_mm) <= tol_mm and abs(g["sill_val"] - sill_val) <= tol_mm:
+                matched_g = g
+                break
+
+        if matched_g is None:
+            matched_g = {
+                "kind": kind,
+                "sku": sku,
+                "open_style": open_style,
+                "width_mm": w_mm,
+                "height_mm": h_mm,
+                "sill_val": sill_val,
+                "rep_wall_thk": w_thk,
+                "is_wet_room": is_wet,
+                "is_balcony": is_balc,
+                "is_exterior": is_ext,
+                "wall_thks": [],
+                "ids": [],
+                "storeys": [],
+            }
+            buckets.append(matched_g)
+
+        matched_g["ids"].append(o["id"])
+        matched_g["wall_thks"].append(w_thk)
+        matched_g["is_balcony"] = matched_g["is_balcony"] or is_balc
+        matched_g["is_exterior"] = matched_g["is_exterior"] or is_ext
+        if o.get("storey_id") not in matched_g["storeys"]:
+            matched_g["storeys"].append(o.get("storey_id"))
+
+    buckets.sort(
+        key=lambda g: (
+            g["kind"] != "door",
+            -g["width_mm"] * g["height_mm"],
+            g["sku"],
+            g["is_wet_room"],
+        )
+    )
+    rows: list[dict] = []
+    n = {"door": 0, "window": 0}
+    for g in buckets:
+        kind = g["kind"]
+        sku = g["sku"]
+        w, h, sill = g["width_mm"], g["height_mm"], g["sill_val"]
         n[kind] += 1
-        it = catalog_items.get(sku) or {}
-        rows.append({"mark": ("Đ" if kind == "door" else "S") + str(n[kind]), "kind": kind, "sku": sku,
-                     "name": it.get("name") or sku, "width_mm": w, "height_mm": h, "sill_mm": sill if kind == "window" else None,
-                     "storeys": [st_name.get(s, s) for s in groups[key]["storeys"]], "count": len(groups[key]["ids"]),
-                     "ids": groups[key]["ids"], "interior_glazing": bool(it.get("interior_glazing"))})
+        it = cat_map.get(sku) or {}
+        cnt = len(g["ids"])
+        area_u = round((w * h) / 1_000_000.0, 2)
+        thk_counts = _Counter(g["wall_thks"])
+        primary_thk = thk_counts.most_common(1)[0][0] if thk_counts else def_int_thk
+        uniq_thks = sorted(set(g["wall_thks"])) or [primary_thk]
+        rows.append({
+            "mark": ("Đ" if kind == "door" else "S") + str(n[kind]),
+            "kind": kind,
+            "sku": sku,
+            "open_style": g["open_style"],
+            "name": it.get("name") or sku,
+            "width_mm": w,
+            "height_mm": h,
+            "sill_mm": sill if kind == "window" else None,
+            "storeys": [st_name.get(s, s) for s in g["storeys"]],
+            "storey_ids": list(g["storeys"]),
+            "count": cnt,
+            "ids": list(g["ids"]),
+            "interior_glazing": bool(it.get("interior_glazing")),
+            "wall_thickness_mm": primary_thk,
+            "wall_thicknesses_mm": uniq_thks,
+            "area_unit_m2": area_u,
+            "area_total_m2": round(area_u * cnt, 2),
+            "is_wet_room": bool(g["is_wet_room"]),
+            "is_balcony": bool(g["is_balcony"]),
+            "is_exterior": bool(g["is_exterior"]),
+        })
     return rows
+
+
+def opening_mark_map(spec: dict, catalog_items: dict | None = None) -> dict[str, str]:
+    """Return `{opening_id: 'Đ1'..'Đn' / 'S1'..'Sn'}` from canonical `opening_schedule_rows`."""
+    out: dict[str, str] = {}
+    for row in opening_schedule_rows(spec, catalog_items):
+        mk = str(row["mark"])
+        for oid in row.get("ids") or []:
+            out[str(oid)] = mk
+    return out
 
 
 def write_opening_schedule_csv(spec: dict, catalog_items: dict, path: str) -> str:
@@ -550,16 +726,30 @@ def generate_pdf_and_png_sheets(spec: dict, qto_data: dict, est_data: dict, chec
     cat = load_catalog(company_dir)["items"]
     write_opening_schedule_csv(spec, cat, os.path.join(out_dir, "opening_schedule.csv"))
 
+    import copy
+    from concurrent.futures import ThreadPoolExecutor
+
     from .dossier.arch_sheets import generate_arch_dossier_pdf
     from .mep_drawings import generate_mep_shop_drawing_pdf
     from .struct_drawings import generate_struct_shop_drawing_pdf
 
-    arch_res = generate_arch_dossier_pdf(
-        spec, qto_data, est_data, check_data, out_dir,
-        company_dir=company_dir, f_reg=f_reg, f_bld=f_bld,
-    )
-    mep_res = generate_mep_shop_drawing_pdf(spec, qto_data, est_data, out_dir, f_reg=f_reg, f_bld=f_bld)
-    struct_res = generate_struct_shop_drawing_pdf(spec, qto_data, est_data, out_dir, f_reg=f_reg, f_bld=f_bld)
+    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="d2d_dossier_") as pool:
+        f_arch = pool.submit(
+            generate_arch_dossier_pdf,
+            copy.deepcopy(spec), copy.deepcopy(qto_data), copy.deepcopy(est_data), copy.deepcopy(check_data), out_dir,
+            company_dir=company_dir, f_reg=f_reg, f_bld=f_bld,
+        )
+        f_mep = pool.submit(
+            generate_mep_shop_drawing_pdf,
+            copy.deepcopy(spec), copy.deepcopy(qto_data), copy.deepcopy(est_data), out_dir, f_reg=f_reg, f_bld=f_bld,
+        )
+        f_struct = pool.submit(
+            generate_struct_shop_drawing_pdf,
+            copy.deepcopy(spec), copy.deepcopy(qto_data), copy.deepcopy(est_data), out_dir, f_reg=f_reg, f_bld=f_bld,
+        )
+        arch_res = f_arch.result()
+        mep_res = f_mep.result()
+        struct_res = f_struct.result()
 
     sheet_scale_log = list(arch_res.get("sheet_scale_log") or [])
     for sc_code in struct_res.get("sheet_codes") or []:

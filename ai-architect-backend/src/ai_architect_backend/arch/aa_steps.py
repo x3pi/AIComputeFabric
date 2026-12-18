@@ -144,7 +144,9 @@ def _step_10_handover(pd: str, rev: str, p: dict, log) -> dict:
     if (not os.path.isfile(master_pdf_path)) or (spec_mtime > os.path.getmtime(master_pdf_path)):
         try:
             from .dossier import master_assembler
-            master_assembler.assemble_master_dossier(pd, rev=rev, rebuild_disciplines=False)
+            master_assembler.assemble_master_dossier(
+                pd, rev=rev, rebuild_disciplines=False, parallel=True, run_grader=True
+            )
         except Exception:
             pass
     try:

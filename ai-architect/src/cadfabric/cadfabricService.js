@@ -297,6 +297,49 @@ export const cadfabricService = {
     });
   },
 
+  getDossierPlan(projectId, { rev = 'rev1', mode = 'full' } = {}) {
+    return jsonRequest(
+      `/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/dossier/plan?rev=${encodeURIComponent(rev)}&mode=${encodeURIComponent(mode)}`
+    );
+  },
+
+  runSovereignDossier(
+    projectId,
+    { rev = 'rev1', executionMode = 'agent_qa', maxRounds = 2, customInstruction = '', enableVlm = true, resume = false } = {}
+  ) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/dossier/sovereign/run`, {
+      method: 'POST',
+      body: JSON.stringify({ rev, executionMode, maxRounds, customInstruction, enableVlm, resume }),
+    });
+  },
+
+  getSovereignDossierStatus(projectId, { rev = 'rev1' } = {}) {
+    return jsonRequest(
+      `/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/dossier/sovereign/status?rev=${encodeURIComponent(rev)}`
+    );
+  },
+
+  gradeDossier(projectId, { rev = 'rev1', runColdSlaCheck = true, writeReports = true, runVisualCritic = true, enableVlm = true } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/dossier/grade`, {
+      method: 'POST',
+      body: JSON.stringify({ rev, runColdSlaCheck, writeReports, runVisualCritic, enableVlm }),
+    });
+  },
+
+  previewDossierSheet(projectId, { rev = 'rev1', sheetCode = 'KT-02' } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/dossier/sheet-preview`, {
+      method: 'POST',
+      body: JSON.stringify({ rev, sheetCode }),
+    });
+  },
+
+  refineDossierSheet(projectId, { rev = 'rev1', sheetCode = '', instruction = '', enableVlm = true } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/dossier/refine`, {
+      method: 'POST',
+      body: JSON.stringify({ rev, sheetCode, instruction, enableVlm }),
+    });
+  },
+
   getHistory(projectId, { rev = 'rev1', limit = 50, includePreviews = false } = {}) {
     return jsonRequest(
       `/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/history?rev=${encodeURIComponent(rev)}&limit=${limit}&includePreviews=${includePreviews ? '1' : '0'}`
@@ -339,6 +382,34 @@ export const cadfabricService = {
 
   buildVnSmartRoof(projectId, payload = {}) {
     return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/parametric/smart-roof`, {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+
+  buildVnGateFence(projectId, payload = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/parametric/gate-fence`, {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+
+  buildVnKitchenCabinet(projectId, payload = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/parametric/kitchen-cabinet`, {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+
+  exportStructuralHandoff(projectId, rev = 'rev1') {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/structure/handoff`, {
+      method: 'POST',
+      body: JSON.stringify({ rev }),
+    });
+  },
+
+  approveStructuralBbs(projectId, payload = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/structure/approve-bbs`, {
       method: 'POST',
       body: JSON.stringify(payload || {}),
     });

@@ -29,7 +29,8 @@ def _is_mep_element_name(name: str, discipline: str) -> bool:
         return True
     u = str(name or "").strip().upper()
     return u.startswith((
-        "MEP", "CW", "WW", "DR", "PIPE", "DUCT", "EL-", "EL_", "LTG", "FA-", "AC-", "PPR", "PVC", "CONDUIT", "SUB", "FX-"
+        "MEP", "CW", "WW", "DR", "PIPE", "DUCT", "EL-", "EL_", "LTG", "FA-", "AC-", "PPR", "PVC", "CONDUIT", "SUB", "FX-",
+        "HVAC", "HVACR-", "HVAC-", "EAG-", "CP_", "EAD", "KEAD"
     ))
 
 
@@ -48,7 +49,14 @@ def _detect_spec_beam_pipe_clashes(spec: dict) -> list[dict]:
         beams_by_storey.setdefault(b.get("storey_id") or "", []).append(b)
 
     out: list[dict] = []
-    for run in spec.get("mep_runs") or []:
+    hvac_sys = spec.get("hvac_system") or {}
+    all_pipe_and_duct_runs = (
+        list(spec.get("mep_runs") or [])
+        + list(hvac_sys.get("exhaust_ducts") or [])
+        + list(hvac_sys.get("copper_runs") or [])
+        + list(hvac_sys.get("condensate_runs") or [])
+    )
+    for run in all_pipe_and_duct_runs:
         if run.get("id") in sleeves:
             continue
         sid = run.get("storey_id") or ""
@@ -364,6 +372,39 @@ def resolve_mep_clashes(
                         e_new[2] = safe_z
                     run["start_mm"] = s_new
                     run["end_mm"] = e_new
+            sleeves.add(rid)
+            fixed_runs.append(rid)
+
+    hv_u = updated.get("hvac_system") or {}
+    for hv_key in ("exhaust_ducts", "copper_runs", "condensate_runs"):
+        for run in hv_u.get(hv_key) or []:
+            rid = str(run.get("id") or "")
+            match_c = next((c for c in clashes_to_fix if c["elementA"] == rid or c["elementB"] == rid), None)
+            if not match_c:
+                continue
+            bm = beams_by_id.get(match_c["elementB"]) or beams_by_id.get(match_c["elementA"])
+            bh = float(((bm or {}).get("size_mm") or [200, 400])[1])
+            sid = run.get("storey_id") or ""
+            st = storeys_by_id.get(sid) or {}
+            sh = float(st.get("height_mm") or 3400)
+            elev = float(st.get("elevation_mm") or 0)
+            dia = float(run.get("diameter_mm") or 50.0)
+            safe_z = round(elev + max(2150.0, sh - bh - 80.0 - dia * 0.5), 1)
+            p0 = list(run.get("start_mm") or [0, 0, safe_z])
+            p1 = list(run.get("end_mm") or [0, 0, safe_z])
+            seg_len = ((float(p1[0]) - float(p0[0])) ** 2 + (float(p1[1]) - float(p0[1])) ** 2) ** 0.5
+            if abs(float(p1[0]) - float(p0[0])) >= 150.0 or abs(float(p1[1]) - float(p0[1])) >= 150.0:
+                if len(p0) < 3:
+                    p0.append(safe_z)
+                else:
+                    p0[2] = safe_z
+                end_z = round(safe_z - 0.015 * seg_len, 1) if hv_key == "condensate_runs" else safe_z
+                if len(p1) < 3:
+                    p1.append(end_z)
+                else:
+                    p1[2] = end_z
+                run["start_mm"] = p0
+                run["end_mm"] = p1
             sleeves.add(rid)
             fixed_runs.append(rid)
 

@@ -6,7 +6,7 @@ from .cell_topology import compute_tile_layout_2d, space_polygon
 from .lib_store import load_catalog, load_norms_and_prices
 from .material_tiers import compute_cabinet_cutlist
 from .rebar_bbs import compute_approved_bbs
-from .spec_schema import is_golden_demo_fixture
+from .spec_schema import deterministic_ifc_guid, is_golden_demo_fixture
 
 
 def _d(val) -> Decimal:
@@ -646,6 +646,100 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
                 "qty": round(tot_m, 2), "unit": "md",
                 "formula": "modular_subsystem_3d_route_sum", "status": "VERIFIED",
             })
+
+    # 2d-quater2. HVAC Refrigerant, Condensate & Exhaust Distribution (`spec["hvac_system"]`)
+    hv_sys = spec.get("hvac_system") or {}
+    existing_sub_exhaust_storeys = {
+        str(srn.get("storey_id") or "")
+        for srn in (spec.get("subsystem_runs") or [])
+        if srn.get("work_code") == "HVAC_EXHAUST_DUCT_M"
+    }
+    pid_qto = str(spec.get("project_id") or "ARCH-001")
+
+    cu_all = list(hv_sys.get("copper_runs") or [])
+    cu_gas = [r for r in cu_all if str(r.get("kind") or "") == "CP_GAS"]
+    cu_by_st: dict[str, list[dict]] = {}
+    if cu_gas:
+        for r in cu_gas:
+            cu_by_st.setdefault(str(r.get("storey_id") or "F1"), []).append(r)
+        cu_scale = 1.0
+    else:
+        for r in cu_all:
+            cu_by_st.setdefault(str(r.get("storey_id") or "F1"), []).append(r)
+        cu_scale = 0.5
+    for sid_c, rlist in sorted(cu_by_st.items()):
+        tot_m = (sum(float(r.get("length_mm") or 0.0) for r in rlist) / 1000.0) * cu_scale
+        if tot_m > 0.01:
+            qto_records.append({
+                "element_id": f"HVAC-COPPER-{sid_c}",
+                "ifc_guid": rlist[0].get("ifc_guid") or deterministic_ifc_guid(pid_qto, f"HVACCOP:{sid_c}"),
+                "storey_id": sid_c,
+                "wbs": "06_SANITARY_MEP_KITCHEN",
+                "work_code": "HVAC_COPPER_PIPE_PAIR_M",
+                "description": f"Cặp ống đồng bảo ôn gas/lỏng Ø6.4+Ø12.7 ĐHKK {_st_lbl(sid_c)} ({len(rlist)} đoạn)",
+                "qty": round(tot_m, 2),
+                "unit": "md",
+                "formula": "exact_3d_hvac_copper_astar_sum",
+                "status": "VERIFIED",
+            })
+
+    dp_by_st: dict[str, list[dict]] = {}
+    for r in hv_sys.get("condensate_runs") or []:
+        dp_by_st.setdefault(str(r.get("storey_id") or "F1"), []).append(r)
+    for sid_dp, rlist in sorted(dp_by_st.items()):
+        tot_m = sum(float(r.get("length_mm") or 0.0) for r in rlist) / 1000.0
+        if tot_m > 0.01:
+            qto_records.append({
+                "element_id": f"HVAC-CONDENS-{sid_dp}",
+                "ifc_guid": rlist[0].get("ifc_guid") or deterministic_ifc_guid(pid_qto, f"HVACDP:{sid_dp}"),
+                "storey_id": sid_dp,
+                "wbs": "06_SANITARY_MEP_KITCHEN",
+                "work_code": "HVAC_CONDENSATE_PIPE_M",
+                "description": f"Tuyến ống thoát nước ngưng uPVC DN21 có bảo ôn {_st_lbl(sid_dp)} ({len(rlist)} đoạn)",
+                "qty": round(tot_m, 2),
+                "unit": "md",
+                "formula": "exact_3d_hvac_condensate_sum",
+                "status": "VERIFIED",
+            })
+
+    ex_by_st: dict[str, list[dict]] = {}
+    for r in hv_sys.get("exhaust_ducts") or []:
+        sid_ex = str(r.get("storey_id") or "F1")
+        if sid_ex in existing_sub_exhaust_storeys:
+            continue
+        ex_by_st.setdefault(sid_ex, []).append(r)
+    for sid_ex, rlist in sorted(ex_by_st.items()):
+        tot_m = sum(float(r.get("length_mm") or 0.0) for r in rlist) / 1000.0
+        if tot_m > 0.01:
+            qto_records.append({
+                "element_id": f"HVAC-EXDUCT-{sid_ex}",
+                "ifc_guid": rlist[0].get("ifc_guid") or deterministic_ifc_guid(pid_qto, f"HVACEX:{sid_ex}"),
+                "storey_id": sid_ex,
+                "wbs": "06_SANITARY_MEP_KITCHEN",
+                "work_code": "HVAC_EXHAUST_DUCT_M",
+                "description": f"Tuyến ống gió thải WC/Bếp Ø100 (EAD/KEAD) {_st_lbl(sid_ex)} ({len(rlist)} đoạn)",
+                "qty": round(tot_m, 2),
+                "unit": "md",
+                "formula": "exact_3d_hvac_exhaust_sum",
+                "status": "VERIFIED",
+            })
+
+    grl_by_st: dict[str, list[dict]] = {}
+    for g in hv_sys.get("grilles") or []:
+        grl_by_st.setdefault(str(g.get("storey_id") or "F1"), []).append(g)
+    for sid_g, glist in sorted(grl_by_st.items()):
+        qto_records.append({
+            "element_id": f"HVAC-GRILLE-{sid_g}",
+            "ifc_guid": deterministic_ifc_guid(pid_qto, f"HVACGRL:{glist[0]['id']}"),
+            "storey_id": sid_g,
+            "wbs": "06_SANITARY_MEP_KITCHEN",
+            "work_code": "HVAC_GRILLE_EAG_PC",
+            "description": f"Cửa gió thải EAG 250x250mm {_st_lbl(sid_g)} ({len(glist)} vị trí)",
+            "qty": len(glist),
+            "unit": "bộ",
+            "formula": "exact_hvac_grille_count",
+            "status": "VERIFIED",
+        })
 
     # 2d-quinquies. Estate Masterplan Landscape & Universal-Access Siteworks (`08_LANDSCAPE_AND_SITEWORKS`)
     for ls_it in spec.get("landscape_elements") or []:

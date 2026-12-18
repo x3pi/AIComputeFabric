@@ -1456,6 +1456,8 @@ def _h_dossier_build_all(args: dict[str, Any]) -> dict[str, Any]:
         mode=str(args.get("mode") or "full"),
         company_dir=args.get("company_dir"),
         rebuild_disciplines=bool(args.get("rebuild_disciplines", True)),
+        parallel=bool(args.get("parallel", True)),
+        run_grader=bool(args.get("run_grader", True)),
     )
 
 
@@ -1467,6 +1469,42 @@ def _h_dossier_inspect_sheet_qa(args: dict[str, Any]) -> dict[str, Any]:
         str(args.get("rev") or "rev1"),
         max_raster_pages=int(args.get("max_raster_pages") or 8),
     )
+
+
+def _h_dossier_run_parallel_agents(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch.rpc_handlers.gauntlet_handover import _dossier_run_parallel_agents
+
+    return _dossier_run_parallel_agents(args, lambda *_a: None)
+
+
+def _h_dossier_grade_quality(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch.rpc_handlers.gauntlet_handover import _dossier_grade_quality
+
+    return _dossier_grade_quality(args, lambda *_a: None)
+
+
+def _h_dossier_run_sovereign_studio(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch.rpc_handlers.gauntlet_handover import _dossier_run_sovereign_studio
+
+    return _dossier_run_sovereign_studio(args, lambda *_a: None)
+
+
+def _h_dossier_sovereign_status(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch.rpc_handlers.gauntlet_handover import _dossier_sovereign_status
+
+    return _dossier_sovereign_status(args, lambda *_a: None)
+
+
+def _h_dossier_targeted_refine(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch.rpc_handlers.gauntlet_handover import _dossier_targeted_refine
+
+    return _dossier_targeted_refine(args, lambda *_a: None)
+
+
+def _h_dossier_visual_audit(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch.rpc_handlers.gauntlet_handover import _dossier_visual_audit
+
+    return _dossier_visual_audit(args, lambda *_a: None)
 
 
 def _h_family_register_custom(args: dict[str, Any]) -> dict[str, Any]:
@@ -1552,6 +1590,12 @@ MCP_TOOL_SPECS: list[dict[str, Any]] = [
     {"name": "dossier_render_sheet", "description": "Render or extract a single A3 Landscape construction sheet (`< 2.0s` SLA, zero Blender invocation) with optional PNG preview.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"sheet_code": {"type": "string", "default": "KT-01"}, "out_pdf": {"type": "string"}, "render_png": {"type": "boolean", "default": True}}), ["project_dir", "sheet_code"]), "handler": _h_dossier_render_sheet},
     {"name": "dossier_build_all", "description": "Assemble all 4 discipline A3 PDFs (`KT`, `KC`, `MEP`, `DT`) + `KT-00` Master Cover into `Ho_So_Tron_Bo_A3.pdf` with global X/N page numbers & 2-level PDF bookmarks.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"mode": {"type": "string", "default": "full"}, "company_dir": {"type": "string"}, "rebuild_disciplines": {"type": "boolean", "default": True}}), ["project_dir"]), "handler": _h_dossier_build_all},
     {"name": "dossier_inspect_sheet_qa", "description": "Run multi-discipline A3 Landscape paper size, bookmark hierarchy, global X/N numbering & BOQ 0-VND parity QA across generated dossier PDFs.", "readOnly": True, "inputSchema": _schema_props(_proj_props({"max_raster_pages": {"type": "integer", "default": 8}}), ["project_dir"]), "handler": _h_dossier_inspect_sheet_qa},
+    {"name": "dossier_run_parallel_agents", "description": "Run 4 independent discipline agents (KT, KC, MEP, DT) concurrently in parallel, assemble Master PDF, and grade on the 100-point VN_DOSSIER_STANDARD_V1 rubric.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"mode": {"type": "string", "default": "full"}, "disciplines": {"type": "array"}, "parallel": {"type": "boolean", "default": True}, "assemble_master": {"type": "boolean", "default": True}, "run_grader": {"type": "boolean", "default": True}}), ["project_dir"]), "handler": _h_dossier_run_parallel_agents},
+    {"name": "dossier_grade_quality", "description": "Grade generated 4-part + Master construction dossier on the 100-point VN_DOSSIER_STANDARD_V1 completeness, semantic, parity & cold-SLA rubric.", "readOnly": True, "inputSchema": _schema_props(_proj_props({"run_cold_sla_check": {"type": "boolean", "default": True}, "max_raster_pages": {"type": "integer", "default": 6}, "write_reports": {"type": "boolean", "default": True}, "run_visual_critic": {"type": "boolean", "default": False}, "enable_vlm": {"type": "boolean", "default": True}}), ["project_dir"]), "handler": _h_dossier_grade_quality},
+    {"name": "dossier_run_sovereign_studio", "description": "Run the 2-Layer Sovereign Agent-First Closed-Loop Dossier Studio (`deterministic` | `agent_qa` | `sovereign_full`) with VLM visual critic, cross-discipline arbitration, py_compile & best-snapshot rollback.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"execution_mode": {"type": "string", "default": "agent_qa"}, "max_rounds": {"type": "integer", "default": 2}, "disciplines": {"type": "array"}, "custom_instruction": {"type": "string"}, "enable_vlm": {"type": "boolean", "default": True}, "provider": {"type": "string", "default": "auto"}, "model": {"type": "string", "default": "auto"}, "resume": {"type": "boolean", "default": False}}), ["project_dir"]), "handler": _h_dossier_run_sovereign_studio},
+    {"name": "dossier_sovereign_status", "description": "Read Sovereign Dossier live status, resume checkpoint, arbitration report, visual audit, and 100-point scorecard.", "readOnly": True, "inputSchema": _schema_props(_proj_props(), ["project_dir"]), "handler": _h_dossier_sovereign_status},
+    {"name": "dossier_targeted_refine", "description": "Refine one specific A3 drawing sheet (`KT-02`, `KC-04`, `ME-01-03`, `DT-01`, etc.) using its discipline Sovereign Agent, render Before/After PNGs, verify Hard Gates, and re-grade.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"sheet_code": {"type": "string"}, "instruction": {"type": "string"}, "discipline": {"type": "string"}, "enable_vlm": {"type": "boolean", "default": True}}), ["project_dir", "instruction"]), "handler": _h_dossier_targeted_refine},
+    {"name": "dossier_visual_audit", "description": "Rasterize representative A3 dossier sheets (`KT`, `KC`, `MEP`, `DT`), run Pixel QA + optional VLM critic, and emit `dossier_visual_audit_contact.png` + `dossier_visual_audit.json`.", "readOnly": True, "inputSchema": _schema_props(_proj_props({"enable_vlm": {"type": "boolean", "default": True}, "max_sheets_per_discipline": {"type": "integer", "default": 2}}), ["project_dir"]), "handler": _h_dossier_visual_audit},
     {"name": "family_register_custom", "description": "Register a unified 2D+3D parametric BIM family (`ports_local_mm`, `pivot`, `representations`, `auto_project_2d`) into the runtime BIM family catalog.", "readOnly": False, "inputSchema": _schema_props({"family_id": {"type": "string"}, "category": {"type": "string", "default": "furniture"}, "name_vi": {"type": "string"}, "bbox_mm": {"type": "array"}, "ports_local_mm": {"type": "object"}, "pivot": {"type": "string", "default": "center_bottom"}, "representations": {"type": "object"}, "auto_project_2d": {"type": "boolean", "default": False}}, ["family_id"]), "handler": _h_family_register_custom},
 ]
 

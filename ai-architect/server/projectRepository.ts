@@ -114,6 +114,86 @@ function movePath(src: string, dst: string): void {
   }
 }
 
+export class StaleSnapshotConflictError extends Error {
+  readonly code = 'STALE_SNAPSHOT_CONFLICT';
+  readonly serverProject: StoredProjectMeta;
+  readonly serverSnapshot: Record<string, any> | null;
+
+  constructor(serverProject: StoredProjectMeta, serverSnapshot: Record<string, any> | null) {
+    super('STALE_SNAPSHOT_CONFLICT: Dự án đã có bản cập nhật mới hơn trên máy chủ.');
+    this.name = 'StaleSnapshotConflictError';
+    this.serverProject = serverProject;
+    this.serverSnapshot = serverSnapshot;
+  }
+}
+
+function messageMergeKey(m: any): string {
+  if (!m || typeof m !== 'object') return '';
+  const id = String(m.id || '').trim();
+  if (id) return `id:${id}`;
+  return `txt:${String(m.role || '')}|${String(m.text || '')}|${String(m.timeLabel || m.createdAt || '')}`;
+}
+
+function versionMergeKey(v: any): string {
+  if (!v || typeof v !== 'object') return '';
+  const id = String(v.id || '').trim();
+  return id ? `id:${id}` : `lbl:${String(v.label || '')}|${String(v.stage || '')}|${String(v.time || '')}`;
+}
+
+/** Merge monotonic stages, messages, and versions when an older/partial snapshot saves without allowShrink. */
+export function mergeNonDestructiveSnapshot(
+  prevSnap: Record<string, any> | null,
+  incomingSnap: Record<string, any>,
+  existingMeta?: StoredProjectMeta
+): Record<string, any> {
+  const merged = { ...incomingSnap };
+
+  const stageSet = new Set<number>();
+  for (const src of [existingMeta?.completedStages, prevSnap?.completedStages, incomingSnap.completedStages]) {
+    if (!Array.isArray(src)) continue;
+    for (const n of src) {
+      const num = Number(n);
+      if (num >= 1 && num <= 10) stageSet.add(num);
+    }
+  }
+  if (stageSet.size > 0 || Array.isArray(incomingSnap.completedStages)) {
+    merged.completedStages = Array.from(stageSet).sort((a, b) => a - b);
+  }
+  if (existingMeta && Number(existingMeta.currentStage) > Number(merged.currentStage || 1)) {
+    merged.currentStage = existingMeta.currentStage;
+  }
+
+  const prevMsgs = Array.isArray(prevSnap?.messages) ? prevSnap.messages : [];
+  const incMsgs = Array.isArray(incomingSnap.messages) ? incomingSnap.messages : [];
+  if (prevMsgs.length > incMsgs.length) {
+    const seen = new Set<string>(prevMsgs.map(messageMergeKey).filter(Boolean));
+    const outMsgs = [...prevMsgs];
+    for (const m of incMsgs) {
+      const key = messageMergeKey(m);
+      if (key && seen.has(key)) continue;
+      if (key) seen.add(key);
+      outMsgs.push(m);
+    }
+    merged.messages = outMsgs.slice(-60);
+  }
+
+  const prevVers = Array.isArray(prevSnap?.versions) ? prevSnap.versions : [];
+  const incVers = Array.isArray(incomingSnap.versions) ? incomingSnap.versions : [];
+  if (prevVers.length > incVers.length) {
+    const seenV = new Set<string>(prevVers.map(versionMergeKey).filter(Boolean));
+    const outVers = [...prevVers];
+    for (const v of incVers) {
+      const key = versionMergeKey(v);
+      if (key && seenV.has(key)) continue;
+      if (key) seenV.add(key);
+      outVers.push(v);
+    }
+    merged.versions = outVers.slice(0, 10);
+  }
+
+  return merged;
+}
+
 export class ProjectRepository {
   private readonly dbFile: string;
   private readonly workspacesDir: string;
@@ -121,6 +201,7 @@ export class ProjectRepository {
   private readonly sqliteStore: SqliteStore;
   private db: WorkspaceDbFile;
   private lastDataVersion: number;
+  private readonly recentlyDeleted = new Map<string, number>();
 
   constructor(dataDir: string, sqliteStore?: SqliteStore) {
     this.dbFile = path.join(dataDir, 'workspace-db.json');
@@ -167,14 +248,24 @@ export class ProjectRepository {
     return meta.ownerEmail === norm;
   }
 
-  claimGuestProjects(guestOwnerKey: string, userEmail: string): number {
+  claimGuestProjects(
+    guestOwnerKey: string,
+    userEmail: string,
+    options: { skipEmptyDrafts?: boolean } = {}
+  ): number {
     this.syncFromSqlite();
     const guestNorm = normalizeOwnerEmail(guestOwnerKey);
     const userNorm = normalizeOwnerEmail(userEmail);
     if (!guestNorm.startsWith('guest:') || !userNorm || userNorm === 'guest') return 0;
+    const skipEmptyDrafts = Boolean(options?.skipEmptyDrafts);
     let moved = 0;
     for (const [code, meta] of Object.entries(this.db.projects)) {
       if (meta.ownerEmail !== guestNorm) continue;
+      if (skipEmptyDrafts) {
+        const stg = Number(meta.currentStage || 1);
+        const done = Array.isArray(meta.completedStages) ? meta.completedStages : [];
+        if (stg <= 1 && done.every((n) => Number(n) <= 1)) continue;
+      }
       const updatedMeta: StoredProjectMeta = {
         ...meta,
         ownerEmail: userNorm,
@@ -250,9 +341,14 @@ export class ProjectRepository {
     const landLength = Math.max(4, Number(extraMeta.landLength ?? req.landLength ?? existing?.landLength ?? 18));
     const floors = Math.max(1, Number(extraMeta.floors ?? req.floors ?? existing?.floors ?? 3));
     const bedrooms = Math.max(1, Number(extraMeta.bedrooms ?? req.bedrooms ?? existing?.bedrooms ?? 3));
-    const completedStages = Array.isArray(snapshot.completedStages)
-      ? snapshot.completedStages.map((n: unknown) => Number(n)).filter((n: number) => n >= 1 && n <= 10)
-      : existing?.completedStages || [1];
+    const rawCompleted = Array.isArray(snapshot.completedStages)
+      ? snapshot.completedStages
+      : Array.isArray(extraMeta.completedStages)
+        ? extraMeta.completedStages
+        : existing?.completedStages || [1];
+    const completedStages = rawCompleted
+      .map((n: unknown) => Number(n))
+      .filter((n: number) => n >= 1 && n <= 10);
 
     const incomingCfId = String(
       extraMeta.cadfabricProjectId ||
@@ -366,10 +462,44 @@ export class ProjectRepository {
     return { meta, snapshot: baseSnapshot };
   }
 
+  private loadPrevSnapshot(code: string): Record<string, any> | null {
+    return (
+      this.sqliteStore.getProjectRecord<StoredProjectMeta>(code)?.snapshot ||
+      readJsonSafe<Record<string, any>>(this.snapshotPath(code))
+    );
+  }
+
+  private guardAndPrepareSnapshot(
+    targetCode: string,
+    targetMeta: StoredProjectMeta | undefined,
+    incomingSnap: Record<string, any>,
+    baseUpdatedAt?: string,
+    allowShrink?: boolean
+  ): Record<string, any> {
+    if (!targetMeta) return incomingSnap;
+    const prevSnap = this.loadPrevSnapshot(targetCode);
+    if (!allowShrink && baseUpdatedAt) {
+      const baseMs = Date.parse(baseUpdatedAt);
+      const serverMs = Date.parse(targetMeta.updatedAt || '');
+      if (Number.isFinite(baseMs) && Number.isFinite(serverMs) && serverMs > baseMs + 500) {
+        throw new StaleSnapshotConflictError(targetMeta, prevSnap);
+      }
+    }
+    if (!allowShrink && prevSnap) {
+      return mergeNonDestructiveSnapshot(prevSnap, incomingSnap, targetMeta);
+    }
+    return incomingSnap;
+  }
+
   upsertSnapshot(
     rawCode: string,
     ownerEmail: string | null,
-    payload: { meta?: Partial<StoredProjectMeta>; snapshot: Record<string, any> }
+    payload: {
+      meta?: Partial<StoredProjectMeta>;
+      snapshot: Record<string, any>;
+      baseUpdatedAt?: string;
+      allowShrink?: boolean;
+    }
   ): StoredProjectMeta {
     this.syncFromSqlite();
     const norm = normalizeOwnerEmail(ownerEmail);
@@ -400,6 +530,9 @@ export class ProjectRepository {
     if (existing && !this.canAccess(existing, ownerEmail)) {
       throw new Error('Bạn không có quyền ghi đè dự án của tài khoản khác.');
     }
+    if (!existing && this.isRecentlyDeleted(code, ownerEmail)) {
+      throw new Error('PROJECT_RECENTLY_DELETED: Dự án vừa được chuyển vào Thùng rác.');
+    }
     if (
       existing &&
       incomingCfId &&
@@ -410,7 +543,13 @@ export class ProjectRepository {
         (m) => m.ownerEmail === norm && m.cadfabricProjectId === incomingCfId
       );
       if (otherMatch) {
-        const snap = { ...payload.snapshot, projectCode: otherMatch.projectCode };
+        const snap = this.guardAndPrepareSnapshot(
+          otherMatch.projectCode,
+          otherMatch,
+          { ...payload.snapshot, projectCode: otherMatch.projectCode },
+          payload.baseUpdatedAt,
+          payload.allowShrink
+        );
         const meta = this.deriveMetaFromSnapshot(
           otherMatch.projectCode,
           norm,
@@ -426,7 +565,13 @@ export class ProjectRepository {
       }
     }
 
-    const snap = { ...payload.snapshot, projectCode: code };
+    const snap = this.guardAndPrepareSnapshot(
+      code,
+      existing,
+      { ...payload.snapshot, projectCode: code },
+      payload.baseUpdatedAt,
+      payload.allowShrink
+    );
     const meta = this.deriveMetaFromSnapshot(code, norm, snap, payload.meta || {}, existing);
     this.sqliteStore.upsertProjectRecord(meta, snap);
     writeJsonAtomic(this.snapshotPath(code), snap);
@@ -558,8 +703,23 @@ export class ProjectRepository {
 
     this.sqliteStore.deleteProjectRecord(code);
     delete this.db.projects[code];
+    this.recentlyDeleted.set(`${existing.ownerEmail}:${code}`, Date.now() + 60_000);
     this.persistDb();
     return { trashId, expiresAt: manifest.expiresAt };
+  }
+
+  isRecentlyDeleted(rawCode: string, ownerEmail: string | null, now = Date.now()): boolean {
+    const code = sanitizeProjectCode(rawCode);
+    if (!code) return false;
+    const norm = normalizeOwnerEmail(ownerEmail);
+    const key = `${norm}:${code}`;
+    const exp = this.recentlyDeleted.get(key);
+    if (!exp) return false;
+    if (exp <= now) {
+      this.recentlyDeleted.delete(key);
+      return false;
+    }
+    return true;
   }
 
   private readTrashEntry(trashId: string): TrashManifest | null {
@@ -620,6 +780,7 @@ export class ProjectRepository {
     const snapshot = m.snapshot || readJsonSafe<Record<string, any>>(this.snapshotPath(code)) || {};
     this.sqliteStore.upsertProjectRecord(meta, snapshot);
     this.db.projects[code] = meta;
+    this.recentlyDeleted.delete(`${norm}:${code}`);
     this.persistDb();
     fs.rmSync(entryDir, { recursive: true, force: true });
     return meta;

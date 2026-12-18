@@ -746,11 +746,13 @@ def _parse_with_chat_fast_ai(
         '{"op":"resize_space","space_id":"...","query":"...","delta_m":1.0,"axis":"auto|x|y"}, '
         '{"op":"add_space","storey_id":"F1","name":"...","kind":"bedroom|office|wc|worship|storage|balcony"}, '
         '{"op":"remove_space","space_id":"...","query":"...","storey_id":"F1"} */],'
-        '"parametric_kit_calls":[/* Vietnamese Agent-First Parametric Kit tools — PREFER these for sun louvers & VN tiled roofs (syncs 3D + exact QTO/BOQ): '
+        '"parametric_kit_calls":[/* Vietnamese Agent-First Parametric Kit tools — PREFER these for sun louvers, VN tiled roofs, gates/fences & kitchen cabinets (syncs 3D + exact QTO/BOQ): '
         '{"tool":"bim_add_louver_system","params":{"facade":"auto|front|left|right|rear","storey_id":"F2","orientation":"vertical|horizontal","pattern":"uniform|alternating|random_natural","material":"wood_plastic|aluminum|teak_wood|champagne_alu","blade_angle_deg":30,"spacing_mm":120,"coverage_ratio":0.45}}, '
         '{"tool":"bim_remove_louver_system","params":{"facade":"all|front|left|right|rear","storey_id":"optional"}}, '
         '{"tool":"bim_build_vn_smart_roof","params":{"roof_style":"mai_nhat|mai_thai|mansard","tile_color_hex":"#334155","pitch_deg":26,"overhang_mm":850}}, '
-        '{"tool":"bim_clear_vn_smart_roof","params":{}} */],'
+        '{"tool":"bim_clear_vn_smart_roof","params":{}}, '
+        '{"tool":"bim_build_vn_gate_fence","params":{"gate_style":"cnc_steel|alu_cast|wood_slat","leaves":4,"gate_width_mm":3200,"fence_style":"brick_wood_slat","has_canopy":false}}, '
+        '{"tool":"bim_build_vn_kitchen_cabinet","params":{"layout":"i_shape|l_shape|u_shape","storey_id":"F1","has_island":false,"island_length_mm":1800,"material":"mdf_acrylic","stone_type":"white_quartz"}} */],'
         '"bim_params":{"groundFloorHeight":3.8,"floorHeight":3.4},'
         '"target_floors":null,"has_pool":null,"has_pergola":null,"tier_id":null,"lock_cmd":null,"create_revision":false,'
         '"reply_vi":"Câu trả lời tiếng Việt ngắn gọn, tự nhiên, bám sát dữ liệu thực của công trình."}\n'
@@ -789,7 +791,8 @@ def _should_use_fast_deterministic(message: str, ops: list[dict], extra: dict[st
     if any(q in n for q in question_hints):
         return False
     has_room_words = any(k in n for k in ("phong ", "bep", "khach", "ngu", "wc", "ve sinh", "tho", "gara", "kho"))
-    has_unparsed_room_hint = has_room_words and not extra.get("space_ops")
+    has_kit_handled = bool(extra.get("parametric_kit_calls"))
+    has_unparsed_room_hint = has_room_words and not extra.get("space_ops") and not has_kit_handled
     has_det = bool(ops or extra)
     if has_det and len(raw) <= 68 and not has_unparsed_room_hint:
         return True
@@ -1542,7 +1545,7 @@ def apply_vietnamese_chat_command(
     tx_calls: list[dict[str, Any]] = list(kit_calls or []) + list(bim_cad_applied or [])
     for op in ops:
         tx_calls.append({"tool": f"spec:{op.get('op')}", "params": op})
-    has_major_kit = any(str(c.get("tool") or "") == "bim_build_vn_smart_roof" for c in kit_calls)
+    has_major_kit = any(str(c.get("tool") or "") in ("bim_build_vn_smart_roof", "bim_build_vn_gate_fence", "bim_build_vn_kitchen_cabinet") for c in kit_calls)
     tx_rec = bim_history.commit_transaction(
         project_dir,
         target_rev,

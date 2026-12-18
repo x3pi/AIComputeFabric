@@ -10,9 +10,13 @@ Provides:
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import math
 import os
+import re
+import threading
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -173,6 +177,9 @@ class DrawBoxLedger:
         self.current_page: int = 0
         self.page_codes: dict[int, str] = {}
         self.entries: list[DrawBoxEntry] = []
+        self.geom_ops: list[dict[str, Any]] = []
+        self.named_regions: dict[tuple[int, str], tuple[float, float, float, float]] = {}
+        self.cross_refs: list[dict[str, Any]] = []
 
     def set_page_code(self, code: str) -> None:
         self.page_codes[self.current_page] = str(code or f"PAGE-{self.current_page + 1}")
@@ -215,6 +222,85 @@ class DrawBoxLedger:
 
     def entries_for_page(self, page_idx: int) -> list[DrawBoxEntry]:
         return [e for e in self.entries if e.page_idx == page_idx]
+
+    def record_geom_op(
+        self,
+        op_type: str,
+        pts: list[tuple[float, float]],
+        *,
+        extra: tuple[Any, ...] = (),
+    ) -> None:
+        if not pts:
+            return
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        cx = 0.5 * (min(xs) + max(xs))
+        cy = 0.5 * (min(ys) + max(ys))
+        self.geom_ops.append({
+            "page_idx": self.current_page,
+            "op_type": op_type,
+            "cx": round(cx, 2),
+            "cy": round(cy, 2),
+            "pts": [(round(px, 2), round(py, 2)) for px, py in pts],
+            "extra": extra,
+        })
+
+    def register_region(self, name: str, rect: tuple[float, float, float, float]) -> None:
+        x0, y0, x1, y1 = rect
+        self.named_regions[(self.current_page, str(name))] = (
+            round(min(x0, x1), 2),
+            round(min(y0, y1), 2),
+            round(max(x0, x1), 2),
+            round(max(y0, y1), 2),
+        )
+
+    def record_cross_ref(self, ref_kind: str, target_sheet: str, label: str = "") -> None:
+        tgt = str(target_sheet or "").strip().upper()
+        if not tgt:
+            return
+        src = self.page_codes.get(self.current_page, f"PAGE-{self.current_page + 1}")
+        self.cross_refs.append({
+            "page_idx": self.current_page,
+            "src_sheet": src,
+            "ref_kind": str(ref_kind or "").strip().upper(),
+            "target_sheet": tgt,
+            "label": str(label or "").strip(),
+        })
+
+    def region_geometry_signature(
+        self,
+        page_idx: int,
+        rect: tuple[float, float, float, float],
+    ) -> dict[str, Any]:
+        """Compute translation-invariant relative geometry signature inside `rect = (x0, y0, x1, y1)`."""
+        x0, y0, x1, y1 = min(rect[0], rect[2]), min(rect[1], rect[3]), max(rect[0], rect[2]), max(rect[1], rect[3])
+        rw = max(1e-6, x1 - x0)
+        rh = max(1e-6, y1 - y0)
+        matched = [
+            op for op in self.geom_ops
+            if op["page_idx"] == page_idx
+            and (x0 - 0.5) <= op["cx"] <= (x1 + 0.5)
+            and (y0 - 0.5) <= op["cy"] <= (y1 + 0.5)
+        ]
+        tokens: list[Any] = []
+        type_counts: Counter[str] = Counter()
+        for op in matched:
+            otype = str(op["op_type"])
+            type_counts[otype] += 1
+            norm_pts = tuple(
+                (
+                    round(((px - x0) / rw) * 100.0 * 2.0) / 2.0,
+                    round(((py - y0) / rh) * 100.0 * 2.0) / 2.0,
+                )
+                for px, py in op["pts"]
+            )
+            tokens.append((otype, norm_pts, op.get("extra", ())))
+        digest = hashlib.sha1(repr(tokens).encode("utf-8")).hexdigest()
+        return {
+            "op_count": len(matched),
+            "op_types": dict(type_counts),
+            "sha1": digest,
+        }
 
     def audit_page(self, page_idx: int, *, overlap_tol_pt2: float = 0.01, overflow_tol_pt: float = 0.5) -> dict[str, Any]:
         items = self.entries_for_page(page_idx)
@@ -267,22 +353,33 @@ class DrawBoxLedger:
         }
 
     def audit_all(self) -> dict[str, Any]:
-        pages = sorted({e.page_idx for e in self.entries})
+        pages = sorted(set(self.page_codes.keys()) | {e.page_idx for e in self.entries} | {g["page_idx"] for g in self.geom_ops})
         all_overlaps: list[dict[str, Any]] = []
         all_overflows: list[dict[str, Any]] = []
         per_page: list[dict[str, Any]] = []
+        named_sigs: dict[str, dict[str, Any]] = {}
         for pidx in pages:
             rep = self.audit_page(pidx)
             per_page.append(rep)
             all_overlaps.extend(rep["overlaps"])
             all_overflows.extend(rep["overflows"])
+            p_regs = {
+                rname: self.region_geometry_signature(pidx, rrect)
+                for (rp, rname), rrect in self.named_regions.items()
+                if rp == pidx
+            }
+            if p_regs:
+                named_sigs[str(pidx)] = p_regs
         return {
             "pages_audited": len(pages),
             "total_entries": len(self.entries),
+            "total_geom_ops": len(self.geom_ops),
             "overlap_count": len(all_overlaps),
             "overflow_count": len(all_overflows),
             "overlaps": all_overlaps,
             "overflows": all_overflows,
+            "cross_refs": list(self.cross_refs),
+            "named_region_signatures": named_sigs,
             "per_page": per_page,
             "ok": (len(all_overlaps) == 0 and len(all_overflows) == 0),
         }
@@ -298,16 +395,34 @@ class DrawBoxLedger:
         return path
 
 
+_LEDGER_TLS = threading.local()
+_PATH_COORD_RE = re.compile(r"(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(?:m|l|c)")
+
+
+def _xform_pt(c, x: float, y: float) -> tuple[float, float]:
+    mat = getattr(c, "_currentMatrix", (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
+    a, b, cm, d, e, f = mat
+    return (a * x + cm * y + e, b * x + d * y + f)
+
+
 def attach_ledger(c, ledger: DrawBoxLedger | None = None) -> DrawBoxLedger:
-    """Attach a `DrawBoxLedger` to a ReportLab canvas and hook `showPage()` to track page indices."""
+    """Attach a `DrawBoxLedger` + `CanvasRegionOpHasher` to a ReportLab canvas."""
     existing = getattr(c, "_dossier_ledger", None)
     if ledger is None and isinstance(existing, DrawBoxLedger):
         led = existing
     else:
         led = ledger or DrawBoxLedger()
         c._dossier_ledger = led
+    _LEDGER_TLS.last_ledger = led
     if not getattr(c, "_dossier_showpage_hooked", False):
         orig_show_page = c.showPage
+        orig_rect = c.rect
+        orig_round_rect = c.roundRect
+        orig_line = c.line
+        orig_circle = c.circle
+        orig_ellipse = c.ellipse
+        orig_arc = c.arc
+        orig_draw_path = c.drawPath
 
         def _tracked_show_page():
             cur = getattr(c, "_dossier_ledger", None)
@@ -315,13 +430,117 @@ def attach_ledger(c, ledger: DrawBoxLedger | None = None) -> DrawBoxLedger:
                 cur.advance_page()
             return orig_show_page()
 
+        def _tracked_rect(x, y, width, height, stroke=1, fill=0):
+            cur = getattr(c, "_dossier_ledger", None)
+            if cur is not None and (stroke or fill):
+                x0, y0 = float(x), float(y)
+                x1, y1 = x0 + float(width), y0 + float(height)
+                cur.record_geom_op(
+                    "rect",
+                    [_xform_pt(c, x0, y0), _xform_pt(c, x1, y0), _xform_pt(c, x1, y1), _xform_pt(c, x0, y1)],
+                    extra=(int(bool(stroke)), int(bool(fill))),
+                )
+            return orig_rect(x, y, width, height, stroke=stroke, fill=fill)
+
+        def _tracked_round_rect(x, y, width, height, radius, stroke=1, fill=0):
+            cur = getattr(c, "_dossier_ledger", None)
+            if cur is not None and (stroke or fill):
+                x0, y0 = float(x), float(y)
+                x1, y1 = x0 + float(width), y0 + float(height)
+                cur.record_geom_op(
+                    "roundRect",
+                    [_xform_pt(c, x0, y0), _xform_pt(c, x1, y0), _xform_pt(c, x1, y1), _xform_pt(c, x0, y1)],
+                    extra=(round(float(radius), 1), int(bool(stroke)), int(bool(fill))),
+                )
+            return orig_round_rect(x, y, width, height, radius, stroke=stroke, fill=fill)
+
+        def _tracked_line(x1, y1, x2, y2):
+            cur = getattr(c, "_dossier_ledger", None)
+            if cur is not None:
+                cur.record_geom_op(
+                    "line",
+                    [_xform_pt(c, float(x1), float(y1)), _xform_pt(c, float(x2), float(y2))],
+                )
+            return orig_line(x1, y1, x2, y2)
+
+        def _tracked_circle(x_cen, y_cen, r, stroke=1, fill=0):
+            cur = getattr(c, "_dossier_ledger", None)
+            if cur is not None and (stroke or fill):
+                xc, yc, rv = float(x_cen), float(y_cen), float(r)
+                cur.record_geom_op(
+                    "circle",
+                    [_xform_pt(c, xc - rv, yc - rv), _xform_pt(c, xc + rv, yc + rv)],
+                    extra=(int(bool(stroke)), int(bool(fill))),
+                )
+            c._dossier_in_circle = True
+            try:
+                return orig_circle(x_cen, y_cen, r, stroke=stroke, fill=fill)
+            finally:
+                c._dossier_in_circle = False
+
+        def _tracked_ellipse(x1, y1, x2, y2, stroke=1, fill=0):
+            if not getattr(c, "_dossier_in_circle", False):
+                cur = getattr(c, "_dossier_ledger", None)
+                if cur is not None and (stroke or fill):
+                    cur.record_geom_op(
+                        "ellipse",
+                        [_xform_pt(c, float(x1), float(y1)), _xform_pt(c, float(x2), float(y2))],
+                        extra=(int(bool(stroke)), int(bool(fill))),
+                    )
+            return orig_ellipse(x1, y1, x2, y2, stroke=stroke, fill=fill)
+
+        def _tracked_arc(x1, y1, x2, y2, startAng=0, extent=90):
+            cur = getattr(c, "_dossier_ledger", None)
+            if cur is not None:
+                cur.record_geom_op(
+                    "arc",
+                    [_xform_pt(c, float(x1), float(y1)), _xform_pt(c, float(x2), float(y2))],
+                    extra=(round(float(startAng), 1), round(float(extent), 1)),
+                )
+            return orig_arc(x1, y1, x2, y2, startAng=startAng, extent=extent)
+
+        def _tracked_draw_path(aPath, stroke=1, fill=0, fillMode=None):
+            cur = getattr(c, "_dossier_ledger", None)
+            if cur is not None and (stroke or fill):
+                try:
+                    raw_code = str(aPath.getCode())
+                    pts = [_xform_pt(c, float(mx), float(my)) for mx, my in _PATH_COORD_RE.findall(raw_code)]
+                    if pts:
+                        cur.record_geom_op("path", pts, extra=(int(bool(stroke)), int(bool(fill))))
+                except Exception:
+                    pass
+            return orig_draw_path(aPath, stroke=stroke, fill=fill, fillMode=fillMode)
+
         c.showPage = _tracked_show_page
+        c.rect = _tracked_rect
+        c.roundRect = _tracked_round_rect
+        c.line = _tracked_line
+        c.circle = _tracked_circle
+        c.ellipse = _tracked_ellipse
+        c.arc = _tracked_arc
+        c.drawPath = _tracked_draw_path
         c._dossier_showpage_hooked = True
     return led
 
 
 def get_ledger(c) -> DrawBoxLedger | None:
     return getattr(c, "_dossier_ledger", None)
+
+
+def get_last_ledger() -> DrawBoxLedger | None:
+    return getattr(_LEDGER_TLS, "last_ledger", None)
+
+
+def register_region(c, name: str, rect: tuple[float, float, float, float]) -> None:
+    led = get_ledger(c)
+    if led is not None:
+        led.register_region(name, rect)
+
+
+def record_cross_ref(c, ref_kind: str, target_sheet: str, label: str = "") -> None:
+    led = get_ledger(c)
+    if led is not None:
+        led.record_cross_ref(ref_kind, target_sheet, label=label)
 
 
 # ---------------------------------------------------------------------------
@@ -670,10 +889,10 @@ def draw_unified_title_block(
     page_str = f"{max(1, int(meta.sheet_index))}/{max(1, int(meta.total_sheets))}"
     draw_centred_text(c, col_mid + (TB_X1 - col_mid) * 0.5, r6_2 + 6.0, page_str, f_bld, 8.2, color_hex=Palette.ACCENT_RED, region="title_block", clip_rect=(col_mid, r6_2, TB_X1, r6_1), max_w=(TB_X1 - col_mid - 8.0), auto_shrink=True)
 
-    # Row 3: BẢN VẼ SỐ (Full Span, Red Large)
+    # Row 3: BẢN VẼ SỐ (Full Span, Red Large — One Canonical Sheet Code Per Page)
     z6_code_clip = (TB_X0, r6_3, TB_X1, r6_2)
     draw_text(c, TB_X0 + 5.0, r6_2 - 11.0, "BẢN VẼ SỐ:", f_bld, 6.0, color_hex=Palette.INK_MUTED, region="title_block", clip_rect=z6_code_clip)
-    code_disp = meta.code if not meta.legacy_code or meta.legacy_code == meta.code else f"{meta.code} ({meta.legacy_code})"
+    code_disp = meta.code
     draw_centred_text(
         c, tx_c, r6_3 + 12.0, code_disp, f_bld, 15.0 if len(code_disp) <= 9 else 11.5,
         color_hex=Palette.ACCENT_RED, region="title_block", clip_rect=z6_code_clip, max_w=inner_w, auto_shrink=True,
@@ -686,25 +905,6 @@ def draw_unified_title_block(
     st_lbl = "ĐÃ DUYỆT" if meta.approval_status == "APPROVED" else "SƠ BỘ"
     st_col = Palette.ACCENT_TEAL if meta.approval_status == "APPROVED" else Palette.ACCENT_AMBER
     draw_centred_text(c, col_mid + (TB_X1 - col_mid) * 0.5, y_z6_bot + 7.0, st_lbl, f_bld, 7.0, color_hex=st_col, region="title_block", clip_rect=(col_mid, y_z6_bot, TB_X1, r6_3))
-
-
-def title_block_page_num_rect() -> tuple[float, float, float, float, float, float]:
-    """Return `(patch_x, patch_y, patch_w, patch_h, text_cx, text_y)` for `TỜ SỐ` cell."""
-    y_z1_bot = FRAME_Y1 - 74.0
-    y_z2_bot = y_z1_bot - 144.0
-    y_z3_bot = y_z2_bot - 110.0
-    y_z4_bot = y_z3_bot - 122.0
-    y_z5_bot = y_z4_bot - 92.0
-    r6_1 = y_z5_bot - 30.0
-    r6_2 = r6_1 - 30.0
-    col_mid = TB_X0 + 82.0
-    patch_x = col_mid + 1.5
-    patch_y = r6_2 + 1.2
-    patch_w = (TB_X1 - col_mid) - 3.0
-    patch_h = (r6_1 - r6_2) - 13.5
-    text_cx = col_mid + (TB_X1 - col_mid) * 0.5
-    text_y = r6_2 + 6.0
-    return (patch_x, patch_y, patch_w, patch_h, text_cx, text_y)
 
     # --- ZONE 7: Revision Table ---
     rev_hdr_y = y_z6_bot - 16.0
@@ -730,6 +930,25 @@ def title_block_page_num_rect() -> tuple[float, float, float, float, float, floa
             draw_text(c, c_rev_2 + 4.0, ry_b + 8.0, str(rv_txt), f_reg, 5.4, region="title_block", clip_rect=(c_rev_2, ry_b, TB_X1, ry_b + row_h7), max_w=(TB_X1 - c_rev_2 - 7.0), auto_shrink=True)
 
     c.restoreState()
+
+
+def title_block_page_num_rect() -> tuple[float, float, float, float, float, float]:
+    """Return `(patch_x, patch_y, patch_w, patch_h, text_cx, text_y)` for `TỜ SỐ` cell."""
+    y_z1_bot = FRAME_Y1 - 74.0
+    y_z2_bot = y_z1_bot - 144.0
+    y_z3_bot = y_z2_bot - 110.0
+    y_z4_bot = y_z3_bot - 122.0
+    y_z5_bot = y_z4_bot - 92.0
+    r6_1 = y_z5_bot - 30.0
+    r6_2 = r6_1 - 30.0
+    col_mid = TB_X0 + 82.0
+    patch_x = col_mid + 1.5
+    patch_y = r6_2 + 1.2
+    patch_w = (TB_X1 - col_mid) - 3.0
+    patch_h = (r6_1 - r6_2) - 13.5
+    text_cx = col_mid + (TB_X1 - col_mid) * 0.5
+    text_y = r6_2 + 6.0
+    return (patch_x, patch_y, patch_w, patch_h, text_cx, text_y)
 
 
 def draw_section_cover_sheet_unified(
@@ -1011,9 +1230,10 @@ def draw_view_header(
     c.restoreState()
 
 
-def draw_elevation_arrow(c, cx: float, cy: float, angle_deg: float, sheet_code: str, f_bld: str) -> None:
+def draw_elevation_arrow(c, cx: float, cy: float, angle_deg: float, sheet_code: str, f_bld: str, *, record_ref: bool = True) -> None:
     """Draw standard architectural elevation direction marker pointing toward building facade."""
-    rad = math.radians(angle_deg)
+    if record_ref:
+        record_cross_ref(c, "ELEV", sheet_code)
     r = 11.0
     c.saveState()
     c.translate(cx, cy)
@@ -1043,8 +1263,12 @@ def draw_section_cut_line(
     label: str,
     sheet_ref: str,
     f_bld: str,
+    *,
+    record_ref: bool = True,
 ) -> None:
     """Draw a dashed-dot architectural section cut line with endpoint bubbles (`1 / KT-33`)."""
+    if record_ref:
+        record_cross_ref(c, "SECTION", sheet_ref, label=label)
     c.saveState()
     c.setStrokeColor(colors.HexColor(Palette.ACCENT_RED_BRIGHT))
     c.setLineWidth(0.95)
@@ -1071,8 +1295,13 @@ def draw_detail_callout_box(
     ref_top: str,
     ref_sheet: str,
     f_bld: str,
+    *,
+    ref_kind: str = "WC_PLAN_3D",
+    record_ref: bool = True,
 ) -> None:
     """Draw dashed red rounded rectangle callout with cross-sheet reference bubble."""
+    if record_ref:
+        record_cross_ref(c, ref_kind, ref_sheet, label=ref_top)
     c.saveState()
     c.setStrokeColor(colors.HexColor(Palette.ACCENT_RED_BRIGHT))
     c.setLineWidth(0.85)
@@ -1254,6 +1483,7 @@ class VectorTable:
         stripe_bg: str = Palette.SURFACE_LIGHT,
         row_pad_y: float = 3.5,
         max_lines_per_cell: int = 4,
+        min_row_h: float = 14.5,
     ) -> None:
         self.columns = columns
         self.font_reg = font_reg
@@ -1264,6 +1494,7 @@ class VectorTable:
         self.stripe_bg = stripe_bg
         self.row_pad_y = row_pad_y
         self.max_lines_per_cell = max_lines_per_cell
+        self.min_row_h = min_row_h
         self.total_width = sum(col.width for col in columns)
 
     def _prepare_row(self, row_vals: list[Any], *, is_bold: bool = False) -> tuple[list[list[str]], float]:
@@ -1278,7 +1509,7 @@ class VectorTable:
             wrapped_cells.append(lines or [""])
             max_lines = max(max_lines, len(lines or [""]))
         line_h = self.font_size + 2.4
-        row_h = max(14.5, max_lines * line_h + self.row_pad_y * 2.0)
+        row_h = max(self.min_row_h, max_lines * line_h + self.row_pad_y * 2.0)
         return wrapped_cells, row_h
 
     def draw_header(self, c, x: float, y_top: float) -> float:
@@ -1473,3 +1704,559 @@ class LegendCard:
             )
         c.restoreState()
         return y_bot
+
+
+# ---------------------------------------------------------------------------
+# 9. TCVN 5570:2012 Vector Material Hatches, Detail Dims & Opening Markers
+# ---------------------------------------------------------------------------
+TCVN_MATERIAL_HATCHES: list[tuple[str, str]] = [
+    ("brick", "Tường gạch đặc / gạch ống xây vữa"),
+    ("rc", "Bê tông cốt thép (BTCT) đổ liền khối"),
+    ("concrete_mortar", "Bê tông lót đá dăm / vữa xi măng"),
+    ("earth", "Đất tự nhiên / đất nền đầm chặt"),
+    ("sand", "Cát san lấp / lớp đệm cát phẳng"),
+    ("stone_tile", "Đá tự nhiên Granite / gạch ốp lát"),
+    ("steel", "Thép định hình / kim loại / nhôm"),
+    ("wood", "Gỗ tự nhiên / gỗ kỹ thuật sấy khô"),
+    ("glass", "Kính xây dựng / kính an toàn"),
+    ("gypsum", "Trần / vách tấm thạch cao"),
+    ("insulation", "Vật liệu cách nhiệt / bông khoáng"),
+    ("water", "Lớp chống thấm / mặt chất lỏng"),
+]
+
+_HATCH_BG_DEFAULTS: dict[str, str] = {
+    "brick": "#FEF2F2",
+    "rc": "#E2E8F0",
+    "concrete_mortar": "#F1F5F9",
+    "earth": "#FEF3C7",
+    "sand": "#FFFBEB",
+    "stone_tile": "#F8FAFC",
+    "steel": "#E2E8F0",
+    "wood": "#FEF3C7",
+    "glass": "#E0F2FE",
+    "gypsum": "#F8FAFC",
+    "insulation": "#FEF9C3",
+    "water": "#DBEAFE",
+}
+
+
+def _clip_segment_to_rect(
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    rx0: float,
+    ry0: float,
+    rx1: float,
+    ry1: float,
+) -> tuple[float, float, float, float] | None:
+    """Exact Liang-Barsky 2D segment clip against `[rx0, rx1] x [ry0, ry1]`."""
+    dx = x2 - x1
+    dy = y2 - y1
+    t0, t1 = 0.0, 1.0
+    for p_val, q_val in ((-dx, x1 - rx0), (dx, rx1 - x1), (-dy, y1 - ry0), (dy, ry1 - y1)):
+        if abs(p_val) < 1e-9:
+            if q_val < 0.0:
+                return None
+        else:
+            r_val = q_val / p_val
+            if p_val < 0.0:
+                if r_val > t1:
+                    return None
+                if r_val > t0:
+                    t0 = r_val
+            else:
+                if r_val < t0:
+                    return None
+                if r_val < t1:
+                    t1 = r_val
+    if t1 - t0 <= 1e-6:
+        return None
+    return (x1 + t0 * dx, y1 + t0 * dy, x1 + t1 * dx, y1 + t1 * dy)
+
+
+def draw_material_hatch_box(
+    c,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    material: str = "brick",
+    *,
+    stroke_hex: str = "#334155",
+    border_hex: str = "#0F172A",
+    bg_hex: str | None = None,
+    line_w: float = 0.38,
+    border_w: float = 0.65,
+    step: float | None = None,
+) -> None:
+    """Draw a vector-clipped TCVN 5570:2012 material hatch swatch/section block inside `(x, y, w, h)`."""
+    if w <= 0.5 or h <= 0.5:
+        return
+    mat = str(material or "brick").strip().lower()
+    fill_hex = bg_hex if bg_hex is not None else _HATCH_BG_DEFAULTS.get(mat, "#F8FAFC")
+    rx0, ry0, rx1, ry1 = float(x), float(y), float(x + w), float(y + h)
+
+    c.saveState()
+    if fill_hex and fill_hex != "none":
+        c.setFillColor(colors.HexColor(fill_hex))
+        c.setStrokeColor(colors.HexColor(border_hex))
+        c.setLineWidth(border_w)
+        c.rect(rx0, ry0, w, h, fill=1, stroke=1 if border_w > 0 else 0)
+    elif border_w > 0:
+        c.setStrokeColor(colors.HexColor(border_hex))
+        c.setLineWidth(border_w)
+        c.rect(rx0, ry0, w, h, fill=0, stroke=1)
+
+    c.setStrokeColor(colors.HexColor(stroke_hex))
+    c.setLineWidth(line_w)
+
+    def _diag45(offset_s: float) -> None:
+        seg = _clip_segment_to_rect(rx0 + offset_s - h, ry0, rx0 + offset_s + h, ry0 + 2.0 * h, rx0, ry0, rx1, ry1)
+        if seg is not None:
+            c.line(*seg)
+
+    def _diag135(offset_s: float) -> None:
+        seg = _clip_segment_to_rect(rx0 + offset_s + h, ry0, rx0 + offset_s - h, ry0 + 2.0 * h, rx0, ry0, rx1, ry1)
+        if seg is not None:
+            c.line(*seg)
+
+    span = w + h
+    if mat == "brick":
+        sp = step or max(4.5, min(8.5, min(w, h) * 0.34))
+        s = -h
+        while s <= span:
+            _diag45(s)
+            _diag45(s + sp * 0.28)
+            s += sp
+    elif mat == "rc":
+        sp = step or max(4.8, min(8.0, min(w, h) * 0.34))
+        idx_s = 0
+        s = -h
+        while s <= span:
+            if idx_s % 2 == 1:
+                c.setDash(2.5, 1.8)
+            _diag45(s)
+            c.setDash()
+            idx_s += 1
+            s += sp
+        # Small aggregate triangles
+        gx_step = max(8.0, sp * 1.4)
+        gy_step = max(6.5, sp * 1.1)
+        yy = ry0 + gy_step * 0.5
+        row_k = 0
+        while yy < ry1 - 2.0:
+            xx = rx0 + gx_step * (0.45 if row_k % 2 == 0 else 0.85)
+            while xx < rx1 - 2.5:
+                p = c.beginPath()
+                p.moveTo(xx, yy - 1.1)
+                p.lineTo(xx + 2.1, yy - 0.6)
+                p.lineTo(xx + 0.8, yy + 1.3)
+                p.close()
+                c.drawPath(p, fill=0, stroke=1)
+                xx += gx_step
+            yy += gy_step
+            row_k += 1
+    elif mat == "concrete_mortar":
+        gx = max(5.5, min(10.0, w * 0.16))
+        gy = max(4.5, min(8.0, h * 0.28))
+        yy = ry0 + gy * 0.45
+        rk = 0
+        while yy < ry1 - 1.5:
+            xx = rx0 + gx * (0.35 if rk % 2 == 0 else 0.75)
+            ck = 0
+            while xx < rx1 - 2.0:
+                if (rk + ck) % 3 == 0 and xx + 2.2 < rx1 and yy + 1.8 < ry1:
+                    p = c.beginPath()
+                    p.moveTo(xx, yy - 0.9)
+                    p.lineTo(xx + 2.0, yy - 0.4)
+                    p.lineTo(xx + 0.8, yy + 1.2)
+                    p.close()
+                    c.drawPath(p, fill=0, stroke=1)
+                else:
+                    c.circle(xx, yy, 0.55, fill=1, stroke=0)
+                xx += gx
+                ck += 1
+            yy += gy
+            rk += 1
+    elif mat == "earth":
+        sp = step or max(6.5, min(11.0, min(w, h) * 0.45))
+        s = 0.0
+        grp = 0
+        while s < w + h:
+            for k in (-1.6, 0.0, 1.6):
+                if grp % 2 == 0:
+                    _diag45(s - h * 0.5 + k)
+                else:
+                    _diag135(s - h * 0.3 + k)
+            s += sp
+            grp += 1
+    elif mat == "sand":
+        gx = max(4.5, min(8.0, w * 0.14))
+        gy = max(3.8, min(6.5, h * 0.25))
+        c.setFillColor(colors.HexColor(stroke_hex))
+        yy = ry0 + gy * 0.45
+        rk = 0
+        while yy < ry1 - 1.0:
+            xx = rx0 + gx * (0.35 if rk % 2 == 0 else 0.8)
+            while xx < rx1 - 1.2:
+                c.circle(xx, yy, 0.48, fill=1, stroke=0)
+                xx += gx
+            yy += gy
+            rk += 1
+    elif mat == "stone_tile":
+        sp = step or max(5.5, min(9.5, min(w, h) * 0.38))
+        c.setDash(3.5, 2.0)
+        s = -h
+        while s <= span:
+            _diag45(s)
+            s += sp
+        c.setDash()
+    elif mat == "steel":
+        sp = step or max(3.4, min(6.0, min(w, h) * 0.26))
+        s = -h
+        while s <= span:
+            _diag45(s)
+            s += sp
+    elif mat == "wood":
+        n_grain = max(2, min(5, int(h // 3.5)))
+        for gi in range(1, n_grain + 1):
+            yy = ry0 + (h * gi) / (n_grain + 1.0)
+            mid_x = rx0 + w * 0.52
+            p = c.beginPath()
+            p.moveTo(rx0 + 0.8, yy)
+            p.lineTo(mid_x - w * 0.12, yy + 0.9 * (1 if gi % 2 == 0 else -1))
+            p.lineTo(rx1 - 0.8, yy)
+            c.drawPath(p, fill=0, stroke=1)
+        if min(w, h) >= 8.0:
+            c.arc(rx0 + w * 0.32, ry0 + h * 0.2, rx0 + w * 0.68, ry0 + h * 0.8, 30, 120)
+    elif mat == "glass":
+        cx_g, cy_g = rx0 + w * 0.5, ry0 + h * 0.5
+        d_len = min(w, h) * 0.36
+        for off_g, sc_g in ((-d_len * 0.65, 0.65), (0.0, 1.0), (d_len * 0.65, 0.65)):
+            seg = _clip_segment_to_rect(
+                cx_g + off_g - d_len * sc_g,
+                cy_g - d_len * sc_g,
+                cx_g + off_g + d_len * sc_g,
+                cy_g + d_len * sc_g,
+                rx0 + 0.6,
+                ry0 + 0.6,
+                rx1 - 0.6,
+                ry1 - 0.6,
+            )
+            if seg is not None:
+                c.line(*seg)
+    elif mat == "gypsum":
+        sp = step or max(5.0, min(8.5, min(w, h) * 0.36))
+        s = -h
+        while s <= span:
+            _diag45(s)
+            _diag135(s)
+            s += sp
+    elif mat == "insulation":
+        step_x = max(3.6, min(6.5, h * 0.55))
+        p = c.beginPath()
+        xx = rx0 + 1.0
+        p.moveTo(xx, ry0 + 1.2)
+        up = True
+        while xx + step_x * 0.5 <= rx1 - 0.8:
+            xx += step_x * 0.5
+            p.lineTo(xx, (ry1 - 1.2) if up else (ry0 + 1.2))
+            up = not up
+        c.drawPath(p, fill=0, stroke=1)
+    elif mat == "water":
+        c.setStrokeColor(colors.HexColor("#0284C7"))
+        c.setDash(3.2, 1.8)
+        n_w = max(2, min(4, int(h // 3.5)))
+        for wi in range(1, n_w + 1):
+            yy = ry0 + (h * wi) / (n_w + 1.0)
+            c.line(rx0 + 1.0, yy, rx1 - 1.0, yy)
+        c.setDash()
+    c.restoreState()
+
+
+def _clip_line_y_minus_x_to_convex_poly(
+    poly: list[tuple[float, float]],
+    k_const: float,
+) -> tuple[float, float, float, float] | None:
+    """Intersect 45-degree line `y = x + k_const` with a convex polygon `poly`."""
+    hits: list[tuple[float, float]] = []
+    n = len(poly)
+    for i in range(n):
+        x1, y1 = poly[i]
+        x2, y2 = poly[(i + 1) % n]
+        f1 = y1 - x1 - k_const
+        f2 = y2 - x2 - k_const
+        if abs(f1) < 1e-7:
+            hits.append((x1, y1))
+        if f1 * f2 < 0.0:
+            t = f1 / (f1 - f2)
+            hits.append((x1 + t * (x2 - x1), y1 + t * (y2 - y1)))
+    if len(hits) < 2:
+        return None
+    hits.sort(key=lambda p: (p[0], p[1]))
+    p0, p1 = hits[0], hits[-1]
+    if math.hypot(p1[0] - p0[0], p1[1] - p0[1]) < 0.6:
+        return None
+    return (p0[0], p0[1], p1[0], p1[1])
+
+
+def draw_wall_polygon_hatch_45(
+    c,
+    poly: list[tuple[float, float]],
+    *,
+    spacing: float = 5.2,
+    fill_hex: str = "#F1F5F9",
+    hatch_hex: str = "#64748B",
+    border_hex: str = "#0F172A",
+    border_w: float = 0.80,
+) -> None:
+    """Draw a cut masonry wall polygon with paired 45° TCVN 5570 brick hatch lines."""
+    if len(poly) < 3:
+        return
+    c.saveState()
+    pth = c.beginPath()
+    pth.moveTo(*poly[0])
+    for pt in poly[1:]:
+        pth.lineTo(*pt)
+    pth.close()
+    c.setFillColor(colors.HexColor(fill_hex))
+    c.setStrokeColor(colors.HexColor(border_hex))
+    c.setLineWidth(border_w)
+    c.drawPath(pth, fill=1, stroke=0)
+
+    vals = [py - px for px, py in poly]
+    k_min, k_max = min(vals), max(vals)
+    c.setStrokeColor(colors.HexColor(hatch_hex))
+    c.setLineWidth(0.32)
+    k = k_min + spacing * 0.35
+    while k < k_max:
+        for dk in (0.0, spacing * 0.28):
+            seg = _clip_line_y_minus_x_to_convex_poly(poly, k + dk)
+            if seg is not None:
+                c.line(*seg)
+        k += spacing
+
+    c.setStrokeColor(colors.HexColor(border_hex))
+    c.setLineWidth(border_w)
+    c.drawPath(pth, fill=0, stroke=1)
+    c.restoreState()
+
+
+def draw_opening_mark_bubble(
+    c,
+    cx: float,
+    cy: float,
+    mark: str,
+    f_bld: str,
+    *,
+    r: float = 6.4,
+    clip_rect: tuple[float, float, float, float] | None = None,
+    placer: SmartTagPlacer | None = None,
+    anchor_pt: tuple[float, float] | None = None,
+) -> tuple[float, float]:
+    """Draw a TCVN opening mark bubble `(Đ1)` / `(S1)` with collision avoidance and DrawBoxLedger tracking."""
+    mk = str(mark or "").strip()
+    if not mk:
+        return cx, cy
+    is_win = mk.upper().startswith("S")
+    stroke_col = "#0284C7" if is_win else Palette.ACCENT_RED
+    bx, by = cx, cy
+
+    if placer is not None:
+        rad_pad = r + 1.2
+        cands = [(0.0, 0.0)]
+        for dist in (9.0, 15.0, 22.0, 30.0, 40.0):
+            cands.extend([
+                (0.0, dist), (0.0, -dist), (dist, 0.0), (-dist, 0.0),
+                (dist * 0.75, dist * 0.75), (-dist * 0.75, dist * 0.75),
+                (dist * 0.75, -dist * 0.75), (-dist * 0.75, -dist * 0.75),
+            ])
+        picked = None
+        for dx, dy in cands:
+            tx, ty = cx + dx, cy + dy
+            box_try = (tx - rad_pad, ty - rad_pad, tx + rad_pad, ty + rad_pad)
+            if placer.is_free(box_try, check_obstacles=True):
+                picked = (tx, ty, box_try)
+                break
+        if picked is None:
+            for dx, dy in cands:
+                tx, ty = cx + dx, cy + dy
+                box_try = (tx - rad_pad, ty - rad_pad, tx + rad_pad, ty + rad_pad)
+                if placer.is_free(box_try, check_obstacles=False):
+                    picked = (tx, ty, box_try)
+                    break
+        if picked is not None:
+            bx, by, box_used = picked
+            placer.placed.append(box_used)
+
+    c.saveState()
+    ax, ay = anchor_pt if anchor_pt is not None else (cx, cy)
+    if math.hypot(bx - ax, by - ay) > r + 2.5:
+        c.setStrokeColor(colors.HexColor(stroke_col))
+        c.setLineWidth(0.35)
+        ang = math.atan2(ay - by, ax - bx)
+        c.line(bx + math.cos(ang) * r, by + math.sin(ang) * r, ax, ay)
+    c.setFillColor(colors.white)
+    c.setStrokeColor(colors.HexColor(stroke_col))
+    c.setLineWidth(0.70)
+    if is_win:
+        c.roundRect(bx - r * 1.12, by - r * 0.85, r * 2.24, r * 1.70, r * 0.65, fill=1, stroke=1)
+    else:
+        c.circle(bx, by, r, fill=1, stroke=1)
+    fs = 4.9 if len(mk) <= 3 else 4.3
+    draw_centred_text(
+        c, bx, by - fs * 0.34, mk, f_bld, fs,
+        color_hex=stroke_col, region="work", clip_rect=clip_rect,
+    )
+    c.restoreState()
+    return bx, by
+
+
+def draw_linear_dim_tcvn(
+    c,
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    offset: float,
+    label: str,
+    f_reg: str,
+    *,
+    font_size: float = 5.3,
+    color_hex: str = Palette.INK,
+    line_hex: str = Palette.GRID,
+    tick_size: float = 2.2,
+    clip_rect: tuple[float, float, float, float] | None = None,
+    group_id: str | None = None,
+    draw_ext: bool = True,
+) -> tuple[float, float, float, float]:
+    """Draw a horizontal or vertical TCVN 5570 detail dimension line with 45° ticks and tracked label."""
+    c.saveState()
+    c.setStrokeColor(colors.HexColor(line_hex))
+    c.setLineWidth(PenWeights.DIM_LINE)
+    is_horiz = abs(x2 - x1) >= abs(y2 - y1)
+    if is_horiz:
+        xa, xb = (x1, x2) if x1 <= x2 else (x2, x1)
+        yd = (0.5 * (y1 + y2)) + offset
+        if draw_ext and abs(offset) > 2.5:
+            sgn = 1.0 if offset >= 0 else -1.0
+            c.line(xa, y1 + sgn * 1.5, xa, yd + sgn * 2.5)
+            c.line(xb, y2 + sgn * 1.5, xb, yd + sgn * 2.5)
+        c.line(xa - 3.0, yd, xb + 3.0, yd)
+        for xp in (xa, xb):
+            c.line(xp, yd - 3.0, xp, yd + 3.0)
+            c.line(xp - tick_size, yd - tick_size, xp + tick_size, yd + tick_size)
+        xm = 0.5 * (xa + xb)
+        ty = yd + (2.4 if offset >= 0 else -(font_size + 2.2))
+        lw = pdfmetrics.stringWidth(str(label), f_reg, font_size) + 2.4
+        c.setFillColor(colors.white)
+        c.rect(xm - lw * 0.5, ty - 0.8, lw, font_size + 1.4, fill=1, stroke=0)
+        box = draw_centred_text(c, xm, ty, str(label), f_reg, font_size, color_hex=color_hex, region="work", clip_rect=clip_rect, group_id=group_id)
+    else:
+        ya, yb = (y1, y2) if y1 <= y2 else (y2, y1)
+        xd = (0.5 * (x1 + x2)) + offset
+        if draw_ext and abs(offset) > 2.5:
+            sgn = 1.0 if offset >= 0 else -1.0
+            c.line(x1 + sgn * 1.5, ya, xd + sgn * 2.5, ya)
+            c.line(x2 + sgn * 1.5, yb, xd + sgn * 2.5, yb)
+        c.line(xd, ya - 3.0, xd, yb + 3.0)
+        for yp in (ya, yb):
+            c.line(xd - 3.0, yp, xd + 3.0, yp)
+            c.line(xd - tick_size, yp - tick_size, xd + tick_size, yp + tick_size)
+        ym = 0.5 * (ya + yb)
+        lw = pdfmetrics.stringWidth(str(label), f_reg, font_size)
+        tx = xd + (font_size + 2.4 if offset >= 0 else -2.6)
+        c.saveState()
+        c.translate(tx, ym)
+        c.rotate(90)
+        c.setFillColor(colors.white)
+        c.rect(-(lw + 2.4) * 0.5, -1.0, lw + 2.4, font_size + 1.6, fill=1, stroke=0)
+        c.setFillColor(colors.HexColor(color_hex))
+        c.setFont(f_reg, font_size)
+        c.drawCentredString(0, 0, str(label))
+        c.restoreState()
+        box = (tx - font_size * 0.85, ym - lw * 0.5, tx + font_size * 0.25, ym + lw * 0.5)
+        led = get_ledger(c)
+        if led is not None:
+            led.record_text(str(label), *box, region="work", clip_rect=clip_rect, group_id=group_id)
+    c.restoreState()
+    return box
+
+
+def draw_level_flag_tcvn(
+    c,
+    x: float,
+    y: float,
+    elev_str: str,
+    f_bld: str,
+    *,
+    side: str = "right",
+    color_hex: str = Palette.ACCENT_RED,
+    font_size: float = 5.3,
+    clip_rect: tuple[float, float, float, float] | None = None,
+) -> tuple[float, float, float, float]:
+    """Draw TCVN elevation flag (baseline + inverted triangle pointer + upper shelf + text)."""
+    c.saveState()
+    c.setStrokeColor(colors.HexColor(color_hex))
+    c.setLineWidth(0.55)
+    dir_s = 1.0 if side == "right" else -1.0
+    c.line(x - 6.0 * dir_s, y, x + 12.0 * dir_s, y)
+    p = c.beginPath()
+    p.moveTo(x, y)
+    p.lineTo(x + 4.2 * dir_s, y + 4.8)
+    p.lineTo(x - 4.2 * dir_s, y + 4.8)
+    p.close()
+    c.drawPath(p, fill=0, stroke=1)
+    shelf_w = max(24.0, pdfmetrics.stringWidth(elev_str, f_bld, font_size) + 6.0)
+    c.line(x - 4.2 * dir_s, y + 4.8, x + (4.2 + shelf_w) * dir_s, y + 4.8)
+    if side == "right":
+        box = draw_text(c, x + 5.0, y + 6.4, elev_str, f_bld, font_size, color_hex=color_hex, region="work", clip_rect=clip_rect)
+    else:
+        box = draw_right_text(c, x - 5.0, y + 6.4, elev_str, f_bld, font_size, color_hex=color_hex, region="work", clip_rect=clip_rect)
+    c.restoreState()
+    return box
+
+
+def draw_compass_rose_tcvn(
+    c,
+    cx: float,
+    cy: float,
+    r: float,
+    f_bld: str,
+    *,
+    north_deg: float = 90.0,
+    clip_rect: tuple[float, float, float, float] | None = None,
+) -> None:
+    """Draw architectural North–South compass rose (`B` North / `N` South in Vietnamese)."""
+    c.saveState()
+    c.translate(cx, cy)
+    c.setFillColor(colors.white)
+    c.setStrokeColor(colors.HexColor(Palette.INK))
+    c.setLineWidth(0.75)
+    c.circle(0, 0, r, fill=1, stroke=1)
+    c.circle(0, 0, r * 0.78, fill=0, stroke=1)
+    c.saveState()
+    c.rotate(north_deg - 90.0)
+    # Dark North needle (+Y)
+    c.setFillColor(colors.HexColor(Palette.ACCENT_RED))
+    pn = c.beginPath()
+    pn.moveTo(0.0, r * 0.92)
+    pn.lineTo(-r * 0.24, 0.0)
+    pn.lineTo(r * 0.24, 0.0)
+    pn.close()
+    c.drawPath(pn, fill=1, stroke=1)
+    # Light South needle (-Y)
+    c.setFillColor(colors.HexColor("#CBD5E1"))
+    ps = c.beginPath()
+    ps.moveTo(0.0, -r * 0.92)
+    ps.lineTo(-r * 0.22, 0.0)
+    ps.lineTo(r * 0.22, 0.0)
+    ps.close()
+    c.drawPath(ps, fill=1, stroke=1)
+    c.line(-r * 0.85, 0.0, r * 0.85, 0.0)
+    c.restoreState()
+    c.restoreState()
+    rad = math.radians(north_deg)
+    nx, ny = cx + math.cos(rad) * (r + 5.5), cy + math.sin(rad) * (r + 5.5) - 2.0
+    draw_centred_text(c, nx, ny, "B", f_bld, 6.2, color_hex=Palette.ACCENT_RED, region="work", clip_rect=clip_rect)

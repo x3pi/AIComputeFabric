@@ -482,14 +482,13 @@ def _render_power_plan_sheet(
     c.showPage()
 
 
-def _render_earthing_and_lightning_plans(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> None:
+def _render_e109_earthing_plan(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> None:
     site = spec.get("site") or {}
     W = float(site.get("width_mm") or 5200.0)
     D = float(site.get("depth_mm") or 16000.0)
     front_sb = float(site.get("front_setback_mm") or 0.0)
     rear_sb = float(site.get("rear_setback_mm") or 0.0)
 
-    # E109: Grounding Plan F1
     sc, den, ox, oy = fit_plan_scale(spec, prefer_denom=50)
     draw_mep_title_block(c, spec, "E109", "MẶT BẰNG TIẾP ĐẤT TẦNG 1\n(R_TIẾP ĐỊA <= 4 OHM)", f"1 : {den}", f_reg, f_bld, "TIẾP ĐỊA AN TOÀN")
     draw_plan_underlay(c, spec, "F1", ox, oy, sc, f_reg, f_bld, "MẶT BẰNG TIẾP ĐẤT TẦNG 1", den)
@@ -500,7 +499,6 @@ def _render_earthing_and_lightning_plans(c, spec: dict[str, Any], f_reg: str, f_
     c.setStrokeColor(colors.HexColor("#7C2D12"))
     c.setLineWidth(2.2)
     c.line(ox + x_rods[0] * sc, oy + y_earth * sc, ox + x_rods[-1] * sc, oy + y_earth * sc)
-    # Connect to wall test box
     box_x, box_y = max(250.0, x_rods[0] - 300.0), D - max(300.0, rear_sb + 250.0)
     c.line(ox + x_rods[0] * sc, oy + y_earth * sc, ox + box_x * sc, oy + y_earth * sc)
     c.line(ox + box_x * sc, oy + y_earth * sc, ox + box_x * sc, oy + box_y * sc)
@@ -520,7 +518,16 @@ def _render_earthing_and_lightning_plans(c, spec: dict[str, Any], f_reg: str, f_
     placer.place_tag(c, bx_p, by_p, "HỘP KIỂM TRA SÉT (+1.2m)", f_bld, 5.4, "#92400E", "#B45309")
     c.showPage()
 
-    # E110: Roof Lightning Protection Plan
+
+def _render_e110_lightning_plan(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> None:
+    site = spec.get("site") or {}
+    W = float(site.get("width_mm") or 5200.0)
+    D = float(site.get("depth_mm") or 16000.0)
+    front_sb = float(site.get("front_setback_mm") or 0.0)
+    rear_sb = float(site.get("rear_setback_mm") or 0.0)
+    box_x = max(250.0, W * 0.22 - 300.0)
+    sc, den, ox, oy = fit_plan_scale(spec, prefer_denom=50)
+
     roof_st = next((s for s in (spec.get("storeys") or []) if s.get("is_roof") or str(s.get("id", "")).upper() == "ROOF"), None)
     r_sid = roof_st["id"] if roof_st else "ROOF"
     draw_mep_title_block(c, spec, "E110", "MẶT BẰNG THOÁT SÉT TẦNG TUM / MÁI\n(TCVN 9385:2012)", f"1 : {den}", f_reg, f_bld, "CHỐNG SÉT MÁI")
@@ -544,6 +551,11 @@ def _render_earthing_and_lightning_plans(c, spec: dict[str, Any], f_reg: str, f_
     placer_r.place_tag(c, ox + 0.5 * (x_m0 + x_m1) * sc, oy + y_m1 * sc, "THÉP D10 THU SÉT MÁI", f_reg, 5.2, "#0F172A", "#475569")
     placer_r.place_tag(c, ox + box_x * sc, oy + y_m1 * sc, "DÂY DẪN XUỐNG HỘP KIỂM TRA SÉT", f_bld, 5.2, "#92400E", "#B45309")
     c.showPage()
+
+
+def _render_earthing_and_lightning_plans(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> None:
+    _render_e109_earthing_plan(c, spec, f_reg, f_bld)
+    _render_e110_lightning_plan(c, spec, f_reg, f_bld)
 
 
 def _render_elv_plan_sheet(

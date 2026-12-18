@@ -1,13 +1,15 @@
 """Integration test for Revit-grade MEP Shop-Drawing Package (`E100–E114`, `M100–M104`, `P100–P117`) & HVAC Router."""
 from __future__ import annotations
 
+import copy
 import os
 import tempfile
 import unittest
 
+import ezdxf
 from pypdf import PdfReader
 
-from ai_architect_backend.arch import aa_intake, drawings_2d, engine, hvac_router
+from ai_architect_backend.arch import aa_intake, drawings_2d, engine, flow_io, hvac_router, ifc_builder, mep_clash_fix
 from ai_architect_backend.arch.cost_vn import estimate_project_cost
 from ai_architect_backend.arch.mep_drawings import generate_mep_shop_drawing_pdf
 from ai_architect_backend.arch.qto_engine import compute_project_qto
@@ -89,6 +91,58 @@ class TestMepShopDrawingsEmp(unittest.TestCase):
                 "P117",
             ):
                 self.assertIn(required_code, full_text, msg=f"Missing sheet marker {required_code} in MEP PDF")
+
+            # 5. Verify Single Source of Truth: IFC4 + QTO/BOQ + Layered MEP AutoCAD DXF + Clash Resolution
+            ifc_path = os.path.join(engine.rev_dir(pdir, "rev1"), "build", "design.ifc")
+            ifc_res = ifc_builder.compile_ifc4(spec, ifc_path)
+            cnts = ifc_res["counts"]
+            self.assertGreater(cnts.get("duct_segments", 0), 0)
+            self.assertGreater(cnts.get("air_terminals", 0), 0)
+            self.assertGreater(cnts.get("hvac_outdoor_units", 0), 0)
+            self.assertGreater(cnts.get("hvac_copper_runs", 0), 0)
+            self.assertGreater(cnts.get("hvac_condensate_runs", 0), 0)
+
+            qto_codes = {it.get("work_code") for it in (qto.get("qto_records") or [])}
+            for req_wc in ("HVAC_COPPER_PIPE_PAIR_M", "HVAC_CONDENSATE_PIPE_M", "HVAC_EXHAUST_DUCT_M", "HVAC_GRILLE_EAG_PC"):
+                self.assertIn(req_wc, qto_codes, msg=f"Missing QTO code {req_wc}")
+            unpriced = [li for li in (est.get("line_items") or []) if li.get("amount_vnd") is None]
+            self.assertEqual(unpriced, [], msg=f"Unexpected unpriced cost lines: {unpriced}")
+
+            dxf_paths = drawings_2d.generate_dxf_drawings(spec, out_dir)
+            mep_dxf = os.path.join(out_dir, "Ban_Ve_MEP_AutoCAD.dxf")
+            self.assertIn(mep_dxf, dxf_paths)
+            self.assertTrue(os.path.isfile(mep_dxf))
+            doc = ezdxf.readfile(mep_dxf)
+            aud = doc.audit()
+            self.assertEqual(len(aud.errors), 0)
+            for req_lyr in ("E-LIGHT", "E-SWITCH-ARC", "M-COPPER", "M-EXHAUST-DUCT", "P-SOIL", "P-CW"):
+                self.assertIn(req_lyr, doc.layers)
+
+            # Inject an HVAC exhaust-duct vs beam clash on F1 and verify auto-resolution clears hard clashes
+            spec_clash = copy.deepcopy(spec)
+            bm_f1 = next(b for b in spec_clash["beams"] if b["storey_id"] == "F1")
+            st_f1 = next(s for s in spec_clash["storeys"] if s["id"] == "F1")
+            z_hit = float(st_f1["elevation_mm"]) + float(st_f1["height_mm"]) - 120.0
+            bx0, by0 = bm_f1["start_mm"]
+            bx1, by1 = bm_f1["end_mm"]
+            mx, my = 0.5 * (bx0 + bx1), 0.5 * (by0 + by1)
+            spec_clash["hvac_system"]["exhaust_ducts"].append({
+                "id": "HVACR-INJECT-CLASH-001",
+                "storey_id": "F1",
+                "kind": "EAD",
+                "tag": "EAD-D100",
+                "diameter_mm": 100.0,
+                "start_mm": [mx - 600.0, my - 600.0, z_hit],
+                "end_mm": [mx + 600.0, my + 600.0, z_hit],
+                "length_mm": 1697.0,
+                "ifc_guid": "3xINJECTCLASH000000001",
+            })
+            flow_io._write_json(os.path.join(engine.rev_dir(pdir, "rev1"), "design_spec.json"), spec_clash)
+            before_c = mep_clash_fix.check_mep_clashes(pdir, "rev1", force_detect=True)
+            self.assertTrue(any(c["elementA"] == "HVACR-INJECT-CLASH-001" for c in before_c["clashes"]))
+            after_c = mep_clash_fix.resolve_mep_clashes(pdir, "rev1")
+            self.assertTrue(after_c["resolved"])
+            self.assertIn("HVACR-INJECT-CLASH-001", after_c["fixedRuns"])
 
             # Verify fallback works if generate_mep_shop_drawing_pdf called without pre-run hvac_system
             spec_no_hvac = dict(spec)

@@ -383,6 +383,13 @@ class ArchitectStore {
         reviewStatus: 'pending', // 'preliminary' | 'pending' | 'verified'
         previewDocId: null,
         previewZoom: 1,
+        dossierMode: 'agent_qa',
+        dossierJobRunning: false,
+        dossierJobStatusText: '',
+        selectedSheetCode: 'KT-02',
+        sheetPreviewUrl: '',
+        sheetPreviewMeta: null,
+        sheetRefineInstruction: '',
       },
 
       // Version history, saved projects catalog, undo & redo stacks
@@ -396,6 +403,8 @@ class ArchitectStore {
 
     this.listeners = new Set();
     this._persistTimer = null;
+    this._workspaceDirty = false;
+    this._localSnapshotUpdatedAtMs = 0;
     this._busyProjectOps = new Set();
     this._uploadedReferenceImages = [];
     // Save initial v1 snapshot quietly
@@ -410,6 +419,13 @@ class ArchitectStore {
       },
     ];
     this._hydrateFromPersistence();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('ai-architect:snapshot-conflict', (ev) => {
+        const detail = ev?.detail;
+        if (!detail?.snapshot || detail?.project?.projectCode !== this.state.projectCode) return;
+        this._applyAuthoritativeServerSnapshot(detail.snapshot, detail.project);
+      });
+    }
     this._reconcileLiveBackendOnBoot();
   }
 
@@ -472,6 +488,18 @@ class ArchitectStore {
 
     const saved = projectPersistenceService.loadSnapshot?.();
     if (!saved || typeof saved !== 'object') return;
+    try {
+      const rawWrap = typeof window !== 'undefined' ? window.localStorage.getItem('ai_architect_live_workspace_v2') : null;
+      const parsedWrap = rawWrap ? JSON.parse(rawWrap) : null;
+      const srvIso = parsedWrap?.serverUpdatedAt || saved.updatedAt || '';
+      const srvMs = srvIso ? Date.parse(srvIso) : NaN;
+      this._localSnapshotUpdatedAtMs = Number.isFinite(srvMs) ? srvMs : Number(parsedWrap?.savedAt || 0) || 0;
+      if (saved.projectCode && parsedWrap?.serverUpdatedAt) {
+        projectPersistenceService.setServerUpdatedAt?.(saved.projectCode, parsedWrap.serverUpdatedAt);
+      }
+    } catch {
+      this._localSnapshotUpdatedAtMs = 0;
+    }
 
     const isAuthed = Boolean(this.state.account?.isRegistered && authService.hasSession());
     const safeStage = isAuthed
@@ -560,12 +588,43 @@ class ArchitectStore {
       const hasWorkspaceCode = Boolean(this.state.projectCode && (this.state.messages.length > 0 || targetCfId));
       if (hasWorkspaceCode) {
         const projRes = await projectPersistenceService.fetchProject(this.state.projectCode);
+        if (projRes?.ok && projRes.snapshot) {
+          const curCfId = this.state.cadfabric?.projectId;
+          if (this.state.cadfabric?.active && curCfId && projRes.bundle?.project?.id && curCfId !== projRes.bundle.project.id) {
+            return;
+          }
+          const serverSnap = projRes.snapshot;
+          const serverMs = projRes.project?.updatedAt ? Date.parse(projRes.project.updatedAt) : NaN;
+          const serverMsgs = Array.isArray(serverSnap.messages) ? serverSnap.messages.length : 0;
+          const localMsgs = Array.isArray(this.state.messages) ? this.state.messages.length : 0;
+          const serverStages = Array.isArray(serverSnap.completedStages) ? serverSnap.completedStages.length : 0;
+          const localStages = Array.isArray(this.state.completedStages) ? this.state.completedStages.length : 0;
+          const serverIsNewer =
+            (Number.isFinite(serverMs) && serverMs > (this._localSnapshotUpdatedAtMs || 0) + 500) ||
+            serverMsgs > localMsgs ||
+            serverStages > localStages;
+          if (projRes.project?.projectCode && projRes.project?.updatedAt) {
+            projectPersistenceService.setServerUpdatedAt?.(projRes.project.projectCode, projRes.project.updatedAt);
+          }
+          if (serverIsNewer) {
+            this._applyAuthoritativeServerSnapshot(serverSnap, projRes.project || null);
+          }
+          if (projRes.bundle) {
+            this.hydrateCadFabricBackendSession(projRes.bundle, {
+              activateGlb: Boolean(serverSnap?.cadfabricRef?.preferGlb),
+              stageId: this.state.currentStage,
+              skipPersist: true,
+            });
+          }
+          return;
+        }
         if (projRes?.ok && projRes.bundle) {
           const curCfId = this.state.cadfabric?.projectId;
           if (this.state.cadfabric?.active && curCfId && curCfId !== projRes.bundle?.project?.id) return;
           this.hydrateCadFabricBackendSession(projRes.bundle, {
             activateGlb: Boolean(projRes.snapshot?.cadfabricRef?.preferGlb),
             stageId: this.state.currentStage,
+            skipPersist: true,
           });
           return;
         }
@@ -578,12 +637,39 @@ class ArchitectStore {
           this.hydrateCadFabricBackendSession(bundle, {
             activateGlb: Boolean(this.state.cadfabric?.preferGlb),
             stageId: this.state.currentStage,
+            skipPersist: true,
           });
         }
       }
     } catch {
       // Non-fatal boot reconciliation
     }
+  }
+
+  _applyAuthoritativeServerSnapshot(snap, meta = null) {
+    if (!snap || typeof snap !== 'object') return;
+    this._cancelAllPersistTimers();
+    const isAuthed = this.isAuthenticated();
+    const safeStage = isAuthed
+      ? Math.max(1, Math.min(10, Number(snap.currentStage ?? meta?.currentStage) || 1))
+      : Math.min(2, Math.max(1, Number(snap.currentStage ?? meta?.currentStage) || 1));
+    const patch = {
+      ...(snap.projectTitle ? { projectTitle: snap.projectTitle } : {}),
+      ...(snap.requirements ? { requirements: { ...this.state.requirements, ...snap.requirements } } : {}),
+      ...(snap.exterior ? { exterior: { ...this.state.exterior, ...snap.exterior, ...(isAuthed ? {} : { phase: '2d', confirmed: false }) } } : {}),
+      ...(Array.isArray(snap.completedStages) ? { completedStages: snap.completedStages } : {}),
+      ...(Array.isArray(snap.messages) ? { messages: snap.messages } : {}),
+      ...(Array.isArray(snap.versions) && snap.versions.length > 0 ? { versions: snap.versions } : {}),
+      currentStage: safeStage,
+    };
+    this.setState(patch, { skipPersist: true });
+    this._workspaceDirty = false;
+    if (meta?.projectCode && meta?.updatedAt) {
+      projectPersistenceService.setServerUpdatedAt?.(meta.projectCode, meta.updatedAt);
+      const ms = Date.parse(meta.updatedAt);
+      if (Number.isFinite(ms)) this._localSnapshotUpdatedAtMs = ms;
+    }
+    projectPersistenceService.writeLocalSnapshotOnly?.(this.state, meta?.updatedAt || null);
   }
 
   _schedulePersist(changedKeys = []) {
@@ -614,6 +700,7 @@ class ArchitectStore {
       'versions',
     ];
     if (!changedKeys.some((k) => PERSIST_KEYS.includes(k))) return;
+    this._workspaceDirty = true;
     if (this._persistTimer) clearTimeout(this._persistTimer);
     this._persistTimer = setTimeout(() => {
       this._persistTimer = null;
@@ -862,6 +949,9 @@ class ArchitectStore {
     } else if (this.state.cadfabric?.active) {
       this.queueCadFabricWebSync({ resyncArchitecture: true });
     }
+    if (!isMockBackendMode()) {
+      projectPersistenceService.saveProjectNow(this.state, {}, { allowShrink: true }).catch(() => {});
+    }
     this.showToast(`Đã khôi phục ${target.label}`);
   }
 
@@ -882,6 +972,7 @@ class ArchitectStore {
   }
 
   clearAuthSession() {
+    this._cancelAllPersistTimers();
     authService.clearSession();
     projectPersistenceService.clearSnapshot?.();
     const freshCode = `ARC-${Math.floor(100000 + Math.random() * 899999)}`;
@@ -958,7 +1049,7 @@ class ArchitectStore {
     return () => this.listeners.delete(listener);
   }
 
-  setState(patch) {
+  setState(patch, options = {}) {
     let safePatch = patch;
     const nextAuthed =
       safePatch.account !== undefined
@@ -982,7 +1073,9 @@ class ArchitectStore {
     const changedKeys = Object.keys(safePatch).filter((k) => this.state[k] !== safePatch[k]);
     if (changedKeys.length === 0) return;
     this.state = { ...this.state, ...safePatch };
-    this._schedulePersist(changedKeys);
+    if (!options?.skipPersist) {
+      this._schedulePersist(changedKeys);
+    }
     this.listeners.forEach((listener) => listener(this.state, changedKeys));
   }
 
@@ -1902,7 +1995,7 @@ class ArchitectStore {
    */
   hydrateCadFabricBackendSession(
     bundle,
-    { activateGlb = false, stageId = null, clearStale = false, allowAutoOpen3D = true } = {}
+    { activateGlb = false, stageId = null, clearStale = false, allowAutoOpen3D = true, skipPersist = false } = {}
   ) {
     if (!bundle || !bundle.project) return;
     const proj = bundle.project;
@@ -2080,7 +2173,7 @@ class ArchitectStore {
       };
     }
 
-    this.setState(patch);
+    this.setState(patch, { skipPersist });
     this._syncReferenceAndSovereignChatMessages(bundle);
   }
 
@@ -3070,12 +3163,19 @@ class ArchitectStore {
   /**
    * Syncs authoritative credit & entitlement snapshot returned by backend /api/auth/* or /api/billing/*.
    */
-  syncAccountFromBackend(user) {
+  syncAccountFromBackend(user, { resetGuestWorkspace = false } = {}) {
     if (!user) return;
     const prevEmail = String(this.state.account?.email || '').trim().toLowerCase();
     const nextEmail = String(user.email || '').trim().toLowerCase();
     const switchedAccount = Boolean(prevEmail && nextEmail && prevEmail !== nextEmail);
-    if (switchedAccount) {
+    const isUnconfirmedGuestDraft =
+      !prevEmail &&
+      Number(this.state.currentStage || 1) <= 1 &&
+      (!Array.isArray(this.state.completedStages) || this.state.completedStages.length === 0) &&
+      !this.state.cadfabric?.active;
+    const shouldResetWorkspace = switchedAccount || Boolean(resetGuestWorkspace) || isUnconfirmedGuestDraft;
+    if (shouldResetWorkspace) {
+      this._cancelAllPersistTimers();
       projectPersistenceService.clearSnapshot?.();
     }
 
@@ -3093,7 +3193,7 @@ class ArchitectStore {
     );
 
     this.setState({
-      ...(switchedAccount
+      ...(shouldResetWorkspace
         ? {
             currentStage: 1,
             completedStages: [],
@@ -3102,6 +3202,8 @@ class ArchitectStore {
             designProgress: 0,
             projectCode: `ARC-${Math.floor(100000 + Math.random() * 899999)}`,
             projectTitle: 'Nhà phố 3 tầng hiện đại',
+            selectedTemplateId: null,
+            selectedDesignTemplate: null,
             messages: [],
             savedProjects: [],
             trashedProjects: [],
@@ -5453,6 +5555,7 @@ class ArchitectStore {
         this.showToast(res?.error || 'Không thể khôi phục dự án.');
         return false;
       }
+      projectPersistenceService.clearDeletedMarker?.(res.project?.projectCode);
       await this.refreshSavedProjects();
       this.showToast(`Đã khôi phục dự án #${res.project?.projectCode || ''}`);
       return true;
@@ -5596,6 +5699,13 @@ class ArchitectStore {
         reviewStatus: 'pending',
         previewDocId: null,
         previewZoom: 1,
+        dossierMode: 'agent_qa',
+        dossierJobRunning: false,
+        dossierJobStatusText: '',
+        selectedSheetCode: 'KT-02',
+        sheetPreviewUrl: '',
+        sheetPreviewMeta: null,
+        sheetRefineInstruction: '',
       },
     });
 
@@ -5635,8 +5745,7 @@ class ArchitectStore {
     return newCode;
   }
 
-  async openSavedWorkspaceProject(projectCode) {
-    if (!projectCode) return false;
+  _cancelAllPersistTimers() {
     if (this._cfSqlSaveTimer) {
       clearTimeout(this._cfSqlSaveTimer);
       this._cfSqlSaveTimer = null;
@@ -5645,7 +5754,17 @@ class ArchitectStore {
       clearTimeout(this._persistTimer);
       this._persistTimer = null;
     }
-    if (!isMockBackendMode() && this.state.projectCode && this.state.projectCode !== projectCode && this.state.messages.length > 0) {
+    if (this._cfWebSyncTimer) {
+      clearTimeout(this._cfWebSyncTimer);
+      this._cfWebSyncTimer = null;
+    }
+    projectPersistenceService.cancelPendingSync?.();
+  }
+
+  async openSavedWorkspaceProject(projectCode, { skipSaveCurrent = false } = {}) {
+    if (!projectCode) return false;
+    this._cancelAllPersistTimers();
+    if (!skipSaveCurrent && this._workspaceDirty && !isMockBackendMode() && this.state.projectCode && this.state.projectCode !== projectCode && this.state.messages.length > 0) {
       await projectPersistenceService.saveProjectNow(this.state).catch(() => {});
     }
 
@@ -5748,14 +5867,22 @@ class ArchitectStore {
         bundle: res.bundle || null,
         preferGlb: shouldActivateGlb,
       },
-    });
+    }, { skipPersist: true });
 
     if (res.bundle) {
       this.hydrateCadFabricBackendSession(res.bundle, {
         activateGlb: shouldActivateGlb,
         stageId: safeStage,
+        skipPersist: true,
       });
     }
+    this._workspaceDirty = false;
+    if (res.project?.projectCode && res.project?.updatedAt) {
+      projectPersistenceService.setServerUpdatedAt?.(res.project.projectCode, res.project.updatedAt);
+      const ms = Date.parse(res.project.updatedAt);
+      if (Number.isFinite(ms)) this._localSnapshotUpdatedAtMs = ms;
+    }
+    projectPersistenceService.writeLocalSnapshotOnly?.(this.state, res.project?.updatedAt || null);
     await this.refreshSavedProjects();
     this.showToast(`Đã mở dự án #${projectCode} — ${this.state.projectTitle}`);
     return true;
@@ -5794,9 +5921,12 @@ class ArchitectStore {
     const opKey = `del:${projectCode}`;
     if (this._busyProjectOps.has(opKey)) return false;
     this._busyProjectOps.add(opKey);
+    this._cancelAllPersistTimers();
+    projectPersistenceService.cancelPendingSync?.(projectCode);
     try {
       const res = await projectPersistenceService.deleteProject(projectCode);
       if (!res?.ok) {
+        projectPersistenceService.clearDeletedMarker?.(projectCode);
         this.showToast(res?.error || 'Không thể xóa dự án.');
         return false;
       }
@@ -5805,11 +5935,11 @@ class ArchitectStore {
       const list = await this.refreshSavedProjects();
       this.showToast(`Đã chuyển dự án #${projectCode} vào Thùng rác — khôi phục được trong 7 ngày`);
       if (projectCode === this.state.projectCode) {
+        projectPersistenceService.clearSnapshot?.();
         const nextProj = (list || []).find((p) => p.projectCode !== projectCode);
         if (nextProj) {
-          await this.openSavedWorkspaceProject(nextProj.projectCode);
+          await this.openSavedWorkspaceProject(nextProj.projectCode, { skipSaveCurrent: true });
         } else {
-          projectPersistenceService.clearSnapshot?.();
           this.setState({
             activeTopNav: 'projects',
             currentStage: 1,

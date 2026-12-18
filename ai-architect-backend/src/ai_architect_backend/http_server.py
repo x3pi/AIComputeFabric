@@ -187,6 +187,50 @@ def make_http_server(
                 except Exception as exc:  # noqa: BLE001
                     self._send_json(500, {"ok": False, "error": str(exc)})
                 return
+            if path == "/admin/api/projects/analytics":
+                if not self._check_admin_auth():
+                    return
+                try:
+                    qs = parse_qs(urlparse(self.path).query)
+                    q = str((qs.get("q") or [""])[0] or "")
+                    window_h = float((qs.get("windowH") or ["0"])[0] or 0)
+                    self._send_json(200, admin_telemetry.get_projects_analytics(search=q, window_h=window_h))
+                except Exception as exc:  # noqa: BLE001
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+            if path == "/admin/api/projects/analytics.csv":
+                if not self._check_admin_auth():
+                    return
+                try:
+                    qs = parse_qs(urlparse(self.path).query)
+                    q = str((qs.get("q") or [""])[0] or "")
+                    window_h = float((qs.get("windowH") or ["0"])[0] or 0)
+                    data = admin_telemetry.get_projects_analytics(search=q, window_h=window_h)
+                    csv_bytes = admin_telemetry.render_projects_analytics_csv(data).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/csv; charset=utf-8")
+                    self.send_header("Content-Disposition", 'attachment; filename="ai_architect_projects_telemetry.csv"')
+                    self.send_header("Content-Length", str(len(csv_bytes)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(csv_bytes)
+                except Exception as exc:  # noqa: BLE001
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+            if path == "/admin/api/projects/detail":
+                if not self._check_admin_auth():
+                    return
+                try:
+                    qs = parse_qs(urlparse(self.path).query)
+                    detail = admin_telemetry.get_project_detail_analytics(
+                        project_code=str((qs.get("code") or [""])[0] or ""),
+                        project_id=str((qs.get("projectId") or [""])[0] or ""),
+                        rev=str((qs.get("rev") or [""])[0] or ""),
+                    )
+                    self._send_json(200 if detail.get("ok") else 404, detail)
+                except Exception as exc:  # noqa: BLE001
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
             if path == "/health":
                 self._send_json(
                     200,

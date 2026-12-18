@@ -37,6 +37,12 @@ HEAVY_CMDS = frozenset({
     "export_3d_turntable_video",
     "apply_project_pricebook",
     "import_dxf_floorplan",
+    "dossier_build_all",
+    "dossier_run_parallel_agents",
+    "dossier_grade_quality",
+    "dossier_run_sovereign_studio",
+    "dossier_targeted_refine",
+    "dossier_visual_audit",
 })
 
 

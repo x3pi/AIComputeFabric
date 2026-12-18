@@ -549,6 +549,20 @@ ADMIN_HTML = r"""<!doctype html>
     .filters .field { min-width: 150px; }
     .t-err { color: var(--err-fg); }
     .empty-row { padding: 18px; text-align: center; color: var(--muted); font-size: 13px; }
+    .chip.is-info { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.4); color: #bae6fd; }
+    .phase-bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: rgba(247,245,240,.08); min-width: 120px; }
+    .phase-seg { height: 100%; min-width: 2px; }
+    .phase-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--muted); }
+    .phase-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+    .detail-box { padding: 18px 20px; border-radius: 14px; background: rgba(244, 217, 174, 0.06); border: 1px solid var(--border-strong); display: flex; flex-direction: column; gap: 14px; }
+    .insight-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; line-height: 1.5; color: var(--text); }
+    .artifact-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+    .delta-pos { color: #86efac; font-weight: 700; }
+    .delta-flat { color: var(--muted); }
+    .chat-log { max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+    .chat-msg { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: rgba(247,245,240,.03); font-size: 12.5px; line-height: 1.48; white-space: pre-wrap; }
+    .chat-msg.is-user { border-color: rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.08); }
+    .chat-msg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-size: 11.5px; color: var(--muted); }
     @media (max-width: 1100px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid-2 { grid-template-columns: 1fr; } }
     @media (max-width: 820px) { .shell { grid-template-columns: 1fr; } .side { position: static; height: auto; } }
   </style>
@@ -606,6 +620,11 @@ ADMIN_HTML = r"""<!doctype html>
         loading: true,
         telemetry: null,
         telemetryLoading: false,
+        projectsAnalytics: null,
+        projectsAnalyticsLoading: false,
+        projectDetail: null,
+        projectDetailLoading: false,
+        selectedDetailKey: '',
         perfProject: '',
         perfRev: 'rev1',
         perfWindowH: 0,
@@ -1088,9 +1107,155 @@ ADMIN_HTML = r"""<!doctype html>
         return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('vi-VN');
       };
       const fmtInt = (v) => Number(v || 0).toLocaleString('vi-VN');
+      const fmtVndM = (v) => {
+        const n = Number(v);
+        if (v == null || !Number.isFinite(n) || n <= 0) return '—';
+        if (n >= 1e9) return (n / 1e9).toFixed(2).replace('.', ',') + ' tỷ đ';
+        return Math.round(n / 1e6).toLocaleString('vi-VN') + ' tr đ';
+      };
       const daysLeft = (iso) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 86400000));
       const stat = (label, value, sub, cls = '') =>
         `<div class="stat ${cls}"><span class="stat-label">${label}</span><span class="stat-value">${value}</span>${sub ? `<span class="stat-sub">${sub}</span>` : ''}</div>`;
+
+      const PHASE_COLORS = [
+        ['openbim3dMs', 'Dựng 3D OpenBIM', '#38bdf8'],
+        ['chatKitMs', 'Chat & Kit VN', '#a78bfa'],
+        ['syncTechMs', 'Sync Kỹ thuật/BOQ', '#34d399'],
+        ['sovereignMs', 'Sovereign 3D (Cycles)', '#f59e0b'],
+        ['qaHandoverMs', 'Role 7 QA & ZIP', '#fb7185'],
+      ];
+
+      function renderPhaseBar(timings, showLegend = false) {
+        const t = timings || {};
+        const total = Math.max(1, Number(t.totalMs) || 0);
+        const segs = PHASE_COLORS.map(([k, lbl, col]) => {
+          const val = Number(t[k]) || 0;
+          const pct = (val / total) * 100;
+          if (val <= 0) return '';
+          return `<div class="phase-seg" style="width:${Math.max(1.5, pct).toFixed(1)}%;background:${col}" title="${esc(lbl)}: ${esc(fmtMs(val))} (${pct.toFixed(1)}%)"></div>`;
+        }).join('');
+        const bar = `<div class="phase-bar">${segs || '<div class="phase-seg" style="width:100%;background:rgba(247,245,240,.12)"></div>'}</div>`;
+        if (!showLegend) return bar;
+        const legend = PHASE_COLORS.map(([k, lbl, col]) => {
+          const val = Number(t[k]) || 0;
+          const pct = total > 1 ? ((val / total) * 100).toFixed(1) : '0.0';
+          return `<span><i class="phase-dot" style="background:${col}"></i>${esc(lbl)}: <strong>${fmtMs(val)}</strong> (${pct}%)</span>`;
+        }).join('');
+        return `${bar}<div class="phase-legend">${legend}</div>`;
+      }
+
+      function renderProjectDetailBox() {
+        if (state.projectDetailLoading && !state.projectDetail) {
+          return '<section class="detail-box"><div class="banner">Đang tải hồ sơ phân tích chi tiết dự án...</div></section>';
+        }
+        const det = state.projectDetail;
+        if (!det || !det.ok || !det.project) return '';
+        const p = det.project;
+        const t = p.timings || {};
+        const ss = det.sovereign || null;
+        const qa = det.qa || {};
+        const boq = det.boq || {};
+        const spec = det.specSummary || {};
+        const art = det.artifacts || {};
+        const cmds = det.byCommand || [];
+        const calls = det.recentCalls || [];
+        const hints = det.optimizationHints || [];
+        const rounds = ss?.rounds || [];
+        const chats = det.chatMessages || [];
+        const bimTxs = det.bimTransactions || [];
+        return `
+          <section class="detail-box">
+            <div class="card-head">
+              <div>
+                <h2 style="margin:0;font-size:16px">Hồ sơ Thời gian & Kỹ thuật · <code>${esc(p.projectCode)}</code> · ${esc(p.projectTitle)}</h2>
+                <span class="hint">Chủ sở hữu: ${esc(p.ownerEmail)} · Đất ${esc(p.lotSize)} · ${spec.floorsCount ?? '—'} tầng · ${spec.roomsCount ?? '—'} phòng · CAD ID: <code>${esc(p.cadfabricProjectId || '—')}</code> (${esc(p.activeRev || 'rev1')})</span>
+              </div>
+              <div class="head-actions">
+                <button type="button" class="btn btn-sm" data-perf-project="${esc(p.cadfabricProjectId || '')}" data-perf-rev="${esc(p.activeRev || 'rev1')}" ${p.cadfabricProjectId ? '' : 'disabled'}>Mở tab Hiệu năng</button>
+                <button type="button" class="btn btn-sm" data-action="close-project-detail">Đóng chi tiết</button>
+              </div>
+            </div>
+            <section class="kpi-grid">
+              ${stat('Tổng thời gian', fmtMs(t.totalMs), `${fmtInt(p.rpcCalls)} lượt RPC · ${fmtInt(p.rpcErrors)} lỗi`, p.rpcErrors ? 'is-warn' : '')}
+              ${stat('Dựng 3D OpenBIM', fmtMs(t.openbim3dMs), `Chat & Kit: ${fmtMs(t.chatKitMs)}`)}
+              ${stat('Sovereign 3D', fmtMs(t.sovereignMs), ss ? `Agent ${fmtMs(t.sovereignAgentMs)} · Render ${fmtMs(t.sovereignRenderMs)} (cuối ${fmtMs(t.sovereignFinalRenderMs)})` : 'Chưa chạy Sovereign')}
+              ${stat('QA & Dự toán', qa.readinessScore != null ? esc(qa.readinessScore) + '/100' : '—', `${esc(qa.verdict || 'Chưa Audit')} · BOQ: ${fmtVndM(boq.knownVnd)}`)}
+            </section>
+            <div>
+              <div class="hint" style="margin-bottom:6px">Phân bổ thời gian theo từng công đoạn (chờ hàng đợi tổng: <strong>${fmtMs(t.queueWaitMs)}</strong>):</div>
+              ${renderPhaseBar(t, true)}
+            </div>
+            <div class="grid-2">
+              <div class="card" style="background:rgba(15,20,26,.55)">
+                <div class="card-head"><h2>Cấu hình Kit, Chất lượng & Tệp đầu ra</h2><span>${p.bbsApproved ? `<span class="chip is-ok">BBS Đã duyệt (${esc(p.bbsApprover)})</span>` : '<span class="chip is-warn">BBS Chờ Kỹ sư (Null != 0)</span>'}</span></div>
+                <div class="artifact-grid">
+                  <span class="chip ${art.hasGlb ? 'is-ok' : ''}">3D GLB ${art.hasGlb ? '✓' : '—'}</span>
+                  <span class="chip ${art.hasIfc ? 'is-ok' : ''}">IFC4 ${art.hasIfc ? '✓' : '—'}</span>
+                  <span class="chip ${art.hasMepPdf ? 'is-ok' : ''}">MEP PDF (${qa.mepPdfPages ?? '—'} tr)</span>
+                  <span class="chip ${art.hasMepDxf ? 'is-ok' : ''}">MEP DXF ${art.hasMepDxf ? '✓' : '—'}</span>
+                  <span class="chip ${art.hasStructPdf ? 'is-ok' : ''}">Kết cấu PDF (${qa.structPdfPages ?? '—'} tr)</span>
+                  <span class="chip ${art.rendersCount ? 'is-ok' : ''}">Render Cycles: ${fmtInt(art.rendersCount)} ảnh</span>
+                  <span class="chip ${art.hasZip ? 'is-ok' : ''}">Gói ZIP ${art.hasZip ? '✓' : '—'}</span>
+                </div>
+                <div class="hint">
+                  Kit đã gắn: ${(p.parametricKits || []).length ? p.parametricKits.map((k) => `<code>${esc(k)}</code>`).join(' ') : 'Mặc định'}<br/>
+                  BOQ sơ bộ: <strong>${fmtVndM(boq.knownVnd)}</strong> · Mesh QA: ${qa.meshErrors != null ? esc(qa.meshErrors) + ' lỗi' : '—'} · File Blend: ${qa.blendSizeMb != null ? esc(qa.blendSizeMb) + ' MB' : '—'}
+                </div>
+              </div>
+              <div class="card" style="background:rgba(15,20,26,.55)">
+                <div class="card-head"><h2>Gợi ý tối ưu cho dự án này</h2><span>Tự động phân tích từ log thực tế</span></div>
+                ${hints.length ? `<ul class="insight-list">${hints.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : '<div class="hint">Không phát hiện nút thắt bất thường hoặc chưa có dữ liệu log Sovereign.</div>'}
+              </div>
+            </div>
+            ${rounds.length ? `
+              <div class="card" style="background:rgba(15,20,26,.55)">
+                <div class="card-head"><h2>Chi tiết từng vòng Sovereign 3D (${esc(ss.roundsExecuted)} vòng)</h2><span>Best R${esc(ss.bestRound)} (${esc(ss.bestScore)}/100) · Render cuối ${fmtMs((ss.finalRenderS || 0) * 1000)} · Model: <code>${esc(ss.orchestratorModel || 'auto')}</code> / <code>${esc(ss.criticModel || 'auto')}</code></span></div>
+                <div class="table-wrap"><table class="tbl">
+                  <thead><tr><th>Vòng</th><th>Nhãn</th><th class="num">AI Agent</th><th class="num">Render Cycles</th><th class="num">VLM Critic</th><th class="num">Tổng vòng</th><th class="num">Điểm VLM</th><th class="num">Δ điểm</th></tr></thead>
+                  <tbody>${rounds.map((r) => {
+                    const totR = (Number(r.agentS) || 0) + (Number(r.renderS) || 0) + (Number(r.criticS) || 0);
+                    const d = r.deltaScore;
+                    const dCls = d != null && d > 0 ? 'delta-pos' : 'delta-flat';
+                    const dTxt = d == null ? '—' : (d > 0 ? '+' + d : String(d));
+                    return `<tr><td><strong>R${esc(r.round)}</strong></td><td>${esc(r.label || '')}</td><td class="num">${fmtMs((r.agentS || 0) * 1000)}</td><td class="num">${fmtMs((r.renderS || 0) * 1000)}</td><td class="num">${fmtMs((r.criticS || 0) * 1000)}</td><td class="num"><strong>${fmtMs(totR * 1000)}</strong></td><td class="num"><strong>${r.score ?? '—'}</strong></td><td class="num ${dCls}">${esc(dTxt)}</td></tr>`;
+                  }).join('')}</tbody>
+                </table></div>
+              </div>` : ''}
+            ${cmds.length ? `
+              <div class="card" style="background:rgba(15,20,26,.55)">
+                <div class="card-head"><h2>Thống kê theo lệnh RPC của dự án (${fmtInt(calls.length)} lượt gần nhất)</h2><span>Dùng để soi lệnh chậm / hay lỗi trên riêng dự án này</span></div>
+                <div class="table-wrap"><table class="tbl">
+                  <thead><tr><th>Lệnh RPC</th><th>Công đoạn</th><th class="num">Số lần</th><th class="num">Lỗi</th><th class="num">TB</th><th class="num">Max</th><th class="num">Tổng</th></tr></thead>
+                  <tbody>${cmds.map((c) => `<tr><td><code>${esc(c.cmd)}</code></td><td class="muted">${esc(c.phase)}</td><td class="num">${fmtInt(c.count)}</td><td class="num ${c.errorCount ? 't-err' : ''}">${fmtInt(c.errorCount)}</td><td class="num">${fmtMs(c.avgMs)}</td><td class="num">${fmtMs(c.maxMs)}</td><td class="num"><strong>${fmtMs(c.totalMs)}</strong></td></tr>`).join('')}</tbody>
+                </table></div>
+              </div>` : ''}
+            <div class="grid-2">
+              <div class="card" style="background:rgba(15,20,26,.55)">
+                <div class="card-head"><h2>Lịch sử Chat người dùng ↔ AI (${fmtInt(chats.length)})</h2><span>Từ snapshot giao diện web (lưu trong SQLite)</span></div>
+                ${chats.length ? `<div class="chat-log">${chats.map((m) => `
+                  <div class="chat-msg ${m.role === 'user' ? 'is-user' : ''}">
+                    <div class="chat-msg-head">
+                      <span><strong>${m.role === 'user' ? '👤 Khách hàng' : '🤖 AI Architect'}</strong>${m.badge ? ` · <span class="chip is-info">${esc(m.badge)}</span>` : ''}</span>
+                      <span>${esc(m.timeLabel || fmtTime(m.createdAt))}${m.mediaCardsCount ? ` · ${fmtInt(m.mediaCardsCount)} thẻ ảnh` : ''}${m.attachmentsCount ? ` · ${fmtInt(m.attachmentsCount)} tệp` : ''}</span>
+                    </div>
+                    <div>${esc(m.text || '')}</div>
+                  </div>`).join('')}</div>` : '<div class="hint">Dự án chưa ghi nhận tin nhắn hội thoại nào.</div>'}
+              </div>
+              <div class="card" style="background:rgba(15,20,26,.55)">
+                <div class="card-head"><h2>Nhật ký lệnh AI / BIM SQLite (${fmtInt(bimTxs.length)})</h2><span>Các lệnh Preview → Apply, Parametric Kit & Rollback</span></div>
+                ${bimTxs.length ? `<div class="table-wrap" style="max-height:360px;overflow-y:auto"><table class="tbl">
+                  <thead><tr><th>Lệnh / Prompt</th><th>Công cụ</th><th class="num">Δ BOQ</th><th>Trạng thái</th></tr></thead>
+                  <tbody>${bimTxs.map((tx) => `<tr>
+                    <td><strong>${esc(tx.prompt || tx.txUid)}</strong><div class="muted">${esc((tx.summaryVi || []).slice(0, 2).join(' · ') || tx.source)}</div></td>
+                    <td>${(tx.tools || []).length ? tx.tools.map((tl) => `<code>${esc(tl)}</code>`).join(' ') : '—'}</td>
+                    <td class="num">${tx.deltaCostVnd != null && tx.deltaCostVnd !== 0 ? fmtVndM(tx.deltaCostVnd) : '—'}</td>
+                    <td><span class="chip ${tx.status === 'applied' ? 'is-ok' : 'is-warn'}">${esc(tx.status)}</span><div class="muted">${esc(fmtTime(tx.appliedAt || tx.createdAt))}</div></td>
+                  </tr>`).join('')}</tbody>
+                </table></div>` : '<div class="hint">Chưa có giao dịch BIM SQLite (hoặc chỉ mới dựng mô hình gốc).</div>'}
+              </div>
+            </div>
+          </section>`;
+      }
 
       function renderShell({ modelsHtml, noticeHtml, rt }) {
         const uo = state.usersOverview?.summary;
@@ -1105,7 +1270,7 @@ ADMIN_HTML = r"""<!doctype html>
         else if (state.activeTab === 'perf') body = renderPerfTab();
         else if (state.activeTab === 'models') body = modelsHtml;
         else body = renderOverviewTab();
-        const busy = state.loading || state.usersLoading || state.telemetryLoading || state.trashLoading;
+        const busy = state.loading || state.usersLoading || state.telemetryLoading || state.trashLoading || state.projectsAnalyticsLoading;
         return `
           <div class="shell">
             <aside class="side">
@@ -1285,17 +1450,38 @@ ADMIN_HTML = r"""<!doctype html>
 
       function renderProjectsTab() {
         const uo = state.usersOverview;
-        if (state.usersLoading && !uo) return '<div class="banner">Đang tải danh sách dự án...</div>';
+        const pa = state.projectsAnalytics;
+        if ((state.usersLoading && !uo) || (state.projectsAnalyticsLoading && !pa)) {
+          return '<div class="banner">Đang tải danh sách & số đo thời gian các dự án...</div>';
+        }
         const q = String(state.userSearch || '').trim().toLowerCase();
-        const projects = (uo?.projects || []).filter((p) => !q || p.projectCode.toLowerCase().includes(q) || p.ownerEmail.toLowerCase().includes(q) || p.projectTitle.toLowerCase().includes(q));
+        const baseProjects = (pa?.projects && pa.projects.length) ? pa.projects : (uo?.projects || []);
+        const projects = baseProjects.filter((p) =>
+          !q ||
+          String(p.projectCode || '').toLowerCase().includes(q) ||
+          String(p.ownerEmail || '').toLowerCase().includes(q) ||
+          String(p.projectTitle || '').toLowerCase().includes(q) ||
+          String(p.cadfabricProjectId || '').toLowerCase().includes(q)
+        );
+        const ps = pa?.summary || {};
         const trash = state.trash?.items || [];
-        const total = uo?.summary?.totalProjects || 0;
+        const total = ps.totalProjects ?? uo?.summary?.totalProjects ?? 0;
+        const maxTotMs = Math.max(1, ...projects.map((p) => Number(p.timings?.totalMs) || 0));
         return `
+          <section class="kpi-grid">
+            ${stat('Tổng dự án', fmtInt(total), `${fmtInt(ps.with3dCount || 0)} có 3D GLB · ${fmtInt(ps.withSovereignCount || 0)} có Sovereign`)}
+            ${stat('TB Dựng 3D OpenBIM', fmtMs(ps.avgOpenbim3dMs), 'Bước khởi tạo 2D/3D ban đầu')}
+            ${stat('TB Sovereign 3D', fmtMs(ps.avgSovereignMs), ps.avgBestScore != null ? `TB ${esc(ps.avgRounds ?? '—')} vòng · Điểm VLM ${esc(ps.avgBestScore)}/100` : 'Chưa có lượt Sovereign')}
+            ${stat('TB Tổng / 1 Dự án', fmtMs(ps.avgTotalMs), `${fmtInt(ps.totalRpcCalls || 0)} RPC · ${fmtInt(ps.totalRpcErrors || 0)} lỗi`, (ps.totalRpcErrors || 0) ? 'is-warn' : '')}
+          </section>
+          ${renderProjectDetailBox()}
           <section class="card">
             <div class="toolbar">
-              <input type="search" id="user-search-input" class="search-input" value="${esc(state.userSearch)}" placeholder="Tìm mã dự án, tên hoặc email chủ sở hữu..." />
+              <input type="search" id="user-search-input" class="search-input" value="${esc(state.userSearch)}" placeholder="Tìm mã dự án, mã aa-arc, tên hoặc email chủ sở hữu..." />
               <div class="head-actions">
                 <span class="hint">${fmtInt(projects.length)} / ${fmtInt(total)} dự án</span>
+                <button type="button" class="btn btn-sm" data-action="export-analytics-csv">Tải CSV phân tích</button>
+                <button type="button" class="btn btn-sm" data-action="export-analytics-json">Tải JSON</button>
                 ${total > 0 ? (state.confirmPurgeProjects
                   ? '<button type="button" class="btn btn-sm btn-danger" data-action="confirm-purge">Xác nhận chuyển TẤT CẢ dự án vào Thùng rác?</button><button type="button" class="btn btn-sm" data-action="cancel-purge">Hủy</button>'
                   : '<button type="button" class="btn btn-sm btn-danger" data-action="arm-purge">Chuyển tất cả vào Thùng rác</button>') : ''}
@@ -1304,22 +1490,33 @@ ADMIN_HTML = r"""<!doctype html>
             ${projects.length ? `
               <div class="table-wrap">
                 <table class="tbl">
-                  <thead><tr><th>Mã</th><th>Dự án</th><th>Chủ sở hữu</th><th class="num">Giai đoạn</th><th>Cập nhật</th><th>Thao tác</th></tr></thead>
+                  <thead><tr><th>Mã</th><th>Dự án & Quy mô</th><th>Chủ sở hữu</th><th class="num">3D OpenBIM</th><th class="num">Sovereign 3D</th><th>Tổng & Nút thắt</th><th>Chất lượng / BOQ</th><th>Thao tác</th></tr></thead>
                   <tbody>
-                    ${projects.map((p) => `<tr>
-                      <td><code>${esc(p.projectCode)}</code></td>
-                      <td><strong>${esc(p.projectTitle)}</strong><div class="muted">${esc(p.houseTypeId)} · ${esc(p.activeRev)} · <code>${esc(p.cadfabricProjectId || '—')}</code></div></td>
-                      <td>${esc(p.ownerEmail)}</td>
-                      <td class="num">${esc(p.currentStage)}/10</td>
-                      <td class="muted">${esc(fmtTime(p.updatedAt))}</td>
-                      <td><div class="row-actions">
-                        <button type="button" class="btn btn-sm" data-perf-project="${esc(p.cadfabricProjectId || '')}" data-perf-rev="${esc(p.activeRev || 'rev1')}" ${p.cadfabricProjectId ? '' : 'disabled'}>Hiệu năng</button>
-                        <button type="button" class="btn btn-sm btn-danger" data-delete-project="${esc(p.projectCode)}">Xóa</button>
-                      </div></td>
-                    </tr>`).join('')}
+                    ${projects.map((p) => {
+                      const tim = p.timings || {};
+                      const ss = p.sovereignSummary || null;
+                      const qa = p.qa || {};
+                      const boq = p.boq || {};
+                      const tb = p.topBottleneck || {};
+                      const isSel = state.selectedDetailKey && state.selectedDetailKey === p.projectCode;
+                      return `<tr style="${isSel ? 'background:rgba(244,217,174,.08)' : ''}">
+                        <td><code>${esc(p.projectCode)}</code><div class="muted">${esc(p.currentStage)}/10 · ${fmtInt(p.chatCount || 0)} chat</div></td>
+                        <td><strong>${esc(p.projectTitle)}</strong><div class="muted">${esc(p.houseTypeId)} · ${esc(p.lotSize || '—')} · ${esc(p.activeRev)} · <code>${esc(p.cadfabricProjectId || '—')}</code></div></td>
+                        <td>${esc(p.ownerEmail)}<div class="muted">${esc(fmtTime(p.updatedAt))}</div></td>
+                        <td class="num"><strong>${fmtMs(tim.openbim3dMs)}</strong><div class="muted">Kit ${fmtMs(tim.chatKitMs)}</div></td>
+                        <td class="num"><strong>${fmtMs(tim.sovereignMs)}</strong><div class="muted">${ss ? `${esc(ss.roundsExecuted)}v · ${esc(ss.bestScore ?? '—')}/100` : '—'}</div></td>
+                        <td><strong>${fmtMs(tim.totalMs)}</strong>${renderPhaseBar(tim)}<div class="muted">${tb.ms ? `${esc(tb.label)} (${esc(tb.sharePct)}%)` : 'Chưa có log RPC'}</div></td>
+                        <td><div class="muted">${qa.verdict ? `<span class="chip ${qa.verdict === 'READY_FOR_ENGINEER_SIGN_OFF' ? 'is-ok' : 'is-warn'}">${esc(qa.readinessScore ?? '—')}/100</span>` : '—'}</div><div class="muted">BOQ: ${fmtVndM(boq.knownVnd)} · ${p.bbsApproved ? 'BBS ✓' : 'BBS chờ'}</div></td>
+                        <td><div class="row-actions">
+                          <button type="button" class="btn btn-sm btn-primary" data-detail-project="${esc(p.projectCode)}" data-detail-cf="${esc(p.cadfabricProjectId || '')}" data-detail-rev="${esc(p.activeRev || 'rev1')}">Chi tiết</button>
+                          <button type="button" class="btn btn-sm" data-perf-project="${esc(p.cadfabricProjectId || '')}" data-perf-rev="${esc(p.activeRev || 'rev1')}" ${p.cadfabricProjectId ? '' : 'disabled'}>RPC</button>
+                          <button type="button" class="btn btn-sm btn-danger" data-delete-project="${esc(p.projectCode)}">Xóa</button>
+                        </div></td>
+                      </tr>`;
+                    }).join('')}
                   </tbody>
                 </table>
-              </div>` : '<div class="empty-box">Không có dự án nào khớp bộ lọc.</div>'}
+              </div>` : '<div class="empty-row">Không có dự án nào khớp bộ lọc.</div>'}
           </section>
           <section class="card">
             <div class="card-head">
@@ -1354,6 +1551,9 @@ ADMIN_HTML = r"""<!doctype html>
         const cmds = tel.byCommand || [];
         const maxTotal = Math.max(1, ...cmds.map((c) => Number(c.totalMs) || 0));
         const p = tel.project;
+        const pa = state.projectsAnalytics || {};
+        const paProjs = (pa.projects || []).filter((x) => (x.timings?.totalMs || 0) > 0 || x.hasCadFolder);
+        const insights = pa.insights || [];
         const windows = [[0, 'Toàn bộ log'], [1, '1 giờ'], [24, '24 giờ'], [168, '7 ngày']];
         return `
           <section class="card">
@@ -1363,14 +1563,44 @@ ADMIN_HTML = r"""<!doctype html>
               <label class="field"><span>Khoảng thời gian</span><select id="perf-window">${windows.map(([v, l]) => `<option value="${v}" ${Number(state.perfWindowH) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
               <button type="button" class="btn btn-primary" data-action="perf-apply">Áp dụng</button>
               ${state.perfProject ? '<button type="button" class="btn" data-action="perf-clear">Bỏ lọc dự án</button>' : ''}
+              <button type="button" class="btn" data-action="export-analytics-csv">Tải CSV phân tích</button>
             </div>
           </section>
           <section class="kpi-grid">
             ${stat('Lượt gọi', fmtInt(ts.calls), ts.firstAt ? `Từ ${esc(fmtTime(ts.firstAt))}` : 'Chưa có dữ liệu')}
-            ${stat('Lỗi', fmtInt(ts.errors), ts.calls ? `Tỉ lệ ${((ts.errors / ts.calls) * 100).toFixed(1)}%` : '', ts.errors ? 'is-bad' : '')}
-            ${stat('Số loại lệnh', fmtInt(ts.commands), '')}
+            ${stat('TB dựng 3D OpenBIM', fmtMs(pa.summary?.avgOpenbim3dMs), `TB Sovereign 3D: ${fmtMs(pa.summary?.avgSovereignMs)}`)}
+            ${stat('Lỗi RPC', fmtInt(ts.errors), ts.calls ? `Tỉ lệ ${((ts.errors / ts.calls) * 100).toFixed(1)}%` : '', ts.errors ? 'is-bad' : '')}
             ${stat('Lượt gần nhất', esc(fmtTime(ts.lastAt)), '', 'is-small')}
           </section>
+          ${insights.length ? `
+          <section class="card">
+            <div class="card-head"><h2>Gợi ý tối ưu hệ thống (từ dữ liệu đo thực tế)</h2><span>Cơ sở dữ liệu & telemetry giúp phát hiện nút thắt</span></div>
+            <ul class="insight-list">${insights.map((ins) => `<li>${esc(ins)}</li>`).join('')}</ul>
+          </section>` : ''}
+          <section class="card">
+            <div class="card-head"><h2>Thời gian tạo model 3D theo từng dự án (${fmtInt(paProjs.length)})</h2><span>Tự tổng hợp 3D OpenBIM + Sovereign 3D + Sync kỹ thuật (không cần gõ tay mã dự án)</span></div>
+            ${paProjs.length ? `<div class="table-wrap"><table class="tbl">
+              <thead><tr><th>Dự án</th><th class="num">3D OpenBIM</th><th class="num">Sovereign 3D</th><th class="num">Render cuối</th><th class="num">Vòng / Điểm</th><th class="num">Tổng</th><th>Nút thắt chính</th><th>Xem</th></tr></thead>
+              <tbody>${paProjs.map((pr) => {
+                const tim = pr.timings || {};
+                const ss = pr.sovereignSummary || {};
+                const tb = pr.topBottleneck || {};
+                return `<tr>
+                  <td><code>${esc(pr.projectCode)}</code> · <strong>${esc(pr.projectTitle)}</strong><div class="muted"><code>${esc(pr.cadfabricProjectId || '—')}</code> · ${esc(pr.lotSize || '—')}</div></td>
+                  <td class="num">${fmtMs(tim.openbim3dMs)}</td>
+                  <td class="num"><strong>${fmtMs(tim.sovereignMs)}</strong></td>
+                  <td class="num">${fmtMs(tim.sovereignFinalRenderMs)}</td>
+                  <td class="num">${ss.roundsExecuted ? `${esc(ss.roundsExecuted)}v (R${esc(ss.bestRound ?? '—')}: ${esc(ss.bestScore ?? '—')})` : '—'}</td>
+                  <td class="num"><strong>${fmtMs(tim.totalMs)}</strong></td>
+                  <td class="muted">${tb.ms ? `${esc(tb.label)} (${esc(tb.sharePct)}%)` : '—'}</td>
+                  <td><div class="row-actions">
+                    <button type="button" class="btn btn-sm" data-detail-project="${esc(pr.projectCode)}" data-detail-cf="${esc(pr.cadfabricProjectId || '')}" data-detail-rev="${esc(pr.activeRev || 'rev1')}">Hồ sơ</button>
+                    <button type="button" class="btn btn-sm" data-perf-project="${esc(pr.cadfabricProjectId || '')}" data-perf-rev="${esc(pr.activeRev || 'rev1')}" ${pr.cadfabricProjectId ? '' : 'disabled'}>Lọc RPC</button>
+                  </div></td>
+                </tr>`;
+              }).join('')}</tbody></table></div>` : '<div class="empty-box">Chưa có dự án nào ghi nhận số đo 3D.</div>'}
+          </section>
+          ${renderProjectDetailBox()}
           ${p ? `
           <section class="card">
             <div class="card-head"><h2>Sovereign / Gauntlet · <code>${esc(p.projectId)}</code> · ${esc(p.rev)}</h2>
@@ -1429,6 +1659,70 @@ ADMIN_HTML = r"""<!doctype html>
         render();
       }
 
+      async function loadProjectsAnalytics() {
+        state.projectsAnalyticsLoading = true;
+        render();
+        try {
+          const qs = new URLSearchParams({ windowH: String(state.perfWindowH || 0) });
+          state.projectsAnalytics = await adminGet('/admin/api/projects/analytics?' + qs.toString());
+        } catch (err) {
+          state.error = err?.message || 'Không đọc được phân tích hiệu năng dự án.';
+        }
+        state.projectsAnalyticsLoading = false;
+        render();
+      }
+
+      async function loadProjectDetail({ code = '', projectId = '', rev = 'rev1' } = {}) {
+        state.projectDetailLoading = true;
+        state.selectedDetailKey = code || projectId || '';
+        render();
+        try {
+          const qs = new URLSearchParams({ rev: rev || 'rev1' });
+          if (code) qs.set('code', code);
+          if (projectId) qs.set('projectId', projectId);
+          state.projectDetail = await adminGet('/admin/api/projects/detail?' + qs.toString());
+        } catch (err) {
+          state.error = err?.message || 'Không đọc được hồ sơ chi tiết dự án.';
+          state.projectDetail = null;
+        }
+        state.projectDetailLoading = false;
+        render();
+      }
+
+      async function exportAnalyticsCsv() {
+        try {
+          const qs = new URLSearchParams({ windowH: String(state.perfWindowH || 0) });
+          if (state.userSearch) qs.set('q', state.userSearch);
+          const resp = await fetch('/admin/api/projects/analytics.csv?' + qs.toString(), { headers: authHeaders(), cache: 'no-store' });
+          if (!resp.ok) throw new Error('HTTP ' + resp.status);
+          const blob = await resp.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'ai_architect_projects_telemetry.csv';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+        } catch (err) {
+          state.error = err?.message || 'Không thể tải CSV phân tích.';
+          render();
+        }
+      }
+
+      function exportAnalyticsJson() {
+        const data = state.projectsAnalytics || {};
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'ai_architect_projects_telemetry.json';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      }
+
       async function loadTrash() {
         state.trashLoading = true;
         try {
@@ -1444,6 +1738,7 @@ ADMIN_HTML = r"""<!doctype html>
         loadOverview(true);
         loadUsersOverview(true);
         loadTelemetry();
+        loadProjectsAnalytics();
         loadTrash();
       }
 
@@ -1666,8 +1961,8 @@ ADMIN_HTML = r"""<!doctype html>
           state.error = '';
           state.banner = '';
           if (state.activeTab === 'users') loadUsersOverview();
-          else if (state.activeTab === 'projects') { loadUsersOverview(); loadTrash(); }
-          else if (state.activeTab === 'perf') loadTelemetry();
+          else if (state.activeTab === 'projects') { loadUsersOverview(); loadProjectsAnalytics(); loadTrash(); }
+          else if (state.activeTab === 'perf') { loadTelemetry(); loadProjectsAnalytics(); }
           else if (state.activeTab === 'models') loadOverview();
           else loadAll();
           return;
@@ -1680,8 +1975,31 @@ ADMIN_HTML = r"""<!doctype html>
           state.banner = '';
           window.scrollTo(0, 0);
           if ((next === 'users' || next === 'projects') && !state.usersOverview) loadUsersOverview(true);
+          if ((next === 'projects' || next === 'perf') && !state.projectsAnalytics) loadProjectsAnalytics();
           else if (next === 'perf') loadTelemetry();
           else render();
+          return;
+        }
+        const detailBtn = t.closest('[data-detail-project]');
+        if (detailBtn) {
+          const code = detailBtn.getAttribute('data-detail-project') || '';
+          const cf = detailBtn.getAttribute('data-detail-cf') || '';
+          const rev = detailBtn.getAttribute('data-detail-rev') || 'rev1';
+          loadProjectDetail({ code, projectId: cf, rev });
+          return;
+        }
+        if (t.closest('[data-action="close-project-detail"]')) {
+          state.projectDetail = null;
+          state.selectedDetailKey = '';
+          render();
+          return;
+        }
+        if (t.closest('[data-action="export-analytics-csv"]')) {
+          exportAnalyticsCsv();
+          return;
+        }
+        if (t.closest('[data-action="export-analytics-json"]')) {
+          exportAnalyticsJson();
           return;
         }
         const perfProjBtn = t.closest('[data-perf-project]');
@@ -1691,6 +2009,7 @@ ADMIN_HTML = r"""<!doctype html>
           state.activeTab = 'perf';
           window.scrollTo(0, 0);
           loadTelemetry();
+          if (!state.projectsAnalytics) loadProjectsAnalytics();
           return;
         }
         if (t.closest('[data-action="perf-apply"]')) {
@@ -1698,6 +2017,7 @@ ADMIN_HTML = r"""<!doctype html>
           state.perfRev = String(document.getElementById('perf-rev')?.value || 'rev1').trim() || 'rev1';
           state.perfWindowH = Number(document.getElementById('perf-window')?.value || 0);
           loadTelemetry();
+          loadProjectsAnalytics();
           return;
         }
         if (t.closest('[data-action="perf-clear"]')) {

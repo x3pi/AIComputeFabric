@@ -693,6 +693,8 @@ const LIVE_WORKSPACE_STORAGE_KEY = 'ai_architect_live_workspace_v2';
 let inMemoryAuthToken = null;
 let inMemoryPresenterUser = null;
 let liveSyncTimer = null;
+const recentlyDeletedProjectCodes = new Set();
+const serverUpdatedAtByCode = new Map();
 
 function readLocalJson(key) {
   try {
@@ -843,6 +845,44 @@ export const projectCheckpointService = {
 };
 
 export const projectPersistenceService = {
+  setServerUpdatedAt(projectCode, iso) {
+    const clean = String(projectCode || '').trim().toUpperCase();
+    const val = String(iso || '').trim();
+    if (clean && val) serverUpdatedAtByCode.set(clean, val);
+  },
+  getServerUpdatedAt(projectCode) {
+    const clean = String(projectCode || '').trim().toUpperCase();
+    return clean ? serverUpdatedAtByCode.get(clean) || null : null;
+  },
+  writeLocalSnapshotOnly(state, serverUpdatedAt = null) {
+    if (isMockBackendMode()) return;
+    const snapshot = extractPersistedWorkspaceSnapshot(state);
+    if (!snapshot?.projectCode) return;
+    if (recentlyDeletedProjectCodes.has(String(snapshot.projectCode || '').trim().toUpperCase())) {
+      return;
+    }
+    const tsMs = serverUpdatedAt ? Date.parse(serverUpdatedAt) : NaN;
+    writeLocalJson(LIVE_WORKSPACE_STORAGE_KEY, {
+      savedAt: Number.isFinite(tsMs) ? tsMs : Date.now(),
+      serverUpdatedAt: serverUpdatedAt || this.getServerUpdatedAt(snapshot.projectCode) || null,
+      snapshot,
+    });
+  },
+  cancelPendingSync(projectCode = null) {
+    if (liveSyncTimer) {
+      clearTimeout(liveSyncTimer);
+      liveSyncTimer = null;
+    }
+    const clean = String(projectCode || '').trim().toUpperCase();
+    if (clean) {
+      recentlyDeletedProjectCodes.add(clean);
+      serverUpdatedAtByCode.delete(clean);
+    }
+  },
+  clearDeletedMarker(projectCode = null) {
+    const clean = String(projectCode || '').trim().toUpperCase();
+    if (clean) recentlyDeletedProjectCodes.delete(clean);
+  },
   saveSnapshot(state) {
     if (isMockBackendMode()) {
       mockBackendService.saveWorkspaceSnapshot(state);
@@ -850,6 +890,9 @@ export const projectPersistenceService = {
     }
     const snapshot = extractPersistedWorkspaceSnapshot(state);
     if (!snapshot) return;
+    if (recentlyDeletedProjectCodes.has(String(snapshot.projectCode || '').trim().toUpperCase())) {
+      return;
+    }
     writeLocalJson(LIVE_WORKSPACE_STORAGE_KEY, { savedAt: Date.now(), snapshot });
 
     const shouldSyncRemote =
@@ -873,6 +916,7 @@ export const projectPersistenceService = {
     return saved?.snapshot || null;
   },
   clearSnapshot() {
+    this.cancelPendingSync();
     removeLocalKey(LIVE_WORKSPACE_STORAGE_KEY);
     if (isMockBackendMode()) {
       mockBackendService.clearWorkspaceSnapshot();
@@ -897,6 +941,9 @@ export const projectPersistenceService = {
         body: JSON.stringify(init),
       });
       const data = await parseJsonSafe(res);
+      if (res.ok && data?.ok && data.project?.projectCode && data.project?.updatedAt) {
+        this.setServerUpdatedAt(data.project.projectCode, data.project.updatedAt);
+      }
       return { ok: res.ok && Boolean(data.ok), status: res.status, ...data };
     } catch {
       return { ok: false, error: 'Không thể tạo dự án mới trên máy chủ.' };
@@ -910,23 +957,64 @@ export const projectPersistenceService = {
         cache: 'no-store',
       });
       const data = await parseJsonSafe(res);
+      if (res.ok && data?.ok && data.project?.projectCode && data.project?.updatedAt) {
+        this.setServerUpdatedAt(data.project.projectCode, data.project.updatedAt);
+      }
       return { ok: res.ok && Boolean(data.ok), status: res.status, ...data };
     } catch {
       return { ok: false, error: 'Không thể tải dữ liệu dự án từ máy chủ.' };
     }
   },
-  async saveProjectNow(state, extraMeta = {}) {
+  async saveProjectNow(state, extraMeta = {}, options = {}) {
     if (isMockBackendMode()) return { ok: true };
     const snapshot = extractPersistedWorkspaceSnapshot(state);
     if (!snapshot?.projectCode) return { ok: false };
-    writeLocalJson(LIVE_WORKSPACE_STORAGE_KEY, { savedAt: Date.now(), snapshot });
+    const normCode = String(snapshot.projectCode || '').trim().toUpperCase();
+    if (recentlyDeletedProjectCodes.has(normCode)) {
+      return { ok: false, skippedDeleted: true };
+    }
+    const baseUpdatedAt =
+      options?.force || options?.allowShrink ? undefined : this.getServerUpdatedAt(normCode) || undefined;
+    writeLocalJson(LIVE_WORKSPACE_STORAGE_KEY, {
+      savedAt: Date.now(),
+      serverUpdatedAt: baseUpdatedAt || null,
+      snapshot,
+    });
     try {
       const res = await fetch(`/api/projects/${encodeURIComponent(snapshot.projectCode)}/state`, {
         method: 'PUT',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ snapshot, meta: extraMeta }),
+        body: JSON.stringify({
+          snapshot,
+          meta: extraMeta,
+          ...(baseUpdatedAt ? { baseUpdatedAt } : {}),
+          ...(options?.allowShrink ? { allowShrink: true } : {}),
+        }),
       });
       const data = await parseJsonSafe(res);
+      if (res.status === 409 && data?.code === 'STALE_SNAPSHOT_CONFLICT') {
+        if (data.project?.updatedAt) {
+          this.setServerUpdatedAt(normCode, data.project.updatedAt);
+        }
+        if (data.snapshot) {
+          writeLocalJson(LIVE_WORKSPACE_STORAGE_KEY, {
+            savedAt: Date.now(),
+            serverUpdatedAt: data.project?.updatedAt || null,
+            snapshot: data.snapshot,
+          });
+          if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('ai-architect:snapshot-conflict', {
+                detail: { project: data.project || null, snapshot: data.snapshot },
+              })
+            );
+          }
+        }
+        return { ok: false, conflict: true, status: 409, ...data };
+      }
+      if (res.ok && data?.ok && data.project?.updatedAt) {
+        this.setServerUpdatedAt(normCode, data.project.updatedAt);
+      }
       return { ok: res.ok && Boolean(data.ok), status: res.status, ...data };
     } catch {
       return { ok: false };
@@ -940,6 +1028,9 @@ export const projectPersistenceService = {
         headers: getAuthHeaders(),
       });
       const data = await parseJsonSafe(res);
+      if (res.ok && data?.ok && data.project?.projectCode && data.project?.updatedAt) {
+        this.setServerUpdatedAt(data.project.projectCode, data.project.updatedAt);
+      }
       return { ok: res.ok && Boolean(data.ok), status: res.status, ...data };
     } catch {
       return { ok: false, error: 'Không thể nhân bản dự án.' };
@@ -977,6 +1068,9 @@ export const projectPersistenceService = {
         headers: getAuthHeaders(),
       });
       const data = await parseJsonSafe(res);
+      if (res.ok && data?.ok && data?.project?.projectCode) {
+        this.clearDeletedMarker(data.project.projectCode);
+      }
       return { ok: res.ok && Boolean(data.ok), status: res.status, ...data };
     } catch {
       return { ok: false, error: 'Không thể khôi phục dự án.' };
@@ -984,14 +1078,19 @@ export const projectPersistenceService = {
   },
   async deleteProject(projectCode) {
     if (isMockBackendMode() || !projectCode) return { ok: false };
+    this.cancelPendingSync(projectCode);
     try {
       const res = await fetch(`/api/projects/${encodeURIComponent(projectCode)}`, {
         method: 'DELETE',
         headers: getAuthHeaders(),
       });
       const data = await parseJsonSafe(res);
+      if (!res.ok || !data?.ok) {
+        this.clearDeletedMarker(projectCode);
+      }
       return { ok: res.ok && Boolean(data.ok), status: res.status, ...data };
     } catch {
+      this.clearDeletedMarker(projectCode);
       return { ok: false, error: 'Không thể xóa dự án.' };
     }
   },

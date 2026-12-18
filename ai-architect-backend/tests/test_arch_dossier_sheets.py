@@ -13,6 +13,10 @@ from ai_architect_backend.arch.dossier.arch_sheets import (
     hydrate_arch_finishes,
     plan_arch_sheets,
 )
+from ai_architect_backend.arch.dossier.master_assembler import (
+    audit_arch_dossier_semantics,
+    render_single_sheet,
+)
 from tests.test_dossier_quality_gates import assert_ledger_clean, assert_pdf_a3_landscape
 
 
@@ -62,7 +66,7 @@ class TestArchDossierSheets(unittest.TestCase):
 
             txt = "\n".join((p.extract_text() or "") for p in PdfReader(res["pdf_path"]).pages)
             for tok in (
-                "KT-01", "KT-02", "KT-07", "KT-02B",
+                "KT-01", "KT-02", "KT-07", "MẶT BẰNG MÁI",
                 "MẶT ĐỨNG CHÍNH", "MẶT ĐỨNG BÊN PHẢI", "MẶT ĐỨNG SAU", "MẶT ĐỨNG BÊN TRÁI",
                 "KHAI TRIỂN MẶT CẮT TƯỜNG",
                 "MẶT BẰNG KIẾN TRÚC", "MẶT BẰNG ĐỊNH VỊ TƯỜNG XÂY", "MẶT BẰNG LÁT SÀN",
@@ -70,6 +74,9 @@ class TestArchDossierSheets(unittest.TestCase):
                 "BẢNG THỐNG KÊ NỘI THẤT",
             ):
                 self.assertIn(tok, txt, f"Missing arch sheet section: {tok}")
+            scale_log_sheets = {s["sheet"] for s in (res.get("sheet_scale_log") or [])}
+            for legacy_req in ("KT-02B", "KT-05", "KT-06"):
+                self.assertIn(legacy_req, scale_log_sheets)
 
             # Pure Architecture invariant (no Struct/MEP pages mixed inside KT PDF)
             for forbidden in ("PHẦN KẾT CẤU", "SƠ ĐỒ ĐƠN TUYẾN", "P-00-03"):
@@ -101,6 +108,148 @@ class TestArchDossierSheets(unittest.TestCase):
             self.assertIn("BẢNG THỐNG KÊ HỆ THỐNG CỬA ĐI", txt)
             for mk in op_marks:
                 self.assertIn(f"CHI TIẾT CỬA {mk}", txt)
+
+    def test_kt_geometry_numbering_crossref_and_single_sheet_sla(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            created = aa_intake.create_project_intake(
+                tmp,
+                {
+                    "name": "Nhà phố 3 tầng Red-First Geometry QA",
+                    "houseType": "nha-pho",
+                    "landWidth": 5.2,
+                    "landLength": 16.0,
+                    "floors": 3,
+                    "bedrooms": 3,
+                    "roofType": "Mái bằng",
+                },
+            )
+            pdir = created["projectDir"]
+            spec, _ = E.load_spec(pdir, "rev1")
+
+            # 1. Cold-start single-sheet SLA (< 2.0s) across G0..G5 BEFORE any full dossier build exists
+            plan = plan_arch_sheets(hydrate_arch_finishes(spec), mode="full")
+            rep_codes: list[str] = []
+            for pred in (
+                lambda p: p.get("group") == "G0" and p.get("code") == "KT-01",
+                lambda p: p.get("group") == "G0" and "KÝ HIỆU" in str(p.get("title", "")).upper(),
+                lambda p: p.get("group") == "G1",
+                lambda p: p.get("group") == "G2" and p.get("kind") == "ARCH",
+                lambda p: p.get("group") == "G2" and p.get("kind") == "FURN_SCHED",
+                lambda p: p.get("group") == "G2" and p.get("kind") == "ROOF",
+                lambda p: p.get("group") == "G3" and p.get("kind") == "ELEV",
+                lambda p: p.get("group") == "G3" and p.get("kind") == "WALL_SEC",
+                lambda p: p.get("group") == "G3" and p.get("kind") == "SECTION",
+                lambda p: p.get("group") == "G4" and p.get("kind") == "WC_WALLS",
+                lambda p: p.get("group") == "G5" and p.get("kind") == "OPENING_DETAIL",
+            ):
+                hit = next((p["code"] for p in plan if pred(p)), None)
+                if hit and hit not in rep_codes:
+                    rep_codes.append(hit)
+
+            cold_issues: list[str] = []
+            for sc in rep_codes:
+                cold = render_single_sheet(pdir, "rev1", sc, render_png=False)
+                self.assertTrue(cold["ok"], f"Cold single-sheet failed for {sc}")
+                self.assertEqual(cold["source"], "direct_render", f"Expected cold direct_render for {sc}")
+                if cold["elapsed_s"] >= 2.0:
+                    cold_issues.append(f"{sc} cold elapsed {cold['elapsed_s']}s >= 2.0s")
+                pg_txt = (PdfReader(cold["pdf_path"]).pages[0].extract_text() or "").upper()
+                if "CHẾ ĐỘ XEM NHANH" in pg_txt or "TRÍCH XUẤT NHANH TỪ DESIGN SPEC" in pg_txt:
+                    cold_issues.append(f"{sc} fell back to stub page 'CHẾ ĐỘ XEM NHANH'")
+
+            # 2. Full Architectural Dossier 6-Gate Geometry & Semantic Audit
+            res = generate_arch_dossier_pdf(spec, {}, {}, {}, os.path.join(tmp, "out_kt"))
+            assert_pdf_a3_landscape(self, res["pdf_path"])
+            assert_ledger_clean(self, res["ledger_audit"], "KT-GEOM-QA")
+            sem = audit_arch_dossier_semantics(res["hydrated_spec"], res)
+
+            combined_failures: list[str] = []
+            if cold_issues:
+                combined_failures.append(f"Cold single-sheet issues ({len(cold_issues)}): {cold_issues}")
+            if not sem["ok"]:
+                combined_failures.append(
+                    f"Arch Dossier 6-Gate QA violations ({sem['violation_count']}) across "
+                    f"{ {k: len(v) for k, v in sem['gates'].items() if v} }:\n  - "
+                    + "\n  - ".join(sem["violations"][:24])
+                )
+            self.assertEqual(combined_failures, [], msg="\n".join(combined_failures))
+
+    def test_json_opening_rules_5_systems_ct3_distinctness_and_lod350_family_svgs(self):
+        from reportlab.pdfgen import canvas as pdf_canvas
+
+        from ai_architect_backend.arch.cad_symbols_2d import draw_family_svg_pdf
+        from ai_architect_backend.arch.dossier import opening_details as _od, sheet_kit as _sk
+        from ai_architect_backend.arch.drawings_2d import load_door_profiles_catalog, opening_schedule_rows
+
+        cat_db = load_door_profiles_catalog()
+        self.assertIn("design_rules", cat_db)
+        self.assertIn("systems", cat_db)
+        self.assertGreaterEqual(len(cat_db["systems"]), 5)
+        for sys_k, sys_v in cat_db["systems"].items():
+            self.assertTrue(sys_v.get("catalog_reference"), f"Missing catalog_reference on {sys_k}")
+            self.assertTrue(sys_v.get("weight_disclaimer"), f"Missing weight_disclaimer on {sys_k}")
+            self.assertTrue(sys_v.get("section_dims_mm"), f"Missing section_dims_mm on {sys_k}")
+
+        # Verify wall-thickness non-explosion & configurable grouping_dim_tol_mm
+        synthetic_spec = {
+            "site": {"width_mm": 5000, "depth_mm": 12000},
+            "storeys": [{"id": "F1", "short_name": "T1"}],
+            "spaces": [],
+            "walls": [
+                {"id": "W1", "storey_id": "F1", "start_mm": [0, 3000], "end_mm": [5000, 3000], "thickness_mm": 200, "is_exterior": False},
+                {"id": "W2", "storey_id": "F1", "start_mm": [0, 6000], "end_mm": [5000, 6000], "thickness_mm": 100, "is_exterior": False},
+            ],
+            "openings": [
+                {"id": "D1", "storey_id": "F1", "host_wall_id": "W1", "kind": "door", "sku": "DOOR-WOOD-900", "width_mm": 900, "height_mm": 2200, "offset_mm": 500},
+                {"id": "D2", "storey_id": "F1", "host_wall_id": "W2", "kind": "door", "sku": "DOOR-WOOD-900", "width_mm": 900, "height_mm": 2200, "offset_mm": 500},
+                {"id": "D3", "storey_id": "F1", "host_wall_id": "W2", "kind": "door", "sku": "DOOR-WOOD-900", "width_mm": 912, "height_mm": 2200, "offset_mm": 2000},
+            ],
+        }
+        rows_exact = opening_schedule_rows(synthetic_spec, {})
+        self.assertEqual(len(rows_exact), 2)
+        row_900 = next(r for r in rows_exact if r["width_mm"] == 900)
+        self.assertEqual(row_900["wall_thicknesses_mm"], [100, 200])
+
+        rows_tol = opening_schedule_rows({**synthetic_spec, "opening_design_rules": {"grouping_dim_tol_mm": 15}}, {})
+        self.assertEqual(len(rows_tol), 1)
+        self.assertEqual(rows_tol[0]["count"], 3)
+
+        # Verify all 5 opening profile systems produce pairwise distinct CT3 SHA-1 geometry hashes AND LOD-350 SVGs >= 8 ops
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, "five_sys_and_svg.pdf")
+            c = pdf_canvas.Canvas(p, pagesize=_sk.A3_LANDSCAPE)
+            led = _sk.attach_ledger(c)
+            five_rows = [
+                {"mark": "Đ1", "kind": "door", "sku": "DOOR-ALU-4P", "name": "Cửa nhôm kính", "width_mm": 2600, "height_mm": 2700, "count": 1, "storeys": ["T1"], "is_exterior": True},
+                {"mark": "Đ2", "kind": "door", "sku": "DOOR-SLIDING-93", "name": "Cửa lùa hệ 93", "width_mm": 1800, "height_mm": 2400, "count": 1, "storeys": ["T2"]},
+                {"mark": "Đ3", "kind": "door", "sku": "DOOR-WOOD-900", "name": "Cửa gỗ phòng ngủ", "width_mm": 900, "height_mm": 2200, "count": 3, "storeys": ["T2"]},
+                {"mark": "Đ4", "kind": "door", "sku": "DOOR-WPC-WC", "name": "Cửa WPC vệ sinh", "width_mm": 780, "height_mm": 2200, "count": 3, "storeys": ["T1", "T2"], "is_wet_room": True},
+                {"mark": "S1", "kind": "window", "sku": "WIN-ALU-1400", "name": "Cửa sổ nhôm kính", "width_mm": 1400, "height_mm": 1400, "sill_mm": 900, "count": 4, "storeys": ["T2"]},
+            ]
+            ct3_hashes = {}
+            for idx_r, r_it in enumerate(five_rows):
+                led.set_page_code(f"TEST-{idx_r + 1}")
+                _od.render_opening_detail_sheet(c, synthetic_spec, {"row": r_it}, "Helvetica", "Helvetica-Bold")
+                sig1 = led.region_geometry_signature(idx_r, led.named_regions[(idx_r, "CT1")])
+                sig2 = led.region_geometry_signature(idx_r, led.named_regions[(idx_r, "CT2")])
+                sig3 = led.region_geometry_signature(idx_r, led.named_regions[(idx_r, "CT3")])
+                self.assertEqual(len({sig1["sha1"], sig2["sha1"], sig3["sha1"]}), 3)
+                sys_k = _od.select_opening_system_key(r_it)
+                ct3_hashes[sys_k] = sig3["sha1"]
+                c.showPage()
+            self.assertEqual(len(ct3_hashes), 5)
+            self.assertEqual(len(set(ct3_hashes.values())), 5, f"CT3 hashes collided across systems: {ct3_hashes}")
+
+            # Verify Single-Source LOD-350 Family Front SVGs each emit >= 7 vector ops (not 2-op placeholder boxes)
+            svg_pidx = led.current_page
+            for si_f, f_sku in enumerate(("SAN-TOILET-1PC-305", "SAN-LAVABO-CAB", "SAN-SHOWER-GLASS", "DR-SINGLE-900")):
+                bx = 60.0 + si_f * 180.0
+                ok_svg = draw_family_svg_pdf(c, f_sku, "front", bx + 60.0, 120.0, 120.0, 160.0)
+                self.assertTrue(ok_svg, f"draw_family_svg_pdf failed for {f_sku}")
+                sig_svg = led.region_geometry_signature(svg_pidx, (bx, 110.0, bx + 120.0, 290.0))
+                self.assertGreaterEqual(sig_svg["op_count"], 7, f"{f_sku} front SVG still stub ({sig_svg['op_count']} ops)")
+            c.showPage()
+            c.save()
 
 
 if __name__ == "__main__":

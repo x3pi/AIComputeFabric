@@ -60,8 +60,8 @@ def classify_edit_severity(
         reasons.append("Đổi gói vật tư & đơn giá")
     if extra.get("plan_updates"):
         reasons.append("Thay đổi cấu hình kiến trúc / mái / mặt tiền")
-    if any(str(kc.get("tool") or "") == "bim_build_vn_smart_roof" for kc in (extra.get("parametric_kit_calls") or [])):
-        reasons.append("Dựng mái nhà Việt tham số (ngói & khung vì kèo thép)")
+    if any(str(kc.get("tool") or "") in ("bim_build_vn_smart_roof", "bim_build_vn_gate_fence", "bim_build_vn_kitchen_cabinet") for kc in (extra.get("parametric_kit_calls") or [])):
+        reasons.append("Dựng cụm kiến trúc tham số chuẩn Việt (Mái / Cổng rào / Tủ bếp)")
 
     for op in ops or []:
         op_name = str(op.get("op") or "")
