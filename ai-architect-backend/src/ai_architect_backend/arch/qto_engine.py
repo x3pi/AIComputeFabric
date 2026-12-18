@@ -493,11 +493,21 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
 
     # 2d-bis. Layer-2 Exact 3D Routed MEP Pipe Segments & Fittings (Steiner + Sloped A*)
     for run in spec.get("mep_runs") or []:
-        L_m = float(run["length_mm"]) / 1000.0
+        raw_len = run.get("length_mm")
+        if raw_len is None:
+            p0 = run.get("start_mm") or [0, 0, 0]
+            p1 = run.get("end_mm") or [0, 0, 0]
+            p0_3 = (float(p0[0]), float(p0[1]), float(p0[2]) if len(p0) > 2 else 0.0)
+            p1_3 = (float(p1[0]), float(p1[1]), float(p1[2]) if len(p1) > 2 else 0.0)
+            raw_len = sum((b - a) ** 2 for a, b in zip(p0_3, p1_3)) ** 0.5
+        L_m = float(raw_len) / 1000.0
+        sys_r = str(run.get("system") or "CW")
+        dia_r = run.get("diameter_mm") or 32
+        wc_r = str(run.get("work_code") or f"MEP-{sys_r}-{dia_r}")
         qto_records.append({
-            "element_id": run["id"], "ifc_guid": run["ifc_guid"], "storey_id": run["storey_id"],
-            "wbs": "06_SANITARY_MEP_KITCHEN", "work_code": run["work_code"],
-            "description": f"Ống MEP 3D {run['system']} Ø{run['diameter_mm']}mm [{run['id']}]" + (f" (dốc {run['slope_pct']}%)" if run.get("slope_pct") else ""),
+            "element_id": run["id"], "ifc_guid": run.get("ifc_guid") or "", "storey_id": run["storey_id"],
+            "wbs": "06_SANITARY_MEP_KITCHEN", "work_code": wc_r,
+            "description": f"Ống MEP 3D {sys_r} Ø{dia_r}mm [{run['id']}]" + (f" (dốc {run['slope_pct']}%)" if run.get("slope_pct") else ""),
             "qty": round(L_m, 3), "unit": "md", "formula": "exact_3d_steiner_astar_segment", "status": "VERIFIED",
         })
 

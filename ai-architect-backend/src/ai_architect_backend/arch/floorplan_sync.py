@@ -379,9 +379,10 @@ def sync_floorplan_2d_to_spec(
 
     updated.pop("mep_coordination", None)
     updated = E.propagate_spec(updated)
-    from . import aa_template_3d, spatial_solver
+    from . import aa_template_3d, spatial_solver, stair_studio
 
-    spatial_report = spatial_solver.validate_spatial_layout(updated, auto_repair=False)
+    spatial_report = spatial_solver.validate_spatial_layout(updated, auto_repair=True)
+    stair_studio.clear_doors_from_landings(updated)
     aa_template_3d.sync_2d_openings_to_facade_plan(updated)
     if freeze_architecture:
         updated["schema_stage"] = "FULL_BIM"

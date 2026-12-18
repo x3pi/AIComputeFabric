@@ -989,12 +989,41 @@ def autofix_handover_blockers(
     rdir = E.rev_dir(pdir, rev)
     had_vis_audit = os.path.isfile(os.path.join(rdir, "drawings", "dossier_visual_audit.json"))
 
-    # 1. Single Source of Truth sync from spatial_layout_contract.json (auto-generate from spec if missing)
+    # 1. Single Source of Truth sync from spatial_layout_contract.json (auto-generate from spec if missing; skip redundant BIM rebuild if already synced & fresh)
     from . import multimodal_bim_pipeline as mbp
     cpath = os.path.join(pdir, "inputs", "spatial_layout_contract.json")
     if not os.path.isfile(cpath):
         mbp.ensure_spatial_layout_contract(pdir, rev)
-    sync_res = mbp.sync_contract_to_openbim_spec(pdir, rev, contract_path=cpath, rebuild_bim=True)
+    spec_cur = _load_json(os.path.join(rdir, "design_spec.json"), {}) or {}
+    c_doc = _load_json(cpath, {}) or {}
+    spec_path = os.path.join(rdir, "design_spec.json")
+    spec_mtime = os.path.getmtime(spec_path) if os.path.isfile(spec_path) else 0.0
+    core_deliverables = (
+        os.path.join(rdir, "build", "design.ifc"),
+        os.path.join(rdir, "cost", "boq.xlsx"),
+        os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf"),
+        os.path.join(rdir, "drawings", "Ho_So_Tron_Bo_A3.pdf"),
+    )
+    deliverables_fresh = all(os.path.isfile(fp) and os.path.getmtime(fp) >= spec_mtime for fp in core_deliverables)
+    hash_matches = bool(c_doc.get("contract_hash")) and (spec_cur.get("spatial_layout_contract_hash") == c_doc.get("contract_hash"))
+    pre_parity = audit_cross_discipline_parity(pdir, rev) if (deliverables_fresh and hash_matches) else {"ok": False}
+    if deliverables_fresh and hash_matches and bool(pre_parity.get("ok")):
+        sync_res = {
+            "ok": True,
+            "skipped_already_synced": True,
+            "contract_hash": c_doc.get("contract_hash"),
+            "source": "fresh_cache",
+        }
+    else:
+        sync_res = mbp.sync_contract_to_openbim_spec(pdir, rev, contract_path=cpath, rebuild_bim=True)
+        if isinstance(sync_res, dict) and sync_res.get("rebuilt_bim"):
+            try:
+                from .dossier import master_assembler
+                master_assembler.assemble_master_dossier(
+                    pdir, rev=rev, rebuild_disciplines=True, parallel=True, run_grader=False
+                )
+            except Exception:
+                pass
 
     # 2. Slim scene.blend if bloated & backfill 2D<->3D geometric parity if missing
     sov_dir = os.path.join(rdir, "sovereign_studio")
@@ -1019,17 +1048,13 @@ def autofix_handover_blockers(
     # 3. Run initial Role 7 Sign-Off Audit to generate 00_Bien_Ban_Tham_Tra_Ky_Ket.{md,pdf}
     audit = run_construction_readiness_audit(pdir, rev, write_reports=True)
 
-    # 4. Repackage compact deduplicated ZIP & refresh audit ZIP metrics cleanly
+    # 4. Repackage compact deduplicated ZIP & refresh audit ZIP metrics cleanly (no recursion into _step_10_handover)
     pkg_res: dict[str, Any] | None = None
     if rebuild_zip:
-        try:
-            pkg_res = E.package_handover_zip(pdir, rev=rev)
-            audit = run_construction_readiness_audit(pdir, rev, write_reports=True)
-            pkg_res = E.package_handover_zip(pdir, rev=rev)
-        except FileNotFoundError:
-            from . import aa_steps
-            pkg_res = aa_steps._step_10_handover(pdir, rev, {}, lambda *_a, **_kw: None)
-            audit = run_construction_readiness_audit(pdir, rev, write_reports=True)
+        from . import aa_steps
+        pkg_res = aa_steps.package_handover_zip_with_fallback(pdir, rev)
+        audit = run_construction_readiness_audit(pdir, rev, write_reports=True)
+        pkg_res = aa_steps.package_handover_zip_with_fallback(pdir, rev)
 
     if had_vis_audit:
         try:
@@ -1057,7 +1082,8 @@ def autofix_handover_blockers(
             )
             audit = run_construction_readiness_audit(pdir, rev, write_reports=True)
             if rebuild_zip:
-                pkg_res = E.package_handover_zip(pdir, rev=rev)
+                from . import aa_steps
+                pkg_res = aa_steps.package_handover_zip_with_fallback(pdir, rev)
         except Exception:
             pass
 

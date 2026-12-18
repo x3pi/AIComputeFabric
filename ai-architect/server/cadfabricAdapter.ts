@@ -2360,6 +2360,7 @@ export function buildCadFabricPresentationBundle(projectId: string, requestedRev
     readJsonSafe(path.join(revDir, 'reports', 'clash_report.json')) ||
     readJsonSafe(path.join(revDir, 'build', 'clash_report.json'));
   const scorecard = readJsonSafe(path.join(revDir, 'build', 'stage_scorecard.json'));
+  const pipelineQaLoop = readJsonSafe(path.join(revDir, 'build', 'pipeline_qa_loop.json'));
   const constructionReadiness = readJsonSafe(path.join(revDir, 'build', 'construction_readiness_audit.json'));
   const approvals = readJsonSafe(path.join(revDir, 'approvals.json'));
   const flowState = readJsonSafe(path.join(revDir, 'flow', 'state.json'));
@@ -2631,6 +2632,7 @@ export function buildCadFabricPresentationBundle(projectId: string, requestedRev
       })(),
     },
     structureCheck: structureCheck || null,
+    pipelineQaLoop: pipelineQaLoop || null,
     mepClashReport: clashReport || null,
     mepClashes: Array.isArray(clashReport?.clashes) ? clashReport.clashes : [],
     sync2d3d: (() => {

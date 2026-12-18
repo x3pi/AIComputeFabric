@@ -52,9 +52,10 @@ def _step_03_quick_budget(pd: str, rev: str, p: dict, log) -> dict:
 
 
 def _step_04_floorplan_freeze(pd: str, rev: str, p: dict, log) -> dict:
-    from . import floorplan_sync
-    res = floorplan_sync.validate_and_freeze_architecture(pd, rev, freeze=True)
-    log(f"📏 Kiểm tra mặt bằng 2D A1–A6: {'ĐẠT' if res.get('all_ok') else 'CẦN RÀ SOÁT'}")
+    from . import pipeline_qa_loop
+    res = pipeline_qa_loop.run_stage04_floorplan_qa_loop(pd, rev, freeze=True)
+    qa = res.get("qa_loop") or {}
+    log(f"📏 Kiểm tra mặt bằng 2D A1–A6 & Shapely (tự sửa {qa.get('auto_repaired_count', 0)}): {'ĐẠT' if res.get('all_ok') else 'CẦN RÀ SOÁT'}")
     return res
 
 
@@ -74,41 +75,17 @@ def _step_06_interior_studio(pd: str, rev: str, p: dict, log) -> dict:
 
 
 def _step_07_structure_sync(pd: str, rev: str, p: dict, log) -> dict:
-    from . import aa_glb_standalone, struct_presize
-    from .cost_vn import estimate_project_cost, export_cost_deliverables
-    from .qto_engine import compute_project_qto
-    spec, spath = E.load_spec(pd, rev)
-    spec.pop("mep_coordination", None)
-    spec = struct_presize.presize_structure(spec)
-    a8 = struct_presize.verify_structural_presize(spec)
-    rdir = os.path.dirname(os.path.abspath(spath))
-    chk_path = os.path.join(rdir, "build", "structure_check.json")
-    os.makedirs(os.path.dirname(chk_path), exist_ok=True)
-    out = {
-        "gate": a8.get("gate"),
-        "ok": a8.get("ok"),
-        "issues": a8.get("issues") or [],
-        "summary": a8.get("summary"),
-        "structural_presize": spec.get("structural_presize") or {},
-        "overrides": (spec.get("engineering_overrides") or {}).get("structure") or {},
-    }
-    _write_json(spath, spec)
-    _write_json(chk_path, out)
-    pb_path = E.project_pricebook(pd)
-    qto = compute_project_qto(spec, pricebook_path=pb_path)
-    est = estimate_project_cost(spec, qto, pricebook_path=pb_path)
-    export_cost_deliverables(qto, est, os.path.join(rdir, "cost"))
-    aa_dir = os.path.join(rdir, "ai_architect")
-    os.makedirs(aa_dir, exist_ok=True)
-    aa_glb_standalone.export_fast_standalone_glb(spec, os.path.join(aa_dir, "building_standalone.glb"))
-    log(f"🏗 Kết cấu TCVN A8: {a8.get('summary')}")
+    from . import pipeline_qa_loop
+    out = pipeline_qa_loop.run_stage07_structure_qa_loop(pd, rev, max_rounds=3)
+    log(f"🏗 Kết cấu TCVN A8 (QA tự nâng {((out.get('qa_loop') or {}).get('auto_repaired_count') or 0)}): {out.get('summary')}")
     return out
 
 
 def _step_08_mep_coord(pd: str, rev: str, p: dict, log) -> dict:
-    from . import mep_clash_fix
-    res = mep_clash_fix.check_mep_clashes(pd, rev)
-    log(f"⚡ MEP Clash Detection: {res.get('hard_count', 0)} hard, {res.get('soft_count', 0)} soft")
+    from . import pipeline_qa_loop
+    res = pipeline_qa_loop.run_stage08_mep_qa_loop(pd, rev, max_rounds=2)
+    qa = res.get("qa_loop") or {}
+    log(f"⚡ MEP Clash QA Loop (đã xử lý {qa.get('auto_repaired_count', 0)}): {res.get('hard_count', 0)} hard, {res.get('soft_count', 0)} soft")
     return res
 
 
@@ -121,49 +98,46 @@ def _step_09_boq_cost(pd: str, rev: str, p: dict, log) -> dict:
 
 
 def _step_10_handover(pd: str, rev: str, p: dict, log) -> dict:
-    import zipfile
-    rdir = os.path.abspath(E.rev_dir(pd, rev))
-    spec_path = os.path.join(rdir, "design_spec.json")
-    spec_mtime = os.path.getmtime(spec_path) if os.path.isfile(spec_path) else 0.0
-    main_pdf_path = os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf")
-    required_fresh = (
-        main_pdf_path,
-        os.path.join(rdir, "build", "design.ifc"),
-        os.path.join(rdir, "cost", "boq.xlsx"),
+    from . import pipeline_qa_loop
+    params = p or {}
+    exec_mode = str(params.get("execution_mode") or "deterministic")
+    enable_vlm = bool(params.get("enable_vlm", False))
+    cold_sla = bool(params.get("run_cold_sla_check", False))
+    res = pipeline_qa_loop.run_stage10_handover_qa_loop(
+        pd,
+        rev,
+        execution_mode=exec_mode,
+        enable_vlm=enable_vlm,
+        run_cold_sla_check=cold_sla,
+        max_rounds=2,
+        run_role7=True,
     )
-    pdf_too_short = False
-    if os.path.isfile(main_pdf_path):
-        try:
-            import pypdf
-            pdf_too_short = len(pypdf.PdfReader(main_pdf_path).pages) <= 3
-        except Exception:
-            pdf_too_short = False
-    if pdf_too_short or any((not os.path.isfile(fp)) or (spec_mtime > os.path.getmtime(fp)) for fp in required_fresh):
-        E.build_full_bim_package(pd, rev=rev)
-    master_pdf_path = os.path.join(rdir, "drawings", "Ho_So_Tron_Bo_A3.pdf")
-    if (not os.path.isfile(master_pdf_path)) or (spec_mtime > os.path.getmtime(master_pdf_path)):
-        try:
-            from .dossier import master_assembler
-            master_assembler.assemble_master_dossier(
-                pd, rev=rev, rebuild_disciplines=False, parallel=True, run_grader=True
-            )
-        except Exception:
-            pass
-    try:
-        from . import aa_blueprint_drawings
-        aa_blueprint_drawings.export_blueprint_technical_drawings(pd, rev)
-    except Exception:
-        pass
-    if not os.path.isfile(os.path.join(rdir, "documents", "ho_so_xin_phep", "INDEX.md")):
-        FP.step_permit(pd, rev, {}, log)
-    if not os.path.isfile(os.path.join(rdir, "decisions.json")):
-        FP.step_decisions(pd, rev, {}, log)
-    if not os.path.isfile(os.path.join(rdir, "build", "stage_scorecard.json")):
-        E.generate_project_scorecard(pd, rev=rev)
+    log(
+        f"📦 Đã hoàn tất GĐ 10 (Score={res.get('score_100')}/100, Role7={res.get('role7_score')}/100, "
+        f"ZIP={os.path.basename(str(res.get('zip_path') or ''))})"
+    )
+    return {
+        "zip_path": res.get("zip_path"),
+        "files_count": res.get("files_count", 0),
+        "score_100": res.get("score_100"),
+        "verdict": res.get("verdict"),
+        "role7_score": res.get("role7_score"),
+        "role7_status": res.get("role7_status"),
+        "release_ready": res.get("release_ready"),
+        "qa_loop": res.get("qa_loop"),
+    }
+
+
+def package_handover_zip_with_fallback(pd: str, rev: str = "rev1", log=None) -> dict:
+    """Package `Ho_So_Ban_Giao_<rev>_Full.zip`, gracefully including dossier deliverables even if Blender scene.blend is absent."""
+    import zipfile
+
+    _log = log if callable(log) else (lambda _m: None)
+    rdir = os.path.abspath(E.rev_dir(pd, rev))
     try:
         pkg = E.package_handover_zip(pd, rev=rev)
-        log(f"📦 Đã đóng gói hồ sơ bàn giao: {os.path.basename((pkg or {}).get('zip_path') or '')}")
-        return {"zip_path": (pkg or {}).get("zip_path"), "files_count": (pkg or {}).get("files_count")}
+        _log(f"📦 Đã đóng gói hồ sơ bàn giao: {os.path.basename((pkg or {}).get('zip_path') or '')}")
+        return {"zip_path": (pkg or {}).get("zip_path"), "files_count": (pkg or {}).get("files_count", 0)}
     except (FileNotFoundError, RuntimeError):
         # Package clean construction/design deliverables only (no internal JSON/Python/pipeline markdown files)
         zip_path = os.path.join(os.path.abspath(pd), f"Ho_So_Ban_Giao_{rev}_Full.zip")
@@ -215,7 +189,7 @@ def _step_10_handover(pd: str, rev: str, p: dict, log) -> dict:
                 seen_arc.add(arc)
                 seen_realpaths.add(rp)
                 cnt += 1
-        log(f"📦 Đã đóng gói hồ sơ AI Architect ({cnt} tệp): {os.path.basename(zip_path)}")
+        _log(f"📦 Đã đóng gói hồ sơ AI Architect ({cnt} tệp): {os.path.basename(zip_path)}")
         return {"zip_path": zip_path, "files_count": cnt}
 
 

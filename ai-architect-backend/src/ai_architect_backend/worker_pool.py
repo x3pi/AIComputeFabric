@@ -43,6 +43,7 @@ HEAVY_CMDS = frozenset({
     "dossier_run_sovereign_studio",
     "dossier_targeted_refine",
     "dossier_visual_audit",
+    "run_pipeline_qa_loop",
 })
 
 

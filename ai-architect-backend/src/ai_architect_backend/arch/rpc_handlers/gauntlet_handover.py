@@ -509,6 +509,22 @@ def _family_register_custom(args: dict[str, Any], _emit_progress: ProgressFn) ->
     return {"ok": True, "family": rec}
 
 
+def _run_pipeline_qa_loop(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+    from .. import pipeline_qa_loop
+
+    pdir = os.path.abspath(str(args.get("project_dir") or ""))
+    if not pdir or not os.path.isdir(pdir):
+        raise ValueError("Invalid project_dir for run_pipeline_qa_loop")
+    return pipeline_qa_loop.run_full_pipeline_qa(
+        pdir,
+        str(args.get("rev") or "rev1"),
+        dossier_mode=str(args.get("dossier_mode") or "agent_qa"),
+        enable_vlm=bool(args.get("enable_vlm", True)),
+        run_cold_sla_check=bool(args.get("run_cold_sla_check", True)),
+        max_rounds=int(args.get("max_rounds") if args.get("max_rounds") is not None else 2),
+    )
+
+
 HANDLERS = {
     "gauntlet_build_blueprint_4panel": _gauntlet_build_blueprint_4panel,
     "gauntlet_run_photoreal_pass": _gauntlet_run_photoreal_pass,
@@ -533,4 +549,5 @@ HANDLERS = {
     "dossier_targeted_refine": _dossier_targeted_refine,
     "dossier_visual_audit": _dossier_visual_audit,
     "family_register_custom": _family_register_custom,
+    "run_pipeline_qa_loop": _run_pipeline_qa_loop,
 }

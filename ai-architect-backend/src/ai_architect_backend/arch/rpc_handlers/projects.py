@@ -114,7 +114,7 @@ def _sync_all_stages(args: dict[str, Any], emit_progress: ProgressFn) -> dict[st
         chat_edit,
         engine as E,
         interior_pins,
-        mep_clash_fix,
+        pipeline_qa_loop,
         struct_presize,
     )
     from ..cost_vn import estimate_project_cost, export_cost_deliverables
@@ -234,21 +234,10 @@ def _sync_all_stages(args: dict[str, Any], emit_progress: ProgressFn) -> dict[st
     with chat_edit.project_lock(pd, "đồng bộ thiết kế"):
         _write_json(spath, spec)
 
-    _prog(32, "Kiểm tra & cân chỉnh kết cấu cột · dầm · móng TCVN...")
-    a8 = struct_presize.verify_structural_presize(spec)
+    _prog(32, "Kiểm tra & tự cân chỉnh kết cấu cột · dầm · móng TCVN...")
+    struct_res = pipeline_qa_loop.run_stage07_structure_qa_loop(pd, rev, max_rounds=3)
+    spec, spath = E.load_spec(pd, rev)
     rdir = os.path.dirname(os.path.abspath(spath))
-    chk_path = os.path.join(rdir, "build", "structure_check.json")
-    os.makedirs(os.path.dirname(chk_path), exist_ok=True)
-    struct_res = {
-        "gate": a8.get("gate"),
-        "ok": a8.get("ok"),
-        "issues": a8.get("issues") or [],
-        "summary": a8.get("summary"),
-        "structural_presize": spec.get("structural_presize") or {},
-        "overrides": (spec.get("engineering_overrides") or {}).get("structure") or {},
-    }
-    with open(chk_path, "w", encoding="utf-8") as f:
-        json.dump(struct_res, f, ensure_ascii=False, indent=2)
 
     ifc_path = os.path.join(rdir, "build", "design.ifc")
     spec_mtime = os.path.getmtime(spath) if os.path.isfile(spath) else 0.0
@@ -259,8 +248,8 @@ def _sync_all_stages(args: dict[str, Any], emit_progress: ProgressFn) -> dict[st
     _prog(62, "Cập nhật pin nội thất & vị trí đồ rời...")
     pins_res = interior_pins.update_scene_manifest_pins(pd, rev)
 
-    _prog(74, "Kiểm định xung đột MEP (Điện · Nước)...")
-    mep_res = mep_clash_fix.check_mep_clashes(pd, rev, force_detect=True)
+    _prog(74, "Kiểm định & tự xử lý xung đột MEP (Điện · Nước)...")
+    mep_res = pipeline_qa_loop.run_stage08_mep_qa_loop(pd, rev, max_rounds=2)
 
     _prog(86, "Tính toán lại QTO & BOQ chi tiết...")
     pb_path = E.project_pricebook(pd)
