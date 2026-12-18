@@ -33,10 +33,18 @@ def evaluate_tropical_climate(spec: dict, catalog: dict, rules: dict = None) -> 
         or str(spec.get("typology_id") or "") in ("villa", "high_rise_tower")
         or str(spec.get("core_strategy") or "") == "central_highrise_core"
     )
+    bpoly = site.get("buildable_polygon_mm")
+    bpoly_y0 = min((float(p[1]) for p in bpoly), default=0.0) if isinstance(bpoly, list) and bpoly else 0.0
+    bpoly_y1 = max((float(p[1]) for p in bpoly), default=D) if isinstance(bpoly, list) and bpoly else D
+    front_sb = max(float(site.get("front_setback_mm") or 0.0), bpoly_y0)
+    rear_sb = max(float(site.get("rear_setback_mm") or 0.0), max(0.0, D - bpoly_y1))
+    front_light_y1 = max(250.0, front_sb + 260.0)
+    rear_light_y0 = min(D - 1800.0, D - rear_sb - 260.0)
+
     daylight_polys_by_storey = {}
     for st in spec.get("storeys") or []:
         sid = st["id"]
-        zones = [box(-500, -1000, W + 500, 250), box(-500, D - 1800, W + 500, D + 500)]
+        zones = [box(-500, -1000, W + 500, front_light_y1), box(-500, rear_light_y0, W + 500, D + 500)]
         if has_side_gardens:
             zones.extend([box(-1000, -500, 350, D + 500), box(W - 350, -500, W + 1000, D + 500)])
         for sp in spaces:

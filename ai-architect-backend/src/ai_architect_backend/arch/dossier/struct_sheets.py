@@ -1088,7 +1088,12 @@ def _render_kc04_found_plan(c, spec: dict[str, Any], sdet: dict[str, Any], f_reg
     _draw_f1_wall_underlay(c, spec, xform, "F1")
     _draw_oriented_struct_grid_and_dims(c, spec, xform, f_bld, f_reg, placer=placer)
 
-    # Strip wall footing routes (MĐ*)
+    # Reserve bottom dimension band so footing tags stay cleanly above dimension lines
+    placer.register_obstacle(_sk.WORK_X0, plan_bot_y, _sk.WORK_X1, xform["oy"] - 4.0)
+
+    pending_tags: list[tuple[float, float, str, str, float, str, bool]] = []
+
+    # Strip wall footing routes (MĐ*) geometry first
     for mdf in sdet.get("strip_wall_footings") or []:
         c.saveState()
         c.setStrokeColor(colors.HexColor("#B45309"))
@@ -1097,10 +1102,10 @@ def _render_kc04_found_plan(c, spec: dict[str, Any], sdet: dict[str, Any], f_reg
         for seg in mdf.get("segments") or []:
             p1, p2 = xform["pt"](*seg["start_mm"]), xform["pt"](*seg["end_mm"])
             c.line(*p1, *p2)
-            placer.place_tag(c, 0.5 * (p1[0] + p2[0]), 0.5 * (p1[1] + p2[1]), mdf["mark"], f_bld, 5.2, color_hex="#B45309")
+            pending_tags.append((0.5 * (p1[0] + p2[0]), 0.5 * (p1[1] + p2[1]), mdf["mark"], f_bld, 5.2, "#B45309", True))
         c.restoreState()
 
-    # Ground tie beams (DK*) drawn as 2 parallel lines with true b_mm width
+    # Ground tie beams (DK*) drawn as 2 parallel lines with true b_mm width BEFORE footings
     sc = xform["sc"]
     c.saveState()
     c.setStrokeColor(colors.HexColor("#1E3A8A"))
@@ -1116,12 +1121,13 @@ def _render_kc04_found_plan(c, spec: dict[str, Any], sdet: dict[str, Any], f_reg
             c.line(p1[0] + nx, p1[1] + ny, p2[0] + nx, p2[1] + ny)
             c.line(p1[0] - nx, p1[1] - ny, p2[0] - nx, p2[1] - ny)
             if si < 4:
-                placer.place_tag(c, 0.5 * (p1[0] + p2[0]), 0.5 * (p1[1] + p2[1]), f"{dk['mark']}({dk['b_mm']}×{dk['h_mm']})", f_reg, 4.6, color_hex="#1E3A8A")
+                pending_tags.append((0.5 * (p1[0] + p2[0]), 0.5 * (p1[1] + p2[1]), f"{dk['mark']}({dk['b_mm']}×{dk['h_mm']})", f_reg, 4.6, "#1E3A8A", False))
     c.restoreState()
 
-    # Footings at EXACT `rect_mm` + actual column starter position
+    # Footings at EXACT `rect_mm` + actual column starter position; register ALL footing obstacles BEFORE placing any labels
     ft_mark_map = sdet.get("footing_mark_by_id") or {}
     col_by_id = {cl["id"]: cl for cl in (spec.get("columns") or [])}
+    ft_pending_tags: list[tuple[float, float, str, str, float, str, tuple[float, float, float, float]]] = []
     for idx_f, ft in enumerate(spec.get("footings") or [], start=1):
         fx0, fy0, fw, fl, _ = _extract_footing_box_mm(ft)
         px0, py0, pw_p, pl_p = xform["rect"](fx0, fy0, fw, fl)
@@ -1151,9 +1157,25 @@ def _render_kc04_found_plan(c, spec: dict[str, Any], sdet: dict[str, Any], f_reg
         c.rect(cx_p, cy_p, max(3.0, cw_p), max(3.0, cd_p), fill=1, stroke=0)
         c.restoreState()
 
-        placer.register_obstacle(px0, py0, px0 + pw_p, py0 + pl_p)
+        placer.register_obstacle(px0 - 2.0, py0 - 2.0, px0 + pw_p + 2.0, py0 + pl_p + 2.0)
         mk = ft_mark_map.get(ft.get("id", ""), f"M{idx_f}")
-        placer.place_tag(c, cx_p + cw_p * 0.5, cy_p + cd_p * 0.5, f"{mk}({int(fw)}×{int(fl)})", f_bld, 4.9, color_hex="#0F172A")
+        ft_pending_tags.append((cx_p + cw_p * 0.5, cy_p + cd_p * 0.5, f"{mk}({int(fw)}×{int(fl)})", f_bld, 4.9, "#0F172A", (px0, py0, px0 + pw_p, py0 + pl_p)))
+
+    # Draw footing labels first (with prefer_offsets just outside their own footing edge), then tie-beam & strip tags with white halo
+    mid_y_plan = xform["oy"] + xform["draw_h"] * 0.5
+    for ax_p, ay_p, lbl_t, f_nm, f_sz, col_h, (fxp0, fyp0, fxp1, fyp1) in ft_pending_tags:
+        dy_out = (fyp1 - ay_p + 8.0) if ay_p >= mid_y_plan else (fyp0 - ay_p - 16.0)
+        dx_out = fxp1 - ax_p + 6.0
+        prefs = (
+            (-24.0, dy_out),
+            (dx_out, 6.0),
+            (fxp0 - ax_p - 54.0, 6.0),
+            (-24.0, (fyp0 - ay_p - 16.0) if ay_p >= mid_y_plan else (fyp1 - ay_p + 8.0)),
+        )
+        placer.place_tag(c, ax_p, ay_p, lbl_t, f_nm, f_sz, color_hex=col_h, prefer_offsets=prefs, draw_bg=True, draw_leader=True)
+
+    for ax_p, ay_p, lbl_t, f_nm, f_sz, col_h, _is_strip in pending_tags:
+        placer.place_tag(c, ax_p, ay_p, lbl_t, f_nm, f_sz, color_hex=col_h, draw_bg=True, draw_leader=True)
 
     _sk.draw_view_header(c, xform["ox"] + xform["draw_w"] * 0.5, plan_bot_y + 12.0, "MẶT BẰNG ĐỊNH VỊ MÓNG, CỔ CỘT & ĐÀ KIỀNG", "1 : 75", f_bld, f_reg=f_reg)
 

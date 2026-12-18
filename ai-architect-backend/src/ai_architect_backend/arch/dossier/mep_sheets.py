@@ -161,55 +161,137 @@ def _render_me01_03_elec_riser(c, spec: dict[str, Any], f_reg: str, f_bld: str) 
     c.setLineWidth(1.8)
     c.line(bx + 144.0, by + 35.0, riser_x - 36.0, by + 35.0)
 
-    # Vertical shaft lines
-    top_node_y = y_bot + (n_lv - 0.5) * step_y
-    c.setStrokeColor(colors.HexColor("#EA580C"))
-    c.setLineWidth(2.0)
-    c.line(riser_x, by + 52.0, riser_x, top_node_y)
-    c.setStrokeColor(colors.HexColor("#16A34A"))
-    c.setLineWidth(1.2)
-    c.setDash(3, 2)
-    c.line(pe_x, by + 52.0, pe_x, top_node_y)
-    c.setDash()
+    # Vertical shaft lines (drawn for multi-level risers here; single-storey draws its own trunk directly to DB-F1)
+    if n_lv > 1:
+        top_node_y = y_bot + (n_lv - 0.5) * step_y
+        c.setStrokeColor(colors.HexColor("#EA580C"))
+        c.setLineWidth(2.0)
+        c.line(riser_x, by + 52.0, riser_x, top_node_y)
+        c.setStrokeColor(colors.HexColor("#16A34A"))
+        c.setLineWidth(1.2)
+        c.setDash(3, 2)
+        c.line(pe_x, by + 52.0, pe_x, top_node_y)
+        c.setDash()
 
     panel_map = {str(p.get("storey_id") or p.get("panel_id")): p for p in panels}
     riser_rows: list[dict[str, Any]] = []
-    for li, st in enumerate(levels):
-        sid = str(st.get("id") or f"F{li + 1}")
-        ly = y_bot + li * step_y
-        # Storey floor dashed line
+    if n_lv == 1:
+        # Single-storey building: center DB-F1 vertically and fan out real sub-circuits across the upper trunk cleanly
+        st = levels[0]
+        sid = str(st.get("id") or "F1")
+        st_lbl = str(st.get("name_vi") or st.get("name") or sid).upper()
+        p_info = roof_p if st.get("is_roof") else (panel_map.get(sid) or (panels[0] if panels else {}))
+        pid = str(p_info.get("panel_id") or f"DB-{sid}")
+        feeder = str(p_info.get("feeder_cable") or "Cu/XLPE/PVC 2x16+E16")
+        breaker = str(p_info.get("main_breaker") or "MCB 2P-50A")
+        p_kw = float(p_info.get("p_calc_kw") or p_info.get("p_installed_kw") or 4.2)
+
+        ly = by + 92.0
         c.setStrokeColor(colors.HexColor("#CBD5E1"))
         c.setLineWidth(0.6)
         c.setDash(4, 3)
         c.line(bx + 16.0, ly, bx + bw - 16.0, ly)
         c.setDash()
-        st_lbl = str(st.get("name_vi") or st.get("name") or sid).upper()
-        _sk.draw_text(c, bx + 18.0, ly + 4.0, f"{st_lbl} ({sid})", f_bld, 6.2, color_hex=_sk.Palette.INK_MUTED, region="work", clip_rect=b_clip, max_w=125.0, auto_shrink=True)
+        _sk.draw_text(c, bx + 18.0, ly + 4.0, f"{st_lbl} ({sid})", f_bld, 6.2, color_hex=_sk.Palette.INK_MUTED, region="work", clip_rect=b_clip, max_w=135.0, auto_shrink=True)
 
-        p_info = roof_p if st.get("is_roof") else (panel_map.get(sid) or (panels[li] if li < len(panels) else {}))
-        pid = str(p_info.get("panel_id") or f"DB-{sid}")
-        feeder = str(p_info.get("feeder_cable") or ("Cu/XLPE/PVC 2x10+E10" if st.get("is_roof") else "Cu/XLPE/PVC 2x16+E16"))
-        breaker = str(p_info.get("main_breaker") or "MCB 2P-50A")
-        p_kw = float(p_info.get("p_calc_kw") or p_info.get("p_installed_kw") or 4.2)
+        db_y = by + bh * 0.50
+        # Re-draw vertical trunk cleanly up to db_y so riser meets DB-F1 center
+        c.setStrokeColor(colors.HexColor("#EA580C"))
+        c.setLineWidth(2.0)
+        c.line(riser_x, by + 52.0, riser_x, db_y)
+        c.setStrokeColor(colors.HexColor("#16A34A"))
+        c.setLineWidth(1.2)
+        c.setDash(3, 2)
+        c.line(pe_x, by + 52.0, pe_x, db_y)
+        c.setDash()
 
-        db_y = ly + min(34.0, step_y * 0.45)
         c.setFillColor(colors.HexColor("#EFF6FF"))
         c.setStrokeColor(colors.HexColor("#1D4ED8"))
         c.setLineWidth(1.0)
-        c.rect(riser_x + 48.0, db_y - 12.0, 96.0, 24.0, fill=1, stroke=1)
-        _sk.draw_centred_text(c, riser_x + 96.0, db_y + 1.5, pid, f_bld, 6.2, color_hex="#1E3A8A", region="work", clip_rect=b_clip)
-        _sk.draw_centred_text(c, riser_x + 96.0, db_y - 8.5, breaker, f_reg, 5.1, color_hex="#0F172A", region="work", clip_rect=b_clip)
+        c.rect(riser_x - 36.0, db_y - 16.0, 108.0, 32.0, fill=1, stroke=1)
+        _sk.draw_centred_text(c, riser_x + 18.0, db_y + 3.0, pid, f_bld, 6.6, color_hex="#1E3A8A", region="work", clip_rect=b_clip)
+        _sk.draw_centred_text(c, riser_x + 18.0, db_y - 9.0, f"{breaker} · {p_kw:.1f}kW", f_reg, 5.2, color_hex="#0F172A", region="work", clip_rect=b_clip)
+        _sk.draw_text(c, bx + 18.0, 0.5 * (by + 52.0 + db_y), f"Cáp trục: {feeder}", f_reg, 5.4, color_hex="#C2410C", region="work", clip_rect=b_clip, max_w=155.0, auto_shrink=True)
 
-        c.setStrokeColor(colors.HexColor("#EA580C"))
-        c.setLineWidth(1.4)
-        c.line(riser_x, db_y, riser_x + 48.0, db_y)
-        c.setFillColor(colors.HexColor("#EA580C"))
-        c.circle(riser_x, db_y, 2.5, fill=1, stroke=0)
-        _sk.draw_text(
-            c, riser_x + 152.0, db_y - 3.0, f"{feeder} · PVC D32",
-            f_reg, 5.6, color_hex="#0F172A", region="work", clip_rect=b_clip, max_w=175.0, auto_shrink=True,
-        )
+        circuits = list(p_info.get("circuits") or [])[:8]
+        if circuits:
+            bus_x = riser_x + 92.0
+            c.setStrokeColor(colors.HexColor("#1D4ED8"))
+            c.setLineWidth(1.4)
+            c.line(riser_x + 72.0, db_y, bus_x, db_y)
+            cy_lo = by + 96.0
+            cy_hi = by + bh - 44.0
+            c.line(bus_x, cy_lo, bus_x, cy_hi)
+            n_c = len(circuits)
+            c_step = (cy_hi - cy_lo) / max(1, n_c - 1) if n_c > 1 else 0.0
+            for ci, ckt in enumerate(circuits):
+                cy = cy_hi - ci * c_step if n_c > 1 else db_y
+                c.setStrokeColor(colors.HexColor("#2563EB"))
+                c.setLineWidth(0.9)
+                c.line(bus_x, cy, bus_x + 16.0, cy)
+                c.setFillColor(colors.HexColor("#2563EB"))
+                c.circle(bus_x, cy, 2.0, fill=1, stroke=0)
+                c.setFillColor(colors.HexColor("#F8FAFC"))
+                c.setStrokeColor(colors.HexColor("#64748B"))
+                c.setLineWidth(0.6)
+                card_w = (bx + bw - 14.0) - (bus_x + 16.0)
+                c.rect(bus_x + 16.0, cy - 11.0, card_w, 22.0, fill=1, stroke=1)
+                cid_c = str(ckt.get("circuit_id") or f"L{ci + 1}")
+                purp = str(ckt.get("purpose") or "Nhánh phụ tải")
+                brk_c = str(ckt.get("breaker") or "MCB 1P-16A")
+                cab_c = str(ckt.get("cable") or "Cu/PVC 2x2.5")
+                _sk.draw_text(
+                    c, bus_x + 21.0, cy + 1.5, f"{cid_c} · {purp}", f_bld, 5.4,
+                    color_hex="#0F172A", region="work", clip_rect=b_clip, max_w=card_w - 10.0, auto_shrink=True,
+                )
+                _sk.draw_text(
+                    c, bus_x + 21.0, cy - 7.5, f"{brk_c} | {cab_c}", f_reg, 4.9,
+                    color_hex="#475569", region="work", clip_rect=b_clip, max_w=card_w - 10.0, auto_shrink=True,
+                )
         riser_rows.append({"cells": [f"MSB → {pid}", sid, feeder, breaker, f"{p_kw:.2f}"]})
+        for ci, ckt in enumerate(circuits):
+            cid_c = str(ckt.get("circuit_id") or f"L{ci + 1}")
+            cab_c = str(ckt.get("cable") or "Cu/PVC 2x2.5")
+            brk_c = str(ckt.get("breaker") or "MCB 1P-16A")
+            pw_kw = float(ckt.get("power_w") or 0.0) / 1000.0
+            riser_rows.append({"cells": [f"{pid} → {cid_c}", sid, cab_c, brk_c, f"{pw_kw:.2f}"]})
+    else:
+        for li, st in enumerate(levels):
+            sid = str(st.get("id") or f"F{li + 1}")
+            ly = y_bot + li * step_y
+            # Storey floor dashed line
+            c.setStrokeColor(colors.HexColor("#CBD5E1"))
+            c.setLineWidth(0.6)
+            c.setDash(4, 3)
+            c.line(bx + 16.0, ly, bx + bw - 16.0, ly)
+            c.setDash()
+            st_lbl = str(st.get("name_vi") or st.get("name") or sid).upper()
+            _sk.draw_text(c, bx + 18.0, ly + 4.0, f"{st_lbl} ({sid})", f_bld, 6.2, color_hex=_sk.Palette.INK_MUTED, region="work", clip_rect=b_clip, max_w=125.0, auto_shrink=True)
+
+            p_info = roof_p if st.get("is_roof") else (panel_map.get(sid) or (panels[li] if li < len(panels) else {}))
+            pid = str(p_info.get("panel_id") or f"DB-{sid}")
+            feeder = str(p_info.get("feeder_cable") or ("Cu/XLPE/PVC 2x10+E10" if st.get("is_roof") else "Cu/XLPE/PVC 2x16+E16"))
+            breaker = str(p_info.get("main_breaker") or "MCB 2P-50A")
+            p_kw = float(p_info.get("p_calc_kw") or p_info.get("p_installed_kw") or 4.2)
+
+            db_y = ly + min(34.0, step_y * 0.45)
+            c.setFillColor(colors.HexColor("#EFF6FF"))
+            c.setStrokeColor(colors.HexColor("#1D4ED8"))
+            c.setLineWidth(1.0)
+            c.rect(riser_x + 48.0, db_y - 12.0, 96.0, 24.0, fill=1, stroke=1)
+            _sk.draw_centred_text(c, riser_x + 96.0, db_y + 1.5, pid, f_bld, 6.2, color_hex="#1E3A8A", region="work", clip_rect=b_clip)
+            _sk.draw_centred_text(c, riser_x + 96.0, db_y - 8.5, breaker, f_reg, 5.1, color_hex="#0F172A", region="work", clip_rect=b_clip)
+
+            c.setStrokeColor(colors.HexColor("#EA580C"))
+            c.setLineWidth(1.4)
+            c.line(riser_x, db_y, riser_x + 48.0, db_y)
+            c.setFillColor(colors.HexColor("#EA580C"))
+            c.circle(riser_x, db_y, 2.5, fill=1, stroke=0)
+            _sk.draw_text(
+                c, riser_x + 152.0, db_y - 3.0, f"{feeder} · PVC D32",
+                f_reg, 5.6, color_hex="#0F172A", region="work", clip_rect=b_clip, max_w=175.0, auto_shrink=True,
+            )
+            riser_rows.append({"cells": [f"MSB → {pid}", sid, feeder, breaker, f"{p_kw:.2f}"]})
 
     rx = bx + bw + 12.0
     rw = _sk.WORK_X1 - rx
