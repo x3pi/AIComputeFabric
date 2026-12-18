@@ -23,14 +23,14 @@ from .dossier_standard import DISCIPLINE_SPECS
 from .master_assembler import _extract_sheet_code_and_title
 
 KEY_SHEET_KINDS_BY_DISC: dict[str, tuple[str, ...]] = {
-    "KT": ("PLAN_COLOR", "ARCH", "ELEV", "SECTION", "LEGEND_SYMBOLS", "COVER_TOC"),
+    "KT": ("AXON_VIEW", "PLAN_COLOR", "ARCH", "ISO", "ELEV", "SECTION"),
     "KC": ("FOUND_PLAN", "BEAM_DETAIL", "COL_PLAN", "BBS_PAGE", "FLOOR_FRAMING", "SUMMARY_DASHBOARD"),
     "MEP": ("E_RISER", "E_ELV_SCHEMATIC", "P_WC_DETAIL", "E_POWER_PLAN", "P_DRAIN_PLAN", "M_PLAN", "E_COVER"),
     "DT": ("DT_SUMMARY_DASHBOARD", "DT_DETAILED_BOQ", "DT_PRINCIPAL_MATERIALS", "DT_COVER_TOC"),
 }
 
 PREFERRED_CODES_BY_DISC: dict[str, tuple[str, ...]] = {
-    "KT": ("KT-06", "KT-02", "KT-08", "KT-01"),
+    "KT": ("KT-05", "KT-06", "KT-03", "KT-10"),
     "KC": ("KC-04", "KC-01", "KC-10", "KC-00"),
     "MEP": ("ME-01-03", "ME-04-03", "P-06-02", "ME-01-04"),
     "DT": ("DT-01", "DT-02", "DT-03", "DT-00"),
@@ -246,7 +246,7 @@ def _pick_representative_pages(
     if total_pages == 0:
         return []
 
-    pages_meta: list[tuple[int, str, str, str]] = []
+    pages_meta: list[tuple[int, str, str, str, str]] = []
     for idx in range(1, total_pages + 1):
         p_plan = plan_items[idx - 1] if (isinstance(plan_items, list) and idx - 1 < len(plan_items) and isinstance(plan_items[idx - 1], dict)) else {}
         txt = rdr.pages[idx - 1].extract_text() or ""
@@ -254,14 +254,15 @@ def _pick_representative_pages(
         code = str(p_plan.get("code") or ext_code)
         title = str(p_plan.get("title") or ext_title)
         kind = str(p_plan.get("kind") or "")
-        pages_meta.append((idx, code, title, kind))
+        view_name = str(p_plan.get("view_name") or "")
+        pages_meta.append((idx, code, title, kind, view_name))
 
     selected: list[tuple[int, str, str]] = []
     seen_pages: set[int] = set()
 
     if explicit_codes:
         want = {str(c).strip().upper() for c in explicit_codes if str(c).strip()}
-        for idx, code, title, _kind in pages_meta:
+        for idx, code, title, _kind, _vn in pages_meta:
             if code.upper() in want and idx not in seen_pages:
                 seen_pages.add(idx)
                 selected.append((idx, code, title))
@@ -269,16 +270,18 @@ def _pick_representative_pages(
             return selected[: max(1, max_sheets)]
 
     for pref_kind in KEY_SHEET_KINDS_BY_DISC.get(disc, ()):
-        for idx, code, title, kind in pages_meta:
-            if kind == pref_kind and idx not in seen_pages:
-                seen_pages.add(idx)
-                selected.append((idx, code, title))
-                break
+        matches = [(idx, code, title, view_name) for idx, code, title, kind, view_name in pages_meta if kind == pref_kind and idx not in seen_pages]
+        if pref_kind == "AXON_VIEW":
+            matches.sort(key=lambda t: (0 if t[3] == "exploded_storeys" else 1, t[0]))
+        for idx, code, title, _vn in matches:
+            seen_pages.add(idx)
+            selected.append((idx, code, title))
+            break
         if len(selected) >= max_sheets:
             return selected
 
     for pref_code in PREFERRED_CODES_BY_DISC.get(disc, ()):
-        for idx, code, title, _kind in pages_meta:
+        for idx, code, title, _kind, _vn in pages_meta:
             if code.upper() == pref_code.upper() and idx not in seen_pages:
                 seen_pages.add(idx)
                 selected.append((idx, code, title))
@@ -288,7 +291,7 @@ def _pick_representative_pages(
 
     # Fallback: skip page 1 cover if page >= 2 exists
     fallback_order = list(pages_meta[1:]) + list(pages_meta[:1])
-    for idx, code, title, _kind in fallback_order:
+    for idx, code, title, _kind, _vn in fallback_order:
         if idx not in seen_pages:
             seen_pages.add(idx)
             selected.append((idx, code, title))

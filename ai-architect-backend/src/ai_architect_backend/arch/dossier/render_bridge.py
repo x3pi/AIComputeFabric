@@ -493,7 +493,11 @@ def draw_view_in_box(
         explode = 2800.0 if view_name == "exploded_storeys" else 0.0
         mirror = view_name == "persp_45_right"
         sid = view_name.replace("iso_3d_", "") if view_name.startswith("iso_3d_") else None
-        _draw_iso_building(c, spec, bx, by, bw, bh, explode_gap_z=explode, filter_sid=sid, mirror_x=mirror)
+        _draw_iso_building(
+            c, spec, bx, by, bw, bh,
+            explode_gap_z=explode, filter_sid=sid, mirror_x=mirror,
+            view_name=view_name, f_reg=f_reg, f_bld=f_bld,
+        )
 
     c.restoreState()
     return "vector"

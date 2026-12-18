@@ -552,74 +552,41 @@ def _draw_storey_shell(
     c.restoreState()
 
 
-def _draw_iso_building(c, spec: dict[str, Any], bx: float, by: float, bw: float, bh: float, *, explode_gap_z: float = 0.0, filter_sid: str | None = None, mirror_x: bool = False) -> None:
-    site = spec.get("site") or {}
-    W, D = float(site.get("width_mm") or 5200.0), float(site.get("depth_mm") or 16000.0)
-    storeys = sorted(spec.get("storeys") or [], key=lambda s: float(s.get("elevation_mm") or 0.0))
-    if filter_sid:
-        storeys = [s for s in storeys if s.get("id") == filter_sid]
-    z_off_map: dict[str, float] = {}
-    for idx, s in enumerate(storeys):
-        z_off_map[s.get("id", "")] = float(s.get("elevation_mm") or 0.0) + idx * explode_gap_z
-    max_z = max([z_off_map[k] + float(s.get("height_mm") or 3400.0) for k, s in zip(z_off_map.keys(), storeys)] + [4000.0])
-    min_z = min(z_off_map.values() or [0.0])
+def _draw_iso_building(
+    c,
+    spec: dict[str, Any],
+    bx: float,
+    by: float,
+    bw: float,
+    bh: float,
+    *,
+    explode_gap_z: float = 0.0,
+    filter_sid: str | None = None,
+    mirror_x: bool = False,
+    view_name: str | None = None,
+    f_reg: str | None = None,
+    f_bld: str | None = None,
+) -> None:
+    from .arch_iso3d import draw_architectural_axonometric
 
-    def _proj_raw(x: float, y: float, z: float) -> tuple[float, float, float]:
-        xr = (W - x) if mirror_x else x
-        return _iso_project(xr, y, z)
-
-    pts = [(x, y, z) for x in (0.0, W) for y in (0.0, D) for z in (min_z, max_z)]
-    uvs = [_proj_raw(x, y, z) for x, y, z in pts]
-    u0, u1 = min(p[0] for p in uvs), max(p[0] for p in uvs)
-    v0, v1 = min(p[1] for p in uvs), max(p[1] for p in uvs)
-    sc = min((bw - 40.0) / max(1000.0, u1 - u0), (bh - 50.0) / max(1000.0, v1 - v0))
-    cx_b, cy_b = bx + bw * 0.5, by + bh * 0.5
-    cu, cv = 0.5 * (u0 + u1), 0.5 * (v0 + v1)
-
-    def _proj(x: float, y: float, z: float) -> tuple[float, float]:
-        u, v, _ = _proj_raw(x, y, z)
-        return cx_b + (u - cu) * sc, cy_b + (v - cv) * sc
-
-    c.setFillColor(colors.white)
-    c.setStrokeColor(colors.HexColor("#334155"))
-    c.rect(bx, by, bw, bh, fill=1, stroke=1)
-    c.saveState()
-    cp = c.beginPath()
-    cp.rect(bx + 2.0, by + 2.0, bw - 4.0, bh - 4.0)
-    c.clipPath(cp, stroke=0, fill=0)
-    if explode_gap_z > 100.0:
-        c.setStrokeColor(colors.HexColor("#94A3B8"))
-        c.setDash(3, 2)
-        for xc, yc in ((0, 0), (W, 0), (W, D), (0, D)):
-            p0, p1 = _proj(xc, yc, min_z), _proj(xc, yc, max_z)
-            c.line(p0[0], p0[1], p1[0], p1[1])
-        c.setDash()
-    sids = {s.get("id") for s in storeys}
-    for sl in sorted([s for s in (spec.get("slabs") or []) if s.get("storey_id", "") in sids], key=lambda x: z_off_map.get(x.get("storey_id", ""), 0.0)):
-        sid = sl.get("storey_id", "")
-        x0, y0, sw, sd = [float(v) for v in (sl.get("rect_mm") or [0, 0, W, D])]
-        zf = z_off_map.get(sid, 0.0)
-        _draw_iso_box(c, (x0, y0, zf - 120.0), (sw, sd, 120.0), _proj, "#64748B", "#F1F5F9", 0.5)
-
-    def _wall_depth(w_it: dict[str, Any]) -> tuple[float, float]:
-        xm = 0.5 * (w_it["start_mm"][0] + w_it["end_mm"][0])
-        ym = 0.5 * (w_it["start_mm"][1] + w_it["end_mm"][1])
-        if mirror_x:
-            xm = W - xm
-        _, _, d_val = _iso_project(xm, ym, z_off_map.get(w_it.get("storey_id", ""), 0.0))
-        return (z_off_map.get(w_it.get("storey_id", ""), 0.0), d_val)
-
-    for w in sorted([x for x in (spec.get("walls") or []) if x.get("storey_id", "") in sids], key=_wall_depth):
-        sid = w.get("storey_id", "")
-        sx, sy = w["start_mm"][:2]
-        ex, ey = w["end_mm"][:2]
-        thk = float(w.get("thickness_mm") or 200.0)
-        wh = 1600.0 if filter_sid else 2800.0
-        zf = z_off_map.get(sid, 0.0)
-        x0, x1 = min(sx, ex) - thk * 0.5, max(sx, ex) + thk * 0.5
-        y0, y1 = min(sy, ey) - thk * 0.5, max(sy, ey) + thk * 0.5
-        _draw_iso_box(c, (x0, y0, zf), (max(100.0, x1 - x0), max(100.0, y1 - y0), wh), _proj, "#334155", "#FFFFFF", 0.45)
-    c.restoreState()
+    resolved_view = view_name or (
+        "exploded_storeys"
+        if explode_gap_z > 100.0
+        else (f"iso_3d_{filter_sid}" if filter_sid else ("persp_45_right" if mirror_x else "persp_45_left"))
+    )
+    draw_architectural_axonometric(
+        c,
+        spec,
+        bx,
+        by,
+        bw,
+        bh,
+        view_name=resolved_view,
+        filter_sid=filter_sid,
+        mirror_x=mirror_x,
+        f_reg=f_reg,
+        f_bld=f_bld,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1320,8 +1287,8 @@ def _render_storey_thematic_sheet(
     kind = sheet_item["kind"]
 
     if kind == "ISO":
-        _rb.draw_view_in_box(c, spec, f"iso_3d_{sid}", _sk.WORK_X0, _sk.WORK_Y0 + 18.0, _sk.WORK_W, _sk.WORK_H - 22.0, f_reg, f_bld, rev_dir=rev_dir)
-        _sk.draw_view_header(c, _sk.WORK_X0 + _sk.WORK_W * 0.5, _sk.WORK_Y0 + 28.0, sheet_item["title"], "Trục đo 3D", f_bld, f_reg=f_reg)
+        _rb.draw_view_in_box(c, spec, f"iso_3d_{sid}", _sk.WORK_X0, _sk.WORK_Y0 + 38.0, _sk.WORK_W, _sk.WORK_H - 42.0, f_reg, f_bld, rev_dir=rev_dir)
+        _sk.draw_view_header(c, _sk.WORK_X0 + _sk.WORK_W * 0.5, _sk.WORK_Y0 + 24.0, sheet_item["title"], "Trục đo 3D", f_bld, f_reg=f_reg)
         return
 
     site = spec.get("site") or {}

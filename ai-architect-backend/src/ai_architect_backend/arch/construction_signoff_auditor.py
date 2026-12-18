@@ -1033,13 +1033,25 @@ def autofix_handover_blockers(
 
     if had_vis_audit:
         try:
+            vis_json_p = os.path.join(rdir, "drawings", "dossier_visual_audit.json")
+            vis_mtime = os.path.getmtime(vis_json_p) if os.path.isfile(vis_json_p) else 0.0
+            pdf_paths = (
+                os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Kien_Truc_A3.pdf"),
+                os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Ket_Cau_A3.pdf"),
+                os.path.join(rdir, "drawings", "Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf"),
+                os.path.join(rdir, "cost", "Ho_So_Du_Toan_A3.pdf"),
+            )
+            newest_pdf_mtime = max((os.path.getmtime(fp) for fp in pdf_paths if os.path.isfile(fp)), default=0.0)
+            vis_doc = _load_json(vis_json_p, {}) or {}
+            preserve_existing_vlm = bool(vis_doc.get("vlm_used")) and vis_mtime >= newest_pdf_mtime
+
             from .dossier import dossier_benchmark_grader
 
             dossier_benchmark_grader.grade_dossier_package(
                 pdir,
                 rev,
                 run_cold_sla_check=False,
-                run_visual_critic=True,
+                run_visual_critic=not preserve_existing_vlm,
                 enable_vlm=False,
                 write_reports=True,
             )

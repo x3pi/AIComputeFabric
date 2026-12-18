@@ -11,10 +11,10 @@ _SIN30 = 0.5
 
 
 def _iso_project(x: float, y: float, z: float) -> tuple[float, float, float]:
-    """Return `(u, v, depth)` where +depth is closer to camera."""
+    """Return `(u, v, depth)` where larger `depth` is closer to the front-top camera."""
     u = (x - y) * _COS30
     v = (x + y) * _SIN30 + z
-    depth = x + y - z * 0.25
+    depth = -(x + y) + z * 0.5
     return u, v, depth
 
 
@@ -40,6 +40,15 @@ def _system_style(system_name: str, mode: str) -> tuple[str, float] | None:
     return None
 
 
+def _shade_hex(fill_hex: str, factor: float) -> colors.Color:
+    base = colors.HexColor(fill_hex)
+    return colors.Color(
+        max(0.0, min(1.0, float(base.red) * factor)),
+        max(0.0, min(1.0, float(base.green) * factor)),
+        max(0.0, min(1.0, float(base.blue) * factor)),
+    )
+
+
 def _draw_iso_box(c, p0: tuple[float, float, float], size: tuple[float, float, float], proj_fn, stroke_hex: str, fill_hex: str, lw: float = 0.65) -> None:
     x0, y0, z0 = p0
     dx, dy, dz = size
@@ -53,16 +62,28 @@ def _draw_iso_box(c, p0: tuple[float, float, float], size: tuple[float, float, f
         "t11": proj_fn(x0 + dx, y0 + dy, z0 + dz),
         "t01": proj_fn(x0, y0 + dy, z0 + dz),
     }
+
+    def _is_front(face: tuple[str, str, str, str]) -> bool:
+        a, b, d = pts[face[0]], pts[face[1]], pts[face[2]]
+        cross = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0])
+        return cross > 1e-6
+
+    # Outward CCW quads in right-handed (X, Y, Z): draw vertical side faces first, top face last
+    faces_with_shade = (
+        (("b00", "b10", "t10", "t00"), 0.88),  # -Y front
+        (("b01", "t01", "t11", "b11"), 0.84),  # +Y back
+        (("b00", "t00", "t01", "b01"), 0.94),  # -X left
+        (("b10", "b11", "t11", "t10"), 0.92),  # +X right
+        (("b00", "b01", "b11", "b10"), 0.78),  # -Z bottom
+        (("t00", "t10", "t11", "t01"), 1.00),  # +Z top
+    )
     c.saveState()
     c.setStrokeColor(colors.HexColor(stroke_hex))
-    c.setFillColor(colors.HexColor(fill_hex))
     c.setLineWidth(lw)
-    for face in (
-        ("t00", "t10", "t11", "t01"),
-        ("b00", "b10", "t10", "t00"),
-        ("b10", "b11", "t11", "t10"),
-        ("b00", "b01", "t01", "t00"),
-    ):
+    for face, shade in faces_with_shade:
+        if not _is_front(face):
+            continue
+        c.setFillColor(_shade_hex(fill_hex, shade))
         p = c.beginPath()
         p.moveTo(pts[face[0]][0], pts[face[0]][1])
         for k in face[1:]:

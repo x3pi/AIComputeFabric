@@ -251,6 +251,60 @@ class TestArchDossierSheets(unittest.TestCase):
             c.showPage()
             c.save()
 
+    def test_arch_iso3d_exploded_zero_overlap_and_typology_generalization(self):
+        import json
+
+        from reportlab.pdfgen import canvas as pdf_canvas
+
+        from ai_architect_backend.arch.dossier import arch_iso3d, sheet_kit as _sk
+        from ai_architect_backend.arch.dossier.master_assembler import _render_single_direct_pdf
+        from ai_architect_backend.arch.mep_drawings.iso3d_vector import _iso_project
+        from ai_architect_backend.arch.nl_planner import compile_building_program_to_spec
+
+        # 1. Verify _iso_project painter's depth sign (near/high > far/low)
+        _, _, d_near_high = _iso_project(200.0, 200.0, 3000.0)
+        _, _, d_far_low = _iso_project(5000.0, 14000.0, 0.0)
+        self.assertGreater(d_near_high, d_far_low)
+
+        # 2. Verify exploded 3D across 1F, 2F, and 3F typologies produces strictly increasing Z spacing & zero ledger errors
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf_out = os.path.join(tmp, "iso3d_multi.pdf")
+            c = pdf_canvas.Canvas(pdf_out, pagesize=_sk.A3_LANDSCAPE)
+            led = _sk.attach_ledger(c)
+            for idx_t, (tag, prog) in enumerate((
+                ("t1_garden", {"name": "Nha Vuon 1F", "width_m": 12.0, "depth_m": 10.0, "floors": 1, "roof_type": "nhat", "bedrooms": 3}),
+                ("t2_townhouse", {"name": "Nha Pho 2F", "width_m": 5.0, "depth_m": 15.5, "floors": 2, "roof_type": "flat", "bedrooms": 3}),
+                ("t3_villa", {"name": "Biet Thu 3F", "width_m": 9.0, "depth_m": 16.0, "floors": 3, "roof_type": "thai", "bedrooms": 4}),
+            )):
+                sp = compile_building_program_to_spec(prog, project_id=tag)
+                led.set_page_code(f"ISO-{idx_t}")
+                res = arch_iso3d.draw_architectural_axonometric(
+                    c, sp, _sk.WORK_X0, _sk.WORK_Y0 + 38.0, _sk.WORK_W, _sk.WORK_H - 42.0,
+                    view_name="exploded_storeys", f_reg="Helvetica", f_bld="Helvetica-Bold",
+                )
+                self.assertTrue(res["ok"])
+                self.assertGreaterEqual(len(res["storeys"]), 2)
+                self.assertGreater(res["prism_count"], 10)
+                zd = res["z_draws"]
+                for k in range(1, len(zd)):
+                    self.assertGreater(zd[k] - zd[k - 1], 4500.0, f"{tag} exploded storeys too close: {zd}")
+                c.showPage()
+            c.save()
+
+            # 3. Verify KT-03/04/05/11 render cleanly via single-sheet direct PDF with 0 overlaps & 0 overflows
+            pdir = os.path.join(tmp, "proj_2f")
+            rdir = os.path.join(pdir, "revisions", "rev1")
+            os.makedirs(os.path.join(rdir, "drawings"), exist_ok=True)
+            sp2 = compile_building_program_to_spec({"name": "Nha Pho 2F", "width_m": 5.0, "depth_m": 15.5, "floors": 2, "roof_type": "flat", "bedrooms": 3}, project_id="P2F")
+            with open(os.path.join(rdir, "design_spec.json"), "w", encoding="utf-8") as f:
+                json.dump(sp2, f, ensure_ascii=False)
+            for code in ("KT-03", "KT-04", "KT-05", "KT-11"):
+                sr = _render_single_direct_pdf(pdir, "rev1", code, os.path.join(tmp, f"{code}.pdf"))
+                la = sr.get("ledger_audit") or {}
+                self.assertTrue(la.get("ok"), f"{code} ledger failed: {la}")
+                self.assertEqual(la.get("overlap_count"), 0, f"{code} overlaps: {la.get('overlaps')}")
+                self.assertEqual(la.get("overflow_count"), 0, f"{code} overflows: {la.get('overflows')}")
+
 
 if __name__ == "__main__":
     unittest.main()
