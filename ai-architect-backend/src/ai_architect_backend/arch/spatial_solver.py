@@ -345,58 +345,178 @@ def _rotated_size_mm(w_mm: float, d_mm: float, rot_deg: int) -> tuple[float, flo
 
 
 def _fixture_footprint_poly(fx: dict[str, Any], cat_items: dict[str, Any] | None = None) -> Polygon:
-    bb = bim_families.fixture_bbox_mm(fx, cat_items)
-    px, py = float(fx["pos_mm"][0]), float(fx["pos_mm"][1])
-    rot = int(round(float(fx.get("rot_deg", 0) or 0))) % 360
-    rad = math.radians(rot)
-    ca, sa = math.cos(rad), math.sin(rad)
-    hw, hd = bb[0] * 0.5, bb[1] * 0.5
-    pts = [(px + ca * u * hw - sa * v * hd, py + sa * u * hw + ca * v * hd) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    return Polygon(pts)
+    """TRUE 3D mesh footprint polygon matching `blender_interior.py`."""
+    return Polygon(bim_families.fixture_world_footprint_pts_mm(fx, cat_items))
 
 
 def _door_exclusion_zones_for_storey(spec: dict[str, Any], storey_id: str) -> list[Polygon]:
-    walls = {w["id"]: w for w in (spec.get("walls") or []) if w.get("id")}
-    zones: list[Polygon] = []
-    for op in spec.get("openings") or []:
-        if op.get("storey_id") != storey_id or str(op.get("kind") or "").lower() != "door":
-            continue
-        w = walls.get(op.get("host_wall_id"))
-        if not w:
-            continue
-        (ax, ay), (bx, by) = w["start_mm"][:2], w["end_mm"][:2]
-        L = math.hypot(bx - ax, by - ay) or 1.0
-        ux, uy = (bx - ax) / L, (by - ay) / L
-        off = float(op.get("offset_mm") or 0)
-        dw = float(op.get("width_mm") or 900)
-        sku_d = load_catalog().get("items", {}).get(str(op.get("sku") or ""), {})
-        leaf_w = float(sku_d.get("swing_leaf_width_mm") if sku_d.get("swing_leaf_width_mm") is not None else dw)
-        if leaf_w <= 0:
-            # Sliding door needs 550mm approach zone on both sides
-            pts = [
-                (ax + ux * off - uy * (-500), ay + uy * off + ux * (-500)),
-                (ax + ux * (off + dw) - uy * (-500), ay + uy * (off + dw) + ux * (-500)),
-                (ax + ux * (off + dw) - uy * 500, ay + uy * (off + dw) + ux * 500),
-                (ax + ux * off - uy * 500, ay + uy * off + ux * 500),
-            ]
-            zones.append(Polygon(pts))
-        else:
-            # Swing zone + approach band
-            hx = ax + ux * (off + leaf_w * 0.5)
-            hy = ay + uy * (off + leaf_w * 0.5)
-            nx, ny = (-uy, ux) if op.get("swing_dir", "in_pos") == "in_pos" else (uy, -ux)
-            cx = hx + nx * (leaf_w * 0.5)
-            cy = hy + ny * (leaf_w * 0.5)
-            zones.append(Point(cx, cy).buffer(max(450.0, leaf_w * 0.52)))
-            # Narrow threshold buffer inside/outside leaf
-            pts = [
-                (ax + ux * off - uy * (-380), ay + uy * off + ux * (-380)),
-                (ax + ux * (off + dw) - uy * (-380), ay + uy * (off + dw) + ux * (-380)),
-                (ax + ux * (off + dw) - uy * 380, ay + uy * (off + dw) + ux * 380),
-                (ax + ux * off - uy * 380, ay + uy * off + ux * 380),
-            ]
-            zones.append(Polygon(pts))
-    return zones
+    """Exact inward door swing + threshold clearance zones matching `design_sanity_auditor._openings_on_storey`."""
+    from . import design_sanity_auditor as _dsa
+    cat_items = load_catalog().get("items") or {}
+    return [
+        op["sector"]
+        for op in _dsa._openings_on_storey(spec, storey_id, cat_items)
+        if op["is_door"] and op["sector"] is not None and not op["sector"].is_empty
+    ]
+
+
+def find_clash_free_pose_in_room(
+    spec: dict[str, Any],
+    storey_id: str,
+    space_id: str,
+    sku_candidates: list[str],
+    *,
+    placed_polys: list[tuple[Polygon, float]] | None = None,
+    wall_prefs: list[str] | None = None,
+    allow_free: bool = False,
+    free_rots: list[int] | None = None,
+    min_aisle_mm: float = 500.0,
+    wall_margin_mm: float = 20.0,
+    prefer_xy: tuple[float, float] | None = None,
+    block_low_windows: bool = False,
+    grid_step_mm: float = 200.0,
+) -> dict[str, Any]:
+    """General Shapely solver placing the largest SKU that fits strictly inside a room with zero door/furniture clashes.
+
+    Uses TRUE 3D local mesh bounds from `bim_families.fixture_local_mesh_bounds_mm` and CCW `rot_deg_for_back_wall`.
+    """
+    cat_items = load_catalog().get("items") or {}
+    sp = next((s for s in (spec.get("spaces") or []) if isinstance(s, dict) and s.get("id") == space_id), None)
+    if not sp or not sp.get("rect_mm"):
+        return {"ok": False}
+    storeys = {s["id"]: s for s in (spec.get("storeys") or []) if isinstance(s, dict) and s.get("id")}
+    z_fl = int(float((storeys.get(storey_id) or {}).get("elevation_mm") or 0))
+    rx, ry, rw, rd = (float(v) for v in sp["rect_mm"][:4])
+    rx1, ry1 = rx + rw, ry + rd
+    room_box = box(rx - 10.0, ry - 10.0, rx1 + 10.0, ry1 + 10.0)
+    wall_ops = _cardinal_wall_openings_for_room(spec, sp)
+    door_zones = [z for z in _door_exclusion_zones_for_storey(spec, storey_id) if z.intersects(room_box)]
+    door_union = unary_union(door_zones).buffer(35.0) if door_zones else None
+    placed = list(placed_polys or [])
+    walls_order = list(wall_prefs or ("west", "east", "north", "south"))
+    rots_free = list(free_rots if free_rots is not None else (0, 90, 180, 270))
+
+    def _pose_poly(sku_c: str, px: float, py: float, rot: int) -> Polygon:
+        return Polygon(bim_families.fixture_world_footprint_pts_mm({"sku": sku_c, "pos_mm": [px, py, z_fl], "rot_deg": rot}, cat_items))
+
+    def _check_pose(poly: Polygon, back_seg: LineString | None, side: str | None) -> tuple[bool, float]:
+        if poly.difference(room_box).area > 1000.0:
+            return False, -1e9
+        if door_union is not None and poly.intersection(door_union).area > 100.0:
+            return False, -1e9
+        min_d_existing = 3000.0
+        for p_ex, req_gap in placed:
+            if poly.intersection(p_ex).area > 500.0:
+                return False, -1e9
+            eff_gap = max(float(min_aisle_mm), float(req_gap)) if req_gap >= 0 else 0.0
+            if eff_gap > 0.0:
+                d_ex = poly.distance(p_ex)
+                if d_ex < eff_gap:
+                    return False, -1e9
+                min_d_existing = min(min_d_existing, d_ex)
+        if back_seg is not None and side is not None:
+            for op in wall_ops.get(side) or []:
+                if op["seg"].buffer(140.0).intersects(back_seg):
+                    if op["kind"] == "door":
+                        return False, -1e9
+                    if block_low_windows and op["sill_mm"] < 1100.0:
+                        return False, -1e9
+        return True, min_d_existing
+
+    def _score_pose(px: float, py: float, side_rank: int, door_dist: float, min_d_ex: float) -> float:
+        pref_pen = math.hypot(px - prefer_xy[0], py - prefer_xy[1]) * 0.55 if prefer_xy else 0.0
+        return -side_rank * 900.0 + min(door_dist, 1800.0) * 0.12 + min(min_d_ex, 1600.0) * 0.05 - pref_pen
+
+    for sku in sku_candidates:
+        lx0, ly0, lx1, ly1 = bim_families.fixture_local_mesh_bounds_mm({"sku": sku}, cat_items)
+        _bx0, by0 = bim_families.fixture_back_local_vec(sku)
+        # Depth from pos to back edge and front edge
+        d_back = (ly1 if by0 > 0 else -ly0)
+        d_front = (-ly0 if by0 > 0 else ly1)
+        span_x = lx1 - lx0
+        span_y = ly1 - ly0
+        best: tuple[float, dict[str, Any]] | None = None
+
+        # Wall-anchored candidates
+        if wall_prefs is not None or not allow_free:
+            for s_idx, side in enumerate(walls_order):
+                rot = bim_families.rot_deg_for_back_wall(sku, side)
+                rad = math.radians(rot)
+                ca, sa = math.cos(rad), math.sin(rad)
+                # Compute world-extent offsets relative to local origin (0, 0)
+                wpts0 = [(ca * u - sa * v, sa * u + ca * v) for u, v in ((lx0, ly0), (lx1, ly0), (lx1, ly1), (lx0, ly1))]
+                wx0_r, wx1_r = min(p[0] for p in wpts0), max(p[0] for p in wpts0)
+                wy0_r, wy1_r = min(p[1] for p in wpts0), max(p[1] for p in wpts0)
+                if side in ("west", "east"):
+                    px = (rx + wall_margin_mm - wx0_r) if side == "west" else (rx1 - wall_margin_mm - wx1_r)
+                    lo_y = ry + 35.0 - wy0_r
+                    hi_y = ry1 - 35.0 - wy1_r
+                    if hi_y < lo_y - 1.0:
+                        continue
+                    ys = [0.5 * (lo_y + hi_y)] if hi_y <= lo_y else [lo_y + i * grid_step_mm for i in range(int((hi_y - lo_y) // grid_step_mm) + 1)] + [hi_y, 0.5 * (lo_y + hi_y)]
+                    if prefer_xy and lo_y <= prefer_xy[1] <= hi_y:
+                        ys.append(prefer_xy[1])
+                    bx_w = (rx + 10.0) if side == "west" else (rx1 - 10.0)
+                    for py in ys:
+                        poly = _pose_poly(sku, px, py, rot)
+                        bseg = LineString([(bx_w, py + wy0_r + 60.0), (bx_w, py + wy1_r - 60.0)])
+                        ok, min_d_ex = _check_pose(poly, bseg, side)
+                        if ok:
+                            dd = door_union.distance(poly) if door_union is not None else 2000.0
+                            sc = _score_pose(px, py, s_idx, dd, min_d_ex)
+                            if best is None or sc > best[0]:
+                                best = (sc, {"ok": True, "sku": sku, "pos_mm": [round(px), round(py), z_fl], "rot_deg": rot, "wall_side": side, "poly": poly})
+                else:
+                    py = (ry + wall_margin_mm - wy0_r) if side == "south" else (ry1 - wall_margin_mm - wy1_r)
+                    lo_x = rx + 35.0 - wx0_r
+                    hi_x = rx1 - 35.0 - wx1_r
+                    if hi_x < lo_x - 1.0:
+                        continue
+                    xs = [0.5 * (lo_x + hi_x)] if hi_x <= lo_x else [lo_x + i * grid_step_mm for i in range(int((hi_x - lo_x) // grid_step_mm) + 1)] + [hi_x, 0.5 * (lo_x + hi_x)]
+                    if prefer_xy and lo_x <= prefer_xy[0] <= hi_x:
+                        xs.append(prefer_xy[0])
+                    by_w = (ry + 10.0) if side == "south" else (ry1 - 10.0)
+                    for px in xs:
+                        poly = _pose_poly(sku, px, py, rot)
+                        bseg = LineString([(px + wx0_r + 60.0, by_w), (px + wx1_r - 60.0, by_w)])
+                        ok, min_d_ex = _check_pose(poly, bseg, side)
+                        if ok:
+                            dd = door_union.distance(poly) if door_union is not None else 2000.0
+                            sc = _score_pose(px, py, s_idx, dd, min_d_ex)
+                            if best is None or sc > best[0]:
+                                best = (sc, {"ok": True, "sku": sku, "pos_mm": [round(px), round(py), z_fl], "rot_deg": rot, "wall_side": side, "poly": poly})
+
+        # Freestanding interior grid candidates
+        if allow_free and best is None:
+            for r_idx, rot in enumerate(rots_free):
+                rad = math.radians(rot)
+                ca, sa = math.cos(rad), math.sin(rad)
+                wpts0 = [(ca * u - sa * v, sa * u + ca * v) for u, v in ((lx0, ly0), (lx1, ly0), (lx1, ly1), (lx0, ly1))]
+                wx0_r, wx1_r = min(p[0] for p in wpts0), max(p[0] for p in wpts0)
+                wy0_r, wy1_r = min(p[1] for p in wpts0), max(p[1] for p in wpts0)
+                lo_x, hi_x = rx + wall_margin_mm - wx0_r, rx1 - wall_margin_mm - wx1_r
+                lo_y, hi_y = ry + wall_margin_mm - wy0_r, ry1 - wall_margin_mm - wy1_r
+                if hi_x < lo_x - 1.0 or hi_y < lo_y - 1.0:
+                    continue
+                xs = [0.5 * (lo_x + hi_x)] if hi_x <= lo_x else [lo_x + i * grid_step_mm for i in range(int((hi_x - lo_x) // grid_step_mm) + 1)] + [hi_x, 0.5 * (lo_x + hi_x)]
+                ys = [0.5 * (lo_y + hi_y)] if hi_y <= lo_y else [lo_y + i * grid_step_mm for i in range(int((hi_y - lo_y) // grid_step_mm) + 1)] + [hi_y, 0.5 * (lo_y + hi_y)]
+                if prefer_xy:
+                    if lo_x <= prefer_xy[0] <= hi_x:
+                        xs.append(prefer_xy[0])
+                    if lo_y <= prefer_xy[1] <= hi_y:
+                        ys.append(prefer_xy[1])
+                for px in xs:
+                    for py in ys:
+                        poly = _pose_poly(sku, px, py, rot)
+                        ok, min_d_ex = _check_pose(poly, None, None)
+                        if ok:
+                            dd = door_union.distance(poly) if door_union is not None else 2000.0
+                            sc = _score_pose(px, py, r_idx, dd, min_d_ex)
+                            if best is None or sc > best[0]:
+                                best = (sc, {"ok": True, "sku": sku, "pos_mm": [round(px), round(py), z_fl], "rot_deg": rot, "wall_side": None, "poly": poly})
+        if best is not None:
+            return best[1]
+    return {"ok": False}
 
 
 def _solid_wall_sides(spec: dict[str, Any], sp: dict[str, Any]) -> dict[str, bool]:
@@ -881,7 +1001,7 @@ def solve_room_furniture_layout(
             id_prefix=id_prefix,
         )
 
-    # Habitable & service rooms
+    # Habitable & service rooms — unified TRUE 3D solver via `find_clash_free_pose_in_room`
     default_skus = requested_skus
     if not default_skus:
         if kind in ("bedroom", "master"):
@@ -897,90 +1017,65 @@ def solve_room_furniture_layout(
         else:
             default_skus = ["FURN-TEA-LOWTABLE-6SEAT"]
 
-    for idx_s, req_sku in enumerate(default_skus, start=1):
+    # Map `_solid_wall_sides` ('top'=south, 'bottom'=north, 'left'=west, 'right'=east) -> cardinal prefs
+    _side_map = (("west", "left"), ("east", "right"), ("north", "bottom"), ("south", "top"))
+    solid_wall_prefs = [c for c, k in _side_map if solid_sides.get(k)] + [c for c, k in _side_map if not solid_sides.get(k)]
+
+    placed_3d: list[tuple[Polygon, float]] = []
+    for st_obj in spec.get("stairs") or []:
+        if st_obj.get("storey_id") == storey_id and st_obj.get("rect_mm"):
+            sx, sy, sw, sd = (float(v) for v in st_obj["rect_mm"][:4])
+            placed_3d.append((box(sx, sy, sx + sw, sy + sd), 0.0))
+
+    # Place back-mounted items first (beds, cabinets, wardrobes, TV consoles, altars) before freestanding tables/chairs
+    ordered_skus = sorted(
+        list(enumerate(default_skus, start=1)),
+        key=lambda t: (0 if bim_families.get_family(t[1], cat_items).get("wall_mount") == "back" and "ISLAND" not in str(t[1]).upper() and "SOFA" not in str(t[1]).upper() else 1, t[0]),
+    )
+    for idx_s, req_sku in ordered_skus:
         candidates = _step_down_candidates(req_sku)
-        placed_this = False
-        for cand_sku in candidates:
-            fam = bim_families.get_family(cand_sku, cat_items)
-            w0, d0, _ = fam["bbox_mm"]
-            wall_mount = fam.get("wall_mount") == "back"
-            sub = fam.get("subtype")
-            pose_cands: list[tuple[float, float, float, int]] = []
-            cx_mid, cy_mid = rx + rw * 0.5, ry + rd * 0.5
-            pad = 120.0
-            side_clear = 450.0 if sub in ("bed", "bed_single") else pad
-
-            # Generate candidate poses (solid-wall aligned + centered fallback)
-            for rot in (0, 90, 180, 270):
-                ew, ed = _rotated_size_mm(w0, d0, rot)
-                if ew > rw - 160 or ed > rd - 160:
-                    continue
-                if wall_mount:
-                    # Wall-hugging candidates along each solid edge using canonical back-wall rotation
-                    edge_specs = [
-                        ("top", rot == bim_families.rot_deg_for_back_wall(cand_sku, "south"), cx_mid, ry + ed * 0.5 + pad, 2.5 if solid_sides["top"] else 0.3),
-                        ("bottom", rot == bim_families.rot_deg_for_back_wall(cand_sku, "north"), cx_mid, ry + rd - ed * 0.5 - pad, 2.5 if solid_sides["bottom"] else 0.3),
-                        ("left", rot == bim_families.rot_deg_for_back_wall(cand_sku, "west"), rx + ew * 0.5 + pad, cy_mid, 2.5 if solid_sides["left"] else 0.3),
-                        ("right", rot == bim_families.rot_deg_for_back_wall(cand_sku, "east"), rx + rw - ew * 0.5 - pad, cy_mid, 2.5 if solid_sides["right"] else 0.3),
-                    ]
-                    for _ename, orient_ok, ex_c, ey_c, s_score in edge_specs:
-                        if not orient_ok:
-                            continue
-                        # Also probe shifted positions along that wall if center hits door/existing furniture
-                        shifts = [0.0, -rw * 0.22, rw * 0.22, -rd * 0.22, rd * 0.22]
-                        for sh in shifts:
-                            px_t = ex_c + (sh if _ename in ("top", "bottom") else 0.0)
-                            py_t = ey_c + (sh if _ename in ("left", "right") else 0.0)
-                            px_t = max(rx + ew * 0.5 + 80.0, min(rx + rw - ew * 0.5 - 80.0, px_t))
-                            py_t = max(ry + ed * 0.5 + 80.0, min(ry + rd - ed * 0.5 - 80.0, py_t))
-                            # Extra clearance bonus if both left/right of a bed have walkable corridor
-                            walk_bonus = 0.0
-                            if sub in ("bed", "bed_single"):
-                                side_gap_x = min(px_t - ew * 0.5 - rx, rx + rw - (px_t + ew * 0.5))
-                                side_gap_y = min(py_t - ed * 0.5 - ry, ry + rd - (py_t + ed * 0.5))
-                                if (_ename in ("top", "bottom") and side_gap_x >= side_clear) or (
-                                    _ename in ("left", "right") and side_gap_y >= side_clear
-                                ):
-                                    walk_bonus = 1.5
-                            pose_cands.append((s_score + walk_bonus - abs(sh) * 1e-4, px_t, py_t, rot))
-                else:
-                    # Free-standing (dining tables, tea lounge, workstation)
-                    for fy_f in (0.5, 0.35, 0.65):
-                        for fx_f in (0.5, 0.35, 0.65):
-                            px_t = max(rx + ew * 0.5 + pad, min(rx + rw - ew * 0.5 - pad, rx + rw * fx_f))
-                            py_t = max(ry + ed * 0.5 + pad, min(ry + rd - ed * 0.5 - pad, ry + rd * fy_f))
-                            center_bonus = 2.0 - abs(fx_f - 0.5) - abs(fy_f - 0.5)
-                            pose_cands.append((center_bonus, px_t, py_t, rot))
-
-            pose_cands.sort(key=lambda t: t[0], reverse=True)
-            _cat_item_c = cat_items.get(cand_sku) or {}
-            _chair_fn = None
-            if _cat_item_c.get("seating"):
-                from .arch_checks import _chair_polys as _ac_chair_polys
-                def _chair_fn(_cx: float, _cy: float, _rot: int, _ci=_cat_item_c, _sk=cand_sku):
-                    return _ac_chair_polys({"pos_mm": [_cx, _cy, z_fl], "rot_deg": _rot, "sku": _sk}, _ci)
-            for _, px_t, py_t, rot in pose_cands:
-                if _is_valid_pose(px_t, py_t, w0, d0, rot, chair_polys_fn=_chair_fn):
-                    suf = f"{fam['subtype'].upper()[:4]}{idx_s}"
-                    fx = _make_fx(suf, cand_sku, px_t, py_t, rot)
-                    placed.append(fx)
-                    placed_polys.append(_fixture_footprint_poly(fx, cat_items))
-                    # Reserve front working aisle for back-mounted kitchen/wardrobe so subsequent furniture never blocks access
-                    _su_p = str(cand_sku or "").upper()
-                    if (sub == "kitchen" and "ISLAND" not in _su_p) or sub == "wardrobe":
-                        (_bx_p, _by_p), (fx_up, fy_up) = bim_families.fixture_world_back_front_vecs(cand_sku, rot)
-                        d_aisle = 780.0 if sub == "kitchen" else 560.0
-                        w_aisle = min(float(w0), 1500.0 if sub == "kitchen" else 1200.0)
-                        fcx = px_t + fx_up * (float(d0) * 0.5)
-                        fcy = py_t + fy_up * (float(d0) * 0.5)
-                        placed_aisle_polys.append(_oriented_access_poly(fcx, fcy, fx_up, fy_up, d_aisle, w_aisle))
-                    placed_this = True
-                    if cand_sku != req_sku:
-                        warnings.append(f"[{storey_id}] {space_id}: tự động hạ cỡ `{req_sku}` -> `{cand_sku}` để không lấn tường.")
-                    break
-            if placed_this:
-                break
-        if not placed_this:
+        fam_r = bim_families.get_family(req_sku, cat_items)
+        sub_r = str(fam_r.get("subtype") or "")
+        su_r = str(req_sku or "").upper()
+        wall_mount = fam_r.get("wall_mount") == "back" and "ISLAND" not in su_r and "SOFA" not in su_r and "ARMCHAIR" not in su_r
+        if sub_r == "kitchen" and "ISLAND" not in su_r:
+            aisle_req = 800.0
+        elif "ISLAND" in su_r:
+            aisle_req = 780.0
+        elif sub_r == "wardrobe":
+            aisle_req = 620.0
+        elif sub_r in ("bed", "bed_single"):
+            aisle_req = 600.0
+        elif sub_r == "tv_console":
+            aisle_req = 0.0
+        else:
+            aisle_req = 500.0
+        # For TV/sofa viewing pairs, relax spacing from TV console only
+        res_p = find_clash_free_pose_in_room(
+            spec,
+            storey_id,
+            space_id,
+            candidates,
+            placed_polys=placed_3d,
+            wall_prefs=solid_wall_prefs if wall_mount else [],
+            allow_free=not wall_mount,
+            min_aisle_mm=aisle_req,
+            wall_margin_mm=20.0 if wall_mount else 120.0,
+            block_low_windows=(sub_r == "wardrobe"),
+            grid_step_mm=180.0,
+        )
+        if res_p.get("ok"):
+            cand_sku = str(res_p["sku"])
+            fam_c = bim_families.get_family(cand_sku, cat_items)
+            suf = f"{fam_c['subtype'].upper()[:4]}{idx_s}"
+            fx = _make_fx(suf, cand_sku, float(res_p["pos_mm"][0]), float(res_p["pos_mm"][1]), int(res_p["rot_deg"]))
+            placed.append(fx)
+            # Reserve working aisle gap required by S7 (`FURNITURE_CRAMPED_AISLE`) and S2 (`front_approach`)
+            reserved_gap = 780.0 if (sub_r == "kitchen" and "ISLAND" not in su_r) else (680.0 if "ISLAND" in su_r else (580.0 if sub_r == "wardrobe" else (0.0 if sub_r == "tv_console" else 480.0)))
+            placed_3d.append((res_p["poly"], reserved_gap))
+            if cand_sku != req_sku:
+                warnings.append(f"[{storey_id}] {space_id}: tự động hạ cỡ `{req_sku}` -> `{cand_sku}` để không lấn tường.")
+        else:
             warnings.append(f"[{storey_id}] {space_id}: bỏ qua `{req_sku}` vì không đủ diện tích/khoảng mở cửa.")
 
     return {"ok": True, "fixtures": placed, "warnings": warnings}
@@ -1139,7 +1234,14 @@ def validate_spatial_layout(
 
     def _merge_sanity(target_spec: dict[str, Any], gate_dict: dict[str, list[dict[str, Any]]]) -> None:
         ds = design_sanity_auditor.audit_design_sanity(target_spec, auto_repair=False)
-        for gname in ("S1_wall_anchor", "S2_front_approach_clearance", "S3_door_to_fixture_reachability", "S5_no_dead_voids"):
+        for gname in (
+            "S1_wall_anchor",
+            "S2_front_approach_clearance",
+            "S3_door_to_fixture_reachability",
+            "S4_door_swing_clear",
+            "S5_no_dead_voids",
+            "S7_fixture_overlap_containment",
+        ):
             lst = gate_dict.setdefault(gname, [])
             for iss in (ds.get("byGate") or {}).get(gname) or []:
                 lst.append({**iss, "message": iss.get("message_vi", "")})

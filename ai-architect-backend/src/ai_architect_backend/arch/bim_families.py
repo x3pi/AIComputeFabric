@@ -540,6 +540,103 @@ def fixture_bbox_mm(fx: dict[str, Any], cat_items: dict[str, Any] | None = None)
     return list(fam["bbox_mm"])
 
 
+# Canonical TRUE 3D local mesh footprints `(lx0, ly0, lx1, ly1)` in mm matching
+# `blender_interior.build_bespoke_fixture_3d` (includes nightstands, chairs, stools,
+# coffee tables, armrests, and countertop overhangs — Single Source of Truth for collisions).
+_SKU_LOCAL_MESH_BOUNDS_MM: dict[str, tuple[float, float, float, float]] = {
+    "FURN-BED-DOUBLE-1800": (-1520.0, -1020.0, 1520.0, 1110.0),
+    "FURN-BED-KING-2000": (-1620.0, -1060.0, 1620.0, 1140.0),
+    "FURN-BED-QUEEN-1600": (-1240.0, -1000.0, 1240.0, 1080.0),
+    "FURN-BED-SINGLE-1200": (-860.0, -1000.0, 860.0, 1060.0),
+    "FURN-SOFA-LIVING-SET": (-1390.0, -590.0, 1430.0, 1380.0),
+    "FURN-LOBBY-LOUNGE-SET": (-1150.0, -560.0, 1150.0, 1180.0),
+    "KIT-ISLAND-WATERFALL-2200": (-1120.0, -460.0, 1120.0, 840.0),
+    "KIT-HOME-CABINET-2800": (-1420.0, -330.0, 1420.0, 340.0),
+    "FURN-DINING-TABLE-4SEAT": (-620.0, -760.0, 620.0, 760.0),
+    "FURN-DINING-TABLE-6SEAT": (-825.0, -800.0, 825.0, 800.0),
+    "FURN-DINING-TABLE-8SEAT": (-1100.0, -830.0, 1100.0, 830.0),
+    "FURN-WARDROBE-GLASS-2400": (-1200.0, -290.0, 1200.0, 330.0),
+    "FURN-WARDROBE-1600": (-800.0, -290.0, 800.0, 330.0),
+    "FURN-TV-WALL-CONSOLE-2800": (-1320.0, -220.0, 1320.0, 230.0),
+    "FURN-ARMCHAIR-LOUNGE": (-420.0, -390.0, 420.0, 380.0),
+    "FURN-TEA-LOWTABLE-6SEAT": (-780.0, -860.0, 780.0, 860.0),
+    "FURN-ALTAR-HERITAGE-1760": (-950.0, -420.0, 950.0, 420.0),
+}
+
+_LOCAL_MESH_SUBSTRING_KEYS: tuple[tuple[str, str], ...] = (
+    ("BED-KING", "FURN-BED-KING-2000"),
+    ("BED-DOUBLE", "FURN-BED-DOUBLE-1800"),
+    ("BED-QUEEN", "FURN-BED-QUEEN-1600"),
+    ("BED-SINGLE", "FURN-BED-SINGLE-1200"),
+    ("SOFA-LIVING", "FURN-SOFA-LIVING-SET"),
+    ("LOBBY-LOUNGE", "FURN-LOBBY-LOUNGE-SET"),
+    ("ISLAND-WATERFALL", "KIT-ISLAND-WATERFALL-2200"),
+    ("KIT-HOME-CABINET", "KIT-HOME-CABINET-2800"),
+    ("DINING-TABLE-8SEAT", "FURN-DINING-TABLE-8SEAT"),
+    ("DINING-TABLE-6SEAT", "FURN-DINING-TABLE-6SEAT"),
+    ("DINING-TABLE-4SEAT", "FURN-DINING-TABLE-4SEAT"),
+    ("WARDROBE-GLASS", "FURN-WARDROBE-GLASS-2400"),
+    ("WARDROBE-1600", "FURN-WARDROBE-1600"),
+    ("TV-WALL-CONSOLE", "FURN-TV-WALL-CONSOLE-2800"),
+    ("ARMCHAIR-LOUNGE", "FURN-ARMCHAIR-LOUNGE"),
+    ("TEA-LOWTABLE", "FURN-TEA-LOWTABLE-6SEAT"),
+    ("ALTAR-HERITAGE", "FURN-ALTAR-HERITAGE-1760"),
+)
+
+
+def fixture_local_mesh_bounds_mm(
+    fx: dict[str, Any],
+    cat_items: dict[str, Any] | None = None,
+) -> tuple[float, float, float, float]:
+    """Return exact local `(lx0, ly0, lx1, ly1)` mm bounds matching the real 3D mesh."""
+    su = str(fx.get("sku") or "").strip().upper()
+    if su in _SKU_LOCAL_MESH_BOUNDS_MM:
+        return _SKU_LOCAL_MESH_BOUNDS_MM[su]
+    for tok, ref_sku in _LOCAL_MESH_SUBSTRING_KEYS:
+        if tok in su:
+            return _SKU_LOCAL_MESH_BOUNDS_MM[ref_sku]
+    bb = fixture_bbox_mm(fx, cat_items)
+    hw, hd = float(bb[0]) * 0.5, float(bb[1]) * 0.5
+    return (-hw, -hd, hw, hd)
+
+
+def fixture_world_footprint_pts_mm(
+    fx: dict[str, Any],
+    cat_items: dict[str, Any] | None = None,
+    *,
+    pad_mm: float = 0.0,
+) -> list[tuple[float, float]]:
+    """Return the 4 world-XY corners of the TRUE 3D mesh footprint rotated CCW by `rot_deg`."""
+    lx0, ly0, lx1, ly1 = fixture_local_mesh_bounds_mm(fx, cat_items)
+    lx0 -= float(pad_mm)
+    ly0 -= float(pad_mm)
+    lx1 += float(pad_mm)
+    ly1 += float(pad_mm)
+    px, py = float(fx["pos_mm"][0]), float(fx["pos_mm"][1])
+    rad = math.radians(float(fx.get("rot_deg") or 0.0))
+    ca, sa = math.cos(rad), math.sin(rad)
+    return [
+        (px + ca * u - sa * v, py + sa * u + ca * v)
+        for u, v in ((lx0, ly0), (lx1, ly0), (lx1, ly1), (lx0, ly1))
+    ]
+
+
+def fixture_world_back_center_mm(
+    fx: dict[str, Any],
+    cat_items: dict[str, Any] | None = None,
+) -> tuple[float, float]:
+    """Return exact world-XY center of the real back wall-mount edge of the 3D mesh."""
+    su = str(fx.get("sku") or "")
+    lx0, ly0, lx1, ly1 = fixture_local_mesh_bounds_mm(fx, cat_items)
+    _bx0, by0 = fixture_back_local_vec(su)
+    l_cx = 0.5 * (lx0 + lx1)
+    l_by = ly1 if by0 > 0 else ly0
+    px, py = float(fx["pos_mm"][0]), float(fx["pos_mm"][1])
+    rad = math.radians(float(fx.get("rot_deg") or 0.0))
+    ca, sa = math.cos(rad), math.sin(rad)
+    return (px + ca * l_cx - sa * l_by, py + sa * l_cx + ca * l_by)
+
+
 def fixture_back_local_vec(sku: str) -> tuple[float, float]:
     """Canonical local `(lx, ly)` unit vector pointing toward the fixture's wall-mount back face.
 

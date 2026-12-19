@@ -2114,6 +2114,116 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
     spatial_solver.validate_spatial_layout(spec, auto_repair=True)
     for _fx in spec.get("fixtures") or []:
         bim_families.enrich_fixture_metadata(_fx, _cat_items)
+    optimize_door_swings(spec)
+    return spec
+
+
+def optimize_door_swings(spec: dict) -> dict:
+    """Resolve explicit inward `swing_dir` and corner-hugging clash-free `hinge_side` for every hinged door."""
+    from shapely.geometry import Point as _Pt, Polygon as _Poly, box as _box
+    from .design_sanity_auditor import _door_sector_poly, _resolve_inward_swing_dir
+
+    cat_items = load_catalog().get("items") or {}
+    out_kinds = {"courtyard", "balcony", "terrace", "frontyard", "yard", "porch"}
+
+    def _sector_for(op_d: dict, w: dict, indoor_rects: list, hinge_side: str) -> _Poly | None:
+        (ax, ay), (bx, by) = [float(v) for v in w["start_mm"][:2]], [float(v) for v in w["end_mm"][:2]]
+        wl = math.hypot(bx - ax, by - ay) or 1.0
+        ux, uy = (bx - ax) / wl, (by - ay) / wl
+        off = float(op_d.get("offset_mm") or 0.0)
+        dw = float(op_d.get("width_mm") or 800.0)
+        sku = str(op_d.get("sku") or "")
+        sku_d = cat_items.get(sku) or {}
+        leaf_w = float(sku_d.get("swing_leaf_width_mm") if sku_d.get("swing_leaf_width_mm") is not None else dw)
+        if leaf_w <= 120.0 or "SLIDE" in sku.upper() or dw > 1600.0:
+            return None
+        p1 = (ax + ux * off, ay + uy * off)
+        p2 = (ax + ux * (off + dw), ay + uy * (off + dw))
+        sw_base = _resolve_inward_swing_dir(p1, p2, ux, uy, op_d, indoor_rects)
+        if hinge_side == "end":
+            hx, hy, dux, duy = p2[0], p2[1], -ux, -uy
+            sw = "in_neg" if sw_base == "in_pos" else "in_pos"
+        else:
+            hx, hy, dux, duy = p1[0], p1[1], ux, uy
+            sw = sw_base
+        nx, ny = (-duy, dux) if sw == "in_pos" else (duy, -dux)
+        return _door_sector_poly(hx, hy, dux, duy, nx, ny, leaf_w)
+
+    for st in spec.get("storeys") or []:
+        sid = str(st.get("id") or "")
+        if st.get("is_roof") or sid.upper() == "ROOF":
+            continue
+        walls = {str(w["id"]): w for w in (spec.get("walls") or []) if isinstance(w, dict) and w.get("id") and w.get("storey_id") == sid}
+        indoor_spaces = [
+            s for s in (spec.get("spaces") or [])
+            if isinstance(s, dict) and s.get("storey_id") == sid and s.get("rect_mm") and str(s.get("kind") or "").lower() not in out_kinds
+        ]
+        indoor_rects = [
+            _box(float(s["rect_mm"][0]) - 20.0, float(s["rect_mm"][1]) - 20.0, float(s["rect_mm"][0]) + float(s["rect_mm"][2]) + 20.0, float(s["rect_mm"][1]) + float(s["rect_mm"][3]) + 20.0)
+            for s in indoor_spaces
+        ]
+        stair_boxes = [
+            _box(float(sr["rect_mm"][0]), float(sr["rect_mm"][1]), float(sr["rect_mm"][0]) + float(sr["rect_mm"][2]), float(sr["rect_mm"][1]) + float(sr["rect_mm"][3]))
+            for sr in (spec.get("stairs") or [])
+            if sr.get("storey_id") == sid and sr.get("rect_mm")
+        ]
+        doors = [op for op in (spec.get("openings") or []) if isinstance(op, dict) and op.get("storey_id") == sid and str(op.get("kind") or "").lower() == "door" and op.get("host_wall_id") in walls]
+        # 1. Explicit inward `swing_dir` for all doors missing one
+        for op in doors:
+            w = walls[op["host_wall_id"]]
+            (ax, ay), (bx, by) = [float(v) for v in w["start_mm"][:2]], [float(v) for v in w["end_mm"][:2]]
+            wl = math.hypot(bx - ax, by - ay) or 1.0
+            ux, uy = (bx - ax) / wl, (by - ay) / wl
+            off = float(op.get("offset_mm") or 0.0)
+            dw = float(op.get("width_mm") or 800.0)
+            p1 = (ax + ux * off, ay + uy * off)
+            p2 = (ax + ux * (off + dw), ay + uy * (off + dw))
+            if str(op.get("swing_dir") or "").lower() not in ("in_pos", "in_neg"):
+                op["swing_dir"] = _resolve_inward_swing_dir(p1, p2, ux, uy, op, indoor_rects)
+
+        # 2. Pick corner-hugging & clash-free `hinge_side` (`start`|`end`) for each single hinged door
+        locked_sectors: list[_Poly] = []
+        for op in doors:
+            w = walls[op["host_wall_id"]]
+            sku = str(op.get("sku") or "")
+            sku_d = cat_items.get(sku) or {}
+            dw = float(op.get("width_mm") or 800.0)
+            leaf_w = float(sku_d.get("swing_leaf_width_mm") if sku_d.get("swing_leaf_width_mm") is not None else dw)
+            if leaf_w <= 120.0 or "SLIDE" in sku.upper() or dw > 1600.0:
+                continue
+            (ax, ay), (bx, by) = [float(v) for v in w["start_mm"][:2]], [float(v) for v in w["end_mm"][:2]]
+            wl = math.hypot(bx - ax, by - ay) or 1.0
+            ux, uy = (bx - ax) / wl, (by - ay) / wl
+            off = float(op.get("offset_mm") or 0.0)
+            p1 = (ax + ux * off, ay + uy * off)
+            p2 = (ax + ux * (off + dw), ay + uy * (off + dw))
+            sw_base = str(op.get("swing_dir") or "in_pos")
+            nx_in, ny_in = (-uy, ux) if sw_base == "in_pos" else (uy, -ux)
+            probe_pt = _Pt(0.5 * (p1[0] + p2[0]) + nx_in * 450.0, 0.5 * (p1[1] + p2[1]) + ny_in * 450.0)
+            host_sp = next((s for s, rb in zip(indoor_spaces, indoor_rects) if rb.contains(probe_pt)), None)
+
+            def _score_hinge(hs: str) -> tuple[float, float, float]:
+                sec = _sector_for(op, w, indoor_rects, hs)
+                if sec is None:
+                    return (0.0, 0.0, 0.0)
+                st_hit = sum(sec.intersection(sb).area for sb in stair_boxes)
+                dr_hit = sum(sec.intersection(ls).area for ls in locked_sectors)
+                # Prefer hinging closer to the nearest perpendicular wall of the host room (corner-hugging!)
+                hx, hy = p2 if hs == "end" else p1
+                wall_dist = 9999.0
+                if host_sp is not None:
+                    rx, ry, rw, rd = [float(v) for v in host_sp["rect_mm"][:4]]
+                    if abs(ux) >= abs(uy):
+                        wall_dist = min(abs(hx - rx), abs(hx - (rx + rw)))
+                    else:
+                        wall_dist = min(abs(hy - ry), abs(hy - (ry + rd)))
+                return (-st_hit, -dr_hit, -wall_dist)
+
+            best_hs = max(("start", "end"), key=_score_hinge)
+            op["hinge_side"] = best_hs
+            best_sec = _sector_for(op, w, indoor_rects, best_hs)
+            if best_sec is not None:
+                locked_sectors.append(best_sec)
     return spec
 
 

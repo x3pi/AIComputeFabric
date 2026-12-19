@@ -213,6 +213,9 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
     cam_candidates = {"living": None, "elderly_bed": None, "kitchen": None, "altar_tea": None}
     office_cams = {"office_floor": None, "lobby": None, "meeting": None}
 
+    from . import nl_planner as _nlp_sw, spatial_solver as _ss_room
+    _nlp_sw.optimize_door_swings(spec)
+
     for sp in spec.get("spaces") or []:
         sid = sp["storey_id"]
         st = storeys_map.get(sid)
@@ -496,28 +499,41 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
         if is_altar_or_tea:
             # Place Ancestral Altar against the most solid interior/side wall without windows/doors (`west`, `east`, or `north`)
             cand_walls = sorted(
-                ("north", "east", "west"),
+                ("north", "east", "west", "south"),
                 key=lambda en: (len(edges[en]["doors"]) * 10 + len(edges[en]["windows"]) * 5, -edges[en]["len"]),
             )
-            aw = cand_walls[0]
+            alt_res = _ss_room.find_clash_free_pose_in_room(
+                spec, sid, sp_id, ["FURN-ALTAR-HERITAGE-1750"],
+                placed_polys=[], wall_prefs=cand_walls, min_aisle_mm=0.0, wall_margin_mm=25.0,
+                prefer_xy=(cx, cy), block_low_windows=False, grid_step_mm=150.0,
+            )
+            if not alt_res.get("ok"):
+                continue
+            ax, ay, arot = float(alt_res["pos_mm"][0]), float(alt_res["pos_mm"][1]), int(alt_res["rot_deg"])
+            aw = str(alt_res.get("wall_side") or cand_walls[0])
+            _add_fx(f"FX-{sp_id}-ALTAR", sid, sp_id, alt_res["sku"], [ax, ay, z_fl], rot_deg=arot)
             if aw == "north":
-                ax, ay, arot = cx, ry + rd - 460.0, 180
-                fw_min, fw_max = [cx - 1450.0, ry + rd - 95.0, z_fl], [cx + 1450.0, ry + rd - 10.0, z_ceil - cove_drop]
-                tx, ty = cx, max(ry + 1250.0, cy - 350.0)
-                cam_loc, cam_tgt = [rx + 650.0, ry + 650.0, z_fl + 1420.0], [cx, ry + rd - 500.0, z_fl + 1250.0]
+                fw_min, fw_max = [max(rx + 20.0, ax - 1450.0), ry + rd - 95.0, z_fl], [min(rx + rw - 20.0, ax + 1450.0), ry + rd - 10.0, z_ceil - cove_drop]
+                cam_loc, cam_tgt = [rx + 650.0, ry + 650.0, z_fl + 1420.0], [ax, ry + rd - 500.0, z_fl + 1250.0]
             elif aw == "east":
-                ax, ay, arot = rx + rw - 460.0, cy, 90
-                fw_min, fw_max = [rx + rw - 95.0, cy - 1450.0, z_fl], [rx + rw - 10.0, cy + 1450.0, z_ceil - cove_drop]
-                tx, ty = max(rx + 1350.0, cx - 500.0), cy
-                cam_loc, cam_tgt = [rx + 650.0, ry + 650.0, z_fl + 1420.0], [rx + rw - 450.0, cy, z_fl + 1250.0]
+                fw_min, fw_max = [rx + rw - 95.0, max(ry + 20.0, ay - 1450.0), z_fl], [rx + rw - 10.0, min(ry + rd - 20.0, ay + 1450.0), z_ceil - cove_drop]
+                cam_loc, cam_tgt = [rx + 650.0, ry + 650.0, z_fl + 1420.0], [rx + rw - 450.0, ay, z_fl + 1250.0]
+            elif aw == "south":
+                fw_min, fw_max = [max(rx + 20.0, ax - 1450.0), ry + 10.0, z_fl], [min(rx + rw - 20.0, ax + 1450.0), ry + 95.0, z_ceil - cove_drop]
+                cam_loc, cam_tgt = [rx + 650.0, ry + rd - 650.0, z_fl + 1420.0], [ax, ry + 500.0, z_fl + 1250.0]
             else:
-                ax, ay, arot = rx + 460.0, cy, -90
-                fw_min, fw_max = [rx + 10.0, cy - 1450.0, z_fl], [rx + 95.0, cy + 1450.0, z_ceil - cove_drop]
-                tx, ty = min(rx + rw - 1350.0, cx + 500.0), cy
-                cam_loc, cam_tgt = [rx + rw - 650.0, ry + 650.0, z_fl + 1420.0], [rx + 450.0, cy, z_fl + 1250.0]
-
-            _add_fx(f"FX-{sp_id}-ALTAR", sid, sp_id, "FURN-ALTAR-HERITAGE-1750", [ax, ay, z_fl], rot_deg=arot)
-            _add_fx(f"FX-{sp_id}-TEA", sid, sp_id, "FURN-TEA-LOWTABLE-6SEAT", [tx, ty, z_fl], rot_deg=0 if rw >= rd else 90)
+                fw_min, fw_max = [rx + 10.0, max(ry + 20.0, ay - 1450.0), z_fl], [rx + 95.0, min(ry + rd - 20.0, ay + 1450.0), z_ceil - cove_drop]
+                cam_loc, cam_tgt = [rx + rw - 650.0, ry + 650.0, z_fl + 1420.0], [rx + 450.0, ay, z_fl + 1250.0]
+            tea_res = _ss_room.find_clash_free_pose_in_room(
+                spec, sid, sp_id, ["FURN-TEA-LOWTABLE-6SEAT"],
+                placed_polys=[(alt_res["poly"], 550.0)], allow_free=True,
+                free_rots=[0, 90] if rw >= rd else [90, 0],
+                min_aisle_mm=550.0, wall_margin_mm=80.0, prefer_xy=(cx, cy), grid_step_mm=200.0,
+            )
+            tx, ty = cx, cy
+            if tea_res.get("ok"):
+                tx, ty = float(tea_res["pos_mm"][0]), float(tea_res["pos_mm"][1])
+                _add_fx(f"FX-{sp_id}-TEA", sid, sp_id, tea_res["sku"], [tx, ty, z_fl], rot_deg=int(tea_res["rot_deg"]))
             fw_m2 = round(2.9 * ((z_ceil - cove_drop - z_fl) / 1000.0), 2)
             _add_ie(
                 f"INT-{sp_id}-ALTARWALL", sid, sp_id, "feature_wall_panel", "IfcCovering",
@@ -530,7 +546,8 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
                 f"INT-{sp_id}-RUG", sid, sp_id, "area_rug", "IfcCovering",
                 f"Chiếu cói / Thảm dệt tự nhiên khu thưởng trà ({sp_name})",
                 "INT_WOVEN_AREA_RUG_M2", 4.8, "m2",
-                [tx - 1200.0, ty - 1000.0, z_fl + 2.0], [tx + 1200.0, ty + 1000.0, z_fl + 14.0],
+                [max(rx + 80.0, tx - 1200.0), max(ry + 80.0, ty - 1000.0), z_fl + 2.0],
+                [min(rx + rw - 80.0, tx + 1200.0), min(ry + rd - 80.0, ty + 1000.0), z_fl + 14.0],
                 ["Thảm sợi đay/cói tự nhiên êm chân, đế chống trượt an toàn"],
             )
             if cam_candidates["altar_tea"] is None:
@@ -544,93 +561,122 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
                 }
             continue
 
-        # 3B. GRAND LIVING LOUNGE (`living`)
+        # 3B. GRAND LIVING LOUNGE (`living`) — solved deterministically via TRUE 3D Shapely clash-free solver
         if kind == "living":
-            # Choose solid side wall (`west` or `east`) for the Feature Bookmatched Stone + Fluted Timber TV Wall,
-            # and place the L-Sofa + Rug + Coffee Table facing the TV wall while opening onto the South garden glass!
-            # Note on `_local_to_world` convention: local `-Y` is furniture back, local `+Y` is furniture front:
-            #   rot_deg = -90 -> back at West (-X), front facing East (+X)
-            #   rot_deg = +90 -> back at East (+X), front facing West (-X)
-            tv_on_west = (len(edges["west"]["doors"]) + len(edges["west"]["windows"])) <= (len(edges["east"]["doors"]) + len(edges["east"]["windows"]))
+            tv_wall_order = sorted(
+                ("west", "east", "north", "south"),
+                key=lambda en: (len(edges[en]["doors"]) * 12 + len(edges[en]["windows"]) * 6, 0 if en in ("west", "east") else 1),
+            )
             panel_span = min(4400.0, rd - 900.0)
             panel_h = (z_ceil - cove_drop) - z_fl
             fw_m2 = round((panel_span / 1000.0) * (panel_h / 1000.0), 2)
-            if tv_on_west:
-                tv_x, tv_y, tv_rot = rx + 260.0, cy, -90
-                fw_min, fw_max = [rx + 15.0, cy - panel_span * 0.5, z_fl], [rx + 95.0, cy + panel_span * 0.5, z_ceil - cove_drop]
-                sofa_x, sofa_y, sofa_rot = min(rx + rw - 1050.0, rx + 4150.0), cy + 120.0, 90
-                # Place TV & sofa clear of wide front entry door when room width is compact (e.g. 4.6m townhouse)
-                if rw < 5600.0:
-                    sofa_x = rx + rw - 920.0
-                    sofa_y = min(ry + rd - 1380.0, cy + 280.0)
-                    tv_y = sofa_y
-                arm_x, arm_y, arm_rot = (sofa_x - 1650.0, max(ry + 900.0, sofa_y - 1650.0), 22)
-                if rw < 5800.0 or rd < 3400.0:
-                    arm_x = None
-                plant_xy = [rx + 580.0, max(ry + 680.0, cy - panel_span * 0.5 - 320.0)]
-                # Wide lounge on East half if W >= 9.5m: Reading / Tea Lounge by East garden window!
-                if rw >= 9500.0:
-                    _add_fx(f"FX-{sp_id}-EAST-TEA", sid, sp_id, "FURN-TEA-LOWTABLE-6SEAT", [rx + rw - 2400.0, cy, z_fl], rot_deg=90)
-                cam_loc = [min(rx + rw - 900.0, sofa_x + 1950.0), max(ry + 650.0, cy - 1750.0), z_fl + 1440.0]
-                cam_tgt = [rx + 420.0, cy + 120.0, z_fl + 1120.0]
-            else:
-                tv_x, tv_y, tv_rot = rx + rw - 260.0, cy, 90
-                fw_min, fw_max = [rx + rw - 95.0, cy - panel_span * 0.5, z_fl], [rx + rw - 15.0, cy + panel_span * 0.5, z_ceil - cove_drop]
-                sofa_x, sofa_y, sofa_rot = max(rx + 1050.0, rx + rw - 4150.0), cy + 120.0, -90
-                if rw < 5600.0:
-                    sofa_x = rx + 920.0
-                    sofa_y = min(ry + rd - 1380.0, cy + 280.0)
-                    tv_y = sofa_y
-                arm_x, arm_y, arm_rot = (sofa_x + 1650.0, max(ry + 900.0, sofa_y - 1650.0), -22)
-                if rw < 5800.0 or rd < 3400.0:
-                    arm_x = None
-                plant_xy = [rx + rw - 580.0, max(ry + 680.0, cy - panel_span * 0.5 - 320.0)]
-                cam_loc = [max(rx + 900.0, sofa_x - 1950.0), max(ry + 650.0, cy - 1750.0), z_fl + 1440.0]
-                cam_tgt = [rx + rw - 420.0, cy + 120.0, z_fl + 1120.0]
+            placed_lv: list = []
 
-            # Keep TV console clear of any West/East wall door swing and sofa clear of any North/South door swing
-            _tv_side_doors = edges["west"]["doors"] if tv_on_west else edges["east"]["doors"]
-            for _dx, _dy, _dw, _dop in _tv_side_doors:
-                if abs(tv_y - _dy) < (1400.0 + _dw * 0.5 + 150.0):
-                    tv_y = max(ry + 1480.0, min(ry + rd - 1480.0, _dy + (1650.0 if _dy < cy else -1650.0)))
-            _add_fx(f"FX-{sp_id}-TVWALL", sid, sp_id, "FURN-TV-WALL-CONSOLE-2800", [tv_x, tv_y, z_fl], rot_deg=tv_rot)
-            _add_fx(f"FX-{sp_id}-SOFA", sid, sp_id, "FURN-SOFA-LIVING-SET", [sofa_x, sofa_y, z_fl], rot_deg=sofa_rot)
-            # Only place loose armchair if completely clear of sofa & all room doors (exact Shapely swing check)
-            if arm_x is not None:
-                from shapely.geometry import box as _sh_box
-                from .spatial_solver import _door_exclusion_zones_for_storey as _dz_fn
-                _all_doors_lv = [d for ed in edges.values() for d in ed["doors"]]
-                _arm_poly = _sh_box(arm_x - 460.0, arm_y - 460.0, arm_x + 460.0, arm_y + 460.0)
-                _arm_door_clear = all(
-                    _arm_poly.intersection(_dz).area <= 15_000.0
-                    for _dz in _dz_fn(spec, sid)
+            tv_res = _ss_room.find_clash_free_pose_in_room(
+                spec, sid, sp_id, ["FURN-TV-WALL-CONSOLE-2800"],
+                placed_polys=placed_lv, wall_prefs=tv_wall_order, min_aisle_mm=0.0,
+                wall_margin_mm=20.0, prefer_xy=(rx + 260.0 if tv_wall_order[0] == "west" else cx, cy),
+                grid_step_mm=150.0,
+            )
+            tv_on_west = True
+            tv_x, tv_y, tv_rot = rx + 260.0, cy, -90
+            if tv_res.get("ok"):
+                tv_x, tv_y, tv_rot = float(tv_res["pos_mm"][0]), float(tv_res["pos_mm"][1]), int(tv_res["rot_deg"])
+                tv_side = str(tv_res.get("wall_side") or "west")
+                tv_on_west = tv_side == "west"
+                _add_fx(f"FX-{sp_id}-TVWALL", sid, sp_id, tv_res["sku"], [tv_x, tv_y, z_fl], rot_deg=tv_rot)
+                placed_lv.append((tv_res["poly"], 0.0))  # viewing pair may sit freely at distance
+            else:
+                tv_side = tv_wall_order[0]
+                tv_on_west = tv_side == "west"
+
+            # Ideal sofa position facing TV wall across viewing zone (2.2–3.8m), strictly clear of ALL door arcs
+            if tv_side == "west":
+                sofa_pref = (min(rx + rw - 1100.0, rx + 4150.0), tv_y)
+                sofa_rots = [90, 180, 0, 270]
+            elif tv_side == "east":
+                sofa_pref = (max(rx + 1100.0, rx + rw - 4150.0), tv_y)
+                sofa_rots = [270, 180, 0, 90]
+            elif tv_side == "north":
+                sofa_pref = (tv_x, max(ry + 1100.0, ry + rd - 3200.0))
+                sofa_rots = [180, 90, 270, 0]
+            else:
+                sofa_pref = (tv_x, min(ry + rd - 1100.0, ry + 3200.0))
+                sofa_rots = [0, 90, 270, 180]
+
+            sofa_res = _ss_room.find_clash_free_pose_in_room(
+                spec, sid, sp_id, ["FURN-SOFA-LIVING-SET", "FURN-LOBBY-LOUNGE-SET"],
+                placed_polys=[(p, 650.0) for p, _ in placed_lv],
+                allow_free=True, free_rots=sofa_rots, wall_prefs=[],
+                min_aisle_mm=650.0, wall_margin_mm=60.0, prefer_xy=sofa_pref, grid_step_mm=200.0,
+            )
+            sofa_x, sofa_y, sofa_rot = sofa_pref[0], sofa_pref[1], sofa_rots[0]
+            if sofa_res.get("ok"):
+                sofa_x, sofa_y, sofa_rot = float(sofa_res["pos_mm"][0]), float(sofa_res["pos_mm"][1]), int(sofa_res["rot_deg"])
+                _add_fx(f"FX-{sp_id}-SOFA", sid, sp_id, sofa_res["sku"], [sofa_x, sofa_y, z_fl], rot_deg=sofa_rot)
+                placed_lv.append((sofa_res["poly"], 700.0))
+
+            # Wide lounge on East half if W >= 9.5m: Reading / Tea Lounge strictly clear of doors & sofa!
+            if rw >= 9500.0:
+                tea_res = _ss_room.find_clash_free_pose_in_room(
+                    spec, sid, sp_id, ["FURN-TEA-LOWTABLE-6SEAT"],
+                    placed_polys=placed_lv, allow_free=True, free_rots=[90, 0],
+                    min_aisle_mm=700.0, wall_margin_mm=120.0,
+                    prefer_xy=(rx + rw - 2400.0, cy), grid_step_mm=200.0,
                 )
-                _arm_ok = (
-                    math.hypot(arm_x - sofa_x, arm_y - sofa_y) >= 1850.0
-                    and math.hypot(arm_x - tv_x, arm_y - tv_y) >= 1450.0
-                    and all(math.hypot(arm_x - _dx, arm_y - _dy) >= (_dw * 0.5 + 950.0) for _dx, _dy, _dw, _dop in _all_doors_lv)
-                    and _arm_door_clear
-                    and (rx + 600.0 <= arm_x <= rx + rw - 600.0)
-                    and (ry + 650.0 <= arm_y <= ry + rd - 650.0)
+                if tea_res.get("ok"):
+                    _add_fx(f"FX-{sp_id}-EAST-TEA", sid, sp_id, tea_res["sku"], tea_res["pos_mm"], rot_deg=int(tea_res["rot_deg"]))
+                    placed_lv.append((tea_res["poly"], 600.0))
+
+            # Optional loose armchair only if completely clear of sofa, TV, tea table, and ALL doors!
+            if rw >= 5800.0 and rd >= 3400.0:
+                arm_pref = (sofa_x - 1650.0, max(ry + 850.0, sofa_y - 1650.0)) if tv_on_west else (sofa_x + 1650.0, max(ry + 850.0, sofa_y - 1650.0))
+                arm_res = _ss_room.find_clash_free_pose_in_room(
+                    spec, sid, sp_id, ["FURN-ARMCHAIR-LOUNGE"],
+                    placed_polys=placed_lv, allow_free=True, free_rots=[22 if tv_on_west else -22, 0, 90, 180, 270],
+                    min_aisle_mm=650.0, wall_margin_mm=120.0, prefer_xy=arm_pref, grid_step_mm=200.0,
                 )
-                if _arm_ok:
-                    _add_fx(f"FX-{sp_id}-LOUNGE-CHAIR", sid, sp_id, "FURN-ARMCHAIR-LOUNGE", [arm_x, arm_y, z_fl], rot_deg=arm_rot)
+                if arm_res.get("ok"):
+                    _add_fx(f"FX-{sp_id}-LOUNGE-CHAIR", sid, sp_id, arm_res["sku"], arm_res["pos_mm"], rot_deg=int(arm_res["rot_deg"]))
+
+            if tv_side == "west":
+                fw_min, fw_max = [rx + 15.0, max(ry + 80.0, tv_y - panel_span * 0.5), z_fl], [rx + 95.0, min(ry + rd - 80.0, tv_y + panel_span * 0.5), z_ceil - cove_drop]
+                plant_xy = [rx + 580.0, max(ry + 680.0, tv_y - panel_span * 0.5 - 320.0)]
+                cam_loc = [min(rx + rw - 900.0, sofa_x + 1950.0), max(ry + 650.0, cy - 1750.0), z_fl + 1440.0]
+                cam_tgt = [rx + 420.0, tv_y, z_fl + 1120.0]
+            elif tv_side == "east":
+                fw_min, fw_max = [rx + rw - 95.0, max(ry + 80.0, tv_y - panel_span * 0.5), z_fl], [rx + rw - 15.0, min(ry + rd - 80.0, tv_y + panel_span * 0.5), z_ceil - cove_drop]
+                plant_xy = [rx + rw - 580.0, max(ry + 680.0, tv_y - panel_span * 0.5 - 320.0)]
+                cam_loc = [max(rx + 900.0, sofa_x - 1950.0), max(ry + 650.0, cy - 1750.0), z_fl + 1440.0]
+                cam_tgt = [rx + rw - 420.0, tv_y, z_fl + 1120.0]
+            elif tv_side == "north":
+                fw_min, fw_max = [max(rx + 80.0, tv_x - panel_span * 0.5), ry + rd - 95.0, z_fl], [min(rx + rw - 80.0, tv_x + panel_span * 0.5), ry + rd - 15.0, z_ceil - cove_drop]
+                plant_xy = [max(rx + 580.0, tv_x - panel_span * 0.5 - 320.0), ry + rd - 580.0]
+                cam_loc = [tv_x + 1200.0, max(ry + 650.0, sofa_y - 1600.0), z_fl + 1440.0]
+                cam_tgt = [tv_x, ry + rd - 420.0, z_fl + 1120.0]
+            else:
+                fw_min, fw_max = [max(rx + 80.0, tv_x - panel_span * 0.5), ry + 15.0, z_fl], [min(rx + rw - 80.0, tv_x + panel_span * 0.5), ry + 95.0, z_ceil - cove_drop]
+                plant_xy = [max(rx + 580.0, tv_x - panel_span * 0.5 - 320.0), ry + 580.0]
+                cam_loc = [tv_x + 1200.0, min(ry + rd - 650.0, sofa_y + 1600.0), z_fl + 1440.0]
+                cam_tgt = [tv_x, ry + 420.0, z_fl + 1120.0]
+
             _add_ie(
                 f"INT-{sp_id}-FEATWALL", sid, sp_id, "feature_wall_panel", "IfcCovering",
                 f"Vách TV ốp đá tự nhiên vân mây đối xứng kết hợp lam gỗ & khe LED hắt ({sp_name})",
                 "INT_FEATURE_WALL_MILLWORK_M2", fw_m2, "m2", fw_min, fw_max,
                 [f"Phong cách {style['name_vi']} · Vách đá phẳng kết hợp lam gỗ tiêu âm hai bên, giấu toàn bộ ổ cắm & dây tín hiệu"],
-                extra={"wall_side": "west" if tv_on_west else "east", "motif": "tv_stone_fluted"},
+                extra={"wall_side": tv_side, "motif": "tv_stone_fluted"},
             )
-            rug_x0, rug_x1 = min(tv_x, sofa_x) + 350.0, max(tv_x, sofa_x) + (450.0 if tv_on_west else -450.0)
-            if rug_x0 > rug_x1:
-                rug_x0, rug_x1 = rug_x1, rug_x0
-            rug_m2 = round(((rug_x1 - rug_x0) * 2800.0) / 1e6, 2)
+            rug_x0 = max(rx + 100.0, min(tv_x, sofa_x) - 250.0)
+            rug_x1 = min(rx + rw - 100.0, max(tv_x, sofa_x) + 450.0)
+            rug_y0 = max(ry + 100.0, min(tv_y, sofa_y) - 1250.0)
+            rug_y1 = min(ry + rd - 100.0, max(tv_y, sofa_y) + 1250.0)
+            rug_m2 = round((max(0.5, rug_x1 - rug_x0) * max(0.5, rug_y1 - rug_y0)) / 1e6, 2)
             _add_ie(
                 f"INT-{sp_id}-RUG", sid, sp_id, "area_rug", "IfcCovering",
                 f"Thảm dệt lanh tự nhiên chống trượt khu Sofa ({sp_name})",
-                "INT_WOVEN_AREA_RUG_M2", max(5.5, rug_m2), "m2",
-                [rug_x0, cy - 1350.0, z_fl + 2.0], [rug_x1, cy + 1450.0, z_fl + 14.0],
+                "INT_WOVEN_AREA_RUG_M2", max(4.2, rug_m2), "m2",
+                [rug_x0, rug_y0, z_fl + 2.0], [rug_x1, rug_y1, z_fl + 14.0],
                 ["Đế cao su tự nhiên bám sàn tuyệt đối, mép vát mỏng 6mm không gây vấp ngã cho người cao tuổi"],
             )
             _add_ie(
@@ -653,84 +699,75 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
                     "lens_mm": 23.0,
                 }
 
-        # 3C. MASTER / ELDERLY GARDEN SUITE BEDROOM (`bedroom`)
+        # 3C. MASTER / ELDERLY GARDEN SUITE BEDROOM (`bedroom`) — TRUE 3D clash-free bed + wardrobe + armchair solver
         elif kind == "bedroom":
-            # Pick headboard wall: prefer solid `west` or `east` wall without windows/doors so the sleeper looks across
-            # the room and enjoys side daylight from the garden window (`north`/`south`/`east`) without glare!
             head_cands = sorted(
-                ("west", "east", "north"),
+                ("west", "east", "north", "south"),
                 key=lambda en: (len(edges[en]["doors"]) * 12 + len(edges[en]["windows"]) * 6, 0 if en in ("west", "east") else 1),
             )
-            hw_side = head_cands[0]
+            bed_res = _ss_room.find_clash_free_pose_in_room(
+                spec, sid, sp_id,
+                ["FURN-BED-DOUBLE-1800", "FURN-BED-QUEEN-1600", "FURN-BED-SINGLE-1200"],
+                placed_polys=[], wall_prefs=head_cands, min_aisle_mm=0.0,
+                wall_margin_mm=20.0, prefer_xy=(cx, cy), block_low_windows=False, grid_step_mm=150.0,
+            )
+            if not bed_res.get("ok"):
+                continue
+            bx, by, brot = float(bed_res["pos_mm"][0]), float(bed_res["pos_mm"][1]), int(bed_res["rot_deg"])
+            hw_side = str(bed_res.get("wall_side") or head_cands[0])
+            placed_bd = [(bed_res["poly"], 650.0)]
+            _add_fx(f"FX-{sp_id}-BED", sid, sp_id, bed_res["sku"], [bx, by, z_fl], rot_deg=brot)
+
             panel_h = (z_ceil - cove_drop) - z_fl
             hb_span = min(3200.0, (rd if hw_side in ("west", "east") else rw) - 700.0)
             fw_m2 = round((hb_span / 1000.0) * (panel_h / 1000.0), 2)
-
             if hw_side == "west":
-                bx, by, brot = rx + 1120.0, cy + 120.0, -90
-                fw_min, fw_max = [rx + 15.0, by - hb_span * 0.5, z_fl], [rx + 85.0, by + hb_span * 0.5, z_ceil - cove_drop]
+                fw_min, fw_max = [rx + 15.0, max(ry + 40.0, by - hb_span * 0.5), z_fl], [rx + 85.0, min(ry + rd - 40.0, by + hb_span * 0.5), z_ceil - cove_drop]
                 art_min, art_max = [rx + 90.0, by - 580.0, z_fl + 1480.0], [rx + 140.0, by + 580.0, z_fl + 2120.0]
-                chair_xy, chair_rot = [rx + rw - 950.0, ry + rd - 1050.0], 135
+                chair_pref = (rx + rw - 950.0, ry + rd - 1050.0)
                 cam_loc = [rx + rw - 650.0, max(ry + 650.0, ry + 750.0), z_fl + 1440.0]
-                cam_tgt = [rx + 1150.0, by + 80.0, z_fl + 980.0]
+                cam_tgt = [bx, by, z_fl + 980.0]
             elif hw_side == "east":
-                bx, by, brot = rx + rw - 1120.0, cy + 120.0, 90
-                fw_min, fw_max = [rx + rw - 85.0, by - hb_span * 0.5, z_fl], [rx + rw - 15.0, by + hb_span * 0.5, z_ceil - cove_drop]
+                fw_min, fw_max = [rx + rw - 85.0, max(ry + 40.0, by - hb_span * 0.5), z_fl], [rx + rw - 15.0, min(ry + rd - 40.0, by + hb_span * 0.5), z_ceil - cove_drop]
                 art_min, art_max = [rx + rw - 140.0, by - 580.0, z_fl + 1480.0], [rx + rw - 90.0, by + 580.0, z_fl + 2120.0]
-                chair_xy, chair_rot = [rx + 950.0, ry + rd - 1050.0], -135
+                chair_pref = (rx + 950.0, ry + rd - 1050.0)
                 cam_loc = [rx + 650.0, max(ry + 650.0, ry + 750.0), z_fl + 1440.0]
-                cam_tgt = [rx + rw - 1150.0, by + 80.0, z_fl + 980.0]
-            else:
-                bx, by, brot = cx, ry + rd - 1120.0, 180
-                fw_min, fw_max = [cx - hb_span * 0.5, ry + rd - 85.0, z_fl], [cx + hb_span * 0.5, ry + rd - 15.0, z_ceil - cove_drop]
-                art_min, art_max = [cx - 580.0, ry + rd - 140.0, z_fl + 1480.0], [cx + 580.0, ry + rd - 90.0, z_fl + 2120.0]
-                chair_xy, chair_rot = [rx + rw - 900.0, cy - 400.0], 115
+                cam_tgt = [bx, by, z_fl + 980.0]
+            elif hw_side == "north":
+                fw_min, fw_max = [max(rx + 40.0, bx - hb_span * 0.5), ry + rd - 85.0, z_fl], [min(rx + rw - 40.0, bx + hb_span * 0.5), ry + rd - 15.0, z_ceil - cove_drop]
+                art_min, art_max = [bx - 580.0, ry + rd - 140.0, z_fl + 1480.0], [bx + 580.0, ry + rd - 90.0, z_fl + 2120.0]
+                chair_pref = (rx + rw - 900.0, cy - 400.0)
                 cam_loc = [rx + rw - 620.0, ry + 650.0, z_fl + 1440.0]
-                cam_tgt = [cx, ry + rd - 1100.0, z_fl + 980.0]
+                cam_tgt = [bx, by, z_fl + 980.0]
+            else:
+                fw_min, fw_max = [max(rx + 40.0, bx - hb_span * 0.5), ry + 15.0, z_fl], [min(rx + rw - 40.0, bx + hb_span * 0.5), ry + 85.0, z_ceil - cove_drop]
+                art_min, art_max = [bx - 580.0, ry + 90.0, z_fl + 1480.0], [bx + 580.0, ry + 140.0, z_fl + 2120.0]
+                chair_pref = (rx + rw - 900.0, cy + 400.0)
+                cam_loc = [rx + rw - 620.0, ry + rd - 650.0, z_fl + 1440.0]
+                cam_tgt = [bx, by, z_fl + 980.0]
 
-            # Solve clash-free wall spot for Full-Height Glass Wardrobe (`2400 x 600 mm`) avoiding ALL doors & windows!
-            w_spot = None
-            cab_half = 1200.0
-            for w_edge in ("south", "north", "east", "west"):
-                if w_edge == hw_side:
-                    continue
-                obs = edges[w_edge]["doors"] + edges[w_edge]["windows"]
-                if w_edge in ("south", "north"):
-                    wy_cand = (ry + 340.0) if w_edge == "south" else (ry + rd - 340.0)
-                    wrot_cand = 0 if w_edge == "south" else 180
-                    for wx_cand in (rx + rw - cab_half - 220.0, rx + cab_half + 220.0, cx):
-                        if wx_cand - cab_half < rx + 120.0 or wx_cand + cab_half > rx + rw - 120.0:
-                            continue
-                        if all(abs(wx_cand - ox_o) > (cab_half + ow_o * 0.5 + 320.0) for ox_o, _oy_o, ow_o, _op in obs):
-                            # Also check corner doors on perpendicular walls near wy_cand!
-                            perp_doors = edges["west"]["doors"] + edges["east"]["doors"]
-                            if all(math.hypot(wx_cand - ox_p, wy_cand - oy_p) > (cab_half + 550.0) for ox_p, oy_p, _ow_p, _op in perp_doors):
-                                w_spot = (wx_cand, wy_cand, wrot_cand)
-                                break
-                else:
-                    wx_cand = (rx + 340.0) if w_edge == "west" else (rx + rw - 340.0)
-                    wrot_cand = -90 if w_edge == "west" else 90
-                    for wy_cand in (ry + rd - cab_half - 220.0, ry + cab_half + 220.0, cy):
-                        if wy_cand - cab_half < ry + 120.0 or wy_cand + cab_half > ry + rd - 120.0:
-                            continue
-                        if all(abs(wy_cand - oy_o) > (cab_half + ow_o * 0.5 + 320.0) for _ox_o, oy_o, ow_o, _op in obs):
-                            perp_doors = edges["south"]["doors"] + edges["north"]["doors"]
-                            if all(math.hypot(wx_cand - ox_p, wy_cand - oy_p) > (cab_half + 550.0) for ox_p, oy_p, _ow_p, _op in perp_doors):
-                                w_spot = (wx_cand, wy_cand, wrot_cand)
-                                break
-                if w_spot is not None:
-                    break
+            # Solve clash-free Glass Wardrobe (`2400` -> `1600` step-down) on non-headboard walls!
+            if rw >= 3400 and rd >= 3200:
+                w_walls = [we for we in ("south", "north", "east", "west") if we != hw_side]
+                w_res = _ss_room.find_clash_free_pose_in_room(
+                    spec, sid, sp_id, ["FURN-WARDROBE-GLASS-2400", "FURN-WARDROBE-1600"],
+                    placed_polys=placed_bd, wall_prefs=w_walls, min_aisle_mm=650.0,
+                    wall_margin_mm=20.0, block_low_windows=True, grid_step_mm=150.0,
+                )
+                if w_res.get("ok"):
+                    _add_fx(f"FX-{sp_id}-WARDROBE", sid, sp_id, w_res["sku"], w_res["pos_mm"], rot_deg=int(w_res["rot_deg"]))
+                    placed_bd.append((w_res["poly"], 650.0))
 
-            _add_fx(f"FX-{sp_id}-BED", sid, sp_id, "FURN-BED-DOUBLE-1800", [bx, by, z_fl], rot_deg=brot)
-            if w_spot is not None and rw >= 3400 and rd >= 3400:
-                _add_fx(f"FX-{sp_id}-WARDROBE", sid, sp_id, "FURN-WARDROBE-GLASS-2400", [w_spot[0], w_spot[1], z_fl], rot_deg=w_spot[2])
+            # Optional reading armchair strictly clear of bed, wardrobe, and doors!
             if rw >= 3800 and rd >= 3800:
-                _ch_ok = math.hypot(chair_xy[0] - bx, chair_xy[1] - by) >= 1650.0
-                if w_spot is not None:
-                    # Keep reading chair strictly outside wardrobe front door clearance zone (~1.4m x 0.9m)
-                    _ch_ok = _ch_ok and math.hypot(chair_xy[0] - w_spot[0], chair_xy[1] - w_spot[1]) >= 1750.0
-                if _ch_ok:
-                    _add_fx(f"FX-{sp_id}-READCHAIR", sid, sp_id, "FURN-ARMCHAIR-LOUNGE", [chair_xy[0], chair_xy[1], z_fl], rot_deg=chair_rot)
+                ch_res = _ss_room.find_clash_free_pose_in_room(
+                    spec, sid, sp_id, ["FURN-ARMCHAIR-LOUNGE"],
+                    placed_polys=placed_bd, allow_free=True, free_rots=[135, -135, 0, 90, 180, 270],
+                    min_aisle_mm=650.0, wall_margin_mm=120.0, prefer_xy=chair_pref, grid_step_mm=200.0,
+                )
+                if ch_res.get("ok"):
+                    _add_fx(f"FX-{sp_id}-READCHAIR", sid, sp_id, ch_res["sku"], ch_res["pos_mm"], rot_deg=int(ch_res["rot_deg"]))
+
             _add_ie(
                 f"INT-{sp_id}-HEADWALL", sid, sp_id, "feature_wall_panel", "IfcCovering",
                 f"Vách đầu giường bọc nệm nỉ/da & ốp lam gỗ sồi ấm hắt LED 2700K ({sp_name})",
@@ -745,7 +782,8 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
                 f"INT-{sp_id}-RUG", sid, sp_id, "area_rug", "IfcCovering",
                 f"Thảm dệt ấm chân chống trượt quanh giường ngủ ({sp_name})",
                 "INT_WOVEN_AREA_RUG_M2", 5.8, "m2",
-                [bx - 1350.0, by - 1350.0, z_fl + 2.0], [bx + 1350.0, by + 1350.0, z_fl + 14.0],
+                [max(rx + 60.0, bx - 1350.0), max(ry + 60.0, by - 1350.0), z_fl + 2.0],
+                [min(rx + rw - 60.0, bx + 1350.0), min(ry + rd - 60.0, by + 1350.0), z_fl + 14.0],
                 ["Giữ ấm bàn chân khi bước xuống giường ban đêm, đế cao su bám sàn chống trượt tuyệt đối"],
             )
             _add_ie(
@@ -768,32 +806,55 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
 
         # 3D. BESPOKE CULINARY KITCHEN, WATERFALL ISLAND & FAMILY DINING (`kitchen_dining`)
         elif kind == "kitchen_dining":
-            # Anchor main kitchen cabinetry along West wall (closest to wet shaft `SHAFT-WET-01` at X~475mm!),
-            # Waterfall Quartz Island parallel at X + 2150mm (1150mm ergonomic kitchen work aisle!),
-            # and 8-Seat Family Dining Table + Linear Chandelier on the sunlit garden side!
-            cab_x, cab_y = rx + 360.0, cy
-            _add_fx(f"FX-{sp_id}-CABINET", sid, sp_id, "KIT-HOME-CABINET-2800", [cab_x, cab_y, z_fl], rot_deg=-90)
+            cab_res = _ss_room.find_clash_free_pose_in_room(
+                spec, sid, sp_id, ["KIT-HOME-CABINET-2800"],
+                placed_polys=[], wall_prefs=["west", "north", "east", "south"],
+                min_aisle_mm=0.0, wall_margin_mm=20.0, prefer_xy=(rx + 360.0, cy), grid_step_mm=150.0,
+            )
+            placed_kd: list = []
+            cab_x = rx + 360.0
+            cab_side = "west"
+            if cab_res.get("ok"):
+                cab_x = float(cab_res["pos_mm"][0])
+                cab_side = str(cab_res.get("wall_side") or "west")
+                _add_fx(f"FX-{sp_id}-CABINET", sid, sp_id, cab_res["sku"], cab_res["pos_mm"], rot_deg=int(cab_res["rot_deg"]))
+                placed_kd.append((cab_res["poly"], 900.0))
+
+            # Only place Waterfall Island if BOTH island AND dining table fit with >= 750mm clear aisles & 0 door collisions!
+            island_and_dining_ok = False
             if rw >= 5400.0:
-                isl_x = rx + 2150.0
-                isl_y = cy
-                # Avoid colliding with any door opening into the kitchen/dining room (`south`/`north`)
-                _kd_doors = edges["south"]["doors"] + edges["north"]["doors"]
-                for _dx, _dy, _dw, _dop in _kd_doors:
-                    if abs(isl_x - _dx) < 1150.0 and abs(isl_y - _dy) < 1850.0:
-                        if _dx + 1200.0 <= rx + rw - 2400.0:
-                            isl_x = _dx + 1200.0
-                        else:
-                            isl_x = None
-                            break
-                if isl_x is not None:
-                    _add_fx(f"FX-{sp_id}-ISLAND", sid, sp_id, "KIT-ISLAND-WATERFALL-2200", [isl_x, isl_y, z_fl], rot_deg=-90)
-                    tbl_x = min(rx + rw - 1350.0, max(isl_x + 2100.0, rx + rw * 0.68))
-                else:
-                    tbl_x = min(rx + rw - 1350.0, rx + rw * 0.64)
-                _add_fx(f"FX-{sp_id}-DINING8", sid, sp_id, "FURN-DINING-TABLE-8SEAT", [tbl_x, cy, z_fl], rot_deg=90 if rd >= 4400 else 0)
-            else:
-                tbl_x = min(rx + rw - 1150.0, rx + rw * 0.64)
-                _add_fx(f"FX-{sp_id}-DINING", sid, sp_id, "FURN-DINING-TABLE-4SEAT", [tbl_x, cy, z_fl], rot_deg=0)
+                isl_pref_x = cab_x + 2150.0 if cab_side == "west" else cx
+                isl_res = _ss_room.find_clash_free_pose_in_room(
+                    spec, sid, sp_id, ["KIT-ISLAND-WATERFALL-2200"],
+                    placed_polys=placed_kd, allow_free=True, free_rots=[270, 90, 0, 180],
+                    min_aisle_mm=900.0, wall_margin_mm=200.0, prefer_xy=(isl_pref_x, cy), grid_step_mm=200.0,
+                )
+                if isl_res.get("ok"):
+                    tbl_pref_x = min(rx + rw - 1350.0, max(float(isl_res["pos_mm"][0]) + 2400.0, rx + rw * 0.68))
+                    din_with_isl = _ss_room.find_clash_free_pose_in_room(
+                        spec, sid, sp_id,
+                        ["FURN-DINING-TABLE-8SEAT", "FURN-DINING-TABLE-6SEAT", "FURN-DINING-TABLE-4SEAT"],
+                        placed_polys=placed_kd + [(isl_res["poly"], 750.0)],
+                        allow_free=True, free_rots=[90, 0] if rd >= 4400 else [0, 90],
+                        min_aisle_mm=750.0, wall_margin_mm=180.0, prefer_xy=(tbl_pref_x, cy), grid_step_mm=200.0,
+                    )
+                    if din_with_isl.get("ok"):
+                        _add_fx(f"FX-{sp_id}-ISLAND", sid, sp_id, isl_res["sku"], isl_res["pos_mm"], rot_deg=int(isl_res["rot_deg"]))
+                        _din_id = f"FX-{sp_id}-DINING8" if "8SEAT" in din_with_isl["sku"] else f"FX-{sp_id}-DINING"
+                        _add_fx(_din_id, sid, sp_id, din_with_isl["sku"], din_with_isl["pos_mm"], rot_deg=int(din_with_isl["rot_deg"]))
+                        island_and_dining_ok = True
+
+            if not island_and_dining_ok:
+                din_skus = ["FURN-DINING-TABLE-8SEAT", "FURN-DINING-TABLE-6SEAT", "FURN-DINING-TABLE-4SEAT"] if rw >= 5400.0 else ["FURN-DINING-TABLE-4SEAT", "FURN-DINING-TABLE-6SEAT"]
+                din_res = _ss_room.find_clash_free_pose_in_room(
+                    spec, sid, sp_id, din_skus,
+                    placed_polys=placed_kd, allow_free=True, free_rots=[0, 90],
+                    min_aisle_mm=850.0, wall_margin_mm=160.0,
+                    prefer_xy=(min(rx + rw - 1150.0, rx + rw * 0.64), cy), grid_step_mm=180.0,
+                )
+                if din_res.get("ok"):
+                    _din_id = f"FX-{sp_id}-DINING8" if "8SEAT" in din_res["sku"] else f"FX-{sp_id}-DINING"
+                    _add_fx(_din_id, sid, sp_id, din_res["sku"], din_res["pos_mm"], rot_deg=int(din_res["rot_deg"]))
 
             backsplash_m2 = round(2.8 * 0.75, 2)
             _add_ie(
@@ -802,7 +863,7 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
                 "INT_FEATURE_WALL_MILLWORK_M2", backsplash_m2, "m2",
                 [rx + 15.0, cy - 1400.0, z_fl + 860.0], [rx + 45.0, cy + 1400.0, z_fl + 1520.0],
                 ["Tam giác thao tác chuẩn công thái học (Tủ lạnh - Chậu rửa - Bếp từ), chiều cao mặt bàn bếp 860mm vừa tầm người Việt"],
-                extra={"wall_side": "west", "motif": "kitchen_backsplash"},
+                extra={"wall_side": cab_side, "motif": "kitchen_backsplash"},
             )
             if cam_candidates["kitchen"] is None:
                 cam_candidates["kitchen"] = {

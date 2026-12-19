@@ -434,15 +434,15 @@ def audit_cross_discipline_parity(project_dir: str, rev: str = "rev1") -> dict[s
         ds_errs = int(ds_res.get("errorCount") or 0)
         checks.append({
             "id": "DESIGN_SANITY_S1_S7",
-            "title_vi": "Kiểm định hợp lý kiến trúc S1..S7 (áp tường, thông thủy, khoảng chết)",
+            "title_vi": "Kiểm định hợp lý kiến trúc S1..S8 (TRUE 3D va chạm cửa, công thái học, thông thủy, khoảng chết)",
             "ok": ds_ok,
-            "expected": "0 lỗi S1..S7 (không gương lơ lửng, bồn cầu thông thoáng, không khoảng trống chết)",
+            "expected": "0 lỗi S1..S8 (TRUE 3D không đụng cửa/nội thất, gương áp tường, không WC đè bếp/thờ, không khoảng chết)",
             "actual": f"{ds_errs} lỗi, {int(ds_res.get('warningCount') or 0)} cảnh báo",
             "detail_vi": str(ds_res.get("summary_vi") or ""),
         })
         if not ds_ok:
             top_msgs = "; ".join(str(x.get("message_vi") or "") for x in (ds_res.get("issues") or []) if x.get("severity") == "error")[:320]
-            mismatches.append(f"Lỗi bố trí kiến trúc S1..S7 ({ds_errs}): {top_msgs}")
+            mismatches.append(f"Lỗi bố trí kiến trúc S1..S8 ({ds_errs}): {top_msgs}")
     except Exception:
         pass
 

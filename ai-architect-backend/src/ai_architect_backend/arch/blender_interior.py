@@ -317,11 +317,11 @@ def build_bespoke_fixture_3d(bpy, Euler, fx: dict, imats: dict, base_mats: dict,
         box_loc("ArmR", 1.36, 0.32, 0.40, 0.14, 1.65, 0.46, imats["upholstery"], bev=0.035)
         for pi, px_p in enumerate((-1.02, -0.35, 0.42, 1.05)):
             box_loc(f"Pillow_{pi}", px_p, -0.32, 0.50, 0.38, 0.14, 0.36, imats["accent_fab" if pi % 2 == 0 else "upholstery"], bev=0.045)
-        # Dual organic nesting coffee tables (stone + warm oak) in front (+Y = +0.95m)
-        cyl_loc("CoffeeStone", -0.22, 0.92, 0.34, 0.48, 0.05, imats["stone_acc"], verts=28)
-        cyl_loc("CoffeeBase1", -0.22, 0.92, 0.16, 0.22, 0.32, imats["wood_sec"], verts=24)
-        cyl_loc("CoffeeWood", 0.32, 1.08, 0.27, 0.34, 0.04, imats["wood_pri"], verts=28)
-        cyl_loc("CoffeeBase2", 0.32, 1.08, 0.13, 0.14, 0.25, imats["metal_trim"], verts=20)
+        # Dual organic nesting coffee tables (stone + warm oak) shifted strictly clear of chaise (`x_max <= 0.40 < 0.48`)
+        cyl_loc("CoffeeStone", -0.34, 0.88, 0.34, 0.43, 0.05, imats["stone_acc"], verts=28)
+        cyl_loc("CoffeeBase1", -0.34, 0.88, 0.16, 0.20, 0.32, imats["wood_sec"], verts=24)
+        cyl_loc("CoffeeWood", 0.10, 1.04, 0.27, 0.30, 0.04, imats["wood_pri"], verts=28)
+        cyl_loc("CoffeeBase2", 0.10, 1.04, 0.13, 0.13, 0.25, imats["metal_trim"], verts=20)
         return True
 
     if "ARMCHAIR-LOUNGE" in sku:
@@ -335,19 +335,28 @@ def build_bespoke_fixture_3d(bpy, Euler, fx: dict, imats: dict, base_mats: dict,
                 cyl_loc(f"Leg_{lx_l}_{ly_l}", lx_l, ly_l, 0.12, 0.022, 0.24, imats["wood_sec"], verts=12)
         return True
 
-    if "BED-DOUBLE" in sku:
-        # Headboard at -Y in local coords (rot=90 -> headboard against West wall, bed extends +X!)
-        box_loc("BaseFrame", 0.0, 0.05, 0.16, 1.94, 2.12, 0.28, imats["wood_pri"], bev=0.032)
-        box_loc("Mattress", 0.0, 0.06, 0.40, 1.80, 2.00, 0.26, imats["wall_panel"], bev=0.048)
-        box_loc("ThrowBlanket", 0.0, 0.68, 0.43, 1.84, 0.64, 0.24, imats["accent_fab"], bev=0.040)
-        box_loc("HeadboardWood", 0.0, -0.98, 0.64, 2.75, 0.08, 1.24, imats["wood_sec"], bev=0.020)
-        box_loc("HeadboardPad", 0.0, -0.92, 0.72, 1.92, 0.09, 0.82, imats["upholstery"], bev=0.035)
-        for pi, px_p in enumerate((-0.46, 0.46)):
-            box_loc(f"SleepPillow_{pi}", px_p, -0.68, 0.59, 0.68, 0.36, 0.16, imats["curt_linen"], bev=0.045)
-            box_loc(f"AccentPillow_{pi}", px_p, -0.48, 0.60, 0.50, 0.22, 0.18, imats["accent_fab"], bev=0.045)
+    if "BED-DOUBLE" in sku or "BED-QUEEN" in sku or "BED-SINGLE" in sku or "BED-KING" in sku:
+        # Parametric bed matching `bim_families._SKU_LOCAL_MESH_BOUNDS_MM` (headboard at -Y, foot at +Y)
+        if "BED-KING" in sku:
+            mw, fw, md, fd, hb_w, ns_x, ns_w, pillow_xs = 2.00, 2.14, 2.04, 2.16, 2.95, 1.36, 0.50, (-0.50, 0.50)
+        elif "BED-QUEEN" in sku:
+            mw, fw, md, fd, hb_w, ns_x, ns_w, pillow_xs = 1.60, 1.74, 1.98, 2.08, 2.30, 1.04, 0.38, (-0.40, 0.40)
+        elif "BED-SINGLE" in sku:
+            mw, fw, md, fd, hb_w, ns_x, ns_w, pillow_xs = 1.20, 1.32, 1.96, 2.06, 1.64, 0.69, 0.32, (0.0,)
+        else:
+            mw, fw, md, fd, hb_w, ns_x, ns_w, pillow_xs = 1.80, 1.94, 2.00, 2.12, 2.75, 1.26, 0.52, (-0.46, 0.46)
+        box_loc("BaseFrame", 0.0, 0.04, 0.16, fw, fd, 0.28, imats["wood_pri"], bev=0.032)
+        box_loc("Mattress", 0.0, 0.05, 0.40, mw, md, 0.26, imats["wall_panel"], bev=0.048)
+        box_loc("ThrowBlanket", 0.0, md * 0.34, 0.43, mw + 0.04, 0.64, 0.24, imats["accent_fab"], bev=0.040)
+        box_loc("HeadboardWood", 0.0, -0.98, 0.64, hb_w, 0.08, 1.24, imats["wood_sec"], bev=0.020)
+        box_loc("HeadboardPad", 0.0, -0.92, 0.72, mw + 0.12, 0.09, 0.82, imats["upholstery"], bev=0.035)
+        for pi, px_p in enumerate(pillow_xs):
+            box_loc(f"SleepPillow_{pi}", px_p, -0.68, 0.59, min(0.68, mw * 0.46), 0.36, 0.16, imats["curt_linen"], bev=0.045)
+            box_loc(f"AccentPillow_{pi}", px_p, -0.48, 0.60, min(0.50, mw * 0.36), 0.22, 0.18, imats["accent_fab"], bev=0.045)
         # Twin floating nightstands + glowing warm pendant reading lamps!
-        for ni, nx_n in enumerate((-1.26, 1.26)):
-            box_loc(f"Nightstand_{ni}", nx_n, -0.74, 0.38, 0.52, 0.42, 0.20, imats["wood_pri"], bev=0.018)
+        ns_xs = (ns_x,) if "BED-SINGLE" in sku else (-ns_x, ns_x)
+        for ni, nx_n in enumerate(ns_xs):
+            box_loc(f"Nightstand_{ni}", nx_n, -0.74, 0.38, ns_w, 0.42, 0.20, imats["wood_pri"], bev=0.018)
             cyl_loc(f"PendCord_{ni}", nx_n, -0.74, 1.75, 0.005, 1.50, imats["metal_trim"], verts=8)
             cyl_loc(f"PendShade_{ni}", nx_n, -0.74, 0.96, 0.095, 0.16, imats["cove_warm"], verts=20)
             wx_l, wy_l = _local_to_world(px, py, nx_n, -0.74, rot_rad)
@@ -359,13 +368,18 @@ def build_bespoke_fixture_3d(bpy, Euler, fx: dict, imats: dict, base_mats: dict,
             link_col(pl, col_main)
         return True
 
-    if "WARDROBE-GLASS" in sku:
-        # Full-height 4-bay glass & oak wardrobe (back against -Y in local coords)
-        box_loc("Carcass", 0.0, 0.0, 1.375, 2.40, 0.58, 2.75, imats["wood_pri"], bev=0.012)
-        for bi, bx_w in enumerate((-0.88, -0.29, 0.29, 0.88)):
-            box_loc(f"GlassDoor_{bi}", bx_w, 0.295, 1.375, 0.56, 0.024, 2.66, imats["tinted_glass"], bev=0.004)
-            box_loc(f"Handle_{bi}", bx_w + (0.22 if bi % 2 == 0 else -0.22), 0.315, 1.25, 0.018, 0.022, 0.95, imats["metal_trim"], bev=0.003)
-            box_loc(f"ShelfLED_{bi}", bx_w, 0.18, 2.55, 0.48, 0.02, 0.02, imats["cove_warm"], bev=0.002)
+    if "WARDROBE" in sku:
+        # Full-height glass & oak wardrobe matching `bim_families._SKU_LOCAL_MESH_BOUNDS_MM` (back against -Y)
+        is_1600 = "1600" in sku
+        w_cab = 1.60 if is_1600 else 2.40
+        n_bays = 3 if is_1600 else 4
+        bay_w = w_cab / n_bays
+        box_loc("Carcass", 0.0, 0.0, 1.375, w_cab, 0.58, 2.75, imats["wood_pri"], bev=0.012)
+        for bi in range(n_bays):
+            bx_w = -w_cab * 0.5 + (bi + 0.5) * bay_w
+            box_loc(f"GlassDoor_{bi}", bx_w, 0.295, 1.375, bay_w - 0.03, 0.024, 2.66, imats["tinted_glass"], bev=0.004)
+            box_loc(f"Handle_{bi}", bx_w + (bay_w * 0.36 if bi % 2 == 0 else -bay_w * 0.36), 0.315, 1.25, 0.018, 0.022, 0.95, imats["metal_trim"], bev=0.003)
+            box_loc(f"ShelfLED_{bi}", bx_w, 0.18, 2.55, bay_w - 0.10, 0.02, 0.02, imats["cove_warm"], bev=0.002)
         return True
 
     if "KIT-HOME-CABINET" in sku:

@@ -185,6 +185,125 @@ class TestDesignSanityAuditor(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(in_dir, "concept_3d_preview_approved.png")))
             self.assertTrue(os.path.isfile(os.path.join(in_dir, "concept_2d_plan_approved.png")))
 
+    def test_true_3d_detects_nightstand_clip_door_to_door_and_stair_collision(self):
+        spec = {
+            "project_id": "T-TRUE3D",
+            "storeys": [{"id": "F1", "elevation_mm": 0, "height_mm": 3600}],
+            "spaces": [
+                {"id": "SP-F1-BED", "storey_id": "F1", "kind": "bedroom", "rect_mm": [200, 200, 4000, 3200]},
+                {"id": "SP-F1-HALL", "storey_id": "F1", "kind": "stair_hall", "rect_mm": [4300, 200, 3000, 3200]},
+            ],
+            "walls": [
+                {"id": "W-MID", "storey_id": "F1", "start_mm": [4250, 200], "end_mm": [4250, 3400], "thickness_mm": 100, "is_exterior": False},
+                {"id": "W-S", "storey_id": "F1", "start_mm": [200, 150], "end_mm": [7300, 150], "thickness_mm": 100, "is_exterior": True},
+            ],
+            "stairs": [
+                {"id": "ST-F1", "storey_id": "F1", "rect_mm": [4500, 400, 1800, 2600]},
+            ],
+            "openings": [
+                # Door swinging into bedroom nightstand
+                {"id": "D-BED", "storey_id": "F1", "host_wall_id": "W-MID", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": 100, "width_mm": 900, "swing_dir": "in_pos", "hinge_side": "start"},
+                # Second door swinging into the SAME side (`in_pos`) creating a classic corner V-clash AND third door hitting stair box!
+                {"id": "D-HALL", "storey_id": "F1", "host_wall_id": "W-MID", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": 250, "width_mm": 900, "swing_dir": "in_pos", "hinge_side": "start"},
+                {"id": "D-STAIR", "storey_id": "F1", "host_wall_id": "W-MID", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": 800, "width_mm": 900, "swing_dir": "in_neg", "hinge_side": "start"},
+            ],
+            "fixtures": [
+                # Bed center inside room, but TRUE 3D headboard/nightstand (±1520mm) clips south wall (y=200) & hits D-BED!
+                {"id": "FX-BED", "storey_id": "F1", "space_id": "SP-F1-BED", "sku": "FURN-BED-DOUBLE-1800", "pos_mm": [3060, 1250, 0], "rot_deg": 90},
+            ],
+        }
+        rep = design_sanity_auditor.audit_design_sanity(spec, auto_repair=False)
+        self.assertFalse(rep["ok"])
+        codes = {i["code"] for i in rep["issues"]}
+        self.assertIn("FIXTURE_OUTSIDE_ROOM", codes)
+        self.assertIn("DOOR_TO_DOOR_SWING_COLLISION", codes)
+        self.assertIn("DOOR_SWING_STAIR_COLLISION", codes)
+        self.assertIn("DOOR_SWING_COLLISION", codes)
+
+    def test_true_3d_detects_cramped_island_to_dining_aisle(self):
+        spec = {
+            "project_id": "T-AISLE",
+            "storeys": [{"id": "F1", "elevation_mm": 0, "height_mm": 3600}],
+            "spaces": [
+                {"id": "SP-F1-KD", "storey_id": "F1", "kind": "kitchen_dining", "rect_mm": [200, 200, 7600, 4200]},
+            ],
+            "walls": [
+                {"id": "W-W", "storey_id": "F1", "start_mm": [150, 200], "end_mm": [150, 4400], "thickness_mm": 100, "is_exterior": True},
+            ],
+            "openings": [],
+            "fixtures": [
+                {"id": "FX-CAB", "storey_id": "F1", "space_id": "SP-F1-KD", "sku": "KIT-HOME-CABINET-2800", "pos_mm": [550, 2300, 0], "rot_deg": 270},
+                {"id": "FX-ISL", "storey_id": "F1", "space_id": "SP-F1-KD", "sku": "KIT-ISLAND-WATERFALL-2200", "pos_mm": [2650, 2300, 0], "rot_deg": 270},
+                # Island stool extends to x=2650+840=3490; dining chair extends -1100 -> 4800-1100=3700 -> gap=210mm (<650mm)!
+                {"id": "FX-DIN", "storey_id": "F1", "space_id": "SP-F1-KD", "sku": "FURN-DINING-TABLE-8SEAT", "pos_mm": [4800, 2300, 0], "rot_deg": 0},
+            ],
+        }
+        rep = design_sanity_auditor.audit_design_sanity(spec, auto_repair=False)
+        self.assertFalse(rep["ok"])
+        codes = {i["code"] for i in rep["issues"]}
+        self.assertIn("FURNITURE_CRAMPED_AISLE", codes)
+
+    def test_full_interior_studio_1f_2f_3f_zero_true_3d_sanity_errors(self):
+        from ai_architect_backend.arch import interior_studio
+        for pid, params in [
+            ("P1-V1F", {"name": "Villa 1F", "building_type": "villa", "typology_id": "villa", "width_mm": 12000, "depth_mm": 10000, "front_setback_mm": 0, "rear_setback_mm": 1000, "floors": 1, "palette": {"roof_style": "pitched_tile"}}),
+            ("P2-T2F", {"name": "Townhouse 2F", "building_type": "townhouse", "typology_id": "townhouse", "width_mm": 5000, "depth_mm": 15500, "front_setback_mm": 1200, "rear_setback_mm": 1000, "floors": 2, "palette": {"roof_style": "flat_parapet"}}),
+            ("P3-V3F", {"name": "Villa 3F", "building_type": "villa", "typology_id": "villa", "width_mm": 9000, "depth_mm": 16000, "front_setback_mm": 2000, "rear_setback_mm": 1500, "floors": 3, "palette": {"roof_style": "pitched_tile"}}),
+        ]:
+            spec = nl_planner.compile_building_program_to_spec(params, project_id=pid)
+            spec = interior_studio.synthesize_interior_studio(spec, request_text=params["name"])
+            rep = design_sanity_auditor.audit_design_sanity(spec, auto_repair=False)
+            self.assertTrue(rep["ok"], f"{pid} failed strict S1-S7: {rep['issues']}")
+            self.assertEqual(rep["errorCount"], 0, f"{pid} had errors: {rep['issues']}")
+            self.assertEqual(rep["warningCount"], 0, f"{pid} had warnings: {rep['issues']}")
+
+    def test_s8_habitability_stacking_sightline_latch_and_elderly_rules(self):
+        spec = {
+            "project_id": "T-S8",
+            "elderly_friendly": True,
+            "storeys": [
+                {"id": "F1", "elevation_mm": 0, "height_mm": 3600},
+                {"id": "F2", "elevation_mm": 3600, "height_mm": 3400},
+            ],
+            "spaces": [
+                {"id": "SP-F1-KD", "storey_id": "F1", "kind": "kitchen_dining", "rect_mm": [200, 200, 4200, 3200]},
+                {"id": "SP-F1-LIV", "storey_id": "F1", "kind": "living", "rect_mm": [200, 3600, 4200, 3400]},
+                {"id": "SP-F1-BED", "storey_id": "F1", "kind": "bedroom", "rect_mm": [4600, 200, 2200, 2800]},  # 6.16m² (<7m²) + no daylight + no Ø1500 turn
+                {"id": "SP-F1-WC", "storey_id": "F1", "kind": "wc", "rect_mm": [4600, 3200, 1800, 2200]},
+                {"id": "SP-F2-WC", "storey_id": "F2", "kind": "wc", "rect_mm": [200, 200, 2200, 2400]},  # stacked directly above F1 kitchen cabinet!
+            ],
+            "walls": [
+                {"id": "W-F1-EXT", "storey_id": "F1", "start_mm": [100, 100], "end_mm": [7000, 100], "thickness_mm": 200, "is_exterior": True},
+                {"id": "W-F1-WC", "storey_id": "F1", "start_mm": [4550, 3200], "end_mm": [4550, 5400], "thickness_mm": 100, "is_exterior": False},
+                {"id": "W-F1-LIV-E", "storey_id": "F1", "start_mm": [4450, 3600], "end_mm": [4450, 7000], "thickness_mm": 100, "is_exterior": False},
+            ],
+            "openings": [
+                # Narrow WC door (< 800mm QCVN 10)
+                {"id": "D-F1-WC", "storey_id": "F1", "host_wall_id": "W-F1-WC", "kind": "door", "sku": "DOOR-WC-ALU-750x2100", "offset_mm": 200, "width_mm": 750, "swing_dir": "in_pos", "hinge_side": "start"},
+                # Hinged door whose latch side is pinched by tall wardrobe
+                {"id": "D-F1-LIV", "storey_id": "F1", "host_wall_id": "W-F1-LIV-E", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": 200, "width_mm": 900, "swing_dir": "in_pos", "hinge_side": "start"},
+            ],
+            "fixtures": [
+                {"id": "FX-F1-KIT", "storey_id": "F1", "space_id": "SP-F1-KD", "sku": "KIT-HOME-CABINET-2800", "pos_mm": [560, 1800, 0], "rot_deg": 270},
+                {"id": "FX-F1-TV", "storey_id": "F1", "space_id": "SP-F1-LIV", "sku": "FURN-TV-WALL-CONSOLE-2800", "pos_mm": [440, 5200, 0], "rot_deg": 270},
+                {"id": "FX-F1-SOFA", "storey_id": "F1", "space_id": "SP-F1-LIV", "sku": "FURN-SOFA-LIVING-SET", "pos_mm": [3200, 5200, 0], "rot_deg": 90},
+                # Tall wardrobe blocking TV sightline & pinching latch side of D-F1-LIV
+                {"id": "FX-F1-WARD-BLK", "storey_id": "F1", "space_id": "SP-F1-LIV", "sku": "FURN-WARDROBE-1600", "pos_mm": [4100, 5400, 0], "rot_deg": 90},
+                {"id": "FX-F1-WARD-MID", "storey_id": "F1", "space_id": "SP-F1-LIV", "sku": "FURN-WARDROBE-1600", "pos_mm": [1800, 5200, 0], "rot_deg": 0},
+                {"id": "FX-F1-BED", "storey_id": "F1", "space_id": "SP-F1-BED", "sku": "FURN-BED-DOUBLE-1800", "pos_mm": [5700, 1600, 0], "rot_deg": 0},
+            ],
+        }
+        rep = design_sanity_auditor.audit_design_sanity(spec, auto_repair=False)
+        self.assertFalse(rep["ok"])
+        codes = {i["code"] for i in rep["issues"]}
+        self.assertIn("BEDROOM_TOO_SMALL", codes)
+        self.assertIn("BEDROOM_NO_DAYLIGHT", codes)
+        self.assertIn("WC_STACKED_OVER_KITCHEN_OR_ALTAR", codes)
+        self.assertIn("BLOCKED_TV_SIGHTLINE", codes)
+        self.assertIn("MISSING_WHEELCHAIR_TURN_1500", codes)
+        self.assertIn("WC_DOOR_TOO_NARROW_QCVN10", codes)
+        self.assertIn("DOOR_LATCH_PINCH", codes)
+
 
 if __name__ == "__main__":
     unittest.main()

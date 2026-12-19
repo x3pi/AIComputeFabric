@@ -1,17 +1,20 @@
-"""Deterministic Agent-First Architectural Design Sanity Auditor (`S1..S7`).
+"""Deterministic Agent-First Architectural Design Sanity Auditor (`S1..S8`).
 
 Pure Python + Shapely (zero Blender imports). Runs identically on:
   - Full OpenBIM `design_spec.json` (`audit_design_sanity`)
   - Pre-design 2D `spatial_layout_contract.json` (`audit_contract_sanity_2d`)
 
-Catches common absurd architectural & interior errors before rendering or handover:
+Catches common absurd architectural, ergonomic & multi-storey errors before rendering or handover
+(aligned with TCVN/QCVN 04:2021, QCVN 10:2014, NKBA, Neufert, Solibri SOL/176 & SOL/208, ISO 21542):
   - `S1_wall_anchor`: floating mirrors/vanities/toilets/beds/wardrobes or backing into doors/low windows.
   - `S2_front_approach_clearance`: fixtures facing walls or blocked in front (e.g., toilet behind vanity).
   - `S3_door_to_fixture_reachability`: fixtures unreachable from the room door due to obstacle blocking.
-  - `S4_door_swing_clear`: hinged door 90° swing arcs colliding with sanitary/furniture footprints.
+  - `S4_door_swing_clear`: hinged door swings, door-to-door/stair clashes, and latch-side pinch zones.
   - `S5_no_dead_voids`: sealed unallocated dead spaces (`>= 0.35 m²`) wasted between WC and adjacent rooms.
   - `S6_sanitary_and_privacy`: WC fixture uniqueness, minimum size, no exterior floor-level doors.
-  - `S7_fixture_overlap_containment`: pairwise fixture collisions or fixtures clipping outside host room.
+  - `S7_fixture_overlap_containment`: TRUE 3D pairwise overlaps, room containment & cramped aisles.
+  - `S8_habitability_and_stacking`: QCVN 04 bedroom area/daylight, WC-over-kitchen/altar stacking ban,
+    living TV-sofa sightline & viewing distance, and barrier-free Ø1500mm wheelchair turning circle (`QCVN 10`).
 """
 from __future__ import annotations
 
@@ -52,17 +55,8 @@ def _rect_poly(x0: float, y0: float, x1: float, y1: float) -> Polygon:
 
 
 def _fixture_footprint_poly(fx: dict[str, Any], cat_items: dict[str, Any]) -> Polygon:
-    bb = bim_families.fixture_bbox_mm(fx, cat_items)
-    px, py = float(fx["pos_mm"][0]), float(fx["pos_mm"][1])
-    rot = float(fx.get("rot_deg") or 0.0)
-    rad = math.radians(rot)
-    ca, sa = math.cos(rad), math.sin(rad)
-    hw, hd = float(bb[0]) * 0.5, float(bb[1]) * 0.5
-    pts = [
-        (px + ca * u * hw - sa * v * hd, py + sa * u * hw + ca * v * hd)
-        for u, v in ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0))
-    ]
-    return Polygon(pts)
+    """TRUE 3D mesh footprint polygon matching `blender_interior.py` (includes nightstands/chairs/stools/coffee tables)."""
+    return Polygon(bim_families.fixture_world_footprint_pts_mm(fx, cat_items))
 
 
 def _oriented_rect_poly(
@@ -105,8 +99,37 @@ def _door_sector_poly(
     return Polygon(pts)
 
 
+def _resolve_inward_swing_dir(
+    p1: tuple[float, float],
+    p2: tuple[float, float],
+    ux: float,
+    uy: float,
+    op: dict[str, Any],
+    indoor_rects: list[Polygon],
+) -> str:
+    """Return explicit `swing_dir` ('in_pos'|'in_neg') pointing toward the indoor room when missing."""
+    raw = str(op.get("swing_dir") or "").strip().lower()
+    if raw in ("in_pos", "in_neg"):
+        return raw
+    mx, my = 0.5 * (p1[0] + p2[0]), 0.5 * (p1[1] + p2[1])
+    pt_pos = Point(mx - uy * 450.0, my + ux * 450.0)
+    pt_neg = Point(mx + uy * 450.0, my - ux * 450.0)
+    in_pos = any(r.contains(pt_pos) for r in indoor_rects)
+    in_neg = any(r.contains(pt_neg) for r in indoor_rects)
+    if in_pos and not in_neg:
+        return "in_pos"
+    if in_neg and not in_pos:
+        return "in_neg"
+    return "in_pos"
+
+
 def _openings_on_storey(spec: dict[str, Any], sid: str, cat_items: dict[str, Any]) -> list[dict[str, Any]]:
     walls = {str(w["id"]): w for w in (spec.get("walls") or []) if isinstance(w, dict) and w.get("id") and w.get("storey_id") == sid}
+    indoor_rects = [
+        box(float(s["rect_mm"][0]) - 20.0, float(s["rect_mm"][1]) - 20.0, float(s["rect_mm"][0]) + float(s["rect_mm"][2]) + 20.0, float(s["rect_mm"][1]) + float(s["rect_mm"][3]) + 20.0)
+        for s in (spec.get("spaces") or [])
+        if isinstance(s, dict) and s.get("storey_id") == sid and s.get("rect_mm") and str(s.get("kind") or "").lower() not in _OUTDOOR_KINDS
+    ]
     out: list[dict[str, Any]] = []
     for op in spec.get("openings") or []:
         if not isinstance(op, dict) or op.get("storey_id") != sid:
@@ -121,22 +144,49 @@ def _openings_on_storey(spec: dict[str, Any], sid: str, cat_items: dict[str, Any
         dw = float(op.get("width_mm") or 800.0)
         sill = float(op.get("sill_height_mm") if op.get("sill_height_mm") is not None else (op.get("sill_mm") if op.get("sill_mm") is not None else (0.0 if op.get("kind") == "door" else 900.0)))
         sku = str(op.get("sku") or "")
+        sku_u = sku.upper()
         sku_d = cat_items.get(sku) or {}
         leaf_w = float(sku_d.get("swing_leaf_width_mm") if sku_d.get("swing_leaf_width_mm") is not None else dw)
         p1 = (ax + ux * off, ay + uy * off)
         p2 = (ax + ux * (off + dw), ay + uy * (off + dw))
         mid = (0.5 * (p1[0] + p2[0]), 0.5 * (p1[1] + p2[1]))
-        sw = str(op.get("swing_dir") or "in_pos")
+        sw_base = _resolve_inward_swing_dir(p1, p2, ux, uy, op, indoor_rects)
+        # Inward normal shared across the full door width regardless of hinge_side
+        nx_in, ny_in = (-uy, ux) if sw_base == "in_pos" else (uy, -ux)
+        sw = sw_base
         if str(op.get("hinge_side") or "") == "end":
             hx, hy, dux, duy = p2[0], p2[1], -ux, -uy
-            sw = "in_neg" if sw == "in_pos" else "in_pos"
+            sw = "in_neg" if sw_base == "in_pos" else "in_pos"
         else:
             hx, hy, dux, duy = p1[0], p1[1], ux, uy
         nx, ny = (-duy, dux) if sw == "in_pos" else (duy, -dux)
         is_door = str(op.get("kind") or "").lower() == "door"
         sector = None
-        if is_door and leaf_w > 120.0 and "SLIDE" not in sku.upper():
-            sector = _door_sector_poly(hx, hy, dux, duy, nx, ny, leaf_w)
+        hinged_sector = None
+        if is_door:
+            is_slide = (leaf_w <= 120.0) or ("SLIDE" in sku_u)
+            if is_slide:
+                sector = Polygon([
+                    p1,
+                    p2,
+                    (p2[0] + nx_in * 550.0, p2[1] + ny_in * 550.0),
+                    (p1[0] + nx_in * 550.0, p1[1] + ny_in * 550.0),
+                ])
+            elif dw > 1600.0:
+                r_leaf = min(max(650.0, leaf_w), 1050.0)
+                sec_l = _door_sector_poly(p1[0], p1[1], ux, uy, nx_in, ny_in, r_leaf)
+                sec_r = _door_sector_poly(p2[0], p2[1], -ux, -uy, nx_in, ny_in, r_leaf)
+                band = Polygon([
+                    p1,
+                    p2,
+                    (p2[0] + nx_in * 650.0, p2[1] + ny_in * 650.0),
+                    (p1[0] + nx_in * 650.0, p1[1] + ny_in * 650.0),
+                ])
+                sector = unary_union([sec_l, sec_r, band])
+                hinged_sector = unary_union([sec_l, sec_r])
+            else:
+                hinged_sector = _door_sector_poly(hx, hy, dux, duy, nx, ny, leaf_w)
+                sector = hinged_sector
         out.append({
             "id": str(op.get("id") or ""),
             "kind": str(op.get("kind") or "").lower(),
@@ -147,10 +197,16 @@ def _openings_on_storey(spec: dict[str, Any], sid: str, cat_items: dict[str, Any
             "leaf_w_mm": leaf_w,
             "p1": p1,
             "p2": p2,
+            "hinge_pt": (hx, hy),
+            "latch_pt": (p1 if str(op.get("hinge_side") or "") == "end" else p2),
+            "latch_dir": ((-ux, -uy) if str(op.get("hinge_side") or "") == "end" else (ux, uy)),
             "mid": mid,
             "seg": LineString([p1, p2]),
-            "in_normal": (nx, ny),
+            "in_normal": (nx_in, ny_in),
             "sector": sector,
+            "hinged_sector": hinged_sector,
+            "swing_dir": sw_base,
+            "host_wall_id": str(op.get("host_wall_id") or ""),
         })
     return out
 
@@ -188,9 +244,10 @@ def audit_design_sanity(
     *,
     auto_repair: bool = False,
 ) -> dict[str, Any]:
-    """Run deterministic architectural design sanity gates `S1..S7` on an OpenBIM `design_spec.json`."""
+    """Run deterministic architectural design sanity gates `S1..S8` on an OpenBIM `design_spec.json`."""
     cat_items = load_catalog().get("items") or {}
     repaired_rooms: list[str] = []
+    elderly_mode = bool(spec.get("elderly_friendly"))
 
     def _run_once(target: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
         gates: dict[str, list[dict[str, Any]]] = {
@@ -201,6 +258,7 @@ def audit_design_sanity(
             "S5_no_dead_voids": [],
             "S6_sanitary_and_privacy": [],
             "S7_fixture_overlap_containment": [],
+            "S8_habitability_and_stacking": [],
         }
         spaces_by_id = {str(s["id"]): s for s in (target.get("spaces") or []) if isinstance(s, dict) and s.get("id")}
         storeys = [s for s in (target.get("storeys") or []) if isinstance(s, dict) and not s.get("is_roof") and str(s.get("id") or "").upper() != "ROOF"]
@@ -269,6 +327,67 @@ def audit_design_sanity(
                         ),
                     })
 
+            # S4 (storey-level): Hinged door-to-door swing collisions & door-to-stair collisions
+            hinged_doors = [op for op in ops_st if op["is_door"] and op["hinged_sector"] is not None]
+            for i in range(len(hinged_doors)):
+                oa = hinged_doors[i]
+                for j in range(i + 1, len(hinged_doors)):
+                    ob = hinged_doors[j]
+                    inter_dd = oa["hinged_sector"].intersection(ob["hinged_sector"]).area
+                    if inter_dd > 12_000.0:
+                        gates["S4_door_swing_clear"].append({
+                            "code": "DOOR_TO_DOOR_SWING_COLLISION",
+                            "severity": "error",
+                            "storeyId": sid,
+                            "openingId": oa["id"],
+                            "otherOpeningId": ob["id"],
+                            "overlapM2": round(inter_dd / 1e6, 3),
+                            "message_vi": f"[{sid}] Cánh cửa `{oa['id']}` mở va chạm cánh cửa `{ob['id']}` ({inter_dd/1e6:.2f} m²).",
+                        })
+            st_stairs = [sr for sr in (target.get("stairs") or []) if sr.get("storey_id") == sid and sr.get("rect_mm")]
+            for op in hinged_doors:
+                for sr in st_stairs:
+                    sx, sy, sw_s, sd_s = [float(v) for v in sr["rect_mm"][:4]]
+                    sr_box = box(sx, sy, sx + sw_s, sy + sd_s)
+                    inter_st = op["hinged_sector"].intersection(sr_box).area
+                    if inter_st > 10_000.0:
+                        gates["S4_door_swing_clear"].append({
+                            "code": "DOOR_SWING_STAIR_COLLISION",
+                            "severity": "error",
+                            "storeyId": sid,
+                            "openingId": op["id"],
+                            "stairId": str(sr.get("id") or "STAIR"),
+                            "overlapM2": round(inter_st / 1e6, 3),
+                            "message_vi": f"[{sid}] Cánh cửa `{op['id']}` mở vướng buồng thang `{sr.get('id') or 'STAIR'}` ({inter_st/1e6:.2f} m²).",
+                        })
+
+            # S7 (storey-level): Cross-room TRUE 3D fixture overlap check
+            st_fxs = [f for f in fx_by_storey.get(sid, []) if not _is_skipped_fixture(f, cat_items)]
+            st_fx_polys = {str(f["id"]): _fixture_footprint_poly(f, cat_items) for f in st_fxs}
+            for i in range(len(st_fxs)):
+                fa = st_fxs[i]
+                fid_a = str(fa["id"])
+                sa = str(fa.get("space_id") or "")
+                pa = st_fx_polys[fid_a]
+                for j in range(i + 1, len(st_fxs)):
+                    fb = st_fxs[j]
+                    fid_b = str(fb["id"])
+                    sb = str(fb.get("space_id") or "")
+                    if sa and sb and sa == sb:
+                        continue  # checked per-room below with aisle diagnostics
+                    pb = st_fx_polys[fid_b]
+                    inter_x = pa.intersection(pb).area
+                    if inter_x > 1_000.0:
+                        gates["S7_fixture_overlap_containment"].append({
+                            "code": "FIXTURE_OVERLAP",
+                            "severity": "error",
+                            "storeyId": sid,
+                            "spaceId": sa or sb,
+                            "fixtureId": fid_a,
+                            "otherId": fid_b,
+                            "message_vi": f"[{sid}] Thiết bị `{fid_a}` chồng lấn xuyên phòng với `{fid_b}` ({inter_x/1e6:.3f} m²).",
+                        })
+
             # Per-room sanity checks (`S1`, `S2`, `S3`, `S4`, `S6`, `S7`)
             for sp in st_spaces:
                 sp_id = str(sp["id"])
@@ -278,11 +397,9 @@ def audit_design_sanity(
                 rx, ry, rw, rd = [float(v) for v in sp["rect_mm"][:4]]
                 rx1, ry1 = rx + rw, ry + rd
                 room_box = box(rx, ry, rx1, ry1)
-                room_box_tol = box(rx - 55.0, ry - 55.0, rx1 + 55.0, ry1 + 55.0)
+                room_box_tol = box(rx - 35.0, ry - 35.0, rx1 + 35.0, ry1 + 35.0)
                 room_fxs = [f for f in fx_by_space.get(sp_id, []) if not _is_skipped_fixture(f, cat_items)]
-                fx_polys: dict[str, Polygon] = {}
-                for fx in room_fxs:
-                    fx_polys[str(fx["id"])] = _fixture_footprint_poly(fx, cat_items)
+                fx_polys: dict[str, Polygon] = {str(fx["id"]): st_fx_polys.get(str(fx["id"])) or _fixture_footprint_poly(fx, cat_items) for fx in room_fxs}
 
                 # Room touching openings
                 room_ops = [op for op in ops_st if op["seg"].distance(room_box) <= 220.0]
@@ -324,13 +441,36 @@ def audit_design_sanity(
                                 "message_vi": f"[{sid}] WC `{sp_id}` không được có cửa đi trực tiếp ra ngoài trời ({op['id']}).",
                             })
 
-                # S7: Containment + Pairwise overlap
+                # S7: Containment + Pairwise TRUE 3D overlap + Habitable cramped aisle check
+                def _aisle_pair_req_mm(fa_d: dict[str, Any], fb_d: dict[str, Any]) -> float:
+                    sa_u, sb_u = str(fa_d.get("sku") or "").upper(), str(fb_d.get("sku") or "").upper()
+                    sub_a = str(bim_families.get_family(sa_u, cat_items).get("subtype") or "")
+                    sub_b = str(bim_families.get_family(sb_u, cat_items).get("subtype") or "")
+                    pair = {sub_a, sub_b}
+                    if kind == "wc":
+                        return 0.0  # WC clearances audited via S2/S3
+                    if pair == {"tv_console", "sofa"}:
+                        return 0.0  # viewing pair across living area
+                    is_isl_a, is_isl_b = "ISLAND" in sa_u, "ISLAND" in sb_u
+                    is_cab_a, is_cab_b = "KIT-HOME-CABINET" in sa_u, "KIT-HOME-CABINET" in sb_u
+                    if (is_cab_a and (is_isl_b or sub_b == "dining")) or (is_cab_b and (is_isl_a or sub_a == "dining")):
+                        return 750.0
+                    if (is_isl_a and sub_b == "dining") or (is_isl_b and sub_a == "dining"):
+                        return 650.0
+                    if pair == {"bed", "wardrobe"} or pair == {"bed_single", "wardrobe"}:
+                        return 550.0
+                    if (
+                        "sofa" in pair and ("armchair" in pair or "dining" in pair or "TEA-LOWTABLE" in sa_u or "TEA-LOWTABLE" in sb_u)
+                    ) or (("bed" in pair or "bed_single" in pair) and "armchair" in pair):
+                        return 450.0
+                    return 0.0
+
                 for i in range(len(room_fxs)):
                     fa = room_fxs[i]
                     fid_a = str(fa["id"])
                     pa = fx_polys[fid_a]
                     out_area = pa.difference(room_box_tol).area
-                    if out_area > 5000.0:
+                    if out_area > 2_000.0:
                         gates["S7_fixture_overlap_containment"].append({
                             "code": "FIXTURE_OUTSIDE_ROOM",
                             "severity": "error",
@@ -344,7 +484,7 @@ def audit_design_sanity(
                         fid_b = str(fb["id"])
                         pb = fx_polys[fid_b]
                         inter = pa.intersection(pb).area
-                        if inter > 2500.0:
+                        if inter > 1_000.0:
                             gates["S7_fixture_overlap_containment"].append({
                                 "code": "FIXTURE_OVERLAP",
                                 "severity": "error",
@@ -354,8 +494,27 @@ def audit_design_sanity(
                                 "otherId": fid_b,
                                 "message_vi": f"[{sid}] Thiết bị `{fid_a}` chồng lấn `{fid_b}` ({inter/1e6:.3f} m²).",
                             })
+                        else:
+                            min_gap = _aisle_pair_req_mm(fa, fb)
+                            if min_gap > 0.0:
+                                gap_mm = pa.distance(pb)
+                                if 0.0 < gap_mm < min_gap:
+                                    gates["S7_fixture_overlap_containment"].append({
+                                        "code": "FURNITURE_CRAMPED_AISLE",
+                                        "severity": "error",
+                                        "storeyId": sid,
+                                        "spaceId": sp_id,
+                                        "fixtureId": fid_a,
+                                        "otherId": fid_b,
+                                        "gapMm": round(gap_mm),
+                                        "minGapMm": round(min_gap),
+                                        "message_vi": (
+                                            f"[{sid}] Lối đi giữa `{fid_a}` và `{fid_b}` quá hẹp "
+                                            f"({gap_mm:.0f}mm < {min_gap:.0f}mm)."
+                                        ),
+                                    })
 
-                # S4: Door swing clearance
+                # S4: Door swing clearance (strict TRUE 3D footprint check)
                 for op in room_doors:
                     sec = op["sector"]
                     if sec is None or sec.is_empty:
@@ -363,7 +522,7 @@ def audit_design_sanity(
                     for fx in room_fxs:
                         fid = str(fx["id"])
                         inter_d = sec.intersection(fx_polys[fid]).area
-                        if inter_d > 30_000.0:
+                        if inter_d > 4_000.0:
                             gates["S4_door_swing_clear"].append({
                                 "code": "DOOR_SWING_COLLISION",
                                 "severity": "error",
@@ -372,8 +531,40 @@ def audit_design_sanity(
                                 "openingId": op["id"],
                                 "fixtureId": fid,
                                 "overlapM2": round(inter_d / 1e6, 3),
-                                "message_vi": f"[{sid}] Cánh cửa `{op['id']}` va chạm `{fid}` ({inter_d/1e6:.2f} m²).",
+                                "message_vi": f"[{sid}] Cánh cửa `{op['id']}` va chạm `{fid}` ({inter_d/1e6:.3f} m²).",
                             })
+                    # Solibri SOL/208 / ISO 21542 latch-side maneuvering clearance against tall solid fixtures (h >= 1600mm)
+                    if op["width_mm"] <= 1600.0 and op.get("hinged_sector") is not None:
+                        lx, ly = op["latch_pt"]
+                        ldx, ldy = op["latch_dir"]
+                        nx_i, ny_i = op["in_normal"]
+                        latch_ext = 450.0 if elderly_mode else 220.0
+                        latch_zone = Polygon([
+                            (lx, ly),
+                            (lx + ldx * latch_ext, ly + ldy * latch_ext),
+                            (lx + ldx * latch_ext + nx_i * 450.0, ly + ldy * latch_ext + ny_i * 450.0),
+                            (lx + nx_i * 450.0, ly + ny_i * 450.0),
+                        ])
+                        for fx in room_fxs:
+                            fid = str(fx["id"])
+                            fh_fx = float(bim_families.fixture_bbox_mm(fx, cat_items)[2])
+                            if fh_fx < 1600.0:
+                                continue
+                            inter_l = latch_zone.intersection(fx_polys[fid]).area
+                            if inter_l > 15_000.0:
+                                gates["S4_door_swing_clear"].append({
+                                    "code": "DOOR_LATCH_PINCH",
+                                    "severity": "error" if elderly_mode else "warning",
+                                    "storeyId": sid,
+                                    "spaceId": sp_id,
+                                    "openingId": op["id"],
+                                    "fixtureId": fid,
+                                    "overlapM2": round(inter_l / 1e6, 3),
+                                    "message_vi": (
+                                        f"[{sid}] Tủ/thiết bị cao `{fid}` ({fh_fx:.0f}mm) ép sát cạnh tay nắm cửa `{op['id']}` "
+                                        f"({inter_l/1e6:.3f} m², vi phạm khoảng thao tác {'ISO 21542 / QCVN 10' if elderly_mode else 'Solibri SOL/208'})."
+                                    ),
+                                })
 
                 # S1 & S2: Wall anchor + front approach clearance
                 access_targets: list[tuple[str, tuple[float, float]]] = []
@@ -388,8 +579,16 @@ def audit_design_sanity(
                     px, py = float(fx["pos_mm"][0]), float(fx["pos_mm"][1])
                     rot = float(fx.get("rot_deg") or 0.0)
                     (bx, by), (fx_u, fy_u) = bim_families.fixture_world_back_front_vecs(sku, rot)
-                    back_cx, back_cy = px + bx * (fd * 0.5), py + by * (fd * 0.5)
-                    front_cx, front_cy = px + fx_u * (fd * 0.5), py + fy_u * (fd * 0.5)
+                    back_cx, back_cy = bim_families.fixture_world_back_center_mm(fx, cat_items)
+                    lx0_m, ly0_m, lx1_m, ly1_m = bim_families.fixture_local_mesh_bounds_mm(fx, cat_items)
+                    l_by_front = ly0_m if by > 0 else ly1_m
+                    rad_f = math.radians(rot)
+                    ca_f, sa_f = math.cos(rad_f), math.sin(rad_f)
+                    l_cx_m = 0.5 * (lx0_m + lx1_m)
+                    l_by_back = ly1_m if bim_families.fixture_back_local_vec(sku)[1] > 0 else ly0_m
+                    l_by_fr = ly0_m if bim_families.fixture_back_local_vec(sku)[1] > 0 else ly1_m
+                    front_cx = px + ca_f * l_cx_m - sa_f * l_by_fr
+                    front_cy = py + sa_f * l_cx_m + ca_f * l_by_fr
 
                     # S1: Wall anchor for back-mounted items (skip freestanding sofas, islands, armchairs, showers)
                     need_anchor = (
@@ -553,6 +752,124 @@ def audit_design_sanity(
                                         "message_vi": f"[{sid}] Không có lối đi liên thông từ cửa phòng `{sp_id}` tới `{fid}`.",
                                     })
 
+                # S8: Habitability, Daylight, TV Sightline & Barrier-Free Checks (QCVN 04/10, Neufert, ISO 21542)
+                area_m2 = (rw * rd) / 1e6
+                if kind in ("bedroom", "master"):
+                    if area_m2 < 7.0:
+                        gates["S8_habitability_and_stacking"].append({
+                            "code": "BEDROOM_TOO_SMALL",
+                            "severity": "error",
+                            "storeyId": sid,
+                            "spaceId": sp_id,
+                            "areaM2": round(area_m2, 2),
+                            "message_vi": f"[{sid}] Phòng ngủ `{sp_id}` quá nhỏ ({area_m2:.2f} m² < 7.0 m²).",
+                        })
+                    elif area_m2 < 9.0:
+                        gates["S8_habitability_and_stacking"].append({
+                            "code": "BEDROOM_BELOW_QCVN_9M2",
+                            "severity": "warning",
+                            "storeyId": sid,
+                            "spaceId": sp_id,
+                            "areaM2": round(area_m2, 2),
+                            "message_vi": f"[{sid}] Phòng ngủ `{sp_id}` nhỏ hơn chuẩn QCVN 04:2021 ({area_m2:.2f} m² < 9.0 m²).",
+                        })
+                    has_ext_walls = any(bool(w.get("is_exterior")) for w in (target.get("walls") or []) if isinstance(w, dict) and w.get("storey_id") == sid)
+                    has_daylight = any(op["is_exterior"] and (op["kind"] == "window" or op["is_door"]) for op in room_ops)
+                    if has_ext_walls and not has_daylight:
+                        gates["S8_habitability_and_stacking"].append({
+                            "code": "BEDROOM_NO_DAYLIGHT",
+                            "severity": "warning",
+                            "storeyId": sid,
+                            "spaceId": sp_id,
+                            "message_vi": f"[{sid}] Phòng ngủ `{sp_id}` thiếu cửa sổ/cửa thông thoáng tự nhiên (QCVN 04:2021).",
+                        })
+
+                if kind == "living":
+                    tv_fxs = [f for f in room_fxs if bim_families.get_family(str(f.get("sku") or ""), cat_items).get("subtype") == "tv_console"]
+                    sf_fxs = [f for f in room_fxs if bim_families.get_family(str(f.get("sku") or ""), cat_items).get("subtype") == "sofa" and "TEA-LOWTABLE" not in str(f.get("sku") or "").upper()]
+                    if tv_fxs and sf_fxs:
+                        tv_f, sf_f = tv_fxs[0], sf_fxs[0]
+                        tv_pt = (float(tv_f["pos_mm"][0]), float(tv_f["pos_mm"][1]))
+                        sf_pt = (float(sf_f["pos_mm"][0]), float(sf_f["pos_mm"][1]))
+                        dist_tv = math.hypot(tv_pt[0] - sf_pt[0], tv_pt[1] - sf_pt[1])
+                        if dist_tv < 1500.0:
+                            gates["S8_habitability_and_stacking"].append({
+                                "code": "TV_VIEWING_TOO_CLOSE",
+                                "severity": "warning",
+                                "storeyId": sid,
+                                "spaceId": sp_id,
+                                "distanceMm": round(dist_tv),
+                                "message_vi": f"[{sid}] Khoảng cách Sofa ↔ TV trong `{sp_id}` hơi gần ({dist_tv:.0f}mm < 1500mm, Neufert).",
+                            })
+                        sight = LineString([tv_pt, sf_pt])
+                        for ofx in room_fxs:
+                            ofid = str(ofx["id"])
+                            if ofid in (str(tv_f["id"]), str(sf_f["id"])):
+                                continue
+                            if float(bim_families.fixture_bbox_mm(ofx, cat_items)[2]) >= 1100.0 and sight.intersects(fx_polys[ofid]):
+                                gates["S8_habitability_and_stacking"].append({
+                                    "code": "BLOCKED_TV_SIGHTLINE",
+                                    "severity": "error",
+                                    "storeyId": sid,
+                                    "spaceId": sp_id,
+                                    "fixtureId": ofid,
+                                    "message_vi": f"[{sid}] Vật cao `{ofid}` chắn trực diện tầm nhìn giữa Sofa và TV trong `{sp_id}`.",
+                                })
+
+                if elderly_mode and sid == "F1":
+                    if kind in ("bedroom", "master", "living"):
+                        obs_el = [fx_polys[str(fx["id"])] for fx in room_fxs]
+                        free_el = room_box.difference(unary_union(obs_el)) if obs_el else room_box
+                        if free_el.buffer(-750.0).is_empty:
+                            gates["S8_habitability_and_stacking"].append({
+                                "code": "MISSING_WHEELCHAIR_TURN_1500",
+                                "severity": "error",
+                                "storeyId": sid,
+                                "spaceId": sp_id,
+                                "message_vi": f"[{sid}] Không đủ vùng xoay xe lăn Ø1500mm trong `{sp_id}` (ISO 21542 / QCVN 10).",
+                            })
+                    if kind == "wc":
+                        for op in room_doors:
+                            if op["width_mm"] < 800.0:
+                                gates["S8_habitability_and_stacking"].append({
+                                    "code": "WC_DOOR_TOO_NARROW_QCVN10",
+                                    "severity": "error",
+                                    "storeyId": sid,
+                                    "spaceId": sp_id,
+                                    "openingId": op["id"],
+                                    "message_vi": f"[{sid}] Cửa WC `{op['id']}` hẹp hơn chuẩn tiếp cận QCVN 10 ({op['width_mm']:.0f}mm < 800mm).",
+                                })
+
+        # S8 (cross-storey): Multi-storey vertical wet-stack hygiene (never stack WC over kitchen stove or altar!)
+        ordered_storeys = sorted(storeys, key=lambda s: float(s.get("elevation_mm") or 0.0))
+        for k_st in range(1, len(ordered_storeys)):
+            sid_up = str(ordered_storeys[k_st].get("id") or "")
+            sid_lo = str(ordered_storeys[k_st - 1].get("id") or "")
+            wcs_up = [s for s in (target.get("spaces") or []) if isinstance(s, dict) and s.get("storey_id") == sid_up and str(s.get("kind") or "").lower() == "wc" and s.get("rect_mm")]
+            sensitive_lo = [
+                f for f in fx_by_storey.get(sid_lo, [])
+                if any(tok in str(f.get("sku") or "").upper() for tok in ("KIT-HOME-CABINET", "COOKTOP", "ALTAR"))
+            ]
+            for wc_u in wcs_up:
+                ux, uy, uw, ud = [float(v) for v in wc_u["rect_mm"][:4]]
+                wc_poly = box(ux, uy, ux + uw, uy + ud)
+                for sf_l in sensitive_lo:
+                    sf_poly = _fixture_footprint_poly(sf_l, cat_items)
+                    ov_stack = wc_poly.intersection(sf_poly).area
+                    if ov_stack > 200_000.0:
+                        gates["S8_habitability_and_stacking"].append({
+                            "code": "WC_STACKED_OVER_KITCHEN_OR_ALTAR",
+                            "severity": "error",
+                            "storeyId": sid_up,
+                            "spaceId": str(wc_u.get("id") or ""),
+                            "fixtureId": str(sf_l.get("id") or ""),
+                            "overlapM2": round(ov_stack / 1e6, 2),
+                            "message_vi": (
+                                f"[{sid_up}] WC `{wc_u.get('id')}` đặt chồng trực tiếp lên khu bếp/thờ `{sf_l.get('id')}` "
+                                f"của tầng {sid_lo} ({ov_stack/1e6:.2f} m²)."
+                            ),
+                        })
+
         return gates
 
     by_gate = _run_once(spec)
@@ -606,9 +923,9 @@ def audit_design_sanity(
         "byGate": by_gate,
         "repairedRooms": repaired_rooms,
         "summary_vi": (
-            f"✓ Kiểm định thiết kế S1..S7 đạt chuẩn (0 lỗi; {len(issues) - len(errors)} lưu ý)."
+            f"✓ Kiểm định thiết kế S1..S8 đạt chuẩn (0 lỗi; {len(issues) - len(errors)} lưu ý)."
             if not errors
-            else f"⚠ Phát hiện {len(errors)} lỗi thiết kế vô lý / lãng phí mặt bằng (S1..S7)."
+            else f"⚠ Phát hiện {len(errors)} lỗi thiết kế vô lý / lãng phí mặt bằng (S1..S8)."
         ),
     }
 

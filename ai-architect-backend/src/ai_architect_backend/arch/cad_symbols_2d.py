@@ -261,7 +261,7 @@ def draw_fixture_symbol_pdf(
             c.roundRect(tw * ix - 2.0, td * 0.5 + 0.6, 4.0, max(1.8, fd_pt * 0.12), 0.7, fill=1, stroke=1)
             c.roundRect(tw * ix - 2.0, -td * 0.5 - max(1.8, fd_pt * 0.12) - 0.6, 4.0, max(1.8, fd_pt * 0.12), 0.7, fill=1, stroke=1)
 
-    elif "BED-DOUBLE" in sk:
+    elif "BED-" in sk:
         # Match blender_interior.py: local -Y is headboard/back wall, +Y is foot of bed
         c.setFillColor(colors.HexColor("#FFFBEB"))
         c.setStrokeColor(colors.HexColor("#78350F"))
@@ -270,12 +270,15 @@ def draw_fixture_symbol_pdf(
         # Duvet blanket on lower 2/3 toward +Y foot end
         c.setFillColor(colors.HexColor("#FDE68A"))
         c.rect(-fw_pt * 0.48, -fd_pt * 0.10, fw_pt * 0.96, fd_pt * 0.58, fill=1, stroke=1)
-        # Twin pillows near -Y headboard
-        pw_p = fw_pt * 0.36
-        pd_p = fd_pt * 0.17
+        # Pillow(s) near -Y headboard
         c.setFillColor(colors.white)
-        c.roundRect(-fw_pt * 0.41, -fd_pt * 0.42, pw_p, pd_p, 1.0, fill=1, stroke=1)
-        c.roundRect(fw_pt * 0.05, -fd_pt * 0.42, pw_p, pd_p, 1.0, fill=1, stroke=1)
+        if "SINGLE" in sk:
+            c.roundRect(-fw_pt * 0.25, -fd_pt * 0.42, fw_pt * 0.50, fd_pt * 0.17, 1.0, fill=1, stroke=1)
+        else:
+            pw_p = fw_pt * 0.36
+            pd_p = fd_pt * 0.17
+            c.roundRect(-fw_pt * 0.41, -fd_pt * 0.42, pw_p, pd_p, 1.0, fill=1, stroke=1)
+            c.roundRect(fw_pt * 0.05, -fd_pt * 0.42, pw_p, pd_p, 1.0, fill=1, stroke=1)
         # Headboard bar along -Y back edge
         c.setFillColor(colors.HexColor("#92400E"))
         c.rect(-fw_pt * 0.5, -fd_pt * 0.50, fw_pt, fd_pt * 0.06, fill=1, stroke=0)
@@ -595,9 +598,12 @@ def svg_fixture_symbol(guid: str, eid: str, sku: str, citem: dict, cx: float, cy
         parts.append(f'<ellipse cx="{cx:.1f}" cy="{cy:.1f}" rx="{fw_px*0.34:.1f}" ry="{fd_px*0.30:.1f}" class="{cls_fx}"/>')
     else:
         parts.append(f'<rect x="{cx-fw_px*0.5:.1f}" y="{cy-fd_px*0.5:.1f}" width="{fw_px:.1f}" height="{fd_px:.1f}" rx="2" class="{cls_fx}"/>')
-        if "BED-DOUBLE" in sk:
-            parts.append(f'<rect x="{cx-fw_px*0.40:.1f}" y="{cy-fd_px*0.40:.1f}" width="{fw_px*0.35:.1f}" height="{fd_px*0.18:.1f}" rx="1" fill="#ffffff" stroke="#78350F" stroke-width="0.6"/>')
-            parts.append(f'<rect x="{cx+fw_px*0.05:.1f}" y="{cy-fd_px*0.40:.1f}" width="{fw_px*0.35:.1f}" height="{fd_px*0.18:.1f}" rx="1" fill="#ffffff" stroke="#78350F" stroke-width="0.6"/>')
+        if "BED-" in sk:
+            if "SINGLE" in sk:
+                parts.append(f'<rect x="{cx-fw_px*0.26:.1f}" y="{cy-fd_px*0.40:.1f}" width="{fw_px*0.52:.1f}" height="{fd_px*0.18:.1f}" rx="1" fill="#ffffff" stroke="#78350F" stroke-width="0.6"/>')
+            else:
+                parts.append(f'<rect x="{cx-fw_px*0.40:.1f}" y="{cy-fd_px*0.40:.1f}" width="{fw_px*0.35:.1f}" height="{fd_px*0.18:.1f}" rx="1" fill="#ffffff" stroke="#78350F" stroke-width="0.6"/>')
+                parts.append(f'<rect x="{cx+fw_px*0.05:.1f}" y="{cy-fd_px*0.40:.1f}" width="{fw_px*0.35:.1f}" height="{fd_px*0.18:.1f}" rx="1" fill="#ffffff" stroke="#78350F" stroke-width="0.6"/>')
     parts.append("</g>")
     return "".join(parts)
 

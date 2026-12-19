@@ -60,7 +60,7 @@ Use this skill whenever designing, debugging, or verifying architectural project
      - `0` interior furniture/fixture/lighting objects whose bounding box center lies outside the closed exterior footprint polygon.
      - Vertical stair & wet-shaft IoU/overlap across consecutive storeys `F1..Fn`.
      - `mesh_qa.errors == 0` (after `sanitize_mesh_normals`) and `building_parity_ok == True` in GLB export.
-     - Run `bim_audit_3d_element_parity` (`element_parity`): `0` duplicate cross-zone doors/walls/stairs, `0` reversed door swings (`swing_dir`/`hinge_side`), `0` 90° swept-arc clashes, fixture parity `<= 0.35m`, and zero midair MEP risers.
+     - Run `bim_audit_3d_element_parity` (`element_parity`) AND `bim_audit_design_sanity` (`S1..S7` TRUE 3D extents): `0` duplicate cross-zone doors/walls/stairs, `0` reversed door swings (`swing_dir`/`hinge_side`), `0` door-vs-furniture / door-vs-door / door-vs-stair swept-arc clashes (`<= 0.004 m²`), `0` fixture overlaps/wall-clipping (`<= 0.001 m²` / `<= 0.002 m²`), `0` cramped aisles (`FURNITURE_CRAMPED_AISLE`), fixture parity `<= 0.35m`, and zero midair MEP risers.
 3. **VLM Spatial Parity Critic (`gauntlet_visual_pilot.py`)**:
    - Compare `[2D Plan Fk]` side-by-side with `[3D Ortho Cutaway Fk]` + `[08_floorplan_cutaway.png]` plus the deterministic geometric delta report.
    - Route failed checks as targeted `edit_file` tickets strictly to the owning zone (`zone_01` for footprint/walls/stair opening, `zone_02` for doors/windows, `zone_04a` for misplaced or escaping interior items).
