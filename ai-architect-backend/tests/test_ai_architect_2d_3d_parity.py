@@ -283,6 +283,7 @@ class TestArchitectural2D3DParity(unittest.TestCase):
                 land_length_m=12.0,
                 floors=2,
                 user_prompt="Biệt thự 2 tầng 8x12m, 2 phòng ngủ",
+                generate_3d_preview=False,
             )
         self.assertTrue(res["ok"], res.get("error"))
         self.assertIn("F1", res.get("plan2dByStoreyDataUrls") or {})

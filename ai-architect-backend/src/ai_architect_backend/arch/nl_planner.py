@@ -1474,10 +1474,18 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
             walls.append({"id": f"W-{sid}-WC-VEST-N", "storey_id": sid, "start_mm": [hr_wc_x0, y_mid1 + 1520], "end_mm": [wc_x_end, y_mid1 + 1520], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
             walls.append({"id": f"W-{sid}-WC-SIDE", "storey_id": sid, "start_mm": [wc_x_end, y_mid1 + 1520], "end_mm": [wc_x_end, y_mid2], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
             openings.append({"id": f"D-{sid}-WC1", "storey_id": sid, "host_wall_id": f"W-{sid}-WC-VEST-N", "kind": "door", "sku": "DOOR-WC-ALU-750x2100", "offset_mm": 350, "width_mm": 750, "height_mm": 2100, "swing_dir": "in_pos"})
-            fixtures.extend([
-                {"id": f"FX-{sid}-WC-T", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-TOILET-1PC-305", "pos_mm": [hr_wc_x0 + 520, y_mid2 - 800, z_fl], "rot_deg": 0},
-                {"id": f"FX-{sid}-WC-B", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-BASIN-CABINET-600", "pos_mm": [wc_x_end - 520, y_mid2 - 800, z_fl], "rot_deg": 0},
-            ])
+            _wc_tmp_spec = {"project_id": params.get("project_id") or "AA-PROJ", "storeys": storeys, "spaces": spaces, "walls": walls, "openings": openings}
+            from . import spatial_solver as _ss_wc
+            _wc_res = _ss_wc.solve_wc_sanitary_layout(_wc_tmp_spec, sid, f"SP-{sid}-WC1", id_prefix=f"FX-{sid}-WC", shower_id=f"FX-SP-{sid}-WC1-SHOWER")
+            if _wc_res.get("fixtures"):
+                for _wf in _wc_res["fixtures"]:
+                    _wf["pos_mm"][2] = z_fl
+                fixtures.extend(_wc_res["fixtures"])
+            else:
+                fixtures.extend([
+                    {"id": f"FX-{sid}-WC-T", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-TOILET-1PC-305", "pos_mm": [hr_wc_x0 + 520, y_mid2 - 360, z_fl], "rot_deg": 0},
+                    {"id": f"FX-{sid}-WC-B", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-BASIN-CABINET-600", "pos_mm": [wc_x_end - 520, y_mid2 - 245, z_fl], "rot_deg": 0},
+                ])
         elif typ["id"] == "villa" and W >= 10400 and len(x_axes) >= 3:
             mid_axis_x = int(x_axes[len(x_axes) // 2]["coord_mm"])
             split_rx = max(cur_hall_x + 1400, min(W - 3800, mid_axis_x))
@@ -1516,10 +1524,16 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
                 spaces.append({"id": f"SP-{sid}-WC1", "storey_id": sid, "name": f"Khu WC T{idx_f}", "kind": "wc", "rect_mm": [wc_x0, y_mid2 + 50, wc_w, rr_d], "status": st_flag})
                 walls.append({"id": f"W-{sid}-WC-SIDE", "storey_id": sid, "start_mm": [wc_x0 - 50, y_mid2], "end_mm": [wc_x0 - 50, y_b1 - 100], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
                 openings.append({"id": f"D-{sid}-WC1", "storey_id": sid, "host_wall_id": f"W-{sid}-WC-SIDE", "kind": "door", "sku": "DOOR-WC-ALU-750x2100", "offset_mm": max(200, rr_d - 1000), "width_mm": 750, "height_mm": 2100, "swing_dir": "in_pos"})
-                fixtures.extend([
-                    {"id": f"FX-{sid}-WC-T", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-TOILET-1PC-305", "pos_mm": [wc_x0 + wc_w // 2, y_mid2 + 450, z_fl], "rot_deg": 0},
-                    {"id": f"FX-{sid}-WC-B", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-BASIN-CABINET-600", "pos_mm": [wc_x0 + wc_w - 300, y_mid2 + 50 + rr_d // 2, z_fl], "rot_deg": 90},
-                ])
+                _wc_tmp_spec = {"project_id": params.get("project_id") or "AA-PROJ", "storeys": storeys, "spaces": spaces, "walls": walls, "openings": openings}
+                from . import spatial_solver as _ss_wc
+                _wc_res = _ss_wc.solve_wc_sanitary_layout(_wc_tmp_spec, sid, f"SP-{sid}-WC1", id_prefix=f"FX-{sid}-WC", shower_id=f"FX-SP-{sid}-WC1-SHOWER")
+                if _wc_res.get("fixtures"):
+                    fixtures.extend(_wc_res["fixtures"])
+                else:
+                    fixtures.extend([
+                        {"id": f"FX-{sid}-WC-T", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-TOILET-1PC-305", "pos_mm": [wc_x0 + wc_w // 2, y_mid2 + 410, z_fl], "rot_deg": 180},
+                        {"id": f"FX-{sid}-WC-B", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-BASIN-CABINET-600", "pos_mm": [wc_x0 + wc_w - 245, y_mid2 + 50 + rr_d // 2, z_fl], "rot_deg": 270},
+                    ])
             spaces.append({"id": f"SP-{sid}-REAR", "storey_id": sid, "name": rr_name, "kind": rr_kind, "rect_mm": rr_rect, "status": st_flag})
             _place_room_furniture(fixtures, sid, f"SP-{sid}-REAR", rr_rect, z_fl, rr_furn)
 
@@ -1550,17 +1564,33 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
             walls.append({"id": f"W-{sid}-WC-MID", "storey_id": sid, "start_mm": [200, y_mid1 + 1650], "end_mm": [wc_x_end, y_mid1 + 1650], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
             walls.append({"id": f"W-{sid}-WC-SIDE", "storey_id": sid, "start_mm": [wc_x_end, y_mid1], "end_mm": [wc_x_end, y_mid2], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
             openings.append({"id": f"D-{sid}-WC2", "storey_id": sid, "host_wall_id": f"W-{sid}-REAR-DIV", "kind": "door", "sku": "DOOR-WC-ALU-750x2100", "offset_mm": min(1100, wc_x_end - 900), "width_mm": 750, "height_mm": 2100, "swing_dir": "in_neg"})
-            bx = min(wc_x_end - 420, 1750)
-            fixtures.extend([
-                {"id": f"FX-{sid}-WC1-T", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-TOILET-1PC-305", "pos_mm": [600, y_mid1 + 1150, z_fl], "rot_deg": 0},
-                {"id": f"FX-{sid}-WC1-B", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-BASIN-CABINET-600", "pos_mm": [bx, y_mid1 + 1150, z_fl], "rot_deg": 0},
-                {"id": f"FX-{sid}-WC2-T", "storey_id": sid, "space_id": f"SP-{sid}-WC2", "sku": "SAN-TOILET-1PC-305", "pos_mm": [600, y_mid2 - 800, z_fl], "rot_deg": 0},
-                {"id": f"FX-{sid}-WC2-B", "storey_id": sid, "space_id": f"SP-{sid}-WC2", "sku": "SAN-BASIN-CABINET-600", "pos_mm": [bx, y_mid2 - 1250, z_fl], "rot_deg": 0},
-            ])
+            _wc_tmp_spec = {"project_id": params.get("project_id") or "AA-PROJ", "storeys": storeys, "spaces": spaces, "walls": walls, "openings": openings}
+            from . import spatial_solver as _ss_wc
+            for _wc_suf in ("WC1", "WC2"):
+                _wr = _ss_wc.solve_wc_sanitary_layout(_wc_tmp_spec, sid, f"SP-{sid}-{_wc_suf}", id_prefix=f"FX-{sid}-{_wc_suf}", shower_id=f"FX-SP-{sid}-{_wc_suf}-SHOWER")
+                if _wr.get("fixtures"):
+                    for _wf in _wr["fixtures"]:
+                        _wf["pos_mm"][2] = z_fl
+                    fixtures.extend(_wr["fixtures"])
+                else:
+                    _wy_b = (y_mid1 + 1220) if _wc_suf == "WC1" else (y_mid2 - 420)
+                    fixtures.extend([
+                        {"id": f"FX-{sid}-{_wc_suf}-T", "storey_id": sid, "space_id": f"SP-{sid}-{_wc_suf}", "sku": "SAN-TOILET-1PC-305", "pos_mm": [600, _wy_b, z_fl], "rot_deg": 0},
+                        {"id": f"FX-{sid}-{_wc_suf}-B", "storey_id": sid, "space_id": f"SP-{sid}-{_wc_suf}", "sku": "SAN-BASIN-CABINET-600", "pos_mm": [min(wc_x_end - 420, 1750), _wy_b + 100, z_fl], "rot_deg": 0},
+                    ])
         elif wc_cnt == 1:
             wc_w = wc_x_end - 250
-            wc_d = int((_cpsat_zones or {}).get("wc_d_mm") or min(core_d - 400, 2600))
-            wc_d = max(1600, min(core_d - 400, wc_d, 2600))
+            usable_core_d = max(1600, core_d - 100)
+            wc_d_req = int((_cpsat_zones or {}).get("wc_d_mm") or usable_core_d)
+            rem_aux_d = usable_core_d - wc_d_req
+            # Zero-dead-void rule: either snap WC flush to core rear divider (`W-*-REAR-DIV`),
+            # or carve a full functional Utility/Closet (`SP-{sid}-AUX`) occupying the exact remainder!
+            if rem_aux_d < 1100:
+                wc_d = usable_core_d
+                aux_d = 0
+            else:
+                wc_d = max(1600, min(usable_core_d - 1100, wc_d_req))
+                aux_d = usable_core_d - wc_d - 100
             spaces.append({"id": f"SP-{sid}-WC1", "storey_id": sid, "name": f"Khu WC T{idx_f}", "kind": "wc", "rect_mm": [200, y_mid1 + 50, wc_w, wc_d], "status": st_flag})
             if fzone != "split_terrace_room":
                 if idx_f <= 2 and fr_kind == "dining_shop":
@@ -1573,15 +1603,29 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
                     walls.append({"id": f"W-{sid}-FRONT-DIV", "storey_id": sid, "start_mm": [200, y_mid1], "end_mm": [W - 200, y_mid1], "thickness_mm": 100, "assembly_id": "WALL_INT_100"})
                     openings.append({"id": f"D-{sid}-FRONT-DOOR", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT-DIV", "kind": "door", "sku": "DOOR-WOOD-1PANEL-900x2200", "offset_mm": max((wc_x_end - 200) + 120, cur_hall_x - 200 + 60), "width_mm": 900, "height_mm": 2200, "swing_dir": "in_neg"})
                     has_wc_vestibule = True
-            walls.append({"id": f"W-{sid}-WC-SIDE", "storey_id": sid, "start_mm": [wc_x_end, y_mid1], "end_mm": [wc_x_end, y_mid1 + wc_d + 100], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
-            if wc_d + 150 < core_d:
-                walls.append({"id": f"W-{sid}-WC-BACK", "storey_id": sid, "start_mm": [200, y_mid1 + wc_d + 100], "end_mm": [wc_x_end, y_mid1 + wc_d + 100], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
+            walls.append({"id": f"W-{sid}-WC-SIDE", "storey_id": sid, "start_mm": [wc_x_end, y_mid1], "end_mm": [wc_x_end, y_mid2], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
             openings.append({"id": f"D-{sid}-WC1", "storey_id": sid, "host_wall_id": f"W-{sid}-WC-SIDE", "kind": "door", "sku": "DOOR-WC-ALU-750x2100", "offset_mm": 200, "width_mm": 750, "height_mm": 2100, "swing_dir": "in_pos"})
-            wc_fx_x = max(480, min(680, 200 + wc_w // 3))
-            fixtures.extend([
-                {"id": f"FX-{sid}-WC-T", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-TOILET-1PC-305", "pos_mm": [wc_fx_x, y_mid1 + 50 + wc_d - 520, z_fl], "rot_deg": 0},
-                {"id": f"FX-{sid}-WC-B", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-BASIN-CABINET-600", "pos_mm": [wc_fx_x, y_mid1 + 50 + 550, z_fl], "rot_deg": 0},
-            ])
+            if aux_d >= 1000:
+                y_aux_wall = y_mid1 + 50 + wc_d + 50
+                walls.append({"id": f"W-{sid}-WC-BACK", "storey_id": sid, "start_mm": [200, y_aux_wall], "end_mm": [wc_x_end, y_aux_wall], "thickness_mm": 100, "assembly_id": "WALL_WC_100"})
+                aux_kind = "utility" if idx_f == 1 else "closet"
+                aux_name = f"Kho / Giặt phơi T{idx_f}" if idx_f == 1 else f"Phòng thay đồ / Kho T{idx_f}"
+                spaces.append({"id": f"SP-{sid}-AUX", "storey_id": sid, "name": aux_name, "kind": aux_kind, "rect_mm": [200, y_aux_wall + 50, wc_w, (y_mid2 - 50) - (y_aux_wall + 50)], "status": st_flag})
+                aux_door_off = min(max(200, (y_aux_wall + 180) - y_mid1), max(200, (y_mid2 - y_mid1) - 900))
+                openings.append({"id": f"D-{sid}-AUX", "storey_id": sid, "host_wall_id": f"W-{sid}-WC-SIDE", "kind": "door", "sku": "DOOR-WOOD-1PANEL-800x2100", "offset_mm": aux_door_off, "width_mm": 750, "height_mm": 2100, "swing_dir": "in_pos"})
+            _wc_tmp_spec = {"project_id": params.get("project_id") or "AA-PROJ", "storeys": storeys, "spaces": spaces, "walls": walls, "openings": openings}
+            from . import spatial_solver as _ss_wc
+            _wc_res = _ss_wc.solve_wc_sanitary_layout(_wc_tmp_spec, sid, f"SP-{sid}-WC1", id_prefix=f"FX-{sid}-WC", shower_id=f"FX-SP-{sid}-WC1-SHOWER")
+            if _wc_res.get("fixtures"):
+                for _wf in _wc_res["fixtures"]:
+                    _wf["pos_mm"][2] = z_fl
+                fixtures.extend(_wc_res["fixtures"])
+            else:
+                wc_fx_x = max(480, min(680, 200 + wc_w // 3))
+                fixtures.extend([
+                    {"id": f"FX-{sid}-WC-T", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-TOILET-1PC-305", "pos_mm": [wc_fx_x, y_mid1 + 50 + wc_d - 360, z_fl], "rot_deg": 0},
+                    {"id": f"FX-{sid}-WC-B", "storey_id": sid, "space_id": f"SP-{sid}-WC1", "sku": "SAN-BASIN-CABINET-600", "pos_mm": [wc_fx_x + 560, y_mid1 + 50 + wc_d - 245, z_fl], "rot_deg": 0},
+                ])
         else:
             if fzone != "split_terrace_room":
                 walls.append({"id": f"W-{sid}-FRONT-DIV", "storey_id": sid, "start_mm": [200, y_mid1], "end_mm": [W - 200, y_mid1], "thickness_mm": 100, "assembly_id": "WALL_INT_100"})

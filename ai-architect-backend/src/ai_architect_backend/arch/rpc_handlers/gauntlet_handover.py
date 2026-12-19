@@ -179,6 +179,7 @@ def _consult_2d_concept(args: dict[str, Any], _emit_progress: ProgressFn) -> dic
         project_dir=pdir,
         round_idx=max(1, int(args.get("round_idx") or args.get("roundIdx") or 1)),
         generate_visual_2d=bool(args.get("generate_visual_2d")),
+        generate_3d_preview=bool(args.get("generate_3d_preview", True)),
         timeout_s=int(args.get("timeout_s") or 150),
     )
 
@@ -219,6 +220,21 @@ def _save_feasibility_decision(args: dict[str, Any], _emit_progress: ProgressFn)
         except Exception:
             pass
 
+    c3d_path_saved = None
+    concept3d_url = str(args.get("concept3d_data_url") or args.get("concept3dDataUrl") or "").strip()
+    if concept3d_url.startswith("data:image/") and "," in concept3d_url:
+        try:
+            _, b64_3d = concept3d_url.split(",", 1)
+            c3d_out = os.path.join(in_dir, "concept_3d_preview_approved.png")
+            with open(c3d_out, "wb") as cf3:
+                cf3.write(base64.b64decode(b64_3d))
+            c3d_path_saved = c3d_out
+            decision["approved_concept_3d_path"] = c3d_out
+            with open(dpath, "w", encoding="utf-8") as df:
+                json.dump(decision, df, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+
     rev_name = str(args.get("rev") or "rev1").strip()
     spec_existing = os.path.join(pdir, "revisions", rev_name, "design_spec.json")
     if isinstance(approved_sc, dict) and approved_sc.get("rooms") and os.path.isfile(spec_existing):
@@ -235,6 +251,8 @@ def _save_feasibility_decision(args: dict[str, Any], _emit_progress: ProgressFn)
                 brief_doc = json.load(bf)
             if isinstance(brief_doc, dict):
                 brief_doc["feasibility_decision"] = decision
+                if c3d_path_saved:
+                    brief_doc["approved_concept_3d_png"] = c3d_path_saved
                 if isinstance(approved_sc, dict) and approved_sc.get("rooms"):
                     brief_doc["spatial_layout_contract"] = approved_sc
                 with open(bpath, "w", encoding="utf-8") as bf:

@@ -229,11 +229,21 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
 
         edges = _room_wall_openings(spec, sid, sp["rect_mm"])
 
-        # Add glass shower partition & backlit LED mirror upgrade in spacious master WCs (>= 2.3m x 2.1m)
-        if kind == "wc" and rw >= 2300 and rd >= 2100:
-            _add_fx(f"FX-{sp_id}-SHOWER-GLASS", sid, sp_id, "SAN-SHOWER-GLASS-PARTITION", [rx + rw - 650, ry + rd - 550, z_fl], rot_deg=0)
-            continue
-        elif kind == "wc":
+        # Ensure WC fixtures are wall-anchored, reachable, and clash-free (zero blind glass-partition drops!)
+        if kind == "wc":
+            from . import design_sanity_auditor, spatial_solver
+            cur_wc_fxs = [f for f in new_fixtures if f.get("space_id") == sp_id]
+            tmp_wc_spec = {**spec, "fixtures": cur_wc_fxs}
+            ds_wc = design_sanity_auditor.audit_design_sanity(tmp_wc_spec)
+            wc_errs = [e for e in (ds_wc.get("issues") or []) if e.get("severity") == "error" and e.get("spaceId") == sp_id]
+            if (not cur_wc_fxs) or wc_errs:
+                wc_skus = [str(f["sku"]) for f in cur_wc_fxs if f.get("sku") and "GLASS-PARTITION" not in str(f.get("sku"))]
+                wc_pref = f"FX-{sid}-WC" if sp_id.endswith("WC1") else f"FX-{sid}-{sp_id.split('-')[-1]}"
+                res_wc = spatial_solver.solve_wc_sanitary_layout(
+                    spec, sid, sp_id, requested_skus=wc_skus or None, id_prefix=wc_pref, shower_id=f"FX-{sp_id}-SHOWER"
+                )
+                if res_wc.get("fixtures"):
+                    new_fixtures = [f for f in new_fixtures if f.get("space_id") != sp_id] + res_wc["fixtures"]
             continue
 
         if is_office_tower and sp_id in replaced_space_ids:
@@ -548,10 +558,17 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
             if tv_on_west:
                 tv_x, tv_y, tv_rot = rx + 260.0, cy, -90
                 fw_min, fw_max = [rx + 15.0, cy - panel_span * 0.5, z_fl], [rx + 95.0, cy + panel_span * 0.5, z_ceil - cove_drop]
-                sofa_x, sofa_y, sofa_rot = min(rx + rw - 1700.0, rx + 4150.0), cy + 120.0, 90
-                arm_x, arm_y, arm_rot = rx + 2350.0, max(ry + 900.0, cy - 1550.0), 22
+                sofa_x, sofa_y, sofa_rot = min(rx + rw - 1050.0, rx + 4150.0), cy + 120.0, 90
+                # Place TV & sofa clear of wide front entry door when room width is compact (e.g. 4.6m townhouse)
+                if rw < 5600.0:
+                    sofa_x = rx + rw - 920.0
+                    sofa_y = min(ry + rd - 1380.0, cy + 280.0)
+                    tv_y = sofa_y
+                arm_x, arm_y, arm_rot = (sofa_x - 1650.0, max(ry + 900.0, sofa_y - 1650.0), 22)
+                if rw < 5800.0 or rd < 3400.0:
+                    arm_x = None
                 plant_xy = [rx + 580.0, max(ry + 680.0, cy - panel_span * 0.5 - 320.0)]
-                # Wide lounge on East half if W >= 11m: Reading / Tea Lounge by East garden window!
+                # Wide lounge on East half if W >= 9.5m: Reading / Tea Lounge by East garden window!
                 if rw >= 9500.0:
                     _add_fx(f"FX-{sp_id}-EAST-TEA", sid, sp_id, "FURN-TEA-LOWTABLE-6SEAT", [rx + rw - 2400.0, cy, z_fl], rot_deg=90)
                 cam_loc = [min(rx + rw - 900.0, sofa_x + 1950.0), max(ry + 650.0, cy - 1750.0), z_fl + 1440.0]
@@ -559,15 +576,45 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
             else:
                 tv_x, tv_y, tv_rot = rx + rw - 260.0, cy, 90
                 fw_min, fw_max = [rx + rw - 95.0, cy - panel_span * 0.5, z_fl], [rx + rw - 15.0, cy + panel_span * 0.5, z_ceil - cove_drop]
-                sofa_x, sofa_y, sofa_rot = max(rx + 1700.0, rx + rw - 4150.0), cy + 120.0, -90
-                arm_x, arm_y, arm_rot = rx + rw - 2350.0, max(ry + 900.0, cy - 1550.0), -22
+                sofa_x, sofa_y, sofa_rot = max(rx + 1050.0, rx + rw - 4150.0), cy + 120.0, -90
+                if rw < 5600.0:
+                    sofa_x = rx + 920.0
+                    sofa_y = min(ry + rd - 1380.0, cy + 280.0)
+                    tv_y = sofa_y
+                arm_x, arm_y, arm_rot = (sofa_x + 1650.0, max(ry + 900.0, sofa_y - 1650.0), -22)
+                if rw < 5800.0 or rd < 3400.0:
+                    arm_x = None
                 plant_xy = [rx + rw - 580.0, max(ry + 680.0, cy - panel_span * 0.5 - 320.0)]
                 cam_loc = [max(rx + 900.0, sofa_x - 1950.0), max(ry + 650.0, cy - 1750.0), z_fl + 1440.0]
                 cam_tgt = [rx + rw - 420.0, cy + 120.0, z_fl + 1120.0]
 
+            # Keep TV console clear of any West/East wall door swing and sofa clear of any North/South door swing
+            _tv_side_doors = edges["west"]["doors"] if tv_on_west else edges["east"]["doors"]
+            for _dx, _dy, _dw, _dop in _tv_side_doors:
+                if abs(tv_y - _dy) < (1400.0 + _dw * 0.5 + 150.0):
+                    tv_y = max(ry + 1480.0, min(ry + rd - 1480.0, _dy + (1650.0 if _dy < cy else -1650.0)))
             _add_fx(f"FX-{sp_id}-TVWALL", sid, sp_id, "FURN-TV-WALL-CONSOLE-2800", [tv_x, tv_y, z_fl], rot_deg=tv_rot)
             _add_fx(f"FX-{sp_id}-SOFA", sid, sp_id, "FURN-SOFA-LIVING-SET", [sofa_x, sofa_y, z_fl], rot_deg=sofa_rot)
-            _add_fx(f"FX-{sp_id}-LOUNGE-CHAIR", sid, sp_id, "FURN-ARMCHAIR-LOUNGE", [arm_x, arm_y, z_fl], rot_deg=arm_rot)
+            # Only place loose armchair if completely clear of sofa & all room doors (exact Shapely swing check)
+            if arm_x is not None:
+                from shapely.geometry import box as _sh_box
+                from .spatial_solver import _door_exclusion_zones_for_storey as _dz_fn
+                _all_doors_lv = [d for ed in edges.values() for d in ed["doors"]]
+                _arm_poly = _sh_box(arm_x - 460.0, arm_y - 460.0, arm_x + 460.0, arm_y + 460.0)
+                _arm_door_clear = all(
+                    _arm_poly.intersection(_dz).area <= 15_000.0
+                    for _dz in _dz_fn(spec, sid)
+                )
+                _arm_ok = (
+                    math.hypot(arm_x - sofa_x, arm_y - sofa_y) >= 1850.0
+                    and math.hypot(arm_x - tv_x, arm_y - tv_y) >= 1450.0
+                    and all(math.hypot(arm_x - _dx, arm_y - _dy) >= (_dw * 0.5 + 950.0) for _dx, _dy, _dw, _dop in _all_doors_lv)
+                    and _arm_door_clear
+                    and (rx + 600.0 <= arm_x <= rx + rw - 600.0)
+                    and (ry + 650.0 <= arm_y <= ry + rd - 650.0)
+                )
+                if _arm_ok:
+                    _add_fx(f"FX-{sp_id}-LOUNGE-CHAIR", sid, sp_id, "FURN-ARMCHAIR-LOUNGE", [arm_x, arm_y, z_fl], rot_deg=arm_rot)
             _add_ie(
                 f"INT-{sp_id}-FEATWALL", sid, sp_id, "feature_wall_panel", "IfcCovering",
                 f"Vách TV ốp đá tự nhiên vân mây đối xứng kết hợp lam gỗ & khe LED hắt ({sp_name})",
@@ -678,7 +725,12 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
             if w_spot is not None and rw >= 3400 and rd >= 3400:
                 _add_fx(f"FX-{sp_id}-WARDROBE", sid, sp_id, "FURN-WARDROBE-GLASS-2400", [w_spot[0], w_spot[1], z_fl], rot_deg=w_spot[2])
             if rw >= 3800 and rd >= 3800:
-                _add_fx(f"FX-{sp_id}-READCHAIR", sid, sp_id, "FURN-ARMCHAIR-LOUNGE", [chair_xy[0], chair_xy[1], z_fl], rot_deg=chair_rot)
+                _ch_ok = math.hypot(chair_xy[0] - bx, chair_xy[1] - by) >= 1650.0
+                if w_spot is not None:
+                    # Keep reading chair strictly outside wardrobe front door clearance zone (~1.4m x 0.9m)
+                    _ch_ok = _ch_ok and math.hypot(chair_xy[0] - w_spot[0], chair_xy[1] - w_spot[1]) >= 1750.0
+                if _ch_ok:
+                    _add_fx(f"FX-{sp_id}-READCHAIR", sid, sp_id, "FURN-ARMCHAIR-LOUNGE", [chair_xy[0], chair_xy[1], z_fl], rot_deg=chair_rot)
             _add_ie(
                 f"INT-{sp_id}-HEADWALL", sid, sp_id, "feature_wall_panel", "IfcCovering",
                 f"Vách đầu giường bọc nệm nỉ/da & ốp lam gỗ sồi ấm hắt LED 2700K ({sp_name})",
@@ -721,10 +773,23 @@ def synthesize_interior_studio(spec: dict, style_id: str = "", request_text: str
             # and 8-Seat Family Dining Table + Linear Chandelier on the sunlit garden side!
             cab_x, cab_y = rx + 360.0, cy
             _add_fx(f"FX-{sp_id}-CABINET", sid, sp_id, "KIT-HOME-CABINET-2800", [cab_x, cab_y, z_fl], rot_deg=-90)
-            if rw >= 4800.0:
+            if rw >= 5400.0:
                 isl_x = rx + 2150.0
-                _add_fx(f"FX-{sp_id}-ISLAND", sid, sp_id, "KIT-ISLAND-WATERFALL-2200", [isl_x, cy, z_fl], rot_deg=-90)
-                tbl_x = min(rx + rw - 1350.0, rx + max(4200.0, rw * 0.68))
+                isl_y = cy
+                # Avoid colliding with any door opening into the kitchen/dining room (`south`/`north`)
+                _kd_doors = edges["south"]["doors"] + edges["north"]["doors"]
+                for _dx, _dy, _dw, _dop in _kd_doors:
+                    if abs(isl_x - _dx) < 1150.0 and abs(isl_y - _dy) < 1850.0:
+                        if _dx + 1200.0 <= rx + rw - 2400.0:
+                            isl_x = _dx + 1200.0
+                        else:
+                            isl_x = None
+                            break
+                if isl_x is not None:
+                    _add_fx(f"FX-{sp_id}-ISLAND", sid, sp_id, "KIT-ISLAND-WATERFALL-2200", [isl_x, isl_y, z_fl], rot_deg=-90)
+                    tbl_x = min(rx + rw - 1350.0, max(isl_x + 2100.0, rx + rw * 0.68))
+                else:
+                    tbl_x = min(rx + rw - 1350.0, rx + rw * 0.64)
                 _add_fx(f"FX-{sp_id}-DINING8", sid, sp_id, "FURN-DINING-TABLE-8SEAT", [tbl_x, cy, z_fl], rot_deg=90 if rd >= 4400 else 0)
             else:
                 tbl_x = min(rx + rw - 1150.0, rx + rw * 0.64)
@@ -905,6 +970,13 @@ def verify_interior_ergonomics_gate(spec: dict, company_dir: str = None) -> dict
             free_m2 = rm_m2 - occ_m2
             if free_m2 < 4.5 or min(sp["rect_mm"][2], sp["rect_mm"][3]) < 3000:
                 issues.append(f"[F1] Phòng ngủ Ông Bà {sp.get('name', sp_id)} không đủ vùng trống quay xe lăn Ø1500mm.")
+
+    # 3. Cross-check Design Sanity gates (`S1..S7`) so A7 catches floating mirrors, blocked toilets & dead voids!
+    from . import design_sanity_auditor
+    ds_res = design_sanity_auditor.audit_design_sanity(spec, auto_repair=False)
+    for ds_iss in ds_res.get("issues") or []:
+        if ds_iss.get("severity") == "error":
+            issues.append(str(ds_iss.get("message_vi") or ds_iss.get("code") or "design_sanity_error"))
 
     return {
         "gate": "A7_interior_ergonomics",

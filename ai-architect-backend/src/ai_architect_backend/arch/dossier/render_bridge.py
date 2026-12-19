@@ -190,26 +190,17 @@ def _draw_wc_cutaway_vector(c, spec: dict[str, Any], wc_space: dict[str, Any] | 
                 _local_box(px, py, lz + 780.0, 0.0, 210.0, 90.0, 40.0, 14.0, rot_deg, "#E2E8F0", "#94A3B8", "#475569", 0.30),
             ]
         elif "BASIN" in sku or "LAVABO" in sku:
-            # Snap mirror & faucet cleanly to nearest back wall (West -X or North +Y) so it never floats
-            d_west = abs(px - x0)
-            d_north = abs((y0 + d) - py)
-            if d_west < d_north and d_west < 850.0:
-                m_rot = -90.0
-                parts = [
-                    _local_box(px, py, lz + 380.0, 0.0, 0.0, 440.0, 600.0, 400.0, 0.0, "#D8B998", "#C89664", "#78350F", 0.45),
-                    _local_box(px, py, lz + 780.0, 0.0, 0.0, 460.0, 620.0, 28.0, 0.0, "#F8FAFC", "#CBD5E1", "#475569", 0.40),
-                    _local_box(px, py, lz + 808.0, 30.0, 0.0, 340.0, 420.0, 120.0, 0.0, "#FFFFFF", "#E2E8F0", "#334155", 0.44),
-                    _local_box(px, py, lz + 808.0, -165.0, 0.0, 36.0, 36.0, 150.0, 0.0, "#E2E8F0", "#94A3B8", "#334155", 0.32),
-                    _Prism(x0 + 8.0, py - 280.0, lz + 1160.0, 24.0, 560.0, 660.0, "#E0F2FE", "#BAE6FD", "#64748B", 0.45, 0.85, "mirror"),
-                ]
-            else:
-                parts = [
-                    _local_box(px, py, lz + 380.0, 0.0, 0.0, 600.0, 440.0, 400.0, rot_deg, "#D8B998", "#C89664", "#78350F", 0.45),
-                    _local_box(px, py, lz + 780.0, 0.0, 0.0, 620.0, 460.0, 28.0, rot_deg, "#F8FAFC", "#CBD5E1", "#475569", 0.40),
-                    _local_box(px, py, lz + 808.0, 0.0, -30.0, 420.0, 340.0, 120.0, rot_deg, "#FFFFFF", "#E2E8F0", "#334155", 0.44),
-                    _local_box(px, py, lz + 808.0, 0.0, 165.0, 36.0, 36.0, 150.0, rot_deg, "#E2E8F0", "#94A3B8", "#334155", 0.32),
-                    _local_box(px, py, lz + 1160.0, 0.0, 205.0, 560.0, 24.0, 660.0, rot_deg, "#E0F2FE", "#BAE6FD", "#64748B", 0.45, 0.85, "mirror"),
-                ]
+            # Canonical orientation contract from bim_families (local +Y = wall-mounted mirror/faucet back face)
+            from .. import bim_families as _bf_rb
+
+            (_bx_r, _by_r), _ = _bf_rb.fixture_world_back_front_vecs(sku, rot_deg)
+            parts = [
+                _local_box(px, py, lz + 380.0, 0.0, 0.0, 600.0, 440.0, 400.0, rot_deg, "#D8B998", "#C89664", "#78350F", 0.45),
+                _local_box(px, py, lz + 780.0, 0.0, 0.0, 620.0, 460.0, 28.0, rot_deg, "#F8FAFC", "#CBD5E1", "#475569", 0.40),
+                _local_box(px, py, lz + 808.0, 0.0, -30.0, 420.0, 340.0, 120.0, rot_deg, "#FFFFFF", "#E2E8F0", "#334155", 0.44),
+                _local_box(px, py, lz + 808.0, 0.0, 165.0, 36.0, 36.0, 150.0, rot_deg, "#E2E8F0", "#94A3B8", "#334155", 0.32),
+                _local_box(px, py, lz + 1160.0, 0.0, 215.0, 560.0, 24.0, 660.0, rot_deg, "#E0F2FE", "#BAE6FD", "#64748B", 0.45, 0.85, "mirror"),
+            ]
         elif "SHOWER" in sku:
             from ..enclosure_solver import solve_shower_enclosure
 

@@ -654,6 +654,123 @@ def render_2d_concept_plan_png(
     return out_path
 
 
+def _summarize_contract_for_3d_prompt(
+    contract: dict[str, Any],
+    land_width_m: float,
+    land_length_m: float,
+    floors: int,
+    user_prompt: str = "",
+) -> str:
+    """Build a crisp, deterministic room-by-room spatial description strictly from `spatial_contract`."""
+    storeys_map = contract.get("storeys") if isinstance(contract.get("storeys"), dict) else {}
+    blocks: list[str] = []
+    if storeys_map:
+        for sid, sdata in sorted(storeys_map.items()):
+            if not isinstance(sdata, dict):
+                continue
+            rdesc = []
+            for rm in sdata.get("rooms") or []:
+                if not isinstance(rm, dict):
+                    continue
+                rw = float(rm.get("w") or (float(rm.get("w_norm") or 0.2) * land_width_m))
+                rh = float(rm.get("h") or (float(rm.get("h_norm") or 0.2) * land_length_m))
+                x_pos = "left" if float(rm.get("x_norm") or 0.5) < 0.35 else ("right" if float(rm.get("x_norm") or 0.5) > 0.60 else "center")
+                y_pos = "rear" if float(rm.get("y_norm") or 0.5) < 0.35 else ("front" if float(rm.get("y_norm") or 0.5) > 0.60 else "middle")
+                rdesc.append(f"{rm.get('name', rm.get('id', 'Room'))} ({rm.get('kind','')}, {rw:.1f}x{rh:.1f}m, {y_pos}-{x_pos})")
+            if rdesc:
+                blocks.append(f"{sid}: " + "; ".join(rdesc[:10]))
+    else:
+        rdesc = []
+        for rm in contract.get("rooms") or []:
+            if not isinstance(rm, dict):
+                continue
+            rw = float(rm.get("w") or (float(rm.get("w_norm") or 0.2) * land_width_m))
+            rh = float(rm.get("h") or (float(rm.get("h_norm") or 0.2) * land_length_m))
+            x_pos = "left" if float(rm.get("x_norm") or 0.5) < 0.35 else ("right" if float(rm.get("x_norm") or 0.5) > 0.60 else "center")
+            y_pos = "rear" if float(rm.get("y_norm") or 0.5) < 0.35 else ("front" if float(rm.get("y_norm") or 0.5) > 0.60 else "middle")
+            rdesc.append(f"{rm.get('name', rm.get('id', 'Room'))} ({rm.get('kind','')}, {rw:.1f}x{rh:.1f}m, {y_pos}-{x_pos})")
+        if rdesc:
+            blocks.append("F1: " + "; ".join(rdesc[:10]))
+    rooms_txt = " | ".join(blocks)
+    req_note = f" Style/request: {user_prompt[:240]}." if user_prompt else ""
+    return (
+        f"Photorealistic 3D architectural isometric cutaway perspective strictly matching the exact 2D floorplan layout "
+        f"for a {land_width_m:.1f}m x {land_length_m:.1f}m {floors}-story Vietnamese house. "
+        f"Rooms: {rooms_txt}.{req_note} "
+        f"All toilets, vanity mirrors, beds, wardrobes, and kitchen cabinets MUST sit flush against solid masonry walls "
+        f"with clear walkways, zero floating mirrors, zero dead unused gaps, and realistic warm natural daylight."
+    )
+
+
+def generate_3d_concept_preview_from_2d(
+    contract: dict[str, Any],
+    plan2d_png_path: str | None,
+    out_3d_png_path: str,
+    *,
+    land_width_m: float = 8.0,
+    land_length_m: float = 8.0,
+    floors: int = 1,
+    user_prompt: str = "",
+    style_hint: str = "",
+    timeout_s: int = 120,
+) -> dict[str, Any]:
+    """Generate a matching AI 3D architectural concept cutaway image conditioned on the verified 2D floorplan PNG."""
+    from . import gauntlet_backend
+    from .. import model_registry
+
+    prompt_summary = _summarize_contract_for_3d_prompt(
+        contract,
+        float(land_width_m or 8.0),
+        float(land_length_m or 8.0),
+        max(1, int(floors or 1)),
+        user_prompt=f"{user_prompt} {style_hint}".strip(),
+    )
+    if os.environ.get("CONSULT_2D_SKIP_3D_PREVIEW", "0") == "1":
+        return {"ok": False, "skipped": True, "path": None, "prompt_summary": prompt_summary, "reason": "skipped_by_env"}
+
+    ref_hint = f"Condition strictly on the uploaded 2D floorplan PNG at `{os.path.abspath(plan2d_png_path)}`." if (plan2d_png_path and os.path.isfile(plan2d_png_path)) else ""
+    img_prompt = (
+        f"Use your `image-generator` subagent (Nano Banana) to generate 1 crisp 16:9 photorealistic 3D architectural isometric cutaway preview image. "
+        f"{ref_hint}\n"
+        f"{prompt_summary}\n"
+        f'Reply ONLY with one JSON object on its own line: {{"concept_3d":"/abs/path/to/image.png"}}.'
+    )
+    add_dirs = [os.path.dirname(os.path.abspath(out_3d_png_path))]
+    if plan2d_png_path and os.path.isfile(plan2d_png_path):
+        add_dirs.append(os.path.dirname(os.path.abspath(plan2d_png_path)))
+    try:
+        _prov, model_id = model_registry.resolve_sovereign_model("auto", role="critic")
+        ok_agy, out_agy = gauntlet_backend._run_agy_prompt(
+            img_prompt,
+            model=model_id,
+            add_dirs=list(dict.fromkeys(add_dirs)),
+            timeout_s=int(timeout_s),
+        )
+        src_path = None
+        if ok_agy and out_agy:
+            m = re.search(r"\{[^{}]{8,1000}\}", out_agy, flags=re.S)
+            if m:
+                try:
+                    parsed = json.loads(m.group(0))
+                    cand = str(parsed.get("concept_3d") or parsed.get("path") or parsed.get("contact_sheet") or "").strip()
+                    if cand and os.path.isfile(cand):
+                        src_path = cand
+                except Exception:
+                    pass
+            if not src_path:
+                pmap = gauntlet_backend.parse_agy_generated_image_paths(out_agy)
+                cand = next((v for v in pmap.values() if v and os.path.isfile(v)), None)
+                src_path = cand
+        if src_path and os.path.isfile(src_path):
+            os.makedirs(os.path.dirname(os.path.abspath(out_3d_png_path)), exist_ok=True)
+            with Image.open(src_path) as im:
+                im.convert("RGB").save(out_3d_png_path, "PNG")
+            return {"ok": True, "path": os.path.abspath(out_3d_png_path), "prompt_summary": prompt_summary}
+        return {"ok": False, "path": None, "prompt_summary": prompt_summary, "reason": "no_image_returned"}
+    except Exception as exc:
+        return {"ok": False, "path": None, "prompt_summary": prompt_summary, "reason": str(exc)[:180]}
+
+
 def consult_2d_concept(
     *,
     reference_images: list[dict[str, Any]] | None = None,
@@ -667,6 +784,7 @@ def consult_2d_concept(
     project_dir: str | None = None,
     round_idx: int = 1,
     generate_visual_2d: bool = False,
+    generate_3d_preview: bool = True,
     timeout_s: int = 150,
 ) -> dict[str, Any]:
     """Interactive Vietnamese Lead 2D Architectural Consultant Agent conversing with user & updating 2D floorplan."""
@@ -750,7 +868,8 @@ def consult_2d_concept(
                 + turn1_rule
                 + "2. Nếu khách đã góp ý (`user_message`): điều chỉnh `spatial_contract` bám sát đúng ý khách, giữ nguyên các phần tốt khác và giải thích ngắn gọn phần vừa sửa trong `reply_vi`.\n"
                 + "3. Đảm bảo mặt bằng 2D (`spatial_contract`) SẠCH LỖI KIẾN TRÚC:\n"
-                + "   - Tuyệt đối KHÔNG có hộp rỗng/ô thừa dọc tường hậu/bên (`shaft`/`void`).\n"
+                + "   - Tuyệt đối KHÔNG có hộp rỗng/ô thừa trống chết giữa WC và phòng ngủ/bếp (tận dụng hết mặt bằng hoặc chuyển thành kho/giặt phơi/phòng thay đồ có cửa).\n"
+                + "   - Thiết bị áp tường (bồn cầu, lavabo kèm gương, tủ áo, giường, tủ bếp) BẮT BUỘC đặt áp sát tường đặc (KHÔNG lơ lửng giữa phòng, KHÔNG chặn cửa, KHÔNG quay mặt sát tường, KHÔNG chắn lưng bồn cầu trước lavabo).\n"
                 + "   - Phòng tắm/WC riêng tư CHỈ có **ĐÚNG 1 cửa mở quay** (`0.75-0.85m`) kết nối trực tiếp từ hành lang / phòng ăn / không gian chung (hoặc từ phòng ngủ master nếu là WC khép kín), KHÔNG đặt cửa xuyên qua kho/thay đồ, KHÔNG có cửa kính hay sàn gỗ ngoài trời đâm thẳng ra từ phòng tắm (ngoài phòng tắm CHỈ được mở cửa sổ cao kính mờ `sill_m >= 1.65`, `height_m <= 0.50`).\n"
                 + "   - Không có vách tường cắt ngang giữa cửa vòm/cửa kính lớn mặt tiền.\n"
                 + multi_storey_rules
@@ -799,16 +918,23 @@ def consult_2d_concept(
                 return None
 
         def _check_ergo_all(contract_obj: dict[str, Any]) -> dict[str, Any]:
+            from . import design_sanity_auditor
+
             st_map = contract_obj.get("storeys") if isinstance(contract_obj.get("storeys"), dict) else None
             if not st_map:
-                return check_2d_ergonomic_clearances(contract_obj, site_width_m=w_m, site_length_m=l_m)
-            all_issues: list[dict[str, Any]] = []
-            for _sid, _st in sorted(st_map.items()):
-                if not isinstance(_st, dict) or not _st.get("rooms"):
-                    continue
-                _sub = check_2d_ergonomic_clearances(_st, site_width_m=w_m, site_length_m=l_m)
-                for _it in (_sub.get("issues") or []):
-                    all_issues.append({**_it, "storey_id": _sid})
+                ergo_base = check_2d_ergonomic_clearances(contract_obj, site_width_m=w_m, site_length_m=l_m)
+                all_issues = list(ergo_base.get("issues") or [])
+            else:
+                all_issues = []
+                for _sid, _st in sorted(st_map.items()):
+                    if not isinstance(_st, dict) or not _st.get("rooms"):
+                        continue
+                    _sub = check_2d_ergonomic_clearances(_st, site_width_m=w_m, site_length_m=l_m)
+                    for _it in (_sub.get("issues") or []):
+                        all_issues.append({**_it, "storey_id": _sid})
+            sanity_2d = design_sanity_auditor.audit_contract_sanity_2d(contract_obj, site_width_m=w_m, site_length_m=l_m)
+            for _sit in (sanity_2d.get("issues") or []):
+                all_issues.append(_sit)
             err_cnt = sum(1 for _it in all_issues if _it.get("severity") == "error")
             warn_cnt = sum(1 for _it in all_issues if _it.get("severity") == "warning")
             return {
@@ -816,10 +942,11 @@ def consult_2d_concept(
                 "error_count": err_cnt,
                 "warning_count": warn_cnt,
                 "issues": all_issues,
+                "design_sanity_2d": sanity_2d,
                 "summary_vi": (
-                    f"✓ Thông thủy 2D hợp lệ (0 lỗi va chạm cánh cửa; {warn_cnt} lưu ý lối đi)."
+                    f"✓ Thông thủy & bố trí 2D hợp lệ (0 lỗi va chạm / khoảng chết; {warn_cnt} lưu ý lối đi)."
                     if err_cnt == 0
-                    else f"⚠ Phát hiện {err_cnt} lỗi va chạm cánh cửa / lối đi quá hẹp (< 520mm)."
+                    else f"⚠ Phát hiện {err_cnt} lỗi va chạm cánh cửa / khoảng thừa trống / bố trí WC cần sửa."
                 ),
             }
 
@@ -896,20 +1023,51 @@ def consult_2d_concept(
         first_sid = storey_slices[0][0]
         png_path = plan2d_by_storey_paths.get(first_sid) or os.path.join(out_dir, f"concept_2d_plan_v{int(round_idx)}.png")
 
+        concept_3d_data_url = None
+        concept_3d_path = None
+        concept_3d_prompt_summary = _summarize_contract_for_3d_prompt(sc, w_m, l_m, fl_n, user_prompt=user_prompt)
+        if generate_3d_preview:
+            out_3d = os.path.join(out_dir, f"concept_3d_preview_v{int(round_idx)}.png")
+            c3d = generate_3d_concept_preview_from_2d(
+                sc,
+                png_path if os.path.isfile(png_path) else None,
+                out_3d,
+                land_width_m=w_m,
+                land_length_m=l_m,
+                floors=fl_n,
+                user_prompt=user_prompt,
+                timeout_s=min(120, int(timeout_s)),
+            )
+            concept_3d_prompt_summary = c3d.get("prompt_summary") or concept_3d_prompt_summary
+            if c3d.get("ok") and c3d.get("path") and os.path.isfile(c3d["path"]):
+                with open(c3d["path"], "rb") as c3f:
+                    c3_b64 = base64.b64encode(c3f.read()).decode("ascii")
+                concept_3d_data_url = f"data:image/png;base64,{c3_b64}"
+                if project_dir and os.path.isdir(project_dir):
+                    concept_3d_path = c3d["path"]
+
+        reply_out = str(parsed.get("reply_vi") or "").strip()
+        if concept_3d_data_url and "3D" not in reply_out:
+            reply_out += "\n\n_(Đã kèm ảnh phối cảnh 3D gợi ý do AI tạo khớp theo mặt bằng 2D trên — khi bạn chốt, hệ thống sẽ dùng cả 2D và 3D gợi ý này làm chuẩn để dựng mô hình 3D BIM/Blender chính xác.)_"
+
         return {
             "ok": True,
             "round": int(round_idx),
             "model": f"{crit_prov}:{crit_mid}",
-            "replyVi": str(parsed.get("reply_vi") or "").strip(),
+            "replyVi": reply_out,
             "suggestedQuickReplies": [str(x) for x in (parsed.get("suggested_quick_replies") or [])[:3]],
             "feasibilityReport": parsed.get("feasibility_report") or {"has_conflicts": False, "contradictions": []},
             "spatialContract": sc,
             "circulationValidation": val,
             "ergonomicValidation": ergo,
+            "designSanity": ergo.get("design_sanity_2d"),
             "plan2dDataUrl": plan2d_by_storey_urls[first_sid],
             "plan2dByStoreyDataUrls": plan2d_by_storey_urls,
             "plan2dPath": png_path if (project_dir and os.path.isdir(project_dir)) else None,
             "plan2dByStoreyPaths": plan2d_by_storey_paths if plan2d_by_storey_paths else None,
+            "concept3dDataUrl": concept_3d_data_url,
+            "concept3dPath": concept_3d_path,
+            "concept3dPromptSummary": concept_3d_prompt_summary,
         }
     finally:
         if tmp_dir_obj is not None:

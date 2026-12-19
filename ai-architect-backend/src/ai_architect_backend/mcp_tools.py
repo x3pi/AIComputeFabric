@@ -1189,6 +1189,56 @@ def _h_check_2d_ergonomic_clearances(args: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def _h_audit_design_sanity(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch import design_sanity_auditor, engine as E
+
+    contract = args.get("spatial_contract")
+    if isinstance(contract, dict):
+        return design_sanity_auditor.audit_contract_sanity_2d(
+            contract,
+            float(args.get("site_width_m") or 8.0),
+            float(args.get("site_length_m") or 8.0),
+        )
+    pdir = str(args.get("project_dir") or "").strip()
+    if not pdir:
+        raise ValueError("Provide `project_dir` or `spatial_contract`.")
+    rev = str(args.get("rev") or "rev1")
+    spec, spath = E.load_spec(pdir, rev)
+    auto_rep = bool(args.get("auto_repair", False))
+    res = design_sanity_auditor.audit_design_sanity(spec, auto_repair=auto_rep)
+    if auto_rep and res.get("repairedRooms"):
+        with open(spath, "w", encoding="utf-8") as sf:
+            json.dump(spec, sf, ensure_ascii=False, indent=2)
+    return res
+
+
+def _h_generate_concept_3d_from_2d(args: dict[str, Any]) -> dict[str, Any]:
+    from .arch import consultant_2d_agent
+
+    contract = args.get("spatial_contract")
+    if not isinstance(contract, dict) and args.get("contract_path") and os.path.isfile(str(args["contract_path"])):
+        with open(str(args["contract_path"]), encoding="utf-8") as cf:
+            contract = json.load(cf)
+    if not isinstance(contract, dict):
+        raise ValueError("Missing `spatial_contract` or valid `contract_path`.")
+    out_p = str(args.get("out_path") or "").strip()
+    if not out_p and args.get("project_dir"):
+        out_p = os.path.join(os.path.abspath(str(args["project_dir"])), "inputs", "concept_3d_preview_v1.png")
+    if not out_p:
+        raise ValueError("Provide `out_path` or `project_dir`.")
+    return consultant_2d_agent.generate_3d_concept_preview_from_2d(
+        contract,
+        str(args.get("plan2d_png_path") or "") or None,
+        out_p,
+        land_width_m=float(args.get("site_width_m") or 8.0),
+        land_length_m=float(args.get("site_length_m") or 8.0),
+        floors=max(1, int(args.get("floors") or 1)),
+        user_prompt=str(args.get("user_prompt") or ""),
+        style_hint=str(args.get("style_hint") or ""),
+        timeout_s=int(args.get("timeout_s") or 120),
+    )
+
+
 def _h_export_showcase_video(args: dict[str, Any]) -> dict[str, Any]:
     from .arch import video_showcase
 
@@ -1577,6 +1627,8 @@ MCP_TOOL_SPECS: list[dict[str, Any]] = [
     {"name": "bim_verify_camera_sightlines", "description": "Fast headless Blender camera-cone raycast audit detecting tall exterior trees/foliage obstructing hero or aerial cameras.", "readOnly": True, "inputSchema": _schema_props(_proj_props({"blend_path": {"type": "string"}}), ["project_dir"]), "handler": _h_verify_camera_sightlines},
     {"name": "bim_audit_scene_materials_pbr", "description": "Fast headless Blender Principled BSDF audit checking PBR texture wiring, UV layers, and accidental flat default white materials.", "readOnly": True, "inputSchema": _schema_props(_proj_props({"blend_path": {"type": "string"}}), ["project_dir"]), "handler": _h_audit_scene_materials_pbr},
     {"name": "bim_check_2d_ergonomic_clearances", "description": "Shapely 2D architectural clearance auditor checking interior/exterior door-swing arcs against fixtures and >= 850mm corridor widths.", "readOnly": True, "inputSchema": _schema_props({"spatial_contract": {"type": "object"}, "contract_path": {"type": "string"}, "site_width_m": {"type": "number", "default": 8.0}, "site_length_m": {"type": "number", "default": 8.0}}), "handler": _h_check_2d_ergonomic_clearances},
+    {"name": "bim_audit_design_sanity", "description": "Agent-First Architectural Design Sanity Auditor (S1..S7): detects floating wall fixtures/mirrors, blocked front approaches (e.g. toilet behind vanity), unreachable fixtures, door-swing collisions, dead unused voids, WC uniqueness/privacy issues, and overlaps. Supports auto_repair=True.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"spatial_contract": {"type": "object"}, "site_width_m": {"type": "number", "default": 8.0}, "site_length_m": {"type": "number", "default": 8.0}, "auto_repair": {"type": "boolean", "default": False}})), "handler": _h_audit_design_sanity},
+    {"name": "bim_generate_concept_3d_from_2d", "description": "Generate a matching AI 3D architectural isometric cutaway concept preview PNG conditioned strictly on a verified 2D floorplan PNG and spatial_layout_contract.", "readOnly": False, "inputSchema": _schema_props({"project_dir": {"type": "string"}, "spatial_contract": {"type": "object"}, "contract_path": {"type": "string"}, "plan2d_png_path": {"type": "string"}, "out_path": {"type": "string"}, "site_width_m": {"type": "number", "default": 8.0}, "site_length_m": {"type": "number", "default": 8.0}, "floors": {"type": "integer", "default": 1}, "user_prompt": {"type": "string"}, "style_hint": {"type": "string"}, "timeout_s": {"type": "integer", "default": 120}}), "handler": _h_generate_concept_3d_from_2d},
     {"name": "bim_export_showcase_video", "description": "Export 1280x720 H.264 MP4 architectural showcase video (`05_Video_Trinh_Dien_Kien_Truc.mp4`) from final Cycles renders via ffmpeg.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"fps": {"type": "integer", "default": 30}, "seconds_per_slide": {"type": "number", "default": 3.0}, "width": {"type": "integer", "default": 1280}, "height": {"type": "integer", "default": 720}}), ["project_dir"]), "handler": _h_export_showcase_video},
     {"name": "bim_export_3d_turntable_video", "description": "Render a real Blender 4.2 Cycles OPTIX 3D architectural camera fly-by/turntable MP4 (`05_Video_3D_Turntable_Kien_Truc.mp4`, `hero_arc` or `orbit_360`) directly from `scene.blend`.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"mode": {"type": "string", "default": "hero_arc"}, "frames": {"type": "integer", "default": 30}, "fps": {"type": "integer", "default": 24}, "samples": {"type": "integer", "default": 12}, "width": {"type": "integer", "default": 960}, "height": {"type": "integer", "default": 540}, "lighting": {"type": "string", "default": "auto"}}), ["project_dir"]), "handler": _h_export_3d_turntable_video},
     {"name": "bim_apply_project_pricebook", "description": "Apply Vietnam regional pricebook preset or custom contractor CSV/JSON unit rates to `<project>/pricebook.json` and recompute BOQ (`boq.xlsx`, `estimate.pdf`) with `Null != 0` preserved.", "readOnly": False, "inputSchema": _schema_props(_proj_props({"preset_id": {"type": "string"}, "source_id": {"type": "string"}, "effective_from": {"type": "string"}, "effective_to": {"type": "string"}, "vat_included": {"type": "boolean", "default": False}, "regional_multiplier": {"type": "number"}, "csv_text": {"type": "string"}, "custom_rates": {"type": "object"}}), ["project_dir"]), "handler": _h_apply_project_pricebook},

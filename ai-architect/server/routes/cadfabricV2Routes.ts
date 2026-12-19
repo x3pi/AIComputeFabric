@@ -135,24 +135,34 @@ export function registerCadFabricV2Routes(app: Express): void {
           user_message: String(body.userMessage || ''),
           round_idx: Number(body.roundIdx || 1),
           generate_visual_2d: Boolean(body.generateVisual2d),
+          generate_3d_preview: body.generate3dPreview !== false,
         },
-        { timeoutMs: 180000 }
+        { timeoutMs: 240000 }
       );
       let plan2dAssetUrl: string | null = null;
       let plan2dThumbUrl: string | null = null;
+      let concept3dAssetUrl: string | null = null;
+      let concept3dThumbUrl: string | null = null;
       if (reqProjId && projectDir) {
         const roundNum = Math.max(1, Number(rpcRes?.round || body.roundIdx || 1));
         const candRels = [`inputs/concept_2d_plan_v${roundNum}.png`, 'inputs/concept_2d_plan_approved.png'];
         const foundRel = candRels.find((r) => fs.existsSync(path.join(projectDir, r)));
+        const ts = Date.now();
         if (foundRel) {
-          const ts = Date.now();
           plan2dAssetUrl = `/api/cadfabric/projects/${encodeURIComponent(reqProjId)}/asset?path=${encodeURIComponent(foundRel)}&v=${ts}`;
           plan2dThumbUrl = `/api/cadfabric/projects/${encodeURIComponent(reqProjId)}/thumb?path=${encodeURIComponent(foundRel)}&w=640&v=${ts}`;
+        }
+        const cand3dRels = [`inputs/concept_3d_preview_v${roundNum}.png`, 'inputs/concept_3d_preview_approved.png'];
+        const found3dRel = cand3dRels.find((r) => fs.existsSync(path.join(projectDir, r)));
+        if (found3dRel) {
+          concept3dAssetUrl = `/api/cadfabric/projects/${encodeURIComponent(reqProjId)}/asset?path=${encodeURIComponent(found3dRel)}&v=${ts}`;
+          concept3dThumbUrl = `/api/cadfabric/projects/${encodeURIComponent(reqProjId)}/thumb?path=${encodeURIComponent(found3dRel)}&w=640&v=${ts}`;
         }
       }
       res.json({
         ...rpcRes,
         ...(plan2dAssetUrl ? { plan2dAssetUrl, plan2dThumbUrl } : {}),
+        ...(concept3dAssetUrl ? { concept3dAssetUrl, concept3dThumbUrl } : {}),
       });
     } catch (err) {
       res.status(400).json({
@@ -178,6 +188,7 @@ export function registerCadFabricV2Routes(app: Express): void {
         user_notes: String(req.body?.userNotes || req.body?.user_notes || '').trim(),
         approved_spatial_contract: req.body?.approvedSpatialContract || null,
         plan2d_data_url: req.body?.plan2dDataUrl || null,
+        concept3d_data_url: req.body?.concept3dDataUrl || null,
       });
       const bundle = buildCadFabricPresentationBundle(projectId, rev);
       res.json({ ok: true, decision: result?.decision || null, bundle });
@@ -206,6 +217,7 @@ export function registerCadFabricV2Routes(app: Express): void {
             user_notes: String(req.body.feasibilityDecision.userNotes || ''),
             approved_spatial_contract: req.body?.approvedSpatialContract || null,
             plan2d_data_url: req.body?.plan2dDataUrl || null,
+            concept3d_data_url: req.body?.concept3dDataUrl || null,
           }).catch(() => {});
         }
       }

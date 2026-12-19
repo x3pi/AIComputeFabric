@@ -868,6 +868,21 @@ def prepare_sovereign_workspace(
     )
     brief["plan_2d_pngs"] = plan_2d_pngs
 
+    # Ingest approved AI 3D concept preview & approved 2D concept plan from pre-design consultation when present
+    in_dir = os.path.join(os.path.abspath(project_dir), "inputs")
+    approved_2d_png = os.path.join(in_dir, "concept_2d_plan_approved.png")
+    approved_3d_png = os.path.join(in_dir, "concept_3d_preview_approved.png")
+    if os.path.isfile(approved_2d_png):
+        brief["approved_concept_2d_png"] = os.path.abspath(approved_2d_png)
+    if os.path.isfile(approved_3d_png):
+        brief["approved_concept_3d_png"] = os.path.abspath(approved_3d_png)
+        up_list = list(brief.get("user_photo_paths") or [])
+        if os.path.abspath(approved_3d_png) not in up_list:
+            up_list.append(os.path.abspath(approved_3d_png))
+        brief["user_photo_paths"] = up_list
+        if not brief.get("user_photo_path"):
+            brief["user_photo_path"] = os.path.abspath(approved_3d_png)
+
     blender_exe = shutil.which("blender") or "/home/pi/.local/bin/blender"
     ph_pack = polyhaven_photoreal_cache.ensure_photoreal_pack(download=download_assets)
     arch_dir = os.path.dirname(os.path.abspath(__file__))
@@ -895,6 +910,8 @@ def prepare_sovereign_workspace(
         "stage02_4tile_sheet_png": os.path.abspath(sheet_png) if os.path.isfile(sheet_png) else None,
         "ref_tiles": ref_tiles,
         "plan_2d_pngs": plan_2d_pngs,
+        "approved_concept_2d_png": brief.get("approved_concept_2d_png"),
+        "approved_concept_3d_png": brief.get("approved_concept_3d_png"),
         "user_photo_path": brief.get("user_photo_path"),
         "user_photo_paths": brief.get("user_photo_paths") or [],
         "mesh_qa_path": os.path.abspath(os.path.join(arch_dir, "kit", "mesh_qa.py")),

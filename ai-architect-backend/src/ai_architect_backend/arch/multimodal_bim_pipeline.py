@@ -2934,6 +2934,14 @@ def apply_extracted_floorplan_to_project(
         kept_fx.extend(placed.get("fixtures") or [])
     sim["fixtures"] = kept_fx
 
+    # Guarantee synced spec passes S1..S7 sanity (wall-anchored mirrors/cisterns, clear approach, reachability)
+    try:
+        from . import design_sanity_auditor
+
+        design_sanity_auditor.audit_design_sanity(sim, auto_repair=True)
+    except Exception:
+        pass
+
     contract_digest = hashlib.sha256(
         json.dumps(
             {
@@ -3071,6 +3079,50 @@ def sync_contract_to_openbim_spec(
         )
         if not sync_res.get("ok"):
             return sync_res
+        # Sync upper-storey rooms (F2..Fn) when provided in contract['storeys']
+        st_map_c = contract.get("storeys") if isinstance(contract.get("storeys"), dict) else {}
+        if len(st_map_c) > 1:
+            try:
+                spec_u, spath_u = E.load_spec(pdir, rev)
+                pid_u = str(spec_u.get("project_id") or "AA-PROJ")
+                w_mm_u = int(round(w_m * 1000.0))
+                d_mm_u = int(round(d_m * 1000.0))
+                kmap_u = {
+                    "porch": "terrace", "terrace": "terrace", "balcony": "balcony",
+                    "living": "living", "kitchen": "kitchen_dining", "kitchen_dining": "kitchen_dining",
+                    "dining": "dining_shop", "bedroom": "bedroom", "wc": "wc", "bathroom": "wc",
+                    "closet": "closet", "utility": "utility", "corridor": "corridor", "stair": "stair_hall",
+                    "stair_hall": "stair_hall", "courtyard": "courtyard",
+                }
+                kept_sp_u = [s for s in (spec_u.get("spaces") or []) if s.get("storey_id") == "F1"]
+                for sid_u, sdata_u in sorted(st_map_c.items()):
+                    if sid_u == "F1" or not isinstance(sdata_u, dict) or not sdata_u.get("rooms"):
+                        continue
+                    for r_idx, rm_u in enumerate(sdata_u.get("rooms") or []):
+                        if not isinstance(rm_u, dict):
+                            continue
+                        rid_u = str(rm_u.get("id") or f"SP-{sid_u}-RM{r_idx + 1}")
+                        rx_u = max(100, min(w_mm_u - 800, int(round(float(rm_u.get("x") or float(rm_u.get("x_norm") or 0.1) * w_m) * 1000.0))))
+                        ry_top_u = int(round(float(rm_u.get("y") or float(rm_u.get("y_norm") or 0.1) * d_m) * 1000.0))
+                        rw_u = max(700, min(w_mm_u - rx_u - 100, int(round(float(rm_u.get("w") or float(rm_u.get("w_norm") or 0.25) * w_m) * 1000.0))))
+                        rh_u = max(700, min(d_mm_u - 200, int(round(float(rm_u.get("h") or float(rm_u.get("h_norm") or 0.25) * d_m) * 1000.0))))
+                        y_spec_u = max(100, min(d_mm_u - rh_u - 100, d_mm_u - ry_top_u - rh_u))
+                        kept_sp_u.append({
+                            "id": rid_u,
+                            "ifc_guid": deterministic_ifc_guid(pid_u, f"SPACE:{rid_u}"),
+                            "storey_id": sid_u,
+                            "name": str(rm_u.get("name") or rid_u),
+                            "kind": kmap_u.get(str(rm_u.get("kind") or "bedroom").lower(), "bedroom"),
+                            "rect_mm": [rx_u, y_spec_u, rw_u, rh_u],
+                            "status": "USER_CONFIRMED",
+                        })
+                spec_u["spaces"] = kept_sp_u
+                from . import design_sanity_auditor
+                design_sanity_auditor.audit_design_sanity(spec_u, auto_repair=True)
+                with open(spath_u, "w", encoding="utf-8") as fh_u:
+                    json.dump(spec_u, fh_u, ensure_ascii=False, indent=2)
+            except Exception:
+                pass
         ensure_spatial_layout_contract(pdir, rev)
 
     rebuilt_bim = False

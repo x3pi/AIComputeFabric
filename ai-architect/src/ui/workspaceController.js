@@ -3351,6 +3351,7 @@ export function initWorkspaceController(els, showcaseController) {
               userNotes,
               approvedSpatialContract: curState.feasibilityGate?.spatialContract || null,
               plan2dDataUrl: curState.feasibilityGate?.plan2dDataUrl || null,
+              concept3dDataUrl: curState.feasibilityGate?.concept3dDataUrl || null,
             })
             .catch(() => {});
         }

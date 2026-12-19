@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from typing import Any
@@ -537,6 +538,49 @@ def fixture_bbox_mm(fx: dict[str, Any], cat_items: dict[str, Any] | None = None)
         return [int(round(float(sz[0]))), int(round(float(sz[1]))), int(round(float(sz[2])))]
     fam = get_family(str(fx.get("sku") or ""), cat_items)
     return list(fam["bbox_mm"])
+
+
+def fixture_back_local_vec(sku: str) -> tuple[float, float]:
+    """Canonical local `(lx, ly)` unit vector pointing toward the fixture's wall-mount back face.
+
+    Matches `blender_interior._local_to_world` & `arch_iso3d._local_box` (CCW rotation):
+      - `SAN-TOILET*`, `SAN-BASIN*`, `LAVABO*`: back/tank/mirror is at local `+Y` `(0.0, 1.0)`.
+      - All other back-mounted furniture/millwork (`BED*`, `SOFA*`, `WARDROBE*`, `KIT-HOME*`,
+        `KIT-PANTRY*`, `KIT-STEAMER*`, `TV-WALL*`, `ALTAR*`, `DISPLAY*`, `DESK*`): back is at local `-Y` `(0.0, -1.0)`.
+    """
+    su = str(sku or "").strip().upper()
+    if "TOILET" in su or "BASIN" in su or "LAVABO" in su:
+        return (0.0, 1.0)
+    return (0.0, -1.0)
+
+
+def fixture_world_back_front_vecs(sku: str, rot_deg: float) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Return `(back_unit_xy, front_unit_xy)` in world XY coordinates after CCW rotation by `rot_deg`."""
+    bx0, by0 = fixture_back_local_vec(sku)
+    rad = math.radians(float(rot_deg or 0.0))
+    c, s = math.cos(rad), math.sin(rad)
+    bx = bx0 * c - by0 * s
+    by = bx0 * s + by0 * c
+    return (round(bx, 6), round(by, 6)), (round(-bx, 6), round(-by, 6))
+
+
+_WALL_SIDE_UNIT_VECS: dict[str, tuple[float, float]] = {
+    "east": (1.0, 0.0),
+    "west": (-1.0, 0.0),
+    "north": (0.0, 1.0),
+    "south": (0.0, -1.0),
+}
+
+
+def rot_deg_for_back_wall(sku: str, wall_side: str) -> int:
+    """Solve exact `rot_deg` in `{0, 90, 180, 270}` so `sku`'s back face points flush into `wall_side`."""
+    ws = str(wall_side or "").strip().lower()
+    if ws not in _WALL_SIDE_UNIT_VECS:
+        raise ValueError(f"Unsupported wall_side: {wall_side!r}")
+    tx, ty = _WALL_SIDE_UNIT_VECS[ws]
+    bx0, by0 = fixture_back_local_vec(sku)
+    ang = math.degrees(math.atan2(ty, tx) - math.atan2(by0, bx0))
+    return int(round(ang / 90.0) * 90) % 360
 
 
 def enrich_fixture_metadata(fx: dict[str, Any], cat_items: dict[str, Any] | None = None) -> dict[str, Any]:

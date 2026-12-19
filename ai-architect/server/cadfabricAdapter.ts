@@ -835,6 +835,8 @@ function buildCadModel(spec: any) {
     storeyId: r.storey_id,
     system: r.system,
     diameterM: Math.max(0.02, r3(r.diameter_mm || 40)),
+    slopePct: Number(r.slope_pct) || 0,
+    installMode: String(r.install_mode || ''),
     startM: (r.start_mm || [0, 0, 0]).map((v: number) => r3(v)),
     endM: (r.end_mm || [0, 0, 1000]).map((v: number) => r3(v)),
   }));
@@ -853,7 +855,9 @@ function buildCadModel(spec: any) {
     name: ep.name,
     breaker: ep.breaker || '',
     feederCable: ep.feeder_cable || '',
-    posM: (ep.pos_mm || [1150, 8300, 1500]).map((v: number) => round2(v / 1000)),
+    installMode: String(ep.install_mode || 'RECESSED_IN_WALL'),
+    wallNormal: Array.isArray(ep.wall_normal) ? ep.wall_normal.map((v: number) => Number(v) || 0) : null,
+    posM: (ep.pos_mm || [1150, 8300, 1500]).map((v: number) => r3(v)),
   }));
 
   const rawElecRuns = spec.elec_runs || [];
@@ -861,9 +865,10 @@ function buildCadModel(spec: any) {
     id: r.id,
     storeyId: r.storey_id,
     circuitType: r.circuit_type,
-    diameterM: Math.max(0.016, round2((r.diameter_mm || 20) / 1000)),
-    startM: (r.start_mm || [0, 0, 0]).map((v: number) => round2(v / 1000)),
-    endM: (r.end_mm || [0, 0, 1000]).map((v: number) => round2(v / 1000)),
+    diameterM: Math.max(0.016, r3(r.diameter_mm || 20)),
+    installMode: String(r.install_mode || ''),
+    startM: (r.start_mm || [0, 0, 0]).map((v: number) => r3(v)),
+    endM: (r.end_mm || [0, 0, 1000]).map((v: number) => r3(v)),
   }));
 
   const elecDevices = (spec.elec_devices || []).map((d: any) => ({
@@ -872,7 +877,11 @@ function buildCadModel(spec: any) {
     spaceId: d.space_id,
     kind: d.kind,
     label: d.label || d.kind,
-    posM: (d.pos_mm || [0, 0, 0]).map((v: number) => round2(v / 1000)),
+    unitType: d.unit_type || null,
+    installMode: String(d.install_mode || 'FLUSH_IN_WALL'),
+    wallNormal: Array.isArray(d.wall_normal) ? d.wall_normal.map((v: number) => Number(v) || 0) : null,
+    chaseXyM: Array.isArray(d.chase_xy_mm) ? d.chase_xy_mm.map((v: number) => r3(v)) : null,
+    posM: (d.pos_mm || [0, 0, 0]).map((v: number) => r3(v)),
     powerW: Number(d.power_w) || 0,
   }));
 
@@ -2294,6 +2303,13 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
   const approvedConcept2dThumbUrl = approvedPlanRel
     ? buildThumbUrl(projectId, approvedPlanRel, 640, projectDir)
     : consultationPlans[consultationPlans.length - 1]?.thumbUrl || null;
+  const approved3dRel = findFirstExisting(projectDir, ['inputs/concept_3d_preview_approved.png']);
+  const approvedConcept3dUrl = approved3dRel
+    ? buildAssetUrl(projectId, approved3dRel, false, projectDir)
+    : null;
+  const approvedConcept3dThumbUrl = approved3dRel
+    ? buildThumbUrl(projectId, approved3dRel, 640, projectDir)
+    : null;
 
   return {
     heroExterior: exteriorViews[0]?.url || referenceImages[0]?.url || null,
@@ -2303,6 +2319,8 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     consultationPlans,
     approvedConcept2dUrl,
     approvedConcept2dThumbUrl,
+    approvedConcept3dUrl,
+    approvedConcept3dThumbUrl,
     glbUrl,
     ifcUrl: ifcRel ? buildAssetUrl(projectId, ifcRel) : null,
     boqXlsxUrl: boqXlsxRel ? buildAssetUrl(projectId, boqXlsxRel, true) : null,

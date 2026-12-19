@@ -1664,19 +1664,96 @@ def main() -> None:
         wy0, wy1 = min(p_a.y, p_b.y), max(p_a.y, p_b.y)
         wcx, wcy = 0.5 * (wx0 + wx1), 0.5 * (wy0 + wy1)
         strict_wc_box = (wx0 - 0.28, wx1 + 0.14, wy0 - 0.14, wy1 + 0.58) if build_from_spec else (wx0 - 0.28, wx1 - 0.06, wy0 + 0.06, wy1 + 0.58)
-        hide_wc_front = ("wc-side", "intwcside", f"d-{sid_w.lower()}-wc", "front-div", "intdoor", "doorleaf", "doorframe", "intdoorhandle", "bed", "sofa", "headboard", "dossier_eq_")
+        # Dynamic cutaway quadrant selection: NEVER hide a wall carrying a vanity mirror, rain shower, or toilet!
+        _cut_qx, _cut_qy = 1.0, -1.0  # classic SE default
+        if build_from_spec and isinstance(spec, dict):
+            try:
+                _src_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+                if _src_dir not in sys.path:
+                    sys.path.insert(0, _src_dir)
+                from ai_architect_backend.arch import bim_families as _bf_wc
+                from ai_architect_backend.arch import enclosure_solver as _es_wc
+
+                _wall_scores = {"west": 0, "east": 0, "south": 0, "north": 0}
+                _sp_id_w = str(sp.get("id") or "")
+                _rx_m, _ry_m, _rw_m, _rd_m = rect[0], rect[1], rect[2], rect[3]
+                for _fx_w in spec.get("fixtures") or []:
+                    if not isinstance(_fx_w, dict) or str(_fx_w.get("storey_id") or "") != sid_w:
+                        continue
+                    if _sp_id_w and str(_fx_w.get("space_id") or "") != _sp_id_w:
+                        continue
+                    _sku_w = str(_fx_w.get("sku") or "").upper()
+                    if "SHOWER" in _sku_w:
+                        _sol_w = _es_wc.solve_shower_enclosure(_fx_w, spec, sp)
+                        _pw_w = str(_sol_w.get("plumbing_wall") or "")
+                        if _pw_w in _wall_scores:
+                            _wall_scores[_pw_w] -= 120
+                    elif "BASIN" in _sku_w or "LAVABO" in _sku_w:
+                        (_bx_w, _by_w), _ = _bf_wc.fixture_world_back_front_vecs(_sku_w, float(_fx_w.get("rot_deg") or 0.0))
+                        _side_w = ("east" if _bx_w > 0 else "west") if abs(_bx_w) >= abs(_by_w) else ("north" if _by_w > 0 else "south")
+                        _wall_scores[_side_w] -= 250
+                    elif "TOILET" in _sku_w:
+                        (_bx_w, _by_w), _ = _bf_wc.fixture_world_back_front_vecs(_sku_w, float(_fx_w.get("rot_deg") or 0.0))
+                        _side_w = ("east" if _bx_w > 0 else "west") if abs(_bx_w) >= abs(_by_w) else ("north" if _by_w > 0 else "south")
+                        _wall_scores[_side_w] -= 60
+                # Reward hiding the wall with the WC entry door
+                _wm_wc = {str(w["id"]): w for w in (spec.get("walls") or []) if isinstance(w, dict) and w.get("id") and w.get("storey_id") == sid_w}
+                for _op_w in spec.get("openings") or []:
+                    if not isinstance(_op_w, dict) or _op_w.get("storey_id") != sid_w or str(_op_w.get("kind") or "").lower() != "door":
+                        continue
+                    _hw_w = _wm_wc.get(str(_op_w.get("host_wall_id") or ""))
+                    if not _hw_w:
+                        continue
+                    _sx_o, _sy_o = float(_hw_w["start_mm"][0]), float(_hw_w["start_mm"][1])
+                    _ex_o, _ey_o = float(_hw_w["end_mm"][0]), float(_hw_w["end_mm"][1])
+                    _ln_o = math.hypot(_ex_o - _sx_o, _ey_o - _sy_o) or 1.0
+                    _off_o = float(_op_w.get("offset_mm") or 0.0) + float(_op_w.get("width_mm") or 750.0) * 0.5
+                    _mx_o = _sx_o + (_ex_o - _sx_o) / _ln_o * _off_o
+                    _my_o = _sy_o + (_ey_o - _sy_o) / _ln_o * _off_o
+                    if _rx_m - 220 <= _mx_o <= _rx_m + _rw_m + 220 and _ry_m - 220 <= _my_o <= _ry_m + _rd_m + 220:
+                        _ds_m = {"west": abs(_mx_o - _rx_m), "east": abs(_mx_o - (_rx_m + _rw_m)), "south": abs(_my_o - _ry_m), "north": abs(_my_o - (_ry_m + _rd_m))}
+                        _wall_scores[min(_ds_m, key=_ds_m.get)] += 50
+
+                _quads = [
+                    (1.0, -1.0, ("east", "south"), 2),   # SE (classic tie-break)
+                    (-1.0, -1.0, ("west", "south"), 1),  # SW
+                    (1.0, 1.0, ("east", "north"), 1),    # NE
+                    (-1.0, 1.0, ("west", "north"), 0),   # NW
+                ]
+                _best_q = max(_quads, key=lambda q: (_wall_scores[q[2][0]] + _wall_scores[q[2][1]], q[3]))
+                _cut_qx, _cut_qy = _best_q[0], _best_q[1]
+                print(f"[dossier_worker] WC cutaway {wc_id}: scores={_wall_scores} -> q=({_cut_qx},{_cut_qy}) hide={_best_q[2]}")
+            except Exception as _q_exc:
+                print(f"[dossier_worker] WARN dynamic WC cutaway failed for {wc_id}: {_q_exc}")
+                _cut_qx, _cut_qy = 1.0, -1.0
+
+        _cam_pad_x0 = 0.28 if _cut_qx > 0 else 0.14
+        _cam_pad_x1 = 0.14 if _cut_qx > 0 else 0.28
+        _cam_pad_y0 = 0.14 if _cut_qy < 0 else 0.58
+        _cam_pad_y1 = 0.58 if _cut_qy < 0 else 0.14
+        if build_from_spec:
+            strict_wc_box = (wx0 - _cam_pad_x0, wx1 + _cam_pad_x1, wy0 - _cam_pad_y0, wy1 + _cam_pad_y1)
+        hide_wc_front = (
+            ("intwcside", "intdoor", "doorleaf", "doorframe", "intdoorhandle", "bed", "sofa", "headboard", "dossier_eq_")
+            if build_from_spec
+            else ("wc-side", "intwcside", f"d-{sid_w.lower()}-wc", "front-div", "intdoor", "doorleaf", "doorframe", "intdoorhandle", "bed", "sofa", "headboard", "dossier_eq_")
+        )
         frost_wc_back = ("intshaft", "rear-div", "fac_pil")
 
         def _hide_wc_camera_walls(col_tmp) -> None:
-            """Dynamically hide thin wall segments, frames, glass & doors on camera-facing South (wy0) or East (wx1) edges of the WC box."""
+            """Dynamically hide ONLY the 2 camera-facing walls (and their shared corner pillar/stub) of the winning cutaway quadrant `(_cut_qx, _cut_qy)`."""
             if not build_from_spec:
                 return
+            _cam_x = wx1 if _cut_qx > 0 else wx0
+            _cam_y = wy0 if _cut_qy < 0 else wy1
             for o in list(col_tmp.objects):
                 if o.type != "MESH":
                     continue
                 nl = o.name.lower()
                 is_wall_or_op = (
                     nl.startswith("w-") or nl.startswith("tmp_w-")
+                    or nl.startswith("col-") or nl.startswith("tmp_col-")
+                    or "__w-" in nl or "__col-" in nl
                     or "_frame" in nl or "_glass" in nl
                     or "intdoorleaf_" in nl or "intdoorhandle_" in nl
                 )
@@ -1684,13 +1761,24 @@ def main() -> None:
                     continue
                 ox0, ox1, oy0, oy1 = _world_xy_bounds(o)
                 dx_o, dy_o = ox1 - ox0, oy1 - oy0
-                on_south = (dy_o < 0.35 and abs(0.5 * (oy0 + oy1) - wy0) < 0.25 and ox1 > wx0 + 0.2 and ox0 < wx1 - 0.2)
-                on_east = (dx_o < 0.35 and abs(0.5 * (ox0 + ox1) - wx1) < 0.25 and oy1 > wy0 + 0.2 and oy0 < wy1 - 0.2)
-                if on_south or on_east:
+                mid_x, mid_y = 0.5 * (ox0 + ox1), 0.5 * (oy0 + oy1)
+                hit_y = (
+                    dy_o < 0.35 and abs(mid_y - _cam_y) < 0.25 and ox1 > wx0 - 0.12 and ox0 < wx1 + 0.12
+                )
+                hit_x = (
+                    dx_o < 0.35 and abs(mid_x - _cam_x) < 0.25 and oy1 > wy0 - 0.12 and oy0 < wy1 + 0.12
+                )
+                hit_corner = (
+                    dx_o < 0.45 and dy_o < 0.45 and abs(mid_x - _cam_x) < 0.32 and abs(mid_y - _cam_y) < 0.32
+                )
+                if hit_x or hit_y or hit_corner:
                     me = o.data
                     bpy.data.objects.remove(o, do_unlink=True)
                     if me and me.users == 0:
                         bpy.data.meshes.remove(me)
+
+        _wc_cam_pos = (wcx + _cut_qx * 3.1, wcy + _cut_qy * 3.2, yf + 4.4)
+        _wc_cam_tgt = (wcx, wcy, yf + 0.72)
 
         if _need(f"wc_3d_{wc_id}"):
             tc, _ = _slice_objects_into_temp(
@@ -1706,7 +1794,7 @@ def main() -> None:
             )
             _hide_wc_camera_walls(tc)
             _tint_shower_glass(tc)
-            _point_cam(cam, (wx1 + 2.2, wy0 - 2.4, yf + 4.4), (wcx - 0.05, wcy + 0.08, yf + 0.72), ortho=True, ortho_scale=3.35, sensor_fit="AUTO")
+            _point_cam(cam, _wc_cam_pos, _wc_cam_tgt, ortho=True, ortho_scale=3.35, sensor_fit="AUTO")
             _render_scene_only(scene, [tc, studio_light_col], os.path.join(args.out, f"wc_3d_{wc_id}.png"), 1200, 1020)
             _cleanup_temp(tc)
 
@@ -1750,7 +1838,7 @@ def main() -> None:
                     skip_tokens=("dossier_eq_",),
                     strict_box_clip=(wx0 - 0.45, wx1 + 0.25, wy0 - 0.25, wy1 + 0.70) if build_from_spec else (wx0 - 0.45, wx1 - 0.05, wy0 + 0.05, wy1 + 0.70),
                 )
-                _point_cam(cam, (wx1 + 2.2, wy0 - 2.4, yf + 4.4), (wcx - 0.05, wcy + 0.08, yf + 0.72), ortho=True, ortho_scale=3.45, sensor_fit="AUTO")
+                _point_cam(cam, _wc_cam_pos, _wc_cam_tgt, ortho=True, ortho_scale=3.45, sensor_fit="AUTO")
                 bg_p = os.path.join(args.out, f"_tmp_wc_bg_{wc_id}_{mode_k}.png")
                 fg_p = os.path.join(args.out, f"_tmp_wc_fg_{wc_id}_{mode_k}.png")
                 out_p = os.path.join(args.out, f"{mep_key}.png")

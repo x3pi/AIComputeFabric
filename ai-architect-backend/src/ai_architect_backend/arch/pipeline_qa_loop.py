@@ -113,6 +113,9 @@ def run_stage04_floorplan_qa_loop(
         if int(sp_before.get("errorCount") or 0) > 0:
             sp_fix = spatial_solver.validate_spatial_layout(spec, auto_repair=True)
             round_repairs += int(sp_fix.get("repairedCount") or 0)
+            from . import design_sanity_auditor
+            ds_fix = design_sanity_auditor.audit_design_sanity(spec, auto_repair=True)
+            round_repairs += len(ds_fix.get("repairedRooms") or [])
 
         door_logs = stair_studio.clear_doors_from_landings(spec)
         moved_doors = sum(1 for d in (door_logs or []) if isinstance(d, dict) and (d.get("moved") or d.get("swing_flipped_to")))

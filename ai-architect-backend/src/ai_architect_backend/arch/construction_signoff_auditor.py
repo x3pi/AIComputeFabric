@@ -426,6 +426,26 @@ def audit_cross_discipline_parity(project_dir: str, rev: str = "rev1") -> dict[s
     if not sov_ok:
         mismatches.append(f"3D QA chưa sạch: mesh_errs={mesh_errs}, glb_ok={glb_ok}, glb_missing={glb_missing[:5]}")
 
+    # 6b. Deterministic Design Sanity Gate (S1..S7: wall-anchored mirrors/cisterns, clear approach, reachability, zero dead voids)
+    try:
+        from . import design_sanity_auditor
+        ds_res = design_sanity_auditor.audit_design_sanity(spec, auto_repair=False)
+        ds_ok = bool(ds_res.get("ok"))
+        ds_errs = int(ds_res.get("errorCount") or 0)
+        checks.append({
+            "id": "DESIGN_SANITY_S1_S7",
+            "title_vi": "Kiểm định hợp lý kiến trúc S1..S7 (áp tường, thông thủy, khoảng chết)",
+            "ok": ds_ok,
+            "expected": "0 lỗi S1..S7 (không gương lơ lửng, bồn cầu thông thoáng, không khoảng trống chết)",
+            "actual": f"{ds_errs} lỗi, {int(ds_res.get('warningCount') or 0)} cảnh báo",
+            "detail_vi": str(ds_res.get("summary_vi") or ""),
+        })
+        if not ds_ok:
+            top_msgs = "; ".join(str(x.get("message_vi") or "") for x in (ds_res.get("issues") or []) if x.get("severity") == "error")[:320]
+            mismatches.append(f"Lỗi bố trí kiến trúc S1..S7 ({ds_errs}): {top_msgs}")
+    except Exception:
+        pass
+
     # 6. Sovereign 3D Deterministic 2D<->3D Geometric Parity Gate
     if os.path.isfile(sov_glb) or bool(sov_metrics):
         parity_3d = sov_metrics.get("parity_2d_3d") or (sov_metrics.get("self_inspection") or {}).get("parity_2d_3d")

@@ -262,35 +262,37 @@ def draw_fixture_symbol_pdf(
             c.roundRect(tw * ix - 2.0, -td * 0.5 - max(1.8, fd_pt * 0.12) - 0.6, 4.0, max(1.8, fd_pt * 0.12), 0.7, fill=1, stroke=1)
 
     elif "BED-DOUBLE" in sk:
+        # Match blender_interior.py: local -Y is headboard/back wall, +Y is foot of bed
         c.setFillColor(colors.HexColor("#FFFBEB"))
         c.setStrokeColor(colors.HexColor("#78350F"))
         c.setLineWidth(0.6)
         c.roundRect(-fw_pt * 0.5, -fd_pt * 0.5, fw_pt, fd_pt, 1.5, fill=1, stroke=1)
-        # Duvet blanket lower 2/3 line
+        # Duvet blanket on lower 2/3 toward +Y foot end
         c.setFillColor(colors.HexColor("#FDE68A"))
-        c.rect(-fw_pt * 0.48, -fd_pt * 0.48, fw_pt * 0.96, fd_pt * 0.58, fill=1, stroke=1)
-        # Twin pillows at top headboard
+        c.rect(-fw_pt * 0.48, -fd_pt * 0.10, fw_pt * 0.96, fd_pt * 0.58, fill=1, stroke=1)
+        # Twin pillows near -Y headboard
         pw_p = fw_pt * 0.36
         pd_p = fd_pt * 0.17
         c.setFillColor(colors.white)
-        c.roundRect(-fw_pt * 0.41, fd_pt * 0.25, pw_p, pd_p, 1.0, fill=1, stroke=1)
-        c.roundRect(fw_pt * 0.05, fd_pt * 0.25, pw_p, pd_p, 1.0, fill=1, stroke=1)
-        # Headboard bar
+        c.roundRect(-fw_pt * 0.41, -fd_pt * 0.42, pw_p, pd_p, 1.0, fill=1, stroke=1)
+        c.roundRect(fw_pt * 0.05, -fd_pt * 0.42, pw_p, pd_p, 1.0, fill=1, stroke=1)
+        # Headboard bar along -Y back edge
         c.setFillColor(colors.HexColor("#92400E"))
-        c.rect(-fw_pt * 0.5, fd_pt * 0.44, fw_pt, fd_pt * 0.06, fill=1, stroke=0)
+        c.rect(-fw_pt * 0.5, -fd_pt * 0.50, fw_pt, fd_pt * 0.06, fill=1, stroke=0)
 
     elif "SOFA-LIVING" in sk or "ARMCHAIR" in sk:
+        # Match blender_interior.py: local -Y is backrest/wall, +Y is seating front & coffee table
         c.setFillColor(colors.HexColor("#FEF3C7"))
         c.setStrokeColor(colors.HexColor("#78350F"))
         c.setLineWidth(0.55)
-        c.roundRect(-fw_pt * 0.5, fd_pt * 0.10, fw_pt, fd_pt * 0.40, 1.5, fill=1, stroke=1)
-        # Sofa back + armrests
+        c.roundRect(-fw_pt * 0.5, -fd_pt * 0.50, fw_pt, fd_pt * 0.40, 1.5, fill=1, stroke=1)
+        # Sofa back along -Y edge
         c.setFillColor(colors.HexColor("#F59E0B"))
-        c.rect(-fw_pt * 0.5, fd_pt * 0.40, fw_pt, fd_pt * 0.10, fill=1, stroke=1)
+        c.rect(-fw_pt * 0.5, -fd_pt * 0.50, fw_pt, fd_pt * 0.10, fill=1, stroke=1)
         if "SOFA" in sk:
-            # Coffee table in front
+            # Coffee table in front (+Y)
             c.setFillColor(colors.white)
-            c.roundRect(-fw_pt * 0.28, -fd_pt * 0.42, fw_pt * 0.56, fd_pt * 0.34, 1.5, fill=1, stroke=1)
+            c.roundRect(-fw_pt * 0.28, fd_pt * 0.08, fw_pt * 0.56, fd_pt * 0.34, 1.5, fill=1, stroke=1)
 
     elif "OFFICE-MEETING" in sk:
         c.setFillColor(colors.HexColor("#F8FAFC"))
@@ -365,12 +367,18 @@ def draw_fixture_symbol_pdf(
         c.ellipse(-fw_pt * 0.38, -fd_pt * 0.48, fw_pt * 0.38, fd_pt * 0.18, fill=1, stroke=1)
 
     elif "BASIN" in sk:
+        # Match blender_interior.py: local +Y is wall-mounted LED mirror / faucet back ledge
         c.setFillColor(colors.white)
         c.setStrokeColor(colors.HexColor("#0284C7"))
         c.setLineWidth(0.55)
         c.rect(-fw_pt * 0.5, -fd_pt * 0.5, fw_pt, fd_pt, fill=1, stroke=1)
-        c.ellipse(-fw_pt * 0.34, -fd_pt * 0.30, fw_pt * 0.34, fd_pt * 0.34, fill=1, stroke=1)
-        c.circle(0, 0, max(0.8, min(fw_pt, fd_pt) * 0.08), fill=1, stroke=0)
+        c.ellipse(-fw_pt * 0.34, -fd_pt * 0.34, fw_pt * 0.34, fd_pt * 0.26, fill=1, stroke=1)
+        c.circle(0, -fd_pt * 0.04, max(0.8, min(fw_pt, fd_pt) * 0.08), fill=1, stroke=0)
+        # Wall-side mirror bar & mixer faucet tap dot on +Y edge
+        c.setLineWidth(0.95)
+        c.line(-fw_pt * 0.44, fd_pt * 0.46, fw_pt * 0.44, fd_pt * 0.46)
+        c.setFillColor(colors.HexColor("#0284C7"))
+        c.circle(0, fd_pt * 0.36, max(0.9, min(fw_pt, fd_pt) * 0.09), fill=1, stroke=0)
 
     elif "SHOWER" in sk:
         c.setFillColor(colors.HexColor("#F0F9FF"))

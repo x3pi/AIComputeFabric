@@ -95,10 +95,10 @@ export const cadfabricService = {
     });
   },
 
-  saveFeasibilityDecision(projectId, { rev = 'rev1', mode = 'approve_harmonized', userNotes = '', approvedSpatialContract = null, plan2dDataUrl = null } = {}) {
+  saveFeasibilityDecision(projectId, { rev = 'rev1', mode = 'approve_harmonized', userNotes = '', approvedSpatialContract = null, plan2dDataUrl = null, concept3dDataUrl = null } = {}) {
     return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/feasibility/decide`, {
       method: 'POST',
-      body: JSON.stringify({ rev, mode, userNotes, approvedSpatialContract, plan2dDataUrl }),
+      body: JSON.stringify({ rev, mode, userNotes, approvedSpatialContract, plan2dDataUrl, concept3dDataUrl }),
     });
   },
 

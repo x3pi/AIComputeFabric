@@ -22,7 +22,7 @@ ROOM_RULES_MM: dict[str, dict[str, Any]] = {
     "dining_shop": {"min_w": 2800, "min_d": 3000, "max_ar": 3.2},
     "kitchen_dining": {"min_w": 2200, "min_d": 2600, "max_ar": 3.0},
     "kitchen": {"min_w": 2000, "min_d": 2400, "max_ar": 3.0},
-    "wc": {"min_w": 1200, "min_d": 1500, "max_w": 2800, "max_d": 2700},
+    "wc": {"min_w": 1200, "min_d": 1500, "max_w": 2800, "max_d": 3000},
     "office": {"min_w": 2000, "min_d": 2200, "max_ar": 3.0},
     "worship": {"min_w": 2000, "min_d": 2200, "max_ar": 2.8},
     "stair_hall": {"min_corridor": 1000},
@@ -140,7 +140,7 @@ def solve_storey_zones_cpsat(
     f_min_u = max(56, f_min // U)
     r_min_u = max(52, r_min // U)
     wc_min_d_u = (3200 // U) if wc_count_max >= 2 else (1600 // U)
-    wc_max_d_u = (3800 // U) if wc_count_max >= 2 else (2600 // U)
+    wc_max_d_u = (3800 // U) if wc_count_max >= 2 else (3000 // U)
 
     # Check if strict sum fits; if tight lot (< ~8.5m), relax front/rear mins proportionally
     strict_feasible = (f_min_u + c_min_u + r_min_u) <= total_u
@@ -156,13 +156,14 @@ def solve_storey_zones_cpsat(
     wc_d_u = model.NewIntVar(wc_min_d_u, max(wc_min_d_u, wc_max_d_u), "wc_d_u")
 
     model.Add(front_u + core_u + rear_u == total_u)
-    model.Add(wc_d_u <= core_u - (400 // U))
+    # Allow WC to fill the entire core depth (sharing the rear divider wall — 0mm dead void!)
+    model.Add(wc_d_u <= core_u - (100 // U))
 
     # Objective: prefer front_target (or ~40-44% buildable depth), keep core compact (only as deep as needed),
     # and balance rear depth so bedrooms & kitchen/dining feel generous.
     tgt_f_mm = int(front_target_mm) if front_target_mm else int(round(build_d * 0.40))
     tgt_f_u = max(eff_f_min_u, min(total_u - c_min_u - eff_r_min_u, tgt_f_mm // U))
-    tgt_wc_u = min(wc_max_d_u, max(wc_min_d_u, (3400 if wc_count_max >= 2 else 2300) // U))
+    tgt_wc_u = min(wc_max_d_u, max(wc_min_d_u, (3400 if wc_count_max >= 2 else 2400) // U))
 
     dev_f = model.NewIntVar(0, total_u, "dev_f")
     model.AddAbsEquality(dev_f, front_u - tgt_f_u)
@@ -188,8 +189,24 @@ def solve_storey_zones_cpsat(
         front_d = _round50(max(f_min, build_d * 0.40))
         core_d = _ceil50(core_min)
         rear_d = max(2400, build_d - front_d - core_d - 250)
-        wc_d = min(max(1600, core_d - 400), 2600)
+        wc_d = min(max(1600, core_d - 100), 3000)
         status_name = "FALLBACK"
+
+    # Zero-dead-void partition rule behind single WC:
+    # either snap WC flush to core rear divider OR carve a usable Utility/Closet (`>= 1100mm`)
+    core_rear_aux_d = 0
+    if wc_count_max <= 1:
+        usable_core_d = max(1600, core_d - 100)
+        rem_d = usable_core_d - wc_d
+        if rem_d <= 750 or (usable_core_d <= 3050 and rem_d < 1200):
+            wc_d = usable_core_d
+            core_rear_aux_d = 0
+        elif rem_d < 1200:
+            # Deep core (e.g. narrow lot u-stair): carve a proper >=1200mm utility/closet room
+            wc_d = max(1800, usable_core_d - 1300)
+            core_rear_aux_d = usable_core_d - wc_d - 100
+        else:
+            core_rear_aux_d = rem_d - 100
 
     return {
         "status": status_name,
@@ -198,6 +215,7 @@ def solve_storey_zones_cpsat(
         "rear_d_mm": rear_d,
         "wc_w_mm": int(wc_w_nom),
         "wc_d_mm": int(wc_d),
+        "core_rear_aux_d_mm": int(core_rear_aux_d),
         "stair_layout": "u_turn_x" if use_u_turn_x else "u_turn_y",
     }
 
@@ -430,6 +448,344 @@ def _step_down_candidates(sku: str) -> list[str]:
     return [sku]
 
 
+def _cardinal_wall_openings_for_room(spec: dict[str, Any], sp: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """Return opening segments grouped by cardinal wall side (`south`, `north`, `west`, `east`) of `sp`."""
+    rx, ry, rw, rd = (float(v) for v in sp["rect_mm"][:4])
+    sid = sp.get("storey_id")
+    walls = {w["id"]: w for w in (spec.get("walls") or []) if isinstance(w, dict) and w.get("id") and w.get("storey_id") == sid}
+    edge_boxes = {
+        "south": box(rx - 60, ry - 200, rx + rw + 60, ry + 140),
+        "north": box(rx - 60, ry + rd - 140, rx + rw + 60, ry + rd + 200),
+        "west": box(rx - 200, ry - 60, rx + 140, ry + rd + 60),
+        "east": box(rx + rw - 140, ry - 60, rx + rw + 200, ry + rd + 60),
+    }
+    res: dict[str, list[dict[str, Any]]] = {k: [] for k in edge_boxes}
+    for op in spec.get("openings") or []:
+        if not isinstance(op, dict) or op.get("storey_id") != sid:
+            continue
+        w = walls.get(op.get("host_wall_id"))
+        if not w:
+            continue
+        (ax, ay), (bx, by) = [float(v) for v in w["start_mm"][:2]], [float(v) for v in w["end_mm"][:2]]
+        L = math.hypot(bx - ax, by - ay) or 1.0
+        ux, uy = (bx - ax) / L, (by - ay) / L
+        off = float(op.get("offset_mm") or 0.0)
+        ow = float(op.get("width_mm") or 800.0)
+        p1 = (ax + ux * off, ay + uy * off)
+        p2 = (ax + ux * (off + ow), ay + uy * (off + ow))
+        seg = LineString([p1, p2]).buffer(60.0)
+        sill = float(op.get("sill_height_mm") if op.get("sill_height_mm") is not None else (op.get("sill_mm") if op.get("sill_mm") is not None else (0.0 if op.get("kind") == "door" else 900.0)))
+        info = {"id": str(op.get("id") or ""), "kind": str(op.get("kind") or "").lower(), "sill_mm": sill, "seg": seg, "mid": (0.5 * (p1[0] + p2[0]), 0.5 * (p1[1] + p2[1])), "p1": p1, "p2": p2}
+        for side_k, sbox in edge_boxes.items():
+            if sbox.intersects(seg):
+                res[side_k].append(info)
+    return res
+
+
+def _oriented_access_poly(cx: float, cy: float, fx_u: float, fy_u: float, depth_mm: float, width_mm: float) -> Polygon:
+    nx, ny = -fy_u, fx_u
+    hw = width_mm * 0.5
+    return Polygon([
+        (cx - nx * hw, cy - ny * hw),
+        (cx + nx * hw, cy + ny * hw),
+        (cx + fx_u * depth_mm + nx * hw, cy + fy_u * depth_mm + ny * hw),
+        (cx + fx_u * depth_mm - nx * hw, cy + fy_u * depth_mm - ny * hw),
+    ])
+
+
+def solve_wc_sanitary_layout(
+    spec: dict[str, Any],
+    storey_id: str,
+    space_id: str,
+    *,
+    requested_skus: list[str] | None = None,
+    project_id: str | None = None,
+    id_prefix: str | None = None,
+    shower_id: str | None = None,
+) -> dict[str, Any]:
+    """Constraint-driven wall-aware WC solver (dry→wet sequencing, flush wall-mounted mirrors/cisterns, clear approach & reachability)."""
+    from .enclosure_solver import solve_shower_enclosure
+
+    cat_items = load_catalog().get("items") or {}
+    spaces = {s["id"]: s for s in (spec.get("spaces") or []) if isinstance(s, dict) and s.get("id")}
+    sp = spaces.get(space_id)
+    if not sp or not sp.get("rect_mm"):
+        return {"ok": False, "fixtures": [], "warnings": [f"Không tìm thấy không gian WC `{space_id}`."]}
+
+    proj_id = str(project_id or spec.get("project_id") or "AA-PROJ")
+    storeys = {s["id"]: s for s in (spec.get("storeys") or []) if isinstance(s, dict) and s.get("id")}
+    z_fl = int(float((storeys.get(storey_id) or {}).get("elevation_mm") or 0))
+    rx, ry, rw, rd = (float(v) for v in sp["rect_mm"][:4])
+    rx1, ry1 = rx + rw, ry + rd
+    room_poly = box(rx + 4.0, ry + 4.0, rx1 - 4.0, ry1 - 4.0)
+    room_inner = box(rx + 2.0, ry + 2.0, rx1 - 2.0, ry1 - 2.0)
+
+    wall_ops = _cardinal_wall_openings_for_room(spec, sp)
+    door_infos = [op for ops in wall_ops.values() for op in ops if op["kind"] == "door"]
+    door_mid = door_infos[0]["mid"] if door_infos else (rx + rw, ry + rd * 0.25)
+    door_zones = [z for z in _door_exclusion_zones_for_storey(spec, storey_id) if z.intersects(room_poly)]
+    door_union = unary_union(door_zones) if door_zones else None
+
+    want_skus = list(requested_skus or ["SAN-TOILET-1PC-305", "SAN-BASIN-CABINET-600"])
+    has_shower_req = any("SHOWER" in str(s).upper() for s in want_skus)
+    want_shower = has_shower_req or ((rw * rd) / 1e6 >= 2.8 and rw >= 1650.0 and rd >= 1850.0)
+    toilet_sku = next((s for s in want_skus if "TOILET" in str(s).upper()), "SAN-TOILET-1PC-305")
+    basin_sku = next((s for s in want_skus if "BASIN" in str(s).upper() or "LAVABO" in str(s).upper()), "SAN-BASIN-CABINET-600")
+    shower_sku = next((s for s in want_skus if "SHOWER" in str(s).upper()), "SAN-SHOWER-RAIN-900")
+
+    pref = id_prefix or f"FX-{storey_id}-WC"
+    sh_id = shower_id or f"FX-{space_id}-SHOWER"
+
+    def _make_fx_rec(fid: str, sku: str, cx: float, cy: float, rot: int, sz_override: list[int] | None = None) -> dict[str, Any]:
+        fx = {
+            "id": fid,
+            "ifc_guid": deterministic_ifc_guid(proj_id, fid),
+            "storey_id": storey_id,
+            "space_id": space_id,
+            "sku": sku,
+            "pos_mm": [int(round(cx)), int(round(cy)), z_fl],
+            "rot_deg": int(rot) % 360,
+        }
+        if sz_override:
+            fx["size_mm"] = sz_override
+        return bim_families.enrich_fixture_metadata(fx, cat_items)
+
+    def _wall_candidates_for(sku: str, fw: float, fd: float, *, allow_high_win: bool = True) -> list[tuple[str, float, float, int, tuple[float, float], Polygon, Polygon]]:
+        """Generate flush wall-anchored poses along all 4 walls avoiding doors, low windows, and elbow-pinched corners."""
+        cands: list[tuple[str, float, float, int, tuple[float, float], Polygon, Polygon]] = []
+        back_gap = 14.0
+        side_pad = 185.0 if "TOILET" in sku.upper() else 60.0
+        for side in ("west", "north", "east", "south"):
+            rot = bim_families.rot_deg_for_back_wall(sku, side)
+            (_bx, _by), (fx_u, fy_u) = bim_families.fixture_world_back_front_vecs(sku, rot)
+            obs_side = wall_ops[side]
+            is_ns = side in ("south", "north")
+            if is_ns:
+                span_lo, span_hi = rx + fw * 0.5 + side_pad, rx1 - fw * 0.5 - side_pad
+                if span_hi < span_lo:
+                    span_lo, span_hi = rx + fw * 0.5 + 45.0, rx1 - fw * 0.5 - 45.0
+                if span_hi < span_lo:
+                    continue
+                cy_c = (ry + fd * 0.5 + back_gap) if side == "south" else (ry1 - fd * 0.5 - back_gap)
+                steps = max(1, int((span_hi - span_lo) // 60) + 1)
+                coords = [span_lo + (span_hi - span_lo) * (i / max(1, steps - 1)) for i in range(steps)] if steps > 1 else [0.5 * (span_lo + span_hi)]
+                # Ensure corner-offset and mid-wall positions are always probed
+                coords.extend([span_lo, 0.5 * (span_lo + span_hi), span_hi])
+                seen_c: set[int] = set()
+                for cx_c in coords:
+                    ck = int(round(cx_c))
+                    if ck in seen_c:
+                        continue
+                    seen_c.add(ck)
+                    fp = box(cx_c - fw * 0.5, cy_c - fd * 0.5, cx_c + fw * 0.5, cy_c + fd * 0.5)
+                    back_y = (ry + 5.0) if side == "south" else (ry1 - 5.0)
+                    back_seg = LineString([(cx_c - fw * 0.45, back_y), (cx_c + fw * 0.45, back_y)]).buffer(140.0)
+                    blocked_op = any(
+                        op["seg"].intersects(back_seg) and (op["kind"] == "door" or (not allow_high_win and op["sill_mm"] < 1400.0) or op["sill_mm"] < 1100.0)
+                        for op in obs_side
+                    )
+                    if blocked_op:
+                        continue
+                    front_cy = (cy_c + fd * 0.5) if side == "south" else (cy_c - fd * 0.5)
+                    acc_d = 540.0 if "TOILET" in sku.upper() else 520.0
+                    acc_w = min(fw + 40.0, 480.0)
+                    acc = _oriented_access_poly(cx_c, front_cy, fx_u, fy_u, acc_d, acc_w)
+                    if acc.difference(box(rx - 20, ry - 20, rx1 + 20, ry1 + 20)).area > 25_000.0:
+                        continue
+                    cands.append((side, cx_c, cy_c, rot, (fx_u, fy_u), fp, acc))
+            else:
+                span_lo, span_hi = ry + fw * 0.5 + side_pad, ry1 - fw * 0.5 - side_pad
+                if span_hi < span_lo:
+                    span_lo, span_hi = ry + fw * 0.5 + 45.0, ry1 - fw * 0.5 - 45.0
+                if span_hi < span_lo:
+                    continue
+                cx_c = (rx + fd * 0.5 + back_gap) if side == "west" else (rx1 - fd * 0.5 - back_gap)
+                steps = max(1, int((span_hi - span_lo) // 60) + 1)
+                coords = [span_lo + (span_hi - span_lo) * (i / max(1, steps - 1)) for i in range(steps)] if steps > 1 else [0.5 * (span_lo + span_hi)]
+                coords.extend([span_lo, 0.5 * (span_lo + span_hi), span_hi])
+                seen_c = set()
+                for cy_c in coords:
+                    ck = int(round(cy_c))
+                    if ck in seen_c:
+                        continue
+                    seen_c.add(ck)
+                    fp = box(cx_c - fd * 0.5, cy_c - fw * 0.5, cx_c + fd * 0.5, cy_c + fw * 0.5)
+                    back_x = (rx + 5.0) if side == "west" else (rx1 - 5.0)
+                    back_seg = LineString([(back_x, cy_c - fw * 0.45), (back_x, cy_c + fw * 0.45)]).buffer(140.0)
+                    blocked_op = any(
+                        op["seg"].intersects(back_seg) and (op["kind"] == "door" or (not allow_high_win and op["sill_mm"] < 1400.0) or op["sill_mm"] < 1100.0)
+                        for op in obs_side
+                    )
+                    if blocked_op:
+                        continue
+                    front_cx = (cx_c + fd * 0.5) if side == "west" else (cx_c - fd * 0.5)
+                    acc_d = 540.0 if "TOILET" in sku.upper() else 520.0
+                    acc_w = min(fw + 40.0, 480.0)
+                    acc = _oriented_access_poly(front_cx, cy_c, fx_u, fy_u, acc_d, acc_w)
+                    if acc.difference(box(rx - 20, ry - 20, rx1 + 20, ry1 + 20)).area > 25_000.0:
+                        continue
+                    cands.append((side, cx_c, cy_c, rot, (fx_u, fy_u), fp, acc))
+        return cands
+
+    # Try with shower first (sized 900x900 or 850x850), then without shower if tight
+    shower_configs: list[tuple[dict[str, Any], Polygon, Polygon, tuple[float, float]] | None] = []
+    if want_shower:
+        sh_sizes = (900, 850) if min(rw, rd) >= 1750 else (850, 800)
+        corners = [
+            ("NW", rx, ry1, 1, -1, ("north", "west")),
+            ("NE", rx1, ry1, -1, -1, ("north", "east")),
+            ("SW", rx, ry, 1, 1, ("south", "west")),
+            ("SE", rx1, ry, -1, 1, ("south", "east")),
+        ]
+        # Prefer corner farthest from WC entry door with zero door openings on its walls
+        scored_corners = []
+        for cname, cx_k, cy_k, sx_dir, sy_dir, cwalls in corners:
+            has_d = any(op["kind"] == "door" and op["seg"].intersects(box(cx_k - 960, cy_k - 960, cx_k + 960, cy_k + 960)) for cw in cwalls for op in wall_ops[cw])
+            if has_d:
+                continue
+            dist_d = math.hypot((cx_k + sx_dir * 450.0) - door_mid[0], (cy_k + sy_dir * 450.0) - door_mid[1])
+            scored_corners.append((dist_d, cname, cx_k, cy_k, sx_dir, sy_dir))
+        scored_corners.sort(key=lambda t: t[0], reverse=True)
+        for sz_s in sh_sizes:
+            for _dist_d, _cname, cx_k, cy_k, sx_dir, sy_dir in scored_corners:
+                sh_cx = cx_k + sx_dir * (sz_s * 0.5 + 8.0)
+                sh_cy = cy_k + sy_dir * (sz_s * 0.5 + 8.0)
+                sh_fx = _make_fx_rec(sh_id, shower_sku, sh_cx, sh_cy, 0, [sz_s, sz_s, 2100])
+                sol = solve_shower_enclosure(sh_fx, spec, sp)
+                bx0, by0, bx1, by1 = [float(v) for v in sol["bounds_mm"]]
+                sh_fp = box(bx0, by0, bx1, by1)
+                if sh_fp.difference(box(rx - 5, ry - 5, rx1 + 5, ry1 + 5)).area > 10_000.0:
+                    continue
+                if door_union is not None and sh_fp.intersection(door_union).area > 30_000.0:
+                    continue
+                dside = str(sol.get("door_side") or "south")
+                if dside == "south":
+                    sh_acc = box(bx0 + 40, by0 - 520, bx1 - 40, by0 - 5)
+                    sh_pt = (0.5 * (bx0 + bx1), by0 - 260)
+                elif dside == "north":
+                    sh_acc = box(bx0 + 40, by1 + 5, bx1 - 40, by1 + 520)
+                    sh_pt = (0.5 * (bx0 + bx1), by1 + 260)
+                elif dside == "west":
+                    sh_acc = box(bx0 - 520, by0 + 40, bx0 - 5, by1 - 40)
+                    sh_pt = (bx0 - 260, 0.5 * (by0 + by1))
+                else:
+                    sh_acc = box(bx1 + 5, by0 + 40, bx1 + 520, by1 - 40)
+                    sh_pt = (bx1 + 260, 0.5 * (by0 + by1))
+                if sh_acc.difference(box(rx - 20, ry - 20, rx1 + 20, ry1 + 20)).area > 60_000.0:
+                    continue
+                shower_configs.append((sh_fx, sh_fp, sh_acc, sh_pt))
+                break
+            if shower_configs:
+                break
+    shower_configs.append(None)
+
+    fam_t = bim_families.get_family(toilet_sku, cat_items)
+    fam_b = bim_families.get_family(basin_sku, cat_items)
+    tw, td = float(fam_t["bbox_mm"][0]), float(fam_t["bbox_mm"][1])
+    bw, bd = float(fam_b["bbox_mm"][0]), float(fam_b["bbox_mm"][1])
+    t_cands = _wall_candidates_for(toilet_sku, tw, td, allow_high_win=True)
+    b_cands = _wall_candidates_for(basin_sku, bw, bd, allow_high_win=True)
+
+    best_score = -1e9
+    best_pack: tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None] | None = None
+
+    for sh_cfg in shower_configs:
+        sh_fx, sh_fp, sh_acc, sh_pt = sh_cfg if sh_cfg is not None else (None, None, None, None)
+        t_valid = []
+        for tc in t_cands:
+            side_t, cx_t, cy_t, rot_t, fvt, fpt, acct = tc
+            if door_union is not None and fpt.intersection(door_union).area > 20_000.0:
+                continue
+            if sh_fp is not None and fpt.intersection(sh_fp.buffer(80.0)).area > 500.0:
+                continue
+            if sh_fp is not None and acct.intersection(sh_fp).area > 10_000.0:
+                continue
+            if sh_acc is not None and fpt.intersection(sh_acc).area > 15_000.0:
+                continue
+            t_valid.append(tc)
+
+        b_valid = []
+        for bc in b_cands:
+            side_b, cx_b, cy_b, rot_b, fvb, fpb, accb = bc
+            if door_union is not None and fpb.intersection(door_union).area > 20_000.0:
+                continue
+            if sh_fp is not None and fpb.intersection(sh_fp.buffer(40.0)).area > 500.0:
+                continue
+            if sh_acc is not None and fpb.intersection(sh_acc).area > 15_000.0:
+                continue
+            b_valid.append(bc)
+
+        if not t_valid or not b_valid:
+            continue
+
+        # Sub-sample cleanly if very large grid
+        if len(t_valid) > 40:
+            t_valid = t_valid[:: max(1, len(t_valid) // 36)]
+        if len(b_valid) > 40:
+            b_valid = b_valid[:: max(1, len(b_valid) // 36)]
+
+        found_for_sh = False
+        for side_t, cx_t, cy_t, rot_t, fvt, fpt, acct in t_valid:
+            t_acc_pt = Point(cx_t + fvt[0] * (td * 0.5 + 260.0), cy_t + fvt[1] * (td * 0.5 + 260.0))
+            for side_b, cx_b, cy_b, rot_b, fvb, fpb, accb in b_valid:
+                # Strict non-overlap between footprints & front approach zones
+                if fpt.intersection(fpb.buffer(120.0)).area > 500.0:
+                    continue
+                if acct.intersection(fpb).area > 15_000.0:
+                    continue
+                if accb.intersection(fpt).area > 15_000.0:
+                    continue
+                b_acc_pt = Point(cx_b + fvb[0] * (bd * 0.5 + 260.0), cy_b + fvb[1] * (bd * 0.5 + 260.0))
+                # Quick connectivity check (same free-floor component from door)
+                obstacles = [fpt, fpb] + ([sh_fp] if sh_fp is not None else [])
+                free_floor = room_inner.difference(unary_union(obstacles)).buffer(-140.0)
+                if free_floor.is_empty:
+                    continue
+                # Score: dry-to-wet layout (basin closer to door than toilet), same-wall plumbing efficiency,
+                # toilet tucked beside (not directly centered across) entry door line-of-sight, generous spacing,
+                # and bonus for including a full glass shower cabin.
+                d_basin = math.hypot(cx_b - door_mid[0], cy_b - door_mid[1])
+                d_toilet = math.hypot(cx_t - door_mid[0], cy_t - door_mid[1])
+                same_wall_bonus = 240.0 if side_t == side_b else 0.0
+                opposite_wall_penalty = -320.0 if {side_t, side_b} in ({"north", "south"}, {"east", "west"}) else 0.0
+                dry_wet_bonus = 200.0 if d_basin <= d_toilet + 60.0 else -80.0
+                not_facing_door_bonus = 180.0 if (
+                    abs(cy_t - door_mid[1]) >= 280.0 if abs(door_mid[0] - rx1) < 250.0 or abs(door_mid[0] - rx) < 250.0
+                    else abs(cx_t - door_mid[0]) >= 280.0
+                ) else -60.0
+                sep_mm = math.hypot(cx_t - cx_b, cy_t - cy_b)
+                shower_bonus = 450.0 if sh_fx is not None else 0.0
+                parts = list(free_floor.geoms) if hasattr(free_floor, "geoms") else [free_floor]
+                dp = Point(max(rx + 60, min(rx1 - 60, door_mid[0] + (-180 if door_mid[0] > rx + rw * 0.5 else 180))), max(ry + 60, min(ry1 - 60, door_mid[1])))
+                reach_ok = False
+                for pt_comp in parts:
+                    if pt_comp.buffer(220.0).contains(dp) and pt_comp.buffer(220.0).contains(t_acc_pt) and pt_comp.buffer(220.0).contains(b_acc_pt):
+                        if sh_pt is None or pt_comp.buffer(240.0).contains(Point(sh_pt)):
+                            reach_ok = True
+                            break
+                if not reach_ok:
+                    continue
+                score = shower_bonus + same_wall_bonus + opposite_wall_penalty + dry_wet_bonus + not_facing_door_bonus + min(sep_mm, 1400.0) * 0.25 - d_basin * 0.08
+                if score > best_score:
+                    best_score = score
+                    best_pack = (
+                        _make_fx_rec(f"{pref}-T", toilet_sku, cx_t, cy_t, rot_t),
+                        _make_fx_rec(f"{pref}-B", basin_sku, cx_b, cy_b, rot_b),
+                        sh_fx,
+                    )
+                    found_for_sh = True
+        if found_for_sh and sh_fx is not None:
+            break
+
+    if best_pack is not None:
+        t_fx, b_fx, sh_fx = best_pack
+        out_fxs = [t_fx, b_fx] + ([sh_fx] if sh_fx is not None else [])
+        warns = [] if (sh_fx is not None or not want_shower) else [f"[{storey_id}] WC `{space_id}` bỏ qua buồng tắm kính để đảm bảo thông thủy bồn cầu & lavabo."]
+        return {"ok": True, "fixtures": out_fxs, "warnings": warns}
+
+    return {"ok": False, "fixtures": [], "warnings": [f"[{storey_id}] Không tìm được phương án bố trí thiết bị WC hợp lệ trong `{space_id}` ({rw:.0f}×{rd:.0f}mm)."]}
+
+
 def solve_room_furniture_layout(
     spec: dict[str, Any],
     storey_id: str,
@@ -473,9 +829,10 @@ def solve_room_furniture_layout(
 
     placed: list[dict[str, Any]] = []
     placed_polys: list[Polygon] = []
+    placed_aisle_polys: list[Polygon] = []
     warnings: list[str] = []
 
-    def _is_valid_pose(cx: float, cy: float, w_mm: float, d_mm: float, rot: int, *, relax_door: bool = False) -> bool:
+    def _is_valid_pose(cx: float, cy: float, w_mm: float, d_mm: float, rot: int, *, relax_door: bool = False, chair_polys_fn=None) -> bool:
         rw_r, rd_r = _rotated_size_mm(w_mm, d_mm, rot)
         cand = box(cx - rw_r * 0.5, cy - rd_r * 0.5, cx + rw_r * 0.5, cy + rd_r * 0.5)
         if cand.difference(room_poly).area > 1500.0:
@@ -485,6 +842,18 @@ def solve_room_furniture_layout(
         for p in placed_polys:
             if cand.intersection(p).area > 1500.0:
                 return False
+        for ap in placed_aisle_polys:
+            if cand.intersection(ap).area > 15_000.0:
+                return False
+        if chair_polys_fn is not None:
+            for cp in chair_polys_fn(cx, cy, rot):
+                if cp.difference(room_poly).area > 2000.0:
+                    return False
+                if not relax_door and excl_union is not None and cp.intersection(excl_union).area > 2000.0:
+                    return False
+                for p in placed_polys:
+                    if cp.intersection(p).area > 2000.0:
+                        return False
         return True
 
     def _make_fx(fid_suffix: str, sku: str, cx: float, cy: float, rot: int) -> dict[str, Any]:
@@ -501,53 +870,16 @@ def solve_room_furniture_layout(
         }
         return bim_families.enrich_fixture_metadata(fx, cat_items)
 
-    # Strict WC sanitary fixture solver (max 1 toilet + 1 basin + optional 1 shower)
+    # Strict wall-aware WC sanitary fixture solver (max 1 toilet + 1 basin + optional 1 shower)
     if kind == "wc":
-        want_skus = list(requested_skus or ["SAN-TOILET-1PC-305", "SAN-BASIN-CABINET-600"])
-        if (rw * rd) / 1e6 >= 2.8 and rw >= 1450 and rd >= 2100 and not any("SHOWER" in s for s in want_skus):
-            want_skus.append("SAN-SHOWER-RAIN-900")
-        seen_roles: set[str] = set()
-        for orig_sku in want_skus:
-            fam = bim_families.get_family(orig_sku, cat_items)
-            role = fam.get("sanitary_role")
-            if role and role in seen_roles:
-                continue
-            w0, d0, _ = fam["bbox_mm"]
-            # Build wall-hugging candidate grid inside WC
-            cands: list[tuple[float, float, float, int]] = []
-            margin = 95.0
-            for rot in (0, 90, 180, 270):
-                ew, ed = _rotated_size_mm(w0, d0, rot)
-                xs = [rx + ew * 0.5 + margin, rx + rw - ew * 0.5 - margin, rx + rw * 0.5]
-                ys = [ry + rd - ed * 0.5 - margin, ry + ed * 0.5 + margin, ry + rd * 0.5]
-                for cx_c in xs:
-                    for cy_c in ys:
-                        # Score: prefer flush along left/rear wet walls
-                        wall_bonus = (2.0 if abs(cx_c - (rx + ew * 0.5 + margin)) < 30 else 0.0) + (
-                            2.0 if (cy_c > ry + rd * 0.5 if role == "toilet" else cy_c < ry + rd * 0.5) else 0.0
-                        )
-                        cands.append((wall_bonus, cx_c, cy_c, rot))
-            cands.sort(key=lambda t: t[0], reverse=True)
-            chosen = None
-            for _, cx_c, cy_c, rot in cands:
-                if _is_valid_pose(cx_c, cy_c, w0, d0, rot):
-                    chosen = (cx_c, cy_c, rot)
-                    break
-            if chosen is None:
-                for _, cx_c, cy_c, rot in cands:
-                    if _is_valid_pose(cx_c, cy_c, w0, d0, rot, relax_door=True):
-                        chosen = (cx_c, cy_c, rot)
-                        break
-            if chosen is not None:
-                suf = "T" if role == "toilet" else ("B" if role == "basin" else "SH")
-                fx = _make_fx(suf, orig_sku, chosen[0], chosen[1], chosen[2])
-                placed.append(fx)
-                placed_polys.append(_fixture_footprint_poly(fx, cat_items))
-                if role:
-                    seen_roles.add(role)
-            else:
-                warnings.append(f"[{storey_id}] Không đủ chỗ đặt {fam['label_vi']} trong {space_id}")
-        return {"ok": len(warnings) == 0, "fixtures": placed, "warnings": warnings}
+        return solve_wc_sanitary_layout(
+            spec,
+            storey_id,
+            space_id,
+            requested_skus=requested_skus,
+            project_id=project_id,
+            id_prefix=id_prefix,
+        )
 
     # Habitable & service rooms
     default_skus = requested_skus
@@ -584,12 +916,12 @@ def solve_room_furniture_layout(
                 if ew > rw - 160 or ed > rd - 160:
                     continue
                 if wall_mount:
-                    # Wall-hugging candidates along each solid edge
+                    # Wall-hugging candidates along each solid edge using canonical back-wall rotation
                     edge_specs = [
-                        ("top", rot == 0, cx_mid, ry + ed * 0.5 + pad, 2.5 if solid_sides["top"] else 0.3),
-                        ("bottom", rot == 180, cx_mid, ry + rd - ed * 0.5 - pad, 2.5 if solid_sides["bottom"] else 0.3),
-                        ("left", rot == 90, rx + ew * 0.5 + pad, cy_mid, 2.5 if solid_sides["left"] else 0.3),
-                        ("right", rot == 270, rx + rw - ew * 0.5 - pad, cy_mid, 2.5 if solid_sides["right"] else 0.3),
+                        ("top", rot == bim_families.rot_deg_for_back_wall(cand_sku, "south"), cx_mid, ry + ed * 0.5 + pad, 2.5 if solid_sides["top"] else 0.3),
+                        ("bottom", rot == bim_families.rot_deg_for_back_wall(cand_sku, "north"), cx_mid, ry + rd - ed * 0.5 - pad, 2.5 if solid_sides["bottom"] else 0.3),
+                        ("left", rot == bim_families.rot_deg_for_back_wall(cand_sku, "west"), rx + ew * 0.5 + pad, cy_mid, 2.5 if solid_sides["left"] else 0.3),
+                        ("right", rot == bim_families.rot_deg_for_back_wall(cand_sku, "east"), rx + rw - ew * 0.5 - pad, cy_mid, 2.5 if solid_sides["right"] else 0.3),
                     ]
                     for _ename, orient_ok, ex_c, ey_c, s_score in edge_specs:
                         if not orient_ok:
@@ -621,12 +953,27 @@ def solve_room_furniture_layout(
                             pose_cands.append((center_bonus, px_t, py_t, rot))
 
             pose_cands.sort(key=lambda t: t[0], reverse=True)
+            _cat_item_c = cat_items.get(cand_sku) or {}
+            _chair_fn = None
+            if _cat_item_c.get("seating"):
+                from .arch_checks import _chair_polys as _ac_chair_polys
+                def _chair_fn(_cx: float, _cy: float, _rot: int, _ci=_cat_item_c, _sk=cand_sku):
+                    return _ac_chair_polys({"pos_mm": [_cx, _cy, z_fl], "rot_deg": _rot, "sku": _sk}, _ci)
             for _, px_t, py_t, rot in pose_cands:
-                if _is_valid_pose(px_t, py_t, w0, d0, rot):
+                if _is_valid_pose(px_t, py_t, w0, d0, rot, chair_polys_fn=_chair_fn):
                     suf = f"{fam['subtype'].upper()[:4]}{idx_s}"
                     fx = _make_fx(suf, cand_sku, px_t, py_t, rot)
                     placed.append(fx)
                     placed_polys.append(_fixture_footprint_poly(fx, cat_items))
+                    # Reserve front working aisle for back-mounted kitchen/wardrobe so subsequent furniture never blocks access
+                    _su_p = str(cand_sku or "").upper()
+                    if (sub == "kitchen" and "ISLAND" not in _su_p) or sub == "wardrobe":
+                        (_bx_p, _by_p), (fx_up, fy_up) = bim_families.fixture_world_back_front_vecs(cand_sku, rot)
+                        d_aisle = 780.0 if sub == "kitchen" else 560.0
+                        w_aisle = min(float(w0), 1500.0 if sub == "kitchen" else 1200.0)
+                        fcx = px_t + fx_up * (float(d0) * 0.5)
+                        fcy = py_t + fy_up * (float(d0) * 0.5)
+                        placed_aisle_polys.append(_oriented_access_poly(fcx, fcy, fx_up, fy_up, d_aisle, w_aisle))
                     placed_this = True
                     if cand_sku != req_sku:
                         warnings.append(f"[{storey_id}] {space_id}: tự động hạ cỡ `{req_sku}` -> `{cand_sku}` để không lấn tường.")
@@ -787,10 +1134,30 @@ def validate_spatial_layout(
 
     by_gate = _run_checks(spec)
 
+    # Merge deterministic Design Sanity gates (`S1_wall_anchor`, `S2_front_approach_clearance`, `S3_door_to_fixture_reachability`, `S5_no_dead_voids`)
+    from . import design_sanity_auditor
+
+    def _merge_sanity(target_spec: dict[str, Any], gate_dict: dict[str, list[dict[str, Any]]]) -> None:
+        ds = design_sanity_auditor.audit_design_sanity(target_spec, auto_repair=False)
+        for gname in ("S1_wall_anchor", "S2_front_approach_clearance", "S3_door_to_fixture_reachability", "S5_no_dead_voids"):
+            lst = gate_dict.setdefault(gname, [])
+            for iss in (ds.get("byGate") or {}).get(gname) or []:
+                lst.append({**iss, "message": iss.get("message_vi", "")})
+
+    _merge_sanity(spec, by_gate)
+
     if auto_repair:
         bad_spaces: set[str] = set()
-        for gate_name in ("fixture_containment", "fixture_overlaps", "fixture_door_clearance", "sanitary_rules"):
-            for iss in by_gate[gate_name]:
+        for gate_name in (
+            "fixture_containment",
+            "fixture_overlaps",
+            "fixture_door_clearance",
+            "sanitary_rules",
+            "S1_wall_anchor",
+            "S2_front_approach_clearance",
+            "S3_door_to_fixture_reachability",
+        ):
+            for iss in by_gate.get(gate_name) or []:
                 if iss.get("spaceId") and iss["spaceId"] in spaces_by_id:
                     bad_spaces.add(str(iss["spaceId"]))
         if bad_spaces:
@@ -802,12 +1169,20 @@ def validate_spatial_layout(
                     for fx in (spec.get("fixtures") or [])
                     if fx.get("space_id") == sp_id and fx.get("sku")
                 ]
-                res = solve_room_furniture_layout(spec, sid, sp_id, requested_skus=existing_skus or None)
-                kept = [fx for fx in (spec.get("fixtures") or []) if fx.get("space_id") != sp_id]
-                kept.extend(res["fixtures"])
-                spec["fixtures"] = kept
-                repaired_count += 1
+                res = solve_room_furniture_layout(
+                    spec,
+                    sid,
+                    sp_id,
+                    requested_skus=existing_skus or None,
+                    id_prefix=f"FX-{sid}-WC" if str(sp.get("kind") or "").lower() == "wc" else None,
+                )
+                if res.get("fixtures"):
+                    kept = [fx for fx in (spec.get("fixtures") or []) if fx.get("space_id") != sp_id]
+                    kept.extend(res["fixtures"])
+                    spec["fixtures"] = kept
+                    repaired_count += 1
             by_gate = _run_checks(spec)
+            _merge_sanity(spec, by_gate)
 
     issues = [iss for lst in by_gate.values() for iss in lst]
     hard_errors = [iss for iss in issues if iss.get("severity") == "error"]

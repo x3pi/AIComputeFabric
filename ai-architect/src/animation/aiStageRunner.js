@@ -548,6 +548,7 @@ class AIStageRunner {
         : null,
       approvedSpatialContract: state.feasibilityGate?.spatialContract || null,
       plan2dDataUrl: state.feasibilityGate?.plan2dDataUrl || null,
+      concept3dDataUrl: state.feasibilityGate?.concept3dDataUrl || null,
     });
   }
 
@@ -583,6 +584,7 @@ class AIStageRunner {
         userMessage: String(userMessage || ''),
         roundIdx: nextRound,
         projectId: state.cadfabric?.projectId || null,
+        generate3dPreview: true,
       });
       architectStore.resolveMessages({ actionKeys: [statusKey] });
       if (res?.ok && res?.spatialContract) {
@@ -596,6 +598,9 @@ class AIStageRunner {
           plan2dThumbUrl: res.plan2dThumbUrl || res.plan2dAssetUrl || res.plan2dDataUrl || null,
           plan2dDataUrl: res.plan2dDataUrl || null,
           plan2dByStoreyUrls: res.plan2dByStoreyDataUrls || null,
+          concept3dUrl: res.concept3dAssetUrl || res.concept3dDataUrl || null,
+          concept3dThumbUrl: res.concept3dThumbUrl || res.concept3dAssetUrl || res.concept3dDataUrl || null,
+          concept3dDataUrl: res.concept3dDataUrl || null,
           quickReplies: res.suggestedQuickReplies || [],
           isExistingProject: false,
         });
@@ -654,13 +659,11 @@ class AIStageRunner {
       state = architectStore.getState();
     }
 
-    // 1c. Interactive Multi-Turn 2D Architectural Consultant Gate (mandatory BEFORE 3D when user uploads refs)
-    const uploadedRefs = architectStore.getUploadedReferenceImages?.() || [];
+    // 1c. Interactive Multi-Turn 2D + AI 3D Concept Consultant Gate (runs BEFORE 3D for new designs!)
     const existing3D = hasExisting3DModel(state);
     if (
       !bypassFeasibilityGate &&
       !existing3D &&
-      uploadedRefs.length >= 1 &&
       !state.feasibilityGate?.approved
     ) {
       await this.runConsultation2DTurn('');

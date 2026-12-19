@@ -4162,6 +4162,9 @@ class ArchitectStore {
     plan2dThumbUrl = null,
     plan2dDataUrl = null,
     plan2dByStoreyUrls = null,
+    concept3dUrl = null,
+    concept3dThumbUrl = null,
+    concept3dDataUrl = null,
     quickReplies = [],
     isExistingProject = false,
   } = {}) {
@@ -4195,6 +4198,16 @@ class ArchitectStore {
         subtitle: subStatus,
         thumbUrl: cardThumb,
         url: cardUrl,
+      });
+    }
+    const card3dUrl = concept3dUrl || concept3dDataUrl || null;
+    if (card3dUrl) {
+      mediaCards.push({
+        round: Number(round) || 1,
+        title: `Phối cảnh 3D gợi ý (AI · khớp 2D v${round})`,
+        subtitle: 'Ảnh 3D AI tham chiếu trực tiếp từ mặt bằng 2D đã kiểm định',
+        thumbUrl: concept3dThumbUrl || card3dUrl,
+        url: card3dUrl,
       });
     }
     const text =
@@ -4236,6 +4249,7 @@ class ArchitectStore {
         consultationHistory: nextHist,
         spatialContract: spatialContract || prev.spatialContract || null,
         plan2dDataUrl: plan2dDataUrl || prev.plan2dDataUrl || null,
+        concept3dDataUrl: concept3dDataUrl || prev.concept3dDataUrl || null,
         circulationValidation: validation || prev.circulationValidation || null,
         report: report || prev.report || null,
         awaitingRevisionText: false,
