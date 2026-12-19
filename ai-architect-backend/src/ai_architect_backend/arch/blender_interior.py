@@ -481,15 +481,61 @@ def build_bespoke_fixture_3d(bpy, Euler, fx: dict, imats: dict, base_mats: dict,
         return True
 
     if "SHOWER" in sku:
-        # Complete walk-in rain shower zone: raised stone curb, frameless tempered-glass screen, top chrome bar, riser pipe & overhead rain head
-        box_loc("ShowerCurbS", 0.0, 0.44, 0.035, 0.92, 0.06, 0.07, imats["stone_acc"], bev=0.006)
-        box_loc("ShowerCurbW", -0.44, 0.0, 0.035, 0.06, 0.92, 0.07, imats["stone_acc"], bev=0.006)
-        box_loc("GlassScreen", 0.0, 0.44, 1.05, 0.92, 0.014, 1.98, base_mats["clear_glass"], bev=0.002)
-        box_loc("FrameBar", 0.0, 0.44, 2.04, 0.94, 0.026, 0.026, imats["metal_trim"], bev=0.003)
-        cyl_loc("RiserPipe", 0.0, -0.36, 1.48, 0.014, 1.24, imats["metal_trim"], verts=12)
-        box_loc("MixerValve", 0.0, -0.36, 1.05, 0.22, 0.06, 0.08, imats["metal_trim"], bev=0.006)
-        box_loc("ShowerArm", 0.0, -0.22, 2.10, 0.024, 0.30, 0.024, imats["metal_trim"], bev=0.003)
-        cyl_loc("RainShowerHead", 0.0, -0.10, 2.07, 0.13, 0.02, imats["metal_trim"], verts=24)
+        try:
+            from .enclosure_solver import solve_shower_enclosure
+        except ImportError:
+            from enclosure_solver import solve_shower_enclosure
+
+        sol = solve_shower_enclosure(fx, fx.get("_spec_ctx") or {})
+        mat_by_role = {
+            "curb": imats["stone_acc"],
+            "glass_fixed": base_mats["clear_glass"],
+            "glass_door": base_mats["clear_glass"],
+            "frame_bar": imats["metal_trim"],
+        }
+        for grp_name, bev_d in (
+            ("curbs", 0.006),
+            ("glass_panels", 0.002),
+            ("frame_bars", 0.003),
+            ("hardware", 0.003),
+            ("plumbing", 0.004),
+        ):
+            for part in sol.get(grp_name) or []:
+                m_use = mat_by_role.get(part["role"], imats["metal_trim"])
+                if part["kind"] == "box":
+                    x0_b, x1_b = part["x0"] / 1000.0, part["x1"] / 1000.0
+                    y0_b, y1_b = part["y0"] / 1000.0, part["y1"] / 1000.0
+                    z0_b, z1_b = part["z0"] / 1000.0, part["z1"] / 1000.0
+                    dx_b, dy_b, dz_b = max(0.004, x1_b - x0_b), max(0.004, y1_b - y0_b), max(0.004, z1_b - z0_b)
+                    _add_beveled_box(
+                        bpy,
+                        link_col,
+                        f"{fid}_{part['name']}",
+                        0.5 * (x0_b + x1_b),
+                        0.5 * (y0_b + y1_b),
+                        pz + 0.5 * (z0_b + z1_b),
+                        dx_b,
+                        dy_b,
+                        dz_b,
+                        0.0,
+                        m_use,
+                        col_main,
+                        bevel_m=min(bev_d, min(dx_b, dy_b, dz_b) * 0.28),
+                    )
+                else:
+                    cx_c, cy_c = part["cx"] / 1000.0, part["cy"] / 1000.0
+                    z0_c, z1_c = part["z0"] / 1000.0, part["z1"] / 1000.0
+                    h_c = max(0.006, z1_c - z0_c)
+                    r_c = max(0.005, part["r"] / 1000.0)
+                    add_cyl(
+                        f"{fid}_{part['name']}",
+                        r_c,
+                        h_c,
+                        (cx_c, cy_c, pz + 0.5 * (z0_c + z1_c)),
+                        m_use,
+                        col_main,
+                        vertices=24 if part["role"] == "head" else 12,
+                    )
         return True
 
     if "LIFT-HOME-GLASS" in sku:

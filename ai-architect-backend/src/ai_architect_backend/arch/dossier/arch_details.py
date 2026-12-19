@@ -12,6 +12,7 @@ from ..drawings_2d import opening_mark_map, opening_schedule_rows
 from . import opening_details as _od
 from . import render_bridge as _rb
 from . import sheet_kit as _sk
+from .dossier_standard import derive_project_dossier_profile
 
 
 def _select_door_profile_key(row: dict[str, Any]) -> str:
@@ -51,8 +52,10 @@ def _wc_door_opening(spec: dict[str, Any], sid: str, rect_mm: list[float]) -> di
     return None
 
 
-def cluster_unique_wcs(spec: dict[str, Any]) -> list[dict[str, Any]]:
-    """Group 100% of WC rooms into representative clusters `(WC1, WC2, ...)` while preserving all instances."""
+def cluster_unique_wcs(spec: dict[str, Any], *, allow_synthetic_fallback: bool = False) -> list[dict[str, Any]]:
+    """Group 100% of real WC rooms into representative clusters `(WC1, WC2, ...)` without fabricating phantom WCs."""
+    if spec.get("has_wc") is False:
+        return []
     wcs = []
     for sp in spec.get("spaces") or []:
         if not isinstance(sp, dict) or not sp.get("rect_mm"):
@@ -60,9 +63,20 @@ def cluster_unique_wcs(spec: dict[str, Any]) -> list[dict[str, Any]]:
         k = str(sp.get("kind") or "").lower()
         sid_s = str(sp.get("id") or "").lower()
         nm = str(sp.get("name") or "").lower()
-        if "wc" in k or "bath" in k or "toilet" in k or "wc" in sid_s or "vệ sinh" in nm:
+        if any(tok in f"{k} {sid_s} {nm}" for tok in ("wc", "bath", "toilet", "restroom", "vệ sinh")):
             wcs.append(sp)
     if not wcs:
+        # Check if any room contains sanitary toilet/shower fixtures even if room name was custom
+        for sp in spec.get("spaces") or []:
+            if not isinstance(sp, dict) or not sp.get("rect_mm"):
+                continue
+            sid = str(sp.get("storey_id") or "F1")
+            fxs = _fixtures_in_rect(spec, sid, sp["rect_mm"])
+            if any(any(t in f"{f.get('subtype', '')} {f.get('sku', '')}".lower() for t in ("toilet", "shower", "urinal")) for f in fxs):
+                wcs.append(sp)
+    if not wcs:
+        if not allow_synthetic_fallback:
+            return []
         return [{
             "cluster_id": "WC1",
             "wc_id": "SP-F1-WC1",
@@ -103,10 +117,17 @@ def cluster_unique_wcs(spec: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-def cluster_unique_stairs(spec: dict[str, Any]) -> list[dict[str, Any]]:
-    """Group 100% of stairs into representative unique stair geometries (`TH1, TH2, ...`)."""
+def cluster_unique_stairs(spec: dict[str, Any], *, allow_synthetic_fallback: bool = False) -> list[dict[str, Any]]:
+    """Group 100% of real stairs into representative unique stair geometries (`TH1, TH2, ...`).
+
+    Never fabricates phantom stairs for 1-storey buildings (`stairs=[]`).
+    """
+    if spec.get("has_stairs") is False:
+        return []
     raw = [s for s in (spec.get("stairs") or []) if isinstance(s, dict) and s.get("rect_mm")]
     if not raw:
+        if not allow_synthetic_fallback:
+            return []
         raw = [{"id": "STAIR-F1-F2", "storey_id": "F1", "rect_mm": [3800, 7000, 2600, 3800], "kind": "u_stair"}]
     clusters: dict[tuple, dict[str, Any]] = {}
     for st in raw:
@@ -181,23 +202,38 @@ def plan_group4_and_5_sheets(
             })
             seq += 1
 
-    # Group 4C: Balcony / Roof Railing & Entry Steps
-    plan.append({
-        "code": f"KT-{seq:02d}",
-        "title": "CHI TIẾT LAN CAN BAN CÔNG, TAY VỊN MÁI & BẬC TAM CẤP SẢNH",
-        "group": "G4",
-        "kind": "RAILING_STEPS",
-        "scale": "1 : 20 / 1 : 10",
-    })
+    # Group 4C: Balcony / Roof Railing & Entry Steps (adapts to ENTRY_STEPS_PORCH when building has no balcony)
+    prof = derive_project_dossier_profile(spec)
+    if prof["has_balcony"]:
+        plan.append({
+            "code": f"KT-{seq:02d}",
+            "title": "CHI TIẾT LAN CAN BAN CÔNG, TAY VỊN MÁI & BẬC TAM CẤP SẢNH",
+            "group": "G4",
+            "kind": "RAILING_STEPS",
+            "scale": "1 : 20 / 1 : 10",
+        })
+    else:
+        plan.append({
+            "code": f"KT-{seq:02d}",
+            "title": f"CHI TIẾT BẬC TAM CẤP SẢNH ({prof['entry_step_count']:02d} BẬC · +{prof['plinth_height_mm']}MM) & HIÊN ĐÓN",
+            "group": "G4",
+            "kind": "ENTRY_STEPS_PORCH",
+            "scale": "1 : 20 / 1 : 10",
+        })
     seq += 1
 
-    # Group 4D: 4 Waterproofing & Construction Assembly Sheets
-    wp_topics = [
-        ("WP_WC", "CHI TIẾT CẤU TẠO CHỐNG THẤM SÀN WC & CỔ ỐNG XUYÊN SÀN"),
-        ("WP_ROOF", "CHI TIẾT CẤU TẠO CHỐNG THẤM SÀN MÁI BTCT & SÊ NÔ THU NƯỚC"),
-        ("WP_BALCONY", "CHI TIẾT CẤU TẠO CHỐNG THẤM BAN CÔNG, BỒN HOA & TƯỜNG NGOÀI"),
-        ("WP_PLINTH", "CHI TIẾT CẤU TẠO NỀN TẦNG 1, BẬC THỀM & KHE TÁCH LÚN"),
-    ]
+    # Group 4D: Dynamic Waterproofing & Construction Assembly Sheets (only emit topics present in building!)
+    wp_topics: list[tuple[str, str]] = []
+    if prof["has_wc"]:
+        wp_topics.append(("WP_WC", "CHI TIẾT CẤU TẠO CHỐNG THẤM SÀN WC & CỔ ỐNG XUYÊN SÀN"))
+    if prof["is_steel_roof"]:
+        wp_topics.append(("WP_ROOF", f"CHI TIẾT CẤU TẠO MÁI DỐC ({prof['roof_label'].upper()}), XỐI THU NƯỚC & DIỀM MÁI"))
+    else:
+        wp_topics.append(("WP_ROOF", "CHI TIẾT CẤU TẠO CHỐNG THẤM SÀN MÁI BTCT & SÊ NÔ THU NƯỚC"))
+    if prof["has_balcony"]:
+        wp_topics.append(("WP_BALCONY", "CHI TIẾT CẤU TẠO CHỐNG THẤM BAN CÔNG, BỒN HOA & TƯỜNG NGOÀI"))
+    wp_topics.append(("WP_PLINTH", "CHI TIẾT CẤU TẠO NỀN TẦNG 1, BẬC THỀM & KHE TÁCH LÚN"))
+
     for wp_k, wp_ttl in wp_topics:
         plan.append({
             "code": f"KT-{seq:02d}",
@@ -365,6 +401,53 @@ def render_group4_single_item(
                 max(10.0, float(sz[0]) * sc), max(10.0, float(sz[1]) * sc),
                 rot_deg=float(fx.get("rot_deg") or 0.0), f_reg=f_reg, f_bld=f_bld,
             )
+            if "SHOWER" in sku_s.upper():
+                from ..enclosure_solver import solve_shower_enclosure
+
+                sol_2d = solve_shower_enclosure(fx, spec, sp)
+                p2d = sol_2d.get("plan_2d") or {}
+                c.saveState()
+                # Fixed tempered-glass partition double-lines matching 3D solver 1:1
+                c.setStrokeColor(colors.HexColor("#0284C7"))
+                c.setLineWidth(1.4)
+                for (gx0, gy0), (gx1, gy1) in p2d.get("glass_segments_mm") or []:
+                    c.line(ox + (gx0 - rx0) * sc, oy + (gy0 - ry0) * sc, ox + (gx1 - rx0) * sc, oy + (gy1 - ry0) * sc)
+                # Hinged glass door leaf + dashed 90-degree swing arc
+                dseg = p2d.get("door_segment_mm")
+                dhinge = p2d.get("door_hinge_mm")
+                dvec = p2d.get("door_open_vec") or (0.0, -1.0)
+                if dseg and dhinge:
+                    (dx0, dy0), (dx1, dy1) = dseg
+                    hx_p, hy_p = ox + (dhinge[0] - rx0) * sc, oy + (dhinge[1] - ry0) * sc
+                    # Pick leaf endpoint farthest from hinge
+                    p_a = (ox + (dx0 - rx0) * sc, oy + (dy0 - ry0) * sc)
+                    p_b = (ox + (dx1 - rx0) * sc, oy + (dy1 - ry0) * sc)
+                    tip = p_a if math.hypot(p_a[0] - hx_p, p_a[1] - hy_p) >= math.hypot(p_b[0] - hx_p, p_b[1] - hy_p) else p_b
+                    r_leaf = math.hypot(tip[0] - hx_p, tip[1] - hy_p)
+                    if r_leaf >= 4.0:
+                        ox_v, oy_v = dvec[0] * r_leaf, dvec[1] * r_leaf
+                        # Draw slightly ajar door leaf (30°) + dashed 90° swing arc
+                        ang0 = math.atan2(tip[1] - hy_p, tip[0] - hx_p)
+                        ang1 = math.atan2(oy_v, ox_v)
+                        diff = ang1 - ang0
+                        while diff > math.pi:
+                            diff -= 2.0 * math.pi
+                        while diff < -math.pi:
+                            diff += 2.0 * math.pi
+                        c.setStrokeColor(colors.HexColor("#0369A1"))
+                        c.setLineWidth(1.0)
+                        c.line(hx_p, hy_p, hx_p + r_leaf * math.cos(ang0 + diff * 0.45), hy_p + r_leaf * math.sin(ang0 + diff * 0.45))
+                        c.setLineWidth(0.55)
+                        c.setDash(2.5, 2.0)
+                        c.arc(hx_p - r_leaf, hy_p - r_leaf, hx_p + r_leaf, hy_p + r_leaf, startAng=math.degrees(ang0), extent=math.degrees(diff))
+                        c.setDash()
+                sh_pt = p2d.get("showerhead_mm")
+                if sh_pt:
+                    c.setFillColor(colors.HexColor("#E0F2FE"))
+                    c.setStrokeColor(colors.HexColor("#0369A1"))
+                    c.setLineWidth(0.7)
+                    c.circle(ox + (sh_pt[0] - rx0) * sc, oy + (sh_pt[1] - ry0) * sc, max(3.5, 90.0 * sc), fill=1, stroke=1)
+                c.restoreState()
 
         # Fixture centerline positioning dims + overall room dims
         xs_sorted = sorted({round(v) for v in fx_x_mm})
@@ -545,10 +628,23 @@ def render_group4_single_item(
             _sk.draw_view_header(c, bx + cw * 0.5, by + 18.5, ptitle, "1 : 25", f_bld, f_reg=f_reg, clip_rect=b_clip)
 
     elif kind in ("STAIR_PLAN", "STAIR_SEC", "STAIR_STEP", "STAIR_3D"):
+        prof = derive_project_dossier_profile(spec)
         stc = item["stair_cluster"]
         st = stc["stair"]
         r = [float(v) for v in (st.get("rect_mm") or [0, 0, 2600, 3800])[:4]]
         sw, sd = max(1800.0, r[2]), max(2400.0, r[3])
+        st_sid = str(st.get("storey_id") or "F1")
+        st_h_mm = next(
+            (float(s.get("height_mm") or 3400.0) for s in (spec.get("storeys") or []) if isinstance(s, dict) and str(s.get("id")) == st_sid),
+            3400.0,
+        )
+        tot_risers = int(st.get("risers") or max(15, int(round(st_h_mm / 168.0))))
+        if tot_risers % 2 == 0 and not st.get("risers"):
+            tot_risers += 1
+        n_flight1 = max(7, tot_risers // 2)
+        rh = round(st_h_mm / max(1, tot_risers), 1)
+        rt = float(st.get("tread_mm") or max(240, min(300, int(round((sd * 0.72) / max(1, n_flight1))))))
+        waist_mm = int(st.get("waist_thickness_mm") or min(150, max(120, prof["typical_slab_thk_mm"])))
         if kind == "STAIR_PLAN":
             lx, ly, lw, lh = _sk.WORK_X0, _sk.WORK_Y0 + 26.0, 500.0, _sk.WORK_H - 32.0
             l_clip = (lx, ly, lx + lw, ly + lh)
@@ -560,7 +656,7 @@ def render_group4_single_item(
             c.setStrokeColor(colors.HexColor("#0F172A"))
             c.setLineWidth(1.3)
             c.rect(ox, oy, sw * sc, sd * sc, fill=0, stroke=1)
-            n_treads = 10
+            n_treads = n_flight1
             flight_len = sd * 0.72
             tread_d = flight_len / n_treads
             fw = (sw - 120.0) * 0.5 * sc
@@ -570,10 +666,14 @@ def render_group4_single_item(
                 c.line(ox + sw * sc - fw, yy, ox + sw * sc, yy)
                 if ti < n_treads:
                     _sk.draw_centred_text(c, ox + fw * 0.5, yy + 3.0, f"{ti+1}", f_bld, 5.5, region="work", clip_rect=l_clip)
-                    _sk.draw_centred_text(c, ox + sw * sc - fw * 0.5, yy + 3.0, f"{21-ti}", f_bld, 5.5, region="work", clip_rect=l_clip)
+                    _sk.draw_centred_text(c, ox + sw * sc - fw * 0.5, yy + 3.0, f"{tot_risers - ti}", f_bld, 5.5, region="work", clip_rect=l_clip)
             _sk.draw_linear_dim_tcvn(c, ox, oy, ox + sw * sc, oy, -16.0, f"{int(round(sw))}", f_bld, font_size=5.1, color_hex=_sk.Palette.ACCENT_RED, clip_rect=l_clip)
             _sk.draw_linear_dim_tcvn(c, ox, oy, ox, oy + sd * sc, -16.0, f"{int(round(sd))}", f_bld, font_size=5.1, color_hex=_sk.Palette.ACCENT_RED, clip_rect=l_clip)
-            _sk.draw_text(c, ox + 10.0, oy + sd * sc - 16.0, "CHIẾU NGHỈ · SÀN BTCT DÀY 120mm", f_bld, 5.8, color_hex="#1E3A8A", region="work", clip_rect=l_clip)
+            _sk.draw_text(
+                c, ox + 10.0, oy + sd * sc - 16.0,
+                f"CHIẾU NGHỈ · SÀN BTCT {prof['concrete_code']} DÀY {waist_mm}mm ({tot_risers} BẬC)",
+                f_bld, 5.6, color_hex="#1E3A8A", region="work", clip_rect=l_clip, max_w=sw * sc - 20.0, auto_shrink=True,
+            )
             _sk.draw_view_header(c, lx + lw * 0.5, _sk.WORK_Y0 + 16.0, f"MẶT BẰNG CẦU THANG {stc['cluster_id']}", "1 : 25", f_bld, f_reg=f_reg)
             rx_b = _sk.WORK_X0 + lw + 14.0
             _rb.draw_view_in_box(c, spec, f"stair_3d_{stc['stair_id']}_cam1", rx_b, _sk.WORK_Y0 + 26.0, _sk.WORK_X1 - rx_b, _sk.WORK_H - 32.0, f_reg, f_bld, rev_dir=rev_dir, stair_it=st)
@@ -585,12 +685,11 @@ def render_group4_single_item(
             c.setFillColor(colors.white)
             c.setStrokeColor(colors.HexColor("#334155"))
             c.rect(bx, by, bw, bh, fill=1, stroke=1)
-            sc = min((bw - 180.0) / 4200.0, (bh - 160.0) / 3600.0)
+            n_r = n_flight1
+            sc = min((bw - 180.0) / max(3600.0, n_r * rt + 1300.0), (bh - 160.0) / max(3400.0, n_r * rh + 2250.0))
             ox, oy = bx + 95.0, by + 72.0
-            n_r = 10
-            rh, rt = 170.0, 260.0
             # RC waist slab + landing hatched polygon
-            waist_thk = 130.0 * sc
+            waist_thk = waist_mm * sc
             c.saveState()
             pth_rc = c.beginPath()
             pth_rc.moveTo(ox, oy)
@@ -613,10 +712,10 @@ def render_group4_single_item(
             c.line(ox + 3 * rt * sc, oy + 3 * rh * sc, ox + 3 * rt * sc, oy + (3 * rh + 2150.0) * sc)
             c.setDash()
             c.restoreState()
-            _sk.draw_linear_dim_tcvn(c, ox, oy, ox + n_r * rt * sc, oy, -20.0, f"{int(n_r * rt)}", f_reg, font_size=5.1, clip_rect=b_clip)
-            _sk.draw_linear_dim_tcvn(c, ox + (n_r * rt + 1100.0) * sc, oy, ox + (n_r * rt + 1100.0) * sc, oy + n_r * rh * sc, 20.0, f"{int(n_r * rh)}", f_reg, font_size=5.1, clip_rect=b_clip)
+            _sk.draw_linear_dim_tcvn(c, ox, oy, ox + n_r * rt * sc, oy, -20.0, f"{int(round(n_r * rt))}", f_reg, font_size=5.1, clip_rect=b_clip)
+            _sk.draw_linear_dim_tcvn(c, ox + (n_r * rt + 1100.0) * sc, oy, ox + (n_r * rt + 1100.0) * sc, oy + n_r * rh * sc, 20.0, f"{int(round(n_r * rh))}", f_reg, font_size=5.1, clip_rect=b_clip)
             _sk.draw_text(c, ox + 3 * rt * sc + 8.0, oy + (3 * rh + 1100.0) * sc, "THÔNG THỦY >= 2150mm (ĐẠT TCVN)", f_bld, 6.4, color_hex="#DC2626", region="work", clip_rect=b_clip)
-            _sk.draw_text(c, ox, oy + n_r * rh * sc + 28.0, f"CHIỀU CAO CỔ BẬC h = {int(rh)}mm · MẶT BẬC b = {int(rt)}mm · 2h + b = {int(2*rh+rt)}mm", f_bld, 6.4, color_hex="#1E3A8A", region="work", clip_rect=b_clip)
+            _sk.draw_text(c, ox, oy + n_r * rh * sc + 28.0, f"H TẦNG = {int(round(st_h_mm))}mm ({tot_risers} BẬC) · CỔ BẬC h = {rh:.0f}mm · MẶT BẬC b = {int(round(rt))}mm · 2h + b = {int(round(2*rh+rt))}mm", f_bld, 6.2, color_hex="#1E3A8A", region="work", clip_rect=b_clip, max_w=bw - 120.0, auto_shrink=True)
             _sk.draw_view_header(c, bx + bw * 0.5, _sk.WORK_Y0 + 16.0, f"MẶT CẮT DỌC CẦU THANG {stc['cluster_id']}", "1 : 25", f_bld, f_reg=f_reg)
 
         elif kind == "STAIR_STEP":
@@ -626,13 +725,13 @@ def render_group4_single_item(
                     "1. Đá Granite mặt bậc dày 20mm, mũi bậc vươn 20mm bo R5",
                     "2. Đá cổ bậc dày 18mm + Lớp vữa xi măng M75 lót dày 20mm",
                     "3. 02 rãnh soi chỉ chống trượt 4×2mm cách mũi bậc 25mm",
-                    "4. Gạch thẻ xây tạo bậc trên bản thang nghiêng BTCT dày 120mm",
+                    f"4. Gạch thẻ xây tạo bậc trên bản thang nghiêng BTCT {prof['concrete_display']} dày {waist_mm}mm",
                 ]),
-                ("CHI TIẾT TAY VỊN GỖ LIM, VÁCH KÍNH 12MM & TRỤ NEO", [
-                    "1. Tay vịn gỗ Lim Nam Phi Ø60mm cao 900mm tính từ mũi bậc",
-                    "2. Vách kính cường lực 12mm kẹp trụ Inox 304 đặc dày 10mm",
+                ("CHI TIẾT TAY VỊN, LAN CAN CẦU THANG & TRỤ NEO", [
+                    "1. Tay vịn Ø60mm cao 900mm tính từ mũi bậc theo QCVN 04:2021",
+                    "2. Lan can kính cường lực 12mm / con tiện kẹp trụ Inox 304 đặc dày 10mm",
                     "3. Bản mã thép 120×120×8mm bắt 04 bulông nở hóa chất M10",
-                    "4. Khe hở an toàn <= 100mm theo QCVN 04:2021/BXD",
+                    "4. Khe hở an toàn <= 100mm đảm bảo an toàn chống lọt trẻ em",
                 ]),
             ]
             for pi, (ttl_p, lines_p) in enumerate(panels_st):
@@ -654,8 +753,8 @@ def render_group4_single_item(
                     c.setFillColor(colors.HexColor("#0F172A"))
                     c.rect(sx0 + 6.0, sy0 + 181.0, 4.0, 3.0, fill=1, stroke=0)
                     c.rect(sx0 + 14.0, sy0 + 181.0, 4.0, 3.0, fill=1, stroke=0)
-                    _sk.draw_linear_dim_tcvn(c, sx0 - 12.0, sy0 + 184.0, sx0 + 256.0, sy0 + 184.0, 16.0, "280 (Mặt bậc + mũi 20)", f_reg, font_size=5.0, clip_rect=b_clip)
-                    _sk.draw_linear_dim_tcvn(c, sx0 + 256.0, sy0 + 48.0, sx0 + 256.0, sy0 + 184.0, 18.0, "170", f_reg, font_size=5.0, clip_rect=b_clip)
+                    _sk.draw_linear_dim_tcvn(c, sx0 - 12.0, sy0 + 184.0, sx0 + 256.0, sy0 + 184.0, 16.0, f"{int(round(rt + 20))} (Mặt bậc + mũi 20)", f_reg, font_size=5.0, clip_rect=b_clip)
+                    _sk.draw_linear_dim_tcvn(c, sx0 + 256.0, sy0 + 48.0, sx0 + 256.0, sy0 + 184.0, 18.0, f"{int(round(rh))}", f_reg, font_size=5.0, clip_rect=b_clip)
                     _sk.draw_linear_dim_tcvn(c, sx0 - 12.0, sy0 + 166.0, sx0 - 12.0, sy0 + 184.0, -18.0, "20", f_reg, font_size=4.9, clip_rect=b_clip)
                 else:
                     # Multi-layer hatched stair railing section: RC curb + steel baseplate + stainless post + 12mm glass + Ø60 wood handrail + dims
@@ -702,79 +801,139 @@ def render_group4_single_item(
                 _sk.draw_text(c, rx_b + 14.0, _sk.WORK_Y0 + 195.0 - li * 24.0, stxt, f_reg, 6.1, region="work", clip_rect=r_clip, max_w=bw_r - 28.0, auto_shrink=True)
             _sk.draw_view_header(c, rx_b + bw_r * 0.5, _sk.WORK_Y0 + 16.0, "CHI TIẾT LIÊN KẾT BẢN MÃ & PHỤ KIỆN", "1 : 5", f_bld, f_reg=f_reg)
 
-    elif kind == "RAILING_STEPS":
+    elif kind in ("RAILING_STEPS", "ENTRY_STEPS_PORCH"):
+        prof = derive_project_dossier_profile(spec)
+        ext = spec.get("exterior") or {}
+        rail_style = str(ext.get("railingType") or "glass").lower()
+        rail_desc = (
+            "Thép hộp mạ kẽm sơn tĩnh điện 40×80 + song đứng @100mm"
+            if "iron" in rail_style or "steel" in rail_style
+            else "Kính dán cường lực 10.38mm + Tay vịn Inox 304 hộp 40×80"
+        )
+        n_st_e = max(1, int(prof["entry_step_count"]))
+        riser_e = int(prof["entry_step_riser_mm"])
+        plinth_e = int(prof["plinth_height_mm"])
+        sl_thk_e = int(prof["typical_slab_thk_mm"])
         w2 = (_sk.WORK_W - 14.0) * 0.5
-        for pi, (ttl_p, specs_p) in enumerate([
-            ("LAN CAN BAN CÔNG KÍNH / THÉP HỘP (H >= 1100mm)", [
-                "• Chiều cao lan can an toàn H = 1100mm từ mặt gạch ban công",
-                "• Gờ gạch/BTCT chắn nước cao 120mm + vén chống thấm 250mm",
-                "• Kính dán cường lực 10.38mm + Tay vịn Inox 304 hộp 40×80",
-                "• Chỉ nhỏ giọt 15×10mm phía dưới mũi sàn ban công chống lem nước",
-            ]),
-            ("CHI TIẾT BẬC TAM CẤP SẢNH CHÍNH (03 BẬC · +450mm)", [
-                "• 03 bậc tam cấp (450mm): Cao cổ bậc 150mm × Rộng mặt bậc 300mm",
-                "• Ốp đá Granite tự nhiên dày 20mm vát cạnh chống trơn trượt",
-                "• Xây gạch thẻ đặc M75 trên lớp BT lót B10 dày 100mm & cát đầm",
-                "• Tạo độ dốc thoát nước mặt sảnh ra sân i = 1.0%",
-            ]),
-        ]):
+        if kind == "RAILING_STEPS":
+            panel_defs = [
+                ("LAN CAN BAN CÔNG AN TOÀN (H >= 1100mm)", [
+                    "• Chiều cao lan can an toàn H = 1100mm từ mặt gạch hoàn thiện",
+                    "• Gờ gạch/BTCT chắn nước cao 120mm + vén chống thấm >= 250mm",
+                    f"• Hệ lan can: {rail_desc}",
+                    f"• Bản sàn BTCT {prof['concrete_display']} dày {sl_thk_e}mm + chỉ nhỏ giọt 15×10mm",
+                ]),
+                (f"CHI TIẾT BẬC TAM CẤP SẢNH CHÍNH ({n_st_e:02d} BẬC · +{plinth_e}mm)", [
+                    f"• {n_st_e:02d} bậc tam cấp (+{plinth_e}mm): Cao cổ bậc {riser_e}mm × Rộng mặt bậc 300mm",
+                    "• Ốp đá Granite tự nhiên dày 20mm soi chỉ chống trơn trượt",
+                    "• Xây gạch thẻ đặc M75 trên lớp BT lót B10 dày 100mm & cát đầm K95",
+                    "• Tạo độ dốc thoát nước mặt sảnh ra sân i = 1.0%",
+                ]),
+            ]
+        else:
+            panel_defs = [
+                (f"CHI TIẾT BẬC TAM CẤP SẢNH CHÍNH ({n_st_e:02d} BẬC · +{plinth_e}mm)", [
+                    f"• {n_st_e:02d} bậc tam cấp (+{plinth_e}mm): Cao cổ bậc {riser_e}mm × Rộng mặt bậc 300mm",
+                    "• Ốp đá Granite tự nhiên dày 20mm soi chỉ chống trơn trượt",
+                    "• Xây gạch thẻ đặc M75 trên lớp BT lót B10 dày 100mm & cát đầm K95",
+                    "• Khe tách lún chèn Mastic đàn hồi 15mm giữa bậc sảnh và đà kiềng",
+                ]),
+                ("CHI TIẾT THỀM HIÊN ĐÓN, BÓ VỈA & RÃNH THOÁT NƯỚC SÂN", [
+                    f"• Thềm sảnh cốt ±0.000 đổ BT lót dày {prof['ground_slab_thk_mm']}mm lát đá/gạch chống trượt",
+                    "• Bó vỉa hiên đá Granite vát mép + Rãnh thu nước mưa sân có song chắn",
+                    "• Độ dốc mặt hiên i = 1.0–1.5% thoát nước triệt để ra ngoài sân",
+                    "• Tường chân móng quét chống thấm ngược cao 300mm chống ẩm mao dẫn",
+                ]),
+            ]
+        for pi, (ttl_p, specs_p) in enumerate(panel_defs):
             bx = _sk.WORK_X0 + pi * (w2 + 14.0)
             by, bh = _sk.WORK_Y0 + 26.0, _sk.WORK_H - 32.0
             b_clip = (bx, by, bx + w2, by + bh)
             c.setFillColor(colors.white)
             c.setStrokeColor(colors.HexColor("#334155"))
             c.rect(bx, by, w2, bh, fill=1, stroke=1)
-            if pi == 0:
+            if kind == "RAILING_STEPS" and pi == 0:
                 sx0, sy0 = bx + 95.0, by + 265.0
                 _sk.draw_material_hatch_box(c, sx0, sy0, 260.0, 34.0, "rc", border_w=0.75)
                 _sk.draw_material_hatch_box(c, sx0 + 36.0, sy0 + 34.0, 224.0, 10.0, "stone_tile", border_w=0.6)
                 _sk.draw_material_hatch_box(c, sx0, sy0 + 34.0, 36.0, 32.0, "brick", border_w=0.7)
-                _sk.draw_material_hatch_box(c, sx0 + 10.0, sy0 + 66.0, 16.0, 152.0, "glass", border_w=0.75)
+                _sk.draw_material_hatch_box(c, sx0 + 10.0, sy0 + 66.0, 16.0, 152.0, "steel" if "iron" in rail_style else "glass", border_w=0.75)
                 _sk.draw_material_hatch_box(c, sx0 + 4.0, sy0 + 218.0, 28.0, 14.0, "steel", border_w=0.8)
                 _sk.draw_linear_dim_tcvn(c, sx0, sy0 + 44.0, sx0, sy0 + 232.0, -20.0, "1100", f_bld, font_size=5.1, color_hex=_sk.Palette.ACCENT_RED, clip_rect=b_clip)
-                _sk.draw_linear_dim_tcvn(c, sx0 + 260.0, sy0, sx0 + 260.0, sy0 + 34.0, 16.0, "120", f_reg, font_size=4.9, clip_rect=b_clip)
-            else:
+                _sk.draw_linear_dim_tcvn(c, sx0 + 260.0, sy0, sx0 + 260.0, sy0 + 34.0, 16.0, str(sl_thk_e), f_reg, font_size=4.9, clip_rect=b_clip)
+            elif (kind == "RAILING_STEPS" and pi == 1) or (kind == "ENTRY_STEPS_PORCH" and pi == 0):
                 sx0, sy0 = bx + 76.0, by + 250.0
                 _sk.draw_material_hatch_box(c, sx0 - 10.0, sy0, 310.0, 22.0, "earth", border_w=0.55)
                 _sk.draw_material_hatch_box(c, sx0 - 10.0, sy0 + 22.0, 310.0, 16.0, "sand", border_w=0.55)
                 _sk.draw_material_hatch_box(c, sx0 - 10.0, sy0 + 38.0, 310.0, 20.0, "concrete_mortar", border_w=0.65)
-                for b_i in range(3):
-                    bx_s = sx0 + 20.0 + b_i * 78.0
-                    by_s = sy0 + 58.0 + b_i * 38.0
-                    _sk.draw_material_hatch_box(c, bx_s, sy0 + 58.0, 78.0, (b_i + 1) * 38.0 - 6.0, "brick", border_w=0.7)
-                    _sk.draw_material_hatch_box(c, bx_s - 4.0, by_s + 32.0, 82.0, 6.5, "stone_tile", bg_hex="#94A3B8", border_w=0.8)
-                    _sk.draw_linear_dim_tcvn(c, bx_s, sy0 + 58.0 + 3 * 38.0 + 8.0, bx_s + 78.0, sy0 + 58.0 + 3 * 38.0 + 8.0, 12.0, "300", f_reg, font_size=4.8, clip_rect=b_clip, draw_ext=False)
-                _sk.draw_linear_dim_tcvn(c, sx0 + 20.0 + 3 * 78.0, sy0 + 58.0, sx0 + 20.0 + 3 * 78.0, sy0 + 58.0 + 3 * 38.0, 18.0, "450 (3×150)", f_bld, font_size=5.0, color_hex=_sk.Palette.ACCENT_RED, clip_rect=b_clip)
+                draw_n = min(5, max(1, n_st_e))
+                sw_step = min(78.0, 234.0 / draw_n)
+                sh_step = min(38.0, 114.0 / draw_n)
+                for b_i in range(draw_n):
+                    bx_s = sx0 + 20.0 + b_i * sw_step
+                    by_s = sy0 + 58.0 + b_i * sh_step
+                    _sk.draw_material_hatch_box(c, bx_s, sy0 + 58.0, sw_step, (b_i + 1) * sh_step - 6.0, "brick", border_w=0.7)
+                    _sk.draw_material_hatch_box(c, bx_s - 4.0, by_s + sh_step - 6.0, sw_step + 4.0, 6.5, "stone_tile", bg_hex="#94A3B8", border_w=0.8)
+                    _sk.draw_linear_dim_tcvn(c, bx_s, sy0 + 58.0 + draw_n * sh_step + 8.0, bx_s + sw_step, sy0 + 58.0 + draw_n * sh_step + 8.0, 12.0, "300", f_reg, font_size=4.8, clip_rect=b_clip, draw_ext=False)
+                _sk.draw_linear_dim_tcvn(c, sx0 + 20.0 + draw_n * sw_step, sy0 + 58.0, sx0 + 20.0 + draw_n * sw_step, sy0 + 58.0 + draw_n * sh_step, 18.0, f"{plinth_e} ({n_st_e}×{riser_e})", f_bld, font_size=5.0, color_hex=_sk.Palette.ACCENT_RED, clip_rect=b_clip)
+            else:
+                # Porch apron + perimeter drain trench + wall plinth waterproofing
+                sx0, sy0 = bx + 76.0, by + 260.0
+                _sk.draw_material_hatch_box(c, sx0, sy0, 300.0, 26.0, "earth", border_w=0.55)
+                _sk.draw_material_hatch_box(c, sx0, sy0 + 26.0, 300.0, 18.0, "sand", border_w=0.55)
+                _sk.draw_material_hatch_box(c, sx0 + 80.0, sy0 + 44.0, 220.0, 28.0, "rc", border_w=0.75)
+                _sk.draw_material_hatch_box(c, sx0 + 80.0, sy0 + 72.0, 220.0, 10.0, "stone_tile", bg_hex="#CBD5E1", border_w=0.7)
+                _sk.draw_material_hatch_box(c, sx0 + 260.0, sy0 + 82.0, 40.0, 130.0, "brick", border_w=0.8)
+                # Perimeter U-drain channel at porch edge
+                _sk.draw_material_hatch_box(c, sx0 + 24.0, sy0 + 32.0, 48.0, 40.0, "concrete_mortar", border_w=0.75)
+                c.setFillColor(colors.white)
+                c.rect(sx0 + 32.0, sy0 + 42.0, 32.0, 26.0, fill=1, stroke=1)
+                _sk.draw_material_hatch_box(c, sx0 + 30.0, sy0 + 68.0, 36.0, 4.0, "steel", border_w=0.65)
+                _sk.draw_linear_dim_tcvn(c, sx0 + 80.0, sy0 + 44.0, sx0 + 80.0, sy0 + 72.0, -18.0, f"{prof['ground_slab_thk_mm']}", f_reg, font_size=4.9, clip_rect=b_clip)
             for li, lt in enumerate(specs_p):
                 _sk.draw_text(c, bx + 20.0, by + 178.0 - li * 22.0, lt, f_reg, 6.0, region="work", clip_rect=b_clip, max_w=w2 - 40.0, auto_shrink=True)
             _sk.draw_view_header(c, bx + w2 * 0.5, _sk.WORK_Y0 + 16.0, ttl_p, "1 : 20", f_bld, f_reg=f_reg)
 
     elif kind.startswith("WP_"):
+        prof = derive_project_dossier_profile(spec)
+        c_disp = prof["concrete_display"]
+        sl_thk_s = f"{prof['typical_slab_thk_mm']}mm"
+        gnd_thk_s = f"{prof['ground_slab_thk_mm']}mm"
+        if prof["is_steel_roof"]:
+            roof_wp_layers = [
+                (f"Lớp lợp mái dốc ({prof['roof_label']}) + Vít chống dột EPDM", "steel", "Lớp lợp", 22.0),
+                ("Hệ xà gồ / cầu phong thép hộp mạ kẽm chống rỉ", "steel", "40×40mm", 18.0),
+                ("Màng cách nhiệt chống bức xạ & tấm lót chống thấm dột", "insulation", "50mm", 28.0),
+                ("Máng xối / Sê-nô Inox 304 thu nước mưa + Chống thấm cổ ống", "water", "Inox 1.2mm", 20.0),
+                (f"Dầm giằng đỉnh tường / Thu hồi BTCT {c_disp}", "rc", "200mm", 52.0),
+            ]
+        else:
+            roof_wp_layers = [
+                ("Gạch lá nem / Gạch chống nóng sân mái", "stone_tile", "25mm", 22.0),
+                ("Lớp vữa bảo vệ + Màng chống thấm đàn hồi PU/Acrylic", "water", "2 lớp", 16.0),
+                ("Lớp vữa nhẹ tạo dốc i=2.0% về sê-nô phễu thu", "concrete_mortar", "45mm", 32.0),
+                ("Lớp cách nhiệt XPS / Bông khoáng chống bức xạ nhiệt", "insulation", "50mm", 30.0),
+                (f"Bản sàn mái BTCT {c_disp} đổ liền khối chống thấm B6", "rc", sl_thk_s, 56.0),
+            ]
         layers_map = {
             "WP_WC": [
                 ("Gạch Porcelain nhám chống trơn 300×600mm", "stone_tile", "10mm", 22.0),
                 ("Keo dán gạch C2TE gốc xi măng polyme", "concrete_mortar", "5mm", 14.0),
                 ("Lớp vữa xi măng M75 tạo dốc i=1.5% về phễu thu", "sand", "30mm", 28.0),
                 ("Màng chống thấm 2 thành phần SikaTop + Lưới góc", "water", "2 lớp", 16.0),
-                ("Bản sàn BTCT M250 hạ cốt âm (-50mm) + Cổ ống Sika", "rc", "120mm", 56.0),
+                (f"Bản sàn / Nền BTCT {c_disp} hạ cốt âm + Cổ ống chống thấm", "rc", sl_thk_s, 56.0),
             ],
-            "WP_ROOF": [
-                ("Gạch lá nem / Gạch chống nóng sân mái", "stone_tile", "25mm", 22.0),
-                ("Lớp vữa bảo vệ + Màng chống thấm đàn hồi PU/Acrylic", "water", "2 lớp", 16.0),
-                ("Lớp vữa nhẹ tạo dốc i=2.0% về sê-nô phễu thu", "concrete_mortar", "45mm", 32.0),
-                ("Lớp cách nhiệt XPS / Bông khoáng chống bức xạ nhiệt", "insulation", "50mm", 30.0),
-                ("Bản sàn mái BTCT M250 đổ liền khối chống thấm B6", "rc", "120mm", 56.0),
-            ],
+            "WP_ROOF": roof_wp_layers,
             "WP_BALCONY": [
                 ("Gạch lát ngoại thất nhám R11 chống trượt", "stone_tile", "10mm", 22.0),
                 ("Vữa xi măng M75 tạo dốc về ống thoát tràn i=1.5%", "concrete_mortar", "25mm", 28.0),
                 ("Lớp chống thấm gốc xi măng-polyme vén chân tường 250mm", "water", "2 lớp", 18.0),
-                ("Bản sàn BTCT ban công hạ cốt -30mm + Chỉ móc nước", "rc", "120mm", 58.0),
+                (f"Bản sàn BTCT {c_disp} ban công hạ cốt -30mm + Chỉ móc nước", "rc", sl_thk_s, 58.0),
             ],
             "WP_PLINTH": [
-                ("Gạch Granite hoàn thiện nền tầng 1 (±0.000)", "stone_tile", "12mm", 20.0),
+                ("Gạch Granite / Sàn hoàn thiện nền tầng 1 (±0.000)", "stone_tile", "12mm", 20.0),
                 ("Lớp vữa xi măng M75 cán phẳng đầm kỹ", "concrete_mortar", "30mm", 24.0),
-                ("Bê tông lót nền B10 (M100) lưới thép Ø6a200", "rc", "100mm", 46.0),
+                ("Bê tông lót nền B10 (M150) lưới thép Ø6a200", "rc", gnd_thk_s, 46.0),
                 ("Lớp cát vàng / đá dăm 4×6 tưới nước đầm chặt K>=0.95", "sand", "100mm", 38.0),
                 ("Đất nền tự nhiên san phẳng đầm chặt theo thiết kế", "earth", "Đầm K95", 44.0),
             ],

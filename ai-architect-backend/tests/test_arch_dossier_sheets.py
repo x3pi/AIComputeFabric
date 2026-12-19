@@ -408,6 +408,109 @@ class TestArchDossierSheets(unittest.TestCase):
             c.save()
             self.assertGreater(os.path.getsize(pdf_out), 2500)
 
+    def test_universal_shower_enclosure_solver_all_typologies(self):
+        from ai_architect_backend.arch.enclosure_solver import solve_shower_enclosure
+
+        def _base_room(walls, openings=None, fixtures=None, rect=None):
+            return {
+                "storeys": [{"id": "F1", "elevation_mm": 0, "height_mm": 3400}],
+                "spaces": [{"id": "WC1", "storey_id": "F1", "kind": "wc", "rect_mm": rect or [0, 0, 2200, 2400]}],
+                "walls": walls,
+                "openings": openings or [],
+                "fixtures": fixtures or [],
+            }
+
+        def _room_walls():
+            return [
+                {"id": "W_W", "storey_id": "F1", "start_mm": [-50, 0], "end_mm": [-50, 2400], "thickness_mm": 100},
+                {"id": "W_E", "storey_id": "F1", "start_mm": [2250, 0], "end_mm": [2250, 2400], "thickness_mm": 100},
+                {"id": "W_S", "storey_id": "F1", "start_mm": [0, -50], "end_mm": [2200, -50], "thickness_mm": 100},
+                {"id": "W_N", "storey_id": "F1", "start_mm": [0, 2450], "end_mm": [2200, 2450], "thickness_mm": 100},
+            ]
+
+        def _check_invariants(sol):
+            # Zero glass panels placed against masonry walls
+            open_set = set(sol["open_sides"])
+            for gp in sol["glass_panels"]:
+                nm = gp["name"].lower()
+                for sd in ("west", "east", "south", "north"):
+                    if sd in nm:
+                        self.assertIn(sd, open_set, f"Glass on wall side {sd}: {sol}")
+            # Disjoint stone curbs
+            curbs = sol["curbs"]
+            for i in range(len(curbs)):
+                for j in range(i + 1, len(curbs)):
+                    a, b = curbs[i], curbs[j]
+                    ox = min(a["x1"], b["x1"]) - max(a["x0"], b["x0"])
+                    oy = min(a["y1"], b["y1"]) - max(a["y0"], b["y0"])
+                    self.assertFalse(ox > 1.0 and oy > 1.0, f"Overlapping curbs: {a} vs {b}")
+            # Plumbing strictly on a wall side when walls exist
+            if sol["wall_sides"]:
+                self.assertIn(sol["plumbing_wall"], sol["wall_sides"])
+                self.assertEqual(sol["plan_2d"]["plumbing_wall"], sol["plumbing_wall"])
+
+        # 1. NE corner with toilet to the West -> open W+S, door S, plumbing N
+        fx_ne = {"id": "SH", "storey_id": "F1", "space_id": "WC1", "sku": "SAN-SHOWER-RAIN-900", "pos_mm": [1740, 1940, 0], "size_mm": [900, 900, 2100]}
+        tt_w = {"id": "T", "storey_id": "F1", "space_id": "WC1", "sku": "SAN-TOILET-1PC-305", "pos_mm": [750, 1950, 0], "size_mm": [390, 700, 730]}
+        s_ne = solve_shower_enclosure(fx_ne, _base_room(_room_walls(), fixtures=[fx_ne, tt_w]))
+        self.assertEqual(s_ne["enclosure_type"], "corner_L")
+        self.assertEqual(set(s_ne["open_sides"]), {"west", "south"})
+        self.assertEqual(s_ne["door_side"], "south")
+        self.assertEqual(s_ne["plumbing_wall"], "north")
+        self.assertGreaterEqual(len(s_ne["glass_panels"]), 2)
+        self.assertTrue(any(h["role"] == "corner_clamp" for h in s_ne["hardware"]))
+        _check_invariants(s_ne)
+
+        # 2. NW corner with toilet to the East -> open E+S, door S, plumbing N
+        fx_nw = {"id": "SH", "storey_id": "F1", "space_id": "WC1", "sku": "SAN-SHOWER-RAIN-900", "pos_mm": [460, 1940, 0], "size_mm": [900, 900, 2100]}
+        tt_e = {"id": "T", "storey_id": "F1", "space_id": "WC1", "sku": "SAN-TOILET-1PC-305", "pos_mm": [1450, 1950, 0], "size_mm": [390, 700, 730]}
+        s_nw = solve_shower_enclosure(fx_nw, _base_room(_room_walls(), fixtures=[fx_nw, tt_e]))
+        self.assertEqual(s_nw["enclosure_type"], "corner_L")
+        self.assertEqual(set(s_nw["open_sides"]), {"east", "south"})
+        self.assertEqual(s_nw["door_side"], "south")
+        self.assertEqual(s_nw["plumbing_wall"], "north")
+        _check_invariants(s_nw)
+
+        # 3. SW corner with toilet to the North -> open N+E, door E, plumbing W (directly opposite entry door)
+        fx_sw = {"id": "SH", "storey_id": "F1", "space_id": "WC1", "sku": "SAN-SHOWER-RAIN-900", "pos_mm": [460, 460, 0], "size_mm": [900, 900, 2100]}
+        tt_n = {"id": "T", "storey_id": "F1", "space_id": "WC1", "sku": "SAN-TOILET-1PC-305", "pos_mm": [460, 1500, 0], "size_mm": [390, 700, 730]}
+        s_sw = solve_shower_enclosure(fx_sw, _base_room(_room_walls(), fixtures=[fx_sw, tt_n]))
+        self.assertEqual(s_sw["enclosure_type"], "corner_L")
+        self.assertEqual(set(s_sw["open_sides"]), {"north", "east"})
+        self.assertEqual(s_sw["door_side"], "east")
+        self.assertEqual(s_sw["plumbing_wall"], "west")
+        _check_invariants(s_sw)
+
+        # 4. NE corner WITH WINDOW on North wall -> plumbing automatically avoids window & picks East solid wall!
+        ops_win = [{"id": "WIN1", "storey_id": "F1", "host_wall_id": "W_N", "kind": "window", "offset_mm": 1350, "width_mm": 600}]
+        s_win = solve_shower_enclosure(fx_ne, _base_room(_room_walls(), openings=ops_win, fixtures=[fx_ne, tt_w]))
+        self.assertTrue(s_win["has_window"]["north"])
+        self.assertEqual(s_win["plumbing_wall"], "east")
+        _check_invariants(s_win)
+
+        # 5. 3-wall Alcove (narrow 960mm room) -> 1 open side, alcove type
+        sp_alc = _base_room([
+            {"id": "W_W", "storey_id": "F1", "start_mm": [-50, 0], "end_mm": [-50, 2400], "thickness_mm": 100},
+            {"id": "W_E", "storey_id": "F1", "start_mm": [1010, 0], "end_mm": [1010, 2400], "thickness_mm": 100},
+            {"id": "W_N", "storey_id": "F1", "start_mm": [0, 2450], "end_mm": [960, 2450], "thickness_mm": 100},
+        ], rect=[0, 0, 960, 2400])
+        fx_alc = {"id": "SH", "storey_id": "F1", "space_id": "WC1", "sku": "SAN-SHOWER-RAIN-900", "pos_mm": [480, 1940, 0], "size_mm": [900, 900, 2100]}
+        s_alc = solve_shower_enclosure(fx_alc, sp_alc)
+        self.assertEqual(s_alc["enclosure_type"], "alcove")
+        self.assertEqual(s_alc["open_sides"], ["south"])
+        _check_invariants(s_alc)
+
+        # 6. 1-wall Peninsula (wide room, against North wall only) -> 3 open sides, peninsula_U
+        sp_pen = _base_room([
+            {"id": "W_N", "storey_id": "F1", "start_mm": [0, 2450], "end_mm": [4000, 2450], "thickness_mm": 100},
+        ], rect=[0, 0, 4000, 2400])
+        fx_pen = {"id": "SH", "storey_id": "F1", "space_id": "WC1", "sku": "SAN-SHOWER-RAIN-900", "pos_mm": [2000, 1940, 0], "size_mm": [900, 900, 2100]}
+        s_pen = solve_shower_enclosure(fx_pen, sp_pen)
+        self.assertEqual(s_pen["enclosure_type"], "peninsula_U")
+        self.assertEqual(len(s_pen["open_sides"]), 3)
+        self.assertEqual(s_pen["plumbing_wall"], "north")
+        _check_invariants(s_pen)
+
 
 if __name__ == "__main__":
     unittest.main()

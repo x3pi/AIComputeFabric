@@ -419,11 +419,31 @@ def draw_wc_iso3d(
                 _local_box(px, py, z_fl + 740.0, 0.0, 20.0, 420.0, 320.0, 120.0, rot_d, "#FFFFFF", "#E2E8F0", "#475569", 0.40, 0.92),
             ])
         elif "SHOWER" in sku:
-            fx_prisms.extend([
-                _local_box(px, py, z_fl, 0.0, 420.0, 860.0, 55.0, 65.0, rot_d, "#E2E8F0", "#CBD5E1", "#64748B", 0.35, 0.85),
-                _local_box(px, py, z_fl + 880.0, 0.0, -350.0, 28.0, 28.0, 1180.0, rot_d, "#CBD5E1", "#94A3B8", "#334155", 0.32, 0.95),
-                _local_box(px, py, z_fl + 2040.0, 0.0, -120.0, 220.0, 220.0, 22.0, rot_d, "#CBD5E1", "#64748B", "#334155", 0.36, 0.95),
-            ])
+            from ..enclosure_solver import solve_shower_enclosure
+
+            sol = solve_shower_enclosure(fx, spec, wc_space)
+            for grp_name, top_c, side_c, stk_c, lw_p, alpha_p, cat_p in (
+                ("curbs", "#E2E8F0", "#CBD5E1", "#64748B", 0.35, 0.85, "curb"),
+                ("glass_panels", "#BAE6FD", "#BAE6FD", "#0284C7", 0.35, 0.25, "glazing"),
+                ("frame_bars", "#CBD5E1", "#64748B", "#334155", 0.30, 0.90, "hardware"),
+                ("plumbing", "#CBD5E1", "#94A3B8", "#334155", 0.34, 0.95, "plumbing"),
+            ):
+                for part in sol.get(grp_name) or []:
+                    if part["kind"] == "box":
+                        fx_prisms.append(_Prism(
+                            part["x0"], part["y0"], z_fl + part["z0"],
+                            max(8.0, part["x1"] - part["x0"]),
+                            max(8.0, part["y1"] - part["y0"]),
+                            max(8.0, part["z1"] - part["z0"]),
+                            top_c, side_c, stk_c, lw_p, alpha_p, cat_p,
+                        ))
+                    else:
+                        r_p = max(12.0, part["r"])
+                        fx_prisms.append(_Prism(
+                            part["cx"] - r_p, part["cy"] - r_p, z_fl + part["z0"],
+                            2.0 * r_p, 2.0 * r_p, max(10.0, part["z1"] - part["z0"]),
+                            top_c, side_c, stk_c, lw_p, alpha_p, cat_p,
+                        ))
 
     if mode == "supply":
         for eq in spec.get("mep_equipment") or []:

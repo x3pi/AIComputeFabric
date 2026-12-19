@@ -29,7 +29,7 @@ _SYS_COLORS = {
 }
 
 _EXTERIOR_SKIP_TOKS = (
-    "land_ground", "sidewalk", "curb", "asphalt", "courtyard", "sidelawn",
+    "land_ground", "sidewalk", "land_curb", "streetcurb", "ctx_curb", "sidewalkcurb", "roadcurb", "asphalt", "courtyard", "sidelawn",
     "outertree", "herotree", "backdrop", "src_", "proto_", "_source",
     "land_entry", "land_stepled", "planter", "shrub", "hedge", "tree", "fir_", "car_",
     "boundary", "driveway", "road", "potted", "plant", "vine", "foliage", "leaves",
@@ -46,7 +46,7 @@ _FOLIAGE_ONLY_TOKS = (
 )
 
 _EXTERIOR_SITE_SKIP_TOKS = _FOLIAGE_ONLY_TOKS + (
-    "land_ground", "sidewalk", "curb", "asphalt", "sidelawn", "road", "driveway", "boundary",
+    "land_ground", "sidewalk", "land_curb", "streetcurb", "ctx_curb", "sidewalkcurb", "roadcurb", "asphalt", "sidelawn", "road", "driveway", "boundary",
 )
 
 _CUTAWAY_FLOAT_SKIP_TOKS = (
@@ -1642,8 +1642,9 @@ def main() -> None:
         "wcbowl", "wctank", "wcseat", "basin", "vanity", "shower", "_bowl", "_tank",
         "_wc-t", "_wc-b", "toilet", "lavabo", "mirrorglass",
         "stonetop", "mirrorhalo", "glassscreen", "riserpipe", "mixervalve", "rainshower", "framebar", "showerarm",
+        "showerhinge", "showerclamp", "showercorner", "showerdoorhandle",
     )
-    shower_glass_mat = _make_glass_mat("Dossier_ShowerGlass", "#BAE6FD", opacity=0.28)
+    shower_glass_mat = _make_glass_mat("Dossier_ShowerGlass", "#BAE6FD", opacity=0.24)
 
     def _tint_shower_glass(col_tmp) -> None:
         for o in col_tmp.objects:
@@ -1663,7 +1664,7 @@ def main() -> None:
         wy0, wy1 = min(p_a.y, p_b.y), max(p_a.y, p_b.y)
         wcx, wcy = 0.5 * (wx0 + wx1), 0.5 * (wy0 + wy1)
         strict_wc_box = (wx0 - 0.28, wx1 + 0.14, wy0 - 0.14, wy1 + 0.58) if build_from_spec else (wx0 - 0.28, wx1 - 0.06, wy0 + 0.06, wy1 + 0.58)
-        hide_wc_front = ("wc-side", "intwcside", f"d-{sid_w.lower()}-wc", "front-div", "door", "bed", "sofa", "headboard", "dossier_eq_")
+        hide_wc_front = ("wc-side", "intwcside", f"d-{sid_w.lower()}-wc", "front-div", "intdoor", "doorleaf", "doorframe", "intdoorhandle", "bed", "sofa", "headboard", "dossier_eq_")
         frost_wc_back = ("intshaft", "rear-div", "fac_pil")
 
         def _hide_wc_camera_walls(col_tmp) -> None:

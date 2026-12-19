@@ -211,19 +211,33 @@ def _draw_wc_cutaway_vector(c, spec: dict[str, Any], wc_space: dict[str, Any] | 
                     _local_box(px, py, lz + 1160.0, 0.0, 205.0, 560.0, 24.0, 660.0, rot_deg, "#E0F2FE", "#BAE6FD", "#64748B", 0.45, 0.85, "mirror"),
                 ]
         elif "SHOWER" in sku:
-            parts = [
-                # Low stone curb strips along open edges
-                _local_box(px, py, lz, 0.0, 420.0, 880.0, 60.0, 70.0, rot_deg, "#E2E8F0", "#CBD5E1", "#475569", 0.38),
-                _local_box(px, py, lz, -420.0, -20.0, 60.0, 820.0, 70.0, rot_deg, "#E2E8F0", "#CBD5E1", "#475569", 0.38),
-                # Chrome riser pipe, mixer valve, horizontal shower arm & rain head
-                _local_box(px, py, lz + 860.0, 0.0, -370.0, 28.0, 28.0, 1220.0, rot_deg, "#E2E8F0", "#94A3B8", "#334155", 0.30),
-                _local_box(px, py, lz + 1020.0, 0.0, -360.0, 200.0, 60.0, 70.0, rot_deg, "#CBD5E1", "#94A3B8", "#334155", 0.35),
-                _local_box(px, py, lz + 2065.0, 0.0, -240.0, 30.0, 260.0, 26.0, rot_deg, "#E2E8F0", "#94A3B8", "#334155", 0.30),
-                _local_box(px, py, lz + 2040.0, 0.0, -110.0, 240.0, 240.0, 22.0, rot_deg, "#CBD5E1", "#64748B", "#334155", 0.38),
-                # Translucent frameless tempered-glass screen + top chrome stabilizer bar
-                _local_box(px, py, lz + 70.0, 0.0, 420.0, 880.0, 22.0, 1920.0, rot_deg, "#BAE6FD", "#BAE6FD", "#0284C7", 0.42, 0.32, "glazing"),
-                _local_box(px, py, lz + 1990.0, 0.0, 420.0, 890.0, 26.0, 26.0, rot_deg, "#CBD5E1", "#64748B", "#334155", 0.35),
-            ]
+            from ..enclosure_solver import solve_shower_enclosure
+
+            sol = solve_shower_enclosure(fx, spec, wc_space)
+            parts = []
+            for grp_name, top_c, side_c, stk_c, lw_p, alpha_p, cat_p in (
+                ("curbs", "#E2E8F0", "#CBD5E1", "#475569", 0.36, 1.0, "curb"),
+                ("glass_panels", "#BAE6FD", "#BAE6FD", "#0284C7", 0.42, 0.30, "glazing"),
+                ("frame_bars", "#CBD5E1", "#64748B", "#334155", 0.34, 1.0, "hardware"),
+                ("hardware", "#CBD5E1", "#64748B", "#334155", 0.30, 1.0, "hardware"),
+                ("plumbing", "#E2E8F0", "#94A3B8", "#334155", 0.34, 1.0, "plumbing"),
+            ):
+                for part in sol.get(grp_name) or []:
+                    if part["kind"] == "box":
+                        parts.append(_Prism(
+                            part["x0"], part["y0"], lz + part["z0"],
+                            max(8.0, part["x1"] - part["x0"]),
+                            max(8.0, part["y1"] - part["y0"]),
+                            max(8.0, part["z1"] - part["z0"]),
+                            top_c, side_c, stk_c, lw_p, alpha_p, cat_p,
+                        ))
+                    else:
+                        r_p = max(12.0, part["r"])
+                        parts.append(_Prism(
+                            part["cx"] - r_p, part["cy"] - r_p, lz + part["z0"],
+                            2.0 * r_p, 2.0 * r_p, max(10.0, part["z1"] - part["z0"]),
+                            top_c, side_c, stk_c, lw_p, alpha_p, cat_p,
+                        ))
 
         for p_raw in parts:
             pc = _clamp_prism_to_room(p_raw, rx_lo, rx_hi, ry_lo, ry_hi)

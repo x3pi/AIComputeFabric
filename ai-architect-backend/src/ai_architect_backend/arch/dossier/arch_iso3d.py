@@ -340,7 +340,7 @@ def _local_box(cx: float, cy: float, z0: float, lx: float, ly: float, sx: float,
     return _Prism(wx - 0.5 * dx, wy - 0.5 * dy, z0, dx, dy, dz, top_hex, side_hex, stroke_hex, lw, alpha, cat)
 
 
-def _fixture_prisms(fx: dict[str, Any], cat_items: dict[str, Any], elev_mm: float, max_h: float) -> list[_Prism]:
+def _fixture_prisms(fx: dict[str, Any], cat_items: dict[str, Any], elev_mm: float, max_h: float, spec: dict[str, Any] | None = None) -> list[_Prism]:
     pos = fx.get("pos_mm")
     if not isinstance(pos, (list, tuple)) or len(pos) < 2:
         return []
@@ -417,10 +417,27 @@ def _fixture_prisms(fx: dict[str, Any], cat_items: dict[str, Any], elev_mm: floa
             _local_box(cx, cy, local_z + 800.0, 0.0, 10.0, 440.0, 340.0, _cap(920.0) - 800.0, rot_deg, "#FFFFFF", "#E2E8F0"),
         ]
     if "SHOWER" in sku_u:
-        return [
-            _local_box(cx, cy, local_z, 0.0, 440.0, 920.0, 60.0, 75.0, rot_deg, "#E2E8F0", "#CBD5E1"),
-            _local_box(cx, cy, local_z + 75.0, 0.0, 440.0, 920.0, 24.0, _cap(1950.0) - 75.0, rot_deg, "#BAE6FD", "#7DD3FC", "#0284C7", 0.35, 0.55, "glazing"),
-        ]
+        from ..enclosure_solver import solve_shower_enclosure
+
+        sol_sh = solve_shower_enclosure(fx, spec or {})
+        out_sh: list[_Prism] = []
+        for grp_name, top_c, side_c, stk_c, lw_p, alpha_p, cat_p in (
+            ("curbs", "#E2E8F0", "#CBD5E1", "#475569", 0.35, 1.0, "curb"),
+            ("glass_panels", "#BAE6FD", "#7DD3FC", "#0284C7", 0.35, 0.45, "glazing"),
+            ("frame_bars", "#CBD5E1", "#64748B", "#334155", 0.32, 1.0, "hardware"),
+        ):
+            for part in sol_sh.get(grp_name) or []:
+                if part["kind"] == "box" and part["z0"] < max_h - 40.0:
+                    z1_c = min(max_h - 20.0, part["z1"])
+                    if z1_c - part["z0"] >= 10.0:
+                        out_sh.append(_Prism(
+                            part["x0"], part["y0"], local_z + part["z0"],
+                            max(12.0, part["x1"] - part["x0"]),
+                            max(12.0, part["y1"] - part["y0"]),
+                            z1_c - part["z0"],
+                            top_c, side_c, stk_c, lw_p, alpha_p, cat_p,
+                        ))
+        return out_sh
 
     cat_it = cat_items.get(sku) or {}
     sz = fx.get("size_mm") or cat_it.get("size_mm") or [750.0, 650.0, 780.0]
@@ -802,7 +819,7 @@ def draw_architectural_axonometric(
                     fx_prisms.append(_Prism(rx0, ry0, 4.0, max(200.0, rx1 - rx0), max(200.0, ry1 - ry0), 16.0, "#D6C9B5", "#B8A890", "#94A3B8", 0.25, 0.95, "rug"))
             for fx in all_fixtures:
                 if str(fx.get("storey_id") or "") == sid:
-                    fx_prisms.extend(_fixture_prisms(fx, cat_items, elev_real, h_vis))
+                    fx_prisms.extend(_fixture_prisms(fx, cat_items, elev_real, h_vis, spec=spec))
 
         content_prisms = _sort_prisms_back_to_front(
             wall_prisms + stair_prisms + fx_prisms + roof_extras_prisms,

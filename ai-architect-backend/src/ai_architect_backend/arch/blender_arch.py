@@ -1781,13 +1781,31 @@ def build_scene_from_spec(spec: dict):
 
     with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "arch_libraries", "tunables", "keyword_rules.json"), encoding="utf-8") as _kf:
         _bespoke_skus = tuple((json.load(_kf).get("groups") or {}).get("arch.blender_bespoke_skus") or ())
+    _spec_ctx_fx = {
+        "walls": spec.get("walls") or [],
+        "openings": spec.get("openings") or [],
+        "spaces": spec.get("spaces") or [],
+        "fixtures": spec.get("fixtures") or [],
+        "storeys": spec.get("storeys") or [],
+    }
     ist_active = bool((spec.get("interior_studio") or {}).get("enabled"))
     for fx in spec.get("fixtures") or []:
         px, py, pz = [v / 1000.0 for v in fx["pos_mm"]]
         sku = str(fx.get("sku") or "")
         if ist_active or any(k in sku for k in _bespoke_skus):
             _seat_b = (spec.get("_seating") or {}).get(sku)
-            if blender_interior.build_bespoke_fixture_3d(bpy, Euler, dict(fx, _design_chairs=bool(_seat_b)), imats, mats, add_box, add_cyl, _link_col, col_main, bevel_m=bevel_m):
+            if blender_interior.build_bespoke_fixture_3d(
+                bpy,
+                Euler,
+                dict(fx, _design_chairs=bool(_seat_b), _spec_ctx=_spec_ctx_fx),
+                imats,
+                mats,
+                add_box,
+                add_cyl,
+                _link_col,
+                col_main,
+                bevel_m=bevel_m,
+            ):
                 if _seat_b:  # bespoke table, design chairs at catalog product size
                     for ci, chm in enumerate(design_chairs_world(fx, _seat_b)):
                         _add_design_chair(f"{fx['id']}_Ch", ci, chm, pz, mats, col_main)
