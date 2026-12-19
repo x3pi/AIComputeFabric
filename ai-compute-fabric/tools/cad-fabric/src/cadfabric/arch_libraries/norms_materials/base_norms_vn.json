@@ -66,6 +66,7 @@
     "IRON_BALUSTRADE_M": {"unit": "md", "price_vnd": 1650000, "scope": "work_installed", "name": "Lan can sắt mỹ thuật / thép hộp mạ kẽm sơn tĩnh điện ngoài trời cao 1.1m"},
     "SIGNAGE_PLANTER_BOX_SET": {"unit": "hệ", "price_vnd": 28500000, "scope": "work_installed", "name": "Hệ khung thép mạ kẽm bọc gỗ/alu ngoài trời + máng bồn cây composite chống thấm + bộ chữ nổi LED mặt tiền"},
     "F4_TIMBER_LOUVER_M2": {"unit": "m2", "price_vnd": 1450000, "scope": "work_installed", "name": "Hệ lam đứng chắn nắng mặt tiền (lõi thép hộp mạ kẽm bọc gỗ nhựa ngoài trời 60x120mm)"},
+    "FACADE_STONE_CLADDING_M2": {"unit": "m2", "price_vnd": 1450000, "scope": "work_installed", "name": "Ốp đá tự nhiên / đá granite mặt tiền & trụ cổng (vật tư + keo dán chuyên dụng + nhân công)"},
     "F4_PERGOLA_CANOPY_M2": {"unit": "m2", "price_vnd": 1620000, "scope": "work_installed", "name": "Hệ giàn Pergola khung thép bọc gỗ ngoài trời + kính lấy sáng sân thượng"},
     "PITCHED_ROOF_TILE_M2": {"unit": "m2", "price_vnd": 820000, "scope": "work_installed", "name": "Hệ vì kèo thép nhẹ mạ nhôm kẽm chống gỉ + lợp ngói màu / ngói đất nung chống nóng"},
     "SKYLIGHT_TEMPERED_GLASS_M2": {"unit": "m2", "price_vnd": 1550000, "scope": "work_installed", "name": "Mái kính cường lực giếng trời 10mm + khung sắt hộp + khe thông gió đối lưu chống hắt mưa"},

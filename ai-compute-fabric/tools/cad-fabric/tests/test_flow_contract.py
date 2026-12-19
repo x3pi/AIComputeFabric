@@ -20,11 +20,11 @@ class TestContractFile(unittest.TestCase):
 
     def test_validate_catches_an_input_nobody_makes(self):
         c = json.loads(json.dumps(FC.load()))
-        c["render"]["requires"].append("build/never_made.json")
+        c["archviz"]["requires"].append("build/never_made.json")
         self.assertTrue(any("never_made" in e for e in FC.validate(c, list(D.STEP_FUNCS))))
         c = json.loads(json.dumps(FC.load()))
-        c["build"]["requires"].append("renders")                  # made only by a LATER step
-        self.assertTrue(any("renders" in e for e in FC.validate(c, list(D.STEP_FUNCS))))
+        c["build"]["requires"].append("archviz/renders/final")    # made only by a LATER step
+        self.assertTrue(any("archviz/renders/final" in e for e in FC.validate(c, list(D.STEP_FUNCS))))
 
     def test_doc_table_matches_contract(self):
         names = {s["id"]: s["short_vi"] for s in D.load_flow(None)[0]["steps"]}
@@ -58,7 +58,7 @@ class TestEnforcement(_Tmp):
         pd = _proj(self.td.name)
         calls = []
         with mock.patch.dict(D.STEP_FUNCS, self._fakes(calls, skip_outputs=("build",))):
-            r = D.run_flow(pd, "rev1", stop_after="render")
+            r = D.run_flow(pd, "rev1", stop_after="archviz")
         self.assertEqual((r["outcome"], r["ran"], calls), ("error", ["interior", "site"], ["interior", "site", "build"]))
         err = _rj(os.path.join(pd, "revisions", "rev1", "flow", "state.json"))["steps"]["build"]["error"]
         self.assertIn("không tạo ra", err)
@@ -92,7 +92,7 @@ class TestEnforcement(_Tmp):
         D.save_flow(flow, "project", pd)
         calls = []
         with mock.patch.dict(D.STEP_FUNCS, self._fakes(calls)):
-            r = D.run_flow(pd, "rev1", skip=["render", "archviz"])
+            r = D.run_flow(pd, "rev1", skip=["archviz"])
             self.assertEqual((r["outcome"], r["paused_before"], calls), ("paused", "scorecard", ["interior", "site", "build", "edit", "codecheck", "coordination", "sun", "structure"]))
             with self.assertRaises(ValueError):
                 D.run_flow(pd, "rev1", contract="nope")

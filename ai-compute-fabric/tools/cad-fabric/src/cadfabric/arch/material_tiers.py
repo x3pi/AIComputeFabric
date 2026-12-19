@@ -28,7 +28,7 @@ MATERIAL_TIER_PROFILES = {
     },
     "standard": {
         "id": "standard",
-        "label": "Gói Tiêu Chuẩn (Standard — Cân bằng thẩm mỹ & độ bền nhà hàng)",
+        "label": "Gói Tiêu Chuẩn (Standard — Cân bằng thẩm mỹ & độ bền công trình)",
         "sku_multiplier": 1.00,
         "finish_rate_multiplier": 1.00,
         "warranty_months": 24,

@@ -14,6 +14,17 @@ import os
 import re
 
 OPS = ("add_fixture", "remove_element", "move_element", "provide_lift", "provide_reception", "set_palette", "set_finish")
+EXTERIOR_OPS = ("set_part_material", "update_opening_group", "set_balcony_railing", "set_roof_type", "set_gate_style", "upsert_tree", "set_exterior_extras")
+EXTERIOR_PART_IDS = ("walls", "facade", "roof", "mainDoor", "windows", "balcony", "railing", "gateFence", "garden")
+PART_TO_PALETTE = {
+    "walls": "wall_hex",
+    "facade": "wood_hex",
+    "roof": "roof_hex",
+    "mainDoor": "frame_hex",
+    "windows": "frame_hex",
+    "balcony": "trim_hex",
+    "railing": "trim_hex",
+}
 PALETTE_KEYS = {"wall_hex": "tường ngoài", "trim_hex": "gờ chỉ và viền", "frame_hex": "khung cửa", "wood_hex": "gỗ ốp mặt tiền", "roof_hex": "mái"}
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 LEGACY_OPS = ("set_storey_height", "swap_sku", "update_element", "enable_subsystem", "disable_subsystem", "set_typology_profile",
@@ -217,7 +228,7 @@ def _step(spec: dict, op: dict) -> None:
     """Apply one already-validated operation to a private copy, so the next operation of the same patch sees its result (add a TV, then move it)."""
     try:
         k = (op or {}).get("op")
-        if k in OPS:
+        if k in OPS or k in EXTERIOR_OPS:
             apply_op(spec, op)
         elif k == "swap_sku":
             for coll in ("openings", "fixtures"):
@@ -252,7 +263,7 @@ def validate_patch(spec: dict, patch: dict, soft: list = None) -> list:
         def note_(msg):
             if soft is not None:
                 soft.append(msg)
-        if k not in OPS and k not in LEGACY_OPS:
+        if k not in OPS and k not in LEGACY_OPS and k not in EXTERIOR_OPS:
             bad("thao tác không có trong danh sách cho phép")
             continue
         if k == "add_fixture":
@@ -419,6 +430,33 @@ def validate_patch(spec: dict, patch: dict, soft: list = None) -> list:
                 bad("không tìm thấy phần tử '%s'" % op.get("target_id"))
             elif not isinstance(op.get("fields"), dict) or not op["fields"]:
                 bad("thiếu trường cần sửa")
+        elif k == "set_part_material":
+            pid_part = str(op.get("part_id") or "")
+            if pid_part not in EXTERIOR_PART_IDS:
+                bad("bộ phận ngoại thất '%s' không hợp lệ" % pid_part)
+            elif op.get("hex") and not _HEX.fullmatch(str(op.get("hex"))):
+                bad("màu phải ở dạng #RRGGBB")
+        elif k == "update_opening_group":
+            grp = str(op.get("group") or "")
+            if grp not in ("mainDoor", "windows"):
+                bad("nhóm cửa '%s' phải là mainDoor hoặc windows" % grp)
+        elif k == "set_balcony_railing":
+            if op.get("balcony_depth_m") is not None:
+                d_m = _num(op.get("balcony_depth_m"))
+                if d_m is None or not (0.4 <= d_m <= 3.0):
+                    bad("độ vươn ban công phải trong 0.4–3.0 m")
+        elif k == "set_roof_type":
+            if not str(op.get("roof_type") or "").strip():
+                bad("thiếu kiểu mái")
+        elif k == "set_gate_style":
+            if not str(op.get("gate_style") or "").strip():
+                bad("thiếu kiểu cổng")
+        elif k == "upsert_tree":
+            if str(op.get("action") or "") not in ("add", "move", "remove"):
+                bad("hành động cây xanh phải là add, move hoặc remove")
+        elif k == "set_exterior_extras":
+            if not isinstance(op.get("extras"), list):
+                bad("danh sách tiện ích ngoại thất phải là mảng")
         if len(errs) == n_before and len(ops) > 1:
             _step(spec, op)
     return errs
@@ -498,6 +536,124 @@ def apply_op(spec: dict, op: dict) -> dict:
     elif k == "provide_reception":
         from .lift_reception import provide_reception
         provide_reception(spec, op.get("sku") or "FURN-LOBBY-RECEPTION-3200")
+    elif k == "set_part_material":
+        part_id = str(op["part_id"])
+        ext_cfg = spec.setdefault("exterior_config", {})
+        pm = ext_cfg.setdefault("part_materials", {})
+        cur = dict(pm.get(part_id) or {})
+        for fk in ("materialId", "material_id", "roughness", "metalness", "textureScale"):
+            if op.get(fk) is not None:
+                dst = "materialId" if fk == "material_id" else fk
+                cur[dst] = op[fk]
+        if op.get("hex"):
+            hx = str(op["hex"]).upper()
+            cur["colorHex"] = hx
+            pal_k = PART_TO_PALETTE.get(part_id)
+            if pal_k:
+                spec.setdefault("palette", {})[pal_k] = hx
+        pm[part_id] = cur
+    elif k == "update_opening_group":
+        grp = str(op["group"])
+        ext_cfg = spec.setdefault("exterior_config", {})
+        front_sb = float((spec.get("site") or {}).get("front_setback_mm") or 0)
+        walls_by_id = {w["id"]: w for w in (spec.get("walls") or [])}
+        if grp == "mainDoor":
+            for src_k, dst_k in (("style", "door_style"), ("size", "door_size"), ("position", "door_position"), ("material", "door_material")):
+                if op.get(src_k) is not None:
+                    ext_cfg[dst_k] = op[src_k]
+            sz_w = {"small": 1800, "medium": 2600, "large": 3200}.get(str(ext_cfg.get("door_size") or "medium"))
+            for item in spec.get("openings") or []:
+                if item.get("storey_id") == "F1" and item.get("kind") == "door":
+                    w = walls_by_id.get(item.get("host_wall_id"))
+                    if w and (w.get("is_exterior") or abs(w["start_mm"][1] - front_sb) < 250):
+                        wlen = math.hypot(w["end_mm"][0] - w["start_mm"][0], w["end_mm"][1] - w["start_mm"][1])
+                        nw = min(int(wlen - 400), sz_w or int(item.get("width_mm") or 2400))
+                        if nw >= 800:
+                            item["width_mm"] = nw
+                            pos_mode = str(ext_cfg.get("door_position") or "center")
+                            if pos_mode == "left":
+                                item["offset_mm"] = 200
+                            elif pos_mode == "right":
+                                item["offset_mm"] = max(200, int(wlen - nw - 200))
+                            else:
+                                item["offset_mm"] = max(200, int((wlen - nw) * 0.5))
+                        break
+        else:
+            for src_k, dst_k in (("style", "window_style"), ("size", "window_size"), ("position", "window_position"), ("count", "window_count")):
+                if op.get(src_k) is not None:
+                    ext_cfg[dst_k] = int(op[src_k]) if src_k == "count" else op[src_k]
+            sz_w = {"small": 1100, "medium": 1600, "large": 2200}.get(str(ext_cfg.get("window_size") or "medium"))
+            for item in spec.get("openings") or []:
+                if item.get("kind") == "window":
+                    w = walls_by_id.get(item.get("host_wall_id"))
+                    if w and sz_w:
+                        wlen = math.hypot(w["end_mm"][0] - w["start_mm"][0], w["end_mm"][1] - w["start_mm"][1])
+                        nw = min(int(wlen - 300), sz_w)
+                        if nw >= 600:
+                            item["width_mm"] = nw
+                            item["offset_mm"] = min(int(item.get("offset_mm") or 200), max(150, int(wlen - nw - 150)))
+    elif k == "set_balcony_railing":
+        ext_cfg = spec.setdefault("exterior_config", {})
+        if op.get("balcony_style") is not None:
+            ext_cfg["balcony_style"] = str(op["balcony_style"])
+        if op.get("balcony_depth_m") is not None:
+            ext_cfg["balcony_depth_m"] = float(op["balcony_depth_m"])
+        if op.get("railing_type") is not None:
+            rt = str(op["railing_type"])
+            ext_cfg["railing_type"] = rt
+            mapped_style = {"glass": "tempered_glass", "iron-bars": "iron_baluster", "wood-slats": "wood_slat"}.get(rt, "tempered_glass")
+            for rl in spec.get("railings") or []:
+                rl["style"] = mapped_style
+    elif k == "set_roof_type":
+        ext_cfg = spec.setdefault("exterior_config", {})
+        rt = str(op["roof_type"])
+        ext_cfg["roof_type"] = rt
+        if op.get("roof_slope_deg") is not None:
+            ext_cfg["roof_slope_deg"] = float(op["roof_slope_deg"])
+        rt_l = rt.lower()
+        pal_style = "hip_japanese" if "nhật" in rt_l else ("gable_thai" if ("thái" in rt_l or "dốc" in rt_l) else "flat_parapet")
+        spec.setdefault("palette", {})["roof_style"] = pal_style
+    elif k == "set_gate_style":
+        ext_cfg = spec.setdefault("exterior_config", {})
+        ext_cfg["gate_style"] = str(op["gate_style"])
+    elif k == "upsert_tree":
+        ext_cfg = spec.setdefault("exterior_config", {})
+        trees = list(ext_cfg.get("trees") or [])
+        act = str(op.get("action"))
+        if act == "add" and len(trees) < 8:
+            tid = str(op.get("tree_id") or f"tree-{len(trees) + 1}")
+            trees.append({
+                "id": tid,
+                "label": str(op.get("label") or f"Cây sân #{len(trees) + 1}"),
+                "x": float(op.get("x_norm") if op.get("x_norm") is not None else (-0.32 if len(trees) % 2 == 0 else 0.32)),
+                "z": float(op.get("z_norm") if op.get("z_norm") is not None else 0.65),
+                "scale": float(op.get("scale") or 0.95),
+            })
+        elif act == "remove" and trees:
+            tid = op.get("tree_id")
+            trees = [t for t in trees if t.get("id") != tid] if tid else trees[:-1]
+        elif act == "move" and trees:
+            tid = op.get("tree_id") or trees[0].get("id")
+            for t in trees:
+                if t.get("id") == tid:
+                    if op.get("x_norm") is not None:
+                        t["x"] = max(-0.46, min(0.46, float(op["x_norm"])))
+                    if op.get("z_norm") is not None:
+                        t["z"] = max(-0.85, min(0.85, float(op["z_norm"])))
+                    if op.get("scale") is not None:
+                        t["scale"] = float(op["scale"])
+        ext_cfg["trees"] = trees
+        ext_cfg["_trees_user_modified"] = True
+    elif k == "set_exterior_extras":
+        extras = sorted({str(x).strip().lower() for x in (op.get("extras") or []) if str(x).strip()})
+        ext = spec.setdefault("exterior", {})
+        ext["extras"] = extras
+        ext["hasPool"] = "pool" in extras
+        ext_cfg = spec.setdefault("exterior_config", {})
+        ext_cfg["extras"] = extras
+        ai_syn = spec.setdefault("template_3d_context", {}).setdefault("ai_synthesis", {})
+        if isinstance(ai_syn, dict):
+            ai_syn["has_pool"] = "pool" in extras
     return spec
 
 
@@ -544,6 +700,20 @@ def describe_patch(spec: dict, patch: dict) -> list:
             out.append("Đặt thang máy khách xếp chồng các tầng (tìm chỗ trống thật; không vừa thì báo, không đặt bừa)")
         elif k == "provide_reception":
             out.append("Đặt quầy lễ tân trong sảnh tầng 1 (tìm chỗ trống thật)")
+        elif k == "set_part_material":
+            out.append("Đổi vật liệu/màu bộ phận %s%s" % (op.get("part_id"), (" → " + str(op.get("hex"))) if op.get("hex") else ""))
+        elif k == "update_opening_group":
+            out.append("Cập nhật hệ %s" % ("cửa chính" if op.get("group") == "mainDoor" else "cửa sổ"))
+        elif k == "set_balcony_railing":
+            out.append("Cập nhật ban công / lan can")
+        elif k == "set_roof_type":
+            out.append("Đổi kiểu mái: %s" % op.get("roof_type"))
+        elif k == "set_gate_style":
+            out.append("Đổi kiểu cổng & hàng rào: %s" % op.get("gate_style"))
+        elif k == "upsert_tree":
+            out.append("Cập nhật cây xanh cảnh quan (%s)" % op.get("action"))
+        elif k == "set_exterior_extras":
+            out.append("Cập nhật chi tiết ngoại thất (%s)" % (", ".join(op.get("extras") or []) or "mặc định"))
         else:
             out.append("%s %s" % (k, json.dumps({a: b for a, b in op.items() if a != "op"}, ensure_ascii=False)[:160]))
         if len(ops_all) > 1:
@@ -707,3 +877,87 @@ def _commit_locked(project_dir, from_rev, patch, build, backend, ack_warnings, b
         built = engine.build_full_bim_package(project_dir, rev=to_rev, backend=backend, progress_cb=progress_cb, progress_file=progress_file)
         res["build_ok"] = bool((built.get("checks") or {}).get("all_ok"))
     return res
+
+
+def mutate_spec_for_ai_architect(
+    project_dir: str,
+    rev: str,
+    operations: list,
+    *,
+    create_revision: bool = False,
+    ack_warnings: bool = True,
+    rebuild_fast_glb: bool = True,
+    by: str = "",
+) -> dict:
+    """Apply validated operations for `ai_architect` (respecting `flow_locks`), recompute cost + standalone GLB."""
+    from . import aa_glb_standalone, aa_template_3d, engine
+    from .cost_vn import estimate_project_cost
+    from .flow_locks import locked_ops
+    from .qto_engine import compute_project_qto
+    from .spec_schema import apply_spec_patch
+
+    patch = {"operations": list(operations or [])}
+    with project_lock(project_dir):
+        spec, spath = engine.load_spec(project_dir, rev)
+        errs = validate_patch(spec, patch)
+        if errs:
+            raise ValueError("; ".join("#%d %s: %s" % (e["index"] + 1, e["op"], e["error"]) for e in errs))
+        locked = locked_ops(project_dir, patch)
+        if locked:
+            locked_names = [", ".join(x.get("ids") or []) or str(x.get("id") or "") for x in locked]
+            raise ValueError("Phần tử đang bị khóa không cho sửa: " + "; ".join(locked_names))
+        warns = warnings_for(spec, patch)
+        if warns and not ack_warnings:
+            raise ValueError("cần xác nhận cảnh báo trước: " + "; ".join(w["text"] for w in warns))
+
+        changes = describe_patch(spec, patch)
+        if create_revision:
+            to_rev = next_rev(project_dir)
+            diff = engine.patch_and_diff(project_dir, rev, to_rev, patch)
+            target_rev = to_rev
+            updated_spec, target_spath = engine.load_spec(project_dir, target_rev)
+            updated_spec = aa_template_3d.refresh_spec_blueprint_3d(updated_spec)
+            with open(target_spath, "w", encoding="utf-8") as f:
+                json.dump(updated_spec, f, ensure_ascii=False, indent=2)
+        else:
+            target_rev = rev
+            updated_spec = apply_spec_patch(spec, patch)
+            # Re-run deterministic engineering/MEP passes after structural/opening/fixture patch
+            updated_spec = engine.propagate_spec(updated_spec)
+            updated_spec = aa_template_3d.refresh_spec_blueprint_3d(updated_spec)
+            target_spath = spath
+            with open(target_spath, "w", encoding="utf-8") as f:
+                json.dump(updated_spec, f, ensure_ascii=False, indent=2)
+            diff = {"rev": target_rev}
+
+        rdir = os.path.dirname(os.path.abspath(target_spath))
+        qto = compute_project_qto(updated_spec)
+        est = estimate_project_cost(updated_spec, qto)
+        cost_dir = os.path.join(rdir, "cost")
+        os.makedirs(cost_dir, exist_ok=True)
+        with open(os.path.join(cost_dir, "areas.json"), "w", encoding="utf-8") as f:
+            json.dump(qto.get("areas") or {}, f, ensure_ascii=False, indent=2)
+        with open(os.path.join(cost_dir, "estimate.json"), "w", encoding="utf-8") as f:
+            json.dump(est, f, ensure_ascii=False, indent=2)
+
+        glb_info = None
+        if rebuild_fast_glb:
+            aa_dir = os.path.join(rdir, "ai_architect")
+            os.makedirs(aa_dir, exist_ok=True)
+            glb_info = aa_glb_standalone.export_fast_standalone_glb(
+                updated_spec, os.path.join(aa_dir, "building_standalone.glb")
+            )
+        try:
+            from . import aa_blueprint_drawings
+            aa_blueprint_drawings.export_blueprint_technical_drawings(project_dir, target_rev)
+        except Exception:
+            pass
+
+        return {
+            "ok": True,
+            "rev": target_rev,
+            "createdRevision": create_revision,
+            "diffSummary": changes,
+            "diff": diff,
+            "glb": glb_info,
+        }

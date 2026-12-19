@@ -139,7 +139,8 @@ def table(pd: str, rev: str = "") -> dict:
     if rev:
         p = os.path.join(os.path.abspath(pd), "revisions", rev, "cost", "estimate.json")
         try:
-            est = json.load(open(p, encoding="utf-8"))
+            with open(p, encoding="utf-8") as pf:
+                est = json.load(pf)
         except (OSError, ValueError):
             est = None
     book = effective_book(pd)

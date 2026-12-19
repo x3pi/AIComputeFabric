@@ -83,7 +83,7 @@ def step_files(project_dir: str, rev: str, step_id: str) -> dict:
             flow_outs = list(s.get("outputs") or [])
     first = flow["steps"][0]["id"] if flow["steps"] else ""
     inputs, seen = [], set()
-    if step_id == first or (prof.id == "arch" and step_id == "requirements"):
+    if step_id == first or (prof.id == "arch" and step_id == "requirements") or (prof.id == "ai_architect" and step_id == "aa_01_intake"):
         for rel in prof.inputs:
             inputs.append(_group(project_dir, rev, "requires", rel, "Đề bài & ảnh mẫu của bạn" if rel == "inputs" else "Yêu cầu của bạn"))
             seen.add(rel)

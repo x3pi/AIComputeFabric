@@ -1,0 +1,180 @@
+{
+  "schema": "cadfabric.flow_steps.v1",
+  "name": "Luồng AI Architect Studio 10 bước (Phương án B)",
+  "_note": "Luồng tương tác B2C 10 bước: Yêu cầu → Concept Ngoại thất → Khái toán m² → Mặt bằng 2D → 3D/BIM → Nội thất → Kết cấu → MEP → Dự toán BOQ → Hồ sơ.",
+  "budget": {
+    "max_usd": null,
+    "max_model_calls": null,
+    "keep_runs": 100
+  },
+  "budget_help": {
+    "max_usd": "Trần USD mỗi lần chạy. null = không giới hạn.",
+    "max_model_calls": "Trần số lần gọi AI mỗi lần chạy. null = không giới hạn.",
+    "keep_runs": "Giữ bao nhiêu lần chạy gần nhất trong <rev>/flow/runs."
+  },
+  "param_labels": {
+    "samples": "Số mẫu render (Cycles)",
+    "min_free_ram_gb": "RAM trống tối thiểu (GB) trước khi mở Blender",
+    "tier_id": "Gói hoàn thiện (saving | standard | premium)",
+    "auto_fit": "Tự co giãn theo ngân sách mục tiêu",
+    "fast_glb": "Xuất GLB phân lớp tức thì",
+    "standalone_mode": "Chế độ khối công trình độc lập (không nhà 2 bên)"
+  },
+  "param_choices": {
+    "tier_id": {
+      "saving": "Tiết kiệm",
+      "standard": "Tiêu chuẩn",
+      "premium": "Cao cấp"
+    }
+  },
+  "steps": [
+    {
+      "id": "aa_01_intake",
+      "name_vi": "01. Yêu cầu (Đề bài, khu đất, số tầng, công năng, ngân sách)",
+      "short_vi": "01. Yêu cầu",
+      "role": "KTS_CT",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "design_spec.json",
+        "reports/requirement_matrix.json"
+      ],
+      "params": {}
+    },
+    {
+      "id": "aa_02_exterior_concept",
+      "name_vi": "02. Concept Ngoại thất (GLB độc lập phân lớp & 9 bộ phận mặt tiền)",
+      "short_vi": "02. Concept Ngoại thất",
+      "role": "AVZ",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "ai_architect/building_standalone.glb",
+        "ai_architect/exterior_manifest.json"
+      ],
+      "params": {
+        "samples": 48,
+        "min_free_ram_gb": 6,
+        "fast_glb": true,
+        "standalone_mode": true
+      }
+    },
+    {
+      "id": "aa_03_quick_budget",
+      "name_vi": "03. Khái toán m² (Mode 1 & Auto-fit theo ngân sách mục tiêu)",
+      "short_vi": "03. Khái toán m²",
+      "role": "QS",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "cost/quick_estimate.json"
+      ],
+      "params": {
+        "tier_id": "standard",
+        "auto_fit": false
+      }
+    },
+    {
+      "id": "aa_04_floorplan_freeze",
+      "name_vi": "04. Mặt bằng 2D (Đồng bộ 2 chiều SVG ↔ Spec & Cổng A1–A6)",
+      "short_vi": "04. Mặt bằng 2D",
+      "role": "KTS_CT",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "build/check_report.json",
+        "build/codecheck.json"
+      ],
+      "params": {}
+    },
+    {
+      "id": "aa_05_bim_parametric",
+      "name_vi": "05. 3D / BIM (10 tham số hình học, IFC4 & GLB phân tầng)",
+      "short_vi": "05. 3D / BIM",
+      "role": "CF",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "build/design.ifc",
+        "build/element_map.json",
+        "ai_architect/building_standalone.glb"
+      ],
+      "params": {
+        "fast_glb": true
+      }
+    },
+    {
+      "id": "aa_06_interior_studio",
+      "name_vi": "06. Nội thất (Pin 2D tương tác & Render phòng ArchViz)",
+      "short_vi": "06. Nội thất",
+      "role": "AVZ",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "archviz/scene/scene_manifest.json"
+      ],
+      "params": {
+        "samples": 48,
+        "min_free_ram_gb": 6
+      }
+    },
+    {
+      "id": "aa_07_structure_sync",
+      "name_vi": "07. Kết cấu (Móng/cột/dầm/sàn, mác BT/thép & Cổng A8 TCVN)",
+      "short_vi": "07. Kết cấu",
+      "role": "KCS",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "build/structure_check.json"
+      ],
+      "params": {}
+    },
+    {
+      "id": "aa_08_mep_coord",
+      "name_vi": "08. MEP (6 hệ thống kỹ thuật, Clash Detection 3D & Auto-resolve)",
+      "short_vi": "08. MEP",
+      "role": "BIM_C",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "build/clash_report.json",
+        "build/clash_report.csv",
+        "build/clash.bcf"
+      ],
+      "params": {}
+    },
+    {
+      "id": "aa_09_boq_cost",
+      "name_vi": "09. Dự toán BOQ (Mode 2 WBS, Scope Ledger, Null != 0 & Excel)",
+      "short_vi": "09. Dự toán BOQ",
+      "role": "QS",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "cost/estimate.json",
+        "cost/boq.xlsx",
+        "cost/qto.csv",
+        "cost/estimate.pdf"
+      ],
+      "params": {}
+    },
+    {
+      "id": "aa_10_handover",
+      "name_vi": "10. Hồ sơ (Bản vẽ A3/DXF, ISO 19650 Approvals & ZIP bàn giao)",
+      "short_vi": "10. Hồ sơ",
+      "role": "CF",
+      "enabled": true,
+      "pause_before": false,
+      "outputs": [
+        "drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf",
+        "documents/ho_so_xin_phep/INDEX.md",
+        "decisions.json",
+        "build/stage_scorecard.json",
+        "@package_zip"
+      ],
+      "params": {}
+    }
+  ],
+  "ai_note": "Mỗi bước nối trực tiếp tới engine xác định và cổng kiểm chuẩn của CadFabric."
+}

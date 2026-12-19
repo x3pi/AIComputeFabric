@@ -49,6 +49,7 @@ _ARCH_GET_DIRECT = {
     "/api/arch/step_files": web_arch.step_files,
     "/api/arch/renders": web_arch.renders_state,
     "/api/arch/data_needs": web_arch.data_needs_state,
+    "/api/arch/check_actions": web_arch.check_actions_state,
     "/api/pipelines": web_arch.pipelines_state,
 }
 
@@ -85,6 +86,7 @@ _ARCH_LOCAL_POST = {
     "/api/arch/studio/run": web_arch.studio_run,
     "/api/arch/build": web_arch.build_action,
     "/api/arch/render": web_arch.render_action,
+    "/api/arch/waivers": web_arch.waiver_set,
 }
 
 ARCH_LOCAL_POST_PATHS = tuple(_ARCH_LOCAL_POST.keys())

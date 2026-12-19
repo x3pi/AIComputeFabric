@@ -39,8 +39,22 @@ def _ceil10(v: float) -> int:
     return int(math.ceil(float(v) / 10.0) * 10)
 
 
-def concrete_rb_mpa(n_floors: int, S: dict = None) -> tuple:
-    S = S or _S()
+def _user_struct_override(spec: dict = None) -> dict:
+    ov = (spec or {}).get("engineering_overrides")
+    st = ov.get("structure") if isinstance(ov, dict) else None
+    return st if isinstance(st, dict) else {}
+
+
+def concrete_rb_mpa(n_floors: int, S: dict = None, spec: dict = None) -> tuple:
+    ov = _user_struct_override(spec)
+    cg = str(ov.get("concrete_grade") or "").strip().upper()
+    if cg == "M200":
+        return "B15 (M200)", 8.5
+    if cg == "M250":
+        return "B20 (M250)", 11.5
+    if cg == "M300":
+        return "B22.5 (M300)", 13.0
+    S = S or _S(spec)
     for max_f, grade, rb in S["concrete_by_max_floors"]:
         if n_floors <= max_f:
             return grade, float(rb)
@@ -111,7 +125,7 @@ def column_demands(spec: dict) -> dict:
     if not n:
         return {}
     S = _S(spec)
-    grade, rb = concrete_rb_mpa(n, S)
+    grade, rb = concrete_rb_mpa(n, S, spec=spec)
     q_floor = _q_floor(S, floor_use(spec))
     cols = spec.get("columns") or []
     by_storey = {}
@@ -230,7 +244,7 @@ def presize_structure(spec: dict) -> dict:
     n = len(occ)
     if not n or not spec.get("columns"):
         return spec
-    grade, rb = concrete_rb_mpa(n, _S(spec))
+    grade, rb = concrete_rb_mpa(n, _S(spec), spec=spec)
     use = floor_use(spec)
     sid_idx = {st["id"]: i for i, st in enumerate(occ)}
     from .coordination import setback_columns_behind_openings
@@ -352,8 +366,10 @@ def _size_foundations(spec, occ, dem, use, log_fdn):
     pads_clash = any(_overlaps((a[0] - hc, a[1] - hc, a[0] + a[2] + hc, a[1] + a[3] + hc),
                                (b[0] - hc, b[1] - hc, b[0] + b[2] + hc, b[1] + b[3] + hc), tol=0.0)
                      for i, a in enumerate(pads) for b in pads[i + 1:])
+    ov = _user_struct_override(spec)
+    fd_override = str(ov.get("foundation_type") or "").strip().lower()
     tall = n >= int(S["piles_from_storeys"])
-    use_piles = tall or pads_clash or any(p[2] > int(S["pad_max_mm"]) for p in pads)
+    use_piles = (fd_override == "coc") or (fd_override not in ("don", "bang") and (tall or pads_clash or any(p[2] > int(S["pad_max_mm"]) for p in pads)))
     pile_key = "bored_D500" if n >= int(S["bored_piles_from_storeys"]) else "pressed_250"
     pt = S["pile_types"][pile_key]
     for (f, col, n_base), pad in zip(todo, pads):
@@ -367,6 +383,13 @@ def _size_foundations(spec, occ, dem, use, log_fdn):
             f["foundation_type"] = "pile_cap"
             f["piles"] = {"type": pile_key, "label": pt["label"], "count": n_p, "size_mm": pt["size_mm"],
                           "assumed_working_load_kN": pt["working_load_kN"], "status": "REQUIRES_GEOTECH_AND_PILE_TEST"}
+            f["rect_mm"] = _place(col, fw, fd)
+        elif fd_override == "bang":
+            fw = max(900, pad[2])
+            fd = max(1200, int(round(pad[2] * 1.35)))
+            fh = max(550, _ceil50(fw / 2.5))
+            f["foundation_type"] = "strip"
+            f.pop("piles", None)
             f["rect_mm"] = _place(col, fw, fd)
         else:
             fw = fd = pad[2]
@@ -383,6 +406,7 @@ def _size_foundations(spec, occ, dem, use, log_fdn):
 
 def _report(spec, use, grade, rb, log_cols, log_beams, log_slabs, log_fdn, issues):
     S = _S(spec)
+    ov = _user_struct_override(spec)
     return {
         "method": f"Sơ bộ kết cấu theo tải (A = k·N/Rb; dầm h ≥ L/{S['beam_span_ratio']:g}; sàn t ≥ L/{S['slab_span_ratio']:g}) — giả định khái niệm, KS kết cấu phải tính lại",
         "assumptions": {
@@ -390,7 +414,9 @@ def _report(spec, use, grade, rb, log_cols, log_beams, log_slabs, log_fdn, issue
             "q_floor_kN_m2": _q_floor(S, use), "q_roof_kN_m2": S["q_roof_kN_m2"],
             "load_note": ("tải sàn kho là GIẢ ĐỊNH — tải hàng hóa thật do chủ đầu tư/KS kết cấu cung cấp" if use == "warehouse"
                           else ("không nhận ra loại công trình từ tên/kiểu — đang dùng mặc định nhà ở" if not floor_use_matched(spec) else "")),
-            "concrete": grade, "Rb_MPa": rb, "k": S["k_by_position"],
+            "concrete": grade, "Rb_MPa": rb, "steel_grade": str(ov.get("steel_grade") or "CB400-V"),
+            "foundation_override": str(ov.get("foundation_type") or ""),
+            "k": S["k_by_position"],
             "soil_allowable_kPa": S["soil_allowable_kPa"], "pile_types": S["pile_types"],
             "rules_source": "engineering_presize_vn.json",
             "status": "ASSUMED — cần hồ sơ địa chất, mô hình kết cấu & thẩm tra",
@@ -406,6 +432,19 @@ def _report(spec, use, grade, rb, log_cols, log_beams, log_slabs, log_fdn, issue
 def verify_structural_presize(spec: dict) -> dict:
     """Gate A8: independently re-derive column demand and check capacity, beam depth and placement."""
     errs = []
+    occ = _occupied_storeys(spec)
+    n_floors = len(occ)
+    ov = _user_struct_override(spec)
+    fd_ov = str(ov.get("foundation_type") or "").strip().lower()
+    cg_ov = str(ov.get("concrete_grade") or "").strip().upper()
+    if fd_ov == "don" and n_floors >= 3:
+        errs.append(f"Móng đơn không an toàn cho công trình {n_floors} tầng (tải trọng lớn / nguy cơ lún lệch theo TCVN 9362); khuyến nghị chuyển sang Móng băng hoặc Móng cọc.")
+    max_span = max(
+        [math.hypot(b["end_mm"][0] - b["start_mm"][0], b["end_mm"][1] - b["start_mm"][1]) for b in (spec.get("beams") or [])]
+        + [0.0]
+    )
+    if cg_ov == "M200" and (n_floors >= 3 or max_span >= 5500):
+        errs.append(f"Bê tông M200 (B15) thấp hơn mức tối thiểu TCVN 5574:2018 (≥ M250/B20) cho nhà {n_floors} tầng hoặc nhịp {max_span/1000:.1f}m.")
     dem = column_demands(spec)
     for c in spec.get("columns") or []:
         if c.get("status", ASSUMED) not in (ASSUMED,):

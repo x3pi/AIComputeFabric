@@ -151,7 +151,7 @@ function bindGuestBox(){const box=$("gbox");if(!box)return;
 const isGuest=()=>ROLE==="guest";
 // ---------------------------------------------------------------- plan view: see the design as it WILL be (basket applied), pick and drag to move
 let PV={key:"",box:null};const NS="http://www.w3.org/2000/svg",SNAP=50;
-function setVM(m){VM=m;document.querySelectorAll("#vmode button").forEach(b=>b.classList.toggle("on",b.dataset.m===m));$("plan").style.display=m==="plan"?"block":"none";$("view").style.visibility=m==="plan"?"hidden":"visible";$("vbar").style.display=m==="plan"?"none":"flex";$("vsec").style.display=m==="plan"?"none":"flex";$("vnote").style.display=m==="plan"?"none":"block";if(m==="plan"&&H3&&H3.setPreview){H3.setPreview(null);H3.setSnapGuides&&H3.setSnapGuides(null)}drawPlan();syncFtool();if(PLACER.active)refreshPlacement()}
+function setVM(m){VM=m;document.querySelectorAll("#vmode button").forEach(b=>b.classList.toggle("on",b.dataset.m===m));$("plan").style.display=m==="plan"?"block":"none";$("view").style.visibility=m==="plan"?"hidden":"visible";$("vbar").style.display=m==="plan"?"none":"flex";$("vsec").style.display=m==="plan"?"none":"flex";$("vnote").style.display=m==="plan"?"none":"block";if(m==="plan"&&H3&&H3.setPreview){H3.setPreview(null);H3.setSnapGuides&&H3.setSnapGuides(null)}if(m==="3d"&&H3&&SEL)quiet(()=>H3.selectPart(SEL.id,true));drawPlan();syncFtool();if(PLACER.active)refreshPlacement()}
 document.querySelectorAll("#vmode button").forEach(b=>b.onclick=()=>setVM(b.dataset.m));
 function pendingIds(){const ids=new Set();for(const it of BK.items||[])for(const op of it.ops||[])if(op.target_id)ids.add(op.target_id);return ids}
 function hlPlan(id,on){const e=document.querySelector('#plan .fx[data-id="'+CSS.escape(id)+'"]');if(e)e.classList.toggle('hl',!!on)}
@@ -181,18 +181,21 @@ function drawPlan(){if(VM!=="plan"||!S)return;const st=S.storeys[Math.min(tab,S.
  svg.onpointerup=()=>{setTimeout(()=>{pan=null},0)};
  svg.onclick=()=>{if(pan&&pan.moved)return;if(SEL){SEL=null;if(H3)quiet(()=>H3.selectPart(null));render()}};
  host.innerHTML="";host.appendChild(svg);host.insertAdjacentHTML("beforeend",'<div class="hint">Kéo món để dời (mượt 1 cm · tự hút tường/cạnh, Alt tắt hút) · lăn chuột phóng to, kéo nền di chuyển · viền cam đứt nét = chưa chốt <button id="pfit" style="padding:1px 8px;font-size:12px">Vừa khung</button></div>');$("pfit").onclick=()=>{PV.box=null;drawPlan()};if(typeof PLACER!=="undefined"&&PLACER.active&&PLACER.lastPose)updatePlanGhost(PLACER.lastPose)}
-function bindDrag(g,f,svg,X,Y){let sx,sy,drag=false,moved=false,lab=null;
- const toMm=e=>{const r=svg.getBoundingClientRect(),vb=svg.viewBox.baseVal,k=Math.min(r.width/vb.width,r.height/vb.height);return[e.clientX/k,e.clientY/k]};
- const drawSnapLines=guides=>{svg.querySelectorAll(".drag-sg").forEach(e=>e.remove());for(const gl of guides||[]){const ln=document.createElementNS(NS,"line");ln.setAttribute("class","snap-g drag-sg");ln.setAttribute("x1",X(gl.x1));ln.setAttribute("y1",Y(gl.y1));ln.setAttribute("x2",X(gl.x2));ln.setAttribute("y2",Y(gl.y2));ln.setAttribute("stroke",gl.color||"#10b981");svg.appendChild(ln)}};
- g.onpointerdown=e=>{e.stopPropagation();SEL={id:f.id};if(H3)quiet(()=>H3.selectPart(f.id,false));const[a,b]=toMm(e);sx=a;sy=b;drag=editable();moved=false;try{g.setPointerCapture(e.pointerId)}catch(x){}
-  document.querySelectorAll("#plan .fx.sel").forEach(x=>x.classList.remove("sel"));g.classList.add("sel");$("sel").innerHTML=MT=="edit"?selCompactHtml():"";bindSel()};
- g.onpointermove=e=>{if(!drag)return;const[a,b]=toMm(e);const rawDx=a-sx,rawDy=sy-b;if(!moved&&Math.hypot(rawDx,rawDy)<30)return;moved=true;
-  const r=resolveLiveMove(f.id,rawDx,rawDy,0,{alt:!!e.altKey});const dx=r.dx,dy=r.dy;
+function bindDrag(g,f,svg,X,Y){let sx,sy,drag=false,moved=false,lab=null,planRaf=0,lastX=0,lastY=0,lastAlt=false,cachedK=1,lastSnapSig="";
+ const refreshK=()=>{const r=svg.getBoundingClientRect(),vb=svg.viewBox.baseVal;cachedK=Math.min(r.width/vb.width,r.height/vb.height)||1};
+ const toMm=(cx,cy)=>[cx/cachedK,cy/cachedK];
+ const drawSnapLines=guides=>{const list=guides||[];const sig=list.map(gl=>`${Math.round(gl.x1)},${Math.round(gl.y1)},${Math.round(gl.x2)},${Math.round(gl.y2)},${gl.color||""}`).join(";");if(sig===lastSnapSig)return;lastSnapSig=sig;svg.querySelectorAll(".drag-sg").forEach(e=>e.remove());for(const gl of list){const ln=document.createElementNS(NS,"line");ln.setAttribute("class","snap-g drag-sg");ln.setAttribute("x1",X(gl.x1));ln.setAttribute("y1",Y(gl.y1));ln.setAttribute("x2",X(gl.x2));ln.setAttribute("y2",Y(gl.y2));ln.setAttribute("stroke",gl.color||"#10b981");svg.appendChild(ln)}};
+ const flushPlanDrag=()=>{planRaf=0;if(!drag)return;const[a,b]=toMm(lastX,lastY);const rawDx=a-sx,rawDy=sy-b;if(!moved&&Math.hypot(rawDx,rawDy)<30)return;moved=true;
+  const r=resolveLiveMove(f.id,rawDx,rawDy,0,{alt:lastAlt});const dx=r.dx,dy=r.dy;
   g.classList.add("drag");g.setAttribute("transform",`translate(${dx} ${-dy})`);drawSnapLines(r._guides);
   if(!lab){lab=document.createElementNS(NS,"text");lab.setAttribute("class","dd");svg.appendChild(lab)}lab.setAttribute("x",X(f.cx+dx)+f.w/2+60);lab.setAttribute("y",Y(f.cy+dy)-f.d/2-60);lab.textContent=(dx?Math.abs(Math.round(dx)/10)+" cm "+(dx>0?"đông":"tây"):"")+(dx&&dy?", ":"")+(dy?Math.abs(Math.round(dy)/10)+" cm "+(dy>0?"bắc":"nam"):"");g._d=[dx,dy]};
- g.onpointerup=e=>{if(!drag)return;drag=false;if(lab){lab.remove();lab=null}drawSnapLines([]);g.classList.remove("drag");if(!moved){SEL={id:f.id};MT="detail";render();return}const[dx,dy]=g._d||[0,0];
+ g.onpointerdown=e=>{e.stopPropagation();SEL={id:f.id};if(H3&&VM!=="plan")quiet(()=>H3.selectPart(f.id,false));refreshK();const[a,b]=toMm(e.clientX,e.clientY);sx=a;sy=b;drag=editable();moved=false;try{g.setPointerCapture(e.pointerId)}catch(x){}
+  document.querySelectorAll("#plan .fx.sel").forEach(x=>x.classList.remove("sel"));g.classList.add("sel");$("sel").innerHTML=MT=="edit"?selCompactHtml():"";bindSel()};
+ g.onpointermove=e=>{if(!drag)return;lastX=e.clientX;lastY=e.clientY;lastAlt=!!e.altKey;if(!planRaf)planRaf=requestAnimationFrame(flushPlanDrag)};
+ g.onpointerup=e=>{if(!drag)return;if(planRaf){cancelAnimationFrame(planRaf);flushPlanDrag()}drag=false;if(lab){lab.remove();lab=null}drawSnapLines([]);g.classList.remove("drag");if(!moved){SEL={id:f.id};MT="detail";render();return}const[dx,dy]=g._d||[0,0];
   if(!dx&&!dy){g.removeAttribute("transform");render();return}const it=findAny(f.id);const name=it?it.it.name:f.name;
   quickApply({kind:"move",target_id:f.id,dx_mm:dx,dy_mm:dy,pos_mm:[f.cx+dx,f.cy+dy],snap:false},"Dời: "+shortName(name),"Đã dời: ",f.id)};
+ g.onpointercancel=()=>{if(planRaf){cancelAnimationFrame(planRaf);planRaf=0}drag=false;if(lab){lab.remove();lab=null}drawSnapLines([]);g.classList.remove("drag");g.removeAttribute("transform")};
  g.onclick=e=>{e.stopPropagation()}}
 const whoName=()=>{const e=$("who");return e?e.value.trim():""};
 function roleSetup(){if(ROLE==="staff"&&!$("pipenav").innerHTML)$("pipenav").innerHTML='<a class="pbk" href="/studio'+location.search+'" target="_top" title="Về trang Đường ống (Studio)">← Đường ống</a><a class="pbk home" href="/'+location.search.replace(/[&?]embed=1/,"")+'" target="_top" title="Về trang chủ (khung chat)">🏠 Home</a><span class="pcr">Đường ống › <b>Chỉnh sửa</b> (bước do người làm)</span>';
@@ -271,7 +274,7 @@ async function draw3d(){const host=$("view");if(!S)return;
  tempHiddenIds.clear();
  const r=await fetch("/api/arch/glb?rev="+S.rev);if(!r.ok){$("vnote").textContent="Chưa có mô hình 3D của bản này (chạy bước Dựng BIM).";return}
  const buf=await r.arrayBuffer();const V=await import("/static/viewer3d.js");
- H3=await V.showGlb(host,buf,{unitScale:1,hideSelHud:true,labelFor:partLabelOf,onTempHide:tempHidePart,onSelect:(id,meta)=>pick3d(id,meta),batch:!/[?&]nobatch\b/.test(location.search)});H3._rev=S.rev;H3.setPickGate&&H3.setPickGate(()=>!!PLACER.active);H3.setMoveMode&&H3.setMoveMode({snap_mm:10,canMove:id=>{if(!editable()||PLACER.active)return false;const f=findAny(id);if(!f)return false;return f.kind==="fixture"||(f.kind==="opening"&&TOOLS&&TOOLS.canSlideOpening(f.it))},getGroupIds:id=>(MULTI.size>=2&&MULTI.has(id))?[...MULTI]:null,resolveMove:resolveLiveMove,onMove:quickMove,onRotate:rotateBy,onLive});startTool();
+ H3=await V.showGlb(host,buf,{unitScale:1,hideSelHud:true,labelFor:partLabelOf,onTempHide:tempHidePart,onSelect:(id,meta)=>pick3d(id,meta),batch:!/[?&]nobatch\b/.test(location.search)});H3._rev=S.rev;H3.setPickGate&&H3.setPickGate(()=>!!PLACER.active);H3.setMoveMode&&H3.setMoveMode({snap_mm:1,canMove:id=>{if(!editable()||PLACER.active)return false;const f=findAny(id);if(!f)return false;return f.kind==="fixture"||(f.kind==="opening"&&TOOLS&&TOOLS.canSlideOpening(f.it))},getGroupIds:id=>(MULTI.size>=2&&MULTI.has(id))?[...MULTI]:null,resolveMove:resolveLiveMove,onMove:quickMove,onRotate:rotateBy,onLive});startTool();
  $("vbar").innerHTML=`<button data-f="" class="on">Tất cả tầng</button>`+S.storeys.map(s=>`<button data-f="${esc(s.id)}">${esc(s.id)}</button>`).join("")+`<span class="sep"></span><button id="vtop" title="Nhìn thẳng từ trên xuống">Trên xuống</button><button id="vortho" title="Bật/tắt chiếu trực giao (không phối cảnh)">Trực giao</button><button id="vmeas" title="Đo khoảng cách 2 điểm trong 3D">📏 Đo</button><button id="vx" title="Làm mờ tường/sàn để nhìn xuyên vào bên trong">X-quang</button><button id="vunhide" hidden title="Hiện lại các vật đang tạm ẩn (Shift+H)">👁 Hiện lại</button><button id="vr">Góc nhìn gốc</button><span class="sep"></span><button id="vundo" title="Hoàn tác (Ctrl+Z)">↶</button><button id="vredo" title="Làm lại (Ctrl+Y)">↷</button>`;
  $("vbar").querySelectorAll("button[data-f]").forEach(b=>b.onclick=()=>{FLOOR=b.dataset.f;syncVbar();floors3d();if(FLOOR){const i=S.storeys.findIndex(s=>s.id==FLOOR);if(i>=0&&MT=="edit"){tab=i;render()}}if(PLACER.active&&FLOOR){PLACER.storeyId=FLOOR;renderPlaceBar();refreshPlacement()}});
  $("vtop").onclick=()=>{H3.setStandardView&&H3.setStandardView("top")};
@@ -348,6 +351,7 @@ function clientSnap(st,bbox,x,y,rotOverride,noSnap,excludeId,itemObj,manualRot){
  const msg=outLot?"Ngoài lô đất (kéo vào trong để lưu được)":(stairHit?"Đang đè lên cầu thang (sẽ cảnh báo)":(clashName?"Đang chồng lên "+clashName+" (sẽ cảnh báo)":(snapped?"Hút sát tường, quay lưng vào tường":"")));
  return{x:px,y:py,z,floorZ,rot,snapped,aligned,guides,zone,state,msg,w:w0,d:d0,h:h0}}
  function applyPartColors3d(extra){if(!H3||!H3.setPartColors)return;const cmap={};if(S)for(const st of S.storeys)for(const r of st.rooms)for(const it of r.items)if(it.finish_hex)cmap[it.id]=it.finish_hex;if(extra)Object.assign(cmap,extra);H3.setPartColors(cmap)}
+let lastVnote="";function setVnote(t){if(t!==lastVnote&&$("vnote")){lastVnote=t;$("vnote").textContent=t}}
 function applyBasket3d(){removedIds=new Set();for(const it of BK.items||[])for(const op of it.ops||[])if(op.op=="remove_element")removedIds.add(op.target_id);
  const off={},gh=[],colMap={};if(S)for(const st of S.storeys){
   for(const op of st.openings||[]){const d=TOOLS&&TOOLS.openingOffsetDelta(op);if(d)off[op.id]=d}
@@ -357,7 +361,7 @@ function applyBasket3d(){removedIds=new Set();for(const it of BK.items||[])for(c
    if(!useGhost&&((it.base_pos_mm&&it.pos_mm)||it.base_rot_deg!==undefined||it.base_z_mm!==undefined))off[it.id]={dz:it.base_z_mm!==undefined?(it.pos_mm[2]||0)-it.base_z_mm:0,dx:it.base_pos_mm?it.pos_mm[0]-it.base_pos_mm[0]:0,dy:it.base_pos_mm?it.pos_mm[1]-it.base_pos_mm[1]:0,drot:it.base_rot_deg!==undefined?((it.rot_deg||0)-it.base_rot_deg):0};
    if(useGhost){const bb=it.bbox_mm||((S.catalog||[]).find(c=>c.sku===it.sku)||{}).bbox_mm||[600,600,600];
     gh.push({parts:shapeOf(it.sku),glb_url:gUrl,id:it.id,replaceBim:!it.added,x:it.pos_mm[0],y:it.pos_mm[1],z:it.pos_mm[2]||0,w:bb[0],d:bb[1],h:bb[2],rot:it.rot_deg||0,color:it.finish_hex||""})}}}
- GH_BASE=gh;if(H3){if(H3.setGhosts)H3.setGhosts(gh);if(H3.setPartOffsets)H3.setPartOffsets(off);if(H3.setPartColors)H3.setPartColors(colMap);syncMulti3d();floors3d();$("vnote").textContent=editable()?"Chuột phải / Alt+bấm chọn vật khuất · Tab chuyển lớp · H ẩn tạm · Kéo món để dời · R xoay · ✔ Chốt phiên bản mới.":"Bấm vào một món hoặc cửa trong mô hình 3D để xem (Chuột phải / Alt+bấm để chọn vật khuất)."}}
+ GH_BASE=gh;if(H3){if(H3.setGhosts)H3.setGhosts(gh);if(H3.setPartOffsets)H3.setPartOffsets(off);if(H3.setPartColors)H3.setPartColors(colMap);syncMulti3d();floors3d();setVnote(editable()?"Chuột phải / Alt+bấm chọn vật khuất · Tab chuyển lớp · H ẩn tạm · Kéo món để dời · R xoay · ✔ Chốt phiên bản mới.":"Bấm vào một món hoặc cửa trong mô hình 3D để xem (Chuột phải / Alt+bấm để chọn vật khuất).")}}
 async function quickApply(body,label,done,selId,fromRedo){APPLYING++;STATE_GEN++;try{body.quick=true;if(SAVING){note("⏳ Đang lưu bản mới — thao tác của bạn sẽ được áp dụng ngay sau đó…",0);for(let k=0;k<400&&SAVING;k++)await new Promise(r=>setTimeout(r,300));if(SAVING){note("Lưu quá lâu, thử lại sau.",1);return false}if(body.pos_mm&&body.kind==="move"&&body.target_id){const f=findAny(body.target_id);if(f&&f.it.pos_mm&&body.dx_mm!=null){body.pos_mm=[f.it.pos_mm[0]+body.dx_mm,f.it.pos_mm[1]+(body.dy_mm||0)]}}}body.rev=S.rev;
  const r=await api("/api/arch/furnish/propose",body),d=r.d||{},pv=d.preview||{};
  const why=(d&&d.error)||(pv.errors||[]).map(e=>e.error).join("; ")||(d&&d.errors||[]).join("; ");
@@ -396,18 +400,18 @@ function bindMultiBar(){const c=$("mclear");if(c)c.onclick=()=>{MULTI.clear();sy
  if($("malx"))$("malx").onclick=()=>alignMulti("x");if($("maly"))$("maly").onclick=()=>alignMulti("y");
  if($("mcopy"))$("mcopy").onclick=()=>copyMulti();if($("mpaste"))$("mpaste").onclick=()=>pasteMulti()}
 function resolveLiveMove(id,rawDx,rawDy,rawDz,info){
- const f=findAny(id);if(!f)return{dx:Math.round(rawDx/10)*10,dy:Math.round(rawDy/10)*10,dz:Math.round((rawDz||0)/10)*10,drot:(info&&info.rotDelta)||0,_guides:[]};
+ const f=findAny(id);if(!f)return{dx:Math.round(rawDx),dy:Math.round(rawDy),dz:Math.round(rawDz||0),drot:(info&&info.rotDelta)||0,_guides:[]};
  if(f.kind==="opening"&&TOOLS&&TOOLS.canSlideOpening(f.it)){
   const r=TOOLS.resolveOpeningSlide(f.it,rawDx,rawDy,Number(f.st&&f.st.elevation_mm)||0,!(info&&info.alt));
   if(VM==="3d"&&H3&&H3.setSnapGuides)H3.setSnapGuides(r.guides);
-  if($("vnote"))$("vnote").textContent=`Dịch cửa dọc tường · cách đầu tường ${Math.round(r.newOffset/10)} cm (đầu kia ${Math.round(r.distEnd/10)} cm) · Alt tắt hút · Esc huỷ`;
+  setVnote(`Dịch cửa dọc tường · cách đầu tường ${Math.round(r.newOffset/10)} cm (đầu kia ${Math.round(r.distEnd/10)} cm) · Alt tắt hút · Esc huỷ`);
   return{dx:r.dx,dy:r.dy,dz:0,drot:0,newOffset:r.newOffset,_guides:r.guides}}
- if(!f.it.pos_mm)return{dx:Math.round(rawDx/10)*10,dy:Math.round(rawDy/10)*10,dz:Math.round((rawDz||0)/10)*10,drot:(info&&info.rotDelta)||0,_guides:[]};
+ if(!f.it.pos_mm)return{dx:Math.round(rawDx),dy:Math.round(rawDy),dz:Math.round(rawDz||0),drot:(info&&info.rotDelta)||0,_guides:[]};
  const tx=f.it.pos_mm[0]+rawDx,ty=f.it.pos_mm[1]+rawDy,rotDeg=normRot((f.it.rot_deg||0)+((info&&info.rotDelta)||0));
  const b=f.it.bbox_mm||((S.catalog||[]).find(c=>c.sku===f.it.sku)||{}).bbox_mm||[600,600,600];
  const w0=Number(b[0])||600,d0=Number(b[1])||600,rad=rotDeg*Math.PI/180;
  const mw=(Math.abs(Math.cos(rad))*w0+Math.abs(Math.sin(rad))*d0)/2,md=(Math.abs(Math.sin(rad))*w0+Math.abs(Math.cos(rad))*d0)/2;
- let px=Math.round(tx/10)*10,py=Math.round(ty/10)*10,guides=[],aligned=[];
+ let px=Math.round(tx),py=Math.round(ty),guides=[],aligned=[];
  const pl=(f.st&&f.st.plan)||{rooms:[],fixtures:[],stairs:[]},rooms=pl.rooms||[];
  const floorZ=Number(f.st&&f.st.elevation_mm)||0,z=f.it.pos_mm[2]!=null?Number(f.it.pos_mm[2]):floorZ;
  let sp=null,spArea=Infinity;
@@ -417,7 +421,7 @@ function resolveLiveMove(id,rawDx,rawDy,rawDz,info){
   if(bestR)zone={space_id:bestR.id,name:bestR.name,inside:false,dist_mm:Math.round(bestD)}}
  if(!(info&&info.alt)&&!(info&&info.gizmo)){
   const sn=(S&&S.snap)||{wall_mm:400,align_mm:150,wall_gap_mm:60};
-  const wallGap=sn.wall_gap_mm??60,wallReach=Math.min(140,sn.wall_mm??400),alignReach=Math.min(120,sn.align_mm??150);
+  const wallGap=sn.wall_gap_mm??60,wallReach=Math.min(85,sn.wall_mm??400),alignReach=Math.min(75,sn.align_mm??150);
   let snapX=false,snapY=false;
   if(sp){
    const [rx,ry,rw,rd]=sp.rect;
@@ -440,8 +444,8 @@ function resolveLiveMove(id,rawDx,rawDy,rawDz,info){
  if(z-floorZ<1000){for(const fx of pl.fixtures||[]){if(fx.id===id||(fx.z||0)-floorZ>=1000)continue;if(Math.abs(px-fx.cx)<mw+fx.w/2-15&&Math.abs(py-fx.cy)<md+fx.d/2-15){clashName=shortName(fx.name||fx.id);break}}}
  if(VM==="3d"&&H3&&H3.setSnapGuides)H3.setSnapGuides(guides);
  const warn=outLot?"Ngoài lô đất (kéo vào trong để lưu được)":(stairHit?"Đang đè lên cầu thang (sẽ cảnh báo)":(clashName?"Đang chồng lên "+clashName+" (sẽ cảnh báo)":""));
- if($("vnote"))$("vnote").textContent=(warn?warn+" · ":"")+(zone?zoneTxt(zone):"")+(aligned.length?" · thẳng hàng "+aligned.map(g=>(g.axis=="x"?"cột":"hàng")+" "+g.on+" với "+g.with).join(", "):"")+" · R xoay · Alt tắt hút · Esc huỷ";
- return{dx:Math.round(px-f.it.pos_mm[0]),dy:Math.round(py-f.it.pos_mm[1]),dz:Math.round((rawDz||0)/10)*10,drot:(info&&info.rotDelta)||0,_guides:guides}}
+ setVnote((warn?warn+" · ":"")+(zone?zoneTxt(zone):"")+(aligned.length?" · thẳng hàng "+aligned.map(g=>(g.axis=="x"?"cột":"hàng")+" "+g.on+" với "+g.with).join(", "):"")+" · R xoay · Alt tắt hút · Esc huỷ");
+ return{dx:Math.round(px-f.it.pos_mm[0]),dy:Math.round(py-f.it.pos_mm[1]),dz:Math.round(rawDz||0),drot:(info&&info.rotDelta)||0,_guides:guides}}
 async function quickMove(id,dx,dy,info){const f=findAny(id),name=shortName(f?f.it.name:id),dz=info&&info.dz||0,drot=(info&&info.drot)||0,exact=!!(info&&info.exact);
  if(f&&f.kind==="opening"&&TOOLS&&TOOLS.canSlideOpening(f.it)){
   const r=TOOLS.resolveOpeningSlide(f.it,dx,dy,Number(f.st&&f.st.elevation_mm)||0,!(info&&info.alt));
@@ -489,7 +493,7 @@ function onLive(id,dx,dy,info){if(info&&info.end){if(H3&&H3.setSnapGuides)H3.set
    const rawZ=Math.round(curZ+dz);
    const tgt=(S&&S.storeys&&S.storeys.length>1)?storeyAtAbsZ(rawZ):f.st;
    const stElev=Number(tgt&&tgt.elevation_mm)||0,maxCm=storeyMaxRelCm(tgt,f.it),relCm=Math.min(maxCm,Math.max(0,Math.round((rawZ-stElev)/10)));
-   if($("vnote"))$("vnote").textContent=(tgt&&f.st&&tgt.id!==f.st.id?"Chuyển sang "+shortSt(tgt)+" · ":"")+"Cao so với sàn: "+relCm+" cm (tối đa "+maxCm+" cm) · thả chuột để áp dụng";
+   setVnote((tgt&&f.st&&tgt.id!==f.st.id?"Chuyển sang "+shortSt(tgt)+" · ":"")+"Cao so với sàn: "+relCm+" cm (tối đa "+maxCm+" cm) · thả chuột để áp dụng");
    return;
   }
   resolveLiveMove(id,dx,dy,0,info)}}

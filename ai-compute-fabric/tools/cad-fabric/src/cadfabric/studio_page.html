@@ -78,10 +78,11 @@ details.needs .ndc{border:1px solid var(--line);border-radius:8px;padding:8px 10
 details.needs .ndc.bad{border-left:4px solid var(--bad)}details.needs .ndc.warn{border-left:4px solid var(--warn)}details.needs .ndc.ok{border-left:4px solid var(--ok)}
 .ndrow{display:flex;gap:8px;align-items:center;margin:3px 0;flex-wrap:wrap}.ndrow>span,.ndrow>b{min-width:230px}.ndrow input{flex:1;min-width:0}
 .ndform{margin-top:6px}.ndform .ok{color:#047857;margin:4px 0}.ndtab{border-collapse:collapse;width:100%;font-size:12px}.ndtab td,.ndtab th{border-bottom:1px solid var(--line);padding:3px 6px;text-align:left}.ndprice{width:130px;text-align:right}input.bad,.is-invalid{border-color:var(--bad) !important;background:#fff2f2 !important}.ndup{margin-top:6px}.ndf{display:inline-block;margin:2px 8px 0 0;padding:1px 8px;border:1px solid var(--line);border-radius:10px;font-size:12px}.ndf a{cursor:pointer;color:var(--bad);margin-left:4px}
-.unit-wrap{position:relative;display:flex;align-items:center;flex:1;min-width:110px}.unit-wrap input{width:100%;padding-right:46px !important}.unit-tag{position:absolute;right:9px;font-size:11.5px;color:var(--mut);pointer-events:none;font-weight:600}.field-hint{font-size:11px;color:var(--mut);margin-left:4px;white-space:nowrap}.field-err{display:none;font-size:11.5px;color:var(--bad);margin-top:2px;flex-basis:100%}.cx-lbl{display:flex;flex-direction:column;gap:2px;font-size:11.5px;color:var(--mut)}:is(input,select,textarea):user-invalid{border-color:var(--bad);background:#fff2f2}:is(input,select,textarea):focus-visible{outline:2px solid var(--info);outline-offset:1px}.visually-hidden{position:absolute;clip-path:inset(50%);overflow:hidden;width:1px;height:1px;margin:-1px;padding:0;border:0;white-space:nowrap}
+.unit-wrap{position:relative;display:flex;align-items:center;flex:1;min-width:110px}.unit-wrap input{width:100% !important;padding-right:52px !important;box-sizing:border-box}.unit-tag{position:absolute;right:9px;font-size:11.5px;color:var(--mut);pointer-events:none;font-weight:600}.field-hint{font-size:11px;color:var(--mut);margin-left:4px;white-space:nowrap}.field-err{display:none;font-size:11.5px;color:var(--bad);margin-top:2px;flex-basis:100%}.cx-lbl{display:flex;flex-direction:column;gap:2px;font-size:11.5px;color:var(--mut)}:is(input,select,textarea):user-invalid{border-color:var(--bad);background:#fff2f2}:is(input,select,textarea):focus-visible{outline:2px solid var(--info);outline-offset:1px}.visually-hidden{position:absolute;clip-path:inset(50%);overflow:hidden;width:1px;height:1px;margin:-1px;padding:0;border:0;white-space:nowrap}
 details.fold{border-top:1px solid var(--line);padding:10px 0}details.fold>summary{cursor:pointer;font-weight:600;list-style:none}details.fold>summary::before{content:"▸ ";color:var(--mut)}details.fold[open]>summary::before{content:"▾ "}
 .frow{display:flex;gap:8px;align-items:center;padding:2px 0}.fname{cursor:pointer;flex:1;min-width:0}.fname:hover{color:var(--accent)}.fsrc{font-size:11px;color:#64748b;white-space:nowrap}.fdl{color:var(--mut);text-decoration:none;font-size:12px}.fdl:hover{color:var(--accent)}
 .step-stage{border-color:var(--acc);box-shadow:0 2px 10px rgba(194,65,12,.08)}.step-hd{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-bottom:8px;border-bottom:1px solid var(--line);margin-bottom:10px}.step-badge{display:inline-block;padding:2px 8px;border-radius:10px;background:var(--soft);color:var(--accent-2);font-size:11.5px;font-weight:700}.step-nav{display:inline-flex;gap:4px}.step-sec{border-top:1px solid var(--line);padding:10px 0;margin-top:8px}.step-sec:first-child{border-top:0;margin-top:0;padding-top:0}.iog video{width:100%;max-width:640px;display:block;margin:6px 0 4px 22px;border-radius:8px;background:var(--soft)}
+.chk-sum{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.chk-card{border:1px solid var(--line);border-left:4px solid var(--mut);border-radius:8px;padding:9px 11px;margin-bottom:8px;background:#fff}.chk-card.sev-error{border-left-color:var(--bad)}.chk-card.sev-warn{border-left-color:#d97706}.chk-card.sev-info{border-left-color:var(--info)}.chk-card.is-waived{border-left-color:#047857;background:#f4fbf7}.chk-card.is-stale{border-left-color:var(--bad);background:#fff8f6}.chk-hd{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.chk-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.chk-wbox{margin-top:8px;padding:8px;border-radius:6px;background:var(--soft);border:1px solid var(--line)}.chk-wnote{width:100%;min-height:46px;margin-top:4px;font-size:12px}
 .iog{margin:6px 0 10px}.igh{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}.igh .y{color:var(--ok)}.igh .o{color:var(--warn)}.igh .n{color:var(--bad)}
 .gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:6px 0 8px 22px}.gi{display:block;cursor:zoom-in;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff;text-decoration:none;color:var(--ink)}.gi img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--soft)}.gi span{display:block;padding:3px 6px;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gi:hover{border-color:var(--accent)}
 .vidv{width:100%;max-height:520px;border-radius:6px;background:var(--soft)}.show .vg{margin:10px 0 4px;font-weight:600}.show .vg .mut{font-weight:400}.show video{width:100%;max-width:640px;display:block;margin:6px 0;border-radius:8px;background:var(--soft)}.show .gal{margin-left:0}
@@ -689,7 +690,7 @@ function cdeStrip(){const I=RUN&&RUN.info_state;if(!I)return"";
   return `<div class="cde" title="Trạng thái thông tin của bản này theo 4 mức của môi trường dữ liệu chung (kiểu ISO 19650): đang làm → chia sẻ (cổng kỹ thuật đạt) → phát hành (đủ chữ ký) → lưu trữ (có bản mới hơn). Suy ra từ tệp, không phải chứng nhận.">`
    +CDE.map(([k,l])=>`<span class="st ${I.state===k?"on "+k:""}">${l}</span>`).join("")+`<span class="why">${esc(I.why||"")}</span></div>`}
 function nodeBadge(s){return (s.enabled!==false&&(s.blocked_by||[]).length?' <span class="bd" title="thiếu đầu vào bắt buộc">⛔</span>':"")+(s.status==="CŨ"?' <span class="bd" title="đầu ra cũ hơn bước trước">⟳</span>':"")}
-const PATH_VI={"@package_zip":"gói hồ sơ bàn giao (.zip)","@studio_round":"biên bản vòng họp bộ môn","renders":"thư mục ảnh nhanh (renders/)"};const pv=p=>PATH_VI[p]||p;
+const PATH_VI={"@package_zip":"gói hồ sơ bàn giao (.zip)","@studio_round":"biên bản vòng họp bộ môn","archviz/renders/final":"Ảnh diễn họa & render (archviz/renders/final)"};const pv=p=>PATH_VI[p]||p;
 const KIND_VI={requires:"Bắt buộc có",uses:"Đọc nếu có",produces:"Phải tạo ra"};
 function ioAlertsHtml(s){const bl=s.blocked_by||[],names=id=>{const x=RUN.steps.find(t=>t.id===id);return x?short(x):id};
   const blk=s.enabled!==false&&bl.length?`<div class="blk"><b>⛔ Chưa chạy được:</b> thiếu ${bl.map(b=>`<code>${esc(b.path)}</code>`).join(", ")}.<br>${bl.map(b=>b.made_by.length?`do bước <b>${esc(b.made_by.map(names).join(", "))}</b> tạo ra`:"cần người cung cấp").filter((v,i,a)=>a.indexOf(v)===i).join("; ")}.<br>`
@@ -978,6 +979,7 @@ function pipeDetail(s,running){if(!s)return"";
    ${ioAlertsHtml(s)}
    ${lr.error?`<div class="err small">${esc(lr.error.slice(0,500))}</div>`:""}
    ${extra}
+   <div class="step-sec" id="stepActions" data-step="${esc(s.id)}" hidden></div>
    <div class="step-sec" id="stepNeeds" hidden><div class="row" style="margin-bottom:6px"><b>✎ Dữ liệu cần cung cấp cho bước này</b> <span class="mut small" id="ndCount"></span></div><div id="needsBox"></div></div>
    ${hasParams?`<div class="step-sec" id="stepParams"><div class="lbl">Tham số đầu vào của bước</div><div class="ps">${paramInputs(s)}</div></div>`:""}
    <div class="step-sec"><div class="lbl">Đầu vào &amp; đầu ra của bước này</div>${ioSummaryHtml(s)}<div id="ioFiles" data-step="${esc(s.id)}"><p class="mut small">Đang đọc đầu vào/đầu ra…</p></div></div>
@@ -1196,11 +1198,68 @@ function bindPipeDetail(s,running){if(!s)return;
     document.querySelectorAll("#pipeDetail [data-from]").forEach(b=>b.onclick=()=>guardRun(b.dataset.from,"from"));
   }
   loadIoFiles(s.id);
+  if(CHECK_STEPS.includes(s.id))loadCheckActions(s.id);
   if(CAP("needs"))loadNeeds();
   if(s.id==="interior"){if(CAP("brief"))loadInputs();if(CAP("options"))loadPipeOptions($("rev").value||RUN.rev)}
   if(s.open_url){fillHuman(s);placeFrame(s);edRender()}
   if(s.id==="studio"&&CAP("rounds"))renderRounds();
   if(s.id==="requirements"&&CAP("requirements"))loadReq()}
+const CHECK_STEPS=["codecheck","coordination","sun","structure","requirements","decisions"];
+const OWNER_LBL={"human+ai":"AI / Người cùng xử lý",human:"Người quyết / sửa",data:"Thiếu dữ liệu đầu vào"};
+async function loadCheckActions(sid){const box=$("stepActions");if(!box||!sid)return;
+  const rev=($("rev")&&$("rev").value)||(RUN&&RUN.rev)||"";if(!rev){box.hidden=true;box.innerHTML="";return}
+  const r=await api("/api/arch/check_actions?step="+encodeURIComponent(sid)+"&rev="+encodeURIComponent(rev));
+  if(!$("stepActions")||$("stepActions").dataset.step!==sid)return;
+  if(!r.ok){box.hidden=false;box.innerHTML=`<div class="err small">${esc(r.d.error||"không tải được hướng xử lý")}</div>`;return}
+  const d=r.d,fs=d.findings||[],c=d.counts||{};
+  if(!d.supported){box.hidden=true;box.innerHTML="";return}
+  box.hidden=false;
+  if(!fs.length){
+    box.innerHTML=d.has_report?'<div class="chk-sum"><span class="chip ok">✓ Không phát hiện lỗi hay cảnh báo mở ở bước này</span></div>'
+      :'<div class="chk-sum"><span class="mut small">Chưa có báo cáo của bước này — bấm “▶ Chạy riêng bước này” ở trên để kiểm tra.</span></div>';
+    return}
+  const cards=fs.map((it,idx)=>{const w=it.waiver,stale=!!(w&&w.stale),waived=!!(w&&!w.stale);
+    const cls=(waived?"is-waived":stale?"is-stale":"")+" sev-"+(it.severity||"warn");
+    const badge=waived?'<span class="chip ok">Đã ghi chú &amp; bỏ qua</span>'
+      :stale?'<span class="chip bad">Ghi chú CŨ (spec đã đổi)</span>'
+      :!it.can_waive?'<span class="chip bad">🔒 Bắt buộc xử lý</span>'
+      :it.severity==="error"?'<span class="chip bad">Cần xử lý</span>':'<span class="chip CŨ">Cảnh báo</span>';
+    const actBtns=(it.actions||[]).map((a,ai)=>`<button class="${a.kind==="ai_fix"?"pri":""}" data-chkact="${idx}:${ai}">${esc(a.label)}</button>`).join("");
+    const waiveCtrl=waived?`<button data-unwaive="${idx}">↩ Hủy ghi chú</button>`
+      :it.can_waive?`<button data-waive-open="${idx}">📝 ${stale?"Xác nhận lại / Ghi chú mới":"Ghi chú &amp; Bỏ qua"}</button>`
+      :`<button disabled title="${esc(it.waive_blocked_reason||"Không được phép bỏ qua")}">🔒 Không được bỏ qua</button>`;
+    const wNote=w?`<div class="small" style="margin-top:6px;color:${stale?"var(--bad)":"#065f46"}"><b>${stale?"Ghi chú trước khi sửa thiết kế":"Lý do đã ghi"}</b> (${esc(w.by)} · ${esc(fmtISO(w.at))}): “${esc(w.note)}”</div>`:"";
+    const blockedHint=(!it.can_waive&&it.waive_blocked_reason)?`<div class="mut small" style="margin-top:4px">${esc(it.waive_blocked_reason)}</div>`:"";
+    const form=it.can_waive&&!waived?`<div class="chk-wbox" id="wbox-${idx}" hidden><div class="small"><b>Ghi chú trách nhiệm &amp; bỏ qua hạng mục này</b> <span class="mut">(gắn với bản spec <code>${esc(d.spec_sha256||"—")}</code>; đổi thiết kế sẽ báo cũ)</span></div>
+      <textarea class="chk-wnote" id="wnote-${idx}" placeholder="Ghi rõ lý do chấp nhận / phương án thi công thực tế (tối thiểu 4 ký tự)…">${esc(stale&&w?w.note:"")}</textarea>
+      <div class="row" style="margin-top:6px"><button class="pri" data-waive-save="${idx}">✔ Lưu ghi chú &amp; bỏ qua</button><button data-waive-cancel="${idx}">Hủy</button></div></div>`:"";
+    return `<div class="chk-card ${cls}"><div class="chk-hd">${badge} <b>${esc(it.title)}</b> <span class="mut small">· ${esc(OWNER_LBL[it.owner]||it.owner||"")}</span></div>
+      <div class="small" style="margin-top:4px">${esc(it.detail)}</div>${wNote}${blockedHint}
+      <div class="chk-acts">${actBtns}${waiveCtrl}</div>${form}</div>`}).join("");
+  box.innerHTML=`<div class="row" style="margin-bottom:6px"><b>🛠 Hướng xử lý kết quả kiểm tra</b>
+    <span class="chip ${c.open?"bad":"ok"}">${c.open||0} mở</span>
+    ${c.blockers?`<span class="chip bad">🔒 ${c.blockers} bắt buộc sửa</span>`:""}
+    ${c.waived?`<span class="chip ok">✓ ${c.waived} đã ghi chú</span>`:""}
+    ${c.stale?`<span class="chip bad">⚠ ${c.stale} ghi chú cũ</span>`:""}</div>${cards}`;
+  box.querySelectorAll("[data-chkact]").forEach(b=>b.onclick=()=>{const [i,ai]=b.dataset.chkact.split(":").map(Number);const it=fs[i],a=(it&&it.actions||[])[ai];if(!a)return;
+    const running=JOB.status==="running";
+    if(a.kind==="ai_fix"){ED.text=a.prompt||it.title||"";ED.res=null;ED.err="";selectStep("edit",running);
+      setTimeout(()=>{if($("fEdit"))$("fEdit").open=true;if($("edT")){$("edT").focus();$("edT").scrollIntoView({behavior:"smooth",block:"center"})}},80)}
+    else if(a.kind==="manual_edit"){selectStep("edit",running)}
+    else if(a.kind==="re_brief"){selectStep("interior",running);setTimeout(()=>{if($("inBrief"))$("inBrief").focus()},120)}
+    else if(a.kind==="goto_step"&&a.target){selectStep(a.target,running)}
+    else if(a.kind==="fill_data"){if($("stepNeeds")&&!$("stepNeeds").hidden){$("stepNeeds").scrollIntoView({behavior:"smooth",block:"start"})}else{toast("Kéo xuống mục Dữ liệu cần cung cấp để điền.")}}});
+  box.querySelectorAll("[data-waive-open]").forEach(b=>b.onclick=()=>{const f=$("wbox-"+b.dataset.waiveOpen);if(f){f.hidden=!f.hidden;if(!f.hidden){const ta=$("wnote-"+b.dataset.waiveOpen);if(ta)ta.focus()}}});
+  box.querySelectorAll("[data-waive-cancel]").forEach(b=>b.onclick=()=>{const f=$("wbox-"+b.dataset.waiveCancel);if(f)f.hidden=true});
+  box.querySelectorAll("[data-waive-save]").forEach(b=>b.onclick=async()=>{if(!needWho())return;const i=Number(b.dataset.waiveSave),it=fs[i],ta=$("wnote-"+i);
+    const note=(ta?ta.value:"").trim();if(note.length<4){msg("Ghi rõ lý do ít nhất 4 ký tự trước khi bỏ qua.","err");if(ta)ta.focus();return}
+    const r=await api("/api/arch/waivers",{rev,step:sid,id:it.id,title:it.title,by:who(),note});
+    if(!r.ok){msg(esc(r.d.error||"không lưu được ghi chú"),"err");return}
+    toast("Đã ghi chú & bỏ qua ✓");loadCheckActions(sid);if(sid==="decisions")loadRun(true)});
+  box.querySelectorAll("[data-unwaive]").forEach(b=>b.onclick=async()=>{if(!needWho())return;const it=fs[Number(b.dataset.unwaive)];
+    const r=await api("/api/arch/waivers",{rev,step:sid,id:it.id,by:who(),remove:true});
+    if(!r.ok){msg(esc(r.d.error||"không hủy được"),"err");return}
+    toast("Đã hủy ghi chú bỏ qua");loadCheckActions(sid);if(sid==="decisions")loadRun(true)})}
 async function loadPipe(){if(!RUN)await loadRun(true);else pipeRefresh()}
 /* ---------- thẻ Nội thất & cây ---------- */
 const AST={"KHỐI_VẼ":"khối vẽ","MỘT_PHẦN":"một phần là mẫu thật","MẪU_THẬT":"mẫu thật","MẪU_KHÔNG_VỪA":"mẫu đã chọn không vừa","CHƯA_DỰNG_CẢNH":"chưa dựng cảnh","ĐÃ_GỠ":"đã gỡ"};

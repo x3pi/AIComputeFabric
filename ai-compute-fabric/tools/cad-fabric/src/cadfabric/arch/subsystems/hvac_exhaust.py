@@ -86,10 +86,19 @@ def synthesize(spec: dict, params: dict) -> dict:
                 "Chụp hút mùi bếp Inox 304 kèm phin lọc mỡ & đèn chịu nhiệt",
                 [hood_x, hood_y, hood_z], size_mm=(900, min(2200, int(rd * 0.55)), 550))
 
-        # Horizontal duct to rear exterior wall + vertical exhaust riser up to roof centrifugal fan
-        rear_x = rx + 260.0
-        rear_y = ry + rd - 240.0
-        z_plenum = z_fl + h_st - 480.0
+        # Route horizontal duct clear of beams & ceiling cove into exhaust/MEP shaft -> vertical riser up to roof centrifugal fan
+        shafts_k = spec.get("mep_shafts") or []
+        ex_sh = next((s for s in shafts_k if "EXHAUST" in str(s.get("id", "")).upper()), None) or (shafts_k[0] if shafts_k else None)
+        if ex_sh and ex_sh.get("rect_mm"):
+            sr = [float(v) for v in ex_sh["rect_mm"][:4]]
+            rear_x = sr[0] + sr[2] * 0.5
+            rear_y = sr[1] + sr[3] * 0.5
+        else:
+            rear_x = rx + 260.0
+            rear_y = ry + rd - 240.0
+        st_beams_h = [float((b.get("size_mm") or [200, 350])[1]) for b in (spec.get("beams") or []) if b.get("storey_id") == ksid]
+        max_bh_k = max(st_beams_h + [350.0])
+        z_plenum = max(z_fl + 2450.0, z_fl + h_st - max_bh_k - 340.0)
         add_duct(ksid, [hood_x, hood_y, hood_z + 250.0], [hood_x, hood_y, z_plenum], 300, "Ống nối chụp hút mùi lên trần kỹ thuật")
         add_duct(ksid, [hood_x, hood_y, z_plenum], [rear_x, rear_y, z_plenum], 300, "Ống gió ngang hút mùi bếp Inox Ø300")
         add_duct(ksid, [rear_x, rear_y, z_plenum], [rear_x, rear_y, z_roof + 650.0], 300, "Trục ống gió đứng hút mùi bếp lên mái Ø300")
@@ -99,8 +108,8 @@ def synthesize(spec: dict, params: dict) -> dict:
 
     # Fresh make-up air / ventilation fan for occupied floors (TCVN 5687:2024)
     shafts = spec.get("mep_shafts") or []
-    fa_x = float(shafts[0]["rect_mm"][0] + shafts[0]["rect_mm"][2] + 220) if shafts else float(W_mm - 450)
-    fa_y = float(shafts[0]["rect_mm"][1] + 180) if shafts else float(D_mm * 0.5)
+    fa_x = float(shafts[0]["rect_mm"][0] + shafts[0]["rect_mm"][2] * 0.5) if shafts else float(W_mm - 450)
+    fa_y = float(shafts[0]["rect_mm"][1] + shafts[0]["rect_mm"][3] * 0.25) if shafts else float(D_mm * 0.5)
     add_dev(top_st["id"], "", "FRESH_AIR_FAN", "IfcFan", "HVAC_INLINE_FAN_SET", "bộ",
             "Quạt cấp gió tươi (Fresh Air / HRV) bổ sung oxy cho các tầng",
             [fa_x, fa_y, z_roof + 500.0], size_mm=(480, 480, 420))

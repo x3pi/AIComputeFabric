@@ -28,15 +28,14 @@ Thứ tự cố định (`dashboard.STEP_FUNCS`; `validate_flow` từ chối th�
 | 6 | **coordination** — Va chạm 3D | `build/design.ifc` | `design_spec.json`<br>`build/check_report.json` | `build/clash_report.json`<br>`build/clash_report.csv`<br>`build/clash.bcf` |
 | 7 | **sun** — Nắng | `design_spec.json` | `build/design.ifc`<br>`site/site_intake.json` | `build/sun_study.json` |
 | 8 | **structure** — Kết cấu KS | `design_spec.json` | `inputs/data/structure_calc` | `build/structure_check.json` |
-| 9 | **render** — Ảnh nhanh | `design_spec.json` | `build/design.ifc`<br>`build/model_inventory_blender.json` | `renders` |
-| 10 | **archviz** — Diễn họa | `design_spec.json` | `build/design.ifc`<br>`build/issues.json`<br>`build/building_visual_full.glb`<br>`renders` | `archviz/scene/scene_manifest.json`<br>`archviz/reports/qa_report.json`<br>`archviz/renders/final` |
-| 11 | **scorecard** — Bảng điểm | `design_spec.json` | `build/check_report.json`<br>`cost/estimate.json`<br>`build/visual_judge.json` | `build/stage_scorecard.json`<br>`build/quy_trinh_thiet_ke.json` |
-| 12 | **documents** — Hồ sơ | `design_spec.json` | `drawings`<br>`site/site_intake.json`<br>`build/codecheck.json`<br>`cost/estimate.json` | `documents/danh_muc_ban_ve.csv`<br>`documents/thuyet_minh.md` |
-| 13 | **permit** — Hồ sơ phép | `design_spec.json` | `drawings`<br>`build/structure_check.json`<br>`build/codecheck.md`<br>`site/site_intake.json`<br>`cost/estimate.json`<br>`approvals.json` | `documents/ho_so_xin_phep.json`<br>`documents/ho_so_xin_phep/INDEX.md` |
-| 14 | **studio** — Họp bộ môn | `design_spec.json` | `build/check_report.json`<br>`archviz/reports/qa_report.json` | `@studio_round` |
-| 15 | **requirements** — Đối chiếu đề | `design_spec.json` | `archviz/reports/qa_report.json`<br>`build/check_report.json` | `reports/requirement_matrix.json` |
-| 16 | **decisions** — Duyệt | `design_spec.json` | `approvals.json`<br>`build/codecheck.json` | `decisions.json` |
-| 17 | **package** — Đóng gói | `design_spec.json`<br>`build/design.ifc`<br>`cost/boq.xlsx`<br>`drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf` | `renders`<br>`archviz/renders/final`<br>`reports/requirement_matrix.json` | `@package_zip` |
+| 9 | **archviz** — Diễn họa & Render | `design_spec.json` | `build/design.ifc`<br>`build/issues.json`<br>`build/building_visual_full.glb` | `archviz/scene/scene_manifest.json`<br>`archviz/reports/qa_report.json`<br>`archviz/renders/final` |
+| 10 | **scorecard** — Bảng điểm | `design_spec.json` | `build/check_report.json`<br>`cost/estimate.json`<br>`build/visual_judge.json` | `build/stage_scorecard.json`<br>`build/quy_trinh_thiet_ke.json` |
+| 11 | **documents** — Hồ sơ | `design_spec.json` | `drawings`<br>`site/site_intake.json`<br>`build/codecheck.json`<br>`cost/estimate.json` | `documents/danh_muc_ban_ve.csv`<br>`documents/thuyet_minh.md` |
+| 12 | **permit** — Hồ sơ phép | `design_spec.json` | `drawings`<br>`build/structure_check.json`<br>`build/codecheck.md`<br>`site/site_intake.json`<br>`cost/estimate.json`<br>`approvals.json` | `documents/ho_so_xin_phep.json`<br>`documents/ho_so_xin_phep/INDEX.md` |
+| 13 | **studio** — Họp bộ môn | `design_spec.json` | `build/check_report.json`<br>`archviz/reports/qa_report.json` | `@studio_round` |
+| 14 | **requirements** — Đối chiếu đề | `design_spec.json` | `archviz/reports/qa_report.json`<br>`build/check_report.json` | `reports/requirement_matrix.json` |
+| 15 | **decisions** — Duyệt | `design_spec.json` | `approvals.json`<br>`build/codecheck.json` | `decisions.json` |
+| 16 | **package** — Đóng gói | `design_spec.json`<br>`build/design.ifc`<br>`cost/boq.xlsx`<br>`drawings/Ho_So_Ban_Ve_Kien_Truc_A3.pdf` | `renders`<br>`archviz/renders/final`<br>`reports/requirement_matrix.json` | `@package_zip` |
 <!-- contract:end -->
 
 Quy tắc kiểm soát (chế độ `contract` trong tài liệu luồng: `enforce` mặc định, `warn`, `off`):

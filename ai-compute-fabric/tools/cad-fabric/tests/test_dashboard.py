@@ -182,10 +182,10 @@ class TestFlow(_Tmp):
         self.assertEqual(D.validate_flow(flow), [])
         self.assertTrue(D.validate_flow({"steps": [{"id": "build"}, {"id": "interior"}]}))          # order
         self.assertTrue(D.validate_flow({"steps": [{"id": "os.system"}]}))
-        self.assertTrue(D.validate_flow({"steps": [{"id": "render", "params": {"samples": "9"}}]}))
-        self.assertTrue(D.validate_flow({"steps": [{"id": "render", "params": {"samples": True}}]}))
+        self.assertTrue(D.validate_flow({"steps": [{"id": "archviz", "params": {"samples": "9"}}]}))
+        self.assertTrue(D.validate_flow({"steps": [{"id": "archviz", "params": {"samples": True}}]}))
         self.assertTrue(D.validate_flow({"steps": [{"id": "archviz", "params": {"shots": ["../x"]}}]}))
-        self.assertTrue(D.validate_flow({"steps": [{"id": "render", "params": {"cmd": "x"}}]}))
+        self.assertTrue(D.validate_flow({"steps": [{"id": "archviz", "params": {"cmd": "x"}}]}))
 
     def _fake_steps(self, calls, fail=None):
         def mk(sid):
@@ -206,45 +206,46 @@ class TestFlow(_Tmp):
             s["pause_before"] = s["id"] == "package"                           # a person's breakpoint (none by default)
         D.save_flow(flow, "project", pd)
         with mock.patch.dict(D.STEP_FUNCS, self._fake_steps(calls)):
-            r = D.run_flow(pd, "rev1", params={"render": {"samples": 8}})
+            r = D.run_flow(pd, "rev1", params={"archviz": {"samples": 8}})
             self.assertEqual(r["outcome"], "paused")
             self.assertEqual(r["paused_before"], "package")
-            self.assertEqual([c[0] for c in calls], ["interior", "site", "build", "edit", "codecheck", "coordination", "sun", "structure", "render", "archviz", "scorecard", "documents", "permit", "studio", "requirements", "decisions"])
-            self.assertEqual(dict(calls)["render"]["samples"], 8)                       # run-only override
+            self.assertEqual([c[0] for c in calls], ["interior", "site", "build", "edit", "codecheck", "coordination", "sun", "structure", "archviz", "scorecard", "documents", "permit", "studio", "requirements", "decisions"])
+            self.assertEqual(dict(calls)["archviz"]["samples"], 8)                       # run-only override
             r2 = D.run_flow(pd, "rev1", start="package")                       # the step a run starts at is not paused
             self.assertEqual(r2["ran"], ["package"])
         st = _rj(os.path.join(pd, "revisions", "rev1", "flow", "state.json"))
-        self.assertEqual(st["steps"]["render"]["status"], "ok")
+        self.assertEqual(st["steps"]["archviz"]["status"], "ok")
         self.assertEqual(st["run"]["status"], "done")
 
     def test_error_stops_run_stop_flag_and_only(self):
         pd = _proj(self.td.name)
         calls = []
-        with mock.patch.dict(D.STEP_FUNCS, self._fake_steps(calls, fail="render")):
+        with mock.patch.dict(D.STEP_FUNCS, self._fake_steps(calls, fail="archviz")):
             r = D.run_flow(pd, "rev1")
             self.assertEqual((r["outcome"], r["ran"]), ("error", ["interior", "site", "build", "edit", "codecheck", "coordination", "sun", "structure"]))
             calls.clear()
-            r = D.run_flow(pd, "rev1", only=["archviz"])
-            self.assertEqual([c[0] for c in calls], ["archviz"])
+            r = D.run_flow(pd, "rev1", only=["scorecard"])
+            self.assertEqual([c[0] for c in calls], ["scorecard"])
             calls.clear()
             r = D.run_flow(pd, "rev1", should_stop=lambda: True)
             self.assertEqual((r["outcome"], calls), ("stopped", []))
         st = _rj(os.path.join(pd, "revisions", "rev1", "flow", "state.json"))
-        self.assertIn("boom", st["steps"]["render"]["error"])
-        self.assertEqual({x["id"]: x["status"] for x in D.flow_status(pd, "rev1")["steps"]}["render"], "LỖI")
+        self.assertIn("boom", st["steps"]["archviz"]["error"])
+        self.assertEqual({x["id"]: x["status"] for x in D.flow_status(pd, "rev1")["steps"]}["archviz"], "LỖI")
 
     def test_status_from_disk_marks_stale_steps(self):
         pd = _proj(self.td.name)
         rd = os.path.join(pd, "revisions", "rev1")
-        for rel in ("build/design.ifc", "build/check_report.json", "cost/estimate.json", "build/element_map.json", "renders/01.png"):
+        for rel in ("build/design.ifc", "build/check_report.json", "cost/estimate.json", "build/element_map.json",
+                    "archviz/scene/scene_manifest.json", "archviz/reports/qa_report.json", "archviz/renders/final/01.png"):
             os.makedirs(os.path.dirname(os.path.join(rd, rel)), exist_ok=True)
             open(os.path.join(rd, rel), "w").close()
         old = time.time() - 100
-        os.utime(os.path.join(rd, "renders", "01.png"), (old, old))            # renders older than the build
+        for rel in ("archviz/scene/scene_manifest.json", "archviz/reports/qa_report.json", "archviz/renders/final/01.png"):
+            os.utime(os.path.join(rd, rel), (old, old))                             # renders older than the build
         st = {s["id"]: s["status"] for s in D.flow_status(pd, "rev1")["steps"]}
         self.assertEqual(st["build"], "XONG")
-        self.assertEqual(st["render"], "CŨ")
-        self.assertEqual(st["archviz"], "CHƯA_CHẠY")
+        self.assertEqual(st["archviz"], "CŨ")
         self.assertEqual(st["interior"], "CHƯA_CHẠY")
 
     def test_a_person_changing_a_step_input_makes_its_output_old(self):
@@ -331,7 +332,7 @@ class TestRolesAndWeb(_Tmp):
         sess = mock.Mock(local=True, cfg={})
         self.assertEqual(web_arch.flow_run(sess, self.td.name, {})[0], 400)     # not an arch project
         pd = _proj(self.td.name)
-        code, body = web_arch.flow_run(sess, pd, {"params": {"render": {"samples": "x"}}})
+        code, body = web_arch.flow_run(sess, pd, {"params": {"archviz": {"samples": "x"}}})
         self.assertEqual(code, 400)
         with mock.patch.object(D, "run_flow", side_effect=lambda *a, **k: (k["log"]("hi"), {"outcome": "done"})[1]):
             code, body = web_arch.flow_run(sess, pd, {"only": ["build"]})
@@ -438,7 +439,7 @@ class TestTraceAndHistory(_Tmp):
         pd = _proj(self.td.name)
         content = {"ifc": "A"}
         with mock.patch.dict(D.STEP_FUNCS, self._steps(content)):
-            r1 = D.run_flow(pd, "rev1", only=["build"], params={"render": {"samples": 4}}, by="An")
+            r1 = D.run_flow(pd, "rev1", only=["build"], params={"archviz": {"samples": 4}}, by="An")
             r2 = D.run_flow(pd, "rev1", only=["build"], by="An")                 # same output -> 0 changed
             content["ifc"] = "B"
             r3 = D.run_flow(pd, "rev1", only=["build"], by="Bình")               # changed design.ifc
@@ -455,7 +456,7 @@ class TestTraceAndHistory(_Tmp):
         self.assertEqual(end["outputs_diff"]["changed"], [os.path.join("revisions", "rev1", "build", "design.ifc")])
         self.assertTrue(any(e["type"] == "log" and e["text"] == "dựng" and e["step"] == "build" for e in det["events"]))
         self.assertEqual(D.rerun_request(pd, "rev1", r1["run_id"]),
-                         {"start": None, "stop_after": None, "only": ["build"], "params": {"render": {"samples": 4}}})
+                         {"start": None, "stop_after": None, "only": ["build"], "params": {"archviz": {"samples": 4}}})
         evil = os.path.join(pd, "revisions", "rev1", "flow", "evil")             # a readable events file outside runs/
         os.makedirs(evil)
         with open(os.path.join(evil, "events.jsonl"), "w") as f:
@@ -469,7 +470,7 @@ class TestTraceAndHistory(_Tmp):
     def test_web_rerun_replays_request(self):
         pd = _proj(self.td.name)
         with mock.patch.dict(D.STEP_FUNCS, self._steps({"ifc": "A"})):
-            r1 = D.run_flow(pd, "rev1", only=["build"], params={"render": {"samples": 4}}, by="An")
+            r1 = D.run_flow(pd, "rev1", only=["build"], params={"archviz": {"samples": 4}}, by="An")
         sess = mock.Mock(local=True, cfg={})
         seen = {}
         with mock.patch.object(web_arch, "_start_job", side_effect=lambda kind, fn, meta: (seen.update(meta), (200, {"ok": True}))[1]):
@@ -511,7 +512,7 @@ class TestHeavyJobSafety(_Tmp):
             with self.assertRaises(RuntimeError):
                 D._step_archviz(_proj(self.td.name), "rev1", {"min_free_ram_gb": 6}, logs.append)
         base, _ = D.load_flow(None)
-        self.assertTrue(all((s.get("params") or {}).get("min_free_ram_gb") for s in base["steps"] if s["id"] in ("render", "archviz")))
+        self.assertTrue(all((s.get("params") or {}).get("min_free_ram_gb") for s in base["steps"] if s["id"] in ("archviz",)))
 
     def test_dead_run_shows_interrupted_not_running(self):
         pd = _proj(self.td.name)
@@ -603,7 +604,7 @@ class TestUxDefaults(_Tmp):
         f2, src = D.load_flow(pd)
         av = f2["steps"][ai]
         self.assertEqual((src, av["short_vi"], av["pause_before"], av["params"]["samples"], av["params"]["min_free_ram_gb"]),
-                         ("project", "Diễn họa", True, 12, 6))
+                         ("project", "Diễn họa & Render", True, 12, 6))
         D.save_flow(f2, "project", pd)
         saved = _rj(os.path.join(pd, "flow_steps.json"))
         self.assertNotIn("short_vi", saved["steps"][ai])                        # labels equal to base are not frozen into the copy
@@ -664,13 +665,13 @@ class TestOutsideRunsShow(_Tmp):
     def test_error_is_recorded_and_still_raised(self):
         pd = _proj(self.td.name)
 
-        @self.FR.recorded("render", "rev1")
+        @self.FR.recorded("archviz", "rev1")
         def boom(project_dir, rev="rev1"):
             raise RuntimeError("Blender chết")
 
         with self.assertRaises(RuntimeError):
             boom(pd, "rev1")
-        step = {s["id"]: s for s in D.flow_status(pd, "rev1")["steps"]}["render"]
+        step = {s["id"]: s for s in D.flow_status(pd, "rev1")["steps"]}["archviz"]
         self.assertEqual(step["status"], "LỖI")
         self.assertIn("Blender chết", step["last_run"]["error"])
         self.assertEqual(D.list_runs(pd, "rev1")["runs"][0]["outcome"], "error")

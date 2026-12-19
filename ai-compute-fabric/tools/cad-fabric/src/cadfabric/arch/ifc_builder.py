@@ -130,7 +130,13 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         _set_arch_pset(f, sp_ent, sp["id"], sp.get("status", "USER_CONFIRMED"), sp.get("kind", "room"), spec.get("source_id"))
         space_entities[sp["id"]] = sp_ent
 
-    # Create Slabs (`IfcSlab` + stairwell/skylight openings via `IfcOpeningElement`)
+    # Create Slabs (`IfcSlab` + stairwell/skylight & MEP shaft/riser openings via `IfcOpeningElement`)
+    shafts_spec = list(spec.get("mep_shafts") or [])
+    riser_runs = (
+        list(spec.get("mep_runs") or [])
+        + list(spec.get("elec_runs") or [])
+        + list(spec.get("subsystem_runs") or [])
+    )
     for sl in spec.get("slabs") or []:
         sid = sl["storey_id"]
         st = storey_specs[sid]
@@ -145,16 +151,78 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             rep = ifcopenshell.api.geometry.add_slab_representation(f, context=body_ctx, depth=t_m, polyline=poly_m)
             ifcopenshell.api.geometry.assign_representation(f, product=sl_ent, representation=rep)
             ifcopenshell.api.geometry.edit_object_placement(f, product=sl_ent, matrix=_mat4(0.0, 0.0, z_m), is_si=True)
+            sx0, sy0 = min(p[0] for p in sl["polygon_mm"]), min(p[1] for p in sl["polygon_mm"])
+            sx1, sy1 = max(p[0] for p in sl["polygon_mm"]), max(p[1] for p in sl["polygon_mm"])
         else:
-            x, y, w, d = [v / 1000.0 for v in sl["rect_mm"]]
+            sx0, sy0, sw_mm, sd_mm = [float(v) for v in sl["rect_mm"]]
+            sx1, sy1 = sx0 + sw_mm, sy0 + sd_mm
+            x, y, w, d = sx0 / 1000.0, sy0 / 1000.0, sw_mm / 1000.0, sd_mm / 1000.0
             rep = _box_rep(f, body_ctx, w, d, t_m)
             ifcopenshell.api.geometry.assign_representation(f, product=sl_ent, representation=rep)
             ifcopenshell.api.geometry.edit_object_placement(f, product=sl_ent, matrix=_mat4(x, y, z_m), is_si=True)
         ifcopenshell.api.spatial.assign_container(f, products=[sl_ent], relating_structure=storey_entities[sid])
         _set_arch_pset(f, sl_ent, sl["id"], sl.get("status", "USER_CONFIRMED"), "slab", spec.get("source_id"))
 
-        # Cut stairwell & skylight voids in slab
-        for v_idx, vr in enumerate(sl.get("void_rects_mm") or []):
+        # Cut stairwell, skylight & MEP shaft/riser sleeve voids in slab (deduplicating overlapping openings)
+        void_rects = []
+
+        def _is_box_covered(bx0: float, by0: float, bx1: float, by1: float) -> bool:
+            return any(r[0] <= bx0 + 1.0 and r[1] <= by0 + 1.0 and r[0] + r[2] >= bx1 - 1.0 and r[1] + r[3] >= by1 - 1.0 for r in void_rects)
+
+        def _append_void(cand: list[float]) -> None:
+            cx0, cy0, cw, cd = [float(v) for v in cand[:4]]
+            if cw <= 10.0 or cd <= 10.0:
+                return
+            cx1, cy1 = cx0 + cw, cy0 + cd
+            c_area = cw * cd
+            for idx_e, ex in enumerate(void_rects):
+                ix = max(0.0, min(cx1, ex[0] + ex[2]) - max(cx0, ex[0]))
+                iy = max(0.0, min(cy1, ex[1] + ex[3]) - max(cy0, ex[1]))
+                if ix * iy >= 0.70 * min(c_area, ex[2] * ex[3]):
+                    if cx0 <= ex[0] and cy0 <= ex[1] and cx1 >= ex[0] + ex[2] and cy1 >= ex[1] + ex[3]:
+                        void_rects[idx_e] = [cx0, cy0, cw, cd]
+                    return
+            void_rects.append([cx0, cy0, cw, cd])
+
+        for vr in sorted((sl.get("void_rects_mm") or []), key=lambda r: float(r[2]) * float(r[3]), reverse=True):
+            _append_void(vr)
+
+        z_bot_mm = z_m * 1000.0
+        z_top_mm = (z_m + t_m) * 1000.0
+        if sl.get("elevated") is not False:
+            for sh in shafts_spec:
+                sr = [float(v) for v in (sh.get("rect_mm") or [0, 0, 0, 0])[:4]]
+                if sr[2] <= 0 or sr[3] <= 0:
+                    continue
+                ox0 = max(sx0 + 15.0, sr[0] - 25.0)
+                oy0 = max(sy0 + 15.0, sr[1] - 25.0)
+                ox1 = min(sx1 - 15.0, sr[0] + sr[2] + 25.0)
+                oy1 = min(sy1 - 15.0, sr[1] + sr[3] + 25.0)
+                if ox1 - ox0 >= 80.0 and oy1 - oy0 >= 80.0 and not _is_box_covered(ox0, oy0, ox1, oy1):
+                    _append_void([ox0, oy0, ox1 - ox0, oy1 - oy0])
+        for rr in sorted(riser_runs, key=lambda r: float(r.get("diameter_mm", 32)), reverse=True):
+            p1 = rr.get("start_mm") or [0, 0, 0]
+            p2 = rr.get("end_mm") or [0, 0, 0]
+            if abs(float(p2[2]) - float(p1[2])) < 120.0:
+                continue
+            if math.hypot(float(p2[0]) - float(p1[0]), float(p2[1]) - float(p1[1])) > 60.0:
+                continue
+            rz0, rz1 = min(float(p1[2]), float(p2[2])), max(float(p1[2]), float(p2[2]))
+            if rz1 <= z_bot_mm - 5.0 or rz0 >= z_top_mm + 5.0:
+                continue
+            rx_m, ry_m = 0.5 * (float(p1[0]) + float(p2[0])), 0.5 * (float(p1[1]) + float(p2[1]))
+            if not ((sx0 + 20.0) <= rx_m <= (sx1 - 20.0) and (sy0 + 20.0) <= ry_m <= (sy1 - 20.0)):
+                continue
+            sz = max(100.0, float(rr.get("diameter_mm", 32)) + 50.0)
+            half = sz * 0.5
+            ox0 = max(sx0 + 15.0, rx_m - half)
+            oy0 = max(sy0 + 15.0, ry_m - half)
+            ox1 = min(sx1 - 15.0, rx_m + half)
+            oy1 = min(sy1 - 15.0, ry_m + half)
+            if ox1 - ox0 >= 60.0 and oy1 - oy0 >= 60.0 and not _is_box_covered(ox0, oy0, ox1, oy1):
+                _append_void([ox0, oy0, ox1 - ox0, oy1 - oy0])
+
+        for v_idx, vr in enumerate(void_rects):
             vx, vy, vw, vd = [v / 1000.0 for v in vr]
             op_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcOpeningElement", name=f"{sl['id']}_VOID_{v_idx+1}")
             vrep = _box_rep(f, body_ctx, vw, vd, t_m + 0.04)

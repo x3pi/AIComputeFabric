@@ -58,6 +58,7 @@ into a complete, compositional per-storey `BuildingProgram` JSON object (output 
   "estate_aspect_wh": 0.95,
   "estate_polygon_norm": [],
   "elderly_friendly": false,
+  "mixed_use": false,
   "front_setback_mm": 0,
   "rear_setback_mm": 1500,
   "north_angle_deg": 0.0,
@@ -116,7 +117,8 @@ CRITICAL VISION & DESIGN RULES:
 4. For each storey, set clean facade geometry (`flush`, `recessed_balcony`, or `split_terrace_room` with `terrace_side`: `"left"` or `"right"`), `wood_soffit`, `planter_hedge`, `louver_screen`, `pergola_canopy`, `railing_style`, and `palette.roof_style`.
 5. Author meaningful, non-generic Vietnamese room names (`front_room_name`, `rear_room_name`) tailored to the specific `building_type` and user prompt.
 6. STRICT TYPOLOGY & INTERIOR CONSISTENCY:
-   - When `building_type` is `"restaurant"` or `"cafe"`: EVERY floor must be 100% commercial F&B / hospitality (`front_room_kind: "dining_shop"`, `rear_room_kind: "kitchen_dining"` or `"dining_shop"`). Ground floor (`storey_plans[0]`) front hall MUST use `front_furniture: "dining_hall"` and `rear_furniture: "commercial_kitchen"`. NEVER place residential `"bedroom"` or `"bedroom_suite"` inside a `"restaurant"` or `"cafe"`.
+   - When `building_type` is `"restaurant"` or `"cafe"` and the brief does NOT include family living on upper floors (`"mixed_use": false`): EVERY floor is commercial F&B / hospitality (`front_room_kind: "dining_shop"`, `rear_room_kind: "kitchen_dining"` or `"dining_shop"`, ground floor uses `front_furniture: "dining_hall"` and `rear_furniture: "commercial_kitchen"`). Never place residential bedrooms in a pure commercial restaurant/cafe.
+   - When `"mixed_use": true` (shophouse combining F&B/shop on lower floor(s) with family living/bedrooms upstairs): keep ground floor `F1` commercial (`front_room_kind: "dining_shop"`, `front_furniture: "dining_hall"`, `rear_room_kind: "kitchen_dining"`, `rear_furniture: "commercial_kitchen"`), and design upper floors (`F2+`) according to the brief (`"living"`/`"living_lounge"`, `"bedroom"`/`"bedroom_suite"`, `"tea_lounge"`, `"laundry"`).
    - When `building_type` is `"office"`: EVERY floor uses `"office_desks"`, `"vip_round"`, or `"service_pantry"` — NEVER `"bedroom_suite"`.
    - When `building_type` is `"villa"` or `"townhouse"`: Use residential spaces (`"living"`, `"kitchen_dining"`, `"bedroom"`, `"laundry"`).
 """

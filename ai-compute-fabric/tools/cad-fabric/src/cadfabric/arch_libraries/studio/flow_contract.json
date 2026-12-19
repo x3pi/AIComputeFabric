@@ -121,22 +121,6 @@
       "evidence": "flow_pro.step_structure chạy arch/struct_import.py: so bảng kết quả của kỹ sư với cột/dầm/móng trong design_spec",
       "serves": []
     },
-    "render": {
-      "requires": [
-        "design_spec.json"
-      ],
-      "uses": [
-        "build/design.ifc",
-        "build/model_inventory_blender.json"
-      ],
-      "produces": [
-        "renders"
-      ],
-      "evidence": "engine.render_architectural_views: thiếu design.ifc thì dấu sha = None; thiếu kiểm kê thì ghi lỗi X3",
-      "serves": [
-        "S1.3"
-      ]
-    },
     "archviz": {
       "requires": [
         "design_spec.json"
@@ -144,8 +128,7 @@
       "uses": [
         "build/design.ifc",
         "build/issues.json",
-        "build/building_visual_full.glb",
-        "renders"
+        "build/building_visual_full.glb"
       ],
       "produces": [
         "archviz/scene/scene_manifest.json",

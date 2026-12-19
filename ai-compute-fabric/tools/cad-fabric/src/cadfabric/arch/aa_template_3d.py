@@ -1,0 +1,2709 @@
+"""Multi-volume 2D-template-to-3D architectural blueprint compiler for AI Architect.
+
+Compiles curated built-in 2D reference templates (`/assets/houses/*.png`,
+`/assets/aistudio/*.png`), optional Pillow CV color/silhouette extraction,
+and optional VLM architectural JSON synthesis into a deterministic multi-volume
+`blueprint_3d` payload consumed 1-to-1 by both:
+1. Web `House3DEngine._buildFromBackendBlueprint` (Three.js studio)
+2. Standalone glTF exporter `aa_glb_standalone.export_fast_standalone_glb`
+
+Privacy rule (AGENTS.md Rule 1): Only resolve built-in local catalog images
+inside `<repo>/ai-architect/public/assets/`. Never read or transmit user
+`data:` or `blob:` URLs to external servers.
+"""
+
+from __future__ import annotations
+
+import base64
+import copy
+import hashlib
+import io
+import json
+import math
+import os
+from typing import Any
+
+try:
+    from PIL import Image
+except Exception:  # pragma: no cover - optional in minimal test envs
+    Image = None
+
+
+_WEB_PUBLIC_ASSETS_DIR = os.path.abspath(
+    os.path.join(
+        os.path.dirname(__file__),
+        "..",
+        "..",
+        "..",
+        "..",
+        "..",
+        "..",
+        "ai-architect",
+        "public",
+        "assets",
+    )
+)
+
+_TEMPLATE_ARCHETYPE_MAP: dict[str, str] = {
+    "tp-biet-thu-mai-nhat": "villa_multi_hip_portico",
+    "biet_thu_mai_nhat": "villa_multi_hip_portico",
+    "tp-biet-thu-ho-boi": "villa_pool_l_cantilever",
+    "biet_thu": "villa_pool_l_cantilever",
+    "tp-nha-pho-phan-loai": "townhouse_left_fin",
+    "nha_pho": "townhouse_left_fin",
+    "tp-bo-cong-lam-go": "townhouse_curved_c_louver",
+    "tp-4tang-khoi-ziczac": "townhouse_zigzag_c",
+    "tp-san-rong-lam-go": "townhouse_stepped_forecourt",
+    "tp-gara-hong-san-vuon": "townhouse_side_carport",
+    "tp-cong-san-vuon": "townhouse_symmetric_gate",
+    "tp-vuon-thuong-xanh": "townhouse_planter_vine",
+    "tp-4tang-pergola-go": "townhouse_framed_pergola",
+    "tp-3tang-tran-go-am": "townhouse_warm_soffit",
+    "tp-mai-hien-lan-can-sat": "townhouse_awning_practical",
+    "tp-nha-cap-4-mai-ngoi": "bungalow_transverse_gable_veranda",
+    "nha_cap_4": "bungalow_transverse_gable_veranda",
+    "tp-nha-cap-4-hien-dai": "bungalow_modular_flat",
+    "tp-nha-vuon-xanh-mat": "garden_flat_pavilion_pond",
+    "nha_vuon": "garden_flat_pavilion_pond",
+    "tp-nha-vuon-mai-thoang": "garden_pitched_veranda",
+    "tp-shophouse-thuong-mai": "shophouse_3bay_awnings",
+    "shophouse": "shophouse_3bay_awnings",
+    "tp-shophouse-kinh-doanh": "shophouse_urban_single",
+    "tp-nha-pho-lien-ke-dong-bo": "rowhouse_terraced_4bay",
+    "tp-nha-pho-lien-ke-row": "rowhouse_terraced_4bay",
+    "nha_pho_lien_ke": "rowhouse_terraced_4bay",
+    "tp-nha-tien-che-khung-thep": "prefab_front_gable_patio",
+    "nha_tien_che": "prefab_front_gable_patio",
+    "tp-nha-tien-che-chu-a": "prefab_gable_portico_clerestory",
+    "tp-nha-container-modular": "container_corrugated_deck",
+    "nha_container": "container_corrugated_deck",
+    "tp-nha-tro-cho-thue": "boarding_corridor_5bay_tank",
+    "tp-nha-tro-2-tang": "boarding_corridor_5bay_tank",
+    "nha_tro": "boarding_corridor_5bay_tank",
+    "tp-can-ho-dich-vu-ban-cong": "apartment_3bay_canopy",
+    "tp-can-ho-dich-vu-5-tang": "apartment_3bay_canopy",
+    "can_ho_dich_vu": "apartment_3bay_canopy",
+}
+
+_IMAGE_ARCHETYPE_HINTS: tuple[tuple[str, str], ...] = (
+    ("glowing_modern_villa", "villa_multi_hip_portico"),
+    ("biet_thu.png", "villa_pool_l_cantilever"),
+    ("nha_pho.png", "townhouse_left_fin"),
+    ("modern_four-story_townhouse_facade", "townhouse_curved_c_louver"),
+    ("lush_terraces", "townhouse_zigzag_c"),
+    ("lush_landscaping", "townhouse_stepped_forecourt"),
+    ("rooftop_pergola", "townhouse_side_carport"),
+    ("shophouse_facade", "shophouse_urban_single"),
+    ("shophouse.png", "shophouse_3bay_awnings"),
+    ("holographic_modern_gable", "prefab_gable_portico_clerestory"),
+    ("nha_cap_4.png", "bungalow_transverse_gable_veranda"),
+    ("nha_vuon.png", "garden_flat_pavilion_pond"),
+    ("nha_pho_lien_ke.png", "rowhouse_terraced_4bay"),
+    ("nha_tien_che.png", "prefab_front_gable_patio"),
+    ("nha_container.png", "container_corrugated_deck"),
+    ("nha_tro.png", "boarding_corridor_5bay_tank"),
+    ("can_ho_dich_vu.png", "apartment_3bay_canopy"),
+)
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, float(v)))
+
+
+def _safe_float(v: Any, default: float) -> float:
+    try:
+        n = float(v)
+        return n if math.isfinite(n) else default
+    except Exception:
+        return default
+
+
+def _safe_int(v: Any, default: int) -> int:
+    try:
+        return int(round(float(v)))
+    except Exception:
+        return default
+
+
+def _norm_hex(value: Any, fallback: str) -> str:
+    s = str(value or "").strip()
+    if s.startswith("#") and len(s) in (4, 7):
+        return s.upper()
+    return fallback.upper()
+
+
+def _rgb_to_hex(r: int, g: int, b: int) -> str:
+    return f"#{max(0, min(255, int(r))):02X}{max(0, min(255, int(g))):02X}{max(0, min(255, int(b))):02X}"
+
+
+def resolve_builtin_web_asset_path(image_url: str | None) -> str | None:
+    """Resolve a relative `/assets/...` built-in template image safely on disk.
+
+    Rejects `data:`, `blob:`, `http://`, `https://`, or any path escaping
+    `ai-architect/public/assets/`.
+    """
+    raw = str(image_url or "").strip()
+    if not raw:
+        return None
+    low = raw.lower()
+    if low.startswith(("data:", "blob:", "http:", "https:", "file:")):
+        return None
+    if "?" in raw:
+        raw = raw.split("?", 1)[0]
+    if "#" in raw:
+        raw = raw.split("#", 1)[0]
+    raw = raw.replace("\\", "/")
+    if not raw.startswith("/assets/"):
+        return None
+    rel = raw[len("/assets/"):].lstrip("/")
+    if not rel or ".." in rel.split("/"):
+        return None
+    assets_root = os.path.abspath(_WEB_PUBLIC_ASSETS_DIR)
+    candidate = os.path.abspath(os.path.join(assets_root, rel))
+    if not candidate.startswith(assets_root + os.sep):
+        return None
+    if os.path.isfile(candidate):
+        return candidate
+    return None
+
+
+def analyze_reference_image_cv(image_path: str | None) -> dict[str, Any]:
+    """Extract lightweight color & silhouette metrics from a local built-in image."""
+    if not image_path or not os.path.isfile(image_path) or Image is None:
+        return {}
+    try:
+        with Image.open(image_path) as im:
+            im = im.convert("RGB")
+            w, h = im.size
+            thumb = im.resize((96, max(48, int(96 * h / max(1, w)))))
+            tw, th = thumb.size
+            pixels = list(thumb.get_flattened_data()) if hasattr(thumb, "get_flattened_data") else list(thumb.getdata())
+            if not pixels:
+                return {}
+            # Top strip (sky / roof) vs middle strip (facade) vs bottom strip (plinth/yard)
+            mid_pixels = pixels[int(len(pixels) * 0.30): int(len(pixels) * 0.70)]
+            top_pixels = pixels[: int(len(pixels) * 0.25)]
+            bot_pixels = pixels[int(len(pixels) * 0.75):]
+
+            def _avg_warm_bright(pxs: list[tuple[int, int, int]]) -> tuple[str, float, float]:
+                light_pxs = [p for p in pxs if (p[0] + p[1] + p[2]) / 3.0 > 135]
+                dark_pxs = [p for p in pxs if (p[0] + p[1] + p[2]) / 3.0 < 95]
+                pool = light_pxs if len(light_pxs) >= max(8, len(pxs) // 5) else pxs
+                r = sum(p[0] for p in pool) / len(pool)
+                g = sum(p[1] for p in pool) / len(pool)
+                b = sum(p[2] for p in pool) / len(pool)
+                dark_ratio = len(dark_pxs) / max(1, len(pxs))
+                warmth = (r - b) / 255.0
+                return _rgb_to_hex(int(r), int(g), int(b)), round(dark_ratio, 3), round(warmth, 3)
+
+            facade_hex, mid_dark_ratio, warmth = _avg_warm_bright(mid_pixels)
+            roof_pool = [p for p in top_pixels if (p[0] + p[1] + p[2]) / 3.0 < 120] or top_pixels
+            rr = int(sum(p[0] for p in roof_pool) / len(roof_pool))
+            rg = int(sum(p[1] for p in roof_pool) / len(roof_pool))
+            rb = int(sum(p[2] for p in roof_pool) / len(roof_pool))
+            roof_hex = _rgb_to_hex(rr, rg, rb)
+
+            # Detect turquoise water pixels (pool / pond) or rich green foliage pixels
+            pool_hits = sum(1 for (r, g, b) in bot_pixels if b > r + 25 and g > r + 15 and g > 110)
+            green_hits = sum(1 for (r, g, b) in pixels if g > r + 15 and g > b + 12 and g > 70)
+            wood_hits = sum(1 for (r, g, b) in mid_pixels if r > g + 18 and g > b + 15 and 95 < r < 220)
+
+            return {
+                "width": w,
+                "height": h,
+                "aspect": round(w / max(1, h), 3),
+                "thumb_size": [tw, th],
+                "wall_hint_hex": facade_hex,
+                "roof_hint_hex": roof_hex,
+                "mid_dark_ratio": mid_dark_ratio,
+                "warmth": warmth,
+                "has_pool_hint": (pool_hits / max(1, len(bot_pixels))) > 0.04,
+                "greenery_ratio": round(green_hits / max(1, len(pixels)), 3),
+                "wood_ratio": round(wood_hits / max(1, len(mid_pixels)), 3),
+            }
+    except Exception:
+        return {}
+
+
+def load_reference_image_for_vlm(image_path: str | None, max_side: int = 640) -> dict[str, str] | None:
+    """Return `{mime, data}` base64 dict for `advisors.chat_model(..., images=[...], vision=True)`."""
+    if not image_path or not os.path.isfile(image_path):
+        return None
+    try:
+        if Image is not None:
+            with Image.open(image_path) as im:
+                im = im.convert("RGB")
+                w, h = im.size
+                scale = min(1.0, float(max_side) / float(max(w, h, 1)))
+                if scale < 0.99:
+                    im = im.resize((max(64, int(w * scale)), max(64, int(h * scale))))
+                buf = io.BytesIO()
+                im.save(buf, format="JPEG", quality=82, optimize=True)
+                return {
+                    "mime": "image/jpeg",
+                    "data": base64.b64encode(buf.getvalue()).decode("ascii"),
+                }
+        with open(image_path, "rb") as f:
+            raw = f.read()
+        ext = os.path.splitext(image_path)[1].lower()
+        mime = "image/png" if ext == ".png" else "image/jpeg"
+        return {"mime": mime, "data": base64.b64encode(raw).decode("ascii")}
+    except Exception:
+        return None
+
+
+def resolve_archetype_id(
+    template_id: str | None,
+    house_type_id: str | None,
+    image_url: str | None = None,
+    flat: dict[str, Any] | None = None,
+    custom_facade_spec: dict[str, Any] | None = None,
+) -> str:
+    """Resolve the exact geometric archetype id from templateId, houseTypeId, or asset URL."""
+    if isinstance(custom_facade_spec, dict) and custom_facade_spec:
+        return "custom_uploaded_facade"
+    tid = str(template_id or "").strip()
+    if tid.startswith("custom-tpl-"):
+        return "custom_uploaded_facade"
+    if tid in _TEMPLATE_ARCHETYPE_MAP:
+        return _TEMPLATE_ARCHETYPE_MAP[tid]
+    tid_norm = tid.lower().replace("-", "_")
+    if tid_norm in _TEMPLATE_ARCHETYPE_MAP:
+        return _TEMPLATE_ARCHETYPE_MAP[tid_norm]
+    hid = str(house_type_id or "").strip()
+    hid_norm = hid.lower().replace("-", "_")
+    if hid in _TEMPLATE_ARCHETYPE_MAP:
+        return _TEMPLATE_ARCHETYPE_MAP[hid]
+    if hid_norm in _TEMPLATE_ARCHETYPE_MAP:
+        return _TEMPLATE_ARCHETYPE_MAP[hid_norm]
+    img_low = str(image_url or "").strip().lower()
+    for needle, arch_id in _IMAGE_ARCHETYPE_HINTS:
+        if needle in img_low:
+            return arch_id
+
+    f = flat or {}
+    roof_kind = str(f.get("roofKind") or "").lower()
+    if hid_norm == "biet_thu" and roof_kind in ("japanese", "hip", "thai"):
+        return "villa_multi_hip_portico"
+    if hid_norm == "biet_thu":
+        return "villa_pool_l_cantilever"
+    if hid_norm == "nha_cap_4":
+        return "bungalow_transverse_gable_veranda"
+    if hid_norm == "nha_vuon":
+        return "garden_flat_pavilion_pond"
+    if hid_norm == "shophouse":
+        return "shophouse_3bay_awnings"
+    if hid_norm == "nha_pho_lien_ke":
+        return "rowhouse_terraced_4bay"
+    if hid_norm == "nha_tien_che":
+        return "prefab_front_gable_patio"
+    if hid_norm == "nha_container":
+        return "container_corrugated_deck"
+    if hid_norm == "nha_tro":
+        return "boarding_corridor_5bay_tank"
+    if hid_norm == "can_ho_dich_vu":
+        return "apartment_3bay_canopy"
+    return "townhouse_left_fin"
+
+
+# ---------------------------------------------------------------------------
+# Element emitters (1-to-1 coordinate convention: meters, Y-up, +Z = front)
+# ---------------------------------------------------------------------------
+
+def _box(
+    part_id: str,
+    mat_kind: str,
+    cx: float,
+    y0: float,
+    cz: float,
+    sx: float,
+    sy: float,
+    sz: float,
+    *,
+    floor: int = 1,
+    tag: str | None = None,
+    rot_x: float = 0.0,
+    rot_y: float = 0.0,
+    rot_z: float = 0.0,
+    wireframe: bool = False,
+    intrinsic: bool = False,
+    color_hex: str | None = None,
+) -> dict[str, Any]:
+    el: dict[str, Any] = {
+        "kind": "box",
+        "partId": part_id,
+        "matKind": mat_kind,
+        "pos": [round(cx, 4), round(y0 + sy * 0.5, 4), round(cz, 4)],
+        "size": [round(max(0.02, sx), 4), round(max(0.02, sy), 4), round(max(0.02, sz), 4)],
+        "floor": int(floor),
+    }
+    if tag:
+        el["tag"] = tag
+    if abs(rot_x) > 1e-4:
+        el["rotX"] = round(rot_x, 5)
+    if abs(rot_y) > 1e-4:
+        el["rotY"] = round(rot_y, 5)
+    if abs(rot_z) > 1e-4:
+        el["rotZ"] = round(rot_z, 5)
+    if wireframe:
+        el["wireframe"] = True
+    if intrinsic:
+        el["intrinsic"] = True
+    if color_hex:
+        el["colorHex"] = color_hex
+    return el
+
+
+def _cyl(
+    part_id: str,
+    mat_kind: str,
+    cx: float,
+    y0: float,
+    cz: float,
+    r_top: float,
+    r_bot: float,
+    h: float,
+    *,
+    floor: int = 1,
+    tag: str | None = None,
+    radial: int = 12,
+    rot_x: float = 0.0,
+    rot_z: float = 0.0,
+    intrinsic: bool = False,
+    color_hex: str | None = None,
+) -> dict[str, Any]:
+    el: dict[str, Any] = {
+        "kind": "cylinder",
+        "partId": part_id,
+        "matKind": mat_kind,
+        "pos": [round(cx, 4), round(y0 + h * 0.5, 4), round(cz, 4)],
+        "rTop": round(max(0.015, r_top), 4),
+        "rBot": round(max(0.015, r_bot), 4),
+        "h": round(max(0.02, h), 4),
+        "radial": int(max(6, radial)),
+        "floor": int(floor),
+    }
+    if tag:
+        el["tag"] = tag
+    if abs(rot_x) > 1e-4:
+        el["rotX"] = round(rot_x, 5)
+    if abs(rot_z) > 1e-4:
+        el["rotZ"] = round(rot_z, 5)
+    if intrinsic:
+        el["intrinsic"] = True
+    if color_hex:
+        el["colorHex"] = color_hex
+    return el
+
+
+def _curved_slab(
+    part_id: str,
+    mat_kind: str,
+    cx: float,
+    y0: float,
+    cz: float,
+    sx: float,
+    sy: float,
+    sz: float,
+    *,
+    floor: int = 1,
+    corner_r: float = 0.85,
+    right_front: bool = True,
+    right_back: bool = True,
+    left_front: bool = False,
+    left_back: bool = False,
+    tag: str | None = None,
+    intrinsic: bool = False,
+) -> dict[str, Any]:
+    el: dict[str, Any] = {
+        "kind": "curved_corner_slab",
+        "partId": part_id,
+        "matKind": mat_kind,
+        "pos": [round(cx, 4), round(y0 + sy * 0.5, 4), round(cz, 4)],
+        "size": [round(max(0.1, sx), 4), round(max(0.04, sy), 4), round(max(0.1, sz), 4)],
+        "cornerR": round(_clamp(corner_r, 0.15, min(sx, sz) * 0.45), 4),
+        "corners": {
+            "rf": bool(right_front),
+            "rb": bool(right_back),
+            "lf": bool(left_front),
+            "lb": bool(left_back),
+        },
+        "floor": int(floor),
+    }
+    if tag:
+        el["tag"] = tag
+    if intrinsic:
+        el["intrinsic"] = True
+    return el
+
+
+def _hip_roof(
+    cx: float,
+    y0: float,
+    cz: float,
+    sx: float,
+    sz: float,
+    ridge_h: float,
+    *,
+    overhang: float = 0.52,
+    floor: int = 99,
+    part_id: str = "roof",
+    mat_kind: str = "roof",
+    tag: str = "roof_hip",
+    intrinsic: bool = False,
+) -> dict[str, Any]:
+    return {
+        "kind": "hip_roof",
+        "partId": part_id,
+        "matKind": mat_kind,
+        "pos": [round(cx, 4), round(y0, 4), round(cz, 4)],
+        "size": [round(sx + overhang * 2.0, 4), round(max(0.35, ridge_h), 4), round(sz + overhang * 2.0, 4)],
+        "baseSize": [round(sx, 4), round(sz, 4)],
+        "overhang": round(overhang, 4),
+        "floor": int(floor),
+        "tag": tag,
+        "intrinsic": bool(intrinsic),
+    }
+
+
+def _gable_roof(
+    cx: float,
+    y0: float,
+    cz: float,
+    sx: float,
+    sz: float,
+    ridge_h: float,
+    *,
+    overhang: float = 0.45,
+    ridge_axis: str = "x",
+    floor: int = 99,
+    part_id: str = "roof",
+    mat_kind: str = "roof",
+    tag: str = "roof_gable",
+    intrinsic: bool = False,
+) -> dict[str, Any]:
+    return {
+        "kind": "gable_roof",
+        "partId": part_id,
+        "matKind": mat_kind,
+        "pos": [round(cx, 4), round(y0, 4), round(cz, 4)],
+        "size": [round(sx + overhang * 2.0, 4), round(max(0.45, ridge_h), 4), round(sz + overhang * 2.0, 4)],
+        "baseSize": [round(sx, 4), round(sz, 4)],
+        "overhang": round(overhang, 4),
+        "ridgeAxis": "z" if str(ridge_axis).lower() == "z" else "x",
+        "floor": int(floor),
+        "tag": tag,
+        "intrinsic": bool(intrinsic),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Reusable sub-assemblies
+# ---------------------------------------------------------------------------
+
+def _add_plinth_yard(
+    elems: list[dict[str, Any]],
+    lot_w: float,
+    lot_d: float,
+    *,
+    with_driveway: bool = True,
+    driveway_side: str = "right",
+    driveway_w: float = 2.6,
+    paving_hex: str | None = None,
+) -> None:
+    elems.append(_box("plinth", "yard", 0.0, -0.14, 0.0, lot_w, 0.14, lot_d, floor=0, tag="yard_turf"))
+    # Front stone walkway / courtyard pad
+    elems.append(_box("plinth", "stone", 0.0, -0.02, lot_d * 0.24, lot_w * 0.92, 0.06, lot_d * 0.46, floor=0, tag="front_court", color_hex=paving_hex))
+    if with_driveway:
+        dx = (lot_w * 0.5 - driveway_w * 0.5 - 0.35) if driveway_side == "right" else (-lot_w * 0.5 + driveway_w * 0.5 + 0.35)
+        elems.append(_box("plinth", "stone", dx, 0.00, 0.05 * lot_d, driveway_w, 0.05, lot_d * 0.78, floor=0, tag="driveway"))
+
+
+def _add_louvers(
+    elems: list[dict[str, Any]],
+    cx: float,
+    y0: float,
+    cz: float,
+    span_w: float,
+    h: float,
+    *,
+    floor: int = 1,
+    slat_w: float = 0.07,
+    slat_d: float = 0.12,
+    spacing: float = 0.22,
+    tag: str = "louver",
+    intrinsic: bool = False,
+) -> None:
+    count = max(3, int(round(span_w / max(0.12, spacing))))
+    step = span_w / max(1, count - 1) if count > 1 else 0.0
+    x_start = cx - span_w * 0.5
+    for i in range(count):
+        elems.append(_box(
+            "louvers",
+            "wood",
+            x_start + i * step,
+            y0,
+            cz,
+            slat_w,
+            h,
+            slat_d,
+            floor=floor,
+            tag=tag,
+            intrinsic=intrinsic,
+        ))
+
+
+def _add_planter_vines(
+    elems: list[dict[str, Any]],
+    cx: float,
+    y0: float,
+    cz: float,
+    span_w: float,
+    *,
+    floor: int = 1,
+    hanging_vines: bool = True,
+    shrub_count: int = 3,
+    intrinsic: bool = False,
+) -> None:
+    elems.append(_box("planter", "concrete", cx, y0, cz, span_w, 0.34, 0.42, floor=floor, tag="planter_box", intrinsic=intrinsic))
+    elems.append(_box("greenery", "soil", cx, y0 + 0.30, cz, max(0.2, span_w - 0.14), 0.06, 0.30, floor=floor, intrinsic=intrinsic))
+    n = max(2, shrub_count)
+    for i in range(n):
+        frac = (i + 0.5) / n - 0.5
+        px = cx + frac * max(0.4, span_w - 0.35)
+        r = 0.20 + (i % 2) * 0.06
+        elems.append(_cyl("greenery", "foliage", px, y0 + 0.32, cz, r * 0.72, r, 0.38, floor=floor, radial=8, intrinsic=intrinsic))
+    if hanging_vines:
+        vn = max(3, int(round(span_w / 0.55)))
+        for j in range(vn):
+            frac = (j + 0.5) / vn - 0.5
+            vx = cx + frac * max(0.3, span_w - 0.25)
+            vh = 0.42 + (j % 3) * 0.16
+            elems.append(_box("greenery", "foliage", vx, y0 - vh + 0.22, cz + 0.19, 0.08, vh, 0.06, floor=floor, tag="vine", intrinsic=intrinsic))
+
+
+def _add_pergola(
+    elems: list[dict[str, Any]],
+    cx: float,
+    y0: float,
+    cz: float,
+    sx: float,
+    sz: float,
+    *,
+    floor: int = 99,
+    mat_kind: str = "wood",
+    with_posts: bool = True,
+    post_h: float = 2.6,
+    rafters: int = 7,
+    with_vines: bool = False,
+    intrinsic: bool = False,
+) -> None:
+    if with_posts:
+        for dx in (-sx * 0.46, sx * 0.46):
+            for dz in (-sz * 0.44, sz * 0.44):
+                elems.append(_box("pergola", mat_kind, cx + dx, y0, cz + dz, 0.14, post_h, 0.14, floor=floor, intrinsic=intrinsic))
+        beam_y = y0 + post_h
+    else:
+        beam_y = y0
+    # Perimeter frame beams
+    elems.append(_box("pergola", mat_kind, cx, beam_y, cz + sz * 0.45, sx, 0.18, 0.14, floor=floor, intrinsic=intrinsic))
+    elems.append(_box("pergola", mat_kind, cx, beam_y, cz - sz * 0.45, sx, 0.18, 0.14, floor=floor, intrinsic=intrinsic))
+    elems.append(_box("pergola", mat_kind, cx - sx * 0.46, beam_y, cz, 0.14, 0.18, sz, floor=floor, intrinsic=intrinsic))
+    elems.append(_box("pergola", mat_kind, cx + sx * 0.46, beam_y, cz, 0.14, 0.18, sz, floor=floor, intrinsic=intrinsic))
+    # Cross slats
+    cnt = max(4, rafters)
+    for i in range(cnt):
+        frac = (i + 0.5) / cnt - 0.5
+        rx = cx + frac * (sx * 0.86)
+        elems.append(_box("pergola", mat_kind, rx, beam_y + 0.04, cz, 0.07, 0.12, sz * 0.94, floor=floor, tag="pergola_slat", intrinsic=intrinsic))
+    if with_vines:
+        elems.append(_box("greenery", "foliage", cx, beam_y + 0.14, cz, sx * 0.84, 0.16, sz * 0.82, floor=floor, tag="pergola_canopy", intrinsic=intrinsic))
+
+
+def _add_tree(
+    elems: list[dict[str, Any]],
+    cx: float,
+    y0: float,
+    cz: float,
+    *,
+    scale: float = 1.0,
+    bonsai: bool = False,
+    floor: int = 1,
+) -> None:
+    if bonsai:
+        # Multi-tier sculpted bonsai pine + boulder
+        elems.append(_cyl("greenery", "stone", cx - 0.45 * scale, y0, cz + 0.25 * scale, 0.42 * scale, 0.55 * scale, 0.48 * scale, floor=floor, radial=8))
+        elems.append(_cyl("greenery", "wood", cx, y0, cz, 0.11 * scale, 0.19 * scale, 1.55 * scale, floor=floor, radial=8, rot_z=0.14))
+        elems.append(_cyl("greenery", "wood", cx + 0.28 * scale, y0 + 0.95 * scale, cz + 0.05 * scale, 0.06 * scale, 0.10 * scale, 0.95 * scale, floor=floor, radial=8, rot_z=-0.52))
+        tiers = [
+            (cx - 0.25 * scale, y0 + 1.25 * scale, cz + 0.1 * scale, 0.65 * scale, 0.36 * scale),
+            (cx + 0.48 * scale, y0 + 1.58 * scale, cz - 0.05 * scale, 0.58 * scale, 0.34 * scale),
+            (cx + 0.05 * scale, y0 + 1.95 * scale, cz, 0.78 * scale, 0.42 * scale),
+        ]
+        for tx, ty, tz, rad, th in tiers:
+            elems.append(_cyl("greenery", "foliage", tx, ty, tz, rad * 0.82, rad, th, floor=floor, radial=10))
+    else:
+        elems.append(_cyl("greenery", "wood", cx, y0, cz, 0.09 * scale, 0.14 * scale, 1.9 * scale, floor=floor, radial=8))
+        elems.append(_cyl("greenery", "foliage", cx, y0 + 1.65 * scale, cz, 0.55 * scale, 0.92 * scale, 1.45 * scale, floor=floor, radial=10))
+        elems.append(_cyl("greenery", "foliage", cx + 0.25 * scale, y0 + 2.45 * scale, cz - 0.12 * scale, 0.38 * scale, 0.68 * scale, 1.05 * scale, floor=floor, radial=10))
+
+
+def _add_pool(
+    elems: list[dict[str, Any]],
+    cx: float,
+    y0: float,
+    cz: float,
+    sx: float,
+    sz: float,
+) -> None:
+    elems.append(_box("plinth", "stone", cx, y0, cz, sx + 0.45, 0.14, sz + 0.45, floor=0, tag="pool_coping", intrinsic=True))
+    elems.append(_box("water", "water", cx, y0 + 0.08, cz, sx, 0.08, sz, floor=0, tag="infinity_pool", intrinsic=True))
+
+
+def _add_facade_glazing_bay(
+    elems: list[dict[str, Any]],
+    cx: float,
+    y0: float,
+    cz: float,
+    w: float,
+    h: float,
+    *,
+    floor: int = 1,
+    door: bool = False,
+    french_grid: bool = False,
+    door_style: str = "glass-sliding",
+    window_style: str = "modern-alu",
+) -> None:
+    part_id = "door" if door else "window"
+    frame_t = 0.08
+    elems.append(_box(part_id, "glass", cx, y0 + 0.04, cz, max(0.4, w - 0.12), max(0.5, h - 0.08), 0.08, floor=floor))
+    # Outer aluminum frame
+    elems.append(_box("frame", "frame", cx, y0 + h - frame_t * 0.5, cz + 0.02, w, frame_t, 0.11, floor=floor))
+    elems.append(_box("frame", "frame", cx, y0 + frame_t * 0.5, cz + 0.02, w, frame_t, 0.11, floor=floor))
+    elems.append(_box("frame", "frame", cx - w * 0.5 + frame_t * 0.5, y0, cz + 0.02, frame_t, h, 0.11, floor=floor))
+    elems.append(_box("frame", "frame", cx + w * 0.5 - frame_t * 0.5, y0, cz + 0.02, frame_t, h, 0.11, floor=floor))
+    if door or french_grid or window_style == "grid-french" or door_style in ("glass-sliding", "french-double"):
+        elems.append(_box("frame", "frame", cx, y0, cz + 0.03, 0.05, h, 0.10, floor=floor))
+    if french_grid or window_style == "grid-french":
+        for frac in (0.33, 0.66):
+            elems.append(_box("frame", "frame", cx, y0 + h * frac, cz + 0.03, w, 0.04, 0.10, floor=floor))
+
+
+def _add_railing(
+    elems: list[dict[str, Any]],
+    cx: float,
+    y0: float,
+    cz: float,
+    span_w: float,
+    *,
+    floor: int = 2,
+    style: str = "glass",
+    rail_h: float = 0.95,
+    include_sides: float = 0.0,
+) -> None:
+    if style == "iron":
+        elems.append(_box("railing", "frame", cx, y0 + rail_h - 0.05, cz, span_w, 0.05, 0.06, floor=floor))
+        bars = max(4, int(round(span_w / 0.24)))
+        for i in range(bars):
+            frac = (i + 0.5) / bars - 0.5
+            elems.append(_box("railing", "frame", cx + frac * (span_w - 0.1), y0, cz, 0.03, rail_h, 0.03, floor=floor))
+    else:
+        elems.append(_box("railing", "railing_glass", cx, y0, cz, span_w, rail_h, 0.04, floor=floor))
+        elems.append(_box("railing", "frame", cx, y0 + rail_h - 0.04, cz, span_w + 0.04, 0.05, 0.06, floor=floor))
+        if include_sides > 0.1:
+            for side in (-1.0, 1.0):
+                elems.append(_box("railing", "railing_glass", cx + side * span_w * 0.5, y0, cz - include_sides * 0.5, 0.04, rail_h, include_sides, floor=floor))
+
+
+def _add_canopy_with_soffit(
+    elems: list[dict[str, Any]],
+    cx: float,
+    y0: float,
+    cz: float,
+    sx: float,
+    sz: float,
+    *,
+    floor: int = 99,
+    part_id: str = "roof",
+    thickness: float = 0.28,
+    warm_soffit: bool = True,
+    downlights: int = 3,
+    led_strip: bool = False,
+    intrinsic: bool = False,
+) -> None:
+    elems.append(_box(part_id, "roof", cx, y0, cz, sx, thickness, sz, floor=floor, tag="cantilever_slab", intrinsic=intrinsic))
+    if warm_soffit:
+        elems.append(_box("soffit", "soffit", cx, y0 - 0.03, cz + sz * 0.02, max(0.3, sx - 0.16), 0.04, max(0.3, sz - 0.16), floor=floor, tag="wood_soffit", intrinsic=intrinsic))
+    if downlights > 0:
+        for i in range(downlights):
+            frac = (i + 0.5) / downlights - 0.5
+            lx = cx + frac * max(0.4, sx * 0.72)
+            elems.append(_cyl("light", "emissive", lx, y0 - 0.05, cz + sz * 0.34, 0.06, 0.06, 0.03, floor=floor, radial=8))
+    if led_strip:
+        elems.append(_box("light", "emissive", cx, y0 - 0.02, cz + sz * 0.49, sx * 0.96, 0.035, 0.04, floor=floor, tag="led_eaves"))
+
+
+def _add_user_rooftop(
+    elems: list[dict[str, Any]],
+    cx: float,
+    y0: float,
+    cz: float,
+    sx: float,
+    sz: float,
+    roof_kind: str,
+    *,
+    overhang: float = 0.52,
+    ridge_h: float = 2.0,
+    ridge_axis: str = "x",
+    intrinsic: bool = False,
+) -> None:
+    rk = str(roof_kind or "flat").lower()
+    if rk in ("japanese", "hip", "thai"):
+        elems.append(_box("roof", "cornice", cx, y0, cz, sx + 0.24, 0.14, sz + 0.24, floor=99, tag="roof_cornice", intrinsic=intrinsic))
+        elems.append(_hip_roof(cx, y0 + 0.10, cz, sx, sz, ridge_h * (1.28 if rk == "thai" else 1.0), overhang=overhang, floor=99, intrinsic=intrinsic))
+    elif rk in ("gable", "sloped", "pitched"):
+        elems.append(_gable_roof(cx, y0, cz, sx, sz, ridge_h, overhang=overhang, ridge_axis=ridge_axis, floor=99, intrinsic=intrinsic))
+    elif rk == "pergola":
+        elems.append(_box("roof", "roof", cx, y0, cz, sx, 0.22, sz, floor=99))
+        _add_pergola(elems, cx, y0 + 0.22, cz, sx * 0.76, sz * 0.62, floor=99, post_h=2.3, rafters=8, with_vines=True, intrinsic=intrinsic)
+    else:
+        _add_canopy_with_soffit(elems, cx, y0, cz, sx + overhang, sz + overhang * 0.8, floor=99, thickness=0.28, warm_soffit=True, downlights=3, led_strip=True, intrinsic=intrinsic)
+
+
+# ---------------------------------------------------------------------------
+# 20+ Distinct Multi-Volume Archetype Builders
+# ---------------------------------------------------------------------------
+
+def _build_villa_multi_hip_portico(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """tp-biet-thu-mai-nhat (`Glowing_Modern_Villa_Architectural_Model-3_a372f95f.png`)."""
+    elems: list[dict[str, Any]] = []
+    w = _clamp(ctx["width"], 9.5, 16.5)
+    d = _clamp(ctx["depth"], 8.5, 14.5)
+    fh = ctx["floor_h"]
+    floors = max(1, min(5, int(ctx.get("floors") or 2)))
+    rk = ctx["roof_kind"]
+    has_pitched = rk in ("japanese", "hip", "thai", "gable", "sloped")
+
+    _add_plinth_yard(elems, w + 5.2, d + 6.2, with_driveway=False)
+    # Raised terrace plinth & 4 front steps
+    elems.append(_box("plinth", "stone", 0.0, 0.0, 0.2, w + 0.8, 0.36, d + 1.4, floor=0))
+    for si in range(4):
+        step_w = 3.2 + (3 - si) * 0.24
+        step_z = d * 0.5 + 1.05 + (3 - si) * 0.32
+        elems.append(_box("plinth", "stone", 0.0, si * 0.09, step_z, step_w, 0.09, 0.34, floor=0))
+
+    # Central volume (matches requested floors; default 2F)
+    cw, cd = w * 0.42, d * 0.92
+    center_h = fh * floors + 0.28
+    f_top = 0.36 + fh * floors + 0.35
+    elems.append(_box("wall", "wall", 0.0, 0.36, -0.1, cw, center_h, cd, floor=floors))
+    # Left & Right flanking wings
+    wing_w = w * 0.30
+    wing_d = d * 0.78
+    wing_x = cw * 0.5 + wing_w * 0.5 - 0.15
+    wing_floors = max(1, min(floors, 2 if floors <= 2 else floors - 1))
+    wing_h = fh * wing_floors - 0.05
+    for side in (-1.0, 1.0):
+        wx = side * wing_x
+        elems.append(_box("wall", "wall", wx, 0.36, -0.35, wing_w, wing_h, wing_d, floor=wing_floors))
+        for wf in range(1, wing_floors + 1):
+            y_off = 0.22 if wf == 1 else (wf - 1 + 0.18)
+            _add_facade_glazing_bay(elems, wx, 0.36 + fh * (wf - 1) + (0.22 * fh if wf == 1 else 0.18 * fh), -0.35 + wing_d * 0.5 + 0.04, wing_w * 0.58, fh * 0.62, floor=wf, french_grid=True)
+        # Wing cornice & hip/user roof
+        _add_user_rooftop(elems, wx, 0.36 + wing_h, -0.35, wing_w, wing_d, rk, overhang=0.48, ridge_h=1.55, intrinsic=has_pitched)
+
+    # Projecting 1F front-left bay pavilion
+    bay_w, bay_d = w * 0.26, d * 0.32
+    bay_x = -wing_x - 0.12
+    bay_z = d * 0.5 - 0.15
+    elems.append(_box("wall", "wall", bay_x, 0.36, bay_z, bay_w, fh * 1.02, bay_d, floor=1, intrinsic=True))
+    _add_facade_glazing_bay(elems, bay_x, 0.36 + 0.45, bay_z + bay_d * 0.5 + 0.04, bay_w * 0.64, fh * 0.68, floor=1, french_grid=True)
+    _add_user_rooftop(elems, bay_x, 0.36 + fh * 1.02, bay_z, bay_w, bay_d, rk, overhang=0.38, ridge_h=1.05, intrinsic=has_pitched)
+
+    # Projecting central 1F grand portico with 2 square classical columns
+    port_w, port_d = cw * 0.82, 2.35
+    port_z = cd * 0.5 + port_d * 0.45
+    elems.append(_box("column", "wall", -port_w * 0.38, 0.36, port_z + port_d * 0.36, 0.38, fh * 1.06, 0.38, floor=1, intrinsic=True))
+    elems.append(_box("column", "wall", port_w * 0.38, 0.36, port_z + port_d * 0.36, 0.38, fh * 1.06, 0.38, floor=1, intrinsic=True))
+    elems.append(_box("column", "cornice", -port_w * 0.38, 0.36 + fh * 0.98, port_z + port_d * 0.36, 0.48, 0.12, 0.48, floor=1))
+    elems.append(_box("column", "cornice", port_w * 0.38, 0.36 + fh * 0.98, port_z + port_d * 0.36, 0.48, 0.12, 0.48, floor=1))
+    _add_facade_glazing_bay(elems, 0.0, 0.36, cd * 0.5 - 0.06, cw * 0.48, fh * 0.86, floor=1, door=True, french_grid=True)
+    for cf in range(2, floors + 1):
+        fy = 0.36 + fh * (cf - 1)
+        _add_facade_glazing_bay(elems, 0.0, fy + fh * 0.15, cd * 0.5 - 0.06, cw * 0.52, fh * 0.72, floor=cf, french_grid=True)
+        _add_railing(elems, 0.0, fy + 0.08, cd * 0.5 + 0.12, cw * 0.62, floor=cf, style=ctx["railing_style"])
+
+    # Portico hip roof & central crown hip roof
+    _add_user_rooftop(elems, 0.0, 0.36 + fh * 1.06, port_z, port_w, port_d, rk, overhang=0.38, ridge_h=1.12, intrinsic=has_pitched)
+    _add_user_rooftop(elems, 0.0, f_top - 0.08, -0.1, cw, cd, rk, overhang=0.56, ridge_h=2.15, intrinsic=has_pitched)
+
+    # Front courtyard trees + sconce lights
+    elems.append(_cyl("light", "emissive", -port_w * 0.48, 0.36 + fh * 0.55, cd * 0.5 - 0.04, 0.07, 0.07, 0.24, floor=1))
+    elems.append(_cyl("light", "emissive", port_w * 0.48, 0.36 + fh * 0.55, cd * 0.5 - 0.04, 0.07, 0.07, 0.24, floor=1))
+    _add_tree(elems, -w * 0.5 - 1.4, 0.0, d * 0.52, scale=1.05, floor=1)
+    _add_tree(elems, w * 0.5 + 1.4, 0.0, d * 0.46, scale=0.95, floor=1)
+    return elems
+
+
+def _build_villa_pool_l_cantilever(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """tp-biet-thu-ho-boi (`biet_thu.png`)."""
+    elems: list[dict[str, Any]] = []
+    w = _clamp(ctx["width"], 10.0, 17.0)
+    d = _clamp(ctx["depth"], 8.5, 14.0)
+    fh = ctx["floor_h"]
+    floors = max(1, min(5, int(ctx.get("floors") or 2)))
+    rk = ctx["roof_kind"]
+
+    _add_plinth_yard(elems, w + 5.6, d + 7.2, with_driveway=False)
+    elems.append(_box("plinth", "stone", 0.0, 0.0, -0.1, w + 1.0, 0.24, d + 1.0, floor=0))
+
+    # F1 left living volume + double-height central atrium glass + right service core
+    lw = w * 0.46
+    rw = w * 0.42
+    elems.append(_box("wall", "wall", -w * 0.26, 0.24, -0.25, lw, fh, d * 0.82, floor=1))
+    elems.append(_box("wall", "stone", w * 0.26, 0.24, -0.65, rw, fh, d * 0.70, floor=1))
+    # Double-height atrium glass core in the center
+    _add_facade_glazing_bay(elems, 0.0, 0.24, d * 0.22, w * 0.28, fh * (1.92 if floors >= 2 else 0.86), floor=1, door=True)
+    _add_facade_glazing_bay(elems, -w * 0.26, 0.24, -0.25 + d * 0.41 + 0.02, lw * 0.78, fh * 0.86, floor=1, door=True)
+
+    # Upper floors F2..floors
+    top_y = 0.24 + fh
+    for f in range(2, floors + 1):
+        fy = 0.24 + (f - 1) * fh + 0.24 * (f - 1)
+        elems.append(_box("slab", "slab", 0.0, fy - 0.24, 0.15, w + 0.8, 0.24, d * 0.92, floor=f))
+        if f == 2:
+            elems.append(_box("wall", "wall", -w * 0.22, fy, -0.55, w * 0.46, fh, d * 0.68, floor=2))
+            elems.append(_box("wall", "wall", w * 0.22, fy, 0.42, w * 0.54, fh, d * 0.84, floor=2, tag="cantilever_wing"))
+            _add_facade_glazing_bay(elems, w * 0.22, fy, 0.42 + d * 0.42 + 0.03, w * 0.40, fh * 0.82, floor=2)
+            _add_louvers(elems, w * 0.44, fy, 0.42 + d * 0.42 + 0.12, 1.35, fh, floor=2, intrinsic=True)
+            _add_railing(elems, -w * 0.22, fy, 0.58, w * 0.44, floor=2, style=ctx["railing_style"])
+        else:
+            elems.append(_box("wall", "wall", 0.0, fy, -0.15, w * 0.78, fh, d * 0.76, floor=f))
+            _add_facade_glazing_bay(elems, 0.0, fy, -0.15 + d * 0.38 + 0.03, w * 0.46, fh * 0.80, floor=f)
+            _add_railing(elems, 0.0, fy, 0.45, w * 0.68, floor=f, style=ctx["railing_style"])
+        top_y = fy + fh
+
+    # Warm cantilevered roof with continuous LED strip eaves (or user roof override)
+    _add_user_rooftop(elems, 0.05, top_y, 0.08, w + 0.7, d * 0.90, rk, overhang=0.72, ridge_h=1.85)
+
+    # Front-right infinity swimming pool + poolside lounge gazebo
+    pool_w, pool_d = max(4.2, w * 0.46), max(2.8, d * 0.34)
+    pool_x = w * 0.24
+    pool_z = d * 0.5 + pool_d * 0.52 + 0.55
+    _add_pool(elems, pool_x, 0.02, pool_z, pool_w, pool_d)
+    # Poolside lounge gazebo right next to pool
+    gaz_x = w * 0.5 + 1.25
+    gaz_z = pool_z - 0.8
+    elems.append(_box("plinth", "wood", gaz_x, 0.04, gaz_z, 2.5, 0.10, 2.5, floor=1))
+    _add_pergola(elems, gaz_x, 0.14, gaz_z, 2.3, 2.3, floor=1, mat_kind="frame", post_h=2.55, rafters=6, intrinsic=True)
+    elems.append(_box("roof", "roof", gaz_x, 2.75, gaz_z, 2.6, 0.18, 2.6, floor=1, intrinsic=True))
+
+    # Front-left sculpted multi-tier bonsai pine tree
+    _add_tree(elems, -w * 0.36, 0.04, pool_z - 0.15, scale=1.18, bonsai=True, floor=1)
+    return elems
+
+
+def _build_townhouse_left_fin(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """tp-nha-pho-phan-loai (`nha_pho.png`): 3F + dark left fin blade + F2 right louver + vine balconies."""
+    elems: list[dict[str, Any]] = []
+    w = _clamp(ctx["width"], 4.4, 7.6)
+    d = _clamp(ctx["depth"], 10.0, 17.5)
+    floors = max(2, min(6, ctx["floors"]))
+    fh = ctx["floor_h"]
+    rk = ctx["roof_kind"]
+
+    _add_plinth_yard(elems, w + 2.8, d + 4.5, with_driveway=True, driveway_side="right", driveway_w=min(2.2, w * 0.36))
+    elems.append(_box("plinth", "stone", 0.0, 0.0, 0.0, w + 0.3, 0.18, d + 0.6, floor=0))
+
+    # Projecting dark-slate vertical blade fin on the left edge across all floors
+    fin_h = 0.18 + floors * fh + 0.42
+    elems.append(_box("wall", "roof", -w * 0.5 + 0.14, 0.18, 0.65, 0.34, fin_h, d + 0.72, floor=1, tag="left_blade_fin", intrinsic=True))
+
+    # Stacked floor volumes
+    for f in range(1, floors + 1):
+        y0 = 0.18 + (f - 1) * fh
+        z_shift = 0.45 if f % 2 == 0 else -0.05
+        elems.append(_box("wall", "wall", 0.12, y0, z_shift, w - 0.28, fh - 0.24, d - 0.4, floor=f))
+        # Floor slab with cantilevered overhang at F2+
+        elems.append(_box("slab", "slab", 0.08, y0 + fh - 0.24, z_shift + 0.35, w - 0.12, 0.24, d + 0.35, floor=f))
+        if f == 1:
+            _add_facade_glazing_bay(elems, 0.15, y0, z_shift + (d - 0.4) * 0.5 + 0.04, w * 0.64, fh - 0.42, floor=1, door=True)
+        else:
+            # Asymmetric right wood louver screen on F2, left louver on F4
+            lx = (w * 0.30) if (f % 2 == 0) else (-w * 0.22)
+            _add_louvers(elems, lx, y0, z_shift + (d - 0.4) * 0.5 + 0.62, w * 0.30, fh - 0.24, floor=f)
+            _add_facade_glazing_bay(elems, -lx * 0.45, y0, z_shift + (d - 0.4) * 0.5 + 0.04, w * 0.52, fh - 0.38, floor=f)
+            bal_z = z_shift + d * 0.5 + 0.35
+            _add_railing(elems, 0.10, y0, bal_z, w - 0.36, floor=f, style=ctx["railing_style"])
+            _add_planter_vines(elems, -w * 0.14, y0, bal_z + 0.08, w * 0.42, floor=f, hanging_vines=True, shrub_count=3)
+
+    top_y = 0.18 + floors * fh
+    _add_user_rooftop(elems, 0.08, top_y, 0.25, w + 0.18, d + 0.55, rk, overhang=0.65, ridge_h=1.65)
+    _add_tree(elems, w * 0.5 + 0.72, 0.0, d * 0.5 + 1.1, scale=0.88, floor=1)
+    return elems
+
+
+def _build_townhouse_curved_c_louver(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """tp-bo-cong-lam-go (`Modern_Four-Story_Townhouse_Facade_041d6283.png`)."""
+    elems: list[dict[str, Any]] = []
+    w = _clamp(ctx["width"], 4.6, 8.2)
+    d = _clamp(ctx["depth"], 10.5, 17.5)
+    floors = max(3, min(6, ctx["floors"]))
+    fh = ctx["floor_h"]
+    rk = ctx["roof_kind"]
+
+    _add_plinth_yard(elems, w + 2.6, d + 4.2, with_driveway=False)
+    elems.append(_box("plinth", "stone", 0.0, 0.0, 0.0, w + 0.2, 0.20, d + 0.6, floor=0))
+
+    # F1 Marble stone portal
+    elems.append(_box("wall", "stone", 0.0, 0.20, 0.0, w, fh, d, floor=1, intrinsic=True))
+    _add_facade_glazing_bay(elems, 0.18, 0.20, d * 0.5 + 0.04, w * 0.56, fh - 0.35, floor=1, door=True)
+
+    # Full-height continuous vertical wood louver screen on left 40% of facade (F2..top)
+    louver_w = w * 0.36
+    louver_h = (floors - 1) * fh + 0.35
+    _add_louvers(elems, -w * 0.5 + louver_w * 0.5 + 0.08, 0.20 + fh, d * 0.5 + 0.42, louver_w, louver_h, floor=2, spacing=0.18, intrinsic=True)
+
+    # Curved-right champagne/wall C-frame slabs & curved glass railings for F2..floors
+    for f in range(2, floors + 1):
+        y0 = 0.20 + (f - 1) * fh
+        elems.append(_box("wall", "wall", 0.08, y0, -0.15, w - 0.16, fh - 0.24, d - 0.3, floor=f))
+        _add_facade_glazing_bay(elems, w * 0.12, y0, d * 0.5 - 0.28, w * 0.56, fh - 0.36, floor=f)
+        # Curved-right projecting slab
+        elems.append(_curved_slab("slab", "slab", 0.0, y0 + fh - 0.24, 0.42, w, 0.24, d + 0.85, floor=f, corner_r=min(1.15, w * 0.22), right_front=True, right_back=False, left_front=False, left_back=False, intrinsic=True))
+        _add_railing(elems, w * 0.16, y0, d * 0.5 + 0.72, w * 0.58, floor=f, style=ctx["railing_style"])
+        _add_planter_vines(elems, w * 0.18, y0, d * 0.5 + 0.56, w * 0.44, floor=f, hanging_vines=False, shrub_count=3)
+
+    # Curved top crown arch + pergola
+    top_y = 0.20 + floors * fh
+    if rk == "flat" or rk == "pergola":
+        elems.append(_curved_slab("roof", "roof", 0.0, top_y, 0.42, w + 0.2, 0.28, d + 0.9, floor=99, corner_r=min(1.2, w * 0.22), right_front=True, left_front=True, right_back=False, left_back=False, intrinsic=True))
+        _add_pergola(elems, 0.05, top_y + 0.28, d * 0.22, w * 0.72, d * 0.32, floor=99, post_h=2.1, rafters=7, with_vines=True, intrinsic=True)
+    else:
+        _add_user_rooftop(elems, 0.0, top_y, 0.1, w + 0.2, d + 0.4, rk, overhang=0.45, ridge_h=1.65)
+    return elems
+
+
+def _build_townhouse_zigzag_c(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """tp-4tang-khoi-ziczac (`Modern_Townhouse_with_Lush_Terraces-3_4acdce0e.png`)."""
+    elems: list[dict[str, Any]] = []
+    w = _clamp(ctx["width"], 4.6, 8.2)
+    d = _clamp(ctx["depth"], 10.0, 17.0)
+    floors = max(3, min(6, ctx["floors"]))
+    fh = ctx["floor_h"]
+    rk = ctx["roof_kind"]
+
+    _add_plinth_yard(elems, w + 2.6, d + 4.2, with_driveway=False)
+    elems.append(_box("plinth", "stone", 0.0, 0.0, 0.0, w + 0.2, 0.18, d + 0.4, floor=0))
+
+    for f in range(1, floors + 1):
+        y0 = 0.18 + (f - 1) * fh
+        side = -1.0 if f % 2 == 0 else 1.0
+        box_w = w * (0.94 if f == 1 else 0.78)
+        cx = 0.0 if f == 1 else side * (w - box_w) * 0.5
+        z_proj = 0.0 if f == 1 else (0.55 if f % 2 == 0 else 0.25)
+        elems.append(_box("wall", "wall", cx, y0, z_proj, box_w, fh - 0.24, d, floor=f))
+        # C-frame thick cheek walls & warm wood soffit
+        if f >= 2:
+            elems.append(_box("wall", "wall", cx - box_w * 0.48, y0, z_proj + 0.25, 0.24, fh, d * 0.28 + 0.5, floor=f, intrinsic=True))
+            elems.append(_box("wall", "wall", cx + box_w * 0.48, y0, z_proj + 0.25, 0.24, fh, d * 0.28 + 0.5, floor=f, intrinsic=True))
+            _add_canopy_with_soffit(elems, cx, y0 + fh - 0.24, z_proj + d * 0.28, box_w + 0.12, d * 0.52, floor=f, thickness=0.24, warm_soffit=True, downlights=2)
+        else:
+            elems.append(_box("slab", "slab", 0.0, y0 + fh - 0.24, 0.2, w + 0.1, 0.24, d + 0.4, floor=1))
+        _add_facade_glazing_bay(elems, cx, y0, z_proj + d * 0.5 + 0.04, box_w * 0.72, fh - 0.36, floor=f, door=(f == 1))
+        # Terrace planter on the open opposite pocket
+        if f >= 2:
+            px = -side * (w * 0.32)
+            _add_railing(elems, px, y0, z_proj + d * 0.5 + 0.15, w * 0.34, floor=f, style=ctx["railing_style"])
+            _add_planter_vines(elems, px, y0, z_proj + d * 0.5 - 0.15, w * 0.32, floor=f, hanging_vines=True, shrub_count=3)
+
+    top_y = 0.18 + floors * fh
+    _add_user_rooftop(elems, 0.0, top_y, 0.25, w + 0.16, d + 0.5, rk, overhang=0.52, ridge_h=1.55)
+    _add_tree(elems, 0.0, top_y + 0.28, d * 0.22, scale=0.68, floor=99)
+    return elems
+
+
+def _build_townhouse_stepped_forecourt(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """tp-san-rong-lam-go (`Modern_Townhouse_with_Lush_Landscaping-3_cb5ab55f.png`)."""
+    elems = _build_townhouse_left_fin(ctx)
+    w = _clamp(ctx["width"], 4.6, 8.0)
+    d = _clamp(ctx["depth"], 10.0, 16.5)
+    # Add slatted timber forecourt gate & lush stepped planters in front
+    elems.append(_box("gate", "wood", -w * 0.18, 0.18, d * 0.5 + 1.75, w * 0.58, 1.85, 0.12, floor=0, intrinsic=True))
+    _add_planter_vines(elems, w * 0.26, 0.12, d * 0.5 + 1.55, w * 0.40, floor=0, hanging_vines=False, shrub_count=4)
+    return elems
+
+
+def _build_townhouse_side_carport(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """tp-gara-hong-san-vuon (`Modern_Townhouse_with_Rooftop_Pergola-1_26f3361a.png`)."""
+    elems: list[dict[str, Any]] = []
+    w = _clamp(ctx["width"], 5.2, 8.8)
+    d = _clamp(ctx["depth"], 10.0, 16.5)
+    floors = max(2, min(5, ctx["floors"]))
+    fh = ctx["floor_h"]
+    rk = ctx["roof_kind"]
+
+    _add_plinth_yard(elems, w + 4.4, d + 4.4, with_driveway=True, driveway_side="right", driveway_w=2.8)
+    main_w = w * 0.66
+    side_w = w * 0.34
+    main_x = -side_w * 0.42
+    car_x = main_w * 0.5 + side_w * 0.14
+
+    elems.append(_box("plinth", "stone", 0.0, 0.0, 0.0, w + 0.8, 0.18, d + 0.8, floor=0))
+    for f in range(1, floors + 1):
+        y0 = 0.18 + (f - 1) * fh
+        elems.append(_box("wall", "wall", main_x, y0, 0.0, main_w, fh - 0.24, d, floor=f))
+        elems.append(_box("slab", "slab", main_x, y0 + fh - 0.24, 0.22, main_w + 0.18, 0.24, d + 0.55, floor=f))
+        _add_facade_glazing_bay(elems, main_x, y0, d * 0.5 + 0.04, main_w * 0.68, fh - 0.36, floor=f, door=(f == 1))
+        if f >= 2:
+            _add_railing(elems, main_x, y0, d * 0.5 + 0.45, main_w * 0.88, floor=f, style=ctx["railing_style"])
+
+    # Side garden carport pavilion at F1 with slender columns & terrace pergola above
+    elems.append(_box("column", "frame", car_x + side_w * 0.38, 0.18, d * 0.44, 0.16, fh - 0.22, 0.16, floor=1, intrinsic=True))
+    elems.append(_box("column", "frame", car_x + side_w * 0.38, 0.18, -d * 0.36, 0.16, fh - 0.22, 0.16, floor=1, intrinsic=True))
+    _add_canopy_with_soffit(elems, car_x, 0.18 + fh - 0.24, 0.10, side_w + 0.35, d * 0.88, floor=1, thickness=0.24, warm_soffit=True, downlights=2, intrinsic=True)
+    _add_louvers(elems, car_x + side_w * 0.22, 0.18, 0.1, 0.18, fh - 0.24, floor=1, spacing=0.24)
+    _add_railing(elems, car_x, 0.18 + fh, d * 0.48, side_w + 0.1, floor=2, style=ctx["railing_style"])
+
+    top_y = 0.18 + floors * fh
+    _add_user_rooftop(elems, main_x, top_y, 0.15, main_w + 0.25, d + 0.5, rk, overhang=0.55, ridge_h=1.5)
+    _add_pergola(elems, main_x, top_y + 0.24, d * 0.18, main_w * 0.78, d * 0.36, floor=99, post_h=2.1, rafters=7, with_vines=True, intrinsic=True)
+    _add_tree(elems, car_x + side_w * 0.2, 0.18, d * 0.5 + 1.0, scale=0.92, floor=1)
+    return elems
+
+
+def _build_townhouse_symmetric_gate(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    elems: list[dict[str, Any]] = []
+    w = _clamp(ctx["width"], 4.8, 8.0)
+    d = _clamp(ctx["depth"], 10.0, 16.5)
+    floors = max(2, min(5, ctx["floors"]))
+    fh = ctx["floor_h"]
+    _add_plinth_yard(elems, w + 3.0, d + 4.4, with_driveway=False)
+    for f in range(1, floors + 1):
+        y0 = 0.16 + (f - 1) * fh
+        elems.append(_box("wall", "wall", 0.0, y0, 0.0, w, fh - 0.24, d, floor=f))
+        elems.append(_box("slab", "slab", 0.0, y0 + fh - 0.24, 0.28, w + 0.16, 0.24, d + 0.58, floor=f))
+        _add_facade_glazing_bay(elems, 0.0, y0, d * 0.5 + 0.04, w * 0.66, fh - 0.36, floor=f, door=(f == 1))
+        if f >= 2:
+            _add_louvers(elems, -w * 0.38, y0, d * 0.5 + 0.44, w * 0.18, fh - 0.24, floor=f)
+            _add_louvers(elems, w * 0.38, y0, d * 0.5 + 0.44, w * 0.18, fh - 0.24, floor=f)
+            _add_railing(elems, 0.0, y0, d * 0.5 + 0.50, w * 0.54, floor=f, style=ctx["railing_style"])
+    # Twin symmetrical gate piers
+    for side in (-1.0, 1.0):
+        elems.append(_box("gate", "stone", side * (w * 0.46), 0.16, d * 0.5 + 1.55, 0.42, 2.05, 0.42, floor=0, intrinsic=True))
+    elems.append(_box("gate", "wood", 0.0, 0.18, d * 0.5 + 1.55, w * 0.78, 1.85, 0.10, floor=0, intrinsic=True))
+    _add_user_rooftop(elems, 0.0, 0.16 + floors * fh, 0.2, w + 0.25, d + 0.6, ctx["roof_kind"], overhang=0.52, ridge_h=1.55)
+    return elems
+
+
+def _build_townhouse_planter_vine(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    elems = _build_townhouse_left_fin(ctx)
+    w = _clamp(ctx["width"], 4.6, 8.0)
+    d = _clamp(ctx["depth"], 10.0, 16.5)
+    floors = max(2, min(5, ctx["floors"]))
+    fh = ctx["floor_h"]
+    for f in range(2, floors + 1):
+        y0 = 0.18 + (f - 1) * fh
+        _add_planter_vines(elems, 0.0, y0, d * 0.5 + 0.52, w * 0.78, floor=f, hanging_vines=True, shrub_count=4, intrinsic=True)
+    return elems
+
+
+def _build_townhouse_framed_pergola(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    elems = _build_townhouse_symmetric_gate(ctx)
+    w = _clamp(ctx["width"], 4.6, 8.0)
+    d = _clamp(ctx["depth"], 10.0, 16.5)
+    floors = max(3, min(6, ctx["floors"]))
+    fh = ctx["floor_h"]
+    top_y = 0.16 + floors * fh
+    _add_pergola(elems, 0.0, top_y + 0.28, d * 0.16, w * 0.88, d * 0.42, floor=99, mat_kind="frame", post_h=2.25, rafters=8, with_vines=False, intrinsic=True)
+    return elems
+
+
+def _build_townhouse_warm_soffit(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    elems = _build_townhouse_left_fin(ctx)
+    w = _clamp(ctx["width"], 4.5, 7.6)
+    d = _clamp(ctx["depth"], 10.0, 16.5)
+    floors = max(2, min(5, ctx["floors"]))
+    fh = ctx["floor_h"]
+    for f in range(2, floors + 1):
+        y0 = 0.18 + (f - 1) * fh
+        _add_canopy_with_soffit(elems, 0.05, y0 + fh - 0.24, d * 0.5 + 0.35, w * 0.90, 1.35, floor=f, thickness=0.22, warm_soffit=True, downlights=3, intrinsic=True)
+    return elems
+
+
+def _build_townhouse_awning_practical(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    ctx2 = dict(ctx, railing_style="iron")
+    elems = _build_townhouse_symmetric_gate(ctx2)
+    w = _clamp(ctx["width"], 4.4, 7.5)
+    d = _clamp(ctx["depth"], 9.5, 16.0)
+    fh = ctx["floor_h"]
+    # Sloped corrugated metal awning above F1 doorway
+    elems.append(_box("roof", "roof", 0.0, 0.16 + fh - 0.35, d * 0.5 + 0.85, w + 0.2, 0.10, 1.75, floor=1, rot_z=0.0, tag="sloped_awning", intrinsic=True))
+    return elems
+
+
+def _build_bungalow_transverse_gable_veranda(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """tp-nha-cap-4-mai-ngoi (`nha_cap_4.png`): 1F transverse pitched gable + full-width front veranda."""
+    elems: list[dict[str, Any]] = []
+    w = _clamp(ctx["width"], 6.5, 12.5)
+    d = _clamp(ctx["depth"], 8.5, 15.0)
+    fh = _clamp(ctx["floor_h"], 3.1, 4.0)
+    rk = ctx["roof_kind"]
+    if rk == "flat":
+        rk = "gable"  # preserve distinct bungalow silhouette unless user specifically chose hip/japanese
+    elif rk not in ("gable", "japanese", "hip", "thai", "sloped"):
+        rk = "gable"
+
+    _add_plinth_yard(elems, w + 4.4, d + 6.0, with_driveway=False)
+    # Stepped front terrace plinth
+    elems.append(_box("plinth", "stone", 0.0, 0.0, 0.25, w + 0.7, 0.36, d + 1.5, floor=0))
+    elems.append(_box("plinth", "stone", 0.0, 0.0, d * 0.5 + 1.25, w * 0.55, 0.18, 0.65, floor=0))
+
+    floors = max(1, min(4, int(ctx.get("floors") or 1)))
+    # Main 1F enclosed body + wide front veranda porch + optional upper floors
+    body_d = d * 0.78
+    elems.append(_box("wall", "wall", 0.0, 0.36, -0.55, w, fh, body_d, floor=1))
+    # Front veranda deck & 3 slender dark steel posts supporting continuous oak-soffit canopy
+    ver_z = -0.55 + body_d * 0.5 + 1.15
+    for px in (-w * 0.45, 0.0, w * 0.45):
+        elems.append(_box("column", "frame", px, 0.36, ver_z + 0.85, 0.14, fh, 0.14, floor=1, intrinsic=True))
+    _add_canopy_with_soffit(elems, 0.0, 0.36 + fh - 0.18, ver_z, w + 0.7, 2.25, floor=1, thickness=0.20, warm_soffit=True, downlights=4, intrinsic=True)
+
+    # Central double glazed entrance door & flanking framed windows
+    _add_facade_glazing_bay(elems, 0.0, 0.36, -0.55 + body_d * 0.5 + 0.04, 2.1, fh * 0.78, floor=1, door=True)
+    _add_facade_glazing_bay(elems, -w * 0.30, 0.36 + 0.68, -0.55 + body_d * 0.5 + 0.04, 1.55, fh * 0.54, floor=1)
+    _add_facade_glazing_bay(elems, w * 0.30, 0.36 + 0.68, -0.55 + body_d * 0.5 + 0.04, 1.55, fh * 0.54, floor=1)
+
+    for f in range(2, floors + 1):
+        fy = 0.36 + (f - 1) * fh
+        elems.append(_box("wall", "wall", 0.0, fy, -0.55, w * 0.88, fh, body_d * 0.92, floor=f))
+        _add_facade_glazing_bay(elems, 0.0, fy + 0.36, -0.55 + body_d * 0.46 + 0.04, w * 0.48, fh * 0.68, floor=f)
+        _add_railing(elems, 0.0, fy, -0.55 + body_d * 0.46 + 0.55, w * 0.66, floor=f, style=ctx["railing_style"])
+
+    # Transverse gable (ridge along X) covering house + veranda
+    _add_user_rooftop(elems, 0.0, 0.36 + fh * floors, -0.10, w + 0.3, d + 0.5, rk, overhang=0.55, ridge_h=2.35, ridge_axis="x", intrinsic=True)
+    _add_tree(elems, -w * 0.5 - 1.15, 0.0, d * 0.52, scale=0.95, floor=1)
+    _add_tree(elems, w * 0.5 + 1.15, 0.0, d * 0.42, scale=0.88, floor=1)
+    return elems
+
+
+def _build_bungalow_modular_flat(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    elems = _build_bungalow_transverse_gable_veranda(dict(ctx, roof_kind="flat"))
+    # Replace roof element if user picked non-flat, else keep cantilevered flat
+    rk = ctx["roof_kind"]
+    w = _clamp(ctx["width"], 6.5, 12.5)
+    d = _clamp(ctx["depth"], 8.5, 15.0)
+    fh = _clamp(ctx["floor_h"], 3.1, 4.0)
+    if rk != "flat":
+        elems = [e for e in elems if e.get("tag") not in ("cantilever_slab", "wood_soffit", "roof_gable", "roof_hip")]
+        _add_user_rooftop(elems, 0.0, 0.36 + fh, 0.0, w + 0.3, d + 0.5, rk, overhang=0.55, ridge_h=2.1)
+    return elems
+
+
+def _build_garden_flat_pavilion_pond(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """tp-nha-vuon-xanh-mat (`nha_vuon.png`): Wide 1F flat pavilion + oak slats + front-left koi pond + right pergola."""
+    elems: list[dict[str, Any]] = []
+    w = _clamp(ctx["width"], 9.0, 16.5)
+    d = _clamp(ctx["depth"], 8.0, 14.0)
+    fh = _clamp(ctx["floor_h"], 3.2, 4.0)
+    rk = ctx["roof_kind"]
+
+    _add_plinth_yard(elems, w + 5.5, d + 6.5, with_driveway=False)
+    elems.append(_box("plinth", "stone", 0.0, 0.0, 0.0, w + 1.2, 0.24, d + 1.2, floor=0))
+    elems.append(_box("wall", "wall", -w * 0.05, 0.24, -0.35, w * 0.88, fh, d * 0.78, floor=1))
+    # Left warm oak vertical slats wall
+    _add_louvers(elems, -w * 0.38, 0.24, -0.35 + d * 0.39 + 0.14, w * 0.22, fh, floor=1, spacing=0.16, intrinsic=True)
+    # Wide panoramic sliding glass doors
+    _add_facade_glazing_bay(elems, 0.08, 0.24, -0.35 + d * 0.39 + 0.04, w * 0.44, fh * 0.84, floor=1, door=True)
+
+    # Broad cantilevered flat roof (or user-selected roof) with warm oak soffit
+    _add_user_rooftop(elems, -w * 0.04, 0.24 + fh, -0.10, w * 0.94, d * 0.92, rk, overhang=0.78, ridge_h=1.95, intrinsic=(rk == "flat"))
+
+    # Right timber pergola with lush green vines
+    px = w * 0.42
+    _add_pergola(elems, px, 0.24, 0.85, w * 0.34, d * 0.56, floor=1, post_h=fh - 0.15, rafters=8, with_vines=True, intrinsic=True)
+
+    # Front-left koi pond with stone boulders
+    pond_x = -w * 0.28
+    pond_z = d * 0.5 + 1.45
+    _add_pool(elems, pond_x, 0.02, pond_z, w * 0.40, 2.35)
+    for bx, bz in ((-0.7, 0.9), (0.65, -0.7), (-0.9, -0.4)):
+        elems.append(_cyl("greenery", "stone", pond_x + bx, 0.06, pond_z + bz, 0.26, 0.38, 0.36, floor=0, radial=7))
+    _add_tree(elems, -w * 0.5 - 1.1, 0.0, d * 0.28, scale=1.05, bonsai=True, floor=1)
+    return elems
+
+
+def _build_garden_pitched_veranda(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    ctx2 = dict(ctx)
+    if ctx2["roof_kind"] == "flat":
+        ctx2["roof_kind"] = "japanese"
+    return _build_garden_flat_pavilion_pond(ctx2)
+
+
+def _build_shophouse_3bay_awnings(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """tp-shophouse-thuong-mai (`shophouse.png`): 3 commercial bays + 4 white dividing party walls + 3 awnings."""
+    elems: list[dict[str, Any]] = []
+    w = _clamp(ctx["width"], 8.5, 16.0)
+    d = _clamp(ctx["depth"], 11.0, 18.0)
+    floors = max(2, min(5, ctx["floors"]))
+    fh = ctx["floor_h"]
+    rk = ctx["roof_kind"]
+
+    _add_plinth_yard(elems, w + 3.2, d + 4.8, with_driveway=False)
+    elems.append(_box("plinth", "stone", 0.0, 0.0, 0.2, w + 0.6, 0.16, d + 1.6, floor=0))
+
+    bays = 3
+    bay_w = w / bays
+    total_h = 0.16 + floors * fh + 0.35
+
+    # 4 white vertical party walls spanning full height + projecting forward
+    for i in range(bays + 1):
+        px = -w * 0.5 + i * bay_w
+        elems.append(_box("wall", "wall", px, 0.16, 0.25, 0.28, total_h, d + 0.85, floor=1, tag="party_wall", intrinsic=True))
+
+    for b in range(bays):
+        bx = -w * 0.5 + (b + 0.5) * bay_w
+        # F1 glazed commercial storefront + angled dark awning
+        elems.append(_box("wall", "wall", bx, 0.16, -0.25, bay_w - 0.24, fh - 0.22, d - 0.3, floor=1))
+        _add_facade_glazing_bay(elems, bx, 0.16, d * 0.5 - 0.35, bay_w * 0.82, fh * 0.84, floor=1, door=True)
+        elems.append(_box("roof", "roof", bx, 0.16 + fh * 0.78, d * 0.5 + 0.65, bay_w - 0.26, 0.10, 1.35, floor=1, rot_x=0.22, tag="shop_awning", intrinsic=True))
+        # Upper recessed balconies with warm wood soffit & right oak louver column
+        for f in range(2, floors + 1):
+            y0 = 0.16 + (f - 1) * fh
+            elems.append(_box("wall", "wall", bx, y0, -0.45, bay_w - 0.24, fh - 0.24, d - 0.65, floor=f))
+            elems.append(_box("slab", "slab", bx, y0 + fh - 0.24, 0.20, bay_w - 0.10, 0.24, d + 0.65, floor=f))
+            elems.append(_box("soffit", "soffit", bx, y0 + fh - 0.28, d * 0.5 + 0.15, bay_w - 0.32, 0.04, 0.85, floor=f, intrinsic=True))
+            _add_facade_glazing_bay(elems, bx - bay_w * 0.08, y0, d * 0.5 - 0.72, bay_w * 0.62, fh - 0.38, floor=f)
+            _add_louvers(elems, bx + bay_w * 0.28, y0, d * 0.5 + 0.42, bay_w * 0.24, fh - 0.24, floor=f, spacing=0.18)
+            _add_railing(elems, bx, y0, d * 0.5 + 0.46, bay_w - 0.30, floor=f, style=ctx["railing_style"])
+
+    _add_user_rooftop(elems, 0.0, 0.16 + floors * fh, 0.22, w + 0.3, d + 0.85, rk, overhang=0.45, ridge_h=1.7)
+    return elems
+
+
+def _build_shophouse_urban_single(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    elems = _build_townhouse_left_fin(ctx)
+    w = _clamp(ctx["width"], 4.6, 8.0)
+    d = _clamp(ctx["depth"], 10.0, 16.5)
+    fh = ctx["floor_h"]
+    # Prominent signage fascia beam & double-glass storefront
+    elems.append(_box("wall", "frame", 0.0, 0.18 + fh - 0.18, d * 0.5 + 0.55, w + 0.12, 0.52, 0.28, floor=1, tag="signage_fascia", intrinsic=True))
+    return elems
+
+
+def _build_rowhouse_terraced_4bay(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """tp-nha-pho-lien-ke-dong-bo (`nha_pho_lien_ke.png`): Repeating bays + F1 grey stone dado + iron picket railings."""
+    elems: list[dict[str, Any]] = []
+    w = _clamp(ctx["width"], 8.5, 16.5)
+    d = _clamp(ctx["depth"], 10.0, 16.5)
+    floors = max(2, min(5, ctx["floors"]))
+    fh = ctx["floor_h"]
+    rk = ctx["roof_kind"]
+
+    _add_plinth_yard(elems, w + 2.8, d + 4.4, with_driveway=False)
+    elems.append(_box("plinth", "stone", 0.0, 0.0, 0.1, w + 0.5, 0.16, d + 1.2, floor=0))
+
+    bays = 3
+    bay_w = w / bays
+    total_h = 0.16 + floors * fh + 0.25
+    for i in range(bays + 1):
+        px = -w * 0.5 + i * bay_w
+        elems.append(_box("wall", "stone", px, 0.16, 0.20, 0.26, total_h, d + 0.55, floor=1, intrinsic=True))
+
+    for b in range(bays):
+        bx = -w * 0.5 + (b + 0.5) * bay_w
+        # F1 grey stone dado + gate/door
+        elems.append(_box("wall", "stone", bx, 0.16, 0.0, bay_w - 0.22, fh - 0.22, d, floor=1, intrinsic=True))
+        _add_facade_glazing_bay(elems, bx, 0.16, d * 0.5 + 0.04, bay_w * 0.64, fh - 0.38, floor=1, door=True)
+        _add_planter_vines(elems, bx, 0.16, d * 0.5 + 0.55, bay_w * 0.65, floor=1, hanging_vines=False, shrub_count=3)
+        for f in range(2, floors + 1):
+            y0 = 0.16 + (f - 1) * fh
+            elems.append(_box("wall", "wall", bx, y0, -0.15, bay_w - 0.22, fh - 0.24, d - 0.3, floor=f))
+            elems.append(_box("slab", "slab", bx, y0 + fh - 0.24, 0.18, bay_w - 0.08, 0.24, d + 0.55, floor=f))
+            _add_facade_glazing_bay(elems, bx, y0, d * 0.5 - 0.26, bay_w * 0.64, fh - 0.38, floor=f)
+            _add_railing(elems, bx, y0, d * 0.5 + 0.42, bay_w - 0.28, floor=f, style="iron")
+
+    _add_user_rooftop(elems, 0.0, 0.16 + floors * fh, 0.18, w + 0.25, d + 0.6, rk, overhang=0.42, ridge_h=1.6)
+    return elems
+
+
+def _build_prefab_front_gable_patio(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """tp-nha-tien-che-khung-thep (`nha_tien_che.png`): Exposed steel H-columns + front gable along Z + front pergola."""
+    elems: list[dict[str, Any]] = []
+    w = _clamp(ctx["width"], 5.8, 11.5)
+    d = _clamp(ctx["depth"], 9.0, 15.5)
+    fh = _clamp(ctx["floor_h"], 3.2, 4.2)
+    rk = ctx["roof_kind"]
+    if rk == "flat":
+        rk = "gable"
+
+    _add_plinth_yard(elems, w + 4.0, d + 5.6, with_driveway=False)
+    elems.append(_box("plinth", "stone", 0.0, 0.0, 0.2, w + 0.6, 0.22, d + 1.8, floor=0))
+
+    body_d = d * 0.78
+    elems.append(_box("wall", "wall", 0.0, 0.22, -0.65, w, fh, body_d, floor=1))
+    # Vertical steel H-columns on front corners & mid-span
+    for sx in (-w * 0.5, 0.0 if w > 7.5 else None, w * 0.5):
+        if sx is None:
+            continue
+        for sz in (-0.65 - body_d * 0.48, -0.65 + body_d * 0.48):
+            elems.append(_box("column", "frame", sx, 0.22, sz, 0.18, fh + 0.06, 0.18, floor=1, tag="steel_hcol", intrinsic=True))
+
+    # Front patio dark steel pergola
+    patio_z = -0.65 + body_d * 0.5 + 1.25
+    _add_pergola(elems, 0.0, 0.22, patio_z, w * 0.88, 2.35, floor=1, mat_kind="frame", post_h=fh * 0.82, rafters=9, with_vines=False, intrinsic=True)
+    _add_facade_glazing_bay(elems, -w * 0.18, 0.22, -0.65 + body_d * 0.5 + 0.04, w * 0.46, fh * 0.82, floor=1, door=True)
+    _add_facade_glazing_bay(elems, w * 0.26, 0.22 + 0.65, -0.65 + body_d * 0.5 + 0.04, w * 0.26, fh * 0.52, floor=1)
+
+    # Front-facing standing seam gable (ridge_axis="z")
+    _add_user_rooftop(elems, 0.0, 0.22 + fh, -0.65, w, body_d, rk, overhang=0.45, ridge_h=2.05, ridge_axis="z", intrinsic=True)
+    return elems
+
+
+def _build_prefab_gable_portico_clerestory(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """tp-nha-tien-che-chu-a (`Holographic_Modern_Gable_House-1_f844ec12.png`): Tall glazed A/gable steel house."""
+    elems = _build_prefab_front_gable_patio(ctx)
+    w = _clamp(ctx["width"], 5.8, 11.5)
+    d = _clamp(ctx["depth"], 9.0, 15.5)
+    fh = _clamp(ctx["floor_h"], 3.2, 4.2)
+    # Add tall central glazed clerestory feature up into the front gable
+    elems.append(_box("window", "glass", 0.0, 0.22 + fh * 0.85, -0.65 + d * 0.39 + 0.04, w * 0.42, 1.35, 0.08, floor=2, intrinsic=True))
+    return elems
+
+
+def _build_container_corrugated_deck(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """tp-nha-container-modular (`nha_container.png`): Charcoal corrugated container + wide timber deck + deep canopy."""
+    elems: list[dict[str, Any]] = []
+    w = _clamp(ctx["width"], 5.5, 11.0)
+    d = _clamp(ctx["depth"], 8.0, 13.5)
+    floors = max(1, min(3, ctx["floors"]))
+    fh = _clamp(ctx["floor_h"], 2.85, 3.3)
+    rk = ctx["roof_kind"]
+
+    _add_plinth_yard(elems, w + 4.4, d + 5.8, with_driveway=False)
+    elems.append(_box("plinth", "wood", 0.0, 0.0, 0.35, w + 1.4, 0.20, d + 2.2, floor=0, tag="container_deck", intrinsic=True))
+
+    box_w = min(w * 0.84, 7.6)
+    box_d = min(d * 0.56, 5.2)
+    for f in range(1, floors + 1):
+        y0 = 0.20 + (f - 1) * fh
+        cx = 0.0 if f == 1 else w * 0.10
+        elems.append(_box("wall", "container", cx, y0, -0.85, box_w, fh, box_d, floor=f, intrinsic=True))
+        # Corrugated vertical steel ribs along front & sides
+        rib_n = max(10, int(round(box_w / 0.32)))
+        for ri in range(rib_n):
+            rx = cx - box_w * 0.48 + (ri / max(1, rib_n - 1)) * (box_w * 0.96)
+            elems.append(_box("wall", "container", rx, y0 + 0.06, -0.85 + box_d * 0.5 + 0.03, 0.08, fh - 0.12, 0.06, floor=f, intrinsic=True))
+        _add_facade_glazing_bay(elems, cx - box_w * 0.14, y0, -0.85 + box_d * 0.5 + 0.04, box_w * 0.44, fh * 0.82, floor=f, door=(f == 1))
+        # Black side window + warm sconce
+        _add_facade_glazing_bay(elems, cx + box_w * 0.24, y0 + 0.72, -0.85 + box_d * 0.5 + 0.04, box_w * 0.22, fh * 0.54, floor=f)
+        elems.append(_cyl("light", "emissive", cx + box_w * 0.40, y0 + fh * 0.58, -0.85 + box_d * 0.5 + 0.09, 0.06, 0.06, 0.22, floor=f))
+
+    # Deep front cantilevered steel canopy with warm oak soffit & slim steel corner posts
+    can_z = -0.85 + box_d * 0.5 + 1.55
+    for px in (-box_w * 0.46, box_w * 0.46):
+        elems.append(_box("column", "frame", px, 0.20, can_z + 1.25, 0.14, fh - 0.08, 0.14, floor=1, intrinsic=True))
+    _add_canopy_with_soffit(elems, 0.0, 0.20 + fh - 0.12, can_z, box_w + 0.6, 3.1, floor=1, thickness=0.20, warm_soffit=True, downlights=4, intrinsic=True)
+
+    top_y = 0.20 + floors * fh
+    if rk != "flat":
+        _add_user_rooftop(elems, 0.0, top_y, -0.85, box_w, box_d, rk, overhang=0.4, ridge_h=1.45)
+    return elems
+
+
+def _build_boarding_corridor_5bay_tank(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """tp-nha-tro-cho-thue & tp-nha-tro-2-tang (`nha_tro.png`): 5 repeating bays + veranda awning + rooftop tank."""
+    elems: list[dict[str, Any]] = []
+    w = _clamp(ctx["width"], 8.5, 16.0)
+    d = _clamp(ctx["depth"], 10.0, 18.0)
+    floors = max(1, min(3, ctx["floors"]))
+    fh = _clamp(ctx["floor_h"], 3.0, 3.5)
+    rk = ctx["roof_kind"]
+
+    _add_plinth_yard(elems, w + 3.2, d + 4.4, with_driveway=True, driveway_side="right", driveway_w=2.4)
+    elems.append(_box("plinth", "stone", 0.0, 0.0, 0.0, w + 0.4, 0.16, d + 0.8, floor=0))
+
+    # Arrange 5 repeating bays across X so the whole modular rhythm reads clearly
+    bays = 5
+    bay_w = w / bays
+    for f in range(1, floors + 1):
+        y0 = 0.16 + (f - 1) * fh
+        elems.append(_box("wall", "wall", 0.0, y0, -0.45, w, fh - 0.18, d * 0.72, floor=f))
+        for b in range(bays):
+            bx = -w * 0.5 + (b + 0.5) * bay_w
+            # Grey steel room door + small barred window per bay
+            elems.append(_box("door", "frame", bx - bay_w * 0.20, y0, -0.45 + d * 0.36 + 0.03, bay_w * 0.36, fh * 0.74, 0.07, floor=f))
+            _add_facade_glazing_bay(elems, bx + bay_w * 0.18, y0 + 0.85, -0.45 + d * 0.36 + 0.03, bay_w * 0.32, fh * 0.42, floor=f)
+        # Continuous sloped steel veranda awning
+        elems.append(_box("roof", "roof", 0.0, y0 + fh * 0.82, -0.45 + d * 0.36 + 0.78, w + 0.25, 0.08, 1.55, floor=f, tag="veranda_awning", intrinsic=True))
+        if f >= 2:
+            _add_railing(elems, 0.0, y0, -0.45 + d * 0.36 + 1.15, w, floor=f, style="iron")
+
+    # Left laundry/utility alcove
+    elems.append(_box("wall", "stone", -w * 0.5 - 0.55, 0.16, 0.0, 0.95, 1.65, d * 0.42, floor=1))
+
+    top_y = 0.16 + floors * fh
+    _add_user_rooftop(elems, 0.0, top_y, -0.45, w + 0.2, d * 0.76, "gable" if rk == "flat" else rk, overhang=0.42, ridge_h=1.35)
+    # Rooftop stainless cylindrical water tank on steel frame
+    tx, tz = -w * 0.30, -0.55
+    elems.append(_box("column", "frame", tx, top_y, tz, 1.1, 0.85, 1.1, floor=99, wireframe=False, intrinsic=True))
+    elems.append(_cyl("tank", "metal", tx, top_y + 0.85, tz, 0.52, 0.52, 1.45, floor=99, radial=14, intrinsic=True))
+    return elems
+
+
+def _build_apartment_3bay_canopy(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """tp-can-ho-dich-vu-* (`can_ho_dich_vu.png`): 3-bay symmetric multi-storey + F1 canopy + right louvers."""
+    elems: list[dict[str, Any]] = []
+    w = _clamp(ctx["width"], 6.5, 12.5)
+    d = _clamp(ctx["depth"], 11.0, 18.0)
+    floors = max(3, min(7, ctx["floors"]))
+    fh = ctx["floor_h"]
+    rk = ctx["roof_kind"]
+
+    _add_plinth_yard(elems, w + 3.0, d + 4.8, with_driveway=False)
+    elems.append(_box("plinth", "stone", 0.0, 0.0, 0.15, w + 0.5, 0.18, d + 1.4, floor=0))
+    # 3 lit front steps
+    for si in range(3):
+        elems.append(_box("plinth", "stone", 0.0, si * 0.06, d * 0.5 + 1.15 - si * 0.24, w * 0.52, 0.06, 0.30, floor=0))
+
+    # F1 grey stone cladding + wide flat charcoal entry canopy
+    elems.append(_box("wall", "stone", 0.0, 0.18, 0.0, w, fh - 0.18, d, floor=1, intrinsic=True))
+    _add_facade_glazing_bay(elems, 0.0, 0.18, d * 0.5 + 0.04, w * 0.52, fh * 0.82, floor=1, door=True)
+    _add_canopy_with_soffit(elems, 0.0, 0.18 + fh - 0.22, d * 0.5 + 0.95, w * 0.86, 1.95, floor=1, thickness=0.22, warm_soffit=True, downlights=4, led_strip=True, intrinsic=True)
+
+    # Upper 3 repeating balcony bays + right-side full-height vertical wood louvers
+    bays = 3
+    bay_w = (w * 0.82) / bays
+    louv_h = (floors - 1) * fh
+    _add_louvers(elems, w * 0.5 - w * 0.09, 0.18 + fh, d * 0.5 + 0.42, w * 0.16, louv_h, floor=2, spacing=0.16, intrinsic=True)
+
+    for f in range(2, floors + 1):
+        y0 = 0.18 + (f - 1) * fh
+        elems.append(_box("wall", "wall", 0.0, y0, -0.15, w, fh - 0.24, d - 0.3, floor=f))
+        elems.append(_box("slab", "slab", 0.0, y0 + fh - 0.24, 0.22, w + 0.16, 0.24, d + 0.55, floor=f))
+        for b in range(bays):
+            bx = -w * 0.5 + w * 0.06 + (b + 0.5) * bay_w
+            _add_facade_glazing_bay(elems, bx, y0, d * 0.5 - 0.26, bay_w * 0.76, fh - 0.38, floor=f)
+            _add_railing(elems, bx, y0, d * 0.5 + 0.42, bay_w * 0.88, floor=f, style=ctx["railing_style"])
+
+    _add_user_rooftop(elems, 0.0, 0.18 + floors * fh, 0.18, w + 0.24, d + 0.6, rk, overhang=0.52, ridge_h=1.7)
+    return elems
+
+
+def _build_custom_analyzed_facade(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """Compile local Web-Worker CV analysis (`custom_facade_spec`) into a matching hollow-ready 3D house."""
+    cspec = ctx.get("custom_facade_spec") or {}
+    w = _clamp(ctx["width"], 4.4, 16.0)
+    d = _clamp(ctx["depth"], 8.0, 17.5)
+    floors = max(1, min(6, _safe_int(cspec.get("observedFloors"), ctx["floors"])))
+    fh = ctx["floor_h"]
+    rk = str(cspec.get("roofKind") or ctx["roof_kind"] or "flat").lower()
+    wing_layout = str(cspec.get("wingLayout") or "standard").lower()
+    bay_count = max(1, min(4, _safe_int(cspec.get("bayCount"), 1)))
+    has_louvers = bool(cspec.get("hasWoodLouvers", True))
+    louver_side = str(cspec.get("louverSide") or "left").lower()
+    has_fin = bool(cspec.get("hasLeftFin", False))
+    curved = bool(cspec.get("curvedCorners", False))
+    has_pool = bool(cspec.get("hasPool", False))
+    has_pergola = bool(cspec.get("hasPergola", False)) or rk == "pergola"
+    has_vines = bool(cspec.get("hasHangingVines", False))
+
+    if wing_layout == "tripartite_villa":
+        return _build_villa_multi_hip_portico({**ctx, "floors": floors, "roof_kind": rk})
+    if wing_layout == "l_cantilever" or (has_pool and w >= 8.0):
+        return _build_villa_pool_l_cantilever({**ctx, "floors": floors, "roof_kind": rk})
+    if wing_layout == "zigzag":
+        return _build_townhouse_zigzag_c({**ctx, "floors": floors, "roof_kind": rk})
+    if wing_layout == "curved_corner" or (curved and has_louvers):
+        return _build_townhouse_curved_c_louver({**ctx, "floors": floors, "roof_kind": rk})
+
+    elems: list[dict[str, Any]] = []
+    _add_plinth_yard(elems, w + (4.2 if w >= 8.5 else 2.8), d + 5.0, with_driveway=(w < 8.5))
+    elems.append(_box("plinth", "stone", 0.0, 0.0, 0.0, w + 0.5, 0.20, d + 0.8, floor=0))
+
+    if has_fin:
+        elems.append(_box("wall", "roof", -w * 0.5 + 0.14, 0.20, 0.5, 0.32, floors * fh + 0.35, d + 0.6, floor=1, tag="left_blade_fin", intrinsic=True))
+
+    bay_w = w / bay_count
+    for f in range(1, floors + 1):
+        y0 = 0.20 + (f - 1) * fh
+        z_off = 0.32 if (f % 2 == 0 and wing_layout != "flush") else 0.0
+        for b in range(bay_count):
+            bx = -w * 0.5 + (b + 0.5) * bay_w
+            sub_w = bay_w - (0.18 if bay_count > 1 else 0.0)
+            elems.append(_box("wall", "wall", bx, y0, z_off, sub_w, fh - 0.22, d - 0.35, floor=f))
+            _add_facade_glazing_bay(elems, bx, y0, z_off + (d - 0.35) * 0.5 + 0.04, sub_w * 0.62, fh - 0.38, floor=f, door=(f == 1))
+            if f >= 2:
+                if curved:
+                    elems.append(_curved_slab("slab", "slab", bx, y0 + fh - 0.22, z_off + 0.35, sub_w, 0.22, d + 0.5, floor=f, corner_r=min(0.95, sub_w * 0.22), right_front=True, right_back=False))
+                else:
+                    elems.append(_box("slab", "slab", bx, y0 + fh - 0.22, z_off + 0.32, sub_w + 0.10, 0.22, d + 0.45, floor=f))
+                _add_railing(elems, bx, y0, z_off + d * 0.5 + 0.34, sub_w * 0.86, floor=f, style=ctx["railing_style"])
+                if has_vines:
+                    _add_planter_vines(elems, bx, y0, z_off + d * 0.5 + 0.44, sub_w * 0.44, floor=f, hanging_vines=True, shrub_count=3)
+        if has_louvers and f >= 2:
+            if louver_side in ("left", "both"):
+                _add_louvers(elems, -w * 0.5 + w * 0.16, y0, z_off + d * 0.5 + 0.45, max(0.7, w * 0.24), fh - 0.22, floor=f, intrinsic=True)
+            if louver_side in ("right", "both"):
+                _add_louvers(elems, w * 0.5 - w * 0.16, y0, z_off + d * 0.5 + 0.45, max(0.7, w * 0.24), fh - 0.22, floor=f, intrinsic=True)
+
+    top_y = 0.20 + floors * fh
+    _add_user_rooftop(elems, 0.0, top_y, 0.15, w + 0.2, d + 0.4, rk, overhang=0.55, ridge_h=1.75)
+    if has_pergola and rk != "pergola":
+        _add_pergola(elems, 0.0, top_y + 0.24, d * 0.16, w * 0.78, d * 0.36, floor=99, post_h=2.1, rafters=7, with_vines=True, intrinsic=True)
+    if has_pool:
+        _add_pool(elems, w * 0.22, 0.02, d * 0.5 + 1.85, max(3.2, w * 0.46), 2.3)
+    _add_tree(elems, -w * 0.5 - 0.9, 0.0, d * 0.5 + 0.95, scale=0.92, floor=1)
+    return elems
+
+
+_ARCHETYPE_BUILDERS = {
+    "villa_multi_hip_portico": _build_villa_multi_hip_portico,
+    "villa_pool_l_cantilever": _build_villa_pool_l_cantilever,
+    "townhouse_left_fin": _build_townhouse_left_fin,
+    "townhouse_curved_c_louver": _build_townhouse_curved_c_louver,
+    "townhouse_zigzag_c": _build_townhouse_zigzag_c,
+    "townhouse_stepped_forecourt": _build_townhouse_stepped_forecourt,
+    "townhouse_side_carport": _build_townhouse_side_carport,
+    "townhouse_symmetric_gate": _build_townhouse_symmetric_gate,
+    "townhouse_planter_vine": _build_townhouse_planter_vine,
+    "townhouse_framed_pergola": _build_townhouse_framed_pergola,
+    "townhouse_warm_soffit": _build_townhouse_warm_soffit,
+    "townhouse_awning_practical": _build_townhouse_awning_practical,
+    "bungalow_transverse_gable_veranda": _build_bungalow_transverse_gable_veranda,
+    "bungalow_modular_flat": _build_bungalow_modular_flat,
+    "garden_flat_pavilion_pond": _build_garden_flat_pavilion_pond,
+    "garden_pitched_veranda": _build_garden_pitched_veranda,
+    "shophouse_3bay_awnings": _build_shophouse_3bay_awnings,
+    "shophouse_urban_single": _build_shophouse_urban_single,
+    "rowhouse_terraced_4bay": _build_rowhouse_terraced_4bay,
+    "prefab_front_gable_patio": _build_prefab_front_gable_patio,
+    "prefab_gable_portico_clerestory": _build_prefab_gable_portico_clerestory,
+    "container_corrugated_deck": _build_container_corrugated_deck,
+    "boarding_corridor_5bay_tank": _build_boarding_corridor_5bay_tank,
+    "apartment_3bay_canopy": _build_apartment_3bay_canopy,
+    "custom_uploaded_facade": _build_custom_analyzed_facade,
+}
+
+
+# ---------------------------------------------------------------------------
+# Main compiler & refresh entrypoints
+# ---------------------------------------------------------------------------
+
+def _infer_roof_kind(spec: dict[str, Any], arch_id: str) -> str:
+    ext = spec.get("exterior") or {}
+    raw = " ".join([
+        str(ext.get("roofKind") or ""),
+        str(ext.get("roofType") or ""),
+        str(spec.get("roof_type") or ""),
+    ]).lower()
+    if any(k in raw for k in ("japanese", "mái nhật", "mai nhat", "hip", "tứ diện")):
+        return "japanese"
+    if any(k in raw for k in ("thai", "mái thái", "mai thai")):
+        return "thai"
+    if any(k in raw for k in ("gable", "ngói", "ngoi", "lệch", "lech", "chữ a", "chu a", "dốc", "doc")):
+        return "gable"
+    if any(k in raw for k in ("pergola", "lam che", "sân thượng", "san thuong")):
+        return "pergola"
+    if any(k in raw for k in ("flat", "mái bằng", "mai bang", "bằng")):
+        return "flat"
+    if arch_id in ("villa_multi_hip_portico", "garden_pitched_veranda"):
+        return "japanese"
+    if arch_id in ("bungalow_transverse_gable_veranda", "prefab_front_gable_patio", "prefab_gable_portico_clerestory"):
+        return "gable"
+    return "flat"
+
+
+def _compute_bounds(elems: list[dict[str, Any]]) -> dict[str, list[float]]:
+    min_x = min_y = min_z = 1e9
+    max_x = max_y = max_z = -1e9
+    for el in elems:
+        pos = el.get("pos") or [0.0, 0.0, 0.0]
+        if el.get("kind") == "cylinder":
+            r = max(_safe_float(el.get("rTop"), 0.2), _safe_float(el.get("rBot"), 0.2))
+            sx, sy, sz = r * 2.0, _safe_float(el.get("h"), 0.5), r * 2.0
+            cy = _safe_float(pos[1], 0.0)
+        elif el.get("kind") in ("hip_roof", "gable_roof"):
+            s = el.get("size") or [4.0, 1.5, 4.0]
+            sx, sy, sz = _safe_float(s[0], 4.0), _safe_float(s[1], 1.5), _safe_float(s[2], 4.0)
+            cy = _safe_float(pos[1], 0.0) + sy * 0.5
+        else:
+            s = el.get("size") or [1.0, 1.0, 1.0]
+            sx, sy, sz = _safe_float(s[0], 1.0), _safe_float(s[1], 1.0), _safe_float(s[2], 1.0)
+            cy = _safe_float(pos[1], 0.0)
+        cx, cz = _safe_float(pos[0], 0.0), _safe_float(pos[2], 0.0)
+        min_x = min(min_x, cx - sx * 0.5)
+        max_x = max(max_x, cx + sx * 0.5)
+        min_y = min(min_y, cy - sy * 0.5)
+        max_y = max(max_y, cy + sy * 0.5)
+        min_z = min(min_z, cz - sz * 0.5)
+        max_z = max(max_z, cz + sz * 0.5)
+    if min_x > max_x:
+        return {"min": [-5.0, 0.0, -5.0], "max": [5.0, 6.0, 5.0]}
+    return {
+        "min": [round(min_x, 3), round(min(0.0, min_y), 3), round(min_z, 3)],
+        "max": [round(max_x, 3), round(max(1.0, max_y), 3), round(max_z, 3)],
+    }
+
+
+def _collect_footprint_pts(elems: list[dict[str, Any]], w: float, d: float) -> list[list[float]]:
+    walls = [e for e in elems if e.get("partId") == "wall" and int(e.get("floor", 1)) == 1]
+    if not walls:
+        hw, hd = round(w * 0.5, 3), round(d * 0.5, 3)
+        return [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]]
+    min_x = min(float(e["pos"][0]) - float(e["size"][0]) * 0.5 for e in walls)
+    max_x = max(float(e["pos"][0]) + float(e["size"][0]) * 0.5 for e in walls)
+    min_z = min(float(e["pos"][2]) - float(e["size"][2]) * 0.5 for e in walls)
+    max_z = max(float(e["pos"][2]) + float(e["size"][2]) * 0.5 for e in walls)
+    return [
+        [round(min_x, 3), round(min_z, 3)],
+        [round(max_x, 3), round(min_z, 3)],
+        [round(max_x, 3), round(max_z, 3)],
+        [round(min_x, 3), round(max_z, 3)],
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Hollow OpenBIM Shell & Interior Furniture / Staircase & MEP/Structure Compiler
+# ---------------------------------------------------------------------------
+
+def _split_wall_run(
+    out_elems: list[dict[str, Any]],
+    mat_kind: str,
+    fixed_coord: float,
+    fixed_axis: str,
+    run_start: float,
+    run_end: float,
+    y0: float,
+    sy: float,
+    wall_t: float,
+    openings: list[tuple[float, float, float, float]],
+    *,
+    floor: int,
+    intrinsic: bool = False,
+    tag: str = "exterior_wall",
+) -> None:
+    """Emit segmented wall piers, sill spandrels, and lintels around true punched openings."""
+    if run_end - run_start < 0.06 or sy < 0.06:
+        return
+    clean_ops: list[tuple[float, float, float, float]] = []
+    for oa, ob, oy0, oy1 in sorted(openings, key=lambda t: t[0]):
+        ca = max(run_start + 0.16, oa)
+        cb = min(run_end - 0.16, ob)
+        if cb - ca < 0.35:
+            continue
+        if clean_ops and ca < clean_ops[-1][1] + 0.10:
+            ca = clean_ops[-1][1] + 0.10
+        if cb - ca < 0.35:
+            continue
+        clean_ops.append((ca, cb, max(y0, oy0), min(y0 + sy, oy1)))
+
+    def _emit_seg(sa: float, sb: float, yb: float, yt: float) -> None:
+        seg_len = sb - sa
+        seg_h = yt - yb
+        if seg_len < 0.04 or seg_h < 0.04:
+            return
+        mid = (sa + sb) * 0.5
+        if fixed_axis == "z":
+            out_elems.append(_box("wall", mat_kind, mid, yb, fixed_coord, seg_len, seg_h, wall_t, floor=floor, tag=tag, intrinsic=intrinsic))
+        else:
+            out_elems.append(_box("wall", mat_kind, fixed_coord, yb, mid, wall_t, seg_h, seg_len, floor=floor, tag=tag, intrinsic=intrinsic))
+
+    cursor = run_start
+    for oa, ob, oy0, oy1 in clean_ops:
+        if oa > cursor + 0.03:
+            _emit_seg(cursor, oa, y0, y0 + sy)
+        if oy0 > y0 + 0.04:
+            _emit_seg(oa, ob, y0, oy0)
+        if y0 + sy > oy1 + 0.04:
+            _emit_seg(oa, ob, oy1, y0 + sy)
+        cursor = ob
+    if run_end > cursor + 0.03:
+        _emit_seg(cursor, run_end, y0, y0 + sy)
+
+
+def _find_primary_core_bounds(elems: list[dict[str, Any]], fallback_w: float, fallback_d: float, fallback_fh: float) -> dict[str, float]:
+    """Identify the primary F1 habitable building volume for interior stairs, furniture & BIM transform."""
+    cands = [
+        e for e in elems
+        if e.get("kind") == "box"
+        and e.get("partId") == "wall"
+        and e.get("tag") not in ("left_blade_fin", "party_wall", "signage_fascia")
+        and float((e.get("size") or [0, 0, 0])[0]) >= 2.2
+        and float((e.get("size") or [0, 0, 0])[2]) >= 2.2
+        and float((e.get("size") or [0, 0, 0])[1]) >= 2.0
+    ]
+    if not cands:
+        return {"cx": 0.0, "cz": 0.0, "sx": fallback_w, "sz": fallback_d, "y0": 0.18, "sy": fallback_fh}
+    best = max(cands, key=lambda e: (1 if float(e["pos"][1]) - float(e["size"][1]) * 0.5 < 1.2 else 0, float(e["size"][0]) * float(e["size"][2])))
+    sx, sy, sz = [float(v) for v in best["size"]]
+    cx, cy, cz = [float(v) for v in best["pos"]]
+    return {"cx": cx, "cz": cz, "sx": sx, "sz": sz, "y0": cy - sy * 0.5, "sy": sy}
+
+
+def _hollowize_building_volumes(
+    elems: list[dict[str, Any]],
+    floors: int,
+    floor_h: float,
+    stair_void: tuple[float, float, float, float] | None,
+    wall_t: float = 0.22,
+) -> list[dict[str, Any]]:
+    """Replace solid mass wall boxes with hollow punched perimeter walls, 110mm partitions & slabs."""
+    glazing = [
+        e for e in elems
+        if e.get("kind") == "box" and e.get("partId") in ("window", "door")
+    ]
+    solid_vol_indices: set[int] = set()
+    vol_boxes: list[tuple[int, dict[str, Any]]] = []
+    for idx, el in enumerate(elems):
+        if (
+            el.get("kind") == "box"
+            and el.get("partId") == "wall"
+            and el.get("tag") not in ("left_blade_fin", "party_wall", "signage_fascia")
+        ):
+            sx, sy, sz = el.get("size") or [0.0, 0.0, 0.0]
+            if float(sx) >= 1.8 and float(sz) >= 1.8 and float(sy) >= 1.8:
+                solid_vol_indices.add(idx)
+                vol_boxes.append((idx, el))
+
+    out = [el for idx, el in enumerate(elems) if idx not in solid_vol_indices]
+    wall_t = _clamp(float(wall_t), 0.11, 0.40)
+
+    # Pre-extract sibling X/Z footprints to avoid punching windows into shared party walls
+    sib_footprints = [
+        (
+            float(e["pos"][0]) - float(e["size"][0]) * 0.5,
+            float(e["pos"][0]) + float(e["size"][0]) * 0.5,
+            float(e["pos"][2]) - float(e["size"][2]) * 0.5,
+            float(e["pos"][2]) + float(e["size"][2]) * 0.5,
+        )
+        for _i, e in vol_boxes
+    ]
+
+    for v_idx, el in vol_boxes:
+        cx, cy, cz = [float(v) for v in el["pos"]]
+        sx, sy, sz = [float(v) for v in el["size"]]
+        y_start = cy - sy * 0.5
+        mat_kind = str(el.get("matKind") or "wall")
+        intrinsic = bool(el.get("intrinsic")) and mat_kind != "wall"
+        x0, x1 = cx - sx * 0.5, cx + sx * 0.5
+        z0, z1 = cz - sz * 0.5, cz + sz * 0.5
+
+        # Detect if left or right wall abuts another wing/bay
+        left_abutted = any(
+            abs(ox1 - x0) < 0.45 and min(oz1, z1) - max(oz0, z0) > 1.2
+            for j, (ox0, ox1, oz0, oz1) in enumerate(sib_footprints)
+            if abs(ox0 - x0) > 0.2 or abs(ox1 - x1) > 0.2
+        )
+        right_abutted = any(
+            abs(ox0 - x1) < 0.45 and min(oz1, z1) - max(oz0, z0) > 1.2
+            for j, (ox0, ox1, oz0, oz1) in enumerate(sib_footprints)
+            if abs(ox0 - x0) > 0.2 or abs(ox1 - x1) > 0.2
+        )
+
+        # Split tall multi-floor volumes (like villa central core/wings) per storey
+        n_sub = max(1, min(floors, int(round(sy / max(2.4, floor_h))))) if sy > floor_h * 1.45 else 1
+        sub_h = sy / n_sub
+        base_fl = 1 if (y_start < 1.2 and n_sub > 1) else max(1, int(el.get("floor") or 1))
+
+        for si in range(n_sub):
+            sub_y0 = y_start + si * sub_h
+            sub_y1 = sub_y0 + sub_h
+            sub_fl = min(floors, base_fl + si)
+            # Floor slab (punched around stairwell on floor >= 2)
+            slab_h = 0.16
+            if sub_fl >= 2 and stair_void is not None:
+                vx, vz, vw, vd = stair_void
+                vx0, vx1 = vx - vw * 0.5, vx + vw * 0.5
+                vz0, vz1 = vz - vd * 0.5, vz + vd * 0.5
+                if vx0 > x0 + 0.35 and vx1 < x1 - 0.35 and vz0 > z0 + 0.35 and vz1 < z1 - 0.35:
+                    # 4 surrounding floor slab strips leaving a clean open stairwell
+                    out.append(_box("slab", "slab", (x0 + vx0) * 0.5, sub_y0, cz, vx0 - x0, slab_h, sz, floor=sub_fl))
+                    out.append(_box("slab", "slab", (vx1 + x1) * 0.5, sub_y0, cz, x1 - vx1, slab_h, sz, floor=sub_fl))
+                    out.append(_box("slab", "slab", (vx0 + vx1) * 0.5, sub_y0, (z0 + vz0) * 0.5, vx1 - vx0, slab_h, vz0 - z0, floor=sub_fl))
+                    out.append(_box("slab", "slab", (vx0 + vx1) * 0.5, sub_y0, (vz1 + z1) * 0.5, vx1 - vx0, slab_h, z1 - vz1, floor=sub_fl))
+                else:
+                    out.append(_box("slab", "slab", cx, sub_y0, cz, sx, slab_h, sz, floor=sub_fl))
+            else:
+                out.append(_box("slab", "slab", cx, sub_y0, cz, sx, slab_h, sz, floor=sub_fl))
+
+            # Collect intersecting archetype front openings
+            front_ops: list[tuple[float, float, float, float]] = []
+            for g in glazing:
+                gx, gy, gz = [float(v) for v in g["pos"]]
+                gsx, gsy, _gsz = [float(v) for v in g["size"]]
+                gy0, gy1 = gy - gsy * 0.5, gy + gsy * 0.5
+                if abs(gz - z1) < 0.85 and gx > x0 + 0.1 and gx < x1 - 0.1 and gy1 > sub_y0 + 0.25 and gy0 < sub_y1 - 0.25:
+                    front_ops.append((gx - gsx * 0.5, gx + gsx * 0.5, max(sub_y0 + 0.08, gy0), min(sub_y1 - 0.18, gy1)))
+
+            if not front_ops and sx >= 2.2:
+                ow = min(sx * 0.56, 2.2)
+                sill = 0.08 if sub_fl == 1 else 0.72
+                oh = min(sub_h - 0.32, sub_h * 0.78 if sub_fl == 1 else sub_h * 0.54)
+                front_ops.append((cx - ow * 0.5, cx + ow * 0.5, sub_y0 + sill, sub_y0 + sill + oh))
+                _add_facade_glazing_bay(out, cx, sub_y0 + sill, z1 - wall_t * 0.45, ow, oh, floor=sub_fl, door=(sub_fl == 1))
+
+            _split_wall_run(out, mat_kind, z1 - wall_t * 0.5, "z", x0, x1, sub_y0, sub_h, wall_t, front_ops, floor=sub_fl, intrinsic=intrinsic)
+
+            # Rear wall (+ natural ventilation windows)
+            rear_ops: list[tuple[float, float, float, float]] = []
+            if sx >= 3.0 and sz >= 4.2:
+                rw = min(1.5, sx * 0.34)
+                rh = min(1.35, sub_h * 0.46)
+                rsill = 0.90
+                rear_ops.append((cx - rw * 0.5, cx + rw * 0.5, sub_y0 + rsill, sub_y0 + rsill + rh))
+                _add_facade_glazing_bay(out, cx, sub_y0 + rsill, z0 + wall_t * 0.45, rw, rh, floor=sub_fl)
+            _split_wall_run(out, mat_kind, z0 + wall_t * 0.5, "z", x0, x1, sub_y0, sub_h, wall_t, rear_ops, floor=sub_fl, intrinsic=intrinsic)
+
+            # Left & Right side walls (punched side windows on detached/exposed flanks)
+            side_w_run_start = z0 + wall_t
+            side_w_run_end = z1 - wall_t
+            for side_sign, is_abutted, side_x in ((-1.0, left_abutted, x0 + wall_t * 0.5), (1.0, right_abutted, x1 - wall_t * 0.5)):
+                side_ops: list[tuple[float, float, float, float]] = []
+                if not is_abutted and (side_w_run_end - side_w_run_start) >= 4.6:
+                    w_len = min(1.4, (side_w_run_end - side_w_run_start) * 0.24)
+                    w_h = min(1.3, sub_h * 0.44)
+                    side_ops.append((cz - w_len * 0.5, cz + w_len * 0.5, sub_y0 + 0.92, sub_y0 + 0.92 + w_h))
+                    out.append(_box("window", "glass", side_x, sub_y0 + 0.95, cz, 0.05, w_h - 0.06, w_len - 0.08, floor=sub_fl))
+                    out.append(_box("frame", "frame", side_x, sub_y0 + 0.92, cz, 0.09, 0.05, w_len, floor=sub_fl))
+                    out.append(_box("frame", "frame", side_x, sub_y0 + 0.92 + w_h - 0.05, cz, 0.09, 0.05, w_len, floor=sub_fl))
+                _split_wall_run(out, mat_kind, side_x, "x", side_w_run_start, side_w_run_end, sub_y0, sub_h, wall_t, side_ops, floor=sub_fl, intrinsic=intrinsic)
+
+            # Interior 110mm room partition walls + framed wooden interior doorways + WC core
+            if sx >= 3.4 and sz >= 5.0:
+                part_t = 0.11
+                part_z = cz + sz * 0.12
+                door_w = 0.95
+                door_h = min(sub_h - 0.35, 2.15)
+                door_cx = cx + sx * 0.18
+                _split_wall_run(
+                    out,
+                    "wall",
+                    part_z,
+                    "z",
+                    x0 + wall_t,
+                    x1 - wall_t,
+                    sub_y0 + slab_h,
+                    sub_h - slab_h,
+                    part_t,
+                    [(door_cx - door_w * 0.5, door_cx + door_w * 0.5, sub_y0 + slab_h, sub_y0 + slab_h + door_h)],
+                    floor=sub_fl,
+                    tag="interior_partition",
+                )
+                # Interior wood doorway frame leaf ajar slightly
+                out.append(_box("door", "wood", door_cx - door_w * 0.46, sub_y0 + slab_h, part_z, 0.06, door_h, 0.13, floor=sub_fl))
+                out.append(_box("door", "wood", door_cx + door_w * 0.46, sub_y0 + slab_h, part_z, 0.06, door_h, 0.13, floor=sub_fl))
+                out.append(_box("door", "wood", door_cx, sub_y0 + slab_h + door_h - 0.06, part_z, door_w, 0.06, 0.13, floor=sub_fl))
+
+                # Compact WC enclosure in back-right corner
+                wc_w, wc_d = 1.65, 1.75
+                wc_x0 = x1 - wall_t - wc_w
+                wc_z0 = z0 + wall_t
+                wc_z1 = wc_z0 + wc_d
+                _split_wall_run(
+                    out, "wall", wc_x0, "x", wc_z0, wc_z1, sub_y0 + slab_h, sub_h - slab_h, part_t,
+                    [(wc_z0 + wc_d * 0.25, wc_z0 + wc_d * 0.72, sub_y0 + slab_h, sub_y0 + slab_h + min(door_h, 2.05))],
+                    floor=sub_fl, tag="interior_partition",
+                )
+                _split_wall_run(
+                    out, "wall", wc_z1, "z", wc_x0, x1 - wall_t, sub_y0 + slab_h, sub_h - slab_h, part_t,
+                    [], floor=sub_fl, tag="interior_partition",
+                )
+
+    return out
+
+
+def _add_interior_bim_contents(
+    elems: list[dict[str, Any]],
+    core_box: dict[str, float],
+    floors: int,
+    floor_h: float,
+    stair_void: tuple[float, float, float, float] | None,
+) -> None:
+    """Populate realistic 3D U-turn stairs and room furniture + WC fixtures inside the hollow floors."""
+    cx, cz = core_box["cx"], core_box["cz"]
+    sx, sz = core_box["sx"], core_box["sz"]
+    y0_base = core_box["y0"]
+    slab_h = 0.16
+
+    # 1. Stepped U-turn staircase connecting floor f -> f+1
+    if floors >= 2 and stair_void is not None:
+        st_x, st_z, st_w, st_d = stair_void
+        run_w = st_w * 0.45
+        for f in range(1, floors):
+            fy0 = y0_base + (f - 1) * floor_h + slab_h
+            fh_eff = floor_h
+            steps_per_flight = 6
+            step_rise = (fh_eff * 0.5) / steps_per_flight
+            step_run = (st_d * 0.62) / steps_per_flight
+            # Lower flight (left side rising toward rear -Z)
+            for s in range(steps_per_flight):
+                sy_top = fy0 + (s + 1) * step_rise
+                sz_pos = st_z + st_d * 0.36 - (s + 0.5) * step_run
+                elems.append(_box("stairs", "wood", st_x - st_w * 0.24, sy_top - 0.10, sz_pos, run_w, 0.10, step_run + 0.03, floor=f, intrinsic=True))
+            # Mid-landing slab
+            elems.append(_box("stairs", "stone", st_x, fy0 + fh_eff * 0.5 - 0.12, st_z - st_d * 0.34, st_w, 0.14, st_d * 0.32, floor=f, intrinsic=True))
+            # Upper return flight (right side rising toward front +Z)
+            for s in range(steps_per_flight):
+                sy_top = fy0 + fh_eff * 0.5 + (s + 1) * step_rise
+                sz_pos = st_z - st_d * 0.16 + (s + 0.5) * step_run
+                elems.append(_box("stairs", "wood", st_x + st_w * 0.24, sy_top - 0.10, sz_pos, run_w, 0.10, step_run + 0.03, floor=f, intrinsic=True))
+            # Sleek stair guard rail
+            elems.append(_box("stairs", "frame", st_x, fy0 + 0.45, st_z, 0.04, fh_eff * 0.72, st_d * 0.64, floor=f, intrinsic=True))
+
+    # 2. LOD 400 Interior room furniture + WC sanitary fixtures on every habitable floor
+    if sx < 2.6 or sz < 3.6:
+        return
+    for f in range(1, floors + 1):
+        fy = y0_base + (f - 1) * floor_h + slab_h
+        wc_x = cx + sx * 0.5 - 0.95
+        wc_z = cz - sz * 0.5 + 0.85
+        # WC Core: Toilet base, seat bowl, rear cistern + floating wood vanity, ceramic basin, framed mirror
+        elems.append(_box("interior", "cornice", wc_x, fy, wc_z - 0.25, 0.36, 0.38, 0.54, floor=f, intrinsic=True, color_hex="#F5F5F4", tag="wc_toilet_bowl"))
+        elems.append(_box("interior", "cornice", wc_x, fy + 0.38, wc_z - 0.45, 0.38, 0.38, 0.18, floor=f, intrinsic=True, color_hex="#F5F5F4", tag="wc_toilet_cistern"))
+        elems.append(_box("interior", "wood", wc_x - 0.52, fy + 0.48, wc_z + 0.38, 0.62, 0.28, 0.42, floor=f, intrinsic=True, color_hex="#8E6849", tag="wc_vanity"))
+        elems.append(_box("interior", "cornice", wc_x - 0.52, fy + 0.76, wc_z + 0.38, 0.48, 0.11, 0.34, floor=f, intrinsic=True, color_hex="#FAFAFA", tag="wc_basin"))
+        elems.append(_box("interior", "frame", wc_x - 0.52, fy + 1.05, wc_z + 0.56, 0.58, 0.74, 0.03, floor=f, intrinsic=True, color_hex="#262A30", tag="wc_mirror_frame"))
+        elems.append(_box("interior", "glass", wc_x - 0.52, fy + 1.07, wc_z + 0.55, 0.52, 0.70, 0.02, floor=f, intrinsic=True, tag="wc_mirror_glass"))
+
+        if f == 1:
+            # Living room front (LOD 400): Woven rug + Sofa (frame, seat, back, 2 arms, 2 throw pillows) + Coffee Table + TV Console & OLED TV
+            sofa_x = cx - sx * 0.18
+            sofa_z = cz + sz * 0.26
+            sw_s = min(2.05, sx * 0.45)
+            elems.append(_box("interior", "cornice", sofa_x, fy, sofa_z + 0.52, min(2.6, sx * 0.54), 0.02, 1.95, floor=f, intrinsic=True, color_hex="#DCD5C9", tag="living_rug"))
+            elems.append(_box("interior", "wood", sofa_x, fy, sofa_z, sw_s, 0.16, 0.84, floor=f, intrinsic=True, color_hex="#7A5638", tag="sofa_base"))
+            elems.append(_box("interior", "cornice", sofa_x, fy + 0.16, sofa_z + 0.04, sw_s - 0.16, 0.22, 0.72, floor=f, intrinsic=True, color_hex="#E8E2D7", tag="sofa_seat"))
+            elems.append(_box("interior", "cornice", sofa_x, fy + 0.38, sofa_z - 0.26, sw_s - 0.06, 0.36, 0.22, floor=f, intrinsic=True, color_hex="#DFD8CB", tag="sofa_back"))
+            elems.append(_box("interior", "wood", sofa_x - sw_s * 0.45, fy + 0.16, sofa_z, 0.16, 0.40, 0.82, floor=f, intrinsic=True, color_hex="#DFD8CB", tag="sofa_arm_l"))
+            elems.append(_box("interior", "wood", sofa_x + sw_s * 0.45, fy + 0.16, sofa_z, 0.16, 0.40, 0.82, floor=f, intrinsic=True, color_hex="#DFD8CB", tag="sofa_arm_r"))
+            elems.append(_box("interior", "wood", sofa_x - sw_s * 0.28, fy + 0.38, sofa_z - 0.08, 0.34, 0.26, 0.14, floor=f, intrinsic=True, color_hex="#8C6749", tag="sofa_pillow_l"))
+            elems.append(_box("interior", "wood", sofa_x + sw_s * 0.28, fy + 0.38, sofa_z - 0.08, 0.34, 0.26, 0.14, floor=f, intrinsic=True, color_hex="#8C6749", tag="sofa_pillow_r"))
+            # Stone-top coffee table on 4 dark metal legs
+            ct_w = min(1.12, sx * 0.28)
+            elems.append(_box("interior", "stone", sofa_x, fy + 0.35, sofa_z + 1.05, ct_w, 0.06, 0.58, floor=f, intrinsic=True, color_hex="#ECE7DE", tag="coffee_table_top"))
+            for lx_s in (-1, 1):
+                for lz_s in (-1, 1):
+                    elems.append(_box("interior", "frame", sofa_x + lx_s * (ct_w * 0.42), fy, sofa_z + 1.05 + lz_s * 0.22, 0.05, 0.35, 0.05, floor=f, intrinsic=True, color_hex="#25292E", tag="coffee_leg"))
+            # Floating walnut TV console & wall-mounted slim OLED TV
+            tv_x = cx + sx * 0.24
+            elems.append(_box("interior", "wood", tv_x, fy + 0.12, sofa_z + 0.55, 0.42, 0.42, 1.65, floor=f, intrinsic=True, color_hex="#6D4B32", tag="tv_console"))
+            elems.append(_box("interior", "frame", tv_x + 0.12, fy + 0.72, sofa_z + 0.55, 0.05, 0.82, 1.42, floor=f, intrinsic=True, color_hex="#1D2228", tag="tv_screen"))
+
+            # Kitchen & Dining rear (LOD 400): 4-leg oak dining table + 4 high-back chairs + upper/lower kitchen + LED
+            din_x = cx + sx * 0.08
+            din_z = cz - sz * 0.18
+            dw = min(1.52, sx * 0.34)
+            elems.append(_box("interior", "wood", din_x, fy + 0.70, din_z, dw, 0.05, 0.90, floor=f, intrinsic=True, color_hex="#9B724B", tag="dining_top"))
+            for lx_s in (-1, 1):
+                for lz_s in (-1, 1):
+                    elems.append(_box("interior", "wood", din_x + lx_s * (dw * 0.42), fy, din_z + lz_s * 0.36, 0.06, 0.70, 0.06, floor=f, intrinsic=True, color_hex="#745134", tag="dining_leg"))
+            for chx, chz, bz_off in ((-0.44, -0.58, -0.15), (0.44, -0.58, -0.15), (-0.44, 0.58, 0.15), (0.44, 0.58, 0.15)):
+                elems.append(_box("interior", "wood", din_x + chx, fy, din_z + chz, 0.36, 0.44, 0.36, floor=f, intrinsic=True, color_hex="#A47B56", tag="dining_chair_seat"))
+                elems.append(_box("interior", "wood", din_x + chx, fy + 0.44, din_z + chz + bz_off, 0.36, 0.42, 0.06, floor=f, intrinsic=True, color_hex="#8A6443", tag="dining_chair_back"))
+
+            kit_x = cx - sx * 0.12
+            kit_z = cz - sz * 0.5 + 0.62
+            kw = min(2.25, sx * 0.46)
+            elems.append(_box("interior", "wood", kit_x, fy, kit_z, kw, 0.84, 0.62, floor=f, intrinsic=True, color_hex="#7B593E", tag="kitchen_lower"))
+            elems.append(_box("interior", "stone", kit_x, fy + 0.84, kit_z, kw + 0.02, 0.06, 0.64, floor=f, intrinsic=True, color_hex="#EDEAE4", tag="kitchen_counter"))
+            elems.append(_box("interior", "frame", kit_x - kw * 0.24, fy + 0.90, kit_z, 0.56, 0.04, 0.42, floor=f, intrinsic=True, color_hex="#8D959E", tag="kitchen_sink"))
+            elems.append(_box("interior", "frame", kit_x + kw * 0.24, fy + 0.90, kit_z, 0.62, 0.03, 0.46, floor=f, intrinsic=True, color_hex="#1D2228", tag="kitchen_hob"))
+            elems.append(_box("interior", "wood", kit_x, fy + 1.48, kit_z - 0.13, kw, 0.64, 0.35, floor=f, intrinsic=True, color_hex="#C8B69F", tag="kitchen_upper"))
+            elems.append(_box("interior", "emissive", kit_x, fy + 1.45, kit_z - 0.04, kw * 0.88, 0.03, 0.04, floor=f, intrinsic=True, color_hex="#FFE2B0", tag="kitchen_led"))
+        else:
+            # Front Master Bedroom (LOD 400): Soft rug + bed + mattress + throw blanket + 2 pillows + headboard + 2 nightstands + lamps + framed sliding wardrobe
+            bed_z = cz + sz * 0.28
+            bw = min(1.68, sx * 0.40)
+            elems.append(_box("interior", "cornice", cx, fy, bed_z + 0.10, min(2.4, sx * 0.54), 0.02, 2.35, floor=f, intrinsic=True, color_hex="#DFD9CE", tag="bedroom_rug"))
+            elems.append(_box("interior", "wood", cx, fy, bed_z, bw, 0.28, 1.98, floor=f, intrinsic=True, color_hex="#8C6445", tag="bed_platform"))
+            elems.append(_box("interior", "cornice", cx, fy + 0.28, bed_z - 0.04, bw - 0.10, 0.22, 1.84, floor=f, intrinsic=True, color_hex="#F7F5F0", tag="bed_mattress"))
+            elems.append(_box("interior", "wood", cx, fy + 0.50, bed_z + 0.44, bw - 0.08, 0.04, 0.72, floor=f, intrinsic=True, color_hex="#9A7B5C", tag="bed_blanket"))
+            elems.append(_box("interior", "cornice", cx - bw * 0.23, fy + 0.50, bed_z - 0.68, 0.56, 0.10, 0.34, floor=f, intrinsic=True, color_hex="#FFFFFF", tag="bed_pillow_l"))
+            elems.append(_box("interior", "cornice", cx + bw * 0.23, fy + 0.50, bed_z - 0.68, 0.56, 0.10, 0.34, floor=f, intrinsic=True, color_hex="#FFFFFF", tag="bed_pillow_r"))
+            elems.append(_box("interior", "wood", cx, fy + 0.28, bed_z - 0.94, bw + 0.14, 0.82, 0.10, floor=f, intrinsic=True, color_hex="#735138", tag="bed_headboard"))
+            for ns_s in (-1, 1):
+                nx = cx + ns_s * (bw * 0.5 + 0.28)
+                elems.append(_box("interior", "wood", nx, fy, bed_z - 0.72, 0.42, 0.48, 0.40, floor=f, intrinsic=True, color_hex="#825C3E", tag="nightstand"))
+                elems.append(_box("interior", "emissive", nx, fy + 0.48, bed_z - 0.72, 0.18, 0.24, 0.18, floor=f, intrinsic=True, color_hex="#FFE0AD", tag="bed_lamp"))
+            # Sliding floor-to-ceiling wardrobe with dark aluminum trim
+            wrd_x = cx + sx * 0.5 - 0.58
+            elems.append(_box("interior", "wood", wrd_x, fy, bed_z + 0.2, 0.56, 2.15, 1.38, floor=f, intrinsic=True, color_hex="#B59574", tag="wardrobe_body"))
+            elems.append(_box("interior", "frame", wrd_x - 0.285, fy + 0.10, bed_z + 0.2, 0.02, 1.96, 0.04, floor=f, intrinsic=True, color_hex="#262A30", tag="wardrobe_trim"))
+
+            # Rear Study / Bedroom 2 (LOD 400)
+            if sz >= 6.8:
+                rbed_z = cz - sz * 0.24
+                rbw = min(1.45, sx * 0.35)
+                elems.append(_box("interior", "wood", cx - sx * 0.12, fy, rbed_z, rbw, 0.28, 1.85, floor=f, intrinsic=True, color_hex="#8C6445", tag="bed2_platform"))
+                elems.append(_box("interior", "cornice", cx - sx * 0.12, fy + 0.28, rbed_z - 0.03, rbw - 0.10, 0.20, 1.74, floor=f, intrinsic=True, color_hex="#F7F5F0", tag="bed2_mattress"))
+                elems.append(_box("interior", "wood", cx + sx * 0.18, fy + 0.68, cz - sz * 0.02, 0.98, 0.05, 0.52, floor=f, intrinsic=True, color_hex="#8C6445", tag="study_desk_top"))
+                elems.append(_box("interior", "frame", cx + sx * 0.18 - 0.42, fy, cz - sz * 0.02, 0.06, 0.68, 0.46, floor=f, intrinsic=True, color_hex="#282C32", tag="study_leg_l"))
+                elems.append(_box("interior", "frame", cx + sx * 0.18 + 0.42, fy, cz - sz * 0.02, 0.06, 0.68, 0.46, floor=f, intrinsic=True, color_hex="#282C32", tag="study_leg_r"))
+
+
+def _build_bim_alignment_and_extras(
+    elems: list[dict[str, Any]],
+    spec: dict[str, Any],
+    core_box: dict[str, float],
+    floors: int,
+    floor_h: float,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], list[dict[str, Any]], list[list[float]]]:
+    """Compute OpenBIM-to-Blueprint3D coordinate transform + wing structure + branch MEP + 2D floorplan zones."""
+    site = spec.get("site") or {}
+    site_w_m = round(float(site.get("width_mm") or (core_box["sx"] * 1000)) / 1000.0, 3)
+    site_d_m = round(float(site.get("depth_mm") or (core_box["sz"] * 1000)) / 1000.0, 3)
+
+    # Bounding box of real OpenBIM walls in CadFabric mm space
+    bim_walls = [w for w in (spec.get("walls") or []) if isinstance(w.get("start_mm"), list) and isinstance(w.get("end_mm"), list)]
+    if bim_walls:
+        xs = [float(w["start_mm"][0]) / 1000.0 for w in bim_walls] + [float(w["end_mm"][0]) / 1000.0 for w in bim_walls]
+        ys = [float(w["start_mm"][1]) / 1000.0 for w in bim_walls] + [float(w["end_mm"][1]) / 1000.0 for w in bim_walls]
+        src_min_x, src_max_x = min(xs), max(xs)
+        src_min_y, src_max_y = min(ys), max(ys)
+    else:
+        fsb = float(site.get("front_setback_mm") or 1000) / 1000.0
+        rsb = float(site.get("rear_setback_mm") or 1000) / 1000.0
+        src_min_x, src_max_x = 0.0, site_w_m
+        src_min_y, src_max_y = fsb, max(fsb + 4.0, site_d_m - rsb)
+
+    f1_ext = [e for e in elems if e.get("partId") == "wall" and int(e.get("floor") or 1) == 1 and e.get("tag") == "exterior_wall"]
+    if f1_ext:
+        ux0 = min(float(e["pos"][0]) - float(e["size"][0]) * 0.5 for e in f1_ext)
+        ux1 = max(float(e["pos"][0]) + float(e["size"][0]) * 0.5 for e in f1_ext)
+        uz0 = min(float(e["pos"][2]) - float(e["size"][2]) * 0.5 for e in f1_ext)
+        uz1 = max(float(e["pos"][2]) + float(e["size"][2]) * 0.5 for e in f1_ext)
+        dst_cx, dst_cz = (ux0 + ux1) * 0.5, (uz0 + uz1) * 0.5
+        dst_w, dst_d = max(core_box["sx"], ux1 - ux0), max(core_box["sz"], uz1 - uz0)
+    else:
+        dst_cx, dst_cz, dst_w, dst_d = core_box["cx"], core_box["cz"], core_box["sx"], core_box["sz"]
+
+    bim_transform = {
+        "siteWidthM": site_w_m,
+        "siteDepthM": site_d_m,
+        "srcMinX": round(src_min_x, 3),
+        "srcMaxX": round(src_max_x, 3),
+        "srcMinY": round(src_min_y, 3),
+        "srcMaxY": round(src_max_y, 3),
+        "dstCenterX": round(dst_cx, 3),
+        "dstCenterZ": round(dst_cz, 3),
+        "dstWidth": round(dst_w, 3),
+        "dstDepth": round(dst_d, 3),
+        "plinthY": round(core_box["y0"], 3),
+        "floorCount": floors,
+        "floorHeight": round(floor_h, 3),
+    }
+
+    # Extra wing structure (columns/beams outside core + roof trusses for pitched roofs)
+    wing_cols: list[dict[str, Any]] = []
+    wing_beams: list[dict[str, Any]] = []
+    wing_trusses: list[dict[str, Any]] = []
+    cols_2d: list[list[float]] = []
+
+    def _to_fp_xy(wx: float, wz: float) -> list[float]:
+        fx = _clamp(site_w_m * 0.5 + wx, 0.1, max(0.2, site_w_m - 0.1))
+        fz_cad = _clamp(site_d_m * 0.5 + wz, 0.1, max(0.2, site_d_m - 0.1))
+        return [round(fx, 2), round(fz_cad, 2)]
+
+    for el in elems:
+        pid = str(el.get("partId") or "")
+        kind = str(el.get("kind") or "box")
+        pos = el.get("pos") or [0.0, 0.0, 0.0]
+        if pid == "column" and kind == "box":
+            s = el.get("size") or [0.2, 3.0, 0.2]
+            wing_cols.append({"pos": pos, "size": s, "floor": int(el.get("floor") or 1)})
+            cols_2d.append(_to_fp_xy(float(pos[0]), float(pos[2])))
+        elif kind in ("hip_roof", "gable_roof"):
+            s = el.get("size") or [4.0, 1.5, 4.0]
+            bs = el.get("baseSize") or [s[0], s[2]]
+            cx, y0, cz = float(pos[0]), float(pos[1]), float(pos[2])
+            bw, bd = float(bs[0]), float(bs[1])
+            rh = float(s[1])
+            if kind == "hip_roof":
+                ridge_z = bd >= bw
+                h_ridge = max(0.25, (bd if ridge_z else bw) * 0.5 - min(bw, bd) * 0.32)
+                ra = [cx, y0 + rh, cz - h_ridge] if ridge_z else [cx - h_ridge, y0 + rh, cz]
+                rb = [cx, y0 + rh, cz + h_ridge] if ridge_z else [cx + h_ridge, y0 + rh, cz]
+                wing_trusses.append([ra, rb])
+                for corner in ([cx - bw * 0.5, y0, cz - bd * 0.5], [cx + bw * 0.5, y0, cz - bd * 0.5], [cx - bw * 0.5, y0, cz + bd * 0.5], [cx + bw * 0.5, y0, cz + bd * 0.5]):
+                    target = ra if ((corner[2] < cz) if ridge_z else (corner[0] < cx)) else rb
+                    wing_trusses.append([corner, target])
+            else:
+                ra_x = str(el.get("ridgeAxis") or "x").lower() == "x"
+                ra = [cx - bw * 0.5, y0 + rh, cz] if ra_x else [cx, y0 + rh, cz - bd * 0.5]
+                rb = [cx + bw * 0.5, y0 + rh, cz] if ra_x else [cx, y0 + rh, cz + bd * 0.5]
+                wing_trusses.append([ra, rb])
+                for frac in (-0.36, 0.0, 0.36):
+                    if ra_x:
+                        rx = cx + frac * bw
+                        wing_trusses.append([[rx, y0, cz - bd * 0.5], [rx, y0 + rh, cz]])
+                        wing_trusses.append([[rx, y0, cz + bd * 0.5], [rx, y0 + rh, cz]])
+                    else:
+                        rz = cz + frac * bd
+                        wing_trusses.append([[cx - bw * 0.5, y0, rz], [cx, y0 + rh, rz]])
+                        wing_trusses.append([[cx + bw * 0.5, y0, rz], [cx, y0 + rh, rz]])
+
+    # Extra wing MEP pipes/conduits linking main core -> pools/tanks/outdoor lights
+    wing_mep: list[dict[str, Any]] = []
+    core_src = [round(core_box["cx"], 2), round(core_box["y0"] + 0.45, 2), round(core_box["cz"] - core_box["sz"] * 0.25, 2)]
+    for el in elems:
+        pid = str(el.get("partId") or "")
+        pos = el.get("pos") or [0.0, 0.0, 0.0]
+        if pid == "water":
+            px, py, pz = float(pos[0]), float(pos[1]), float(pos[2])
+            wing_mep.append({"system": "waterSupply", "radius": 0.032, "pts": [core_src, [px - 0.4, 0.12, core_src[2]], [px - 0.4, 0.12, pz], [px - 0.4, py, pz]]})
+            wing_mep.append({"system": "waterDrain", "radius": 0.045, "pts": [[px + 0.4, py, pz], [px + 0.4, 0.08, pz], [px + 0.4, 0.08, site_d_m * 0.48]]})
+        elif pid == "tank":
+            px, py, pz = float(pos[0]), float(pos[1]), float(pos[2])
+            wing_mep.append({"system": "waterSupply", "radius": 0.035, "pts": [[core_box["cx"], core_box["y0"] + 0.5, core_src[2]], [px, core_box["y0"] + 0.5, pz], [px, py, pz]]})
+        elif pid == "light" and int(el.get("floor") or 1) == 1:
+            px, py, pz = float(pos[0]), float(pos[1]), float(pos[2])
+            wing_mep.append({"system": "lighting", "radius": 0.018, "pts": [[core_box["cx"], floor_h * 0.72, pz - 0.25], [px, py, pz]]})
+
+    # Multi-volume 2D floorplan zones (porticos, pools, pergolas, terraces)
+    fp_zones: list[dict[str, Any]] = []
+    for el in elems:
+        pid = str(el.get("partId") or "")
+        tag = str(el.get("tag") or "")
+        if pid in ("water", "pergola", "column") or tag in ("cantilever_wing", "shop_awning", "container_deck", "wood_soffit"):
+            s = el.get("size") or [2.0, 1.0, 2.0]
+            if pid == "column" and (float(s[0]) > 0.6 or float(s[2]) > 0.6):
+                continue
+            pos = el.get("pos") or [0.0, 0.0, 0.0]
+            zw = max(0.35, float(s[0]))
+            zh = max(0.35, float(s[2]))
+            zx = _clamp(site_w_m * 0.5 + float(pos[0]) - zw * 0.5, 0.0, site_w_m)
+            # In floorplanModel.js: y=0 rear -> y=siteD front. worldZ>0 = front -> fpY = siteD*0.5 + worldZ!
+            zy = _clamp(site_d_m * 0.5 + float(pos[2]) - zh * 0.5, 0.0, site_d_m)
+            label_map = {
+                "water": "Hồ bơi / Tiểu cảnh nước",
+                "pergola": "Giàn Pergola / Sân hiên",
+                "column": "Trụ sảnh / Cột hiên",
+                "cantilever_wing": "Khối đua tầng 2",
+                "container_deck": "Sân sàn gỗ",
+                "wood_soffit": "Mái hiên đón",
+            }
+            fp_zones.append({
+                "floor": max(1, min(floors, int(el.get("floor") or 1))) if int(el.get("floor") or 1) < 99 else floors,
+                "kind": pid if pid in ("water", "pergola", "column") else "wing",
+                "label": label_map.get(pid) or label_map.get(tag) or "Khối kiến trúc",
+                "x": round(zx, 2),
+                "y": round(zy, 2),
+                "w": round(zw, 2),
+                "h": round(zh, 2),
+            })
+
+    return (
+        bim_transform,
+        {"columns": wing_cols, "beams": wing_beams, "roofTrusses": wing_trusses},
+        {"pipes": wing_mep},
+        fp_zones,
+        cols_2d,
+    )
+
+
+def compile_template_3d_blueprint(
+    spec: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compile a full deterministic multi-volume `blueprint_3d` payload from `spec` + context."""
+    ctx_in = dict(context or spec.get("template_3d_context") or {})
+    ext = spec.get("exterior") or {}
+    studio = spec.get("studio") or {}
+    part_mats = studio.get("partMaterials") or {}
+    site = spec.get("site") or {}
+
+    template_id = str(ctx_in.get("template_id") or ext.get("previewTemplateId") or "").strip()
+    house_type_id = str(ctx_in.get("house_type_id") or spec.get("house_type_id") or "nha_pho").strip()
+    image_url = str(ctx_in.get("image_url") or ext.get("previewImageUrl") or "").strip()
+    custom_facade_spec = ctx_in.get("custom_facade_spec")
+    arch_id = resolve_archetype_id(template_id, house_type_id, image_url, ext, custom_facade_spec=custom_facade_spec)
+
+    storeys = [s for s in (spec.get("storeys") or []) if not s.get("is_roof")]
+    floors = max(
+        1,
+        min(
+            7,
+            len(storeys) if storeys else _safe_int(spec.get("floors"), _safe_int(ext.get("floors"), 3)),
+        ),
+    )
+    raw_w = site.get("width")
+    if raw_w is None and site.get("width_mm") is not None:
+        raw_w = float(site["width_mm"]) / 1000.0
+    width = _clamp(_safe_float(raw_w if raw_w is not None else spec.get("building_width"), 5.2), 3.6, 18.5)
+
+    raw_d = site.get("depth")
+    if raw_d is None and site.get("depth_mm") is not None:
+        raw_d = max(
+            5.5,
+            (float(site["depth_mm"]) - float(site.get("front_setback_mm") or 0) - float(site.get("rear_setback_mm") or 0)) / 1000.0,
+        )
+    depth = _clamp(_safe_float(raw_d if raw_d is not None else spec.get("building_depth"), 12.0), 6.0, 22.0)
+
+    raw_fh = (float(storeys[-1].get("height_mm") or 3450) / 1000.0) if storeys else _safe_float(spec.get("floor_height"), 3.45)
+    storey_heights_m = [
+        _clamp(float(s.get("height_mm") or 3450) / 1000.0, 2.6, 6.0)
+        for s in storeys
+    ] if storeys else []
+    floor_h = _clamp(raw_fh, 2.75, 4.4)
+    roof_kind = _infer_roof_kind(spec, arch_id)
+
+    cv_info = ctx_in.get("cv_info") or {}
+    ai_syn = ctx_in.get("ai_synthesis") or {}
+    ai_palette = ai_syn.get("palette") if isinstance(ai_syn.get("palette"), dict) else {}
+
+    railing_raw = str(ext.get("railingType") or ext.get("railingStyle") or "glass").lower()
+    railing_style = "iron" if ("iron" in railing_raw or "sắt" in railing_raw or "sat" in railing_raw) else "glass"
+
+    wall_hex = _norm_hex(
+        part_mats.get("wall") or part_mats.get("walls") or ext.get("wallHex") or ai_palette.get("wallHex") or ai_palette.get("wall_hex"),
+        "#F5F2EB",
+    )
+    stone_hex = _norm_hex(
+        part_mats.get("plinth") or ext.get("stoneHex") or ai_palette.get("stoneHex") or ai_palette.get("trim_hex"),
+        "#525862",
+    )
+    wood_hex = _norm_hex(
+        part_mats.get("louvers") or part_mats.get("facade") or ext.get("woodHex") or ai_palette.get("woodHex") or ai_palette.get("wood_hex"),
+        "#C57C40",
+    )
+    soffit_hex = _norm_hex(part_mats.get("soffit") or ext.get("soffitHex") or wood_hex, "#CE8A4E")
+    roof_hex = _norm_hex(
+        part_mats.get("roof") or ext.get("roofHex") or ai_palette.get("roofHex") or ai_palette.get("roof_hex") or cv_info.get("roof_hint_hex"),
+        "#2F3640",
+    )
+    frame_hex = _norm_hex(
+        part_mats.get("frame") or ext.get("frameHex") or ai_palette.get("frameHex") or ai_palette.get("frame_hex"),
+        "#1E242E",
+    )
+    slab_hex = _norm_hex(part_mats.get("slab") or wall_hex, "#EAE4D8")
+    cornice_hex = _norm_hex(part_mats.get("cornice") or "#F8F6F0", "#F8F6F0")
+    container_hex = _norm_hex(part_mats.get("container") or "#38414E", "#38414E")
+
+    palette = {
+        "wall": wall_hex,
+        "stone": stone_hex,
+        "wood": wood_hex,
+        "soffit": soffit_hex,
+        "roof": roof_hex,
+        "frame": frame_hex,
+        "slab": slab_hex,
+        "cornice": cornice_hex,
+        "container": container_hex,
+        "glass": "#9BC2DC",
+        "railing_glass": "#AED2EA",
+        "water": "#1DB5CC",
+        "foliage": "#3B7A43",
+        "soil": "#4B3B2B",
+        "emissive": "#FFE29A",
+        "yard": "#5E8B4F",
+        "metal": "#C9D2DC",
+    }
+
+    ext_cfg = spec.get("exterior_config") if isinstance(spec.get("exterior_config"), dict) else {}
+    build_ctx = {
+        "width": width,
+        "depth": depth,
+        "floors": floors,
+        "floor_h": floor_h,
+        "storey_heights": storey_heights_m or [floor_h] * floors,
+        "roof_kind": roof_kind,
+        "railing_style": railing_style,
+        "door_style": str(ext.get("doorStyle") or ext_cfg.get("door_style") or "glass-sliding"),
+        "door_size": str(ext_cfg.get("door_size") or "medium"),
+        "window_style": str(ext.get("windowStyle") or ext_cfg.get("window_style") or "modern-alu"),
+        "window_count": _safe_int(ext_cfg.get("window_count"), 3),
+        "balcony_depth": _clamp(_safe_float(ext.get("balconyDepth") if ext.get("balconyDepth") is not None else ext_cfg.get("balcony_depth_m"), 1.2), 0.4, 2.8),
+        "gate_style": str(ext.get("gateStyle") or ext_cfg.get("gate_style") or "modern-slat"),
+        "cv_info": cv_info,
+        "ai_synthesis": ai_syn,
+        "custom_facade_spec": custom_facade_spec if isinstance(custom_facade_spec, dict) else {},
+    }
+    builder = _ARCHETYPE_BUILDERS.get(arch_id, _build_townhouse_left_fin)
+    elems = builder(build_ctx)
+
+    # Apply exterior extras, AI synthesis flags, and Stage 05 parametric details
+    extras_raw = ext.get("extras")
+    cfg_extras_raw = ext_cfg.get("extras")
+    has_explicit_extras = isinstance(extras_raw, list) or isinstance(cfg_extras_raw, list)
+    extras_set = {
+        str(x).strip().lower()
+        for src in (extras_raw or [], cfg_extras_raw or [])
+        for x in src
+        if str(x).strip()
+    }
+
+    want_pool = any("pool" in x or "hồ bơi" in x for x in extras_set) or (
+        not has_explicit_extras and bool(ai_syn.get("has_pool") or ext.get("hasPool"))
+    )
+    if want_pool and not any(e.get("partId") == "water" for e in elems):
+        _add_pool(elems, width * 0.25, 0.02, depth * 0.5 + 2.2, max(3.6, width * 0.4), 2.4)
+    elif has_explicit_extras and not any("pool" in x or "hồ bơi" in x for x in extras_set):
+        elems = [
+            e for e in elems
+            if e.get("partId") != "water" and e.get("tag") not in ("pool_coping", "infinity_pool")
+        ]
+
+    if any("pergola" in x for x in extras_set) and not any(e.get("partId") == "pergola" for e in elems):
+        _add_pergola(
+            elems,
+            0.0,
+            floors * floor_h + 0.16,
+            depth * 0.12,
+            width * 0.72,
+            min(4.2, depth * 0.34),
+            floor=99,
+            post_h=2.1,
+            rafters=7,
+            with_vines=True,
+        )
+
+    if any("louver" in x or "lam" in x for x in extras_set) and not any(e.get("partId") == "louvers" for e in elems) and floors >= 2:
+        _add_louvers(
+            elems,
+            -width * 0.28,
+            floor_h + 0.16,
+            depth * 0.5 + 0.36,
+            max(0.85, width * 0.22),
+            max(1.8, floor_h - 0.24),
+            floor=2,
+        )
+
+    gate_style_cfg = build_ctx["gate_style"].lower()
+    if gate_style_cfg in ("none", "open-none"):
+        elems = [e for e in elems if e.get("partId") != "gate"]
+    elif gate_style_cfg and not any(e.get("partId") == "gate" for e in elems):
+        elems.append(_box("gate", "frame", 0.0, 0.18, depth * 0.5 + 1.45, max(2.2, width * 0.65), 1.85, 0.12, floor=0, intrinsic=True))
+
+    skylight_m2 = _safe_float(spec.get("skylight_area_m2"), 0.0)
+    if (any("skylight" in x or "giếng trời" in x for x in extras_set) or skylight_m2 > 0.1) and not any(e.get("tag") == "roof_skylight" for e in elems):
+        eff_sk_area = _clamp(skylight_m2 if skylight_m2 > 0.1 else 3.2, 1.2, 12.0)
+        sk_w = round(min(width * 0.48, math.sqrt(eff_sk_area * 1.35)), 4)
+        sk_d = round(eff_sk_area / max(0.6, sk_w), 4)
+        sk_y = floors * floor_h + 0.22
+        elems.append(_box("frame", "frame", 0.0, sk_y, -depth * 0.08, sk_w + 0.16, 0.12, sk_d + 0.16, floor=99, tag="roof_skylight_frame"))
+        elems.append(_box("glass", "glass", 0.0, sk_y + 0.05, -depth * 0.08, sk_w, 0.07, sk_d, floor=99, tag="roof_skylight"))
+
+    if ext_cfg.get("_trees_user_modified") and isinstance(ext_cfg.get("trees"), list):
+        elems = [
+            e for e in elems
+            if not (e.get("partId") == "greenery" and e.get("tag") != "pergola_canopy")
+        ]
+        for t in ext_cfg["trees"]:
+            tx = _safe_float(t.get("x"), -0.35) * max(4.0, width * 0.9)
+            tz = _safe_float(t.get("z"), 0.65) * max(4.5, depth * 0.85)
+            tsc = _clamp(_safe_float(t.get("scale"), 0.95), 0.55, 1.55)
+            _add_tree(elems, tx, 0.0, tz, scale=tsc, floor=1)
+
+    roof_slope_pct = _safe_float(spec.get("roof_slope_pct"), 0.0)
+    if roof_slope_pct > 0:
+        for el in elems:
+            if el.get("kind") in ("hip_roof", "gable_roof") and isinstance(el.get("size"), list) and len(el["size"]) == 3:
+                span_ref = min(float(el["size"][0]), float(el["size"][2])) if el["kind"] == "hip_roof" else (
+                    float(el["size"][2]) if el.get("ridgeAxis") == "x" else float(el["size"][0])
+                )
+                el["size"][1] = round(_clamp(span_ref * 0.5 * (roof_slope_pct / 100.0), 0.45, 4.8), 4)
+
+    # Transform solid architectural wall blocks into genuine hollow OpenBIM shells + interiors + OpenBIM alignment
+    core_box = _find_primary_core_bounds(elems, width, depth, floor_h)
+    stair_void = (
+        (core_box["cx"] - core_box["sx"] * 0.24, core_box["cz"] - core_box["sz"] * 0.06, 1.55, 2.35)
+        if (floors >= 2 and core_box["sx"] >= 3.8 and core_box["sz"] >= 5.2)
+        else None
+    )
+    wall_t_m = _clamp(_safe_float(spec.get("ext_wall_thickness_mm"), 220.0) / 1000.0, 0.11, 0.40)
+    elems = _hollowize_building_volumes(elems, floors, floor_h, stair_void, wall_t=wall_t_m)
+    _add_interior_bim_contents(elems, core_box, floors, floor_h, stair_void)
+    bim_transform, wing_structure, wing_mep, fp_zones, cols_2d = _build_bim_alignment_and_extras(
+        elems, spec, core_box, floors, floor_h
+    )
+
+    # Reflect Stage 04/05 per-storey heights accurately onto blueprint_3d elements
+    if storey_heights_m and len(storey_heights_m) >= floors and any(abs(h - floor_h) > 0.02 for h in storey_heights_m[:floors]):
+        plinth_y = float(core_box.get("y0") or 0.18)
+        cum_y = [plinth_y]
+        for fh_i in storey_heights_m[:floors]:
+            cum_y.append(cum_y[-1] + fh_i)
+        old_top = plinth_y + floors * floor_h
+        new_top = cum_y[-1]
+        for el in elems:
+            fl_i = int(el.get("floor") or 1)
+            pos = el.get("pos")
+            if not isinstance(pos, list) or len(pos) < 3:
+                continue
+            if fl_i >= 99 or el.get("partId") == "roof":
+                pos[1] = round(float(pos[1]) + (new_top - old_top), 4)
+            elif 1 <= fl_i <= floors:
+                old_base = plinth_y + (fl_i - 1) * floor_h
+                new_base = cum_y[fl_i - 1]
+                sc_h = storey_heights_m[fl_i - 1] / max(0.5, floor_h)
+                if el.get("kind") in ("hip_roof", "gable_roof"):
+                    pos[1] = round(new_base + (float(pos[1]) - old_base) * sc_h, 4)
+                else:
+                    pos[1] = round(new_base + (float(pos[1]) - old_base) * sc_h, 4)
+                    if isinstance(el.get("size"), list) and len(el["size"]) >= 2:
+                        el["size"][1] = round(float(el["size"][1]) * sc_h, 4)
+
+    # Sync user-confirmed Stage 04 interior walls into blueprint_3d when architecture is frozen
+    if spec.get("schema_stage") in ("ARCHITECTURAL_FROZEN", "FULL_BIM"):
+        int_walls = [w for w in (spec.get("walls") or []) if not w.get("is_exterior") and isinstance(w.get("start_mm"), list) and isinstance(w.get("end_mm"), list)]
+        if int_walls:
+            elems = [e for e in elems if e.get("tag") != "interior_partition"]
+            st_idx_map = {s.get("id"): idx + 1 for idx, s in enumerate(storeys)}
+            src_span_x = max(0.5, float(bim_transform["srcMaxX"]) - float(bim_transform["srcMinX"]))
+            src_span_y = max(0.5, float(bim_transform["srcMaxY"]) - float(bim_transform["srcMinY"]))
+            src_mid_x = (float(bim_transform["srcMinX"]) + float(bim_transform["srcMaxX"])) * 0.5
+            src_mid_y = (float(bim_transform["srcMinY"]) + float(bim_transform["srcMaxY"])) * 0.5
+            sx_r = float(bim_transform["dstWidth"]) / src_span_x
+            sz_r = float(bim_transform["dstDepth"]) / src_span_y
+            pl_y = float(bim_transform["plinthY"])
+            for iw in int_walls:
+                fl_n = st_idx_map.get(iw.get("storey_id"), 1)
+                if not (1 <= fl_n <= floors):
+                    continue
+                x1m, y1m = float(iw["start_mm"][0]) / 1000.0, float(iw["start_mm"][1]) / 1000.0
+                x2m, y2m = float(iw["end_mm"][0]) / 1000.0, float(iw["end_mm"][1]) / 1000.0
+                wx1 = float(bim_transform["dstCenterX"]) + (x1m - src_mid_x) * sx_r
+                wz1 = float(bim_transform["dstCenterZ"]) + (src_mid_y - y1m) * sz_r
+                wx2 = float(bim_transform["dstCenterX"]) + (x2m - src_mid_x) * sx_r
+                wz2 = float(bim_transform["dstCenterZ"]) + (src_mid_y - y2m) * sz_r
+                seg_l = math.hypot(wx2 - wx1, wz2 - wz1)
+                if seg_l < 0.25:
+                    continue
+                fh_cur = storey_heights_m[fl_n - 1] if (storey_heights_m and fl_n - 1 < len(storey_heights_m)) else floor_h
+                y_base = pl_y + sum(storey_heights_m[: fl_n - 1]) if storey_heights_m else (pl_y + (fl_n - 1) * floor_h)
+                th_m = max(0.08, float(iw.get("thickness_mm") or 110) / 1000.0)
+                if abs(wz2 - wz1) >= abs(wx2 - wx1):
+                    elems.append(_box("wall", "wall", (wx1 + wx2) * 0.5, y_base + 0.16, (wz1 + wz2) * 0.5, th_m, max(1.8, fh_cur - 0.18), seg_l, floor=fl_n, tag="interior_partition"))
+                else:
+                    elems.append(_box("wall", "wall", (wx1 + wx2) * 0.5, y_base + 0.16, (wz1 + wz2) * 0.5, seg_l, max(1.8, fh_cur - 0.18), th_m, floor=fl_n, tag="interior_partition"))
+
+    bounds = _compute_bounds(elems)
+    span_x = bounds["max"][0] - bounds["min"][0]
+    span_y = bounds["max"][1] - bounds["min"][1]
+    span_z = bounds["max"][2] - bounds["min"][2]
+    cam_dist = max(13.5, max(span_x, span_z) * 1.12 + span_y * 0.55)
+    sig_src = json.dumps(
+        {
+            "v": 4,
+            "arch": arch_id,
+            "floors": floors,
+            "w": round(width, 2),
+            "d": round(depth, 2),
+            "fh": round(floor_h, 2),
+            "wt": round(wall_t_m, 3),
+            "rs": round(roof_slope_pct, 1),
+            "sk": round(skylight_m2, 2),
+            "ex": sorted(extras_set),
+            "rk": roof_kind,
+            "rail": railing_style,
+            "wall": wall_hex,
+            "roof": roof_hex,
+            "wood": wood_hex,
+            "stone": stone_hex,
+            "frame": frame_hex,
+            "n": len(elems),
+        },
+        sort_keys=True,
+    )
+    bp_hash = hashlib.sha1(sig_src.encode("utf-8")).hexdigest()[:12]
+
+    return {
+        "version": 3,
+        "hollowOpenBim": True,
+        "storeyHeightsRemapped": True,
+        "archetypeId": arch_id,
+        "templateId": template_id or None,
+        "houseTypeId": house_type_id,
+        "imageUrl": image_url or None,
+        "roofKind": roof_kind,
+        "roofSig": f"{roof_kind}:{roof_hex}:{bp_hash}",
+        "floors": floors,
+        "width": round(width, 3),
+        "depth": round(depth, 3),
+        "floorHeight": round(floor_h, 3),
+        "palette": palette,
+        "bounds": bounds,
+        "footprintPts": _collect_footprint_pts(elems, width, depth),
+        "camera": {
+            "target": [0.0, round(span_y * 0.42, 3), 0.2],
+            "position": [round(cam_dist * 0.32, 3), round(span_y * 0.52 + 2.5, 3), round(cam_dist * 0.96, 3)],
+        },
+        "bimTransform": bim_transform,
+        "primaryCore": {k: round(float(v), 4) for k, v in core_box.items()},
+        "wingStructure": wing_structure,
+        "wingMep": wing_mep,
+        "floorplanZones": fp_zones,
+        "structuralColumns2d": cols_2d,
+        "elements": elems,
+        "intrinsicParts": sorted({str(e.get("partId")) for e in elems if e.get("intrinsic")}),
+    }
+
+
+def refresh_spec_blueprint_3d(spec: dict[str, Any]) -> dict[str, Any]:
+    """Recompile `spec['blueprint_3d']` in-place after slider, material, or chat edits."""
+    if not isinstance(spec, dict):
+        return spec
+    if not spec.get("blueprint_3d") and not spec.get("template_3d_context"):
+        return spec
+
+    ctx = copy.deepcopy(spec.get("template_3d_context") or {})
+    ext_cfg = spec.get("exterior_config")
+    if isinstance(ext_cfg, dict):
+        ext = spec.setdefault("exterior", {})
+        cfg_rt = ext_cfg.get("roof_type")
+        if cfg_rt and cfg_rt != ctx.get("last_cfg_roof_type"):
+            ext["roofType"] = cfg_rt
+            rt_low = str(cfg_rt).lower()
+            if "nhật" in rt_low or "japanese" in rt_low:
+                ext["roofKind"] = "japanese"
+            elif "thái" in rt_low or "thai" in rt_low:
+                ext["roofKind"] = "thai"
+            elif any(k in rt_low for k in ("ngói", "gable", "dốc", "chữ a")):
+                ext["roofKind"] = "gable"
+            elif "pergola" in rt_low:
+                ext["roofKind"] = "pergola"
+            elif "bằng" in rt_low or "flat" in rt_low:
+                ext["roofKind"] = "flat"
+        if ext.get("roofType"):
+            ext_cfg["roof_type"] = ext["roofType"]
+        ctx["last_cfg_roof_type"] = ext_cfg.get("roof_type")
+        if ext_cfg.get("railing_type"):
+            ext["railingType"] = ext_cfg["railing_type"]
+        if ext_cfg.get("balcony_depth_m") is not None:
+            ext["balconyDepth"] = float(ext_cfg["balcony_depth_m"])
+        pm = ext_cfg.get("part_materials")
+        if isinstance(pm, dict):
+            st_pm = spec.setdefault("studio", {}).setdefault("partMaterials", {})
+            for src_k, dst_ks in (
+                ("walls", ("wall", "walls")),
+                ("facade", ("facade", "louvers")),
+                ("roof", ("roof",)),
+                ("balcony", ("slab",)),
+                ("mainDoor", ("mainDoor",)),
+                ("gateFence", ("frame",)),
+            ):
+                hx = (pm.get(src_k) or {}).get("colorHex")
+                if hx:
+                    for dk in dst_ks:
+                        st_pm[dk] = hx
+    if not ctx.get("template_id") and (spec.get("exterior") or {}).get("previewTemplateId"):
+        ctx["template_id"] = spec["exterior"]["previewTemplateId"]
+    if not ctx.get("house_type_id") and spec.get("house_type_id"):
+        ctx["house_type_id"] = spec["house_type_id"]
+    if not ctx.get("image_url") and (spec.get("exterior") or {}).get("previewImageUrl"):
+        ctx["image_url"] = spec["exterior"]["previewImageUrl"]
+    spec["template_3d_context"] = ctx
+    spec["blueprint_3d"] = compile_template_3d_blueprint(spec, ctx)
+    sync_blueprint_qto_elements(spec, spec["blueprint_3d"])
+    return spec
+
+
+def sync_blueprint_qto_elements(
+    spec: dict[str, Any],
+    bp: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Project `blueprint_3d` exterior/roof/landscape/skylight geometry into QTO `landscape_elements`."""
+    from .spec_schema import deterministic_ifc_guid
+
+    if not isinstance(spec, dict):
+        return []
+    bp_doc = bp or spec.get("blueprint_3d") or {}
+    elems = bp_doc.get("elements") or []
+    existing = [
+        it for it in (spec.get("landscape_elements") or [])
+        if isinstance(it, dict) and not str(it.get("id") or "").startswith("BP3D-")
+    ]
+    if not elems:
+        spec["landscape_elements"] = existing
+        return existing
+
+    facade_ids = {str(fe.get("id") or "") for fe in (spec.get("facade_elements") or []) if isinstance(fe, dict)}
+    has_aa_louver = any(fid.startswith("AA_LOUVER_") for fid in facade_ids)
+    has_aa_pergola = any(fid.startswith("AA_ROOF_PERGOLA_") for fid in facade_ids)
+
+    roof_kind = str(bp_doc.get("roofKind") or (spec.get("exterior") or {}).get("roofKind") or "flat").lower()
+    roof_slope_pct = _safe_float(spec.get("roof_slope_pct"), 0.0)
+    slope_mult = 1.0 + max(0.0, roof_slope_pct) * 0.004
+
+    pitched_roof_area = 0.0
+    flat_roof_area = 0.0
+    pool_area = 0.0
+    pergola_area = 0.0
+    louver_area = 0.0
+    skylight_area = 0.0
+    tree_clusters: set[tuple[int, int]] = set()
+
+    for el in elems:
+        pid = str(el.get("partId") or "")
+        kind = str(el.get("kind") or "box")
+        tag = str(el.get("tag") or "")
+        sz = el.get("size") or [0.0, 0.0, 0.0]
+        pos = el.get("pos") or [0.0, 0.0, 0.0]
+        sx, sy, sz_z = float(sz[0]), float(sz[1]), float(sz[2])
+
+        if pid == "roof":
+            if kind == "hip_roof":
+                half_span = max(0.4, min(sx, sz_z) * 0.5)
+                sec_a = math.hypot(half_span, sy) / half_span
+                pitched_roof_area += sx * sz_z * sec_a
+            elif kind == "gable_roof":
+                span = sz_z if str(el.get("ridgeAxis") or "x") == "x" else sx
+                half_span = max(0.4, span * 0.5)
+                sec_a = math.hypot(half_span, sy) / half_span
+                pitched_roof_area += sx * sz_z * sec_a
+            elif tag == "roof_slab":
+                flat_roof_area += sx * sz_z
+        elif pid == "water" or tag in ("pool", "infinity_pool", "extra_pool"):
+            pool_area += max(0.0, sx * sz_z)
+        elif pid == "pergola":
+            if tag == "pergola_slat":
+                pergola_area += sx * sz_z * 1.45
+            else:
+                pergola_area += max(sx * sz_z, sx * sy * 0.25)
+        elif pid == "louvers":
+            louver_area += max(sx * sy, sz_z * sy, sx * sz_z)
+        elif pid == "glass" and (tag == "roof_skylight" or int(el.get("floor") or 0) == 99):
+            skylight_area += max(0.0, sx * sz_z)
+        elif pid == "greenery" and str(el.get("matKind") or "") == "wood":
+            tree_clusters.add((int(round(float(pos[0]) * 1.2)), int(round(float(pos[2]) * 1.2))))
+
+    def _mk(el_id: str, work_code: str, name: str, qty: float, unit: str, storey_id: str = "SITE") -> dict[str, Any]:
+        return {
+            "id": el_id,
+            "ifc_guid": deterministic_ifc_guid("BP3D", el_id),
+            "storey_id": storey_id,
+            "work_code": work_code,
+            "name": name,
+            "qty": round(float(qty), 2),
+            "unit": unit,
+            "status": "VERIFIED",
+        }
+
+    bp_items: list[dict[str, Any]] = []
+    if pitched_roof_area > 1.0:
+        bp_items.append(_mk("BP3D-ROOF-COVER", "PITCHED_ROOF_TILE_M2", "Lợp ngói & hệ vì kèo mái 3D", pitched_roof_area, "m2", "ROOF"))
+    elif flat_roof_area > 1.0:
+        bp_items.append(_mk("BP3D-ROOF-COVER", "WATERPROOF_WC_ROOF_M2", "Chống thấm & hoàn thiện sân thượng mái 3D", flat_roof_area * slope_mult, "m2", "ROOF"))
+
+    if pool_area > 0.5:
+        bp_items.append(_mk("BP3D-POOL", "LANDSCAPE_KOI_POND_M2", "Hồ bơi / tiểu cảnh mặt nước 3D", pool_area, "m2", "SITE"))
+
+    if pergola_area > 0.5 and not has_aa_pergola:
+        bp_items.append(_mk("BP3D-PERGOLA", "F4_PERGOLA_CANOPY_M2", "Giàn lam Pergola 3D", pergola_area, "m2", "ROOF"))
+
+    if louver_area > 0.5 and not has_aa_louver:
+        bp_items.append(_mk("BP3D-LOUVERS", "F4_TIMBER_LOUVER_M2", "Hệ lam che nắng mặt tiền 3D", louver_area, "m2", "F2"))
+
+    spec_sk_m2 = _safe_float(spec.get("skylight_area_m2"), 0.0)
+    eff_sk = max(skylight_area, spec_sk_m2) if (skylight_area > 0.1 or spec_sk_m2 > 0.1) else 0.0
+    if eff_sk > 0.2:
+        bp_items.append(_mk("BP3D-SKYLIGHT", "SKYLIGHT_TEMPERED_GLASS_M2", "Giếng trời kính cường lực mái", eff_sk, "m2", "ROOF"))
+
+    ext_cfg_trees = (spec.get("exterior_config") or {}).get("trees")
+    tree_count = len(ext_cfg_trees) if ((spec.get("exterior_config") or {}).get("_trees_user_modified") and isinstance(ext_cfg_trees, list)) else len(tree_clusters)
+    if tree_count > 0:
+        bp_items.append(_mk("BP3D-TREES", "LANDSCAPE_MATURE_TREE_PC", "Cây xanh cảnh quan sân vườn 3D", float(tree_count), "cây", "SITE"))
+
+    spec["landscape_elements"] = existing + bp_items
+    return spec["landscape_elements"]

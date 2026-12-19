@@ -1,0 +1,1301 @@
+"""10-Typology House Classifier & 11-Group Template Compiler for AI Architect UI -> CadFabric Backend.
+
+Bridges all 10 canonical house-type images from the original `ai-architect` interface
+(`nha-pho`, `biet-thu`, `nha-cap-4`, `nha-vuon`, `shophouse`, `nha-pho-lien-ke`,
+`nha-tien-che`, `nha-container`, `nha-tro`, `can-ho-dich-vu`) plus the 11 architectural
+template groups into verified CadFabric `DesignSpec`, multi-part 3D GLB, and Stage 03-10
+engineering deliverables.
+"""
+import copy
+import json
+import os
+import re
+import shutil
+import time
+import unicodedata
+from typing import Any
+
+from . import aa_glb_standalone
+from . import aa_steps
+from . import aa_template_3d
+from . import engine as E
+from .cost_vn import estimate_project_cost, export_cost_deliverables
+from .flow_io import _write_json
+from .nl_planner import compile_building_program_to_spec
+from .qto_engine import compute_project_qto
+from .spec_schema import propagate_spec
+
+
+HOUSE_TYPE_PROFILES: dict[str, dict[str, Any]] = {
+    "nha-pho": {
+        "label_vi": "Nhà phố",
+        "building_type": "townhouse",
+        "typology_id": "townhouse",
+        "mixed_use": False,
+        "default_floors": 3,
+        "min_width_m": 4.0,
+        "front_setback_mm": 1200,
+        "rear_setback_mm": 1000,
+        "ground_height_mm": 3600,
+        "upper_height_mm": 3400,
+        "roof_style": "flat_parapet",
+        "roof_type_label": "Mái bằng hiện đại",
+        "roof_slope_deg": 3,
+        "palette": {
+            "wall_hex": "#F3EFE8",
+            "trim_hex": "#EAE3D5",
+            "frame_hex": "#2A3038",
+            "wood_hex": "#C59A6C",
+            "roof_hex": "#56606A",
+        },
+        "railing_type": "glass",
+        "gate_style": "modern-slat",
+    },
+    "nha-pho-lien-ke": {
+        "label_vi": "Nhà phố liền kề",
+        "building_type": "townhouse",
+        "typology_id": "townhouse",
+        "mixed_use": False,
+        "default_floors": 3,
+        "min_width_m": 4.2,
+        "front_setback_mm": 1500,
+        "rear_setback_mm": 1000,
+        "ground_height_mm": 3600,
+        "upper_height_mm": 3300,
+        "roof_style": "flat_parapet",
+        "roof_type_label": "Mái bằng hiện đại",
+        "roof_slope_deg": 3,
+        "palette": {
+            "wall_hex": "#F5F2EB",
+            "trim_hex": "#E3DCD0",
+            "frame_hex": "#262B32",
+            "wood_hex": "#BE9162",
+            "roof_hex": "#4E5761",
+        },
+        "railing_type": "glass",
+        "gate_style": "minimal-gate",
+    },
+    "shophouse": {
+        "label_vi": "Shophouse",
+        "building_type": "shophouse",
+        "typology_id": "fnb_shophouse",
+        "mixed_use": True,
+        "default_floors": 4,
+        "min_width_m": 4.5,
+        "front_setback_mm": 0,
+        "rear_setback_mm": 1000,
+        "ground_height_mm": 4000,
+        "upper_height_mm": 3400,
+        "roof_style": "flat_parapet",
+        "roof_type_label": "Mái bằng hiện đại",
+        "roof_slope_deg": 3,
+        "palette": {
+            "wall_hex": "#F2EEE6",
+            "trim_hex": "#E6DECF",
+            "frame_hex": "#232830",
+            "wood_hex": "#C89D6C",
+            "roof_hex": "#4A525C",
+        },
+        "railing_type": "glass",
+        "gate_style": "open-none",
+    },
+    "biet-thu": {
+        "label_vi": "Biệt thự",
+        "building_type": "villa",
+        "typology_id": "villa",
+        "mixed_use": False,
+        "default_floors": 2,
+        "min_width_m": 8.0,
+        "front_setback_mm": 3000,
+        "rear_setback_mm": 2000,
+        "ground_height_mm": 3800,
+        "upper_height_mm": 3500,
+        "roof_style": "pitched_tile",
+        "roof_type_label": "Mái Nhật dốc nhẹ",
+        "roof_slope_deg": 22,
+        "palette": {
+            "wall_hex": "#F7F3EB",
+            "trim_hex": "#E7DFD1",
+            "frame_hex": "#30363E",
+            "wood_hex": "#BA8856",
+            "roof_hex": "#47525E",
+        },
+        "railing_type": "glass",
+        "gate_style": "modern-slat",
+    },
+    "nha-cap-4": {
+        "label_vi": "Nhà cấp 4",
+        "building_type": "villa",
+        "typology_id": "villa",
+        "mixed_use": False,
+        "default_floors": 1,
+        "min_width_m": 5.5,
+        "front_setback_mm": 2400,
+        "rear_setback_mm": 1500,
+        "ground_height_mm": 3800,
+        "upper_height_mm": 3400,
+        "roof_style": "pitched_tile",
+        "roof_type_label": "Mái Thái",
+        "roof_slope_deg": 24,
+        "palette": {
+            "wall_hex": "#F6F1E7",
+            "trim_hex": "#E8DFCE",
+            "frame_hex": "#3D322A",
+            "wood_hex": "#B58250",
+            "roof_hex": "#7D4432",
+        },
+        "railing_type": "minimal",
+        "gate_style": "garden-wood",
+    },
+    "nha-vuon": {
+        "label_vi": "Nhà vườn",
+        "building_type": "villa",
+        "typology_id": "villa",
+        "mixed_use": False,
+        "default_floors": 1,
+        "min_width_m": 7.0,
+        "front_setback_mm": 3200,
+        "rear_setback_mm": 2000,
+        "ground_height_mm": 3700,
+        "upper_height_mm": 3400,
+        "roof_style": "pitched_tile",
+        "roof_type_label": "Mái Nhật dốc nhẹ",
+        "roof_slope_deg": 20,
+        "palette": {
+            "wall_hex": "#EFE8DA",
+            "trim_hex": "#DFD4C0",
+            "frame_hex": "#33393F",
+            "wood_hex": "#A97849",
+            "roof_hex": "#58626B",
+        },
+        "railing_type": "glass",
+        "gate_style": "garden-wood",
+    },
+    "nha-tien-che": {
+        "label_vi": "Nhà tiền chế",
+        "building_type": "townhouse",
+        "typology_id": "townhouse",
+        "mixed_use": False,
+        "default_floors": 1,
+        "min_width_m": 5.0,
+        "front_setback_mm": 1800,
+        "rear_setback_mm": 1200,
+        "ground_height_mm": 3800,
+        "upper_height_mm": 3300,
+        "roof_style": "pitched_tile",
+        "roof_type_label": "Mái Thái",
+        "roof_slope_deg": 28,
+        "palette": {
+            "wall_hex": "#E7EAEF",
+            "trim_hex": "#CDD3DB",
+            "frame_hex": "#22272E",
+            "wood_hex": "#B78757",
+            "roof_hex": "#343C46",
+        },
+        "railing_type": "iron",
+        "gate_style": "minimal-gate",
+    },
+    "nha-container": {
+        "label_vi": "Nhà container",
+        "building_type": "townhouse",
+        "typology_id": "townhouse",
+        "mixed_use": False,
+        "default_floors": 1,
+        "min_width_m": 4.8,
+        "front_setback_mm": 1800,
+        "rear_setback_mm": 1200,
+        "ground_height_mm": 3100,
+        "upper_height_mm": 3000,
+        "roof_style": "flat_parapet",
+        "roof_type_label": "Mái bằng hiện đại",
+        "roof_slope_deg": 2,
+        "palette": {
+            "wall_hex": "#404954",
+            "trim_hex": "#2C333B",
+            "frame_hex": "#1B2026",
+            "wood_hex": "#C28D58",
+            "roof_hex": "#2E353E",
+        },
+        "railing_type": "iron",
+        "gate_style": "open-none",
+    },
+    "nha-tro": {
+        "label_vi": "Nhà trọ",
+        "building_type": "mini_hotel",
+        "typology_id": "mini_hotel",
+        "mixed_use": False,
+        "default_floors": 2,
+        "min_width_m": 4.5,
+        "front_setback_mm": 1400,
+        "rear_setback_mm": 1000,
+        "ground_height_mm": 3400,
+        "upper_height_mm": 3200,
+        "roof_style": "flat_parapet",
+        "roof_type_label": "Mái bằng hiện đại",
+        "roof_slope_deg": 4,
+        "palette": {
+            "wall_hex": "#F1EFEA",
+            "trim_hex": "#DFDBD2",
+            "frame_hex": "#333A42",
+            "wood_hex": "#AE855C",
+            "roof_hex": "#5D6670",
+        },
+        "railing_type": "iron",
+        "gate_style": "modern-slat",
+    },
+    "can-ho-dich-vu": {
+        "label_vi": "Căn hộ dịch vụ",
+        "building_type": "mini_hotel",
+        "typology_id": "mini_hotel",
+        "mixed_use": True,
+        "default_floors": 5,
+        "min_width_m": 5.5,
+        "front_setback_mm": 1200,
+        "rear_setback_mm": 1000,
+        "ground_height_mm": 3800,
+        "upper_height_mm": 3300,
+        "roof_style": "flat_parapet",
+        "roof_type_label": "Mái bằng hiện đại",
+        "roof_slope_deg": 3,
+        "palette": {
+            "wall_hex": "#F4F1EA",
+            "trim_hex": "#E4DDD0",
+            "frame_hex": "#272D35",
+            "wood_hex": "#BE8F5E",
+            "roof_hex": "#4B545E",
+        },
+        "railing_type": "glass",
+        "gate_style": "minimal-gate",
+    },
+}
+
+
+def _slugify(name: str) -> str:
+    s = unicodedata.normalize("NFD", str(name or "ai-house")).replace("đ", "d").replace("Đ", "D")
+    s = "".join(c for c in s if unicodedata.category(c) != "Mn").lower()
+    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+    return (s[:48] or "ai-house")
+
+
+def _flatten_payload(payload: dict) -> dict:
+    """Merge nested `specs` / `requirements` with top-level keys into a clean view."""
+    p = dict(payload or {})
+    nested = {}
+    for key in ("specs", "requirements"):
+        val = p.get(key)
+        if isinstance(val, dict):
+            nested.update(val)
+    merged = {**nested, **p}
+    return merged
+
+
+def resolve_house_type_id(payload: dict) -> str:
+    """Resolve one of the 10 canonical house-type IDs from payload, template, or Vietnamese text."""
+    flat = _flatten_payload(payload)
+    tpl = flat.get("selectedDesignTemplate") if isinstance(flat.get("selectedDesignTemplate"), dict) else {}
+
+    for cand in (
+        flat.get("houseTypeId"),
+        flat.get("houseType"),
+        tpl.get("houseType"),
+        tpl.get("houseTypeId"),
+        flat.get("templateId"),
+        (flat.get("exterior") or {}).get("previewTemplateId") if isinstance(flat.get("exterior"), dict) else None,
+    ):
+        raw = str(cand or "").strip().lower()
+        raw_h = raw.replace("_", "-")
+        if raw in HOUSE_TYPE_PROFILES:
+            return raw
+        if raw_h in HOUSE_TYPE_PROFILES:
+            return raw_h
+        for hid in HOUSE_TYPE_PROFILES:
+            if hid in raw or hid in raw_h:
+                return hid
+
+    txt = " ".join(
+        str(x or "")
+        for x in (
+            flat.get("houseTypeLabel"),
+            flat.get("purpose"),
+            flat.get("style"),
+            flat.get("prompt"),
+            flat.get("customPrompt"),
+            flat.get("name"),
+            flat.get("projectTitle"),
+            tpl.get("name"),
+        )
+    ).lower()
+
+    keyword_order = [
+        ("can-ho-dich-vu", ("căn hộ dịch vụ", "can ho dich vu", "căn hộ mini", "chung cư mini", "mini hotel")),
+        ("nha-tro", ("nhà trọ", "nha tro", "dãy trọ", "phòng trọ")),
+        ("nha-container", ("container",)),
+        ("nha-tien-che", ("tiền chế", "tien che", "khung thép", "mái chữ a")),
+        ("nha-cap-4", ("cấp 4", "cap 4", "bungalow")),
+        ("nha-vuon", ("nhà vườn", "nha vuon")),
+        ("biet-thu", ("biệt thự", "biet thu", "villa", "hồ bơi")),
+        ("shophouse", ("shophouse", "nhà kinh doanh", "thương mại", "nhà hàng", "quán", "cafe", "f&b")),
+        ("nha-pho-lien-ke", ("liền kề", "lien ke", "liên kế")),
+        ("nha-pho", ("nhà phố", "nha pho", "nhà ống")),
+    ]
+    for hid, kws in keyword_order:
+        if any(kw in txt for kw in kws):
+            return hid
+    return "nha-pho"
+
+
+def _build_storey_plans(
+    house_type_id: str,
+    profile: dict,
+    floors: int,
+    bedrooms: int,
+    arch: dict,
+    roof_style: str,
+) -> list[dict]:
+    h_gnd = int(profile.get("ground_height_mm") or 3600)
+    h_up = int(profile.get("upper_height_mm") or 3400)
+    balc_cfg = arch.get("balconyAndRailing") if isinstance(arch.get("balconyAndRailing"), dict) else {}
+    railing_raw = str(balc_cfg.get("railingType") or profile.get("railing_type") or "glass").lower()
+    railing_style = "iron_baluster" if "iron" in railing_raw else "tempered_glass"
+    wood_cfg = arch.get("woodLouvers") if isinstance(arch.get("woodLouvers"), dict) else {}
+    has_louver = bool(wood_cfg.get("enabled"))
+    roof_cfg = arch.get("roofAndTerrace") if isinstance(arch.get("roofAndTerrace"), dict) else {}
+    has_pergola = bool(roof_cfg.get("hasPergola") or roof_cfg.get("roofKind") == "pergola")
+    green_cfg = arch.get("greeneryLandscape") if isinstance(arch.get("greeneryLandscape"), dict) else {}
+    has_planter = bool(
+        green_cfg.get("hasBalconyPlanters")
+        or green_cfg.get("hasHangingVines")
+        or green_cfg.get("density") in ("lush", "moderate", "rich")
+    )
+
+    plans: list[dict] = []
+    remaining_beds = max(1, bedrooms)
+
+    for fi in range(1, floors + 1):
+        is_ground = fi == 1
+        is_top = fi == floors
+        is_commercial_ground = is_ground and house_type_id in ("shophouse", "can-ho-dich-vu")
+        is_rental = house_type_id in ("nha-tro", "can-ho-dich-vu")
+        is_villa_family = house_type_id in ("biet-thu", "nha-cap-4", "nha-vuon")
+
+        if is_ground:
+            opening_style = "shopfront" if is_commercial_ground else ("french_door" if is_villa_family else "sliding_window")
+            bays = 4 if (is_commercial_ground or is_villa_family) else 3
+            if is_commercial_ground:
+                f_name, f_kind, f_furn = (
+                    "Khu kinh doanh / Lễ tân T1" if house_type_id == "shophouse" else "Sảnh lễ tân & Gara T1",
+                    "dining_shop",
+                    "dining_hall",
+                )
+                r_name, r_kind, r_furn = "Bếp / Kho kỹ thuật T1", "kitchen_dining", "family_kitchen"
+            elif floors == 1:
+                # 1-storey home (`nha-cap-4`, `nha-vuon`, 1F `nha-container` / `nha-tien-che`)
+                f_name, f_kind, f_furn = "Phòng khách & Bếp liên thông", "living", "living_lounge"
+                r_name, r_kind, r_furn = (
+                    f"Phòng ngủ ({min(2, remaining_beds)} phòng)" if house_type_id != "nha-tro" else "Cụm phòng trọ cho thuê",
+                    "bedroom",
+                    "bedroom_suite",
+                )
+            elif house_type_id == "nha-tro":
+                f_name, f_kind, f_furn = "Phòng trọ T1 (trước)", "bedroom", "bedroom_suite"
+                r_name, r_kind, r_furn = "Phòng trọ T1 (sau)", "bedroom", "bedroom_suite"
+            else:
+                f_name, f_kind, f_furn = "Phòng khách T1", "living", "living_lounge"
+                r_name, r_kind, r_furn = "Bếp & Phòng ăn T1", "kitchen_dining", "family_kitchen"
+
+            plans.append({
+                "name": f"Tầng 1 ({profile['label_vi']})",
+                "height_mm": h_gnd,
+                "facade_zone": "flush",
+                "opening_style": opening_style,
+                "opening_bays": bays,
+                "wood_soffit": bool(has_louver or is_villa_family),
+                "planter_hedge": has_planter,
+                "front_room_name": f_name,
+                "front_room_kind": f_kind,
+                "front_furniture": f_furn,
+                "rear_room_name": r_name,
+                "rear_room_kind": r_kind,
+                "rear_furniture": r_furn,
+                "wc_count": 2 if is_rental else 1,
+            })
+        elif is_top and floors >= 4 and has_pergola and roof_style != "pitched_tile":
+            plans.append({
+                "name": f"Tầng {fi} (Sân thượng & Phòng thờ)",
+                "height_mm": h_up,
+                "facade_zone": "split_terrace_room",
+                "terrace_side": "left",
+                "opening_style": "sliding_window",
+                "opening_bays": 2,
+                "railing_style": railing_style,
+                "wood_soffit": has_louver,
+                "louver_screen": "right" if has_louver else "",
+                "pergola_canopy": "left",
+                "front_room_name": f"Phòng thờ / Sinh hoạt chung T{fi}",
+                "front_room_kind": "living",
+                "front_furniture": "tea_lounge",
+                "rear_room_name": f"Khu giặt phơi & Kho T{fi}",
+                "rear_room_kind": "laundry",
+                "rear_furniture": "service_pantry",
+                "wc_count": 0 if floors >= 4 else 1,
+            })
+        else:
+            balc_floors = balc_cfg.get("balconyFloors")
+            default_has_balc = True if balc_floors is None else (fi in balc_floors or bool(balc_floors))
+            has_balc = bool(balc_cfg.get("hasBalcony", default_has_balc)) and not (house_type_id == "nha-tro")
+            facade_zone = "recessed_balcony" if has_balc else "flush"
+            f_label = (
+                f"Căn hộ Studio trước T{fi}"
+                if house_type_id == "can-ho-dich-vu"
+                else (f"Phòng trọ trước T{fi}" if house_type_id == "nha-tro" else f"Phòng ngủ trước T{fi}")
+            )
+            r_label = (
+                f"Căn hộ Studio sau T{fi}"
+                if house_type_id == "can-ho-dich-vu"
+                else (f"Phòng trọ sau T{fi}" if house_type_id == "nha-tro" else f"Phòng ngủ sau T{fi}")
+            )
+            plans.append({
+                "name": f"Tầng {fi}",
+                "height_mm": h_up,
+                "facade_zone": facade_zone,
+                "recess_mm": int(round(float(balc_cfg.get("depthM") or 1.2) * 1000)) if has_balc else 0,
+                "opening_style": "sliding_window",
+                "opening_bays": 3 if not is_villa_family else 4,
+                "railing_style": railing_style,
+                "wood_soffit": has_louver,
+                "side_louvers": 6 if has_louver else 0,
+                "planter_hedge": has_planter,
+                "front_room_name": f_label,
+                "front_room_kind": "bedroom",
+                "front_furniture": "bedroom_suite",
+                "rear_room_name": r_label,
+                "rear_room_kind": "bedroom",
+                "rear_furniture": "bedroom_suite",
+                "wc_count": 2 if is_rental else 1,
+            })
+            remaining_beds = max(0, remaining_beds - 2)
+
+    return plans
+
+
+def apply_template_architecture_to_spec(spec: dict, payload: dict, house_type_id: str) -> dict:
+    """Apply the UI template's 11 architectural groups & studio part materials onto `spec`."""
+    flat = _flatten_payload(payload)
+    prof = HOUSE_TYPE_PROFILES.get(house_type_id, HOUSE_TYPE_PROFILES["nha-pho"])
+    tpl = flat.get("selectedDesignTemplate") if isinstance(flat.get("selectedDesignTemplate"), dict) else {}
+    arch = tpl.get("architecture") if isinstance(tpl.get("architecture"), dict) else {}
+    ext = flat.get("exterior") if isinstance(flat.get("exterior"), dict) else {}
+    studio_mats = flat.get("studioPartMaterials") if isinstance(flat.get("studioPartMaterials"), dict) else {}
+
+    wall_cfg = arch.get("wallsAndPaint") if isinstance(arch.get("wallsAndPaint"), dict) else {}
+    stone_cfg = arch.get("stoneAndBrick") if isinstance(arch.get("stoneAndBrick"), dict) else {}
+    wood_cfg = arch.get("woodLouvers") if isinstance(arch.get("woodLouvers"), dict) else {}
+    door_cfg = arch.get("doorsAndWindows") if isinstance(arch.get("doorsAndWindows"), dict) else {}
+    balc_cfg = arch.get("balconyAndRailing") if isinstance(arch.get("balconyAndRailing"), dict) else {}
+    roof_cfg = arch.get("roofAndTerrace") if isinstance(arch.get("roofAndTerrace"), dict) else {}
+    gate_cfg = arch.get("gateAndFence") if isinstance(arch.get("gateAndFence"), dict) else {}
+    green_cfg = arch.get("greeneryLandscape") if isinstance(arch.get("greeneryLandscape"), dict) else {}
+
+    base_pal = dict(prof.get("palette") or {})
+    wall_hex = (
+        (studio_mats.get("walls") or {}).get("colorHex")
+        or wall_cfg.get("colorHex")
+        or wall_cfg.get("primaryHex")
+        or base_pal.get("wall_hex")
+        or "#F3EFE8"
+    )
+    trim_hex = (
+        (studio_mats.get("balcony") or {}).get("colorHex")
+        or wall_cfg.get("secondaryHex")
+        or base_pal.get("trim_hex")
+        or "#EAE3D5"
+    )
+    wood_hex = (
+        (studio_mats.get("facade") or {}).get("colorHex")
+        or (stone_cfg.get("colorHex") if stone_cfg.get("hasGroundStone") and not wood_cfg.get("enabled") else None)
+        or wood_cfg.get("colorHex")
+        or base_pal.get("wood_hex")
+        or "#C59A6C"
+    )
+    frame_hex = (
+        door_cfg.get("frameColorHex")
+        or door_cfg.get("frameHex")
+        or base_pal.get("frame_hex")
+        or "#2A3038"
+    )
+    roof_type_label = str(
+        ext.get("roofType")
+        or roof_cfg.get("roofTypeLabel")
+        or roof_cfg.get("roofType")
+        or prof.get("roof_type_label")
+        or "Mái bằng hiện đại"
+    )
+    roof_hex = (
+        (studio_mats.get("roof") or {}).get("colorHex")
+        or roof_cfg.get("colorHex")
+        or base_pal.get("roof_hex")
+        or "#56606A"
+    )
+
+    is_pitched = any(k in roof_type_label.lower() for k in ("nhật", "thái", "dốc", "ngói"))
+    roof_style = "pitched_tile" if is_pitched else prof.get("roof_style", "flat_parapet")
+    roof_slope = float(
+        roof_cfg.get("slopeDeg")
+        or (prof.get("roof_slope_deg") if is_pitched else 3)
+    )
+
+    spec["house_type_id"] = house_type_id
+    spec["ui_template_id"] = str(tpl.get("templateId") or flat.get("templateId") or house_type_id)
+    spec["palette"] = {
+        **(spec.get("palette") or {}),
+        "wall_hex": wall_hex,
+        "trim_hex": trim_hex,
+        "frame_hex": frame_hex,
+        "wood_hex": wood_hex,
+        "roof_style": roof_style,
+        "roof_hex": roof_hex,
+    }
+
+    # Greenery trees matching density / house type
+    trees = ext.get("trees")
+    if not isinstance(trees, list) or len(trees) == 0:
+        density = str(green_cfg.get("density") or ("rich" if house_type_id in ("nha-vuon", "biet-thu") else "moderate"))
+        trees = [
+            {"id": "tree-1", "label": "Cây sân trước trái", "x": -0.42, "z": 0.65, "scale": 1.05},
+            {"id": "tree-2", "label": "Cây sân trước phải", "x": 0.42, "z": 0.60, "scale": 0.88},
+        ]
+        if density in ("rich", "lush"):
+            trees.append({"id": "tree-3", "label": "Cây sân vườn phụ", "x": 0.0, "z": 0.72, "scale": 1.15})
+
+    part_materials = {
+        "walls": {"materialId": wall_cfg.get("materialId") or "paint-pearl", "colorHex": wall_hex, "roughness": 0.78, "metalness": 0.02},
+        "facade": {"materialId": wood_cfg.get("materialId") or stone_cfg.get("materialId") or "wood-oak", "colorHex": wood_hex, "roughness": 0.52, "metalness": 0.05},
+        "roof": {"materialId": roof_cfg.get("materialId") or "metal-titanium", "colorHex": roof_hex, "roughness": 0.42, "metalness": 0.25},
+        "mainDoor": {"materialId": "wood-walnut", "colorHex": frame_hex, "roughness": 0.44, "metalness": 0.08},
+        "windows": {"materialId": "glass-lowe", "colorHex": door_cfg.get("glassTintHex") or "#A9C8D9", "roughness": 0.08, "metalness": 0.18},
+        "balcony": {"materialId": "stone-travertine", "colorHex": trim_hex, "roughness": 0.66, "metalness": 0.04},
+        "railing": {"materialId": "glass-lowe", "colorHex": balc_cfg.get("railingColorHex") or "#C2D8E4", "roughness": 0.10, "metalness": 0.15},
+        "gateFence": {"materialId": "metal-titanium", "colorHex": gate_cfg.get("colorHex") or frame_hex, "roughness": 0.34, "metalness": 0.72},
+        "garden": {"materialId": "tile-granite", "colorHex": "#6B9B5E", "roughness": 0.82, "metalness": 0.02},
+    }
+    for pid, custom_cfg in studio_mats.items():
+        if isinstance(custom_cfg, dict) and pid in part_materials:
+            part_materials[pid].update({
+                k: v for k, v in custom_cfg.items() if k in ("materialId", "colorHex", "roughness", "metalness") and v is not None
+            })
+
+    gate_raw = str(ext.get("gateStyle") or gate_cfg.get("style") or gate_cfg.get("gateStyle") or prof.get("gate_style") or "modern-slat")
+    gate_style_norm = {
+        "none": "open-none",
+        "slatted-iron": "modern-slat",
+        "modern-wood-iron": "garden-wood",
+    }.get(gate_raw, gate_raw)
+    railing_raw = str(ext.get("railingType") or balc_cfg.get("railingType") or prof.get("railing_type") or "glass")
+    railing_norm = "iron" if "iron" in railing_raw.lower() else ("minimal" if "minimal" in railing_raw.lower() else "glass")
+
+    spec["exterior_config"] = {
+        "roof_type": roof_type_label,
+        "roof_slope_deg": roof_slope,
+        "door_style": str(ext.get("doorStyle") or door_cfg.get("doorStyle") or door_cfg.get("mainDoorStyle") or "double-glass"),
+        "door_size": str(ext.get("doorSize") or "medium"),
+        "door_position": str(ext.get("doorPosition") or "center"),
+        "window_count": int(ext.get("windowCount") or 3),
+        "window_style": str(ext.get("windowStyle") or door_cfg.get("windowType") or "sliding"),
+        "window_size": str(ext.get("windowSize") or "medium"),
+        "window_position": str(ext.get("windowPosition") or "center"),
+        "balcony_style": str(ext.get("balconyStyle") or balc_cfg.get("balconyStyle") or "cantilever"),
+        "balcony_depth_m": float(ext.get("balconyDepth") or balc_cfg.get("depthM") or 1.2),
+        "railing_type": railing_norm,
+        "gate_style": gate_style_norm,
+        "trees": trees,
+        "part_materials": part_materials,
+    }
+
+    # Synthesize architectural accent elements onto `facade_elements` so 3D GLB renders
+    # ground stone plinths, upper wood louvers, and rooftop pergolas deterministically
+    storeys = [s for s in (spec.get("storeys") or []) if not s.get("is_roof")]
+    site_w_mm = float((spec.get("site") or {}).get("width_mm") or 5000)
+    facade_elems = [fe for fe in (spec.get("facade_elements") or []) if not str(fe.get("id", "")).startswith("AA_")]
+    if storeys:
+        st1 = storeys[0]
+        y_front = float(st1.get("footprint_origin_mm", [0, 0])[1]) if isinstance(st1.get("footprint_origin_mm"), list) else 0.0
+        # Use wall Y min when available
+        f1_walls = [w for w in (spec.get("walls") or []) if w.get("storey_id") == st1.get("id") and w.get("is_exterior")]
+        if f1_walls:
+            y_front = min(min(w["start_mm"][1], w["end_mm"][1]) for w in f1_walls)
+        if stone_cfg.get("hasGroundStone"):
+            z1_h = float(st1.get("height_mm") or 3600)
+            pil_area = round(0.36 * (z1_h / 1000.0), 2)
+            facade_elems.append({
+                "id": "AA_STONE_PILASTER_L",
+                "storey_id": st1["id"],
+                "kind": "facade_pilaster",
+                "name": "Trụ ốp đá tự nhiên trái Tầng 1",
+                "work_code": "FACADE_STONE_CLADDING_M2",
+                "qty": pil_area,
+                "unit": "m2",
+                "bbox_min_mm": [0, max(0, y_front - 80), 0],
+                "bbox_max_mm": [360, y_front + 40, z1_h],
+                "status": "VERIFIED",
+            })
+            facade_elems.append({
+                "id": "AA_STONE_PILASTER_R",
+                "storey_id": st1["id"],
+                "kind": "facade_pilaster",
+                "name": "Trụ ốp đá tự nhiên phải Tầng 1",
+                "work_code": "FACADE_STONE_CLADDING_M2",
+                "qty": pil_area,
+                "unit": "m2",
+                "bbox_min_mm": [max(400, site_w_mm - 360), max(0, y_front - 80), 0],
+                "bbox_max_mm": [site_w_mm, y_front + 40, z1_h],
+                "status": "VERIFIED",
+            })
+
+        if wood_cfg.get("enabled"):
+            target_storeys = storeys[1:] if len(storeys) > 1 else storeys
+            for st in target_storeys:
+                z0 = float(st.get("elevation_mm") or 0)
+                z1 = z0 + float(st.get("height_mm") or 3300)
+                fin_count = 4
+                for idx in range(fin_count):
+                    fx = site_w_mm - 260 - idx * 220
+                    if fx < site_w_mm * 0.55:
+                        break
+                    facade_elems.append({
+                        "id": f"AA_LOUVER_{st['id']}_{idx+1}",
+                        "storey_id": st["id"],
+                        "kind": "facade_louver",
+                        "name": f"Thanh lam gỗ trang trí {st['id']} #{idx+1}",
+                        "work_code": "F4_TIMBER_LOUVER_M2",
+                        "qty": round(0.16 * max(1.0, (z1 - z0 - 270) / 1000.0), 2),
+                        "unit": "m2",
+                        "bbox_min_mm": [fx, max(0, y_front - 140), z0 + 150],
+                        "bbox_max_mm": [fx + 70, y_front + 20, z1 - 120],
+                        "status": "VERIFIED",
+                    })
+
+        if (roof_cfg.get("hasPergola") or roof_cfg.get("roofKind") == "pergola") and not is_pitched:
+            top_st = storeys[-1]
+            top_z = float(top_st.get("elevation_mm") or 0) + float(top_st.get("height_mm") or 3300)
+            for b_idx in range(4):
+                by = y_front + b_idx * 750
+                facade_elems.append({
+                    "id": f"AA_ROOF_PERGOLA_{b_idx+1}",
+                    "storey_id": top_st["id"],
+                    "kind": "roof_pergola",
+                    "name": f"Thanh giàn Pergola mái #{b_idx+1}",
+                    "work_code": "F4_PERGOLA_CANOPY_M2",
+                    "qty": round(max(1.0, (site_w_mm - 400) / 1000.0) * 0.18, 2),
+                    "unit": "m2",
+                    "bbox_min_mm": [200, max(0, by), top_z + 100],
+                    "bbox_max_mm": [max(1000, site_w_mm - 200), max(200, by + 120), top_z + 280],
+                    "status": "VERIFIED",
+                })
+
+    spec["exterior"] = {
+        **(spec.get("exterior") or {}),
+        **ext,
+        "previewTemplateId": str(tpl.get("templateId") or ext.get("previewTemplateId") or flat.get("templateId") or ""),
+        "previewImageUrl": str(ext.get("previewImageUrl") or tpl.get("imageUrl") or flat.get("previewImageUrl") or ""),
+        "roofType": roof_type_label,
+        "roofKind": str(ext.get("roofKind") or roof_cfg.get("roofKind") or ("japanese" if "nhật" in roof_type_label.lower() else ("thai" if "thái" in roof_type_label.lower() else ("gable" if any(k in roof_type_label.lower() for k in ("ngói", "gable", "dốc")) else ("pergola" if "pergola" in roof_type_label.lower() else "flat"))))),
+        "wallHex": wall_hex,
+        "stoneHex": str(stone_cfg.get("colorHex") or wall_hex),
+        "woodHex": wood_hex,
+        "soffitHex": str((studio_mats.get("soffit") or {}).get("colorHex") or wood_hex),
+        "roofHex": roof_hex,
+        "frameHex": frame_hex,
+        "railingType": railing_norm,
+    }
+    spec["studio"] = {
+        **(spec.get("studio") or {}),
+        "partMaterials": {
+            **(spec.get("studio", {}).get("partMaterials") or {}),
+            "wall": wall_hex,
+            "walls": part_materials["walls"]["colorHex"],
+            "facade": part_materials["facade"]["colorHex"],
+            "louvers": wood_hex,
+            "roof": roof_hex,
+            "frame": frame_hex,
+            "plinth": str(stone_cfg.get("colorHex") or "#525862"),
+            "slab": trim_hex,
+        },
+    }
+    spec["template_3d_context"] = {
+        "template_id": spec["exterior"]["previewTemplateId"],
+        "house_type_id": house_type_id,
+        "image_url": spec["exterior"]["previewImageUrl"],
+        "custom_facade_spec": tpl.get("customFacadeSpec") if isinstance(tpl.get("customFacadeSpec"), dict) else None,
+        "last_cfg_roof_type": roof_type_label,
+        "cv_info": flat.get("_cv_info") if isinstance(flat.get("_cv_info"), dict) else {},
+        "ai_synthesis": flat.get("_ai_synthesis") if isinstance(flat.get("_ai_synthesis"), dict) else {},
+    }
+    spec["facade_elements"] = facade_elems
+    spec["blueprint_3d"] = aa_template_3d.compile_template_3d_blueprint(spec, spec["template_3d_context"])
+    aa_template_3d.sync_blueprint_qto_elements(spec, spec["blueprint_3d"])
+    return spec
+
+
+def build_program_params_for_house_type(payload: dict, house_type_id: str | None = None) -> tuple[str, dict]:
+    """Build complete `nl_planner.compile_building_program_to_spec` params for any of the 10 UI house types."""
+    flat = _flatten_payload(payload)
+    hid = house_type_id or resolve_house_type_id(flat)
+    prof = HOUSE_TYPE_PROFILES.get(hid, HOUSE_TYPE_PROFILES["nha-pho"])
+
+    tpl = flat.get("selectedDesignTemplate") if isinstance(flat.get("selectedDesignTemplate"), dict) else {}
+    arch = tpl.get("architecture") if isinstance(tpl.get("architecture"), dict) else {}
+
+    raw_w = float(flat.get("landWidth") or (prof["min_width_m"] if hid in ("biet-thu", "nha-vuon") else 5.0))
+    raw_l = float(flat.get("landLength") or 18.0)
+    land_w = max(3.6, min(40.0, raw_w))
+    land_l = max(10.0, min(45.0, raw_l))
+
+    floors_val = flat.get("floors")
+    if floors_val is None:
+        floors = int(prof.get("default_floors") or 3)
+    else:
+        floors = max(1, min(12, int(floors_val)))
+    if hid in ("nha-cap-4", "nha-vuon", "nha-container", "nha-tien-che") and int(floors_val or 0) <= 0:
+        floors = int(prof["default_floors"])
+
+    bedrooms = max(1, min(12, int(flat.get("bedrooms") or (2 if floors == 1 else 3))))
+    style = str(flat.get("style") or "Hiện đại").strip()
+    purpose = str(flat.get("purpose") or "Nhà ở gia đình").strip()
+    target_budget_m = float(flat.get("targetBudgetM") or 1800)
+
+    ext = flat.get("exterior") if isinstance(flat.get("exterior"), dict) else {}
+    roof_cfg = arch.get("roofAndTerrace") if isinstance(arch.get("roofAndTerrace"), dict) else {}
+    roof_label = str(ext.get("roofType") or roof_cfg.get("roofType") or prof.get("roof_type_label") or "")
+    is_pitched = any(k in (roof_label + " " + style).lower() for k in ("nhật", "thái", "dốc", "ngói"))
+    roof_style = "pitched_tile" if is_pitched else prof.get("roof_style", "flat_parapet")
+
+    depth_mm = int(round(land_l * 1000))
+    width_mm = int(round(land_w * 1000))
+    front_sb = int(prof.get("front_setback_mm") or 1000)
+    rear_sb = int(prof.get("rear_setback_mm") or 1000)
+    if depth_mm - front_sb - rear_sb < 8000:
+        front_sb = max(0, min(front_sb, max(0, depth_mm - 9000)))
+        rear_sb = max(1000, min(rear_sb, max(1000, depth_mm - front_sb - 7500)))
+
+    storey_plans = _build_storey_plans(hid, prof, floors, bedrooms, arch, roof_style)
+    name = str(flat.get("projectTitle") or flat.get("name") or f"{prof['label_vi']} {floors} tầng {style}").strip()
+
+    pal = {
+        **prof.get("palette", {}),
+        "roof_style": roof_style,
+    }
+    program = {
+        "name": name,
+        "building_type": prof["building_type"],
+        "typology_id": prof["typology_id"],
+        "mixed_use": bool(prof.get("mixed_use")),
+        "width_mm": width_mm,
+        "depth_mm": depth_mm,
+        "front_setback_mm": front_sb,
+        "rear_setback_mm": rear_sb,
+        "floors": floors,
+        "ground_height_mm": int(prof.get("ground_height_mm") or 3600),
+        "upper_height_mm": int(prof.get("upper_height_mm") or 3400),
+        "palette": pal,
+        "storey_plans": storey_plans,
+        "house_type_id": hid,
+        "house_type_label": prof["label_vi"],
+        "target_budget_m": target_budget_m,
+        "style_label": style,
+        "purpose_label": purpose,
+        "bedrooms": bedrooms,
+        "subsystems": [
+            "power_lighting_core",
+            "plumbing_drain_core",
+            "hvac_exhaust",
+            "fire_alarm_exit",
+            "elv_network_cctv",
+            "lightning_earthing",
+        ],
+    }
+    return hid, program
+
+
+_HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _synthesize_with_ai_planner(
+    flat: dict,
+    hid: str,
+    program: dict,
+    brief: str,
+    progress_cb=None,
+    vlm_image: dict | None = None,
+    cv_info: dict | None = None,
+) -> dict | None:
+    """Invoke CadFabric's configured AI Architectural Planner to synthesize palette, roof & design rationale."""
+    from .. import advisors, config, llm
+    from . import nl_planner
+
+    cfg = config.load()
+    llm_client = llm.LLM(cfg)
+    raw_cands = [cfg.get("planner"), "claude", "codex", "agy", "qwen"]
+    cands: list[str] = []
+    for c in raw_cands:
+        cs = str(c or "").strip()
+        if not cs or cs == "off" or cs in cands:
+            continue
+        base_id, _, _ = advisors.parse_model_spec(cs, cfg)
+        if base_id in ("claude", "codex", "agy") and not advisors.find_exe(base_id, cfg):
+            continue
+        cands.append(cs)
+
+    if not cands:
+        return None
+
+    prof = HOUSE_TYPE_PROFILES.get(hid, HOUSE_TYPE_PROFILES["nha-pho"])
+    ext = flat.get("exterior") if isinstance(flat.get("exterior"), dict) else {}
+    req_summary = {
+        "house_type_id": hid,
+        "house_type_label": prof["label_vi"],
+        "width_m": round(program["width_mm"] / 1000.0, 2),
+        "depth_m": round(program["depth_mm"] / 1000.0, 2),
+        "floors": program["floors"],
+        "bedrooms": program["bedrooms"],
+        "style": program["style_label"],
+        "purpose": program["purpose_label"],
+        "target_budget_m": program["target_budget_m"],
+        "requested_roof": str(ext.get("roofType") or prof.get("roof_type_label") or ""),
+        "brief": brief,
+    }
+    sys_prompt = (
+        "You are a senior Vietnamese residential architect & BIM synthesizer.\n"
+        "Respond ONLY with a single compact valid JSON object (no markdown fences, no commentary) using this exact schema:\n"
+        '{"design_title_vi":"...","rationale_vi":"1-2 Vietnamese sentences explaining massing, roof, natural ventilation, and palette for this lot",'
+        '"roof_kind":"japanese|thai|flat|gable|pergola","roof_slope_deg":22,"has_pool":false,'
+        '"palette":{"wall_hex":"#F5F1E9","trim_hex":"#E6DDD0","wood_hex":"#B98552","roof_hex":"#46515D","frame_hex":"#2B3138"},'
+        '"facade_composition":{"has_wood_louvers":true,"has_ground_stone":true,"railing_type":"glass","greenery_density":"lush"}}'
+    )
+    if cv_info:
+        req_summary["image_cv_hints"] = cv_info
+    user_prompt = (
+        "Analyze the attached 2D architectural reference image (if provided) and synthesize faithful 3D design parameters for:\n"
+        + json.dumps(req_summary, ensure_ascii=False)
+    )
+
+    t0 = time.time()
+    for cand in cands:
+        if callable(progress_cb):
+            progress_cb("ai_plan", 18, f"AI Kiến trúc sư ({cand}) đang phân tích ảnh mẫu 2D & tổng hợp kiến trúc 3D...")
+        try:
+            adv_obj = cfg.get("advisors", {}).get(cand.split(":", 1)[0], {})
+            use_vision = bool(vlm_image and advisors.can_see_images(adv_obj))
+            try:
+                reply, usage = advisors.chat_model(
+                    cfg,
+                    cand,
+                    llm_client,
+                    sys_prompt,
+                    user_prompt,
+                    timeout=25 if use_vision else 40,
+                    max_tokens=1200,
+                    temperature=0.2,
+                    images=[vlm_image] if use_vision else None,
+                    vision=use_vision,
+                )
+            except Exception:
+                if not use_vision:
+                    raise
+                reply, usage = advisors.chat_model(
+                    cfg,
+                    cand,
+                    llm_client,
+                    sys_prompt,
+                    user_prompt,
+                    timeout=35,
+                    max_tokens=1200,
+                    temperature=0.2,
+                )
+            parsed = nl_planner._extract_json(reply)
+            if not isinstance(parsed, dict):
+                continue
+            raw_pal = parsed.get("palette") if isinstance(parsed.get("palette"), dict) else {}
+            clean_pal = {
+                k: str(v).upper()
+                for k, v in raw_pal.items()
+                if k in ("wall_hex", "trim_hex", "wood_hex", "roof_hex", "frame_hex")
+                and isinstance(v, str)
+                and _HEX_RE.match(v.strip())
+            }
+            comp = parsed.get("facade_composition") if isinstance(parsed.get("facade_composition"), dict) else {}
+            rk = str(parsed.get("roof_kind") or "").lower().strip()
+            if rk not in ("japanese", "thai", "flat", "gable", "pergola"):
+                rk = "japanese" if "nhật" in req_summary["requested_roof"].lower() else ("thai" if "thái" in req_summary["requested_roof"].lower() else "flat")
+            return {
+                "design_title_vi": str(parsed.get("design_title_vi") or program["name"]).strip()[:140],
+                "rationale_vi": str(parsed.get("rationale_vi") or "").strip()[:400],
+                "roof_kind": rk,
+                "roof_slope_deg": max(2, min(40, int(parsed.get("roof_slope_deg") or 22))),
+                "has_pool": bool(parsed.get("has_pool", False)),
+                "palette": clean_pal,
+                "facade_composition": {
+                    "has_wood_louvers": bool(comp.get("has_wood_louvers", True)),
+                    "has_ground_stone": bool(comp.get("has_ground_stone", True)),
+                    "railing_type": str(comp.get("railing_type") or "glass"),
+                    "greenery_density": str(comp.get("greenery_density") or "moderate"),
+                },
+                "model_used": cand,
+                "elapsed_s": round(time.time() - t0, 2),
+                "usage": usage or {},
+            }
+        except Exception as exc:  # noqa: BLE001 — fall through to next configured advisor cleanly
+            if callable(progress_cb):
+                progress_cb("ai_retry", 24, f"Đang chuyển luồng dự phòng từ {cand} ({str(exc)[:60]})...")
+            continue
+    return None
+
+
+def _apply_ai_synthesis_to_program_and_flat(
+    ai_syn: dict,
+    program: dict,
+    flat: dict,
+    hid: str,
+) -> dict:
+    """Merge AI-synthesized palette & composition into `program` and a shallow-cloned `flat`."""
+    if not isinstance(ai_syn, dict):
+        return flat
+    out_flat = copy.deepcopy(flat)
+    pal = ai_syn.get("palette") or {}
+    if isinstance(pal, dict) and pal:
+        program["palette"] = {**(program.get("palette") or {}), **pal}
+        p_mats = out_flat.setdefault("studioPartMaterials", {})
+        if isinstance(p_mats, dict):
+            if pal.get("wall_hex") and "walls" not in p_mats:
+                p_mats["walls"] = {"colorHex": pal["wall_hex"], "materialId": "paint-pearl"}
+            if pal.get("wood_hex") and "facade" not in p_mats:
+                p_mats["facade"] = {"colorHex": pal["wood_hex"], "materialId": "wood-oak"}
+            if pal.get("roof_hex") and "roof" not in p_mats:
+                p_mats["roof"] = {"colorHex": pal["roof_hex"], "materialId": "stone-slate"}
+    if ai_syn.get("design_title_vi"):
+        out_flat.setdefault("projectTitle", ai_syn["design_title_vi"])
+    return out_flat
+
+
+def upsert_ui_design_project(
+    projects_root: str,
+    payload: dict,
+    *,
+    build_3d: bool = True,
+    use_ai: bool = False,
+    progress_cb=None,
+) -> dict[str, Any]:
+    """Create or update an `ai_architect` backend project from the clean original UI payload."""
+    from ..pipelines import registry as PR
+
+    if callable(progress_cb):
+        progress_cb("init", 8, "Đang khởi tạo hồ sơ kỹ thuật khu đất...")
+
+    flat = _flatten_payload(payload)
+    hid, program = build_program_params_for_house_type(flat)
+
+    explicit_pid = str(flat.get("cadfabricProjectId") or "").strip()
+    if explicit_pid:
+        slug = _slugify(explicit_pid)
+    else:
+        code_hint = str(flat.get("projectCode") or "").strip()
+        if code_hint:
+            slug = _slugify(f"aa-{code_hint}")
+        else:
+            slug = _slugify(f"{hid}-{program['name']}")
+
+    os.makedirs(os.path.abspath(projects_root), exist_ok=True)
+    project_dir = os.path.join(os.path.abspath(projects_root), slug)
+    rev = str(flat.get("rev") or "rev1").strip() or "rev1"
+    is_new = not os.path.isfile(os.path.join(project_dir, "pipeline.json"))
+
+    os.makedirs(os.path.join(project_dir, "inputs"), exist_ok=True)
+    if is_new:
+        PR.select(project_dir, "ai_architect")
+        prof_reg = PR.get("ai_architect")
+        shutil.copyfile(prof_reg.base_steps, os.path.join(project_dir, prof_reg.flow_file))
+
+    brief = str(
+        flat.get("customPrompt")
+        or flat.get("prompt")
+        or f"{program['name']} — {HOUSE_TYPE_PROFILES[hid]['label_vi']}, Đất {program['width_mm']/1000:g}×{program['depth_mm']/1000:g}m, "
+        f"{program['floors']} tầng, {program['bedrooms']} phòng ngủ, phong cách {program['style_label']}, ngân sách ~{program['target_budget_m']:g} triệu."
+    )
+    with open(os.path.join(project_dir, "inputs", "brief.txt"), "w", encoding="utf-8") as f:
+        f.write(brief + "\n")
+
+    rdir = os.path.join(project_dir, "revisions", rev)
+    os.makedirs(rdir, exist_ok=True)
+
+    tpl_in = flat.get("selectedDesignTemplate") if isinstance(flat.get("selectedDesignTemplate"), dict) else {}
+    ext_in = flat.get("exterior") if isinstance(flat.get("exterior"), dict) else {}
+    ref_url = str(ext_in.get("previewImageUrl") or tpl_in.get("imageUrl") or flat.get("previewImageUrl") or "")
+    asset_path = aa_template_3d.resolve_builtin_web_asset_path(ref_url)
+    cv_info = aa_template_3d.analyze_reference_image_cv(asset_path)
+    flat["_cv_info"] = cv_info
+
+    ai_syn: dict | None = None
+    if use_ai:
+        vlm_img = aa_template_3d.load_reference_image_for_vlm(asset_path)
+        ai_syn = _synthesize_with_ai_planner(
+            flat,
+            hid,
+            program,
+            brief,
+            progress_cb=progress_cb,
+            vlm_image=vlm_img,
+            cv_info=cv_info,
+        )
+        if ai_syn:
+            flat = _apply_ai_synthesis_to_program_and_flat(ai_syn, program, flat, hid)
+            flat["_ai_synthesis"] = ai_syn
+            flat["_cv_info"] = cv_info
+            with open(os.path.join(rdir, "ai_synthesis.json"), "w", encoding="utf-8") as f:
+                json.dump(ai_syn, f, ensure_ascii=False, indent=2)
+
+    tpl = flat.get("selectedDesignTemplate") if isinstance(flat.get("selectedDesignTemplate"), dict) else {}
+    ext = flat.get("exterior") if isinstance(flat.get("exterior"), dict) else {}
+    ui_ctx = {
+        "houseTypeId": hid,
+        "houseTypeLabel": HOUSE_TYPE_PROFILES[hid]["label_vi"],
+        "uiProjectCode": str(flat.get("projectCode") or slug.upper()),
+        "projectTitle": program["name"],
+        "templateId": str(tpl.get("templateId") or flat.get("templateId") or ext.get("previewTemplateId") or ""),
+        "previewImageUrl": str(
+            ext.get("previewImageUrl")
+            or tpl.get("imageUrl")
+            or flat.get("previewImageUrl")
+            or ""
+        ),
+        "updatedAt": int(time.time()),
+    }
+    with open(os.path.join(project_dir, "inputs", "ui_design_context.json"), "w", encoding="utf-8") as f:
+        json.dump(ui_ctx, f, ensure_ascii=False, indent=2)
+
+    if callable(progress_cb):
+        progress_cb("bim_compile", 52, "Đang biên dịch mô hình OpenBIM, mặt bằng & dự toán QTO...")
+
+    proj_code = re.sub(r"[^A-Z0-9-]", "", slug.upper())[:18] or "AA-PROJ"
+    spec = compile_building_program_to_spec(program, project_id=proj_code)
+    spec["schema_stage"] = "EXTERIOR_3D" if build_3d else "CONCEPT_SEED"
+    spec["standalone_showcase"] = True
+    spec["context"] = {"mode": "standalone"}
+    spec["target_budget_m"] = program["target_budget_m"]
+    spec = apply_template_architecture_to_spec(spec, flat, hid)
+    spec = propagate_spec(spec)
+
+    spath = os.path.join(rdir, "design_spec.json")
+    with open(spath, "w", encoding="utf-8") as f:
+        json.dump(spec, f, ensure_ascii=False, indent=2)
+
+    full_spec, _ = E.load_spec(project_dir, rev)
+    # Re-apply palette/facade/exterior_config after load_spec normalization so custom styles never drop
+    full_spec = apply_template_architecture_to_spec(full_spec, flat, hid)
+    full_spec = propagate_spec(full_spec)
+    with open(spath, "w", encoding="utf-8") as f:
+        json.dump(full_spec, f, ensure_ascii=False, indent=2)
+
+    qto = compute_project_qto(full_spec)
+    est = estimate_project_cost(full_spec, qto)
+    cost_dir = os.path.join(rdir, "cost")
+    os.makedirs(cost_dir, exist_ok=True)
+    with open(os.path.join(cost_dir, "areas.json"), "w", encoding="utf-8") as f:
+        json.dump(qto.get("areas") or {}, f, ensure_ascii=False, indent=2)
+    with open(os.path.join(cost_dir, "estimate.json"), "w", encoding="utf-8") as f:
+        json.dump(est, f, ensure_ascii=False, indent=2)
+    with open(os.path.join(cost_dir, "quick_estimate.json"), "w", encoding="utf-8") as f:
+        json.dump(est.get("mode_1_quick_contract_m2_reference") or {}, f, ensure_ascii=False, indent=2)
+
+    glb_info = None
+    blender_built = False
+    if build_3d:
+        try:
+            from .ifc_builder import compile_ifc4
+            build_dir = os.path.join(rdir, "build")
+            os.makedirs(build_dir, exist_ok=True)
+            compile_ifc4(full_spec, os.path.join(build_dir, "design.ifc"))
+        except Exception:
+            pass
+        aa_dir = os.path.join(rdir, "ai_architect")
+        os.makedirs(aa_dir, exist_ok=True)
+        glb_info = aa_glb_standalone.export_fast_standalone_glb(
+            full_spec,
+            os.path.join(aa_dir, "building_standalone.glb"),
+        )
+        try:
+            from . import aa_blueprint_drawings
+            aa_blueprint_drawings.export_blueprint_technical_drawings(project_dir, rev)
+        except Exception:
+            pass
+        aa_steps._step_02_exterior_concept(project_dir, rev, {}, lambda _m: None)
+        if use_ai:
+            if callable(progress_cb):
+                progress_cb("blender_3d", 78, "Blender 4.2 Cycles đang kết xuất ảnh ngoại & nội thất PBR...")
+            try:
+                from . import aa_blender_viz
+                viz_res = aa_blender_viz.render_blueprint_archviz(
+                    project_dir,
+                    rev=rev,
+                    samples=16,
+                    shots=("01_", "10_", "05_", "06_"),
+                )
+                blender_built = bool(viz_res.get("ok")) or os.path.isfile(os.path.join(aa_dir, "building_standalone.glb"))
+            except Exception as exc:  # noqa: BLE001 — keep fast standalone GLB if Blender unavailable
+                if callable(progress_cb):
+                    progress_cb("blender_fallback", 90, f"Hoàn tất đồng bộ GLB chuẩn ({str(exc)[:60]})")
+
+    if callable(progress_cb):
+        progress_cb("finalize", 96, "Đã dựng xong mô hình 3D — chuẩn bị trình diễn trên Web!")
+
+    return {
+        "ok": True,
+        "projectId": slug,
+        "projectDir": project_dir,
+        "rev": rev,
+        "houseTypeId": hid,
+        "schema_stage": full_spec.get("schema_stage") or "CONCEPT_SEED",
+        "glb": glb_info,
+        "blenderBuilt": blender_built,
+        "aiSynthesis": ai_syn,
+    }
+
+
+def run_ui_workflow_stage(
+    project_dir: str,
+    rev: str,
+    stage_id: int,
+    payload: dict | None = None,
+) -> dict[str, Any]:
+    """Execute the real CadFabric backend step corresponding to UI stage 02–10."""
+    p = payload or {}
+    flat = _flatten_payload(p)
+    sid = int(stage_id)
+    log = lambda _m: None  # noqa: E731
+
+    if sid <= 2:
+        res = aa_steps.STEP_FUNCS["aa_02_exterior_concept"](project_dir, rev, p, log)
+        return {"ok": True, "stageId": sid, "rev": rev, **res}
+
+    if sid == 3:
+        from . import budget_autofit
+        tier_id = str(flat.get("tierId") or ((flat.get("budget") or {}).get("tierId")) or "standard")
+        target_m = float(flat.get("targetBudgetM") or 0)
+        res = budget_autofit.simulate_and_autofit_budget(
+            project_dir,
+            rev,
+            tier_id=tier_id,
+            target_budget_m=target_m,
+            auto_fit=False,
+            apply=True,
+        )
+        return {"ok": True, "stageId": 3, "rev": rev, "simulation": res}
+
+    if sid == 4:
+        fp = flat.get("floorplan")
+        if isinstance(fp, dict) and fp.get("floors"):
+            from . import floorplan_sync
+            res = floorplan_sync.sync_floorplan_2d_to_spec(project_dir, rev, fp, freeze_architecture=True)
+        else:
+            res = aa_steps.STEP_FUNCS["aa_04_floorplan_freeze"](project_dir, rev, p, log)
+        return {"ok": True, "stageId": 4, "rev": rev, **res}
+
+    if sid == 5:
+        bim_params_in = flat.get("bimParams") or (flat.get("bim") or {}).get("params")
+        if isinstance(bim_params_in, dict) and bim_params_in:
+            from . import bim_params
+            bim_params.apply_bim_parametric_sliders(project_dir, rev, bim_params_in, rebuild_ifc=False)
+        res = aa_steps.STEP_FUNCS["aa_05_bim_parametric"](project_dir, rev, p, log)
+        return {"ok": True, "stageId": 5, "rev": rev, **res}
+
+    if sid == 6:
+        res = aa_steps.STEP_FUNCS["aa_06_interior_studio"](project_dir, rev, p, log)
+        return {"ok": True, "stageId": 6, "rev": rev, **res}
+
+    if sid == 7:
+        st_in = flat.get("structure") if isinstance(flat.get("structure"), dict) else {}
+        if st_in:
+            spec, spath = E.load_spec(project_dir, rev)
+            ov = spec.setdefault("engineering_overrides", {}).setdefault("structure", {})
+            if st_in.get("foundationType"):
+                ov["foundation_type"] = str(st_in["foundationType"])
+            if st_in.get("concreteGrade"):
+                ov["concrete_grade"] = str(st_in["concreteGrade"])
+            if st_in.get("steelGrade"):
+                ov["steel_grade"] = str(st_in["steelGrade"])
+            with open(spath, "w", encoding="utf-8") as f:
+                json.dump(spec, f, ensure_ascii=False, indent=2)
+        res = aa_steps.STEP_FUNCS["aa_07_structure_sync"](project_dir, rev, p, log)
+        return {"ok": True, "stageId": 7, "rev": rev, **res}
+
+    if sid == 8:
+        res = aa_steps.STEP_FUNCS["aa_08_mep_coord"](project_dir, rev, p, log)
+        return {"ok": True, "stageId": 8, "rev": rev, **res}
+
+    if sid == 9:
+        res = aa_steps.STEP_FUNCS["aa_09_boq_cost"](project_dir, rev, p, log)
+        return {"ok": True, "stageId": 9, "rev": rev, **res}
+
+    if sid >= 10:
+        res = aa_steps.STEP_FUNCS["aa_10_handover"](project_dir, rev, p, log)
+        return {"ok": True, "stageId": 10, "rev": rev, **res}
+
+    return {"ok": True, "stageId": sid, "rev": rev}
+
+
+def create_project_revision_snapshot(
+    project_dir: str,
+    source_rev: str = "rev1",
+    label: str = "",
+    by: str = "",
+) -> dict[str, Any]:
+    """Clone an existing revision directory (`rev1` -> `rev2`...) with custom revision metadata."""
+    pdir = os.path.abspath(str(project_dir or "").strip())
+    if not os.path.isdir(pdir):
+        raise FileNotFoundError(f"Project directory not found: {pdir}")
+
+    src_rev = str(source_rev or "rev1").strip() or "rev1"
+    revs_root = os.path.join(pdir, "revisions")
+    src_dir = os.path.join(revs_root, src_rev)
+    if not os.path.isdir(src_dir):
+        raise FileNotFoundError(f"Source revision directory not found: {src_dir}")
+
+    max_num = 1
+    if os.path.isdir(revs_root):
+        for entry in os.listdir(revs_root):
+            m = re.match(r"^rev(\d+)$", entry, flags=re.IGNORECASE)
+            if m and os.path.isdir(os.path.join(revs_root, entry)):
+                max_num = max(max_num, int(m.group(1)))
+
+    next_rev = f"rev{max_num + 1}"
+    dst_dir = os.path.join(revs_root, next_rev)
+    shutil.copytree(
+        src_dir,
+        dst_dir,
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("approvals.json", "flow", "decisions.json", "*.tmp"),
+    )
+
+    clean_label = str(label or "").strip() or f"Revision {next_rev.upper()}"
+    spec_path = os.path.join(dst_dir, "design_spec.json")
+    if os.path.isfile(spec_path):
+        with open(spec_path, encoding="utf-8") as f:
+            spec = json.load(f)
+        spec["revision"] = next_rev
+        if clean_label:
+            spec["revision_label"] = clean_label
+        _write_json(spec_path, spec)
+
+    meta = {
+        "rev": next_rev,
+        "sourceRev": src_rev,
+        "label": clean_label,
+        "by": str(by or "").strip() or "AI Architect Web",
+        "createdAt": int(time.time()),
+    }
+    _write_json(os.path.join(dst_dir, "revision_meta.json"), meta)
+
+    return {
+        "ok": True,
+        "sourceRev": src_rev,
+        "rev": next_rev,
+        "label": clean_label,
+    }

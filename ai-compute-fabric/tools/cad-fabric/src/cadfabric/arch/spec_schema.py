@@ -313,7 +313,8 @@ def apply_spec_patch(spec: dict, patch: dict) -> dict:
                         for fk, fv in fields.items():
                             if fk not in ("id", "ifc_guid"):
                                 item[fk] = fv
-        elif kind in ("add_fixture", "remove_element", "move_element", "provide_lift", "provide_reception", "set_palette", "set_finish"):
+        elif kind in ("add_fixture", "remove_element", "move_element", "provide_lift", "provide_reception", "set_palette", "set_finish",
+                      "set_part_material", "update_opening_group", "set_balcony_railing", "set_roof_type", "set_gate_style", "upsert_tree", "set_exterior_extras"):
             from .chat_edit import apply_op
             out = apply_op(out, op)
         elif kind == "enable_subsystem":

@@ -767,6 +767,48 @@ def locks_set(sess, project_dir: str, body: dict):
         return 400, {"error": str(e)}
 
 
+def check_actions_state(sess, project_dir: str, query: dict):
+    """Actionable remediation hints & controlled waivers for a pipeline check step."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd = _arch_project(project_dir)
+    if not pd:
+        return 400, {"error": "chưa mở dự án kiến trúc"}
+    from .arch import check_actions, engine as E
+    rev = _q(query, "rev") or E.latest_and_next_rev(pd)[0]
+    step = _q(query, "step")
+    if not re.fullmatch(r"rev\d{1,4}", str(rev or "")) or not step:
+        return 400, {"error": "bad request"}
+    return 200, check_actions.inspect_step_findings(pd, rev, step)
+
+
+def waiver_set(sess, project_dir: str, body: dict):
+    """Save or clear a controlled note-and-waive decision (local only; refuses hard blockers)."""
+    if not sess.local:
+        return 403, {"error": "local only"}
+    pd = _arch_project(project_dir)
+    if not pd:
+        return 400, {"error": "chưa mở dự án kiến trúc"}
+    from .arch import check_actions, engine as E
+    rev = str(body.get("rev") or "") or E.latest_and_next_rev(pd)[0]
+    if not re.fullmatch(r"rev\d{1,4}", rev or ""):
+        return 400, {"error": "bad request"}
+    try:
+        res = check_actions.set_waiver(
+            pd,
+            rev,
+            str(body.get("id") or ""),
+            str(body.get("by") or ""),
+            str(body.get("note") or ""),
+            step_id=str(body.get("step") or ""),
+            title=str(body.get("title") or ""),
+            remove=bool(body.get("remove")),
+        )
+        return 200, {"ok": True, **res}
+    except ValueError as e:
+        return 400, {"error": str(e)}
+
+
 def assets_state(sess, project_dir: str, query: dict):
     if not sess.local:
         return 403, {"error": "local only"}

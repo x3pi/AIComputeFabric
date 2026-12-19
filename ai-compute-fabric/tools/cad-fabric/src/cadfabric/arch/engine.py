@@ -409,7 +409,8 @@ OUT = {
     ap_state = {"valid_signed_roles": [], "missing_roles": list(REQUIRED_APPROVAL_ROLES), "is_construction_released": False}
     if os.path.isfile(ap_file):
         try:
-            ap_raw = json.load(open(ap_file, encoding="utf-8"))
+            with open(ap_file, encoding="utf-8") as af:
+                ap_raw = json.load(af)
             valid_r = [r for r in REQUIRED_APPROVAL_ROLES if (ap_raw.get("approvals", {}).get(r) or {}).get("spec_sha256") == cur_hash]
             ap_state = {
                 "valid_signed_roles": valid_r,
@@ -452,9 +453,18 @@ def generate_project_scorecard(project_dir: str, rev: str = "rev1", pricebook_pa
     chk_p = os.path.join(rdir, "build", "check_report.json")
     est_p = os.path.join(rdir, "cost", "estimate.json")
     vj_p = os.path.join(rdir, "build", "visual_judge.json")
-    chk_res = json.load(open(chk_p, encoding="utf-8")) if os.path.isfile(chk_p) else None
-    est_raw = json.load(open(est_p, encoding="utf-8")) if os.path.isfile(est_p) else None
-    vj_res = json.load(open(vj_p, encoding="utf-8")) if os.path.isfile(vj_p) else {}
+    chk_res = None
+    if os.path.isfile(chk_p):
+        with open(chk_p, encoding="utf-8") as cf:
+            chk_res = json.load(cf)
+    est_raw = None
+    if os.path.isfile(est_p):
+        with open(est_p, encoding="utf-8") as ef:
+            est_raw = json.load(ef)
+    vj_res = {}
+    if os.path.isfile(vj_p):
+        with open(vj_p, encoding="utf-8") as vf:
+            vj_res = json.load(vf)
     # Always compute inside the arch sandbox: the host CLI venv has no shapely/ifcopenshell,
     # so importing qto_engine in-process crashed `cadfabric arch scorecard` after every build.
     code = (
@@ -892,7 +902,7 @@ def run_auto_studio(
         skip.add("package")
     flow, _src = D.load_flow(project_dir, D.ARCH())
     ids = [s["id"] for s in flow["steps"]]
-    params = {"interior": {"style": target_style_id}, "render": {"samples": int(samples)},
+    params = {"interior": {"style": target_style_id},
               "archviz": {"samples": int(samples), "mode": archviz_mode if archviz_mode in ("hero", "full") else "hero",
                           "sync_assets": not offline, "run_critic": bool(run_critic)},
               "studio": {"apply": bool(studio_apply)}}
@@ -931,7 +941,7 @@ def run_auto_studio(
         "diff": diff_res,
         "checks": {"all_ok": bld.get("all_ok"), "failed": bld.get("failed")},
         "estimate_summary": bld.get("estimate_summary"),
-        "renders": res_of("render"),
+        "renders": res_of("archviz"),
         "archviz": {"gates": av.get("gates")} if av else None,
         "scorecard": {"overall_score_100": sc.get("overall_score_100"), "overall_status": sc.get("overall_status"),
                       "current_stage": sc.get("current_stage")},

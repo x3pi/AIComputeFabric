@@ -222,6 +222,33 @@ def route_building_mep(spec: dict) -> dict:
     for bm in spec.get("beams") or []:
         beams_by_storey.setdefault(bm["storey_id"], []).append(bm)
 
+    slab_thick_by_storey = {}
+    for sl in spec.get("slabs") or []:
+        slab_thick_by_storey[sl["storey_id"]] = max(
+            slab_thick_by_storey.get(sl["storey_id"], 0.0),
+            float(sl.get("thickness_mm") or 120.0),
+        )
+    non_roof_ids = [s["id"] for s in storeys if not s.get("is_roof")]
+    lower_storey_of = {non_roof_ids[i]: non_roof_ids[i - 1] for i in range(1, len(non_roof_ids))}
+
+    def _segment_crosses_lower_beams(pts: list[tuple[int, int]], lower_sid: str | None) -> float:
+        if not lower_sid:
+            return 0.0
+        max_h = 0.0
+        for bm in beams_by_storey.get(lower_sid) or []:
+            x1, y1 = float(bm["start_mm"][0]), float(bm["start_mm"][1])
+            x2, y2 = float(bm["end_mm"][0]), float(bm["end_mm"][1])
+            half_w = float((bm.get("size_mm") or [200, 350])[0]) * 0.5 + 75.0
+            bh = float((bm.get("size_mm") or [200, 350])[1])
+            bx0, bx1 = min(x1, x2) - half_w, max(x1, x2) + half_w
+            by0, by1 = min(y1, y2) - half_w, max(y1, y2) + half_w
+            for k in range(len(pts) - 1):
+                sx0, sx1 = min(pts[k][0], pts[k + 1][0]), max(pts[k][0], pts[k + 1][0])
+                sy0, sy1 = min(pts[k][1], pts[k + 1][1]), max(pts[k][1], pts[k + 1][1])
+                if sx0 < bx1 and sx1 > bx0 and sy0 < by1 and sy1 > by0:
+                    max_h = max(max_h, bh)
+        return max_h
+
     fixtures_by_storey = {}
     for fx in spec.get("fixtures") or []:
         fixtures_by_storey.setdefault(fx["storey_id"], []).append(fx)
@@ -232,9 +259,10 @@ def route_building_mep(spec: dict) -> dict:
             continue
         z_floor = float(st["elevation_mm"])
         h_st = float(st.get("height_mm", 3400))
+        t_slab = float(slab_thick_by_storey.get(sid, 120.0))
         max_beam_h = max([float(b["size_mm"][1]) for b in (beams_by_storey.get(sid) or [])] + [350.0])
         # Water supply plenum sits strictly below deepest beam soffit -> ZERO beam clash!
-        z_plenum = z_floor + h_st - max_beam_h - 60.0
+        z_plenum = z_floor + h_st - max_beam_h - 80.0
         blocked = _column_obstacle_cells(spec, sid, clearance_mm=80)
 
         cw_ports = []
@@ -278,15 +306,18 @@ def route_building_mep(spec: dict) -> dict:
                 _add_fitting(sid, "CW", "ELBOW_90_DROP", [tx, ty, z_plenum])
                 _add_run(sid, "CW", "PPR_WATER_PIPE_M", dn, [tx, ty, z_plenum], [tx, ty, tz_port])
 
-        # 2b. Sloped-A* Gravity Drainage (2.0% monotonic downward slope)
+        # 2b. Sloped-A* Gravity Drainage (2.0% monotonic downward slope) strictly below slab soffit & crossed lower beams
         slope = 0.02
-        z_invert_start = z_floor - 140.0  # suspended under slab (or buried under F1 slab-on-grade)
+        lower_sid = lower_storey_of.get(sid)
         for dx_pt, dy_pt, dn, pkind in drain_ports:
             d_pts = _astar_2d_rectilinear((dx_pt, dy_pt), soil_stack_xy, blocked, max_gx, max_gy, turn_penalty=5)
             wcode = "PVC_DRAIN_D110_M" if dn >= 90 else "PVC_DRAIN_D60_M"
-            # Fixture trap drop from floor level (z_floor) to under-slab invert (z_invert_start)
+            crossed_bh = _segment_crosses_lower_beams(d_pts, lower_sid) if lower_sid else 0.0
+            clear_drop = max(t_slab + dn + 35.0, t_slab + 50.0, (crossed_bh + dn + 30.0) if crossed_bh > 0 else 0.0)
+            z_invert_start = z_floor - clear_drop
+            # Fixture trap drop from floor level (z_floor) through sleeve to under-slab invert
             _add_run(sid, "DRAIN", wcode, dn, [dx_pt, dy_pt, z_floor], [dx_pt, dy_pt, z_invert_start])
-            _add_fitting(sid, "DRAIN", "TRAP_SWEEP_BEND", [dx_pt, dy_pt, z_invert_start])
+            _add_fitting(sid, "DRAIN", "TRAP_SWEEP_BEND", [dx_pt, dy_pt, min(z_invert_start, z_floor - t_slab - 50.0)])
 
             z_cur = z_invert_start
             for i in range(len(d_pts) - 1):

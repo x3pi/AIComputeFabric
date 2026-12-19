@@ -8,7 +8,7 @@ nothing of the other one is touched and switching back finds everything as it wa
 import json
 import os
 
-from . import arch_profile, mech_profile
+from . import ai_architect_profile, arch_profile, mech_profile
 from .base import Profile
 
 BINDING = "pipeline.json"
@@ -18,7 +18,7 @@ _CACHE: dict = {}
 
 def all_profiles() -> dict:
     if not _CACHE:
-        for mk in (arch_profile.make, mech_profile.make):
+        for mk in (arch_profile.make, mech_profile.make, ai_architect_profile.make):
             p = mk()
             _CACHE[p.id] = p
     return _CACHE

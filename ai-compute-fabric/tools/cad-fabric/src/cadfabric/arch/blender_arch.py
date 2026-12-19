@@ -1256,90 +1256,96 @@ def build_scene_from_spec(spec: dict):
                 add_box(f"LS-TREES-ORCHARD_RaisedHerbBed_{hb_i}", (hx0, hy0, 0.0), (hx0 + 2.2, hy0 + 0.95, 0.65), mats["oak_timber"], col_main)
                 _add_planter_hedge(f"LS-TREES-ORCHARD_HerbFoliage_{hb_i}", hx0, hx0 + 2.2, hy0 + 0.25, 0.68, mats, col_main)
     else:
-        # 0. Urban Street, Stone Paver Sidewalk, White Plinth Step & Out-of-Camera Reflection Trees!
-        ext_side = 12.0 if (spec.get("facade_profile") == "unitized_curtain_wall" or spec.get("typology_id") == "high_rise_tower") else 9.0
-        # Street context reaches past every camera frustum (no "model on a table" edge); extent is data.
-        ext_side = max(ext_side, float(((srules.get("context") or {}).get("ground_extent_m")) or 0.0))
-        add_box("CTX_Sidewalk", (-ext_side, -6.5 if ext_side > 10 else -2.65, -0.14), (W + ext_side, 0.25, 0.0), mats["sidewalk"], col_decor)
-        paver_grooves = [
-            ((sx_i * 0.80 - 0.008, -6.5 if ext_side > 10 else -2.65, -0.002), (sx_i * 0.80 + 0.008, 0.0, 0.002))
-            for sx_i in range(-14, 30) if -ext_side <= sx_i * 0.80 <= W + ext_side
-        ]
-        _add_boxes_batched("CTX_PaverGrooves", paver_grooves, mats["sidewalk_joint"], col_decor)
-        add_box("CTX_Curb", (-ext_side, -6.65 if ext_side > 10 else -2.80, -0.22), (W + ext_side, -6.5 if ext_side > 10 else -2.65, 0.01), mats["plinth_white"], col_decor)
-        _road_far = float(((srules.get("context") or {}).get("road_far_m")) or 24.0)
-        add_box("CTX_Asphalt", (-max(16.0, ext_side), -_road_far, -0.24), (W + max(16.0, ext_side), -6.65 if ext_side > 10 else -2.80, -0.12), mats["asphalt"], col_decor)
-        _rm = (srules.get("context") or {}).get("road_markings") or {}
-        if _rm.get("enabled"):
-            _dashes = lane_dash_boxes(-max(16.0, ext_side), W + max(16.0, ext_side), -6.65 if ext_side > 10 else -2.80, -0.12, _rm)
-            if _dashes:
-                _add_boxes_batched("CTX_LaneMarkings", _dashes, make_mat("RoadMarkingPaint", _rm.get("hex") or "#ECECE6", roughness=0.6), col_decor)
+        standalone_mode = bool(
+            spec.get("standalone_showcase")
+            or ((spec.get("context") or {}).get("mode") == "standalone")
+            or os.environ.get("CADFABRIC_STANDALONE_SHOWCASE") in ("1", "true", "yes")
+        )
         add_box("CTX_ShopPlinth", (0.0, -0.12, 0.0), (W, 0.30, 0.12), mats["plinth_white"], col_main)
-        add_box("CTX_GroundRear", (-ext_side, 0.0, -0.20), (W + ext_side, D + 8.0, -0.02), mats["sidewalk"], col_decor)
+        if not standalone_mode:
+            # 0. Urban Street, Stone Paver Sidewalk, White Plinth Step & Out-of-Camera Reflection Trees!
+            ext_side = 12.0 if (spec.get("facade_profile") == "unitized_curtain_wall" or spec.get("typology_id") == "high_rise_tower") else 9.0
+            # Street context reaches past every camera frustum (no "model on a table" edge); extent is data.
+            ext_side = max(ext_side, float(((srules.get("context") or {}).get("ground_extent_m")) or 0.0))
+            add_box("CTX_Sidewalk", (-ext_side, -6.5 if ext_side > 10 else -2.65, -0.14), (W + ext_side, 0.25, 0.0), mats["sidewalk"], col_decor)
+            paver_grooves = [
+                ((sx_i * 0.80 - 0.008, -6.5 if ext_side > 10 else -2.65, -0.002), (sx_i * 0.80 + 0.008, 0.0, 0.002))
+                for sx_i in range(-14, 30) if -ext_side <= sx_i * 0.80 <= W + ext_side
+            ]
+            _add_boxes_batched("CTX_PaverGrooves", paver_grooves, mats["sidewalk_joint"], col_decor)
+            add_box("CTX_Curb", (-ext_side, -6.65 if ext_side > 10 else -2.80, -0.22), (W + ext_side, -6.5 if ext_side > 10 else -2.65, 0.01), mats["plinth_white"], col_decor)
+            _road_far = float(((srules.get("context") or {}).get("road_far_m")) or 24.0)
+            add_box("CTX_Asphalt", (-max(16.0, ext_side), -_road_far, -0.24), (W + max(16.0, ext_side), -6.65 if ext_side > 10 else -2.80, -0.12), mats["asphalt"], col_decor)
+            _rm = (srules.get("context") or {}).get("road_markings") or {}
+            if _rm.get("enabled"):
+                _dashes = lane_dash_boxes(-max(16.0, ext_side), W + max(16.0, ext_side), -6.65 if ext_side > 10 else -2.80, -0.12, _rm)
+                if _dashes:
+                    _add_boxes_batched("CTX_LaneMarkings", _dashes, make_mat("RoadMarkingPaint", _rm.get("hex") or "#ECECE6", roughness=0.6), col_decor)
+            add_box("CTX_GroundRear", (-ext_side, 0.0, -0.20), (W + ext_side, D + 8.0, -0.02), mats["sidewalk"], col_decor)
 
-        ctx_r = srules.get("context") or {}
-        if (ctx_r.get("reflection_trees") or {}).get("enabled"):
-            # Legacy: invisible-to-camera spheres for green glass reflections (off by default: they show in glass).
-            for tx_tree, ty_tree, tz_tree, tr_rad in [(-3.2, -9.5, 4.2, 2.2), (3.8, -10.5, 5.4, 2.5), (7.8, -8.8, 4.8, 2.1)]:
-                _fops.primitive_ico_sphere_add(subdivisions=3, radius=tr_rad, location=(tx_tree, ty_tree, tz_tree))
-                tr_obj = bpy.context.active_object
-                _fops.shade_smooth()
-                tr_obj.name = f"ReflStreetTree_{tx_tree}"
-                tr_obj.data.materials.append(mats["foliage_bright"])
-                tr_obj.visible_camera = False
-                tr_obj.visible_shadow = False
-                _link_col(tr_obj, col_decor)
-        adj = ctx_r.get("adjacent_buildings") or {}
-        aw = adj.get("apply_when") or {}
-        if adj.get("enabled") and spec.get("typology_id") not in (aw.get("typology_not_in") or []):
-            tot_h = max([st["elevation_mm"] + st["height_mm"] for st in (spec.get("storeys") or [])] or [9000]) / 1000.0
-            hr = adj.get("height_ratio") or [1.0, 1.0]
-            gap, aw_m = float(adj.get("gap_m") or 0.0), float(adj.get("width_m") or 6.0)
-            y0a = float(adj.get("front_offset_m") or 0.0)
-            ad = max(4.0, D * float(adj.get("depth_ratio") or 0.9))
-            adj_mat = make_mat("ContextAdjacentFacade", adj.get("albedo_hex") or "#D9D4CB", roughness=float(adj.get("roughness") or 0.85))
-            skip_k = aw.get("skip_sides_with") or []
-            site_d = spec.get("site") or {}
-            # A row of simple street-front blocks per side: widths/heights cycle through the data lists.
-            widths = adj.get("widths_m") or [aw_m]
-            hl = adj.get("height_ratios_left") or [hr[0]]
-            hrr = adj.get("height_ratios_right") or [hr[-1]]
-            n_side = int(adj.get("count_per_side") or 1)
-            win_mat = make_mat("ContextWindowDark", adj.get("window_hex") or "#3A3F45", roughness=0.25) if adj.get("window_bands") else None
-            kit = adj.get("townhouse_kit") or {}
-            if kit.get("enabled"):
-                ctx_glass = make_arch_glass_mat("ContextGlazingDark", tint_hex=kit.get("glass_hex") or "#89A3B5", ior=1.52, roughness=0.03, refl_boost=0.22)
-                kit_mats = {
-                    "body": adj_mat,
-                    "band": make_mat("ContextSlabBand", kit.get("band_hex") or adj.get("albedo_hex") or "#F2F0EA", roughness=0.7),
-                    "glass": ctx_glass,
-                    "frame": make_mat("ContextAluFrame", kit.get("frame_hex") or "#24272B", roughness=0.35, metallic=0.65),
-                    "interior": make_mat("ContextInteriorShade", kit.get("interior_hex") or "#4B443C", roughness=0.85),
-                    "rail": make_mat("ContextRail", kit.get("rail_hex") or "#E8E8E4", roughness=0.32, metallic=0.45),
-                    "light": make_mat("ContextDownlight", kit.get("downlight_hex") or "#FFE7C2", roughness=0.5, emission_strength=float(kit.get("downlight_emission", 6.0))),
-                }
-            for side, hlist, sgn in (("L", hl, -1), ("R", hrr, 1)):
-                if (side == "L" and skip_k and float(site_d.get(skip_k[0]) or 0) > 0) or \
-                        (side == "R" and len(skip_k) > 1 and float(site_d.get(skip_k[1]) or 0) > 0):
-                    continue
-                edge = -gap if side == "L" else W + gap
-                for k in range(n_side):
-                    bw = float(widths[k % len(widths)])
-                    bh = tot_h * float(hlist[k % len(hlist)])
-                    x0b, x1b = (edge - bw, edge) if side == "L" else (edge, edge + bw)
-                    if kit.get("enabled"):
-                        for tag, bmin, bmax, mk in townhouse_kit_boxes(x0b, x1b, y0a, ad, bh, kit):
-                            add_box(f"CTX_AdjacentBuilding_{side}{k}_{tag}", bmin, bmax, kit_mats[mk], col_decor)
-                        edge = x0b if side == "L" else x1b
+            ctx_r = srules.get("context") or {}
+            if (ctx_r.get("reflection_trees") or {}).get("enabled"):
+                # Legacy: invisible-to-camera spheres for green glass reflections (off by default: they show in glass).
+                for tx_tree, ty_tree, tz_tree, tr_rad in [(-3.2, -9.5, 4.2, 2.2), (3.8, -10.5, 5.4, 2.5), (7.8, -8.8, 4.8, 2.1)]:
+                    _fops.primitive_ico_sphere_add(subdivisions=3, radius=tr_rad, location=(tx_tree, ty_tree, tz_tree))
+                    tr_obj = bpy.context.active_object
+                    _fops.shade_smooth()
+                    tr_obj.name = f"ReflStreetTree_{tx_tree}"
+                    tr_obj.data.materials.append(mats["foliage_bright"])
+                    tr_obj.visible_camera = False
+                    tr_obj.visible_shadow = False
+                    _link_col(tr_obj, col_decor)
+            adj = ctx_r.get("adjacent_buildings") or {}
+            aw = adj.get("apply_when") or {}
+            if adj.get("enabled") and spec.get("typology_id") not in (aw.get("typology_not_in") or []):
+                tot_h = max([st["elevation_mm"] + st["height_mm"] for st in (spec.get("storeys") or [])] or [9000]) / 1000.0
+                hr = adj.get("height_ratio") or [1.0, 1.0]
+                gap, aw_m = float(adj.get("gap_m") or 0.0), float(adj.get("width_m") or 6.0)
+                y0a = float(adj.get("front_offset_m") or 0.0)
+                ad = max(4.0, D * float(adj.get("depth_ratio") or 0.9))
+                adj_mat = make_mat("ContextAdjacentFacade", adj.get("albedo_hex") or "#D9D4CB", roughness=float(adj.get("roughness") or 0.85))
+                skip_k = aw.get("skip_sides_with") or []
+                site_d = spec.get("site") or {}
+                # A row of simple street-front blocks per side: widths/heights cycle through the data lists.
+                widths = adj.get("widths_m") or [aw_m]
+                hl = adj.get("height_ratios_left") or [hr[0]]
+                hrr = adj.get("height_ratios_right") or [hr[-1]]
+                n_side = int(adj.get("count_per_side") or 1)
+                win_mat = make_mat("ContextWindowDark", adj.get("window_hex") or "#3A3F45", roughness=0.25) if adj.get("window_bands") else None
+                kit = adj.get("townhouse_kit") or {}
+                if kit.get("enabled"):
+                    ctx_glass = make_arch_glass_mat("ContextGlazingDark", tint_hex=kit.get("glass_hex") or "#89A3B5", ior=1.52, roughness=0.03, refl_boost=0.22)
+                    kit_mats = {
+                        "body": adj_mat,
+                        "band": make_mat("ContextSlabBand", kit.get("band_hex") or adj.get("albedo_hex") or "#F2F0EA", roughness=0.7),
+                        "glass": ctx_glass,
+                        "frame": make_mat("ContextAluFrame", kit.get("frame_hex") or "#24272B", roughness=0.35, metallic=0.65),
+                        "interior": make_mat("ContextInteriorShade", kit.get("interior_hex") or "#4B443C", roughness=0.85),
+                        "rail": make_mat("ContextRail", kit.get("rail_hex") or "#E8E8E4", roughness=0.32, metallic=0.45),
+                        "light": make_mat("ContextDownlight", kit.get("downlight_hex") or "#FFE7C2", roughness=0.5, emission_strength=float(kit.get("downlight_emission", 6.0))),
+                    }
+                for side, hlist, sgn in (("L", hl, -1), ("R", hrr, 1)):
+                    if (side == "L" and skip_k and float(site_d.get(skip_k[0]) or 0) > 0) or \
+                            (side == "R" and len(skip_k) > 1 and float(site_d.get(skip_k[1]) or 0) > 0):
                         continue
-                    add_box(f"CTX_AdjacentBuilding_{side}{k}", (x0b, y0a, 0.0), (x1b, y0a + ad, bh), adj_mat, col_decor)
-                    if win_mat is not None:
-                        # dark window bands per storey (3.4 m) so blocks read as buildings, not plain massing
-                        zf = 3.4
-                        while zf + 1.6 < bh:
-                            add_box(f"CTX_AdjacentWin_{side}{k}_{zf:.1f}", (x0b + 0.35, y0a - 0.03, zf), (x1b - 0.35, y0a, zf + 1.5), win_mat, col_decor)
-                            zf += 3.4
-                    edge = x0b if side == "L" else x1b
+                    edge = -gap if side == "L" else W + gap
+                    for k in range(n_side):
+                        bw = float(widths[k % len(widths)])
+                        bh = tot_h * float(hlist[k % len(hlist)])
+                        x0b, x1b = (edge - bw, edge) if side == "L" else (edge, edge + bw)
+                        if kit.get("enabled"):
+                            for tag, bmin, bmax, mk in townhouse_kit_boxes(x0b, x1b, y0a, ad, bh, kit):
+                                add_box(f"CTX_AdjacentBuilding_{side}{k}_{tag}", bmin, bmax, kit_mats[mk], col_decor)
+                            edge = x0b if side == "L" else x1b
+                            continue
+                        add_box(f"CTX_AdjacentBuilding_{side}{k}", (x0b, y0a, 0.0), (x1b, y0a + ad, bh), adj_mat, col_decor)
+                        if win_mat is not None:
+                            # dark window bands per storey (3.4 m) so blocks read as buildings, not plain massing
+                            zf = 3.4
+                            while zf + 1.6 < bh:
+                                add_box(f"CTX_AdjacentWin_{side}{k}_{zf:.1f}", (x0b + 0.35, y0a - 0.03, zf), (x1b - 0.35, y0a, zf + 1.5), win_mat, col_decor)
+                                zf += 3.4
+                        edge = x0b if side == "L" else x1b
 
     # 1. Slabs & Floors (with exact N-void 2D subtraction for stairwell, glass home-lift & atrium openings!)
     try:
@@ -2209,6 +2215,11 @@ def render_all_views(spec: dict, renders_dir: str, blend_out: str, samples: int 
     elev_dist = max(18.0, total_h_m * 1.76, W * 2.55)
     estate = spec.get("estate_site") if isinstance(spec.get("estate_site"), dict) and spec["estate_site"].get("enabled") else None
 
+    standalone_mode = bool(
+        spec.get("standalone_showcase")
+        or ((spec.get("context") or {}).get("mode") == "standalone")
+        or os.environ.get("CADFABRIC_STANDALONE_SHOWCASE") in ("1", "true", "yes")
+    )
     if samples > 0:
         if estate and estate.get("bbox_mm"):
             min_xm, min_ym, max_xm, max_ym = [v / 1000.0 for v in estate["bbox_mm"]]
@@ -2296,6 +2307,9 @@ def render_all_views(spec: dict, renders_dir: str, blend_out: str, samples: int 
                 out_files.append(p5)
         else:
             # ---- View 1: 2-Point Shift-Lens Front Elevation dynamically framed to `(W, total_h_m)` ----
+            if standalone_mode:
+                sc.render.film_transparent = True
+                sc.render.image_settings.color_mode = 'RGBA'
             ab_cams = baseline_ab_cameras(W, D, total_h_m, front_sb_cam, elev_dist, scene_rules(spec).get("cameras"))
             apply_camera_params(sc, cam, ab_cams["01"])
             p1 = os.path.join(renders_dir, "01_facade_shift_lens.png")
@@ -2332,6 +2346,8 @@ def render_all_views(spec: dict, renders_dir: str, blend_out: str, samples: int 
             sc.render.filepath = p4
             bpy.ops.render.render(write_still=True)
             out_files.append(p4)
+            if standalone_mode:
+                sc.render.film_transparent = False
 
             # ---- View 5+: Multi-Room Bespoke Interior Studio Cameras (`05..08`) or Default Ground Hall ----
             int_cams = spec.get("interior_cameras") or []
@@ -2363,6 +2379,18 @@ def render_all_views(spec: dict, renders_dir: str, blend_out: str, samples: int 
                 bpy.ops.render.render(write_still=True)
                 out_files.append(p5)
 
+    if standalone_mode:
+        import shutil
+        aa_dir = os.path.join(os.path.dirname(os.path.abspath(renders_dir)), "ai_architect")
+        os.makedirs(aa_dir, exist_ok=True)
+        for src_name, dst_name in (
+            ("01_facade_shift_lens.png", "01_facade_standalone.png"),
+            ("02_axonometric_3d.png", "02_axonometric_standalone.png"),
+        ):
+            sp = os.path.join(renders_dir, src_name)
+            if os.path.isfile(sp):
+                shutil.copyfile(sp, os.path.join(aa_dir, dst_name))
+
     if blend_out:
         col_mep.hide_render = False
         col_mep.hide_viewport = False
@@ -2373,11 +2401,26 @@ def render_all_views(spec: dict, renders_dir: str, blend_out: str, samples: int 
         for obj in list(bpy.data.objects):
             if obj.name.startswith("ReflStreetTree_") or obj.type in ("LIGHT", "CAMERA"):
                 bpy.data.objects.remove(obj, do_unlink=True)
+            elif standalone_mode and obj.name.startswith("CTX_") and obj.name != "CTX_ShopPlinth":
+                bpy.data.objects.remove(obj, do_unlink=True)
             elif obj.type == "FONT":
                 bpy.context.view_layer.objects.active = obj
                 obj.select_set(True)
                 bpy.ops.object.convert(target="MESH")
                 obj.select_set(False)
+        if standalone_mode:
+            import aa_glb_standalone
+            storeys = spec.get("storeys") or []
+            for obj in list(bpy.data.objects):
+                if obj.type == "MESH" and not obj.name.startswith("CF_STOREY_"):
+                    mat_name = obj.data.materials[0].name if (obj.data and obj.data.materials and obj.data.materials[0]) else ""
+                    zs = [(obj.matrix_world @ Vector(v)).z for v in obj.bound_box] if getattr(obj, "bound_box", None) else [0.0]
+                    sid, pid = aa_glb_standalone.classify_cf_node(obj.name, mat_name, min(zs), max(zs), storeys)
+                    obj.name = f"CF_STOREY_{sid}__CF_PART_{pid}__{obj.name}"
+            aa_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(blend_out))), "ai_architect")
+            os.makedirs(aa_dir, exist_ok=True)
+            standalone_glb_out = os.path.join(aa_dir, "building_standalone.glb")
+            bpy.ops.export_scene.gltf(filepath=standalone_glb_out, export_format="GLB", export_apply=True)
         bpy.ops.export_scene.gltf(filepath=full_glb_out, export_format="GLB", export_apply=True)
     return out_files
 

@@ -331,9 +331,16 @@ def build_decisions(pd: str, rev: str) -> dict:
     for x in needs_:
         if x["blocking"] and x["status"] != "du":
             blockers.append("Thiếu dữ liệu: " + x["title_vi"])
+    from . import check_actions as CA
+    waive = CA.active_and_stale_waivers(pd, rev)
+    if waive["stale"]:
+        blockers.append("Có %d ghi chú bỏ qua đã CŨ (spec đã đổi): %s" % (
+            len(waive["stale"]), ", ".join(sorted(waive["stale"])[:5])))
     return {"schema": "cadfabric.decisions.v1", "revision": rev, "spec_sha256": sha,
             "option": {"winner": (spec.get("optioneering_summary") or {}).get("winner_strategy"), "chosen_by": spec.get("chosen_by") or "máy"},
             "roles": roles, "blockers": blockers, "release_ready": not blockers,
+            "waivers": list(waive["active"].values()),
+            "stale_waivers": list(waive["stale"].values()),
             "note": "Bước này chỉ tổng hợp. Chữ ký do người thực hiện bằng `cadfabric arch approve --role …`."}
 
 

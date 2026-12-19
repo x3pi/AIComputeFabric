@@ -28,7 +28,7 @@ def _merge_intervals(ivs: list[tuple[float, float]]) -> list[tuple[float, float]
     return [(a, b) for a, b in out]
 
 
-def _wall_opening_spans_for_room(spec: dict, sid: str, rect_mm: list, margin_mm: float = 150.0) -> list[tuple[float, float]]:
+def _wall_opening_spans_for_room(spec: dict, sid: str, rect_mm: list, margin_mm: float = 280.0) -> list[tuple[float, float]]:
     """Return merged blocked intervals `[t0, t1]` along room perimeter `[0, 2*(rw+rd))` where doors/windows sit."""
     rx, ry, rw, rd = [float(v) for v in rect_mm]
     per = 2.0 * (rw + rd)
@@ -98,13 +98,15 @@ def _perimeter_xy(rect_mm: list, t: float) -> tuple[float, float]:
     rx, ry, rw, rd = [float(v) for v in rect_mm]
     per = 2.0 * (rw + rd)
     t = t % per
+    cx0, cx1 = rx + min(220.0, rw * 0.25), rx + rw - min(220.0, rw * 0.25)
+    cy0, cy1 = ry + min(220.0, rd * 0.25), ry + rd - min(220.0, rd * 0.25)
     if t < rw:
-        return rx + t, ry + 120.0
+        return max(cx0, min(cx1, rx + t)), ry + 120.0
     if t < rw + rd:
-        return rx + rw - 120.0, ry + (t - rw)
+        return rx + rw - 120.0, max(cy0, min(cy1, ry + (t - rw)))
     if t < 2.0 * rw + rd:
-        return rx + rw - (t - rw - rd), ry + rd - 120.0
-    return rx + 120.0, ry + rd - (t - 2.0 * rw - rd)
+        return max(cx0, min(cx1, rx + rw - (t - rw - rd))), ry + rd - 120.0
+    return rx + 120.0, max(cy0, min(cy1, ry + rd - (t - 2.0 * rw - rd)))
 
 
 def route_building_electrical(spec: dict) -> dict:
@@ -226,14 +228,27 @@ def route_building_electrical(spec: dict) -> dict:
         50, [elec_riser_xy[0], elec_riser_xy[1], 1500.0], [elec_riser_xy[0], elec_riser_xy[1], z_roof_top]
     )
 
+    slab_above_thick = {}
+    occ_ids_el = [s["id"] for s in non_roof] + [s["id"] for s in storeys if s.get("is_roof")]
+    slab_by_st = {}
+    for sl in spec.get("slabs") or []:
+        slab_by_st[sl["storey_id"]] = max(slab_by_st.get(sl["storey_id"], 0.0), float(sl.get("thickness_mm") or 120.0))
+    for idx_s, s_id_cur in enumerate(occ_ids_el[:-1]):
+        slab_above_thick[s_id_cur] = slab_by_st.get(occ_ids_el[idx_s + 1], 120.0)
+
+    cove_bottom_by_space = {}
+    for ie in spec.get("interior_elements") or []:
+        if ie.get("kind") == "ceiling_cove" and ie.get("space_id") and ie.get("bbox_min_mm"):
+            cove_bottom_by_space[ie["space_id"]] = float(ie["bbox_min_mm"][2])
+
     # 2. Per-Storey Distribution Board (DB), Devices (Lights, Switches, Outlets, AC, Steamer) & Ceiling Conduits
     for st in non_roof:
         sid = st["id"]
         z_fl = float(st["elevation_mm"])
         h_st = float(st.get("height_mm", 3400))
         max_bh = max([float(b["size_mm"][1]) for b in (beams_by_storey.get(sid) or [])] + [350.0])
-        # Electrical conduit plenum sits at `z_fl + h_st - max_bh - 20` (40mm ABOVE water supply pipes!)
-        z_elec = z_fl + h_st - max_bh - 20.0
+        # Electrical conduit plenum sits strictly BELOW deepest beam soffit even with 32mm upward conduit extrusion!
+        z_elec = z_fl + h_st - max_bh - 50.0
         blocked = _column_obstacle_cells(spec, sid, clearance_mm=70)
 
         db_id = f"DB-{sid}"
@@ -276,9 +291,14 @@ def route_building_electrical(spec: dict) -> dict:
             sp_use = ds["use"]
             lum = mep_rules["luminaires"][ds["lighting"]["luminaire"]]
             lpts = _mep.grid_points(sp["rect_mm"], ds["lighting"]["count"])
+            z_lum = (
+                (z_fl + h_st - slab_above_thick.get(sid, 120.0) - 90.0)
+                if k in ("balcony", "terrace")
+                else min(z_fl + h_st - max(slab_above_thick.get(sid, 120.0) + 60.0, 295.0), cove_bottom_by_space.get(sp["id"], z_fl + h_st - 295.0) - 45.0)
+            )
             for lx, ly in lpts:
                 d_l = _add_dev(sid, sp["id"], lum.get("device_kind", "LED_DOWNLIGHT"), lum["work_code"], lum.get("label_vi", ds["lighting"]["luminaire"]),
-                               [lx, ly, z_fl + h_st - 150.0], int(lum["watt"]))
+                               [lx, ly, z_lum], int(lum["watt"]))
                 d_l["luminaire_type"] = ds["lighting"]["luminaire"]
                 if lum.get("symbol"):
                     d_l["symbol"] = lum["symbol"]
@@ -288,14 +308,15 @@ def route_building_electrical(spec: dict) -> dict:
             blocked_per = _wall_opening_spans_for_room(spec, sid, sp["rect_mm"])
             per = 2.0 * (rw + rd)
 
-            # Wall Switch near room entry (avoid door/window leaf)
-            sw_x = rx + 250.0 if cx > W_mm * 0.5 else rx + rw - 250.0
-            sw_y = ry + rd - 200.0 if ry < 6800 else ry + 200.0
-            sw_t_approx = (rw + rd + (rx + rw - sw_x)) if ry < 6800 else (sw_x - rx)
-            if any(a <= sw_t_approx <= b for a, b in blocked_per):
-                sw_x, sw_y = _perimeter_xy(sp["rect_mm"], _nudge_perimeter_point(per, sw_t_approx, blocked_per))
-            _add_dev(sid, sp["id"], "SWITCH", "ELEC_OUTLET_SWITCH_SET", f"Công tắc {sp['id']}", [sw_x, sw_y, z_fl + 1250.0], 0)
-            light_pts.append((int(round(sw_x)), int(round(sw_y)), z_fl + 1250.0))
+            # Wall Switch near room entry (avoid door/window leaf; switches for balcony/terrace stay indoors, so skip exterior exposed walls)
+            if k not in ("balcony", "terrace"):
+                sw_x = rx + 250.0 if cx > W_mm * 0.5 else rx + rw - 250.0
+                sw_y = ry + rd - 200.0 if ry < 6800 else ry + 200.0
+                sw_t_approx = (rw + rd + (rx + rw - sw_x)) if ry < 6800 else (sw_x - rx)
+                if any(a <= sw_t_approx <= b for a, b in blocked_per):
+                    sw_x, sw_y = _perimeter_xy(sp["rect_mm"], _nudge_perimeter_point(per, sw_t_approx, blocked_per))
+                _add_dev(sid, sp["id"], "SWITCH", "ELEC_OUTLET_SWITCH_SET", f"Công tắc {sp['id']}", [sw_x, sw_y, z_fl + 1250.0], 0)
+                light_pts.append((int(round(sw_x)), int(round(sw_y)), z_fl + 1250.0))
 
             # 2b. Socket outlets: density from the rules, spread along the room perimeter avoiding doors/windows
             btype_lc = str(spec.get("typology_id") or spec.get("building_type") or "").lower()
@@ -342,7 +363,8 @@ def route_building_electrical(spec: dict) -> dict:
                     st_hvac_w += ac_w
             if sp_use == "wc":
                 ef = mep_rules["exhaust_fan"]
-                ef_pos = [rx + 350.0, ry + 350.0, z_fl + h_st - 200.0]
+                z_ef = z_fl + h_st - max(slab_above_thick.get(sid, 120.0), 150.0) - 105.0
+                ef_pos = [rx + 350.0, ry + 350.0, z_ef]
                 _add_dev(sid, sp["id"], "EXHAUST_FAN", ef["work_code"], ef.get("label_vi", "Quạt hút WC"), ef_pos, int(ef["watt"]))
                 light_pts.append((int(round(ef_pos[0])), int(round(ef_pos[1])), ef_pos[2]))
                 st_hvac_w += int(ef["watt"])
@@ -365,18 +387,42 @@ def route_building_electrical(spec: dict) -> dict:
 
         # 2e. Route Orthogonal Ceiling Lighting Conduits (`PVC Ø20 + Cu/PVC 2x1.5`) as daisy-chained trunk
         if light_pts:
-            # Sort lighting points front-to-back for clean contractor daisy-chain trunking
+            # Sort lighting points front-to-back for clean contractor daisy-chain trunking; use lintel Z above door head for balcony/terrace drops
+            balc_spaces = {sp["id"]: sp for sp in spaces_by_storey.get(sid, []) if sp.get("kind") == "balcony"}
+            ext_light_info = {
+                (int(round(d["pos_mm"][0])), int(round(d["pos_mm"][1]))): balc_spaces[d["space_id"]]
+                for d in devices
+                if d.get("storey_id") == sid and d.get("space_id") in balc_spaces
+            }
+            z_lintel = z_fl + h_st - slab_above_thick.get(sid, 120.0) - 30.0
             light_pts_sorted = sorted(light_pts, key=lambda p: (p[1], p[0]))
             cur_xy = db_xy
             for lx, ly, lz in light_pts_sorted:
-                pts_2d = _astar_2d_rectilinear(cur_xy, (lx, ly), blocked, max_gx, max_gy, turn_penalty=4)
-                for i in range(len(pts_2d) - 1):
+                ext_sp = ext_light_info.get((lx, ly))
+                if ext_sp and ext_sp.get("rect_mm"):
+                    er = ext_sp["rect_mm"]
+                    y_step = int(min(float(D_mm) - 250.0, float(er[1]) + float(er[3]) + 300.0))
+                    pts_2d = _astar_2d_rectilinear(cur_xy, (lx, y_step), blocked, max_gx, max_gy, turn_penalty=4)
+                    for i in range(len(pts_2d) - 1):
+                        _add_run(sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
+                                 [pts_2d[i][0], pts_2d[i][1], z_elec], [pts_2d[i + 1][0], pts_2d[i + 1][1], z_elec])
                     _add_run(sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
-                             [pts_2d[i][0], pts_2d[i][1], z_elec], [pts_2d[i + 1][0], pts_2d[i + 1][1], z_elec])
-                if abs(z_elec - lz) > 150.0:
+                             [lx, y_step, z_elec], [lx, y_step, z_lintel])
                     _add_run(sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
-                             [lx, ly, z_elec], [lx, ly, lz])
-                cur_xy = (lx, ly)
+                             [lx, y_step, z_lintel], [lx, ly, z_lintel])
+                    if abs(z_lintel - lz) > 150.0:
+                        _add_run(sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
+                                 [lx, ly, z_lintel], [lx, ly, lz])
+                    cur_xy = (lx, y_step)
+                else:
+                    pts_2d = _astar_2d_rectilinear(cur_xy, (lx, ly), blocked, max_gx, max_gy, turn_penalty=4)
+                    for i in range(len(pts_2d) - 1):
+                        _add_run(sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
+                                 [pts_2d[i][0], pts_2d[i][1], z_elec], [pts_2d[i + 1][0], pts_2d[i + 1][1], z_elec])
+                    if abs(z_elec - lz) > 150.0:
+                        _add_run(sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
+                                 [lx, ly, z_elec], [lx, ly, lz])
+                    cur_xy = (lx, ly)
 
         # 2f. Route Orthogonal Power & AC Conduits (`PVC Ø25 + Cu/PVC 2x2.5+E`)
         if power_pts:

@@ -6,7 +6,7 @@ from .flow_io import _now, _read_json, _write_json
 
 # ================================================================ element locks
 LOCKS_REL = os.path.join("inputs", "locks.json")
-_LOCK_KEYS = ("target_id", "id", "element_id", "host_wall_id", "fixture_id", "space_id", "storey_id", "subsystem_id")
+_LOCK_KEYS = ("target_id", "id", "element_id", "part_id", "host_wall_id", "fixture_id", "space_id", "storey_id", "subsystem_id")
 _ID = re.compile(r"^[A-Za-z0-9_.:\-]{1,120}$")
 
 
@@ -44,6 +44,23 @@ def op_targets(op: dict) -> set:
         for v in (op or {}).get(k) or []:
             if isinstance(v, str):
                 out.add(v)
+    op_name = str((op or {}).get("op") or "").lower()
+    if op_name in ("set_roof_type", "set_roof_material") or "roof_type" in (op or {}):
+        out.add("roof")
+    if op_name == "set_part_material":
+        pid = (op or {}).get("partId") or (op or {}).get("part_id")
+        if isinstance(pid, str) and pid:
+            out.add(pid)
+    if "facade" in op_name:
+        out.add("facade")
+    if "wall" in op_name:
+        out.add("walls")
+    if op_name in ("set_storey_height", "storey_height"):
+        out.add(str((op or {}).get("storey_id") or "F1"))
+    if "window" in op_name:
+        out.add("windows")
+    if "door" in op_name:
+        out.add("mainDoor")
     return out
 
 

@@ -82,6 +82,7 @@ ARCH_PROGRAM_RESPONSE_FORMAT = {
                     "items": {"type": "array", "items": {"type": "number"}},
                 },
                 "elderly_friendly": {"type": "boolean"},
+                "mixed_use": {"type": "boolean"},
                 "front_setback_mm": {"type": "integer"},
                 "rear_setback_mm": {"type": "integer"},
                 "floors": {"type": "integer"},
@@ -405,10 +406,40 @@ def _extract_json(text: str) -> dict:
     raise ValueError("Model response did not contain a valid JSON object.")
 
 
+def _detect_mixed_use_text(text: str) -> bool:
+    s = str(text or "").lower()
+    if not s:
+        return False
+    has_res = bool(re.search(r"(ở gia đình|kết hợp ở|sinh hoạt gia đình|phòng khách gia đình|phòng ngủ|tang \d.*o|tầng trên.*ở)", s))
+    has_biz = bool(re.search(r"(nhà hàng|quán ăn|bánh cuốn|phở|bún|cafe|cà phê|kinh doanh|shophouse|buôn bán|tầng 1.*bếp|bếp công nghiệp)", s))
+    return bool(has_res and (has_biz or "kết hợp" in s))
+
+
+def _detect_skylight_text(text: str) -> bool:
+    return bool(re.search(r"(giếng trời|thông tầng|skylight|lấy sáng mái)", str(text or "").lower()))
+
+
+def _detect_counter_text(text: str) -> bool:
+    return bool(re.search(r"(quầy pha chế|quầy tráng bánh|quầy bar|quầy thu ngân|quầy phục vụ)", str(text or "").lower()))
+
+
+def _is_mixed_use_program(params: dict, storey_plans: list[dict] | None = None) -> bool:
+    if params.get("mixed_use") is True:
+        return True
+    if _detect_mixed_use_text(str(params.get("name") or "")):
+        return True
+    for sp in (storey_plans or [])[1:]:
+        if str(sp.get("front_room_kind") or "").lower() in ("bedroom", "living") or str(sp.get("rear_room_kind") or "").lower() in ("bedroom", "living"):
+            return True
+        if str(sp.get("front_furniture") or "").lower() in ("bedroom_suite", "living_lounge") or str(sp.get("rear_furniture") or "").lower() in ("bedroom_suite", "living_lounge"):
+            return True
+    return False
+
+
 def _default_storey_plans(params: dict) -> list[dict]:
     """Synthesize clean default per-storey descriptors when only high-level scalar params are supplied."""
     typ = resolve_typology(params.get("typology_id") or params.get("building_type") or params.get("building_use") or "", params.get("name") or "")
-    custom_plans = synthesize_typology_storey_plans(params, typ)
+    custom_plans = None if _is_mixed_use_program(params) else synthesize_typology_storey_plans(params, typ)
     if custom_plans is not None:
         return custom_plans
 
@@ -418,6 +449,7 @@ def _default_storey_plans(params: dict) -> list[dict]:
     h_up = max(3000, min(4800, int(params.get("upper_height_mm") or 3400)))
     sign_top = str(params.get("signboard_text") or "").strip()
     is_fnb = btype in ("restaurant", "cafe", "restaurant_shophouse", "fnb_shophouse") or bool(sign_top)
+    is_mixed = _is_mixed_use_program(params)
     is_office = btype == "office"
     is_villa = btype == "villa"
 
@@ -435,7 +467,7 @@ def _default_storey_plans(params: dict) -> list[dict]:
                 "signboard_text": sign_top,
                 "signboard_dentils": bool(sign_top),
                 "planter_hedge": bool(params.get("has_planter_box_f2", is_fnb and floors >= 2)),
-                "front_room_name": "Không gian phục vụ chính T1" if is_fnb else ("Không gian làm việc T1" if is_office else "Phòng khách chính"),
+                "front_room_name": "Sảnh phục vụ & Quầy pha chế T1" if (is_fnb and is_mixed) else ("Không gian phục vụ chính T1" if is_fnb else ("Không gian làm việc T1" if is_office else "Phòng khách chính")),
                 "front_room_kind": "dining_shop" if (is_fnb or is_office) else "living",
                 "front_furniture": "dining_hall" if is_fnb else ("office_desks" if is_office else "living_lounge"),
                 "rear_room_name": "Khu bếp chế biến T1" if is_fnb else ("Phòng họp T1" if is_office else "Bếp & Phòng ăn gia đình"),
@@ -456,16 +488,33 @@ def _default_storey_plans(params: dict) -> list[dict]:
                 "louver_screen": "right",
                 "pergola_canopy": "left",
                 "front_room_name": f"Phòng trà / Thờ T{fi}",
-                "front_room_kind": "dining_shop" if is_fnb else "living",
+                "front_room_kind": "living" if is_mixed else ("dining_shop" if is_fnb else "living"),
                 "front_furniture": "tea_lounge",
                 "rear_room_name": f"Khu phụ trợ / Giặt phơi T{fi}",
                 "rear_room_kind": "laundry",
                 "rear_furniture": "service_pantry",
                 "wc_count": 0,
             })
+        elif is_fnb and is_mixed and fi == 2:
+            plans.append({
+                "name": "Tầng 2 (Ăn Mở & Phòng Khách Gia Đình)",
+                "height_mm": h_up,
+                "facade_zone": "flush",
+                "opening_style": "sliding_window",
+                "opening_bays": 3,
+                "sheer_curtain": True,
+                "side_louvers": 6,
+                "front_room_name": "Phòng ăn mở tầng 2",
+                "front_room_kind": "dining_shop",
+                "front_furniture": "dining_hall",
+                "rear_room_name": "Phòng khách gia đình T2",
+                "rear_room_kind": "living",
+                "rear_furniture": "living_lounge",
+                "wc_count": 1,
+            })
         elif fi == 3 and floors >= 3 and (is_fnb or is_villa or params.get("has_recessed_balcony_f3")):
             plans.append({
-                "name": f"Tầng {fi} ({'Phòng VIP & Ban Công' if is_fnb else 'Phòng Ngủ Master & Loggia'})",
+                "name": f"Tầng {fi} ({'Phòng Ngủ Gia Đình & Loggia' if (is_fnb and is_mixed) else ('Phòng VIP & Ban Công' if is_fnb else 'Phòng Ngủ Master & Loggia')})",
                 "height_mm": h_up,
                 "facade_zone": "recessed_balcony",
                 "recess_mm": 1450,
@@ -473,14 +522,14 @@ def _default_storey_plans(params: dict) -> list[dict]:
                 "opening_bays": 3,
                 "railing_style": "iron_baluster" if is_villa else "tempered_glass",
                 "wood_soffit": True,
-                "pendant_lamps": 4 if is_fnb else 0,
-                "front_room_name": f"Phòng VIP trước T{fi}" if is_fnb else f"Phòng ngủ trước T{fi}",
-                "front_room_kind": "dining_shop" if is_fnb else "bedroom",
-                "front_furniture": "vip_round" if is_fnb else "bedroom_suite",
-                "rear_room_name": f"Phòng VIP sau T{fi}" if is_fnb else f"Phòng ngủ sau T{fi}",
-                "rear_room_kind": "dining_shop" if is_fnb else "bedroom",
-                "rear_furniture": "vip_round" if is_fnb else "bedroom_suite",
-                "wc_count": 2 if is_fnb else 1,
+                "pendant_lamps": 0 if (is_fnb and is_mixed) else (4 if is_fnb else 0),
+                "front_room_name": f"Phòng ngủ Master T{fi}" if (is_fnb and is_mixed) else (f"Phòng VIP trước T{fi}" if is_fnb else f"Phòng ngủ trước T{fi}"),
+                "front_room_kind": "bedroom" if (is_fnb and is_mixed) else ("dining_shop" if is_fnb else "bedroom"),
+                "front_furniture": "bedroom_suite" if (is_fnb and is_mixed) else ("vip_round" if is_fnb else "bedroom_suite"),
+                "rear_room_name": f"Phòng ngủ 2 T{fi}" if (is_fnb and is_mixed) else (f"Phòng VIP sau T{fi}" if is_fnb else f"Phòng ngủ sau T{fi}"),
+                "rear_room_kind": "bedroom" if (is_fnb and is_mixed) else ("dining_shop" if is_fnb else "bedroom"),
+                "rear_furniture": "bedroom_suite" if (is_fnb and is_mixed) else ("vip_round" if is_fnb else "bedroom_suite"),
+                "wc_count": 1 if (is_fnb and is_mixed) else (2 if is_fnb else 1),
             })
         else:
             plans.append({
@@ -491,12 +540,12 @@ def _default_storey_plans(params: dict) -> list[dict]:
                 "opening_bays": 3,
                 "sheer_curtain": is_fnb and fi == 2,
                 "side_louvers": 6 if (is_fnb and fi == 2) else 0,
-                "front_room_name": f"Không gian trước T{fi}" if (is_fnb or is_office) else f"Phòng ngủ trước T{fi}",
-                "front_room_kind": "dining_shop" if (is_fnb or is_office) else "bedroom",
-                "front_furniture": "dining_hall" if is_fnb else ("office_desks" if is_office else "bedroom_suite"),
-                "rear_room_name": f"Không gian sau T{fi}" if (is_fnb or is_office) else f"Phòng ngủ sau T{fi}",
-                "rear_room_kind": "kitchen_dining" if is_fnb else ("dining_shop" if is_office else "bedroom"),
-                "rear_furniture": "vip_round" if is_fnb else ("office_desks" if is_office else "bedroom_suite"),
+                "front_room_name": f"Phòng ngủ trước T{fi}" if (is_fnb and is_mixed) else (f"Không gian trước T{fi}" if (is_fnb or is_office) else f"Phòng ngủ trước T{fi}"),
+                "front_room_kind": "bedroom" if (is_fnb and is_mixed) else ("dining_shop" if (is_fnb or is_office) else "bedroom"),
+                "front_furniture": "bedroom_suite" if (is_fnb and is_mixed) else ("dining_hall" if is_fnb else ("office_desks" if is_office else "bedroom_suite")),
+                "rear_room_name": f"Phòng ngủ sau T{fi}" if (is_fnb and is_mixed) else (f"Không gian sau T{fi}" if (is_fnb or is_office) else f"Phòng ngủ sau T{fi}"),
+                "rear_room_kind": "bedroom" if (is_fnb and is_mixed) else ("kitchen_dining" if is_fnb else ("dining_shop" if is_office else "bedroom")),
+                "rear_furniture": "bedroom_suite" if (is_fnb and is_mixed) else ("vip_round" if is_fnb else ("office_desks" if is_office else "bedroom_suite")),
                 "wc_count": 1,
             })
     return plans
@@ -540,7 +589,7 @@ def furniture_min_depth_mm(preset: str) -> float:
     return 0.0
 
 
-def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list, z_fl: int, preset: str, is_ground_front: bool = False):
+def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list, z_fl: int, preset: str, is_ground_front: bool = False, include_service_counter: bool = False, use_steamer_counter: bool = False):
     """Place verified `AL1` catalog furniture inside any solved room bounding box `[rx, ry, rw, rd]`."""
     rx, ry, rw, rd = rect_mm
     cx = rx + rw // 2
@@ -563,9 +612,27 @@ def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list
                 "rot_deg": 0,
             })
             y_hi = disp_y - _bbox("FURN-DISPLAY-HERITAGE-3200")[1] / 2.0 - gap
-        for idx, (c_x, r_y) in enumerate(_seating_grid(rx + wg, rx + rw - wg, ry + wg, y_hi, _set_env("FURN-DINING-TABLE-4SEAT"), gap), start=1):
+        env_dt = _set_env("FURN-DINING-TABLE-4SEAT")
+        x_lo = rx + wg
+        if include_service_counter and rw >= 4000 and rd >= 5200:
+            c_sku = "KIT-STEAMER-COUNTER-2200" if use_steamer_counter else "KIT-PANTRY-SERVICE-1800"
+            c_len, c_dep = _bbox(c_sku)[:2]  # rot_deg=90 places length along Y and depth along X
+            cand_x_lo = rx + 80.0 + c_dep + gap
+            if (rx + rw - wg - cand_x_lo) >= env_dt[0] and (y_hi - (ry + wg)) >= env_dt[1]:
+                cy_ctr = int(max(ry + 900.0 + c_len * 0.5, min(y_hi - c_len * 0.5 - 200.0, ry + rd * 0.45)))
+                fixtures.append({
+                    "id": f"FX-{sid}-COUNTER",
+                    "name": "Quầy pha chế / tráng bánh" if use_steamer_counter else "Quầy pha chế / phục vụ",
+                    "storey_id": sid,
+                    "space_id": space_id,
+                    "sku": c_sku,
+                    "pos_mm": [int(rx + 80.0 + c_dep * 0.5), cy_ctr, z_fl],
+                    "rot_deg": 90,
+                })
+                x_lo = cand_x_lo
+        for idx, (c_x, r_y) in enumerate(_seating_grid(x_lo, rx + rw - wg, ry + wg, y_hi, env_dt, gap), start=1):
             fixtures.append({
-                "id": f"FX-{sid}-{space_id[-4:]}-T{idx}",
+                "id": f"FX-{sid}-{space_id.split('-')[-1]}-T{idx}",
                 "storey_id": sid,
                 "space_id": space_id,
                 "sku": "FURN-DINING-TABLE-4SEAT",
@@ -586,7 +653,7 @@ def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list
         y_lo, y_hi, x_hi = ry + wg, ry + rd - wg, rx + rw - wg
         if x_hi - x_lo >= env_v[0] and y_hi - y_lo >= env_v[1]:
             fixtures.append({
-                "id": f"FX-{sid}-{space_id[-4:]}-VIP",
+                "id": f"FX-{sid}-{space_id.split('-')[-1]}-VIP",
                 "storey_id": sid,
                 "space_id": space_id,
                 "sku": "FURN-VIP-ROUND-10SEAT",
@@ -597,7 +664,7 @@ def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list
             with_bar = False
             for idx, (c_x, r_y) in enumerate(_seating_grid(rx + wg, rx + rw - wg, ry + wg, ry + rd - wg, _set_env("FURN-DINING-TABLE-4SEAT"), gap), start=1):
                 fixtures.append({
-                    "id": f"FX-{sid}-{space_id[-4:]}-VIP" + ("" if idx == 1 else str(idx)),
+                    "id": f"FX-{sid}-{space_id.split('-')[-1]}-VIP" + ("" if idx == 1 else str(idx)),
                     "storey_id": sid,
                     "space_id": space_id,
                     "sku": "FURN-DINING-TABLE-4SEAT",
@@ -606,7 +673,7 @@ def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list
                 })
         if with_bar:
             fixtures.append({
-                "id": f"FX-{sid}-{space_id[-4:]}-BAR",
+                "id": f"FX-{sid}-{space_id.split('-')[-1]}-BAR",
                 "storey_id": sid,
                 "space_id": space_id,
                 "sku": "KIT-PANTRY-SERVICE-1800",
@@ -616,7 +683,7 @@ def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list
 
     elif p == "living_lounge":
         fixtures.append({
-            "id": f"FX-{sid}-{space_id[-4:]}-SOFA",
+            "id": f"FX-{sid}-{space_id.split('-')[-1]}-SOFA",
             "storey_id": sid,
             "space_id": space_id,
             "sku": "FURN-SOFA-LIVING-SET",
@@ -626,7 +693,7 @@ def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list
 
     elif p == "bedroom_suite":
         fixtures.append({
-            "id": f"FX-{sid}-{space_id[-4:]}-BED",
+            "id": f"FX-{sid}-{space_id.split('-')[-1]}-BED",
             "storey_id": sid,
             "space_id": space_id,
             "sku": "FURN-BED-DOUBLE-1800",
@@ -638,7 +705,7 @@ def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list
         rows = [ry + int(rd * 0.34), ry + int(rd * 0.68)] if rd >= 4400 else [cy]
         for idx, r_y in enumerate(rows, start=1):
             fixtures.append({
-                "id": f"FX-{sid}-{space_id[-4:]}-DSK{idx}",
+                "id": f"FX-{sid}-{space_id.split('-')[-1]}-DSK{idx}",
                 "storey_id": sid,
                 "space_id": space_id,
                 "sku": "FURN-OFFICE-DESK-WORKSTATION",
@@ -648,7 +715,7 @@ def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list
 
     elif p == "tea_lounge":
         fixtures.append({
-            "id": f"FX-{sid}-{space_id[-4:]}-TEA",
+            "id": f"FX-{sid}-{space_id.split('-')[-1]}-TEA",
             "storey_id": sid,
             "space_id": space_id,
             "sku": "FURN-TEA-LOWTABLE-6SEAT",
@@ -711,7 +778,7 @@ def _place_room_furniture(fixtures: list, sid: str, space_id: str, rect_mm: list
         for ti, (c_x, r_y) in enumerate(_seating_grid(rx + 850 + _bbox("KIT-PANTRY-SERVICE-1800")[1] / 2.0 + gap, rx + rw - wg,
                                                        ry + wg, ry + rd - wg, _set_env("FURN-DINING-TABLE-4SEAT"), gap), start=1):
             fixtures.append({
-                "id": f"FX-{sid}-{space_id[-4:]}-PT{ti}",
+                "id": f"FX-{sid}-{space_id.split('-')[-1]}-PT{ti}",
                 "storey_id": sid,
                 "space_id": space_id,
                 "sku": "FURN-DINING-TABLE-4SEAT",
@@ -992,6 +1059,7 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
 
     pal_in = params.get("palette") if isinstance(params.get("palette"), dict) else {}
     btype = str(params.get("building_type") or params.get("building_use") or "townhouse").strip().lower()
+    is_mixed_use = _is_mixed_use_program(params, storey_plans)
     roof_style = str(pal_in.get("roof_style") or ("pitched_tile" if btype == "villa" else "flat_parapet")).strip().lower()
     if roof_style not in ("flat_parapet", "asymmetric_parapet", "pitched_tile"):
         roof_style = "flat_parapet"
@@ -1068,6 +1136,7 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
     y_mid1 = max(y_b0 + 3600, min(y_b1 - core_d - (_rear_need + 250), y_mid1))
     y_mid2 = y_mid1 + core_d
 
+    has_stair_skylight = False
     if is_central_highrise:
         hr_stair_w = 2800
         hr_wc_w = min(2800, max(2100, int(round(W * 0.14 / 50.0) * 50)))
@@ -1089,6 +1158,15 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
         # the WC behind the stair -- all thresholds are rules (stair_side_corridor_min_mm, wc_min_clear_width_mm).
         core_fit, wc_behind_stair = _fit_core_widths(W, has_atrium, wc_x_end)
         has_atrium, wc_x_end = core_fit["atrium"], core_fit["wc_x_end_mm"]
+        has_stair_skylight = (
+            not has_atrium
+            and floors >= 2
+            and not params.get("no_atrium")
+            and (
+                bool(params.get("want_skylight"))
+                or (floors >= 3 and W <= 8000 and build_d >= 12000 and btype not in ("light_industrial", "warehouse", "factory"))
+            )
+        )
         void_x = wc_x_end + 50
         void_w = 950 if has_atrium else 0
         hall_x_upper = (void_x + void_w + 50) if has_atrium else (wc_x_end + 50)
@@ -1221,11 +1299,23 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
         is_fnb_type = btype in ("restaurant", "cafe")
         is_office_type = (btype == "office")
         def_fr_kind = "dining_shop" if (idx_f == 1 or is_fnb_type or is_office_type) else "bedroom"
-        def_fr_furn = "dining_hall" if (idx_f == 1 or is_fnb_type) else ("office_desks" if is_office_type else "bedroom_suite")
+        def_fr_furn = (
+            "dining_hall"
+            if is_fnb_type
+            else (
+                "office_desks"
+                if is_office_type
+                else (
+                    "tea_lounge"
+                    if (idx_f == 1 and btype == "shophouse")
+                    else ("living_lounge" if idx_f == 1 else "bedroom_suite")
+                )
+            )
+        )
         fr_name = str(sp_plan.get("front_room_name") or (f"Không gian ẩm thực trước T{idx_f}" if is_fnb_type else f"Phòng trước T{idx_f}")).strip()
         fr_kind = _norm_space_kind(sp_plan.get("front_room_kind"), def_fr_kind)
         fr_furn = str(sp_plan.get("front_furniture") or def_fr_furn).strip().lower()
-        if is_fnb_type:
+        if is_fnb_type and (not is_mixed_use or idx_f == 1):
             if fr_kind in ("bedroom", "laundry", "living"):
                 fr_kind = "dining_shop"
             if idx_f == 1 and fr_furn in ("bedroom_suite", "living_lounge", "tea_lounge", "office_desks"):
@@ -1298,7 +1388,12 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
                 win_sill = 250 if is_central_highrise else 550
                 win_sku, _bays = pick_sku(win_sku, op_bays, width_mm=win_w)
                 openings.append({"id": f"W-{sid}-FRONT", "storey_id": sid, "host_wall_id": f"W-{sid}-FRONT", "kind": "window", "sku": win_sku, "offset_mm": (W - win_w) // 2, "width_mm": win_w, "height_mm": win_h, "sill_height_mm": win_sill, "arch_top": is_arched, **({"bays": _bays} if _bays else {}), "sheer_curtain": has_curtain, "side_louvers": n_side_lv})
-            _place_room_furniture(fixtures, sid, f"SP-{sid}-FRONT", fr_rect, z_fl, fr_furn, is_ground_front=(idx_f == 1))
+            _place_room_furniture(
+                fixtures, sid, f"SP-{sid}-FRONT", fr_rect, z_fl, fr_furn,
+                is_ground_front=(idx_f == 1),
+                include_service_counter=(idx_f == 1 and (is_fnb_type or btype == "fnb_shophouse" or bool(params.get("has_service_counter")))),
+                use_steamer_counter=bool(re.search(r"(bánh cuốn|banh cuon|hấp|tráng bánh|phở|pho|bún)", (str(params.get("name") or "") + " " + str(any_signboard or "")).lower())),
+            )
 
         # Detached garden villas & perimeter Curtain-Wall towers get East & West side windows for daylight & ventilation
         if (typ["id"] == "villa" and W >= 9000) or is_central_highrise:
@@ -1323,7 +1418,7 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
         rr_name = str(sp_plan.get("rear_room_name") or (f"Không gian ẩm thực VIP T{idx_f}" if (is_fnb_type and idx_f > 1) else ("Khu bếp chế biến trung tâm" if is_fnb_type else f"Phòng sau T{idx_f}"))).strip()
         rr_kind = _norm_space_kind(sp_plan.get("rear_room_kind"), def_rr_kind)
         rr_furn = str(sp_plan.get("rear_furniture") or def_rr_furn).strip().lower()
-        if is_fnb_type:
+        if is_fnb_type and (not is_mixed_use or idx_f == 1):
             if rr_kind in ("bedroom", "laundry"):
                 rr_kind = "dining_shop"
             if idx_f == 1 and rr_furn in ("family_kitchen", "bedroom_suite", "living_lounge", "office_desks"):
@@ -1717,6 +1812,7 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
         "name": proj_name,
         "building_type": btype,
         "typology_id": typ["id"],
+        "mixed_use": bool(is_mixed_use),
         "layout_strategy": typ.get("layout_strategy", "tube_3zone"),
         "core_strategy": core_strategy,
         "facade_profile": str(params.get("facade_profile") or ("unitized_curtain_wall" if is_central_highrise else "standard_punched")),
@@ -1786,8 +1882,77 @@ def _compile_building_program_to_spec(params: dict, project_id: str = "ARCH-AUTO
         if not any((s == "universal_elderly_access" if isinstance(s, str) else s.get("id") == "universal_elderly_access") for s in subs_list):
             subs_list.append({"id": "universal_elderly_access", "enabled": True})
         spec["subsystems"] = subs_list
+    spec = propagate_spec(spec)
     from .stair_studio import upgrade_spec_vertical_circulation
     spec = upgrade_spec_vertical_circulation(spec)
+    if (not is_central_highrise) and has_stair_skylight and (spec.get("stairs") or []):
+        # Compact stairwell skylight (`Giếng trời thông tầng`) on narrow shophouses: placed strictly inside
+        # the stairwell opening, and shape upper-storey hall polygons cleanly around it (0 overlap, 0 corridor loss).
+        st0_r = [float(v) for v in spec["stairs"][0]["rect_mm"][:4]]
+        vx = int(st0_r[0] + 150)
+        vy = int(st0_r[1] + 200)
+        vw = max(550, int(st0_r[2] - 300))
+        vd = max(900, int(st0_r[3] - 400))
+        for st in (spec.get("storeys") or [])[1:]:
+            if st.get("is_roof"):
+                continue
+            sid_v = st["id"]
+            hall_sp = next((sp for sp in spec.get("spaces") or [] if sp.get("storey_id") == sid_v and sp.get("kind") == "stair_hall"), None)
+            if hall_sp and hall_sp.get("rect_mm"):
+                hx, hy, hw, hd = [int(v) for v in hall_sp["rect_mm"][:4]]
+                if vx > hx + 550 and vy >= hy + 40 and vx < hx + hw - 200:
+                    vw_fit = min(vw, (hx + hw) - vx)
+                    vd_fit = min(vd, (hy + hd) - vy - 20)
+                    if vy + vd_fit + 40 < hy + hd:
+                        hall_sp["polygon_mm"] = [
+                            [hx, hy],
+                            [hx + hw, hy],
+                            [hx + hw, vy - 20],
+                            [vx - 20, vy - 20],
+                            [vx - 20, vy + vd_fit + 20],
+                            [hx + hw, vy + vd_fit + 20],
+                            [hx + hw, hy + hd],
+                            [hx, hy + hd],
+                        ]
+                    else:
+                        hall_sp["polygon_mm"] = [
+                            [hx, hy],
+                            [hx + hw, hy],
+                            [hx + hw, vy - 20],
+                            [vx - 20, vy - 20],
+                            [vx - 20, hy + hd],
+                            [hx, hy + hd],
+                        ]
+                else:
+                    vw_fit, vd_fit = vw, vd
+            else:
+                vw_fit, vd_fit = vw, vd
+            if not any(sp.get("storey_id") == sid_v and sp.get("kind") == "void" for sp in spec.get("spaces") or []):
+                spec["spaces"].append({
+                    "id": f"SP-{sid_v}-VOID",
+                    "storey_id": sid_v,
+                    "name": "Giếng trời thông tầng",
+                    "kind": "void",
+                    "rect_mm": [vx, vy, vw_fit, vd_fit],
+                    "status": "VERIFIED",
+                })
+        if roof_style != "pitched_tile":
+            rf_slab = next((s for s in spec.get("slabs") or [] if s.get("id") == "SLAB-ROOF"), None)
+            if rf_slab is not None:
+                rf_slab.setdefault("void_rects_mm", []).append([vx, vy, vw, vd])
+            if not any(fe.get("kind") == "skylight" for fe in spec.get("facade_elements") or []):
+                spec["facade_elements"].append({
+                    "id": "ROOF-SKYLIGHT-GLASS",
+                    "storey_id": "ROOF",
+                    "kind": "skylight",
+                    "name": "Mái kính cường lực 10mm lấy sáng & thông gió đối lưu Giếng trời",
+                    "work_code": "SKYLIGHT_TEMPERED_GLASS_M2",
+                    "qty": round((vw * vd) / 1e6, 2),
+                    "unit": "m2",
+                    "bbox_min_mm": [vx - 150, vy - 150, z_rf + 20],
+                    "bbox_max_mm": [vx + vw + 150, vy + vd + 150, z_rf + 160],
+                    "status": "VERIFIED",
+                })
     if not is_central_highrise:
         _place_wet_shaft(spec)
     if core_fit and core_fit["decisions"]:
@@ -1967,6 +2132,12 @@ def plan_from_nl(request_text: str, project_dir: str, ask_fn, has_reference_imag
         params["lot_area_m2"] = inferred_m2
     if inferred_eld and not params.get("elderly_friendly"):
         params["elderly_friendly"] = True
+    if _detect_mixed_use_text(request_text) and "mixed_use" not in params:
+        params["mixed_use"] = True
+    if _detect_skylight_text(request_text) and "want_skylight" not in params:
+        params["want_skylight"] = True
+    if _detect_counter_text(request_text) and "has_service_counter" not in params:
+        params["has_service_counter"] = True
     from .interior_studio import is_interior_studio_requested
     if is_interior_studio_requested(request_text) and not params.get("interior_studio"):
         params["interior_studio"] = True

@@ -11,7 +11,7 @@ class Declarations(unittest.TestCase):
         ai = {s["id"]: [a["role"] for a in s.get("ai") or []] for s in flow["steps"]}
         self.assertEqual(sorted(ai["archviz"]), ["art_director", "critic"])
         self.assertEqual(ai["requirements"], ["req_split"])
-        for sid in ("build", "render", "scorecard", "studio", "package"):
+        for sid in ("build", "scorecard", "studio", "package"):
             self.assertEqual(ai[sid], [], sid)
         for s in flow["steps"]:
             for a in s.get("ai") or []:

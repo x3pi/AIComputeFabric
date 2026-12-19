@@ -97,8 +97,10 @@ def synthesize(spec: dict, params: dict) -> dict:
         sid = st["id"]
         z_fl = float(st["elevation_mm"])
         h_st = float(st.get("height_mm", 3400))
-        z_ceil = z_fl + h_st - 140.0
-        z_tray = z_fl + h_st - 320.0
+        st_beams_f = [float((b.get("size_mm") or [200, 350])[1]) for b in (spec.get("beams") or []) if b.get("storey_id") == sid]
+        max_bh_f = max(st_beams_f + [350.0])
+        z_ceil = z_fl + h_st - 300.0
+        z_tray = z_fl + h_st - max_bh_f - 45.0
         blocked = _column_obstacle_cells(spec, sid, clearance_mm=60)
         det_pts = []
 

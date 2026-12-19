@@ -70,7 +70,7 @@ def ARCH():
 
 def _default_rev(project_dir, prof):
     """The version shown when none is asked for: architecture = newest revision that has a design; others = their latest version."""
-    return E.latest_and_next_rev(project_dir)[0] if prof.id == "arch" else (prof.latest(project_dir) or "main")
+    return E.latest_and_next_rev(project_dir)[0] if prof.domain == "arch" else (prof.latest(project_dir) or "main")
 
 
 def _prof(project_dir=None, profile=None):
@@ -115,6 +115,8 @@ def _inherit_labels(doc: dict, base: dict) -> dict:
     """A saved flow keeps the person's choices (enabled, pause_before, param values, budget); names, roles, outputs,
     help text and parameters it has never seen come from the base (the saved copy predates them)."""
     by = {s.get("id"): s for s in (base or {}).get("steps") or [] if isinstance(s, dict)}
+    if isinstance(doc.get("steps"), list) and by:
+        doc["steps"] = [s for s in doc["steps"] if isinstance(s, dict) and s.get("id") in by]
     for s in doc.get("steps") or []:
         b = by.get((s or {}).get("id")) or {}
         for k in _LABEL_KEYS:
@@ -148,6 +150,11 @@ _PARAM_SPEC = {
     "views": (list, lambda v: bool(v) and all(x in ("hero", "front", "top", "side", "wireframe") for x in v)),
     "res": (str, lambda v: re.match(r"^\d{3,4}x\d{3,4}$", v) is not None),
     "frames": (int, lambda v: 24 <= v <= 1440),
+    # ai_architect pipeline
+    "tier_id": (str, lambda v: v in ("economy", "saving", "standard", "premium")),
+    "auto_fit": (bool, lambda v: True),
+    "fast_glb": (bool, lambda v: True),
+    "standalone_mode": (bool, lambda v: True),
 }
 
 
@@ -459,7 +466,7 @@ from . import edit_stage as _ES  # noqa: E402
 from . import data_needs as _DN  # noqa: E402
 
 STEP_FUNCS = {"interior": _step_interior, "site": _FP.step_site, "build": _step_build, "edit": _ES.step, "codecheck": _FP.step_codecheck, "coordination": _FP.step_coordination, "sun": _FP.step_sun, "structure": _FP.step_structure,
-              "render": _step_render, "archviz": _step_archviz, "scorecard": _step_scorecard, "documents": _FP.step_documents, "permit": _FP.step_permit,
+              "archviz": _step_archviz, "scorecard": _step_scorecard, "documents": _FP.step_documents, "permit": _FP.step_permit,
               "studio": _step_studio, "requirements": _step_requirements, "decisions": _FP.step_decisions, "package": _step_package}
 
 
@@ -537,7 +544,7 @@ def flow_status(project_dir: str, rev: str = "", profile=None) -> dict:
             upstream = max(upstream or 0, newest)
     revs = prof.versions(project_dir)
     return {"rev": rev, "revisions": revs, "flow": flow, "source": src, "steps": steps, "state": state, "profile": prof.brief(),
-            "info_state": info_state(rdir, rev, revs) if prof.id == "arch" else None,
+            "info_state": info_state(rdir, rev, revs) if prof.domain == "arch" else None,
             "errors": validate_flow(flow, prof), "param_spec": {k: v[0].__name__ for k, v in _PARAM_SPEC.items()}}
 
 

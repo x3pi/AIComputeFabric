@@ -247,6 +247,18 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
         openings_by_wall.setdefault(op["host_wall_id"], []).append(op)
 
     # 2a. Concrete Columns, Beams, Slabs, Stairs (strict deduplication priority: Column -> Beam -> Slab)
+    st_ov = ((spec.get("engineering_overrides") or {}).get("structure") or {})
+    cg_ov = str(st_ov.get("concrete_grade") or "").strip().upper()
+    sg_ov = str(st_ov.get("steel_grade") or "").strip().upper()
+    fd_ov = str(st_ov.get("foundation_type") or "").strip().lower()
+    conc_factor = {"M200": 0.88, "M250": 0.95, "M300": 1.0, "M350": 1.12}.get(cg_ov, 1.0)
+    steel_factor = {"CB300-V": 0.96, "CB400-V": 1.0, "CB500-V": 1.08}.get(sg_ov, 1.0)
+    conc_tag = f" [{cg_ov}]" if cg_ov else ""
+    def _conc_rec(base_rec: dict) -> dict:
+        if conc_factor != 1.0:
+            base_rec["price_factor"] = conc_factor
+        return base_rec
+
     for col in spec.get("columns") or []:
         st = storeys[col["storey_id"]]
         w_m = col["size_mm"][0] / 1000.0
@@ -254,12 +266,12 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
         h_m = st["height_mm"] / 1000.0
         vol = w_m * d_m * h_m
         fw = 2.0 * (w_m + d_m) * h_m
-        qto_records.append({
+        qto_records.append(_conc_rec({
             "element_id": col["id"], "ifc_guid": col["ifc_guid"], "storey_id": col["storey_id"],
             "wbs": "02_STRUCTURE", "work_code": "CONCRETE_C25_READYMIX_M3",
-            "description": f"Bê tông cột {col['id']} ({col['size_mm'][0]}x{col['size_mm'][1]}mm)",
+            "description": f"Bê tông{conc_tag} cột {col['id']} ({col['size_mm'][0]}x{col['size_mm'][1]}mm)",
             "qty": round(vol, 4), "unit": "m3", "formula": "b*h*H_storey", "status": col.get("status", "ASSUMED"),
-        })
+        }))
         qto_records.append({
             "element_id": col["id"], "ifc_guid": col["ifc_guid"], "storey_id": col["storey_id"],
             "wbs": "02_STRUCTURE", "work_code": "FORMWORK_TIMBER_FILM_M2",
@@ -274,12 +286,12 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
         h_below_slab_m = max(0.10, (bm["size_mm"][1] - 120) / 1000.0)
         vol = b_m * h_below_slab_m * net_L_m
         fw = (2.0 * h_below_slab_m + b_m) * net_L_m
-        qto_records.append({
+        qto_records.append(_conc_rec({
             "element_id": bm["id"], "ifc_guid": bm["ifc_guid"], "storey_id": bm["storey_id"],
             "wbs": "02_STRUCTURE", "work_code": "CONCRETE_C25_READYMIX_M3",
-            "description": f"Bê tông bụng dầm {bm['id']} (đã trừ nút cột & chiều dày sàn)",
+            "description": f"Bê tông{conc_tag} bụng dầm {bm['id']} (đã trừ nút cột & chiều dày sàn)",
             "qty": round(vol, 4), "unit": "m3", "formula": "b*(h_beam-t_slab)*L_clear", "status": bm.get("status", "ASSUMED"),
-        })
+        }))
         qto_records.append({
             "element_id": bm["id"], "ifc_guid": bm["ifc_guid"], "storey_id": bm["storey_id"],
             "wbs": "02_STRUCTURE", "work_code": "FORMWORK_TIMBER_FILM_M2",
@@ -293,12 +305,12 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
         net_a_m2 = max(0.0, poly.area - voids_a) * 1e-6
         t_m = sl.get("thickness_mm", 120) / 1000.0
         vol = net_a_m2 * t_m
-        qto_records.append({
+        qto_records.append(_conc_rec({
             "element_id": sl["id"], "ifc_guid": sl["ifc_guid"], "storey_id": sl["storey_id"],
             "wbs": "02_STRUCTURE", "work_code": "CONCRETE_C25_READYMIX_M3",
-            "description": f"Bê tông bản sàn {sl['id']} dày {sl.get('thickness_mm', 120)}mm (trừ lỗ thang & giếng trời)",
+            "description": f"Bê tông{conc_tag} bản sàn {sl['id']} dày {sl.get('thickness_mm', 120)}mm (trừ lỗ thang & giếng trời)",
             "qty": round(vol, 4), "unit": "m3", "formula": "(A_gross - A_voids)*t_slab", "status": sl.get("status", "USER_CONFIRMED"),
-        })
+        }))
         if sl.get("elevated", True):
             qto_records.append({
                 "element_id": sl["id"], "ifc_guid": sl["ifc_guid"], "storey_id": sl["storey_id"],
@@ -312,12 +324,14 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
         fh_m = ftg.get("thickness_mm", 450) / 1000.0
         vol = fw_m * fd_m * fh_m
         form = 2.0 * (fw_m + fd_m) * fh_m
-        qto_records.append({
+        ft_kind = fd_ov or str(ftg.get("foundation_type") or "")
+        ft_note = f" ({ft_kind})" if ft_kind else ""
+        qto_records.append(_conc_rec({
             "element_id": ftg["id"], "ifc_guid": ftg["ifc_guid"], "storey_id": ftg["storey_id"],
             "wbs": "02_STRUCTURE", "work_code": "CONCRETE_C25_READYMIX_M3",
-            "description": f"Bê tông đài/đế móng nông {ftg['id']} ({ftg['rect_mm'][2]}x{ftg['rect_mm'][3]}x{ftg.get('thickness_mm', 450)}mm)",
+            "description": f"Bê tông{conc_tag} đài/đế móng{ft_note} {ftg['id']} ({ftg['rect_mm'][2]}x{ftg['rect_mm'][3]}x{ftg.get('thickness_mm', 450)}mm)",
             "qty": round(vol, 4), "unit": "m3", "formula": "B*L*H_footing", "status": ftg.get("status", "ASSUMED"),
-        })
+        }))
         qto_records.append({
             "element_id": ftg["id"], "ifc_guid": ftg["ifc_guid"], "storey_id": ftg["storey_id"],
             "wbs": "02_STRUCTURE", "work_code": "FORMWORK_TIMBER_FILM_M2",
@@ -331,12 +345,12 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
         flight_w_m = (stair.get("flight_width_mm") or (min(sw_m, sd_m) * 460.0)) / 1000.0
         slope_run_m = max(sw_m, sd_m) * 1.85
         vol = flight_w_m * slope_run_m * 0.18
-        qto_records.append({
+        qto_records.append(_conc_rec({
             "element_id": stair["id"], "ifc_guid": stair["ifc_guid"], "storey_id": stair["storey_id"],
             "wbs": "02_STRUCTURE", "work_code": "CONCRETE_C25_READYMIX_M3",
-            "description": f"Bê tông bản thang nghiêng, chiếu nghỉ & bậc thang {stair['id']} ({stair['num_risers']} bậc Cung Sinh)",
+            "description": f"Bê tông{conc_tag} bản thang nghiêng, chiếu nghỉ & bậc thang {stair['id']} ({stair['num_risers']} bậc Cung Sinh)",
             "qty": round(vol, 4), "unit": "m3", "formula": "V_waist_and_steps", "status": "VERIFIED",
-        })
+        }))
         qto_records.append({
             "element_id": stair["id"], "ifc_guid": stair["ifc_guid"], "storey_id": stair["storey_id"],
             "wbs": "04_FINISHES", "work_code": "STAIR_OAK_TREAD_GLASS_RAIL_M",
@@ -487,6 +501,12 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
             "qty": round(L_m, 3), "unit": "md", "formula": "exact_3d_steiner_astar_segment", "status": "VERIFIED",
         })
 
+    def _st_lbl(sid_v: str, desc_txt: str = "") -> str:
+        s_txt = str(sid_v or "").strip()
+        if s_txt.upper() == "ROOF" or "tầng" in desc_txt.lower():
+            return f"({s_txt})"
+        return f"tầng {s_txt}"
+
     if spec.get("mep_fittings"):
         by_st_fit = {}
         for fit in spec["mep_fittings"]:
@@ -495,7 +515,7 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
             qto_records.append({
                 "element_id": f"MEP-FITTINGS-{sid_f}", "ifc_guid": flist[0]["ifc_guid"], "storey_id": sid_f,
                 "wbs": "06_SANITARY_MEP_KITCHEN", "work_code": "MEP_FITTING_PPR_PVC_PC",
-                "description": f"Phụ kiện tê/cút/chếch 45°/con thỏ tuyến MEP 3D tầng {sid_f}",
+                "description": f"Phụ kiện tê/cút/chếch 45°/con thỏ tuyến MEP 3D {_st_lbl(sid_f)}",
                 "qty": len(flist), "unit": "cái", "formula": "exact_3d_node_degree_count", "status": "VERIFIED",
             })
 
@@ -523,7 +543,7 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
                 # one line per (storey, work code, kind): the code is in the id so two sizes/types never share an id
                 "element_id": f"ELDEV-{kind_d}-{sid_d}-{wc_d}", "ifc_guid": dlist[0]["ifc_guid"], "storey_id": sid_d,
                 "wbs": "06_SANITARY_MEP_KITCHEN", "work_code": wc_d,
-                "description": f"Thiết bị điện/ĐH {dlist[0]['label']} tầng {sid_d} ({len(dlist)} vị trí)",
+                "description": f"Thiết bị điện/ĐH {dlist[0]['label']} {_st_lbl(sid_d, dlist[0]['label'])} ({len(dlist)} vị trí)",
                 "qty": len(dlist), "unit": unit_by_wc.get(wc_d, "bộ"),
                 "formula": "exact_3d_device_count", "status": "VERIFIED",
             })
@@ -538,7 +558,7 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
             qto_records.append({
                 "element_id": f"ELRUN-{ctype_e}-{sid_e}", "ifc_guid": rlist[0]["ifc_guid"], "storey_id": sid_e,
                 "wbs": "06_SANITARY_MEP_KITCHEN", "work_code": wc_e,
-                "description": f"Tuyến ống luồn & cáp điện 3D {cspec_e} tầng {sid_e} ({len(rlist)} đoạn)",
+                "description": f"Tuyến ống luồn & cáp điện 3D {cspec_e} {_st_lbl(sid_e)} ({len(rlist)} đoạn)",
                 "qty": round(tot_m, 2), "unit": "md",
                 "formula": "exact_3d_rectilinear_astar_sum", "status": "VERIFIED",
             })
@@ -550,10 +570,11 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
             key = (sdv["storey_id"], sdv["work_code"], sdv["kind"], sdv.get("unit", "bộ"))
             sdev_groups.setdefault(key, []).append(sdv)
         for (sid_s, wc_s, kind_s, unit_s), dlist in sorted(sdev_groups.items()):
+            s_lbl = dlist[0].get("label", kind_s)
             qto_records.append({
                 "element_id": f"SUBDEV-{kind_s}-{sid_s}", "ifc_guid": dlist[0]["ifc_guid"], "storey_id": sid_s,
                 "wbs": "06_SANITARY_MEP_KITCHEN", "work_code": wc_s,
-                "description": f"[{dlist[0].get('subsystem_id', 'SUB').upper()}] {dlist[0].get('label', kind_s)} tầng {sid_s} ({len(dlist)} vị trí)",
+                "description": f"[{dlist[0].get('subsystem_id', 'SUB').upper()}] {s_lbl} {_st_lbl(sid_s, s_lbl)} ({len(dlist)} vị trí)",
                 "qty": len(dlist), "unit": unit_s,
                 "formula": "modular_subsystem_device_count", "status": "VERIFIED",
             })
@@ -565,10 +586,11 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
             srun_groups.setdefault(key, []).append(srn)
         for (sid_sr, wc_sr, sys_sr), rlist in sorted(srun_groups.items()):
             tot_m = sum(float(r["length_mm"]) for r in rlist) / 1000.0
+            sr_lbl = rlist[0].get("label", sys_sr)
             qto_records.append({
                 "element_id": f"SUBRUN-{sys_sr}-{sid_sr}", "ifc_guid": rlist[0]["ifc_guid"], "storey_id": sid_sr,
                 "wbs": "06_SANITARY_MEP_KITCHEN", "work_code": wc_sr,
-                "description": f"[{rlist[0].get('subsystem_id', 'SUB').upper()}] Tuyến 3D {rlist[0].get('label', sys_sr)} tầng {sid_sr} ({len(rlist)} đoạn)",
+                "description": f"[{rlist[0].get('subsystem_id', 'SUB').upper()}] Tuyến 3D {sr_lbl} {_st_lbl(sid_sr, sr_lbl)} ({len(rlist)} đoạn)",
                 "qty": round(tot_m, 2), "unit": "md",
                 "formula": "modular_subsystem_3d_route_sum", "status": "VERIFIED",
             })
@@ -607,30 +629,39 @@ def compute_project_qto(spec: dict, company_dir=None, pricebook_path=None) -> di
     bbs_data = compute_approved_bbs(spec)
     if bbs_data.get("approved"):
         for rb in bbs_data["bars"]:
-            qto_records.append({
+            rb_rec = {
                 "element_id": f"REBAR-{rb['member_id']}-{rb['bar_mark']}",
                 "ifc_guid": rb["ifc_guid"],
                 "storey_id": rb["storey_id"],
                 "wbs": "02_STRUCTURE",
                 "work_code": "REBAR_CB400V_FABRICATED_KG",
-                "description": f"Cốt thép {rb['grade']} Ø{rb['diameter_mm']} [{rb['bar_mark']} - {rb['member_id']}] ({rb['count']} thanh × {rb['cut_length_mm']}mm, duyệt: {bbs_data['approval_id']})",
+                "description": f"Cốt thép {sg_ov or rb['grade']} Ø{rb['diameter_mm']} [{rb['bar_mark']} - {rb['member_id']}] ({rb['count']} thanh × {rb['cut_length_mm']}mm, duyệt: {bbs_data['approval_id']})",
                 "qty": rb["mass_kg"],
                 "unit": "kg",
                 "formula": "L_centerline*pi*d^2/4*7850",
                 "status": "VERIFIED",
-            })
+            }
+            if steel_factor != 1.0:
+                rb_rec["price_factor"] = steel_factor
+            qto_records.append(rb_rec)
     else:
+        sg_note = f" [{sg_ov}]" if sg_ov else ""
         qto_records.append({
             "element_id": "STR-REBAR-ALL", "ifc_guid": spec["building_ifc_guid"], "storey_id": "ALL",
             "wbs": "01_FOUNDATION_AND_REBAR_GATE", "work_code": "STRUCTURAL_REBAR_UNSPECIFIED",
-            "description": "Cốt thép chịu lực móng, cột, dầm, sàn, cầu thang (CHƯA CÓ BẢNG THỐNG KÊ THÉP BBS KỸ SƯ DUYỆT)",
+            "description": f"Cốt thép chịu lực{sg_note} móng, cột, dầm, sàn, cầu thang (CHƯA CÓ BẢNG THỐNG KÊ THÉP BBS KỸ SƯ DUYỆT)",
             "qty": None, "unit": "kg", "formula": "UNSPECIFIED_NEED_ENGINEER_BBS", "status": "MISSING",
         })
     if not spec.get("approved_geotech_foundation"):
+        fd_desc = (
+            "Hệ cọc BTCT / gia cố nền móng sâu (Móng cọc — chờ hồ sơ địa chất)"
+            if fd_ov == "coc"
+            else "Hệ cọc BTCT / gia cố nền móng sâu (CHƯA CÓ HỒ SƠ ĐỊA CHẤT KHU ĐẤT)"
+        )
         qto_records.append({
             "element_id": "STR-FOUNDATION-DEEP", "ifc_guid": spec["site"]["ifc_guid"], "storey_id": "F1",
             "wbs": "01_FOUNDATION_AND_REBAR_GATE", "work_code": "FOUNDATION_PILING_UNSPECIFIED",
-            "description": "Hệ cọc BTCT / gia cố nền móng sâu (CHƯA CÓ HỒ SƠ ĐỊA CHẤT KHU ĐẤT)",
+            "description": fd_desc,
             "qty": None, "unit": "hệ", "formula": "UNSPECIFIED_NEED_GEOTECH", "status": "MISSING",
         })
 

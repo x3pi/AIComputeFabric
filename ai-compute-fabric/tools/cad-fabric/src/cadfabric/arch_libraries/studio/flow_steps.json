@@ -145,28 +145,9 @@
       }
     },
     {
-      "id": "render",
-      "name_vi": "Ảnh kiểm tra nhanh (Cycles, khối thiết kế)",
-      "short_vi": "Ảnh nhanh",
-      "role": "CF",
-      "enabled": true,
-      "pause_before": false,
-      "outputs": [
-        "renders"
-      ],
-      "params": {
-        "samples": 48,
-        "min_free_ram_gb": 6
-      },
-      "params_help": {
-        "samples": "số mẫu Cycles (thấp = nhanh, nhiễu)",
-        "min_free_ram_gb": "RAM trống tối thiểu (GB) trước khi mở Blender; thiếu thì bước dừng ngay thay vì làm máy hết RAM (2026-12-09 render làm OOM killer giết Chrome). 6 là giá trị khởi điểm chọn tay, CHƯA đo đỉnh RAM của Blender; 0 = tắt kiểm tra."
-      }
-    },
-    {
       "id": "archviz",
-      "name_vi": "Diễn họa: chọn mẫu thật, dựng cảnh, render, cổng G01–G16",
-      "short_vi": "Diễn họa",
+      "name_vi": "Diễn họa & Render Cycles PBR: chọn mẫu thật, dựng cảnh, render, cổng G01–G16",
+      "short_vi": "Diễn họa & Render",
       "role": "AVZ",
       "enabled": true,
       "pause_before": false,
@@ -324,8 +305,8 @@
       "step": "build"
     },
     "arch-render": {
-      "vi": "Render ảnh nhanh",
-      "step": "render"
+      "vi": "Diễn họa & Render",
+      "step": "archviz"
     },
     "arch-evaluate": {
       "vi": "Thẩm định độc lập"

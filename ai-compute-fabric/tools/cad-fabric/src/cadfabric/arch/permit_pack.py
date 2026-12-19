@@ -55,7 +55,8 @@ def assess(pd: str, rev: str, rules: dict, needs: list, approvals: dict, spec_sh
                 notes.append("dữ liệu đầu vào '%s' đang %s: %s" % (need["id"], need["status"], need.get("detail") or ""))
             if it["kind"] == "engineer" and files:
                 try:
-                    st = json.load(open(files[0], encoding="utf-8")).get("status")
+                    with open(files[0], encoding="utf-8") as ff:
+                        st = json.load(ff).get("status")
                 except (OSError, ValueError):
                     st = None
                 if st != "khop":
@@ -101,5 +102,6 @@ def build(pd: str, rev: str, report: dict, out_dir: str) -> dict:
         L.append("| %d | %s | **%s** | %s | %s |" % (k, it["label"], lab.get(it["status"], it["status"]), "<br>".join("`%s`" % os.path.basename(x) for x in it["files"]) or "—", "<br>".join(it["notes"]) or ""))
     L += ["", "Tổng: " + ", ".join("%s %d" % (lab.get(s, s), v) for s, v in sorted(report["counts"].items())), "Sẵn sàng nộp: **%s**" % ("CÓ" if report["ready_to_submit"] else "CHƯA"),
           "Đối chiếu thủ tục địa phương: **%s** — %s" % ("ĐÃ" if report.get("local_procedure_matched") else "CHƯA", report.get("local_procedure_detail", ""))]
-    open(os.path.join(out_dir, "INDEX.md"), "w", encoding="utf-8").write("\n".join(L) + "\n")
+    with open(os.path.join(out_dir, "INDEX.md"), "w", encoding="utf-8") as idxf:
+        idxf.write("\n".join(L) + "\n")
     return {"copied": n, "bytes": tot}

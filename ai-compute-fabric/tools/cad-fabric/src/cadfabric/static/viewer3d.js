@@ -949,6 +949,14 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     helperBoxesDirty = true;
   };
 
+  const updateEntryMatrices = (entry) => {
+    if (!entry || !entry.wrap) return;
+    entry.wrap.updateMatrixWorld(true);
+    entry.worldBox.copy(entry.localBox).applyMatrix4(entry.wrap.matrixWorld);
+    entry.worldBoxVer = worldVersion;
+    helperBoxesDirty = true;
+  };
+
   const getEntryWorldBox = (entry) => {
     if (entry.worldBoxVer !== worldVersion) {
       entry.worldBox.copy(entry.localBox).applyMatrix4(entry.wrap.matrixWorld);
@@ -1027,12 +1035,23 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   // per-part data (they never look at mesh.visible); a selected/hovered part is drawn over the merged copy with its highlight material.
   const BATCH_MIN_PARTS = 300;
   const batchable = !(hasAnimation || opts.batch === false || parsed.partsMap.size <= BATCH_MIN_PARTS);
+  const movedPartIds = new Set();
+  const isEntryModified = (entry) => !!(entry && (
+    (entry.userOff && entry.userOff.lengthSq() > 1e-9) ||
+    Math.abs(entry.userRot || 0) > 1e-6 ||
+    !!entry.userColor
+  ));
+  const syncMovedPart = (id, entry) => {
+    if (!id) return;
+    if (isEntryModified(entry)) movedPartIds.add(id);
+    else movedPartIds.delete(id);
+  };
   // Rebuilt only from the parts that are shown (floor filter / layers / hidden parts), whenever that set changes.
   const buildProxy = () => {
     scene.updateMatrixWorld(true);
     const groups = new Map();
     for (const entry of parsed.partsMap.values()) {
-      if (!entry.wrap.visible || (entry.userOff && entry.userOff.lengthSq() > 0) || entry.userRotated || entry.userColor || entry === (dragState && dragState.entry)) continue;
+      if (!entry.wrap.visible || isEntryModified(entry)) continue;
       for (const m of entry.meshes) {
         const bm = m.userData.baseMat;
         if (!bm || bm.transparent || !m.geometry.attributes.position) continue;      // glass keeps its own order: merged transparency would sort wrongly
@@ -1043,6 +1062,8 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     const group = new THREE.Group();
     group.name = "__batched";
     const merged = [];
+    const partSlices = new Map();
+    const mergedByPart = new Map();
     const nrm = new THREE.Matrix3(), v = new THREE.Vector3();
     for (const [bm, list] of groups) {
       if (list.length < 2) continue;
@@ -1050,6 +1071,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       for (const m of list) { const g = m.geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
       const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), idx = new Uint32Array(ni);
       let vo = 0, io = 0;
+      const pidRanges = [];
       for (const m of list) {
         const g = m.geometry, pa = g.attributes.position, na = g.attributes.normal, n = pa.count;
         nrm.getNormalMatrix(m.matrixWorld);
@@ -1058,16 +1080,29 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
           pos[(vo + i) * 3] = v.x; pos[(vo + i) * 3 + 1] = v.y; pos[(vo + i) * 3 + 2] = v.z;
           if (na) { v.fromBufferAttribute(na, i).applyMatrix3(nrm).normalize(); nor[(vo + i) * 3] = v.x; nor[(vo + i) * 3 + 1] = v.y; nor[(vo + i) * 3 + 2] = v.z; }
         }
+        const ioStart = io;
         if (g.index) { const ia = g.index.array; for (let i = 0; i < ia.length; i++) idx[io++] = ia[i] + vo; }
         else for (let i = 0; i < n; i++) idx[io++] = vo + i;
+        const pid = m.userData.partId;
+        if (pid) {
+          pidRanges.push({ pid, start: ioStart, count: io - ioStart });
+          if (!mergedByPart.has(pid)) mergedByPart.set(pid, []);
+          mergedByPart.get(pid).push(m);
+        }
         vo += n;
         merged.push(m);
       }
+      const origIdx = new Uint32Array(idx);
       const mg = new THREE.BufferGeometry();
       mg.setAttribute("position", new THREE.BufferAttribute(pos, 3));
       mg.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
-      mg.setIndex(new THREE.BufferAttribute(idx, 1));
+      const indexAttr = new THREE.BufferAttribute(idx, 1);
+      mg.setIndex(indexAttr);
       mg.computeBoundingSphere();
+      for (const r of pidRanges) {
+        if (!partSlices.has(r.pid)) partSlices.set(r.pid, []);
+        partSlices.get(r.pid).push({ indexAttr, origIdx, start: r.start, count: r.count });
+      }
       const mesh = new THREE.Mesh(mg, bm);
       mesh.name = "__batch";
       mesh.raycast = () => {};
@@ -1075,9 +1110,31 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     }
     group.visible = false;
     scene.add(group);
-    return { group, merged, ver: visVersion };
+    return { group, merged, partSlices, mergedByPart, masked: new Set(), visSet: new Set(), ver: visVersion };
   };
-  let proxy = null, proxyKey = "", dragState = null;
+  let proxy = null, proxyKey = "", dragState = null, gizState = null, partDragging = false;
+  const syncProxyMask = (nextMask) => {
+    if (!proxy) return;
+    const dirtyAttrs = new Set();
+    for (const pid of proxy.masked) {
+      if (nextMask.has(pid)) continue;
+      for (const sl of proxy.partSlices.get(pid) || []) {
+        sl.indexAttr.array.set(sl.origIdx.subarray(sl.start, sl.start + sl.count), sl.start);
+        if (typeof sl.indexAttr.addUpdateRange === "function") sl.indexAttr.addUpdateRange(sl.start, sl.count);
+        dirtyAttrs.add(sl.indexAttr);
+      }
+    }
+    for (const pid of nextMask) {
+      if (proxy.masked.has(pid)) continue;
+      for (const sl of proxy.partSlices.get(pid) || []) {
+        sl.indexAttr.array.fill(0, sl.start, sl.start + sl.count);
+        if (typeof sl.indexAttr.addUpdateRange === "function") sl.indexAttr.addUpdateRange(sl.start, sl.count);
+        dirtyAttrs.add(sl.indexAttr);
+      }
+    }
+    for (const attr of dirtyAttrs) attr.needsUpdate = true;
+    proxy.masked = nextMask;
+  };
   const dropProxy = () => {
     if (!proxy) return;
     for (const m of proxy.merged) m.visible = true;
@@ -1087,19 +1144,44 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
   };
   const syncProxy = () => {
     if (!batchable) return;
-    const on = !isolatedId && explodeAmt === 0 && shadingMode === "shaded" && !(dragState && dragState.moved);
+    const on = !isolatedId && explodeAmt === 0 && shadingMode === "shaded";
     if (!on) {
-      if (proxy && proxy.group.visible) { for (const m of proxy.merged) m.visible = true; proxy.group.visible = false; proxyKey = ""; }
+      if (proxy && proxy.group.visible) {
+        for (const m of proxy.merged) m.visible = true;
+        proxy.visSet.clear();
+        proxy.group.visible = false;
+        proxyKey = "";
+      }
       return;
     }
     if (proxy && proxy.ver !== visVersion) dropProxy();
     if (!proxy) proxy = buildProxy();
     if (!proxy) return;
-    const key = [...highlightedIds].join(",");
+    const maskSet = new Set(movedPartIds);
+    if (dragState && dragState.moved) {
+      maskSet.add(dragState.id);
+      for (const p of dragState.peers || []) maskSet.add(p.id);
+    }
+    if (gizState && gizState.id) maskSet.add(gizState.id);
+    syncProxyMask(maskSet);
+    const visSet = new Set(highlightedIds);
+    for (const pid of maskSet) visSet.add(pid);
+    const key = visSet.size ? [...visSet].sort().join(",") : "";
     if (key === proxyKey && proxy.group.visible) return;
+    const wasVisible = proxy.group.visible;
     proxyKey = key;
     proxy.group.visible = true;
-    for (const m of proxy.merged) m.visible = highlightedIds.has(m.userData.partId);
+    if (!wasVisible) {
+      for (const m of proxy.merged) m.visible = visSet.has(m.userData.partId);
+    } else {
+      for (const pid of proxy.visSet) {
+        if (!visSet.has(pid)) for (const m of proxy.mergedByPart.get(pid) || []) m.visible = false;
+      }
+      for (const pid of visSet) {
+        if (!proxy.visSet.has(pid)) for (const m of proxy.mergedByPart.get(pid) || []) m.visible = true;
+      }
+    }
+    proxy.visSet = visSet;
   };
 
   const hostDialog = (host && typeof host.closest === "function") ? host.closest("dialog") : null;
@@ -1154,7 +1236,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     inControlsUpdate = true;
     const moved = controls.update();
     inControlsUpdate = false;
-    const moving = !forceFull && (interacting || moved || performance.now() < activeUntil);
+    const moving = !forceFull && (interacting || partDragging || moved || performance.now() < activeUntil);
     camMoving = moving;
     if (!forceFull && moving && (heavyScene || avgRenderMs > 16) && baseDpr > 1.1) {
       setDpr(avgRenderMs > 20 ? 1 : Math.min(baseDpr, 1.25));
@@ -1181,7 +1263,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       emitTick();
     }
     const moved = renderNow(false);
-    if ((mixer && playing) || controls.autoRotate || moved || interacting || curNow < activeUntil) {
+    if ((mixer && playing) || controls.autoRotate || moved || interacting || partDragging || curNow < activeUntil) {
       raf = requestAnimationFrame(loop);
     } else {
       camMoving = false;
@@ -2333,14 +2415,21 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     }
     if (previewDropLine) previewDropLine.userData.dMat.color.setHex(style.edge);
   };
+  const snapGuidePool = [];
+  let snapGuidesSig = "";
   const clearSnapGuides = () => {
-    while (snapGuideGroup.children.length) {
-      const ch = snapGuideGroup.children[0];
-      snapGuideGroup.remove(ch);
-      if (ch.geometry) ch.geometry.dispose();
-      if (ch.material) ch.material.dispose();
-    }
+    for (const line of snapGuidePool) line.visible = false;
+    snapGuidesSig = "";
     snapGuideGroup.visible = false;
+  };
+  const disposeSnapGuidePool = () => {
+    for (const line of snapGuidePool) {
+      snapGuideGroup.remove(line);
+      if (line.geometry) line.geometry.dispose();
+      if (line.material) line.material.dispose();
+    }
+    snapGuidePool.length = 0;
+    snapGuidesSig = "";
   };
   const applyPreview = (spec) => {
     if (!spec) {
@@ -2461,20 +2550,44 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     kickLoop(40);
   };
   const applySnapGuides = (guides) => {
-    clearSnapGuides();
-    if (!Array.isArray(guides) || !guides.length) { kickLoop(0); return; }
+    if (!Array.isArray(guides) || !guides.length) {
+      if (snapGuideGroup.visible || snapGuidesSig) { clearSnapGuides(); kickLoop(0); }
+      return;
+    }
+    const sig = guides.map((g) => `${Math.round(g.x1)},${Math.round(g.y1)},${Math.round(g.x2)},${Math.round(g.y2)},${Math.round(g.z || 0)},${g.color || ""}`).join(";");
+    if (sig === snapGuidesSig && snapGuideGroup.visible) return;
+    snapGuidesSig = sig;
     const k = 1 / unitScale;
-    for (const g of guides) {
-      const zMm = (Number(g.z) || 0) + 18;
-      const p1 = zUp ? new THREE.Vector3(g.x1 * k, g.y1 * k, zMm * k) : new THREE.Vector3(g.x1 * k, zMm * k, -g.y1 * k);
-      const p2 = zUp ? new THREE.Vector3(g.x2 * k, g.y2 * k, zMm * k) : new THREE.Vector3(g.x2 * k, zMm * k, -g.y2 * k);
-      const geom = new THREE.BufferGeometry().setFromPoints([p1, p2]);
-      const mat = new THREE.LineBasicMaterial({ color: new THREE.Color(g.color || "#10b981"), transparent: true, opacity: 0.92, depthTest: false });
+    while (snapGuidePool.length < guides.length) {
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
+      const mat = new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.92, depthTest: false });
       const line = new THREE.Line(geom, mat);
       line.renderOrder = 7;
+      line.frustumCulled = false;
       line.raycast = () => {};
+      line.visible = false;
       snapGuideGroup.add(line);
+      snapGuidePool.push(line);
     }
+    for (let i = 0; i < guides.length; i++) {
+      const g = guides[i];
+      const line = snapGuidePool[i];
+      const posAttr = line.geometry.getAttribute("position");
+      const arr = posAttr.array;
+      const zMm = (Number(g.z) || 0) + 18;
+      if (zUp) {
+        arr[0] = g.x1 * k; arr[1] = g.y1 * k; arr[2] = zMm * k;
+        arr[3] = g.x2 * k; arr[4] = g.y2 * k; arr[5] = zMm * k;
+      } else {
+        arr[0] = g.x1 * k; arr[1] = zMm * k; arr[2] = -g.y1 * k;
+        arr[3] = g.x2 * k; arr[4] = zMm * k; arr[5] = -g.y2 * k;
+      }
+      posAttr.needsUpdate = true;
+      line.material.color.set(g.color || "#10b981");
+      line.visible = true;
+    }
+    for (let i = guides.length; i < snapGuidePool.length; i++) snapGuidePool[i].visible = false;
     snapGuideGroup.visible = true;
     snapGuideGroup.updateMatrixWorld(true);
     kickLoop(40);
@@ -2513,13 +2626,14 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     try { renderer.domElement.setPointerCapture(ev.pointerId); } catch (_) { /* synthetic pointer */ }
     ev.stopImmediatePropagation();               // the orbit controls must not start a camera drag
   };
+  let dragRaf = 0;
   const applyFloorDrag = (d, clientX, clientY, altKey) => {
     const k = 1 / unitScale;
     if (typeof moveCfg.resolveMove === "function") {
       const r = moveCfg.resolveMove(d.id, d.rawDx, d.rawDy, 0, { alt: !!altKey, rotDelta: d.manualDrot || 0 });
       d.dx = r.dx; d.dy = r.dy; d.dz = r.dz || 0; d.drot = r.drot || 0;
     } else {
-      const snap = Number(moveCfg && moveCfg.snap_mm) || 10;
+      const snap = Number(moveCfg && moveCfg.snap_mm) || 1;
       d.dx = Math.round(d.rawDx / snap) * snap;
       d.dy = Math.round(d.rawDy / snap) * snap;
       d.dz = 0;
@@ -2531,57 +2645,89 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     else { d.entry.userOff.x += d.dx * k; d.entry.userOff.z -= d.dy * k; d.entry.userOff.y += d.dz * k; }
     d.entry.userRot = d.rot0 + (d.drot * Math.PI / 180);
     applyEntryTransform(d.entry);
+    updateEntryMatrices(d.entry);
     for (const p of d.peers || []) {
       if (!p.entry.userOff) p.entry.userOff = new THREE.Vector3();
       p.entry.userOff.copy(p.base);
       if (zUp) { p.entry.userOff.x += d.dx * k; p.entry.userOff.y += d.dy * k; p.entry.userOff.z += d.dz * k; }
       else { p.entry.userOff.x += d.dx * k; p.entry.userOff.z -= d.dy * k; p.entry.userOff.y += d.dz * k; }
       applyEntryTransform(p.entry);
+      updateEntryMatrices(p.entry);
     }
-    updateSceneMatrices();
     renderer.domElement.style.cursor = "grabbing";
     showTip(d.id, clientX, clientY, getCanvasRect(), (d.dx || d.dy) ? `· dời ${Math.abs(Math.round(d.dx) / 10)} cm ${d.dx >= 0 ? "đông" : "tây"}, ${Math.abs(Math.round(d.dy) / 10)} cm ${d.dy >= 0 ? "bắc" : "nam"}` : "");
     tip.hidden = false;
     kickLoop(80);
     if (typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, d.dx, d.dy, { alt: !!altKey, x: clientX, y: clientY });
   };
+  const flushFloorDrag = () => {
+    dragRaf = 0;
+    const d = dragState;
+    if (!d || d.pendingX === undefined) return;
+    if (!groundAt(d.pendingX, d.pendingY, dragPt)) return;
+    d.rawDx = (dragPt.x - dragStart.x) * unitScale;
+    d.rawDy = (zUp ? dragPt.y - dragStart.y : -(dragPt.z - dragStart.z)) * unitScale;
+    d.lastClientX = d.pendingX; d.lastClientY = d.pendingY; d.lastAlt = d.pendingAlt;
+    if (!d.moved) {
+      d.moved = true;
+      partDragging = true;
+      helperBoxesDirty = true;
+      if (gizmo) gizmo.getHelper().visible = false;
+      if (selectedId !== d.id) {
+        selectedId = d.id;
+        applyHighlight();
+        d.needSelectNotify = true;
+      }
+    }
+    applyFloorDrag(d, d.pendingX, d.pendingY, d.pendingAlt);
+  };
   const onMoveMove = (ev) => {
     if (!dragState) return;
     const d = dragState;
     const tol = (ev && ev.pointerType === "touch") ? 10 : 4;
     if (!d.moved && Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) < tol) return;
-    if (!groundAt(ev.clientX, ev.clientY, dragPt)) return;
-    d.rawDx = (dragPt.x - dragStart.x) * unitScale;
-    d.rawDy = (zUp ? dragPt.y - dragStart.y : -(dragPt.z - dragStart.z)) * unitScale;
-    d.lastClientX = ev.clientX; d.lastClientY = ev.clientY; d.lastAlt = !!ev.altKey;
-    if (!d.moved) { d.moved = true; helperBoxesDirty = true; if (selectedId !== d.id) selectPart(d.id); }
-    applyFloorDrag(d, ev.clientX, ev.clientY, !!ev.altKey);
+    d.pendingX = ev.clientX;
+    d.pendingY = ev.clientY;
+    d.pendingAlt = !!ev.altKey;
+    if (!dragRaf) dragRaf = requestAnimationFrame(flushFloorDrag);
     ev.stopImmediatePropagation();
   };
   const onMoveUp = (ev) => {
     const d = dragState;
     if (!d) return;
+    if (dragRaf) { cancelAnimationFrame(dragRaf); flushFloorDrag(); }
     dragState = null;
+    partDragging = false;
+    if (gizmo) gizmo.getHelper().visible = true;
     try { renderer.domElement.releasePointerCapture(d.pointerId); } catch (_) { /* not captured */ }
     if (!d.moved) return;                         // a plain click: the normal selection runs
     dragging = false; downBtn = -1;
     renderer.domElement.style.cursor = "grab";
     tip.hidden = true;
     noClickUntil = performance.now() + 400;
-    visVersion++;
     if (typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, 0, 0, { end: true });
     if (d.dx || d.dy || d.dz || d.drot) {
+      syncMovedPart(d.id, d.entry);
+      for (const p of d.peers || []) syncMovedPart(p.id, p.entry);
       if (typeof moveCfg.onMove === "function") moveCfg.onMove(d.id, d.dx, d.dy, { alt: true, exact: true, dz: d.dz, drot: d.drot });
     } else {
       d.entry.userOff.copy(d.base);
       d.entry.userRot = d.rot0;
       applyEntryTransform(d.entry);
+      updateEntryMatrices(d.entry);
+      syncMovedPart(d.id, d.entry);
       for (const p of d.peers || []) {
         p.entry.userOff.copy(p.base);
         applyEntryTransform(p.entry);
+        updateEntryMatrices(p.entry);
+        syncMovedPart(p.id, p.entry);
       }
-      updateSceneMatrices();
     }
+    if (d.needSelectNotify) {
+      updateSelHud();
+      if (typeof opts.onSelect === "function") opts.onSelect(selectedId, { shiftKey: false });
+    }
+    gizSync();
     kickLoop(80);
     ev.stopImmediatePropagation();
   };
@@ -2589,19 +2735,26 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     if (!dragState) return;
     const d = dragState;
     if (ev.key === "Escape") {
+      if (dragRaf) { cancelAnimationFrame(dragRaf); dragRaf = 0; }
       dragState = null;
+      partDragging = false;
+      if (gizmo) gizmo.getHelper().visible = true;
       try { renderer.domElement.releasePointerCapture(d.pointerId); } catch (_) {}
       d.entry.userOff.copy(d.base);
       d.entry.userRot = d.rot0;
       applyEntryTransform(d.entry);
+      updateEntryMatrices(d.entry);
+      syncMovedPart(d.id, d.entry);
       for (const p of d.peers || []) {
         p.entry.userOff.copy(p.base);
         applyEntryTransform(p.entry);
+        updateEntryMatrices(p.entry);
+        syncMovedPart(p.id, p.entry);
       }
-      updateSceneMatrices();
       tip.hidden = true;
       renderer.domElement.style.cursor = "grab";
       if (moveCfg && typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, 0, 0, { end: true });
+      gizSync();
       kickLoop(40);
       ev.stopPropagation();
       return;
@@ -2614,7 +2767,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     }
   };
   // ---- handles for the selected part: arrows (move on the floor) / ring (turn) = three.js TransformControls (MIT), smooth continuous move
-  let gizmo = null, gizPivot = null, gizMode = "translate", gizState = null;
+  let gizmo = null, gizPivot = null, gizMode = "translate";
   gizSyncHook = () => gizSync();
   const gizBusy = () => !!(gizmo && (gizmo.axis || gizmo.dragging));
   const gizEnsure = () => {
@@ -2652,17 +2805,19 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     if (!entry) return;
     if (!entry.userOff) entry.userOff = new THREE.Vector3();
     gizState = { id, entry, p0: gizPivot.position.clone(), base: entry.userOff.clone(), rot0: entry.userRot || 0, dx: 0, dy: 0, dz: 0, rot: 0, moved: false };
+    partDragging = true;
     helperBoxesDirty = true;
+    kickLoop(40);
   };
   const gizChange = () => {
     const d = gizState;
     if (!d) return;
-    const snap = 10, k = 1 / unitScale;
+    const k = 1 / unitScale;
     if (gizMode === "translate") {
       const dxm = (gizPivot.position.x - d.p0.x) * unitScale;
       const dym = zUp ? (gizPivot.position.y - d.p0.y) * unitScale : -(gizPivot.position.z - d.p0.z) * unitScale;
       const dzm = (zUp ? gizPivot.position.z - d.p0.z : gizPivot.position.y - d.p0.y) * unitScale;
-      d.dx = Math.round(dxm / snap) * snap; d.dy = Math.round(dym / snap) * snap; d.dz = Math.round(dzm / snap) * snap;
+      d.dx = Math.round(dxm); d.dy = Math.round(dym); d.dz = Math.round(dzm);
       d.entry.userOff.copy(d.base);
       if (zUp) d.entry.userOff.x += d.dx * k, d.entry.userOff.y += d.dy * k, d.entry.userOff.z += d.dz * k; else d.entry.userOff.x += d.dx * k, d.entry.userOff.z -= d.dy * k, d.entry.userOff.y += d.dz * k;
     } else {
@@ -2672,23 +2827,38 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     }
     applyEntryTransform(d.entry);
     d.moved = true;
-    updateSceneMatrices();
+    updateEntryMatrices(d.entry);
     kickLoop(80);
     if (gizMode === "translate" && typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, d.dx, d.dy, { alt: true, gizmo: true, dz: d.dz });
   };
   const gizEnd = () => {
     const d = gizState;
     gizState = null;
+    partDragging = false;
     if (!d) return;
     tip.hidden = true;
     noClickUntil = performance.now() + 400;
-    visVersion++;
     if (gizMode === "translate") {
       if (typeof moveCfg.onLive === "function") moveCfg.onLive(d.id, 0, 0, { end: true });
-      if (d.moved && (d.dx || d.dy || d.dz) && typeof moveCfg.onMove === "function") moveCfg.onMove(d.id, d.dx, d.dy, { alt: true, exact: true, gizmo: true, dz: d.dz });
-      else { d.entry.userOff.copy(d.base); applyEntryTransform(d.entry); updateSceneMatrices(); }
-    } else if (d.moved && d.rot && typeof moveCfg.onRotate === "function") moveCfg.onRotate(d.id, d.rot);
-    else { d.entry.userRot = d.rot0; applyEntryTransform(d.entry); updateSceneMatrices(); }
+      if (d.moved && (d.dx || d.dy || d.dz)) {
+        syncMovedPart(d.id, d.entry);
+        if (typeof moveCfg.onMove === "function") moveCfg.onMove(d.id, d.dx, d.dy, { alt: true, exact: true, gizmo: true, dz: d.dz });
+      } else {
+        d.entry.userOff.copy(d.base);
+        applyEntryTransform(d.entry);
+        updateEntryMatrices(d.entry);
+        syncMovedPart(d.id, d.entry);
+      }
+    } else if (d.moved && d.rot) {
+      d.entry.userRotated = Math.abs(d.entry.userRot || 0) > 1e-6;
+      syncMovedPart(d.id, d.entry);
+      if (typeof moveCfg.onRotate === "function") moveCfg.onRotate(d.id, d.rot);
+    } else {
+      d.entry.userRot = d.rot0;
+      applyEntryTransform(d.entry);
+      updateEntryMatrices(d.entry);
+      syncMovedPart(d.id, d.entry);
+    }
     setTimeout(gizSync, 0);
     kickLoop(80);
   };
@@ -2824,20 +2994,30 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
     },
     setPartOffsets(map) {                       // {id: {dx, dy}} in mm, plan axes (x east, y north) from the part's built position
       const k = 1 / unitScale;
-      const heldId = dragState ? dragState.id : (typeof gizState !== "undefined" && gizState && gizBusy() ? gizState.id : null);
+      const heldId = dragState ? dragState.id : (gizState && gizBusy() ? gizState.id : null);
+      let anyChanged = false;
       for (const [id, entry] of parsed.partsMap) {
         if (entry.ghost || (heldId && id === heldId)) continue;
         const o = (map && map[id]) || null;
         if (!entry.userOff) entry.userOff = new THREE.Vector3();
         const dx = o ? o.dx * k : 0, dy = o ? o.dy * k : 0, dz = o ? (o.dz || 0) * k : 0;
-        if (zUp) entry.userOff.set(dx, dy, dz); else entry.userOff.set(dx, dz, -dy);
+        const tx = dx, ty = zUp ? dy : dz, tz = zUp ? dz : -dy;
         const rr = ((o && o.drot) || 0) * Math.PI / 180;
+        const rotChanged = Math.abs((entry.userRot || 0) - rr) > 1e-6;
+        const offChanged = Math.abs(entry.userOff.x - tx) > 1e-6 || Math.abs(entry.userOff.y - ty) > 1e-6 || Math.abs(entry.userOff.z - tz) > 1e-6;
+        if (!offChanged && !rotChanged) {
+          syncMovedPart(id, entry);
+          continue;
+        }
+        anyChanged = true;
+        entry.userOff.set(tx, ty, tz);
         entry.userRot = rr;
-        entry.userRotated = rr !== 0;
+        entry.userRotated = Math.abs(rr) > 1e-6;
         applyEntryTransform(entry);
+        updateEntryMatrices(entry);
+        syncMovedPart(id, entry);
       }
-      visVersion++;
-      updateSceneMatrices();
+      if (!anyChanged) return;
       kickLoop(0);
       gizSync();
     },
@@ -3026,7 +3206,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
         }
       }
       if (!changed) return;
-      visVersion++;
+      for (const [id, entry] of parsed.partsMap) syncMovedPart(id, entry);
       applyHighlight();
       kickLoop(0);
     },
@@ -3180,6 +3360,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       alive = false;
       if (raf) cancelAnimationFrame(raf);
       if (hoverRaf) cancelAnimationFrame(hoverRaf);
+      if (dragRaf) cancelAnimationFrame(dragRaf);
       detachVis();
       ro.disconnect();
       window.removeEventListener("scroll", invalidateRects, { capture: true });
@@ -3207,6 +3388,7 @@ function _mountInteractiveScene(host, parsed, opts = {}, cfg = {}) {
       }
       clearPreviewGeo();
       clearSnapGuides();
+      disposeSnapGuidePool();
       clearMultiBoxes();
       scene.remove(multiBoxGroup);
       for (const pr of glbProtoCache.values()) {

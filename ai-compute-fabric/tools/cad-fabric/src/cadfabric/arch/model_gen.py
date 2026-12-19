@@ -1114,7 +1114,13 @@ def _run_external_engine(engine_id: str, images_b64: dict[str, str], size_mm: li
         im.save(buf, format="PNG")
         views_clean_b64[k] = base64.b64encode(buf.getvalue()).decode("ascii")
 
-    raw_front = _decode_image_b64(images_b64["front"])
+    decoded_views = {}
+    for k, p in view_paths.items():
+        try:
+            decoded_views[k] = _decode_image_b64(views_clean_b64[k])
+        except Exception:  # noqa: BLE001
+            pass
+    raw_front = decoded_views.get("front") or _decode_image_b64(images_b64["front"])
 
     def _finish_glb(path: Path) -> Path:
         if path.suffix.lower() != ".glb":
@@ -1123,6 +1129,12 @@ def _run_external_engine(engine_id: str, images_b64: dict[str, str], size_mm: li
             yup = out_dir / "triposr_yup.glb"
             zup_glb_to_yup(path, yup)
             path = yup
+        textured = path.with_name(path.stem + "_textured.glb")
+        try:
+            if bake_multiview_uv_texture_to_glb(path, textured, decoded_views or {"front": raw_front}):
+                return textured
+        except Exception:  # noqa: BLE001
+            pass
         colored = path.with_name(path.stem + "_colored.glb")
         try:
             if project_photo_colors_to_glb(path, colored, raw_front):
@@ -1316,6 +1328,296 @@ def project_photo_colors_to_glb(src: Path, dst: Path, rgba_img) -> bool:
         acc_idx = len(accessors)
         accessors.append({"bufferView": bv_idx, "componentType": 5126, "count": len(pts), "type": "VEC3"})
         prim.setdefault("attributes", {})["COLOR_0"] = acc_idx
+        prim["material"] = mat_idx
+
+    while len(bin_chunk) % 4:
+        bin_chunk.append(0)
+    if doc.get("buffers"):
+        doc["buffers"][0]["byteLength"] = len(bin_chunk)
+    new_json = json.dumps(doc, separators=(",", ":")).encode("utf-8")
+    new_json += b" " * ((4 - len(new_json) % 4) % 4)
+    total = 12 + 8 + len(new_json) + 8 + len(bin_chunk)
+    out = struct.pack("<4sII", b"glTF", 2, total) + struct.pack("<II", len(new_json), 0x4E4F534A) + new_json + struct.pack("<II", len(bin_chunk), 0x004E4942) + bytes(bin_chunk)
+    Path(dst).write_bytes(out)
+    return True
+
+
+def _dilate_view_rgb(rgba_img, tile_px: int):
+    """Segment foreground object with `_extract_silhouette` and edge-dilate RGB to `tile_px x tile_px`."""
+    import numpy as np
+    from PIL import Image
+    from scipy import ndimage
+
+    crop_rgb, mask_grid = _extract_silhouette(rgba_img, grid_n=128)
+    arr_rgb = np.asarray(crop_rgb, dtype=np.uint8)
+    fg = np.asarray(
+        Image.fromarray(mask_grid.astype(np.uint8) * 255, mode="L").resize((crop_rgb.width, crop_rgb.height), Image.Resampling.NEAREST),
+        dtype=np.uint8,
+    ) > 127
+    if not np.any(fg):
+        fg = np.ones((crop_rgb.height, crop_rgb.width), dtype=bool)
+    nn_idx = ndimage.distance_transform_edt(~fg, return_distances=False, return_indices=True)
+    dilated = arr_rgb[nn_idx[0], nn_idx[1]]
+    return Image.fromarray(dilated, mode="RGB").resize((tile_px, tile_px), Image.Resampling.LANCZOS)
+
+
+def bake_multiview_uv_texture_to_glb(src: Path, dst: Path, view_images: dict[str, Any], tile_px: int = 512) -> bool:
+    """Bake 1–5 segmented angle photos into a 3x2 PBR PNG texture atlas with planar-orthographic UV projection (`TEXCOORD_0`).
+    Leaves models that already ship `COLOR_0` or `baseColorTexture` materials untouched and returns `False`."""
+    from PIL import Image
+
+    raw = Path(src).read_bytes()
+    if raw[:4] != b"glTF" or len(raw) < 20:
+        Path(dst).write_bytes(raw)
+        return False
+    jlen, jtype = struct.unpack_from("<II", raw, 12)
+    if jtype != 0x4E4F534A:
+        Path(dst).write_bytes(raw)
+        return False
+    doc = json.loads(raw[20:20 + jlen].decode("utf-8"))
+    off = 20 + jlen
+    bin_chunk = None
+    if off + 8 <= len(raw):
+        blen, btype = struct.unpack_from("<II", raw, off)
+        if btype == 0x004E4942:
+            bin_chunk = bytearray(raw[off + 8:off + 8 + blen])
+    if bin_chunk is None:
+        Path(dst).write_bytes(raw)
+        return False
+
+    mats = doc.get("materials") or []
+    prims_to_bake = []
+    for mesh in doc.get("meshes") or []:
+        for prim in mesh.get("primitives") or []:
+            mode = int(prim.get("mode", 4))
+            attrs = prim.get("attributes") or {}
+            if mode != 4 or "POSITION" not in attrs:
+                continue
+            if "COLOR_0" in attrs:
+                Path(dst).write_bytes(raw)
+                return False
+            mi = prim.get("material")
+            if mi is not None and 0 <= mi < len(mats):
+                btex = ((mats[mi].get("pbrMetallicRoughness") or {}).get("baseColorTexture"))
+                if btex is not None:
+                    Path(dst).write_bytes(raw)
+                    return False
+            prims_to_bake.append(prim)
+
+    if not prims_to_bake:
+        Path(dst).write_bytes(raw)
+        return False
+
+    front_src = view_images.get("front")
+    if front_src is None:
+        front_src = next(iter(view_images.values()), None)
+    if front_src is None:
+        Path(dst).write_bytes(raw)
+        return False
+
+    tiles_img = {}
+    tiles_img["front"] = _dilate_view_rgb(front_src, tile_px)
+    tiles_img["back"] = _dilate_view_rgb(view_images["back"], tile_px) if view_images.get("back") is not None else tiles_img["front"].transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    tiles_img["left"] = _dilate_view_rgb(view_images["left"], tile_px) if view_images.get("left") is not None else (
+        _dilate_view_rgb(view_images["right"], tile_px).transpose(Image.Transpose.FLIP_LEFT_RIGHT) if view_images.get("right") is not None else tiles_img["front"]
+    )
+    tiles_img["right"] = _dilate_view_rgb(view_images["right"], tile_px) if view_images.get("right") is not None else tiles_img["left"].transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    tiles_img["top"] = _dilate_view_rgb(view_images["top"], tile_px) if view_images.get("top") is not None else tiles_img["front"]
+    tiles_img["bottom"] = tiles_img["top"]
+
+    atlas = Image.new("RGB", (tile_px * 3, tile_px * 2), (210, 210, 210))
+    slots = {
+        "front": (0, 0),
+        "back": (1, 0),
+        "left": (2, 0),
+        "right": (0, 1),
+        "top": (1, 1),
+        "bottom": (2, 1),
+    }
+    for sname, (gx, gy) in slots.items():
+        atlas.paste(tiles_img[sname], (gx * tile_px, gy * tile_px))
+    png_buf = io.BytesIO()
+    atlas.save(png_buf, format="PNG")
+    png_bytes = png_buf.getvalue()
+
+    accessors = doc.setdefault("accessors", [])
+    buffer_views = doc.setdefault("bufferViews", [])
+
+    def _read_vec3(acc_idx: int) -> list[tuple[float, float, float]]:
+        acc = accessors[acc_idx]
+        if acc.get("componentType") != 5126 or acc.get("type") != "VEC3":
+            return []
+        bv = buffer_views[acc["bufferViewIndex"] if "bufferViewIndex" in acc else acc["bufferView"]]
+        base = int(bv.get("byteOffset", 0)) + int(acc.get("byteOffset", 0))
+        stride = int(bv.get("byteStride") or 12)
+        cnt = int(acc["count"])
+        return [struct.unpack_from("<3f", bin_chunk, base + i * stride) for i in range(cnt)]
+
+    def _read_tri_indices(prim: dict, vcount: int) -> list[tuple[int, int, int]]:
+        ii = prim.get("indices")
+        if ii is None:
+            return [(i, i + 1, i + 2) for i in range(0, vcount - 2, 3)]
+        acc = accessors[ii]
+        ct = int(acc.get("componentType", 5123))
+        bv = buffer_views[acc["bufferViewIndex"] if "bufferViewIndex" in acc else acc["bufferView"]]
+        base = int(bv.get("byteOffset", 0)) + int(acc.get("byteOffset", 0))
+        fmt_map = {5121: ("B", 1), 5123: ("H", 2), 5125: ("I", 4)}
+        if ct not in fmt_map:
+            return []
+        code, sz = fmt_map[ct]
+        stride = int(bv.get("byteStride") or sz)
+        cnt = int(acc["count"])
+        flat = [struct.unpack_from("<" + code, bin_chunk, base + i * stride)[0] for i in range(cnt)]
+        return [(flat[i], flat[i + 1], flat[i + 2]) for i in range(0, cnt - 2, 3)]
+
+    bmin = [1e30, 1e30, 1e30]
+    bmax = [-1e30, -1e30, -1e30]
+    prim_data = []
+    for prim in prims_to_bake:
+        attrs = prim["attributes"]
+        pts = _read_vec3(attrs["POSITION"])
+        nrms = _read_vec3(attrs["NORMAL"]) if "NORMAL" in attrs else []
+        tris = _read_tri_indices(prim, len(pts))
+        if not pts or not tris:
+            continue
+        for x, y, z in pts:
+            if x < bmin[0]: bmin[0] = x
+            if y < bmin[1]: bmin[1] = y
+            if z < bmin[2]: bmin[2] = z
+            if x > bmax[0]: bmax[0] = x
+            if y > bmax[1]: bmax[1] = y
+            if z > bmax[2]: bmax[2] = z
+        prim_data.append((prim, pts, nrms, tris))
+
+    if not prim_data:
+        Path(dst).write_bytes(raw)
+        return False
+
+    span_x = max(1e-5, bmax[0] - bmin[0])
+    span_y = max(1e-5, bmax[1] - bmin[1])
+    span_z = max(1e-5, bmax[2] - bmin[2])
+
+    pad_u, pad_v = 0.02 / 3.0, 0.02 / 2.0
+    uv_boxes = {
+        sname: (
+            gx / 3.0 + pad_u,
+            (gx + 1) / 3.0 - pad_u,
+            gy / 2.0 + pad_v,
+            (gy + 1) / 2.0 - pad_v,
+        )
+        for sname, (gx, gy) in slots.items()
+    }
+
+    def _proj_uv(pt: tuple[float, float, float], tag: str) -> tuple[float, float]:
+        x, y, z = pt
+        nx_u = (x - bmin[0]) / span_x
+        ny_u = (y - bmin[1]) / span_y
+        nz_u = (z - bmin[2]) / span_z
+        if tag == "front":
+            tu, tv = nx_u, 1.0 - ny_u
+        elif tag == "back":
+            tu, tv = 1.0 - nx_u, 1.0 - ny_u
+        elif tag == "right":
+            tu, tv = 1.0 - nz_u, 1.0 - ny_u
+        elif tag == "left":
+            tu, tv = nz_u, 1.0 - ny_u
+        elif tag == "top":
+            tu, tv = nx_u, nz_u
+        else:
+            tu, tv = nx_u, 1.0 - nz_u
+        tu = min(1.0, max(0.0, tu))
+        tv = min(1.0, max(0.0, tv))
+        u0, u1, v0, v1 = uv_boxes[tag]
+        return (u0 + tu * (u1 - u0), v0 + tv * (v1 - v0))
+
+    def _append_bv(data: bytes, target: int | None = None) -> int:
+        while len(bin_chunk) % 4:
+            bin_chunk.append(0)
+        bv_off = len(bin_chunk)
+        bin_chunk.extend(data)
+        bv_obj: dict[str, Any] = {"buffer": 0, "byteOffset": bv_off, "byteLength": len(data)}
+        if target is not None:
+            bv_obj["target"] = target
+        idx = len(buffer_views)
+        buffer_views.append(bv_obj)
+        return idx
+
+    img_bv = _append_bv(png_bytes)
+    images = doc.setdefault("images", [])
+    img_idx = len(images)
+    images.append({"bufferView": img_bv, "mimeType": "image/png", "name": "CADFabric_MultiView_Atlas"})
+    samplers = doc.setdefault("samplers", [])
+    smp_idx = len(samplers)
+    samplers.append({"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071})
+    textures = doc.setdefault("textures", [])
+    tex_idx = len(textures)
+    textures.append({"sampler": smp_idx, "source": img_idx})
+    mat_idx = len(mats)
+    mats.append({
+        "name": "CADFabric_MultiView_PBR",
+        "pbrMetallicRoughness": {
+            "baseColorTexture": {"index": tex_idx},
+            "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
+            "metallicFactor": 0.05,
+            "roughnessFactor": 0.62,
+        },
+        "doubleSided": True,
+    })
+    doc["materials"] = mats
+
+    for prim, pts, nrms, tris in prim_data:
+        out_pos = bytearray()
+        out_nrm = bytearray()
+        out_uv = bytearray()
+        out_idx = bytearray()
+        p_min = [1e30, 1e30, 1e30]
+        p_max = [-1e30, -1e30, -1e30]
+        v_seq = 0
+        for ia, ib, ic in tris:
+            pa, pb, pc = pts[ia], pts[ib], pts[ic]
+            ux, uy, uz = pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]
+            vx, vy, vz = pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]
+            nx = uy * vz - uz * vy
+            ny = uz * vx - ux * vz
+            nz = ux * vy - uy * vx
+            nl = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+            fnx, fny, fnz = nx / nl, ny / nl, nz / nl
+            if abs(fny) >= max(abs(fnx), abs(fnz)) * 1.15:
+                tag = "top" if fny >= 0.0 else "bottom"
+            elif abs(fnx) >= abs(fnz):
+                tag = "right" if fnx >= 0.0 else "left"
+            else:
+                tag = "front" if fnz >= 0.0 else "back"
+            for vi, pt in ((ia, pa), (ib, pb), (ic, pc)):
+                out_pos.extend(struct.pack("<3f", *pt))
+                if len(nrms) == len(pts):
+                    out_nrm.extend(struct.pack("<3f", *nrms[vi]))
+                else:
+                    out_nrm.extend(struct.pack("<3f", fnx, fny, fnz))
+                u_c, v_c = _proj_uv(pt, tag)
+                out_uv.extend(struct.pack("<2f", u_c, v_c))
+                for k in range(3):
+                    if pt[k] < p_min[k]: p_min[k] = pt[k]
+                    if pt[k] > p_max[k]: p_max[k] = pt[k]
+            out_idx.extend(struct.pack("<3I", v_seq, v_seq + 1, v_seq + 2))
+            v_seq += 3
+
+        pos_bv = _append_bv(bytes(out_pos), 34962)
+        nrm_bv = _append_bv(bytes(out_nrm), 34962)
+        uv_bv = _append_bv(bytes(out_uv), 34962)
+        idx_bv = _append_bv(bytes(out_idx), 34963)
+
+        pos_acc = len(accessors)
+        accessors.append({"bufferView": pos_bv, "componentType": 5126, "count": v_seq, "type": "VEC3", "min": p_min, "max": p_max})
+        nrm_acc = len(accessors)
+        accessors.append({"bufferView": nrm_bv, "componentType": 5126, "count": v_seq, "type": "VEC3"})
+        uv_acc = len(accessors)
+        accessors.append({"bufferView": uv_bv, "componentType": 5126, "count": v_seq, "type": "VEC2"})
+        idx_acc = len(accessors)
+        accessors.append({"bufferView": idx_bv, "componentType": 5125, "count": v_seq, "type": "SCALAR"})
+
+        prim["attributes"] = {"POSITION": pos_acc, "NORMAL": nrm_acc, "TEXCOORD_0": uv_acc}
+        prim["indices"] = idx_acc
         prim["material"] = mat_idx
 
     while len(bin_chunk) % 4:
